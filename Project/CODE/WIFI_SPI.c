@@ -1,0 +1,343 @@
+#include "My_all_headfile.h" 
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+uint8 wifi_spi_get_data_buffer[512]; // Increased and ensured null termination space
+uint16 data_length;
+
+JoystickData joystick_data;
+extern void semantic_set_demo_enabled(int enabled);
+
+// Minimal vsnprintf implementation with float support
+// Does not support all flags, but sufficient for basic logging
+static int mini_vsnprintf(char *buffer, size_t size, const char *fmt, va_list args) {
+    char *str = buffer;
+    char *end = buffer + size - 1;
+    const char *p;
+
+    for (p = fmt; *p && str < end; p++) {
+        if (*p != '%') {
+            *str++ = *p;
+            continue;
+        }
+
+        p++; // Skip '%'
+
+        // Parse precision (e.g., %.2f)
+        int precision = -1;
+        if (*p == '.') {
+            p++;
+            precision = 0;
+            while (*p >= '0' && *p <= '9') {
+                precision = precision * 10 + (*p - '0');
+                p++;
+            }
+        }
+
+        // Parse types
+        switch (*p) {
+            case 'd':
+            case 'i': {
+                int val = va_arg(args, int);
+                char temp[16];
+                int i = 0;
+                int is_neg = 0;
+                if (val < 0) {
+                    is_neg = 1;
+                    val = -val;
+                }
+                if (val == 0) temp[i++] = '0';
+                while (val != 0 && i < 15) {
+                    temp[i++] = (val % 10) + '0';
+                    val /= 10;
+                }
+                if (is_neg) temp[i++] = '-';
+                while (i > 0 && str < end) *str++ = temp[--i];
+                break;
+            }
+            case 's': {
+                const char *s = va_arg(args, char *);
+                while (*s && str < end) *str++ = *s++;
+                break;
+            }
+            case 'c': {
+                if (str < end) *str++ = (char)va_arg(args, int);
+                break;
+            }
+            case 'f': {
+                double val = va_arg(args, double); // float is promoted to double
+                if (precision < 0) precision = 6; // Default precision
+                
+                if (val < 0) {
+                    if (str < end) *str++ = '-';
+                    val = -val;
+                }
+
+                // Rounding
+                double rounding = 0.5;
+                for (int k = 0; k < precision; k++) rounding /= 10.0;
+                val += rounding;
+                
+                int int_part = (int)val;
+                double frac_part = val - int_part;
+                
+                // Print int part
+                char temp[16];
+                int i = 0;
+                if (int_part == 0) temp[i++] = '0';
+                while (int_part != 0 && i < 15) {
+                    temp[i++] = (int_part % 10) + '0';
+                    int_part /= 10;
+                }
+                while (i > 0 && str < end) *str++ = temp[--i];
+                
+                // Print dot and frac part
+                if (precision > 0 && str < end) {
+                    *str++ = '.';
+                    while (precision-- > 0 && str < end) {
+                        frac_part *= 10;
+                        int digit = (int)frac_part;
+                        *str++ = digit + '0';
+                        frac_part -= digit;
+                    }
+                }
+                break;
+            }
+            default: // Unknown or %, print literal
+                if (str < end) *str++ = *p;
+                break;
+        }
+    }
+    *str = '\0';
+    return str - buffer;
+}
+
+static int mini_snprintf(char *buffer, size_t size, const char *fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    int ret = mini_vsnprintf(buffer, size, fmt, args);
+    va_end(args);
+    return ret;
+}
+
+void ipsPhone_show(uint16 x, uint16 y, uint16 color, const char *fmt, ...) {
+    if (!wifi_enabled) return;
+    char buffer[512];      // Increased
+    char text_buffer[256]; // Increased
+    va_list args;
+
+    va_start(args, fmt);
+    mini_vsnprintf(text_buffer, sizeof(text_buffer), fmt, args);
+    va_end(args);
+
+    // Protocol: #IPS#x,y,color,text
+    rt_snprintf(buffer, sizeof(buffer), "#IPS#%d,%d,%d,%s", x, y, color, text_buffer);
+
+    wifi_spi_send_string(buffer);
+    wifi_spi_udp_send_now();
+}
+
+void wifi_spi_send_map(const char* map_data) {
+    if (!wifi_enabled || !map_data) return;
+    char buffer[320];
+    rt_snprintf(buffer, sizeof(buffer), "#MAP#%s", map_data);
+    wifi_spi_send_string(buffer);
+    wifi_spi_udp_send_now();
+}
+
+void wifi_spi_send_car(int r, int c, float dr, float dc) {
+    if (!wifi_enabled) return;
+    char buffer[64];
+    mini_snprintf(buffer, sizeof(buffer), "#CAR#%d,%d;%.2f,%.2f", r, c, dr, dc);
+    wifi_spi_send_string(buffer);
+    wifi_spi_udp_send_now();
+}
+
+void wifi_spi_send_pos(float x, float y) {
+    if (!wifi_enabled) return;
+    char buffer[64];
+    mini_snprintf(buffer, sizeof(buffer), "#POS#%.2f,%.2f", x, y);
+    wifi_spi_send_string(buffer);
+    wifi_spi_udp_send_now();
+}
+
+void wifi_spi_assistant_thread_entry(void *parameter) {
+    (void)parameter;
+    while (1) {
+        data_length = wifi_spi_read_buffer(wifi_spi_get_data_buffer, sizeof(wifi_spi_get_data_buffer) - 1);
+        if (data_length > 0) {
+            wifi_spi_get_data_buffer[data_length] = '\0'; // Crucial: ensure null termination for strstr/sscanf
+            // Check for PING command
+            if (strstr((const char *)wifi_spi_get_data_buffer, "PING")) {
+                // Reply with PONG multiple times to ensure reception
+                for (int i = 0; i < 3; i++) {
+                    wifi_spi_send_string("PONG");
+                    wifi_spi_udp_send_now();
+                    // Small delay to prevent packet merging
+                    rt_thread_mdelay(10);
+                }
+            } else if (strstr((const char *)wifi_spi_get_data_buffer, "BTN_UP")) {
+                extern rt_sem_t key1_sem;
+                rt_sem_release(key1_sem);
+                buzzer_try_send(1);
+            } else if (strstr((const char *)wifi_spi_get_data_buffer, "BTN_DOWN")) {
+                extern rt_sem_t key3_sem;
+                rt_sem_release(key3_sem);
+                buzzer_try_send(1);
+            } else if (strstr((const char *)wifi_spi_get_data_buffer, "BTN_LEFT")) {
+                extern rt_sem_t key4_sem;
+                rt_sem_release(key4_sem);
+                buzzer_try_send(1);
+            } else if (strstr((const char *)wifi_spi_get_data_buffer, "BTN_RIGHT")) {
+                extern rt_sem_t key2_sem;
+                rt_sem_release(key2_sem);
+                buzzer_try_send(1);
+            } else if (strstr((const char *)wifi_spi_get_data_buffer, "BTN_MID")) {
+                extern rt_sem_t key5_sem;
+                rt_sem_release(key5_sem);
+                buzzer_try_send(1);
+            } else if (strstr((const char *)wifi_spi_get_data_buffer, "DEMO_ON")) {
+                semantic_set_demo_enabled(1);
+            } else if (strstr((const char *)wifi_spi_get_data_buffer, "DEMO_OFF")) {
+                semantic_set_demo_enabled(0);
+            }
+            // Handle ID Buttons (BTN_0..9, BTN_A..J)
+            else if (strstr((char *)wifi_spi_get_data_buffer, "BTN_")) {
+                char *p = strstr((char *)wifi_spi_get_data_buffer, "BTN_");
+                char id = p[4];
+                if ((id >= '0' && id <= '9') || (id >= 'A' && id <= 'Z')) {
+                    extern void semantic_notify_identification(char id);
+                    semantic_notify_identification(id);
+                    buzzer_try_send(1);
+                }
+            } else if (strstr((const char *)wifi_spi_get_data_buffer, "#PID#")) {
+                float p = 0, i = 0, d = 0;
+                char *ptr = strstr((const char *)wifi_spi_get_data_buffer, "#PID#");
+                if (ptr) {
+                    ptr += 5; // Skip #PID#
+                    if (sscanf(ptr, "%f,%f,%f", &p, &i, &d) == 3) {
+                        SysAnglePID_kp = p;
+                        SysAnglePID_ki = i;
+                        SysAnglePID_kd = d;
+                        buzzer_try_send(1);
+                    }
+                }
+            }
+
+            if (parse_joystick_command((const char *)wifi_spi_get_data_buffer, &joystick_data) == 0) {
+                // Joystick logic
+            }
+
+            int lx = joystick_data.lx;
+            int ly = joystick_data.ly;
+            int rx = 1 * joystick_data.rx;
+            int ry = 1 * joystick_data.ry;
+            if (lx > 100) lx = 100; if (lx < -100) lx = -100;
+            if (ly > 100) ly = 100; if (ly < -100) ly = -100;
+            if (rx > 100) rx = 100; if (rx < -100) rx = -100;
+            if (ry > 100) ry = 100; if (ry < -100) ry = -100;
+            float omega = 0.0f;
+            float angle_deg = 0.0f;
+            float speed = 0.0f;
+            int mag2 = rx * rx + ry * ry;
+            int lmag2 = lx * lx + ly * ly;
+            const float rot_gain = 0.035f;
+            const float trans_gain = 0.008f;
+            if (lmag2 > 25) {
+                float langle = atan2f((float)ly, (float)lx) * 57.29578f;
+                float lmag = sqrtf((float)lmag2);
+                float d_pos_x = langle; if (d_pos_x < 0) d_pos_x = -d_pos_x;
+                float d_neg_x1 = langle - 180.0f; if (d_neg_x1 < 0) d_neg_x1 = -d_neg_x1;
+                float d_neg_x2 = langle + 180.0f; if (d_neg_x2 < 0) d_neg_x2 = -d_neg_x2;
+                float d_neg_x = (d_neg_x1 < d_neg_x2) ? d_neg_x1 : d_neg_x2;
+                float d_pos_y = langle - 90.0f; if (d_pos_y < 0) d_pos_y = -d_pos_y;
+                float d_neg_y = langle + 90.0f; if (d_neg_y < 0) d_neg_y = -d_neg_y;
+                if (d_pos_x <= 45.0f || d_neg_x <= 45.0f) {
+                    if (lx > 0) omega = -rot_gain * lmag; else omega = +rot_gain * lmag;
+                } else if (d_pos_y <= 45.0f) {
+                    if (mag2 <= 25) { angle_deg = 0.0f; speed = +trans_gain * lmag; }
+                } else if (d_neg_y <= 45.0f) {
+                    if (mag2 <= 25) { angle_deg = 0.0f; speed = -trans_gain * lmag; }
+                }
+            }
+            if (mag2 > 25) {
+                angle_deg = atan2f((float)(-rx), (float)ry) * 57.29578f;
+                speed = sqrtf((float)mag2) * trans_gain;
+            }
+            move_omnidirectional(angle_deg, speed, omega, 0);
+            memset(wifi_spi_get_data_buffer, 0, data_length);
+        }
+
+        // Periodically send global position (e.g., every 100ms)
+        static int pos_send_cnt = 0;
+        if (++pos_send_cnt >= 5) {
+            pos_send_cnt = 0;
+            wifi_spi_send_pos(current_position.x, current_position.y);
+        }
+        rt_thread_mdelay(20);
+    }
+}
+
+void wifi_spi_demo(void) 
+{
+  uint8_t wifi_retry_count = 0;
+  const uint8_t WIFI_MAX_RETRY = 3;
+
+  while (wifi_spi_init(WIFI_SSID, WIFI_PASSWORD)) {
+    wifi_retry_count++;
+    if (wifi_retry_count >= WIFI_MAX_RETRY) {
+      rt_kprintf("\n WiFi init failed after %d attempts, continue without WiFi\n", WIFI_MAX_RETRY);
+      return;
+    }
+    rt_kprintf("\n connect wifi failed. retry %d/%d\n", wifi_retry_count, WIFI_MAX_RETRY);
+    rt_thread_mdelay(1000); 
+  }
+  rt_kprintf(" module version:%s\n", wifi_spi_version);  
+  rt_kprintf(" module mac    :%s\n", wifi_spi_mac_addr); 
+  rt_kprintf(" module ip     :%s\n", wifi_spi_ip_addr_port);
+	
+  rt_thread_t tid = rt_thread_create("wifi_spi", wifi_spi_assistant_thread_entry,
+                                     RT_NULL, 4096, 15, 10);
+  if (tid != RT_NULL)
+    rt_thread_startup(tid);
+}
+
+int parse_joystick_command(const char *command, JoystickData *data) {
+    if (command == NULL || data == NULL) {
+        return -1; 
+    }
+
+    // Init with 0
+    data->lx = 0;
+    data->ly = 0;
+    data->rx = 0;
+    data->ry = 0;
+
+    const char *ptr;
+
+    // Parse LX
+    ptr = strstr(command, "LX");
+    if (ptr) data->lx = atoi(ptr + 2);
+    else return -1;
+
+    // Parse LY
+    ptr = strstr(command, "LY");
+    if (ptr) data->ly = atoi(ptr + 2);
+    else return -1;
+
+    // Parse RX
+    ptr = strstr(command, "RX");
+    if (ptr) data->rx = atoi(ptr + 2);
+    else return -1;
+
+    // Parse RY
+    ptr = strstr(command, "RY");
+    if (ptr) data->ry = atoi(ptr + 2);
+    else return -1;
+
+    return 0;
+}
+
+MSH_CMD_EXPORT(wifi_spi_demo, wifi spi demo);

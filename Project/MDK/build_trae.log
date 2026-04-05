@@ -1,0 +1,7 @@
+*** Using Compiler 'V6.24', folder: 'D:\UniSoftware\Keil_v5\ARM\ARMCLANG\Bin'
+Build target 'nor_sdram_zf_dtcm_v6'
+compiling menu.c...
+linking...
+Program Size: Code=170476 RO-data=19428 RW-data=392 ZI-data=1507960  
+".\Objects\RT106X.axf" - 0 Error(s), 0 Warning(s).
+Build Time Elapsed:  00:00:02

@@ -1,0 +1,96 @@
+#ifndef _PAW3395_H_
+#define _PAW3395_H_
+
+#include "common.h"
+#include "zf_gpio.h"
+#include "zf_systick.h"
+#include "zf_spi.h"
+
+//==============================================================================
+// 硬件接口配置 (SPI3)
+//==============================================================================
+#define PAW3395_SPI_SPEED       (10 * 1000 * 1000)   // 10MHz
+#define PAW3395_SPI             SPI_3
+#define PAW3395_SCK_PIN        SPI3_SCK_B0
+#define PAW3395_MOSI_PIN       SPI3_MOSI_B1
+#define PAW3395_MISO_PIN       SPI3_MISO_B2
+#define PAW3395_CS_PIN          B3
+
+//==============================================================================
+// 控制引脚
+//==============================================================================
+#define PAW3395_NRESET_PIN      B9
+
+// CS 控制
+#define PAW3395_CS_LOW()        fast_gpio_set(PAW3395_CS_PIN, 0)
+#define PAW3395_CS_HIGH()       fast_gpio_set(PAW3395_CS_PIN, 1)
+
+// Reset 控制
+#define PAW3395_RESET_LOW()     fast_gpio_set(PAW3395_NRESET_PIN, 0)
+#define PAW3395_RESET_HIGH()    fast_gpio_set(PAW3395_NRESET_PIN, 1)
+
+//==============================================================================
+// 寄存器地址
+//==============================================================================
+#define PAW3395_REG_PRODUCT_ID       0x00
+#define PAW3395_REG_MOTION           0x02
+#define PAW3395_REG_MotionBurst      0x16
+#define PAW3395_REG_POWERUPRESET     0x3A
+
+// 寄存器值
+#define PAW3395_POWERUPRESET_POWERON 0x5A
+#define PAW3395_PRODUCT_ID_EXPECTED  0x51
+
+// 寄存器位定义
+#define PAW3395_OP_MODE0              0
+#define PAW3395_OP_MODE1              1
+#define PAW3395_PG_FIRST              6
+#define PAW3395_PG_VALID              7
+
+//==============================================================================
+// 时序参数 (单位: 微秒)
+//==============================================================================
+#define PAW3395_TIMINGS_SRAD          5
+#define PAW3395_TIMINGS_SRWSRR        5
+#define PAW3395_TIMINGS_SWW           5
+#define PAW3395_TIMINGS_SWR           5
+#define PAW3395_TIMINGS_NCS_SCLK      1
+#define PAW3395_TIMINGS_BEXIT         5
+
+//==============================================================================
+// DPI 配置
+//==============================================================================
+#define PAW3395_DPI_REG_VALUE         0x13  // 1000 DPI
+#define PAW3395_CPI_DEFAULT          1000.0f
+#define PAW3395_MM_PER_COUNT         (25.4f / PAW3395_CPI_DEFAULT)
+
+//==============================================================================
+// 数据结构
+//==============================================================================
+typedef struct {
+    uint8_t  motion;
+    uint8_t  observation;
+    int16_t  delta_x;
+    int16_t  delta_y;
+} PAW3395_Data_t;
+
+//==============================================================================
+// 全局累积数据（供外部只读）
+//==============================================================================
+volatile extern int16_t paw_dx;
+volatile extern int16_t paw_dy;
+volatile extern float   paw_x_mm;
+volatile extern float   paw_y_mm;
+
+//==============================================================================
+// API 函数
+//==============================================================================
+uint8_t PAW3395_Init(void);                          // 初始化 (含Product ID校验)
+uint8_t PAW3395_ReadMotion(PAW3395_Data_t *data);   // 读取运动数据，返回1=有效运动
+void    PAW3395_MotionBurst(PAW3395_Data_t *data);   // Burst读取
+void    PAW3395_ReadPixelFrame(uint8_t *pFrame);      // 读取像素帧
+
+void    paw3395_thread_start(void);                    // 启动轮询线程
+void    paw3395_reset_position(void);                 // 重置累积位置
+
+#endif // _PAW3395_H_

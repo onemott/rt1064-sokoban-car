@@ -1,0 +1,105 @@
+#ifndef _zf_device_wifi_spi_h
+#define _zf_device_wifi_spi_h
+
+#include "common.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+          
+#define WIFI_SPI_INDEX              (SPI_1)
+#define WIFI_SPI_SPEED              (50 * 1000 * 1000)
+#define WIFI_SPI_SCK_PIN            (SPI1_SCK_D12)
+#define WIFI_SPI_MOSI_PIN           (SPI1_MOSI_D14)
+#define WIFI_SPI_MISO_PIN           (SPI1_MISO_D15)
+#define WIFI_SPI_CS_PIN             (D13)
+#define WIFI_SPI_INT_PIN            (B17)
+#define WIFI_SPI_RST_PIN            (B16)
+
+
+#define WIFI_SPI_RECVIVE_FIFO_SIZE  (1024)
+#define WIFI_SPI_READ_TRANSFER      (1)
+
+#define WIFI_SPI_AUTO_CONNECT       (2)
+
+#if     (WIFI_SPI_AUTO_CONNECT > 2)    
+#error "WIFI_SPI_AUTO_CONNECT 只能为 [0,1,2]" 
+#else   
+#define WIFI_SPI_TARGET_IP          "192.168.137.1"
+#define WIFI_SPI_TARGET_PORT        "6666"
+#define WIFI_SPI_LOCAL_PORT         "6666"
+#endif
+
+
+#define WIFI_SPI_RECVIVE_SIZE       (32)
+#define WIFI_SPI_TRANSFER_SIZE      (4088)
+
+typedef enum
+{
+    WIFI_SPI_INVALID1               = 0x00,
+    WIFI_SPI_RESET                  = 0x01,
+    WIFI_SPI_DATA                   = 0x02,
+    WIFI_SPI_UDP_SEND               = 0x03,
+    WIFI_SPI_CLOSE_SOCKET           = 0x04,
+                
+    WIFI_SPI_SET_WIFI_INFORMATION   = 0x10,
+    WIFI_SPI_SET_SOCKET_INFORMATION = 0x11,
+                    
+    WIFI_SPI_GET_VERSION            = 0x20,
+    WIFI_SPI_GET_MAC_ADDR           = 0x21,
+    WIFI_SPI_GET_IP_ADDR            = 0x22,
+                    
+    WIFI_SPI_REPLY_OK               = 0x80,
+    WIFI_SPI_REPLY_ERROR            = 0x81,
+                    
+    WIFI_SPI_REPLY_DATA_START       = 0x90,
+    WIFI_SPI_REPLY_DATA_END         = 0x91,
+                    
+    WIFI_SPI_REPLY_VERSION          = 0xA0,
+    WIFI_SPI_REPLY_MAC_ADDR         = 0xA1,
+    WIFI_SPI_REPLY_IP_ADDR          = 0xA2,
+    WIFI_SPI_INVALID2               = 0xFF
+}wifi_spi_packets_command_enum;             
+                
+typedef enum                
+{               
+    WIFI_SPI_IDLE,
+    WIFI_SPI_BUSY,
+}wifi_spi_state_enum;               
+                
+                
+typedef struct              
+{               
+    uint8   command;
+    uint8   reserve;
+    uint16  length;
+}wifi_spi_head_struct;              
+                
+                
+typedef struct              
+{               
+    wifi_spi_head_struct  head;
+    uint8 buffer[WIFI_SPI_RECVIVE_SIZE];
+}wifi_spi_packets_struct;               
+                
+                
+extern char wifi_spi_version[12];
+extern char wifi_spi_mac_addr[20];
+extern char wifi_spi_ip_addr_port[25];
+
+uint8   wifi_spi_wifi_connect       (char *wifi_ssid, char *pass_word);
+uint8   wifi_spi_socket_connect     (char *transport_type, char *ip_addr, char *port, char *local_port);
+uint8   wifi_spi_socket_disconnect  (void);
+uint8   wifi_spi_udp_send_now       (void);
+uint32  wifi_spi_send_buffer        (const uint8 *buff, uint32 length);
+void    wifi_spi_send_string        (const char *string);
+uint32  wifi_spi_read_buffer        (uint8 *buffer, uint32 length);
+
+uint8  wifi_spi_init                (char *wifi_ssid, char *pass_word);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
