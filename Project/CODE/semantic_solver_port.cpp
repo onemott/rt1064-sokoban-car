@@ -224,8 +224,8 @@ SemanticSolver::~SemanticSolver() {
 }
 
 void SemanticSolver::notify_id(char id) {
-    // Basic validation: must be 'A'-'J' for boxes or '0'-'9' for targets
-    if ((id >= 'A' && id <= 'J') || (id >= '0' && id <= '9')) {
+    // Basic validation: 'A'-'J' for boxes, '0'-'9' for targets, 'N' for negative sample (background)
+    if ((id >= 'A' && id <= 'J') || (id >= '0' && id <= '9') || id == 'N') {
         incoming_id = id;
         waiting_for_id = false;
         solver_log("Received ID: %c", id);
@@ -1925,6 +1925,118 @@ void SemanticSolver::solve() {
         solver_current_col = player.y + 1;
     }
     // ------------------------------
+    
+    // --- Phase 0: Game Mode Detection ---
+    PRINT_MSG("Phase 0: Game Mode Detection...\n");
+    if (g_demo_enabled && box_count > 0) {
+        // Find nearest box
+        point nearest_box(-1, -1);
+        int min_dist = 9999;
+        int target_idx = -1;
+        
+        for(int i=0; i<box_count; ++i) {
+            int d = heuristic(player, boxes[i].pos);
+            if (d < min_dist) {
+                min_dist = d;
+                nearest_box = boxes[i].pos;
+                target_idx = i;
+            }
+        }
+        
+        if (nearest_box.x != -1) {
+            solver_log("Detect Mode at Box (%d,%d)", nearest_box.x+1, nearest_box.y+1);
+            
+            // Navigate to adjacent cell
+            SimpleVector<point> neighbors = get_neighbors(nearest_box);
+            SimpleVector<point> best_path;
+            point best_neighbor(-1, -1);
+            int best_len = 9999;
+            
+            SimpleVector<point> obstacles;
+            for(int k=0; k<box_count; ++k) if(boxes[k].active) obstacles.push_back(boxes[k].pos);
+            for(int k=0; k<bomb_count; ++k) obstacles.push_back(bombs[k]);
+            
+            for(int n=0; n<neighbors.size; ++n) {
+                point nb = neighbors[n];
+                bool blocked = false;
+                for(int k=0; k<obstacles.size; ++k) {
+                    if (obstacles[k] == nb) { blocked = true; break; }
+                }
+                if (blocked) continue;
+                
+                SimpleVector<point> path = bfs_path(player, nb, obstacles);
+                if (!path.empty() || player == nb) {
+                    if (path.size < best_len) {
+                        best_len = path.size;
+                        best_path = path;
+                        best_neighbor = nb;
+                    }
+                }
+            }
+            
+            if (best_neighbor.x != -1) {
+                // Move there
+                SimpleVector<Action> move_actions;
+                for(int k=1; k<best_path.size; ++k) {
+                     Action act; act.type = ActionType::MOVE; act.pos = best_path[k];
+                     move_actions.push_back(act);
+                }
+                execute_plan_step_by_step(move_actions);
+                
+                // Turn to Face
+                turn_to_face_static(player, nearest_box);
+                
+                // Request ID (Need multiple queries for reliability, or just wait long enough)
+                waiting_for_id = true;
+                incoming_id = 0;
+                wifi_spi_send_string("#REQ_ID#");
+                wifi_spi_udp_send_now();
+                
+                solver_log("Waiting Mode ID...");
+                uint32_t req_start = rt_tick_get();
+                bool timeout = false;
+                while(waiting_for_id) {
+                     rt_thread_mdelay(100);
+                     if (!g_demo_enabled) return;
+                     if (rt_tick_get() - req_start > 10000) { // 10s timeout
+                         timeout = true;
+                         break;
+                     }
+                }
+                
+                if (timeout) {
+                    solver_log("Mode ID Timeout! Defaulting to Semantic.");
+                    game_mode = 1;
+                    g_game_mode = 1;
+                } else {
+                    if (incoming_id == 'N') {
+                        solver_log("Received 'N'. Mode = Classic");
+                        game_mode = 0;
+                        g_game_mode = 0;
+                        // Mark this box as verified so Phase 1 skips it
+                        boxes[target_idx].verified = true;
+                        boxes[target_idx].show_id = false;
+                    } else if (incoming_id >= 'A' && incoming_id <= 'J') {
+                        solver_log("Received '%c'. Mode = Semantic", incoming_id);
+                        game_mode = 1;
+                        g_game_mode = 1;
+                        // Save the recognized ID for Phase 1
+                        boxes[target_idx].real_id = incoming_id;
+                        boxes[target_idx].verified = true;
+                        boxes[target_idx].show_id = true;
+                    } else {
+                        solver_log("Unknown ID '%c'. Defaulting to Semantic.", incoming_id);
+                        game_mode = 1;
+                        g_game_mode = 1;
+                    }
+                    buzzer_try_send(1);
+                }
+                print_grid();
+            } else {
+                solver_log("Cannot reach nearest box for Mode Detect!");
+            }
+        }
+    }
     
     // --- Phase 1: Identification ---
     if (game_mode == 1) {

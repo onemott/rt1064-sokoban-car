@@ -67,15 +67,32 @@ void main(void)
 
         if(rt_sem_trytake(key1_sem) == RT_EOK)
         {
-            current_angle_start_flag = 0;
-            SysAnglePID_flag = 0;
-            rt_thread_delay(100);
-            AngleSetpoint = 0.0f;
-            ekf_start_angle_integration(initial_boot_angle * DEGREE_TO_RAD);
-            current_angle_start_flag = 1;
-            SysAnglePID_flag = 1;
+            // 切换到物体识别模型
+            openmv_switch_to_object_model();
+            buzzer_try_send(1);
         }
         else if(rt_sem_trytake(key2_sem) == RT_EOK)
+        {
+            // 切换到数字识别模型
+            openmv_switch_to_digit_model();
+            buzzer_try_send(1);
+        }
+        else if(rt_sem_trytake(key3_sem) == RT_EOK)
+        {
+            // 请求获取当前的识别结果
+            openmv_request_identification();
+            buzzer_try_send(1);
+        }
+        else if(rt_sem_trytake(key4_sem) == RT_EOK)
+        {
+            // 可以作为确认接收后的复位（如果需要手动发送 ACK）
+						openmv_send_ack();
+						buzzer_try_send(1);
+//            // 原: 停止录制
+//            uart_putchar(USART_4, 'p');
+//            buzzer_try_send(1);
+        }
+        else if(rt_sem_trytake(key5_sem) == RT_EOK)
         {
             current_angle_start_flag = 0;
             SysAnglePID_flag = 0;
@@ -85,36 +102,17 @@ void main(void)
             SysAnglePID_flag = 1;
             solve_now();
         }
-        else if(rt_sem_trytake(key3_sem) == RT_EOK)
-        {
-            // 开始录制
-            uart_putchar(USART_4, 's');
-            buzzer_try_send(1);
-        }
-        else if(rt_sem_trytake(key4_sem) == RT_EOK)
-        {
-            // 停止录制
-            uart_putchar(USART_4, 'p');
-            buzzer_try_send(1);
-        }
-        else if(rt_sem_trytake(key5_sem) == RT_EOK)
-        {
-            move_forward_backward(0.5f, 400);
-            move_sideways(-0.5f, 400);
-            move_stop();
-        }
 
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "角度:%.2f", current_angle);
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE2, YELLOW, "角速度:%.2f", gyro_z_dps);
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE3, YELLOW, "LF:%.1f/%d/%.1f", VLeft_F.Target, encoder_Left_F_speed, VLeft_F.Out);
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE4, YELLOW, "RF:%.1f/%d/%.1f", VRight_F.Target, encoder_Right_F_speed, VRight_F.Out);
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE5, YELLOW, "LB:%.1f/%d/%.1f", VLeft_B.Target, encoder_Left_B_speed, VLeft_B.Out);
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE6, YELLOW, "RB:%.1f/%d/%.1f", VRight_B.Target, encoder_Right_B_speed, VRight_B.Out);
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE7, YELLOW, "Spd:%d", temp_speed);
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE3, YELLOW, "角度:%.2f", current_angle);
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE4, YELLOW, "角速度:%.2f", gyro_z_dps);
+//        ipsPhone_show(IPS_X_LEFT, IPS_LINE3, YELLOW, "LF:%.1f/%d/%.1f", VLeft_F.Target, encoder_Left_F_speed, VLeft_F.Out);
+//        ipsPhone_show(IPS_X_LEFT, IPS_LINE4, YELLOW, "RF:%.1f/%d/%.1f", VRight_F.Target, encoder_Right_F_speed, VRight_F.Out);
+//        ipsPhone_show(IPS_X_LEFT, IPS_LINE5, YELLOW, "LB:%.1f/%d/%.1f", VLeft_B.Target, encoder_Left_B_speed, VLeft_B.Out);
+//        ipsPhone_show(IPS_X_LEFT, IPS_LINE6, YELLOW, "RB:%.1f/%d/%.1f", VRight_B.Target, encoder_Right_B_speed, VRight_B.Out);
 
         float target_current_x = (float)solver_next_target_col * GRID_X_UNIT;
         float target_current_y = (float)solver_next_target_row * GRID_Y_UNIT;
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE8, YELLOW, "Init:%d,%d TheoTarget:%.1f,%.1f", initial_car_row, initial_car_col, target_current_x, target_current_y);
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE8, YELLOW, "Init:%d,%d\n TheoTarget:%.1f,%.1f", initial_car_row, initial_car_col, target_current_x, target_current_y);
 
         ipsPhone_show(IPS_X_LEFT, IPS_LINE10, YELLOW, "Real:%d,%d Dev:%.1f,%.1f", openmv_car_row, openmv_car_col, openmv_car_dr, openmv_car_dc);
         ipsPhone_show(IPS_X_LEFT, IPS_LINE11, GREEN, "X:%.2f Y:%.2f", current_position.x, current_position.y);

@@ -4,6 +4,35 @@
 
 void serial_uart_init(void);
 
+//================================================= OpenART 模型切换指令发送函数
+// 协议格式：
+//   SWITCH:OBJECT\r\n  → 切换到物体识别模型
+//   SWITCH:DIGIT\r\n   → 切换到数字识别模型
+//   QUERY:STATUS\r\n  → 查询当前模型状态
+
+/**
+ * @brief 发送切换到物体识别模型的指令
+ */
+void openmv_switch_to_object_model(void);
+
+/**
+ * @brief 发送切换到数字识别模型的指令
+ */
+void openmv_switch_to_digit_model(void);
+
+/**
+ * @brief 发送查询当前模型状态的指令
+ */
+void openmv_query_model_status(void);
+
+/**
+ * @brief 发送请求识别指令（旧协议，保留兼容）
+ */
+void openmv_request_identification(void);
+
+void openmv_send_ack(void);
+uint8_t calc_crc8(const uint8_t *data, uint16_t len);
+
 bool is_electronic_peripheral(const char *data);
 bool is_common_tool(const char *data);
 extern char *data_part;

@@ -62,7 +62,8 @@
 //==============================================================================
 #define PAW3395_DPI_REG_VALUE         0x13  // 1000 DPI
 #define PAW3395_CPI_DEFAULT          1000.0f
-#define PAW3395_MM_PER_COUNT         (25.4f / PAW3395_CPI_DEFAULT)
+#define PAW3395_MM_PER_COUNTY         (25.4f/57.41f/ PAW3395_CPI_DEFAULT)
+#define PAW3395_MM_PER_COUNTX         (25.4f/58.173f/ PAW3395_CPI_DEFAULT)
 
 //==============================================================================
 // 数据结构

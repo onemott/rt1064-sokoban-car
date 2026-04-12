@@ -838,3 +838,5 @@ void init_display_state(void) {
     display_state.nav_screen_shown = false;
     display_state.last_edit_value = -1.0f;
 }
+
+

@@ -443,14 +443,13 @@ static void paw3395_thread_entry(void *parameter) {
         PAW3395_MotionBurst(&data);
 
         if ((data.motion & 0x80) && (data.delta_x != 0 || data.delta_y != 0)) {
-            paw_dx = data.delta_x;
-            paw_dy = data.delta_y;
-            paw_x_mm += (float)data.delta_x * PAW3395_MM_PER_COUNT;
-            paw_y_mm += (float)data.delta_y * PAW3395_MM_PER_COUNT;
+
+            paw_x_mm += (float)data.delta_x * PAW3395_MM_PER_COUNTX;
+            paw_y_mm += (float)data.delta_y * PAW3395_MM_PER_COUNTY;
 
             if (position_integration_enabled) {
-                float v_paw_x = (float)data.delta_x * PAW3395_MM_PER_COUNT / dt_paw * 0.001f;
-                float v_paw_y = (float)data.delta_y * PAW3395_MM_PER_COUNT / dt_paw * 0.001f;
+                float v_paw_x = (float)data.delta_x * PAW3395_MM_PER_COUNTX / dt_paw * 0.001f ;
+                float v_paw_y = (float)data.delta_y * PAW3395_MM_PER_COUNTY / dt_paw * 0.001f ;
                 ekf_update_optical_flow(&global_ekf, v_paw_x, v_paw_y, 0.15f);
             }
         }

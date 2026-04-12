@@ -1,11 +1,85 @@
 #include "My_all_headfile.h" 
 #include "WIFI_SPI.h"
 #include <stdio.h>
+#include <string.h>
 
 extern void semantic_notify_identification(char id);
 
+//================================================= OpenART 模型切换指令发送函数
+// 协议格式：
+//   SWITCH:OBJECT\r\n  → 切换到物体识别模型（卡通角色）
+//   SWITCH:DIGIT\r\n   → 切换到数字识别模型（0~9）
+//   QUERY:STATUS\r\n  → 查询当前模型状态
+// 波特率：115200, 8N1
+// 发送串口：USART_4 (TX=C16, RX=C17)
+
+volatile uint8_t switch_model_target = 0; // 0: 空闲, 1: 切换物体, 2: 切换数字
+volatile uint8_t switch_model_confirmed = 0; // 是否已收到 OpenART 的生效确认
+uint32_t last_switch_send_time = 0; // 上次发送指令的时间
+
+/**
+ * @brief 发送切换到物体识别模型的指令
+ * @note  发送 SWITCH:OBJECT\r\n，并设置标志位以便循环发送直到收到确认
+ */
+void openmv_switch_to_object_model(void) {
+    switch_model_target = 1;
+    switch_model_confirmed = 0;
+    last_switch_send_time = 0; // 立即触发第一次发送
+}
+
+/**
+ * @brief 发送切换到数字识别模型的指令
+ * @note  发送 SWITCH:DIGIT\r\n，并设置标志位以便循环发送直到收到确认
+ */
+void openmv_switch_to_digit_model(void) {
+    switch_model_target = 2;
+    switch_model_confirmed = 0;
+    last_switch_send_time = 0;
+}
+
+/**
+ * @brief 发送查询当前模型状态的指令
+ * @note  发送 QUERY:STATUS\r\n
+ */
+void openmv_query_model_status(void) {
+    uart_putstr(USART_4, (const int8*)"QUERY:STATUS\r\n");
+    rt_kprintf("[UART4] -> QUERY:STATUS\r\n");
+}
+
+volatile uint8_t req_id_target = 0;          // 是否处于请求识别结果状态
+uint32_t last_req_send_time = 0;             // 上次发送 REQ:ID 的时间
+
+/**
+ * @brief 发送请求获取当前识别结果
+ * @note  启动请求后，由后台线程持续重发直到收到有效结果或超时/主动取消
+ */
 void openmv_request_identification(void) {
-    uart_putstr(USART_4, (const int8*)"#REQ_ID#\n");
+    req_id_target = 1;
+    last_req_send_time = 0; // 立即触发第一次发送
+}
+
+void openmv_send_ack(void) {
+    // 同样，ACK 也是关键信号，重复3次发送确保 OpenART 恢复状态
+    for (int i = 0; i < 3; i++) {
+        uart_putstr(USART_4, (const int8*)"ACK:ID\r\n");
+        rt_thread_mdelay(10);
+    }
+    rt_kprintf("[UART4] -> ACK:ID (Sent 3 times)\r\n");
+}
+
+uint8_t calc_crc8(const uint8_t *data, uint16_t len) {
+    uint8_t crc = 0x00;
+    for (uint16_t i = 0; i < len; i++) {
+        crc ^= data[i];
+        for (uint8_t j = 0; j < 8; j++) {
+            if (crc & 0x80) {
+                crc = (crc << 1) ^ 0x07;
+            } else {
+                crc <<= 1;
+            }
+        }
+    }
+    return crc;
 }
 
 extern void semantic_preview_map_openmv(const char* map_16x12);
@@ -232,15 +306,111 @@ static void openmv_map_thread_entry(void* parameter) {
         
         if (data4_ready) {
             data4_ready = false;
-            if (strncmp((char *)uart4_rx_buf, "ID:", 3) == 0) {
-                char id = uart4_rx_buf[3];
-                if ((id >= 'A' && id <= 'Z') || (id >= '0' && id <= '9')) {
-                    semantic_notify_identification(id);
-                    buzzer_try_send(1);
-                    ipsPhone_show(IPS_X_LEFT, IPS_LINE2, CYAN, "识别结果: %c", id);
+            // 预期格式: RES:ID:X:CRC 或 RES:ID:NONE:CRC
+            if (strncmp((char *)uart4_rx_buf, "RES:ID:", 7) == 0) {
+                // 找到最后两个冒号的位置
+                char *str = (char *)uart4_rx_buf;
+                char *last_colon = strrchr(str, ':');
+                if (last_colon != NULL && (last_colon - str) > 7) {
+                    // 取出 CRC
+                    int rx_crc = 0;
+                    sscanf(last_colon + 1, "%02X", &rx_crc);
+                    
+                    // 计算本地 CRC，校验的字符串部分是最后一个冒号之前的所有字符
+                    int str_len = last_colon - str;
+                    uint8_t local_crc = calc_crc8((const uint8_t *)str, str_len);
+                    
+                    if (local_crc == rx_crc) {
+                        // CRC 校验通过
+                        char id_str[10] = {0};
+                        strncpy(id_str, str + 7, str_len - 7);
+                        id_str[str_len - 7] = '\0';
+                        
+                        if (strcmp(id_str, "NONE") != 0) {
+                            char id = id_str[0];
+                            // 允许 A-Z (包含 N 表示负样本) 和 0-9
+                            if ((id >= 'A' && id <= 'Z') || (id >= '0' && id <= '9')) {
+                                semantic_notify_identification(id);
+                                
+                                // 获取对应的标签名称用于显示
+                                const char *label_name = "未知";
+                                if (id >= 'A' && id <= 'J') {
+                                    const char *object_labels[] = {
+                                        "米老鼠", "皮卡丘", "海绵宝宝", "喜羊羊", 
+                                        "唐老鸭", "哪吒", "大头儿子", "猪猪侠", 
+                                        "葫芦娃", "灰太狼"
+                                    };
+                                    label_name = object_labels[id - 'A'];
+                                } else if (id >= '0' && id <= '9') {
+                                    const char *digit_labels[] = {
+                                        "数字0", "数字1", "数字2", "数字3", "数字4", 
+                                        "数字5", "数字6", "数字7", "数字8", "数字9"
+                                    };
+                                    label_name = digit_labels[id - '0'];
+                                } else if (id == 'N') {
+                                    label_name = "背景/无";
+                                }
+
+                                ipsPhone_show(IPS_X_LEFT, IPS_LINE2, CYAN, "识别:%c(%s)", id, label_name);
+                                
+                                // 确认收到，发送 ACK 让 OpenART 恢复
+                                openmv_send_ack();
+                                
+                                // 停止重发 REQ:ID
+                                req_id_target = 0;
+                            }
+                        } else {
+                            // 尚未准备好，可以什么都不做，主程序会继续轮询 REQ:ID
+                        }
+                    } else {
+                        rt_kprintf("[UART4] CRC Error: rx=%02X, local=%02X\r\n", rx_crc, local_crc);
+                    }
+                }
+            } else if (strncmp((char *)uart4_rx_buf, "SW_OK:OBJECT", 12) == 0) {
+                if (switch_model_target == 1) {
+                    switch_model_confirmed = 1;
+                    switch_model_target = 0; // 收到确认，停止发送
+                    rt_kprintf("[UART4] Switch Object Confirmed\r\n");
+                    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK, "Model: Object ");
+                   
+                }
+            } else if (strncmp((char *)uart4_rx_buf, "SW_OK:DIGIT", 11) == 0) {
+                if (switch_model_target == 2) {
+                    switch_model_confirmed = 1;
+                    switch_model_target = 0; // 收到确认，停止发送
+                    rt_kprintf("[UART4] Switch Digit Confirmed\r\n");
+                    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK, "Model: Digit  ");
                 }
             }
         }
+
+        // --- 周期性发送模型切换指令直到确认 ---
+        if (switch_model_target != 0 && !switch_model_confirmed) {
+            uint32_t current_time = rt_tick_get();
+            // 每隔 150ms 发送一次
+            if (current_time - last_switch_send_time > 150) {
+                if (switch_model_target == 1) {
+                    uart_putstr(USART_4, (const int8*)"SWITCH:OBJECT\r\n");
+                    rt_kprintf("[UART4] (Retry) -> SWITCH:OBJECT\r\n");
+                } else if (switch_model_target == 2) {
+                    uart_putstr(USART_4, (const int8*)"SWITCH:DIGIT\r\n");
+                    rt_kprintf("[UART4] (Retry) -> SWITCH:DIGIT\r\n");
+                }
+                last_switch_send_time = current_time;
+            }
+        }
+        
+        // --- 周期性请求识别结果直到获取成功 ---
+        if (req_id_target != 0) {
+            uint32_t current_time = rt_tick_get();
+            // 每隔 100ms 尝试请求一次，直到 OpenART 发回不是 NONE 的结果
+            if (current_time - last_req_send_time > 100) {
+                uart_putstr(USART_4, (const int8*)"REQ:ID\r\n");
+                rt_kprintf("[UART4] (Retry) -> REQ:ID\r\n");
+                last_req_send_time = current_time;
+            }
+        }
+        // ------------------------------------
 
         if (openmv_map_ready) {
             rt_enter_critical();

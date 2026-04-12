@@ -1,7 +1,7 @@
 
 import cv2
 import numpy as np
-from main import MapRecognizer
+from openart分类识别端 import MapRecognizer
 
 def debug_alignment():
     recognizer = MapRecognizer()
