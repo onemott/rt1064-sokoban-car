@@ -1,8 +1,23 @@
 #pragma once
+
+// 调试宏：设置为 1 启用 Phase 0 视觉校准后的暂停机制，0 则禁用（默认不暂停）
+#define ENABLE_PHASE0_PAUSE 0
+
+// 校准开关：设置为 1 启用 Phase 0 视觉校准，0 则跳过校准直接使用里程计位置
+#define ENABLE_PHASE0_CALIBRATION 0
+
+// 自动执行开关：设置为 1 启用接收地图后自动执行任务，0 则等待手动调试指令（如 pos_goto）
+// 调试模式下，小车会停在接收地图后的位置，需要通过 debug 串口手动控制
+#define ENABLE_AUTO_SOLVE 0
+
+// 导出宏供其他文件使用
+#define IS_AUTO_SOLVE_ENABLED() (ENABLE_AUTO_SOLVE)
+
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include "point.h"
+#include "motion_model.h"
 
 // SDRAM Allocation Helpers (Declared here, defined in cpp)
 extern "C" {
@@ -272,7 +287,7 @@ private:
     BufferResult find_buffer_move();
     
     bool execute_bomb_task(point target_wall);
-    void execute_plan_step_by_step(const SimpleVector<Action>& plan);
+    void execute_plan_step_by_step(const SimpleVector<Action>& plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
     
     // Helpers
     bool is_occupied(point p) const;
@@ -280,6 +295,10 @@ private:
     SimpleVector<point> bfs_path_ignore_boxes(point start, point end);
     SimpleVector<point> get_walls_in_path(const SimpleVector<point>& path);
     int get_path_cost(point start, point end);
+    
+    // Pure Pursuit & Smoothing
+    SimpleVector<PathPoint> generate_smoothed_path(const SimpleVector<point>& grid_path);
+    void execute_pure_pursuit_plan(const SimpleVector<Action>& raw_plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
     
     // Mobility Analysis
     void compute_reachable(point start, bool visited[32][32]);

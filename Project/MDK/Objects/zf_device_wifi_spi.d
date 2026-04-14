@@ -31,4 +31,4 @@
   ..\..\Libraries\nxp_libraries\drives\fsl_gpio.h \
   ..\..\Libraries\seekfree_libraries\zf_iomuxc.h \
   ..\..\Libraries\seekfree_libraries\zf_systick.h ..\CODE\function.h \
-  ..\CODE\zf_common_fifo.h
+  ..\CODE\crc8.h ..\CODE\zf_common_fifo.h

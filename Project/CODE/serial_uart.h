@@ -2,6 +2,13 @@
 #define _SERIAL_UART_h_
 #include "common.h"
 
+// --- 发车区配置 ---
+#define START_ZONE_DISTANCE_CM (50.0f) // 发车区自定义移出距离(cm)
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void serial_uart_init(void);
 
 //================================================= OpenART 模型切换指令发送函数
@@ -30,8 +37,13 @@ void openmv_query_model_status(void);
  */
 void openmv_request_identification(void);
 
-void openmv_send_ack(void);
-uint8_t calc_crc8(const uint8_t *data, uint16_t len);
+/**
+ * @brief 发送请求获取地图结果
+ */
+void openmv_request_map(void);
+void openmv_send_remap(void);
+
+void openmv_send_id_ack(void);
 
 bool is_electronic_peripheral(const char *data);
 bool is_common_tool(const char *data);
@@ -65,6 +77,10 @@ extern int position_check_real_col;
 extern volatile int32_t paw3395_rx_x;
 extern volatile int32_t paw3395_rx_y;
 extern volatile bool paw3395_data_updated;
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
 

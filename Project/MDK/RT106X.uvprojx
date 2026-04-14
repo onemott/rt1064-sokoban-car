@@ -2156,6 +2156,16 @@
               <FilePath>..\CODE\function.h</FilePath>
             </File>
             <File>
+              <FileName>crc8.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\CODE\crc8.c</FilePath>
+            </File>
+            <File>
+              <FileName>crc8.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\crc8.h</FilePath>
+            </File>
+            <File>
               <FileName>PID.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\CODE\PID.c</FilePath>
@@ -4561,6 +4571,16 @@
               <FileName>function.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\function.h</FilePath>
+            </File>
+            <File>
+              <FileName>crc8.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\CODE\crc8.c</FilePath>
+            </File>
+            <File>
+              <FileName>crc8.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\crc8.h</FilePath>
             </File>
             <File>
               <FileName>PID.c</FileName>

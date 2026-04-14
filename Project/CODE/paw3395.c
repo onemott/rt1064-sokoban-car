@@ -444,6 +444,9 @@ static void paw3395_thread_entry(void *parameter) {
 
         if ((data.motion & 0x80) && (data.delta_x != 0 || data.delta_y != 0)) {
 
+            paw_dx = data.delta_x;
+            paw_dy = data.delta_y;
+
             paw_x_mm += (float)data.delta_x * PAW3395_MM_PER_COUNTX;
             paw_y_mm += (float)data.delta_y * PAW3395_MM_PER_COUNTY;
 

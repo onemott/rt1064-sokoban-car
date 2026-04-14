@@ -526,13 +526,10 @@ void imu963ra_pit_handler(void *parm)
 		gyro_y_dps -= IMU_offset[1];
 		gyro_z_dps -= IMU_offset[2];
 
-		static uint32_t last_imu_update = 0;
-		if (last_imu_update == 0) last_imu_update = rt_tick_get();
-		float dt_imu = (rt_tick_get() - last_imu_update) * 0.001f;
-		last_imu_update = rt_tick_get();
+
 	if(current_angle_start_flag==1) {
         // 1. 高频直接积分：保证控制稳定性（零延迟）
-        current_angle += gyro_z_dps * dt_imu;
+        current_angle += gyro_z_dps * 0.005f;
     }
 	else {
 		    current_angle = initial_boot_angle;
@@ -545,7 +542,7 @@ void imu963ra_thread(void)
   if (imu963ra_init()) {
     rt_kprintf("IMU963RA init error.\n"); // 
   } else
-    pit_interrupt_ms(PIT_CH1, 2);
+    pit_interrupt_ms(PIT_CH1, 5);
 }
 
 MSH_CMD_EXPORT(imu963ra_thread, imu963ra thread example);

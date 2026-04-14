@@ -24,4 +24,4 @@
   ..\..\Libraries\rttherad_libraries\include\rtservice.h \
   ..\..\Libraries\rttherad_libraries\include\rtm.h \
   ..\..\Libraries\rttherad_libraries\components\finsh\finsh_api.h \
-  ..\CODE\function.h
+  ..\CODE\function.h ..\CODE\crc8.h

@@ -16,6 +16,20 @@ extern "C" {
     extern float AngleSetpoint;     // From motion_model.c
     extern uint8 SysAnglePID_flag;  // From motion_model.c
     extern void set_position_integration(uint8_t enable); // From motion_model.c
+    extern void calibrate_position_with_openart(int target_row, int target_col);
+    
+    // OpenART Communication
+    extern void openmv_switch_to_object_model(void);
+    extern void openmv_switch_to_digit_model(void);
+    extern void openmv_request_identification(void);
+    extern volatile uint8_t switch_model_confirmed;
+    extern volatile uint8_t req_id_target;
+    
+    extern void openmv_send_remap(void);
+    extern void openmv_request_map(void);
+    extern volatile bool openmv_map_ready;
+    extern char openmv_map_buf[];
+    extern void trigger_leave_start_zone(void);
 }
 
 // LCD Colors (RGB565)
@@ -26,6 +40,10 @@ const uint16_t COL_RED     = RGB565_RED;
 const uint16_t COL_CYAN    = RGB565_CYAN;
 const uint16_t COL_PURPLE  = RGB565_PURPLE;
 const uint16_t COL_WHITE   = RGB565_WHITE;
+const uint16_t COL_PINK    = RGB565_PINK;
+
+// --- Debugging Flags ---
+volatile bool g_phase0_pause = ENABLE_PHASE0_PAUSE; // Set to true via debugger to pause after Phase 0 calibration
 
 // ----------------------------------------------------------------------------
 // SDRAM Heap Initialization
@@ -1629,37 +1647,298 @@ bool SemanticSolver::execute_bomb_task(point target_wall_in) {
 }
 
 // Optimized Path Node function
-static SimpleVector<Action> optimizePathNodes(const SimpleVector<Action>& rawPath, point start_pos) {
+SimpleVector<PathPoint> SemanticSolver::generate_smoothed_path(const SimpleVector<point>& grid_path) {
+    SimpleVector<PathPoint> smooth_path;
+    if (grid_path.size == 0) return smooth_path;
+    
+    SimpleVector<PathPoint> phys_path;
+    for (int i = 0; i < grid_path.size; i++) {
+        PathPoint p;
+        p.x = (grid_path[i].y + 1) * GRID_X_UNIT; // y is col
+        p.y = (grid_path[i].x + 1) * GRID_Y_UNIT; // x is row
+        phys_path.push_back(p);
+    }
+    
+    if (phys_path.size <= 2) {
+        return phys_path;
+    }
+    
+    SimpleVector<PathPoint> current = phys_path;
+    for (int iter = 0; iter < 2; iter++) {
+        SimpleVector<PathPoint> next_path;
+        next_path.push_back(current[0]);
+        for (int i = 0; i < current.size - 1; i++) {
+            PathPoint p0 = current[i];
+            PathPoint p1 = current[i+1];
+            
+            PathPoint q0;
+            q0.x = 0.75f * p0.x + 0.25f * p1.x;
+            q0.y = 0.75f * p0.y + 0.25f * p1.y;
+            
+            PathPoint q1;
+            q1.x = 0.25f * p0.x + 0.75f * p1.x;
+            q1.y = 0.25f * p0.y + 0.75f * p1.y;
+            
+            if (i > 0) next_path.push_back(q0);
+            next_path.push_back(q1);
+        }
+        next_path.push_back(current[current.size - 1]);
+        current = next_path;
+    }
+    
+    // Costmap Inflation Check
+    for (int i = 0; i < current.size; i++) {
+        PathPoint pt = current[i];
+        
+        // Find nearest obstacle (wall or box)
+        float min_dist_sq = 1000000.0f;
+        float nx = 0, ny = 0;
+        
+        // Walls
+        for(int r=0; r<rows; ++r) {
+            for(int c=0; c<cols; ++c) {
+                if (grid[r][c] == '#' || grid[r][c] == 'O') {
+                    float ox = (c + 1) * GRID_X_UNIT;
+                    float oy = (r + 1) * GRID_Y_UNIT;
+                    float dx = pt.x - ox;
+                    float dy = pt.y - oy;
+                    float dsq = dx*dx + dy*dy;
+                    if (dsq < min_dist_sq) {
+                        min_dist_sq = dsq;
+                        nx = ox; ny = oy;
+                    }
+                }
+            }
+        }
+        
+        // Boxes
+        for(int b=0; b<box_count; ++b) {
+            float ox = (boxes[b].pos.y + 1) * GRID_X_UNIT;
+            float oy = (boxes[b].pos.x + 1) * GRID_Y_UNIT;
+            float dx = pt.x - ox;
+            float dy = pt.y - oy;
+            float dsq = dx*dx + dy*dy;
+            if (dsq < min_dist_sq) {
+                min_dist_sq = dsq;
+                nx = ox; ny = oy;
+            }
+        }
+        
+        // Bombs
+        for(int b=0; b<bomb_count; ++b) {
+            float ox = (bombs[b].y + 1) * GRID_X_UNIT;
+            float oy = (bombs[b].x + 1) * GRID_Y_UNIT;
+            float dx = pt.x - ox;
+            float dy = pt.y - oy;
+            float dsq = dx*dx + dy*dy;
+            if (dsq < min_dist_sq) {
+                min_dist_sq = dsq;
+                nx = ox; ny = oy;
+            }
+        }
+        
+        float min_dist = sqrtf(min_dist_sq);
+        if (min_dist < costmap_inflation_radius && min_dist > 0.01f) {
+            // Push point away from obstacle
+            float push_dist = costmap_inflation_radius - min_dist;
+            float dx = pt.x - nx;
+            float dy = pt.y - ny;
+            pt.x += (dx / min_dist) * push_dist;
+            pt.y += (dy / min_dist) * push_dist;
+            current[i] = pt;
+        }
+    }
+    
+    return current;
+}
+
+void SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_plan, float final_offset_x, float final_offset_y) {
+    // Instead of step by step, group consecutive MOVE actions into a single smooth trajectory
+    SimpleVector<Action> plan = raw_plan;
+    
+    int i = 0;
+    while (i < plan.size) {
+        if (plan[i].type == ActionType::MOVE) {
+            // Collect all consecutive MOVEs
+            SimpleVector<point> move_path;
+            move_path.push_back(player); // Current position as start
+            
+            int j = i;
+            while (j < plan.size && plan[j].type == ActionType::MOVE) {
+                move_path.push_back(plan[j].pos);
+                j++;
+            }
+            
+            // Smooth and execute
+            SimpleVector<PathPoint> smooth_path = generate_smoothed_path(move_path);
+            
+            if (smooth_path.size > 0) {
+                rt_snprintf(last_action_status, sizeof(last_action_status), "PurePursuit: %d pts", smooth_path.size);
+                
+                point final_pos = move_path[move_path.size - 1];
+                solver_next_target_row = final_pos.x + 1;
+                solver_next_target_col = final_pos.y + 1;
+                
+                if (j == plan.size && (final_offset_x != 0.0f || final_offset_y != 0.0f)) {
+                    smooth_path[smooth_path.size - 1].x += final_offset_x;
+                    smooth_path[smooth_path.size - 1].y += final_offset_y;
+                }
+                
+                move_pure_pursuit(smooth_path.data, smooth_path.size);
+                
+                player = final_pos;
+                solver_current_row = player.x + 1;
+                solver_current_col = player.y + 1;
+            }
+            
+            i = j;
+        } else {
+            // It's a PUSH or EXPLODE action. Execute it directly.
+            Action action = plan[i];
+            
+            point target_pos = action.player_to;
+            char move_str[64];
+            memset(move_str, 0, sizeof(move_str));
+            
+            int dx = target_pos.x - player.x;
+            int dy = target_pos.y - player.y;
+            
+            if (dx != 0 || dy != 0) {
+                char dir = 0;
+                int dist = 0;
+                
+                if (dx < 0) { dir = 'U'; dist = -dx; }
+                else if (dx > 0) { dir = 'D'; dist = dx; }
+                else if (dy < 0) { dir = 'L'; dist = -dy; }
+                else if (dy > 0) { dir = 'R'; dist = dy; }
+                
+                if (dist >= sizeof(move_str)) dist = sizeof(move_str) - 1;
+                for(int k=0; k<dist; ++k) move_str[k] = dir;
+                move_str[dist] = '\0';
+
+                rt_snprintf(last_action_status, sizeof(last_action_status), "Move: %s", move_str);
+                
+                solver_current_row = player.x + 1;
+                solver_current_col = player.y + 1;
+                solver_next_target_row = target_pos.x + 1;
+                solver_next_target_col = target_pos.y + 1;
+                solver_next_dir = move_str[0];
+                
+                extern int g_is_long_push;
+                if (action.type == ActionType::PUSH && dist > 1) {
+                    g_is_long_push = 1;
+                } else {
+                    g_is_long_push = 0;
+                }
+                
+                move_by_string(move_str);
+                g_is_long_push = 0;
+            }
+            
+            player = target_pos;
+            solver_current_row = player.x + 1;
+            solver_current_col = player.y + 1;
+            
+            if (action.type == ActionType::PUSH) {
+                 rt_snprintf(last_action_status, sizeof(last_action_status), "PUSH %c to (%d,%d)", action.box_char, action.pos.x+1, action.pos.y+1);
+                 
+                 if (action.box_char == '*') {
+                     for(int b=0; b<bomb_count; ++b) {
+                         if (bombs[b] == target_pos) {
+                             bombs[b] = action.pos;
+                             break;
+                         }
+                     }
+                 } else {
+                     set_box_pos(action.box_char, action.pos);
+                 }
+            } else if (action.type == ActionType::EXPLODE) {
+                rt_snprintf(last_action_status, sizeof(last_action_status), "EXPLODE at (%d,%d)", action.pos.x+1, action.pos.y+1);
+                
+                int dr[] = {-1, -1, -1, 0, 0, 0, 1, 1, 1};
+                int dc[] = {-1, 0, 1, -1, 0, 1, -1, 0, 1};
+                
+                for(int k=0; k<9; ++k) {
+                    int nx = action.pos.x + dr[k];
+                    int ny = action.pos.y + dc[k];
+                    
+                    if (nx < 0 || nx >= rows || ny < 0 || ny >= cols) continue;
+                    if (nx == 0 || nx == rows - 1 || ny == 0 || ny == cols - 1) continue;
+                    if (player.x == nx && player.y == ny) continue;
+                    
+                    if (grid[nx][ny] == '#') {
+                        grid[nx][ny] = ' ';
+                    }
+                    
+                    for(int b=0; b<box_count; ++b) {
+                        if (boxes[b].active && boxes[b].pos.x == nx && boxes[b].pos.y == ny) {
+                            boxes[b].active = false;
+                        }
+                    }
+                }
+                
+                for(int b=0; b<bomb_count; ++b) {
+                    if (bombs[b].x == target_pos.x && bombs[b].y == target_pos.y) {
+                        bombs[b].x = -1;
+                        bombs[b].y = -1;
+                        break;
+                    }
+                }
+            }
+            
+            i++;
+        }
+    }
+}
+
+SimpleVector<Action> optimizePathNodes(const SimpleVector<Action>& rawPath, point start_player) {
     SimpleVector<Action> optimized;
     if (rawPath.empty()) return optimized;
     
-    point curr = start_pos;
+    point curr = start_player;
     int i = 0;
     while (i < rawPath.size) {
         Action act = rawPath[i];
         
-        if (act.type != ActionType::MOVE) {
+        if (act.type != ActionType::MOVE && act.type != ActionType::PUSH) {
             optimized.push_back(act);
-            curr = act.player_to;
+            if (act.type == ActionType::EXPLODE) {
+                curr = act.player_to;
+            }
             i++;
             continue;
         }
         
-        // Start of a MOVE sequence
+        // Start of a MOVE or PUSH sequence
         // Determine direction
-        int dx = act.pos.x - curr.x;
-        int dy = act.pos.y - curr.y;
+        int dx = 0, dy = 0;
+        if (act.type == ActionType::MOVE) {
+            dx = act.pos.x - curr.x;
+            dy = act.pos.y - curr.y;
+        } else { // PUSH
+            dx = act.player_to.x - curr.x;
+            dy = act.player_to.y - curr.y;
+        }
         
         // Look ahead
         int j = i + 1;
-        point next_pos = act.pos;
+        Action merged = act;
         
         while (j < rawPath.size) {
             Action next_act = rawPath[j];
-            if (next_act.type != ActionType::MOVE) break;
+            if (next_act.type != act.type) break;
             
-            int ndx = next_act.pos.x - next_pos.x;
-            int ndy = next_act.pos.y - next_pos.y;
+            // If PUSH, box_char must match
+            if (act.type == ActionType::PUSH && next_act.box_char != act.box_char) break;
+            
+            int ndx = 0, ndy = 0;
+            if (next_act.type == ActionType::MOVE) {
+                ndx = next_act.pos.x - merged.pos.x;
+                ndy = next_act.pos.y - merged.pos.y;
+            } else { // PUSH
+                ndx = next_act.player_to.x - merged.player_to.x;
+                ndy = next_act.player_to.y - merged.player_to.y;
+            }
             
             // Check if same direction
             bool same_dir = false;
@@ -1670,23 +1949,35 @@ static SimpleVector<Action> optimizePathNodes(const SimpleVector<Action>& rawPat
             if (!same_dir) break;
             
             // Extend
-            next_pos = next_act.pos;
+            if (merged.type == ActionType::MOVE) {
+                merged.pos = next_act.pos;
+            } else { // PUSH
+                merged.pos = next_act.pos; // box final destination
+                merged.player_to = next_act.player_to; // player final destination
+            }
             j++;
         }
         
         // Create merged action
-        Action merged = act;
-        merged.pos = next_pos; 
         optimized.push_back(merged);
         
-        curr = next_pos;
+        if (merged.type == ActionType::MOVE) {
+            curr = merged.pos;
+        } else {
+            curr = merged.player_to;
+        }
         i = j;
     }
     
     return optimized;
 }
 
-void SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_plan) {
+void SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_plan, float final_offset_x, float final_offset_y) {
+    if (current_motion_mode == MOTION_MODE_PURE_PURSUIT) {
+        execute_pure_pursuit_plan(raw_plan, final_offset_x, final_offset_y);
+        return;
+    }
+
     // Optimize the path to reduce motor commands
     SimpleVector<Action> plan = optimizePathNodes(raw_plan, player);
 
@@ -1734,8 +2025,26 @@ void SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             solver_next_target_col = target_pos.y + 1;
             solver_next_dir = move_str[0];
             
+            extern int g_is_long_push;
+            if (action.type == ActionType::PUSH && dist > 1) {
+                g_is_long_push = 1;
+            } else {
+                g_is_long_push = 0;
+            }
+            
             // Call Physical Move
-            move_by_string(move_str);
+            if (i == plan.size - 1 && action.type == ActionType::MOVE && (final_offset_x != 0.0f || final_offset_y != 0.0f)) {
+                // Last move with offset
+                float target_physical_x = (float)(target_pos.y + 1) * GRID_X_UNIT + final_offset_x;
+                float target_physical_y = (float)(target_pos.x + 1) * GRID_Y_UNIT + final_offset_y;
+                move_to_position(target_physical_x, target_physical_y);
+                extern void move_stop(void);
+                move_stop();
+            } else {
+                move_by_string(move_str);
+            }
+            
+            g_is_long_push = 0;
         }
         
         // Update Internal State (Player)
@@ -1983,23 +2292,61 @@ void SemanticSolver::solve() {
                 }
                 execute_plan_step_by_step(move_actions);
                 
+                // --- Phase 0 Position Calibration via OpenART ---
+#if ENABLE_PHASE0_CALIBRATION
+                solver_log("Pre-Calibration Pos: %.1f, %.1f", current_position.x, current_position.y);
+                
+                // Call calibration function
+                calibrate_position_with_openart(best_neighbor.y, best_neighbor.x); // row=y, col=x
+                
+                solver_log("Post-Calibration Pos: %.1f, %.1f", current_position.x, current_position.y);
+                
+                // Debugging pause mechanism
+                if (g_phase0_pause) {
+                    solver_log("Phase 0 Paused for Debugging.");
+                    while (g_phase0_pause) {
+                        rt_thread_mdelay(100);
+                        if (!g_demo_enabled) return;
+                    }
+                    solver_log("Phase 0 Resumed.");
+                }
+#else
+                solver_log("Phase 0 Calibration SKIPPED. Pos: %.1f, %.1f", current_position.x, current_position.y);
+#endif
+                
                 // Turn to Face
                 turn_to_face_static(player, nearest_box);
                 
-                // Request ID (Need multiple queries for reliability, or just wait long enough)
+                // --- Switch to Object Model ---
+                solver_log("Switching to Object Model...");
+                openmv_switch_to_object_model();
+                uint32_t switch_start = rt_tick_get();
+                while (!switch_model_confirmed) {
+                    rt_thread_mdelay(50);
+                    if (!g_demo_enabled) return;
+                    if (rt_tick_get() - switch_start > 3000) {
+                        solver_log("Model Switch Timeout!");
+                        break;
+                    }
+                }
+                
+                // Request ID
                 waiting_for_id = true;
                 incoming_id = 0;
-                wifi_spi_send_string("#REQ_ID#");
-                wifi_spi_udp_send_now();
+                openmv_request_identification();
                 
                 solver_log("Waiting Mode ID...");
                 uint32_t req_start = rt_tick_get();
                 bool timeout = false;
                 while(waiting_for_id) {
                      rt_thread_mdelay(100);
-                     if (!g_demo_enabled) return;
+                     if (!g_demo_enabled) {
+                         req_id_target = 0;
+                         return;
+                     }
                      if (rt_tick_get() - req_start > 10000) { // 10s timeout
                          timeout = true;
+                         req_id_target = 0; // Stop requesting
                          break;
                      }
                 }
@@ -2007,19 +2354,16 @@ void SemanticSolver::solve() {
                 if (timeout) {
                     solver_log("Mode ID Timeout! Defaulting to Semantic.");
                     game_mode = 1;
-                    g_game_mode = 1;
                 } else {
                     if (incoming_id == 'N') {
                         solver_log("Received 'N'. Mode = Classic");
                         game_mode = 0;
-                        g_game_mode = 0;
                         // Mark this box as verified so Phase 1 skips it
                         boxes[target_idx].verified = true;
                         boxes[target_idx].show_id = false;
                     } else if (incoming_id >= 'A' && incoming_id <= 'J') {
                         solver_log("Received '%c'. Mode = Semantic", incoming_id);
                         game_mode = 1;
-                        g_game_mode = 1;
                         // Save the recognized ID for Phase 1
                         boxes[target_idx].real_id = incoming_id;
                         boxes[target_idx].verified = true;
@@ -2027,7 +2371,6 @@ void SemanticSolver::solve() {
                     } else {
                         solver_log("Unknown ID '%c'. Defaulting to Semantic.", incoming_id);
                         game_mode = 1;
-                        g_game_mode = 1;
                     }
                     buzzer_try_send(1);
                 }
@@ -2137,20 +2480,41 @@ void SemanticSolver::solve() {
             // 4. Turn to Face
             turn_to_face_static(player, target_pos);
             
+            // --- Switch Model based on Target Type ---
+            solver_log("Switching to %s Model...", is_box ? "Object" : "Digit");
+            if (is_box) {
+                openmv_switch_to_object_model();
+            } else {
+                openmv_switch_to_digit_model();
+            }
+            
+            uint32_t switch_start = rt_tick_get();
+            while (!switch_model_confirmed) {
+                rt_thread_mdelay(50);
+                if (!g_demo_enabled) return;
+                if (rt_tick_get() - switch_start > 3000) {
+                    solver_log("Model Switch Timeout!");
+                    break;
+                }
+            }
+            
             // 5. Request ID
             waiting_for_id = true;
             incoming_id = 0;
-            wifi_spi_send_string("#REQ_ID#");
-            wifi_spi_udp_send_now();
+            openmv_request_identification();
             
             solver_log("Waiting for ID...");
             uint32_t req_start = rt_tick_get();
             bool timeout = false;
             while(waiting_for_id) {
                  rt_thread_mdelay(100);
-                 if (!g_demo_enabled) return;
+                 if (!g_demo_enabled) {
+                     req_id_target = 0;
+                     return;
+                 }
                  if (rt_tick_get() - req_start > 10000) { // 10s timeout
                      timeout = true;
+                     req_id_target = 0; // Stop requesting
                      break;
                  }
             }
@@ -2333,6 +2697,30 @@ void SemanticSolver::solve() {
         for(int k=0; k<box_count; ++k) if(boxes[k].active) obstacles.push_back(boxes[k].pos);
         for(int k=0; k<bomb_count; ++k) obstacles.push_back(bombs[k]);
         
+        // Calculate offset before executing path
+        extern volatile int start_zone_offset_direction;
+        
+        float d_X_global = 0.0f;
+        float d_Y_global = 0.0f;
+        
+        // 只有方向标志不为0才说明当初有发车偏移
+        if (start_zone_offset_direction != 0) {
+            PRINT_MSG("Applying Start Zone Offset Compensation directly to path...\n");
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE1, COL_YELLOW, "返回发车区(带偏移补偿)");
+            
+            float distance_abs = fabsf((float)START_ZONE_DISTANCE_CM);
+            if (start_zone_offset_direction == 1) {
+                // 如果当初是向左发车（+X方向），返回时需要向右补偿（-X方向）
+                d_X_global = distance_abs; 
+            } else if (start_zone_offset_direction == 2) {
+                // 如果当初是向右发车（-X方向），返回时需要向左补偿（+X方向）
+                d_X_global = -distance_abs;  
+            }
+            
+            // 补偿应用后，重置方向标志位，因为我们将它直接合入最后一步
+            start_zone_offset_direction = 0;
+        }
+
         SimpleVector<point> return_path = bfs_path(player, start_pos, obstacles);
         if (!return_path.empty()) {
              SimpleVector<Action> move_actions;
@@ -2340,7 +2728,7 @@ void SemanticSolver::solve() {
                   Action act; act.type = ActionType::MOVE; act.pos = return_path[k];
                   move_actions.push_back(act);
              }
-             execute_plan_step_by_step(move_actions);
+             execute_plan_step_by_step(move_actions, d_X_global, d_Y_global);
         } else {
              PRINT_MSG("Return path blocked!\n");
         }
@@ -2349,6 +2737,65 @@ void SemanticSolver::solve() {
     }
 
     PRINT_MSG("Solver Finished.\n");
+    
+    // --- 关卡结束逻辑 ---
+    // N 次发车限制，0 为无限次，大于 0 为限制发车次数
+    #define MAX_AUTO_RUN_LIMIT 0
+    static int current_auto_run_count = 0;
+    current_auto_run_count++;
+    
+    if (MAX_AUTO_RUN_LIMIT > 0 && current_auto_run_count >= MAX_AUTO_RUN_LIMIT) {
+        PRINT_MSG("Reached maximum auto run limit (%d). Halting.\n", MAX_AUTO_RUN_LIMIT);
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "已达最大发车次数 停止运行");
+        return; // 达到次数限制，不再下发 $REMAP$ 和请求地图，直接挂起线程
+    }
+
+    // 任务完成后回到发车区，清理状态，等待视觉端重扫并由串口线程接管发车
+    PRINT_MSG("Level completed. Triggering REMAP and yielding to UART thread...\n");
+    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_YELLOW, "关卡完成 准备重扫");
+    
+    // 【修改】：在发车区彻底将车身朝向归零 (对齐场地绝对北向/0度)
+    // 这样在二次发车以及后续解题走格子时，车身的坐标系能与绝对地图网格完美重合！
+    extern float current_angle;
+    if (abs((int)current_angle) > 2) {
+        PRINT_MSG("Auto-aligning robot to 0 degrees...\n");
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE1, COL_YELLOW, "自动回正车头...");
+        // 调用底层的角度旋转控制，目标 0.0f
+        turn_to_angle(0.0f);
+        // 等待车身完全停止并稳定
+        rt_thread_mdelay(1000); 
+    } else {
+        rt_thread_mdelay(1000); // 如果已经很正了，稍微稳定一下车身
+    }
+    
+    // 强制重置发车状态标志位，确保串口线程收到 NOMAP 时能正常拉起发车线程
+    extern volatile int start_zone_offset_time_ms;
+    extern volatile int start_zone_offset_direction;
+    // 【修复】：这里的 time_ms 绝对不能清 0，否则后续即使收到 NOMAP，
+    // 小车也会因为 time_ms == 0 而陷入“以为自己还没触发”的死循环（只有按键能打破）
+    // 只有第一次开机时，才需要按键。从第一关返回后，应该自动流转！
+    // 但是这里需要和串口那边的 NOMAP 判断做解耦，我们要让小车认为自己回到了“准备触发”状态
+    start_zone_offset_time_ms = 0; 
+    start_zone_offset_direction = 0;
+    
+    // 【修复】：必须同时清空串口的 last_map 缓存。
+    // 否则第三次发车时，如果视觉端发来的 NOMAP 和第二次发车前的 NOMAP 一模一样，
+    // 防抖逻辑 (strcmp(local_buf, openmv_last_map) == 0) 会一直成立，或者一直不成立，导致无法触发
+    extern char openmv_last_map[256];
+    extern volatile bool openmv_last_valid;
+    openmv_last_map[0] = '\0';
+    openmv_last_valid = false;
+    
+    // 发送重扫指令，这会导致视觉端进入寻找边框状态并大概率发送 NOMAP
+    openmv_send_remap();
+    rt_thread_mdelay(200); // 等待视觉端处理重置指令
+    
+    // 【关键修复】：开启重新请求地图标志位。
+    // 如果不调用此函数，小车不会发送 REQ:MAP，OpenART 端也不会回复 NOMAP
+    openmv_request_map();
+    
+    // 当前求解器线程光荣退休，让出 CPU 给 serial_uart.c 的串口接收线程。
+    // 当串口线程收到稳定的 NOMAP 时，它会负责拉起 trigger_leave_start_zone()。
 }
 
 // 定义默认地图（硬编码），存放在 SDRAM
@@ -2371,6 +2818,15 @@ static void semantic_solve_entry(void* parameter) {
 }
 
 extern "C" void semantic_solve(void) {
+    rt_thread_t existing_tid = rt_thread_find((char*)"solver");
+    if (existing_tid != RT_NULL) {
+        rt_kprintf("Warning: Old solver thread found, trying to delete...\n");
+        // 【修复】：对于通过 rt_thread_create 动态创建的线程，应该使用 rt_thread_delete
+        // 而不是 rt_thread_detach (会导致 assertion failed 报错死机)
+        rt_thread_delete(existing_tid);
+        rt_thread_mdelay(50); // Small delay to let system breathe
+    }
+    
     // Create a thread with large stack (32KB) to prevent stack overflow
     // and run the solver in it.
     rt_thread_t tid = rt_thread_create("solver", semantic_solve_entry, RT_NULL, 
@@ -2512,7 +2968,20 @@ static void openmv_path_thread_entry(void* parameter) {
 
 extern "C" void semantic_solve_openmv_path(const char* map_16x12) {
     if (!map_16x12) return;
-    if (openmv_path_busy) return;
+    
+    // Safety check for thread name collision (prevent RT-Thread object manager crash)
+    rt_thread_t existing_tid = rt_thread_find((char*)"omvpath");
+    if (existing_tid != RT_NULL) {
+        rt_kprintf("Warning: Old omvpath thread found, deleting...\n");
+        rt_thread_delete(existing_tid); // 动态创建的线程必须用 delete
+        rt_thread_mdelay(50);
+        openmv_path_busy = false; // Force reset flag if thread was dead
+    }
+    
+    if (openmv_path_busy) {
+        rt_kprintf("Warning: openmv_path_busy is true, solver is currently running.\n");
+        return;
+    }
     openmv_path_busy = true;
     strncpy(openmv_map_cache, map_16x12, sizeof(openmv_map_cache) - 1);
     openmv_map_cache[sizeof(openmv_map_cache) - 1] = '\0';

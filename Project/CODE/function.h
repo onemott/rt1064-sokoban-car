@@ -1,6 +1,7 @@
 #ifndef _FUNCTION_H_
 #define _FUNCTION_H_
 #include "common.h"
+#include "crc8.h"
 #define     func_abs(x)             ((x) >= 0 ? (x): -(x))
 //-------------------------------------------------------------------------------------------------------------------
 // 函数简介     限幅 数据范围是 [-32768,32767]
@@ -44,7 +45,6 @@ double my_sin(double rad);
 double my_cos(double rad);
 uint32 my_sprintf (int8 *buff, const int8 *format, ...);
 bool parse_xy(const char *buf, int *x, int *y);
-uint8_t crc8(const uint8_t *data, uint16_t len) ;
 int find_max(int a, int b);
 int find_min(int a, int b);
 // 定义宏用于限制值的范围

@@ -35,8 +35,11 @@
 // #include "math.h"
 #include "speed_control.h"
 #include "zf_device_imu963ra.h"
+//==============================================================四位拨码开关
 #define SWITCH1             (C26)
 #define SWITCH2             (C27)
+// #define SWITCH3             (C28) // 预留给下一代主板
+// #define SWITCH4             (C29) // 预留给下一代主板
 #include <rthw.h>
 #include <rtthread.h>
 #include "fsl_common.h"

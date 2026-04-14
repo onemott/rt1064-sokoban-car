@@ -1,0 +1,7 @@
+- [x] `openart地图识别端.py` 成功解析了 `$CHECK$r,c` 指令并存储了目标坐标。
+- [x] `openart地图识别端.py` 成功在追踪模式中计算并发送包含 `dr` 和 `dc` 浮点偏差的 `CAR:...,VEC:...` 字符串。
+- [x] `calibrate_position_with_openart` 在 `motion_model.h` 和 `motion_model.c` 中被正确实现。
+- [x] `calibrate_position_with_openart` 内部成功先发送了包含目标坐标的 `$CHECK$r,c\n` 给 OpenART 端。
+- [x] 该校准函数能利用接收到的偏差成功执行闭环移动并最终重置了 `current_position`。
+- [x] `semantic_solver_port.cpp` 在 Phase 0 到达最近箱子的邻接网格时，成功调用了上述校准函数。
+- [x] `semantic_solver_port.cpp` 成功增加了调试用的全局暂停逻辑（如 `while(g_phase0_pause)`），并且能正常工作。

@@ -28,8 +28,9 @@ void motor_0_pwm(int16 pwm) {
     pwm_duty(PWM2_MODULE3_CHA_D2, -pwm);
   }
 }
+
 void motor_1_pwm(int16 pwm) {
-  pwm = func_limit(pwm, 10000);
+  pwm = func_limit(pwm, 8000);//避免过分超过电机额定电压
 	  if (pwm > 0) {
     gpio_set(D4, 0);//右前轮逆时针转动
     pwm_duty(PWM1_MODULE3_CHA_B10, pwm);
@@ -38,8 +39,9 @@ void motor_1_pwm(int16 pwm) {
     pwm_duty(PWM1_MODULE3_CHA_B10, -pwm);
   }
 }
+
 void motor_2_pwm(int16 pwm) {
-  pwm = func_limit(pwm, 10000);
+  pwm = func_limit(pwm, 8000);
 	  if (pwm > 0) {
     gpio_set(C7, 1);//左后轮逆时针转动
     pwm_duty(PWM2_MODULE0_CHA_C6, pwm);
@@ -50,7 +52,7 @@ void motor_2_pwm(int16 pwm) {
 }
 
 void motor_3_pwm(int16 pwm) {
-  pwm = func_limit(pwm, 10000);
+  pwm = func_limit(pwm, 8000);
 	  if (pwm > 0) {
     gpio_set(C8, 1);//右后轮逆时针转动
     pwm_duty(PWM2_MODULE1_CHB_C9, pwm);

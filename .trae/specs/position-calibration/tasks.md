@@ -1,0 +1,17 @@
+# 任务列表 (Tasks)
+- [x] 任务 1: 更新 OpenART 脚本以接收目标坐标并输出偏差向量 (VEC)
+  - [x] 确认并优化 `openart地图识别端.py` 对 `$CHECK$r,c\n` 指令的接收和 `pending_check_target` 的存储逻辑。
+  - [x] 在追踪模式中增加小车物理位置（`car_float_row`、`car_float_col`）的计算。
+  - [x] 若 `pending_check_target` 已设定，计算 `err_row` 和 `err_col`（目标坐标 - 当前坐标）。
+  - [x] 通过 UART 持续向 MCU 打印 `CAR:%d,%d;VEC:%.2f,%.2f\n` 包含浮点偏差。
+- [x] 任务 2: 实现 MCU 端的 `calibrate_position_with_openart`
+  - [x] 在 `motion_model.c` 和 `motion_model.h` 中新增 `calibrate_position_with_openart(int target_row, int target_col)`。
+  - [x] 该函数内部首先通过 UART 发送 `$CHECK$target_row,target_col\n` 告知 OpenART 目标坐标。
+  - [x] 等待并读取 `openmv_car_dr`、`openmv_car_dc` 的更新。
+  - [x] 基于上述偏差以及 `global_to_robot_vel` 实现 PID 闭环移动控制。
+  - [x] 闭环微调到达目标后，重置内部变量 `current_position.x` 和 `current_position.y` 为精确的目标网格物理坐标。
+- [x] 任务 3: 在 Phase 0 阶段集成上述校准逻辑与调试暂停
+  - [x] 修改 `semantic_solver_port.cpp`，在 Phase 0 到达 `best_neighbor` 后，打印校准前的 `currentposition` 以供调试观察。
+  - [x] 调用 `calibrate_position_with_openart(best_neighbor.y, best_neighbor.x)`。
+  - [x] 打印校准完成后的精确 `currentposition`。
+  - [x] 新增一个全局变量（例如 `g_phase0_pause`）并在校准完成后添加一个可选的无限等待循环，以供调试。

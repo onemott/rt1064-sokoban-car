@@ -165,6 +165,7 @@
 ".\objects\buzzer.o"
 ".\objects\motor_control.o"
 ".\objects\function.o"
+".\objects\crc8.o"
 ".\objects\pid.o"
 ".\objects\zf_device_ips200.o"
 ".\objects\seekfree_assistant.o"

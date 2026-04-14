@@ -1,0 +1,3 @@
+- [x] `motion_model.c` 中存在 `g_is_long_push` 变量并在 `move_to_position` 中实现了 0.4f 的限速逻辑。
+- [x] `semantic_solver_port.cpp` 中的 `optimizePathNodes` 成功增加了对 `ActionType::PUSH` 的聚合支持。
+- [x] `semantic_solver_port.cpp` 的 `execute_plan_step_by_step` 中正确设置和清除了 `g_is_long_push` 标志位。

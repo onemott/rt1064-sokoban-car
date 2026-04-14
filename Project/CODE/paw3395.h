@@ -62,6 +62,10 @@
 //==============================================================================
 #define PAW3395_DPI_REG_VALUE         0x13  // 1000 DPI
 #define PAW3395_CPI_DEFAULT          1000.0f
+
+// 说明: 
+// 57.41f 和 58.173f 为实际测量得到的 X/Y 轴校准系数（由实测物理距离与理论值的比值得出）。
+// 理论公式为 25.4mm / CPI，加入校准系数后可消除透镜或安装高度误差导致的比例偏移。
 #define PAW3395_MM_PER_COUNTY         (25.4f/57.41f/ PAW3395_CPI_DEFAULT)
 #define PAW3395_MM_PER_COUNTX         (25.4f/58.173f/ PAW3395_CPI_DEFAULT)
 

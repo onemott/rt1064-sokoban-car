@@ -28,9 +28,9 @@
   ..\..\Libraries\seekfree_libraries\zf_gpio.h \
   ..\..\Libraries\nxp_libraries\drives\fsl_gpio.h \
   ..\..\Libraries\seekfree_libraries\zf_iomuxc.h ..\CODE\function.h \
-  ..\CODE\motion_model.h ..\CODE\PID.h ..\CODE\matrix_math.h \
-  ..\CODE\ekf_positioning.h ..\CODE\speed_control.h \
-  ..\CODE\zf_device_ips200.h \
+  ..\CODE\crc8.h ..\CODE\motion_model.h ..\CODE\PID.h \
+  ..\CODE\matrix_math.h ..\CODE\ekf_positioning.h \
+  ..\CODE\speed_control.h ..\CODE\zf_device_ips200.h \
   ..\..\Libraries\seekfree_peripheral\SEEKFREE_FONT.h \
   ..\CODE\display_demo.h ..\CODE\button.h \
   ..\..\Libraries\seekfree_libraries\headfile.h \

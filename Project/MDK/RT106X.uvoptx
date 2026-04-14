@@ -395,8 +395,8 @@
         <Bp>
           <Number>0</Number>
           <Type>0</Type>
-          <LineNumber>369</LineNumber>
-          <EnabledFlag>0</EnabledFlag>
+          <LineNumber>543</LineNumber>
+          <EnabledFlag>1</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
           <HtxType>0</HtxType>
@@ -404,14 +404,14 @@
           <SizeOfObject>0</SizeOfObject>
           <BreakByAccess>0</BreakByAccess>
           <BreakIfRCount>0</BreakIfRCount>
-          <Filename>..\CODE\speed_control.c</Filename>
+          <Filename>..\CODE\serial_uart.c</Filename>
           <ExecCommand></ExecCommand>
           <Expression></Expression>
         </Bp>
         <Bp>
           <Number>1</Number>
           <Type>0</Type>
-          <LineNumber>368</LineNumber>
+          <LineNumber>369</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -427,7 +427,7 @@
         <Bp>
           <Number>2</Number>
           <Type>0</Type>
-          <LineNumber>367</LineNumber>
+          <LineNumber>368</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -443,7 +443,7 @@
         <Bp>
           <Number>3</Number>
           <Type>0</Type>
-          <LineNumber>366</LineNumber>
+          <LineNumber>367</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -459,7 +459,7 @@
         <Bp>
           <Number>4</Number>
           <Type>0</Type>
-          <LineNumber>365</LineNumber>
+          <LineNumber>366</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -475,7 +475,7 @@
         <Bp>
           <Number>5</Number>
           <Type>0</Type>
-          <LineNumber>364</LineNumber>
+          <LineNumber>365</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -491,7 +491,7 @@
         <Bp>
           <Number>6</Number>
           <Type>0</Type>
-          <LineNumber>362</LineNumber>
+          <LineNumber>364</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -507,7 +507,7 @@
         <Bp>
           <Number>7</Number>
           <Type>0</Type>
-          <LineNumber>363</LineNumber>
+          <LineNumber>362</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -523,7 +523,7 @@
         <Bp>
           <Number>8</Number>
           <Type>0</Type>
-          <LineNumber>361</LineNumber>
+          <LineNumber>363</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -539,7 +539,7 @@
         <Bp>
           <Number>9</Number>
           <Type>0</Type>
-          <LineNumber>382</LineNumber>
+          <LineNumber>361</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -555,7 +555,7 @@
         <Bp>
           <Number>10</Number>
           <Type>0</Type>
-          <LineNumber>381</LineNumber>
+          <LineNumber>382</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -571,7 +571,7 @@
         <Bp>
           <Number>11</Number>
           <Type>0</Type>
-          <LineNumber>375</LineNumber>
+          <LineNumber>381</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -587,7 +587,7 @@
         <Bp>
           <Number>12</Number>
           <Type>0</Type>
-          <LineNumber>374</LineNumber>
+          <LineNumber>375</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -603,7 +603,7 @@
         <Bp>
           <Number>13</Number>
           <Type>0</Type>
-          <LineNumber>372</LineNumber>
+          <LineNumber>374</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -619,7 +619,7 @@
         <Bp>
           <Number>14</Number>
           <Type>0</Type>
-          <LineNumber>387</LineNumber>
+          <LineNumber>372</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -635,7 +635,7 @@
         <Bp>
           <Number>15</Number>
           <Type>0</Type>
-          <LineNumber>384</LineNumber>
+          <LineNumber>387</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -651,7 +651,7 @@
         <Bp>
           <Number>16</Number>
           <Type>0</Type>
-          <LineNumber>380</LineNumber>
+          <LineNumber>384</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -667,7 +667,7 @@
         <Bp>
           <Number>17</Number>
           <Type>0</Type>
-          <LineNumber>383</LineNumber>
+          <LineNumber>380</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -683,7 +683,7 @@
         <Bp>
           <Number>18</Number>
           <Type>0</Type>
-          <LineNumber>58</LineNumber>
+          <LineNumber>383</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -692,14 +692,14 @@
           <SizeOfObject>0</SizeOfObject>
           <BreakByAccess>0</BreakByAccess>
           <BreakIfRCount>0</BreakIfRCount>
-          <Filename>..\CODE\display_demo.c</Filename>
+          <Filename>..\CODE\speed_control.c</Filename>
           <ExecCommand></ExecCommand>
           <Expression></Expression>
         </Bp>
         <Bp>
           <Number>19</Number>
           <Type>0</Type>
-          <LineNumber>57</LineNumber>
+          <LineNumber>58</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -715,6 +715,22 @@
         <Bp>
           <Number>20</Number>
           <Type>0</Type>
+          <LineNumber>57</LineNumber>
+          <EnabledFlag>0</EnabledFlag>
+          <Address>0</Address>
+          <ByteObject>0</ByteObject>
+          <HtxType>0</HtxType>
+          <ManyObjects>0</ManyObjects>
+          <SizeOfObject>0</SizeOfObject>
+          <BreakByAccess>0</BreakByAccess>
+          <BreakIfRCount>0</BreakIfRCount>
+          <Filename>..\CODE\display_demo.c</Filename>
+          <ExecCommand></ExecCommand>
+          <Expression></Expression>
+        </Bp>
+        <Bp>
+          <Number>21</Number>
+          <Type>0</Type>
           <LineNumber>1021</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
@@ -729,7 +745,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>21</Number>
+          <Number>22</Number>
           <Type>0</Type>
           <LineNumber>77</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -745,7 +761,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>22</Number>
+          <Number>23</Number>
           <Type>0</Type>
           <LineNumber>74</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -761,7 +777,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>23</Number>
+          <Number>24</Number>
           <Type>0</Type>
           <LineNumber>226</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -777,7 +793,7 @@
           <Expression>\\RT106X\../../Libraries/rttherad_libraries/src/components.c\226</Expression>
         </Bp>
         <Bp>
-          <Number>24</Number>
+          <Number>25</Number>
           <Type>0</Type>
           <LineNumber>180</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -793,7 +809,7 @@
           <Expression>\\RT106X\../../Libraries/rttherad_libraries/src/components.c\180</Expression>
         </Bp>
         <Bp>
-          <Number>25</Number>
+          <Number>26</Number>
           <Type>0</Type>
           <LineNumber>64</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -809,7 +825,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>26</Number>
+          <Number>27</Number>
           <Type>0</Type>
           <LineNumber>75</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -825,7 +841,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>27</Number>
+          <Number>28</Number>
           <Type>0</Type>
           <LineNumber>65</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -841,7 +857,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>28</Number>
+          <Number>29</Number>
           <Type>0</Type>
           <LineNumber>66</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -857,7 +873,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>29</Number>
+          <Number>30</Number>
           <Type>0</Type>
           <LineNumber>67</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -873,7 +889,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>30</Number>
+          <Number>31</Number>
           <Type>0</Type>
           <LineNumber>68</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -889,7 +905,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>31</Number>
+          <Number>32</Number>
           <Type>0</Type>
           <LineNumber>69</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -905,7 +921,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>32</Number>
+          <Number>33</Number>
           <Type>0</Type>
           <LineNumber>70</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -921,7 +937,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>33</Number>
+          <Number>34</Number>
           <Type>0</Type>
           <LineNumber>71</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -937,7 +953,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>34</Number>
+          <Number>35</Number>
           <Type>0</Type>
           <LineNumber>72</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -953,7 +969,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>35</Number>
+          <Number>36</Number>
           <Type>0</Type>
           <LineNumber>73</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -969,7 +985,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>36</Number>
+          <Number>37</Number>
           <Type>0</Type>
           <LineNumber>76</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -985,7 +1001,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>37</Number>
+          <Number>38</Number>
           <Type>0</Type>
           <LineNumber>63</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -1001,7 +1017,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>38</Number>
+          <Number>39</Number>
           <Type>0</Type>
           <LineNumber>386</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -1017,7 +1033,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>39</Number>
+          <Number>40</Number>
           <Type>0</Type>
           <LineNumber>379</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -1033,7 +1049,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>40</Number>
+          <Number>41</Number>
           <Type>0</Type>
           <LineNumber>385</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -1049,7 +1065,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>41</Number>
+          <Number>42</Number>
           <Type>0</Type>
           <LineNumber>370</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -1065,7 +1081,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>42</Number>
+          <Number>43</Number>
           <Type>0</Type>
           <LineNumber>371</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -1081,7 +1097,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>43</Number>
+          <Number>44</Number>
           <Type>0</Type>
           <LineNumber>376</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -1097,7 +1113,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>44</Number>
+          <Number>45</Number>
           <Type>0</Type>
           <LineNumber>377</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -1113,7 +1129,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>45</Number>
+          <Number>46</Number>
           <Type>0</Type>
           <LineNumber>388</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -1129,7 +1145,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>46</Number>
+          <Number>47</Number>
           <Type>0</Type>
           <LineNumber>389</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -1145,7 +1161,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>47</Number>
+          <Number>48</Number>
           <Type>0</Type>
           <LineNumber>390</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -1161,7 +1177,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>48</Number>
+          <Number>49</Number>
           <Type>0</Type>
           <LineNumber>391</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -1177,7 +1193,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>49</Number>
+          <Number>50</Number>
           <Type>0</Type>
           <LineNumber>392</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -1193,7 +1209,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>50</Number>
+          <Number>51</Number>
           <Type>0</Type>
           <LineNumber>393</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -1209,7 +1225,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>51</Number>
+          <Number>52</Number>
           <Type>0</Type>
           <LineNumber>394</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -1225,7 +1241,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>52</Number>
+          <Number>53</Number>
           <Type>0</Type>
           <LineNumber>395</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -1241,7 +1257,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>53</Number>
+          <Number>54</Number>
           <Type>0</Type>
           <LineNumber>17</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -1257,7 +1273,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>54</Number>
+          <Number>55</Number>
           <Type>0</Type>
           <LineNumber>18</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -1273,25 +1289,9 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>55</Number>
-          <Type>0</Type>
-          <LineNumber>290</LineNumber>
-          <EnabledFlag>1</EnabledFlag>
-          <Address>0</Address>
-          <ByteObject>0</ByteObject>
-          <HtxType>0</HtxType>
-          <ManyObjects>0</ManyObjects>
-          <SizeOfObject>0</SizeOfObject>
-          <BreakByAccess>0</BreakByAccess>
-          <BreakIfRCount>0</BreakIfRCount>
-          <Filename>..\CODE\speed_control.c</Filename>
-          <ExecCommand></ExecCommand>
-          <Expression></Expression>
-        </Bp>
-        <Bp>
           <Number>56</Number>
           <Type>0</Type>
-          <LineNumber>306</LineNumber>
+          <LineNumber>290</LineNumber>
           <EnabledFlag>1</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1307,8 +1307,8 @@
         <Bp>
           <Number>57</Number>
           <Type>0</Type>
-          <LineNumber>290</LineNumber>
-          <EnabledFlag>0</EnabledFlag>
+          <LineNumber>306</LineNumber>
+          <EnabledFlag>1</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
           <HtxType>0</HtxType>
@@ -1323,7 +1323,7 @@
         <Bp>
           <Number>58</Number>
           <Type>0</Type>
-          <LineNumber>291</LineNumber>
+          <LineNumber>290</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1339,7 +1339,7 @@
         <Bp>
           <Number>59</Number>
           <Type>0</Type>
-          <LineNumber>292</LineNumber>
+          <LineNumber>291</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1355,7 +1355,7 @@
         <Bp>
           <Number>60</Number>
           <Type>0</Type>
-          <LineNumber>293</LineNumber>
+          <LineNumber>292</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1371,7 +1371,7 @@
         <Bp>
           <Number>61</Number>
           <Type>0</Type>
-          <LineNumber>294</LineNumber>
+          <LineNumber>293</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1387,7 +1387,7 @@
         <Bp>
           <Number>62</Number>
           <Type>0</Type>
-          <LineNumber>295</LineNumber>
+          <LineNumber>294</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1403,7 +1403,7 @@
         <Bp>
           <Number>63</Number>
           <Type>0</Type>
-          <LineNumber>296</LineNumber>
+          <LineNumber>295</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1419,7 +1419,7 @@
         <Bp>
           <Number>64</Number>
           <Type>0</Type>
-          <LineNumber>297</LineNumber>
+          <LineNumber>296</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1435,7 +1435,7 @@
         <Bp>
           <Number>65</Number>
           <Type>0</Type>
-          <LineNumber>298</LineNumber>
+          <LineNumber>297</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1451,7 +1451,7 @@
         <Bp>
           <Number>66</Number>
           <Type>0</Type>
-          <LineNumber>299</LineNumber>
+          <LineNumber>298</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1467,7 +1467,7 @@
         <Bp>
           <Number>67</Number>
           <Type>0</Type>
-          <LineNumber>300</LineNumber>
+          <LineNumber>299</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1483,7 +1483,7 @@
         <Bp>
           <Number>68</Number>
           <Type>0</Type>
-          <LineNumber>301</LineNumber>
+          <LineNumber>300</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1499,7 +1499,7 @@
         <Bp>
           <Number>69</Number>
           <Type>0</Type>
-          <LineNumber>303</LineNumber>
+          <LineNumber>301</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1515,7 +1515,7 @@
         <Bp>
           <Number>70</Number>
           <Type>0</Type>
-          <LineNumber>304</LineNumber>
+          <LineNumber>303</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1531,7 +1531,7 @@
         <Bp>
           <Number>71</Number>
           <Type>0</Type>
-          <LineNumber>306</LineNumber>
+          <LineNumber>304</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1547,7 +1547,7 @@
         <Bp>
           <Number>72</Number>
           <Type>0</Type>
-          <LineNumber>54</LineNumber>
+          <LineNumber>306</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1556,14 +1556,14 @@
           <SizeOfObject>0</SizeOfObject>
           <BreakByAccess>0</BreakByAccess>
           <BreakIfRCount>0</BreakIfRCount>
-          <Filename>..\CODE\WIFI_SPI.c</Filename>
+          <Filename>..\CODE\speed_control.c</Filename>
           <ExecCommand></ExecCommand>
           <Expression></Expression>
         </Bp>
         <Bp>
           <Number>73</Number>
           <Type>0</Type>
-          <LineNumber>50</LineNumber>
+          <LineNumber>54</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1579,7 +1579,7 @@
         <Bp>
           <Number>74</Number>
           <Type>0</Type>
-          <LineNumber>59</LineNumber>
+          <LineNumber>50</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1595,7 +1595,7 @@
         <Bp>
           <Number>75</Number>
           <Type>0</Type>
-          <LineNumber>60</LineNumber>
+          <LineNumber>59</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1611,7 +1611,7 @@
         <Bp>
           <Number>76</Number>
           <Type>0</Type>
-          <LineNumber>61</LineNumber>
+          <LineNumber>60</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1627,7 +1627,7 @@
         <Bp>
           <Number>77</Number>
           <Type>0</Type>
-          <LineNumber>62</LineNumber>
+          <LineNumber>61</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1643,7 +1643,7 @@
         <Bp>
           <Number>78</Number>
           <Type>0</Type>
-          <LineNumber>49</LineNumber>
+          <LineNumber>62</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1659,7 +1659,7 @@
         <Bp>
           <Number>79</Number>
           <Type>0</Type>
-          <LineNumber>53</LineNumber>
+          <LineNumber>49</LineNumber>
           <EnabledFlag>0</EnabledFlag>
           <Address>0</Address>
           <ByteObject>0</ByteObject>
@@ -1675,6 +1675,22 @@
         <Bp>
           <Number>80</Number>
           <Type>0</Type>
+          <LineNumber>53</LineNumber>
+          <EnabledFlag>0</EnabledFlag>
+          <Address>0</Address>
+          <ByteObject>0</ByteObject>
+          <HtxType>0</HtxType>
+          <ManyObjects>0</ManyObjects>
+          <SizeOfObject>0</SizeOfObject>
+          <BreakByAccess>0</BreakByAccess>
+          <BreakIfRCount>0</BreakIfRCount>
+          <Filename>..\CODE\WIFI_SPI.c</Filename>
+          <ExecCommand></ExecCommand>
+          <Expression></Expression>
+        </Bp>
+        <Bp>
+          <Number>81</Number>
+          <Type>0</Type>
           <LineNumber>1141</LineNumber>
           <EnabledFlag>1</EnabledFlag>
           <Address>0</Address>
@@ -1689,7 +1705,7 @@
           <Expression></Expression>
         </Bp>
         <Bp>
-          <Number>81</Number>
+          <Number>82</Number>
           <Type>0</Type>
           <LineNumber>56</LineNumber>
           <EnabledFlag>0</EnabledFlag>
@@ -5990,6 +6006,30 @@
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
       <bDave2>0</bDave2>
+      <PathWithFileName>..\CODE\crc8.c</PathWithFileName>
+      <FilenameWithoutPath>crc8.c</FilenameWithoutPath>
+      <RteFlg>0</RteFlg>
+      <bShared>0</bShared>
+    </File>
+    <File>
+      <GroupNumber>20</GroupNumber>
+      <FileNumber>337</FileNumber>
+      <FileType>5</FileType>
+      <tvExp>0</tvExp>
+      <tvExpOptDlg>0</tvExpOptDlg>
+      <bDave2>0</bDave2>
+      <PathWithFileName>..\CODE\crc8.h</PathWithFileName>
+      <FilenameWithoutPath>crc8.h</FilenameWithoutPath>
+      <RteFlg>0</RteFlg>
+      <bShared>0</bShared>
+    </File>
+    <File>
+      <GroupNumber>20</GroupNumber>
+      <FileNumber>338</FileNumber>
+      <FileType>1</FileType>
+      <tvExp>0</tvExp>
+      <tvExpOptDlg>0</tvExpOptDlg>
+      <bDave2>0</bDave2>
       <PathWithFileName>..\CODE\PID.c</PathWithFileName>
       <FilenameWithoutPath>PID.c</FilenameWithoutPath>
       <RteFlg>0</RteFlg>
@@ -5997,7 +6037,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>337</FileNumber>
+      <FileNumber>339</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6009,7 +6049,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>338</FileNumber>
+      <FileNumber>340</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6021,7 +6061,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>339</FileNumber>
+      <FileNumber>341</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6033,7 +6073,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>340</FileNumber>
+      <FileNumber>342</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6045,7 +6085,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>341</FileNumber>
+      <FileNumber>343</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6057,7 +6097,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>342</FileNumber>
+      <FileNumber>344</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6069,7 +6109,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>343</FileNumber>
+      <FileNumber>345</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6081,7 +6121,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>344</FileNumber>
+      <FileNumber>346</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6093,7 +6133,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>345</FileNumber>
+      <FileNumber>347</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6105,7 +6145,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>346</FileNumber>
+      <FileNumber>348</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6117,7 +6157,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>347</FileNumber>
+      <FileNumber>349</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6129,7 +6169,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>348</FileNumber>
+      <FileNumber>350</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6141,7 +6181,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>349</FileNumber>
+      <FileNumber>351</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6153,7 +6193,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>350</FileNumber>
+      <FileNumber>352</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6165,7 +6205,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>351</FileNumber>
+      <FileNumber>353</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6177,7 +6217,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>352</FileNumber>
+      <FileNumber>354</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6189,7 +6229,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>353</FileNumber>
+      <FileNumber>355</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6201,7 +6241,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>354</FileNumber>
+      <FileNumber>356</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6213,7 +6253,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>355</FileNumber>
+      <FileNumber>357</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6225,7 +6265,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>356</FileNumber>
+      <FileNumber>358</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6237,7 +6277,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>357</FileNumber>
+      <FileNumber>359</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6249,7 +6289,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>358</FileNumber>
+      <FileNumber>360</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6261,7 +6301,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>359</FileNumber>
+      <FileNumber>361</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6273,7 +6313,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>360</FileNumber>
+      <FileNumber>362</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6285,7 +6325,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>361</FileNumber>
+      <FileNumber>363</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6297,7 +6337,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>362</FileNumber>
+      <FileNumber>364</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6309,7 +6349,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>363</FileNumber>
+      <FileNumber>365</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6321,7 +6361,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>364</FileNumber>
+      <FileNumber>366</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6333,7 +6373,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>365</FileNumber>
+      <FileNumber>367</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6345,7 +6385,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>366</FileNumber>
+      <FileNumber>368</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6357,7 +6397,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>367</FileNumber>
+      <FileNumber>369</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6369,7 +6409,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>368</FileNumber>
+      <FileNumber>370</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6381,7 +6421,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>369</FileNumber>
+      <FileNumber>371</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6393,7 +6433,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>370</FileNumber>
+      <FileNumber>372</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6405,7 +6445,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>371</FileNumber>
+      <FileNumber>373</FileNumber>
       <FileType>8</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6417,7 +6457,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>372</FileNumber>
+      <FileNumber>374</FileNumber>
       <FileType>8</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6429,7 +6469,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>373</FileNumber>
+      <FileNumber>375</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6441,7 +6481,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>374</FileNumber>
+      <FileNumber>376</FileNumber>
       <FileType>8</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6453,7 +6493,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>375</FileNumber>
+      <FileNumber>377</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6465,7 +6505,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>376</FileNumber>
+      <FileNumber>378</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6477,7 +6517,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>377</FileNumber>
+      <FileNumber>379</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6489,7 +6529,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>378</FileNumber>
+      <FileNumber>380</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6501,7 +6541,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>379</FileNumber>
+      <FileNumber>381</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6513,7 +6553,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>380</FileNumber>
+      <FileNumber>382</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6525,7 +6565,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>381</FileNumber>
+      <FileNumber>383</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6537,7 +6577,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>382</FileNumber>
+      <FileNumber>384</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6549,7 +6589,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>383</FileNumber>
+      <FileNumber>385</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6561,7 +6601,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>384</FileNumber>
+      <FileNumber>386</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6573,7 +6613,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>385</FileNumber>
+      <FileNumber>387</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6585,7 +6625,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>386</FileNumber>
+      <FileNumber>388</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>

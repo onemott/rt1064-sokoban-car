@@ -24,7 +24,7 @@
   ..\..\Libraries\rttherad_libraries\include\rtservice.h \
   ..\..\Libraries\rttherad_libraries\include\rtm.h \
   ..\..\Libraries\rttherad_libraries\components\finsh\finsh_api.h \
-  ..\..\Libraries\seekfree_libraries\zf_gpio.h \
+  ..\CODE\crc8.h ..\..\Libraries\seekfree_libraries\zf_gpio.h \
   ..\..\Libraries\nxp_libraries\drives\fsl_gpio.h \
   ..\..\Libraries\seekfree_libraries\zf_iomuxc.h \
   ..\..\Libraries\seekfree_libraries\zf_pwm.h \

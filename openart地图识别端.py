@@ -1,0 +1,994 @@
+import sensor, image, time, math
+from machine import UART
+
+sensor.reset()  # 重置摄像头，恢复默认配置
+sensor.set_pixformat(sensor.RGB565)  # 可改为 sensor.GRAYSCALE / sensor.BAYER / sensor.YUV422
+sensor.set_framesize(sensor.QVGA)
+sensor.set_auto_whitebal(False)  # True/False；若 False 可追加 rgb_gain_db=(r,g,b) 手动设增益
+sensor.set_auto_exposure(False, exposure_us=500)  # True/False；若 False 可改 exposure_us=任意整数微秒
+sensor.set_auto_gain(False)  # True/False；若 False 可追加 gain_db=任意浮点增益值
+sensor.skip_frames(time=2000)  # time=毫秒 或 n=帧数；可改任意正整数
+# sensor.set_vflip(True)  # True/False；可改
+# time.sleep_ms(100)  # 等待配置完毕
+# sensor.set_hmirror(True)  # True/False；可改
+# time.sleep_ms(100)  #
+
+uart = UART(12,baudrate=115200)
+
+# 颜色阈值配置 (Updated from 寻找色块 调试版.py)
+# 1=TNT, 2=Box, 4=Dest, 8=Car
+RED_THRESHOLD =  (0, 100, 45, 127, -33, 127)      # 红色(TNT)
+YELLOW_THRESHOLD = (65, 100, 127, -50, 38, 127)    # 黄色(箱子)准确的
+LA_PINK_THRESHOLD = (0, 100, 90, 127, -128, -56)   #目的地
+CAR_THRESHOLD = (70, 100, -128, -33, -128, 127)    # 小车(淡蓝/淡绿)和黄色箱子
+CAR_THRESHOLD_PART1_GREEN = (65, 100, -128, -57, -128, 127)
+CAR_THRESHOLD_PART2_BLUE = (65, 100, -128, -25, -59, 0)# (69, 100, -128, -14, -64, -12)
+ground_threshold = (0, 100, -128, 127, -128, -70) # 地面阈值 (原有)
+
+# 针对不同物体设置独立的过滤阈值 {code: (min_pixels, min_area, max_pixels, max_area)}
+# 放宽 max_pixels 和 max_area 以允许相邻元素粘连 (参考 寻找色块.py)
+THRESHOLDS_CONFIG = {
+    1: (55, 60, 10000, 10000), # TNT
+    2: (60, 70, 10000, 10000), # Box
+    4: (80, 80, 10000, 10000), # Dest
+    8: (70, 80, 10000, 10000)  # Car
+}
+
+RawGrid_rows = 12
+RawGrid_cols = 16
+
+def find_grid_centers(corners, rows=RawGrid_rows, cols=RawGrid_cols):
+    """
+    根据四个角点和行列数，计算每个格子的中心坐标
+    corners: [(x1,y1), (x2,y2), (x3,y3), (x4,y4)] -> 左上, 右上, 右下, 左下
+    """
+    if not corners or not isinstance(corners, (list, tuple)) or len(corners) != 4:
+        return []
+
+    grid_points = []
+    # 生成理想网格的归一化坐标 (0.0 ~ 1.0)
+    for i in range(rows):     # 行索引
+        for j in range(cols): # 列索引
+            # 计算每个格子中心的归一化坐标
+            # 格子中心在 (j+0.5)/cols, (i+0.5)/rows
+            u = (j + 0.5) / cols
+            v = (i + 0.5) / rows
+            grid_points.append((u, v))
+
+    # 目标区域的四个角点 (用户传入的屏幕坐标)
+    dst_points = corners
+
+    # 透视变换/双线性插值函数
+    def perspective_transform(point):
+        u, v = point # u是横向比例，v是纵向比例
+
+        x1, y1 = dst_points[0] # 左上
+        x2, y2 = dst_points[1] # 右上
+        x3, y3 = dst_points[2] # 右下
+        x4, y4 = dst_points[3] # 左下
+
+        # 双线性插值公式
+        # 上边的点
+        top_x = x1 + (x2 - x1) * u
+        top_y = y1 + (y2 - y1) * u
+        # 下边的点
+        bottom_x = x4 + (x3 - x4) * u
+        bottom_y = y4 + (y3 - y4) * u
+
+        # 最终点在上下两点连线上，由 v 决定位置
+        mapped_x = top_x + (bottom_x - top_x) * v
+        mapped_y = top_y + (bottom_y - top_y) * v
+
+        return (int(mapped_x), int(mapped_y))
+
+    # 计算所有中心点的实际屏幕坐标
+    centers = [perspective_transform(p) for p in grid_points]
+    return centers
+
+def check_color_in_threshold(l, a, b, threshold):
+    """检查 LAB 值是否在阈值范围内"""
+    # OpenMV 阈值格式: (L_min, L_max, A_min, A_max, B_min, B_max)
+    if not threshold or len(threshold) != 6:
+        return False
+    l_min, l_max, a_min, a_max, b_min, b_max = threshold
+
+    # 处理可能的阈值反转情况 (虽然通常应该是 min < max)
+    if l_min > l_max: l_min, l_max = l_max, l_min
+    if a_min > a_max: a_min, a_max = a_max, a_min
+    if b_min > b_max: b_min, b_max = b_max, b_min
+
+    return (l_min <= l <= l_max) and (a_min <= a <= a_max) and (b_min <= b <= b_max)
+
+def find_map_corners(img):
+    """
+    寻找地图的最大边框，并返回四个角点坐标
+    综合使用“灰度边框检测”和“蓝色地面内推”，互相校验并取可信结果。
+    返回: [(x1,y1), (x2,y2), (x3,y3), (x4,y4)] (左上, 右上, 右下, 左下)
+    """
+    gray_rect = None
+    blue_rect = None
+
+    # ==========================================================
+    # 方案 1：灰度边框检测 (作为基准和干扰过滤器)
+    # ==========================================================
+    img_gray = img.copy()
+    img_gray = img_gray.to_grayscale(True)
+    THRESHOLD = [(100, 255)]
+    img_gray.binary(THRESHOLD)
+    img_gray.close(2)
+    img_gray.erode(1)
+    gray_blobs = img_gray.find_blobs([(255, 255)], pixels_threshold=2000, area_threshold=2000, merge=True)
+    if gray_blobs:
+        max_gray_blob = max(gray_blobs, key=lambda b: b.rect()[2] * b.rect()[3])
+        gray_rect = max_gray_blob.rect()
+
+    # ==========================================================
+    # 方案 2：蓝色地面内推法 (鲁棒性高，并基于“灰墙包裹”进行严苛过滤)
+    # ==========================================================
+    blue_blobs = img.find_blobs([ground_threshold], pixels_threshold=500, area_threshold=500, merge=True)
+    if blue_blobs:
+        valid_blue_blobs = []
+
+        # 预先生成灰墙二值化图的统计信息，用于后续的“包裹校验”
+        # 获取整图的灰墙统计特征（作为墙体颜色的基准）
+        wall_threshold = (100, 255) # 原有灰墙二值化亮度阈值
+
+        for b in blue_blobs:
+            bx, by, bw, bh = b.rect()
+
+            # 条件 A：长宽比必须接近内部地图理论比例 (14:10 = 1.4)
+            # 允许一定误差，避免把漏斗（倒三角）或者长条干扰算进来
+            ratio = bw / bh if bh > 0 else 0
+            if ratio < 0.8 or ratio > 2.0:
+                continue
+
+            # 条件 B：“灰墙包裹校验”
+            # 既然它是地图的蓝色地面，它的外围（上下左右边缘之外）必定存在灰墙
+            # 我们向外探测一圈 (扩展 10~15 像素)，检查外围的亮度分布是否符合灰墙特征
+            pad = 10
+
+            # 构造四个方向的外围探测 ROI
+            top_roi = (max(0, bx), max(0, by - pad), min(img.width()-bx, bw), pad)
+            bottom_roi = (max(0, bx), min(img.height()-pad, by + bh), min(img.width()-bx, bw), pad)
+            left_roi = (max(0, bx - pad), max(0, by), pad, min(img.height()-by, bh))
+            right_roi = (min(img.width()-pad, bx + bw), max(0, by), pad, min(img.height()-by, bh))
+
+            valid_edges = 0
+
+            # 辅助函数：检查 ROI 内是否有足够的灰墙（亮度 > 70 的像素占比）
+            def check_wall_in_roi(roi):
+                # 获取该区域的亮度统计信息
+                stats = img.get_statistics(roi=roi)
+                # l_mean() 表示该边缘区域的平均亮度
+                # 如果是灰墙，平均亮度应该明显大于背景或暗色漏斗
+                return stats.l_mean() > 50  # 放宽一点阈值以适应光照变化
+
+            if check_wall_in_roi(top_roi): valid_edges += 1
+            if check_wall_in_roi(bottom_roi): valid_edges += 1
+            if check_wall_in_roi(left_roi): valid_edges += 1
+            if check_wall_in_roi(right_roi): valid_edges += 1
+
+            # 只要有至少 3 个方向被灰墙包裹，就认为是真正的地图中心地面
+            if valid_edges >= 3:
+                valid_blue_blobs.append(b)
+
+        # 如果没有找到完美包裹的，且存在灰度大框，使用大框进行后备过滤
+        if not valid_blue_blobs and gray_rect:
+            gx, gy, gw, gh = gray_rect
+            for b in blue_blobs:
+                if gx <= b.cx() <= gx + gw and gy <= b.cy() <= gy + gh:
+                    valid_blue_blobs.append(b)
+
+        # 兜底：如果还是没有，只能取最大的（风险最高，但必须有个结果）
+        if not valid_blue_blobs and blue_blobs:
+             valid_blue_blobs.append(max(blue_blobs, key=lambda b: b.pixels()))
+
+        if valid_blue_blobs:
+            # 获取所有有效蓝色区域的最大外接矩形
+            x_min = min([b.x() for b in valid_blue_blobs])
+            y_min = min([b.y() for b in valid_blue_blobs])
+            x_max = max([b.x() + b.w() for b in valid_blue_blobs])
+            y_max = max([b.y() + b.h() for b in valid_blue_blobs])
+
+            inner_w = x_max - x_min
+            inner_h = y_max - y_min
+
+            cols_inner = RawGrid_cols - 2
+            rows_inner = RawGrid_rows - 2
+
+            if inner_w > 50 and inner_h > 50:
+                cell_w = inner_w / cols_inner
+                cell_h = inner_h / rows_inner
+
+                out_x = int(x_min - cell_w)
+                out_y = int(y_min - cell_h)
+                out_w = int(inner_w + 2 * cell_w)
+                out_h = int(inner_h + 2 * cell_h)
+
+                blue_rect = (out_x, out_y, out_w, out_h)
+
+    # ==========================================================
+    # 方案仲裁与融合
+    # ==========================================================
+    final_rect = None
+    TARGET_RATIO = RawGrid_cols / RawGrid_rows  # 16/12 = 1.333
+
+    if gray_rect and blue_rect:
+        gx, gy, gw, gh = gray_rect
+        bx, by, bw, bh = blue_rect
+
+        g_ratio = gw / gh if gh > 0 else 0
+        b_ratio = bw / bh if bh > 0 else 0
+        g_diff = abs(g_ratio - TARGET_RATIO)
+        b_diff = abs(b_ratio - TARGET_RATIO)
+
+        # 检查两者差异是否在合理范围内 (位置和尺寸相差不超过 15%)
+        dx = abs(gx - bx)
+        dy = abs(gy - by)
+        dw = abs(gw - bw)
+        dh = abs(gh - bh)
+
+        is_similar = (dx < img.width()*0.15) and (dy < img.height()*0.15) and (dw < img.width()*0.15) and (dh < img.height()*0.15)
+
+        if is_similar:
+            # 两者相近，取平均值以获得更平滑稳定的边框
+            final_rect = ((gx + bx) // 2, (gy + by) // 2, (gw + bw) // 2, (gh + bh) // 2)
+        else:
+            # 差异较大(比如有干扰导致某个框变形)，谁的长宽比更接近 16:12 选谁
+            if g_diff < b_diff:
+                final_rect = gray_rect
+            else:
+                final_rect = blue_rect
+
+    elif gray_rect:
+        final_rect = gray_rect
+    elif blue_rect:
+        final_rect = blue_rect
+
+    # ==========================================================
+    # 转换为角点输出
+    # ==========================================================
+    if final_rect:
+        fx, fy, fw, fh = final_rect
+        # 边界保护
+        fx = max(0, fx)
+        fy = max(0, fy)
+        fw = min(img.width() - fx, fw)
+        fh = min(img.height() - fy, fh)
+
+        return [
+            (fx, fy),
+            (fx + fw, fy),
+            (fx + fw, fy + fh),
+            (fx, fy + fh)
+        ]
+
+    return []
+
+def draw_grid(img, corners, rows=RawGrid_rows, cols=RawGrid_cols):
+    """
+    在图像上绘制网格线 (仅用于显示，不影响识别)
+    """
+    if not corners or len(corners) != 4:
+        return
+
+    # 提取四个角点
+    x1, y1 = corners[0] # TL
+    x2, y2 = corners[1] # TR
+    x3, y3 = corners[2] # BR
+    x4, y4 = corners[3] # BL
+
+    def transform(u, v):
+        # 双线性插值
+        top_x = x1 + (x2 - x1) * u
+        top_y = y1 + (y2 - y1) * u
+        bottom_x = x4 + (x3 - x4) * u
+        bottom_y = y4 + (y3 - y4) * u
+
+        mapped_x = top_x + (bottom_x - top_x) * v
+        mapped_y = top_y + (bottom_y - top_y) * v
+        return int(mapped_x), int(mapped_y)
+
+    dx = x2 - x1
+    dy = y2 - y1
+    len_h = math.sqrt(dx * dx + dy * dy)
+    vdx = x4 - x1
+    vdy = y4 - y1
+    len_v = math.sqrt(vdx * vdx + vdy * vdy)
+    if len_h < 1 or len_v < 1:
+        return
+    hx = dx / len_h
+    hy = dy / len_h
+    vx = vdx / len_v
+    vy = vdy / len_v
+    cell_w = len_h / cols
+    cell_h = len_v / rows
+    offset = int(min(cell_w, cell_h) * 0.4)
+    if offset < 6:
+        offset = 6
+
+    # 画横线
+    for i in range(rows + 1):
+        v = i / rows
+        p1 = transform(0, v)
+        p2 = transform(1, v)
+        img.draw_line(p1[0], p1[1], p2[0], p2[1], color=(255, 255, 255), thickness=1)
+
+    # 画竖线
+    for j in range(cols + 1):
+        u = j / cols
+        p1 = transform(u, 0)
+        p2 = transform(u, 1)
+        img.draw_line(p1[0], p1[1], p2[0], p2[1], color=(255, 255, 255), thickness=1)
+
+    for r in range(rows):
+        v = (r + 0.5) / rows
+        p = transform(0, v)
+        lx = int(p[0] - hx * offset)
+        ly = int(p[1] - hy * offset)
+        img.draw_string(lx, ly, str((r+1) % 10), color=(255, 255, 255))
+
+    for c in range(cols):
+        u = (c + 0.5) / cols
+        p = transform(u, 1)
+        lx = int(p[0] + vx * offset)
+        ly = int(p[1] + vy * offset)
+        img.draw_string(lx, ly, str((c+1) % 10), color=(255, 255, 255))
+
+# ==========================================================
+# 主程序
+# ==========================================================
+if __name__ == "__main__":
+    clock = time.clock()
+
+    # 状态机变量
+    STATE_FIND_MAP = 0
+    STATE_TRACKING = 1
+
+    current_state = STATE_FIND_MAP
+
+    # 状态数据
+    map_history = []
+    stable_map = ""
+    map_corners = None
+    rx_buf = ""
+    pending_check_target = None
+    tracking_pos_history = []
+
+    best_map = ""
+    best_map_score = 0
+    current_map_score = 0
+
+    while True:
+        clock.tick()
+        img = sensor.snapshot()#.lens_corr(strength = 1.3) # 获取当前图像
+
+        # ==========================================================
+        # 统一处理 UART 接收缓冲区
+        # ==========================================================
+        if uart.any():
+            data = uart.read()
+            try:
+                rx_buf += data.decode()
+            except:
+                pass
+
+        if current_state == STATE_FIND_MAP:
+            # 接收并处理强制重置寻图指令
+            if "$REMAP$" in rx_buf:
+                idx = rx_buf.find("$REMAP$")
+                end_idx = rx_buf.find("\n", idx)
+                if end_idx != -1:
+                    map_corners = None
+                    map_history = []
+                    best_map = ""
+                    best_map_score = 0
+                    current_map_score = 0
+                    pending_check_target = None
+                    tracking_pos_history = []
+                    rx_buf = rx_buf[end_idx+1:]
+                    print("REMAP requested by MCU. Resetting Find Map Mode...")
+                    continue
+
+            # 解析 MCU 的地图请求和确认指令
+            req_map = False
+            while True:
+                idx = rx_buf.find("REQ:MAP")
+                if idx != -1:
+                    end_idx = rx_buf.find("\n", idx)
+                    if end_idx != -1:
+                        req_map = True
+                        rx_buf = rx_buf[:idx] + rx_buf[end_idx+1:]
+                        continue
+                break
+
+            while True:
+                idx = rx_buf.find("OK")
+                if idx != -1:
+                    end_idx = rx_buf.find("\n", idx)
+                    if end_idx != -1:
+                        current_state = STATE_TRACKING
+                        print("Map Confirmed by MCU. Switching to Tracking Mode...")
+                        rx_buf = rx_buf[:idx] + rx_buf[end_idx+1:]
+                        continue
+                break
+
+            # 防止缓冲区堆积导致溢出或处理变慢
+            if len(rx_buf) > 512:
+                rx_buf = rx_buf[-256:]
+
+            # 1. 寻找地图边框
+            corners = find_map_corners(img)
+
+            if corners:
+                map_corners = corners # 保存边框供后续使用
+
+                # 可视化边框
+                for i in range(4):
+                    x1, y1 = corners[i]
+                    x2, y2 = corners[(i + 1) % 4]
+                    img.draw_line(x1, y1, x2, y2, color=(0, 255, 0), thickness=2)
+
+                # --- 全局检测色块 (TNT, Box, Dest) ---
+                detected_blobs = []
+
+                # 1. 确定搜索区域
+                xs = [c[0] for c in corners]
+                ys = [c[1] for c in corners]
+                x_min, x_max = min(xs), max(xs)
+                y_min, y_max = min(ys), max(ys)
+
+                # 边界保护
+                x_min = max(0, int(x_min))
+                y_min = max(0, int(y_min))
+                w = int(x_max - x_min)
+                h = int(y_max - y_min)
+
+                search_roi = (x_min, y_min, w, h)
+
+                # 2. 查找普通色块 (不再包含 CAR_THRESHOLD)
+                blobs = img.find_blobs([RED_THRESHOLD, YELLOW_THRESHOLD, LA_PINK_THRESHOLD],
+                                    roi=search_roi, pixels_threshold=20, area_threshold=20, merge=False)
+
+                # 3. 过滤普通色块
+                for blob in blobs:
+                    min_p, min_a, max_p, max_a = THRESHOLDS_CONFIG.get(blob.code(), (30, 30, 200, 200))
+                    if blob.pixels() < min_p or blob.area() < min_a or blob.pixels() > max_p or blob.area() > max_a:
+                        continue
+                    detected_blobs.append(blob)
+
+                # --- 单独查找小车色块 (双色距离组合) ---
+                car_blobs = []
+
+                green_blobs = img.find_blobs([CAR_THRESHOLD_PART1_GREEN], roi=search_roi, pixels_threshold=10, area_threshold=10, merge=False)
+                for b in green_blobs:
+                    img.draw_string(b.x(), b.y() + 10, "G", color=(255, 255, 255))
+
+                blue_blobs = img.find_blobs([CAR_THRESHOLD_PART2_BLUE], roi=search_roi, pixels_threshold=10, area_threshold=10, merge=False)
+                for b in blue_blobs:
+                    img.draw_string(b.x(), b.y() - 10, "B", color=(255, 255, 255))
+
+                for bb in blue_blobs:
+                    for gb in green_blobs:
+                        # 计算两者的中心距离平方
+                        dist_sq = (bb.cx() - gb.cx())**2 + (bb.cy() - gb.cy())**2
+
+                        # 判断距离是否在合理范围内
+                        # 由于两个色块是上下/左右紧挨着的，它们的中心距离大约是它们宽/高的平均值
+                        limit_dist_sq = (max(bb.w(), bb.h()) * 1.5) ** 2
+
+                        if dist_sq < limit_dist_sq:
+                            # 计算合并后的中心点
+                            car_cx = (bb.cx() + gb.cx()) // 2
+                            car_cy = (bb.cy() + gb.cy()) // 2
+
+                            # 计算合并后的包围盒
+                            car_x = min(bb.x(), gb.x())
+                            car_y = min(bb.y(), gb.y())
+                            car_w = max(bb.x() + bb.w(), gb.x() + gb.w()) - car_x
+                            car_h = max(bb.y() + bb.h(), gb.y() + gb.h()) - car_y
+
+                            # 画出合并后的粗红框和十字
+                            img.draw_rectangle(car_x, car_y, car_w, car_h, color=(255, 0, 0), thickness=3)
+                            img.draw_cross(car_cx, car_cy, color=(255, 0, 0))
+                            img.draw_string(car_x, car_y - 20, "CAR (Combined)", color=(255, 0, 0), scale=2)
+
+                            # 构造一个虚拟的 Blob 对象，代表合并后的小车
+                            class VirtualCarBlob:
+                                def __init__(self, cx, cy, x, y, w, h):
+                                    self._cx = cx
+                                    self._cy = cy
+                                    self._x = x
+                                    self._y = y
+                                    self._w = w
+                                    self._h = h
+                                    self.code_value = 8
+
+                                def cx(self): return self._cx
+                                def cy(self): return self._cy
+                                def x(self): return self._x
+                                def y(self): return self._y
+                                def w(self): return self._w
+                                def h(self): return self._h
+                                def rect(self): return (self._x, self._y, self._w, self._h)
+                                def code(self): return 8 # 后备兼容
+
+                            car_blobs.append(VirtualCarBlob(car_cx, car_cy, car_x, car_y, car_w, car_h))
+                            break # 一个蓝色块只匹配一个绿色块
+
+                # 将确认的小车加入总列表
+                detected_blobs.extend(car_blobs)
+
+                # 4. 计算网格中心并识别
+                centers = find_grid_centers(map_corners)
+                if centers:
+                    cols_count = RawGrid_cols
+                    rows_count = RawGrid_rows
+                    car_raw_r = -1
+                    car_raw_c = -1
+
+                    # 预估网格大小
+                    est_cell_w = w / cols_count
+                    est_cell_h = h / rows_count
+
+                    # 初始化网格
+                    grid_map = [None] * (cols_count * rows_count)
+                    # 记录映射到该格子的 blob 到中心点的距离平方，用于冲突处理
+                    grid_dist = [float('inf')] * (cols_count * rows_count)
+
+                    # 第一步：高对比度色块优先（色块找格子 + 大色块多格映射）
+                    for blob in detected_blobs:
+                        blob_cx, blob_cy = blob.cx(), blob.cy()
+                        blob_w, blob_h = blob.w(), blob.h()
+
+                        # 估算该色块应该占据几个格子 (至少1个)
+                        # 如果色块宽度/高度超过了预估格子的1.5倍，说明它是连续色块
+                        span_cols = max(1, round(blob_w / est_cell_w))
+                        span_rows = max(1, round(blob_h / est_cell_h))
+
+                        # 如果是单体色块 (span_cols==1 且 span_rows==1)
+                        if span_cols == 1 and span_rows == 1:
+                            # 寻找距离该 blob 最近的网格中心点
+                            min_dist_sq = float('inf')
+                            best_idx = -1
+
+                            for idx, (cx, cy) in enumerate(centers):
+                                dist_sq = (blob_cx - cx)**2 + (blob_cy - cy)**2
+                                if dist_sq < min_dist_sq:
+                                    min_dist_sq = dist_sq
+                                    best_idx = idx
+
+                            if best_idx != -1:
+                                # 冲突处理：如果该格子已经被其他更近的 blob 占据，则不覆盖
+                                if min_dist_sq < grid_dist[best_idx]:
+                                    # 兼容独立小车检测逻辑新增的 code_value 属性
+                                    code = getattr(blob, 'code_value', blob.code())
+                                    char = '#'
+                                    if code == 1: char = '*'
+                                    elif code == 2: char = '$'
+                                    elif code == 4: char = '.'
+                                    elif code == 8: char = '@'
+
+                                    grid_map[best_idx] = char
+                                    grid_dist[best_idx] = min_dist_sq
+
+                                    if char == '@':
+                                        car_raw_r = best_idx // cols_count
+                                        car_raw_c = best_idx % cols_count
+                        else:
+                            # 对于连续大色块，遍历所有网格中心点
+                            # 如果中心点落在这个大色块的包围盒内（或者距离足够近），就将其标记
+                            for idx, (cx, cy) in enumerate(centers):
+                                # 判断中心点是否在 blob 的矩形范围内 (适当放宽容差)
+                                bx, by, bw, bh = blob.rect()
+                                if (bx - est_cell_w*0.3 <= cx <= bx + bw + est_cell_w*0.3) and \
+                                   (by - est_cell_h*0.3 <= cy <= by + bh + est_cell_h*0.3):
+
+                                    # 检查该格子中心点的实际颜色是否符合该色块的阈值，防止把包围盒内的虚空也算进去
+                                    safe_w, safe_h = max(2, int(est_cell_w * 0.4)), max(2, int(est_cell_h * 0.4))
+                                    safe_x = max(0, min(img.width() - safe_w, int(cx - safe_w // 2)))
+                                    safe_y = max(0, min(img.height() - safe_h, int(cy - safe_h // 2)))
+
+                                    veto_roi = (safe_x, safe_y, safe_w, safe_h)
+                                    center_stats = img.get_statistics(roi=veto_roi)
+                                    l, a, b = center_stats.l_mode(), center_stats.a_mode(), center_stats.b_mode()
+
+                                    # 根据 blob code 获取对应阈值进行二次确认
+                                    target_threshold = None
+                                    if blob.code() == 1: target_threshold = RED_THRESHOLD
+                                    elif blob.code() == 2: target_threshold = YELLOW_THRESHOLD
+                                    elif blob.code() == 4: target_threshold = LA_PINK_THRESHOLD
+                                    elif blob.code() == 8: target_threshold = CAR_THRESHOLD
+
+                                    if target_threshold and check_color_in_threshold(l, a, b, target_threshold):
+                                        # 计算距离用于冲突处理
+                                        dist_sq = (blob_cx - cx)**2 + (blob_cy - cy)**2
+                                        if dist_sq < grid_dist[idx]:
+                                            # 兼容独立小车检测逻辑新增的 code_value 属性
+                                            code = getattr(blob, 'code_value', blob.code())
+                                            char = '#'
+                                            if code == 1: char = '*'
+                                            elif code == 2: char = '$'
+                                            elif code == 4: char = '.'
+                                            elif code == 8: char = '@'
+
+                                            grid_map[idx] = char
+                                            grid_dist[idx] = dist_sq
+
+                                            if char == '@':
+                                                car_raw_r = idx // cols_count
+                                                car_raw_c = idx % cols_count
+
+                    # 第二步：排除法识别背景和墙体
+                    for idx, (cx, cy) in enumerate(centers):
+                        if grid_map[idx] is None:
+                            # 对未锚定的格子进行中心区域颜色采样
+                            safe_w = int(est_cell_w * 0.5)
+                            safe_h = int(est_cell_h * 0.5)
+                            # 保证最小采样区域
+                            safe_w = max(safe_w, 2)
+                            safe_h = max(safe_h, 2)
+
+                            safe_x = max(0, int(cx - safe_w // 2))
+                            safe_y = max(0, int(cy - safe_h // 2))
+                            safe_w = min(img.width() - safe_x, safe_w)
+                            safe_h = min(img.height() - safe_y, safe_h)
+
+                            if safe_w > 0 and safe_h > 0:
+                                veto_roi = (safe_x, safe_y, safe_w, safe_h)
+                                center_stats = img.get_statistics(roi=veto_roi)
+                                cl, ca, cb = center_stats.l_mode(), center_stats.a_mode(), center_stats.b_mode()
+
+                                # 判断是否是纯蓝色背景
+                                if check_color_in_threshold(cl, ca, cb, ground_threshold):
+                                    grid_map[idx] = '-'
+                                else:
+                                    # 不是高对比度色块，不是纯蓝色背景，则是墙体
+                                    grid_map[idx] = '#'
+                            else:
+                                # 异常情况，兜底为墙体
+                                grid_map[idx] = '#'
+
+                    # 第三步：地图外围边框校验逻辑
+                    # 外围一圈（第0行，最后一行，第0列，最后一列）应该都是墙体 '#'
+                    # 如果不是，说明透视变换找错边框了，丢弃此帧
+                    border_valid = True
+                    for r in range(rows_count):
+                        for c in range(cols_count):
+                            if r == 0 or r == rows_count - 1 or c == 0 or c == cols_count - 1:
+                                idx = r * cols_count + c
+                                # 允许小车('@')在视觉上遮挡外墙
+                                if grid_map[idx] not in ['#', '@']:
+                                    border_valid = False
+                                    break
+                        if not border_valid:
+                            break
+
+                    if not border_valid:
+                        # 检查是否为发车区（无地图状态）
+                        other_count = grid_map.count('*') + grid_map.count('$') + grid_map.count('.')
+                        car_count = grid_map.count('@')
+                        
+                        if car_count > 0 and other_count == 0:
+                            print("Detected No Map State (Start Zone).")
+                            map_string = "NOMAP\n"
+
+                            # 正常进入缓存评分逻辑
+                            if len(map_history) > 0 and map_history[-1] == map_string:
+                                current_map_score += 1
+                            else:
+                                current_map_score = 1
+
+                            map_history.append(map_string)
+                            if len(map_history) > 10:
+                                map_history.pop(0)
+
+                            if current_map_score >= 3:
+                                if current_map_score > best_map_score:
+                                    best_map = map_string
+                                    best_map_score = current_map_score
+                                    print("New Best Map Cached! Score: %d" % best_map_score)
+                        else:
+                            print("Warning: Map border validation failed (not all '#'). Resetting corners...")
+                            # 丢弃当前角点和历史记录，促使程序下一帧重新寻找地图边框
+                            map_corners = None
+                            map_history = []
+                    else:
+                        # 生成地图字符串
+                        map_string = ""
+                        for r in range(rows_count):
+                            row_start = r * cols_count
+                            row_end = row_start + cols_count
+                            map_string += "".join(grid_map[row_start:row_end]) + "\n"
+
+                        print("Detected 12x16 Map :")
+                        print(map_string)
+
+                        # 5. 稳定性检测与缓存最佳地图
+                        if len(map_history) > 0 and map_history[-1] == map_string:
+                            current_map_score += 1
+                        else:
+                            current_map_score = 1
+
+                        map_history.append(map_string)
+                        if len(map_history) > 10:
+                            map_history.pop(0)
+
+                        # 记录"最安全的"地图（连续帧数最多的地图）
+                        if current_map_score >= 3:
+                            if current_map_score > best_map_score:
+                                best_map = map_string
+                                best_map_score = current_map_score
+                                print("New Best Map Cached! Score: %d" % best_map_score)
+
+            # 在没有有效 corners 或者处理完 corners 之后，如果有请求，则发送地图
+            if req_map:
+                if best_map_score >= 3 and best_map != "":
+                    if best_map == "NOMAP\n":
+                        uart.write("MAP:NOMAP\n")
+                        print("Sent No Map State to MCU.")
+                    else:
+                        # 发送最佳缓存地图
+                        lines = best_map.replace("\r", "").split("\n")
+                        payload_chars = []
+                        for r in range(RawGrid_rows):
+                            for c in range(RawGrid_cols):
+                                ch = '-' if r >= len(lines) or c >= len(lines[r]) else lines[r][c]
+                                payload_chars.append(ch)
+                        map_payload = "".join(payload_chars)
+                        packet = "MAP:" + map_payload + "\n"
+                        uart.write(packet)
+                        print("Sent Best Map to MCU.")
+                else:
+                    uart.write("MAP:NONE\n")
+                    print("Map requested but not stable yet.")
+
+                #draw_grid(img, map_corners, RawGrid_rows, RawGrid_cols)
+
+        elif current_state == STATE_TRACKING:
+            # 接收并处理强制重置寻图指令
+            if "$REMAP$" in rx_buf:
+                idx = rx_buf.find("$REMAP$")
+                end_idx = rx_buf.find("\n", idx)
+                if end_idx != -1:
+                    current_state = STATE_FIND_MAP
+                    map_corners = None
+                    map_history = []
+                    best_map = ""
+                    best_map_score = 0
+                    current_map_score = 0
+                    pending_check_target = None
+                    tracking_pos_history = []
+                    rx_buf = rx_buf[end_idx+1:]
+                    print("REMAP requested by MCU. Switching to Find Map Mode...")
+                    continue
+
+            while "$CHECK$" in rx_buf:
+                idx = rx_buf.find("$CHECK$")
+                end_idx = rx_buf.find("\n", idx)
+                if end_idx == -1:
+                    break
+                payload = rx_buf[idx+7:end_idx]
+                try:
+                    parts = payload.split(",")
+                    check_r = int(parts[0])
+                    check_c = int(parts[1])
+                    pending_check_target = (check_r, check_c)
+                    tracking_pos_history = []
+                    print("Check Request: (%d,%d)" % (check_r, check_c))
+                except:
+                    pass
+                rx_buf = rx_buf[end_idx+1:]
+
+            while "$DONE$" in rx_buf:
+                idx = rx_buf.find("$DONE$")
+                pending_check_target = None
+                tracking_pos_history = []
+                rx_buf = rx_buf[idx+6:]
+                print("Check Done, waiting next...")
+
+            if len(rx_buf) > 256:
+                safe_idx = rx_buf.rfind('$')
+                rx_buf = rx_buf[safe_idx:] if safe_idx != -1 else ""
+
+            # --- 移除 pending_check_target is None 时的 continue 拦截 ---
+            # 让视觉端持续寻找小车，时刻维护 tracking_pos_history
+
+            # 追踪模式下锁定角点，不再每帧重新寻找
+            if not map_corners:
+                print("Warning: Map corners missing!")
+                continue
+
+            for i in range(4):
+                p1 = map_corners[i]
+                p2 = map_corners[(i+1)%4]
+                img.draw_line(p1[0], p1[1], p2[0], p2[1], color=(255, 0, 0), thickness=2)
+            #draw_grid(img, map_corners, RawGrid_rows, RawGrid_cols)
+
+            xs = [c[0] for c in map_corners]
+            ys = [c[1] for c in map_corners]
+            x_min, x_max = min(xs), max(xs)
+            y_min, y_max = min(ys), max(ys)
+            w = int(x_max - x_min)
+            h = int(y_max - y_min)
+
+            if w <= 0 or h <= 0:
+                print("Warning: Invalid map dimensions!")
+                continue
+
+            roi = (max(0, int(x_min)), max(0, int(y_min)), w, h)
+
+            # 追踪模式：直接使用双色距离组合查找小车
+            detected_blobs = []
+
+            green_blobs = img.find_blobs([CAR_THRESHOLD_PART1_GREEN], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
+            for b in green_blobs:
+                img.draw_string(b.x(), b.y() + 10, "G", color=(255, 255, 255))
+
+            blue_blobs = img.find_blobs([CAR_THRESHOLD_PART2_BLUE], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
+            for b in blue_blobs:
+                img.draw_string(b.x(), b.y() - 10, "B", color=(255, 255, 255))
+
+            for bb in blue_blobs:
+                for gb in green_blobs:
+                    dist_sq = (bb.cx() - gb.cx())**2 + (bb.cy() - gb.cy())**2
+                    limit_dist_sq = (max(bb.w(), bb.h()) * 1.5) ** 2
+
+                    if dist_sq < limit_dist_sq:
+                        car_cx = (bb.cx() + gb.cx()) // 2
+                        car_cy = (bb.cy() + gb.cy()) // 2
+                        car_x = min(bb.x(), gb.x())
+                        car_y = min(bb.y(), gb.y())
+                        car_w = max(bb.x() + bb.w(), gb.x() + gb.w()) - car_x
+                        car_h = max(bb.y() + bb.h(), gb.y() + gb.h()) - car_y
+
+                        img.draw_rectangle(car_x, car_y, car_w, car_h, color=(255, 0, 0), thickness=3)
+                        img.draw_cross(car_cx, car_cy, color=(255, 0, 0))
+                        img.draw_string(car_x, car_y - 20, "CAR (Combined)", color=(255, 0, 0), scale=2)
+
+                        class VirtualCarBlob:
+                            def __init__(self, cx, cy, x, y, w, h):
+                                self._cx = cx
+                                self._cy = cy
+                                self._x = x
+                                self._y = y
+                                self._w = w
+                                self._h = h
+                                self.code_value = 8
+
+                            def cx(self): return self._cx
+                            def cy(self): return self._cy
+                            def x(self): return self._x
+                            def y(self): return self._y
+                            def w(self): return self._w
+                            def h(self): return self._h
+                            def rect(self): return (self._x, self._y, self._w, self._h)
+                            def code(self): return 8
+
+                        detected_blobs.append(VirtualCarBlob(car_cx, car_cy, car_x, car_y, car_w, car_h))
+                        break
+
+            centers = find_grid_centers(map_corners)
+            if not centers:
+                print("Warning: Grid centers calculation failed!")
+                continue
+            est_cell_w = w / RawGrid_cols
+            est_cell_h = h / RawGrid_rows
+
+            # --- 优化：直接在检测到的 Blob 中寻找最匹配的小车 ---
+            car_raw_r = -1
+            car_raw_c = -1
+            car_idx = -1
+            min_dist_sq = float('inf')
+            best_blob_cx = -1
+            best_blob_cy = -1
+
+            # 获取上一帧稳定的小车位置索引，用于滞回计算
+            last_stable_idx = -1
+            if len(tracking_pos_history) > 0:
+                last_r, last_c = tracking_pos_history[-1]
+                last_stable_idx = last_r * RawGrid_cols + last_c
+
+            # 如果没有检测到任何 Car Blob，直接报告
+            if not detected_blobs:
+                 print("Warning: No Car blobs detected! (Threshold issue?)")
+                 continue
+
+            # 遍历所有检测到的 Car Blob (通常只有一个，但可能有误检)
+            for blob in detected_blobs:
+                blob_cx, blob_cy = blob.cx(), blob.cy()
+
+                # 在所有 Grid Center 中寻找距离最近的那个
+                for idx, (cx, cy) in enumerate(centers):
+                    # 计算欧氏距离平方 (避免开方，更快)
+                    dist_sq = (blob_cx - cx)**2 + (blob_cy - cy)**2
+
+                    # 滞回区间（Hysteresis）处理：
+                    # 如果这个网格是上一帧小车所在的网格，给它一个距离折扣，
+                    # 使得小车中心点在边界抖动时，更倾向于保持在原网格，避免来回横跳。
+                    if idx == last_stable_idx:
+                        dist_sq = dist_sq * 0.6  # 距离打六折，增加原格子的“吸附力”
+
+                    # 阈值判定：必须在“合理范围”内 (例如格子宽/高的 60%)
+                    # 避免把远处的噪声误认为是小车
+                    limit_dist_sq = (est_cell_w * 0.6)**2 + (est_cell_h * 0.6)**2
+
+                    if dist_sq < limit_dist_sq:
+                        if dist_sq < min_dist_sq:
+                            min_dist_sq = dist_sq
+                            car_idx = idx
+                            best_blob_cx = blob_cx
+                            best_blob_cy = blob_cy
+                            # 反算行列
+                            car_raw_r = idx // RawGrid_cols
+                            car_raw_c = idx % RawGrid_cols
+
+            if car_raw_r < 0 or car_raw_c < 0:
+                tracking_pos_history = []
+                print("Warning: Car blobs found but not near any grid center!")
+                # Debug: 打印 Blob 位置和最近的 Grid Center 距离
+                for b in detected_blobs:
+                    print("  Blob at (%d, %d)" % (b.cx(), b.cy()))
+                continue
+
+            car_final_row = car_raw_r
+            car_final_col = car_raw_c
+
+            if car_idx >= 0:
+                cx, cy = centers[car_idx]
+                img.draw_string(cx, cy, "%d,%d" % (car_final_row, car_final_col), color=(0,0,0))
+                
+                # 计算浮点坐标与偏差
+                car_x_pixel = best_blob_cx - x_min
+                car_y_pixel = best_blob_cy - y_min
+                u = car_x_pixel / w
+                v = car_y_pixel / h
+                
+                # 转换到地图逻辑坐标
+                car_float_row = RawGrid_rows - (u * RawGrid_rows)
+                car_float_col = v * RawGrid_cols
+                
+                # 确定偏差计算的基准点
+                if pending_check_target is not None:
+                    target_row, target_col = pending_check_target
+                else:
+                    target_row, target_col = car_final_row, car_final_col
+                
+                err_row = target_row - car_float_row
+                err_col = target_col - car_float_col
+                
+                # 持续发送浮点偏差，供 MCU 位置环微调
+                output_str = "CAR:%d,%d;VEC:%.2f,%.2f\n" % (car_final_row, car_final_col, err_row, err_col)
+                uart.write(output_str)
+
+            current_pos = (car_final_row, car_final_col)
+            # Debug: Print current detected position to check stability
+            # print("Tracking: %s" % str(current_pos))
+
+            if len(tracking_pos_history) > 0 and tracking_pos_history[-1] == current_pos:
+                tracking_pos_history.append(current_pos)
+                if len(tracking_pos_history) > 10:  # 防止内存泄漏
+                    tracking_pos_history = tracking_pos_history[-10:]
+            else:
+                if len(tracking_pos_history) > 0:
+                     print("Stability Reset: %s -> %s" % (str(tracking_pos_history[-1]), str(current_pos)))
+                tracking_pos_history = [current_pos]
+
+            # 持续维护稳定的坐标历史
+            if len(tracking_pos_history) >= 3:
+                # 只有在有 pending_check_target 时才触发回复
+                if pending_check_target is not None:
+                    expected_r, expected_c = pending_check_target
+                    if car_final_row == expected_r and car_final_col == expected_c:
+                        uart.write("$MATCH$\n")
+                        print("Position MATCH: (%d,%d)" % (expected_r, expected_c))
+                    else:
+                        uart.write("$MISMATCH$%d,%d\n" % (car_final_row, car_final_col))
+                        print("Position MISMATCH: expected(%d,%d) stable(%d,%d)" %
+                              (expected_r, expected_c, car_final_row, car_final_col))
+
+                    pending_check_target = None
+                    # 注意：回复后不清除历史，这样下一次 check 可以瞬间回复
+
+
+        #print(f"FPS: {clock.fps()}")

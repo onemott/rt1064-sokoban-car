@@ -1,0 +1,2 @@
+- [x] The automatic departure logic in `serial_uart.c` now correctly calls `semantic_solve()` instead of `solve_now()`.
+- [x] `semantic_solve()` safely checks for existing `"solver"` threads to prevent RT-Thread object conflicts on rapid restarts.

@@ -227,46 +227,56 @@ void wifi_spi_assistant_thread_entry(void *parameter) {
             }
 
             if (parse_joystick_command((const char *)wifi_spi_get_data_buffer, &joystick_data) == 0) {
-                // Joystick logic
-            }
-
-            int lx = joystick_data.lx;
-            int ly = joystick_data.ly;
-            int rx = 1 * joystick_data.rx;
-            int ry = 1 * joystick_data.ry;
-            if (lx > 100) lx = 100; if (lx < -100) lx = -100;
-            if (ly > 100) ly = 100; if (ly < -100) ly = -100;
-            if (rx > 100) rx = 100; if (rx < -100) rx = -100;
-            if (ry > 100) ry = 100; if (ry < -100) ry = -100;
-            float omega = 0.0f;
-            float angle_deg = 0.0f;
-            float speed = 0.0f;
-            int mag2 = rx * rx + ry * ry;
-            int lmag2 = lx * lx + ly * ly;
-            const float rot_gain = 0.035f;
-            const float trans_gain = 0.008f;
-            if (lmag2 > 25) {
-                float langle = atan2f((float)ly, (float)lx) * 57.29578f;
-                float lmag = sqrtf((float)lmag2);
-                float d_pos_x = langle; if (d_pos_x < 0) d_pos_x = -d_pos_x;
-                float d_neg_x1 = langle - 180.0f; if (d_neg_x1 < 0) d_neg_x1 = -d_neg_x1;
-                float d_neg_x2 = langle + 180.0f; if (d_neg_x2 < 0) d_neg_x2 = -d_neg_x2;
-                float d_neg_x = (d_neg_x1 < d_neg_x2) ? d_neg_x1 : d_neg_x2;
-                float d_pos_y = langle - 90.0f; if (d_pos_y < 0) d_pos_y = -d_pos_y;
-                float d_neg_y = langle + 90.0f; if (d_neg_y < 0) d_neg_y = -d_neg_y;
-                if (d_pos_x <= 45.0f || d_neg_x <= 45.0f) {
-                    if (lx > 0) omega = -rot_gain * lmag; else omega = +rot_gain * lmag;
-                } else if (d_pos_y <= 45.0f) {
-                    if (mag2 <= 25) { angle_deg = 0.0f; speed = +trans_gain * lmag; }
-                } else if (d_neg_y <= 45.0f) {
-                    if (mag2 <= 25) { angle_deg = 0.0f; speed = -trans_gain * lmag; }
+                int lx = joystick_data.lx;
+                int ly = joystick_data.ly;
+                int rx = 1 * joystick_data.rx;
+                int ry = 1 * joystick_data.ry;
+                if (lx > 100) lx = 100; if (lx < -100) lx = -100;
+                if (ly > 100) ly = 100; if (ly < -100) ly = -100;
+                if (rx > 100) rx = 100; if (rx < -100) rx = -100;
+                if (ry > 100) ry = 100; if (ry < -100) ry = -100;
+                float omega = 0.0f;
+                float angle_deg = 0.0f;
+                float speed = 0.0f;
+                int mag2 = rx * rx + ry * ry;
+                int lmag2 = lx * lx + ly * ly;
+                const float rot_gain = 0.035f;
+                const float trans_gain = 0.008f;
+                if (lmag2 > 25) {
+                    float langle = atan2f((float)ly, (float)lx) * 57.29578f;
+                    float lmag = sqrtf((float)lmag2);
+                    float d_pos_x = langle; if (d_pos_x < 0) d_pos_x = -d_pos_x;
+                    float d_neg_x1 = langle - 180.0f; if (d_neg_x1 < 0) d_neg_x1 = -d_neg_x1;
+                    float d_neg_x2 = langle + 180.0f; if (d_neg_x2 < 0) d_neg_x2 = -d_neg_x2;
+                    float d_neg_x = (d_neg_x1 < d_neg_x2) ? d_neg_x1 : d_neg_x2;
+                    float d_pos_y = langle - 90.0f; if (d_pos_y < 0) d_pos_y = -d_pos_y;
+                    float d_neg_y = langle + 90.0f; if (d_neg_y < 0) d_neg_y = -d_neg_y;
+                    if (d_pos_x <= 45.0f || d_neg_x <= 45.0f) {
+                        if (lx > 0) omega = -rot_gain * lmag; else omega = +rot_gain * lmag;
+                    } else if (d_pos_y <= 45.0f) {
+                        if (mag2 <= 25) { angle_deg = 0.0f; speed = +trans_gain * lmag; }
+                    } else if (d_neg_y <= 45.0f) {
+                        if (mag2 <= 25) { angle_deg = 0.0f; speed = -trans_gain * lmag; }
+                    }
+                }
+                if (mag2 > 25) {
+                    angle_deg = atan2f((float)(-rx), (float)ry) * 57.29578f;
+                    speed = sqrtf((float)mag2) * trans_gain;
+                }
+                
+                // 只有当真正收到有效的摇杆指令，并且摇杆有动作时，才去覆盖控制速度。
+                // 否则如果有自动任务在运行，WIFI线程不断发出(0,0,0)会导致小车原地卡死
+                extern volatile bool g_is_calibrating;
+                if (!g_is_calibrating) {
+                    if (mag2 > 25 || lmag2 > 25) {
+                        move_omnidirectional(angle_deg, speed, omega, 0);
+                    } else {
+                        // 当摇杆回中时，清除 joystick_vel
+                        move_omnidirectional(0, 0, 0, 0);
+                    }
                 }
             }
-            if (mag2 > 25) {
-                angle_deg = atan2f((float)(-rx), (float)ry) * 57.29578f;
-                speed = sqrtf((float)mag2) * trans_gain;
-            }
-            move_omnidirectional(angle_deg, speed, omega, 0);
+
             memset(wifi_spi_get_data_buffer, 0, data_length);
         }
 

@@ -1,5 +1,6 @@
 #include "My_all_headfile.h" 
 #include "WIFI_SPI.h"
+#include "crc8.h" // 使用外部定义的 crc8 算法
 #include <stdio.h>
 #include <string.h>
 
@@ -58,28 +59,13 @@ void openmv_request_identification(void) {
     last_req_send_time = 0; // 立即触发第一次发送
 }
 
-void openmv_send_ack(void) {
+void openmv_send_id_ack(void) {
     // 同样，ACK 也是关键信号，重复3次发送确保 OpenART 恢复状态
     for (int i = 0; i < 3; i++) {
         uart_putstr(USART_4, (const int8*)"ACK:ID\r\n");
         rt_thread_mdelay(10);
     }
     rt_kprintf("[UART4] -> ACK:ID (Sent 3 times)\r\n");
-}
-
-uint8_t calc_crc8(const uint8_t *data, uint16_t len) {
-    uint8_t crc = 0x00;
-    for (uint16_t i = 0; i < len; i++) {
-        crc ^= data[i];
-        for (uint8_t j = 0; j < 8; j++) {
-            if (crc & 0x80) {
-                crc = (crc << 1) ^ 0x07;
-            } else {
-                crc <<= 1;
-            }
-        }
-    }
-    return crc;
 }
 
 extern void semantic_preview_map_openmv(const char* map_16x12);
@@ -137,13 +123,35 @@ static char rx2_line_buf[128];
 static uint16_t rx2_line_pos = 0;
 
 // OpenMV 接收相关变量
-static volatile bool openmv_map_ready = false;
+volatile bool openmv_map_ready = false;
 static volatile bool openmv_map_busy = false;
-static char openmv_map_buf[256];
-static char openmv_last_map[256];
-static bool openmv_last_valid = false;
+char openmv_map_buf[256];
+char openmv_last_map[256];
+volatile bool openmv_last_valid = false;
 static volatile bool openmv_car_ready = false;
 static char openmv_car_buf[64];
+
+volatile uint8_t req_map_target = 0;          // 是否处于请求地图结果状态
+uint32_t last_req_map_send_time = 0;             // 上次发送 REQ:MAP 的时间
+
+/**
+ * @brief 发送请求获取地图结果
+ * @note  启动请求后，由后台线程持续重发直到收到有效结果并确认
+ */
+void openmv_request_map(void) {
+    req_map_target = 1;
+    last_req_map_send_time = 0; // 立即触发第一次发送
+    openmv_last_valid = false;  // 重置校验状态
+}
+
+/**
+ * @brief 发送重新寻图指令
+ * @note  发送 $REMAP$\n 给视觉端，使其强制回到 STATE_FIND_MAP 重新扫图
+ */
+void openmv_send_remap(void) {
+    uart_putstr(USART_8, (const int8*)"$REMAP$\n");
+    rt_kprintf("[UART8] -> $REMAP$\n");
+}
 
 // 向量偏差
 float openmv_vec_row = 0.0f;
@@ -176,7 +184,16 @@ static void openmv_feed_byte(uint8 b) {
             
             // 1. 处理地图数据 MAP:
             if (strncmp(rx8_line_buf, "MAP:", 4) == 0) {
-                if (!openmv_map_busy) {
+                if (strncmp(rx8_line_buf, "MAP:NONE", 8) == 0) {
+                    // 地图尚未稳定
+                } else if (strncmp(rx8_line_buf, "MAP:NOMAP", 9) == 0) {
+                    if (!openmv_map_busy) {
+                        strcpy(openmv_map_buf, "NOMAP");
+                        openmv_map_ready = true;
+                        openmv_map_busy = true;
+                        data8_ready = true;
+                    }
+                } else if (!openmv_map_busy) {
                     char *payload = rx8_line_buf + 4;
                     int len = strlen(payload);
                     int map_buf_idx = 0;
@@ -291,6 +308,87 @@ char data_part_backup[16]; //
 int frame_counter_box = 0;
 int box_uart_refresh_freq = 0;
 uint8 motion_angle_location_for_push_back_flag=0;
+
+// 发车区偏移补偿记录
+volatile int start_zone_offset_direction = 0; // 0=未记录, 1=向左, 2=向右
+volatile int start_zone_offset_time_ms = 0;   // 记录状态标志(非零表示已发车)
+
+// 自动离开发车区（无地图状态）的独立线程
+static void leave_start_zone_thread_entry(void* parameter) {
+    rt_kprintf("[NOMAP] Starting automatic departure from start zone...\r\n");
+    
+    // 延时等待小车放置稳定
+    rt_thread_mdelay(1000);
+    
+    // 读取 SWITCH1 状态决定平移方向 
+    // 注意：当前主板 SWITCH1 与 WiFi 开关复用。开机时 SWITCH1 决定 WiFi，运行中读取决定发车方向。
+    // 假设 SWITCH1 为 1 (高电平) 时对应发车区1（向左移出），为 0 时对应发车区2（向右移出）
+    
+    // 使用宏的绝对值，防止用户配置为负数导致方向反转
+    float distance_abs = fabsf((float)START_ZONE_DISTANCE_CM);
+    
+    // 【修改】：基于“全局坐标系”进行横移。
+    // 在本车的坐标系定义中：全局 Y 轴为前进方向，X 轴为横向。
+    // 因此向左发车（相对于场地的左侧）就是改变全局 X 轴坐标。
+    // 假设：向左对应 X 坐标负方向，向右对应 X 坐标正方向（具体正负取决于你的场地定义，这里依常理左负右正处理）。
+    
+    float d_X_global = 0.0f;
+    float d_Y_global = 0.0f;
+    
+    if (gpio_get(SWITCH1) == 1) {
+        rt_kprintf("[NOMAP] SWITCH1 is HIGH (Zone 1 on Right), moving LEFT globally...\r\n");
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "发车区1(右侧):向左平移");
+        d_X_global = -distance_abs; // 全局向左横移 (X负方向)
+        start_zone_offset_direction = 1; // 记录向左移出
+    } else {
+        rt_kprintf("[NOMAP] SWITCH1 is LOW (Zone 2 on Left), moving RIGHT globally...\r\n");
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "发车区2(左侧):向右平移");
+        d_X_global = distance_abs; // 全局向右横移 (X正方向)
+        start_zone_offset_direction = 2; // 记录向右移出
+    }
+    
+    // 直接在全局坐标系上叠加增量，不考虑车身当前朝向，确保在场地中的绝对位移是正确的
+    float target_x = current_position.x + d_X_global;
+    float target_y = current_position.y + d_Y_global;
+    
+    move_to_position(target_x, target_y);
+    move_stop(); // 确保停止
+    
+    // 【关键修复】：记录状态标志(非零表示已发车)，兼容后续的返回判断和拉起求解器判断。
+    // 这行代码必须保留，因为后面的 `if (start_zone_offset_time_ms != 0)` 全自动发车逻辑依赖它！
+    start_zone_offset_time_ms = 1;
+    
+    rt_kprintf("[NOMAP] Departure complete. Requesting REMAP...\r\n");
+    
+    // 平移完成后等待车身稳定
+    rt_thread_mdelay(500);
+    
+    // 强制视觉端重新寻找真实地图
+    openmv_send_remap();
+    
+    // 稍作延时后发起新一轮地图请求
+    rt_thread_mdelay(200);
+    // 重置 openmv_last_valid，避免被上一轮的残余地图干扰
+    openmv_last_valid = false;
+    openmv_request_map();
+}
+
+void trigger_leave_start_zone(void) {
+    rt_thread_t existing_tid = rt_thread_find("leave_start");
+    if (existing_tid != RT_NULL) {
+        rt_kprintf("Warning: Old leave_start thread found, deleting...\n");
+        rt_thread_delete(existing_tid);
+        rt_thread_mdelay(50);
+    }
+    
+    rt_thread_t tid = rt_thread_create("leave_start", leave_start_zone_thread_entry, RT_NULL, 2048, 17, 10);
+    if (tid != RT_NULL) {
+        rt_thread_startup(tid);
+    } else {
+        rt_kprintf("Error: Failed to create leave_start thread!\n");
+    }
+}
+
 static void openmv_map_thread_entry(void* parameter) {
     char local_buf[256];
     while (1) {
@@ -318,7 +416,7 @@ static void openmv_map_thread_entry(void* parameter) {
                     
                     // 计算本地 CRC，校验的字符串部分是最后一个冒号之前的所有字符
                     int str_len = last_colon - str;
-                    uint8_t local_crc = calc_crc8((const uint8_t *)str, str_len);
+                    uint8_t local_crc = crc8((const uint8_t *)str, str_len);
                     
                     if (local_crc == rx_crc) {
                         // CRC 校验通过
@@ -354,7 +452,7 @@ static void openmv_map_thread_entry(void* parameter) {
                                 ipsPhone_show(IPS_X_LEFT, IPS_LINE2, CYAN, "识别:%c(%s)", id, label_name);
                                 
                                 // 确认收到，发送 ACK 让 OpenART 恢复
-                                openmv_send_ack();
+                                openmv_send_id_ack();
                                 
                                 // 停止重发 REQ:ID
                                 req_id_target = 0;
@@ -410,6 +508,17 @@ static void openmv_map_thread_entry(void* parameter) {
                 last_req_send_time = current_time;
             }
         }
+
+        // --- 周期性请求地图结果直到获取成功 ---
+        if (req_map_target != 0) {
+            uint32_t current_time = rt_tick_get();
+            // 每隔 100ms 尝试请求一次，直到 OpenART 发回有效地图并确认 OK
+            if (current_time - last_req_map_send_time > 100) {
+                uart_putstr(USART_8, (const int8*)"REQ:MAP\n");
+                // rt_kprintf("[UART8] (Retry) -> REQ:MAP\n");
+                last_req_map_send_time = current_time;
+            }
+        }
         // ------------------------------------
 
         if (openmv_map_ready) {
@@ -419,17 +528,98 @@ static void openmv_map_thread_entry(void* parameter) {
             openmv_map_ready = false;
             openmv_map_busy = false;
             rt_exit_critical();
+            
+            // 打印接收到的信息及关键标志位，方便调试“准备重扫”后不发车的问题
+            extern volatile int start_zone_offset_time_ms;
+            
+            // 使用 rt_kprintf 打印到 RT-Thread 终端
+            rt_kprintf("[UART8 MAP] received: %s, req_map=%d, start_zone=%d, last_valid=%d\n", 
+                       local_buf[0]=='N' ? local_buf : "MAP_DATA", 
+                       req_map_target, start_zone_offset_time_ms, openmv_last_valid);
+                       
+            // 同时在屏幕的空闲行显示这些关键标志位
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE6, WHITE, "R:%d S:%d V:%d", 
+                          req_map_target, start_zone_offset_time_ms, openmv_last_valid);
+
             if (openmv_last_valid && strcmp(local_buf, openmv_last_map) == 0) {
                 uart_putstr(USART_8, (const int8*)"OK\n");
-                //semantic_preview_map_openmv(local_buf);
-                //semantic_solve_openmv_path(local_buf);//---------全自动
-                //semantic_preview_map_openmv_wifi(local_buf);
-                wifi_spi_send_map(local_buf);
-                semantic_update_map_cache(local_buf); // Cache for manual trigger
-                semantic_init_pos_from_map(local_buf); // Update initial position
-                //semantic_solve_openmv_path_wifi(local_buf);
-								ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK, "已收到地图");
-                openmv_last_valid = false;
+                
+                if (strcmp(local_buf, "NOMAP") == 0) {
+                    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK, "无地图(发车区)");
+                    
+                    // 如果在发车区，确认收到NOMAP后停止请求并触发平移
+                    if (start_zone_offset_time_ms == 0) {
+                        req_map_target = 0;
+                    }
+                    // 如果已经平移出去了(start_zone_offset_time_ms != 0)，说明视觉端还在寻找地图
+                    // 此时不应停止请求，必须继续请求直到收到真实地图！
+                    
+                    // 构造一张安全的空地图传给系统，以维持求解器正常工作
+                    char empty_map[256] = {0};
+                    int idx = 0;
+                    for (int r = 0; r < 12; r++) {
+                        for (int c = 0; c < 16; c++) {
+                            if (r == 6 && c == 8) empty_map[idx++] = '@';
+                            else empty_map[idx++] = '-';
+                        }
+                        empty_map[idx++] = '\n';
+                    }
+                    empty_map[idx] = '\0';
+                    wifi_spi_send_map(empty_map);
+                    semantic_update_map_cache(empty_map);
+                    semantic_init_pos_from_map(empty_map);
+                    
+                    // 启动自动发车线程
+                    extern volatile int start_zone_offset_time_ms;
+                    if (start_zone_offset_time_ms == 0) { // 如果还没有出发（为0表示在待发区）
+                        extern void trigger_leave_start_zone(void);
+                        trigger_leave_start_zone();
+                    }
+                    
+                    // 对于 NOMAP，我们不重置防抖状态，这样可以持续稳定地处理 NOMAP 或等待真地图
+                    // openmv_last_valid 保持 true，openmv_last_map 保持 "NOMAP"
+                    
+                } else if (strcmp(local_buf, "NONE") == 0) {
+                    // 如果收到的是 NONE，仅在屏幕上提示，不往下执行求解，也不保存为 last_map
+                    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "等待有效地图...");
+                    // NONE 不重置防抖状态，让其自然过渡
+                } else {
+                    // 收到了真实的有效地图
+                    req_map_target = 0; // 成功获取有效地图并确认，停止请求
+                    
+                    wifi_spi_send_map(local_buf);
+                    semantic_update_map_cache(local_buf); // Cache for manual trigger
+                    semantic_init_pos_from_map(local_buf); // Update initial position
+                    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK, "已收到地图");
+                    
+                    // 全自动发车逻辑：收到有效地图后，判断发车标志再启动求解
+                    extern volatile int start_zone_offset_time_ms;
+                    if (start_zone_offset_time_ms != 0) {
+                        rt_kprintf("Starting solver with cached map...\n");
+                        extern void solve_now(void);
+                        
+                        // 【修复】每次启动解题前，把发车时间标志置回0，但千万不能清空方向标志！
+                        // 否则求解器结束后，就不知道该往哪个方向补偿返回了。
+                        start_zone_offset_time_ms = 0; 
+                        
+                        // 【修改】二次发车必须继承当前车身角度，而不是死板地重置为 initial_boot_angle！
+                        // 获取当前已经积分得到的角度（也就是二次发车在起跑线可能偏离的角度）
+
+                        extern void ekf_start_angle_integration(float angle_rad);
+
+                        current_angle_start_flag = 0;
+                        SysAnglePID_flag = 0;
+                        rt_thread_delay(100);
+                        // 把当前实际角度塞入 EKF 积分器作为新一轮的初始状态，而不是 initial_boot_angle
+                        ekf_start_angle_integration(current_angle * 0.0174532925f); // DEGREE_TO_RAD
+                        current_angle_start_flag = 1;
+                        SysAnglePID_flag = 1;
+                        solve_now();
+                    }
+                    
+                    // 真实地图处理完毕，重置防抖状态，为下一次可能的新地图做准备
+                    openmv_last_valid = false;
+                }
             } else {
                 strncpy(openmv_last_map, local_buf, sizeof(openmv_last_map) - 1);
                 openmv_last_map[sizeof(openmv_last_map) - 1] = '\0';
@@ -455,9 +645,6 @@ static void openmv_map_thread_entry(void* parameter) {
  *   - 遇到换行符 '\n' 视为一帧完成，置位 data4_ready；
  *   - 可在 data4_ready 分支中进行解析/滤波/状态更新（示例保留）；
  */
- uint16 y_coord_counter = 0;
- uint8 confer_push_tip = 0;
- uint8 y_coord_counter_once = 0;
 void openmv_uart4_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t status, void *userData) {
   if (kStatus_LPUART_RxIdle == status) {
     if (uart4_rx_index < UART4_RX_BUF_SIZE - 1) {

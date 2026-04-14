@@ -32,4 +32,5 @@
   ..\..\Libraries\seekfree_libraries\zf_systick.h \
   ..\..\Libraries\seekfree_libraries\common\SEEKFREE_PRINTF.h \
   ..\CODE\zf_device_ips200.h \
-  ..\..\Libraries\seekfree_peripheral\SEEKFREE_FONT.h ..\CODE\function.h
+  ..\..\Libraries\seekfree_peripheral\SEEKFREE_FONT.h ..\CODE\function.h \
+  ..\CODE\crc8.h
