@@ -1,0 +1,461 @@
+位姿观测器最小可落地方案
+
+一、文档目标
+
+本文件只回答一个问题：
+在当前工程基础上，怎样以最小增量做出一个“真正能落地”的位姿观测器，
+用于缓解视觉反馈大延迟、纯里程计漂移、视觉校正硬跳变这三个核心问题。
+
+本文件刻意区分两件事：
+1. 当前真实运行链路
+2. 建议落地的最小观测器链路
+
+这样做的目的是避免后续继续把“代码里预留过”和“系统里真的在运行”混为一谈。
+
+
+二、当前真实链路结论
+
+1. 当前业务侧真正使用的姿态来源
+   - 角度：current_angle
+   - 位置：current_position
+
+2. 当前真实有效的连续链路
+   - IMU 线程持续积分 gyro_z_dps，更新 current_angle
+   - move_to_position() / move_pure_pursuit() 直接读取 current_position 和 current_angle
+
+3. 当前真实有效的视觉链路
+   - verify_position_with_openmv()：视觉校验失败时，直接把 current_position 重置到视觉网格坐标
+   - calibrate_position_with_openart()：视觉给出 VEC 偏差，MCU 做短时 P 控制微调，结束后再把 current_position 直接设为目标格中心
+
+4. 当前未真正接入业务主链的部分
+   - EKF 线程已被禁用
+   - ekf_update_* 接口大多只是“有代码”，但并未形成当前主状态输出
+   - VISUAL_DELAY_MS 和 openmv_frame_dt_ms 表示未来想做延迟补偿，但当前没有形成历史回查闭环
+
+结论：
+当前系统本质上不是“连续融合定位”，而是“连续角度 + 业务位置状态 + 事件型视觉校正”。
+
+
+三、为什么必须做观测器
+
+根据 控制任务与系统分析报告.txt 的分析，本系统存在两类无法靠调 PID 消除的固有问题：
+
+1. 视觉反馈不是当前时刻，而是过去时刻
+   - 测量滞后
+   - 传送滞后
+
+2. 视觉反馈不是平滑连续量，而是低频、离散、带量化噪声的外部参考
+
+因此，如果继续把视觉结果当“当前位姿”直接重置，会有两个后果：
+1. 校正发生阶跃，打断运动连续性
+2. 视觉和里程计使用的是不同时间点的数据，逻辑上不对齐
+
+所以最小可落地观测器的本质，不是“换一个高级滤波器名字”，而是：
+
+“在 MCU 侧维护一个可回查历史的状态估计器；
+视觉包到达时，先校正它对应的过去状态，再把中间这段运动重新推演到现在。”
+
+
+四、最小可落地目标
+
+目标不是一步到位做大而全 EKF。
+目标是先把下面三件事做通：
+
+1. 有一个统一的 pose 输出
+   - 给控制器用的永远是 observer_pose
+   - 不再让 current_position 既像里程计又像视觉校正结果
+
+2. 有一段短历史缓冲
+   - 至少保存最近 500ms 到 800ms 的状态和输入
+
+3. 视觉更新按“过去时刻”生效
+   - 收到视觉包时，不改当前状态
+   - 先去历史里找对应时刻
+   - 在历史节点做校正
+   - 再从该节点回放到当前时刻
+
+
+五、最小可落地结构图
+
+图 1：当前真实运行结构
+
+                +------------------+
+                |   IMU gyro_z     |
+                +---------+--------+
+                          |
+                          v
+                    current_angle
+                          |
+                          v
+        +---------------------------------------+
+        | move_to_position / move_pure_pursuit  |
+        +-------------------+-------------------+
+                            ^
+                            |
+                     current_position
+                            ^
+                            |
+         +------------------+------------------+
+         |                                     |
+         |                                     |
+         v                                     v
+verify_position_with_openmv()     calibrate_position_with_openart()
+视觉不匹配直接重置位置              视觉微调结束后再重置位置
+
+
+图 2：建议的最小观测器结构
+
+传感器输入
+  IMU角度 / 编码器速度 / 可选光流 / 视觉位置
+        |
+        v
++-----------------------------+
+|   Pose Observer Core        |
+|                             |
+|  1. predict                 |
+|  2. history buffer          |
+|  3. delayed vision update   |
+|  4. replay to now           |
++--------------+--------------+
+               |
+               v
+         observer_pose
+               |
+               v
+    move_to_position / move_pure_pursuit
+
+
+图 3：视觉延迟补偿数据路径
+
+视觉包到达 now
+   |
+   +--> 解析得到视觉测量值 z
+   |
+   +--> 计算测量对应时刻 t_meas = now - visual_delay
+   |
+   +--> 在 history buffer 中找到 t_meas 对应节点 k
+   |
+   +--> 用 z 校正 state[k]
+   |
+   +--> 从 k+1 重新积分到当前时刻
+   |
+   +--> 输出 observer_pose(now)
+
+
+六、最小数据流
+
+1. 高频预测流（5ms 左右）
+   输入：
+   - current_angle 或其增量
+   - 车体速度估计（优先编码器，后续可并入光流修正）
+
+   处理：
+   - 做一次状态预测
+   - 把预测后的状态写入历史环形缓冲区
+
+   输出：
+   - observer_pose
+
+2. 视觉异步更新流（低频）
+   输入：
+   - 视觉位置测量
+   - 视觉偏差测量
+   - 视觉测量帧龄（第一版可先用固定 VISUAL_DELAY_MS）
+
+   处理：
+   - 根据帧龄回查历史节点
+   - 在历史节点做一次低权重位置校正
+   - 从历史节点到当前时刻重新回放
+
+   输出：
+   - 更新后的 observer_pose
+
+3. 控制使用流
+   输入：
+   - observer_pose.x
+   - observer_pose.y
+   - observer_pose.theta
+
+   处理：
+   - move_to_position() / move_pure_pursuit() 统一使用 observer_pose
+
+   输出：
+   - joystick_vel / 最终运动命令
+
+
+七、最小状态定义
+
+第一版不要贪大，建议最小状态只保留：
+
+state =
+{
+    x_cm,
+    y_cm,
+    theta_deg,
+    vx_body,
+    vy_body
+}
+
+说明：
+1. x_cm, y_cm 直接沿用当前业务使用的厘米单位，减少接线风险
+2. theta_deg 可先保持与 current_angle 一致，避免第一版大量改单位
+3. vx_body, vy_body 用于回放，不一定要一开始就进入完整 EKF
+4. omega 第一版可以不单独放进状态，直接由 current_angle / gyro 支撑
+
+这意味着第一版更像“延迟补偿观测器 + 轻量融合器”，而不是完整 6 维 EKF。
+
+
+八、需要新增的结构体
+
+建议新增结构体 1：统一位姿输出
+
+typedef struct {
+    float x_cm;
+    float y_cm;
+    float theta_deg;
+    float vx_body;
+    float vy_body;
+    uint32_t tick_ms;
+    uint8_t valid;
+} ObserverPose;
+
+
+建议新增结构体 2：历史缓冲节点
+
+typedef struct {
+    float x_cm;
+    float y_cm;
+    float theta_deg;
+    float vx_body;
+    float vy_body;
+    uint32_t tick_ms;
+} PoseHistoryNode;
+
+
+建议新增结构体 3：视觉测量包
+
+typedef struct {
+    float meas_x_cm;
+    float meas_y_cm;
+    float err_x_cm;
+    float err_y_cm;
+    uint32_t arrival_tick_ms;
+    uint16_t delay_ms;
+    uint8_t source;
+    uint8_t valid;
+} VisionPoseMeasurement;
+
+
+建议新增结构体 4：观测器内部对象
+
+typedef struct {
+    ObserverPose pose_now;
+    PoseHistoryNode history[160];
+    uint16_t history_head;
+    uint16_t history_size;
+    uint16_t history_dt_ms;
+    uint16_t visual_delay_ms_default;
+    uint8_t initialized;
+} PoseObserver;
+
+
+九、需要新增的接口
+
+第一组：初始化与基础访问
+
+void pose_observer_init(PoseObserver *obs, float x_cm, float y_cm, float theta_deg);
+void pose_observer_reset(PoseObserver *obs, float x_cm, float y_cm, float theta_deg);
+const ObserverPose* pose_observer_get(const PoseObserver *obs);
+
+
+第二组：高频预测
+
+void pose_observer_predict(
+    PoseObserver *obs,
+    float vx_body,
+    float vy_body,
+    float theta_deg,
+    uint32_t tick_ms
+);
+
+作用：
+1. 用当前速度和角度刷新 observer_pose
+2. 把结果写入 history buffer
+
+
+第三组：视觉延迟更新
+
+int pose_observer_apply_vision(
+    PoseObserver *obs,
+    const VisionPoseMeasurement *meas
+);
+
+作用：
+1. 根据 meas.delay_ms 计算目标历史时刻
+2. 找到最接近的历史节点
+3. 在该节点做位置校正
+4. 从该节点重新回放到现在
+
+返回值建议：
+0 = 失败（历史不足或测量无效）
+1 = 成功完成一次延迟补偿更新
+
+
+第四组：历史管理辅助接口
+
+int pose_observer_find_history_index(
+    const PoseObserver *obs,
+    uint32_t target_tick_ms
+);
+
+void pose_observer_replay_from(
+    PoseObserver *obs,
+    uint16_t start_index
+);
+
+
+第五组：视觉协议转换接口
+
+int build_vision_measurement_from_grid(
+    VisionPoseMeasurement *meas,
+    int row,
+    int col,
+    uint32_t now_tick_ms
+);
+
+int build_vision_measurement_from_vec(
+    VisionPoseMeasurement *meas,
+    float err_row,
+    float err_col,
+    int target_row,
+    int target_col,
+    uint32_t now_tick_ms
+);
+
+说明：
+1. 网格校验数据和 VEC 微调数据噪声性质不同，不应混成同一种裸输入
+2. 第一版接口上就把它们分开，后面更容易长期维护
+
+
+十、当前代码中建议保留不动的部分
+
+第一版不要一上来大拆系统，建议保留：
+
+1. current_angle 的产生方式
+   - 现有 IMU 角度链路已经比较稳定
+
+2. move_to_position() / move_pure_pursuit() 的主体控制逻辑
+   - 先只替换其使用的位姿来源
+
+3. verify_position_with_openmv() / calibrate_position_with_openart() 的协议层
+   - 先保留通信协议
+   - 修改其“收到视觉后如何作用到状态”的方式
+
+
+十一、第一版需要改造的接线点
+
+1. 新增一个全局 PoseObserver 对象
+   - 建议放在 motion_model.c 对应模块中统一管理
+
+2. 在高频位置更新处接入 pose_observer_predict()
+   - 未来谁负责提供 vx_body / vy_body，就由谁驱动预测
+   - 第一版优先从当前已有的编码器反解速度出发
+
+3. 把 move_to_position() 和 move_pure_pursuit() 对 current_position 的读取
+   改为读取 observer_pose
+
+4. 把 verify_position_with_openmv() 中的“直接重置 current_position”
+   改为“构造 VisionPoseMeasurement 并调用 pose_observer_apply_vision()”
+
+5. 把 calibrate_position_with_openart() 结束后的“硬设格心”
+   改为“停车时允许一次强校正 reset”
+
+说明：
+停车精对准仍可保留强校正能力，
+但运动中普通视觉更新不要再直接改 current_position。
+
+
+十二、推荐的最小落地顺序
+
+第 1 步：统一状态出口
+   - 先引入 observer_pose
+   - 控制器全部改为只读 observer_pose
+
+第 2 步：加历史缓冲
+   - 即使暂时不用视觉回查，也先把历史写起来
+
+第 3 步：接固定延迟视觉更新
+   - 先用 VISUAL_DELAY_MS 固定值
+   - 跑通“回查 -> 校正 -> 回放”
+
+第 4 步：把视觉协议的帧龄真正送到 MCU
+   - 用真实 delay_ms 替代固定值
+
+第 5 步：再考虑是否需要升级为更完整的 EKF
+   - 只有当前四步跑稳之后，才讨论恢复大状态融合
+
+
+十三、第一版明确不做的事情
+
+为了长期稳定，第一版明确不做：
+
+1. 不直接恢复当前被禁用的 6 维 EKF 作为主链
+2. 不同时大改单位系统（m、cm、deg、rad 全重构）
+3. 不把所有视觉输入一次性统一成同一种观测模型
+4. 不在运动中保留“视觉来一帧就立刻硬重置位置”的旧逻辑
+5. 不靠继续调大/调小位置环参数来掩盖时延错位问题
+
+
+十四、文档级接口归属建议
+
+建议把新增内容主要放在 motion_model.* 邻近区域，原因如下：
+
+1. 当前控制器已经在这里读取位置与角度
+2. 视觉校正接口也在这里
+3. 如果第一版就拆成多个新模块，接线复杂度会明显增大
+
+建议的文件归属：
+
+1. motion_model.h
+   - 新增结构体声明
+   - 新增对外接口声明
+
+2. motion_model.c
+   - 实现 PoseObserver
+   - 实现 history buffer
+   - 实现 delayed vision update
+
+3. serial_uart.c
+   - 继续只做协议解析
+   - 可选新增视觉帧龄解析字段
+
+4. openart 地图识别端
+   - 后续新增 delay_ms 或 timestamp 输出
+   - 但这不是第一步必须完成的条件
+
+
+十五、落地边界与验收标准
+
+第一版只要满足以下条件，就算真正落地：
+
+1. 控制器读取的是统一 observer_pose，而不是多处散落状态
+2. 历史缓冲能持续保存最近一段状态
+3. 收到视觉包后，不再直接改当前状态
+4. 视觉更新会作用到“过去时刻对应的历史节点”
+5. 校正后能回放回当前时刻
+6. 停车精对准仍然可保留强制对齐能力
+
+如果以上 6 条都满足，即使暂时还没恢复完整 EKF，
+这个位姿观测器也已经是“最小可落地且方向正确”的版本。
+
+
+十六、一句话结论
+
+当前最该做的不是“重新启用一个大滤波器”，
+而是先做一个带历史回查和视觉延迟补偿的轻量位姿观测器。
+
+它的最小闭环只有三件事：
+预测、历史、延迟更新回放。
+
+这三件事一旦建立起来，
+后面无论接光流、恢复 EKF、还是细化视觉测量模型，都会有稳定支点。

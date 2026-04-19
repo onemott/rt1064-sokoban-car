@@ -86,6 +86,14 @@ volatile extern int16_t paw_dx;
 volatile extern int16_t paw_dy;
 volatile extern float   paw_x_mm;
 volatile extern float   paw_y_mm;
+volatile extern uint8_t paw_raw_motion;
+volatile extern uint8_t paw_raw_observation;
+volatile extern int16_t paw_raw_dx;
+volatile extern int16_t paw_raw_dy;
+volatile extern uint32_t paw_raw_tick_ms;
+volatile extern uint32_t paw_raw_seq;
+volatile extern uint32_t paw_publish_tick_ms;
+volatile extern uint32_t paw_publish_seq;
 
 //==============================================================================
 // API 函数

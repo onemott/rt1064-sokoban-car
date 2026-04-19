@@ -17,7 +17,7 @@ void PIT_IRQHandler(void)
 {
     rt_interrupt_enter();
 	
-    if(PIT_FLAG_GET(PIT_CH1))  //2ms
+    if(PIT_FLAG_GET(PIT_CH1))  //5ms
     {
 				imu963ra_pit_handler();
         PIT_FLAG_CLEAR(PIT_CH1);

@@ -3,7 +3,7 @@
 #include "common.h"
 
 // --- 发车区配置 ---
-#define START_ZONE_DISTANCE_CM (50.0f) // 发车区自定义移出距离(cm)
+#define START_ZONE_DISTANCE_CM (45.0f) // 发车区自定义移出距离(cm)
 
 #ifdef __cplusplus
 extern "C" {
@@ -66,6 +66,14 @@ extern uint8 y_coord_counter_once;
 
 extern float openmv_vec_row;
 extern float openmv_vec_col;
+extern float openmv_abs_row;
+extern float openmv_abs_col;
+extern int openmv_abs_car_row;
+extern int openmv_abs_car_col;
+extern int openmv_abs_dt_ms;
+extern float openmv_abs_conf;
+extern volatile uint32_t openmv_abs_update_seq;
+extern volatile uint32_t openmv_abs_update_tick_ms;
 
 // 位置校验协议相关变量
 extern volatile bool position_check_response_ready;

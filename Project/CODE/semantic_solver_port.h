@@ -6,9 +6,13 @@
 // 校准开关：设置为 1 启用 Phase 0 视觉校准，0 则跳过校准直接使用里程计位置
 #define ENABLE_PHASE0_CALIBRATION 0
 
-// 自动执行开关：设置为 1 启用接收地图后自动执行任务，0 则等待手动调试指令（如 pos_goto）
-// 调试模式下，小车会停在接收地图后的位置，需要通过 debug 串口手动控制
+// 自动执行开关：设置为 1 启用接收地图后自动执行任务，0 则等待手动调试指令
 #define ENABLE_AUTO_SOLVE 0
+
+// 按键单步调试开关：
+// 1 = 启用“按键5发车拿图 / 按键4启动 Phase0 / 按键3继续下一断点”
+// 0 = 关闭按键单步调试，求解器不在断点处暂停
+#define ENABLE_BUTTON_STEP_DEBUG 1
 
 // 导出宏供其他文件使用
 #define IS_AUTO_SOLVE_ENABLED() (ENABLE_AUTO_SOLVE)
@@ -31,6 +35,13 @@ extern "C" void semantic_preview_map_openmv_wifi(const char* map_16x12);
 extern "C" void semantic_solve_openmv_path_wifi(const char* map_16x12);
 extern "C" void semantic_update_map_cache(const char* map_data);
 extern "C" void semantic_init_pos_from_map(const char* map_data);
+extern "C" int semantic_manual_is_enabled(void);
+extern "C" void semantic_manual_on_wait_map(void);
+extern "C" void semantic_manual_on_map_ready(void);
+extern "C" int semantic_manual_phase0_start(void);
+extern "C" int semantic_manual_continue(void);
+extern "C" int semantic_manual_get_state(void);
+extern "C" const char* semantic_manual_get_state_name(void);
 extern "C" void semantic_set_demo_enabled(int enabled);
 extern "C" void semantic_set_mode(int argc, char** argv); // 0=Classic, 1=Semantic
 
@@ -287,7 +298,7 @@ private:
     BufferResult find_buffer_move();
     
     bool execute_bomb_task(point target_wall);
-    void execute_plan_step_by_step(const SimpleVector<Action>& plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
+    bool execute_plan_step_by_step(const SimpleVector<Action>& plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
     
     // Helpers
     bool is_occupied(point p) const;
@@ -298,7 +309,7 @@ private:
     
     // Pure Pursuit & Smoothing
     SimpleVector<PathPoint> generate_smoothed_path(const SimpleVector<point>& grid_path);
-    void execute_pure_pursuit_plan(const SimpleVector<Action>& raw_plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
+    bool execute_pure_pursuit_plan(const SimpleVector<Action>& raw_plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
     
     // Mobility Analysis
     void compute_reachable(point start, bool visited[32][32]);
@@ -310,6 +321,21 @@ private:
     char log_buffer[LOG_HISTORY][LOG_WIDTH];
     int log_head = 0; // Index of the NEWEST message
     void solver_log(const char* fmt, ...);
+
+    // Solver pose sync state machine:
+    // WAIT_RELOCALIZE means ">1 grid mismatch without fresh global confirmation", so the solver
+    // must stop discrete execution and request one explicit relocalization check before hard desync.
+    enum class PoseSyncState {
+        ALIGNED = 0,
+        SOFT_SYNCED,
+        WAIT_RELOCALIZE,
+        DESYNC_LATCHED
+    };
+    PoseSyncState pose_sync_state;
+    point pose_sync_last_expected;
+    point pose_sync_last_observed;
+    void reset_pose_sync_state();
+    bool handle_pose_sync_after_motion(point& player_pos, point expected_pos, const char* stage_tag);
     
     // Dead Loop Prevention
     char last_buffer_id = 0;

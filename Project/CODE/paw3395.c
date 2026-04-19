@@ -13,6 +13,14 @@ volatile int16_t paw_dx = 0;
 volatile int16_t paw_dy = 0;
 volatile float   paw_x_mm = 0.0f;
 volatile float   paw_y_mm = 0.0f;
+volatile uint8_t paw_raw_motion = 0;
+volatile uint8_t paw_raw_observation = 0;
+volatile int16_t paw_raw_dx = 0;
+volatile int16_t paw_raw_dy = 0;
+volatile uint32_t paw_raw_tick_ms = 0;
+volatile uint32_t paw_raw_seq = 0;
+volatile uint32_t paw_publish_tick_ms = 0;
+volatile uint32_t paw_publish_seq = 0;
 
 static uint8_t paw_init_success = 0;
 
@@ -441,11 +449,19 @@ static void paw3395_thread_entry(void *parameter) {
         last_paw_tick = current_tick;
 
         PAW3395_MotionBurst(&data);
+        paw_raw_motion = data.motion;
+        paw_raw_observation = data.observation;
+        paw_raw_dx = data.delta_x;
+        paw_raw_dy = data.delta_y;
+        paw_raw_tick_ms = current_tick;
+        paw_raw_seq++;
 
         if ((data.motion & 0x80) && (data.delta_x != 0 || data.delta_y != 0)) {
 
             paw_dx = data.delta_x;
             paw_dy = data.delta_y;
+            paw_publish_tick_ms = current_tick;
+            paw_publish_seq++;
 
             paw_x_mm += (float)data.delta_x * PAW3395_MM_PER_COUNTX;
             paw_y_mm += (float)data.delta_y * PAW3395_MM_PER_COUNTY;
@@ -493,4 +509,12 @@ void paw3395_reset_position(void) {
     paw_dy = 0;
     paw_x_mm = 0.0f;
     paw_y_mm = 0.0f;
+    paw_raw_motion = 0;
+    paw_raw_observation = 0;
+    paw_raw_dx = 0;
+    paw_raw_dy = 0;
+    paw_raw_tick_ms = 0;
+    paw_raw_seq = 0;
+    paw_publish_tick_ms = 0;
+    paw_publish_seq = 0;
 }

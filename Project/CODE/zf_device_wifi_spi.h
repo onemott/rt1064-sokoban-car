@@ -20,14 +20,13 @@ extern "C" {
 
 #define WIFI_SPI_RECVIVE_FIFO_SIZE  (1024)
 #define WIFI_SPI_READ_TRANSFER      (1)
-
 #define WIFI_SPI_AUTO_CONNECT       (2)
 
 #if     (WIFI_SPI_AUTO_CONNECT > 2)    
 #error "WIFI_SPI_AUTO_CONNECT 只能为 [0,1,2]" 
 #else   
-#define WIFI_SPI_TARGET_IP          "192.168.137.44" //"192.168.137.1"
-#define WIFI_SPI_TARGET_PORT        "8087"//非vivo流量则8087，不然6666
+#define WIFI_SPI_TARGET_IP          "192.168.137.1" //"192.168.137.1"
+#define WIFI_SPI_TARGET_PORT        "6666"//非vivo流量则8087 192.168.137.44，不然6666 192.168.137.1
 #define WIFI_SPI_LOCAL_PORT         "6666"
 #endif
 

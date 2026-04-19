@@ -1,7 +1,7 @@
 #include "My_all_headfile.h"
 
 // --- Global Variables ---
-MotionMode current_motion_mode = MOTION_MODE_PURE_PURSUIT; // Set to P2P as default ，other is "MOTION_MODE_PURE_PURSUIT;"
+MotionMode current_motion_mode = MOTION_MODE_P2P; // MOTION_MODE_P2P Set to P2P as default ，other is "MOTION_MODE_PURE_PURSUIT;"
 float pure_pursuit_lookahead = 15.0f; // Lookahead distance L_d (cm)
 float costmap_inflation_radius = 12.0f; // Inflation radius (cm), half of diagonal
 volatile int pp_debug_abort_flag = 0; // Set by pp_stop to request abort of running pp_test thread
@@ -9,6 +9,11 @@ volatile int pp_debug_abort_flag = 0; // Set by pp_stop to request abort of runn
 EKF_t global_ekf;
 CurrentPosition current_position = {0};
 uint8_t position_integration_enabled = 1; // Default enabled
+PoseObserverSwitchState g_pose_observer_switch_state = POSE_OBSERVER_ENABLED;
+VisualTargetTrackingSwitchState g_visual_target_tracking_switch_state = VISUAL_TARGET_TRACKING_ENABLED;
+ObserverPose observer_pose = {0};
+static PoseObserver g_pose_observer = {0};
+static ObserverPose s_direct_pose_snapshot = {0};
 
 void set_position_integration(uint8_t enable) {
     position_integration_enabled = enable;
@@ -25,11 +30,11 @@ uint16 current_angle_start_flag = 0;
 
 // Angle PID Variables
 float SysAnglePID_out = 0;
-float SysAnglePID_kp = 0.5f;
+float SysAnglePID_kp = 0.105f;//0.125f
 float SysAnglePID_ki = 0.0f;
-float SysAnglePID_kd = 0.04f;
+float SysAnglePID_kd = 0.06f;
 float SysAPID_MaxI = 5.0f;
-float SysAPID_MaxO = 20.0f;
+float SysAPID_MaxO = 15.0f;
 uint8 SysAnglePID_flag = 0;
 float AngleSetpoint = 0.0f; // Initialized by IMU (zf_device_imu963ra.c)
 
@@ -39,6 +44,24 @@ float SysAnglePID_InputDeadZoneThr = 0.1f;
 // Mecanum State
 float mecanum_wheel_speed_rpm[4] = {0};
 float last_body_vx = 0.0f, last_body_vy = 0.0f, last_body_omega = 0.0f;
+extern int openmv_frame_dt_ms;
+extern volatile uint32_t openmv_car_update_tick_ms;
+extern volatile uint32_t openmv_car_update_seq;
+extern int openmv_car_row;
+extern int openmv_car_col;
+extern float openmv_car_dr;
+extern float openmv_car_dc;
+extern int openmv_car_target_row;
+extern int openmv_car_target_col;
+extern float openmv_abs_row;
+extern float openmv_abs_col;
+extern int openmv_abs_car_row;
+extern int openmv_abs_car_col;
+extern int openmv_abs_dt_ms;
+extern float openmv_abs_conf;
+extern volatile uint32_t openmv_abs_update_tick_ms;
+extern volatile uint32_t openmv_abs_update_seq;
+static int s_visual_delay_bias_ms = VISUAL_DELAY_BIAS_MS_DEFAULT;
 
 // --- Velocity Components (Superposition) ---
 static struct {
@@ -46,6 +69,1122 @@ static struct {
     float vy;
     float omega;
 } joystick_vel = {0}, manual_vel = {0};
+
+static uint32_t s_last_live_visual_seq = 0;
+static uint32_t s_last_live_global_seq = 0;
+static uint32_t s_live_global_candidate_seq = 0;
+static uint32_t s_visual_accept_seq_floor = 0;
+static int s_visual_target_row = -1;
+static int s_visual_target_col = -1;
+static int s_visual_debug_target_row = -1;
+static int s_visual_debug_target_col = -1;
+
+typedef struct {
+    uint32_t seq;
+    uint32_t tick_ms;
+    int row;
+    int col;
+    float dr;
+    float dc;
+    int target_row;
+    int target_col;
+    int dt_ms;
+} LiveTrackSnapshot;
+
+typedef struct {
+    uint32_t seq;
+    uint32_t tick_ms;
+    float row;
+    float col;
+    int car_row;
+    int car_col;
+    int dt_ms;
+    float conf;
+} LiveGlobalSnapshot;
+static int read_live_track_snapshot(LiveTrackSnapshot *snapshot);
+static int read_live_global_snapshot(LiveGlobalSnapshot *snapshot);
+static uint8_t s_visual_hold_mode = 0;
+static volatile MoveResult s_last_move_result = MOVE_RESULT_ABORTED;
+static volatile VisualTargetProtocolMode s_visual_protocol_mode = VISUAL_TARGET_PROTOCOL_IDLE;
+volatile bool g_is_calibrating = false;
+static struct {
+    float err_row;
+    float err_col;
+    uint32_t last_seq;
+    int target_row;
+    int target_col;
+    uint8_t valid;
+} s_visual_vec_filter = {0.0f, 0.0f, 0u, -1, -1, 0u};
+
+typedef struct {
+    uint32_t start_tick_ms;
+    uint32_t last_applied_seq;
+    uint32_t new_applied_frames;
+    float start_x_cm;
+    float start_y_cm;
+    uint8_t active;
+} MoveVisualLockWindow;
+
+static float wrap_angle_deg(float angle_deg)
+{
+    while (angle_deg > 180.0f) angle_deg -= 360.0f;
+    while (angle_deg < -180.0f) angle_deg += 360.0f;
+    return angle_deg;
+}
+
+static uint16_t resolve_visual_delay_ms(int raw_delay_ms)
+{
+    int delay_ms = VISUAL_DELAY_MS;
+
+    if (raw_delay_ms > 0) {
+        delay_ms = raw_delay_ms + s_visual_delay_bias_ms;
+    }
+
+    if (delay_ms < VISUAL_DELAY_MIN_MS) {
+        delay_ms = VISUAL_DELAY_MIN_MS;
+    } else if (delay_ms > VISUAL_DELAY_MAX_MS) {
+        delay_ms = VISUAL_DELAY_MAX_MS;
+    }
+
+    return (uint16_t)delay_ms;
+}
+
+static void observer_integrate_xy(float *x_cm, float *y_cm, float vx_body_cmps, float vy_body_cmps, float theta_deg, float dt_s)
+{
+    float alpha_rad = theta_deg * DEGREE_TO_RAD;
+    float cos_a = cosf(alpha_rad);
+    float sin_a = sinf(alpha_rad);
+    float v_x_g = vx_body_cmps * sin_a + vy_body_cmps * cos_a;
+    float v_y_g = vx_body_cmps * cos_a - vy_body_cmps * sin_a;
+
+    *x_cm += v_x_g * dt_s;
+    *y_cm += v_y_g * dt_s;
+    *x_cm = func_limit_ab(*x_cm, -1000.0f, 1000.0f);
+    *y_cm = func_limit_ab(*y_cm, -1000.0f, 1000.0f);
+}
+
+static void fill_direct_pose_snapshot_locked(ObserverPose *pose, uint32_t tick_ms)
+{
+    if (!pose) {
+        return;
+    }
+
+    pose->x_cm = current_position.x;
+    pose->y_cm = current_position.y;
+    pose->theta_deg = wrap_angle_deg(current_angle);
+    pose->vx_body_cmps = position_integration_enabled ? (last_body_vx * 100.0f) : 0.0f;
+    pose->vy_body_cmps = position_integration_enabled ? (last_body_vy * 100.0f) : 0.0f;
+    pose->tick_ms = tick_ms;
+    pose->valid = 1;
+}
+
+// 统一清理一次视觉跟踪会话，避免 OFF->ON 或校准退出后继续吃旧目标/旧序号。
+static void reset_visual_tracking_session_locked(void)
+{
+    s_last_live_visual_seq = 0;
+    s_last_live_global_seq = 0;
+    s_live_global_candidate_seq = 0;
+    s_visual_accept_seq_floor = 0;
+    s_visual_target_row = -1;
+    s_visual_target_col = -1;
+    s_visual_debug_target_row = -1;
+    s_visual_debug_target_col = -1;
+    s_visual_hold_mode = 0;
+    s_visual_protocol_mode = VISUAL_TARGET_PROTOCOL_IDLE;
+    s_visual_vec_filter.err_row = 0.0f;
+    s_visual_vec_filter.err_col = 0.0f;
+    s_visual_vec_filter.last_seq = 0u;
+    s_visual_vec_filter.target_row = -1;
+    s_visual_vec_filter.target_col = -1;
+    s_visual_vec_filter.valid = 0u;
+}
+
+static void reset_visual_vec_filter_for_target_locked(int target_row, int target_col)
+{
+    s_visual_vec_filter.err_row = 0.0f;
+    s_visual_vec_filter.err_col = 0.0f;
+    s_visual_vec_filter.last_seq = 0u;
+    s_visual_vec_filter.target_row = target_row;
+    s_visual_vec_filter.target_col = target_col;
+    s_visual_vec_filter.valid = 0u;
+}
+
+static uint8_t visual_vec_filter_update(int target_row, int target_col, uint32_t visual_seq,
+                                        int raw_dt_ms, float raw_err_row, float raw_err_col)
+{
+    if (target_row < 0 || target_col < 0 || visual_seq == 0u) {
+        return 0u;
+    }
+
+    if (s_visual_vec_filter.target_row != target_row ||
+        s_visual_vec_filter.target_col != target_col) {
+        reset_visual_vec_filter_for_target_locked(target_row, target_col);
+    }
+
+    if (raw_dt_ms > VISUAL_VEC_RAW_DT_MAX_MS) {
+        s_visual_vec_filter.valid = 0u;
+        s_visual_vec_filter.last_seq = visual_seq;
+        return 0u;
+    }
+
+    if (s_visual_vec_filter.last_seq == visual_seq) {
+        return s_visual_vec_filter.valid;
+    }
+
+    if (!s_visual_vec_filter.valid) {
+        s_visual_vec_filter.err_row = raw_err_row;
+        s_visual_vec_filter.err_col = raw_err_col;
+        s_visual_vec_filter.valid = 1u;
+    } else {
+        float delta_row = raw_err_row - s_visual_vec_filter.err_row;
+        float delta_col = raw_err_col - s_visual_vec_filter.err_col;
+
+        if (fabsf(delta_row) > VISUAL_VEC_JUMP_REJECT_GRID ||
+            fabsf(delta_col) > VISUAL_VEC_JUMP_REJECT_GRID) {
+            s_visual_vec_filter.valid = 0u;
+            s_visual_vec_filter.last_seq = visual_seq;
+            return 0u;
+        }
+
+#if VISUAL_VEC_FILTER_ENABLED
+        s_visual_vec_filter.err_row += VISUAL_VEC_FILTER_ALPHA * delta_row;
+        s_visual_vec_filter.err_col += VISUAL_VEC_FILTER_ALPHA * delta_col;
+#else
+        s_visual_vec_filter.err_row = raw_err_row;
+        s_visual_vec_filter.err_col = raw_err_col;
+#endif
+    }
+
+    s_visual_vec_filter.last_seq = visual_seq;
+    return 1u;
+}
+
+static uint8_t visual_vec_filter_get(int target_row, int target_col, float *err_row, float *err_col)
+{
+    if (!err_row || !err_col) {
+        return 0u;
+    }
+
+    if (!s_visual_vec_filter.valid ||
+        s_visual_vec_filter.target_row != target_row ||
+        s_visual_vec_filter.target_col != target_col) {
+        return 0u;
+    }
+
+    *err_row = s_visual_vec_filter.err_row;
+    *err_col = s_visual_vec_filter.err_col;
+    return 1u;
+}
+
+static const char* visual_protocol_name_from_value(VisualTargetProtocolMode mode)
+{
+    switch (mode) {
+    case VISUAL_TARGET_PROTOCOL_TRACK:
+        return "TRACK";
+    case VISUAL_TARGET_PROTOCOL_CHECK:
+        return "CHECK";
+    case VISUAL_TARGET_PROTOCOL_IDLE:
+    default:
+        return "IDLE";
+    }
+}
+
+const char* move_result_name(MoveResult result)
+{
+    switch (result) {
+    case MOVE_RESULT_REACHED:
+        return "REACHED";
+    case MOVE_RESULT_VISUAL_LOCKED_NOT_REACHED:
+        return "VIS_LOCK_FAIL";
+    case MOVE_RESULT_TIMEOUT:
+        return "TIMEOUT";
+    case MOVE_RESULT_STUCK:
+        return "STUCK";
+    case MOVE_RESULT_ABORTED:
+        return "ABORTED";
+    case MOVE_RESULT_INVALID_TARGET:
+        return "INVALID_TARGET";
+    default:
+        return "UNKNOWN";
+    }
+}
+
+MoveResult move_debug_get_last_result(void)
+{
+    return s_last_move_result;
+}
+
+static void move_visual_lock_window_reset(MoveVisualLockWindow *window,
+                                          uint32_t tick_ms,
+                                          const ObserverPose *pose)
+{
+    if (!window || !pose) {
+        return;
+    }
+
+    window->start_tick_ms = tick_ms;
+    window->last_applied_seq = visual_debug_get_last_applied_seq();
+    window->new_applied_frames = 0u;
+    window->start_x_cm = pose->x_cm;
+    window->start_y_cm = pose->y_cm;
+    window->active = 1u;
+}
+
+static int visual_send_target_command(const char* prefix, int target_row, int target_col)
+{
+    char cmd[32];
+
+    if (!prefix || target_row < 0 || target_col < 0) {
+        return -1;
+    }
+
+    snprintf(cmd, sizeof(cmd), "%s:%d,%d\n", prefix, target_row, target_col);
+    uart_putstr(USART_8, (const int8*)cmd);
+    return 0;
+}
+
+int visual_track_target_start(int target_row, int target_col)
+{
+    if (g_visual_target_tracking_switch_state != VISUAL_TARGET_TRACKING_ENABLED) {
+        return -1;
+    }
+
+    if (target_row < 0 || target_col < 0) {
+        return -1;
+    }
+
+    if (s_visual_protocol_mode == VISUAL_TARGET_PROTOCOL_TRACK &&
+        s_visual_target_row == target_row &&
+        s_visual_target_col == target_col) {
+        return 0;
+    }
+
+    s_visual_target_row = target_row;
+    s_visual_target_col = target_col;
+    s_visual_debug_target_row = target_row;
+    s_visual_debug_target_col = target_col;
+    s_visual_accept_seq_floor = openmv_car_update_seq + 1u;
+    s_last_live_visual_seq = 0;
+    reset_visual_vec_filter_for_target_locked(target_row, target_col);
+    s_visual_hold_mode = 0;
+    s_visual_protocol_mode = VISUAL_TARGET_PROTOCOL_TRACK;
+    return visual_send_target_command("TRACK", target_row, target_col) == 0 ? 1 : -1;
+}
+
+void visual_clear_target(void)
+{
+    if (s_visual_protocol_mode == VISUAL_TARGET_PROTOCOL_IDLE &&
+        s_visual_target_row < 0 && s_visual_target_col < 0 &&
+        s_visual_debug_target_row < 0 && s_visual_debug_target_col < 0) {
+        return;
+    }
+
+    uart_putstr(USART_8, (const int8*)"CLEAR_TARGET\n");
+    reset_visual_tracking_session_locked();
+}
+
+int visual_check_target_once(int target_row, int target_col)
+{
+    if (!VISUAL_CHECK_PROTOCOL_ENABLED) {
+        s_visual_protocol_mode = VISUAL_TARGET_PROTOCOL_IDLE;
+        s_visual_debug_target_row = -1;
+        s_visual_debug_target_col = -1;
+        return -2;
+    }
+
+    if (g_visual_target_tracking_switch_state != VISUAL_TARGET_TRACKING_ENABLED) {
+        return -1;
+    }
+
+    if (target_row < 0 || target_col < 0) {
+        return -1;
+    }
+
+    s_visual_debug_target_row = target_row;
+    s_visual_debug_target_col = target_col;
+    s_visual_protocol_mode = VISUAL_TARGET_PROTOCOL_CHECK;
+    return visual_send_target_command("CHECK", target_row, target_col);
+}
+
+uint8_t visual_debug_is_hold_mode(void)
+{
+    return s_visual_hold_mode;
+}
+
+int visual_debug_get_target_row(void)
+{
+    return s_visual_debug_target_row;
+}
+
+int visual_debug_get_target_col(void)
+{
+    return s_visual_debug_target_col;
+}
+
+const char* visual_debug_get_protocol_name(void)
+{
+    return visual_protocol_name_from_value(s_visual_protocol_mode);
+}
+
+uint32_t visual_debug_get_accept_seq_floor(void)
+{
+    return s_visual_accept_seq_floor;
+}
+
+uint32_t visual_debug_get_last_applied_seq(void)
+{
+    return s_last_live_visual_seq;
+}
+
+uint8_t visual_global_debug_get_status(uint32_t *rx_seq, uint32_t *applied_seq, uint32_t *age_ms, float *conf)
+{
+    LiveGlobalSnapshot snapshot;
+    uint32_t now_tick_ms = rt_tick_get();
+    uint32_t local_rx_seq = openmv_abs_update_seq;
+    uint32_t local_applied_seq = s_last_live_global_seq;
+    uint32_t local_tick_ms = 0u;
+    uint32_t local_age_ms = 0u;
+    float local_conf = 0.0f;
+    uint8_t valid = 0u;
+    uint8_t has_snapshot = 0u;
+
+    memset(&snapshot, 0, sizeof(snapshot));
+
+    if (read_live_global_snapshot(&snapshot)) {
+        has_snapshot = 1u;
+        local_rx_seq = snapshot.seq;
+        local_tick_ms = snapshot.tick_ms;
+        local_conf = snapshot.conf;
+    }
+
+    if (now_tick_ms >= local_tick_ms) {
+        local_age_ms = now_tick_ms - local_tick_ms;
+    }
+
+    if (rx_seq) {
+        *rx_seq = local_rx_seq;
+    }
+    if (applied_seq) {
+        *applied_seq = local_applied_seq;
+    }
+    if (age_ms) {
+        *age_ms = local_age_ms;
+    }
+    if (conf) {
+        *conf = local_conf;
+    }
+
+    if (has_snapshot &&
+        local_rx_seq != 0u &&
+        snapshot.row > 0.0f &&
+        snapshot.col > 0.0f &&
+        local_conf >= VISUAL_GLOBAL_LIVE_MIN_CONFIDENCE &&
+        local_age_ms <= VISUAL_GLOBAL_LIVE_MAX_AGE_MS) {
+        valid = 1u;
+    }
+
+    return valid;
+}
+
+static int read_live_track_snapshot(LiveTrackSnapshot *snapshot)
+{
+    uint32_t seq_begin = 0u;
+    uint32_t seq_end = 0u;
+
+    if (!snapshot) {
+        return 0;
+    }
+
+    seq_begin = openmv_car_update_seq;
+    if (seq_begin == 0u || (seq_begin & 0x1u) != 0u) {
+        return 0;
+    }
+
+    snapshot->seq = seq_begin;
+    snapshot->tick_ms = openmv_car_update_tick_ms;
+    snapshot->row = openmv_car_row;
+    snapshot->col = openmv_car_col;
+    snapshot->dr = openmv_car_dr;
+    snapshot->dc = openmv_car_dc;
+    snapshot->target_row = openmv_car_target_row;
+    snapshot->target_col = openmv_car_target_col;
+    snapshot->dt_ms = openmv_frame_dt_ms;
+
+    seq_end = openmv_car_update_seq;
+    if (seq_begin != seq_end || (seq_end & 0x1u) != 0u) {
+        return 0;
+    }
+
+    snapshot->seq = seq_end;
+    return 1;
+}
+
+static int read_live_global_snapshot(LiveGlobalSnapshot *snapshot)
+{
+    uint32_t seq_begin = 0u;
+    uint32_t seq_end = 0u;
+
+    if (!snapshot) {
+        return 0;
+    }
+
+    seq_begin = openmv_abs_update_seq;
+    if (seq_begin == 0u || (seq_begin & 0x1u) != 0u) {
+        return 0;
+    }
+
+    snapshot->seq = seq_begin;
+    snapshot->tick_ms = openmv_abs_update_tick_ms;
+    snapshot->row = openmv_abs_row;
+    snapshot->col = openmv_abs_col;
+    snapshot->car_row = openmv_abs_car_row;
+    snapshot->car_col = openmv_abs_car_col;
+    snapshot->dt_ms = openmv_abs_dt_ms;
+    snapshot->conf = openmv_abs_conf;
+
+    seq_end = openmv_abs_update_seq;
+    if (seq_begin != seq_end || (seq_end & 0x1u) != 0u) {
+        return 0;
+    }
+
+    snapshot->seq = seq_end;
+    return 1;
+}
+
+static void visual_finish_check_debug(void)
+{
+    if (s_visual_protocol_mode == VISUAL_TARGET_PROTOCOL_CHECK) {
+        s_visual_protocol_mode = VISUAL_TARGET_PROTOCOL_IDLE;
+        s_visual_debug_target_row = -1;
+        s_visual_debug_target_col = -1;
+    }
+}
+
+// 这里只负责“立刻停住并撤销校准态”，不做位置提交。
+static void abort_pose_calibration_locked(void)
+{
+    joystick_vel.vx = 0.0f;
+    joystick_vel.vy = 0.0f;
+    joystick_vel.omega = 0.0f;
+    g_is_calibrating = false;
+}
+
+static void pose_observer_publish_locked(void)
+{
+    observer_pose = g_pose_observer.pose_now;
+    if (g_pose_observer_switch_state == POSE_OBSERVER_ENABLED) {
+        current_position.x = observer_pose.x_cm;
+        current_position.y = observer_pose.y_cm;
+    }
+}
+
+static uint8_t request_visual_tracking_target_if_needed(int target_row, int target_col)
+{
+    return visual_track_target_start(target_row, target_col) > 0 ? 1 : 0;
+}
+
+static float clamp_visual_measurement_confidence(float confidence)
+{
+    return func_limit_ab(confidence, VISUAL_MEAS_MIN_CONFIDENCE, VISUAL_MEAS_MAX_CONFIDENCE);
+}
+
+typedef struct {
+    uint16_t effective_delay_ms;
+    float effective_confidence;
+    float max_correction_cm;
+} VisualMeasurementPolicy;
+
+static int resolve_visual_measurement_policy(const VisionPoseMeasurement *meas, VisualMeasurementPolicy *policy)
+{
+    if (!meas || !policy) {
+        return 0;
+    }
+
+    memset(policy, 0, sizeof(*policy));
+    policy->effective_delay_ms = meas->delay_ms;
+    policy->effective_confidence = clamp_visual_measurement_confidence(meas->confidence);
+
+    switch ((VisionMeasurementType)meas->measurement_type) {
+    case VISION_MEAS_TYPE_TRACK_TARGET_VEC:
+        if (meas->source_type != VISION_MEAS_SOURCE_VISUAL_REL_TARGET) {
+            return 0;
+        }
+        policy->max_correction_cm = VISUAL_TRACK_MAX_CORRECTION_CM;
+        return 1;
+
+    case VISION_MEAS_TYPE_GLOBAL_GRID:
+        if (meas->source_type != VISION_MEAS_SOURCE_VISUAL_ABS_GRID &&
+            meas->source_type != VISION_MEAS_SOURCE_MANUAL_RESET) {
+            return 0;
+        }
+        policy->max_correction_cm = VISUAL_GLOBAL_MAX_CORRECTION_CM;
+        return 1;
+
+    case VISION_MEAS_TYPE_NONE:
+    default:
+        return 0;
+    }
+}
+
+static int apply_visual_measurement(VisionPoseMeasurement *meas)
+{
+    if (!meas || !meas->valid) {
+        return 0;
+    }
+
+    meas->confidence = clamp_visual_measurement_confidence(meas->confidence);
+    return pose_observer_apply_vision(meas);
+}
+
+static int pose_observer_ingest_track_measurement(int target_row, int target_col,
+                                                  uint32_t now_tick_ms,
+                                                  VisionPoseMeasurement *applied_meas,
+                                                  uint32_t *applied_seq)
+{
+    LiveTrackSnapshot snapshot;
+    VisionPoseMeasurement meas;
+    float filtered_err_row = 0.0f;
+    float filtered_err_col = 0.0f;
+
+    if (g_visual_target_tracking_switch_state != VISUAL_TARGET_TRACKING_ENABLED ||
+        g_pose_observer_switch_state != POSE_OBSERVER_ENABLED ||
+        g_is_calibrating || target_row < 0 || target_col < 0) {
+        return 0;
+    }
+
+    // 目标一旦切换，当前轮直接丢弃，确保只消费新目标生效后的视觉帧。
+    if (request_visual_tracking_target_if_needed(target_row, target_col)) {
+        return 0;
+    }
+
+    if (!read_live_track_snapshot(&snapshot)) {
+        return 0;
+    }
+
+    if (snapshot.seq == 0u || snapshot.seq == s_last_live_visual_seq) {
+        return 0;
+    }
+
+    if (snapshot.seq < s_visual_accept_seq_floor) {
+        return 0;
+    }
+
+    if (now_tick_ms < snapshot.tick_ms || (now_tick_ms - snapshot.tick_ms) > 250u) {
+        return 0;
+    }
+
+    // 只接受显式标注为当前目标的视觉帧。旧协议或非目标帧直接跳过。
+    if (snapshot.target_row != target_row || snapshot.target_col != target_col) {
+        return 0;
+    }
+
+    if (!visual_vec_filter_update(target_row, target_col, snapshot.seq, snapshot.dt_ms,
+                                  snapshot.dr, snapshot.dc) ||
+        !visual_vec_filter_get(target_row, target_col, &filtered_err_row, &filtered_err_col)) {
+        return 0;
+    }
+
+    if (build_vision_measurement_from_vec(&meas, filtered_err_row, filtered_err_col, target_row, target_col, snapshot.tick_ms) &&
+        apply_visual_measurement(&meas)) {
+        s_last_live_visual_seq = snapshot.seq;
+        if (applied_meas) {
+            *applied_meas = meas;
+        }
+        if (applied_seq) {
+            *applied_seq = snapshot.seq;
+        }
+        return 1;
+    }
+
+    return 0;
+}
+
+static void try_apply_live_visual_update(int target_row, int target_col, uint32_t now_tick_ms)
+{
+    pose_observer_ingest_track_measurement(target_row, target_col, now_tick_ms, NULL, NULL);
+}
+
+static int try_collect_track_measurement_error(int target_row, int target_col,
+                                               uint32_t now_tick_ms,
+                                               uint32_t min_visual_seq,
+                                               uint32_t *last_visual_seq,
+                                               uint32_t *last_visual_tick_ms,
+                                               uint32_t *visual_seq,
+                                               float *filtered_err_row,
+                                               float *filtered_err_col)
+{
+    LiveTrackSnapshot snapshot;
+
+    if (!last_visual_seq || !last_visual_tick_ms || !visual_seq ||
+        !filtered_err_row || !filtered_err_col) {
+        return 0;
+    }
+
+    if (!read_live_track_snapshot(&snapshot)) {
+        return 0;
+    }
+
+    if (snapshot.seq >= min_visual_seq && snapshot.seq != *last_visual_seq) {
+        *last_visual_seq = snapshot.seq;
+        *last_visual_tick_ms = snapshot.tick_ms;
+        visual_vec_filter_update(target_row, target_col, snapshot.seq, snapshot.dt_ms,
+                                 snapshot.dr, snapshot.dc);
+    }
+
+    if (now_tick_ms < *last_visual_tick_ms || (now_tick_ms - *last_visual_tick_ms) > 250u) {
+        return 0;
+    }
+
+    if (snapshot.target_row != target_row || snapshot.target_col != target_col) {
+        return 0;
+    }
+
+    if (!visual_vec_filter_get(target_row, target_col, filtered_err_row, filtered_err_col)) {
+        return 0;
+    }
+
+    *visual_seq = snapshot.seq;
+    return 1;
+}
+
+static void pose_observer_seed_locked(float x_cm, float y_cm, float theta_deg, uint32_t tick_ms)
+{
+    memset(&g_pose_observer, 0, sizeof(g_pose_observer));
+    g_pose_observer.visual_delay_ms_default = VISUAL_DELAY_MS;
+    g_pose_observer.history_dt_ms = (uint16_t)(CONTROL_LOOP_DT * 1000.0f);
+    if (g_pose_observer.history_dt_ms == 0) {
+        g_pose_observer.history_dt_ms = 5;
+    }
+
+    g_pose_observer.pose_now.x_cm = x_cm;
+    g_pose_observer.pose_now.y_cm = y_cm;
+    g_pose_observer.pose_now.theta_deg = wrap_angle_deg(theta_deg);
+    g_pose_observer.pose_now.vx_body_cmps = 0.0f;
+    g_pose_observer.pose_now.vy_body_cmps = 0.0f;
+    g_pose_observer.pose_now.tick_ms = tick_ms;
+    g_pose_observer.pose_now.valid = 1;
+
+    g_pose_observer.history[0].x_cm = x_cm;
+    g_pose_observer.history[0].y_cm = y_cm;
+    g_pose_observer.history[0].theta_deg = wrap_angle_deg(theta_deg);
+    g_pose_observer.history[0].vx_body_cmps = 0.0f;
+    g_pose_observer.history[0].vy_body_cmps = 0.0f;
+    g_pose_observer.history[0].tick_ms = tick_ms;
+    g_pose_observer.history_head = 0;
+    g_pose_observer.history_size = 1;
+    g_pose_observer.initialized = 1;
+    pose_observer_publish_locked();
+}
+
+void set_pose_observer_enabled(uint8_t enable)
+{
+    rt_base_t level = rt_hw_interrupt_disable();
+    PoseObserverSwitchState next_state = enable ? POSE_OBSERVER_ENABLED : POSE_OBSERVER_DISABLED;
+
+    if (g_pose_observer_switch_state == next_state) {
+        if (next_state == POSE_OBSERVER_DISABLED) {
+            fill_direct_pose_snapshot_locked(&s_direct_pose_snapshot, rt_tick_get());
+        }
+        rt_hw_interrupt_enable(level);
+        return;
+    }
+
+    g_pose_observer_switch_state = next_state;
+    if (next_state == POSE_OBSERVER_ENABLED) {
+        pose_observer_seed_locked(current_position.x, current_position.y, current_angle, rt_tick_get());
+    } else {
+        if (g_is_calibrating) {
+            abort_pose_calibration_locked();
+        }
+        fill_direct_pose_snapshot_locked(&s_direct_pose_snapshot, rt_tick_get());
+    }
+    rt_hw_interrupt_enable(level);
+}
+
+uint8_t is_pose_observer_enabled(void)
+{
+    return (uint8_t)(g_pose_observer_switch_state == POSE_OBSERVER_ENABLED);
+}
+
+void set_visual_target_tracking_enabled(uint8_t enable)
+{
+    rt_base_t level = rt_hw_interrupt_disable();
+    VisualTargetTrackingSwitchState next_state = enable ? VISUAL_TARGET_TRACKING_ENABLED : VISUAL_TARGET_TRACKING_DISABLED;
+    int need_clear = 0;
+
+    if (g_visual_target_tracking_switch_state == next_state) {
+        rt_hw_interrupt_enable(level);
+        return;
+    }
+
+    if (next_state == VISUAL_TARGET_TRACKING_DISABLED) {
+        need_clear = (s_visual_protocol_mode != VISUAL_TARGET_PROTOCOL_IDLE ||
+                      s_visual_target_row >= 0 || s_visual_target_col >= 0 ||
+                      s_visual_debug_target_row >= 0 || s_visual_debug_target_col >= 0);
+        reset_visual_tracking_session_locked();
+    }
+
+    g_visual_target_tracking_switch_state = next_state;
+    rt_hw_interrupt_enable(level);
+
+    if (need_clear) {
+        uart_putstr(USART_8, (const int8*)"CLEAR_TARGET\n");
+    }
+}
+
+uint8_t is_visual_target_tracking_enabled(void)
+{
+    return (uint8_t)(g_visual_target_tracking_switch_state == VISUAL_TARGET_TRACKING_ENABLED);
+}
+
+static int pose_observer_find_history_index_locked(const PoseObserver *obs, uint32_t target_tick_ms)
+{
+    if (!obs || !obs->initialized || obs->history_size == 0) {
+        return -1;
+    }
+
+    int best_index = -1;
+    uint32_t best_diff = 0xFFFFFFFFu;
+    const int history_capacity = (int)(sizeof(obs->history) / sizeof(obs->history[0]));
+    int oldest = (obs->history_head + history_capacity - obs->history_size + 1) % history_capacity;
+    uint32_t oldest_tick = obs->history[oldest].tick_ms;
+    uint32_t newest_tick = obs->history[obs->history_head].tick_ms;
+
+    if (target_tick_ms < oldest_tick || target_tick_ms > newest_tick) {
+        return -1;
+    }
+
+    for (int i = 0; i < obs->history_size; ++i) {
+        int index = (oldest + i) % history_capacity;
+        uint32_t tick = obs->history[index].tick_ms;
+        uint32_t diff = (tick > target_tick_ms) ? (tick - target_tick_ms) : (target_tick_ms - tick);
+        if (diff < best_diff) {
+            best_diff = diff;
+            best_index = index;
+        }
+    }
+
+    if (best_index >= 0 && best_diff > (obs->history_dt_ms * 2u)) {
+        return -1;
+    }
+
+    return best_index;
+}
+
+static void pose_observer_replay_from_locked(PoseObserver *obs, uint16_t start_index)
+{
+    if (!obs || !obs->initialized || obs->history_size == 0) {
+        return;
+    }
+
+    const uint16_t history_capacity = (uint16_t)(sizeof(obs->history) / sizeof(obs->history[0]));
+    uint16_t prev = start_index;
+    uint16_t index = (uint16_t)((start_index + 1u) % history_capacity);
+
+    while (index != (uint16_t)((obs->history_head + 1u) % history_capacity)) {
+        PoseHistoryNode *prev_node = &obs->history[prev];
+        PoseHistoryNode *node = &obs->history[index];
+        uint32_t dt_ms = (node->tick_ms > prev_node->tick_ms) ? (node->tick_ms - prev_node->tick_ms) : obs->history_dt_ms;
+
+        node->x_cm = prev_node->x_cm;
+        node->y_cm = prev_node->y_cm;
+        observer_integrate_xy(&node->x_cm, &node->y_cm, node->vx_body_cmps, node->vy_body_cmps, node->theta_deg, (float)dt_ms / 1000.0f);
+
+        prev = index;
+        index = (uint16_t)((index + 1u) % history_capacity);
+    }
+
+    obs->pose_now.x_cm = obs->history[obs->history_head].x_cm;
+    obs->pose_now.y_cm = obs->history[obs->history_head].y_cm;
+    obs->pose_now.theta_deg = obs->history[obs->history_head].theta_deg;
+    obs->pose_now.vx_body_cmps = obs->history[obs->history_head].vx_body_cmps;
+    obs->pose_now.vy_body_cmps = obs->history[obs->history_head].vy_body_cmps;
+    obs->pose_now.tick_ms = obs->history[obs->history_head].tick_ms;
+    obs->pose_now.valid = 1;
+    pose_observer_publish_locked();
+}
+
+void pose_observer_init(float x_cm, float y_cm, float theta_deg)
+{
+    if (g_pose_observer_switch_state != POSE_OBSERVER_ENABLED) {
+        return;
+    }
+    rt_base_t level = rt_hw_interrupt_disable();
+    pose_observer_seed_locked(x_cm, y_cm, theta_deg, rt_tick_get());
+    rt_hw_interrupt_enable(level);
+}
+
+void pose_observer_reset(float x_cm, float y_cm, float theta_deg)
+{
+    if (g_pose_observer_switch_state != POSE_OBSERVER_ENABLED) {
+        return;
+    }
+    rt_base_t level = rt_hw_interrupt_disable();
+    pose_observer_seed_locked(x_cm, y_cm, theta_deg, rt_tick_get());
+    rt_hw_interrupt_enable(level);
+}
+
+const ObserverPose* motion_pose_get(void)
+{
+    if (g_pose_observer_switch_state != POSE_OBSERVER_ENABLED) {
+        rt_base_t level = rt_hw_interrupt_disable();
+        fill_direct_pose_snapshot_locked(&s_direct_pose_snapshot, rt_tick_get());
+        rt_hw_interrupt_enable(level);
+        return &s_direct_pose_snapshot;
+    }
+
+    if (!g_pose_observer.initialized) {
+        pose_observer_init(current_position.x, current_position.y, current_angle);
+    }
+    return &observer_pose;
+}
+
+const ObserverPose* pose_observer_get(void)
+{
+    return motion_pose_get();
+}
+
+void pose_observer_predict(float vx_body_cmps, float vy_body_cmps, float theta_deg, uint32_t tick_ms)
+{
+    if (g_pose_observer_switch_state != POSE_OBSERVER_ENABLED) {
+        return;
+    }
+    rt_base_t level = rt_hw_interrupt_disable();
+    if (!g_pose_observer.initialized) {
+        pose_observer_seed_locked(current_position.x, current_position.y, theta_deg, tick_ms);
+    }
+
+    if (tick_ms <= g_pose_observer.pose_now.tick_ms) {
+        tick_ms = g_pose_observer.pose_now.tick_ms + g_pose_observer.history_dt_ms;
+    }
+
+    uint32_t dt_ms = tick_ms - g_pose_observer.pose_now.tick_ms;
+    ObserverPose next_pose = g_pose_observer.pose_now;
+
+    next_pose.theta_deg = wrap_angle_deg(theta_deg);
+    next_pose.vx_body_cmps = vx_body_cmps;
+    next_pose.vy_body_cmps = vy_body_cmps;
+    next_pose.tick_ms = tick_ms;
+    observer_integrate_xy(&next_pose.x_cm, &next_pose.y_cm, vx_body_cmps, vy_body_cmps, next_pose.theta_deg, (float)dt_ms / 1000.0f);
+
+    g_pose_observer.history_head = (uint16_t)((g_pose_observer.history_head + 1u) % (sizeof(g_pose_observer.history) / sizeof(g_pose_observer.history[0])));
+    if (g_pose_observer.history_size < (sizeof(g_pose_observer.history) / sizeof(g_pose_observer.history[0]))) {
+        g_pose_observer.history_size++;
+    }
+
+    g_pose_observer.history[g_pose_observer.history_head].x_cm = next_pose.x_cm;
+    g_pose_observer.history[g_pose_observer.history_head].y_cm = next_pose.y_cm;
+    g_pose_observer.history[g_pose_observer.history_head].theta_deg = next_pose.theta_deg;
+    g_pose_observer.history[g_pose_observer.history_head].vx_body_cmps = vx_body_cmps;
+    g_pose_observer.history[g_pose_observer.history_head].vy_body_cmps = vy_body_cmps;
+    g_pose_observer.history[g_pose_observer.history_head].tick_ms = tick_ms;
+    g_pose_observer.pose_now = next_pose;
+    g_pose_observer.pose_now.valid = 1;
+    pose_observer_publish_locked();
+    rt_hw_interrupt_enable(level);
+}
+
+int pose_observer_apply_vision(const VisionPoseMeasurement *meas)
+{
+    VisualMeasurementPolicy policy;
+
+    if (g_pose_observer_switch_state != POSE_OBSERVER_ENABLED) {
+        return 0;
+    }
+
+    if (!meas || !meas->valid) {
+        return 0;
+    }
+
+    if (!resolve_visual_measurement_policy(meas, &policy)) {
+        return 0;
+    }
+
+    rt_base_t level = rt_hw_interrupt_disable();
+    if (!g_pose_observer.initialized) {
+        pose_observer_seed_locked(current_position.x, current_position.y, current_angle, meas->arrival_tick_ms);
+    }
+
+    uint32_t target_tick_ms = (meas->arrival_tick_ms > policy.effective_delay_ms) ?
+                                (meas->arrival_tick_ms - policy.effective_delay_ms) : 0;
+    int history_index = pose_observer_find_history_index_locked(&g_pose_observer, target_tick_ms);
+    if (history_index < 0) {
+        rt_hw_interrupt_enable(level);
+        return 0;
+    }
+
+    float prev_x = g_pose_observer.history[history_index].x_cm;
+    float prev_y = g_pose_observer.history[history_index].y_cm;
+    float residual_x = meas->meas_x_cm - prev_x;
+    float residual_y = meas->meas_y_cm - prev_y;
+    float confidence = policy.effective_confidence;
+    float max_correction_cm = policy.max_correction_cm;
+
+    residual_x = func_limit_ab(residual_x, -max_correction_cm, max_correction_cm);
+    residual_y = func_limit_ab(residual_y, -max_correction_cm, max_correction_cm);
+    residual_x *= confidence;
+    residual_y *= confidence;
+
+    g_pose_observer.history[history_index].x_cm = prev_x + residual_x;
+    g_pose_observer.history[history_index].y_cm = prev_y + residual_y;
+    pose_observer_replay_from_locked(&g_pose_observer, (uint16_t)history_index);
+    rt_hw_interrupt_enable(level);
+    return 1;
+}
+
+int motion_pose_project_grid(int *row, int *col)
+{
+    const ObserverPose *pose = motion_pose_get();
+    if (!pose || !pose->valid) {
+        return 0;
+    }
+
+    if (col) {
+        *col = (int)((pose->x_cm + GRID_X_UNIT / 2.0f) / GRID_X_UNIT) - 1;
+    }
+    if (row) {
+        *row = (int)((pose->y_cm + GRID_Y_UNIT / 2.0f) / GRID_Y_UNIT) - 1;
+    }
+    return 1;
+}
+
+int pose_observer_project_grid(int *row, int *col)
+{
+    return motion_pose_project_grid(row, col);
+}
+
+int build_vision_measurement_from_grid(VisionPoseMeasurement *meas, int row, int col, uint32_t now_tick_ms)
+{
+    if (!meas || row < 0 || col < 0) {
+        return 0;
+    }
+
+    memset(meas, 0, sizeof(*meas));
+    meas->meas_x_cm = (float)(col + 1) * GRID_X_UNIT;
+    meas->meas_y_cm = (float)(row + 1) * GRID_Y_UNIT;
+    meas->arrival_tick_ms = now_tick_ms;
+    meas->delay_ms = resolve_visual_delay_ms(openmv_frame_dt_ms);
+    meas->measurement_type = VISION_MEAS_TYPE_GLOBAL_GRID;
+    meas->source_type = VISION_MEAS_SOURCE_VISUAL_ABS_GRID;
+    meas->confidence = VISUAL_GLOBAL_MEAS_CONFIDENCE;
+    meas->valid = 1;
+    return 1;
+}
+
+int build_vision_measurement_from_abs(VisionPoseMeasurement *meas, float abs_row, float abs_col,
+                                      int dt_ms, float conf, uint32_t now_tick_ms)
+{
+    if (!meas || abs_row <= 0.0f || abs_col <= 0.0f) {
+        return 0;
+    }
+
+    memset(meas, 0, sizeof(*meas));
+    meas->meas_x_cm = abs_col * GRID_X_UNIT;
+    meas->meas_y_cm = abs_row * GRID_Y_UNIT;
+    meas->arrival_tick_ms = now_tick_ms;
+    meas->delay_ms = resolve_visual_delay_ms(dt_ms);
+    meas->measurement_type = VISION_MEAS_TYPE_GLOBAL_GRID;
+    meas->source_type = VISION_MEAS_SOURCE_VISUAL_ABS_GRID;
+    meas->confidence = conf;
+    meas->valid = 1;
+    return 1;
+}
+
+int build_vision_measurement_from_vec(VisionPoseMeasurement *meas, float err_row, float err_col, int target_row, int target_col, uint32_t now_tick_ms)
+{
+    if (!meas || target_row < 0 || target_col < 0) {
+        return 0;
+    }
+
+    memset(meas, 0, sizeof(*meas));
+    meas->err_x_cm = err_col * GRID_X_UNIT;
+    meas->err_y_cm = err_row * GRID_Y_UNIT;
+    meas->meas_x_cm = (float)(target_col + 1) * GRID_X_UNIT - meas->err_x_cm;
+    meas->meas_y_cm = (float)(target_row + 1) * GRID_Y_UNIT - meas->err_y_cm;
+    meas->arrival_tick_ms = now_tick_ms;
+    meas->delay_ms = resolve_visual_delay_ms(openmv_frame_dt_ms);
+    meas->measurement_type = VISION_MEAS_TYPE_TRACK_TARGET_VEC;
+    meas->source_type = VISION_MEAS_SOURCE_VISUAL_REL_TARGET;
+    meas->confidence = VISUAL_TRACK_MEAS_CONFIDENCE;
+    meas->valid = 1;
+    return 1;
+}
+
+static int project_global_measurement_to_grid(float meas_x_cm, float meas_y_cm, int *row, int *col)
+{
+    if (col) {
+        *col = (int)((meas_x_cm + GRID_X_UNIT / 2.0f) / GRID_X_UNIT) - 1;
+    }
+    if (row) {
+        *row = (int)((meas_y_cm + GRID_Y_UNIT / 2.0f) / GRID_Y_UNIT) - 1;
+    }
+    return 1;
+}
+
+static int try_build_live_global_measurement(VisionPoseMeasurement *meas,
+                                             uint32_t now_tick_ms,
+                                             LiveGlobalSnapshot *snapshot_out)
+{
+    LiveGlobalSnapshot snapshot;
+
+    if (!meas) {
+        return 0;
+    }
+
+    s_live_global_candidate_seq = 0u;
+    if (!read_live_global_snapshot(&snapshot)) {
+        return 0;
+    }
+
+    if (snapshot.seq == 0u || snapshot.seq == s_last_live_global_seq) {
+        return 0;
+    }
+
+    if (snapshot.conf < VISUAL_GLOBAL_LIVE_MIN_CONFIDENCE) {
+        return 0;
+    }
+
+    if (now_tick_ms < snapshot.tick_ms || (now_tick_ms - snapshot.tick_ms) > VISUAL_GLOBAL_LIVE_MAX_AGE_MS) {
+        return 0;
+    }
+
+    if (!build_vision_measurement_from_abs(meas, snapshot.row, snapshot.col,
+                                           snapshot.dt_ms, snapshot.conf, snapshot.tick_ms)) {
+        return 0;
+    }
+
+    s_live_global_candidate_seq = snapshot.seq;
+    if (snapshot_out) {
+        *snapshot_out = snapshot;
+    }
+    return 1;
+}
+
+static int pose_observer_ingest_global_measurement(uint32_t now_tick_ms,
+                                                   VisionPoseMeasurement *applied_meas,
+                                                   uint32_t *applied_seq,
+                                                   LiveGlobalSnapshot *applied_snapshot)
+{
+    VisionPoseMeasurement meas;
+    LiveGlobalSnapshot snapshot;
+
+    if (!try_build_live_global_measurement(&meas, now_tick_ms, &snapshot) ||
+        !apply_visual_measurement(&meas)) {
+        return 0;
+    }
+
+    s_last_live_global_seq = s_live_global_candidate_seq;
+    if (applied_meas) {
+        *applied_meas = meas;
+    }
+    if (applied_seq) {
+        *applied_seq = s_live_global_candidate_seq;
+    }
+    if (applied_snapshot) {
+        *applied_snapshot = snapshot;
+    }
+    return 1;
+}
 
 // --- Helper Functions ---
 float regular_to_pulse(float omigw) {
@@ -116,25 +1255,22 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
     v_fwd = -v_fwd * FORWARD_CORRECTION;
     v_left = -v_left * LATERAL_CORRECTION;
 
-    // 2. Direct Odometry Integration (High Stability)
-    if (position_integration_enabled) {
-        float alpha_rad = current_angle * DEGREE_TO_RAD;
-        float cos_a = cosf(alpha_rad);
-        float sin_a = sinf(alpha_rad);
-        
-        // Robot -> Global Transformation (matches prediction model)
-        // Global X = Robot Fwd * sin(a) + Robot Left * cos(a)
-        // Global Y = Robot Fwd * cos(a) - Robot Left * sin(a)
-        float v_x_g = v_fwd * sin_a + v_left * cos_a;
-        float v_y_g = v_fwd * cos_a - v_left * sin_a;
-        
-        // Integrate (cm/unit, 1m = 100 units)
-        current_position.x += v_x_g * dt * 100.0f;
-        current_position.y += v_y_g * dt * 100.0f;
-        
-        // Safety Clamping (10m range)
-        current_position.x = func_limit_ab(current_position.x, -1000.0f, 1000.0f);
-        current_position.y = func_limit_ab(current_position.y, -1000.0f, 1000.0f);
+    if (g_pose_observer_switch_state == POSE_OBSERVER_ENABLED) {
+        pose_observer_predict(position_integration_enabled ? (v_fwd * 100.0f) : 0.0f,
+                              position_integration_enabled ? (v_left * 100.0f) : 0.0f,
+                              current_angle,
+                              rt_tick_get());
+    } else if (position_integration_enabled) {
+        rt_base_t level = rt_hw_interrupt_disable();
+        float integrate_dt = (dt > 0.0f) ? dt : CONTROL_LOOP_DT;
+        observer_integrate_xy(&current_position.x,
+                              &current_position.y,
+                              v_fwd * 100.0f,
+                              v_left * 100.0f,
+                              current_angle,
+                              integrate_dt);
+        fill_direct_pose_snapshot_locked(&s_direct_pose_snapshot, rt_tick_get());
+        rt_hw_interrupt_enable(level);
     }
 }
 
@@ -437,106 +1573,242 @@ static void global_to_robot_vel(float v_x_g, float v_y_g, float current_ang, flo
     *out_v_left = v_x_g * cos_a - v_y_g * sin_a;
 }
 
-void move_to_position(float target_x, float target_y) {
-    float last_err_x = 0;
-    float last_err_y = 0;
+// 共享连续坐标闭环内核；是否要求合法网格/是否绑定视觉目标由调用方决定。
+static MoveResult move_to_position_internal(float target_x, float target_y,
+                                            int target_row, int target_col,
+                                            uint8_t require_valid_grid_target,
+                                            uint8_t enable_visual_track_target,
+                                            const char *api_name) {
+    const ObserverPose *pose = motion_pose_get();
+    MoveResult result = MOVE_RESULT_ABORTED;
+    float last_err_x = 0.0f;
+    float last_err_y = 0.0f;
     uint32_t start_tick = rt_tick_get();
     uint32_t last_tick = start_tick;
     int first_run = 1;
+    MoveVisualLockWindow visual_lock_window = {0};
 
-    // Stuck detection
-    float last_pos_x = current_position.x;
-    float last_pos_y = current_position.y;
+    // 即使关闭退出宏，也保留这些统计变量，方便后续重新打开。
+    float last_pos_x = 0.0f;
+    float last_pos_y = 0.0f;
     uint32_t last_move_tick = start_tick;
+
+    s_visual_hold_mode = 0;
+
+    if (!pose || !pose->valid || isnan(target_x) || isinf(target_x) ||
+        isnan(target_y) || isinf(target_y)) {
+        rt_kprintf("ERROR: %s invalid target x=%.1f y=%.1f pose_valid=%d\n",
+                   api_name, target_x, target_y, (pose != RT_NULL) ? pose->valid : 0);
+        result = MOVE_RESULT_INVALID_TARGET;
+        goto exit_move_to_position;
+    }
+
+    if (require_valid_grid_target && (target_row < 0 || target_col < 0)) {
+        rt_kprintf("ERROR: %s invalid target x=%.1f y=%.1f row=%d col=%d\n",
+                   api_name, target_x, target_y, target_row, target_col);
+        result = MOVE_RESULT_INVALID_TARGET;
+        goto exit_move_to_position;
+    }
+
+    last_pos_x = pose->x_cm;
+    last_pos_y = pose->y_cm;
+    last_move_tick = start_tick;
+    move_visual_lock_window_reset(&visual_lock_window, start_tick, pose);
+
+    if (enable_visual_track_target) {
+        request_visual_tracking_target_if_needed(target_row, target_col);
+    } else {
+        visual_clear_target();
+    }
 
     while (1) {
         uint32_t current_tick = rt_tick_get();
-        
-        // 1. Total Timeout (15 seconds per grid move)
-        if (current_tick - start_tick > 15000) {
-            rt_kprintf("ERROR: move_to_position timeout at (%.1f, %.1f)\n", target_x, target_y);
-            openmv_send_remap(); // 触发视觉端重扫地图
-            buzzer_try_send(3); // Triple beep for error
+        if (enable_visual_track_target) {
+            try_apply_live_visual_update(target_row, target_col, current_tick);
+        }
+        pose = motion_pose_get();
+
+        if (!pose || !pose->valid) {
+            rt_kprintf("ERROR: %s aborted due to invalid pose target=(%.1f, %.1f)\n",
+                       api_name, target_x, target_y);
+            result = MOVE_RESULT_ABORTED;
             break;
         }
 
-        float err_x = target_x - current_position.x;
-        float err_y = target_y - current_position.y;
-        float dist_sq = err_x*err_x + err_y*err_y;
-        
-        if (dist_sq < (POS_TOLERANCE * POS_TOLERANCE)) {
+#if MOVE_TOTAL_TIMEOUT_ENABLED
+        if (current_tick - start_tick > MOVE_TOTAL_TIMEOUT_MS) {
+            rt_kprintf("ERROR: %s timeout at (%.1f, %.1f)\n", api_name, target_x, target_y);
+            openmv_send_remap();
+            buzzer_try_send(3);
+            result = MOVE_RESULT_TIMEOUT;
             break;
         }
+#endif
 
-        // 2. Stuck Detection (If moved less than 0.5cm in 2 seconds)
-        float dist_moved_sq = (current_position.x - last_pos_x)*(current_position.x - last_pos_x) + 
-                             (current_position.y - last_pos_y)*(current_position.y - last_pos_y);
-        if (dist_moved_sq > 0.25f) { // 0.5cm threshold
-            last_pos_x = current_position.x;
-            last_pos_y = current_position.y;
-            last_move_tick = current_tick;
-        } else if (current_tick - last_move_tick > 2000) {
-            rt_kprintf("ERROR: Robot stuck at (%.1f, %.1f) moving to (%.1f, %.1f)\n", 
-                      current_position.x, current_position.y, target_x, target_y);
-            openmv_send_remap(); // 卡死时触发视觉端重扫地图
-            buzzer_try_send(2); // Double beep
-            break; 
+        {
+            float err_x = target_x - pose->x_cm;
+            float err_y = target_y - pose->y_cm;
+            float dist_sq = err_x * err_x + err_y * err_y;
+
+            if (dist_sq < (POS_TOLERANCE * POS_TOLERANCE)) {
+                result = MOVE_RESULT_REACHED;
+                break;
+            }
+
+#if MOVE_VISUAL_LOCK_FAIL_ENABLED
+            if (enable_visual_track_target) {
+            {
+                uint32_t applied_seq = visual_debug_get_last_applied_seq();
+                uint8_t visual_target_matches = (openmv_car_target_row == target_row &&
+                                                openmv_car_target_col == target_col);
+
+                if (!visual_target_matches || dist_sq < (MOVE_VISUAL_LOCK_MIN_ERROR_CM * MOVE_VISUAL_LOCK_MIN_ERROR_CM)) {
+                    move_visual_lock_window_reset(&visual_lock_window, current_tick, pose);
+                } else {
+                    if (!visual_lock_window.active) {
+                        move_visual_lock_window_reset(&visual_lock_window, current_tick, pose);
+                    }
+
+                    if (applied_seq != 0u && applied_seq != visual_lock_window.last_applied_seq) {
+                        visual_lock_window.last_applied_seq = applied_seq;
+                        visual_lock_window.new_applied_frames++;
+                    }
+
+                    if ((current_tick - visual_lock_window.start_tick_ms) >= MOVE_VISUAL_LOCK_WINDOW_MS) {
+                        float pose_dx = pose->x_cm - visual_lock_window.start_x_cm;
+                        float pose_dy = pose->y_cm - visual_lock_window.start_y_cm;
+                        float pose_delta_sq = pose_dx * pose_dx + pose_dy * pose_dy;
+
+                        if (visual_lock_window.new_applied_frames >= MOVE_VISUAL_LOCK_MIN_VISUAL_FRAMES &&
+                            pose_delta_sq <= (MOVE_VISUAL_LOCK_MIN_POS_DELTA_CM * MOVE_VISUAL_LOCK_MIN_POS_DELTA_CM)) {
+                            rt_kprintf("ERROR: %s visual lock fail tgt=(%d,%d) pose=(%.1f,%.1f) err=(%.1f,%.1f) RX=%d AP=%d TGT=%d,%d\n",
+                                       api_name,
+                                       target_row, target_col,
+                                       pose->x_cm, pose->y_cm,
+                                       err_x, err_y,
+                                       (int)openmv_car_update_seq,
+                                       (int)applied_seq,
+                                       openmv_car_target_row, openmv_car_target_col);
+                            result = MOVE_RESULT_VISUAL_LOCKED_NOT_REACHED;
+                            break;
+                        }
+
+                        move_visual_lock_window_reset(&visual_lock_window, current_tick, pose);
+                    }
+                }
+            }
+            }
+#endif
+
+            {
+                float dist_moved_sq = (pose->x_cm - last_pos_x) * (pose->x_cm - last_pos_x) +
+                                      (pose->y_cm - last_pos_y) * (pose->y_cm - last_pos_y);
+                if (dist_moved_sq > (MOVE_STUCK_MIN_PROGRESS_CM * MOVE_STUCK_MIN_PROGRESS_CM)) {
+                    last_pos_x = pose->x_cm;
+                    last_pos_y = pose->y_cm;
+                    last_move_tick = current_tick;
+                }
+#if MOVE_STUCK_EXIT_ENABLED
+                else if (current_tick - last_move_tick > MOVE_STUCK_TIMEOUT_MS) {
+                    rt_kprintf("ERROR: Robot stuck at (%.1f, %.1f) moving to (%.1f, %.1f)\n",
+                               pose->x_cm, pose->y_cm, target_x, target_y);
+                    openmv_send_remap();
+                    buzzer_try_send(2);
+                    result = MOVE_RESULT_STUCK;
+                    break;
+                }
+#endif
+            }
+
+            {
+                float dt = (float)(current_tick - last_tick) / 1000.0f;
+                if (dt < 0.001f) {
+                    dt = 0.02f;
+                }
+                last_tick = current_tick;
+
+                {
+                    float d_err_x = first_run ? 0.0f : (err_x - last_err_x) / dt;
+                    float d_err_y = first_run ? 0.0f : (err_y - last_err_y) / dt;
+                    float dist = sqrtf(dist_sq);
+                    float max_speed = g_is_long_push ? 0.4f : 1.0f;
+                    float ff_speed = sqrtf(2.0f * FF_DECEL * dist);
+                    float v_ff_x = 0.0f;
+                    float v_ff_y = 0.0f;
+                    float v_x_g = 0.0f;
+                    float v_y_g = 0.0f;
+                    float v_mag = 0.0f;
+                    float r_v_fwd = 0.0f;
+                    float r_v_left = 0.0f;
+
+                    first_run = 0;
+                    last_err_x = err_x;
+                    last_err_y = err_y;
+
+                    if (ff_speed > max_speed) {
+                        ff_speed = max_speed;
+                    }
+                    if (dist > 0.1f) {
+                        v_ff_x = -(err_x / dist) * ff_speed;
+                        v_ff_y = -(err_y / dist) * ff_speed;
+                    }
+
+                    v_x_g = v_ff_x + err_x * POS_KP + d_err_x * POS_KD;
+                    v_y_g = v_ff_y + err_y * POS_KP + d_err_y * POS_KD;
+
+                    v_mag = sqrtf(v_x_g * v_x_g + v_y_g * v_y_g);
+                    if (v_mag > max_speed) {
+                        v_x_g = (v_x_g / v_mag) * max_speed;
+                        v_y_g = (v_y_g / v_mag) * max_speed;
+                    }
+
+                    global_to_robot_vel(v_x_g, v_y_g, pose->theta_deg, &r_v_fwd, &r_v_left);
+
+                    joystick_vel.vx = r_v_fwd;
+                    joystick_vel.vy = r_v_left;
+                    SysAnglePID_flag = 1;
+                    joystick_vel.omega = 0.0f;
+                }
+            }
         }
-        
-        float dt = (float)(current_tick - last_tick) / 1000.0f; 
-        if (dt < 0.001f) dt = 0.02f;
-        last_tick = current_tick;
 
-        float d_err_x = (first_run) ? 0.0f : (err_x - last_err_x) / dt;
-        float d_err_y = (first_run) ? 0.0f : (err_y - last_err_y) / dt;
-        first_run = 0;
-        
-        last_err_x = err_x;
-        last_err_y = err_y;
-
-        // --- Velocity Feedforward ---
-        // 制动曲线: v = sqrt(2 * a * d)，物理含义：当前距离下能刹停的最大速度
-        float dist = sqrtf(err_x * err_x + err_y * err_y);
-        float max_speed = g_is_long_push ? 0.4f : 1.0f;
-        float ff_speed = sqrtf(2.0f * FF_DECEL * dist);
-        if (ff_speed > max_speed) ff_speed = max_speed;
-        float v_ff_x = 0.0f, v_ff_y = 0.0f;
-        if (dist > 0.1f) {
-            v_ff_x = -(err_x / dist) * ff_speed;
-            v_ff_y = -(err_y / dist) * ff_speed;
-        }
-
-        // --- Feedforward + Feedback ---
-        float v_x_g = v_ff_x + err_x * POS_KP + d_err_x * POS_KD;
-        float v_y_g = v_ff_y + err_y * POS_KP + d_err_y * POS_KD;
-        
-        // --- Speed Limit (Safety) ---
-        float v_mag = sqrtf(v_x_g*v_x_g + v_y_g*v_y_g);
-        if (v_mag > max_speed) {
-            v_x_g = (v_x_g / v_mag) * max_speed;
-            v_y_g = (v_y_g / v_mag) * max_speed;
-        }
-        
-        float r_v_fwd, r_v_left;
-        global_to_robot_vel(v_x_g, v_y_g, current_angle, &r_v_fwd, &r_v_left);
-        
-        joystick_vel.vx = r_v_fwd;
-        joystick_vel.vy = r_v_left;
-        SysAnglePID_flag = 1;
-        joystick_vel.omega = 0.0f; 
         rt_thread_mdelay(20);
     }
-    
-    joystick_vel.vx = 0;
-    joystick_vel.vy = 0;
-    joystick_vel.omega = 0;
+
+exit_move_to_position:
+    joystick_vel.vx = 0.0f;
+    joystick_vel.vy = 0.0f;
+    joystick_vel.omega = 0.0f;
     update_motion_state();
+    s_visual_hold_mode = 1;
+    s_last_move_result = result;
+    return result;
 }
 
-void move_to_grid(int row, int col) {
+MoveResult move_to_position(float target_x, float target_y) {
+    int target_row = (int)((target_y + GRID_Y_UNIT / 2.0f) / GRID_Y_UNIT) - 1;
+    int target_col = (int)((target_x + GRID_X_UNIT / 2.0f) / GRID_X_UNIT) - 1;
+    return move_to_position_internal(target_x, target_y,
+                                     target_row, target_col,
+                                     1u, 1u,
+                                     "move_to_position");
+}
+
+MoveResult move_to_position_continuous(float target_x, float target_y) {
+    return move_to_position_internal(target_x, target_y,
+                                     -1, -1,
+                                     0u, 0u,
+                                     "move_to_position_continuous");
+}
+
+MoveResult move_to_grid(int row, int col) {
     float target_x = (float)(col + 1) * GRID_X_UNIT;
     float target_y = (float)(row + 1) * GRID_Y_UNIT;
-    move_to_position(target_x, target_y);
+    if (row < 0 || col < 0) {
+        s_last_move_result = MOVE_RESULT_INVALID_TARGET;
+        return MOVE_RESULT_INVALID_TARGET;
+    }
+    return move_to_position(target_x, target_y);
 }
 
 // 位置校验函数：与OpenMV通信校正位置
@@ -595,6 +1867,9 @@ static PathPoint get_lookahead_point(PathPoint* path, int num_points, float curr
 
 void move_pure_pursuit(PathPoint* path, int num_points) {
     if (num_points < 1) return;
+    const ObserverPose *pose = motion_pose_get();
+    int target_row = (int)((path[num_points - 1].y + GRID_Y_UNIT / 2.0f) / GRID_Y_UNIT) - 1;
+    int target_col = (int)((path[num_points - 1].x + GRID_X_UNIT / 2.0f) / GRID_X_UNIT) - 1;
     
     int current_segment = 0;
     PathPoint final_point = path[num_points - 1];
@@ -602,12 +1877,16 @@ void move_pure_pursuit(PathPoint* path, int num_points) {
     uint32_t start_tick = rt_tick_get();
     uint32_t last_tick = start_tick;
     
-    float last_pos_x = current_position.x;
-    float last_pos_y = current_position.y;
+    float last_pos_x = pose->x_cm;
+    float last_pos_y = pose->y_cm;
     uint32_t last_move_tick = start_tick;
+
+    request_visual_tracking_target_if_needed(target_row, target_col);
 
     while (1) {
         uint32_t current_tick = rt_tick_get();
+        try_apply_live_visual_update(target_row, target_col, current_tick);
+        pose = motion_pose_get();
         
         // Abort flag check (set by pp_stop command)
         if (pp_debug_abort_flag) {
@@ -623,8 +1902,8 @@ void move_pure_pursuit(PathPoint* path, int num_points) {
             break;
         }
 
-        float err_x = final_point.x - current_position.x;
-        float err_y = final_point.y - current_position.y;
+        float err_x = final_point.x - pose->x_cm;
+        float err_y = final_point.y - pose->y_cm;
         float dist_sq = err_x*err_x + err_y*err_y;
         
         // Reached the final point
@@ -633,25 +1912,25 @@ void move_pure_pursuit(PathPoint* path, int num_points) {
         }
         
         // Stuck detection
-        float dist_moved_sq = (current_position.x - last_pos_x)*(current_position.x - last_pos_x) + 
-                             (current_position.y - last_pos_y)*(current_position.y - last_pos_y);
+        float dist_moved_sq = (pose->x_cm - last_pos_x)*(pose->x_cm - last_pos_x) +
+                             (pose->y_cm - last_pos_y)*(pose->y_cm - last_pos_y);
         if (dist_moved_sq > 0.25f) {
-            last_pos_x = current_position.x;
-            last_pos_y = current_position.y;
+            last_pos_x = pose->x_cm;
+            last_pos_y = pose->y_cm;
             last_move_tick = current_tick;
         } else if (current_tick - last_move_tick > 2000) {
-            rt_kprintf("ERROR: Robot stuck in pure pursuit at (%.1f, %.1f)\n", current_position.x, current_position.y);
+            rt_kprintf("ERROR: Robot stuck in pure pursuit at (%.1f, %.1f)\n", pose->x_cm, pose->y_cm);
             openmv_send_remap();
             buzzer_try_send(2);
             break; 
         }
 
         // Get lookahead point
-        PathPoint lookahead = get_lookahead_point(path, num_points, current_position.x, current_position.y, pure_pursuit_lookahead, &current_segment);
+        PathPoint lookahead = get_lookahead_point(path, num_points, pose->x_cm, pose->y_cm, pure_pursuit_lookahead, &current_segment);
         
         // Calculate velocity vector towards lookahead point
-        float lx = lookahead.x - current_position.x;
-        float ly = lookahead.y - current_position.y;
+        float lx = lookahead.x - pose->x_cm;
+        float ly = lookahead.y - pose->y_cm;
         float l_dist = sqrtf(lx*lx + ly*ly);
         
         float v_x_g = 0;
@@ -677,7 +1956,7 @@ void move_pure_pursuit(PathPoint* path, int num_points) {
         }
 
         float r_v_fwd, r_v_left;
-        global_to_robot_vel(v_x_g, v_y_g, current_angle, &r_v_fwd, &r_v_left);
+        global_to_robot_vel(v_x_g, v_y_g, pose->theta_deg, &r_v_fwd, &r_v_left);
 
         // Second abort check: narrow the window between pp_stop and velocity write
         if (pp_debug_abort_flag) {
@@ -697,10 +1976,39 @@ void move_pure_pursuit(PathPoint* path, int num_points) {
     joystick_vel.vy = 0;
     joystick_vel.omega = 0;
     update_motion_state();
+    s_visual_hold_mode = 1;
 }
 
 int verify_position_with_openmv(int target_row, int target_col) {
-    char cmd[32];
+    if (g_pose_observer_switch_state == POSE_OBSERVER_ENABLED) {
+        LiveGlobalSnapshot global_snapshot;
+        VisionPoseMeasurement global_meas;
+        int real_row = -1;
+        int real_col = -1;
+
+        if (pose_observer_ingest_global_measurement(rt_tick_get(), &global_meas, NULL, &global_snapshot)) {
+            real_row = global_snapshot.car_row;
+            real_col = global_snapshot.car_col;
+            if (real_row < 0 || real_col < 0) {
+                project_global_measurement_to_grid(global_meas.meas_x_cm, global_meas.meas_y_cm,
+                                                   &real_row, &real_col);
+            }
+            rt_kprintf("位置校验(ABS): 期望(%d,%d) 实际(%d,%d) conf=%.2f delay=%dms\n",
+                       target_row, target_col, real_row, real_col,
+                       global_meas.confidence, global_meas.delay_ms);
+            return (real_row == target_row && real_col == target_col) ? 1 : 0;
+        }
+    }
+
+    if (!VISUAL_CHECK_PROTOCOL_ENABLED) {
+        rt_kprintf("位置校验已跳过: CHECK 协议宏已禁用\n");
+        return -2;
+    }
+
+    if (g_visual_target_tracking_switch_state != VISUAL_TARGET_TRACKING_ENABLED) {
+        rt_kprintf("位置校验已跳过: 视觉目标跟踪开关=OFF\n");
+        return -2;
+    }
     int max_attempts = 3;
     
     for (int attempt = 0; attempt < max_attempts; attempt++) {
@@ -709,8 +2017,11 @@ int verify_position_with_openmv(int target_row, int target_col) {
         position_check_response_type = 0;
         
         // 2. 发送校验请求
-        snprintf(cmd, sizeof(cmd), "$CHECK$%d,%d\n", target_row, target_col);
-        uart_putstr(USART_8, (const int8*)cmd);
+        if (visual_check_target_once(target_row, target_col) != 0) {
+            visual_finish_check_debug();
+            rt_kprintf("位置校验请求发送失败: (%d,%d)\n", target_row, target_col);
+            return -1;
+        }
         
         // 3. 等待响应（超时1500ms）
         int timeout_ms = 1500;
@@ -722,43 +2033,64 @@ int verify_position_with_openmv(int target_row, int target_col) {
         
         if (!position_check_response_ready) {
             rt_kprintf("位置校验超时(尝试%d/%d)\n", attempt + 1, max_attempts);
+            visual_finish_check_debug();
             openmv_send_remap(); // 单次通信超时尝试重置视觉状态
             continue;
         }
         
         // 4. 处理响应
         if (position_check_response_type == 1) {
+            visual_finish_check_debug();
             rt_kprintf("位置校验成功: (%d,%d)\n", target_row, target_col);
             return 1;
         } 
         else if (position_check_response_type == 2) {
             int real_row = position_check_real_row;
             int real_col = position_check_real_col;
+            VisionPoseMeasurement meas;
             
             rt_kprintf("位置校正: 期望(%d,%d) 实际(%d,%d)\n", 
                       target_row, target_col, real_row, real_col);
-            
-            // 简单直接的位置重置逻辑
-            current_position.x = (float)(real_col + 1) * GRID_X_UNIT;
-            current_position.y = (float)(real_row + 1) * GRID_Y_UNIT;
-            
-            // 同时更新 EKF 作为备份观察（可选）
-            ekf_init_async(&global_ekf, current_position.x / 100.0f, current_position.y / 100.0f, current_angle * DEGREE_TO_RAD);
-            return 0;
+
+            if (g_pose_observer_switch_state == POSE_OBSERVER_ENABLED &&
+                build_vision_measurement_from_grid(&meas, real_row, real_col, rt_tick_get()) &&
+                apply_visual_measurement(&meas)) {
+                visual_finish_check_debug();
+                rt_kprintf("观测器已应用全局视觉校正, delay=%dms conf=%.2f\n", meas.delay_ms, meas.confidence);
+                return 0;
+            }
+
+            visual_finish_check_debug();
+            if (g_pose_observer_switch_state == POSE_OBSERVER_ENABLED) {
+                rt_kprintf("警告: 观测器视觉校正未生效，等待下一帧重试\n");
+            } else {
+                rt_kprintf("位置观测完成: 观测器总开关=OFF，本次仅显示/记录，不做融合\n");
+                return 0;
+            }
         }
     }
     
+    visual_finish_check_debug();
     rt_kprintf("警告: 位置校验失败，继续重试\n");
     openmv_send_remap(); // 最终校验失败强制重扫地图
     return -1;
 }
 
-void move_by_string(const char* cmd_str) {
-    if (!cmd_str) return;
+MoveResult move_by_string(const char* cmd_str) {
+    MoveResult result = MOVE_RESULT_REACHED;
+
+    if (!cmd_str) {
+        s_last_move_result = MOVE_RESULT_INVALID_TARGET;
+        return MOVE_RESULT_INVALID_TARGET;
+    }
     
     // Determine current grid estimation
-    int cur_col = (int)((current_position.x + GRID_X_UNIT/2) / GRID_X_UNIT) - 1;
-    int cur_row = (int)((current_position.y + GRID_Y_UNIT/2) / GRID_Y_UNIT) - 1;
+    int cur_row = 0;
+    int cur_col = 0;
+    if (!motion_pose_project_grid(&cur_row, &cur_col)) {
+        cur_col = (int)((current_position.x + GRID_X_UNIT/2) / GRID_X_UNIT) - 1;
+        cur_row = (int)((current_position.y + GRID_Y_UNIT/2) / GRID_Y_UNIT) - 1;
+    }
     
     const char* p = cmd_str;
     while (*p) {
@@ -777,47 +2109,124 @@ void move_by_string(const char* cmd_str) {
         else if (dir == 'D') cur_row += count;
         else if (dir == 'L') cur_col -= count;
         else if (dir == 'R') cur_col += count;
+        else {
+            rt_kprintf("ERROR: move_by_string invalid dir='%c' cmd=%s\n", dir, cmd_str);
+            s_last_move_result = MOVE_RESULT_INVALID_TARGET;
+            return MOVE_RESULT_INVALID_TARGET;
+        }
         
         // Execute long move
-        move_to_grid(cur_row, cur_col);
+        result = move_to_grid(cur_row, cur_col);
+        if (result != MOVE_RESULT_REACHED) {
+            rt_kprintf("ERROR: move_by_string stop dir=%c target=(%d,%d) result=%s\n",
+                       dir, cur_row, cur_col, move_result_name(result));
+            s_last_move_result = result;
+            return result;
+        }
         
         // Advance pointer
         p += count;
     }
+
+    s_last_move_result = result;
+    return result;
 }
 
-extern int openmv_car_row;
-extern int openmv_car_col;
-extern float openmv_car_dr;
-extern float openmv_car_dc;
-
-volatile bool g_is_calibrating = false;
-
 void calibrate_position_with_openart(int target_row, int target_col) {
+    if (g_pose_observer_switch_state != POSE_OBSERVER_ENABLED) {
+        rt_kprintf("停车精校准已跳过: 位姿观测器总开关=OFF\n");
+        return;
+    }
+
     // 0. Ensure no manual velocity interference
     move_stop();
     g_is_calibrating = true;
-
-    // 1. Tell OpenART the target
-    char cmd[32];
-    snprintf(cmd, sizeof(cmd), "$CHECK$%d,%d\n", target_row, target_col);
-    uart_putstr(USART_8, (const int8*)cmd);
-
-    // 2. Loop and read VEC from openmv_car_dr, openmv_car_dc
+    uint32_t start_tick = rt_tick_get();
+    uint32_t last_visual_tick = openmv_car_update_tick_ms;
+    uint32_t min_visual_seq = openmv_car_update_seq + 1u;
+    uint32_t last_visual_seq = (min_visual_seq > 0u) ? (min_visual_seq - 1u) : 0u;
+    uint32_t stable_visual_seq = 0;
     int stable_count = 0;
-    
+    int success = 0;
+    int aborted_by_switch = 0;
+    int use_track_measurement = 0;
+    float filtered_err_row = 0.0f;
+    float filtered_err_col = 0.0f;
+
+    // 1. 若目标相关视觉链路可用，则继续维持 TRACK；否则退回为仅依赖全局 ABS 观测。
+    if (g_visual_target_tracking_switch_state == VISUAL_TARGET_TRACKING_ENABLED) {
+        if (visual_track_target_start(target_row, target_col) < 0) {
+            rt_kprintf("校准启动警告: TRACK target=(%d,%d) 失败，回退为仅用全局 ABS\n",
+                       target_row, target_col);
+        } else {
+            use_track_measurement = 1;
+            min_visual_seq = s_visual_accept_seq_floor;
+            last_visual_seq = (min_visual_seq > 0u) ? (min_visual_seq - 1u) : 0u;
+        }
+    } else {
+        rt_kprintf("校准提示: 视觉目标链路=OFF，仅尝试全局 ABS 观测\n");
+    }
+
+    // 2. 优先使用 GlobalMeasurement；若当前没有新鲜 ABS，则回退到 TrackMeasurement。
     while (1) {
-        // openmv_car_dr is row error (y direction), openmv_car_dc is col error (x direction)
-        float err_y = openmv_car_dr * GRID_Y_UNIT;
-        float err_x = openmv_car_dc * GRID_X_UNIT;
+        uint32_t now_tick = rt_tick_get();
+        uint32_t visual_seq = 0u;
+        VisionPoseMeasurement global_meas;
+        float err_x = 0.0f;
+        float err_y = 0.0f;
+
+        if (g_pose_observer_switch_state != POSE_OBSERVER_ENABLED) {
+            aborted_by_switch = 1;
+            rt_kprintf("校准中止: 位姿观测器总开关在运行中被关闭\n");
+            break;
+        }
+
+        if (now_tick - start_tick > 4000u) {
+            rt_kprintf("校准超时: target=(%d,%d)\n", target_row, target_col);
+            break;
+        }
+
+        if (pose_observer_ingest_global_measurement(now_tick, &global_meas, &visual_seq, NULL)) {
+            err_x = (float)(target_col + 1) * GRID_X_UNIT - global_meas.meas_x_cm;
+            err_y = (float)(target_row + 1) * GRID_Y_UNIT - global_meas.meas_y_cm;
+        } else if (use_track_measurement) {
+            if (!try_collect_track_measurement_error(target_row, target_col, now_tick,
+                                                     min_visual_seq, &last_visual_seq, &last_visual_tick,
+                                                     &visual_seq, &filtered_err_row, &filtered_err_col)) {
+                joystick_vel.vx = 0;
+                joystick_vel.vy = 0;
+                joystick_vel.omega = 0;
+                stable_count = 0;
+                stable_visual_seq = 0;
+                rt_thread_mdelay(10);
+                continue;
+            }
+
+            // row 误差对应全局 y，col 误差对应全局 x。
+            err_y = filtered_err_row * GRID_Y_UNIT;
+            err_x = filtered_err_col * GRID_X_UNIT;
+        } else {
+            joystick_vel.vx = 0;
+            joystick_vel.vy = 0;
+            joystick_vel.omega = 0;
+            stable_count = 0;
+            stable_visual_seq = 0;
+            rt_thread_mdelay(10);
+            continue;
+        }
 
         if (fabs(err_x) < 1.0f && fabs(err_y) < 1.0f) {
-            stable_count++;
-            if (stable_count >= 10) {
-                break;
+            if (visual_seq != stable_visual_seq) {
+                stable_visual_seq = visual_seq;
+                stable_count++;
+                if (stable_count >= 10) {
+                    success = 1;
+                    break;
+                }
             }
         } else {
             stable_count = 0;
+            stable_visual_seq = 0;
         }
 
         // P Control for Calibration
@@ -834,10 +2243,22 @@ void calibrate_position_with_openart(int target_row, int target_col) {
         float r_v_fwd = 0.0f, r_v_left = 0.0f;
         global_to_robot_vel(v_x_g, v_y_g, current_angle, &r_v_fwd, &r_v_left);
 
-        joystick_vel.vx = r_v_fwd;
-        joystick_vel.vy = r_v_left;
-        joystick_vel.omega = 0;
-        SysAnglePID_flag = 1;
+        {
+            rt_base_t level = rt_hw_interrupt_disable();
+            // 速度真正落到控制量前再做一次检查，堵住“刚关开关又被写回速度”的竞态窗口。
+            if (g_pose_observer_switch_state != POSE_OBSERVER_ENABLED || !g_is_calibrating) {
+                abort_pose_calibration_locked();
+                rt_hw_interrupt_enable(level);
+                aborted_by_switch = 1;
+                rt_kprintf("校准中止: 位姿观测器总开关在速度提交前被关闭\n");
+                break;
+            }
+            joystick_vel.vx = r_v_fwd;
+            joystick_vel.vy = r_v_left;
+            joystick_vel.omega = 0;
+            SysAnglePID_flag = 1;
+            rt_hw_interrupt_enable(level);
+        }
 
         rt_thread_mdelay(10);
     }
@@ -847,10 +2268,31 @@ void calibrate_position_with_openart(int target_row, int target_col) {
     joystick_vel.vy = 0;
     joystick_vel.omega = 0;
     g_is_calibrating = false;
+    visual_clear_target();
+
+    if (aborted_by_switch) {
+        return;
+    }
+
+    if (!success) {
+        rt_kprintf("校准未完成，保持观测器当前位置\n");
+        return;
+    }
 
     // 4. Reset internal position exactly to theoretical grid center
-    current_position.x = (float)(target_col + 1) * GRID_X_UNIT;
-    current_position.y = (float)(target_row + 1) * GRID_Y_UNIT;
+    {
+        rt_base_t level = rt_hw_interrupt_disable();
+        // 提交校准结果前把开关检查和位置提交放进同一个临界区，避免日志说丢弃但位置已写入。
+        if (g_pose_observer_switch_state != POSE_OBSERVER_ENABLED) {
+            rt_hw_interrupt_enable(level);
+            rt_kprintf("校准结果丢弃: 位姿观测器总开关已关闭\n");
+            return;
+        }
+        current_position.x = (float)(target_col + 1) * GRID_X_UNIT;
+        current_position.y = (float)(target_row + 1) * GRID_Y_UNIT;
+        pose_observer_seed_locked(current_position.x, current_position.y, current_angle, rt_tick_get());
+        rt_hw_interrupt_enable(level);
+    }
 }
 
 void set_current_position_from_grid(int row, int col) {
@@ -863,6 +2305,9 @@ void set_current_position_from_grid(int row, int col) {
     
     current_position.x = (float)(col + 1) * GRID_X_UNIT;
     current_position.y = (float)(row + 1) * GRID_Y_UNIT;
+    if (g_pose_observer_switch_state == POSE_OBSERVER_ENABLED) {
+        pose_observer_reset(current_position.x, current_position.y, current_angle);
+    }
     
     // 关键修复：同步网格坐标到 EKF 状态机 (cm -> m)
     // 使用当前角度作为 EKF 初始航向
@@ -874,7 +2319,8 @@ void set_current_position_from_grid(int row, int col) {
 
 void move_debug(int argc, char** argv) {
     if (argc > 1) {
-        move_by_string(argv[1]);
+        MoveResult result = move_by_string(argv[1]);
+        rt_kprintf("move_debug result=%s\n", move_result_name(result));
     } else {
         rt_kprintf("Usage: move_debug [UUUDDRL]\n");
     }
@@ -882,14 +2328,48 @@ void move_debug(int argc, char** argv) {
 MSH_CMD_EXPORT(move_debug, manual grid move debug);
 
 void pos_status(void) {
+    const ObserverPose *pose = motion_pose_get();
+    int obs_row = -1;
+    int obs_col = -1;
+    int visual_delay_use_ms = resolve_visual_delay_ms(openmv_frame_dt_ms);
+    motion_pose_project_grid(&obs_row, &obs_col);
     rt_kprintf("Current Position: X=%d, Y=%d (cm)\n", (int)current_position.x, (int)current_position.y);
     rt_kprintf("Estimated Grid: Row=%d, Col=%d\n", 
               (int)((current_position.y + GRID_Y_UNIT/2) / GRID_Y_UNIT) - 1,
               (int)((current_position.x + GRID_X_UNIT/2) / GRID_X_UNIT) - 1);
+    rt_kprintf("Pose Observer Switch: %s\n", is_pose_observer_enabled() ? "ON" : "OFF");
+    rt_kprintf("Observer Pose: X=%d, Y=%d, A=%d (cm/deg)\n", (int)pose->x_cm, (int)pose->y_cm, (int)pose->theta_deg);
+    rt_kprintf("Observer Grid: Row=%d, Col=%d\n", obs_row, obs_col);
     rt_kprintf("Current Angle: %d (deg)\n", (int)current_angle);
     rt_kprintf("Angle PID: %s, Setpoint: %d\n", SysAnglePID_flag ? "ON" : "OFF", (int)AngleSetpoint);
+    rt_kprintf("Visual Delay: raw=%d bias=%d use=%d (ms)\n", openmv_frame_dt_ms, s_visual_delay_bias_ms, visual_delay_use_ms);
 }
 MSH_CMD_EXPORT(pos_status, get current position status);
+
+void visual_delay_bias(int argc, char** argv)
+{
+    if (argc < 2) {
+        rt_kprintf("visual_delay_bias: raw=%d bias=%d use=%d fallback=%d (ms)\n",
+                   openmv_frame_dt_ms,
+                   s_visual_delay_bias_ms,
+                   resolve_visual_delay_ms(openmv_frame_dt_ms),
+                   VISUAL_DELAY_MS);
+        return;
+    }
+
+    int bias_ms = atoi(argv[1]);
+    if (bias_ms < 0 || bias_ms > VISUAL_DELAY_MAX_MS) {
+        rt_kprintf("Usage: visual_delay_bias <0-%d>\n", VISUAL_DELAY_MAX_MS);
+        return;
+    }
+
+    s_visual_delay_bias_ms = bias_ms;
+    rt_kprintf("visual_delay_bias set: raw=%d bias=%d use=%d (ms)\n",
+               openmv_frame_dt_ms,
+               s_visual_delay_bias_ms,
+               resolve_visual_delay_ms(openmv_frame_dt_ms));
+}
+MSH_CMD_EXPORT(visual_delay_bias, get/set visual delay bias ms);
 
 void pos_reset(int argc, char** argv) {
     if (argc < 3) {
@@ -910,10 +2390,30 @@ void pos_goto(int argc, char** argv) {
     int row = atoi(argv[1]);
     int col = atoi(argv[2]);
     rt_kprintf("Moving to Grid(%d, %d)...\n", row, col);
-    move_to_grid(row, col);
-    rt_kprintf("Arrival at target.\n");
+    {
+        MoveResult result = move_to_grid(row, col);
+        rt_kprintf("Move result: %s\n", move_result_name(result));
+    }
 }
 MSH_CMD_EXPORT(pos_goto, move to target grid);
+
+void pose_observer_switch(int argc, char** argv)
+{
+    if (argc < 2) {
+        rt_kprintf("pose_observer_switch: current = %s\n", is_pose_observer_enabled() ? "ON" : "OFF");
+        return;
+    }
+
+    int enable = atoi(argv[1]);
+    if (enable != 0 && enable != 1) {
+        rt_kprintf("Usage: pose_observer_switch <0|1>\n");
+        return;
+    }
+
+    set_pose_observer_enabled((uint8_t)enable);
+    rt_kprintf("pose_observer_switch set to %s\n", is_pose_observer_enabled() ? "ON" : "OFF");
+}
+MSH_CMD_EXPORT(pose_observer_switch, get/set pose observer master switch: 0=OFF 1=ON);
 
 // ============================================================
 // Pure Pursuit Debug MSH Commands
@@ -1033,18 +2533,20 @@ void pp_stop(void) {
 MSH_CMD_EXPORT(pp_stop, emergency stop pure pursuit and zero velocities);
 
 void pp_status(void) {
+    const ObserverPose *pose = motion_pose_get();
     rt_kprintf("--- Pure Pursuit Status ---\n");
     rt_kprintf("Motion Mode  : %d (%s)\n",
                (int)current_motion_mode,
                (current_motion_mode == MOTION_MODE_P2P) ? "P2P" : "PurePursuit");
     rt_kprintf("Lookahead    : %.2f cm\n", pure_pursuit_lookahead);
     rt_kprintf("Abort Flag   : %d\n", pp_debug_abort_flag);
-    rt_kprintf("Position     : X=%.1f cm, Y=%.1f cm\n",
-               current_position.x, current_position.y);
+    rt_kprintf("Pose Switch  : %s\n", is_pose_observer_enabled() ? "ON" : "OFF");
+    rt_kprintf("Position     : Odom(%.1f, %.1f) Obs(%.1f, %.1f)\n",
+               current_position.x, current_position.y, pose->x_cm, pose->y_cm);
     rt_kprintf("Est. Grid    : Row=%d, Col=%d\n",
                (int)((current_position.y + GRID_Y_UNIT / 2.0f) / GRID_Y_UNIT) - 1,
                (int)((current_position.x + GRID_X_UNIT / 2.0f) / GRID_X_UNIT) - 1);
-    rt_kprintf("Angle        : %.1f deg\n", current_angle);
+    rt_kprintf("Angle        : raw=%.1f obs=%.1f deg\n", current_angle, pose->theta_deg);
     rt_kprintf("AnglePID     : %s, Setpoint=%.1f deg\n",
                SysAnglePID_flag ? "ON" : "OFF", AngleSetpoint);
     rt_kprintf("Body Vel     : vx=%.3f vy=%.3f omega=%.3f\n",

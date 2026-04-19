@@ -46,6 +46,8 @@
 #define IPS_LINE18       (IPS_Y_OFFSET + 18 * IPS_LINE_H)
 #define IPS_LINE19       (IPS_Y_OFFSET + 19 * IPS_LINE_H)
 #define IPS_LINE20       (IPS_Y_OFFSET + 20 * IPS_LINE_H)
+#define IPS_LINE21       (IPS_Y_OFFSET + 21 * IPS_LINE_H)
+
 // X Coordinates (Columns)
 #define IPS_X_LEFT      100      // 左侧对齐
 #define IPS_X_MID       300     // 中间位置 (假设屏幕宽约360px)

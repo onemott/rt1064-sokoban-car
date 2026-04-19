@@ -3,6 +3,10 @@
 
 #include "matrix_math.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // EKF State Vector indices
 #define EKF_X       0
 #define EKF_Y       1
@@ -38,5 +42,9 @@ float ekf_get_theta(EKF_t *ekf);
 void ekf_safe_reset(EKF_t *ekf);
 void ekf_start_angle_integration(float initial_angle_rad);
 void ekf_thread_start(void); // 启动 EKF 处理线程
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif // EKF_POSITIONING_H

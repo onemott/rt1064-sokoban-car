@@ -74,6 +74,8 @@ extern void semantic_preview_map_openmv_wifi(const char* map_16x12);
 extern void semantic_solve_openmv_path_wifi(const char* map_16x12);
 extern void semantic_update_map_cache(const char* map_data);
 extern void semantic_init_pos_from_map(const char* map_data);
+extern int semantic_manual_is_enabled(void);
+extern void semantic_manual_on_map_ready(void);
 //================================================= UART4 接收相关
 uint8 openart4_rx_buffer;                         // 串口接收单字节缓冲
 lpuart_transfer_t openart4_receivexfer;
@@ -136,7 +138,7 @@ uint32_t last_req_map_send_time = 0;             // 上次发送 REQ:MAP 的时�
 
 /**
  * @brief 发送请求获取地图结果
- * @note  启动请求后，由后台线程持续重发直到收到有效结果并确认
+ * @note  启动请求后，由后台线程持续重发，直到收到稳定真实地图并完成 OK:MAP 握手
  */
 void openmv_request_map(void) {
     req_map_target = 1;
@@ -161,6 +163,20 @@ int openmv_car_row = 0;
 int openmv_car_col = 0;
 float openmv_car_dr = 0.0f;
 float openmv_car_dc = 0.0f;
+int openmv_car_target_row = -1;
+int openmv_car_target_col = -1;
+int openmv_frame_dt_ms = 0; // 视觉端上报的原始逐帧帧龄(ms)，MCU 侧会再叠加 bias
+volatile uint32_t openmv_car_update_tick_ms = 0;
+volatile uint32_t openmv_car_update_seq = 0;
+float openmv_abs_row = 0.0f;
+float openmv_abs_col = 0.0f;
+int openmv_abs_car_row = -1;
+int openmv_abs_car_col = -1;
+int openmv_abs_dt_ms = 0;
+float openmv_abs_conf = 0.0f;
+volatile uint32_t openmv_abs_update_seq = 0;
+volatile uint32_t openmv_abs_update_tick_ms = 0;
+
 
 // 位置校验协议相关变量
 volatile bool position_check_response_ready = false;
@@ -216,7 +232,28 @@ static void openmv_feed_byte(uint8 b) {
                     data8_ready = true;
                 }
             } 
-            // 2. 处理偏差向量 VEC:
+            // 2. 处理全局绝对观测 ABS:
+            else if (strncmp(rx8_line_buf, "ABS:", 4) == 0) {
+                float abs_row = 0.0f, abs_col = 0.0f, conf = 0.0f;
+                int car_r = -1, car_c = -1, dt_ms = 0;
+                int parsed = sscanf(rx8_line_buf,
+                                    "ABS:%f,%f;CAR:%d,%d;DT:%d;CONF:%f",
+                                    &abs_row, &abs_col, &car_r, &car_c, &dt_ms, &conf);
+                if (parsed == 6) {
+                    openmv_abs_update_seq++;
+                    openmv_abs_row = abs_row;
+                    openmv_abs_col = abs_col;
+                    openmv_abs_car_row = car_r;
+                    openmv_abs_car_col = car_c;
+                    openmv_abs_dt_ms = (dt_ms >= 0) ? dt_ms : 0;
+                    openmv_abs_conf = conf;
+                    openmv_abs_update_tick_ms = rt_tick_get();
+                    openmv_abs_update_seq++;
+                } else {
+                    rt_kprintf("[UART8] ABS parse failed: %s\r\n", rx8_line_buf);
+                }
+            }
+            // 3. 处理偏差向量 VEC:
             else if (strncmp(rx8_line_buf, "VEC:", 4) == 0) {
                 float r, c;
                 if (sscanf(rx8_line_buf + 4, "%f,%f", &r, &c) == 2) {
@@ -226,42 +263,69 @@ static void openmv_feed_byte(uint8 b) {
                     ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "VEC:%.2f,%.2f", r, c);
                 }
             }
-            // 3. 处理小车坐标与偏差 CAR: / VEC:
+            // 4. 处理小车坐标与偏差 CAR: / VEC:
             else if (strncmp(rx8_line_buf, "CAR:", 4) == 0) {
                 int r = 0, c = 0;
+                int dt_ms = 0;
+                int tgt_r = -1, tgt_c = -1;
                 float dr = 0.0f, dc = 0.0f;
-                if (sscanf(rx8_line_buf, "CAR:%d,%d;VEC:%f,%f", &r, &c, &dr, &dc) == 4) {
-                    // 坐标归一化：OpenMV 发来的是 1 基坐标 (1~12, 1~16)，转换为 0 基坐标 (0~11, 0~15)
-                    r -= 1;
-                    c -= 1;
+                int parsed = sscanf(rx8_line_buf,
+                                    "CAR:%d,%d;VEC:%f,%f;TGT:%d,%d;DT:%d",
+                                    &r, &c, &dr, &dc, &tgt_r, &tgt_c, &dt_ms);
+                if (parsed < 6) {
+                    // 兼容旧协议：没有显式 TGT，表示这帧 VEC 只相对当前格中心。
+                    parsed = sscanf(rx8_line_buf, "CAR:%d,%d;VEC:%f,%f;DT:%d", &r, &c, &dr, &dc, &dt_ms);
+                    tgt_r = -1;
+                    tgt_c = -1;
+                }
+
+                if (parsed >= 4) {
+                    // 协议已统一为 0 基网格坐标，直接按视觉端输出使用
 
                     // 更新全局变量
+                    openmv_car_update_seq++;
                     openmv_car_row = r;
                     openmv_car_col = c;
                     openmv_car_dr = dr;
                     openmv_car_dc = dc;
+                    openmv_car_target_row = tgt_r;
+                    openmv_car_target_col = tgt_c;
+                    if (dt_ms >= 0) {
+                        openmv_frame_dt_ms = dt_ms;
+                    } else {
+                        // 兼容旧协议：当前帧未携带 DT 时，回退到默认总延迟。
+                        openmv_frame_dt_ms = 0;
+                    }
+                    openmv_car_update_tick_ms = rt_tick_get();
+                    openmv_car_update_seq++;
                     
                     // 实时转发给APP更新地图
                     wifi_spi_send_car(r, c, dr, dc);
                     // 显示小车位置和偏差
-                    ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "小车:%d,%d\n位置偏差:%.2f,%.2f", r, c, dr, dc);
+                    ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW,
+                                  "小车:%d,%d\n偏差:%.2f,%.2f\nTGT:%d,%d DT:%d",
+                                  r, c, dr, dc, tgt_r, tgt_c, openmv_frame_dt_ms);
                 }
             }
-            // 4. 处理位置匹配响应 $MATCH$
+            // 5. 处理位置匹配响应 $MATCH$
             else if (strncmp(rx8_line_buf, "$MATCH$", 7) == 0) {
-                position_check_response_type = 1;
-                position_check_response_ready = true;
-                ipsPhone_show(IPS_X_LEFT, IPS_LINE0, GREEN, "CHECK MATCH");
-            }
-            // 5. 处理位置不匹配响应 $MISMATCH$r,c
-            else if (strncmp(rx8_line_buf, "$MISMATCH$", 10) == 0) {
-                int r = 0, c = 0;
-                if (sscanf(rx8_line_buf + 10, "%d,%d", &r, &c) == 2) {
-                    position_check_real_row = r;
-                    position_check_real_col = c;
-                    position_check_response_type = 2;
+                if (VISUAL_CHECK_PROTOCOL_ENABLED) {
+                    position_check_response_type = 1;
                     position_check_response_ready = true;
-                    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, RED, "CHECK MIS:%d,%d", r, c);
+                    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, GREEN, "CHECK MATCH");
+                }
+            }
+            // 6. 处理位置不匹配响应 $MISMATCH$r,c
+            else if (strncmp(rx8_line_buf, "$MISMATCH$", 10) == 0) {
+                if (VISUAL_CHECK_PROTOCOL_ENABLED) {
+                    int r = 0, c = 0;
+                    if (sscanf(rx8_line_buf + 10, "%d,%d", &r, &c) == 2) {
+                        position_check_real_row = r;
+                        position_check_real_col = c;
+                        position_check_response_type = 2;
+                        position_check_response_ready = true;
+                        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, RED, "CHECK MIS:%d,%d", r, c);
+                    }
                 }
             }
             
@@ -350,9 +414,20 @@ static void leave_start_zone_thread_entry(void* parameter) {
     // 直接在全局坐标系上叠加增量，不考虑车身当前朝向，确保在场地中的绝对位移是正确的
     float target_x = current_position.x + d_X_global;
     float target_y = current_position.y + d_Y_global;
+    MoveResult move_result = MOVE_RESULT_ABORTED;
     
-    move_to_position(target_x, target_y);
+    move_result = move_to_position_continuous(target_x, target_y);
     move_stop(); // 确保停止
+
+    if (move_result != MOVE_RESULT_REACHED) {
+        rt_kprintf("[NOMAP] Departure failed: %s target=(%.1f, %.1f)\r\n",
+                   move_result_name(move_result), target_x, target_y);
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, RED, "发车失败:%s", move_result_name(move_result));
+        if (semantic_manual_is_enabled()) {
+            rt_kprintf("[MANUAL] Leave-start-zone failed. Keep current state for operator retry.\r\n");
+        }
+        return;
+    }
     
     // 【关键修复】：记录状态标志(非零表示已发车)，兼容后续的返回判断和拉起求解器判断。
     // 这行代码必须保留，因为后面的 `if (start_zone_offset_time_ms != 0)` 全自动发车逻辑依赖它！
@@ -512,7 +587,7 @@ static void openmv_map_thread_entry(void* parameter) {
         // --- 周期性请求地图结果直到获取成功 ---
         if (req_map_target != 0) {
             uint32_t current_time = rt_tick_get();
-            // 每隔 100ms 尝试请求一次，直到 OpenART 发回有效地图并确认 OK
+            // 每隔 100ms 尝试请求一次，直到 OpenART 发回稳定真实地图并完成 OK:MAP 握手
             if (current_time - last_req_map_send_time > 100) {
                 uart_putstr(USART_8, (const int8*)"REQ:MAP\n");
                 // rt_kprintf("[UART8] (Retry) -> REQ:MAP\n");
@@ -538,13 +613,12 @@ static void openmv_map_thread_entry(void* parameter) {
                        req_map_target, start_zone_offset_time_ms, openmv_last_valid);
                        
             // 同时在屏幕的空闲行显示这些关键标志位
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE6, WHITE, "R:%d S:%d V:%d", 
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE17, WHITE, "R:%d S:%d V:%d", 
                           req_map_target, start_zone_offset_time_ms, openmv_last_valid);
 
             if (openmv_last_valid && strcmp(local_buf, openmv_last_map) == 0) {
-                uart_putstr(USART_8, (const int8*)"OK\n");
-                
                 if (strcmp(local_buf, "NOMAP") == 0) {
+                    uart_putstr(USART_8, (const int8*)"ACK:NOMAP\n");
                     ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK, "无地图(发车区)");
                     
                     // 如果在发车区，确认收到NOMAP后停止请求并触发平移
@@ -585,6 +659,7 @@ static void openmv_map_thread_entry(void* parameter) {
                     // NONE 不重置防抖状态，让其自然过渡
                 } else {
                     // 收到了真实的有效地图
+                    uart_putstr(USART_8, (const int8*)"OK:MAP\n");
                     req_map_target = 0; // 成功获取有效地图并确认，停止请求
                     
                     wifi_spi_send_map(local_buf);
@@ -592,29 +667,32 @@ static void openmv_map_thread_entry(void* parameter) {
                     semantic_init_pos_from_map(local_buf); // Update initial position
                     ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK, "已收到地图");
                     
-                    // 全自动发车逻辑：收到有效地图后，判断发车标志再启动求解
+                    // 收到有效地图后：
+                    // 1. 按键单步调试模式：只缓存地图并停住，等待按键4启动 Phase0。
+                    // 2. 自动模式：沿用原有逻辑直接启动求解器。
                     extern volatile int start_zone_offset_time_ms;
                     if (start_zone_offset_time_ms != 0) {
-                        rt_kprintf("Starting solver with cached map...\n");
-                        extern void solve_now(void);
-                        
-                        // 【修复】每次启动解题前，把发车时间标志置回0，但千万不能清空方向标志！
-                        // 否则求解器结束后，就不知道该往哪个方向补偿返回了。
-                        start_zone_offset_time_ms = 0; 
-                        
-                        // 【修改】二次发车必须继承当前车身角度，而不是死板地重置为 initial_boot_angle！
-                        // 获取当前已经积分得到的角度（也就是二次发车在起跑线可能偏离的角度）
+                        // 每次拿到有效地图后，都先清掉“离开发车区”标志。
+                        // 后续是手动推进还是自动求解，由下面的模式开关决定。
+                        start_zone_offset_time_ms = 0;
 
-                        extern void ekf_start_angle_integration(float angle_rad);
+                        if (semantic_manual_is_enabled()) {
+                            rt_kprintf("[MANUAL] Valid map ready. Waiting KEY4 for Phase0 start.\n");
+                            semantic_manual_on_map_ready();
+                        } else {
+                            rt_kprintf("Starting solver with cached map...\n");
+                            extern void solve_now(void);
+                            extern void ekf_start_angle_integration(float angle_rad);
 
-                        current_angle_start_flag = 0;
-                        SysAnglePID_flag = 0;
-                        rt_thread_delay(100);
-                        // 把当前实际角度塞入 EKF 积分器作为新一轮的初始状态，而不是 initial_boot_angle
-                        ekf_start_angle_integration(current_angle * 0.0174532925f); // DEGREE_TO_RAD
-                        current_angle_start_flag = 1;
-                        SysAnglePID_flag = 1;
-                        solve_now();
+                            // 二次发车继承当前角度，而不是回退到 initial_boot_angle。
+                            current_angle_start_flag = 0;
+                            SysAnglePID_flag = 0;
+                            rt_thread_delay(100);
+                            ekf_start_angle_integration(current_angle * 0.0174532925f); // DEGREE_TO_RAD
+                            current_angle_start_flag = 1;
+                            SysAnglePID_flag = 1;
+                            solve_now();
+                        }
                     }
                     
                     // 真实地图处理完毕，重置防抖状态，为下一次可能的新地图做准备

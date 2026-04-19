@@ -64,6 +64,16 @@ extern "C" {
     }
 }
 
+typedef enum {
+    SOLVER_POSE_SYNC_NO_CHANGE = 0,
+    SOLVER_POSE_SYNC_SOFT_SYNC = 1,
+    SOLVER_POSE_SYNC_DESYNC = 2,
+    SOLVER_POSE_SYNC_WAIT_RELOCALIZE = 3
+} SolverPoseSyncStatus;
+
+static void append_global_measurement_status(char *buf, size_t buf_size);
+static SolverPoseSyncStatus sync_solver_position_from_observer(point& player_pos, int max_rows, int max_cols);
+
 static int sdram_heap_init(void)
 {
     // SDRAM_HEAP_BEGIN is derived from Image$$ER_m_ram_text$$ZI$$Limit
@@ -140,6 +150,113 @@ static int g_game_mode = 1; // 0=Classic, 1=Semantic (Default)
 static int g_home_row = -1; // -1 = Auto-detect from map '@'
 static int g_home_col = -1;
 
+static void set_move_failure_status(char *status_buf, size_t status_buf_size, MoveResult result)
+{
+    rt_snprintf(status_buf, status_buf_size, "Move failed: %s", move_result_name(result));
+}
+
+typedef enum {
+    SEMANTIC_MANUAL_STATE_IDLE = 0,
+    SEMANTIC_MANUAL_STATE_WAIT_MAP,
+    SEMANTIC_MANUAL_STATE_MAP_READY,
+    SEMANTIC_MANUAL_STATE_RUNNING,
+    SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE,
+    SEMANTIC_MANUAL_STATE_PAUSED_TURN,
+    SEMANTIC_MANUAL_STATE_PAUSED_STEP,
+    SEMANTIC_MANUAL_STATE_FINISHED,
+    SEMANTIC_MANUAL_STATE_ERROR
+} SemanticManualState;
+
+typedef enum {
+    SEMANTIC_MANUAL_PAUSE_NONE = 0,
+    SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE,
+    SEMANTIC_MANUAL_PAUSE_STEPWISE
+} SemanticManualPauseMode;
+
+static volatile int g_manual_debug_enabled = ENABLE_BUTTON_STEP_DEBUG;
+static volatile SemanticManualState g_manual_debug_state = SEMANTIC_MANUAL_STATE_IDLE;
+static volatile SemanticManualPauseMode g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_NONE;
+static rt_sem_t g_manual_solver_sem = RT_NULL;
+
+static const char* semantic_manual_state_name_from_value(SemanticManualState state)
+{
+    switch (state) {
+    case SEMANTIC_MANUAL_STATE_IDLE: return "IDLE";
+    case SEMANTIC_MANUAL_STATE_WAIT_MAP: return "WAIT_MAP";
+    case SEMANTIC_MANUAL_STATE_MAP_READY: return "MAP_READY";
+    case SEMANTIC_MANUAL_STATE_RUNNING: return "RUNNING";
+    case SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE: return "PHASE0_READY";
+    case SEMANTIC_MANUAL_STATE_PAUSED_TURN: return "TURN_READY";
+    case SEMANTIC_MANUAL_STATE_PAUSED_STEP: return "STEP_READY";
+    case SEMANTIC_MANUAL_STATE_FINISHED: return "FINISHED";
+    case SEMANTIC_MANUAL_STATE_ERROR: return "ERROR";
+    default: return "UNKNOWN";
+    }
+}
+
+static void semantic_manual_set_state(SemanticManualState state, const char* reason)
+{
+    g_manual_debug_state = state;
+    if (reason && reason[0] != '\0') {
+        rt_kprintf("[MANUAL] State -> %s (%s)\n",
+                   semantic_manual_state_name_from_value(state), reason);
+    } else {
+        rt_kprintf("[MANUAL] State -> %s\n", semantic_manual_state_name_from_value(state));
+    }
+}
+
+static int semantic_manual_ensure_sem(void)
+{
+    if (g_manual_solver_sem != RT_NULL) {
+        return 0;
+    }
+
+    g_manual_solver_sem = rt_sem_create("sem_dbg", 0, RT_IPC_FLAG_FIFO);
+    if (g_manual_solver_sem == RT_NULL) {
+        semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "create sem failed");
+        return -1;
+    }
+    return 0;
+}
+
+static void semantic_manual_drain_sem(void)
+{
+    if (g_manual_solver_sem == RT_NULL) {
+        return;
+    }
+    while (rt_sem_trytake(g_manual_solver_sem) == RT_EOK) {
+    }
+}
+
+static bool semantic_manual_pause_here(SemanticManualState pause_state, const char* reason)
+{
+    if (!g_manual_debug_enabled) {
+        return true;
+    }
+    if (semantic_manual_ensure_sem() != 0) {
+        return false;
+    }
+
+    move_stop();
+    semantic_manual_set_state(pause_state, reason);
+
+    if (rt_sem_take(g_manual_solver_sem, RT_WAITING_FOREVER) != RT_EOK) {
+        semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "sem wait failed");
+        return false;
+    }
+
+    semantic_manual_set_state(SEMANTIC_MANUAL_STATE_RUNNING, reason);
+    return true;
+}
+
+static bool semantic_manual_pause_if_stepwise(SemanticManualState pause_state, const char* reason)
+{
+    if (!g_manual_debug_enabled || g_manual_pause_mode != SEMANTIC_MANUAL_PAUSE_STEPWISE) {
+        return true;
+    }
+    return semantic_manual_pause_here(pause_state, reason);
+}
+
 extern "C" int solver_next_target_row = -1;
 extern "C" int solver_next_target_col = -1;
 extern "C" char solver_next_dir = ' ';
@@ -147,6 +264,82 @@ extern "C" char solver_next_dir = ' ';
 // New variables for current solver position
 extern "C" int solver_current_row = 0;
 extern "C" int solver_current_col = 0;
+
+extern "C" int semantic_manual_is_enabled(void) {
+    return g_manual_debug_enabled ? 1 : 0;
+}
+
+extern "C" void semantic_manual_on_wait_map(void) {
+    if (!g_manual_debug_enabled) {
+        return;
+    }
+    g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_NONE;
+    semantic_manual_set_state(SEMANTIC_MANUAL_STATE_WAIT_MAP, "leave start zone, wait valid map");
+}
+
+extern "C" void semantic_manual_on_map_ready(void) {
+    if (!g_manual_debug_enabled) {
+        return;
+    }
+    g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_NONE;
+    semantic_manual_set_state(SEMANTIC_MANUAL_STATE_MAP_READY, "map cached, wait key4");
+}
+
+extern "C" int semantic_manual_phase0_start(void) {
+    if (!g_manual_debug_enabled) {
+        return -1;
+    }
+    if (strlen(openmv_map_cache) == 0) {
+        semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "no cached map");
+        return -2;
+    }
+    if (openmv_path_busy) {
+        semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "solver busy");
+        return -3;
+    }
+    if (semantic_manual_ensure_sem() != 0) {
+        return -4;
+    }
+
+    semantic_manual_drain_sem();
+    g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE;
+    semantic_manual_set_state(SEMANTIC_MANUAL_STATE_RUNNING, "phase0 start");
+
+    current_angle_start_flag = 0;
+    SysAnglePID_flag = 0;
+    rt_thread_delay(100);
+    ekf_start_angle_integration(current_angle * 0.0174532925f); // DEGREE_TO_RAD
+    current_angle_start_flag = 1;
+    SysAnglePID_flag = 1;
+
+    semantic_solve_openmv_path(openmv_map_cache);
+    return 0;
+}
+
+extern "C" int semantic_manual_continue(void) {
+    if (!g_manual_debug_enabled) {
+        return -1;
+    }
+    if (g_manual_solver_sem == RT_NULL) {
+        return -2;
+    }
+    if (g_manual_debug_state != SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE &&
+        g_manual_debug_state != SEMANTIC_MANUAL_STATE_PAUSED_TURN &&
+        g_manual_debug_state != SEMANTIC_MANUAL_STATE_PAUSED_STEP) {
+        return -3;
+    }
+
+    rt_sem_release(g_manual_solver_sem);
+    return 0;
+}
+
+extern "C" int semantic_manual_get_state(void) {
+    return (int)g_manual_debug_state;
+}
+
+extern "C" const char* semantic_manual_get_state_name(void) {
+    return semantic_manual_state_name_from_value((SemanticManualState)g_manual_debug_state);
+}
 
 extern "C" void semantic_set_demo_enabled(int enabled) {
     g_demo_enabled = enabled ? 1 : 0;
@@ -224,6 +417,7 @@ SemanticSolver::SemanticSolver(const char* map_str) {
     // Init status
     memset(last_action_status, 0, sizeof(last_action_status));
     rt_snprintf(last_action_status, sizeof(last_action_status), "Ready");
+    reset_pose_sync_state();
     
     game_mode = g_game_mode;
 }
@@ -1631,7 +1825,9 @@ bool SemanticSolver::execute_bomb_task(point target_wall_in) {
              PRINT_MSG("Bomb Push Plan Found! Moving bomb to (%d,%d)\n", target_wall.x, target_wall.y);
              
              // Execute move
-             execute_plan_step_by_step(res.path);
+            if (!execute_plan_step_by_step(res.path)) {
+                return false;
+            }
              
              // The last action in 'res.path' should be the EXPLODE action (handled in solve_subtask logic)
              // So execute_plan_step_by_step will see EXPLODE and handle wall removal and bomb removal.
@@ -1752,7 +1948,7 @@ SimpleVector<PathPoint> SemanticSolver::generate_smoothed_path(const SimpleVecto
     return current;
 }
 
-void SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_plan, float final_offset_x, float final_offset_y) {
+bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_plan, float final_offset_x, float final_offset_y) {
     // Instead of step by step, group consecutive MOVE actions into a single smooth trajectory
     SimpleVector<Action> plan = raw_plan;
     
@@ -1778,6 +1974,7 @@ void SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 point final_pos = move_path[move_path.size - 1];
                 solver_next_target_row = final_pos.x + 1;
                 solver_next_target_col = final_pos.y + 1;
+                solver_next_dir = ' ';
                 
                 if (j == plan.size && (final_offset_x != 0.0f || final_offset_y != 0.0f)) {
                     smooth_path[smooth_path.size - 1].x += final_offset_x;
@@ -1787,8 +1984,10 @@ void SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 move_pure_pursuit(smooth_path.data, smooth_path.size);
                 
                 player = final_pos;
-                solver_current_row = player.x + 1;
-                solver_current_col = player.y + 1;
+                // 大于 1 格的偏差不再静默吞掉，而是立刻让求解器中止，避免后续继续按错位状态规划。
+                if (!handle_pose_sync_after_motion(player, final_pos, "after move")) {
+                    return false;
+                }
             }
             
             i = j;
@@ -1831,13 +2030,20 @@ void SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                     g_is_long_push = 0;
                 }
                 
-                move_by_string(move_str);
+                MoveResult move_result = move_by_string(move_str);
                 g_is_long_push = 0;
+                if (move_result != MOVE_RESULT_REACHED) {
+                    solver_log("Move failed before action: %s target=(%d,%d)",
+                               move_result_name(move_result), target_pos.x + 1, target_pos.y + 1);
+                    set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
+                    return false;
+                }
             }
             
             player = target_pos;
-            solver_current_row = player.x + 1;
-            solver_current_col = player.y + 1;
+            if (!handle_pose_sync_after_motion(player, target_pos, "before action")) {
+                return false;
+            }
             
             if (action.type == ActionType::PUSH) {
                  rt_snprintf(last_action_status, sizeof(last_action_status), "PUSH %c to (%d,%d)", action.box_char, action.pos.x+1, action.pos.y+1);
@@ -1886,9 +2092,14 @@ void SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 }
             }
             
+            if (!semantic_manual_pause_if_stepwise(SEMANTIC_MANUAL_STATE_PAUSED_STEP, last_action_status)) {
+                return false;
+            }
+
             i++;
         }
     }
+    return true;
 }
 
 SimpleVector<Action> optimizePathNodes(const SimpleVector<Action>& rawPath, point start_player) {
@@ -1972,10 +2183,9 @@ SimpleVector<Action> optimizePathNodes(const SimpleVector<Action>& rawPath, poin
     return optimized;
 }
 
-void SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_plan, float final_offset_x, float final_offset_y) {
+bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_plan, float final_offset_x, float final_offset_y) {
     if (current_motion_mode == MOTION_MODE_PURE_PURSUIT) {
-        execute_pure_pursuit_plan(raw_plan, final_offset_x, final_offset_y);
-        return;
+        return execute_pure_pursuit_plan(raw_plan, final_offset_x, final_offset_y);
     }
 
     // Optimize the path to reduce motor commands
@@ -2037,11 +2247,25 @@ void SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                 // Last move with offset
                 float target_physical_x = (float)(target_pos.y + 1) * GRID_X_UNIT + final_offset_x;
                 float target_physical_y = (float)(target_pos.x + 1) * GRID_Y_UNIT + final_offset_y;
-                move_to_position(target_physical_x, target_physical_y);
+                MoveResult move_result = move_to_position(target_physical_x, target_physical_y);
                 extern void move_stop(void);
                 move_stop();
+                if (move_result != MOVE_RESULT_REACHED) {
+                    solver_log("Move failed: %s target=(%.1f,%.1f)",
+                               move_result_name(move_result), target_physical_x, target_physical_y);
+                    set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
+                    g_is_long_push = 0;
+                    return false;
+                }
             } else {
-                move_by_string(move_str);
+                MoveResult move_result = move_by_string(move_str);
+                if (move_result != MOVE_RESULT_REACHED) {
+                    solver_log("Move failed: %s target=(%d,%d) path=%s",
+                               move_result_name(move_result), target_pos.x + 1, target_pos.y + 1, move_str);
+                    set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
+                    g_is_long_push = 0;
+                    return false;
+                }
             }
             
             g_is_long_push = 0;
@@ -2049,10 +2273,9 @@ void SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         
         // Update Internal State (Player)
         player = target_pos;
-
-        // Update globals to reflect new position AFTER move
-        solver_current_row = player.x + 1;
-        solver_current_col = player.y + 1;
+        if (!handle_pose_sync_after_motion(player, target_pos, "after push/boom")) {
+            return false;
+        }
         
         // Update Box/Bomb State
         if (action.type == ActionType::PUSH) {
@@ -2136,6 +2359,10 @@ void SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             print_grid();
             // my_sleep_ms(100); // Reduce delay
         }
+
+        if (!semantic_manual_pause_if_stepwise(SEMANTIC_MANUAL_STATE_PAUSED_STEP, last_action_status)) {
+            return false;
+        }
     }
     
     // Ensure final state is recorded in capture
@@ -2157,16 +2384,207 @@ void SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         }
         print_grid();
     }
+    return true;
 }
 
 extern "C" {
     extern void move_omnidirectional(float angle_deg, float speed, float omega, uint32_t duration_ms);
     extern void move_stop(void);
     extern int verify_position_with_openmv(int target_row, int target_col);
-    extern CurrentPosition current_position;
+    extern const ObserverPose* motion_pose_get(void);
+    extern int motion_pose_project_grid(int *row, int *col);
 }
 
-static void turn_to_angle(float target_angle) {
+static const ObserverPose* get_solver_pose()
+{
+    return motion_pose_get();
+}
+
+static void append_global_measurement_status(char *buf, size_t buf_size)
+{
+    uint32_t rx_seq = 0u;
+    uint32_t applied_seq = 0u;
+    uint32_t age_ms = 0u;
+    float conf = 0.0f;
+    uint8_t valid = visual_global_debug_get_status(&rx_seq, &applied_seq, &age_ms, &conf);
+
+    if (!buf || buf_size == 0u) {
+        return;
+    }
+
+    rt_snprintf(buf, buf_size, "abs=%s age=%u conf=%.2f rx=%u ap=%u",
+                valid ? "valid" : "stale",
+                (unsigned int)age_ms,
+                conf,
+                (unsigned int)rx_seq,
+                (unsigned int)applied_seq);
+}
+
+static uint8_t solver_has_fresh_global_measurement(void)
+{
+    uint32_t rx_seq = 0u;
+    uint32_t applied_seq = 0u;
+    uint32_t age_ms = 0u;
+    float conf = 0.0f;
+    return visual_global_debug_get_status(&rx_seq, &applied_seq, &age_ms, &conf);
+}
+
+static int project_solver_pose_to_grid(point *projected, int max_rows, int max_cols)
+{
+    int obs_row = -1;
+    int obs_col = -1;
+
+    if (!projected || !motion_pose_project_grid(&obs_row, &obs_col)) {
+        return 0;
+    }
+
+    if (obs_row < 0 || obs_row >= max_rows || obs_col < 0 || obs_col >= max_cols) {
+        return 0;
+    }
+
+    projected->x = obs_row;
+    projected->y = obs_col;
+    return 1;
+}
+
+void SemanticSolver::reset_pose_sync_state()
+{
+    pose_sync_state = PoseSyncState::ALIGNED;
+    pose_sync_last_expected = point(-1, -1);
+    pose_sync_last_observed = point(-1, -1);
+}
+
+static SolverPoseSyncStatus sync_solver_position_from_observer(point& player_pos, int max_rows, int max_cols)
+{
+    point observed_pos(-1, -1);
+    int grid_distance = 0;
+    if (!project_solver_pose_to_grid(&observed_pos, max_rows, max_cols)) {
+        return SOLVER_POSE_SYNC_NO_CHANGE;
+    }
+
+    grid_distance = abs(observed_pos.x - player_pos.x) + abs(observed_pos.y - player_pos.y);
+    if (grid_distance == 0) {
+        solver_current_row = player_pos.x + 1;
+        solver_current_col = player_pos.y + 1;
+        return SOLVER_POSE_SYNC_NO_CHANGE;
+    }
+
+    if (grid_distance > 1) {
+        if (!solver_has_fresh_global_measurement()) {
+            return SOLVER_POSE_SYNC_WAIT_RELOCALIZE;
+        }
+        // 这里仍把 player 对齐到观测到的位置，方便日志/界面显示真实落点，
+        // 但返回 DESYNC 让上层立即停下并重新接管，而不是继续执行旧计划。
+        player_pos = observed_pos;
+        solver_current_row = player_pos.x + 1;
+        solver_current_col = player_pos.y + 1;
+        return SOLVER_POSE_SYNC_DESYNC;
+    }
+
+    player_pos = observed_pos;
+    solver_current_row = player_pos.x + 1;
+    solver_current_col = player_pos.y + 1;
+    return SOLVER_POSE_SYNC_SOFT_SYNC;
+}
+
+bool SemanticSolver::handle_pose_sync_after_motion(point& player_pos, point expected_pos, const char* stage_tag)
+{
+    SolverPoseSyncStatus sync_status = sync_solver_position_from_observer(player_pos, rows, cols);
+    pose_sync_last_expected = expected_pos;
+    if (!project_solver_pose_to_grid(&pose_sync_last_observed, rows, cols)) {
+        pose_sync_last_observed = player_pos;
+    }
+
+    if (sync_status == SOLVER_POSE_SYNC_NO_CHANGE) {
+        pose_sync_state = PoseSyncState::ALIGNED;
+        return true;
+    }
+
+    char global_status[96];
+    append_global_measurement_status(global_status, sizeof(global_status));
+
+    if (sync_status == SOLVER_POSE_SYNC_SOFT_SYNC) {
+        pose_sync_state = PoseSyncState::SOFT_SYNCED;
+        solver_log("Pose soft-sync %s: now (%d,%d) %s",
+                   stage_tag,
+                   player_pos.x + 1, player_pos.y + 1,
+                   global_status);
+        return true;
+    }
+
+    if (sync_status == SOLVER_POSE_SYNC_WAIT_RELOCALIZE) {
+        pose_sync_state = PoseSyncState::WAIT_RELOCALIZE;
+        solver_log("Pose wait-relocalize %s: expected (%d,%d), observed (%d,%d) %s",
+                   stage_tag,
+                   expected_pos.x + 1, expected_pos.y + 1,
+                   pose_sync_last_observed.x + 1, pose_sync_last_observed.y + 1,
+                   global_status);
+
+        int verify_result = verify_position_with_openmv(expected_pos.x, expected_pos.y);
+        point relocalized_player = expected_pos;
+        point relocalized_observed(-1, -1);
+        SolverPoseSyncStatus relocalized_status = sync_solver_position_from_observer(relocalized_player, rows, cols);
+        if (project_solver_pose_to_grid(&relocalized_observed, rows, cols)) {
+            pose_sync_last_observed = relocalized_observed;
+        }
+
+        if (relocalized_status == SOLVER_POSE_SYNC_NO_CHANGE) {
+            pose_sync_state = PoseSyncState::ALIGNED;
+            player_pos = relocalized_player;
+            solver_log("Pose relocalized %s: aligned after verify=%d", stage_tag, verify_result);
+            return true;
+        }
+
+        if (relocalized_status == SOLVER_POSE_SYNC_SOFT_SYNC) {
+            pose_sync_state = PoseSyncState::SOFT_SYNCED;
+            player_pos = relocalized_player;
+            solver_log("Pose relocalized %s: soft-sync to (%d,%d) after verify=%d",
+                       stage_tag,
+                       player_pos.x + 1, player_pos.y + 1,
+                       verify_result);
+            return true;
+        }
+
+        if (relocalized_status == SOLVER_POSE_SYNC_DESYNC) {
+            pose_sync_state = PoseSyncState::DESYNC_LATCHED;
+            player_pos = relocalized_player;
+            append_global_measurement_status(global_status, sizeof(global_status));
+            solver_log("Pose desync %s after relocalize: expected (%d,%d), actual (%d,%d) verify=%d %s",
+                       stage_tag,
+                       expected_pos.x + 1, expected_pos.y + 1,
+                       player_pos.x + 1, player_pos.y + 1,
+                       verify_result,
+                       global_status);
+            rt_snprintf(last_action_status, sizeof(last_action_status), "Pose desync -> abort");
+            return false;
+        }
+
+        solver_log("Pose wait-relocalize %s unresolved: expected (%d,%d), observed (%d,%d) verify=%d %s",
+                   stage_tag,
+                   expected_pos.x + 1, expected_pos.y + 1,
+                   pose_sync_last_observed.x + 1, pose_sync_last_observed.y + 1,
+                   verify_result,
+                   global_status);
+        rt_snprintf(last_action_status, sizeof(last_action_status), "Pose wait relocalize -> abort");
+        return false;
+    }
+
+    pose_sync_state = PoseSyncState::DESYNC_LATCHED;
+    solver_log("Pose desync %s: expected (%d,%d), actual (%d,%d) %s",
+               stage_tag,
+               expected_pos.x + 1, expected_pos.y + 1,
+               player_pos.x + 1, player_pos.y + 1,
+               global_status);
+    rt_snprintf(last_action_status, sizeof(last_action_status), "Pose desync -> abort");
+    return false;
+}
+
+static bool turn_to_angle(float target_angle) {
+    float initial_err = target_angle - current_angle;
+    while (initial_err > 180.0f) initial_err -= 360.0f;
+    while (initial_err < -180.0f) initial_err += 360.0f;
+    bool rotated = fabsf(initial_err) >= 2.0f;
+
     // Use System PID to Turn
     set_position_integration(0); // Pause position integration during rotation
     SysAPID_MaxO = 7/2; // Reduce max output for smooth rotation
@@ -2187,9 +2605,10 @@ static void turn_to_angle(float target_angle) {
     move_stop();
     SysAPID_MaxO = 15; // Restore default max output
     set_position_integration(1); // Resume position integration
+    return rotated;
 }
 
-static void turn_to_face_static(point player_pos, point target_pos) {
+static bool turn_to_face_static(point player_pos, point target_pos) {
     int dx = target_pos.x - player_pos.x; // row diff (Down+)
     int dy = target_pos.y - player_pos.y; // col diff (Right+)
     
@@ -2208,7 +2627,7 @@ static void turn_to_face_static(point player_pos, point target_pos) {
     else if (dy > 0) target_angle = 90.0f;  // Right
     else if (dy < 0) target_angle = -90.0f; // Left
     
-    turn_to_angle(target_angle);
+    return turn_to_angle(target_angle);
 }
 
 void SemanticSolver::solve() {
@@ -2216,6 +2635,7 @@ void SemanticSolver::solve() {
         PRINT_MSG("Error: Grid not allocated, cannot solve.\n");
         return;
     }
+    reset_pose_sync_state();
     print_grid();
 
     // --- Initial Position Check ---
@@ -2223,8 +2643,9 @@ void SemanticSolver::solve() {
     verify_position_with_openmv(player.x, player.y);
     
     // Update player position if correction happened
-    int new_col = (int)((current_position.x + GRID_X_UNIT/2) / GRID_X_UNIT) - 1;
-    int new_row = (int)((current_position.y + GRID_Y_UNIT/2) / GRID_Y_UNIT) - 1;
+    int new_row = player.x;
+    int new_col = player.y;
+    motion_pose_project_grid(&new_row, &new_col);
     
     if (new_col != player.y || new_row != player.x) {
         PRINT_MSG("Correction: (%d,%d)->(%d,%d)\n", player.x, player.y, new_row, new_col);
@@ -2238,51 +2659,70 @@ void SemanticSolver::solve() {
     // --- Phase 0: Game Mode Detection ---
     PRINT_MSG("Phase 0: Game Mode Detection...\n");
     if (g_demo_enabled && box_count > 0) {
-        // Find nearest box
+        // Find the nearest reachable box by evaluating the shortest path
+        // to any free adjacent observation cell around each active box.
         point nearest_box(-1, -1);
-        int min_dist = 9999;
+        point best_neighbor(-1, -1);
+        SimpleVector<point> best_path;
+        int best_path_len = 9999;
+        int best_box_dist = 9999;
         int target_idx = -1;
-        
-        for(int i=0; i<box_count; ++i) {
-            int d = heuristic(player, boxes[i].pos);
-            if (d < min_dist) {
-                min_dist = d;
-                nearest_box = boxes[i].pos;
-                target_idx = i;
-            }
+
+        SimpleVector<point> obstacles;
+        for(int k=0; k<box_count; ++k) {
+            if (boxes[k].active) obstacles.push_back(boxes[k].pos);
         }
-        
-        if (nearest_box.x != -1) {
-            solver_log("Detect Mode at Box (%d,%d)", nearest_box.x+1, nearest_box.y+1);
-            
-            // Navigate to adjacent cell
-            SimpleVector<point> neighbors = get_neighbors(nearest_box);
-            SimpleVector<point> best_path;
-            point best_neighbor(-1, -1);
-            int best_len = 9999;
-            
-            SimpleVector<point> obstacles;
-            for(int k=0; k<box_count; ++k) if(boxes[k].active) obstacles.push_back(boxes[k].pos);
-            for(int k=0; k<bomb_count; ++k) obstacles.push_back(bombs[k]);
-            
+        for(int k=0; k<bomb_count; ++k) {
+            obstacles.push_back(bombs[k]);
+        }
+
+        for(int i=0; i<box_count; ++i) {
+            if (!boxes[i].active) continue;
+
+            point box_pos = boxes[i].pos;
+            SimpleVector<point> neighbors = get_neighbors(box_pos);
+            SimpleVector<point> candidate_path;
+            point candidate_neighbor(-1, -1);
+            int candidate_path_len = 9999;
+
             for(int n=0; n<neighbors.size; ++n) {
                 point nb = neighbors[n];
                 bool blocked = false;
                 for(int k=0; k<obstacles.size; ++k) {
-                    if (obstacles[k] == nb) { blocked = true; break; }
+                    if (obstacles[k] == nb) {
+                        blocked = true;
+                        break;
+                    }
                 }
                 if (blocked) continue;
-                
+
                 SimpleVector<point> path = bfs_path(player, nb, obstacles);
                 if (!path.empty() || player == nb) {
-                    if (path.size < best_len) {
-                        best_len = path.size;
-                        best_path = path;
-                        best_neighbor = nb;
+                    if (path.size < candidate_path_len) {
+                        candidate_path_len = path.size;
+                        candidate_path = path;
+                        candidate_neighbor = nb;
                     }
                 }
             }
-            
+
+            // If this box has no reachable observation cell, automatically try the next one.
+            if (candidate_neighbor.x == -1) continue;
+
+            int box_dist = heuristic(player, box_pos);
+            if (candidate_path_len < best_path_len ||
+                (candidate_path_len == best_path_len && box_dist < best_box_dist)) {
+                best_path_len = candidate_path_len;
+                best_box_dist = box_dist;
+                best_path = candidate_path;
+                best_neighbor = candidate_neighbor;
+                nearest_box = box_pos;
+                target_idx = i;
+            }
+        }
+
+        if (nearest_box.x != -1) {
+            solver_log("Detect Mode at Box (%d,%d)", nearest_box.x+1, nearest_box.y+1);
             if (best_neighbor.x != -1) {
                 // Move there
                 SimpleVector<Action> move_actions;
@@ -2290,16 +2730,33 @@ void SemanticSolver::solve() {
                      Action act; act.type = ActionType::MOVE; act.pos = best_path[k];
                      move_actions.push_back(act);
                 }
-                execute_plan_step_by_step(move_actions);
+                if (!execute_plan_step_by_step(move_actions)) {
+                    solver_log("Phase 0 aborted: %s", last_action_status);
+                    if (g_manual_debug_enabled) {
+                        semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, last_action_status);
+                        rt_kprintf("[MANUAL] Phase0 first move aborted: %s\n", last_action_status);
+                    }
+                    return;
+                }
                 
+                if (g_manual_debug_enabled && g_manual_pause_mode == SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE) {
+                    g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_STEPWISE;
+                    if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE,
+                                                    "phase0 first point reached")) {
+                        return;
+                    }
+                }
+
                 // --- Phase 0 Position Calibration via OpenART ---
 #if ENABLE_PHASE0_CALIBRATION
-                solver_log("Pre-Calibration Pos: %.1f, %.1f", current_position.x, current_position.y);
+                const ObserverPose* pose_before_cal = get_solver_pose();
+                solver_log("Pre-Calibration Pos: %.1f, %.1f", pose_before_cal->x_cm, pose_before_cal->y_cm);
                 
                 // Call calibration function
-                calibrate_position_with_openart(best_neighbor.y, best_neighbor.x); // row=y, col=x
+                calibrate_position_with_openart(best_neighbor.x, best_neighbor.y);
                 
-                solver_log("Post-Calibration Pos: %.1f, %.1f", current_position.x, current_position.y);
+                const ObserverPose* pose_after_cal = get_solver_pose();
+                solver_log("Post-Calibration Pos: %.1f, %.1f", pose_after_cal->x_cm, pose_after_cal->y_cm);
                 
                 // Debugging pause mechanism
                 if (g_phase0_pause) {
@@ -2311,11 +2768,17 @@ void SemanticSolver::solve() {
                     solver_log("Phase 0 Resumed.");
                 }
 #else
-                solver_log("Phase 0 Calibration SKIPPED. Pos: %.1f, %.1f", current_position.x, current_position.y);
+                const ObserverPose* pose_skip_cal = get_solver_pose();
+                solver_log("Phase 0 Calibration SKIPPED. Pos: %.1f, %.1f", pose_skip_cal->x_cm, pose_skip_cal->y_cm);
 #endif
                 
                 // Turn to Face
-                turn_to_face_static(player, nearest_box);
+                bool phase0_rotated = turn_to_face_static(player, nearest_box);
+                if (phase0_rotated &&
+                    !semantic_manual_pause_if_stepwise(SEMANTIC_MANUAL_STATE_PAUSED_TURN,
+                                                       "phase0 rotate complete")) {
+                    return;
+                }
                 
                 // --- Switch to Object Model ---
                 solver_log("Switching to Object Model...");
@@ -2375,9 +2838,17 @@ void SemanticSolver::solve() {
                     buzzer_try_send(1);
                 }
                 print_grid();
-            } else {
-                solver_log("Cannot reach nearest box for Mode Detect!");
             }
+        } else {
+            solver_log("No reachable box for Mode Detect!");
+        }
+    }
+
+    if (g_manual_debug_enabled && g_manual_pause_mode == SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE) {
+        g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_STEPWISE;
+        if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE,
+                                        "phase0 skipped, hand over to step mode")) {
+            return;
         }
     }
     
@@ -2475,10 +2946,18 @@ void SemanticSolver::solve() {
                  Action act; act.type = ActionType::MOVE; act.pos = best_path[k];
                  move_actions.push_back(act);
             }
-            execute_plan_step_by_step(move_actions);
+            if (!execute_plan_step_by_step(move_actions)) {
+                solver_log("Phase 1 aborted: %s", last_action_status);
+                return;
+            }
             
             // 4. Turn to Face
-            turn_to_face_static(player, target_pos);
+            bool turned_to_target = turn_to_face_static(player, target_pos);
+            if (turned_to_target &&
+                !semantic_manual_pause_if_stepwise(SEMANTIC_MANUAL_STATE_PAUSED_TURN,
+                                                   "turn to target complete")) {
+                return;
+            }
             
             // --- Switch Model based on Target Type ---
             solver_log("Switching to %s Model...", is_box ? "Object" : "Digit");
@@ -2609,12 +3088,19 @@ void SemanticSolver::solve() {
                 if (execute_bomb_task(t.target)) {
                     action_taken = true;
                     break;
+                } else if (strncmp(last_action_status, "Pose desync", 11) == 0 ||
+                           strncmp(last_action_status, "Move failed", 11) == 0) {
+                    solver_log("Phase 2 bomb task aborted: %s", last_action_status);
+                    return;
                 }
             } else {
                 solver_log("Sel: BOX %c P:%d", t.id, t.priority);
                 SubtaskResult res = solve_subtask(t.id);
                 if (res.success) {
-                    execute_plan_step_by_step(res.path);
+                    if (!execute_plan_step_by_step(res.path)) {
+                        solver_log("Phase 2 aborted: %s", last_action_status);
+                        return;
+                    }
                     
                     if (res.new_box_pos == t.target) {
                         PRINT_MSG("Task %c Done!\n", t.id);
@@ -2644,13 +3130,20 @@ void SemanticSolver::solve() {
             BufferResult buf_res = find_buffer_move();
             if (buf_res.success) {
                 solver_log("Buffer: %c -> (%d,%d)", buf_res.box_char, buf_res.target_pos.x, buf_res.target_pos.y);
-                execute_plan_step_by_step(buf_res.path);
+                if (!execute_plan_step_by_step(buf_res.path)) {
+                    solver_log("Buffer strategy aborted: %s", last_action_status);
+                    return;
+                }
                 set_box_pos(buf_res.box_char, buf_res.target_pos);
                 player = buf_res.new_player_pos;
                 action_taken = true;
             } else {
                 if (execute_bomb_task(point(-1, -1))) {
                     action_taken = true;
+                } else if (strncmp(last_action_status, "Pose desync", 11) == 0 ||
+                           strncmp(last_action_status, "Move failed", 11) == 0) {
+                    solver_log("Fallback bomb task aborted: %s", last_action_status);
+                    return;
                 } else {
                     PRINT_MSG("Stuck! Check obstacles.\n");
                     wifi_spi_send_string("#STUCK#Path blocked by obstacles");
@@ -2659,9 +3152,9 @@ void SemanticSolver::solve() {
                     break;
                 }
             }
+
         }
     }
-    
     // --- Phase 3: Return to Start (Optional) ---
     PRINT_MSG("Phase 3: Returning to Start...\n");
     
@@ -2728,7 +3221,10 @@ void SemanticSolver::solve() {
                   Action act; act.type = ActionType::MOVE; act.pos = return_path[k];
                   move_actions.push_back(act);
              }
-             execute_plan_step_by_step(move_actions, d_X_global, d_Y_global);
+             if (!execute_plan_step_by_step(move_actions, d_X_global, d_Y_global)) {
+                 solver_log("Return phase aborted: %s", last_action_status);
+                 return;
+             }
         } else {
              PRINT_MSG("Return path blocked!\n");
         }
@@ -2949,6 +3445,7 @@ static void openmv_path_wifi_thread_entry(void* parameter) {
 static void openmv_path_thread_entry(void* parameter) {
     openmv_fill_map_buffer(openmv_map_cache);
     if (!map_buffer) {
+        semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "map buffer null");
         openmv_path_busy = false;
         return;
     }
@@ -2962,6 +3459,12 @@ static void openmv_path_thread_entry(void* parameter) {
         openmv_send_path(path, solver->rows);
         solver->~SemanticSolver();
         solver_free(solver);
+        if (g_manual_debug_enabled) {
+            semantic_manual_set_state(SEMANTIC_MANUAL_STATE_FINISHED, "solver returned");
+            g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_NONE;
+        }
+    } else if (g_manual_debug_enabled) {
+        semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "solver alloc failed");
     }
     openmv_path_busy = false;
 }
@@ -2983,6 +3486,9 @@ extern "C" void semantic_solve_openmv_path(const char* map_16x12) {
         return;
     }
     openmv_path_busy = true;
+    if (g_manual_debug_enabled) {
+        semantic_manual_set_state(SEMANTIC_MANUAL_STATE_RUNNING, "solver thread start");
+    }
     strncpy(openmv_map_cache, map_16x12, sizeof(openmv_map_cache) - 1);
     openmv_map_cache[sizeof(openmv_map_cache) - 1] = '\0';
     rt_thread_t tid = rt_thread_create("omvpath", openmv_path_thread_entry, RT_NULL, 32 * 1024, 18, 20);
@@ -3075,8 +3581,7 @@ extern "C" int semantic_send_check_now(void) {
         check_row = solver_current_row - 1;
         check_col = solver_current_col - 1;
     } else {
-        check_col = (int)((current_position.x + GRID_X_UNIT / 2) / GRID_X_UNIT) - 1;
-        check_row = (int)((current_position.y + GRID_Y_UNIT / 2) / GRID_Y_UNIT) - 1;
+        motion_pose_project_grid(&check_row, &check_col);
     }
 
     if (check_row < 0 || check_col < 0) {

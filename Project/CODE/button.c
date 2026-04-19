@@ -4,7 +4,7 @@
 #define KEY_2 C14 // 定义主板上按键对应引脚
 #define KEY_3 C13 // 定义主板上按键对应引脚
 #define KEY_4 C12 // 定义主板上按键对应引脚
-#define KEY_5 C11 // 定义主板上按键对应引脚
+#define KEY_5 C30 // 定义主板上按键对应引脚
 
 // 开关状态变量
 uint8 key1_status = 1;
@@ -64,7 +64,7 @@ void button_entry(void *parameter) {
 		rt_sem_release(menu_key1_sem);
 		rt_sem_trytake(key1_sem);//把信号量消耗掉
 	  }
-//    rt_mb_send(buzzer_mailbox, 1);
+    rt_mb_send(buzzer_mailbox, 1);
   }
   if (key2_status && !key2_last_status) {
 		rt_sem_release(key2_sem);
@@ -73,7 +73,7 @@ void button_entry(void *parameter) {
 		rt_sem_release(menu_key2_sem);
 		rt_sem_trytake(key2_sem);//把信号量消耗掉
 	}
-//    rt_mb_send(buzzer_mailbox, 1);
+    rt_mb_send(buzzer_mailbox, 1);
   }
   if (key3_status && !key3_last_status) {
 		rt_sem_release(key3_sem);
@@ -82,7 +82,7 @@ void button_entry(void *parameter) {
 	    rt_sem_release(menu_key3_sem);
 		rt_sem_trytake(key3_sem);//把信号量消耗掉
 	  }
-//    rt_mb_send(buzzer_mailbox, 1);
+    rt_mb_send(buzzer_mailbox, 1);
   }
   if (key4_status && !key4_last_status) {
 		rt_sem_release(key4_sem);
@@ -91,7 +91,7 @@ void button_entry(void *parameter) {
 	   rt_sem_release(menu_key4_sem);
 	   rt_sem_trytake(key4_sem);//把信号量消耗掉
 	 }
-//    rt_mb_send(buzzer_mailbox, 1);
+    rt_mb_send(buzzer_mailbox, 1);
   }
     if (key5_status && !key5_last_status) {
 		rt_sem_release(key5_sem);
@@ -100,7 +100,7 @@ void button_entry(void *parameter) {
 	   rt_sem_release(menu_key5_sem);
 	   rt_sem_trytake(key5_sem);//把信号量消耗掉
 	 }
-//    rt_mb_send(buzzer_mailbox, 1);
+    rt_mb_send(buzzer_mailbox, 1);
   }
 }
 key_enum key_sem_scan(void) //只有&&!gpio_get(SWITCH1)&&!gpio_get(SWITCH2)下才能控制菜单
