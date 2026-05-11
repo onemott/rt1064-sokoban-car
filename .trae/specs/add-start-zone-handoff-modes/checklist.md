@@ -1,0 +1,7 @@
+- [x] `serial_uart.h` 已提供统一的 `StartZoneHandoffMode` 三档配置入口，并保留默认 `ON` 以维持现有语义。
+- [x] `serial_uart.c` 已区分 `DEPARTING_WAIT_MAP`、`DEPARTING_LEGACY`、`WAIT_MAP_AFTER_STOP` 三类关键交接状态。
+- [x] `off` 模式已禁止发车途中提前交接，改为走完整段发车、停稳后 `REMAP + REQ:MAP` 再接首点。
+- [x] `on` 模式继续复用现有无停顿交接路径，并保留 `START_ZONE_DISTANCE_CM` 的上限保护。
+- [x] `conservative` 模式已基于 MCU 本地运动量做门控；门控拒绝时会锁定回退到旧逻辑，而不是继续使用途中地图。
+- [x] 日志与屏显已标出当前交接模式，并能区分“并发等待有效图”“保守回退继续发车”“停稳后再拿图”等现场诊断语义。
+- [x] 已复核 `openart地图识别端.py` 的 `MAP:` 输出格式，本次实现未修改视觉协议，也未引入时间戳依赖。

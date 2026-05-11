@@ -18,6 +18,7 @@
  ********************************************************************************************************************/
  
 #include "common.h"
+#include "fault_monitor.h"
 
 
 CAMERA_TYPE_enum flexio_camera_type;     //摄像头型号
@@ -26,7 +27,8 @@ uint8 *flexio_camera_buffer_addr;        //摄像头数组地址
 
 void NMI_Handler(void)
 {
-	while(1);
+    fault_monitor_capture_simple(FAULT_MONITOR_TYPE_NMI, "nmi");
+    fault_monitor_halt();
 }
 //void HardFault_Handler(void)
 //{
@@ -40,11 +42,13 @@ void NMI_Handler(void)
 
 void BusFault_Handler(void)
 {
-	while(1);
+    fault_monitor_capture_simple(FAULT_MONITOR_TYPE_BUS, "bus_fault");
+    fault_monitor_halt();
 }
 void UsageFault_Handler(void)
 {
-	while(1);
+    fault_monitor_capture_simple(FAULT_MONITOR_TYPE_USAGE, "usage_fault");
+    fault_monitor_halt();
 }
 void SVC_Handler(void)
 {

@@ -1,4 +1,5 @@
 #include "My_all_headfile.h" 
+#include "semantic_manual_bridge.h"
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -6,9 +7,11 @@
 
 uint8 wifi_spi_get_data_buffer[512]; // Increased and ensured null termination space
 uint16 data_length;
+static uint32_t s_wifi_key4_last_tick_ms = 0u;
+
+#define WIFI_KEY4_DEDUP_MS 300u
 
 JoystickData joystick_data;
-extern void semantic_set_demo_enabled(int enabled);
 
 // Minimal vsnprintf implementation with float support
 // Does not support all flags, but sufficient for basic logging
@@ -122,6 +125,16 @@ static int mini_snprintf(char *buffer, size_t size, const char *fmt, ...) {
     return ret;
 }
 
+static void ips_text_sanitize_inplace(char *text)
+{
+    while (text && *text) {
+        if (*text == '\r' || *text == '\n' || *text == '\t') {
+            *text = ' ';
+        }
+        text++;
+    }
+}
+
 void ipsPhone_show(uint16 x, uint16 y, uint16 color, const char *fmt, ...) {
     if (!wifi_enabled) return;
     char buffer[512];      // Increased
@@ -131,6 +144,7 @@ void ipsPhone_show(uint16 x, uint16 y, uint16 color, const char *fmt, ...) {
     va_start(args, fmt);
     mini_vsnprintf(text_buffer, sizeof(text_buffer), fmt, args);
     va_end(args);
+    ips_text_sanitize_inplace(text_buffer);
 
     // Protocol: #IPS#x,y,color,text
     rt_snprintf(buffer, sizeof(buffer), "#IPS#%d,%d,%d,%s", x, y, color, text_buffer);
@@ -165,6 +179,7 @@ void wifi_spi_send_pos(float x, float y) {
 
 void wifi_spi_assistant_thread_entry(void *parameter) {
     (void)parameter;
+    uint32_t last_wifi_zero_log_tick = 0;
     while (1) {
         data_length = wifi_spi_read_buffer(wifi_spi_get_data_buffer, sizeof(wifi_spi_get_data_buffer) - 1);
         if (data_length > 0) {
@@ -187,9 +202,25 @@ void wifi_spi_assistant_thread_entry(void *parameter) {
                 rt_sem_release(key3_sem);
                 buzzer_try_send(1);
             } else if (strstr((const char *)wifi_spi_get_data_buffer, "BTN_LEFT")) {
-                extern rt_sem_t key4_sem;
-                rt_sem_release(key4_sem);
-                buzzer_try_send(1);
+                uint32_t now_tick = rt_tick_get();
+                uint32_t delta_ms = (now_tick >= s_wifi_key4_last_tick_ms) ? (now_tick - s_wifi_key4_last_tick_ms) : 0u;
+                if (s_wifi_key4_last_tick_ms != 0u && delta_ms < WIFI_KEY4_DEDUP_MS) {
+                    rt_kprintf("[KEY4 SAFE] src=wifi reject=dedup tick=%u delta=%u raw=%s\n",
+                               (unsigned int)now_tick,
+                               (unsigned int)delta_ms,
+                               wifi_spi_get_data_buffer);
+                } else {
+                    int key4_ret = semantic_manual_request_phase0_start_from_source("wifi", now_tick);
+                    if (key4_ret == 0) {
+                        s_wifi_key4_last_tick_ms = now_tick;
+                        buzzer_try_send(1);
+                    } else {
+                        rt_kprintf("[KEY4 SAFE] src=wifi phase0_rejected ret=%d state=%s raw=%s\n",
+                                   key4_ret,
+                                   semantic_manual_get_state_name(),
+                                   wifi_spi_get_data_buffer);
+                    }
+                }
             } else if (strstr((const char *)wifi_spi_get_data_buffer, "BTN_RIGHT")) {
                 extern rt_sem_t key2_sem;
                 rt_sem_release(key2_sem);
@@ -272,6 +303,12 @@ void wifi_spi_assistant_thread_entry(void *parameter) {
                         move_omnidirectional(angle_deg, speed, omega, 0);
                     } else {
                         // 当摇杆回中时，清除 joystick_vel
+                        uint32_t now_tick = rt_tick_get();
+                        if (last_wifi_zero_log_tick == 0 || (now_tick - last_wifi_zero_log_tick) >= 200) {
+                            last_wifi_zero_log_tick = now_tick;
+                            rt_kprintf("[WIFI ZERO] clearing joystick_vel due to centered sticks. raw=%s\n",
+                                       wifi_spi_get_data_buffer);
+                        }
                         move_omnidirectional(0, 0, 0, 0);
                     }
                 }

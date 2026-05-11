@@ -16,6 +16,10 @@ rt_mailbox_t buzzer_mailbox =RT_NULL;
     // 接收邮箱数据，如果没有数据则持续等待并释放CPU控制权
     rt_mb_recv(buzzer_mailbox, (rt_ubase_t *)&mb_data, RT_WAITING_FOREVER);
 
+    // 防止内存损坏或异常值导致蜂鸣器死循环鸣叫，限制单次最大鸣叫次数
+    if (mb_data <= 0) continue;
+    if (mb_data > 10) mb_data = 10;
+
     while (mb_data > 0) {
       mb_data--;
       gpio_set(BUZZER_PIN, 1); // 打开蜂鸣器

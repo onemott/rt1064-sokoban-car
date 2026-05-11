@@ -1,4 +1,6 @@
 #include "My_all_headfile.h"
+#include "fault_monitor.h"
+#include "semantic_manual_bridge.h"
 
 void sokoban_run_demo(void);
 volatile int temp_angle = 0, temp_speed = 0;
@@ -6,6 +8,66 @@ volatile int temp_angle = 0, temp_speed = 0;
 bool wifi_enabled = true;
 bool display_enabled = true;
 bool paw3395_init_ok = false;
+
+static void kprintf_signed_x100(float value, char *sign_buf, rt_size_t sign_buf_size, int *int_part, int *frac_part)
+{
+    int scaled = (int)(fabsf(value) * 100.0f + 0.5f);
+
+    if (sign_buf != RT_NULL && sign_buf_size > 0) {
+        rt_snprintf(sign_buf, sign_buf_size, "%s", (value < 0.0f) ? "-" : "");
+    }
+    if (int_part != RT_NULL) {
+        *int_part = scaled / 100;
+    }
+    if (frac_part != RT_NULL) {
+        *frac_part = scaled % 100;
+    }
+}
+
+static void pid_tuning_handle_key_steps(void)
+{
+    PidTuningSnapshot snapshot = {0};
+    char target_sign[2] = {0};
+    char feedback_sign[2] = {0};
+    char error_sign[2] = {0};
+    int target_int = 0, target_frac = 0;
+    int feedback_int = 0, feedback_frac = 0;
+    int error_int = 0, error_frac = 0;
+
+    if (rt_sem_trytake(key1_sem) == RT_EOK) {
+        pid_tuning_apply_step(1);
+        pid_tuning_get_snapshot(&snapshot);
+        kprintf_signed_x100(snapshot.target, target_sign, sizeof(target_sign), &target_int, &target_frac);
+        kprintf_signed_x100(snapshot.feedback, feedback_sign, sizeof(feedback_sign), &feedback_int, &feedback_frac);
+        kprintf_signed_x100(snapshot.error, error_sign, sizeof(error_sign), &error_int, &error_frac);
+        rt_kprintf("[PID_TUNING] KEY1 +step mode=%s wheel=%s target=%s%d.%02d feedback=%s%d.%02d error=%s%d.%02d\r\n",
+                   pid_tuning_mode_name(),
+                   pid_tuning_wheel_name(),
+                   target_sign, target_int, target_frac,
+                   feedback_sign, feedback_int, feedback_frac,
+                   error_sign, error_int, error_frac);
+        buzzer_try_send(1);
+    } else if (rt_sem_trytake(key2_sem) == RT_EOK) {
+        pid_tuning_apply_step(-1);
+        pid_tuning_get_snapshot(&snapshot);
+        kprintf_signed_x100(snapshot.target, target_sign, sizeof(target_sign), &target_int, &target_frac);
+        kprintf_signed_x100(snapshot.feedback, feedback_sign, sizeof(feedback_sign), &feedback_int, &feedback_frac);
+        kprintf_signed_x100(snapshot.error, error_sign, sizeof(error_sign), &error_int, &error_frac);
+        rt_kprintf("[PID_TUNING] KEY2 -step mode=%s wheel=%s target=%s%d.%02d feedback=%s%d.%02d error=%s%d.%02d\r\n",
+                   pid_tuning_mode_name(),
+                   pid_tuning_wheel_name(),
+                   target_sign, target_int, target_frac,
+                   feedback_sign, feedback_int, feedback_frac,
+                   error_sign, error_int, error_frac);
+        buzzer_try_send(1);
+    }
+
+    if (!display_enabled) {
+        rt_sem_trytake(key3_sem);
+    }
+    rt_sem_trytake(key4_sem);
+    rt_sem_trytake(key5_sem);
+}
 
 // paw_dx, paw_dy, paw_x_mm, paw_y_mm 已在 paw3395.c 中定义并初始化
 
@@ -20,7 +82,6 @@ extern int openmv_car_target_row;
 extern int openmv_car_target_col;
 extern int openmv_frame_dt_ms;
 extern volatile uint32_t openmv_car_update_seq;
-extern float initial_boot_angle;
 
 extern int solver_next_target_row;
 extern int solver_next_target_col;
@@ -28,10 +89,11 @@ extern char solver_next_dir;
 extern int solver_current_row;
 extern int solver_current_col;
 extern void solve_now(void);
-extern int semantic_manual_phase0_start(void);
 extern int semantic_manual_continue(void);
 extern void semantic_manual_on_wait_map(void);
 extern const char* semantic_manual_get_state_name(void);
+extern const char* semantic_manual_get_hint(void);
+extern int semantic_manual_is_waiting_visual_segment(void);
 extern int visual_debug_get_target_row(void);
 extern int visual_debug_get_target_col(void);
 extern const char* visual_debug_get_protocol_name(void);
@@ -42,18 +104,520 @@ extern uint8_t is_pose_observer_enabled(void);
 extern uint8_t is_visual_target_tracking_enabled(void);
 extern void visual_clear_target(void);
 
+static int display_grid_g1_from_g0(int g0_value)
+{
+    return (g0_value >= 0) ? (g0_value + 1) : -1;
+}
+
+static void display_format_grid_value_x100(char *buf, int buf_size, float value)
+{
+    int scaled = (int)(fabsf(value) * 100.0f + 0.5f);
+
+    if (buf == RT_NULL || buf_size <= 0) {
+        return;
+    }
+
+    rt_snprintf(buf, buf_size, "%d.%02d", scaled / 100, scaled % 100);
+}
+
+static void display_build_manual_hint(char *buf, int buf_size, const OpenmvAbsDebugSnapshot *current_abs)
+{
+    const char *manual_hint = semantic_manual_get_hint();
+    VisualGuideSegmentStatus status = {0};
+    char review_detail[48] = {0};
+    char current_detail[32] = {0};
+
+    if (buf == RT_NULL || buf_size <= 0) {
+        return;
+    }
+
+    visual_guide_debug_get_status(&status);
+    if (status.target_row_grid > 0.0f && status.target_col_grid > 0.0f) {
+        char abs_row_buf[12];
+        char abs_col_buf[12];
+        char target_row_buf[12];
+        char target_col_buf[12];
+
+        display_format_grid_value_x100(abs_row_buf, sizeof(abs_row_buf), status.sample_abs_row);
+        display_format_grid_value_x100(abs_col_buf, sizeof(abs_col_buf), status.sample_abs_col);
+        display_format_grid_value_x100(target_row_buf, sizeof(target_row_buf), status.target_row_grid);
+        display_format_grid_value_x100(target_col_buf, sizeof(target_col_buf), status.target_col_grid);
+        rt_snprintf(review_detail, sizeof(review_detail), "T%s,%s R%s,%s Q%u>%u",
+                    target_row_buf,
+                    target_col_buf,
+                    abs_row_buf,
+                    abs_col_buf,
+                    (unsigned int)status.ref_seq,
+                    (unsigned int)status.last_seq);
+    }
+
+    if (current_abs != RT_NULL && current_abs->valid && current_abs->parse_ok) {
+        char cur_row_buf[12];
+        char cur_col_buf[12];
+
+        display_format_grid_value_x100(cur_row_buf, sizeof(cur_row_buf), current_abs->abs_row);
+        display_format_grid_value_x100(cur_col_buf, sizeof(cur_col_buf), current_abs->abs_col);
+        rt_snprintf(current_detail, sizeof(current_detail), "C%s,%s Q%u",
+                    cur_row_buf,
+                    cur_col_buf,
+                    (unsigned int)current_abs->seq);
+    }
+
+    if (manual_hint && manual_hint[0] != '\0') {
+        if (review_detail[0] != '\0' && current_detail[0] != '\0') {
+            rt_snprintf(buf, buf_size, "%s\n%s\n%s", manual_hint, review_detail, current_detail);
+        } else if (review_detail[0] != '\0') {
+            rt_snprintf(buf, buf_size, "%s\n%s", manual_hint, review_detail);
+        } else if (current_detail[0] != '\0') {
+            rt_snprintf(buf, buf_size, "%s\n%s", manual_hint, current_detail);
+        } else {
+            rt_snprintf(buf, buf_size, "%s", manual_hint);
+        }
+        return;
+    }
+
+    if (status.review_state == VISUAL_GUIDE_REVIEW_WAIT_NEW_FRAME) {
+        if (status.can_continue) {
+            if (review_detail[0] != '\0' && current_detail[0] != '\0') {
+                rt_snprintf(buf, buf_size, "%d段无新ABS 放行续跑\n%s\n%s",
+                            (int)status.completed_segments,
+                            review_detail,
+                            current_detail);
+            } else if (review_detail[0] != '\0') {
+                rt_snprintf(buf, buf_size, "%d段无新ABS 放行续跑\n%s",
+                            (int)status.completed_segments,
+                            review_detail);
+            } else if (current_detail[0] != '\0') {
+                rt_snprintf(buf, buf_size, "%d段无新ABS 放行续跑\n%s",
+                            (int)status.completed_segments,
+                            current_detail);
+            } else {
+                rt_snprintf(buf, buf_size, "%d段无新ABS 放行续跑",
+                            (int)status.completed_segments);
+            }
+            return;
+        }
+        if (review_detail[0] != '\0' && current_detail[0] != '\0') {
+            rt_snprintf(buf, buf_size, "%d段稳检 等新帧\n%s\n%s",
+                        (int)status.completed_segments,
+                        review_detail,
+                        current_detail);
+        } else if (review_detail[0] != '\0') {
+            rt_snprintf(buf, buf_size, "%d段稳检 等新帧\n%s",
+                        (int)status.completed_segments,
+                        review_detail);
+        } else if (current_detail[0] != '\0') {
+            rt_snprintf(buf, buf_size, "%d段稳检 等新帧\n%s",
+                        (int)status.completed_segments,
+                        current_detail);
+        } else {
+            rt_snprintf(buf, buf_size, "%d段稳检 等新帧",
+                        (int)status.completed_segments);
+        }
+        return;
+    }
+
+    if (status.review_state == VISUAL_GUIDE_REVIEW_STALE_ABS) {
+        char dr_buf[12];
+        char dc_buf[12];
+
+        display_format_grid_value_x100(dr_buf, sizeof(dr_buf), status.remain_row_grid);
+        display_format_grid_value_x100(dc_buf, sizeof(dc_buf), status.remain_col_grid);
+        if (review_detail[0] != '\0' && current_detail[0] != '\0') {
+            rt_snprintf(buf, buf_size, "%d段旧簇 等更新 dr%s dc%s\n%s\n%s",
+                        (int)status.completed_segments,
+                        dr_buf,
+                        dc_buf,
+                        review_detail,
+                        current_detail);
+        } else if (review_detail[0] != '\0') {
+            rt_snprintf(buf, buf_size, "%d段旧簇 等更新 dr%s dc%s\n%s",
+                        (int)status.completed_segments,
+                        dr_buf,
+                        dc_buf,
+                        review_detail);
+        } else if (current_detail[0] != '\0') {
+            rt_snprintf(buf, buf_size, "%d段旧簇 等更新 dr%s dc%s\n%s",
+                        (int)status.completed_segments,
+                        dr_buf,
+                        dc_buf,
+                        current_detail);
+        } else {
+            rt_snprintf(buf, buf_size, "%d段旧簇 等更新 dr%s dc%s",
+                        (int)status.completed_segments,
+                        dr_buf,
+                        dc_buf);
+        }
+        return;
+    }
+
+    if (status.review_state == VISUAL_GUIDE_REVIEW_STABLE_WINDOW) {
+        if (status.valid) {
+            char dr_buf[12];
+            char dc_buf[12];
+
+            display_format_grid_value_x100(dr_buf, sizeof(dr_buf), status.remain_row_grid);
+            display_format_grid_value_x100(dc_buf, sizeof(dc_buf), status.remain_col_grid);
+            if (review_detail[0] != '\0' && current_detail[0] != '\0') {
+                rt_snprintf(buf, buf_size, "%d段稳检 %u/%u dr%s dc%s\n%s\n%s",
+                            (int)status.completed_segments,
+                            (unsigned int)status.total_samples,
+                            (unsigned int)VIS_GUIDE_POSTCHECK_MAX_SAMPLES,
+                            dr_buf,
+                            dc_buf,
+                            review_detail,
+                            current_detail);
+            } else if (review_detail[0] != '\0') {
+                rt_snprintf(buf, buf_size, "%d段稳检 %u/%u dr%s dc%s\n%s",
+                            (int)status.completed_segments,
+                            (unsigned int)status.total_samples,
+                            (unsigned int)VIS_GUIDE_POSTCHECK_MAX_SAMPLES,
+                            dr_buf,
+                            dc_buf,
+                            review_detail);
+            } else if (current_detail[0] != '\0') {
+                rt_snprintf(buf, buf_size, "%d段稳检 %u/%u dr%s dc%s\n%s",
+                            (int)status.completed_segments,
+                            (unsigned int)status.total_samples,
+                            (unsigned int)VIS_GUIDE_POSTCHECK_MAX_SAMPLES,
+                            dr_buf,
+                            dc_buf,
+                            current_detail);
+            } else {
+                rt_snprintf(buf, buf_size, "%d段稳检 %u/%u dr%s dc%s",
+                            (int)status.completed_segments,
+                            (unsigned int)status.total_samples,
+                            (unsigned int)VIS_GUIDE_POSTCHECK_MAX_SAMPLES,
+                            dr_buf,
+                            dc_buf);
+            }
+        } else {
+            if (review_detail[0] != '\0' && current_detail[0] != '\0') {
+                rt_snprintf(buf, buf_size, "%d段稳检 采样中\n%s\n%s",
+                            (int)status.completed_segments,
+                            review_detail,
+                            current_detail);
+            } else if (review_detail[0] != '\0') {
+                rt_snprintf(buf, buf_size, "%d段稳检 采样中\n%s",
+                            (int)status.completed_segments,
+                            review_detail);
+            } else if (current_detail[0] != '\0') {
+                rt_snprintf(buf, buf_size, "%d段稳检 采样中\n%s",
+                            (int)status.completed_segments,
+                            current_detail);
+            } else {
+                rt_snprintf(buf, buf_size, "%d段稳检 采样中",
+                            (int)status.completed_segments);
+            }
+        }
+        return;
+    }
+
+    buf[0] = '\0';
+}
+
+static void display_format_grid_pair(char *buf, int buf_size, int row, int col)
+{
+    if (buf == RT_NULL || buf_size <= 0) {
+        return;
+    }
+
+    if (row < 0 || col < 0) {
+        rt_snprintf(buf, buf_size, "--,--");
+        return;
+    }
+
+    rt_snprintf(buf, buf_size, "%d,%d", row, col);
+}
+
+static void display_format_grid_pair_g1_from_g0(char *buf, int buf_size, int row_g0, int col_g0)
+{
+    display_format_grid_pair(buf,
+                             buf_size,
+                             display_grid_g1_from_g0(row_g0),
+                             display_grid_g1_from_g0(col_g0));
+}
+
+static void display_compact_single_line(char *dst, int dst_size, const char *src)
+{
+    int di = 0;
+    int last_was_space = 1;
+
+    if (dst == RT_NULL || dst_size <= 0) {
+        return;
+    }
+
+    if (src == RT_NULL || src[0] == '\0') {
+        rt_snprintf(dst, dst_size, "--");
+        return;
+    }
+
+    while (*src != '\0' && di < (dst_size - 1)) {
+        char ch = *src++;
+        if (ch == '\r' || ch == '\n' || ch == '\t') {
+            ch = ' ';
+        }
+
+        if (ch == ' ') {
+            if (last_was_space) {
+                continue;
+            }
+            last_was_space = 1;
+        } else {
+            last_was_space = 0;
+        }
+
+        dst[di++] = ch;
+    }
+
+    while (di > 0 && dst[di - 1] == ' ') {
+        di--;
+    }
+    dst[di] = '\0';
+
+    if (di == 0) {
+        rt_snprintf(dst, dst_size, "--");
+    }
+}
+
+typedef enum
+{
+    DISPLAY_MODE_DIAGNOSTIC = 0,
+    DISPLAY_MODE_RACE = 1
+} DisplayOverlayMode;
+
+static DisplayOverlayMode g_display_overlay_mode = DISPLAY_MODE_DIAGNOSTIC;
+
+static const char* display_overlay_mode_name(DisplayOverlayMode mode)
+{
+    return (mode == DISPLAY_MODE_RACE) ? "比赛态" : "诊断态";
+}
+
+static void display_overlay_toggle_mode(void)
+{
+    g_display_overlay_mode = (g_display_overlay_mode == DISPLAY_MODE_DIAGNOSTIC) ?
+                             DISPLAY_MODE_RACE :
+                             DISPLAY_MODE_DIAGNOSTIC;
+    rt_kprintf("[DISPLAY] overlay mode => %s\r\n",
+               display_overlay_mode_name(g_display_overlay_mode));
+    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "显示:%s",
+                  display_overlay_mode_name(g_display_overlay_mode));
+    buzzer_try_send(1);
+}
+
+static void display_clear_overlay_lines(int start_index, int end_index)
+{
+    static const uint16 line_y_table[] = {
+        IPS_LINE0, IPS_LINE1, IPS_LINE2, IPS_LINE3, IPS_LINE4, IPS_LINE5,
+        IPS_LINE6, IPS_LINE7, IPS_LINE8, IPS_LINE9, IPS_LINE10, IPS_LINE11,
+        IPS_LINE12, IPS_LINE13, IPS_LINE14, IPS_LINE15, IPS_LINE16, IPS_LINE17,
+        IPS_LINE18, IPS_LINE19, IPS_LINE20, IPS_LINE21, IPS_LINE22, IPS_LINE23
+    };
+    int i;
+
+    if (start_index < 0) {
+        start_index = 0;
+    }
+    if (end_index > 23) {
+        end_index = 23;
+    }
+    if (start_index > end_index) {
+        return;
+    }
+
+    for (i = start_index; i <= end_index; ++i) {
+        ipsPhone_show(IPS_X_LEFT, line_y_table[i], BLACK, " ");
+    }
+}
+
+static const char* display_openmv_ident_label(char id)
+{
+    static const char *object_labels[] = {
+        "米老鼠", "皮卡丘", "海绵宝宝", "喜羊羊",
+        "唐老鸭", "哪吒", "大头儿子", "猪猪侠",
+        "葫芦娃", "灰太狼"
+    };
+    static const char *digit_labels[] = {
+        "数字0", "数字1", "数字2", "数字3", "数字4",
+        "数字5", "数字6", "数字7", "数字8", "数字9"
+    };
+
+    if (id >= 'A' && id <= 'J') {
+        return object_labels[id - 'A'];
+    }
+    if (id >= '0' && id <= '9') {
+        return digit_labels[id - '0'];
+    }
+    if (id == 'N') {
+        return "背景/无";
+    }
+    return "未知";
+}
+
+static const uint8_t ABS_STAT_LOG_ENABLED = 0u;
+
+typedef struct
+{
+    uint32_t sample_count;
+    int age_min;
+    int age_max;
+    int age_sum;
+    int dt_min;
+    int dt_max;
+    int dt_sum;
+    uint32_t interval_count;
+    int frame_adv_min;
+    int frame_adv_max;
+    int frame_adv_sum;
+    int period_est_min;
+    int period_est_max;
+    int period_est_sum;
+    uint32_t first_seq;
+    uint32_t last_seq;
+    uint32_t prev_seq;
+    uint32_t prev_tick_ms;
+    uint32_t seq_stall_count;
+    uint32_t seq_odd_delta_count;
+    uint32_t seq_small_delta_count;
+    uint8_t has_prev_seq;
+} AbsTimingStats;
+
+static void abs_timing_stats_reset(AbsTimingStats *stats)
+{
+    if (stats == RT_NULL) {
+        return;
+    }
+
+    memset(stats, 0, sizeof(*stats));
+    stats->age_min = 0x7fffffff;
+    stats->dt_min = 0x7fffffff;
+    stats->frame_adv_min = 0x7fffffff;
+    stats->period_est_min = 0x7fffffff;
+}
+
+static void abs_timing_stats_update_and_maybe_print(AbsTimingStats *stats,
+                                                    int age_ms,
+                                                    int dt_ms,
+                                                    uint32_t abs_seq,
+                                                    uint32_t snapshot_tick_ms)
+{
+    int age_avg;
+    int dt_avg;
+    int frame_adv_avg = 0;
+    int period_est_avg = 0;
+
+    if (stats == RT_NULL || age_ms < 0 || dt_ms < 0) {
+        return;
+    }
+
+    if (stats->sample_count == 0u) {
+        stats->first_seq = abs_seq;
+    }
+
+    stats->sample_count++;
+    stats->last_seq = abs_seq;
+    stats->age_sum += age_ms;
+    stats->dt_sum += dt_ms;
+
+    if (age_ms < stats->age_min) {
+        stats->age_min = age_ms;
+    }
+    if (age_ms > stats->age_max) {
+        stats->age_max = age_ms;
+    }
+    if (dt_ms < stats->dt_min) {
+        stats->dt_min = dt_ms;
+    }
+    if (dt_ms > stats->dt_max) {
+        stats->dt_max = dt_ms;
+    }
+
+    if (stats->has_prev_seq) {
+        uint32_t seq_delta = abs_seq - stats->prev_seq;
+        uint32_t tick_delta = snapshot_tick_ms - stats->prev_tick_ms;
+
+        if (abs_seq == stats->prev_seq) {
+            stats->seq_stall_count++;
+        } else {
+            if ((seq_delta & 1u) != 0u) {
+                stats->seq_odd_delta_count++;
+            }
+
+            if (seq_delta < 2u) {
+                stats->seq_small_delta_count++;
+            } else {
+                int frame_adv = (int)(seq_delta / 2u);
+                int period_est_ms = (frame_adv > 0) ? (int)(tick_delta / (uint32_t)frame_adv) : 0;
+
+                stats->interval_count++;
+                stats->frame_adv_sum += frame_adv;
+                stats->period_est_sum += period_est_ms;
+
+                if (frame_adv < stats->frame_adv_min) {
+                    stats->frame_adv_min = frame_adv;
+                }
+                if (frame_adv > stats->frame_adv_max) {
+                    stats->frame_adv_max = frame_adv;
+                }
+                if (period_est_ms < stats->period_est_min) {
+                    stats->period_est_min = period_est_ms;
+                }
+                if (period_est_ms > stats->period_est_max) {
+                    stats->period_est_max = period_est_ms;
+                }
+            }
+        }
+    }
+
+    stats->prev_seq = abs_seq;
+    stats->prev_tick_ms = snapshot_tick_ms;
+    stats->has_prev_seq = 1u;
+
+    if (stats->sample_count < 20u) {
+        return;
+    }
+
+    age_avg = stats->age_sum / (int)stats->sample_count;
+    dt_avg = stats->dt_sum / (int)stats->sample_count;
+    if (stats->interval_count > 0u) {
+        frame_adv_avg = stats->frame_adv_sum / (int)stats->interval_count;
+        period_est_avg = stats->period_est_sum / (int)stats->interval_count;
+    }
+
+    rt_kprintf("[ABS STAT] n=%d age=%d/%d/%d dt=%d/%d/%d frame=%d/%d/%d per=%d/%d/%d seq=%d->%d stall=%d odd=%d small=%d\r\n",
+               (int)stats->sample_count,
+               stats->age_min, age_avg, stats->age_max,
+               stats->dt_min, dt_avg, stats->dt_max,
+               (stats->interval_count > 0u) ? stats->frame_adv_min : 0,
+               frame_adv_avg,
+               (stats->interval_count > 0u) ? stats->frame_adv_max : 0,
+               (stats->interval_count > 0u) ? stats->period_est_min : 0,
+               period_est_avg,
+               (stats->interval_count > 0u) ? stats->period_est_max : 0,
+               (int)stats->first_seq, (int)stats->last_seq,
+               (int)stats->seq_stall_count,
+               (int)stats->seq_odd_delta_count,
+               (int)stats->seq_small_delta_count);
+
+    abs_timing_stats_reset(stats);
+}
+	
 void main(void)
 {
   rt_thread_mdelay(300);
   
-  gpio_init(SWITCH1,GPI,1,GPI_PULL_UP);
-  gpio_init(SWITCH2,GPI,1,GPI_PULL_UP);
-  // gpio_init(SWITCH3,GPI,1,GPI_PULL_UP); // 预留给下一代主板
-  // gpio_init(SWITCH4,GPI,1,GPI_PULL_UP); // 预留给下一代主板
+	gpio_init(SWITCH1,GPI,1,GPI_PULL_UP);
+	gpio_init(SWITCH2,GPI,1,GPI_PULL_UP);
+	gpio_init(SWITCH3,GPI,1,GPI_PULL_UP); // 预留给下一代主板
+	gpio_init(SWITCH4,GPI,1,GPI_PULL_UP); // 预留给下一代主板
 
   // 根据拨码开关状态决定是否启用 WiFi 和屏幕
-  wifi_enabled = (gpio_get(SWITCH1) != 0);
+  wifi_enabled = (gpio_get(SWITCH1) != 0);  //打开开关是低电平，关闭是高电平
   display_enabled = (gpio_get(SWITCH2) != 0);
+
+  if (pid_tuning_mode_is_enabled()) {
+    wifi_enabled = false;
+  }
 
   ekf_init(&global_ekf, 0, 0, 0);
   ekf_thread_start(); // 启动 EKF 任务线程
@@ -72,44 +636,75 @@ void main(void)
   Pid_Init();
   pit_init();
   imu963ra_thread();
+  target_board_offset_init(0.0f);  // 目标板安装偏移：0.0=正装, 180.0=反装180°
   pid_timer_thread_example();
   EnableGlobalIRQ(0);
-	rt_thread_mdelay(300);
+  rt_thread_mdelay(300);
 
   #if 0
   sokoban_run_demo();
   #endif
-  serial_uart_init();
+  if (!pid_tuning_mode_is_enabled()) {
+    serial_uart_init();
+  } else {
+    rt_kprintf("[PID_TUNING] exclusive mode enabled. mode=%s wheel=%s display=%d\r\n",
+               pid_tuning_mode_name(),
+               pid_tuning_wheel_name(),
+               display_enabled ? 1 : 0);
+  }
   
   if (display_enabled) {
     display_demo();
   }
 
+    AbsTimingStats abs_timing_stats;
+
+    abs_timing_stats_reset(&abs_timing_stats);
+
     while (1)
     {
+        if (pid_tuning_mode_is_enabled()) {
+            pid_tuning_handle_key_steps();
+            rt_thread_delay(20);
+            continue;
+        }
 
         if(rt_sem_trytake(key1_sem) == RT_EOK)
         {
-            // 切换到物体识别模型
-            openmv_switch_to_object_model();
-            buzzer_try_send(1);
+//			display_overlay_toggle_mode();
+			static int i = 1;
+			if (i%2==0)
+			{
+				openmv_switch_to_object_model();
+				
+			}else
+			{
+				 // 切换到数字识别模型
+				openmv_switch_to_digit_model();
+			}
+			i++;
+			buzzer_try_send(1);
         }
         else if(rt_sem_trytake(key2_sem) == RT_EOK)
         {
-            // 切换到数字识别模型
-            openmv_switch_to_digit_model();
+//           
+			openmv_request_identification();
             buzzer_try_send(1);
+//模型数据集拍摄
+//			uart_putchar(USART_4, 's');
+//			current_angle+=90;
+
         }
         else if(rt_sem_trytake(key3_sem) == RT_EOK)
         {
-            // 单步调试：继续推进到下一个自然断点
+            // 单步调试：继续推进到下一个自然动作断点
             if (visual_debug_is_hold_mode()) {
                 visual_clear_target();
                 rt_kprintf("[MANUAL] KEY3 cleared held visual target before continue.\r\n");
             }
             int ret = semantic_manual_continue();
             if (ret == 0) {
-                rt_kprintf("[MANUAL] KEY3 continue. state=%s solver=%d,%d->%d,%d vis=%s req=%d,%d cam=%d,%d\r\n",
+                rt_kprintf("[MANUAL] KEY3 continue natural step. state=%s solver=%d,%d->%d,%d vis=%s req=%d,%d cam=%d,%d\r\n",
                            semantic_manual_get_state_name(),
                            solver_current_row, solver_current_col,
                            solver_next_target_row, solver_next_target_col,
@@ -132,118 +727,243 @@ void main(void)
         }
         else if(rt_sem_trytake(key4_sem) == RT_EOK)
         {
-            // 单步调试：基于已缓存地图，启动 Phase0 并跑到第一个观测点后停下
-            int ret = semantic_manual_phase0_start();
-            if (ret == 0) {
-                rt_kprintf("[MANUAL] KEY4 phase0 start. state=%s solver=%d,%d->%d,%d vis=%s req=%d,%d cam=%d,%d\r\n",
-                           semantic_manual_get_state_name(),
-                           solver_current_row, solver_current_col,
-                           solver_next_target_row, solver_next_target_col,
-                           visual_debug_get_protocol_name(),
-                           visual_debug_get_target_row(), visual_debug_get_target_col(),
-                           openmv_car_target_row, openmv_car_target_col);
-                rt_kprintf("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
-                           is_pose_observer_enabled(), is_visual_target_tracking_enabled());
-                buzzer_try_send(1);
+            if (semantic_manual_is_waiting_visual_segment()) {
+                if (visual_debug_is_hold_mode()) {
+                    visual_clear_target();
+                    rt_kprintf("[MANUAL] KEY4 cleared held visual target before segment continue.\r\n");
+                }
+                int ret = semantic_manual_continue();
+                if (ret == 0) {
+                    rt_kprintf("[MANUAL] KEY4 continue visual segment. state=%s solver=%d,%d->%d,%d vis=%s req=%d,%d cam=%d,%d\r\n",
+                               semantic_manual_get_state_name(),
+                               solver_current_row, solver_current_col,
+                               solver_next_target_row, solver_next_target_col,
+                               visual_debug_get_protocol_name(),
+                               visual_debug_get_target_row(), visual_debug_get_target_col(),
+                               openmv_car_target_row, openmv_car_target_col);
+                    rt_kprintf("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
+                               is_pose_observer_enabled(), is_visual_target_tracking_enabled());
+                    buzzer_try_send(1);
+                } else {
+                    rt_kprintf("[MANUAL] KEY4 segment continue ignored. ret=%d state=%s vis=%s req=%d,%d cam=%d,%d\r\n",
+                               ret, semantic_manual_get_state_name(),
+                               visual_debug_get_protocol_name(),
+                               visual_debug_get_target_row(), visual_debug_get_target_col(),
+                               openmv_car_target_row, openmv_car_target_col);
+                    rt_kprintf("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
+                               is_pose_observer_enabled(), is_visual_target_tracking_enabled());
+                    buzzer_try_send(2);
+                }
             } else {
-                rt_kprintf("[MANUAL] KEY4 ignored. ret=%d state=%s vis=%s req=%d,%d cam=%d,%d\r\n",
-                           ret, semantic_manual_get_state_name(),
-                           visual_debug_get_protocol_name(),
-                           visual_debug_get_target_row(), visual_debug_get_target_col(),
-                           openmv_car_target_row, openmv_car_target_col);
-                rt_kprintf("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
-                           is_pose_observer_enabled(), is_visual_target_tracking_enabled());
-                buzzer_try_send(2);
+                // 单步调试：基于已缓存地图，启动 Phase0 并跑到第一个观测点后停下
+                fault_monitor_mark(FAULT_BC_KEY4_MAIN, "key4_main");
+                uint32_t key4_now_tick = rt_tick_get();
+                OpenmvAbsDebugSnapshot key4_abs_debug = {0};
+                int key4_abs_ok = openmv_abs_debug_snapshot_read(&key4_abs_debug);
+                rt_kprintf("[KEY4 MAIN] src=phy/manual state=%s abs_rx=%d abs_ok=%d abs_seq=%d car_seq=%d\r\n",
+                           semantic_manual_get_state_name(),
+                           key4_abs_ok ? key4_abs_debug.valid : 0,
+                           key4_abs_ok ? key4_abs_debug.parse_ok : 0,
+                           key4_abs_ok ? (int)key4_abs_debug.seq : 0,
+                           (int)openmv_car_update_seq);
+                int ret = semantic_manual_request_phase0_start_from_source("phy/manual", key4_now_tick);
+                if (ret == 0) {
+                    rt_kprintf("[MANUAL] KEY4 phase0 start. state=%s solver=%d,%d->%d,%d vis=%s req=%d,%d cam=%d,%d\r\n",
+                               semantic_manual_get_state_name(),
+                               solver_current_row, solver_current_col,
+                               solver_next_target_row, solver_next_target_col,
+                               visual_debug_get_protocol_name(),
+                               visual_debug_get_target_row(), visual_debug_get_target_col(),
+                               openmv_car_target_row, openmv_car_target_col);
+                    rt_kprintf("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
+                               is_pose_observer_enabled(), is_visual_target_tracking_enabled());
+                    buzzer_try_send(1);
+                } else {
+                    rt_kprintf("[MANUAL] KEY4 ignored. ret=%d state=%s vis=%s req=%d,%d cam=%d,%d\r\n",
+                               ret, semantic_manual_get_state_name(),
+                               visual_debug_get_protocol_name(),
+                               visual_debug_get_target_row(), visual_debug_get_target_col(),
+                               openmv_car_target_row, openmv_car_target_col);
+                    rt_kprintf("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
+                               is_pose_observer_enabled(), is_visual_target_tracking_enabled());
+                    buzzer_try_send(2);
+                }
             }
         }
         else if(rt_sem_trytake(key5_sem) == RT_EOK)
         {
             // 单步调试第 1 步：
             // 离开发车区 -> 请求视觉端重新寻图 -> 拿到稳定有效地图后停车等待按键4
-					  current_angle_start_flag = 0;
-            SysAnglePID_flag = 0;
-            rt_thread_delay(100);
-            ekf_start_angle_integration(initial_boot_angle * DEGREE_TO_RAD);
-            current_angle_start_flag = 1;
-            SysAnglePID_flag = 1;
-					  set_pose_observer_enabled(1);//启动位姿观测器
-            set_visual_target_tracking_enabled(1);
-            extern void trigger_leave_start_zone(void);
-            semantic_manual_on_wait_map();
-            trigger_leave_start_zone();
-            buzzer_try_send(1);
+			current_angle_start_flag = 0;
+			SysAnglePID_flag = 0;
+			rt_thread_delay(100);
+			ekf_start_angle_integration(imu_heading_default_get_deg() * DEGREE_TO_RAD);
+			current_angle_start_flag = 1;
+			SysAnglePID_flag = 1;
+			set_pose_observer_enabled(1);//启动位姿观测器
+			set_visual_target_tracking_enabled(1);
+			extern void trigger_leave_start_zone(void);
+			semantic_manual_on_wait_map();
+			trigger_leave_start_zone();
+			buzzer_try_send(1);
         }
 
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE5, YELLOW, "角度:%.2f", current_angle);
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE4, YELLOW, "角速度:%.2f", gyro_z_dps);
-
-        // --- 视觉校准微调相关显示 ---
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE6, GREEN, "=== CALIB INFO ===");
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE7, YELLOW, "dr:%.2f dc:%.2f", openmv_car_dr, openmv_car_dc);
-        
-        float err_y = openmv_car_dr * GRID_Y_UNIT;
-        float err_x = openmv_car_dc * GRID_X_UNIT;
-        rt_base_t paw_diag_level = rt_hw_interrupt_disable();
-        uint8_t paw_raw_motion_snapshot = paw_raw_motion;
-        uint8_t paw_raw_observation_snapshot = paw_raw_observation;
-        int16_t paw_raw_dx_snapshot = paw_raw_dx;
-        int16_t paw_raw_dy_snapshot = paw_raw_dy;
-        uint32_t paw_raw_tick_snapshot = paw_raw_tick_ms;
-        uint32_t paw_raw_seq_snapshot = paw_raw_seq;
-        int16_t paw_dx_snapshot = paw_dx;
-        int16_t paw_dy_snapshot = paw_dy;
-        uint32_t paw_publish_tick_snapshot = paw_publish_tick_ms;
-        uint32_t paw_publish_seq_snapshot = paw_publish_seq;
-        rt_hw_interrupt_enable(paw_diag_level);
         uint32_t now_tick = rt_tick_get();
-        int paw_motion_valid = ((paw_raw_motion_snapshot & 0x80u) != 0u) ? 1 : 0;
-        int paw_raw_age_ms = (int)(now_tick - paw_raw_tick_snapshot);
-        int paw_publish_age_ms = (int)(now_tick - paw_publish_tick_snapshot);
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE8, YELLOW, "Err_X:%.1f Y:%.1f", err_x, err_y);
+        OpenmvAbsDebugSnapshot abs_debug = {0};
+        int abs_debug_age_ms = -1;
+        int total_visual_delay_ms = -1;
+        int pose_row_g0 = -1;
+        int pose_col_g0 = -1;
+        int abs_car_row_g0 = -1;
+        int abs_car_col_g0 = -1;
+        char pose_g1[16] = {0};
+        char abs_g1[16] = {0};
+        char req_g1[16] = {0};
+        char cam_g1[16] = {0};
+        char hint_text[128] = {0};
+        char hint_line[128] = {0};
+        char vis_banner[96] = {0};
+        char ident_line[64] = {0};
+        char move_text[32] = {0};
+        char manual_state[32] = {0};
+        char vis_text[24] = {0};
+        VisualGuideSegmentStatus vis_status = {0};
+        OpenmvIdentificationSnapshot ident_snapshot = {0};
+        int ident_age_ms = -1;
 
-        float v_x_g = err_x * CALIB_POS_KP;
-        float v_y_g = err_y * CALIB_POS_KP;
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE9, YELLOW, "VxG:%.2f VyG:%.2f", v_x_g, v_y_g);
+        if (openmv_abs_debug_snapshot_read(&abs_debug)) {
+            abs_debug_age_ms = (int)(now_tick - abs_debug.tick_ms);
+            if (ABS_STAT_LOG_ENABLED && abs_debug.valid && abs_debug.parse_ok) {
+                abs_timing_stats_update_and_maybe_print(&abs_timing_stats,
+                                                        abs_debug_age_ms,
+                                                        abs_debug.dt_ms,
+                                                        abs_debug.seq,
+                                                        abs_debug.tick_ms);
+            } else if (!ABS_STAT_LOG_ENABLED) {
+                abs_timing_stats_reset(&abs_timing_stats);
+            }
+        }
+        if (abs_debug_age_ms >= 0 && abs_debug.dt_ms >= 0) {
+            total_visual_delay_ms = abs_debug_age_ms + abs_debug.dt_ms;
+        }
 
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE10, YELLOW, "Real:%d,%d", openmv_car_row, openmv_car_col);
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE11, GREEN, "Pos X:%.1f Y:%.1f", current_position.x, current_position.y);
-        
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE12, YELLOW, "MAN:%s\nO:%d V:%d H:%d",
-                      semantic_manual_get_state_name(),
-                      is_pose_observer_enabled(),
-                      is_visual_target_tracking_enabled(),
-                      visual_debug_is_hold_mode());
-											//IPS_LINE12的显示中有\n说明也占用了IPS_LINE13的这一行
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE17, YELLOW, "MOVE:%s",
-                      move_result_name(move_debug_get_last_result()));
-//        ipsPhone_show(IPS_X_LEFT, IPS_LINE18,
-//                      paw3395_init_ok ? GREEN : RED,
-//                      "PAW:%s",
-//                      paw3395_init_ok ? "OK" : "FAIL");
-//				// Optical Flow minimal diagnostic:
-//        // RAW = current burst snapshot. PUB = current non-zero publish policy output.
-//        ipsPhone_show(IPS_X_LEFT, IPS_LINE19, CYAN, "RAW r:%d M:%d O:%d",
-//                      (int)paw_raw_motion_snapshot, paw_motion_valid,
-//                      (int)paw_raw_observation_snapshot);
-//        ipsPhone_show(IPS_X_LEFT, IPS_LINE20, CYAN, "d:%d,%d ra:%d\nP:%d/%d \npd:%d,%d pa:%d",
-//                      paw_raw_dx_snapshot, paw_raw_dy_snapshot, paw_raw_age_ms,
-//                      (int)paw_publish_seq_snapshot, (int)paw_raw_seq_snapshot,
-//                      paw_dx_snapshot, paw_dy_snapshot, paw_publish_age_ms);
-											
-											
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE14, YELLOW, "SOL:%d,%d>%d,%d %c",
-                      solver_current_row, solver_current_col,
-                      solver_next_target_row, solver_next_target_col, solver_next_dir);
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE15, CYAN, "VIS:%s R:%d,%d C:%d,%d",
-                      visual_debug_get_protocol_name(),
-                      visual_debug_get_target_row(), visual_debug_get_target_col(),
-                      openmv_car_target_row, openmv_car_target_col);
-        // RX: 最近收到的视觉帧序号；AP: 最近被观测器实际应用的视觉帧序号；DT: 最近视觉帧自成像后的原始帧龄(ms)。
-        // ipsPhone_show 使用的 mini_vsnprintf 不支持 %lu，这里统一转成 int 并用 %d 输出。
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE16, CYAN, "RX:%d AP:%d DT:%d",
-                      (int)openmv_car_update_seq,
-                      (int)visual_debug_get_last_applied_seq(),
-                      openmv_frame_dt_ms);
+        if (openmv_car_update_seq > 0u) {
+            pose_row_g0 = openmv_car_row;
+            pose_col_g0 = openmv_car_col;
+        }
+        if (abs_debug.valid && abs_debug.parse_ok) {
+            abs_car_row_g0 = abs_debug.car_row;
+            abs_car_col_g0 = abs_debug.car_col;
+        }
+
+        display_format_grid_pair_g1_from_g0(pose_g1, sizeof(pose_g1), pose_row_g0, pose_col_g0);
+        display_format_grid_pair_g1_from_g0(abs_g1, sizeof(abs_g1), abs_car_row_g0, abs_car_col_g0);
+        display_format_grid_pair_g1_from_g0(req_g1, sizeof(req_g1),
+                                            visual_debug_get_target_row(), visual_debug_get_target_col());
+        display_format_grid_pair_g1_from_g0(cam_g1, sizeof(cam_g1),
+                                            openmv_car_target_row, openmv_car_target_col);
+        if (openmv_identification_snapshot_read(&ident_snapshot)) {
+            ident_age_ms = (int)(now_tick - ident_snapshot.tick_ms);
+            rt_snprintf(ident_line, sizeof(ident_line), "识别:%c(%s) %dms",
+                        ident_snapshot.id,
+                        display_openmv_ident_label(ident_snapshot.id),
+                        ident_age_ms);
+        }
+        visual_guide_debug_get_status(&vis_status);
+        display_build_manual_hint(hint_text, sizeof(hint_text), &abs_debug);
+        display_compact_single_line(hint_line, sizeof(hint_line), hint_text);
+        display_compact_single_line(move_text, sizeof(move_text), move_result_name(move_debug_get_last_result()));
+        display_compact_single_line(manual_state, sizeof(manual_state), semantic_manual_get_state_name());
+
+        if (vis_status.can_continue &&
+            !vis_status.valid &&
+            vis_status.review_state == VISUAL_GUIDE_REVIEW_WAIT_NEW_FRAME) {
+            rt_snprintf(vis_banner, sizeof(vis_banner),
+                        "稳检无新ABS 已放行 %d->%d Q%u>%u",
+                        (int)vis_status.completed_segments,
+                        (int)vis_status.next_segment_index,
+                        (unsigned int)vis_status.ref_seq,
+                        (unsigned int)vis_status.last_seq);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "%s", vis_banner);
+        } else {
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE1, BLACK, " ");
+        }
+
+        if (vis_status.no_new_abs_relax_total > 0u) {
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE2,
+                          vis_status.no_new_abs_relax_streak > 0u ? YELLOW : CYAN,
+                          "放行计数 总:%u 连:%u",
+                          (unsigned int)vis_status.no_new_abs_relax_total,
+                          (unsigned int)vis_status.no_new_abs_relax_streak);
+        } else {
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE2, BLACK, " ");
+        }
+
+        if (ident_age_ms >= 0) {
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE23,
+                          ident_age_ms <= 1000 ? CYAN : YELLOW,
+                          "%s", ident_line);
+        } else {
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE23, BLACK, " ");
+        }
+
+        if (g_display_overlay_mode == DISPLAY_MODE_RACE) {
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE4, YELLOW, "模式:比赛 运动:%s",
+                          move_text);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE5, YELLOW, "位姿:%s 角:%.1f",
+                          pose_g1, current_angle);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE6, GREEN, "视觉:%s 浮:%.2f,%.2f",
+                          abs_g1, abs_debug.abs_row, abs_debug.abs_col);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE7, YELLOW, "目标:%d,%d->%d,%d %c",
+                          solver_current_row, solver_current_col,
+                          solver_next_target_row, solver_next_target_col, solver_next_dir);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE8, CYAN, "协议:%s 请求:%s",
+                          vis_text, req_g1);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE9, YELLOW, "时延:%dms RX:%d AP:%d",
+                          total_visual_delay_ms,
+                          (int)openmv_car_update_seq,
+                          (int)visual_debug_get_last_applied_seq());
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE10, GREEN, "车体cm:%.1f,%.1f",
+                          current_position.x, current_position.y);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE11, GREEN, "视觉cm:%.1f,%.1f",
+                          abs_debug.abs_col * GRID_X_UNIT, abs_debug.abs_row * GRID_Y_UNIT);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE12, CYAN, "提示:%s",
+                          hint_line);
+            display_clear_overlay_lines(13, 15);
+            display_clear_overlay_lines(18, 18);
+        } else {
+//            ipsPhone_show(IPS_X_LEFT, IPS_LINE4, YELLOW, "模式:诊断 ABS:%d/%d F:%d C:%.2f",
+//                          abs_debug.valid, abs_debug.parse_ok, abs_debug.parse_fail_count, abs_debug.conf);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE5, GREEN, "ABS:%s 浮:%.2f,%.2f",
+                          abs_g1, abs_debug.abs_row, abs_debug.abs_col);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE6, YELLOW, "位姿:%s 角:%.1f",
+                          pose_g1, current_angle);
+//            ipsPhone_show(IPS_X_LEFT, IPS_LINE7, YELLOW, "时延:%d=%d+%d AQ:%d",
+//                          total_visual_delay_ms, abs_debug_age_ms, abs_debug.dt_ms, (int)abs_debug.seq);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE8, YELLOW, "解算:%d,%d->%d,%d %c",
+                          solver_current_row, solver_current_col,
+                          solver_next_target_row, solver_next_target_col, solver_next_dir);
+//            ipsPhone_show(IPS_X_LEFT, IPS_LINE9, CYAN, "视觉:%s RX:%d AP:%d",
+//                          vis_text,
+//                          (int)openmv_car_update_seq,
+//                          (int)visual_debug_get_last_applied_seq());
+//            ipsPhone_show(IPS_X_LEFT, IPS_LINE10, CYAN, "请求:%s 相机:%s",
+//                          req_g1, cam_g1);
+//            ipsPhone_show(IPS_X_LEFT, IPS_LINE11, YELLOW, "运动:%s",
+//                          move_text);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE12, GREEN, "车体cm:%.1f,%.1f",
+                          current_position.x, current_position.y);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE13, GREEN, "视觉cm:%.1f,%.1f",
+                          abs_debug.abs_col * GRID_X_UNIT, abs_debug.abs_row * GRID_Y_UNIT);
+//            ipsPhone_show(IPS_X_LEFT, IPS_LINE14, YELLOW, "手动:%s O%dV%dH%d",
+//                          manual_state,
+//                          is_pose_observer_enabled(),
+//                          is_visual_target_tracking_enabled(),
+//                          visual_debug_is_hold_mode());
+//            ipsPhone_show(IPS_X_LEFT, IPS_LINE15, CYAN, "提示:%s",
+//                          hint_line);
+            display_clear_overlay_lines(18, 18);
+        }
 
 				rt_thread_delay(100);
 		}

@@ -10,9 +10,9 @@ extern "C" {
 
 // --- Grid Motion ---
 
-#define POS_KP      (-0.1f)  // 位置环比例增益（加入前馈后已减小）
-#define POS_KD      (-0.01f)     // 位置环微分增益（速度曲线由前馈处理）
-#define POS_TOLERANCE (0.707f)  // 到位容差：0.707 cm，约合半格对角线
+#define POS_KP      (-0.15f)   // 将位置误差(cm)映射为平移速度修正的比例增益
+#define POS_KD      (-0.01f)  // 将误差变化率映射为平移速度修正的微分增益
+#define POS_TOLERANCE (0.707f)  // 到位容差(cm)：约合半格对角线
 
 // 移动退出策略模式：
 // 1. SAFE_CLASSIC：保留传统总超时 + 卡死保护，不启用视觉锁定失败。
@@ -47,26 +47,23 @@ extern "C" {
 #define MOVE_VISUAL_LOCK_MIN_POS_DELTA_CM   (0.5f)   // 最小位置变化：0.5 cm
 #define MOVE_VISUAL_LOCK_MIN_ERROR_CM       (3.0f)   // 视觉误差门限：3 cm
 
-// 前馈制动减速度
-#define FF_DECEL    (0.0f)     // m/s^2, feedforward deceleration for v=sqrt(2*a*d)
-
 // 视觉校准微调专用 P 增益
 #define CALIB_POS_KP (0.01f)
 
 // 无逐帧 DT 时使用的默认总视觉延迟估计 (ms)。
 // 用于位姿观测器历史队列回查的兜底值。
-#define VISUAL_DELAY_MS  (200)
+#define VISUAL_DELAY_MS  (50)
 // 视觉端发来的 DT 仅表示这帧测量在发送时的原始帧龄，MCU 侧再叠加固定残余链路延迟。
-#define VISUAL_DELAY_BIAS_MS_DEFAULT  (150)
+#define VISUAL_DELAY_BIAS_MS_DEFAULT  (20)
 #define VISUAL_DELAY_MIN_MS           (20)
-#define VISUAL_DELAY_MAX_MS           (400)
+#define VISUAL_DELAY_MAX_MS           (100)
 // 视觉连续偏差预处理：先做目标一致性/帧龄/跳变门控，再做轻量 EMA。
 // 这里故意保持低延迟，主目标是给位姿观测器喂“低偏置、低抖动”的测量，
 // 而不是把视觉链路做成重滤波器。
 #define VISUAL_VEC_FILTER_ENABLED      (1)   // 视觉向量滤波开关：1=启用，0=禁用
 #define VISUAL_CHECK_PROTOCOL_ENABLED  (0)   // 视觉协议检查开关：1=启用，0=禁用
 #define VISUAL_VEC_FILTER_ALPHA        (0.40f) // EMA滤波系数，越小越平滑但延迟越大
-#define VISUAL_VEC_RAW_DT_MAX_MS       (250)   // 允许的最大原始帧龄，超时报错
+#define VISUAL_VEC_RAW_DT_MAX_MS       (50)   // 允许的最大原始帧龄，超时报错
 #define VISUAL_VEC_JUMP_REJECT_GRID    (1.50f) // 跳变门限：超过1.5格即拒绝该帧
 #define VISUAL_TRACK_MEAS_CONFIDENCE   (0.70f) // 目标相关视觉观测默认置信度
 #define VISUAL_GLOBAL_MEAS_CONFIDENCE  (0.95f) // 全局网格视觉观测默认置信度
@@ -77,16 +74,46 @@ extern "C" {
 #define VISUAL_MEAS_MIN_CONFIDENCE     (0.05f)
 #define VISUAL_MEAS_MAX_CONFIDENCE     (1.00f)
 
+// --- 视觉引导段式闭环参数 ---
+// 外层用 abs_row/abs_col 视觉锚定 + 到位判定；内层用纯编码器 PD 闭环。
+#define VISUAL_GRID_ARRIVAL_THRESHOLD   (0.35f)  // 到位阈值(格)：abs 与目标网格差 < 此值视为到达
+#define VISUAL_GUIDE_MAX_ITERATIONS     (5)      // 最大视觉引导段数
+#define VISUAL_GUIDE_SEGMENT_TIMEOUT_MS (3000u)  // 单段内层闭环超时(ms)
+#define VISUAL_GUIDE_TOTAL_TIMEOUT_MS   (15000u) // 外层总超时(ms)
+#define ABS_FRESHNESS_MAX_MS            (5000u)   // abs 快照最大允许年龄(ms)
+#define VIS_GUIDE_SEGMENTS_PER_ACTION   (2)      // 单次高层动作内，视觉引导最多允许执行的段数
+#define VIS_GUIDE_CONTINUE_MAX_ERROR_GRID (0.95f) // 允许续跑下一段的最大剩余网格误差(每轴)
+#define VIS_GUIDE_SEGMENT_SCALE_1       (1.05f)  // 第1段：近满比例吃掉当前网格误差
+#define VIS_GUIDE_SEGMENT_SCALE_2       (0.65f)  // 第2段：默认吃掉一半剩余网格误差
+#define VIS_GUIDE_SEGMENT_SCALE_3       (0.5f)  // 第3段及兜底默认沿用最后一个显式配置
+#define VIS_GUIDE_POSTCHECK_WAIT_NEW_FRAME_MS (2000u) // 段结束后等待新 ABS 帧的最长时长
+#define VIS_GUIDE_POSTCHECK_STABLE_WINDOW_MS  (420u) // 停稳复检窗口时长
+#define VIS_GUIDE_POSTCHECK_REQUIRED_HITS     (2u)   // 判定“到位”所需的连续命中帧数
+#define VIS_GUIDE_POSTCHECK_MAX_SAMPLES       (8u)   // 稳定窗口内最多采样的新帧数
+#define VIS_GUIDE_POSTCHECK_JUMP_MAX_GRID     (2.50f) // 仅用于拦截明显离群样本的单轴大跳变
+#define VIS_GUIDE_POSTCHECK_CLUSTER_MAX_GRID  (1.0f) // 连续接受样本之间单轴允许的最大离散
+#define VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID (0.90f) // ABS 样本与当前 observer 投影单轴允许的最大偏差
+
+// --- 目标板安装朝向偏移（运行时） ---
+// 目标板相对小车正前方的安装偏移角度（度）
+// 0.0 = 目标板正装，180.0 = 目标板反装180°
+// 仅影响 IMU 初始航向，不影响底盘运动学
+extern float g_target_board_offset_deg;
+
+// 设置目标板安装偏移并更新 IMU 初始航向。
+// 必须在 IMU 初始化后、电机使能前调用一次。
+void target_board_offset_init(float offset_deg);
+
 // --- Constants ---
-#define WHEEL_RADIUS        (0.10316f) // 校准值：原始0.0315f * (65.5/20)
-#define Lx                  (0.0900f) // 18cm / 2 = 9cm
-#define Ly                  (0.1000f) // 20cm / 2 = 10cm
-#define GRID_X_UNIT         (20.0f)   // 20cm per grid
-#define GRID_Y_UNIT         (20.0f)   // 20cm per grid
+#define WHEEL_RADIUS        (0.10316f) // 运动学与轮速内环使用的轮半径(m)
+#define Lx                  (0.0900f)  // 车体几何参数(m)：纵向半轴
+#define Ly                  (0.1000f)  // 车体几何参数(m)：横向半轴
+#define GRID_X_UNIT         (20.0f)    // 地图 X 方向单格尺寸(cm)
+#define GRID_Y_UNIT         (20.0f)    // 地图 Y 方向单格尺寸(cm)
 
 // 运动补偿系数（基于实验数据）
-#define FORWARD_CORRECTION  (1.0875f+0.02) // 纵向校准：实际45.5 / 理论40  越小越远
-#define LATERAL_CORRECTION  (1.0563f+0.05) // 横向校准：实际84.5 / 理论80
+#define FORWARD_CORRECTION  (320.0f/267.0f) // 纵向校准：
+#define LATERAL_CORRECTION  (320.0f/275.0f) // 横向校准：实际320cm / 理论275cm
 
 // --- 位姿观测器总开关使用说明 ---
 // 1. 统一开关入口: set_pose_observer_enabled(0/1)。
@@ -95,10 +122,24 @@ extern "C" {
 // 4. 新代码若要读取“当前生效位姿”，优先使用 motion_pose_get()/motion_pose_project_grid()。
 // 5. verify_position_with_openmv() 和 calibrate_position_with_openart() 也受该开关约束。
 
+// Control Loop Timing
+#define CONTROL_LOOP_DT        (0.005f) // 5ms 轮速内环节拍(s)
+#define ANGLE_LOOP_DT          (0.020f) // 20ms 姿态环与里程积分节拍(s)
+#define MOVE_OUTER_LOOP_DT_MS  (20u)    // move_to_position_internal() 线程节拍(ms)
+#define MOVE_OUTER_LOOP_DT_S   (0.020f) // move_to_position_internal() 线程节拍(s)
+
 // Acceleration Limits
-#define MAX_ACC_LINEAR      (5.0f)    // m/s^2 (Increased for faster response)
-#define MAX_ACC_ANGULAR     (8.0f)    // rad/s^2
-#define CONTROL_LOOP_DT     (0.005f)  // 5ms Control Loop
+// joystick_vel/manual_vel/last_body_v* 为底盘速度命令，按下游运动学使用 m/s / rad/s 解释。
+// 这里限制的是 5ms update_motion_ramp() 里“命令变化率”的上限，属于底层执行器保护/平滑层，
+// 不等于外层 move_to_position() 使用的 MotionProfileConfig.a_acc / a_dec。
+// 两层关系应满足：
+// 1. MotionProfileConfig 决定“这段路理论上希望怎样加减速”；
+// 2. MAX_ACC_* 决定“底盘每个控制周期最多允许把命令改多快”。
+// 因此 MAX_ACC_LINEAR 若大于外层 a_acc，通常不会成为瓶颈；若小于外层 a_acc，
+// 实际起步会比规划更肉，表现为“规划想冲，但底盘命令被慢慢放出来”。
+// current_position 与 observer_pose 坐标链路保持 cm；二者通过位置增益做量纲映射。
+#define MAX_ACC_LINEAR      (15.0f)  // 底层线速度命令斜坡上限(m/s^2)，作用于所有来源的 vx/vy 命令
+#define MAX_ACC_ANGULAR     (8.0f)  // 底层角速度命令斜坡上限(rad/s^2)，作用于所有来源的 omega 命令
 
 // Gearbox and Encoder Parameters
 #define ENCODER_LINES       (1024.0f)
@@ -190,8 +231,77 @@ typedef enum {
     MOVE_RESULT_TIMEOUT,
     MOVE_RESULT_STUCK,
     MOVE_RESULT_ABORTED,
-    MOVE_RESULT_INVALID_TARGET
+    MOVE_RESULT_CANCELED,
+    MOVE_RESULT_INVALID_TARGET,
+    MOVE_RESULT_VISUAL_GUIDE_TIMEOUT,
+    MOVE_RESULT_VISUAL_SEGMENT_LIMIT,
+    MOVE_RESULT_VISUAL_SEGMENT_STALE_ABS,
+    MOVE_RESULT_VISUAL_SEGMENT_DENIED,
+    MOVE_RESULT_VISUAL_SEGMENT_FORCED_PASS
 } MoveResult;
+
+typedef struct {
+    float v_max;                  // 巡航速度上限(m/s)
+    float a_acc;                  // 起步加速度上限(m/s^2)
+    float a_dec;                  // 末端减速度上限(m/s^2)
+    float arrive_speed;           // 判定“低速到位”的速度阈值(m/s)
+    float min_profile_distance;   // 启用完整梯形约束的最小段长(cm)
+} MotionProfileConfig;
+
+typedef struct {
+    float start_x_cm;
+    float start_y_cm;
+    float total_dist_cm;
+    float remain_dist_cm;
+    float profile_speed_limit;
+    uint8_t valid;
+} MotionProfileState;
+
+typedef struct {
+    float total_dist_cm;
+    float remain_dist_cm;
+    float profile_speed_limit;
+    float cmd_speed_mag;
+    float pose_speed_mag;
+    uint8_t valid;
+} MotionProfileDebugSnapshot;
+
+typedef enum {
+    VISUAL_GUIDE_REVIEW_IDLE = 0,
+    VISUAL_GUIDE_REVIEW_WAIT_NEW_FRAME,
+    VISUAL_GUIDE_REVIEW_STABLE_WINDOW,
+    VISUAL_GUIDE_REVIEW_CAN_CONTINUE,
+    VISUAL_GUIDE_REVIEW_STALE_ABS,
+    VISUAL_GUIDE_REVIEW_DENIED,
+    VISUAL_GUIDE_REVIEW_REACHED
+} VisualGuideReviewState;
+
+typedef struct {
+    float remain_row_grid;
+    float remain_col_grid;
+    float sample_abs_row;
+    float sample_abs_col;
+    uint8_t valid;
+    uint8_t can_continue;
+    uint8_t completed_segments;
+    uint8_t next_segment_index;
+    uint8_t review_state;
+    uint8_t hit_samples;
+    uint8_t total_samples;
+    int target_row_1based;
+    int target_col_1based;
+    float target_row_grid;
+    float target_col_grid;
+    uint32_t ref_seq;
+    uint32_t last_seq;
+    uint16_t no_new_abs_relax_total;
+    uint16_t no_new_abs_relax_streak;
+} VisualGuideSegmentStatus;
+
+typedef struct {
+    char next_dir;
+    uint8_t allow_corner_keep_speed;
+} MoveSegmentPreview;
 
 // 位姿观测器总开关:
 // ENABLED  = 控制/投影/视觉修正走观测器主通道；
@@ -205,6 +315,11 @@ typedef enum {
     VISUAL_TARGET_TRACKING_DISABLED = 0,
     VISUAL_TARGET_TRACKING_ENABLED = 1
 } VisualTargetTrackingSwitchState;
+
+typedef enum {
+    MOVE_TARGET_VISUAL_AB_DISABLED = 0,
+    MOVE_TARGET_VISUAL_AB_ENABLED = 1
+} MoveTargetVisualABSwitchState;
 
 extern MotionMode current_motion_mode;
 extern float pure_pursuit_lookahead;
@@ -225,6 +340,7 @@ extern uint8_t position_integration_enabled;
 // 当前总开关状态，建议通过 set_pose_observer_enabled()/is_pose_observer_enabled() 访问。
 extern PoseObserverSwitchState g_pose_observer_switch_state;
 extern VisualTargetTrackingSwitchState g_visual_target_tracking_switch_state;
+extern MoveTargetVisualABSwitchState g_move_target_visual_ab_switch_state;
 extern ObserverPose observer_pose;
 
 // Angle PID Variables
@@ -238,6 +354,8 @@ extern float AngleSetpoint;
 // Mecanum State
 extern float mecanum_wheel_speed_rpm[4];
 extern float last_body_vx, last_body_vy, last_body_omega;
+extern const MotionProfileConfig g_profile_normal_move;
+extern const MotionProfileConfig g_profile_long_push;
 
 // --- Core Motion Functions ---
 void update_position(float speed_fl, float speed_fr, float speed_rl, float speed_rr, float dt);
@@ -259,6 +377,9 @@ void move_stop(void); // Stops manual movement only
 
 // Joystick Control Functions (Update Joystick Component)
 void move_omnidirectional(float angle_deg, float speed, float omega, uint32_t duration_ms);
+void motion_cancel_request(void);
+void motion_cancel_clear(void);
+int motion_cancel_is_requested(void);
 
 // --- Grid Motion ---
 MoveResult move_to_position(float target_x, float target_y);
@@ -266,11 +387,22 @@ MoveResult move_to_position(float target_x, float target_y);
 // 目前优先给 NOMAP 发车/离开发车区这类动作使用。
 MoveResult move_to_position_continuous(float target_x, float target_y);
 MoveResult move_to_grid(int row, int col);
+// 视觉引导段式闭环：外层读 abs 视觉锚定 + 到位判定，内层纯编码器 PD。
+// target_row_1based / target_col_1based 为 1-based 网格坐标（与 solver_next_target 同坐标系）。
+MoveResult move_to_grid_visual_guided(int target_row_1based, int target_col_1based);
+// 浮点网格版视觉引导：用于返航等需要直接对偏移后终点闭环的场景。
+MoveResult move_to_grid_visual_guided_float(float target_row_1based, float target_col_1based);
 MoveResult move_by_string(const char* cmd_str);
 void move_pure_pursuit(PathPoint* path, int num_points);
 void set_current_position_from_grid(int row, int col);
+void set_current_position_from_abs_grid(float row_1based, float col_1based);
 int verify_position_with_openmv(int target_row, int target_col);
 void calibrate_position_with_openart(int target_row, int target_col);
+void motion_profile_debug_get(MotionProfileDebugSnapshot *snapshot);
+void visual_guide_debug_get_status(VisualGuideSegmentStatus *status);
+void visual_guide_debug_clear_status(void);
+void move_set_segment_preview(const MoveSegmentPreview *preview);
+void move_clear_segment_preview(void);
 const char* move_result_name(MoveResult result);
 MoveResult move_debug_get_last_result(void);
 
@@ -298,6 +430,8 @@ int build_vision_measurement_from_abs(VisionPoseMeasurement *meas, float abs_row
 int build_vision_measurement_from_vec(VisionPoseMeasurement *meas, float err_row, float err_col, int target_row, int target_col, uint32_t now_tick_ms);
 void set_visual_target_tracking_enabled(uint8_t enable);
 uint8_t is_visual_target_tracking_enabled(void);
+void set_move_target_visual_ab_enabled(uint8_t enable);
+uint8_t is_move_target_visual_ab_enabled(void);
 int visual_track_target_start(int target_row, int target_col);
 void visual_clear_target(void);
 int visual_check_target_once(int target_row, int target_col);

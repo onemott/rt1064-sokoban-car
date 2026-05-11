@@ -1,8 +1,8 @@
 #ifndef _WIFI_SPI_h_
 #define _WIFI_SPI_h_
 #include "common.h"
-#define WIFI_SSID         "KINDA"      //Amireux yu226711
-#define WIFI_PASSWORD     "mimashikinda"  // zvzremote 
+#define WIFI_SSID         "KINDA"      //KINDA LNX0495 ZVVZ
+#define WIFI_PASSWORD     "mimashikinda"  //  liunaixuan mimashizvvz
 
 // Color Definitions (RGB565)
 #define RED         0xF800    // 红色
@@ -47,6 +47,8 @@
 #define IPS_LINE19       (IPS_Y_OFFSET + 19 * IPS_LINE_H)
 #define IPS_LINE20       (IPS_Y_OFFSET + 20 * IPS_LINE_H)
 #define IPS_LINE21       (IPS_Y_OFFSET + 21 * IPS_LINE_H)
+#define IPS_LINE22       (IPS_Y_OFFSET + 22 * IPS_LINE_H)
+#define IPS_LINE23       (IPS_Y_OFFSET + 23 * IPS_LINE_H)
 
 // X Coordinates (Columns)
 #define IPS_X_LEFT      100      // 左侧对齐

@@ -1,11 +1,11 @@
 #ifndef _menu_h_
 #define _menu_h_
 #include "common.h"
-#define NUM_PARAMS 12
+#define NUM_PARAMS 24
 #define CONFIG_MAGIC_OFFSET 0
 #define CONFIG_PAGE_INDEX_OFFSET 1
 #define CONFIG_PARAMS_OFFSET 2
-#define CONFIG_CHECKSUM_OFFSET (2 + 5 * 5) // 5 params * (name[16] + 4 floats) / 4 bytes per element
+#define CONFIG_CHECKSUM_OFFSET (2 + NUM_PARAMS * 8)
 
 typedef enum {
     MAIN_MENU,
@@ -30,7 +30,7 @@ typedef struct {
 typedef struct {
     uint32_t magic; // 4 bytes
     int page_index; // 4 bytes
-    param_t params[NUM_PARAMS]; // 5 * (16 + 4*4) = 160 bytes
+    param_t params[NUM_PARAMS];
     uint8_t checksum; // 1 byte
 } app_config_t;
 #pragma pack(pop)

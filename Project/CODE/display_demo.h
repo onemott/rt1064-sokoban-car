@@ -1,7 +1,8 @@
 #ifndef _DISPLAY_DEMO_H_
 #define _DISPLAY_DEMO_H_
 #include "common.h"
-void display_demo(void) ;
+void display_demo(void);
+void display_page_switch(int page);
 extern int8 display_image_flag,display_image_tip;
 extern int current_page;
 void page_display_model_results(void);

@@ -30,6 +30,14 @@ import tf, gc
 from machine import UART
 from pyb import LED
 
+try:
+    SCRIPT_NAME = __file__.replace("\\", "/").split("/")[-1]
+except:
+    SCRIPT_NAME = ""
+
+IS_RELEASE_MODE = (SCRIPT_NAME == "main.py")
+ENABLE_DEBUG_LOG = not IS_RELEASE_MODE
+
 
 # ==================== 模型配置 ====================
 # 每个模型的独立配置，切换时自动套用
@@ -50,7 +58,7 @@ MODEL_A_LABELS  = [
     "grey_wolf",
 ]
 MODEL_A_THRESH  = 0.90
-MODEL_A_FRAMESIZE = sensor.QQVGA   # 160×120
+MODEL_A_FRAMESIZE = sensor.QVGA   # 160×120
 
 # ----- 模型 B：数字识别 -----
 # ⚠️ 以下参数请根据你的数字模型实际情况修改！
@@ -71,8 +79,10 @@ MODEL_B_THRESH  = 0.80              # 数字识别阈值可适当降低
 MODEL_B_FRAMESIZE = sensor.QQVGA     # 如果模型输入尺寸不同，请修改
 
 # ----- 通用配置 -----
-PRINT_TOPK  = 3      # 每帧打印 Top-K 候选
-PRINT_EVERY = 0     # 每 N 帧打印一次（0 = 每帧都打）
+ENABLE_RESULT_CACHE = False   # True=启用连续一致缓存，False=每帧直接输出当前识别结果
+RESULT_CACHE_HISTORY_LEN = 3 # 连续多少帧一致后才锁存结果
+PRINT_TOPK  = 3              # 每帧打印 Top-K 候选
+PRINT_EVERY = 0              # 每 N 帧打印一次（0 = 每帧都打）
 
 # ==================== LED ====================
 red   = LED(1)
@@ -111,13 +121,18 @@ switch_cmd_count = 0
 
 # 新增：连续一致性校验与交互状态
 history_labels = []
-history_len = 3
+history_len = RESULT_CACHE_HISTORY_LEN
 cached_result = None
 wait_for_ack = False
 need_to_send_result = False
 last_sent_time = 0
 
 # ==================== 工具函数 ====================
+
+def debug_log(*args):
+    if not ENABLE_DEBUG_LOG:
+        return
+    print(*args)
 
 def calc_crc8(data_str):
     """计算字符串的 CRC8 校验值 (多项式 x^8 + x^2 + x + 1, 即 0x07)"""
@@ -139,7 +154,7 @@ def reset_recognition_state():
     cached_result = None
     wait_for_ack = False
     need_to_send_result = False
-    print("[State] Reset recognition and comm state.")
+    debug_log("[State] Reset recognition and comm state.")
 
 def load_model(model_id):
     """
@@ -172,22 +187,22 @@ def load_model(model_id):
         del net
         net = None
         gc.collect()
-        print("[Switch] Old model unloaded, GC done.")
+        debug_log("[Switch] Old model unloaded, GC done.")
 
     # ---- 2. 切换分辨率（仅在分辨率不同时切换，避免不必要的跳变）----
     try:
         current_fs = sensor.get_framesize()
         if current_fs != framesize:
             sensor.set_framesize(framesize)
-            print("[Switch] Framesize changed to:", framesize)
+            debug_log("[Switch] Framesize changed to:", framesize)
             time.sleep_ms(100)       # 等待分辨率切换稳定
             sensor.skip_frames(time=500)  # 跳过若干帧让曝光重新稳定
     except Exception as e:
-        print("[Switch] Warning - framesize switch error:", e)
+        debug_log("[Switch] Warning - framesize switch error:", e)
 
     # ---- 3. 加载新模型 ----
-    print("=" * 40)
-    print("[Loading] {} -> {}".format(model_name, model_path))
+    debug_log("=" * 40)
+    debug_log("[Loading] {} -> {}".format(model_name, model_path))
     red.on()   # 红灯：加载中
 
     try:
@@ -200,8 +215,8 @@ def load_model(model_id):
         # 更新LED状态
         red.off()
         green.on()
-        print("[OK] Model loaded: {}".format(model_name))
-        print("      Labels: {}, Thresh: {:.2f}".format(
+        debug_log("[OK] Model loaded: {}".format(model_name))
+        debug_log("      Labels: {}, Thresh: {:.2f}".format(
             len(current_labels), current_thresh))
         uart.write("SWITCH:{} OK\r\n".format(model_name))
         return True
@@ -209,12 +224,12 @@ def load_model(model_id):
     except Exception as e:
         red.on()
         green.off()
-        print("[FAILED] Load error:", e)
+        debug_log("[FAILED] Load error:", e)
         uart.write("SWITCH:FAIL {}\r\n".format(str(e)))
         return False
 
     finally:
-        print("=" * 40)
+        debug_log("=" * 40)
 
 
 def handle_uart_command():
@@ -254,7 +269,7 @@ def handle_uart_command():
                 # 连续两次接收到相同指令，执行切换
                 if cmd == "SWITCH:OBJECT":
                     if current_model_id != 'A':
-                        print("[CMD] Switch to Object model")
+                        debug_log("[CMD] Switch to Object model")
                         load_model('A')
                         reset_recognition_state()
                     for _ in range(3):
@@ -262,7 +277,7 @@ def handle_uart_command():
                         time.sleep_ms(10)
                 elif cmd == "SWITCH:DIGIT":
                     if current_model_id != 'B':
-                        print("[CMD] Switch to Digit model")
+                        debug_log("[CMD] Switch to Digit model")
                         load_model('B')
                         reset_recognition_state()
                     for _ in range(3):
@@ -274,24 +289,24 @@ def handle_uart_command():
 
         elif cmd == "REQ:ID":
             need_to_send_result = True
-            
+
         elif cmd == "ACK:ID":
-            print("[CMD] Received ACK, resuming wait.")
+            debug_log("[CMD] Received ACK, resuming wait.")
             reset_recognition_state()
 
         elif cmd == "QUERY:STATUS":
             model_name = "Object(A)" if current_model_id == 'A' else "Digit(B)"
             status_line = "STATUS:Model={} Labels={} Thresh={:.2f}\r\n".format(
                 model_name, len(current_labels), current_thresh)
-            print("[Status]", status_line.strip())
+            debug_log("[Status]", status_line.strip())
             uart.write(status_line)
 
         else:
-            print("[CMD] Unknown: '{}' (Valid: SWITCH:OBJECT | SWITCH:DIGIT | QUERY:STATUS)".format(cmd))
+            debug_log("[CMD] Unknown: '{}' (Valid: SWITCH:OBJECT | SWITCH:DIGIT | QUERY:STATUS)".format(cmd))
             uart.write("ERROR:Unknown '{}'\r\n".format(cmd))
 
     except Exception as e:
-        print("[CMD] UART read error:", e)
+        debug_log("[CMD] UART read error:", e)
 
 
 def run_inference(img):
@@ -344,7 +359,7 @@ def run_inference(img):
         return label, top_conf
 
     except Exception as e:
-        print("Inference error:", e)
+        debug_log("Inference error:", e)
         return None, None
 
 
@@ -352,11 +367,12 @@ def run_inference(img):
 # ⚠️ 此处参数必须与录制脚本 save_mjpeg.py 保持完全一致
 sensor.reset()
 sensor.set_pixformat(sensor.RGB565)
-sensor.set_framesize(MODEL_A_FRAMESIZE)   # 默认使用模型 A 的分辨率启动
-sensor.set_auto_whitebal(False)
-sensor.set_auto_exposure(False, exposure_us=500)
-sensor.set_auto_gain(False)
-sensor.set_vflip(True)
+sensor.set_framesize(sensor.QVGA)       # 320×240，与现有训练数据集分辨率一致
+sensor.set_auto_whitebal(False)         # 关闭自动白平衡（LCD色温固定，无需自动）
+sensor.set_auto_exposure(False, exposure_us=500) # 实测值：LCD自身亮度大，500μs合适
+sensor.set_auto_gain(False)             # 关闭自动增益（封闭稳定光源下不需要）
+sensor.set_windowing(224, 224)
+sensor.set_vflip(True)                  # 依据摄像头安装方向决定是否翻转
 time.sleep_ms(100)
 sensor.set_hmirror(True)
 time.sleep_ms(100)
@@ -364,13 +380,14 @@ sensor.skip_frames(time=2000)
 
 
 # ==================== 启动 & 加载默认模型 ====================
-print("#" * 50)
-print("#  Dual-Model Inference System Started")
-print("#  Commands: O=Object | D=Digit | S=Status")
-print("#" * 50)
+debug_log("#" * 50)
+debug_log("#  Dual-Model Inference System Started")
+debug_log("#  Commands: O=Object | D=Digit | S=Status")
+debug_log("#  Result Cache: {}".format("ON" if ENABLE_RESULT_CACHE else "OFF"))
+debug_log("#" * 50)
 
 # 默认加载物体识别模型（模型 A）
-load_model('B')
+load_model('A')
 
 
 # ==================== 主循环 ====================
@@ -386,60 +403,73 @@ while True:
     handle_uart_command()
 
     # ---- 2. 推理与连续一致性校验 ----
-    # 仅当尚未产生确定结果时，才进行推理更新
-    if cached_result is None:
+    if not ENABLE_RESULT_CACHE:
         label, conf = run_inference(img)
-        if label is not None and label != "Unknown":
-            # 记录历史
-            history_labels.append(label)
-            if len(history_labels) > history_len:
-                history_labels.pop(0)
-            
-            # 校验是否连续 N 次一致
-            if len(history_labels) == history_len and all(l == history_labels[0] for l in history_labels):
-                cached_result = history_labels[0]
-                print("[Match] Valid result cached: {}".format(cached_result))
-        else:
-            # 如果识别失败或者Unknown，可以考虑清空历史，或者保留，这取决于是否允许中间穿插杂帧。
-            # 为了严格一致性，遇到不符合条件的帧时清空历史
-            history_labels.clear()
+        cached_result = None
+        history_labels.clear()
     else:
-        # 已有缓存结果，可以选择停止运行推理以节省资源，或仅供调试打印
-        label = cached_result
-        conf = 1.0
+        # 仅当尚未产生确定结果时，才进行推理更新
+        if cached_result is None:
+            label, conf = run_inference(img)
+            if label is not None and label != "Unknown":
+                # 记录历史
+                history_labels.append(label)
+                if len(history_labels) > history_len:
+                    history_labels.pop(0)
+
+                # 校验是否连续 N 次一致
+                if len(history_labels) == history_len and all(l == history_labels[0] for l in history_labels):
+                    cached_result = history_labels[0]
+                    debug_log("[Match] Valid result cached: {}".format(cached_result))
+            else:
+                # 如果识别失败或者Unknown，可以考虑清空历史，或者保留，这取决于是否允许中间穿插杂帧。
+                # 为了严格一致性，遇到不符合条件的帧时清空历史
+                history_labels.clear()
+        else:
+            # 已有缓存结果，可以选择停止运行推理以节省资源，或仅供调试打印
+            label = cached_result
+            conf = 1.0
 
     # ---- 3. 串口输出与状态响应 ----
     frame_count += 1
-    if label is not None and (PRINT_EVERY == 0 or frame_count % PRINT_EVERY == 0):
+    if (ENABLE_DEBUG_LOG and label is not None and
+            (PRINT_EVERY == 0 or frame_count % PRINT_EVERY == 0)):
         fps = clock.fps()
         model_tag = "OBJ" if current_model_id == 'A' else "DIG"
 
         # 终端调试输出
         line = "[{}|F{:05d}] {} ({:.1f}%)  FPS={:.1f} Cached={}".format(
             model_tag, frame_count, label, conf * 100, fps, cached_result is not None)
-        print(line)
+        debug_log(line)
 
     # 响应单片机的请求
     if need_to_send_result:
-        if cached_result is not None:
+        if ENABLE_RESULT_CACHE:
+            result_to_send = cached_result
+        elif label is not None and label != "Unknown":
+            result_to_send = label
+        else:
+            result_to_send = None
+
+        if result_to_send is not None:
             # 准备发送数据
             if current_model_id == 'A':
-                out_id = LABEL_TO_ID.get(cached_result, 'N')
+                out_id = LABEL_TO_ID.get(result_to_send, 'N')
             else:
                 # 提取 digit_X 中的 X
-                if cached_result.startswith('digit_'):
-                    out_id = cached_result.split('_')[-1]
+                if result_to_send.startswith('digit_'):
+                    out_id = result_to_send.split('_')[-1]
                 else:
                     out_id = 'N'
-            
+
             # 拼接并计算 CRC
             res_str = "RES:ID:{}".format(out_id)
             crc_val = calc_crc8(res_str)
             send_str = "{}:{:02X}\r\n".format(res_str, crc_val)
-            
+
             uart.write(send_str)
-            print("[TX] " + send_str.strip())
-            
+            debug_log("[TX] " + send_str.strip())
+
             # 发送后可以设置等待 ACK 状态，也可以靠单片机发送 ACK 清除
             wait_for_ack = True
             need_to_send_result = False
@@ -450,5 +480,5 @@ while True:
             crc_val = calc_crc8(res_str)
             send_str = "{}:{:02X}\r\n".format(res_str, crc_val)
             uart.write(send_str)
-            print("[TX Wait] " + send_str.strip())
+            debug_log("[TX Wait] " + send_str.strip())
             need_to_send_result = False

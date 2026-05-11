@@ -12,10 +12,17 @@
 #define ENCODER_3 (QTIMER1_ENCODER1)
 #define ENCODER_3_LSB (QTIMER1_ENCODER1_CH1_C0)
 #define ENCODER_3_DIR (QTIMER1_ENCODER1_CH2_C1)
-
 #define ENCODER_4 (QTIMER1_ENCODER2)
 #define ENCODER_4_LSB (QTIMER1_ENCODER2_CH1_C2)
 #define ENCODER_4_DIR (QTIMER1_ENCODER2_CH2_C24)
+//正交用法
+#define ENCODER_5 (QTIMER3_ENCODER2)
+#define ENCODER_5_LSB (QTIMER3_ENCODER2_CH1_B18)
+#define ENCODER_5_DIR (QTIMER3_ENCODER2_CH2_B19)
+#define ENCODER_6 (QTIMER4_ENCODER1)
+#define ENCODER_6_LSB (QTIMER4_ENCODER1_CH1_C9)
+#define ENCODER_6_DIR (QTIMER4_ENCODER1_CH2_C10)
+
 
 extern float imu_gain;
 extern int encoder_Left_F_speed ;
@@ -27,6 +34,67 @@ extern int32 encoder_data1_position ,encoder_data2_position ,encoder_data3_posit
 
 // Updated PID Externs
 extern PID_Incremental_t VLeft_F, VRight_F, VLeft_B, VRight_B;
+
+typedef enum {
+    PID_TUNING_MODE_NONE = 0,
+    PID_TUNING_MODE_WHEEL_SPEED = 1,
+    PID_TUNING_MODE_CHASSIS_ANGLE = 2,
+    PID_TUNING_MODE_WHEEL_POSITION = 3,
+} PidTuningMode;
+
+typedef enum {
+    PID_TUNING_WHEEL_LF = 0,
+    PID_TUNING_WHEEL_RF = 1,
+    PID_TUNING_WHEEL_LB = 2,
+    PID_TUNING_WHEEL_RB = 3,
+} PidTuningWheel;
+
+typedef struct {
+    float kp;
+    float ki;
+    float kd;
+    float max_out;
+} SpeedPidParams;
+
+#define PID_TUNING_SELECTED_MODE            PID_TUNING_MODE_NONE
+#define PID_TUNING_SELECTED_WHEEL           PID_TUNING_WHEEL_RB
+#define PID_TUNING_SPEED_STEP_PULSE         (120.0f)
+#define PID_TUNING_ANGLE_STEP_DEG           (10.0f)
+#define PID_TUNING_POSITION_STEP_COUNT      (800.0f)
+#define PID_TUNING_POSITION_KP              (0.35f)
+#define PID_TUNING_POSITION_KI              (0.000f)
+#define PID_TUNING_POSITION_KD              (0.020f)
+#define PID_TUNING_POSITION_MAX_INTEGRAL    (4000.0f)
+#define PID_TUNING_POSITION_MAX_SPEED_PULSE (600.0f)
+
+#if (PID_TUNING_SELECTED_MODE < PID_TUNING_MODE_NONE) || \
+    (PID_TUNING_SELECTED_MODE > PID_TUNING_MODE_WHEEL_POSITION)
+#error "PID_TUNING_SELECTED_MODE is invalid."
+#endif
+
+#if (PID_TUNING_SELECTED_WHEEL < PID_TUNING_WHEEL_LF) || \
+    (PID_TUNING_SELECTED_WHEEL > PID_TUNING_WHEEL_RB)
+#error "PID_TUNING_SELECTED_WHEEL is invalid."
+#endif
+
+#define PID_TUNING_EXCLUSIVE_ENABLED (PID_TUNING_SELECTED_MODE != PID_TUNING_MODE_NONE)
+
+typedef struct {
+    uint8_t enabled;
+    uint8_t mode;
+    uint8_t wheel;
+    int8_t last_step_direction;
+    float step_amplitude;
+    float target;
+    float feedback;
+    float error;
+    float controller_output;
+    float kp;
+    float ki;
+    float kd;
+    float max_out;
+    uint32_t waveform_reset_token;
+} PidTuningSnapshot;
 
 extern int8 go_flag;
 void Pid_Init(void);
@@ -47,8 +115,28 @@ void PID_thread_entry_1(void *arg);
 
 extern float speed_P,speed_I,speed_D;
 extern float speed_max_out;
+extern SpeedPidParams g_speed_pid_params[4];
 
 extern  int angle_finish_flag ;
 void pid_timer_thread_example(void);
+
+int pid_tuning_mode_is_enabled(void);
+void pid_tuning_control_pre_update(void);
+void pid_tuning_control_post_update(void);
+void pid_tuning_apply_step(int direction);
+void pid_tuning_get_snapshot(PidTuningSnapshot *snapshot);
+const char *pid_tuning_mode_name(void);
+const char *pid_tuning_wheel_name(void);
+const char *pid_tuning_last_step_name(void);
+const SpeedPidParams *speed_pid_get_params(PidTuningWheel wheel);
+
+/* ------------------------------------------------------------------
+ * 速度环 WiFi 屏幕调试显示
+ *   - 在 IPS_LINE0 ~ IPS_LINE14 行打印四轮速度环的目标/编码器/误差/
+ *     PID 参数/运算输出/最终 PWM 等调试量；
+ *   - 不在任何主循环自动调用，按需在按键2 响应处独立触发；
+ *   - 每次调用以相同坐标覆盖写入，无需额外清屏。
+ * ------------------------------------------------------------------ */
+void wifi_display_speed_loop_debug(void);
 
 #endif

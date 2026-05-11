@@ -31,7 +31,7 @@ void PIT_IRQHandler(void)
     {   
 				if(SysAnglePID_flag)
 				{
-					SysAnglePID_Control(AngleSetpoint,current_angle,0.02); 
+					SysAnglePID_Control(AngleSetpoint, current_angle, ANGLE_LOOP_DT); 
 				}else
 				{
 					SysAnglePID_out = 0;
@@ -45,7 +45,7 @@ void PIT_IRQHandler(void)
 				float spd_rl = pulse_to_regular(-encoder_Left_B_speed) * WHEEL_RADIUS;
 				float spd_rr = pulse_to_regular(encoder_Right_B_speed) * WHEEL_RADIUS;
 				
-				update_position(spd_fl, spd_fr, spd_rl, spd_rr, 0.02f);
+				update_position(spd_fl, spd_fr, spd_rl, spd_rr, ANGLE_LOOP_DT);
 				
         PIT_FLAG_CLEAR(PIT_CH2);
     }

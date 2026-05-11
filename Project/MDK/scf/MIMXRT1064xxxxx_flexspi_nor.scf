@@ -96,7 +96,8 @@
 #if (defined(__stack_size__))
   #define Stack_Size                   __stack_size__
 #else
-  #define Stack_Size                   0x1000
+  /* åŸå€¼ 0x1000(4KB)ï¼Œæ‰©å¤§åˆ° 0x4000(16KB)ï¼ŒåŒ¹é… rtconfig.h ä¸­ RT_MAIN_THREAD_STACK_SIZE */
+  #define Stack_Size                   0x4000
 #endif
 
 #if (defined(__heap_size__))
@@ -128,27 +129,27 @@ LR_m_rom_ivt m_ivt_start m_ivt_size {   ; load region size_region
 
 LR_m_text m_interrupts_start m_text_start+m_text_size-m_interrupts_size {   ; load region size_region
   
-  ; ÔÚFALSHÖĞµÄÖĞ¶ÏÏòÁ¿±í
+  ; ï¿½ï¿½FALSHï¿½Ğµï¿½ï¿½Ğ¶ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
   VECTOR_ROM m_interrupts_start m_interrupts_size { ; load address = execution address
     * (RESET,+FIRST)
   }
   
-  ; * (InRoot$$Sections)ÊÇ__mainÖĞ´Ó¼ÓÔØÓò¸´ÖÆ´úÂëµ½Ö´ĞĞÓòµÄ³ÌĞòscatter_copy£¬
-  ; Æô¶¯Ê±ÔËĞĞµÄstartup_mimxrt1064tºÍsystem_mimxrt1064ÖĞµÄ´úÂëÒª´æ·ÅÔÚFLASHÖĞ
+  ; * (InRoot$$Sections)ï¿½ï¿½__mainï¿½Ğ´Ó¼ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Æ´ï¿½ï¿½ëµ½Ö´ï¿½ï¿½ï¿½ï¿½Ä³ï¿½ï¿½ï¿½scatter_copyï¿½ï¿½
+  ; ï¿½ï¿½ï¿½ï¿½Ê±ï¿½ï¿½ï¿½Ğµï¿½startup_mimxrt1064tï¿½ï¿½system_mimxrt1064ï¿½ĞµÄ´ï¿½ï¿½ï¿½Òªï¿½ï¿½ï¿½ï¿½ï¿½FLASHï¿½ï¿½
   ER_m_text m_text_start m_text_size { ; load address = execution address
 	* (InRoot$$Sections)
 	startup_mimxrt1064.o(+RO)
 	system_mimxrt1064.o(+RO)
   } 
 
-  ;	EMPTY±íÊ¾Õâ¶Î¿Õ¼äÁô¿Õ£¬·ÀÖ¹ÆäËüÓ¦ÓÃÕ¼ÓÃ»ò±àÒëÌáÊ¾warning
+  ;	EMPTYï¿½ï¿½Ê¾ï¿½ï¿½Î¿Õ¼ï¿½ï¿½ï¿½ï¿½Õ£ï¿½ï¿½ï¿½Ö¹ï¿½ï¿½ï¿½ï¿½Ó¦ï¿½ï¿½Õ¼ï¿½Ã»ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ê¾warning
   VECTOR_RAM m_ram_interrupts_start EMPTY m_ram_interrupts_size { ;execution address
 
   }
 	
 #define RTT_HEAP_SIZE (m_data_size-ImageLength(RW_m_data)-ImageLength(ARM_LIB_HEAP)-ImageLength(ARM_LIB_STACK))
 	
-  ;´æ·ÅÖ÷Ìå³ÌĞòµÄSDRAM¿Õ¼ä£¬ÓÉ__mainº¯Êı´ÓFLASHÖĞ¼ÓÔØ
+  ;ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½SDRAMï¿½Õ¼ä£¬ï¿½ï¿½__mainï¿½ï¿½ï¿½ï¿½ï¿½ï¿½FLASHï¿½Ğ¼ï¿½ï¿½ï¿½
   ER_m_ram_text m_ram_text_start m_ram_text_size { ;execution address
     .ANY (+RO)
 	* (SDRAM_CACHE.init)

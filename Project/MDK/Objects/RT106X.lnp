@@ -186,11 +186,14 @@
 ".\objects\sdram_test.o"
 ".\objects\point.o"
 ".\objects\semantic_solver_port.o"
+".\objects\solver_debug.o"
+".\objects\fault_monitor.o"
 ".\objects\zf_device_ips200pro.o"
 ".\objects\zf_driver_soft_spi.o"
 ".\objects\paw3395.o"
 ".\objects\ekf_positioning.o"
 ".\objects\matrix_math.o"
+".\objects\i_loop_ctrl.o"
 --nodebug --diag_suppress 6314,6329 --strict --scatter ".\scf\MIMXRT1064xxxxx_flexspi_nor.scf"
 --summary_stderr --info summarysizes --map --load_addr_map_info --xref --callgraph --symbols
 --info sizes --info totals --info unused --info veneers

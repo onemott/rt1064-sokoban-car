@@ -36,10 +36,10 @@
 #include "speed_control.h"
 #include "zf_device_imu963ra.h"
 //==============================================================四位拨码开关
-#define SWITCH1             (C26)
-#define SWITCH2             (C27)
-// #define SWITCH3             (C28) // 预留给下一代主板
-// #define SWITCH4             (C29) // 预留给下一代主板
+#define SWITCH1             (B31)
+#define SWITCH2             (B30)
+#define SWITCH3             (C27) 
+#define SWITCH4             (C26) 
 #include <rthw.h>
 #include <rtthread.h>
 #include "fsl_common.h"
@@ -96,6 +96,9 @@
 
 #include "matrix_math.h"
 #include "ekf_positioning.h"
+
+#include "i_loop_ctrl.h"
+
 
 extern bool wifi_enabled;
 extern bool display_enabled;

@@ -1,10 +1,12 @@
 #include "My_all_headfile.h" 
+#include "semantic_manual_bridge.h"
 
-#define KEY_1 C15 // 定义主板上按键对应引脚
-#define KEY_2 C14 // 定义主板上按键对应引脚
-#define KEY_3 C13 // 定义主板上按键对应引脚
-#define KEY_4 C12 // 定义主板上按键对应引脚
+#define KEY_1 C12 // 定义主板上按键对应引脚
+#define KEY_2 C15 // 定义主板上按键对应引脚
+#define KEY_3 C14 // 定义主板上按键对应引脚
+#define KEY_4 C13 // 定义主板上按键对应引脚
 #define KEY_5 C30 // 定义主板上按键对应引脚
+#define PHY_KEY4_DEDUP_MS 300u
 
 // 开关状态变量
 uint8 key1_status = 1;
@@ -37,6 +39,7 @@ rt_sem_t menu_key2_sem;
 rt_sem_t menu_key3_sem;
 rt_sem_t menu_key4_sem;
 rt_sem_t menu_key5_sem;
+static uint32_t s_phy_key4_last_release_tick_ms = 0u;
 
 void button_entry(void *parameter) {
 
@@ -85,13 +88,31 @@ void button_entry(void *parameter) {
     rt_mb_send(buzzer_mailbox, 1);
   }
   if (key4_status && !key4_last_status) {
-		rt_sem_release(key4_sem);
-	 if(switch1_status==0&&switch2_status==0)
-	 {
-	   rt_sem_release(menu_key4_sem);
-	   rt_sem_trytake(key4_sem);//把信号量消耗掉
-	 }
-    rt_mb_send(buzzer_mailbox, 1);
+    uint32_t now_tick_ms = rt_tick_get();
+    uint32_t delta_ms = (now_tick_ms >= s_phy_key4_last_release_tick_ms) ?
+                        (now_tick_ms - s_phy_key4_last_release_tick_ms) : 0u;
+
+    if (s_phy_key4_last_release_tick_ms != 0u && delta_ms < PHY_KEY4_DEDUP_MS) {
+      rt_kprintf("[KEY4 PHY] reject=dedup tick=%u delta=%u\r\n",
+                 (unsigned int)now_tick_ms,
+                 (unsigned int)delta_ms);
+    } else {
+      s_phy_key4_last_release_tick_ms = now_tick_ms;
+      // 原逻辑先 release(key4_sem) 再 trytake(key4_sem) 存在竞争窗口，
+      // 已改为先判断 switch 状态再决定释放目标，两路径互斥。
+      if(switch1_status==0&&switch2_status==0)
+      {
+        rt_sem_release(menu_key4_sem);
+      }
+      else
+      {
+        int key4_ret = semantic_manual_request_phase0_start_from_source("phy", now_tick_ms);
+        if (key4_ret != 0) {
+          rt_sem_release(key4_sem);
+        }
+      }
+      rt_mb_send(buzzer_mailbox, 1);
+    }
   }
     if (key5_status && !key5_last_status) {
 		rt_sem_release(key5_sem);

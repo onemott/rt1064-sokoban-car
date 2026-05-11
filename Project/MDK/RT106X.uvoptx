@@ -3919,7 +3919,7 @@
 
   <Group>
     <GroupName>seekfree_libraries</GroupName>
-    <tvExp>1</tvExp>
+    <tvExp>0</tvExp>
     <tvExpOptDlg>0</tvExpOptDlg>
     <cbSel>0</cbSel>
     <RteFlg>0</RteFlg>
@@ -4871,7 +4871,7 @@
 
   <Group>
     <GroupName>user_h</GroupName>
-    <tvExp>0</tvExp>
+    <tvExp>1</tvExp>
     <tvExpOptDlg>0</tvExpOptDlg>
     <cbSel>0</cbSel>
     <RteFlg>0</RteFlg>
@@ -6494,6 +6494,18 @@
     <File>
       <GroupNumber>20</GroupNumber>
       <FileNumber>377</FileNumber>
+      <FileType>8</FileType>
+      <tvExp>0</tvExp>
+      <tvExpOptDlg>0</tvExpOptDlg>
+      <bDave2>0</bDave2>
+      <PathWithFileName>..\CODE\solver_debug.cpp</PathWithFileName>
+      <FilenameWithoutPath>solver_debug.cpp</FilenameWithoutPath>
+      <RteFlg>0</RteFlg>
+      <bShared>0</bShared>
+    </File>
+    <File>
+      <GroupNumber>20</GroupNumber>
+      <FileNumber>378</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6505,7 +6517,31 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>378</FileNumber>
+      <FileNumber>379</FileNumber>
+      <FileType>1</FileType>
+      <tvExp>0</tvExp>
+      <tvExpOptDlg>0</tvExpOptDlg>
+      <bDave2>0</bDave2>
+      <PathWithFileName>..\CODE\fault_monitor.c</PathWithFileName>
+      <FilenameWithoutPath>fault_monitor.c</FilenameWithoutPath>
+      <RteFlg>0</RteFlg>
+      <bShared>0</bShared>
+    </File>
+    <File>
+      <GroupNumber>20</GroupNumber>
+      <FileNumber>380</FileNumber>
+      <FileType>5</FileType>
+      <tvExp>0</tvExp>
+      <tvExpOptDlg>0</tvExpOptDlg>
+      <bDave2>0</bDave2>
+      <PathWithFileName>..\CODE\fault_monitor.h</PathWithFileName>
+      <FilenameWithoutPath>fault_monitor.h</FilenameWithoutPath>
+      <RteFlg>0</RteFlg>
+      <bShared>0</bShared>
+    </File>
+    <File>
+      <GroupNumber>20</GroupNumber>
+      <FileNumber>381</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6517,7 +6553,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>379</FileNumber>
+      <FileNumber>382</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6529,7 +6565,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>380</FileNumber>
+      <FileNumber>383</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6541,7 +6577,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>381</FileNumber>
+      <FileNumber>384</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6553,7 +6589,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>382</FileNumber>
+      <FileNumber>385</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6565,7 +6601,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>383</FileNumber>
+      <FileNumber>386</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6577,7 +6613,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>384</FileNumber>
+      <FileNumber>387</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6589,7 +6625,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>385</FileNumber>
+      <FileNumber>388</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6601,7 +6637,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>386</FileNumber>
+      <FileNumber>389</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6613,7 +6649,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>387</FileNumber>
+      <FileNumber>390</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6625,13 +6661,37 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>388</FileNumber>
+      <FileNumber>391</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
       <bDave2>0</bDave2>
       <PathWithFileName>..\CODE\matrix_math.h</PathWithFileName>
       <FilenameWithoutPath>matrix_math.h</FilenameWithoutPath>
+      <RteFlg>0</RteFlg>
+      <bShared>0</bShared>
+    </File>
+    <File>
+      <GroupNumber>20</GroupNumber>
+      <FileNumber>392</FileNumber>
+      <FileType>1</FileType>
+      <tvExp>0</tvExp>
+      <tvExpOptDlg>0</tvExpOptDlg>
+      <bDave2>0</bDave2>
+      <PathWithFileName>..\CODE\i_loop_ctrl.c</PathWithFileName>
+      <FilenameWithoutPath>i_loop_ctrl.c</FilenameWithoutPath>
+      <RteFlg>0</RteFlg>
+      <bShared>0</bShared>
+    </File>
+    <File>
+      <GroupNumber>20</GroupNumber>
+      <FileNumber>393</FileNumber>
+      <FileType>5</FileType>
+      <tvExp>0</tvExp>
+      <tvExpOptDlg>0</tvExpOptDlg>
+      <bDave2>0</bDave2>
+      <PathWithFileName>..\CODE\i_loop_ctrl.h</PathWithFileName>
+      <FilenameWithoutPath>i_loop_ctrl.h</FilenameWithoutPath>
       <RteFlg>0</RteFlg>
       <bShared>0</bShared>
     </File>

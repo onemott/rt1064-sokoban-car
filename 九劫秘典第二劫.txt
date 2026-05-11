@@ -1,0 +1,72 @@
+我来联网搜索一下当前推箱子求解器的主流技术，再结合你们嵌入式的约束（RT1064，OCRAM 512KB，目前 N≤8，地图 ≤12×16）给出建议。
+## 结论先说
+
+**有的，且性价比很高**。你们现在 Classic 走的是「N≤3 联合 IDA* → 否则贪心分派」，但 IDA\* 本身还非常"干净"——还没上 Sokoban 社区/学术界那套**免费午餐级剪枝**。这些增强几乎都是 RT1064 这种 MCU 友好的（静态表 + 位运算，不吃 RAM、不吃带宽），按投入产出比排一下给你挑。
+
+## 优先级 1：一次性预计算剪枝（最划算，基本无风险）
+
+### ① Dead Square 死格表
+> 来源：*Junghanns & Schaeffer 2001*、Sokoban Wiki "How to detect deadlocks"、Pereira et al.《Optimal Sokoban solving using pattern databases》。
+
+一次反向 BFS：从每个 target 出发，按"拉箱子"（pull）规则反推，能被触达的格子是"活格"，其余全部是**死格**——任何箱子一旦被推到死格立刻死锁。
+
+- 预算：12×16 = 192 格，存 1 个 bitmap（24 字节），构建 O(T·rows·cols)；开机/载图时算一次。
+- 收益：A\* / IDA\* 每次扩展 PUSH 加一行 `if (dead[next_box]) continue;`，对典型 Classic 地图剪掉 30%~70% 分支。
+- 你的 C-2 反向 BFS 距离表其实已经**半成品**了，只要把 dist == -1 的非墙格标为 dead 就行。
+
+### ② Freeze / Frozen Deadlock
+箱子推动后若自身被"墙/死格/其他 frozen 箱"两轴同时锁死，且不在目标位 → 立即回溯。O(1) 本地判定，实现约 40 行代码。
+
+### ③ 相同箱子"推动→再推动"的 Move Ordering（tunnel macro）
+刚推完一箱，若玩家正好在可继续推同方向的位置，**优先展开继续推**这一分支（兵马俑走廊一推到底）。IDA\* 深度不变，但首解节点数能降一个数量级。
+
+## 优先级 2：启发函数升级（让 IDA\* 扩到 N=5~6）
+
+### ④ Hungarian Assignment 启发
+> 来源：*Junghanns-Schaeffer* 经典做法；GitHub `fastrgv/hbox` 里的 HunEst。
+
+当前你对 N 个箱子用 C-2 距离表各求和，实际是"贪婪分派"的下界——**不紧**。改成：
+
+- 构造 N×T 代价矩阵 `C[i][j] = goal_dist_tbl_j[box_i]`
+- 跑一次 **匈牙利算法 O(N³)**，N=8 时 ≈512 次比较
+- 把最优匹配之和作为 h(state)
+
+**仍是 admissible**（因为放宽了"箱子互相不阻挡"的约束），但通常比独立求和紧 2~3 倍，剪枝收益巨大。N≤8 完全不是瓶颈。
+
+## 优先级 3：搜索算法框架升级
+
+### ⑤ IDA\* + Transposition Table (TT)
+纯 IDA\* 的痛点是**重复展开**。给当前 `classic_joint_ida_star` 加一个小 hash 表（比如 2^15 = 32768 entries，每个 entry 8 字节 ≈ 256KB），命中已失败的 f-lower-bound 直接跳过。
+
+- 社区共识：**TT 对 Sokoban 有数量级加速**，是 YASS/Festival 等冠军求解器的标配。
+- OCRAM 剩余空间够放 16~32K entries。
+
+### ⑥ PI-Corral Pruning（进阶）
+> 来源：Festival / YASS / Klavík solver.pdf。
+
+检测被箱子封闭出来的"小口袋"（corral），如果唯一的推动只能推进 corral 内部 → 只考虑进 corral 的推动，其他推动**强制丢弃**。Festival 测试 30-50× 加速，但实现复杂度高（~300 行）。**建议先不碰**，等上面都做完再评估。
+
+## 针对你们 N>3 的贪心兜底怎么办
+
+不用换贪心，**把贪心的"分派阶段"换成匈牙利分派**即可——原本箱-目标匹配是启发式，换成 Hungarian 一次性求出全局最优配对，再复用你已有的单箱 A\*（solve_subtask_by_pos）逐个推。这样：
+
+- 代码改动 < 80 行（新增一个 hungarian.cpp）
+- 失败率显著下降，因为分派阶段不再是局部最优
+- 每个子任务依然享受 C-2 启发 + OCRAM 版本戳 visited 表
+
+## 嵌入式端的落地排序建议
+
+| 阶段 | 项 | 预计代码量 | 预期收益 | 风险 |
+|---|---|---|---|---|
+| P0 | 死格表（复用 C-2 BFS 结果） | ~30 行 | 30–70% 剪枝 | 极低 |
+| P0 | Freeze deadlock | ~50 行 | 减少无效深搜 | 低 |
+| P0 | Tunnel macro move ordering | ~40 行 | 首解提速 3-10× | 低 |
+| P1 | Hungarian 启发 + 贪心分派升级 | ~150 行 | IDA\* 可扩到 N=5~6；贪心完成率提升 | 中 |
+| P1 | IDA\* TT | ~100 行，OCRAM 256KB | 数量级加速 | 中（hash 冲突策略需测） |
+| P2 | PI-corral pruning | ~300 行 | 迷宫/死胡同多的图 10× | 高（易引入剪过头 bug） |
+
+## 我的建议
+
+**先做 P0 三项**，一周内能上车，sdbg 跑一轮 map_box / map_2~8 就能看到 `iters=` 直接腰斩甚至十分之一。等你们积累了 sdbg 统计数据，再决定要不要上 Hungarian 和 TT。PI-corral 放最后，它是锦上添花。
+
+要不要我给你起草一版 P0 的实施计划（写成 `docs/plans/2026-05-0x-classic-deadlock-pruning.md`）？先不动代码，等你点头。

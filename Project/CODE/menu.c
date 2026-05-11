@@ -96,10 +96,22 @@ static app_config_t config = {
     .params = {
         {"Car_go", 0.0f, 0.0f, 1.0f, 1.0f, true},
         {"set_speed", -130.0f, -300.0f, 300.0f, 1.0f, false},
-        {"speed_P", 14.87f, -50.0f, 50.0f, 0.1f, false},
-        {"speed_I", 3.990f, -10.0f, 10.0f, 0.1f, false},
-        {"speed_D", 0.0f, -10.0f, 10.0f, 0.1f, false},
-        {"speed_max_o", 10000.0f, 0.0f, 10000.0f, 200.0f, false},
+        {"lf_spd_kp", 14.87f, -50.0f, 50.0f, 0.1f, false},
+        {"lf_spd_ki", 3.990f, -10.0f, 10.0f, 0.1f, false},
+        {"lf_spd_kd", 0.0f, -10.0f, 10.0f, 0.1f, false},
+        {"lf_spd_max", 10000.0f, 0.0f, 10000.0f, 200.0f, false},
+        {"rf_spd_kp", 14.87f, -50.0f, 50.0f, 0.1f, false},
+        {"rf_spd_ki", 3.990f, -10.0f, 10.0f, 0.1f, false},
+        {"rf_spd_kd", 0.0f, -10.0f, 10.0f, 0.1f, false},
+        {"rf_spd_max", 10000.0f, 0.0f, 10000.0f, 200.0f, false},
+        {"lb_spd_kp", 14.87f, -50.0f, 50.0f, 0.1f, false},
+        {"lb_spd_ki", 3.990f, -10.0f, 10.0f, 0.1f, false},
+        {"lb_spd_kd", 0.0f, -10.0f, 10.0f, 0.1f, false},
+        {"lb_spd_max", 10000.0f, 0.0f, 10000.0f, 200.0f, false},
+        {"rb_spd_kp", 14.87f, -50.0f, 50.0f, 0.1f, false},
+        {"rb_spd_ki", 3.990f, -10.0f, 10.0f, 0.1f, false},
+        {"rb_spd_kd", 0.0f, -10.0f, 10.0f, 0.1f, false},
+        {"rb_spd_max", 10000.0f, 0.0f, 10000.0f, 200.0f, false},
         {"SysAnglePID_kp", 1.22f, -5.5f, 5.5f, 0.01f, false},
         {"SysAnglePID_ki", 0.4f, -5.5f, 5.5f, 0.01f, false},
         {"SysAnglePID_kd", 0.01f, -5.0f, 5.0f, 0.01f, false},
@@ -142,7 +154,9 @@ void display_runtime_params(void) {
     int end_param = rt_min(start_param + PARAMS_PER_PAGE, NUM_PARAMS);
     for (int i = start_param; i < end_param; i++) {
         char line[32];
-        if (runtime_params[i].name[0] == '\0' || strlen(runtime_params[i].name) >= 16) {
+        if (runtime_params[i].name == NULL ||
+            runtime_params[i].name[0] == '\0' ||
+            strlen(runtime_params[i].name) >= 16) {
             rt_snprintf(line, sizeof(line), "Param_%d:", i);
         } else {
             rt_snprintf(line, sizeof(line), "%s:", runtime_params[i].name);
@@ -174,14 +188,38 @@ void refresh_runtime_params(void) {
     for (int i = 0; i < NUM_PARAMS; i++) {
         if (strcmp(config.params[i].name, "Car_go") == 0) {
             go_flag = (int8_t)config.params[i].value;
-        } else if (strcmp(config.params[i].name, "speed_P") == 0) {
-            speed_P = config.params[i].value;
-        } else if (strcmp(config.params[i].name, "speed_I") == 0) {
-            speed_I = config.params[i].value;
-        } else if (strcmp(config.params[i].name, "speed_D") == 0) {
-            speed_D = config.params[i].value;
-        } else if (strcmp(config.params[i].name, "speed_max_o") == 0) {
-            speed_max_out = config.params[i].value;
+        } else if (strcmp(config.params[i].name, "lf_spd_kp") == 0) {
+            g_speed_pid_params[PID_TUNING_WHEEL_LF].kp = config.params[i].value;
+        } else if (strcmp(config.params[i].name, "lf_spd_ki") == 0) {
+            g_speed_pid_params[PID_TUNING_WHEEL_LF].ki = config.params[i].value;
+        } else if (strcmp(config.params[i].name, "lf_spd_kd") == 0) {
+            g_speed_pid_params[PID_TUNING_WHEEL_LF].kd = config.params[i].value;
+        } else if (strcmp(config.params[i].name, "lf_spd_max") == 0) {
+            g_speed_pid_params[PID_TUNING_WHEEL_LF].max_out = config.params[i].value;
+        } else if (strcmp(config.params[i].name, "rf_spd_kp") == 0) {
+            g_speed_pid_params[PID_TUNING_WHEEL_RF].kp = config.params[i].value;
+        } else if (strcmp(config.params[i].name, "rf_spd_ki") == 0) {
+            g_speed_pid_params[PID_TUNING_WHEEL_RF].ki = config.params[i].value;
+        } else if (strcmp(config.params[i].name, "rf_spd_kd") == 0) {
+            g_speed_pid_params[PID_TUNING_WHEEL_RF].kd = config.params[i].value;
+        } else if (strcmp(config.params[i].name, "rf_spd_max") == 0) {
+            g_speed_pid_params[PID_TUNING_WHEEL_RF].max_out = config.params[i].value;
+        } else if (strcmp(config.params[i].name, "lb_spd_kp") == 0) {
+            g_speed_pid_params[PID_TUNING_WHEEL_LB].kp = config.params[i].value;
+        } else if (strcmp(config.params[i].name, "lb_spd_ki") == 0) {
+            g_speed_pid_params[PID_TUNING_WHEEL_LB].ki = config.params[i].value;
+        } else if (strcmp(config.params[i].name, "lb_spd_kd") == 0) {
+            g_speed_pid_params[PID_TUNING_WHEEL_LB].kd = config.params[i].value;
+        } else if (strcmp(config.params[i].name, "lb_spd_max") == 0) {
+            g_speed_pid_params[PID_TUNING_WHEEL_LB].max_out = config.params[i].value;
+        } else if (strcmp(config.params[i].name, "rb_spd_kp") == 0) {
+            g_speed_pid_params[PID_TUNING_WHEEL_RB].kp = config.params[i].value;
+        } else if (strcmp(config.params[i].name, "rb_spd_ki") == 0) {
+            g_speed_pid_params[PID_TUNING_WHEEL_RB].ki = config.params[i].value;
+        } else if (strcmp(config.params[i].name, "rb_spd_kd") == 0) {
+            g_speed_pid_params[PID_TUNING_WHEEL_RB].kd = config.params[i].value;
+        } else if (strcmp(config.params[i].name, "rb_spd_max") == 0) {
+            g_speed_pid_params[PID_TUNING_WHEEL_RB].max_out = config.params[i].value;
         } else if (strcmp(config.params[i].name, "SysAnglePID_kp") == 0) {
             SysAnglePID_kp = config.params[i].value;
         } else if (strcmp(config.params[i].name, "SysAnglePID_ki") == 0) {
@@ -198,6 +236,10 @@ void refresh_runtime_params(void) {
             SysAnglePID_InputDeadZoneThr = config.params[i].value;
         }
     }
+    speed_P = g_speed_pid_params[PID_TUNING_WHEEL_LF].kp;
+    speed_I = g_speed_pid_params[PID_TUNING_WHEEL_LF].ki;
+    speed_D = g_speed_pid_params[PID_TUNING_WHEEL_LF].kd;
+    speed_max_out = g_speed_pid_params[PID_TUNING_WHEEL_LF].max_out;
     is_initialized = true;
     Pid_param_set();
 }
@@ -214,10 +256,22 @@ void config_init(void) {
     static const param_t default_params[NUM_PARAMS] = {
         {"Car_go", 0.0f, 0.0f, 1.0f, 1.0f, true},
         {"set_speed", -115.0f, -300.0f, 300.0f, 1.0f, false},
-        {"speed_P", 14.87f, -50.0f, 50.0f, 0.1f, false},
-        {"speed_I", 3.940f, -10.0f, 10.0f, 0.1f, false},
-        {"speed_D", 0.0f, -10.0f, 10.0f, 0.1f, false},
-        {"speed_max_o", 9000.0f, 0.0f, 10000.0f, 200.0f, false},
+        {"lf_spd_kp", 14.87f, -50.0f, 50.0f, 0.1f, false},
+        {"lf_spd_ki", 3.940f, -10.0f, 10.0f, 0.1f, false},
+        {"lf_spd_kd", 0.0f, -10.0f, 10.0f, 0.1f, false},
+        {"lf_spd_max", 9000.0f, 0.0f, 10000.0f, 200.0f, false},
+        {"rf_spd_kp", 14.87f, -50.0f, 50.0f, 0.1f, false},
+        {"rf_spd_ki", 3.940f, -10.0f, 10.0f, 0.1f, false},
+        {"rf_spd_kd", 0.0f, -10.0f, 10.0f, 0.1f, false},
+        {"rf_spd_max", 9000.0f, 0.0f, 10000.0f, 200.0f, false},
+        {"lb_spd_kp", 14.87f, -50.0f, 50.0f, 0.1f, false},
+        {"lb_spd_ki", 3.940f, -10.0f, 10.0f, 0.1f, false},
+        {"lb_spd_kd", 0.0f, -10.0f, 10.0f, 0.1f, false},
+        {"lb_spd_max", 9000.0f, 0.0f, 10000.0f, 200.0f, false},
+        {"rb_spd_kp", 14.87f, -50.0f, 50.0f, 0.1f, false},
+        {"rb_spd_ki", 3.940f, -10.0f, 10.0f, 0.1f, false},
+        {"rb_spd_kd", 0.0f, -10.0f, 10.0f, 0.1f, false},
+        {"rb_spd_max", 9000.0f, 0.0f, 10000.0f, 200.0f, false},
         {"SysAnglePID_kp", 1.46f, -5.5f, 5.5f, 0.01f, false},
         {"SysAnglePID_ki", 0.4f, -5.5f, 5.5f, 0.01f, false},
         {"SysAnglePID_kd", 0.05f, -5.0f, 5.0f, 5.01f, false},
@@ -247,7 +301,12 @@ void config_init(void) {
             temp_config.checksum = flash_union_buffer[2 + NUM_PARAMS*8].uint8_type;
             RTK rt_kprintf("Read magic: 0x%X, checksum: 0x%X\n", temp_config.magic, temp_config.checksum);
             for (int i = 0; i < NUM_PARAMS; i++) {
-                RTK rt_kprintf("Read param %s: %.2f\n", temp_config.params[i].name, temp_config.params[i].value);
+                int value_scaled = (int)(fabsf(temp_config.params[i].value) * 100.0f + 0.5f);
+                RTK rt_kprintf("Read param %s: %s%d.%02d\n",
+                               temp_config.params[i].name,
+                               (temp_config.params[i].value < 0.0f) ? "-" : "",
+                               value_scaled / 100,
+                               value_scaled % 100);
             }
             if (temp_config.magic == config.magic && temp_config.checksum == calculate_checksum(&temp_config)) {
                 RTK rt_kprintf("Loading saved config...\n");
@@ -838,5 +897,3 @@ void init_display_state(void) {
     display_state.nav_screen_shown = false;
     display_state.last_edit_value = -1.0f;
 }
-
-

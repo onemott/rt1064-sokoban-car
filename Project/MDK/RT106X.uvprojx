@@ -2361,9 +2361,24 @@
               <FilePath>..\CODE\semantic_solver_port.cpp</FilePath>
             </File>
             <File>
+              <FileName>solver_debug.cpp</FileName>
+              <FileType>8</FileType>
+              <FilePath>..\CODE\solver_debug.cpp</FilePath>
+            </File>
+            <File>
               <FileName>semantic_solver_port.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\semantic_solver_port.h</FilePath>
+            </File>
+            <File>
+              <FileName>fault_monitor.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\CODE\fault_monitor.c</FilePath>
+            </File>
+            <File>
+              <FileName>fault_monitor.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\fault_monitor.h</FilePath>
             </File>
             <File>
               <FileName>maps.h</FileName>
@@ -2419,6 +2434,16 @@
               <FileName>matrix_math.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\matrix_math.h</FilePath>
+            </File>
+            <File>
+              <FileName>i_loop_ctrl.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\CODE\i_loop_ctrl.c</FilePath>
+            </File>
+            <File>
+              <FileName>i_loop_ctrl.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\i_loop_ctrl.h</FilePath>
             </File>
           </Files>
         </Group>
@@ -4778,9 +4803,24 @@
               <FilePath>..\CODE\semantic_solver_port.cpp</FilePath>
             </File>
             <File>
+              <FileName>solver_debug.cpp</FileName>
+              <FileType>8</FileType>
+              <FilePath>..\CODE\solver_debug.cpp</FilePath>
+            </File>
+            <File>
               <FileName>semantic_solver_port.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\semantic_solver_port.h</FilePath>
+            </File>
+            <File>
+              <FileName>fault_monitor.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\CODE\fault_monitor.c</FilePath>
+            </File>
+            <File>
+              <FileName>fault_monitor.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\fault_monitor.h</FilePath>
             </File>
             <File>
               <FileName>maps.h</FileName>
@@ -4836,6 +4876,16 @@
               <FileName>matrix_math.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\matrix_math.h</FilePath>
+            </File>
+            <File>
+              <FileName>i_loop_ctrl.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\CODE\i_loop_ctrl.c</FilePath>
+            </File>
+            <File>
+              <FileName>i_loop_ctrl.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\i_loop_ctrl.h</FilePath>
             </File>
           </Files>
         </Group>

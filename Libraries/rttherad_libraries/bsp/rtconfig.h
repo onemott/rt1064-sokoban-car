@@ -46,7 +46,7 @@
 
 #define RT_USING_COMPONENTS_INIT
 #define RT_USING_USER_MAIN
-#define RT_MAIN_THREAD_STACK_SIZE 4096
+#define RT_MAIN_THREAD_STACK_SIZE 16384 // 原值 4096，因 Key4 处理调用链深（semantic_manual_request_phase0_start->phase0_start->solve_openmv_path），扩大到 16384
 #define RT_MAIN_THREAD_PRIORITY 10
 
 /* C++ features */

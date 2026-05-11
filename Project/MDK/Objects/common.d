@@ -23,4 +23,5 @@
   ..\..\Libraries\rttherad_libraries\include\libc\libc_stdio.h \
   ..\..\Libraries\rttherad_libraries\include\rtservice.h \
   ..\..\Libraries\rttherad_libraries\include\rtm.h \
-  ..\..\Libraries\rttherad_libraries\components\finsh\finsh_api.h
+  ..\..\Libraries\rttherad_libraries\components\finsh\finsh_api.h \
+  ..\CODE\fault_monitor.h

@@ -490,18 +490,52 @@ uint8 imu963ra_init(void) {
   return return_state;
 }
 
-float initial_boot_angle = 0.0f;//-90朝向左，0朝向下，90朝向右
+// IMU 层唯一的默认放置朝向配置源。
+// 0=朝下，90=朝右，180/-180=朝上，-90=朝左。
+// 默认初始航向（由 target_board_offset_init() 在启动时覆写）
+static float g_imu_heading_default_deg = 0.0f;
 
 extern float AngleSetpoint;
 
+static float normalize_heading_deg(float heading_deg)
+{
+    while (heading_deg > 180.0f) {
+        heading_deg -= 360.0f;
+    }
+    while (heading_deg <= -180.0f) {
+        heading_deg += 360.0f;
+    }
+    return heading_deg;
+}
+
+static void imu_heading_apply_default_now(void)
+{
+    current_angle = g_imu_heading_default_deg;
+    AngleSetpoint = g_imu_heading_default_deg;
+}
+
+float imu_heading_default_get_deg(void)
+{
+    return g_imu_heading_default_deg;
+}
+
+void imu_heading_default_set_deg(float heading_deg)
+{
+    g_imu_heading_default_deg = normalize_heading_deg(heading_deg);
+
+    // 仅在尚未开始积分时立即生效，避免运行中突然改写当前姿态。
+    if (current_angle_start_flag == 0) {
+        imu_heading_apply_default_now();
+    }
+}
+
 void set_boot_angle(int argc, char** argv) {
     if (argc > 1) {
-        initial_boot_angle = (float)atoi(argv[1]);
-        AngleSetpoint = initial_boot_angle;
-        rt_kprintf("Boot angle set to: %d\n", (int)initial_boot_angle);
+        imu_heading_default_set_deg((float)atoi(argv[1]));
+        rt_kprintf("Default heading set to: %d\n", (int)imu_heading_default_get_deg());
     } else {
         rt_kprintf("Usage: set_boot_angle <int_angle>\n");
-        rt_kprintf("Current: %d\n", (int)initial_boot_angle);
+        rt_kprintf("Current default heading: %d\n", (int)imu_heading_default_get_deg());
     }
 }
 MSH_CMD_EXPORT(set_boot_angle, Set initial robot angle before start);
@@ -532,8 +566,7 @@ void imu963ra_pit_handler(void *parm)
         current_angle += gyro_z_dps * 0.005f;
     }
 	else {
-		    current_angle = initial_boot_angle;
-        AngleSetpoint = initial_boot_angle;
+        imu_heading_apply_default_now();
     }
 
 }

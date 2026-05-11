@@ -23,7 +23,7 @@ ips200pro_information_struct    ips200pro_information;
 ips200pro_time_struct           ips200pro_time;
 soft_spi_info_struct            ips200pro_spi_obj;
 static uint8                    ips200pro_page_num = 0;
-static char                     ips200pro_printf_buffer[51];
+static char                     ips200pro_printf_buffer[IPS200PRO_PRINTF_BUFFER_SIZE];
 typedef enum
 {
     IPS200PRO_PARAMETER_SET    		= 0x01,	// ����ϵͳ��������
@@ -545,6 +545,22 @@ uint16 ips200pro_label_create(int16 x, int16 y, uint16 width, uint16 height)
     return return_state == 1 ? 0 : (lebel_num | (IPS200PRO_WIDGETS_LABEL << 8));
 }
 
+static uint32 ips200pro_get_payload_length(const char *buffer)
+{
+    uint32 max_payload_length = (uint32)(sizeof(ips200pro_printf_buffer) - 1u);
+    uint32 payload_length = 0u;
+
+    if (NULL == buffer) {
+        return 0u;
+    }
+
+    while ((payload_length < max_payload_length) && ('\0' != buffer[payload_length])) {
+        payload_length++;
+    }
+
+    return payload_length;
+}
+
 uint8 ips200pro_label_printf(uint16 label_id, const char *format, ...)
 {
 	int32 str_length; 
@@ -556,7 +572,7 @@ uint8 ips200pro_label_printf(uint16 label_id, const char *format, ...)
 	str_length = vsnprintf(ips200pro_printf_buffer, sizeof(ips200pro_printf_buffer) - 1, format, arg);
 	if(0 <= str_length)
 	{
-		temp.length = (uint32)str_length;
+		temp.length = ips200pro_get_payload_length(ips200pro_printf_buffer);
 		return_state = ips200pro_write_packet(IPS200PRO_WIDGETS_LABEL, IPS200PRO_COMMON_VALUE, (uint8)label_id, (ips200pro_header_struct *)&temp, sizeof(temp), ips200pro_printf_buffer, temp.length);
 	}
 	va_end(arg);
@@ -612,7 +628,7 @@ uint8 ips200pro_table_cell_printf(uint16 table_id, uint8 row, uint8 col, char *f
 	str_length = vsnprintf(ips200pro_printf_buffer, sizeof(ips200pro_printf_buffer) - 1, format, arg);
 	if(0 <= str_length)
 	{
-		temp.length = (uint32)str_length;
+		temp.length = ips200pro_get_payload_length(ips200pro_printf_buffer);
 		temp.data[0].uint16_data	= row;
 		temp.data[1].uint16_data	= col;
 		return_state = ips200pro_write_packet(IPS200PRO_WIDGETS_TABLE, IPS200PRO_COMMON_VALUE, (uint8)table_id, (ips200pro_header_struct *)&temp, sizeof(temp), ips200pro_printf_buffer, temp.length);
@@ -840,6 +856,11 @@ uint8 ips200pro_image_display(uint16 image_id, const void *image, uint16 width, 
     }while(image_size);
 
     return return_state;
+}
+
+uint8 ips200pro_image_refresh(uint16 image_id)
+{
+    return ips200pro_image_display(image_id, NULL, 0, 0, IMAGE_NULL, 0);
 }
 
 uint8 ips200pro_image_draw_line(uint16 image_id, uint8 line_id, void *line_data, uint16 line_length, ips200pro_image_line_type_enum data_type, uint16 color)

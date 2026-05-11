@@ -1,18 +1,53 @@
 #pragma once
 
-// 调试宏：设置为 1 启用 Phase 0 视觉校准后的暂停机制，0 则禁用（默认不暂停）
-#define ENABLE_PHASE0_PAUSE 0
-
 // 校准开关：设置为 1 启用 Phase 0 视觉校准，0 则跳过校准直接使用里程计位置
 #define ENABLE_PHASE0_CALIBRATION 0
 
 // 自动执行开关：设置为 1 启用接收地图后自动执行任务，0 则等待手动调试指令
-#define ENABLE_AUTO_SOLVE 0
+#define ENABLE_AUTO_SOLVE 1
+
+// 全自动连续发车次数限制：0=不限次数，>0=限制最大发车次数
+#define MAX_AUTO_RUN_LIMIT 1
 
 // 按键单步调试开关：
 // 1 = 启用“按键5发车拿图 / 按键4启动 Phase0 / 按键3继续下一断点”
 // 0 = 关闭按键单步调试，求解器不在断点处暂停
-#define ENABLE_BUTTON_STEP_DEBUG 1
+#define ENABLE_BUTTON_STEP_DEBUG 0
+
+// SDBG Phase 0 观察阶段移动模拟
+#define ENABLE_SDBG_PHASE0_SIM         1
+
+// Phase 1 观察提前跳过：剩 1 箱子 + 1 目的地时直接分配合成配对 ID，不再观察
+// 前提：box_count == target_count 且一一配对（项目硬不变量）
+// 0 = 原行为（逐点观察至全部 verified）
+// 1 = 启用提前跳过（默认，可节省最后 2 个观察点）
+#define ENABLE_SEMANTIC_OBSERVE_SKIP   1
+
+// --- 返回发车区配置 ---
+#define ENABLE_RETURN_OBSTACLE_AVOID  0   // 0=不考虑障碍直接返回(默认), 1=BFS路径规划绕障返回
+
+// 返航复检补偿开关：
+// 0 = 一段式返航：视觉引导直达 dock 目标后直接进入 handoff，不再发 REMAP 做 NOMAP 复检，
+//     也不再因 OpenART 返回有地图而沿 +1.0 G0 方向补偿位移（避免把已在发车区的小车
+//     再推出发车区）。默认推荐 0。
+// 1 = 旧两段式：到达 dock 后额外做 NOMAP 复检，如仍有地图则最多补偿
+//     RETURN_RECHECK_MAX_COMPENSATIONS 次（每次目标 +1.0 G0）。
+#define ENABLE_RETURN_RECHECK_COMPENSATION 0
+
+// 发车区返航锚点网格坐标 (row, col)，0-based
+// 用户给出的中心目标为 1-based：右发车区(6.5,15.5)，左发车区(6.5,0.5)
+// 这里保留对应整数锚点，最终中心点由下方 G0 浮点偏移叠加得到
+#define RETURN_TARGET_RIGHT_ROW  6
+#define RETURN_TARGET_RIGHT_COL  14
+#define RETURN_TARGET_LEFT_ROW   5
+#define RETURN_TARGET_LEFT_COL   1
+
+// 返回发车区浮点视觉终点偏移（相对所选整数锚点，单位：G0 网格）
+// 规划层仍使用上面的整数锚点；执行层最终目标 = anchor + offset。
+#define RETURN_DOCK_RIGHT_ROW_OFFSET_G0  (0.5f)
+#define RETURN_DOCK_RIGHT_COL_OFFSET_G0  (0.5f)
+#define RETURN_DOCK_LEFT_ROW_OFFSET_G0   (0.5f)
+#define RETURN_DOCK_LEFT_COL_OFFSET_G0   (-1.5f)
 
 // 导出宏供其他文件使用
 #define IS_AUTO_SOLVE_ENABLED() (ENABLE_AUTO_SOLVE)
@@ -35,6 +70,7 @@ extern "C" void semantic_preview_map_openmv_wifi(const char* map_16x12);
 extern "C" void semantic_solve_openmv_path_wifi(const char* map_16x12);
 extern "C" void semantic_update_map_cache(const char* map_data);
 extern "C" void semantic_init_pos_from_map(const char* map_data);
+extern "C" int semantic_auto_solve_is_enabled(void);
 extern "C" int semantic_manual_is_enabled(void);
 extern "C" void semantic_manual_on_wait_map(void);
 extern "C" void semantic_manual_on_map_ready(void);
@@ -42,6 +78,9 @@ extern "C" int semantic_manual_phase0_start(void);
 extern "C" int semantic_manual_continue(void);
 extern "C" int semantic_manual_get_state(void);
 extern "C" const char* semantic_manual_get_state_name(void);
+extern "C" const char* semantic_manual_get_hint(void);
+extern "C" int semantic_manual_is_waiting_visual_segment(void);
+extern "C" int semantic_manual_request_phase0_start_from_source(const char* source_tag, uint32_t now_tick_ms);
 extern "C" void semantic_set_demo_enabled(int enabled);
 extern "C" void semantic_set_mode(int argc, char** argv); // 0=Classic, 1=Semantic
 
@@ -188,6 +227,40 @@ struct Action {
 // Fixed size limits for static maps to avoid complex map implementation
 #define MAX_BOXES 16
 #define MAX_TARGETS 16
+#define SOLVER_REPLAY_MAX_ROWS 12
+#define SOLVER_REPLAY_MAX_COLS 16
+
+struct SolverReplayBoxSnap {
+    char id;
+    point pos;
+    bool active;
+    bool show_id;
+    bool verified;
+    char real_id;
+};
+
+struct SolverReplayTargetSnap {
+    char id;
+    point pos;
+    bool show_id;
+    bool verified;
+    char real_id;
+};
+
+struct SolverReplayFrame {
+    int rows;
+    int cols;
+    point player;
+    char grid[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+    SolverReplayBoxSnap boxes[MAX_BOXES];
+    int box_count;
+    SolverReplayTargetSnap targets[MAX_TARGETS];
+    int target_count;
+    point bombs[MAX_BOXES];
+    int bomb_count;
+};
+
+typedef void (*SolverReplayCaptureFn)(const SolverReplayFrame* frame, void* user_ctx);
 
 struct BoxEntry {
     char id;
@@ -235,6 +308,9 @@ public:
     // Game Mode: 0 = Classic (No ID), 1 = Semantic (With ID)
     int game_mode;
 
+    bool dry_run;    // dry-run mode: skip all hardware interaction, keep planning logic
+    bool debug_stats; // sdbg 专用：打印 subtask iters/max_open 统计到串口；默认 false 不加负担
+
     SemanticSolver(const char* map_str);
     ~SemanticSolver();
     
@@ -244,7 +320,10 @@ public:
     void draw_grid_lcd() const; // LCD drawing
     void solve();
     void set_path_capture(SimpleVector<point>* capture);
+    void set_replay_capture(SolverReplayCaptureFn capture_fn, void* user_ctx);
     void notify_id(char id); // Callback for WiFi/UART
+    void prepare_dry_run_identification(); // sdbg dry-run: simulate Phase 1 ID results
+    bool simulate_phase0_observation();   // Phase 0 观察模拟（仅 SDBG dry_run 时执行）
 
 private:
     mutable bool grid_drawn;
@@ -258,6 +337,8 @@ private:
     // Search
     SimpleVector<point> get_neighbors(point p);
     SimpleVector<point> bfs_path(point start, point end, const SimpleVector<point>& obstacles);
+    SimpleVector<point> reduce_path_turns(const SimpleVector<point>& path, const SimpleVector<point>& obstacles);
+    bool validate_L_path(point from, point to, bool row_first, const SimpleVector<point>& obstacles);
     int heuristic(point a, point b);
     
     SimpleVector<point> astar_path_through_walls(point start, point end);
@@ -276,6 +357,9 @@ private:
     SimpleVector<Task> evaluate_tasks(const SimpleVector<char>& pending_tasks);
     int calculate_bomb_benefit(point wall_pos, point box_pos, point box_target);
     SimpleVector<point>* path_capture;
+    SolverReplayCaptureFn replay_capture_fn;
+    void* replay_capture_ctx;
+    void capture_replay_frame() const;
 
     struct SubtaskResult {
         bool success;
@@ -335,12 +419,60 @@ private:
     point pose_sync_last_expected;
     point pose_sync_last_observed;
     void reset_pose_sync_state();
-    bool handle_pose_sync_after_motion(point& player_pos, point expected_pos, const char* stage_tag);
+    bool handle_pose_sync_after_motion(point& player_pos, point expected_pos, const char* stage_tag,
+                                          float sync_offset_x = 0.0f, float sync_offset_y = 0.0f);
     
     // Dead Loop Prevention
     char last_buffer_id = 0;
     point last_buffer_from = point(-1, -1);
     
+    // =========================================================================
+    // Classic Solver (game_mode == 0) — Independent solve path
+    // =========================================================================
+    static const int CLASSIC_INF_COST = 999999;
+    
+    // Target occupation tracking for Classic mode
+    bool classic_target_occupied[MAX_TARGETS];
+    
+    // Classic Phase 2 entry point (梯度3 dispatcher)
+    void classic_solve_phase2();
+    
+    // 梯度1: Greedy assignment with replanning
+    bool classic_solve_greedy();
+    
+    // 梯度2: Joint IDA* for N<=3 boxes
+    // [DEAD CODE 2026-05] classic_solve_phase2() 已统一走 greedy，IDA* 入口不再被调用。
+    // 保留函数声明在 #if 0 围栏内，以便未来需要重启梯度分派时整体恢复。
+#if 0  /* Classic IDA* — fenced dead code (kept for potential rollback) */
+    bool classic_joint_ida_star();
+#endif
+    
+    // Cost computation
+    int classic_compute_real_cost(int box_idx, int target_idx);
+    void classic_build_cost_matrix(int* cost, int* box_indices, int nb, int* target_indices, int nt);
+    
+    // Hungarian algorithm (min-cost assignment, O(n^3))
+    void classic_hungarian(const int* cost, int n, int* assignment);
+    
+    // Check if pos is an unoccupied target; returns target index or -1
+    int classic_find_free_target_at(point pos) const;
+    
+    // Deadlock detection for Classic mode
+    bool classic_is_simple_deadlock(point box_pos) const;
+
+    // IDA* recursive depth-first search helper
+    // Returns: -1 = solution found, 0 = exhausted, >0 = next threshold
+    // [DEAD CODE 2026-05] 与上面 classic_joint_ida_star 一起围起来；ClassicIDAState
+    // 的完整定义同步在 .cpp 的 #if 0 内。
+#if 0  /* Classic IDA* — fenced dead code (kept for potential rollback) */
+    struct ClassicIDAState;
+    int classic_ida_dfs(ClassicIDAState& state, int g, int threshold,
+                        SimpleVector<Action>& path, int max_depth, int* iterations);
+#endif
+    
+    // BFS reachability check (no path needed, just true/false)
+    bool classic_bfs_reachable(point start, point end, const point* obstacles, int n_obs) const;
+
     // Status Reporting
     char last_action_status[64];
 };

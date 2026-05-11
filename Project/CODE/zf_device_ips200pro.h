@@ -22,6 +22,7 @@ extern soft_spi_info_struct ips200pro_spi_obj;
 #define IPS200PRO_DEFAULT_FORMAT                (IPS200PRO_FORMAT_UTF8)  // 默认编码格式，根据源文件编码设置，建议设置成 UTF-8
 #define IPS200PRO_DEFAULT_FONT_SIZE             ( FONT_SIZE_16      )   // Ĭ��ָ����С�����ڳ�ʼ����Ļ��ʱ���������
 #define IPS200PRO_DEFAULT_OPTIMIZE              ( 1                 )   // 0:�ر��Ż� 1�������Ż���Ĭ�Ͽ����Ż������ڳ�ʼ����Ļ��ʱ���������
+#define IPS200PRO_PRINTF_BUFFER_SIZE            ( 96                )   // 标签/表格格式化缓存，横屏调参页需要更长文本
 
 // RGB888תRGB565�궨��
 #define IPS200PRO_RGB888_TO_RGB565(r8, g8, b8)  ((((r8 >> 3) & 0x1FU) << 11) | (((g8 >> 2) & 0x3FU) << 5) |  ((b8 >> 3) & 0x1FU))
@@ -675,6 +676,15 @@ uint16	ips200pro_image_create        	(int16 x, int16 y, uint16 width, uint16 he
 // ��ע˵��     ���ͼ����ȡ��߶�������Ŀ��ȡ��߶Ȳ�һ�£�����Զ����ţ��������Żᵼ����Ļ�����½����Ӷ����ܵ�����ʾ֡���½�
 //-------------------------------------------------------------------------------------------------------------------
 uint8	ips200pro_image_display      	(uint16 image_id, const void *image, uint16 width, uint16 height, ips200pro_image_type_enum image_type, uint8 threshold);
+
+//-------------------------------------------------------------------------------------------------------------------
+// 函数名称     刷新图像控件当前绘制层
+// 输入参数     image_id        图像控件 ID
+// 返回参数     uint8           状态 0 成功 1 失败
+// 使用示例     ips200pro_image_refresh(image_id);  //
+// 备注说明     提交此前通过 draw_line / draw_rectangle 写入的图形，不额外发送整帧图像数据
+//-------------------------------------------------------------------------------------------------------------------
+uint8   ips200pro_image_refresh        (uint16 image_id);
 
 //-------------------------------------------------------------------------------------------------------------------
 // �������     ͼ���������

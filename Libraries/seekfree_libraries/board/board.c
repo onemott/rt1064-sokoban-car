@@ -458,8 +458,8 @@ void board_init(void)
     gpio_init(SWITCH2, GPI, GPIO_HIGH, GPI_PULL_UP);
 	
 #if (1==PRINTF_ENABLE)      //初始化调试串口
-	if(gpio_get(SWITCH1)&&gpio_get(SWITCH2))
-	{
+//	if(gpio_get(SWITCH1)&&gpio_get(SWITCH2))
+//	{
     BOARD_InitDebugConsole();
     uart_init(DEBUG_UART, DEBUG_UART_BAUD, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);
     
@@ -472,7 +472,7 @@ void board_init(void)
     
     NVIC_SetPriority(LPUART1_IRQn, 14);         //设置串口中断优先级 范围0-15 越小优先级越高
     uart_rx_irq(DEBUG_UART, 1);
-    }
+//    }
 #endif
     
     NVIC_SetPriorityGrouping(((uint32_t)0x3));  //设置中断优先级分组

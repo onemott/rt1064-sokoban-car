@@ -99,4 +99,4 @@
   ..\CODE\menu.h ..\CODE\zf_common_interrupt.h \
   ..\CODE\zf_device_config.h ..\USER\inc\isr.h ..\CODE\direction.h \
   ..\CODE\zf_driver_soft_spi.h ..\CODE\zf_device_ips200pro.h \
-  ..\CODE\paw3395.h
+  ..\CODE\paw3395.h ..\CODE\i_loop_ctrl.h
