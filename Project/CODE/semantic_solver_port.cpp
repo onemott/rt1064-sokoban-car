@@ -1,5 +1,6 @@
 #include "semantic_solver_port.h"
 #include "buzzer.h"
+#include "fault_monitor.h"
 
 extern "C" {
     #include "zf_gpio.h"
@@ -22,8 +23,8 @@ extern "C" {
     extern void openmv_switch_to_object_model(void);
     extern void openmv_switch_to_digit_model(void);
     extern void openmv_request_identification(void);
+    extern void openmv_cancel_identification_request(void);
     extern volatile uint8_t switch_model_confirmed;
-    extern volatile uint8_t req_id_target;
     
     extern void openmv_send_remap(void);
     extern void openmv_request_map(void);
@@ -41,10 +42,6 @@ const uint16_t COL_CYAN    = RGB565_CYAN;
 const uint16_t COL_PURPLE  = RGB565_PURPLE;
 const uint16_t COL_WHITE   = RGB565_WHITE;
 const uint16_t COL_PINK    = RGB565_PINK;
-
-// --- Debugging Flags ---
-volatile bool g_phase0_pause = ENABLE_PHASE0_PAUSE; // Set to true via debugger to pause after Phase 0 calibration
-
 // ----------------------------------------------------------------------------
 // SDRAM Heap Initialization
 // ----------------------------------------------------------------------------
@@ -121,6 +118,22 @@ static int sdram_heap_init(void)
 }
 INIT_APP_EXPORT(sdram_heap_init);
 
+// 将地图数据放在 SDRAM 中
+// AT_SDRAM_SECTION(static char map_buffer[4096]); 
+static char* map_buffer = NULL;
+// 保护 openmv_path_busy 和 openmv_map_cache 等 main 线程与求解线程间共享变量，防止竞态条件
+static rt_mutex_t openmv_path_mutex = RT_NULL;
+
+static int openmv_path_mutex_init(void)
+{
+    openmv_path_mutex = rt_mutex_create("omv_path", RT_IPC_FLAG_PRIO);
+    if (openmv_path_mutex == RT_NULL) {
+        rt_kprintf("[openmv] ERROR: failed to create openmv_path_mutex\n");
+    }
+    return 0;
+}
+INIT_APP_EXPORT(openmv_path_mutex_init);
+
 // ----------------------------------------------------------------------------
 // Solver Implementation
 // ----------------------------------------------------------------------------
@@ -138,17 +151,12 @@ static void clear_screen() {
 static void my_sleep_ms(int ms) {
     rt_thread_mdelay(ms);
 }
-
-// 将地图数据放在 SDRAM 中
-// AT_SDRAM_SECTION(static char map_buffer[4096]); 
-static char* map_buffer = NULL;
 static volatile bool openmv_path_busy = false;
 static char openmv_map_cache[256];
 static void openmv_show_path_on_lcd(const SimpleVector<point>& path);
 static volatile int g_demo_enabled = 1;
 static int g_game_mode = 1; // 0=Classic, 1=Semantic (Default)
-static int g_home_row = -1; // -1 = Auto-detect from map '@'
-static int g_home_col = -1;
+
 
 static void set_move_failure_status(char *status_buf, size_t status_buf_size, MoveResult result)
 {
@@ -164,6 +172,7 @@ typedef enum {
     SEMANTIC_MANUAL_STATE_PAUSED_TURN,
     SEMANTIC_MANUAL_STATE_PAUSED_STEP,
     SEMANTIC_MANUAL_STATE_FINISHED,
+    SEMANTIC_MANUAL_STATE_DENIED,
     SEMANTIC_MANUAL_STATE_ERROR
 } SemanticManualState;
 
@@ -176,7 +185,18 @@ typedef enum {
 static volatile int g_manual_debug_enabled = ENABLE_BUTTON_STEP_DEBUG;
 static volatile SemanticManualState g_manual_debug_state = SEMANTIC_MANUAL_STATE_IDLE;
 static volatile SemanticManualPauseMode g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_NONE;
+static volatile int g_manual_waiting_visual_segment = 0;
+static volatile int g_manual_launch_ready = 0;
 static rt_sem_t g_manual_solver_sem = RT_NULL;
+static char g_manual_hint[64] = {0};
+static const uint32_t OPENMV_SOLVER_REENTRY_WAIT_TIMEOUT_MS = 1500u;
+static const uint32_t OPENMV_SOLVER_REENTRY_WAIT_STEP_MS = 20u;
+static const uint32_t RETURN_RECHECK_WAIT_STEP_MS = 20u;
+static const uint32_t RETURN_RECHECK_SINGLE_TIMEOUT_MS = 1800u;
+static const int RETURN_RECHECK_MAX_COMPENSATIONS = 3;
+// 手动 KEY4 进入 Phase0 时，允许仅首轮跳过 solve() 开头的位置校验，避免在第一步动作前阻塞。
+// 这是 one-shot 标志：solve() 消费后立即清零，不影响自动流程和后续位姿同步/校验。
+static volatile int g_manual_skip_initial_verify_once = 0;
 
 static const char* semantic_manual_state_name_from_value(SemanticManualState state)
 {
@@ -189,6 +209,7 @@ static const char* semantic_manual_state_name_from_value(SemanticManualState sta
     case SEMANTIC_MANUAL_STATE_PAUSED_TURN: return "TURN_READY";
     case SEMANTIC_MANUAL_STATE_PAUSED_STEP: return "STEP_READY";
     case SEMANTIC_MANUAL_STATE_FINISHED: return "FINISHED";
+    case SEMANTIC_MANUAL_STATE_DENIED: return "DENIED";
     case SEMANTIC_MANUAL_STATE_ERROR: return "ERROR";
     default: return "UNKNOWN";
     }
@@ -197,12 +218,33 @@ static const char* semantic_manual_state_name_from_value(SemanticManualState sta
 static void semantic_manual_set_state(SemanticManualState state, const char* reason)
 {
     g_manual_debug_state = state;
+    if (state != SEMANTIC_MANUAL_STATE_PAUSED_STEP &&
+        state != SEMANTIC_MANUAL_STATE_PAUSED_TURN &&
+        state != SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE &&
+        state != SEMANTIC_MANUAL_STATE_DENIED &&
+        state != SEMANTIC_MANUAL_STATE_ERROR) {
+        g_manual_hint[0] = '\0';
+    }
+    if (state != SEMANTIC_MANUAL_STATE_PAUSED_STEP) {
+        g_manual_waiting_visual_segment = 0;
+    }
     if (reason && reason[0] != '\0') {
         rt_kprintf("[MANUAL] State -> %s (%s)\n",
                    semantic_manual_state_name_from_value(state), reason);
     } else {
         rt_kprintf("[MANUAL] State -> %s\n", semantic_manual_state_name_from_value(state));
     }
+}
+
+static void semantic_manual_format_grid_value(char *buf, size_t buf_size, float value)
+{
+    int scaled = (int)(fabsf(value) * 100.0f + 0.5f);
+
+    if (buf == RT_NULL || buf_size == 0u) {
+        return;
+    }
+
+    rt_snprintf(buf, buf_size, "%d.%02d", scaled / 100, scaled % 100);
 }
 
 static int semantic_manual_ensure_sem(void)
@@ -254,7 +296,405 @@ static bool semantic_manual_pause_if_stepwise(SemanticManualState pause_state, c
     if (!g_manual_debug_enabled || g_manual_pause_mode != SEMANTIC_MANUAL_PAUSE_STEPWISE) {
         return true;
     }
+    g_manual_waiting_visual_segment = 0;
     return semantic_manual_pause_here(pause_state, reason);
+}
+
+static void semantic_manual_format_visual_segment_hint(char *buf,
+                                                       size_t buf_size,
+                                                       const VisualGuideSegmentStatus *status,
+                                                       int allow_continue)
+{
+    if (buf == RT_NULL || buf_size == 0u) {
+        return;
+    }
+
+    if (status == RT_NULL) {
+        if (allow_continue) {
+            rt_snprintf(buf, buf_size, "稳检完成 可续跑");
+        } else {
+            rt_snprintf(buf, buf_size, "稳检禁续 状态缺失");
+        }
+        return;
+    }
+
+    if (!status->valid) {
+        if (allow_continue && status->can_continue &&
+            status->review_state == VISUAL_GUIDE_REVIEW_WAIT_NEW_FRAME) {
+            rt_snprintf(buf, buf_size, "%d段无新ABS 放行续跑",
+                        (int)status->completed_segments);
+        } else {
+            rt_snprintf(buf, buf_size, "%d段稳检 等新帧超时",
+                        (int)status->completed_segments);
+        }
+        return;
+    }
+
+    {
+        char dr_buf[12];
+        char dc_buf[12];
+
+        semantic_manual_format_grid_value(dr_buf, sizeof(dr_buf), status->remain_row_grid);
+        semantic_manual_format_grid_value(dc_buf, sizeof(dc_buf), status->remain_col_grid);
+
+        if (status->review_state == VISUAL_GUIDE_REVIEW_STALE_ABS) {
+            rt_snprintf(buf, buf_size, "%d段稳检旧簇 等更新 dr%s dc%s",
+                        (int)status->completed_segments,
+                        dr_buf,
+                        dc_buf);
+        } else if (allow_continue) {
+            rt_snprintf(buf, buf_size, "%d段稳检完 续%d dr%s dc%s",
+                        (int)status->completed_segments,
+                        (int)status->next_segment_index,
+                        dr_buf,
+                        dc_buf);
+        } else {
+            rt_snprintf(buf, buf_size, "%d段稳检禁续 dr%s dc%s",
+                        (int)status->completed_segments,
+                        dr_buf,
+                        dc_buf);
+        }
+    }
+}
+
+static void semantic_manual_set_denied_state_if_needed(const char *reason)
+{
+    if (!g_manual_debug_enabled) {
+        return;
+    }
+
+    semantic_manual_set_state(SEMANTIC_MANUAL_STATE_DENIED, reason);
+}
+
+static int semantic_manual_is_denied_state(void)
+{
+    return g_manual_debug_state == SEMANTIC_MANUAL_STATE_DENIED ? 1 : 0;
+}
+
+static int semantic_move_result_allows_progress(MoveResult result)
+{
+    return (result == MOVE_RESULT_REACHED ||
+            result == MOVE_RESULT_VISUAL_SEGMENT_FORCED_PASS) ? 1 : 0;
+}
+
+static bool semantic_manual_consume_visual_segment_limits(int target_row, int target_col, MoveResult *result)
+{
+    if (result == RT_NULL) {
+        return false;
+    }
+
+    while (1) {
+        if (*result == MOVE_RESULT_VISUAL_SEGMENT_LIMIT) {
+            VisualGuideSegmentStatus status = {0};
+            visual_guide_debug_get_status(&status);
+
+            if (!g_manual_debug_enabled || g_manual_pause_mode != SEMANTIC_MANUAL_PAUSE_STEPWISE) {
+                if (!status.valid &&
+                    status.review_state == VISUAL_GUIDE_REVIEW_WAIT_NEW_FRAME) {
+                    rt_kprintf("[VIS_GUIDE] auto continue without fresh ABS seg%d -> seg%d target=(%d,%d) seq=%u->%u\n",
+                               (int)status.completed_segments,
+                               (int)status.next_segment_index,
+                               target_row, target_col,
+                               (unsigned int)status.ref_seq,
+                               (unsigned int)status.last_seq);
+                } else {
+                    rt_kprintf("[VIS_GUIDE] auto continue seg%d -> seg%d target=(%d,%d)\n",
+                               (int)status.completed_segments,
+                               (int)status.next_segment_index,
+                               target_row, target_col);
+                }
+                *result = move_to_grid_visual_guided(target_row, target_col);
+                continue;
+            }
+
+            semantic_manual_format_visual_segment_hint(g_manual_hint, sizeof(g_manual_hint),
+                                                       &status, 1);
+            g_manual_waiting_visual_segment = 1;
+            if (status.valid) {
+                char abs_row_buf[12];
+                char abs_col_buf[12];
+                char dr_buf[12];
+                char dc_buf[12];
+
+                semantic_manual_format_grid_value(abs_row_buf, sizeof(abs_row_buf), status.sample_abs_row);
+                semantic_manual_format_grid_value(abs_col_buf, sizeof(abs_col_buf), status.sample_abs_col);
+                semantic_manual_format_grid_value(dr_buf, sizeof(dr_buf), status.remain_row_grid);
+                semantic_manual_format_grid_value(dc_buf, sizeof(dc_buf), status.remain_col_grid);
+                rt_kprintf("[VIS_GUIDE] 第%d段完成，稳检后可按 KEY3/KEY4 续跑第%d段 target=(%d,%d) abs=(%s,%s) remain=(%s,%s) seq=%u->%u\n",
+                           (int)status.completed_segments,
+                           (int)status.next_segment_index,
+                           status.target_row_1based,
+                           status.target_col_1based,
+                           abs_row_buf,
+                           abs_col_buf,
+                           dr_buf,
+                           dc_buf,
+                           (unsigned int)status.ref_seq,
+                           (unsigned int)status.last_seq);
+            } else {
+                rt_kprintf("[VIS_GUIDE] 第%d段完成，可按 KEY3/KEY4 续跑第%d段，但稳检未取到新 ABS target=(%d,%d) seq=%u->%u\n",
+                           (int)status.completed_segments,
+                           (int)status.next_segment_index,
+                           status.target_row_1based,
+                           status.target_col_1based,
+                           (unsigned int)status.ref_seq,
+                           (unsigned int)status.last_seq);
+            }
+            if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_STEP,
+                                            "vis guide wait next seg")) {
+                return false;
+            }
+            g_manual_waiting_visual_segment = 0;
+            *result = move_to_grid_visual_guided(target_row, target_col);
+            continue;
+        }
+
+        if (*result == MOVE_RESULT_VISUAL_SEGMENT_DENIED) {
+            VisualGuideSegmentStatus status = {0};
+            visual_guide_debug_get_status(&status);
+            semantic_manual_format_visual_segment_hint(g_manual_hint, sizeof(g_manual_hint),
+                                                       &status, 0);
+            g_manual_waiting_visual_segment = 0;
+            semantic_manual_set_denied_state_if_needed("vis guide continue denied");
+            if (status.valid) {
+                char abs_row_buf[12];
+                char abs_col_buf[12];
+                char dr_buf[12];
+                char dc_buf[12];
+
+                semantic_manual_format_grid_value(abs_row_buf, sizeof(abs_row_buf), status.sample_abs_row);
+                semantic_manual_format_grid_value(abs_col_buf, sizeof(abs_col_buf), status.sample_abs_col);
+                semantic_manual_format_grid_value(dr_buf, sizeof(dr_buf), status.remain_row_grid);
+                semantic_manual_format_grid_value(dc_buf, sizeof(dc_buf), status.remain_col_grid);
+                rt_kprintf("[VIS_GUIDE] 第%d段完成，稳检后偏差过大，禁止续跑第%d段 target=(%d,%d) abs=(%s,%s) remain=(%s,%s) seq=%u->%u\n",
+                           (int)status.completed_segments,
+                           (int)status.next_segment_index,
+                           status.target_row_1based,
+                           status.target_col_1based,
+                           abs_row_buf,
+                           abs_col_buf,
+                           dr_buf,
+                           dc_buf,
+                           (unsigned int)status.ref_seq,
+                           (unsigned int)status.last_seq);
+            } else {
+                rt_kprintf("[VIS_GUIDE] 第%d段完成，稳检未取到新 ABS，进入人工接管 target=(%d,%d) seq=%u->%u\n",
+                           (int)status.completed_segments,
+                           status.target_row_1based,
+                           status.target_col_1based,
+                           (unsigned int)status.ref_seq,
+                           (unsigned int)status.last_seq);
+            }
+            return true;
+        }
+
+        if (*result == MOVE_RESULT_VISUAL_SEGMENT_STALE_ABS) {
+            VisualGuideSegmentStatus status = {0};
+            visual_guide_debug_get_status(&status);
+
+            if (!g_manual_debug_enabled || g_manual_pause_mode != SEMANTIC_MANUAL_PAUSE_STEPWISE) {
+                rt_kprintf("[VIS_GUIDE] stale ABS cluster after seg%d, retry review for target=(%d,%d)\n",
+                           (int)status.completed_segments,
+                           target_row, target_col);
+                rt_thread_mdelay(120);
+                *result = move_to_grid_visual_guided(target_row, target_col);
+                continue;
+            }
+
+            semantic_manual_format_visual_segment_hint(g_manual_hint, sizeof(g_manual_hint),
+                                                       &status, 0);
+            g_manual_waiting_visual_segment = 1;
+            if (status.valid) {
+                char abs_row_buf[12];
+                char abs_col_buf[12];
+                char dr_buf[12];
+                char dc_buf[12];
+
+                semantic_manual_format_grid_value(abs_row_buf, sizeof(abs_row_buf), status.sample_abs_row);
+                semantic_manual_format_grid_value(abs_col_buf, sizeof(abs_col_buf), status.sample_abs_col);
+                semantic_manual_format_grid_value(dr_buf, sizeof(dr_buf), status.remain_row_grid);
+                semantic_manual_format_grid_value(dc_buf, sizeof(dc_buf), status.remain_col_grid);
+                rt_kprintf("[VIS_GUIDE] 第%d段完成，稳检样本滞后，按 KEY3/KEY4 重新复检/续跑 target=(%d,%d) abs=(%s,%s) remain=(%s,%s) seq=%u->%u\n",
+                           (int)status.completed_segments,
+                           status.target_row_1based,
+                           status.target_col_1based,
+                           abs_row_buf,
+                           abs_col_buf,
+                           dr_buf,
+                           dc_buf,
+                           (unsigned int)status.ref_seq,
+                           (unsigned int)status.last_seq);
+            } else {
+                rt_kprintf("[VIS_GUIDE] 第%d段完成，稳检样本滞后，按 KEY3/KEY4 重新复检/续跑 target=(%d,%d) seq=%u->%u\n",
+                           (int)status.completed_segments,
+                           status.target_row_1based,
+                           status.target_col_1based,
+                           (unsigned int)status.ref_seq,
+                           (unsigned int)status.last_seq);
+            }
+            if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_STEP,
+                                            "vis guide stale abs")) {
+                return false;
+            }
+            g_manual_waiting_visual_segment = 0;
+            *result = move_to_grid_visual_guided(target_row, target_col);
+            continue;
+        }
+
+        g_manual_waiting_visual_segment = 0;
+        return true;
+    }
+}
+
+static int semantic_visual_target_to_display_1based(float target_grid)
+{
+    if (target_grid <= 0.0f) {
+        return 0;
+    }
+    return (int)(target_grid + 0.5f);
+}
+
+static bool semantic_manual_consume_visual_segment_limits_float(float target_row_1based,
+                                                                float target_col_1based,
+                                                                MoveResult *result)
+{
+    if (result == RT_NULL) {
+        return false;
+    }
+
+    const int target_row_display = semantic_visual_target_to_display_1based(target_row_1based);
+    const int target_col_display = semantic_visual_target_to_display_1based(target_col_1based);
+
+    while (1) {
+        if (*result == MOVE_RESULT_VISUAL_SEGMENT_LIMIT) {
+            VisualGuideSegmentStatus status = {0};
+            visual_guide_debug_get_status(&status);
+
+            if (!g_manual_debug_enabled || g_manual_pause_mode != SEMANTIC_MANUAL_PAUSE_STEPWISE) {
+                if (!status.valid &&
+                    status.review_state == VISUAL_GUIDE_REVIEW_WAIT_NEW_FRAME) {
+                    rt_kprintf("[VIS_GUIDE] auto continue without fresh ABS seg%d -> seg%d target=(%d,%d) float=(%.2f,%.2f) seq=%u->%u\n",
+                               (int)status.completed_segments,
+                               (int)status.next_segment_index,
+                               target_row_display, target_col_display,
+                               (double)target_row_1based, (double)target_col_1based,
+                               (unsigned int)status.ref_seq,
+                               (unsigned int)status.last_seq);
+                } else {
+                    rt_kprintf("[VIS_GUIDE] auto continue seg%d -> seg%d target=(%d,%d) float=(%.2f,%.2f)\n",
+                               (int)status.completed_segments,
+                               (int)status.next_segment_index,
+                               target_row_display, target_col_display,
+                               (double)target_row_1based, (double)target_col_1based);
+                }
+                *result = move_to_grid_visual_guided_float(target_row_1based, target_col_1based);
+                continue;
+            }
+
+            semantic_manual_format_visual_segment_hint(g_manual_hint, sizeof(g_manual_hint),
+                                                       &status, 1);
+            g_manual_waiting_visual_segment = 1;
+            if (status.valid) {
+                char abs_row_buf[12];
+                char abs_col_buf[12];
+                char dr_buf[12];
+                char dc_buf[12];
+
+                semantic_manual_format_grid_value(abs_row_buf, sizeof(abs_row_buf), status.sample_abs_row);
+                semantic_manual_format_grid_value(abs_col_buf, sizeof(abs_col_buf), status.sample_abs_col);
+                semantic_manual_format_grid_value(dr_buf, sizeof(dr_buf), status.remain_row_grid);
+                semantic_manual_format_grid_value(dc_buf, sizeof(dc_buf), status.remain_col_grid);
+                rt_kprintf("[VIS_GUIDE] 第%d段完成，稳检后可按 KEY3/KEY4 续跑第%d段 target=(%d,%d) abs=(%s,%s) remain=(%s,%s) seq=%u->%u\n",
+                           (int)status.completed_segments,
+                           (int)status.next_segment_index,
+                           status.target_row_1based,
+                           status.target_col_1based,
+                           abs_row_buf,
+                           abs_col_buf,
+                           dr_buf,
+                           dc_buf,
+                           (unsigned int)status.ref_seq,
+                           (unsigned int)status.last_seq);
+            } else {
+                rt_kprintf("[VIS_GUIDE] 第%d段完成，可按 KEY3/KEY4 续跑第%d段，但稳检未取到新 ABS target=(%d,%d) seq=%u->%u\n",
+                           (int)status.completed_segments,
+                           (int)status.next_segment_index,
+                           status.target_row_1based,
+                           status.target_col_1based,
+                           (unsigned int)status.ref_seq,
+                           (unsigned int)status.last_seq);
+            }
+            if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_STEP,
+                                            "vis guide wait next seg")) {
+                return false;
+            }
+            g_manual_waiting_visual_segment = 0;
+            *result = move_to_grid_visual_guided_float(target_row_1based, target_col_1based);
+            continue;
+        }
+
+        if (*result == MOVE_RESULT_VISUAL_SEGMENT_DENIED) {
+            return semantic_manual_consume_visual_segment_limits(target_row_display,
+                                                                 target_col_display,
+                                                                 result);
+        }
+
+        if (*result == MOVE_RESULT_VISUAL_SEGMENT_STALE_ABS) {
+            VisualGuideSegmentStatus status = {0};
+            visual_guide_debug_get_status(&status);
+
+            if (!g_manual_debug_enabled || g_manual_pause_mode != SEMANTIC_MANUAL_PAUSE_STEPWISE) {
+                rt_kprintf("[VIS_GUIDE] stale ABS cluster after seg%d, retry review for target=(%d,%d) float=(%.2f,%.2f)\n",
+                           (int)status.completed_segments,
+                           target_row_display, target_col_display,
+                           (double)target_row_1based, (double)target_col_1based);
+                rt_thread_mdelay(120);
+                *result = move_to_grid_visual_guided_float(target_row_1based, target_col_1based);
+                continue;
+            }
+
+            semantic_manual_format_visual_segment_hint(g_manual_hint, sizeof(g_manual_hint),
+                                                       &status, 0);
+            g_manual_waiting_visual_segment = 1;
+            if (status.valid) {
+                char abs_row_buf[12];
+                char abs_col_buf[12];
+                char dr_buf[12];
+                char dc_buf[12];
+
+                semantic_manual_format_grid_value(abs_row_buf, sizeof(abs_row_buf), status.sample_abs_row);
+                semantic_manual_format_grid_value(abs_col_buf, sizeof(abs_col_buf), status.sample_abs_col);
+                semantic_manual_format_grid_value(dr_buf, sizeof(dr_buf), status.remain_row_grid);
+                semantic_manual_format_grid_value(dc_buf, sizeof(dc_buf), status.remain_col_grid);
+                rt_kprintf("[VIS_GUIDE] 第%d段完成，稳检样本滞后，按 KEY3/KEY4 重新复检/续跑 target=(%d,%d) abs=(%s,%s) remain=(%s,%s) seq=%u->%u\n",
+                           (int)status.completed_segments,
+                           status.target_row_1based,
+                           status.target_col_1based,
+                           abs_row_buf,
+                           abs_col_buf,
+                           dr_buf,
+                           dc_buf,
+                           (unsigned int)status.ref_seq,
+                           (unsigned int)status.last_seq);
+            } else {
+                rt_kprintf("[VIS_GUIDE] 第%d段完成，稳检样本滞后，按 KEY3/KEY4 重新复检/续跑 target=(%d,%d) seq=%u->%u\n",
+                           (int)status.completed_segments,
+                           status.target_row_1based,
+                           status.target_col_1based,
+                           (unsigned int)status.ref_seq,
+                           (unsigned int)status.last_seq);
+            }
+            if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_STEP,
+                                            "vis guide stale abs")) {
+                return false;
+            }
+            g_manual_waiting_visual_segment = 0;
+            *result = move_to_grid_visual_guided_float(target_row_1based, target_col_1based);
+            continue;
+        }
+
+        return true;
+    }
 }
 
 extern "C" int solver_next_target_row = -1;
@@ -269,7 +709,12 @@ extern "C" int semantic_manual_is_enabled(void) {
     return g_manual_debug_enabled ? 1 : 0;
 }
 
+extern "C" int semantic_auto_solve_is_enabled(void) {
+    return IS_AUTO_SOLVE_ENABLED() ? 1 : 0;
+}
+
 extern "C" void semantic_manual_on_wait_map(void) {
+    g_manual_launch_ready = 0;
     if (!g_manual_debug_enabled) {
         return;
     }
@@ -278,33 +723,50 @@ extern "C" void semantic_manual_on_wait_map(void) {
 }
 
 extern "C" void semantic_manual_on_map_ready(void) {
+    g_manual_launch_ready = 1;
     if (!g_manual_debug_enabled) {
+        rt_kprintf("[MANUAL] Map cached. KEY4 can start normal solve.\n");
         return;
     }
     g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_NONE;
     semantic_manual_set_state(SEMANTIC_MANUAL_STATE_MAP_READY, "map cached, wait key4");
 }
 
-extern "C" int semantic_manual_phase0_start(void) {
-    if (!g_manual_debug_enabled) {
-        return -1;
-    }
+static int semantic_start_cached_map_from_key4(int stepwise_debug, const char* start_reason)
+{
     if (strlen(openmv_map_cache) == 0) {
-        semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "no cached map");
+        if (g_manual_debug_enabled) {
+            semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "no cached map");
+        }
         return -2;
     }
     if (openmv_path_busy) {
-        semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "solver busy");
+        if (g_manual_debug_enabled) {
+            semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "solver busy");
+        }
         return -3;
     }
-    if (semantic_manual_ensure_sem() != 0) {
-        return -4;
+    if (stepwise_debug) {
+        if (semantic_manual_ensure_sem() != 0) {
+            return -4;
+        }
+        semantic_manual_drain_sem();
+        g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE;
+        g_manual_skip_initial_verify_once = 1;
+        semantic_manual_set_state(SEMANTIC_MANUAL_STATE_RUNNING,
+                                  (start_reason && start_reason[0] != '\0') ? start_reason : "phase0 start");
+        fault_monitor_mark(FAULT_BC_KEY4_PHASE0_ACCEPT, "key4_phase0_accept");
+        rt_kprintf("[KEY4 PHASE0] accepted map_len=%d pause_mode=%d skip_once=%d\n",
+                   (int)strlen(openmv_map_cache),
+                   (int)g_manual_pause_mode,
+                   (int)g_manual_skip_initial_verify_once);
+    } else {
+        g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_NONE;
+        g_manual_skip_initial_verify_once = 0;
+        rt_kprintf("[KEY4 START] accepted normal run map_len=%d\n", (int)strlen(openmv_map_cache));
     }
 
-    semantic_manual_drain_sem();
-    g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE;
-    semantic_manual_set_state(SEMANTIC_MANUAL_STATE_RUNNING, "phase0 start");
-
+    g_manual_launch_ready = 0;
     current_angle_start_flag = 0;
     SysAnglePID_flag = 0;
     rt_thread_delay(100);
@@ -314,6 +776,74 @@ extern "C" int semantic_manual_phase0_start(void) {
 
     semantic_solve_openmv_path(openmv_map_cache);
     return 0;
+}
+
+extern "C" int semantic_manual_phase0_start(void) {
+    fault_monitor_mark(FAULT_BC_KEY4_PHASE0_ENTER, "key4_phase0_enter");
+    rt_kprintf("[KEY4 PHASE0] request state=%s map_len=%d busy=%d pause_mode=%d skip_once=%d\n",
+               semantic_manual_state_name_from_value(g_manual_debug_state),
+               (int)strlen(openmv_map_cache),
+               openmv_path_busy ? 1 : 0,
+               (int)g_manual_pause_mode,
+               (int)g_manual_skip_initial_verify_once);
+    if (!g_manual_debug_enabled) {
+        return -1;
+    }
+    return semantic_start_cached_map_from_key4(1, "phase0 start");
+}
+
+extern "C" int semantic_manual_request_phase0_start_from_source(const char* source_tag, uint32_t now_tick_ms) {
+    const char* src = (source_tag && source_tag[0] != '\0') ? source_tag : "unknown";
+    int ret = 0;
+    fault_monitor_mark(FAULT_BC_KEY4_SAFE_ENTER, src);
+
+    rt_kprintf("[KEY4 SAFE] src=%s tick=%u state=%s busy=%d map_len=%d\n",
+               src,
+               (unsigned int)now_tick_ms,
+               semantic_manual_state_name_from_value(g_manual_debug_state),
+               openmv_path_busy ? 1 : 0,
+               (int)strlen(openmv_map_cache));
+
+    if (g_manual_debug_enabled) {
+        if (g_manual_debug_state != SEMANTIC_MANUAL_STATE_MAP_READY) {
+            rt_kprintf("[KEY4 SAFE] src=%s reject=state_guard current=%s\n",
+                       src, semantic_manual_state_name_from_value(g_manual_debug_state));
+            return -11;
+        }
+        if (openmv_path_busy) {
+            rt_kprintf("[KEY4 SAFE] src=%s reject=solver_busy\n", src);
+            return -12;
+        }
+
+        ret = semantic_manual_phase0_start();
+        rt_kprintf("[KEY4 SAFE] src=%s phase0_ret=%d new_state=%s busy=%d\n",
+                   src,
+                   ret,
+                   semantic_manual_state_name_from_value(g_manual_debug_state),
+                   openmv_path_busy ? 1 : 0);
+        return ret;
+    }
+
+    if (semantic_auto_solve_is_enabled()) {
+        rt_kprintf("[KEY4 SAFE] src=%s reject=auto_solve_enabled\n", src);
+        return -10;
+    }
+    if (!g_manual_launch_ready) {
+        rt_kprintf("[KEY4 SAFE] src=%s reject=normal_start_not_ready\n", src);
+        return -11;
+    }
+    if (openmv_path_busy) {
+        rt_kprintf("[KEY4 SAFE] src=%s reject=solver_busy\n", src);
+        return -12;
+    }
+
+    ret = semantic_start_cached_map_from_key4(0, "normal start");
+    rt_kprintf("[KEY4 SAFE] src=%s normal_ret=%d launch_ready=%d busy=%d\n",
+               src,
+               ret,
+               (int)g_manual_launch_ready,
+               openmv_path_busy ? 1 : 0);
+    return ret;
 }
 
 extern "C" int semantic_manual_continue(void) {
@@ -341,6 +871,14 @@ extern "C" const char* semantic_manual_get_state_name(void) {
     return semantic_manual_state_name_from_value((SemanticManualState)g_manual_debug_state);
 }
 
+extern "C" const char* semantic_manual_get_hint(void) {
+    return g_manual_hint;
+}
+
+extern "C" int semantic_manual_is_waiting_visual_segment(void) {
+    return g_manual_waiting_visual_segment ? 1 : 0;
+}
+
 extern "C" void semantic_set_demo_enabled(int enabled) {
     g_demo_enabled = enabled ? 1 : 0;
 }
@@ -357,25 +895,7 @@ extern "C" void semantic_set_mode(int argc, char** argv) {
 }
 MSH_CMD_EXPORT(semantic_set_mode, Set Solver Mode 0=Classic 1=Semantic);
 
-extern "C" void semantic_set_home(int argc, char** argv) {
-    if (argc >= 3) {
-        int r = atoi(argv[1]);
-        int c = atoi(argv[2]);
-        // Allow -1 -1 to reset to auto
-        g_home_row = r;
-        g_home_col = c;
-        if (r < 0 || c < 0) {
-            rt_kprintf("Home position set to AUTO (Map Start)\n");
-        } else {
-            rt_kprintf("Home position set to (%d, %d)\n", r, c);
-        }
-    } else {
-        rt_kprintf("Usage: semantic_set_home <row> <col> (-1 -1 for Auto)\n");
-        if (g_home_row < 0) rt_kprintf("Current: AUTO\n");
-        else rt_kprintf("Current: (%d, %d)\n", g_home_row, g_home_col);
-    }
-}
-MSH_CMD_EXPORT(semantic_set_home, Set manual return home coordinate);
+
 
 
 // Visited array for solve_subtask (4MB), placed in SDRAM via dynamic allocation
@@ -384,6 +904,123 @@ static bool* subtask_visited_data_global = NULL;
 typedef bool VisitedArray[45][45][45][45];
 
 static SemanticSolver* g_solver_instance = NULL;
+
+/* ------------------------------------------------------------------
+ * Classic IDA* 启发用避墙 BFS 距离表 (2026-05 C-2 扩展)
+ *   每个 target 一张 rows×cols 表：假定只避墙时，box 用最少多少步
+ *   收之 → admissible 下界（实际最优可能更多，因为还要绕开其他 box）
+ *   所有 target 共享一个表组；target_count 在入口真实使用
+ *   内存: 16 * 12 * 16 * 2 = 6 KB，安全放 OCRAM
+ *   配套宏：CLASSIC_H_DIST(bp, t) 查表，超界/不可达 fallback Manhattan
+ *   [DEAD CODE 2026-05] classic_solve_phase2() 已统一走 greedy，本表仅被
+ *                        IDA* 使用，连同 IDA* 代码一起围到 #if 0 内。
+ * ------------------------------------------------------------------ */
+#if 0  /* Classic IDA* — fenced dead code (kept for potential rollback) */
+AT_OCRAM_SECTION(static int16_t s_classic_goal_dist
+                    [MAX_TARGETS]
+                    [SOLVER_REPLAY_MAX_ROWS]
+                    [SOLVER_REPLAY_MAX_COLS]);
+
+/* 启发查表宏：用 targets[] 和表数据，超界或 -1 时 fallback Manhattan */
+#define CLASSIC_H_DIST(bp, t)  \
+    (((bp).x >= 0 && (bp).x < SOLVER_REPLAY_MAX_ROWS && \
+      (bp).y >= 0 && (bp).y < SOLVER_REPLAY_MAX_COLS && \
+      s_classic_goal_dist[(t)][(bp).x][(bp).y] >= 0) \
+        ? (int)s_classic_goal_dist[(t)][(bp).x][(bp).y] \
+        : (abs((bp).x - targets[(t)].pos.x) + abs((bp).y - targets[(t)].pos.y)))
+#endif /* Classic IDA* fenced */
+
+/* ------------------------------------------------------------------
+ * Classic 死格表（2026-05 Task1 P0）——已回退
+ *   经 map_2 实测：即使 dead_tbl 移至 DTCM + 删除冗余循环，
+ *   开关=1 仍比开关=0 慢 ~11s。根因是死格剪枝改变 DFS 分支
+ *   探索顺序，导致 TT 命中分布、启发函数路径剧变。算法层问题，
+ *   非实现问题。任务 Task1 全部回退，仅保留诊断埋点。 */
+
+/* 计时暂存：build 与 IDA* 各自算完只存入这里，solve() 末尾和 TOTAL
+ * 一起打印；这样才不会被 MOVE EXEC 的上百行日志冲掉。
+ * 每次 solve() 入口会全部重置为 0 / "N/A"，不残留上次值。 */
+static uint32_t    s_classic_build_ms    = 0;
+static uint32_t    s_classic_core_ms     = 0;
+static const char* s_classic_core_status = "N/A";
+
+/* ------------------------------------------------------------------
+ * Classic IDA* Transposition Table (2026-05 Step B)
+ *   单轮作用域 TT：同一 iter 内若见过相同状态且存档 g 更小/相等，剪枝
+ *   跨 iter 用 epoch 隐式失效（不用 memset 清空）
+ *   key == 0 表示空槽；hash 结果保证非零（见 classic_tt_hash_fields）
+ *   内存: 4096 * 16B = 64 KB，OCRAM 可容纳
+ *   碰撞：64-bit FNV-1a，状态数 <1e5 时误剪概率 <1e-9，实测可接受；
+ *        若要严格最优，可关掉 TT（把 CLASSIC_TT_ENABLED 置 0）
+ *   [DEAD CODE 2026-05] IDA* 已停用，TT 机制整块围起。
+ * ------------------------------------------------------------------ */
+#if 0  /* Classic IDA* — fenced dead code (kept for potential rollback) */
+#define CLASSIC_TT_ENABLED 1
+#define CLASSIC_TT_SIZE    4096u          /* 必须是 2 的幂 */
+#define CLASSIC_TT_PROBE   8              /* 线性探测上限，超过则放弃存 */
+
+struct ClassicTTEntry {
+    uint64_t key;     /* 0 = empty；非零时存 hash(state) */
+    int16_t  best_g;  /* 该状态在 epoch 内见到过的最小 g */
+    uint16_t epoch;   /* IDDFS iter 号，不匹配则视为失效 */
+    uint32_t _pad;    /* 对齐到 16B */
+};
+
+AT_OCRAM_SECTION(static ClassicTTEntry s_classic_tt[CLASSIC_TT_SIZE]);
+
+/* 统计：只在 debug_stats 下使用 */
+static uint32_t s_classic_tt_hits    = 0;
+static uint32_t s_classic_tt_stores  = 0;
+static uint32_t s_classic_tt_probes  = 0;
+static uint32_t s_classic_tt_full    = 0;
+
+/* IDDFS iter 号，每 iter 递增，用于 TT 隐式跨轮失效 */
+static uint16_t s_classic_tt_epoch   = 0;
+
+/* classic_tt_hash_fields 定义位于 ClassicIDAState 完整定义之后（L5230 附近），
+ * 签名接收基本字段（不引用私有 nested struct），
+ * 由成员函数 classic_ida_dfs 内拆出字段后传入。*/
+
+/* 查询+更新：
+ *   ret == 1 : 命中且 stored_g <= g（此分支已被更好/等价路径覆盖，调用方应剪枝）
+ *   ret == 0 : 未命中或需要更新；函数内部已完成 store
+ * 同一 epoch 内若 stored_g > g，用当前 g 覆盖（发现更优到达方式）。
+ * 跨 epoch（epoch 不匹配）视为空槽，直接占用。
+ * 表满且全部线性探测位都被其他 key 占用时 → 丢弃存储（s_classic_tt_full++），不影响正确性。 */
+static inline int classic_tt_probe_or_store(uint64_t key, int g, uint16_t cur_epoch) {
+    uint32_t idx = (uint32_t)(key & (CLASSIC_TT_SIZE - 1u));
+    for (int i = 0; i < CLASSIC_TT_PROBE; ++i) {
+        ClassicTTEntry& e = s_classic_tt[idx];
+        s_classic_tt_probes++;
+        if (e.key == 0 || e.epoch != cur_epoch) {
+            /* 空槽或跨 epoch 失效：占用 */
+            e.key    = key;
+            e.best_g = (int16_t)g;
+            e.epoch  = cur_epoch;
+            s_classic_tt_stores++;
+            return 0;
+        }
+        if (e.key == key) {
+            if ((int)e.best_g <= g) {
+                s_classic_tt_hits++;
+                return 1;  /* 命中：剪枝 */
+            }
+            e.best_g = (int16_t)g;  /* 更优到达方式：更新 */
+            return 0;
+        }
+        idx = (idx + 1u) & (CLASSIC_TT_SIZE - 1u);
+    }
+    s_classic_tt_full++;
+    return 0;
+}
+
+static inline void classic_tt_reset_counters() {
+    s_classic_tt_hits   = 0;
+    s_classic_tt_stores = 0;
+    s_classic_tt_probes = 0;
+    s_classic_tt_full   = 0;
+}
+#endif /* Classic IDA* fenced */
 
 extern "C" void semantic_notify_identification(char id) {
     if (g_solver_instance) {
@@ -405,21 +1042,28 @@ SemanticSolver::SemanticSolver(const char* map_str) {
     rows = 0;
     cols = 0;
     path_capture = NULL;
+    replay_capture_fn = NULL;
+    replay_capture_ctx = NULL;
     grid_drawn = false;
+
+    // 日志系统必须先初始化；infer_mapping() 会通过 PRINT_MSG -> solver_log() 记日志。
+    for(int i=0; i<LOG_HISTORY; ++i) memset(log_buffer[i], 0, LOG_WIDTH);
+    log_head = 0;
 
     parse_map(map_str);
     infer_mapping();
-    
-    // Init log
-    for(int i=0; i<LOG_HISTORY; ++i) memset(log_buffer[i], 0, LOG_WIDTH);
-    log_head = 0;
-    
+
     // Init status
     memset(last_action_status, 0, sizeof(last_action_status));
     rt_snprintf(last_action_status, sizeof(last_action_status), "Ready");
     reset_pose_sync_state();
     
     game_mode = g_game_mode;
+    dry_run = false;
+    debug_stats = false;
+    memset(classic_target_occupied, 0, sizeof(classic_target_occupied));
+    if (debug_stats) rt_kprintf("[SOLVER] constructor done. rows=%d cols=%d boxes=%d targets=%d bombs=%d mode=%d\n",
+               rows, cols, box_count, target_count, bomb_count, game_mode);
 }
 
 #define MAX_MAP_DIM 45
@@ -453,6 +1097,65 @@ void SemanticSolver::set_path_capture(SimpleVector<point>* capture) {
         path_capture->clear();
         path_capture->push_back(player);
     }
+}
+
+void SemanticSolver::set_replay_capture(SolverReplayCaptureFn capture_fn, void* user_ctx) {
+    replay_capture_fn = capture_fn;
+    replay_capture_ctx = user_ctx;
+    if (replay_capture_fn) {
+        capture_replay_frame();
+    }
+}
+
+void SemanticSolver::capture_replay_frame() const {
+    if (!replay_capture_fn) {
+        return;
+    }
+
+    SolverReplayFrame frame = {};
+    frame.rows = (rows < SOLVER_REPLAY_MAX_ROWS) ? rows : SOLVER_REPLAY_MAX_ROWS;
+    frame.cols = (cols < SOLVER_REPLAY_MAX_COLS) ? cols : SOLVER_REPLAY_MAX_COLS;
+    frame.player = player;
+
+    for (int r = 0; r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+        for (int c = 0; c < SOLVER_REPLAY_MAX_COLS; ++c) {
+            frame.grid[r][c] = ' ';
+        }
+    }
+
+    if (grid) {
+        for (int r = 0; r < frame.rows; ++r) {
+            for (int c = 0; c < frame.cols; ++c) {
+                frame.grid[r][c] = grid[r][c];
+            }
+        }
+    }
+
+    frame.box_count = (box_count < MAX_BOXES) ? box_count : MAX_BOXES;
+    for (int i = 0; i < frame.box_count; ++i) {
+        frame.boxes[i].id = boxes[i].id;
+        frame.boxes[i].pos = boxes[i].pos;
+        frame.boxes[i].active = boxes[i].active;
+        frame.boxes[i].show_id = boxes[i].show_id;
+        frame.boxes[i].verified = boxes[i].verified;
+        frame.boxes[i].real_id = boxes[i].real_id;
+    }
+
+    frame.target_count = (target_count < MAX_TARGETS) ? target_count : MAX_TARGETS;
+    for (int i = 0; i < frame.target_count; ++i) {
+        frame.targets[i].id = targets[i].id;
+        frame.targets[i].pos = targets[i].pos;
+        frame.targets[i].show_id = targets[i].show_id;
+        frame.targets[i].verified = targets[i].verified;
+        frame.targets[i].real_id = targets[i].real_id;
+    }
+
+    frame.bomb_count = (bomb_count < MAX_BOXES) ? bomb_count : MAX_BOXES;
+    for (int i = 0; i < frame.bomb_count; ++i) {
+        frame.bombs[i] = bombs[i];
+    }
+
+    replay_capture_fn(&frame, replay_capture_ctx);
 }
 
 void SemanticSolver::parse_map(const char* map_str) {
@@ -569,7 +1272,16 @@ void SemanticSolver::infer_mapping() {
     
     qsort(box_chars, box_count, sizeof(char), compare_char);
     qsort(target_chars, target_count, sizeof(char), compare_char);
-    
+
+    // 项目硬不变量：box_count == target_count 且一一配对。
+    // 如果解析结果不等，必然是地图生成器 / 上传数据发生数据破坏，
+    // 用 rt_kprintf 高亮报警便于一眼定位（不受 debug_stats 遣蔽）。
+    if (box_count != target_count) {
+        rt_kprintf("[SOLVER][INVARIANT] box/target count mismatch: %d/%d\n",
+                   box_count, target_count);
+    }
+    // min() 作为安全边界保留：不变量下等价于 box_count/target_count；
+    // 即使不变量被破坏也避免越界访问 target_chars[] / box_chars[]。
     int count = (box_count < target_count) ? box_count : target_count;
     for(int i=0; i<count; ++i) {
         mapping[mapping_count].box = box_chars[i];
@@ -775,8 +1487,18 @@ void SemanticSolver::draw_grid_lcd() const {
 }
 
 void SemanticSolver::print_grid() const {
+    // [DIAG-MUTE] 临时屏蔽网格字符输出，避免大量终端内容覆盖 DIAG 诊断日志。
+    // 恢复方法：删除下方 return; 并取消 #if 0 / #endif 包裹。
+    return;
+#if 0
+    if (debug_stats) rt_kprintf("[SOLVER] print_grid enter\n");
     // Update LCD
-    draw_grid_lcd();
+    // [DISABLED] draw_grid_lcd() 已禁用，原因：
+    // 在求解线程中调用 draw_grid_lcd() 会与 main 线程的 ipsPhone_show 并发操作
+    // 同一 SPI 总线/LCD 控制器，无互斥保护时触发 HardFault 死机（已通过诊断日志确认）。
+    // main 线程的 ipsPhone_show 系列调用已承担所有屏幕显示职责。
+    // [恢复条件] 若未来需恢复，必须引入全局 LCD 互斥锁或改用主线程代理刷新方案。
+    // draw_grid_lcd() 已通过 #if 0 禁用（见下）
 
     if (!grid) return;
 
@@ -789,7 +1511,7 @@ void SemanticSolver::print_grid() const {
     rt_kprintf("-----------------------+----------------------------------\033[K\n");
     
     int max_r = (rows > LOG_HISTORY) ? rows : LOG_HISTORY;
-    char line_buf[256];
+    static char line_buf[256];
     
     for (int r = 0; r < max_r; ++r) {
         int len = 0;
@@ -851,6 +1573,7 @@ void SemanticSolver::print_grid() const {
     }
     // Clear any extra lines below if needed (optional)
     rt_kprintf("\033[J"); 
+#endif
 }
 
 SimpleVector<point> SemanticSolver::bfs_path_ignore_boxes(point start, point end) {
@@ -1389,38 +2112,101 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     }
     
     bool is_bomb_task = is_wall(target_pos.x, target_pos.y);
-    
-    SimpleVector<StateNode> open_list;
-    SimpleVector<Action> initial_path;
-    int h_val = heuristic(box_pos, target_pos);
-    open_list.push_back({h_val, 0, h_val, box_pos, player, initial_path});
-    
-    int max_open_size = 0;
 
-    // Use the same visited array logic
-    typedef bool VisitedArray[32][32][32][32];
-    static bool* subtask_visited_data = NULL;
-
-    if (subtask_visited_data == NULL) {
-        subtask_visited_data = (bool*)rt_memheap_alloc(&sdram_heap, 32*32*32*32 * sizeof(bool));
-        if (subtask_visited_data == NULL) {
-            PRINT_MSG("Error: Failed to allocate subtask_visited in SDRAM!\n");
-            return {false, 0, point(), SimpleVector<Action>(0), point()};
+    /* ------------------------------------------------------------------
+     * C-2: 启发函数升级——target 反向 BFS 避墙避 box 距离表
+     *   原实现：heuristic() = Manhattan，对于有墙/有霁的地图偏低，扩张量大
+     *   新实现：入口做 1 次 BFS——起点 target_pos，邻居避开 wall +
+     *         other_boxes（subtask 内其他箱不动），得 dist 表；
+     *         每次扩展 O(1) 查表，仍 admissible（下界）
+     *   特殊：bomb task 下 target 本身是 wall，仔细以 target 为 dist=0 起点
+     *         即可，邻居扩展时仍检查 is_wall，只有起点 wall 不检查
+     *   不可达 fallback：表中为 -1 时退回 Manhattan（避免错误无穷大）
+     * ------------------------------------------------------------------ */
+    static int16_t goal_dist_tbl[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+    for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri) {
+        for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci) {
+            goal_dist_tbl[ri][ci] = -1;
         }
     }
-    
-    VisitedArray& subtask_visited = *reinterpret_cast<VisitedArray*>(subtask_visited_data);
-    
-    #define SAFE_VISITED(bx, by, px, py) \
-        if ((bx) >= 0 && (bx) < 32 && (by) >= 0 && (by) < 32 && \
-            (px) >= 0 && (px) < 32 && (py) >= 0 && (py) < 32) \
-            subtask_visited[bx][by][px][py]
+    {
+        SimpleQueue<point> gq;
+        if (target_pos.x >= 0 && target_pos.x < SOLVER_REPLAY_MAX_ROWS &&
+            target_pos.y >= 0 && target_pos.y < SOLVER_REPLAY_MAX_COLS &&
+            target_pos.x < rows && target_pos.y < cols) {
+            goal_dist_tbl[target_pos.x][target_pos.y] = 0;
+            gq.push(target_pos);
+        }
+        const int g_dr[4] = {-1, 1, 0, 0};
+        const int g_dc[4] = {0, 0, -1, 1};
+        while (!gq.empty()) {
+            point cp = gq.front(); gq.pop();
+            for (int d = 0; d < 4; ++d) {
+                point np(cp.x + g_dr[d], cp.y + g_dc[d]);
+                if (np.x < 0 || np.y < 0) continue;
+                if (np.x >= rows || np.y >= cols) continue;
+                if (np.x >= SOLVER_REPLAY_MAX_ROWS || np.y >= SOLVER_REPLAY_MAX_COLS) continue;
+                if (is_wall(np.x, np.y)) continue;  /* 邻居禁墙 */
+                bool blocked = false;
+                for (int k = 0; k < other_boxes.size; ++k) {
+                    if (other_boxes[k] == np) { blocked = true; break; }
+                }
+                if (blocked) continue;
+                if (goal_dist_tbl[np.x][np.y] != -1) continue;
+                goal_dist_tbl[np.x][np.y] = (int16_t)(goal_dist_tbl[cp.x][cp.y] + 1);
+                gq.push(np);
+            }
+        }
+    }
+    #define GOAL_H(bp)  \
+        (((bp).x >= 0 && (bp).x < SOLVER_REPLAY_MAX_ROWS && \
+          (bp).y >= 0 && (bp).y < SOLVER_REPLAY_MAX_COLS && \
+          goal_dist_tbl[(bp).x][(bp).y] >= 0) \
+            ? (int)goal_dist_tbl[(bp).x][(bp).y] \
+            : (abs((bp).x - target_pos.x) + abs((bp).y - target_pos.y)))
 
-    // Clear memory (cache coherency important for SDRAM)
-    memset(subtask_visited_data, 0, 32*32*32*32 * sizeof(bool));
-    SCB_CleanInvalidateDCache_by_Addr((uint32_t*)subtask_visited_data, 32*32*32*32 * sizeof(bool));
-    
-    SAFE_VISITED(box_pos.x, box_pos.y, player.x, player.y) = true;
+    SimpleVector<StateNode> open_list;
+    SimpleVector<Action> initial_path;
+    int h_val = GOAL_H(box_pos);
+    open_list.push_back({h_val, 0, h_val, box_pos, player, initial_path});
+
+    int max_open_size = open_list.size;
+
+    /* ------------------------------------------------------------------
+     * A* 子任务 visited 表 —— 2026-05 优化（A-1 + A-2）
+     *   维度：12x16x12x16（与 SOLVER_REPLAY_MAX_ROWS/COLS 对齐）
+     *   存储：AT_OCRAM_SECTION 放在 OCRAM（512KB 段），无需 SDRAM cache flush
+     *   清零：version 戳（uint16_t）；每次 solve 仅 ++ver，版本回绕时再 memset
+     *   原实现：32x32x32x32 bool 放 SDRAM，每次 memset 1MB + DCache flush，极慢
+     *   占用：12*16*12*16*2 = 73,728 B ≈ 72 KB（OCRAM 完全够用）
+     * ------------------------------------------------------------------ */
+    #define SUBTASK_VIS_R SOLVER_REPLAY_MAX_ROWS  /* 12 */
+    #define SUBTASK_VIS_C SOLVER_REPLAY_MAX_COLS  /* 16 */
+    AT_OCRAM_SECTION(static uint16_t subtask_visited_table
+                        [SUBTASK_VIS_R][SUBTASK_VIS_C]
+                        [SUBTASK_VIS_R][SUBTASK_VIS_C]);
+    static uint16_t subtask_visited_version = 0;
+
+    /* 推进版本号；若回绕到 0，则做一次性全量清零，避免把历史 0 误认为已访问 */
+    ++subtask_visited_version;
+    if (subtask_visited_version == 0) {
+        memset(subtask_visited_table, 0, sizeof(subtask_visited_table));
+        subtask_visited_version = 1;
+    }
+    const uint16_t cur_ver = subtask_visited_version;
+
+    /* 读写宏：写入当前版本即表示已访问；读取为当前版本即 visited */
+    #define VIS_IN_BOUND(bx, by, px, py) \
+        ((bx) >= 0 && (bx) < SUBTASK_VIS_R && (by) >= 0 && (by) < SUBTASK_VIS_C && \
+         (px) >= 0 && (px) < SUBTASK_VIS_R && (py) >= 0 && (py) < SUBTASK_VIS_C)
+    #define VIS_SET(bx, by, px, py) \
+        do { if (VIS_IN_BOUND(bx, by, px, py)) \
+                subtask_visited_table[bx][by][px][py] = cur_ver; } while (0)
+    #define VIS_IS(bx, by, px, py) \
+        (VIS_IN_BOUND(bx, by, px, py) ? \
+            (subtask_visited_table[bx][by][px][py] == cur_ver) : true)
+
+    VIS_SET(box_pos.x, box_pos.y, player.x, player.y);
 
     int iterations = 0;
     
@@ -1449,9 +2235,62 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         // Check Goal
         if (curr.b_pos == target_pos) {
             // Found!
+            if (debug_stats) rt_kprintf("[SDBG] Subtask OK: iters=%d, max_open=%d\n", iterations, max_open_size);
             return {true, box_char, curr.b_pos, curr.path, curr.p_pos};
         }
-        
+
+        /* ------------------------------------------------------------------
+         * 预计算玩家可达距离图 (B-2 优化)
+         *   原实现：4 个推动方向每个都调 bfs_path(curr.p_pos, push_pos, obs)
+         *              → 同一 curr 下 4 次独立全图 BFS，大量重复
+         *   新实现：每个 curr pop 后做一次 multi-source式 BFS，填满全图
+         *              dist + parent 表；4 个方向概 O(1) 查表 + O(path) 重建
+         *   效果：BFS 调用减少 3/4；player_obs 仅构造一次
+         *   存储：static 局部数组，维度对齐 SOLVER_REPLAY_MAX_*
+         * ------------------------------------------------------------------ */
+        static int16_t player_dist[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+        static point   player_parent[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+
+        /* 重置距离表：-1 表示不可达（仅需实际 rows×cols 范围） */
+        for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri) {
+            for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci) {
+                player_dist[ri][ci] = -1;
+            }
+        }
+
+        /* 玩家障碍物：other_boxes + 当前箱子位置（对 4 个方向均相同，提到循环外） */
+        SimpleVector<point> player_obs_cached = other_boxes;
+        player_obs_cached.push_back(curr.b_pos);
+
+        {
+            SimpleQueue<point> bfs_q;
+            if (curr.p_pos.x >= 0 && curr.p_pos.x < SOLVER_REPLAY_MAX_ROWS &&
+                curr.p_pos.y >= 0 && curr.p_pos.y < SOLVER_REPLAY_MAX_COLS) {
+                player_dist[curr.p_pos.x][curr.p_pos.y] = 0;
+                player_parent[curr.p_pos.x][curr.p_pos.y] = point(-1, -1);
+                bfs_q.push(curr.p_pos);
+            }
+            while (!bfs_q.empty()) {
+                point cur_pt = bfs_q.front();
+                bfs_q.pop();
+                SimpleVector<point> nbs = get_neighbors(cur_pt);
+                for (int ni = 0; ni < nbs.size; ++ni) {
+                    point nx = nbs[ni];
+                    if (nx.x < 0 || nx.x >= SOLVER_REPLAY_MAX_ROWS ||
+                        nx.y < 0 || nx.y >= SOLVER_REPLAY_MAX_COLS) continue;
+                    if (player_dist[nx.x][nx.y] != -1) continue;
+                    bool is_obs = false;
+                    for (int k = 0; k < player_obs_cached.size; ++k) {
+                        if (player_obs_cached[k] == nx) { is_obs = true; break; }
+                    }
+                    if (is_obs) continue;
+                    player_dist[nx.x][nx.y]   = player_dist[cur_pt.x][cur_pt.y] + 1;
+                    player_parent[nx.x][nx.y] = cur_pt;
+                    bfs_q.push(nx);
+                }
+            }
+        }
+
         // Expand Pushes
         int dr[] = {-1, 1, 0, 0};
         int dc[] = {0, 0, -1, 1};
@@ -1488,29 +2327,46 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             }
             if (obs_collision) continue;
             
-            // Check Visited
-            bool visited_state = false;
-            if (next_box.x >= 0 && next_box.x < 32 && next_box.y >= 0 && next_box.y < 32 &&
-                curr.b_pos.x >= 0 && curr.b_pos.x < 32 && curr.b_pos.y >= 0 && curr.b_pos.y < 32) {
-                visited_state = subtask_visited[next_box.x][next_box.y][curr.b_pos.x][curr.b_pos.y];
-            } else {
-                visited_state = true; // Out of bounds treated as visited/invalid
-            }
-            
+            // Check Visited（使用版本戳；越界按已访问处理以防止脏数据）
+            bool visited_state = VIS_IS(next_box.x, next_box.y, curr.b_pos.x, curr.b_pos.y);
             if (visited_state) continue;
             
-            // Check Player Reachability (Can player go from curr.p_pos to push_pos?)
-            // Obstacles for player: Walls + Other Boxes + CURRENT BOX (curr.b_pos)
-            SimpleVector<point> player_obs = other_boxes;
-            player_obs.push_back(curr.b_pos);
-            
-            SimpleVector<point> p_path = bfs_path(curr.p_pos, push_pos, player_obs);
-            
-            if (!p_path.empty() || curr.p_pos == push_pos) {
+            // Check Player Reachability（B-2：O(1) 查 dist 表 + O(path) 回溯 parent 重建）
+            // 原实现：每个方向都拼装 player_obs（other_boxes + curr.b_pos）并调 bfs_path
+            // 等价性：与 bfs_path 使用相同的障碍集和四连通规则，路径为 start..end 包含两端的序列
+            bool player_reachable = false;
+            SimpleVector<point> p_path;
+            if (curr.p_pos == push_pos) {
+                // 玩家已在推动位。保持与原实现一致：p_path 为空，无 MOVE action。
+                player_reachable = true;
+            } else if (push_pos.x >= 0 && push_pos.x < SOLVER_REPLAY_MAX_ROWS &&
+                       push_pos.y >= 0 && push_pos.y < SOLVER_REPLAY_MAX_COLS &&
+                       player_dist[push_pos.x][push_pos.y] != -1) {
+                // 从 push_pos 回溯至 curr.p_pos，重建 path
+                SimpleVector<point> reversed;
+                point p = push_pos;
+                int guard = SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS + 8;
+                while (!(p == curr.p_pos) && guard-- > 0) {
+                    reversed.push_back(p);
+                    point par = player_parent[p.x][p.y];
+                    if (par.x < 0) break;
+                    p = par;
+                }
+                if (p == curr.p_pos) {
+                    reversed.push_back(curr.p_pos);
+                    for (int ri = reversed.size - 1; ri >= 0; --ri) {
+                        p_path.push_back(reversed[ri]);
+                    }
+                    player_reachable = true;
+                    p_path = reduce_path_turns(p_path, player_obs_cached);
+                }
+            }
+
+            if (player_reachable) {
                 // Valid Push
                 StateNode next_node;
                 next_node.g = curr.g + 1;
-                next_node.h = heuristic(next_box, target_pos);
+                next_node.h = GOAL_H(next_box);
                 next_node.f = next_node.g + next_node.h;
                 next_node.b_pos = next_box;
                 next_node.p_pos = curr.b_pos; // Player moves to where box was
@@ -1539,18 +2395,22 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 next_node.path.push_back(push_action);
                 
                 // Mark Visited
-                SAFE_VISITED(next_box.x, next_box.y, curr.b_pos.x, curr.b_pos.y) = true;
+                VIS_SET(next_box.x, next_box.y, curr.b_pos.x, curr.b_pos.y);
                 
                 open_list.push_back(next_node);
+                if (open_list.size > max_open_size) max_open_size = open_list.size;
                 
                 // Optimization: if this is a bomb task and we just pushed into wall, we are done!
                 if (push_action.type == ActionType::EXPLODE) {
+                     if (debug_stats) rt_kprintf("[SDBG] Subtask OK(bomb): iters=%d, max_open=%d\n", iterations, max_open_size);
                      return {true, box_char, next_box, next_node.path, next_node.p_pos};
                 }
             }
         }
     }
     
+    if (debug_stats) rt_kprintf("[SDBG] Subtask FAIL: iters=%d, max_open=%d\n", iterations, max_open_size);
+    #undef GOAL_H
     return {false, 0, point(), SimpleVector<Action>(0), point()};
 }
 
@@ -1597,7 +2457,7 @@ SimpleVector<point> SemanticSolver::bfs_path(point start, point end, const Simpl
             // Reverse
             SimpleVector<point> reversed_path;
             for(int i=path.size-1; i>=0; --i) reversed_path.push_back(path[i]);
-            return reversed_path;
+            return reduce_path_turns(reversed_path, obstacles);
         }
         
         SimpleVector<point> neighbors = get_neighbors(curr);
@@ -1618,6 +2478,131 @@ SimpleVector<point> SemanticSolver::bfs_path(point start, point end, const Simpl
         }
     }
     return SimpleVector<point>(0);
+}
+
+bool SemanticSolver::validate_L_path(point from, point to, bool row_first, const SimpleVector<point>& obstacles) {
+    int dr = to.x - from.x;
+    int dc = to.y - from.y;
+    if (dr == 0 && dc == 0) return true;
+    
+    int step_r = (dr > 0) ? 1 : ((dr < 0) ? -1 : 0);
+    int step_c = (dc > 0) ? 1 : ((dc < 0) ? -1 : 0);
+    
+    point p = from;
+    if (row_first) {
+        // Move rows (vertical) first, then cols (horizontal)
+        for (int r = 0; r < abs(dr); ++r) {
+            p.x += step_r;
+            if (is_wall(p.x, p.y)) return false;
+            for (int k = 0; k < obstacles.size; ++k)
+                if (obstacles[k] == p) return false;
+        }
+        for (int c = 0; c < abs(dc); ++c) {
+            p.y += step_c;
+            if (is_wall(p.x, p.y)) return false;
+            for (int k = 0; k < obstacles.size; ++k)
+                if (obstacles[k] == p) return false;
+        }
+    } else {
+        // Move cols (horizontal) first, then rows (vertical)
+        for (int c = 0; c < abs(dc); ++c) {
+            p.y += step_c;
+            if (is_wall(p.x, p.y)) return false;
+            for (int k = 0; k < obstacles.size; ++k)
+                if (obstacles[k] == p) return false;
+        }
+        for (int r = 0; r < abs(dr); ++r) {
+            p.x += step_r;
+            if (is_wall(p.x, p.y)) return false;
+            for (int k = 0; k < obstacles.size; ++k)
+                if (obstacles[k] == p) return false;
+        }
+    }
+    return true;
+}
+
+SimpleVector<point> SemanticSolver::reduce_path_turns(const SimpleVector<point>& path, const SimpleVector<point>& obstacles) {
+    if (path.size <= 2) return path;
+    
+    SimpleVector<point> result;
+    result.push_back(path[0]);
+    
+    int i = 0;
+    while (i < path.size - 1) {
+        int best_j = -1;
+        bool best_row_first = true;
+        
+        // Determine entry direction for preference
+        bool prefer_row_first = true;
+        if (result.size >= 2) {
+            point prev = result[result.size - 2];
+            point curr = result[result.size - 1];
+            // If we were moving vertically (row changing), prefer row-first to continue
+            prefer_row_first = (curr.x != prev.x);
+        }
+        
+        // Try farthest reachable point first (greedy)
+        for (int j = path.size - 1; j >= i + 2; --j) {
+            int dr = path[j].x - path[i].x;
+            int dc = path[j].y - path[i].y;
+            int segment_len = j - i;
+            int manhattan = abs(dr) + abs(dc);
+            
+            // Only optimize segments with no forced detour
+            if (segment_len != manhattan) continue;
+            
+            // Try preferred direction first
+            if (validate_L_path(path[i], path[j], prefer_row_first, obstacles)) {
+                best_j = j;
+                best_row_first = prefer_row_first;
+                break;
+            }
+            // Try alternate direction
+            if (validate_L_path(path[i], path[j], !prefer_row_first, obstacles)) {
+                best_j = j;
+                best_row_first = !prefer_row_first;
+                break;
+            }
+        }
+        
+        if (best_j > 0) {
+            // Emit L-path intermediate points (start already in result)
+            point from = path[i];
+            point to = path[best_j];
+            int dr = to.x - from.x;
+            int dc = to.y - from.y;
+            int step_r = (dr > 0) ? 1 : ((dr < 0) ? -1 : 0);
+            int step_c = (dc > 0) ? 1 : ((dc < 0) ? -1 : 0);
+            
+            point p = from;
+            if (best_row_first) {
+                for (int r = 0; r < abs(dr); ++r) {
+                    p.x += step_r;
+                    result.push_back(p);
+                }
+                for (int c = 0; c < abs(dc); ++c) {
+                    p.y += step_c;
+                    result.push_back(p);
+                }
+            } else {
+                for (int c = 0; c < abs(dc); ++c) {
+                    p.y += step_c;
+                    result.push_back(p);
+                }
+                for (int r = 0; r < abs(dr); ++r) {
+                    p.x += step_r;
+                    result.push_back(p);
+                }
+            }
+            i = best_j;
+        } else {
+            // Cannot optimize from this point, advance by 1
+            i++;
+            result.push_back(path[i]);
+        }
+    }
+    
+    return result;
 }
 
 int SemanticSolver::heuristic(point a, point b) {
@@ -2030,9 +3015,18 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                     g_is_long_push = 0;
                 }
                 
-                MoveResult move_result = move_by_string(move_str);
-                g_is_long_push = 0;
-                if (move_result != MOVE_RESULT_REACHED) {
+                MoveResult move_result;
+                if (is_move_target_visual_ab_enabled()) {
+                    move_result = move_to_grid_visual_guided(solver_next_target_row, solver_next_target_col);
+                    if (!semantic_manual_consume_visual_segment_limits(solver_next_target_row,
+                                                                       solver_next_target_col,
+                                                                       &move_result)) {
+                        return false;
+                    }
+                } else {
+                    move_result = move_by_string(move_str);
+                }
+                if (!semantic_move_result_allows_progress(move_result)) {
                     solver_log("Move failed before action: %s target=(%d,%d)",
                                move_result_name(move_result), target_pos.x + 1, target_pos.y + 1);
                     set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
@@ -2072,14 +3066,17 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                     if (nx == 0 || nx == rows - 1 || ny == 0 || ny == cols - 1) continue;
                     if (player.x == nx && player.y == ny) continue;
                     
-                    if (grid[nx][ny] == '#') {
-                        grid[nx][ny] = ' ';
-                    }
-                    
+                    bool box_here = false;
                     for(int b=0; b<box_count; ++b) {
                         if (boxes[b].active && boxes[b].pos.x == nx && boxes[b].pos.y == ny) {
-                            boxes[b].active = false;
+                            box_here = true;
+                            break;
                         }
+                    }
+                    if (box_here) continue;
+                    
+                    if (grid[nx][ny] == '#') {
+                        grid[nx][ny] = '-';
                     }
                 }
                 
@@ -2184,7 +3181,7 @@ SimpleVector<Action> optimizePathNodes(const SimpleVector<Action>& rawPath, poin
 }
 
 bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_plan, float final_offset_x, float final_offset_y) {
-    if (current_motion_mode == MOTION_MODE_PURE_PURSUIT) {
+    if (!dry_run && current_motion_mode == MOTION_MODE_PURE_PURSUIT) {
         return execute_pure_pursuit_plan(raw_plan, final_offset_x, final_offset_y);
     }
 
@@ -2227,6 +3224,11 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             // Optimized Status Update: Do NOT print "Move" to log, only to status header
             rt_snprintf(last_action_status, sizeof(last_action_status), "Move: %s", move_str);
             // PRINT_MSG("Move: %s -> (%d,%d)\n", move_str, target_pos.x + 1, target_pos.y + 1); // Disabled log flood
+            if (debug_stats) rt_kprintf("[MOVE EXEC] path=%s from=(%d,%d) to=(%d,%d) action=%d idx=%d/%d\n",
+                       move_str,
+                       player.x + 1, player.y + 1,
+                       target_pos.x + 1, target_pos.y + 1,
+                       (int)action.type, i + 1, plan.size);
             
             // Update global target variables for display (1-based)
             solver_current_row = player.x + 1;
@@ -2234,6 +3236,32 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             solver_next_target_row = target_pos.x + 1;
             solver_next_target_col = target_pos.y + 1;
             solver_next_dir = move_str[0];
+
+            MoveSegmentPreview preview = {'\0', 0u};
+            if ((i + 1) < plan.size) {
+                point preview_target = target_pos;
+                Action next_action = plan[i + 1];
+                int next_dx = 0;
+                int next_dy = 0;
+
+                if (next_action.type == ActionType::MOVE) {
+                    preview_target = next_action.pos;
+                } else if (next_action.type == ActionType::PUSH || next_action.type == ActionType::EXPLODE) {
+                    preview_target = next_action.player_to;
+                }
+
+                next_dx = preview_target.x - target_pos.x;
+                next_dy = preview_target.y - target_pos.y;
+                if (next_dx < 0) preview.next_dir = 'U';
+                else if (next_dx > 0) preview.next_dir = 'D';
+                else if (next_dy < 0) preview.next_dir = 'L';
+                else if (next_dy > 0) preview.next_dir = 'R';
+
+                if (preview.next_dir != '\0' && preview.next_dir != dir) {
+                    preview.allow_corner_keep_speed = 1u;
+                }
+            }
+            move_set_segment_preview(&preview);
             
             extern int g_is_long_push;
             if (action.type == ActionType::PUSH && dist > 1) {
@@ -2243,11 +3271,14 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             }
             
             // Call Physical Move
+            if (!dry_run) {
             if (i == plan.size - 1 && action.type == ActionType::MOVE && (final_offset_x != 0.0f || final_offset_y != 0.0f)) {
                 // Last move with offset
                 float target_physical_x = (float)(target_pos.y + 1) * GRID_X_UNIT + final_offset_x;
                 float target_physical_y = (float)(target_pos.x + 1) * GRID_Y_UNIT + final_offset_y;
+                rt_kprintf("[MOVE-OFFSET] last step tgt=(%d,%d)\n", (int)target_physical_x, (int)target_physical_y);
                 MoveResult move_result = move_to_position(target_physical_x, target_physical_y);
+                rt_kprintf("[MOVE-OFFSET] move ret=%d\n", (int)move_result);
                 extern void move_stop(void);
                 move_stop();
                 if (move_result != MOVE_RESULT_REACHED) {
@@ -2255,26 +3286,53 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                                move_result_name(move_result), target_physical_x, target_physical_y);
                     set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
                     g_is_long_push = 0;
+                    move_clear_segment_preview();
                     return false;
                 }
             } else {
-                MoveResult move_result = move_by_string(move_str);
-                if (move_result != MOVE_RESULT_REACHED) {
+                MoveResult move_result;
+                if (is_move_target_visual_ab_enabled()) {
+                    move_result = move_to_grid_visual_guided(solver_next_target_row, solver_next_target_col);
+                    if (!semantic_manual_consume_visual_segment_limits(solver_next_target_row,
+                                                                       solver_next_target_col,
+                                                                       &move_result)) {
+                        g_is_long_push = 0;
+                        move_clear_segment_preview();
+                        return false;
+                    }
+                } else {
+                    move_result = move_by_string(move_str);
+                }
+                if (debug_stats) rt_kprintf("[MOVE EXEC] result=%s path=%s target=(%d,%d)\n",
+                           move_result_name(move_result), move_str,
+                           target_pos.x + 1, target_pos.y + 1);
+                if (!semantic_move_result_allows_progress(move_result)) {
                     solver_log("Move failed: %s target=(%d,%d) path=%s",
                                move_result_name(move_result), target_pos.x + 1, target_pos.y + 1, move_str);
                     set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
                     g_is_long_push = 0;
+                    move_clear_segment_preview();
                     return false;
                 }
             }
+            } // end if (!dry_run)
             
             g_is_long_push = 0;
+            move_clear_segment_preview();
         }
         
         // Update Internal State (Player)
         player = target_pos;
-        if (!handle_pose_sync_after_motion(player, target_pos, "after push/boom")) {
-            return false;
+        {
+            float sync_ox = (i == plan.size - 1 && action.type == ActionType::MOVE &&
+                             (final_offset_x != 0.0f || final_offset_y != 0.0f))
+                            ? final_offset_x : 0.0f;
+            float sync_oy = (i == plan.size - 1 && action.type == ActionType::MOVE &&
+                             (final_offset_x != 0.0f || final_offset_y != 0.0f))
+                            ? final_offset_y : 0.0f;
+            if (!handle_pose_sync_after_motion(player, target_pos, "after push/boom", sync_ox, sync_oy)) {
+                return false;
+            }
         }
         
         // Update Box/Bomb State
@@ -2283,14 +3341,69 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
              
              if (action.box_char == '*') {
                  // Find the bomb that was at 'player_to' (where player is now)
+                 bool bomb_found = false;
                  for(int b=0; b<bomb_count; ++b) {
-                     if (bombs[b] == target_pos) { // target_pos IS player_to
+                     if (bombs[b] == target_pos) {
                          bombs[b] = action.pos;
+                         bomb_found = true;
                          break;
+                     }
+                 }
+                 // Fallback: if exact match failed, try Manhattan distance <= 1
+                 if (!bomb_found) {
+                     int best_b = -1;
+                     int best_dist = 2; // threshold: only accept dist <= 1
+                     for(int b=0; b<bomb_count; ++b) {
+                         int dist = abs(bombs[b].x - target_pos.x) + abs(bombs[b].y - target_pos.y);
+                         if (dist > 0 && dist < best_dist) {
+                             best_dist = dist;
+                             best_b = b;
+                         }
+                     }
+                     if (best_b >= 0) {
+                         if (debug_stats) rt_kprintf("[SOLVER] WARNING: bomb not found at (%d,%d) for push, using nearby bomb at (%d,%d) dist=%d\n",
+                                    target_pos.x+1, target_pos.y+1, bombs[best_b].x+1, bombs[best_b].y+1, best_dist);
+                         bombs[best_b] = action.pos;
+                         bomb_found = true;
+                     } else {
+                         if (debug_stats) rt_kprintf("[SOLVER] WARNING: bomb not found at (%d,%d) for push\n",
+                                    target_pos.x+1, target_pos.y+1);
                      }
                  }
              } else {
                  set_box_pos(action.box_char, action.pos);
+
+                 // [B方案-通用失活下沉] 若本次 PUSH 是 plan 中针对该 box 的最后一次推动，
+                 // 且推动终点恰好落在任一目的地位置上，则立即将该 box 标记为 inactive。
+                 // 这样，下方 L3050 的 capture_replay_frame() 会把失活状态一并写入回放帧，
+                 // 从而让 sdbg 步进演示在"箱子到达目的地"的那一步立即看到 $ 和 . 同时消失，
+                 // 而不必等到整条 plan 回放完毕才统一失活（原 IDA* 分支的既有缺陷）。
+                 // 该判定对 Phase 2 / Classic Gradient 1 / Classic IDA* 三个求解分支均成立：
+                 // 在各自的 plan 中，每个 box 的"最后一次 PUSH"即为其到达最终位置的那次。
+                 bool is_last_push_of_this_box = true;
+                 for (int j = i + 1; j < plan.size; ++j) {
+                     if (plan[j].type == ActionType::PUSH && plan[j].box_char == action.box_char) {
+                         is_last_push_of_this_box = false;
+                         break;
+                     }
+                 }
+                 if (is_last_push_of_this_box) {
+                     bool on_target = false;
+                     for (int t = 0; t < target_count; ++t) {
+                         if (targets[t].pos == action.pos) {
+                             on_target = true;
+                             break;
+                         }
+                     }
+                     if (on_target) {
+                         for (int k = 0; k < box_count; ++k) {
+                             if (boxes[k].id == action.box_char && boxes[k].active) {
+                                 boxes[k].active = false;
+                                 break;
+                             }
+                         }
+                     }
+                 }
              }
         } else if (action.type == ActionType::EXPLODE) {
             PRINT_MSG("BOOM at (%d,%d)\n", action.pos.x, action.pos.y);
@@ -2355,17 +3468,21 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                 path_capture->push_back(player);
             }
         }
+        capture_replay_frame();
+
         if (g_demo_enabled) {
             print_grid();
             // my_sleep_ms(100); // Reduce delay
         }
 
-        if (!semantic_manual_pause_if_stepwise(SEMANTIC_MANUAL_STATE_PAUSED_STEP, last_action_status)) {
+        if (!dry_run && !semantic_manual_pause_if_stepwise(SEMANTIC_MANUAL_STATE_PAUSED_STEP, last_action_status)) {
             return false;
         }
     }
     
-    // Ensure final state is recorded in capture
+    // Update path_capture final position (frame is NOT captured here;
+    // the caller is responsible for capturing after any post-step state changes,
+    // e.g. setting boxes[k].active = false for "Task Done").
     if (path_capture) {
         if (path_capture->empty() || (*path_capture)[path_capture->size - 1] != player) {
             path_capture->push_back(player);
@@ -2373,14 +3490,40 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
     }
     if (g_demo_enabled) {
         if (path_capture) {
+#if 0
+            // [DISABLED] openmv_show_path_on_lcd() 在求解线程（solve_thread）中直接调用
+            // ips200_fill_rect / ips200_show_string 等底层 SPI LCD 操作，
+            // 与 main 线程持续执行的 ipsPhone_show 系列调用并发访问同一 SPI 总线。
+            // 由于两侧均无互斥保护，SPI 时序被破坏，触发 HardFault 导致系统死机。
+            // 这与此前 draw_grid_lcd() 被禁用的根因完全一致（SPI 总线竞争）。
+            //
+            // [诊断定位] 通过 DIAG 诊断日志确认：死机稳定发生在
+            //   [MOVE EXEC] result=REACHED 之后、本函数调用处，与 draw_grid_lcd
+            //   死机现象吻合，根因判断一致。
+            //
+            // [恢复条件] 若后续需在求解线程中显示路径，必须满足以下之一：
+            //   1. 引入全局 LCD 互斥锁，求解线程与 main 线程均持锁后再操作 SPI；
+            //   2. 改用主线程代理刷新方案：求解线程只写标志位/缓冲区，
+            //      main 循环轮询后统一调用 LCD 刷新，彻底避免跨线程 SPI 并发。
             openmv_show_path_on_lcd(*path_capture);
+#endif
         }
         print_grid();
         my_sleep_ms(100);
     }
     if (!g_demo_enabled) {
         if (path_capture) {
+#if 0
+            // [DISABLED] 同上：openmv_show_path_on_lcd() 在求解线程中调用底层 SPI LCD
+            // 操作与 main 线程并发，无互斥保护，触发 HardFault 死机。
+            // 根因与 draw_grid_lcd() 禁用一致（SPI 总线竞争）。
+            //
+            // [诊断定位] DIAG 日志确认死机发生在 [MOVE EXEC] result=REACHED 之后、
+            //   本调用处，与 g_demo_enabled 分支现象相同。
+            //
+            // [恢复条件] 同上：引入全局 LCD 互斥锁，或改用主线程代理刷新方案。
             openmv_show_path_on_lcd(*path_capture);
+#endif
         }
         print_grid();
     }
@@ -2487,8 +3630,19 @@ static SolverPoseSyncStatus sync_solver_position_from_observer(point& player_pos
     return SOLVER_POSE_SYNC_SOFT_SYNC;
 }
 
-bool SemanticSolver::handle_pose_sync_after_motion(point& player_pos, point expected_pos, const char* stage_tag)
+bool SemanticSolver::handle_pose_sync_after_motion(point& player_pos, point expected_pos, const char* stage_tag,
+                                                    float sync_offset_x, float sync_offset_y)
 {
+    if (dry_run) return true;
+    // 如果调用方传入了非零偏移量，说明小车的期望位置不在网格中心，
+    // 网格中心+偏移才是真正目标。此时 sync 可能因偏差超过1格而判定 DESYNC。
+    // 由于最后一步已由 move_to_position 确认到位，跳过 sync 检查直接返回 true。
+    if (sync_offset_x != 0.0f || sync_offset_y != 0.0f) {
+        pose_sync_state = PoseSyncState::ALIGNED;
+        rt_kprintf("[POSE-SYNC] skip sync for offset step (%s) offset=(%d,%d)\n",
+                   stage_tag, (int)sync_offset_x, (int)sync_offset_y);
+        return true;
+    }
     SolverPoseSyncStatus sync_status = sync_solver_position_from_observer(player_pos, rows, cols);
     pose_sync_last_expected = expected_pos;
     if (!project_solver_pose_to_grid(&pose_sync_last_observed, rows, cols)) {
@@ -2576,6 +3730,9 @@ bool SemanticSolver::handle_pose_sync_after_motion(point& player_pos, point expe
                player_pos.x + 1, player_pos.y + 1,
                global_status);
     rt_snprintf(last_action_status, sizeof(last_action_status), "Pose desync -> abort");
+    rt_kprintf("[POSE-SYNC] direct DESYNC at %s: expected (%d,%d) actual (%d,%d)\n",
+               stage_tag, expected_pos.x + 1, expected_pos.y + 1,
+               player_pos.x + 1, player_pos.y + 1);
     return false;
 }
 
@@ -2630,22 +3787,561 @@ static bool turn_to_face_static(point player_pos, point target_pos) {
     return turn_to_angle(target_angle);
 }
 
+// ----------------------------------------------------------------------------
+// select_nearest_return_target
+// 从左右两个发车区中心目标中选择距离当前位置最近的一个
+// cur_x, cur_y    输入：当前物理坐标（cm）
+// target_row/col  输出：最近目标点网格坐标（G0）
+// ----------------------------------------------------------------------------
+struct ReturnTargetSelection {
+    int anchor_row_g0;
+    int anchor_col_g0;
+    float dock_row_g0;
+    float dock_col_g0;
+    float row_offset_g0;
+    float col_offset_g0;
+    const char* zone_tag;
+};
+
+static void format_return_grid_x100(char* buf, size_t size, float value)
+{
+    int scaled = (int)(fabsf(value) * 100.0f + 0.5f);
+    rt_snprintf(buf, size, "%s%d.%02d",
+                (value < 0.0f) ? "-" : "",
+                scaled / 100, scaled % 100);
+}
+
+static void select_nearest_return_target(
+    float cur_x, float cur_y,
+    ReturnTargetSelection* target)
+{
+    // 优先使用出发前录制的实测 ABS 绝对坐标作为返航终点
+    if (g_start_zone_recorded_valid) {
+        float rec_row = g_start_zone_recorded_abs_row_g0;
+        float rec_col = g_start_zone_recorded_abs_col_g0;
+        int anchor_row = (int)floorf(rec_row);
+        int anchor_col = (int)floorf(rec_col);
+        target->anchor_row_g0 = anchor_row;
+        target->anchor_col_g0 = anchor_col;
+        target->dock_row_g0    = rec_row;
+        target->dock_col_g0    = rec_col;
+        target->row_offset_g0  = rec_row - (float)anchor_row;
+        target->col_offset_g0  = rec_col - (float)anchor_col;
+        target->zone_tag       = "RECORDED";
+
+        char dock_row_buf[12];
+        char dock_col_buf[12];
+        char row_offset_buf[12];
+        char col_offset_buf[12];
+        format_return_grid_x100(dock_row_buf, sizeof(dock_row_buf), target->dock_row_g0);
+        format_return_grid_x100(dock_col_buf, sizeof(dock_col_buf), target->dock_col_g0);
+        format_return_grid_x100(row_offset_buf, sizeof(row_offset_buf), target->row_offset_g0);
+        format_return_grid_x100(col_offset_buf, sizeof(col_offset_buf), target->col_offset_g0);
+        rt_kprintf("[P3-RETURN] target=RECORDED cur_cm=(%d,%d) dock_g0=(%s,%s) offset_g0=(%s,%s)\n",
+                   (int)cur_x, (int)cur_y,
+                   dock_row_buf, dock_col_buf,
+                   row_offset_buf, col_offset_buf);
+        return;
+    }
+
+    // 2个固定目标点（物理坐标 = (col+1)*20, (row+1)*20）
+    struct ReturnTarget {
+        float x;
+        float y;
+        int   row;
+        int   col;
+        float row_offset;
+        float col_offset;
+        const char* zone_tag;
+    };
+    const ReturnTarget candidates[2] = {
+        { (float)(RETURN_TARGET_RIGHT_COL + 1) * GRID_X_UNIT,
+          (float)(RETURN_TARGET_RIGHT_ROW + 1) * GRID_Y_UNIT,
+          RETURN_TARGET_RIGHT_ROW, RETURN_TARGET_RIGHT_COL,
+          RETURN_DOCK_RIGHT_ROW_OFFSET_G0, RETURN_DOCK_RIGHT_COL_OFFSET_G0, "RIGHT" },
+        { (float)(RETURN_TARGET_LEFT_COL + 1) * GRID_X_UNIT,
+          (float)(RETURN_TARGET_LEFT_ROW + 1) * GRID_Y_UNIT,
+          RETURN_TARGET_LEFT_ROW, RETURN_TARGET_LEFT_COL,
+          RETURN_DOCK_LEFT_ROW_OFFSET_G0, RETURN_DOCK_LEFT_COL_OFFSET_G0, "LEFT" },
+    };
+
+    int best_idx = 0;
+    float best_dist2 = -1.0f;
+    for (int i = 0; i < 2; ++i) {
+        float dx = candidates[i].x - cur_x;
+        float dy = candidates[i].y - cur_y;
+        float dist2 = dx * dx + dy * dy;
+        if (best_dist2 < 0.0f || dist2 < best_dist2) {
+            best_dist2 = dist2;
+            best_idx   = i;
+        }
+    }
+
+    target->anchor_row_g0 = candidates[best_idx].row;
+    target->anchor_col_g0 = candidates[best_idx].col;
+    target->row_offset_g0 = candidates[best_idx].row_offset;
+    target->col_offset_g0 = candidates[best_idx].col_offset;
+    target->dock_row_g0 = (float)candidates[best_idx].row + candidates[best_idx].row_offset;
+    target->dock_col_g0 = (float)candidates[best_idx].col + candidates[best_idx].col_offset;
+    target->zone_tag = candidates[best_idx].zone_tag;
+
+    {
+        char dock_row_buf[12];
+        char dock_col_buf[12];
+        char row_offset_buf[12];
+        char col_offset_buf[12];
+        format_return_grid_x100(dock_row_buf, sizeof(dock_row_buf), target->dock_row_g0);
+        format_return_grid_x100(dock_col_buf, sizeof(dock_col_buf), target->dock_col_g0);
+        format_return_grid_x100(row_offset_buf, sizeof(row_offset_buf), target->row_offset_g0);
+        format_return_grid_x100(col_offset_buf, sizeof(col_offset_buf), target->col_offset_g0);
+        rt_kprintf("[P3-RETURN] target selected zone=%s cur_cm=(%d,%d) anchor_g0=(%d,%d) anchor_g1=(%d,%d) offset_g0=(%s,%s) dock_g0=(%s,%s)\n",
+               target->zone_tag,
+               (int)cur_x, (int)cur_y,
+               target->anchor_row_g0, target->anchor_col_g0,
+               target->anchor_row_g0 + 1, target->anchor_col_g0 + 1,
+               row_offset_buf, col_offset_buf,
+               dock_row_buf, dock_col_buf);
+    }
+}
+
+static MoveResult execute_return_target_visual_guided_float(float target_row_1based, float target_col_1based)
+{
+    int target_row_display = (int)(target_row_1based + 0.5f);
+    int target_col_display = (int)(target_col_1based + 0.5f);
+    MoveResult move_ret = move_to_grid_visual_guided_float(target_row_1based, target_col_1based);
+    if (!semantic_manual_consume_visual_segment_limits_float(target_row_1based,
+                                                             target_col_1based,
+                                                             &move_ret)) {
+        char target_row_buf[12];
+        char target_col_buf[12];
+        format_return_grid_x100(target_row_buf, sizeof(target_row_buf), target_row_1based);
+        format_return_grid_x100(target_col_buf, sizeof(target_col_buf), target_col_1based);
+        rt_kprintf("[P3-RETURN] visual guide interrupted target_g1=(%s,%s)\n",
+                   target_row_buf, target_col_buf);
+        return MOVE_RESULT_ABORTED;
+    }
+    return move_ret;
+}
+
+#if ENABLE_RETURN_RECHECK_COMPENSATION
+static ReturnRecheckState wait_for_return_recheck_result(uint32_t timeout_ms)
+{
+    uint32_t waited_ms = 0u;
+
+    while (waited_ms < timeout_ms) {
+        ReturnRecheckState state = return_recheck_get_state();
+        if (state != RETURN_RECHECK_WAIT_RESULT) {
+            return state;
+        }
+        rt_thread_mdelay(RETURN_RECHECK_WAIT_STEP_MS);
+        waited_ms += RETURN_RECHECK_WAIT_STEP_MS;
+    }
+
+    return return_recheck_get_state();
+}
+
+static bool wait_return_recheck_settle(void)
+{
+    extern float gyro_z_dps;
+
+    const uint32_t settle_sample_ms = 20u;
+    const uint32_t settle_stable_required_ms = 400u;
+    const uint32_t settle_timeout_ms = 1500u;
+    const float settle_speed_threshold_cmps = 2.0f;
+    const float settle_gyro_threshold_dps = 5.0f;
+
+    uint32_t stable_ms = 0u;
+    uint32_t waited_ms = 0u;
+
+    move_stop();
+
+    while (waited_ms < settle_timeout_ms) {
+        const ObserverPose* pose = motion_pose_get();
+        float body_speed_cmps = 9999.0f;
+        float yaw_rate_dps = fabsf(gyro_z_dps);
+        int pose_valid = 0;
+
+        if (pose && pose->valid) {
+            body_speed_cmps = sqrtf(pose->vx_body_cmps * pose->vx_body_cmps +
+                                    pose->vy_body_cmps * pose->vy_body_cmps);
+            pose_valid = 1;
+        }
+
+        if (pose_valid &&
+            body_speed_cmps <= settle_speed_threshold_cmps &&
+            yaw_rate_dps <= settle_gyro_threshold_dps) {
+            stable_ms += settle_sample_ms;
+            if (stable_ms >= settle_stable_required_ms) {
+                rt_kprintf("[P3-RETURN-RECHECK] settle ok waited=%ums stable=%ums speed_x100=%d gyro_x100=%d\n",
+                           (unsigned int)waited_ms,
+                           (unsigned int)stable_ms,
+                           (int)(body_speed_cmps * 100.0f + 0.5f),
+                           (int)(yaw_rate_dps * 100.0f + 0.5f));
+                return true;
+            }
+        } else {
+            if ((waited_ms % 100u) == 0u) {
+                rt_kprintf("[P3-RETURN-RECHECK] settle waiting pose_valid=%d speed_x100=%d gyro_x100=%d stable=%u/%u\n",
+                           pose_valid,
+                           (int)(body_speed_cmps * 100.0f + 0.5f),
+                           (int)(yaw_rate_dps * 100.0f + 0.5f),
+                           (unsigned int)stable_ms,
+                           (unsigned int)settle_stable_required_ms);
+            }
+            stable_ms = 0u;
+        }
+
+        rt_thread_mdelay(settle_sample_ms);
+        waited_ms += settle_sample_ms;
+    }
+
+    rt_kprintf("[P3-RETURN-RECHECK] settle timeout after %ums, continue conservatively\n",
+               (unsigned int)settle_timeout_ms);
+    return false;
+}
+
+static void begin_return_recheck_map_request(void)
+{
+    extern char openmv_last_map[256];
+    extern volatile bool openmv_last_valid;
+
+    wait_return_recheck_settle();
+    return_recheck_reset();
+    openmv_last_map[0] = '\0';
+    openmv_last_valid = false;
+    return_recheck_begin_wait_result();
+    openmv_send_remap();
+    rt_thread_mdelay(200);
+    openmv_request_map();
+}
+
+static bool run_return_recheck_loop(const ReturnTargetSelection& return_target)
+{
+    int compensation_count = 0;
+
+    for (;;) {
+        begin_return_recheck_map_request();
+        ReturnRecheckState state = wait_for_return_recheck_result(RETURN_RECHECK_SINGLE_TIMEOUT_MS);
+
+        if (state == RETURN_RECHECK_GOT_NOMAP) {
+            rt_kprintf("[P3-RETURN-RECHECK] confirmed NOMAP zone=%s compensate=%d\n",
+                       return_target.zone_tag, compensation_count);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE0, RGB565_GREEN, "返航复检成功 已回发车区");
+            return_recheck_reset();
+            return true;
+        }
+
+        if (state == RETURN_RECHECK_GOT_VALID_MAP) {
+            MoveResult move_ret;
+            if (compensation_count >= RETURN_RECHECK_MAX_COMPENSATIONS) {
+                rt_kprintf("[P3-RETURN-RECHECK] compensation limit reached=%d\n",
+                           RETURN_RECHECK_MAX_COMPENSATIONS);
+                ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "返航复检补偿超限");
+                return_recheck_reset();
+                return false;
+            }
+            compensation_count++;
+            rt_kprintf("[P3-RETURN-RECHECK] valid map detected zone=%s, compensation #%d\n",
+                       return_target.zone_tag, compensation_count);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_YELLOW, "返航复检:有地图 补偿中");
+            move_ret = execute_return_target_visual_guided_float(return_target.dock_row_g0 + 1.0f,
+                                                                 return_target.dock_col_g0 + 1.0f);
+            rt_kprintf("[P3-RETURN-RECHECK] compensation #%d result=%s\n",
+                       compensation_count, move_result_name(move_ret));
+            return_recheck_reset();
+            if (move_ret == MOVE_RESULT_ABORTED ||
+                move_ret == MOVE_RESULT_CANCELED ||
+                move_ret == MOVE_RESULT_TIMEOUT ||
+                move_ret == MOVE_RESULT_STUCK ||
+                move_ret == MOVE_RESULT_VISUAL_GUIDE_TIMEOUT ||
+                move_ret == MOVE_RESULT_VISUAL_SEGMENT_LIMIT ||
+                move_ret == MOVE_RESULT_VISUAL_SEGMENT_STALE_ABS ||
+                move_ret == MOVE_RESULT_VISUAL_SEGMENT_DENIED) {
+                rt_kprintf("[P3-RETURN-RECHECK] compensation failed result=%s\n",
+                           move_result_name(move_ret));
+                ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "返航补偿失败:%s", move_result_name(move_ret));
+                return false;
+            }
+            continue;
+        }
+
+        rt_kprintf("[P3-RETURN-RECHECK] wait result timeout/idle state=%d zone=%s\n",
+                   (int)state, return_target.zone_tag);
+        rt_kprintf("[P3-RETURN-RECHECK] wait result timeout\n");
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "返航复检超时");
+        return_recheck_reset();
+        return false;
+    }
+}
+#endif // ENABLE_RETURN_RECHECK_COMPENSATION
+
+// =============================================================================
+// Phase 0 Observation Simulation (SDBG dry_run only)
+// Greedy nearest-neighbor + BFS to visit observation points adjacent to all
+// boxes and targets. Used to visualize the observation path in replay.
+// =============================================================================
+bool SemanticSolver::simulate_phase0_observation() {
+    if (game_mode != 1) return true;  // 仅 Semantic 模式
+
+    // --- 1. 收集所有需要观察的目标 ---
+    struct ObsTarget {
+        point target_pos;   // 被观察对象的位置
+        int type;           // 0=box, 1=target
+        int index;          // 在 boxes[] 或 targets[] 中的索引
+    };
+
+    ObsTarget obs_list[32];
+    int obs_count = 0;
+
+    for (int i = 0; i < box_count; i++) {
+        if (boxes[i].active) {
+            obs_list[obs_count].target_pos = boxes[i].pos;
+            obs_list[obs_count].type = 0;
+            obs_list[obs_count].index = i;
+            obs_count++;
+        }
+    }
+    for (int i = 0; i < target_count; i++) {
+        obs_list[obs_count].target_pos = targets[i].pos;
+        obs_list[obs_count].type = 1;
+        obs_list[obs_count].index = i;
+        obs_count++;
+    }
+
+    if (obs_count == 0) return true;
+
+    rt_kprintf("[Phase0-Sim] Observation targets: %d (boxes: %d, targets: %d)\n",
+               obs_count, box_count, target_count);
+
+    // --- 2. BFS 距离和路径工具 ---
+    // 障碍物判定：墙('#') + 箱子位置
+    // 目标格可穿过，Phase 0 不推箱子
+
+    // 内部 lambda：检查某点是否可走
+    auto is_walkable = [&](int r, int c) -> bool {
+        if (r < 0 || r >= rows || c < 0 || c >= cols) return false;
+        if (grid[r][c] == '#') return false;
+        for (int b = 0; b < box_count; b++) {
+            if (boxes[b].active && boxes[b].pos.x == r && boxes[b].pos.y == c)
+                return false;
+        }
+        return true;
+    };
+
+    // BFS 计算距离（不回溯路径）
+    auto bfs_distance_fn = [&](point start, point goal) -> int {
+        if (start == goal) return 0;
+        bool visited[12][16];
+        memset(visited, 0, sizeof(visited));
+        point queue[192];
+        int dist_arr[12][16];
+        memset(dist_arr, -1, sizeof(dist_arr));
+        int head = 0, tail = 0;
+        queue[tail++] = start;
+        visited[start.x][start.y] = true;
+        dist_arr[start.x][start.y] = 0;
+        const int dx[] = {-1, 1, 0, 0};
+        const int dy[] = {0, 0, -1, 1};
+        while (head < tail) {
+            point cur = queue[head++];
+            for (int d = 0; d < 4; d++) {
+                int nr = cur.x + dx[d];
+                int nc = cur.y + dy[d];
+                if (!is_walkable(nr, nc)) continue;
+                if (visited[nr][nc]) continue;
+                visited[nr][nc] = true;
+                dist_arr[nr][nc] = dist_arr[cur.x][cur.y] + 1;
+                if (nr == goal.x && nc == goal.y)
+                    return dist_arr[nr][nc];
+                queue[tail++] = point(nr, nc);
+            }
+        }
+        return -1; // 不可达
+    };
+
+    // BFS 获取路径并构造 Action 序列
+    auto bfs_build_path = [&](point start, point goal, SimpleVector<Action>& actions) {
+        if (start == goal) return;
+        bool visited[12][16];
+        memset(visited, 0, sizeof(visited));
+        point parent[12][16];
+        memset(parent, -1, sizeof(parent));
+        point queue[192];
+        int head = 0, tail = 0;
+        queue[tail++] = start;
+        visited[start.x][start.y] = true;
+        const int dx[] = {-1, 1, 0, 0};
+        const int dy[] = {0, 0, -1, 1};
+        bool found = false;
+        while (head < tail && !found) {
+            point cur = queue[head++];
+            for (int d = 0; d < 4; d++) {
+                int nr = cur.x + dx[d];
+                int nc = cur.y + dy[d];
+                if (!is_walkable(nr, nc)) continue;
+                if (visited[nr][nc]) continue;
+                visited[nr][nc] = true;
+                parent[nr][nc] = cur;
+                if (nr == goal.x && nc == goal.y) { found = true; break; }
+                queue[tail++] = point(nr, nc);
+            }
+        }
+        if (!found) return;
+        // 回溯路径
+        point path_buf[192];
+        int path_len = 0;
+        point p = goal;
+        while (!(p == start)) {
+            path_buf[path_len++] = p;
+            p = parent[p.x][p.y];
+        }
+        // 反转并构造 Action
+        for (int i = path_len - 1; i >= 0; i--) {
+            Action act;
+            act.type = ActionType::MOVE;
+            act.pos = path_buf[i];
+            act.box_char = 0;
+            act.player_to = path_buf[i];
+            actions.push_back(act);
+        }
+    };
+
+    // --- 3. 贪心最近邻遍历 ---
+    bool visited[32] = {false};
+    point current = player;
+    int total_dist = 0;
+    int visit_order = 0;
+
+    for (int round = 0; round < obs_count; round++) {
+        int best_idx = -1;
+        int best_dist = 9999;
+        point best_obs_point(-1, -1);
+
+        for (int i = 0; i < obs_count; i++) {
+            if (visited[i]) continue;
+
+            point target_p = obs_list[i].target_pos;
+            const int dx[] = {-1, 1, 0, 0};
+            const int dy[] = {0, 0, -1, 1};
+
+            for (int d = 0; d < 4; d++) {
+                int nr = target_p.x + dx[d];
+                int nc = target_p.y + dy[d];
+
+                if (!is_walkable(nr, nc)) continue;
+
+                point obs_pt(nr, nc);
+                int dist = bfs_distance_fn(current, obs_pt);
+                if (dist >= 0 && dist < best_dist) {
+                    best_dist = dist;
+                    best_idx = i;
+                    best_obs_point = obs_pt;
+                }
+            }
+        }
+
+        if (best_idx < 0) {
+            rt_kprintf("[Phase0-Sim] Warning: %d targets unreachable, skipping\n",
+                       obs_count - round);
+            break;
+        }
+
+        visited[best_idx] = true;
+        visit_order++;
+
+        const char* type_str = (obs_list[best_idx].type == 0) ? "Box" : "Target";
+        rt_kprintf("[Phase0-Sim] Visit #%d: %s[%d] at (%d,%d), obs_point (%d,%d), dist=%d\n",
+                   visit_order, type_str, obs_list[best_idx].index,
+                   obs_list[best_idx].target_pos.x, obs_list[best_idx].target_pos.y,
+                   best_obs_point.x, best_obs_point.y, best_dist);
+
+        // --- 4. 构造路径并执行 ---
+        if (best_dist > 0) {
+            SimpleVector<Action> path_actions;
+            bfs_build_path(current, best_obs_point, path_actions);
+            execute_plan_step_by_step(path_actions);
+        }
+
+        total_dist += best_dist;
+        current = best_obs_point;
+    }
+
+    rt_kprintf("[Phase0-Sim] Complete: visited %d/%d, total distance=%d\n",
+               visit_order, obs_count, total_dist);
+    return true;
+}
+
+void SemanticSolver::prepare_dry_run_identification() {
+    if (game_mode == 1) {  // Semantic 模式
+        // 从 id 字段推导 real_id（模拟 Phase 1 识别结果）
+        for (int i = 0; i < box_count; i++) {
+            if (boxes[i].active) {
+                boxes[i].verified = true;
+                boxes[i].real_id = boxes[i].id;  // id 存储的是 A-J
+                boxes[i].show_id = true;
+            }
+        }
+        for (int i = 0; i < target_count; i++) {
+            targets[i].verified = true;
+            targets[i].real_id = targets[i].id;  // id 存储的是 0-9
+        }
+        if (debug_stats) rt_kprintf("[SOLVER] dry_run: simulated Phase 1 identification from map chars\n");
+    } else {
+        // Classic 模式：标记 verified 即可，Phase 2 使用 infer_mapping() 结果
+        for (int i = 0; i < box_count; i++) {
+            if (boxes[i].active) {
+                boxes[i].verified = true;
+            }
+        }
+        if (debug_stats) rt_kprintf("[SOLVER] dry_run: marked all boxes verified for Classic mode\n");
+    }
+}
+
 void SemanticSolver::solve() {
     if (!grid) {
         PRINT_MSG("Error: Grid not allocated, cannot solve.\n");
         return;
     }
+    /* 端到端计时埋点（仅 debug_stats 下生效）：
+     * 盖住 solve() 全程——含 print_grid、iter 日志、MOVE EXEC 打印、
+     * execute_plan_step_by_step 等所有 UART 和计算开销，对应你手掘表
+     * 看到的 96s/110s 那个区间。下次不用手掘，直接读 TOTAL elapsed_ms 即可。*/
+    uint32_t t_solve_start = debug_stats ? rt_tick_get() : 0;
+
+    /* 重置子项计时/计数的暂存值，避免上次残留干扰本次末尾汇总报告。*/
+    s_classic_build_ms    = 0;
+    s_classic_core_ms     = 0;
+    s_classic_core_status = "N/A";
+
     reset_pose_sync_state();
+    if (debug_stats) rt_kprintf("[SOLVER] solve entered before print_grid. rows=%d cols=%d boxes=%d targets=%d bombs=%d pos=(%d,%d)\n",
+               rows, cols, box_count, target_count, bomb_count,
+               player.x + 1, player.y + 1);
     print_grid();
+    rt_kprintf("[DIAG-01] print_grid done, entering phase0 logic\n");
 
     // --- Initial Position Check ---
-    PRINT_MSG("Checking Initial Position...\n");
-    verify_position_with_openmv(player.x, player.y);
+    if (dry_run) {
+        if (debug_stats) rt_kprintf("[SOLVER] dry_run: skip initial verify and Phase 0\n");
+    } else {
+    if (g_manual_skip_initial_verify_once) {
+        g_manual_skip_initial_verify_once = 0;
+        if (debug_stats) rt_kprintf("[SOLVER] initial verify skipped once for manual Phase0. pos=(%d,%d)\n",
+                   player.x + 1, player.y + 1);
+        PRINT_MSG("Initial Position Check SKIPPED (manual phase0)\n");
+    } else {
+        PRINT_MSG("Checking Initial Position...\n");
+        verify_position_with_openmv(player.x, player.y);
+    }
     
     // Update player position if correction happened
     int new_row = player.x;
     int new_col = player.y;
-    motion_pose_project_grid(&new_row, &new_col);
+    int pose_project_ok = motion_pose_project_grid(&new_row, &new_col);
+    rt_kprintf("[PHASE0 STARTPOSE] solver_before=(%d,%d) proj_ok=%d obs_proj=(%d,%d)\n",
+               player.x + 1, player.y + 1,
+               pose_project_ok ? 1 : 0,
+               new_row + 1, new_col + 1);
     
     if (new_col != player.y || new_row != player.x) {
         PRINT_MSG("Correction: (%d,%d)->(%d,%d)\n", player.x, player.y, new_row, new_col);
@@ -2657,8 +4353,13 @@ void SemanticSolver::solve() {
     // ------------------------------
     
     // --- Phase 0: Game Mode Detection ---
+    rt_kprintf("[DIAG-02] entering game mode detection\n");
     PRINT_MSG("Phase 0: Game Mode Detection...\n");
-    if (g_demo_enabled && box_count > 0) {
+    rt_kprintf("[PHASE0] enter: demo=%d box_count=%d player=(%d,%d)\n",
+               g_demo_enabled ? 1 : 0,
+               box_count,
+               player.x + 1, player.y + 1);
+    if (box_count > 0) {
         // Find the nearest reachable box by evaluating the shortest path
         // to any free adjacent observation cell around each active box.
         point nearest_box(-1, -1);
@@ -2723,6 +4424,10 @@ void SemanticSolver::solve() {
 
         if (nearest_box.x != -1) {
             solver_log("Detect Mode at Box (%d,%d)", nearest_box.x+1, nearest_box.y+1);
+            rt_kprintf("[PHASE0] selected box=(%d,%d) observe=(%d,%d) best_path.size=%d\n",
+                       nearest_box.x + 1, nearest_box.y + 1,
+                       best_neighbor.x + 1, best_neighbor.y + 1,
+                       best_path.size);
             if (best_neighbor.x != -1) {
                 // Move there
                 SimpleVector<Action> move_actions;
@@ -2730,10 +4435,25 @@ void SemanticSolver::solve() {
                      Action act; act.type = ActionType::MOVE; act.pos = best_path[k];
                      move_actions.push_back(act);
                 }
+                rt_kprintf("[PHASE0 PLAN] player=(%d,%d) box=(%d,%d) observe=(%d,%d) best_path=%d move_actions=%d\n",
+                           player.x + 1, player.y + 1,
+                           nearest_box.x + 1, nearest_box.y + 1,
+                           best_neighbor.x + 1, best_neighbor.y + 1,
+                           best_path.size, move_actions.size);
+                if (best_path.size <= 1 || move_actions.size == 0) {
+                    rt_kprintf("[PHASE0] already at phase0 observation point, waiting KEY3. player=(%d,%d) observe=(%d,%d)\n",
+                               player.x + 1, player.y + 1,
+                               best_neighbor.x + 1, best_neighbor.y + 1);
+                } else {
+                    rt_kprintf("[PHASE0] execute first move sequence: move_actions=%d\n", move_actions.size);
+                }
                 if (!execute_plan_step_by_step(move_actions)) {
                     solver_log("Phase 0 aborted: %s", last_action_status);
                     if (g_manual_debug_enabled) {
-                        semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, last_action_status);
+                        semantic_manual_set_state(semantic_manual_is_denied_state()
+                                                      ? SEMANTIC_MANUAL_STATE_DENIED
+                                                      : SEMANTIC_MANUAL_STATE_ERROR,
+                                                  last_action_status);
                         rt_kprintf("[MANUAL] Phase0 first move aborted: %s\n", last_action_status);
                     }
                     return;
@@ -2741,6 +4461,8 @@ void SemanticSolver::solve() {
                 
                 if (g_manual_debug_enabled && g_manual_pause_mode == SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE) {
                     g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_STEPWISE;
+                    rt_kprintf("[PHASE0] pause after first observation point. reason=phase0 first point reached\n");
+                    rt_kprintf("[DIAG-07] before manual pause (phase0 first point reached)\n");
                     if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE,
                                                     "phase0 first point reached")) {
                         return;
@@ -2749,31 +4471,26 @@ void SemanticSolver::solve() {
 
                 // --- Phase 0 Position Calibration via OpenART ---
 #if ENABLE_PHASE0_CALIBRATION
+                rt_kprintf("[DIAG-03] before calibrate_position_with_openart at observe=(%d,%d)\n", best_neighbor.x+1, best_neighbor.y+1);
                 const ObserverPose* pose_before_cal = get_solver_pose();
                 solver_log("Pre-Calibration Pos: %.1f, %.1f", pose_before_cal->x_cm, pose_before_cal->y_cm);
                 
                 // Call calibration function
                 calibrate_position_with_openart(best_neighbor.x, best_neighbor.y);
+                rt_kprintf("[DIAG-04] calibrate_position_with_openart returned\n");
                 
                 const ObserverPose* pose_after_cal = get_solver_pose();
                 solver_log("Post-Calibration Pos: %.1f, %.1f", pose_after_cal->x_cm, pose_after_cal->y_cm);
                 
-                // Debugging pause mechanism
-                if (g_phase0_pause) {
-                    solver_log("Phase 0 Paused for Debugging.");
-                    while (g_phase0_pause) {
-                        rt_thread_mdelay(100);
-                        if (!g_demo_enabled) return;
-                    }
-                    solver_log("Phase 0 Resumed.");
-                }
 #else
                 const ObserverPose* pose_skip_cal = get_solver_pose();
                 solver_log("Phase 0 Calibration SKIPPED. Pos: %.1f, %.1f", pose_skip_cal->x_cm, pose_skip_cal->y_cm);
 #endif
                 
                 // Turn to Face
+                rt_kprintf("[DIAG-05] before turn_to_face_static player=(%d,%d) box=(%d,%d)\n", player.x+1, player.y+1, nearest_box.x+1, nearest_box.y+1);
                 bool phase0_rotated = turn_to_face_static(player, nearest_box);
+                rt_kprintf("[DIAG-06] turn_to_face_static done, rotated=%d\n", phase0_rotated ? 1 : 0);
                 if (phase0_rotated &&
                     !semantic_manual_pause_if_stepwise(SEMANTIC_MANUAL_STATE_PAUSED_TURN,
                                                        "phase0 rotate complete")) {
@@ -2782,18 +4499,20 @@ void SemanticSolver::solve() {
                 
                 // --- Switch to Object Model ---
                 solver_log("Switching to Object Model...");
+                rt_kprintf("[DIAG-08] before model switch (switch_model_confirmed=%d)\n", switch_model_confirmed);
                 openmv_switch_to_object_model();
                 uint32_t switch_start = rt_tick_get();
                 while (!switch_model_confirmed) {
                     rt_thread_mdelay(50);
-                    if (!g_demo_enabled) return;
                     if (rt_tick_get() - switch_start > 3000) {
                         solver_log("Model Switch Timeout!");
                         break;
                     }
                 }
+                rt_kprintf("[DIAG-09] model switch loop done, confirmed=%d elapsed_ms=%d\n", switch_model_confirmed, (int)(rt_tick_get() - switch_start));
                 
                 // Request ID
+                rt_kprintf("[DIAG-10] before openmv_request_identification\n");
                 waiting_for_id = true;
                 incoming_id = 0;
                 openmv_request_identification();
@@ -2803,16 +4522,13 @@ void SemanticSolver::solve() {
                 bool timeout = false;
                 while(waiting_for_id) {
                      rt_thread_mdelay(100);
-                     if (!g_demo_enabled) {
-                         req_id_target = 0;
-                         return;
-                     }
                      if (rt_tick_get() - req_start > 10000) { // 10s timeout
                          timeout = true;
-                         req_id_target = 0; // Stop requesting
+                         openmv_cancel_identification_request();
                          break;
                      }
                 }
+                rt_kprintf("[DIAG-11] ID wait loop done, timeout=%d incoming_id=%c(%d) elapsed_ms=%d\n", timeout ? 1 : 0, (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?', (int)incoming_id, (int)(rt_tick_get() - req_start));
                 
                 if (timeout) {
                     solver_log("Mode ID Timeout! Defaulting to Semantic.");
@@ -2837,28 +4553,95 @@ void SemanticSolver::solve() {
                     }
                     buzzer_try_send(1);
                 }
+                rt_kprintf("[DIAG-12] before 2nd print_grid, game_mode=%d\n", game_mode);
                 print_grid();
+                rt_kprintf("[DIAG-13] after 2nd print_grid, phase0 complete\n");
             }
         } else {
             solver_log("No reachable box for Mode Detect!");
+            rt_kprintf("[PHASE0] skipped: no reachable box. demo=%d box_count=%d\n",
+                       g_demo_enabled ? 1 : 0, box_count);
         }
+    } else {
+        rt_kprintf("[PHASE0] skipped: box_count=0 demo=%d\n", g_demo_enabled ? 1 : 0);
     }
 
     if (g_manual_debug_enabled && g_manual_pause_mode == SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE) {
         g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_STEPWISE;
+        rt_kprintf("[PHASE0] skipped or no extra move, hand over to KEY3 step mode\n");
         if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE,
                                         "phase0 skipped, hand over to step mode")) {
             return;
         }
     }
+    } // end if (!dry_run) — Phase 0 + initial verify guard
     
     // --- Phase 1: Identification ---
-    if (game_mode == 1) {
+    if (dry_run) {
+        if (debug_stats) rt_kprintf("[SOLVER] dry_run: skip Phase 1 identification\n");
+    } else if (game_mode == 1) {
         PRINT_MSG("Phase 1: Identification...\n");
         
         while(true) {
             if (!g_demo_enabled) return;
-            
+
+#if ENABLE_SEMANTIC_OBSERVE_SKIP
+            // --- 提前跳过检查 ---
+            // 在 box_count == target_count 的不变量下，剩 1 box + 1 target 必然配对；
+            // 分配一对 A~J 中尚未被已识别箱子/目的地占用的合成 ID，
+            // 即可让 Phase 2 配对逻辑无感对接，节省最后 2 个观察点。
+            // 其他任何形态（含 1+0 / 0+1）或合成失败均不跳过，回退原观察流程。
+            {
+                int unv_box = 0, unv_tgt = 0;
+                int last_unv_box_idx = -1, last_unv_tgt_idx = -1;
+                bool used_letter[10] = {0};
+                bool used_digit[10]  = {0};
+                for (int i = 0; i < box_count; ++i) {
+                    if (!boxes[i].active) continue;
+                    if (!boxes[i].verified) {
+                        ++unv_box;
+                        last_unv_box_idx = i;
+                    } else if (boxes[i].real_id >= 'A' && boxes[i].real_id <= 'J') {
+                        used_letter[boxes[i].real_id - 'A'] = true;
+                    }
+                }
+                for (int i = 0; i < target_count; ++i) {
+                    if (!targets[i].verified) {
+                        ++unv_tgt;
+                        last_unv_tgt_idx = i;
+                    } else if (targets[i].real_id >= '0' && targets[i].real_id <= '9') {
+                        used_digit[targets[i].real_id - '0'] = true;
+                    }
+                }
+                if (unv_box == 1 && unv_tgt == 1 &&
+                    last_unv_box_idx >= 0 && last_unv_tgt_idx >= 0) {
+                    int free_idx = -1;
+                    for (int k = 0; k < 10; ++k) {
+                        if (!used_letter[k] && !used_digit[k]) { free_idx = k; break; }
+                    }
+                    if (free_idx >= 0) {
+                        boxes[last_unv_box_idx].real_id  = (char)('A' + free_idx);
+                        boxes[last_unv_box_idx].verified = true;
+                        boxes[last_unv_box_idx].show_id  = true;
+                        targets[last_unv_tgt_idx].real_id  = (char)('0' + free_idx);
+                        targets[last_unv_tgt_idx].verified = true;
+                        targets[last_unv_tgt_idx].show_id  = true;
+                        PRINT_MSG("Skip-Pair Box %c <-> Tgt %c (syn %c/%c)\n",
+                                  boxes[last_unv_box_idx].id,
+                                  targets[last_unv_tgt_idx].id,
+                                  boxes[last_unv_box_idx].real_id,
+                                  targets[last_unv_tgt_idx].real_id);
+                        print_grid();
+                        break;
+                    }
+                    // free_idx < 0：10 个槽位全被占满（不变量下理论不会出现）
+                    // 不 break，继续走下面的正常观察流程
+                }
+                // 其他 unv_box / unv_tgt 组合（含 0+0 全完成 / 1+0 / 0+1 / 较大组合）
+                // 均不跳过，交由下方原有“Find nearest unverified”逻辑处理。
+            }
+#endif
+
             // 1. Find nearest unverified Box or Target
             point target_pos(-1, -1);
             bool is_box = false;
@@ -2988,12 +4771,12 @@ void SemanticSolver::solve() {
             while(waiting_for_id) {
                  rt_thread_mdelay(100);
                  if (!g_demo_enabled) {
-                     req_id_target = 0;
+                     openmv_cancel_identification_request();
                      return;
                  }
                  if (rt_tick_get() - req_start > 10000) { // 10s timeout
                      timeout = true;
-                     req_id_target = 0; // Stop requesting
+                     openmv_cancel_identification_request();
                      break;
                  }
             }
@@ -3024,6 +4807,10 @@ void SemanticSolver::solve() {
     }
     
     // --- Phase 2: Pushing ---
+    if (game_mode == 0) {
+        // Classic mode: independent solve path
+        classic_solve_phase2();
+    } else {
     PRINT_MSG("Phase 2: Pushing...\n");
     
     // Re-infer mapping dynamically ONLY in Semantic Mode
@@ -3054,7 +4841,7 @@ void SemanticSolver::solve() {
             }
             if (!found_target) {
                 solver_log("Box %c (%c) NO target!", boxes[b].id, boxes[b].real_id);
-                buzzer_try_send(2);
+                if (!dry_run) buzzer_try_send(2);
             }
         }
         
@@ -3062,8 +4849,10 @@ void SemanticSolver::solve() {
         if (mapping_count < box_count) {
             char warn[64];
             rt_snprintf(warn, sizeof(warn), "#WARN#Task mismatch: %d boxes vs %d mapping", box_count, mapping_count);
-            wifi_spi_send_string(warn);
-            wifi_spi_udp_send_now();
+            if (!dry_run) {
+                wifi_spi_send_string(warn);
+                wifi_spi_udp_send_now();
+            }
             solver_log("Warning: %d tasks unmapped", box_count - mapping_count);
         }
     }
@@ -3075,7 +4864,7 @@ void SemanticSolver::solve() {
     }
     
     while (!pending_tasks.empty()) {
-        if (!g_demo_enabled) return;
+        if (!dry_run && !g_demo_enabled) return;
         solver_log("Planning...");
         SimpleVector<Task> tasks = evaluate_tasks(pending_tasks);
         bool action_taken = false;
@@ -3086,6 +4875,7 @@ void SemanticSolver::solve() {
             if (t.type == TaskType::TASK_BOMB) {
                 solver_log("Sel: BOMB (%d,%d) P:%d", t.target.x, t.target.y, t.priority);
                 if (execute_bomb_task(t.target)) {
+                    capture_replay_frame();  // capture post-bomb state
                     action_taken = true;
                     break;
                 } else if (strncmp(last_action_status, "Pose desync", 11) == 0 ||
@@ -3104,9 +4894,16 @@ void SemanticSolver::solve() {
                     
                     if (res.new_box_pos == t.target) {
                         PRINT_MSG("Task %c Done!\n", t.id);
+                        // [B方案] execute_plan_step_by_step 内部通常已在最后一次 PUSH 时
+                        // 完成失活+capture，此处幂等兜底；仅在状态确实变化时才补 capture，
+                        // 以避免产生与上一帧完全相同的冗余回放帧。
+                        bool any_changed = false;
                         for(int k=0; k<box_count; ++k) {
                             if (boxes[k].id == t.id) {
-                                boxes[k].active = false;
+                                if (boxes[k].active) {
+                                    boxes[k].active = false;
+                                    any_changed = true;
+                                }
                                 break;
                             }
                         }
@@ -3115,6 +4912,9 @@ void SemanticSolver::solve() {
                             if (pending_tasks[k] != t.id) new_pending.push_back(pending_tasks[k]);
                         }
                         pending_tasks = new_pending;
+                        if (any_changed) {
+                            capture_replay_frame();
+                        }
                         print_grid();
                     } else {
                         set_box_pos(t.id, res.new_box_pos);
@@ -3146,97 +4946,159 @@ void SemanticSolver::solve() {
                     return;
                 } else {
                     PRINT_MSG("Stuck! Check obstacles.\n");
+                    if (!dry_run) {
                     wifi_spi_send_string("#STUCK#Path blocked by obstacles");
                     wifi_spi_udp_send_now();
                     buzzer_try_send(3);
+                    }
                     break;
                 }
             }
 
         }
     }
+    } // end of else (Semantic Phase 2)
     // --- Phase 3: Return to Start (Optional) ---
+    if (dry_run) {
+        if (debug_stats) rt_kprintf("[SOLVER] dry_run: skip Phase 3 return\n");
+        if (debug_stats) {
+            /* 末尾汇总报告块：TOTAL + build + core 一次打完，
+             * 放在所有 MOVE EXEC 日志之后，不会被冲走。
+             * build_ms / core_ms 暂存机制是通用观测基础设施，
+             * Task1 死格表回退后保留，供 Task 2/3 复用。*/
+            uint32_t total_ms = (uint32_t)(rt_tick_get() - t_solve_start);
+            rt_kprintf("[SDBG] TOTAL elapsed_ms=%u (dry_run end)\n", (unsigned)total_ms);
+            rt_kprintf("[SDBG]   build_ms=%u core_ms=%u (%s)\n",
+                       (unsigned)s_classic_build_ms,
+                       (unsigned)s_classic_core_ms,
+                       s_classic_core_status);
+        }
+        PRINT_MSG("Solver Finished (dry_run).\n");
+        return;
+    }
+    rt_kprintf("[P3-DIAG-01] Phase3 enter\n");
     PRINT_MSG("Phase 3: Returning to Start...\n");
-    
-    // Find initial position from map (where '@' was) or Manual override
-    point start_pos(-1, -1);
-    
-    if (g_home_row >= 0 && g_home_col >= 0) {
-        start_pos = point(g_home_row, g_home_col);
-        PRINT_MSG("Using Manual Home: (%d, %d)\n", g_home_row, g_home_col);
-    } else {
-        const char* p_map = map_buffer; // Renamed to avoid shadowing
-        int r = 0, c = 0;
-        while (*p_map) {
-            if (*p_map == '\n') { r++; c = 0; }
-            else if (*p_map == '\r') {}
-            else {
-                if (*p_map == '@') {
-                    start_pos = point(r, c);
-                    break;
+
+    // 1. 获取当前位姿
+    {
+        const ObserverPose* pose = motion_pose_get();
+        float cur_x = pose ? pose->x_cm : 0.0f;
+        float cur_y = pose ? pose->y_cm : 0.0f;
+
+        // 2. 选择最近目标点
+        ReturnTargetSelection return_target = {0};
+        bool return_reached = false;
+        select_nearest_return_target(cur_x, cur_y, &return_target);
+
+        // 3. 根据开关决定返回方式
+#if ENABLE_RETURN_OBSTACLE_AVOID
+        // BFS 路径规划方式（选择性）
+        rt_kprintf("[P3-RETURN] exec BFS visual mode anchor_g0=(%d,%d) anchor_g1=(%d,%d)\n",
+                   return_target.anchor_row_g0, return_target.anchor_col_g0,
+                   return_target.anchor_row_g0 + 1, return_target.anchor_col_g0 + 1);
+        {
+            point bfs_target(return_target.anchor_row_g0, return_target.anchor_col_g0);
+            SimpleVector<point> obstacles;
+            for(int k = 0; k < box_count; ++k)
+                if (boxes[k].active) obstacles.push_back(boxes[k].pos);
+            for(int k = 0; k < bomb_count; ++k)
+                obstacles.push_back(bombs[k]);
+
+            SimpleVector<point> return_path = bfs_path(player, bfs_target, obstacles);
+            rt_kprintf("[P3-RETURN] BFS path len=%d\n", return_path.size);
+            if (player == bfs_target) {
+                rt_kprintf("[P3-RETURN] anchor already reached zone=%s, close directly on dock target\n",
+                           return_target.zone_tag);
+            } else if (!return_path.empty()) {
+                SimpleVector<Action> move_actions;
+                for(int k = 1; k < return_path.size; ++k) {
+                    Action act; act.type = ActionType::MOVE; act.pos = return_path[k];
+                    move_actions.push_back(act);
                 }
-                c++;
+                bool exec_ret = execute_plan_step_by_step(move_actions);
+                if (!exec_ret) {
+                    rt_kprintf("[P3-RETURN] WARN: BFS exec failed status=%s\n", last_action_status);
+                } else {
+                    char dock_row_buf[12];
+                    char dock_col_buf[12];
+                    format_return_grid_x100(dock_row_buf, sizeof(dock_row_buf), return_target.dock_row_g0 + 1.0f);
+                    format_return_grid_x100(dock_col_buf, sizeof(dock_col_buf), return_target.dock_col_g0 + 1.0f);
+                    rt_kprintf("[P3-RETURN] BFS anchor path done zone=%s, close on dock target_g1=(%s,%s)\n",
+                               return_target.zone_tag, dock_row_buf, dock_col_buf);
+                }
+            } else {
+                rt_kprintf("[P3-RETURN] WARN: BFS path empty, keep handoff blocked\n");
             }
-            p_map++;
         }
-        if (start_pos.x != -1) {
-            PRINT_MSG("Using Map Home: (%d, %d)\n", start_pos.x, start_pos.y);
-        }
-    }
-    
-    if (start_pos.x != -1) {
-        // Build obstacles list for return trip
-        SimpleVector<point> obstacles;
-        for(int k=0; k<box_count; ++k) if(boxes[k].active) obstacles.push_back(boxes[k].pos);
-        for(int k=0; k<bomb_count; ++k) obstacles.push_back(bombs[k]);
-        
-        // Calculate offset before executing path
-        extern volatile int start_zone_offset_direction;
-        
-        float d_X_global = 0.0f;
-        float d_Y_global = 0.0f;
-        
-        // 只有方向标志不为0才说明当初有发车偏移
-        if (start_zone_offset_direction != 0) {
-            PRINT_MSG("Applying Start Zone Offset Compensation directly to path...\n");
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE1, COL_YELLOW, "返回发车区(带偏移补偿)");
-            
-            float distance_abs = fabsf((float)START_ZONE_DISTANCE_CM);
-            if (start_zone_offset_direction == 1) {
-                // 如果当初是向左发车（+X方向），返回时需要向右补偿（-X方向）
-                d_X_global = distance_abs; 
-            } else if (start_zone_offset_direction == 2) {
-                // 如果当初是向右发车（-X方向），返回时需要向左补偿（+X方向）
-                d_X_global = -distance_abs;  
+#else
+        // 直达模式（默认）
+        rt_kprintf("[P3-RETURN] exec direct visual mode anchor_g0=(%d,%d) anchor_g1=(%d,%d)\n",
+                   return_target.anchor_row_g0, return_target.anchor_col_g0,
+                   return_target.anchor_row_g0 + 1, return_target.anchor_col_g0 + 1);
+        {
+            solver_current_row = player.x + 1;
+            solver_current_col = player.y + 1;
+            solver_next_target_row = (int)(return_target.dock_row_g0 + 1.0f + 0.5f);
+            solver_next_target_col = (int)(return_target.dock_col_g0 + 1.0f + 0.5f);
+            solver_next_dir = ' ';
+
+            MoveResult move_ret = execute_return_target_visual_guided_float(return_target.dock_row_g0 + 1.0f,
+                                                                            return_target.dock_col_g0 + 1.0f);
+            rt_kprintf("[P3-RETURN] direct visual result=%s\n", move_result_name(move_ret));
+            return_reached = (move_ret == MOVE_RESULT_REACHED);
+            if (return_reached) {
+                rt_kprintf("[P3-RETURN] dock target reached via direct visual zone=%s\n", return_target.zone_tag);
             }
-            
-            // 补偿应用后，重置方向标志位，因为我们将它直接合入最后一步
-            start_zone_offset_direction = 0;
+        }
+#endif
+        if (!return_reached) {
+#if ENABLE_RETURN_OBSTACLE_AVOID
+            char dock_row_buf[12];
+            char dock_col_buf[12];
+            format_return_grid_x100(dock_row_buf, sizeof(dock_row_buf), return_target.dock_row_g0 + 1.0f);
+            format_return_grid_x100(dock_col_buf, sizeof(dock_col_buf), return_target.dock_col_g0 + 1.0f);
+            solver_current_row = player.x + 1;
+            solver_current_col = player.y + 1;
+            solver_next_target_row = (int)(return_target.dock_row_g0 + 1.0f + 0.5f);
+            solver_next_target_col = (int)(return_target.dock_col_g0 + 1.0f + 0.5f);
+            solver_next_dir = ' ';
+            rt_kprintf("[P3-RETURN] final close after BFS zone=%s dock_g1=(%s,%s)\n",
+                       return_target.zone_tag, dock_row_buf, dock_col_buf);
+            {
+                MoveResult move_ret = execute_return_target_visual_guided_float(return_target.dock_row_g0 + 1.0f,
+                                                                                return_target.dock_col_g0 + 1.0f);
+                rt_kprintf("[P3-RETURN] final dock visual result=%s\n", move_result_name(move_ret));
+                return_reached = (move_ret == MOVE_RESULT_REACHED);
+            }
+#endif
         }
 
-        SimpleVector<point> return_path = bfs_path(player, start_pos, obstacles);
-        if (!return_path.empty()) {
-             SimpleVector<Action> move_actions;
-             for(int k=1; k<return_path.size; ++k) {
-                  Action act; act.type = ActionType::MOVE; act.pos = return_path[k];
-                  move_actions.push_back(act);
-             }
-             if (!execute_plan_step_by_step(move_actions, d_X_global, d_Y_global)) {
-                 solver_log("Return phase aborted: %s", last_action_status);
-                 return;
-             }
+        if (!return_reached) {
+            rt_kprintf("[P3-HANDOFF] dock visual target not reached, switch to return recheck loop\n");
+            PRINT_MSG("Return dock target not reached. Switch to return recheck loop.\n");
         } else {
-             PRINT_MSG("Return path blocked!\n");
+            rt_kprintf("[P3-HANDOFF] dock visual target reached, still require NOMAP recheck\n");
         }
-    } else {
-         PRINT_MSG("Start pos not found in map!\n");
-    }
 
-    PRINT_MSG("Solver Finished.\n");
+#if ENABLE_RETURN_RECHECK_COMPENSATION
+        if (!run_return_recheck_loop(return_target)) {
+            rt_kprintf("[P3-HANDOFF] return recheck failed, stop post process\n");
+            return;
+        }
+
+        rt_kprintf("[P3-HANDOFF] return recheck confirmed NOMAP, enter handoff stage\n");
+#else
+        // 一段式返航：视觉引导完成后直接进入 handoff，不做 NOMAP 复检与补偿位移。
+        // 避免因 OpenART 的地图判定滞后/误判导致将已在发车区的小车沿 +1.0 G0 再推一格，
+        // 涵盖原 "return_recheck_reset + 结束" 分支，使后续 handoff 状态机走正常流程。
+        rt_kprintf("[P3-HANDOFF] one-shot return (recheck compensation disabled), enter handoff stage\n");
+        return_recheck_reset();
+#endif
+    }
     
+    PRINT_MSG("Solver Finished.\n");
+
     // --- 关卡结束逻辑 ---
-    // N 次发车限制，0 为无限次，大于 0 为限制发车次数
-    #define MAX_AUTO_RUN_LIMIT 0
     static int current_auto_run_count = 0;
     current_auto_run_count++;
     
@@ -3247,7 +5109,8 @@ void SemanticSolver::solve() {
     }
 
     // 任务完成后回到发车区，清理状态，等待视觉端重扫并由串口线程接管发车
-    PRINT_MSG("Level completed. Triggering REMAP and yielding to UART thread...\n");
+    rt_kprintf("[P3-DIAG-07] post-proc enter\n");
+    PRINT_MSG("Level completed. Return dock target reached. Triggering REMAP and yielding to UART thread...\n");
     ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_YELLOW, "关卡完成 准备重扫");
     
     // 【修改】：在发车区彻底将车身朝向归零 (对齐场地绝对北向/0度)
@@ -3263,16 +5126,12 @@ void SemanticSolver::solve() {
     } else {
         rt_thread_mdelay(1000); // 如果已经很正了，稍微稳定一下车身
     }
+    rt_kprintf("[P3-DIAG-08] head aligned\n");
     
-    // 强制重置发车状态标志位，确保串口线程收到 NOMAP 时能正常拉起发车线程
-    extern volatile int start_zone_offset_time_ms;
-    extern volatile int start_zone_offset_direction;
-    // 【修复】：这里的 time_ms 绝对不能清 0，否则后续即使收到 NOMAP，
-    // 小车也会因为 time_ms == 0 而陷入“以为自己还没触发”的死循环（只有按键能打破）
-    // 只有第一次开机时，才需要按键。从第一关返回后，应该自动流转！
-    // 但是这里需要和串口那边的 NOMAP 判断做解耦，我们要让小车认为自己回到了“准备触发”状态
-    start_zone_offset_time_ms = 0; 
-    start_zone_offset_direction = 0;
+    // 通过串口模块的显式 handoff 接口重新布防下一轮发车，
+    // 避免求解器直接操作串口内部标志位，造成状态职责混叠。
+    start_zone_handoff_prepare_for_restart();
+    rt_kprintf("[P3-DIAG-09] handoff re-armed\n");
     
     // 【修复】：必须同时清空串口的 last_map 缓存。
     // 否则第三次发车时，如果视觉端发来的 NOMAP 和第二次发车前的 NOMAP 一模一样，
@@ -3284,6 +5143,7 @@ void SemanticSolver::solve() {
     
     // 发送重扫指令，这会导致视觉端进入寻找边框状态并大概率发送 NOMAP
     openmv_send_remap();
+    rt_kprintf("[P3-DIAG-10] REMAP sent\n");
     rt_thread_mdelay(200); // 等待视觉端处理重置指令
     
     // 【关键修复】：开启重新请求地图标志位。
@@ -3292,6 +5152,7 @@ void SemanticSolver::solve() {
     
     // 当前求解器线程光荣退休，让出 CPU 给 serial_uart.c 的串口接收线程。
     // 当串口线程收到稳定的 NOMAP 时，它会负责拉起 trigger_leave_start_zone()。
+    rt_kprintf("[P3-DIAG-11] Phase3 done\n");
 }
 
 // 定义默认地图（硬编码），存放在 SDRAM
@@ -3323,10 +5184,10 @@ extern "C" void semantic_solve(void) {
         rt_thread_mdelay(50); // Small delay to let system breathe
     }
     
-    // Create a thread with large stack (32KB) to prevent stack overflow
+    // Create a thread with large stack (64KB) to prevent stack overflow
     // and run the solver in it.
     rt_thread_t tid = rt_thread_create("solver", semantic_solve_entry, RT_NULL, 
-                                       32 * 1024, 
+                                       64 * 1024, 
                                        20, 20);
     if (tid != RT_NULL) {
         rt_thread_startup(tid);
@@ -3425,7 +5286,9 @@ static void openmv_show_path_on_lcd(const SimpleVector<point>& path) {
 static void openmv_path_wifi_thread_entry(void* parameter) {
     openmv_fill_map_buffer(openmv_map_cache);
     if (!map_buffer) {
+        rt_mutex_take(openmv_path_mutex, RT_WAITING_FOREVER);
         openmv_path_busy = false;
+        rt_mutex_release(openmv_path_mutex);
         return;
     }
     wifi_spi_send_map(openmv_map_cache);
@@ -3439,77 +5302,145 @@ static void openmv_path_wifi_thread_entry(void* parameter) {
         solver->~SemanticSolver();
         solver_free(solver);
     }
+    rt_mutex_take(openmv_path_mutex, RT_WAITING_FOREVER);
     openmv_path_busy = false;
+    rt_mutex_release(openmv_path_mutex);
 }
 
 static void openmv_path_thread_entry(void* parameter) {
+    fault_monitor_mark(FAULT_BC_OMVPATH_ENTRY, "omvpath_entry");
     openmv_fill_map_buffer(openmv_map_cache);
     if (!map_buffer) {
         semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "map buffer null");
+        rt_mutex_take(openmv_path_mutex, RT_WAITING_FOREVER);
         openmv_path_busy = false;
+        rt_mutex_release(openmv_path_mutex);
         return;
     }
+    fault_monitor_mark(FAULT_BC_OMVPATH_MAP_READY, "omvpath_map_ready");
     void* mem = solver_malloc(sizeof(SemanticSolver));
     if (mem) {
+        fault_monitor_mark(FAULT_BC_OMVPATH_ALLOC_OK, "omvpath_alloc_ok");
+        fault_monitor_mark(FAULT_BC_OMVPATH_CTOR_BEGIN, "omvpath_ctor_begin");
         SemanticSolver* solver = new (mem) SemanticSolver(map_buffer);
+        fault_monitor_mark(FAULT_BC_OMVPATH_CTOR_OK, "omvpath_ctor_ok");
         SimpleVector<point> path(256);
         solver->set_path_capture(&path);
+        fault_monitor_mark(FAULT_BC_OMVPATH_SOLVE_BEGIN, "omvpath_solve_begin");
         solver->solve();
+        fault_monitor_mark(FAULT_BC_OMVPATH_SOLVE_RETURN, "omvpath_solve_return");
+#if 0
+        // [DISABLED] openmv_show_path_on_lcd() 在 OpenMV 地图求解路径（omvpath）执行上下文中
+        // 直接调用 ips200_fill_rect / ips200_show_string 等底层 SPI LCD 操作，
+        // 与 main 线程持续执行的 ipsPhone_show 系列调用并发访问同一 SPI 总线。
+        // 由于两侧均无互斥保护，SPI 时序被破坏，触发 HardFault 导致系统死机。
+        // 这与此前 draw_grid_lcd() 被禁用的根因完全一致（SPI 总线竞争）。
+        //
+        // [诊断定位] 通过 DIAG 诊断日志确认：死机稳定发生在
+        //   [MOVE EXEC] result=REACHED 之后、本函数调用处（FAULT_BC_OMVPATH_SEND_PATH
+        //   标记之前），与 draw_grid_lcd 死机现象吻合，根因判断一致。
+        //
+        // [恢复条件] 若后续需在该路径中显示路径，必须满足以下之一：
+        //   1. 引入全局 LCD 互斥锁，求解线程与 main 线程均持锁后再操作 SPI；
+        //   2. 改用主线程代理刷新方案：本线程只写标志位/缓冲区，
+        //      main 循环轮询后统一调用 LCD 刷新，彻底避免跨线程 SPI 并发。
         openmv_show_path_on_lcd(path);
+#endif
+        fault_monitor_mark(FAULT_BC_OMVPATH_SEND_PATH, "omvpath_send_path");
         openmv_send_path(path, solver->rows);
         solver->~SemanticSolver();
         solver_free(solver);
-        if (g_manual_debug_enabled) {
+        if (g_manual_debug_enabled &&
+            g_manual_debug_state == SEMANTIC_MANUAL_STATE_RUNNING) {
             semantic_manual_set_state(SEMANTIC_MANUAL_STATE_FINISHED, "solver returned");
             g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_NONE;
         }
     } else if (g_manual_debug_enabled) {
         semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "solver alloc failed");
     }
+    rt_mutex_take(openmv_path_mutex, RT_WAITING_FOREVER);
     openmv_path_busy = false;
+    rt_mutex_release(openmv_path_mutex);
+}
+
+static int wait_for_openmv_solver_idle(uint32_t timeout_ms)
+{
+    uint32_t waited_ms = 0u;
+
+    for (;;) {
+        int thread_exists = 0;
+        int solver_busy = 0;
+
+        rt_mutex_take(openmv_path_mutex, RT_WAITING_FOREVER);
+        solver_busy = openmv_path_busy ? 1 : 0;
+        rt_mutex_release(openmv_path_mutex);
+
+        thread_exists = (rt_thread_find((char*)"omvpath") != RT_NULL) ? 1 : 0;
+        if (!thread_exists && !solver_busy) {
+            return 1;
+        }
+
+        if (waited_ms >= timeout_ms) {
+            rt_kprintf("[OMVPATH] wait idle timeout thread_exists=%d busy=%d waited=%u ms\n",
+                       thread_exists, solver_busy, (unsigned int)waited_ms);
+            return 0;
+        }
+
+        rt_thread_mdelay(OPENMV_SOLVER_REENTRY_WAIT_STEP_MS);
+        waited_ms += OPENMV_SOLVER_REENTRY_WAIT_STEP_MS;
+    }
 }
 
 extern "C" void semantic_solve_openmv_path(const char* map_16x12) {
     if (!map_16x12) return;
-    
-    // Safety check for thread name collision (prevent RT-Thread object manager crash)
-    rt_thread_t existing_tid = rt_thread_find((char*)"omvpath");
-    if (existing_tid != RT_NULL) {
-        rt_kprintf("Warning: Old omvpath thread found, deleting...\n");
-        rt_thread_delete(existing_tid); // 动态创建的线程必须用 delete
-        rt_thread_mdelay(50);
-        openmv_path_busy = false; // Force reset flag if thread was dead
-    }
-    
-    if (openmv_path_busy) {
-        rt_kprintf("Warning: openmv_path_busy is true, solver is currently running.\n");
+
+    // The next run may arrive while the previous omvpath worker is still
+    // finishing teardown. Wait briefly for a clean handoff instead of rejecting
+    // the next solve request outright.
+    if (!wait_for_openmv_solver_idle(OPENMV_SOLVER_REENTRY_WAIT_TIMEOUT_MS)) {
+        rt_kprintf("Warning: omvpath worker did not become idle, skip re-entry.\n");
         return;
     }
+
+    rt_mutex_take(openmv_path_mutex, RT_WAITING_FOREVER);
     openmv_path_busy = true;
+    rt_mutex_release(openmv_path_mutex);
     if (g_manual_debug_enabled) {
         semantic_manual_set_state(SEMANTIC_MANUAL_STATE_RUNNING, "solver thread start");
     }
     strncpy(openmv_map_cache, map_16x12, sizeof(openmv_map_cache) - 1);
     openmv_map_cache[sizeof(openmv_map_cache) - 1] = '\0';
-    rt_thread_t tid = rt_thread_create("omvpath", openmv_path_thread_entry, RT_NULL, 32 * 1024, 18, 20);
+    // 线程栈 64KB：原 32KB，因 solve_subtask_by_pos->bfs_path 多层调用叠加 SimpleVector
+    // 局部对象，大地图(12x16)下有栈溢出风险，扩大到 64KB。
+    rt_thread_t tid = rt_thread_create("omvpath", openmv_path_thread_entry, RT_NULL, 64 * 1024, 18, 20);
     if (tid != RT_NULL) {
         rt_thread_startup(tid);
     } else {
+        rt_mutex_take(openmv_path_mutex, RT_WAITING_FOREVER);
         openmv_path_busy = false;
+        rt_mutex_release(openmv_path_mutex);
     }
 }
 
 extern "C" void semantic_solve_openmv_path_wifi(const char* map_16x12) {
     if (!map_16x12) return;
-    if (openmv_path_busy) return;
+    rt_mutex_take(openmv_path_mutex, RT_WAITING_FOREVER);
+    if (openmv_path_busy) {
+        rt_mutex_release(openmv_path_mutex);
+        return;
+    }
     openmv_path_busy = true;
+    rt_mutex_release(openmv_path_mutex);
     strncpy(openmv_map_cache, map_16x12, sizeof(openmv_map_cache) - 1);
     openmv_map_cache[sizeof(openmv_map_cache) - 1] = '\0';
-    rt_thread_t tid = rt_thread_create("omvpathw", openmv_path_wifi_thread_entry, RT_NULL, 32 * 1024, 18, 20);
+    // 线程栈 64KB：原 32KB，同 omvpath，大地图下多层调用存在栈溢出风险，扩大到 64KB。
+    rt_thread_t tid = rt_thread_create("omvpathw", openmv_path_wifi_thread_entry, RT_NULL, 64 * 1024, 18, 20);
     if (tid != RT_NULL) {
         rt_thread_startup(tid);
     } else {
+        rt_mutex_take(openmv_path_mutex, RT_WAITING_FOREVER);
         openmv_path_busy = false;
+        rt_mutex_release(openmv_path_mutex);
     }
 }
 
@@ -3605,3 +5536,879 @@ extern "C" void solve_now(void) {
     }
 }
 MSH_CMD_EXPORT(solve_now, Solve map received from OpenMV);
+
+// =========================================================================
+// Classic Solver Implementation (game_mode == 0)
+// =========================================================================
+
+int SemanticSolver::classic_find_free_target_at(point pos) const {
+    for (int t = 0; t < target_count; ++t) {
+        if (targets[t].pos == pos && !classic_target_occupied[t]) {
+            return t;
+        }
+    }
+    return -1;
+}
+
+bool SemanticSolver::classic_is_simple_deadlock(point box_pos) const {
+    // If box is on any target, it's not a deadlock
+    for (int t = 0; t < target_count; ++t) {
+        if (targets[t].pos == box_pos) return false;
+    }
+    
+    // Corner deadlock: two adjacent walls forming an L
+    bool wall_up    = is_wall(box_pos.x - 1, box_pos.y);
+    bool wall_down  = is_wall(box_pos.x + 1, box_pos.y);
+    bool wall_left  = is_wall(box_pos.x, box_pos.y - 1);
+    bool wall_right = is_wall(box_pos.x, box_pos.y + 1);
+    
+    if ((wall_up && wall_left) || (wall_up && wall_right) ||
+        (wall_down && wall_left) || (wall_down && wall_right)) {
+        return true;
+    }
+    
+    return false;
+}
+
+/* ------------------------------------------------------------------
+ * Task1 死格表相关实现已回退删除：
+ *   - classic_build_dead_square_table()
+ *   - classic_is_dead_square()
+ * 对应头文件 semantic_solver_port.h 的声明也已同步删除。
+ * ------------------------------------------------------------------ */
+
+int SemanticSolver::classic_compute_real_cost(int box_idx, int target_idx) {
+    if (!boxes[box_idx].active) return CLASSIC_INF_COST;
+    
+    point box_pos = boxes[box_idx].pos;
+    point tgt_pos = targets[target_idx].pos;
+    
+    // Quick check: already there
+    if (box_pos == tgt_pos) return 0;
+    
+    // Use existing A* solver (read-only on state)
+    SubtaskResult res = solve_subtask_by_pos(box_pos, tgt_pos);
+    
+    if (!res.success) return CLASSIC_INF_COST;
+    
+    // Cost = total actions (walk + push steps)
+    return res.path.size;
+}
+
+void SemanticSolver::classic_build_cost_matrix(int* cost, int* box_indices, int nb, int* target_indices, int nt) {
+    // cost is nb x nt matrix, row-major: cost[b * nt + t]
+    for (int b = 0; b < nb; ++b) {
+        for (int t = 0; t < nt; ++t) {
+            cost[b * nt + t] = classic_compute_real_cost(box_indices[b], target_indices[t]);
+        }
+    }
+}
+
+void SemanticSolver::classic_hungarian(const int* cost, int n, int* assignment) {
+    // Hungarian algorithm (Kuhn-Munkres) for minimum cost assignment
+    // cost: n x n matrix, row-major
+    // assignment: output, assignment[i] = j means row i assigned to col j
+    
+    if (n == 0) return;
+    if (n == 1) { assignment[0] = 0; return; }
+    
+    // We use 1-indexed internally for convenience (standard Hungarian formulation)
+    // u[i], v[j]: potentials for rows and columns
+    // p[j]: row assigned to column j (0 = unassigned)
+    // way[j]: used for augmenting path reconstruction
+    
+    const int MAXN = MAX_BOXES + 1; // 17, enough for n <= 16
+    int u[MAXN], v[MAXN], p[MAXN], way[MAXN];
+    int minv[MAXN];
+    bool used[MAXN];
+    
+    for (int j = 0; j <= n; ++j) {
+        u[j] = 0;
+        v[j] = 0;
+        p[j] = 0;
+    }
+    
+    for (int i = 1; i <= n; ++i) {
+        p[0] = i;
+        int j0 = 0;
+        
+        for (int j = 0; j <= n; ++j) {
+            minv[j] = CLASSIC_INF_COST + 1;
+            used[j] = false;
+        }
+        
+        do {
+            used[j0] = true;
+            int i0 = p[j0], delta = CLASSIC_INF_COST + 1, j1 = -1;
+            
+            for (int j = 1; j <= n; ++j) {
+                if (!used[j]) {
+                    // cost is 0-indexed: row (i0-1), col (j-1)
+                    int cur = cost[(i0 - 1) * n + (j - 1)] - u[i0] - v[j];
+                    if (cur < minv[j]) {
+                        minv[j] = cur;
+                        way[j] = j0;
+                    }
+                    if (minv[j] < delta) {
+                        delta = minv[j];
+                        j1 = j;
+                    }
+                }
+            }
+            
+            for (int j = 0; j <= n; ++j) {
+                if (used[j]) {
+                    u[p[j]] += delta;
+                    v[j] -= delta;
+                } else {
+                    minv[j] -= delta;
+                }
+            }
+            
+            j0 = j1;
+        } while (p[j0] != 0);
+        
+        // Augmenting path
+        do {
+            int j1 = way[j0];
+            p[j0] = p[j1];
+            j0 = j1;
+        } while (j0);
+    }
+    
+    // Extract assignment (convert from 1-indexed to 0-indexed)
+    for (int j = 1; j <= n; ++j) {
+        if (p[j] != 0) {
+            assignment[p[j] - 1] = j - 1;
+        }
+    }
+}
+
+// =========================================================================
+// Classic IDA* State Definition
+// [DEAD CODE 2026-05] IDA* 整体停用，state 定义与 hash 函数一同围起。
+// =========================================================================
+#if 0  /* Classic IDA* — fenced dead code (kept for potential rollback) */
+
+struct SemanticSolver::ClassicIDAState {
+    point player;
+    point boxes[3];
+    // [C2修复] 记录每个位置索引对应的 solver.boxes[].id（与 boxes[] 一一并行）。
+    // 原版本导致 DFS 构造 PUSH action 时 box_char 写死为 '?' 哨兵，
+    // 使得 execute_plan_step_by_step 中的 set_box_pos('?', ...) 永远匹配不到
+    // 任何 box，回放帧里 boxes[].pos 从头到尾冻结在初始状态。新增 box_ids[]
+    // 在 swap / sort / delete 时与 boxes[] 同步，还原真实 id。
+    char box_ids[3];
+    int n_boxes;        // 1-3 active boxes in this sub-problem
+    uint16_t occ_mask;  // bit i = target i occupied
+};
+
+/* ------------------------------------------------------------------
+ * classic_tt_hash_fields：TT 的 64-bit FNV-1a
+ *   接收拆分字段（不引用 SemanticSolver 的私有 nested struct），
+ *   由调用方在成员函数内拆出并传入。
+ *   boxes[] 在 DFS 里已排序 canonical，天然去歧义
+ * ------------------------------------------------------------------ */
+static inline uint64_t classic_tt_hash_fields(uint8_t px, uint8_t py,
+                                              const point* boxes, int n_boxes,
+                                              uint16_t occ_mask) {
+    uint64_t h = 0xcbf29ce484222325ULL;  /* FNV offset */
+    const uint64_t P = 0x100000001b3ULL; /* FNV prime */
+    uint32_t words[8];
+    int n = 0;
+    words[n++] = ((uint32_t)px << 8) | (uint32_t)py;
+    words[n++] = (uint32_t)n_boxes;
+    words[n++] = (uint32_t)occ_mask;
+    for (int i = 0; i < n_boxes && n < 8; ++i) {
+        words[n++] = ((uint32_t)(uint8_t)boxes[i].x << 8)
+                     | (uint8_t)boxes[i].y;
+    }
+    for (int i = 0; i < n; ++i) {
+        h ^= (uint64_t)words[i];
+        h *= P;
+    }
+    if (h == 0) h = 1;  /* 0 保留作空槽标志 */
+    return h;
+}
+
+#endif /* Classic IDA* fenced */
+
+// =========================================================================
+// Classic BFS Reachability Check (lightweight, no path construction)
+// =========================================================================
+
+bool SemanticSolver::classic_bfs_reachable(point start, point end, const point* obstacles, int n_obs) const {
+    if (start == end) return true;
+    
+    static bool visited[32][32];
+    for (int i = 0; i < rows && i < 32; ++i)
+        for (int j = 0; j < cols && j < 32; ++j)
+            visited[i][j] = false;
+    
+    // Mark obstacles
+    for (int k = 0; k < n_obs; ++k) {
+        if (obstacles[k].x >= 0 && obstacles[k].x < 32 &&
+            obstacles[k].y >= 0 && obstacles[k].y < 32)
+            visited[obstacles[k].x][obstacles[k].y] = true;
+    }
+    
+    SimpleQueue<point> q;
+    q.push(start);
+    visited[start.x][start.y] = true;
+    
+    int dr[] = {-1, 1, 0, 0};
+    int dc[] = {0, 0, -1, 1};
+    
+    while (!q.empty()) {
+        point cur = q.front();
+        q.pop();
+        
+        for (int d = 0; d < 4; ++d) {
+            point np(cur.x + dr[d], cur.y + dc[d]);
+            if (np == end) return true;
+            if (np.x < 0 || np.x >= rows || np.y < 0 || np.y >= cols) continue;
+            if (is_wall(np.x, np.y)) continue;
+            if (visited[np.x][np.y]) continue;
+            visited[np.x][np.y] = true;
+            q.push(np);
+        }
+    }
+    return false;
+}
+
+// =========================================================================
+// Gradient 1: Greedy Assignment Solver
+// =========================================================================
+
+bool SemanticSolver::classic_solve_greedy() {
+    // Initialize target occupation state
+    memset(classic_target_occupied, 0, sizeof(classic_target_occupied));
+    
+    solver_log("Classic Greedy: start");
+    
+    while (true) {
+        if (!dry_run && !g_demo_enabled) return false;
+        
+        // 1. Collect active box indices and free target indices
+        int box_indices[MAX_BOXES];
+        int nb = 0;
+        int tgt_indices[MAX_TARGETS];
+        int nt = 0;
+        
+        for (int i = 0; i < box_count; ++i) {
+            if (boxes[i].active) box_indices[nb++] = i;
+        }
+        for (int t = 0; t < target_count; ++t) {
+            if (!classic_target_occupied[t]) tgt_indices[nt++] = t;
+        }
+        
+        if (nb == 0) {
+            solver_log("Classic Greedy: all boxes done");
+            return true;
+        }
+        if (nt == 0) {
+            solver_log("Classic Greedy: no free targets left");
+            return false;
+        }
+        
+        // 2. Build cost matrix (square: n x n, padded with INF)
+        int n = nb > nt ? nb : nt;
+        int cost[MAX_BOXES * MAX_TARGETS];
+        for (int i = 0; i < n * n; ++i) cost[i] = CLASSIC_INF_COST;
+        
+        solver_log("Classic: cost matrix %dx%d (nb=%d nt=%d)", n, n, nb, nt);
+        for (int b = 0; b < nb; ++b) {
+            for (int t = 0; t < nt; ++t) {
+                cost[b * n + t] = classic_compute_real_cost(box_indices[b], tgt_indices[t]);
+            }
+        }
+        
+        // 3. Hungarian assignment
+        int assignment[MAX_BOXES];
+        for (int i = 0; i < n; ++i) assignment[i] = -1;
+        classic_hungarian(cost, n, assignment);
+        
+        // 4. Pick the assignment with lowest cost (easiest task first)
+        int best_b = -1;
+        int best_cost = CLASSIC_INF_COST;
+        int best_t = -1;
+        for (int b = 0; b < nb; ++b) {
+            int t_assigned = assignment[b];
+            if (t_assigned < 0 || t_assigned >= nt) continue;
+            int c = cost[b * n + t_assigned];
+            if (c < best_cost) {
+                best_cost = c;
+                best_b = b;
+                best_t = t_assigned;
+            }
+        }
+        
+        if (best_b == -1 || best_cost >= CLASSIC_INF_COST) {
+            solver_log("Classic Greedy: no feasible assignment");
+            return false;
+        }
+        
+        // 5. Execute the chosen subtask
+        int bi = box_indices[best_b];
+        int ti = tgt_indices[best_t];
+        point box_pos = boxes[bi].pos;
+        point tgt_pos = targets[ti].pos;
+        
+        solver_log("Classic: push Box %c (%d,%d)->(%d,%d) cost=%d",
+                   boxes[bi].id, box_pos.x + 1, box_pos.y + 1,
+                   tgt_pos.x + 1, tgt_pos.y + 1, best_cost);
+        
+        SubtaskResult res = solve_subtask_by_pos(box_pos, tgt_pos);
+        if (!res.success) {
+            solver_log("Classic: subtask failed Box %c", boxes[bi].id);
+            return false;
+        }
+        
+        // 6. En-route target intercept: truncate path if box passes through a free target
+        {
+            point sim_box = box_pos;
+            int truncate_at = -1;
+            
+            for (int a = 0; a < res.path.size; ++a) {
+                Action act = res.path[a];
+                if (act.type == ActionType::PUSH) {
+                    sim_box = act.pos;
+                    int ft = classic_find_free_target_at(sim_box);
+                    if (ft >= 0) {
+                        truncate_at = a;
+                        break;
+                    }
+                }
+            }
+            
+            if (truncate_at >= 0 && truncate_at < res.path.size - 1) {
+                SimpleVector<Action> truncated;
+                for (int a = 0; a <= truncate_at; ++a) {
+                    truncated.push_back(res.path[a]);
+                }
+                res.path = truncated;
+                res.new_box_pos = sim_box;
+                res.new_player_pos = res.path[truncate_at].player_to;
+                solver_log("Classic: path truncated at step %d", truncate_at);
+            }
+        }
+        
+        // 7. Execute path
+        if (!execute_plan_step_by_step(res.path)) {
+            solver_log("Classic: exec failed: %s", last_action_status);
+            return false;
+        }
+        
+        // 8. Check if box reached a free target
+        point final_box_pos = res.new_box_pos;
+        int matched_target = classic_find_free_target_at(final_box_pos);
+        
+        if (matched_target >= 0) {
+            PRINT_MSG("Classic: Box %c done (%d,%d)->T%d\n",
+                      boxes[bi].id, final_box_pos.x + 1, final_box_pos.y + 1, matched_target);
+            // [B方案] execute_plan_step_by_step 内部通常已完成失活+capture，
+            // 此处幂等兜底；仅在状态确实变化时才补 capture，避免冗余重复帧。
+            bool any_changed = false;
+            if (boxes[bi].active) {
+                boxes[bi].active = false;
+                any_changed = true;
+            }
+            classic_target_occupied[matched_target] = true;
+            if (any_changed) {
+                capture_replay_frame();
+            }
+            print_grid();
+        } else {
+            set_box_pos(boxes[bi].id, final_box_pos);
+        }
+        
+        player = res.new_player_pos;
+        
+        // Loop back to rebuild cost matrix and re-plan
+    }
+}
+
+// =========================================================================
+// Gradient 2: Joint IDA* for N<=3 boxes
+// [DEAD CODE 2026-05] classic_solve_phase2() 已统一走 greedy，本块两个
+// 函数 (classic_ida_dfs / classic_joint_ida_star) 无任何调用点，
+// 与前面的 goal_dist / TT / ClassicIDAState 共同围于 #if 0 内。
+// =========================================================================
+#if 0  /* Classic IDA* — fenced dead code (kept for potential rollback) */
+
+// --- IDA* recursive DFS helper (member function) ---
+
+int SemanticSolver::classic_ida_dfs(
+    ClassicIDAState& state,
+    int g,
+    int threshold,
+    SimpleVector<Action>& path,
+    int max_depth,
+    int* iterations)
+{
+    // Compute heuristic: sum of min wall-aware BFS distance from each box to nearest free target
+    // C-2: 查预计算的 s_classic_goal_dist，fallback Manhattan
+    int h = 0;
+    for (int b = 0; b < state.n_boxes; ++b) {
+        int min_d = CLASSIC_INF_COST;
+        for (int t = 0; t < target_count; ++t) {
+            if (state.occ_mask & (1 << t)) continue;
+            int d = CLASSIC_H_DIST(state.boxes[b], t);
+            if (d < min_d) min_d = d;
+        }
+        h += min_d;
+    }
+    
+    int f = g + h;
+    if (f > threshold) return f;
+    if (state.n_boxes == 0) return -1; // Solution found
+
+    /* ------------------------------------------------------------------
+     * TT 剪枝：单轮作用域
+     *   同一 iter 内见过相同状态且当时 g' <= g → 本分支被更优路径覆盖，剪枝
+     *   返回 threshold+1：代表本子树至少有一条 f > threshold 的分支（近似下界）
+     *   绝不返 0：防止污染调用方 min_t，更防止根部误报 "exhausted, no solution"
+     *   放在 solution 检查之后、iteration 计数之前：不漏解、不污染统计
+     * ------------------------------------------------------------------ */
+#if CLASSIC_TT_ENABLED
+    uint64_t tt_key = classic_tt_hash_fields((uint8_t)state.player.x,
+                                             (uint8_t)state.player.y,
+                                             state.boxes,
+                                             state.n_boxes,
+                                             state.occ_mask);
+    if (classic_tt_probe_or_store(tt_key, g, s_classic_tt_epoch)) {
+        return threshold + 1;
+    }
+#endif
+
+    (*iterations)++;
+    if (*iterations > 500000) return 0; // Search limit exceeded
+    if (g > max_depth) return 0;
+    
+    int min_t = CLASSIC_INF_COST;
+    int dr[] = {-1, 1, 0, 0};
+    int dc[] = {0, 0, -1, 1};
+    
+    for (int b = 0; b < state.n_boxes; ++b) {
+        for (int d = 0; d < 4; ++d) {
+            point next_box(state.boxes[b].x + dr[d], state.boxes[b].y + dc[d]);
+            point push_from(state.boxes[b].x - dr[d], state.boxes[b].y - dc[d]);
+            
+            // Boundary / wall checks
+            if (next_box.x < 0 || next_box.x >= rows || next_box.y < 0 || next_box.y >= cols) continue;
+            if (push_from.x < 0 || push_from.x >= rows || push_from.y < 0 || push_from.y >= cols) continue;
+            if (is_wall(next_box.x, next_box.y)) continue;
+            if (is_wall(push_from.x, push_from.y)) continue;
+            
+            // Collision with other boxes
+            bool blocked = false;
+            for (int ob = 0; ob < state.n_boxes; ++ob) {
+                if (ob == b) continue;
+                if (state.boxes[ob] == next_box || state.boxes[ob] == push_from) {
+                    blocked = true;
+                    break;
+                }
+            }
+            if (blocked) continue;
+            
+            // Deadlock check
+            if (classic_is_simple_deadlock(next_box)) continue;
+            
+            // Player reachability: can player reach push_from?
+            // Build obstacle array from current boxes
+            point obs_arr[3];
+            for (int k = 0; k < state.n_boxes; ++k) obs_arr[k] = state.boxes[k];
+            
+            if (!classic_bfs_reachable(state.player, push_from, obs_arr, state.n_boxes)) continue;
+            
+            // --- Valid push: construct new state ---
+            ClassicIDAState new_state = state;
+            new_state.player = state.boxes[b]; // Player moves to where box was
+            new_state.boxes[b] = next_box;
+            
+            // Build MOVE path from player to push_from
+            // We need actual path for execution later
+            SimpleVector<point> obs_vec;
+            for (int k = 0; k < state.n_boxes; ++k) obs_vec.push_back(state.boxes[k]);
+            
+            SimpleVector<point> p_path;
+            if (!(state.player == push_from)) {
+                p_path = bfs_path(state.player, push_from, obs_vec);
+            }
+            
+            // Calculate step cost: walk steps + 1 push
+            int walk_steps = 0;
+            if (!(state.player == push_from)) {
+                if (p_path.empty()) continue; // Should not happen since reachable check passed
+                walk_steps = p_path.size - 1; // p_path includes start
+            }
+            int step_cost = walk_steps + 1;
+            
+            // Record path size before adding actions (for backtracking)
+            int path_before = path.size;
+            
+            // Add MOVE actions
+            for (int k = 1; k < p_path.size; ++k) {
+                Action act;
+                act.type = ActionType::MOVE;
+                act.pos = p_path[k];
+                act.box_char = 0;
+                act.player_to = point(0, 0);
+                path.push_back(act);
+            }
+            
+            // Add PUSH action
+            Action push_act;
+            push_act.type = ActionType::PUSH;
+            push_act.pos = next_box;
+            // [C2修复] 使用当前箱子的真实 id（来自 state.box_ids[b]），而非哨兵 '?'。
+            // 这样 execute_plan_step_by_step->set_box_pos 能正确匹配到 solver.boxes[] 并
+            // 同步更新 .pos；sdbg 回放帧中每一步 PUSH 箱子的移动都能被看见，
+            // 方案 B 的 look-ahead 失活判定也能在 IDA* 分支里正常生效。
+            push_act.box_char = state.box_ids[b];
+            push_act.player_to = state.boxes[b]; // Player ends at box's old position
+            path.push_back(push_act);
+            
+            // Check if box lands on a free target
+            bool consumed = false;
+            for (int t = 0; t < target_count; ++t) {
+                if (!(new_state.occ_mask & (1 << t)) && targets[t].pos == next_box) {
+                    new_state.occ_mask = new_state.occ_mask | (uint16_t)(1 << t);
+                    // Remove this box: swap with last
+                    new_state.n_boxes--;
+                    if (b < new_state.n_boxes) {
+                        new_state.boxes[b] = new_state.boxes[new_state.n_boxes];
+                        // [C2修复] box_ids 随 boxes 同步 swap。
+                        new_state.box_ids[b] = new_state.box_ids[new_state.n_boxes];
+                    }
+                    consumed = true;
+                    break;
+                }
+            }
+            
+            // Sort boxes for state canonicalization (bubble sort, max 3 elements)
+            for (int i = 0; i < new_state.n_boxes - 1; ++i) {
+                for (int j = i + 1; j < new_state.n_boxes; ++j) {
+                    if (new_state.boxes[j] < new_state.boxes[i]) {
+                        point tmp = new_state.boxes[i];
+                        new_state.boxes[i] = new_state.boxes[j];
+                        new_state.boxes[j] = tmp;
+                        // [C2修复] 排序交换时 box_ids 同步交换。
+                        char tid = new_state.box_ids[i];
+                        new_state.box_ids[i] = new_state.box_ids[j];
+                        new_state.box_ids[j] = tid;
+                    }
+                }
+            }
+            
+            // Recurse
+            int result = classic_ida_dfs(new_state, g + step_cost, threshold,
+                                         path, max_depth, iterations);
+            
+            if (result == -1) return -1; // Solution found
+            if (result > 0 && result < min_t) min_t = result;
+            
+            // Backtrack: remove added actions
+            path.size = path_before;
+        }
+    }
+    
+    return (min_t >= CLASSIC_INF_COST) ? 0 : min_t;
+}
+
+// --- Joint IDA* main entry ---
+
+bool SemanticSolver::classic_joint_ida_star() {
+    /* 内部计时埋点（仅 debug_stats 下生效）：盖住整个求解核心，
+     * 不含外部打印、MOVE EXEC 进展日志、execute_plan_step_by_step 等。
+     * 其它 iter 行的 rt_kprintf 开销依旧会计入，但这是 core 规约的一部分。*/
+    uint32_t t_core_start = debug_stats ? rt_tick_get() : 0;
+
+    // Collect active boxes (max 3)
+    int active_box_indices[3];
+    point init_boxes[3];
+    int N = 0;
+    
+    for (int i = 0; i < box_count && N < 3; ++i) {
+        if (boxes[i].active) {
+            active_box_indices[N] = i;
+            init_boxes[N] = boxes[i].pos;
+            N++;
+        }
+    }
+    
+    if (N == 0) return true;
+    if (N > 3) {
+        solver_log("Classic IDA*: too many boxes (%d>3)", N);
+        return false;
+    }
+    
+    solver_log("Classic IDA*: N=%d boxes, %d targets", N, target_count);
+    
+    /* ------------------------------------------------------------------
+     * C-2 扩展：为每个 target 预算避墙 BFS 距离表
+     *   之后 classic_ida_dfs 里的启发函数 O(1) 查表，代替 Manhattan
+     *   对于 map_7 这种突砧的地图Manhattan 偏低 → IDDFS 迭代次数爆炸
+     * ------------------------------------------------------------------ */
+    for (int t = 0; t < target_count && t < MAX_TARGETS; ++t) {
+        for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri) {
+            for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci) {
+                s_classic_goal_dist[t][ri][ci] = -1;
+            }
+        }
+        point tp = targets[t].pos;
+        if (tp.x < 0 || tp.y < 0) continue;
+        if (tp.x >= SOLVER_REPLAY_MAX_ROWS || tp.y >= SOLVER_REPLAY_MAX_COLS) continue;
+        if (tp.x >= rows || tp.y >= cols) continue;
+        SimpleQueue<point> tq;
+        s_classic_goal_dist[t][tp.x][tp.y] = 0;
+        tq.push(tp);
+        const int tdr[4] = {-1, 1, 0, 0};
+        const int tdc[4] = {0, 0, -1, 1};
+        while (!tq.empty()) {
+            point cp = tq.front(); tq.pop();
+            for (int d = 0; d < 4; ++d) {
+                point np(cp.x + tdr[d], cp.y + tdc[d]);
+                if (np.x < 0 || np.y < 0) continue;
+                if (np.x >= rows || np.y >= cols) continue;
+                if (np.x >= SOLVER_REPLAY_MAX_ROWS || np.y >= SOLVER_REPLAY_MAX_COLS) continue;
+                if (is_wall(np.x, np.y)) continue;  /* 只避墙；box 会动不当障碍 */
+                if (s_classic_goal_dist[t][np.x][np.y] != -1) continue;
+                s_classic_goal_dist[t][np.x][np.y] =
+                    (int16_t)(s_classic_goal_dist[t][cp.x][cp.y] + 1);
+                tq.push(np);
+            }
+        }
+    }
+    if (debug_stats) {
+        rt_kprintf("[SDBG] IDA* goal_dist rebuilt for %d targets (wall-BFS)\n", target_count);
+    }
+
+    // Initialize occupation state
+    memset(classic_target_occupied, 0, sizeof(classic_target_occupied));
+    
+    // Build initial state
+    ClassicIDAState init_state;
+    init_state.player = player;
+    init_state.n_boxes = N;
+    init_state.occ_mask = 0;
+    for (int i = 0; i < N; ++i) init_state.boxes[i] = init_boxes[i];
+    
+    // Sort boxes for canonical state representation
+    for (int i = 0; i < N - 1; ++i) {
+        for (int j = i + 1; j < N; ++j) {
+            if (init_state.boxes[j] < init_state.boxes[i]) {
+                point tmp = init_state.boxes[i];
+                init_state.boxes[i] = init_state.boxes[j];
+                init_state.boxes[j] = tmp;
+                // Sync active_box_indices
+                int ti = active_box_indices[i];
+                active_box_indices[i] = active_box_indices[j];
+                active_box_indices[j] = ti;
+            }
+        }
+    }
+    
+    // [C2修复] 排序完成后一次性从 active_box_indices 反查真实 id 填入 box_ids，
+    // 此时 active_box_indices[i] 与 init_state.boxes[i] 已一一对应。
+    for (int i = 0; i < N; ++i) {
+        init_state.box_ids[i] = boxes[active_box_indices[i]].id;
+    }
+    
+    // Compute initial heuristic for threshold (C-2: 避墙 BFS 表)
+    int h0 = 0;
+    for (int b = 0; b < N; ++b) {
+        int min_d = CLASSIC_INF_COST;
+        for (int t = 0; t < target_count; ++t) {
+            int d = CLASSIC_H_DIST(init_state.boxes[b], t);
+            if (d < min_d) min_d = d;
+        }
+        h0 += min_d;
+    }
+    
+    SimpleVector<Action> path;
+    int threshold_val = h0;
+
+    /* ------------------------------------------------------------------
+     * TT 状态初始化：每次进入 classic_joint_ida_star
+     *   - memset TT：防止跨次 solve 的 epoch 重名带来伪命中（~30µs 一次，必要代价）
+     *   - epoch 归零，下轮 ++ 后从 1 开始
+     *   - counters 清零，便于 sdbg 看本次求解的命中情况
+     * ------------------------------------------------------------------ */
+#if CLASSIC_TT_ENABLED
+    memset(s_classic_tt, 0, sizeof(s_classic_tt));
+    s_classic_tt_epoch = 0;
+    classic_tt_reset_counters();
+#endif
+
+    for (int iter = 0; iter < 1000; ++iter) {
+#if CLASSIC_TT_ENABLED
+        /* 每轮 DFS 前递增 epoch，上轮存档自然失效 */
+        s_classic_tt_epoch = (uint16_t)(s_classic_tt_epoch + 1);
+#endif
+        int iterations = 0;
+        int result = classic_ida_dfs(init_state, 0, threshold_val, path, 300, &iterations);
+
+        if (debug_stats) {
+#if CLASSIC_TT_ENABLED
+            rt_kprintf("[SDBG] IDA* iter=%d th=%d nodes=%d res=%d tt_h=%u tt_s=%u tt_p=%u tt_F=%u\n",
+                       iter, threshold_val, iterations, result,
+                       (unsigned)s_classic_tt_hits, (unsigned)s_classic_tt_stores,
+                       (unsigned)s_classic_tt_probes, (unsigned)s_classic_tt_full);
+#else
+            rt_kprintf("[SDBG] IDA* iter=%d th=%d nodes=%d res=%d\n",
+                       iter, threshold_val, iterations, result);
+#endif
+        }
+        
+        if (result == -1) {
+            // Solution found! Execute the path.
+            solver_log("Classic IDA* SOLVED! path=%d actions", path.size);
+
+            /* 不立即打印 core_time_ms / DEAD pruned，改为暂存由 solve() 末尾统一报告。
+             * 原因：execute_plan_step_by_step 会打印几十~几百行 MOVE EXEC，
+             *        立即打印会被冲出终端缓冲。*/
+            s_classic_core_ms     = (uint32_t)(rt_tick_get() - t_core_start);
+            s_classic_core_status = "SOLVED";
+            
+            if (!execute_plan_step_by_step(path)) {
+                solver_log("Classic IDA*: exec failed: %s", last_action_status);
+                return false;
+            }
+            
+            // [B方案] execute_plan_step_by_step 内部已在每个 box 的最后一次 PUSH
+            // 完成时立即失活+capture，此处幂等兜底；仅在状态确实变化时才补 capture，
+            // 避免产生与上一帧完全相同的冗余回放帧。原先"整条 plan 执行完才统一失活"
+            // 的延迟失活行为（即 sdbg 单步演示中箱子直到最后一帧才消失的 bug）被移除。
+            bool any_changed = false;
+            for (int i = 0; i < box_count; ++i) {
+                if (boxes[i].active) {
+                    boxes[i].active = false;
+                    any_changed = true;
+                }
+            }
+            for (int t = 0; t < target_count; ++t) {
+                classic_target_occupied[t] = true;
+            }
+            
+            // Update player position from last action in path
+            if (path.size > 0) {
+                Action last = path[path.size - 1];
+                if (last.type == ActionType::PUSH) {
+                    player = last.player_to;
+                } else {
+                    player = last.pos;
+                }
+            }
+            
+            if (any_changed) {
+                capture_replay_frame();
+            }
+            print_grid();
+            return true;
+        }
+        
+        if (result == 0) {
+            solver_log("Classic IDA*: exhausted, no solution");
+            s_classic_core_ms     = (uint32_t)(rt_tick_get() - t_core_start);
+            s_classic_core_status = "EXHAUSTED";
+            return false;
+        }
+        
+        threshold_val = result;
+    }
+    
+    solver_log("Classic IDA*: iteration limit reached");
+    s_classic_core_ms     = (uint32_t)(rt_tick_get() - t_core_start);
+    s_classic_core_status = "ITER_LIMIT";
+    return false;
+}
+
+#endif /* Classic IDA* fenced */
+
+// =========================================================================
+// Classic Phase 2 Dispatcher (梯度3 hybrid strategy)
+// =========================================================================
+void SemanticSolver::classic_solve_phase2() {
+    PRINT_MSG("Phase 2: Classic Pushing...\n");
+    solver_log("Classic Phase 2 enter");
+    
+    // Count active boxes
+    int active_count = 0;
+    for (int i = 0; i < box_count; ++i) {
+        if (boxes[i].active) active_count++;
+    }
+    
+    solver_log("Classic: %d active boxes, %d targets", active_count, target_count);
+
+    /* ------------------------------------------------------------------
+     * 地图复杂度诊断（Part A）—— 仅在 debug_stats 下打印，不影响分派
+     *   目的：给用户一个数字化地图画像，后续才能定阀值
+     *   计算：O(rows*cols)，高层特征仅 4 个（free / wall / corridor / deadend）
+     *   注：h0 不在此算，IDA* 入口处有完整的避墙 BFS 预计算，它那里打印
+     * ------------------------------------------------------------------ */
+    if (debug_stats) {
+        int cells_total   = rows * cols;
+        int cells_free    = 0;
+        int cells_wall    = 0;
+        int cells_corr    = 0;  /* free cell 且恰有 2 个 free 邻居 → 通道 */
+        int cells_dead    = 0;  /* free cell 且只有 1 个 free 邻居 → 死胡同 */
+        const int cdr[4] = {-1, 1, 0, 0};
+        const int cdc[4] = {0, 0, -1, 1};
+        for (int r = 0; r < rows; ++r) {
+            for (int c = 0; c < cols; ++c) {
+                if (is_wall(r, c)) { cells_wall++; continue; }
+                cells_free++;
+                int nb = 0;
+                for (int d = 0; d < 4; ++d) {
+                    int nr = r + cdr[d], nc = c + cdc[d];
+                    if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+                    if (!is_wall(nr, nc)) nb++;
+                }
+                if (nb == 1) cells_dead++;
+                else if (nb == 2) cells_corr++;
+            }
+        }
+        int corr_pct = (cells_free > 0) ? (cells_corr * 100 / cells_free) : 0;
+        int dead_pct = (cells_free > 0) ? (cells_dead * 100 / cells_free) : 0;
+        int wall_pct = (cells_total > 0) ? (cells_wall * 100 / cells_total) : 0;
+        rt_kprintf("[SDBG] MAP N=%d T=%d  cells=%d free=%d wall=%d(%d%%)\n",
+                   active_count, target_count, cells_total,
+                   cells_free, cells_wall, wall_pct);
+        rt_kprintf("[SDBG] MAP corridor=%d(%d%%) deadend=%d(%d%%)\n",
+                   cells_corr, corr_pct, cells_dead, dead_pct);
+        /* 粗略分类（只提示，不动分派） */
+        const char* hint = "open";
+        if (corr_pct >= 40 || wall_pct >= 40) hint = "maze";
+        else if (dead_pct >= 20) hint = "deadend-heavy";
+        rt_kprintf("[SDBG] MAP hint=%s (dispatch unchanged for now)\n", hint);
+    }
+    
+    if (active_count == 0) {
+        solver_log("Classic: no boxes to push");
+        return;
+    }
+    
+    bool solved = false;
+    
+    // 统一使用贪心分派 + 重规划
+    solver_log("Classic: using greedy assignment (N=%d)", active_count);
+    uint32_t t_core_start = debug_stats ? rt_tick_get() : 0;
+    solved = classic_solve_greedy();
+    if (debug_stats) {
+        s_classic_core_ms     = (uint32_t)(rt_tick_get() - t_core_start);
+        s_classic_core_status = solved ? "GREEDY_OK" : "GREEDY_STUCK";
+    }
+    
+    if (solved) {
+        solver_log("Classic: greedy solver succeeded");
+    } else {
+        PRINT_MSG("Classic: STUCK! Check obstacles.\n");
+        solver_log("Classic: solver STUCK");
+        if (!dry_run) {
+            wifi_spi_send_string("#STUCK#Classic solver stuck");
+            wifi_spi_udp_send_now();
+            buzzer_try_send(3);
+        }
+    }
+}
