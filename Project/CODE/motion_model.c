@@ -2835,6 +2835,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
         rt_hw_interrupt_enable(level);
     }
 
+#if !VIS_GUIDE_DEBUG_DISABLE_MAX_ITERATIONS
     if (current_segment_index > VISUAL_GUIDE_MAX_ITERATIONS) {
         rt_base_t level = rt_hw_interrupt_disable();
         visual_guide_no_new_abs_relax_reset_streak_locked();
@@ -2846,12 +2847,14 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                    VISUAL_GUIDE_MAX_ITERATIONS, current_segment_index);
         return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
     }
+#endif
 
     while (1) {
         OpenmvAbsDebugSnapshot snap;
         uint32_t now = rt_tick_get();
         int read_ok;
 
+#if !VIS_GUIDE_DEBUG_DISABLE_OUTER_TIMEOUT
         if ((now - total_start) > VISUAL_GUIDE_TOTAL_TIMEOUT_MS) {
             rt_base_t level = rt_hw_interrupt_disable();
             visual_guide_no_new_abs_relax_reset_streak_locked();
@@ -2863,10 +2866,12 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                        current_segment_index, data_retry);
             return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
         }
+#endif
 
         read_ok = openmv_abs_debug_snapshot_read(&snap);
         if (!read_ok || !snap.valid || !snap.parse_ok) {
             data_retry++;
+#if !VIS_GUIDE_DEBUG_DISABLE_DATA_RETRY
             if (data_retry > VIS_GUIDE_DATA_RETRY_MAX) {
                 rt_base_t level = rt_hw_interrupt_disable();
                 visual_guide_no_new_abs_relax_reset_streak_locked();
@@ -2878,12 +2883,14 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                            data_retry, current_segment_index);
                 return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
             }
+#endif
             rt_kprintf("[VIS_GUIDE] abs snapshot invalid (retry %d), retrying...\n", data_retry);
             rt_thread_mdelay(50);
             continue;
         }
         if ((now - snap.tick_ms) > ABS_FRESHNESS_MAX_MS) {
             data_retry++;
+#if !VIS_GUIDE_DEBUG_DISABLE_DATA_RETRY
             if (data_retry > VIS_GUIDE_DATA_RETRY_MAX) {
                 rt_base_t level = rt_hw_interrupt_disable();
                 visual_guide_no_new_abs_relax_reset_streak_locked();
@@ -2895,6 +2902,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                            data_retry, current_segment_index);
                 return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
             }
+#endif
             rt_kprintf("[VIS_GUIDE] abs stale age=%ums (retry %d), retrying...\n",
                        (unsigned)(now - snap.tick_ms), data_retry);
             rt_thread_mdelay(50);
@@ -3023,6 +3031,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             return MOVE_RESULT_REACHED;
         }
 
+#if !VIS_GUIDE_DEBUG_DISABLE_STALE_ABORT
         if (review_state == VISUAL_GUIDE_REVIEW_STALE_ABS) {
             rt_base_t level = rt_hw_interrupt_disable();
             visual_guide_no_new_abs_relax_reset_streak_locked();
@@ -3035,6 +3044,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                        current_segment_index);
             return MOVE_RESULT_VISUAL_SEGMENT_STALE_ABS;
         }
+#endif
 
         if (review_state == VISUAL_GUIDE_REVIEW_DENIED &&
             current_segment_index < VIS_GUIDE_SEGMENTS_PER_ACTION &&
@@ -3048,6 +3058,12 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                    current_segment_index < VISUAL_GUIDE_MAX_ITERATIONS) {
             can_continue = 1u;
         }
+#if VIS_GUIDE_DEBUG_DISABLE_DENIED
+        if (!can_continue && review_state == VISUAL_GUIDE_REVIEW_DENIED &&
+            current_segment_index < VIS_GUIDE_SEGMENTS_PER_ACTION) {
+            can_continue = 1u;
+        }
+#endif
     }
 
     {

@@ -3634,9 +3634,10 @@ bool SemanticSolver::handle_pose_sync_after_motion(point& player_pos, point expe
                                                     float sync_offset_x, float sync_offset_y)
 {
     if (dry_run) return true;
-    // 如果调用方传入了非零偏移量，说明小车的期望位置不在网格中心，
-    // 网格中心+偏移才是真正目标。此时 sync 可能因偏差超过1格而判定 DESYNC。
-    // 由于最后一步已由 move_to_position 确认到位，跳过 sync 检查直接返回 true。
+#if VIS_GUIDE_DEBUG_DISABLE_POSE_DESYNC
+    pose_sync_state = PoseSyncState::ALIGNED;
+    return true;
+#endif
     if (sync_offset_x != 0.0f || sync_offset_y != 0.0f) {
         pose_sync_state = PoseSyncState::ALIGNED;
         rt_kprintf("[POSE-SYNC] skip sync for offset step (%s) offset=(%d,%d)\n",

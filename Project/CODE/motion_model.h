@@ -94,6 +94,36 @@ extern "C" {
 #define VIS_GUIDE_POSTCHECK_CLUSTER_MAX_GRID  (1.0f) // 连续接受样本之间单轴允许的最大离散
 #define VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID (0.90f) // ABS 样本与当前 observer 投影单轴允许的最大偏差
 
+// ============================================================
+// 纯视觉引导调试模式
+// 总开关置 1 后，以下独立子开关逐项关闭干扰因素，
+// 方便单独观察 N 段式视觉引导+里程计位置环的效果。
+// ============================================================
+#define VIS_GUIDE_DEBUG_PURE_MODE               (1)
+
+#if VIS_GUIDE_DEBUG_PURE_MODE
+#define VIS_GUIDE_DEBUG_SEGMENTS_N              (1)
+#define VIS_GUIDE_DEBUG_DISABLE_OUTER_TIMEOUT   (1)
+#define VIS_GUIDE_DEBUG_DISABLE_DATA_RETRY      (1)
+#define VIS_GUIDE_DEBUG_DISABLE_MAX_ITERATIONS  (1)
+#define VIS_GUIDE_DEBUG_DISABLE_DENIED          (1)
+#define VIS_GUIDE_DEBUG_DISABLE_STALE_ABORT     (1)
+#define VIS_GUIDE_DEBUG_DISABLE_POSE_DESYNC     (1)
+#else
+#define VIS_GUIDE_DEBUG_SEGMENTS_N              (2)
+#define VIS_GUIDE_DEBUG_DISABLE_OUTER_TIMEOUT   (0)
+#define VIS_GUIDE_DEBUG_DISABLE_DATA_RETRY      (0)
+#define VIS_GUIDE_DEBUG_DISABLE_MAX_ITERATIONS  (0)
+#define VIS_GUIDE_DEBUG_DISABLE_DENIED          (0)
+#define VIS_GUIDE_DEBUG_DISABLE_STALE_ABORT     (0)
+#define VIS_GUIDE_DEBUG_DISABLE_POSE_DESYNC     (0)
+#endif
+
+#if VIS_GUIDE_DEBUG_PURE_MODE
+#undef  VIS_GUIDE_SEGMENTS_PER_ACTION
+#define VIS_GUIDE_SEGMENTS_PER_ACTION           (VIS_GUIDE_DEBUG_SEGMENTS_N)
+#endif
+
 // --- 目标板安装朝向偏移（运行时） ---
 // 目标板相对小车正前方的安装偏移角度（度）
 // 0.0 = 目标板正装，180.0 = 目标板反装180°
