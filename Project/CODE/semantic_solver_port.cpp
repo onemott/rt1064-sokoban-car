@@ -3816,6 +3816,7 @@ static void select_nearest_return_target(
     float cur_x, float cur_y,
     ReturnTargetSelection* target)
 {
+#if RETURN_TO_ORIGINAL_ZONE
     // 优先使用出发前录制的实测 ABS 绝对坐标作为返航终点
     if (g_start_zone_recorded_valid) {
         float rec_row = g_start_zone_recorded_abs_row_g0;
@@ -3844,6 +3845,7 @@ static void select_nearest_return_target(
                    row_offset_buf, col_offset_buf);
         return;
     }
+#endif
 
     // 2个固定目标点（物理坐标 = (col+1)*20, (row+1)*20）
     struct ReturnTarget {
@@ -4045,8 +4047,12 @@ static bool run_return_recheck_loop(const ReturnTargetSelection& return_target)
             rt_kprintf("[P3-RETURN-RECHECK] valid map detected zone=%s, compensation #%d\n",
                        return_target.zone_tag, compensation_count);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_YELLOW, "返航复检:有地图 补偿中");
-            move_ret = execute_return_target_visual_guided_float(return_target.dock_row_g0 + 1.0f,
-                                                                 return_target.dock_col_g0 + 1.0f);
+            {
+                float comp_g0_row = return_target.dock_row_g0 + (float)compensation_count;
+                float comp_g0_col = return_target.dock_col_g0 + (float)compensation_count;
+                move_ret = execute_return_target_visual_guided_float(comp_g0_row + 1.0f,
+                                                                     comp_g0_col + 1.0f);
+            }
             rt_kprintf("[P3-RETURN-RECHECK] compensation #%d result=%s\n",
                        compensation_count, move_result_name(move_ret));
             return_recheck_reset();

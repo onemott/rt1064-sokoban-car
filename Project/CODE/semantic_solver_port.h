@@ -34,6 +34,11 @@
 //     RETURN_RECHECK_MAX_COMPENSATIONS 次（每次目标 +1.0 G0）。
 #define ENABLE_RETURN_RECHECK_COMPENSATION 0
 
+// 返航终点策略：
+// 1 = 返回原出发区（使用发车前录制的 ABS 实测坐标，默认）
+// 0 = 返回最近发车区（从 LEFT/RIGHT 中选距离当前位置更近的）
+#define RETURN_TO_ORIGINAL_ZONE 1
+
 // 发车区返航锚点网格坐标 (row, col)，0-based
 // 用户给出的中心目标为 1-based：右发车区(6.5,15.5)，左发车区(6.5,0.5)
 // 这里保留对应整数锚点，最终中心点由下方 G0 浮点偏移叠加得到
