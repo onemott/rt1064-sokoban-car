@@ -1203,7 +1203,7 @@ static void leave_start_zone_thread_entry(void* parameter) {
     float distance_cm = (g_auto_run_count == 0) ? 45.0f : 25.0f;
     float distance_abs = fabsf(distance_cm);
 
-    // 【修改】：基于”全局坐标系”进行横移。
+    // 【修改】：基于"全局坐标系"进行横移。
     // 在本车的坐标系定义中：全局 Y 轴为前进方向，X 轴为横向。
     // 因此向左发车（相对于场地的左侧）就是改变全局 X 轴坐标。
     // 假设：向左对应 X 坐标负方向，向右对应 X 坐标正方向（具体正负取决于你的场地定义，这里依常理左负右正处理）。
@@ -1224,17 +1224,17 @@ static void leave_start_zone_thread_entry(void* parameter) {
     }
 
     if (move_left) {
-        rt_kprintf(“[NOMAP] %s, moving LEFT globally...\r\n”,
-                   (g_auto_run_count == 0) ? “SWITCH3 is HIGH (Zone 1 on Right)” : “car in RIGHT zone, move LEFT”);
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, “%s:向左平移”,
-                      (g_auto_run_count == 0) ? “发车区1(右侧)” : “二次发车(右区)”);
+        rt_kprintf("[NOMAP] %s, moving LEFT globally...\r\n",
+                   (g_auto_run_count == 0) ? "SWITCH3 is HIGH (Zone 1 on Right)" : "car in RIGHT zone, move LEFT");
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "%s:向左平移",
+                      (g_auto_run_count == 0) ? "发车区1(右侧)" : "二次发车(右区)");
         d_X_global = -distance_abs; // 全局向左横移 (X负方向)
         start_zone_offset_direction = 1; // 记录向左移出
     } else {
-        rt_kprintf(“[NOMAP] %s, moving RIGHT globally...\r\n”,
-                   (g_auto_run_count == 0) ? “SWITCH3 is LOW (Zone 2 on Left)” : “car in LEFT zone, move RIGHT”);
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, “%s:向右平移”,
-                      (g_auto_run_count == 0) ? “发车区2(左侧)” : “二次发车(左区)”);
+        rt_kprintf("[NOMAP] %s, moving RIGHT globally...\r\n",
+                   (g_auto_run_count == 0) ? "SWITCH3 is LOW (Zone 2 on Left)" : "car in LEFT zone, move RIGHT");
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "%s:向右平移",
+                      (g_auto_run_count == 0) ? "发车区2(左侧)" : "二次发车(左区)");
         d_X_global = distance_abs; // 全局向右横移 (X正方向)
         start_zone_offset_direction = 2; // 记录向右移出
     }
@@ -1499,7 +1499,7 @@ static void openmv_map_thread_entry(void* parameter) {
             openmv_map_busy = false;
             rt_exit_critical();
             
-            // 打印接收到的信息及关键标志位，方便调试“准备重扫”后不发车的问题
+            // 打印接收到的信息及关键标志位，方便调试"准备重扫"后不发车的问题
             extern volatile int start_zone_offset_time_ms;
             
             // 使用 rt_kprintf 打印到 RT-Thread 终端
