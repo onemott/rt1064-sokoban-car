@@ -691,28 +691,35 @@ while True:
         has_yellow = check_classic_via_lab(img, verbose=True)
 
         if not has_yellow:
-            # 快速路径：无黄色 -> 一定不是 Classic，直接回 S 并预加载物体模型
+            # 快速路径：无黄色 -> 一定不是 Classic
+            # 模型 A 加载是可选优化，不影响 "Semantic" 判定结论
+            pending_first_observe = False
+            first_observe_verifying = False
+            model_ok = True
+            if current_model_id != 'A' or net is None:
+                model_ok = load_model('A')
+                if model_ok:
+                    reset_recognition_state(preserve_pending_request=False, begin_new_generation=True)
+            if model_ok:
+                first_observe_preloaded = True
+            else:
+                debug_log("[Observe] WARNING: Model A load failed, S result sent but model unavailable")
             send_str = "RES:ID:S:{:02X}\r\n".format(calc_crc8("RES:ID:S"))
             uart.write(send_str)
             debug_log("[TX] " + send_str.strip())
             debug_log("[Observe] No yellow -> Semantic (S)")
-            pending_first_observe = False
-            first_observe_verifying = False
-            if current_model_id != 'A' or net is None:
-                load_model('A')
-                reset_recognition_state(preserve_pending_request=False, begin_new_generation=True)
-            first_observe_preloaded = True
             continue
 
-        # 有黄色 -> 歧义（Classic 黄箱 or 皮卡丘等角色），加载模型验证
+        # 有黄色 -> 歧义（Classic 黄箱 or 皮卡丘等角色），必须加载模型验证
         if not first_observe_verifying:
             debug_log("[Observe] Yellow detected, loading model for verification...")
-            model_was_loaded = False
             if current_model_id != 'A' or net is None:
-                load_model('A')
-                model_was_loaded = True
-            if model_was_loaded:
-                reset_recognition_state(preserve_pending_request=False, begin_new_generation=True)
+                if not load_model('A'):
+                    debug_log("[Observe] ERROR: Model A load failed, aborting observation")
+                    pending_first_observe = False
+                    first_observe_verifying = False
+                    continue
+            reset_recognition_state(preserve_pending_request=False, begin_new_generation=True)
             first_observe_preloaded = True
             first_observe_verifying = True
             first_observe_verify_frames = 0
