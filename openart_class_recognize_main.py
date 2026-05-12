@@ -19,7 +19,8 @@
 #   ACK:ID        → 确认收到结果，让 OpenART 重新进入等待/识别状态
 #   QUERY:STATUS  → 查询当前状态（Status）
 #
-#   注：切换指令需要连续接收到两次相同的才生效，生效后会回传 3 次 SW_OK:OBJECT 或 SW_OK:DIGIT
+#   注：SWITCH 收到即执行，由 MCU 端 150ms 周期重发兜底丢包；
+#       确认后回传 2 次 SW_OK:OBJECT 或 SW_OK:DIGIT
 #   识别结果通过 UART 回传格式：RES:ID:X:CRC （X为 A-J 或 0-9，N代表负样本，CRC为前部分字符串的CRC8）
 # ============================================================
 
@@ -354,6 +355,8 @@ def normalize_uart_command(raw_cmd):
         return "FIRST:OBSERVE"
     if cmd in ["FIRST:OBSERVE:BOX", "FIRSTOBSERVE:BOX", "FIRST:OBSERVEBOX"]:
         return "FIRST:OBSERVE:BOX"
+    if cmd in ["FIRST:OBSERVE:TARGET", "FIRSTOBSERVE:TARGET", "FIRST:OBSERVETARGET"]:
+        return "FIRST:OBSERVE:TARGET"
 
     return cmd
 
@@ -410,7 +413,7 @@ def process_uart_command(cmd):
         debug_log("[CMD] Received ACK, resuming wait.")
         reset_recognition_state()
 
-    elif cmd in ("FIRST:OBSERVE", "FIRST:OBSERVE:BOX"):
+    elif cmd in ("FIRST:OBSERVE", "FIRST:OBSERVE:BOX", "FIRST:OBSERVE:TARGET"):
         if pending_first_observe:
             debug_log("[CMD] First-point observation already pending, ignoring retransmit.")
         else:
@@ -533,7 +536,6 @@ def load_model(model_id):
         debug_log("[OK] Model loaded: {}".format(model_name))
         debug_log("      Labels: {}, Thresh: {:.2f}".format(
             len(current_labels), current_thresh))
-        uart.write("SWITCH:{} OK\r\n".format(model_name))
         return True
 
     except Exception as e:
@@ -578,7 +580,7 @@ def handle_uart_command():
 
         if "\r" not in uart_rx_buffer and "\n" not in uart_rx_buffer:
             cmd = normalize_uart_command(uart_rx_buffer)
-            if cmd in ["SWITCH:OBJECT", "SWITCH:DIGIT", "REQ:ID", "ACK:ID", "QUERY:STATUS", "FIRST:OBSERVE", "FIRST:OBSERVE:BOX"]:
+            if cmd in ["SWITCH:OBJECT", "SWITCH:DIGIT", "REQ:ID", "ACK:ID", "QUERY:STATUS", "FIRST:OBSERVE", "FIRST:OBSERVE:BOX", "FIRST:OBSERVE:TARGET"]:
                 uart_rx_buffer = ""
                 process_uart_command(cmd)
             return
