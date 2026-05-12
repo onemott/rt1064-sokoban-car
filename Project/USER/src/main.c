@@ -1,7 +1,7 @@
 #include "My_all_headfile.h"
 #include "fault_monitor.h"
 #include "semantic_manual_bridge.h"
-
+//这是我的0425版本的工程标记！--0511--1704
 void sokoban_run_demo(void);
 volatile int temp_angle = 0, temp_speed = 0;
 
@@ -619,8 +619,8 @@ void main(void)
     wifi_enabled = false;
   }
 
-  ekf_init(&global_ekf, 0, 0, 0);
-  ekf_thread_start(); // 启动 EKF 任务线程
+  // ekf_init(&global_ekf, 0, 0, 0);
+  // ekf_thread_start(); // 启动 EKF 任务线程  -- 暂时禁用，当前未接入控制链路
   gpio_init(BUZZER_PIN, GPO, 0, GPO_PUSH_PULL);
   buzzer_init();
   
@@ -636,7 +636,7 @@ void main(void)
   Pid_Init();
   pit_init();
   imu963ra_thread();
-  target_board_offset_init(0.0f);  // 目标板安装偏移：0.0=正装, 180.0=反装180°
+  target_board_offset_init(180.0f);  // 目标板安装偏移：0.0=正装, 180.0=反装180°
   pid_timer_thread_example();
   EnableGlobalIRQ(0);
   rt_thread_mdelay(300);

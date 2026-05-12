@@ -15,10 +15,9 @@ float g_target_board_offset_deg = 180.0f;
 void target_board_offset_init(float offset_deg)
 {
     g_target_board_offset_deg = offset_deg;
-    imu_heading_default_set_deg(offset_deg);
 }
 // 位姿观测器总开关：控制系统是否优先使用 observer_pose 这条融合位姿主链。
-PoseObserverSwitchState g_pose_observer_switch_state = POSE_OBSERVER_ENABLED;
+PoseObserverSwitchState g_pose_observer_switch_state = POSE_OBSERVER_DISABLED;  // 暂时禁用：延迟补偿链路未启用，无需维护 160 帧历史
 // 目标相关视觉 TRACK 总开关：控制整条目标视觉跟踪链是否参与工作。
 VisualTargetTrackingSwitchState g_visual_target_tracking_switch_state = VISUAL_TARGET_TRACKING_ENABLED;
 // A/B 调试开关：只控制 move_to_position() 里的目标相关视觉修正，不改变全局视觉链语义。
