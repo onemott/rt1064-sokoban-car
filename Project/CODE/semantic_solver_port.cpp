@@ -37,6 +37,7 @@ extern "C" {
 
 // 全局自动发车计数，供 serial_uart.c 根据发车次数选择不同的移出距离
 int g_auto_run_count = 0;
+int g_last_return_zone_is_right = 0;
 
 // LCD Colors (RGB565)
 const uint16_t COL_BLACK   = RGB565_BLACK;
@@ -4257,6 +4258,7 @@ static void select_nearest_return_target(
     target->dock_row_g0 = (float)candidates[best_idx].row + candidates[best_idx].row_offset;
     target->dock_col_g0 = (float)candidates[best_idx].col + candidates[best_idx].col_offset;
     target->zone_tag = candidates[best_idx].zone_tag;
+    g_last_return_zone_is_right = (candidates[best_idx].zone_tag[0] == 'R') ? 1 : 0;
 
     {
         char dock_row_buf[12];

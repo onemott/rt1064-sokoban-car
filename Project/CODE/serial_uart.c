@@ -6,6 +6,7 @@
 
 extern void semantic_notify_identification(char id);
 extern int g_auto_run_count;
+extern int g_last_return_zone_is_right;
 
 static int display_grid_g1_from_g0(int g0_value)
 {
@@ -1211,16 +1212,13 @@ static void leave_start_zone_thread_entry(void* parameter) {
     float d_X_global = 0.0f;
     float d_Y_global = 0.0f;
 
-    // 第一次发车：用 SWITCH3 决定方向；第二次及以后：根据当前所在发车区决定反向移出
+    // 第一次发车：用 SWITCH3 决定方向；第二次及以后：根据返航时选中的发车区反向移出
     int move_left = 0;
     if (g_auto_run_count == 0) {
-        // 首次发车：SWITCH3 高电平=右侧发车区→向左移出，低电平=左侧发车区→向右移出
         move_left = (gpio_get(SWITCH3) == 1);
     } else {
-        // 二次发车：根据 current_position.x 判断当前所在发车区，反向移出
-        // 场地 X 中心 ≈ 8.5 格 * 20cm = 170cm，X < 中心 = 左侧发车区 → 向右，X >= 中心 = 右侧发车区 → 向左
-        float field_center_x = 8.5f * GRID_X_UNIT;
-        move_left = (current_position.x >= field_center_x);
+        // g_last_return_zone_is_right: 1=右侧发车区→向左移出, 0=左侧发车区→向右移出
+        move_left = g_last_return_zone_is_right;
     }
 
     if (move_left) {
