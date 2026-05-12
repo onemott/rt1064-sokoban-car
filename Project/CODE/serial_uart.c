@@ -158,6 +158,8 @@ uint32_t last_switch_send_time = 0; // 上次发送指令的时间
 static volatile uint8_t req_id_target = 0;          // 是否处于请求识别结果状态
 static uint32_t last_req_send_time = 0;             // 上次发送 REQ:ID 的时间
 static volatile uint8_t req_id_after_switch = 0;    // 模型切换确认后是否自动发起一次识别请求
+static volatile uint8_t req_first_observe_target = 0;    // FIRST:OBSERVE 请求状态
+static uint32_t last_first_observe_send_time = 0;       // 上次发送 FIRST:OBSERVE 的时间
 
 /**
  * @brief 发送切换到物体识别模型的指令
@@ -223,6 +225,16 @@ void openmv_cancel_identification_request(void) {
     req_id_target = 0;
     req_id_after_switch = 0;
     last_req_send_time = 0;
+}
+
+void openmv_request_first_observation(void) {
+    req_first_observe_target = 1;
+    last_first_observe_send_time = 0; // 立即触发第一次发送
+}
+
+void openmv_cancel_first_observation(void) {
+    req_first_observe_target = 0;
+    last_first_observe_send_time = 0;
 }
 
 static void openmv_begin_identification_request(bool send_immediately)
@@ -1349,12 +1361,13 @@ static void openmv_map_thread_entry(void* parameter) {
                             if ((id >= 'A' && id <= 'Z') || (id >= '0' && id <= '9')) {
                                 semantic_notify_identification(id);
                                 openmv_identification_snapshot_commit(id);
-                                
+
                                 // 确认收到，发送 ACK 让 OpenART 恢复
                                 openmv_send_id_ack();
-                                
-                                // 停止重发 REQ:ID
+
+                                // 停止重发 REQ:ID 和 FIRST:OBSERVE
                                 req_id_target = 0;
+                                req_first_observe_target = 0;
                             }
                         } else {
                             // 尚未准备好，可以什么都不做，主程序会继续轮询 REQ:ID
@@ -1415,6 +1428,16 @@ static void openmv_map_thread_entry(void* parameter) {
                 uart_putstr(USART_4, (const int8*)"REQ:ID\r\n");
                 rt_kprintf("[UART4] (Retry) -> REQ:ID\r\n");
                 last_req_send_time = current_time;
+            }
+        }
+
+        // --- 周期性发送 FIRST:OBSERVE 直到获取首点观察结果 ---
+        if (req_first_observe_target) {
+            uint32_t current_time = rt_tick_get();
+            if (current_time - last_first_observe_send_time > 100) {
+                uart_putstr(USART_4, (const int8*)"FIRST:OBSERVE\r\n");
+                rt_kprintf("[UART4] (Retry) -> FIRST:OBSERVE\r\n");
+                last_first_observe_send_time = current_time;
             }
         }
 

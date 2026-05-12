@@ -68,6 +68,17 @@ void openmv_request_identification_fresh(void);
 void openmv_cancel_identification_request(void);
 
 /**
+ * @brief 发送首点观察请求（FIRST:OBSERVE）。
+ *        OpenART 用 LAB 颜色阈值判定 Classic 模式，回复 RES:ID:N 或 RES:ID:S。
+ */
+void openmv_request_first_observation(void);
+
+/**
+ * @brief 取消首点观察请求
+ */
+void openmv_cancel_first_observation(void);
+
+/**
  * @brief 发送请求获取地图结果
  */
 void openmv_request_map(void);

@@ -15,6 +15,8 @@ extern "C" void wifi_spi_send_map(const char* map_data);
 
 extern "C" {
     extern float AngleSetpoint;     // From motion_model.c
+    extern float current_angle;     // 物理IMU航向（度），来自 motion_model.c
+    extern float g_target_board_offset_deg; // 标识牌安装偏移（度），来自 motion_model.c
     extern uint8 SysAnglePID_flag;  // From motion_model.c
     extern void set_position_integration(uint8_t enable); // From motion_model.c
     extern void calibrate_position_with_openart(int target_row, int target_col);
@@ -70,6 +72,7 @@ typedef enum {
 
 static void append_global_measurement_status(char *buf, size_t buf_size);
 static SolverPoseSyncStatus sync_solver_position_from_observer(point& player_pos, int max_rows, int max_cols);
+static bool turn_to_face_static(point player_pos, point target_pos);
 
 static int sdram_heap_init(void)
 {
@@ -155,7 +158,7 @@ static volatile bool openmv_path_busy = false;
 static char openmv_map_cache[256];
 static void openmv_show_path_on_lcd(const SimpleVector<point>& path);
 static volatile int g_demo_enabled = 1;
-static int g_game_mode = 1; // 0=Classic, 1=Semantic (Default)
+static int g_game_mode = 1; // 0=Classic, 1=Semantic, 2=Bomb (Default: Semantic)
 
 
 static void set_move_failure_status(char *status_buf, size_t status_buf_size, MoveResult result)
@@ -883,17 +886,29 @@ extern "C" void semantic_set_demo_enabled(int enabled) {
     g_demo_enabled = enabled ? 1 : 0;
 }
 
+static const char* game_mode_name(int mode) {
+    if (mode == GAME_MODE_CLASSIC)  return "Classic";
+    if (mode == GAME_MODE_SEMANTIC) return "Semantic";
+    if (mode == GAME_MODE_BOMB)     return "Bomb";
+    return "Unknown";
+}
+
 extern "C" void semantic_set_mode(int argc, char** argv) {
     if (argc >= 2) {
         int mode = atoi(argv[1]);
+        if (mode < 0 || mode > 2) {
+            rt_kprintf("Invalid mode %d. Use 0=Classic, 1=Semantic, 2=Bomb\n", mode);
+            return;
+        }
         g_game_mode = mode;
-        rt_kprintf("Game Mode set to: %s\n", mode == 1 ? "Semantic" : "Classic");
+        rt_kprintf("Game Mode set to: %s (%d)\n", game_mode_name(mode), mode);
     } else {
-        rt_kprintf("Usage: semantic_set_mode <0|1>\n");
-        rt_kprintf("Current: %s\n", g_game_mode == 1 ? "Semantic" : "Classic");
+        rt_kprintf("Usage: semantic_set_mode <0|1|2>\n");
+        rt_kprintf("  0 = Classic\n  1 = Semantic\n  2 = Bomb\n");
+        rt_kprintf("Current: %s (%d)\n", game_mode_name(g_game_mode), g_game_mode);
     }
 }
-MSH_CMD_EXPORT(semantic_set_mode, Set Solver Mode 0=Classic 1=Semantic);
+MSH_CMD_EXPORT(semantic_set_mode, Set Solver Mode 0=Classic 1=Semantic 2=Bomb);
 
 
 
@@ -1080,8 +1095,9 @@ SemanticSolver::~SemanticSolver() {
 }
 
 void SemanticSolver::notify_id(char id) {
-    // Basic validation: 'A'-'J' for boxes, '0'-'9' for targets, 'N' for negative sample (background)
-    if ((id >= 'A' && id <= 'J') || (id >= '0' && id <= '9') || id == 'N') {
+    // 'S' = FIRST:OBSERVE 判定非 Classic，需进一步模型识别
+    // 'N' = Classic 负样本  /  A-J = 箱子ID  /  0-9 = 目的地ID
+    if ((id >= 'A' && id <= 'J') || (id >= '0' && id <= '9') || id == 'N' || id == 'S') {
         incoming_id = id;
         waiting_for_id = false;
         solver_log("Received ID: %c", id);
@@ -2480,6 +2496,278 @@ SimpleVector<point> SemanticSolver::bfs_path(point start, point end, const Simpl
     return SimpleVector<point>(0);
 }
 
+void SemanticSolver::build_identification_obstacles(SimpleVector<point>& obstacles) {
+    obstacles.clear();
+    for (int k = 0; k < box_count; ++k) {
+        if (boxes[k].active) obstacles.push_back(boxes[k].pos);
+    }
+    for (int k = 0; k < bomb_count; ++k) {
+        obstacles.push_back(bombs[k]);
+    }
+}
+
+bool SemanticSolver::find_best_observation_path(point current_pos, point target_pos,
+                                                const SimpleVector<point>& obstacles,
+                                                point* best_neighbor,
+                                                SimpleVector<point>* best_path,
+                                                int* best_cost) {
+    if (!best_neighbor || !best_path || !best_cost) return false;
+
+    *best_neighbor = point(-1, -1);
+    *best_cost = 999999;
+    best_path->clear();
+
+    SimpleVector<point> neighbors = get_neighbors(target_pos);
+    for (int n = 0; n < neighbors.size; ++n) {
+        point nb = neighbors[n];
+        bool blocked = false;
+        for (int k = 0; k < obstacles.size; ++k) {
+            if (obstacles[k] == nb) {
+                blocked = true;
+                break;
+            }
+        }
+        if (blocked) continue;
+
+        SimpleVector<point> candidate_path(0);
+        int candidate_cost = 0;
+        if (current_pos == nb) {
+            candidate_path.push_back(current_pos);
+        } else {
+            candidate_path = bfs_path(current_pos, nb, obstacles);
+            if (candidate_path.empty()) continue;
+            for (int i = 1; i < candidate_path.size; ++i) {
+                candidate_cost += abs(candidate_path[i].x - candidate_path[i - 1].x) +
+                                  abs(candidate_path[i].y - candidate_path[i - 1].y);
+            }
+        }
+
+        if (candidate_cost < *best_cost ||
+            (candidate_cost == *best_cost &&
+             (best_neighbor->x == -1 ||
+              heuristic(nb, target_pos) < heuristic(*best_neighbor, target_pos)))) {
+            *best_cost = candidate_cost;
+            *best_neighbor = nb;
+            *best_path = candidate_path;
+        }
+    }
+
+    return best_neighbor->x != -1;
+}
+
+bool SemanticSolver::has_verified_semantic_pair_bijection() const {
+    // Skip-Pair 硬前置条件：
+    // 1. 每个已验证活跃箱子必须携带合法 real_id (A-J)，real_id==0 的跳过项直接拒绝
+    // 2. 每个已验证目的地必须携带合法 real_id (0-9)
+    // 3. 已验证部分按 real_id 槽位严格一一配对：无重复、无孤槽
+    int box_slot_count[10] = {0};
+    int target_slot_count[10] = {0};
+
+    for (int i = 0; i < box_count; ++i) {
+        if (!boxes[i].active || !boxes[i].verified) continue;
+        if (boxes[i].real_id < 'A' || boxes[i].real_id > 'J') return false;
+        ++box_slot_count[boxes[i].real_id - 'A'];
+    }
+
+    for (int i = 0; i < target_count; ++i) {
+        if (!targets[i].verified) continue;
+        if (targets[i].real_id < '0' || targets[i].real_id > '9') return false;
+        ++target_slot_count[targets[i].real_id - '0'];
+    }
+
+    for (int k = 0; k < 10; ++k) {
+        if (box_slot_count[k] > 1 || target_slot_count[k] > 1) return false;
+        if ((box_slot_count[k] == 0) != (target_slot_count[k] == 0)) return false;
+    }
+
+    return true;
+}
+
+bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
+    if (!plan) return false;
+
+    ObservationPlan best_plan;
+    ObservationPlan fallback_plan;
+    bool has_reachable = false;
+    bool has_fallback = false;
+    bool has_pending = false;
+    int unv_box = 0;
+    int unv_tgt = 0;
+    int last_unv_box_idx = -1;
+    int last_unv_tgt_idx = -1;
+    bool used_letter[10] = {0};
+    bool used_digit[10] = {0};
+
+    SimpleVector<point> obstacles;
+    build_identification_obstacles(obstacles);
+
+    for (int i = 0; i < box_count; ++i) {
+        if (!boxes[i].active) continue;
+        if (boxes[i].verified) {
+            if (boxes[i].real_id >= 'A' && boxes[i].real_id <= 'J') {
+                used_letter[boxes[i].real_id - 'A'] = true;
+            }
+            continue;
+        }
+
+        has_pending = true;
+        ++unv_box;
+        last_unv_box_idx = i;
+
+        ObservationPlan candidate;
+        candidate.exists = true;
+        candidate.type = ObservationTargetType::BOX;
+        candidate.index = i;
+        candidate.target_pos = boxes[i].pos;
+
+        point best_neighbor(-1, -1);
+        int best_cost = 999999;
+        if (find_best_observation_path(player, boxes[i].pos, obstacles,
+                                       &best_neighbor, &candidate.path, &best_cost)) {
+            candidate.reachable = true;
+            candidate.observe_pos = best_neighbor;
+            candidate.path_cost = best_cost;
+            int target_dist = heuristic(player, boxes[i].pos);
+            int best_target_dist = (best_plan.target_pos.x == -1)
+                                   ? 999999
+                                   : heuristic(player, best_plan.target_pos);
+            if (!has_reachable ||
+                candidate.path_cost < best_plan.path_cost ||
+                (candidate.path_cost == best_plan.path_cost && target_dist < best_target_dist)) {
+                best_plan = candidate;
+                has_reachable = true;
+            }
+        } else {
+            int target_dist = heuristic(player, boxes[i].pos);
+            int fallback_dist = (fallback_plan.target_pos.x == -1)
+                                ? 999999
+                                : heuristic(player, fallback_plan.target_pos);
+            if (!has_fallback || target_dist < fallback_dist) {
+                fallback_plan = candidate;
+                has_fallback = true;
+            }
+        }
+    }
+
+    for (int i = 0; i < target_count; ++i) {
+        if (targets[i].verified) {
+            if (targets[i].real_id >= '0' && targets[i].real_id <= '9') {
+                used_digit[targets[i].real_id - '0'] = true;
+            }
+            continue;
+        }
+
+        has_pending = true;
+        ++unv_tgt;
+        last_unv_tgt_idx = i;
+
+        ObservationPlan candidate;
+        candidate.exists = true;
+        candidate.type = ObservationTargetType::TARGET;
+        candidate.index = i;
+        candidate.target_pos = targets[i].pos;
+
+        point best_neighbor(-1, -1);
+        int best_cost = 999999;
+        if (find_best_observation_path(player, targets[i].pos, obstacles,
+                                       &best_neighbor, &candidate.path, &best_cost)) {
+            candidate.reachable = true;
+            candidate.observe_pos = best_neighbor;
+            candidate.path_cost = best_cost;
+            int target_dist = heuristic(player, targets[i].pos);
+            int best_target_dist = (best_plan.target_pos.x == -1)
+                                   ? 999999
+                                   : heuristic(player, best_plan.target_pos);
+            if (!has_reachable ||
+                candidate.path_cost < best_plan.path_cost ||
+                (candidate.path_cost == best_plan.path_cost && target_dist < best_target_dist)) {
+                best_plan = candidate;
+                has_reachable = true;
+            }
+        } else {
+            int target_dist = heuristic(player, targets[i].pos);
+            int fallback_dist = (fallback_plan.target_pos.x == -1)
+                                ? 999999
+                                : heuristic(player, fallback_plan.target_pos);
+            if (!has_fallback || target_dist < fallback_dist) {
+                fallback_plan = candidate;
+                has_fallback = true;
+            }
+        }
+    }
+
+    if (!has_pending) {
+        *plan = ObservationPlan();
+        return false;
+    }
+
+#if ENABLE_SEMANTIC_OBSERVE_SKIP
+    if (unv_box == 1 && unv_tgt == 1 &&
+        last_unv_box_idx >= 0 && last_unv_tgt_idx >= 0 &&
+        has_verified_semantic_pair_bijection()) {
+        int free_idx = -1;
+        for (int k = 0; k < 10; ++k) {
+            if (!used_letter[k] && !used_digit[k]) {
+                free_idx = k;
+                break;
+            }
+        }
+        if (free_idx >= 0) {
+            ObservationPlan skip_plan;
+            skip_plan.exists = true;
+            skip_plan.skip_pair = true;
+            skip_plan.reachable = true;
+            skip_plan.type = ObservationTargetType::BOX;
+            skip_plan.index = last_unv_box_idx;
+            skip_plan.peer_index = last_unv_tgt_idx;
+            skip_plan.target_pos = boxes[last_unv_box_idx].pos;
+            skip_plan.observe_pos = player;
+            skip_plan.path_cost = 0;
+            skip_plan.synthetic_box_real_id = (char)('A' + free_idx);
+            skip_plan.synthetic_target_real_id = (char)('0' + free_idx);
+            *plan = skip_plan;
+            return true;
+        }
+    }
+#endif
+
+    if (has_reachable) {
+        *plan = best_plan;
+        return true;
+    }
+    if (has_fallback) {
+        *plan = fallback_plan;
+        return true;
+    }
+
+    *plan = ObservationPlan();
+    return false;
+}
+
+char SemanticSolver::get_dry_run_observed_id(const ObservationPlan& plan) const {
+    if (plan.type == ObservationTargetType::BOX) {
+        if (plan.index >= 0 && plan.index < box_count) return boxes[plan.index].id;
+    } else {
+        if (plan.index >= 0 && plan.index < target_count) return targets[plan.index].id;
+    }
+    return 0;
+}
+
+bool SemanticSolver::execute_observation_turn(point target_pos, const char* pause_reason) {
+    if (dry_run) {
+        solver_log("dry_run: skip turn to (%d,%d)", target_pos.x + 1, target_pos.y + 1);
+        return true;
+    }
+
+    bool turned_to_target = turn_to_face_static(player, target_pos);
+    if (turned_to_target &&
+        !semantic_manual_pause_if_stepwise(SEMANTIC_MANUAL_STATE_PAUSED_TURN,
+                                           pause_reason ? pause_reason : "turn complete")) {
+        return false;
+    }
+    return true;
+}
+
 bool SemanticSolver::validate_L_path(point from, point to, bool row_first, const SimpleVector<point>& obstacles) {
     int dr = to.x - from.x;
     int dc = to.y - from.y;
@@ -3737,8 +4025,11 @@ bool SemanticSolver::handle_pose_sync_after_motion(point& player_pos, point expe
     return false;
 }
 
+// target_angle 是虚拟坐标系角度（solver/标识牌视角）。
+// current_angle 是物理IMU航向。物理→虚拟转换：virtual = current_angle + g_target_board_offset_deg。
+// AngleSetpoint 必须用物理角度设置。
 static bool turn_to_angle(float target_angle) {
-    float initial_err = target_angle - current_angle;
+    float initial_err = target_angle - (current_angle + g_target_board_offset_deg);
     while (initial_err > 180.0f) initial_err -= 360.0f;
     while (initial_err < -180.0f) initial_err += 360.0f;
     bool rotated = fabsf(initial_err) >= 2.0f;
@@ -3746,16 +4037,19 @@ static bool turn_to_angle(float target_angle) {
     // Use System PID to Turn
     set_position_integration(0); // Pause position integration during rotation
     SysAPID_MaxO = 7/2; // Reduce max output for smooth rotation
-    AngleSetpoint = target_angle;
-    
+    float physical_target = target_angle - g_target_board_offset_deg;
+    while (physical_target > 180.0f) physical_target -= 360.0f;
+    while (physical_target < -180.0f) physical_target += 360.0f;
+    AngleSetpoint = physical_target;
+
     // Wait for completion (Timeout 4s)
-    for(int i=0; i<200; ++i) { 
-        float err = target_angle - current_angle;
+    for(int i=0; i<200; ++i) {
+        float err = target_angle - (current_angle + g_target_board_offset_deg);
         while(err > 180) err -= 360;
         while(err < -180) err += 360;
-        
+
         if (abs(err) < 2.0f) break;
-        
+
         // Ensure no manual velocity interferes
         move_omnidirectional(0, 0, 0, 0);
         rt_thread_mdelay(20);
@@ -4279,7 +4573,7 @@ bool SemanticSolver::simulate_phase0_observation() {
 }
 
 void SemanticSolver::prepare_dry_run_identification() {
-    if (game_mode == 1) {  // Semantic 模式
+    if (game_mode != 0) {  // Semantic / Bomb 模式（Classic 走 infer_mapping）
         // 从 id 字段推导 real_id（模拟 Phase 1 识别结果）
         for (int i = 0; i < box_count; i++) {
             if (boxes[i].active) {
@@ -4327,6 +4621,15 @@ void SemanticSolver::solve() {
     print_grid();
     rt_kprintf("[DIAG-01] print_grid done, entering phase0 logic\n");
 
+    // Bomb 模式自动判定：地图含 * 即 bomb_count > 0，无需 Phase 0 观察即可确定模式。
+    // 此判定纯数据驱动，dry_run 和正式链路共用，不依赖硬件交互。
+    if (bomb_count > 0) {
+        game_mode = GAME_MODE_BOMB;
+        if (debug_stats) rt_kprintf("[PHASE0] bomb mode auto-detected (bomb_count=%d), skip observation\n", bomb_count);
+        PRINT_MSG("Phase 0: Bomb mode detected (map contains *). Skipping observation.\n");
+        solver_log("Bomb mode: %d bombs detected", bomb_count);
+    }
+
     // --- Initial Position Check ---
     if (dry_run) {
         if (debug_stats) rt_kprintf("[SOLVER] dry_run: skip initial verify and Phase 0\n");
@@ -4360,6 +4663,8 @@ void SemanticSolver::solve() {
     // ------------------------------
     
     // --- Phase 0: Game Mode Detection ---
+    // Bomb 模式已由上方 bomb_count > 0 分支自动判定，此处仅处理 Classic / Semantic 的观察区分。
+    if (game_mode != GAME_MODE_BOMB) {
     rt_kprintf("[DIAG-02] entering game mode detection\n");
     PRINT_MSG("Phase 0: Game Mode Detection...\n");
     rt_kprintf("[PHASE0] enter: demo=%d box_count=%d player=(%d,%d)\n",
@@ -4495,71 +4800,99 @@ void SemanticSolver::solve() {
 #endif
                 
                 // Turn to Face
-                rt_kprintf("[DIAG-05] before turn_to_face_static player=(%d,%d) box=(%d,%d)\n", player.x+1, player.y+1, nearest_box.x+1, nearest_box.y+1);
-                bool phase0_rotated = turn_to_face_static(player, nearest_box);
-                rt_kprintf("[DIAG-06] turn_to_face_static done, rotated=%d\n", phase0_rotated ? 1 : 0);
-                if (phase0_rotated &&
-                    !semantic_manual_pause_if_stepwise(SEMANTIC_MANUAL_STATE_PAUSED_TURN,
-                                                       "phase0 rotate complete")) {
+                rt_kprintf("[DIAG-05] before observation turn player=(%d,%d) box=(%d,%d)\n", player.x+1, player.y+1, nearest_box.x+1, nearest_box.y+1);
+                if (!execute_observation_turn(nearest_box, "phase0 rotate complete")) {
                     return;
                 }
-                
-                // --- Switch to Object Model ---
-                solver_log("Switching to Object Model...");
-                rt_kprintf("[DIAG-08] before model switch (switch_model_confirmed=%d)\n", switch_model_confirmed);
-                openmv_switch_to_object_model();
-                uint32_t switch_start = rt_tick_get();
-                while (!switch_model_confirmed) {
-                    rt_thread_mdelay(50);
-                    if (rt_tick_get() - switch_start > 3000) {
-                        solver_log("Model Switch Timeout!");
-                        break;
-                    }
-                }
-                rt_kprintf("[DIAG-09] model switch loop done, confirmed=%d elapsed_ms=%d\n", switch_model_confirmed, (int)(rt_tick_get() - switch_start));
-                
-                // Request ID
-                rt_kprintf("[DIAG-10] before openmv_request_identification\n");
+                rt_kprintf("[DIAG-06] observation turn done\n");
+
+                // --- Step A: 首点观察 FIRST:OBSERVE（LAB 颜色检测，独立于模型）---
+                // 不需要预先切换模型，OpenART 的 FIRST:OBSERVE 用纯 LAB 阈值判断，不碰模型。
+                rt_kprintf("[DIAG-10] before openmv_request_first_observation\n");
                 waiting_for_id = true;
                 incoming_id = 0;
-                openmv_request_identification();
-                
-                solver_log("Waiting Mode ID...");
+                openmv_request_first_observation();
+
+                solver_log("Waiting FIRST:OBSERVE...");
                 uint32_t req_start = rt_tick_get();
                 bool timeout = false;
                 while(waiting_for_id) {
                      rt_thread_mdelay(100);
-                     if (rt_tick_get() - req_start > 10000) { // 10s timeout
+                     if (rt_tick_get() - req_start > 10000) {
                          timeout = true;
-                         openmv_cancel_identification_request();
+                         openmv_cancel_first_observation();
                          break;
                      }
                 }
-                rt_kprintf("[DIAG-11] ID wait loop done, timeout=%d incoming_id=%c(%d) elapsed_ms=%d\n", timeout ? 1 : 0, (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?', (int)incoming_id, (int)(rt_tick_get() - req_start));
-                
+                rt_kprintf("[DIAG-11] FIRST:OBSERVE done, timeout=%d incoming_id=%c(%d) elapsed_ms=%d\n",
+                           timeout ? 1 : 0,
+                           (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
+                           (int)incoming_id, (int)(rt_tick_get() - req_start));
+
                 if (timeout) {
-                    solver_log("Mode ID Timeout! Defaulting to Semantic.");
+                    solver_log("FIRST:OBSERVE Timeout! Defaulting to Semantic.");
                     game_mode = 1;
-                } else {
-                    if (incoming_id == 'N') {
-                        solver_log("Received 'N'. Mode = Classic");
-                        game_mode = 0;
-                        // Mark this box as verified so Phase 1 skips it
-                        boxes[target_idx].verified = true;
-                        boxes[target_idx].show_id = false;
-                    } else if (incoming_id >= 'A' && incoming_id <= 'J') {
-                        solver_log("Received '%c'. Mode = Semantic", incoming_id);
+                } else if (incoming_id == 'N') {
+                    // LAB 检测到纯黄/紫色块 → Classic 模式
+                    solver_log("FIRST:OBSERVE -> 'N' (Classic)");
+                    game_mode = 0;
+                    boxes[target_idx].verified = true;
+                    boxes[target_idx].show_id = false;
+                } else if (incoming_id == 'S') {
+                    // LAB 未检测到 Classic 纯色 → 需模型识别
+                    solver_log("FIRST:OBSERVE -> 'S', need model ID...");
+                    rt_kprintf("[DIAG-11b] FIRST:OBSERVE returned S, switching to object model for REQ:ID\n");
+
+                    // --- Step B: 模型识别（切换物体模型后自动触发 REQ:ID）---
+                    waiting_for_id = true;
+                    incoming_id = 0;
+                    openmv_switch_to_object_model();
+                    // openmv_switch_to_object_model 内部设置 req_id_after_switch=1，
+                    // 模型确认后 UART RX 处理器会自动发送 REQ:ID，无需显式调用。
+                    uint32_t switch_start2 = rt_tick_get();
+                    while (!switch_model_confirmed) {
+                        rt_thread_mdelay(50);
+                        if (rt_tick_get() - switch_start2 > 3000) {
+                            solver_log("Model Switch Timeout after FIRST:OBSERVE!");
+                            openmv_cancel_identification_request();
+                            break;
+                        }
+                    }
+
+                    solver_log("Waiting REQ:ID after FIRST:OBSERVE...");
+                    uint32_t req_start2 = rt_tick_get();
+                    bool timeout2 = false;
+                    while(waiting_for_id) {
+                         rt_thread_mdelay(100);
+                         if (rt_tick_get() - req_start2 > 10000) {
+                             timeout2 = true;
+                             openmv_cancel_identification_request();
+                             break;
+                         }
+                    }
+                    rt_kprintf("[DIAG-11c] REQ:ID done, timeout=%d incoming_id=%c(%d)\n",
+                               timeout2 ? 1 : 0,
+                               (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
+                               (int)incoming_id);
+
+                    if (timeout2) {
+                        solver_log("REQ:ID Timeout! Defaulting to Semantic.");
                         game_mode = 1;
-                        // Save the recognized ID for Phase 1
+                    } else if (incoming_id >= 'A' && incoming_id <= 'J') {
+                        solver_log("REQ:ID -> '%c'. Mode = Semantic", incoming_id);
+                        game_mode = 1;
                         boxes[target_idx].real_id = incoming_id;
                         boxes[target_idx].verified = true;
                         boxes[target_idx].show_id = true;
                     } else {
-                        solver_log("Unknown ID '%c'. Defaulting to Semantic.", incoming_id);
+                        solver_log("Unknown REQ:ID '%c'. Defaulting to Semantic.", incoming_id);
                         game_mode = 1;
                     }
-                    buzzer_try_send(1);
+                } else {
+                    solver_log("Unknown FIRST:OBSERVE '%c'. Defaulting to Semantic.", incoming_id);
+                    game_mode = 1;
                 }
+                if (game_mode != 0) buzzer_try_send(1);
                 rt_kprintf("[DIAG-12] before 2nd print_grid, game_mode=%d\n", game_mode);
                 print_grid();
                 rt_kprintf("[DIAG-13] after 2nd print_grid, phase0 complete\n");
@@ -4581,159 +4914,62 @@ void SemanticSolver::solve() {
             return;
         }
     }
+    } // game_mode != GAME_MODE_BOMB (Phase 0 observation skip for bomb mode)
     } // end if (!dry_run) — Phase 0 + initial verify guard
-    
+
     // --- Phase 1: Identification ---
-    if (dry_run) {
-        if (debug_stats) rt_kprintf("[SOLVER] dry_run: skip Phase 1 identification\n");
-    } else if (game_mode == 1) {
+    if (game_mode != 0) {  // Semantic / Bomb 模式均需 Phase 1 识别
         PRINT_MSG("Phase 1: Identification...\n");
         
         while(true) {
             if (!g_demo_enabled) return;
 
-#if ENABLE_SEMANTIC_OBSERVE_SKIP
-            // --- 提前跳过检查 ---
-            // 在 box_count == target_count 的不变量下，剩 1 box + 1 target 必然配对；
-            // 分配一对 A~J 中尚未被已识别箱子/目的地占用的合成 ID，
-            // 即可让 Phase 2 配对逻辑无感对接，节省最后 2 个观察点。
-            // 其他任何形态（含 1+0 / 0+1）或合成失败均不跳过，回退原观察流程。
-            {
-                int unv_box = 0, unv_tgt = 0;
-                int last_unv_box_idx = -1, last_unv_tgt_idx = -1;
-                bool used_letter[10] = {0};
-                bool used_digit[10]  = {0};
-                for (int i = 0; i < box_count; ++i) {
-                    if (!boxes[i].active) continue;
-                    if (!boxes[i].verified) {
-                        ++unv_box;
-                        last_unv_box_idx = i;
-                    } else if (boxes[i].real_id >= 'A' && boxes[i].real_id <= 'J') {
-                        used_letter[boxes[i].real_id - 'A'] = true;
-                    }
-                }
-                for (int i = 0; i < target_count; ++i) {
-                    if (!targets[i].verified) {
-                        ++unv_tgt;
-                        last_unv_tgt_idx = i;
-                    } else if (targets[i].real_id >= '0' && targets[i].real_id <= '9') {
-                        used_digit[targets[i].real_id - '0'] = true;
-                    }
-                }
-                if (unv_box == 1 && unv_tgt == 1 &&
-                    last_unv_box_idx >= 0 && last_unv_tgt_idx >= 0) {
-                    int free_idx = -1;
-                    for (int k = 0; k < 10; ++k) {
-                        if (!used_letter[k] && !used_digit[k]) { free_idx = k; break; }
-                    }
-                    if (free_idx >= 0) {
-                        boxes[last_unv_box_idx].real_id  = (char)('A' + free_idx);
-                        boxes[last_unv_box_idx].verified = true;
-                        boxes[last_unv_box_idx].show_id  = true;
-                        targets[last_unv_tgt_idx].real_id  = (char)('0' + free_idx);
-                        targets[last_unv_tgt_idx].verified = true;
-                        targets[last_unv_tgt_idx].show_id  = true;
-                        PRINT_MSG("Skip-Pair Box %c <-> Tgt %c (syn %c/%c)\n",
-                                  boxes[last_unv_box_idx].id,
-                                  targets[last_unv_tgt_idx].id,
-                                  boxes[last_unv_box_idx].real_id,
-                                  targets[last_unv_tgt_idx].real_id);
-                        print_grid();
-                        break;
-                    }
-                    // free_idx < 0：10 个槽位全被占满（不变量下理论不会出现）
-                    // 不 break，继续走下面的正常观察流程
-                }
-                // 其他 unv_box / unv_tgt 组合（含 0+0 全完成 / 1+0 / 0+1 / 较大组合）
-                // 均不跳过，交由下方原有“Find nearest unverified”逻辑处理。
-            }
-#endif
-
-            // 1. Find nearest unverified Box or Target
-            point target_pos(-1, -1);
-            bool is_box = false;
-            int min_dist = 9999;
-            int target_idx = -1;
-            
-            // Check Boxes
-            for(int i=0; i<box_count; ++i) {
-                if (!boxes[i].verified && boxes[i].active) {
-                    int d = heuristic(player, boxes[i].pos);
-                    if (d < min_dist) {
-                        min_dist = d;
-                        target_pos = boxes[i].pos;
-                        is_box = true;
-                        target_idx = i;
-                    }
-                }
-            }
-            
-            // Check Targets
-            for(int i=0; i<target_count; ++i) {
-                if (!targets[i].verified) {
-                    int d = heuristic(player, targets[i].pos);
-                    if (d < min_dist) {
-                        min_dist = d;
-                        target_pos = targets[i].pos;
-                        is_box = false;
-                        target_idx = i;
-                    }
-                }
-            }
-            
-            if (target_pos.x == -1) {
+            ObservationPlan plan;
+            if (!plan_next_semantic_observation(&plan) || !plan.exists) {
                 PRINT_MSG("All verified!\n");
                 break; 
             }
-            
-            solver_log("Verify %s (%d,%d)", is_box ? "Box" : "Tgt", target_pos.x+1, target_pos.y+1);
-            
-            // 2. Find path to adjacent cell
-            SimpleVector<point> neighbors = get_neighbors(target_pos);
-            SimpleVector<point> best_path;
-            point best_neighbor(-1, -1);
-            int best_len = 9999;
-            
-            // Build obstacles list (Walls + ALL Boxes + Bombs)
-            // We want to avoid walking ON any object, BUT Targets are traversable.
-            SimpleVector<point> obstacles;
-            for(int k=0; k<box_count; ++k) if(boxes[k].active) obstacles.push_back(boxes[k].pos);
-            for(int k=0; k<bomb_count; ++k) obstacles.push_back(bombs[k]);
-            
-            // User Requirement: "Destination location ... robot can pass through, not an obstacle"
-            // So we do NOT add targets to obstacles list during Identification phase.
-            
-            for(int n=0; n<neighbors.size; ++n) {
-                point nb = neighbors[n];
-                // Check if neighbor itself is occupied by ANOTHER object
-                bool blocked = false;
-                for(int k=0; k<obstacles.size; ++k) {
-                    if (obstacles[k] == nb) { blocked = true; break; }
-                }
-                if (blocked) continue;
-                
-                SimpleVector<point> path = bfs_path(player, nb, obstacles);
-                if (!path.empty() || player == nb) {
-                    if (path.size < best_len) {
-                        best_len = path.size;
-                        best_path = path;
-                        best_neighbor = nb;
-                    }
-                }
+
+            if (plan.skip_pair) {
+                boxes[plan.index].real_id = plan.synthetic_box_real_id;
+                boxes[plan.index].verified = true;
+                boxes[plan.index].show_id = true;
+                targets[plan.peer_index].real_id = plan.synthetic_target_real_id;
+                targets[plan.peer_index].verified = true;
+                targets[plan.peer_index].show_id = true;
+                PRINT_MSG("Skip-Pair Box %c <-> Tgt %c (syn %c/%c)\n",
+                          boxes[plan.index].id,
+                          targets[plan.peer_index].id,
+                          boxes[plan.index].real_id,
+                          targets[plan.peer_index].real_id);
+                capture_replay_frame();
+                print_grid();
+                continue;
             }
-            
-            if (best_neighbor.x == -1) {
+
+            bool is_box = (plan.type == ObservationTargetType::BOX);
+            int target_idx = plan.index;
+            point target_pos = plan.target_pos;
+            solver_log("Verify %s (%d,%d) via (%d,%d) cost=%d",
+                       is_box ? "Box" : "Tgt",
+                       target_pos.x + 1, target_pos.y + 1,
+                       plan.observe_pos.x + 1, plan.observe_pos.y + 1,
+                       plan.path_cost);
+
+            if (!plan.reachable) {
                 solver_log("Unreachable!");
                 // Mark verified to skip
                 if (is_box) boxes[target_idx].verified = true; 
                 else targets[target_idx].verified = true;
+                capture_replay_frame();
+                print_grid();
                 continue;
             }
             
             // 3. Move there
             SimpleVector<Action> move_actions;
-            for(int k=1; k<best_path.size; ++k) {
-                 Action act; act.type = ActionType::MOVE; act.pos = best_path[k];
+            for(int k=1; k<plan.path.size; ++k) {
+                 Action act; act.type = ActionType::MOVE; act.pos = plan.path[k];
                  move_actions.push_back(act);
             }
             if (!execute_plan_step_by_step(move_actions)) {
@@ -4742,50 +4978,52 @@ void SemanticSolver::solve() {
             }
             
             // 4. Turn to Face
-            bool turned_to_target = turn_to_face_static(player, target_pos);
-            if (turned_to_target &&
-                !semantic_manual_pause_if_stepwise(SEMANTIC_MANUAL_STATE_PAUSED_TURN,
-                                                   "turn to target complete")) {
+            if (!execute_observation_turn(target_pos, "turn to target complete")) {
                 return;
             }
             
-            // --- Switch Model based on Target Type ---
-            solver_log("Switching to %s Model...", is_box ? "Object" : "Digit");
-            if (is_box) {
-                openmv_switch_to_object_model();
-            } else {
-                openmv_switch_to_digit_model();
-            }
-            
-            uint32_t switch_start = rt_tick_get();
-            while (!switch_model_confirmed) {
-                rt_thread_mdelay(50);
-                if (!g_demo_enabled) return;
-                if (rt_tick_get() - switch_start > 3000) {
-                    solver_log("Model Switch Timeout!");
-                    break;
-                }
-            }
-            
-            // 5. Request ID
-            waiting_for_id = true;
-            incoming_id = 0;
-            openmv_request_identification();
-            
-            solver_log("Waiting for ID...");
-            uint32_t req_start = rt_tick_get();
             bool timeout = false;
-            while(waiting_for_id) {
-                 rt_thread_mdelay(100);
-                 if (!g_demo_enabled) {
-                     openmv_cancel_identification_request();
-                     return;
-                 }
-                 if (rt_tick_get() - req_start > 10000) { // 10s timeout
-                     timeout = true;
-                     openmv_cancel_identification_request();
-                     break;
-                 }
+            if (dry_run) {
+                incoming_id = get_dry_run_observed_id(plan);
+                solver_log("dry_run ID: %c", incoming_id ? incoming_id : '?');
+            } else {
+                // --- Switch Model based on Target Type ---
+                solver_log("Switching to %s Model...", is_box ? "Object" : "Digit");
+                if (is_box) {
+                    openmv_switch_to_object_model();
+                } else {
+                    openmv_switch_to_digit_model();
+                }
+                
+                uint32_t switch_start = rt_tick_get();
+                while (!switch_model_confirmed) {
+                    rt_thread_mdelay(50);
+                    if (!g_demo_enabled) return;
+                    if (rt_tick_get() - switch_start > 3000) {
+                        solver_log("Model Switch Timeout!");
+                        break;
+                    }
+                }
+                
+                // 5. Request ID
+                waiting_for_id = true;
+                incoming_id = 0;
+                openmv_request_identification();
+                
+                solver_log("Waiting for ID...");
+                uint32_t req_start = rt_tick_get();
+                while(waiting_for_id) {
+                     rt_thread_mdelay(100);
+                     if (!g_demo_enabled) {
+                         openmv_cancel_identification_request();
+                         return;
+                     }
+                     if (rt_tick_get() - req_start > 10000) { // 10s timeout
+                         timeout = true;
+                         openmv_cancel_identification_request();
+                         break;
+                     }
+                }
             }
             
             // 6. Update ID
@@ -4805,8 +5043,11 @@ void SemanticSolver::solve() {
                     targets[target_idx].show_id = true;
                 }
                 solver_log("ID: %c", incoming_id);
-                buzzer_try_send(1); // Success beep
+                if (!dry_run) {
+                    buzzer_try_send(1); // Success beep
+                }
             }
+            capture_replay_frame();
             print_grid(); 
         }
     } else {
@@ -4820,8 +5061,8 @@ void SemanticSolver::solve() {
     } else {
     PRINT_MSG("Phase 2: Pushing...\n");
     
-    // Re-infer mapping dynamically ONLY in Semantic Mode
-    if (game_mode == 1) {
+    // Re-infer mapping dynamically for Semantic / Bomb modes (Classic uses infer_mapping() from ctor)
+    if (game_mode != 0) {
         mapping_count = 0;
         bool target_used[MAX_TARGETS] = {0}; // Ensure 1-to-1 mapping
         
@@ -4852,15 +5093,20 @@ void SemanticSolver::solve() {
             }
         }
         
-        // Final sanity check
+        // 硬前置条件：所有活跃箱子必须完成识别并建 mapping，否则拒绝进入 Phase 2。
+        // 之前这里是 warn-and-continue，会导致未配对箱子留在场上、回放正常结束但任务未完成。
         if (mapping_count < box_count) {
-            char warn[64];
-            rt_snprintf(warn, sizeof(warn), "#WARN#Task mismatch: %d boxes vs %d mapping", box_count, mapping_count);
+            solver_log("FATAL: %d/%d boxes lack identification, Phase 2 blocked", box_count - mapping_count, box_count);
+            PRINT_MSG("#FATAL# Identification incomplete: %d boxes not identified. Phase 2 aborted.\n",
+                      box_count - mapping_count);
             if (!dry_run) {
-                wifi_spi_send_string(warn);
+                char err[64];
+                rt_snprintf(err, sizeof(err), "#FATAL#%d boxes not identified", box_count - mapping_count);
+                wifi_spi_send_string(err);
                 wifi_spi_udp_send_now();
+                buzzer_try_send(3);
             }
-            solver_log("Warning: %d tasks unmapped", box_count - mapping_count);
+            return;
         }
     }
     // In Classic Mode, mapping_count is already set by infer_mapping() in constructor based on map file IDs.
@@ -5122,14 +5368,16 @@ void SemanticSolver::solve() {
     
     // 【修改】：在发车区彻底将车身朝向归零 (对齐场地绝对北向/0度)
     // 这样在二次发车以及后续解题走格子时，车身的坐标系能与绝对地图网格完美重合！
-    extern float current_angle;
-    if (abs((int)current_angle) > 2) {
+    float virtual_heading = current_angle + g_target_board_offset_deg;
+    while (virtual_heading > 180.0f) virtual_heading -= 360.0f;
+    while (virtual_heading < -180.0f) virtual_heading += 360.0f;
+    if (abs((int)virtual_heading) > 2) {
         PRINT_MSG("Auto-aligning robot to 0 degrees...\n");
         ipsPhone_show(IPS_X_LEFT, IPS_LINE1, COL_YELLOW, "自动回正车头...");
         // 调用底层的角度旋转控制，目标 0.0f
         turn_to_angle(0.0f);
         // 等待车身完全停止并稳定
-        rt_thread_mdelay(1000); 
+        rt_thread_mdelay(1000);
     } else {
         rt_thread_mdelay(1000); // 如果已经很正了，稍微稳定一下车身
     }

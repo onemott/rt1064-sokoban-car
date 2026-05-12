@@ -4,7 +4,7 @@
 #define ENABLE_PHASE0_CALIBRATION 0
 
 // 自动执行开关：设置为 1 启用接收地图后自动执行任务，0 则等待手动调试指令
-#define ENABLE_AUTO_SOLVE 1
+#define ENABLE_AUTO_SOLVE 0
 
 // 全自动连续发车次数限制：0=不限次数，>0=限制最大发车次数
 #define MAX_AUTO_RUN_LIMIT 1
@@ -12,7 +12,7 @@
 // 按键单步调试开关：
 // 1 = 启用“按键5发车拿图 / 按键4启动 Phase0 / 按键3继续下一断点”
 // 0 = 关闭按键单步调试，求解器不在断点处暂停
-#define ENABLE_BUTTON_STEP_DEBUG 0
+#define ENABLE_BUTTON_STEP_DEBUG 1
 
 // SDBG Phase 0 观察阶段移动模拟
 #define ENABLE_SDBG_PHASE0_SIM         1
@@ -37,7 +37,7 @@
 // 返航终点策略：
 // 1 = 返回原出发区（使用发车前录制的 ABS 实测坐标，默认）
 // 0 = 返回最近发车区（从 LEFT/RIGHT 中选距离当前位置更近的）
-#define RETURN_TO_ORIGINAL_ZONE 1
+#define RETURN_TO_ORIGINAL_ZONE 0
 
 // 发车区返航锚点网格坐标 (row, col)，0-based
 // 用户给出的中心目标为 1-based：右发车区(6.5,15.5)，左发车区(6.5,0.5)
@@ -53,6 +53,11 @@
 #define RETURN_DOCK_RIGHT_COL_OFFSET_G0  (0.5f)
 #define RETURN_DOCK_LEFT_ROW_OFFSET_G0   (0.5f)
 #define RETURN_DOCK_LEFT_COL_OFFSET_G0   (-1.5f)
+
+// 游戏模式常量（与 SemanticSolver::game_mode 一致）
+#define GAME_MODE_CLASSIC  0  // Classic：无 ID，推箱子+炸弹
+#define GAME_MODE_SEMANTIC 1  // Semantic：有 ID，纯观察配对推箱子
+#define GAME_MODE_BOMB     2  // Bomb：Semantic + 炸弹，地图含 * 自动判定
 
 // 导出宏供其他文件使用
 #define IS_AUTO_SOLVE_ENABLED() (ENABLE_AUTO_SOLVE)
@@ -385,6 +390,40 @@ private:
         point new_player_pos;
     };
     BufferResult find_buffer_move();
+
+    enum class ObservationTargetType {
+        BOX = 0,
+        TARGET = 1
+    };
+
+    struct ObservationPlan {
+        bool exists;
+        bool skip_pair;
+        bool reachable;
+        ObservationTargetType type;
+        int index;
+        int peer_index;
+        point target_pos;
+        point observe_pos;
+        int path_cost;
+        char synthetic_box_real_id;
+        char synthetic_target_real_id;
+        SimpleVector<point> path;
+
+        ObservationPlan()
+            : exists(false),
+              skip_pair(false),
+              reachable(false),
+              type(ObservationTargetType::BOX),
+              index(-1),
+              peer_index(-1),
+              target_pos(-1, -1),
+              observe_pos(-1, -1),
+              path_cost(999999),
+              synthetic_box_real_id(0),
+              synthetic_target_real_id(0),
+              path(0) {}
+    };
     
     bool execute_bomb_task(point target_wall);
     bool execute_plan_step_by_step(const SimpleVector<Action>& plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
@@ -395,6 +434,16 @@ private:
     SimpleVector<point> bfs_path_ignore_boxes(point start, point end);
     SimpleVector<point> get_walls_in_path(const SimpleVector<point>& path);
     int get_path_cost(point start, point end);
+    void build_identification_obstacles(SimpleVector<point>& obstacles);
+    bool find_best_observation_path(point current_pos, point target_pos,
+                                    const SimpleVector<point>& obstacles,
+                                    point* best_neighbor,
+                                    SimpleVector<point>* best_path,
+                                    int* best_cost);
+    bool has_verified_semantic_pair_bijection() const;
+    bool plan_next_semantic_observation(ObservationPlan* plan);
+    char get_dry_run_observed_id(const ObservationPlan& plan) const;
+    bool execute_observation_turn(point target_pos, const char* pause_reason);
     
     // Pure Pursuit & Smoothing
     SimpleVector<PathPoint> generate_smoothed_path(const SimpleVector<point>& grid_path);
