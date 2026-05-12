@@ -364,8 +364,9 @@ def process_uart_command(cmd):
 
     if cmd in ["SWITCH:OBJECT", "SWITCH:DIGIT"]:
         # SWITCH 收到即执行，MCU 端 150ms 重发负责兜底丢包
+        # 冷启动时 current_model_id 预设为 'A' 但 net=None，必须同时检查
         if cmd == "SWITCH:OBJECT":
-            if current_model_id != 'A':
+            if current_model_id != 'A' or net is None:
                 debug_log("[CMD] Switch to Object model")
                 old_model_id = current_model_id
                 load_model('A')
@@ -375,7 +376,7 @@ def process_uart_command(cmd):
                 uart.write("SW_OK:OBJECT\r\n")
                 time.sleep_ms(10)
         elif cmd == "SWITCH:DIGIT":
-            if current_model_id != 'B':
+            if current_model_id != 'B' or net is None:
                 debug_log("[CMD] Switch to Digit model")
                 old_model_id = current_model_id
                 load_model('B')
