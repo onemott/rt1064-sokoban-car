@@ -394,6 +394,9 @@ def process_uart_command(cmd):
         if wait_for_ack:
             debug_log("[CMD] REQ:ID ignored, waiting for ACK")
             return
+        if pending_first_observe:
+            debug_log("[CMD] REQ:ID deferred, FIRST:OBSERVE in progress")
+            return
         if first_observe_preloaded and cached_result is not None and cached_result_generation == result_generation:
             # 首点观察预加载的缓存可用 → 不重置，直接触发发送
             debug_log("[CMD] REQ:ID with preloaded cache, sending immediately")
@@ -713,6 +716,11 @@ while True:
             else:
                 debug_log("[Observe] WARNING: Model A load failed, S result sent but model unavailable")
             send_str = "RES:ID:S:{:02X}\r\n".format(calc_crc8("RES:ID:S"))
+            # 接入状态机：阻止链 C 并发回包 + 阻塞后续 REQ:ID 直到 ACK
+            need_to_send_result = False
+            wait_for_ack = True
+            pending_request_generation = None
+            pending_request_is_fresh = False
             uart.write(send_str)
             debug_log("[TX] " + send_str.strip())
             debug_log("[Observe] No yellow -> Semantic (S)")
@@ -738,6 +746,11 @@ while True:
         # 超时保护：15 帧后仍无角色识别 -> 确认为 Classic
         if first_observe_verify_frames > 15:
             send_str = "RES:ID:N:{:02X}\r\n".format(calc_crc8("RES:ID:N"))
+            # 接入状态机：阻止链 C 并发回包 + 阻塞后续 REQ:ID 直到 ACK
+            need_to_send_result = False
+            wait_for_ack = True
+            pending_request_generation = None
+            pending_request_is_fresh = False
             uart.write(send_str)
             debug_log("[TX] " + send_str.strip())
             debug_log("[Observe] Yellow + model timeout -> Classic (N)")
@@ -787,6 +800,11 @@ while True:
                             if out_id and out_id != 'N':
                                 debug_log("[Observe] Yellow + model='%s' -> Semantic (S)" % cached_result)
                                 send_str = "RES:ID:S:{:02X}\r\n".format(calc_crc8("RES:ID:S"))
+                                # 接入状态机：阻止链 C 并发回包 + 阻塞后续 REQ:ID 直到 ACK
+                                need_to_send_result = False
+                                wait_for_ack = True
+                                pending_request_generation = None
+                                pending_request_is_fresh = False
                                 uart.write(send_str)
                                 debug_log("[TX] " + send_str.strip())
                                 pending_first_observe = False
