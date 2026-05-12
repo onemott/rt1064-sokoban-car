@@ -52,11 +52,15 @@
 #define RETURN_DOCK_RIGHT_ROW_OFFSET_G0  (0.5f)
 #define RETURN_DOCK_RIGHT_COL_OFFSET_G0  (0.5f)
 #define RETURN_DOCK_LEFT_ROW_OFFSET_G0   (0.5f)
-#define RETURN_DOCK_LEFT_COL_OFFSET_G0   (-1.5f)
+#define RETURN_DOCK_LEFT_COL_OFFSET_G0   (-0.5f)
 
 // 推箱/观察碰撞补偿距离(格)：视觉引导时，目标点沿远离箱子/目的地方向偏移
 // 0=贴邻格中心(~20cm中心距)，0.25=退5cm(~25cm中心距)，0.5=退10cm(~30cm中心距)
 #define PUSH_OBSERVE_COLLISION_MARGIN_GRID (0.25f)
+
+// 推箱绕行补偿(格)：玩家从箱子侧面绕到另一侧时，退后防擦边碰撞。
+// 仅在接近方向与推箱方向不共线时生效，0=保持标准20cm中心距
+#define PUSH_REPOSITION_COLLISION_MARGIN_GRID (0.25f)
 
 // 推箱到目标点的压入补偿(格)：箱子即将到达目的点时，小车越过箱子原位向目的点靠拢。
 // 负值=越过原位靠近目标，-0.25=多压5cm→距目的点~15cm(原20cm)，确保充分推进
@@ -91,6 +95,7 @@ extern "C" void semantic_update_map_cache(const char* map_data);
 extern "C" void semantic_init_pos_from_map(const char* map_data);
 extern "C" int semantic_auto_solve_is_enabled(void);
 extern "C" int semantic_manual_is_enabled(void);
+extern "C" void semantic_config_from_switch4(int switch4_level);
 extern "C" void semantic_manual_on_wait_map(void);
 extern "C" void semantic_manual_on_map_ready(void);
 extern "C" int semantic_manual_phase0_start(void);

@@ -1199,29 +1199,42 @@ static void leave_start_zone_thread_entry(void* parameter) {
         rt_kprintf("[NOMAP] No fresh ABS before departure, fallback to existing current_position.\r\n");
     }
     
-    // 读取 SWITCH3 状态决定平移方向 
-    // SWITCH3 为 1 (高电平) 时对应发车区1（向左移出），为 0 时对应发车区2（向右移出）
-    
-    // 第一次发车用 45cm，第二次发车用 15cm（更短距离快速移出）
-    float distance_cm = (g_auto_run_count == 0) ? 45.0f : 15.0f;
+    // 第一次发车用 45cm，第二次发车用 25cm（更短距离快速移出）
+    float distance_cm = (g_auto_run_count == 0) ? 45.0f : 25.0f;
     float distance_abs = fabsf(distance_cm);
-    
-    // 【修改】：基于“全局坐标系”进行横移。
+
+    // 【修改】：基于”全局坐标系”进行横移。
     // 在本车的坐标系定义中：全局 Y 轴为前进方向，X 轴为横向。
     // 因此向左发车（相对于场地的左侧）就是改变全局 X 轴坐标。
     // 假设：向左对应 X 坐标负方向，向右对应 X 坐标正方向（具体正负取决于你的场地定义，这里依常理左负右正处理）。
-    
+
     float d_X_global = 0.0f;
     float d_Y_global = 0.0f;
-    
-    if (gpio_get(SWITCH3) == 1) {
-        rt_kprintf("[NOMAP] SWITCH3 is HIGH (Zone 1 on Right), moving LEFT globally...\r\n");
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "发车区1(右侧):向左平移");
+
+    // 第一次发车：用 SWITCH3 决定方向；第二次及以后：根据当前所在发车区决定反向移出
+    int move_left = 0;
+    if (g_auto_run_count == 0) {
+        // 首次发车：SWITCH3 高电平=右侧发车区→向左移出，低电平=左侧发车区→向右移出
+        move_left = (gpio_get(SWITCH3) == 1);
+    } else {
+        // 二次发车：根据 current_position.x 判断当前所在发车区，反向移出
+        // 场地 X 中心 ≈ 8.5 格 * 20cm = 170cm，X < 中心 = 左侧发车区 → 向右，X >= 中心 = 右侧发车区 → 向左
+        float field_center_x = 8.5f * GRID_X_UNIT;
+        move_left = (current_position.x >= field_center_x);
+    }
+
+    if (move_left) {
+        rt_kprintf(“[NOMAP] %s, moving LEFT globally...\r\n”,
+                   (g_auto_run_count == 0) ? “SWITCH3 is HIGH (Zone 1 on Right)” : “car in RIGHT zone, move LEFT”);
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, “%s:向左平移”,
+                      (g_auto_run_count == 0) ? “发车区1(右侧)” : “二次发车(右区)”);
         d_X_global = -distance_abs; // 全局向左横移 (X负方向)
         start_zone_offset_direction = 1; // 记录向左移出
     } else {
-        rt_kprintf("[NOMAP] SWITCH3 is LOW (Zone 2 on Left), moving RIGHT globally...\r\n");
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "发车区2(左侧):向右平移");
+        rt_kprintf(“[NOMAP] %s, moving RIGHT globally...\r\n”,
+                   (g_auto_run_count == 0) ? “SWITCH3 is LOW (Zone 2 on Left)” : “car in LEFT zone, move RIGHT”);
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, “%s:向右平移”,
+                      (g_auto_run_count == 0) ? “发车区2(左侧)” : “二次发车(左区)”);
         d_X_global = distance_abs; // 全局向右横移 (X正方向)
         start_zone_offset_direction = 2; // 记录向右移出
     }

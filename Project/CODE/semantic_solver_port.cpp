@@ -189,6 +189,7 @@ typedef enum {
 } SemanticManualPauseMode;
 
 static volatile int g_manual_debug_enabled = ENABLE_BUTTON_STEP_DEBUG;
+static volatile int g_auto_solve_enabled = ENABLE_AUTO_SOLVE;
 static volatile SemanticManualState g_manual_debug_state = SEMANTIC_MANUAL_STATE_IDLE;
 static volatile SemanticManualPauseMode g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_NONE;
 static volatile int g_manual_waiting_visual_segment = 0;
@@ -716,7 +717,17 @@ extern "C" int semantic_manual_is_enabled(void) {
 }
 
 extern "C" int semantic_auto_solve_is_enabled(void) {
-    return IS_AUTO_SOLVE_ENABLED() ? 1 : 0;
+    return g_auto_solve_enabled ? 1 : 0;
+}
+
+extern "C" void semantic_config_from_switch4(int switch4_level) {
+    if (switch4_level == 0) {
+        g_manual_debug_enabled = 1;
+        g_auto_solve_enabled = 0;
+    } else {
+        g_manual_debug_enabled = 0;
+        g_auto_solve_enabled = 1;
+    }
 }
 
 extern "C" void semantic_manual_on_wait_map(void) {
@@ -3319,7 +3330,6 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                         float raw_dc = -(float)(action.pos.y - target_pos.y);
                         float approach_dr = (raw_dr > 0.0f) ? 1.0f : ((raw_dr < 0.0f) ? -1.0f : 0.0f);
                         float approach_dc = (raw_dc > 0.0f) ? 1.0f : ((raw_dc < 0.0f) ? -1.0f : 0.0f);
-                        // 推箱中途保持标准20cm中心距(margin=0)，仅在最后到达目标时压入
                         float margin = 0.0f;
                         if (PUSH_TO_TARGET_APPROACH_MARGIN_GRID != 0.0f) {
                             bool to_target = false;
@@ -3327,6 +3337,15 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                                 if (targets[t].pos == action.pos) { to_target = true; break; }
                             }
                             if (to_target) margin = PUSH_TO_TARGET_APPROACH_MARGIN_GRID;
+                        }
+                        if (margin == 0.0f && PUSH_REPOSITION_COLLISION_MARGIN_GRID > 0.0f) {
+                            int p_dx = target_pos.x - player.x;
+                            int p_dy = target_pos.y - player.y;
+                            float player_dr = (p_dx > 0) ? 1.0f : ((p_dx < 0) ? -1.0f : 0.0f);
+                            float player_dc = (p_dy > 0) ? 1.0f : ((p_dy < 0) ? -1.0f : 0.0f);
+                            if ((p_dx != 0 || p_dy != 0) && (player_dr != approach_dr || player_dc != approach_dc)) {
+                                margin = PUSH_REPOSITION_COLLISION_MARGIN_GRID;
+                            }
                         }
                         vis_target_row += approach_dr * margin;
                         vis_target_col += approach_dc * margin;
@@ -3586,7 +3605,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             
             // Call Physical Move
             if (!dry_run) {
-            if (i == plan.size - 1 && action.type == ActionType::MOVE && (final_offset_x != 0.0f || final_offset_y != 0.0f)) {
+            if (i == plan.size - 1 && action.type == ActionType::MOVE && (final_offset_x != 0.0f || final_offset_y != 0.0f) && !is_move_target_visual_ab_enabled()) {
                 // Last move with offset
                 float target_physical_x = (float)(target_pos.y + 1) * GRID_X_UNIT + final_offset_x;
                 float target_physical_y = (float)(target_pos.x + 1) * GRID_Y_UNIT + final_offset_y;
@@ -3621,8 +3640,21 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                             }
                             if (to_target) margin = PUSH_TO_TARGET_APPROACH_MARGIN_GRID;
                         }
+                        if (margin == 0.0f && PUSH_REPOSITION_COLLISION_MARGIN_GRID > 0.0f) {
+                            int p_dx = target_pos.x - player.x;
+                            int p_dy = target_pos.y - player.y;
+                            float player_dr = (p_dx > 0) ? 1.0f : ((p_dx < 0) ? -1.0f : 0.0f);
+                            float player_dc = (p_dy > 0) ? 1.0f : ((p_dy < 0) ? -1.0f : 0.0f);
+                            if ((p_dx != 0 || p_dy != 0) && (player_dr != approach_dr || player_dc != approach_dc)) {
+                                margin = PUSH_REPOSITION_COLLISION_MARGIN_GRID;
+                            }
+                        }
                         vis_target_row += approach_dr * margin;
                         vis_target_col += approach_dc * margin;
+                    }
+                    if (action.type == ActionType::MOVE && i == plan.size - 1 && (final_offset_x != 0.0f || final_offset_y != 0.0f)) {
+                        vis_target_row += final_offset_y / GRID_Y_UNIT;
+                        vis_target_col += final_offset_x / GRID_X_UNIT;
                     }
                     solver_next_target_row = (int)(vis_target_row + 0.5f);
                     solver_next_target_col = (int)(vis_target_col + 0.5f);
@@ -4080,7 +4112,7 @@ static bool turn_to_angle(float target_angle) {
 
     // Use System PID to Turn
     set_position_integration(0); // Pause position integration during rotation
-    SysAPID_MaxO = 7/2; // Reduce max output for smooth rotation
+    SysAPID_MaxO = 5; // Reduce max output for smooth rotation
     float physical_target = target_angle - g_target_board_offset_deg;
     while (physical_target > 180.0f) physical_target -= 360.0f;
     while (physical_target < -180.0f) physical_target += 360.0f;

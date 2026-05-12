@@ -91,6 +91,7 @@ extern int solver_current_col;
 extern void solve_now(void);
 extern int semantic_manual_continue(void);
 extern void semantic_manual_on_wait_map(void);
+extern void semantic_config_from_switch4(int switch4_level);
 extern const char* semantic_manual_get_state_name(void);
 extern const char* semantic_manual_get_hint(void);
 extern int semantic_manual_is_waiting_visual_segment(void);
@@ -619,6 +620,8 @@ void main(void)
   // 根据拨码开关状态决定是否启用 WiFi 和屏幕
   wifi_enabled = (gpio_get(SWITCH1) != 0);  //打开开关是低电平，关闭是高电平
   display_enabled = (gpio_get(SWITCH2) != 0);
+  // SWITCH4: 低电平=手动调试模式, 高电平=自动求解模式
+  semantic_config_from_switch4(gpio_get(SWITCH4));
 
   if (pid_tuning_mode_is_enabled()) {
     wifi_enabled = false;
@@ -678,7 +681,7 @@ void main(void)
         {
             // 调试：发送 FIRST:OBSERVE:BOX 测试 LAB Classic 检测
 			static int j = 1;
-			if (j%2==1) { 
+			if (j==1) { 
             openmv_request_first_observation(0);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "FIRST:OBSERVE");
             buzzer_try_send(1);}
