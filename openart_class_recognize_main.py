@@ -369,7 +369,9 @@ def process_uart_command(cmd):
             if current_model_id != 'A' or net is None:
                 debug_log("[CMD] Switch to Object model")
                 old_model_id = current_model_id
-                load_model('A')
+                if not load_model('A'):
+                    debug_log("[CMD] ERROR: Switch to Object failed, SW_OK withheld")
+                    return
                 if current_model_id != old_model_id:
                     reset_recognition_state(preserve_pending_request=True, begin_new_generation=True)
             for _ in range(2):
@@ -379,7 +381,9 @@ def process_uart_command(cmd):
             if current_model_id != 'B' or net is None:
                 debug_log("[CMD] Switch to Digit model")
                 old_model_id = current_model_id
-                load_model('B')
+                if not load_model('B'):
+                    debug_log("[CMD] ERROR: Switch to Digit failed, SW_OK withheld")
+                    return
                 if current_model_id != old_model_id:
                     reset_recognition_state(preserve_pending_request=True, begin_new_generation=True)
             for _ in range(2):
