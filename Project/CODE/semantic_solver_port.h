@@ -54,6 +54,15 @@
 #define RETURN_DOCK_LEFT_ROW_OFFSET_G0   (0.5f)
 #define RETURN_DOCK_LEFT_COL_OFFSET_G0   (-1.5f)
 
+// 推箱/观察碰撞补偿距离(格)：视觉引导时，目标点沿远离箱子/目的地方向偏移
+// 0=贴邻格中心(~20cm中心距)，0.25=退5cm(~25cm中心距)，0.5=退10cm(~30cm中心距)
+#define PUSH_OBSERVE_COLLISION_MARGIN_GRID (0.25f)
+
+// 推箱到目标点的压入补偿(格)：箱子即将到达目的点时，小车越过箱子原位向目的点靠拢。
+// 负值=越过原位靠近目标，-0.25=多压5cm→距目的点~15cm(原20cm)，确保充分推进
+// 0=停在箱子原位(~20cm距目标)，正值=距离更远(不推荐)
+#define PUSH_TO_TARGET_APPROACH_MARGIN_GRID (-0.25f)
+
 // 游戏模式常量（与 SemanticSolver::game_mode 一致）
 #define GAME_MODE_CLASSIC  0  // Classic：无 ID，推箱子+炸弹
 #define GAME_MODE_SEMANTIC 1  // Semantic：有 ID，纯观察配对推箱子
@@ -90,6 +99,7 @@ extern "C" int semantic_manual_get_state(void);
 extern "C" const char* semantic_manual_get_state_name(void);
 extern "C" const char* semantic_manual_get_hint(void);
 extern "C" int semantic_manual_is_waiting_visual_segment(void);
+extern "C" void semantic_debug_cycle_game_mode(void);  // 调试：循环切换 g_game_mode 0→1→2→0
 extern "C" int semantic_manual_request_phase0_start_from_source(const char* source_tag, uint32_t now_tick_ms);
 extern "C" void semantic_set_demo_enabled(int enabled);
 extern "C" void semantic_set_mode(int argc, char** argv); // 0=Classic, 1=Semantic

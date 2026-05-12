@@ -910,8 +910,12 @@ extern "C" void semantic_set_mode(int argc, char** argv) {
 }
 MSH_CMD_EXPORT(semantic_set_mode, Set Solver Mode 0=Classic 1=Semantic 2=Bomb);
 
-
-
+extern "C" void semantic_debug_cycle_game_mode(void) {
+    g_game_mode = (g_game_mode + 1) % 3;
+    rt_kprintf("[DEBUG] game_mode => %s (%d)\n", game_mode_name(g_game_mode), g_game_mode);
+    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "模式:%s", game_mode_name(g_game_mode));
+    buzzer_try_send(1);
+}
 
 // Visited array for solve_subtask (4MB), placed in SDRAM via dynamic allocation
 // AT_SDRAM_SECTION(static bool subtask_visited[45][45][45][45]);
@@ -3305,10 +3309,29 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 
                 MoveResult move_result;
                 if (is_move_target_visual_ab_enabled()) {
-                    move_result = move_to_grid_visual_guided(solver_next_target_row, solver_next_target_col);
-                    if (!semantic_manual_consume_visual_segment_limits(solver_next_target_row,
-                                                                       solver_next_target_col,
-                                                                       &move_result)) {
+                    float vis_target_row = (float)(target_pos.x + 1);
+                    float vis_target_col = (float)(target_pos.y + 1);
+                    if (action.type == ActionType::PUSH) {
+                        float raw_dr = -(float)(action.pos.x - target_pos.x);
+                        float raw_dc = -(float)(action.pos.y - target_pos.y);
+                        float approach_dr = (raw_dr > 0.0f) ? 1.0f : ((raw_dr < 0.0f) ? -1.0f : 0.0f);
+                        float approach_dc = (raw_dc > 0.0f) ? 1.0f : ((raw_dc < 0.0f) ? -1.0f : 0.0f);
+                        // 推箱中途保持标准20cm中心距(margin=0)，仅在最后到达目标时压入
+                        float margin = 0.0f;
+                        if (PUSH_TO_TARGET_APPROACH_MARGIN_GRID != 0.0f) {
+                            bool to_target = false;
+                            for (int t = 0; t < target_count; ++t) {
+                                if (targets[t].pos == action.pos) { to_target = true; break; }
+                            }
+                            if (to_target) margin = PUSH_TO_TARGET_APPROACH_MARGIN_GRID;
+                        }
+                        vis_target_row += approach_dr * margin;
+                        vis_target_col += approach_dc * margin;
+                    }
+                    solver_next_target_row = (int)(vis_target_row + 0.5f);
+                    solver_next_target_col = (int)(vis_target_col + 0.5f);
+                    move_result = move_to_grid_visual_guided_float(vis_target_row, vis_target_col);
+                    if (!semantic_manual_consume_visual_segment_limits_float(vis_target_row, vis_target_col, &move_result)) {
                         return false;
                     }
                 } else {
@@ -3321,7 +3344,7 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                     return false;
                 }
             }
-            
+
             player = target_pos;
             if (!handle_pose_sync_after_motion(player, target_pos, "before action")) {
                 return false;
@@ -3580,10 +3603,28 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             } else {
                 MoveResult move_result;
                 if (is_move_target_visual_ab_enabled()) {
-                    move_result = move_to_grid_visual_guided(solver_next_target_row, solver_next_target_col);
-                    if (!semantic_manual_consume_visual_segment_limits(solver_next_target_row,
-                                                                       solver_next_target_col,
-                                                                       &move_result)) {
+                    float vis_target_row = (float)(target_pos.x + 1);
+                    float vis_target_col = (float)(target_pos.y + 1);
+                    if (action.type == ActionType::PUSH) {
+                        float raw_dr = -(float)(action.pos.x - target_pos.x);
+                        float raw_dc = -(float)(action.pos.y - target_pos.y);
+                        float approach_dr = (raw_dr > 0.0f) ? 1.0f : ((raw_dr < 0.0f) ? -1.0f : 0.0f);
+                        float approach_dc = (raw_dc > 0.0f) ? 1.0f : ((raw_dc < 0.0f) ? -1.0f : 0.0f);
+                        float margin = 0.0f;
+                        if (PUSH_TO_TARGET_APPROACH_MARGIN_GRID != 0.0f) {
+                            bool to_target = false;
+                            for (int t = 0; t < target_count; ++t) {
+                                if (targets[t].pos == action.pos) { to_target = true; break; }
+                            }
+                            if (to_target) margin = PUSH_TO_TARGET_APPROACH_MARGIN_GRID;
+                        }
+                        vis_target_row += approach_dr * margin;
+                        vis_target_col += approach_dc * margin;
+                    }
+                    solver_next_target_row = (int)(vis_target_row + 0.5f);
+                    solver_next_target_col = (int)(vis_target_col + 0.5f);
+                    move_result = move_to_grid_visual_guided_float(vis_target_row, vis_target_col);
+                    if (!semantic_manual_consume_visual_segment_limits_float(vis_target_row, vis_target_col, &move_result)) {
                         g_is_long_push = 0;
                         move_clear_segment_preview();
                         return false;
@@ -4759,7 +4800,14 @@ void SemanticSolver::solve() {
                 } else {
                     rt_kprintf("[PHASE0] execute first move sequence: move_actions=%d\n", move_actions.size);
                 }
-                if (!execute_plan_step_by_step(move_actions)) {
+                float final_offset_x = 0.0f, final_offset_y = 0.0f;
+                if (PUSH_OBSERVE_COLLISION_MARGIN_GRID > 0.0f) {
+                    float dir_row = (float)(best_neighbor.x - nearest_box.x);
+                    float dir_col = (float)(best_neighbor.y - nearest_box.y);
+                    final_offset_x = dir_col * PUSH_OBSERVE_COLLISION_MARGIN_GRID * GRID_X_UNIT;
+                    final_offset_y = dir_row * PUSH_OBSERVE_COLLISION_MARGIN_GRID * GRID_Y_UNIT;
+                }
+                if (!execute_plan_step_by_step(move_actions, final_offset_x, final_offset_y)) {
                     solver_log("Phase 0 aborted: %s", last_action_status);
                     if (g_manual_debug_enabled) {
                         semantic_manual_set_state(semantic_manual_is_denied_state()
@@ -4811,7 +4859,7 @@ void SemanticSolver::solve() {
                 rt_kprintf("[DIAG-10] before openmv_request_first_observation\n");
                 waiting_for_id = true;
                 incoming_id = 0;
-                openmv_request_first_observation();
+                openmv_request_first_observation(0);  // always box
 
                 solver_log("Waiting FIRST:OBSERVE...");
                 uint32_t req_start = rt_tick_get();
@@ -4833,22 +4881,20 @@ void SemanticSolver::solve() {
                     solver_log("FIRST:OBSERVE Timeout! Defaulting to Semantic.");
                     game_mode = 1;
                 } else if (incoming_id == 'N') {
-                    // LAB 检测到纯黄/紫色块 → Classic 模式
+                    // 双重确认：模型验证无角色 + 黄色 → Classic 模式
                     solver_log("FIRST:OBSERVE -> 'N' (Classic)");
                     game_mode = 0;
                     boxes[target_idx].verified = true;
                     boxes[target_idx].show_id = false;
                 } else if (incoming_id == 'S') {
-                    // LAB 未检测到 Classic 纯色 → 需模型识别
+                    // 非 Classic → 需模型识别（OpenART 已预加载物体模型）
                     solver_log("FIRST:OBSERVE -> 'S', need model ID...");
                     rt_kprintf("[DIAG-11b] FIRST:OBSERVE returned S, switching to object model for REQ:ID\n");
 
-                    // --- Step B: 模型识别（切换物体模型后自动触发 REQ:ID）---
+                    // --- Step B: 模型识别（OpenART 可能已预加载，SWITCH 作兜底确认）---
                     waiting_for_id = true;
                     incoming_id = 0;
                     openmv_switch_to_object_model();
-                    // openmv_switch_to_object_model 内部设置 req_id_after_switch=1，
-                    // 模型确认后 UART RX 处理器会自动发送 REQ:ID，无需显式调用。
                     uint32_t switch_start2 = rt_tick_get();
                     while (!switch_model_confirmed) {
                         rt_thread_mdelay(50);
@@ -4972,7 +5018,14 @@ void SemanticSolver::solve() {
                  Action act; act.type = ActionType::MOVE; act.pos = plan.path[k];
                  move_actions.push_back(act);
             }
-            if (!execute_plan_step_by_step(move_actions)) {
+            float final_offset_x = 0.0f, final_offset_y = 0.0f;
+            if (PUSH_OBSERVE_COLLISION_MARGIN_GRID > 0.0f) {
+                float dir_row = (float)(plan.observe_pos.x - plan.target_pos.x);
+                float dir_col = (float)(plan.observe_pos.y - plan.target_pos.y);
+                final_offset_x = dir_col * PUSH_OBSERVE_COLLISION_MARGIN_GRID * GRID_X_UNIT;
+                final_offset_y = dir_row * PUSH_OBSERVE_COLLISION_MARGIN_GRID * GRID_Y_UNIT;
+            }
+            if (!execute_plan_step_by_step(move_actions, final_offset_x, final_offset_y)) {
                 solver_log("Phase 1 aborted: %s", last_action_status);
                 return;
             }
