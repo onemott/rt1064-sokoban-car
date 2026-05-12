@@ -171,6 +171,7 @@ void openmv_switch_to_object_model(void) {
     /* 切换开始后，旧识别结果立刻失效，且请求需等待新模型确认后再发送。 */
     openmv_identification_snapshot_invalidate();
     req_id_target = 0;
+    req_first_observe_target = 0;
     last_req_send_time = 0;
     req_id_after_switch = 1;
     switch_model_target = 1;
@@ -186,6 +187,7 @@ void openmv_switch_to_digit_model(void) {
     /* 切换开始后，旧识别结果立刻失效，且请求需等待新模型确认后再发送。 */
     openmv_identification_snapshot_invalidate();
     req_id_target = 0;
+    req_first_observe_target = 0;
     last_req_send_time = 0;
     req_id_after_switch = 1;
     switch_model_target = 2;
@@ -230,6 +232,8 @@ void openmv_cancel_identification_request(void) {
 
 void openmv_request_first_observation(uint8_t is_target) {
     (void)is_target;  // 保留参数兼容性，当前仅 box-only
+    req_id_target = 0;
+    last_req_send_time = 0;
     req_first_observe_target = 1;
     last_first_observe_send_time = 0; // 立即触发第一次发送
 }
@@ -1454,7 +1458,7 @@ static void openmv_map_thread_entry(void* parameter) {
         }
 
         // --- 周期性发送 FIRST:OBSERVE:BOX 直到获取首点观察结果 ---
-        if (req_first_observe_target) {
+        if (req_first_observe_target && switch_model_target == 0) {
             uint32_t current_time = rt_tick_get();
             if (current_time - last_first_observe_send_time > 100) {
                 uart4_send_cmd("FIRST:OBSERVE:BOX");

@@ -5,7 +5,7 @@
 # 模型 A - 物体识别（卡通角色）：
 #       文件：loong_cnn_model_simple_int8_io_uint8.tflite
 #       代码侧配置：A 模型切换到 QVGA，摄像头窗口固定为 224x224
-#       输出：11 类标签，按 current_thresh 做阈值判定
+#       输出：11 类标签（1背景+10角色），按 current_thresh 做阈值判定
 #
 # 模型 B - 数字识别：
 #       文件：digit_cnn_model_simple_int8_io_uint8.tflite
@@ -89,22 +89,22 @@ PRINT_EVERY = 3              # 每 N 帧打印一次（0 = 每帧都打）
 #   False = 默认关闭抓拍，优先保证推理帧率
 #   True  = 开启失败抓拍，失败时按 takephotos.py 的方式保存到 /sd/ 根目录
 ENABLE_FAIL_FRAME_SAVE = False
+DEBUG_LEDS_OFF = True  # 调试：True=关闭所有LED闪烁，减少干扰
 FAIL_FRAME_DIR = "/sd/"
 FAIL_FRAME_QUALITY = 99
 FAIL_FRAME_LAST_NUM_FILE = "/sd/last_shoot_num.txt"
 FAIL_FRAME_TRIGGER_STREAK = 3       # 连续多少帧同类失败后才触发一次抓拍
 
-# ----- LAB 颜色阈值 Classic 模式检测 -----
-# Classic 模式下箱子为纯黄色、目的地为纯紫色，用 LAB 阈值直接判定，
-# 无需模型推理，也比模型判断更可靠（避免与图片方块上的相似颜色混淆）。
-USE_LAB_CLASSIC_DETECTION = True         # True=LAB优先检测Classic, False=纯模型
+# ----- LAB 黄色箱子检测（Box-only 双重确认第一步）-----
+# 仅检测画面中心黄色色块，用于快速排除非 Classic 场景。
+# 有黄色时需模型验证（区分 Classic 黄箱 vs 皮卡丘等黄色角色）。
+USE_LAB_CLASSIC_DETECTION = True         # True=LAB辅助检测, False=纯模型
 # find_blobs 阈值格式：(L_min,L_max,A_min,A_max,B_min,B_max)  L:0-100 A/B:-128~127
-YELLOW_THRESHOLD     = (65, 100, -50, 127,  38, 127)   # Classic 黄色箱子
-LA_PINK_THRESHOLD    = (0,  100,  90, 127, -128, -56)  # Classic 紫色目的地
-LAB_CLASSIC_ROI_RATIO   = 0.35   # 画面中心检测区域占比
-LAB_CLASSIC_PIXELS_MIN  = 80     # 最小像素数，避免噪点误触发
-LAB_CLASSIC_AREA_MIN    = 80     # 最小面积
-
+YELLOW_THRESHOLD     = (66, 88, -128, 127, 17, 127)  # Classic 黄色箱子
+LAB_CLASSIC_ROI_RATIO   = 0.7   # 画面中心检测区域占比
+LAB_CLASSIC_PIXELS_MIN  = 12000     # 最小像素数，避免图像类别中的相似颜色触发
+LAB_CLASSIC_AREA_MIN    = 12000     # 最小面积
+DEBUG_LAB_CLASSIC_VISUAL = True  # True=框出检测色块+打印判定，调试完改回 False
 # ==================== LED ====================
 red   = LED(1)
 green = LED(2)
@@ -140,10 +140,6 @@ LABEL_TO_ID = {
     "grey_wolf": "J"
 }
 
-# 串口切换指令的双次确认状态
-last_switch_cmd = ""
-switch_cmd_count = 0
-
 # 连续一致性校验、抓拍与串口交互状态
 history_labels = []
 history_len = RESULT_CACHE_HISTORY_LEN
@@ -161,6 +157,9 @@ fail_capture_last_reason = None
 fail_capture_streak = 0
 fail_capture_armed = True
 pending_first_observe = False  # FIRST:OBSERVE 首点观察标志
+first_observe_preloaded = False  # 首点观察已预加载模型，下次 REQ:ID 直接用缓存
+first_observe_verifying = False  # 双重确认：模型验证黄色歧义中
+first_observe_verify_frames = 0  # 验证已用帧数
 
 # ==================== 工具函数 ====================
 
@@ -182,11 +181,11 @@ def calc_crc8(data_str):
             crc &= 0xFF
     return crc
 
-def check_classic_via_lab(img):
+def check_classic_via_lab(img, verbose=True):
     """
-    首点观察：用 LAB 颜色阈值检测画面中心是否为 Classic 模式的纯色方块。
-    黄色 → Classic 箱子，紫色 → Classic 目的地，均为 Classic 模式。
-    返回 True 表示 Classic 模式，无需模型推理即可直接判定。
+    Box-only 黄色检测：画面中心 ROI 内是否有 Classic 黄色箱子色块。
+    返回 True 表示检测到黄色（可能是 Classic 黄箱 or 皮卡丘等黄色角色），需模型验证。
+    verbose=False 时仅画框不打印，用于每帧实时可视化。
     """
     if not USE_LAB_CLASSIC_DETECTION:
         return False
@@ -197,25 +196,22 @@ def check_classic_via_lab(img):
     roi_h = int(h * LAB_CLASSIC_ROI_RATIO)
     roi = (w // 2 - roi_w // 2, h // 2 - roi_h // 2, roi_w, roi_h)
 
-    # 先检测黄色箱子
+    if DEBUG_LAB_CLASSIC_VISUAL:
+        img.draw_rectangle(roi, color=(255, 255, 255), thickness=1)
+
     yellow_blobs = img.find_blobs([YELLOW_THRESHOLD], roi=roi,
                                   pixels_threshold=LAB_CLASSIC_PIXELS_MIN,
                                   area_threshold=LAB_CLASSIC_AREA_MIN,
                                   merge=True)
-    if yellow_blobs:
-        debug_log("[ClassicDetect] LAB yellow box -> Classic mode")
-        return True
 
-    # 再检测紫色目的地
-    purple_blobs = img.find_blobs([LA_PINK_THRESHOLD], roi=roi,
-                                  pixels_threshold=LAB_CLASSIC_PIXELS_MIN,
-                                  area_threshold=LAB_CLASSIC_AREA_MIN,
-                                  merge=True)
-    if purple_blobs:
-        debug_log("[ClassicDetect] LAB purple target -> Classic mode")
-        return True
+    if DEBUG_LAB_CLASSIC_VISUAL and yellow_blobs:
+        for b in yellow_blobs:
+            img.draw_rectangle(b.rect(), color=(0, 255, 255), thickness=2)  # 青色框
 
-    return False
+    if DEBUG_LAB_CLASSIC_VISUAL and verbose:
+        print("[LAB_DEBUG] yellow=%d blobs" % (len(yellow_blobs) if yellow_blobs else 0))
+
+    return bool(yellow_blobs)
 
 
 def get_last_shoot_num():
@@ -305,11 +301,38 @@ def settle_sensor_after_switch(discard_frames=3, delay_ms=40):
     time.sleep_ms(100)
 
 def normalize_uart_command(raw_cmd):
-    """对串口命令做清洗，并兼容少量残包/噪声场景。"""
-    raw_upper = raw_cmd.upper()
+    """对串口命令做清洗、CRC校验、别名兼容。
+    格式：CMD:CRC 或 CMD（无 CRC 时兼容旧版）
+    CRC 为命令体 CMD 的 CRC8 十六进制（2 字符）。校验失败返回 None 丢弃。
+    """
+    s = raw_cmd.strip().upper()
+    if not s:
+        return None
+
+    # 尝试提取 CRC 后缀（最后 :XX 两字符十六进制）
+    last_colon = s.rfind(':')
+    crc_ok = False
+    if last_colon > 0 and len(s) - last_colon == 3:
+        crc_str = s[last_colon + 1:]
+        cmd_body = s[:last_colon]
+        if all(c in '0123456789ABCDEF' for c in crc_str):
+            expected = calc_crc8(cmd_body)
+            try:
+                if int(crc_str, 16) == expected:
+                    crc_ok = True
+                    s = cmd_body  # CRC 通过，用校验前的命令体继续
+                else:
+                    debug_log("[CRC] Fail on '{}' rx={} calc={:02X}".format(cmd_body, crc_str, expected))
+                    return None
+            except:
+                debug_log("[CRC] Exception parsing CRC '{}', rejecting command.".format(crc_str))
+                return None
+    # 无 CRC 后缀或格式不匹配 → 兼容旧协议直接通过
+
+    # 清洗：保留 A-Z、数字(CRC通过后可能有残余)、冒号
     cleaned = []
-    for ch in raw_upper:
-        if ("A" <= ch <= "Z") or ch in [":", "_"]:
+    for ch in s:
+        if ("A" <= ch <= "Z") or ("0" <= ch <= "9" and crc_ok) or ch == ":":
             cleaned.append(ch)
     cmd = "".join(cleaned)
     if not cmd:
@@ -329,56 +352,59 @@ def normalize_uart_command(raw_cmd):
         return "ACK:ID"
     if cmd in ["FIRST:OBSERVE", "FIRSTOBSERVE"]:
         return "FIRST:OBSERVE"
+    if cmd in ["FIRST:OBSERVE:BOX", "FIRSTOBSERVE:BOX", "FIRST:OBSERVEBOX"]:
+        return "FIRST:OBSERVE:BOX"
+
     return cmd
 
 def process_uart_command(cmd):
-    global last_switch_cmd, switch_cmd_count, need_to_send_result, wait_for_ack
+    global need_to_send_result, wait_for_ack
     global pending_request_generation, pending_request_is_fresh
-    global pending_first_observe
+    global pending_first_observe, first_observe_preloaded
 
     if cmd in ["SWITCH:OBJECT", "SWITCH:DIGIT"]:
-        if cmd == last_switch_cmd:
-            switch_cmd_count += 1
-        else:
-            last_switch_cmd = cmd
-            switch_cmd_count = 1
-
-        if switch_cmd_count >= 2:
-            # 连续两次接收到相同指令，执行切换
-            if cmd == "SWITCH:OBJECT":
-                if current_model_id != 'A':
-                    debug_log("[CMD] Switch to Object model")
-                    old_model_id = current_model_id
-                    load_model('A')
-                    if current_model_id != old_model_id:
-                        reset_recognition_state(preserve_pending_request=True, begin_new_generation=True)
-                for _ in range(3):
-                    uart.write("SW_OK:OBJECT\r\n")
-                    time.sleep_ms(10)
-            elif cmd == "SWITCH:DIGIT":
-                if current_model_id != 'B':
-                    debug_log("[CMD] Switch to Digit model")
-                    old_model_id = current_model_id
-                    load_model('B')
-                    if current_model_id != old_model_id:
-                        reset_recognition_state(preserve_pending_request=True, begin_new_generation=True)
-                for _ in range(3):
-                    uart.write("SW_OK:DIGIT\r\n")
-                    time.sleep_ms(10)
-
-            switch_cmd_count = 0
-            last_switch_cmd = ""
+        # SWITCH 收到即执行，MCU 端 150ms 重发负责兜底丢包
+        if cmd == "SWITCH:OBJECT":
+            if current_model_id != 'A':
+                debug_log("[CMD] Switch to Object model")
+                old_model_id = current_model_id
+                load_model('A')
+                if current_model_id != old_model_id:
+                    reset_recognition_state(preserve_pending_request=True, begin_new_generation=True)
+            for _ in range(2):
+                uart.write("SW_OK:OBJECT\r\n")
+                time.sleep_ms(10)
+        elif cmd == "SWITCH:DIGIT":
+            if current_model_id != 'B':
+                debug_log("[CMD] Switch to Digit model")
+                old_model_id = current_model_id
+                load_model('B')
+                if current_model_id != old_model_id:
+                    reset_recognition_state(preserve_pending_request=True, begin_new_generation=True)
+            for _ in range(2):
+                uart.write("SW_OK:DIGIT\r\n")
+                time.sleep_ms(10)
 
     elif cmd == "REQ:ID":
-        start_fresh_identification_request()
+        if first_observe_preloaded and cached_result is not None and cached_result_generation == result_generation:
+            # 首点观察预加载的缓存可用 → 不重置，直接触发发送
+            debug_log("[CMD] REQ:ID with preloaded cache, sending immediately")
+            need_to_send_result = True
+            pending_request_generation = result_generation
+            first_observe_preloaded = False
+        else:
+            start_fresh_identification_request()
 
     elif cmd == "ACK:ID":
         debug_log("[CMD] Received ACK, resuming wait.")
         reset_recognition_state()
 
-    elif cmd == "FIRST:OBSERVE":
-        debug_log("[CMD] First-point observation requested")
-        pending_first_observe = True
+    elif cmd in ("FIRST:OBSERVE", "FIRST:OBSERVE:BOX"):
+        if pending_first_observe:
+            debug_log("[CMD] First-point observation already pending, ignoring retransmit.")
+        else:
+            debug_log("[CMD] First-point observation requested (box)")
+            pending_first_observe = True
 
     elif cmd == "QUERY:STATUS":
         model_name = "Object(A)" if current_model_id == 'A' else "Digit(B)"
@@ -388,14 +414,14 @@ def process_uart_command(cmd):
         uart.write(status_line)
 
     else:
-        debug_log("[CMD] Unknown: '{}' (Valid: SWITCH:OBJECT | SWITCH:DIGIT | REQ:ID | ACK:ID | QUERY:STATUS | FIRST:OBSERVE)".format(cmd))
+        debug_log("[CMD] Unknown: '{}' (Valid: SWITCH:OBJECT | SWITCH:DIGIT | REQ:ID | ACK:ID | QUERY:STATUS | FIRST:OBSERVE[:BOX|:TARGET])".format(cmd))
         uart.write("ERROR:Unknown '{}'\r\n".format(cmd))
 
 def reset_recognition_state(preserve_pending_request=False, begin_new_generation=False):
     """重置识别和通信状态，用于模型切换或收到 ACK 后重新开始"""
     global history_labels, cached_result, cached_result_generation
     global wait_for_ack, need_to_send_result, result_generation, pending_request_generation
-    global pending_request_is_fresh
+    global pending_request_is_fresh, first_observe_preloaded
 
     if begin_new_generation:
         result_generation += 1
@@ -404,6 +430,7 @@ def reset_recognition_state(preserve_pending_request=False, begin_new_generation
     cached_result = None
     cached_result_generation = -1
     wait_for_ack = False
+    first_observe_preloaded = False
     if preserve_pending_request and need_to_send_result:
         pending_request_generation = result_generation
     else:
@@ -467,32 +494,31 @@ def load_model(model_id):
         gc.collect()
         debug_log("[Switch] Old model unloaded, GC done.")
 
-    # ---- 2. 切换采样配置：framesize + windowing ----
+    # ---- 2. 加载新模型 ----
+    debug_log("=" * 40)
+    debug_log("[Loading] {} -> {}".format(model_name, model_path))
+    if not DEBUG_LEDS_OFF:
+        red.on()   # 红灯：加载中
+
     try:
+        net = tf.load(model_path, load_to_fb=True)
+        gc.collect()
+
+        # ---- 3. 切换采样配置（加载成功后执行）----
         sensor.set_framesize(framesize)
         time.sleep_ms(100)
         debug_log("[Switch] Framesize changed to:", framesize)
         sensor.set_windowing(windowing)
         debug_log("[Switch] Windowing changed to:", windowing)
         settle_sensor_after_switch()
-    except Exception as e:
-        debug_log("[Switch] Warning - sensor config switch error:", e)
 
-    # ---- 3. 加载新模型 ----
-    debug_log("=" * 40)
-    debug_log("[Loading] {} -> {}".format(model_name, model_path))
-    red.on()   # 红灯：加载中
-
-    try:
-        net = tf.load(model_path, load_to_fb=True)
-        gc.collect()
         # ---- 4. 更新全局状态 ----
         current_labels = model_labels
         current_thresh = model_thresh
         current_model_id = model_id
-        # 更新LED状态
-        red.off()
-        green.on()
+        if not DEBUG_LEDS_OFF:
+            red.off()
+            green.on()
         debug_log("[OK] Model loaded: {}".format(model_name))
         debug_log("      Labels: {}, Thresh: {:.2f}".format(
             len(current_labels), current_thresh))
@@ -500,8 +526,9 @@ def load_model(model_id):
         return True
 
     except Exception as e:
-        red.on()
-        green.off()
+        if not DEBUG_LEDS_OFF:
+            red.on()
+            green.off()
         debug_log("[FAILED] Load error:", e)
         uart.write("SWITCH:FAIL {}\r\n".format(str(e)))
         return False
@@ -540,7 +567,7 @@ def handle_uart_command():
 
         if "\r" not in uart_rx_buffer and "\n" not in uart_rx_buffer:
             cmd = normalize_uart_command(uart_rx_buffer)
-            if cmd in ["SWITCH:OBJECT", "SWITCH:DIGIT", "REQ:ID", "ACK:ID", "QUERY:STATUS"]:
+            if cmd in ["SWITCH:OBJECT", "SWITCH:DIGIT", "REQ:ID", "ACK:ID", "QUERY:STATUS", "FIRST:OBSERVE", "FIRST:OBSERVE:BOX"]:
                 uart_rx_buffer = ""
                 process_uart_command(cmd)
             return
@@ -643,8 +670,9 @@ debug_log("#" * 50)
 if ENABLE_FAIL_FRAME_SAVE:
     save_img_num = get_last_shoot_num()
 
-# 默认加载物体识别模型（模型 A）
-load_model('A')
+# 按需加载：上电不加载模型，等待 MCU 发 SWITCH 指令后才加载
+debug_log("[Init] Model not loaded, waiting for SWITCH command.")
+# load_model('A')  # disabled: lazy-load on SWITCH
 
 
 # ==================== 主循环 ====================
@@ -655,20 +683,56 @@ while True:
     clock.tick()
     handle_uart_command()
     img = sensor.snapshot()
-    blue.toggle()   # 蓝灯闪烁：表示正在采集帧
+    if not DEBUG_LEDS_OFF:
+        blue.toggle()   # 蓝灯闪烁：表示正在采集帧
 
-    # ---- 0. 首点观察（FIRST:OBSERVE）—— LAB 检测 Classic 模式，独立于模型推理 ----
-    global pending_first_observe
+    # ---- 0. 首点观察（FIRST:OBSERVE）—— 双重确认：LAB + 模型验证 ----
     if pending_first_observe:
-        is_classic = check_classic_via_lab(img)
-        mode_char = 'N' if is_classic else 'S'
-        res_str = "RES:ID:{}".format(mode_char)
-        crc_val = calc_crc8(res_str)
-        send_str = "{}:{:02X}\r\n".format(res_str, crc_val)
-        uart.write(send_str)
-        debug_log("[TX] " + send_str.strip())
-        pending_first_observe = False
-        continue  # 跳过本轮模型推理
+        has_yellow = check_classic_via_lab(img, verbose=True)
+
+        if not has_yellow:
+            # 快速路径：无黄色 -> 一定不是 Classic，直接回 S 并预加载物体模型
+            send_str = "RES:ID:S:{:02X}\r\n".format(calc_crc8("RES:ID:S"))
+            uart.write(send_str)
+            debug_log("[TX] " + send_str.strip())
+            debug_log("[Observe] No yellow -> Semantic (S)")
+            pending_first_observe = False
+            first_observe_verifying = False
+            if current_model_id != 'A' or net is None:
+                load_model('A')
+                reset_recognition_state(preserve_pending_request=False, begin_new_generation=True)
+            first_observe_preloaded = True
+            continue
+
+        # 有黄色 -> 歧义（Classic 黄箱 or 皮卡丘等角色），加载模型验证
+        if not first_observe_verifying:
+            debug_log("[Observe] Yellow detected, loading model for verification...")
+            model_was_loaded = False
+            if current_model_id != 'A' or net is None:
+                load_model('A')
+                model_was_loaded = True
+            if model_was_loaded:
+                reset_recognition_state(preserve_pending_request=False, begin_new_generation=True)
+            first_observe_preloaded = True
+            first_observe_verifying = True
+            first_observe_verify_frames = 0
+
+        # 进入验证模式，让本轮继续走正常推理流程
+        first_observe_verify_frames += 1
+
+        # 超时保护：15 帧后仍无角色识别 -> 确认为 Classic
+        if first_observe_verify_frames > 15:
+            send_str = "RES:ID:N:{:02X}\r\n".format(calc_crc8("RES:ID:N"))
+            uart.write(send_str)
+            debug_log("[TX] " + send_str.strip())
+            debug_log("[Observe] Yellow + model timeout -> Classic (N)")
+            pending_first_observe = False
+            first_observe_verifying = False
+            continue
+
+    # ---- 0b. LAB 可视化调试：每帧实时画框，不依赖 FIRST:OBSERVE ----
+    if DEBUG_LAB_CLASSIC_VISUAL:
+        check_classic_via_lab(img, verbose=False)
 
     fail_reason = None
 
@@ -676,39 +740,54 @@ while True:
     handle_uart_command()
 
     # ---- 2. 推理与连续一致性校验 ----
-    if not ENABLE_RESULT_CACHE:
-        label, conf = run_inference(img)
-        cached_result = None
-        cached_result_generation = -1
-        history_labels.clear()
-        if label is None or label == "Unknown":
-            fail_reason = "unknown"
-    else:
-        # 仅当尚未产生确定结果时，才进行推理更新
-        if cached_result is None:
+    if net is not None:
+        if not ENABLE_RESULT_CACHE:
             label, conf = run_inference(img)
-            if label is not None and label != "Unknown":
-                if history_labels and label != history_labels[-1]:
-                    fail_reason = "break"
-                # 记录历史
-                history_labels.append(label)
-                if len(history_labels) > history_len:
-                    history_labels.pop(0)
-
-                # 校验是否连续 N 次一致
-                if len(history_labels) == history_len and all(l == history_labels[0] for l in history_labels):
-                    cached_result = history_labels[0]
-                    cached_result_generation = result_generation
-                    debug_log("[Match] Valid result cached: {}".format(cached_result))
-            else:
-                # 如果识别失败或者Unknown，可以考虑清空历史，或者保留，这取决于是否允许中间穿插杂帧。
-                # 为了严格一致性，遇到不符合条件的帧时清空历史
+            cached_result = None
+            cached_result_generation = -1
+            history_labels.clear()
+            if label is None or label == "Unknown":
                 fail_reason = "unknown"
-                history_labels.clear()
         else:
-            # 已有缓存结果，可以选择停止运行推理以节省资源，或仅供调试打印
-            label = cached_result
-            conf = 1.0
+            # 仅当尚未产生确定结果时，才进行推理更新
+            if cached_result is None:
+                label, conf = run_inference(img)
+                if label is not None and label != "Unknown":
+                    if history_labels and label != history_labels[-1]:
+                        fail_reason = "break"
+                    # 记录历史
+                    history_labels.append(label)
+                    if len(history_labels) > history_len:
+                        history_labels.pop(0)
+
+                    # 校验是否连续 N 次一致
+                    if len(history_labels) == history_len and all(l == history_labels[0] for l in history_labels):
+                        cached_result = history_labels[0]
+                        cached_result_generation = result_generation
+                        debug_log("[Match] Valid result cached: {}".format(cached_result))
+
+                        # 双重确认：FIRST:OBSERVE 模型验证命中角色 -> 确认为 Semantic
+                        if first_observe_verifying and pending_first_observe:
+                            out_id = LABEL_TO_ID.get(cached_result, None)
+                            if out_id and out_id != 'N':
+                                debug_log("[Observe] Yellow + model='%s' -> Semantic (S)" % cached_result)
+                                send_str = "RES:ID:S:{:02X}\r\n".format(calc_crc8("RES:ID:S"))
+                                uart.write(send_str)
+                                debug_log("[TX] " + send_str.strip())
+                                pending_first_observe = False
+                                first_observe_verifying = False
+                else:
+                    # 如果识别失败或者Unknown，可以考虑清空历史，或者保留，这取决于是否允许中间穿插杂帧。
+                    # 为了严格一致性，遇到不符合条件的帧时清空历史
+                    fail_reason = "unknown"
+                    history_labels.clear()
+            else:
+                # 已有缓存结果，可以选择停止运行推理以节省资源，或仅供调试打印
+                label = cached_result
+                conf = 1.0
+    else:
+        label = None
+        conf = 0.0
 
     update_fail_capture_state(fail_reason, label, conf)
 

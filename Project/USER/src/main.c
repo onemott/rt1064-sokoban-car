@@ -94,6 +94,8 @@ extern void semantic_manual_on_wait_map(void);
 extern const char* semantic_manual_get_state_name(void);
 extern const char* semantic_manual_get_hint(void);
 extern int semantic_manual_is_waiting_visual_segment(void);
+extern void semantic_debug_cycle_game_mode(void);
+extern void openmv_request_first_observation(uint8_t is_target);
 extern int visual_debug_get_target_row(void);
 extern int visual_debug_get_target_col(void);
 extern const char* visual_debug_get_protocol_name(void);
@@ -451,6 +453,9 @@ static const char* display_openmv_ident_label(char id)
     if (id == 'N') {
         return "背景/无";
     }
+    if (id == 'S') {
+        return "非Classic";
+    }
     return "未知";
 }
 
@@ -671,29 +676,29 @@ void main(void)
 
         if(rt_sem_trytake(key1_sem) == RT_EOK)
         {
-//			display_overlay_toggle_mode();
-			static int i = 1;
-			if (i%2==0)
+            // 调试：发送 FIRST:OBSERVE:BOX 测试 LAB Classic 检测
+			static int j = 1;
+			if (j%2==1) { 
+            openmv_request_first_observation(0);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "FIRST:OBSERVE");
+            buzzer_try_send(1);}
+			else
 			{
-				openmv_switch_to_object_model();
-				
-			}else
-			{
-				 // 切换到数字识别模型
-				openmv_switch_to_digit_model();
-			}
-			i++;
+			openmv_request_identification();
+			ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "request_ID");
 			buzzer_try_send(1);
+			}
+			j++;
+			
+//			display_overlay_toggle_mode();
         }
         else if(rt_sem_trytake(key2_sem) == RT_EOK)
         {
-//           
-			openmv_request_identification();
+			static int i = 1;
+			if (i%2==0) { openmv_switch_to_object_model(); }
+			else { openmv_switch_to_digit_model(); }
+			i++;
             buzzer_try_send(1);
-//模型数据集拍摄
-//			uart_putchar(USART_4, 's');
-//			current_angle+=90;
-
         }
         else if(rt_sem_trytake(key3_sem) == RT_EOK)
         {
