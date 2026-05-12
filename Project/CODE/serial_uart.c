@@ -5,6 +5,7 @@
 #include <string.h>
 
 extern void semantic_notify_identification(char id);
+extern int g_auto_run_count;
 
 static int display_grid_g1_from_g0(int g0_value)
 {
@@ -151,6 +152,7 @@ static void openmv_abs_diag_show(uint8_t reason)
 
 static void openmv_identification_snapshot_invalidate(void);
 static void openmv_begin_identification_request(bool send_immediately);
+static void uart4_send_cmd(const char *cmd);
 
 volatile uint8_t switch_model_target = 0; // 0: 空闲, 1: 切换物体, 2: 切换数字
 volatile uint8_t switch_model_confirmed = 0; // 是否已收到 OpenART 的生效确认
@@ -196,8 +198,7 @@ void openmv_switch_to_digit_model(void) {
  * @note  发送 QUERY:STATUS\r\n
  */
 void openmv_query_model_status(void) {
-    uart_putstr(USART_4, (const int8*)"QUERY:STATUS\r\n");
-    rt_kprintf("[UART4] -> QUERY:STATUS\r\n");
+    uart4_send_cmd("QUERY:STATUS");
 }
 
 /**
@@ -227,7 +228,8 @@ void openmv_cancel_identification_request(void) {
     last_req_send_time = 0;
 }
 
-void openmv_request_first_observation(void) {
+void openmv_request_first_observation(uint8_t is_target) {
+    (void)is_target;  // 保留参数兼容性，当前仅 box-only
     req_first_observe_target = 1;
     last_first_observe_send_time = 0; // 立即触发第一次发送
 }
@@ -237,12 +239,30 @@ void openmv_cancel_first_observation(void) {
     last_first_observe_send_time = 0;
 }
 
+/*
+ * 发送带 CRC8 校验的命令行到 OpenART。
+ * 格式：CMD:CRC\r\n  其中 CRC 为命令体 CMD 的 CRC8(0x07) 大寫十六进制。
+ * 与 OpenART 侧 normalize_uart_command 的 CRC 验证对称。
+ */
+static void uart4_send_cmd(const char *cmd)
+{
+    uint8_t crc = crc8((const uint8_t *)cmd, (uint16_t)strlen(cmd));
+    uart_putstr(USART_4, (const int8 *)cmd);
+    uart_putstr(USART_4, (const int8 *)":");
+    char hex[3];
+    hex[0] = "0123456789ABCDEF"[crc >> 4];
+    hex[1] = "0123456789ABCDEF"[crc & 0x0F];
+    hex[2] = '\0';
+    uart_putstr(USART_4, (const int8 *)hex);
+    uart_putstr(USART_4, (const int8 *)"\r\n");
+    rt_kprintf("[UART4] -> %s:%s\r\n", cmd, hex);
+}
+
 static void openmv_begin_identification_request(bool send_immediately)
 {
     req_id_target = 1;
     if (send_immediately) {
-        uart_putstr(USART_4, (const int8*)"REQ:ID\r\n");
-        rt_kprintf("[UART4] -> REQ:ID\r\n");
+        uart4_send_cmd("REQ:ID");
         last_req_send_time = rt_tick_get();
     } else {
         last_req_send_time = 0;
@@ -250,9 +270,8 @@ static void openmv_begin_identification_request(bool send_immediately)
 }
 
 void openmv_send_id_ack(void) {
-    // ACK 保留适度冗余：发送 2 次，在降低重复噪声与保持恢复可靠性之间折中。
     for (int i = 0; i < 2; i++) {
-        uart_putstr(USART_4, (const int8*)"ACK:ID\r\n");
+        uart4_send_cmd("ACK:ID");
         rt_thread_mdelay(10);
     }
     rt_kprintf("[UART4] -> ACK:ID (Sent 2 times)\r\n");
@@ -1179,8 +1198,9 @@ static void leave_start_zone_thread_entry(void* parameter) {
     // 读取 SWITCH3 状态决定平移方向 
     // SWITCH3 为 1 (高电平) 时对应发车区1（向左移出），为 0 时对应发车区2（向右移出）
     
-    // 使用宏的绝对值，防止用户配置为负数导致方向反转
-    float distance_abs = fabsf((float)START_ZONE_DISTANCE_CM);
+    // 第一次发车用 45cm，第二次发车用 15cm（更短距离快速移出）
+    float distance_cm = (g_auto_run_count == 0) ? 45.0f : 15.0f;
+    float distance_abs = fabsf(distance_cm);
     
     // 【修改】：基于“全局坐标系”进行横移。
     // 在本车的坐标系定义中：全局 Y 轴为前进方向，X 轴为横向。
@@ -1359,6 +1379,11 @@ static void openmv_map_thread_entry(void* parameter) {
                             char id = id_str[0];
                             // 允许 A-Z (包含 N 表示负样本) 和 0-9
                             if ((id >= 'A' && id <= 'Z') || (id >= '0' && id <= '9')) {
+                                rt_kprintf("[UART4] RES:ID -> '%c' %s\r\n", id,
+                                           (id == 'N') ? "(Classic)" :
+                                           (id == 'S') ? "(非Classic,需模型)" :
+                                           (id >= 'A' && id <= 'J') ? "(箱子ID)" :
+                                           (id >= '0' && id <= '9') ? "(目的地ID)" : "");
                                 semantic_notify_identification(id);
                                 openmv_identification_snapshot_commit(id);
 
@@ -1410,33 +1435,29 @@ static void openmv_map_thread_entry(void* parameter) {
             // 每隔 150ms 发送一次
             if (current_time - last_switch_send_time > 150) {
                 if (switch_model_target == 1) {
-                    uart_putstr(USART_4, (const int8*)"SWITCH:OBJECT\r\n");
-                    rt_kprintf("[UART4] (Retry) -> SWITCH:OBJECT\r\n");
+                    uart4_send_cmd("SWITCH:OBJECT");
                 } else if (switch_model_target == 2) {
-                    uart_putstr(USART_4, (const int8*)"SWITCH:DIGIT\r\n");
-                    rt_kprintf("[UART4] (Retry) -> SWITCH:DIGIT\r\n");
+                    uart4_send_cmd("SWITCH:DIGIT");
                 }
                 last_switch_send_time = current_time;
             }
         }
-        
+
         // --- 周期性请求识别结果直到获取成功 ---
         if (req_id_target != 0 && switch_model_target == 0) {
             uint32_t current_time = rt_tick_get();
             // 每隔 100ms 尝试请求一次，直到 OpenART 发回不是 NONE 的结果
             if (current_time - last_req_send_time > 100) {
-                uart_putstr(USART_4, (const int8*)"REQ:ID\r\n");
-                rt_kprintf("[UART4] (Retry) -> REQ:ID\r\n");
+                uart4_send_cmd("REQ:ID");
                 last_req_send_time = current_time;
             }
         }
 
-        // --- 周期性发送 FIRST:OBSERVE 直到获取首点观察结果 ---
+        // --- 周期性发送 FIRST:OBSERVE:BOX 直到获取首点观察结果 ---
         if (req_first_observe_target) {
             uint32_t current_time = rt_tick_get();
             if (current_time - last_first_observe_send_time > 100) {
-                uart_putstr(USART_4, (const int8*)"FIRST:OBSERVE\r\n");
-                rt_kprintf("[UART4] (Retry) -> FIRST:OBSERVE\r\n");
+                uart4_send_cmd("FIRST:OBSERVE:BOX");
                 last_first_observe_send_time = current_time;
             }
         }
@@ -1730,13 +1751,13 @@ void openart_uart8_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t
  */
 void serial_uart_init(void) 
 {
-    uart_init(USART_8, 115200, UART8_TX_D16, UART8_RX_D17);
     if (rt_thread_find("omvmap") == RT_NULL) {
         rt_thread_t tid = rt_thread_create("omvmap", openmv_map_thread_entry, RT_NULL, 8192, 15, 10);
         if (tid != RT_NULL) {
             rt_thread_startup(tid);
         }
     }
+	uart_init(USART_8, 115200, UART8_TX_D16, UART8_RX_D17);
     openart8_receivexfer.data = &rx8_byte;
     openart8_receivexfer.dataSize = 1;
     uart_set_handle(USART_8, &openart8_g_lpuartHandle, openart_uart8_callback, NULL, 0, &rx8_byte, 1);

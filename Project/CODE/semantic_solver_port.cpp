@@ -35,6 +35,9 @@ extern "C" {
     extern void trigger_leave_start_zone(void);
 }
 
+// 全局自动发车计数，供 serial_uart.c 根据发车次数选择不同的移出距离
+int g_auto_run_count = 0;
+
 // LCD Colors (RGB565)
 const uint16_t COL_BLACK   = RGB565_BLACK;
 const uint16_t COL_GRAY    = RGB565_GRAY;
@@ -5405,10 +5408,9 @@ void SemanticSolver::solve() {
     PRINT_MSG("Solver Finished.\n");
 
     // --- 关卡结束逻辑 ---
-    static int current_auto_run_count = 0;
-    current_auto_run_count++;
-    
-    if (MAX_AUTO_RUN_LIMIT > 0 && current_auto_run_count >= MAX_AUTO_RUN_LIMIT) {
+    g_auto_run_count++;
+
+    if (MAX_AUTO_RUN_LIMIT > 0 && g_auto_run_count >= MAX_AUTO_RUN_LIMIT) {
         PRINT_MSG("Reached maximum auto run limit (%d). Halting.\n", MAX_AUTO_RUN_LIMIT);
         ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "已达最大发车次数 停止运行");
         return; // 达到次数限制，不再下发 $REMAP$ 和请求地图，直接挂起线程

@@ -3,7 +3,7 @@
 #include "common.h"
 
 // --- 发车区配置 ---
-#define START_ZONE_DISTANCE_CM (45.0f) // 发车区自定义移出距离(cm)
+#define START_ZONE_DISTANCE_CM (45.0f) // 发车区移出距离(cm)：第1次45，第2次15（动态逻辑见 serial_uart.c）
 
 typedef enum {
     START_ZONE_HANDOFF_MODE_OFF = 0,
@@ -70,8 +70,9 @@ void openmv_cancel_identification_request(void);
 /**
  * @brief 发送首点观察请求（FIRST:OBSERVE）。
  *        OpenART 用 LAB 颜色阈值判定 Classic 模式，回复 RES:ID:N 或 RES:ID:S。
+ *        发送 FIRST:OBSERVE:BOX，OpenART 做双重确认（LAB + 模型验证）。
  */
-void openmv_request_first_observation(void);
+void openmv_request_first_observation(uint8_t is_target);
 
 /**
  * @brief 取消首点观察请求
