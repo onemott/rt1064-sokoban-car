@@ -391,6 +391,9 @@ def process_uart_command(cmd):
                 time.sleep_ms(10)
 
     elif cmd == "REQ:ID":
+        if wait_for_ack:
+            debug_log("[CMD] REQ:ID ignored, waiting for ACK")
+            return
         if first_observe_preloaded and cached_result is not None and cached_result_generation == result_generation:
             # 首点观察预加载的缓存可用 → 不重置，直接触发发送
             debug_log("[CMD] REQ:ID with preloaded cache, sending immediately")
