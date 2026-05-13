@@ -492,7 +492,8 @@ uint8 imu963ra_init(void) {
 
 // IMU 层唯一的默认放置朝向配置源。
 // 0=朝下，90=朝右，180/-180=朝上，-90=朝左。
-// 默认初始航向（由 target_board_offset_init() 在启动时覆写）
+// 默认初始航向，始终表示小车真实物理朝向。
+// 标识牌偏移由 target_board_offset_init() 独立管理，不影响此值。
 static float g_imu_heading_default_deg = 0.0f;
 
 extern float AngleSetpoint;

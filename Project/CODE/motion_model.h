@@ -127,11 +127,13 @@ extern "C" {
 // --- 目标板安装朝向偏移（运行时） ---
 // 目标板相对小车正前方的安装偏移角度（度）
 // 0.0 = 目标板正装，180.0 = 目标板反装180°
-// 仅影响 IMU 初始航向，不影响底盘运动学
+// 不影响 IMU 航向，不影响底盘运动学。
+// 仅用于 solver 虚拟航向与物理 IMU 航向之间的转换（turn_to_angle 等旋转逻辑）。
 extern float g_target_board_offset_deg;
 
-// 设置目标板安装偏移并更新 IMU 初始航向。
-// 必须在 IMU 初始化后、电机使能前调用一次。
+// 设置目标板安装偏移。
+// 必须在 IMU 初始化后、首次 solver 旋转操作前调用一次。
+// IMU 航向不受此函数影响，始终表示小车真实物理朝向。
 void target_board_offset_init(float offset_deg);
 
 // --- Constants ---

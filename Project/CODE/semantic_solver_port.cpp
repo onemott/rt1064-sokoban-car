@@ -19,7 +19,10 @@ extern "C" {
     extern float g_target_board_offset_deg; // 标识牌安装偏移（度），来自 motion_model.c
     extern uint8 SysAnglePID_flag;  // From motion_model.c
     extern void set_position_integration(uint8_t enable); // From motion_model.c
+    extern volatile float g_start_zone_recorded_heading_deg;
+    extern volatile uint8_t g_start_zone_recorded_heading_valid;
     extern void calibrate_position_with_openart(int target_row, int target_col);
+    extern void imu_heading_default_set_deg(float heading_deg);
     
     // OpenART Communication
     extern void openmv_switch_to_object_model(void);
@@ -1114,13 +1117,19 @@ SemanticSolver::~SemanticSolver() {
 }
 
 void SemanticSolver::notify_id(char id) {
-    // 'N' = Classic 负样本(background)  /  A-J = 箱子ID  /  0-9 = 目的地ID
+    // 'N' = Classic 负样本(background)
+    // 物体模型只应返回 A-J / N，数字模型只应返回 0-9 / N。
     if ((id >= 'A' && id <= 'J') || (id >= '0' && id <= '9') || id == 'N') {
         incoming_id = id;
         waiting_for_id = false;
         solver_log("Received ID: %c", id);
+        rt_snprintf(last_action_status, sizeof(last_action_status), "Obs ID: %c", id);
+        rt_kprintf("[OBS-ID] received '%c' (%d), waiting cleared\n", id, (int)id);
     } else {
         solver_log("Ignored Invalid ID: %c", id);
+        rt_snprintf(last_action_status, sizeof(last_action_status), "Obs invalid: %d", (int)id);
+        rt_kprintf("[OBS-ID] ignored invalid '%c' (%d), keep waiting\n",
+                   (id >= 32 && id < 127) ? id : '?', (int)id);
         // Do NOT set waiting_for_id to false, let it timeout or wait for correct ID
     }
 }
@@ -4104,6 +4113,34 @@ bool SemanticSolver::handle_pose_sync_after_motion(point& player_pos, point expe
 // target_angle 是虚拟坐标系角度（solver/标识牌视角）。
 // current_angle 是物理IMU航向。物理→虚拟转换：virtual = current_angle + g_target_board_offset_deg。
 // AngleSetpoint 必须用物理角度设置。
+static float normalize_heading_deg_local(float angle_deg) {
+    while (angle_deg > 180.0f) angle_deg -= 360.0f;
+    while (angle_deg < -180.0f) angle_deg += 360.0f;
+    return angle_deg;
+}
+
+static bool turn_to_physical_angle(float target_physical_angle) {
+    float physical_target = normalize_heading_deg_local(target_physical_angle);
+    float initial_err = normalize_heading_deg_local(physical_target - current_angle);
+    bool rotated = fabsf(initial_err) >= 2.0f;
+
+    set_position_integration(0);
+    SysAPID_MaxO = 5;
+    AngleSetpoint = physical_target;
+
+    for (int i = 0; i < 200; ++i) {
+        float err = normalize_heading_deg_local(physical_target - current_angle);
+        if (fabsf(err) < 2.0f) break;
+        move_omnidirectional(0, 0, 0, 0);
+        rt_thread_mdelay(20);
+    }
+
+    move_stop();
+    SysAPID_MaxO = 15;
+    set_position_integration(1);
+    return rotated;
+}
+
 static bool turn_to_angle(float target_angle) {
     float initial_err = target_angle - (current_angle + g_target_board_offset_deg);
     while (initial_err > 180.0f) initial_err -= 360.0f;
@@ -4893,19 +4930,29 @@ void SemanticSolver::solve() {
                 // --- 首点观察：直接用 REQ:ID，模型结果区分 Classic/Semantic ---
                 rt_kprintf("[DIAG-10] before switch+req for first observation\n");
 
+                rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 switch obj");
                 openmv_switch_to_object_model();
                 uint32_t switch_start = rt_tick_get();
                 while (!switch_model_confirmed) {
                     rt_thread_mdelay(50);
                     if (rt_tick_get() - switch_start > 3000) {
                         solver_log("Model Switch Timeout in phase0!");
+                        rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 switch timeout");
+                        rt_kprintf("[PHASE0] model switch timeout after %d ms\n",
+                                   (int)(rt_tick_get() - switch_start));
                         break;
                     }
+                }
+                if (switch_model_confirmed) {
+                    rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 switch ok");
+                    rt_kprintf("[PHASE0] model switch confirmed in %d ms\n",
+                               (int)(rt_tick_get() - switch_start));
                 }
 
                 solver_log("Waiting REQ:ID for first observation...");
                 waiting_for_id = true;
                 incoming_id = 0;
+                rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 wait ID");
                 openmv_request_identification();
 
                 uint32_t req_start = rt_tick_get();
@@ -4915,6 +4962,7 @@ void SemanticSolver::solve() {
                      if (rt_tick_get() - req_start > 10000) {
                          timeout = true;
                          openmv_cancel_identification_request();
+                         rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 ID timeout");
                          break;
                      }
                 }
@@ -4926,21 +4974,29 @@ void SemanticSolver::solve() {
                 if (timeout) {
                     solver_log("REQ:ID Timeout! Defaulting to Semantic.");
                     game_mode = 1;
+                    rt_kprintf("[PHASE0] REQ:ID timeout, default Semantic\n");
                 } else if (incoming_id >= 'A' && incoming_id <= 'J') {
                     solver_log("REQ:ID -> '%c'. Mode = Semantic", incoming_id);
                     game_mode = 1;
                     boxes[target_idx].real_id = incoming_id;
                     boxes[target_idx].verified = true;
                     boxes[target_idx].show_id = true;
+                    rt_kprintf("[PHASE0] REQ:ID='%c' => Semantic with concrete box id\n", incoming_id);
                 } else if (incoming_id == 'N') {
                     solver_log("REQ:ID -> 'N' (background). Mode = Classic");
                     game_mode = 0;
                     boxes[target_idx].verified = true;
                     boxes[target_idx].show_id = false;
+                    rt_kprintf("[PHASE0] REQ:ID='N' => Classic\n");
                 } else {
                     solver_log("Unknown REQ:ID '%c'. Defaulting to Semantic.", incoming_id);
                     game_mode = 1;
+                    rt_kprintf("[PHASE0] unexpected REQ:ID='%c'(%d), default Semantic\n",
+                               (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
+                               (int)incoming_id);
                 }
+                rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 mode: %s",
+                            game_mode == 0 ? "Classic" : "Semantic");
                 if (game_mode != 0) buzzer_try_send(1);
                 rt_kprintf("[DIAG-12] before 2nd print_grid, game_mode=%d\n", game_mode);
                 print_grid();
@@ -5045,6 +5101,12 @@ void SemanticSolver::solve() {
             } else {
                 // --- Switch Model based on Target Type ---
                 solver_log("Switching to %s Model...", is_box ? "Object" : "Digit");
+                rt_snprintf(last_action_status, sizeof(last_action_status), "P1 switch %s",
+                            is_box ? "obj" : "digit");
+                rt_kprintf("[OBS-P1] switch start type=%s target=(%d,%d) observe=(%d,%d)\n",
+                           is_box ? "box" : "digit",
+                           target_pos.x + 1, target_pos.y + 1,
+                           plan.observe_pos.x + 1, plan.observe_pos.y + 1);
                 if (is_box) {
                     openmv_switch_to_object_model();
                 } else {
@@ -5057,13 +5119,24 @@ void SemanticSolver::solve() {
                     if (!g_demo_enabled) return;
                     if (rt_tick_get() - switch_start > 3000) {
                         solver_log("Model Switch Timeout!");
+                        rt_snprintf(last_action_status, sizeof(last_action_status), "P1 switch timeout");
+                        rt_kprintf("[OBS-P1] model switch timeout type=%s elapsed=%d ms\n",
+                                   is_box ? "box" : "digit",
+                                   (int)(rt_tick_get() - switch_start));
                         break;
                     }
+                }
+                if (switch_model_confirmed) {
+                    rt_snprintf(last_action_status, sizeof(last_action_status), "P1 switch ok");
+                    rt_kprintf("[OBS-P1] model switch confirmed type=%s elapsed=%d ms\n",
+                               is_box ? "box" : "digit",
+                               (int)(rt_tick_get() - switch_start));
                 }
                 
                 // 5. Request ID
                 waiting_for_id = true;
                 incoming_id = 0;
+                rt_snprintf(last_action_status, sizeof(last_action_status), "P1 wait ID");
                 openmv_request_identification();
                 
                 solver_log("Waiting for ID...");
@@ -5077,17 +5150,46 @@ void SemanticSolver::solve() {
                      if (rt_tick_get() - req_start > 10000) { // 10s timeout
                          timeout = true;
                          openmv_cancel_identification_request();
+                         rt_snprintf(last_action_status, sizeof(last_action_status), "P1 ID timeout");
                          break;
                      }
                 }
+                rt_kprintf("[OBS-P1] REQ:ID done type=%s timeout=%d id=%c(%d) elapsed=%d ms\n",
+                           is_box ? "box" : "digit",
+                           timeout ? 1 : 0,
+                           (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
+                           (int)incoming_id,
+                           (int)(rt_tick_get() - req_start));
             }
             
             // 6. Update ID
             if (timeout) {
                 solver_log("ID Timeout! Skipping.");
+                rt_kprintf("[OBS-P1] ID timeout, skip %s at (%d,%d)\n",
+                           is_box ? "box" : "digit",
+                           target_pos.x + 1, target_pos.y + 1);
                 buzzer_try_send(2); // Double beep for warning
                 if (is_box) boxes[target_idx].verified = true; // Skip this one
                 else targets[target_idx].verified = true;
+            } else if ((is_box && !(incoming_id >= 'A' && incoming_id <= 'J')) ||
+                       (!is_box && !(incoming_id >= '0' && incoming_id <= '9'))) {
+                solver_log("Unexpected ID '%c' for %s observation, skip this target.",
+                           incoming_id, is_box ? "box" : "digit");
+                rt_snprintf(last_action_status, sizeof(last_action_status), "P1 bad ID: %c",
+                            incoming_id ? incoming_id : '?');
+                rt_kprintf("[OBS-P1] unexpected id='%c'(%d) for %s at (%d,%d), mark skipped\n",
+                           (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
+                           (int)incoming_id,
+                           is_box ? "box" : "digit",
+                           target_pos.x + 1, target_pos.y + 1);
+                buzzer_try_send(2);
+                if (is_box) {
+                    boxes[target_idx].verified = true;
+                    boxes[target_idx].show_id = false;
+                } else {
+                    targets[target_idx].verified = true;
+                    targets[target_idx].show_id = false;
+                }
             } else {
                 if (is_box) {
                     boxes[target_idx].real_id = incoming_id;
@@ -5099,6 +5201,11 @@ void SemanticSolver::solve() {
                     targets[target_idx].show_id = true;
                 }
                 solver_log("ID: %c", incoming_id);
+                rt_snprintf(last_action_status, sizeof(last_action_status), "P1 ID: %c", incoming_id);
+                rt_kprintf("[OBS-P1] accepted id='%c' for %s at (%d,%d)\n",
+                           incoming_id,
+                           is_box ? "box" : "digit",
+                           target_pos.x + 1, target_pos.y + 1);
                 if (!dry_run) {
                     buzzer_try_send(1); // Success beep
                 }
@@ -5421,21 +5528,25 @@ void SemanticSolver::solve() {
     PRINT_MSG("Level completed. Return dock target reached. Triggering REMAP and yielding to UART thread...\n");
     ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_YELLOW, "关卡完成 准备重扫");
     
-    // 【修改】：在发车区彻底将车身朝向归零 (对齐场地绝对北向/0度)
-    // 这样在二次发车以及后续解题走格子时，车身的坐标系能与绝对地图网格完美重合！
-    float virtual_heading = current_angle + g_target_board_offset_deg;
-    while (virtual_heading > 180.0f) virtual_heading -= 360.0f;
-    while (virtual_heading < -180.0f) virtual_heading += 360.0f;
-    if (abs((int)virtual_heading) > 2) {
-        PRINT_MSG("Auto-aligning robot to 0 degrees...\n");
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE1, COL_YELLOW, "自动回正车头...");
-        // 调用底层的角度旋转控制，目标 0.0f
-        turn_to_angle(0.0f);
-        // 等待车身完全停止并稳定
-        rt_thread_mdelay(1000);
+    if (g_start_zone_recorded_heading_valid) {
+        float recorded_heading = normalize_heading_deg_local(g_start_zone_recorded_heading_deg);
+        float heading_err = normalize_heading_deg_local(recorded_heading - current_angle);
+        rt_kprintf("[P3-RETURN] restore physical heading target=%d current=%d err=%d\n",
+                   (int)recorded_heading, (int)current_angle, (int)heading_err);
+        if (fabsf(heading_err) > 2.0f) {
+            PRINT_MSG("Restoring recorded physical heading...\n");
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE1, COL_YELLOW, "恢复原物理朝向...");
+            turn_to_physical_angle(recorded_heading);
+            rt_thread_mdelay(1000);
+        } else {
+            rt_thread_mdelay(1000);
+        }
     } else {
-        rt_thread_mdelay(1000); // 如果已经很正了，稍微稳定一下车身
+        rt_kprintf("[P3-RETURN] no recorded physical heading, keep current heading=%d\n",
+                   (int)current_angle);
+        rt_thread_mdelay(1000);
     }
+    imu_heading_default_set_deg(current_angle);
     rt_kprintf("[P3-DIAG-08] head aligned\n");
     
     // 通过串口模块的显式 handoff 接口重新布防下一轮发车，

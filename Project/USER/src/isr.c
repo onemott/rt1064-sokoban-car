@@ -19,33 +19,33 @@ void PIT_IRQHandler(void)
 	
     if(PIT_FLAG_GET(PIT_CH1))  //5ms
     {
-				imu963ra_pit_handler();
+		imu963ra_pit_handler();
         PIT_FLAG_CLEAR(PIT_CH1);
     }
     if(PIT_FLAG_GET(PIT_CH0))     //5ms
     {
-				PID_thread_entry_1(NULL);
+		PID_thread_entry_1(NULL);
         PIT_FLAG_CLEAR(PIT_CH0);
     }
     if(PIT_FLAG_GET(PIT_CH2)) //20ms 
     {   
-				if(SysAnglePID_flag)
-				{
-					SysAnglePID_Control(AngleSetpoint, current_angle, ANGLE_LOOP_DT); 
-				}else
-				{
-					SysAnglePID_out = 0;
-				}
-				
-				// Global Positioning (Update 20ms)
-				// Convert encoder pulses to Rad/s then to m/s
-				// Left side raw data is inverted relative to forward direction
-				float spd_fl = pulse_to_regular(-encoder_Left_F_speed) * WHEEL_RADIUS;
-				float spd_fr = pulse_to_regular(encoder_Right_F_speed) * WHEEL_RADIUS;
-				float spd_rl = pulse_to_regular(-encoder_Left_B_speed) * WHEEL_RADIUS;
-				float spd_rr = pulse_to_regular(encoder_Right_B_speed) * WHEEL_RADIUS;
-				
-				update_position(spd_fl, spd_fr, spd_rl, spd_rr, ANGLE_LOOP_DT);
+			if(SysAnglePID_flag)
+			{
+				SysAnglePID_Control(AngleSetpoint, current_angle, ANGLE_LOOP_DT); 
+			}else
+			{
+				SysAnglePID_out = 0;
+			}
+			
+			// Global Positioning (Update 20ms)
+			// Convert encoder pulses to Rad/s then to m/s
+			// Left side raw data is inverted relative to forward direction
+			float spd_fl = pulse_to_regular(-encoder_Left_F_speed) * WHEEL_RADIUS;
+			float spd_fr = pulse_to_regular(encoder_Right_F_speed) * WHEEL_RADIUS;
+			float spd_rl = pulse_to_regular(-encoder_Left_B_speed) * WHEEL_RADIUS;
+			float spd_rr = pulse_to_regular(encoder_Right_B_speed) * WHEEL_RADIUS;
+			
+			update_position(spd_fl, spd_fr, spd_rl, spd_rr, ANGLE_LOOP_DT);
 				
         PIT_FLAG_CLEAR(PIT_CH2);
     }

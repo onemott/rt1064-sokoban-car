@@ -151,6 +151,7 @@ static void openmv_abs_diag_show(uint8_t reason)
 // 发送串口：USART_4 (TX=C16, RX=C17)
 
 static void openmv_identification_snapshot_invalidate(void);
+static void openmv_identification_snapshot_commit(char id);
 static void openmv_begin_identification_request(bool send_immediately);
 static void uart4_send_cmd(const char *cmd);
 
@@ -159,7 +160,6 @@ volatile uint8_t switch_model_confirmed = 0; // 是否已收到 OpenART 的生�
 volatile uint32_t last_switch_send_time = 0; // 上次发送 SWITCH 指令的时间（omvpath 清零，omvmap 读写）
 static volatile uint8_t req_id_target = 0;          // 是否处于请求识别结果状态
 static volatile uint32_t last_req_send_time = 0;    // 上次发送 REQ:ID 的时间
-static volatile uint8_t req_id_after_switch = 0;    // 模型切换确认后是否自动发起一次识别请求
 
 /**
  * @brief 发送切换到物体识别模型的指令
@@ -170,7 +170,6 @@ void openmv_switch_to_object_model(void) {
     openmv_identification_snapshot_invalidate();
     req_id_target = 0;
     last_req_send_time = 0;
-    req_id_after_switch = 1;
     switch_model_target = 1;
     switch_model_confirmed = 0;
     last_switch_send_time = 0; // 立即触发第一次发送
@@ -185,7 +184,6 @@ void openmv_switch_to_digit_model(void) {
     openmv_identification_snapshot_invalidate();
     req_id_target = 0;
     last_req_send_time = 0;
-    req_id_after_switch = 1;
     switch_model_target = 2;
     switch_model_confirmed = 0;
     last_switch_send_time = 0;
@@ -197,14 +195,12 @@ void openmv_switch_to_digit_model(void) {
  */
 void openmv_request_identification(void) {
     if (switch_model_target != 0 && !switch_model_confirmed) {
-        req_id_after_switch = 1;
         req_id_target = 0;
         last_req_send_time = 0;
-        rt_kprintf("[UART4] request queued until switch confirmed\r\n");
+        rt_kprintf("[UART4] request rejected: model switch still pending\r\n");
         return;
     }
 
-    req_id_after_switch = 0;
     openmv_begin_identification_request(true);
 }
 
@@ -214,7 +210,6 @@ void openmv_request_identification_fresh(void) {
 
 void openmv_cancel_identification_request(void) {
     req_id_target = 0;
-    req_id_after_switch = 0;
     last_req_send_time = 0;
 }
 
@@ -272,10 +267,16 @@ extern void semantic_manual_on_map_ready(void);
 uint8 openart4_rx_buffer;                         // 串口接收单字节缓冲
 lpuart_transfer_t openart4_receivexfer;
 lpuart_handle_t openart4_g_lpuartHandle;
-#define UART4_RX_BUF_SIZE 64  // 接收缓冲区大小，过小可能截断数据
-uint8 uart4_rx_buf[UART4_RX_BUF_SIZE];  // 接收缓冲区
-uint16_t uart4_rx_index = 0;          // 写入位置索引
-volatile bool data4_ready = false;     // 一帧数据接收完成标志
+#define UART4_RX_BUF_SIZE 64          // 单行最大长度，过小可能截断数据
+#define UART4_RX_MSG_QUEUE_SIZE 8     // UART4 逐行消息队列深度
+static char uart4_rx_line_buf[UART4_RX_BUF_SIZE];
+static volatile uint16_t uart4_rx_line_len = 0;
+static volatile uint8_t uart4_rx_line_overflow = 0;
+static char uart4_msg_queue[UART4_RX_MSG_QUEUE_SIZE][UART4_RX_BUF_SIZE];
+static volatile uint8_t uart4_msg_queue_write_index = 0;
+static volatile uint8_t uart4_msg_queue_read_index = 0;
+static volatile uint8_t uart4_msg_queue_count = 0;
+static volatile uint32_t uart4_msg_queue_drop_count = 0;
 volatile uint8 uart4_data_reflash = 0;
 uint8 rx4_byte;
 
@@ -283,7 +284,113 @@ uint8 rx4_byte;
 // 临时数据集拍摄辅助中转：UART4 收到 "photo_ok\r\n" 时，经 WiFi 原样转发。
 // 编译期总开关由 PHOTO_RELAY_ENABLED 控制；以下运行期开关仅在编译启用时生效。
 static volatile bool g_photo_relay_enabled = true;
+#endif
 
+static bool uart4_pop_line(char *out, size_t out_size)
+{
+    bool has_line = false;
+    rt_base_t level;
+
+    if (out == RT_NULL || out_size == 0u) {
+        return false;
+    }
+
+    level = rt_hw_interrupt_disable();
+    if (uart4_msg_queue_count > 0u) {
+        strncpy(out, uart4_msg_queue[uart4_msg_queue_read_index], out_size - 1u);
+        out[out_size - 1u] = '\0';
+        uart4_msg_queue_read_index++;
+        if (uart4_msg_queue_read_index >= UART4_RX_MSG_QUEUE_SIZE) {
+            uart4_msg_queue_read_index = 0;
+        }
+        uart4_msg_queue_count--;
+        has_line = true;
+    }
+    rt_hw_interrupt_enable(level);
+    return has_line;
+}
+
+static void openmv_handle_uart4_line(const char *uart4_line)
+{
+    if (uart4_line == RT_NULL || uart4_line[0] == '\0') {
+        return;
+    }
+
+#if PHOTO_RELAY_ENABLED
+    // 临时数据集拍摄辅助中转：优先识别 "photo_ok"，经 WiFi 原样转发。
+    if (g_photo_relay_enabled &&
+        strncmp(uart4_line, "photo_ok", 8) == 0) {
+        wifi_spi_send_string("photo_ok\r\n");
+        wifi_spi_udp_send_now();
+        return;
+    }
+#endif
+
+    // 预期格式: RES:ID:X:CRC 或 RES:ID:NONE:CRC
+    if (strncmp(uart4_line, "RES:ID:", 7) == 0) {
+        // 找到最后两个冒号的位置
+        const char *str = uart4_line;
+        const char *last_colon = strrchr(str, ':');
+        if (last_colon != NULL && (last_colon - str) > 7) {
+            // 取出 CRC
+            int rx_crc = 0;
+            sscanf(last_colon + 1, "%02X", &rx_crc);
+
+            // 计算本地 CRC，校验的字符串部分是最后一个冒号之前的所有字符
+            int str_len = (int)(last_colon - str);
+            uint8_t local_crc = crc8((const uint8_t *)str, str_len);
+
+            if (local_crc == rx_crc) {
+                // CRC 校验通过
+                char id_str[10] = {0};
+                strncpy(id_str, str + 7, str_len - 7);
+                id_str[str_len - 7] = '\0';
+
+                if (strcmp(id_str, "NONE") != 0) {
+                    char id = id_str[0];
+                    // 分类协议白名单：物体模型返回 A-J / N，数字模型返回 0-9 / N
+                    if ((id >= 'A' && id <= 'J') || id == 'N' || (id >= '0' && id <= '9')) {
+                        rt_kprintf("[UART4] RES:ID -> '%c' %s\r\n", id,
+                                   (id == 'N') ? "(Classic)" :
+                                   (id >= 'A' && id <= 'J') ? "(箱子ID)" :
+                                   (id >= '0' && id <= '9') ? "(目的地ID)" : "");
+                        semantic_notify_identification(id);
+                        openmv_identification_snapshot_commit(id);
+
+                        // 确认收到，发送 ACK 让 OpenART 恢复
+                        openmv_send_id_ack();
+
+                        // 停止重发 REQ:ID
+                        req_id_target = 0;
+                    } else {
+                        rt_kprintf("[UART4] RES:ID ignored unsupported id '%c'\r\n",
+                                   (id >= 32 && id < 127) ? id : '?');
+                    }
+                } else {
+                    // 尚未准备好，可以什么都不做，主程序会继续轮询 REQ:ID
+                }
+            } else {
+                rt_kprintf("[UART4] CRC Error: rx=%02X, local=%02X\r\n", rx_crc, local_crc);
+            }
+        }
+    } else if (strncmp(uart4_line, "SW_OK:OBJECT", 12) == 0) {
+        if (switch_model_target == 1) {
+            switch_model_confirmed = 1;
+            switch_model_target = 0; // 收到确认，停止发送
+            rt_kprintf("[UART4] Switch Object Confirmed\r\n");
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK, "Model: Object ");
+        }
+    } else if (strncmp(uart4_line, "SW_OK:DIGIT", 11) == 0) {
+        if (switch_model_target == 2) {
+            switch_model_confirmed = 1;
+            switch_model_target = 0; // 收到确认，停止发送
+            rt_kprintf("[UART4] Switch Digit Confirmed\r\n");
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK, "Model: Digit  ");
+        }
+    }
+}
+
+#if PHOTO_RELAY_ENABLED
 void photo_relay_set_enabled(bool enabled)
 {
     g_photo_relay_enabled = enabled;
@@ -837,6 +944,9 @@ volatile int start_zone_offset_time_ms = 0;
 volatile float  g_start_zone_recorded_abs_row_g0 = 0.0f;
 volatile float  g_start_zone_recorded_abs_col_g0 = 0.0f;
 volatile uint8_t g_start_zone_recorded_valid  = 0;
+// 出发前录制的物理 IMU 航向（度），返航回发车区后恢复到这一轮真实出发角。
+volatile float  g_start_zone_recorded_heading_deg = 0.0f;
+volatile uint8_t g_start_zone_recorded_heading_valid = 0;
 typedef enum {
     START_ZONE_HANDOFF_IDLE = 0,
     START_ZONE_HANDOFF_ARMED_WAIT_NOMAP,
@@ -1024,6 +1134,7 @@ void start_zone_handoff_prepare_for_restart(void)
     start_zone_offset_time_ms = 0;
     start_zone_offset_direction = 0;
     g_start_zone_recorded_valid = 0;
+    g_start_zone_recorded_heading_valid = 0;
     g_start_zone_map_ready_pending = 0u;
     motion_cancel_clear();
     openmv_set_find_map_mode_startzone();
@@ -1088,6 +1199,7 @@ static void start_zone_handoff_fail_and_reset(const char* reason, const char* sc
 {
     req_map_target = 0;
     start_zone_offset_time_ms = 0;
+    g_start_zone_recorded_heading_valid = 0;
     g_start_zone_map_ready_pending = 0u;
     motion_cancel_clear();
     openmv_set_find_map_mode_startzone();
@@ -1174,6 +1286,10 @@ static void leave_start_zone_thread_entry(void* parameter) {
     if (!start_zone_sync_pose_from_live_abs("leave_start_before_depart")) {
         rt_kprintf("[NOMAP] No fresh ABS before departure, fallback to existing current_position.\r\n");
     }
+    g_start_zone_recorded_heading_deg = current_angle;
+    g_start_zone_recorded_heading_valid = 1;
+    rt_kprintf("[START-ZONE] Recorded physical heading before departure: %d deg\r\n",
+               (int)g_start_zone_recorded_heading_deg);
     
     // 第一次发车用 45cm，第二次发车用 25cm（更短距离快速移出）
     float distance_cm = (g_auto_run_count == 0) ? 45.0f : 25.0f;
@@ -1321,6 +1437,8 @@ void trigger_leave_start_zone(void) {
 
 static void openmv_map_thread_entry(void* parameter) {
     char local_buf[256];
+    char uart4_line[UART4_RX_BUF_SIZE];
+    uint32_t last_uart4_drop_report = 0;
     while (1) {
         // 从软件环形缓冲区读取数据并解析
         while (uart8_rx_read_index != uart8_rx_index) {
@@ -1331,91 +1449,15 @@ static void openmv_map_thread_entry(void* parameter) {
             }
             openmv_feed_byte(b);
         }
-        
-        if (data4_ready) {
-            data4_ready = false;
-#if PHOTO_RELAY_ENABLED
-            // 临时数据集拍摄辅助中转：优先识别 "photo_ok"，经 WiFi 原样转发。
-            // 注：UART4 回调收到 '\n' 即终止行，buf 中可能仍保留前导 '\r'，
-            // 因此只比对前 8 字节 "photo_ok" 即可匹配 "photo_ok\r\n"。
-            if (g_photo_relay_enabled &&
-                strncmp((char *)uart4_rx_buf, "photo_ok", 8) == 0) {
-                wifi_spi_send_string("photo_ok\r\n");
-                wifi_spi_udp_send_now();
-            }
-            else
-#endif
-            // 预期格式: RES:ID:X:CRC 或 RES:ID:NONE:CRC
-            if (strncmp((char *)uart4_rx_buf, "RES:ID:", 7) == 0) {
-                // 找到最后两个冒号的位置
-                char *str = (char *)uart4_rx_buf;
-                char *last_colon = strrchr(str, ':');
-                if (last_colon != NULL && (last_colon - str) > 7) {
-                    // 取出 CRC
-                    int rx_crc = 0;
-                    sscanf(last_colon + 1, "%02X", &rx_crc);
-                    
-                    // 计算本地 CRC，校验的字符串部分是最后一个冒号之前的所有字符
-                    int str_len = last_colon - str;
-                    uint8_t local_crc = crc8((const uint8_t *)str, str_len);
-                    
-                    if (local_crc == rx_crc) {
-                        // CRC 校验通过
-                        char id_str[10] = {0};
-                        strncpy(id_str, str + 7, str_len - 7);
-                        id_str[str_len - 7] = '\0';
-                        
-                        if (strcmp(id_str, "NONE") != 0) {
-                            char id = id_str[0];
-                            // 允许 A-Z (包含 N 表示负样本) 和 0-9
-                            if ((id >= 'A' && id <= 'Z') || (id >= '0' && id <= '9')) {
-                                rt_kprintf("[UART4] RES:ID -> '%c' %s\r\n", id,
-                                           (id == 'N') ? "(Classic)" :
-                                           (id == 'S') ? "(非Classic,需模型)" :
-                                           (id >= 'A' && id <= 'J') ? "(箱子ID)" :
-                                           (id >= '0' && id <= '9') ? "(目的地ID)" : "");
-                                semantic_notify_identification(id);
-                                openmv_identification_snapshot_commit(id);
 
-                                // 确认收到，发送 ACK 让 OpenART 恢复
-                                openmv_send_id_ack();
+        while (uart4_pop_line(uart4_line, sizeof(uart4_line))) {
+            openmv_handle_uart4_line(uart4_line);
+        }
 
-                                // 停止重发 REQ:ID
-                                req_id_target = 0;
-                            }
-                        } else {
-                            // 尚未准备好，可以什么都不做，主程序会继续轮询 REQ:ID
-                        }
-                    } else {
-                        rt_kprintf("[UART4] CRC Error: rx=%02X, local=%02X\r\n", rx_crc, local_crc);
-                    }
-                }
-            } else if (strncmp((char *)uart4_rx_buf, "SW_OK:OBJECT", 12) == 0) {
-                if (switch_model_target == 1) {
-                    switch_model_confirmed = 1;
-                    switch_model_target = 0; // 收到确认，停止发送
-                    if (req_id_after_switch) {
-                        req_id_after_switch = 0;
-                        rt_kprintf("[UART4] auto request started after SW_OK:OBJECT\r\n");
-                        openmv_begin_identification_request(true);
-                    }
-                    rt_kprintf("[UART4] Switch Object Confirmed\r\n");
-                    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK, "Model: Object ");
-                   
-                }
-            } else if (strncmp((char *)uart4_rx_buf, "SW_OK:DIGIT", 11) == 0) {
-                if (switch_model_target == 2) {
-                    switch_model_confirmed = 1;
-                    switch_model_target = 0; // 收到确认，停止发送
-                    if (req_id_after_switch) {
-                        req_id_after_switch = 0;
-                        rt_kprintf("[UART4] auto request started after SW_OK:DIGIT\r\n");
-                        openmv_begin_identification_request(true);
-                    }
-                    rt_kprintf("[UART4] Switch Digit Confirmed\r\n");
-                    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK, "Model: Digit  ");
-                }
-            }
+        if (uart4_msg_queue_drop_count != last_uart4_drop_report) {
+            rt_kprintf("[UART4] line queue drop_count=%u\r\n",
+                       (unsigned int)uart4_msg_queue_drop_count);
+            last_uart4_drop_report = uart4_msg_queue_drop_count;
         }
 
         // --- 周期性发送模型切换指令直到确认 ---
@@ -1645,22 +1687,43 @@ static void openmv_map_thread_entry(void* parameter) {
  * @param status  中断状态
  * @param userData 用户数据（未使用）
  * @details
- *   - 接收字节并写入环形缓冲；
- *   - 遇到换行符 '\n' 视为一帧完成，置位 data4_ready；
- *   - 可在 data4_ready 分支中进行解析/滤波/状态更新（示例保留）；
+ *   - 接收字节并组装为单行消息；
+ *   - 遇到换行符 '\n' 时，将完整一行压入 UART4 环形消息队列；
+ *   - 工作线程逐行出队解析，避免连续多帧到达时互相覆盖。
  */
 void openmv_uart4_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t status, void *userData) {
   if (kStatus_LPUART_RxIdle == status) {
-    if (uart4_rx_index < UART4_RX_BUF_SIZE - 1) {
-      if (rx4_byte == '\n') {
-        uart4_rx_buf[uart4_rx_index] = '\0';
-        data4_ready = true;
-        uart4_rx_index = 0;
-      } else {
-        uart4_rx_buf[uart4_rx_index++] = rx4_byte;
+    if (rx4_byte == '\r') {
+      // 统一以 '\n' 作为行结束符，丢弃 CR。
+    } else if (rx4_byte == '\n') {
+      if (!uart4_rx_line_overflow && uart4_rx_line_len > 0u) {
+        if (uart4_msg_queue_count < UART4_RX_MSG_QUEUE_SIZE) {
+          strncpy(uart4_msg_queue[uart4_msg_queue_write_index],
+                  uart4_rx_line_buf,
+                  UART4_RX_BUF_SIZE - 1u);
+          uart4_msg_queue[uart4_msg_queue_write_index][UART4_RX_BUF_SIZE - 1u] = '\0';
+          uart4_msg_queue_write_index++;
+          if (uart4_msg_queue_write_index >= UART4_RX_MSG_QUEUE_SIZE) {
+            uart4_msg_queue_write_index = 0;
+          }
+          uart4_msg_queue_count++;
+        } else {
+          uart4_msg_queue_drop_count++;
+        }
+      } else if (uart4_rx_line_overflow) {
+        uart4_msg_queue_drop_count++;
       }
-    } else {
-      uart4_rx_index = 0;
+
+      uart4_rx_line_len = 0u;
+      uart4_rx_line_buf[0] = '\0';
+      uart4_rx_line_overflow = 0u;
+    } else if (!uart4_rx_line_overflow) {
+      if (uart4_rx_line_len < (UART4_RX_BUF_SIZE - 1u)) {
+        uart4_rx_line_buf[uart4_rx_line_len++] = (char)rx4_byte;
+        uart4_rx_line_buf[uart4_rx_line_len] = '\0';
+      } else {
+        uart4_rx_line_overflow = 1u;
+      }
     }
   }
   handle->rxDataSize = openart4_receivexfer.dataSize;

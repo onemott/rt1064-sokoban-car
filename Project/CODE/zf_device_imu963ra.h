@@ -2,6 +2,10 @@
 #define _zf_device_imu963ra_h
 #include "My_all_headfile.h" 
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 //====================================================Hardware SPI Configuration====================================================
 #define IMU963RA_SPI_SPEED                          (10 * 1000 * 1000)          
 #define IMU963RA_SPI                                (SPI_4        )             
@@ -176,4 +180,8 @@ extern float gyro_z_dps ;     // 物理单位：度/秒
 float imu_heading_default_get_deg(void);
 void imu_heading_default_set_deg(float heading_deg);
 void imu963ra_thread(void) ;
+
+#ifdef __cplusplus
+}
+#endif
 #endif

@@ -103,7 +103,7 @@ YELLOW_THRESHOLD     = (66, 88, -128, 127, 17, 127)  # Classic 黄色箱子
 LAB_CLASSIC_ROI_RATIO   = 0.7   # 画面中心检测区域占比
 LAB_CLASSIC_PIXELS_MIN  = 10000     # 最小像素数，避免图像类别中的相似颜色触发
 LAB_CLASSIC_AREA_MIN    = 10000     # 最小面积
-DEBUG_LAB_CLASSIC_VISUAL = True  # True=框出检测色块+打印判定，调试完改回 False
+DEBUG_LAB_CLASSIC_VISUAL = False  # True=框出检测色块+打印判定，调试完改回 False
 # ==================== LED ====================
 red   = LED(1)
 green = LED(2)
@@ -139,6 +139,9 @@ LABEL_TO_ID = {
     "grey_wolf": "J"
 }
 
+VALID_OBJECT_IDS = "ABCDEFGHIJN"
+VALID_DIGIT_IDS = "0123456789N"
+
 # 连续一致性校验、抓拍与串口交互状态
 history_labels = []
 history_len = RESULT_CACHE_HISTORY_LEN
@@ -163,6 +166,34 @@ def debug_log(*args):
     if not ENABLE_DEBUG_LOG:
         return
     print(*args)
+
+
+def encode_result_to_protocol_id(model_id, result_label):
+    """
+    将当前模型的识别标签收敛为统一协议 ID。
+    约束:
+      - 物体模型仅允许 A-J / N
+      - 数字模型仅允许 0-9 / N
+    """
+    out_id = 'N'
+
+    if model_id == 'A':
+        out_id = LABEL_TO_ID.get(result_label, 'N')
+        if out_id not in VALID_OBJECT_IDS:
+            debug_log("[PROTO] Invalid object id from label '{}': {}, fallback to N".format(
+                result_label, out_id))
+            out_id = 'N'
+    else:
+        if result_label and result_label.startswith('digit_'):
+            candidate = result_label.split('_')[-1]
+            if len(candidate) == 1 and candidate in VALID_DIGIT_IDS:
+                out_id = candidate
+            else:
+                debug_log("[PROTO] Invalid digit label '{}', fallback to N".format(result_label))
+        elif result_label not in (None, "Unknown"):
+            debug_log("[PROTO] Unexpected non-digit label '{}', fallback to N".format(result_label))
+
+    return out_id
 
 def calc_crc8(data_str):
     """计算字符串的 CRC8 校验值 (多项式 x^8 + x^2 + x + 1, 即 0x07)"""
@@ -734,14 +765,7 @@ while True:
 
         if result_to_send is not None:
             # 准备发送数据
-            if current_model_id == 'A':
-                out_id = LABEL_TO_ID.get(result_to_send, 'N')
-            else:
-                # 提取 digit_X 中的 X
-                if result_to_send.startswith('digit_'):
-                    out_id = result_to_send.split('_')[-1]
-                else:
-                    out_id = 'N'
+            out_id = encode_result_to_protocol_id(current_model_id, result_to_send)
 
             # 拼接并计算 CRC
             res_str = "RES:ID:{}".format(out_id)

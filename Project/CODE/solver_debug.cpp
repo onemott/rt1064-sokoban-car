@@ -411,16 +411,7 @@ static void dbg_solve_thread_entry(void* param)
 
     rt_kprintf("[SDBG] Solving map %d in dry_run mode ...\n", dbg_loaded_map);
 
-    // === Phase 0 模拟：观察阶段路径规划 ===
-#if ENABLE_SDBG_PHASE0_SIM
-    if (solver->game_mode == 1) {  // 仅 Semantic 模式
-        rt_kprintf("[SDBG] === Phase 0 Observation Simulation ===\n");
-        solver->simulate_phase0_observation();
-        rt_kprintf("[SDBG] === Phase 0 Complete ===\n");
-    }
-#endif
-
-    solver->prepare_dry_run_identification();
+    rt_kprintf("[SDBG] Reusing shared semantic observation planner in dry_run solve ...\n");
     solver->solve();
 
     solver->~SemanticSolver();

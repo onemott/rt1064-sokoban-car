@@ -689,7 +689,7 @@ void main(void)
         else if(rt_sem_trytake(key2_sem) == RT_EOK)
         {
 			static int i = 1;
-			if (i%2==0) { openmv_switch_to_object_model(); }
+			if (i%2==1) { openmv_switch_to_object_model(); }
 			else { openmv_switch_to_digit_model(); }
 			i++;
             buzzer_try_send(1);
