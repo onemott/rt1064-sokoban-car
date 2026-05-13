@@ -1114,9 +1114,8 @@ SemanticSolver::~SemanticSolver() {
 }
 
 void SemanticSolver::notify_id(char id) {
-    // 'S' = FIRST:OBSERVE 判定非 Classic，需进一步模型识别
-    // 'N' = Classic 负样本  /  A-J = 箱子ID  /  0-9 = 目的地ID
-    if ((id >= 'A' && id <= 'J') || (id >= '0' && id <= '9') || id == 'N' || id == 'S') {
+    // 'N' = Classic 负样本(background)  /  A-J = 箱子ID  /  0-9 = 目的地ID
+    if ((id >= 'A' && id <= 'J') || (id >= '0' && id <= '9') || id == 'N') {
         incoming_id = id;
         waiting_for_id = false;
         solver_log("Received ID: %c", id);
@@ -4891,88 +4890,55 @@ void SemanticSolver::solve() {
                 }
                 rt_kprintf("[DIAG-06] observation turn done\n");
 
-                // --- Step A: 首点观察 FIRST:OBSERVE（LAB 颜色检测，独立于模型）---
-                // 不需要预先切换模型，OpenART 的 FIRST:OBSERVE 用纯 LAB 阈值判断，不碰模型。
-                rt_kprintf("[DIAG-10] before openmv_request_first_observation\n");
+                // --- 首点观察：直接用 REQ:ID，模型结果区分 Classic/Semantic ---
+                rt_kprintf("[DIAG-10] before switch+req for first observation\n");
+
+                openmv_switch_to_object_model();
+                uint32_t switch_start = rt_tick_get();
+                while (!switch_model_confirmed) {
+                    rt_thread_mdelay(50);
+                    if (rt_tick_get() - switch_start > 3000) {
+                        solver_log("Model Switch Timeout in phase0!");
+                        break;
+                    }
+                }
+
+                solver_log("Waiting REQ:ID for first observation...");
                 waiting_for_id = true;
                 incoming_id = 0;
-                openmv_request_first_observation(0);  // always box
+                openmv_request_identification();
 
-                solver_log("Waiting FIRST:OBSERVE...");
                 uint32_t req_start = rt_tick_get();
                 bool timeout = false;
                 while(waiting_for_id) {
                      rt_thread_mdelay(100);
                      if (rt_tick_get() - req_start > 10000) {
                          timeout = true;
-                         openmv_cancel_first_observation();
+                         openmv_cancel_identification_request();
                          break;
                      }
                 }
-                rt_kprintf("[DIAG-11] FIRST:OBSERVE done, timeout=%d incoming_id=%c(%d) elapsed_ms=%d\n",
+                rt_kprintf("[DIAG-11] REQ:ID done, timeout=%d incoming_id=%c(%d) elapsed_ms=%d\n",
                            timeout ? 1 : 0,
                            (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
                            (int)incoming_id, (int)(rt_tick_get() - req_start));
 
                 if (timeout) {
-                    solver_log("FIRST:OBSERVE Timeout! Defaulting to Semantic.");
+                    solver_log("REQ:ID Timeout! Defaulting to Semantic.");
                     game_mode = 1;
+                } else if (incoming_id >= 'A' && incoming_id <= 'J') {
+                    solver_log("REQ:ID -> '%c'. Mode = Semantic", incoming_id);
+                    game_mode = 1;
+                    boxes[target_idx].real_id = incoming_id;
+                    boxes[target_idx].verified = true;
+                    boxes[target_idx].show_id = true;
                 } else if (incoming_id == 'N') {
-                    // 双重确认：模型验证无角色 + 黄色 → Classic 模式
-                    solver_log("FIRST:OBSERVE -> 'N' (Classic)");
+                    solver_log("REQ:ID -> 'N' (background). Mode = Classic");
                     game_mode = 0;
                     boxes[target_idx].verified = true;
                     boxes[target_idx].show_id = false;
-                } else if (incoming_id == 'S') {
-                    // 非 Classic → 需模型识别（OpenART 已预加载物体模型）
-                    solver_log("FIRST:OBSERVE -> 'S', need model ID...");
-                    rt_kprintf("[DIAG-11b] FIRST:OBSERVE returned S, switching to object model for REQ:ID\n");
-
-                    // --- Step B: 模型识别（OpenART 可能已预加载，SWITCH 作兜底确认）---
-                    waiting_for_id = true;
-                    incoming_id = 0;
-                    openmv_switch_to_object_model();
-                    uint32_t switch_start2 = rt_tick_get();
-                    while (!switch_model_confirmed) {
-                        rt_thread_mdelay(50);
-                        if (rt_tick_get() - switch_start2 > 3000) {
-                            solver_log("Model Switch Timeout after FIRST:OBSERVE!");
-                            openmv_cancel_identification_request();
-                            break;
-                        }
-                    }
-
-                    solver_log("Waiting REQ:ID after FIRST:OBSERVE...");
-                    uint32_t req_start2 = rt_tick_get();
-                    bool timeout2 = false;
-                    while(waiting_for_id) {
-                         rt_thread_mdelay(100);
-                         if (rt_tick_get() - req_start2 > 10000) {
-                             timeout2 = true;
-                             openmv_cancel_identification_request();
-                             break;
-                         }
-                    }
-                    rt_kprintf("[DIAG-11c] REQ:ID done, timeout=%d incoming_id=%c(%d)\n",
-                               timeout2 ? 1 : 0,
-                               (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
-                               (int)incoming_id);
-
-                    if (timeout2) {
-                        solver_log("REQ:ID Timeout! Defaulting to Semantic.");
-                        game_mode = 1;
-                    } else if (incoming_id >= 'A' && incoming_id <= 'J') {
-                        solver_log("REQ:ID -> '%c'. Mode = Semantic", incoming_id);
-                        game_mode = 1;
-                        boxes[target_idx].real_id = incoming_id;
-                        boxes[target_idx].verified = true;
-                        boxes[target_idx].show_id = true;
-                    } else {
-                        solver_log("Unknown REQ:ID '%c'. Defaulting to Semantic.", incoming_id);
-                        game_mode = 1;
-                    }
                 } else {
-                    solver_log("Unknown FIRST:OBSERVE '%c'. Defaulting to Semantic.", incoming_id);
+                    solver_log("Unknown REQ:ID '%c'. Defaulting to Semantic.", incoming_id);
                     game_mode = 1;
                 }
                 if (game_mode != 0) buzzer_try_send(1);

@@ -679,19 +679,10 @@ void main(void)
 
         if(rt_sem_trytake(key1_sem) == RT_EOK)
         {
-            // 调试：发送 FIRST:OBSERVE:BOX 测试 LAB Classic 检测
-			static int j = 1;
-			if (j==1) { 
-            openmv_request_first_observation(0);
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "FIRST:OBSERVE");
-            buzzer_try_send(1);}
-			else
-			{
+            // 调试：发送 REQ:ID 触发识别
 			openmv_request_identification();
 			ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "request_ID");
 			buzzer_try_send(1);
-			}
-			j++;
 			
 //			display_overlay_toggle_mode();
         }

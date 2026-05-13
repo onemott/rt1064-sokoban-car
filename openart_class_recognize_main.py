@@ -96,15 +96,13 @@ FAIL_FRAME_QUALITY = 99
 FAIL_FRAME_LAST_NUM_FILE = "/sd/last_shoot_num.txt"
 FAIL_FRAME_TRIGGER_STREAK = 3       # 连续多少帧同类失败后才触发一次抓拍
 
-# ----- LAB 黄色箱子检测（Box-only 双重确认第一步）-----
-# 仅检测画面中心黄色色块，用于快速排除非 Classic 场景。
-# 有黄色时需模型验证（区分 Classic 黄箱 vs 皮卡丘等黄色角色）。
-USE_LAB_CLASSIC_DETECTION = True         # True=LAB辅助检测, False=纯模型
+# ----- LAB 黄色箱子检测（已废弃，首点观察改为模型直接判定）-----
+USE_LAB_CLASSIC_DETECTION = False         # True=LAB辅助检测, False=纯模型
 # find_blobs 阈值格式：(L_min,L_max,A_min,A_max,B_min,B_max)  L:0-100 A/B:-128~127
 YELLOW_THRESHOLD     = (66, 88, -128, 127, 17, 127)  # Classic 黄色箱子
 LAB_CLASSIC_ROI_RATIO   = 0.7   # 画面中心检测区域占比
-LAB_CLASSIC_PIXELS_MIN  = 12000     # 最小像素数，避免图像类别中的相似颜色触发
-LAB_CLASSIC_AREA_MIN    = 12000     # 最小面积
+LAB_CLASSIC_PIXELS_MIN  = 10000     # 最小像素数，避免图像类别中的相似颜色触发
+LAB_CLASSIC_AREA_MIN    = 10000     # 最小面积
 DEBUG_LAB_CLASSIC_VISUAL = True  # True=框出检测色块+打印判定，调试完改回 False
 # ==================== LED ====================
 red   = LED(1)
@@ -157,10 +155,7 @@ uart_rx_buffer = ""
 fail_capture_last_reason = None
 fail_capture_streak = 0
 fail_capture_armed = True
-pending_first_observe = False  # FIRST:OBSERVE 首点观察标志
-first_observe_preloaded = False  # 首点观察已预加载模型，下次 REQ:ID 直接用缓存
-first_observe_verifying = False  # 双重确认：模型验证黄色歧义中
-first_observe_verify_frames = 0  # 验证已用帧数
+
 
 # ==================== 工具函数 ====================
 
@@ -351,19 +346,11 @@ def normalize_uart_command(raw_cmd):
         return "REQ:ID"
     if cmd == "ACK:ID" or cmd == "ACKID":
         return "ACK:ID"
-    if cmd in ["FIRST:OBSERVE", "FIRSTOBSERVE"]:
-        return "FIRST:OBSERVE"
-    if cmd in ["FIRST:OBSERVE:BOX", "FIRSTOBSERVE:BOX", "FIRST:OBSERVEBOX"]:
-        return "FIRST:OBSERVE:BOX"
-    if cmd in ["FIRST:OBSERVE:TARGET", "FIRSTOBSERVE:TARGET", "FIRST:OBSERVETARGET"]:
-        return "FIRST:OBSERVE:TARGET"
-
     return cmd
 
 def process_uart_command(cmd):
     global need_to_send_result, wait_for_ack
     global pending_request_generation, pending_request_is_fresh
-    global pending_first_observe, first_observe_preloaded
 
     if cmd in ["SWITCH:OBJECT", "SWITCH:DIGIT"]:
         # SWITCH 收到即执行，MCU 端 150ms 重发负责兜底丢包
@@ -397,28 +384,11 @@ def process_uart_command(cmd):
         if wait_for_ack:
             debug_log("[CMD] REQ:ID ignored, waiting for ACK")
             return
-        if pending_first_observe:
-            debug_log("[CMD] REQ:ID deferred, FIRST:OBSERVE in progress")
-            return
-        if first_observe_preloaded and cached_result is not None and cached_result_generation == result_generation:
-            # 首点观察预加载的缓存可用 → 不重置，直接触发发送
-            debug_log("[CMD] REQ:ID with preloaded cache, sending immediately")
-            need_to_send_result = True
-            pending_request_generation = result_generation
-            first_observe_preloaded = False
-        else:
-            start_fresh_identification_request()
+        start_fresh_identification_request()
 
     elif cmd == "ACK:ID":
         debug_log("[CMD] Received ACK, resuming wait.")
         reset_recognition_state()
-
-    elif cmd in ("FIRST:OBSERVE", "FIRST:OBSERVE:BOX", "FIRST:OBSERVE:TARGET"):
-        if pending_first_observe:
-            debug_log("[CMD] First-point observation already pending, ignoring retransmit.")
-        else:
-            debug_log("[CMD] First-point observation requested (box)")
-            pending_first_observe = True
 
     elif cmd == "QUERY:STATUS":
         model_name = "Object(A)" if current_model_id == 'A' else "Digit(B)"
@@ -428,14 +398,14 @@ def process_uart_command(cmd):
         uart.write(status_line)
 
     else:
-        debug_log("[CMD] Unknown: '{}' (Valid: SWITCH:OBJECT | SWITCH:DIGIT | REQ:ID | ACK:ID | QUERY:STATUS | FIRST:OBSERVE[:BOX|:TARGET])".format(cmd))
+        debug_log("[CMD] Unknown: '{}' (Valid: SWITCH:OBJECT | SWITCH:DIGIT | REQ:ID | ACK:ID | QUERY:STATUS)".format(cmd))
         uart.write("ERROR:Unknown '{}'\r\n".format(cmd))
 
 def reset_recognition_state(preserve_pending_request=False, begin_new_generation=False):
     """重置识别和通信状态，用于模型切换或收到 ACK 后重新开始"""
     global history_labels, cached_result, cached_result_generation
     global wait_for_ack, need_to_send_result, result_generation, pending_request_generation
-    global pending_request_is_fresh, first_observe_preloaded
+    global pending_request_is_fresh
 
     if begin_new_generation:
         result_generation += 1
@@ -444,7 +414,6 @@ def reset_recognition_state(preserve_pending_request=False, begin_new_generation
     cached_result = None
     cached_result_generation = -1
     wait_for_ack = False
-    first_observe_preloaded = False
     if preserve_pending_request and need_to_send_result:
         pending_request_generation = result_generation
     else:
@@ -580,7 +549,7 @@ def handle_uart_command():
 
         if "\r" not in uart_rx_buffer and "\n" not in uart_rx_buffer:
             cmd = normalize_uart_command(uart_rx_buffer)
-            if cmd in ["SWITCH:OBJECT", "SWITCH:DIGIT", "REQ:ID", "ACK:ID", "QUERY:STATUS", "FIRST:OBSERVE", "FIRST:OBSERVE:BOX", "FIRST:OBSERVE:TARGET"]:
+            if cmd in ["SWITCH:OBJECT", "SWITCH:DIGIT", "REQ:ID", "ACK:ID", "QUERY:STATUS"]:
                 uart_rx_buffer = ""
                 process_uart_command(cmd)
             return
@@ -699,71 +668,6 @@ while True:
     if not DEBUG_LEDS_OFF:
         blue.toggle()   # 蓝灯闪烁：表示正在采集帧
 
-    # ---- 0. 首点观察（FIRST:OBSERVE）—— 双重确认：LAB + 模型验证 ----
-    if pending_first_observe:
-        has_yellow = check_classic_via_lab(img, verbose=True)
-
-        if not has_yellow:
-            # 快速路径：无黄色 -> 一定不是 Classic
-            # 模型 A 加载是可选优化，不影响 "Semantic" 判定结论
-            pending_first_observe = False
-            first_observe_verifying = False
-            model_ok = True
-            if current_model_id != 'A' or net is None:
-                model_ok = load_model('A')
-                if model_ok:
-                    reset_recognition_state(preserve_pending_request=False, begin_new_generation=True)
-            if model_ok:
-                first_observe_preloaded = True
-            else:
-                debug_log("[Observe] WARNING: Model A load failed, S result sent but model unavailable")
-            send_str = "RES:ID:S:{:02X}\r\n".format(calc_crc8("RES:ID:S"))
-            # 接入状态机：阻止链 C 并发回包 + 阻塞后续 REQ:ID 直到 ACK
-            need_to_send_result = False
-            wait_for_ack = True
-            pending_request_generation = None
-            pending_request_is_fresh = False
-            uart.write(send_str)
-            debug_log("[TX] " + send_str.strip())
-            debug_log("[Observe] No yellow -> Semantic (S)")
-            continue
-
-        # 有黄色 -> 歧义（Classic 黄箱 or 皮卡丘等角色），必须加载模型验证
-        if not first_observe_verifying:
-            debug_log("[Observe] Yellow detected, loading model for verification...")
-            if current_model_id != 'A' or net is None:
-                if not load_model('A'):
-                    debug_log("[Observe] ERROR: Model A load failed, aborting observation")
-                    pending_first_observe = False
-                    first_observe_verifying = False
-                    continue
-            reset_recognition_state(preserve_pending_request=False, begin_new_generation=True)
-            first_observe_preloaded = True
-            first_observe_verifying = True
-            first_observe_verify_frames = 0
-
-        # 进入验证模式，让本轮继续走正常推理流程
-        first_observe_verify_frames += 1
-
-        # 超时保护：15 帧后仍无角色识别 -> 确认为 Classic
-        if first_observe_verify_frames > 15:
-            send_str = "RES:ID:N:{:02X}\r\n".format(calc_crc8("RES:ID:N"))
-            # 接入状态机：阻止链 C 并发回包 + 阻塞后续 REQ:ID 直到 ACK
-            need_to_send_result = False
-            wait_for_ack = True
-            pending_request_generation = None
-            pending_request_is_fresh = False
-            uart.write(send_str)
-            debug_log("[TX] " + send_str.strip())
-            debug_log("[Observe] Yellow + model timeout -> Classic (N)")
-            pending_first_observe = False
-            first_observe_verifying = False
-            continue
-
-    # ---- 0b. LAB 可视化调试：每帧实时画框，不依赖 FIRST:OBSERVE ----
-    if DEBUG_LAB_CLASSIC_VISUAL:
-        check_classic_via_lab(img, verbose=False)
-
     fail_reason = None
 
     # ---- 1. 串口指令检测（非阻塞）----
@@ -795,22 +699,6 @@ while True:
                         cached_result = history_labels[0]
                         cached_result_generation = result_generation
                         debug_log("[Match] Valid result cached: {}".format(cached_result))
-
-                        # 双重确认：FIRST:OBSERVE 模型验证命中角色 -> 确认为 Semantic
-                        if first_observe_verifying and pending_first_observe:
-                            out_id = LABEL_TO_ID.get(cached_result, None)
-                            if out_id and out_id != 'N':
-                                debug_log("[Observe] Yellow + model='%s' -> Semantic (S)" % cached_result)
-                                send_str = "RES:ID:S:{:02X}\r\n".format(calc_crc8("RES:ID:S"))
-                                # 接入状态机：阻止链 C 并发回包 + 阻塞后续 REQ:ID 直到 ACK
-                                need_to_send_result = False
-                                wait_for_ack = True
-                                pending_request_generation = None
-                                pending_request_is_fresh = False
-                                uart.write(send_str)
-                                debug_log("[TX] " + send_str.strip())
-                                pending_first_observe = False
-                                first_observe_verifying = False
                 else:
                     # 如果识别失败或者Unknown，可以考虑清空历史，或者保留，这取决于是否允许中间穿插杂帧。
                     # 为了严格一致性，遇到不符合条件的帧时清空历史
