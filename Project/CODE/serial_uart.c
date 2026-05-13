@@ -156,9 +156,9 @@ static void uart4_send_cmd(const char *cmd);
 
 volatile uint8_t switch_model_target = 0; // 0: 空闲, 1: 切换物体, 2: 切换数字
 volatile uint8_t switch_model_confirmed = 0; // 是否已收到 OpenART 的生效确认
-uint32_t last_switch_send_time = 0; // 上次发送指令的时间
+volatile uint32_t last_switch_send_time = 0; // 上次发送 SWITCH 指令的时间（omvpath 清零，omvmap 读写）
 static volatile uint8_t req_id_target = 0;          // 是否处于请求识别结果状态
-static uint32_t last_req_send_time = 0;             // 上次发送 REQ:ID 的时间
+static volatile uint32_t last_req_send_time = 0;    // 上次发送 REQ:ID 的时间
 static volatile uint8_t req_id_after_switch = 0;    // 模型切换确认后是否自动发起一次识别请求
 
 /**
@@ -342,7 +342,7 @@ static volatile bool openmv_car_ready = false;
 static char openmv_car_buf[64];
 
 volatile uint8_t req_map_target = 0;          // 是否处于请求地图结果状态
-uint32_t last_req_map_send_time = 0;             // 上次发送 REQ:MAP 的时间
+volatile uint32_t last_req_map_send_time = 0;   // 上次发送 REQ:MAP 的时间
 
 /**
  * @brief 发送请求获取地图结果
