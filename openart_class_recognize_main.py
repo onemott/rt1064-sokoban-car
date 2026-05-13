@@ -548,10 +548,6 @@ def handle_uart_command():
             uart_rx_buffer = uart_rx_buffer[-UART_RX_BUFFER_MAX:]
 
         if "\r" not in uart_rx_buffer and "\n" not in uart_rx_buffer:
-            cmd = normalize_uart_command(uart_rx_buffer)
-            if cmd in ["SWITCH:OBJECT", "SWITCH:DIGIT", "REQ:ID", "ACK:ID", "QUERY:STATUS"]:
-                uart_rx_buffer = ""
-                process_uart_command(cmd)
             return
 
         uart_rx_buffer = uart_rx_buffer.replace("\r", "\n")
@@ -652,9 +648,10 @@ debug_log("#" * 50)
 if ENABLE_FAIL_FRAME_SAVE:
     save_img_num = get_last_shoot_num()
 
-# 按需加载：上电不加载模型，等待 MCU 发 SWITCH 指令后才加载
-debug_log("[Init] Model not loaded, waiting for SWITCH command.")
-# load_model('A')  # disabled: lazy-load on SWITCH
+# 上电预启动物体模型，车端首次 SWITCH:OBJECT / REQ:ID 无需等待加载
+debug_log("[Init] Preloading object model A...")
+load_model('A')
+debug_log("[Init] Model A ready.")
 
 
 # ==================== 主循环 ====================
