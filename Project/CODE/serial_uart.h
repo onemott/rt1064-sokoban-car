@@ -35,8 +35,6 @@ void serial_uart_init(void);
 // 协议格式：
 //   SWITCH:OBJECT\r\n  → 切换到物体识别模型
 //   SWITCH:DIGIT\r\n   → 切换到数字识别模型
-//   QUERY:STATUS\r\n  → 查询当前模型状态
-
 /**
  * @brief 发送切换到物体识别模型的指令
  */
@@ -46,11 +44,6 @@ void openmv_switch_to_object_model(void);
  * @brief 发送切换到数字识别模型的指令
  */
 void openmv_switch_to_digit_model(void);
-
-/**
- * @brief 发送查询当前模型状态的指令
- */
-void openmv_query_model_status(void);
 
 /**
  * @brief 请求重新识别后的新鲜结果

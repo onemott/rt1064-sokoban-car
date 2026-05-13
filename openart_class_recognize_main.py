@@ -17,7 +17,7 @@
 #   SWITCH:DIGIT  → 切换到数字识别模型（Digit）
 #   REQ:ID        → 请求当前识别结果
 #   ACK:ID        → 确认收到结果，让 OpenART 重新进入等待/识别状态
-#   QUERY:STATUS  → 查询当前状态（Status）
+
 #
 #   注：SWITCH 收到即执行，由 MCU 端 150ms 周期重发兜底丢包；
 #       确认后回传 2 次 SW_OK:OBJECT 或 SW_OK:DIGIT
@@ -338,8 +338,6 @@ def normalize_uart_command(raw_cmd):
         return "SWITCH:OBJECT"
     if cmd in ["SWITCH:DIGIT", "SWITCHDIGIT", "DIGIT"]:
         return "SWITCH:DIGIT"
-    if cmd in ["QUERY:STATUS", "QUERYSTATUS", "STATUS"]:
-        return "QUERY:STATUS"
     if cmd == "REQ:ID" or cmd == "REQID":
         return "REQ:ID"
     if cmd in ["REQ:FRESH", "REQFRESH", "REQ:ID:FRESH", "REQIDFRESH"]:
@@ -390,15 +388,8 @@ def process_uart_command(cmd):
         debug_log("[CMD] Received ACK, resuming wait.")
         reset_recognition_state()
 
-    elif cmd == "QUERY:STATUS":
-        model_name = "Object(A)" if current_model_id == 'A' else "Digit(B)"
-        status_line = "STATUS:Model={} Labels={} Thresh={:.2f}\r\n".format(
-            model_name, len(current_labels), current_thresh)
-        debug_log("[Status]", status_line.strip())
-        uart.write(status_line)
-
     else:
-        debug_log("[CMD] Unknown: '{}' (Valid: SWITCH:OBJECT | SWITCH:DIGIT | REQ:ID | ACK:ID | QUERY:STATUS)".format(cmd))
+        debug_log("[CMD] Unknown: '{}' (Valid: SWITCH:OBJECT | SWITCH:DIGIT | REQ:ID | ACK:ID)".format(cmd))
         uart.write("ERROR:Unknown '{}'\r\n".format(cmd))
 
 def reset_recognition_state(preserve_pending_request=False, begin_new_generation=False):
@@ -529,7 +520,6 @@ def handle_uart_command():
       SWITCH:DIGIT   → 切换到数字识别模型（0~9）
       REQ:ID         → 清空当前缓存并等待重新识别结果
       ACK:ID         → 确认收到结果
-      QUERY:STATUS   → 查询当前模型状态
     """
     global uart_rx_buffer
 
@@ -558,7 +548,7 @@ def handle_uart_command():
             cmd = normalize_uart_command(raw_cmd)
             if cmd is None:
                 continue
-            if cmd not in ["SWITCH:OBJECT", "SWITCH:DIGIT", "REQ:ID", "ACK:ID", "QUERY:STATUS"]:
+            if cmd not in ["SWITCH:OBJECT", "SWITCH:DIGIT", "REQ:ID", "ACK:ID"]:
                 debug_log("[CMD RAW]", repr(raw_cmd))
             process_uart_command(cmd)
 
@@ -640,7 +630,7 @@ sensor.skip_frames(time=2000)
 # ==================== 启动 & 加载默认模型 ====================
 debug_log("#" * 50)
 debug_log("#  Dual-Model Inference System Started")
-debug_log("#  Commands: SWITCH:OBJECT | SWITCH:DIGIT | REQ:ID | ACK:ID | QUERY:STATUS")
+debug_log("#  Commands: SWITCH:OBJECT | SWITCH:DIGIT | REQ:ID | ACK:ID")
 debug_log("#  Result Cache: {}".format("ON" if ENABLE_RESULT_CACHE else "OFF"))
 print("[配置] Fail Frame Save: {}".format("ON" if ENABLE_FAIL_FRAME_SAVE else "OFF"))
 debug_log("#" * 50)

@@ -147,7 +147,6 @@ static void openmv_abs_diag_show(uint8_t reason)
 // 协议格式：
 //   SWITCH:OBJECT\r\n  → 切换到物体识别模型（卡通角色）
 //   SWITCH:DIGIT\r\n   → 切换到数字识别模型（0~9）
-//   QUERY:STATUS\r\n  → 查询当前模型状态
 // 波特率：115200, 8N1
 // 发送串口：USART_4 (TX=C16, RX=C17)
 
@@ -190,14 +189,6 @@ void openmv_switch_to_digit_model(void) {
     switch_model_target = 2;
     switch_model_confirmed = 0;
     last_switch_send_time = 0;
-}
-
-/**
- * @brief 发送查询当前模型状态的指令
- * @note  发送 QUERY:STATUS\r\n
- */
-void openmv_query_model_status(void) {
-    uart4_send_cmd("QUERY:STATUS");
 }
 
 /**
