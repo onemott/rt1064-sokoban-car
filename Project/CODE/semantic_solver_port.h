@@ -461,7 +461,10 @@ private:
     bool execute_observation_turn(point target_pos, const char* pause_reason);
     
     // Pure Pursuit & Smoothing
-    SimpleVector<PathPoint> generate_smoothed_path(const SimpleVector<point>& grid_path);
+    SimpleVector<PathPoint> generate_smoothed_path(const SimpleVector<point>& grid_path,
+                                                   int offset_waypoint_index = -1,
+                                                   float offset_x = 0.0f,
+                                                   float offset_y = 0.0f);
     bool execute_pure_pursuit_plan(const SimpleVector<Action>& raw_plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
     
     // Mobility Analysis

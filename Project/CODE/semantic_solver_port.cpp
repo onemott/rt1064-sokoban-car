@@ -174,6 +174,284 @@ static void set_move_failure_status(char *status_buf, size_t status_buf_size, Mo
 }
 
 typedef enum {
+    PUSH_REPOSITION_PATH_NONE = 0,
+    PUSH_REPOSITION_PATH_ALREADY_AT_PUSH_POS,
+    PUSH_REPOSITION_PATH_NO_MOVE_PATH,
+    PUSH_REPOSITION_PATH_SAME_AXIS_DIRECT,
+    PUSH_REPOSITION_PATH_NO_LATERAL_REPOSITION,
+    PUSH_REPOSITION_PATH_LATERAL_DETOUR
+} PushRepositionPathKind;
+
+typedef struct {
+    PushRepositionPathKind kind;
+    int move_begin_index;
+    int move_end_index;
+    int compensation_move_index;
+    point player_before_move;
+    point player_before_push;
+    point box_pos;
+    point push_pos;
+    point compensation_move_target;
+    point compensation_move_dir;
+} PushRepositionPathAnalysis;
+
+static int point_manhattan_len(point p)
+{
+    int ax = (p.x >= 0) ? p.x : -p.x;
+    int ay = (p.y >= 0) ? p.y : -p.y;
+    return ax + ay;
+}
+
+static point normalize_axis_step(point from, point to)
+{
+    int dx = (int)to.x - (int)from.x;
+    int dy = (int)to.y - (int)from.y;
+    if (dx > 0) return point(1, 0);
+    if (dx < 0) return point(-1, 0);
+    if (dy > 0) return point(0, 1);
+    if (dy < 0) return point(0, -1);
+    return point(0, 0);
+}
+
+static point player_position_before_action(const SimpleVector<Action>& plan, point initial_player, int action_index)
+{
+    point player_pos = initial_player;
+    for (int i = 0; i < action_index && i < plan.size; ++i) {
+        if (plan[i].type == ActionType::MOVE) {
+            player_pos = plan[i].pos;
+        } else if (plan[i].type == ActionType::PUSH || plan[i].type == ActionType::EXPLODE) {
+            player_pos = plan[i].player_to;
+        }
+    }
+    return player_pos;
+}
+
+static point move_step_dir(const SimpleVector<Action>& plan, int move_begin_index, int move_index, point player_before_move)
+{
+    if (move_index < move_begin_index || move_index < 0 || move_index >= plan.size) {
+        return point(0, 0);
+    }
+    point prev_pos = (move_index == move_begin_index) ? player_before_move : plan[move_index - 1].pos;
+    return normalize_axis_step(prev_pos, plan[move_index].pos);
+}
+
+static bool classify_box_side(point box_pos, point sample_pos, point* side_dir)
+{
+    if (side_dir == RT_NULL) {
+        return false;
+    }
+    if (sample_pos.x == box_pos.x && sample_pos.y != box_pos.y) {
+        *side_dir = point(0, (sample_pos.y > box_pos.y) ? 1 : -1);
+        return true;
+    }
+    if (sample_pos.y == box_pos.y && sample_pos.x != box_pos.x) {
+        *side_dir = point((sample_pos.x > box_pos.x) ? 1 : -1, 0);
+        return true;
+    }
+    *side_dir = point(0, 0);
+    return false;
+}
+
+static const char* push_reposition_path_kind_name(PushRepositionPathKind kind)
+{
+    switch (kind) {
+    case PUSH_REPOSITION_PATH_ALREADY_AT_PUSH_POS: return "already_at_push_pos";
+    case PUSH_REPOSITION_PATH_NO_MOVE_PATH: return "no_move_path";
+    case PUSH_REPOSITION_PATH_SAME_AXIS_DIRECT: return "same_axis_direct";
+    case PUSH_REPOSITION_PATH_NO_LATERAL_REPOSITION: return "no_lateral_reposition";
+    case PUSH_REPOSITION_PATH_LATERAL_DETOUR: return "lateral_detour";
+    case PUSH_REPOSITION_PATH_NONE:
+    default:
+        return "none";
+    }
+}
+
+static PushRepositionPathAnalysis analyze_push_reposition_path(
+    const SimpleVector<Action>& plan, point initial_player, int push_index)
+{
+    PushRepositionPathAnalysis analysis = {};
+    analysis.kind = PUSH_REPOSITION_PATH_NONE;
+    analysis.move_begin_index = -1;
+    analysis.move_end_index = -1;
+    analysis.compensation_move_index = -1;
+    analysis.player_before_move = initial_player;
+    analysis.player_before_push = initial_player;
+    analysis.box_pos = point(-1, -1);
+    analysis.push_pos = point(-1, -1);
+    analysis.compensation_move_target = point(-1, -1);
+    analysis.compensation_move_dir = point(0, 0);
+
+    if (push_index < 0 || push_index >= plan.size) {
+        return analysis;
+    }
+
+    const Action& push_action = plan[push_index];
+    if (push_action.type != ActionType::PUSH) {
+        return analysis;
+    }
+
+    const point box_pos = push_action.player_to;
+    const point push_dir = normalize_axis_step(box_pos, push_action.pos);
+    if (point_manhattan_len(push_dir) != 1) {
+        analysis.kind = PUSH_REPOSITION_PATH_NO_MOVE_PATH;
+        return analysis;
+    }
+
+    const point push_pos((int8_t)(box_pos.x - push_dir.x), (int8_t)(box_pos.y - push_dir.y));
+    int move_begin_index = push_index;
+    while (move_begin_index > 0 && plan[move_begin_index - 1].type == ActionType::MOVE) {
+        --move_begin_index;
+    }
+
+    point player_before_move = player_position_before_action(plan, initial_player, move_begin_index);
+    point player_before_push = player_position_before_action(plan, initial_player, push_index);
+
+    analysis.move_begin_index = move_begin_index;
+    analysis.move_end_index = push_index - 1;
+    analysis.player_before_move = player_before_move;
+    analysis.player_before_push = player_before_push;
+    analysis.box_pos = box_pos;
+    analysis.push_pos = push_pos;
+
+    if (player_before_push != push_pos) {
+        analysis.kind = PUSH_REPOSITION_PATH_NO_MOVE_PATH;
+        return analysis;
+    }
+
+    if (move_begin_index == push_index) {
+        analysis.kind = PUSH_REPOSITION_PATH_ALREADY_AT_PUSH_POS;
+        return analysis;
+    }
+
+    int final_move_index = push_index - 1;
+    point final_dir = move_step_dir(plan, move_begin_index, final_move_index, player_before_move);
+    if (point_manhattan_len(final_dir) != 1) {
+        analysis.kind = PUSH_REPOSITION_PATH_NO_LATERAL_REPOSITION;
+        return analysis;
+    }
+
+    int final_segment_start = final_move_index;
+    while (final_segment_start > move_begin_index &&
+           move_step_dir(plan, move_begin_index, final_segment_start - 1, player_before_move) == final_dir) {
+        --final_segment_start;
+    }
+
+    point start_side(0, 0);
+    point push_side(0, 0);
+    bool has_start_side = classify_box_side(box_pos, player_before_move, &start_side);
+    bool has_push_side = classify_box_side(box_pos, push_pos, &push_side);
+    if (!has_start_side || !has_push_side) {
+        analysis.kind = PUSH_REPOSITION_PATH_NO_LATERAL_REPOSITION;
+        return analysis;
+    }
+
+    if (final_segment_start <= move_begin_index) {
+        analysis.kind = (start_side == push_side)
+                        ? PUSH_REPOSITION_PATH_SAME_AXIS_DIRECT
+                        : PUSH_REPOSITION_PATH_NO_LATERAL_REPOSITION;
+        return analysis;
+    }
+
+    if (start_side == push_side) {
+        analysis.kind = PUSH_REPOSITION_PATH_NO_LATERAL_REPOSITION;
+        return analysis;
+    }
+
+    analysis.kind = PUSH_REPOSITION_PATH_LATERAL_DETOUR;
+    analysis.compensation_move_index = final_segment_start - 1;
+    analysis.compensation_move_target = plan[analysis.compensation_move_index].pos;
+    analysis.compensation_move_dir = move_step_dir(plan,
+                                                   move_begin_index,
+                                                   analysis.compensation_move_index,
+                                                   player_before_move);
+    return analysis;
+}
+
+static bool push_action_reaches_target(const Action& action, const TargetEntry* targets, int target_count)
+{
+    if (action.type != ActionType::PUSH) {
+        return false;
+    }
+    for (int t = 0; t < target_count; ++t) {
+        if (targets[t].pos == action.pos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool get_push_target_approach_margin_offset(const Action& action,
+                                                   const TargetEntry* targets,
+                                                   int target_count,
+                                                   float* row_offset_grid,
+                                                   float* col_offset_grid)
+{
+    if (row_offset_grid == RT_NULL || col_offset_grid == RT_NULL) {
+        return false;
+    }
+    *row_offset_grid = 0.0f;
+    *col_offset_grid = 0.0f;
+    if (PUSH_TO_TARGET_APPROACH_MARGIN_GRID == 0.0f ||
+        !push_action_reaches_target(action, targets, target_count)) {
+        return false;
+    }
+
+    point push_dir = normalize_axis_step(action.player_to, action.pos);
+    if (point_manhattan_len(push_dir) != 1) {
+        return false;
+    }
+
+    point approach_dir((int8_t)(-push_dir.x), (int8_t)(-push_dir.y));
+    *row_offset_grid = (float)approach_dir.x * PUSH_TO_TARGET_APPROACH_MARGIN_GRID;
+    *col_offset_grid = (float)approach_dir.y * PUSH_TO_TARGET_APPROACH_MARGIN_GRID;
+    return true;
+}
+
+static bool get_move_reposition_margin_offset(const SimpleVector<Action>& plan,
+                                              point initial_player,
+                                              int move_index,
+                                              float* row_offset_grid,
+                                              float* col_offset_grid,
+                                              PushRepositionPathAnalysis* out_analysis)
+{
+    if (row_offset_grid == RT_NULL || col_offset_grid == RT_NULL) {
+        return false;
+    }
+    *row_offset_grid = 0.0f;
+    *col_offset_grid = 0.0f;
+    if (out_analysis != RT_NULL) {
+        *out_analysis = PushRepositionPathAnalysis();
+    }
+    if (PUSH_REPOSITION_COLLISION_MARGIN_GRID <= 0.0f ||
+        move_index < 0 || move_index >= plan.size ||
+        plan[move_index].type != ActionType::MOVE) {
+        return false;
+    }
+
+    int push_index = move_index + 1;
+    while (push_index < plan.size && plan[push_index].type == ActionType::MOVE) {
+        ++push_index;
+    }
+    if (push_index >= plan.size || plan[push_index].type != ActionType::PUSH) {
+        return false;
+    }
+
+    PushRepositionPathAnalysis analysis = analyze_push_reposition_path(plan, initial_player, push_index);
+    if (out_analysis != RT_NULL) {
+        *out_analysis = analysis;
+    }
+    if (analysis.kind != PUSH_REPOSITION_PATH_LATERAL_DETOUR ||
+        analysis.compensation_move_index != move_index ||
+        point_manhattan_len(analysis.compensation_move_dir) != 1) {
+        return false;
+    }
+
+    *row_offset_grid = (float)analysis.compensation_move_dir.x * PUSH_REPOSITION_COLLISION_MARGIN_GRID;
+    *col_offset_grid = (float)analysis.compensation_move_dir.y * PUSH_REPOSITION_COLLISION_MARGIN_GRID;
+    return true;
+}
+
+typedef enum {
     SEMANTIC_MANUAL_STATE_IDLE = 0,
     SEMANTIC_MANUAL_STATE_WAIT_MAP,
     SEMANTIC_MANUAL_STATE_MAP_READY,
@@ -3143,7 +3421,10 @@ bool SemanticSolver::execute_bomb_task(point target_wall_in) {
 }
 
 // Optimized Path Node function
-SimpleVector<PathPoint> SemanticSolver::generate_smoothed_path(const SimpleVector<point>& grid_path) {
+SimpleVector<PathPoint> SemanticSolver::generate_smoothed_path(const SimpleVector<point>& grid_path,
+                                                               int offset_waypoint_index,
+                                                               float offset_x,
+                                                               float offset_y) {
     SimpleVector<PathPoint> smooth_path;
     if (grid_path.size == 0) return smooth_path;
     
@@ -3153,6 +3434,11 @@ SimpleVector<PathPoint> SemanticSolver::generate_smoothed_path(const SimpleVecto
         p.x = (grid_path[i].y + 1) * GRID_X_UNIT; // y is col
         p.y = (grid_path[i].x + 1) * GRID_Y_UNIT; // x is row
         phys_path.push_back(p);
+    }
+
+    if (offset_waypoint_index >= 0 && offset_waypoint_index < phys_path.size) {
+        phys_path[offset_waypoint_index].x += offset_x;
+        phys_path[offset_waypoint_index].y += offset_y;
     }
     
     if (phys_path.size <= 2) {
@@ -3251,6 +3537,7 @@ SimpleVector<PathPoint> SemanticSolver::generate_smoothed_path(const SimpleVecto
 bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_plan, float final_offset_x, float final_offset_y) {
     // Instead of step by step, group consecutive MOVE actions into a single smooth trajectory
     SimpleVector<Action> plan = raw_plan;
+    point initial_player = player;
     
     int i = 0;
     while (i < plan.size) {
@@ -3264,9 +3551,45 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 move_path.push_back(plan[j].pos);
                 j++;
             }
+
+            int offset_waypoint_index = -1;
+            float offset_x = 0.0f;
+            float offset_y = 0.0f;
+            if (j < plan.size && plan[j].type == ActionType::PUSH) {
+                PushRepositionPathAnalysis path_analysis = analyze_push_reposition_path(plan, initial_player, j);
+                if (debug_stats) {
+                    rt_kprintf("[PUSH-REPOS] exec=pure kind=%s box=(%d,%d) push_pos=(%d,%d) move_idx=%d move=(%d,%d)\n",
+                               push_reposition_path_kind_name(path_analysis.kind),
+                               path_analysis.box_pos.x + 1, path_analysis.box_pos.y + 1,
+                               path_analysis.push_pos.x + 1, path_analysis.push_pos.y + 1,
+                               path_analysis.compensation_move_index,
+                               path_analysis.compensation_move_target.x + 1,
+                               path_analysis.compensation_move_target.y + 1);
+                }
+                if (path_analysis.kind == PUSH_REPOSITION_PATH_LATERAL_DETOUR &&
+                    path_analysis.compensation_move_index >= i &&
+                    path_analysis.compensation_move_index < j &&
+                    point_manhattan_len(path_analysis.compensation_move_dir) == 1 &&
+                    PUSH_REPOSITION_COLLISION_MARGIN_GRID > 0.0f) {
+                    offset_waypoint_index = (path_analysis.compensation_move_index - i) + 1;
+                    offset_x = (float)path_analysis.compensation_move_dir.y *
+                               PUSH_REPOSITION_COLLISION_MARGIN_GRID * GRID_X_UNIT;
+                    offset_y = (float)path_analysis.compensation_move_dir.x *
+                               PUSH_REPOSITION_COLLISION_MARGIN_GRID * GRID_Y_UNIT;
+                    if (debug_stats) {
+                        rt_kprintf("[PUSH-REPOS] exec=pure apply=move move_idx=%d target=(%d,%d)\n",
+                                   path_analysis.compensation_move_index,
+                                   path_analysis.compensation_move_target.x + 1,
+                                   path_analysis.compensation_move_target.y + 1);
+                    }
+                }
+            }
             
             // Smooth and execute
-            SimpleVector<PathPoint> smooth_path = generate_smoothed_path(move_path);
+            SimpleVector<PathPoint> smooth_path = generate_smoothed_path(move_path,
+                                                                         offset_waypoint_index,
+                                                                         offset_x,
+                                                                         offset_y);
             
             if (smooth_path.size > 0) {
                 rt_snprintf(last_action_status, sizeof(last_action_status), "PurePursuit: %d pts", smooth_path.size);
@@ -3294,6 +3617,13 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
         } else {
             // It's a PUSH or EXPLODE action. Execute it directly.
             Action action = plan[i];
+            float push_target_row_offset_grid = 0.0f;
+            float push_target_col_offset_grid = 0.0f;
+            bool push_target_margin_applied = get_push_target_approach_margin_offset(action,
+                                                                                     targets,
+                                                                                     target_count,
+                                                                                     &push_target_row_offset_grid,
+                                                                                     &push_target_col_offset_grid);
             
             point target_pos = action.player_to;
             char move_str[64];
@@ -3301,6 +3631,8 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
             
             int dx = target_pos.x - player.x;
             int dy = target_pos.y - player.y;
+            float action_sync_offset_x = 0.0f;
+            float action_sync_offset_y = 0.0f;
             
             if (dx != 0 || dy != 0) {
                 char dir = 0;
@@ -3334,30 +3666,21 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 if (is_move_target_visual_ab_enabled()) {
                     float vis_target_row = (float)(target_pos.x + 1);
                     float vis_target_col = (float)(target_pos.y + 1);
-                    if (action.type == ActionType::PUSH) {
-                        float raw_dr = -(float)(action.pos.x - target_pos.x);
-                        float raw_dc = -(float)(action.pos.y - target_pos.y);
-                        float approach_dr = (raw_dr > 0.0f) ? 1.0f : ((raw_dr < 0.0f) ? -1.0f : 0.0f);
-                        float approach_dc = (raw_dc > 0.0f) ? 1.0f : ((raw_dc < 0.0f) ? -1.0f : 0.0f);
-                        float margin = 0.0f;
-                        if (PUSH_TO_TARGET_APPROACH_MARGIN_GRID != 0.0f) {
-                            bool to_target = false;
-                            for (int t = 0; t < target_count; ++t) {
-                                if (targets[t].pos == action.pos) { to_target = true; break; }
-                            }
-                            if (to_target) margin = PUSH_TO_TARGET_APPROACH_MARGIN_GRID;
+                    if (push_target_margin_applied) {
+                        vis_target_row += push_target_row_offset_grid;
+                        vis_target_col += push_target_col_offset_grid;
+                        action_sync_offset_x = push_target_col_offset_grid * GRID_X_UNIT;
+                        action_sync_offset_y = push_target_row_offset_grid * GRID_Y_UNIT;
+                        if (debug_stats) {
+                            rt_kprintf("[PUSH-REPOS] exec=pure apply=push_target box=(%d,%d) to=(%d,%d)\n",
+                                       action.player_to.x + 1, action.player_to.y + 1,
+                                       action.pos.x + 1, action.pos.y + 1);
                         }
-                        if (margin == 0.0f && PUSH_REPOSITION_COLLISION_MARGIN_GRID > 0.0f) {
-                            int p_dx = target_pos.x - player.x;
-                            int p_dy = target_pos.y - player.y;
-                            float player_dr = (p_dx > 0) ? 1.0f : ((p_dx < 0) ? -1.0f : 0.0f);
-                            float player_dc = (p_dy > 0) ? 1.0f : ((p_dy < 0) ? -1.0f : 0.0f);
-                            if ((p_dx != 0 || p_dy != 0) && (player_dr != approach_dr || player_dc != approach_dc)) {
-                                margin = PUSH_REPOSITION_COLLISION_MARGIN_GRID;
-                            }
+                    } else if (action.type == ActionType::PUSH) {
+                        if (debug_stats && push_action_reaches_target(action, targets, target_count)) {
+                            rt_kprintf("[PUSH-REPOS] exec=pure apply=none target_push=(%d,%d)\n",
+                                       action.pos.x + 1, action.pos.y + 1);
                         }
-                        vis_target_row += approach_dr * margin;
-                        vis_target_col += approach_dc * margin;
                     }
                     solver_next_target_row = (int)(vis_target_row + 0.5f);
                     solver_next_target_col = (int)(vis_target_col + 0.5f);
@@ -3377,7 +3700,9 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
             }
 
             player = target_pos;
-            if (!handle_pose_sync_after_motion(player, target_pos, "before action")) {
+            if (!handle_pose_sync_after_motion(player, target_pos, "before action",
+                                               action_sync_offset_x,
+                                               action_sync_offset_y)) {
                 return false;
             }
             
@@ -3529,9 +3854,43 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
 
     // Optimize the path to reduce motor commands
     SimpleVector<Action> plan = optimizePathNodes(raw_plan, player);
+    point initial_player = player;
 
     for(int i=0; i<plan.size; ++i) {
         Action action = plan[i];
+        float move_reposition_row_offset_grid = 0.0f;
+        float move_reposition_col_offset_grid = 0.0f;
+        float push_target_row_offset_grid = 0.0f;
+        float push_target_col_offset_grid = 0.0f;
+        PushRepositionPathAnalysis move_reposition_analysis = {};
+        bool move_reposition_applied = get_move_reposition_margin_offset(plan,
+                                                                         initial_player,
+                                                                         i,
+                                                                         &move_reposition_row_offset_grid,
+                                                                         &move_reposition_col_offset_grid,
+                                                                         &move_reposition_analysis);
+        bool push_target_margin_applied = get_push_target_approach_margin_offset(action,
+                                                                                 targets,
+                                                                                 target_count,
+                                                                                 &push_target_row_offset_grid,
+                                                                                 &push_target_col_offset_grid);
+        if (action.type == ActionType::PUSH) {
+            PushRepositionPathAnalysis path_analysis = analyze_push_reposition_path(plan, initial_player, i);
+            if (debug_stats) {
+                rt_kprintf("[PUSH-REPOS] exec=step kind=%s box=(%d,%d) push_pos=(%d,%d) move_idx=%d move=(%d,%d)\n",
+                           push_reposition_path_kind_name(path_analysis.kind),
+                           path_analysis.box_pos.x + 1, path_analysis.box_pos.y + 1,
+                           path_analysis.push_pos.x + 1, path_analysis.push_pos.y + 1,
+                           path_analysis.compensation_move_index,
+                           path_analysis.compensation_move_target.x + 1,
+                           path_analysis.compensation_move_target.y + 1);
+            }
+        } else if (move_reposition_applied && debug_stats) {
+            rt_kprintf("[PUSH-REPOS] exec=step apply=move move_idx=%d target=(%d,%d)\n",
+                       i,
+                       move_reposition_analysis.compensation_move_target.x + 1,
+                       move_reposition_analysis.compensation_move_target.y + 1);
+        }
         
         // --- New: Move String & Physical Move ---
         point target_pos = player;
@@ -3548,6 +3907,8 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         
         int dx = target_pos.x - player.x;
         int dy = target_pos.y - player.y;
+        float action_sync_offset_x = 0.0f;
+        float action_sync_offset_y = 0.0f;
         
         if (dx != 0 || dy != 0) {
             char dir = 0;
@@ -3614,10 +3975,24 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             
             // Call Physical Move
             if (!dry_run) {
-            if (i == plan.size - 1 && action.type == ActionType::MOVE && (final_offset_x != 0.0f || final_offset_y != 0.0f) && !is_move_target_visual_ab_enabled()) {
-                // Last move with offset
-                float target_physical_x = (float)(target_pos.y + 1) * GRID_X_UNIT + final_offset_x;
-                float target_physical_y = (float)(target_pos.x + 1) * GRID_Y_UNIT + final_offset_y;
+            if (action.type == ActionType::MOVE &&
+                !is_move_target_visual_ab_enabled() &&
+                (move_reposition_applied ||
+                 (i == plan.size - 1 && (final_offset_x != 0.0f || final_offset_y != 0.0f)))) {
+                float target_physical_x = (float)(target_pos.y + 1) * GRID_X_UNIT +
+                                          move_reposition_col_offset_grid * GRID_X_UNIT;
+                float target_physical_y = (float)(target_pos.x + 1) * GRID_Y_UNIT +
+                                          move_reposition_row_offset_grid * GRID_Y_UNIT;
+                if (i == plan.size - 1) {
+                    target_physical_x += final_offset_x;
+                    target_physical_y += final_offset_y;
+                }
+                action_sync_offset_x = move_reposition_col_offset_grid * GRID_X_UNIT;
+                action_sync_offset_y = move_reposition_row_offset_grid * GRID_Y_UNIT;
+                if (i == plan.size - 1) {
+                    action_sync_offset_x += final_offset_x;
+                    action_sync_offset_y += final_offset_y;
+                }
                 rt_kprintf("[MOVE-OFFSET] last step tgt=(%d,%d)\n", (int)target_physical_x, (int)target_physical_y);
                 MoveResult move_result = move_to_position(target_physical_x, target_physical_y);
                 rt_kprintf("[MOVE-OFFSET] move ret=%d\n", (int)move_result);
@@ -3636,34 +4011,28 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                 if (is_move_target_visual_ab_enabled()) {
                     float vis_target_row = (float)(target_pos.x + 1);
                     float vis_target_col = (float)(target_pos.y + 1);
-                    if (action.type == ActionType::PUSH) {
-                        float raw_dr = -(float)(action.pos.x - target_pos.x);
-                        float raw_dc = -(float)(action.pos.y - target_pos.y);
-                        float approach_dr = (raw_dr > 0.0f) ? 1.0f : ((raw_dr < 0.0f) ? -1.0f : 0.0f);
-                        float approach_dc = (raw_dc > 0.0f) ? 1.0f : ((raw_dc < 0.0f) ? -1.0f : 0.0f);
-                        float margin = 0.0f;
-                        if (PUSH_TO_TARGET_APPROACH_MARGIN_GRID != 0.0f) {
-                            bool to_target = false;
-                            for (int t = 0; t < target_count; ++t) {
-                                if (targets[t].pos == action.pos) { to_target = true; break; }
-                            }
-                            if (to_target) margin = PUSH_TO_TARGET_APPROACH_MARGIN_GRID;
+                    if (push_target_margin_applied) {
+                        vis_target_row += push_target_row_offset_grid;
+                        vis_target_col += push_target_col_offset_grid;
+                        action_sync_offset_x += push_target_col_offset_grid * GRID_X_UNIT;
+                        action_sync_offset_y += push_target_row_offset_grid * GRID_Y_UNIT;
+                        if (debug_stats) {
+                            rt_kprintf("[PUSH-REPOS] exec=step apply=push_target box=(%d,%d) to=(%d,%d)\n",
+                                       action.player_to.x + 1, action.player_to.y + 1,
+                                       action.pos.x + 1, action.pos.y + 1);
                         }
-                        if (margin == 0.0f && PUSH_REPOSITION_COLLISION_MARGIN_GRID > 0.0f) {
-                            int p_dx = target_pos.x - player.x;
-                            int p_dy = target_pos.y - player.y;
-                            float player_dr = (p_dx > 0) ? 1.0f : ((p_dx < 0) ? -1.0f : 0.0f);
-                            float player_dc = (p_dy > 0) ? 1.0f : ((p_dy < 0) ? -1.0f : 0.0f);
-                            if ((p_dx != 0 || p_dy != 0) && (player_dr != approach_dr || player_dc != approach_dc)) {
-                                margin = PUSH_REPOSITION_COLLISION_MARGIN_GRID;
-                            }
-                        }
-                        vis_target_row += approach_dr * margin;
-                        vis_target_col += approach_dc * margin;
+                    }
+                    if (action.type == ActionType::MOVE && move_reposition_applied) {
+                        vis_target_row += move_reposition_row_offset_grid;
+                        vis_target_col += move_reposition_col_offset_grid;
+                        action_sync_offset_x += move_reposition_col_offset_grid * GRID_X_UNIT;
+                        action_sync_offset_y += move_reposition_row_offset_grid * GRID_Y_UNIT;
                     }
                     if (action.type == ActionType::MOVE && i == plan.size - 1 && (final_offset_x != 0.0f || final_offset_y != 0.0f)) {
                         vis_target_row += final_offset_y / GRID_Y_UNIT;
                         vis_target_col += final_offset_x / GRID_X_UNIT;
+                        action_sync_offset_x += final_offset_x;
+                        action_sync_offset_y += final_offset_y;
                     }
                     solver_next_target_row = (int)(vis_target_row + 0.5f);
                     solver_next_target_col = (int)(vis_target_col + 0.5f);
@@ -3697,13 +4066,8 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         // Update Internal State (Player)
         player = target_pos;
         {
-            float sync_ox = (i == plan.size - 1 && action.type == ActionType::MOVE &&
-                             (final_offset_x != 0.0f || final_offset_y != 0.0f))
-                            ? final_offset_x : 0.0f;
-            float sync_oy = (i == plan.size - 1 && action.type == ActionType::MOVE &&
-                             (final_offset_x != 0.0f || final_offset_y != 0.0f))
-                            ? final_offset_y : 0.0f;
-            if (!handle_pose_sync_after_motion(player, target_pos, "after push/boom", sync_ox, sync_oy)) {
+            if (!handle_pose_sync_after_motion(player, target_pos, "after push/boom",
+                                               action_sync_offset_x, action_sync_offset_y)) {
                 return false;
             }
         }
