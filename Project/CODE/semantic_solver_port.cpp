@@ -485,7 +485,7 @@ static const uint32_t RETURN_RECHECK_SINGLE_TIMEOUT_MS = 1800u;
 static const int RETURN_RECHECK_MAX_COMPENSATIONS = 3;
 // 手动 KEY4 进入 Phase0 时，允许仅首轮跳过 solve() 开头的位置校验，避免在第一步动作前阻塞。
 // 这是 one-shot 标志：solve() 消费后立即清零，不影响自动流程和后续位姿同步/校验。
-static volatile int g_manual_skip_initial_verify_once = 0;
+
 
 static const char* semantic_manual_state_name_from_value(SemanticManualState state)
 {
@@ -1051,17 +1051,14 @@ static int semantic_start_cached_map_from_key4(int stepwise_debug, const char* s
         }
         semantic_manual_drain_sem();
         g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE;
-        g_manual_skip_initial_verify_once = 1;
         semantic_manual_set_state(SEMANTIC_MANUAL_STATE_RUNNING,
                                   (start_reason && start_reason[0] != '\0') ? start_reason : "phase0 start");
         fault_monitor_mark(FAULT_BC_KEY4_PHASE0_ACCEPT, "key4_phase0_accept");
-        rt_kprintf("[KEY4 PHASE0] accepted map_len=%d pause_mode=%d skip_once=%d\n",
+        rt_kprintf("[KEY4 PHASE0] accepted map_len=%d pause_mode=%d\n",
                    (int)strlen(openmv_map_cache),
-                   (int)g_manual_pause_mode,
-                   (int)g_manual_skip_initial_verify_once);
+                   (int)g_manual_pause_mode);
     } else {
         g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_NONE;
-        g_manual_skip_initial_verify_once = 0;
         rt_kprintf("[KEY4 START] accepted normal run map_len=%d\n", (int)strlen(openmv_map_cache));
     }
 
@@ -1079,12 +1076,11 @@ static int semantic_start_cached_map_from_key4(int stepwise_debug, const char* s
 
 extern "C" int semantic_manual_phase0_start(void) {
     fault_monitor_mark(FAULT_BC_KEY4_PHASE0_ENTER, "key4_phase0_enter");
-    rt_kprintf("[KEY4 PHASE0] request state=%s map_len=%d busy=%d pause_mode=%d skip_once=%d\n",
+    rt_kprintf("[KEY4 PHASE0] request state=%s map_len=%d busy=%d pause_mode=%d\n",
                semantic_manual_state_name_from_value(g_manual_debug_state),
                (int)strlen(openmv_map_cache),
                openmv_path_busy ? 1 : 0,
-               (int)g_manual_pause_mode,
-               (int)g_manual_skip_initial_verify_once);
+               (int)g_manual_pause_mode);
     if (!g_manual_debug_enabled) {
         return -1;
     }
@@ -5110,13 +5106,7 @@ void SemanticSolver::solve() {
 
     // --- Initial Position Check ---
     if (dry_run) {
-        if (debug_stats) rt_kprintf("[SOLVER] dry_run: skip initial verify and Phase 0\n");
-    } else {
-    if (g_manual_skip_initial_verify_once) {
-        g_manual_skip_initial_verify_once = 0;
-        if (debug_stats) rt_kprintf("[SOLVER] initial verify skipped once for manual Phase0. pos=(%d,%d)\n",
-                   player.x + 1, player.y + 1);
-        PRINT_MSG("Initial Position Check SKIPPED (manual phase0)\n");
+        if (debug_stats) rt_kprintf("[SOLVER] dry_run: skip initial verify\n");
     } else {
         PRINT_MSG("Checking Initial Position...\n");
         verify_position_with_openmv(player.x, player.y);
@@ -5383,8 +5373,7 @@ void SemanticSolver::solve() {
             return;
         }
     }
-    } // game_mode != GAME_MODE_BOMB (Phase 0 observation skip for bomb mode)
-    } // end if (!dry_run) — Phase 0 + initial verify guard
+    } // game_mode != GAME_MODE_BOMB
 
     // --- Phase 1: Identification ---
     if (game_mode != 0) {  // Semantic / Bomb 模式均需 Phase 1 识别
