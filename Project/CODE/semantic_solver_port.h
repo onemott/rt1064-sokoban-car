@@ -54,18 +54,15 @@
 #define RETURN_DOCK_LEFT_ROW_OFFSET_G0   (0.5f)
 #define RETURN_DOCK_LEFT_COL_OFFSET_G0   (-0.5f)
 
-// 推箱/观察碰撞补偿距离(格)：视觉引导时，目标点沿远离箱子/目的地方向偏移
-// 0=贴邻格中心(~20cm中心距)，0.25=退5cm(~25cm中心距)，0.5=退10cm(~30cm中心距)
-#define PUSH_OBSERVE_COLLISION_MARGIN_GRID (0.25f)
-
-// 推箱绕行补偿(格)：玩家从箱子侧面绕到另一侧时，退后防擦边碰撞。
-// 仅在接近方向与推箱方向不共线时生效，0=保持标准20cm中心距
-#define PUSH_REPOSITION_COLLISION_MARGIN_GRID (0.25f)
-
-// 推箱到目标点的压入补偿(格)：箱子即将到达目的点时，小车越过箱子原位向目的点靠拢。
-// 负值=越过原位靠近目标，-0.25=多压5cm→距目的点~15cm(原20cm)，确保充分推进
-// 0=停在箱子原位(~20cm距目标)，正值=距离更远(不推荐)
-#define PUSH_TO_TARGET_APPROACH_MARGIN_GRID (-0.25f)
+// --- 碰撞距离补偿：四种移动类型独立可调 ---
+// Type A: 观察阶段(首点+逐点) — 小车格子中心与目标箱子格子中心距 >=25cm
+#define OBSERVE_COLLISION_MARGIN_GRID              (0.25f)
+// Type B: 推箱到位前(未送达) — 自然推箱，无额外补偿，保持标准 1 格(20cm)中心距
+#define PUSH_NORMAL_COLLISION_MARGIN_GRID          (0.0f)
+// Type C Segment 1: 绕箱离开段 — 侧向绕行段多退 5cm，确保逼近箱子时保持安全距离
+#define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.25f)
+// Type D: 推箱送达目的地 — 反向压入 5cm，中心距 <=15cm 确保箱子完全推入目标
+#define PUSH_DELIVER_COLLISION_MARGIN_GRID         (-0.25f)
 
 // 游戏模式常量（与 SemanticSolver::game_mode 一致）
 #define GAME_MODE_CLASSIC  0  // Classic：无 ID，推箱子+炸弹
@@ -461,10 +458,14 @@ private:
     bool execute_observation_turn(point target_pos, const char* pause_reason);
     
     // Pure Pursuit & Smoothing
+    struct PathOffset {
+        int waypoint_index;
+        float offset_x_cm;
+        float offset_y_cm;
+    };
     SimpleVector<PathPoint> generate_smoothed_path(const SimpleVector<point>& grid_path,
-                                                   int offset_waypoint_index = -1,
-                                                   float offset_x = 0.0f,
-                                                   float offset_y = 0.0f);
+                                                   const PathOffset* offsets = RT_NULL,
+                                                   int offset_count = 0);
     bool execute_pure_pursuit_plan(const SimpleVector<Action>& raw_plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
     
     // Mobility Analysis
