@@ -416,11 +416,24 @@ def maybe_log_abs_measurement(last_abs_log_msg, last_abs_log_tick_ms,
         return abs_log_msg, now_tick_ms
     return last_abs_log_msg, last_abs_log_tick_ms
 
+def calc_crc8(data_str):
+    crc = 0x00
+    for char in data_str:
+        crc ^= ord(char)
+        for _ in range(8):
+            if crc & 0x80:
+                crc = (crc << 1) ^ 0x07
+            else:
+                crc <<= 1
+            crc &= 0xFF
+    return crc
+
 def build_abs_output(car_center_row, car_center_col, car_final_row, car_final_col, frame_dt_raw_ms, conf):
-    return "ABS:%.2f,%.2f;CAR:%d,%d;DT:%d;CONF:%.2f\n" % (
+    body = "ABS:%.2f,%.2f;CAR:%d,%d;DT:%d;CONF:%.2f" % (
         car_center_row, car_center_col,
         car_final_row, car_final_col,
         frame_dt_raw_ms, conf)
+    return "%s;CRC:%02X\n" % (body, calc_crc8(body))
 
 def check_color_in_threshold(l, a, b, threshold):
     """检查 LAB 值是否在阈值范围内"""

@@ -527,6 +527,210 @@ static int openmv_abs_debug_dt_ms = 0;
 static float openmv_abs_debug_conf = 0.0f;
 static char openmv_abs_debug_raw_line[OPENMV_ABS_DEBUG_RAW_LEN];
 
+#define OPENMV_ABS_CONF_FALLBACK_DEFAULT (0.95f)
+#define OPENMV_ABS_PARSE_NOTICE_NO_CRC   (1u << 0)
+#define OPENMV_ABS_PARSE_NOTICE_NO_CAR   (1u << 1)
+#define OPENMV_ABS_PARSE_NOTICE_NO_DT    (1u << 2)
+#define OPENMV_ABS_PARSE_NOTICE_NO_CONF  (1u << 3)
+
+typedef struct
+{
+    float abs_row;
+    float abs_col;
+    int car_row;
+    int car_col;
+    int dt_ms;
+    float conf;
+    uint8_t has_crc;
+    uint8_t used_car_default;
+    uint8_t used_dt_fallback;
+    uint8_t used_conf_fallback;
+} OpenmvAbsParsedPacket;
+
+static int openmv_parse_crc8_hex_byte(const char *text, uint8_t *out_crc)
+{
+    unsigned int value = 0u;
+
+    if (text == RT_NULL || out_crc == RT_NULL || text[0] == '\0' || text[1] == '\0') {
+        return 0;
+    }
+
+    if (sscanf(text, "%2x", &value) != 1) {
+        return 0;
+    }
+
+    *out_crc = (uint8_t)value;
+    return 1;
+}
+
+static void openmv_abs_log_parse_notice(uint8_t notice_mask, const char *line)
+{
+    static uint8_t s_last_notice_mask = 0u;
+    static uint32_t s_last_notice_tick_ms = 0u;
+    uint32_t now_tick_ms = rt_tick_get();
+
+    if (notice_mask == 0u) {
+        return;
+    }
+
+    if (notice_mask == s_last_notice_mask &&
+        now_tick_ms >= s_last_notice_tick_ms &&
+        (now_tick_ms - s_last_notice_tick_ms) < 500u) {
+        return;
+    }
+
+    s_last_notice_mask = notice_mask;
+    s_last_notice_tick_ms = now_tick_ms;
+
+    rt_kprintf("[UART8] ABS optional fields fallback:%s%s%s%s raw=%s\r\n",
+               (notice_mask & OPENMV_ABS_PARSE_NOTICE_NO_CRC) ? " no_crc" : "",
+               (notice_mask & OPENMV_ABS_PARSE_NOTICE_NO_CAR) ? " no_car" : "",
+               (notice_mask & OPENMV_ABS_PARSE_NOTICE_NO_DT) ? " no_dt" : "",
+               (notice_mask & OPENMV_ABS_PARSE_NOTICE_NO_CONF) ? " no_conf" : "",
+               (line != RT_NULL) ? line : "");
+}
+
+static int openmv_parse_abs_packet(const char *line,
+                                   OpenmvAbsParsedPacket *packet,
+                                   const char **fail_reason)
+{
+    char body_buf[128];
+    const char *crc_tag = RT_NULL;
+    size_t body_len = 0u;
+    uint8_t expect_crc = 0u;
+    uint8_t calc_crc = 0u;
+    char *token = RT_NULL;
+    char *next = RT_NULL;
+    int has_abs = 0;
+    int has_car = 0;
+    int has_dt = 0;
+    int has_conf = 0;
+
+    if (fail_reason != RT_NULL) {
+        *fail_reason = "invalid_arg";
+    }
+    if (line == RT_NULL || packet == RT_NULL) {
+        return 0;
+    }
+
+    memset(packet, 0, sizeof(*packet));
+    packet->car_row = -1;
+    packet->car_col = -1;
+    packet->dt_ms = (openmv_abs_dt_ms >= 0) ? openmv_abs_dt_ms : 0;
+    packet->conf = (openmv_abs_conf > 0.0f) ? openmv_abs_conf : OPENMV_ABS_CONF_FALLBACK_DEFAULT;
+    packet->used_car_default = 1u;
+    packet->used_dt_fallback = 1u;
+    packet->used_conf_fallback = 1u;
+
+    crc_tag = strstr(line, ";CRC:");
+    if (crc_tag != RT_NULL) {
+        packet->has_crc = 1u;
+        if (!openmv_parse_crc8_hex_byte(crc_tag + 5, &expect_crc)) {
+            if (fail_reason != RT_NULL) {
+                *fail_reason = "bad_crc_field";
+            }
+            return 0;
+        }
+        body_len = (size_t)(crc_tag - line);
+        calc_crc = crc8((const uint8_t *)line, (uint16_t)body_len);
+        if (calc_crc != expect_crc) {
+            if (fail_reason != RT_NULL) {
+                *fail_reason = "crc_mismatch";
+            }
+            return 0;
+        }
+    } else {
+        body_len = strlen(line);
+    }
+
+    if (body_len == 0u || body_len >= sizeof(body_buf)) {
+        if (fail_reason != RT_NULL) {
+            *fail_reason = "body_too_long";
+        }
+        return 0;
+    }
+
+    memcpy(body_buf, line, body_len);
+    body_buf[body_len] = '\0';
+
+    token = body_buf;
+    while (token != RT_NULL && token[0] != '\0') {
+        next = strchr(token, ';');
+        if (next != RT_NULL) {
+            *next = '\0';
+            next++;
+        }
+
+        if (strncmp(token, "ABS:", 4) == 0) {
+            if (sscanf(token + 4, "%f,%f", &packet->abs_row, &packet->abs_col) != 2) {
+                if (fail_reason != RT_NULL) {
+                    *fail_reason = "bad_abs";
+                }
+                return 0;
+            }
+            has_abs = 1;
+        } else if (strncmp(token, "CAR:", 4) == 0) {
+            if (sscanf(token + 4, "%d,%d", &packet->car_row, &packet->car_col) != 2) {
+                if (fail_reason != RT_NULL) {
+                    *fail_reason = "bad_car";
+                }
+                return 0;
+            }
+            has_car = 1;
+            packet->used_car_default = 0u;
+        } else if (strncmp(token, "DT:", 3) == 0) {
+            if (sscanf(token + 3, "%d", &packet->dt_ms) != 1) {
+                if (fail_reason != RT_NULL) {
+                    *fail_reason = "bad_dt";
+                }
+                return 0;
+            }
+            has_dt = 1;
+            packet->used_dt_fallback = 0u;
+        } else if (strncmp(token, "CONF:", 5) == 0) {
+            if (sscanf(token + 5, "%f", &packet->conf) != 1) {
+                if (fail_reason != RT_NULL) {
+                    *fail_reason = "bad_conf";
+                }
+                return 0;
+            }
+            has_conf = 1;
+            packet->used_conf_fallback = 0u;
+        }
+
+        token = next;
+    }
+
+    if (!has_abs || packet->abs_row <= 0.0f || packet->abs_col <= 0.0f) {
+        if (fail_reason != RT_NULL) {
+            *fail_reason = has_abs ? "invalid_abs" : "missing_abs";
+        }
+        return 0;
+    }
+
+    if (!has_car) {
+        packet->car_row = -1;
+        packet->car_col = -1;
+    }
+    if (!has_dt && packet->dt_ms < 0) {
+        packet->dt_ms = 0;
+    }
+    if (!has_conf && packet->conf <= 0.0f) {
+        packet->conf = OPENMV_ABS_CONF_FALLBACK_DEFAULT;
+    }
+    if (packet->dt_ms < 0) {
+        packet->dt_ms = 0;
+    }
+    if (packet->conf < 0.0f) {
+        packet->conf = 0.0f;
+    }
+
+    if (fail_reason != RT_NULL) {
+        *fail_reason = "ok";
+    }
+    return 1;
+}
+
 
 // 位置校验协议相关变量
 volatile bool position_check_response_ready = false;
@@ -792,26 +996,42 @@ static void openmv_feed_byte(uint8 b) {
             }
             // 3. 处理全局绝对观测 ABS:
             else if (strncmp(rx8_line_buf, "ABS:", 4) == 0) {
-                float abs_row = 0.0f, abs_col = 0.0f, conf = 0.0f;
-                int car_r = -1, car_c = -1, dt_ms = 0;
-                int parsed = sscanf(rx8_line_buf,
-                                    "ABS:%f,%f;CAR:%d,%d;DT:%d;CONF:%f",
-                                    &abs_row, &abs_col, &car_r, &car_c, &dt_ms, &conf);
-                if (parsed == 6) {
-                    int safe_dt_ms = (dt_ms >= 0) ? dt_ms : 0;
+                OpenmvAbsParsedPacket packet;
+                const char *fail_reason = "unknown";
+                if (openmv_parse_abs_packet(rx8_line_buf, &packet, &fail_reason)) {
+                    uint8_t notice_mask = 0u;
+
                     openmv_abs_update_seq++;
-                    openmv_abs_row = abs_row;
-                    openmv_abs_col = abs_col;
-                    openmv_abs_car_row = car_r;
-                    openmv_abs_car_col = car_c;
-                    openmv_abs_dt_ms = safe_dt_ms;
-                    openmv_abs_conf = conf;
+                    openmv_abs_row = packet.abs_row;
+                    openmv_abs_col = packet.abs_col;
+                    openmv_abs_car_row = packet.car_row;
+                    openmv_abs_car_col = packet.car_col;
+                    openmv_abs_dt_ms = packet.dt_ms;
+                    openmv_abs_conf = packet.conf;
                     openmv_abs_update_tick_ms = rt_tick_get();
                     openmv_abs_update_seq++;
-                    openmv_abs_debug_store_line(rx8_line_buf, 1u, abs_row, abs_col, car_r, car_c, safe_dt_ms, conf);
+
+                    if (!packet.has_crc) {
+                        notice_mask |= OPENMV_ABS_PARSE_NOTICE_NO_CRC;
+                    }
+                    if (packet.used_car_default) {
+                        notice_mask |= OPENMV_ABS_PARSE_NOTICE_NO_CAR;
+                    }
+                    if (packet.used_dt_fallback) {
+                        notice_mask |= OPENMV_ABS_PARSE_NOTICE_NO_DT;
+                    }
+                    if (packet.used_conf_fallback) {
+                        notice_mask |= OPENMV_ABS_PARSE_NOTICE_NO_CONF;
+                    }
+
+                    openmv_abs_debug_store_line(rx8_line_buf, 1u,
+                                                packet.abs_row, packet.abs_col,
+                                                packet.car_row, packet.car_col,
+                                                packet.dt_ms, packet.conf);
+                    openmv_abs_log_parse_notice(notice_mask, rx8_line_buf);
                 } else {
                     openmv_abs_debug_store_line(rx8_line_buf, 0u, 0.0f, 0.0f, -1, -1, 0, 0.0f);
-                    rt_kprintf("[UART8] ABS parse failed: %s\r\n", rx8_line_buf);
+                    rt_kprintf("[UART8] ABS parse failed(%s): %s\r\n", fail_reason, rx8_line_buf);
                 }
             }
             // 4. 处理偏差向量 VEC:
