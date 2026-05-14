@@ -34,6 +34,7 @@ int initial_car_row = 0;
 int initial_car_col = 0;
 
 int g_is_long_push = 0;
+extern char solver_next_dir;
 
 float current_angle = 0.0f; // Initialized by IMU (zf_device_imu963ra.c)
 float current_angle_xunji = 0;
@@ -2799,6 +2800,10 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
     uint8_t post_valid = 0u;
     uint8_t can_continue = 0u;
     VisualGuideReviewState review_state = VISUAL_GUIDE_REVIEW_DENIED;
+    float initial_abs_row = 0.0f;
+    float initial_abs_col = 0.0f;
+    uint8_t axis_lock_enabled = 0u;
+    uint8_t lock_is_horizontal = 0u;
     #define VIS_GUIDE_DATA_RETRY_MAX  (10)
 
     if (target_row_1based <= 0.0f || target_col_1based <= 0.0f) {
@@ -2916,11 +2921,46 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             float scale = visual_guide_get_segment_scale(current_segment_index);
             float step_cm_x = GRID_X_UNIT * scale;
             float step_cm_y = GRID_Y_UNIT * scale;
-            float seg_delta_x = (tgt_col_f - snap.abs_col) * step_cm_x;
-            float seg_delta_y = (tgt_row_f - snap.abs_row) * step_cm_y;
-            float seg_target_x = abs_x_cm + seg_delta_x;
-            float seg_target_y = abs_y_cm + seg_delta_y;
+            float seg_delta_x, seg_delta_y, seg_target_x, seg_target_y;
             MoveResult seg_result;
+
+            if (initial_abs_row == 0.0f && initial_abs_col == 0.0f) {
+                initial_abs_row = snap.abs_row;
+                initial_abs_col = snap.abs_col;
+                if (solver_next_dir == 'L' || solver_next_dir == 'R') {
+                    axis_lock_enabled = 1u;
+                    lock_is_horizontal = 1u;
+                } else if (solver_next_dir == 'U' || solver_next_dir == 'D') {
+                    axis_lock_enabled = 1u;
+                    lock_is_horizontal = 0u;
+                }
+            }
+
+            if (axis_lock_enabled) {
+                float dominant_diff = lock_is_horizontal ? diff_col : diff_row;
+                if (dominant_diff < VISUAL_GRID_ARRIVAL_THRESHOLD) {
+                    axis_lock_enabled = 0u;
+                }
+            }
+
+            if (axis_lock_enabled) {
+                if (lock_is_horizontal) {
+                    seg_delta_x = (tgt_col_f - snap.abs_col) * step_cm_x;
+                    seg_delta_y = 0.0f;
+                    seg_target_x = abs_x_cm + seg_delta_x;
+                    seg_target_y = initial_abs_row * GRID_Y_UNIT;
+                } else {
+                    seg_delta_x = 0.0f;
+                    seg_delta_y = (tgt_row_f - snap.abs_row) * step_cm_y;
+                    seg_target_x = initial_abs_col * GRID_X_UNIT;
+                    seg_target_y = abs_y_cm + seg_delta_y;
+                }
+            } else {
+                seg_delta_x = (tgt_col_f - snap.abs_col) * step_cm_x;
+                seg_delta_y = (tgt_row_f - snap.abs_row) * step_cm_y;
+                seg_target_x = abs_x_cm + seg_delta_x;
+                seg_target_y = abs_y_cm + seg_delta_y;
+            }
 
             {
                 char abs_row_buf[12];
@@ -2931,30 +2971,41 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 motion_debug_format_float_x100(abs_col_buf, sizeof(abs_col_buf), snap.abs_col);
                 motion_debug_format_float_x100(diff_row_buf, sizeof(diff_row_buf), diff_row);
                 motion_debug_format_float_x100(diff_col_buf, sizeof(diff_col_buf), diff_col);
-                rt_kprintf("[VIS_GUIDE] seg%d: abs=(%s,%s) diff=(%s,%s)\n",
-                           current_segment_index, abs_row_buf, abs_col_buf, diff_row_buf, diff_col_buf);
+                rt_kprintf("[VIS_GUIDE] seg%d: abs=(%s,%s) diff=(%s,%s)%s\n",
+                           current_segment_index, abs_row_buf, abs_col_buf, diff_row_buf, diff_col_buf,
+                           axis_lock_enabled ? (lock_is_horizontal ? " [lockH]" : " [lockV]") : "");
             }
 
-            if (diff_row < VISUAL_GRID_ARRIVAL_THRESHOLD &&
-                diff_col < VISUAL_GRID_ARRIVAL_THRESHOLD) {
-                rt_base_t level = rt_hw_interrupt_disable();
-                visual_guide_no_new_abs_relax_reset_streak_locked();
-                visual_guide_action_reset_locked();
-                visual_guide_debug_clear_status_locked();
-                rt_hw_interrupt_enable(level);
-                s_last_move_result = MOVE_RESULT_REACHED;
-                char abs_row_buf[12];
-                char abs_col_buf[12];
-                char target_row_buf[12];
-                char target_col_buf[12];
-                motion_debug_format_float_x100(abs_row_buf, sizeof(abs_row_buf), snap.abs_row);
-                motion_debug_format_float_x100(abs_col_buf, sizeof(abs_col_buf), snap.abs_col);
-                motion_debug_format_float_x100(target_row_buf, sizeof(target_row_buf), target_row_1based);
-                motion_debug_format_float_x100(target_col_buf, sizeof(target_col_buf), target_col_1based);
-                rt_kprintf("[VIS_GUIDE] ARRIVED before seg%d at grid (%s,%s) abs=(%s,%s)\n",
-                           current_segment_index, target_row_buf, target_col_buf,
-                           abs_row_buf, abs_col_buf);
-                return MOVE_RESULT_REACHED;
+            {
+                uint8_t arrived = 0u;
+                if (axis_lock_enabled) {
+                    arrived = lock_is_horizontal
+                        ? (diff_col < VISUAL_GRID_ARRIVAL_THRESHOLD)
+                        : (diff_row < VISUAL_GRID_ARRIVAL_THRESHOLD);
+                } else {
+                    arrived = (diff_row < VISUAL_GRID_ARRIVAL_THRESHOLD &&
+                               diff_col < VISUAL_GRID_ARRIVAL_THRESHOLD);
+                }
+                if (arrived) {
+                    rt_base_t level = rt_hw_interrupt_disable();
+                    visual_guide_no_new_abs_relax_reset_streak_locked();
+                    visual_guide_action_reset_locked();
+                    visual_guide_debug_clear_status_locked();
+                    rt_hw_interrupt_enable(level);
+                    s_last_move_result = MOVE_RESULT_REACHED;
+                    char abs_row_buf[12];
+                    char abs_col_buf[12];
+                    char target_row_buf[12];
+                    char target_col_buf[12];
+                    motion_debug_format_float_x100(abs_row_buf, sizeof(abs_row_buf), snap.abs_row);
+                    motion_debug_format_float_x100(abs_col_buf, sizeof(abs_col_buf), snap.abs_col);
+                    motion_debug_format_float_x100(target_row_buf, sizeof(target_row_buf), target_row_1based);
+                    motion_debug_format_float_x100(target_col_buf, sizeof(target_col_buf), target_col_1based);
+                    rt_kprintf("[VIS_GUIDE] ARRIVED before seg%d at grid (%s,%s) abs=(%s,%s)\n",
+                               current_segment_index, target_row_buf, target_col_buf,
+                               abs_row_buf, abs_col_buf);
+                    return MOVE_RESULT_REACHED;
+                }
             }
 
             pose_observer_reset(abs_x_cm, abs_y_cm, current_angle);
