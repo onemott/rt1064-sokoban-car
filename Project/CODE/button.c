@@ -62,29 +62,29 @@ void button_entry(void *parameter) {
   // 检测到按键按下之后并放开 释放一次信号量
   if (key1_status && !key1_last_status) {
 		rt_sem_release(key1_sem);
-	  if(switch1_status==0&&switch2_status==0)
-	  {
-		rt_sem_release(menu_key1_sem);
-		rt_sem_trytake(key1_sem);//把信号量消耗掉
-	  }
+//	  if(switch1_status==0&&switch2_status==0)
+//	  {
+//		rt_sem_release(menu_key1_sem);
+//		rt_sem_trytake(key1_sem);//把信号量消耗掉
+//	  }
     rt_mb_send(buzzer_mailbox, 1);
   }
   if (key2_status && !key2_last_status) {
 		rt_sem_release(key2_sem);
-	if(switch1_status==0&&switch2_status==0)
-	{
-		rt_sem_release(menu_key2_sem);
-		rt_sem_trytake(key2_sem);//把信号量消耗掉
-	}
+//	if(switch1_status==0&&switch2_status==0)
+//	{
+//		rt_sem_release(menu_key2_sem);
+//		rt_sem_trytake(key2_sem);//把信号量消耗掉
+//	}
     rt_mb_send(buzzer_mailbox, 1);
   }
   if (key3_status && !key3_last_status) {
 		rt_sem_release(key3_sem);
-	  if(switch1_status==0&&switch2_status==0)
-	  {
-	    rt_sem_release(menu_key3_sem);
-		rt_sem_trytake(key3_sem);//把信号量消耗掉
-	  }
+//	  if(switch1_status==0&&switch2_status==0)
+//	  {
+//	    rt_sem_release(menu_key3_sem);
+//		rt_sem_trytake(key3_sem);//把信号量消耗掉
+//	  }
     rt_mb_send(buzzer_mailbox, 1);
   }
   if (key4_status && !key4_last_status) {
@@ -100,11 +100,11 @@ void button_entry(void *parameter) {
       s_phy_key4_last_release_tick_ms = now_tick_ms;
       // 原逻辑先 release(key4_sem) 再 trytake(key4_sem) 存在竞争窗口，
       // 已改为先判断 switch 状态再决定释放目标，两路径互斥。
-      if(switch1_status==0&&switch2_status==0)
-      {
-        rt_sem_release(menu_key4_sem);
-      }
-      else
+//      if(switch1_status==0&&switch2_status==0)
+//      {
+//        rt_sem_release(menu_key4_sem);
+//      }
+//      else
       {
         int key4_ret = semantic_manual_request_phase0_start_from_source("phy", now_tick_ms);
         if (key4_ret != 0) {
@@ -116,11 +116,11 @@ void button_entry(void *parameter) {
   }
     if (key5_status && !key5_last_status) {
 		rt_sem_release(key5_sem);
-	 if(switch1_status==0&&switch2_status==0)
-	 {
-	   rt_sem_release(menu_key5_sem);
-	   rt_sem_trytake(key5_sem);//把信号量消耗掉
-	 }
+//	 if(switch1_status==0&&switch2_status==0)
+//	 {
+//	   rt_sem_release(menu_key5_sem);
+//	   rt_sem_trytake(key5_sem);//把信号量消耗掉
+//	 }
     rt_mb_send(buzzer_mailbox, 1);
   }
 }
