@@ -25,6 +25,7 @@ MoveTargetVisualABSwitchState g_move_target_visual_ab_switch_state = MOVE_TARGET
 ObserverPose observer_pose = {0};
 static PoseObserver g_pose_observer = {0};
 static ObserverPose s_direct_pose_snapshot = {0};
+static uint8_t s_visual_guide_axis_lock_enabled = 0u;
 
 void set_position_integration(uint8_t enable) {
     position_integration_enabled = enable;
@@ -2786,6 +2787,16 @@ MoveResult move_to_grid(int row, int col) {
     return move_to_position(target_x, target_y);
 }
 
+void visual_guide_set_axis_lock_enabled(uint8_t enable)
+{
+    s_visual_guide_axis_lock_enabled = enable ? 1u : 0u;
+}
+
+uint8_t visual_guide_is_axis_lock_enabled(void)
+{
+    return s_visual_guide_axis_lock_enabled;
+}
+
 MoveResult move_to_grid_visual_guided_float(float target_row_1based, float target_col_1based)
 {
     const float tgt_row_f = (float)target_row_1based;
@@ -2927,10 +2938,12 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             if (initial_abs_row == 0.0f && initial_abs_col == 0.0f) {
                 initial_abs_row = snap.abs_row;
                 initial_abs_col = snap.abs_col;
-                if (solver_next_dir == 'L' || solver_next_dir == 'R') {
+                if (visual_guide_is_axis_lock_enabled() &&
+                    (solver_next_dir == 'L' || solver_next_dir == 'R')) {
                     axis_lock_enabled = 1u;
                     lock_is_horizontal = 1u;
-                } else if (solver_next_dir == 'U' || solver_next_dir == 'D') {
+                } else if (visual_guide_is_axis_lock_enabled() &&
+                           (solver_next_dir == 'U' || solver_next_dir == 'D')) {
                     axis_lock_enabled = 1u;
                     lock_is_horizontal = 0u;
                 }
@@ -2977,15 +2990,26 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             }
 
             {
-                uint8_t arrived = 0u;
-                if (axis_lock_enabled) {
-                    arrived = lock_is_horizontal
-                        ? (diff_col < VISUAL_GRID_ARRIVAL_THRESHOLD)
-                        : (diff_row < VISUAL_GRID_ARRIVAL_THRESHOLD);
-                } else {
-                    arrived = (diff_row < VISUAL_GRID_ARRIVAL_THRESHOLD &&
-                               diff_col < VISUAL_GRID_ARRIVAL_THRESHOLD);
+                uint8_t dominant_arrived = lock_is_horizontal
+                    ? (diff_col < VISUAL_GRID_ARRIVAL_THRESHOLD)
+                    : (diff_row < VISUAL_GRID_ARRIVAL_THRESHOLD);
+                uint8_t full_arrived = (diff_row < VISUAL_GRID_ARRIVAL_THRESHOLD &&
+                                        diff_col < VISUAL_GRID_ARRIVAL_THRESHOLD);
+                uint8_t arrived = axis_lock_enabled ? dominant_arrived : full_arrived;
+
+                // 轴锁只负责粗对齐主轴；若副轴仍有明显误差，必须释放轴锁继续做二维精修。
+                // 否则像“水平到观察位，但终点还带纵向碰撞补偿”的情况会被提前误判为到位。
+                if (axis_lock_enabled && dominant_arrived && !full_arrived) {
+                    char diff_row_buf[12];
+                    char diff_col_buf[12];
+                    motion_debug_format_float_x100(diff_row_buf, sizeof(diff_row_buf), diff_row);
+                    motion_debug_format_float_x100(diff_col_buf, sizeof(diff_col_buf), diff_col);
+                    rt_kprintf("[VIS_GUIDE] seg%d: release axis lock for orthogonal refine diff=(%s,%s)\n",
+                               current_segment_index, diff_row_buf, diff_col_buf);
+                    axis_lock_enabled = 0u;
+                    continue;
                 }
+
                 if (arrived) {
                     rt_base_t level = rt_hw_interrupt_disable();
                     visual_guide_no_new_abs_relax_reset_streak_locked();

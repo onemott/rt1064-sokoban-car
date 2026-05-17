@@ -81,7 +81,7 @@ MODEL_B_WINDOWING = (160, 120)       # 数字模型显式使用 160x120 窗口�
 
 # ----- 通用配置 -----
 ENABLE_RESULT_CACHE = True   # True=启用连续一致缓存，False=每帧直接输出当前识别结果
-RESULT_CACHE_HISTORY_LEN = 2 # 连续多少帧一致后才锁存结果
+RESULT_CACHE_HISTORY_LEN = 1 # 连续多少帧一致后才锁存结果
 PRINT_TOPK  = 3              # 预留调试参数，当前代码未使用
 PRINT_EVERY = 3              # 每 N 帧打印一次（0 = 每帧都打）
 
@@ -117,6 +117,8 @@ UART_BAUDRATE = 115200
 # 这里保持为已验证可运行的最小初始化方式；串口抗残包能力由下方的软件缓冲解析逻辑负责。
 uart = UART(12, baudrate=UART_BAUDRATE)
 UART_RX_BUFFER_MAX = 512
+MODEL_SWITCH_MIN_INTERVAL_MS = 150
+MODEL_SWITCH_WARMUP_FRAMES = 2
 
 
 # ==================== 全局状态 ====================
@@ -152,12 +154,24 @@ need_to_send_result = False
 result_generation = 0
 pending_request_generation = None
 pending_request_is_fresh = False
+pending_request_seq = 0
+pending_request_model_seq = 0
 last_sent_time = 0
 save_img_num = 0
 uart_rx_buffer = ""
 fail_capture_last_reason = None
 fail_capture_streak = 0
 fail_capture_armed = True
+desired_model_id = None
+desired_switch_seq = 0
+current_model_seq = 0
+last_switch_ack_model_id = None
+last_switch_ack_seq = 0
+switch_last_complete_ms = 0
+switch_warmup_remaining = 0
+last_result_packet_body = None
+last_result_request_seq = 0
+last_result_model_seq = 0
 
 
 # ==================== 工具函数 ====================
@@ -207,6 +221,34 @@ def calc_crc8(data_str):
                 crc <<= 1
             crc &= 0xFF
     return crc
+
+
+def send_protocol_line(body, repeat=1, delay_ms=10):
+    packet = "{}:{:02X}\r\n".format(body, calc_crc8(body))
+    for i in range(repeat):
+        uart.write(packet)
+        if i + 1 < repeat and delay_ms > 0:
+            time.sleep_ms(delay_ms)
+    return packet.strip()
+
+
+def send_switch_ack(model_id, switch_seq, status):
+    global last_switch_ack_model_id, last_switch_ack_seq
+    model_name = "OBJECT" if model_id == 'A' else "DIGIT"
+    body = "SW_ACK:{}:{}:{}".format(model_name, switch_seq, status)
+    sent = send_protocol_line(body, repeat=2, delay_ms=10)
+    if status == "OK":
+        last_switch_ack_model_id = model_id
+        last_switch_ack_seq = switch_seq
+    debug_log("[TX] " + sent)
+
+
+def send_cached_result_packet():
+    if last_result_packet_body is None:
+        return False
+    sent = send_protocol_line(last_result_packet_body)
+    debug_log("[TX-RESEND] " + sent)
+    return True
 
 def check_classic_via_lab(img, verbose=True):
     """
@@ -325,7 +367,13 @@ def settle_sensor_after_switch(discard_frames=3, delay_ms=40):
     模型切换后的相机稳定过程。
     不使用 sensor.skip_frames(time=500)，避免当前固件在数字模型切换时偶发卡死。
     """
-    time.sleep_ms(100)
+    for _ in range(discard_frames):
+        time.sleep_ms(delay_ms)
+        try:
+            sensor.snapshot()
+        except Exception as e:
+            debug_log("[Switch] warmup snapshot skipped:", e)
+            break
 
 def normalize_uart_command(raw_cmd):
     """对串口命令做清洗、CRC校验、别名兼容。
@@ -356,78 +404,181 @@ def normalize_uart_command(raw_cmd):
                 return None
     # 无 CRC 后缀或格式不匹配 → 兼容旧协议直接通过
 
-    # 清洗：保留 A-Z、数字(CRC通过后可能有残余)、冒号
+    # 清洗：保留 A-Z、数字、冒号
     cleaned = []
     for ch in s:
-        if ("A" <= ch <= "Z") or ("0" <= ch <= "9" and crc_ok) or ch == ":":
+        if ("A" <= ch <= "Z") or ("0" <= ch <= "9") or ch == ":":
             cleaned.append(ch)
     cmd = "".join(cleaned)
     if not cmd:
         return None
 
+    if cmd.startswith("SWITCH:OBJECT:"):
+        return cmd
     if cmd in ["SWITCH:OBJECT", "SWITCHOBJECT", "OBJECT"]:
         return "SWITCH:OBJECT"
+    if cmd.startswith("SWITCH:DIGIT:"):
+        return cmd
     if cmd in ["SWITCH:DIGIT", "SWITCHDIGIT", "DIGIT"]:
         return "SWITCH:DIGIT"
+    if cmd.startswith("REQ:ID:"):
+        return cmd
     if cmd == "REQ:ID" or cmd == "REQID":
         return "REQ:ID"
     if cmd in ["REQ:FRESH", "REQFRESH", "REQ:ID:FRESH", "REQIDFRESH"]:
         return "REQ:ID"
+    if cmd.startswith("ACK:ID:"):
+        return cmd
     if cmd == "ACK:ID" or cmd == "ACKID":
         return "ACK:ID"
     return cmd
 
-def process_uart_command(cmd):
-    global need_to_send_result, wait_for_ack
-    global pending_request_generation, pending_request_is_fresh
 
-    if cmd in ["SWITCH:OBJECT", "SWITCH:DIGIT"]:
-        # SWITCH 收到即执行，MCU 端 150ms 重发负责兜底丢包
-        # 冷启动时 current_model_id 预设为 'A' 但 net=None，必须同时检查
-        if cmd == "SWITCH:OBJECT":
-            if current_model_id != 'A' or net is None:
-                debug_log("[CMD] Switch to Object model")
-                old_model_id = current_model_id
-                if not load_model('A'):
-                    debug_log("[CMD] ERROR: Switch to Object failed, SW_OK withheld")
-                    return
-                if current_model_id != old_model_id:
-                    reset_recognition_state(preserve_pending_request=True, begin_new_generation=True)
-            for _ in range(2):
-                uart.write("SW_OK:OBJECT\r\n")
-                time.sleep_ms(10)
-        elif cmd == "SWITCH:DIGIT":
-            if current_model_id != 'B' or net is None:
-                debug_log("[CMD] Switch to Digit model")
-                old_model_id = current_model_id
-                if not load_model('B'):
-                    debug_log("[CMD] ERROR: Switch to Digit failed, SW_OK withheld")
-                    return
-                if current_model_id != old_model_id:
-                    reset_recognition_state(preserve_pending_request=True, begin_new_generation=True)
-            for _ in range(2):
-                uart.write("SW_OK:DIGIT\r\n")
-                time.sleep_ms(10)
+def parse_protocol_command(cmd):
+    parts = cmd.split(":")
+    if len(parts) >= 2 and parts[0] == "SWITCH":
+        target = parts[1]
+        if target in ("OBJECT", "DIGIT"):
+            seq = 0
+            if len(parts) >= 3 and parts[2].isdigit():
+                seq = int(parts[2])
+            return ("SWITCH", target, seq, 0)
+    if len(parts) >= 2 and parts[0] == "REQ" and parts[1] == "ID":
+        req_seq = 0
+        model_seq = 0
+        if len(parts) >= 3 and parts[2].isdigit():
+            req_seq = int(parts[2])
+        if len(parts) >= 4 and parts[3].isdigit():
+            model_seq = int(parts[3])
+        return ("REQ:ID", None, req_seq, model_seq)
+    if len(parts) >= 2 and parts[0] == "ACK" and parts[1] == "ID":
+        req_seq = 0
+        model_seq = 0
+        if len(parts) >= 3 and parts[2].isdigit():
+            req_seq = int(parts[2])
+        if len(parts) >= 4 and parts[3].isdigit():
+            model_seq = int(parts[3])
+        return ("ACK:ID", None, req_seq, model_seq)
+    return (cmd, None, 0, 0)
 
-    elif cmd == "REQ:ID":
-        if wait_for_ack:
-            debug_log("[CMD] REQ:ID ignored, waiting for ACK")
-            return
-        start_fresh_identification_request()
 
-    elif cmd == "ACK:ID":
-        debug_log("[CMD] Received ACK, resuming wait.")
-        reset_recognition_state()
+def queue_model_switch(target_model_id, switch_seq):
+    global desired_model_id, desired_switch_seq, current_model_seq
 
+    if switch_seq == 0:
+        switch_seq = current_model_seq
+
+    if last_switch_ack_model_id == target_model_id and last_switch_ack_seq == switch_seq:
+        send_switch_ack(target_model_id, switch_seq, "OK")
+        return
+
+    if net is not None and current_model_id == target_model_id and desired_model_id is None:
+        current_model_seq = switch_seq
+        send_switch_ack(target_model_id, current_model_seq, "OK")
+        return
+
+    if desired_model_id == target_model_id and desired_switch_seq == switch_seq:
+        return
+
+    desired_model_id = target_model_id
+    desired_switch_seq = switch_seq
+    debug_log("[CMD] Queued switch -> {} seq={}".format(target_model_id, switch_seq))
+
+
+def process_pending_model_switch():
+    global desired_model_id, desired_switch_seq, current_model_seq
+    global switch_last_complete_ms, switch_warmup_remaining
+
+    if desired_model_id is None:
+        return
+
+    now = time.ticks_ms()
+    if current_model_id != desired_model_id and time.ticks_diff(now, switch_last_complete_ms) < MODEL_SWITCH_MIN_INTERVAL_MS:
+        return
+
+    target_model_id = desired_model_id
+    switch_seq = desired_switch_seq
+
+    if net is not None and current_model_id == target_model_id:
+        current_model_seq = switch_seq
+        desired_model_id = None
+        desired_switch_seq = 0
+        send_switch_ack(target_model_id, current_model_seq, "OK")
+        return
+
+    debug_log("[Switch] Begin {} seq={}".format(target_model_id, switch_seq))
+    reset_recognition_state(preserve_pending_request=False, begin_new_generation=True)
+    if load_model(target_model_id):
+        current_model_seq = switch_seq
+        switch_warmup_remaining = MODEL_SWITCH_WARMUP_FRAMES
+        switch_last_complete_ms = time.ticks_ms()
+        desired_model_id = None
+        desired_switch_seq = 0
+        send_switch_ack(target_model_id, current_model_seq, "OK")
+        debug_log("[Switch] Complete {} seq={}".format(target_model_id, current_model_seq))
     else:
-        debug_log("[CMD] Unknown: '{}' (Valid: SWITCH:OBJECT | SWITCH:DIGIT | REQ:ID | ACK:ID)".format(cmd))
-        uart.write("ERROR:Unknown '{}'\r\n".format(cmd))
+        desired_model_id = None
+        desired_switch_seq = 0
+        switch_last_complete_ms = time.ticks_ms()
+        send_switch_ack(target_model_id, switch_seq, "FAIL")
+        debug_log("[Switch] Failed {} seq={}".format(target_model_id, switch_seq))
+
+
+def handle_identification_request(req_seq, model_seq):
+    if model_seq == 0:
+        model_seq = current_model_seq
+
+    if desired_model_id is not None:
+        debug_log("[CMD] REQ ignored, switch pending")
+        return
+
+    if model_seq != 0 and current_model_seq != 0 and model_seq != current_model_seq:
+        debug_log("[CMD] REQ ignored due to stale model seq req={} cur={}".format(
+            model_seq, current_model_seq))
+        return
+
+    if wait_for_ack:
+        if req_seq == last_result_request_seq and model_seq == last_result_model_seq:
+            send_cached_result_packet()
+        else:
+            debug_log("[CMD] REQ ignored, waiting for ACK")
+        return
+
+    start_fresh_identification_request(req_seq=req_seq, model_seq=model_seq)
+
+
+def handle_identification_ack(req_seq, model_seq):
+    if not wait_for_ack:
+        return
+
+    if req_seq and req_seq != last_result_request_seq:
+        debug_log("[CMD] ACK ignored stale req seq={}".format(req_seq))
+        return
+    if model_seq and model_seq != last_result_model_seq:
+        debug_log("[CMD] ACK ignored stale model seq={}".format(model_seq))
+        return
+
+    debug_log("[CMD] Received ACK, resuming wait.")
+    reset_recognition_state()
+
+def process_uart_command(cmd):
+    base_cmd, target, req_seq, model_seq = parse_protocol_command(cmd)
+
+    if base_cmd == "SWITCH":
+        queue_model_switch('A' if target == "OBJECT" else 'B', req_seq)
+    elif base_cmd == "REQ:ID":
+        handle_identification_request(req_seq, model_seq)
+    elif base_cmd == "ACK:ID":
+        handle_identification_ack(req_seq, model_seq)
+    else:
+        debug_log("[CMD] Unknown: '{}'".format(cmd))
 
 def reset_recognition_state(preserve_pending_request=False, begin_new_generation=False):
     """重置识别和通信状态，用于模型切换或收到 ACK 后重新开始"""
     global history_labels, cached_result, cached_result_generation
     global wait_for_ack, need_to_send_result, result_generation, pending_request_generation
-    global pending_request_is_fresh
+    global pending_request_is_fresh, pending_request_seq, pending_request_model_seq
+    global last_result_packet_body, last_result_request_seq, last_result_model_seq
 
     if begin_new_generation:
         result_generation += 1
@@ -442,15 +593,24 @@ def reset_recognition_state(preserve_pending_request=False, begin_new_generation
         need_to_send_result = False
         pending_request_generation = None
         pending_request_is_fresh = False
+        pending_request_seq = 0
+        pending_request_model_seq = 0
+    if not preserve_pending_request:
+        last_result_packet_body = None
+        last_result_request_seq = 0
+        last_result_model_seq = 0
     debug_log("[State] Reset recognition and comm state. gen={}".format(result_generation))
 
-def start_fresh_identification_request():
+def start_fresh_identification_request(req_seq=0, model_seq=0):
     """开启一次当前模型下的新鲜识别请求，禁止复用旧缓存。"""
     global history_labels, cached_result, cached_result_generation
     global wait_for_ack, need_to_send_result, result_generation, pending_request_generation
-    global pending_request_is_fresh
+    global pending_request_is_fresh, pending_request_seq, pending_request_model_seq
 
-    if pending_request_is_fresh and need_to_send_result:
+    if model_seq == 0:
+        model_seq = current_model_seq
+
+    if pending_request_is_fresh and need_to_send_result and req_seq == pending_request_seq and model_seq == pending_request_model_seq:
         debug_log("[CMD] Duplicate request ignored while waiting fresh result. gen={}".format(result_generation))
         return
 
@@ -462,7 +622,10 @@ def start_fresh_identification_request():
     need_to_send_result = True
     pending_request_generation = result_generation
     pending_request_is_fresh = True
-    debug_log("[State] Fresh identification request started. gen={}".format(result_generation))
+    pending_request_seq = req_seq
+    pending_request_model_seq = model_seq
+    debug_log("[State] Fresh identification request started. gen={} req_seq={} model_seq={}".format(
+        result_generation, req_seq, model_seq))
 
 def load_model(model_id):
     """
@@ -506,16 +669,16 @@ def load_model(model_id):
         red.on()   # 红灯：加载中
 
     try:
-        net = tf.load(model_path, load_to_fb=True)
-        gc.collect()
-
-        # ---- 3. 切换采样配置（加载成功后执行）----
+        # 先切相机配置并稳定，再把模型加载到 framebuffer，避免底层内存区互相踩踏。
         sensor.set_framesize(framesize)
-        time.sleep_ms(100)
+        time.sleep_ms(60)
         debug_log("[Switch] Framesize changed to:", framesize)
         sensor.set_windowing(windowing)
         debug_log("[Switch] Windowing changed to:", windowing)
-        settle_sensor_after_switch()
+        settle_sensor_after_switch(discard_frames=2, delay_ms=30)
+
+        net = tf.load(model_path, load_to_fb=True)
+        gc.collect()
 
         # ---- 4. 更新全局状态 ----
         current_labels = model_labels
@@ -534,7 +697,6 @@ def load_model(model_id):
             red.on()
             green.off()
         debug_log("[FAILED] Load error:", e)
-        uart.write("SWITCH:FAIL {}\r\n".format(str(e)))
         return False
 
     finally:
@@ -565,8 +727,10 @@ def handle_uart_command():
             uart_rx_buffer += data.decode()
 
         if len(uart_rx_buffer) > UART_RX_BUFFER_MAX:
-            debug_log("[CMD] UART RX buffer overflow, drop oldest bytes.")
-            uart_rx_buffer = uart_rx_buffer[-UART_RX_BUFFER_MAX:]
+            debug_log("[CMD] UART RX buffer overflow, resync to next line.")
+            tail = uart_rx_buffer[-UART_RX_BUFFER_MAX:]
+            split_pos = tail.find("\n")
+            uart_rx_buffer = tail[split_pos + 1:] if split_pos >= 0 else ""
 
         if "\r" not in uart_rx_buffer and "\n" not in uart_rx_buffer:
             return
@@ -579,7 +743,7 @@ def handle_uart_command():
             cmd = normalize_uart_command(raw_cmd)
             if cmd is None:
                 continue
-            if cmd not in ["SWITCH:OBJECT", "SWITCH:DIGIT", "REQ:ID", "ACK:ID"]:
+            if cmd not in ["SWITCH:OBJECT", "SWITCH:DIGIT", "REQ:ID", "ACK:ID"] and ":" not in cmd[4:]:
                 debug_log("[CMD RAW]", repr(raw_cmd))
             process_uart_command(cmd)
 
@@ -609,9 +773,6 @@ def run_inference(img):
             # 极度关键！这一步必须与电脑端生成数据集时的操作 (cv2.erode) 完全一致，
             # 以确保推理时画面中的黑色数字笔画具有相同的晕染变粗效果，填补实拍断码。
             img.erode(1)
-
-            # 4. 转回 RGB565 格式以匹配模型要求的 3 通道输入
-            img.to_rgb565()
 
             infer_img = img
         else:
@@ -661,7 +822,7 @@ sensor.skip_frames(time=2000)
 # ==================== 启动 & 加载默认模型 ====================
 debug_log("#" * 50)
 debug_log("#  Dual-Model Inference System Started")
-debug_log("#  Commands: SWITCH:OBJECT | SWITCH:DIGIT | REQ:ID | ACK:ID")
+debug_log("#  Commands: SWITCH:OBJECT[:SEQ] | SWITCH:DIGIT[:SEQ] | REQ:ID[:REQ_SEQ[:MODEL_SEQ]] | ACK:ID[:REQ_SEQ[:MODEL_SEQ]]")
 debug_log("#  Result Cache: {}".format("ON" if ENABLE_RESULT_CACHE else "OFF"))
 print("[配置] Fail Frame Save: {}".format("ON" if ENABLE_FAIL_FRAME_SAVE else "OFF"))
 debug_log("#" * 50)
@@ -682,17 +843,23 @@ clock = time.clock()
 while True:
     clock.tick()
     handle_uart_command()
+    process_pending_model_switch()
     img = sensor.snapshot()
     if not DEBUG_LEDS_OFF:
         blue.toggle()   # 蓝灯闪烁：表示正在采集帧
 
     fail_reason = None
+    label = None
+    conf = 0.0
 
     # ---- 1. 串口指令检测（非阻塞）----
     handle_uart_command()
 
     # ---- 2. 推理与连续一致性校验 ----
-    if net is not None:
+    if switch_warmup_remaining > 0:
+        switch_warmup_remaining -= 1
+        debug_log("[Switch] Warmup frame discarded, remain={}".format(switch_warmup_remaining))
+    elif net is not None:
         if not ENABLE_RESULT_CACHE:
             label, conf = run_inference(img)
             cached_result = None
@@ -726,10 +893,6 @@ while True:
                 # 已有缓存结果，可以选择停止运行推理以节省资源，或仅供调试打印
                 label = cached_result
                 conf = 1.0
-    else:
-        label = None
-        conf = 0.0
-
     update_fail_capture_state(fail_reason, label, conf)
 
     # ---- 3. 串口输出与状态响应 ----
@@ -766,14 +929,15 @@ while True:
         if result_to_send is not None:
             # 准备发送数据
             out_id = encode_result_to_protocol_id(current_model_id, result_to_send)
-
-            # 拼接并计算 CRC
-            res_str = "RES:ID:{}".format(out_id)
-            crc_val = calc_crc8(res_str)
-            send_str = "{}:{:02X}\r\n".format(res_str, crc_val)
-
-            uart.write(send_str)
-            debug_log("[TX] " + send_str.strip())
+            result_body = "RES:ID:{}:{}:{}".format(
+                out_id,
+                pending_request_seq,
+                pending_request_model_seq or current_model_seq)
+            last_result_packet_body = result_body
+            last_result_request_seq = pending_request_seq
+            last_result_model_seq = pending_request_model_seq or current_model_seq
+            sent = send_protocol_line(result_body)
+            debug_log("[TX] " + sent)
 
             # 发送后可以设置等待 ACK 状态，也可以靠单片机发送 ACK 清除
             wait_for_ack = True

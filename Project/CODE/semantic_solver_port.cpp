@@ -29,7 +29,7 @@ extern "C" {
     extern void openmv_switch_to_digit_model(void);
     extern void openmv_request_identification(void);
     extern void openmv_cancel_identification_request(void);
-    extern volatile uint8_t switch_model_confirmed;
+    extern void openmv_identification_flow_reset(void);
     
     extern void openmv_send_remap(void);
     extern void openmv_request_map(void);
@@ -675,6 +675,51 @@ static int semantic_move_result_allows_progress(MoveResult result)
             result == MOVE_RESULT_VISUAL_SEGMENT_FORCED_PASS) ? 1 : 0;
 }
 
+static bool semantic_axis_log_enabled(void);
+static bool semantic_manual_consume_visual_segment_limits(int target_row, int target_col, MoveResult *result);
+static bool semantic_manual_consume_visual_segment_limits_float(float target_row_1based,
+                                                                float target_col_1based,
+                                                                MoveResult *result);
+
+static bool semantic_execute_visual_guided_float(float target_row_1based,
+                                                 float target_col_1based,
+                                                 uint8_t axis_lock_enable,
+                                                 MoveResult *result)
+{
+    if (result == RT_NULL) {
+        return false;
+    }
+    if (semantic_axis_log_enabled()) {
+        rt_kprintf("[VIS_GUIDE-AXIS] target=(%.2f,%.2f) axis_lock=%s\n",
+                   (double)target_row_1based,
+                   (double)target_col_1based,
+                   axis_lock_enable ? "ON" : "OFF");
+    }
+    visual_guide_set_axis_lock_enabled(axis_lock_enable);
+    *result = move_to_grid_visual_guided_float(target_row_1based, target_col_1based);
+    if (!semantic_manual_consume_visual_segment_limits_float(target_row_1based,
+                                                             target_col_1based,
+                                                             result)) {
+        if (semantic_axis_log_enabled()) {
+            rt_kprintf("[VIS_GUIDE-AXIS] interrupted target=(%.2f,%.2f) axis_lock=%s\n",
+                       (double)target_row_1based,
+                       (double)target_col_1based,
+                       axis_lock_enable ? "ON" : "OFF");
+        }
+        visual_guide_set_axis_lock_enabled(0u);
+        return false;
+    }
+    if (semantic_axis_log_enabled()) {
+        rt_kprintf("[VIS_GUIDE-AXIS] done target=(%.2f,%.2f) axis_lock=%s result=%s\n",
+                   (double)target_row_1based,
+                   (double)target_col_1based,
+                   axis_lock_enable ? "ON" : "OFF",
+                   move_result_name(*result));
+    }
+    visual_guide_set_axis_lock_enabled(0u);
+    return true;
+}
+
 static bool semantic_manual_consume_visual_segment_limits(int target_row, int target_col, MoveResult *result)
 {
     if (result == RT_NULL) {
@@ -1003,6 +1048,88 @@ extern "C" char solver_next_dir = ' ';
 extern "C" int solver_current_row = 0;
 extern "C" int solver_current_col = 0;
 
+static int semantic_diag_extract_map_player_g1(const char *map_data, int *row_g1, int *col_g1)
+{
+    int row = 1;
+    int col = 1;
+    const char *p = map_data;
+
+    if (!map_data || !row_g1 || !col_g1) {
+        return 0;
+    }
+
+    while (*p) {
+        if (*p == '@') {
+            *row_g1 = row;
+            *col_g1 = col;
+            return 1;
+        }
+        if (*p == '\n') {
+            row++;
+            col = 1;
+        } else if (*p != '\r') {
+            col++;
+        }
+        p++;
+    }
+    return 0;
+}
+
+static void semantic_diag_dump_start_context(const char *tag, const char *map_data)
+{
+    const ObserverPose *pose = motion_pose_get();
+    uint32_t abs_rx_seq = 0u;
+    uint32_t abs_applied_seq = 0u;
+    uint32_t abs_age_ms = 0u;
+    float abs_conf = 0.0f;
+    uint8_t global_valid = 0u;
+    int pose_g0_row = -1;
+    int pose_g0_col = -1;
+    int pose_g1_row = -1;
+    int pose_g1_col = -1;
+    int map_g1_row = -1;
+    int map_g1_col = -1;
+    int map_ok = 0;
+
+    if (motion_pose_project_grid(&pose_g0_row, &pose_g0_col)) {
+        pose_g1_row = pose_g0_row + 1;
+        pose_g1_col = pose_g0_col + 1;
+    }
+    map_ok = semantic_diag_extract_map_player_g1(map_data, &map_g1_row, &map_g1_col);
+    global_valid = visual_global_debug_get_status(&abs_rx_seq, &abs_applied_seq, &abs_age_ms, &abs_conf);
+
+    rt_kprintf("[SOLVER-START-DIAG] tag=%s mode=%s map@_g1=(%d,%d) solver_cur_g1=(%d,%d) "
+               "cur_cm=(%.1f,%.1f) angle=%.1f pose_valid=%d pose_cm=(%.1f,%.1f,%.1f) pose_g1=(%d,%d) "
+               "abs_raw=(%.2f,%.2f) abs_car_g1=(%d,%d) abs_dt=%d raw_conf=%.2f raw_seq=%u raw_age=%u "
+               "global_valid=%d rx=%u ap=%u g_age=%u g_conf=%.2f\n",
+               (tag && tag[0] != '\0') ? tag : "-",
+               semantic_auto_solve_is_enabled() ? "auto" : "manual",
+               map_ok ? map_g1_row : -1,
+               map_ok ? map_g1_col : -1,
+               solver_current_row, solver_current_col,
+               current_position.x, current_position.y,
+               current_angle,
+               (pose && pose->valid) ? 1 : 0,
+               pose ? pose->x_cm : 0.0f,
+               pose ? pose->y_cm : 0.0f,
+               pose ? pose->theta_deg : 0.0f,
+               pose_g1_row, pose_g1_col,
+               openmv_abs_row, openmv_abs_col,
+               (openmv_abs_car_row >= 0) ? (openmv_abs_car_row + 1) : -1,
+               (openmv_abs_car_col >= 0) ? (openmv_abs_car_col + 1) : -1,
+               openmv_abs_dt_ms,
+               openmv_abs_conf,
+               (unsigned int)openmv_abs_update_seq,
+               (openmv_abs_update_tick_ms > 0u && rt_tick_get() >= openmv_abs_update_tick_ms)
+                   ? (unsigned int)(rt_tick_get() - openmv_abs_update_tick_ms)
+                   : 0u,
+               global_valid ? 1 : 0,
+               (unsigned int)abs_rx_seq,
+               (unsigned int)abs_applied_seq,
+               (unsigned int)abs_age_ms,
+               abs_conf);
+}
+
 extern "C" int semantic_manual_is_enabled(void) {
     return g_manual_debug_enabled ? 1 : 0;
 }
@@ -1071,6 +1198,8 @@ static int semantic_start_cached_map_from_key4(int stepwise_debug, const char* s
         rt_kprintf("[KEY4 START] accepted normal run map_len=%d\n", (int)strlen(openmv_map_cache));
     }
 
+    semantic_diag_dump_start_context(stepwise_debug ? "key4_phase0_before_solver" : "key4_normal_before_solver",
+                                     openmv_map_cache);
     g_manual_launch_ready = 0;
     current_angle_start_flag = 0;
     SysAnglePID_flag = 0;
@@ -1224,6 +1353,11 @@ static bool* subtask_visited_data_global = NULL;
 typedef bool VisitedArray[45][45][45][45];
 
 static SemanticSolver* g_solver_instance = NULL;
+
+static bool semantic_axis_log_enabled(void)
+{
+    return (g_solver_instance != NULL && g_solver_instance->debug_stats) ? true : false;
+}
 
 /* ------------------------------------------------------------------
  * Classic IDA* 启发用避墙 BFS 距离表 (2026-05 C-2 扩展)
@@ -1552,11 +1686,11 @@ void SemanticSolver::parse_map(const char* map_str) {
                     
                     if (ch >= 'A' && ch <= 'J') {
                         if (box_count < MAX_BOXES) {
-                            boxes[box_count++] = {ch, pos, true, true, false, 0};
+                            boxes[box_count++] = {ch, pos, true, true, false, 0, false, 0};
                         }
                     } else if (ch >= '0' && ch <= '9') {
                         if (target_count < MAX_TARGETS) {
-                            targets[target_count++] = {ch, pos, true, false, 0};
+                            targets[target_count++] = {ch, pos, true, false, 0, false, 0};
                         }
                     } else if (ch == '@') {
                         player = pos;
@@ -1564,12 +1698,12 @@ void SemanticSolver::parse_map(const char* map_str) {
                     } else if (ch == '.') {
                         char next_digit = '0' + target_count;
                         if (target_count < MAX_TARGETS && next_digit <= '9') {
-                            targets[target_count++] = {next_digit, pos, false, false, 0};
+                            targets[target_count++] = {next_digit, pos, false, false, 0, false, 0};
                         }
                     } else if (ch == '$') {
                         char next_char = 'A' + box_count;
                         if (box_count < MAX_BOXES && next_char <= 'J') {
-                            boxes[box_count++] = {next_char, pos, true, false, false, 0};
+                            boxes[box_count++] = {next_char, pos, true, false, false, 0, false, 0};
                         }
                     } else if (ch == '*') {
                         if (bomb_count < MAX_BOXES) {
@@ -2865,13 +2999,11 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
     return best_neighbor->x != -1;
 }
 
-bool SemanticSolver::has_verified_semantic_pair_bijection() const {
-    // Skip-Pair 硬前置条件：
-    // 1. 每个已验证活跃箱子必须携带合法 real_id (A-J)，real_id==0 的跳过项直接拒绝
-    // 2. 每个已验证目的地必须携带合法 real_id (0-9)
-    // 3. 已验证部分按 real_id 槽位严格一一配对：无重复、无孤槽
-    int box_slot_count[10] = {0};
-    int target_slot_count[10] = {0};
+bool SemanticSolver::collect_verified_semantic_slot_counts(int box_slot_count[10],
+                                                           int target_slot_count[10]) const {
+    if (!box_slot_count || !target_slot_count) return false;
+    memset(box_slot_count, 0, sizeof(int) * 10);
+    memset(target_slot_count, 0, sizeof(int) * 10);
 
     for (int i = 0; i < box_count; ++i) {
         if (!boxes[i].active || !boxes[i].verified) continue;
@@ -2887,9 +3019,131 @@ bool SemanticSolver::has_verified_semantic_pair_bijection() const {
 
     for (int k = 0; k < 10; ++k) {
         if (box_slot_count[k] > 1 || target_slot_count[k] > 1) return false;
-        if ((box_slot_count[k] == 0) != (target_slot_count[k] == 0)) return false;
     }
 
+    return true;
+}
+
+int SemanticSolver::semantic_observation_retry_penalty(bool is_box, int index) const {
+    if (index < 0) return 0;
+
+    if (is_box) {
+        if (index >= box_count) return 0;
+        int penalty = boxes[index].obs_attempts * 100000;
+        if (boxes[index].obs_failed) penalty += 50000;
+        return penalty;
+    }
+
+    if (index >= target_count) return 0;
+    int penalty = targets[index].obs_attempts * 100000;
+    if (targets[index].obs_failed) penalty += 50000;
+    return penalty;
+}
+
+bool SemanticSolver::semantic_observation_retry_exhausted(bool is_box, int index) const {
+    if (index < 0) return false;
+    if (is_box) {
+        if (index >= box_count) return false;
+        return boxes[index].obs_attempts >= SEMANTIC_OBSERVE_MAX_RETRIES;
+    }
+    if (index >= target_count) return false;
+    return targets[index].obs_attempts >= SEMANTIC_OBSERVE_MAX_RETRIES;
+}
+
+void SemanticSolver::mark_semantic_observation_success(bool is_box, int index, char real_id) {
+    if (index < 0) return;
+
+    if (is_box) {
+        if (index >= box_count) return;
+        boxes[index].real_id = real_id;
+        boxes[index].verified = true;
+        boxes[index].show_id = true;
+        boxes[index].obs_failed = false;
+        boxes[index].obs_attempts = 0;
+        return;
+    }
+
+    if (index >= target_count) return;
+    targets[index].real_id = real_id;
+    targets[index].verified = true;
+    targets[index].show_id = true;
+    targets[index].obs_failed = false;
+    targets[index].obs_attempts = 0;
+}
+
+void SemanticSolver::mark_semantic_observation_failure(bool is_box, int index) {
+    if (index < 0) return;
+
+    if (is_box) {
+        if (index >= box_count) return;
+        boxes[index].verified = false;
+        boxes[index].real_id = 0;
+        boxes[index].show_id = false;
+        boxes[index].obs_failed = true;
+        if (boxes[index].obs_attempts < 255) ++boxes[index].obs_attempts;
+        return;
+    }
+
+    if (index >= target_count) return;
+    targets[index].verified = false;
+    targets[index].real_id = 0;
+    targets[index].show_id = false;
+    targets[index].obs_failed = true;
+    if (targets[index].obs_attempts < 255) ++targets[index].obs_attempts;
+}
+
+bool SemanticSolver::infer_closure_unique_semantic_slots(bool infer_box_slot,
+                                                         bool infer_target_slot,
+                                                         int* inferred_box_idx,
+                                                         int* inferred_target_idx) const {
+    if (!infer_box_slot && !infer_target_slot) return false;
+    if (infer_box_slot && !inferred_box_idx) return false;
+    if (infer_target_slot && !inferred_target_idx) return false;
+    if (inferred_box_idx) *inferred_box_idx = -1;
+    if (inferred_target_idx) *inferred_target_idx = -1;
+
+    int active_box_count = 0;
+    for (int i = 0; i < box_count; ++i) {
+        if (boxes[i].active) ++active_box_count;
+    }
+    if (active_box_count <= 0 || active_box_count != target_count || active_box_count > 10) {
+        return false;
+    }
+
+    int box_slot_count[10];
+    int target_slot_count[10];
+    if (!collect_verified_semantic_slot_counts(box_slot_count, target_slot_count)) {
+        return false;
+    }
+
+    bool closure_slot[10] = {0};
+    int closure_count = 0;
+    for (int k = 0; k < 10; ++k) {
+        if (box_slot_count[k] > 0 || target_slot_count[k] > 0) {
+            closure_slot[k] = true;
+            ++closure_count;
+        }
+    }
+    if (closure_count != active_box_count) return false;
+
+    int box_candidate = -1;
+    int target_candidate = -1;
+    for (int k = 0; k < 10; ++k) {
+        if (!closure_slot[k]) continue;
+        if (infer_box_slot && box_slot_count[k] == 0) {
+            if (box_candidate >= 0) return false;
+            box_candidate = k;
+        }
+        if (infer_target_slot && target_slot_count[k] == 0) {
+            if (target_candidate >= 0) return false;
+            target_candidate = k;
+        }
+    }
+
+    if (infer_box_slot && box_candidate < 0) return false;
+    if (infer_target_slot && target_candidate < 0) return false;
+    if (inferred_box_idx) *inferred_box_idx = box_candidate;
+    if (inferred_target_idx) *inferred_target_idx = target_candidate;
     return true;
 }
 
@@ -2905,20 +3159,13 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
     int unv_tgt = 0;
     int last_unv_box_idx = -1;
     int last_unv_tgt_idx = -1;
-    bool used_letter[10] = {0};
-    bool used_digit[10] = {0};
 
     SimpleVector<point> obstacles;
     build_identification_obstacles(obstacles);
 
     for (int i = 0; i < box_count; ++i) {
         if (!boxes[i].active) continue;
-        if (boxes[i].verified) {
-            if (boxes[i].real_id >= 'A' && boxes[i].real_id <= 'J') {
-                used_letter[boxes[i].real_id - 'A'] = true;
-            }
-            continue;
-        }
+        if (boxes[i].verified) continue;
 
         has_pending = true;
         ++unv_box;
@@ -2937,22 +3184,34 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
             candidate.reachable = true;
             candidate.observe_pos = best_neighbor;
             candidate.path_cost = best_cost;
+            int candidate_penalty = semantic_observation_retry_penalty(true, i);
+            int best_penalty = has_reachable ? semantic_observation_retry_penalty(best_plan.type == ObservationTargetType::BOX,
+                                                                                  best_plan.index)
+                                             : 0;
+            int candidate_rank = candidate.path_cost + candidate_penalty;
+            int best_rank = has_reachable ? (best_plan.path_cost + best_penalty) : 999999999;
             int target_dist = heuristic(player, boxes[i].pos);
             int best_target_dist = (best_plan.target_pos.x == -1)
                                    ? 999999
                                    : heuristic(player, best_plan.target_pos);
             if (!has_reachable ||
-                candidate.path_cost < best_plan.path_cost ||
-                (candidate.path_cost == best_plan.path_cost && target_dist < best_target_dist)) {
+                candidate_rank < best_rank ||
+                (candidate_rank == best_rank && target_dist < best_target_dist)) {
                 best_plan = candidate;
                 has_reachable = true;
             }
         } else {
+            int candidate_penalty = semantic_observation_retry_penalty(true, i);
             int target_dist = heuristic(player, boxes[i].pos);
+            int candidate_rank = target_dist + candidate_penalty;
             int fallback_dist = (fallback_plan.target_pos.x == -1)
                                 ? 999999
                                 : heuristic(player, fallback_plan.target_pos);
-            if (!has_fallback || target_dist < fallback_dist) {
+            int fallback_penalty = has_fallback ? semantic_observation_retry_penalty(fallback_plan.type == ObservationTargetType::BOX,
+                                                                                     fallback_plan.index)
+                                                : 0;
+            int fallback_rank = has_fallback ? (fallback_dist + fallback_penalty) : 999999999;
+            if (!has_fallback || candidate_rank < fallback_rank) {
                 fallback_plan = candidate;
                 has_fallback = true;
             }
@@ -2960,12 +3219,7 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
     }
 
     for (int i = 0; i < target_count; ++i) {
-        if (targets[i].verified) {
-            if (targets[i].real_id >= '0' && targets[i].real_id <= '9') {
-                used_digit[targets[i].real_id - '0'] = true;
-            }
-            continue;
-        }
+        if (targets[i].verified) continue;
 
         has_pending = true;
         ++unv_tgt;
@@ -2984,22 +3238,34 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
             candidate.reachable = true;
             candidate.observe_pos = best_neighbor;
             candidate.path_cost = best_cost;
+            int candidate_penalty = semantic_observation_retry_penalty(false, i);
+            int best_penalty = has_reachable ? semantic_observation_retry_penalty(best_plan.type == ObservationTargetType::BOX,
+                                                                                  best_plan.index)
+                                             : 0;
+            int candidate_rank = candidate.path_cost + candidate_penalty;
+            int best_rank = has_reachable ? (best_plan.path_cost + best_penalty) : 999999999;
             int target_dist = heuristic(player, targets[i].pos);
             int best_target_dist = (best_plan.target_pos.x == -1)
                                    ? 999999
                                    : heuristic(player, best_plan.target_pos);
             if (!has_reachable ||
-                candidate.path_cost < best_plan.path_cost ||
-                (candidate.path_cost == best_plan.path_cost && target_dist < best_target_dist)) {
+                candidate_rank < best_rank ||
+                (candidate_rank == best_rank && target_dist < best_target_dist)) {
                 best_plan = candidate;
                 has_reachable = true;
             }
         } else {
+            int candidate_penalty = semantic_observation_retry_penalty(false, i);
             int target_dist = heuristic(player, targets[i].pos);
+            int candidate_rank = target_dist + candidate_penalty;
             int fallback_dist = (fallback_plan.target_pos.x == -1)
                                 ? 999999
                                 : heuristic(player, fallback_plan.target_pos);
-            if (!has_fallback || target_dist < fallback_dist) {
+            int fallback_penalty = has_fallback ? semantic_observation_retry_penalty(fallback_plan.type == ObservationTargetType::BOX,
+                                                                                     fallback_plan.index)
+                                                : 0;
+            int fallback_rank = has_fallback ? (fallback_dist + fallback_penalty) : 999999999;
+            if (!has_fallback || candidate_rank < fallback_rank) {
                 fallback_plan = candidate;
                 has_fallback = true;
             }
@@ -3012,29 +3278,35 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
     }
 
 #if ENABLE_SEMANTIC_OBSERVE_SKIP
-    if (unv_box == 1 && unv_tgt == 1 &&
-        last_unv_box_idx >= 0 && last_unv_tgt_idx >= 0 &&
-        has_verified_semantic_pair_bijection()) {
-        int free_idx = -1;
-        for (int k = 0; k < 10; ++k) {
-            if (!used_letter[k] && !used_digit[k]) {
-                free_idx = k;
-                break;
-            }
-        }
-        if (free_idx >= 0) {
+    bool need_box_skip = (unv_box == 1 && last_unv_box_idx >= 0);
+    bool need_target_skip = (unv_tgt == 1 && last_unv_tgt_idx >= 0);
+    if (need_box_skip || need_target_skip) {
+        int inferred_box_idx = -1;
+        int inferred_target_idx = -1;
+        if (infer_closure_unique_semantic_slots(need_box_skip,
+                                                need_target_skip,
+                                                &inferred_box_idx,
+                                                &inferred_target_idx)) {
             ObservationPlan skip_plan;
             skip_plan.exists = true;
-            skip_plan.skip_pair = true;
+            skip_plan.skip_inference = true;
             skip_plan.reachable = true;
-            skip_plan.type = ObservationTargetType::BOX;
-            skip_plan.index = last_unv_box_idx;
-            skip_plan.peer_index = last_unv_tgt_idx;
-            skip_plan.target_pos = boxes[last_unv_box_idx].pos;
+            skip_plan.synth_box = need_box_skip;
+            skip_plan.synth_target = need_target_skip;
+            if (need_box_skip) {
+                skip_plan.box_index = last_unv_box_idx;
+                skip_plan.synthetic_box_real_id = (char)('A' + inferred_box_idx);
+                skip_plan.target_pos = boxes[last_unv_box_idx].pos;
+            }
+            if (need_target_skip) {
+                skip_plan.target_index = last_unv_tgt_idx;
+                skip_plan.synthetic_target_real_id = (char)('0' + inferred_target_idx);
+                if (!need_box_skip) {
+                    skip_plan.target_pos = targets[last_unv_tgt_idx].pos;
+                }
+            }
             skip_plan.observe_pos = player;
             skip_plan.path_cost = 0;
-            skip_plan.synthetic_box_real_id = (char)('A' + free_idx);
-            skip_plan.synthetic_target_real_id = (char)('0' + free_idx);
             *plan = skip_plan;
             return true;
         }
@@ -3062,6 +3334,84 @@ char SemanticSolver::get_dry_run_observed_id(const ObservationPlan& plan) const 
     }
     return 0;
 }
+
+namespace {
+
+static OpenmvModelId observation_plan_model_id(bool is_box)
+{
+    return is_box ? OPENMV_MODEL_OBJECT : OPENMV_MODEL_DIGIT;
+}
+
+static const char* observation_plan_model_name(bool is_box)
+{
+    return is_box ? "Object" : "Digit";
+}
+
+static const char* observation_plan_type_name(bool is_box)
+{
+    return is_box ? "box" : "digit";
+}
+
+static void observation_request_model_if_needed(bool is_box,
+                                                point target_pos,
+                                                point observe_pos)
+{
+    OpenmvModelId target_model = observation_plan_model_id(is_box);
+    if (openmv_is_model_ready(target_model)) {
+        rt_kprintf("[OBS-P1] switch skip type=%s target=(%d,%d) observe=(%d,%d) reason=already_ready\n",
+                   observation_plan_type_name(is_box),
+                   target_pos.x + 1, target_pos.y + 1,
+                   observe_pos.x + 1, observe_pos.y + 1);
+        return;
+    }
+
+    if (openmv_get_desired_model() == target_model) {
+        rt_kprintf("[OBS-P1] switch reuse type=%s target=(%d,%d) observe=(%d,%d) reason=pending_same_model\n",
+                   observation_plan_type_name(is_box),
+                   target_pos.x + 1, target_pos.y + 1,
+                   observe_pos.x + 1, observe_pos.y + 1);
+        return;
+    }
+
+    rt_kprintf("[OBS-P1] switch start type=%s target=(%d,%d) observe=(%d,%d)\n",
+               observation_plan_type_name(is_box),
+               target_pos.x + 1, target_pos.y + 1,
+               observe_pos.x + 1, observe_pos.y + 1);
+    if (is_box) {
+        openmv_switch_to_object_model();
+    } else {
+        openmv_switch_to_digit_model();
+    }
+}
+
+static bool observation_wait_model_ready(bool is_box, uint32_t timeout_ms)
+{
+    OpenmvModelId target_model = observation_plan_model_id(is_box);
+    uint32_t switch_start = rt_tick_get();
+
+    if (openmv_is_model_ready(target_model)) {
+        rt_kprintf("[OBS-P1] model ready type=%s elapsed=0 ms\n",
+                   observation_plan_type_name(is_box));
+        return true;
+    }
+
+    while (!openmv_is_model_ready(target_model)) {
+        rt_thread_mdelay(50);
+        if (rt_tick_get() - switch_start > timeout_ms) {
+            rt_kprintf("[OBS-P1] model switch timeout type=%s elapsed=%d ms\n",
+                       observation_plan_type_name(is_box),
+                       (int)(rt_tick_get() - switch_start));
+            return false;
+        }
+    }
+
+    rt_kprintf("[OBS-P1] model switch confirmed type=%s elapsed=%d ms\n",
+               observation_plan_type_name(is_box),
+               (int)(rt_tick_get() - switch_start));
+    return true;
+}
+
+} // namespace
 
 bool SemanticSolver::execute_observation_turn(point target_pos, const char* pause_reason) {
     if (dry_run) {
@@ -3700,8 +4050,10 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                     }
                     solver_next_target_row = (int)(vis_target_row + 0.5f);
                     solver_next_target_col = (int)(vis_target_col + 0.5f);
-                    move_result = move_to_grid_visual_guided_float(vis_target_row, vis_target_col);
-                    if (!semantic_manual_consume_visual_segment_limits_float(vis_target_row, vis_target_col, &move_result)) {
+                    if (!semantic_execute_visual_guided_float(vis_target_row,
+                                                              vis_target_col,
+                                                              action.type == ActionType::PUSH ? 1u : 0u,
+                                                              &move_result)) {
                         return false;
                     }
                 } else {
@@ -3911,6 +4263,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         // --- New: Move String & Physical Move ---
         point target_pos = player;
         
+        bool merged_with_push = false;
         if (action.type == ActionType::MOVE) {
             target_pos = action.pos;
             // Merge rule: C-seg2 + B/D same direction
@@ -3924,6 +4277,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                 if (point_manhattan_len(merge_dir) == 1 && point_manhattan_len(seg_dir) == 1
                     && merge_dir.x == seg_dir.x && merge_dir.y == seg_dir.y) {
                     target_pos = plan[i + 1].player_to;
+                    merged_with_push = true;
                     if (debug_stats) {
                         rt_kprintf("[PUSH-REPOS] exec=step merge=Cseg2+push merge_to=(%d,%d)\n",
                                    target_pos.x + 1, target_pos.y + 1);
@@ -4069,8 +4423,10 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     }
                     solver_next_target_row = (int)(vis_target_row + 0.5f);
                     solver_next_target_col = (int)(vis_target_col + 0.5f);
-                    move_result = move_to_grid_visual_guided_float(vis_target_row, vis_target_col);
-                    if (!semantic_manual_consume_visual_segment_limits_float(vis_target_row, vis_target_col, &move_result)) {
+                    if (!semantic_execute_visual_guided_float(vis_target_row,
+                                                              vis_target_col,
+                                                              (action.type == ActionType::PUSH || merged_with_push) ? 1u : 0u,
+                                                              &move_result)) {
                         g_is_long_push = 0;
                         move_clear_segment_preview();
                         return false;
@@ -4716,10 +5072,11 @@ static MoveResult execute_return_target_visual_guided_float(float target_row_1ba
 {
     int target_row_display = (int)(target_row_1based + 0.5f);
     int target_col_display = (int)(target_col_1based + 0.5f);
-    MoveResult move_ret = move_to_grid_visual_guided_float(target_row_1based, target_col_1based);
-    if (!semantic_manual_consume_visual_segment_limits_float(target_row_1based,
-                                                             target_col_1based,
-                                                             &move_ret)) {
+    MoveResult move_ret = MOVE_RESULT_ABORTED;
+    if (!semantic_execute_visual_guided_float(target_row_1based,
+                                              target_col_1based,
+                                              0u,
+                                              &move_ret)) {
         char target_row_buf[12];
         char target_col_buf[12];
         format_return_grid_x100(target_row_buf, sizeof(target_row_buf), target_row_1based);
@@ -5088,14 +5445,11 @@ void SemanticSolver::prepare_dry_run_identification() {
         // 从 id 字段推导 real_id（模拟 Phase 1 识别结果）
         for (int i = 0; i < box_count; i++) {
             if (boxes[i].active) {
-                boxes[i].verified = true;
-                boxes[i].real_id = boxes[i].id;  // id 存储的是 A-J
-                boxes[i].show_id = true;
+                mark_semantic_observation_success(true, i, boxes[i].id);  // id 存储的是 A-J
             }
         }
         for (int i = 0; i < target_count; i++) {
-            targets[i].verified = true;
-            targets[i].real_id = targets[i].id;  // id 存储的是 0-9
+            mark_semantic_observation_success(false, i, targets[i].id);  // id 存储的是 0-9
         }
         if (debug_stats) rt_kprintf("[SOLVER] dry_run: simulated Phase 1 identification from map chars\n");
     } else {
@@ -5103,6 +5457,8 @@ void SemanticSolver::prepare_dry_run_identification() {
         for (int i = 0; i < box_count; i++) {
             if (boxes[i].active) {
                 boxes[i].verified = true;
+                boxes[i].obs_failed = false;
+                boxes[i].obs_attempts = 0;
             }
         }
         if (debug_stats) rt_kprintf("[SOLVER] dry_run: marked all boxes verified for Classic mode\n");
@@ -5320,11 +5676,12 @@ void SemanticSolver::solve() {
 
                 // --- 首点观察：直接用 REQ:ID，模型结果区分 Classic/Semantic ---
                 rt_kprintf("[DIAG-10] before switch+req for first observation\n");
+                openmv_identification_flow_reset();
 
                 rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 switch obj");
                 openmv_switch_to_object_model();
                 uint32_t switch_start = rt_tick_get();
-                while (!switch_model_confirmed) {
+                while (!openmv_is_model_ready(OPENMV_MODEL_OBJECT)) {
                     rt_thread_mdelay(50);
                     if (rt_tick_get() - switch_start > 3000) {
                         solver_log("Model Switch Timeout in phase0!");
@@ -5334,7 +5691,7 @@ void SemanticSolver::solve() {
                         break;
                     }
                 }
-                if (switch_model_confirmed) {
+                if (openmv_is_model_ready(OPENMV_MODEL_OBJECT)) {
                     rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 switch ok");
                     rt_kprintf("[PHASE0] model switch confirmed in %d ms\n",
                                (int)(rt_tick_get() - switch_start));
@@ -5369,15 +5726,15 @@ void SemanticSolver::solve() {
                 } else if (incoming_id >= 'A' && incoming_id <= 'J') {
                     solver_log("REQ:ID -> '%c'. Mode = Semantic", incoming_id);
                     game_mode = 1;
-                    boxes[target_idx].real_id = incoming_id;
-                    boxes[target_idx].verified = true;
-                    boxes[target_idx].show_id = true;
+                    mark_semantic_observation_success(true, target_idx, incoming_id);
                     rt_kprintf("[PHASE0] REQ:ID='%c' => Semantic with concrete box id\n", incoming_id);
                 } else if (incoming_id == 'N') {
                     solver_log("REQ:ID -> 'N' (background). Mode = Classic");
                     game_mode = 0;
                     boxes[target_idx].verified = true;
                     boxes[target_idx].show_id = false;
+                    boxes[target_idx].obs_failed = false;
+                    boxes[target_idx].obs_attempts = 0;
                     rt_kprintf("[PHASE0] REQ:ID='N' => Classic\n");
                 } else {
                     solver_log("Unknown REQ:ID '%c'. Defaulting to Semantic.", incoming_id);
@@ -5425,18 +5782,29 @@ void SemanticSolver::solve() {
                 break; 
             }
 
-            if (plan.skip_pair) {
-                boxes[plan.index].real_id = plan.synthetic_box_real_id;
-                boxes[plan.index].verified = true;
-                boxes[plan.index].show_id = true;
-                targets[plan.peer_index].real_id = plan.synthetic_target_real_id;
-                targets[plan.peer_index].verified = true;
-                targets[plan.peer_index].show_id = true;
-                PRINT_MSG("Skip-Pair Box %c <-> Tgt %c (syn %c/%c)\n",
-                          boxes[plan.index].id,
-                          targets[plan.peer_index].id,
-                          boxes[plan.index].real_id,
-                          targets[plan.peer_index].real_id);
+            if (plan.skip_inference) {
+                if (plan.synth_box && plan.box_index >= 0 && plan.box_index < box_count) {
+                    mark_semantic_observation_success(true, plan.box_index, plan.synthetic_box_real_id);
+                }
+                if (plan.synth_target && plan.target_index >= 0 && plan.target_index < target_count) {
+                    mark_semantic_observation_success(false, plan.target_index, plan.synthetic_target_real_id);
+                }
+
+                if (plan.synth_box && plan.synth_target) {
+                    PRINT_MSG("Skip-Pair Box %c <-> Tgt %c (syn %c/%c)\n",
+                              boxes[plan.box_index].id,
+                              targets[plan.target_index].id,
+                              boxes[plan.box_index].real_id,
+                              targets[plan.target_index].real_id);
+                } else if (plan.synth_target) {
+                    PRINT_MSG("Skip-Target Tgt %c (syn %c)\n",
+                              targets[plan.target_index].id,
+                              targets[plan.target_index].real_id);
+                } else if (plan.synth_box) {
+                    PRINT_MSG("Skip-Box Box %c (syn %c)\n",
+                              boxes[plan.box_index].id,
+                              boxes[plan.box_index].real_id);
+                }
                 capture_replay_frame();
                 print_grid();
                 continue;
@@ -5445,6 +5813,20 @@ void SemanticSolver::solve() {
             bool is_box = (plan.type == ObservationTargetType::BOX);
             int target_idx = plan.index;
             point target_pos = plan.target_pos;
+            if (semantic_observation_retry_exhausted(is_box, target_idx)) {
+                solver_log("Phase 1 exhausted retries for %s at (%d,%d)",
+                           is_box ? "box" : "target",
+                           target_pos.x + 1, target_pos.y + 1);
+                rt_snprintf(last_action_status, sizeof(last_action_status),
+                            "P1 retry exhausted: %s(%d,%d)",
+                            is_box ? "box" : "tgt",
+                            target_pos.x + 1, target_pos.y + 1);
+                rt_kprintf("[OBS-P1] retry exhausted for %s at (%d,%d), abort phase1\n",
+                           is_box ? "box" : "target",
+                           target_pos.x + 1, target_pos.y + 1);
+                if (!dry_run) buzzer_try_send(3);
+                return;
+            }
             solver_log("Verify %s (%d,%d) via (%d,%d) cost=%d",
                        is_box ? "Box" : "Tgt",
                        target_pos.x + 1, target_pos.y + 1,
@@ -5452,15 +5834,25 @@ void SemanticSolver::solve() {
                        plan.path_cost);
 
             if (!plan.reachable) {
-                solver_log("Unreachable!");
-                // Mark verified to skip
-                if (is_box) boxes[target_idx].verified = true; 
-                else targets[target_idx].verified = true;
-                capture_replay_frame();
-                print_grid();
-                continue;
+                solver_log("Phase 1 fatal: no reachable observation target");
+                rt_snprintf(last_action_status, sizeof(last_action_status),
+                            "P1 unreachable: %s(%d,%d)",
+                            is_box ? "box" : "tgt",
+                            target_pos.x + 1, target_pos.y + 1);
+                rt_kprintf("[OBS-P1] no reachable observation path for %s at (%d,%d), abort phase1\n",
+                           is_box ? "box" : "target",
+                           target_pos.x + 1, target_pos.y + 1);
+                if (!dry_run) buzzer_try_send(3);
+                return;
             }
-            
+
+            if (!dry_run) {
+                solver_log("Pre-switch to %s Model before move...", observation_plan_model_name(is_box));
+                rt_snprintf(last_action_status, sizeof(last_action_status), "P1 pre-switch %s",
+                            is_box ? "obj" : "digit");
+                observation_request_model_if_needed(is_box, target_pos, plan.observe_pos);
+            }
+
             // 3. Move there
             SimpleVector<Action> move_actions;
             for(int k=1; k<plan.path.size; ++k) {
@@ -5485,116 +5877,85 @@ void SemanticSolver::solve() {
             }
             
             bool timeout = false;
+            bool switch_timeout = false;
             if (dry_run) {
                 incoming_id = get_dry_run_observed_id(plan);
                 solver_log("dry_run ID: %c", incoming_id ? incoming_id : '?');
             } else {
-                // --- Switch Model based on Target Type ---
-                solver_log("Switching to %s Model...", is_box ? "Object" : "Digit");
-                rt_snprintf(last_action_status, sizeof(last_action_status), "P1 switch %s",
-                            is_box ? "obj" : "digit");
-                rt_kprintf("[OBS-P1] switch start type=%s target=(%d,%d) observe=(%d,%d)\n",
-                           is_box ? "box" : "digit",
-                           target_pos.x + 1, target_pos.y + 1,
-                           plan.observe_pos.x + 1, plan.observe_pos.y + 1);
-                if (is_box) {
-                    openmv_switch_to_object_model();
-                } else {
-                    openmv_switch_to_digit_model();
+                rt_snprintf(last_action_status, sizeof(last_action_status), "P1 wait model");
+                if (!observation_wait_model_ready(is_box, 3000u)) {
+                    solver_log("Model Switch Timeout!");
+                    rt_snprintf(last_action_status, sizeof(last_action_status), "P1 switch timeout");
+                    switch_timeout = true;
                 }
-                
-                uint32_t switch_start = rt_tick_get();
-                while (!switch_model_confirmed) {
-                    rt_thread_mdelay(50);
-                    if (!g_demo_enabled) return;
-                    if (rt_tick_get() - switch_start > 3000) {
-                        solver_log("Model Switch Timeout!");
-                        rt_snprintf(last_action_status, sizeof(last_action_status), "P1 switch timeout");
-                        rt_kprintf("[OBS-P1] model switch timeout type=%s elapsed=%d ms\n",
-                                   is_box ? "box" : "digit",
-                                   (int)(rt_tick_get() - switch_start));
-                        break;
-                    }
-                }
-                if (switch_model_confirmed) {
+
+                if (!switch_timeout) {
                     rt_snprintf(last_action_status, sizeof(last_action_status), "P1 switch ok");
-                    rt_kprintf("[OBS-P1] model switch confirmed type=%s elapsed=%d ms\n",
-                               is_box ? "box" : "digit",
-                               (int)(rt_tick_get() - switch_start));
+                    // 5. Request ID
+                    waiting_for_id = true;
+                    incoming_id = 0;
+                    rt_snprintf(last_action_status, sizeof(last_action_status), "P1 wait ID");
+                    openmv_request_identification();
+
+                    solver_log("Waiting for ID...");
+                    uint32_t req_start = rt_tick_get();
+                    while(waiting_for_id) {
+                         rt_thread_mdelay(100);
+                         if (!g_demo_enabled) {
+                             openmv_cancel_identification_request();
+                             return;
+                         }
+                         if (rt_tick_get() - req_start > 10000) { // 10s timeout
+                             timeout = true;
+                             openmv_cancel_identification_request();
+                             rt_snprintf(last_action_status, sizeof(last_action_status), "P1 ID timeout");
+                             break;
+                         }
+                    }
+                    rt_kprintf("[OBS-P1] REQ:ID done type=%s timeout=%d id=%c(%d) elapsed=%d ms\n",
+                               observation_plan_type_name(is_box),
+                               timeout ? 1 : 0,
+                               (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
+                               (int)incoming_id,
+                               (int)(rt_tick_get() - req_start));
                 }
-                
-                // 5. Request ID
-                waiting_for_id = true;
-                incoming_id = 0;
-                rt_snprintf(last_action_status, sizeof(last_action_status), "P1 wait ID");
-                openmv_request_identification();
-                
-                solver_log("Waiting for ID...");
-                uint32_t req_start = rt_tick_get();
-                while(waiting_for_id) {
-                     rt_thread_mdelay(100);
-                     if (!g_demo_enabled) {
-                         openmv_cancel_identification_request();
-                         return;
-                     }
-                     if (rt_tick_get() - req_start > 10000) { // 10s timeout
-                         timeout = true;
-                         openmv_cancel_identification_request();
-                         rt_snprintf(last_action_status, sizeof(last_action_status), "P1 ID timeout");
-                         break;
-                     }
-                }
-                rt_kprintf("[OBS-P1] REQ:ID done type=%s timeout=%d id=%c(%d) elapsed=%d ms\n",
-                           is_box ? "box" : "digit",
-                           timeout ? 1 : 0,
-                           (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
-                           (int)incoming_id,
-                           (int)(rt_tick_get() - req_start));
             }
             
             // 6. Update ID
-            if (timeout) {
-                solver_log("ID Timeout! Skipping.");
-                rt_kprintf("[OBS-P1] ID timeout, skip %s at (%d,%d)\n",
-                           is_box ? "box" : "digit",
-                           target_pos.x + 1, target_pos.y + 1);
-                buzzer_try_send(2); // Double beep for warning
-                if (is_box) boxes[target_idx].verified = true; // Skip this one
-                else targets[target_idx].verified = true;
-            } else if ((is_box && !(incoming_id >= 'A' && incoming_id <= 'J')) ||
-                       (!is_box && !(incoming_id >= '0' && incoming_id <= '9'))) {
-                solver_log("Unexpected ID '%c' for %s observation, skip this target.",
-                           incoming_id, is_box ? "box" : "digit");
-                rt_snprintf(last_action_status, sizeof(last_action_status), "P1 bad ID: %c",
-                            incoming_id ? incoming_id : '?');
-                rt_kprintf("[OBS-P1] unexpected id='%c'(%d) for %s at (%d,%d), mark skipped\n",
-                           (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
-                           (int)incoming_id,
-                           is_box ? "box" : "digit",
+            if (switch_timeout) {
+                solver_log("Model switch timeout! Mark retry.");
+                rt_kprintf("[OBS-P1] switch timeout, mark retry for %s at (%d,%d)\n",
+                           observation_plan_type_name(is_box),
                            target_pos.x + 1, target_pos.y + 1);
                 buzzer_try_send(2);
-                if (is_box) {
-                    boxes[target_idx].verified = true;
-                    boxes[target_idx].show_id = false;
-                } else {
-                    targets[target_idx].verified = true;
-                    targets[target_idx].show_id = false;
-                }
+                mark_semantic_observation_failure(is_box, target_idx);
+            } else if (timeout) {
+                solver_log("ID Timeout! Mark retry.");
+                rt_kprintf("[OBS-P1] ID timeout, mark retry for %s at (%d,%d)\n",
+                           observation_plan_type_name(is_box),
+                           target_pos.x + 1, target_pos.y + 1);
+                buzzer_try_send(2); // Double beep for warning
+                mark_semantic_observation_failure(is_box, target_idx);
+            } else if ((is_box && !(incoming_id >= 'A' && incoming_id <= 'J')) ||
+                       (!is_box && !(incoming_id >= '0' && incoming_id <= '9'))) {
+                solver_log("Unexpected ID '%c' for %s observation, mark retry.",
+                           incoming_id, observation_plan_type_name(is_box));
+                rt_snprintf(last_action_status, sizeof(last_action_status), "P1 bad ID: %c",
+                            incoming_id ? incoming_id : '?');
+                rt_kprintf("[OBS-P1] unexpected id='%c'(%d) for %s at (%d,%d), mark retry\n",
+                           (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
+                           (int)incoming_id,
+                           observation_plan_type_name(is_box),
+                           target_pos.x + 1, target_pos.y + 1);
+                buzzer_try_send(2);
+                mark_semantic_observation_failure(is_box, target_idx);
             } else {
-                if (is_box) {
-                    boxes[target_idx].real_id = incoming_id;
-                    boxes[target_idx].verified = true;
-                    boxes[target_idx].show_id = true;
-                } else {
-                    targets[target_idx].real_id = incoming_id;
-                    targets[target_idx].verified = true;
-                    targets[target_idx].show_id = true;
-                }
+                mark_semantic_observation_success(is_box, target_idx, incoming_id);
                 solver_log("ID: %c", incoming_id);
                 rt_snprintf(last_action_status, sizeof(last_action_status), "P1 ID: %c", incoming_id);
                 rt_kprintf("[OBS-P1] accepted id='%c' for %s at (%d,%d)\n",
                            incoming_id,
-                           is_box ? "box" : "digit",
+                           observation_plan_type_name(is_box),
                            target_pos.x + 1, target_pos.y + 1);
                 if (!dry_run) {
                     buzzer_try_send(1); // Success beep
@@ -6121,6 +6482,7 @@ static void openmv_path_wifi_thread_entry(void* parameter) {
 static void openmv_path_thread_entry(void* parameter) {
     fault_monitor_mark(FAULT_BC_OMVPATH_ENTRY, "omvpath_entry");
     openmv_fill_map_buffer(openmv_map_cache);
+    semantic_diag_dump_start_context("omvpath_thread_entry", openmv_map_cache);
     if (!map_buffer) {
         semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "map buffer null");
         rt_mutex_take(openmv_path_mutex, RT_WAITING_FOREVER);
@@ -6204,6 +6566,7 @@ static int wait_for_openmv_solver_idle(uint32_t timeout_ms)
 
 extern "C" void semantic_solve_openmv_path(const char* map_16x12) {
     if (!map_16x12) return;
+    semantic_diag_dump_start_context("semantic_solve_openmv_path", map_16x12);
 
     // The next run may arrive while the previous omvpath worker is still
     // finishing teardown. Wait briefly for a clean handoff instead of rejecting

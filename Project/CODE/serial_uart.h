@@ -3,7 +3,8 @@
 #include "common.h"
 
 // --- 发车区配置 ---
-#define START_ZONE_DISTANCE_CM (45.0f) // 发车区移出距离(cm)：第1次45，第2次15（动态逻辑见 serial_uart.c）
+#define START_ZONE_DISTANCE_CM_FIRST  (45.0f)  // 第一次发车移出距离(cm)
+#define START_ZONE_DISTANCE_CM_SECOND (30.0f)  // 第二次及以后发车移出距离(cm)
 
 typedef enum {
     START_ZONE_HANDOFF_MODE_OFF = 0,
@@ -30,6 +31,13 @@ extern "C" {
 #endif
 
 void serial_uart_init(void);
+
+typedef enum
+{
+    OPENMV_MODEL_UNKNOWN = 0,
+    OPENMV_MODEL_OBJECT  = 1,
+    OPENMV_MODEL_DIGIT   = 2
+} OpenmvModelId;
 
 //================================================= OpenART 模型切换指令发送函数
 // 协议格式：
@@ -77,6 +85,10 @@ extern volatile float  g_start_zone_recorded_abs_col_g0;
 extern volatile uint8_t g_start_zone_recorded_valid;
 
 void openmv_send_id_ack(void);
+OpenmvModelId openmv_get_confirmed_model(void);
+OpenmvModelId openmv_get_desired_model(void);
+uint32_t openmv_get_confirmed_model_seq(void);
+int openmv_is_model_ready(OpenmvModelId model_id);
 
 // ================================================= 临时数据集拍摄辅助中转
 // 作用：当 UART4 收到 "photo_ok\r\n" 时，透传同样的字符串到 WiFi 模块。

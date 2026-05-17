@@ -68,7 +68,7 @@ extern "C" {
 #define VISUAL_TRACK_MEAS_CONFIDENCE   (0.70f) // 目标相关视觉观测默认置信度
 #define VISUAL_GLOBAL_MEAS_CONFIDENCE  (0.95f) // 全局网格视觉观测默认置信度
 #define VISUAL_GLOBAL_LIVE_MIN_CONFIDENCE (0.30f) // 串口 ABS 实时接入的最低置信度
-#define VISUAL_GLOBAL_LIVE_MAX_AGE_MS  (250u)  // 串口 ABS 包在 MCU 侧允许的最大滞留时间
+#define VISUAL_GLOBAL_LIVE_MAX_AGE_MS  (200u)  // 串口 ABS 包在 MCU 侧允许的最大滞留时间
 #define VISUAL_TRACK_MAX_CORRECTION_CM (12.0f) // 目标相关观测单次最大修正
 #define VISUAL_GLOBAL_MAX_CORRECTION_CM (40.0f) // 全局观测单次最大修正
 #define VISUAL_MEAS_MIN_CONFIDENCE     (0.05f)
@@ -76,30 +76,30 @@ extern "C" {
 
 // --- 视觉引导段式闭环参数 ---
 // 外层用 abs_row/abs_col 视觉锚定 + 到位判定；内层用纯编码器 PD 闭环。
-#define VISUAL_GRID_ARRIVAL_THRESHOLD   (0.35f)  // 到位阈值(格)：abs 与目标网格差 < 此值视为到达
+#define VISUAL_GRID_ARRIVAL_THRESHOLD   (0.30f)  // 到位阈值(格)：abs 与目标网格差 < 此值视为到达
 #define VISUAL_GUIDE_MAX_ITERATIONS     (5)      // 最大视觉引导段数
-#define VISUAL_GUIDE_SEGMENT_TIMEOUT_MS (3000u)  // 单段内层闭环超时(ms)
+#define VISUAL_GUIDE_SEGMENT_TIMEOUT_MS (10000u)  // 单段内层闭环超时(ms)
 #define VISUAL_GUIDE_TOTAL_TIMEOUT_MS   (15000u) // 外层总超时(ms)
-#define ABS_FRESHNESS_MAX_MS            (5000u)   // abs 快照最大允许年龄(ms)
+#define ABS_FRESHNESS_MAX_MS            (3000u)   // abs 快照最大允许年龄(ms)
 #define VIS_GUIDE_SEGMENTS_PER_ACTION   (2)      // 单次高层动作内，视觉引导最多允许执行的段数
 #define VIS_GUIDE_CONTINUE_MAX_ERROR_GRID (0.95f) // 允许续跑下一段的最大剩余网格误差(每轴)
 #define VIS_GUIDE_SEGMENT_SCALE_1       (1.05f)  // 第1段：近满比例吃掉当前网格误差
-#define VIS_GUIDE_SEGMENT_SCALE_2       (0.65f)  // 第2段：默认吃掉一半剩余网格误差
+#define VIS_GUIDE_SEGMENT_SCALE_2       (0.75f)  // 第2段：默认吃掉一半剩余网格误差
 #define VIS_GUIDE_SEGMENT_SCALE_3       (0.5f)  // 第3段及兜底默认沿用最后一个显式配置
-#define VIS_GUIDE_POSTCHECK_WAIT_NEW_FRAME_MS (2000u) // 段结束后等待新 ABS 帧的最长时长
-#define VIS_GUIDE_POSTCHECK_STABLE_WINDOW_MS  (420u) // 停稳复检窗口时长
-#define VIS_GUIDE_POSTCHECK_REQUIRED_HITS     (2u)   // 判定“到位”所需的连续命中帧数
-#define VIS_GUIDE_POSTCHECK_MAX_SAMPLES       (8u)   // 稳定窗口内最多采样的新帧数
-#define VIS_GUIDE_POSTCHECK_JUMP_MAX_GRID     (2.50f) // 仅用于拦截明显离群样本的单轴大跳变
-#define VIS_GUIDE_POSTCHECK_CLUSTER_MAX_GRID  (1.0f) // 连续接受样本之间单轴允许的最大离散
-#define VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID (0.90f) // ABS 样本与当前 observer 投影单轴允许的最大偏差
+#define VIS_GUIDE_POSTCHECK_WAIT_NEW_FRAME_MS (5000u) // 段结束后等待新 ABS 帧的最长时长
+#define VIS_GUIDE_POSTCHECK_STABLE_WINDOW_MS  (400u) // 停稳复检窗口时长
+#define VIS_GUIDE_POSTCHECK_REQUIRED_HITS     (1u)   // 判定“到位”所需的连续命中帧数
+#define VIS_GUIDE_POSTCHECK_MAX_SAMPLES       (10u)   // 稳定窗口内最多采样的新帧数
+#define VIS_GUIDE_POSTCHECK_JUMP_MAX_GRID     (3.50f) // 仅用于拦截明显离群样本的单轴大跳变
+#define VIS_GUIDE_POSTCHECK_CLUSTER_MAX_GRID  (1.5f) // 连续接受样本之间单轴允许的最大离散
+#define VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID (1.80f) // ABS 样本与当前 observer 投影单轴允许的最大偏差
 
 // ============================================================
 // 纯视觉引导调试模式
 // 总开关置 1 后，以下独立子开关逐项关闭干扰因素，
 // 方便单独观察 N 段式视觉引导+里程计位置环的效果。
 // ============================================================
-#define VIS_GUIDE_DEBUG_PURE_MODE               (1)
+#define VIS_GUIDE_DEBUG_PURE_MODE               (0)
 
 #if VIS_GUIDE_DEBUG_PURE_MODE
 #define VIS_GUIDE_DEBUG_SEGMENTS_N              (1)
@@ -424,6 +424,9 @@ MoveResult move_to_grid(int row, int col);
 MoveResult move_to_grid_visual_guided(int target_row_1based, int target_col_1based);
 // 浮点网格版视觉引导：用于返航等需要直接对偏移后终点闭环的场景。
 MoveResult move_to_grid_visual_guided_float(float target_row_1based, float target_col_1based);
+// 单轴锁定仅建议在真实推箱段启用；非推箱动作应关闭以允许双轴共同收敛。
+void visual_guide_set_axis_lock_enabled(uint8_t enable);
+uint8_t visual_guide_is_axis_lock_enabled(void);
 MoveResult move_by_string(const char* cmd_str);
 void move_pure_pursuit(PathPoint* path, int num_points);
 void set_current_position_from_grid(int row, int col);

@@ -1,0 +1,40 @@
+- 现在这套流程里，`L` 型贪心还在用，但它只是在局部路径上“压拐点”，并没有成为全流程的主优化目标。
+- 所以答案是：`能少走转折，而且当前实现确实还有明显不足`。问题不只在 `reduce_path_turns()`，更大头在于上层任务选择、观察点选择、以及子任务 A* 的代价函数都没有真正优化“少转弯/少换向”。
+
+当前全流程
+- 观察阶段：`Phase0/Phase1` 会先给箱子或目标选四邻观察位，用 `bfs_path()` 找路，再执行到观察点、转向、识别。[semantic_solver_port.cpp:L5357-L5808](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp#L5357-L5808)
+- 推箱阶段：`Phase2` 先做任务评估 `evaluate_tasks()`，再对选中的箱子调用 `solve_subtask()` / `solve_subtask_by_pos()` 生成“走到推位 + 推箱”的动作序列。[semantic_solver_port.cpp:L5813-L5969](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp#L5813-L5969)
+- 局部压拐：普通 BFS 路径和“走到推位”的玩家路径，都会经过 `reduce_path_turns()` 尝试压成更长的直线或 `L` 路。[semantic_solver_port.cpp:L2891-L2941](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp#L2891-L2941) [semantic_solver_port.cpp:L3261-L3384](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp#L3261-L3384)
+- 执行层：如果走 `PURE_PURSUIT`，连续 `MOVE` 会再做平滑；但当前默认运动模式其实是 `P2P`，也就是很多时候并不会吃到这层平滑收益。[semantic_solver_port.cpp:L3726-L3804](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp#L3726-L3804) [semantic_solver_port.cpp:L4048-L4055](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp#L4048-L4055) [motion_model.c:L4-L6](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/motion_model.c#L4-L6)
+
+我认为最核心的不足
+- `子任务 A* 的代价函数没有把“走到推位”的 MOVE 成本算进去`。在 `solve_subtask_by_pos()` 里，搜索代价 `g` 只在每次 `PUSH` 时 `+1`，而玩家为了绕到推位走了多少步、拐了多少次，都没有进入 A* 优化目标；这些 MOVE 只是事后附加到路径上。[semantic_solver_port.cpp:L2754-L2867](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp#L2754-L2867) 这意味着当前规划本质上更像“尽量少推”，不是“尽量少总动作/少转折”。<mccoremem id="01KRP18HEZQBFABFVJBRPFCNV0" />
+- `L 型贪心只做局部化简，不会主动换一条更顺的全局路线`。`reduce_path_turns()` 只在已有路径上贪心找“最远可直达 L 段”，而且限定 `segment_len == manhattan`，也就是只压那些“本来就没有绕路”的片段。[semantic_solver_port.cpp:L3322-L3344](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp#L3322-L3344) [semantic_solver_port.cpp:L3329-L3330](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp#L3329-L3330) 它不会为了少一次转向，主动接受“多走一小格但更顺”的路径。
+- `观察点选择只优化路径长度，不优化姿态和后续衔接`。`find_best_observation_path()` 和 `plan_next_semantic_observation()` 主要按 `path_cost` 选最近观察位/最近目标，没有考虑当前朝向、到点后需要转多少角度、观察完后是否更利于下一步推箱。[semantic_solver_port.cpp:L2953-L3000](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp#L2953-L3000) [semantic_solver_port.cpp:L3082-L3235](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp#L3082-L3235)
+- `Phase2 的任务排序也没有“少转折”意识`。语义模式下 `evaluate_tasks()` 主要看阻挡数和箱子到目标的启发式距离，优先级 `10000 - blocking_count*1000 - dist`，并不是基于真实执行动作长度，更不是基于换向成本。[semantic_solver_port.cpp:L2379-L2397](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp#L2379-L2397) 所以可能选了“逻辑上优先”的箱子，却让小车来回折返。
+- `经典模式反而更接近正确方向`。`classic_compute_real_cost()` 直接用 `solve_subtask_by_pos()` 结果的 `res.path.size` 当 cost。[semantic_solver_port.cpp:L6596-L6611](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp#L6596-L6611) 它至少在“任务分配”层看了真实动作数；但语义模式 Phase2 目前还没有做到这一点。
+
+为什么会感觉“明明有 L 型贪心，但还是拐得多”
+- 因为 `L` 型贪心解决的是“给定一段已存在的走路路径，能不能压掉中间拐点”。
+- 但真正决定转折数量的，往往更早：先观察谁、站哪边观察、先推哪箱、从哪边接近推位、是否愿意为了少转向而稍微绕一点。
+- 这些决策层当前大多仍是“最近/最短步数/最少推数”导向，不是“总执行代价最小”导向。
+
+我建议的稳定优化方向
+- 第一优先：把 `solve_subtask_by_pos()` 的代价从“每推一次 +1”升级成“推箱步数 + 玩家走位步数 + 转折罚分”。这是最关键也最根本的一刀，不是补丁式修修补补。
+- 第二优先：把 `Phase2` 的任务排序从启发式优先级改成“真实子任务代价”优先，至少先做到和 Classic 一样按 `res.path.size` 或更细的加权代价来选箱子。
+- 第三优先：观察点选择引入姿态/后继代价，例如“到观察位后转向角更小”“观察完更靠近未来推位”的候选优先。
+- 第四优先：如果你希望实车看起来更顺，再单独评估是否默认切到 `PURE_PURSUIT`；但这属于执行层改善，不能替代上层规划代价修正。
+- 第五优先：如果后面要做更彻底的版本，可以把状态扩成“箱子位置 + 玩家位置 + 玩家朝向/推向”，做 orientation-aware 规划；不过这比前几项更重，建议放第二阶段。
+
+优先级判断
+- `最值得先改`：子任务 A* 代价函数。
+- `次值得改`：Phase2 选箱策略。
+- `再次`：观察点站位策略。
+- `不建议先动`：单纯继续打补丁增强 `reduce_path_turns()`，收益会有，但不解决根因。
+
+一句话判断
+- 之前实现的 `L` 型贪心并没有失效，但它现在只是“末端整理”，不是“主导规划目标”。
+- 所以它`仍然明显不够`，尤其在“绕到推位的走位成本”和“全局少折返/少换向”这两个维度上。
+
+我的运动模式暂定只使用 P2P，不考虑PURE_PURSUIT，核心规划目标是：“尽量少总动作/少转折”。
+我感觉之前优化的只是小车的路径，而更重要的是箱子自身要走的路径也要尽量减少转折。

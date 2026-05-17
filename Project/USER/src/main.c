@@ -950,10 +950,10 @@ void main(void)
 //                          req_g1, cam_g1);
 //            ipsPhone_show(IPS_X_LEFT, IPS_LINE11, YELLOW, "运动:%s",
 //                          move_text);
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE12, GREEN, "车体cm:%.1f,%.1f",
-                          current_position.x, current_position.y);
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE13, GREEN, "视觉cm:%.1f,%.1f",
-                          abs_debug.abs_col * GRID_X_UNIT, abs_debug.abs_row * GRID_Y_UNIT);
+//            ipsPhone_show(IPS_X_LEFT, IPS_LINE12, GREEN, "车体cm:%.1f,%.1f",
+//                          current_position.x, current_position.y);
+//            ipsPhone_show(IPS_X_LEFT, IPS_LINE13, GREEN, "视觉cm:%.1f,%.1f",
+//                          abs_debug.abs_col * GRID_X_UNIT, abs_debug.abs_row * GRID_Y_UNIT);
 //            ipsPhone_show(IPS_X_LEFT, IPS_LINE14, YELLOW, "手动:%s O%dV%dH%d",
 //                          manual_state,
 //                          is_pose_observer_enabled(),
@@ -961,7 +961,7 @@ void main(void)
 //                          visual_debug_is_hold_mode());
 //            ipsPhone_show(IPS_X_LEFT, IPS_LINE15, CYAN, "提示:%s",
 //                          hint_line);
-            display_clear_overlay_lines(18, 18);
+//            display_clear_overlay_lines(18, 18);
         }
 
 				rt_thread_delay(100);

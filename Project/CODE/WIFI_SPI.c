@@ -13,12 +13,72 @@ static uint32_t s_wifi_key4_last_tick_ms = 0u;
 
 JoystickData joystick_data;
 
+static void mini_append_repeat(char **str, char *end, char ch, int count)
+{
+    while (count-- > 0 && *str < end) {
+        *(*str)++ = ch;
+    }
+}
+
+static void mini_append_unsigned(char **str, char *end, unsigned int value,
+                                 unsigned int base, int uppercase,
+                                 int width, char pad_char)
+{
+    char temp[16];
+    int i = 0;
+
+    if (base < 2u) {
+        return;
+    }
+
+    if (value == 0u) {
+        temp[i++] = '0';
+    }
+
+    while (value != 0u && i < (int)sizeof(temp)) {
+        unsigned int digit = value % base;
+        if (digit < 10u) {
+            temp[i++] = (char)('0' + digit);
+        } else {
+            temp[i++] = (char)((uppercase ? 'A' : 'a') + (digit - 10u));
+        }
+        value /= base;
+    }
+
+    mini_append_repeat(str, end, pad_char, width - i);
+    while (i > 0 && *str < end) {
+        *(*str)++ = temp[--i];
+    }
+}
+
+static int mini_unsigned_length(unsigned int value, unsigned int base)
+{
+    int len = 1;
+
+    if (base < 2u) {
+        return 0;
+    }
+
+    while (value >= base) {
+        value /= base;
+        len++;
+    }
+
+    return len;
+}
+
 // Minimal vsnprintf implementation with float support
-// Does not support all flags, but sufficient for basic logging
+// Supports %d/%i/%u/%x/%X/%s/%c/%f and simple width or zero-padding.
 static int mini_vsnprintf(char *buffer, size_t size, const char *fmt, va_list args) {
     char *str = buffer;
-    char *end = buffer + size - 1;
+    char *end;
     const char *p;
+
+    if (buffer == RT_NULL || size == 0u) {
+        return 0;
+    }
+
+    end = buffer + size - 1;
 
     for (p = fmt; *p && str < end; p++) {
         if (*p != '%') {
@@ -28,8 +88,27 @@ static int mini_vsnprintf(char *buffer, size_t size, const char *fmt, va_list ar
 
         p++; // Skip '%'
 
-        // Parse precision (e.g., %.2f)
+        // Parse flags and width (e.g., %04u / %+d)
         int precision = -1;
+        int width = 0;
+        int zero_pad = 0;
+        int force_sign = 0;
+
+        if (*p == '+') {
+            force_sign = 1;
+            p++;
+        }
+
+        if (*p == '0') {
+            zero_pad = 1;
+        }
+
+        while (*p >= '0' && *p <= '9') {
+            width = width * 10 + (*p - '0');
+            p++;
+        }
+
+        // Parse precision (e.g., %.2f)
         if (*p == '.') {
             p++;
             precision = 0;
@@ -44,24 +123,55 @@ static int mini_vsnprintf(char *buffer, size_t size, const char *fmt, va_list ar
             case 'd':
             case 'i': {
                 int val = va_arg(args, int);
-                char temp[16];
-                int i = 0;
-                int is_neg = 0;
-                if (val < 0) {
-                    is_neg = 1;
-                    val = -val;
+                unsigned int magnitude;
+                int is_neg = (val < 0);
+                char sign_char = '\0';
+                int digits;
+                int pad_count;
+
+                if (is_neg) {
+                    sign_char = '-';
+                    magnitude = (unsigned int)(-(val + 1)) + 1u;
+                } else {
+                    sign_char = force_sign ? '+' : '\0';
+                    magnitude = (unsigned int)val;
                 }
-                if (val == 0) temp[i++] = '0';
-                while (val != 0 && i < 15) {
-                    temp[i++] = (val % 10) + '0';
-                    val /= 10;
+
+                digits = mini_unsigned_length(magnitude, 10u);
+                pad_count = width - digits - (sign_char != '\0' ? 1 : 0);
+
+                if (pad_count < 0) {
+                    pad_count = 0;
                 }
-                if (is_neg) temp[i++] = '-';
-                while (i > 0 && str < end) *str++ = temp[--i];
+
+                if (!zero_pad) {
+                    mini_append_repeat(&str, end, ' ', pad_count);
+                }
+                if (sign_char != '\0' && str < end) {
+                    *str++ = sign_char;
+                }
+                if (zero_pad) {
+                    mini_append_repeat(&str, end, '0', pad_count);
+                }
+                mini_append_unsigned(&str, end, magnitude, 10u, 0, 0, ' ');
+                break;
+            }
+            case 'u': {
+                unsigned int val = va_arg(args, unsigned int);
+                mini_append_unsigned(&str, end, val, 10u, 0, width, zero_pad ? '0' : ' ');
+                break;
+            }
+            case 'x':
+            case 'X': {
+                unsigned int val = va_arg(args, unsigned int);
+                mini_append_unsigned(&str, end, val, 16u, *p == 'X', width, zero_pad ? '0' : ' ');
                 break;
             }
             case 's': {
                 const char *s = va_arg(args, char *);
+                if (s == RT_NULL) {
+                    s = "(null)";
+                }
                 while (*s && str < end) *str++ = *s++;
                 break;
             }
@@ -108,7 +218,14 @@ static int mini_vsnprintf(char *buffer, size_t size, const char *fmt, va_list ar
                 }
                 break;
             }
+            case '%': {
+                if (str < end) {
+                    *str++ = '%';
+                }
+                break;
+            }
             default: // Unknown or %, print literal
+                if (str < end) *str++ = '%';
                 if (str < end) *str++ = *p;
                 break;
         }

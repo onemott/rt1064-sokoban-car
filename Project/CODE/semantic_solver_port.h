@@ -17,11 +17,20 @@
 // SDBG Phase 0 观察阶段移动模拟
 #define ENABLE_SDBG_PHASE0_SIM         1
 
-// Phase 1 观察提前跳过：剩 1 箱子 + 1 目的地时直接分配合成配对 ID，不再观察
-// 前提：box_count == target_count 且一一配对（项目硬不变量）
+// Phase 1 观察提前跳过：
+// 1. 不再依赖连续 ID/最小未使用槽位；允许本局实际参与的 ID 集合是稀疏的。
+// 2. 仅当“已观测箱/目的地槽位集合做闭包后”已唯一覆盖本局总配对数时，
+//    才允许为最后 1 个未观测箱子/目的地合成 real_id，或同时补最后 1 对。
+// 3. 若闭包仍不能唯一确定本局参与槽位集合，则继续逐点观察，不做自动补全。
+// 前提：box_count == target_count 且固定槽位一一配对（A<->0, B<->1, ...）
 // 0 = 原行为（逐点观察至全部 verified）
-// 1 = 启用提前跳过（默认，可节省最后 2 个观察点）
+// 1 = 启用提前跳过（默认，可节省最后 1~2 个观察点）
 #define ENABLE_SEMANTIC_OBSERVE_SKIP   1
+
+// Phase 1 单目标识别失败（超时/坏 ID）后允许的最大重试次数。
+// 达到上限后不再继续重试该目标；若剩余目标也无法通过闭包唯一补全收敛，
+// 则明确报错退出，避免无限重试或把失败目标伪装成 verified。
+#define SEMANTIC_OBSERVE_MAX_RETRIES   3
 
 // --- 返回发车区配置 ---
 #define ENABLE_RETURN_OBSTACLE_AVOID  0   // 0=不考虑障碍直接返回(默认), 1=BFS路径规划绕障返回
@@ -60,7 +69,7 @@
 // Type B: 推箱到位前(未送达) — 自然推箱，无额外补偿，保持标准 1 格(20cm)中心距
 #define PUSH_NORMAL_COLLISION_MARGIN_GRID          (0.0f)
 // Type C Segment 1: 绕箱离开段 — 侧向绕行段多退 5cm，确保逼近箱子时保持安全距离
-#define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.25f)
+#define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.3f)
 // Type D: 推箱送达目的地 — 反向压入 5cm，中心距 <=15cm 确保箱子完全推入目标
 #define PUSH_DELIVER_COLLISION_MARGIN_GRID         (-0.25f)
 
@@ -291,6 +300,8 @@ struct BoxEntry {
     bool show_id;
     bool verified;     // New: Has been identified by camera
     char real_id;      // New: The actual ID ('A'-'J')
+    bool obs_failed;   // 最近一次观察失败，允许后续降权重试
+    uint8_t obs_attempts; // 已发生的失败次数
 };
 
 struct TargetEntry {
@@ -299,6 +310,8 @@ struct TargetEntry {
     bool show_id;
     bool verified;     // New: Has been identified by camera
     char real_id;      // New: The actual ID ('0'-'9')
+    bool obs_failed;   // 最近一次观察失败，允许后续降权重试
+    uint8_t obs_attempts; // 已发生的失败次数
 };
 
 class SemanticSolver {
@@ -410,11 +423,15 @@ private:
 
     struct ObservationPlan {
         bool exists;
-        bool skip_pair;
+        bool skip_inference;
         bool reachable;
+        bool synth_box;
+        bool synth_target;
         ObservationTargetType type;
         int index;
         int peer_index;
+        int box_index;
+        int target_index;
         point target_pos;
         point observe_pos;
         int path_cost;
@@ -424,11 +441,15 @@ private:
 
         ObservationPlan()
             : exists(false),
-              skip_pair(false),
+              skip_inference(false),
               reachable(false),
+              synth_box(false),
+              synth_target(false),
               type(ObservationTargetType::BOX),
               index(-1),
               peer_index(-1),
+              box_index(-1),
+              target_index(-1),
               target_pos(-1, -1),
               observe_pos(-1, -1),
               path_cost(999999),
@@ -452,7 +473,16 @@ private:
                                     point* best_neighbor,
                                     SimpleVector<point>* best_path,
                                     int* best_cost);
-    bool has_verified_semantic_pair_bijection() const;
+    bool collect_verified_semantic_slot_counts(int box_slot_count[10],
+                                               int target_slot_count[10]) const;
+    bool infer_closure_unique_semantic_slots(bool infer_box_slot,
+                                             bool infer_target_slot,
+                                             int* inferred_box_idx,
+                                             int* inferred_target_idx) const;
+    int semantic_observation_retry_penalty(bool is_box, int index) const;
+    bool semantic_observation_retry_exhausted(bool is_box, int index) const;
+    void mark_semantic_observation_success(bool is_box, int index, char real_id);
+    void mark_semantic_observation_failure(bool is_box, int index);
     bool plan_next_semantic_observation(ObservationPlan* plan);
     char get_dry_run_observed_id(const ObservationPlan& plan) const;
     bool execute_observation_turn(point target_pos, const char* pause_reason);
