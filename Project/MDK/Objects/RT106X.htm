@@ -3,7 +3,7 @@
 <title>Static Call Graph - [.\Objects\RT106X.axf]</title></head>
 <body><HR>
 <H1>Static Call Graph for image .\Objects\RT106X.axf</H1><HR>
-<BR><P>#&#060CALLGRAPH&#062# ARM Linker, 6240002: Last Updated: Sun May 17 16:44:44 2026
+<BR><P>#&#060CALLGRAPH&#062# ARM Linker, 6240002: Last Updated: Mon May 18 16:50:16 2026
 <BR><P>
 <H3>Maximum Stack Usage =          0 bytes + Unknown(Cycles, Untraceable Function Pointers)</H3><H3>
 Call chain for Maximum Stack Depth:</H3>
@@ -4868,6 +4868,7 @@ Global Symbols
 </UL>
 <BR>[Called By]<UL><LI><a href="#[4bc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;$Super$$main
 <LI><a href="#[12e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;serial_uart_init
+<LI><a href="#[11e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;wifi_spi_demo
 <LI><a href="#[4c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;pid_tuning_handle_key_steps
 <LI><a href="#[101]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;wifi_spi_assistant_thread_entry
 <LI><a href="#[411]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;pid_tuning_handle_page_switch_key
@@ -8803,10 +8804,11 @@ Global Symbols
 </UL>
 <BR>[Address Reference Count : 1]<UL><LI> wifi_spi.o(.text.wifi_spi_demo)
 </UL>
-<P><STRONG><a name="[11e]"></a>wifi_spi_demo</STRONG> (Thumb, 222 bytes, Stack size 0 bytes, wifi_spi.o(.text.wifi_spi_demo))
+<P><STRONG><a name="[11e]"></a>wifi_spi_demo</STRONG> (Thumb, 228 bytes, Stack size 0 bytes, wifi_spi.o(.text.wifi_spi_demo))
 <BR><BR>[Calls]<UL><LI><a href="#[2cf]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_thread_mdelay
 <LI><a href="#[404]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_thread_startup
 <LI><a href="#[403]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_thread_create
+<LI><a href="#[397]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;buzzer_try_send
 <LI><a href="#[2c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_kprintf
 <LI><a href="#[5dc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;wifi_spi_init
 </UL>
