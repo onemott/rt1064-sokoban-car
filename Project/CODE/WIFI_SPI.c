@@ -461,6 +461,7 @@ void wifi_spi_demo(void)
   rt_kprintf(" module version:%s\n", wifi_spi_version);  
   rt_kprintf(" module mac    :%s\n", wifi_spi_mac_addr); 
   rt_kprintf(" module ip     :%s\n", wifi_spi_ip_addr_port);
+  buzzer_try_send(2);
 	
   rt_thread_t tid = rt_thread_create("wifi_spi", wifi_spi_assistant_thread_entry,
                                      RT_NULL, 4096, 15, 10);
