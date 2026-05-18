@@ -2631,9 +2631,8 @@ void serial_uart_init(void)
 //    NVIC_SetPriority(LPUART2_IRQn, 14);
 //    uart_rx_irq(USART_2, 1);
     
-	  ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK,"Waiting OpenMV...");
-    openmv_set_find_map_mode_startzone();
-//    ipsPhone_show(IPS_X_LEFT, IPS_LINE3, YELLOW, "PAW3395 UART2 Ready");
-    buzzer_try_send(3);  
+	ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK,"Waiting OpenMV...");
+	openmv_set_find_map_mode_startzone();
+    buzzer_try_send(3);
 }
 MSH_CMD_EXPORT(serial_uart_init, serial_uart_init);
