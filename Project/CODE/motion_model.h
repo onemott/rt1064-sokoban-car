@@ -181,6 +181,12 @@ void target_board_offset_init(float offset_deg);
 #define GEAR_RATIO          (DRIVEN_GEAR_TEETH / MOTOR_GEAR_TEETH) // 5.0
 #define PID_dT              (0.005f) // 5ms speed loop
 
+// Follower wheel direct-contact encoder constants
+// Wheel: 58mm diameter, Encoder: 1024-line quadrature → 4096 pulses/rev
+// Per-pulse displacement = π * 5.8cm / 4096 ≈ 0.0044486 cm
+#define FOLLOWER_WHEEL_DIAMETER_CM  (5.8f)
+#define FOLLOWER_PULSE_TO_CM        ((My_PI * FOLLOWER_WHEEL_DIAMETER_CM) / (ENCODER_LINES * 4.0f))
+
 #define MAX_WHEEL_RPM       (8000.0f)
 
 // --- Data Structures ---
@@ -482,6 +488,7 @@ uint8_t visual_global_debug_get_status(uint32_t *rx_seq, uint32_t *applied_seq, 
 void speed_set(void);
 float regular_to_pulse(float omigw);
 float pulse_to_regular(float pulse);
+float follower_pulse_to_cm(int32 pulses);
 float custom_angle_trs(int16 degree);
 
 #ifdef __cplusplus

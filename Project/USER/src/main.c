@@ -906,11 +906,11 @@ void main(void)
             ipsPhone_show(IPS_X_LEFT, IPS_LINE23, BLACK, " ");
         }
 
-        /* 从动轮编码器调试：L=朝侧(C9/C10) R=朝前(B18/B19)，speed(位置) */
+        /* 从动轮编码器调试：L=朝侧(C9/C10) R=朝前(B18/B19)，speed(位移cm) */
         ipsPhone_show(IPS_X_LEFT, IPS_LINE3, PINK,
-                      "FLW L:%d(%d) R:%d(%d)",
-                      encoder_Follower2_speed, (int)encoder_data6_position,
-                      encoder_Follower1_speed, (int)encoder_data5_position);
+                      "FLW L:%d(%.1f) R:%d(%.1f)",
+                      encoder_Follower2_speed, follower_pulse_to_cm(encoder_data6_position),
+                      encoder_Follower1_speed, follower_pulse_to_cm(encoder_data5_position));
         /* 四轮解算 current_position 对比 */
         ipsPhone_show(IPS_X_LEFT, IPS_LINE4, PINK,
                       "POS x:%.1f y:%.1f a:%.1f",

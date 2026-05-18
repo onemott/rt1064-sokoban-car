@@ -2076,6 +2076,14 @@ float pulse_to_regular(float pulse) {
     return wheel_omega;
 }
 
+float follower_pulse_to_cm(int32 pulses) {
+    // Direct-contact follower wheel: no motor gear train.
+    // Input: encoder pulse count (accumulated over any interval)
+    // Output: linear displacement in cm
+    // FOLLOWER_PULSE_TO_CM = π * 5.8cm / 4096 ≈ 0.0044486 cm/pulse
+    return (float)pulses * FOLLOWER_PULSE_TO_CM;
+}
+
 static inline float clamp_rpm(float rpm) {
     return func_limit_ab(rpm, -MAX_WHEEL_RPM, MAX_WHEEL_RPM);
 }
