@@ -3,7 +3,7 @@
 <title>Static Call Graph - [.\Objects\RT106X.axf]</title></head>
 <body><HR>
 <H1>Static Call Graph for image .\Objects\RT106X.axf</H1><HR>
-<BR><P>#&#060CALLGRAPH&#062# ARM Linker, 6240002: Last Updated: Sat May 16 15:08:40 2026
+<BR><P>#&#060CALLGRAPH&#062# ARM Linker, 6240002: Last Updated: Sun May 17 16:44:44 2026
 <BR><P>
 <H3>Maximum Stack Usage =          0 bytes + Unknown(Cycles, Untraceable Function Pointers)</H3><H3>
 Call chain for Maximum Stack Depth:</H3>
@@ -1285,7 +1285,6 @@ Global Symbols
 <LI><a href="#[4f7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;msh_auto_complete
 <LI><a href="#[395]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;wifi_spi_send_string
 <LI><a href="#[f2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;finsh_thread_entry
-<LI><a href="#[5a4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_phase0_start
 <LI><a href="#[326]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_start_cached_map_from_key4(int, char const*)
 <LI><a href="#[137]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solve_now
 <LI><a href="#[525]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_update_map_cache
@@ -1295,6 +1294,7 @@ Global Symbols
 <LI><a href="#[507]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;uart4_send_cmd
 <LI><a href="#[49f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ips200pro_page_set_title_name
 <LI><a href="#[365]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::solver_log(char const*, ...)
+<LI><a href="#[5a4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_phase0_start
 </UL>
 
 <P><STRONG><a name="[3c2]"></a>strncmp</STRONG> (Thumb, 150 bytes, Stack size 0 bytes, strncmp.o(.text))
@@ -1453,13 +1453,13 @@ Global Symbols
 </UL>
 <BR>[Called By]<UL><LI><a href="#[4cf]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;openmv_abs_debug_snapshot_read
 <LI><a href="#[436]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;finsh_get_prompt
-<LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
 <LI><a href="#[fa]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_entry(void*)
 <LI><a href="#[525]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_update_map_cache
 <LI><a href="#[fe]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;openmv_uart4_callback
 <LI><a href="#[512]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;uart4_extract_crc_body
 <LI><a href="#[51d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;uart4_pop_line
 <LI><a href="#[fc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;openmv_map_thread_entry
+<LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
 </UL>
 
 <P><STRONG><a name="[513]"></a>strcmp</STRONG> (Thumb, 124 bytes, Stack size 0 bytes, strcmpv7m_pel.o(.text))
@@ -2687,7 +2687,7 @@ Global Symbols
 <BR><BR>[Called By]<UL><LI><a href="#[28b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SysAnglePID_Control
 </UL>
 
-<P><STRONG><a name="[279]"></a>PID_thread_entry_1</STRONG> (Thumb, 414 bytes, Stack size 0 bytes, speed_control.o(.text.PID_thread_entry_1))
+<P><STRONG><a name="[279]"></a>PID_thread_entry_1</STRONG> (Thumb, 504 bytes, Stack size 0 bytes, speed_control.o(.text.PID_thread_entry_1))
 <BR><BR>[Calls]<UL><LI><a href="#[27b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;encoder_clear_count
 <LI><a href="#[27a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;encoder_get_count
 <LI><a href="#[27f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;pid_tuning_control_post_update
@@ -3038,9 +3038,9 @@ Global Symbols
 </UL>
 
 <P><STRONG><a name="[338]"></a>SimpleVector&lang;point&rang;::push_back(point const&)</STRONG> (Thumb, 204 bytes, Stack size 0 bytes, semantic_solver_port.o(.text._ZN12SimpleVectorI5pointE9push_backERKS0_))
-<BR><BR>[Calls]<UL><LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
-<LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
+<BR><BR>[Calls]<UL><LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
 <LI><a href="#[2cc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;point::operator=(point const&)
+<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
 <LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[2f1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::solve()
@@ -3118,9 +3118,9 @@ Global Symbols
 </UL>
 
 <P><STRONG><a name="[340]"></a>SimpleVector&lang;point&rang;::operator=(SimpleVector&lang;point&rang; const&)</STRONG> (Thumb, 202 bytes, Stack size 0 bytes, semantic_solver_port.o(.text._ZN12SimpleVectorI5pointEaSERKS1_))
-<BR><BR>[Calls]<UL><LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
-<LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
+<BR><BR>[Calls]<UL><LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
 <LI><a href="#[2cc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;point::operator=(point const&)
+<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
 <LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[2f1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::solve()
@@ -3151,10 +3151,10 @@ Global Symbols
 </UL>
 
 <P><STRONG><a name="[2cb]"></a>SimpleVector&lang;Action&rang;::push_back(Action const&)</STRONG> (Thumb, 220 bytes, Stack size 0 bytes, semantic_solver_port.o(.text._ZN12SimpleVectorI6ActionE9push_backERKS0_))
-<BR><BR>[Calls]<UL><LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
-<LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
-<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
+<BR><BR>[Calls]<UL><LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
 <LI><a href="#[341]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Action::operator=(Action const&)
+<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
+<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[38e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::classic_solve_greedy()
 <LI><a href="#[2f1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::solve()
@@ -3164,8 +3164,8 @@ Global Symbols
 
 <P><STRONG><a name="[342]"></a>SimpleVector&lang;Action&rang;::SimpleVector__sub_object(SimpleVector&lang;Action&rang; const&)</STRONG> (Thumb, 132 bytes, Stack size 0 bytes, semantic_solver_port.o(.text._ZN12SimpleVectorI6ActionEC2ERKS1_))
 <BR><BR>[Calls]<UL><LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
-<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 <LI><a href="#[341]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Action::operator=(Action const&)
+<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[3a7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::execute_pure_pursuit_plan(SimpleVector&lang;Action&rang; const&, float, float)
 <LI><a href="#[382]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::find_buffer_move()
@@ -3201,10 +3201,10 @@ Global Symbols
 </UL>
 
 <P><STRONG><a name="[343]"></a>SimpleVector&lang;Action&rang;::operator=(SimpleVector&lang;Action&rang; const&)</STRONG> (Thumb, 214 bytes, Stack size 0 bytes, semantic_solver_port.o(.text._ZN12SimpleVectorI6ActionEaSERKS1_))
-<BR><BR>[Calls]<UL><LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
-<LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
-<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
+<BR><BR>[Calls]<UL><LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
 <LI><a href="#[341]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Action::operator=(Action const&)
+<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
+<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[38e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::classic_solve_greedy()
 <LI><a href="#[34e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;StateNode::operator=(StateNode const&)
@@ -3218,10 +3218,10 @@ Global Symbols
 </UL>
 
 <P><STRONG><a name="[344]"></a>SimpleVector&lang;AStarNode&rang;::push_back(AStarNode const&)</STRONG> (Thumb, 204 bytes, Stack size 0 bytes, semantic_solver_port.o(.text._ZN12SimpleVectorI9AStarNodeE9push_backERKS0_))
-<BR><BR>[Calls]<UL><LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
-<LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
-<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
+<BR><BR>[Calls]<UL><LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
 <LI><a href="#[345]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;AStarNode::operator=(AStarNode const&)
+<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
+<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[36e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::astar_path_through_walls(point, point)
 </UL>
@@ -3244,8 +3244,8 @@ Global Symbols
 </UL>
 
 <P><STRONG><a name="[348]"></a>SimpleVector&lang;PathPoint&rang;::push_back(PathPoint const&)</STRONG> (Thumb, 222 bytes, Stack size 0 bytes, semantic_solver_port.o(.text._ZN12SimpleVectorI9PathPointE9push_backERKS0_))
-<BR><BR>[Calls]<UL><LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
-<LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
+<BR><BR>[Calls]<UL><LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
+<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
 <LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[3a0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::generate_smoothed_path(SimpleVector&lang;point&rang; const&, SemanticSolver::PathOffset const*, int)
@@ -3273,8 +3273,8 @@ Global Symbols
 </UL>
 
 <P><STRONG><a name="[34c]"></a>SimpleVector&lang;PathPoint&rang;::operator=(SimpleVector&lang;PathPoint&rang; const&)</STRONG> (Thumb, 212 bytes, Stack size 0 bytes, semantic_solver_port.o(.text._ZN12SimpleVectorI9PathPointEaSERKS1_))
-<BR><BR>[Calls]<UL><LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
-<LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
+<BR><BR>[Calls]<UL><LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
+<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
 <LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[3a0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::generate_smoothed_path(SimpleVector&lang;point&rang; const&, SemanticSolver::PathOffset const*, int)
@@ -3286,11 +3286,11 @@ Global Symbols
 </UL>
 
 <P><STRONG><a name="[34d]"></a>SimpleVector&lang;StateNode&rang;::push_back(StateNode const&)</STRONG> (Thumb, 238 bytes, Stack size 0 bytes, semantic_solver_port.o(.text._ZN12SimpleVectorI9StateNodeE9push_backERKS0_))
-<BR><BR>[Calls]<UL><LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
-<LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
-<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
+<BR><BR>[Calls]<UL><LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
 <LI><a href="#[34e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;StateNode::operator=(StateNode const&)
 <LI><a href="#[34f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;StateNode::~StateNode__sub_object()
+<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
+<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[373]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::solve_subtask_by_pos(point, point)
 </UL>
@@ -3303,8 +3303,8 @@ Global Symbols
 </UL>
 
 <P><STRONG><a name="[351]"></a>SimpleVector&lang;StateNode&rang;::~SimpleVector__sub_object()</STRONG> (Thumb, 86 bytes, Stack size 0 bytes, semantic_solver_port.o(.text._ZN12SimpleVectorI9StateNodeED2Ev))
-<BR><BR>[Calls]<UL><LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
-<LI><a href="#[34f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;StateNode::~StateNode__sub_object()
+<BR><BR>[Calls]<UL><LI><a href="#[34f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;StateNode::~StateNode__sub_object()
+<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
 </UL>
 <BR>[Called By]<UL><LI><a href="#[373]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::solve_subtask_by_pos(point, point)
 </UL>
@@ -3314,10 +3314,10 @@ Global Symbols
 </UL>
 
 <P><STRONG><a name="[352]"></a>SimpleVector&lang;SemanticSolver::Task&rang;::push_back(SemanticSolver::Task const&)</STRONG> (Thumb, 220 bytes, Stack size 0 bytes, semantic_solver_port.o(.text._ZN12SimpleVectorIN14SemanticSolver4TaskEE9push_backERKS1_))
-<BR><BR>[Calls]<UL><LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
-<LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
-<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
+<BR><BR>[Calls]<UL><LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
 <LI><a href="#[353]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::Task::operator=(SemanticSolver::Task const&)
+<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
+<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[374]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::evaluate_tasks(SimpleVector&lang;char&rang; const&)
 </UL>
@@ -3344,8 +3344,8 @@ Global Symbols
 </UL>
 
 <P><STRONG><a name="[356]"></a>SimpleVector&lang;char&rang;::push_back(char const&)</STRONG> (Thumb, 188 bytes, Stack size 0 bytes, semantic_solver_port.o(.text._ZN12SimpleVectorIcE9push_backERKc))
-<BR><BR>[Calls]<UL><LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
-<LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
+<BR><BR>[Calls]<UL><LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
+<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
 <LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[2f1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::solve()
@@ -3368,8 +3368,8 @@ Global Symbols
 </UL>
 
 <P><STRONG><a name="[359]"></a>SimpleVector&lang;char&rang;::operator=(SimpleVector&lang;char&rang; const&)</STRONG> (Thumb, 190 bytes, Stack size 0 bytes, semantic_solver_port.o(.text._ZN12SimpleVectorIcEaSERKS0_))
-<BR><BR>[Calls]<UL><LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
-<LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
+<BR><BR>[Calls]<UL><LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
+<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
 <LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[2f1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::solve()
@@ -3380,8 +3380,8 @@ Global Symbols
 </UL>
 
 <P><STRONG><a name="[35a]"></a>SimpleVector&lang;int&rang;::push_back(int const&)</STRONG> (Thumb, 198 bytes, Stack size 0 bytes, semantic_solver_port.o(.text._ZN12SimpleVectorIiE9push_backERKi))
-<BR><BR>[Calls]<UL><LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
-<LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
+<BR><BR>[Calls]<UL><LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
+<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
 <LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[388]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::execute_bomb_task(point)
@@ -3689,7 +3689,6 @@ Global Symbols
 <P><STRONG><a name="[38e]"></a>SemanticSolver::classic_solve_greedy()</STRONG> (Thumb, 1560 bytes, Stack size 0 bytes, semantic_solver_port.o(.text._ZN14SemanticSolver20classic_solve_greedyEv))
 <BR><BR>[Calls]<UL><LI><a href="#[2c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;point::point(point const&)
 <LI><a href="#[2cc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;point::operator=(point const&)
-<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 <LI><a href="#[390]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::classic_hungarian(int const*, int, int*)
 <LI><a href="#[38f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::classic_compute_real_cost(int, int)
 <LI><a href="#[392]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::classic_find_free_target_at(point) const
@@ -3706,6 +3705,7 @@ Global Symbols
 <LI><a href="#[369]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::set_box_pos(char, point)
 <LI><a href="#[38d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::capture_replay_frame() const
 <LI><a href="#[365]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::solver_log(char const*, ...)
+<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[394]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::classic_solve_phase2()
 </UL>
@@ -3730,7 +3730,6 @@ Global Symbols
 <LI><a href="#[2dc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;point::operator==(point const&) const
 <LI><a href="#[2cc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;point::operator=(point const&)
 <LI><a href="#[2d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;point::point(signed char, signed char)
-<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 <LI><a href="#[324]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;abs
 <LI><a href="#[351]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SimpleVector&lang;StateNode&rang;::~SimpleVector__sub_object()
 <LI><a href="#[2cd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SimpleVector&lang;Action&rang;::~SimpleVector__sub_object()
@@ -3765,6 +3764,7 @@ Global Symbols
 <LI><a href="#[368]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::is_wall(int, int) const
 <LI><a href="#[338]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SimpleVector&lang;point&rang;::push_back(point const&)
 <LI><a href="#[365]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::solver_log(char const*, ...)
+<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[38f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::classic_compute_real_cost(int, int)
 <LI><a href="#[38e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::classic_solve_greedy()
@@ -3902,7 +3902,6 @@ Global Symbols
 <LI><a href="#[3aa]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;is_move_target_visual_ab_enabled
 <LI><a href="#[3ac]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;move_clear_segment_preview
 <LI><a href="#[3a9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;move_set_segment_preview
-<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 <LI><a href="#[324]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;abs
 <LI><a href="#[3af]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::handle_pose_sync_after_motion(point&, point, char const*, float, float)
 <LI><a href="#[2ca]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Action::Action__sub_object(Action const&)
@@ -3919,6 +3918,7 @@ Global Symbols
 <LI><a href="#[338]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SimpleVector&lang;point&rang;::push_back(point const&)
 <LI><a href="#[365]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::solver_log(char const*, ...)
 <LI><a href="#[2da]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_memclr4
+<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[38e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::classic_solve_greedy()
 <LI><a href="#[2f1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::solve()
@@ -3945,7 +3945,6 @@ Global Symbols
 <LI><a href="#[3ad]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;move_by_string
 <LI><a href="#[3b0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;move_pure_pursuit
 <LI><a href="#[3aa]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;is_move_target_visual_ab_enabled
-<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 <LI><a href="#[34b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SimpleVector&lang;PathPoint&rang;::~SimpleVector__sub_object()
 <LI><a href="#[3a1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SimpleVector&lang;PathPoint&rang;::operator[](int)
 <LI><a href="#[3a0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::generate_smoothed_path(SimpleVector&lang;point&rang; const&, SemanticSolver::PathOffset const*, int)
@@ -3961,6 +3960,7 @@ Global Symbols
 <LI><a href="#[338]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SimpleVector&lang;point&rang;::push_back(point const&)
 <LI><a href="#[365]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::solver_log(char const*, ...)
 <LI><a href="#[2da]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__aeabi_memclr4
+<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[38b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::execute_plan_step_by_step(SimpleVector&lang;Action&rang; const&, float, float)
 </UL>
@@ -4204,10 +4204,10 @@ Global Symbols
 <LI><a href="#[2cc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;point::operator=(point const&)
 <LI><a href="#[2d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;point::point(signed char, signed char)
 <LI><a href="#[3cd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;set_current_position_from_grid
-<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 <LI><a href="#[33e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TargetEntry::operator=(TargetEntry&&)
 <LI><a href="#[3cc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;BoxEntry::operator=(BoxEntry&&)
 <LI><a href="#[365]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::solver_log(char const*, ...)
+<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[2f0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::SemanticSolver(char const*)
 </UL>
@@ -4216,12 +4216,12 @@ Global Symbols
 <BR><BR>[Calls]<UL><LI><a href="#[2e3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_snprintf
 <LI><a href="#[2c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_kprintf
 <LI><a href="#[2d1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;point::point(signed char, signed char)
-<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 <LI><a href="#[39f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::reset_pose_sync_state()
 <LI><a href="#[370]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::infer_mapping()
 <LI><a href="#[3cb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::parse_map(char const*)
 <LI><a href="#[33d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;TargetEntry::TargetEntry__sub_object()
 <LI><a href="#[3ce]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;BoxEntry::BoxEntry__sub_object()
+<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;openmv_path_thread_entry(void*)
 <LI><a href="#[fa]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_entry(void*)
@@ -4965,7 +4965,7 @@ Global Symbols
 <BR>[Called By]<UL><LI><a href="#[279]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;PID_thread_entry_1
 </UL>
 
-<P><STRONG><a name="[421]"></a>encoder_init</STRONG> (Thumb, 50 bytes, Stack size 0 bytes, speed_control.o(.text.encoder_init))
+<P><STRONG><a name="[421]"></a>encoder_init</STRONG> (Thumb, 72 bytes, Stack size 0 bytes, speed_control.o(.text.encoder_init))
 <BR><BR>[Calls]<UL><LI><a href="#[41e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;encoder_dir_init
 </UL>
 <BR>[Called By]<UL><LI><a href="#[4bc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;$Super$$main
@@ -5040,10 +5040,10 @@ Global Symbols
 </UL>
 <BR>[Called By]<UL><LI><a href="#[4bc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;$Super$$main
 <LI><a href="#[3fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_request_phase0_start_from_source
-<LI><a href="#[5a4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_phase0_start
 <LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;openmv_path_thread_entry(void*)
 <LI><a href="#[326]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_start_cached_map_from_key4(int, char const*)
 <LI><a href="#[108]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;fault_monitor_init
+<LI><a href="#[5a4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_phase0_start
 </UL>
 
 <P><STRONG><a name="[429]"></a>fault_monitor_print_snapshot</STRONG> (Thumb, 222 bytes, Stack size 0 bytes, fault_monitor.o(.text.fault_monitor_print_snapshot))
@@ -5127,9 +5127,9 @@ Global Symbols
 <LI><a href="#[437]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;msh_is_used
 <LI><a href="#[442]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_memmove
 <LI><a href="#[436]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;finsh_get_prompt
-<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 <LI><a href="#[189]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memcpy
 <LI><a href="#[2a5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;strlen
+<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Address Reference Count : 1]<UL><LI> shell.o(.text.finsh_system_init)
 </UL>
@@ -5960,7 +5960,7 @@ Global Symbols
 <BR>[Address Reference Count : 2]<UL><LI> cmd.o(FSymTab)
 <LI> cmd.o(FSymTab)
 </UL>
-<P><STRONG><a name="[4bc]"></a>$Super$$main</STRONG> (Thumb, 3336 bytes, Stack size 0 bytes, main.o(.text.main))
+<P><STRONG><a name="[4bc]"></a>$Super$$main</STRONG> (Thumb, 3486 bytes, Stack size 0 bytes, main.o(.text.main))
 <BR><BR>[Calls]<UL><LI><a href="#[3f1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;gpio_init
 <LI><a href="#[2cf]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_thread_mdelay
 <LI><a href="#[4bf]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;pit_init
@@ -6967,8 +6967,6 @@ Global Symbols
 <LI><a href="#[ee]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;button_entry
 <LI><a href="#[105]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;finsh_system_init
 <LI><a href="#[f2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;finsh_thread_entry
-<LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
-<LI><a href="#[5a4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_phase0_start
 <LI><a href="#[333]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_consume_visual_segment_limits(int, int, MoveResult*)
 <LI><a href="#[2f6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;openmv_fill_map_buffer(char const*)
 <LI><a href="#[311]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;wait_for_openmv_solver_idle(unsigned int)
@@ -7056,6 +7054,8 @@ Global Symbols
 <LI><a href="#[370]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::infer_mapping()
 <LI><a href="#[3ca]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::notify_id(char)
 <LI><a href="#[134]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_set_mode
+<LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
+<LI><a href="#[5a4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_phase0_start
 </UL>
 
 <P><STRONG><a name="[55e]"></a>rt_malloc</STRONG> (Thumb, 224 bytes, Stack size 0 bytes, memheap.o(.text.rt_malloc))
@@ -7232,9 +7232,9 @@ Global Symbols
 <LI><a href="#[3d9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_hw_interrupt_disable
 <LI><a href="#[2c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_kprintf
 </UL>
-<BR>[Called By]<UL><LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;openmv_path_thread_entry(void*)
+<BR>[Called By]<UL><LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;openmv_path_thread_entry(void*)
 <LI><a href="#[311]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;wait_for_openmv_solver_idle(unsigned int)
+<LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
 </UL>
 
 <P><STRONG><a name="[302]"></a>rt_mutex_take</STRONG> (Thumb, 594 bytes, Stack size 0 bytes, ipc.o(.text.rt_mutex_take))
@@ -7251,9 +7251,9 @@ Global Symbols
 <LI><a href="#[3d9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_hw_interrupt_disable
 <LI><a href="#[2c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_kprintf
 </UL>
-<BR>[Called By]<UL><LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;openmv_path_thread_entry(void*)
+<BR>[Called By]<UL><LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;openmv_path_thread_entry(void*)
 <LI><a href="#[311]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;wait_for_openmv_solver_idle(unsigned int)
+<LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
 </UL>
 
 <P><STRONG><a name="[570]"></a>rt_object_allocate</STRONG> (Thumb, 248 bytes, Stack size 0 bytes, object.o(.text.rt_object_allocate))
@@ -7621,12 +7621,12 @@ Global Symbols
 <LI><a href="#[11d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;function_demo
 <LI><a href="#[11c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;motor_demo_control
 <LI><a href="#[105]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;finsh_system_init
-<LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
 <LI><a href="#[4b1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;start_zone_handoff_complete_with_valid_map
 <LI><a href="#[128]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;pp_test
 <LI><a href="#[13d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sdbg_auto
 <LI><a href="#[13a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sdbg_solve
 <LI><a href="#[135]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve
+<LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
 </UL>
 
 <P><STRONG><a name="[327]"></a>rt_thread_delay</STRONG> (Thumb, 16 bytes, Stack size 0 bytes, thread.o(.text.rt_thread_delay))
@@ -7824,12 +7824,12 @@ Global Symbols
 <LI><a href="#[11d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;function_demo
 <LI><a href="#[11c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;motor_demo_control
 <LI><a href="#[105]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;finsh_system_init
-<LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
 <LI><a href="#[4b1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;start_zone_handoff_complete_with_valid_map
 <LI><a href="#[128]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;pp_test
 <LI><a href="#[13d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sdbg_auto
 <LI><a href="#[13a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sdbg_solve
 <LI><a href="#[135]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve
+<LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
 </UL>
 
 <P><STRONG><a name="[56b]"></a>rt_thread_suspend</STRONG> (Thumb, 262 bytes, Stack size 0 bytes, thread.o(.text.rt_thread_suspend))
@@ -8161,11 +8161,11 @@ Global Symbols
 <P><STRONG><a name="[3fd]"></a>semantic_manual_request_phase0_start_from_source</STRONG> (Thumb, 508 bytes, Stack size 0 bytes, semantic_solver_port.o(.text.semantic_manual_request_phase0_start_from_source))
 <BR><BR>[Calls]<UL><LI><a href="#[2ff]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;fault_monitor_mark
 <LI><a href="#[2c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_kprintf
-<LI><a href="#[5a4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_phase0_start
 <LI><a href="#[326]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_start_cached_map_from_key4(int, char const*)
 <LI><a href="#[309]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_state_name_from_value(SemanticManualState)
 <LI><a href="#[31b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_auto_solve_is_enabled
 <LI><a href="#[2a5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;strlen
+<LI><a href="#[5a4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_phase0_start
 </UL>
 <BR>[Called By]<UL><LI><a href="#[4bc]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;$Super$$main
 <LI><a href="#[101]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;wifi_spi_assistant_thread_entry
@@ -8322,8 +8322,8 @@ Global Symbols
 
 <P><STRONG><a name="[137]"></a>solve_now</STRONG> (Thumb, 60 bytes, Stack size 0 bytes, semantic_solver_port.o(.text.solve_now))
 <BR><BR>[Calls]<UL><LI><a href="#[2c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_kprintf
-<LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
 <LI><a href="#[2a5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;strlen
+<LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
 </UL>
 <BR>[Called By]<UL><LI><a href="#[ff]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;start_zone_wait_fresh_abs_and_solve_thread_entry
 </UL>
@@ -8795,11 +8795,11 @@ Global Symbols
 <LI><a href="#[396]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;wifi_spi_udp_send_now
 <LI><a href="#[395]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;wifi_spi_send_string
 <LI><a href="#[5d8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;wifi_spi_read_buffer
-<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 <LI><a href="#[52b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;strstr
 <LI><a href="#[17f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sscanf
 <LI><a href="#[3a2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__hardfp_sqrtf
 <LI><a href="#[5da]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;__hardfp_atan2f
+<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Address Reference Count : 1]<UL><LI> wifi_spi.o(.text.wifi_spi_demo)
 </UL>
@@ -10457,9 +10457,9 @@ Local Symbols
 </UL>
 
 <P><STRONG><a name="[443]"></a>shell_push_history</STRONG> (Thumb, 268 bytes, Stack size 0 bytes, shell.o(.text.shell_push_history))
-<BR><BR>[Calls]<UL><LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
-<LI><a href="#[189]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memcpy
+<BR><BR>[Calls]<UL><LI><a href="#[189]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memcpy
 <LI><a href="#[5aa]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memcmp
+<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[f2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;finsh_thread_entry
 </UL>
@@ -11446,13 +11446,13 @@ Local Symbols
 <P><STRONG><a name="[50c]"></a>openmv_parse_abs_packet</STRONG> (Thumb, 1096 bytes, Stack size 0 bytes, serial_uart.o(.text.openmv_parse_abs_packet))
 <BR><BR>[Calls]<UL><LI><a href="#[52d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;crc8
 <LI><a href="#[52c]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;openmv_parse_crc8_hex_byte
-<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 <LI><a href="#[189]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memcpy
 <LI><a href="#[3c2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;strncmp
 <LI><a href="#[2a5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;strlen
 <LI><a href="#[52b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;strstr
 <LI><a href="#[52e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;strchr
 <LI><a href="#[17f]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sscanf
+<LI><a href="#[18b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memset
 </UL>
 <BR>[Called By]<UL><LI><a href="#[50a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;openmv_feed_byte
 </UL>
@@ -11751,7 +11751,6 @@ Local Symbols
 <LI><a href="#[309]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_state_name_from_value(SemanticManualState)
 </UL>
 <BR>[Called By]<UL><LI><a href="#[4ad]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_on_wait_map
-<LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
 <LI><a href="#[332]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_set_denied_state_if_needed(char const*)
 <LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;openmv_path_thread_entry(void*)
 <LI><a href="#[30d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_pause_here(SemanticManualState, char const*)
@@ -11759,13 +11758,14 @@ Local Symbols
 <LI><a href="#[326]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_start_cached_map_from_key4(int, char const*)
 <LI><a href="#[5a3]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_on_map_ready
 <LI><a href="#[2f1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::solve()
+<LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
 </UL>
 
 <P><STRONG><a name="[309]"></a>semantic_manual_state_name_from_value(SemanticManualState)</STRONG> (Thumb, 172 bytes, Stack size 0 bytes, semantic_solver_port.o(.text._ZL37semantic_manual_state_name_from_value19SemanticManualState))
 <BR><BR>[Called By]<UL><LI><a href="#[3fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_request_phase0_start_from_source
 <LI><a href="#[4c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_get_state_name
-<LI><a href="#[5a4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_phase0_start
 <LI><a href="#[301]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_set_state(SemanticManualState, char const*)
+<LI><a href="#[5a4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_phase0_start
 </UL>
 
 <P><STRONG><a name="[326]"></a>semantic_start_cached_map_from_key4(int, char const*)</STRONG> (Thumb, 436 bytes, Stack size 0 bytes, semantic_solver_port.o(.text._ZL35semantic_start_cached_map_from_key4iPKc))
@@ -11773,12 +11773,12 @@ Local Symbols
 <LI><a href="#[2ff]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;fault_monitor_mark
 <LI><a href="#[327]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_thread_delay
 <LI><a href="#[2c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_kprintf
-<LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
 <LI><a href="#[300]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_diag_dump_start_context(char const*, char const*)
 <LI><a href="#[307]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_drain_sem()
 <LI><a href="#[30b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_ensure_sem()
 <LI><a href="#[301]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_set_state(SemanticManualState, char const*)
 <LI><a href="#[2a5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;strlen
+<LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
 </UL>
 <BR>[Called By]<UL><LI><a href="#[3fd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_request_phase0_start_from_source
 <LI><a href="#[5a4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_manual_phase0_start
@@ -11807,9 +11807,9 @@ Local Symbols
 <LI><a href="#[2e0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;motion_pose_get
 <LI><a href="#[319]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;visual_global_debug_get_status
 </UL>
-<BR>[Called By]<UL><LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
-<LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;openmv_path_thread_entry(void*)
+<BR>[Called By]<UL><LI><a href="#[fb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;openmv_path_thread_entry(void*)
 <LI><a href="#[326]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_start_cached_map_from_key4(int, char const*)
+<LI><a href="#[329]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;semantic_solve_openmv_path
 </UL>
 
 <P><STRONG><a name="[5a5]"></a>game_mode_name(int)</STRONG> (Thumb, 80 bytes, Stack size 0 bytes, semantic_solver_port.o(.text._ZL14game_mode_namei))
@@ -12146,7 +12146,6 @@ Local Symbols
 <BR><BR>[Calls]<UL><LI><a href="#[303]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_mutex_release
 <LI><a href="#[302]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_mutex_take
 <LI><a href="#[2ff]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;fault_monitor_mark
-<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
 <LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
 <LI><a href="#[2e2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;openmv_send_path(SimpleVector&lang;point&rang; const&, int)
 <LI><a href="#[2f6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;openmv_fill_map_buffer(char const*)
@@ -12158,6 +12157,7 @@ Local Symbols
 <LI><a href="#[306]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SimpleVector&lang;point&rang;::~SimpleVector__sub_object()
 <LI><a href="#[304]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SimpleVector&lang;point&rang;::SimpleVector__sub_object(int)
 <LI><a href="#[305]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::set_path_capture(SimpleVector&lang;point&rang;*)
+<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
 </UL>
 <BR>[Address Reference Count : 1]<UL><LI> semantic_solver_port.o(.text.semantic_solve_openmv_path)
 </UL>
@@ -12287,11 +12287,11 @@ Local Symbols
 
 <P><STRONG><a name="[2f4]"></a>dbg_parse_and_snapshot(int)</STRONG> (Thumb, 128 bytes, Stack size 0 bytes, solver_debug.o(.text._ZL22dbg_parse_and_snapshoti))
 <BR><BR>[Calls]<UL><LI><a href="#[2c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_kprintf
-<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
 <LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
 <LI><a href="#[2ea]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;dbg_save_snapshot(SemanticSolver*)
 <LI><a href="#[2f2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::~SemanticSolver()
 <LI><a href="#[2f0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::SemanticSolver(char const*)
+<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
 </UL>
 <BR>[Called By]<UL><LI><a href="#[139]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;sdbg_load
 </UL>
@@ -12346,7 +12346,6 @@ Local Symbols
 
 <P><STRONG><a name="[f9]"></a>dbg_solve_thread_entry(void*)</STRONG> (Thumb, 320 bytes, Stack size 0 bytes, solver_debug.o(.text._ZL22dbg_solve_thread_entryPv))
 <BR><BR>[Calls]<UL><LI><a href="#[2c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;rt_kprintf
-<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
 <LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
 <LI><a href="#[2ea]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;dbg_save_snapshot(SemanticSolver*)
 <LI><a href="#[2e9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;dbg_reset_to_init()
@@ -12355,6 +12354,7 @@ Local Symbols
 <LI><a href="#[2f0]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::SemanticSolver(char const*)
 <LI><a href="#[2f1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::solve()
 <LI><a href="#[2f5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;SemanticSolver::set_replay_capture(void (*)(SolverReplayFrame const*, void*), void*)
+<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
 </UL>
 <BR>[Address Reference Count : 1]<UL><LI> solver_debug.o(.text.sdbg_solve)
 </UL>
@@ -12387,9 +12387,9 @@ Local Symbols
 </UL>
 
 <P><STRONG><a name="[2e7]"></a>dbg_reserve_frames(int)</STRONG> (Thumb, 298 bytes, Stack size 0 bytes, solver_debug.o(.text._ZL18dbg_reserve_framesi))
-<BR><BR>[Calls]<UL><LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
-<LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
+<BR><BR>[Calls]<UL><LI><a href="#[2ed]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_malloc
 <LI><a href="#[189]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;memcpy
+<LI><a href="#[2ec]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;solver_free
 </UL>
 <BR>[Called By]<UL><LI><a href="#[e9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;dbg_capture_frame(SolverReplayFrame const*, void*)
 </UL>

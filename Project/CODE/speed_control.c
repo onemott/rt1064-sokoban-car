@@ -26,12 +26,16 @@ int encoder_Left_F_speed  = 0;
 int encoder_Right_F_speed = 0;
 int encoder_Left_B_speed  = 0;
 int encoder_Right_B_speed = 0;
+int encoder_Follower1_speed = 0;  // 右从动轮 朝前 (B18/B19)
+int encoder_Follower2_speed = 0;  // 左从动轮 朝侧 (C9/C10)
 
 int stop_encoder_data_gain = 10;
 int32 encoder_data1_position = 0;
 int32 encoder_data2_position = 0;
 int32 encoder_data3_position = 0;
 int32 encoder_data4_position = 0;
+int32 encoder_data5_position = 0;  // 右从动轮 朝前
+int32 encoder_data6_position = 0;  // 左从动轮 朝侧
 
 int8 go_flag=0;
 float dt;
@@ -255,6 +259,10 @@ void encoder_init(void) {
   encoder_dir_init(ENCODER_2, ENCODER_2_LSB, ENCODER_2_DIR);
   encoder_dir_init(ENCODER_3, ENCODER_3_LSB, ENCODER_3_DIR);
   encoder_dir_init(ENCODER_4, ENCODER_4_LSB, ENCODER_4_DIR);
+  
+  // Follower wheels encoders: ENCODER_5(右从动轮 朝前 B18/B19), ENCODER_6(左从动轮 朝侧 C9/C10)
+  encoder_dir_init(ENCODER_5, ENCODER_5_LSB, ENCODER_5_DIR);
+  encoder_dir_init(ENCODER_6, ENCODER_6_LSB, ENCODER_6_DIR);
 }
 extern volatile int temp_angle,temp_speed;
 //regular_to_pulse
@@ -270,16 +278,22 @@ void PID_thread_entry_1(void *arg) {
     encoder_Right_F_speed = -encoder_get_count(ENCODER_1);
     encoder_Left_B_speed  = -encoder_get_count(ENCODER_4);
     encoder_Right_B_speed = -encoder_get_count(ENCODER_3);
+    encoder_Follower1_speed = -encoder_get_count(ENCODER_5);  // 右从动轮 朝前 (B18/B19) 取反使推车向前为正
+    encoder_Follower2_speed =  encoder_get_count(ENCODER_6);  // 左从动轮 朝侧 (C9/C10)
 
     encoder_data1_position += encoder_Left_F_speed;
     encoder_data2_position += encoder_Right_F_speed;
     encoder_data3_position += encoder_Left_B_speed;
     encoder_data4_position += encoder_Right_B_speed;
+    encoder_data5_position += encoder_Follower1_speed;  // 右从动轮 朝前
+    encoder_data6_position += encoder_Follower2_speed;  // 左从动轮 朝侧
 
     encoder_clear_count(ENCODER_1);
     encoder_clear_count(ENCODER_2);
     encoder_clear_count(ENCODER_3);
     encoder_clear_count(ENCODER_4);
+    encoder_clear_count(ENCODER_5);
+    encoder_clear_count(ENCODER_6);
 
     pid_tuning_control_pre_update();
 	

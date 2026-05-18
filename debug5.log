@@ -1,0 +1,40 @@
+[UART8] -> MODE:STARTZONE
+[UART4] -> SWITCH:OBJECT:1:59
+[UART4] Switch OBJECT Confirmed seq=1
+[UART4] Switch OBJECT Confirmed seq=1
+[UART4] -> REQ:ID:1:1:59
+[UART4] -> REQ:ID:1:1:59
+[UART4] -> REQ:ID:1:1:59
+[UART4] -> REQ:ID:1:1:59
+[UART4] -> REQ:ID:1:1:59
+[UART4] RES:ID -> 'B' req=1 model_seq=1 (箱子ID)
+[UART4] -> ACK:ID:1:1:EB
+[UART4] -> ACK:ID:1:1:EB
+[UART4] -> ACK:ID:1:1 (Sent 2 times)
+[UART4] -> SWITCH:DIGIT:2:48
+[UART4] -> SWITCH:DIGIT:2:48
+[UART4] -> SWITCH:DIGIT:2:48
+[UART4] Switch DIGIT Confirmed seq=2
+[UART4] Switch DIGIT Confirmed seq=2
+[UART4] Switch DIGIT Confirmed seq=2
+[UART4] Switch DIGIT Confirmed seq=2
+[UART4] Switch DIGIT Confirmed seq=2
+[UART4] Switch DIGIT Confirmed seq=2
+[UART4] -> REQ:ID:2:2:ED
+[UART4] -> REQ:ID:2:2:ED
+[UART4] -> REQ:ID:2:2:ED
+[UART4] -> REQ:ID:2:2:ED
+[UART4] -> REQ:ID:2:2:ED
+[UART4] -> REQ:ID:2:2:ED
+[UART4] -> REQ:ID:2:2:ED
+[UART4] RES:ID -> '1' req=2 model_seq=2 (目的地ID)
+[UART4] -> ACK:ID:2:2:5F
+[UART4] -> ACK:ID:2:2:5F
+[UART4] -> ACK:ID:2:2 (Sent 2 times)
+[UART4] -> REQ:ID:3:2:86
+[UART4] -> REQ:ID:3:2:86
+[UART4] -> REQ:ID:3:2:86
+[UART4] RES:ID -> '4' req=3 model_seq=2 (目的地ID)
+[UART4] -> ACK:ID:3:2:34
+[UART4] -> ACK:ID:3:2:34
+[UART4] -> ACK:ID:3:2 (Sent 2 times)

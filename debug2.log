@@ -1,0 +1,56 @@
+script ready!
+##################################################
+#  Dual-Model Inference System Started
+#  Commands: SWITCH:OBJECT | SWITCH:DIGIT | REQ:ID | ACK:ID
+#  Result Cache: OFF
+[配置] Fail Frame Save: OFF
+##################################################
+[Init] Preloading object model A...
+========================================
+[Loading] 物体识别(Object) -> /sd/loong_cnn_model_simple_int8_io_uint8.tflite
+[Switch] Framesize changed to:_space_10
+[Switch] Windowing changed to:_space_(224, 224)
+[OK] Model loaded: 物体识别(Object)
+      Labels: 11, Thresh: 0.90
+========================================
+[Init] Model A ready.
+[OBJ|F00003] big_head_son (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00006] big_head_son (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00009] big_head_son (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00012] big_head_son (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00015] big_head_son (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00018] big_head_son (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00021] nezha (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00024] nezha (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00027] nezha (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00030] nezha (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00033] gg_bond (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00036] grey_wolf (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00039] mickey_mouse (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00042] mickey_mouse (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00045] mickey_mouse (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00048] pleasant_sheep (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00051] pleasant_sheep (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00054] gg_bond (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00057] big_head_son (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00060] spongebob (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00063] pleasant_sheep (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00066] pikachu (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00069] pikachu (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00072] nezha (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00075] donald_duck (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00078] donald_duck (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00081] mickey_mouse (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00084] pikachu (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00087] mickey_mouse (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00090] mickey_mouse (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00093] mickey_mouse (99.6%)  FPS=1.2 Cached=False
+[OBJ|F00096] Unknown (82.4%)  FPS=1.2 Cached=False
+[CRC] Fail on 'JECT' rx=94 calc=8E
+[OBJ|F00099] Unknown (86.3%)  FPS=1.2 Cached=False
+[CMD] Switch to Digit model
+[Switch] Old model unloaded, GC done.
+========================================
+[Loading] 数字识别(Digit) -> /sd/digit_cnn_model_simple_int8_io_uint8.tflite
+[Switch] Framesize changed to:_space_9
+[Switch] Windowing changed to:_space_(160, 120)
