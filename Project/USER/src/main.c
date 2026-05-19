@@ -947,8 +947,11 @@ void main(void)
                           abs_g1, abs_debug.abs_row, abs_debug.abs_col);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE6, YELLOW, "位姿:%s 角:%.1f",
                           pose_g1, current_angle);
-//            ipsPhone_show(IPS_X_LEFT, IPS_LINE7, YELLOW, "时延:%d=%d+%d AQ:%d",
-//                          total_visual_delay_ms, abs_debug_age_ms, abs_debug.dt_ms, (int)abs_debug.seq);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE7, CYAN,
+                          g_simple_kf.initialized ?
+                          "KF x:%.1f y:%.1f P:%.2f" :
+                          "KF --",
+                          g_simple_kf.x, g_simple_kf.y, g_simple_kf.P[0][0]);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE8, YELLOW, "解算:%d,%d->%d,%d %c",
                           solver_current_row, solver_current_col,
                           solver_next_target_row, solver_next_target_col, solver_next_dir);
@@ -974,6 +977,7 @@ void main(void)
 //            display_clear_overlay_lines(18, 18);
         }
 
+            simple_kf_update_from_follower();
 				rt_thread_delay(100);
 		}
 }

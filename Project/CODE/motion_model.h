@@ -376,6 +376,7 @@ extern float current_angle;
 extern float current_angle_xunji;
 extern uint16 current_angle_start_flag;
 extern uint8_t position_integration_enabled;
+extern SimpleKF_t g_simple_kf;
 // 当前总开关状态，建议通过 set_pose_observer_enabled()/is_pose_observer_enabled() 访问。
 extern PoseObserverSwitchState g_pose_observer_switch_state;
 extern VisualTargetTrackingSwitchState g_visual_target_tracking_switch_state;
