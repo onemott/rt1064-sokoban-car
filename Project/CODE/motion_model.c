@@ -16,6 +16,8 @@ float g_target_board_offset_deg = 180.0f;
 SimpleKF_t g_simple_kf = {0};
 static int32_t s_follower5_last = 0;
 static int32_t s_follower6_last = 0;
+static float s_wheel_disp_x_cm = 0.0f;  // 轮速累加位移（全局 X，cm），update 时与编码器对比
+static float s_wheel_disp_y_cm = 0.0f;  // 轮速累加位移（全局 Y，cm）
 
 void target_board_offset_init(float offset_deg)
 {
@@ -2137,11 +2139,16 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
     // 简化卡尔曼滤波器预测步（5ms 周期，仅 x/y，角度由陀螺仪独立给定）
     if (simple_kf_is_initialized(&g_simple_kf)) {
         float dt_s = (dt > 0.0f) ? dt : CONTROL_LOOP_DT;
-        simple_kf_predict(&g_simple_kf,
-                          v_fwd * 100.0f,
-                          v_left * 100.0f,
-                          current_angle,
-                          dt_s);
+        float vx = v_fwd * 100.0f;
+        float vy = v_left * 100.0f;
+        simple_kf_predict(&g_simple_kf, vx, vy, current_angle, dt_s);
+
+        // 累加轮速位移（全局坐标），供量测更新对比编码器位移
+        float theta_rad = current_angle * DEGREE_TO_RAD;
+        float cos_t = cosf(theta_rad);
+        float sin_t = sinf(theta_rad);
+        s_wheel_disp_x_cm += (vx * cos_t - vy * sin_t) * dt_s;
+        s_wheel_disp_y_cm += (-vx * sin_t - vy * cos_t) * dt_s;
     }
 }
 
@@ -3833,14 +3840,29 @@ void simple_kf_update_from_follower(void)
         return;
     }
 
+    // 编码器增量（车体坐标系，自上次调用以来的位移）
     int32_t delta5 = encoder_data5_position - s_follower5_last;
     int32_t delta6 = encoder_data6_position - s_follower6_last;
+    float enc_fwd = follower_pulse_to_cm(delta5);
+    float enc_left = follower_pulse_to_cm(delta6);
 
-    float fwd_cm = follower_pulse_to_cm(delta5);
-    float left_cm = follower_pulse_to_cm(delta6);
+    // 编码器位移转到全局坐标系
+    float theta_rad = current_angle * DEGREE_TO_RAD;
+    float cos_t = cosf(theta_rad);
+    float sin_t = sinf(theta_rad);
+    float enc_dx = enc_fwd * cos_t - enc_left * sin_t;
+    float enc_dy = -enc_fwd * sin_t - enc_left * cos_t;
 
-    simple_kf_update_follower(&g_simple_kf, fwd_cm, left_cm, current_angle);
+    // 轮速累加位移（同一时间段内，全局坐标）
+    float wheel_dx = s_wheel_disp_x_cm;
+    float wheel_dy = s_wheel_disp_y_cm;
 
+    // KF 量测更新：编码器位移 vs 轮速位移，H=I
+    simple_kf_update_displacement(&g_simple_kf, enc_dx, enc_dy, wheel_dx, wheel_dy);
+
+    // 重置累加器和编码器基线
+    s_wheel_disp_x_cm = 0.0f;
+    s_wheel_disp_y_cm = 0.0f;
     s_follower5_last = encoder_data5_position;
     s_follower6_last = encoder_data6_position;
 }

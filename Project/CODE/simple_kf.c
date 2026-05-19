@@ -84,41 +84,21 @@ void simple_kf_predict(SimpleKF_t *kf,
     if (kf->P[1][1] > KF_MAX_P) kf->P[1][1] = KF_MAX_P;
 }
 
-void simple_kf_update_follower(SimpleKF_t *kf,
-                               float meas_fwd_cm, float meas_left_cm,
-                               float theta_deg)
+void simple_kf_update_displacement(SimpleKF_t *kf,
+                                    float meas_dx_cm, float meas_dy_cm,
+                                    float pred_dx_cm, float pred_dy_cm)
 {
     if (!simple_kf_check_valid(kf)) return;
 
-    float theta_rad = theta_deg * DEG2RAD;
-    float cos_t = cosf(theta_rad);
-    float sin_t = sinf(theta_rad);
+    // 残差 = 编码器位移 - 轮速位移（均为全局坐标，同一时间段内的增量）
+    float y_resid[2] = {meas_dx_cm - pred_dx_cm, meas_dy_cm - pred_dy_cm};
 
-    // 测量预测：从全局坐标 (x, y) 投影到车体前向/左向
-    float pred_fwd = kf->x * cos_t - kf->y * sin_t;
-    float pred_left = -kf->x * sin_t - kf->y * cos_t;
-
-    float y_resid[2] = {meas_fwd_cm - pred_fwd, meas_left_cm - pred_left};
-
-    // H = ∂(pred_fwd, pred_left) / ∂(x, y)，θ 不是状态量
-    float H[2][2] = {
-        {cos_t, -sin_t},
-        {-sin_t, -cos_t}
+    // H = I（位移量测直接对应状态增量）
+    // S = P + R
+    float S[2][2] = {
+        {kf->P[0][0] + kf->R_follower_diag[0], kf->P[0][1]},
+        {kf->P[1][0], kf->P[1][1] + kf->R_follower_diag[1]}
     };
-
-    // S = H * P * H^T + R
-    float S[2][2] = {{0}};
-    for (int i = 0; i < 2; i++) {
-        for (int j = 0; j < 2; j++) {
-            for (int k = 0; k < 2; k++) {
-                for (int l = 0; l < 2; l++) {
-                    S[i][j] += H[i][k] * kf->P[k][l] * H[j][l];
-                }
-            }
-        }
-    }
-    S[0][0] += kf->R_follower_diag[0];
-    S[1][1] += kf->R_follower_diag[1];
 
     float det_S = S[0][0] * S[1][1] - S[0][1] * S[1][0];
     if (fabsf(det_S) < 1e-8f) return;
@@ -136,47 +116,30 @@ void simple_kf_update_follower(SimpleKF_t *kf,
         return;
     }
 
-    // PHt = P * H^T
-    float PHt[2][2] = {{0}};
-    for (int i = 0; i < 2; i++) {
-        for (int j = 0; j < 2; j++) {
-            for (int k = 0; k < 2; k++) {
-                PHt[i][j] += kf->P[i][k] * H[j][k];
-            }
-        }
-    }
-
-    // K = PHt * S_inv
+    // K = P * S_inv（H=I 时 K = P * S^-1 * I^T = P * S^-1）
     float K[2][2];
     for (int i = 0; i < 2; i++) {
-        K[i][0] = PHt[i][0] * S_inv[0][0] + PHt[i][1] * S_inv[1][0];
-        K[i][1] = PHt[i][0] * S_inv[0][1] + PHt[i][1] * S_inv[1][1];
+        K[i][0] = kf->P[i][0] * S_inv[0][0] + kf->P[i][1] * S_inv[1][0];
+        K[i][1] = kf->P[i][0] * S_inv[0][1] + kf->P[i][1] * S_inv[1][1];
     }
 
-    // 状态更新（仅 x, y）
+    // 状态更新
     kf->x += K[0][0] * y_resid[0] + K[0][1] * y_resid[1];
     kf->y += K[1][0] * y_resid[0] + K[1][1] * y_resid[1];
 
-    // I_KH = I - K * H
-    float I_KH[2][2] = {{0}};
+    // P = (I - K) * P（H=I）
+    float P_new[2][2] = {{0}};
     for (int i = 0; i < 2; i++) {
         for (int j = 0; j < 2; j++) {
-            I_KH[i][j] = -(K[i][0] * H[0][j] + K[i][1] * H[1][j]);
-        }
-        I_KH[i][i] += 1.0f;
-    }
-
-    // P = (I - K*H) * P，然后对称化
-    float P_new[2][2];
-    for (int i = 0; i < 2; i++) {
-        for (int j = 0; j < 2; j++) {
-            P_new[i][j] = 0.0f;
+            float KH_ij = (i == 0) ? K[0][j] : K[1][j];
+            P_new[i][j] = kf->P[i][j];
             for (int k = 0; k < 2; k++) {
-                P_new[i][j] += I_KH[i][k] * kf->P[k][j];
+                P_new[i][j] -= K[i][k] * kf->P[k][j];
             }
         }
     }
 
+    // 对称化 + 裁剪
     for (int i = 0; i < 2; i++) {
         for (int j = i; j < 2; j++) {
             float val = (P_new[i][j] + P_new[j][i]) * 0.5f;

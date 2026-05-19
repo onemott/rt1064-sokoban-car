@@ -26,9 +26,9 @@ void simple_kf_predict(SimpleKF_t *kf,
                        float vx_body_cmps, float vy_body_cmps,
                        float theta_deg, float dt_s);
 
-void simple_kf_update_follower(SimpleKF_t *kf,
-                               float meas_fwd_cm, float meas_left_cm,
-                               float theta_deg);
+void simple_kf_update_displacement(SimpleKF_t *kf,
+                                    float meas_dx_cm, float meas_dy_cm,
+                                    float pred_dx_cm, float pred_dy_cm);
 
 float simple_kf_get_x(const SimpleKF_t *kf);
 float simple_kf_get_y(const SimpleKF_t *kf);
