@@ -96,6 +96,7 @@
 
 #include "matrix_math.h"
 #include "ekf_positioning.h"
+#include "simple_kf.h"
 
 #include "i_loop_ctrl.h"
 

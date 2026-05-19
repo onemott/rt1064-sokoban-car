@@ -4,6 +4,7 @@
 #include "PID.h"
 #include "matrix_math.h"
 #include "ekf_positioning.h"
+#include "simple_kf.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -483,6 +484,10 @@ const char* visual_debug_get_protocol_name(void);
 uint32_t visual_debug_get_accept_seq_floor(void);
 uint32_t visual_debug_get_last_applied_seq(void);
 uint8_t visual_global_debug_get_status(uint32_t *rx_seq, uint32_t *applied_seq, uint32_t *age_ms, float *conf);
+
+// --- Simple KF ---
+void simple_kf_update_from_follower(void);
+const SimpleKF_t* simple_kf_get_pose(void);
 
 // --- Helper Functions ---
 void speed_set(void);

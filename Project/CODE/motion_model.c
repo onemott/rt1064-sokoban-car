@@ -12,6 +12,11 @@ CurrentPosition current_position = {0};
 uint8_t position_integration_enabled = 1;
 float g_target_board_offset_deg = 180.0f;
 
+// 简化卡尔曼滤波器实例
+SimpleKF_t g_simple_kf = {0};
+static int32_t s_follower5_last = 0;
+static int32_t s_follower6_last = 0;
+
 void target_board_offset_init(float offset_deg)
 {
     g_target_board_offset_deg = offset_deg;
@@ -2128,6 +2133,20 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
         fill_direct_pose_snapshot_locked(&s_direct_pose_snapshot, rt_tick_get());
         rt_hw_interrupt_enable(level);
     }
+
+    // 简化卡尔曼滤波器预测步（5ms 周期）
+    if (simple_kf_is_initialized(&g_simple_kf)) {
+        float dt_s = (dt > 0.0f) ? dt : CONTROL_LOOP_DT;
+        float omega_degps = 0.0f;
+        extern int16 imu963ra_gyro_z;
+        extern float imu963ra_gyro_transition(int16 gyro_value);
+        omega_degps = -imu963ra_gyro_transition(imu963ra_gyro_z);
+        simple_kf_predict(&g_simple_kf,
+                          v_fwd * 100.0f,
+                          v_left * 100.0f,
+                          omega_degps,
+                          dt_s);
+    }
 }
 
 // --- Mecanum Control ---
@@ -3737,7 +3756,12 @@ void set_current_position_from_grid(int row, int col) {
     if (g_pose_observer_switch_state == POSE_OBSERVER_ENABLED) {
         pose_observer_reset(current_position.x, current_position.y, current_angle);
     }
-    
+
+    // 初始化简化卡尔曼滤波器
+    simple_kf_init(&g_simple_kf, current_position.x, current_position.y, current_angle);
+    s_follower5_last = encoder_data5_position;
+    s_follower6_last = encoder_data6_position;
+
     // 关键修复：同步网格坐标到 EKF 状态机 (cm -> m)
     // 使用当前角度作为 EKF 初始航向
     // 使用异步初始化，避免在中断线程中直接修改导致 EKF 线程矩阵运算异常
@@ -3769,6 +3793,10 @@ void set_current_position_from_abs_grid(float row_1based, float col_1based) {
         pose_observer_reset(current_position.x, current_position.y, current_angle);
     }
 
+    simple_kf_init(&g_simple_kf, current_position.x, current_position.y, current_angle);
+    s_follower5_last = encoder_data5_position;
+    s_follower6_last = encoder_data6_position;
+
     ekf_init_async(&global_ekf, current_position.x / 100.0f, current_position.y / 100.0f, current_angle * DEGREE_TO_RAD);
 
     {
@@ -3794,6 +3822,29 @@ void move_debug(int argc, char** argv) {
 }
 MSH_CMD_EXPORT(move_debug, manual grid move debug);
 
+void simple_kf_update_from_follower(void)
+{
+    if (!simple_kf_is_initialized(&g_simple_kf)) {
+        return;
+    }
+
+    int32_t delta5 = encoder_data5_position - s_follower5_last;
+    int32_t delta6 = encoder_data6_position - s_follower6_last;
+
+    float fwd_cm = follower_pulse_to_cm(delta5);
+    float left_cm = follower_pulse_to_cm(delta6);
+
+    simple_kf_update_follower(&g_simple_kf, fwd_cm, left_cm);
+
+    s_follower5_last = encoder_data5_position;
+    s_follower6_last = encoder_data6_position;
+}
+
+const SimpleKF_t* simple_kf_get_pose(void)
+{
+    return &g_simple_kf;
+}
+
 void pos_status(void) {
     const ObserverPose *pose = motion_pose_get();
     int obs_row = -1;
@@ -3801,7 +3852,7 @@ void pos_status(void) {
     int visual_delay_use_ms = resolve_visual_delay_ms(openmv_frame_dt_ms);
     motion_pose_project_grid(&obs_row, &obs_col);
     rt_kprintf("Current Position: X=%d, Y=%d (cm)\n", (int)current_position.x, (int)current_position.y);
-    rt_kprintf("Estimated Grid: Row=%d, Col=%d\n", 
+    rt_kprintf("Estimated Grid: Row=%d, Col=%d\n",
               (int)((current_position.y + GRID_Y_UNIT/2) / GRID_Y_UNIT) - 1,
               (int)((current_position.x + GRID_X_UNIT/2) / GRID_X_UNIT) - 1);
     rt_kprintf("Pose Observer Switch: %s\n", is_pose_observer_enabled() ? "ON" : "OFF");
@@ -3813,6 +3864,12 @@ void pos_status(void) {
                current_angle_start_flag ? "ON" : "OFF",
                (int)current_angle_start_flag);
     rt_kprintf("Visual Delay: raw=%d bias=%d use=%d (ms)\n", openmv_frame_dt_ms, s_visual_delay_bias_ms, visual_delay_use_ms);
+    if (simple_kf_is_initialized(&g_simple_kf)) {
+        rt_kprintf("SimpleKF: X=%d, Y=%d, A=%d (cm/deg)\n",
+                   (int)g_simple_kf.x, (int)g_simple_kf.y, (int)g_simple_kf.theta);
+    } else {
+        rt_kprintf("SimpleKF: NOT initialized\n");
+    }
 }
 MSH_CMD_EXPORT(pos_status, get current position status);
 

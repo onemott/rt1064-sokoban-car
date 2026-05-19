@@ -26,7 +26,8 @@
   ..\..\Libraries\rttherad_libraries\include\rtm.h \
   ..\..\Libraries\rttherad_libraries\components\finsh\finsh_api.h \
   ..\CODE\PID.h ..\CODE\matrix_math.h ..\CODE\ekf_positioning.h \
-  ..\CODE\buzzer.h ..\..\Libraries\seekfree_libraries\headfile.h \
+  ..\CODE\simple_kf.h ..\CODE\buzzer.h \
+  ..\..\Libraries\seekfree_libraries\headfile.h \
   ..\..\Libraries\nxp_libraries\utilities\debug_console\fsl_debug_console.h \
   ..\..\Libraries\nxp_libraries\components\serial_manager\serial_manager.h \
   ..\..\Libraries\nxp_libraries\components\serial_manager\serial_port_uart.h \
