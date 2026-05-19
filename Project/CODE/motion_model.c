@@ -2168,74 +2168,13 @@ static void apply_mecanum_kinematics(float vx, float vy, float omega)
     float w_rl = (vx + vy - sumL * omega) / WHEEL_RADIUS;
     float w_rr = (vx - vy + sumL * omega) / WHEEL_RADIUS;
 
-    // 2. Apply to Global State (with Clamping & Gear Ratio)
-    // IMPORTANT: The Gear Ratio here is for the MOTOR driving the WHEEL.
-    // Motor Gear: 14T, Wheel Gear: 70T
-    // Ratio = 70 / 14 = 5.0
-    // Motor Speed = Wheel Speed * 5.0
-    
-    // BUT WAIT: The user observed spin(0.2, 2000) resulted in 90 deg rotation.
-    // Theoretical: 0.2 rad/s * 2s = 0.4 rad = 22.9 deg.
-    // Actual: 90 deg = 1.57 rad.
-    // Discrepancy Factor: 1.57 / 0.4 = ~3.925 => ~4.0
-    
-    // This means the motors are spinning 4x FASTER than we think, OR the wheels are spinning 4x faster.
-    // Why?
-    // Maybe GEAR_RATIO definition was inverted or applied wrong?
-    // clamp_rpm(w_fl * GEAR_RATIO) -> Sets target RPM.
-    // If actual speed is 4x higher, maybe GEAR_RATIO should be smaller?
-    // No, if we tell motor to spin at 100 RPM, and it results in 4x wheel speed...
-    // Wait, the PID targets pulses.
-    // Target Pulse = regular_to_pulse(Target Motor Speed).
-    // regular_to_pulse uses (MOTOR/ENCODER) ratio.
-    
-    // Let's look at regular_to_pulse again.
-    // encoder_revs = motor_revs * (14/30). (Motor 14T, Encoder 30T, both on Wheel 70T?? No)
-    // Re-read user input: "Encoder gear (30T) meshes with Wheel gear (70T)"
-    // Motor gear (14T) meshes with Wheel gear (70T).
-    // So:
-    // Wheel Speed = Motor Speed * (14/70) = Motor / 5
-    // Wheel Speed = Encoder Speed * (30/70) = Encoder / 2.33
-    // Therefore:
-    // Motor / 5 = Encoder / 2.33
-    // Encoder = Motor * (2.33 / 5) = Motor * (70/30 * 14/70) = Motor * (14/30).
-    // So Encoder turns SLOWER than Motor (approx 0.46x).
-    
-    // If our code assumes Encoder = Motor * (14/30),
-    // And we set Target Pulse based on this.
-    // Pulse = Motor * (14/30) * ...
-    
-    // The spin discrepancy (4x faster) suggests we are feeding the PID a target that is too high, OR the feedback is too low.
-    // Actually, if we want 0.2 rad/s wheel speed:
-    // Motor Speed = 0.2 * 5 = 1.0 rad/s.
-    // Target Pulse (per 5ms) = ...
-    
-    // Let's adjust the manual velocity command scale instead of the low-level physics if physics is correct.
-    // User says "spin(0.2...)" -> 90 deg.
-    // It implies the robot is overly sensitive.
-    // This usually means the Wheel Radius or Gear Ratio in the Kinematics is wrong.
-    // But we verified Radius and Dimensions.
-    
-    // Could it be the "regular_to_pulse" formula is wrong?
-    // If "regular_to_pulse" returns a value 4x smaller than it should, the PID will drive the motor 4x faster to match it?
-    // No, regular_to_pulse sets the TARGET. If target is small, motor is slow.
-    // If target is big, motor is fast.
-    // We are getting FAST motion (90 deg >> 23 deg).
-    // So Target Pulse is TOO BIG.
-    // Why is Target Pulse too big?
-    // pulses = motor_speed * (14/30) * ...
-    // Maybe the encoder is NOT 1024 lines? Maybe it's 512?
-    // Or maybe the gear mesh is different?
-    
-    // Let's apply a heuristic correction factor to the KINEMATICS to match reality.
-    // We will scale down the applied RPM by 4.0.
-    
-    float correction_factor = 1.0f; // 1.0 / 4.0
-    mecanum_wheel_speed_rpm[0] = clamp_rpm(w_fl * GEAR_RATIO * correction_factor);
-    mecanum_wheel_speed_rpm[1] = clamp_rpm(w_fr * GEAR_RATIO * correction_factor);
-    mecanum_wheel_speed_rpm[2] = clamp_rpm(w_rl * GEAR_RATIO * correction_factor);
-    mecanum_wheel_speed_rpm[3] = clamp_rpm(w_rr * GEAR_RATIO * correction_factor);
-
+    // 2. Apply to Motors
+    // Motor Gear: 14T, Wheel Gear: 70T → Gear Ratio = 70/14 = 5.0
+    // Motor Speed = Wheel Speed × 5.0
+    mecanum_wheel_speed_rpm[0] = clamp_rpm(w_fl * GEAR_RATIO);
+    mecanum_wheel_speed_rpm[1] = clamp_rpm(w_fr * GEAR_RATIO);
+    mecanum_wheel_speed_rpm[2] = clamp_rpm(w_rl * GEAR_RATIO);
+    mecanum_wheel_speed_rpm[3] = clamp_rpm(w_rr * GEAR_RATIO);
 
     // 3. Update Hardware
     speed_set();
