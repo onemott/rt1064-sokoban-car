@@ -2137,10 +2137,7 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
     // 简化卡尔曼滤波器预测步（5ms 周期）
     if (simple_kf_is_initialized(&g_simple_kf)) {
         float dt_s = (dt > 0.0f) ? dt : CONTROL_LOOP_DT;
-        float omega_degps = 0.0f;
-        extern int16 imu963ra_gyro_z;
-        extern float imu963ra_gyro_transition(int16 gyro_value);
-        omega_degps = -imu963ra_gyro_transition(imu963ra_gyro_z);
+        float omega_degps = -imu963ra_gyro_transition(imu963ra_gyro_z);
         simple_kf_predict(&g_simple_kf,
                           v_fwd * 100.0f,
                           v_left * 100.0f,
@@ -3757,10 +3754,14 @@ void set_current_position_from_grid(int row, int col) {
         pose_observer_reset(current_position.x, current_position.y, current_angle);
     }
 
-    // 初始化简化卡尔曼滤波器
-    simple_kf_init(&g_simple_kf, current_position.x, current_position.y, current_angle);
-    s_follower5_last = encoder_data5_position;
-    s_follower6_last = encoder_data6_position;
+    // 初始化简化卡尔曼滤波器（关中断防止 ISR 并发访问 KF）
+    {
+        rt_base_t level = rt_hw_interrupt_disable();
+        simple_kf_init(&g_simple_kf, current_position.x, current_position.y, current_angle);
+        s_follower5_last = encoder_data5_position;
+        s_follower6_last = encoder_data6_position;
+        rt_hw_interrupt_enable(level);
+    }
 
     // 关键修复：同步网格坐标到 EKF 状态机 (cm -> m)
     // 使用当前角度作为 EKF 初始航向
@@ -3793,9 +3794,14 @@ void set_current_position_from_abs_grid(float row_1based, float col_1based) {
         pose_observer_reset(current_position.x, current_position.y, current_angle);
     }
 
-    simple_kf_init(&g_simple_kf, current_position.x, current_position.y, current_angle);
-    s_follower5_last = encoder_data5_position;
-    s_follower6_last = encoder_data6_position;
+    // 初始化简化卡尔曼滤波器（关中断防止 ISR 并发访问 KF）
+    {
+        rt_base_t level = rt_hw_interrupt_disable();
+        simple_kf_init(&g_simple_kf, current_position.x, current_position.y, current_angle);
+        s_follower5_last = encoder_data5_position;
+        s_follower6_last = encoder_data6_position;
+        rt_hw_interrupt_enable(level);
+    }
 
     ekf_init_async(&global_ekf, current_position.x / 100.0f, current_position.y / 100.0f, current_angle * DEGREE_TO_RAD);
 

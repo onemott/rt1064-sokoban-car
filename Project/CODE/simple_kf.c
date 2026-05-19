@@ -51,10 +51,13 @@ void simple_kf_init(SimpleKF_t *kf, float x0_cm, float y0_cm, float theta0_deg)
     kf->P[1][1] = 1.0f;
     kf->P[2][2] = 5.0f;
 
+    // 连续时间过程噪声强度，predict 中 Q_k = Q_diag * dt
+    // 量纲：Q_diag[0:1] = cm²/s, Q_diag[2] = deg²/s
     kf->Q_diag[0] = 0.5f;
     kf->Q_diag[1] = 0.5f;
     kf->Q_diag[2] = 2.0f;
 
+    // 从动轮编码器量测噪声方差（每步，cm²）
     kf->R_follower_diag[0] = 0.25f;
     kf->R_follower_diag[1] = 0.25f;
 
@@ -79,8 +82,9 @@ void simple_kf_predict(SimpleKF_t *kf,
     float cos_t = cosf(theta_rad);
     float sin_t = sinf(theta_rad);
 
-    float vx_global = vx_body_cmps * sin_t + vy_body_cmps * cos_t;
-    float vy_global = vx_body_cmps * cos_t - vy_body_cmps * sin_t;
+    // 速度变换对齐项目约定：V_X = v_fwd*cosθ - v_left*sinθ, V_Y = -v_fwd*sinθ - v_left*cosθ
+    float vx_global = vx_body_cmps * cos_t - vy_body_cmps * sin_t;
+    float vy_global = -vx_body_cmps * sin_t - vy_body_cmps * cos_t;
 
     kf->x += vx_global * dt_s;
     kf->y += vy_global * dt_s;
@@ -88,8 +92,8 @@ void simple_kf_predict(SimpleKF_t *kf,
     simple_kf_normalize_angle(&kf->theta);
 
     float F[3][3] = {
-        {1.0f, 0.0f, (vx_body_cmps * cos_t - vy_body_cmps * sin_t) * dt_s * DEG2RAD},
-        {0.0f, 1.0f, (-vx_body_cmps * sin_t - vy_body_cmps * cos_t) * dt_s * DEG2RAD},
+        {1.0f, 0.0f, (-vx_body_cmps * sin_t - vy_body_cmps * cos_t) * dt_s * DEG2RAD},
+        {0.0f, 1.0f, (-vx_body_cmps * cos_t + vy_body_cmps * sin_t) * dt_s * DEG2RAD},
         {0.0f, 0.0f, 1.0f}
     };
 
@@ -113,6 +117,7 @@ void simple_kf_predict(SimpleKF_t *kf,
         }
     }
 
+    // Q_k = Q_c * dt，连续时间噪声强度离散化
     for (int i = 0; i < 3; i++) {
         P_fp[i][i] += kf->Q_diag[i] * dt_s;
     }
@@ -138,26 +143,30 @@ void simple_kf_update_follower(SimpleKF_t *kf,
     float cos_t = cosf(theta_rad);
     float sin_t = sinf(theta_rad);
 
-    float pred_fwd = kf->x * sin_t + kf->y * cos_t;
-    float pred_left = kf->x * cos_t - kf->y * sin_t;
+    // 测量预测对齐项目约定
+    float pred_fwd = kf->x * cos_t - kf->y * sin_t;
+    float pred_left = -kf->x * sin_t - kf->y * cos_t;
 
     float y_resid[2] = {meas_fwd_cm - pred_fwd, meas_left_cm - pred_left};
 
     float H[2][3] = {
-        {sin_t,  cos_t, 0.0f},
-        {cos_t, -sin_t, 0.0f}
+        {cos_t, -sin_t, (-kf->x * sin_t - kf->y * cos_t) * DEG2RAD},
+        {-sin_t, -cos_t, (-kf->x * cos_t + kf->y * sin_t) * DEG2RAD}
     };
 
-    float S[2][2];
-    S[0][0] = H[0][0] * (H[0][0] * kf->P[0][0] + H[0][1] * kf->P[1][0]) +
-              H[0][1] * (H[0][0] * kf->P[0][1] + H[0][1] * kf->P[1][1]) +
-              kf->R_follower_diag[0];
-    S[0][1] = H[1][0] * (H[0][0] * kf->P[0][0] + H[0][1] * kf->P[1][0]) +
-              H[1][1] * (H[0][0] * kf->P[0][1] + H[0][1] * kf->P[1][1]);
-    S[1][0] = S[0][1];
-    S[1][1] = H[1][0] * (H[1][0] * kf->P[0][0] + H[1][1] * kf->P[1][0]) +
-              H[1][1] * (H[1][0] * kf->P[0][1] + H[1][1] * kf->P[1][1]) +
-              kf->R_follower_diag[1];
+    // S = H * P * H^T + R
+    float S[2][2] = {{0}};
+    for (int i = 0; i < 2; i++) {
+        for (int j = 0; j < 2; j++) {
+            for (int k = 0; k < 3; k++) {
+                for (int l = 0; l < 3; l++) {
+                    S[i][j] += H[i][k] * kf->P[k][l] * H[j][l];
+                }
+            }
+        }
+    }
+    S[0][0] += kf->R_follower_diag[0];
+    S[1][1] += kf->R_follower_diag[1];
 
     float det_S = S[0][0] * S[1][1] - S[0][1] * S[1][0];
     if (fabsf(det_S) < 1e-8f) return;
@@ -170,14 +179,18 @@ void simple_kf_update_follower(SimpleKF_t *kf,
 
     float d2 = y_resid[0] * (S_inv[0][0] * y_resid[0] + S_inv[0][1] * y_resid[1]) +
                y_resid[1] * (S_inv[1][0] * y_resid[0] + S_inv[1][1] * y_resid[1]);
-    if (d2 > 16.0f) {
+    if (d2 > 5.99f) {
         return;
     }
 
-    float PHt[3][2];
+    // PHt = P * H^T
+    float PHt[3][2] = {{0}};
     for (int i = 0; i < 3; i++) {
-        PHt[i][0] = kf->P[i][0] * H[0][0] + kf->P[i][1] * H[0][1];
-        PHt[i][1] = kf->P[i][0] * H[1][0] + kf->P[i][1] * H[1][1];
+        for (int j = 0; j < 2; j++) {
+            for (int k = 0; k < 3; k++) {
+                PHt[i][j] += kf->P[i][k] * H[j][k];
+            }
+        }
     }
 
     float K[3][2];
@@ -191,16 +204,14 @@ void simple_kf_update_follower(SimpleKF_t *kf,
     kf->theta += K[2][0] * y_resid[0] + K[2][1] * y_resid[1];
     simple_kf_normalize_angle(&kf->theta);
 
-    float I_KH[3][3];
-    I_KH[0][0] = 1.0f - (K[0][0] * H[0][0] + K[0][1] * H[1][0]);
-    I_KH[0][1] = -(K[0][0] * H[0][1] + K[0][1] * H[1][1]);
-    I_KH[0][2] = 0.0f;
-    I_KH[1][0] = -(K[1][0] * H[0][0] + K[1][1] * H[1][0]);
-    I_KH[1][1] = 1.0f - (K[1][0] * H[0][1] + K[1][1] * H[1][1]);
-    I_KH[1][2] = 0.0f;
-    I_KH[2][0] = -(K[2][0] * H[0][0] + K[2][1] * H[1][0]);
-    I_KH[2][1] = -(K[2][0] * H[0][1] + K[2][1] * H[1][1]);
-    I_KH[2][2] = 1.0f;
+    // I_KH = I - K * H
+    float I_KH[3][3] = {{0}};
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) {
+            I_KH[i][j] = -(K[i][0] * H[0][j] + K[i][1] * H[1][j]);
+        }
+        I_KH[i][i] += 1.0f;
+    }
 
     float P_new[3][3];
     for (int i = 0; i < 3; i++) {
