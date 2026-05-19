@@ -8,32 +8,30 @@ extern "C" {
 #endif
 
 typedef struct {
-    float x;
-    float y;
-    float theta;
+    float x;    // cm
+    float y;    // cm
 
-    float P[3][3];
+    float P[2][2];
 
-    float Q_diag[3];
-    float R_follower_diag[2];
+    float Q_diag[2];          // 连续时间过程噪声强度（cm²/s）
+    float R_follower_diag[2]; // 从动轮编码器量测噪声方差（cm²）
 
     uint8_t initialized;
-    uint32_t last_predict_tick_ms;
 } SimpleKF_t;
 
-void simple_kf_init(SimpleKF_t *kf, float x0_cm, float y0_cm, float theta0_deg);
-void simple_kf_reset(SimpleKF_t *kf, float x_cm, float y_cm, float theta_deg);
+void simple_kf_init(SimpleKF_t *kf, float x0_cm, float y0_cm);
+void simple_kf_reset(SimpleKF_t *kf, float x_cm, float y_cm);
 
 void simple_kf_predict(SimpleKF_t *kf,
-                       float vx_body_cmps, float vy_body_cmps, float omega_degps,
-                       float dt_s);
+                       float vx_body_cmps, float vy_body_cmps,
+                       float theta_deg, float dt_s);
 
 void simple_kf_update_follower(SimpleKF_t *kf,
-                               float meas_fwd_cm, float meas_left_cm);
+                               float meas_fwd_cm, float meas_left_cm,
+                               float theta_deg);
 
 float simple_kf_get_x(const SimpleKF_t *kf);
 float simple_kf_get_y(const SimpleKF_t *kf);
-float simple_kf_get_theta_deg(const SimpleKF_t *kf);
 
 uint8_t simple_kf_is_initialized(const SimpleKF_t *kf);
 

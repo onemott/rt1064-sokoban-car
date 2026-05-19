@@ -2134,14 +2134,13 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
         rt_hw_interrupt_enable(level);
     }
 
-    // 简化卡尔曼滤波器预测步（5ms 周期）
+    // 简化卡尔曼滤波器预测步（5ms 周期，仅 x/y，角度由陀螺仪独立给定）
     if (simple_kf_is_initialized(&g_simple_kf)) {
         float dt_s = (dt > 0.0f) ? dt : CONTROL_LOOP_DT;
-        float omega_degps = -imu963ra_gyro_transition(imu963ra_gyro_z);
         simple_kf_predict(&g_simple_kf,
                           v_fwd * 100.0f,
                           v_left * 100.0f,
-                          omega_degps,
+                          current_angle,
                           dt_s);
     }
 }
@@ -3757,7 +3756,7 @@ void set_current_position_from_grid(int row, int col) {
     // 初始化简化卡尔曼滤波器（关中断防止 ISR 并发访问 KF）
     {
         rt_base_t level = rt_hw_interrupt_disable();
-        simple_kf_init(&g_simple_kf, current_position.x, current_position.y, current_angle);
+        simple_kf_init(&g_simple_kf, current_position.x, current_position.y);
         s_follower5_last = encoder_data5_position;
         s_follower6_last = encoder_data6_position;
         rt_hw_interrupt_enable(level);
@@ -3797,7 +3796,7 @@ void set_current_position_from_abs_grid(float row_1based, float col_1based) {
     // 初始化简化卡尔曼滤波器（关中断防止 ISR 并发访问 KF）
     {
         rt_base_t level = rt_hw_interrupt_disable();
-        simple_kf_init(&g_simple_kf, current_position.x, current_position.y, current_angle);
+        simple_kf_init(&g_simple_kf, current_position.x, current_position.y);
         s_follower5_last = encoder_data5_position;
         s_follower6_last = encoder_data6_position;
         rt_hw_interrupt_enable(level);
@@ -3840,7 +3839,7 @@ void simple_kf_update_from_follower(void)
     float fwd_cm = follower_pulse_to_cm(delta5);
     float left_cm = follower_pulse_to_cm(delta6);
 
-    simple_kf_update_follower(&g_simple_kf, fwd_cm, left_cm);
+    simple_kf_update_follower(&g_simple_kf, fwd_cm, left_cm, current_angle);
 
     s_follower5_last = encoder_data5_position;
     s_follower6_last = encoder_data6_position;
@@ -3871,8 +3870,8 @@ void pos_status(void) {
                (int)current_angle_start_flag);
     rt_kprintf("Visual Delay: raw=%d bias=%d use=%d (ms)\n", openmv_frame_dt_ms, s_visual_delay_bias_ms, visual_delay_use_ms);
     if (simple_kf_is_initialized(&g_simple_kf)) {
-        rt_kprintf("SimpleKF: X=%d, Y=%d, A=%d (cm/deg)\n",
-                   (int)g_simple_kf.x, (int)g_simple_kf.y, (int)g_simple_kf.theta);
+        rt_kprintf("SimpleKF: X=%d, Y=%d (cm)\n",
+                   (int)g_simple_kf.x, (int)g_simple_kf.y);
     } else {
         rt_kprintf("SimpleKF: NOT initialized\n");
     }
