@@ -138,15 +138,15 @@ extern float g_target_board_offset_deg;
 void target_board_offset_init(float offset_deg);
 
 // --- Constants ---
-#define WHEEL_RADIUS        (0.10316f) // 运动学与轮速内环使用的轮半径(m)
+#define WHEEL_RADIUS        (0.0315f) // 麦轮半径 63mm Ø (m)
 #define Lx                  (0.0900f)  // 车体几何参数(m)：纵向半轴
 #define Ly                  (0.1000f)  // 车体几何参数(m)：横向半轴
 #define GRID_X_UNIT         (20.0f)    // 地图 X 方向单格尺寸(cm)
 #define GRID_Y_UNIT         (20.0f)    // 地图 Y 方向单格尺寸(cm)
 
 // 运动补偿系数（基于实验数据）
-#define FORWARD_CORRECTION  (320.0f/267.0f) // 纵向校准：
-#define LATERAL_CORRECTION  (320.0f/275.0f) // 横向校准：实际320cm / 理论275cm
+#define FORWARD_CORRECTION  (1.0f) // 纵向校准系数（物理参数修正后重置）
+#define LATERAL_CORRECTION  (1.0f) // 横向校准系数（物理参数修正后重置）
 
 // --- 位姿观测器总开关使用说明 ---
 // 1. 统一开关入口: set_pose_observer_enabled(0/1)。
