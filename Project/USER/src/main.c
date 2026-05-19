@@ -977,7 +977,6 @@ void main(void)
 //            display_clear_overlay_lines(18, 18);
         }
 
-            simple_kf_update_from_follower();
 				rt_thread_delay(100);
 		}
 }

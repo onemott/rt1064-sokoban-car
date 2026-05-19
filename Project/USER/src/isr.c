@@ -46,6 +46,7 @@ void PIT_IRQHandler(void)
 			float spd_rr = pulse_to_regular(encoder_Right_B_speed) * WHEEL_RADIUS;
 			
 			update_position(spd_fl, spd_fr, spd_rl, spd_rr, ANGLE_LOOP_DT);
+			simple_kf_update_from_follower();
 				
         PIT_FLAG_CLEAR(PIT_CH2);
     }
