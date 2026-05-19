@@ -183,10 +183,10 @@ void target_board_offset_init(float offset_deg);
 #define PID_dT              (0.005f) // 5ms speed loop
 
 // Follower wheel direct-contact encoder constants
-// Wheel: 58mm diameter, Encoder: 1024-line quadrature → 4096 pulses/rev
-// Per-pulse displacement = π * 5.8cm / 4096 ≈ 0.0044486 cm
+// Wheel: 58mm diameter, Encoder: 1024 pulses/rev
+// Per-pulse displacement = π * 5.8cm / 1024 ≈ 0.01779 cm
 #define FOLLOWER_WHEEL_DIAMETER_CM  (5.8f)
-#define FOLLOWER_PULSE_TO_CM        ((My_PI * FOLLOWER_WHEEL_DIAMETER_CM) / (ENCODER_LINES * 4.0f))
+#define FOLLOWER_PULSE_TO_CM        ((My_PI * FOLLOWER_WHEEL_DIAMETER_CM) / ENCODER_LINES)
 
 #define MAX_WHEEL_RPM       (8000.0f)
 
