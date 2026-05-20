@@ -8,6 +8,10 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+	
+// 位置来源切换：1=KF融合位置（更准确，融合从动轮数据），0=纯编码器里程计
+// 改 0→1 后重新编译即可，手动单步/自动求解模式均生效
+#define POSITION_SOURCE_KF_ENABLED (1)
 
 // --- Grid Motion ---
 

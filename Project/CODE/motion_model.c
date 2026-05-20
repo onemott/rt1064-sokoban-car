@@ -19,9 +19,7 @@ static int32_t s_follower6_last = 0;
 static float s_wheel_disp_x_cm = 0.0f;  // 轮速累加位移（全局 X，cm），update 时与编码器对比
 static float s_wheel_disp_y_cm = 0.0f;  // 轮速累加位移（全局 Y，cm）
 
-// 位置来源切换：1=KF融合位置（更准确，融合从动轮数据），0=纯编码器里程计
-// 改 0→1 后重新编译即可，手动单步/自动求解模式均生效
-#define POSITION_SOURCE_KF_ENABLED (0)
+
 
 void target_board_offset_init(float offset_deg)
 {
