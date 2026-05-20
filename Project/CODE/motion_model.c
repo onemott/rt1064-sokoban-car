@@ -19,6 +19,22 @@ static int32_t s_follower6_last = 0;
 static float s_wheel_disp_x_cm = 0.0f;  // 轮速累加位移（全局 X，cm），update 时与编码器对比
 static float s_wheel_disp_y_cm = 0.0f;  // 轮速累加位移（全局 Y，cm）
 
+// 从动轮航向修正：利用纯平移时两个从动轮的交叉耦合信号反推真实航向，
+// 修正陀螺仪因加减速造成的角度漂移，使角度环能跟踪真实朝向。
+#define HEADING_CORRECT_ENABLED              (1)
+#define HEADING_CORRECT_OMEGA_THRESH_RADS    (0.05f)   // ~3 deg/s，低于此值视为纯平移
+#define HEADING_CORRECT_GAIN                 (0.5f)    // 修正增益，时间常数 ~2s（20ms 周期）
+#define HEADING_CORRECT_MIN_DISPLACEMENT_CM   (20.0f)  // 累积此位移后才开始修正，避免噪声
+#define HEADING_CORRECT_AXIS_RATIO           (2.0f)    // 主轴/次轴位移比，判断纯侧移或纯前进
+
+// 位置来源切换：1=KF融合位置（更准确，融合从动轮数据），0=纯编码器里程计
+// 改 0→1 后重新编译即可，手动单步/自动求解模式均生效
+#define POSITION_SOURCE_KF_ENABLED (0)
+
+static float s_hc_L_sum = 0.0f;   // 当前纯平移窗口 enc_left 累积 (cm)
+static float s_hc_R_sum = 0.0f;   // 当前纯平移窗口 enc_fwd 累积 (cm)
+static float s_hc_total_cm = 0.0f; // 当前窗口总位移 (cm)
+
 void target_board_offset_init(float offset_deg)
 {
     g_target_board_offset_deg = offset_deg;
@@ -242,8 +258,18 @@ static void fill_direct_pose_snapshot_locked(ObserverPose *pose, uint32_t tick_m
         return;
     }
 
+#if POSITION_SOURCE_KF_ENABLED
+    if (simple_kf_is_initialized(&g_simple_kf)) {
+        pose->x_cm = simple_kf_get_x(&g_simple_kf);
+        pose->y_cm = simple_kf_get_y(&g_simple_kf);
+    } else {
+        pose->x_cm = current_position.x;
+        pose->y_cm = current_position.y;
+    }
+#else
     pose->x_cm = current_position.x;
     pose->y_cm = current_position.y;
+#endif
     pose->theta_deg = wrap_angle_deg(current_angle);
     pose->vx_body_cmps = position_integration_enabled ? (last_body_vx * 100.0f) : 0.0f;
     pose->vy_body_cmps = position_integration_enabled ? (last_body_vy * 100.0f) : 0.0f;
@@ -2147,8 +2173,8 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
         float theta_rad = current_angle * DEGREE_TO_RAD;
         float cos_t = cosf(theta_rad);
         float sin_t = sinf(theta_rad);
-        s_wheel_disp_x_cm += (vx * cos_t - vy * sin_t) * dt_s;
-        s_wheel_disp_y_cm += (-vx * sin_t - vy * cos_t) * dt_s;
+        s_wheel_disp_x_cm += (vx * sin_t + vy * cos_t) * dt_s;
+        s_wheel_disp_y_cm += (vx * cos_t - vy * sin_t) * dt_s;
     }
 }
 
@@ -3773,6 +3799,61 @@ void move_debug(int argc, char** argv) {
 }
 MSH_CMD_EXPORT(move_debug, manual grid move debug);
 
+// 从动轮航向修正：纯平移时利用两轴从动轮位移比反推真实航向，
+// 缓慢修正 current_angle，使陀螺仪漂移被从动轮观测约束。
+static void heading_correct_update(float enc_left_cm, float enc_fwd_cm)
+{
+#if HEADING_CORRECT_ENABLED
+    if (current_angle_start_flag != 1) return;
+
+    // 有旋转命令时清空累积器，公式仅在纯平移时成立
+    if (fabsf(last_body_omega) > HEADING_CORRECT_OMEGA_THRESH_RADS) {
+        s_hc_L_sum = 0.0f;
+        s_hc_R_sum = 0.0f;
+        s_hc_total_cm = 0.0f;
+        return;
+    }
+
+    // 用命令速度判断运动主轴（不受陀螺仪漂移影响）。
+    // 小车在全局系中被命令纯侧移/纯前进，命令速度经 global_to_robot_vel
+    // 旋转到车体系：纯全局侧移 → last_body_vy 主导，纯全局前进 → last_body_vx 主导。
+    float abs_vx = fabsf(last_body_vx);
+    float abs_vy = fabsf(last_body_vy);
+    int is_lateral = (abs_vy > HEADING_CORRECT_AXIS_RATIO * abs_vx) && (abs_vy > 0.01f);
+    int is_forward = (abs_vx > HEADING_CORRECT_AXIS_RATIO * abs_vy) && (abs_vx > 0.01f);
+
+    if (!is_lateral && !is_forward) {
+        // 无明确命令或斜向命令，清空累积器
+        s_hc_L_sum = 0.0f;
+        s_hc_R_sum = 0.0f;
+        s_hc_total_cm = 0.0f;
+        return;
+    }
+
+    s_hc_L_sum += enc_left_cm;
+    s_hc_R_sum += enc_fwd_cm;
+    s_hc_total_cm += sqrtf(enc_left_cm * enc_left_cm + enc_fwd_cm * enc_fwd_cm);
+
+    if (s_hc_total_cm < HEADING_CORRECT_MIN_DISPLACEMENT_CM) return;
+
+    float theta_fw;
+    if (is_lateral) {
+        // 命令纯侧移：Y_global = fwd*cosθ - left*sinθ = 0 → tanθ = R/L
+        theta_fw = atan2f(s_hc_R_sum, s_hc_L_sum) * 57.29578f;
+    } else {
+        // 命令纯前进：X_global = fwd*sinθ + left*cosθ = 0 → tanθ = -L/R
+        theta_fw = atan2f(-s_hc_L_sum, s_hc_R_sum) * 57.29578f;
+    }
+
+    float delta = theta_fw - current_angle;
+    while (delta > 180.0f) delta -= 360.0f;
+    while (delta < -180.0f) delta += 360.0f;
+
+    // 渐进修正，20ms 周期下 K*0.02 ≈ 0.01，时间常数 ~2s
+    current_angle += delta * HEADING_CORRECT_GAIN * 0.020f;
+#endif
+}
+
 void simple_kf_update_from_follower(void)
 {
     if (!simple_kf_is_initialized(&g_simple_kf)) {
@@ -3789,8 +3870,8 @@ void simple_kf_update_from_follower(void)
     float theta_rad = current_angle * DEGREE_TO_RAD;
     float cos_t = cosf(theta_rad);
     float sin_t = sinf(theta_rad);
-    float enc_dx = enc_fwd * cos_t - enc_left * sin_t;
-    float enc_dy = -enc_fwd * sin_t - enc_left * cos_t;
+    float enc_dx = enc_fwd * sin_t + enc_left * cos_t;
+    float enc_dy = enc_fwd * cos_t - enc_left * sin_t;
 
     // 轮速累加位移（同一时间段内，全局坐标）
     float wheel_dx = s_wheel_disp_x_cm;
@@ -3804,6 +3885,9 @@ void simple_kf_update_from_follower(void)
     s_wheel_disp_y_cm = 0.0f;
     s_follower5_last = encoder_data5_position;
     s_follower6_last = encoder_data6_position;
+
+    // 从动轮航向修正：利用纯平移交叉耦合约束缓慢修正陀螺仪漂移
+    heading_correct_update(enc_left, enc_fwd);
 }
 
 const SimpleKF_t* simple_kf_get_pose(void)

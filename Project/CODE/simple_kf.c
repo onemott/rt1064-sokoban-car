@@ -41,11 +41,12 @@ void simple_kf_init(SimpleKF_t *kf, float x0_cm, float y0_cm)
     kf->P[0][0] = 1.0f;
     kf->P[1][1] = 1.0f;
 
-    // 连续时间过程噪声强度，predict 中 Q_k = Q_diag * dt（cm²/s）
-    kf->Q_diag[0] = 0.5f;
-    kf->Q_diag[1] = 0.5f;
+    // 过程噪声强度（cm²/s）。主动轮运动模型存在系统性偏置（实测侧向~4%、前进~2%），
+    // 提高 Q 使稳态卡尔曼增益偏向从动轮量测，让 KF 更信任精度更高的从动轮编码器。
+    kf->Q_diag[0] = 10.0f;  // X 轴（侧向运动，偏置较大）
+    kf->Q_diag[1] = 5.0f;   // Y 轴（前进运动，偏置较小）
 
-    // 从动轮编码器量测噪声方差（cm²）
+    // 从动轮编码器量测噪声方差（cm²）。从动轮直接接触地面、1024脉冲/圈，精度高。
     kf->R_follower_diag[0] = 0.25f;
     kf->R_follower_diag[1] = 0.25f;
 
@@ -69,9 +70,9 @@ void simple_kf_predict(SimpleKF_t *kf,
     float cos_t = cosf(theta_rad);
     float sin_t = sinf(theta_rad);
 
-    // 速度变换对齐项目约定：V_X = v_fwd*cosθ - v_left*sinθ, V_Y = -v_fwd*sinθ - v_left*cosθ
-    kf->x += (vx_body_cmps * cos_t - vy_body_cmps * sin_t) * dt_s;
-    kf->y += (-vx_body_cmps * sin_t - vy_body_cmps * cos_t) * dt_s;
+    // 坐标系：X=侧向(left), Y=前进(fwd)，与 observer_integrate_xy 对齐
+    kf->x += (vx_body_cmps * sin_t + vy_body_cmps * cos_t) * dt_s;
+    kf->y += (vx_body_cmps * cos_t - vy_body_cmps * sin_t) * dt_s;
 
     // F = I（θ 不是状态量，速度变换的 θ 由陀螺仪外部给定）
     // P = F * P * F^T + Q*dt = P + Q*dt
