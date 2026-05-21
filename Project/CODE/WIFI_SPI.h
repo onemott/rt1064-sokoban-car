@@ -1,8 +1,8 @@
 #ifndef _WIFI_SPI_h_
 #define _WIFI_SPI_h_
 #include "common.h"
-#define WIFI_SSID         "KINDA"      //KINDA LNX0495 ZVVZ
-#define WIFI_PASSWORD     "mimashikinda"  //  liunaixuan mimashizvvz
+#define WIFI_SSID         "KINDA0"      //KINDA LNX0495 ZVVZ
+#define WIFI_PASSWORD     "88888888"  //  liunaixuan mimashikinda
 
 // Color Definitions (RGB565)
 #define RED         0xF800    // 红色
