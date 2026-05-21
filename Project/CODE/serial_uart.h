@@ -97,11 +97,6 @@ int openmv_is_model_ready(OpenmvModelId model_id);
 #define PHOTO_RELAY_ENABLED 1
 #endif
 
-#if PHOTO_RELAY_ENABLED
-void photo_relay_set_enabled(bool enabled);
-bool photo_relay_is_enabled(void);
-#endif
-
 bool is_electronic_peripheral(const char *data);
 bool is_common_tool(const char *data);
 extern char *data_part;

@@ -624,11 +624,6 @@ static volatile uint32_t uart4_msg_queue_drop_count = 0;
 volatile uint8 uart4_data_reflash = 0;
 uint8 rx4_byte;
 
-#if PHOTO_RELAY_ENABLED
-// 临时数据集拍摄辅助中转：UART4 收到 "photo_ok\r\n" 时，经 WiFi 原样转发。
-// 编译期总开关由 PHOTO_RELAY_ENABLED 控制；以下运行期开关仅在编译启用时生效。
-static volatile bool g_photo_relay_enabled = true;
-#endif
 
 static bool uart4_pop_line(char *out, size_t out_size)
 {
@@ -701,9 +696,7 @@ static void openmv_handle_uart4_line(const char *uart4_line)
     }
 
 #if PHOTO_RELAY_ENABLED
-    // 临时数据集拍摄辅助中转：优先识别 "photo_ok"，经 WiFi 原样转发。
-    if (g_photo_relay_enabled &&
-        strncmp(uart4_line, "photo_ok", 8) == 0) {
+    if (strncmp(uart4_line, "photo_ok", 8) == 0) {
         wifi_spi_send_string("photo_ok\r\n");
         wifi_spi_udp_send_now();
         return;
@@ -808,17 +801,6 @@ static void openmv_handle_uart4_line(const char *uart4_line)
     }
 }
 
-#if PHOTO_RELAY_ENABLED
-void photo_relay_set_enabled(bool enabled)
-{
-    g_photo_relay_enabled = enabled;
-}
-
-bool photo_relay_is_enabled(void)
-{
-    return g_photo_relay_enabled;
-}
-#endif
 //================================================= UART1 接收相关（备用通道）
 //uint8 openart1_rx_buffer;                          // 单字节缓冲
 //lpuart_transfer_t openart1_receivexfer;
