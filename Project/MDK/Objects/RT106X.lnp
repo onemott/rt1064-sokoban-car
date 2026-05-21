@@ -182,7 +182,6 @@
 ".\objects\zf_common_interrupt.o"
 ".\objects\menu.o"
 ".\objects\direction.o"
-".\objects\wifi_remote.o"
 ".\objects\sdram_test.o"
 ".\objects\point.o"
 ".\objects\semantic_solver_port.o"

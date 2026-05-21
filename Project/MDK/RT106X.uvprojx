@@ -2331,16 +2331,6 @@
               <FilePath>..\CODE\direction.h</FilePath>
             </File>
             <File>
-              <FileName>wifi_remote.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\CODE\wifi_remote.c</FilePath>
-            </File>
-            <File>
-              <FileName>wifi_remote.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\CODE\wifi_remote.h</FilePath>
-            </File>
-            <File>
               <FileName>sdram_test.cpp</FileName>
               <FileType>8</FileType>
               <FilePath>..\CODE\sdram_test.cpp</FilePath>
@@ -4781,16 +4771,6 @@
               <FileName>direction.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\direction.h</FilePath>
-            </File>
-            <File>
-              <FileName>wifi_remote.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\CODE\wifi_remote.c</FilePath>
-            </File>
-            <File>
-              <FileName>wifi_remote.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\CODE\wifi_remote.h</FilePath>
             </File>
             <File>
               <FileName>sdram_test.cpp</FileName>

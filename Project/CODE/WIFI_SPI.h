@@ -1,8 +1,20 @@
 #ifndef _WIFI_SPI_h_
 #define _WIFI_SPI_h_
 #include "common.h"
-#define WIFI_SSID         "KINDA0"      //KINDA LNX0495 ZVVZ
-#define WIFI_PASSWORD     "88888888"  //  liunaixuan mimashikinda
+#include "serial_uart.h"
+
+//#define WIFI_SSID         "KINDA0"      //KINDA LNX0495 ZVVZ
+//#define WIFI_PASSWORD     "88888888"  //  liunaixuan mimashikinda
+
+
+#if PHOTO_RELAY_ENABLED
+	#define WIFI_SSID         "ZVVZ"      //注意打开2.4GHZ
+	#define WIFI_PASSWORD     "mimashizvvz"  //  liunaixuan mimashikinda
+#else
+	#define WIFI_SSID         "KINDA0"      //KINDA LNX0495 ZVVZ
+	#define WIFI_PASSWORD     "88888888"  //  liunaixuan mimashikinda
+#endif
+
 
 // Color Definitions (RGB565)
 #define RED         0xF800    // 红色

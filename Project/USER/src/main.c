@@ -688,11 +688,16 @@ void main(void)
         }
         else if(rt_sem_trytake(key2_sem) == RT_EOK)
         {
-			static int i = 1;
-			if (i%2==1) { openmv_switch_to_object_model(); }
-			else { openmv_switch_to_digit_model(); }
-			i++;
+#if PHOTO_RELAY_ENABLED
+            uart_putchar(USART_4, 's');
             buzzer_try_send(1);
+#else
+            static int i = 1;
+            if (i%2==1) { openmv_switch_to_object_model(); }
+            else { openmv_switch_to_digit_model(); }
+            i++;
+            buzzer_try_send(1);
+#endif
         }
         else if(rt_sem_trytake(key3_sem) == RT_EOK)
         {
