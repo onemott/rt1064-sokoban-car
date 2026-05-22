@@ -14,7 +14,7 @@ extern volatile int start_zone_offset_time_ms;
 
 static int display_grid_g1_from_g0(int g0_value)
 {
-    return (g0_value >= 0) ? (g0_value + 1) : -1;
+   return (g0_value >= 0) ? (g0_value + 1) : -1;
 }
 
 static int s_start_diag_last_map_g1_row = -1;
@@ -29,94 +29,94 @@ extern void ekf_start_angle_integration(float angle_rad);
 
 static int start_diag_extract_map_player_g1(const char *map_payload, int *row_g1, int *col_g1)
 {
-    int row = 1;
-    int col = 1;
-    const char *p = map_payload;
+   int row = 1;
+   int col = 1;
+   const char *p = map_payload;
 
-    if (!map_payload || !row_g1 || !col_g1) {
-        return 0;
-    }
+   if (!map_payload || !row_g1 || !col_g1) {
+       return 0;
+   }
 
-    while (*p) {
-        if (*p == '@') {
-            *row_g1 = row;
-            *col_g1 = col;
-            return 1;
-        }
-        if (*p == '\n') {
-            row++;
-            col = 1;
-        } else if (*p != '\r') {
-            col++;
-        }
-        p++;
-    }
-    return 0;
+   while (*p) {
+       if (*p == '@') {
+           *row_g1 = row;
+           *col_g1 = col;
+           return 1;
+       }
+       if (*p == '\n') {
+           row++;
+           col = 1;
+       } else if (*p != '\r') {
+           col++;
+       }
+       p++;
+   }
+   return 0;
 }
 
 static void start_diag_dump_context(const char *tag,
-                                    const char *mode_tag,
-                                    const char *map_payload,
-                                    int handoff_state,
-                                    int start_zone_active)
+                                   const char *mode_tag,
+                                   const char *map_payload,
+                                   int handoff_state,
+                                   int start_zone_active)
 {
-    OpenmvAbsCommittedSnapshot snapshot = {0};
-    const ObserverPose *pose = motion_pose_get();
-    uint32_t now_tick_ms = rt_tick_get();
-    uint32_t age_ms = 0u;
-    int abs_ok = 0;
-    int pose_g0_row = -1;
-    int pose_g0_col = -1;
-    int pose_g1_row = -1;
-    int pose_g1_col = -1;
-    int map_g1_row = -1;
-    int map_g1_col = -1;
-    int map_ok = 0;
+   OpenmvAbsCommittedSnapshot snapshot = {0};
+   const ObserverPose *pose = motion_pose_get();
+   uint32_t now_tick_ms = rt_tick_get();
+   uint32_t age_ms = 0u;
+   int abs_ok = 0;
+   int pose_g0_row = -1;
+   int pose_g0_col = -1;
+   int pose_g1_row = -1;
+   int pose_g1_col = -1;
+   int map_g1_row = -1;
+   int map_g1_col = -1;
+   int map_ok = 0;
 
-    abs_ok = openmv_abs_committed_snapshot_read(&snapshot) && snapshot.valid;
-    if (abs_ok && now_tick_ms >= snapshot.tick_ms) {
-        age_ms = now_tick_ms - snapshot.tick_ms;
-    }
-    if (motion_pose_project_grid(&pose_g0_row, &pose_g0_col)) {
-        pose_g1_row = display_grid_g1_from_g0(pose_g0_row);
-        pose_g1_col = display_grid_g1_from_g0(pose_g0_col);
-    }
-    map_ok = start_diag_extract_map_player_g1(map_payload, &map_g1_row, &map_g1_col);
-    if (map_ok) {
-        s_start_diag_last_map_g1_row = map_g1_row;
-        s_start_diag_last_map_g1_col = map_g1_col;
-    } else {
-        map_g1_row = s_start_diag_last_map_g1_row;
-        map_g1_col = s_start_diag_last_map_g1_col;
-    }
+   abs_ok = openmv_abs_committed_snapshot_read(&snapshot) && snapshot.valid;
+   if (abs_ok && now_tick_ms >= snapshot.tick_ms) {
+       age_ms = now_tick_ms - snapshot.tick_ms;
+   }
+   if (motion_pose_project_grid(&pose_g0_row, &pose_g0_col)) {
+       pose_g1_row = display_grid_g1_from_g0(pose_g0_row);
+       pose_g1_col = display_grid_g1_from_g0(pose_g0_col);
+   }
+   map_ok = start_diag_extract_map_player_g1(map_payload, &map_g1_row, &map_g1_col);
+   if (map_ok) {
+       s_start_diag_last_map_g1_row = map_g1_row;
+       s_start_diag_last_map_g1_col = map_g1_col;
+   } else {
+       map_g1_row = s_start_diag_last_map_g1_row;
+       map_g1_col = s_start_diag_last_map_g1_col;
+   }
 
-    rt_kprintf("[START-DIAG] tag=%s mode=%s map@_g1=(%d,%d) cur_cm=(%.1f,%.1f) "
-               "pose_valid=%d pose_cm=(%.1f,%.1f,%.1f) pose_g1=(%d,%d) "
-               "abs_ok=%d abs=(%.2f,%.2f) abs_car_g1=(%d,%d) age=%u conf=%.2f seq=%u "
-               "rec_valid=%d rec_abs_g0=(%.2f,%.2f) handoff=%d start_zone=%d\n",
-               (tag != RT_NULL) ? tag : "-",
-               (mode_tag != RT_NULL) ? mode_tag : "-",
-               map_g1_row,
-               map_g1_col,
-               current_position.x, current_position.y,
-               (pose && pose->valid) ? 1 : 0,
-               pose ? pose->x_cm : 0.0f,
-               pose ? pose->y_cm : 0.0f,
-               pose ? pose->theta_deg : 0.0f,
-               pose_g1_row, pose_g1_col,
-               abs_ok ? 1 : 0,
-               abs_ok ? snapshot.abs_row : 0.0f,
-               abs_ok ? snapshot.abs_col : 0.0f,
-               abs_ok ? display_grid_g1_from_g0(snapshot.car_row) : -1,
-               abs_ok ? display_grid_g1_from_g0(snapshot.car_col) : -1,
-               (unsigned int)age_ms,
-               abs_ok ? snapshot.conf : 0.0f,
-               abs_ok ? (unsigned int)snapshot.seq : 0u,
-               g_start_zone_recorded_valid ? 1 : 0,
-               g_start_zone_recorded_abs_row_g0,
-               g_start_zone_recorded_abs_col_g0,
-               handoff_state,
-               start_zone_active);
+   rt_kprintf("[START-DIAG] tag=%s mode=%s map@_g1=(%d,%d) cur_cm=(%.1f,%.1f) "
+              "pose_valid=%d pose_cm=(%.1f,%.1f,%.1f) pose_g1=(%d,%d) "
+              "abs_ok=%d abs=(%.2f,%.2f) abs_car_g1=(%d,%d) age=%u conf=%.2f seq=%u "
+              "rec_valid=%d rec_abs_g0=(%.2f,%.2f) handoff=%d start_zone=%d\n",
+              (tag != RT_NULL) ? tag : "-",
+              (mode_tag != RT_NULL) ? mode_tag : "-",
+              map_g1_row,
+              map_g1_col,
+              current_position.x, current_position.y,
+              (pose && pose->valid) ? 1 : 0,
+              pose ? pose->x_cm : 0.0f,
+              pose ? pose->y_cm : 0.0f,
+              pose ? pose->theta_deg : 0.0f,
+              pose_g1_row, pose_g1_col,
+              abs_ok ? 1 : 0,
+              abs_ok ? snapshot.abs_row : 0.0f,
+              abs_ok ? snapshot.abs_col : 0.0f,
+              abs_ok ? display_grid_g1_from_g0(snapshot.car_row) : -1,
+              abs_ok ? display_grid_g1_from_g0(snapshot.car_col) : -1,
+              (unsigned int)age_ms,
+              abs_ok ? snapshot.conf : 0.0f,
+              abs_ok ? (unsigned int)snapshot.seq : 0u,
+              g_start_zone_recorded_valid ? 1 : 0,
+              g_start_zone_recorded_abs_row_g0,
+              g_start_zone_recorded_abs_col_g0,
+              handoff_state,
+              start_zone_active);
 }
 
 #define OPENMV_CAR_STATUS_FOUND      (1u << 0)
@@ -134,44 +134,44 @@ static void start_diag_dump_context(const char *tag,
 
 static const char* openmv_car_status_label(uint8_t flags)
 {
-    if ((flags & OPENMV_CAR_STATUS_FOUND) != 0u) {
-        return "FOUND  ";
-    }
-    if ((flags & OPENMV_CAR_STATUS_OUT_OF_ROI) != 0u) {
-        return "OUTROI ";
-    }
-    if ((flags & OPENMV_CAR_STATUS_NO_PAIR) != 0u) {
-        return "NO_PAIR";
-    }
-    if ((flags & OPENMV_CAR_STATUS_NO_GREEN) != 0u &&
-        (flags & OPENMV_CAR_STATUS_NO_BLUE) != 0u) {
-        return "NO_GB  ";
-    }
-    if ((flags & OPENMV_CAR_STATUS_NO_GREEN) != 0u) {
-        return "NO_G   ";
-    }
-    if ((flags & OPENMV_CAR_STATUS_NO_BLUE) != 0u) {
-        return "NO_B   ";
-    }
-    return "IDLE   ";
+   if ((flags & OPENMV_CAR_STATUS_FOUND) != 0u) {
+       return "FOUND  ";
+   }
+   if ((flags & OPENMV_CAR_STATUS_OUT_OF_ROI) != 0u) {
+       return "OUTROI ";
+   }
+   if ((flags & OPENMV_CAR_STATUS_NO_PAIR) != 0u) {
+       return "NO_PAIR";
+   }
+   if ((flags & OPENMV_CAR_STATUS_NO_GREEN) != 0u &&
+       (flags & OPENMV_CAR_STATUS_NO_BLUE) != 0u) {
+       return "NO_GB  ";
+   }
+   if ((flags & OPENMV_CAR_STATUS_NO_GREEN) != 0u) {
+       return "NO_G   ";
+   }
+   if ((flags & OPENMV_CAR_STATUS_NO_BLUE) != 0u) {
+       return "NO_B   ";
+   }
+   return "IDLE   ";
 }
 
 static uint16_t openmv_car_status_color(uint8_t flags)
 {
-    if ((flags & OPENMV_CAR_STATUS_FOUND) != 0u) {
-        return GREEN;
-    }
-    if ((flags & OPENMV_CAR_STATUS_OUT_OF_ROI) != 0u) {
-        return YELLOW;
-    }
-    if ((flags & OPENMV_CAR_STATUS_NO_PAIR) != 0u) {
-        return CYAN;
-    }
-    if ((flags & OPENMV_CAR_STATUS_NO_GREEN) != 0u ||
-        (flags & OPENMV_CAR_STATUS_NO_BLUE) != 0u) {
-        return RED;
-    }
-    return WHITE;
+   if ((flags & OPENMV_CAR_STATUS_FOUND) != 0u) {
+       return GREEN;
+   }
+   if ((flags & OPENMV_CAR_STATUS_OUT_OF_ROI) != 0u) {
+       return YELLOW;
+   }
+   if ((flags & OPENMV_CAR_STATUS_NO_PAIR) != 0u) {
+       return CYAN;
+   }
+   if ((flags & OPENMV_CAR_STATUS_NO_GREEN) != 0u ||
+       (flags & OPENMV_CAR_STATUS_NO_BLUE) != 0u) {
+       return RED;
+   }
+   return WHITE;
 }
 
 static uint16_t openmv_car_status_failure_total = 0u;
@@ -181,16 +181,23 @@ static uint16_t openmv_abs_diag_failure_total = 0u;
 static uint16_t openmv_abs_diag_streak = 0u;
 static uint16_t openmv_abs_diag_reason_count = 0u;
 static uint8_t openmv_abs_diag_reason = OPENMV_ABS_DIAG_NONE;
-static volatile uint32_t openmv_ident_update_seq = 0u;
-static volatile uint32_t openmv_ident_update_tick_ms = 0u;
-static volatile uint8_t openmv_ident_valid = 0u;
-static volatile char openmv_ident_id = '\0';
+// 物体识别快照（UART5 通道，ID: A-J, N）
+static volatile uint32_t openmv_object_ident_update_seq = 0u;
+static volatile uint32_t openmv_object_ident_update_tick_ms = 0u;
+static volatile uint8_t openmv_object_ident_valid = 0u;
+static volatile char openmv_object_ident_id = '\0';
+
+// 数字识别快照（UART4 通道，ID: 0-9, N）
+static volatile uint32_t openmv_digit_ident_update_seq = 0u;
+static volatile uint32_t openmv_digit_ident_update_tick_ms = 0u;
+static volatile uint8_t openmv_digit_ident_valid = 0u;
+static volatile char openmv_digit_ident_id = '\0';
 
 #define OPENMV_IDENT_IPS_HISTORY_COUNT 6
 #define OPENMV_IDENT_IPS_HEADER_LINE   IPS_LINE9
 
 static const uint16_t openmv_ident_ips_history_lines[OPENMV_IDENT_IPS_HISTORY_COUNT] = {
-    IPS_LINE10, IPS_LINE11, IPS_LINE12, IPS_LINE13, IPS_LINE14, IPS_LINE15
+   IPS_LINE10, IPS_LINE11, IPS_LINE12, IPS_LINE13, IPS_LINE14, IPS_LINE15
 };
 static char openmv_ident_ips_history_text[OPENMV_IDENT_IPS_HISTORY_COUNT][24];
 static uint16_t openmv_ident_ips_history_color[OPENMV_IDENT_IPS_HISTORY_COUNT];
@@ -199,401 +206,319 @@ static uint32_t openmv_ident_ips_history_total = 0u;
 
 static char openmv_ident_pair_id(char id)
 {
-    if (id >= 'A' && id <= 'J') {
-        return (char)('0' + (id - 'A'));
-    }
-    if (id >= '0' && id <= '9') {
-        return (char)('A' + (id - '0'));
-    }
-    return '\0';
+   if (id >= 'A' && id <= 'J') {
+       return (char)('0' + (id - 'A'));
+   }
+   if (id >= '0' && id <= '9') {
+       return (char)('A' + (id - '0'));
+   }
+   return '\0';
 }
 
 static uint16_t openmv_ident_flow_color(const char *id_str)
 {
-    char id = '\0';
+   char id = '\0';
 
-    if (id_str == RT_NULL || id_str[0] == '\0' || id_str[1] != '\0') {
-        return WHITE;
-    }
+   if (id_str == RT_NULL || id_str[0] == '\0' || id_str[1] != '\0') {
+       return WHITE;
+   }
 
-    id = id_str[0];
-    if (id >= 'A' && id <= 'J') {
-        return ORANGE;
-    }
-    if (id >= '0' && id <= '9') {
-        return CYAN;
-    }
-    if (id == 'N') {
-        return GREEN;
-    }
-    return WHITE;
+   id = id_str[0];
+   if (id >= 'A' && id <= 'J') {
+       return ORANGE;
+   }
+   if (id >= '0' && id <= '9') {
+       return CYAN;
+   }
+   if (id == 'N') {
+       return GREEN;
+   }
+   return WHITE;
 }
 
 static void openmv_identification_flow_render(void)
 {
-    uint32_t i = 0u;
+   uint32_t i = 0u;
 
-    ipsPhone_show(IPS_X_LEFT, OPENMV_IDENT_IPS_HEADER_LINE, WHITE,
-                  "ID Flow:%u", (unsigned int)openmv_ident_ips_history_total);
-    for (i = 0u; i < OPENMV_IDENT_IPS_HISTORY_COUNT; ++i) {
-        if (i < openmv_ident_ips_history_size) {
-            ipsPhone_show(IPS_X_LEFT, openmv_ident_ips_history_lines[i],
-                          openmv_ident_ips_history_color[i],
-                          "%s", openmv_ident_ips_history_text[i]);
-        } else {
-            ipsPhone_show(IPS_X_LEFT, openmv_ident_ips_history_lines[i], BLACK, " ");
-        }
-    }
+   ipsPhone_show(IPS_X_LEFT, OPENMV_IDENT_IPS_HEADER_LINE, WHITE,
+                 "ID Flow:%u", (unsigned int)openmv_ident_ips_history_total);
+   for (i = 0u; i < OPENMV_IDENT_IPS_HISTORY_COUNT; ++i) {
+       if (i < openmv_ident_ips_history_size) {
+           ipsPhone_show(IPS_X_LEFT, openmv_ident_ips_history_lines[i],
+                         openmv_ident_ips_history_color[i],
+                         "%s", openmv_ident_ips_history_text[i]);
+       } else {
+           ipsPhone_show(IPS_X_LEFT, openmv_ident_ips_history_lines[i], BLACK, " ");
+       }
+   }
 }
 
 void openmv_identification_flow_reset(void)
 {
-    uint32_t i = 0u;
+   uint32_t i = 0u;
 
-    openmv_ident_ips_history_size = 0u;
-    openmv_ident_ips_history_total = 0u;
-    for (i = 0u; i < OPENMV_IDENT_IPS_HISTORY_COUNT; ++i) {
-        openmv_ident_ips_history_text[i][0] = '\0';
-        openmv_ident_ips_history_color[i] = WHITE;
-    }
-    openmv_identification_flow_render();
+   openmv_ident_ips_history_size = 0u;
+   openmv_ident_ips_history_total = 0u;
+   for (i = 0u; i < OPENMV_IDENT_IPS_HISTORY_COUNT; ++i) {
+       openmv_ident_ips_history_text[i][0] = '\0';
+       openmv_ident_ips_history_color[i] = WHITE;
+   }
+   openmv_identification_flow_render();
 }
 
 static void openmv_identification_flow_append(const char *id_str)
 {
-    uint32_t i = 0u;
-    uint32_t slot = 0u;
+   uint32_t i = 0u;
+   uint32_t slot = 0u;
 
-    if (id_str == RT_NULL || id_str[0] == '\0') {
-        return;
-    }
+   if (id_str == RT_NULL || id_str[0] == '\0') {
+       return;
+   }
 
-    openmv_ident_ips_history_total++;
-    if (openmv_ident_ips_history_size < OPENMV_IDENT_IPS_HISTORY_COUNT) {
-        slot = openmv_ident_ips_history_size++;
-    } else {
-        for (i = 1u; i < OPENMV_IDENT_IPS_HISTORY_COUNT; ++i) {
-            rt_snprintf(openmv_ident_ips_history_text[i - 1u],
-                        sizeof(openmv_ident_ips_history_text[i - 1u]),
-                        "%s", openmv_ident_ips_history_text[i]);
-            openmv_ident_ips_history_color[i - 1u] = openmv_ident_ips_history_color[i];
-        }
-        slot = OPENMV_IDENT_IPS_HISTORY_COUNT - 1u;
-    }
+   openmv_ident_ips_history_total++;
+   if (openmv_ident_ips_history_size < OPENMV_IDENT_IPS_HISTORY_COUNT) {
+       slot = openmv_ident_ips_history_size++;
+   } else {
+       for (i = 1u; i < OPENMV_IDENT_IPS_HISTORY_COUNT; ++i) {
+           rt_snprintf(openmv_ident_ips_history_text[i - 1u],
+                       sizeof(openmv_ident_ips_history_text[i - 1u]),
+                       "%s", openmv_ident_ips_history_text[i]);
+           openmv_ident_ips_history_color[i - 1u] = openmv_ident_ips_history_color[i];
+       }
+       slot = OPENMV_IDENT_IPS_HISTORY_COUNT - 1u;
+   }
 
-    rt_snprintf(openmv_ident_ips_history_text[slot],
-                sizeof(openmv_ident_ips_history_text[slot]),
-                "%02u:%c",
-                (unsigned int)(openmv_ident_ips_history_total % 100u),
-                id_str[0]);
-    {
-        char pair_id = openmv_ident_pair_id(id_str[0]);
-        if (pair_id != '\0') {
-            rt_snprintf(openmv_ident_ips_history_text[slot],
-                        sizeof(openmv_ident_ips_history_text[slot]),
-                        "%02u:%c(%c)",
-                        (unsigned int)(openmv_ident_ips_history_total % 100u),
-                        id_str[0],
-                        pair_id);
-        }
-    }
-    openmv_ident_ips_history_color[slot] = openmv_ident_flow_color(id_str);
-    openmv_identification_flow_render();
+   rt_snprintf(openmv_ident_ips_history_text[slot],
+               sizeof(openmv_ident_ips_history_text[slot]),
+               "%02u:%c",
+               (unsigned int)(openmv_ident_ips_history_total % 100u),
+               id_str[0]);
+   {
+       char pair_id = openmv_ident_pair_id(id_str[0]);
+       if (pair_id != '\0') {
+           rt_snprintf(openmv_ident_ips_history_text[slot],
+                       sizeof(openmv_ident_ips_history_text[slot]),
+                       "%02u:%c(%c)",
+                       (unsigned int)(openmv_ident_ips_history_total % 100u),
+                       id_str[0],
+                       pair_id);
+       }
+   }
+   openmv_ident_ips_history_color[slot] = openmv_ident_flow_color(id_str);
+   openmv_identification_flow_render();
 }
 
 static void openmv_car_status_show_diag(uint8_t flags)
 {
-    uint16_t color = openmv_car_status_color(flags);
+   uint16_t color = openmv_car_status_color(flags);
 
-    if ((flags & OPENMV_CAR_STATUS_FOUND) != 0u) {
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE22, color,
-                      "NF:%u OK", openmv_car_status_failure_total);
-        return;
-    }
+   if ((flags & OPENMV_CAR_STATUS_FOUND) != 0u) {
+       ipsPhone_show(IPS_X_LEFT, IPS_LINE22, color,
+                     "NF:%u OK", openmv_car_status_failure_total);
+       return;
+   }
 
-    ipsPhone_show(IPS_X_LEFT, IPS_LINE22, color,
-                  "NF:%u SE:%u ST:%u",
-                  openmv_car_status_failure_total,
-                  openmv_car_status_reason_count,
-                  openmv_car_status_streak);
+   ipsPhone_show(IPS_X_LEFT, IPS_LINE22, color,
+                 "NF:%u SE:%u ST:%u",
+                 openmv_car_status_failure_total,
+                 openmv_car_status_reason_count,
+                 openmv_car_status_streak);
 }
 
 static const char* openmv_abs_diag_label(uint8_t reason)
 {
-    switch (reason) {
-    case OPENMV_ABS_DIAG_MAP_MISSING:
-        return "MAPMISS";
-    case OPENMV_ABS_DIAG_DIM_INVALID:
-        return "DIMBAD ";
-    case OPENMV_ABS_DIAG_CENTERS_FAIL:
-        return "CENTER ";
-    case OPENMV_ABS_DIAG_UV_FAIL:
-        return "UVFAIL ";
-    case OPENMV_ABS_DIAG_CONF_LOW:
-        return "CONFLOW";
-    default:
-        return "OK     ";
-    }
+   switch (reason) {
+   case OPENMV_ABS_DIAG_MAP_MISSING:
+       return "MAPMISS";
+   case OPENMV_ABS_DIAG_DIM_INVALID:
+       return "DIMBAD ";
+   case OPENMV_ABS_DIAG_CENTERS_FAIL:
+       return "CENTER ";
+   case OPENMV_ABS_DIAG_UV_FAIL:
+       return "UVFAIL ";
+   case OPENMV_ABS_DIAG_CONF_LOW:
+       return "CONFLOW";
+   default:
+       return "OK     ";
+   }
 }
 
 static uint16_t openmv_abs_diag_color(uint8_t reason)
 {
-    if (reason == OPENMV_ABS_DIAG_NONE) {
-        return GREEN;
-    }
-    if (reason == OPENMV_ABS_DIAG_CONF_LOW) {
-        return YELLOW;
-    }
-    return RED;
+   if (reason == OPENMV_ABS_DIAG_NONE) {
+       return GREEN;
+   }
+   if (reason == OPENMV_ABS_DIAG_CONF_LOW) {
+       return YELLOW;
+   }
+   return RED;
 }
 
 static void openmv_abs_diag_show(uint8_t reason)
 {
-    uint16_t color = openmv_abs_diag_color(reason);
-    ipsPhone_show(IPS_X_LEFT, IPS_LINE21, color,
-                  "ADIAG:%s", openmv_abs_diag_label(reason));
-    if (reason == OPENMV_ABS_DIAG_NONE) {
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE20, color,
-                      "ANF:%u OK", openmv_abs_diag_failure_total);
-        return;
-    }
-    ipsPhone_show(IPS_X_LEFT, IPS_LINE20, color,
-                  "ANF:%u SE:%u ST:%u",
-                  openmv_abs_diag_failure_total,
-                  openmv_abs_diag_reason_count,
-                  openmv_abs_diag_streak);
+   uint16_t color = openmv_abs_diag_color(reason);
+   ipsPhone_show(IPS_X_LEFT, IPS_LINE21, color,
+                 "ADIAG:%s", openmv_abs_diag_label(reason));
+   if (reason == OPENMV_ABS_DIAG_NONE) {
+       ipsPhone_show(IPS_X_LEFT, IPS_LINE20, color,
+                     "ANF:%u OK", openmv_abs_diag_failure_total);
+       return;
+   }
+   ipsPhone_show(IPS_X_LEFT, IPS_LINE20, color,
+                 "ANF:%u SE:%u ST:%u",
+                 openmv_abs_diag_failure_total,
+                 openmv_abs_diag_reason_count,
+                 openmv_abs_diag_streak);
 }
 
-//================================================= OpenART 模型切换指令发送函数
-// 协议格式：
-//   SWITCH:OBJECT\r\n  → 切换到物体识别模型（卡通角色）
-//   SWITCH:DIGIT\r\n   → 切换到数字识别模型（0~9）
-// 波特率：115200, 8N1
-// 发送串口：USART_4 (TX=C16, RX=C17)
+//================================================= OpenART 双摄识别指令发送函数
+// 架构：
+//   UART5 (TX=C28, RX=C29) → 物体识别 OpenART（卡通角色 A-J）
+//   UART4 (TX=C16, RX=C17) → 数字识别 OpenART（数字 0-9）
+// 协议格式：REQ:ID[:REQ_SEQ]、RES:ID:X:REQ_SEQ:0:CRC、ACK:ID[:REQ_SEQ:0]
+// CRC8(0x07)，发送格式 CMD:CRC\r\n
 
-static void openmv_identification_snapshot_invalidate(void);
-static void openmv_identification_snapshot_commit(char id);
-static void openmv_begin_identification_request(bool send_immediately);
+static void object_identification_snapshot_invalidate(void);
+static void object_identification_snapshot_commit(char id);
+static void digit_identification_snapshot_invalidate(void);
+static void digit_identification_snapshot_commit(char id);
 static void uart4_send_cmd(const char *cmd);
-static void openmv_request_model_switch(OpenmvModelId model_id);
-static const char *openmv_model_name(OpenmvModelId model_id);
-static int openmv_model_matches_name(OpenmvModelId model_id, const char *name);
-static void openmv_format_switch_cmd(char *buf, size_t buf_size, OpenmvModelId model_id, uint32_t seq);
-static void openmv_format_req_cmd(char *buf, size_t buf_size, uint32_t req_seq, uint32_t model_seq);
-static void openmv_format_ack_cmd(char *buf, size_t buf_size, uint32_t req_seq, uint32_t model_seq);
+static void uart5_send_cmd(const char *cmd);
+static void openmv_format_req_cmd(char *buf, size_t buf_size, uint32_t req_seq);
+static void openmv_format_ack_cmd(char *buf, size_t buf_size, uint32_t req_seq);
 static int uart4_extract_crc_body(const char *line, char *body, size_t body_size);
+static int uart5_extract_crc_body(const char *line, char *body, size_t body_size);
 
-volatile uint8_t switch_model_confirmed = 0; // 兼容旧流程：1 表示目标模型已确认就绪
-volatile uint32_t last_switch_send_time = 0; // 上次发送 SWITCH 指令的时间
-static volatile OpenmvModelId switch_model_desired = OPENMV_MODEL_UNKNOWN;
-static volatile OpenmvModelId switch_model_confirmed_model = OPENMV_MODEL_UNKNOWN;
-static volatile OpenmvModelId switch_model_last_tx_model = OPENMV_MODEL_UNKNOWN;
-static volatile uint32_t switch_model_request_seq = 0;
-static volatile uint32_t switch_model_confirmed_seq = 0;
-static volatile uint32_t switch_model_last_tx_seq = 0;
-static volatile uint32_t switch_model_seq_counter = 0;
+// ---- 物体识别通道（UART5）状态 ----
+static volatile uint8_t object_req_id_target = 0;
+static volatile uint32_t object_last_req_send_time = 0;
+static volatile uint32_t object_req_id_pending_seq = 0;
+static volatile uint32_t object_req_id_seq_counter = 0;
 
-static volatile uint8_t req_id_target = 0;          // 是否处于请求识别结果状态
-static volatile uint32_t last_req_send_time = 0;    // 上次发送 REQ:ID 的时间
-static volatile uint32_t req_id_pending_seq = 0;
-static volatile uint32_t req_id_pending_model_seq = 0;
-static volatile uint32_t req_id_seq_counter = 0;
+// ---- 数字识别通道（UART4）状态 ----
+static volatile uint8_t digit_req_id_target = 0;
+static volatile uint32_t digit_last_req_send_time = 0;
+static volatile uint32_t digit_req_id_pending_seq = 0;
+static volatile uint32_t digit_req_id_seq_counter = 0;
 
-static const char *openmv_model_name(OpenmvModelId model_id)
+static void openmv_format_req_cmd(char *buf, size_t buf_size, uint32_t req_seq)
 {
-    if (model_id == OPENMV_MODEL_OBJECT) {
-        return "OBJECT";
-    }
-    if (model_id == OPENMV_MODEL_DIGIT) {
-        return "DIGIT";
-    }
-    return "UNKNOWN";
+   rt_snprintf(buf, buf_size, "REQ:ID:%lu:0", (unsigned long)req_seq);
 }
 
-static int openmv_model_matches_name(OpenmvModelId model_id, const char *name)
+static void openmv_format_ack_cmd(char *buf, size_t buf_size, uint32_t req_seq)
 {
-    if (name == RT_NULL) {
-        return 0;
-    }
-    if (model_id == OPENMV_MODEL_OBJECT) {
-        return strcmp(name, "OBJECT") == 0;
-    }
-    if (model_id == OPENMV_MODEL_DIGIT) {
-        return strcmp(name, "DIGIT") == 0;
-    }
-    return 0;
+   rt_snprintf(buf, buf_size, "ACK:ID:%lu:0", (unsigned long)req_seq);
 }
-
-static void openmv_format_switch_cmd(char *buf, size_t buf_size, OpenmvModelId model_id, uint32_t seq)
-{
-    rt_snprintf(buf, buf_size, "SWITCH:%s:%lu", openmv_model_name(model_id), (unsigned long)seq);
-}
-
-static void openmv_format_req_cmd(char *buf, size_t buf_size, uint32_t req_seq, uint32_t model_seq)
-{
-    rt_snprintf(buf, buf_size, "REQ:ID:%lu:%lu",
-                (unsigned long)req_seq,
-                (unsigned long)model_seq);
-}
-
-static void openmv_format_ack_cmd(char *buf, size_t buf_size, uint32_t req_seq, uint32_t model_seq)
-{
-    rt_snprintf(buf, buf_size, "ACK:ID:%lu:%lu",
-                (unsigned long)req_seq,
-                (unsigned long)model_seq);
-}
-
-static void openmv_request_model_switch(OpenmvModelId model_id)
-{
-    if (model_id == OPENMV_MODEL_UNKNOWN) {
-        return;
-    }
-
-    if (switch_model_confirmed &&
-        switch_model_desired == model_id &&
-        switch_model_confirmed_model == model_id &&
-        switch_model_confirmed_seq == switch_model_request_seq) {
-        return;
-    }
-
-    openmv_identification_snapshot_invalidate();
-    req_id_target = 0;
-    req_id_pending_seq = 0;
-    req_id_pending_model_seq = 0;
-    last_req_send_time = 0;
-
-    switch_model_desired = model_id;
-    switch_model_seq_counter++;
-    if (switch_model_seq_counter == 0u) {
-        switch_model_seq_counter = 1u;
-    }
-    switch_model_request_seq = switch_model_seq_counter;
-    switch_model_confirmed = 0;
-    last_switch_send_time = 0; // 立即触发第一次发送
-}
-
-/**
- * @brief 发送切换到物体识别模型的指令
- * @note  改为事务式切换：只保留最后一次目标模型，后台按同一 seq 重试直到确认
- */
-void openmv_switch_to_object_model(void) {
-    openmv_request_model_switch(OPENMV_MODEL_OBJECT);
-}
-
-/**
- * @brief 发送切换到数字识别模型的指令
- * @note  改为事务式切换：只保留最后一次目标模型，后台按同一 seq 重试直到确认
- */
-void openmv_switch_to_digit_model(void) {
-    openmv_request_model_switch(OPENMV_MODEL_DIGIT);
-}
-
-/**
- * @brief 请求重新识别后的新鲜结果
- * @note  启动请求后，由后台线程持续重发，直到 OpenART 重新识别出有效结果
- */
-void openmv_request_identification(void) {
-    if (!switch_model_confirmed ||
-        switch_model_desired == OPENMV_MODEL_UNKNOWN ||
-        switch_model_confirmed_model != switch_model_desired ||
-        switch_model_confirmed_seq != switch_model_request_seq) {
-        req_id_target = 0;
-        req_id_pending_seq = 0;
-        req_id_pending_model_seq = 0;
-        last_req_send_time = 0;
-        rt_kprintf("[UART4] request rejected: model switch still pending\r\n");
-        return;
-    }
-
-    openmv_begin_identification_request(true);
-}
-
-void openmv_request_identification_fresh(void) {
-    openmv_request_identification();
-}
-
-void openmv_cancel_identification_request(void) {
-    req_id_target = 0;
-    req_id_pending_seq = 0;
-    req_id_pending_model_seq = 0;
-    last_req_send_time = 0;
-}
-
 
 /*
- * 发送带 CRC8 校验的命令行到 OpenART。
- * 格式：CMD:CRC\r\n  其中 CRC 为命令体 CMD 的 CRC8(0x07) 大寫十六进制。
- * 与 OpenART 侧 normalize_uart_command 的 CRC 验证对称。
- */
+* 发送带 CRC8 校验的命令行到 UART4（数字识别 OpenART）。
+*/
 static void uart4_send_cmd(const char *cmd)
 {
-    uint8_t crc = crc8((const uint8_t *)cmd, (uint16_t)strlen(cmd));
-    uart_putstr(USART_4, (const int8 *)cmd);
-    uart_putstr(USART_4, (const int8 *)":");
-    char hex[3];
-    hex[0] = "0123456789ABCDEF"[crc >> 4];
-    hex[1] = "0123456789ABCDEF"[crc & 0x0F];
-    hex[2] = '\0';
-    uart_putstr(USART_4, (const int8 *)hex);
-    uart_putstr(USART_4, (const int8 *)"\r\n");
-    rt_kprintf("[UART4] -> %s:%s\r\n", cmd, hex);
+   uint8_t crc = crc8((const uint8_t *)cmd, (uint16_t)strlen(cmd));
+   uart_putstr(USART_4, (const int8 *)cmd);
+   uart_putstr(USART_4, (const int8 *)":");
+   char hex[3];
+   hex[0] = "0123456789ABCDEF"[crc >> 4];
+   hex[1] = "0123456789ABCDEF"[crc & 0x0F];
+   hex[2] = '\0';
+   uart_putstr(USART_4, (const int8 *)hex);
+   uart_putstr(USART_4, (const int8 *)"\r\n");
+   rt_kprintf("[UART4] -> %s:%s\r\n", cmd, hex);
 }
 
-static void openmv_begin_identification_request(bool send_immediately)
+/*
+* 发送带 CRC8 校验的命令行到 UART5（物体识别 OpenART）。
+*/
+static void uart5_send_cmd(const char *cmd)
 {
-    char cmd[48];
-
-    req_id_target = 1;
-    req_id_seq_counter++;
-    if (req_id_seq_counter == 0u) {
-        req_id_seq_counter = 1u;
-    }
-    req_id_pending_seq = req_id_seq_counter;
-    req_id_pending_model_seq = switch_model_confirmed_seq;
-    if (send_immediately) {
-        openmv_format_req_cmd(cmd, sizeof(cmd), req_id_pending_seq, req_id_pending_model_seq);
-        uart4_send_cmd(cmd);
-        last_req_send_time = rt_tick_get();
-    } else {
-        last_req_send_time = 0;
-    }
+   uint8_t crc = crc8((const uint8_t *)cmd, (uint16_t)strlen(cmd));
+   uart_putstr(USART_5, (const int8 *)cmd);
+   uart_putstr(USART_5, (const int8 *)":");
+   char hex[3];
+   hex[0] = "0123456789ABCDEF"[crc >> 4];
+   hex[1] = "0123456789ABCDEF"[crc & 0x0F];
+   hex[2] = '\0';
+   uart_putstr(USART_5, (const int8 *)hex);
+   uart_putstr(USART_5, (const int8 *)"\r\n");
+   rt_kprintf("[UART5] -> %s:%s\r\n", cmd, hex);
 }
 
-void openmv_send_id_ack(void) {
-    char cmd[48];
+/**
+* @brief 请求物体识别结果（通过 UART5）
+*/
+void openmv_request_object_identification(void) {
+   char cmd[48];
 
-    if (req_id_pending_seq != 0u && req_id_pending_model_seq != 0u) {
-        openmv_format_ack_cmd(cmd, sizeof(cmd), req_id_pending_seq, req_id_pending_model_seq);
-    } else {
-        rt_snprintf(cmd, sizeof(cmd), "ACK:ID");
-    }
-    for (int i = 0; i < 2; i++) {
-        uart4_send_cmd(cmd);
-        rt_thread_mdelay(10);
-    }
-    rt_kprintf("[UART4] -> %s (Sent 2 times)\r\n", cmd);
+   object_req_id_target = 1;
+   object_req_id_seq_counter++;
+   if (object_req_id_seq_counter == 0u) {
+       object_req_id_seq_counter = 1u;
+   }
+   object_req_id_pending_seq = object_req_id_seq_counter;
+   openmv_format_req_cmd(cmd, sizeof(cmd), object_req_id_pending_seq);
+   uart5_send_cmd(cmd);
+   object_last_req_send_time = rt_tick_get();
 }
 
-OpenmvModelId openmv_get_confirmed_model(void)
-{
-    return switch_model_confirmed_model;
+/**
+* @brief 请求数字识别结果（通过 UART4）
+*/
+void openmv_request_digit_identification(void) {
+   char cmd[48];
+
+   digit_req_id_target = 1;
+   digit_req_id_seq_counter++;
+   if (digit_req_id_seq_counter == 0u) {
+       digit_req_id_seq_counter = 1u;
+   }
+   digit_req_id_pending_seq = digit_req_id_seq_counter;
+   openmv_format_req_cmd(cmd, sizeof(cmd), digit_req_id_pending_seq);
+   uart4_send_cmd(cmd);
+   digit_last_req_send_time = rt_tick_get();
 }
 
-OpenmvModelId openmv_get_desired_model(void)
-{
-    return switch_model_desired;
+void openmv_cancel_object_identification_request(void) {
+   object_req_id_target = 0;
+   object_req_id_pending_seq = 0;
+   object_last_req_send_time = 0;
 }
 
-uint32_t openmv_get_confirmed_model_seq(void)
-{
-    return switch_model_confirmed_seq;
+void openmv_cancel_digit_identification_request(void) {
+   digit_req_id_target = 0;
+   digit_req_id_pending_seq = 0;
+   digit_last_req_send_time = 0;
 }
 
-int openmv_is_model_ready(OpenmvModelId model_id)
-{
-    return switch_model_confirmed &&
-           switch_model_confirmed_model == model_id &&
-           switch_model_confirmed_seq == switch_model_request_seq;
+void openmv_send_object_id_ack(void) {
+   char cmd[48];
+
+   if (object_req_id_pending_seq != 0u) {
+       openmv_format_ack_cmd(cmd, sizeof(cmd), object_req_id_pending_seq);
+   } else {
+       rt_snprintf(cmd, sizeof(cmd), "ACK:ID");
+   }
+   for (int i = 0; i < 2; i++) {
+       uart5_send_cmd(cmd);
+       rt_thread_mdelay(10);
+   }
+   rt_kprintf("[UART5] -> %s (Sent 2 times)\r\n", cmd);
+}
+
+void openmv_send_digit_id_ack(void) {
+   char cmd[48];
+
+   if (digit_req_id_pending_seq != 0u) {
+       openmv_format_ack_cmd(cmd, sizeof(cmd), digit_req_id_pending_seq);
+   } else {
+       rt_snprintf(cmd, sizeof(cmd), "ACK:ID");
+   }
+   for (int i = 0; i < 2; i++) {
+       uart4_send_cmd(cmd);
+       rt_thread_mdelay(10);
+   }
+   rt_kprintf("[UART4] -> %s (Sent 2 times)\r\n", cmd);
 }
 
 extern void semantic_preview_map_openmv(const char* map_16x12);
@@ -627,178 +552,277 @@ uint8 rx4_byte;
 
 static bool uart4_pop_line(char *out, size_t out_size)
 {
-    bool has_line = false;
-    rt_base_t level;
+   bool has_line = false;
+   rt_base_t level;
 
-    if (out == RT_NULL || out_size == 0u) {
-        return false;
-    }
+   if (out == RT_NULL || out_size == 0u) {
+       return false;
+   }
 
-    level = rt_hw_interrupt_disable();
-    if (uart4_msg_queue_count > 0u) {
-        strncpy(out, uart4_msg_queue[uart4_msg_queue_read_index], out_size - 1u);
-        out[out_size - 1u] = '\0';
-        uart4_msg_queue_read_index++;
-        if (uart4_msg_queue_read_index >= UART4_RX_MSG_QUEUE_SIZE) {
-            uart4_msg_queue_read_index = 0;
-        }
-        uart4_msg_queue_count--;
-        has_line = true;
-    }
-    rt_hw_interrupt_enable(level);
-    return has_line;
+   level = rt_hw_interrupt_disable();
+   if (uart4_msg_queue_count > 0u) {
+       strncpy(out, uart4_msg_queue[uart4_msg_queue_read_index], out_size - 1u);
+       out[out_size - 1u] = '\0';
+       uart4_msg_queue_read_index++;
+       if (uart4_msg_queue_read_index >= UART4_RX_MSG_QUEUE_SIZE) {
+           uart4_msg_queue_read_index = 0;
+       }
+       uart4_msg_queue_count--;
+       has_line = true;
+   }
+   rt_hw_interrupt_enable(level);
+   return has_line;
 }
 
 static int uart4_extract_crc_body(const char *line, char *body, size_t body_size)
 {
-    const char *last_colon;
-    size_t body_len;
-    uint8_t local_crc = 0u;
-    int rx_crc = 0;
+   const char *last_colon;
+   size_t body_len;
+   uint8_t local_crc = 0u;
+   int rx_crc = 0;
 
-    if (line == RT_NULL || body == RT_NULL || body_size == 0u) {
-        return 0;
-    }
+   if (line == RT_NULL || body == RT_NULL || body_size == 0u) {
+       return 0;
+   }
 
-    body[0] = '\0';
-    last_colon = strrchr(line, ':');
-    if (last_colon != RT_NULL &&
-        strlen(last_colon + 1) == 2u &&
-        isxdigit((unsigned char)last_colon[1]) &&
-        isxdigit((unsigned char)last_colon[2])) {
-        body_len = (size_t)(last_colon - line);
-        if (body_len >= body_size) {
-            body_len = body_size - 1u;
-        }
-        memcpy(body, line, body_len);
-        body[body_len] = '\0';
-        local_crc = crc8((const uint8_t *)body, (uint16_t)strlen(body));
-        sscanf(last_colon + 1, "%02X", &rx_crc);
-        if (local_crc != (uint8_t)rx_crc) {
-            rt_kprintf("[UART4] CRC Error: rx=%02X, local=%02X body=%s\r\n",
-                       rx_crc, local_crc, body);
-            return 0;
-        }
-        return 1;
-    }
+   body[0] = '\0';
+   last_colon = strrchr(line, ':');
+   if (last_colon != RT_NULL &&
+       strlen(last_colon + 1) == 2u &&
+       isxdigit((unsigned char)last_colon[1]) &&
+       isxdigit((unsigned char)last_colon[2])) {
+       body_len = (size_t)(last_colon - line);
+       if (body_len >= body_size) {
+           body_len = body_size - 1u;
+       }
+       memcpy(body, line, body_len);
+       body[body_len] = '\0';
+       local_crc = crc8((const uint8_t *)body, (uint16_t)strlen(body));
+       sscanf(last_colon + 1, "%02X", &rx_crc);
+       if (local_crc != (uint8_t)rx_crc) {
+           rt_kprintf("[UART4] CRC Error: rx=%02X, local=%02X body=%s\r\n",
+                      rx_crc, local_crc, body);
+           return 0;
+       }
+       return 1;
+   }
 
-    strncpy(body, line, body_size - 1u);
-    body[body_size - 1u] = '\0';
-    return 1;
+   strncpy(body, line, body_size - 1u);
+   body[body_size - 1u] = '\0';
+   return 1;
 }
 
+//========== UART4 数字识别通道：解析 RES:ID（仅接受 0-9, N）==========
 static void openmv_handle_uart4_line(const char *uart4_line)
 {
-    char body[UART4_RX_BUF_SIZE];
+   char body[UART4_RX_BUF_SIZE];
 
-    if (uart4_line == RT_NULL || uart4_line[0] == '\0') {
-        return;
-    }
+   if (uart4_line == RT_NULL || uart4_line[0] == '\0') {
+       return;
+   }
 
 #if PHOTO_RELAY_ENABLED
-    if (strncmp(uart4_line, "photo_ok", 8) == 0) {
-        wifi_spi_send_string("photo_ok\r\n");
-        wifi_spi_udp_send_now();
-        return;
-    }
+   if (strncmp(uart4_line, "photo_ok", 8) == 0) {
+       wifi_spi_send_string("photo_ok\r\n");
+       wifi_spi_udp_send_now();
+       return;
+   }
 #endif
 
-    if (!uart4_extract_crc_body(uart4_line, body, sizeof(body))) {
-        return;
-    }
+   if (!uart4_extract_crc_body(uart4_line, body, sizeof(body))) {
+       return;
+   }
 
-    if (strncmp(body, "RES:ID:", 7) == 0) {
-        const char *payload = body + 7;
-        char id = '\0';
-        unsigned long req_seq = 0ul;
-        unsigned long model_seq = 0ul;
+   if (strncmp(body, "RES:ID:", 7) == 0) {
+       const char *payload = body + 7;
+       char id = '\0';
+       unsigned long req_seq = 0ul;
+       unsigned long model_seq = 0ul;
 
-        if (strcmp(payload, "NONE") == 0) {
-            return;
-        }
+       if (strcmp(payload, "NONE") == 0) {
+           return;
+       }
 
-        if (sscanf(payload, "%c:%lu:%lu", &id, &req_seq, &model_seq) < 1) {
-            rt_kprintf("[UART4] RES parse failed: %s\r\n", body);
-            return;
-        }
+       if (sscanf(payload, "%c:%lu:%lu", &id, &req_seq, &model_seq) < 1) {
+           rt_kprintf("[UART4] RES parse failed: %s\r\n", body);
+           return;
+       }
 
-        if (req_id_target == 0u) {
-            rt_kprintf("[UART4] RES ignored without pending request: %s\r\n", body);
-            return;
-        }
-        if (req_seq != 0ul && req_seq != req_id_pending_seq) {
-            rt_kprintf("[UART4] RES ignored stale req seq=%lu expect=%lu\r\n",
-                       req_seq, (unsigned long)req_id_pending_seq);
-            return;
-        }
-        if (model_seq != 0ul && model_seq != req_id_pending_model_seq) {
-            rt_kprintf("[UART4] RES ignored stale model seq=%lu expect=%lu\r\n",
-                       model_seq, (unsigned long)req_id_pending_model_seq);
-            return;
-        }
+       if (digit_req_id_target == 0u) {
+           rt_kprintf("[UART4] RES ignored without pending digit request: %s\r\n", body);
+           return;
+       }
+       if (req_seq != 0ul && req_seq != digit_req_id_pending_seq) {
+           rt_kprintf("[UART4] RES ignored stale req seq=%lu expect=%lu\r\n",
+                      req_seq, (unsigned long)digit_req_id_pending_seq);
+           return;
+       }
 
-        if ((id >= 'A' && id <= 'J') || id == 'N' || (id >= '0' && id <= '9')) {
-            char id_str[16] = {0};
+       if (id >= '0' && id <= '9') {
+           rt_kprintf("[UART4] RES:ID -> '%c' (数字) req=%lu\r\n", id, req_seq);
+           openmv_identification_flow_append((char[]){id, '\0'});
+           semantic_notify_identification(id);
+           digit_identification_snapshot_commit(id);
+           openmv_send_digit_id_ack();
 
-            id_str[0] = id;
-            id_str[1] = '\0';
-            rt_kprintf("[UART4] RES:ID -> '%c' req=%lu model_seq=%lu %s\r\n", id,
-                       req_seq, model_seq,
-                       (id == 'N') ? "(Classic)" :
-                       (id >= 'A' && id <= 'J') ? "(箱子ID)" :
-                       (id >= '0' && id <= '9') ? "(目的地ID)" : "");
-            openmv_identification_flow_append(id_str);
-            semantic_notify_identification(id);
-            openmv_identification_snapshot_commit(id);
-            openmv_send_id_ack();
+           digit_req_id_target = 0;
+           digit_last_req_send_time = 0;
+           digit_req_id_pending_seq = 0;
+       } else if (id == 'N') {
+           rt_kprintf("[UART4] RES:ID -> 'N' (数字侧负样本) req=%lu\r\n", req_seq);
+           digit_identification_snapshot_commit(id);
+           openmv_send_digit_id_ack();
 
-            req_id_target = 0;
-            last_req_send_time = 0;
-            req_id_pending_seq = 0;
-            req_id_pending_model_seq = 0;
-        } else {
-            rt_kprintf("[UART4] RES:ID ignored unsupported id '%c'\r\n",
-                       (id >= 32 && id < 127) ? id : '?');
-        }
-    } else if (strncmp(body, "SW_ACK:", 7) == 0) {
-        char model_name[12] = {0};
-        char status_name[12] = {0};
-        unsigned long ack_seq = 0ul;
+           digit_req_id_target = 0;
+           digit_last_req_send_time = 0;
+           digit_req_id_pending_seq = 0;
+       } else {
+           rt_kprintf("[UART4] RES:ID ignored unsupported id '%c' (digit channel)\r\n",
+                      (id >= 32 && id < 127) ? id : '?');
+       }
+   }
+}
 
-        if (sscanf(body, "SW_ACK:%11[^:]:%lu:%11s", model_name, &ack_seq, status_name) == 3) {
-            if (strcmp(status_name, "OK") == 0 &&
-                openmv_model_matches_name(switch_model_desired, model_name) &&
-                ack_seq == switch_model_request_seq) {
-                switch_model_confirmed_model = switch_model_desired;
-                switch_model_confirmed_seq = (uint32_t)ack_seq;
-                switch_model_confirmed = 1u;
-                rt_kprintf("[UART4] Switch %s Confirmed seq=%lu\r\n", model_name, ack_seq);
-                ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK,
-                              (switch_model_desired == OPENMV_MODEL_OBJECT) ? "Model: Object " : "Model: Digit  ");
-            } else if (strcmp(status_name, "FAIL") == 0 &&
-                       openmv_model_matches_name(switch_model_desired, model_name) &&
-                       ack_seq == switch_model_request_seq) {
-                switch_model_confirmed = 0u;
-                rt_kprintf("[UART4] Switch %s Failed seq=%lu\r\n", model_name, ack_seq);
-            }
-        }
-    } else if (strncmp(body, "SW_OK:OBJECT", 12) == 0) {
-        if (switch_model_desired == OPENMV_MODEL_OBJECT) {
-            switch_model_confirmed_model = OPENMV_MODEL_OBJECT;
-            switch_model_confirmed_seq = switch_model_request_seq;
-            switch_model_confirmed = 1u;
-            rt_kprintf("[UART4] Legacy Switch Object Confirmed\r\n");
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK, "Model: Object ");
-        }
-    } else if (strncmp(body, "SW_OK:DIGIT", 11) == 0) {
-        if (switch_model_desired == OPENMV_MODEL_DIGIT) {
-            switch_model_confirmed_model = OPENMV_MODEL_DIGIT;
-            switch_model_confirmed_seq = switch_model_request_seq;
-            switch_model_confirmed = 1u;
-            rt_kprintf("[UART4] Legacy Switch Digit Confirmed\r\n");
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK, "Model: Digit  ");
-        }
-    }
+//================================================= UART5 接收相关（物体识别通道）
+uint8 openart5_rx_buffer;
+lpuart_transfer_t openart5_receivexfer;
+lpuart_handle_t openart5_g_lpuartHandle;
+#define UART5_RX_BUF_SIZE 96
+#define UART5_RX_MSG_QUEUE_SIZE 8
+static char uart5_rx_line_buf[UART5_RX_BUF_SIZE];
+static volatile uint16_t uart5_rx_line_len = 0;
+static volatile uint8_t uart5_rx_line_overflow = 0;
+static char uart5_msg_queue[UART5_RX_MSG_QUEUE_SIZE][UART5_RX_BUF_SIZE];
+static volatile uint8_t uart5_msg_queue_write_index = 0;
+static volatile uint8_t uart5_msg_queue_read_index = 0;
+static volatile uint8_t uart5_msg_queue_count = 0;
+static volatile uint32_t uart5_msg_queue_drop_count = 0;
+volatile uint8 uart5_data_reflash = 0;
+uint8 rx5_byte;
+
+static bool uart5_pop_line(char *out, size_t out_size)
+{
+   bool has_line = false;
+   rt_base_t level;
+
+   if (out == RT_NULL || out_size == 0u) {
+       return false;
+   }
+
+   level = rt_hw_interrupt_disable();
+   if (uart5_msg_queue_count > 0u) {
+       strncpy(out, uart5_msg_queue[uart5_msg_queue_read_index], out_size - 1u);
+       out[out_size - 1u] = '\0';
+       uart5_msg_queue_read_index++;
+       if (uart5_msg_queue_read_index >= UART5_RX_MSG_QUEUE_SIZE) {
+           uart5_msg_queue_read_index = 0;
+       }
+       uart5_msg_queue_count--;
+       has_line = true;
+   }
+   rt_hw_interrupt_enable(level);
+   return has_line;
+}
+
+static int uart5_extract_crc_body(const char *line, char *body, size_t body_size)
+{
+   const char *last_colon;
+   size_t body_len;
+   uint8_t local_crc = 0u;
+   int rx_crc = 0;
+
+   if (line == RT_NULL || body == RT_NULL || body_size == 0u) {
+       return 0;
+   }
+
+   body[0] = '\0';
+   last_colon = strrchr(line, ':');
+   if (last_colon != RT_NULL &&
+       strlen(last_colon + 1) == 2u &&
+       isxdigit((unsigned char)last_colon[1]) &&
+       isxdigit((unsigned char)last_colon[2])) {
+       body_len = (size_t)(last_colon - line);
+       if (body_len >= body_size) {
+           body_len = body_size - 1u;
+       }
+       memcpy(body, line, body_len);
+       body[body_len] = '\0';
+       local_crc = crc8((const uint8_t *)body, (uint16_t)strlen(body));
+       sscanf(last_colon + 1, "%02X", &rx_crc);
+       if (local_crc != (uint8_t)rx_crc) {
+           rt_kprintf("[UART5] CRC Error: rx=%02X, local=%02X body=%s\r\n",
+                      rx_crc, local_crc, body);
+           return 0;
+       }
+       return 1;
+   }
+
+   strncpy(body, line, body_size - 1u);
+   body[body_size - 1u] = '\0';
+   return 1;
+}
+
+//========== UART5 物体识别通道：解析 RES:ID（仅接受 A-J, N）==========
+static void openmv_handle_uart5_line(const char *uart5_line)
+{
+   char body[UART5_RX_BUF_SIZE];
+
+   if (uart5_line == RT_NULL || uart5_line[0] == '\0') {
+       return;
+   }
+
+   if (!uart5_extract_crc_body(uart5_line, body, sizeof(body))) {
+       return;
+   }
+
+   if (strncmp(body, "RES:ID:", 7) == 0) {
+       const char *payload = body + 7;
+       char id = '\0';
+       unsigned long req_seq = 0ul;
+       unsigned long model_seq = 0ul;
+
+       if (strcmp(payload, "NONE") == 0) {
+           return;
+       }
+
+       if (sscanf(payload, "%c:%lu:%lu", &id, &req_seq, &model_seq) < 1) {
+           rt_kprintf("[UART5] RES parse failed: %s\r\n", body);
+           return;
+       }
+
+       if (object_req_id_target == 0u) {
+           rt_kprintf("[UART5] RES ignored without pending object request: %s\r\n", body);
+           return;
+       }
+       if (req_seq != 0ul && req_seq != object_req_id_pending_seq) {
+           rt_kprintf("[UART5] RES ignored stale req seq=%lu expect=%lu\r\n",
+                      req_seq, (unsigned long)object_req_id_pending_seq);
+           return;
+       }
+
+       if (id >= 'A' && id <= 'J') {
+           rt_kprintf("[UART5] RES:ID -> '%c' (物体) req=%lu\r\n", id, req_seq);
+           openmv_identification_flow_append((char[]){id, '\0'});
+           semantic_notify_identification(id);
+           object_identification_snapshot_commit(id);
+           openmv_send_object_id_ack();
+
+           object_req_id_target = 0;
+           object_last_req_send_time = 0;
+           object_req_id_pending_seq = 0;
+       } else if (id == 'N') {
+           rt_kprintf("[UART5] RES:ID -> 'N' (物体侧负样本) req=%lu\r\n", req_seq);
+           object_identification_snapshot_commit(id);
+           openmv_send_object_id_ack();
+
+           object_req_id_target = 0;
+           object_last_req_send_time = 0;
+           object_req_id_pending_seq = 0;
+       } else {
+           rt_kprintf("[UART5] RES:ID ignored unsupported id '%c' (object channel)\r\n",
+                      (id >= 32 && id < 127) ? id : '?');
+       }
+   }
 }
 
 //================================================= UART1 接收相关（备用通道）
@@ -821,24 +845,6 @@ volatile uint16_t uart8_rx_read_index = 0;     // 读取位置索引（Read Inde
 volatile bool data8_ready = false;     // 接收完成标志
 uint8 rx8_byte;
 
-//================================================= UART2 接收相关（STM32 PAW3395位移数据通道）
-lpuart_transfer_t uart2_receivexfer;
-lpuart_handle_t uart2_g_lpuartHandle;
-#define UART2_RX_BUF_SIZE 128  // 接收缓冲区大小
-uint8 uart2_rx_buf[UART2_RX_BUF_SIZE];  // 接收缓冲区
-volatile uint16_t uart2_rx_index = 0;          // 写入位置索引
-volatile uint16_t uart2_rx_read_index = 0;     // 读取位置索引
-uint8 rx2_byte;
-
-// PAW3395 接收到的位移数据
-volatile int32_t paw3395_rx_x = 0;
-volatile int32_t paw3395_rx_y = 0;
-volatile bool paw3395_data_updated = false;
-
-// UART2 行缓冲区
-static char rx2_line_buf[128];
-static uint16_t rx2_line_pos = 0;
-
 // OpenMV 接收相关变量
 volatile bool openmv_map_ready = false;
 static volatile bool openmv_map_busy = false;
@@ -852,43 +858,43 @@ volatile uint8_t req_map_target = 0;          // 是否处于请求地图结果�
 volatile uint32_t last_req_map_send_time = 0;   // 上次发送 REQ:MAP 的时间
 
 /**
- * @brief 发送请求获取地图结果
- * @note  启动请求后，由后台线程持续重发，直到收到稳定真实地图并完成 OK:MAP 握手
- */
+* @brief 发送请求获取地图结果
+* @note  启动请求后，由后台线程持续重发，直到收到稳定真实地图并完成 OK:MAP 握手
+*/
 void openmv_request_map(void) {
-    req_map_target = 1;
-    last_req_map_send_time = 0; // 立即触发第一次发送
-    openmv_last_valid = false;  // 重置校验状态
+   req_map_target = 1;
+   last_req_map_send_time = 0; // 立即触发第一次发送
+   openmv_last_valid = false;  // 重置校验状态
 }
 
 /**
- * @brief 发送重新寻图指令
- * @note  发送 $REMAP$\n 给视觉端，使其强制回到 STATE_FIND_MAP 重新扫图
- */
+* @brief 发送重新寻图指令
+* @note  发送 $REMAP$\n 给视觉端，使其强制回到 STATE_FIND_MAP 重新扫图
+*/
 void openmv_send_remap(void) {
-    uart_putstr(USART_8, (const int8*)"$REMAP$\n");
-    rt_kprintf("[UART8] -> $REMAP$\n");
+   uart_putstr(USART_8, (const int8*)"$REMAP$\n");
+   rt_kprintf("[UART8] -> $REMAP$\n");
 }
 
 static void openmv_send_find_map_mode_command(const char* mode_name)
 {
-    if (mode_name == RT_NULL || mode_name[0] == '\0') {
-        return;
-    }
-    uart_putstr(USART_8, (const int8*)"MODE:");
-    uart_putstr(USART_8, (const int8*)mode_name);
-    uart_putstr(USART_8, (const int8*)"\n");
-    rt_kprintf("[UART8] -> MODE:%s\n", mode_name);
+   if (mode_name == RT_NULL || mode_name[0] == '\0') {
+       return;
+   }
+   uart_putstr(USART_8, (const int8*)"MODE:");
+   uart_putstr(USART_8, (const int8*)mode_name);
+   uart_putstr(USART_8, (const int8*)"\n");
+   rt_kprintf("[UART8] -> MODE:%s\n", mode_name);
 }
 
 static void openmv_set_find_map_mode_startzone(void)
 {
-    openmv_send_find_map_mode_command("STARTZONE");
+   openmv_send_find_map_mode_command("STARTZONE");
 }
 
 static void openmv_set_find_map_mode_normal(void)
 {
-    openmv_send_find_map_mode_command("NORMAL_FINDMAP");
+   openmv_send_find_map_mode_command("NORMAL_FINDMAP");
 }
 
 // 向量偏差
@@ -935,200 +941,200 @@ static char openmv_abs_debug_raw_line[OPENMV_ABS_DEBUG_RAW_LEN];
 
 typedef struct
 {
-    float abs_row;
-    float abs_col;
-    int car_row;
-    int car_col;
-    int dt_ms;
-    float conf;
-    uint8_t has_crc;
-    uint8_t used_car_default;
-    uint8_t used_dt_fallback;
-    uint8_t used_conf_fallback;
+   float abs_row;
+   float abs_col;
+   int car_row;
+   int car_col;
+   int dt_ms;
+   float conf;
+   uint8_t has_crc;
+   uint8_t used_car_default;
+   uint8_t used_dt_fallback;
+   uint8_t used_conf_fallback;
 } OpenmvAbsParsedPacket;
 
 static int openmv_parse_crc8_hex_byte(const char *text, uint8_t *out_crc)
 {
-    unsigned int value = 0u;
+   unsigned int value = 0u;
 
-    if (text == RT_NULL || out_crc == RT_NULL || text[0] == '\0' || text[1] == '\0') {
-        return 0;
-    }
+   if (text == RT_NULL || out_crc == RT_NULL || text[0] == '\0' || text[1] == '\0') {
+       return 0;
+   }
 
-    if (sscanf(text, "%2x", &value) != 1) {
-        return 0;
-    }
+   if (sscanf(text, "%2x", &value) != 1) {
+       return 0;
+   }
 
-    *out_crc = (uint8_t)value;
-    return 1;
+   *out_crc = (uint8_t)value;
+   return 1;
 }
 
 static void openmv_abs_log_parse_notice(uint8_t notice_mask, const char *line)
 {
-    static uint8_t s_last_notice_mask = 0u;
-    static uint32_t s_last_notice_tick_ms = 0u;
-    uint32_t now_tick_ms = rt_tick_get();
+   static uint8_t s_last_notice_mask = 0u;
+   static uint32_t s_last_notice_tick_ms = 0u;
+   uint32_t now_tick_ms = rt_tick_get();
 
-    if (notice_mask == 0u) {
-        return;
-    }
+   if (notice_mask == 0u) {
+       return;
+   }
 
-    if (notice_mask == s_last_notice_mask &&
-        now_tick_ms >= s_last_notice_tick_ms &&
-        (now_tick_ms - s_last_notice_tick_ms) < 500u) {
-        return;
-    }
+   if (notice_mask == s_last_notice_mask &&
+       now_tick_ms >= s_last_notice_tick_ms &&
+       (now_tick_ms - s_last_notice_tick_ms) < 500u) {
+       return;
+   }
 
-    s_last_notice_mask = notice_mask;
-    s_last_notice_tick_ms = now_tick_ms;
+   s_last_notice_mask = notice_mask;
+   s_last_notice_tick_ms = now_tick_ms;
 
-    rt_kprintf("[UART8] ABS optional fields fallback:%s%s%s%s raw=%s\r\n",
-               (notice_mask & OPENMV_ABS_PARSE_NOTICE_NO_CRC) ? " no_crc" : "",
-               (notice_mask & OPENMV_ABS_PARSE_NOTICE_NO_CAR) ? " no_car" : "",
-               (notice_mask & OPENMV_ABS_PARSE_NOTICE_NO_DT) ? " no_dt" : "",
-               (notice_mask & OPENMV_ABS_PARSE_NOTICE_NO_CONF) ? " no_conf" : "",
-               (line != RT_NULL) ? line : "");
+   rt_kprintf("[UART8] ABS optional fields fallback:%s%s%s%s raw=%s\r\n",
+              (notice_mask & OPENMV_ABS_PARSE_NOTICE_NO_CRC) ? " no_crc" : "",
+              (notice_mask & OPENMV_ABS_PARSE_NOTICE_NO_CAR) ? " no_car" : "",
+              (notice_mask & OPENMV_ABS_PARSE_NOTICE_NO_DT) ? " no_dt" : "",
+              (notice_mask & OPENMV_ABS_PARSE_NOTICE_NO_CONF) ? " no_conf" : "",
+              (line != RT_NULL) ? line : "");
 }
 
 static int openmv_parse_abs_packet(const char *line,
-                                   OpenmvAbsParsedPacket *packet,
-                                   const char **fail_reason)
+                                  OpenmvAbsParsedPacket *packet,
+                                  const char **fail_reason)
 {
-    char body_buf[128];
-    const char *crc_tag = RT_NULL;
-    size_t body_len = 0u;
-    uint8_t expect_crc = 0u;
-    uint8_t calc_crc = 0u;
-    char *token = RT_NULL;
-    char *next = RT_NULL;
-    int has_abs = 0;
-    int has_car = 0;
-    int has_dt = 0;
-    int has_conf = 0;
+   char body_buf[128];
+   const char *crc_tag = RT_NULL;
+   size_t body_len = 0u;
+   uint8_t expect_crc = 0u;
+   uint8_t calc_crc = 0u;
+   char *token = RT_NULL;
+   char *next = RT_NULL;
+   int has_abs = 0;
+   int has_car = 0;
+   int has_dt = 0;
+   int has_conf = 0;
 
-    if (fail_reason != RT_NULL) {
-        *fail_reason = "invalid_arg";
-    }
-    if (line == RT_NULL || packet == RT_NULL) {
-        return 0;
-    }
+   if (fail_reason != RT_NULL) {
+       *fail_reason = "invalid_arg";
+   }
+   if (line == RT_NULL || packet == RT_NULL) {
+       return 0;
+   }
 
-    memset(packet, 0, sizeof(*packet));
-    packet->car_row = -1;
-    packet->car_col = -1;
-    packet->dt_ms = (openmv_abs_dt_ms >= 0) ? openmv_abs_dt_ms : 0;
-    packet->conf = (openmv_abs_conf > 0.0f) ? openmv_abs_conf : OPENMV_ABS_CONF_FALLBACK_DEFAULT;
-    packet->used_car_default = 1u;
-    packet->used_dt_fallback = 1u;
-    packet->used_conf_fallback = 1u;
+   memset(packet, 0, sizeof(*packet));
+   packet->car_row = -1;
+   packet->car_col = -1;
+   packet->dt_ms = (openmv_abs_dt_ms >= 0) ? openmv_abs_dt_ms : 0;
+   packet->conf = (openmv_abs_conf > 0.0f) ? openmv_abs_conf : OPENMV_ABS_CONF_FALLBACK_DEFAULT;
+   packet->used_car_default = 1u;
+   packet->used_dt_fallback = 1u;
+   packet->used_conf_fallback = 1u;
 
-    crc_tag = strstr(line, ";CRC:");
-    if (crc_tag != RT_NULL) {
-        packet->has_crc = 1u;
-        if (!openmv_parse_crc8_hex_byte(crc_tag + 5, &expect_crc)) {
-            if (fail_reason != RT_NULL) {
-                *fail_reason = "bad_crc_field";
-            }
-            return 0;
-        }
-        body_len = (size_t)(crc_tag - line);
-        calc_crc = crc8((const uint8_t *)line, (uint16_t)body_len);
-        if (calc_crc != expect_crc) {
-            if (fail_reason != RT_NULL) {
-                *fail_reason = "crc_mismatch";
-            }
-            return 0;
-        }
-    } else {
-        body_len = strlen(line);
-    }
+   crc_tag = strstr(line, ";CRC:");
+   if (crc_tag != RT_NULL) {
+       packet->has_crc = 1u;
+       if (!openmv_parse_crc8_hex_byte(crc_tag + 5, &expect_crc)) {
+           if (fail_reason != RT_NULL) {
+               *fail_reason = "bad_crc_field";
+           }
+           return 0;
+       }
+       body_len = (size_t)(crc_tag - line);
+       calc_crc = crc8((const uint8_t *)line, (uint16_t)body_len);
+       if (calc_crc != expect_crc) {
+           if (fail_reason != RT_NULL) {
+               *fail_reason = "crc_mismatch";
+           }
+           return 0;
+       }
+   } else {
+       body_len = strlen(line);
+   }
 
-    if (body_len == 0u || body_len >= sizeof(body_buf)) {
-        if (fail_reason != RT_NULL) {
-            *fail_reason = "body_too_long";
-        }
-        return 0;
-    }
+   if (body_len == 0u || body_len >= sizeof(body_buf)) {
+       if (fail_reason != RT_NULL) {
+           *fail_reason = "body_too_long";
+       }
+       return 0;
+   }
 
-    memcpy(body_buf, line, body_len);
-    body_buf[body_len] = '\0';
+   memcpy(body_buf, line, body_len);
+   body_buf[body_len] = '\0';
 
-    token = body_buf;
-    while (token != RT_NULL && token[0] != '\0') {
-        next = strchr(token, ';');
-        if (next != RT_NULL) {
-            *next = '\0';
-            next++;
-        }
+   token = body_buf;
+   while (token != RT_NULL && token[0] != '\0') {
+       next = strchr(token, ';');
+       if (next != RT_NULL) {
+           *next = '\0';
+           next++;
+       }
 
-        if (strncmp(token, "ABS:", 4) == 0) {
-            if (sscanf(token + 4, "%f,%f", &packet->abs_row, &packet->abs_col) != 2) {
-                if (fail_reason != RT_NULL) {
-                    *fail_reason = "bad_abs";
-                }
-                return 0;
-            }
-            has_abs = 1;
-        } else if (strncmp(token, "CAR:", 4) == 0) {
-            if (sscanf(token + 4, "%d,%d", &packet->car_row, &packet->car_col) != 2) {
-                if (fail_reason != RT_NULL) {
-                    *fail_reason = "bad_car";
-                }
-                return 0;
-            }
-            has_car = 1;
-            packet->used_car_default = 0u;
-        } else if (strncmp(token, "DT:", 3) == 0) {
-            if (sscanf(token + 3, "%d", &packet->dt_ms) != 1) {
-                if (fail_reason != RT_NULL) {
-                    *fail_reason = "bad_dt";
-                }
-                return 0;
-            }
-            has_dt = 1;
-            packet->used_dt_fallback = 0u;
-        } else if (strncmp(token, "CONF:", 5) == 0) {
-            if (sscanf(token + 5, "%f", &packet->conf) != 1) {
-                if (fail_reason != RT_NULL) {
-                    *fail_reason = "bad_conf";
-                }
-                return 0;
-            }
-            has_conf = 1;
-            packet->used_conf_fallback = 0u;
-        }
+       if (strncmp(token, "ABS:", 4) == 0) {
+           if (sscanf(token + 4, "%f,%f", &packet->abs_row, &packet->abs_col) != 2) {
+               if (fail_reason != RT_NULL) {
+                   *fail_reason = "bad_abs";
+               }
+               return 0;
+           }
+           has_abs = 1;
+       } else if (strncmp(token, "CAR:", 4) == 0) {
+           if (sscanf(token + 4, "%d,%d", &packet->car_row, &packet->car_col) != 2) {
+               if (fail_reason != RT_NULL) {
+                   *fail_reason = "bad_car";
+               }
+               return 0;
+           }
+           has_car = 1;
+           packet->used_car_default = 0u;
+       } else if (strncmp(token, "DT:", 3) == 0) {
+           if (sscanf(token + 3, "%d", &packet->dt_ms) != 1) {
+               if (fail_reason != RT_NULL) {
+                   *fail_reason = "bad_dt";
+               }
+               return 0;
+           }
+           has_dt = 1;
+           packet->used_dt_fallback = 0u;
+       } else if (strncmp(token, "CONF:", 5) == 0) {
+           if (sscanf(token + 5, "%f", &packet->conf) != 1) {
+               if (fail_reason != RT_NULL) {
+                   *fail_reason = "bad_conf";
+               }
+               return 0;
+           }
+           has_conf = 1;
+           packet->used_conf_fallback = 0u;
+       }
 
-        token = next;
-    }
+       token = next;
+   }
 
-    if (!has_abs || packet->abs_row <= 0.0f || packet->abs_col <= 0.0f) {
-        if (fail_reason != RT_NULL) {
-            *fail_reason = has_abs ? "invalid_abs" : "missing_abs";
-        }
-        return 0;
-    }
+   if (!has_abs || packet->abs_row <= 0.0f || packet->abs_col <= 0.0f) {
+       if (fail_reason != RT_NULL) {
+           *fail_reason = has_abs ? "invalid_abs" : "missing_abs";
+       }
+       return 0;
+   }
 
-    if (!has_car) {
-        packet->car_row = -1;
-        packet->car_col = -1;
-    }
-    if (!has_dt && packet->dt_ms < 0) {
-        packet->dt_ms = 0;
-    }
-    if (!has_conf && packet->conf <= 0.0f) {
-        packet->conf = OPENMV_ABS_CONF_FALLBACK_DEFAULT;
-    }
-    if (packet->dt_ms < 0) {
-        packet->dt_ms = 0;
-    }
-    if (packet->conf < 0.0f) {
-        packet->conf = 0.0f;
-    }
+   if (!has_car) {
+       packet->car_row = -1;
+       packet->car_col = -1;
+   }
+   if (!has_dt && packet->dt_ms < 0) {
+       packet->dt_ms = 0;
+   }
+   if (!has_conf && packet->conf <= 0.0f) {
+       packet->conf = OPENMV_ABS_CONF_FALLBACK_DEFAULT;
+   }
+   if (packet->dt_ms < 0) {
+       packet->dt_ms = 0;
+   }
+   if (packet->conf < 0.0f) {
+       packet->conf = 0.0f;
+   }
 
-    if (fail_reason != RT_NULL) {
-        *fail_reason = "ok";
-    }
-    return 1;
+   if (fail_reason != RT_NULL) {
+       *fail_reason = "ok";
+   }
+   return 1;
 }
 
 
@@ -1143,407 +1149,424 @@ static char rx8_line_buf[512];
 static uint16_t rx8_line_pos = 0;
 
 static void openmv_abs_debug_store_line(const char *line,
-                                        uint8_t parse_ok,
-                                        float abs_row,
-                                        float abs_col,
-                                        int car_r,
-                                        int car_c,
-                                        int dt_ms,
-                                        float conf)
+                                       uint8_t parse_ok,
+                                       float abs_row,
+                                       float abs_col,
+                                       int car_r,
+                                       int car_c,
+                                       int dt_ms,
+                                       float conf)
 {
-    size_t i = 0;
+   size_t i = 0;
 
-    openmv_abs_debug_seq++;
-    openmv_abs_debug_tick_ms = rt_tick_get();
-    openmv_abs_debug_valid = 1u;
-    openmv_abs_debug_parse_ok = parse_ok;
-    if (!parse_ok && openmv_abs_debug_parse_fail_count < 0xFFFFu) {
-        openmv_abs_debug_parse_fail_count++;
-    }
+   openmv_abs_debug_seq++;
+   openmv_abs_debug_tick_ms = rt_tick_get();
+   openmv_abs_debug_valid = 1u;
+   openmv_abs_debug_parse_ok = parse_ok;
+   if (!parse_ok && openmv_abs_debug_parse_fail_count < 0xFFFFu) {
+       openmv_abs_debug_parse_fail_count++;
+   }
 
-    for (i = 0; i < (OPENMV_ABS_DEBUG_RAW_LEN - 1u) && line[i] != '\0'; ++i) {
-        openmv_abs_debug_raw_line[i] = line[i];
-    }
-    openmv_abs_debug_raw_line[i] = '\0';
+   for (i = 0; i < (OPENMV_ABS_DEBUG_RAW_LEN - 1u) && line[i] != '\0'; ++i) {
+       openmv_abs_debug_raw_line[i] = line[i];
+   }
+   openmv_abs_debug_raw_line[i] = '\0';
 
-    if (parse_ok) {
-        openmv_abs_debug_row = abs_row;
-        openmv_abs_debug_col = abs_col;
-        openmv_abs_debug_car_row = car_r;
-        openmv_abs_debug_car_col = car_c;
-        openmv_abs_debug_dt_ms = dt_ms;
-        openmv_abs_debug_conf = conf;
-    }
+   if (parse_ok) {
+       openmv_abs_debug_row = abs_row;
+       openmv_abs_debug_col = abs_col;
+       openmv_abs_debug_car_row = car_r;
+       openmv_abs_debug_car_col = car_c;
+       openmv_abs_debug_dt_ms = dt_ms;
+       openmv_abs_debug_conf = conf;
+   }
 
-    openmv_abs_debug_seq++;
+   openmv_abs_debug_seq++;
 }
 
 int openmv_abs_committed_snapshot_read(OpenmvAbsCommittedSnapshot *snapshot)
 {
-    uint32_t seq_begin = 0u;
-    uint32_t seq_end = 0u;
+   uint32_t seq_begin = 0u;
+   uint32_t seq_end = 0u;
 
-    if (snapshot == RT_NULL) {
-        return 0;
-    }
+   if (snapshot == RT_NULL) {
+       return 0;
+   }
 
-    seq_begin = openmv_abs_update_seq;
-    if (seq_begin == 0u || (seq_begin & 0x1u) != 0u) {
-        return 0;
-    }
+   seq_begin = openmv_abs_update_seq;
+   if (seq_begin == 0u || (seq_begin & 0x1u) != 0u) {
+       return 0;
+   }
 
-    snapshot->seq = seq_begin;
-    snapshot->tick_ms = openmv_abs_update_tick_ms;
-    snapshot->valid = 1u;
-    snapshot->abs_row = openmv_abs_row;
-    snapshot->abs_col = openmv_abs_col;
-    snapshot->car_row = openmv_abs_car_row;
-    snapshot->car_col = openmv_abs_car_col;
-    snapshot->dt_ms = openmv_abs_dt_ms;
-    snapshot->conf = openmv_abs_conf;
+   snapshot->seq = seq_begin;
+   snapshot->tick_ms = openmv_abs_update_tick_ms;
+   snapshot->valid = 1u;
+   snapshot->abs_row = openmv_abs_row;
+   snapshot->abs_col = openmv_abs_col;
+   snapshot->car_row = openmv_abs_car_row;
+   snapshot->car_col = openmv_abs_car_col;
+   snapshot->dt_ms = openmv_abs_dt_ms;
+   snapshot->conf = openmv_abs_conf;
 
-    seq_end = openmv_abs_update_seq;
-    if (seq_begin != seq_end || (seq_end & 0x1u) != 0u) {
-        return 0;
-    }
+   seq_end = openmv_abs_update_seq;
+   if (seq_begin != seq_end || (seq_end & 0x1u) != 0u) {
+       return 0;
+   }
 
-    snapshot->seq = seq_end;
-    return 1;
+   snapshot->seq = seq_end;
+   return 1;
 }
 
 int openmv_abs_debug_snapshot_read(OpenmvAbsDebugSnapshot *snapshot)
 {
-    uint32_t seq_begin = 0u;
-    uint32_t seq_end = 0u;
+   uint32_t seq_begin = 0u;
+   uint32_t seq_end = 0u;
 
-    if (snapshot == RT_NULL) {
-        return 0;
-    }
+   if (snapshot == RT_NULL) {
+       return 0;
+   }
 
-    seq_begin = openmv_abs_debug_seq;
-    if (seq_begin == 0u || (seq_begin & 0x1u) != 0u) {
-        return 0;
-    }
+   seq_begin = openmv_abs_debug_seq;
+   if (seq_begin == 0u || (seq_begin & 0x1u) != 0u) {
+       return 0;
+   }
 
-    snapshot->seq = seq_begin;
-    snapshot->tick_ms = openmv_abs_debug_tick_ms;
-    snapshot->parse_fail_count = openmv_abs_debug_parse_fail_count;
-    snapshot->valid = openmv_abs_debug_valid;
-    snapshot->parse_ok = openmv_abs_debug_parse_ok;
-    snapshot->abs_row = openmv_abs_debug_row;
-    snapshot->abs_col = openmv_abs_debug_col;
-    snapshot->car_row = openmv_abs_debug_car_row;
-    snapshot->car_col = openmv_abs_debug_car_col;
-    snapshot->dt_ms = openmv_abs_debug_dt_ms;
-    snapshot->conf = openmv_abs_debug_conf;
-    strncpy(snapshot->raw_line, openmv_abs_debug_raw_line, OPENMV_ABS_DEBUG_RAW_LEN - 1);
-    snapshot->raw_line[OPENMV_ABS_DEBUG_RAW_LEN - 1] = '\0';
+   snapshot->seq = seq_begin;
+   snapshot->tick_ms = openmv_abs_debug_tick_ms;
+   snapshot->parse_fail_count = openmv_abs_debug_parse_fail_count;
+   snapshot->valid = openmv_abs_debug_valid;
+   snapshot->parse_ok = openmv_abs_debug_parse_ok;
+   snapshot->abs_row = openmv_abs_debug_row;
+   snapshot->abs_col = openmv_abs_debug_col;
+   snapshot->car_row = openmv_abs_debug_car_row;
+   snapshot->car_col = openmv_abs_debug_car_col;
+   snapshot->dt_ms = openmv_abs_debug_dt_ms;
+   snapshot->conf = openmv_abs_debug_conf;
+   strncpy(snapshot->raw_line, openmv_abs_debug_raw_line, OPENMV_ABS_DEBUG_RAW_LEN - 1);
+   snapshot->raw_line[OPENMV_ABS_DEBUG_RAW_LEN - 1] = '\0';
 
-    seq_end = openmv_abs_debug_seq;
-    if (seq_begin != seq_end || (seq_end & 0x1u) != 0u) {
-        return 0;
-    }
+   seq_end = openmv_abs_debug_seq;
+   if (seq_begin != seq_end || (seq_end & 0x1u) != 0u) {
+       return 0;
+   }
 
-    snapshot->seq = seq_end;
-    return 1;
+   snapshot->seq = seq_end;
+   return 1;
 }
 
-static void openmv_identification_snapshot_commit(char id)
+static void object_identification_snapshot_commit(char id)
 {
-    openmv_ident_update_seq++;
-    openmv_ident_update_tick_ms = rt_tick_get();
-    openmv_ident_valid = 1u;
-    openmv_ident_id = id;
-    openmv_ident_update_seq++;
+   openmv_object_ident_update_seq++;
+   openmv_object_ident_update_tick_ms = rt_tick_get();
+   openmv_object_ident_valid = 1u;
+   openmv_object_ident_id = id;
+   openmv_object_ident_update_seq++;
 }
 
-static void openmv_identification_snapshot_invalidate(void)
+static void object_identification_snapshot_invalidate(void)
 {
-    openmv_ident_update_seq++;
-    openmv_ident_update_tick_ms = rt_tick_get();
-    openmv_ident_valid = 0u;
-    openmv_ident_id = '\0';
-    openmv_ident_update_seq++;
+   openmv_object_ident_update_seq++;
+   openmv_object_ident_update_tick_ms = rt_tick_get();
+   openmv_object_ident_valid = 0u;
+   openmv_object_ident_id = '\0';
+   openmv_object_ident_update_seq++;
 }
 
-int openmv_identification_snapshot_read(OpenmvIdentificationSnapshot *snapshot)
+int openmv_object_identification_snapshot_read(OpenmvIdentificationSnapshot *snapshot)
 {
-    uint32_t seq_begin = 0u;
-    uint32_t seq_end = 0u;
+   uint32_t seq_begin = 0u;
+   uint32_t seq_end = 0u;
 
-    if (snapshot == RT_NULL) {
-        return 0;
-    }
+   if (snapshot == RT_NULL) {
+       return 0;
+   }
 
-    seq_begin = openmv_ident_update_seq;
-    if (seq_begin == 0u || (seq_begin & 0x1u) != 0u) {
-        return 0;
-    }
+   seq_begin = openmv_object_ident_update_seq;
+   if (seq_begin == 0u || (seq_begin & 0x1u) != 0u) {
+       return 0;
+   }
 
-    snapshot->seq = seq_begin;
-    snapshot->tick_ms = openmv_ident_update_tick_ms;
-    snapshot->valid = openmv_ident_valid;
-    snapshot->id = openmv_ident_id;
+   snapshot->seq = seq_begin;
+   snapshot->tick_ms = openmv_object_ident_update_tick_ms;
+   snapshot->valid = openmv_object_ident_valid;
+   snapshot->id = openmv_object_ident_id;
 
-    seq_end = openmv_ident_update_seq;
-    if (seq_begin != seq_end || (seq_end & 0x1u) != 0u) {
-        return 0;
-    }
+   seq_end = openmv_object_ident_update_seq;
+   if (seq_begin != seq_end || (seq_end & 0x1u) != 0u) {
+       return 0;
+   }
 
-    snapshot->seq = seq_end;
-    return snapshot->valid ? 1 : 0;
+   snapshot->seq = seq_end;
+   return snapshot->valid ? 1 : 0;
+}
+
+static void digit_identification_snapshot_commit(char id)
+{
+   openmv_digit_ident_update_seq++;
+   openmv_digit_ident_update_tick_ms = rt_tick_get();
+   openmv_digit_ident_valid = 1u;
+   openmv_digit_ident_id = id;
+   openmv_digit_ident_update_seq++;
+}
+
+static void digit_identification_snapshot_invalidate(void)
+{
+   openmv_digit_ident_update_seq++;
+   openmv_digit_ident_update_tick_ms = rt_tick_get();
+   openmv_digit_ident_valid = 0u;
+   openmv_digit_ident_id = '\0';
+   openmv_digit_ident_update_seq++;
+}
+
+int openmv_digit_identification_snapshot_read(OpenmvIdentificationSnapshot *snapshot)
+{
+   uint32_t seq_begin = 0u;
+   uint32_t seq_end = 0u;
+
+   if (snapshot == RT_NULL) {
+       return 0;
+   }
+
+   seq_begin = openmv_digit_ident_update_seq;
+   if (seq_begin == 0u || (seq_begin & 0x1u) != 0u) {
+       return 0;
+   }
+
+   snapshot->seq = seq_begin;
+   snapshot->tick_ms = openmv_digit_ident_update_tick_ms;
+   snapshot->valid = openmv_digit_ident_valid;
+   snapshot->id = openmv_digit_ident_id;
+
+   seq_end = openmv_digit_ident_update_seq;
+   if (seq_begin != seq_end || (seq_end & 0x1u) != 0u) {
+       return 0;
+   }
+
+   snapshot->seq = seq_end;
+   return snapshot->valid ? 1 : 0;
 }
 
 static void openmv_feed_byte(uint8 b) {
-    // 简单的行缓冲处理
-    if (rx8_line_pos >= sizeof(rx8_line_buf) - 1) {
-        rx8_line_pos = 0; // 溢出重置
-    }
+   // 简单的行缓冲处理
+   if (rx8_line_pos >= sizeof(rx8_line_buf) - 1) {
+       rx8_line_pos = 0; // 溢出重置
+   }
 
-    if (b == '\n' || b == '\r') {
-        if (rx8_line_pos > 0) {
-            rx8_line_buf[rx8_line_pos] = '\0';
-            
-            // 1. 处理地图数据 MAP:
-            if (strncmp(rx8_line_buf, "MAP:", 4) == 0) {
-                if (strncmp(rx8_line_buf, "MAP:NONE", 8) == 0) {
-                    // 地图尚未稳定
-                } else if (strncmp(rx8_line_buf, "MAP:NOMAP", 9) == 0) {
-                    if (!openmv_map_busy) {
-                        strcpy(openmv_map_buf, "NOMAP");
-                        openmv_map_ready = true;
-                        openmv_map_busy = true;
-                        data8_ready = true;
-                    }
-                } else if (!openmv_map_busy) {
-                    char *payload = rx8_line_buf + 4;
-                    int len = strlen(payload);
-                    int map_buf_idx = 0;
-                    
-                    // 将 12x16 的单行数据格式化为带换行符的格式
-                    for (int i = 0; i < len && i < 192; i++) {
-                         if (map_buf_idx < sizeof(openmv_map_buf) - 1)
-                            openmv_map_buf[map_buf_idx++] = payload[i];
-                         
-                         // 每 16 个字符（一列）后添加换行符
-                         if ((i + 1) % 16 == 0) {
-                             if (map_buf_idx < sizeof(openmv_map_buf) - 1)
-                                openmv_map_buf[map_buf_idx++] = '\n';
-                         }
-                    }
-                    openmv_map_buf[map_buf_idx] = '\0';
-                    
-                    openmv_map_ready = true;
-                    openmv_map_busy = true;
-                    data8_ready = true;
-                }
-            } 
-            // 2. 处理小车识别状态 CSTAT:
-            else if (strncmp(rx8_line_buf, "CSTAT:", 6) == 0) {
-                int flags = 0;
-                int failure_total = -1;
-                int status_streak = -1;
-                int reason_count = -1;
-                int parsed = sscanf(rx8_line_buf + 6,
-                                    "%d;NF:%d;ST:%d;SE:%d",
-                                    &flags,
-                                    &failure_total,
-                                    &status_streak,
-                                    &reason_count);
-                if (parsed >= 1) {
-                    uint8_t safe_flags = (uint8_t)(flags & 0x1Fu);
-                    openmv_car_status_flags = safe_flags;
-                    openmv_car_status_update_tick_ms = rt_tick_get();
-                    if (failure_total >= 0) {
-                        openmv_car_status_failure_total = (uint16_t)failure_total;
-                    }
-                    if (status_streak >= 0) {
-                        openmv_car_status_streak = (uint16_t)status_streak;
-                    }
-                    if (reason_count >= 0) {
-                        openmv_car_status_reason_count = (uint16_t)reason_count;
-                    }
-                    ipsPhone_show(IPS_X_LEFT, IPS_LINE19,
-                                  openmv_car_status_color(safe_flags),
-                                  "CSTAT:%s", openmv_car_status_label(safe_flags));
-                    openmv_car_status_show_diag(safe_flags);
-                }
-            }
-            else if (strncmp(rx8_line_buf, "ADIAG:", 6) == 0) {
-                int reason = 0;
-                int failure_total = -1;
-                int status_streak = -1;
-                int reason_count = -1;
-                int parsed = sscanf(rx8_line_buf + 6,
-                                    "%d;NF:%d;ST:%d;SE:%d",
-                                    &reason,
-                                    &failure_total,
-                                    &status_streak,
-                                    &reason_count);
-                if (parsed >= 1) {
-                    openmv_abs_diag_reason = (uint8_t)reason;
-                    if (failure_total >= 0) {
-                        openmv_abs_diag_failure_total = (uint16_t)failure_total;
-                    }
-                    if (status_streak >= 0) {
-                        openmv_abs_diag_streak = (uint16_t)status_streak;
-                    }
-                    if (reason_count >= 0) {
-                        openmv_abs_diag_reason_count = (uint16_t)reason_count;
-                    }
-                    openmv_abs_diag_show(openmv_abs_diag_reason);
-                }
-            }
-            // 3. 处理全局绝对观测 ABS:
-            else if (strncmp(rx8_line_buf, "ABS:", 4) == 0) {
-                OpenmvAbsParsedPacket packet;
-                const char *fail_reason = "unknown";
-                if (openmv_parse_abs_packet(rx8_line_buf, &packet, &fail_reason)) {
-                    uint8_t notice_mask = 0u;
+   if (b == '\n' || b == '\r') {
+       if (rx8_line_pos > 0) {
+           rx8_line_buf[rx8_line_pos] = '\0';
+           
+           // 1. 处理地图数据 MAP:
+           if (strncmp(rx8_line_buf, "MAP:", 4) == 0) {
+               if (strncmp(rx8_line_buf, "MAP:NONE", 8) == 0) {
+                   // 地图尚未稳定
+               } else if (strncmp(rx8_line_buf, "MAP:NOMAP", 9) == 0) {
+                   if (!openmv_map_busy) {
+                       strcpy(openmv_map_buf, "NOMAP");
+                       openmv_map_ready = true;
+                       openmv_map_busy = true;
+                       data8_ready = true;
+                   }
+               } else if (!openmv_map_busy) {
+                   char *payload = rx8_line_buf + 4;
+                   int len = strlen(payload);
+                   int map_buf_idx = 0;
+                   
+                   // 将 12x16 的单行数据格式化为带换行符的格式
+                   for (int i = 0; i < len && i < 192; i++) {
+                        if (map_buf_idx < sizeof(openmv_map_buf) - 1)
+                           openmv_map_buf[map_buf_idx++] = payload[i];
+                        
+                        // 每 16 个字符（一列）后添加换行符
+                        if ((i + 1) % 16 == 0) {
+                            if (map_buf_idx < sizeof(openmv_map_buf) - 1)
+                               openmv_map_buf[map_buf_idx++] = '\n';
+                        }
+                   }
+                   openmv_map_buf[map_buf_idx] = '\0';
+                   
+                   openmv_map_ready = true;
+                   openmv_map_busy = true;
+                   data8_ready = true;
+               }
+           } 
+           // 2. 处理小车识别状态 CSTAT:
+           else if (strncmp(rx8_line_buf, "CSTAT:", 6) == 0) {
+               int flags = 0;
+               int failure_total = -1;
+               int status_streak = -1;
+               int reason_count = -1;
+               int parsed = sscanf(rx8_line_buf + 6,
+                                   "%d;NF:%d;ST:%d;SE:%d",
+                                   &flags,
+                                   &failure_total,
+                                   &status_streak,
+                                   &reason_count);
+               if (parsed >= 1) {
+                   uint8_t safe_flags = (uint8_t)(flags & 0x1Fu);
+                   openmv_car_status_flags = safe_flags;
+                   openmv_car_status_update_tick_ms = rt_tick_get();
+                   if (failure_total >= 0) {
+                       openmv_car_status_failure_total = (uint16_t)failure_total;
+                   }
+                   if (status_streak >= 0) {
+                       openmv_car_status_streak = (uint16_t)status_streak;
+                   }
+                   if (reason_count >= 0) {
+                       openmv_car_status_reason_count = (uint16_t)reason_count;
+                   }
+                   ipsPhone_show(IPS_X_LEFT, IPS_LINE19,
+                                 openmv_car_status_color(safe_flags),
+                                 "CSTAT:%s", openmv_car_status_label(safe_flags));
+                   openmv_car_status_show_diag(safe_flags);
+               }
+           }
+           else if (strncmp(rx8_line_buf, "ADIAG:", 6) == 0) {
+               int reason = 0;
+               int failure_total = -1;
+               int status_streak = -1;
+               int reason_count = -1;
+               int parsed = sscanf(rx8_line_buf + 6,
+                                   "%d;NF:%d;ST:%d;SE:%d",
+                                   &reason,
+                                   &failure_total,
+                                   &status_streak,
+                                   &reason_count);
+               if (parsed >= 1) {
+                   openmv_abs_diag_reason = (uint8_t)reason;
+                   if (failure_total >= 0) {
+                       openmv_abs_diag_failure_total = (uint16_t)failure_total;
+                   }
+                   if (status_streak >= 0) {
+                       openmv_abs_diag_streak = (uint16_t)status_streak;
+                   }
+                   if (reason_count >= 0) {
+                       openmv_abs_diag_reason_count = (uint16_t)reason_count;
+                   }
+                   openmv_abs_diag_show(openmv_abs_diag_reason);
+               }
+           }
+           // 3. 处理全局绝对观测 ABS:
+           else if (strncmp(rx8_line_buf, "ABS:", 4) == 0) {
+               OpenmvAbsParsedPacket packet;
+               const char *fail_reason = "unknown";
+               if (openmv_parse_abs_packet(rx8_line_buf, &packet, &fail_reason)) {
+                   uint8_t notice_mask = 0u;
 
-                    openmv_abs_update_seq++;
-                    openmv_abs_row = packet.abs_row;
-                    openmv_abs_col = packet.abs_col;
-                    openmv_abs_car_row = packet.car_row;
-                    openmv_abs_car_col = packet.car_col;
-                    openmv_abs_dt_ms = packet.dt_ms;
-                    openmv_abs_conf = packet.conf;
-                    openmv_abs_update_tick_ms = rt_tick_get();
-                    openmv_abs_update_seq++;
+                   openmv_abs_update_seq++;
+                   openmv_abs_row = packet.abs_row;
+                   openmv_abs_col = packet.abs_col;
+                   openmv_abs_car_row = packet.car_row;
+                   openmv_abs_car_col = packet.car_col;
+                   openmv_abs_dt_ms = packet.dt_ms;
+                   openmv_abs_conf = packet.conf;
+                   openmv_abs_update_tick_ms = rt_tick_get();
+                   openmv_abs_update_seq++;
 
-                    if (!packet.has_crc) {
-                        notice_mask |= OPENMV_ABS_PARSE_NOTICE_NO_CRC;
-                    }
-                    if (packet.used_car_default) {
-                        notice_mask |= OPENMV_ABS_PARSE_NOTICE_NO_CAR;
-                    }
-                    if (packet.used_dt_fallback) {
-                        notice_mask |= OPENMV_ABS_PARSE_NOTICE_NO_DT;
-                    }
-                    if (packet.used_conf_fallback) {
-                        notice_mask |= OPENMV_ABS_PARSE_NOTICE_NO_CONF;
-                    }
+                   if (!packet.has_crc) {
+                       notice_mask |= OPENMV_ABS_PARSE_NOTICE_NO_CRC;
+                   }
+                   if (packet.used_car_default) {
+                       notice_mask |= OPENMV_ABS_PARSE_NOTICE_NO_CAR;
+                   }
+                   if (packet.used_dt_fallback) {
+                       notice_mask |= OPENMV_ABS_PARSE_NOTICE_NO_DT;
+                   }
+                   if (packet.used_conf_fallback) {
+                       notice_mask |= OPENMV_ABS_PARSE_NOTICE_NO_CONF;
+                   }
 
-                    openmv_abs_debug_store_line(rx8_line_buf, 1u,
-                                                packet.abs_row, packet.abs_col,
-                                                packet.car_row, packet.car_col,
-                                                packet.dt_ms, packet.conf);
-                    openmv_abs_log_parse_notice(notice_mask, rx8_line_buf);
-                } else {
-                    openmv_abs_debug_store_line(rx8_line_buf, 0u, 0.0f, 0.0f, -1, -1, 0, 0.0f);
-                    rt_kprintf("[UART8] ABS parse failed(%s): %s\r\n", fail_reason, rx8_line_buf);
-                }
-            }
-            // 4. 处理偏差向量 VEC:
-            else if (strncmp(rx8_line_buf, "VEC:", 4) == 0) {
-                float r, c;
-                if (sscanf(rx8_line_buf + 4, "%f,%f", &r, &c) == 2) {
-                    openmv_vec_row = r;
-                    openmv_vec_col = c;
-                    // 使用 ipsPhone_show 显示接收到的偏差
-                    ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "VEC:%.2f,%.2f", r, c);
-                }
-            }
-            // 5. 处理小车坐标与偏差 CAR: / VEC:
-            else if (strncmp(rx8_line_buf, "CAR:", 4) == 0) {
-                int r = 0, c = 0;
-                int dt_ms = 0;
-                int tgt_r = -1, tgt_c = -1;
-                float dr = 0.0f, dc = 0.0f;
-                int parsed = sscanf(rx8_line_buf,
-                                    "CAR:%d,%d;VEC:%f,%f;TGT:%d,%d;DT:%d",
-                                    &r, &c, &dr, &dc, &tgt_r, &tgt_c, &dt_ms);
-                if (parsed < 6) {
-                    // 兼容旧协议：没有显式 TGT，表示这帧 VEC 只相对当前格中心。
-                    parsed = sscanf(rx8_line_buf, "CAR:%d,%d;VEC:%f,%f;DT:%d", &r, &c, &dr, &dc, &dt_ms);
-                    tgt_r = -1;
-                    tgt_c = -1;
-                }
+                   openmv_abs_debug_store_line(rx8_line_buf, 1u,
+                                               packet.abs_row, packet.abs_col,
+                                               packet.car_row, packet.car_col,
+                                               packet.dt_ms, packet.conf);
+                   openmv_abs_log_parse_notice(notice_mask, rx8_line_buf);
+               } else {
+                   openmv_abs_debug_store_line(rx8_line_buf, 0u, 0.0f, 0.0f, -1, -1, 0, 0.0f);
+                   rt_kprintf("[UART8] ABS parse failed(%s): %s\r\n", fail_reason, rx8_line_buf);
+               }
+           }
+           // 4. 处理偏差向量 VEC:
+           else if (strncmp(rx8_line_buf, "VEC:", 4) == 0) {
+               float r, c;
+               if (sscanf(rx8_line_buf + 4, "%f,%f", &r, &c) == 2) {
+                   openmv_vec_row = r;
+                   openmv_vec_col = c;
+                   // 使用 ipsPhone_show 显示接收到的偏差
+                   ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "VEC:%.2f,%.2f", r, c);
+               }
+           }
+           // 5. 处理小车坐标与偏差 CAR: / VEC:
+           else if (strncmp(rx8_line_buf, "CAR:", 4) == 0) {
+               int r = 0, c = 0;
+               int dt_ms = 0;
+               int tgt_r = -1, tgt_c = -1;
+               float dr = 0.0f, dc = 0.0f;
+               int parsed = sscanf(rx8_line_buf,
+                                   "CAR:%d,%d;VEC:%f,%f;TGT:%d,%d;DT:%d",
+                                   &r, &c, &dr, &dc, &tgt_r, &tgt_c, &dt_ms);
+               if (parsed < 6) {
+                   // 兼容旧协议：没有显式 TGT，表示这帧 VEC 只相对当前格中心。
+                   parsed = sscanf(rx8_line_buf, "CAR:%d,%d;VEC:%f,%f;DT:%d", &r, &c, &dr, &dc, &dt_ms);
+                   tgt_r = -1;
+                   tgt_c = -1;
+               }
 
-                if (parsed >= 4) {
-                    // 协议已统一为 0 基网格坐标，直接按视觉端输出使用
+               if (parsed >= 4) {
+                   // 协议已统一为 0 基网格坐标，直接按视觉端输出使用
 
-                    // 更新全局变量
-                    openmv_car_update_seq++;
-                    openmv_car_row = r;
-                    openmv_car_col = c;
-                    openmv_car_dr = dr;
-                    openmv_car_dc = dc;
-                    openmv_car_target_row = tgt_r;
-                    openmv_car_target_col = tgt_c;
-                    if (dt_ms >= 0) {
-                        openmv_frame_dt_ms = dt_ms;
-                    } else {
-                        // 兼容旧协议：当前帧未携带 DT 时，回退到默认总延迟。
-                        openmv_frame_dt_ms = 0;
-                    }
-                    openmv_car_update_tick_ms = rt_tick_get();
-                    openmv_car_update_seq++;
-                    
-                    // 实时转发给APP更新地图
-                    wifi_spi_send_car(r, c, dr, dc);
-                    // 顶部不再显示视觉位姿摘要，统一由 main.c 的正式区显示。
-                    ipsPhone_show(IPS_X_LEFT, IPS_LINE1, BLACK, " ");
-                    ipsPhone_show(IPS_X_LEFT, IPS_LINE2, BLACK, " ");
-                    ipsPhone_show(IPS_X_LEFT, IPS_LINE3, BLACK, " ");
-                }
-            }
-            // 6. 处理位置匹配响应 $MATCH$
-            else if (strncmp(rx8_line_buf, "$MATCH$", 7) == 0) {
-                if (VISUAL_CHECK_PROTOCOL_ENABLED) {
-                    position_check_response_type = 1;
-                    position_check_response_ready = true;
-                    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, GREEN, "CHECK MATCH");
-                }
-            }
-            // 7. 处理位置不匹配响应 $MISMATCH$r,c
-            else if (strncmp(rx8_line_buf, "$MISMATCH$", 10) == 0) {
-                if (VISUAL_CHECK_PROTOCOL_ENABLED) {
-                    int r = 0, c = 0;
-                    if (sscanf(rx8_line_buf + 10, "%d,%d", &r, &c) == 2) {
-                        position_check_real_row = r;
-                        position_check_real_col = c;
-                        position_check_response_type = 2;
-                        position_check_response_ready = true;
-                        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, RED, "CHECK MIS:%d,%d", r, c);
-                    }
-                }
-            }
-            
-            rx8_line_pos = 0;
-        }
-    } else {
-        rx8_line_buf[rx8_line_pos++] = (char)b;
-    }
-}
-
-//================================================ UART2 STM32 PAW3395 数据解析
-/**
- * @brief 解析STM32发来的PAW3395位移数据
- * @details 数据格式: "X = %d, Y = %d\r\n"
- */
-static void paw3395_uart2_feed_byte(uint8 b) {
-    if (rx2_line_pos >= sizeof(rx2_line_buf) - 1) {
-        rx2_line_pos = 0; // 溢出重置
-    }
-
-    if (b == '\n' || b == '\r') {
-        if (rx2_line_pos > 0) {
-            rx2_line_buf[rx2_line_pos] = '\0';
-
-            // 解析格式: "X = %d, Y = %d"
-            int x_val = 0, y_val = 0;
-            if (sscanf(rx2_line_buf, "X = %d, Y = %d", &x_val, &y_val) == 2) {
-                paw3395_rx_x = (int32_t)x_val;
-                paw3395_rx_y = (int32_t)y_val;
-                paw3395_data_updated = true;
-            }
-
-            rx2_line_pos = 0;
-        }
-    } else {
-        rx2_line_buf[rx2_line_pos++] = (char)b;
-    }
+                   // 更新全局变量
+                   openmv_car_update_seq++;
+                   openmv_car_row = r;
+                   openmv_car_col = c;
+                   openmv_car_dr = dr;
+                   openmv_car_dc = dc;
+                   openmv_car_target_row = tgt_r;
+                   openmv_car_target_col = tgt_c;
+                   if (dt_ms >= 0) {
+                       openmv_frame_dt_ms = dt_ms;
+                   } else {
+                       // 兼容旧协议：当前帧未携带 DT 时，回退到默认总延迟。
+                       openmv_frame_dt_ms = 0;
+                   }
+                   openmv_car_update_tick_ms = rt_tick_get();
+                   openmv_car_update_seq++;
+                   
+                   // 实时转发给APP更新地图
+                   wifi_spi_send_car(r, c, dr, dc);
+                   // 顶部不再显示视觉位姿摘要，统一由 main.c 的正式区显示。
+                   ipsPhone_show(IPS_X_LEFT, IPS_LINE1, BLACK, " ");
+                   ipsPhone_show(IPS_X_LEFT, IPS_LINE2, BLACK, " ");
+                   ipsPhone_show(IPS_X_LEFT, IPS_LINE3, BLACK, " ");
+               }
+           }
+           // 6. 处理位置匹配响应 $MATCH$
+           else if (strncmp(rx8_line_buf, "$MATCH$", 7) == 0) {
+               if (VISUAL_CHECK_PROTOCOL_ENABLED) {
+                   position_check_response_type = 1;
+                   position_check_response_ready = true;
+                   ipsPhone_show(IPS_X_LEFT, IPS_LINE0, GREEN, "CHECK MATCH");
+               }
+           }
+           // 7. 处理位置不匹配响应 $MISMATCH$r,c
+           else if (strncmp(rx8_line_buf, "$MISMATCH$", 10) == 0) {
+               if (VISUAL_CHECK_PROTOCOL_ENABLED) {
+                   int r = 0, c = 0;
+                   if (sscanf(rx8_line_buf + 10, "%d,%d", &r, &c) == 2) {
+                       position_check_real_row = r;
+                       position_check_real_col = c;
+                       position_check_response_type = 2;
+                       position_check_response_ready = true;
+                       ipsPhone_show(IPS_X_LEFT, IPS_LINE0, RED, "CHECK MIS:%d,%d", r, c);
+                   }
+               }
+           }
+           
+           rx8_line_pos = 0;
+       }
+   } else {
+       rx8_line_buf[rx8_line_pos++] = (char)b;
+   }
 }
 
 //================================================ 模型解析与状态
@@ -1568,13 +1591,13 @@ volatile uint8_t g_start_zone_recorded_valid  = 0;
 volatile float  g_start_zone_recorded_heading_deg = 0.0f;
 volatile uint8_t g_start_zone_recorded_heading_valid = 0;
 typedef enum {
-    START_ZONE_HANDOFF_IDLE = 0,
-    START_ZONE_HANDOFF_ARMED_WAIT_NOMAP,
-    START_ZONE_HANDOFF_TRIGGERING_DEPARTURE,
-    START_ZONE_HANDOFF_DEPARTING_WAIT_MAP,
-    START_ZONE_HANDOFF_DEPARTING_LEGACY,
-    START_ZONE_HANDOFF_WAIT_MAP_AFTER_STOP,
-    START_ZONE_HANDOFF_MAP_READY
+   START_ZONE_HANDOFF_IDLE = 0,
+   START_ZONE_HANDOFF_ARMED_WAIT_NOMAP,
+   START_ZONE_HANDOFF_TRIGGERING_DEPARTURE,
+   START_ZONE_HANDOFF_DEPARTING_WAIT_MAP,
+   START_ZONE_HANDOFF_DEPARTING_LEGACY,
+   START_ZONE_HANDOFF_WAIT_MAP_AFTER_STOP,
+   START_ZONE_HANDOFF_MAP_READY
 } StartZoneHandoffState;
 
 static volatile uint8_t g_start_zone_handoff_state = START_ZONE_HANDOFF_ARMED_WAIT_NOMAP;
@@ -1586,1035 +1609,1036 @@ static volatile uint32_t g_start_zone_solver_wait_seq_floor = 0u;
 
 static const char* return_recheck_state_name(ReturnRecheckState state)
 {
-    switch (state) {
-    case RETURN_RECHECK_IDLE:
-        return "IDLE";
-    case RETURN_RECHECK_WAIT_RESULT:
-        return "WAIT_RESULT";
-    case RETURN_RECHECK_GOT_NOMAP:
-        return "GOT_NOMAP";
-    case RETURN_RECHECK_GOT_VALID_MAP:
-        return "GOT_VALID_MAP";
-    default:
-        return "UNKNOWN";
-    }
+   switch (state) {
+   case RETURN_RECHECK_IDLE:
+       return "IDLE";
+   case RETURN_RECHECK_WAIT_RESULT:
+       return "WAIT_RESULT";
+   case RETURN_RECHECK_GOT_NOMAP:
+       return "GOT_NOMAP";
+   case RETURN_RECHECK_GOT_VALID_MAP:
+       return "GOT_VALID_MAP";
+   default:
+       return "UNKNOWN";
+   }
 }
 
 void return_recheck_reset(void)
 {
-    ReturnRecheckState old_state = (ReturnRecheckState)g_return_recheck_state;
-    g_return_recheck_state = RETURN_RECHECK_IDLE;
-    if (old_state != RETURN_RECHECK_IDLE) {
-        rt_kprintf("[RETURN-RECHECK] %s -> %s\n",
-                   return_recheck_state_name(old_state),
-                   return_recheck_state_name(RETURN_RECHECK_IDLE));
-    }
+   ReturnRecheckState old_state = (ReturnRecheckState)g_return_recheck_state;
+   g_return_recheck_state = RETURN_RECHECK_IDLE;
+   if (old_state != RETURN_RECHECK_IDLE) {
+       rt_kprintf("[RETURN-RECHECK] %s -> %s\n",
+                  return_recheck_state_name(old_state),
+                  return_recheck_state_name(RETURN_RECHECK_IDLE));
+   }
 }
 
 void return_recheck_begin_wait_result(void)
 {
-    ReturnRecheckState old_state = (ReturnRecheckState)g_return_recheck_state;
-    g_return_recheck_state = RETURN_RECHECK_WAIT_RESULT;
-    rt_kprintf("[RETURN-RECHECK] %s -> %s\n",
-               return_recheck_state_name(old_state),
-               return_recheck_state_name(RETURN_RECHECK_WAIT_RESULT));
+   ReturnRecheckState old_state = (ReturnRecheckState)g_return_recheck_state;
+   g_return_recheck_state = RETURN_RECHECK_WAIT_RESULT;
+   rt_kprintf("[RETURN-RECHECK] %s -> %s\n",
+              return_recheck_state_name(old_state),
+              return_recheck_state_name(RETURN_RECHECK_WAIT_RESULT));
 }
 
 ReturnRecheckState return_recheck_get_state(void)
 {
-    return (ReturnRecheckState)g_return_recheck_state;
+   return (ReturnRecheckState)g_return_recheck_state;
 }
 
 static void return_recheck_set_state(ReturnRecheckState state, const char* reason)
 {
-    ReturnRecheckState old_state = return_recheck_get_state();
-    g_return_recheck_state = (uint8_t)state;
-    if (reason != RT_NULL && reason[0] != '\0') {
-        rt_kprintf("[RETURN-RECHECK] %s -> %s : %s\n",
-                   return_recheck_state_name(old_state),
-                   return_recheck_state_name(state),
-                   reason);
-    } else if (old_state != state) {
-        rt_kprintf("[RETURN-RECHECK] %s -> %s\n",
-                   return_recheck_state_name(old_state),
-                   return_recheck_state_name(state));
-    }
+   ReturnRecheckState old_state = return_recheck_get_state();
+   g_return_recheck_state = (uint8_t)state;
+   if (reason != RT_NULL && reason[0] != '\0') {
+       rt_kprintf("[RETURN-RECHECK] %s -> %s : %s\n",
+                  return_recheck_state_name(old_state),
+                  return_recheck_state_name(state),
+                  reason);
+   } else if (old_state != state) {
+       rt_kprintf("[RETURN-RECHECK] %s -> %s\n",
+                  return_recheck_state_name(old_state),
+                  return_recheck_state_name(state));
+   }
 }
 
 static StartZoneHandoffMode start_zone_handoff_get_mode(void)
 {
-    return (StartZoneHandoffMode)START_ZONE_HANDOFF_MODE_DEFAULT;
+   return (StartZoneHandoffMode)START_ZONE_HANDOFF_MODE_DEFAULT;
 }
 
 static const char* start_zone_handoff_mode_name(StartZoneHandoffMode mode)
 {
-    switch (mode) {
-    case START_ZONE_HANDOFF_MODE_OFF:
-        return "OFF";
-    case START_ZONE_HANDOFF_MODE_ON:
-        return "ON";
-    case START_ZONE_HANDOFF_MODE_CONSERVATIVE:
-        return "CONSERVATIVE";
-    default:
-        return "UNKNOWN";
-    }
+   switch (mode) {
+   case START_ZONE_HANDOFF_MODE_OFF:
+       return "OFF";
+   case START_ZONE_HANDOFF_MODE_ON:
+       return "ON";
+   case START_ZONE_HANDOFF_MODE_CONSERVATIVE:
+       return "CONSERVATIVE";
+   default:
+       return "UNKNOWN";
+   }
 }
 
 static const char* start_zone_handoff_mode_screen_name(StartZoneHandoffMode mode)
 {
-    switch (mode) {
-    case START_ZONE_HANDOFF_MODE_OFF:
-        return "关闭";
-    case START_ZONE_HANDOFF_MODE_ON:
-        return "开启";
-    case START_ZONE_HANDOFF_MODE_CONSERVATIVE:
-        return "保守";
-    default:
-        return "未知";
-    }
+   switch (mode) {
+   case START_ZONE_HANDOFF_MODE_OFF:
+       return "关闭";
+   case START_ZONE_HANDOFF_MODE_ON:
+       return "开启";
+   case START_ZONE_HANDOFF_MODE_CONSERVATIVE:
+       return "保守";
+   default:
+       return "未知";
+   }
 }
 
 static void start_zone_handoff_refresh_mode_display(void)
 {
-    ipsPhone_show(IPS_X_LEFT, IPS_LINE16, WHITE, "交接:%s",
-                  start_zone_handoff_mode_screen_name(start_zone_handoff_get_mode()));
+   ipsPhone_show(IPS_X_LEFT, IPS_LINE16, WHITE, "交接:%s",
+                 start_zone_handoff_mode_screen_name(start_zone_handoff_get_mode()));
 }
 
 static StartZoneHandoffState start_zone_handoff_get_state(void)
 {
-    return (StartZoneHandoffState)g_start_zone_handoff_state;
+   return (StartZoneHandoffState)g_start_zone_handoff_state;
 }
 
 static const char* start_zone_handoff_state_name(StartZoneHandoffState state)
 {
-    switch (state) {
-    case START_ZONE_HANDOFF_IDLE:
-        return "IDLE";
-    case START_ZONE_HANDOFF_ARMED_WAIT_NOMAP:
-        return "ARMED_WAIT_NOMAP";
-    case START_ZONE_HANDOFF_TRIGGERING_DEPARTURE:
-        return "TRIGGERING_DEPARTURE";
-    case START_ZONE_HANDOFF_DEPARTING_WAIT_MAP:
-        return "DEPARTING_WAIT_MAP";
-    case START_ZONE_HANDOFF_DEPARTING_LEGACY:
-        return "DEPARTING_LEGACY";
-    case START_ZONE_HANDOFF_WAIT_MAP_AFTER_STOP:
-        return "WAIT_MAP_AFTER_STOP";
-    case START_ZONE_HANDOFF_MAP_READY:
-        return "MAP_READY";
-    default:
-        return "UNKNOWN";
-    }
+   switch (state) {
+   case START_ZONE_HANDOFF_IDLE:
+       return "IDLE";
+   case START_ZONE_HANDOFF_ARMED_WAIT_NOMAP:
+       return "ARMED_WAIT_NOMAP";
+   case START_ZONE_HANDOFF_TRIGGERING_DEPARTURE:
+       return "TRIGGERING_DEPARTURE";
+   case START_ZONE_HANDOFF_DEPARTING_WAIT_MAP:
+       return "DEPARTING_WAIT_MAP";
+   case START_ZONE_HANDOFF_DEPARTING_LEGACY:
+       return "DEPARTING_LEGACY";
+   case START_ZONE_HANDOFF_WAIT_MAP_AFTER_STOP:
+       return "WAIT_MAP_AFTER_STOP";
+   case START_ZONE_HANDOFF_MAP_READY:
+       return "MAP_READY";
+   default:
+       return "UNKNOWN";
+   }
 }
 
 static int start_zone_handoff_can_trigger_departure(StartZoneHandoffState state)
 {
-    return state == START_ZONE_HANDOFF_ARMED_WAIT_NOMAP;
+   return state == START_ZONE_HANDOFF_ARMED_WAIT_NOMAP;
 }
 
 static int start_zone_handoff_is_waiting_valid_map(StartZoneHandoffState state)
 {
-    switch (state) {
-    case START_ZONE_HANDOFF_DEPARTING_WAIT_MAP:
-    case START_ZONE_HANDOFF_DEPARTING_LEGACY:
-    case START_ZONE_HANDOFF_WAIT_MAP_AFTER_STOP:
-    case START_ZONE_HANDOFF_MAP_READY:
-        return 1;
-    default:
-        return 0;
-    }
+   switch (state) {
+   case START_ZONE_HANDOFF_DEPARTING_WAIT_MAP:
+   case START_ZONE_HANDOFF_DEPARTING_LEGACY:
+   case START_ZONE_HANDOFF_WAIT_MAP_AFTER_STOP:
+   case START_ZONE_HANDOFF_MAP_READY:
+       return 1;
+   default:
+       return 0;
+   }
 }
 
 static void start_zone_handoff_set_state(StartZoneHandoffState state,
-                                         const char* reason,
-                                         uint16_t color,
-                                         const char* screen_text)
+                                        const char* reason,
+                                        uint16_t color,
+                                        const char* screen_text)
 {
-    StartZoneHandoffState old_state = start_zone_handoff_get_state();
-    StartZoneHandoffMode mode = start_zone_handoff_get_mode();
-    g_start_zone_handoff_state = (uint8_t)state;
-    if (reason != RT_NULL && reason[0] != '\0') {
-        rt_kprintf("[START-HANDOFF][%s] %s -> %s : %s\n",
-                   start_zone_handoff_mode_name(mode),
-                   start_zone_handoff_state_name(old_state),
-                   start_zone_handoff_state_name(state),
-                   reason);
-    } else if (old_state != state) {
-        rt_kprintf("[START-HANDOFF][%s] %s -> %s\n",
-                   start_zone_handoff_mode_name(mode),
-                   start_zone_handoff_state_name(old_state),
-                   start_zone_handoff_state_name(state));
-    }
+   StartZoneHandoffState old_state = start_zone_handoff_get_state();
+   StartZoneHandoffMode mode = start_zone_handoff_get_mode();
+   g_start_zone_handoff_state = (uint8_t)state;
+   if (reason != RT_NULL && reason[0] != '\0') {
+       rt_kprintf("[START-HANDOFF][%s] %s -> %s : %s\n",
+                  start_zone_handoff_mode_name(mode),
+                  start_zone_handoff_state_name(old_state),
+                  start_zone_handoff_state_name(state),
+                  reason);
+   } else if (old_state != state) {
+       rt_kprintf("[START-HANDOFF][%s] %s -> %s\n",
+                  start_zone_handoff_mode_name(mode),
+                  start_zone_handoff_state_name(old_state),
+                  start_zone_handoff_state_name(state));
+   }
 
-    start_zone_handoff_refresh_mode_display();
-    if (screen_text != RT_NULL && screen_text[0] != '\0') {
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, color, "%s", screen_text);
-    }
+   start_zone_handoff_refresh_mode_display();
+   if (screen_text != RT_NULL && screen_text[0] != '\0') {
+       ipsPhone_show(IPS_X_LEFT, IPS_LINE0, color, "%s", screen_text);
+   }
 }
 
 void start_zone_handoff_prepare_for_restart(void)
 {
-    start_zone_offset_time_ms = 0;
-    start_zone_offset_direction = 0;
-    g_start_zone_recorded_valid = 0;
-    g_start_zone_recorded_heading_valid = 0;
-    g_start_zone_map_ready_pending = 0u;
-    g_start_zone_solver_wait_active = 0u;
-    g_start_zone_solver_wait_generation++;
-    motion_cancel_clear();
-    openmv_set_find_map_mode_startzone();
-    start_zone_handoff_set_state(START_ZONE_HANDOFF_ARMED_WAIT_NOMAP,
-                                 "restart armed, wait stable NOMAP",
-                                 PINK,
-                                 "准备重扫");
+   start_zone_offset_time_ms = 0;
+   start_zone_offset_direction = 0;
+   g_start_zone_recorded_valid = 0;
+   g_start_zone_recorded_heading_valid = 0;
+   g_start_zone_map_ready_pending = 0u;
+   g_start_zone_solver_wait_active = 0u;
+   g_start_zone_solver_wait_generation++;
+   motion_cancel_clear();
+   openmv_set_find_map_mode_startzone();
+   start_zone_handoff_set_state(START_ZONE_HANDOFF_ARMED_WAIT_NOMAP,
+                                "restart armed, wait stable NOMAP",
+                                PINK,
+                                "准备重扫");
 }
 
 static void start_zone_handoff_accept_valid_map_payload(const char* map_payload)
 {
-    uart_putstr(USART_8, (const int8*)"OK:MAP\n");
-    req_map_target = 0;
-    wifi_spi_send_map(map_payload);
-    semantic_update_map_cache(map_payload);
-    semantic_init_pos_from_map(map_payload);
-    start_diag_dump_context("accept_valid_map",
-                            semantic_auto_solve_is_enabled() ? "auto" : "manual",
-                            map_payload,
-                            (int)start_zone_handoff_get_state(),
-                            (int)start_zone_offset_time_ms);
-    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK, "已收到地图");
+   uart_putstr(USART_8, (const int8*)"OK:MAP\n");
+   req_map_target = 0;
+   wifi_spi_send_map(map_payload);
+   semantic_update_map_cache(map_payload);
+   semantic_init_pos_from_map(map_payload);
+   start_diag_dump_context("accept_valid_map",
+                           semantic_auto_solve_is_enabled() ? "auto" : "manual",
+                           map_payload,
+                           (int)start_zone_handoff_get_state(),
+                           (int)start_zone_offset_time_ms);
+   ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK, "已收到地图");
 }
 
 static int start_zone_handoff_conservative_gate_allow(float *body_speed_cmps_out,
-                                                      float *pose_speed_cmps_out)
+                                                     float *pose_speed_cmps_out)
 {
-    const ObserverPose *pose = motion_pose_get();
-    float body_speed_cmps = sqrtf(last_body_vx * last_body_vx +
-                                  last_body_vy * last_body_vy) * 100.0f;
-    float pose_speed_cmps = body_speed_cmps;
+   const ObserverPose *pose = motion_pose_get();
+   float body_speed_cmps = sqrtf(last_body_vx * last_body_vx +
+                                 last_body_vy * last_body_vy) * 100.0f;
+   float pose_speed_cmps = body_speed_cmps;
 
-    if (pose && pose->valid) {
-        pose_speed_cmps = sqrtf(pose->vx_body_cmps * pose->vx_body_cmps +
-                                pose->vy_body_cmps * pose->vy_body_cmps);
-    }
+   if (pose && pose->valid) {
+       pose_speed_cmps = sqrtf(pose->vx_body_cmps * pose->vx_body_cmps +
+                               pose->vy_body_cmps * pose->vy_body_cmps);
+   }
 
-    if (body_speed_cmps_out) {
-        *body_speed_cmps_out = body_speed_cmps;
-    }
-    if (pose_speed_cmps_out) {
-        *pose_speed_cmps_out = pose_speed_cmps;
-    }
+   if (body_speed_cmps_out) {
+       *body_speed_cmps_out = body_speed_cmps;
+   }
+   if (pose_speed_cmps_out) {
+       *pose_speed_cmps_out = pose_speed_cmps;
+   }
 
-    return (body_speed_cmps <= START_ZONE_HANDOFF_CONSERVATIVE_CMD_SPEED_MAX_CMPS &&
-            pose_speed_cmps <= START_ZONE_HANDOFF_CONSERVATIVE_POSE_SPEED_MAX_CMPS) ? 1 : 0;
+   return (body_speed_cmps <= START_ZONE_HANDOFF_CONSERVATIVE_CMD_SPEED_MAX_CMPS &&
+           pose_speed_cmps <= START_ZONE_HANDOFF_CONSERVATIVE_POSE_SPEED_MAX_CMPS) ? 1 : 0;
 }
 
 static void start_zone_handoff_enter_wait_map_after_stop(const char* reason,
-                                                         const char* screen_text,
-                                                         uint8_t restart_map_after_stop)
+                                                        const char* screen_text,
+                                                        uint8_t restart_map_after_stop)
 {
-    g_start_zone_map_ready_pending = 0u;
-    start_zone_handoff_set_state(START_ZONE_HANDOFF_WAIT_MAP_AFTER_STOP,
-                                 reason,
-                                 YELLOW,
-                                 screen_text);
-    if (restart_map_after_stop != 0u) {
-        req_map_target = 0;
-        openmv_send_remap();
-        rt_thread_mdelay(200);
-        openmv_request_map();
-    }
+   g_start_zone_map_ready_pending = 0u;
+   start_zone_handoff_set_state(START_ZONE_HANDOFF_WAIT_MAP_AFTER_STOP,
+                                reason,
+                                YELLOW,
+                                screen_text);
+   if (restart_map_after_stop != 0u) {
+       req_map_target = 0;
+       openmv_send_remap();
+       rt_thread_mdelay(200);
+       openmv_request_map();
+   }
 }
 
 static void start_zone_handoff_fail_and_reset(const char* reason, const char* screen_text)
 {
-    req_map_target = 0;
-    start_zone_offset_time_ms = 0;
-    g_start_zone_recorded_heading_valid = 0;
-    g_start_zone_map_ready_pending = 0u;
-    g_start_zone_solver_wait_active = 0u;
-    g_start_zone_solver_wait_generation++;
-    motion_cancel_clear();
-    openmv_set_find_map_mode_startzone();
-    start_zone_handoff_set_state(START_ZONE_HANDOFF_IDLE, reason, RED, screen_text);
+   req_map_target = 0;
+   start_zone_offset_time_ms = 0;
+   g_start_zone_recorded_heading_valid = 0;
+   g_start_zone_map_ready_pending = 0u;
+   g_start_zone_solver_wait_active = 0u;
+   g_start_zone_solver_wait_generation++;
+   motion_cancel_clear();
+   openmv_set_find_map_mode_startzone();
+   start_zone_handoff_set_state(START_ZONE_HANDOFF_IDLE, reason, RED, screen_text);
 }
 
 static int start_zone_is_fresh_abs_snapshot(const OpenmvAbsCommittedSnapshot *snapshot,
-                                            uint32_t seq_floor,
-                                            uint32_t now_tick_ms,
-                                            uint32_t *age_ms_out)
+                                           uint32_t seq_floor,
+                                           uint32_t now_tick_ms,
+                                           uint32_t *age_ms_out)
 {
-    uint32_t age_ms = 0u;
+   uint32_t age_ms = 0u;
 
-    if (age_ms_out) {
-        *age_ms_out = 0u;
-    }
-    if (snapshot == RT_NULL || !snapshot->valid) {
-        return 0;
-    }
-    if (snapshot->seq == 0u || snapshot->seq <= seq_floor) {
-        return 0;
-    }
-    if (snapshot->abs_row <= 0.0f || snapshot->abs_col <= 0.0f) {
-        return 0;
-    }
-    if (snapshot->conf < VISUAL_GLOBAL_LIVE_MIN_CONFIDENCE) {
-        return 0;
-    }
-    if (now_tick_ms >= snapshot->tick_ms) {
-        age_ms = now_tick_ms - snapshot->tick_ms;
-    }
-    if (age_ms > VISUAL_GLOBAL_LIVE_MAX_AGE_MS) {
-        return 0;
-    }
-    if (age_ms_out) {
-        *age_ms_out = age_ms;
-    }
-    return 1;
+   if (age_ms_out) {
+       *age_ms_out = 0u;
+   }
+   if (snapshot == RT_NULL || !snapshot->valid) {
+       return 0;
+   }
+   if (snapshot->seq == 0u || snapshot->seq <= seq_floor) {
+       return 0;
+   }
+   if (snapshot->abs_row <= 0.0f || snapshot->abs_col <= 0.0f) {
+       return 0;
+   }
+   if (snapshot->conf < VISUAL_GLOBAL_LIVE_MIN_CONFIDENCE) {
+       return 0;
+   }
+   if (now_tick_ms >= snapshot->tick_ms) {
+       age_ms = now_tick_ms - snapshot->tick_ms;
+   }
+   if (age_ms > VISUAL_GLOBAL_LIVE_MAX_AGE_MS) {
+       return 0;
+   }
+   if (age_ms_out) {
+       *age_ms_out = age_ms;
+   }
+   return 1;
 }
 
 static int start_zone_sync_pose_from_abs_snapshot(const OpenmvAbsCommittedSnapshot *snapshot,
-                                                  const char* reason_tag)
+                                                 const char* reason_tag)
 {
-    uint32_t now_tick_ms = rt_tick_get();
-    uint32_t age_ms = 0u;
+   uint32_t now_tick_ms = rt_tick_get();
+   uint32_t age_ms = 0u;
 
-    if (!start_zone_is_fresh_abs_snapshot(snapshot, 0u, now_tick_ms, &age_ms)) {
-        return 0;
-    }
+   if (!start_zone_is_fresh_abs_snapshot(snapshot, 0u, now_tick_ms, &age_ms)) {
+       return 0;
+   }
 
-    set_current_position_from_abs_grid(snapshot->abs_row, snapshot->abs_col);
-    g_start_zone_recorded_abs_row_g0 = snapshot->abs_row;
-    g_start_zone_recorded_abs_col_g0 = snapshot->abs_col;
-    g_start_zone_recorded_valid = 1;
-    rt_kprintf("[START-HANDOFF] pose synced from fresh ABS tag=%s abs=(%.2f,%.2f) car_g0=(%d,%d) seq=%u age=%u conf=%.2f\n"
-               "              start position recorded g0=(%.2f,%.2f)\n",
-               (reason_tag != RT_NULL) ? reason_tag : "-",
-               snapshot->abs_row, snapshot->abs_col,
-               snapshot->car_row, snapshot->car_col,
-               (unsigned int)snapshot->seq,
-               (unsigned int)age_ms, snapshot->conf,
-               g_start_zone_recorded_abs_row_g0, g_start_zone_recorded_abs_col_g0);
-    return 1;
+   set_current_position_from_abs_grid(snapshot->abs_row, snapshot->abs_col);
+   g_start_zone_recorded_abs_row_g0 = snapshot->abs_row;
+   g_start_zone_recorded_abs_col_g0 = snapshot->abs_col;
+   g_start_zone_recorded_valid = 1;
+   rt_kprintf("[START-HANDOFF] pose synced from fresh ABS tag=%s abs=(%.2f,%.2f) car_g0=(%d,%d) seq=%u age=%u conf=%.2f\n"
+              "              start position recorded g0=(%.2f,%.2f)\n",
+              (reason_tag != RT_NULL) ? reason_tag : "-",
+              snapshot->abs_row, snapshot->abs_col,
+              snapshot->car_row, snapshot->car_col,
+              (unsigned int)snapshot->seq,
+              (unsigned int)age_ms, snapshot->conf,
+              g_start_zone_recorded_abs_row_g0, g_start_zone_recorded_abs_col_g0);
+   return 1;
 }
 
 static uint32_t start_zone_capture_abs_seq_floor(void)
 {
-    OpenmvAbsCommittedSnapshot snapshot = {0};
-    uint32_t seq_floor = 0u;
+   OpenmvAbsCommittedSnapshot snapshot = {0};
+   uint32_t seq_floor = 0u;
 
-    if (openmv_abs_committed_snapshot_read(&snapshot) && snapshot.valid) {
-        return snapshot.seq;
-    }
+   if (openmv_abs_committed_snapshot_read(&snapshot) && snapshot.valid) {
+       return snapshot.seq;
+   }
 
-    seq_floor = openmv_abs_update_seq;
-    if ((seq_floor & 0x1u) != 0u) {
-        seq_floor--;
-    }
-    return seq_floor;
+   seq_floor = openmv_abs_update_seq;
+   if ((seq_floor & 0x1u) != 0u) {
+       seq_floor--;
+   }
+   return seq_floor;
 }
 
 static void start_zone_handoff_complete_with_valid_map(void)
 {
-    start_zone_handoff_set_state(START_ZONE_HANDOFF_MAP_READY,
-                                 "valid map accepted, handoff to normal entry",
-                                 GREEN,
-                                 "已拿图 切首点");
-    g_start_zone_map_ready_pending = 0u;
-    motion_cancel_clear();
-    start_zone_offset_time_ms = 0;
-    start_diag_dump_context("handoff_complete_before_branch",
-                            semantic_auto_solve_is_enabled() ? "auto" : "manual",
-                            RT_NULL,
-                            (int)start_zone_handoff_get_state(),
-                            (int)start_zone_offset_time_ms);
+   start_zone_handoff_set_state(START_ZONE_HANDOFF_MAP_READY,
+                                "valid map accepted, handoff to normal entry",
+                                GREEN,
+                                "已拿图 切首点");
+   g_start_zone_map_ready_pending = 0u;
+   motion_cancel_clear();
+   start_zone_offset_time_ms = 0;
+   start_diag_dump_context("handoff_complete_before_branch",
+                           semantic_auto_solve_is_enabled() ? "auto" : "manual",
+                           RT_NULL,
+                           (int)start_zone_handoff_get_state(),
+                           (int)start_zone_offset_time_ms);
 
-    if (!semantic_auto_solve_is_enabled()) {
-        rt_kprintf("[MANUAL] Valid map ready. Waiting KEY4 for Phase0 start.\n");
-        semantic_manual_on_map_ready();
-    } else {
-        rt_thread_t tid = RT_NULL;
+   if (!semantic_auto_solve_is_enabled()) {
+       rt_kprintf("[MANUAL] Valid map ready. Waiting KEY4 for Phase0 start.\n");
+       semantic_manual_on_map_ready();
+   } else {
+       rt_thread_t tid = RT_NULL;
 
-        g_start_zone_solver_wait_seq_floor = start_zone_capture_abs_seq_floor();
-        g_start_zone_solver_wait_generation++;
-        g_start_zone_solver_wait_active = 1u;
-        rt_kprintf("[NOMAP] Valid map ready. Waiting fresh ABS after handoff before solver. seq_floor=%u\n",
-                   (unsigned int)g_start_zone_solver_wait_seq_floor);
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, GREEN, "已拿图 等新ABS");
-        start_diag_dump_context("handoff_wait_fresh_abs_armed",
-                                "auto",
-                                RT_NULL,
-                                (int)start_zone_handoff_get_state(),
-                                (int)start_zone_offset_time_ms);
-        tid = rt_thread_create("handoff_abs",
-                               start_zone_wait_fresh_abs_and_solve_thread_entry,
-                               (void*)(uintptr_t)g_start_zone_solver_wait_generation,
-                               2048,
-                               16,
-                               10);
-        if (tid != RT_NULL) {
-            rt_thread_startup(tid);
-        } else {
-            g_start_zone_solver_wait_active = 0u;
-            g_start_zone_solver_wait_generation++;
-            rt_kprintf("[START-HANDOFF] Failed to create fresh-ABS wait thread. Reset handoff for safe retry.\n");
-            start_diag_dump_context("handoff_wait_fresh_abs_thread_fail",
-                                    "auto",
-                                    RT_NULL,
-                                    (int)start_zone_handoff_get_state(),
-                                    (int)start_zone_offset_time_ms);
-            start_zone_handoff_fail_and_reset("fresh ABS wait thread create failed", "拿图后 等ABS线程失败");
-        }
-    }
+       g_start_zone_solver_wait_seq_floor = start_zone_capture_abs_seq_floor();
+       g_start_zone_solver_wait_generation++;
+       g_start_zone_solver_wait_active = 1u;
+       rt_kprintf("[NOMAP] Valid map ready. Waiting fresh ABS after handoff before solver. seq_floor=%u\n",
+                  (unsigned int)g_start_zone_solver_wait_seq_floor);
+       ipsPhone_show(IPS_X_LEFT, IPS_LINE0, GREEN, "已拿图 等新ABS");
+       start_diag_dump_context("handoff_wait_fresh_abs_armed",
+                               "auto",
+                               RT_NULL,
+                               (int)start_zone_handoff_get_state(),
+                               (int)start_zone_offset_time_ms);
+       tid = rt_thread_create("handoff_abs",
+                              start_zone_wait_fresh_abs_and_solve_thread_entry,
+                              (void*)(uintptr_t)g_start_zone_solver_wait_generation,
+                              2048,
+                              16,
+                              10);
+       if (tid != RT_NULL) {
+           rt_thread_startup(tid);
+       } else {
+           g_start_zone_solver_wait_active = 0u;
+           g_start_zone_solver_wait_generation++;
+           rt_kprintf("[START-HANDOFF] Failed to create fresh-ABS wait thread. Reset handoff for safe retry.\n");
+           start_diag_dump_context("handoff_wait_fresh_abs_thread_fail",
+                                   "auto",
+                                   RT_NULL,
+                                   (int)start_zone_handoff_get_state(),
+                                   (int)start_zone_offset_time_ms);
+           start_zone_handoff_fail_and_reset("fresh ABS wait thread create failed", "拿图后 等ABS线程失败");
+       }
+   }
 }
 
 static int start_zone_sync_pose_from_live_abs(const char* reason_tag)
 {
-    OpenmvAbsCommittedSnapshot snapshot = {0};
-    if (!openmv_abs_committed_snapshot_read(&snapshot) || !snapshot.valid) {
-        return 0;
-    }
-    return start_zone_sync_pose_from_abs_snapshot(&snapshot, reason_tag);
+   OpenmvAbsCommittedSnapshot snapshot = {0};
+   if (!openmv_abs_committed_snapshot_read(&snapshot) || !snapshot.valid) {
+       return 0;
+   }
+   return start_zone_sync_pose_from_abs_snapshot(&snapshot, reason_tag);
 }
 
 static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter)
 {
-    const uint32_t wait_generation = (uint32_t)(uintptr_t)parameter;
-    const uint32_t seq_floor = g_start_zone_solver_wait_seq_floor;
-    uint32_t last_log_tick_ms = 0u;
+   const uint32_t wait_generation = (uint32_t)(uintptr_t)parameter;
+   const uint32_t seq_floor = g_start_zone_solver_wait_seq_floor;
+   uint32_t last_log_tick_ms = 0u;
 
-    while (1) {
-        OpenmvAbsCommittedSnapshot snapshot = {0};
-        uint32_t now_tick_ms = rt_tick_get();
-        uint32_t age_ms = 0u;
+   while (1) {
+       OpenmvAbsCommittedSnapshot snapshot = {0};
+       uint32_t now_tick_ms = rt_tick_get();
+       uint32_t age_ms = 0u;
 
-        if (g_start_zone_solver_wait_generation != wait_generation) {
-            rt_kprintf("[START-HANDOFF] fresh-ABS wait cancelled by newer handoff generation.\n");
-            break;
-        }
-        if (!semantic_auto_solve_is_enabled()) {
-            rt_kprintf("[START-HANDOFF] fresh-ABS wait aborted because auto mode is off.\n");
-            break;
-        }
-        if (start_zone_handoff_get_state() != START_ZONE_HANDOFF_MAP_READY) {
-            rt_kprintf("[START-HANDOFF] fresh-ABS wait aborted because handoff state=%s.\n",
-                       start_zone_handoff_state_name(start_zone_handoff_get_state()));
-            break;
-        }
+       if (g_start_zone_solver_wait_generation != wait_generation) {
+           rt_kprintf("[START-HANDOFF] fresh-ABS wait cancelled by newer handoff generation.\n");
+           break;
+       }
+       if (!semantic_auto_solve_is_enabled()) {
+           rt_kprintf("[START-HANDOFF] fresh-ABS wait aborted because auto mode is off.\n");
+           break;
+       }
+       if (start_zone_handoff_get_state() != START_ZONE_HANDOFF_MAP_READY) {
+           rt_kprintf("[START-HANDOFF] fresh-ABS wait aborted because handoff state=%s.\n",
+                      start_zone_handoff_state_name(start_zone_handoff_get_state()));
+           break;
+       }
 
-        if (openmv_abs_committed_snapshot_read(&snapshot) &&
-            start_zone_is_fresh_abs_snapshot(&snapshot, seq_floor, now_tick_ms, &age_ms)) {
-            rt_kprintf("[START-HANDOFF] fresh ABS accepted before solver seq=%u floor=%u age=%u conf=%.2f car_g0=(%d,%d)\n",
-                       (unsigned int)snapshot.seq,
-                       (unsigned int)seq_floor,
-                       (unsigned int)age_ms,
-                       snapshot.conf,
-                       snapshot.car_row,
-                       snapshot.car_col);
-            start_zone_sync_pose_from_abs_snapshot(&snapshot, "valid_map_before_solver");
-            current_angle_start_flag = 0;
-            SysAnglePID_flag = 0;
-            rt_thread_delay(100);
-            ekf_start_angle_integration(current_angle * 0.0174532925f); // DEGREE_TO_RAD
-            current_angle_start_flag = 1;
-            SysAnglePID_flag = 1;
-            start_diag_dump_context("handoff_complete_before_solve_now",
-                                    "auto",
-                                    RT_NULL,
-                                    (int)start_zone_handoff_get_state(),
-                                    (int)start_zone_offset_time_ms);
-            solve_now();
-            break;
-        }
+       if (openmv_abs_committed_snapshot_read(&snapshot) &&
+           start_zone_is_fresh_abs_snapshot(&snapshot, seq_floor, now_tick_ms, &age_ms)) {
+           rt_kprintf("[START-HANDOFF] fresh ABS accepted before solver seq=%u floor=%u age=%u conf=%.2f car_g0=(%d,%d)\n",
+                      (unsigned int)snapshot.seq,
+                      (unsigned int)seq_floor,
+                      (unsigned int)age_ms,
+                      snapshot.conf,
+                      snapshot.car_row,
+                      snapshot.car_col);
+           start_zone_sync_pose_from_abs_snapshot(&snapshot, "valid_map_before_solver");
+           current_angle_start_flag = 0;
+           SysAnglePID_flag = 0;
+           rt_thread_delay(100);
+           ekf_start_angle_integration(current_angle * 0.0174532925f); // DEGREE_TO_RAD
+           current_angle_start_flag = 1;
+           SysAnglePID_flag = 1;
+           start_diag_dump_context("handoff_complete_before_solve_now",
+                                   "auto",
+                                   RT_NULL,
+                                   (int)start_zone_handoff_get_state(),
+                                   (int)start_zone_offset_time_ms);
+           solve_now();
+           break;
+       }
 
-        if (last_log_tick_ms == 0u ||
-            (now_tick_ms >= last_log_tick_ms &&
-             (now_tick_ms - last_log_tick_ms) >= START_ZONE_WAIT_FRESH_ABS_LOG_INTERVAL_MS)) {
-            uint32_t rx_seq = openmv_abs_update_seq;
-            if ((rx_seq & 0x1u) != 0u) {
-                rx_seq--;
-            }
-            rt_kprintf("[START-HANDOFF] waiting fresh ABS before solver seq_floor=%u rx_seq=%u state=%s\n",
-                       (unsigned int)seq_floor,
-                       (unsigned int)rx_seq,
-                       start_zone_handoff_state_name(start_zone_handoff_get_state()));
-            last_log_tick_ms = now_tick_ms;
-        }
+       if (last_log_tick_ms == 0u ||
+           (now_tick_ms >= last_log_tick_ms &&
+            (now_tick_ms - last_log_tick_ms) >= START_ZONE_WAIT_FRESH_ABS_LOG_INTERVAL_MS)) {
+           uint32_t rx_seq = openmv_abs_update_seq;
+           if ((rx_seq & 0x1u) != 0u) {
+               rx_seq--;
+           }
+           rt_kprintf("[START-HANDOFF] waiting fresh ABS before solver seq_floor=%u rx_seq=%u state=%s\n",
+                      (unsigned int)seq_floor,
+                      (unsigned int)rx_seq,
+                      start_zone_handoff_state_name(start_zone_handoff_get_state()));
+           last_log_tick_ms = now_tick_ms;
+       }
 
-        rt_thread_mdelay(START_ZONE_WAIT_FRESH_ABS_POLL_MS);
-    }
+       rt_thread_mdelay(START_ZONE_WAIT_FRESH_ABS_POLL_MS);
+   }
 
-    if (g_start_zone_solver_wait_generation == wait_generation) {
-        g_start_zone_solver_wait_active = 0u;
-    }
+   if (g_start_zone_solver_wait_generation == wait_generation) {
+       g_start_zone_solver_wait_active = 0u;
+   }
 }
 
 static int return_recheck_is_active(void)
 {
-    return return_recheck_get_state() == RETURN_RECHECK_WAIT_RESULT;
+   return return_recheck_get_state() == RETURN_RECHECK_WAIT_RESULT;
 }
 
 // 自动离开发车区（无地图状态）的独立线程
 static void leave_start_zone_thread_entry(void* parameter) {
-    StartZoneHandoffMode handoff_mode = start_zone_handoff_get_mode();
-    rt_kprintf("[NOMAP] Starting automatic departure from start zone (handoff_mode=%s)...\r\n",
-               start_zone_handoff_mode_name(handoff_mode));
-    
-    // 延时等待小车放置稳定
-    rt_thread_mdelay(1000);
-    if (!start_zone_sync_pose_from_live_abs("leave_start_before_depart")) {
-        rt_kprintf("[NOMAP] No fresh ABS before departure, fallback to existing current_position.\r\n");
-    }
-    g_start_zone_recorded_heading_deg = current_angle;
-    g_start_zone_recorded_heading_valid = 1;
-    rt_kprintf("[START-ZONE] Recorded physical heading before departure: %d deg\r\n",
-               (int)g_start_zone_recorded_heading_deg);
-    
-    // 第一次发车用 45cm，第二次发车用 25cm（更短距离快速移出）
-    float distance_cm = (g_auto_run_count == 0) ? START_ZONE_DISTANCE_CM_FIRST : START_ZONE_DISTANCE_CM_SECOND;
-    float distance_abs = fabsf(distance_cm);
+   StartZoneHandoffMode handoff_mode = start_zone_handoff_get_mode();
+   rt_kprintf("[NOMAP] Starting automatic departure from start zone (handoff_mode=%s)...\r\n",
+              start_zone_handoff_mode_name(handoff_mode));
+   
+   // 延时等待小车放置稳定
+   rt_thread_mdelay(1000);
+   if (!start_zone_sync_pose_from_live_abs("leave_start_before_depart")) {
+       rt_kprintf("[NOMAP] No fresh ABS before departure, fallback to existing current_position.\r\n");
+   }
+   g_start_zone_recorded_heading_deg = current_angle;
+   g_start_zone_recorded_heading_valid = 1;
+   rt_kprintf("[START-ZONE] Recorded physical heading before departure: %d deg\r\n",
+              (int)g_start_zone_recorded_heading_deg);
+   
+   // 第一次发车用 45cm，第二次发车用 25cm（更短距离快速移出）
+   float distance_cm = (g_auto_run_count == 0) ? START_ZONE_DISTANCE_CM_FIRST : START_ZONE_DISTANCE_CM_SECOND;
+   float distance_abs = fabsf(distance_cm);
 
-    // 【修改】：基于"全局坐标系"进行横移。
-    // 在本车的坐标系定义中：全局 Y 轴为前进方向，X 轴为横向。
-    // 因此向左发车（相对于场地的左侧）就是改变全局 X 轴坐标。
-    // 假设：向左对应 X 坐标负方向，向右对应 X 坐标正方向（具体正负取决于你的场地定义，这里依常理左负右正处理）。
+   // 【修改】：基于"全局坐标系"进行横移。
+   // 在本车的坐标系定义中：全局 Y 轴为前进方向，X 轴为横向。
+   // 因此向左发车（相对于场地的左侧）就是改变全局 X 轴坐标。
+   // 假设：向左对应 X 坐标负方向，向右对应 X 坐标正方向（具体正负取决于你的场地定义，这里依常理左负右正处理）。
 
-    float d_X_global = 0.0f;
-    float d_Y_global = 0.0f;
+   float d_X_global = 0.0f;
+   float d_Y_global = 0.0f;
 
-    // 第一次发车：用 SWITCH3 决定方向；第二次及以后：根据返航时选中的发车区反向移出
-    int move_left = 0;
-    if (g_auto_run_count == 0) {
-        move_left = (gpio_get(SWITCH3) == 1);
-    } else {
-        // g_last_return_zone_is_right: 1=右侧发车区→向左移出, 0=左侧发车区→向右移出
-        move_left = g_last_return_zone_is_right;
-    }
+   // 第一次发车：用 SWITCH3 决定方向；第二次及以后：根据返航时选中的发车区反向移出
+   int move_left = 0;
+   if (g_auto_run_count == 0) {
+       move_left = (gpio_get(SWITCH3) == 1);
+   } else {
+       // g_last_return_zone_is_right: 1=右侧发车区→向左移出, 0=左侧发车区→向右移出
+       move_left = g_last_return_zone_is_right;
+   }
 
-    if (move_left) {
-        rt_kprintf("[NOMAP] %s, moving LEFT globally...\r\n",
-                   (g_auto_run_count == 0) ? "SWITCH3 is HIGH (Zone 1 on Right)" : "car in RIGHT zone, move LEFT");
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "%s:向左平移",
-                      (g_auto_run_count == 0) ? "发车区1(右侧)" : "二次发车(右区)");
-        d_X_global = -distance_abs; // 全局向左横移 (X负方向)
-        start_zone_offset_direction = 1; // 记录向左移出
-    } else {
-        rt_kprintf("[NOMAP] %s, moving RIGHT globally...\r\n",
-                   (g_auto_run_count == 0) ? "SWITCH3 is LOW (Zone 2 on Left)" : "car in LEFT zone, move RIGHT");
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "%s:向右平移",
-                      (g_auto_run_count == 0) ? "发车区2(左侧)" : "二次发车(左区)");
-        d_X_global = distance_abs; // 全局向右横移 (X正方向)
-        start_zone_offset_direction = 2; // 记录向右移出
-    }
-    
-    // 直接在全局坐标系上叠加增量，不考虑车身当前朝向，确保在场地中的绝对位移是正确的
-    float target_x = current_position.x + d_X_global;
-    float target_y = current_position.y + d_Y_global;
-    MoveResult move_result = MOVE_RESULT_ABORTED;
+   if (move_left) {
+       rt_kprintf("[NOMAP] %s, moving LEFT globally...\r\n",
+                  (g_auto_run_count == 0) ? "SWITCH3 is HIGH (Zone 1 on Right)" : "car in RIGHT zone, move LEFT");
+       ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "%s:向左平移",
+                     (g_auto_run_count == 0) ? "发车区1(右侧)" : "二次发车(右区)");
+       d_X_global = -distance_abs; // 全局向左横移 (X负方向)
+       start_zone_offset_direction = 1; // 记录向左移出
+   } else {
+       rt_kprintf("[NOMAP] %s, moving RIGHT globally...\r\n",
+                  (g_auto_run_count == 0) ? "SWITCH3 is LOW (Zone 2 on Left)" : "car in LEFT zone, move RIGHT");
+       ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "%s:向右平移",
+                     (g_auto_run_count == 0) ? "发车区2(左侧)" : "二次发车(左区)");
+       d_X_global = distance_abs; // 全局向右横移 (X正方向)
+       start_zone_offset_direction = 2; // 记录向右移出
+   }
+   
+   // 直接在全局坐标系上叠加增量，不考虑车身当前朝向，确保在场地中的绝对位移是正确的
+   float target_x = current_position.x + d_X_global;
+   float target_y = current_position.y + d_Y_global;
+   MoveResult move_result = MOVE_RESULT_ABORTED;
 
-    start_zone_offset_time_ms = 1;
-    g_start_zone_map_ready_pending = 0u;
-    motion_cancel_clear();
-    if (semantic_manual_is_enabled()) {
-        semantic_manual_on_wait_map();
-    }
-    if (handoff_mode == START_ZONE_HANDOFF_MODE_OFF) {
-        start_zone_handoff_set_state(START_ZONE_HANDOFF_DEPARTING_LEGACY,
-                                     "handoff mode off, finish departure before requesting map",
-                                     YELLOW,
-                                     "发车中 旧逻辑");
-    } else {
-        const char* depart_reason =
-            (handoff_mode == START_ZONE_HANDOFF_MODE_CONSERVATIVE) ?
-            "conservative mode: request map during departure with motion gate" :
-            "handoff mode on: departure moving and map request run in parallel";
-        start_zone_handoff_set_state(START_ZONE_HANDOFF_DEPARTING_WAIT_MAP,
-                                     depart_reason,
-                                     YELLOW,
-                                     "发车中 等有效图");
-        openmv_set_find_map_mode_normal();
-        openmv_send_remap();
-        rt_thread_mdelay(200);
-        openmv_request_map();
-    }
-    move_result = move_to_position_continuous(target_x, target_y);
-    move_stop(); // 确保停止
+   start_zone_offset_time_ms = 1;
+   g_start_zone_map_ready_pending = 0u;
+   motion_cancel_clear();
+   if (semantic_manual_is_enabled()) {
+       semantic_manual_on_wait_map();
+   }
+   if (handoff_mode == START_ZONE_HANDOFF_MODE_OFF) {
+       start_zone_handoff_set_state(START_ZONE_HANDOFF_DEPARTING_LEGACY,
+                                    "handoff mode off, finish departure before requesting map",
+                                    YELLOW,
+                                    "发车中 旧逻辑");
+   } else {
+       const char* depart_reason =
+           (handoff_mode == START_ZONE_HANDOFF_MODE_CONSERVATIVE) ?
+           "conservative mode: request map during departure with motion gate" :
+           "handoff mode on: departure moving and map request run in parallel";
+       start_zone_handoff_set_state(START_ZONE_HANDOFF_DEPARTING_WAIT_MAP,
+                                    depart_reason,
+                                    YELLOW,
+                                    "发车中 等有效图");
+       openmv_set_find_map_mode_normal();
+       openmv_send_remap();
+       rt_thread_mdelay(200);
+       openmv_request_map();
+   }
+   move_result = move_to_position_continuous(target_x, target_y);
+   move_stop(); // 确保停止
 
-    if (g_start_zone_map_ready_pending != 0u) {
-        rt_kprintf("[NOMAP] Valid map became ready during departure. Finish handoff now.\r\n");
-        start_zone_handoff_complete_with_valid_map();
-        return;
-    }
+   if (g_start_zone_map_ready_pending != 0u) {
+       rt_kprintf("[NOMAP] Valid map became ready during departure. Finish handoff now.\r\n");
+       start_zone_handoff_complete_with_valid_map();
+       return;
+   }
 
-    if (move_result != MOVE_RESULT_REACHED) {
-        int target_x_scaled = (int)(fabsf(target_x) * 100.0f + 0.5f);
-        int target_y_scaled = (int)(fabsf(target_y) * 100.0f + 0.5f);
-        rt_kprintf("[NOMAP] Departure failed: %s target=(%s%d.%02d, %s%d.%02d)\r\n",
-                   move_result_name(move_result),
-                   (target_x < 0.0f) ? "-" : "",
-                   target_x_scaled / 100,
-                   target_x_scaled % 100,
-                   (target_y < 0.0f) ? "-" : "",
-                   target_y_scaled / 100,
-                   target_y_scaled % 100);
-        start_zone_handoff_fail_and_reset("departure move failed", "发车失败 等待重试");
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, RED, "发车失败:%s", move_result_name(move_result));
-        if (semantic_manual_is_enabled()) {
-            rt_kprintf("[MANUAL] Leave-start-zone failed. Keep current state for operator retry.\r\n");
-        }
-        return;
-    }
+   if (move_result != MOVE_RESULT_REACHED) {
+       int target_x_scaled = (int)(fabsf(target_x) * 100.0f + 0.5f);
+       int target_y_scaled = (int)(fabsf(target_y) * 100.0f + 0.5f);
+       rt_kprintf("[NOMAP] Departure failed: %s target=(%s%d.%02d, %s%d.%02d)\r\n",
+                  move_result_name(move_result),
+                  (target_x < 0.0f) ? "-" : "",
+                  target_x_scaled / 100,
+                  target_x_scaled % 100,
+                  (target_y < 0.0f) ? "-" : "",
+                  target_y_scaled / 100,
+                  target_y_scaled % 100);
+       start_zone_handoff_fail_and_reset("departure move failed", "发车失败 等待重试");
+       ipsPhone_show(IPS_X_LEFT, IPS_LINE0, RED, "发车失败:%s", move_result_name(move_result));
+       if (semantic_manual_is_enabled()) {
+           rt_kprintf("[MANUAL] Leave-start-zone failed. Keep current state for operator retry.\r\n");
+       }
+       return;
+   }
 
-    if (handoff_mode == START_ZONE_HANDOFF_MODE_OFF) {
-        rt_kprintf("[NOMAP] Handoff mode OFF: departure complete, request map after stop.\r\n");
-        openmv_set_find_map_mode_normal();
-        start_zone_handoff_enter_wait_map_after_stop("handoff mode off, request map after full departure stop",
-                                                     "停稳后 等有效图",
-                                                     1u);
-        return;
-    }
+   if (handoff_mode == START_ZONE_HANDOFF_MODE_OFF) {
+       rt_kprintf("[NOMAP] Handoff mode OFF: departure complete, request map after stop.\r\n");
+       openmv_set_find_map_mode_normal();
+       start_zone_handoff_enter_wait_map_after_stop("handoff mode off, request map after full departure stop",
+                                                    "停稳后 等有效图",
+                                                    1u);
+       return;
+   }
 
-    if (start_zone_handoff_get_state() == START_ZONE_HANDOFF_DEPARTING_LEGACY) {
-        rt_kprintf("[NOMAP] Conservative gate rejected departure map. Reacquire map after stop.\r\n");
-        start_zone_handoff_enter_wait_map_after_stop("conservative fallback to legacy flow, reacquire map after stop",
-                                                     "保守回退 停稳拿图",
-                                                     1u);
-        return;
-    }
+   if (start_zone_handoff_get_state() == START_ZONE_HANDOFF_DEPARTING_LEGACY) {
+       rt_kprintf("[NOMAP] Conservative gate rejected departure map. Reacquire map after stop.\r\n");
+       start_zone_handoff_enter_wait_map_after_stop("conservative fallback to legacy flow, reacquire map after stop",
+                                                    "保守回退 停稳拿图",
+                                                    1u);
+       return;
+   }
 
-    rt_kprintf("[NOMAP] Departure reached max distance. Waiting valid map without blind moving.\r\n");
-    start_zone_handoff_enter_wait_map_after_stop("max departure distance reached, keep waiting valid map",
-                                                 "到上限 等有效图",
-                                                 0u);
+   rt_kprintf("[NOMAP] Departure reached max distance. Waiting valid map without blind moving.\r\n");
+   start_zone_handoff_enter_wait_map_after_stop("max departure distance reached, keep waiting valid map",
+                                                "到上限 等有效图",
+                                                0u);
 }
 
 void trigger_leave_start_zone(void) {
-    rt_thread_t existing_tid = rt_thread_find("leave_start");
-    if (existing_tid != RT_NULL) {
-        rt_kprintf("Warning: Old leave_start thread found, deleting...\n");
-        rt_thread_delete(existing_tid);
-        rt_thread_mdelay(50);
-    }
+   rt_thread_t existing_tid = rt_thread_find("leave_start");
+   if (existing_tid != RT_NULL) {
+       rt_kprintf("Warning: Old leave_start thread found, deleting...\n");
+       rt_thread_delete(existing_tid);
+       rt_thread_mdelay(50);
+   }
 
-    start_zone_handoff_set_state(START_ZONE_HANDOFF_TRIGGERING_DEPARTURE,
-                                 "stable NOMAP confirmed, launching leave-start thread",
-                                 PINK,
-                                 "无地图 准备发车");
-    openmv_set_find_map_mode_startzone();
+   start_zone_handoff_set_state(START_ZONE_HANDOFF_TRIGGERING_DEPARTURE,
+                                "stable NOMAP confirmed, launching leave-start thread",
+                                PINK,
+                                "无地图 准备发车");
+   openmv_set_find_map_mode_startzone();
 
-    rt_thread_t tid = rt_thread_create("leave_start", leave_start_zone_thread_entry, RT_NULL, 2048, 17, 10);
-    if (tid != RT_NULL) {
-        rt_thread_startup(tid);
-    } else {
-        rt_kprintf("Error: Failed to create leave_start thread!\n");
-        start_zone_handoff_set_state(START_ZONE_HANDOFF_ARMED_WAIT_NOMAP,
-                                     "leave-start thread create failed, re-arm NOMAP trigger",
-                                     RED,
-                                     "发车线程失败");
-    }
+   rt_thread_t tid = rt_thread_create("leave_start", leave_start_zone_thread_entry, RT_NULL, 2048, 17, 10);
+   if (tid != RT_NULL) {
+       rt_thread_startup(tid);
+   } else {
+       rt_kprintf("Error: Failed to create leave_start thread!\n");
+       start_zone_handoff_set_state(START_ZONE_HANDOFF_ARMED_WAIT_NOMAP,
+                                    "leave-start thread create failed, re-arm NOMAP trigger",
+                                    RED,
+                                    "发车线程失败");
+   }
 }
 
 static void openmv_map_thread_entry(void* parameter) {
-    char local_buf[256];
-    char uart4_line[UART4_RX_BUF_SIZE];
-    uint32_t last_uart4_drop_report = 0;
-    while (1) {
-        // 从软件环形缓冲区读取数据并解析
-        while (uart8_rx_read_index != uart8_rx_index) {
-            uint8 b = uart8_rx_buf[uart8_rx_read_index];
-            uart8_rx_read_index++;
-            if (uart8_rx_read_index >= UART8_RX_BUF_SIZE) {
-                uart8_rx_read_index = 0;
-            }
-            openmv_feed_byte(b);
-        }
+   char local_buf[256];
+   char uart4_line[UART4_RX_BUF_SIZE];
+   char uart5_line[UART5_RX_BUF_SIZE];
+   uint32_t last_uart4_drop_report = 0;
+   uint32_t last_uart5_drop_report = 0;
+   while (1) {
+       // 从软件环形缓冲区读取数据并解析
+       while (uart8_rx_read_index != uart8_rx_index) {
+           uint8 b = uart8_rx_buf[uart8_rx_read_index];
+           uart8_rx_read_index++;
+           if (uart8_rx_read_index >= UART8_RX_BUF_SIZE) {
+               uart8_rx_read_index = 0;
+           }
+           openmv_feed_byte(b);
+       }
 
-        while (uart4_pop_line(uart4_line, sizeof(uart4_line))) {
-            openmv_handle_uart4_line(uart4_line);
-        }
+       // UART5 物体识别通道
+       while (uart5_pop_line(uart5_line, sizeof(uart5_line))) {
+           openmv_handle_uart5_line(uart5_line);
+       }
 
-        if (uart4_msg_queue_drop_count != last_uart4_drop_report) {
-            rt_kprintf("[UART4] line queue drop_count=%u\r\n",
-                       (unsigned int)uart4_msg_queue_drop_count);
-            last_uart4_drop_report = uart4_msg_queue_drop_count;
-        }
+       if (uart5_msg_queue_drop_count != last_uart5_drop_report) {
+           rt_kprintf("[UART5] line queue drop_count=%u\r\n",
+                      (unsigned int)uart5_msg_queue_drop_count);
+           last_uart5_drop_report = uart5_msg_queue_drop_count;
+       }
 
-        // --- 周期性发送模型切换事务直到确认 ---
-        if (switch_model_desired != OPENMV_MODEL_UNKNOWN && !switch_model_confirmed) {
-            char switch_cmd[48];
-            uint32_t current_time = rt_tick_get();
-            if (switch_model_last_tx_seq != switch_model_request_seq ||
-                switch_model_last_tx_model != switch_model_desired ||
-                current_time - last_switch_send_time > 300) {
-                openmv_format_switch_cmd(switch_cmd, sizeof(switch_cmd),
-                                         switch_model_desired,
-                                         switch_model_request_seq);
-                uart4_send_cmd(switch_cmd);
-                switch_model_last_tx_model = switch_model_desired;
-                switch_model_last_tx_seq = switch_model_request_seq;
-                last_switch_send_time = current_time;
-            }
-        }
+       // UART4 数字识别通道
+       while (uart4_pop_line(uart4_line, sizeof(uart4_line))) {
+           openmv_handle_uart4_line(uart4_line);
+       }
 
-        // --- 周期性请求识别结果直到获取成功 ---
-        if (req_id_target != 0 && switch_model_confirmed) {
-            char req_cmd[48];
-            uint32_t current_time = rt_tick_get();
-            if (current_time - last_req_send_time > 180) {
-                openmv_format_req_cmd(req_cmd, sizeof(req_cmd),
-                                      req_id_pending_seq,
-                                      req_id_pending_model_seq);
-                uart4_send_cmd(req_cmd);
-                last_req_send_time = current_time;
-            }
-        }
+       if (uart4_msg_queue_drop_count != last_uart4_drop_report) {
+           rt_kprintf("[UART4] line queue drop_count=%u\r\n",
+                      (unsigned int)uart4_msg_queue_drop_count);
+           last_uart4_drop_report = uart4_msg_queue_drop_count;
+       }
 
-        // --- 周期性请求地图结果直到获取成功 ---
-        if (req_map_target != 0) {
-            uint32_t current_time = rt_tick_get();
-            // 每隔 100ms 尝试请求一次，直到 OpenART 发回稳定真实地图并完成 OK:MAP 握手
-            if (current_time - last_req_map_send_time > 100) {
-                uart_putstr(USART_8, (const int8*)"REQ:MAP\n");
-                // rt_kprintf("[UART8] (Retry) -> REQ:MAP\n");
-                last_req_map_send_time = current_time;
-            }
-        }
-        // ------------------------------------
+       // --- 周期性请求物体识别结果直到获取成功（UART5） ---
+       if (object_req_id_target != 0) {
+           char req_cmd[48];
+           uint32_t current_time = rt_tick_get();
+           if (current_time - object_last_req_send_time > 180) {
+               openmv_format_req_cmd(req_cmd, sizeof(req_cmd),
+                                     object_req_id_pending_seq);
+               uart5_send_cmd(req_cmd);
+               object_last_req_send_time = current_time;
+           }
+       }
 
-        if (openmv_map_ready) {
-            rt_enter_critical();
-            strncpy(local_buf, openmv_map_buf, sizeof(local_buf) - 1);
-            local_buf[sizeof(local_buf) - 1] = '\0';
-            openmv_map_ready = false;
-            openmv_map_busy = false;
-            rt_exit_critical();
-            
-            // 打印接收到的信息及关键标志位，方便调试"准备重扫"后不发车的问题
-            extern volatile int start_zone_offset_time_ms;
-            
-            // 使用 rt_kprintf 打印到 RT-Thread 终端
-            rt_kprintf("[UART8 MAP] received: %s, req_map=%d, start_zone=%d, last_valid=%d, handoff=%s\n", 
-                       local_buf[0]=='N' ? local_buf : "MAP_DATA", 
-                       req_map_target, start_zone_offset_time_ms, openmv_last_valid,
-                       start_zone_handoff_state_name(start_zone_handoff_get_state()));
-                       
-            // 同时在屏幕的空闲行显示这些关键标志位
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE17, WHITE, "R:%d S:%d V:%d H:%d",
-                          req_map_target, start_zone_offset_time_ms, openmv_last_valid,
-                          (int)start_zone_handoff_get_state());
+       // --- 周期性请求数字识别结果直到获取成功（UART4） ---
+       if (digit_req_id_target != 0) {
+           char req_cmd[48];
+           uint32_t current_time = rt_tick_get();
+           if (current_time - digit_last_req_send_time > 180) {
+               openmv_format_req_cmd(req_cmd, sizeof(req_cmd),
+                                     digit_req_id_pending_seq);
+               uart4_send_cmd(req_cmd);
+               digit_last_req_send_time = current_time;
+           }
+       }
 
-            if (openmv_last_valid && strcmp(local_buf, openmv_last_map) == 0) {
-                if (return_recheck_is_active()) {
-                    if (strcmp(local_buf, "NOMAP") == 0) {
-                        uart_putstr(USART_8, (const int8*)"ACK:NOMAP\n");
-                        req_map_target = 0;
-                        return_recheck_set_state(RETURN_RECHECK_GOT_NOMAP,
-                                                 "stable NOMAP confirmed during return recheck");
-                    } else if (strcmp(local_buf, "NONE") == 0) {
-                        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "返航复检 等稳定结果");
-                    } else {
-                        uart_putstr(USART_8, (const int8*)"ACK\n");
-                        req_map_target = 0;
-                        return_recheck_set_state(RETURN_RECHECK_GOT_VALID_MAP,
-                                                 "stable valid map confirmed during return recheck");
-                    }
-                    openmv_last_valid = false;
-                } else if (strcmp(local_buf, "NOMAP") == 0) {
-                    StartZoneHandoffState handoff_state = start_zone_handoff_get_state();
-                    uart_putstr(USART_8, (const int8*)"ACK:NOMAP\n");
+       // --- 周期性请求地图结果直到获取成功 ---
+       if (req_map_target != 0) {
+           uint32_t current_time = rt_tick_get();
+           // 每隔 100ms 尝试请求一次，直到 OpenART 发回稳定真实地图并完成 OK:MAP 握手
+           if (current_time - last_req_map_send_time > 100) {
+               uart_putstr(USART_8, (const int8*)"REQ:MAP\n");
+               // rt_kprintf("[UART8] (Retry) -> REQ:MAP\n");
+               last_req_map_send_time = current_time;
+           }
+       }
+       // ------------------------------------
 
-                    if (start_zone_handoff_can_trigger_departure(handoff_state)) {
-                        req_map_target = 0;
-                        // 仅在确认仍处于发车区时下发安全空地图，避免在发车途中反复重置缓存/初始位姿。
-                        {
-                            char empty_map[256] = {0};
-                            int idx = 0;
-                            for (int r = 0; r < 12; r++) {
-                                for (int c = 0; c < 16; c++) {
-                                    if (r == 6 && c == 8) empty_map[idx++] = '@';
-                                    else empty_map[idx++] = '-';
-                                }
-                                empty_map[idx++] = '\n';
-                            }
-                            empty_map[idx] = '\0';
-                            wifi_spi_send_map(empty_map);
-                            semantic_update_map_cache(empty_map);
-                            semantic_init_pos_from_map(empty_map);
-                            start_zone_sync_pose_from_live_abs("stable_nomap_before_depart");
-                        }
+       if (openmv_map_ready) {
+           rt_enter_critical();
+           strncpy(local_buf, openmv_map_buf, sizeof(local_buf) - 1);
+           local_buf[sizeof(local_buf) - 1] = '\0';
+           openmv_map_ready = false;
+           openmv_map_busy = false;
+           rt_exit_critical();
+           
+           // 打印接收到的信息及关键标志位，方便调试"准备重扫"后不发车的问题
+           extern volatile int start_zone_offset_time_ms;
+           
+           // 使用 rt_kprintf 打印到 RT-Thread 终端
+           rt_kprintf("[UART8 MAP] received: %s, req_map=%d, start_zone=%d, last_valid=%d, handoff=%s\n", 
+                      local_buf[0]=='N' ? local_buf : "MAP_DATA", 
+                      req_map_target, start_zone_offset_time_ms, openmv_last_valid,
+                      start_zone_handoff_state_name(start_zone_handoff_get_state()));
+                      
+           // 同时在屏幕的空闲行显示这些关键标志位
+           ipsPhone_show(IPS_X_LEFT, IPS_LINE17, WHITE, "R:%d S:%d V:%d H:%d",
+                         req_map_target, start_zone_offset_time_ms, openmv_last_valid,
+                         (int)start_zone_handoff_get_state());
 
-                        extern void trigger_leave_start_zone(void);
-                        trigger_leave_start_zone();
-                    } else if (handoff_state == START_ZONE_HANDOFF_TRIGGERING_DEPARTURE) {
-                        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "无地图 准备发车");
-                    } else if (handoff_state == START_ZONE_HANDOFF_DEPARTING_WAIT_MAP) {
-                        start_zone_handoff_set_state(START_ZONE_HANDOFF_DEPARTING_WAIT_MAP,
-                                                     "still NOMAP while departing, keep requesting map",
-                                                     YELLOW,
-                                                     "发车中 等有效图");
-                    } else if (handoff_state == START_ZONE_HANDOFF_DEPARTING_LEGACY) {
-                        start_zone_handoff_set_state(START_ZONE_HANDOFF_DEPARTING_LEGACY,
-                                                     "still NOMAP while finishing legacy departure",
-                                                     YELLOW,
-                                                     "发车中 旧逻辑");
-                    } else {
-                        start_zone_handoff_set_state(START_ZONE_HANDOFF_WAIT_MAP_AFTER_STOP,
-                                                     "still NOMAP after stop, hold and wait",
-                                                     YELLOW,
-                                                     "停稳后 等有效图");
-                    }
+           if (openmv_last_valid && strcmp(local_buf, openmv_last_map) == 0) {
+               if (return_recheck_is_active()) {
+                   if (strcmp(local_buf, "NOMAP") == 0) {
+                       uart_putstr(USART_8, (const int8*)"ACK:NOMAP\n");
+                       req_map_target = 0;
+                       return_recheck_set_state(RETURN_RECHECK_GOT_NOMAP,
+                                                "stable NOMAP confirmed during return recheck");
+                   } else if (strcmp(local_buf, "NONE") == 0) {
+                       ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "返航复检 等稳定结果");
+                   } else {
+                       uart_putstr(USART_8, (const int8*)"ACK\n");
+                       req_map_target = 0;
+                       return_recheck_set_state(RETURN_RECHECK_GOT_VALID_MAP,
+                                                "stable valid map confirmed during return recheck");
+                   }
+                   openmv_last_valid = false;
+               } else if (strcmp(local_buf, "NOMAP") == 0) {
+                   StartZoneHandoffState handoff_state = start_zone_handoff_get_state();
+                   uart_putstr(USART_8, (const int8*)"ACK:NOMAP\n");
 
-                    // 对于 NOMAP，我们不重置防抖状态，这样可以持续稳定地处理 NOMAP 或等待真地图。
-                } else if (strcmp(local_buf, "NONE") == 0) {
-                    StartZoneHandoffState handoff_state = start_zone_handoff_get_state();
-                    if (handoff_state == START_ZONE_HANDOFF_DEPARTING_WAIT_MAP) {
-                        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "发车中 等稳定真图");
-                    } else if (handoff_state == START_ZONE_HANDOFF_DEPARTING_LEGACY) {
-                        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "发车中 旧逻辑");
-                    } else if (handoff_state == START_ZONE_HANDOFF_WAIT_MAP_AFTER_STOP ||
-                               handoff_state == START_ZONE_HANDOFF_MAP_READY) {
-                        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "停稳后 等稳定真图");
-                    } else if (handoff_state == START_ZONE_HANDOFF_TRIGGERING_DEPARTURE) {
-                        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "无地图 准备发车");
-                    } else {
-                        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "等待有效地图...");
-                    }
-                    // NONE 不重置防抖状态，让其自然过渡
-                } else {
-                    // 收到了真实的有效地图
-                    StartZoneHandoffState handoff_state = start_zone_handoff_get_state();
+                   if (start_zone_handoff_can_trigger_departure(handoff_state)) {
+                       req_map_target = 0;
+                       // 仅在确认仍处于发车区时下发安全空地图，避免在发车途中反复重置缓存/初始位姿。
+                       {
+                           char empty_map[256] = {0};
+                           int idx = 0;
+                           for (int r = 0; r < 12; r++) {
+                               for (int c = 0; c < 16; c++) {
+                                   if (r == 6 && c == 8) empty_map[idx++] = '@';
+                                   else empty_map[idx++] = '-';
+                               }
+                               empty_map[idx++] = '\n';
+                           }
+                           empty_map[idx] = '\0';
+                           wifi_spi_send_map(empty_map);
+                           semantic_update_map_cache(empty_map);
+                           semantic_init_pos_from_map(empty_map);
+                           start_zone_sync_pose_from_live_abs("stable_nomap_before_depart");
+                       }
 
-                    // 收到有效地图后：
-                    // 1. 按键单步调试模式：只缓存地图并停住，等待按键4启动 Phase0。
-                    // 2. 自动模式：沿用原有逻辑直接启动求解器。
-                    if (start_zone_handoff_is_waiting_valid_map(handoff_state)) {
-                        if (handoff_state == START_ZONE_HANDOFF_DEPARTING_WAIT_MAP) {
-                            StartZoneHandoffMode handoff_mode = start_zone_handoff_get_mode();
-                            if (handoff_mode == START_ZONE_HANDOFF_MODE_CONSERVATIVE) {
-                                float body_speed_cmps = 0.0f;
-                                float pose_speed_cmps = 0.0f;
-                                int body_speed_scaled = 0;
-                                int pose_speed_scaled = 0;
-                                int cmd_thr_scaled = 0;
-                                int pose_thr_scaled = 0;
-                                int gate_allow = start_zone_handoff_conservative_gate_allow(&body_speed_cmps,
-                                                                                            &pose_speed_cmps);
-                                body_speed_scaled = (int)(fabsf(body_speed_cmps) * 100.0f + 0.5f);
-                                pose_speed_scaled = (int)(fabsf(pose_speed_cmps) * 100.0f + 0.5f);
-                                cmd_thr_scaled = (int)(fabsf(START_ZONE_HANDOFF_CONSERVATIVE_CMD_SPEED_MAX_CMPS) * 100.0f + 0.5f);
-                                pose_thr_scaled = (int)(fabsf(START_ZONE_HANDOFF_CONSERVATIVE_POSE_SPEED_MAX_CMPS) * 100.0f + 0.5f);
-                                rt_kprintf("[START-HANDOFF][CONSERVATIVE] gate=%s body_speed=%s%d.%02d pose_speed=%s%d.%02d thr=(%s%d.%02d,%s%d.%02d)\n",
-                                           gate_allow ? "ALLOW" : "REJECT",
-                                           (body_speed_cmps < 0.0f) ? "-" : "",
-                                           body_speed_scaled / 100,
-                                           body_speed_scaled % 100,
-                                           (pose_speed_cmps < 0.0f) ? "-" : "",
-                                           pose_speed_scaled / 100,
-                                           pose_speed_scaled % 100,
-                                           (START_ZONE_HANDOFF_CONSERVATIVE_CMD_SPEED_MAX_CMPS < 0.0f) ? "-" : "",
-                                           cmd_thr_scaled / 100,
-                                           cmd_thr_scaled % 100,
-                                           (START_ZONE_HANDOFF_CONSERVATIVE_POSE_SPEED_MAX_CMPS < 0.0f) ? "-" : "",
-                                           pose_thr_scaled / 100,
-                                           pose_thr_scaled % 100);
-                                if (!gate_allow) {
-                                    uart_putstr(USART_8, (const int8*)"ACK\n");
-                                    req_map_target = 0;
-                                    start_zone_handoff_set_state(START_ZONE_HANDOFF_DEPARTING_LEGACY,
-                                                                 "conservative gate rejected seamless handoff, continue full departure",
-                                                                 YELLOW,
-                                                                 "保守回退 继续发车");
-                                    openmv_last_valid = false;
-                                    continue;
-                                }
-                            }
+                       extern void trigger_leave_start_zone(void);
+                       trigger_leave_start_zone();
+                   } else if (handoff_state == START_ZONE_HANDOFF_TRIGGERING_DEPARTURE) {
+                       ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "无地图 准备发车");
+                   } else if (handoff_state == START_ZONE_HANDOFF_DEPARTING_WAIT_MAP) {
+                       start_zone_handoff_set_state(START_ZONE_HANDOFF_DEPARTING_WAIT_MAP,
+                                                    "still NOMAP while departing, keep requesting map",
+                                                    YELLOW,
+                                                    "发车中 等有效图");
+                   } else if (handoff_state == START_ZONE_HANDOFF_DEPARTING_LEGACY) {
+                       start_zone_handoff_set_state(START_ZONE_HANDOFF_DEPARTING_LEGACY,
+                                                    "still NOMAP while finishing legacy departure",
+                                                    YELLOW,
+                                                    "发车中 旧逻辑");
+                   } else {
+                       start_zone_handoff_set_state(START_ZONE_HANDOFF_WAIT_MAP_AFTER_STOP,
+                                                    "still NOMAP after stop, hold and wait",
+                                                    YELLOW,
+                                                    "停稳后 等有效图");
+                   }
 
-                            start_zone_handoff_accept_valid_map_payload(local_buf);
-                            g_start_zone_map_ready_pending = 1u;
-                            start_zone_handoff_set_state(START_ZONE_HANDOFF_MAP_READY,
-                                                         "valid map stable during departure, request stop for handoff",
-                                                         GREEN,
-                                                         "已拿图 收口中");
-                            motion_cancel_request();
-                        } else if (handoff_state == START_ZONE_HANDOFF_DEPARTING_LEGACY) {
-                            uart_putstr(USART_8, (const int8*)"ACK\n");
-                            rt_kprintf("[START-HANDOFF][%s] Ignore departure map and keep legacy flow until stop.\n",
-                                       start_zone_handoff_mode_name(start_zone_handoff_get_mode()));
-                        } else {
-                            start_zone_handoff_accept_valid_map_payload(local_buf);
-                            start_zone_handoff_complete_with_valid_map();
-                        }
-                    } else {
-                        start_zone_handoff_accept_valid_map_payload(local_buf);
-                    }
-                    
-                    // 真实地图处理完毕，重置防抖状态，为下一次可能的新地图做准备
-                    openmv_last_valid = false;
-                }
-            } else {
-                strncpy(openmv_last_map, local_buf, sizeof(openmv_last_map) - 1);
-                openmv_last_map[sizeof(openmv_last_map) - 1] = '\0';
-                openmv_last_valid = true;
-                uart_putstr(USART_8, (const int8*)"ACK\n");
-            }
-        }
-        if (openmv_car_ready) {
-            // Deprecated: Real-time sending moved to openmv_feed_byte
-            openmv_car_ready = false;
-        }
-        rt_thread_mdelay(20);
-    }
+                   // 对于 NOMAP，我们不重置防抖状态，这样可以持续稳定地处理 NOMAP 或等待真地图。
+               } else if (strcmp(local_buf, "NONE") == 0) {
+                   StartZoneHandoffState handoff_state = start_zone_handoff_get_state();
+                   if (handoff_state == START_ZONE_HANDOFF_DEPARTING_WAIT_MAP) {
+                       ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "发车中 等稳定真图");
+                   } else if (handoff_state == START_ZONE_HANDOFF_DEPARTING_LEGACY) {
+                       ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "发车中 旧逻辑");
+                   } else if (handoff_state == START_ZONE_HANDOFF_WAIT_MAP_AFTER_STOP ||
+                              handoff_state == START_ZONE_HANDOFF_MAP_READY) {
+                       ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "停稳后 等稳定真图");
+                   } else if (handoff_state == START_ZONE_HANDOFF_TRIGGERING_DEPARTURE) {
+                       ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "无地图 准备发车");
+                   } else {
+                       ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "等待有效地图...");
+                   }
+                   // NONE 不重置防抖状态，让其自然过渡
+               } else {
+                   // 收到了真实的有效地图
+                   StartZoneHandoffState handoff_state = start_zone_handoff_get_state();
+
+                   // 收到有效地图后：
+                   // 1. 按键单步调试模式：只缓存地图并停住，等待按键4启动 Phase0。
+                   // 2. 自动模式：沿用原有逻辑直接启动求解器。
+                   if (start_zone_handoff_is_waiting_valid_map(handoff_state)) {
+                       if (handoff_state == START_ZONE_HANDOFF_DEPARTING_WAIT_MAP) {
+                           StartZoneHandoffMode handoff_mode = start_zone_handoff_get_mode();
+                           if (handoff_mode == START_ZONE_HANDOFF_MODE_CONSERVATIVE) {
+                               float body_speed_cmps = 0.0f;
+                               float pose_speed_cmps = 0.0f;
+                               int body_speed_scaled = 0;
+                               int pose_speed_scaled = 0;
+                               int cmd_thr_scaled = 0;
+                               int pose_thr_scaled = 0;
+                               int gate_allow = start_zone_handoff_conservative_gate_allow(&body_speed_cmps,
+                                                                                           &pose_speed_cmps);
+                               body_speed_scaled = (int)(fabsf(body_speed_cmps) * 100.0f + 0.5f);
+                               pose_speed_scaled = (int)(fabsf(pose_speed_cmps) * 100.0f + 0.5f);
+                               cmd_thr_scaled = (int)(fabsf(START_ZONE_HANDOFF_CONSERVATIVE_CMD_SPEED_MAX_CMPS) * 100.0f + 0.5f);
+                               pose_thr_scaled = (int)(fabsf(START_ZONE_HANDOFF_CONSERVATIVE_POSE_SPEED_MAX_CMPS) * 100.0f + 0.5f);
+                               rt_kprintf("[START-HANDOFF][CONSERVATIVE] gate=%s body_speed=%s%d.%02d pose_speed=%s%d.%02d thr=(%s%d.%02d,%s%d.%02d)\n",
+                                          gate_allow ? "ALLOW" : "REJECT",
+                                          (body_speed_cmps < 0.0f) ? "-" : "",
+                                          body_speed_scaled / 100,
+                                          body_speed_scaled % 100,
+                                          (pose_speed_cmps < 0.0f) ? "-" : "",
+                                          pose_speed_scaled / 100,
+                                          pose_speed_scaled % 100,
+                                          (START_ZONE_HANDOFF_CONSERVATIVE_CMD_SPEED_MAX_CMPS < 0.0f) ? "-" : "",
+                                          cmd_thr_scaled / 100,
+                                          cmd_thr_scaled % 100,
+                                          (START_ZONE_HANDOFF_CONSERVATIVE_POSE_SPEED_MAX_CMPS < 0.0f) ? "-" : "",
+                                          pose_thr_scaled / 100,
+                                          pose_thr_scaled % 100);
+                               if (!gate_allow) {
+                                   uart_putstr(USART_8, (const int8*)"ACK\n");
+                                   req_map_target = 0;
+                                   start_zone_handoff_set_state(START_ZONE_HANDOFF_DEPARTING_LEGACY,
+                                                                "conservative gate rejected seamless handoff, continue full departure",
+                                                                YELLOW,
+                                                                "保守回退 继续发车");
+                                   openmv_last_valid = false;
+                                   continue;
+                               }
+                           }
+
+                           start_zone_handoff_accept_valid_map_payload(local_buf);
+                           g_start_zone_map_ready_pending = 1u;
+                           start_zone_handoff_set_state(START_ZONE_HANDOFF_MAP_READY,
+                                                        "valid map stable during departure, request stop for handoff",
+                                                        GREEN,
+                                                        "已拿图 收口中");
+                           motion_cancel_request();
+                       } else if (handoff_state == START_ZONE_HANDOFF_DEPARTING_LEGACY) {
+                           uart_putstr(USART_8, (const int8*)"ACK\n");
+                           rt_kprintf("[START-HANDOFF][%s] Ignore departure map and keep legacy flow until stop.\n",
+                                      start_zone_handoff_mode_name(start_zone_handoff_get_mode()));
+                       } else {
+                           start_zone_handoff_accept_valid_map_payload(local_buf);
+                           start_zone_handoff_complete_with_valid_map();
+                       }
+                   } else {
+                       start_zone_handoff_accept_valid_map_payload(local_buf);
+                   }
+                   
+                   // 真实地图处理完毕，重置防抖状态，为下一次可能的新地图做准备
+                   openmv_last_valid = false;
+               }
+           } else {
+               strncpy(openmv_last_map, local_buf, sizeof(openmv_last_map) - 1);
+               openmv_last_map[sizeof(openmv_last_map) - 1] = '\0';
+               openmv_last_valid = true;
+               uart_putstr(USART_8, (const int8*)"ACK\n");
+           }
+       }
+       if (openmv_car_ready) {
+           // Deprecated: Real-time sending moved to openmv_feed_byte
+           openmv_car_ready = false;
+       }
+       rt_thread_mdelay(20);
+   }
 }
 /**
- * @brief UART4 接收中断回调
- * @param base    LPUART 基地址
- * @param handle  LPUART 句柄
- * @param status  中断状态
- * @param userData 用户数据（未使用）
- * @details
- *   - 接收字节并组装为单行消息；
- *   - 遇到换行符 '\n' 时，将完整一行压入 UART4 环形消息队列；
- *   - 工作线程逐行出队解析，避免连续多帧到达时互相覆盖。
- */
+* @brief UART4 接收中断回调
+* @param base    LPUART 基地址
+* @param handle  LPUART 句柄
+* @param status  中断状态
+* @param userData 用户数据（未使用）
+* @details
+*   - 接收字节并组装为单行消息；
+*   - 遇到换行符 '\n' 时，将完整一行压入 UART4 环形消息队列；
+*   - 工作线程逐行出队解析，避免连续多帧到达时互相覆盖。
+*/
 void openmv_uart4_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t status, void *userData) {
-  if (kStatus_LPUART_RxIdle == status) {
-    if (rx4_byte == '\r') {
-      // 统一以 '\n' 作为行结束符，丢弃 CR。
-    } else if (rx4_byte == '\n') {
-      if (!uart4_rx_line_overflow && uart4_rx_line_len > 0u) {
-        if (uart4_msg_queue_count < UART4_RX_MSG_QUEUE_SIZE) {
-          strncpy(uart4_msg_queue[uart4_msg_queue_write_index],
-                  uart4_rx_line_buf,
-                  UART4_RX_BUF_SIZE - 1u);
-          uart4_msg_queue[uart4_msg_queue_write_index][UART4_RX_BUF_SIZE - 1u] = '\0';
-          uart4_msg_queue_write_index++;
-          if (uart4_msg_queue_write_index >= UART4_RX_MSG_QUEUE_SIZE) {
-            uart4_msg_queue_write_index = 0;
-          }
-          uart4_msg_queue_count++;
-        } else {
-          uart4_msg_queue_drop_count++;
-        }
-      } else if (uart4_rx_line_overflow) {
-        uart4_msg_queue_drop_count++;
-      }
+ if (kStatus_LPUART_RxIdle == status) {
+   if (rx4_byte == '\r') {
+     // 统一以 '\n' 作为行结束符，丢弃 CR。
+   } else if (rx4_byte == '\n') {
+     if (!uart4_rx_line_overflow && uart4_rx_line_len > 0u) {
+       if (uart4_msg_queue_count < UART4_RX_MSG_QUEUE_SIZE) {
+         strncpy(uart4_msg_queue[uart4_msg_queue_write_index],
+                 uart4_rx_line_buf,
+                 UART4_RX_BUF_SIZE - 1u);
+         uart4_msg_queue[uart4_msg_queue_write_index][UART4_RX_BUF_SIZE - 1u] = '\0';
+         uart4_msg_queue_write_index++;
+         if (uart4_msg_queue_write_index >= UART4_RX_MSG_QUEUE_SIZE) {
+           uart4_msg_queue_write_index = 0;
+         }
+         uart4_msg_queue_count++;
+       } else {
+         uart4_msg_queue_drop_count++;
+       }
+     } else if (uart4_rx_line_overflow) {
+       uart4_msg_queue_drop_count++;
+     }
 
-      uart4_rx_line_len = 0u;
-      uart4_rx_line_buf[0] = '\0';
-      uart4_rx_line_overflow = 0u;
-    } else if (!uart4_rx_line_overflow) {
-      if (uart4_rx_line_len < (UART4_RX_BUF_SIZE - 1u)) {
-        uart4_rx_line_buf[uart4_rx_line_len++] = (char)rx4_byte;
-        uart4_rx_line_buf[uart4_rx_line_len] = '\0';
-      } else {
-        uart4_rx_line_overflow = 1u;
-      }
-    }
-  }
-  handle->rxDataSize = openart4_receivexfer.dataSize;
-  handle->rxData = openart4_receivexfer.data;
+     uart4_rx_line_len = 0u;
+     uart4_rx_line_buf[0] = '\0';
+     uart4_rx_line_overflow = 0u;
+   } else if (!uart4_rx_line_overflow) {
+     if (uart4_rx_line_len < (UART4_RX_BUF_SIZE - 1u)) {
+       uart4_rx_line_buf[uart4_rx_line_len++] = (char)rx4_byte;
+       uart4_rx_line_buf[uart4_rx_line_len] = '\0';
+     } else {
+       uart4_rx_line_overflow = 1u;
+     }
+   }
+ }
+ handle->rxDataSize = openart4_receivexfer.dataSize;
+ handle->rxData = openart4_receivexfer.data;
 }
 
 
-//======= UART2 STM32 PAW3395 接收中断回调
-void paw3395_uart2_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t status, void *userData) {
-    if (kStatus_LPUART_RxIdle == status) {
-        // 存入软件环形缓冲区
-        uart2_rx_buf[uart2_rx_index] = rx2_byte;
-        uart2_rx_index++;
-        if (uart2_rx_index >= UART2_RX_BUF_SIZE) {
-            uart2_rx_index = 0;
-        }
-    }
-    // 重新提交接收请求
-    handle->rxDataSize = uart2_receivexfer.dataSize;
-    handle->rxData = uart2_receivexfer.data;
+//======= UART5 物体识别通道接收中断回调
+void openmv_uart5_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t status, void *userData) {
+ if (kStatus_LPUART_RxIdle == status) {
+   if (rx5_byte == '\r') {
+   } else if (rx5_byte == '\n') {
+     if (!uart5_rx_line_overflow && uart5_rx_line_len > 0u) {
+       if (uart5_msg_queue_count < UART5_RX_MSG_QUEUE_SIZE) {
+         strncpy(uart5_msg_queue[uart5_msg_queue_write_index],
+                 uart5_rx_line_buf,
+                 UART5_RX_BUF_SIZE - 1u);
+         uart5_msg_queue[uart5_msg_queue_write_index][UART5_RX_BUF_SIZE - 1u] = '\0';
+         uart5_msg_queue_write_index++;
+         if (uart5_msg_queue_write_index >= UART5_RX_MSG_QUEUE_SIZE) {
+           uart5_msg_queue_write_index = 0;
+         }
+         uart5_msg_queue_count++;
+       } else {
+         uart5_msg_queue_drop_count++;
+       }
+     } else if (uart5_rx_line_overflow) {
+       uart5_msg_queue_drop_count++;
+     }
+
+     uart5_rx_line_len = 0u;
+     uart5_rx_line_buf[0] = '\0';
+     uart5_rx_line_overflow = 0u;
+   } else if (!uart5_rx_line_overflow) {
+     if (uart5_rx_line_len < (UART5_RX_BUF_SIZE - 1u)) {
+       uart5_rx_line_buf[uart5_rx_line_len++] = (char)rx5_byte;
+       uart5_rx_line_buf[uart5_rx_line_len] = '\0';
+     } else {
+       uart5_rx_line_overflow = 1u;
+     }
+   }
+ }
+ handle->rxDataSize = openart5_receivexfer.dataSize;
+ handle->rxData = openart5_receivexfer.data;
 }
 
-//======= UART2 PAW3395 数据处理线程
-static void paw3395_uart2_thread_entry(void* parameter) {
-    while (1) {
-        // 从环形缓冲区读取数据并解析
-        while (uart2_rx_read_index != uart2_rx_index) {
-            uint8 b = uart2_rx_buf[uart2_rx_read_index];
-            uart2_rx_read_index++;
-            if (uart2_rx_read_index >= UART2_RX_BUF_SIZE) {
-                uart2_rx_read_index = 0;
-            }
-            paw3395_uart2_feed_byte(b);
-        }
-
-        // 有新数据时显示到WiFi屏幕
-        if (paw3395_data_updated) {
-            paw3395_data_updated = false;
-					
-					volatile float x = (float)paw3395_rx_x * 0.00254f;//cm
-					volatile float y = (float)paw3395_rx_y * 0.00254f;//cm
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE8, GREEN, "PAW:X=%.1f Y=%.1f", 
-                          x, y);
-        }
-
-        rt_thread_mdelay(50);
-    }
-}
 
 //======= UART8地图接收中断回调
 void openart_uart8_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t status, void *userData) {
-    // 收到一个字节
-    if (kStatus_LPUART_RxIdle == status) {
-        // 存入软件环形缓冲区
-        uart8_rx_buf[uart8_rx_index] = rx8_byte;
-        uart8_rx_index++;
-        if (uart8_rx_index >= UART8_RX_BUF_SIZE) {
-            uart8_rx_index = 0;
-        }
-    }
-    // 重新提交接收请求
-    handle->rxDataSize = openart8_receivexfer.dataSize;
-    handle->rxData = openart8_receivexfer.data;
+   // 收到一个字节
+   if (kStatus_LPUART_RxIdle == status) {
+       // 存入软件环形缓冲区
+       uart8_rx_buf[uart8_rx_index] = rx8_byte;
+       uart8_rx_index++;
+       if (uart8_rx_index >= UART8_RX_BUF_SIZE) {
+           uart8_rx_index = 0;
+       }
+   }
+   // 重新提交接收请求
+   handle->rxDataSize = openart8_receivexfer.dataSize;
+   handle->rxData = openart8_receivexfer.data;
 }
 
 /**
- * @brief 初始化地图和模型识别结果接收相关串口/显示/蜂鸣器提示
- */
+* @brief 初始化地图和模型识别结果接收相关串口/显示/蜂鸣器提示
+*/
 void serial_uart_init(void) 
 {
-    if (rt_thread_find("omvmap") == RT_NULL) {
-        rt_thread_t tid = rt_thread_create("omvmap", openmv_map_thread_entry, RT_NULL, 8192, 15, 10);
-        if (tid != RT_NULL) {
-            rt_thread_startup(tid);
-        }
-    }
+   if (rt_thread_find("omvmap") == RT_NULL) {
+       rt_thread_t tid = rt_thread_create("omvmap", openmv_map_thread_entry, RT_NULL, 8192, 15, 10);
+       if (tid != RT_NULL) {
+           rt_thread_startup(tid);
+       }
+   }
 	uart_init(USART_8, 115200, UART8_TX_D16, UART8_RX_D17);
-    openart8_receivexfer.data = &rx8_byte;
-    openart8_receivexfer.dataSize = 1;
-    uart_set_handle(USART_8, &openart8_g_lpuartHandle, openart_uart8_callback, NULL, 0, &rx8_byte, 1);
-    NVIC_SetPriority(LPUART8_IRQn, 15);
-    uart_rx_irq(USART_8, 1);
-    
-    // 初始化UART4用于接收ID识别结果
-    uart_init(USART_4, 115200, UART4_TX_C16, UART4_RX_C17);
-    openart4_receivexfer.data = &rx4_byte;
-    openart4_receivexfer.dataSize = 1;
-    uart_set_handle(USART_4, &openart4_g_lpuartHandle, openmv_uart4_callback, NULL, 0, &rx4_byte, 1);
-    NVIC_SetPriority(LPUART4_IRQn, 14); // 优先级略高于UART8
-    uart_rx_irq(USART_4, 1);
-    
-    // 初始化UART2用于接收STM32 PAW3395位移数据 (TX=B18, RX=B19, 115200)
-//    uart_init(USART_2, 115200, UART2_TX_B18, UART2_RX_B19);
-//    if (rt_thread_find("paw_rx") == RT_NULL) {
-//        rt_thread_t tid2 = rt_thread_create("paw_rx", paw3395_uart2_thread_entry, RT_NULL, 2048, 16, 10);
-//        if (tid2 != RT_NULL) {
-//            rt_thread_startup(tid2);
-//        }
-//    }
-//    uart2_receivexfer.data = &rx2_byte;
-//    uart2_receivexfer.dataSize = 1;
-//    uart_set_handle(USART_2, &uart2_g_lpuartHandle, paw3395_uart2_callback, NULL, 0, &rx2_byte, 1);
-//    NVIC_SetPriority(LPUART2_IRQn, 14);
-//    uart_rx_irq(USART_2, 1);
-    
+   openart8_receivexfer.data = &rx8_byte;
+   openart8_receivexfer.dataSize = 1;
+   uart_set_handle(USART_8, &openart8_g_lpuartHandle, openart_uart8_callback, NULL, 0, &rx8_byte, 1);
+   NVIC_SetPriority(LPUART8_IRQn, 15);
+   uart_rx_irq(USART_8, 1);
+   
+   // 初始化UART4用于数字识别（TX=C16, RX=C17, 115200）
+   uart_init(USART_4, 115200, UART4_TX_C16, UART4_RX_C17);
+   openart4_receivexfer.data = &rx4_byte;
+   openart4_receivexfer.dataSize = 1;
+   uart_set_handle(USART_4, &openart4_g_lpuartHandle, openmv_uart4_callback, NULL, 0, &rx4_byte, 1);
+   NVIC_SetPriority(LPUART4_IRQn, 14); // 优先级略高于UART8
+   uart_rx_irq(USART_4, 1);
+
+   // 初始化UART5用于物体识别（TX=C28, RX=C29, 115200）
+   uart_init(USART_5, 115200, UART5_TX_C28, UART5_RX_C29);
+   openart5_receivexfer.data = &rx5_byte;
+   openart5_receivexfer.dataSize = 1;
+   uart_set_handle(USART_5, &openart5_g_lpuartHandle, openmv_uart5_callback, NULL, 0, &rx5_byte, 1);
+   NVIC_SetPriority(LPUART5_IRQn, 14);
+   uart_rx_irq(USART_5, 1);
+   
+   
 	ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK,"Waiting OpenMV...");
 	openmv_set_find_map_mode_startzone();
-    buzzer_try_send(3);
+   buzzer_try_send(3);
 }
 MSH_CMD_EXPORT(serial_uart_init, serial_uart_init);

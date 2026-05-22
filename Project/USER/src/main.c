@@ -7,8 +7,6 @@ volatile int temp_angle = 0, temp_speed = 0;
 
 bool wifi_enabled = true;
 bool display_enabled = true;
-bool paw3395_init_ok = false;
-
 static void kprintf_signed_x100(float value, char *sign_buf, rt_size_t sign_buf_size, int *int_part, int *frac_part)
 {
     int scaled = (int)(fabsf(value) * 100.0f + 0.5f);
@@ -680,8 +678,9 @@ void main(void)
         if(rt_sem_trytake(key1_sem) == RT_EOK)
         {
             // 调试：发送 REQ:ID 触发识别
-			openmv_request_identification();
-			ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "request_ID");
+			openmv_request_object_identification();
+			openmv_request_digit_identification();
+			ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "request Object+Digit");
 			buzzer_try_send(1);
 			
 //			display_overlay_toggle_mode();
@@ -692,10 +691,9 @@ void main(void)
             uart_putchar(USART_4, 's');
             buzzer_try_send(1);
 #else
-            static int i = 1;
-            if (i%2==1) { openmv_switch_to_object_model(); }
-            else { openmv_switch_to_digit_model(); }
-            i++;
+            openmv_request_object_identification();
+            openmv_request_digit_identification();
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "request Both");
             buzzer_try_send(1);
 #endif
         }
@@ -832,8 +830,10 @@ void main(void)
         char manual_state[32] = {0};
         char vis_text[24] = {0};
         VisualGuideSegmentStatus vis_status = {0};
-        OpenmvIdentificationSnapshot ident_snapshot = {0};
-        int ident_age_ms = -1;
+        OpenmvIdentificationSnapshot object_ident_snap = {0};
+        OpenmvIdentificationSnapshot digit_ident_snap = {0};
+        int object_ident_age_ms = -1;
+        int digit_ident_age_ms = -1;
 
         if (openmv_abs_debug_snapshot_read(&abs_debug)) {
             abs_debug_age_ms = (int)(now_tick - abs_debug.tick_ms);
@@ -866,17 +866,19 @@ void main(void)
                                             visual_debug_get_target_row(), visual_debug_get_target_col());
         display_format_grid_pair_g1_from_g0(cam_g1, sizeof(cam_g1),
                                             openmv_car_target_row, openmv_car_target_col);
-        if (openmv_identification_snapshot_read(&ident_snapshot)) {
-            ident_age_ms = (int)(now_tick - ident_snapshot.tick_ms);
-            rt_snprintf(ident_line, sizeof(ident_line), "识别:%c(%s) %dms",
-                        ident_snapshot.id,
-                        display_openmv_ident_label(ident_snapshot.id),
-                        ident_age_ms);
+        if (openmv_object_identification_snapshot_read(&object_ident_snap)) {
+            object_ident_age_ms = (int)(now_tick - object_ident_snap.tick_ms);
         }
-        visual_guide_debug_get_status(&vis_status);
-        display_build_manual_hint(hint_text, sizeof(hint_text), &abs_debug);
-        display_compact_single_line(hint_line, sizeof(hint_line), hint_text);
-        display_compact_single_line(move_text, sizeof(move_text), move_result_name(move_debug_get_last_result()));
+        if (openmv_digit_identification_snapshot_read(&digit_ident_snap)) {
+            digit_ident_age_ms = (int)(now_tick - digit_ident_snap.tick_ms);
+        }
+        if (object_ident_age_ms >= 0 || digit_ident_age_ms >= 0) {
+            rt_snprintf(ident_line, sizeof(ident_line), "O:%c(%s) D:%c(%s)",
+                        object_ident_snap.valid ? object_ident_snap.id : '-',
+                        object_ident_snap.valid ? display_openmv_ident_label(object_ident_snap.id) : "--",
+                        digit_ident_snap.valid ? digit_ident_snap.id : '-',
+                        digit_ident_snap.valid ? display_openmv_ident_label(digit_ident_snap.id) : "--");
+        }
         display_compact_single_line(manual_state, sizeof(manual_state), semantic_manual_get_state_name());
 
         if (vis_status.can_continue &&
@@ -903,9 +905,10 @@ void main(void)
             ipsPhone_show(IPS_X_LEFT, IPS_LINE2, BLACK, " ");
         }
 
-        if (ident_age_ms >= 0) {
+        if (object_ident_age_ms >= 0 || digit_ident_age_ms >= 0) {
+            int show_age = (object_ident_age_ms >= 0) ? object_ident_age_ms : digit_ident_age_ms;
             ipsPhone_show(IPS_X_LEFT, IPS_LINE23,
-                          ident_age_ms <= 1000 ? CYAN : YELLOW,
+                          show_age <= 1000 ? CYAN : YELLOW,
                           "%s", ident_line);
         } else {
             ipsPhone_show(IPS_X_LEFT, IPS_LINE23, BLACK, " ");

@@ -32,41 +32,32 @@ extern "C" {
 
 void serial_uart_init(void);
 
-typedef enum
-{
-    OPENMV_MODEL_UNKNOWN = 0,
-    OPENMV_MODEL_OBJECT  = 1,
-    OPENMV_MODEL_DIGIT   = 2
-} OpenmvModelId;
-
-//================================================= OpenART 模型切换指令发送函数
-// 协议格式：
-//   SWITCH:OBJECT\r\n  → 切换到物体识别模型
-//   SWITCH:DIGIT\r\n   → 切换到数字识别模型
-/**
- * @brief 发送切换到物体识别模型的指令
- */
-void openmv_switch_to_object_model(void);
+//================================================= OpenART 双摄识别指令发送函数
+// 架构：双摄像头独立串口通信
+//   UART5 (TX=C28, RX=C29) → 物体识别模型（卡通角色 A-J）
+//   UART4 (TX=C16, RX=C17) → 数字识别模型（数字 0-9）
+// 协议格式：REQ:ID[:REQ_SEQ] / RES:ID:X:REQ_SEQ:0:CRC / ACK:ID[:REQ_SEQ:0]
+// CRC8(0x07) 校验，格式为 CMD:CRC\r\n
 
 /**
- * @brief 发送切换到数字识别模型的指令
+ * @brief 请求物体识别结果（通过 UART5 → OpenART 物体模型）
  */
-void openmv_switch_to_digit_model(void);
+void openmv_request_object_identification(void);
 
 /**
- * @brief 请求重新识别后的新鲜结果
+ * @brief 请求数字识别结果（通过 UART4 → OpenART 数字模型）
  */
-void openmv_request_identification(void);
+void openmv_request_digit_identification(void);
 
 /**
- * @brief 与 openmv_request_identification 等价的兼容别名
+ * @brief 取消物体识别请求
  */
-void openmv_request_identification_fresh(void);
+void openmv_cancel_object_identification_request(void);
 
 /**
- * @brief 取消当前识别请求与切换后的预约请求
+ * @brief 取消数字识别请求
  */
-void openmv_cancel_identification_request(void);
+void openmv_cancel_digit_identification_request(void);
 
 /**
  * @brief 发送请求获取地图结果
@@ -76,7 +67,7 @@ void openmv_send_remap(void);
 void return_recheck_reset(void);
 void return_recheck_begin_wait_result(void);
 ReturnRecheckState return_recheck_get_state(void);
-// 为下一轮发车交接布防：清理旧的发车偏移记录，并显式进入”等待稳定 NOMAP”状态。
+// 为下一轮发车交接布防：清理旧的发车偏移记录，并显式进入"等待稳定 NOMAP"状态。
 void start_zone_handoff_prepare_for_restart(void);
 
 // 出发前录制的 ABS 绝对坐标（G0 浮点），返航时作为视觉引导终点
@@ -84,14 +75,11 @@ extern volatile float  g_start_zone_recorded_abs_row_g0;
 extern volatile float  g_start_zone_recorded_abs_col_g0;
 extern volatile uint8_t g_start_zone_recorded_valid;
 
-void openmv_send_id_ack(void);
-OpenmvModelId openmv_get_confirmed_model(void);
-OpenmvModelId openmv_get_desired_model(void);
-uint32_t openmv_get_confirmed_model_seq(void);
-int openmv_is_model_ready(OpenmvModelId model_id);
+void openmv_send_object_id_ack(void);
+void openmv_send_digit_id_ack(void);
 
 // ================================================= 临时数据集拍摄辅助中转
-// 作用：当 UART4 收到 "photo_ok\r\n" 时，透传同样的字符串到 WiFi 模块。
+// 作用：当 UART4/UART5 收到 "photo_ok\r\n" 时，透传同样的字符串到 WiFi 模块。
 // 属于临时/调试辅助功能，不需要时将宏置 0，相关变量/函数/行匹配都不会编译进最终固件。
 #ifndef PHOTO_RELAY_ENABLED
 #define PHOTO_RELAY_ENABLED 1
@@ -101,7 +89,7 @@ bool is_electronic_peripheral(const char *data);
 bool is_common_tool(const char *data);
 extern char *data_part;
 extern char *crc_part;
-extern volatile bool data1_ready; 
+extern volatile bool data1_ready;
 extern int last_mapped_num,mapped_num;
 extern float left_slope;
 extern float right_slope;
@@ -109,9 +97,10 @@ extern uint8 motion_angle_location_for_push_back_flag;
 extern int box_uart_refresh_freq;
 
 extern volatile uint8 uart4_data_reflash;
+extern volatile uint8 uart5_data_reflash;
 
-extern volatile uint16_t uart8_rx_index;          
-extern uint16_t uart4_rx_index ;          
+extern volatile uint16_t uart8_rx_index;
+extern uint16_t uart4_rx_index ;
 extern uint8 confer_push_tip;
 extern uint16 y_coord_counter;
 extern uint8 y_coord_counter_once;
@@ -169,7 +158,8 @@ typedef struct
     char id;
 } OpenmvIdentificationSnapshot;
 
-int openmv_identification_snapshot_read(OpenmvIdentificationSnapshot *snapshot);
+int openmv_object_identification_snapshot_read(OpenmvIdentificationSnapshot *snapshot);
+int openmv_digit_identification_snapshot_read(OpenmvIdentificationSnapshot *snapshot);
 
 // 位置校验协议相关变量
 extern volatile bool position_check_response_ready;
@@ -177,15 +167,8 @@ extern int position_check_response_type;
 extern int position_check_real_row;
 extern int position_check_real_col;
 
-// UART2 STM32 PAW3395 位移数据（累计值，由STM32端累加后发送）
-extern volatile int32_t paw3395_rx_x;
-extern volatile int32_t paw3395_rx_y;
-extern volatile bool paw3395_data_updated;
-
 #ifdef __cplusplus
 }
 #endif
 
 #endif
-
-

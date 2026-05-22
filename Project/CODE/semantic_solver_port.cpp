@@ -25,10 +25,10 @@ extern "C" {
     extern void imu_heading_default_set_deg(float heading_deg);
     
     // OpenART Communication
-    extern void openmv_switch_to_object_model(void);
-    extern void openmv_switch_to_digit_model(void);
-    extern void openmv_request_identification(void);
-    extern void openmv_cancel_identification_request(void);
+    extern void openmv_request_object_identification(void);
+    extern void openmv_request_digit_identification(void);
+    extern void openmv_cancel_object_identification_request(void);
+    extern void openmv_cancel_digit_identification_request(void);
     extern void openmv_identification_flow_reset(void);
     
     extern void openmv_send_remap(void);
@@ -3337,10 +3337,10 @@ char SemanticSolver::get_dry_run_observed_id(const ObservationPlan& plan) const 
 
 namespace {
 
-static OpenmvModelId observation_plan_model_id(bool is_box)
-{
-    return is_box ? OPENMV_MODEL_OBJECT : OPENMV_MODEL_DIGIT;
-}
+	static bool observation_plan_is_box(bool is_box)
+	{
+	    return is_box;
+	}
 
 static const char* observation_plan_model_name(bool is_box)
 {
@@ -3356,58 +3356,14 @@ static void observation_request_model_if_needed(bool is_box,
                                                 point target_pos,
                                                 point observe_pos)
 {
-    OpenmvModelId target_model = observation_plan_model_id(is_box);
-    if (openmv_is_model_ready(target_model)) {
-        rt_kprintf("[OBS-P1] switch skip type=%s target=(%d,%d) observe=(%d,%d) reason=already_ready\n",
-                   observation_plan_type_name(is_box),
-                   target_pos.x + 1, target_pos.y + 1,
-                   observe_pos.x + 1, observe_pos.y + 1);
-        return;
-    }
-
-    if (openmv_get_desired_model() == target_model) {
-        rt_kprintf("[OBS-P1] switch reuse type=%s target=(%d,%d) observe=(%d,%d) reason=pending_same_model\n",
-                   observation_plan_type_name(is_box),
-                   target_pos.x + 1, target_pos.y + 1,
-                   observe_pos.x + 1, observe_pos.y + 1);
-        return;
-    }
-
-    rt_kprintf("[OBS-P1] switch start type=%s target=(%d,%d) observe=(%d,%d)\n",
-               observation_plan_type_name(is_box),
-               target_pos.x + 1, target_pos.y + 1,
-               observe_pos.x + 1, observe_pos.y + 1);
-    if (is_box) {
-        openmv_switch_to_object_model();
-    } else {
-        openmv_switch_to_digit_model();
-    }
+    // 双摄架构：物体和数字模型始终分别就绪，无需切换
+    (void)is_box; (void)target_pos; (void)observe_pos;
 }
 
 static bool observation_wait_model_ready(bool is_box, uint32_t timeout_ms)
 {
-    OpenmvModelId target_model = observation_plan_model_id(is_box);
-    uint32_t switch_start = rt_tick_get();
-
-    if (openmv_is_model_ready(target_model)) {
-        rt_kprintf("[OBS-P1] model ready type=%s elapsed=0 ms\n",
-                   observation_plan_type_name(is_box));
-        return true;
-    }
-
-    while (!openmv_is_model_ready(target_model)) {
-        rt_thread_mdelay(50);
-        if (rt_tick_get() - switch_start > timeout_ms) {
-            rt_kprintf("[OBS-P1] model switch timeout type=%s elapsed=%d ms\n",
-                       observation_plan_type_name(is_box),
-                       (int)(rt_tick_get() - switch_start));
-            return false;
-        }
-    }
-
-    rt_kprintf("[OBS-P1] model switch confirmed type=%s elapsed=%d ms\n",
-               observation_plan_type_name(is_box),
-               (int)(rt_tick_get() - switch_start));
+    // 双摄架构：双模型始终就绪
+    (void)is_box; (void)timeout_ms;
     return true;
 }
 
@@ -5678,30 +5634,12 @@ void SemanticSolver::solve() {
                 rt_kprintf("[DIAG-10] before switch+req for first observation\n");
                 openmv_identification_flow_reset();
 
-                rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 switch obj");
-                openmv_switch_to_object_model();
-                uint32_t switch_start = rt_tick_get();
-                while (!openmv_is_model_ready(OPENMV_MODEL_OBJECT)) {
-                    rt_thread_mdelay(50);
-                    if (rt_tick_get() - switch_start > 3000) {
-                        solver_log("Model Switch Timeout in phase0!");
-                        rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 switch timeout");
-                        rt_kprintf("[PHASE0] model switch timeout after %d ms\n",
-                                   (int)(rt_tick_get() - switch_start));
-                        break;
-                    }
-                }
-                if (openmv_is_model_ready(OPENMV_MODEL_OBJECT)) {
-                    rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 switch ok");
-                    rt_kprintf("[PHASE0] model switch confirmed in %d ms\n",
-                               (int)(rt_tick_get() - switch_start));
-                }
-
-                solver_log("Waiting REQ:ID for first observation...");
+                rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 req obj");
+                solver_log("Requesting object identification for first observation...");
                 waiting_for_id = true;
                 incoming_id = 0;
                 rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 wait ID");
-                openmv_request_identification();
+                openmv_request_object_identification();
 
                 uint32_t req_start = rt_tick_get();
                 bool timeout = false;
@@ -5709,7 +5647,7 @@ void SemanticSolver::solve() {
                      rt_thread_mdelay(100);
                      if (rt_tick_get() - req_start > 10000) {
                          timeout = true;
-                         openmv_cancel_identification_request();
+                         openmv_cancel_object_identification_request();
                          rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 ID timeout");
                          break;
                      }
@@ -5895,19 +5833,19 @@ void SemanticSolver::solve() {
                     waiting_for_id = true;
                     incoming_id = 0;
                     rt_snprintf(last_action_status, sizeof(last_action_status), "P1 wait ID");
-                    openmv_request_identification();
+                    if (is_box) { openmv_request_object_identification(); } else { openmv_request_digit_identification(); }
 
                     solver_log("Waiting for ID...");
                     uint32_t req_start = rt_tick_get();
                     while(waiting_for_id) {
                          rt_thread_mdelay(100);
                          if (!g_demo_enabled) {
-                             openmv_cancel_identification_request();
+                             if (is_box) { openmv_cancel_object_identification_request(); } else { openmv_cancel_digit_identification_request(); }
                              return;
                          }
                          if (rt_tick_get() - req_start > 10000) { // 10s timeout
                              timeout = true;
-                             openmv_cancel_identification_request();
+                             if (is_box) { openmv_cancel_object_identification_request(); } else { openmv_cancel_digit_identification_request(); }
                              rt_snprintf(last_action_status, sizeof(last_action_status), "P1 ID timeout");
                              break;
                          }
