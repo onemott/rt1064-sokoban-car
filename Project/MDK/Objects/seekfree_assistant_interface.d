@@ -26,4 +26,5 @@
   ..\..\Libraries\rttherad_libraries\include\rtm.h \
   ..\..\Libraries\rttherad_libraries\components\finsh\finsh_api.h \
   ..\CODE\zf_common_fifo.h ..\CODE\zf_device_wifi_spi.h \
-  ..\CODE\seekfree_assistant.h ..\CODE\seekfree_assistant_interface.h
+  ..\CODE\serial_uart.h ..\CODE\seekfree_assistant.h \
+  ..\CODE\seekfree_assistant_interface.h
