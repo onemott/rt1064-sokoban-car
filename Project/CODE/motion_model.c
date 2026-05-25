@@ -2796,7 +2796,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
     float initial_abs_col = 0.0f;
     uint8_t axis_lock_enabled = 0u;
     uint8_t lock_is_horizontal = 0u;
-    #define VIS_GUIDE_DATA_RETRY_MAX  (10)
+    #define VIS_GUIDE_DATA_RETRY_MAX  (20)
 
     if (target_row_1based <= 0.0f || target_col_1based <= 0.0f) {
         char target_row_buf[12];
@@ -2881,7 +2881,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             }
 #endif
             rt_kprintf("[VIS_GUIDE] abs snapshot invalid (retry %d), retrying...\n", data_retry);
-            rt_thread_mdelay(50);
+            rt_thread_mdelay(150);
             continue;
         }
         if ((now - snap.tick_ms) > ABS_FRESHNESS_MAX_MS) {
@@ -2901,7 +2901,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 #endif
             rt_kprintf("[VIS_GUIDE] abs stale age=%ums (retry %d), retrying...\n",
                        (unsigned)(now - snap.tick_ms), data_retry);
-            rt_thread_mdelay(50);
+            rt_thread_mdelay(150);
             continue;
         }
 

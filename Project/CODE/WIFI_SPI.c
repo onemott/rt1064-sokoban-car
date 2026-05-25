@@ -378,7 +378,7 @@ void wifi_spi_assistant_thread_entry(void *parameter) {
                 int lx = joystick_data.lx;
                 int ly = joystick_data.ly;
                 int rx = 1 * joystick_data.rx;//平移量
-                int ry = 0 * joystick_data.ry;
+                int ry = 1 * joystick_data.ry;
                 if (lx > 100) lx = 100; if (lx < -100) lx = -100;
                 if (ly > 100) ly = 100; if (ly < -100) ly = -100;
                 if (rx > 100) rx = 100; if (rx < -100) rx = -100;

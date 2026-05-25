@@ -80,6 +80,9 @@ extern int openmv_car_target_row;
 extern int openmv_car_target_col;
 extern int openmv_frame_dt_ms;
 extern volatile uint32_t openmv_car_update_seq;
+extern float openmv_digit_fps_get(void);
+extern float openmv_object_fps_get(void);
+extern float openmv_map_fps_get(void);
 
 extern int solver_next_target_row;
 extern int solver_next_target_col;
@@ -677,12 +680,7 @@ void main(void)
 
         if(rt_sem_trytake(key1_sem) == RT_EOK)
         {
-            // 调试：发送 REQ:ID 触发识别
-			openmv_request_object_identification();
-			openmv_request_digit_identification();
-			ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "request Object+Digit");
-			buzzer_try_send(1);
-			
+
 //			display_overlay_toggle_mode();
         }
         else if(rt_sem_trytake(key2_sem) == RT_EOK)
@@ -879,6 +877,9 @@ void main(void)
                         digit_ident_snap.valid ? digit_ident_snap.id : '-',
                         digit_ident_snap.valid ? display_openmv_ident_label(digit_ident_snap.id) : "--");
         }
+        float digit_fps = openmv_digit_fps_get();
+        float object_fps = openmv_object_fps_get();
+        float map_fps = openmv_map_fps_get();
         display_compact_single_line(manual_state, sizeof(manual_state), semantic_manual_get_state_name());
 
         if (vis_status.can_continue &&
@@ -984,6 +985,13 @@ void main(void)
 //                          hint_line);
 //            display_clear_overlay_lines(18, 18);
         }
+
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE17, CYAN,
+                      "数字模型FPS:%.1f", (double)digit_fps);
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE18, CYAN,
+                      "物体模型FPS:%.1f", (double)object_fps);
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE16, CYAN,
+                      "地图FPS:%.1f", (double)map_fps);
 
 				rt_thread_delay(100);
 		}

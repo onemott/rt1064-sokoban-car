@@ -73,7 +73,7 @@ extern "C" {
 #define VISUAL_TRACK_MEAS_CONFIDENCE   (0.70f) // 目标相关视觉观测默认置信度
 #define VISUAL_GLOBAL_MEAS_CONFIDENCE  (0.95f) // 全局网格视觉观测默认置信度
 #define VISUAL_GLOBAL_LIVE_MIN_CONFIDENCE (0.30f) // 串口 ABS 实时接入的最低置信度
-#define VISUAL_GLOBAL_LIVE_MAX_AGE_MS  (200u)  // 串口 ABS 包在 MCU 侧允许的最大滞留时间
+#define VISUAL_GLOBAL_LIVE_MAX_AGE_MS  (500u)  // 串口 ABS 包在 MCU 侧允许的最大滞留时间
 #define VISUAL_TRACK_MAX_CORRECTION_CM (12.0f) // 目标相关观测单次最大修正
 #define VISUAL_GLOBAL_MAX_CORRECTION_CM (40.0f) // 全局观测单次最大修正
 #define VISUAL_MEAS_MIN_CONFIDENCE     (0.05f)

@@ -281,14 +281,14 @@ void PID_thread_entry_1(void *arg) {
     encoder_Follower1_speed = -encoder_get_count(ENCODER_5);  // 右从动轮 朝前 (B18/B19) 取反使推车向前为正
     encoder_Follower2_speed =  encoder_get_count(ENCODER_6);  // 左从动轮 朝侧 (C9/C10)
 
-//	if(func_abs(encoder_Follower1_speed)<=1)
-//	{
-//		encoder_Follower1_speed = 0;
-//	}
-//	if(func_abs(encoder_Follower2_speed)<=1)
-//	{
-//		encoder_Follower2_speed = 0;
-//	}
+	if(func_abs(encoder_Follower1_speed)<=1)
+	{
+		encoder_Follower1_speed = 0;
+	}
+	if(func_abs(encoder_Follower2_speed)<=1)
+	{
+		encoder_Follower2_speed = 0;
+	}
     encoder_data1_position += encoder_Left_F_speed;
     encoder_data2_position += encoder_Right_F_speed;
     encoder_data3_position += encoder_Left_B_speed;

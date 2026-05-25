@@ -1,8 +1,16 @@
-#include "My_all_headfile.h" 
+#include "My_all_headfile.h"
 #include "WIFI_SPI.h"
 #include "crc8.h" // 使用外部定义的 crc8 算法
 #include <ctype.h>
 #include <stdio.h>
+
+// 双摄架构：物体/数字模型独立推理，ACK 握手已无必要。
+// seq 号过滤 + 超时重发已足够保证可靠传输。
+#define OPENART_ACK_ENABLED 0
+
+// REQ:ID 重发间隔（ms），略大于各模型单帧推理耗时
+#define OBJECT_REQ_RETRY_MS  400  // 物体模型 ~370ms/帧
+#define DIGIT_REQ_RETRY_MS   100  // 数字模型 ~75ms/帧
 #include <stdlib.h>
 #include <string.h>
 
@@ -187,11 +195,17 @@ static volatile uint32_t openmv_object_ident_update_tick_ms = 0u;
 static volatile uint8_t openmv_object_ident_valid = 0u;
 static volatile char openmv_object_ident_id = '\0';
 
+// 物体识别 FPS（UART5 通道，由 OpenART 周期性上报，约每秒 1 次）
+static volatile float openmv_object_fps = 0.0f;
+
 // 数字识别快照（UART4 通道，ID: 0-9, N）
 static volatile uint32_t openmv_digit_ident_update_seq = 0u;
 static volatile uint32_t openmv_digit_ident_update_tick_ms = 0u;
 static volatile uint8_t openmv_digit_ident_valid = 0u;
 static volatile char openmv_digit_ident_id = '\0';
+
+// 数字识别 FPS（UART4 通道，由 OpenART 周期性上报，约每秒 1 次）
+static volatile float openmv_digit_fps = 0.0f;
 
 #define OPENMV_IDENT_IPS_HISTORY_COUNT 6
 #define OPENMV_IDENT_IPS_HEADER_LINE   IPS_LINE9
@@ -663,7 +677,9 @@ static void openmv_handle_uart4_line(const char *uart4_line)
            openmv_identification_flow_append((char[]){id, '\0'});
            semantic_notify_identification(id);
            digit_identification_snapshot_commit(id);
+#if OPENART_ACK_ENABLED
            openmv_send_digit_id_ack();
+#endif
 
            digit_req_id_target = 0;
            digit_last_req_send_time = 0;
@@ -671,7 +687,9 @@ static void openmv_handle_uart4_line(const char *uart4_line)
        } else if (id == 'N') {
            rt_kprintf("[UART4] RES:ID -> 'N' (数字侧负样本) req=%lu\r\n", req_seq);
            digit_identification_snapshot_commit(id);
+#if OPENART_ACK_ENABLED
            openmv_send_digit_id_ack();
+#endif
 
            digit_req_id_target = 0;
            digit_last_req_send_time = 0;
@@ -679,6 +697,11 @@ static void openmv_handle_uart4_line(const char *uart4_line)
        } else {
            rt_kprintf("[UART4] RES:ID ignored unsupported id '%c' (digit channel)\r\n",
                       (id >= 32 && id < 127) ? id : '?');
+       }
+   } else if (strncmp(body, "FPS:", 4) == 0) {
+       float fps = 0.0f;
+       if (sscanf(body + 4, "%f", &fps) == 1) {
+           openmv_digit_fps = fps;
        }
    }
 }
@@ -805,15 +828,20 @@ static void openmv_handle_uart5_line(const char *uart5_line)
            openmv_identification_flow_append((char[]){id, '\0'});
            semantic_notify_identification(id);
            object_identification_snapshot_commit(id);
+#if OPENART_ACK_ENABLED
            openmv_send_object_id_ack();
+#endif
 
            object_req_id_target = 0;
            object_last_req_send_time = 0;
            object_req_id_pending_seq = 0;
        } else if (id == 'N') {
            rt_kprintf("[UART5] RES:ID -> 'N' (物体侧负样本) req=%lu\r\n", req_seq);
+           semantic_notify_identification(id);
            object_identification_snapshot_commit(id);
+#if OPENART_ACK_ENABLED
            openmv_send_object_id_ack();
+#endif
 
            object_req_id_target = 0;
            object_last_req_send_time = 0;
@@ -821,6 +849,11 @@ static void openmv_handle_uart5_line(const char *uart5_line)
        } else {
            rt_kprintf("[UART5] RES:ID ignored unsupported id '%c' (object channel)\r\n",
                       (id >= 32 && id < 127) ? id : '?');
+       }
+   } else if (strncmp(body, "FPS:", 4) == 0) {
+       float fps = 0.0f;
+       if (sscanf(body + 4, "%f", &fps) == 1) {
+           openmv_object_fps = fps;
        }
    }
 }
@@ -933,6 +966,9 @@ static int openmv_abs_debug_dt_ms = 0;
 static float openmv_abs_debug_conf = 0.0f;
 static char openmv_abs_debug_raw_line[OPENMV_ABS_DEBUG_RAW_LEN];
 
+// 地图端 FPS（UART8 通道，由 OpenART 周期性上报）
+static volatile float openmv_map_fps = 0.0f;
+
 #define OPENMV_ABS_CONF_FALLBACK_DEFAULT (0.95f)
 #define OPENMV_ABS_PARSE_NOTICE_NO_CRC   (1u << 0)
 #define OPENMV_ABS_PARSE_NOTICE_NO_CAR   (1u << 1)
@@ -1030,20 +1066,17 @@ static int openmv_parse_abs_packet(const char *line,
 
    crc_tag = strstr(line, ";CRC:");
    if (crc_tag != RT_NULL) {
-       packet->has_crc = 1u;
-       if (!openmv_parse_crc8_hex_byte(crc_tag + 5, &expect_crc)) {
-           if (fail_reason != RT_NULL) {
-               *fail_reason = "bad_crc_field";
+       if (openmv_parse_crc8_hex_byte(crc_tag + 5, &expect_crc)) {
+           body_len = (size_t)(crc_tag - line);
+           calc_crc = crc8((const uint8_t *)line, (uint16_t)body_len);
+           if (calc_crc == expect_crc) {
+               packet->has_crc = 1u;
            }
-           return 0;
+           // CRC mismatch: fall through, treat as no-CRC (ABS coords still usable)
        }
-       body_len = (size_t)(crc_tag - line);
-       calc_crc = crc8((const uint8_t *)line, (uint16_t)body_len);
-       if (calc_crc != expect_crc) {
-           if (fail_reason != RT_NULL) {
-               *fail_reason = "crc_mismatch";
-           }
-           return 0;
+       // bad CRC field or mismatch: ignore CRC, parse full line
+       if (!packet->has_crc) {
+           body_len = strlen(line);
        }
    } else {
        body_len = strlen(line);
@@ -1346,6 +1379,39 @@ int openmv_digit_identification_snapshot_read(OpenmvIdentificationSnapshot *snap
    return snapshot->valid ? 1 : 0;
 }
 
+float openmv_digit_fps_get(void)
+{
+   float fps;
+   rt_base_t level;
+
+   level = rt_hw_interrupt_disable();
+   fps = openmv_digit_fps;
+   rt_hw_interrupt_enable(level);
+   return fps;
+}
+
+float openmv_object_fps_get(void)
+{
+   float fps;
+   rt_base_t level;
+
+   level = rt_hw_interrupt_disable();
+   fps = openmv_object_fps;
+   rt_hw_interrupt_enable(level);
+   return fps;
+}
+
+float openmv_map_fps_get(void)
+{
+   float fps;
+   rt_base_t level;
+
+   level = rt_hw_interrupt_disable();
+   fps = openmv_map_fps;
+   rt_hw_interrupt_enable(level);
+   return fps;
+}
+
 static void openmv_feed_byte(uint8 b) {
    // 简单的行缓冲处理
    if (rx8_line_pos >= sizeof(rx8_line_buf) - 1) {
@@ -1559,6 +1625,13 @@ static void openmv_feed_byte(uint8 b) {
                        position_check_response_ready = true;
                        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, RED, "CHECK MIS:%d,%d", r, c);
                    }
+               }
+           }
+           // 8. 地图端帧率上报
+           else if (strncmp(rx8_line_buf, "FPS:", 4) == 0) {
+               float fps = 0.0f;
+               if (sscanf(rx8_line_buf + 4, "%f", &fps) == 1) {
+                   openmv_map_fps = fps;
                }
            }
            
@@ -2279,7 +2352,7 @@ static void openmv_map_thread_entry(void* parameter) {
        if (object_req_id_target != 0) {
            char req_cmd[48];
            uint32_t current_time = rt_tick_get();
-           if (current_time - object_last_req_send_time > 180) {
+           if (current_time - object_last_req_send_time > OBJECT_REQ_RETRY_MS) {
                openmv_format_req_cmd(req_cmd, sizeof(req_cmd),
                                      object_req_id_pending_seq);
                uart5_send_cmd(req_cmd);
@@ -2291,7 +2364,7 @@ static void openmv_map_thread_entry(void* parameter) {
        if (digit_req_id_target != 0) {
            char req_cmd[48];
            uint32_t current_time = rt_tick_get();
-           if (current_time - digit_last_req_send_time > 180) {
+           if (current_time - digit_last_req_send_time > DIGIT_REQ_RETRY_MS) {
                openmv_format_req_cmd(req_cmd, sizeof(req_cmd),
                                      digit_req_id_pending_seq);
                uart4_send_cmd(req_cmd);

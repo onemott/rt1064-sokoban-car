@@ -82,7 +82,7 @@ void openmv_send_digit_id_ack(void);
 // 作用：当 UART4/UART5 收到 "photo_ok\r\n" 时，透传同样的字符串到 WiFi 模块。
 // 属于临时/调试辅助功能，不需要时将宏置 0，相关变量/函数/行匹配都不会编译进最终固件。
 #ifndef PHOTO_RELAY_ENABLED
-#define PHOTO_RELAY_ENABLED 1
+#define PHOTO_RELAY_ENABLED 0
 #endif
 
 bool is_electronic_peripheral(const char *data);
@@ -160,6 +160,19 @@ typedef struct
 
 int openmv_object_identification_snapshot_read(OpenmvIdentificationSnapshot *snapshot);
 int openmv_digit_identification_snapshot_read(OpenmvIdentificationSnapshot *snapshot);
+
+/**
+ * @brief 读取数字识别 OpenART 上报的最新帧率（FPS）
+ * @return 帧率值（浮点，单位 fps），无数据时返回 0.0
+ */
+float openmv_digit_fps_get(void);
+
+/**
+ * @brief 读取物体识别 OpenART 上报的最新帧率（FPS）
+ * @return 帧率值（浮点，单位 fps），无数据时返回 0.0
+ */
+float openmv_object_fps_get(void);
+float openmv_map_fps_get(void);
 
 // 位置校验协议相关变量
 extern volatile bool position_check_response_ready;
