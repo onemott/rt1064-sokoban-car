@@ -1601,9 +1601,9 @@ static void openmv_feed_byte(uint8 b) {
                    // 实时转发给APP更新地图
                    wifi_spi_send_car(r, c, dr, dc);
                    // 顶部不再显示视觉位姿摘要，统一由 main.c 的正式区显示。
+                   // LINE3 留给 main.c 的 FLW 从动轮编码器，不在此清空。
                    ipsPhone_show(IPS_X_LEFT, IPS_LINE1, BLACK, " ");
                    ipsPhone_show(IPS_X_LEFT, IPS_LINE2, BLACK, " ");
-                   ipsPhone_show(IPS_X_LEFT, IPS_LINE3, BLACK, " ");
                }
            }
            // 6. 处理位置匹配响应 $MATCH$
