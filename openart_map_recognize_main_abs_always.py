@@ -1,3 +1,7 @@
+# openart_map_recognize_main_abs_always.py
+# ==========================================
+# ★ 当前地图端正在使用的版本（生产版本）
+# ==========================================
 import sensor, image, time, math
 from machine import UART
 

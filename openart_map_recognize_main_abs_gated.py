@@ -1,3 +1,8 @@
+# openart_map_recognize_main_abs_gated.py
+# ==========================================
+# 实验版本（门控/条件触发），非当前生产使用
+# 生产版本见 openart_map_recognize_main_abs_always.py
+# ==========================================
 import sensor, image, time, math
 from machine import UART
 
