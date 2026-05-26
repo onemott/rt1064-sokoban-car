@@ -173,6 +173,7 @@ float openmv_digit_fps_get(void);
  */
 float openmv_object_fps_get(void);
 float openmv_map_fps_get(void);
+uint32_t openmv_abs_break_count_get(void);
 
 // 位置校验协议相关变量
 extern volatile bool position_check_response_ready;

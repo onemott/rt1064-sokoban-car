@@ -189,6 +189,8 @@ static uint16_t openmv_abs_diag_failure_total = 0u;
 static uint16_t openmv_abs_diag_streak = 0u;
 static uint16_t openmv_abs_diag_reason_count = 0u;
 static uint8_t openmv_abs_diag_reason = OPENMV_ABS_DIAG_NONE;
+static volatile uint32_t openmv_abs_break_count = 0u;
+static volatile uint8_t openmv_abs_gone_stale = 0u;
 // 物体识别快照（UART5 通道，ID: A-J, N）
 static volatile uint32_t openmv_object_ident_update_seq = 0u;
 static volatile uint32_t openmv_object_ident_update_tick_ms = 0u;
@@ -905,8 +907,12 @@ void openmv_request_map(void) {
 * @note  发送 $REMAP$\n 给视觉端，使其强制回到 STATE_FIND_MAP 重新扫图
 */
 void openmv_send_remap(void) {
-   uart_putstr(USART_8, (const int8*)"$REMAP$\n");
-   rt_kprintf("[UART8] -> $REMAP$\n");
+   int i;
+   for (i = 0; i < 3; i++) {
+       uart_putstr(USART_8, (const int8*)"$REMAP$\n");
+       rt_thread_mdelay(10);
+   }
+   rt_kprintf("[UART8] -> $REMAP$ (x3)\n");
 }
 
 static void openmv_send_find_map_mode_command(const char* mode_name)
@@ -1226,6 +1232,10 @@ int openmv_abs_committed_snapshot_read(OpenmvAbsCommittedSnapshot *snapshot)
        return 0;
    }
 
+   if (openmv_abs_gone_stale != 0u) {
+       return 0;
+   }
+
    seq_begin = openmv_abs_update_seq;
    if (seq_begin == 0u || (seq_begin & 0x1u) != 0u) {
        return 0;
@@ -1256,6 +1266,10 @@ int openmv_abs_debug_snapshot_read(OpenmvAbsDebugSnapshot *snapshot)
    uint32_t seq_end = 0u;
 
    if (snapshot == RT_NULL) {
+       return 0;
+   }
+
+   if (openmv_abs_gone_stale != 0u) {
        return 0;
    }
 
@@ -1412,6 +1426,17 @@ float openmv_map_fps_get(void)
    return fps;
 }
 
+uint32_t openmv_abs_break_count_get(void)
+{
+   uint32_t count;
+   rt_base_t level;
+
+   level = rt_hw_interrupt_disable();
+   count = openmv_abs_break_count;
+   rt_hw_interrupt_enable(level);
+   return count;
+}
+
 static void openmv_feed_byte(uint8 b) {
    // 简单的行缓冲处理
    if (rx8_line_pos >= sizeof(rx8_line_buf) - 1) {
@@ -1528,6 +1553,7 @@ static void openmv_feed_byte(uint8 b) {
                    openmv_abs_conf = packet.conf;
                    openmv_abs_update_tick_ms = rt_tick_get();
                    openmv_abs_update_seq++;
+                   openmv_abs_gone_stale = 0u;
 
                    if (!packet.has_crc) {
                        notice_mask |= OPENMV_ABS_PARSE_NOTICE_NO_CRC;
@@ -1627,7 +1653,16 @@ static void openmv_feed_byte(uint8 b) {
                    }
                }
            }
-           // 8. 地图端帧率上报
+           // 8. ABS 断流信号（重复发送仅标记 stale，不重复计数）
+           else if (strncmp(rx8_line_buf, "$ABSBREAK$", 10) == 0) {
+               if (openmv_abs_gone_stale == 0u) {
+                   openmv_abs_break_count++;
+                   rt_kprintf("[UART8] ABS break signal received, count=%lu\r\n",
+                              (unsigned long)openmv_abs_break_count);
+               }
+               openmv_abs_gone_stale = 1u;
+           }
+           // 9. 地图端帧率上报
            else if (strncmp(rx8_line_buf, "FPS:", 4) == 0) {
                float fps = 0.0f;
                if (sscanf(rx8_line_buf + 4, "%f", &fps) == 1) {

@@ -83,6 +83,7 @@ extern volatile uint32_t openmv_car_update_seq;
 extern float openmv_digit_fps_get(void);
 extern float openmv_object_fps_get(void);
 extern float openmv_map_fps_get(void);
+extern uint32_t openmv_abs_break_count_get(void);
 
 extern int solver_next_target_row;
 extern int solver_next_target_col;
@@ -993,6 +994,12 @@ void main(void)
         ipsPhone_show(IPS_X_LEFT, IPS_LINE16, CYAN,
                       "地图FPS:%.1f", (double)map_fps);
 
+        {
+            uint32_t break_cnt = openmv_abs_break_count_get();
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE13,
+                          break_cnt > 0u ? YELLOW : CYAN,
+                          "ABS断流:%d", (int)break_cnt);
+        }
 				rt_thread_delay(100);
 		}
 }
