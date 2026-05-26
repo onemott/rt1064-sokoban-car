@@ -191,6 +191,23 @@ static uint16_t openmv_abs_diag_reason_count = 0u;
 static uint8_t openmv_abs_diag_reason = OPENMV_ABS_DIAG_NONE;
 static volatile uint32_t openmv_abs_break_count = 0u;
 static volatile uint8_t openmv_abs_gone_stale = 0u;
+static volatile int8_t openmv_abs_break_last_reason = -1;
+
+// ABS 断流错误码标签（与 OpenART ABSBREAK_* 对齐）
+// 0=无车 1=无图 2=尺寸 3=格心 4=UV 5=超界 6=异常
+const char* openmv_abs_break_reason_label(int8_t code)
+{
+   switch (code) {
+   case 0: return "无车";
+   case 1: return "无图";
+   case 2: return "尺寸";
+   case 3: return "格心";
+   case 4: return "UV";
+   case 5: return "超界";
+   case 6: return "异常";
+   default: return "-";
+   }
+}
 // 物体识别快照（UART5 通道，ID: A-J, N）
 static volatile uint32_t openmv_object_ident_update_seq = 0u;
 static volatile uint32_t openmv_object_ident_update_tick_ms = 0u;
@@ -1437,6 +1454,17 @@ uint32_t openmv_abs_break_count_get(void)
    return count;
 }
 
+int8_t openmv_abs_break_last_reason_get(void)
+{
+   int8_t reason;
+   rt_base_t level;
+
+   level = rt_hw_interrupt_disable();
+   reason = openmv_abs_break_last_reason;
+   rt_hw_interrupt_enable(level);
+   return reason;
+}
+
 static void openmv_feed_byte(uint8 b) {
    // 简单的行缓冲处理
    if (rx8_line_pos >= sizeof(rx8_line_buf) - 1) {
@@ -1654,11 +1682,17 @@ static void openmv_feed_byte(uint8 b) {
                }
            }
            // 8. ABS 断流信号（重复发送仅标记 stale，不重复计数）
+           //    格式：$ABSBREAK$ 或 $ABSBREAK$:N（N=0..5 错误码）
            else if (strncmp(rx8_line_buf, "$ABSBREAK$", 10) == 0) {
+               int break_code = -1;
+               if (rx8_line_buf[10] == ':' && rx8_line_buf[11] >= '0' && rx8_line_buf[11] <= '9') {
+                   break_code = (int)(rx8_line_buf[11] - '0');
+               }
                if (openmv_abs_gone_stale == 0u) {
                    openmv_abs_break_count++;
-                   rt_kprintf("[UART8] ABS break signal received, count=%lu\r\n",
-                              (unsigned long)openmv_abs_break_count);
+                   openmv_abs_break_last_reason = (uint8_t)break_code;
+                   rt_kprintf("[UART8] ABS break signal received, count=%lu code=%d\r\n",
+                              (unsigned long)openmv_abs_break_count, break_code);
                }
                openmv_abs_gone_stale = 1u;
            }
