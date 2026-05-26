@@ -32,7 +32,7 @@ ENABLE_DEBUG_LOG = not IS_RELEASE_MODE
 
 # ==================== 模型配置 ====================
 
-MODEL_PATH    = "/sd/digit_cnn_model_simple_int8_io_uint8.tflite"
+MODEL_PATH    = "/sd/ZVZNet_digit_cnn_80x60_huidu_20260524_230516_int8_uint8_in_float_out.tflite"
 MODEL_LABELS  = [
     "digit_0",
     "digit_1",
@@ -46,12 +46,19 @@ MODEL_LABELS  = [
     "digit_9",
 ]
 MODEL_THRESH  = 0.80         # 单帧最低置信度
-MODEL_FRAMESIZE = sensor.QQVGA
-MODEL_WINDOWING = (160, 120)
 
 # ----- 通用配置 -----
 ENABLE_DIAG   = False        # True=每帧打印全部 10 类分数，False=仅打印决策结果
-PRINT_EVERY   = 3            # 每 N 帧打印一次状态行（0 = 不打印）
+PRINT_EVERY   = 1            # 每 N 帧打印一次状态行（0 = 不打印）
+
+# ----- FPS UART 发送配置 -----
+ENABLE_FPS_UART = True       # 是否通过 UART 向小车发送帧率
+FPS_SEND_EVERY  = 30         # 每 N 帧发送一次帧率（30 帧 ≈ 约 1 秒）
+
+# ----- ACK 握手配置 -----
+# 双摄架构下两个模型独立推理，无需 ACK 握手同步状态。
+# 小车端通过 seq 号过滤过期响应，REQ 丢包时靠 180ms 超时重发即可。
+ENABLE_ACK_HANDSHAKE = False  # True=旧行为(等ACK防重发), False=无ACK直接返结果
 
 # ----- 失败帧保存配置 -----
 ENABLE_FAIL_FRAME_SAVE = False
@@ -68,7 +75,7 @@ blue  = LED(3)
 
 # ==================== UART ====================
 UART_BAUDRATE = 115200
-uart = UART(12, baudrate=UART_BAUDRATE)
+uart = UART(2, baudrate=UART_BAUDRATE)
 UART_RX_BUFFER_MAX = 512
 # ==================== 全局状态 ====================
 net = None
@@ -293,7 +300,7 @@ def parse_protocol_command(cmd):
 
 
 def handle_identification_request(req_seq, model_seq):
-    if wait_for_ack:
+    if ENABLE_ACK_HANDSHAKE and wait_for_ack:
         if req_seq == last_result_request_seq and model_seq == last_result_model_seq:
             send_cached_result_packet()
         else:
@@ -324,7 +331,8 @@ def process_uart_command(cmd):
     if base_cmd == "REQ:ID":
         handle_identification_request(req_seq, model_seq)
     elif base_cmd == "ACK:ID":
-        handle_identification_ack(req_seq, model_seq)
+        if ENABLE_ACK_HANDSHAKE:
+            handle_identification_ack(req_seq, model_seq)
     else:
         debug_log("[CMD] Unknown: '{}'".format(cmd))
 
@@ -387,11 +395,11 @@ def load_model():
             gc.collect()
             debug_log("[Switch] Old model unloaded, GC done.")
 
-        sensor.set_framesize(MODEL_FRAMESIZE)
-        time.sleep_ms(60)
-        debug_log("[Switch] Framesize changed to:", MODEL_FRAMESIZE)
-        sensor.set_windowing(MODEL_WINDOWING)
-        debug_log("[Switch] Windowing changed to:", MODEL_WINDOWING)
+        # sensor.set_framesize(MODEL_FRAMESIZE)
+        # time.sleep_ms(60)
+        # debug_log("[Switch] Framesize changed to:", MODEL_FRAMESIZE)
+        # sensor.set_windowing(MODEL_WINDOWING)
+        # debug_log("[Switch] Windowing changed to:", MODEL_WINDOWING)
 
         for _ in range(2):
             time.sleep_ms(30)
@@ -469,14 +477,14 @@ def run_inference(img):
         return None, None
 
     try:
-        # 数字识别预处理：灰度 + Otsu 二值化 + 腐蚀
-        img.to_grayscale()
+        # # 数字识别预处理：灰度 + Otsu 二值化 + 腐蚀
+        # img.to_grayscale()
 
-        thresh = img.get_histogram().get_threshold().value()
-        img.binary([(thresh, 255)])
+        # thresh = img.get_histogram().get_threshold().value()
+        # img.binary([(thresh, 255)])
 
-        # 腐蚀：与电脑端生成数据集时的操作 (cv2.erode) 保持一致
-        img.erode(1)
+        # # 腐蚀：与电脑端生成数据集时的操作 (cv2.erode) 保持一致
+        # img.erode(1)
 
         objs = tf.classify(net, img, min_scale=1.0, scale_mul=0.5,
                            x_overlap=0.0, y_overlap=0.0)
@@ -506,18 +514,17 @@ def run_inference(img):
 
 # ==================== 摄像头初始化 ====================
 sensor.reset()
-sensor.set_pixformat(sensor.RGB565)
+sensor.set_pixformat(sensor.GRAYSCALE)
+sensor.set_framesize(sensor.QQVGA)
 sensor.set_framerate(60)
-sensor.set_framesize(MODEL_FRAMESIZE)
 sensor.set_auto_whitebal(False)
 sensor.set_auto_exposure(False, exposure_us=500)
 sensor.set_auto_gain(False)
-sensor.set_windowing(MODEL_WINDOWING)
 sensor.set_vflip(True)
 time.sleep_ms(100)
 sensor.set_hmirror(True)
 time.sleep_ms(100)
-sensor.skip_frames(time=2000)
+sensor.skip_frames(time=200)
 
 
 # ==================== 启动 & 加载模型 ====================
@@ -541,22 +548,30 @@ debug_log("[Init] Digit model ready.")
 # ================================================================
 #
 #  OpenART 每次收到 REQ:ID 只做单帧推理并立即返回 RES:ID:X。
-#  真正的识别决策由 MCU 实现多帧投票或加权累积。
+#  真正的识别决策由 MCU 通过以下方式实现：
 #
 #  --- 方案 A：多帧标签投票（最简单）---
 #
 #    results = []
-#    for i in range(5):
+#    for i in range(5):              # 连续请求 5 次
 #        uart_send("REQ:ID")
 #        resp = uart_recv()          # 收到 "RES:ID:X:..."
 #        results.append(resp.id)     # X = 0~9 或 N
 #        delay(100ms)
 #
+#    # 取出现次数最多的标签
 #    final = majority_vote(results)
 #    if final != 'N' and count(final) >= 3:
 #        确认识别 = final
 #    else:
 #        识别失败
+#
+#  --- 方案 B：带置信度的加权累积（更精准，需扩展协议）---
+#
+#    如需更精准的决策，可在 RES:ID 协议中增加置信度字段：
+#      协议: RES:ID:X:CONF:SEQ:...
+#      MCU 累积多次响应的 (类别, 置信度)，取平均置信度最高且
+#      与第二名差距 > MARGIN 的类别。
 #
 #  --- 阈值调节建议 ---
 #
@@ -567,6 +582,7 @@ debug_log("[Init] Digit model ready.")
 
 
 # ==================== 主循环 ====================
+# 每帧持续推理维持画面新鲜度，收到 REQ:ID 时立即返回当前帧结果
 frame_count = 0
 clock = time.clock()
 
@@ -589,12 +605,9 @@ while True:
 
     # ---- 3. 收到 REQ:ID → 立即返回单帧结果 ----
     if need_to_send_result and label is not None:
-        if conf < current_thresh:
-            result_label = "Unknown"
-        else:
-            result_label = label
-
-        out_id = encode_result_to_protocol_id(result_label)
+        # 数字模型只有 0-9 十个类，无背景类，始终返回 top-1 预测。
+        # 置信度由小车端在多帧投票中自行判断。
+        out_id = encode_result_to_protocol_id(label)
         result_body = "RES:ID:{}:{}:{}".format(
             out_id,
             pending_request_seq,
@@ -606,12 +619,12 @@ while True:
         if ENABLE_DEBUG_LOG:
             debug_log("[TX] " + sent)
 
-        wait_for_ack = True
+        wait_for_ack = ENABLE_ACK_HANDSHAKE
         need_to_send_result = False
         pending_request_generation = None
         pending_request_is_fresh = False
 
-    # ---- 4. 调试打印 ----
+    # ---- 4. 调试打印 & FPS 发送 ----
     frame_count += 1
     if (ENABLE_DEBUG_LOG and PRINT_EVERY > 0 and label is not None and
             frame_count % PRINT_EVERY == 0):
@@ -619,5 +632,11 @@ while True:
         line = "[F{:05d}] {} ({:.1f}%)  FPS={:.1f}".format(
             frame_count, label, conf * 100, fps)
         debug_log(line)
+
+    if ENABLE_FPS_UART and FPS_SEND_EVERY > 0 and \
+            frame_count % FPS_SEND_EVERY == 0:
+        fps = clock.fps()
+        fps_body = "FPS:{:.1f}".format(fps)
+        send_protocol_line(fps_body)
 
     handle_uart_input()

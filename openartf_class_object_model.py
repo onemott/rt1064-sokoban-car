@@ -51,7 +51,16 @@ MODEL_WINDOWING = (224, 224)
 
 # ----- 通用配置 -----
 ENABLE_DIAG   = False        # True=每帧打印全部 11 类分数，False=仅打印决策结果
-PRINT_EVERY   = 1            # 每 N 帧打印一次状态行（0 = 不打印）
+PRINT_EVERY   = 0           # 每 N 帧打印一次状态行（0 = 不打印）
+
+# ----- FPS UART 发送配置 -----
+ENABLE_FPS_UART = True       # 是否通过 UART 向小车发送帧率
+FPS_SEND_EVERY  = 30         # 每 N 帧发送一次帧率（30 帧 ≈ 约 1 秒）
+
+# ----- ACK 握手配置 -----
+# 双摄架构下两个模型独立推理，无需 ACK 握手同步状态。
+# 小车端通过 seq 号过滤过期响应，REQ 丢包时靠 180ms 超时重发即可。
+ENABLE_ACK_HANDSHAKE = False  # True=旧行为(等ACK防重发), False=无ACK直接返结果
 
 # ----- 失败帧保存配置 -----
 ENABLE_FAIL_FRAME_SAVE = False
@@ -333,7 +342,7 @@ def parse_protocol_command(cmd):
 
 
 def handle_identification_request(req_seq, model_seq):
-    if wait_for_ack:
+    if ENABLE_ACK_HANDSHAKE and wait_for_ack:
         if req_seq == last_result_request_seq and model_seq == last_result_model_seq:
             send_cached_result_packet()
         else:
@@ -364,7 +373,8 @@ def process_uart_command(cmd):
     if base_cmd == "REQ:ID":
         handle_identification_request(req_seq, model_seq)
     elif base_cmd == "ACK:ID":
-        handle_identification_ack(req_seq, model_seq)
+        if ENABLE_ACK_HANDSHAKE:
+            handle_identification_ack(req_seq, model_seq)
     else:
         debug_log("[CMD] Unknown: '{}'".format(cmd))
 
@@ -551,7 +561,7 @@ sensor.set_vflip(True)
 time.sleep_ms(100)
 sensor.set_hmirror(True)
 time.sleep_ms(100)
-sensor.skip_frames(time=2000)
+sensor.skip_frames(time=200)
 
 
 # ==================== 启动 & 加载模型 ====================
@@ -649,12 +659,12 @@ while True:
         if ENABLE_DEBUG_LOG:
             debug_log("[TX] " + sent)
 
-        wait_for_ack = True
+        wait_for_ack = ENABLE_ACK_HANDSHAKE
         need_to_send_result = False
         pending_request_generation = None
         pending_request_is_fresh = False
 
-    # ---- 4. 调试打印 ----
+    # ---- 4. 调试打印 & FPS 发送 ----
     frame_count += 1
     if (ENABLE_DEBUG_LOG and PRINT_EVERY > 0 and label is not None and
             frame_count % PRINT_EVERY == 0):
@@ -662,5 +672,11 @@ while True:
         line = "[F{:05d}] {} ({:.1f}%)  FPS={:.1f}".format(
             frame_count, label, conf * 100, fps)
         debug_log(line)
+
+    if ENABLE_FPS_UART and FPS_SEND_EVERY > 0 and \
+            frame_count % FPS_SEND_EVERY == 0:
+        fps = clock.fps()
+        fps_body = "FPS:{:.1f}".format(fps)
+        send_protocol_line(fps_body)
 
     handle_uart_input()

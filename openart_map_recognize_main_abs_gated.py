@@ -435,23 +435,6 @@ def build_abs_output(car_center_row, car_center_col, car_final_row, car_final_co
         frame_dt_raw_ms, conf)
     return "%s;CRC:%02X\n" % (body, calc_crc8(body))
 
-def center_coords_to_grid_index(center_row, center_col, rows=RawGrid_rows, cols=RawGrid_cols):
-    """
-    将连续格心坐标回退为最近的 0-based 离散格坐标。
-    TRACKING 下优先保证 ABS 连续输出，CAR 仅作为兼容字段兜底。
-    """
-    row = int(math.floor(center_row - 0.5))
-    col = int(math.floor(center_col - 0.5))
-    if row < 0:
-        row = 0
-    elif row >= rows:
-        row = rows - 1
-    if col < 0:
-        col = 0
-    elif col >= cols:
-        col = cols - 1
-    return row, col
-
 def check_color_in_threshold(l, a, b, threshold):
     """检查 LAB 值是否在阈值范围内"""
     # OpenMV 阈值格式: (L_min, L_max, A_min, A_max, B_min, B_max)
@@ -712,6 +695,29 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
     if best_car_blob:
         detected_blobs.append(best_car_blob)
 
+    centers = find_grid_centers(map_corners)
+    if not centers:
+        log_event("WARN", "Grid centers calculation failed.")
+        push_abs_diag(ABS_DIAG_CENTERS_FAIL, abs_diag)
+        return (tracking_pos_history, pending_check_target,
+                last_abs_log_msg, last_abs_log_tick_ms,
+                last_car_status_flags, last_car_status_tick_ms)
+
+    est_cell_w = w / RawGrid_cols
+    est_cell_h = h / RawGrid_rows
+    car_raw_r = -1
+    car_raw_c = -1
+    car_idx = -1
+    min_dist_sq = float('inf')
+    best_blob_cx = -1
+    best_blob_cy = -1
+    best_blob_rect = None
+
+    last_stable_idx = -1
+    if len(tracking_pos_history) > 0:
+        last_r, last_c = tracking_pos_history[-1]
+        last_stable_idx = last_r * RawGrid_cols + last_c
+
     if not detected_blobs:
         car_status_flags, car_status_msg = analyze_car_detection_failure(img, roi, green_blobs, blue_blobs)
         update_car_status_diag(car_status_diag, car_status_flags)
@@ -724,115 +730,93 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
                 last_abs_log_msg, last_abs_log_tick_ms,
                 last_car_status_flags, last_car_status_tick_ms)
 
-    best_blob = detected_blobs[0]
-    best_blob_cx = best_blob.cx()
-    best_blob_cy = best_blob.cy()
-    best_blob_rect = best_blob.rect()
-
-    measured_center = measure_car_global_center(best_blob_cx, best_blob_cy, map_corners)
-    if not measured_center:
-        push_abs_diag(ABS_DIAG_UV_FAIL, abs_diag)
-        tracking_pos_history = []
-        return (tracking_pos_history, pending_check_target,
-                last_abs_log_msg, last_abs_log_tick_ms,
-                last_car_status_flags, last_car_status_tick_ms)
-
-    car_center_row, car_center_col = measured_center
-
-    if allow_check_reply:
-        car_final_row, car_final_col = center_coords_to_grid_index(
-            car_center_row, car_center_col)
-    else:
-        centers = find_grid_centers(map_corners)
-        if not centers:
-            log_event("WARN", "Grid centers calculation failed.")
-            push_abs_diag(ABS_DIAG_CENTERS_FAIL, abs_diag)
-            return (tracking_pos_history, pending_check_target,
-                    last_abs_log_msg, last_abs_log_tick_ms,
-                    last_car_status_flags, last_car_status_tick_ms)
-
-        est_cell_w = w / RawGrid_cols
-        est_cell_h = h / RawGrid_rows
-        car_final_row = -1
-        car_final_col = -1
-        min_dist_sq = float('inf')
-
-        last_stable_idx = -1
-        if len(tracking_pos_history) > 0:
-            last_r, last_c = tracking_pos_history[-1]
-            last_stable_idx = last_r * RawGrid_cols + last_c
-
+    for blob in detected_blobs:
+        blob_cx, blob_cy = blob.cx(), blob.cy()
         for idx, (cx, cy) in enumerate(centers):
-            dist_sq = (best_blob_cx - cx)**2 + (best_blob_cy - cy)**2
+            dist_sq = (blob_cx - cx)**2 + (blob_cy - cy)**2
             if idx == last_stable_idx:
                 dist_sq = dist_sq * 0.6
 
             limit_dist_sq = (est_cell_w * 0.6)**2 + (est_cell_h * 0.6)**2
             if dist_sq < limit_dist_sq and dist_sq < min_dist_sq:
                 min_dist_sq = dist_sq
-                car_final_row = idx // RawGrid_cols
-                car_final_col = idx % RawGrid_cols
+                car_idx = idx
+                best_blob_cx = blob_cx
+                best_blob_cy = blob_cy
+                best_blob_rect = blob.rect()
+                car_raw_r = idx // RawGrid_cols
+                car_raw_c = idx % RawGrid_cols
 
-        if car_final_row < 0 or car_final_col < 0:
-            update_car_status_diag(car_status_diag, CAR_STATUS_OUT_OF_ROI)
-            last_car_status_flags, last_car_status_tick_ms = maybe_send_car_status(
-                last_car_status_flags, last_car_status_tick_ms, CAR_STATUS_OUT_OF_ROI, car_status_diag)
-            tracking_pos_history = []
-            return (tracking_pos_history, pending_check_target,
-                    last_abs_log_msg, last_abs_log_tick_ms,
-                    last_car_status_flags, last_car_status_tick_ms)
+    if car_raw_r < 0 or car_raw_c < 0:
+        update_car_status_diag(car_status_diag, CAR_STATUS_OUT_OF_ROI)
+        last_car_status_flags, last_car_status_tick_ms = maybe_send_car_status(
+            last_car_status_flags, last_car_status_tick_ms, CAR_STATUS_OUT_OF_ROI, car_status_diag)
+        tracking_pos_history = []
+        return (tracking_pos_history, pending_check_target,
+                last_abs_log_msg, last_abs_log_tick_ms,
+                last_car_status_flags, last_car_status_tick_ms)
 
+    car_final_row = car_raw_r
+    car_final_col = car_raw_c
     update_car_status_diag(car_status_diag, CAR_STATUS_FOUND)
     last_car_status_flags, last_car_status_tick_ms = maybe_send_car_status(
         last_car_status_flags, last_car_status_tick_ms, CAR_STATUS_FOUND, car_status_diag)
 
-    abs_conf = estimate_global_measurement_confidence(
-        best_blob_rect, map_corners, car_center_row, car_center_col)
-    if ENABLE_DEBUG_LOG and abs_conf > 0.0:
-        last_abs_log_msg, last_abs_log_tick_ms = maybe_log_abs_measurement(
-            last_abs_log_msg, last_abs_log_tick_ms,
-            car_center_row, car_center_col,
-            car_final_row, car_final_col, abs_conf)
+    if car_idx >= 0:
+        measured_center = measure_car_global_center(best_blob_cx, best_blob_cy, map_corners)
+        if not measured_center:
+            push_abs_diag(ABS_DIAG_UV_FAIL, abs_diag)
+            return (tracking_pos_history, pending_check_target,
+                    last_abs_log_msg, last_abs_log_tick_ms,
+                    last_car_status_flags, last_car_status_tick_ms)
 
-    target_tag_row = -1
-    target_tag_col = -1
-    if active_track_target is not None:
-        target_row, target_col = active_track_target
-        target_tag_row = target_row
-        target_tag_col = target_col
-    elif pending_check_target is not None:
-        target_row, target_col = pending_check_target
-        target_tag_row = target_row
-        target_tag_col = target_col
-    else:
-        target_row, target_col = car_final_row, car_final_col
+        car_center_row, car_center_col = measured_center
+        abs_conf = estimate_global_measurement_confidence(
+            best_blob_rect, map_corners, car_center_row, car_center_col)
+        if ENABLE_DEBUG_LOG and abs_conf > 0.0:
+            last_abs_log_msg, last_abs_log_tick_ms = maybe_log_abs_measurement(
+                last_abs_log_msg, last_abs_log_tick_ms,
+                car_center_row, car_center_col,
+                car_final_row, car_final_col, abs_conf)
 
-    target_center_row = target_row + 1.0
-    target_center_col = target_col + 1.0
-    err_row = target_center_row - car_center_row
-    err_col = target_center_col - car_center_col
-
-    frame_dt_raw_ms = time.ticks_diff(time.ticks_ms(), frame_capture_ms)
-    if frame_dt_raw_ms < 0:
-        frame_dt_raw_ms = 0
-
-    track_output_str = "CAR:%d,%d;VEC:%.2f,%.2f;TGT:%d,%d;DT:%d\n" % (
-        car_final_row, car_final_col, err_row, err_col,
-        target_tag_row, target_tag_col, frame_dt_raw_ms)
-    uart_output_str = track_output_str
-    if ENABLE_ABS_MEASUREMENT:
-        abs_output_str = build_abs_output(
-            car_center_row, car_center_col,
-            car_final_row, car_final_col,
-            frame_dt_raw_ms, abs_conf)
-        uart_output_str = abs_output_str + track_output_str
-        if abs_conf >= ABS_MEASUREMENT_MIN_CONFIDENCE:
-            push_abs_diag(ABS_DIAG_NONE, abs_diag)
+        target_tag_row = -1
+        target_tag_col = -1
+        if active_track_target is not None:
+            target_row, target_col = active_track_target
+            target_tag_row = target_row
+            target_tag_col = target_col
+        elif pending_check_target is not None:
+            target_row, target_col = pending_check_target
+            target_tag_row = target_row
+            target_tag_col = target_col
         else:
+            target_row, target_col = car_final_row, car_final_col
+
+        target_center_row = target_row + 1.0
+        target_center_col = target_col + 1.0
+        err_row = target_center_row - car_center_row
+        err_col = target_center_col - car_center_col
+
+        frame_dt_raw_ms = time.ticks_diff(time.ticks_ms(), frame_capture_ms)
+        if frame_dt_raw_ms < 0:
+            frame_dt_raw_ms = 0
+
+        track_output_str = "CAR:%d,%d;VEC:%.2f,%.2f;TGT:%d,%d;DT:%d\n" % (
+            car_final_row, car_final_col, err_row, err_col,
+            target_tag_row, target_tag_col, frame_dt_raw_ms)
+        uart_output_str = track_output_str
+        if ENABLE_ABS_MEASUREMENT and abs_conf >= ABS_MEASUREMENT_MIN_CONFIDENCE:
+            abs_output_str = build_abs_output(
+                car_center_row, car_center_col,
+                car_final_row, car_final_col,
+                frame_dt_raw_ms, abs_conf)
+            uart_output_str = abs_output_str + track_output_str
+            push_abs_diag(ABS_DIAG_NONE, abs_diag)
+        elif ENABLE_ABS_MEASUREMENT:
             push_abs_diag(ABS_DIAG_CONF_LOW, abs_diag)
-    else:
-        push_abs_diag(ABS_DIAG_NONE, abs_diag)
-    uart.write(uart_output_str)
+        else:
+            push_abs_diag(ABS_DIAG_NONE, abs_diag)
+        uart.write(uart_output_str)
 
     current_pos = (car_final_row, car_final_col)
     if len(tracking_pos_history) > 0 and tracking_pos_history[-1] == current_pos:
