@@ -91,6 +91,9 @@ extern "C" {
 #define VIS_GUIDE_SEGMENT_SCALE_1       (1.05f)  // 第1段：近满比例吃掉当前网格误差
 #define VIS_GUIDE_SEGMENT_SCALE_2       (0.75f)  // 第2段：默认吃掉一半剩余网格误差
 #define VIS_GUIDE_SEGMENT_SCALE_3       (0.5f)  // 第3段及兜底默认沿用最后一个显式配置
+#define VIS_GUIDE_SEGMENT_ARRIVAL_1    (0.30f) // 第1段到位+轴锁释放阈值(格)
+#define VIS_GUIDE_SEGMENT_ARRIVAL_2    (0.25f) // 第2段到位+轴锁释放阈值(格)
+#define VIS_GUIDE_SEGMENT_ARRIVAL_3    (0.20f) // 第3段及兜底到位+轴锁释放阈值(格)
 #define VIS_GUIDE_POSTCHECK_WAIT_NEW_FRAME_MS (5000u) // 段结束后等待新 ABS 帧的最长时长
 #define VIS_GUIDE_POSTCHECK_STABLE_WINDOW_MS  (400u) // 停稳复检窗口时长
 #define VIS_GUIDE_POSTCHECK_REQUIRED_HITS     (1u)   // 判定“到位”所需的连续命中帧数

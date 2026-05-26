@@ -562,6 +562,17 @@ static float visual_guide_get_segment_scale(int segment_index_1based)
     return VIS_GUIDE_SEGMENT_SCALE_3;
 }
 
+static float visual_guide_get_segment_arrival_threshold(int segment_index_1based)
+{
+    if (segment_index_1based <= 1) {
+        return VIS_GUIDE_SEGMENT_ARRIVAL_1;
+    }
+    if (segment_index_1based == 2) {
+        return VIS_GUIDE_SEGMENT_ARRIVAL_2;
+    }
+    return VIS_GUIDE_SEGMENT_ARRIVAL_3;
+}
+
 static void motion_debug_format_float_x100(char *buf, size_t buf_size, float value)
 {
     int scaled;
@@ -2915,6 +2926,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             float step_cm_y = GRID_Y_UNIT * scale;
             float seg_delta_x, seg_delta_y, seg_target_x, seg_target_y;
             MoveResult seg_result;
+            float arr_thresh = visual_guide_get_segment_arrival_threshold(current_segment_index);
 
             if (initial_abs_row == 0.0f && initial_abs_col == 0.0f) {
                 initial_abs_row = snap.abs_row;
@@ -2932,7 +2944,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 
             if (axis_lock_enabled) {
                 float dominant_diff = lock_is_horizontal ? diff_col : diff_row;
-                if (dominant_diff < VISUAL_GRID_ARRIVAL_THRESHOLD) {
+                if (dominant_diff < arr_thresh) {
                     axis_lock_enabled = 0u;
                 }
             }
@@ -2972,10 +2984,10 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 
             {
                 uint8_t dominant_arrived = lock_is_horizontal
-                    ? (diff_col < VISUAL_GRID_ARRIVAL_THRESHOLD)
-                    : (diff_row < VISUAL_GRID_ARRIVAL_THRESHOLD);
-                uint8_t full_arrived = (diff_row < VISUAL_GRID_ARRIVAL_THRESHOLD &&
-                                        diff_col < VISUAL_GRID_ARRIVAL_THRESHOLD);
+                    ? (diff_col < arr_thresh)
+                    : (diff_row < arr_thresh);
+                uint8_t full_arrived = (diff_row < arr_thresh &&
+                                        diff_col < arr_thresh);
                 uint8_t arrived = axis_lock_enabled ? dominant_arrived : full_arrived;
 
                 // 轴锁只负责粗对齐主轴；若副轴仍有明显误差，必须释放轴锁继续做二维精修。
