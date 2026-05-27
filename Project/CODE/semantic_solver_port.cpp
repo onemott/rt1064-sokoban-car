@@ -7012,16 +7012,81 @@ bool SemanticSolver::classic_solve_greedy() {
         for (int i = 0; i < n; ++i) assignment[i] = -1;
         classic_hungarian(cost, n, assignment);
         
-        // 4. Pick the assignment with lowest cost (easiest task first)
+        // 4. 1-step lookahead: for each box, evaluate total cost if solved first
+        //    Leverages the fact that solved boxes/targets disappear into traversable space,
+        //    so removing a "blocking" box first can reduce other boxes' costs dramatically.
         int best_b = -1;
         int best_cost = CLASSIC_INF_COST;
         int best_t = -1;
+        int best_total = CLASSIC_INF_COST;
         for (int b = 0; b < nb; ++b) {
             int t_assigned = assignment[b];
             if (t_assigned < 0 || t_assigned >= nt) continue;
-            int c = cost[b * n + t_assigned];
-            if (c < best_cost) {
-                best_cost = c;
+            int cost_now = cost[b * n + t_assigned];
+            int total = cost_now;
+
+            if (nb > 1) {
+                // Simulate: temporarily remove box b so it doesn't obstruct remaining boxes
+                int bi_rm = box_indices[b];
+                point pb_rm = boxes[bi_rm].pos;
+                bool saved_active = boxes[bi_rm].active;
+                boxes[bi_rm].active = false;
+
+                // Build reduced cost matrix (nb-1) x (nt-1)
+                int n2 = (nb - 1) > (nt - 1) ? (nb - 1) : (nt - 1);
+                int cost2[MAX_BOXES * MAX_TARGETS];
+                for (int k = 0; k < n2 * n2; ++k) cost2[k] = CLASSIC_INF_COST;
+
+                for (int b2 = 0; b2 < nb; ++b2) {
+                    if (b2 == b) continue;
+                    int bi2 = (b2 < b) ? b2 : (b2 - 1);
+                    point pi = boxes[box_indices[b2]].pos;
+
+                    for (int t2 = 0; t2 < nt; ++t2) {
+                        if (t2 == t_assigned) continue;
+                        int ti2 = (t2 < t_assigned) ? t2 : (t2 - 1);
+                        int orig = cost[b2 * n + t2];
+                        if (orig >= CLASSIC_INF_COST) {
+                            cost2[bi2 * n2 + ti2] = orig;
+                            continue;
+                        }
+
+                        // Quick skip: if box b is far from the Manhattan path of (b2 -> t2),
+                        // removing it won't change the cost. Use detour threshold of 3.
+                        point pt = targets[tgt_indices[t2]].pos;
+                        int manh_i_t = abs(pi.x - pt.x) + abs(pi.y - pt.y);
+                        int manh_i_b = abs(pi.x - pb_rm.x) + abs(pi.y - pb_rm.y);
+                        int manh_b_t = abs(pb_rm.x - pt.x) + abs(pb_rm.y - pt.y);
+                        int detour = manh_i_b + manh_b_t - manh_i_t;
+                        if (detour > 3) {
+                            cost2[bi2 * n2 + ti2] = orig; // box b too far to affect this path
+                        } else {
+                            cost2[bi2 * n2 + ti2] = classic_compute_real_cost(box_indices[b2], tgt_indices[t2]);
+                        }
+                    }
+                }
+
+                boxes[bi_rm].active = saved_active; // restore
+
+                // Hungarian on reduced matrix
+                int assignment2[MAX_BOXES];
+                for (int k = 0; k < n2; ++k) assignment2[k] = -1;
+                classic_hungarian(cost2, n2, assignment2);
+
+                int remaining = 0;
+                for (int b2 = 0; b2 < (nb - 1); ++b2) {
+                    int t2 = assignment2[b2];
+                    if (t2 >= 0 && t2 < (nt - 1)) {
+                        int c2 = cost2[b2 * n2 + t2];
+                        if (c2 < CLASSIC_INF_COST) remaining += c2;
+                    }
+                }
+                total = cost_now + remaining;
+            }
+
+            if (total < best_total) {
+                best_total = total;
+                best_cost = cost_now;
                 best_b = b;
                 best_t = t_assigned;
             }
