@@ -5806,18 +5806,33 @@ void SemanticSolver::solve() {
                     print_grid();
                     rt_kprintf("[DIAG-13] after 2nd print_grid, phase0 complete\n");
                 } else {
-                    // dry_run: simulate first observation using map IDs, no camera
-                    rt_kprintf("[PHASE0] dry_run: skip camera, simulated observation\n");
+                    // dry_run: simulate first observation using map IDs, no camera.
+                    // Detect game_mode from map content (A-J boxes = Semantic, otherwise Classic).
                     {
-                        game_mode = 1;  // Semantic by default for SDBG maps
-                        if (target_idx >= 0 && target_idx < box_count) {
-                            char sim_id = boxes[target_idx].id;
-                            mark_semantic_observation_success(true, target_idx, sim_id);
-                            solver_log("dry_run Phase0: simulated box %c at (%d,%d)", sim_id,
-                                       boxes[target_idx].pos.x + 1, boxes[target_idx].pos.y + 1);
+                        bool has_semantic_id = false;
+                        for (int bi = 0; bi < box_count; ++bi) {
+                            if (boxes[bi].id >= 'A' && boxes[bi].id <= 'J') {
+                                has_semantic_id = true; break;
+                            }
                         }
-                        rt_kprintf("[PHASE0] dry_run: mode=Semantic\n");
-                        rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 mode: Semantic (dry_run)");
+                        game_mode = has_semantic_id ? 1 : 0;
+                        if (target_idx >= 0 && target_idx < box_count) {
+                            if (has_semantic_id) {
+                                char sim_id = boxes[target_idx].id;
+                                mark_semantic_observation_success(true, target_idx, sim_id);
+                                solver_log("dry_run Phase0: simulated box %c at (%d,%d)", sim_id,
+                                           boxes[target_idx].pos.x + 1, boxes[target_idx].pos.y + 1);
+                            } else {
+                                // Classic mode: mark box as observed (no semantic ID needed)
+                                boxes[target_idx].verified = true;
+                                boxes[target_idx].show_id = false;
+                                boxes[target_idx].obs_failed = false;
+                                boxes[target_idx].obs_attempts = 0;
+                            }
+                        }
+                        rt_kprintf("[PHASE0] dry_run: mode=%s\n", has_semantic_id ? "Semantic" : "Classic");
+                        rt_snprintf(last_action_status, sizeof(last_action_status),
+                                    "Phase0 mode: %s (dry_run)", has_semantic_id ? "Semantic" : "Classic");
                         print_grid();
                     }
                 }
