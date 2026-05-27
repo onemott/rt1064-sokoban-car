@@ -5809,11 +5809,11 @@ void SemanticSolver::solve() {
                     // dry_run: simulate first observation using map IDs, no camera.
                     // Detect game_mode from map content (A-J boxes = Semantic, otherwise Classic).
                     {
+                        // parse_map assigns synthetic A/B IDs to Classic $ boxes too,
+                        // so distinguish by show_id: Semantic boxes have show_id=true.
                         bool has_semantic_id = false;
                         for (int bi = 0; bi < box_count; ++bi) {
-                            if (boxes[bi].id >= 'A' && boxes[bi].id <= 'J') {
-                                has_semantic_id = true; break;
-                            }
+                            if (boxes[bi].show_id) { has_semantic_id = true; break; }
                         }
                         game_mode = has_semantic_id ? 1 : 0;
                         if (target_idx >= 0 && target_idx < box_count) {
