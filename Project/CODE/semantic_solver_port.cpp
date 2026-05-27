@@ -2766,66 +2766,74 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         int dr[] = {-1, 1, 0, 0};
         int dc[] = {0, 0, -1, 1};
 
-        int dir_order[4];
-        if (curr.last_push_dir >= 0) {
-            dir_order[0] = curr.last_push_dir;
-            int idx = 1;
-            for (int d = 0; d < 4; d++) {
-                if (d != curr.last_push_dir) dir_order[idx++] = d;
+        // Unified direction scoring: h_after (target-ward) is primary,
+        // mobility (2-step openness) is secondary tiebreaker.
+        // Continuity bonus for subsequent pushes to reduce turns.
+        int mobility[4] = {0, 0, 0, 0};
+        int h_after[4] = {9999, 9999, 9999, 9999};
+        for (int d = 0; d < 4; ++d) {
+            point nb(curr.b_pos.x + dr[d], curr.b_pos.y + dc[d]);
+            point pp(curr.b_pos.x - dr[d], curr.b_pos.y - dc[d]);
+            if (nb.x < 0 || nb.x >= rows || nb.y < 0 || nb.y >= cols) continue;
+            if (is_wall(nb.x, nb.y)) continue;
+            if (pp.x < 0 || pp.x >= rows || pp.y < 0 || pp.y >= cols) continue;
+            if (is_wall(pp.x, pp.y)) continue;
+
+            {
+                int h_val = GOAL_H(nb);
+                int aligned = (abs(nb.x - target_pos.x) == 0 || abs(nb.y - target_pos.y) == 0) ? 0 : 1;
+                h_after[d] = h_val * 2 + aligned;
             }
-        } else {
-            // Initial push: prefer directions whose 2-step-ahead mobility stays high
-            // (avoids pushing into narrowing corridors that force extra turns later).
-            // Uses the MINIMUM mobility at successor and successor+1 positions.
-            int mobility[4] = {0, 0, 0, 0};
-            for (int d = 0; d < 4; ++d) {
-                point nb(curr.b_pos.x + dr[d], curr.b_pos.y + dc[d]);
-                point pp(curr.b_pos.x - dr[d], curr.b_pos.y - dc[d]);
-                if (nb.x < 0 || nb.x >= rows || nb.y < 0 || nb.y >= cols) continue;
-                if (is_wall(nb.x, nb.y)) continue;
-                if (pp.x < 0 || pp.x >= rows || pp.y < 0 || pp.y >= cols) continue;
-                if (is_wall(pp.x, pp.y)) continue;
 
-                // Helper: count valid push dirs at pos (excluding reverse)
-                auto mob_at = [&](point pos, int rev) -> int {
-                    int cnt = 0;
-                    for (int d2 = 0; d2 < 4; ++d2) {
-                        if (d2 == rev) continue;
-                        point nb2(pos.x + dr[d2], pos.y + dc[d2]);
-                        point pp2(pos.x - dr[d2], pos.y - dc[d2]);
-                        if (nb2.x < 0 || nb2.x >= rows || nb2.y < 0 || nb2.y >= cols) continue;
-                        if (is_wall(nb2.x, nb2.y)) continue;
-                        if (pp2.x < 0 || pp2.x >= rows || pp2.y < 0 || pp2.y >= cols) continue;
-                        if (is_wall(pp2.x, pp2.y)) continue;
-                        ++cnt;
-                    }
-                    return cnt;
-                };
-
-                int m1 = mob_at(nb, d ^ 1);
-                if (m1 == 0) { mobility[d] = 0; continue; }
-
-                // Check one step further in the same direction
-                point nb2(nb.x + dr[d], nb.y + dc[d]);
-                if (nb2.x < 0 || nb2.x >= rows || nb2.y < 0 || nb2.y >= cols) {
-                    mobility[d] = m1; continue;
+            auto mob_at = [&](point pos, int rev) -> int {
+                int cnt = 0;
+                for (int d2 = 0; d2 < 4; ++d2) {
+                    if (d2 == rev) continue;
+                    point nb2(pos.x + dr[d2], pos.y + dc[d2]);
+                    point pp2(pos.x - dr[d2], pos.y - dc[d2]);
+                    if (nb2.x < 0 || nb2.x >= rows || nb2.y < 0 || nb2.y >= cols) continue;
+                    if (is_wall(nb2.x, nb2.y)) continue;
+                    if (pp2.x < 0 || pp2.x >= rows || pp2.y < 0 || pp2.y >= cols) continue;
+                    if (is_wall(pp2.x, pp2.y)) continue;
+                    ++cnt;
                 }
-                if (is_wall(nb2.x, nb2.y)) {
-                    mobility[d] = m1; continue;
-                }
-                // Push position for 2nd push in same dir = curr.b_pos (player already there)
-                int m2 = mob_at(nb2, d ^ 1);
-                mobility[d] = m1 < m2 ? m1 : m2;
+                return cnt;
+            };
+
+            int m1 = mob_at(nb, d ^ 1);
+            if (m1 == 0) { mobility[d] = 0; continue; }
+
+            point nb2(nb.x + dr[d], nb.y + dc[d]);
+            if (nb2.x < 0 || nb2.x >= rows || nb2.y < 0 || nb2.y >= cols) {
+                mobility[d] = m1; continue;
             }
-            // Sort dir_order by mobility descending, ties keep default order
-            int sorted[4] = {0, 1, 2, 3};
-            for (int a = 0; a < 3; ++a)
-                for (int b = a + 1; b < 4; ++b)
-                    if (mobility[sorted[b]] > mobility[sorted[a]]) {
-                        int t = sorted[a]; sorted[a] = sorted[b]; sorted[b] = t;
-                    }
-            for (int d = 0; d < 4; ++d) dir_order[d] = sorted[d];
+            if (is_wall(nb2.x, nb2.y)) {
+                mobility[d] = m1; continue;
+            }
+            int m2 = mob_at(nb2, d ^ 1);
+            mobility[d] = m1 < m2 ? m1 : m2;
         }
+
+        // Score = continuity_bonus - h_after*4 + mobility  (higher = better)
+        int sorted[4] = {0, 1, 2, 3};
+        for (int a = 0; a < 3; ++a)
+            for (int b = a + 1; b < 4; ++b) {
+                int da = sorted[a], db = sorted[b];
+                int ca = (curr.last_push_dir >= 0 && da == curr.last_push_dir) ? 3 : 0;
+                int cb = (curr.last_push_dir >= 0 && db == curr.last_push_dir) ? 3 : 0;
+                int sa = ca - h_after[da] * 4 + mobility[da];
+                int sb = cb - h_after[db] * 4 + mobility[db];
+                if (sb > sa) {
+                    int t = sorted[a]; sorted[a] = sorted[b]; sorted[b] = t;
+                }
+            }
+        int dir_order[4];
+        for (int d = 0; d < 4; ++d) dir_order[d] = sorted[d];
+        rt_kprintf("[SDBG] DIR_SCORE box(%d,%d) tgt(%d,%d) mob[%d,%d,%d,%d] h[%d,%d,%d,%d] ord[%d,%d,%d,%d]\n",
+            (int)curr.b_pos.x, (int)curr.b_pos.y, (int)target_pos.x, (int)target_pos.y,
+            mobility[0], mobility[1], mobility[2], mobility[3],
+            h_after[0], h_after[1], h_after[2], h_after[3],
+            dir_order[0], dir_order[1], dir_order[2], dir_order[3]);
 
         for(int di=0; di<4; ++di) {
             int i = dir_order[di];
