@@ -1536,6 +1536,8 @@ SemanticSolver::~SemanticSolver() {
 }
 
 void SemanticSolver::notify_id(char id) {
+
+    if (dry_run) return;
     // 'N' = Classic 负样本(background)
     // 物体模型只应返回 A-J / N，数字模型只应返回 0-9 / N。
     if ((id >= 'A' && id <= 'J') || (id >= '0' && id <= '9') || id == 'N') {
@@ -2772,9 +2774,59 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 if (d != curr.last_push_dir) dir_order[idx++] = d;
             }
         } else {
-            dir_order[0] = 0; dir_order[1] = 1; dir_order[2] = 2; dir_order[3] = 3;
+            // Initial push: prefer directions whose 2-step-ahead mobility stays high
+            // (avoids pushing into narrowing corridors that force extra turns later).
+            // Uses the MINIMUM mobility at successor and successor+1 positions.
+            int mobility[4] = {0, 0, 0, 0};
+            for (int d = 0; d < 4; ++d) {
+                point nb(curr.b_pos.x + dr[d], curr.b_pos.y + dc[d]);
+                point pp(curr.b_pos.x - dr[d], curr.b_pos.y - dc[d]);
+                if (nb.x < 0 || nb.x >= rows || nb.y < 0 || nb.y >= cols) continue;
+                if (is_wall(nb.x, nb.y)) continue;
+                if (pp.x < 0 || pp.x >= rows || pp.y < 0 || pp.y >= cols) continue;
+                if (is_wall(pp.x, pp.y)) continue;
+
+                // Helper: count valid push dirs at pos (excluding reverse)
+                auto mob_at = [&](point pos, int rev) -> int {
+                    int cnt = 0;
+                    for (int d2 = 0; d2 < 4; ++d2) {
+                        if (d2 == rev) continue;
+                        point nb2(pos.x + dr[d2], pos.y + dc[d2]);
+                        point pp2(pos.x - dr[d2], pos.y - dc[d2]);
+                        if (nb2.x < 0 || nb2.x >= rows || nb2.y < 0 || nb2.y >= cols) continue;
+                        if (is_wall(nb2.x, nb2.y)) continue;
+                        if (pp2.x < 0 || pp2.x >= rows || pp2.y < 0 || pp2.y >= cols) continue;
+                        if (is_wall(pp2.x, pp2.y)) continue;
+                        ++cnt;
+                    }
+                    return cnt;
+                };
+
+                int m1 = mob_at(nb, d ^ 1);
+                if (m1 == 0) { mobility[d] = 0; continue; }
+
+                // Check one step further in the same direction
+                point nb2(nb.x + dr[d], nb.y + dc[d]);
+                if (nb2.x < 0 || nb2.x >= rows || nb2.y < 0 || nb2.y >= cols) {
+                    mobility[d] = m1; continue;
+                }
+                if (is_wall(nb2.x, nb2.y)) {
+                    mobility[d] = m1; continue;
+                }
+                // Push position for 2nd push in same dir = curr.b_pos (player already there)
+                int m2 = mob_at(nb2, d ^ 1);
+                mobility[d] = m1 < m2 ? m1 : m2;
+            }
+            // Sort dir_order by mobility descending, ties keep default order
+            int sorted[4] = {0, 1, 2, 3};
+            for (int a = 0; a < 3; ++a)
+                for (int b = a + 1; b < 4; ++b)
+                    if (mobility[sorted[b]] > mobility[sorted[a]]) {
+                        int t = sorted[a]; sorted[a] = sorted[b]; sorted[b] = t;
+                    }
+            for (int d = 0; d < 4; ++d) dir_order[d] = sorted[d];
         }
-        
+
         for(int di=0; di<4; ++di) {
             int i = dir_order[di];
             point next_box(curr.b_pos.x + dr[i], curr.b_pos.y + dc[i]);
@@ -5696,63 +5748,81 @@ void SemanticSolver::solve() {
                 rt_kprintf("[DIAG-06] observation turn done\n");
 
                 // --- 首点观察：直接用 REQ:ID，模型结果区分 Classic/Semantic ---
-                rt_kprintf("[DIAG-10] before switch+req for first observation\n");
-                openmv_identification_flow_reset();
+                if (!dry_run) {
+                    rt_kprintf("[DIAG-10] before switch+req for first observation\n");
+                    openmv_identification_flow_reset();
 
-                rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 req obj");
-                solver_log("Requesting object identification for first observation...");
-                waiting_for_id = true;
-                incoming_id = 0;
-                rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 wait ID");
-                openmv_request_object_identification();
+                    rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 req obj");
+                    solver_log("Requesting object identification for first observation...");
+                    waiting_for_id = true;
+                    incoming_id = 0;
+                    rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 wait ID");
+                    openmv_request_object_identification();
 
-                uint32_t req_start = rt_tick_get();
-                bool timeout = false;
-                while(waiting_for_id) {
-                     rt_thread_mdelay(100);
-                     if (rt_tick_get() - req_start > 10000) {
-                         timeout = true;
-                         openmv_cancel_object_identification_request();
-                         rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 ID timeout");
-                         break;
-                     }
-                }
-                rt_kprintf("[DIAG-11] REQ:ID done, timeout=%d incoming_id=%c(%d) elapsed_ms=%d\n",
-                           timeout ? 1 : 0,
-                           (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
-                           (int)incoming_id, (int)(rt_tick_get() - req_start));
-
-                if (timeout) {
-                    solver_log("REQ:ID Timeout! Defaulting to Semantic.");
-                    game_mode = 1;
-                    rt_kprintf("[PHASE0] REQ:ID timeout, default Semantic\n");
-                } else if (incoming_id >= 'A' && incoming_id <= 'J') {
-                    solver_log("REQ:ID -> '%c'. Mode = Semantic", incoming_id);
-                    game_mode = 1;
-                    mark_semantic_observation_success(true, target_idx, incoming_id);
-                    rt_kprintf("[PHASE0] REQ:ID='%c' => Semantic with concrete box id\n", incoming_id);
-                } else if (incoming_id == 'N') {
-                    solver_log("REQ:ID -> 'N' (background). Mode = Classic");
-                    game_mode = 0;
-                    boxes[target_idx].verified = true;
-                    boxes[target_idx].show_id = false;
-                    boxes[target_idx].obs_failed = false;
-                    boxes[target_idx].obs_attempts = 0;
-                    rt_kprintf("[PHASE0] REQ:ID='N' => Classic\n");
-                } else {
-                    solver_log("Unknown REQ:ID '%c'. Defaulting to Semantic.", incoming_id);
-                    game_mode = 1;
-                    rt_kprintf("[PHASE0] unexpected REQ:ID='%c'(%d), default Semantic\n",
+                    uint32_t req_start = rt_tick_get();
+                    bool timeout = false;
+                    while(waiting_for_id) {
+                         rt_thread_mdelay(100);
+                         if (rt_tick_get() - req_start > 10000) {
+                             timeout = true;
+                             openmv_cancel_object_identification_request();
+                             rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 ID timeout");
+                             break;
+                         }
+                    }
+                    rt_kprintf("[DIAG-11] REQ:ID done, timeout=%d incoming_id=%c(%d) elapsed_ms=%d\n",
+                               timeout ? 1 : 0,
                                (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
-                               (int)incoming_id);
+                               (int)incoming_id, (int)(rt_tick_get() - req_start));
+
+                    if (timeout) {
+                        solver_log("REQ:ID Timeout! Defaulting to Semantic.");
+                        game_mode = 1;
+                        rt_kprintf("[PHASE0] REQ:ID timeout, default Semantic\n");
+                    } else if (incoming_id >= 'A' && incoming_id <= 'J') {
+                        solver_log("REQ:ID -> '%c'. Mode = Semantic", incoming_id);
+                        game_mode = 1;
+                        mark_semantic_observation_success(true, target_idx, incoming_id);
+                        rt_kprintf("[PHASE0] REQ:ID='%c' => Semantic with concrete box id\n", incoming_id);
+                    } else if (incoming_id == 'N') {
+                        solver_log("REQ:ID -> 'N' (background). Mode = Classic");
+                        game_mode = 0;
+                        boxes[target_idx].verified = true;
+                        boxes[target_idx].show_id = false;
+                        boxes[target_idx].obs_failed = false;
+                        boxes[target_idx].obs_attempts = 0;
+                        rt_kprintf("[PHASE0] REQ:ID='N' => Classic\n");
+                    } else {
+                        solver_log("Unknown REQ:ID '%c'. Defaulting to Semantic.", incoming_id);
+                        game_mode = 1;
+                        rt_kprintf("[PHASE0] unexpected REQ:ID='%c'(%d), default Semantic\n",
+                                   (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
+                                   (int)incoming_id);
+                    }
+                    rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 mode: %s",
+                                game_mode == 0 ? "Classic" : "Semantic");
+                    if (game_mode != 0) buzzer_try_send(1);
+                    rt_kprintf("[DIAG-12] before 2nd print_grid, game_mode=%d\n", game_mode);
+                    print_grid();
+                    rt_kprintf("[DIAG-13] after 2nd print_grid, phase0 complete\n");
+                } else {
+                    // dry_run: simulate first observation using map IDs, no camera
+                    rt_kprintf("[PHASE0] dry_run: skip camera, simulated observation\n");
+                    {
+                        game_mode = 1;  // Semantic by default for SDBG maps
+                        if (target_idx >= 0 && target_idx < box_count) {
+                            char sim_id = boxes[target_idx].id;
+                            mark_semantic_observation_success(true, target_idx, sim_id);
+                            solver_log("dry_run Phase0: simulated box %c at (%d,%d)", sim_id,
+                                       boxes[target_idx].pos.x + 1, boxes[target_idx].pos.y + 1);
+                        }
+                        rt_kprintf("[PHASE0] dry_run: mode=Semantic\n");
+                        rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 mode: Semantic (dry_run)");
+                        print_grid();
+                    }
                 }
-                rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 mode: %s",
-                            game_mode == 0 ? "Classic" : "Semantic");
-                if (game_mode != 0) buzzer_try_send(1);
-                rt_kprintf("[DIAG-12] before 2nd print_grid, game_mode=%d\n", game_mode);
-                print_grid();
-                rt_kprintf("[DIAG-13] after 2nd print_grid, phase0 complete\n");
             }
+
         } else {
             solver_log("No reachable box for Mode Detect!");
             rt_kprintf("[PHASE0] skipped: no reachable box. demo=%d box_count=%d\n",
