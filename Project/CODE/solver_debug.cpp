@@ -729,6 +729,14 @@ int sdbg_info(int argc, char** argv)
                (dbg_solved && dbg_frame_count > 0) ? dbg_frame_idx : 0,
                total_moves);
     rt_kprintf("  Player  : (%d,%d)\n", (int)frame->player.x, (int)frame->player.y);
+
+    if (frame->player_moves > 0 || frame->push_count > 0) {
+        rt_kprintf("  --- Last Plan Metrics ---\n");
+        rt_kprintf("  Player path : %d moves, %d turns\n",
+                   (int)frame->player_moves, (int)frame->player_turns);
+        rt_kprintf("  Box pushes  : %d pushes, %d dir-changes\n",
+                   (int)frame->push_count, (int)frame->push_dir_changes);
+    }
     if (dbg_frames_truncated) {
         rt_kprintf("  Replay  : TRUNCATED at %d frames\n", DBG_MAX_REPLAY_FRAMES);
     }

@@ -307,6 +307,10 @@ struct SolverReplayFrame {
     int target_count;
     point bombs[MAX_BOXES];
     int bomb_count;
+    int16_t player_moves;
+    int16_t player_turns;
+    int16_t push_count;
+    int16_t push_dir_changes;
 };
 
 typedef void (*SolverReplayCaptureFn)(const SolverReplayFrame* frame, void* user_ctx);
@@ -412,6 +416,12 @@ private:
     SimpleVector<point>* path_capture;
     SolverReplayCaptureFn replay_capture_fn;
     void* replay_capture_ctx;
+
+    // Plan path metrics accumulated by execute_plan_step_by_step, consumed by capture_replay_frame
+    mutable int16_t last_plan_player_moves;
+    mutable int16_t last_plan_player_turns;
+    mutable int16_t last_plan_push_count;
+    mutable int16_t last_plan_push_dir_changes;
     void capture_replay_frame() const;
 
     struct SubtaskResult {

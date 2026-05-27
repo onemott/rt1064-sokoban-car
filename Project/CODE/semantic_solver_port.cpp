@@ -1617,6 +1617,12 @@ void SemanticSolver::capture_replay_frame() const {
         frame.bombs[i] = bombs[i];
     }
 
+
+    // Attach plan path metrics for sdbg_info
+    frame.player_moves = last_plan_player_moves;
+    frame.player_turns = last_plan_player_turns;
+    frame.push_count = last_plan_push_count;
+    frame.push_dir_changes = last_plan_push_dir_changes;
     replay_capture_fn(&frame, replay_capture_ctx);
 }
 
@@ -4188,6 +4194,54 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
     }
 
     // Optimize the path to reduce motor commands
+
+    // Compute path metrics from raw_plan for SDBG diagnostics
+    {
+        int pmoves = 0, pturns = 0, ppushes = 0, ppush_changes = 0;
+        int prev_mdx = 0, prev_mdy = 0;
+        int prev_pdx = 0, prev_pdy = 0;
+        bool first_push = true;
+        point cm = player;
+        for (int mi = 0; mi < raw_plan.size; mi++) {
+            const Action& ma = raw_plan[mi];
+            if (ma.type == ActionType::MOVE) {
+                int mdx = ma.pos.x - cm.x;
+                int mdy = ma.pos.y - cm.y;
+                if (mdx != 0 || mdy != 0) {
+                    pmoves++;
+                    if (prev_mdx != mdx || prev_mdy != mdy) {
+                        pturns++;
+                        prev_mdx = mdx; prev_mdy = mdy;
+                    }
+                }
+                cm = ma.pos;
+            } else if (ma.type == ActionType::PUSH) {
+                int mdx = ma.player_to.x - cm.x;
+                int mdy = ma.player_to.y - cm.y;
+                if (mdx != 0 || mdy != 0) {
+                    pmoves++;
+                    if (prev_mdx != mdx || prev_mdy != mdy) {
+                        pturns++;
+                        prev_mdx = mdx; prev_mdy = mdy;
+                    }
+                }
+                cm = ma.player_to;
+                ppushes++;
+                int pdx = ma.pos.x - ma.player_to.x;
+                int pdy = ma.pos.y - ma.player_to.y;
+                if (first_push) {
+                    first_push = false;
+                } else if (pdx != prev_pdx || pdy != prev_pdy) {
+                    ppush_changes++;
+                }
+                prev_pdx = pdx; prev_pdy = pdy;
+            }
+        }
+        last_plan_player_moves = (int16_t)pmoves;
+        last_plan_player_turns = (int16_t)pturns;
+        last_plan_push_count = (int16_t)ppushes;
+        last_plan_push_dir_changes = (int16_t)ppush_changes;
+    }
     SimpleVector<Action> plan = optimizePathNodes(raw_plan, player);
     point initial_player = player;
 
