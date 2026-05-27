@@ -1,6 +1,7 @@
 #include "semantic_solver_port.h"
 #include "buzzer.h"
 #include "fault_monitor.h"
+#include "serial_uart.h"
 
 extern "C" {
     #include "zf_gpio.h"
@@ -166,6 +167,7 @@ static char openmv_map_cache[256];
 static void openmv_show_path_on_lcd(const SimpleVector<point>& path);
 static volatile int g_demo_enabled = 1;
 static int g_game_mode = 1; // 0=Classic, 1=Semantic, 2=Bomb (Default: Semantic)
+extern "C" int g_classic_error_code = 0;  // Classic 模式错误码 (CLS_ERR_*)，main.c LINE14 显示
 
 
 static void set_move_failure_status(char *status_buf, size_t status_buf_size, MoveResult result)
@@ -6208,6 +6210,7 @@ void SemanticSolver::solve() {
 
     if (MAX_AUTO_RUN_LIMIT > 0 && g_auto_run_count >= MAX_AUTO_RUN_LIMIT) {
         PRINT_MSG("Reached maximum auto run limit (%d). Halting.\n", MAX_AUTO_RUN_LIMIT);
+        second_departure_set_error(SD_ERR_MAX_RUN_REACHED, "auto run limit reached");
         ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "已达最大发车次数 停止运行");
         return; // 达到次数限制，不再下发 $REMAP$ 和请求地图，直接挂起线程
     }
@@ -6897,9 +6900,13 @@ bool SemanticSolver::classic_solve_greedy() {
     memset(classic_target_occupied, 0, sizeof(classic_target_occupied));
     
     solver_log("Classic Greedy: start");
-    
+    g_classic_error_code = CLS_ERR_NONE;
+
     while (true) {
-        if (!dry_run && !g_demo_enabled) return false;
+        if (!dry_run && !g_demo_enabled) {
+            g_classic_error_code = CLS_ERR_DEMO_DISABLED;
+            return false;
+        }
         
         // 1. Collect active box indices and free target indices
         int box_indices[MAX_BOXES];
@@ -6916,10 +6923,12 @@ bool SemanticSolver::classic_solve_greedy() {
         
         if (nb == 0) {
             solver_log("Classic Greedy: all boxes done");
+            g_classic_error_code = CLS_ERR_NONE;
             return true;
         }
         if (nt == 0) {
             solver_log("Classic Greedy: no free targets left");
+            g_classic_error_code = CLS_ERR_NO_FREE_TARGETS;
             return false;
         }
         
@@ -6957,6 +6966,7 @@ bool SemanticSolver::classic_solve_greedy() {
         
         if (best_b == -1 || best_cost >= CLASSIC_INF_COST) {
             solver_log("Classic Greedy: no feasible assignment");
+            g_classic_error_code = CLS_ERR_NO_ASSIGNMENT;
             return false;
         }
         
@@ -6973,6 +6983,7 @@ bool SemanticSolver::classic_solve_greedy() {
         SubtaskResult res = solve_subtask_by_pos(box_pos, tgt_pos);
         if (!res.success) {
             solver_log("Classic: subtask failed Box %c", boxes[bi].id);
+            g_classic_error_code = CLS_ERR_SUBTASK_FAIL;
             return false;
         }
         
@@ -7008,6 +7019,7 @@ bool SemanticSolver::classic_solve_greedy() {
         // 7. Execute path
         if (!execute_plan_step_by_step(res.path)) {
             solver_log("Classic: exec failed: %s", last_action_status);
+            g_classic_error_code = CLS_ERR_EXEC_FAIL;
             return false;
         }
         

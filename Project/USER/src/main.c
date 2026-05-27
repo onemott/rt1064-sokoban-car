@@ -84,12 +84,17 @@ extern float openmv_digit_fps_get(void);
 extern float openmv_object_fps_get(void);
 extern float openmv_map_fps_get(void);
 extern uint32_t openmv_abs_break_count_get(void);
+extern int8_t openmv_abs_break_last_reason_get(void);
+extern const char* openmv_abs_break_reason_label(int8_t code);
 
 extern int solver_next_target_row;
 extern int solver_next_target_col;
 extern char solver_next_dir;
 extern int solver_current_row;
 extern int solver_current_col;
+extern int g_classic_error_code;  // Classic 模式错误码 (CLS_ERR_*)，定义于 semantic_solver_port.cpp
+extern int second_departure_error_code_get(void);
+extern const char* second_departure_error_label(int code);
 extern void solve_now(void);
 extern int semantic_manual_continue(void);
 extern void semantic_manual_on_wait_map(void);
@@ -998,7 +1003,29 @@ void main(void)
             uint32_t break_cnt = openmv_abs_break_count_get();
             ipsPhone_show(IPS_X_LEFT, IPS_LINE13,
                           break_cnt > 0u ? YELLOW : CYAN,
-                          "ABS断流:%d", (int)break_cnt);
+                          "ABS断流:%d(%s)", (int)break_cnt,
+                          openmv_abs_break_reason_label(openmv_abs_break_last_reason_get()));
+        }
+        {
+            /* Classic mode error code (CLS_ERR_*), 0=normal */
+            if (g_classic_error_code != 0) {
+                ipsPhone_show(IPS_X_LEFT, IPS_LINE14, RED,
+                              "ClsErr:%d", g_classic_error_code);
+            } else {
+                ipsPhone_show(IPS_X_LEFT, IPS_LINE14, CYAN,
+                              "ClsErr:0");
+            }
+        }
+        {
+            /* 二次发车错误码 (SD_ERR_*), 0=正常 */
+            int sd_err = second_departure_error_code_get();
+            if (sd_err != 0) {
+                ipsPhone_show(IPS_X_LEFT, IPS_LINE15, RED,
+                              "SDErr:%d(%s)", sd_err, second_departure_error_label(sd_err));
+            } else {
+                ipsPhone_show(IPS_X_LEFT, IPS_LINE15, CYAN,
+                              "SDErr:0");
+            }
         }
 				rt_thread_delay(100);
 		}

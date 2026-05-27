@@ -1703,7 +1703,13 @@ static void openmv_feed_byte(uint8 b) {
                    openmv_map_fps = fps;
                }
            }
-           
+           else if (strncmp(rx8_line_buf, "$REMAP_ACK$", 11) == 0) {
+               rt_kprintf("[UART8] <- $REMAP_ACK$ (OpenART confirmed REMAP)\n");
+           }
+           else if (strncmp(rx8_line_buf, "MODE_ACK:", 9) == 0) {
+               rt_kprintf("[UART8] <- %s (OpenART confirmed MODE)\n", rx8_line_buf);
+           }
+
            rx8_line_pos = 0;
        }
    } else {
@@ -1748,6 +1754,47 @@ static volatile uint8_t g_return_recheck_state = RETURN_RECHECK_IDLE;
 static volatile uint8_t g_start_zone_solver_wait_active = 0u;
 static volatile uint32_t g_start_zone_solver_wait_generation = 0u;
 static volatile uint32_t g_start_zone_solver_wait_seq_floor = 0u;
+
+// ---- 二次发车错误码 ----
+static volatile int  g_second_departure_error_code = SD_ERR_NONE;
+static volatile uint32_t g_second_departure_error_tick = 0;
+
+void second_departure_set_error(int code, const char* reason)
+{
+    if (g_second_departure_error_code != code) {
+        g_second_departure_error_code = code;
+        g_second_departure_error_tick = rt_tick_get();
+        if (code != SD_ERR_NONE) {
+            rt_kprintf("[SD-ERR] code=%d reason=%s\n", code, reason ? reason : "");
+        }
+    }
+}
+
+int second_departure_error_code_get(void)
+{
+    return g_second_departure_error_code;
+}
+
+const char* second_departure_error_label(int code)
+{
+    switch (code) {
+    case SD_ERR_NONE:                return "OK";
+    case SD_ERR_ARMED_NOMAP_TIMEOUT: return "NOMAP超时";
+    case SD_ERR_MAP_REQ_TIMEOUT:     return "REQ无回复";
+    case SD_ERR_MAP_VALID_TIMEOUT:   return "无有效图";
+    case SD_ERR_THREAD_CREATE_FAIL:  return "线程失败";
+    case SD_ERR_DEPARTURE_MOVE_FAIL: return "发车运动失败";
+    case SD_ERR_OPENART_NO_REMAP_ACK:return "REMAP未确认";
+    case SD_ERR_MAX_RUN_REACHED:     return "达最大次数";
+    default:                         return "未知";
+    }
+}
+
+void second_departure_error_clear(void)
+{
+    g_second_departure_error_code = SD_ERR_NONE;
+    g_second_departure_error_tick = 0;
+}
 
 static const char* return_recheck_state_name(ReturnRecheckState state)
 {
@@ -2321,6 +2368,7 @@ static void leave_start_zone_thread_entry(void* parameter) {
                   (target_y < 0.0f) ? "-" : "",
                   target_y_scaled / 100,
                   target_y_scaled % 100);
+       second_departure_set_error(SD_ERR_DEPARTURE_MOVE_FAIL, move_result_name(move_result));
        start_zone_handoff_fail_and_reset("departure move failed", "发车失败 等待重试");
        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, RED, "发车失败:%s", move_result_name(move_result));
        if (semantic_manual_is_enabled()) {
@@ -2360,6 +2408,7 @@ void trigger_leave_start_zone(void) {
        rt_thread_mdelay(50);
    }
 
+   second_departure_error_clear();
    start_zone_handoff_set_state(START_ZONE_HANDOFF_TRIGGERING_DEPARTURE,
                                 "stable NOMAP confirmed, launching leave-start thread",
                                 PINK,
@@ -2371,6 +2420,7 @@ void trigger_leave_start_zone(void) {
        rt_thread_startup(tid);
    } else {
        rt_kprintf("Error: Failed to create leave_start thread!\n");
+       second_departure_set_error(SD_ERR_THREAD_CREATE_FAIL, "leave_start thread create failed");
        start_zone_handoff_set_state(START_ZONE_HANDOFF_ARMED_WAIT_NOMAP,
                                     "leave-start thread create failed, re-arm NOMAP trigger",
                                     RED,
@@ -2634,6 +2684,32 @@ static void openmv_map_thread_entry(void* parameter) {
            // Deprecated: Real-time sending moved to openmv_feed_byte
            openmv_car_ready = false;
        }
+
+       // ---- 二次发车超时检测 ----
+       {
+           static uint32_t sd_armed_enter_tick = 0;
+           static uint8_t  sd_last_handoff_state = 0xFF;
+           StartZoneHandoffState hs = start_zone_handoff_get_state();
+
+           if (hs != sd_last_handoff_state) {
+               if (hs == START_ZONE_HANDOFF_ARMED_WAIT_NOMAP) {
+                   sd_armed_enter_tick = rt_tick_get();
+               }
+               sd_last_handoff_state = (uint8_t)hs;
+           }
+
+           if (hs == START_ZONE_HANDOFF_ARMED_WAIT_NOMAP && sd_armed_enter_tick != 0) {
+               uint32_t elapsed_ms = (uint32_t)((rt_tick_get() - sd_armed_enter_tick) * 1000u / RT_TICK_PER_SECOND);
+               if (elapsed_ms > SD_ARMED_NOMAP_TIMEOUT_MS) {
+                   second_departure_set_error(SD_ERR_ARMED_NOMAP_TIMEOUT, "NOMAP not received within timeout");
+                   rt_kprintf("[SD-ERR] ARMED_WAIT_NOMAP timeout %dms > %dms, handoff stuck\n",
+                              (int)elapsed_ms, (int)SD_ARMED_NOMAP_TIMEOUT_MS);
+                   // 不自动重置状态机，仅报错。让用户通过屏幕看到问题。
+                   sd_armed_enter_tick = rt_tick_get(); // 重置计时避免反复打印
+               }
+           }
+       }
+
        rt_thread_mdelay(20);
    }
 }

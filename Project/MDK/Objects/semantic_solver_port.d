@@ -89,10 +89,10 @@
   ..\..\Libraries\seekfree_peripheral\SEEKFREE_OLED.h \
   ..\..\Libraries\seekfree_peripheral\SEEKFREE_WIRELESS.h \
   ..\CODE\seekfree_assistant.h ..\CODE\fault_monitor.h \
-  ..\CODE\My_all_headfile.h ..\CODE\function.h ..\CODE\crc8.h \
-  ..\CODE\speed_control.h ..\CODE\zf_device_ips200.h \
+  ..\CODE\serial_uart.h ..\CODE\My_all_headfile.h ..\CODE\function.h \
+  ..\CODE\crc8.h ..\CODE\speed_control.h ..\CODE\zf_device_ips200.h \
   ..\CODE\display_demo.h ..\CODE\button.h ..\CODE\zf_device_imu963ra.h \
-  ..\CODE\serial_uart.h ..\CODE\motor_control.h ..\CODE\WIFI_SPI.h \
+  ..\CODE\motor_control.h ..\CODE\WIFI_SPI.h \
   ..\CODE\seekfree_assistant_interface.h ..\CODE\zf_device_wifi_spi.h \
   ..\..\Libraries\rttherad_libraries\include\rthw.h \
   ..\CODE\zf_driver_soft_iic.h ..\CODE\parameter_wifi_adjustment.h \

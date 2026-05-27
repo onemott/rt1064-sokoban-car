@@ -19,6 +19,23 @@ typedef enum {
     RETURN_RECHECK_GOT_VALID_MAP
 } ReturnRecheckState;
 
+// ==========================================================
+// 二次发车错误码 (Second Departure Error Codes)
+// 用于在屏幕上快速显示"二次发车卡住"的具体原因。
+// 0 = 正常（无错误），非 0 = 故障点。
+// ==========================================================
+#define SD_ERR_NONE                  0  // 正常，无错误
+#define SD_ERR_ARMED_NOMAP_TIMEOUT   1  // ARMED_WAIT_NOMAP 状态超时：OpenART 未发送 NOMAP
+#define SD_ERR_MAP_REQ_TIMEOUT       2  // REQ:MAP 发出后 OpenART 无任何回复
+#define SD_ERR_MAP_VALID_TIMEOUT     3  // 收到过 NOMAP/NONE 但始终未收到有效地图
+#define SD_ERR_THREAD_CREATE_FAIL    4  // leave_start 线程创建失败
+#define SD_ERR_DEPARTURE_MOVE_FAIL   5  // 发车横移运动失败
+#define SD_ERR_OPENART_NO_REMAP_ACK  6  // OpenART 未确认 $REMAP$ 指令
+#define SD_ERR_MAX_RUN_REACHED       7  // 已达最大发车次数限制
+
+// 超时阈值(毫秒)：ARMED_WAIT_NOMAP 状态下等待 NOMAP 的最大时间
+#define SD_ARMED_NOMAP_TIMEOUT_MS    15000  // 15秒
+
 // 发车交接模式默认保持当前行为，避免升级后无意改变现场语义。
 #define START_ZONE_HANDOFF_MODE_DEFAULT START_ZONE_HANDOFF_MODE_OFF
 
@@ -69,6 +86,12 @@ void return_recheck_begin_wait_result(void);
 ReturnRecheckState return_recheck_get_state(void);
 // 为下一轮发车交接布防：清理旧的发车偏移记录，并显式进入"等待稳定 NOMAP"状态。
 void start_zone_handoff_prepare_for_restart(void);
+
+// 二次发车错误码接口
+int  second_departure_error_code_get(void);
+const char* second_departure_error_label(int code);
+void second_departure_error_clear(void);
+void second_departure_set_error(int code, const char* reason);
 
 // 出发前录制的 ABS 绝对坐标（G0 浮点），返航时作为视觉引导终点
 extern volatile float  g_start_zone_recorded_abs_row_g0;
@@ -174,6 +197,8 @@ float openmv_digit_fps_get(void);
 float openmv_object_fps_get(void);
 float openmv_map_fps_get(void);
 uint32_t openmv_abs_break_count_get(void);
+int8_t openmv_abs_break_last_reason_get(void);
+const char* openmv_abs_break_reason_label(int8_t code);
 
 // 位置校验协议相关变量
 extern volatile bool position_check_response_ready;

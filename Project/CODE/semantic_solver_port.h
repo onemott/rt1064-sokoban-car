@@ -78,6 +78,24 @@
 #define GAME_MODE_SEMANTIC 1  // Semantic：有 ID，纯观察配对推箱子
 #define GAME_MODE_BOMB     2  // Bomb：Semantic + 炸弹，地图含 * 自动判定
 
+// Classic 模式错误码 —— 在 classic_solve_greedy() 各 return false 分支设置，
+// 由 main.c LINE14 显示，用于快速定位"箱子未推完就返回发车区"的触发原因。
+// 对应关系（错误码 → 触发点）：
+//   0 CLS_ERR_NONE           无错误，正常完成（初始值 / greedy 成功退出）
+//   1 CLS_ERR_DEMO_DISABLED  demo 未启用 (g_demo_enabled==0) 且非 dry_run → line 6902
+//   2 CLS_ERR_NO_FREE_TARGETS 自由目标耗尽(nt==0) 但仍有活跃箱子(nb>0) → line 6922
+//   3 CLS_ERR_NO_ASSIGNMENT   Hungarian 分配无可行 box→target 配对 → line 6958
+//   4 CLS_ERR_SUBTASK_FAIL    A* 子任务路径求解失败 (solve_subtask_by_pos) → line 6974
+//   5 CLS_ERR_EXEC_FAIL       动作执行失败 (execute_plan_step_by_step) → line 7009
+//                               具体原因见 last_action_status: "Pose desync -> abort"
+//                               / "Move failed: TIMEOUT|STUCK|..." / 视觉引导失败 等
+#define CLS_ERR_NONE            0
+#define CLS_ERR_DEMO_DISABLED   1
+#define CLS_ERR_NO_FREE_TARGETS 2
+#define CLS_ERR_NO_ASSIGNMENT   3
+#define CLS_ERR_SUBTASK_FAIL    4
+#define CLS_ERR_EXEC_FAIL       5
+
 // 导出宏供其他文件使用
 #define IS_AUTO_SOLVE_ENABLED() (ENABLE_AUTO_SOLVE)
 

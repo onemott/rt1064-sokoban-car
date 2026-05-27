@@ -29,7 +29,7 @@ IS_RELEASE_MODE = (SCRIPT_NAME == "main.py")
 ENABLE_DEBUG_LOG = not IS_RELEASE_MODE
 ENABLE_DEBUG_DRAW = not IS_RELEASE_MODE
 ENABLE_DEBUG_DIAG = not IS_RELEASE_MODE
-ENABLE_ABS_LOG = False          # 是否在 OpenMV IDE 打印 [ABS] 逐帧定位日志
+ENABLE_ABS_LOG = True          # 是否在 OpenMV IDE 打印 [ABS] 逐帧定位日志
 
 # ----- FPS UART 发送配置 -----
 ENABLE_FPS_UART = True       # 是否通过 UART 向小车发送地图端帧率
@@ -151,14 +151,13 @@ ABS_DIAG_CENTERS_FAIL = 3
 ABS_DIAG_UV_FAIL = 4
 ABS_DIAG_CONF_LOW = 5
 
-# ABS 断流错误码（$ABSBREAK$:N 的 N，与 MCU openmv_abs_break_reason_label 对齐）
+# ABS 断流错误码（$ABSBREAK$:N 的 N）
 ABSBREAK_CAR_NOT_FOUND = 0  # 小车未检测到（无色块/无配对）
 ABSBREAK_MAP_MISSING  = 1  # 地图角点丢失
 ABSBREAK_DIM_INVALID  = 2  # 地图边界尺寸无效
 ABSBREAK_CENTERS_FAIL = 3  # 格心计算失败
 ABSBREAK_UV_FAIL      = 4  # UV 坐标逆映射失败
 ABSBREAK_OUT_OF_ROI   = 5  # 小车超出搜索 ROI
-ABSBREAK_EXCEPTION    = 6  # 检测函数内部异常（非预期错误，非视觉检测失败）
 
 def create_abs_diag():
     return {
@@ -707,206 +706,196 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
     if break_reason_out is not None:
         break_reason_out[0] = -1
 
-    try:
-        if not map_corners:
-            log_event("WARN", "Map corners missing.")
-            push_abs_diag(ABS_DIAG_MAP_MISSING, abs_diag)
-            if break_reason_out is not None:
-                break_reason_out[0] = ABSBREAK_MAP_MISSING
-            return (tracking_pos_history, pending_check_target,
-                    last_abs_log_msg, last_abs_log_tick_ms,
-                    last_car_status_flags, last_car_status_tick_ms)
-    
-        xs = [c[0] for c in map_corners]
-        ys = [c[1] for c in map_corners]
-        x_min, x_max = min(xs), max(xs)
-        y_min, y_max = min(ys), max(ys)
-        w = int(x_max - x_min)
-        h = int(y_max - y_min)
-    
-        if w <= 0 or h <= 0:
-            log_event("WARN", "Invalid map dimensions.")
-            push_abs_diag(ABS_DIAG_DIM_INVALID, abs_diag)
-            if break_reason_out is not None:
-                break_reason_out[0] = ABSBREAK_DIM_INVALID
-            return (tracking_pos_history, pending_check_target,
-                    last_abs_log_msg, last_abs_log_tick_ms,
-                    last_car_status_flags, last_car_status_tick_ms)
-    
-        roi = (max(0, int(x_min)), max(0, int(y_min)), w, h)
-    
-        detected_blobs = []
-        green_blobs = img.find_blobs([CAR_THRESHOLD_PART1_GREEN], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
-        blue_blobs = img.find_blobs([CAR_THRESHOLD_PART2_BLUE], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
-    
-        pairing_mult = 3.0 if allow_check_reply else 1.5
-        best_car_blob = find_best_virtual_car_blob(blue_blobs, green_blobs, pairing_mult)
-        if best_car_blob:
-            detected_blobs.append(best_car_blob)
-    
-        if not detected_blobs:
-            car_status_flags, car_status_msg = analyze_car_detection_failure(img, roi, green_blobs, blue_blobs)
-            update_car_status_diag(car_status_diag, car_status_flags)
-            last_car_status_flags, last_car_status_tick_ms = maybe_send_car_status(
-                last_car_status_flags, last_car_status_tick_ms, car_status_flags, car_status_diag)
-            if ENABLE_DEBUG_DIAG:
-                log_event("WARN", car_status_msg)
-            if break_reason_out is not None:
-                break_reason_out[0] = ABSBREAK_CAR_NOT_FOUND
-            tracking_pos_history = []
-            return (tracking_pos_history, pending_check_target,
-                    last_abs_log_msg, last_abs_log_tick_ms,
-                    last_car_status_flags, last_car_status_tick_ms)
-    
-        best_blob = detected_blobs[0]
-        best_blob_cx = best_blob.cx()
-        best_blob_cy = best_blob.cy()
-        best_blob_rect = best_blob.rect()
-    
-        measured_center = measure_car_global_center(best_blob_cx, best_blob_cy, map_corners)
-        if not measured_center:
-            push_abs_diag(ABS_DIAG_UV_FAIL, abs_diag)
-            if break_reason_out is not None:
-                break_reason_out[0] = ABSBREAK_UV_FAIL
-            tracking_pos_history = []
-            return (tracking_pos_history, pending_check_target,
-                    last_abs_log_msg, last_abs_log_tick_ms,
-                    last_car_status_flags, last_car_status_tick_ms)
-    
-        car_center_row, car_center_col = measured_center
-    
-        if allow_check_reply:
-            car_final_row, car_final_col = center_coords_to_grid_index(
-                car_center_row, car_center_col)
-        else:
-            centers = find_grid_centers(map_corners)
-            if not centers:
-                log_event("WARN", "Grid centers calculation failed.")
-                push_abs_diag(ABS_DIAG_CENTERS_FAIL, abs_diag)
-                if break_reason_out is not None:
-                    break_reason_out[0] = ABSBREAK_CENTERS_FAIL
-                return (tracking_pos_history, pending_check_target,
-                        last_abs_log_msg, last_abs_log_tick_ms,
-                        last_car_status_flags, last_car_status_tick_ms)
-    
-            est_cell_w = w / RawGrid_cols
-            est_cell_h = h / RawGrid_rows
-            car_final_row = -1
-            car_final_col = -1
-            min_dist_sq = float('inf')
-    
-            last_stable_idx = -1
-            if len(tracking_pos_history) > 0:
-                last_r, last_c = tracking_pos_history[-1]
-                last_stable_idx = last_r * RawGrid_cols + last_c
-    
-            for idx, (cx, cy) in enumerate(centers):
-                dist_sq = (best_blob_cx - cx)**2 + (best_blob_cy - cy)**2
-                if idx == last_stable_idx:
-                    dist_sq = dist_sq * 0.6
-    
-                limit_dist_sq = (est_cell_w * 0.6)**2 + (est_cell_h * 0.6)**2
-                if dist_sq < limit_dist_sq and dist_sq < min_dist_sq:
-                    min_dist_sq = dist_sq
-                    car_final_row = idx // RawGrid_cols
-                    car_final_col = idx % RawGrid_cols
-    
-            if car_final_row < 0 or car_final_col < 0:
-                update_car_status_diag(car_status_diag, CAR_STATUS_OUT_OF_ROI)
-                last_car_status_flags, last_car_status_tick_ms = maybe_send_car_status(
-                    last_car_status_flags, last_car_status_tick_ms, CAR_STATUS_OUT_OF_ROI, car_status_diag)
-                if break_reason_out is not None:
-                    break_reason_out[0] = ABSBREAK_OUT_OF_ROI
-                tracking_pos_history = []
-                return (tracking_pos_history, pending_check_target,
-                        last_abs_log_msg, last_abs_log_tick_ms,
-                        last_car_status_flags, last_car_status_tick_ms)
-    
-        update_car_status_diag(car_status_diag, CAR_STATUS_FOUND)
-        last_car_status_flags, last_car_status_tick_ms = maybe_send_car_status(
-            last_car_status_flags, last_car_status_tick_ms, CAR_STATUS_FOUND, car_status_diag)
-    
-        abs_conf = estimate_global_measurement_confidence(
-            best_blob_rect, map_corners, car_center_row, car_center_col)
-        if ENABLE_ABS_LOG and abs_conf > 0.0:
-            last_abs_log_msg, last_abs_log_tick_ms = maybe_log_abs_measurement(
-                last_abs_log_msg, last_abs_log_tick_ms,
-                car_center_row, car_center_col,
-                car_final_row, car_final_col, abs_conf)
-    
-        target_tag_row = -1
-        target_tag_col = -1
-        if active_track_target is not None:
-            target_row, target_col = active_track_target
-            target_tag_row = target_row
-            target_tag_col = target_col
-        elif pending_check_target is not None:
-            target_row, target_col = pending_check_target
-            target_tag_row = target_row
-            target_tag_col = target_col
-        else:
-            target_row, target_col = car_final_row, car_final_col
-    
-        target_center_row = target_row + 1.0
-        target_center_col = target_col + 1.0
-        err_row = target_center_row - car_center_row
-        err_col = target_center_col - car_center_col
-    
-        frame_dt_raw_ms = time.ticks_diff(time.ticks_ms(), frame_capture_ms)
-        if frame_dt_raw_ms < 0:
-            frame_dt_raw_ms = 0
-    
-        track_output_str = "CAR:%d,%d;VEC:%.2f,%.2f;TGT:%d,%d;DT:%d\n" % (
-            car_final_row, car_final_col, err_row, err_col,
-            target_tag_row, target_tag_col, frame_dt_raw_ms)
-        uart_output_str = track_output_str
-        if ENABLE_ABS_MEASUREMENT:
-            abs_output_str = build_abs_output(
-                car_center_row, car_center_col,
-                car_final_row, car_final_col,
-                frame_dt_raw_ms, abs_conf)
-            uart_output_str = abs_output_str + track_output_str
-            if abs_conf >= ABS_MEASUREMENT_MIN_CONFIDENCE:
-                push_abs_diag(ABS_DIAG_NONE, abs_diag)
-            else:
-                push_abs_diag(ABS_DIAG_CONF_LOW, abs_diag)
-        else:
-            push_abs_diag(ABS_DIAG_NONE, abs_diag)
-        uart.write(uart_output_str)
-        if abs_sent_out is not None:
-            abs_sent_out[0] = True
-    
-        current_pos = (car_final_row, car_final_col)
-        if len(tracking_pos_history) > 0 and tracking_pos_history[-1] == current_pos:
-            tracking_pos_history.append(current_pos)
-            if len(tracking_pos_history) > 10:
-                tracking_pos_history = tracking_pos_history[-10:]
-        else:
-            tracking_pos_history = [current_pos]
-    
-        if allow_check_reply and len(tracking_pos_history) >= 3 and pending_check_target is not None:
-            expected_r, expected_c = pending_check_target
-            if car_final_row == expected_r and car_final_col == expected_c:
-                uart.write("$MATCH$\n")
-                log_event("CHECK", "Position MATCH: (%d,%d)" % (expected_r, expected_c))
-            else:
-                uart.write("$MISMATCH$%d,%d\n" % (car_final_row, car_final_col))
-                log_event("CHECK", "Position MISMATCH: expected(%d,%d) stable(%d,%d)" %
-                          (expected_r, expected_c, car_final_row, car_final_col))
-            pending_check_target = None
-    
-        return (tracking_pos_history, pending_check_target,
-                last_abs_log_msg, last_abs_log_tick_ms,
-                last_car_status_flags, last_car_status_tick_ms)
-    except Exception as e:
-        log_event("ERROR", "process_abs_tracking_frame exception: %s" % str(e))
-        if abs_sent_out is not None:
-            abs_sent_out[0] = False
+    if not map_corners:
+        log_event("WARN", "Map corners missing.")
+        push_abs_diag(ABS_DIAG_MAP_MISSING, abs_diag)
         if break_reason_out is not None:
-            break_reason_out[0] = ABSBREAK_EXCEPTION
+            break_reason_out[0] = ABSBREAK_MAP_MISSING
         return (tracking_pos_history, pending_check_target,
                 last_abs_log_msg, last_abs_log_tick_ms,
                 last_car_status_flags, last_car_status_tick_ms)
+
+    xs = [c[0] for c in map_corners]
+    ys = [c[1] for c in map_corners]
+    x_min, x_max = min(xs), max(xs)
+    y_min, y_max = min(ys), max(ys)
+    w = int(x_max - x_min)
+    h = int(y_max - y_min)
+
+    if w <= 0 or h <= 0:
+        log_event("WARN", "Invalid map dimensions.")
+        push_abs_diag(ABS_DIAG_DIM_INVALID, abs_diag)
+        if break_reason_out is not None:
+            break_reason_out[0] = ABSBREAK_DIM_INVALID
+        return (tracking_pos_history, pending_check_target,
+                last_abs_log_msg, last_abs_log_tick_ms,
+                last_car_status_flags, last_car_status_tick_ms)
+
+    roi = (max(0, int(x_min)), max(0, int(y_min)), w, h)
+
+    detected_blobs = []
+    green_blobs = img.find_blobs([CAR_THRESHOLD_PART1_GREEN], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
+    blue_blobs = img.find_blobs([CAR_THRESHOLD_PART2_BLUE], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
+
+    pairing_mult = 3.0 if allow_check_reply else 1.5
+    best_car_blob = find_best_virtual_car_blob(blue_blobs, green_blobs, pairing_mult)
+    if best_car_blob:
+        detected_blobs.append(best_car_blob)
+
+    if not detected_blobs:
+        car_status_flags, car_status_msg = analyze_car_detection_failure(img, roi, green_blobs, blue_blobs)
+        update_car_status_diag(car_status_diag, car_status_flags)
+        last_car_status_flags, last_car_status_tick_ms = maybe_send_car_status(
+            last_car_status_flags, last_car_status_tick_ms, car_status_flags, car_status_diag)
+        if ENABLE_DEBUG_DIAG:
+            log_event("WARN", car_status_msg)
+        if break_reason_out is not None:
+            break_reason_out[0] = ABSBREAK_CAR_NOT_FOUND
+        tracking_pos_history = []
+        return (tracking_pos_history, pending_check_target,
+                last_abs_log_msg, last_abs_log_tick_ms,
+                last_car_status_flags, last_car_status_tick_ms)
+
+    best_blob = detected_blobs[0]
+    best_blob_cx = best_blob.cx()
+    best_blob_cy = best_blob.cy()
+    best_blob_rect = best_blob.rect()
+
+    measured_center = measure_car_global_center(best_blob_cx, best_blob_cy, map_corners)
+    if not measured_center:
+        push_abs_diag(ABS_DIAG_UV_FAIL, abs_diag)
+        if break_reason_out is not None:
+            break_reason_out[0] = ABSBREAK_UV_FAIL
+        tracking_pos_history = []
+        return (tracking_pos_history, pending_check_target,
+                last_abs_log_msg, last_abs_log_tick_ms,
+                last_car_status_flags, last_car_status_tick_ms)
+
+    car_center_row, car_center_col = measured_center
+
+    if allow_check_reply:
+        car_final_row, car_final_col = center_coords_to_grid_index(
+            car_center_row, car_center_col)
+    else:
+        centers = find_grid_centers(map_corners)
+        if not centers:
+            log_event("WARN", "Grid centers calculation failed.")
+            push_abs_diag(ABS_DIAG_CENTERS_FAIL, abs_diag)
+            if break_reason_out is not None:
+                break_reason_out[0] = ABSBREAK_CENTERS_FAIL
+            return (tracking_pos_history, pending_check_target,
+                    last_abs_log_msg, last_abs_log_tick_ms,
+                    last_car_status_flags, last_car_status_tick_ms)
+
+        est_cell_w = w / RawGrid_cols
+        est_cell_h = h / RawGrid_rows
+        car_final_row = -1
+        car_final_col = -1
+        min_dist_sq = float('inf')
+
+        last_stable_idx = -1
+        if len(tracking_pos_history) > 0:
+            last_r, last_c = tracking_pos_history[-1]
+            last_stable_idx = last_r * RawGrid_cols + last_c
+
+        for idx, (cx, cy) in enumerate(centers):
+            dist_sq = (best_blob_cx - cx)**2 + (best_blob_cy - cy)**2
+            if idx == last_stable_idx:
+                dist_sq = dist_sq * 0.6
+
+            limit_dist_sq = (est_cell_w * 0.6)**2 + (est_cell_h * 0.6)**2
+            if dist_sq < limit_dist_sq and dist_sq < min_dist_sq:
+                min_dist_sq = dist_sq
+                car_final_row = idx // RawGrid_cols
+                car_final_col = idx % RawGrid_cols
+
+        if car_final_row < 0 or car_final_col < 0:
+            update_car_status_diag(car_status_diag, CAR_STATUS_OUT_OF_ROI)
+            last_car_status_flags, last_car_status_tick_ms = maybe_send_car_status(
+                last_car_status_flags, last_car_status_tick_ms, CAR_STATUS_OUT_OF_ROI, car_status_diag)
+            if break_reason_out is not None:
+                break_reason_out[0] = ABSBREAK_OUT_OF_ROI
+            tracking_pos_history = []
+            return (tracking_pos_history, pending_check_target,
+                    last_abs_log_msg, last_abs_log_tick_ms,
+                    last_car_status_flags, last_car_status_tick_ms)
+
+    update_car_status_diag(car_status_diag, CAR_STATUS_FOUND)
+    last_car_status_flags, last_car_status_tick_ms = maybe_send_car_status(
+        last_car_status_flags, last_car_status_tick_ms, CAR_STATUS_FOUND, car_status_diag)
+
+    abs_conf = estimate_global_measurement_confidence(
+        best_blob_rect, map_corners, car_center_row, car_center_col)
+    if ENABLE_ABS_LOG and abs_conf > 0.0:
+        last_abs_log_msg, last_abs_log_tick_ms = maybe_log_abs_measurement(
+            last_abs_log_msg, last_abs_log_tick_ms,
+            car_center_row, car_center_col,
+            car_final_row, car_final_col, abs_conf)
+
+    target_tag_row = -1
+    target_tag_col = -1
+    if active_track_target is not None:
+        target_row, target_col = active_track_target
+        target_tag_row = target_row
+        target_tag_col = target_col
+    elif pending_check_target is not None:
+        target_row, target_col = pending_check_target
+        target_tag_row = target_row
+        target_tag_col = target_col
+    else:
+        target_row, target_col = car_final_row, car_final_col
+
+    target_center_row = target_row + 1.0
+    target_center_col = target_col + 1.0
+    err_row = target_center_row - car_center_row
+    err_col = target_center_col - car_center_col
+
+    frame_dt_raw_ms = time.ticks_diff(time.ticks_ms(), frame_capture_ms)
+    if frame_dt_raw_ms < 0:
+        frame_dt_raw_ms = 0
+
+    track_output_str = "CAR:%d,%d;VEC:%.2f,%.2f;TGT:%d,%d;DT:%d\n" % (
+        car_final_row, car_final_col, err_row, err_col,
+        target_tag_row, target_tag_col, frame_dt_raw_ms)
+    uart_output_str = track_output_str
+    if ENABLE_ABS_MEASUREMENT:
+        abs_output_str = build_abs_output(
+            car_center_row, car_center_col,
+            car_final_row, car_final_col,
+            frame_dt_raw_ms, abs_conf)
+        uart_output_str = abs_output_str + track_output_str
+        if abs_conf >= ABS_MEASUREMENT_MIN_CONFIDENCE:
+            push_abs_diag(ABS_DIAG_NONE, abs_diag)
+        else:
+            push_abs_diag(ABS_DIAG_CONF_LOW, abs_diag)
+    else:
+        push_abs_diag(ABS_DIAG_NONE, abs_diag)
+    uart.write(uart_output_str)
+    if abs_sent_out is not None:
+        abs_sent_out[0] = True
+
+    current_pos = (car_final_row, car_final_col)
+    if len(tracking_pos_history) > 0 and tracking_pos_history[-1] == current_pos:
+        tracking_pos_history.append(current_pos)
+        if len(tracking_pos_history) > 10:
+            tracking_pos_history = tracking_pos_history[-10:]
+    else:
+        tracking_pos_history = [current_pos]
+
+    if allow_check_reply and len(tracking_pos_history) >= 3 and pending_check_target is not None:
+        expected_r, expected_c = pending_check_target
+        if car_final_row == expected_r and car_final_col == expected_c:
+            uart.write("$MATCH$\n")
+            log_event("CHECK", "Position MATCH: (%d,%d)" % (expected_r, expected_c))
+        else:
+            uart.write("$MISMATCH$%d,%d\n" % (car_final_row, car_final_col))
+            log_event("CHECK", "Position MISMATCH: expected(%d,%d) stable(%d,%d)" %
+                      (expected_r, expected_c, car_final_row, car_final_col))
+        pending_check_target = None
+
+    return (tracking_pos_history, pending_check_target,
+            last_abs_log_msg, last_abs_log_tick_ms,
+            last_car_status_flags, last_car_status_tick_ms)
 
 def read_binary_pixel(bin_img, x, y):
     """兼容二值图/灰度图的像素读取。"""
@@ -1532,11 +1521,13 @@ if __name__ == "__main__":
                 if payload == "STARTZONE":
                     find_map_mode = FIND_MAP_MODE_STARTZONE
                     log_event("MODE", "Find-map mode -> STARTZONE")
+                    uart.write("MODE_ACK:STARTZONE\n")
                 elif payload == "NORMAL_FINDMAP":
                     find_map_mode = FIND_MAP_MODE_NORMAL
                     corners_locked = False
                     auto_detect_fail_streak = 0
                     log_event("MODE", "Find-map mode -> NORMAL_FINDMAP")
+                    uart.write("MODE_ACK:NORMAL_FINDMAP\n")
                 else:
                     log_event("WARN", "Unknown MODE command: %s" % payload)
                 rx_buf = rx_buf[:idx] + rx_buf[end_idx+1:]
@@ -1578,6 +1569,7 @@ if __name__ == "__main__":
                         corners_locked = False
                         auto_detect_fail_streak = 0
                         using_fallback_corners = False
+                        uart.write("$REMAP_ACK$\n")
                         rx_buf = rx_buf[end_idx+1:]
                         log_event("RESET", "REMAP requested by MCU. Resetting Find Map Mode.")
                         continue
@@ -2107,31 +2099,29 @@ if __name__ == "__main__":
                                 if nomap_ready and map_corners is not None:
                                     abs_sent = [False]
                                     break_reason_nomap = [-1]
-                                    try:
-                                        tracking_pos_history, pending_check_target, \
-                                        last_abs_log_msg, last_abs_log_tick_ms, \
-                                        last_car_status_flags, last_car_status_tick_ms = process_abs_tracking_frame(
-                                            img, map_corners, tracking_pos_history,
-                                            None, None,
-                                            last_abs_log_msg, last_abs_log_tick_ms,
-                                            last_car_status_flags, last_car_status_tick_ms,
-                                            car_status_diag, abs_diag, frame_capture_ms,
-                                            False, abs_sent, break_reason_nomap)
+                                    tracking_pos_history, pending_check_target, \
+                                    last_abs_log_msg, last_abs_log_tick_ms, \
+                                    last_car_status_flags, last_car_status_tick_ms = process_abs_tracking_frame(
+                                        img, map_corners, tracking_pos_history,
+                                        None, None,
+                                        last_abs_log_msg, last_abs_log_tick_ms,
+                                        last_car_status_flags, last_car_status_tick_ms,
+                                        car_status_diag, abs_diag, frame_capture_ms,
+                                        False, abs_sent, break_reason_nomap)
 
-                                    finally:
-                                        if abs_sent[0]:
-                                            abs_was_flowing = True
-                                            abs_break_frame = 0
-                                        elif abs_was_flowing:
-                                            abs_break_reason = break_reason_nomap[0] if break_reason_nomap[0] >= 0 else ABSBREAK_CAR_NOT_FOUND
+                                    if abs_sent[0]:
+                                        abs_was_flowing = True
+                                        abs_break_frame = 0
+                                    elif abs_was_flowing:
+                                        abs_break_reason = break_reason_nomap[0] if break_reason_nomap[0] >= 0 else ABSBREAK_CAR_NOT_FOUND
+                                        uart.write("$ABSBREAK$:%d\n" % abs_break_reason)
+                                        log_event("ABSBREAK", "ABS flow break detected (NOMAP) code=%d" % abs_break_reason)
+                                        abs_was_flowing = False
+                                        abs_break_frame = 1
+                                    elif abs_break_frame > 0:
+                                        abs_break_frame += 1
+                                        if abs_break_frame % 10 == 0:
                                             uart.write("$ABSBREAK$:%d\n" % abs_break_reason)
-                                            log_event("ABSBREAK", "ABS flow break detected (NOMAP) code=%d" % abs_break_reason)
-                                            abs_was_flowing = False
-                                            abs_break_frame = 1
-                                        elif abs_break_frame > 0:
-                                            abs_break_frame += 1
-                                            if abs_break_frame % 10 == 0:
-                                                uart.write("$ABSBREAK$:%d\n" % abs_break_reason)
                                 elif abs_was_flowing:
                                     abs_break_reason = ABSBREAK_MAP_MISSING
                                     uart.write("$ABSBREAK$:%d\n" % abs_break_reason)
@@ -2286,6 +2276,7 @@ if __name__ == "__main__":
                         corners_locked = False
                         auto_detect_fail_streak = 0
                         using_fallback_corners = False
+                        uart.write("$REMAP_ACK$\n")
                         log_event("RESET", "REMAP requested by MCU. Switching to Find Map Mode.")
                         rx_buf = rx_buf[end_idx+1:]
                         continue
@@ -2375,32 +2366,30 @@ if __name__ == "__main__":
 
                 abs_sent = [False]
                 break_reason = [-1]
-                try:
-                    tracking_pos_history, pending_check_target, \
-                    last_abs_log_msg, last_abs_log_tick_ms, \
-                    last_car_status_flags, last_car_status_tick_ms = process_abs_tracking_frame(
-                        img, map_corners, tracking_pos_history,
-                        active_track_target, pending_check_target,
-                        last_abs_log_msg, last_abs_log_tick_ms,
-                        last_car_status_flags, last_car_status_tick_ms,
-                        car_status_diag, abs_diag, frame_capture_ms,
-                        True, abs_sent, break_reason)
+                tracking_pos_history, pending_check_target, \
+                last_abs_log_msg, last_abs_log_tick_ms, \
+                last_car_status_flags, last_car_status_tick_ms = process_abs_tracking_frame(
+                    img, map_corners, tracking_pos_history,
+                    active_track_target, pending_check_target,
+                    last_abs_log_msg, last_abs_log_tick_ms,
+                    last_car_status_flags, last_car_status_tick_ms,
+                    car_status_diag, abs_diag, frame_capture_ms,
+                    True, abs_sent, break_reason)
 
-                finally:
-                    if abs_sent[0]:
-                        abs_was_flowing = True
-                        abs_break_frame = 0
-                        abs_break_reason = 0
-                    elif abs_was_flowing:
-                        abs_break_reason = break_reason[0] if break_reason[0] >= 0 else ABSBREAK_CAR_NOT_FOUND
+                if abs_sent[0]:
+                    abs_was_flowing = True
+                    abs_break_frame = 0
+                    abs_break_reason = 0
+                elif abs_was_flowing:
+                    abs_break_reason = break_reason[0] if break_reason[0] >= 0 else ABSBREAK_CAR_NOT_FOUND
+                    uart.write("$ABSBREAK$:%d\n" % abs_break_reason)
+                    log_event("ABSBREAK", "ABS flow break detected code=%d" % abs_break_reason)
+                    abs_was_flowing = False
+                    abs_break_frame = 1
+                elif abs_break_frame > 0:
+                    abs_break_frame += 1
+                    if abs_break_frame % 10 == 0:
                         uart.write("$ABSBREAK$:%d\n" % abs_break_reason)
-                        log_event("ABSBREAK", "ABS flow break detected code=%d" % abs_break_reason)
-                        abs_was_flowing = False
-                        abs_break_frame = 1
-                    elif abs_break_frame > 0:
-                        abs_break_frame += 1
-                        if abs_break_frame % 10 == 0:
-                            uart.write("$ABSBREAK$:%d\n" % abs_break_reason)
 
                 if ENABLE_DEBUG_DRAW:
                     draw_map_debug_overlays(
