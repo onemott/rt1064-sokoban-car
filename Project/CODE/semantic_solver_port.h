@@ -76,7 +76,7 @@
 // 游戏模式常量（与 SemanticSolver::game_mode 一致）
 #define GAME_MODE_CLASSIC  0  // Classic：无 ID，推箱子+炸弹
 #define GAME_MODE_SEMANTIC 1  // Semantic：有 ID，纯观察配对推箱子
-#define GAME_MODE_BOMB     2  // Bomb：Semantic + 炸弹，地图含 * 自动判定
+#define GAME_MODE_BOMB     2  // Bomb：手动覆盖用，炸弹由 bomb_count>0 数据驱动，不再自动判定
 
 // Classic 模式错误码 —— 在 classic_solve_greedy() 各 return false 分支设置，
 // 由 main.c LINE14 显示，用于快速定位"箱子未推完就返回发车区"的触发原因。

@@ -166,7 +166,7 @@ static volatile bool openmv_path_busy = false;
 static char openmv_map_cache[256];
 static void openmv_show_path_on_lcd(const SimpleVector<point>& path);
 static volatile int g_demo_enabled = 1;
-static int g_game_mode = 1; // 0=Classic, 1=Semantic, 2=Bomb (Default: Semantic)
+static int g_game_mode = 1; // 0=Classic, 1=Semantic, 2=Bomb(等价Semantic,炸弹数据驱动). 默认 Semantic，Phase 0 观察覆盖
 extern "C" int g_classic_error_code = 0;  // Classic 模式错误码 (CLS_ERR_*)，main.c LINE14 显示
 
 
@@ -1340,7 +1340,7 @@ extern "C" void semantic_set_mode(int argc, char** argv) {
         rt_kprintf("Current: %s (%d)\n", game_mode_name(g_game_mode), g_game_mode);
     }
 }
-MSH_CMD_EXPORT(semantic_set_mode, Set Solver Mode 0=Classic 1=Semantic 2=Bomb);
+MSH_CMD_EXPORT(semantic_set_mode, Set Solver Mode 0=Classic 1=Semantic 2=Bomb(等价Semantic));
 
 extern "C" void semantic_debug_cycle_game_mode(void) {
     g_game_mode = (g_game_mode + 1) % 3;
@@ -5522,7 +5522,7 @@ bool SemanticSolver::simulate_phase0_observation() {
 }
 
 void SemanticSolver::prepare_dry_run_identification() {
-    if (game_mode != 0) {  // Semantic / Bomb 模式（Classic 走 infer_mapping）
+    if (game_mode != 0) {  // Semantic 模式（Classic 走 infer_mapping）
         // 从 id 字段推导 real_id（模拟 Phase 1 识别结果）
         for (int i = 0; i < box_count; i++) {
             if (boxes[i].active) {
@@ -5569,14 +5569,7 @@ void SemanticSolver::solve() {
     print_grid();
     rt_kprintf("[DIAG-01] print_grid done, entering phase0 logic\n");
 
-    // Bomb 模式自动判定：地图含 * 即 bomb_count > 0，无需 Phase 0 观察即可确定模式。
-    // 此判定纯数据驱动，dry_run 和正式链路共用，不依赖硬件交互。
-    if (bomb_count > 0) {
-        game_mode = GAME_MODE_BOMB;
-        if (debug_stats) rt_kprintf("[PHASE0] bomb mode auto-detected (bomb_count=%d), skip observation\n", bomb_count);
-        PRINT_MSG("Phase 0: Bomb mode detected (map contains *). Skipping observation.\n");
-        solver_log("Bomb mode: %d bombs detected", bomb_count);
-    }
+    // 炸弹由 bomb_count>0 数据驱动，不设独立模式。Classic / Semantic 由 Phase 0 首点 ID 观察结果决定。
 
     // --- Initial Position Check ---
     if (dry_run) {
@@ -5605,8 +5598,7 @@ void SemanticSolver::solve() {
     // ------------------------------
     
     // --- Phase 0: Game Mode Detection ---
-    // Bomb 模式已由上方 bomb_count > 0 分支自动判定，此处仅处理 Classic / Semantic 的观察区分。
-    if (game_mode != GAME_MODE_BOMB) {
+    // Classic / Semantic 由首点 ID 观察结果决定（A-J → Semantic，N → Classic），炸弹由 bomb_count>0 数据驱动。
     rt_kprintf("[DIAG-02] entering game mode detection\n");
     PRINT_MSG("Phase 0: Game Mode Detection...\n");
     rt_kprintf("[PHASE0] enter: demo=%d box_count=%d player=(%d,%d)\n",
@@ -5863,10 +5855,8 @@ void SemanticSolver::solve() {
             return;
         }
     }
-    } // game_mode != GAME_MODE_BOMB
-
     // --- Phase 1: Identification ---
-    if (game_mode != 0) {  // Semantic / Bomb 模式均需 Phase 1 识别
+    if (game_mode != 0) {  // Semantic 模式需要 Phase 1 逐点 ID 识别，Classic 跳过
         PRINT_MSG("Phase 1: Identification...\n");
         
         while(true) {
@@ -6071,7 +6061,7 @@ void SemanticSolver::solve() {
     } else {
     PRINT_MSG("Phase 2: Pushing...\n");
     
-    // Re-infer mapping dynamically for Semantic / Bomb modes (Classic uses infer_mapping() from ctor)
+    // Re-infer mapping dynamically for Semantic mode (Classic uses infer_mapping() from ctor)
     if (game_mode != 0) {
         mapping_count = 0;
         bool target_used[MAX_TARGETS] = {0}; // Ensure 1-to-1 mapping
@@ -7099,7 +7089,162 @@ bool SemanticSolver::classic_solve_greedy() {
                 cost[b * n + t] = classic_compute_real_cost(box_indices[b], tgt_indices[t]);
             }
         }
-        
+
+        // Bomb-assisted unblocking: if walls make any box unreachable,
+        // use bombs to clear walls before Hungarian assignment.
+        // This MUST run before step 3 to prevent the greedy solver from
+        // making bad intermediate choices that exhaust free targets while
+        // a stuck box remains blocked.
+        if (bomb_count > 0) {
+            bool any_stuck = false;
+            for (int b = 0; b < nb; ++b) {
+                bool all_inf = true;
+                for (int t = 0; t < nt; ++t) {
+                    if (cost[b * n + t] < CLASSIC_INF_COST) {
+                        all_inf = false;
+                        break;
+                    }
+                }
+                if (all_inf) { any_stuck = true; break; }
+            }
+
+            if (any_stuck) {
+                solver_log("Classic: stuck box detected, trying bomb unblock");
+                bool bomb_used = false;
+
+                for (int b = 0; b < nb && !bomb_used; ++b) {
+                    bool stuck = true;
+                    for (int t = 0; t < nt; ++t) {
+                        if (cost[b * n + t] < CLASSIC_INF_COST) { stuck = false; break; }
+                    }
+                    if (!stuck) continue;
+
+                    point box_pos = boxes[box_indices[b]].pos;
+
+                    for (int t = 0; t < nt && !bomb_used; ++t) {
+                        point tgt_pos = targets[tgt_indices[t]].pos;
+                        SimpleVector<point> through_path = astar_path_through_walls(box_pos, tgt_pos);
+                        SimpleVector<point> walls = get_walls_in_path(through_path);
+
+                        for (int w = 0; w < walls.size && !bomb_used; ++w) {
+                            solver_log("Classic: bomb -> wall (%d,%d)", walls[w].x+1, walls[w].y+1);
+                            if (execute_bomb_task(walls[w])) {
+                                bomb_used = true;
+                                capture_replay_frame();
+                                print_grid();
+                                solver_log("Classic: wall (%d,%d) cleared by bomb",
+                                           walls[w].x+1, walls[w].y+1);
+                            }
+                        }
+                    }
+                }
+
+                if (bomb_used) {
+                    continue; // Grid changed, restart loop to rebuild cost matrix
+                }
+                // No bomb could help; fall through to Hungarian (may fail below)
+            } else {
+                // Shortcut evaluation: even when all boxes are reachable,
+                // bomb-clearing walls can create significantly shorter paths.
+                // Collect candidate walls within range 4 of any bomb.
+                SimpleVector<point> cand_walls;
+                for (int bi = 0; bi < bomb_count; ++bi) {
+                    point bp = bombs[bi];
+                    for (int r = bp.x - 4; r <= bp.x + 4; ++r) {
+                        for (int c = bp.y - 4; c <= bp.y + 4; ++c) {
+                            if (r <= 0 || r >= rows-1 || c <= 0 || c >= cols-1) continue;
+                            if (!is_wall(r, c)) continue;
+                            if (heuristic(bp, point(r, c)) > 4) continue;
+                            bool dup = false;
+                            for (int k = 0; k < cand_walls.size; ++k)
+                                if (cand_walls[k] == point(r, c)) { dup = true; break; }
+                            if (!dup) cand_walls.push_back(point(r, c));
+                        }
+                    }
+                }
+
+                int best_net = 0;
+                point best_wall(-1, -1);
+                int dr9[] = {-1,-1,-1, 0,0,0, 1,1,1};
+                int dc9[] = {-1, 0, 1,-1,0,1,-1,0,1};
+
+                for (int w = 0; w < cand_walls.size; ++w) {
+                    point wall = cand_walls[w];
+
+                    // Simulate 3x3 explosion on grid
+                    SimpleVector<point> cleared;
+                    for (int k = 0; k < 9; ++k) {
+                        point p(wall.x + dr9[k], wall.y + dc9[k]);
+                        if (p.x <= 0 || p.x >= rows-1 || p.y <= 0 || p.y >= cols-1) continue;
+                        if (grid[p.x][p.y] == '#') {
+                            grid[p.x][p.y] = '-';
+                            cleared.push_back(p);
+                        }
+                    }
+                    if (cleared.size == 0) continue;
+
+                    // Recompute costs for affected pairs using sum-of-mins
+                    // as a proxy for total Hungarian assignment cost
+                    int old_sum = 0, new_sum = 0;
+                    for (int b = 0; b < nb; ++b) {
+                        int old_min = CLASSIC_INF_COST, new_min = CLASSIC_INF_COST;
+                        for (int t = 0; t < nt; ++t) {
+                            int oc = cost[b * n + t];
+                            if (oc < old_min) old_min = oc;
+
+                            // Affected if bounding box overlaps explosion 3x3 zone
+                            point bp = boxes[box_indices[b]].pos;
+                            point tp = targets[tgt_indices[t]].pos;
+                            int r1 = bp.x < tp.x ? bp.x : tp.x;
+                            int r2 = bp.x > tp.x ? bp.x : tp.x;
+                            int c1 = bp.y < tp.y ? bp.y : tp.y;
+                            int c2 = bp.y > tp.y ? bp.y : tp.y;
+                            bool affected = !(wall.x+1 < r1 || wall.x-1 > r2 ||
+                                              wall.y+1 < c1 || wall.y-1 > c2);
+
+                            int nc = affected ? classic_compute_real_cost(box_indices[b], tgt_indices[t]) : oc;
+                            if (nc < new_min) new_min = nc;
+                        }
+                        if (old_min < CLASSIC_INF_COST) old_sum += old_min;
+                        if (new_min < CLASSIC_INF_COST) new_sum += new_min;
+                    }
+
+                    // Restore grid
+                    for (int k = 0; k < cleared.size; ++k)
+                        grid[cleared[k].x][cleared[k].y] = '#';
+
+                    int improvement = old_sum - new_sum;
+                    if (improvement <= 0) continue;
+
+                    // Bomb push cost: distance from nearest bomb x 10 steps
+                    int bomb_dist = 99999;
+                    for (int bi = 0; bi < bomb_count; ++bi) {
+                        int d = heuristic(bombs[bi], wall);
+                        if (d < bomb_dist) bomb_dist = d;
+                    }
+                    int net = improvement - bomb_dist * 10;
+
+                    if (net > best_net) {
+                        best_net = net;
+                        best_wall = wall;
+                    }
+                }
+
+                // Execute best shortcut if net benefit > 20 (2+ steps saved)
+                if (best_wall.x != -1 && best_net > 20) {
+                    solver_log("Classic: shortcut bomb -> wall (%d,%d) net=%d",
+                               best_wall.x+1, best_wall.y+1, best_net);
+                    if (execute_bomb_task(best_wall)) {
+                        capture_replay_frame();
+                        print_grid();
+                        solver_log("Classic: shortcut wall (%d,%d) cleared",
+                                   best_wall.x+1, best_wall.y+1);
+                        continue;
+                    }
+                }
+            }
+        }
+
         // 3. Hungarian assignment
         int assignment[MAX_BOXES];
         for (int i = 0; i < n; ++i) assignment[i] = -1;
@@ -7186,6 +7331,39 @@ bool SemanticSolver::classic_solve_greedy() {
         }
         
         if (best_b == -1 || best_cost >= CLASSIC_INF_COST) {
+            // Safety net: try bomb unblocking as last resort.
+            // The proactive check above catches single-box all-INF cases;
+            // this catches cross-box deadlocks where no single box is
+            // fully stuck but the combined assignment is infeasible.
+            if (bomb_count > 0) {
+                solver_log("Classic: assignment infeasible, trying bomb unblock (safety net)");
+                bool bomb_used = false;
+
+                for (int b = 0; b < nb && !bomb_used; ++b) {
+                    point box_pos = boxes[box_indices[b]].pos;
+
+                    for (int t = 0; t < nt && !bomb_used; ++t) {
+                        point tgt_pos = targets[tgt_indices[t]].pos;
+                        SimpleVector<point> through_path = astar_path_through_walls(box_pos, tgt_pos);
+                        SimpleVector<point> walls = get_walls_in_path(through_path);
+
+                        for (int w = 0; w < walls.size && !bomb_used; ++w) {
+                            if (execute_bomb_task(walls[w])) {
+                                bomb_used = true;
+                                capture_replay_frame();
+                                print_grid();
+                                solver_log("Classic: safety-net bomb cleared wall (%d,%d)",
+                                           walls[w].x+1, walls[w].y+1);
+                            }
+                        }
+                    }
+                }
+
+                if (bomb_used) {
+                    continue; // Restart loop with updated grid and cost matrix
+                }
+            }
+
             solver_log("Classic Greedy: no feasible assignment");
             g_classic_error_code = CLS_ERR_NO_ASSIGNMENT;
             return false;
