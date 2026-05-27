@@ -2504,6 +2504,7 @@ struct StateNode {
     point b_pos; // Box Position
     point p_pos; // Player Position
     SimpleVector<Action> path;
+    int8_t last_push_dir;
     
     // Hash for set
     // For small maps, we can encode state in int?
@@ -2630,7 +2631,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     SimpleVector<StateNode> open_list;
     SimpleVector<Action> initial_path;
     int h_val = GOAL_H(box_pos);
-    open_list.push_back({h_val, 0, h_val, box_pos, player, initial_path});
+    open_list.push_back({h_val, 0, h_val, box_pos, player, initial_path, -1});
 
     int max_open_size = open_list.size;
 
@@ -2756,8 +2757,20 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         // Expand Pushes
         int dr[] = {-1, 1, 0, 0};
         int dc[] = {0, 0, -1, 1};
+
+        int dir_order[4];
+        if (curr.last_push_dir >= 0) {
+            dir_order[0] = curr.last_push_dir;
+            int idx = 1;
+            for (int d = 0; d < 4; d++) {
+                if (d != curr.last_push_dir) dir_order[idx++] = d;
+            }
+        } else {
+            dir_order[0] = 0; dir_order[1] = 1; dir_order[2] = 2; dir_order[3] = 3;
+        }
         
-        for(int i=0; i<4; ++i) {
+        for(int di=0; di<4; ++di) {
+            int i = dir_order[di];
             point next_box(curr.b_pos.x + dr[i], curr.b_pos.y + dc[i]);
             point push_pos(curr.b_pos.x - dr[i], curr.b_pos.y - dc[i]); // Player stands here
             
@@ -2832,6 +2845,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 next_node.f = next_node.g + next_node.h;
                 next_node.b_pos = next_box;
                 next_node.p_pos = curr.b_pos; // Player moves to where box was
+                next_node.last_push_dir = i;
                 next_node.path = curr.path;
                 
                 // Add Player Moves
@@ -3451,12 +3465,7 @@ SimpleVector<point> SemanticSolver::reduce_path_turns(const SimpleVector<point>&
         for (int j = path.size - 1; j >= i + 2; --j) {
             int dr = path[j].x - path[i].x;
             int dc = path[j].y - path[i].y;
-            int segment_len = j - i;
-            int manhattan = abs(dr) + abs(dc);
-            
-            // Only optimize segments with no forced detour
-            if (segment_len != manhattan) continue;
-            
+
             // Try preferred direction first
             if (validate_L_path(path[i], path[j], prefer_row_first, obstacles)) {
                 best_j = j;
