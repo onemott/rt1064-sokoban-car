@@ -6226,8 +6226,8 @@ void SemanticSolver::solve() {
              * build_ms / core_ms 暂存机制是通用观测基础设施，
              * Task1 死格表回退后保留，供 Task 2/3 复用。*/
             uint32_t total_ms = (uint32_t)(rt_tick_get() - t_solve_start);
-            SDBG_LOG("[SDBG] TOTAL elapsed_ms=%u (dry_run end)\n", (unsigned)total_ms);
-            SDBG_LOG("[SDBG]   build_ms=%u core_ms=%u (%s)\n",
+            rt_kprintf("[SDBG] TOTAL elapsed_ms=%u (dry_run end)\n", (unsigned)total_ms);
+            rt_kprintf("[SDBG]   build_ms=%u core_ms=%u (%s)\n",
                        (unsigned)s_classic_build_ms,
                        (unsigned)s_classic_core_ms,
                        s_classic_core_status);
