@@ -5860,7 +5860,7 @@ void SemanticSolver::solve() {
         PRINT_MSG("Phase 1: Identification...\n");
         
         while(true) {
-            if (!g_demo_enabled) return;
+            if (!dry_run && !g_demo_enabled) return;
 
             ObservationPlan plan;
             if (!plan_next_semantic_observation(&plan) || !plan.exists) {
