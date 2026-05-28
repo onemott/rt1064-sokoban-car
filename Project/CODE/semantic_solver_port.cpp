@@ -6855,11 +6855,28 @@ int SemanticSolver::classic_compute_real_cost(int box_idx, int target_idx) {
     
     // Use existing A* solver (read-only on state)
     SubtaskResult res = solve_subtask_by_pos(box_pos, tgt_pos);
-    
+
     if (!res.success) return CLASSIC_INF_COST;
-    
-    // Cost = total actions (walk + push steps)
-    return res.path.size;
+
+    // Cost = total actions (walk + push steps) + initial-walk penalty.
+    // The Hungarian computes all costs from a single player position,
+    // yet only the first-pushed box actually pays its full walk; every
+    // subsequent box would start from a different position.  Doubling
+    // the initial walk cost gives nearby boxes a natural advantage in
+    // the assignment, reducing cross-map backtracking.
+    int cost = res.path.size;
+    if (CLASSIC_TRAVEL_PENALTY_FACTOR > 0) {
+        int initial_walk = 0;
+        for (int i = 0; i < res.path.size; i++) {
+            if (res.path.data[i].type == ActionType::MOVE) {
+                initial_walk++;
+            } else {
+                break;  // stop at first push or non-move action
+            }
+        }
+        cost += initial_walk * CLASSIC_TRAVEL_PENALTY_FACTOR;
+    }
+    return cost;
 }
 
 void SemanticSolver::classic_build_cost_matrix(int* cost, int* box_indices, int nb, int* target_indices, int nt) {

@@ -1,21 +1,19 @@
 #pragma once
 
-// 校准开关：设置为 1 启用 Phase 0 视觉校准，0 则跳过校准直接使用里程计位置
+// 校准开关：设置为 1 启用 Phase 0（首点观察） 视觉校准，0 则跳过校准直接使用里程计位置
 #define ENABLE_PHASE0_CALIBRATION 0
 
-// 自动执行开关：设置为 1 启用接收地图后自动执行任务，0 则等待手动调试指令
-#define ENABLE_AUTO_SOLVE 0
+// （运行时被 SWITCH4 拨码开关覆盖）
+//自动执行开关：设置为 1 启用接收地图后自动执行任务，0 则等待手动调试指令
+#define ENABLE_AUTO_SOLVE 1
 
 // 全自动连续发车次数限制：0=不限次数，>0=限制最大发车次数
 #define MAX_AUTO_RUN_LIMIT 2
 
-// 按键单步调试开关：
+// 按键单步调试开关（运行时被 SWITCH4 拨码开关覆盖）：
 // 1 = 启用“按键5发车拿图 / 按键4启动 Phase0 / 按键3继续下一断点”
 // 0 = 关闭按键单步调试，求解器不在断点处暂停
 #define ENABLE_BUTTON_STEP_DEBUG 1
-
-// SDBG Phase 0 观察阶段移动模拟
-#define ENABLE_SDBG_PHASE0_SIM         1
 
 // Phase 1 观察提前跳过：
 // 1. 不再依赖连续 ID/最小未使用槽位；允许本局实际参与的 ID 集合是稀疏的。
@@ -51,7 +49,7 @@
 // 串口调试输出精简开关：
 // 0 = 完整输出（默认，行为不变）
 // 1 = 极简输出（仅保留错误/警告/关键结果，sdbg_step/sdbg_auto 逐帧地图原封保留）
-#define SDBG_MINIMAL_OUTPUT 1
+#define SDBG_MINIMAL_OUTPUT 0
 
 // 发车区返航锚点网格坐标 (row, col)，0-based
 // 用户给出的中心目标为 1-based：右发车区(6.5,15.5)，左发车区(6.5,0.5)
@@ -566,7 +564,14 @@ private:
     // Classic Solver (game_mode == 0) — Independent solve path
     // =========================================================================
     static const int CLASSIC_INF_COST = 999999;
-    
+
+    // Travel penalty: multiplier on initial walk steps (player→push position)
+    // before the first push in a subtask.  Compensates for the Hungarian's
+    // static-position bias by making distant boxes costlier, naturally
+    // favouring nearby pushes and reducing cross-map backtracking.
+    // 0 = off (original behaviour), 1 = double-count initial walks (recommended).
+    static const int CLASSIC_TRAVEL_PENALTY_FACTOR = 1;
+
     // Target occupation tracking for Classic mode
     bool classic_target_occupied[MAX_TARGETS];
     
