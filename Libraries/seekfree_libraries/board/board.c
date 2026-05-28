@@ -426,7 +426,7 @@ void SysTick_Handler(void)
 }
 
 
-//finsh×é¼þ½ÓÊÕ´®¿ÚÊý¾Ý£¬ÊÇÍ¨¹ýÔÚ´®¿ÚÖÐ¶ÏÄÚ·¢ËÍÓÊ¼þ£¬finshÏß³Ì½ÓÊÕÓÊ¼þ½øÐÐ»ñÈ¡µÄ
+//finshï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Õ´ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ý£ï¿½ï¿½ï¿½Í¨ï¿½ï¿½ï¿½Ú´ï¿½ï¿½ï¿½ï¿½Ð¶ï¿½ï¿½Ú·ï¿½ï¿½ï¿½ï¿½Ê¼ï¿½ï¿½ï¿½finshï¿½ß³Ì½ï¿½ï¿½ï¿½ï¿½Ê¼ï¿½ï¿½ï¿½ï¿½Ð»ï¿½È¡ï¿½ï¿½
 rt_mailbox_t uart_mb;
 
 uint8               example_rx_buffer;
@@ -440,42 +440,40 @@ void example_uart1_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t
 {
     if(kStatus_LPUART_RxIdle == status)
     {
-        rt_mb_send(uart_mb, example_rx_buffer);           // ·¢ËÍÓÊ¼þ
+        rt_mb_send(uart_mb, example_rx_buffer);           // ï¿½ï¿½ï¿½ï¿½ï¿½Ê¼ï¿½
     }
     
-    handle->rxDataSize = example_receivexfer.dataSize;  //»¹Ô­»º³åÇø³¤¶È
-    handle->rxData = example_receivexfer.data;          //»¹Ô­»º³åÇøµØÖ·
+    handle->rxDataSize = example_receivexfer.dataSize;  //ï¿½ï¿½Ô­ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
+    handle->rxData = example_receivexfer.data;          //ï¿½ï¿½Ô­ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ö·
 }
 
 void board_init(void)
 {
-    BOARD_ConfigMPU();      //³õÊ¼»¯ÄÚ´æ±£»¤µ¥Ôª
-    BOARD_BootClockRUN();   //³õÊ¼»¯¿ª·¢°åÊ±ÖÓ
+    BOARD_ConfigMPU();      //ï¿½ï¿½Ê¼ï¿½ï¿½ï¿½Ú´æ±£ï¿½ï¿½ï¿½ï¿½Ôª
+    BOARD_BootClockRUN();   //ï¿½ï¿½Ê¼ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ê±ï¿½ï¿½
     
-//    BOARD_InitBootPins();   //³õÊ¼»¯¿ª·¢°åÒý½Å
+//    BOARD_InitBootPins();   //ï¿½ï¿½Ê¼ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 //    BOARD_InitDebugConsole();
     gpio_init(SWITCH1, GPI, GPIO_HIGH, GPI_PULL_UP);
     gpio_init(SWITCH2, GPI, GPIO_HIGH, GPI_PULL_UP);
 	
-#if (1==PRINTF_ENABLE)      //³õÊ¼»¯µ÷ÊÔ´®¿Ú
-//	if(gpio_get(SWITCH1)&&gpio_get(SWITCH2))
-//	{
+#if (1==PRINTF_ENABLE)      //ï¿½ï¿½Ê¼ï¿½ï¿½ï¿½ï¿½ï¿½Ô´ï¿½ï¿½ï¿½
+
     BOARD_InitDebugConsole();
     uart_init(DEBUG_UART, DEBUG_UART_BAUD, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);
     
-    //ÅäÖÃ´®¿Ú½ÓÊÕµÄ»º³åÇø¼°»º³åÇø³¤¶È
+    //ï¿½ï¿½ï¿½Ã´ï¿½ï¿½Ú½ï¿½ï¿½ÕµÄ»ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
     example_receivexfer.dataSize = 1;
     example_receivexfer.data = &example_rx_buffer;
     
-    //ÉèÖÃÖÐ¶Ïº¯Êý¼°Æä²ÎÊý
+    //ï¿½ï¿½ï¿½ï¿½ï¿½Ð¶Ïºï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
     uart_set_handle(DEBUG_UART, &example_g_lpuartHandle, example_uart1_callback, NULL, 0, example_receivexfer.data, 1);
     
-    NVIC_SetPriority(LPUART1_IRQn, 14);         //ÉèÖÃ´®¿ÚÖÐ¶ÏÓÅÏÈ¼¶ ·¶Î§0-15 Ô½Ð¡ÓÅÏÈ¼¶Ô½¸ß
+    NVIC_SetPriority(LPUART1_IRQn, 14);         //ï¿½ï¿½ï¿½Ã´ï¿½ï¿½ï¿½ï¿½Ð¶ï¿½ï¿½ï¿½ï¿½È¼ï¿½ ï¿½ï¿½Î§0-15 Ô½Ð¡ï¿½ï¿½ï¿½È¼ï¿½Ô½ï¿½ï¿½
     uart_rx_irq(DEBUG_UART, 1);
-//    }
 #endif
     
-    NVIC_SetPriorityGrouping(((uint32_t)0x3));  //ÉèÖÃÖÐ¶ÏÓÅÏÈ¼¶·Ö×é
+    NVIC_SetPriorityGrouping(((uint32_t)0x3));  //ï¿½ï¿½ï¿½ï¿½ï¿½Ð¶ï¿½ï¿½ï¿½ï¿½È¼ï¿½ï¿½ï¿½ï¿½ï¿½
 }
 
 
@@ -515,6 +513,7 @@ void rt_hw_board_init()
     uart_mb = rt_mb_create("uart_mb", 10, RT_IPC_FLAG_FIFO);
 }
 
+#if PRINTF_ENABLE
 void rt_hw_console_output(const char *str)
 {
     while(RT_NULL != *str)
@@ -532,11 +531,22 @@ void rt_hw_console_output(const char *str)
 char rt_hw_console_getchar(void)
 {
     uint32 dat;
-    //µÈ´ýÓÊ¼þ
+    //ï¿½È´ï¿½ï¿½Ê¼ï¿½
     rt_mb_recv(uart_mb, (rt_ubase_t *)&dat, RT_WAITING_FOREVER);
     //uart_getchar(DEBUG_UART, &dat);
     return (char)dat;
 }
+#else
+void rt_hw_console_output(const char *str)
+{
+    (void)str;
+}
+
+char rt_hw_console_getchar(void)
+{
+    return 0;
+}
+#endif
 
 void BOARD_SD_Pin_Config(uint32_t speed, uint32_t strength)
 {

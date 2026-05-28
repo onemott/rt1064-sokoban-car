@@ -6,6 +6,13 @@
 
 /* RT-Thread Kernel */
 
+/* ===== Master Debug Switch =====
+ * 1 = all debug ON  (console, assertions, LOG_X macros, UART hardware)
+ * 0 = all debug OFF (zero runtime overhead — compiled out completely)
+ * To disable: change 1 to 0
+ */
+#define GLOBAL_DEBUG_ENABLE 0
+
 #define RT_NAME_MAX 8
 #define RT_ALIGN_SIZE 4
 #define RT_THREAD_PRIORITY_32
@@ -16,8 +23,10 @@
 #define RT_USING_IDLE_HOOK
 #define RT_IDLE_HOOK_LIST_SIZE 4
 #define IDLE_THREAD_STACK_SIZE 256
+#if GLOBAL_DEBUG_ENABLE
 #define RT_DEBUG
 #define RT_DEBUG_COLOR
+#endif
 
 /* Inter-Thread communication */
 
@@ -37,7 +46,9 @@
 /* Kernel Device Object */
 
 //#define RT_USING_DEVICE
+#if GLOBAL_DEBUG_ENABLE
 #define RT_USING_CONSOLE
+#endif
 #define RT_CONSOLEBUF_SIZE 128
 #define RT_CONSOLE_DEVICE_NAME "uart1"
 #define RT_VER_NUM 0x40001

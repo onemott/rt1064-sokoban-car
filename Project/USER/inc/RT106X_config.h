@@ -9,8 +9,12 @@
 
 //-------------------------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------------------------
-//#if(gpio_get(SWITCH1)||gpio_get(SWITCH2))
+// Master debug switch: change in rtconfig.h (GLOBAL_DEBUG_ENABLE)
+#if defined(GLOBAL_DEBUG_ENABLE) && GLOBAL_DEBUG_ENABLE
 #define PRINTF_ENABLE               1
+#else
+#define PRINTF_ENABLE               0
+#endif
 
 
 #if(1 == PRINTF_ENABLE)
