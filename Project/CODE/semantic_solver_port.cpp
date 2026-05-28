@@ -153,6 +153,12 @@ INIT_APP_EXPORT(openmv_path_mutex_init);
 // Note: This macro expects to be used inside SemanticSolver methods where 'this' is available.
 // For static functions, we must use rt_kprintf directly.
 #define PRINT_MSG(...) solver_log(__VA_ARGS__)
+#if SDBG_MINIMAL_OUTPUT
+#define SDBG_LOG(...)
+#else
+#define SDBG_LOG(...) rt_kprintf(__VA_ARGS__)
+#endif
+
 
 static void clear_screen() {
     // Just move cursor home, do NOT clear screen (avoid flicker/wipe)
@@ -529,10 +535,10 @@ static void semantic_manual_set_state(SemanticManualState state, const char* rea
         g_manual_waiting_visual_segment = 0;
     }
     if (reason && reason[0] != '\0') {
-        rt_kprintf("[MANUAL] State -> %s (%s)\n",
+        SDBG_LOG("[MANUAL] State -> %s (%s)\n",
                    semantic_manual_state_name_from_value(state), reason);
     } else {
-        rt_kprintf("[MANUAL] State -> %s\n", semantic_manual_state_name_from_value(state));
+        SDBG_LOG("[MANUAL] State -> %s\n", semantic_manual_state_name_from_value(state));
     }
 }
 
@@ -692,7 +698,7 @@ static bool semantic_execute_visual_guided_float(float target_row_1based,
         return false;
     }
     if (semantic_axis_log_enabled()) {
-        rt_kprintf("[VIS_GUIDE-AXIS] target=(%.2f,%.2f) axis_lock=%s\n",
+        SDBG_LOG("[VIS_GUIDE-AXIS] target=(%.2f,%.2f) axis_lock=%s\n",
                    (double)target_row_1based,
                    (double)target_col_1based,
                    axis_lock_enable ? "ON" : "OFF");
@@ -703,7 +709,7 @@ static bool semantic_execute_visual_guided_float(float target_row_1based,
                                                              target_col_1based,
                                                              result)) {
         if (semantic_axis_log_enabled()) {
-            rt_kprintf("[VIS_GUIDE-AXIS] interrupted target=(%.2f,%.2f) axis_lock=%s\n",
+            SDBG_LOG("[VIS_GUIDE-AXIS] interrupted target=(%.2f,%.2f) axis_lock=%s\n",
                        (double)target_row_1based,
                        (double)target_col_1based,
                        axis_lock_enable ? "ON" : "OFF");
@@ -712,7 +718,7 @@ static bool semantic_execute_visual_guided_float(float target_row_1based,
         return false;
     }
     if (semantic_axis_log_enabled()) {
-        rt_kprintf("[VIS_GUIDE-AXIS] done target=(%.2f,%.2f) axis_lock=%s result=%s\n",
+        SDBG_LOG("[VIS_GUIDE-AXIS] done target=(%.2f,%.2f) axis_lock=%s result=%s\n",
                    (double)target_row_1based,
                    (double)target_col_1based,
                    axis_lock_enable ? "ON" : "OFF",
@@ -736,14 +742,14 @@ static bool semantic_manual_consume_visual_segment_limits(int target_row, int ta
             if (!g_manual_debug_enabled || g_manual_pause_mode != SEMANTIC_MANUAL_PAUSE_STEPWISE) {
                 if (!status.valid &&
                     status.review_state == VISUAL_GUIDE_REVIEW_WAIT_NEW_FRAME) {
-                    rt_kprintf("[VIS_GUIDE] auto continue without fresh ABS seg%d -> seg%d target=(%d,%d) seq=%u->%u\n",
+                    SDBG_LOG("[VIS_GUIDE] auto continue without fresh ABS seg%d -> seg%d target=(%d,%d) seq=%u->%u\n",
                                (int)status.completed_segments,
                                (int)status.next_segment_index,
                                target_row, target_col,
                                (unsigned int)status.ref_seq,
                                (unsigned int)status.last_seq);
                 } else {
-                    rt_kprintf("[VIS_GUIDE] auto continue seg%d -> seg%d target=(%d,%d)\n",
+                    SDBG_LOG("[VIS_GUIDE] auto continue seg%d -> seg%d target=(%d,%d)\n",
                                (int)status.completed_segments,
                                (int)status.next_segment_index,
                                target_row, target_col);
@@ -765,7 +771,7 @@ static bool semantic_manual_consume_visual_segment_limits(int target_row, int ta
                 semantic_manual_format_grid_value(abs_col_buf, sizeof(abs_col_buf), status.sample_abs_col);
                 semantic_manual_format_grid_value(dr_buf, sizeof(dr_buf), status.remain_row_grid);
                 semantic_manual_format_grid_value(dc_buf, sizeof(dc_buf), status.remain_col_grid);
-                rt_kprintf("[VIS_GUIDE] 第%d段完成，稳检后可按 KEY3/KEY4 续跑第%d段 target=(%d,%d) abs=(%s,%s) remain=(%s,%s) seq=%u->%u\n",
+                SDBG_LOG("[VIS_GUIDE] 第%d段完成，稳检后可按 KEY3/KEY4 续跑第%d段 target=(%d,%d) abs=(%s,%s) remain=(%s,%s) seq=%u->%u\n",
                            (int)status.completed_segments,
                            (int)status.next_segment_index,
                            status.target_row_1based,
@@ -777,7 +783,7 @@ static bool semantic_manual_consume_visual_segment_limits(int target_row, int ta
                            (unsigned int)status.ref_seq,
                            (unsigned int)status.last_seq);
             } else {
-                rt_kprintf("[VIS_GUIDE] 第%d段完成，可按 KEY3/KEY4 续跑第%d段，但稳检未取到新 ABS target=(%d,%d) seq=%u->%u\n",
+                SDBG_LOG("[VIS_GUIDE] 第%d段完成，可按 KEY3/KEY4 续跑第%d段，但稳检未取到新 ABS target=(%d,%d) seq=%u->%u\n",
                            (int)status.completed_segments,
                            (int)status.next_segment_index,
                            status.target_row_1based,
@@ -811,7 +817,7 @@ static bool semantic_manual_consume_visual_segment_limits(int target_row, int ta
                 semantic_manual_format_grid_value(abs_col_buf, sizeof(abs_col_buf), status.sample_abs_col);
                 semantic_manual_format_grid_value(dr_buf, sizeof(dr_buf), status.remain_row_grid);
                 semantic_manual_format_grid_value(dc_buf, sizeof(dc_buf), status.remain_col_grid);
-                rt_kprintf("[VIS_GUIDE] 第%d段完成，稳检后偏差过大，禁止续跑第%d段 target=(%d,%d) abs=(%s,%s) remain=(%s,%s) seq=%u->%u\n",
+                SDBG_LOG("[VIS_GUIDE] 第%d段完成，稳检后偏差过大，禁止续跑第%d段 target=(%d,%d) abs=(%s,%s) remain=(%s,%s) seq=%u->%u\n",
                            (int)status.completed_segments,
                            (int)status.next_segment_index,
                            status.target_row_1based,
@@ -823,7 +829,7 @@ static bool semantic_manual_consume_visual_segment_limits(int target_row, int ta
                            (unsigned int)status.ref_seq,
                            (unsigned int)status.last_seq);
             } else {
-                rt_kprintf("[VIS_GUIDE] 第%d段完成，稳检未取到新 ABS，进入人工接管 target=(%d,%d) seq=%u->%u\n",
+                SDBG_LOG("[VIS_GUIDE] 第%d段完成，稳检未取到新 ABS，进入人工接管 target=(%d,%d) seq=%u->%u\n",
                            (int)status.completed_segments,
                            status.target_row_1based,
                            status.target_col_1based,
@@ -838,7 +844,7 @@ static bool semantic_manual_consume_visual_segment_limits(int target_row, int ta
             visual_guide_debug_get_status(&status);
 
             if (!g_manual_debug_enabled || g_manual_pause_mode != SEMANTIC_MANUAL_PAUSE_STEPWISE) {
-                rt_kprintf("[VIS_GUIDE] stale ABS cluster after seg%d, retry review for target=(%d,%d)\n",
+                SDBG_LOG("[VIS_GUIDE] stale ABS cluster after seg%d, retry review for target=(%d,%d)\n",
                            (int)status.completed_segments,
                            target_row, target_col);
                 rt_thread_mdelay(120);
@@ -859,7 +865,7 @@ static bool semantic_manual_consume_visual_segment_limits(int target_row, int ta
                 semantic_manual_format_grid_value(abs_col_buf, sizeof(abs_col_buf), status.sample_abs_col);
                 semantic_manual_format_grid_value(dr_buf, sizeof(dr_buf), status.remain_row_grid);
                 semantic_manual_format_grid_value(dc_buf, sizeof(dc_buf), status.remain_col_grid);
-                rt_kprintf("[VIS_GUIDE] 第%d段完成，稳检样本滞后，按 KEY3/KEY4 重新复检/续跑 target=(%d,%d) abs=(%s,%s) remain=(%s,%s) seq=%u->%u\n",
+                SDBG_LOG("[VIS_GUIDE] 第%d段完成，稳检样本滞后，按 KEY3/KEY4 重新复检/续跑 target=(%d,%d) abs=(%s,%s) remain=(%s,%s) seq=%u->%u\n",
                            (int)status.completed_segments,
                            status.target_row_1based,
                            status.target_col_1based,
@@ -870,7 +876,7 @@ static bool semantic_manual_consume_visual_segment_limits(int target_row, int ta
                            (unsigned int)status.ref_seq,
                            (unsigned int)status.last_seq);
             } else {
-                rt_kprintf("[VIS_GUIDE] 第%d段完成，稳检样本滞后，按 KEY3/KEY4 重新复检/续跑 target=(%d,%d) seq=%u->%u\n",
+                SDBG_LOG("[VIS_GUIDE] 第%d段完成，稳检样本滞后，按 KEY3/KEY4 重新复检/续跑 target=(%d,%d) seq=%u->%u\n",
                            (int)status.completed_segments,
                            status.target_row_1based,
                            status.target_col_1based,
@@ -918,7 +924,7 @@ static bool semantic_manual_consume_visual_segment_limits_float(float target_row
             if (!g_manual_debug_enabled || g_manual_pause_mode != SEMANTIC_MANUAL_PAUSE_STEPWISE) {
                 if (!status.valid &&
                     status.review_state == VISUAL_GUIDE_REVIEW_WAIT_NEW_FRAME) {
-                    rt_kprintf("[VIS_GUIDE] auto continue without fresh ABS seg%d -> seg%d target=(%d,%d) float=(%.2f,%.2f) seq=%u->%u\n",
+                    SDBG_LOG("[VIS_GUIDE] auto continue without fresh ABS seg%d -> seg%d target=(%d,%d) float=(%.2f,%.2f) seq=%u->%u\n",
                                (int)status.completed_segments,
                                (int)status.next_segment_index,
                                target_row_display, target_col_display,
@@ -926,7 +932,7 @@ static bool semantic_manual_consume_visual_segment_limits_float(float target_row
                                (unsigned int)status.ref_seq,
                                (unsigned int)status.last_seq);
                 } else {
-                    rt_kprintf("[VIS_GUIDE] auto continue seg%d -> seg%d target=(%d,%d) float=(%.2f,%.2f)\n",
+                    SDBG_LOG("[VIS_GUIDE] auto continue seg%d -> seg%d target=(%d,%d) float=(%.2f,%.2f)\n",
                                (int)status.completed_segments,
                                (int)status.next_segment_index,
                                target_row_display, target_col_display,
@@ -949,7 +955,7 @@ static bool semantic_manual_consume_visual_segment_limits_float(float target_row
                 semantic_manual_format_grid_value(abs_col_buf, sizeof(abs_col_buf), status.sample_abs_col);
                 semantic_manual_format_grid_value(dr_buf, sizeof(dr_buf), status.remain_row_grid);
                 semantic_manual_format_grid_value(dc_buf, sizeof(dc_buf), status.remain_col_grid);
-                rt_kprintf("[VIS_GUIDE] 第%d段完成，稳检后可按 KEY3/KEY4 续跑第%d段 target=(%d,%d) abs=(%s,%s) remain=(%s,%s) seq=%u->%u\n",
+                SDBG_LOG("[VIS_GUIDE] 第%d段完成，稳检后可按 KEY3/KEY4 续跑第%d段 target=(%d,%d) abs=(%s,%s) remain=(%s,%s) seq=%u->%u\n",
                            (int)status.completed_segments,
                            (int)status.next_segment_index,
                            status.target_row_1based,
@@ -961,7 +967,7 @@ static bool semantic_manual_consume_visual_segment_limits_float(float target_row
                            (unsigned int)status.ref_seq,
                            (unsigned int)status.last_seq);
             } else {
-                rt_kprintf("[VIS_GUIDE] 第%d段完成，可按 KEY3/KEY4 续跑第%d段，但稳检未取到新 ABS target=(%d,%d) seq=%u->%u\n",
+                SDBG_LOG("[VIS_GUIDE] 第%d段完成，可按 KEY3/KEY4 续跑第%d段，但稳检未取到新 ABS target=(%d,%d) seq=%u->%u\n",
                            (int)status.completed_segments,
                            (int)status.next_segment_index,
                            status.target_row_1based,
@@ -989,7 +995,7 @@ static bool semantic_manual_consume_visual_segment_limits_float(float target_row
             visual_guide_debug_get_status(&status);
 
             if (!g_manual_debug_enabled || g_manual_pause_mode != SEMANTIC_MANUAL_PAUSE_STEPWISE) {
-                rt_kprintf("[VIS_GUIDE] stale ABS cluster after seg%d, retry review for target=(%d,%d) float=(%.2f,%.2f)\n",
+                SDBG_LOG("[VIS_GUIDE] stale ABS cluster after seg%d, retry review for target=(%d,%d) float=(%.2f,%.2f)\n",
                            (int)status.completed_segments,
                            target_row_display, target_col_display,
                            (double)target_row_1based, (double)target_col_1based);
@@ -1011,7 +1017,7 @@ static bool semantic_manual_consume_visual_segment_limits_float(float target_row
                 semantic_manual_format_grid_value(abs_col_buf, sizeof(abs_col_buf), status.sample_abs_col);
                 semantic_manual_format_grid_value(dr_buf, sizeof(dr_buf), status.remain_row_grid);
                 semantic_manual_format_grid_value(dc_buf, sizeof(dc_buf), status.remain_col_grid);
-                rt_kprintf("[VIS_GUIDE] 第%d段完成，稳检样本滞后，按 KEY3/KEY4 重新复检/续跑 target=(%d,%d) abs=(%s,%s) remain=(%s,%s) seq=%u->%u\n",
+                SDBG_LOG("[VIS_GUIDE] 第%d段完成，稳检样本滞后，按 KEY3/KEY4 重新复检/续跑 target=(%d,%d) abs=(%s,%s) remain=(%s,%s) seq=%u->%u\n",
                            (int)status.completed_segments,
                            status.target_row_1based,
                            status.target_col_1based,
@@ -1022,7 +1028,7 @@ static bool semantic_manual_consume_visual_segment_limits_float(float target_row
                            (unsigned int)status.ref_seq,
                            (unsigned int)status.last_seq);
             } else {
-                rt_kprintf("[VIS_GUIDE] 第%d段完成，稳检样本滞后，按 KEY3/KEY4 重新复检/续跑 target=(%d,%d) seq=%u->%u\n",
+                SDBG_LOG("[VIS_GUIDE] 第%d段完成，稳检样本滞后，按 KEY3/KEY4 重新复检/续跑 target=(%d,%d) seq=%u->%u\n",
                            (int)status.completed_segments,
                            status.target_row_1based,
                            status.target_col_1based,
@@ -1100,7 +1106,7 @@ static void semantic_diag_dump_start_context(const char *tag, const char *map_da
     map_ok = semantic_diag_extract_map_player_g1(map_data, &map_g1_row, &map_g1_col);
     global_valid = visual_global_debug_get_status(&abs_rx_seq, &abs_applied_seq, &abs_age_ms, &abs_conf);
 
-    rt_kprintf("[SOLVER-START-DIAG] tag=%s mode=%s map@_g1=(%d,%d) solver_cur_g1=(%d,%d) "
+    SDBG_LOG("[SOLVER-START-DIAG] tag=%s mode=%s map@_g1=(%d,%d) solver_cur_g1=(%d,%d) "
                "cur_cm=(%.1f,%.1f) angle=%.1f pose_valid=%d pose_cm=(%.1f,%.1f,%.1f) pose_g1=(%d,%d) "
                "abs_raw=(%.2f,%.2f) abs_car_g1=(%d,%d) abs_dt=%d raw_conf=%.2f raw_seq=%u raw_age=%u "
                "global_valid=%d rx=%u ap=%u g_age=%u g_conf=%.2f\n",
@@ -1162,7 +1168,7 @@ extern "C" void semantic_manual_on_wait_map(void) {
 extern "C" void semantic_manual_on_map_ready(void) {
     g_manual_launch_ready = 1;
     if (!g_manual_debug_enabled) {
-        rt_kprintf("[MANUAL] Map cached. KEY4 can start normal solve.\n");
+        SDBG_LOG("[MANUAL] Map cached. KEY4 can start normal solve.\n");
         return;
     }
     g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_NONE;
@@ -1192,12 +1198,12 @@ static int semantic_start_cached_map_from_key4(int stepwise_debug, const char* s
         semantic_manual_set_state(SEMANTIC_MANUAL_STATE_RUNNING,
                                   (start_reason && start_reason[0] != '\0') ? start_reason : "phase0 start");
         fault_monitor_mark(FAULT_BC_KEY4_PHASE0_ACCEPT, "key4_phase0_accept");
-        rt_kprintf("[KEY4 PHASE0] accepted map_len=%d pause_mode=%d\n",
+        SDBG_LOG("[KEY4 PHASE0] accepted map_len=%d pause_mode=%d\n",
                    (int)strlen(openmv_map_cache),
                    (int)g_manual_pause_mode);
     } else {
         g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_NONE;
-        rt_kprintf("[KEY4 START] accepted normal run map_len=%d\n", (int)strlen(openmv_map_cache));
+        SDBG_LOG("[KEY4 START] accepted normal run map_len=%d\n", (int)strlen(openmv_map_cache));
     }
 
     semantic_diag_dump_start_context(stepwise_debug ? "key4_phase0_before_solver" : "key4_normal_before_solver",
@@ -1216,7 +1222,7 @@ static int semantic_start_cached_map_from_key4(int stepwise_debug, const char* s
 
 extern "C" int semantic_manual_phase0_start(void) {
     fault_monitor_mark(FAULT_BC_KEY4_PHASE0_ENTER, "key4_phase0_enter");
-    rt_kprintf("[KEY4 PHASE0] request state=%s map_len=%d busy=%d pause_mode=%d\n",
+    SDBG_LOG("[KEY4 PHASE0] request state=%s map_len=%d busy=%d pause_mode=%d\n",
                semantic_manual_state_name_from_value(g_manual_debug_state),
                (int)strlen(openmv_map_cache),
                openmv_path_busy ? 1 : 0,
@@ -1232,7 +1238,7 @@ extern "C" int semantic_manual_request_phase0_start_from_source(const char* sour
     int ret = 0;
     fault_monitor_mark(FAULT_BC_KEY4_SAFE_ENTER, src);
 
-    rt_kprintf("[KEY4 SAFE] src=%s tick=%u state=%s busy=%d map_len=%d\n",
+    SDBG_LOG("[KEY4 SAFE] src=%s tick=%u state=%s busy=%d map_len=%d\n",
                src,
                (unsigned int)now_tick_ms,
                semantic_manual_state_name_from_value(g_manual_debug_state),
@@ -1241,17 +1247,17 @@ extern "C" int semantic_manual_request_phase0_start_from_source(const char* sour
 
     if (g_manual_debug_enabled) {
         if (g_manual_debug_state != SEMANTIC_MANUAL_STATE_MAP_READY) {
-            rt_kprintf("[KEY4 SAFE] src=%s reject=state_guard current=%s\n",
+            SDBG_LOG("[KEY4 SAFE] src=%s reject=state_guard current=%s\n",
                        src, semantic_manual_state_name_from_value(g_manual_debug_state));
             return -11;
         }
         if (openmv_path_busy) {
-            rt_kprintf("[KEY4 SAFE] src=%s reject=solver_busy\n", src);
+            SDBG_LOG("[KEY4 SAFE] src=%s reject=solver_busy\n", src);
             return -12;
         }
 
         ret = semantic_manual_phase0_start();
-        rt_kprintf("[KEY4 SAFE] src=%s phase0_ret=%d new_state=%s busy=%d\n",
+        SDBG_LOG("[KEY4 SAFE] src=%s phase0_ret=%d new_state=%s busy=%d\n",
                    src,
                    ret,
                    semantic_manual_state_name_from_value(g_manual_debug_state),
@@ -1260,20 +1266,20 @@ extern "C" int semantic_manual_request_phase0_start_from_source(const char* sour
     }
 
     if (semantic_auto_solve_is_enabled()) {
-        rt_kprintf("[KEY4 SAFE] src=%s reject=auto_solve_enabled\n", src);
+        SDBG_LOG("[KEY4 SAFE] src=%s reject=auto_solve_enabled\n", src);
         return -10;
     }
     if (!g_manual_launch_ready) {
-        rt_kprintf("[KEY4 SAFE] src=%s reject=normal_start_not_ready\n", src);
+        SDBG_LOG("[KEY4 SAFE] src=%s reject=normal_start_not_ready\n", src);
         return -11;
     }
     if (openmv_path_busy) {
-        rt_kprintf("[KEY4 SAFE] src=%s reject=solver_busy\n", src);
+        SDBG_LOG("[KEY4 SAFE] src=%s reject=solver_busy\n", src);
         return -12;
     }
 
     ret = semantic_start_cached_map_from_key4(0, "normal start");
-    rt_kprintf("[KEY4 SAFE] src=%s normal_ret=%d launch_ready=%d busy=%d\n",
+    SDBG_LOG("[KEY4 SAFE] src=%s normal_ret=%d launch_ready=%d busy=%d\n",
                src,
                ret,
                (int)g_manual_launch_ready,
@@ -1336,15 +1342,15 @@ extern "C" void semantic_set_mode(int argc, char** argv) {
         rt_kprintf("Game Mode set to: %s (%d)\n", game_mode_name(mode), mode);
     } else {
         rt_kprintf("Usage: semantic_set_mode <0|1|2>\n");
-        rt_kprintf("  0 = Classic\n  1 = Semantic\n  2 = Bomb\n");
-        rt_kprintf("Current: %s (%d)\n", game_mode_name(g_game_mode), g_game_mode);
+        SDBG_LOG("  0 = Classic\n  1 = Semantic\n  2 = Bomb\n");
+        SDBG_LOG("Current: %s (%d)\n", game_mode_name(g_game_mode), g_game_mode);
     }
 }
 MSH_CMD_EXPORT(semantic_set_mode, Set Solver Mode 0=Classic 1=Semantic 2=Bomb(等价Semantic));
 
 extern "C" void semantic_debug_cycle_game_mode(void) {
     g_game_mode = (g_game_mode + 1) % 3;
-    rt_kprintf("[DEBUG] game_mode => %s (%d)\n", game_mode_name(g_game_mode), g_game_mode);
+    SDBG_LOG("[DEBUG] game_mode => %s (%d)\n", game_mode_name(g_game_mode), g_game_mode);
     ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "模式:%s", game_mode_name(g_game_mode));
     buzzer_try_send(1);
 }
@@ -1518,7 +1524,7 @@ SemanticSolver::SemanticSolver(const char* map_str) {
     dry_run = false;
     debug_stats = false;
     memset(classic_target_occupied, 0, sizeof(classic_target_occupied));
-    if (debug_stats) rt_kprintf("[SOLVER] constructor done. rows=%d cols=%d boxes=%d targets=%d bombs=%d mode=%d\n",
+    if (debug_stats) SDBG_LOG("[SOLVER] constructor done. rows=%d cols=%d boxes=%d targets=%d bombs=%d mode=%d\n",
                rows, cols, box_count, target_count, bomb_count, game_mode);
 }
 
@@ -1545,11 +1551,11 @@ void SemanticSolver::notify_id(char id) {
         waiting_for_id = false;
         solver_log("Received ID: %c", id);
         rt_snprintf(last_action_status, sizeof(last_action_status), "Obs ID: %c", id);
-        rt_kprintf("[OBS-ID] received '%c' (%d), waiting cleared\n", id, (int)id);
+        SDBG_LOG("[OBS-ID] received '%c' (%d), waiting cleared\n", id, (int)id);
     } else {
         solver_log("Ignored Invalid ID: %c", id);
         rt_snprintf(last_action_status, sizeof(last_action_status), "Obs invalid: %d", (int)id);
-        rt_kprintf("[OBS-ID] ignored invalid '%c' (%d), keep waiting\n",
+        SDBG_LOG("[OBS-ID] ignored invalid '%c' (%d), keep waiting\n",
                    (id >= 32 && id < 127) ? id : '?', (int)id);
         // Do NOT set waiting_for_id to false, let it timeout or wait for correct ID
     }
@@ -2706,7 +2712,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         // Check Goal
         if (curr.b_pos == target_pos) {
             // Found!
-            if (debug_stats) rt_kprintf("[SDBG] Subtask OK: iters=%d, max_open=%d\n", iterations, max_open_size);
+            if (debug_stats) SDBG_LOG("[SDBG] Subtask OK: iters=%d, max_open=%d\n", iterations, max_open_size);
             return {true, box_char, curr.b_pos, curr.path, curr.p_pos};
         }
 
@@ -2829,7 +2835,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             }
         int dir_order[4];
         for (int d = 0; d < 4; ++d) dir_order[d] = sorted[d];
-        rt_kprintf("[SDBG] DIR_SCORE box(%d,%d) tgt(%d,%d) mob[%d,%d,%d,%d] h[%d,%d,%d,%d] ord[%d,%d,%d,%d]\n",
+        SDBG_LOG("[SDBG] DIR_SCORE box(%d,%d) tgt(%d,%d) mob[%d,%d,%d,%d] h[%d,%d,%d,%d] ord[%d,%d,%d,%d]\n",
             (int)curr.b_pos.x, (int)curr.b_pos.y, (int)target_pos.x, (int)target_pos.y,
             mobility[0], mobility[1], mobility[2], mobility[3],
             h_after[0], h_after[1], h_after[2], h_after[3],
@@ -2944,14 +2950,14 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 
                 // Optimization: if this is a bomb task and we just pushed into wall, we are done!
                 if (push_action.type == ActionType::EXPLODE) {
-                     if (debug_stats) rt_kprintf("[SDBG] Subtask OK(bomb): iters=%d, max_open=%d\n", iterations, max_open_size);
+                     if (debug_stats) SDBG_LOG("[SDBG] Subtask OK(bomb): iters=%d, max_open=%d\n", iterations, max_open_size);
                      return {true, box_char, next_box, next_node.path, next_node.p_pos};
                 }
             }
         }
     }
     
-    if (debug_stats) rt_kprintf("[SDBG] Subtask FAIL: iters=%d, max_open=%d\n", iterations, max_open_size);
+    if (debug_stats) SDBG_LOG("[SDBG] Subtask FAIL: iters=%d, max_open=%d\n", iterations, max_open_size);
     #undef GOAL_H
     return {false, 0, point(), SimpleVector<Action>(0), point()};
 }
@@ -3949,7 +3955,7 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
             if (j < plan.size && plan[j].type == ActionType::PUSH) {
                 PushRepositionPathAnalysis path_analysis = analyze_push_reposition_path(plan, initial_player, j);
                 if (debug_stats) {
-                    rt_kprintf("[PUSH-REPOS] exec=pure kind=%s box=(%d,%d) push_pos=(%d,%d) move_idx=%d move=(%d,%d)\n",
+                    SDBG_LOG("[PUSH-REPOS] exec=pure kind=%s box=(%d,%d) push_pos=(%d,%d) move_idx=%d move=(%d,%d)\n",
                                push_reposition_path_kind_name(path_analysis.kind),
                                path_analysis.box_pos.x + 1, path_analysis.box_pos.y + 1,
                                path_analysis.push_pos.x + 1, path_analysis.push_pos.y + 1,
@@ -3976,7 +3982,7 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                             ++segment_offset_count;
                         }
                         if (debug_stats) {
-                            rt_kprintf("[PUSH-REPOS] exec=pure apply=move move_idx=%d target=(%d,%d)\n",
+                            SDBG_LOG("[PUSH-REPOS] exec=pure apply=move move_idx=%d target=(%d,%d)\n",
                                        mi,
                                        plan[mi].pos.x + 1,
                                        plan[mi].pos.y + 1);
@@ -4071,13 +4077,13 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                         action_sync_offset_x = push_target_col_offset_grid * GRID_X_UNIT;
                         action_sync_offset_y = push_target_row_offset_grid * GRID_Y_UNIT;
                         if (debug_stats) {
-                            rt_kprintf("[PUSH-REPOS] exec=pure apply=push_target box=(%d,%d) to=(%d,%d)\n",
+                            SDBG_LOG("[PUSH-REPOS] exec=pure apply=push_target box=(%d,%d) to=(%d,%d)\n",
                                        action.player_to.x + 1, action.player_to.y + 1,
                                        action.pos.x + 1, action.pos.y + 1);
                         }
                     } else if (action.type == ActionType::PUSH) {
                         if (debug_stats && push_action_reaches_target(action, targets, target_count)) {
-                            rt_kprintf("[PUSH-REPOS] exec=pure apply=none target_push=(%d,%d)\n",
+                            SDBG_LOG("[PUSH-REPOS] exec=pure apply=none target_push=(%d,%d)\n",
                                        action.pos.x + 1, action.pos.y + 1);
                         }
                     }
@@ -4326,7 +4332,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         if (action.type == ActionType::PUSH) {
             PushRepositionPathAnalysis path_analysis = analyze_push_reposition_path(plan, initial_player, i);
             if (debug_stats) {
-                rt_kprintf("[PUSH-REPOS] exec=step kind=%s box=(%d,%d) push_pos=(%d,%d) move_idx=%d move=(%d,%d)\n",
+                SDBG_LOG("[PUSH-REPOS] exec=step kind=%s box=(%d,%d) push_pos=(%d,%d) move_idx=%d move=(%d,%d)\n",
                            push_reposition_path_kind_name(path_analysis.kind),
                            path_analysis.box_pos.x + 1, path_analysis.box_pos.y + 1,
                            path_analysis.push_pos.x + 1, path_analysis.push_pos.y + 1,
@@ -4335,7 +4341,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                            path_analysis.compensation_move_target.y + 1);
             }
         } else if (move_reposition_applied && debug_stats) {
-            rt_kprintf("[PUSH-REPOS] exec=step apply=move move_idx=%d target=(%d,%d)\n",
+            SDBG_LOG("[PUSH-REPOS] exec=step apply=move move_idx=%d target=(%d,%d)\n",
                        i,
                        move_reposition_analysis.compensation_move_target.x + 1,
                        move_reposition_analysis.compensation_move_target.y + 1);
@@ -4360,7 +4366,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     target_pos = plan[i + 1].player_to;
                     merged_with_push = true;
                     if (debug_stats) {
-                        rt_kprintf("[PUSH-REPOS] exec=step merge=Cseg2+push merge_to=(%d,%d)\n",
+                        SDBG_LOG("[PUSH-REPOS] exec=step merge=Cseg2+push merge_to=(%d,%d)\n",
                                    target_pos.x + 1, target_pos.y + 1);
                     }
                 }
@@ -4395,7 +4401,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             // Optimized Status Update: Do NOT print "Move" to log, only to status header
             rt_snprintf(last_action_status, sizeof(last_action_status), "Move: %s", move_str);
             // PRINT_MSG("Move: %s -> (%d,%d)\n", move_str, target_pos.x + 1, target_pos.y + 1); // Disabled log flood
-            if (debug_stats) rt_kprintf("[MOVE EXEC] path=%s from=(%d,%d) to=(%d,%d) action=%d idx=%d/%d\n",
+            if (debug_stats) SDBG_LOG("[MOVE EXEC] path=%s from=(%d,%d) to=(%d,%d) action=%d idx=%d/%d\n",
                        move_str,
                        player.x + 1, player.y + 1,
                        target_pos.x + 1, target_pos.y + 1,
@@ -4461,9 +4467,9 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     action_sync_offset_x += final_offset_x;
                     action_sync_offset_y += final_offset_y;
                 }
-                rt_kprintf("[MOVE-OFFSET] last step tgt=(%d,%d)\n", (int)target_physical_x, (int)target_physical_y);
+                SDBG_LOG("[MOVE-OFFSET] last step tgt=(%d,%d)\n", (int)target_physical_x, (int)target_physical_y);
                 MoveResult move_result = move_to_position(target_physical_x, target_physical_y);
-                rt_kprintf("[MOVE-OFFSET] move ret=%d\n", (int)move_result);
+                SDBG_LOG("[MOVE-OFFSET] move ret=%d\n", (int)move_result);
                 extern void move_stop(void);
                 move_stop();
                 if (move_result != MOVE_RESULT_REACHED) {
@@ -4485,7 +4491,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                         action_sync_offset_x += push_target_col_offset_grid * GRID_X_UNIT;
                         action_sync_offset_y += push_target_row_offset_grid * GRID_Y_UNIT;
                         if (debug_stats) {
-                            rt_kprintf("[PUSH-REPOS] exec=step apply=push_target box=(%d,%d) to=(%d,%d)\n",
+                            SDBG_LOG("[PUSH-REPOS] exec=step apply=push_target box=(%d,%d) to=(%d,%d)\n",
                                        action.player_to.x + 1, action.player_to.y + 1,
                                        action.pos.x + 1, action.pos.y + 1);
                         }
@@ -4515,7 +4521,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                 } else {
                     move_result = move_by_string(move_str);
                 }
-                if (debug_stats) rt_kprintf("[MOVE EXEC] result=%s path=%s target=(%d,%d)\n",
+                if (debug_stats) SDBG_LOG("[MOVE EXEC] result=%s path=%s target=(%d,%d)\n",
                            move_result_name(move_result), move_str,
                            target_pos.x + 1, target_pos.y + 1);
                 if (!semantic_move_result_allows_progress(move_result)) {
@@ -4568,12 +4574,12 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                          }
                      }
                      if (best_b >= 0) {
-                         if (debug_stats) rt_kprintf("[SOLVER] WARNING: bomb not found at (%d,%d) for push, using nearby bomb at (%d,%d) dist=%d\n",
+                         if (debug_stats) SDBG_LOG("[SOLVER] WARNING: bomb not found at (%d,%d) for push, using nearby bomb at (%d,%d) dist=%d\n",
                                     target_pos.x+1, target_pos.y+1, bombs[best_b].x+1, bombs[best_b].y+1, best_dist);
                          bombs[best_b] = action.pos;
                          bomb_found = true;
                      } else {
-                         if (debug_stats) rt_kprintf("[SOLVER] WARNING: bomb not found at (%d,%d) for push\n",
+                         if (debug_stats) SDBG_LOG("[SOLVER] WARNING: bomb not found at (%d,%d) for push\n",
                                     target_pos.x+1, target_pos.y+1);
                      }
                  }
@@ -4847,7 +4853,7 @@ bool SemanticSolver::handle_pose_sync_after_motion(point& player_pos, point expe
 #endif
     if (sync_offset_x != 0.0f || sync_offset_y != 0.0f) {
         pose_sync_state = PoseSyncState::ALIGNED;
-        rt_kprintf("[POSE-SYNC] skip sync for offset step (%s) offset=(%d,%d)\n",
+        SDBG_LOG("[POSE-SYNC] skip sync for offset step (%s) offset=(%d,%d)\n",
                    stage_tag, (int)sync_offset_x, (int)sync_offset_y);
         return true;
     }
@@ -4938,7 +4944,7 @@ bool SemanticSolver::handle_pose_sync_after_motion(point& player_pos, point expe
                player_pos.x + 1, player_pos.y + 1,
                global_status);
     rt_snprintf(last_action_status, sizeof(last_action_status), "Pose desync -> abort");
-    rt_kprintf("[POSE-SYNC] direct DESYNC at %s: expected (%d,%d) actual (%d,%d)\n",
+    SDBG_LOG("[POSE-SYNC] direct DESYNC at %s: expected (%d,%d) actual (%d,%d)\n",
                stage_tag, expected_pos.x + 1, expected_pos.y + 1,
                player_pos.x + 1, player_pos.y + 1);
     return false;
@@ -5080,7 +5086,7 @@ static void select_nearest_return_target(
         format_return_grid_x100(dock_col_buf, sizeof(dock_col_buf), target->dock_col_g0);
         format_return_grid_x100(row_offset_buf, sizeof(row_offset_buf), target->row_offset_g0);
         format_return_grid_x100(col_offset_buf, sizeof(col_offset_buf), target->col_offset_g0);
-        rt_kprintf("[P3-RETURN] target=RECORDED cur_cm=(%d,%d) dock_g0=(%s,%s) offset_g0=(%s,%s)\n",
+        SDBG_LOG("[P3-RETURN] target=RECORDED cur_cm=(%d,%d) dock_g0=(%s,%s) offset_g0=(%s,%s)\n",
                    (int)cur_x, (int)cur_y,
                    dock_row_buf, dock_col_buf,
                    row_offset_buf, col_offset_buf);
@@ -5139,7 +5145,7 @@ static void select_nearest_return_target(
         format_return_grid_x100(dock_col_buf, sizeof(dock_col_buf), target->dock_col_g0);
         format_return_grid_x100(row_offset_buf, sizeof(row_offset_buf), target->row_offset_g0);
         format_return_grid_x100(col_offset_buf, sizeof(col_offset_buf), target->col_offset_g0);
-        rt_kprintf("[P3-RETURN] target selected zone=%s cur_cm=(%d,%d) anchor_g0=(%d,%d) anchor_g1=(%d,%d) offset_g0=(%s,%s) dock_g0=(%s,%s)\n",
+        SDBG_LOG("[P3-RETURN] target selected zone=%s cur_cm=(%d,%d) anchor_g0=(%d,%d) anchor_g1=(%d,%d) offset_g0=(%s,%s) dock_g0=(%s,%s)\n",
                target->zone_tag,
                (int)cur_x, (int)cur_y,
                target->anchor_row_g0, target->anchor_col_g0,
@@ -5162,7 +5168,7 @@ static MoveResult execute_return_target_visual_guided_float(float target_row_1ba
         char target_col_buf[12];
         format_return_grid_x100(target_row_buf, sizeof(target_row_buf), target_row_1based);
         format_return_grid_x100(target_col_buf, sizeof(target_col_buf), target_col_1based);
-        rt_kprintf("[P3-RETURN] visual guide interrupted target_g1=(%s,%s)\n",
+        SDBG_LOG("[P3-RETURN] visual guide interrupted target_g1=(%s,%s)\n",
                    target_row_buf, target_col_buf);
         return MOVE_RESULT_ABORTED;
     }
@@ -5296,7 +5302,7 @@ static bool run_return_recheck_loop(const ReturnTargetSelection& return_target)
                 move_ret = execute_return_target_visual_guided_float(comp_g0_row + 1.0f,
                                                                      comp_g0_col + 1.0f);
             }
-            rt_kprintf("[P3-RETURN-RECHECK] compensation #%d result=%s\n",
+            SDBG_LOG("[P3-RETURN-RECHECK] compensation #%d result=%s\n",
                        compensation_count, move_result_name(move_ret));
             return_recheck_reset();
             if (move_ret == MOVE_RESULT_ABORTED ||
@@ -5360,7 +5366,7 @@ bool SemanticSolver::simulate_phase0_observation() {
 
     if (obs_count == 0) return true;
 
-    rt_kprintf("[Phase0-Sim] Observation targets: %d (boxes: %d, targets: %d)\n",
+    SDBG_LOG("[Phase0-Sim] Observation targets: %d (boxes: %d, targets: %d)\n",
                obs_count, box_count, target_count);
 
     // --- 2. BFS 距离和路径工具 ---
@@ -5491,7 +5497,7 @@ bool SemanticSolver::simulate_phase0_observation() {
         }
 
         if (best_idx < 0) {
-            rt_kprintf("[Phase0-Sim] Warning: %d targets unreachable, skipping\n",
+            SDBG_LOG("[Phase0-Sim] Warning: %d targets unreachable, skipping\n",
                        obs_count - round);
             break;
         }
@@ -5500,7 +5506,7 @@ bool SemanticSolver::simulate_phase0_observation() {
         visit_order++;
 
         const char* type_str = (obs_list[best_idx].type == 0) ? "Box" : "Target";
-        rt_kprintf("[Phase0-Sim] Visit #%d: %s[%d] at (%d,%d), obs_point (%d,%d), dist=%d\n",
+        SDBG_LOG("[Phase0-Sim] Visit #%d: %s[%d] at (%d,%d), obs_point (%d,%d), dist=%d\n",
                    visit_order, type_str, obs_list[best_idx].index,
                    obs_list[best_idx].target_pos.x, obs_list[best_idx].target_pos.y,
                    best_obs_point.x, best_obs_point.y, best_dist);
@@ -5516,7 +5522,7 @@ bool SemanticSolver::simulate_phase0_observation() {
         current = best_obs_point;
     }
 
-    rt_kprintf("[Phase0-Sim] Complete: visited %d/%d, total distance=%d\n",
+    SDBG_LOG("[Phase0-Sim] Complete: visited %d/%d, total distance=%d\n",
                visit_order, obs_count, total_dist);
     return true;
 }
@@ -5532,7 +5538,7 @@ void SemanticSolver::prepare_dry_run_identification() {
         for (int i = 0; i < target_count; i++) {
             mark_semantic_observation_success(false, i, targets[i].id);  // id 存储的是 0-9
         }
-        if (debug_stats) rt_kprintf("[SOLVER] dry_run: simulated Phase 1 identification from map chars\n");
+        if (debug_stats) SDBG_LOG("[SOLVER] dry_run: simulated Phase 1 identification from map chars\n");
     } else {
         // Classic 模式：标记 verified 即可，Phase 2 使用 infer_mapping() 结果
         for (int i = 0; i < box_count; i++) {
@@ -5542,7 +5548,7 @@ void SemanticSolver::prepare_dry_run_identification() {
                 boxes[i].obs_attempts = 0;
             }
         }
-        if (debug_stats) rt_kprintf("[SOLVER] dry_run: marked all boxes verified for Classic mode\n");
+        if (debug_stats) SDBG_LOG("[SOLVER] dry_run: marked all boxes verified for Classic mode\n");
     }
 }
 
@@ -5563,17 +5569,17 @@ void SemanticSolver::solve() {
     s_classic_core_status = "N/A";
 
     reset_pose_sync_state();
-    if (debug_stats) rt_kprintf("[SOLVER] solve entered before print_grid. rows=%d cols=%d boxes=%d targets=%d bombs=%d pos=(%d,%d)\n",
+    if (debug_stats) SDBG_LOG("[SOLVER] solve entered before print_grid. rows=%d cols=%d boxes=%d targets=%d bombs=%d pos=(%d,%d)\n",
                rows, cols, box_count, target_count, bomb_count,
                player.x + 1, player.y + 1);
     print_grid();
-    rt_kprintf("[DIAG-01] print_grid done, entering phase0 logic\n");
+    SDBG_LOG("[DIAG-01] print_grid done, entering phase0 logic\n");
 
     // 炸弹由 bomb_count>0 数据驱动，不设独立模式。Classic / Semantic 由 Phase 0 首点 ID 观察结果决定。
 
     // --- Initial Position Check ---
     if (dry_run) {
-        if (debug_stats) rt_kprintf("[SOLVER] dry_run: skip initial verify\n");
+        if (debug_stats) SDBG_LOG("[SOLVER] dry_run: skip initial verify\n");
     } else {
         PRINT_MSG("Checking Initial Position...\n");
         verify_position_with_openmv(player.x, player.y);
@@ -5583,7 +5589,7 @@ void SemanticSolver::solve() {
     int new_row = player.x;
     int new_col = player.y;
     int pose_project_ok = motion_pose_project_grid(&new_row, &new_col);
-    rt_kprintf("[PHASE0 STARTPOSE] solver_before=(%d,%d) proj_ok=%d obs_proj=(%d,%d)\n",
+    SDBG_LOG("[PHASE0 STARTPOSE] solver_before=(%d,%d) proj_ok=%d obs_proj=(%d,%d)\n",
                player.x + 1, player.y + 1,
                pose_project_ok ? 1 : 0,
                new_row + 1, new_col + 1);
@@ -5599,9 +5605,9 @@ void SemanticSolver::solve() {
     
     // --- Phase 0: Game Mode Detection ---
     // Classic / Semantic 由首点 ID 观察结果决定（A-J → Semantic，N → Classic），炸弹由 bomb_count>0 数据驱动。
-    rt_kprintf("[DIAG-02] entering game mode detection\n");
+    SDBG_LOG("[DIAG-02] entering game mode detection\n");
     PRINT_MSG("Phase 0: Game Mode Detection...\n");
-    rt_kprintf("[PHASE0] enter: demo=%d box_count=%d player=(%d,%d)\n",
+    SDBG_LOG("[PHASE0] enter: demo=%d box_count=%d player=(%d,%d)\n",
                g_demo_enabled ? 1 : 0,
                box_count,
                player.x + 1, player.y + 1);
@@ -5670,7 +5676,7 @@ void SemanticSolver::solve() {
 
         if (nearest_box.x != -1) {
             solver_log("Detect Mode at Box (%d,%d)", nearest_box.x+1, nearest_box.y+1);
-            rt_kprintf("[PHASE0] selected box=(%d,%d) observe=(%d,%d) best_path.size=%d\n",
+            SDBG_LOG("[PHASE0] selected box=(%d,%d) observe=(%d,%d) best_path.size=%d\n",
                        nearest_box.x + 1, nearest_box.y + 1,
                        best_neighbor.x + 1, best_neighbor.y + 1,
                        best_path.size);
@@ -5681,17 +5687,17 @@ void SemanticSolver::solve() {
                      Action act; act.type = ActionType::MOVE; act.pos = best_path[k];
                      move_actions.push_back(act);
                 }
-                rt_kprintf("[PHASE0 PLAN] player=(%d,%d) box=(%d,%d) observe=(%d,%d) best_path=%d move_actions=%d\n",
+                SDBG_LOG("[PHASE0 PLAN] player=(%d,%d) box=(%d,%d) observe=(%d,%d) best_path=%d move_actions=%d\n",
                            player.x + 1, player.y + 1,
                            nearest_box.x + 1, nearest_box.y + 1,
                            best_neighbor.x + 1, best_neighbor.y + 1,
                            best_path.size, move_actions.size);
                 if (best_path.size <= 1 || move_actions.size == 0) {
-                    rt_kprintf("[PHASE0] already at phase0 observation point, waiting KEY3. player=(%d,%d) observe=(%d,%d)\n",
+                    SDBG_LOG("[PHASE0] already at phase0 observation point, waiting KEY3. player=(%d,%d) observe=(%d,%d)\n",
                                player.x + 1, player.y + 1,
                                best_neighbor.x + 1, best_neighbor.y + 1);
                 } else {
-                    rt_kprintf("[PHASE0] execute first move sequence: move_actions=%d\n", move_actions.size);
+                    SDBG_LOG("[PHASE0] execute first move sequence: move_actions=%d\n", move_actions.size);
                 }
                 float final_offset_x = 0.0f, final_offset_y = 0.0f;
                 if (OBSERVE_COLLISION_MARGIN_GRID > 0.0f) {
@@ -5707,15 +5713,15 @@ void SemanticSolver::solve() {
                                                       ? SEMANTIC_MANUAL_STATE_DENIED
                                                       : SEMANTIC_MANUAL_STATE_ERROR,
                                                   last_action_status);
-                        rt_kprintf("[MANUAL] Phase0 first move aborted: %s\n", last_action_status);
+                        SDBG_LOG("[MANUAL] Phase0 first move aborted: %s\n", last_action_status);
                     }
                     return;
                 }
                 
                 if (g_manual_debug_enabled && g_manual_pause_mode == SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE) {
                     g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_STEPWISE;
-                    rt_kprintf("[PHASE0] pause after first observation point. reason=phase0 first point reached\n");
-                    rt_kprintf("[DIAG-07] before manual pause (phase0 first point reached)\n");
+                    SDBG_LOG("[PHASE0] pause after first observation point. reason=phase0 first point reached\n");
+                    SDBG_LOG("[DIAG-07] before manual pause (phase0 first point reached)\n");
                     if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE,
                                                     "phase0 first point reached")) {
                         return;
@@ -5724,13 +5730,13 @@ void SemanticSolver::solve() {
 
                 // --- Phase 0 Position Calibration via OpenART ---
 #if ENABLE_PHASE0_CALIBRATION
-                rt_kprintf("[DIAG-03] before calibrate_position_with_openart at observe=(%d,%d)\n", best_neighbor.x+1, best_neighbor.y+1);
+                SDBG_LOG("[DIAG-03] before calibrate_position_with_openart at observe=(%d,%d)\n", best_neighbor.x+1, best_neighbor.y+1);
                 const ObserverPose* pose_before_cal = get_solver_pose();
                 solver_log("Pre-Calibration Pos: %.1f, %.1f", pose_before_cal->x_cm, pose_before_cal->y_cm);
                 
                 // Call calibration function
                 calibrate_position_with_openart(best_neighbor.x, best_neighbor.y);
-                rt_kprintf("[DIAG-04] calibrate_position_with_openart returned\n");
+                SDBG_LOG("[DIAG-04] calibrate_position_with_openart returned\n");
                 
                 const ObserverPose* pose_after_cal = get_solver_pose();
                 solver_log("Post-Calibration Pos: %.1f, %.1f", pose_after_cal->x_cm, pose_after_cal->y_cm);
@@ -5741,15 +5747,15 @@ void SemanticSolver::solve() {
 #endif
                 
                 // Turn to Face
-                rt_kprintf("[DIAG-05] before observation turn player=(%d,%d) box=(%d,%d)\n", player.x+1, player.y+1, nearest_box.x+1, nearest_box.y+1);
+                SDBG_LOG("[DIAG-05] before observation turn player=(%d,%d) box=(%d,%d)\n", player.x+1, player.y+1, nearest_box.x+1, nearest_box.y+1);
                 if (!execute_observation_turn(nearest_box, "phase0 rotate complete")) {
                     return;
                 }
-                rt_kprintf("[DIAG-06] observation turn done\n");
+                SDBG_LOG("[DIAG-06] observation turn done\n");
 
                 // --- 首点观察：直接用 REQ:ID，模型结果区分 Classic/Semantic ---
                 if (!dry_run) {
-                    rt_kprintf("[DIAG-10] before switch+req for first observation\n");
+                    SDBG_LOG("[DIAG-10] before switch+req for first observation\n");
                     openmv_identification_flow_reset();
 
                     rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 req obj");
@@ -5770,7 +5776,7 @@ void SemanticSolver::solve() {
                              break;
                          }
                     }
-                    rt_kprintf("[DIAG-11] REQ:ID done, timeout=%d incoming_id=%c(%d) elapsed_ms=%d\n",
+                    SDBG_LOG("[DIAG-11] REQ:ID done, timeout=%d incoming_id=%c(%d) elapsed_ms=%d\n",
                                timeout ? 1 : 0,
                                (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
                                (int)incoming_id, (int)(rt_tick_get() - req_start));
@@ -5802,9 +5808,9 @@ void SemanticSolver::solve() {
                     rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 mode: %s",
                                 game_mode == 0 ? "Classic" : "Semantic");
                     if (game_mode != 0) buzzer_try_send(1);
-                    rt_kprintf("[DIAG-12] before 2nd print_grid, game_mode=%d\n", game_mode);
+                    SDBG_LOG("[DIAG-12] before 2nd print_grid, game_mode=%d\n", game_mode);
                     print_grid();
-                    rt_kprintf("[DIAG-13] after 2nd print_grid, phase0 complete\n");
+                    SDBG_LOG("[DIAG-13] after 2nd print_grid, phase0 complete\n");
                 } else {
                     // dry_run: simulate first observation using map IDs, no camera.
                     // Detect game_mode from map content (A-J boxes = Semantic, otherwise Classic).
@@ -5830,7 +5836,7 @@ void SemanticSolver::solve() {
                                 boxes[target_idx].obs_attempts = 0;
                             }
                         }
-                        rt_kprintf("[PHASE0] dry_run: mode=%s\n", has_semantic_id ? "Semantic" : "Classic");
+                        SDBG_LOG("[PHASE0] dry_run: mode=%s\n", has_semantic_id ? "Semantic" : "Classic");
                         rt_snprintf(last_action_status, sizeof(last_action_status),
                                     "Phase0 mode: %s (dry_run)", has_semantic_id ? "Semantic" : "Classic");
                         print_grid();
@@ -5998,7 +6004,7 @@ void SemanticSolver::solve() {
                              break;
                          }
                     }
-                    rt_kprintf("[OBS-P1] REQ:ID done type=%s timeout=%d id=%c(%d) elapsed=%d ms\n",
+                    SDBG_LOG("[OBS-P1] REQ:ID done type=%s timeout=%d id=%c(%d) elapsed=%d ms\n",
                                observation_plan_type_name(is_box),
                                timeout ? 1 : 0,
                                (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
@@ -6010,14 +6016,14 @@ void SemanticSolver::solve() {
             // 6. Update ID
             if (switch_timeout) {
                 solver_log("Model switch timeout! Mark retry.");
-                rt_kprintf("[OBS-P1] switch timeout, mark retry for %s at (%d,%d)\n",
+                SDBG_LOG("[OBS-P1] switch timeout, mark retry for %s at (%d,%d)\n",
                            observation_plan_type_name(is_box),
                            target_pos.x + 1, target_pos.y + 1);
                 buzzer_try_send(2);
                 mark_semantic_observation_failure(is_box, target_idx);
             } else if (timeout) {
                 solver_log("ID Timeout! Mark retry.");
-                rt_kprintf("[OBS-P1] ID timeout, mark retry for %s at (%d,%d)\n",
+                SDBG_LOG("[OBS-P1] ID timeout, mark retry for %s at (%d,%d)\n",
                            observation_plan_type_name(is_box),
                            target_pos.x + 1, target_pos.y + 1);
                 buzzer_try_send(2); // Double beep for warning
@@ -6028,7 +6034,7 @@ void SemanticSolver::solve() {
                            incoming_id, observation_plan_type_name(is_box));
                 rt_snprintf(last_action_status, sizeof(last_action_status), "P1 bad ID: %c",
                             incoming_id ? incoming_id : '?');
-                rt_kprintf("[OBS-P1] unexpected id='%c'(%d) for %s at (%d,%d), mark retry\n",
+                SDBG_LOG("[OBS-P1] unexpected id='%c'(%d) for %s at (%d,%d), mark retry\n",
                            (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
                            (int)incoming_id,
                            observation_plan_type_name(is_box),
@@ -6213,15 +6219,15 @@ void SemanticSolver::solve() {
     } // end of else (Semantic Phase 2)
     // --- Phase 3: Return to Start (Optional) ---
     if (dry_run) {
-        if (debug_stats) rt_kprintf("[SOLVER] dry_run: skip Phase 3 return\n");
+        if (debug_stats) SDBG_LOG("[SOLVER] dry_run: skip Phase 3 return\n");
         if (debug_stats) {
             /* 末尾汇总报告块：TOTAL + build + core 一次打完，
              * 放在所有 MOVE EXEC 日志之后，不会被冲走。
              * build_ms / core_ms 暂存机制是通用观测基础设施，
              * Task1 死格表回退后保留，供 Task 2/3 复用。*/
             uint32_t total_ms = (uint32_t)(rt_tick_get() - t_solve_start);
-            rt_kprintf("[SDBG] TOTAL elapsed_ms=%u (dry_run end)\n", (unsigned)total_ms);
-            rt_kprintf("[SDBG]   build_ms=%u core_ms=%u (%s)\n",
+            SDBG_LOG("[SDBG] TOTAL elapsed_ms=%u (dry_run end)\n", (unsigned)total_ms);
+            SDBG_LOG("[SDBG]   build_ms=%u core_ms=%u (%s)\n",
                        (unsigned)s_classic_build_ms,
                        (unsigned)s_classic_core_ms,
                        s_classic_core_status);
@@ -6229,7 +6235,7 @@ void SemanticSolver::solve() {
         PRINT_MSG("Solver Finished (dry_run).\n");
         return;
     }
-    rt_kprintf("[P3-DIAG-01] Phase3 enter\n");
+    SDBG_LOG("[P3-DIAG-01] Phase3 enter\n");
     PRINT_MSG("Phase 3: Returning to Start...\n");
 
     // 1. 获取当前位姿
@@ -6246,7 +6252,7 @@ void SemanticSolver::solve() {
         // 3. 根据开关决定返回方式
 #if ENABLE_RETURN_OBSTACLE_AVOID
         // BFS 路径规划方式（选择性）
-        rt_kprintf("[P3-RETURN] exec BFS visual mode anchor_g0=(%d,%d) anchor_g1=(%d,%d)\n",
+        SDBG_LOG("[P3-RETURN] exec BFS visual mode anchor_g0=(%d,%d) anchor_g1=(%d,%d)\n",
                    return_target.anchor_row_g0, return_target.anchor_col_g0,
                    return_target.anchor_row_g0 + 1, return_target.anchor_col_g0 + 1);
         {
@@ -6258,9 +6264,9 @@ void SemanticSolver::solve() {
                 obstacles.push_back(bombs[k]);
 
             SimpleVector<point> return_path = bfs_path(player, bfs_target, obstacles);
-            rt_kprintf("[P3-RETURN] BFS path len=%d\n", return_path.size);
+            SDBG_LOG("[P3-RETURN] BFS path len=%d\n", return_path.size);
             if (player == bfs_target) {
-                rt_kprintf("[P3-RETURN] anchor already reached zone=%s, close directly on dock target\n",
+                SDBG_LOG("[P3-RETURN] anchor already reached zone=%s, close directly on dock target\n",
                            return_target.zone_tag);
             } else if (!return_path.empty()) {
                 SimpleVector<Action> move_actions;
@@ -6276,7 +6282,7 @@ void SemanticSolver::solve() {
                     char dock_col_buf[12];
                     format_return_grid_x100(dock_row_buf, sizeof(dock_row_buf), return_target.dock_row_g0 + 1.0f);
                     format_return_grid_x100(dock_col_buf, sizeof(dock_col_buf), return_target.dock_col_g0 + 1.0f);
-                    rt_kprintf("[P3-RETURN] BFS anchor path done zone=%s, close on dock target_g1=(%s,%s)\n",
+                    SDBG_LOG("[P3-RETURN] BFS anchor path done zone=%s, close on dock target_g1=(%s,%s)\n",
                                return_target.zone_tag, dock_row_buf, dock_col_buf);
                 }
             } else {
@@ -6285,7 +6291,7 @@ void SemanticSolver::solve() {
         }
 #else
         // 直达模式（默认）
-        rt_kprintf("[P3-RETURN] exec direct visual mode anchor_g0=(%d,%d) anchor_g1=(%d,%d)\n",
+        SDBG_LOG("[P3-RETURN] exec direct visual mode anchor_g0=(%d,%d) anchor_g1=(%d,%d)\n",
                    return_target.anchor_row_g0, return_target.anchor_col_g0,
                    return_target.anchor_row_g0 + 1, return_target.anchor_col_g0 + 1);
         {
@@ -6297,10 +6303,10 @@ void SemanticSolver::solve() {
 
             MoveResult move_ret = execute_return_target_visual_guided_float(return_target.dock_row_g0 + 1.0f,
                                                                             return_target.dock_col_g0 + 1.0f);
-            rt_kprintf("[P3-RETURN] direct visual result=%s\n", move_result_name(move_ret));
+            SDBG_LOG("[P3-RETURN] direct visual result=%s\n", move_result_name(move_ret));
             return_reached = (move_ret == MOVE_RESULT_REACHED);
             if (return_reached) {
-                rt_kprintf("[P3-RETURN] dock target reached via direct visual zone=%s\n", return_target.zone_tag);
+                SDBG_LOG("[P3-RETURN] dock target reached via direct visual zone=%s\n", return_target.zone_tag);
             }
         }
 #endif
@@ -6315,12 +6321,12 @@ void SemanticSolver::solve() {
             solver_next_target_row = (int)(return_target.dock_row_g0 + 1.0f + 0.5f);
             solver_next_target_col = (int)(return_target.dock_col_g0 + 1.0f + 0.5f);
             solver_next_dir = ' ';
-            rt_kprintf("[P3-RETURN] final close after BFS zone=%s dock_g1=(%s,%s)\n",
+            SDBG_LOG("[P3-RETURN] final close after BFS zone=%s dock_g1=(%s,%s)\n",
                        return_target.zone_tag, dock_row_buf, dock_col_buf);
             {
                 MoveResult move_ret = execute_return_target_visual_guided_float(return_target.dock_row_g0 + 1.0f,
                                                                                 return_target.dock_col_g0 + 1.0f);
-                rt_kprintf("[P3-RETURN] final dock visual result=%s\n", move_result_name(move_ret));
+                SDBG_LOG("[P3-RETURN] final dock visual result=%s\n", move_result_name(move_ret));
                 return_reached = (move_ret == MOVE_RESULT_REACHED);
             }
 #endif
@@ -6362,14 +6368,14 @@ void SemanticSolver::solve() {
     }
 
     // 任务完成后回到发车区，清理状态，等待视觉端重扫并由串口线程接管发车
-    rt_kprintf("[P3-DIAG-07] post-proc enter\n");
+    SDBG_LOG("[P3-DIAG-07] post-proc enter\n");
     PRINT_MSG("Level completed. Return dock target reached. Triggering REMAP and yielding to UART thread...\n");
     ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_YELLOW, "关卡完成 准备重扫");
     
     if (g_start_zone_recorded_heading_valid) {
         float recorded_heading = normalize_heading_deg_local(g_start_zone_recorded_heading_deg);
         float heading_err = normalize_heading_deg_local(recorded_heading - current_angle);
-        rt_kprintf("[P3-RETURN] restore physical heading target=%d current=%d err=%d\n",
+        SDBG_LOG("[P3-RETURN] restore physical heading target=%d current=%d err=%d\n",
                    (int)recorded_heading, (int)current_angle, (int)heading_err);
         if (fabsf(heading_err) > 2.0f) {
             PRINT_MSG("Restoring recorded physical heading...\n");
@@ -6380,17 +6386,17 @@ void SemanticSolver::solve() {
             rt_thread_mdelay(1000);
         }
     } else {
-        rt_kprintf("[P3-RETURN] no recorded physical heading, keep current heading=%d\n",
+        SDBG_LOG("[P3-RETURN] no recorded physical heading, keep current heading=%d\n",
                    (int)current_angle);
         rt_thread_mdelay(1000);
     }
     imu_heading_default_set_deg(current_angle);
-    rt_kprintf("[P3-DIAG-08] head aligned\n");
+    SDBG_LOG("[P3-DIAG-08] head aligned\n");
     
     // 通过串口模块的显式 handoff 接口重新布防下一轮发车，
     // 避免求解器直接操作串口内部标志位，造成状态职责混叠。
     start_zone_handoff_prepare_for_restart();
-    rt_kprintf("[P3-DIAG-09] handoff re-armed\n");
+    SDBG_LOG("[P3-DIAG-09] handoff re-armed\n");
     
     // 【修复】：必须同时清空串口的 last_map 缓存。
     // 否则第三次发车时，如果视觉端发来的 NOMAP 和第二次发车前的 NOMAP 一模一样，
@@ -6402,7 +6408,7 @@ void SemanticSolver::solve() {
     
     // 发送重扫指令，这会导致视觉端进入寻找边框状态并大概率发送 NOMAP
     openmv_send_remap();
-    rt_kprintf("[P3-DIAG-10] REMAP sent\n");
+    SDBG_LOG("[P3-DIAG-10] REMAP sent\n");
     rt_thread_mdelay(200); // 等待视觉端处理重置指令
     
     // 【关键修复】：开启重新请求地图标志位。
@@ -6411,7 +6417,7 @@ void SemanticSolver::solve() {
     
     // 当前求解器线程光荣退休，让出 CPU 给 serial_uart.c 的串口接收线程。
     // 当串口线程收到稳定的 NOMAP 时，它会负责拉起 trigger_leave_start_zone()。
-    rt_kprintf("[P3-DIAG-11] Phase3 done\n");
+    SDBG_LOG("[P3-DIAG-11] Phase3 done\n");
 }
 
 // 定义默认地图（硬编码），存放在 SDRAM
@@ -6641,7 +6647,7 @@ static int wait_for_openmv_solver_idle(uint32_t timeout_ms)
         }
 
         if (waited_ms >= timeout_ms) {
-            rt_kprintf("[OMVPATH] wait idle timeout thread_exists=%d busy=%d waited=%u ms\n",
+            SDBG_LOG("[OMVPATH] wait idle timeout thread_exists=%d busy=%d waited=%u ms\n",
                        thread_exists, solver_busy, (unsigned int)waited_ms);
             return 0;
         }
@@ -6733,7 +6739,7 @@ extern "C" void semantic_update_map_cache(const char* map_data) {
     if (!map_data) return;
     strncpy(openmv_map_cache, map_data, sizeof(openmv_map_cache) - 1);
     openmv_map_cache[sizeof(openmv_map_cache) - 1] = '\0';
-    rt_kprintf("Map cached (%d bytes)\n", strlen(openmv_map_cache));
+    SDBG_LOG("Map cached (%d bytes)\n", strlen(openmv_map_cache));
 }
 
 extern "C" void semantic_init_pos_from_map(const char* map_data) {
@@ -6777,11 +6783,11 @@ extern "C" int semantic_send_check_now(void) {
     }
 
     if (check_row < 0 || check_col < 0) {
-        rt_kprintf("Manual CHECK skipped: invalid grid (%d,%d)\n", check_row, check_col);
+        SDBG_LOG("Manual CHECK skipped: invalid grid (%d,%d)\n", check_row, check_col);
         return -2;
     }
 
-    rt_kprintf("Manual CHECK request: (%d,%d)\n", check_row, check_col);
+    SDBG_LOG("Manual CHECK request: (%d,%d)\n", check_row, check_col);
     return verify_position_with_openmv(check_row, check_col);
 }
 MSH_CMD_EXPORT(semantic_send_check_now, Send one manual $CHECK$ request to OpenMV);
@@ -7699,7 +7705,7 @@ bool SemanticSolver::classic_joint_ida_star() {
         }
     }
     if (debug_stats) {
-        rt_kprintf("[SDBG] IDA* goal_dist rebuilt for %d targets (wall-BFS)\n", target_count);
+        SDBG_LOG("[SDBG] IDA* goal_dist rebuilt for %d targets (wall-BFS)\n", target_count);
     }
 
     // Initialize occupation state
@@ -7769,12 +7775,12 @@ bool SemanticSolver::classic_joint_ida_star() {
 
         if (debug_stats) {
 #if CLASSIC_TT_ENABLED
-            rt_kprintf("[SDBG] IDA* iter=%d th=%d nodes=%d res=%d tt_h=%u tt_s=%u tt_p=%u tt_F=%u\n",
+            SDBG_LOG("[SDBG] IDA* iter=%d th=%d nodes=%d res=%d tt_h=%u tt_s=%u tt_p=%u tt_F=%u\n",
                        iter, threshold_val, iterations, result,
                        (unsigned)s_classic_tt_hits, (unsigned)s_classic_tt_stores,
                        (unsigned)s_classic_tt_probes, (unsigned)s_classic_tt_full);
 #else
-            rt_kprintf("[SDBG] IDA* iter=%d th=%d nodes=%d res=%d\n",
+            SDBG_LOG("[SDBG] IDA* iter=%d th=%d nodes=%d res=%d\n",
                        iter, threshold_val, iterations, result);
 #endif
         }
@@ -7890,16 +7896,16 @@ void SemanticSolver::classic_solve_phase2() {
         int corr_pct = (cells_free > 0) ? (cells_corr * 100 / cells_free) : 0;
         int dead_pct = (cells_free > 0) ? (cells_dead * 100 / cells_free) : 0;
         int wall_pct = (cells_total > 0) ? (cells_wall * 100 / cells_total) : 0;
-        rt_kprintf("[SDBG] MAP N=%d T=%d  cells=%d free=%d wall=%d(%d%%)\n",
+        SDBG_LOG("[SDBG] MAP N=%d T=%d  cells=%d free=%d wall=%d(%d%%)\n",
                    active_count, target_count, cells_total,
                    cells_free, cells_wall, wall_pct);
-        rt_kprintf("[SDBG] MAP corridor=%d(%d%%) deadend=%d(%d%%)\n",
+        SDBG_LOG("[SDBG] MAP corridor=%d(%d%%) deadend=%d(%d%%)\n",
                    cells_corr, corr_pct, cells_dead, dead_pct);
         /* 粗略分类（只提示，不动分派） */
         const char* hint = "open";
         if (corr_pct >= 40 || wall_pct >= 40) hint = "maze";
         else if (dead_pct >= 20) hint = "deadend-heavy";
-        rt_kprintf("[SDBG] MAP hint=%s (dispatch unchanged for now)\n", hint);
+        SDBG_LOG("[SDBG] MAP hint=%s (dispatch unchanged for now)\n", hint);
     }
     
     if (active_count == 0) {

@@ -11,10 +11,10 @@
  * 0 = all debug OFF (zero runtime overhead — compiled out completely)
  * To disable: change 1 to 0
  */
-#define GLOBAL_DEBUG_ENABLE 0
+#define GLOBAL_DEBUG_ENABLE 1
 
 #define RT_NAME_MAX 8
-#define RT_ALIGN_SIZE 4
+#define RT_ALIGN_SIZE 4	
 #define RT_THREAD_PRIORITY_32
 #define RT_THREAD_PRIORITY_MAX 32
 #define RT_TICK_PER_SECOND 1000
