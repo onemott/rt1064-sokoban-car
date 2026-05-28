@@ -7250,9 +7250,11 @@ bool SemanticSolver::classic_solve_greedy() {
         for (int i = 0; i < n; ++i) assignment[i] = -1;
         classic_hungarian(cost, n, assignment);
         
-        // 4. 1-step lookahead: for each box, evaluate total cost if solved first
-        //    Leverages the fact that solved boxes/targets disappear into traversable space,
-        //    so removing a "blocking" box first can reduce other boxes' costs dramatically.
+        // 4. 1-step lookahead: for each box, evaluate total cost if solved first.
+        //    Two effects are simulated: (a) the box disappears, unblocking paths;
+        //    (b) player position moves to where the box was pushed, reducing
+        //    travel cost for nearby remaining boxes. Effect (b) is critical for
+        //    clustered layouts where adjacent boxes share the same region.
         int best_b = -1;
         int best_cost = CLASSIC_INF_COST;
         int best_t = -1;
@@ -7260,17 +7262,27 @@ bool SemanticSolver::classic_solve_greedy() {
         for (int b = 0; b < nb; ++b) {
             int t_assigned = assignment[b];
             if (t_assigned < 0 || t_assigned >= nt) continue;
-            int cost_now = cost[b * n + t_assigned];
+
+            int bi = box_indices[b];
+            int ti = tgt_indices[t_assigned];
+            point box_pos = boxes[bi].pos;
+            point tgt_pos = targets[ti].pos;
+
+            // Compute subtask now to get real cost AND post-push player position
+            SubtaskResult res = solve_subtask_by_pos(box_pos, tgt_pos);
+            if (!res.success) continue;
+            int cost_now = res.path.size;
             int total = cost_now;
 
             if (nb > 1) {
-                // Simulate: temporarily remove box b so it doesn't obstruct remaining boxes
-                int bi_rm = box_indices[b];
-                point pb_rm = boxes[bi_rm].pos;
-                bool saved_active = boxes[bi_rm].active;
-                boxes[bi_rm].active = false;
+                // Simulate: box b is pushed to its target, player ends at res.new_player_pos.
+                point saved_player = player;
+                player = res.new_player_pos;
 
-                // Build reduced cost matrix (nb-1) x (nt-1)
+                bool saved_active = boxes[bi].active;
+                boxes[bi].active = false;
+
+                // Build reduced cost matrix from the NEW player position
                 int n2 = (nb - 1) > (nt - 1) ? (nb - 1) : (nt - 1);
                 int cost2[MAX_BOXES * MAX_TARGETS];
                 for (int k = 0; k < n2 * n2; ++k) cost2[k] = CLASSIC_INF_COST;
@@ -7278,33 +7290,16 @@ bool SemanticSolver::classic_solve_greedy() {
                 for (int b2 = 0; b2 < nb; ++b2) {
                     if (b2 == b) continue;
                     int bi2 = (b2 < b) ? b2 : (b2 - 1);
-                    point pi = boxes[box_indices[b2]].pos;
 
                     for (int t2 = 0; t2 < nt; ++t2) {
                         if (t2 == t_assigned) continue;
                         int ti2 = (t2 < t_assigned) ? t2 : (t2 - 1);
-                        int orig = cost[b2 * n + t2];
-                        if (orig >= CLASSIC_INF_COST) {
-                            cost2[bi2 * n2 + ti2] = orig;
-                            continue;
-                        }
-
-                        // Quick skip: if box b is far from the Manhattan path of (b2 -> t2),
-                        // removing it won't change the cost. Use detour threshold of 3.
-                        point pt = targets[tgt_indices[t2]].pos;
-                        int manh_i_t = abs(pi.x - pt.x) + abs(pi.y - pt.y);
-                        int manh_i_b = abs(pi.x - pb_rm.x) + abs(pi.y - pb_rm.y);
-                        int manh_b_t = abs(pb_rm.x - pt.x) + abs(pb_rm.y - pt.y);
-                        int detour = manh_i_b + manh_b_t - manh_i_t;
-                        if (detour > 3) {
-                            cost2[bi2 * n2 + ti2] = orig; // box b too far to affect this path
-                        } else {
-                            cost2[bi2 * n2 + ti2] = classic_compute_real_cost(box_indices[b2], tgt_indices[t2]);
-                        }
+                        cost2[bi2 * n2 + ti2] = classic_compute_real_cost(box_indices[b2], tgt_indices[t2]);
                     }
                 }
 
-                boxes[bi_rm].active = saved_active; // restore
+                boxes[bi].active = saved_active;
+                player = saved_player;
 
                 // Hungarian on reduced matrix
                 int assignment2[MAX_BOXES];
