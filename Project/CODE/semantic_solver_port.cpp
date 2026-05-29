@@ -7041,20 +7041,13 @@ bool SemanticSolver::classic_solve_greedy() {
         for (int i = 0; i < n; ++i) assignment[i] = -1;
         classic_hungarian(cost, n, assignment);
         
-        // 4. Greedy candidate selection with deadlock safety check.
-        //    Sort assigned boxes by cost_now (path + travel penalty);
-        //    pick the cheapest one that does not block remaining boxes.
-        //    If all candidates would create a deadlock, fall back to the
-        //    legacy 1-step lookahead (section 4b below).
-        //
-        //    Rationale: the travel penalty naturally favours nearby boxes.
-        //    A light safety check (simple BFS reachability) is sufficient
-        //    to reject moves that isolate a box from all free targets.
-        //    Full Hungarian-on-reduced-matrix is unnecessary in the common
-        //    case and introduces systematic bias (see commit e3ee423).
+        // 4. Pure greedy: sort Hungarian-assigned boxes by cost_now
+        //    (path + travel penalty), pick the cheapest.  No deadlock
+        //    safety check required — boxes disappear on targets, and
+        //    each target is assigned only once, so an occupied target
+        //    never blocks another box's destination.
         struct {
-            int b, bi, ti, cost_now, total;
-            SubtaskResult res;
+            int b, bi, ti, cost_now;
         } cands[MAX_BOXES];
         int nc = 0;
 
@@ -7093,8 +7086,6 @@ bool SemanticSolver::classic_solve_greedy() {
             cands[pos].bi = bi;
             cands[pos].ti = ti;
             cands[pos].cost_now = cost_now;
-            cands[pos].total = cost_now;
-            cands[pos].res = res;
             nc++;
         }
 
@@ -7105,75 +7096,22 @@ bool SemanticSolver::classic_solve_greedy() {
         bool use_fallback = (nc == 0);
 
         if (nc > 0) {
-            // Try each candidate, cheapest first; accept the first one that
-            // passes the deadlock safety check.
-            bool picked = false;
-            for (int ci = 0; ci < nc; ++ci) {
-                int b   = cands[ci].b;
-                int bi  = cands[ci].bi;
-                int ti  = cands[ci].ti;
-
-                if (nc == 1) {
-                    picked = true;
-                    best_b    = b;
-                    best_cost = cands[ci].cost_now;
-                    best_t    = assignment[b];
-                    best_total = cands[ci].total;
-                    use_fallback = false;
-                    break;
-                }
-
-                // Safety check: simulate push, then verify every remaining
-                // active box can still reach at least one free target via
-                // simple BFS (not full subtask — we only need connectivity).
-                point  saved_player2 = player;
-                player = cands[ci].res.new_player_pos;
-
-                bool saved_active2 = boxes[bi].active;
-                boxes[bi].active = false;
-                classic_target_occupied[ti] = true;
-
-                bool safe = true;
-                for (int b2 = 0; b2 < nb && safe; ++b2) {
-                    if (b2 == b) continue;
-                    int bi2 = box_indices[b2];
-                    if (!boxes[bi2].active) continue;
-
-                    bool reachable = false;
-                    for (int t2 = 0; t2 < nt; ++t2) {
-                        if (classic_target_occupied[t2]) continue;
-                        if (classic_compute_raw_cost(bi2, t2) < CLASSIC_INF_COST) {
-                            reachable = true;
-                            break;
-                        }
-                    }
-                    if (!reachable) safe = false;
-                }
-
-                boxes[bi].active = saved_active2;
-                classic_target_occupied[ti] = false;
-                player = saved_player2;
-
-                if (safe) {
-                    picked = true;
-                    best_b    = b;
-                    best_cost = cands[ci].cost_now;
-                    best_t    = assignment[b];
-                    best_total = cands[ci].total;
-                    use_fallback = false;
-                    break;
-                }
-            }
-
-            if (!picked) {
-                solver_log("Classic: all %d candidates blocked, falling back to lookahead", nc);
-                use_fallback = true;
-            }
+            // Pick the cheapest candidate directly — no deadlock safety
+            // check needed.  When a box reaches its target it disappears
+            // (frees space); the occupied target is unique per Hungarian
+            // assignment so it never blocks another box's destination.
+            // The rare case where a target coincidentally blocks a corridor
+            // for a remaining box is caught by the next iteration's
+            // infeasibility check (best_b stays -1 → safety-net).
+            best_b     = cands[0].b;
+            best_cost  = cands[0].cost_now;
+            best_t     = assignment[cands[0].b];
+            best_total = cands[0].cost_now;
         }
 
-        // 4b. Legacy full 1-step lookahead — used only as fallback when the
-        //     greedy+check above rejects every candidate (deadlock in all
-        //     directions, very rare in practice).
+        // 4b. Legacy full 1-step lookahead — used only when nc == 0
+        //     (Hungarian assignment yielded no valid subtask from current
+        //     player position; extremely rare).
         if (use_fallback) {
             solver_log("Classic: entering fallback lookahead (nb=%d nt=%d)", nb, nt);
             for (int b = 0; b < nb; ++b) {
