@@ -156,8 +156,11 @@ void target_board_offset_init(float offset_deg);
 #define LATERAL_CORRECTION  (1.0f) // 横向校准系数（物理参数修正后重置）
 
 // --- 位姿观测器开关说明 ---
-// POSE_OBSERVER_ENABLED (1): 观测器基础设施（死推算 + 视觉引导 ABS 段间锚定）
-// VISUAL_TRACK_CORRECTION_ENABLED (0): CAR rewind-replay 修正注入（仅当 POSE_OBSERVER_ENABLED=1 时生效）
+// POSE_OBSERVER_ENABLED: 观测器基础设施（死推算 + pose_observer_reset ABS 段间锚定
+//   + motion_pose_get 位姿读取）。关停后停车精校准跳过、observer_pose 不从观测器同步。
+// VISUAL_TRACK_CORRECTION_ENABLED: CAR rewind-replay 修正注入 + 160 帧历史写入。
+//   仅当 POSE_OBSERVER_ENABLED=1 时生效。关停后观测器退化为「从 ABS 锚定点出发纯靠
+//   编码器往前推」的里程计，视觉引导模式不受影响。
 // 两个宏独立控制，运行时不可切换，改后重新编译。
 
 // Control Loop Timing
@@ -351,13 +354,13 @@ typedef struct {
 } MoveSegmentPreview;
 
 // 位姿观测器编译期开关（独立控制观测器基础设施）：
-// (1)=ON : 160帧历史 + 死推算 + 视觉引导模式 ABS 段间锚定
-// (0)=OFF: 观测器完全关闭，纯编码器直通（视觉引导模式的多段 ABS 锚定也会失效）
+// (1)=ON : 死推算 + pose_observer_reset ABS 锚定 + motion_pose_get 位姿读取
+// (0)=OFF: 观测器完全关闭，纯编码器直通（停车精校准、视觉引导 ABS 锚定等失效）
 #define POSE_OBSERVER_ENABLED (1)
 
 // 视觉跟踪 CAR 修正注入开关（依赖 POSE_OBSERVER_ENABLED=1）：
-// (1)=ON : move 循环中每 20ms 注入 OpenMV CAR rewind-replay 修正
-// (0)=OFF: 观测器基础设施正常运行，仅跳过 CAR 修正注入，可对比纯编码器表现
+// (1)=ON : move 循环中每 20ms 注入 OpenMV CAR rewind-replay 修正 + 160 帧历史写入
+// (0)=OFF: 仅跳过 CAR 修正和 160 帧历史，观测器退化为纯编码器里程计（当前状态）
 #define VISUAL_TRACK_CORRECTION_ENABLED (0)
 
 typedef enum {
