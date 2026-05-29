@@ -33,7 +33,6 @@ static int s_start_diag_last_map_g1_col = -1;
 
 static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter);
 extern void solve_now(void);
-extern void ekf_start_angle_integration(float angle_rad);
 
 static int start_diag_extract_map_player_g1(const char *map_payload, int *row_g1, int *col_g1)
 {
@@ -2226,7 +2225,6 @@ static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter)
            current_angle_start_flag = 0;
            SysAnglePID_flag = 0;
            rt_thread_delay(100);
-           ekf_start_angle_integration(current_angle * 0.0174532925f); // DEGREE_TO_RAD
            current_angle_start_flag = 1;
            SysAnglePID_flag = 1;
            start_diag_dump_context("handoff_complete_before_solve_now",

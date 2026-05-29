@@ -1212,7 +1212,6 @@ static int semantic_start_cached_map_from_key4(int stepwise_debug, const char* s
     current_angle_start_flag = 0;
     SysAnglePID_flag = 0;
     rt_thread_delay(100);
-    ekf_start_angle_integration(current_angle * 0.0174532925f); // DEGREE_TO_RAD
     current_angle_start_flag = 1;
     SysAnglePID_flag = 1;
 

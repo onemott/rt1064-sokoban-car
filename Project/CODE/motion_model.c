@@ -8,7 +8,6 @@ float costmap_inflation_radius = 12.0f; // Inflation radius (cm), half of diagon
 volatile int pp_debug_abort_flag = 0; // Set by pp_stop to request abort of running pp_test thread
 #endif /* PP_ENABLED */
 
-EKF_t global_ekf;
 CurrentPosition current_position = {0};
 // 底层位置积分开关：1=持续累积编码器/里程计位移，0=临时暂停积分。
 uint8_t position_integration_enabled = 1;
@@ -3724,11 +3723,6 @@ void set_current_position_from_grid(int row, int col) {
         rt_hw_interrupt_enable(level);
     }
 
-    // 关键修复：同步网格坐标到 EKF 状态机 (cm -> m)
-    // 使用当前角度作为 EKF 初始航向
-    // 使用异步初始化，避免在中断线程中直接修改导致 EKF 线程矩阵运算异常
-    ekf_init_async(&global_ekf, current_position.x / 100.0f, current_position.y / 100.0f, current_angle * DEGREE_TO_RAD);
-
     // 方案B：pos_reset 语义是"我确认从这个网格出发"，此时理应让陀螺仪角度积分开始工作，
     // 否则 Angle PID 误差恒为 0，车身不会自稳。只置 1，不清 0，避免干扰运行时的其他关闭流程。
     // 同时打开 SysAnglePID_flag，保证两个开关同时生效才能真正自稳。
@@ -3739,7 +3733,7 @@ void set_current_position_from_grid(int row, int col) {
         rt_hw_interrupt_enable(level);
     }
 
-    rt_kprintf("Position and EKF synced to Grid(%d, %d), Angle: %d\n", row, col, (int)current_angle);
+    rt_kprintf("Position synced to Grid(%d, %d), Angle: %d\n", row, col, (int)current_angle);
 }
 
 void set_current_position_from_abs_grid(float row_1based, float col_1based) {
@@ -3764,7 +3758,6 @@ void set_current_position_from_abs_grid(float row_1based, float col_1based) {
         rt_hw_interrupt_enable(level);
     }
 
-    ekf_init_async(&global_ekf, current_position.x / 100.0f, current_position.y / 100.0f, current_angle * DEGREE_TO_RAD);
 
     {
         rt_base_t level = rt_hw_interrupt_disable();

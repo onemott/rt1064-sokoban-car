@@ -4,7 +4,6 @@
 #include "WIFI_SPI.h"
 #include <rtthread.h>
 #include "motion_model.h"
-#include "ekf_positioning.h"
 
 //==============================================================================
 // 全局累积数据（供 main.c / display_demo.c 只读访问）
@@ -466,11 +465,6 @@ static void paw3395_thread_entry(void *parameter) {
             paw_x_mm += (float)data.delta_x * PAW3395_MM_PER_COUNTX;
             paw_y_mm += (float)data.delta_y * PAW3395_MM_PER_COUNTY;
 
-            if (position_integration_enabled) {
-                float v_paw_x = (float)data.delta_x * PAW3395_MM_PER_COUNTX / dt_paw * 0.001f ;
-                float v_paw_y = (float)data.delta_y * PAW3395_MM_PER_COUNTY / dt_paw * 0.001f ;
-                ekf_update_optical_flow(&global_ekf, v_paw_x, v_paw_y, 0.15f);
-            }
         }
 
         rt_thread_mdelay(20);

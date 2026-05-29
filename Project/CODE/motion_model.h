@@ -3,7 +3,6 @@
 #include "common.h"
 #include "PID.h"
 #include "matrix_math.h"
-#include "ekf_positioning.h"
 #include "simple_kf.h"
 #ifdef __cplusplus
 extern "C" {
@@ -385,7 +384,6 @@ typedef struct {
     float y;
 } PathPoint;
 
-extern EKF_t global_ekf;
 extern CurrentPosition current_position;
 extern float current_angle;
 extern float current_angle_xunji;
