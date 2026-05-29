@@ -7041,15 +7041,23 @@ bool SemanticSolver::classic_solve_greedy() {
         for (int i = 0; i < n; ++i) assignment[i] = -1;
         classic_hungarian(cost, n, assignment);
         
-        // 4. 1-step lookahead: for each box, evaluate total cost if solved first.
-        //    Two effects are simulated: (a) the box disappears, unblocking paths;
-        //    (b) player position moves to where the box was pushed, reducing
-        //    travel cost for nearby remaining boxes. Effect (b) is critical for
-        //    clustered layouts where adjacent boxes share the same region.
-        int best_b = -1;
-        int best_cost = CLASSIC_INF_COST;
-        int best_t = -1;
-        int best_total = CLASSIC_INF_COST;
+        // 4. Greedy candidate selection with deadlock safety check.
+        //    Sort assigned boxes by cost_now (path + travel penalty);
+        //    pick the cheapest one that does not block remaining boxes.
+        //    If all candidates would create a deadlock, fall back to the
+        //    legacy 1-step lookahead (section 4b below).
+        //
+        //    Rationale: the travel penalty naturally favours nearby boxes.
+        //    A light safety check (simple BFS reachability) is sufficient
+        //    to reject moves that isolate a box from all free targets.
+        //    Full Hungarian-on-reduced-matrix is unnecessary in the common
+        //    case and introduces systematic bias (see commit e3ee423).
+        struct {
+            int b, bi, ti, cost_now, total;
+            SubtaskResult res;
+        } cands[MAX_BOXES];
+        int nc = 0;
+
         for (int b = 0; b < nb; ++b) {
             int t_assigned = assignment[b];
             if (t_assigned < 0 || t_assigned >= nt) continue;
@@ -7059,9 +7067,9 @@ bool SemanticSolver::classic_solve_greedy() {
             point box_pos = boxes[bi].pos;
             point tgt_pos = targets[ti].pos;
 
-            // Compute subtask now to get real cost AND post-push player position
             SubtaskResult res = solve_subtask_by_pos(box_pos, tgt_pos);
             if (!res.success) continue;
+
             int cost_now = res.path.size;
             if (CLASSIC_TRAVEL_PENALTY_FACTOR > 0) {
                 int initial_walk = 0;
@@ -7074,56 +7082,171 @@ bool SemanticSolver::classic_solve_greedy() {
                 }
                 cost_now += initial_walk * CLASSIC_TRAVEL_PENALTY_FACTOR;
             }
-            int total = cost_now;
 
-            if (nb > 1) {
-                // Simulate: box b is pushed to its target, player ends at res.new_player_pos.
-                point saved_player = player;
-                player = res.new_player_pos;
+            // Insert sorted by cost_now (ascending)
+            int pos = nc;
+            while (pos > 0 && cands[pos - 1].cost_now > cost_now) {
+                cands[pos] = cands[pos - 1];
+                pos--;
+            }
+            cands[pos].b = b;
+            cands[pos].bi = bi;
+            cands[pos].ti = ti;
+            cands[pos].cost_now = cost_now;
+            cands[pos].total = cost_now;
+            cands[pos].res = res;
+            nc++;
+        }
 
-                bool saved_active = boxes[bi].active;
+        int best_b = -1;
+        int best_cost = CLASSIC_INF_COST;
+        int best_t = -1;
+        int best_total = CLASSIC_INF_COST;
+        bool use_fallback = (nc == 0);
+
+        if (nc > 0) {
+            // Try each candidate, cheapest first; accept the first one that
+            // passes the deadlock safety check.
+            bool picked = false;
+            for (int ci = 0; ci < nc; ++ci) {
+                int b   = cands[ci].b;
+                int bi  = cands[ci].bi;
+                int ti  = cands[ci].ti;
+
+                if (nc == 1) {
+                    picked = true;
+                    best_b    = b;
+                    best_cost = cands[ci].cost_now;
+                    best_t    = assignment[b];
+                    best_total = cands[ci].total;
+                    use_fallback = false;
+                    break;
+                }
+
+                // Safety check: simulate push, then verify every remaining
+                // active box can still reach at least one free target via
+                // simple BFS (not full subtask — we only need connectivity).
+                point  saved_player2 = player;
+                player = cands[ci].res.new_player_pos;
+
+                bool saved_active2 = boxes[bi].active;
                 boxes[bi].active = false;
+                classic_target_occupied[ti] = true;
 
-                // Build reduced cost matrix from the NEW player position
-                int n2 = (nb - 1) > (nt - 1) ? (nb - 1) : (nt - 1);
-                int cost2[MAX_BOXES * MAX_TARGETS];
-                for (int k = 0; k < n2 * n2; ++k) cost2[k] = CLASSIC_INF_COST;
-
-                for (int b2 = 0; b2 < nb; ++b2) {
+                bool safe = true;
+                for (int b2 = 0; b2 < nb && safe; ++b2) {
                     if (b2 == b) continue;
-                    int bi2 = (b2 < b) ? b2 : (b2 - 1);
+                    int bi2 = box_indices[b2];
+                    if (!boxes[bi2].active) continue;
 
+                    bool reachable = false;
                     for (int t2 = 0; t2 < nt; ++t2) {
-                        if (t2 == t_assigned) continue;
-                        int ti2 = (t2 < t_assigned) ? t2 : (t2 - 1);
-                        cost2[bi2 * n2 + ti2] = classic_compute_raw_cost(box_indices[b2], tgt_indices[t2]);
+                        if (classic_target_occupied[t2]) continue;
+                        if (classic_compute_raw_cost(bi2, t2) < CLASSIC_INF_COST) {
+                            reachable = true;
+                            break;
+                        }
                     }
+                    if (!reachable) safe = false;
                 }
 
-                boxes[bi].active = saved_active;
-                player = saved_player;
+                boxes[bi].active = saved_active2;
+                classic_target_occupied[ti] = false;
+                player = saved_player2;
 
-                // Hungarian on reduced matrix
-                int assignment2[MAX_BOXES];
-                for (int k = 0; k < n2; ++k) assignment2[k] = -1;
-                classic_hungarian(cost2, n2, assignment2);
-
-                int remaining = 0;
-                for (int b2 = 0; b2 < (nb - 1); ++b2) {
-                    int t2 = assignment2[b2];
-                    if (t2 >= 0 && t2 < (nt - 1)) {
-                        int c2 = cost2[b2 * n2 + t2];
-                        if (c2 < CLASSIC_INF_COST) remaining += c2;
-                    }
+                if (safe) {
+                    picked = true;
+                    best_b    = b;
+                    best_cost = cands[ci].cost_now;
+                    best_t    = assignment[b];
+                    best_total = cands[ci].total;
+                    use_fallback = false;
+                    break;
                 }
-                total = cost_now + remaining;
             }
 
-            if (total < best_total) {
-                best_total = total;
-                best_cost = cost_now;
-                best_b = b;
-                best_t = t_assigned;
+            if (!picked) {
+                solver_log("Classic: all %d candidates blocked, falling back to lookahead", nc);
+                use_fallback = true;
+            }
+        }
+
+        // 4b. Legacy full 1-step lookahead — used only as fallback when the
+        //     greedy+check above rejects every candidate (deadlock in all
+        //     directions, very rare in practice).
+        if (use_fallback) {
+            solver_log("Classic: entering fallback lookahead (nb=%d nt=%d)", nb, nt);
+            for (int b = 0; b < nb; ++b) {
+                int t_assigned = assignment[b];
+                if (t_assigned < 0 || t_assigned >= nt) continue;
+
+                int bi = box_indices[b];
+                int ti = tgt_indices[t_assigned];
+                point box_pos = boxes[bi].pos;
+                point tgt_pos = targets[ti].pos;
+
+                SubtaskResult res = solve_subtask_by_pos(box_pos, tgt_pos);
+                if (!res.success) continue;
+                int cost_now = res.path.size;
+                if (CLASSIC_TRAVEL_PENALTY_FACTOR > 0) {
+                    int initial_walk = 0;
+                    for (int i = 0; i < res.path.size; i++) {
+                        if (res.path.data[i].type == ActionType::MOVE) {
+                            initial_walk++;
+                        } else {
+                            break;
+                        }
+                    }
+                    cost_now += initial_walk * CLASSIC_TRAVEL_PENALTY_FACTOR;
+                }
+                int total = cost_now;
+
+                if (nb > 1) {
+                    point saved_player = player;
+                    player = res.new_player_pos;
+
+                    bool saved_active = boxes[bi].active;
+                    boxes[bi].active = false;
+
+                    int n2 = (nb - 1) > (nt - 1) ? (nb - 1) : (nt - 1);
+                    int cost2[MAX_BOXES * MAX_TARGETS];
+                    for (int k = 0; k < n2 * n2; ++k) cost2[k] = CLASSIC_INF_COST;
+
+                    for (int b2 = 0; b2 < nb; ++b2) {
+                        if (b2 == b) continue;
+                        int bi2 = (b2 < b) ? b2 : (b2 - 1);
+
+                        for (int t2 = 0; t2 < nt; ++t2) {
+                            if (t2 == t_assigned) continue;
+                            int ti2 = (t2 < t_assigned) ? t2 : (t2 - 1);
+                            cost2[bi2 * n2 + ti2] = classic_compute_raw_cost(box_indices[b2], tgt_indices[t2]);
+                        }
+                    }
+
+                    boxes[bi].active = saved_active;
+                    player = saved_player;
+
+                    int assignment2[MAX_BOXES];
+                    for (int k = 0; k < n2; ++k) assignment2[k] = -1;
+                    classic_hungarian(cost2, n2, assignment2);
+
+                    int remaining = 0;
+                    for (int b2 = 0; b2 < (nb - 1); ++b2) {
+                        int t2 = assignment2[b2];
+                        if (t2 >= 0 && t2 < (nt - 1)) {
+                            int c2 = cost2[b2 * n2 + t2];
+                            if (c2 < CLASSIC_INF_COST) remaining += c2;
+                        }
+                    }
+                    total = cost_now + remaining;
+                }
+
+                if (total < best_total) {
+                    best_total = total;
+                    best_cost = cost_now;
+                    best_b = b;
+                    best_t = t_assigned;
+                }
             }
         }
         
