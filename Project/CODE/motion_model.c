@@ -56,7 +56,7 @@ uint16 current_angle_start_flag = 0;
 // Angle PID Variables
 float SysAnglePID_out = 0;
 float SysAnglePID_kp = 0.105;//0.105f;//0.125f
-float SysAnglePID_ki = 0.0f;
+float SysAnglePID_ki = 0.02f;
 float SysAnglePID_kd = 0.06;//0.06f;
 float SysAPID_MaxI = 5.0f;
 float SysAPID_MaxO = 15.0f ;//15.0f;
@@ -90,10 +90,10 @@ float last_body_vx = 0.0f, last_body_vy = 0.0f, last_body_omega = 0.0f;
  */
 const MotionProfileConfig g_profile_normal_move = {
     1.0f,   // v_max
-    12.0f,   // a_acc
-    0.9f,   // a_dec
+    14.0f,   // a_acc
+    3.0f,   // a_dec
     0.08f,  // arrive_speed
-    8.0f    // min_profile_distance(cm)
+    4.0f    // min_profile_distance(cm)
 };
 const MotionProfileConfig g_profile_long_push = {
 //    0.4f,   // v_max
@@ -103,9 +103,9 @@ const MotionProfileConfig g_profile_long_push = {
 //    6.0f    // min_profile_distance(cm)
     1.0f,   // v_max
     6.0f,   // a_acc
-    0.9f,   // a_dec
+    2.0f,   // a_dec
     0.05f,  // arrive_speed
-    6.0f    // min_profile_distance(cm)
+    4.0f    // min_profile_distance(cm)
 };
 extern int openmv_frame_dt_ms;
 extern volatile uint32_t openmv_car_update_tick_ms;
@@ -2112,7 +2112,7 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
     }
 
     // 简化卡尔曼滤波器预测步（5ms 周期，仅 x/y，角度由陀螺仪独立给定）
-    if (simple_kf_is_initialized(&g_simple_kf)) {
+    if (simple_kf_is_initialized(&g_simple_kf) && position_integration_enabled) {
         float dt_s = (dt > 0.0f) ? dt : CONTROL_LOOP_DT;
         float vx = v_fwd * 100.0f;
         float vy = v_left * 100.0f;
@@ -2266,8 +2266,8 @@ void update_motion_ramp(void)
     
     // Braking Boost
     if (target_vx == 0 && target_vy == 0 && target_omega == 0) {
-        acc_lin *= 4.0f;
-        acc_ang *= 4.0f;
+        acc_lin *= 2.5f;
+        acc_ang *= 2.5f;
     }
     
     last_body_vx = apply_ramp(target_vx, last_body_vx, acc_lin, CONTROL_LOOP_DT);
@@ -3752,6 +3752,22 @@ void simple_kf_update_from_follower(void)
     // 编码器增量（车体坐标系，自上次调用以来的位移）
     int32_t delta5 = encoder_data5_position - s_follower5_last;
     int32_t delta6 = encoder_data6_position - s_follower6_last;
+
+    // 轮速累加位移（同一时间段内，全局坐标）
+    float wheel_dx = s_wheel_disp_x_cm;
+    float wheel_dy = s_wheel_disp_y_cm;
+
+    // 始终重置累加器和编码器基线，避免恢复积分后出现累积大跳变
+    s_wheel_disp_x_cm = 0.0f;
+    s_wheel_disp_y_cm = 0.0f;
+    s_follower5_last = encoder_data5_position;
+    s_follower6_last = encoder_data6_position;
+
+    // 旋转期间暂停 KF 量测更新，避免协方差 P 被反复缩减
+    if (!position_integration_enabled) {
+        return;
+    }
+
     float enc_fwd = follower_pulse_to_cm(delta5);
     float enc_left = follower_pulse_to_cm(delta6);
 
@@ -3762,18 +3778,8 @@ void simple_kf_update_from_follower(void)
     float enc_dx = enc_fwd * sin_t + enc_left * cos_t;
     float enc_dy = enc_fwd * cos_t - enc_left * sin_t;
 
-    // 轮速累加位移（同一时间段内，全局坐标）
-    float wheel_dx = s_wheel_disp_x_cm;
-    float wheel_dy = s_wheel_disp_y_cm;
-
     // KF 量测更新：编码器位移 vs 轮速位移，H=I
     simple_kf_update_displacement(&g_simple_kf, enc_dx, enc_dy, wheel_dx, wheel_dy);
-
-    // 重置累加器和编码器基线
-    s_wheel_disp_x_cm = 0.0f;
-    s_wheel_disp_y_cm = 0.0f;
-    s_follower5_last = encoder_data5_position;
-    s_follower6_last = encoder_data6_position;
 }
 
 const SimpleKF_t* simple_kf_get_pose(void)
