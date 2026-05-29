@@ -7041,6 +7041,12 @@ bool SemanticSolver::classic_solve_greedy() {
         for (int i = 0; i < n; ++i) assignment[i] = -1;
         classic_hungarian(cost, n, assignment);
         
+        int best_b = -1;
+        int best_cost = CLASSIC_INF_COST;
+        int best_t = -1;
+        int best_total = CLASSIC_INF_COST;
+
+#ifndef CLASSIC_USE_FULL_LOOKAHEAD
         // 4. Pure greedy: sort Hungarian-assigned boxes by cost_now
         //    (path + travel penalty), pick the cheapest.  No deadlock
         //    safety check required — boxes disappear on targets, and
@@ -7089,10 +7095,6 @@ bool SemanticSolver::classic_solve_greedy() {
             nc++;
         }
 
-        int best_b = -1;
-        int best_cost = CLASSIC_INF_COST;
-        int best_t = -1;
-        int best_total = CLASSIC_INF_COST;
         bool use_fallback = (nc == 0);
 
         if (nc > 0) {
@@ -7108,10 +7110,16 @@ bool SemanticSolver::classic_solve_greedy() {
             best_t     = assignment[cands[0].b];
             best_total = cands[0].cost_now;
         }
+#else
+        // 4. Full 1-step lookahead (CLASSIC_USE_FULL_LOOKAHEAD enabled).
+        //    Skip the greedy fast path; use the complete lookahead with
+        //    raw-cost reduced matrix for every iteration.
+        bool use_fallback = true;
+#endif
 
-        // 4b. Legacy full 1-step lookahead — used only when nc == 0
-        //     (Hungarian assignment yielded no valid subtask from current
-        //     player position; extremely rare).
+        // 4b. Legacy full 1-step lookahead — used as fallback when
+        //     nc == 0 (greedy mode), or as primary path when the
+        //     CLASSIC_USE_FULL_LOOKAHEAD macro is defined.
         if (use_fallback) {
             solver_log("Classic: entering fallback lookahead (nb=%d nt=%d)", nb, nt);
             for (int b = 0; b < nb; ++b) {
