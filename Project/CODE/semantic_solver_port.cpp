@@ -6724,6 +6724,21 @@ int SemanticSolver::classic_compute_real_cost(int box_idx, int target_idx) {
     return cost;
 }
 
+int SemanticSolver::classic_compute_raw_cost(int box_idx, int target_idx) {
+    if (!boxes[box_idx].active) return CLASSIC_INF_COST;
+
+    point box_pos = boxes[box_idx].pos;
+    point tgt_pos = targets[target_idx].pos;
+
+    if (box_pos == tgt_pos) return 0;
+
+    SubtaskResult res = solve_subtask_by_pos(box_pos, tgt_pos);
+
+    if (!res.success) return CLASSIC_INF_COST;
+
+    return res.path.size;
+}
+
 void SemanticSolver::classic_build_cost_matrix(int* cost, int* box_indices, int nb, int* target_indices, int nt) {
     // cost is nb x nt matrix, row-major: cost[b * nt + t]
     for (int b = 0; b < nb; ++b) {
@@ -7081,7 +7096,7 @@ bool SemanticSolver::classic_solve_greedy() {
                     for (int t2 = 0; t2 < nt; ++t2) {
                         if (t2 == t_assigned) continue;
                         int ti2 = (t2 < t_assigned) ? t2 : (t2 - 1);
-                        cost2[bi2 * n2 + ti2] = classic_compute_real_cost(box_indices[b2], tgt_indices[t2]);
+                        cost2[bi2 * n2 + ti2] = classic_compute_raw_cost(box_indices[b2], tgt_indices[t2]);
                     }
                 }
 
