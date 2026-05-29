@@ -180,7 +180,7 @@ public:
                  solver_free(data);
                  data = NULL;
             }
-            
+
             size = other.size;
             capacity = other.capacity;
             if (capacity > 0) {
@@ -219,18 +219,18 @@ public:
                 capacity = new_capacity;
             } else {
                 // Allocation failed, handling?
-                return; 
+                return;
             }
         }
         if (data) data[size++] = val;
     }
 
-    void clear() { 
+    void clear() {
         for(int i=0; i<size; ++i) data[i].~T();
-        size = 0; 
+        size = 0;
     }
     bool empty() const { return size == 0; }
-    
+
     T& operator[](int index) { return data[index]; }
     const T& operator[](int index) const { return data[index]; }
 };
@@ -245,7 +245,7 @@ public:
     SimpleQueue() : front_idx(0) {}
 
     void push(const T& val) { container.push_back(val); }
-    
+
     void pop() {
         if (front_idx < container.size) front_idx++;
         // Optional: periodic cleanup/memmove if needed, but for BFS usually fine if memory allows
@@ -271,9 +271,9 @@ enum class ActionType {
 
 struct Action {
     ActionType type;
-    point pos; 
-    char box_char; 
-    point player_to; 
+    point pos;
+    char box_char;
+    point player_to;
 };
 
 // Fixed size limits for static maps to avoid complex map implementation
@@ -343,20 +343,20 @@ class SemanticSolver {
 public:
     int rows, cols;
     // Map data: fixed size 2D array pointer (allocated in parse_map)
-    char** grid; 
-    
+    char** grid;
+
     // Simple Arrays for objects
     BoxEntry boxes[MAX_BOXES];
     int box_count;
-    
+
     TargetEntry targets[MAX_TARGETS];
     int target_count;
-    
+
     point bombs[MAX_BOXES]; // Treat bombs like boxes for storage
     int bomb_count;
-    
+
     point player;
-    
+
     // Mapping: Box Char -> Target Char
     struct { char box; char target; } mapping[MAX_BOXES];
     int mapping_count;
@@ -364,7 +364,7 @@ public:
     // Identification State
     volatile bool waiting_for_id;
     volatile char incoming_id;
-    
+
     // Game Mode: 0 = Classic (No ID), 1 = Semantic (With ID)
     int game_mode;
 
@@ -373,7 +373,7 @@ public:
 
     SemanticSolver(const char* map_str);
     ~SemanticSolver();
-    
+
     void parse_map(const char* map_str);
     void infer_mapping();
     void print_grid() const;
@@ -393,27 +393,27 @@ private:
     bool is_bomb(point p) const;
     point get_box_pos(char id) const;
     void set_box_pos(char id, point p);
-    
+
     // Search
     SimpleVector<point> get_neighbors(point p);
     SimpleVector<point> bfs_path(point start, point end, const SimpleVector<point>& obstacles);
     SimpleVector<point> reduce_path_turns(const SimpleVector<point>& path, const SimpleVector<point>& obstacles);
     bool validate_L_path(point from, point to, bool row_first, const SimpleVector<point>& obstacles);
     int heuristic(point a, point b);
-    
+
     SimpleVector<point> astar_path_through_walls(point start, point end);
-    
+
     // Task System
     enum class TaskType { TASK_BOX, TASK_BOMB };
     struct Task {
         TaskType type;
-        char id;       
-        point target;  
-        int priority;  
+        char id;
+        point target;
+        int priority;
         int cost;
         int benefit;
     };
-    
+
     SimpleVector<Task> evaluate_tasks(const SimpleVector<char>& pending_tasks);
     int calculate_bomb_benefit(point wall_pos, point box_pos, point box_target);
     SimpleVector<point>* path_capture;
@@ -434,10 +434,10 @@ private:
         SimpleVector<Action> path;
         point new_player_pos;
     };
-    
+
     SubtaskResult solve_subtask(char box_char, point target_pos_override = point(-1, -1));
     SubtaskResult solve_subtask_by_pos(point start_pos, point target_pos);
-    
+
     struct BufferResult {
         bool success;
         char box_char;
@@ -488,10 +488,10 @@ private:
               synthetic_target_real_id(0),
               path(0) {}
     };
-    
+
     bool execute_bomb_task(point target_wall);
     bool execute_plan_step_by_step(const SimpleVector<Action>& plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
-    
+
     // Helpers
     bool is_occupied(point p) const;
     bool is_dead_end(point p);
@@ -517,7 +517,7 @@ private:
     bool plan_next_semantic_observation(ObservationPlan* plan);
     char get_dry_run_observed_id(const ObservationPlan& plan) const;
     bool execute_observation_turn(point target_pos, const char* pause_reason);
-    
+
     // Pure Pursuit & Smoothing
     struct PathOffset {
         int waypoint_index;
@@ -530,11 +530,11 @@ private:
                                                    int offset_count = 0);
     bool execute_pure_pursuit_plan(const SimpleVector<Action>& raw_plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
 #endif /* PP_ENABLED */
-    
+
     // Mobility Analysis
     void compute_reachable(point start, bool visited[32][32]);
     int count_pushable_moves_for_box(char box_id);
-    
+
     // Logging System
     static const int LOG_HISTORY = 20;
     static const int LOG_WIDTH = 128;
@@ -557,11 +557,11 @@ private:
     void reset_pose_sync_state();
     bool handle_pose_sync_after_motion(point& player_pos, point expected_pos, const char* stage_tag,
                                           float sync_offset_x = 0.0f, float sync_offset_y = 0.0f);
-    
+
     // Dead Loop Prevention
     char last_buffer_id = 0;
     point last_buffer_from = point(-1, -1);
-    
+
     // =========================================================================
     // Classic Solver (game_mode == 0) — Independent solve path
     // =========================================================================
@@ -576,46 +576,24 @@ private:
 
     // Target occupation tracking for Classic mode
     bool classic_target_occupied[MAX_TARGETS];
-    
+
     // Classic Phase 2 entry point (梯度3 dispatcher)
     void classic_solve_phase2();
-    
+
     // 梯度1: Greedy assignment with replanning
     bool classic_solve_greedy();
-    
-    // 梯度2: Joint IDA* for N<=3 boxes
-    // [DEAD CODE 2026-05] classic_solve_phase2() 已统一走 greedy，IDA* 入口不再被调用。
-    // 保留函数声明在 #if 0 围栏内，以便未来需要重启梯度分派时整体恢复。
-#if 0  /* Classic IDA* — fenced dead code (kept for potential rollback) */
-    bool classic_joint_ida_star();
-#endif
-    
+
     // Cost computation
     int classic_compute_real_cost(int box_idx, int target_idx);
     void classic_build_cost_matrix(int* cost, int* box_indices, int nb, int* target_indices, int nt);
-    
+
     // Hungarian algorithm (min-cost assignment, O(n^3))
     void classic_hungarian(const int* cost, int n, int* assignment);
-    
+
     // Check if pos is an unoccupied target; returns target index or -1
     int classic_find_free_target_at(point pos) const;
-    
-    // Deadlock detection for Classic mode
-    bool classic_is_simple_deadlock(point box_pos) const;
-
-    // IDA* recursive depth-first search helper
-    // Returns: -1 = solution found, 0 = exhausted, >0 = next threshold
-    // [DEAD CODE 2026-05] 与上面 classic_joint_ida_star 一起围起来；ClassicIDAState
-    // 的完整定义同步在 .cpp 的 #if 0 内。
-#if 0  /* Classic IDA* — fenced dead code (kept for potential rollback) */
-    struct ClassicIDAState;
-    int classic_ida_dfs(ClassicIDAState& state, int g, int threshold,
-                        SimpleVector<Action>& path, int max_depth, int* iterations);
-#endif
-    
-    // BFS reachability check (no path needed, just true/false)
-    bool classic_bfs_reachable(point start, point end, const point* obstacles, int n_obs) const;
 
     // Status Reporting
     char last_action_status[64];
 };
+
