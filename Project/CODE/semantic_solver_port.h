@@ -76,6 +76,27 @@
 // Type D: 推箱送达目的地 — 反向压入 5cm，中心距 <=15cm 确保箱子完全推入目标
 #define PUSH_DELIVER_COLLISION_MARGIN_GRID         (-0.25f)
 
+// ============================================================================
+// Classic Solver Configuration
+// ============================================================================
+
+// Infinity sentinel for cost matrices.  Must be larger than any feasible path.
+#define CLASSIC_INF_COST            999999
+
+// Travel penalty: multiplier on initial walk steps (player→push position)
+// before the first push in a subtask.  Compensates for the Hungarian's
+// static-position bias by making distant boxes costlier, naturally
+// favouring nearby pushes and reducing cross-map backtracking.
+//   0 = off (original behaviour)
+//   1 = double-count initial walks (recommended)
+#define CLASSIC_TRAVEL_PENALTY_FACTOR  1
+
+// Algorithm selection — uncomment to revert to the legacy 1-step lookahead
+// (with raw-cost reduced matrix) instead of the default pure-greedy
+// selection.  The lookahead may find better push orders on complex maps
+// (n >= 3) at the cost of O(n^2 * A*) per iteration.
+// #define CLASSIC_USE_FULL_LOOKAHEAD
+
 // 游戏模式常量（与 SemanticSolver::game_mode 一致）
 #define GAME_MODE_CLASSIC  0  // Classic：无 ID，推箱子+炸弹
 #define GAME_MODE_SEMANTIC 1  // Semantic：有 ID，纯观察配对推箱子
@@ -564,22 +585,8 @@ private:
 
     // =========================================================================
     // Classic Solver (game_mode == 0) — Independent solve path
+    //   Configuration constants (CLASSIC_*) are at the top of this header.
     // =========================================================================
-    static const int CLASSIC_INF_COST = 999999;
-
-    // Travel penalty: multiplier on initial walk steps (player→push position)
-    // before the first push in a subtask.  Compensates for the Hungarian's
-    // static-position bias by making distant boxes costlier, naturally
-    // favouring nearby pushes and reducing cross-map backtracking.
-    // 0 = off (original behaviour), 1 = double-count initial walks (recommended).
-    static const int CLASSIC_TRAVEL_PENALTY_FACTOR = 1;
-
-    // Define CLASSIC_USE_FULL_LOOKAHEAD to revert to the legacy 1-step
-    // lookahead (with raw-cost reduced matrix) instead of the default
-    // pure-greedy selection.  The lookahead may find better push orders
-    // on complex maps (n >= 3) at the cost of O(n^2 * A*) per iteration.
-    // Leave undefined for the lighter, bias-free greedy default.
-    // #define CLASSIC_USE_FULL_LOOKAHEAD
 
     // Target occupation tracking for Classic mode
     bool classic_target_occupied[MAX_TARGETS];
