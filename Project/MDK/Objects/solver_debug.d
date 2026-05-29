@@ -25,5 +25,4 @@
   ..\..\Libraries\rttherad_libraries\include\rtservice.h \
   ..\..\Libraries\rttherad_libraries\include\rtm.h \
   ..\..\Libraries\rttherad_libraries\components\finsh\finsh_api.h \
-  ..\CODE\PID.h ..\CODE\matrix_math.h ..\CODE\ekf_positioning.h \
-  ..\CODE\simple_kf.h ..\CODE\maps.h
+  ..\CODE\PID.h ..\CODE\matrix_math.h ..\CODE\simple_kf.h ..\CODE\maps.h

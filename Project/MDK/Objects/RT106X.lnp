@@ -190,7 +190,6 @@
 ".\objects\zf_device_ips200pro.o"
 ".\objects\zf_driver_soft_spi.o"
 ".\objects\paw3395.o"
-".\objects\ekf_positioning.o"
 ".\objects\matrix_math.o"
 ".\objects\i_loop_ctrl.o"
 ".\objects\simple_kf.o"

@@ -1,56 +1,162 @@
-script ready!
-##################################################
-#  Dual-Model Inference System Started
-#  Commands: SWITCH:OBJECT | SWITCH:DIGIT | REQ:ID | ACK:ID
-#  Result Cache: OFF
-[配置] Fail Frame Save: OFF
-##################################################
-[Init] Preloading object model A...
-========================================
-[Loading] 物体识别(Object) -> /sd/loong_cnn_model_simple_int8_io_uint8.tflite
-[Switch] Framesize changed to:_space_10
-[Switch] Windowing changed to:_space_(224, 224)
-[OK] Model loaded: 物体识别(Object)
-      Labels: 11, Thresh: 0.90
-========================================
-[Init] Model A ready.
-[OBJ|F00003] big_head_son (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00006] big_head_son (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00009] big_head_son (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00012] big_head_son (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00015] big_head_son (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00018] big_head_son (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00021] nezha (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00024] nezha (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00027] nezha (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00030] nezha (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00033] gg_bond (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00036] grey_wolf (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00039] mickey_mouse (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00042] mickey_mouse (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00045] mickey_mouse (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00048] pleasant_sheep (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00051] pleasant_sheep (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00054] gg_bond (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00057] big_head_son (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00060] spongebob (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00063] pleasant_sheep (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00066] pikachu (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00069] pikachu (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00072] nezha (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00075] donald_duck (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00078] donald_duck (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00081] mickey_mouse (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00084] pikachu (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00087] mickey_mouse (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00090] mickey_mouse (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00093] mickey_mouse (99.6%)  FPS=1.2 Cached=False
-[OBJ|F00096] Unknown (82.4%)  FPS=1.2 Cached=False
-[CRC] Fail on 'JECT' rx=94 calc=8E
-[OBJ|F00099] Unknown (86.3%)  FPS=1.2 Cached=False
-[CMD] Switch to Digit model
-[Switch] Old model unloaded, GC done.
-========================================
-[Loading] 数字识别(Digit) -> /sd/digit_cnn_model_simple_int8_io_uint8.tflite
-[Switch] Framesize changed to:_space_9
-[Switch] Windowing changed to:_space_(160, 120)
+IMU963RA offset end.
+[UART8] -> MODE:STARTZONE
+[WIFI ZERO] clearing joystick_vel due to centered sticks. raw=LX0LY0RX0RY0
+[EKF] Started angle integration with initial angle: 0 deg
+[START-HANDOFF][OFF] ARMED_WAIT_NOMAP -> TRIGGERING_DEPARTURE : stable NOMAP confirmed, launching leave-start thread
+[UART8] -> MODE:STARTZONE
+[NOMAP] Starting automatic departure from start zone (handoff_mode=OFF)...
+[NOMAP] No fresh ABS before departure, fallback to existing current_position.
+[START-ZONE] Recorded physical heading before departure: 0 deg
+[NOMAP] SWITCH3 is HIGH (Zone 1 on Right), moving LEFT globally...
+[START-HANDOFF][OFF] TRIGGERING_DEPARTURE -> DEPARTING_LEGACY : handoff mode off, finish departure before requesting map
+[AUTO CMD] move_to_position_continuous tgt_cm=(-45,0) pose_cm=(0,0,0) err_cm=(-45,0) joy_x100=(0,23,0) lim_x100=24
+[AUTO CMD] move_to_position_continuous tgt_cm=(-45,0) pose_cm=(-2,0,0) err_cm=(-42,0) joy_x100=(0,83,0) lim_x100=83
+[AUTO CMD] move_to_position_continuous tgt_cm=(-45,0) pose_cm=(-21,0,0) err_cm=(-23,0) joy_x100=(0,65,0) lim_x100=65
+[AUTO CMD] move_to_position_continuous tgt_cm=(-45,0) pose_cm=(-34,0,0) err_cm=(-10,0) joy_x100=(0,44,0) lim_x100=44
+[AUTO CMD] move_to_position_continuous tgt_cm=(-45,0) pose_cm=(-41,0,0) err_cm=(-3,0) joy_x100=(0,23,0) lim_x100=23
+[NOMAP] Handoff mode OFF: departure complete, request map after stop.
+[UART8] -> MODE:NORMAL_FINDMAP
+[START-HANDOFF][OFF] DEPARTING_LEGACY -> WAIT_MAP_AFTER_STOP : handoff mode off, request map after full departure stop
+[UART8] -> $REMAP$ (x3)
+[UART8 MAP] received: MAP_DATA, req_map=1, start_zone=1, last_valid=0, handoff=WAIT_MAP_AFTER_STOP
+[UART8 MAP] received: MAP_DATA, req_map=1, start_zone=1, last_valid=1, handoff=WAIT_MAP_AFTER_STOP
+Map cached (204 bytes)
+Position and EKF synced to Grid(6, 13), Angle: 0
+[START-DIAG] tag=accept_valid_map mode=auto map@_g1=(7,14) cur_cm=(%f,%f) pose_valid=-2147213579 pose_cm=(%f,%f,%f) pose_g1=(0[START-HANDOFF][OFF] WAIT_MAP_AFTER_STOP -> MAP_READY : valid map accepted, handoff to normal entry
+[START-DIAG] tag=handoff_complete_before_branch mode=auto map@_g1=(7,14) cur_cm=(%f,%f) pose_valid=-441415451 pose_cm=(%f,%f,%[NOMAP] Valid map ready. Waiting fresh ABS after handoff before solver. seq_floor=0
+[START-DIAG] tag=handoff_wait_fresh_abs_armed mode=auto map@_g1=(7,14) cur_cm=(%f,%f) pose_valid=-441415451 pose_cm=(%f,%f,%f)[START-HANDOFF] waiting fresh ABS before solver seq_floor=0 rx_seq=0 state=MAP_READY
+[START-HANDOFF] fresh ABS accepted before solver seq=4 floor=0 age=7 conf=%f car_g0=(0,1072693248)
+Position and EKF synced to ABS(%f, %f) -> CM(%f, %f), Angle: 536887860
+[START-HANDOFF] pose synced from fresh ABS tag=valid_map_before_solver abs=(%f,%f) car_g0=(536870912,1075440517) seq=161061273[EKF] Started angle integration with initial angle: 0 deg
+[START-DIAG] tag=handoff_complete_before_solve_now mode=auto map@_g1=(7,14) cur_cm=(%f,%f) pose_valid=589505315 pose_cm=(%f,%fStarting solver with cached map...
+[SOLVER-START-DIAG] tag=semantic_solve_openmv_path mode=auto map@_g1=(7,14) solver_cur_g1=(7,14) cur_cm=(%f,%f) angle=%f pose_[SOLVER-START-DIAG] tag=omvpath_thread_entry mode=auto map@_g1=(7,14) solver_cur_g1=(7,14) cur_cm=(%f,%f) angle=%f pose_valid=Position and EKF synced to Grid(6, 13), Angle: 0
+[DIAG-01] print_grid done, entering phase0 logic
+[VERIFY] enter target=(6,13) obs=1 vis_track=1 abs_seq=26 car_seq=26
+[ABS APPLY] stage=build reason=candidate_ready seq=26 age=9 conf=100 row_x100=648 col_x100=1413 car=(5,13) dt=2
+[ABS APPLY] stage=ingest reason=apply_reject seq=26 age=9 conf=100 row_x100=648 col_x100=1413 car=(5,13) dt=2
+位置校验已跳���: CHECK 协议宏已禁用
+[PHASE0 STARTPOSE] solver_before=(7,14) proj_ok=1 obs_proj=(7,14)
+[DIAG-02] entering game mode detection
+[PHASE0] enter: demo=1 box_count=4 player=(7,14)
+[PHASE0] selected box=(10,11) observe=(9,11) best_path.size=6
+[PHASE0 PLAN] player=(7,14) box=(10,11) observe=(9,11) best_path=6 move_actions=5
+[PHASE0] execute first move sequence: move_actions=5
+[VIS_GUIDE] new action → target grid (7.00,11.00)
+[VIS_GUIDE] seg1: abs=(6.48,14.13) diff=(0.52,3.13)
+[VIS_GUIDE] seg1: abs_pos=(282.60,129.60)cm scale=1.05 target=(216.87,140.52)cm delta=(-65.73,10.92)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(216,140) pose_cm=(282,129,0) err_cm=(-65,10) joy_x100=(-3,23,0) lim_x100=24
+[WIFI ZERO] clearing joystick_vel due to centered sticks. raw=LX0LY0RX0RY0
+[AUTO CMD] vis_guide_seg tgt_cm=(216,140) pose_cm=(279,130,-2) err_cm=(-62,10) joy_x100=(-17,86,0) lim_x100=88
+[AUTO CMD] vis_guide_seg tgt_cm=(216,140) pose_cm=(259,133,0) err_cm=(-42,6) joy_x100=(-12,87,0) lim_x100=88
+[AUTO CMD] vis_guide_seg tgt_cm=(216,140) pose_cm=(241,136,0) err_cm=(-24,3) joy_x100=(-10,65,0) lim_x100=66
+[AUTO CMD] vis_guide_seg tgt_cm=(216,140) pose_cm=(228,138,0) err_cm=(-11,1) joy_x100=(-7,44,0) lim_x100=45
+[AUTO CMD] vis_guide_seg tgt_cm=(216,140) pose_cm=(220,139,0) err_cm=(-3,0) joy_x100=(-5,25,0) lim_x100=26
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=180 after ref=174 target=(7,11) abs=(700,1198)
+[VIS_GUIDE] seg1 post-check sample1 seq=180 diff=(0.00,0.98) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=184 diff=(0.36,0.81) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=190 diff=(0.36,0.81) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=194 diff=(0.09,0.81) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=200 diff=(0.09,0.47) hits=0/1
+[VIS_GUIDE] seg1 post-check sample6 seq=206 diff=(0.09,0.38) hits=0/1
+[VIS_GUIDE] seg1 post-check sample7 seq=208 diff=(0.09,0.38) hits=0/1
+[VIS_GUIDE] seg1 post-check sample8 seq=210 diff=(0.00,0.38) hits=0/1
+[VIS_GUIDE] seg1 post-check sample9 seq=216 diff=(0.01,0.29) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(7,11) abs=(6.99,11.29) diff=(0.01,0.29) hits=1/9 seq=174->216
+[VIS_GUIDE] ARRIVED after seg1 at grid (7,11) via stable post-check
+[VIS_GUIDE] new action → target grid (8.75,11.00)
+[VIS_GUIDE] seg1: abs=(6.99,11.29) diff=(1.76,0.29)
+[VIS_GUIDE] seg1: abs_pos=(225.80,139.80)cm scale=1.05 target=(219.71,176.76)cm delta=(-6.09,36.96)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(219,176) pose_cm=(225,139,0) err_cm=(-6,36) joy_x100=(-23,4,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(219,176) pose_cm=(225,143,0) err_cm=(-5,33) joy_x100=(-76,11,0) lim_x100=77
+[AUTO CMD] vis_guide_seg tgt_cm=(219,176) pose_cm=(222,161,0) err_cm=(-2,15) joy_x100=(-52,11,0) lim_x100=53
+[AUTO CMD] vis_guide_seg tgt_cm=(219,176) pose_cm=(220,170,0) err_cm=(0,5) joy_x100=(-32,3,0) lim_x100=32
+[AUTO CMD] vis_guide_seg tgt_cm=(219,176) pose_cm=(220,175,0) err_cm=(0,1) joy_x100=(-15,6,0) lim_x100=16
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=328 after ref=324 target=(9,11) abs=(825,1112)
+[VIS_GUIDE] seg1 post-check sample1 seq=328 diff=(0.50,0.12) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=334 diff=(0.41,0.21) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=340 diff=(0.41,0.21) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=344 diff=(0.05,0.12) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(9,11) abs=(8.70,11.12) diff=(0.05,0.12) hits=1/4 seq=324->344
+[VIS_GUIDE] ARRIVED after seg1 at grid (9,11) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(0,-5)
+[DIAG-05] before observation turn player=(9,11) box=(10,11)
+[DIAG-06] observation turn done
+[DIAG-10] before switch+req for first observation
+[UART5] -> REQ:ID:1:0:5E
+[UART5] RES:ID -> 'N' (物体侧负样本) req=1
+[OBS-ID] received 'N' (78), waiting cleared
+[DIAG-11] REQ:ID done, timeout=0 incoming_id=N(78) elapsed_ms=501
+[PHASE0] REQ:ID='N' => Classic
+[DIAG-12] before 2nd print_grid, game_mode=0
+[DIAG-13] after 2nd print_grid, phase0 complete
+[VIS_GUIDE] new action → target grid (10.00,11.00)
+[VIS_GUIDE] seg1: abs=(8.97,11.12) diff=(1.03,0.12) [lockV]
+[VIS_GUIDE] seg1: abs_pos=(222.40,179.40)cm scale=1.05 target=(222.40,201.03)cm delta=(0.00,21.63)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(222,201) pose_cm=(222,179,179) err_cm=(0,21) joy_x100=(23,0,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(222,201) pose_cm=(222,183,-177) err_cm=(0,17) joy_x100=(56,-3,0) lim_x100=56
+[AUTO CMD] vis_guide_seg tgt_cm=(222,201) pose_cm=(222,197,179) err_cm=(0,3) joy_x100=(26,1,0) lim_x100=26
+[AUTO CMD] vis_guide_seg tgt_cm=(222,201) pose_cm=(222,200,179) err_cm=(0,0) joy_x100=(12,1,0) lim_x100=12
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check wait new committed ABS timeout ref=600 ctrl_last=600 age=5815 tick=41629
+[VIS_GUIDE] seg1 stable review result=NO_NEW_FRAME target=(10,11) abs=(invalid) diff=(0.00,0.00) hits=0/0 seq=600->0 ctrl_last[VIS_GUIDE] seg1 debug tail seq=600 parse_ok=1 fail=0 raw=ABS:8.97,11.12;CAR:8,10;DT:3;CONF:1.00;CRC:82
+[VIS_GUIDE] seg1 done, no new ABS after stable review, relax continue seg2 ref=600 last=0
+[VIS_GUIDE] auto continue without fresh ABS seg1 -> seg2 target=(10,11) float=(%f,%f) seq=1->0
+[VIS_GUIDE] abs stale age=5864ms (retry 1), retrying...
+[VIS_GUIDE] abs stale age=6019ms (retry 2), retrying...
+[VIS_GUIDE] abs stale age=6173ms (retry 3), retrying...
+[VIS_GUIDE] abs stale age=6327ms (retry 4), retrying...
+[VIS_GUIDE] abs stale age=6482ms (retry 5), retrying...
+[VIS_GUIDE] abs stale age=6636ms (retry 6), retrying...
+[VIS_GUIDE] abs stale age=6791ms (retry 7), retrying...
+[VIS_GUIDE] abs stale age=6945ms (retry 8), retrying...
+[VIS_GUIDE] abs stale age=7100ms (retry 9), retrying...
+[VIS_GUIDE] abs stale age=7254ms (retry 10), retrying...
+[VIS_GUIDE] abs stale age=7408ms (retry 11), retrying...
+[VIS_GUIDE] abs stale age=7562ms (retry 12), retrying...
+[VIS_GUIDE] abs stale age=7716ms (retry 13), retrying...
+[VIS_GUIDE] abs stale age=7870ms (retry 14), retrying...
+[VIS_GUIDE] abs stale age=8024ms (retry 15), retrying...
+[VIS_GUIDE] abs stale age=8178ms (retry 16), retrying...
+[VIS_GUIDE] abs stale age=8332ms (retry 17), retrying...
+[VIS_GUIDE] abs stale age=8486ms (retry 18), retrying...
+[VIS_GUIDE] abs stale age=8640ms (retry 19), retrying...
+[VIS_GUIDE] abs stale age=8794ms (retry 20), retrying...
+[VIS_GUIDE] abs stale 21 times before segment 2, abort
+[P3-DIAG-01] Phase3 enter
+[P3-RETURN] target selected zone=RIGHT cur_cm=(222,201) anchor_g0=(6,14) anchor_g1=(7,15) offset_g0=(0.50,0.50) dock_g0=(6.50,[P3-RETURN] exec direct visual mode anchor_g0=(6,14) anchor_g1=(7,15)
+[VIS_GUIDE] new action → target grid (7.50,15.50)
+[VIS_GUIDE] abs stale age=8974ms (retry 1), retrying...
+[VIS_GUIDE] abs stale age=9128ms (retry 2), retrying...
+[VIS_GUIDE] abs stale age=9282ms (retry 3), retrying...
+[VIS_GUIDE] abs stale age=9436ms (retry 4), retrying...
+[VIS_GUIDE] abs stale age=9591ms (retry 5), retrying...
+[VIS_GUIDE] abs stale age=9745ms (retry 6), retrying...
+[VIS_GUIDE] abs stale age=9900ms (retry 7), retrying...
+[VIS_GUIDE] abs stale age=10054ms (retry 8), retrying...
+[VIS_GUIDE] abs stale age=10209ms (retry 9), retrying...
+[VIS_GUIDE] abs stale age=10363ms (retry 10), retrying...
+[VIS_GUIDE] abs stale age=10518ms (retry 11), retrying...
+[VIS_GUIDE] abs stale age=10672ms (retry 12), retrying...
+[VIS_GUIDE] abs stale age=10826ms (retry 13), retrying...
+[VIS_GUIDE] abs stale age=10981ms (retry 14), retrying...
+[VIS_GUIDE] abs stale age=11135ms (retry 15), retrying...
+[VIS_GUIDE] abs stale age=11289ms (retry 16), retrying...
+[VIS_GUIDE] abs stale age=11443ms (retry 17), retrying...
+[VIS_GUIDE] abs stale age=11597ms (retry 18), retrying...
+[VIS_GUIDE] abs stale age=11751ms (retry 19), retrying...
+[VIS_GUIDE] abs stale age=11905ms (retry 20), retrying...
+[VIS_GUIDE] abs stale 21 times before segment 1, abort
+[P3-RETURN] direct visual result=VIS_GUIDE_TIMEOUT
+[P3-HANDOFF] dock visual target not reached, switch to return recheck loop
+[P3-HANDOFF] one-shot return (recheck compensation disabled), enter handoff stage
+[P3-DIAG-07] post-proc enter
+[P3-RETURN] restore physical heading target=0 current=179 err=-179
+[P3-DIAG-08] head aligned
+[UART8] -> MODE:STARTZONE
+[START-HANDOFF][OFF] MAP_READY -> ARMED_WAIT_NOMAP : restart armed, wait stable NOMAP
+[P3-DIAG-09] handoff re-armed
+[UART8] -> $REMAP$ (x3)
+[P3-DIAG-10] REMAP sent
+[P3-DIAG-11] Phase3 done

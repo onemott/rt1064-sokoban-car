@@ -634,8 +634,6 @@ void main(void)
     wifi_enabled = false;
   }
 
-  // ekf_init(&global_ekf, 0, 0, 0);
-  // ekf_thread_start(); // 启动 EKF 任务线程  -- 暂时禁用，当前未接入控制链路
   gpio_init(BUZZER_PIN, GPO, 0, GPO_PUSH_PULL);
   buzzer_init();
   
@@ -803,7 +801,6 @@ void main(void)
 			current_angle_start_flag = 0;
 			SysAnglePID_flag = 0;
 			rt_thread_delay(100);
-			ekf_start_angle_integration(imu_heading_default_get_deg() * DEGREE_TO_RAD);
 			current_angle_start_flag = 1;
 			SysAnglePID_flag = 1;
 			set_pose_observer_enabled(1);//启动位姿观测器

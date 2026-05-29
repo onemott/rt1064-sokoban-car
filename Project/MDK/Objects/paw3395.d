@@ -31,4 +31,4 @@
   ..\..\Libraries\nxp_libraries\drives\fsl_lpspi.h \
   ..\..\Libraries\seekfree_libraries\zf_spi.h ..\CODE\WIFI_SPI.h \
   ..\CODE\serial_uart.h ..\CODE\motion_model.h ..\CODE\PID.h \
-  ..\CODE\matrix_math.h ..\CODE\ekf_positioning.h ..\CODE\simple_kf.h
+  ..\CODE\matrix_math.h ..\CODE\simple_kf.h

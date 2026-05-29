@@ -2406,16 +2406,6 @@
               <FilePath>..\CODE\paw3395.h</FilePath>
             </File>
             <File>
-              <FileName>ekf_positioning.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\CODE\ekf_positioning.c</FilePath>
-            </File>
-            <File>
-              <FileName>ekf_positioning.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\CODE\ekf_positioning.h</FilePath>
-            </File>
-            <File>
               <FileName>matrix_math.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\CODE\matrix_math.c</FilePath>
@@ -4846,16 +4836,6 @@
               <FileName>paw3395.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\paw3395.h</FilePath>
-            </File>
-            <File>
-              <FileName>ekf_positioning.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\CODE\ekf_positioning.c</FilePath>
-            </File>
-            <File>
-              <FileName>ekf_positioning.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\CODE\ekf_positioning.h</FilePath>
             </File>
             <File>
               <FileName>matrix_math.c</FileName>
