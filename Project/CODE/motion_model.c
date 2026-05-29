@@ -18,6 +18,8 @@ float g_target_board_offset_deg = 180.0f;
 SimpleKF_t g_simple_kf = {0};
 static int32_t s_follower5_last = 0;
 static int32_t s_follower6_last = 0;
+static float s_encoder_vx_body_cmps = 0.0f;  // 编码器反解的车体纵向速度(cm/s)
+static float s_encoder_vy_body_cmps = 0.0f;  // 编码器反解的车体横向速度(cm/s)
 static float s_wheel_disp_x_cm = 0.0f;  // 轮速累加位移（全局 X，cm），update 时与编码器对比
 static float s_wheel_disp_y_cm = 0.0f;  // 轮速累加位移（全局 Y，cm）
 
@@ -259,8 +261,8 @@ static void fill_direct_pose_snapshot_locked(ObserverPose *pose, uint32_t tick_m
     pose->y_cm = current_position.y;
 #endif
     pose->theta_deg = wrap_angle_deg(current_angle);
-    pose->vx_body_cmps = position_integration_enabled ? (last_body_vx * 100.0f) : 0.0f;
-    pose->vy_body_cmps = position_integration_enabled ? (last_body_vy * 100.0f) : 0.0f;
+    pose->vx_body_cmps = position_integration_enabled ? s_encoder_vx_body_cmps : 0.0f;
+    pose->vy_body_cmps = position_integration_enabled ? s_encoder_vy_body_cmps : 0.0f;
     pose->tick_ms = tick_ms;
     pose->valid = 1;
 }
@@ -2123,6 +2125,9 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
     // 纵向和横向偏差补偿 (Odometry Path: Multiply)
     v_fwd = -v_fwd * FORWARD_CORRECTION;
     v_left = -v_left * LATERAL_CORRECTION;
+
+    s_encoder_vx_body_cmps = v_fwd * 100.0f;
+    s_encoder_vy_body_cmps = v_left * 100.0f;
 
     if (POSE_OBSERVER_ENABLED) {
         pose_observer_predict(position_integration_enabled ? (v_fwd * 100.0f) : 0.0f,
