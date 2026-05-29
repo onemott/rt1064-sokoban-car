@@ -4830,7 +4830,7 @@ static bool turn_to_physical_angle(float target_physical_angle) {
     bool rotated = fabsf(initial_err) >= 2.0f;
 
     set_position_integration(0);
-    SysAPID_MaxO = 5;
+    SysAPID_MaxO = 10;
     AngleSetpoint = physical_target;
 
     for (int i = 0; i < 200; ++i) {
@@ -7048,6 +7048,17 @@ bool SemanticSolver::classic_solve_greedy() {
             SubtaskResult res = solve_subtask_by_pos(box_pos, tgt_pos);
             if (!res.success) continue;
             int cost_now = res.path.size;
+            if (CLASSIC_TRAVEL_PENALTY_FACTOR > 0) {
+                int initial_walk = 0;
+                for (int i = 0; i < res.path.size; i++) {
+                    if (res.path.data[i].type == ActionType::MOVE) {
+                        initial_walk++;
+                    } else {
+                        break;
+                    }
+                }
+                cost_now += initial_walk * CLASSIC_TRAVEL_PENALTY_FACTOR;
+            }
             int total = cost_now;
 
             if (nb > 1) {
