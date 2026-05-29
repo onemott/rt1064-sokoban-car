@@ -306,14 +306,6 @@ typedef struct {
     uint8_t valid;
 } MotionProfileState;
 
-typedef struct {
-    float total_dist_cm;
-    float remain_dist_cm;
-    float profile_speed_limit;
-    float cmd_speed_mag;
-    float pose_speed_mag;
-    uint8_t valid;
-} MotionProfileDebugSnapshot;
 
 typedef enum {
     VISUAL_GUIDE_REVIEW_IDLE = 0,
@@ -456,7 +448,6 @@ void set_current_position_from_grid(int row, int col);
 void set_current_position_from_abs_grid(float row_1based, float col_1based);
 int verify_position_with_openmv(int target_row, int target_col);
 void calibrate_position_with_openart(int target_row, int target_col);
-void motion_profile_debug_get(MotionProfileDebugSnapshot *snapshot);
 void visual_guide_debug_get_status(VisualGuideSegmentStatus *status);
 void visual_guide_debug_clear_status(void);
 void move_set_segment_preview(const MoveSegmentPreview *preview);

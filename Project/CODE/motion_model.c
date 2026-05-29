@@ -169,7 +169,6 @@ static int read_live_global_snapshot(LiveGlobalSnapshot *snapshot);
 static uint8_t s_visual_hold_mode = 0;
 static volatile MoveResult s_last_move_result = MOVE_RESULT_ABORTED;
 static volatile uint8_t s_motion_cancel_requested = 0u;
-static MotionProfileDebugSnapshot s_motion_profile_debug = {0};
 static VisualGuideSegmentStatus s_visual_guide_segment_status = {0};
 static uint16_t s_visual_no_new_abs_relax_total = 0u;
 static uint16_t s_visual_no_new_abs_relax_streak = 0u;
@@ -429,18 +428,6 @@ MoveResult move_debug_get_last_result(void)
     return s_last_move_result;
 }
 
-void motion_profile_debug_get(MotionProfileDebugSnapshot *snapshot)
-{
-    rt_base_t level;
-
-    if (!snapshot) {
-        return;
-    }
-
-    level = rt_hw_interrupt_disable();
-    *snapshot = s_motion_profile_debug;
-    rt_hw_interrupt_enable(level);
-}
 
 static void visual_guide_debug_clear_status_locked(void)
 {
@@ -1083,28 +1070,6 @@ void move_clear_segment_preview(void)
     move_set_segment_preview(&preview);
 }
 
-static void motion_profile_debug_store(const MotionProfileState *state,
-                                       float cmd_speed_mag,
-                                       float pose_speed_mag)
-{
-    rt_base_t level = rt_hw_interrupt_disable();
-
-    if (state && state->valid) {
-        s_motion_profile_debug.total_dist_cm = state->total_dist_cm;
-        s_motion_profile_debug.remain_dist_cm = state->remain_dist_cm;
-        s_motion_profile_debug.profile_speed_limit = state->profile_speed_limit;
-        s_motion_profile_debug.valid = 1u;
-    } else {
-        s_motion_profile_debug.total_dist_cm = 0.0f;
-        s_motion_profile_debug.remain_dist_cm = 0.0f;
-        s_motion_profile_debug.profile_speed_limit = 0.0f;
-        s_motion_profile_debug.valid = 0u;
-    }
-
-    s_motion_profile_debug.cmd_speed_mag = cmd_speed_mag;
-    s_motion_profile_debug.pose_speed_mag = pose_speed_mag;
-    rt_hw_interrupt_enable(level);
-}
 
 static void move_visual_lock_window_reset(MoveVisualLockWindow *window,
                                           uint32_t tick_ms,
@@ -2507,7 +2472,6 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     profile_state.remain_dist_cm = profile_state.total_dist_cm;
     profile_state.profile_speed_limit = 0.0f;
     profile_state.valid = 1u;
-    motion_profile_debug_store(&profile_state, 0.0f, 0.0f);
 
     if (enable_visual_track_target) {
         request_visual_tracking_target_if_needed(target_row, target_col);
@@ -2566,7 +2530,6 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
 
             profile_state.remain_dist_cm = dist;
             profile_state.profile_speed_limit = motion_profile_speed_limit(profile_cfg, traveled_cm, dist);
-            motion_profile_debug_store(&profile_state, 0.0f, pose_speed_mag);
 
             if (dist_sq < (POS_TOLERANCE * POS_TOLERANCE) &&
                 (profile_state.profile_speed_limit <= profile_cfg->arrive_speed ||
@@ -2720,7 +2683,6 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                                    (int)(joystick_vel.omega * 100.0f),
                                    (int)(profile_state.profile_speed_limit * 100.0f));
                     }
-                    motion_profile_debug_store(&profile_state, v_mag, pose_speed_mag);
                 }
             }
         }
@@ -2735,7 +2697,6 @@ exit_move_to_position:
     update_motion_state();
     s_visual_hold_mode = 1;
     s_last_move_result = result;
-    motion_profile_debug_store(RT_NULL, 0.0f, 0.0f);
     return result;
 }
 
