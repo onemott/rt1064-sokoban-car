@@ -155,12 +155,10 @@ void target_board_offset_init(float offset_deg);
 #define FORWARD_CORRECTION  (1.0f) // 纵向校准系数（物理参数修正后重置）
 #define LATERAL_CORRECTION  (1.0f) // 横向校准系数（物理参数修正后重置）
 
-// --- 位姿观测器总开关使用说明 ---
-// 1. 统一开关入口: set_pose_observer_enabled(0/1)。
-// 2. ENABLED 时，控制/格点投影/视觉修正按观测器主通道工作。
-// 3. DISABLED 时，系统回退到 current_position + current_angle 直通位姿。
-// 4. 新代码若要读取“当前生效位姿”，优先使用 motion_pose_get()/motion_pose_project_grid()。
-// 5. verify_position_with_openmv() 和 calibrate_position_with_openart() 也受该开关约束。
+// --- 位姿观测器开关说明 ---
+// POSE_OBSERVER_ENABLED (1): 观测器基础设施（死推算 + 视觉引导 ABS 段间锚定）
+// VISUAL_TRACK_CORRECTION_ENABLED (0): CAR rewind-replay 修正注入（仅当 POSE_OBSERVER_ENABLED=1 时生效）
+// 两个宏独立控制，运行时不可切换，改后重新编译。
 
 // Control Loop Timing
 #define CONTROL_LOOP_DT        (0.005f) // 5ms 轮速内环节拍(s)
@@ -271,6 +269,9 @@ typedef enum {
     MOTION_MODE_PURE_PURSUIT
 } MotionMode;
 
+// Pure Pursuit 预编译开关：置 0 从固件中完全移除 PP 代码
+#define PP_ENABLED (0)
+
 typedef enum {
     MOVE_RESULT_REACHED = 0,
     MOVE_RESULT_VISUAL_LOCKED_NOT_REACHED,
@@ -349,13 +350,15 @@ typedef struct {
     uint8_t allow_corner_keep_speed;
 } MoveSegmentPreview;
 
-// 位姿观测器总开关:
-// ENABLED  = 控制/投影/视觉修正走观测器主通道；
-// DISABLED = 回退到 current_position + current_angle 直通位姿。
-typedef enum {
-    POSE_OBSERVER_DISABLED = 0,
-    POSE_OBSERVER_ENABLED = 1
-} PoseObserverSwitchState;
+// 位姿观测器编译期开关（独立控制观测器基础设施）：
+// (1)=ON : 160帧历史 + 死推算 + 视觉引导模式 ABS 段间锚定
+// (0)=OFF: 观测器完全关闭，纯编码器直通（视觉引导模式的多段 ABS 锚定也会失效）
+#define POSE_OBSERVER_ENABLED (1)
+
+// 视觉跟踪 CAR 修正注入开关（依赖 POSE_OBSERVER_ENABLED=1）：
+// (1)=ON : move 循环中每 20ms 注入 OpenMV CAR rewind-replay 修正
+// (0)=OFF: 观测器基础设施正常运行，仅跳过 CAR 修正注入，可对比纯编码器表现
+#define VISUAL_TRACK_CORRECTION_ENABLED (0)
 
 typedef enum {
     VISUAL_TARGET_TRACKING_DISABLED = 0,
@@ -368,9 +371,11 @@ typedef enum {
 } MoveTargetVisualABSwitchState;
 
 extern MotionMode current_motion_mode;
+#if PP_ENABLED
 extern float pure_pursuit_lookahead;
 extern float costmap_inflation_radius;
 extern volatile int pp_debug_abort_flag; // Set by pp_stop to abort running pp_test thread
+#endif /* PP_ENABLED */
 
 typedef struct {
     float x;
@@ -384,8 +389,8 @@ extern float current_angle_xunji;
 extern uint16 current_angle_start_flag;
 extern uint8_t position_integration_enabled;
 extern SimpleKF_t g_simple_kf;
-// 当前总开关状态，建议通过 set_pose_observer_enabled()/is_pose_observer_enabled() 访问。
-extern PoseObserverSwitchState g_pose_observer_switch_state;
+// POSE_OBSERVER_ENABLED 宏（编译期常量），运行时不可切换。
+// g_pose_observer_switch_state 已移除，改为 POSE_OBSERVER_ENABLED 宏。
 extern VisualTargetTrackingSwitchState g_visual_target_tracking_switch_state;
 extern MoveTargetVisualABSwitchState g_move_target_visual_ab_switch_state;
 extern ObserverPose observer_pose;
@@ -443,7 +448,9 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 void visual_guide_set_axis_lock_enabled(uint8_t enable);
 uint8_t visual_guide_is_axis_lock_enabled(void);
 MoveResult move_by_string(const char* cmd_str);
+#if PP_ENABLED
 void move_pure_pursuit(PathPoint* path, int num_points);
+#endif /* PP_ENABLED */
 void set_current_position_from_grid(int row, int col);
 void set_current_position_from_abs_grid(float row_1based, float col_1based);
 int verify_position_with_openmv(int target_row, int target_col);
@@ -457,13 +464,11 @@ const char* move_result_name(MoveResult result);
 MoveResult move_debug_get_last_result(void);
 
 // --- Pose Observer ---
-// 统一开关入口：
-// 1=启用观测器主通道；0=退回直通位姿。
-// 会影响控制读取、格点投影、运动中的视觉更新，以及停车精校准入口。
-void set_pose_observer_enabled(uint8_t enable);
-uint8_t is_pose_observer_enabled(void);
-// 推荐的新统一读口。
-// 上层控制、规划、状态显示若想拿“当前生效位姿”，优先用它而不是直接读 observer_pose。
+// 编译期开关: POSE_OBSERVER_ENABLED（观测器基础设施）和 VISUAL_TRACK_CORRECTION_ENABLED（CAR 修正注入）
+// 当前: 观测器运行（死推算 + 视觉引导 ABS 锚定），CAR rewind-replay 修正关闭。
+void set_pose_observer_enabled(uint8_t enable);  // 已退化 no-op（编译期 POSE_OBSERVER_ENABLED）
+uint8_t is_pose_observer_enabled(void);          // 返回 POSE_OBSERVER_ENABLED 宏值
+// 读取”当前生效位姿”: motion_pose_get() / motion_pose_project_grid()
 const ObserverPose* motion_pose_get(void);
 // 推荐的新统一格点投影口，语义与 motion_pose_get 一致。
 int motion_pose_project_grid(int *row, int *col);

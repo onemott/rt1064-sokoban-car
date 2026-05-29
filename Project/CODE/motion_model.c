@@ -2,9 +2,11 @@
 
 // --- Global Variables ---
 MotionMode current_motion_mode = MOTION_MODE_P2P; // MOTION_MODE_P2P Set to P2P as default ，other is "MOTION_MODE_PURE_PURSUIT;"
+#if PP_ENABLED
 float pure_pursuit_lookahead = 15.0f; // Lookahead distance L_d (cm)
 float costmap_inflation_radius = 12.0f; // Inflation radius (cm), half of diagonal
 volatile int pp_debug_abort_flag = 0; // Set by pp_stop to request abort of running pp_test thread
+#endif /* PP_ENABLED */
 
 EKF_t global_ekf;
 CurrentPosition current_position = {0};
@@ -26,7 +28,7 @@ void target_board_offset_init(float offset_deg)
     g_target_board_offset_deg = offset_deg;
 }
 // 位姿观测器总开关：控制系统是否优先使用 observer_pose 这条融合位姿主链。
-PoseObserverSwitchState g_pose_observer_switch_state = POSE_OBSERVER_DISABLED;  // 暂时禁用：延迟补偿链路未启用，无需维护 160 帧历史
+/* g_pose_observer_switch_state removed; replaced by POSE_OBSERVER_ENABLED macro */
 // 目标相关视觉 TRACK 总开关：控制整条目标视觉跟踪链是否参与工作。
 VisualTargetTrackingSwitchState g_visual_target_tracking_switch_state = VISUAL_TARGET_TRACKING_ENABLED;
 // A/B 调试开关：只控制 move_to_position() 里的目标相关视觉修正，不改变全局视觉链语义。
@@ -1360,8 +1362,8 @@ static void abort_pose_calibration_locked(void)
 
 static void pose_observer_publish_locked(void)
 {
-    observer_pose = g_pose_observer.pose_now;
-    if (g_pose_observer_switch_state == POSE_OBSERVER_ENABLED) {
+    if (POSE_OBSERVER_ENABLED) {
+        observer_pose = g_pose_observer.pose_now;
         current_position.x = observer_pose.x_cm;
         current_position.y = observer_pose.y_cm;
     }
@@ -1436,7 +1438,7 @@ static int pose_observer_ingest_track_measurement(int target_row, int target_col
     float filtered_err_col = 0.0f;
 
     if (g_visual_target_tracking_switch_state != VISUAL_TARGET_TRACKING_ENABLED ||
-        g_pose_observer_switch_state != POSE_OBSERVER_ENABLED ||
+        !POSE_OBSERVER_ENABLED ||
         g_is_calibrating || target_row < 0 || target_col < 0) {
         return 0;
     }
@@ -1490,7 +1492,11 @@ static int pose_observer_ingest_track_measurement(int target_row, int target_col
 
 static void try_apply_live_visual_update(int target_row, int target_col, uint32_t now_tick_ms)
 {
+#if VISUAL_TRACK_CORRECTION_ENABLED
     pose_observer_ingest_track_measurement(target_row, target_col, now_tick_ms, NULL, NULL);
+#else
+    (void)target_row; (void)target_col; (void)now_tick_ms;
+#endif
 }
 
 static int try_collect_track_measurement_error(int target_row, int target_col,
@@ -1567,39 +1573,14 @@ static void pose_observer_seed_locked(float x_cm, float y_cm, float theta_deg, u
 
 void set_pose_observer_enabled(uint8_t enable)
 {
-    rt_base_t level = rt_hw_interrupt_disable();
-    PoseObserverSwitchState next_state = enable ? POSE_OBSERVER_ENABLED : POSE_OBSERVER_DISABLED;
-
-    if (g_pose_observer_switch_state == next_state) {
-        if (next_state == POSE_OBSERVER_DISABLED) {
-            fill_direct_pose_snapshot_locked(&s_direct_pose_snapshot, rt_tick_get());
-        }
-        rt_hw_interrupt_enable(level);
-        return;
-    }
-
-    g_pose_observer_switch_state = next_state;
-    if (next_state == POSE_OBSERVER_ENABLED) {
-        pose_observer_seed_locked(current_position.x, current_position.y, current_angle, rt_tick_get());
-        // 方案B：启用位姿观测器时同步开启陀螺仪角度积分，
-        // 让 Angle PID 真正能基于 current_angle 的变化纠偏。
-        // 注意：关闭 observer 时不强制清零此 flag，避免把已积分得到的航向角被 IMU else 分支覆盖成 default。
-        current_angle_start_flag = 1;
-        // 自稳需要两个开关同时为 1：陀螺仪积分 + 角度PID输出叠加。
-        // 只置 1不清 0，保证关闭 observer 时不影响其他旁路。
-        SysAnglePID_flag = 1;
-    } else {
-        if (g_is_calibrating) {
-            abort_pose_calibration_locked();
-        }
-        fill_direct_pose_snapshot_locked(&s_direct_pose_snapshot, rt_tick_get());
-    }
-    rt_hw_interrupt_enable(level);
+    // Compile-time switch: POSE_OBSERVER_ENABLED is fixed at build time.
+    // Runtime toggling disabled. Rebuild with different macro value to change.
+    (void)enable;
 }
 
 uint8_t is_pose_observer_enabled(void)
 {
-    return (uint8_t)(g_pose_observer_switch_state == POSE_OBSERVER_ENABLED);
+    return (uint8_t)(POSE_OBSERVER_ENABLED);
 }
 
 void set_visual_target_tracking_enabled(uint8_t enable)
@@ -1719,7 +1700,7 @@ static void pose_observer_replay_from_locked(PoseObserver *obs, uint16_t start_i
 
 void pose_observer_init(float x_cm, float y_cm, float theta_deg)
 {
-    if (g_pose_observer_switch_state != POSE_OBSERVER_ENABLED) {
+    if (!POSE_OBSERVER_ENABLED) {
         return;
     }
     rt_base_t level = rt_hw_interrupt_disable();
@@ -1729,7 +1710,7 @@ void pose_observer_init(float x_cm, float y_cm, float theta_deg)
 
 void pose_observer_reset(float x_cm, float y_cm, float theta_deg)
 {
-    if (g_pose_observer_switch_state != POSE_OBSERVER_ENABLED) {
+    if (!POSE_OBSERVER_ENABLED) {
         return;
     }
     rt_base_t level = rt_hw_interrupt_disable();
@@ -1739,7 +1720,7 @@ void pose_observer_reset(float x_cm, float y_cm, float theta_deg)
 
 const ObserverPose* motion_pose_get(void)
 {
-    if (g_pose_observer_switch_state != POSE_OBSERVER_ENABLED) {
+    if (!POSE_OBSERVER_ENABLED) {
         rt_base_t level = rt_hw_interrupt_disable();
         fill_direct_pose_snapshot_locked(&s_direct_pose_snapshot, rt_tick_get());
         rt_hw_interrupt_enable(level);
@@ -1759,7 +1740,7 @@ const ObserverPose* pose_observer_get(void)
 
 void pose_observer_predict(float vx_body_cmps, float vy_body_cmps, float theta_deg, uint32_t tick_ms)
 {
-    if (g_pose_observer_switch_state != POSE_OBSERVER_ENABLED) {
+    if (!POSE_OBSERVER_ENABLED) {
         return;
     }
     rt_base_t level = rt_hw_interrupt_disable();
@@ -1780,6 +1761,7 @@ void pose_observer_predict(float vx_body_cmps, float vy_body_cmps, float theta_d
     next_pose.tick_ms = tick_ms;
     observer_integrate_xy(&next_pose.x_cm, &next_pose.y_cm, vx_body_cmps, vy_body_cmps, next_pose.theta_deg, (float)dt_ms / 1000.0f);
 
+#if VISUAL_TRACK_CORRECTION_ENABLED
     g_pose_observer.history_head = (uint16_t)((g_pose_observer.history_head + 1u) % (sizeof(g_pose_observer.history) / sizeof(g_pose_observer.history[0])));
     if (g_pose_observer.history_size < (sizeof(g_pose_observer.history) / sizeof(g_pose_observer.history[0]))) {
         g_pose_observer.history_size++;
@@ -1791,6 +1773,7 @@ void pose_observer_predict(float vx_body_cmps, float vy_body_cmps, float theta_d
     g_pose_observer.history[g_pose_observer.history_head].vx_body_cmps = vx_body_cmps;
     g_pose_observer.history[g_pose_observer.history_head].vy_body_cmps = vy_body_cmps;
     g_pose_observer.history[g_pose_observer.history_head].tick_ms = tick_ms;
+#endif
     g_pose_observer.pose_now = next_pose;
     g_pose_observer.pose_now.valid = 1;
     pose_observer_publish_locked();
@@ -1801,7 +1784,7 @@ int pose_observer_apply_vision(const VisionPoseMeasurement *meas)
 {
     VisualMeasurementPolicy policy;
 
-    if (g_pose_observer_switch_state != POSE_OBSERVER_ENABLED) {
+    if (!POSE_OBSERVER_ENABLED) {
         return 0;
     }
 
@@ -2141,7 +2124,7 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
     v_fwd = -v_fwd * FORWARD_CORRECTION;
     v_left = -v_left * LATERAL_CORRECTION;
 
-    if (g_pose_observer_switch_state == POSE_OBSERVER_ENABLED) {
+    if (POSE_OBSERVER_ENABLED) {
         pose_observer_predict(position_integration_enabled ? (v_fwd * 100.0f) : 0.0f,
                               position_integration_enabled ? (v_left * 100.0f) : 0.0f,
                               current_angle,
@@ -3214,6 +3197,7 @@ MoveResult move_to_grid_visual_guided(int target_row_1based, int target_col_1bas
 // 位置校验函数：与OpenMV通信校正位置
 // 返回值：1=MATCH, 0=MISMATCH并已校正, -1=超时失败
 // Position interpolation helper for Pure Pursuit
+#if PP_ENABLED
 static PathPoint get_lookahead_point(PathPoint* path, int num_points, float current_x, float current_y, float L_d, int* current_segment) {
     PathPoint target = path[*current_segment];
     float best_dist = 0;
@@ -3264,7 +3248,9 @@ static PathPoint get_lookahead_point(PathPoint* path, int num_points, float curr
     target = path[num_points - 1];
     return target;
 }
+#endif /* get_lookahead_point */
 
+#if PP_ENABLED
 void move_pure_pursuit(PathPoint* path, int num_points) {
     if (num_points < 1) return;
     const ObserverPose *pose = motion_pose_get();
@@ -3382,15 +3368,16 @@ void move_pure_pursuit(PathPoint* path, int num_points) {
     update_motion_state();
     s_visual_hold_mode = 1;
 }
+#endif /* move_pure_pursuit */
 
 int verify_position_with_openmv(int target_row, int target_col) {
     rt_kprintf("[VERIFY] enter target=(%d,%d) obs=%d vis_track=%d abs_seq=%d car_seq=%d\n",
                target_row, target_col,
-               g_pose_observer_switch_state == POSE_OBSERVER_ENABLED ? 1 : 0,
+               POSE_OBSERVER_ENABLED ? 1 : 0,
                g_visual_target_tracking_switch_state == VISUAL_TARGET_TRACKING_ENABLED ? 1 : 0,
                (int)openmv_abs_update_seq,
                (int)openmv_car_update_seq);
-    if (g_pose_observer_switch_state == POSE_OBSERVER_ENABLED) {
+    if (POSE_OBSERVER_ENABLED) {
         LiveGlobalSnapshot global_snapshot;
         VisionPoseMeasurement global_meas;
         int real_row = -1;
@@ -3465,7 +3452,7 @@ int verify_position_with_openmv(int target_row, int target_col) {
             rt_kprintf("[VERIFY] CHECK mismatch target=(%d,%d) actual=(%d,%d)\n", 
                       target_row, target_col, real_row, real_col);
 
-            if (g_pose_observer_switch_state == POSE_OBSERVER_ENABLED &&
+            if (POSE_OBSERVER_ENABLED &&
                 build_vision_measurement_from_grid(&meas, real_row, real_col, rt_tick_get()) &&
                 apply_visual_measurement(&meas)) {
                 visual_finish_check_debug();
@@ -3475,7 +3462,7 @@ int verify_position_with_openmv(int target_row, int target_col) {
             }
 
             visual_finish_check_debug();
-            if (g_pose_observer_switch_state == POSE_OBSERVER_ENABLED) {
+            if (POSE_OBSERVER_ENABLED) {
                 rt_kprintf("警告: 观测器视觉校正未生效，等待下一帧重试\n");
             } else {
                 rt_kprintf("位置观测完成: 观测器总开关=OFF，本次仅显示/记录，不做融合\n");
@@ -3547,7 +3534,7 @@ MoveResult move_by_string(const char* cmd_str) {
 }
 
 void calibrate_position_with_openart(int target_row, int target_col) {
-    if (g_pose_observer_switch_state != POSE_OBSERVER_ENABLED) {
+    if (!POSE_OBSERVER_ENABLED) {
         rt_kprintf("停车精校准已跳过: 位姿观测器总开关=OFF\n");
         return;
     }
@@ -3589,7 +3576,7 @@ void calibrate_position_with_openart(int target_row, int target_col) {
         float err_x = 0.0f;
         float err_y = 0.0f;
 
-        if (g_pose_observer_switch_state != POSE_OBSERVER_ENABLED) {
+        if (!POSE_OBSERVER_ENABLED) {
             aborted_by_switch = 1;
             rt_kprintf("校准中止: 位姿观测器总开关在运行中被关闭\n");
             break;
@@ -3660,7 +3647,7 @@ void calibrate_position_with_openart(int target_row, int target_col) {
         {
             rt_base_t level = rt_hw_interrupt_disable();
             // 速度真正落到控制量前再做一次检查，堵住“刚关开关又被写回速度”的竞态窗口。
-            if (g_pose_observer_switch_state != POSE_OBSERVER_ENABLED || !g_is_calibrating) {
+            if (!POSE_OBSERVER_ENABLED || !g_is_calibrating) {
                 abort_pose_calibration_locked();
                 rt_hw_interrupt_enable(level);
                 aborted_by_switch = 1;
@@ -3697,7 +3684,7 @@ void calibrate_position_with_openart(int target_row, int target_col) {
     {
         rt_base_t level = rt_hw_interrupt_disable();
         // 提交校准结果前把开关检查和位置提交放进同一个临界区，避免日志说丢弃但位置已写入。
-        if (g_pose_observer_switch_state != POSE_OBSERVER_ENABLED) {
+        if (!POSE_OBSERVER_ENABLED) {
             rt_hw_interrupt_enable(level);
             rt_kprintf("校准结果丢弃: 位姿观测器总开关已关闭\n");
             return;
@@ -3719,7 +3706,7 @@ void set_current_position_from_grid(int row, int col) {
     
     current_position.x = (float)(col + 1) * GRID_X_UNIT;
     current_position.y = (float)(row + 1) * GRID_Y_UNIT;
-    if (g_pose_observer_switch_state == POSE_OBSERVER_ENABLED) {
+    if (POSE_OBSERVER_ENABLED) {
         pose_observer_reset(current_position.x, current_position.y, current_angle);
     }
 
@@ -3759,7 +3746,7 @@ void set_current_position_from_abs_grid(float row_1based, float col_1based) {
 
     current_position.x = col_1based * GRID_X_UNIT;
     current_position.y = row_1based * GRID_Y_UNIT;
-    if (g_pose_observer_switch_state == POSE_OBSERVER_ENABLED) {
+    if (POSE_OBSERVER_ENABLED) {
         pose_observer_reset(current_position.x, current_position.y, current_angle);
     }
 
@@ -3917,20 +3904,19 @@ MSH_CMD_EXPORT(pos_goto, move to target grid);
 void pose_observer_switch(int argc, char** argv)
 {
     if (argc < 2) {
-        rt_kprintf("pose_observer_switch: current = %s\n", is_pose_observer_enabled() ? "ON" : "OFF");
+        rt_kprintf("pose_observer_switch: current = %s (compile-time POSE_OBSERVER_ENABLED=%d)\n",
+                   is_pose_observer_enabled() ? "ON" : "OFF",
+                   (int)POSE_OBSERVER_ENABLED);
         return;
     }
 
-    int enable = atoi(argv[1]);
-    if (enable != 0 && enable != 1) {
-        rt_kprintf("Usage: pose_observer_switch <0|1>\n");
-        return;
-    }
-
-    set_pose_observer_enabled((uint8_t)enable);
-    rt_kprintf("pose_observer_switch set to %s\n", is_pose_observer_enabled() ? "ON" : "OFF");
+    rt_kprintf("pose_observer_switch: 运行时切换已移除。"
+               "请修改 motion_model.h 中 POSE_OBSERVER_ENABLED 宏并重新编译。\n");
+    rt_kprintf("  当前值: %s (POSE_OBSERVER_ENABLED=%d)\n",
+               is_pose_observer_enabled() ? "ON" : "OFF",
+               (int)POSE_OBSERVER_ENABLED);
 }
-MSH_CMD_EXPORT(pose_observer_switch, get/set pose observer master switch: 0=OFF 1=ON);
+MSH_CMD_EXPORT(pose_observer_switch, pose observer compile-time switch (see POSE_OBSERVER_ENABLED macro));
 
 // 方案C：独立的陀螺仪角度积分开关，用于调试时手动清零/开启。
 // 含义和 IMU 中断内的分支一致：
@@ -3997,6 +3983,7 @@ void angle_pid_switch(int argc, char** argv)
 MSH_CMD_EXPORT(angle_pid_switch, get/set angle PID output flag: 0=OFF 1=ON);
 
 // ============================================================
+#if PP_ENABLED
 // Pure Pursuit Debug MSH Commands
 // ============================================================
 
@@ -4090,6 +4077,7 @@ void pp_lookahead(int argc, char** argv) {
     }
 }
 MSH_CMD_EXPORT(pp_lookahead, get/set pure pursuit lookahead distance (cm));
+#endif /* PP_ENABLED (pp_test + pp_lookahead) */
 
 void motion_mode(int argc, char** argv) {
     if (argc < 2) {
@@ -4101,9 +4089,11 @@ void motion_mode(int argc, char** argv) {
         if (mode == 0) {
             current_motion_mode = MOTION_MODE_P2P;
             rt_kprintf("[motion_mode] set to P2P (0)\n");
+#if PP_ENABLED
         } else if (mode == 1) {
             current_motion_mode = MOTION_MODE_PURE_PURSUIT;
             rt_kprintf("[motion_mode] set to PurePursuit (1)\n");
+#endif
         } else {
             rt_kprintf("[motion_mode] ERROR: invalid mode (0=P2P, 1=PurePursuit)\n");
         }
@@ -4111,6 +4101,7 @@ void motion_mode(int argc, char** argv) {
 }
 MSH_CMD_EXPORT(motion_mode, get/set motion mode: 0=P2P 1=PurePursuit);
 
+#if PP_ENABLED
 void pp_stop(void) {
     pp_debug_abort_flag = 1;
     // Immediately zero velocities
@@ -4173,6 +4164,8 @@ void pp_status(void) {
     rt_kprintf("---------------------------\n");
 }
 MSH_CMD_EXPORT(pp_status, print pure pursuit runtime status);
+
+#endif /* PP_ENABLED (pp_test/pp_lookahead/pp_stop/pp_status) */
 
 int motion_model_test(void) {
   return 0;

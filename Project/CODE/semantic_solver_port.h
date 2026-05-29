@@ -49,7 +49,7 @@
 // 串口调试输出精简开关：
 // 0 = 完整输出（默认，行为不变）
 // 1 = 极简输出（仅保留错误/警告/关键结果，sdbg_step/sdbg_auto 逐帧地图原封保留）
-#define SDBG_MINIMAL_OUTPUT 0
+#define SDBG_MINIMAL_OUTPUT 1
 
 // 发车区返航锚点网格坐标 (row, col)，0-based
 // 用户给出的中心目标为 1-based：右发车区(6.5,15.5)，左发车区(6.5,0.5)
@@ -524,10 +524,12 @@ private:
         float offset_x_cm;
         float offset_y_cm;
     };
+#if PP_ENABLED
     SimpleVector<PathPoint> generate_smoothed_path(const SimpleVector<point>& grid_path,
                                                    const PathOffset* offsets = RT_NULL,
                                                    int offset_count = 0);
     bool execute_pure_pursuit_plan(const SimpleVector<Action>& raw_plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
+#endif /* PP_ENABLED */
     
     // Mobility Analysis
     void compute_reachable(point start, bool visited[32][32]);

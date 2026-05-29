@@ -3815,6 +3815,7 @@ bool SemanticSolver::execute_bomb_task(point target_wall_in) {
 }
 
 // Optimized Path Node function
+#if PP_ENABLED
 SimpleVector<PathPoint> SemanticSolver::generate_smoothed_path(const SimpleVector<point>& grid_path,
                                                                const PathOffset* offsets,
                                                                int offset_count) {
@@ -4172,6 +4173,7 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
     }
     return true;
 }
+#endif /* execute_pure_pursuit_plan */
 
 SimpleVector<Action> optimizePathNodes(const SimpleVector<Action>& rawPath, point start_player) {
     SimpleVector<Action> optimized;
@@ -4255,9 +4257,11 @@ SimpleVector<Action> optimizePathNodes(const SimpleVector<Action>& rawPath, poin
 }
 
 bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_plan, float final_offset_x, float final_offset_y) {
+#if PP_ENABLED
     if (!dry_run && current_motion_mode == MOTION_MODE_PURE_PURSUIT) {
         return execute_pure_pursuit_plan(raw_plan, final_offset_x, final_offset_y);
     }
+#endif /* PP_ENABLED */
 
     // Optimize the path to reduce motor commands
 
