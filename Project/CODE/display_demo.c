@@ -61,9 +61,7 @@ int8 wave_direction = 1;
 uint8 progress_value = 0;
 int8 progress_dir = 1;
 
-int8 display_image_tip = 0;
 int current_page = 0;
-int8 display_image_flag = 0;
 
 void page_display_paw3395(void) {}
 void page_display_basic_param(void) {}

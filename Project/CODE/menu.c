@@ -396,7 +396,6 @@ void display_page_navigation(void) {
 
     switch (current_page) {
         case 1:
-            display_image_flag = 0;
 
             break;
         case 2:
@@ -418,7 +417,6 @@ void display_page_navigation(void) {
             page_display_crossroad_parameter();
             break;
         case 8:
-            display_image_flag = 0;
             page_display_sensors();
             break;
         case 9:
@@ -855,7 +853,6 @@ void menu_init(void) {
         refresh_runtime_params();
         last_encoder_count = get_encoder_count().count1;
         init_display_state();
-        display_image_flag = 0;
         display_main_menu();
     } else {
         ips200_clear();
