@@ -2454,6 +2454,10 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask(char box_id, point t
     
     return solve_subtask_by_pos(box_pos, target_pos);
 }
+// BFS 距离表缓存 — 按 target_pos 索引，纯墙（与箱子无关），
+// classic_solve_greedy 在每轮迭代开始时失效之。
+static point   s_cached_goal_target = {-1, -1};
+static int16_t s_cached_goal_dist[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
 
 SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_pos, point target_pos) {
     point box_pos = start_pos;
@@ -2495,41 +2499,47 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
      *   特殊：bomb task 下 target 本身是 wall，仔细以 target 为 dist=0 起点
      *         即可，邻居扩展时仍检查 is_wall，只有起点 wall 不检查
      *   不可达 fallback：表中为 -1 时退回 Manhattan（避免错误无穷大）
+     *   优化：按 target_pos 缓存纯墙 BFS 表，Hungarian 阶段同一目标被重复
+     *         BFS N 次，缓存后仅首次 BFS，后续 O(rows×cols) 拷贝。
      * ------------------------------------------------------------------ */
     static int16_t goal_dist_tbl[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
-    for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri) {
-        for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci) {
-            goal_dist_tbl[ri][ci] = -1;
-        }
-    }
-    {
-        SimpleQueue<point> gq;
-        if (target_pos.x >= 0 && target_pos.x < SOLVER_REPLAY_MAX_ROWS &&
-            target_pos.y >= 0 && target_pos.y < SOLVER_REPLAY_MAX_COLS &&
-            target_pos.x < rows && target_pos.y < cols) {
-            goal_dist_tbl[target_pos.x][target_pos.y] = 0;
-            gq.push(target_pos);
-        }
-        const int g_dr[4] = {-1, 1, 0, 0};
-        const int g_dc[4] = {0, 0, -1, 1};
-        while (!gq.empty()) {
-            point cp = gq.front(); gq.pop();
-            for (int d = 0; d < 4; ++d) {
-                point np(cp.x + g_dr[d], cp.y + g_dc[d]);
-                if (np.x < 0 || np.y < 0) continue;
-                if (np.x >= rows || np.y >= cols) continue;
-                if (np.x >= SOLVER_REPLAY_MAX_ROWS || np.y >= SOLVER_REPLAY_MAX_COLS) continue;
-                if (is_wall(np.x, np.y)) continue;  /* 邻居禁墙 */
-                bool blocked = false;
-                for (int k = 0; k < other_boxes.size; ++k) {
-                    if (other_boxes[k] == np) { blocked = true; break; }
+
+    if (s_cached_goal_target == target_pos) {
+        for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri)
+            for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci)
+                goal_dist_tbl[ri][ci] = s_cached_goal_dist[ri][ci];
+    } else {
+        for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri)
+            for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci)
+                goal_dist_tbl[ri][ci] = -1;
+        {
+            SimpleQueue<point> gq;
+            if (target_pos.x >= 0 && target_pos.x < SOLVER_REPLAY_MAX_ROWS &&
+                target_pos.y >= 0 && target_pos.y < SOLVER_REPLAY_MAX_COLS &&
+                target_pos.x < rows && target_pos.y < cols) {
+                goal_dist_tbl[target_pos.x][target_pos.y] = 0;
+                gq.push(target_pos);
+            }
+            const int g_dr[4] = {-1, 1, 0, 0};
+            const int g_dc[4] = {0, 0, -1, 1};
+            while (!gq.empty()) {
+                point cp = gq.front(); gq.pop();
+                for (int d = 0; d < 4; ++d) {
+                    point np(cp.x + g_dr[d], cp.y + g_dc[d]);
+                    if (np.x < 0 || np.y < 0) continue;
+                    if (np.x >= rows || np.y >= cols) continue;
+                    if (np.x >= SOLVER_REPLAY_MAX_ROWS || np.y >= SOLVER_REPLAY_MAX_COLS) continue;
+                    if (is_wall(np.x, np.y)) continue;
+                    if (goal_dist_tbl[np.x][np.y] != -1) continue;
+                    goal_dist_tbl[np.x][np.y] = (int16_t)(goal_dist_tbl[cp.x][cp.y] + 1);
+                    gq.push(np);
                 }
-                if (blocked) continue;
-                if (goal_dist_tbl[np.x][np.y] != -1) continue;
-                goal_dist_tbl[np.x][np.y] = (int16_t)(goal_dist_tbl[cp.x][cp.y] + 1);
-                gq.push(np);
             }
         }
+        for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri)
+            for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci)
+                s_cached_goal_dist[ri][ci] = goal_dist_tbl[ri][ci];
+        s_cached_goal_target = target_pos;
     }
     #define GOAL_H(bp)  \
         (((bp).x >= 0 && (bp).x < SOLVER_REPLAY_MAX_ROWS && \
@@ -6711,26 +6721,97 @@ int SemanticSolver::classic_find_free_target_at(point pos) const {
  * 对应头文件 semantic_solver_port.h 的声明也已同步删除。
  * ------------------------------------------------------------------ */
 
-int SemanticSolver::classic_compute_real_cost(int box_idx, int target_idx) {
-    if (!boxes[box_idx].active) return CLASSIC_INF_COST;
-    
+// 开放地图快检：箱→目标 L 型直线上无障碍（墙 + 其他箱），直接返回估算代价，
+// 跳过完整 A*。返回 -1 表示快检不可用，调用方应回退到 A*。
+// 代价与 classic_compute_real_cost 语义一致：推箱步 + 玩家步行 + 空走惩罚 + 转向惩罚。
+int SemanticSolver::classic_try_fast_cost(int box_idx, int target_idx) {
     point box_pos = boxes[box_idx].pos;
     point tgt_pos = targets[target_idx].pos;
-    
-    // Quick check: already there
+
     if (box_pos == tgt_pos) return 0;
-    
-    // Use existing A* solver (read-only on state)
+
+    int dr = tgt_pos.x - box_pos.x;
+    int dc = tgt_pos.y - box_pos.y;
+    int sr = (dr > 0) ? 1 : (dr < 0) ? -1 : 0;
+    int sc = (dc > 0) ? 1 : (dc < 0) ? -1 : 0;
+
+    // 辅助：扫描直线 (r1,c1)→(r2,c2) 是否无墙且无其他活跃箱
+    auto line_clear = [&](int r1, int c1, int r2, int c2) -> bool {
+        int ls = (r2 > r1) ? 1 : (r2 < r1) ? -1 : 0;
+        int lc = (c2 > c1) ? 1 : (c2 < c1) ? -1 : 0;
+        for (int r = r1, c = c1; ; r += ls, c += lc) {
+            if (r != box_pos.x || c != box_pos.y) {
+                if (is_wall(r, c)) return false;
+                for (int i = 0; i < box_count; ++i) {
+                    if (i == box_idx || !boxes[i].active) continue;
+                    if (boxes[i].pos.x == r && boxes[i].pos.y == c) return false;
+                }
+            }
+            if (r == r2 && c == c2) break;
+        }
+        return true;
+    };
+
+    // L 型两条候选路径：先行后列 / 先列后行
+    bool row_first = line_clear(box_pos.x, box_pos.y, tgt_pos.x, box_pos.y)
+                  && line_clear(tgt_pos.x, box_pos.y, tgt_pos.x, tgt_pos.y);
+    bool col_first = line_clear(box_pos.x, box_pos.y, box_pos.x, tgt_pos.y)
+                  && line_clear(box_pos.x, tgt_pos.y, tgt_pos.x, tgt_pos.y);
+
+    if (!row_first && !col_first) return -1;
+
+    int pushes = abs(dr) + abs(dc);
+
+    // 玩家到推箱起始位的步行距离
+    int init_walk = 9999;
+    auto try_push_pos = [&](point pp) {
+        if (pp.x < 0 || pp.x >= rows || pp.y < 0 || pp.y >= cols) return;
+        if (is_wall(pp.x, pp.y)) return;
+        for (int i = 0; i < box_count; ++i) {
+            if (i == box_idx || !boxes[i].active) continue;
+            if (boxes[i].pos == pp) return;
+        }
+        int d = abs(player.x - pp.x) + abs(player.y - pp.y);
+        if (d < init_walk) init_walk = d;
+    };
+    if (sr != 0) try_push_pos(point(box_pos.x - sr, box_pos.y));
+    if (sc != 0) try_push_pos(point(box_pos.x, box_pos.y - sc));
+    if (init_walk >= 9999) return -1;
+
+    // 方向切换时的玩家重定位步行
+    int reposition = 0;
+    if (dr != 0 && dc != 0) {
+        int rep_rf = abs(tgt_pos.x - sr - tgt_pos.x) + abs(box_pos.y - (tgt_pos.y - sc));
+        int rep_cf = abs(box_pos.x - (tgt_pos.x - sr)) + abs(tgt_pos.y - sc - tgt_pos.y);
+        reposition = rep_rf < rep_cf ? rep_rf : rep_cf;
+    }
+
+    int cost = pushes + init_walk + reposition;
+    cost += init_walk * CLASSIC_TRAVEL_PENALTY_FACTOR;
+    if (dr != 0 && dc != 0) cost += CLASSIC_TURN_PENALTY;
+
+    return cost;
+}
+
+int SemanticSolver::classic_compute_real_cost(int box_idx, int target_idx) {
+    if (!boxes[box_idx].active) return CLASSIC_INF_COST;
+
+    point box_pos = boxes[box_idx].pos;
+    point tgt_pos = targets[target_idx].pos;
+
+    if (box_pos == tgt_pos) return 0;
+
+    // 开放地图快检：L 型无障碍则跳过 A*
+    {
+        int fast = classic_try_fast_cost(box_idx, target_idx);
+        if (fast >= 0) return fast;
+    }
+
+    // 回退到完整 A*（读状态，不修改）
     SubtaskResult res = solve_subtask_by_pos(box_pos, tgt_pos);
 
     if (!res.success) return CLASSIC_INF_COST;
 
-    // Cost = total actions (walk + push steps) + initial-walk penalty.
-    // The Hungarian computes all costs from a single player position,
-    // yet only the first-pushed box actually pays its full walk; every
-    // subsequent box would start from a different position.  Doubling
-    // the initial walk cost gives nearby boxes a natural advantage in
-    // the assignment, reducing cross-map backtracking.
     int cost = res.path.size;
     if (CLASSIC_TRAVEL_PENALTY_FACTOR > 0) {
         int initial_walk = 0;
@@ -6738,7 +6819,7 @@ int SemanticSolver::classic_compute_real_cost(int box_idx, int target_idx) {
             if (res.path.data[i].type == ActionType::MOVE) {
                 initial_walk++;
             } else {
-                break;  // stop at first push or non-move action
+                break;
             }
         }
         cost += initial_walk * CLASSIC_TRAVEL_PENALTY_FACTOR;
@@ -6862,6 +6943,9 @@ bool SemanticSolver::classic_solve_greedy() {
     g_classic_error_code = CLS_ERR_NONE;
 
     while (true) {
+        // 失效 BFS 距离表缓存 — 本轮可能有炸弹炸墙，grid 已变
+        s_cached_goal_target = {-1, -1};
+
         if (!dry_run && !g_demo_enabled) {
             g_classic_error_code = CLS_ERR_DEMO_DISABLED;
             return false;
@@ -7029,13 +7113,13 @@ bool SemanticSolver::classic_solve_greedy() {
                     int improvement = old_sum - new_sum;
                     if (improvement <= 0) continue;
 
-                    // Bomb push cost: distance from nearest bomb x 10 steps
+                    // Bomb push cost: distance from nearest bomb x 5 steps
                     int bomb_dist = 99999;
                     for (int bi = 0; bi < bomb_count; ++bi) {
                         int d = heuristic(bombs[bi], wall);
                         if (d < bomb_dist) bomb_dist = d;
                     }
-                    int net = improvement - bomb_dist * 10;
+                    int net = improvement - bomb_dist * 5;
 
                     if (net > best_net) {
                         best_net = net;
@@ -7043,8 +7127,8 @@ bool SemanticSolver::classic_solve_greedy() {
                     }
                 }
 
-                // Execute best shortcut if net benefit > 20 (2+ steps saved)
-                if (best_wall.x != -1 && best_net > 20) {
+                // Execute best shortcut if net benefit > 0 (any improvement after bomb push cost)
+                if (best_wall.x != -1 && best_net > 0) {
                     solver_log("Classic: shortcut bomb -> wall (%d,%d) net=%d",
                                best_wall.x+1, best_wall.y+1, best_net);
                     if (execute_bomb_task(best_wall)) {
@@ -7170,43 +7254,63 @@ bool SemanticSolver::classic_solve_greedy() {
                 int total = cost_now;
 
                 if (nb > 1) {
-                    point saved_player = player;
-                    player = res.new_player_pos;
-
-                    bool saved_active = boxes[bi].active;
-                    boxes[bi].active = false;
-
-                    int n2 = (nb - 1) > (nt - 1) ? (nb - 1) : (nt - 1);
-                    int cost2[MAX_BOXES * MAX_TARGETS];
-                    for (int k = 0; k < n2 * n2; ++k) cost2[k] = CLASSIC_INF_COST;
-
+                    // 下界剪枝：用 Manhattan 估算剩余代价。若下界已 ≥ best_total，
+                    // 则跳过昂贵的 Hungarian+A* 重算（true_total ≥ lb ≥ best_total）。
+                    int lb_remaining = 0;
                     for (int b2 = 0; b2 < nb; ++b2) {
                         if (b2 == b) continue;
-                        int bi2 = (b2 < b) ? b2 : (b2 - 1);
-
+                        point bp = boxes[box_indices[b2]].pos;
+                        int min_mh = CLASSIC_INF_COST;
                         for (int t2 = 0; t2 < nt; ++t2) {
                             if (t2 == t_assigned) continue;
-                            int ti2 = (t2 < t_assigned) ? t2 : (t2 - 1);
-                            cost2[bi2 * n2 + ti2] = classic_compute_raw_cost(box_indices[b2], tgt_indices[t2]);
+                            int mh = abs(bp.x - targets[tgt_indices[t2]].pos.x)
+                                   + abs(bp.y - targets[tgt_indices[t2]].pos.y);
+                            if (mh < min_mh) min_mh = mh;
                         }
+                        if (min_mh < CLASSIC_INF_COST) lb_remaining += min_mh;
                     }
 
-                    boxes[bi].active = saved_active;
-                    player = saved_player;
+                    if (cost_now + lb_remaining >= best_total) {
+                        total = cost_now + lb_remaining;  // 跳过高开销重算
+                    } else {
+                        point saved_player = player;
+                        player = res.new_player_pos;
 
-                    int assignment2[MAX_BOXES];
-                    for (int k = 0; k < n2; ++k) assignment2[k] = -1;
-                    classic_hungarian(cost2, n2, assignment2);
+                        bool saved_active = boxes[bi].active;
+                        boxes[bi].active = false;
 
-                    int remaining = 0;
-                    for (int b2 = 0; b2 < (nb - 1); ++b2) {
-                        int t2 = assignment2[b2];
-                        if (t2 >= 0 && t2 < (nt - 1)) {
-                            int c2 = cost2[b2 * n2 + t2];
-                            if (c2 < CLASSIC_INF_COST) remaining += c2;
+                        int n2 = (nb - 1) > (nt - 1) ? (nb - 1) : (nt - 1);
+                        int cost2[MAX_BOXES * MAX_TARGETS];
+                        for (int k = 0; k < n2 * n2; ++k) cost2[k] = CLASSIC_INF_COST;
+
+                        for (int b2 = 0; b2 < nb; ++b2) {
+                            if (b2 == b) continue;
+                            int bi2 = (b2 < b) ? b2 : (b2 - 1);
+
+                            for (int t2 = 0; t2 < nt; ++t2) {
+                                if (t2 == t_assigned) continue;
+                                int ti2 = (t2 < t_assigned) ? t2 : (t2 - 1);
+                                cost2[bi2 * n2 + ti2] = classic_compute_raw_cost(box_indices[b2], tgt_indices[t2]);
+                            }
                         }
+
+                        boxes[bi].active = saved_active;
+                        player = saved_player;
+
+                        int assignment2[MAX_BOXES];
+                        for (int k = 0; k < n2; ++k) assignment2[k] = -1;
+                        classic_hungarian(cost2, n2, assignment2);
+
+                        int remaining = 0;
+                        for (int b2 = 0; b2 < (nb - 1); ++b2) {
+                            int t2 = assignment2[b2];
+                            if (t2 >= 0 && t2 < (nt - 1)) {
+                                int c2 = cost2[b2 * n2 + t2];
+                                if (c2 < CLASSIC_INF_COST) remaining += c2;
+                            }
+                        }
+                        total = cost_now + remaining;
                     }
-                    total = cost_now + remaining;
                 }
 
                 if (total < best_total) {

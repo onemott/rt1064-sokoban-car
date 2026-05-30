@@ -101,7 +101,7 @@
 //   lookahead 在复杂地图（N≥3）中可能找到更优推箱顺序，
 //   代价是每轮迭代 O(N²×A*)。
 //   注释掉 = 纯贪心：匈牙利分派后直接挑最便宜的箱→目标，lookahead 仅作后备。
-#define CLASSIC_USE_FULL_LOOKAHEAD
+//#define CLASSIC_USE_FULL_LOOKAHEAD
 
 // 游戏模式常量（与 SemanticSolver::game_mode 一致）
 #define GAME_MODE_CLASSIC  0  // Classic：无 ID，推箱子+炸弹
@@ -606,6 +606,7 @@ private:
     // Cost computation
     int classic_compute_real_cost(int box_idx, int target_idx);
     int classic_compute_raw_cost(int box_idx, int target_idx);
+    int classic_try_fast_cost(int box_idx, int target_idx);  // 开放地图快检，失败返回-1
     void classic_build_cost_matrix(int* cost, int* box_indices, int nb, int* target_indices, int nt);
 
     // Hungarian algorithm (min-cost assignment, O(n^3))
