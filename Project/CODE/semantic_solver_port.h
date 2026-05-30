@@ -97,9 +97,10 @@
 //   2 = 激进 — 可能接受稍长路径以换取更少转弯
 #define CLASSIC_TURN_PENALTY  1
 
-// 算法选择 — 注释掉可回退到旧版 1-step lookahead（裸代价缩减矩阵），
-// 替代默认的纯贪心分派。lookahead 在复杂地图（N≥3）中可能找到更优
-// 推箱顺序，代价是每轮迭代 O(N²×A*)。
+// 算法选择：定义此宏启用完整 1-step lookahead，注释掉则走纯贪心快速通道。
+//   lookahead 在复杂地图（N≥3）中可能找到更优推箱顺序，
+//   代价是每轮迭代 O(N²×A*)。
+//   注释掉 = 纯贪心：匈牙利分派后直接挑最便宜的箱→目标，lookahead 仅作后备。
 #define CLASSIC_USE_FULL_LOOKAHEAD
 
 // 游戏模式常量（与 SemanticSolver::game_mode 一致）
