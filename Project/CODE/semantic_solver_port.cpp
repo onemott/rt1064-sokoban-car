@@ -1755,6 +1755,24 @@ bool SemanticSolver::deactivate_box_by_map_idx(int map_idx) {
     return true;
 }
 
+int SemanticSolver::get_map_idx_for_box_index(int box_idx) const {
+    if (box_idx < 0 || box_idx >= box_count) return -1;
+    if (!boxes[box_idx].active) return -1;
+    char id = boxes[box_idx].id;
+    int occurrence = 0;
+    for (int k = 0; k < box_idx; ++k) {
+        if (boxes[k].active && boxes[k].id == id) ++occurrence;
+    }
+    int count = 0;
+    for (int m = 0; m < mapping_count; ++m) {
+        if (mapping[m].box == id) {
+            if (count == occurrence) return m;
+            ++count;
+        }
+    }
+    return -1;
+}
+
 void SemanticSolver::solver_log(const char* fmt, ...) {
     // Increment head (circular buffer)
     log_head = (log_head + 1) % LOG_HISTORY;
@@ -3765,11 +3783,12 @@ SemanticSolver::BufferResult SemanticSolver::find_buffer_move() {
                  last_buffer_id = boxes[i].id;
                  last_buffer_from = boxes[i].pos; // Where we are moving FROM
                  
-                 return {true, boxes[i].id, -1, buffer_pos, try_move.path, try_move.new_player_pos};
+                 int bm_idx = get_map_idx_for_box_index(i);
+                 return {true, boxes[i].id, bm_idx, buffer_pos, try_move.path, try_move.new_player_pos};
              }
         }
     }
-    
+
     // Try to move BOMBS to buffer positions
     for(int i=0; i<bomb_count; ++i) {
         SimpleVector<point> neighbors = get_neighbors(bombs[i]);

@@ -34,10 +34,6 @@
 // L 形路径保证最少转弯 (≤1 次) 且步数不变, 对开放地图可减少路径抖动
 #define SEMANTIC_OBSERVE_PATH_OPT      1
 
-// DIR_SCORE 逐节点详细日志: 1=输出每节点方向评分, 0=安静模式
-// 仅当 debug_stats 开启时生效; 日常调试建议置 0 以减少日志噪音
-#define SDBG_DIR_SCORE_VERBOSE         0
-
 // --- 返回发车区配置 ---
 #define ENABLE_RETURN_OBSTACLE_AVOID  0   // 0=不考虑障碍直接返回(默认), 1=BFS路径规划绕障返回
 
@@ -54,10 +50,14 @@
 // 0 = 返回最近发车区（从 LEFT/RIGHT 中选距离当前位置更近的）
 #define RETURN_TO_ORIGINAL_ZONE 0
 
+// DIR_SCORE 逐节点详细日志: 1=输出每节点方向评分, 0=安静模式
+// 仅当 debug_stats 开启时生效; 日常调试建议置 0 以减少日志噪音
+#define SDBG_DIR_SCORE_VERBOSE         0
+
 // 串口调试输出精简开关：
 // 0 = 完整输出（默认，行为不变）
 // 1 = 极简输出（仅保留错误/警告/关键结果，sdbg_step/sdbg_auto 逐帧地图原封保留）
-#define SDBG_MINIMAL_OUTPUT 1
+#define SDBG_MINIMAL_OUTPUT 0
 
 // 发车区返航锚点网格坐标 (row, col)，0-based
 // 用户给出的中心目标为 1-based：右发车区(6.5,15.5)，左发车区(6.5,0.5)
@@ -461,6 +461,7 @@ private:
     void set_box_pos_by_map_idx(int map_idx, point p);
     point get_target_pos_by_map_idx(int map_idx) const;
     bool deactivate_box_by_map_idx(int map_idx);
+    int  get_map_idx_for_box_index(int box_idx) const;
 
     // Search
     SimpleVector<point> get_neighbors(point p);
