@@ -30,7 +30,12 @@
 // 则明确报错退出，避免无限重试或把失败目标伪装成 verified。
 #define SEMANTIC_OBSERVE_MAX_RETRIES   3
 
+// 观察路径优化: 1=尝试 L 形路径 (行列/列行优先) 替代 BFS, 0=原 BFS 路径
+// L 形路径保证最少转弯 (≤1 次) 且步数不变, 对开放地图可减少路径抖动
 #define SEMANTIC_OBSERVE_PATH_OPT      1
+
+// DIR_SCORE 逐节点详细日志: 1=输出每节点方向评分, 0=安静模式
+// 仅当 debug_stats 开启时生效; 日常调试建议置 0 以减少日志噪音
 #define SDBG_DIR_SCORE_VERBOSE         0
 
 // --- 返回发车区配置 ---
