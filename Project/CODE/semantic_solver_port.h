@@ -77,31 +77,52 @@
 #define PUSH_DELIVER_COLLISION_MARGIN_GRID         (-0.25f)
 
 // ============================================================================
-// Classic Solver Configuration
+// Classic Solver — 优化开关（集中管理，按需调整）
 // ============================================================================
 
-// Infinity sentinel for cost matrices.  Must be larger than any feasible path.
+// 无穷大哨兵，大于任何可行路径代价
 #define CLASSIC_INF_COST            999999
 
-// 空走惩罚：对子任务首次推箱前的玩家步行步数施加倍率。
-//   匈牙利分配基于单一玩家位置计算所有箱→目标的代价，但实际上只有
-//   第一个被推的箱子才真正支付空走；后续箱子起点不同。对初始步行
-//   额外加价让就近的箱子在分配中占优，减少跨图来回奔波。
-//   0 = 关闭（原始行为）
-//   1 = 初始步行按原值计入（推荐）
+// ── 1. 代价函数 ───────────────────────────────────────────────────────
+// 空走惩罚：子任务首次推箱前，玩家初始步行的倍率。
+//   匈牙利基于单一玩家位置对所有箱→目标计费，但仅首箱真正支付空走，
+//   后续箱起点不同。倍率让近箱在分配中占优，减少跨图来回奔波。
+//   0 = 关闭    1 = 推荐（初始步数按原值计入）
 #define CLASSIC_TRAVEL_PENALTY_FACTOR  1
 
-// 转向惩罚：A* 子任务中每次改变推箱方向的 g-cost 增量
-//   0 = 关闭 — 仅靠方向排序弱 tiebreaker（旧行为）
-//   1 = 推荐 — 引导 A* 偏好 L 型直行路径，减少转弯
-//   2 = 激进 — 可能接受稍长路径以换取更少转弯
+// 转向惩罚：A* 每次变换推箱方向，g-cost 加此值。
+//   让 A* 代价函数本身偏好 L 型直行路径，而非仅依赖搜索顺序的弱 tiebreaker。
+//   L 型（1 转）g=N+1，zigzag（N-1 转）g=2N-1，差距随路径线性放大。
+//   0 = 关闭    1 = 推荐（轻微偏好）    2 = 激进（可能多走一步以换取少转）
 #define CLASSIC_TURN_PENALTY  1
 
-// 算法选择：定义此宏启用完整 1-step lookahead，注释掉则走纯贪心快速通道。
-//   lookahead 在复杂地图（N≥3）中可能找到更优推箱顺序，
-//   代价是每轮迭代 O(N²×A*)。
-//   注释掉 = 纯贪心：匈牙利分派后直接挑最便宜的箱→目标，lookahead 仅作后备。
+// ── 2. 算法策略 ───────────────────────────────────────────────────────
+// 推箱顺序：定义此宏 → 完整 1-step lookahead（模拟每候选首推后对剩余箱
+//   重跑 Hungarian，选全局最优）；注释掉 → 纯贪心（直接挑最便宜箱→目标，
+//   lookahead 仅在无候选时兜底）。复杂地图 N≥3 时 lookahead 更优，
+//   代价 O(N²×A*) 每轮迭代。
 //#define CLASSIC_USE_FULL_LOOKAHEAD
+
+// ── 3. 性能优化 ───────────────────────────────────────────────────────
+// BFS 距离表缓存：按 target_pos 缓存纯墙 BFS 表（不回避箱子，使缓存与
+//   箱状态无关）。Hungarian 阶段同一目标被 N 次 subtask 重复 BFS，
+//   缓存后仅首次执行，后续 O(rows×cols) 内存拷贝。N=5 时 25→5 次 BFS。
+//   注释掉 → 每次 subtask 重建 BFS（旧行为，避箱启发）。
+#define CLASSIC_BFS_CACHE
+
+// 开放地图快检：箱→目标 L 型直线上无墙且无其他箱时，跳过 A*，
+//   直接用 Manhattan + 步行估算返回代价（语义与 classic_compute_real_cost
+//   一致）。快检失败时自动回退 A*，零风险。
+//   注释掉 → 每次走完整 A*（旧行为）。
+#define CLASSIC_FAST_PATH
+
+// lookahead 候选剪枝：先以 sum-of-min-Manhattan 估算剩余代价下界，
+//   若 cost_now + 下界 ≥ best_total，则跳过昂贵的 (N-1)×(M-1) 次 A* +
+//   Hungarian 重算（true_total ≥ 下界 ≥ best_total，safe prune）。
+//   注释掉 → 每候选都完整重算（旧行为）。
+#define CLASSIC_LOOKAHEAD_PRUNE
+
+// ── 4. 地图常量 ───────────────────────────────────────────────────────
 
 // 游戏模式常量（与 SemanticSolver::game_mode 一致）
 #define GAME_MODE_CLASSIC  0  // Classic：无 ID，推箱子+炸弹

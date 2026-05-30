@@ -2504,11 +2504,14 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
      * ------------------------------------------------------------------ */
     static int16_t goal_dist_tbl[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
 
+#ifdef CLASSIC_BFS_CACHE
     if (s_cached_goal_target == target_pos) {
         for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri)
             for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci)
                 goal_dist_tbl[ri][ci] = s_cached_goal_dist[ri][ci];
-    } else {
+    } else
+#endif
+    {
         for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri)
             for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci)
                 goal_dist_tbl[ri][ci] = -1;
@@ -2530,16 +2533,29 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     if (np.x >= rows || np.y >= cols) continue;
                     if (np.x >= SOLVER_REPLAY_MAX_ROWS || np.y >= SOLVER_REPLAY_MAX_COLS) continue;
                     if (is_wall(np.x, np.y)) continue;
+#ifdef CLASSIC_BFS_CACHE
+                    // 纯墙 BFS：不回避箱子，使缓存与箱位置无关
+#else
+                    {
+                        bool blocked = false;
+                        for (int k = 0; k < other_boxes.size; ++k) {
+                            if (other_boxes[k] == np) { blocked = true; break; }
+                        }
+                        if (blocked) continue;
+                    }
+#endif
                     if (goal_dist_tbl[np.x][np.y] != -1) continue;
                     goal_dist_tbl[np.x][np.y] = (int16_t)(goal_dist_tbl[cp.x][cp.y] + 1);
                     gq.push(np);
                 }
             }
         }
+#ifdef CLASSIC_BFS_CACHE
         for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri)
             for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci)
                 s_cached_goal_dist[ri][ci] = goal_dist_tbl[ri][ci];
         s_cached_goal_target = target_pos;
+#endif
     }
     #define GOAL_H(bp)  \
         (((bp).x >= 0 && (bp).x < SOLVER_REPLAY_MAX_ROWS && \
@@ -6802,10 +6818,12 @@ int SemanticSolver::classic_compute_real_cost(int box_idx, int target_idx) {
     if (box_pos == tgt_pos) return 0;
 
     // 开放地图快检：L 型无障碍则跳过 A*
+#ifdef CLASSIC_FAST_PATH
     {
         int fast = classic_try_fast_cost(box_idx, target_idx);
         if (fast >= 0) return fast;
     }
+#endif
 
     // 回退到完整 A*（读状态，不修改）
     SubtaskResult res = solve_subtask_by_pos(box_pos, tgt_pos);
@@ -6943,8 +6961,10 @@ bool SemanticSolver::classic_solve_greedy() {
     g_classic_error_code = CLS_ERR_NONE;
 
     while (true) {
-        // 失效 BFS 距离表缓存 — 本轮可能有炸弹炸墙，grid 已变
+        // 失效 BFS 距离表缓存 — 本轮可能有炸弹炸墙导致 grid 变化
+#ifdef CLASSIC_BFS_CACHE
         s_cached_goal_target = {-1, -1};
+#endif
 
         if (!dry_run && !g_demo_enabled) {
             g_classic_error_code = CLS_ERR_DEMO_DISABLED;
@@ -7254,6 +7274,7 @@ bool SemanticSolver::classic_solve_greedy() {
                 int total = cost_now;
 
                 if (nb > 1) {
+#ifdef CLASSIC_LOOKAHEAD_PRUNE
                     // 下界剪枝：用 Manhattan 估算剩余代价。若下界已 ≥ best_total，
                     // 则跳过昂贵的 Hungarian+A* 重算（true_total ≥ lb ≥ best_total）。
                     int lb_remaining = 0;
@@ -7272,7 +7293,9 @@ bool SemanticSolver::classic_solve_greedy() {
 
                     if (cost_now + lb_remaining >= best_total) {
                         total = cost_now + lb_remaining;  // 跳过高开销重算
-                    } else {
+                    } else
+#endif
+                    {
                         point saved_player = player;
                         player = res.new_player_pos;
 
