@@ -2721,8 +2721,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         for (int a = 0; a < 3; ++a)
             for (int b = a + 1; b < 4; ++b) {
                 int da = sorted[a], db = sorted[b];
-                int ca = (curr.last_push_dir >= 0 && da == curr.last_push_dir) ? 3 : 0;
-                int cb = (curr.last_push_dir >= 0 && db == curr.last_push_dir) ? 3 : 0;
+                int ca = (curr.last_push_dir >= 0 && da == curr.last_push_dir) ? 8 : 0;
+                int cb = (curr.last_push_dir >= 0 && db == curr.last_push_dir) ? 8 : 0;
                 int sa = ca - h_after[da] * 4 + mobility[da];
                 int sb = cb - h_after[db] * 4 + mobility[db];
                 if (sb > sa) {
@@ -2808,7 +2808,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             if (player_reachable) {
                 // Valid Push
                 StateNode next_node;
-                next_node.g = curr.g + 1;
+                int turn_penalty = (curr.last_push_dir >= 0 && curr.last_push_dir != i)
+                                   ? CLASSIC_TURN_PENALTY : 0;
+                next_node.g = curr.g + 1 + turn_penalty;
                 next_node.h = GOAL_H(next_box);
                 next_node.f = next_node.g + next_node.h;
                 next_node.b_pos = next_box;
@@ -2822,30 +2824,35 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                      next_node.path.push_back({ActionType::MOVE, p_path[k], 0, point()});
                 }
                 
-                // Add Push Action
+                // Add Push Action (bomb: push into wall, then explode as separate step)
                 Action push_action;
                 push_action.type = ActionType::PUSH;
                 push_action.pos = next_box; // Box moves to here
                 push_action.box_char = box_char;
                 push_action.player_to = curr.b_pos; // Player ends up here
-                
-                // Special case: Bomb Explosion
-                if (is_bomb_task && box_char == '*' && next_box == target_pos) {
-                    push_action.type = ActionType::EXPLODE;
-                    push_action.pos = target_pos;
-                    push_action.player_to = curr.b_pos;
-                }
-                
                 next_node.path.push_back(push_action);
-                
+
+                bool exploded = false;
+                if (is_bomb_task && box_char == '*' && next_box == target_pos) {
+                    // Bomb reached target wall — push complete, now explode at wall.
+                    // Separate EXPLODE action so sdbg replay shows bomb at wall
+                    // before it disappears.
+                    Action boom;
+                    boom.type        = ActionType::EXPLODE;
+                    boom.pos         = target_pos;       // explosion centre
+                    boom.box_char    = '*';
+                    boom.player_to   = curr.b_pos;       // player does not move
+                    next_node.path.push_back(boom);
+                    exploded = true;
+                }
+
                 // Mark Visited
                 VIS_SET(next_box.x, next_box.y, curr.b_pos.x, curr.b_pos.y);
-                
+
                 open_list.push_back(next_node);
                 if (open_list.size > max_open_size) max_open_size = open_list.size;
-                
-                // Optimization: if this is a bomb task and we just pushed into wall, we are done!
-                if (push_action.type == ActionType::EXPLODE) {
+
+                if (exploded) {
                      if (debug_stats) SDBG_LOG("[SDBG] Subtask OK(bomb): iters=%d, max_open=%d\n", iterations, max_open_size);
                      return {true, box_char, next_box, next_node.path, next_node.p_pos};
                 }
@@ -4051,15 +4058,30 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                     }
                 }
                 
+                // Remove Bomb — the preceding PUSH already moved the bomb
+                // to action.pos (the wall), so search there, not target_pos.
+                int bomb_idx = -1;
                 for(int b=0; b<bomb_count; ++b) {
-                    if (bombs[b].x == target_pos.x && bombs[b].y == target_pos.y) {
-                        bombs[b].x = -1;
-                        bombs[b].y = -1;
+                    if (bombs[b] == action.pos) {
+                        bomb_idx = b;
                         break;
                     }
                 }
+                if (bomb_idx != -1) {
+                    if (bomb_idx < bomb_count - 1) bombs[bomb_idx] = bombs[bomb_count - 1];
+                    bomb_count--;
+                } else {
+                    // Fallback: bomb within Manhattan distance 1
+                    for(int k=0; k<bomb_count; ++k) {
+                        if (heuristic(bombs[k], action.pos) <= 1) {
+                            if (k < bomb_count - 1) bombs[k] = bombs[bomb_count - 1];
+                            bomb_count--;
+                            break;
+                        }
+                    }
+                }
             }
-            
+
             if (!semantic_manual_pause_if_stepwise(SEMANTIC_MANUAL_STATE_PAUSED_STEP, last_action_status)) {
                 return false;
             }
@@ -4548,10 +4570,11 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                 }
             }
             
-            // Remove Bomb
+            // Remove Bomb — the preceding PUSH already moved the bomb to
+            // action.pos (the wall), so search there, not target_pos.
             int bomb_idx = -1;
             for(int b=0; b<bomb_count; ++b) {
-                if (bombs[b] == target_pos) { // Bomb was at player_to
+                if (bombs[b] == action.pos) {
                     bomb_idx = b;
                     break;
                 }
@@ -4561,20 +4584,20 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                 if (bomb_idx < bomb_count - 1) bombs[bomb_idx] = bombs[bomb_count - 1];
                 bomb_count--;
             } else {
-                 // Fallback
+                 // Fallback: bomb within Manhattan distance 1 of explosion centre
                  for(int k=0; k<bomb_count; ++k) {
-                     if (heuristic(bombs[k], target_pos) <= 1) {
+                     if (heuristic(bombs[k], action.pos) <= 1) {
                          if (k < bomb_count - 1) bombs[k] = bombs[bomb_count - 1];
                          bomb_count--;
                          break;
                      }
                  }
             }
-            
-            // IMPORTANT: Update player position to where the bomb was!
+
+            // Player already at action.player_to from the preceding PUSH
             player = action.player_to;
         }
-        
+
         // Visualize
         if (path_capture) {
             if (path_capture->empty() || (*path_capture)[path_capture->size - 1] != player) {

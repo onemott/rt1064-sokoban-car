@@ -49,7 +49,7 @@
 // 串口调试输出精简开关：
 // 0 = 完整输出（默认，行为不变）
 // 1 = 极简输出（仅保留错误/警告/关键结果，sdbg_step/sdbg_auto 逐帧地图原封保留）
-#define SDBG_MINIMAL_OUTPUT 1
+#define SDBG_MINIMAL_OUTPUT 0
 
 // 发车区返航锚点网格坐标 (row, col)，0-based
 // 用户给出的中心目标为 1-based：右发车区(6.5,15.5)，左发车区(6.5,0.5)
@@ -91,11 +91,18 @@
 //   1 = double-count initial walks (recommended)
 #define CLASSIC_TRAVEL_PENALTY_FACTOR  1
 
+// Turn penalty: g-cost increment per push-direction change in A* subtask.
+//   0 = off — direction-ordering tiebreaker only (legacy behaviour)
+//   1 = recommended — mild preference for L-shaped (straight-line) paths
+//   2 = aggressive — may accept slightly longer paths to avoid turns
+#define CLASSIC_TURN_PENALTY  1
+
 // Algorithm selection — uncomment to revert to the legacy 1-step lookahead
 // (with raw-cost reduced matrix) instead of the default pure-greedy
 // selection.  The lookahead may find better push orders on complex maps
 // (n >= 3) at the cost of O(n^2 * A*) per iteration.
-// #define CLASSIC_USE_FULL_LOOKAHEAD
+
+#define CLASSIC_USE_FULL_LOOKAHEAD
 
 // 游戏模式常量（与 SemanticSolver::game_mode 一致）
 #define GAME_MODE_CLASSIC  0  // Classic：无 ID，推箱子+炸弹
