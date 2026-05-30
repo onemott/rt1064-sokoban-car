@@ -538,8 +538,8 @@ int sdbg_load(int argc, char** argv)
     /* --- Step 5: render interactive grid --- */
     dbg_render_grid();
 
-    rt_kprintf("[SDBG] Map %d loaded, auto-detected mode: %s\n",
-               idx, detected_mode ? "Semantic" : "Classic");
+    rt_kprintf("[SDBG] Map %s loaded, auto-detected mode: %s\n",
+               map_table[idx].name, detected_mode ? "Semantic" : "Classic");
 #if !SDBG_MINIMAL_OUTPUT
     rt_kprintf("[SDBG] Use 'sdbg_solve' to compute path.\n");
 #endif

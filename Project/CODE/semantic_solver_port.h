@@ -30,6 +30,9 @@
 // 则明确报错退出，避免无限重试或把失败目标伪装成 verified。
 #define SEMANTIC_OBSERVE_MAX_RETRIES   3
 
+#define SEMANTIC_OBSERVE_PATH_OPT      1
+#define SDBG_DIR_SCORE_VERBOSE         0
+
 // --- 返回发车区配置 ---
 #define ENABLE_RETURN_OBSTACLE_AVOID  0   // 0=不考虑障碍直接返回(默认), 1=BFS路径规划绕障返回
 
@@ -447,6 +450,13 @@ private:
     point get_box_pos(char id) const;
     void set_box_pos(char id, point p);
 
+    // Mapping-index-based accessors for duplicate-ID safety.
+    int  get_box_index_by_map_idx(int map_idx) const;
+    point get_box_pos_by_map_idx(int map_idx) const;
+    void set_box_pos_by_map_idx(int map_idx, point p);
+    point get_target_pos_by_map_idx(int map_idx) const;
+    bool deactivate_box_by_map_idx(int map_idx);
+
     // Search
     SimpleVector<point> get_neighbors(point p);
     SimpleVector<point> bfs_path(point start, point end, const SimpleVector<point>& obstacles);
@@ -461,13 +471,14 @@ private:
     struct Task {
         TaskType type;
         char id;
+        int map_idx;
         point target;
         int priority;
         int cost;
         int benefit;
     };
 
-    SimpleVector<Task> evaluate_tasks(const SimpleVector<char>& pending_tasks);
+    SimpleVector<Task> evaluate_tasks(const SimpleVector<int>& pending_tasks);
     int calculate_bomb_benefit(point wall_pos, point box_pos, point box_target);
     SimpleVector<point>* path_capture;
     SolverReplayCaptureFn replay_capture_fn;
@@ -483,17 +494,19 @@ private:
     struct SubtaskResult {
         bool success;
         char box_char;
+        int map_idx;
         point new_box_pos;
         SimpleVector<Action> path;
         point new_player_pos;
     };
 
-    SubtaskResult solve_subtask(char box_char, point target_pos_override = point(-1, -1));
+    SubtaskResult solve_subtask(char box_char, int map_idx = -1, point target_pos_override = point(-1, -1));
     SubtaskResult solve_subtask_by_pos(point start_pos, point target_pos);
 
     struct BufferResult {
         bool success;
         char box_char;
+        int map_idx;
         point target_pos;
         SimpleVector<Action> path;
         point new_player_pos;
@@ -586,7 +599,7 @@ private:
 
     // Mobility Analysis
     void compute_reachable(point start, bool visited[32][32]);
-    int count_pushable_moves_for_box(char box_id);
+    int count_pushable_moves_for_box(char box_id, int map_idx = -1);
 
     // Logging System
     static const int LOG_HISTORY = 20;
