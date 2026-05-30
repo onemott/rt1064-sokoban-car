@@ -4226,10 +4226,23 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                          }
                      }
                  } else {
+                     // Prefer position-based matching (safe with duplicate IDs).
+                     // Falls back to char-based for edge cases where player_to
+                     // might not exactly match boxes[].pos.
+                     bool box_updated = false;
                      for (int kb = 0; kb < box_count; ++kb) {
                          if (boxes[kb].active && boxes[kb].pos == action.player_to) {
                              boxes[kb].pos = action.pos;
+                             box_updated = true;
                              break;
+                         }
+                     }
+                     if (!box_updated) {
+                         for (int kb = 0; kb < box_count; ++kb) {
+                             if (boxes[kb].active && boxes[kb].id == action.box_char) {
+                                 boxes[kb].pos = action.pos;
+                                 break;
+                             }
                          }
                      }
 
