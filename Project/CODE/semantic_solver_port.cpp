@@ -2375,7 +2375,7 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
                     }
                     
                     int bomb_prio = 5000 + benefit - (min_bomb_dist * 10);
-                    tasks.push_back({TaskType::TASK_BOMB, '*', wall_pos, bomb_prio, min_bomb_dist, benefit});
+                    tasks.push_back({TaskType::TASK_BOMB, '*', -1, wall_pos, bomb_prio, min_bomb_dist, benefit});
                 }
             }
             
@@ -2424,7 +2424,7 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
                              }
                              
                              int bomb_prio = 5000 + benefit - (min_dist * 10);
-                             tasks.push_back({TaskType::TASK_BOMB, '*', wp, bomb_prio, min_dist, benefit});
+                             tasks.push_back({TaskType::TASK_BOMB, '*', -1, wp, bomb_prio, min_dist, benefit});
                              
                              solver_log("[Plan] Bomb (%d,%d) Mob %d->%d G:%d Ben:%d", 
                                        wp.x, wp.y, before_mobility, after_mobility, gain, benefit);
@@ -2937,7 +2937,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
 
                 if (exploded) {
                      if (debug_stats) SDBG_LOG("[SDBG] Subtask OK(bomb): iters=%d, max_open=%d\n", iterations, max_open_size);
-                     return {true, box_char, next_box, next_node.path, next_node.p_pos};
+                     return {true, box_char, -1, next_box, next_node.path, next_node.p_pos};
                 }
             }
         }
@@ -2945,7 +2945,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     
     if (debug_stats) SDBG_LOG("[SDBG] Subtask FAIL: iters=%d, max_open=%d\n", iterations, max_open_size);
     #undef GOAL_H
-    return {false, 0, point(), SimpleVector<Action>(0), point()};
+    return {false, 0, -1, point(), SimpleVector<Action>(0), point()};
 }
 
 SimpleVector<point> SemanticSolver::get_neighbors(point p) {
@@ -3765,7 +3765,7 @@ SemanticSolver::BufferResult SemanticSolver::find_buffer_move() {
                  last_buffer_id = boxes[i].id;
                  last_buffer_from = boxes[i].pos; // Where we are moving FROM
                  
-                 return {true, boxes[i].id, buffer_pos, try_move.path, try_move.new_player_pos};
+                 return {true, boxes[i].id, -1, buffer_pos, try_move.path, try_move.new_player_pos};
              }
         }
     }
@@ -3792,12 +3792,12 @@ SemanticSolver::BufferResult SemanticSolver::find_buffer_move() {
                  last_buffer_id = '*';
                  last_buffer_from = bombs[i];
                  
-                 return {true, '*', buffer_pos, try_move.path, try_move.new_player_pos};
+                 return {true, '*', -1, buffer_pos, try_move.path, try_move.new_player_pos};
              }
         }
     }
     
-    return {false, 0, point(), SimpleVector<Action>(0), point()};
+    return {false, 0, -1, point(), SimpleVector<Action>(0), point()};
 }
 
 bool SemanticSolver::execute_bomb_task(point target_wall_in) {
