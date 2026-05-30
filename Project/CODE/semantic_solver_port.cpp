@@ -6055,7 +6055,8 @@ void SemanticSolver::solve() {
             ObservationPlan plan;
             if (!plan_next_semantic_observation(&plan) || !plan.exists) {
                 PRINT_MSG("All verified!\n");
-                break; 
+                SDBG_LOG("[OBS-P1] all verified, exiting Phase 1 loop\n");
+                break;
             }
 
             if (plan.skip_inference) {
@@ -6249,6 +6250,7 @@ void SemanticSolver::solve() {
         // Classic mode: independent solve path
         classic_solve_phase2();
     } else {
+    SDBG_LOG("[PHASE2] enter: game_mode=%d box_count=%d\n", game_mode, box_count);
     PRINT_MSG("Phase 2: Pushing...\n");
     
     // Re-infer mapping dynamically for Semantic mode (Classic uses infer_mapping() from ctor)
@@ -6285,8 +6287,10 @@ void SemanticSolver::solve() {
         
         // 硬前置条件：所有活跃箱子必须完成识别并建 mapping，否则拒绝进入 Phase 2。
         // 之前这里是 warn-and-continue，会导致未配对箱子留在场上、回放正常结束但任务未完成。
+        SDBG_LOG("[PHASE2] mapping_count=%d box_count=%d\n", mapping_count, box_count);
         if (mapping_count < box_count) {
             solver_log("FATAL: %d/%d boxes lack identification, Phase 2 blocked", box_count - mapping_count, box_count);
+            rt_kprintf("[PHASE2] FATAL: %d/%d boxes lack identification, Phase 2 blocked\n", box_count - mapping_count, box_count);
             PRINT_MSG("#FATAL# Identification incomplete: %d boxes not identified. Phase 2 aborted.\n",
                       box_count - mapping_count);
             if (!dry_run) {
@@ -6419,6 +6423,7 @@ void SemanticSolver::solve() {
 
         }
     }
+    SDBG_LOG("[PHASE2] while loop exited, entering Phase 3\n");
     } // end of else (Semantic Phase 2)
     // --- Phase 3: Return to Start (Optional) ---
     if (dry_run) {
