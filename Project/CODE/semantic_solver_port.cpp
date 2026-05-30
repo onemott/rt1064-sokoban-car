@@ -3084,6 +3084,7 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
 
             auto check_point = [&](point p) -> bool {
                 if (p == nb) return true;
+                if (is_wall(p.x, p.y)) return false;
                 for (int k = 0; k < obstacles.size; ++k) {
                     if (obstacles[k] == p) return false;
                 }
