@@ -4753,28 +4753,36 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                      }
                  }
              } else {
+                 // Position-first with char fallback (safe with duplicate IDs)
+                 bool box_updated = false;
                  for (int kb = 0; kb < box_count; ++kb) {
                      if (boxes[kb].active && boxes[kb].pos == action.player_to) {
                          boxes[kb].pos = action.pos;
+                         box_updated = true;
                          break;
+                     }
+                 }
+                 if (!box_updated) {
+                     for (int kb = 0; kb < box_count; ++kb) {
+                         if (boxes[kb].active && boxes[kb].id == action.box_char) {
+                             boxes[kb].pos = action.pos;
+                             break;
+                         }
                      }
                  }
 
-                 // [B方案-通用失活下沉] 若本次 PUSH 是 plan 中针对该 box 的最后一次推动，
-                 // 且推动终点恰好落在任一目的地位置上，则立即将该 box 标记为 inactive。
-                 // 这样，下方 L3050 的 capture_replay_frame() 会把失活状态一并写入回放帧，
-                 // 从而让 sdbg 步进演示在"箱子到达目的地"的那一步立即看到 $ 和 . 同时消失，
-                 // 而不必等到整条 plan 回放完毕才统一失活（原 IDA* 分支的既有缺陷）。
-                 // 该判定对 Phase 2 / Classic Gradient 1 / Classic IDA* 三个求解分支均成立：
-                 // 在各自的 plan 中，每个 box 的"最后一次 PUSH"即为其到达最终位置的那次。
-                 bool is_last_push_of_this_box = true;
+                 // Position-based "last push" check: a later PUSH from the
+                 // same position means the same box is pushed again.
+                 // Safe with duplicate box IDs unlike char-based matching.
+                 bool is_last_push = true;
                  for (int j = i + 1; j < plan.size; ++j) {
-                     if (plan[j].type == ActionType::PUSH && plan[j].box_char == action.box_char) {
-                         is_last_push_of_this_box = false;
+                     if (plan[j].type == ActionType::PUSH
+                         && plan[j].player_to == action.pos) {
+                         is_last_push = false;
                          break;
                      }
                  }
-                 if (is_last_push_of_this_box) {
+                 if (is_last_push) {
                      bool on_target = false;
                      for (int t = 0; t < target_count; ++t) {
                          if (targets[t].pos == action.pos) {
