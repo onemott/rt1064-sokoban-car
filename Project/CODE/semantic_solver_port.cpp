@@ -1417,6 +1417,8 @@ SemanticSolver::SemanticSolver(const char* map_str) {
     reset_pose_sync_state();
     
     game_mode = g_game_mode;
+    phase0_observed_box_idx = -1;
+    phase0_observe_pos = point(-1, -1);
     dry_run = false;
     debug_stats = false;
     memset(classic_target_occupied, 0, sizeof(classic_target_occupied));
@@ -4902,7 +4904,7 @@ static bool turn_to_angle(float target_angle) {
 
     // Use System PID to Turn
     set_position_integration(0); // Pause position integration during rotation
-    SysAPID_MaxO = 5; // Reduce max output for smooth rotation
+    SysAPID_MaxO = 10; // Reduce max output for smooth rotation
     float physical_target = target_angle - g_target_board_offset_deg;
     while (physical_target > 180.0f) physical_target -= 360.0f;
     while (physical_target < -180.0f) physical_target += 360.0f;
@@ -5532,6 +5534,7 @@ void SemanticSolver::solve() {
         SimpleVector<point> best_path;
         int best_path_len = 9999;
         int best_box_dist = 9999;
+        int best_alignment = 0;
         int target_idx = -1;
 
         SimpleVector<point> obstacles;
@@ -5550,6 +5553,7 @@ void SemanticSolver::solve() {
             SimpleVector<point> candidate_path;
             point candidate_neighbor(-1, -1);
             int candidate_path_len = 9999;
+            int candidate_alignment = 0;  // 0=不能推, 1=可推但远离目标, 3=可推且靠近目标
 
             for(int n=0; n<neighbors.size; ++n) {
                 point nb = neighbors[n];
@@ -5564,10 +5568,36 @@ void SemanticSolver::solve() {
 
                 SimpleVector<point> path = bfs_path(player, nb, obstacles);
                 if (!path.empty() || player == nb) {
-                    if (path.size < candidate_path_len) {
+                    // 推箱方向预判：从 nb 推 box，箱子会向 box_pos-nb 方向移动
+                    int align = 0;
+                    point push_dir(box_pos.x - nb.x, box_pos.y - nb.y);
+                    point pushed_to(box_pos.x + push_dir.x, box_pos.y + push_dir.y);
+                    bool push_free = !is_wall(pushed_to.x, pushed_to.y);
+                    if (push_free) {
+                        bool occ = false;
+                        for(int k=0; k<obstacles.size; ++k) {
+                            if (obstacles[k] == pushed_to) { occ = true; break; }
+                        }
+                        if (!occ) {
+                            align = 1;  // 可推，有效推箱方向
+                            for(int t=0; t<target_count; ++t) {
+                                int before = abs(box_pos.x - targets[t].pos.x)
+                                            + abs(box_pos.y - targets[t].pos.y);
+                                int after  = abs(pushed_to.x - targets[t].pos.x)
+                                            + abs(pushed_to.y - targets[t].pos.y);
+                                if (after < before) { align = 3; break; }  // 推近目标
+                            }
+                        }
+                    }
+                    // 有效路径长 = 实际路径 - 对齐奖励（至多偏置3步，避免绕远路）
+                    int effective_len = path.size - align;
+                    int prev_effective = candidate_path_len - candidate_alignment;
+                    if (effective_len < prev_effective ||
+                        (effective_len == prev_effective && align > candidate_alignment)) {
                         candidate_path_len = path.size;
                         candidate_path = path;
                         candidate_neighbor = nb;
+                        candidate_alignment = align;
                     }
                 }
             }
@@ -5576,23 +5606,26 @@ void SemanticSolver::solve() {
             if (candidate_neighbor.x == -1) continue;
 
             int box_dist = heuristic(player, box_pos);
-            if (candidate_path_len < best_path_len ||
-                (candidate_path_len == best_path_len && box_dist < best_box_dist)) {
+            int candidate_eff = candidate_path_len - candidate_alignment;
+            int best_eff = best_path_len - best_alignment;
+            if (candidate_eff < best_eff ||
+                (candidate_eff == best_eff && box_dist < best_box_dist)) {
                 best_path_len = candidate_path_len;
                 best_box_dist = box_dist;
                 best_path = candidate_path;
                 best_neighbor = candidate_neighbor;
                 nearest_box = box_pos;
                 target_idx = i;
+                best_alignment = candidate_alignment;
             }
         }
 
         if (nearest_box.x != -1) {
             solver_log("Detect Mode at Box (%d,%d)", nearest_box.x+1, nearest_box.y+1);
-            SDBG_LOG("[PHASE0] selected box=(%d,%d) observe=(%d,%d) best_path.size=%d\n",
+            SDBG_LOG("[PHASE0] selected box=(%d,%d) observe=(%d,%d) best_path.size=%d alignment=%d\n",
                        nearest_box.x + 1, nearest_box.y + 1,
                        best_neighbor.x + 1, best_neighbor.y + 1,
-                       best_path.size);
+                       best_path.size, best_alignment);
             if (best_neighbor.x != -1) {
                 // Move there
                 SimpleVector<Action> move_actions;
@@ -5710,6 +5743,8 @@ void SemanticSolver::solve() {
                         boxes[target_idx].show_id = false;
                         boxes[target_idx].obs_failed = false;
                         boxes[target_idx].obs_attempts = 0;
+                        phase0_observed_box_idx = target_idx;
+                        phase0_observe_pos = best_neighbor;
                         rt_kprintf("[PHASE0] REQ:ID='N' => Classic\n");
                     } else {
                         solver_log("Unknown REQ:ID '%c'. Defaulting to Semantic.", incoming_id);
@@ -5747,6 +5782,8 @@ void SemanticSolver::solve() {
                                 boxes[target_idx].show_id = false;
                                 boxes[target_idx].obs_failed = false;
                                 boxes[target_idx].obs_attempts = 0;
+                                phase0_observed_box_idx = target_idx;
+                                phase0_observe_pos = best_neighbor;
                             }
                         }
                         SDBG_LOG("[PHASE0] dry_run: mode=%s\n", has_semantic_id ? "Semantic" : "Classic");
@@ -7208,6 +7245,13 @@ bool SemanticSolver::classic_solve_greedy() {
                 cost_now += initial_walk * CLASSIC_TRAVEL_PENALTY_FACTOR;
             }
 
+            // Phase 0 观察箱偏置：优先推首点观察到的箱子，
+            // 使观察站位直接转化为推箱站位，避免"下方观察→绕到上方推"。
+            if (bi == phase0_observed_box_idx && phase0_observed_box_idx >= 0) {
+                cost_now -= 3;
+                if (cost_now < 0) cost_now = 0;
+            }
+
             // Insert sorted by cost_now (ascending)
             int pos = nc;
             while (pos > 0 && cands[pos - 1].cost_now > cost_now) {
@@ -7270,6 +7314,11 @@ bool SemanticSolver::classic_solve_greedy() {
                         }
                     }
                     cost_now += initial_walk * CLASSIC_TRAVEL_PENALTY_FACTOR;
+                }
+                // Phase 0 观察箱偏置：与贪心路径一致
+                if (bi == phase0_observed_box_idx && phase0_observed_box_idx >= 0) {
+                    cost_now -= 3;
+                    if (cost_now < 0) cost_now = 0;
                 }
                 int total = cost_now;
 

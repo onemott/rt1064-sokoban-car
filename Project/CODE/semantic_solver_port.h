@@ -49,7 +49,7 @@
 // 串口调试输出精简开关：
 // 0 = 完整输出（默认，行为不变）
 // 1 = 极简输出（仅保留错误/警告/关键结果，sdbg_step/sdbg_auto 逐帧地图原封保留）
-#define SDBG_MINIMAL_OUTPUT 0
+#define SDBG_MINIMAL_OUTPUT 1
 
 // 发车区返航锚点网格坐标 (row, col)，0-based
 // 用户给出的中心目标为 1-based：右发车区(6.5,15.5)，左发车区(6.5,0.5)
@@ -415,6 +415,11 @@ public:
 
     // Game Mode: 0 = Classic (No ID), 1 = Semantic (With ID)
     int game_mode;
+
+    // Phase 0 → Classic 桥梁：记录首点观察的箱子索引和观察站位，
+    // Classic 贪心求解时优先推该箱，避免"下方观察→绕到上方推"的浪费。
+    int phase0_observed_box_idx;
+    point phase0_observe_pos;
 
     bool dry_run;    // dry-run mode: skip all hardware interaction, keep planning logic
     bool debug_stats; // sdbg 专用：打印 subtask iters/max_open 统计到串口；默认 false 不加负担
