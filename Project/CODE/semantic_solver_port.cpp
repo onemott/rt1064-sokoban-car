@@ -2668,9 +2668,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         int dr[] = {-1, 1, 0, 0};
         int dc[] = {0, 0, -1, 1};
 
-        // Unified direction scoring: h_after (target-ward) is primary,
-        // mobility (2-step openness) is secondary tiebreaker.
-        // Continuity bonus for subsequent pushes to reduce turns.
+        // 统一方向评分：h_after（趋近目标）为主，mobility（二步前向自由度）为辅。
+        // 连续性奖励鼓励后续推箱保持方向，减少转弯。
         int mobility[4] = {0, 0, 0, 0};
         int h_after[4] = {9999, 9999, 9999, 9999};
         for (int d = 0; d < 4; ++d) {
@@ -2716,7 +2715,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             mobility[d] = m1 < m2 ? m1 : m2;
         }
 
-        // Score = continuity_bonus - h_after*4 + mobility  (higher = better)
+        // 评分 = continuity_bonus − h_after×4 + mobility（越高越优）
         int sorted[4] = {0, 1, 2, 3};
         for (int a = 0; a < 3; ++a)
             for (int b = a + 1; b < 4; ++b) {
@@ -2806,7 +2805,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             }
 
             if (player_reachable) {
-                // Valid Push
+                // 有效推箱
                 StateNode next_node;
                 int turn_penalty = (curr.last_push_dir >= 0 && curr.last_push_dir != i)
                                    ? CLASSIC_TURN_PENALTY : 0;

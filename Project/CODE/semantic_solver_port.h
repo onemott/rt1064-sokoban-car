@@ -83,25 +83,23 @@
 // Infinity sentinel for cost matrices.  Must be larger than any feasible path.
 #define CLASSIC_INF_COST            999999
 
-// Travel penalty: multiplier on initial walk steps (player→push position)
-// before the first push in a subtask.  Compensates for the Hungarian's
-// static-position bias by making distant boxes costlier, naturally
-// favouring nearby pushes and reducing cross-map backtracking.
-//   0 = off (original behaviour)
-//   1 = double-count initial walks (recommended)
+// 空走惩罚：对子任务首次推箱前的玩家步行步数施加倍率。
+//   匈牙利分配基于单一玩家位置计算所有箱→目标的代价，但实际上只有
+//   第一个被推的箱子才真正支付空走；后续箱子起点不同。对初始步行
+//   额外加价让就近的箱子在分配中占优，减少跨图来回奔波。
+//   0 = 关闭（原始行为）
+//   1 = 初始步行按原值计入（推荐）
 #define CLASSIC_TRAVEL_PENALTY_FACTOR  1
 
-// Turn penalty: g-cost increment per push-direction change in A* subtask.
-//   0 = off — direction-ordering tiebreaker only (legacy behaviour)
-//   1 = recommended — mild preference for L-shaped (straight-line) paths
-//   2 = aggressive — may accept slightly longer paths to avoid turns
+// 转向惩罚：A* 子任务中每次改变推箱方向的 g-cost 增量
+//   0 = 关闭 — 仅靠方向排序弱 tiebreaker（旧行为）
+//   1 = 推荐 — 引导 A* 偏好 L 型直行路径，减少转弯
+//   2 = 激进 — 可能接受稍长路径以换取更少转弯
 #define CLASSIC_TURN_PENALTY  1
 
-// Algorithm selection — uncomment to revert to the legacy 1-step lookahead
-// (with raw-cost reduced matrix) instead of the default pure-greedy
-// selection.  The lookahead may find better push orders on complex maps
-// (n >= 3) at the cost of O(n^2 * A*) per iteration.
-
+// 算法选择 — 注释掉可回退到旧版 1-step lookahead（裸代价缩减矩阵），
+// 替代默认的纯贪心分派。lookahead 在复杂地图（N≥3）中可能找到更优
+// 推箱顺序，代价是每轮迭代 O(N²×A*)。
 #define CLASSIC_USE_FULL_LOOKAHEAD
 
 // 游戏模式常量（与 SemanticSolver::game_mode 一致）
