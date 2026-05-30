@@ -4113,6 +4113,7 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 move_pure_pursuit(smooth_path.data, smooth_path.size);
                 
                 player = final_pos;
+                capture_replay_frame();
                 // 大于 1 格的偏差不再静默吞掉，而是立刻让求解器中止，避免后续继续按错位状态规划。
                 if (!handle_pose_sync_after_motion(player, final_pos, "after move")) {
                     return false;
@@ -6311,8 +6312,19 @@ void SemanticSolver::solve() {
                         solver_log("Phase 2 aborted: %s", last_action_status);
                         return;
                     }
-                    
-                    if (res.new_box_pos == t.target) {
+
+                    // Verify against actual box position (not just planned result)
+                    bool reached_target = false;
+                    int bi = get_box_index_by_map_idx(t.map_idx);
+                    if (bi >= 0 && bi < box_count && boxes[bi].active) {
+                        for (int tt = 0; tt < target_count; ++tt) {
+                            if (targets[tt].pos == boxes[bi].pos) {
+                                reached_target = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (reached_target || res.new_box_pos == t.target) {
                         PRINT_MSG("Task %c Done!\n", t.id);
                         bool any_changed = deactivate_box_by_map_idx(t.map_idx);
                         SimpleVector<int> new_pending;
@@ -6329,11 +6341,12 @@ void SemanticSolver::solve() {
                     }
                     player = res.new_player_pos;
                     action_taken = true;
+                    capture_replay_frame();
                     break;
                 }
             }
         }
-        
+
         if (!action_taken) {
             BufferResult buf_res = find_buffer_move();
             if (buf_res.success) {
@@ -6344,6 +6357,25 @@ void SemanticSolver::solve() {
                 }
                 set_box_pos_by_map_idx(buf_res.map_idx, buf_res.target_pos);
                 player = buf_res.new_player_pos;
+
+                // Check if buffer push delivered the box to a target
+                bool buf_on_target = false;
+                for (int tt = 0; tt < target_count; ++tt) {
+                    if (targets[tt].pos == buf_res.target_pos) {
+                        buf_on_target = true;
+                        break;
+                    }
+                }
+                if (buf_on_target) {
+                    deactivate_box_by_map_idx(buf_res.map_idx);
+                    SimpleVector<int> new_pending2;
+                    for(int k=0; k<pending_tasks.size; ++k) {
+                        if (pending_tasks[k] != buf_res.map_idx) new_pending2.push_back(pending_tasks[k]);
+                    }
+                    pending_tasks = new_pending2;
+                }
+
+                capture_replay_frame();
                 action_taken = true;
             } else {
                 if (execute_bomb_task(point(-1, -1))) {
