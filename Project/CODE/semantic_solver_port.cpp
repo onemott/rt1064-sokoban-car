@@ -1709,9 +1709,11 @@ int SemanticSolver::get_box_index_by_map_idx(int map_idx) const {
     for (int i = 0; i < map_idx; ++i) {
         if (mapping[i].box == id) ++occurrence;
     }
+    // Count ALL boxes (not just active) for stable mapping-index→array-index
+    // even after some boxes are deactivated. Active check is deferred to callers.
     int count = 0;
     for (int i = 0; i < box_count; ++i) {
-        if (boxes[i].active && boxes[i].id == id) {
+        if (boxes[i].id == id) {
             if (count == occurrence) return i;
             ++count;
         }
@@ -1721,13 +1723,13 @@ int SemanticSolver::get_box_index_by_map_idx(int map_idx) const {
 
 point SemanticSolver::get_box_pos_by_map_idx(int map_idx) const {
     int bi = get_box_index_by_map_idx(map_idx);
-    if (bi < 0) return point(-1, -1);
+    if (bi < 0 || bi >= box_count || !boxes[bi].active) return point(-1, -1);
     return boxes[bi].pos;
 }
 
 void SemanticSolver::set_box_pos_by_map_idx(int map_idx, point p) {
     int bi = get_box_index_by_map_idx(map_idx);
-    if (bi >= 0 && bi < box_count) boxes[bi].pos = p;
+    if (bi >= 0 && bi < box_count && boxes[bi].active) boxes[bi].pos = p;
 }
 
 point SemanticSolver::get_target_pos_by_map_idx(int map_idx) const {
@@ -1759,9 +1761,11 @@ int SemanticSolver::get_map_idx_for_box_index(int box_idx) const {
     if (box_idx < 0 || box_idx >= box_count) return -1;
     if (!boxes[box_idx].active) return -1;
     char id = boxes[box_idx].id;
+    // Count ALL prior boxes with same id (not just active) for stable mapping,
+    // consistent with get_box_index_by_map_idx.
     int occurrence = 0;
     for (int k = 0; k < box_idx; ++k) {
-        if (boxes[k].active && boxes[k].id == id) ++occurrence;
+        if (boxes[k].id == id) ++occurrence;
     }
     int count = 0;
     for (int m = 0; m < mapping_count; ++m) {
@@ -4227,6 +4231,34 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                              break;
                          }
                      }
+
+                     // Deactivate box if this push delivers it to a target
+                     // (position-based check, safe with duplicate box IDs)
+                     bool is_last_push = true;
+                     for (int j = i + 1; j < plan.size; ++j) {
+                         if (plan[j].type == ActionType::PUSH
+                             && plan[j].player_to == action.pos) {
+                             is_last_push = false;
+                             break;
+                         }
+                     }
+                     if (is_last_push) {
+                         bool on_target = false;
+                         for (int t = 0; t < target_count; ++t) {
+                             if (targets[t].pos == action.pos) {
+                                 on_target = true;
+                                 break;
+                             }
+                         }
+                         if (on_target) {
+                             for (int k = 0; k < box_count; ++k) {
+                                 if (boxes[k].active && boxes[k].pos == action.pos) {
+                                     boxes[k].active = false;
+                                     break;
+                                 }
+                             }
+                         }
+                     }
                  }
             } else if (action.type == ActionType::EXPLODE) {
                 rt_snprintf(last_action_status, sizeof(last_action_status), "EXPLODE at (%d,%d)", action.pos.x+1, action.pos.y+1);
@@ -4279,6 +4311,8 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                     }
                 }
             }
+
+            capture_replay_frame();
 
             if (!semantic_manual_pause_if_stepwise(SEMANTIC_MANUAL_STATE_PAUSED_STEP, last_action_status)) {
                 return false;
