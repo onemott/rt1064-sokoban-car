@@ -3239,6 +3239,26 @@ void SemanticSolver::mark_semantic_observation_failure(bool is_box, int index) {
     if (targets[index].obs_attempts < 255) ++targets[index].obs_attempts;
 }
 
+// Phase 0 成功观察到首个箱子后，地图 display ID 即 ground truth。
+// 箱子与目标天生一一配对，配对规则 letter→digit 固定。
+// 一次性用 display ID 验证所有剩余未观察物品，Phase 1 可完全跳过。
+void SemanticSolver::phase0_trust_map_verify_all() {
+    for (int i = 0; i < box_count; ++i) {
+        if (boxes[i].active && !boxes[i].verified
+            && boxes[i].id >= 'A' && boxes[i].id <= 'J') {
+            mark_semantic_observation_success(true, i, boxes[i].id);
+        }
+    }
+    for (int i = 0; i < target_count; ++i) {
+        if (!targets[i].verified
+            && targets[i].id >= '0' && targets[i].id <= '9') {
+            mark_semantic_observation_success(false, i, targets[i].id);
+        }
+    }
+    SDBG_LOG("[PHASE0] trust map: all %d boxes + %d targets verified from display IDs\n",
+             box_count, target_count);
+}
+
 bool SemanticSolver::infer_closure_unique_semantic_slots(bool infer_box_slot,
                                                          bool infer_target_slot,
                                                          int* inferred_box_idx,
@@ -5970,6 +5990,7 @@ void SemanticSolver::solve() {
                         game_mode = 1;
                         mark_semantic_observation_success(true, target_idx, incoming_id);
                         rt_kprintf("[PHASE0] REQ:ID='%c' => Semantic with concrete box id\n", incoming_id);
+                        phase0_trust_map_verify_all();
                     } else if (incoming_id == 'N') {
                         solver_log("REQ:ID -> 'N' (background). Mode = Classic");
                         game_mode = 0;
@@ -6010,6 +6031,7 @@ void SemanticSolver::solve() {
                                 mark_semantic_observation_success(true, target_idx, sim_id);
                                 solver_log("dry_run Phase0: simulated box %c at (%d,%d)", sim_id,
                                            boxes[target_idx].pos.x + 1, boxes[target_idx].pos.y + 1);
+                                phase0_trust_map_verify_all();
                             } else {
                                 // Classic mode: mark box as observed (no semantic ID needed)
                                 boxes[target_idx].verified = true;

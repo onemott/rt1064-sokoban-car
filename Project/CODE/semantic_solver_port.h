@@ -578,6 +578,7 @@ private:
                                     int* best_cost);
     bool collect_verified_semantic_slot_counts(int box_slot_count[10],
                                                int target_slot_count[10]) const;
+    void phase0_trust_map_verify_all();
     bool infer_closure_unique_semantic_slots(bool infer_box_slot,
                                              bool infer_target_slot,
                                              int* inferred_box_idx,
