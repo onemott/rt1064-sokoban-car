@@ -6291,7 +6291,7 @@ void SemanticSolver::solve() {
         SDBG_LOG("[PHASE2] mapping_count=%d box_count=%d\n", mapping_count, box_count);
         if (mapping_count < box_count) {
             solver_log("FATAL: %d/%d boxes lack identification, Phase 2 blocked", box_count - mapping_count, box_count);
-            rt_kprintf("[PHASE2] FATAL: %d/%d boxes lack identification, Phase 2 blocked\n", box_count - mapping_count, box_count);
+            SDBG_LOG("[PHASE2] FATAL: %d/%d boxes lack identification, Phase 2 blocked\n", box_count - mapping_count, box_count);
             PRINT_MSG("#FATAL# Identification incomplete: %d boxes not identified. Phase 2 aborted.\n",
                       box_count - mapping_count);
             if (!dry_run) {
