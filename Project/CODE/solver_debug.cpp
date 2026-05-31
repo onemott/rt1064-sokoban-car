@@ -7,6 +7,7 @@
 
 #include "solver_debug.h"
 #include "semantic_solver_port.h"
+#include "serial_uart.h"
 #include "maps.h"
 #include "point.h"
 #include <rtthread.h>
@@ -306,7 +307,9 @@ static void dbg_render_grid(void)
     if (dbg_frames_truncated) {
         rt_kprintf("[SDBG] Replay frames truncated at %d captures.\n", DBG_MAX_REPLAY_FRAMES);
     }
-    rt_kprintf("Player: (%d,%d)\n", (int)frame->player.x, (int)frame->player.y);
+    rt_kprintf("Player: g0=(%d,%d) g1=(%d,%d)\n",
+               (int)frame->player.x, (int)frame->player.y,
+               (int)frame->player.x + 1, (int)frame->player.y + 1);
 
     for (r = 0; r < frame->rows; ++r) {
         for (c = 0; c < frame->cols; ++c) {
@@ -402,6 +405,8 @@ static void dbg_solve_thread_entry(void* param)
         return;
     }
 
+    start_zone_handoff_debug_pause(1u);
+
     SemanticSolver* solver = new (mem) SemanticSolver(map_str);
     solver->dry_run = true;
         solver->debug_stats = true;  /* sdbg 专用：打印 subtask 统计到串口 */
@@ -421,12 +426,13 @@ static void dbg_solve_thread_entry(void* param)
 
     solver->~SemanticSolver();
     solver_free(mem);
+    start_zone_handoff_debug_pause(0u);
 
     dbg_solved  = true;
     dbg_solving = false;
     dbg_reset_to_init();
 
-    rt_kprintf("[SDBG] Solve complete! Replay frames: %d, moves: %d\n",
+    rt_kprintf("[SDBG] Solve ended. Replay frames: %d, moves: %d\n",
                dbg_frame_count,
                (dbg_frame_count > 0) ? (dbg_frame_count - 1) : 0);
 #if !SDBG_MINIMAL_OUTPUT
@@ -739,7 +745,9 @@ int sdbg_info(int argc, char** argv)
     rt_kprintf("  Move    : %d / %d\n",
                (dbg_solved && dbg_frame_count > 0) ? dbg_frame_idx : 0,
                total_moves);
-    rt_kprintf("  Player  : (%d,%d)\n", (int)frame->player.x, (int)frame->player.y);
+    rt_kprintf("  Player  : g0=(%d,%d) g1=(%d,%d)\n",
+               (int)frame->player.x, (int)frame->player.y,
+               (int)frame->player.x + 1, (int)frame->player.y + 1);
 
     if (frame->player_moves > 0 || frame->push_count > 0) {
         rt_kprintf("  --- Last Plan Metrics ---\n");

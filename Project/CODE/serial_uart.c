@@ -1753,6 +1753,7 @@ static volatile uint8_t g_return_recheck_state = RETURN_RECHECK_IDLE;
 static volatile uint8_t g_start_zone_solver_wait_active = 0u;
 static volatile uint32_t g_start_zone_solver_wait_generation = 0u;
 static volatile uint32_t g_start_zone_solver_wait_seq_floor = 0u;
+static volatile uint8_t g_start_zone_handoff_debug_paused = 0u;
 
 // ---- 二次发车错误码 ----
 static volatile int  g_second_departure_error_code = SD_ERR_NONE;
@@ -1978,6 +1979,11 @@ void start_zone_handoff_prepare_for_restart(void)
                                 "restart armed, wait stable NOMAP",
                                 PINK,
                                 "准备重扫");
+}
+
+void start_zone_handoff_debug_pause(uint8_t pause)
+{
+   g_start_zone_handoff_debug_paused = pause ? 1u : 0u;
 }
 
 static void start_zone_handoff_accept_valid_map_payload(const char* map_payload)
@@ -2696,7 +2702,9 @@ static void openmv_map_thread_entry(void* parameter) {
                sd_last_handoff_state = (uint8_t)hs;
            }
 
-           if (hs == START_ZONE_HANDOFF_ARMED_WAIT_NOMAP && sd_armed_enter_tick != 0) {
+           if (g_start_zone_handoff_debug_paused) {
+               sd_armed_enter_tick = rt_tick_get();
+           } else if (hs == START_ZONE_HANDOFF_ARMED_WAIT_NOMAP && sd_armed_enter_tick != 0) {
                uint32_t elapsed_ms = (uint32_t)((rt_tick_get() - sd_armed_enter_tick) * 1000u / RT_TICK_PER_SECOND);
                if (elapsed_ms > SD_ARMED_NOMAP_TIMEOUT_MS) {
                    second_departure_set_error(SD_ERR_ARMED_NOMAP_TIMEOUT, "NOMAP not received within timeout");

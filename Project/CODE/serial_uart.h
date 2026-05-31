@@ -86,6 +86,8 @@ void return_recheck_begin_wait_result(void);
 ReturnRecheckState return_recheck_get_state(void);
 // 为下一轮发车交接布防：清理旧的发车偏移记录，并显式进入"等待稳定 NOMAP"状态。
 void start_zone_handoff_prepare_for_restart(void);
+// 调试求解器 dry_run 期间暂停发车区超时诊断，避免后台状态机日志污染 sdbg 链路。
+void start_zone_handoff_debug_pause(uint8_t pause);
 
 // 二次发车错误码接口
 int  second_departure_error_code_get(void);

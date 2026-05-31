@@ -1,657 +1,1967 @@
-[UART8] -> MODE:STARTZONE
-[EKF] Started angle integration with initial angle: 0 deg
-[START-HANDOFF][OFF] ARMED_WAIT_NOMAP -> TRIGGERING_DEPARTURE : stable NOMAP confirmed, launching leave-start thread
-[UART8] -> MODE:STARTZONE
-[NOMAP] Starting automatic departure from start zone (handoff_mode=OFF)...
-Position and EKF synced to ABS(%f, %f) -> CM(%f, %f), Angle: 536887864
-[START-HANDOFF] pose synced from fresh ABS tag=leave_start_before_depart abs=(%f,%f) car_g0=(-1610612736,1075419545) seq=21474[START-ZONE] Recorded physical heading before departure: 0 deg
-[NOMAP] SWITCH3 is HIGH (Zone 1 on Right), moving LEFT globally...
-[START-HANDOFF][OFF] TRIGGERING_DEPARTURE -> DEPARTING_LEGACY : handoff mode off, finish departure before requesting map
-[AUTO CMD] move_to_position_continuous tgt_cm=(274,128) pose_cm=(319,128,0) err_cm=(-45,0) joy_x100=(0,23,0) lim_x100=24
-[AUTO CMD] move_to_position_continuous tgt_cm=(274,128) pose_cm=(316,128,0) err_cm=(-41,0) joy_x100=(0,85,0) lim_x100=85
-[AUTO CMD] move_to_position_continuous tgt_cm=(274,128) pose_cm=(298,127,0) err_cm=(-23,0) joy_x100=(-1,65,0) lim_x100=65
-[AUTO CMD] move_to_position_continuous tgt_cm=(274,128) pose_cm=(285,128,0) err_cm=(-11,0) joy_x100=(0,44,0) lim_x100=44
-[AUTO CMD] move_to_position_continuous tgt_cm=(274,128) pose_cm=(277,128,0) err_cm=(-3,0) joy_x100=(1,23,0) lim_x100=24
-[NOMAP] Handoff mode OFF: departure complete, request map after stop.
-[UART8] -> MODE:NORMAL_FINDMAP
-[START-HANDOFF][OFF] DEPARTING_LEGACY -> WAIT_MAP_AFTER_STOP : handoff mode off, request map after full departure stop
-[UART8] -> $REMAP$
-[UART8 MAP] received: MAP_DATA, req_map=1, start_zone=1, last_valid=0, handoff=WAIT_MAP_AFTER_STOP
-[UART8 MAP] received: MAP_DATA, req_map=1, start_zone=1, last_valid=1, handoff=WAIT_MAP_AFTER_STOP
-Map cached (204 bytes)
-Position and EKF synced to Grid(6, 13), Angle: 0
-[START-DIAG] tag=accept_valid_map mode=auto map@_g1=(7,14) cur_cm=(%f,%f) pose_valid=536950864 pose_cm=(%f,%f,%f) pose_g1=(0,1[START-HANDOFF][OFF] WAIT_MAP_AFTER_STOP -> MAP_READY : valid map accepted, handoff to normal entry
-[START-DIAG] tag=handoff_complete_before_branch mode=auto map@_g1=(7,14) cur_cm=(%f,%f) pose_valid=6 pose_cm=(%f,%f,%f) pose_g[NOMAP] Valid map ready. Waiting fresh ABS after handoff before solver. seq_floor=76
-[START-DIAG] tag=handoff_wait_fresh_abs_armed mode=auto map@_g1=(7,14) cur_cm=(%f,%f) pose_valid=6 pose_cm=(%f,%f,%f) pose_g1=[START-HANDOFF] waiting fresh ABS before solver seq_floor=76 rx_seq=76 state=MAP_READY
-[START-HANDOFF] fresh ABS accepted before solver seq=78 floor=76 age=8 conf=%f car_g0=(0,1072693248)
-Position and EKF synced to ABS(%f, %f) -> CM(%f, %f), Angle: 536887864
-[START-HANDOFF] pose synced from fresh ABS tag=valid_map_before_solver abs=(%f,%f) car_g0=(-1073741824,1075414302) seq=3221225[EKF] Started angle integration with initial angle: 0 deg
-[START-DIAG] tag=handoff_complete_before_solve_now mode=auto map@_g1=(7,14) cur_cm=(%f,%f) pose_valid=589505315 pose_cm=(%f,%fStarting solver with cached map...
-[SOLVER-START-DIAG] tag=semantic_solve_openmv_path mode=auto map@_g1=(7,14) solver_cur_g1=(7,14) cur_cm=(%f,%f) angle=%f pose_[SOLVER-START-DIAG] tag=omvpath_thread_entry mode=auto map@_g1=(7,14) solver_cur_g1=(7,14) cur_cm=(%f,%f) angle=%f pose_valid=Position and EKF synced to Grid(6, 13), Angle: 0
+=== Solver Debug | Map: map_5   | Move: 0/0 | Frame: 1/1 ===
+Player: (5,14)
+################
+#---------#----#
+#-$-.----#-----#
+#----#----#----#
+#---#-$-#-----##
+#--#------#---@#
+#--#-#-###-----#
+###---.-##--#--#
+#-#-#----#-#---#
+#-----.$--$-#--#
+#-----#--.-----#
+################
+---
+[SDBG] Map 4 loaded, auto-detected mode: Classic
+[SDBG] Use 'sdbg_solve' to compute path.
+msh >sdbg_solve 
+msh >Position synced to Grid(5, 14), Angle: 0
+[SDBG] Solving map 4 in dry_run mode ...
+[SDBG] Reusing shared semantic observation planner in dry_run solve ...
+[SOLVER] solve entered before print_grid. rows=12 cols=16 boxes=4 targets=4 bombs=0 pos=(6,15)
 [DIAG-01] print_grid done, entering phase0 logic
-[VERIFY] enter target=(6,13) obs=1 vis_track=1 abs_seq=92 car_seq=90
-[ABS APPLY] stage=build reason=candidate_ready seq=92 age=8 conf=100 row_x100=638 col_x100=1415 car=(5,13) dt=10
-[ABS APPLY] stage=ingest reason=apply_reject seq=92 age=8 conf=100 row_x100=638 col_x100=1415 car=(5,13) dt=10
-位置校验已跳过: CHECK 协议宏已禁用
-[PHASE0 STARTPOSE] solver_before=(7,14) proj_ok=1 obs_proj=(7,14)
+[SOLVER] dry_run: skip initial verify
+[PHASE0 STARTPOSE] solver_before=(6,15) proj_ok=1 obs_proj=(6,15)
 [DIAG-02] entering game mode detection
-[PHASE0] enter: demo=1 box_count=2 player=(7,14)
-[PHASE0] selected box=(4,12) observe=(5,12) best_path.size=5
-[PHASE0 PLAN] player=(7,14) box=(4,12) observe=(5,12) best_path=5 move_actions=4
-[PHASE0] execute first move sequence: move_actions=4
-[VIS_GUIDE] new action → target grid (5.00,14.00)
-[VIS_GUIDE] seg1: abs=(6.37,14.07) diff=(1.37,0.07)
-[VIS_GUIDE] seg1: abs_pos=(281.40,127.40)cm scale=1.05 target=(279.93,98.63)cm delta=(-1.47,-28.77)cm
-[AUTO CMD] vis_guide_seg tgt_cm=(279,98) pose_cm=(281,127,0) err_cm=(-1,-28) joy_x100=(23,1,0) lim_x100=24
-[AUTO CMD] vis_guide_seg tgt_cm=(279,98) pose_cm=(281,122,0) err_cm=(-1,-24) joy_x100=(65,3,0) lim_x100=65
-[AUTO CMD] vis_guide_seg tgt_cm=(279,98) pose_cm=(280,107,0) err_cm=(0,-9) joy_x100=(40,3,0) lim_x100=40
-[AUTO CMD] vis_guide_seg tgt_cm=(279,98) pose_cm=(280,100,0) err_cm=(0,-2) joy_x100=(19,2,0) lim_x100=19
-[AUTO CMD] vis_guide_seg tgt_cm=(279,98) pose_cm=(279,99,0) err_cm=(0,0) joy_x100=(0,-2,0) lim_x100=8
-[VIS_GUIDE] seg1: seg_result=REACHED
-[VIS_GUIDE] seg1 post-check accept first seq=146 after ref=144 target=(5,14) abs=(510,1389)
-[VIS_GUIDE] seg1 post-check sample1 seq=146 diff=(0.10,0.11) hits=1/2
-[VIS_GUIDE] seg1 post-check sample2 seq=150 diff=(0.10,0.11) hits=2/2
-[VIS_GUIDE] seg1 stable review result=REACHED target=(5,14) abs=(5.10,13.89) diff=(0.10,0.11) hits=2/2 seq=144->150
-[VIS_GUIDE] ARRIVED after seg1 at grid (5,14) via stable post-check
-[VIS_GUIDE] new action → target grid (5.25,12.00)
-[VIS_GUIDE] seg1: abs=(5.10,13.89) diff=(0.15,1.89)
-[VIS_GUIDE] seg1: abs_pos=(277.80,102.00)cm scale=1.05 target=(238.11,105.15)cm delta=(-39.69,3.15)cm
-[AUTO CMD] vis_guide_seg tgt_cm=(238,105) pose_cm=(277,102,0) err_cm=(-39,3) joy_x100=(-1,23,0) lim_x100=24
-[AUTO CMD] vis_guide_seg tgt_cm=(238,105) pose_cm=(273,102,0) err_cm=(-35,2) joy_x100=(-5,80,0) lim_x100=80
-[AUTO CMD] vis_guide_seg tgt_cm=(238,105) pose_cm=(256,104,0) err_cm=(-18,1) joy_x100=(-3,57,0) lim_x100=57
-[AUTO CMD] vis_guide_seg tgt_cm=(238,105) pose_cm=(245,104,0) err_cm=(-7,0) joy_x100=(-3,36,0) lim_x100=36
-[AUTO CMD] vis_guide_seg tgt_cm=(238,105) pose_cm=(239,105,0) err_cm=(-1,0) joy_x100=(1,15,0) lim_x100=15
-[VIS_GUIDE] seg1: seg_result=REACHED
-[VIS_GUIDE] seg1 post-check accept first seq=204 after ref=200 target=(5,12) abs=(545,1224)
-[VIS_GUIDE] seg1 post-check sample1 seq=204 diff=(0.20,0.24) hits=1/2
-[VIS_GUIDE] seg1 post-check sample2 seq=206 diff=(0.08,0.24) hits=2/2
-[VIS_GUIDE] seg1 stable review result=REACHED target=(5,12) abs=(5.17,12.24) diff=(0.08,0.24) hits=2/2 seq=200->206
-[VIS_GUIDE] ARRIVED after seg1 at grid (5,12) via stable post-check
-[POSE-SYNC] skip sync for offset step (after push/boom) offset=(0,5)
-[DIAG-05] before observation turn player=(5,12) box=(4,12)
+[PHASE0] enter: demo=1 box_count=4 player=(6,15)
+[PHASE0] selected box=(10,11) observe=(9,11) best_path.size=8
+[PHASE0 PLAN] player=(6,15) box=(10,11) observe=(9,11) best_path=8 move_actions=7
+[PHASE0] execute first move sequence: move_actions=7
+[MOVE EXEC] path=LLL from=(6,15) to=(6,12) action=0 idx=1/4
+[MOVE EXEC] path=DD from=(6,12) to=(8,12) action=0 idx=2/4
+[MOVE EXEC] path=L from=(8,12) to=(8,11) action=0 idx=3/4
+[MOVE EXEC] path=D from=(8,11) to=(9,11) action=0 idx=4/4
+[DIAG-05] before observation turn player=(9,11) box=(10,11)
 [DIAG-06] observation turn done
-[DIAG-10] before switch+req for first observation
-[UART4] -> SWITCH:OBJECT:1:59
-[UART4] Switch OBJECT Confirmed seq=1
-[UART4] Switch OBJECT Confirmed seq=1
-[PHASE0] model switch confirmed in 100 ms
-[UART4] -> REQ:ID:1:1:59
-[UART4] -> REQ:ID:1:1:59
-[UART4] -> REQ:ID:1:1:59
-[UART4] -> REQ:ID:1:1:59
-[UART4] -> REQ:ID:1:1:59
-[UART4] -> REQ:ID:1:1:59
-[UART4] -> REQ:ID:1:1:59
-[UART4] RES:ID -> 'I' req=1 model_seq=1 (箱子ID)
-[OBS-ID] received 'I' (73), waiting cleared
-[UART4] -> ACK:ID:1:1:EB
-[UART4] -> ACK:ID:1:1:EB
-[UART4] -> ACK:ID:1:1 (Sent 2 times)
-[DIAG-11] REQ:ID done, timeout=0 incoming_id=I(73) elapsed_ms=1200
-[PHASE0] REQ:ID='I' => Semantic with concrete box id
-[DIAG-12] before 2nd print_grid, game_mode=1
-[DIAG-13] after 2nd print_grid, phase0 complete
-[VIS_GUIDE] new action → target grid (6.75,12.00)
-[VIS_GUIDE] seg1: abs=(5.08,11.98) diff=(1.67,0.02)
-[VIS_GUIDE] seg1: abs_pos=(239.60,101.60)cm scale=1.05 target=(240.02,136.67)cm delta=(0.42,35.07)cm
-[AUTO CMD] vis_guide_seg tgt_cm=(240,136) pose_cm=(239,101,0) err_cm=(0,35) joy_x100=(-23,0,0) lim_x100=24
-[AUTO CMD] vis_guide_seg tgt_cm=(240,136) pose_cm=(239,106,-1) err_cm=(0,29) joy_x100=(-73,-1,0) lim_x100=73
-[AUTO CMD] vis_guide_seg tgt_cm=(240,136) pose_cm=(239,123,0) err_cm=(0,13) joy_x100=(-49,0,0) lim_x100=49
-[AUTO CMD] vis_guide_seg tgt_cm=(240,136) pose_cm=(239,132,0) err_cm=(0,4) joy_x100=(-28,0,0) lim_x100=28
-[AUTO CMD] vis_guide_seg tgt_cm=(240,136) pose_cm=(239,135,0) err_cm=(0,1) joy_x100=(-9,-1,0) lim_x100=13
-[VIS_GUIDE] seg1: seg_result=REACHED
-[VIS_GUIDE] seg1 post-check accept first seq=356 after ref=354 target=(7,12) abs=(653,1198)
-[VIS_GUIDE] seg1 post-check sample1 seq=356 diff=(0.22,0.02) hits=1/2
-[VIS_GUIDE] seg1 post-check sample2 seq=358 diff=(0.13,0.06) hits=2/2
-[VIS_GUIDE] seg1 stable review result=REACHED target=(7,12) abs=(6.62,12.06) diff=(0.13,0.06) hits=2/2 seq=354->358
-[VIS_GUIDE] ARRIVED after seg1 at grid (7,12) via stable post-check
-[POSE-SYNC] skip sync for offset step (after push/boom) offset=(0,-5)
-[OBS-P1] switch start type=digit target=(8,12) observe=(7,12)
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[OBS-P1] model switch timeout type=digit elapsed=3050 ms
-[UART4] request rejected: model switch still pending
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[UART4] -> SWITCH:DIGIT:2:48
-[OBS-P1] REQ:ID done type=digit timeout=1 id=?(0) elapsed=10018 ms
-[OBS-P1] ID timeout, mark retry for digit at (8,12)
-[VIS_GUIDE] new action → target grid (6.75,10.00)
-[VIS_GUIDE] seg1: abs=(7.07,11.98) diff=(0.32,1.98)
-[VI[UART8] ABS optional fields fallback: no_crc no_conf raw=ABS:7.07,11.98;CAR:6,11;DT:9;C-1;DT:9
-ST8] ABS optional fields fallback: no_crc no_conf raw=ABS:7.07,11.98;CAR:6,11;DT:9;C-1;DT:9
-[AUTO CMD] vis_guide_seg tgt_cm=(198,134) pose_cm=(239,141,-179) err_cm=(-41,-6) joy_x100=(-3,-23,0) lim_x100=24
-[AUTO CMD] vis_guide_seg tgt_cm=(198,134) pose_cm=(236,140,179) err_cm=(-38,-5) joy_x100=(-10,-82,0) lim_x100=83
-[UART4] -> SWITCH:DIGIT:2:48
-[AUTO CMD] vis_guide_seg tgt_cm=(198,134) pose_cm=(218,137,178) err_cm=(-20,-3) joy_x100=(-8,-60,0) lim_x100=61
-[UART4] -> SWITCH:DIGIT:2:48
-[AUTO CMD] vis_guide_seg tgt_cm=(198,134) pose_cm=(207,136,179) err_cm=(-9,-1) joy_x100=(-5,-40,0) lim_x100=40
-[AUTO CMD] vis_guide_seg tgt_cm=(198,134) pose_cm=(200,135,179) err_cm=(-2,0) joy_x100=(-2,-20,0) lim_x100=20
-[UART4] -> SWITCH:DIGIT:2:48
-[VIS_GUIDE] seg1: seg_result=REACHED
-[VIS_GUIDE] seg1 post-check accept first seq=1386 after ref=1384 target=(7,10) abs=(686,1032)
-[VIS_GUIDE] seg1 post-check sample1 seq=1386 diff=(0.11,0.32) hits=0/2
-[VIS_GUIDE] seg1 post-check sample2 seq=1388 diff=(0.11,0.15) hits=1/2
-[VIS_GUIDE] seg1 post-check sample3 seq=1392 diff=(0.11,0.15) hits=2/2
-[VIS_GUIDE] seg1 stable review result=REACHED target=(7,10) abs=(6.86,10.15) diff=(0.11,0.15) hits=2/3 seq=1384->1392
-[VIS_GUIDE] ARRIVED after seg1 at grid (7,10) via stable post-check
-[POSE-SYNC] skip sync for offset step (after push/boom) offset=(0,-5)
-[UART4] -> SWITCH:DIGIT:2:48
-[OBS-P1] switch start type=digit target=(8,10) observe=(7,10)
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[OBS-P1] model switch timeout type=digit elapsed=3050 ms
-[UART4] request rejected: model switch still pending
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[OBS-P1] REQ:ID done type=digit timeout=1 id=?(0) elapsed=10018 ms
-[OBS-P1] ID timeout, mark retry for digit at (8,10)
-[VIS_GUIDE] new action → target grid (6.00,10.00)
-[VIS_GUIDE] seg1: abs=(6.86,9.98) diff=(0.86,0.02)
-[VIS_GUIDE] seg1: abs_pos=(199.60,137.20)cm scale=1.05 target=(200.02,119.14)cm delta=(0.42,-18.06)cm
-[AUTO CMD] vis_guide_seg tgt_cm=(200,119) pose_cm=(199,137,-179) err_cm=(0,-18) joy_x100=(-23,0,0) lim_x100=24
-[AUTO CMD] vis_guide_seg tgt_cm=(200,119) pose_cm=(199,132,178) err_cm=(0,-13) joy_x100=(-49,-1,0) lim_x100=49
-[UART4] -> SWITCH:DIGIT:3:4F
-[AUTO CMD] vis_guide_seg tgt_cm=(200,119) pose_cm=(199,121,-179) err_cm=(0,-2) joy_x100=(-18,1,0) lim_x100=19
-[VIS_GUIDE] seg1: seg_result=REACHED
-[UART4] -> SWITCH:DIGIT:3:4F
-[VIS_GUIDE] seg1 post-check accept first seq=2336 after ref=2332 target=(6,10) abs=(614,1015)
-[VIS_GUIDE] seg1 post-check sample1 seq=2336 diff=(0.14,0.15) hits=1/2
-[VIS_GUIDE] seg1 post-check sample2 seq=2338 diff=(0.32,0.02) hits=0/2
-[VIS_GUIDE] seg1 post-check sample3 seq=2340 diff=(0.04,0.11) hits=1/2
-[VIS_GUIDE] seg1 post-check sample4 seq=2342 diff=(0.14,0.11) hits=2/2
-[VIS_GUIDE] seg1 stable review result=REACHED target=(6,10) abs=(6.14,9.89) diff=(0.14,0.11) hits=2/4 seq=2332->2342
-[VIS_GUIDE] ARRIVED after seg1 at grid (6,10) via stable post-check
-[VIS_GUIDE] new action → target grid (6.00,6.00)
-[VIS_GUIDE] seg1: abs=(6.14,9.98) diff=(0.14,3.98)
-[VIS_GUIDE] seg1: abs_pos=(199.60,122.80)cm scale=1.05 target=(116.02,119.86)cm delta=(-83.58,-2.94)cm
-[AUTO CMD] vis_guide_seg tgt_cm=(116,119) pose_cm=(199,122,-179) err_cm=(-83,-2) joy_x100=(0,-23,0) lim_x100=24
-[UART4] -> SWITCH:DIGIT:3:4F
-[AUTO CMD] vis_guide_seg tgt_cm=(116,119) pose_cm=(194,123,-179) err_cm=(-78,-3) joy_x100=(-4,-99,0) lim_x100=100
-[UART4] -> SWITCH:DIGIT:3:4F
-[AUTO CMD] vis_guide_seg tgt_cm=(116,119) pose_cm=(173,122,178) err_cm=(-57,-2) joy_x100=(-1,-99,0) lim_x100=100
-[AUTO CMD] vis_guide_seg tgt_cm=(116,119) pose_cm=(152,121,179) err_cm=(-36,-1) joy_x100=(-2,-80,0) lim_x100=80
-[UART4] -> SWITCH:DIGIT:3:4F
-[AUTO CMD] vis_guide_seg tgt_cm=(116,119) pose_cm=(137,120,179) err_cm=(-21,0) joy_x100=(-3,-61,0) lim_x100=61
-[UART4] -> SWITCH:DIGIT:3:4F
-[AUTO CMD] vis_guide_seg tgt_cm=(116,119) pose_cm=(125,120,-179) err_cm=(-9,0) joy_x100=(-1,-41,0) lim_x100=41
-[AUTO CMD] vis_guide_seg tgt_cm=(116,119) pose_cm=(118,119,179) err_cm=(-2,0) joy_x100=(0,-21,0) lim_x100=21
-[UART4] -> SWITCH:DIGIT:3:4F
-[VIS_GUIDE] seg1: seg_result=REACHED
-[VIS_GUIDE] seg1 post-check accept first seq=2426 after ref=2424 target=(6,6) abs=(609,624)
-[VIS_GUIDE] seg1 post-check sample1 seq=2426 diff=(0.09,0.24) hits=1/2
-[VIS_GUIDE] seg1 post-check sample2 seq=2428 diff=(0.00,0.24) hits=2/2
-[VIS_GUIDE] seg1 stable review result=REACHED target=(6,6) abs=(6.00,6.24) diff=(0.00,0.24) hits=2/2 seq=2424->2428
-[VIS_GUIDE] ARRIVED after seg1 at grid (6,6) via stable post-check
-[VIS_GUIDE] new action → target grid (9.00,6.00)
-[VIS_GUIDE] seg1: abs=(6.09,6.24) diff=(2.91,0.24)
-[VIS_GUIDE] seg1: abs_pos=(124.80,121.80)cm scale=1.05 target=(119.76,182.91)cm delta=(-5.04,61.11)cm
-[AUTO CMD] vis_guide_seg tgt_cm=(119,182) pose_cm=(124,121,-179) err_cm=(-5,61) joy_x100=(23,-2,0) lim_x100=24
-[UART4] -> SWITCH:DIGIT:3:4F
-[AUTO CMD] vis_guide_seg tgt_cm=(119,182) pose_cm=(124,127,-179) err_cm=(-4,55) joy_x100=(99,-8,0) lim_x100=99
-[AUTO CMD] vis_guide_seg[UART4] -> SWITCH:DIGIT:3:4F
- :4F
-[AUTO CMD] vis_guide_seg tgt_cm=(119,182) pose_cm=(121,164,178) err_cm=(-1,18) joy_x100=(57,-3,0) lim_x100=58
-[UART4] -> SWITCH:DIGIT:3:4F
-[AUTO CMD] vis_guide_seg tgt_cm=(119,182) pose_cm=(120,174,-179) err_cm=(0,8) joy_x100=(39,-4,0) lim_x100=39
-[UART4] -> SWITCH:DIGIT:3:4F
-[AUTO CMD] vis_guide_seg tgt_cm=(119,182) pose_cm=(119,181,179) err_cm=(0,1) joy_x100=(18,-1,0) lim_x100=18
-[VIS_GUIDE] seg1: seg_result=REACHED
-[VIS_GUIDE] seg1 post-check accept first seq=2496 after ref=2494 target=(9,6) abs=(850,596)
-[VIS_GUIDE] seg1 post-check sample1 seq=2496 diff=(0.50,0.04) hits=0/2
-[VIS_GUIDE] seg1 post-check sample2 seq=2498 diff=(0.41,0.04) hits=0/2
-[VIS_GUIDE] seg1 post-check sample3 seq=2502 diff=(0.41,0.04) hits=0/2
-[VIS_GUIDE] seg1 post-check sample4 seq=2506 diff=(0.23,0.04) hits=1/2
-[VIS_GUIDE] seg1 post-check sample5 seq=2508 diff=(0.14,0.04) hits=2/2
-[VIS_GUIDE] seg1 stable review result=REACHED target=(9[UART4] -> SWITCH:DIGIT:3:4F
-,6) abs=(8.86,5.96) diff=(0.14,0.04) hits=2/5 seq=2494->2508
-[VIS_GUIDE] ARRIVED after seg1 at grid (9,6) via stable post-check
-[VIS_GUIDE] new action → target grid (9.00,5.25)
-[VIS_GUIDE] seg1: abs=(8.86,5.96) diff=(0.14,0.71)
-[VIS_GUIDE] seg1: abs_pos=(119.20,177.20)cm scale=1.05 target=(104.29,180.14)cm delta=(-14.91,2.94)cm
-[AUTO CMD] vis_guide_seg tgt_cm=(104,180) pose_cm=(119,177,179) err_cm=(-14,2) joy_x100=(4,-23,0) lim_x100=24
-[AUTO CMD] vis_guide_seg tgt_cm=(104,180) pose_cm=(114,178,-178) err_cm=(-10,2) joy_x100=(6,-43,0) lim_x100=44
-[UART4] -> SWITCH:DIGIT:3:4F
-[AUTO CMD] vis_guide_seg tgt_cm=(104,180) pose_cm=(105,179,179) err_cm=(-1,0) joy_x100=(5,-4,0) lim_x100=16
-[VIS_GUIDE] seg1: seg_result=REACHED
-[VIS_GUIDE] seg1 post-check accept first seq=2542 after ref=2540 target=(9,5) abs=(895,578)
-[VIS_GUIDE] seg1 post-check sample1 seq=2542 diff=(0.05,0.53) hits=0/2
-[VIS_GUIDE] seg1 post-check sample2 seq=2544 diff=(0.05,0.53) hits=0/2
-[VIS_GUIDE] seg1 post-check sample3 seq=2548 diff=(0.05,0.44) hits=0/2
-[UART4] -> SWITCH:DIGIT:3:4F
-[VIS_GUIDE] seg1 post-check sample4 seq=2550 diff=(0.33,0.27) hits=0/2
-[VIS_GUIDE] seg1 post-check sample5 seq=2552 diff=(0.03,0.18) hits=1/2
-[VIS_GUIDE] seg1 post-check sample6 seq=2556 diff=(0.12,0.09) hits=2/2
-[VIS_GUIDE] seg1 stable review result=REACHED target=(9,5) abs=(9.12,5.34) diff=(0.12,0.09) hits=2/6 seq=2540->2556
-[VIS_GUIDE] ARRIVED after seg1 at grid (9,5) via stable post-check
-[POSE-SYNC] skip sync for offset step (after push/boom) offset=(5,0)
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[UART4] -> SWITCH:DIGIT:3:4F
-[OBS-P1] switch start type=box target=(9,4) observe=(9,5)
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[OBS-P1] model switch timeout type=box elapsed=3005 ms
-[UART4] request rejected: model switch still pending
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[UART4] -> SWITCH:OBJECT:4:42
-[OBS-P1] REQ:ID done type=box timeout=1 id=?(0) elapsed=10077 ms
-[OBS-P1] ID timeout, mark retry for box at (9,4)
-[OBS-P1] switch start type=box target=(9,4) observe=(9,5)
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[OBS-P1] model switch timeout type=box elapsed=3009 ms
-[UART4] request rejected: model switch still pending
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[OBS-P1] REQ:ID done type=box timeout=1 id=?(0) elapsed=10077 ms
-[OBS-P1] ID timeout, mark retry for box at (9,4)
-[VIS_GUIDE] new action → target grid (9.00,6.00)
-[VIS_GUIDE] seg1: abs=(9.02,5.08) diff=(0.02,0.92)
-[VIS_GUIDE] seg1: abs_pos=(101.60,180.40)cm scale=1.05 target=(120.92,179.98)cm delta=(19.32,-0.42)cm
-[AUTO CMD] vis_guide_seg tgt_cm=(120,179) pose_cm=(101,180,89) err_cm=(19,0) joy_x100=(-23,0,0) lim_x100=24
-[AUTO CMD] vis_guide_seg tgt_cm=(120,179) pose_cm=(106,180,88) err_cm=(14,0) joy_x100=(-51,-2,0) lim_x100=51
-[UART4] -> SWITCH:OBJECT:5:45
-[AUTO CMD] vis_guide_seg tgt_cm=(120,179) pose_cm=(118,180,90) err_cm=(2,0) joy_x100=(-22,0,0) lim_x100=22
-[VIS_GUIDE] seg1: seg_result=REACHED
-[VIS_GUIDE] seg1 post-check accept first seq=4296 after ref=4292 target=(9,6) abs=(903,534)
-[VIS_GUIDE] seg1 post-check sample1 seq=4296 diff=(0.03,0.66) hits=0/2
-[VIS_GUIDE] seg1 post-check sample2 seq=4298 diff=(0.03,0.48) hits=0/2
-[UART4] -> SWITCH:OBJECT:5:45
-[VIS_GUIDE] seg1 post-check sample3 seq=4300 diff=(0.05,0.22) hits=1/2
-[VIS_GUIDE] seg1 post-check sample4 seq=4302 diff=(0.05,0.22) hits=2/2
-[VIS_GUIDE] seg1 stable review result=REACHED target=(9,6) abs=(8.95,5.78) diff=(0.05,0.22) hits=2/4 seq=4292->4302
-[VIS_GUIDE] ARRIVED after seg1 at grid (9,6) via stable post-check
-[VIS_GUIDE] new action → target grid (6.00,6.00)
-[VIS_GUIDE] seg1: abs=(8.95,5.78) diff=(2.95,0.22)
-[VIS_GUIDE] seg1: abs_pos=(115.60,179.00)cm scale=1.05 target=(120.22,117.05)cm delta=(4.62,-61.95)cm
-[AUTO CMD] vis_guide_seg tgt_cm=(120,117) pose_cm=(115,179,90) err_cm=(4,-61) joy_x100=(-1,-23,0) lim_x100=24
-[UART4] -> SWITCH:OBJECT:5:45
-[AUTO CMD] vis_guide_seg tgt_cm=(120,117) pose_cm=(116,173,90) err_cm=(4,-56) joy_x100=(-8,-99,0) lim_x100=100
-[AUTO CMD] vis_guide_seg tgt_cm=(120,117) pose_cm=(117,153,89) err_cm=(2,-36) joy_x100=(-4,-80,0) lim_x100=80
-[UART4] -> SWITCH:OBJECT:5:45
-[AUTO CMD] vis_guide_seg tgt_cm=(120,117) pose_cm=(118,136,89) err_cm=(1,-19) joy_x100=(-4,-58,0) lim_x100=58
-[UART4] -> SWITCH:OBJECT:5:45
-[AUTO CMD] vis_guide_seg tgt_cm=(120,117) pose_cm=(119,126,90) err_cm=(0,-8) joy_x100=(-3,-40,0) lim_x100=40
-[AUTO CMD] vis_guide_seg tgt_cm=(120,117) pose_cm=(120,118,89) err_cm=(0,-1) joy_x100=(0,-18,0) lim_x100=18
-[UART4] -> SWITCH:OBJECT:5:45
-[VIS_GUIDE] seg1: seg_result=REACHED
-[VIS_GUIDE] seg1 post-check accept first seq=4374 after ref=4372 target=(6,6) abs=(644,607)
-[VIS_GUIDE] seg1 post-check sample1 seq=4374 diff=(0.44,0.07) hits=0/2
-[VIS_GUIDE] seg1 post-check sample2 seq=4376 diff=(0.35,0.07) hits=0/2
-[VIS_GUIDE] seg1 post-check sample3 seq=4380 diff=(0.17,0.07) hits=1/2
-[VIS_GUIDE] seg1 post-check sample4 seq=4382 diff=(0.17,0.07) hits=2/2
-[VIS_GUIDE] seg1 stable review result=REACHED target=(6,6) abs=(6.17,6.07) diff=(0.17,0.07) hits=2/4 seq=4372->4382
-[VIS_GUIDE] ARRIVED after seg1 at grid (6,6) via stable post-check
-[VIS_GUIDE] new action → target grid (6.00,10.00)
-[VIS_GUIDE] seg1: abs=(6.17,6.07) diff=(0.17,3.93)
-[VIS_GUIDE] seg1: abs_pos=(121.40,123.40)cm scale=1.05 target=(203.93,119.83)cm delta=(82.53,-3.57)cm
-[AUTO CMD] vis_guide_seg tgt_cm=(203,119) pose_cm=(121,123,89) err_cm=(82,-3) joy_x100=(-23,-1,0) lim_x100=24
-[UART4] -> SWITCH:OBJECT:5:45
-[AUTO CMD] vis_guide_seg tgt_cm=(203,119) pose_cm=(125,123,90) err_cm=(78,-3) joy_x100=(-99,-4,0) lim_x100=100
-[UART4] -> SWITCH:OBJECT:5:45
-[AUTO CMD] vis_guide_seg tgt_cm=(203,119) pose_cm=(149,122,89) err_cm=(54,-2) joy_x100=(-98,-5,0) lim_x100=98
-[AUTO CMD] vis_guide_seg tgt_cm=(203,119) pose_cm=(169,121,90) err_cm=(34,-1) joy_x100=(-78,-2,0) lim_x100=78
-[UART4] -> SWITCH:OBJECT:5:45
-[AUTO CMD] vis_guide_seg tgt_cm=(203,119) pose_cm=(184,120,89) err_cm=(19,0) joy_x100=(-59,-3,0) lim_x100=59
-[UART4] -> SWITCH:OBJECT:5:45
-[AUTO CMD] vis_guide_seg tgt_cm=(203,119) pose_cm=(194,120,89) err_cm=(9,0) joy_x100=(-40,-2,0) lim_x100=40
-[AUTO CMD] vis_guide_seg tgt_cm=(203,119) pose_cm=(202,119,90) err_cm=(1,0) joy_x100=(-17,0,0) lim_x100=17
-[UART4] -> SWITCH:OBJECT:5:45
-[VIS_GUIDE] seg1: seg_result=REACHED
-[VIS_GUIDE] seg1 post-check accept first seq=4468 after ref=4464 target=(6,10) abs=(578,981)
-[VIS_GUIDE] seg1 post-check sample1 seq=4468 diff=(0.22,0.19) hits=1/2
-[VIS_GUIDE] seg1 post-check sample2 seq=4470 diff=(0.40,0.07) hits=0/2
-[VIS_GUIDE] seg1 post-check sample3 seq=4474 diff=(0.31,0.10) hits=0/2
-[VIS_GUIDE] seg1 post-check sample4 seq=4476 diff=(0.31,0.02) hits=0/2
-[UART4] -> SWITCH:OBJECT:5:45
-[VIS_GUIDE] seg1 post-check sample5 seq=4478 diff=(0.31,0.02) hits=0/2
-[VIS_GUIDE] seg1 post-check sample6 seq=4480 diff=(0.31,0.07) hits=0/2
-[VIS_GUIDE] seg1 post-check sample7 seq=4484 diff=(0.31,0.07) hits=0/2
-[VIS_GUIDE] seg1 post-check sample8 seq=4488 diff=(0.31,0.07) hits=0/2
-[VIS_GUIDE] seg1 post-check sample9 seq=4490 diff=(0.31,0.07) hits=0/2
-[VIS_GUIDE] seg1 post-check sample10 seq=4492 diff=(0.31,0.07) hits=0/2
-[VIS_GUIDE] seg1 stable review result=NOT_REACHED target=(6,10) abs=(5.69,10.07) diff=(0.31,0.07) hits=0/10 seq=4464->4492
-[VIS_GUIDE] seg1 debug tail seq=4492 parse_ok=1 fail=0 raw=ABS:5.69,10.07;CAR:5,9;DT:12;CONF:1.00;CRC:3C
-[VIS_GUIDE] seg1 done, can continue seg2 after stable review (remain=0.31,0.07 threshold<=0.95)
-[VIS_GUIDE] auto continue seg1 -> seg2 target=(6,10) float=(%f,%f)
-[VIS_GUIDE] seg2: abs=(5.69,10.07) diff=(0.31,0.07)
-[VIS_GUIDE] seg2: abs_pos=(201.40,113.80)cm scale=0.65 target=(200.49,117.83)cm delta=(-0.91,4.03)cm
-[AUTO CMD] vis_guide_seg tgt_cm=(200,117) pose_cm=(201,113,89) err_cm=(0,4) joy_x100=(5,26,0) lim_x100=27
-[UART4] -> SWITCH:OBJECT:5:45
-[AUTO CMD] vis_guide_seg tgt_cm=(200,117) pose_cm=(200,116,91) err_cm=(0,1) joy_x100=(-1,1,0) lim_x100=13
-[VIS_GUIDE] seg2: seg_result=REACHED
-[VIS_GUIDE] seg2 post-check accept first seq=4516 after ref=4512 target=(6,10) abs=(569,1007)
-[VIS_GUIDE] seg2 post-check sample1 seq=4516 diff=(0.31,0.07) hits=0/2
-[VIS_GUIDE] seg2 post-check sample2 seq=4518 diff=(0.31,0.07) hits=0/2
-[UART4] -> SWITCH:OBJECT:5:45
-[VIS_GUIDE] seg2 post-check sample3 seq=4520 diff=(0.31,0.07) hits=0/2
-[VIS_GUIDE] seg2 post-check sample4 seq=4522 diff=(0.31,0.07) hits=0/2
-[VIS_GUIDE] seg2 post-check sample5 seq=4524 diff=(0.31,0.07) hits=0/2
-[VIS_GUIDE] seg2 post-check sample6 seq=4528 diff=(0.22,0.02) hits=1/2
-[VIS_GUIDE] seg2 post-check sample7 seq=4532 diff=(0.13,0.07) hits=2/2
-[VIS_GUIDE] seg2 stable review result=REACHED target=(6,10) abs=(5.87,10.07) diff=(0.13,0.07) hits=2/7 seq=4512->4532
-[VIS_GUIDE] ARRIVED after seg2 at grid (6,10) via stable post-check
-[VIS_GUIDE] new action → target grid (6.75,10.00)
-[VIS_GUIDE] seg1: abs=(5.87,10.07) diff=(0.88,0.07)
-[VIS_GUIDE] seg1: abs_pos=(201.40,117.40)cm scale=1.05 target=(199.93,135.88)cm delta=(-1.47,18.48)cm
-[AUTO CMD] vis_guide_seg tgt_cm=(199,135) pose_cm=(201,117,89) err_cm=(-1,18) joy_x100=(1,23,0) lim_x100=24
-[UART4] -> SWITCH:OBJECT:5:45
-[AUTO CMD] vis_guide_seg tgt_cm=(199,135) pose_cm=(201,120,90) err_cm=(-1,14) joy_x100=(5,51,0) lim_x100=52
-[UART4] -> SWITCH:OBJECT:5:45
-[AUTO CMD] vis_guide_seg tgt_cm=(199,135) pose_cm=(200,131,89) err_cm=(0,4) joy_x100=(1,27,0) lim_x100=27
-[VIS_GUIDE] seg1: seg_result=REACHED
-[VIS_GUIDE] seg1 post-check accept first seq=4572 after ref=4568 target=(7,10) abs=(632,1007)
-[VIS_GUIDE] seg1 post-check sample1 seq=4572 diff=(0.43,0.07) hits=0/2
-[VIS_GUIDE] seg1 post-check sample2 seq=4574 diff=(0.34,0.07) hits=0/2
-[UART4] -> SWITCH:OBJECT:5:45
-[VIS_GUIDE] seg1 post-check sample3 seq=4576 diff=(0.25,0.07) hits=1/2
-[VIS_GUIDE] seg1 post-check sample4 seq=4578 diff=(0.07,0.06) hits=2/2
-[VIS_GUIDE] seg1 stable review result=REACHED target=(7,10) abs=(6.68,10.06) diff=(0.07,0.06) hits=2/4 seq=4568->4578
-[VIS_GUIDE] ARRIVED after seg1 at grid (7,10) via stable post-check
-[POSE-SYNC] skip sync for offset step (after push/boom) offset=(0,-5)
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[UART4] -> SWITCH:OBJECT:5:45
-[OBS-P1] switch start type=digit target=(8,10) observe=(7,10)
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[OBS-P1] model switch timeout type=digit elapsed=3005 ms
-[UART4] request rejected: model switch still pending
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[UART4] -> SWITCH:DIGIT:6:54
-[OBS-P1] REQ:ID done type=digit timeout=1 id=?(0) elapsed=10077 ms
-[OBS-P1] ID timeout, mark retry for digit at (8,10)
-[VIS_GUIDE] new action → target grid (6.75,12.00)
-[VIS_GUIDE] seg1: abs=(6.86,10.15) diff=(0.11,1.85)
-[VIS_GUIDE] seg1: abs_pos=(203.00,137.20)cm scale=1.05 target=(241.85,134.89)cm delta=(38.85,-2.31)cm
-[AUTO CMD] vis_guide_seg tgt_cm=(241,134) pose_cm=(203,137,-179) err_cm=(38,-2) joy_x100=(-1,23,0) lim_x100=24
-[AUTO CMD] vis_guide_seg tgt_cm=(241,134) pose_cm=(206,137,178) err_cm=(35,-2) joy_x100=(-8,79,0) lim_x100=79
-[UART4] -> SWITCH:DIGIT:6:54
-[AUTO CMD] vis_guide_seg tgt_cm=(241,134) pose_cm=(224,136,-179) err_cm=(17,-1) joy_x100=(-2,56,0) lim_x100=56
-[UART4] -> SWITCH:DIGIT:6:54
-[AUTO CMD] vis_guide_seg tgt_cm=(241,134) pose_cm=(234,135,179) err_cm=(7,0) joy_x100=(-2,35,0) lim_x100=35
-[AUTO CMD] vis_guide_seg tgt_cm=(241,134) pose_cm=(240,134,-179) err_cm=(1,0) joy_x100=(-2,15,0) lim_x100=15
-[UART4] -> SWITCH:DIGIT:6:54
-[VIS_GUIDE] seg1: seg_result=REACHED
-[VIS_GUIDE] seg1 post-check accept first seq=5566 after ref=5564 target=(7,12) abs=(670,1172)
-[VIS_GUIDE] seg1 post-check sample1 seq=5566 diff=(0.05,0.28) hits=1/2
-[VIS_GUIDE] seg1 post-check sample2 seq=5568 diff=(0.14,0.20) hits=2/2
-[VIS_GUIDE] seg1 stable review result=REACHED target=(7,12) abs=(6.61,11.80) diff=(0.14,0.20) hits=2/2 seq=5564->5568
-[VIS_GUIDE] ARRIVED after seg1 at grid (7,12) via stable post-check
-[POSE-SYNC] skip sync for offset step (after push/boom) offset=(0,-5)
-[OBS-P1] switch start type=digit target=(8,12) observe=(7,12)
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[OBS-P1] model switch timeout type=digit elapsed=3008 ms
-[UART4] request rejected: model switch still pending
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[UART4] -> SWITCH:DIGIT:7:53
-[OBS-P1] REQ:ID done type=digit timeout=1 id=?(0) elapsed=10077 ms
-[OBS-P1] ID timeout, mark retry for digit at (8,12)
-[OBS-P1] switch start type=digit target=(8,12) observe=(7,12)
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[OBS-P1] model switch timeout type=digit elapsed=3050 ms
-[UART4] request rejected: model switch still pending
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
-[UART4] -> SWITCH:DIGIT:8:7E
+[PHASE0] dry_run: mode=Classic
+[SDBG] MAP N=4 T=4  cells=192 free=115 wall=77(40%)
+[SDBG] MAP corridor=30(26%) deadend=4(3%)
+[SDBG] MAP hint=maze (dispatch unchanged for now)
+[SDBG] DIR_SCORE box(2,2) tgt(2,4) mob[2,3,2,3] h[7,7,6,2] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(2,3) tgt(2,4) mob[2,0,2,1] h[5,5,4,0] ord[3,2,0,1]
+[SDBG] Subtask OK: iters=3, max_open=7
+[SDBG] DIR_SCORE box(2,2) tgt(7,6) mob[2,3,2,3] h[25,25,25,21] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(7,6) mob[2,0,2,1] h[23,23,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(7,6) mob[2,0,3,1] h[21,21,21,17] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(7,6) mob[0,0,3,3] h[9999,9999,19,14] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(7,6) mob[2,1,1,2] h[16,12,17,13] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(3,6) tgt(7,6) mob[2,3,0,0] h[14,6,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(2,7) tgt(7,6) mob[2,1,1,2] h[15,11,14,15] ord[1,2,3,0]
+[SDBG] DIR_SCORE box(3,7) tgt(7,6) mob[2,1,2,0] h[13,9,12,13] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(4,7) tgt(7,6) mob[3,2,0,0] h[11,7,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,7) tgt(7,6) mob[0,0,1,0] h[9999,9999,4,9] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(5,6) tgt(7,6) mob[1,1,0,1] h[6,2,7,7] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,2) tgt(7,6) mob[0,0,0,1] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(5,7) tgt(7,6) mob[0,0,1,0] h[9999,9999,4,9] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,2) tgt(7,6) mob[2,1,2,0] h[23,27,27,23] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(1,3) tgt(7,6) mob[0,0,0,1] h[9999,9999,25,21] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,1) tgt(7,6) mob[0,1,0,0] h[27,27,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,3) tgt(7,6) mob[2,0,2,0] h[21,25,25,21] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(2,2) tgt(7,6) mob[2,3,2,3] h[25,25,25,21] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(1,3) tgt(7,6) mob[0,0,0,1] h[9999,9999,25,21] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,4) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,4) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(7,6) mob[2,0,2,1] h[23,23,23,19] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,3) tgt(7,6) mob[2,0,2,1] h[23,23,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(7,6) mob[0,0,1,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(7,6) mob[0,0,1,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(7,6) mob[2,0,3,1] h[21,21,21,17] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(7,6) mob[0,0,1,1] h[9999,9999,21,16] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,3) tgt(7,6) mob[2,0,2,0] h[21,25,25,21] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,5) tgt(7,6) mob[0,0,3,3] h[9999,9999,19,14] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(7,6) mob[0,0,1,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,2) tgt(7,6) mob[2,3,2,3] h[25,25,25,21] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(1,6) tgt(7,6) mob[0,0,1,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,7) tgt(7,6) mob[0,0,1,0] h[9999,9999,16,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,5) tgt(7,6) mob[0,0,0,1] h[9999,9999,9,4] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,7) tgt(7,6) mob[0,0,1,0] h[9999,9999,16,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(7,6) mob[2,1,1,2] h[16,12,17,13] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(5,6) tgt(7,6) mob[1,1,0,1] h[6,2,7,7] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(2,8) tgt(7,6) mob[2,2,0,0] h[17,13,9999,9999] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,8) tgt(7,6) mob[0,0,1,0] h[9999,9999,7,11] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,8) tgt(7,6) mob[0,0,2,0] h[9999,9999,11,15] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,6) tgt(7,6) mob[2,3,0,0] h[14,6,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(2,7) tgt(7,6) mob[2,1,1,2] h[15,11,14,15] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,7) tgt(7,6) mob[2,1,2,0] h[13,9,12,13] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(5,7) tgt(7,6) mob[0,0,1,0] h[9999,9999,4,9] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,8) tgt(7,6) mob[0,0,2,0] h[9999,9999,11,15] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(3,7) tgt(7,6) mob[2,1,2,0] h[13,9,12,13] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(1,1) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(3,9) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,9) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,8) tgt(7,6) mob[0,0,1,0] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(7,6) mob[0,0,1,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,1) tgt(7,6) mob[0,1,0,0] h[25,29,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(5,4) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(1,2) tgt(7,6) mob[0,0,0,1] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,1) tgt(7,6) mob[0,1,0,0] h[27,27,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,8) tgt(7,6) mob[0,0,1,0] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(7,6) mob[0,0,1,1] h[9999,9999,21,16] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(7,6) mob[0,0,1,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,3) tgt(7,6) mob[0,0,0,1] h[9999,9999,25,21] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(4,2) tgt(7,6) mob[3,0,2,0] h[25,29,29,25] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,1) tgt(7,6) mob[0,1,0,0] h[25,29,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,1) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(3,2) tgt(7,6) mob[2,1,2,0] h[23,27,27,23] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(4,3) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(3,2) tgt(7,6) mob[2,1,2,0] h[23,27,27,23] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(4,3) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,9) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,2) tgt(7,6) mob[3,0,0,0] h[27,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(7,6) mob[1,0,0,0] h[27,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(7,6) mob[1,0,0,0] h[27,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,2) tgt(7,6) mob[3,0,2,0] h[25,29,29,25] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(3,1) tgt(7,6) mob[0,1,0,0] h[25,29,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,2) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,1) tgt(7,6) mob[1,0,0,0] h[29,33,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(7,6) mob[1,0,0,0] h[27,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,1) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] Subtask FAIL: iters=76, max_open=30
+[SDBG] DIR_SCORE box(2,2) tgt(9,6) mob[2,3,2,3] h[29,29,29,25] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(9,6) mob[2,0,2,1] h[27,27,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(9,6) mob[2,0,3,1] h[25,25,25,21] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(9,6) mob[0,0,3,3] h[9999,9999,23,18] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(9,6) mob[2,1,1,2] h[20,16,21,17] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(3,6) tgt(9,6) mob[2,3,0,0] h[18,10,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(2,7) tgt(9,6) mob[2,1,1,2] h[19,15,18,19] ord[1,2,3,0]
+[SDBG] DIR_SCORE box(3,7) tgt(9,6) mob[2,1,2,0] h[17,13,16,17] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(4,7) tgt(9,6) mob[3,2,0,0] h[15,11,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,7) tgt(9,6) mob[0,0,1,0] h[9999,9999,8,13] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(5,6) tgt(9,6) mob[1,1,0,1] h[10,6,11,11] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,2) tgt(9,6) mob[0,0,0,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(5,7) tgt(9,6) mob[0,0,1,0] h[9999,9999,8,13] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,2) tgt(9,6) mob[2,1,2,0] h[27,31,31,27] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(1,3) tgt(9,6) mob[0,0,0,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,1) tgt(9,6) mob[0,1,0,0] h[31,31,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,3) tgt(9,6) mob[2,0,2,0] h[25,29,29,25] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(2,2) tgt(9,6) mob[2,3,2,3] h[29,29,29,25] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(1,3) tgt(9,6) mob[0,0,0,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,4) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,4) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(9,6) mob[2,0,2,1] h[27,27,27,23] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,3) tgt(9,6) mob[2,0,2,1] h[27,27,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(9,6) mob[0,0,1,1] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(9,6) mob[0,0,1,1] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(9,6) mob[2,0,3,1] h[25,25,25,21] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(9,6) mob[0,0,1,1] h[9999,9999,25,20] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,3) tgt(9,6) mob[2,0,2,0] h[25,29,29,25] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,5) tgt(9,6) mob[0,0,3,3] h[9999,9999,23,18] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(9,6) mob[0,0,1,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,2) tgt(9,6) mob[2,3,2,3] h[29,29,29,25] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(1,6) tgt(9,6) mob[0,0,1,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,7) tgt(9,6) mob[0,0,1,0] h[9999,9999,20,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,5) tgt(9,6) mob[0,0,0,1] h[9999,9999,13,8] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,7) tgt(9,6) mob[0,0,1,0] h[9999,9999,20,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(9,6) mob[2,1,1,2] h[20,16,21,17] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(5,6) tgt(9,6) mob[1,1,0,1] h[10,6,11,11] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(2,8) tgt(9,6) mob[2,2,0,0] h[21,17,9999,9999] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,8) tgt(9,6) mob[0,0,1,0] h[9999,9999,11,15] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,8) tgt(9,6) mob[0,0,2,0] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,6) tgt(9,6) mob[2,3,0,0] h[18,10,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(2,7) tgt(9,6) mob[2,1,1,2] h[19,15,18,19] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,7) tgt(9,6) mob[2,1,2,0] h[17,13,16,17] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(5,7) tgt(9,6) mob[0,0,1,0] h[9999,9999,8,13] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,8) tgt(9,6) mob[0,0,2,0] h[9999,9999,15,19] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(3,7) tgt(9,6) mob[2,1,2,0] h[17,13,16,17] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(1,1) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(3,9) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,9) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,8) tgt(9,6) mob[0,0,1,0] h[9999,9999,19,23] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(9,6) mob[0,0,1,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,1) tgt(9,6) mob[0,1,0,0] h[29,33,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(5,4) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(1,2) tgt(9,6) mob[0,0,0,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,1) tgt(9,6) mob[0,1,0,0] h[31,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,8) tgt(9,6) mob[0,0,1,0] h[9999,9999,19,23] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(9,6) mob[0,0,1,1] h[9999,9999,25,20] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(9,6) mob[0,0,1,1] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,3) tgt(9,6) mob[0,0,0,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(4,2) tgt(9,6) mob[3,0,2,0] h[29,33,33,29] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,1) tgt(9,6) mob[0,1,0,0] h[29,33,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,1) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(3,2) tgt(9,6) mob[2,1,2,0] h[27,31,31,27] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(4,3) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(3,2) tgt(9,6) mob[2,1,2,0] h[27,31,31,27] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(4,3) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,9) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,2) tgt(9,6) mob[3,0,0,0] h[31,35,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(9,6) mob[1,0,0,0] h[31,35,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(9,6) mob[1,0,0,0] h[31,35,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,2) tgt(9,6) mob[3,0,2,0] h[29,33,33,29] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(3,1) tgt(9,6) mob[0,1,0,0] h[29,33,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,2) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,1) tgt(9,6) mob[1,0,0,0] h[33,37,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(9,6) mob[1,0,0,0] h[31,35,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,1) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] Subtask FAIL: iters=76, max_open=30
+[SDBG] DIR_SCORE box(2,2) tgt(10,9) mob[2,3,2,3] h[37,37,37,33] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(10,9) mob[2,0,2,1] h[35,35,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(10,9) mob[2,0,3,1] h[33,33,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(10,9) mob[0,0,3,3] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(10,9) mob[2,1,1,2] h[29,25,29,25] ord[3,1,0,2]
+[SDBG] DIR_SCORE box(2,7) tgt(10,9) mob[2,1,1,2] h[27,23,27,27] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(3,6) tgt(10,9) mob[2,3,0,0] h[27,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,7) tgt(10,9) mob[2,1,2,0] h[25,21,25,25] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(4,7) tgt(10,9) mob[3,2,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(1,2) tgt(10,9) mob[0,0,0,1] h[9999,9999,39,35] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(5,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,2) tgt(10,9) mob[2,1,2,0] h[35,39,39,35] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(1,3) tgt(10,9) mob[0,0,0,1] h[9999,9999,37,33] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,1) tgt(10,9) mob[0,1,0,0] h[39,39,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,3) tgt(10,9) mob[2,0,2,0] h[33,37,37,33] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(2,2) tgt(10,9) mob[2,3,2,3] h[37,37,37,33] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(1,3) tgt(10,9) mob[0,0,0,1] h[9999,9999,37,33] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,4) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,4) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(10,9) mob[2,0,2,1] h[35,35,35,31] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,3) tgt(10,9) mob[2,0,2,1] h[35,35,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(10,9) mob[2,0,3,1] h[33,33,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(10,9) mob[0,0,1,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,3) tgt(10,9) mob[2,0,2,0] h[33,37,37,33] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,5) tgt(10,9) mob[0,0,3,3] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(10,9) mob[0,0,1,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,2) tgt(10,9) mob[2,3,2,3] h[37,37,37,33] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(2,6) tgt(10,9) mob[2,1,1,2] h[29,25,29,25] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,29,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(5,5) tgt(10,9) mob[0,0,0,1] h[9999,9999,21,17] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(10,9) mob[0,0,1,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,29,29] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(2,8) tgt(10,9) mob[2,2,0,0] h[29,25,9999,9999] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,8) tgt(10,9) mob[0,0,1,0] h[9999,9999,19,22] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,8) tgt(10,9) mob[0,0,2,0] h[9999,9999,23,26] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,7) tgt(10,9) mob[2,1,1,2] h[27,23,27,27] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(3,6) tgt(10,9) mob[2,3,0,0] h[27,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,7) tgt(10,9) mob[2,1,2,0] h[25,21,25,25] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(5,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,8) tgt(10,9) mob[0,0,2,0] h[9999,9999,23,26] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(3,7) tgt(10,9) mob[2,1,2,0] h[25,21,25,25] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(3,9) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,9) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,8) tgt(10,9) mob[0,0,1,0] h[9999,9999,27,30] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,8) tgt(10,9) mob[0,0,1,0] h[9999,9999,27,30] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,1) tgt(10,9) mob[0,1,0,0] h[37,41,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(5,4) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(1,2) tgt(10,9) mob[0,0,0,1] h[9999,9999,39,35] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,1) tgt(10,9) mob[0,1,0,0] h[39,39,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,6) tgt(10,9) mob[0,0,1,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(10,9) mob[0,0,1,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,3) tgt(10,9) mob[0,0,0,1] h[9999,9999,37,33] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(4,2) tgt(10,9) mob[3,0,2,0] h[37,41,41,37] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,1) tgt(10,9) mob[0,1,0,0] h[37,41,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(3,2) tgt(10,9) mob[2,1,2,0] h[35,39,39,35] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(4,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(3,2) tgt(10,9) mob[2,1,2,0] h[35,39,39,35] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(4,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,9) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,2) tgt(10,9) mob[3,0,0,0] h[39,43,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(10,9) mob[1,0,0,0] h[39,43,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(10,9) mob[1,0,0,0] h[39,43,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,2) tgt(10,9) mob[3,0,2,0] h[37,41,41,37] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(3,1) tgt(10,9) mob[0,1,0,0] h[37,41,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,2) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,1) tgt(10,9) mob[1,0,0,0] h[41,45,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(10,9) mob[1,0,0,0] h[39,43,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] Subtask FAIL: iters=76, max_open=30
+[SDBG] DIR_SCORE box(4,6) tgt(2,4) mob[1,1,0,2] h[7,11,11,11] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,6) tgt(2,4) mob[2,3,0,0] h[4,9,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(2,6) tgt(2,4) mob[2,1,1,2] h[7,7,2,6] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(2,4) mob[0,0,3,3] h[9999,9999,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=5, max_open=9
+[SDBG] DIR_SCORE box(4,6) tgt(7,6) mob[1,1,0,2] h[8,4,9,9] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,6) tgt(7,6) mob[1,1,0,1] h[6,2,7,7] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(7,6) mob[3,3,0,0] h[4,0,9999,9999] ord[1,0,2,3]
+[SDBG] Subtask OK: iters=4, max_open=8
+[SDBG] DIR_SCORE box(4,6) tgt(9,6) mob[1,1,0,2] h[12,8,13,13] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,6) tgt(9,6) mob[1,1,0,1] h[10,6,11,11] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(9,6) mob[3,3,0,0] h[8,4,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,6) tgt(9,6) mob[1,2,1,0] h[6,2,7,7] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(9,6) mob[1,2,2,0] h[4,0,5,5] ord[1,0,2,3]
+[SDBG] Subtask OK: iters=6, max_open=14
+[SDBG] DIR_SCORE box(4,6) tgt(10,9) mob[1,1,0,2] h[21,17,21,21] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(10,9) mob[3,3,0,0] h[17,13,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,6) tgt(10,9) mob[1,2,1,0] h[15,11,15,11] ord[1,3,2,0]
+[SDBG] DIR_SCORE box(8,6) tgt(10,9) mob[1,2,2,0] h[13,13,13,9] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(7,7) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(8,7) tgt(10,9) mob[0,0,2,0] h[11,7,11,7] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(8,8) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(4,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(8,6) tgt(10,9) mob[1,2,2,0] h[13,13,13,9] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(9,6) tgt(10,9) mob[0,0,1,3] h[9999,9999,15,7] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(8,5) tgt(10,9) mob[2,0,0,0] h[15,15,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(7,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,17,13] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(4,7) tgt(10,9) mob[3,2,0,0] h[23,19,9999,9999] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(3,6) tgt(10,9) mob[2,3,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,5) tgt(10,9) mob[0,0,0,1] h[9999,9999,21,17] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(4,6) tgt(10,9) mob[1,1,0,2] h[21,17,21,21] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(4,6) tgt(10,9) mob[1,1,0,2] h[21,17,21,21] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(5,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(7,6) tgt(10,9) mob[1,2,1,0] h[15,11,15,11] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(6,6) tgt(10,9) mob[3,3,0,0] h[17,13,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,6) tgt(10,9) mob[1,2,1,0] h[15,11,15,11] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(9,5) tgt(10,9) mob[1,0,1,1] h[13,16,17,13] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(7,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,17,13] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(7,4) tgt(10,9) mob[0,0,0,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,7) tgt(10,9) mob[2,1,2,0] h[25,21,21,25] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(2,6) tgt(10,9) mob[2,1,1,2] h[25,21,25,25] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,4) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(5,8) tgt(10,9) mob[0,0,1,0] h[9999,9999,19,22] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(8,5) tgt(10,9) mob[2,0,0,0] h[15,15,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,6) tgt(10,9) mob[0,0,1,3] h[9999,9999,15,7] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(5,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,17,13] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,6) tgt(10,9) mob[2,3,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,6) tgt(10,9) mob[2,3,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(4,7) tgt(10,9) mob[3,2,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(9,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,7) tgt(10,9) mob[2,1,1,2] h[27,23,23,27] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(10,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(3,8) tgt(10,9) mob[0,0,2,0] h[9999,9999,23,26] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(10,9) mob[2,1,1,2] h[25,21,25,25] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(2,5) tgt(10,9) mob[0,0,3,3] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,7) tgt(10,9) mob[2,1,2,0] h[25,21,21,25] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(2,7) tgt(10,9) mob[2,1,1,2] h[27,23,23,27] ord[1,2,3,0]
+[SDBG] DIR_SCORE box(2,6) tgt(10,9) mob[2,1,1,2] h[25,21,25,25] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(3,7) tgt(10,9) mob[2,1,2,0] h[25,21,21,25] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(9,5) tgt(10,9) mob[1,0,1,1] h[13,16,17,13] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(1,6) tgt(10,9) mob[0,0,1,1] h[9999,9999,27,27] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,9) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,3) tgt(10,9) mob[0,2,1,1] h[21,20,21,17] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,5) tgt(10,9) mob[0,0,1,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,8) tgt(10,9) mob[2,2,0,0] h[29,25,9999,9999] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(1,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,25,29] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,9) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,4) tgt(10,9) mob[2,0,3,1] h[29,29,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(10,9) mob[0,0,1,1] h[9999,9999,27,27] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,25,29] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(10,9) mob[0,0,1,1] h[9999,9999,27,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(10,9) mob[0,0,3,3] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,8) tgt(10,9) mob[0,0,2,0] h[9999,9999,23,26] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(8,3) tgt(10,9) mob[0,2,0,0] h[19,19,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,2) tgt(10,9) mob[0,0,2,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,3) tgt(10,9) mob[0,2,1,1] h[21,20,21,17] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,3) tgt(10,9) mob[0,2,1,1] h[21,20,21,17] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,8) tgt(10,9) mob[0,0,1,0] h[9999,9999,27,30] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(10,9) mob[0,0,1,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,8) tgt(10,9) mob[0,0,1,0] h[9999,9999,27,30] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,22,18] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(2,3) tgt(10,9) mob[2,0,2,1] h[31,31,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,4) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,4) tgt(10,9) mob[0,0,1,0] h[9999,9999,20,16] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,1) tgt(10,9) mob[0,0,0,0] h[25,24,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,22,18] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,3) tgt(10,9) mob[0,0,0,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,3) tgt(10,9) mob[0,0,0,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,9) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,3) tgt(10,9) mob[2,0,2,0] h[29,33,33,29] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(10,2) tgt(10,9) mob[0,0,0,1] h[9999,9999,24,20] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,3) tgt(10,9) mob[2,0,2,1] h[31,31,31,27] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(3,4) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(10,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,22,18] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(8,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(3,2) tgt(10,9) mob[2,1,2,0] h[31,35,35,31] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(1,2) tgt(10,9) mob[0,0,0,1] h[9999,9999,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,3) tgt(10,9) mob[2,0,2,0] h[29,33,33,29] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(1,3) tgt(10,9) mob[0,0,0,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,1) tgt(10,9) mob[0,1,0,0] h[37,37,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(2,1) tgt(10,9) mob[0,1,0,0] h[35,35,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(10,9) mob[1,0,0,0] h[35,39,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(3,1) tgt(10,9) mob[0,1,0,0] h[37,37,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(3,1) tgt(10,9) mob[0,1,0,0] h[37,37,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(5,1) tgt(10,9) mob[1,0,0,0] h[37,41,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(10,9) mob[1,0,0,0] h[35,39,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] Subtask FAIL: iters=109, max_open=16
+[SDBG] DIR_SCORE box(9,7) tgt(2,4) mob[0,0,1,1] h[23,27,23,27] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(9,6) tgt(2,4) mob[0,0,1,3] h[9999,9999,25,25] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(8,7) tgt(2,4) mob[0,0,2,0] h[21,25,21,25] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(2,4) mob[1,2,2,0] h[19,23,23,23] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,6) tgt(2,4) mob[1,2,1,0] h[17,21,21,21] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,6) tgt(2,4) mob[3,3,0,0] h[15,19,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(5,6) tgt(2,4) mob[1,1,0,1] h[9,17,17,13] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(5,7) tgt(2,4) mob[0,0,1,0] h[9999,9999,15,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,6) tgt(2,4) mob[1,1,0,1] h[9,17,17,13] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(5,8) tgt(2,4) mob[0,0,1,0] h[9999,9999,13,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,5) tgt(2,4) mob[0,0,0,1] h[9999,9999,18,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,7) tgt(2,4) mob[0,0,1,1] h[23,27,23,27] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(9,8) tgt(2,4) mob[0,2,1,1] h[25,29,25,29] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(5,6) tgt(2,4) mob[1,1,0,1] h[9,17,17,13] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(9,5) tgt(2,4) mob[1,0,1,1] h[23,27,26,23] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(8,8) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,7) tgt(2,4) mob[0,0,1,1] h[23,27,23,27] ord[2,0,1,3]
+[SDBG] DIR_SCORE box(8,7) tgt(2,4) mob[0,0,2,0] h[21,25,21,25] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(9,6) tgt(2,4) mob[0,0,1,3] h[9999,9999,25,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(8,5) tgt(2,4) mob[2,0,0,0] h[21,25,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,8) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,5) tgt(2,4) mob[2,0,0,0] h[21,25,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(7,5) tgt(2,4) mob[0,0,0,0] h[9999,9999,22,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,7) tgt(2,4) mob[0,0,1,1] h[23,27,23,27] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(9,6) tgt(2,4) mob[0,0,1,3] h[9999,9999,25,25] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(7,6) tgt(2,4) mob[1,2,1,0] h[17,21,21,21] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(5,7) tgt(2,4) mob[0,0,1,0] h[9999,9999,15,15] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,6) tgt(2,4) mob[1,2,1,0] h[17,21,21,21] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(7,5) tgt(2,4) mob[0,0,0,0] h[9999,9999,22,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(8,6) tgt(2,4) mob[1,2,2,0] h[19,23,23,23] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(7,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,9) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(7,4) tgt(2,4) mob[0,0,0,1] h[9999,9999,25,21] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,5) tgt(2,4) mob[1,0,1,1] h[23,27,26,23] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(5,4) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(7,5) tgt(2,4) mob[0,0,0,0] h[9999,9999,22,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,4) tgt(2,4) mob[0,0,1,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,5) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,8) tgt(2,4) mob[0,0,0,1] h[9999,9999,27,31] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,5) tgt(2,4) mob[1,0,1,1] h[23,27,26,23] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(9,9) tgt(2,4) mob[0,0,3,0] h[9999,9999,27,27] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(7,3) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(10,9) tgt(2,4) mob[0,0,0,1] h[9999,9999,29,33] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,3) tgt(2,4) mob[0,2,1,1] h[27,31,31,26] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(10,8) tgt(2,4) mob[0,0,0,1] h[9999,9999,27,31] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,4) tgt(2,4) mob[0,0,1,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(8,3) tgt(2,4) mob[0,2,0,0] h[25,29,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(7,3) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,10) tgt(2,4) mob[0,0,1,1] h[9999,9999,31,35] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,3) tgt(2,4) mob[0,2,1,1] h[27,31,31,26] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(10,3) tgt(2,4) mob[0,0,0,0] h[9999,9999,33,28] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(10,9) tgt(2,4) mob[0,0,0,1] h[9999,9999,29,33] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,2) tgt(2,4) mob[0,0,2,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,4) tgt(2,4) mob[0,0,1,0] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,3) tgt(2,4) mob[0,2,1,1] h[27,31,31,26] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(10,5) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(10,11) tgt(2,4) mob[0,0,1,1] h[9999,9999,33,37] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,3) tgt(2,4) mob[0,0,0,0] h[9999,9999,33,28] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,2) tgt(2,4) mob[0,0,0,1] h[9999,9999,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,10) tgt(2,4) mob[0,0,1,1] h[9999,9999,31,35] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,1) tgt(2,4) mob[0,0,0,0] h[35,35,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,3) tgt(2,4) mob[0,0,0,0] h[9999,9999,33,28] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,12) tgt(2,4) mob[0,0,1,0] h[9999,9999,35,35] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(8,1) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,11) tgt(2,4) mob[0,0,1,1] h[9999,9999,33,37] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,13) tgt(2,4) mob[0,0,1,0] h[9999,9999,37,37] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,1) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(10,12) tgt(2,4) mob[0,0,1,0] h[9999,9999,35,35] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,14) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] Subtask FAIL: iters=72, max_open=20
+[SDBG] DIR_SCORE box(9,7) tgt(7,6) mob[0,0,1,1] h[5,9,4,9] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(9,6) tgt(7,6) mob[0,0,1,3] h[9999,9999,7,7] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(8,7) tgt(7,6) mob[0,0,2,0] h[2,7,2,7] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,7) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(7,6) mob[1,2,2,0] h[0,4,5,5] ord[0,1,2,3]
+[SDBG] Subtask OK: iters=6, max_open=10
+[SDBG] DIR_SCORE box(9,7) tgt(9,6) mob[0,0,1,1] h[5,5,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=2, max_open=4
+[SDBG] DIR_SCORE box(9,7) tgt(10,9) mob[0,0,1,1] h[9,4,9,5] ord[1,3,2,0]
+[SDBG] DIR_SCORE box(10,7) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(9,8) tgt(10,9) mob[0,2,1,1] h[7,2,7,2] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,9) tgt(10,9) mob[0,0,3,0] h[9999,9999,5,5] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,8) tgt(10,9) mob[0,0,0,1] h[9999,9999,4,0] ord[3,2,1,0]
+[SDBG] Subtask OK: iters=6, max_open=6
+[SDBG] DIR_SCORE box(9,10) tgt(2,4) mob[1,2,1,0] h[29,33,29,33] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(8,10) tgt(2,4) mob[0,2,0,0] h[27,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,9) tgt(2,4) mob[0,0,3,0] h[9999,9999,27,31] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,10) tgt(2,4) mob[0,1,0,0] h[25,29,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,8) tgt(2,4) mob[0,2,1,1] h[25,29,21,29] ord[2,0,1,3]
+[SDBG] DIR_SCORE box(6,10) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,8) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,11) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(10,8) tgt(2,4) mob[0,0,0,1] h[9999,9999,31,31] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(8,10) tgt(2,4) mob[0,2,0,0] h[27,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,10) tgt(2,4) mob[1,2,1,0] h[29,33,29,33] ord[0,2,3,1]
+[SDBG] DIR_SCORE box(10,10) tgt(2,4) mob[0,0,1,1] h[9999,9999,31,35] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(10,9) tgt(2,4) mob[0,0,0,1] h[9999,9999,29,33] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,8) tgt(2,4) mob[0,0,0,1] h[9999,9999,31,31] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(10,10) tgt(2,4) mob[0,0,1,1] h[9999,9999,31,35] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,11) tgt(2,4) mob[0,0,1,1] h[9999,9999,33,37] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,10) tgt(2,4) mob[0,0,1,1] h[9999,9999,31,35] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,12) tgt(2,4) mob[0,0,1,0] h[9999,9999,35,35] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,13) tgt(2,4) mob[0,0,1,0] h[9999,9999,37,37] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,11) tgt(2,4) mob[0,0,1,1] h[9999,9999,33,37] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,12) tgt(2,4) mob[0,0,1,0] h[9999,9999,35,35] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,14) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] Subtask FAIL: iters=23, max_open=7
+[SDBG] DIR_SCORE box(9,10) tgt(7,6) mob[1,2,1,0] h[15,15,11,15] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(9,9) tgt(7,6) mob[0,0,3,0] h[9999,9999,9,13] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,8) tgt(7,6) mob[0,2,1,1] h[7,11,7,11] ord[2,0,1,3]
+[SDBG] DIR_SCORE box(8,8) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,11) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(10,8) tgt(7,6) mob[0,0,0,1] h[9999,9999,13,13] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(9,10) tgt(7,6) mob[1,2,1,0] h[15,15,11,15] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(10,10) tgt(7,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(8,10) tgt(7,6) mob[0,2,0,0] h[16,13,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,9) tgt(7,6) mob[0,0,0,1] h[9999,9999,11,15] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,8) tgt(7,6) mob[0,0,0,1] h[9999,9999,13,13] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,7) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(10,10) tgt(7,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,10) tgt(7,6) mob[0,1,0,0] h[19,15,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,11) tgt(7,6) mob[0,0,1,1] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(8,10) tgt(7,6) mob[0,2,0,0] h[16,13,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,10) tgt(7,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(6,10) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,12) tgt(7,6) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,11) tgt(7,6) mob[0,0,1,1] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,13) tgt(7,6) mob[0,0,1,0] h[9999,9999,19,23] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,12) tgt(7,6) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,14) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] Subtask FAIL: iters=23, max_open=6
+[SDBG] DIR_SCORE box(9,10) tgt(9,6) mob[1,2,1,0] h[15,15,10,14] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,9) tgt(9,6) mob[0,0,3,0] h[9999,9999,8,12] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,8) tgt(9,6) mob[0,2,1,1] h[7,11,2,10] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(8,8) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,10) tgt(9,6) mob[0,2,0,0] h[17,12,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,8) tgt(9,6) mob[0,0,0,1] h[9999,9999,13,13] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(9,11) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(10,10) tgt(9,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,10) tgt(9,6) mob[1,2,1,0] h[15,15,10,14] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(10,9) tgt(9,6) mob[0,0,0,1] h[9999,9999,11,15] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,8) tgt(9,6) mob[0,0,0,1] h[9999,9999,13,13] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,10) tgt(9,6) mob[0,1,0,0] h[19,15,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,10) tgt(9,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,7) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(8,10) tgt(9,6) mob[0,2,0,0] h[17,12,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,11) tgt(9,6) mob[0,0,1,1] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,10) tgt(9,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(6,10) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,12) tgt(9,6) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,11) tgt(9,6) mob[0,0,1,1] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,13) tgt(9,6) mob[0,0,1,0] h[9999,9999,19,23] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,12) tgt(9,6) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,14) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] Subtask FAIL: iters=23, max_open=6
+[SDBG] DIR_SCORE box(9,10) tgt(10,9) mob[1,2,1,0] h[7,2,2,7] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(10,10) tgt(10,9) mob[0,0,1,1] h[9999,9999,0,4] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,9) tgt(10,9) mob[0,0,3,0] h[9999,9999,5,5] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=4, max_open=6
+[SDBG] DIR_SCORE box(2,2) tgt(2,4) mob[2,3,2,3] h[7,7,6,2] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(2,3) tgt(2,4) mob[2,0,2,1] h[5,5,4,0] ord[3,2,0,1]
+[SDBG] Subtask OK: iters=3, max_open=7
+[SDBG] DIR_SCORE box(4,6) tgt(7,6) mob[1,1,0,2] h[8,4,9,9] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,6) tgt(7,6) mob[1,1,0,1] h[6,2,7,7] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(7,6) mob[3,3,0,0] h[4,0,9999,9999] ord[1,0,2,3]
+[SDBG] Subtask OK: iters=4, max_open=8
+[SDBG] DIR_SCORE box(4,6) tgt(9,6) mob[1,1,0,2] h[12,8,13,13] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,6) tgt(9,6) mob[1,1,0,1] h[10,6,11,11] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(9,6) mob[3,3,0,0] h[8,4,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,6) tgt(9,6) mob[1,2,1,0] h[6,2,7,7] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(9,6) mob[1,2,2,0] h[4,0,5,5] ord[1,0,2,3]
+[SDBG] Subtask OK: iters=6, max_open=14
+[SDBG] DIR_SCORE box(4,6) tgt(10,9) mob[1,1,0,2] h[21,17,21,21] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(10,9) mob[3,3,0,0] h[17,13,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,6) tgt(10,9) mob[1,2,1,0] h[15,11,15,11] ord[1,3,2,0]
+[SDBG] DIR_SCORE box(8,6) tgt(10,9) mob[1,2,2,0] h[13,13,13,9] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(7,7) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(8,7) tgt(10,9) mob[0,0,2,0] h[11,7,11,7] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(8,8) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(4,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(8,6) tgt(10,9) mob[1,2,2,0] h[13,13,13,9] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(9,6) tgt(10,9) mob[0,0,1,3] h[9999,9999,15,7] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(8,5) tgt(10,9) mob[2,0,0,0] h[15,15,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(7,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,17,13] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(4,7) tgt(10,9) mob[3,2,0,0] h[23,19,9999,9999] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(3,6) tgt(10,9) mob[2,3,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,5) tgt(10,9) mob[0,0,0,1] h[9999,9999,21,17] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(4,6) tgt(10,9) mob[1,1,0,2] h[21,17,21,21] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(4,6) tgt(10,9) mob[1,1,0,2] h[21,17,21,21] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(5,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(7,6) tgt(10,9) mob[1,2,1,0] h[15,11,15,11] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(6,6) tgt(10,9) mob[3,3,0,0] h[17,13,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,6) tgt(10,9) mob[1,2,1,0] h[15,11,15,11] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(9,5) tgt(10,9) mob[1,0,1,1] h[13,16,17,13] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(7,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,17,13] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(7,4) tgt(10,9) mob[0,0,0,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,7) tgt(10,9) mob[2,1,2,0] h[25,21,21,25] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(2,6) tgt(10,9) mob[2,1,1,2] h[25,21,25,25] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,4) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(5,8) tgt(10,9) mob[0,0,1,0] h[9999,9999,19,22] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(8,5) tgt(10,9) mob[2,0,0,0] h[15,15,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,6) tgt(10,9) mob[0,0,1,3] h[9999,9999,15,7] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(5,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,17,13] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,6) tgt(10,9) mob[2,3,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,6) tgt(10,9) mob[2,3,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(4,7) tgt(10,9) mob[3,2,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(9,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,7) tgt(10,9) mob[2,1,1,2] h[27,23,23,27] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(10,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(3,8) tgt(10,9) mob[0,0,2,0] h[9999,9999,23,26] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(10,9) mob[2,1,1,2] h[25,21,25,25] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(2,5) tgt(10,9) mob[0,0,3,3] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,7) tgt(10,9) mob[2,1,2,0] h[25,21,21,25] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(2,7) tgt(10,9) mob[2,1,1,2] h[27,23,23,27] ord[1,2,3,0]
+[SDBG] DIR_SCORE box(2,6) tgt(10,9) mob[2,1,1,2] h[25,21,25,25] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(3,7) tgt(10,9) mob[2,1,2,0] h[25,21,21,25] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(9,5) tgt(10,9) mob[1,0,1,1] h[13,16,17,13] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(1,6) tgt(10,9) mob[0,0,1,1] h[9999,9999,27,27] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,9) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,3) tgt(10,9) mob[0,2,1,1] h[21,20,21,17] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,5) tgt(10,9) mob[0,0,1,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,8) tgt(10,9) mob[2,2,0,0] h[29,25,9999,9999] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(1,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,25,29] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,9) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,4) tgt(10,9) mob[2,0,3,1] h[29,29,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(10,9) mob[0,0,1,1] h[9999,9999,27,27] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,25,29] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(10,9) mob[0,0,1,1] h[9999,9999,27,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(10,9) mob[0,0,3,3] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,8) tgt(10,9) mob[0,0,2,0] h[9999,9999,23,26] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(8,3) tgt(10,9) mob[0,2,0,0] h[19,19,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,2) tgt(10,9) mob[0,0,2,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,3) tgt(10,9) mob[0,2,1,1] h[21,20,21,17] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,3) tgt(10,9) mob[0,2,1,1] h[21,20,21,17] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,8) tgt(10,9) mob[0,0,1,0] h[9999,9999,27,30] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(10,9) mob[0,0,1,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,8) tgt(10,9) mob[0,0,1,0] h[9999,9999,27,30] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,22,18] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(2,3) tgt(10,9) mob[2,0,2,1] h[31,31,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,4) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,4) tgt(10,9) mob[0,0,1,0] h[9999,9999,20,16] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(10,9) mob[2,0,3,1] h[29,29,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,1) tgt(10,9) mob[0,0,0,0] h[25,24,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,22,18] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,3) tgt(10,9) mob[0,0,0,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,2) tgt(10,9) mob[2,3,2,3] h[33,33,33,29] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(1,9) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(10,2) tgt(10,9) mob[0,0,0,1] h[9999,9999,24,20] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,3) tgt(10,9) mob[2,0,2,0] h[29,33,33,29] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(1,3) tgt(10,9) mob[0,0,0,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,3) tgt(10,9) mob[2,0,2,1] h[31,31,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,4) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(10,9) mob[2,0,2,1] h[31,31,31,27] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(10,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,22,18] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(8,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(2,1) tgt(10,9) mob[0,1,0,0] h[35,35,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(4,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,2) tgt(10,9) mob[0,0,0,1] h[9999,9999,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,2) tgt(10,9) mob[0,0,0,1] h[9999,9999,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,2) tgt(10,9) mob[2,1,2,0] h[31,35,35,31] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(1,3) tgt(10,9) mob[0,0,0,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(3,2) tgt(10,9) mob[2,1,2,0] h[31,35,35,31] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(3,3) tgt(10,9) mob[2,0,2,0] h[29,33,33,29] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,2) tgt(10,9) mob[2,3,2,3] h[33,33,33,29] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(1,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,2) tgt(10,9) mob[3,0,2,0] h[33,37,37,33] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,1) tgt(10,9) mob[0,1,0,0] h[33,37,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(3,1) tgt(10,9) mob[0,1,0,0] h[33,37,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(2,1) tgt(10,9) mob[0,1,0,0] h[35,35,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(3,2) tgt(10,9) mob[2,1,2,0] h[31,35,35,31] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(4,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(4,1) tgt(10,9) mob[1,0,0,0] h[35,39,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(5,2) tgt(10,9) mob[3,0,0,0] h[35,39,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(10,9) mob[1,0,0,0] h[35,39,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(3,1) tgt(10,9) mob[0,1,0,0] h[33,37,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,2) tgt(10,9) mob[3,0,2,0] h[33,37,37,33] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(5,1) tgt(10,9) mob[1,0,0,0] h[37,41,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,2) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(10,9) mob[1,0,0,0] h[35,39,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] Subtask FAIL: iters=123, max_open=16
+[SDBG] DIR_SCORE box(9,7) tgt(7,6) mob[0,0,1,1] h[5,9,4,9] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(9,6) tgt(7,6) mob[0,0,1,3] h[9999,9999,7,7] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(8,7) tgt(7,6) mob[0,0,2,0] h[2,7,2,7] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,7) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(7,6) mob[1,2,2,0] h[0,4,5,5] ord[0,1,2,3]
+[SDBG] Subtask OK: iters=6, max_open=10
+[SDBG] DIR_SCORE box(9,7) tgt(9,6) mob[0,0,1,1] h[5,5,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=2, max_open=4
+[SDBG] DIR_SCORE box(9,7) tgt(10,9) mob[0,0,1,1] h[9,4,9,5] ord[1,3,2,0]
+[SDBG] DIR_SCORE box(10,7) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(9,8) tgt(10,9) mob[0,2,1,1] h[7,2,7,2] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,9) tgt(10,9) mob[0,0,3,0] h[9999,9999,5,5] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,8) tgt(10,9) mob[0,0,0,1] h[9999,9999,4,0] ord[3,2,1,0]
+[SDBG] Subtask OK: iters=6, max_open=6
+[SDBG] DIR_SCORE box(9,10) tgt(7,6) mob[1,2,1,0] h[15,15,11,15] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(9,9) tgt(7,6) mob[0,0,3,0] h[9999,9999,9,13] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,8) tgt(7,6) mob[0,2,1,1] h[7,11,7,11] ord[2,0,1,3]
+[SDBG] DIR_SCORE box(8,8) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,11) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(10,8) tgt(7,6) mob[0,0,0,1] h[9999,9999,13,13] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(9,10) tgt(7,6) mob[1,2,1,0] h[15,15,11,15] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(10,10) tgt(7,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(8,10) tgt(7,6) mob[0,2,0,0] h[16,13,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,9) tgt(7,6) mob[0,0,0,1] h[9999,9999,11,15] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,10) tgt(7,6) mob[1,2,1,0] h[15,15,11,15] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(10,8) tgt(7,6) mob[0,0,0,1] h[9999,9999,13,13] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,7) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(10,10) tgt(7,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,10) tgt(7,6) mob[0,1,0,0] h[19,15,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,11) tgt(7,6) mob[0,0,1,1] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(8,10) tgt(7,6) mob[0,2,0,0] h[16,13,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,10) tgt(7,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(6,10) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,12) tgt(7,6) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,11) tgt(7,6) mob[0,0,1,1] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,13) tgt(7,6) mob[0,0,1,0] h[9999,9999,19,23] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,12) tgt(7,6) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,14) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] Subtask FAIL: iters=24, max_open=6
+[SDBG] DIR_SCORE box(9,10) tgt(9,6) mob[1,2,1,0] h[15,15,10,14] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,9) tgt(9,6) mob[0,0,3,0] h[9999,9999,8,12] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,8) tgt(9,6) mob[0,2,1,1] h[7,11,2,10] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(8,8) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,10) tgt(9,6) mob[0,2,0,0] h[17,12,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,8) tgt(9,6) mob[0,0,0,1] h[9999,9999,13,13] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(9,11) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(10,10) tgt(9,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,10) tgt(9,6) mob[1,2,1,0] h[15,15,10,14] ord[2,1,3,0]
+[SDBG] DIR_SCORE box(9,10) tgt(9,6) mob[1,2,1,0] h[15,15,10,14] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(10,9) tgt(9,6) mob[0,0,0,1] h[9999,9999,11,15] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,8) tgt(9,6) mob[0,0,0,1] h[9999,9999,13,13] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,10) tgt(9,6) mob[0,1,0,0] h[19,15,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,10) tgt(9,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,7) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(8,10) tgt(9,6) mob[0,2,0,0] h[17,12,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_[SD-ERR] code=1 reason=NOMAP not received within timeout
+[SD-ERR] ARMED_WAIT_NOMAP timeout 15008ms > 15000ms, handoff stuck
+SED_WAIT_NOMAP timeout 15008ms > 15000ms, handoff stuck
+[SDBG] DIR_SCORE box(10,10) tgt(9,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(6,10) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,12) tgt(9,6) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,11) tgt(9,6) mob[0,0,1,1] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,13) tgt(9,6) mob[0,0,1,0] h[9999,9999,19,23] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,12) tgt(9,6) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,14) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] Subtask FAIL: iters=24, max_open=6
+[SDBG] DIR_SCORE box(9,10) tgt(10,9) mob[1,2,1,0] h[7,2,2,7] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(10,10) tgt(10,9) mob[0,0,1,1] h[9999,9999,0,4] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,9) tgt(10,9) mob[0,0,3,0] h[9999,9999,5,5] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=4, max_open=6
+[SDBG] DIR_SCORE box(4,6) tgt(7,6) mob[1,1,0,2] h[8,4,9,9] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,6) tgt(7,6) mob[1,1,0,1] h[6,2,7,7] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(7,6) mob[3,3,0,0] h[4,0,9999,9999] ord[1,0,2,3]
+[SDBG] Subtask OK: iters=4, max_open=8
+[SDBG] DIR_SCORE box(2,2) tgt(2,4) mob[2,3,2,3] h[7,7,6,2] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(2,3) tgt(2,4) mob[2,0,2,1] h[5,5,4,0] ord[3,2,0,1]
+[SDBG] Subtask OK: iters=3, max_open=7
+[SDBG] DIR_SCORE box(2,2) tgt(9,6) mob[2,3,2,3] h[25,25,25,21] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(9,6) mob[2,0,2,1] h[23,23,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(9,6) mob[2,0,3,1] h[21,21,21,17] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(9,6) mob[0,0,3,3] h[9999,9999,19,14] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(9,6) mob[2,1,1,2] h[16,12,17,17] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(3,6) tgt(9,6) mob[2,3,0,0] h[14,10,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(4,6) tgt(9,6) mob[1,1,0,2] h[12,8,13,13] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,6) tgt(9,6) mob[1,1,0,1] h[10,6,11,11] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(9,6) mob[3,3,0,0] h[8,4,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,6) tgt(9,6) mob[1,2,1,0] h[6,2,7,7] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(9,6) mob[1,2,2,0] h[4,0,5,5] ord[1,0,2,3]
+[SDBG] Subtask OK: iters=12, max_open=28
+[SDBG] DIR_SCORE box(2,2) tgt(10,9) mob[2,3,2,3] h[33,33,33,29] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(10,9) mob[2,0,2,1] h[31,31,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(10,9) mob[2,0,3,1] h[29,29,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(10,9) mob[0,0,3,3] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(10,9) mob[2,1,1,2] h[25,21,25,25] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(3,6) tgt(10,9) mob[2,3,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(4,6) tgt(10,9) mob[1,1,0,2] h[21,17,21,21] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(10,9) mob[3,3,0,0] h[17,13,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,6) tgt(10,9) mob[1,2,1,0] h[15,11,15,11] ord[1,3,2,0]
+[SDBG] DIR_SCORE box(8,6) tgt(10,9) mob[1,2,2,0] h[13,13,13,9] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(7,7) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(8,7) tgt(10,9) mob[0,0,2,0] h[11,7,11,7] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(8,8) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,2) tgt(10,9) mob[0,0,0,1] h[9999,9999,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(8,6) tgt(10,9) mob[1,2,2,0] h[13,13,13,9] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(3,2) tgt(10,9) mob[2,1,2,0] h[31,35,35,31] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(1,3) tgt(10,9) mob[0,0,0,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,1) tgt(10,9) mob[0,1,0,0] h[35,35,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,3) tgt(10,9) mob[2,0,2,0] h[29,33,33,29] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(2,2) tgt(10,9) mob[2,3,2,3] h[33,33,33,29] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(1,3) tgt(10,9) mob[0,0,0,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,4) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,4) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(10,9) mob[2,0,2,1] h[31,31,31,27] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,3) tgt(10,9) mob[2,0,2,1] h[31,31,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(10,9) mob[2,0,3,1] h[29,29,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(10,9) mob[0,0,1,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,3) tgt(10,9) mob[2,0,2,0] h[29,33,33,29] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,5) tgt(10,9) mob[0,0,3,3] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(10,9) mob[0,0,1,1] h[9999,9999,27,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,2) tgt(10,9) mob[2,3,2,3] h[33,33,33,29] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(2,7) tgt(10,9) mob[2,1,1,2] h[27,23,23,27] ord[1,2,3,0]
+[SDBG] DIR_SCORE box(1,6) tgt(10,9) mob[0,0,1,1] h[9999,9999,27,27] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(10,9) mob[2,1,1,2] h[25,21,25,25] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(4,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(2,6) tgt(10,9) mob[2,1,1,2] h[25,21,25,25] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(3,7) tgt(10,9) mob[2,1,2,0] h[25,21,21,25] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(9,6) tgt(10,9) mob[0,0,1,3] h[9999,9999,15,7] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(4,7) tgt(10,9) mob[3,2,0,0] h[23,19,9999,9999] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(3,6) tgt(10,9) mob[2,3,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,5) tgt(10,9) mob[0,0,0,1] h[9999,9999,21,17] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(5,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(4,6) tgt(10,9) mob[1,1,0,2] h[21,17,21,21] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(3,6) tgt(10,9) mob[2,3,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(4,7) tgt(10,9) mob[3,2,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(8,5) tgt(10,9) mob[2,0,0,0] h[15,15,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(7,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,17,13] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(10,9) mob[3,3,0,0] h[17,13,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,6) tgt(10,9) mob[1,2,1,0] h[15,11,15,11] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(7,6) tgt(10,9) mob[1,2,1,0] h[15,11,15,11] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(1,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(7,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,17,13] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(7,4) tgt(10,9) mob[0,0,0,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,5) tgt(10,9) mob[1,0,1,1] h[13,16,17,13] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,1) tgt(10,9) mob[0,1,0,0] h[33,37,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,2) tgt(10,9) mob[0,0,0,1] h[9999,9999,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(2,1) tgt(10,9) mob[0,1,0,0] h[35,35,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(3,2) tgt(10,9) mob[2,1,2,0] h[31,35,35,31] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(9,6) tgt(10,9) mob[0,0,1,3] h[9999,9999,15,7] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(8,5) tgt(10,9) mob[2,0,0,0] h[15,15,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(7,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,17,13] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(5,8) tgt(10,9) mob[0,0,1,0] h[9999,9999,19,22] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,4) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(4,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,7) tgt(10,9) mob[2,1,2,0] h[25,21,21,25] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(2,7) tgt(10,9) mob[2,1,1,2] h[27,23,23,27] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(3,8) tgt(10,9) mob[0,0,2,0] h[9999,9999,23,26] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,8) tgt(10,9) mob[2,2,0,0] h[29,25,9999,9999] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(3,1) tgt(10,9) mob[0,1,0,0] h[33,37,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,2) tgt(10,9) mob[3,0,2,0] h[33,37,37,33] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,8) tgt(10,9) mob[0,0,2,0] h[9999,9999,23,26] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(1,3) tgt(10,9) mob[0,0,0,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(4,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(3,2) tgt(10,9) mob[2,1,2,0] h[31,35,35,31] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(3,7) tgt(10,9) mob[2,1,2,0] h[25,21,21,25] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(1,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,25,29] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,25,29] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(10,9) mob[0,0,1,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(10,9) mob[0,0,1,1] h[9999,9999,27,27] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(1,8) tgt(10,9) mob[0,0,1,0] h[9999,9999,27,30] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,2) tgt(10,9) mob[3,0,0,0] h[35,39,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(4,1) tgt(10,9) mob[1,0,0,0] h[35,39,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,9) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(3,1) tgt(10,9) mob[0,1,0,0] h[33,37,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,5) tgt(10,9) mob[1,0,1,1] h[13,16,17,13] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(4,2) tgt(10,9) mob[3,0,2,0] h[33,37,37,33] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(4,1) tgt(10,9) mob[1,0,0,0] h[35,39,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,8) tgt(10,9) mob[0,0,1,0] h[9999,9999,27,30] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,9) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,9) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,1) tgt(10,9) mob[1,0,0,0] h[37,41,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,3) tgt(10,9) mob[0,2,1,1] h[21,20,21,17] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(6,2) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(10,9) mob[1,0,0,0] h[35,39,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(6,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,22,18] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(9,2) tgt(10,9) mob[0,0,2,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(8,3) tgt(10,9) mob[0,2,0,0] h[19,19,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,4) tgt(10,9) mob[0,0,1,0] h[9999,9999,20,16] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,3) tgt(10,9) mob[0,2,1,1] h[21,20,21,17] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,3) tgt(10,9) mob[0,2,1,1] h[21,20,21,17] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(10,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(7,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,2) tgt(10,9) mob[0,0,0,1] h[9999,9999,24,20] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,22,18] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,1) tgt(10,9) mob[0,0,0,0] h[25,24,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,22,18] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(8,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] Subtask FAIL: iters=123, max_open=35
+[SDBG] DIR_SCORE box(9,7) tgt(2,4) mob[0,0,1,1] h[19,23,19,23] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(9,6) tgt(2,4) mob[0,0,1,3] h[9999,9999,21,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(8,7) tgt(2,4) mob[0,0,2,0] h[17,21,17,21] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(2,4) mob[1,2,2,0] h[15,19,19,19] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,6) tgt(2,4) mob[1,2,1,0] h[13,17,17,17] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,6) tgt(2,4) mob[3,3,0,0] h[11,15,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(5,6) tgt(2,4) mob[1,1,0,1] h[9,13,13,13] ord[0,1,3,2]
+[SDBG] DIR_SCORE box(4,6) tgt(2,4) mob[1,1,0,2] h[7,11,11,11] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,6) tgt(2,4) mob[2,3,0,0] h[4,9,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(2,6) tgt(2,4) mob[2,1,1,2] h[7,7,2,6] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(2,4) mob[0,0,3,3] h[9999,9999,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=13, max_open=25
+[SDBG] DIR_SCORE box(9,7) tgt(9,6) mob[0,0,1,1] h[5,5,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=2, max_open=4
+[SDBG] DIR_SCORE box(9,7) tgt(10,9) mob[0,0,1,1] h[9,4,9,5] ord[1,3,2,0]
+[SDBG] DIR_SCORE box(10,7) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(9,8) tgt(10,9) mob[0,2,1,1] h[7,2,7,2] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,9) tgt(10,9) mob[0,0,3,0] h[9999,9999,5,5] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,8) tgt(10,9) mob[0,0,0,1] h[9999,9999,4,0] ord[3,2,1,0]
+[SDBG] Subtask OK: iters=6, max_open=6
+[SDBG] DIR_SCORE box(9,10) tgt(2,4) mob[1,2,1,0] h[29,29,25,29] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(9,9) tgt(2,4) mob[0,0,3,0] h[9999,9999,23,27] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,8) tgt(2,4) mob[0,2,1,1] h[21,25,21,25] ord[2,0,1,3]
+[SDBG] DIR_SCORE box(8,8) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,11) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(10,8) tgt(2,4) mob[0,0,0,1] h[9999,9999,27,27] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(9,10) tgt(2,4) mob[1,2,1,0] h[29,29,25,29] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(10,10) tgt(2,4) mob[0,0,1,1] h[9999,9999,27,31] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(8,10) tgt(2,4) mob[0,2,0,0] h[27,27,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,9) tgt(2,4) mob[0,0,0,1] h[9999,9999,25,29] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,10) tgt(2,4) mob[1,2,1,0] h[29,29,25,29] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(7,10) tgt(2,4) mob[0,1,0,0] h[25,29,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,8) tgt(2,4) mob[0,0,0,1] h[9999,9999,27,27] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(6,10) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(8,10) tgt(2,4) mob[0,2,0,0] h[27,27,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,10) tgt(2,4) mob[0,0,1,1] h[9999,9999,27,31] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,11) tgt(2,4) mob[0,0,1,1] h[9999,9999,29,33] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,10) tgt(2,4) mob[0,0,1,1] h[9999,9999,27,31] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,12) tgt(2,4) mob[0,0,1,0] h[9999,9999,31,35] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,11) tgt(2,4) mob[0,0,1,1] h[9999,9999,29,33] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,13) tgt(2,4) mob[0,0,1,0] h[9999,9999,33,37] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,12) tgt(2,4) mob[0,0,1,0] h[9999,9999,31,35] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,14) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] Subtask FAIL: iters=24, max_open=6
+[SDBG] DIR_SCORE box(9,10) tgt(9,6) mob[1,2,1,0] h[15,15,10,14] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,9) tgt(9,6) mob[0,0,3,0] h[9999,9999,8,12] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,8) tgt(9,6) mob[0,2,1,1] h[7,11,2,10] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(8,8) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,10) tgt(9,6) mob[0,2,0,0] h[17,12,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,8) tgt(9,6) mob[0,0,0,1] h[9999,9999,13,13] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(9,11) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(10,10) tgt(9,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,10) tgt(9,6) mob[1,2,1,0] h[15,15,10,14] ord[2,1,3,0]
+[SDBG] DIR_SCORE box(9,10) tgt(9,6) mob[1,2,1,0] h[15,15,10,14] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(10,9) tgt(9,6) mob[0,0,0,1] h[9999,9999,11,15] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,8) tgt(9,6) mob[0,0,0,1] h[9999,9999,13,13] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,10) tgt(9,6) mob[0,1,0,0] h[19,15,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,10) tgt(9,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,7) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(8,10) tgt(9,6) mob[0,2,0,0] h[17,12,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,11) tgt(9,6) mob[0,0,1,1] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,10) tgt(9,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(6,10) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,12) tgt(9,6) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,11) tgt(9,6) mob[0,0,1,1] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,13) tgt(9,6) mob[0,0,1,0] h[9999,9999,19,23] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,12) tgt(9,6) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,14) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] Subtask FAIL: iters=24, max_open=6
+[SDBG] DIR_SCORE box(9,10) tgt(10,9) mob[1,2,1,0] h[7,2,2,7] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(10,10) tgt(10,9) mob[0,0,1,1] h[9999,9999,0,4] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,9) tgt(10,9) mob[0,0,3,0] h[9999,9999,5,5] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=4, max_open=6
+[SDBG] DIR_SCORE box(9,7) tgt(9,6) mob[0,0,1,1] h[5,5,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=2, max_open=4
+[SDBG] DIR_SCORE box(2,2) tgt(2,4) mob[2,3,2,3] h[7,7,6,2] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(2,3) tgt(2,4) mob[2,0,2,1] h[5,5,4,0] ord[3,2,0,1]
+[SDBG] Subtask OK: iters=3, max_open=7
+[SDBG] DIR_SCORE box(2,2) tgt(7,6) mob[2,3,2,3] h[25,25,25,21] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(7,6) mob[2,0,2,1] h[23,23,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(7,6) mob[2,0,3,1] h[21,21,21,17] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(7,6) mob[0,0,3,3] h[9999,9999,19,14] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(7,6) mob[2,1,1,2] h[16,12,17,13] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(3,6) tgt(7,6) mob[2,3,0,0] h[14,6,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(2,7) tgt(7,6) mob[2,1,1,2] h[15,11,14,15] ord[1,2,3,0]
+[SDBG] DIR_SCORE box(3,7) tgt(7,6) mob[2,1,2,0] h[13,9,12,13] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(4,7) tgt(7,6) mob[3,2,0,0] h[11,7,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,7) tgt(7,6) mob[0,0,1,0] h[9999,9999,4,9] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(5,6) tgt(7,6) mob[1,1,0,1] h[6,2,7,7] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,2) tgt(7,6) mob[0,0,0,1] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(5,7) tgt(7,6) mob[0,0,1,0] h[9999,9999,4,9] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,2) tgt(7,6) mob[2,1,2,0] h[23,27,27,23] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(1,3) tgt(7,6) mob[0,0,0,1] h[9999,9999,25,21] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,1) tgt(7,6) mob[0,1,0,0] h[27,27,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,3) tgt(7,6) mob[2,0,2,0] h[21,25,25,21] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(2,2) tgt(7,6) mob[2,3,2,3] h[25,25,25,21] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(1,3) tgt(7,6) mob[0,0,0,1] h[9999,9999,25,21] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,4) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,4) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(7,6) mob[2,0,2,1] h[23,23,23,19] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,3) tgt(7,6) mob[2,0,2,1] h[23,23,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(7,6) mob[0,0,1,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(7,6) mob[0,0,1,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(7,6) mob[2,0,3,1] h[21,21,21,17] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(7,6) mob[0,0,1,1] h[9999,9999,21,16] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,3) tgt(7,6) mob[2,0,2,0] h[21,25,25,21] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,5) tgt(7,6) mob[0,0,3,3] h[9999,9999,19,14] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(7,6) mob[0,0,1,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,2) tgt(7,6) mob[2,3,2,3] h[25,25,25,21] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(1,6) tgt(7,6) mob[0,0,1,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,7) tgt(7,6) mob[0,0,1,0] h[9999,9999,16,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,5) tgt(7,6) mob[0,0,0,1] h[9999,9999,9,4] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,7) tgt(7,6) mob[0,0,1,0] h[9999,9999,16,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(7,6) mob[2,1,1,2] h[16,12,17,13] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(5,6) tgt(7,6) mob[1,1,0,1] h[6,2,7,7] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(2,8) tgt(7,6) mob[2,2,0,0] h[17,13,9999,9999] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,8) tgt(7,6) mob[0,0,1,0] h[9999,9999,7,11] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,8) tgt(7,6) mob[0,0,2,0] h[9999,9999,11,15] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,6) tgt(7,6) mob[2,3,0,0] h[14,6,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(2,7) tgt(7,6) mob[2,1,1,2] h[15,11,14,15] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,7) tgt(7,6) mob[2,1,2,0] h[13,9,12,13] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(5,7) tgt(7,6) mob[0,0,1,0] h[9999,9999,4,9] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,8) tgt(7,6) mob[0,0,2,0] h[9999,9999,11,15] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(3,7) tgt(7,6) mob[2,1,2,0] h[13,9,12,13] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(1,1) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(3,9) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,9) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,8) tgt(7,6) mob[0,0,1,0] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(7,6) mob[0,0,1,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,1) tgt(7,6) mob[0,1,0,0] h[25,29,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(5,4) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(1,2) tgt(7,6) mob[0,0,0,1] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,1) tgt(7,6) mob[0,1,0,0] h[27,27,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,8) tgt(7,6) mob[0,0,1,0] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(7,6) mob[0,0,1,1] h[9999,9999,21,16] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(7,6) mob[0,0,1,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,3) tgt(7,6) mob[0,0,0,1] h[9999,9999,25,21] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(4,2) tgt(7,6) mob[3,0,2,0] h[25,29,29,25] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,1) tgt(7,6) mob[0,1,0,0] h[25,29,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,1) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(3,2) tgt(7,6) mob[2,1,2,0] h[23,27,27,23] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(4,3) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(3,2) tgt(7,6) mob[2,1,2,0] h[23,27,27,23] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(4,3) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,9) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,2) tgt(7,6) mob[3,0,0,0] h[27,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(7,6) mob[1,0,0,0] h[27,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(7,6) mob[1,0,0,0] h[27,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,2) tgt(7,6) mob[3,0,2,0] h[25,29,29,25] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(3,1) tgt(7,6) mob[0,1,0,0] h[25,29,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,2) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,1) tgt(7,6) mob[1,0,0,0] h[29,33,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(7,6) mob[1,0,0,0] h[27,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,1) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] Subtask FAIL: iters=76, max_open=30
+[SDBG] DIR_SCORE box(2,2) tgt(10,9) mob[2,3,2,3] h[37,37,37,33] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(10,9) mob[2,0,2,1] h[35,35,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(10,9) mob[2,0,3,1] h[33,33,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(10,9) mob[0,0,3,3] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(10,9) mob[2,1,1,2] h[29,25,29,25] ord[3,1,0,2]
+[SDBG] DIR_SCORE box(2,7) tgt(10,9) mob[2,1,1,2] h[27,23,27,27] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(3,6) tgt(10,9) mob[2,3,0,0] h[27,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,7) tgt(10,9) mob[2,1,2,0] h[25,21,25,25] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(4,7) tgt(10,9) mob[3,2,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(1,2) tgt(10,9) mob[0,0,0,1] h[9999,9999,39,35] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(5,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,2) tgt(10,9) mob[2,1,2,0] h[35,39,39,35] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(1,3) tgt(10,9) mob[0,0,0,1] h[9999,9999,37,33] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,1) tgt(10,9) mob[0,1,0,0] h[39,39,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,3) tgt(10,9) mob[2,0,2,0] h[33,37,37,33] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(2,2) tgt(10,9) mob[2,3,2,3] h[37,37,37,33] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(1,3) tgt(10,9) mob[0,0,0,1] h[9999,9999,37,33] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,4) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,4) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(10,9) mob[2,0,2,1] h[35,35,35,31] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,3) tgt(10,9) mob[2,0,2,1] h[35,35,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(10,9) mob[2,0,3,1] h[33,33,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(10,9) mob[0,0,1,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,3) tgt(10,9) mob[2,0,2,0] h[33,37,37,33] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,5) tgt(10,9) mob[0,0,3,3] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(10,9) mob[0,0,1,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,2) tgt(10,9) mob[2,3,2,3] h[37,37,37,33] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(2,6) tgt(10,9) mob[2,1,1,2] h[29,25,29,25] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,29,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(5,5) tgt(10,9) mob[0,0,0,1] h[9999,9999,21,17] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(10,9) mob[0,0,1,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,29,29] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(2,8) tgt(10,9) mob[2,2,0,0] h[29,25,9999,9999] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,8) tgt(10,9) mob[0,0,1,0] h[9999,9999,19,22] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,8) tgt(10,9) mob[0,0,2,0] h[9999,9999,23,26] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,7) tgt(10,9) mob[2,1,1,2] h[27,23,27,27] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(3,6) tgt(10,9) mob[2,3,0,0] h[27,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,7) tgt(10,9) mob[2,1,2,0] h[25,21,25,25] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(5,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,8) tgt(10,9) mob[0,0,2,0] h[9999,9999,23,26] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(3,7) tgt(10,9) mob[2,1,2,0] h[25,21,25,25] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(3,9) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,9) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,8) tgt(10,9) mob[0,0,1,0] h[9999,9999,27,30] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,8) tgt(10,9) mob[0,0,1,0] h[9999,9999,27,30] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,1) tgt(10,9) mob[0,1,0,0] h[37,41,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(5,4) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(1,2) tgt(10,9) mob[0,0,0,1] h[9999,9999,39,35] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,1) tgt(10,9) mob[0,1,0,0] h[39,39,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,6) tgt(10,9) mob[0,0,1,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(10,9) mob[0,0,1,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,3) tgt(10,9) mob[0,0,0,1] h[9999,9999,37,33] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(4,2) tgt(10,9) mob[3,0,2,0] h[37,41,41,37] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,1) tgt(10,9) mob[0,1,0,0] h[37,41,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(3,2) tgt(10,9) mob[2,1,2,0] h[35,39,39,35] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(4,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(3,2) tgt(10,9) mob[2,1,2,0] h[35,39,39,35] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(4,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,9) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,2) tgt(10,9) mob[3,0,0,0] h[39,43,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(10,9) mob[1,0,0,0] h[39,43,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(10,9) mob[1,0,0,0] h[39,43,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,2) tgt(10,9) mob[3,0,2,0] h[37,41,41,37] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(3,1) tgt(10,9) mob[0,1,0,0] h[37,41,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,2) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,1) tgt(10,9) mob[1,0,0,0] h[41,45,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(10,9) mob[1,0,0,0] h[39,43,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] Subtask FAIL: iters=76, max_open=30
+[SDBG] DIR_SCORE box(4,6) tgt(2,4) mob[1,1,0,2] h[7,11,11,11] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,6) tgt(2,4) mob[2,3,0,0] h[4,9,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(2,6) tgt(2,4) mob[2,1,1,2] h[7,7,2,6] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(2,4) mob[0,0,3,3] h[9999,9999,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=5, max_open=9
+[SDBG] DIR_SCORE box(4,6) tgt(7,6) mob[1,1,0,2] h[8,4,9,9] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,6) tgt(7,6) mob[1,1,0,1] h[6,2,7,7] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(7,6) mob[3,3,0,0] h[4,0,9999,9999] ord[1,0,2,3]
+[SDBG] Subtask OK: iters=4, max_open=8
+[SDBG] DIR_SCORE box(4,6) tgt(10,9) mob[1,1,0,2] h[21,17,21,21] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(10,9) mob[3,3,0,0] h[17,13,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,6) tgt(10,9) mob[1,2,1,0] h[15,11,15,11] ord[1,3,2,0]
+[SDBG] DIR_SCORE box(8,6) tgt(10,9) mob[1,2,2,0] h[13,9,13,9] ord[1,3,2,0]
+[SDBG] DIR_SCORE box(7,7) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,6) tgt(10,9) mob[0,0,1,3] h[9999,9999,11,7] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(8,7) tgt(10,9) mob[0,0,2,0] h[11,7,11,7] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,7) tgt(10,9) mob[0,0,1,1] h[9,4,9,5] ord[1,3,2,0]
+[SDBG] DIR_SCORE box(8,8) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,7) tgt(10,9) mob[0,0,1,1] h[9,4,9,5] ord[1,3,2,0]
+[SDBG] DIR_SCORE box(10,7) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(9,8) tgt(10,9) mob[0,2,1,1] h[7,2,7,2] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,9) tgt(10,9) mob[0,0,3,0] h[9999,9999,5,5] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,8) tgt(10,9) mob[0,0,0,1] h[9999,9999,4,0] ord[3,2,1,0]
+[SDBG] Subtask OK: iters=16, max_open=20
+[SDBG] DIR_SCORE box(9,10) tgt(2,4) mob[1,2,1,0] h[29,33,29,33] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(8,10) tgt(2,4) mob[0,2,0,0] h[27,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,9) tgt(2,4) mob[0,0,3,0] h[9999,9999,27,31] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,10) tgt(2,4) mob[0,1,0,0] h[25,29,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,8) tgt(2,4) mob[0,2,1,1] h[25,29,25,29] ord[2,0,1,3]
+[SDBG] DIR_SCORE box(6,10) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,7) tgt(2,4) mob[0,0,1,1] h[23,27,23,27] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(8,8) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,6) tgt(2,4) mob[0,0,1,3] h[9999,9999,25,25] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(8,7) tgt(2,4) mob[0,0,2,0] h[21,25,21,25] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(2,4) mob[1,2,2,0] h[19,23,23,23] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,6) tgt(2,4) mob[1,2,1,0] h[17,21,21,21] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,6) tgt(2,4) mob[3,3,0,0] h[15,19,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(5,6) tgt(2,4) mob[1,1,0,1] h[9,17,17,13] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(5,7) tgt(2,4) mob[0,0,1,0] h[9999,9999,15,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,11) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,6) tgt(2,4) mob[1,1,0,1] h[9,17,17,13] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(5,8) tgt(2,4) mob[0,0,1,0] h[9999,9999,13,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,5) tgt(2,4) mob[0,0,0,1] h[9999,9999,18,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,10) tgt(2,4) mob[1,2,1,0] h[29,33,29,33] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(10,10) tgt(2,4) mob[0,0,1,1] h[9999,9999,31,35] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(5,6) tgt(2,4) mob[1,1,0,1] h[9,17,17,13] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(9,10) tgt(2,4) mob[1,2,1,0] h[29,33,29,33] ord[0,2,3,1]
+[SDBG] DIR_SCORE box(10,9) tgt(2,4) mob[0,0,0,1] h[9999,9999,29,33] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,7) tgt(2,4) mob[0,0,1,0] h[9999,9999,15,15] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(8,10) tgt(2,4) mob[0,2,0,0] h[27,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,8) tgt(2,4) mob[0,0,0,1] h[9999,9999,27,31] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,6) tgt(2,4) mob[1,2,1,0] h[17,21,21,21] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,9) tgt(2,4) mob[0,0,3,0] h[9999,9999,27,31] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(7,5) tgt(2,4) mob[0,0,0,0] h[9999,9999,22,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(8,6) tgt(2,4) mob[1,2,2,0] h[19,23,23,23] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,8) tgt(2,4) mob[0,0,0,1] h[9999,9999,27,31] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(7,6) tgt(2,4) mob[1,2,1,0] h[17,21,21,21] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(7,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,6) tgt(2,4) mob[0,0,1,3] h[9999,9999,25,25] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(8,5) tgt(2,4) mob[2,0,0,0] h[21,25,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,7) tgt(2,4) mob[0,0,2,0] h[21,25,21,25] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(10,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,5) tgt(2,4) mob[0,0,0,0] h[9999,9999,22,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,7) tgt(2,4) mob[0,0,1,1] h[23,27,23,27] ord[2,0,1,3]
+[SDBG] DIR_SCORE box(8,8) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,5) tgt(2,4) mob[1,0,1,1] h[23,27,26,23] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(9,7) tgt(2,4) mob[0,0,1,1] h[23,27,23,27] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(9,8) tgt(2,4) mob[0,2,1,1] h[25,29,25,29] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(8,5) tgt(2,4) mob[2,0,0,0] h[21,25,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,6) tgt(2,4) mob[0,0,1,3] h[9999,9999,25,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(5,9) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,4) tgt(2,4) mob[0,0,1,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,5) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,4) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(9,5) tgt(2,4) mob[1,0,1,1] h[23,27,26,23] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(9,5) tgt(2,4) mob[1,0,1,1] h[23,27,26,23] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(7,4) tgt(2,4) mob[0,0,0,1] h[9999,9999,25,21] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,9) tgt(2,4) mob[0,0,0,1] h[9999,9999,29,33] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,11) tgt(2,4) mob[0,0,1,1] h[9999,9999,33,37] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,5) tgt(2,4) mob[0,0,0,0] h[9999,9999,22,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,10) tgt(2,4) mob[0,0,1,1] h[9999,9999,31,35] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,10) tgt(2,4) mob[0,0,1,1] h[9999,9999,31,35] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,3) tgt(2,4) mob[0,2,1,1] h[27,31,31,26] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(10,12) tgt(2,4) mob[0,0,1,0] h[9999,9999,35,35] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(7,3) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(10,11) tgt(2,4) mob[0,0,1,1] h[9999,9999,33,37] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,13) tgt(2,4) mob[0,0,1,0] h[9999,9999,37,37] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,4) tgt(2,4) mob[0,0,1,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(8,3) tgt(2,4) mob[0,2,0,0] h[25,29,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(7,3) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,3) tgt(2,4) mob[0,0,0,0] h[9999,9999,33,28] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(9,3) tgt(2,4) mob[0,2,1,1] h[27,31,31,26] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(9,2) tgt(2,4) mob[0,0,2,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,4) tgt(2,4) mob[0,0,1,0] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,12) tgt(2,4) mob[0,0,1,0] h[9999,9999,35,35] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,14) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(10,5) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,3) tgt(2,4) mob[0,2,1,1] h[27,31,31,26] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(10,2) tgt(2,4) mob[0,0,0,1] h[9999,9999,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,3) tgt(2,4) mob[0,0,0,0] h[9999,9999,33,28] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,1) tgt(2,4) mob[0,0,0,0] h[35,35,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,3) tgt(2,4) mob[0,0,0,0] h[9999,9999,33,28] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,1) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(8,1) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] Subtask FAIL: iters=82, max_open=23
+[SDBG] DIR_SCORE box(9,10) tgt(7,6) mob[1,2,1,0] h[15,15,11,15] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(9,9) tgt(7,6) mob[0,0,3,0] h[9999,9999,9,13] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,8) tgt(7,6) mob[0,2,1,1] h[7,11,7,11] ord[2,0,1,3]
+[SDBG] DIR_SCORE box(9,7) tgt(7,6) mob[0,0,1,1] h[5,9,4,9] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(8,8) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,6) tgt(7,6) mob[0,0,1,3] h[9999,9999,7,7] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(8,7) tgt(7,6) mob[0,0,2,0] h[2,7,2,7] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,7) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(7,6) mob[1,2,2,0] h[0,4,5,5] ord[0,1,2,3]
+[SDBG] Subtask OK: iters=10, max_open=16
+[SDBG] DIR_SCORE box(9,10) tgt(10,9) mob[1,2,1,0] h[7,2,2,7] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(10,10) tgt(10,9) mob[0,0,1,1] h[9999,9999,0,4] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,9) tgt(10,9) mob[0,0,3,0] h[9999,9999,5,5] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=4, max_open=6
+[SDBG] DIR_SCORE box(9,10) tgt(10,9) mob[1,2,1,0] h[7,2,2,7] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(10,10) tgt(10,9) mob[0,0,1,1] h[9999,9999,0,4] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,9) tgt(10,9) mob[0,0,3,0] h[9999,9999,5,5] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=4, max_open=6
+[SDBG] DIR_SCORE box(2,2) tgt(2,4) mob[2,3,2,3] h[7,7,6,2] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(2,3) tgt(2,4) mob[2,0,2,1] h[5,5,4,0] ord[3,2,0,1]
+[SDBG] Subtask OK: iters=3, max_open=7
+[SDBG] DIR_SCORE box(2,2) tgt(7,6) mob[2,3,2,3] h[25,25,25,21] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(7,6) mob[2,0,2,1] h[23,23,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(7,6) mob[2,0,3,1] h[21,21,21,17] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(7,6) mob[0,0,3,3] h[9999,9999,19,14] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(7,6) mob[2,1,1,2] h[16,12,17,13] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(3,6) tgt(7,6) mob[2,3,0,0] h[14,6,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(2,7) tgt(7,6) mob[2,1,1,2] h[15,11,14,15] ord[1,2,3,0]
+[SDBG] DIR_SCORE box(3,7) tgt(7,6) mob[2,1,2,0] h[13,9,12,13] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(4,7) tgt(7,6) mob[3,2,0,0] h[11,7,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,7) tgt(7,6) mob[0,0,1,0] h[9999,9999,4,9] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(5,6) tgt(7,6) mob[1,1,0,1] h[6,2,7,7] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,2) tgt(7,6) mob[0,0,0,1] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(5,7) tgt(7,6) mob[0,0,1,0] h[9999,9999,4,9] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,2) tgt(7,6) mob[2,1,2,0] h[23,27,27,23] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(1,3) tgt(7,6) mob[0,0,0,1] h[9999,9999,25,21] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,1) tgt(7,6) mob[0,1,0,0] h[27,27,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,3) tgt(7,6) mob[2,0,2,0] h[21,25,25,21] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(2,2) tgt(7,6) mob[2,3,2,3] h[25,25,25,21] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(1,3) tgt(7,6) mob[0,0,0,1] h[9999,9999,25,21] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,4) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,4) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(7,6) mob[2,0,2,1] h[23,23,23,19] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,3) tgt(7,6) mob[2,0,2,1] h[23,23,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(7,6) mob[0,0,1,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(7,6) mob[0,0,1,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(7,6) mob[2,0,3,1] h[21,21,21,17] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(7,6) mob[0,0,1,1] h[9999,9999,21,16] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,3) tgt(7,6) mob[2,0,2,0] h[21,25,25,21] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,5) tgt(7,6) mob[0,0,3,3] h[9999,9999,19,14] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(7,6) mob[0,0,1,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,2) tgt(7,6) mob[2,3,2,3] h[25,25,25,21] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(1,6) tgt(7,6) mob[0,0,1,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,7) tgt(7,6) mob[0,0,1,0] h[9999,9999,16,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,5) tgt(7,6) mob[0,0,0,1] h[9999,9999,9,4] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,7) tgt(7,6) mob[0,0,1,0] h[9999,9999,16,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(7,6) mob[2,1,1,2] h[16,12,17,13] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(5,6) tgt(7,6) mob[1,1,0,1] h[6,2,7,7] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(2,8) tgt(7,6) mob[2,2,0,0] h[17,13,9999,9999] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,8) tgt(7,6) mob[0,0,1,0] h[9999,9999,7,11] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,8) tgt(7,6) mob[0,0,2,0] h[9999,9999,11,15] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,6) tgt(7,6) mob[2,3,0,0] h[14,6,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(2,7) tgt(7,6) mob[2,1,1,2] h[15,11,14,15] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,7) tgt(7,6) mob[2,1,2,0] h[13,9,12,13] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(5,7) tgt(7,6) mob[0,0,1,0] h[9999,9999,4,9] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,8) tgt(7,6) mob[0,0,2,0] h[9999,9999,11,15] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(3,7) tgt(7,6) mob[2,1,2,0] h[13,9,12,13] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(1,1) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(3,9) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,9) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,8) tgt(7,6) mob[0,0,1,0] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(7,6) mob[0,0,1,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,1) tgt(7,6) mob[0,1,0,0] h[25,29,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(5,4) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(1,2) tgt(7,6) mob[0,0,0,1] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,1) tgt(7,6) mob[0,1,0,0] h[27,27,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,8) tgt(7,6) mob[0,0,1,0] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(7,6) mob[0,0,1,1] h[9999,9999,21,16] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(7,6) mob[0,0,1,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,3) tgt(7,6) mob[0,0,0,1] h[9999,9999,25,21] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(4,2) tgt(7,6) mob[3,0,2,0] h[25,29,29,25] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,1) tgt(7,6) mob[0,1,0,0] h[25,29,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,1) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(3,2) tgt(7,6) mob[2,1,2,0] h[23,27,27,23] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(4,3) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(3,2) tgt(7,6) mob[2,1,2,0] h[23,27,27,23] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(4,3) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,9) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,2) tgt(7,6) mob[3,0,0,0] h[27,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(7,6) mob[1,0,0,0] h[27,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(7,6) mob[1,0,0,0] h[27,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,2) tgt(7,6) mob[3,0,2,0] h[25,29,29,25] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(3,1) tgt(7,6) mob[0,1,0,0] h[25,29,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,2) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,1) tgt(7,6) mob[1,0,0,0] h[29,33,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(7,6) mob[1,0,0,0] h[27,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,1) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] Subtask FAIL: iters=76, max_open=30
+[SDBG] DIR_SCORE box(2,2) tgt(9,6) mob[2,3,2,3] h[29,29,29,25] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(9,6) mob[2,0,2,1] h[27,27,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(9,6) mob[2,0,3,1] h[25,25,25,21] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(9,6) mob[0,0,3,3] h[9999,9999,23,18] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(9,6) mob[2,1,1,2] h[20,16,21,17] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(3,6) tgt(9,6) mob[2,3,0,0] h[18,10,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(2,7) tgt(9,6) mob[2,1,1,2] h[19,15,18,19] ord[1,2,3,0]
+[SDBG] DIR_SCORE box(3,7) tgt(9,6) mob[2,1,2,0] h[17,13,16,17] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(4,7) tgt(9,6) mob[3,2,0,0] h[15,11,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,7) tgt(9,6) mob[0,0,1,0] h[9999,9999,8,13] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(5,6) tgt(9,6) mob[1,1,0,1] h[10,6,11,11] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,2) tgt(9,6) mob[0,0,0,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(5,7) tgt(9,6) mob[0,0,1,0] h[9999,9999,8,13] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,2) tgt(9,6) mob[2,1,2,0] h[27,31,31,27] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(1,3) tgt(9,6) mob[0,0,0,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,1) tgt(9,6) mob[0,1,0,0] h[31,31,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,3) tgt(9,6) mob[2,0,2,0] h[25,29,29,25] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(2,2) tgt(9,6) mob[2,3,2,3] h[29,29,29,25] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(1,3) tgt(9,6) mob[0,0,0,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,4) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,4) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(9,6) mob[2,0,2,1] h[27,27,27,23] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,3) tgt(9,6) mob[2,0,2,1] h[27,27,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(9,6) mob[0,0,1,1] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(9,6) mob[0,0,1,1] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(9,6) mob[2,0,3,1] h[25,25,25,21] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(9,6) mob[0,0,1,1] h[9999,9999,25,20] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,3) tgt(9,6) mob[2,0,2,0] h[25,29,29,25] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,5) tgt(9,6) mob[0,0,3,3] h[9999,9999,23,18] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(9,6) mob[0,0,1,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,2) tgt(9,6) mob[2,3,2,3] h[29,29,29,25] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(1,6) tgt(9,6) mob[0,0,1,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,7) tgt(9,6) mob[0,0,1,0] h[9999,9999,20,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,5) tgt(9,6) mob[0,0,0,1] h[9999,9999,13,8] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,7) tgt(9,6) mob[0,0,1,0] h[9999,9999,20,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(9,6) mob[2,1,1,2] h[20,16,21,17] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(5,6) tgt(9,6) mob[1,1,0,1] h[10,6,11,11] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(2,8) tgt(9,6) mob[2,2,0,0] h[21,17,9999,9999] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,8) tgt(9,6) mob[0,0,1,0] h[9999,9999,11,15] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,8) tgt(9,6) mob[0,0,2,0] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,6) tgt(9,6) mob[2,3,0,0] h[18,10,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(2,7) tgt(9,6) mob[2,1,1,2] h[19,15,18,19] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,7) tgt(9,6) mob[2,1,2,0] h[17,13,16,17] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(5,7) tgt(9,6) mob[0,0,1,0] h[9999,9999,8,13] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,8) tgt(9,6) mob[0,0,2,0] h[9999,9999,15,19] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(3,7) tgt(9,6) mob[2,1,2,0] h[17,13,16,17] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(1,1) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(3,9) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,9) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,8) tgt(9,6) mob[0,0,1,0] h[9999,9999,19,23] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(9,6) mob[0,0,1,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,1) tgt(9,6) mob[0,1,0,0] h[29,33,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(5,4) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(1,2) tgt(9,6) mob[0,0,0,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,1) tgt(9,6) mob[0,1,0,0] h[31,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,8) tgt(9,6) mob[0,0,1,0] h[9999,9999,19,23] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(9,6) mob[0,0,1,1] h[9999,9999,25,20] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(9,6) mob[0,0,1,1] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,3) tgt(9,6) mob[0,0,0,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(4,2) tgt(9,6) mob[3,0,2,0] h[29,33,33,29] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,1) tgt(9,6) mob[0,1,0,0] h[29,33,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,1) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(3,2) tgt(9,6) mob[2,1,2,0] h[27,31,31,27] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(4,3) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(3,2) tgt(9,6) mob[2,1,2,0] h[27,31,31,27] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(4,3) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(1,9) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,2) tgt(9,6) mob[3,0,0,0] h[31,35,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(9,6) mob[1,0,0,0] h[31,35,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(9,6) mob[1,0,0,0] h[31,35,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,2) tgt(9,6) mob[3,0,2,0] h[29,33,33,29] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(3,1) tgt(9,6) mob[0,1,0,0] h[29,33,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,2) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,1) tgt(9,6) mob[1,0,0,0] h[33,37,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(9,6) mob[1,0,0,0] h[31,35,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,1) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] Subtask FAIL: iters=76, max_open=30
+[SDBG] DIR_SCORE box(4,6) tgt(2,4) mob[1,1,0,2] h[7,11,11,11] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,6) tgt(2,4) mob[2,3,0,0] h[4,9,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(2,6) tgt(2,4) mob[2,1,1,2] h[7,7,2,6] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(2,4) mob[0,0,3,3] h[9999,9999,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=5, max_open=9
+[SDBG] DIR_SCORE box(4,6) tgt(7,6) mob[1,1,0,2] h[8,4,9,9] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,6) tgt(7,6) mob[1,1,0,1] h[6,2,7,7] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(7,6) mob[3,3,0,0] h[4,0,9999,9999] ord[1,0,2,3]
+[SDBG] Subtask OK: iters=4, max_open=8
+[SDBG] DIR_SCORE box(4,6) tgt(9,6) mob[1,1,0,2] h[12,8,13,13] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,6) tgt(9,6) mob[1,1,0,1] h[10,6,11,11] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(9,6) mob[3,3,0,0] h[8,4,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,6) tgt(9,6) mob[1,2,1,0] h[6,2,7,7] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(9,6) mob[1,2,2,0] h[4,0,5,5] ord[1,0,2,3]
+[SDBG] Subtask OK: iters=6, max_open=14
+[SDBG] DIR_SCORE box(9,7) tgt(2,4) mob[0,0,1,1] h[23,27,23,27] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(9,6) tgt(2,4) mob[0,0,1,3] h[9999,9999,25,25] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(8,7) tgt(2,4) mob[0,0,2,0] h[21,25,21,25] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(2,4) mob[1,2,2,0] h[19,23,23,23] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,6) tgt(2,4) mob[1,2,1,0] h[17,21,21,21] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,6) tgt(2,4) mob[3,3,0,0] h[15,19,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(5,6) tgt(2,4) mob[1,1,0,1] h[9,17,17,13] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(5,7) tgt(2,4) mob[0,0,1,0] h[9999,9999,15,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,6) tgt(2,4) mob[1,1,0,1] h[9,17,17,13] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(5,8) tgt(2,4) mob[0,0,1,0] h[9999,9999,13,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,5) tgt(2,4) mob[0,0,0,1] h[9999,9999,18,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,7) tgt(2,4) mob[0,0,1,1] h[23,27,23,27] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(9,8) tgt(2,4) mob[0,2,1,1] h[25,29,25,29] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(5,6) tgt(2,4) mob[1,1,0,1] h[9,17,17,13] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(9,5) tgt(2,4) mob[1,0,1,1] h[23,27,26,23] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(8,8) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,7) tgt(2,4) mob[0,0,1,1] h[23,27,23,27] ord[2,0,1,3]
+[SDBG] DIR_SCORE box(8,7) tgt(2,4) mob[0,0,2,0] h[21,25,21,25] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(9,6) tgt(2,4) mob[0,0,1,3] h[9999,9999,25,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(8,5) tgt(2,4) mob[2,0,0,0] h[21,25,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,8) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,5) tgt(2,4) mob[2,0,0,0] h[21,25,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(7,5) tgt(2,4) mob[0,0,0,0] h[9999,9999,22,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,7) tgt(2,4) mob[0,0,1,1] h[23,27,23,27] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(9,6) tgt(2,4) mob[0,0,1,3] h[9999,9999,25,25] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(7,6) tgt(2,4) mob[1,2,1,0] h[17,21,21,21] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(5,7) tgt(2,4) mob[0,0,1,0] h[9999,9999,15,15] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,6) tgt(2,4) mob[1,2,1,0] h[17,21,21,21] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(7,5) tgt(2,4) mob[0,0,0,0] h[9999,9999,22,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(8,6) tgt(2,4) mob[1,2,2,0] h[19,23,23,23] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(7,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,9) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(7,4) tgt(2,4) mob[0,0,0,1] h[9999,9999,25,21] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,5) tgt(2,4) mob[1,0,1,1] h[23,27,26,23] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(5,4) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(7,5) tgt(2,4) mob[0,0,0,0] h[9999,9999,22,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,4) tgt(2,4) mob[0,0,1,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,5) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,8) tgt(2,4) mob[0,0,0,1] h[9999,9999,27,31] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,5) tgt(2,4) mob[1,0,1,1] h[23,27,26,23] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(9,9) tgt(2,4) mob[0,0,3,0] h[9999,9999,27,31] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(9,8) tgt(2,4) mob[0,2,1,1] h[25,29,25,29] ord[2,0,1,3]
+[SDBG] DIR_SCORE box(7,3) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(9,10) tgt(2,4) mob[1,2,1,0] h[29,33,29,33] ord[0,2,3,1]
+[SDBG] DIR_SCORE box(10,9) tgt(2,4) mob[0,0,0,1] h[9999,9999,29,33] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,3) tgt(2,4) mob[0,2,1,1] h[27,31,31,26] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(8,10) tgt(2,4) mob[0,2,0,0] h[27,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,9) tgt(2,4) mob[0,0,3,0] h[9999,9999,27,31] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,8) tgt(2,4) mob[0,0,0,1] h[9999,9999,27,31] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,10) tgt(2,4) mob[0,1,0,0] h[25,29,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,4) tgt(2,4) mob[0,0,1,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(8,3) tgt(2,4) mob[0,2,0,0] h[25,29,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,10) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(7,3) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,10) tgt(2,4) mob[0,0,1,1] h[9999,9999,31,35] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,3) tgt(2,4) mob[0,2,1,1] h[27,31,31,26] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(10,10) tgt(2,4) mob[0,0,1,1] h[9999,9999,31,35] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,9) tgt(2,4) mob[0,0,0,1] h[9999,9999,29,33] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(8,10) tgt(2,4) mob[0,2,0,0] h[27,31,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,2) tgt(2,4) mob[0,0,2,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,11) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(10,3) tgt(2,4) mob[0,0,0,0] h[9999,9999,33,28] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(9,3) tgt(2,4) mob[0,2,1,1] h[27,31,31,26] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(9,10) tgt(2,4) mob[1,2,1,0] h[29,33,29,33] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(10,4) tgt(2,4) mob[0,0,1,0] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,5) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(10,11) tgt(2,4) mob[0,0,1,1] h[9999,9999,33,37] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,3) tgt(2,4) mob[0,0,0,0] h[9999,9999,33,28] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,1) tgt(2,4) mob[0,0,0,0] h[35,35,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,10) tgt(2,4) mob[0,0,1,1] h[9999,9999,31,35] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,2) tgt(2,4) mob[0,0,0,1] h[9999,9999,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,3) tgt(2,4) mob[0,0,0,0] h[9999,9999,33,28] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,12) tgt(2,4) mob[0,0,1,0] h[9999,9999,35,35] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,1) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(10,11) tgt(2,4) mob[0,0,1,1] h[9999,9999,33,37] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,13) tgt(2,4) mob[0,0,1,0] h[9999,9999,37,37] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(8,1) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,12) tgt(2,4) mob[0,0,1,0] h[9999,9999,35,35] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,14) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] Subtask FAIL: iters=82, max_open=20
+[SDBG] DIR_SCORE box(9,7) tgt(7,6) mob[0,0,1,1] h[5,9,4,9] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(9,6) tgt(7,6) mob[0,0,1,3] h[9999,9999,7,7] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(8,7) tgt(7,6) mob[0,0,2,0] h[2,7,2,7] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,7) tgt(7,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(7,6) mob[1,2,2,0] h[0,4,5,5] ord[0,1,2,3]
+[SDBG] Subtask OK: iters=6, max_open=10
+[SDBG] DIR_SCORE box(9,7) tgt(9,6) mob[0,0,1,1] h[5,5,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=2, max_open=4
+[SDBG] DIR_SCORE box(4,6) tgt(7,6) mob[1,1,0,2] h[8,4,9,9] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,6) tgt(7,6) mob[1,1,0,1] h[6,2,7,7] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(7,6) mob[3,3,0,0] h[4,0,9999,9999] ord[1,0,2,3]
+[SDBG] Subtask OK: iters=4, max_open=8
+[MOVE EXEC] path=UU from=(9,11) to=(7,11) action=0 idx=1/7
+[MOVE EXEC] path=R from=(7,11) to=(7,12) action=0 idx=2/7
+[MOVE EXEC] path=UU from=(7,12) to=(5,12) action=0 idx=3/7
+[MOVE EXEC] path=LL from=(5,12) to=(5,10) action=0 idx=4/7
+[MOVE EXEC] path=U from=(5,10) to=(4,10) action=0 idx=5/7
+[MOVE EXEC] path=LLL from=(4,10) to=(4,7) action=0 idx=6/7
+[PUSH-REPOS] exec=step kind=no_move_path box=(7,7) push_pos=(6,7) move_idx=-1 move=(0,0)
+[MOVE EXEC] path=DDD from=(4,7) to=(7,7) action=1 idx=7/7
+[SDBG] DIR_SCORE box(2,2) tgt(2,4) mob[2,3,2,3] h[7,7,6,2] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(2,3) tgt(2,4) mob[2,0,2,1] h[5,5,4,0] ord[3,2,0,1]
+[SDBG] Subtask OK: iters=3, max_open=7
+[SDBG] DIR_SCORE box(2,2) tgt(9,6) mob[2,3,2,3] h[25,25,25,21] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(9,6) mob[2,0,2,1] h[23,23,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(9,6) mob[2,0,3,1] h[21,21,21,17] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(9,6) mob[0,0,3,3] h[9999,9999,19,14] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(9,6) mob[2,1,1,2] h[16,12,17,17] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(3,6) tgt(9,6) mob[2,3,0,0] h[14,10,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(4,6) tgt(9,6) mob[1,1,0,2] h[12,8,13,13] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,6) tgt(9,6) mob[1,1,0,1] h[10,6,11,11] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(9,6) mob[3,3,0,0] h[8,4,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,6) tgt(9,6) mob[1,2,1,0] h[6,2,7,7] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(9,6) mob[1,2,2,0] h[4,0,5,5] ord[1,0,2,3]
+[SDBG] Subtask OK: iters=12, max_open=28
+[SDBG] DIR_SCORE box(2,2) tgt(10,9) mob[2,3,2,3] h[33,33,33,29] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(10,9) mob[2,0,2,1] h[31,31,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(10,9) mob[2,0,3,1] h[29,29,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(10,9) mob[0,0,3,3] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(10,9) mob[2,1,1,2] h[25,21,25,25] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(3,6) tgt(10,9) mob[2,3,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(4,6) tgt(10,9) mob[1,1,0,2] h[21,17,21,21] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(10,9) mob[3,3,0,0] h[17,13,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,6) tgt(10,9) mob[1,2,1,0] h[15,11,15,11] ord[1,3,2,0]
+[SDBG] DIR_SCORE box(8,6) tgt(10,9) mob[1,2,2,0] h[13,13,13,9] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(7,7) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(8,7) tgt(10,9) mob[0,0,2,0] h[11,7,11,7] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(8,8) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,2) tgt(10,9) mob[0,0,0,1] h[9999,9999,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(8,6) tgt(10,9) mob[1,2,2,0] h[13,13,13,9] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(3,2) tgt(10,9) mob[2,1,2,0] h[31,35,35,31] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(1,3) tgt(10,9) mob[0,0,0,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,1) tgt(10,9) mob[0,1,0,0] h[35,35,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,3) tgt(10,9) mob[2,0,2,0] h[29,33,33,29] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(2,2) tgt(10,9) mob[2,3,2,3] h[33,33,33,29] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(1,3) tgt(10,9) mob[0,0,0,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,4) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(3,4) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(10,9) mob[2,0,2,1] h[31,31,31,27] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,3) tgt(10,9) mob[2,0,2,1] h[31,31,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(10,9) mob[2,0,3,1] h[29,29,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(10,9) mob[0,0,1,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(3,3) tgt(10,9) mob[2,0,2,0] h[29,33,33,29] ord[3,0,2,1]
+[SDBG] DIR_SCORE box(2,5) tgt(10,9) mob[0,0,3,3] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(10,9) mob[0,0,1,1] h[9999,9999,27,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,2) tgt(10,9) mob[2,3,2,3] h[33,33,33,29] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(2,7) tgt(10,9) mob[2,1,1,2] h[27,23,23,27] ord[1,2,3,0]
+[SDBG] DIR_SCORE box(1,6) tgt(10,9) mob[0,0,1,1] h[9999,9999,27,27] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(10,9) mob[2,1,1,2] h[25,21,25,25] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(4,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(2,6) tgt(10,9) mob[2,1,1,2] h[25,21,25,25] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(3,7) tgt(10,9) mob[2,1,2,0] h[25,21,21,25] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(9,6) tgt(10,9) mob[0,0,1,3] h[9999,9999,15,7] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(4,7) tgt(10,9) mob[3,2,0,0] h[23,19,9999,9999] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(3,6) tgt(10,9) mob[2,3,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,5) tgt(10,9) mob[0,0,0,1] h[9999,9999,21,17] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(5,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(4,6) tgt(10,9) mob[1,1,0,2] h[21,17,21,21] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(3,6) tgt(10,9) mob[2,3,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(4,7) tgt(10,9) mob[3,2,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(8,5) tgt(10,9) mob[2,0,0,0] h[15,15,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(7,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,17,13] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(10,9) mob[3,3,0,0] h[17,13,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,6) tgt(10,9) mob[1,2,1,0] h[15,11,15,11] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(7,6) tgt(10,9) mob[1,2,1,0] h[15,11,15,11] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(1,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(7,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,17,13] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(7,4) tgt(10,9) mob[0,0,0,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,5) tgt(10,9) mob[1,0,1,1] h[13,16,17,13] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,1) tgt(10,9) mob[0,1,0,0] h[33,37,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,2) tgt(10,9) mob[0,0,0,1] h[9999,9999,35,31] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(2,1) tgt(10,9) mob[0,1,0,0] h[35,35,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(3,2) tgt(10,9) mob[2,1,2,0] h[31,35,35,31] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(9,6) tgt(10,9) mob[0,0,1,3] h[9999,9999,15,7] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(8,5) tgt(10,9) mob[2,0,0,0] h[15,15,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(7,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,17,13] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(5,8) tgt(10,9) mob[0,0,1,0] h[9999,9999,19,22] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,4) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(4,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,7) tgt(10,9) mob[2,1,2,0] h[25,21,21,25] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(2,7) tgt(10,9) mob[2,1,1,2] h[27,23,23,27] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(3,8) tgt(10,9) mob[0,0,2,0] h[9999,9999,23,26] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,8) tgt(10,9) mob[2,2,0,0] h[29,25,9999,9999] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(3,1) tgt(10,9) mob[0,1,0,0] h[33,37,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(4,2) tgt(10,9) mob[3,0,2,0] h[33,37,37,33] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,8) tgt(10,9) mob[0,0,2,0] h[9999,9999,23,26] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(1,3) tgt(10,9) mob[0,0,0,1] h[9999,9999,33,29] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(4,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(3,2) tgt(10,9) mob[2,1,2,0] h[31,35,35,31] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(3,7) tgt(10,9) mob[2,1,2,0] h[25,21,21,25] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(1,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,25,29] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,7) tgt(10,9) mob[0,0,1,0] h[9999,9999,25,29] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(1,5) tgt(10,9) mob[0,0,1,1] h[9999,9999,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(1,6) tgt(10,9) mob[0,0,1,1] h[9999,9999,27,27] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(1,8) tgt(10,9) mob[0,0,1,0] h[9999,9999,27,30] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(5,2) tgt(10,9) mob[3,0,0,0] h[35,39,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(4,1) tgt(10,9) mob[1,0,0,0] h[35,39,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(5,9) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(3,1) tgt(10,9) mob[0,1,0,0] h[33,37,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,5) tgt(10,9) mob[1,0,1,1] h[13,16,17,13] ord[3,0,1,2]
+[SDBG] DIR_SCORE box(4,2) tgt(10,9) mob[3,0,2,0] h[33,37,37,33] ord[0,3,2,1]
+[SDBG] DIR_SCORE box(4,1) tgt(10,9) mob[1,0,0,0] h[35,39,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(1,8) tgt(10,9) mob[0,0,1,0] h[9999,9999,27,30] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(3,9) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(1,9) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(5,1) tgt(10,9) mob[1,0,0,0] h[37,41,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,3) tgt(10,9) mob[0,2,1,1] h[21,20,21,17] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(6,2) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(4,1) tgt(10,9) mob[1,0,0,0] h[35,39,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,4) tgt(10,9) mob[0,0,1,1] h[9999,9999,19,15] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(6,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,22,18] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(9,2) tgt(10,9) mob[0,0,2,1] h[9999,9999,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(8,3) tgt(10,9) mob[0,2,0,0] h[19,19,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,4) tgt(10,9) mob[0,0,1,0] h[9999,9999,20,16] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,3) tgt(10,9) mob[0,2,1,1] h[21,20,21,17] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,3) tgt(10,9) mob[0,2,1,1] h[21,20,21,17] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(10,5) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(7,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,2) tgt(10,9) mob[0,0,0,1] h[9999,9999,24,20] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,22,18] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(9,1) tgt(10,9) mob[0,0,0,0] h[25,24,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,3) tgt(10,9) mob[0,0,0,0] h[9999,9999,22,18] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(10,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(8,1) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] Subtask FAIL: iters=123, max_open=35
+[SDBG] DIR_SCORE box(9,7) tgt(2,4) mob[0,0,1,1] h[19,23,19,23] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(9,6) tgt(2,4) mob[0,0,1,3] h[9999,9999,21,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(8,7) tgt(2,4) mob[0,0,2,0] h[17,21,17,21] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(2,4) mob[1,2,2,0] h[15,19,19,19] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,6) tgt(2,4) mob[1,2,1,0] h[13,17,17,17] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,6) tgt(2,4) mob[3,3,0,0] h[11,15,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(5,6) tgt(2,4) mob[1,1,0,1] h[9,13,13,13] ord[0,1,3,2]
+[SDBG] DIR_SCORE box(4,6) tgt(2,4) mob[1,1,0,2] h[7,11,11,11] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,6) tgt(2,4) mob[2,3,0,0] h[4,9,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(2,6) tgt(2,4) mob[2,1,1,2] h[7,7,2,6] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(2,4) mob[0,0,3,3] h[9999,9999,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=13, max_open=25
+[SDBG] DIR_SCORE box(9,7) tgt(9,6) mob[0,0,1,1] h[5,5,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=2, max_open=4
+[SDBG] DIR_SCORE box(9,7) tgt(10,9) mob[0,0,1,1] h[9,4,9,5] ord[1,3,2,0]
+[SDBG] DIR_SCORE box(10,7) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(9,8) tgt(10,9) mob[0,2,1,1] h[7,2,7,2] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,9) tgt(10,9) mob[0,0,3,0] h[9999,9999,5,5] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,8) tgt(10,9) mob[0,0,0,1] h[9999,9999,4,0] ord[3,2,1,0]
+[SDBG] Subtask OK: iters=6, max_open=6
+[SDBG] DIR_SCORE box(9,10) tgt(2,4) mob[1,2,1,0] h[29,29,25,29] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(9,9) tgt(2,4) mob[0,0,3,0] h[9999,9999,23,27] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,8) tgt(2,4) mob[0,2,1,1] h[21,25,21,25] ord[2,0,1,3]
+[SDBG] DIR_SCORE box(8,8) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,11) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(10,8) tgt(2,4) mob[0,0,0,1] h[9999,9999,27,27] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(9,10) tgt(2,4) mob[1,2,1,0] h[29,29,25,29] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(10,10) tgt(2,4) mob[0,0,1,1] h[9999,9999,27,31] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(8,10) tgt(2,4) mob[0,2,0,0] h[27,27,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,9) tgt(2,4) mob[0,0,0,1] h[9999,9999,25,29] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,10) tgt(2,4) mob[1,2,1,0] h[29,29,25,29] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(7,10) tgt(2,4) mob[0,1,0,0] h[25,29,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,8) tgt(2,4) mob[0,0,0,1] h[9999,9999,27,27] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(6,10) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(8,10) tgt(2,4) mob[0,2,0,0] h[27,27,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,10) tgt(2,4) mob[0,0,1,1] h[9999,9999,27,31] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,11) tgt(2,4) mob[0,0,1,1] h[9999,9999,29,33] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,10) tgt(2,4) mob[0,0,1,1] h[9999,9999,27,31] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,12) tgt(2,4) mob[0,0,1,0] h[9999,9999,31,35] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,11) tgt(2,4) mob[0,0,1,1] h[9999,9999,29,33] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,13) tgt(2,4) mob[0,0,1,0] h[9999,9999,33,37] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,12) tgt(2,4) mob[0,0,1,0] h[9999,9999,31,35] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,14) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] Subtask FAIL: iters=24, max_open=6
+[SDBG] DIR_SCORE box(9,10) tgt(9,6) mob[1,2,1,0] h[15,15,10,14] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,9) tgt(9,6) mob[0,0,3,0] h[9999,9999,8,12] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,8) tgt(9,6) mob[0,2,1,1] h[7,11,2,10] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(8,8) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,10) tgt(9,6) mob[0,2,0,0] h[17,12,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,8) tgt(9,6) mob[0,0,0,1] h[9999,9999,13,13] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(9,11) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(10,10) tgt(9,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,10) tgt(9,6) mob[1,2,1,0] h[15,15,10,14] ord[2,1,3,0]
+[SDBG] DIR_SCORE box(9,10) tgt(9,6) mob[1,2,1,0] h[15,15,10,14] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(10,9) tgt(9,6) mob[0,0,0,1] h[9999,9999,11,15] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,8) tgt(9,6) mob[0,0,0,1] h[9999,9999,13,13] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,10) tgt(9,6) mob[0,1,0,0] h[19,15,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,10) tgt(9,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,7) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(8,10) tgt(9,6) mob[0,2,0,0] h[17,12,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,11) tgt(9,6) mob[0,0,1,1] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,10) tgt(9,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(6,10) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,12) tgt(9,6) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,11) tgt(9,6) mob[0,0,1,1] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,13) tgt(9,6) mob[0,0,1,0] h[9999,9999,19,23] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,12) tgt(9,6) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,14) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] Subtask FAIL: iters=24, max_open=6
+[SDBG] DIR_SCORE box(9,10) tgt(10,9) mob[1,2,1,0] h[7,2,2,7] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(10,10) tgt(10,9) mob[0,0,1,1] h[9999,9999,0,4] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,9) tgt(10,9) mob[0,0,3,0] h[9999,9999,5,5] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=4, max_open=6
+[SDBG] DIR_SCORE box(2,2) tgt(2,4) mob[2,3,2,3] h[7,7,6,2] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(2,3) tgt(2,4) mob[2,0,2,1] h[5,5,4,0] ord[3,2,0,1]
+[SDBG] Subtask OK: iters=3, max_open=7
+[SDBG] DIR_SCORE box(9,7) tgt(9,6) mob[0,0,1,1] h[5,5,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=2, max_open=4
+[SDBG] DIR_SCORE box(9,7) tgt(10,9) mob[0,0,1,1] h[9,4,9,5] ord[1,3,2,0]
+[SDBG] DIR_SCORE box(10,7) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(9,8) tgt(10,9) mob[0,2,1,1] h[7,2,7,2] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,9) tgt(10,9) mob[0,0,3,0] h[9999,9999,5,5] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,8) tgt(10,9) mob[0,0,0,1] h[9999,9999,4,0] ord[3,2,1,0]
+[SDBG] Subtask OK: iters=6, max_open=6
+[SDBG] DIR_SCORE box(9,10) tgt(9,6) mob[1,2,1,0] h[15,15,10,14] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,9) tgt(9,6) mob[0,0,3,0] h[9999,9999,8,12] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,8) tgt(9,6) mob[0,2,1,1] h[7,11,2,10] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(8,8) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,10) tgt(9,6) mob[0,2,0,0] h[17,12,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,8) tgt(9,6) mob[0,0,0,1] h[9999,9999,13,13] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(9,11) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(10,10) tgt(9,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,10) tgt(9,6) mob[1,2,1,0] h[15,15,10,14] ord[2,1,3,0]
+[SDBG] DIR_SCORE box(9,10) tgt(9,6) mob[1,2,1,0] h[15,15,10,14] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(10,9) tgt(9,6) mob[0,0,0,1] h[9999,9999,11,15] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,8) tgt(9,6) mob[0,0,0,1] h[9999,9999,13,13] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(7,10) tgt(9,6) mob[0,1,0,0] h[19,15,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,10) tgt(9,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,7) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(8,10) tgt(9,6) mob[0,2,0,0] h[17,12,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(10,11) tgt(9,6) mob[0,0,1,1] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,10) tgt(9,6) mob[0,0,1,1] h[9999,9999,13,17] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(6,10) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(10,12) tgt(9,6) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,11) tgt(9,6) mob[0,0,1,1] h[9999,9999,15,19] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,13) tgt(9,6) mob[0,0,1,0] h[9999,9999,19,23] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,12) tgt(9,6) mob[0,0,1,0] h[9999,9999,17,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,14) tgt(9,6) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] Subtask FAIL: iters=24, max_open=6
+[SDBG] DIR_SCORE box(9,10) tgt(10,9) mob[1,2,1,0] h[7,2,2,7] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(10,10) tgt(10,9) mob[0,0,1,1] h[9999,9999,0,4] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,9) tgt(10,9) mob[0,0,3,0] h[9999,9999,5,5] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=4, max_open=6
+[SDBG] DIR_SCORE box(9,7) tgt(9,6) mob[0,0,1,1] h[5,5,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=2, max_open=4
+[SDBG] DIR_SCORE box(2,2) tgt(2,4) mob[2,3,2,3] h[7,7,6,2] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(2,3) tgt(2,4) mob[2,0,2,1] h[5,5,4,0] ord[3,2,0,1]
+[SDBG] Subtask OK: iters=3, max_open=7
+[SDBG] DIR_SCORE box(2,2) tgt(10,9) mob[2,3,2,3] h[33,33,33,29] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(10,9) mob[2,0,2,1] h[31,31,31,27] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(10,9) mob[2,0,3,1] h[29,29,29,25] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(10,9) mob[0,0,3,3] h[9999,9999,27,23] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(10,9) mob[2,1,1,2] h[25,21,25,25] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(3,6) tgt(10,9) mob[2,3,0,0] h[23,19,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(4,6) tgt(10,9) mob[1,1,0,2] h[21,17,21,21] ord[1,3,0,2]
+[SDBG] DIR_SCORE box(5,6) tgt(10,9) mob[1,1,0,1] h[19,15,19,19] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(10,9) mob[3,3,0,0] h[17,13,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,6) tgt(10,9) mob[1,2,1,0] h[15,11,15,11] ord[1,3,2,0]
+[SDBG] DIR_SCORE box(8,6) tgt(10,9) mob[1,2,2,0] h[13,9,13,9] ord[1,3,2,0]
+[SDBG] DIR_SCORE box(7,7) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,6) tgt(10,9) mob[0,0,1,3] h[9999,9999,11,7] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(8,7) tgt(10,9) mob[0,0,2,0] h[11,7,11,7] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,7) tgt(10,9) mob[0,0,1,1] h[9,4,9,5] ord[1,3,2,0]
+[SDBG] DIR_SCORE box(8,8) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,7) tgt(10,9) mob[0,0,1,1] h[9,4,9,5] ord[1,3,2,0]
+[SDBG] DIR_SCORE box(10,7) tgt(10,9) mob[0,0,0,0] h[9999,9999,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(9,8) tgt(10,9) mob[0,2,1,1] h[7,2,7,2] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(9,9) tgt(10,9) mob[0,0,3,0] h[9999,9999,5,5] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(10,8) tgt(10,9) mob[0,0,0,1] h[9999,9999,4,0] ord[3,2,1,0]
+[SDBG] Subtask OK: iters=22, max_open=34
+[SDBG] DIR_SCORE box(9,10) tgt(2,4) mob[1,2,1,0] h[29,29,25,29] ord[2,1,0,3]
+[SDBG] DIR_SCORE box(9,9) tgt(2,4) mob[0,0,3,0] h[9999,9999,23,27] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(9,8) tgt(2,4) mob[0,2,1,1] h[21,25,21,25] ord[2,0,1,3]
+[SDBG] DIR_SCORE box(9,7) tgt(2,4) mob[0,0,1,1] h[19,23,19,23] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(8,8) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(9,6) tgt(2,4) mob[0,0,1,3] h[9999,9999,21,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(8,7) tgt(2,4) mob[0,0,2,0] h[17,21,17,21] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(2,4) mob[1,2,2,0] h[15,19,19,19] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,6) tgt(2,4) mob[1,2,1,0] h[13,17,17,17] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,6) tgt(2,4) mob[3,3,0,0] h[11,15,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(5,6) tgt(2,4) mob[1,1,0,1] h[9,13,13,13] ord[0,1,3,2]
+[SDBG] DIR_SCORE box(4,6) tgt(2,4) mob[1,1,0,2] h[7,11,11,11] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,6) tgt(2,4) mob[2,3,0,0] h[4,9,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(2,6) tgt(2,4) mob[2,1,1,2] h[7,7,2,6] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(2,4) mob[0,0,3,3] h[9999,9999,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=17, max_open=31
+[SDBG] DIR_SCORE box(9,10) tgt(10,9) mob[1,2,1,0] h[7,2,2,7] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(10,10) tgt(10,9) mob[0,0,1,1] h[9999,9999,0,4] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,9) tgt(10,9) mob[0,0,3,0] h[9999,9999,5,5] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=4, max_open=6
+[SDBG] DIR_SCORE box(9,10) tgt(10,9) mob[1,2,1,0] h[7,2,2,7] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(10,10) tgt(10,9) mob[0,0,1,1] h[9999,9999,0,4] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,9) tgt(10,9) mob[0,0,3,0] h[9999,9999,5,5] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=4, max_open=6
+[SDBG] DIR_SCORE box(2,2) tgt(2,4) mob[2,3,2,3] h[7,7,6,2] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(2,3) tgt(2,4) mob[2,0,2,1] h[5,5,4,0] ord[3,2,0,1]
+[SDBG] Subtask OK: iters=3, max_open=7
+[SDBG] DIR_SCORE box(2,2) tgt(9,6) mob[2,3,2,3] h[25,25,25,21] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(9,6) mob[2,0,2,1] h[23,23,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(9,6) mob[2,0,3,1] h[21,21,21,17] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(9,6) mob[0,0,3,3] h[9999,9999,19,14] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(9,6) mob[2,1,1,2] h[16,12,17,17] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(3,6) tgt(9,6) mob[2,3,0,0] h[14,10,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(4,6) tgt(9,6) mob[1,1,0,2] h[12,8,13,13] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,6) tgt(9,6) mob[1,1,0,1] h[10,6,11,11] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(9,6) mob[3,3,0,0] h[8,4,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,6) tgt(9,6) mob[1,2,1,0] h[6,2,7,7] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(9,6) mob[1,2,2,0] h[4,0,5,5] ord[1,0,2,3]
+[SDBG] Subtask OK: iters=12, max_open=28
+[SDBG] DIR_SCORE box(9,7) tgt(2,4) mob[0,0,1,1] h[19,23,19,23] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(9,6) tgt(2,4) mob[0,0,1,3] h[9999,9999,21,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(8,7) tgt(2,4) mob[0,0,2,0] h[17,21,17,21] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(2,4) mob[1,2,2,0] h[15,19,19,19] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,6) tgt(2,4) mob[1,2,1,0] h[13,17,17,17] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,6) tgt(2,4) mob[3,3,0,0] h[11,15,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(5,6) tgt(2,4) mob[1,1,0,1] h[9,13,13,13] ord[0,1,3,2]
+[SDBG] DIR_SCORE box(4,6) tgt(2,4) mob[1,1,0,2] h[7,11,11,11] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,6) tgt(2,4) mob[2,3,0,0] h[4,9,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(2,6) tgt(2,4) mob[2,1,1,2] h[7,7,2,6] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(2,4) mob[0,0,3,3] h[9999,9999,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=13, max_open=25
+[SDBG] DIR_SCORE box(9,7) tgt(9,6) mob[0,0,1,1] h[5,5,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=2, max_open=4
+[SDBG] DIR_SCORE box(9,10) tgt(10,9) mob[1,2,1,0] h[7,2,2,7] ord[1,2,0,3]
+[SDBG] DIR_SCORE box(10,10) tgt(10,9) mob[0,0,1,1] h[9999,9999,0,4] ord[2,3,1,0]
+[SDBG] DIR_SCORE box(9,9) tgt(10,9) mob[0,0,3,0] h[9999,9999,5,5] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=4, max_open=6
+[MOVE EXEC] path=U from=(7,7) to=(6,7) action=0 idx=1/11
+[MOVE EXEC] path=RRR from=(6,7) to=(6,10) action=0 idx=2/11
+[MOVE EXEC] path=U from=(6,10) to=(5,10) action=0 idx=3/11
+[MOVE EXEC] path=RR from=(5,10) to=(5,12) action=0 idx=4/11
+[MOVE EXEC] path=DDD from=(5,12) to=(8,12) action=0 idx=5/11
+[MOVE EXEC] path=L from=(8,12) to=(8,11) action=0 idx=6/11
+[MOVE EXEC] path=D from=(8,11) to=(9,11) action=0 idx=7/11
+[PUSH-REPOS] exec=step kind=no_lateral_reposition box=(10,11) push_pos=(9,11) move_idx=-1 move=(0,0)
+[MOVE EXEC] path=D from=(9,11) to=(10,11) action=1 idx=8/11
+[PUSH-REPOS] exec=step apply=move move_idx=8 target=(10,12)
+[MOVE EXEC] path=R from=(10,11) to=(10,12) action=0 idx=9/11
+[MOVE EXEC] path=D from=(10,12) to=(11,12) action=0 idx=10/11
+[PUSH-REPOS] exec=step kind=lateral_detour box=(11,11) push_pos=(11,12) move_idx=8 move=(10,12)
+[MOVE EXEC] path=L from=(11,12) to=(11,11) action=1 idx=11/11
+[SDBG] DIR_SCORE box(2,2) tgt(2,4) mob[2,3,2,3] h[7,7,6,2] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(2,3) tgt(2,4) mob[2,0,2,1] h[5,5,4,0] ord[3,2,0,1]
+[SDBG] Subtask OK: iters=3, max_open=7
+[SDBG] DIR_SCORE box(2,2) tgt(9,6) mob[2,3,2,3] h[25,25,25,21] ord[3,1,2,0]
+[SDBG] DIR_SCORE box(2,3) tgt(9,6) mob[2,0,2,1] h[23,23,23,19] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,4) tgt(9,6) mob[2,0,3,1] h[21,21,21,17] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(9,6) mob[0,0,3,3] h[9999,9999,19,14] ord[3,2,0,1]
+[SDBG] DIR_SCORE box(2,6) tgt(9,6) mob[2,1,1,2] h[16,12,17,17] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(3,6) tgt(9,6) mob[2,3,0,0] h[14,10,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(4,6) tgt(9,6) mob[1,1,0,2] h[12,8,13,13] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(5,6) tgt(9,6) mob[1,1,0,1] h[10,6,11,11] ord[1,0,3,2]
+[SDBG] DIR_SCORE box(6,6) tgt(9,6) mob[3,3,0,0] h[8,4,9999,9999] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(7,6) tgt(9,6) mob[1,2,1,0] h[6,2,7,7] ord[1,0,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(9,6) mob[1,2,2,0] h[4,0,5,5] ord[1,0,2,3]
+[SDBG] Subtask OK: iters=12, max_open=28
+[SDBG] DIR_SCORE box(9,7) tgt(2,4) mob[0,0,1,1] h[19,23,19,23] ord[2,0,3,1]
+[SDBG] DIR_SCORE box(9,6) tgt(2,4) mob[0,0,1,3] h[9999,9999,21,21] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(8,7) tgt(2,4) mob[0,0,2,0] h[17,21,17,21] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,7) tgt(2,4) mob[0,0,0,0] h[9999,9999,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(8,6) tgt(2,4) mob[1,2,2,0] h[15,19,19,19] ord[0,2,1,3]
+[SDBG] DIR_SCORE box(7,6) tgt(2,4) mob[1,2,1,0] h[13,17,17,17] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(6,6) tgt(2,4) mob[3,3,0,0] h[11,15,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(5,6) tgt(2,4) mob[1,1,0,1] h[9,13,13,13] ord[0,1,3,2]
+[SDBG] DIR_SCORE box(4,6) tgt(2,4) mob[1,1,0,2] h[7,11,11,11] ord[0,3,1,2]
+[SDBG] DIR_SCORE box(3,6) tgt(2,4) mob[2,3,0,0] h[4,9,9999,9999] ord[0,1,2,3]
+[SDBG] DIR_SCORE box(2,6) tgt(2,4) mob[2,1,1,2] h[7,7,2,6] ord[2,3,0,1]
+[SDBG] DIR_SCORE box(2,5) tgt(2,4) mob[0,0,3,3] h[9999,9999,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=13, max_open=25
+[SDBG] DIR_SCORE box(9,7) tgt(9,6) mob[0,0,1,1] h[5,5,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=2, max_open=4
+[SDBG] DIR_SCORE box(2,2) tgt(2,4) mob[2,3,2,3] h[7,7,6,2] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(2,3) tgt(2,4) mob[2,0,2,1] h[5,5,4,0] ord[3,2,0,1]
+[SDBG] Subtask OK: iters=3, max_open=7
+[SDBG] DIR_SCORE box(9,7) tgt(9,6) mob[0,0,1,1] h[5,5,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=2, max_open=4
+[SDBG] DIR_SCORE box(9,7) tgt(9,6) mob[0,0,1,1] h[5,5,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=2, max_open=4
+[SDBG] DIR_SCORE box(2,2) tgt(2,4) mob[2,3,2,3] h[7,7,6,2] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(2,3) tgt(2,4) mob[2,0,2,1] h[5,5,4,0] ord[3,2,0,1]
+[SDBG] Subtask OK: iters=3, max_open=7
+[SDBG] DIR_SCORE box(9,7) tgt(9,6) mob[0,0,1,1] h[5,5,0,4] ord[2,3,0,1]
+[SDBG] Subtask OK: iters=2, max_open=4
+[MOVE EXEC] path=U from=(11,11) to=(10,11) action=0 idx=1/3
+[MOVE EXEC] path=LL from=(10,11) to=(10,9) action=0 idx=2/3
+[PUSH-REPOS] exec=step kind=no_lateral_reposition box=(10,8) push_pos=(10,9) move_idx=-1 move=(0,0)
+[MOVE EXEC] path=L from=(10,9) to=(10,8) action=1 idx=3/3
+[SDBG] DIR_SCORE box(2,2) tgt(2,4) mob[2,3,2,3] h[7,7,6,2] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(2,3) tgt(2,4) mob[2,0,2,1] h[5,5,4,0] ord[3,2,0,1]
+[SDBG] Subtask OK: iters=3, max_open=7
+[SDBG] DIR_SCORE box(2,2) tgt(2,4) mob[2,3,2,3] h[7,7,6,2] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(2,3) tgt(2,4) mob[2,0,2,1] h[5,5,4,0] ord[3,2,0,1]
+[SDBG] Subtask OK: iters=3, max_open=7
+[SDBG] DIR_SCORE box(2,2) tgt(2,4) mob[2,3,2,3] h[7,7,6,2] ord[3,2,1,0]
+[SDBG] DIR_SCORE box(2,3) tgt(2,4) mob[2,0,2,1] h[5,5,4,0] ord[3,2,0,1]
+[SDBG] Subtask OK: iters=3, max_open=7
+[MOVE EXEC] path=L from=(10,8) to=(10,7) action=0 idx=1/5
+[MOVE EXEC] path=UUUUUUUU from=(10,7) to=(2,7) action=0 idx=2/5
+[MOVE EXEC] path=LLLLL from=(2,7) to=(2,2) action=0 idx=3/5
+[MOVE EXEC] path=D from=(2,2) to=(3,2) action=0 idx=4/5
+[PUSH-REPOS] exec=step kind=no_move_path box=(3,4) push_pos=(3,3) move_idx=-1 move=(0,0)
+[MOVE EXEC] path=RR from=(3,2) to=(3,4) action=1 idx=5/5
+[SOLVER] dry_run: skip Phase 3 return
+[SDBG] TOTAL elapsed_ms=14796 (dry_run end)
+[SDBG]   build_ms=0 core_ms=14594 (GREEDY_OK)
+[SDBG] Solve complete! Replay frames: 31, moves: 30
+[SDBG] Use 'sdbg_step' to step, 'sdbg_auto' to auto-play

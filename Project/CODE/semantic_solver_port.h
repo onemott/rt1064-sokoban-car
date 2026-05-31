@@ -30,12 +30,20 @@
 // 则明确报错退出，避免无限重试或把失败目标伪装成 verified。
 #define SEMANTIC_OBSERVE_MAX_RETRIES   3
 
-// 停滞惩罚: 当某个 slot 中箱侧/目标侧观察数落后于对方时，继续观察落后侧
-// 不会增加 confirmed[k]=max(box_obs,tgt_obs)，属于无效往返。加惩罚使其在候选
-// 排名中降级，引导求解器优先选择能推进闭包的观察方向，减少小车总移动距离。
-// 值域说明: 典型路径代价 0~30, 重试惩罚 100000, 停滞惩罚 50 足以让同 slot
-// 领先侧优先于落后侧, 但不至于让极远的领先侧压过极近的落后侧。
-#define SEMANTIC_OBSERVE_STALL_PENALTY 50
+// Phase 1 观察排序启发式:
+// - 优先观察能增加 confirmed[k]=max(box_obs[k], target_obs[k]) 的一侧；
+// - 已知 slot 已经一侧领先时，观察另一侧只是在补平，不会发现新 pair 类型，
+//   仅在闭包所需时保留较低优先级；
+// - 小权重偏向箱子侧，因为观察箱子后车辆通常更接近 Phase2 推箱起点。
+// 这些分数只使用已观察计数和几何位置，不读取 sdbg 地图里的原始 ID。
+#define SEMANTIC_OBSERVE_INFO_WEIGHT           6
+#define SEMANTIC_OBSERVE_SIDE_GAP_WEIGHT       4
+#define SEMANTIC_OBSERVE_BOX_ANCHOR_BONUS      1
+#define SEMANTIC_OBSERVE_PHASE2_ANCHOR_DIVISOR 4
+
+// Phase 1 观察点不可达时的炸弹开路候选限制。
+// 只评估目标周边观察位的穿墙路径前若干个墙，保持 RT1064 上计算有界。
+#define SEMANTIC_OBSERVE_BOMB_CAND_LIMIT       12
 
 // 观察路径优化: 1=尝试 L 形路径 (行列/列行优先) 替代 BFS, 0=原 BFS 路径
 // L 形路径保证最少转弯 (≤1 次) 且步数不变, 对开放地图可减少路径抖动
@@ -66,7 +74,7 @@
 // 1 = 极简输出（仅保留错误/警告/关键结果，sdbg_step/sdbg_auto 逐帧地图原封保留）
 #define SDBG_MINIMAL_OUTPUT 0
 
-// 发车区返航锚点网格坐标 (row, col)，0-based
+// 发车区返航锚点网格坐标 (row, col)，0-base1d
 // 用户给出的中心目标为 1-based：右发车区(6.5,15.5)，左发车区(6.5,0.5)
 // 这里保留对应整数锚点，最终中心点由下方 G0 浮点偏移叠加得到
 #define RETURN_TARGET_RIGHT_ROW  6
@@ -105,6 +113,25 @@
 //   0 = 关闭    1 = 推荐（初始步数按原值计入）
 #define CLASSIC_TRAVEL_PENALTY_FACTOR  1
 
+// 统一动作代价：用于 Classic/Semantic 的任务排序和 lookahead。
+// P2P 实际执行中普通移动、推箱、推箱换向的耗时/距离不同，不能只用 path.size。
+#define PLAN_COST_MOVE_STEP             1
+#define PLAN_COST_PUSH_STEP             3
+#define PLAN_COST_PUSH_DIR_CHANGE       2
+#define PLAN_COST_INITIAL_WALK_FACTOR   1
+
+// Classic 炸弹收益前瞻：只做一阶评估，限制候选数量，避免 RT1064 上爆算力。
+#define CLASSIC_BOMB_GAIN_CAND_POOL_LIMIT 40
+#define CLASSIC_BOMB_GAIN_EVAL_LIMIT      16
+#define CLASSIC_BOMB_GAIN_MIN_SCORE       8
+#define CLASSIC_BOMB_PUSH_COST_NUM        6
+#define CLASSIC_BOMB_PUSH_COST_DEN        5
+#define CLASSIC_BOMB_FEASIBILITY_BONUS    200000
+
+// 3-5 箱目标场景：启用轻量 beam/一阶后续代价评估来改善任务顺序。
+#define PHASE2_BEAM_TOPK                3
+#define PHASE2_LOOKAHEAD_REMAIN_WEIGHT  1
+
 // 转向惩罚：A* 每次变换推箱方向，g-cost 加此值。
 //   让 A* 代价函数本身偏好 L 型直行路径，而非仅依赖搜索顺序的弱 tiebreaker。
 //   L 型（1 转）g=N+1，zigzag（N-1 转）g=2N-1，差距随路径线性放大。
@@ -116,7 +143,7 @@
 //   重跑 Hungarian，选全局最优）；注释掉 → 纯贪心（直接挑最便宜箱→目标，
 //   lookahead 仅在无候选时兜底）。复杂地图 N≥3 时 lookahead 更优，
 //   代价 O(N²×A*) 每轮迭代。
-//#define CLASSIC_USE_FULL_LOOKAHEAD
+#define CLASSIC_USE_FULL_LOOKAHEAD
 
 // ── 3. 性能优化 ───────────────────────────────────────────────────────
 // BFS 距离表缓存：按 target_pos 缓存纯墙 BFS 表（不回避箱子，使缓存与
@@ -459,6 +486,8 @@ private:
     // Helper methods
     bool is_wall(int r, int c) const;
     bool is_bomb(point p) const;
+    bool dry_run_map_has_semantic_truth() const;
+    bool box_reached_completion_target(int box_idx, point pos) const;
     point get_box_pos(char id) const;
     void set_box_pos(char id, point p);
 
@@ -515,6 +544,17 @@ private:
 
     SubtaskResult solve_subtask(char box_char, int map_idx = -1, point target_pos_override = point(-1, -1));
     SubtaskResult solve_subtask_by_pos(point start_pos, point target_pos);
+    int score_plan_actions(const SimpleVector<Action>& path) const;
+    int score_subtask_result(const SubtaskResult& res) const;
+    void classic_apply_enroute_target_truncate(SubtaskResult* res) const;
+    int estimate_remaining_assignment_cost(const SimpleVector<int>& pending_tasks,
+                                           int skip_map_idx,
+                                           point simulated_player,
+                                           int* best_next_map_idx);
+    bool select_phase2_box_task(const SimpleVector<int>& pending_tasks,
+                                const SimpleVector<Task>& tasks,
+                                Task* selected,
+                                SubtaskResult* selected_result);
 
     struct BufferResult {
         bool success;
@@ -569,6 +609,9 @@ private:
     };
 
     bool execute_bomb_task(point target_wall);
+    bool phase2_bomb_unlocks_pending(point target_wall,
+                                     const SimpleVector<int>& pending_tasks,
+                                     int* unlock_score);
     bool execute_plan_step_by_step(const SimpleVector<Action>& plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
 
     // Helpers
@@ -585,6 +628,7 @@ private:
                                     int* best_cost);
     bool collect_verified_semantic_slot_counts(int box_slot_count[10],
                                                int target_slot_count[10]) const;
+    bool apply_semantic_closure_inference();
     bool infer_closure_unique_semantic_slots(bool infer_box_slot,
                                              bool infer_target_slot,
                                              int* inferred_box_idx,
@@ -595,6 +639,7 @@ private:
     void mark_semantic_observation_failure(bool is_box, int index);
     bool plan_next_semantic_observation(ObservationPlan* plan);
     char get_dry_run_observed_id(const ObservationPlan& plan) const;
+    bool try_observation_bomb_unblock(const ObservationPlan& blocked_plan);
     bool execute_observation_turn(point target_pos, const char* pause_reason);
 
     // Pure Pursuit & Smoothing
@@ -660,6 +705,22 @@ private:
     int classic_compute_raw_cost(int box_idx, int target_idx);
     int classic_try_fast_cost(int box_idx, int target_idx);  // 开放地图快检，失败返回-1
     void classic_build_cost_matrix(int* cost, int* box_indices, int nb, int* target_indices, int nt);
+    bool classic_assignment_has_finite_solution(const int* box_indices, int nb,
+                                                const int* target_indices, int nt,
+                                                int* total_cost);
+    bool classic_try_path_bomb_unblock(const int* box_indices, int nb,
+                                       const int* target_indices, int nt,
+                                       const char* reason);
+    bool classic_try_bomb_gain_unblock(const int* box_indices, int nb,
+                                       const int* target_indices, int nt,
+                                       const int* base_cost, int base_n,
+                                       const char* reason);
+    bool classic_estimate_bomb_unblock_cost(const int* box_indices, int nb,
+                                            const int* target_indices, int nt,
+                                            int* estimated_cost);
+    bool classic_try_bomb_unblock_assignment(const int* box_indices, int nb,
+                                             const int* target_indices, int nt,
+                                             const char* reason);
 
     // Hungarian algorithm (min-cost assignment, O(n^3))
     void classic_hungarian(const int* cost, int n, int* assignment);

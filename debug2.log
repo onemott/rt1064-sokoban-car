@@ -1,162 +1,463 @@
-IMU963RA offset end.
-[UART8] -> MODE:STARTZONE
-[WIFI ZERO] clearing joystick_vel due to centered sticks. raw=LX0LY0RX0RY0
-[EKF] Started angle integration with initial angle: 0 deg
-[START-HANDOFF][OFF] ARMED_WAIT_NOMAP -> TRIGGERING_DEPARTURE : stable NOMAP confirmed, launching leave-start thread
-[UART8] -> MODE:STARTZONE
-[NOMAP] Starting automatic departure from start zone (handoff_mode=OFF)...
-[NOMAP] No fresh ABS before departure, fallback to existing current_position.
-[START-ZONE] Recorded physical heading before departure: 0 deg
-[NOMAP] SWITCH3 is HIGH (Zone 1 on Right), moving LEFT globally...
-[START-HANDOFF][OFF] TRIGGERING_DEPARTURE -> DEPARTING_LEGACY : handoff mode off, finish departure before requesting map
-[AUTO CMD] move_to_position_continuous tgt_cm=(-45,0) pose_cm=(0,0,0) err_cm=(-45,0) joy_x100=(0,23,0) lim_x100=24
-[AUTO CMD] move_to_position_continuous tgt_cm=(-45,0) pose_cm=(-2,0,0) err_cm=(-42,0) joy_x100=(0,83,0) lim_x100=83
-[AUTO CMD] move_to_position_continuous tgt_cm=(-45,0) pose_cm=(-21,0,0) err_cm=(-23,0) joy_x100=(0,65,0) lim_x100=65
-[AUTO CMD] move_to_position_continuous tgt_cm=(-45,0) pose_cm=(-34,0,0) err_cm=(-10,0) joy_x100=(0,44,0) lim_x100=44
-[AUTO CMD] move_to_position_continuous tgt_cm=(-45,0) pose_cm=(-41,0,0) err_cm=(-3,0) joy_x100=(0,23,0) lim_x100=23
-[NOMAP] Handoff mode OFF: departure complete, request map after stop.
-[UART8] -> MODE:NORMAL_FINDMAP
-[START-HANDOFF][OFF] DEPARTING_LEGACY -> WAIT_MAP_AFTER_STOP : handoff mode off, request map after full departure stop
-[UART8] -> $REMAP$ (x3)
-[UART8 MAP] received: MAP_DATA, req_map=1, start_zone=1, last_valid=0, handoff=WAIT_MAP_AFTER_STOP
-[UART8 MAP] received: MAP_DATA, req_map=1, start_zone=1, last_valid=1, handoff=WAIT_MAP_AFTER_STOP
-Map cached (204 bytes)
-Position and EKF synced to Grid(6, 13), Angle: 0
-[START-DIAG] tag=accept_valid_map mode=auto map@_g1=(7,14) cur_cm=(%f,%f) pose_valid=-2147213579 pose_cm=(%f,%f,%f) pose_g1=(0[START-HANDOFF][OFF] WAIT_MAP_AFTER_STOP -> MAP_READY : valid map accepted, handoff to normal entry
-[START-DIAG] tag=handoff_complete_before_branch mode=auto map@_g1=(7,14) cur_cm=(%f,%f) pose_valid=-441415451 pose_cm=(%f,%f,%[NOMAP] Valid map ready. Waiting fresh ABS after handoff before solver. seq_floor=0
-[START-DIAG] tag=handoff_wait_fresh_abs_armed mode=auto map@_g1=(7,14) cur_cm=(%f,%f) pose_valid=-441415451 pose_cm=(%f,%f,%f)[START-HANDOFF] waiting fresh ABS before solver seq_floor=0 rx_seq=0 state=MAP_READY
-[START-HANDOFF] fresh ABS accepted before solver seq=4 floor=0 age=7 conf=%f car_g0=(0,1072693248)
-Position and EKF synced to ABS(%f, %f) -> CM(%f, %f), Angle: 536887860
-[START-HANDOFF] pose synced from fresh ABS tag=valid_map_before_solver abs=(%f,%f) car_g0=(536870912,1075440517) seq=161061273[EKF] Started angle integration with initial angle: 0 deg
-[START-DIAG] tag=handoff_complete_before_solve_now mode=auto map@_g1=(7,14) cur_cm=(%f,%f) pose_valid=589505315 pose_cm=(%f,%fStarting solver with cached map...
-[SOLVER-START-DIAG] tag=semantic_solve_openmv_path mode=auto map@_g1=(7,14) solver_cur_g1=(7,14) cur_cm=(%f,%f) angle=%f pose_[SOLVER-START-DIAG] tag=omvpath_thread_entry mode=auto map@_g1=(7,14) solver_cur_g1=(7,14) cur_cm=(%f,%f) angle=%f pose_valid=Position and EKF synced to Grid(6, 13), Angle: 0
+=== Solver Debug | Map: map_3   | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(7,4) g1=(8,5)
+################
+#-#---#--#----1#
+#---#--#-####--#
+##-###-#-#-----#
+#-0#-#-#-#--#--#
+#-##-#---------#
+#--#-------##--#
+#-*-@-----*-#--#
+#--B-#-----C*--#
+#-A--########--#
+#----#2--------#
+################
+---
+[SDBG] Map map_3   loaded, auto-detected mode: Semantic
+[SDBG] Use 'sdbg_solve' to compute path.
+msh >[SD-ERR] code=1 reason=NOMAP not received within timeout
+[SD-ERR] ARMED_WAIT_NOMAP timeout 15020ms > 15000ms, handoff stuck
+msh >sdbg_solve 
+msh >Position synced to Grid(7, 4), Angle: 0
+[SDBG] Solving map 2 in dry_run mode ...
+[SDBG] Reusing shared semantic observation planner in dry_run solve ...
+[SOLVER] solve entered before print_grid. rows=12 cols=16 boxes=3 targets=3 bombs=3 pos=(8,5)
 [DIAG-01] print_grid done, entering phase0 logic
-[VERIFY] enter target=(6,13) obs=1 vis_track=1 abs_seq=26 car_seq=26
-[ABS APPLY] stage=build reason=candidate_ready seq=26 age=9 conf=100 row_x100=648 col_x100=1413 car=(5,13) dt=2
-[ABS APPLY] stage=ingest reason=apply_reject seq=26 age=9 conf=100 row_x100=648 col_x100=1413 car=(5,13) dt=2
-位置校验已跳���: CHECK 协议宏已禁用
-[PHASE0 STARTPOSE] solver_before=(7,14) proj_ok=1 obs_proj=(7,14)
+[SOLVER] dry_run: skip initial verify
+[PHASE0 STARTPOSE] solver_before=(8,5) proj_ok=1 obs_proj=(8,5)
 [DIAG-02] entering game mode detection
-[PHASE0] enter: demo=1 box_count=4 player=(7,14)
-[PHASE0] selected box=(10,11) observe=(9,11) best_path.size=6
-[PHASE0 PLAN] player=(7,14) box=(10,11) observe=(9,11) best_path=6 move_actions=5
-[PHASE0] execute first move sequence: move_actions=5
-[VIS_GUIDE] new action → target grid (7.00,11.00)
-[VIS_GUIDE] seg1: abs=(6.48,14.13) diff=(0.52,3.13)
-[VIS_GUIDE] seg1: abs_pos=(282.60,129.60)cm scale=1.05 target=(216.87,140.52)cm delta=(-65.73,10.92)cm
-[AUTO CMD] vis_guide_seg tgt_cm=(216,140) pose_cm=(282,129,0) err_cm=(-65,10) joy_x100=(-3,23,0) lim_x100=24
-[WIFI ZERO] clearing joystick_vel due to centered sticks. raw=LX0LY0RX0RY0
-[AUTO CMD] vis_guide_seg tgt_cm=(216,140) pose_cm=(279,130,-2) err_cm=(-62,10) joy_x100=(-17,86,0) lim_x100=88
-[AUTO CMD] vis_guide_seg tgt_cm=(216,140) pose_cm=(259,133,0) err_cm=(-42,6) joy_x100=(-12,87,0) lim_x100=88
-[AUTO CMD] vis_guide_seg tgt_cm=(216,140) pose_cm=(241,136,0) err_cm=(-24,3) joy_x100=(-10,65,0) lim_x100=66
-[AUTO CMD] vis_guide_seg tgt_cm=(216,140) pose_cm=(228,138,0) err_cm=(-11,1) joy_x100=(-7,44,0) lim_x100=45
-[AUTO CMD] vis_guide_seg tgt_cm=(216,140) pose_cm=(220,139,0) err_cm=(-3,0) joy_x100=(-5,25,0) lim_x100=26
-[VIS_GUIDE] seg1: seg_result=REACHED
-[VIS_GUIDE] seg1 post-check accept first seq=180 after ref=174 target=(7,11) abs=(700,1198)
-[VIS_GUIDE] seg1 post-check sample1 seq=180 diff=(0.00,0.98) hits=0/1
-[VIS_GUIDE] seg1 post-check sample2 seq=184 diff=(0.36,0.81) hits=0/1
-[VIS_GUIDE] seg1 post-check sample3 seq=190 diff=(0.36,0.81) hits=0/1
-[VIS_GUIDE] seg1 post-check sample4 seq=194 diff=(0.09,0.81) hits=0/1
-[VIS_GUIDE] seg1 post-check sample5 seq=200 diff=(0.09,0.47) hits=0/1
-[VIS_GUIDE] seg1 post-check sample6 seq=206 diff=(0.09,0.38) hits=0/1
-[VIS_GUIDE] seg1 post-check sample7 seq=208 diff=(0.09,0.38) hits=0/1
-[VIS_GUIDE] seg1 post-check sample8 seq=210 diff=(0.00,0.38) hits=0/1
-[VIS_GUIDE] seg1 post-check sample9 seq=216 diff=(0.01,0.29) hits=1/1
-[VIS_GUIDE] seg1 stable review result=REACHED target=(7,11) abs=(6.99,11.29) diff=(0.01,0.29) hits=1/9 seq=174->216
-[VIS_GUIDE] ARRIVED after seg1 at grid (7,11) via stable post-check
-[VIS_GUIDE] new action → target grid (8.75,11.00)
-[VIS_GUIDE] seg1: abs=(6.99,11.29) diff=(1.76,0.29)
-[VIS_GUIDE] seg1: abs_pos=(225.80,139.80)cm scale=1.05 target=(219.71,176.76)cm delta=(-6.09,36.96)cm
-[AUTO CMD] vis_guide_seg tgt_cm=(219,176) pose_cm=(225,139,0) err_cm=(-6,36) joy_x100=(-23,4,0) lim_x100=24
-[AUTO CMD] vis_guide_seg tgt_cm=(219,176) pose_cm=(225,143,0) err_cm=(-5,33) joy_x100=(-76,11,0) lim_x100=77
-[AUTO CMD] vis_guide_seg tgt_cm=(219,176) pose_cm=(222,161,0) err_cm=(-2,15) joy_x100=(-52,11,0) lim_x100=53
-[AUTO CMD] vis_guide_seg tgt_cm=(219,176) pose_cm=(220,170,0) err_cm=(0,5) joy_x100=(-32,3,0) lim_x100=32
-[AUTO CMD] vis_guide_seg tgt_cm=(219,176) pose_cm=(220,175,0) err_cm=(0,1) joy_x100=(-15,6,0) lim_x100=16
-[VIS_GUIDE] seg1: seg_result=REACHED
-[VIS_GUIDE] seg1 post-check accept first seq=328 after ref=324 target=(9,11) abs=(825,1112)
-[VIS_GUIDE] seg1 post-check sample1 seq=328 diff=(0.50,0.12) hits=0/1
-[VIS_GUIDE] seg1 post-check sample2 seq=334 diff=(0.41,0.21) hits=0/1
-[VIS_GUIDE] seg1 post-check sample3 seq=340 diff=(0.41,0.21) hits=0/1
-[VIS_GUIDE] seg1 post-check sample4 seq=344 diff=(0.05,0.12) hits=1/1
-[VIS_GUIDE] seg1 stable review result=REACHED target=(9,11) abs=(8.70,11.12) diff=(0.05,0.12) hits=1/4 seq=324->344
-[VIS_GUIDE] ARRIVED after seg1 at grid (9,11) via stable post-check
-[POSE-SYNC] skip sync for offset step (after push/boom) offset=(0,-5)
-[DIAG-05] before observation turn player=(9,11) box=(10,11)
+[PHASE0] enter: demo=1 box_count=3 player=(8,5)
+[PHASE0] selected box=(9,4) observe=(8,4) best_path.size=2 alignment=3
+[PHASE0 PLAN] player=(8,5) box=(9,4) observe=(8,4) best_path=2 move_actions=1
+[PHASE0] execute first move sequence: move_actions=1
+[MOVE EXEC] path=L from=(8,5) to=(8,4) action=0 idx=1/1
+[DIAG-05] before observation turn player=(8,4) box=(9,4)
 [DIAG-06] observation turn done
-[DIAG-10] before switch+req for first observation
-[UART5] -> REQ:ID:1:0:5E
-[UART5] RES:ID -> 'N' (物体侧负样本) req=1
-[OBS-ID] received 'N' (78), waiting cleared
-[DIAG-11] REQ:ID done, timeout=0 incoming_id=N(78) elapsed_ms=501
-[PHASE0] REQ:ID='N' => Classic
-[DIAG-12] before 2nd print_grid, game_mode=0
-[DIAG-13] after 2nd print_grid, phase0 complete
-[VIS_GUIDE] new action → target grid (10.00,11.00)
-[VIS_GUIDE] seg1: abs=(8.97,11.12) diff=(1.03,0.12) [lockV]
-[VIS_GUIDE] seg1: abs_pos=(222.40,179.40)cm scale=1.05 target=(222.40,201.03)cm delta=(0.00,21.63)cm
-[AUTO CMD] vis_guide_seg tgt_cm=(222,201) pose_cm=(222,179,179) err_cm=(0,21) joy_x100=(23,0,0) lim_x100=24
-[AUTO CMD] vis_guide_seg tgt_cm=(222,201) pose_cm=(222,183,-177) err_cm=(0,17) joy_x100=(56,-3,0) lim_x100=56
-[AUTO CMD] vis_guide_seg tgt_cm=(222,201) pose_cm=(222,197,179) err_cm=(0,3) joy_x100=(26,1,0) lim_x100=26
-[AUTO CMD] vis_guide_seg tgt_cm=(222,201) pose_cm=(222,200,179) err_cm=(0,0) joy_x100=(12,1,0) lim_x100=12
-[VIS_GUIDE] seg1: seg_result=REACHED
-[VIS_GUIDE] seg1 post-check wait new committed ABS timeout ref=600 ctrl_last=600 age=5815 tick=41629
-[VIS_GUIDE] seg1 stable review result=NO_NEW_FRAME target=(10,11) abs=(invalid) diff=(0.00,0.00) hits=0/0 seq=600->0 ctrl_last[VIS_GUIDE] seg1 debug tail seq=600 parse_ok=1 fail=0 raw=ABS:8.97,11.12;CAR:8,10;DT:3;CONF:1.00;CRC:82
-[VIS_GUIDE] seg1 done, no new ABS after stable review, relax continue seg2 ref=600 last=0
-[VIS_GUIDE] auto continue without fresh ABS seg1 -> seg2 target=(10,11) float=(%f,%f) seq=1->0
-[VIS_GUIDE] abs stale age=5864ms (retry 1), retrying...
-[VIS_GUIDE] abs stale age=6019ms (retry 2), retrying...
-[VIS_GUIDE] abs stale age=6173ms (retry 3), retrying...
-[VIS_GUIDE] abs stale age=6327ms (retry 4), retrying...
-[VIS_GUIDE] abs stale age=6482ms (retry 5), retrying...
-[VIS_GUIDE] abs stale age=6636ms (retry 6), retrying...
-[VIS_GUIDE] abs stale age=6791ms (retry 7), retrying...
-[VIS_GUIDE] abs stale age=6945ms (retry 8), retrying...
-[VIS_GUIDE] abs stale age=7100ms (retry 9), retrying...
-[VIS_GUIDE] abs stale age=7254ms (retry 10), retrying...
-[VIS_GUIDE] abs stale age=7408ms (retry 11), retrying...
-[VIS_GUIDE] abs stale age=7562ms (retry 12), retrying...
-[VIS_GUIDE] abs stale age=7716ms (retry 13), retrying...
-[VIS_GUIDE] abs stale age=7870ms (retry 14), retrying...
-[VIS_GUIDE] abs stale age=8024ms (retry 15), retrying...
-[VIS_GUIDE] abs stale age=8178ms (retry 16), retrying...
-[VIS_GUIDE] abs stale age=8332ms (retry 17), retrying...
-[VIS_GUIDE] abs stale age=8486ms (retry 18), retrying...
-[VIS_GUIDE] abs stale age=8640ms (retry 19), retrying...
-[VIS_GUIDE] abs stale age=8794ms (retry 20), retrying...
-[VIS_GUIDE] abs stale 21 times before segment 2, abort
-[P3-DIAG-01] Phase3 enter
-[P3-RETURN] target selected zone=RIGHT cur_cm=(222,201) anchor_g0=(6,14) anchor_g1=(7,15) offset_g0=(0.50,0.50) dock_g0=(6.50,[P3-RETURN] exec direct visual mode anchor_g0=(6,14) anchor_g1=(7,15)
-[VIS_GUIDE] new action → target grid (7.50,15.50)
-[VIS_GUIDE] abs stale age=8974ms (retry 1), retrying...
-[VIS_GUIDE] abs stale age=9128ms (retry 2), retrying...
-[VIS_GUIDE] abs stale age=9282ms (retry 3), retrying...
-[VIS_GUIDE] abs stale age=9436ms (retry 4), retrying...
-[VIS_GUIDE] abs stale age=9591ms (retry 5), retrying...
-[VIS_GUIDE] abs stale age=9745ms (retry 6), retrying...
-[VIS_GUIDE] abs stale age=9900ms (retry 7), retrying...
-[VIS_GUIDE] abs stale age=10054ms (retry 8), retrying...
-[VIS_GUIDE] abs stale age=10209ms (retry 9), retrying...
-[VIS_GUIDE] abs stale age=10363ms (retry 10), retrying...
-[VIS_GUIDE] abs stale age=10518ms (retry 11), retrying...
-[VIS_GUIDE] abs stale age=10672ms (retry 12), retrying...
-[VIS_GUIDE] abs stale age=10826ms (retry 13), retrying...
-[VIS_GUIDE] abs stale age=10981ms (retry 14), retrying...
-[VIS_GUIDE] abs stale age=11135ms (retry 15), retrying...
-[VIS_GUIDE] abs stale age=11289ms (retry 16), retrying...
-[VIS_GUIDE] abs stale age=11443ms (retry 17), retrying...
-[VIS_GUIDE] abs stale age=11597ms (retry 18), retrying...
-[VIS_GUIDE] abs stale age=11751ms (retry 19), retrying...
-[VIS_GUIDE] abs stale age=11905ms (retry 20), retrying...
-[VIS_GUIDE] abs stale 21 times before segment 1, abort
-[P3-RETURN] direct visual result=VIS_GUIDE_TIMEOUT
-[P3-HANDOFF] dock visual target not reached, switch to return recheck loop
-[P3-HANDOFF] one-shot return (recheck compensation disabled), enter handoff stage
-[P3-DIAG-07] post-proc enter
-[P3-RETURN] restore physical heading target=0 current=179 err=-179
-[P3-DIAG-08] head aligned
-[UART8] -> MODE:STARTZONE
-[START-HANDOFF][OFF] MAP_READY -> ARMED_WAIT_NOMAP : restart armed, wait stable NOMAP
-[P3-DIAG-09] handoff re-armed
-[UART8] -> $REMAP$ (x3)
-[P3-DIAG-10] REMAP sent
-[P3-DIAG-11] Phase3 done
+[PHASE0] dry_run: mode=Semantic
+[MOVE EXEC] path=R from=(8,4) to=(8,5) action=0 idx=1/5
+[MOVE EXEC] path=DDD from=(8,5) to=(11,5) action=0 idx=2/5
+[MOVE EXEC] path=LLL from=(11,5) to=(11,2) action=0 idx=3/5
+[MOVE EXEC] path=UU from=(11,2) to=(9,2) action=0 idx=4/5
+[MOVE EXEC] path=R from=(9,2) to=(9,3) action=0 idx=5/5
+[OBS-P1] accepted id='A' for box at (10,3)
+[MOVE EXEC] path=L from=(9,3) to=(9,2) action=0 idx=1/4
+[MOVE EXEC] path=UUUU from=(9,2) to=(5,2) action=0 idx=2/4
+[MOVE EXEC] path=R from=(5,2) to=(5,3) action=0 idx=3/4
+[MOVE EXEC] path=U from=(5,3) to=(4,3) action=0 idx=4/4
+[OBS-P1] accepted id='0' for digit at (5,3)
+[MOVE EXEC] path=U from=(4,3) to=(3,3) action=0 idx=1/8
+[MOVE EXEC] path=R from=(3,3) to=(3,4) action=0 idx=2/8
+[MOVE EXEC] path=U from=(3,4) to=(2,4) action=0 idx=3/8
+[MOVE EXEC] path=RR from=(2,4) to=(2,6) action=0 idx=4/8
+[MOVE EXEC] path=D from=(2,6) to=(3,6) action=0 idx=5/8
+[MOVE EXEC] path=R from=(3,6) to=(3,7) action=0 idx=6/8
+[MOVE EXEC] path=DDDDDD from=(3,7) to=(9,7) action=0 idx=7/8
+[MOVE EXEC] path=RRRR from=(9,7) to=(9,11) action=0 idx=8/8
+[OBS-P1] accepted id='C' for box at (9,12)
+[MOVE EXEC] path=L from=(9,11) to=(9,10) action=0 idx=1/5
+[MOVE EXEC] path=UUU from=(9,10) to=(6,10) action=0 idx=2/5
+[MOVE EXEC] path=RRRR from=(6,10) to=(6,14) action=0 idx=3/5
+[MOVE EXEC] path=DDDDD from=(6,14) to=(11,14) action=0 idx=4/5
+[MOVE EXEC] path=LLLLLL from=(11,14) to=(11,8) action=0 idx=5/5
+[OBS-P1] accepted id='2' for digit at (11,7)
+[OBS-CLOSURE] infer target[0] as 1 by pair-count closure
+[OBS-P1] closure inference applied after digit observation
+[OBS-P1] all verified, exiting Phase 1 loop
+[PHASE2] enter: game_mode=1 box_count=3
+[PHASE2] mapping_count=3 box_count=3
+[SDBG] Subtask FAIL: iters=30, max_open=11
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK: iters=46, max_open=44
+[PHASE2-BEAM] cand map=0 box=B imm=134 remain=51 next=1 score=185
+[PHASE2-BEAM] select map=0 box=B imm=134 remain=51 score=185
+[MOVE EXEC] path=RRRRRR from=(11,8) to=(11,14) action=0 idx=1/26
+[MOVE EXEC] path=UUUUU from=(11,14) to=(6,14) action=0 idx=2/26
+[MOVE EXEC] path=LLLLLLL from=(6,14) to=(6,7) action=0 idx=3/26
+[MOVE EXEC] path=DD from=(6,7) to=(8,7) action=0 idx=4/26
+[MOVE EXEC] path=LL from=(8,7) to=(8,5) action=0 idx=5/26
+[MOVE EXEC] path=D from=(8,5) to=(9,5) action=0 idx=6/26
+[PUSH-REPOS] exec=step kind=no_lateral_reposition box=(9,4) push_pos=(9,5) move_idx=-1 move=(0,0)
+[MOVE EXEC] path=L from=(9,5) to=(9,4) action=1 idx=7/26
+[MOVE EXEC] path=DD from=(9,4) to=(11,4) action=0 idx=8/26
+[MOVE EXEC] path=LL from=(11,4) to=(11,2) action=0 idx=9/26
+[MOVE EXEC] path=UU from=(11,2) to=(9,2) action=0 idx=10/26
+[MOVE EXEC] path=RR from=(9,2) to=(9,4) action=1 idx=11/26
+[PUSH-REPOS] exec=step apply=move move_idx=11 target=(10,4)
+[MOVE EXEC] path=D from=(9,4) to=(10,4) action=0 idx=12/26
+[MOVE EXEC] path=R from=(10,4) to=(10,5) action=0 idx=13/26
+[PUSH-REPOS] exec=step kind=lateral_detour box=(9,5) push_pos=(10,5) move_idx=11 move=(10,4)
+[MOVE EXEC] path=U from=(10,5) to=(9,5) action=1 idx=14/26
+[MOVE EXEC] path=L from=(9,5) to=(9,4) action=0 idx=15/26
+[MOVE EXEC] path=U from=(9,4) to=(8,4) action=0 idx=16/26
+[MOVE EXEC] path=RRRRR from=(8,4) to=(8,9) action=1 idx=17/26
+[MOVE EXEC] path=D from=(8,9) to=(9,9) action=0 idx=18/26
+[MOVE EXEC] path=R from=(9,9) to=(9,10) action=0 idx=19/26
+[MOVE EXEC] path=UU from=(9,10) to=(7,10) action=1 idx=20/26
+[MOVE EXEC] path=L from=(7,10) to=(7,9) action=0 idx=21/26
+[MOVE EXEC] path=U from=(7,9) to=(6,9) action=0 idx=22/26
+[MOVE EXEC] path=RRRRR from=(6,9) to=(6,14) action=1 idx=23/26
+[MOVE EXEC] path=D from=(6,14) to=(7,14) action=0 idx=24/26
+[MOVE EXEC] path=R from=(7,14) to=(7,15) action=0 idx=25/26
+[MOVE EXEC] path=UUUU from=(7,15) to=(3,15) action=1 idx=26/26
+[SDBG] Subtask FAIL: iters=160, max_open=16
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=160, max_open=16
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=136, max_open=26
+[SDBG] Subtask FAIL: iters=156, max_open=31
+[SDBG] Subtask OK(bomb): iters=2, max_open=3
+[MOVE EXEC] path=DDD from=(3,15) to=(6,15) action=0 idx=1/5
+[MOVE EXEC] path=LLLL from=(6,15) to=(6,11) action=0 idx=2/5
+[MOVE EXEC] path=D from=(6,11) to=(7,11) action=0 idx=3/5
+[MOVE EXEC] path=DD from=(7,11) to=(9,11) action=1 idx=4/5
+[SDBG] Subtask FAIL: iters=184, max_open=20
+[SDBG] Subtask OK: iters=12, max_open=5
+[PHASE2-BEAM] cand map=1 box=C imm=41 remain=25 next=2 score=66
+[PHASE2-BEAM] select map=1 box=C imm=41 remain=25 score=66
+[MOVE EXEC] path=U from=(9,11) to=(8,11) action=0 idx=1/9
+[MOVE EXEC] path=R from=(8,11) to=(8,12) action=0 idx=2/9
+[MOVE EXEC] path=DD from=(8,12) to=(10,12) action=1 idx=3/9
+[MOVE EXEC] path=L from=(10,12) to=(10,11) action=0 idx=4/9
+[MOVE EXEC] path=UUUU from=(10,11) to=(6,11) action=0 idx=5/9
+[MOVE EXEC] path=RRR from=(6,11) to=(6,14) action=0 idx=6/9
+[MOVE EXEC] path=DDDDD from=(6,14) to=(11,14) action=0 idx=7/9
+[MOVE EXEC] path=L from=(11,14) to=(11,13) action=0 idx=8/9
+[MOVE EXEC] path=LLLLL from=(11,13) to=(11,8) action=1 idx=9/9
+[SDBG] Subtask FAIL: iters=191, max_open=21
+[SDBG] Subtask FAIL: iters=191, max_open=21
+[SDBG] Subtask FAIL: iters=187, max_open=21
+[SDBG] Subtask FAIL: iters=170, max_open=51
+[SDBG] Subtask OK(bomb): iters=2, max_open=4
+[MOVE EXEC] path=RR from=(11,8) to=(11,10) action=0 idx=1/7
+[MOVE EXEC] path=UUU from=(11,10) to=(8,10) action=0 idx=2/7
+[MOVE EXEC] path=LLLLLL from=(8,10) to=(8,4) action=0 idx=3/7
+[MOVE EXEC] path=D from=(8,4) to=(9,4) action=0 idx=4/7
+[MOVE EXEC] path=L from=(9,4) to=(9,3) action=0 idx=5/7
+[MOVE EXEC] path=UU from=(9,3) to=(7,3) action=1 idx=6/7
+[SDBG] Subtask OK: iters=7, max_open=17
+[PHASE2-BEAM] cand map=2 box=A imm=27 remain=0 next=-1 score=27
+[PHASE2-BEAM] select map=2 box=A imm=27 remain=0 score=27
+[MOVE EXEC] path=L from=(7,3) to=(7,2) action=0 idx=1/4
+[MOVE EXEC] path=DDDD from=(7,2) to=(11,2) action=0 idx=2/4
+[MOVE EXEC] path=R from=(11,2) to=(11,3) action=0 idx=3/4
+[MOVE EXEC] path=UUUUU from=(11,3) to=(6,3) action=1 idx=4/4
+[PHASE2] while loop exited, entering Phase 3
+[SOLVER] dry_run: skip Phase 3 return
+[SDBG] TOTAL elapsed_ms=2873 (dry_run end)
+[SDBG]   build_ms=0 core_ms=0 (N/A)
+[SDBG] Solve complete! Replay frames: 84, moves: 83
+[SDBG] Use 'sdbg_step' to step, 'sdbg_auto' to auto-play
+
+===========
+=== Solver Debug | Map: map_4   | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(5,1) g1=(6,2)
+################
+#----#-.-----###
+#.-###------$--#
+#----#------#--#
+#----#------#--#
+#@---#------#--#
+#----#--$--##-.#
+#----#------#--#
+#-*--#-$-------#
+#--$-#--*---####
+#----#--------.#
+################
+---
+[SDBG] Map map_4   loaded, auto-detected mode: Classic
+[SDBG] Use 'sdbg_solve' to compute path.
+msh >sdbg_solve
+msh >Position synced to Grid(5, 1), Angle: 0
+[SDBG] Solving map 3 in dry_run mode ...
+[SDBG] Reusing shared semantic observation planner in dry_run solve ...
+[SOLVER] solve entered before print_grid. rows=12 cols=16 boxes=4 targets=4 bombs=2 pos=(6,2)
+[DIAG-01] print_grid done, entering phase0 logic
+[SOLVER] dry_run: skip initial verify
+[PHASE0 STARTPOSE] solver_before=(6,2) proj_ok=1 obs_proj=(6,2)
+[DIAG-02] entering game mode detection
+[PHASE0] enter: demo=1 box_count=4 player=(6,2)
+[PHASE0] selected box=(10,4) observe=(9,4) best_path.size=6 alignment=3
+[PHASE0 PLAN] player=(6,2) box=(10,4) observe=(9,4) best_path=6 move_actions=5
+[PHASE0] execute first move sequence: move_actions=5
+[MOVE EXEC] path=RR from=(6,2) to=(6,4) action=0 idx=1/2
+[MOVE EXEC] path=DDD from=(6,4) to=(9,4) action=0 idx=2/2
+[DIAG-05] before observation turn player=(9,4) box=(10,4)
+[DIAG-06] observation turn done
+[PHASE0] dry_run: mode=Classic
+[SDBG] MAP N=4 T=4  cells=192 free=117 wall=75(39%)
+[SDBG] MAP corridor=15(12%) deadend=2(1%)
+[SDBG] MAP hint=open (dispatch unchanged for now)
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=82, max_open=32
+[SDBG] Subtask FAIL: iters=82, max_open=22
+[SDBG] Subtask FAIL: iters=82, max_open=13
+[CLASSIC-BOMB] path-unblock reason=stuck wall=(2,6)
+[SDBG] Subtask OK(bomb): iters=21, max_open=28
+[MOVE EXEC] path=U from=(9,4) to=(8,4) action=0 idx=1/9
+[MOVE EXEC] path=LL from=(8,4) to=(8,2) action=0 idx=2/9
+[MOVE EXEC] path=DD from=(8,2) to=(10,2) action=0 idx=3/9
+[MOVE EXEC] path=R from=(10,2) to=(10,3) action=0 idx=4/9
+[MOVE EXEC] path=UUUUUUU from=(10,3) to=(3,3) action=1 idx=5/9
+[MOVE EXEC] path=L from=(3,3) to=(3,2) action=0 idx=6/9
+[MOVE EXEC] path=U from=(3,2) to=(2,2) action=0 idx=7/9
+[MOVE EXEC] path=RRR from=(2,2) to=(2,5) action=1 idx=8/9
+[SDBG] Subtask FAIL: iters=186, max_open=41
+[SDBG] Subtask OK: iters=25, max_open=31
+[SDBG] Subtask FAIL: iters=203, max_open=65
+[SDBG] Subtask FAIL: iters=205, max_open=46
+[SDBG] Subtask OK: iters=25, max_open=30
+[SDBG] Subtask FAIL: iters=201, max_open=49
+[SDBG] Subtask OK: iters=51, max_open=46
+[SDBG] Subtask FAIL: iters=121, max_open=43
+[SDBG] Subtask FAIL: iters=121, max_open=43
+[SDBG] Subtask OK(bomb): iters=3, max_open=7
+[SDBG] Subtask OK: iters=11, max_open=21
+[SDBG] Subtask OK: iters=183, max_open=41
+[SDBG] Subtask FAIL: iters=280, max_open=44
+[SDBG] Subtask OK: iters=23, max_open=32
+[SDBG] Subtask OK: iters=11, max_open=29
+[SDBG] Subtask OK: iters=198, max_open=60
+[SDBG] Subtask FAIL: iters=305, max_open=61
+[SDBG] Subtask OK: iters=26, max_open=34
+[SDBG] Subtask OK: iters=8, max_open=20
+[SDBG] Subtask OK: iters=25, max_open=45
+[SDBG] Subtask FAIL: iters=309, max_open=66
+[SDBG] Subtask OK: iters=19, max_open=31
+[SDBG] Subtask OK: iters=47, max_open=70
+[SDBG] Subtask OK: iters=17, max_open=33
+[SDBG] Subtask FAIL: iters=281, max_open=53
+[SDBG] Subtask OK: iters=14, max_open=15
+[SDBG] Subtask OK(bomb): iters=147, max_open=26
+[SDBG] Subtask OK: iters=11, max_open=21
+[SDBG] Subtask OK: iters=145, max_open=47
+[SDBG] Subtask FAIL: iters=282, max_open=44
+[SDBG] Subtask OK: iters=23, max_open=32
+[SDBG] Subtask OK: iters=11, max_open=29
+[SDBG] Subtask OK: iters=78, max_open=108
+[SDBG] Subtask FAIL: iters=305, max_open=61
+[SDBG] Subtask OK: iters=26, max_open=34
+[SDBG] Subtask OK: iters=8, max_open=20
+[SDBG] Subtask OK: iters=33, max_open=69
+[SDBG] Subtask FAIL: iters=284, max_open=48
+[SDBG] Subtask OK: iters=19, max_open=31
+[SDBG] Subtask OK: iters=62, max_open=77
+[SDBG] Subtask OK: iters=17, max_open=33
+[SDBG] Subtask FAIL: iters=294, max_open=62
+[SDBG] Subtask OK: iters=21, max_open=27
+[SDBG] Subtask OK(bomb): iters=4, max_open=12
+[SDBG] Subtask OK: iters=10, max_open=20
+[SDBG] Subtask FAIL: iters=220, max_open=43
+[SDBG] Subtask FAIL: iters=220, max_open=48
+[SDBG] Subtask OK: iters=28, max_open=41
+[SDBG] Subtask OK: iters=13, max_open=33
+[SDBG] Subtask FAIL: iters=243, max_open=66
+[SDBG] Subtask FAIL: iters=245, max_open=76
+[SDBG] Subtask OK: iters=26, max_open=46
+[SDBG] Subtask OK: iters=8, max_open=20
+[SDBG] Subtask FAIL: iters=237, max_open=52
+[SDBG] Subtask FAIL: iters=237, max_open=52
+[SDBG] Subtask OK: iters=31, max_open=50
+[SDBG] Subtask OK: iters=51, max_open=46
+[SDBG] Subtask OK: iters=17, max_open=33
+[SDBG] Subtask FAIL: iters=121, max_open=43
+[SDBG] Subtask FAIL: iters=121, max_open=43
+[SDBG] Subtask OK(bomb): iters=4, max_open=6
+[SDBG] Subtask OK: iters=11, max_open=21
+[SDBG] Subtask FAIL: iters=213, max_open=41
+[SDBG] Subtask FAIL: iters=213, max_open=44
+[SDBG] Subtask OK: iters=23, max_open=32
+[SDBG] Subtask OK: iters=11, max_open=29
+[SDBG] Subtask FAIL: iters=232, max_open=60
+[SDBG] Subtask FAIL: iters=234, max_open=61
+[SDBG] Subtask OK: iters=26, max_open=34
+[SDBG] Subtask OK: iters=8, max_open=20
+[SDBG] Subtask FAIL: iters=237, max_open=64
+[SDBG] Subtask FAIL: iters=235, max_open=61
+[SDBG] Subtask OK: iters=19, max_open=31
+[SDBG] Subtask OK: iters=42, max_open=62
+[SDBG] Subtask OK: iters=31, max_open=51
+[SDBG] Subtask FAIL: iters=299, max_open=56
+[SDBG] Subtask OK: iters=27, max_open=36
+[CLASSIC-BOMB] gain-skip reason=gain cand=4 eval=4 base=175 feasible=1 best_score=0
+[SDBG] Subtask FAIL: iters=186, max_open=44
+[SDBG] Subtask OK: iters=15, max_open=39
+[SDBG] Subtask FAIL: iters=197, max_open=41
+[SDBG] Subtask FAIL: iters=197, max_open=46
+[SDBG] Subtask OK: iters=25, max_open=31
+[SDBG] Subtask FAIL: iters=210, max_open=47
+[SDBG] Subtask FAIL: iters=210, max_open=52
+[SDBG] Subtask OK: iters=10, max_open=9
+[SDBG] Subtask OK: iters=17, max_open=33
+[SDBG] Subtask FAIL: iters=121, max_open=43
+[SDBG] Subtask FAIL: iters=121, max_open=43
+[CLASSIC-LA] cand box=(7,9) tgt=(2,8) now=42 total=999999 best=999999
+[SDBG] Subtask OK: iters=20, max_open=23
+[SDBG] Subtask OK: iters=10, max_open=20
+[SDBG] Subtask FAIL: iters=196, max_open=43
+[SDBG] Subtask FAIL: iters=196, max_open=44
+[SDBG] Subtask OK: iters=13, max_open=33
+[SDBG] Subtask FAIL: iters=219, max_open=68
+[SDBG] Subtask FAIL: iters=223, max_open=67
+[SDBG] Subtask OK: iters=51, max_open=46
+[SDBG] Subtask OK: iters=17, max_open=33
+[SDBG] Subtask FAIL: iters=121, max_open=43
+[CLASSIC-LA] cand box=(9,8) tgt=(11,15) now=49 total=999999 best=999999
+[SDBG] Subtask OK: iters=17, max_open=33
+[SDBG] Subtask OK: iters=13, max_open=20
+[SDBG] Subtask FAIL: iters=186, max_open=44
+[SDBG] Subtask OK: iters=25, max_open=31
+[SDBG] Subtask OK: iters=15, max_open=39
+[SDBG] Subtask FAIL: iters=205, max_open=46
+[SDBG] Subtask OK: iters=25, max_open=30
+[SDBG] Subtask OK: iters=8, max_open=20
+[SDBG] Subtask FAIL: iters=202, max_open=49
+[SDBG] Subtask OK: iters=20, max_open=23
+[CLASSIC-LA] cand box=(10,4) tgt=(3,2) now=44 total=999999 best=999999
+[SDBG] Subtask OK: iters=15, max_open=39
+[MOVE EXEC] path=RRR from=(2,5) to=(2,8) action=0 idx=1/7
+[MOVE EXEC] path=DDDDDD from=(2,8) to=(8,8) action=0 idx=2/7
+[MOVE EXEC] path=R from=(8,8) to=(8,9) action=0 idx=3/7
+[MOVE EXEC] path=UUUUU from=(8,9) to=(3,9) action=1 idx=4/7
+[PUSH-REPOS] exec=step apply=move move_idx=4 target=(3,10)
+[MOVE EXEC] path=R from=(3,9) to=(3,10) action=0 idx=5/7
+[MOVE EXEC] path=U from=(3,10) to=(2,10) action=0 idx=6/7
+[PUSH-REPOS] exec=step kind=lateral_detour box=(2,9) push_pos=(2,10) move_idx=4 move=(3,10)
+[MOVE EXEC] path=L from=(2,10) to=(2,9) action=1 idx=7/7
+[SDBG] Subtask FAIL: iters=197, max_open=41
+[SDBG] Subtask OK: iters=25, max_open=31
+[SDBG] Subtask FAIL: iters=210, max_open=47
+[SDBG] Subtask FAIL: iters=121, max_open=43
+[SDBG] Subtask FAIL: iters=121, max_open=43
+[SDBG] Subtask OK(bomb): iters=3, max_open=7
+[SDBG] Subtask OK: iters=196, max_open=41
+[SDBG] Subtask FAIL: iters=291, max_open=46
+[SDBG] Subtask OK: iters=23, max_open=32
+[SDBG] Subtask OK: iters=25, max_open=47
+[SDBG] Subtask FAIL: iters=337, max_open=70
+[SDBG] Subtask OK: iters=19, max_open=31
+[SDBG] Subtask OK: iters=17, max_open=33
+[SDBG] Subtask FAIL: iters=294, max_open=54
+[SDBG] Subtask OK: iters=14, max_open=15
+[SDBG] Subtask OK(bomb): iters=158, max_open=33
+[SDBG] Subtask OK: iters=152, max_open=51
+[SDBG] Subtask FAIL: iters=293, max_open=46
+[SDBG] Subtask OK: iters=23, max_open=32
+[SDBG] Subtask OK: iters=33, max_open=71
+[SDBG] Subtask FAIL: iters=295, max_open=50
+[SDBG] Subtask OK: iters=19, max_open=31
+[SDBG] Subtask OK: iters=17, max_open=33
+[SDBG] Subtask FAIL: iters=308, max_open=66
+[SDBG] Subtask OK: iters=21, max_open=27
+[SDBG] Subtask OK(bomb): iters=7, max_open=15
+[SDBG] Subtask FAIL: iters=231, max_open=43
+[SDBG] Subtask FAIL: iters=231, max_open=53
+[SDBG] Subtask OK: iters=28, max_open=41
+[SDBG] Subtask FAIL: iters=250, max_open=60
+[SDBG] Subtask FAIL: iters=250, max_open=52
+[SDBG] Subtask OK: iters=31, max_open=50
+[SDBG] Subtask OK: iters=17, max_open=33
+[SDBG] Subtask FAIL: iters=121, max_open=43
+[SDBG] Subtask FAIL: iters=121, max_open=43
+[SDBG] Subtask OK(bomb): iters=4, max_open=6
+[SDBG] Subtask FAIL: iters=224, max_open=41
+[SDBG] Subtask FAIL: iters=224, max_open=46
+[SDBG] Subtask OK: iters=23, max_open=32
+[SDBG] Subtask FAIL: iters=263, max_open=77
+[SDBG] Subtask FAIL: iters=263, max_open=65
+[SDBG] Subtask OK: iters=19, max_open=31
+[SDBG] Subtask OK: iters=31, max_open=51
+[SDBG] Subtask FAIL: iters=309, max_open=67
+[SDBG] Subtask OK: iters=27, max_open=36
+[CLASSIC-BOMB] gain-skip reason=gain cand=4 eval=4 base=130 feasible=1 best_score=0
+[SDBG] Subtask FAIL: iters=197, max_open=46
+[SDBG] Subtask OK: iters=10, max_open=9
+[SDBG] Subtask FAIL: iters=207, max_open=43
+[SDBG] Subtask FAIL: iters=207, max_open=46
+[SDBG] Subtask OK: iters=17, max_open=33
+[SDBG] Subtask FAIL: iters=121, max_open=43
+[CLASSIC-LA] cand box=(9,8) tgt=(11,15) now=45 total=999999 best=999999
+[SDBG] Subtask OK: iters=17, max_open=33
+[SDBG] Subtask FAIL: iters=197, max_open=46
+[SDBG] Subtask OK: iters=25, max_open=31
+[SDBG] Subtask FAIL: iters=219, max_open=50
+[SDBG] Subtask OK: iters=20, max_open=23
+[CLASSIC-LA] cand box=(10,4) tgt=(3,2) now=52 total=999999 best=999999
+[SDBG] Subtask OK: iters=10, max_open=9
+[MOVE EXEC] path=DDDDDD from=(2,9) to=(8,9) action=0 idx=1/6
+[MOVE EXEC] path=L from=(8,9) to=(8,8) action=0 idx=2/6
+[MOVE EXEC] path=DD from=(8,8) to=(10,8) action=1 idx=3/6
+[MOVE EXEC] path=L from=(10,8) to=(10,7) action=0 idx=4/6
+[MOVE EXEC] path=D from=(10,7) to=(11,7) action=0 idx=5/6
+[MOVE EXEC] path=RRRRRRR from=(11,7) to=(11,14) action=1 idx=6/6
+[SDBG] Subtask FAIL: iters=207, max_open=43
+[SDBG] Subtask FAIL: iters=121, max_open=43
+[SDBG] Subtask OK(bomb): iters=3, max_open=9
+[SDBG] Subtask OK: iters=166, max_open=41
+[SDBG] Subtask FAIL: iters=305, max_open=48
+[SDBG] Subtask OK: iters=17, max_open=33
+[SDBG] Subtask FAIL: iters=303, max_open=66
+[SDBG] Subtask OK(bomb): iters=7, max_open=17
+[SDBG] Subtask OK: iters=152, max_open=53
+[SDBG] Subtask FAIL: iters=303, max_open=48
+[SDBG] Subtask OK: iters=17, max_open=33
+[SDBG] Subtask FAIL: iters=331, max_open=81
+[SDBG] Subtask OK(bomb): iters=4, max_open=12
+[SDBG] Subtask FAIL: iters=240, max_open=43
+[SDBG] Subtask FAIL: iters=240, max_open=55
+[SDBG] Subtask OK: iters=17, max_open=33
+[SDBG] Subtask FAIL: iters=121, max_open=43
+[SDBG] Subtask OK(bomb): iters=5, max_open=9
+[SDBG] Subtask FAIL: iters=231, max_open=41
+[SDBG] Subtask FAIL: iters=231, max_open=48
+[SDBG] Subtask OK: iters=31, max_open=51
+[SDBG] Subtask FAIL: iters=320, max_open=72
+[CLASSIC-BOMB] gain-skip reason=gain cand=4 eval=4 base=125 feasible=1 best_score=0
+[SDBG] Subtask FAIL: iters=207, max_open=46
+[SDBG] Subtask OK: iters=17, max_open=33
+[SDBG] Subtask FAIL: iters=208, max_open=46
+[CLASSIC-LA] cand box=(10,4) tgt=(3,2) now=76 total=999999 best=999999
+[SDBG] Subtask OK: iters=17, max_open=33
+[MOVE EXEC] path=LLLLLLL from=(11,14) to=(11,7) action=0 idx=1/8
+[MOVE EXEC] path=UUUUUUUU from=(11,7) to=(3,7) action=0 idx=2/8
+[MOVE EXEC] path=LL from=(3,7) to=(3,5) action=0 idx=3/8
+[MOVE EXEC] path=DDDDDDD from=(3,5) to=(10,5) action=0 idx=4/8
+[MOVE EXEC] path=LL from=(10,5) to=(10,3) action=1 idx=5/8
+[MOVE EXEC] path=D from=(10,3) to=(11,3) action=0 idx=6/8
+[MOVE EXEC] path=L from=(11,3) to=(11,2) action=0 idx=7/8
+[MOVE EXEC] path=UUUUUUU from=(11,2) to=(4,2) action=1 idx=8/8
+[SDBG] Subtask OK(bomb): iters=3, max_open=9
+[SDBG] Subtask FAIL: iters=313, max_open=48
+[SDBG] Subtask OK(bomb): iters=9, max_open=21
+[SDBG] Subtask FAIL: iters=313, max_open=48
+[SDBG] Subtask OK(bomb): iters=4, max_open=12
+[SDBG] Subtask FAIL: iters=240, max_open=55
+[SDBG] Subtask OK(bomb): iters=4, max_open=6
+[SDBG] Subtask FAIL: iters=305, max_open=48
+[CLASSIC-BOMB] gain-skip reason=gain cand=4 eval=4 base=44 feasible=1 best_score=0
+[SDBG] Subtask FAIL: iters=208, max_open=46
+[SDBG] Subtask OK(bomb): iters=9, max_open=21
+[SDBG] Subtask FAIL: iters=313, max_open=48
+[SDBG] Subtask OK(bomb): iters=3, max_open=9
+[SDBG] Subtask FAIL: iters=313, max_open=48
+[SDBG] Subtask OK(bomb): iters=4, max_open=12
+[SDBG] Subtask FAIL: iters=240, max_open=55
+[SDBG] Subtask OK(bomb): iters=4, max_open=6
+[SDBG] Subtask FAIL: iters=305, max_open=48
+[CLASSIC-BOMB] no unblock wall found reason=safety-assignment-fallback cand=4
+[SOLVER] dry_run: skip Phase 3 return
+[SDBG] TOTAL elapsed_ms=22470 (dry_run end)
+[SDBG]   build_ms=0 core_ms=22283 (GREEDY_STUCK)
+[SDBG] Solve complete! Replay frames: 34, moves: 33
+[SDBG] Use 'sdbg_step' to step, 'sdbg_auto' to auto-play

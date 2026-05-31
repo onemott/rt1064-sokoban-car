@@ -56,8 +56,8 @@ uint16 current_angle_start_flag = 0;
 // Angle PID Variables
 float SysAnglePID_out = 0;
 float SysAnglePID_kp = 0.105;//0.105f;//0.125f
-float SysAnglePID_ki = 0.02f;
-float SysAnglePID_kd = 0.06;//0.06f;
+float SysAnglePID_ki = 0.0f;
+float SysAnglePID_kd = 0.10f;//0.06f;
 float SysAPID_MaxI = 5.0f;
 float SysAPID_MaxO = 15.0f ;//15.0f;
 uint8 SysAnglePID_flag = 0;
@@ -89,9 +89,9 @@ float last_body_vx = 0.0f, last_body_vy = 0.0f, last_body_omega = 0.0f;
  *    若目标距离小于该值，直接以 arrive_speed 匀速滑过去，避免频繁加减速造成的震荡。
  */
 const MotionProfileConfig g_profile_normal_move = {
-    1.0f,   // v_max
+    1.5f,   // v_max
     14.0f,   // a_acc
-    3.0f,   // a_dec
+    1.5f,   // a_dec
     0.08f,  // arrive_speed
     4.0f    // min_profile_distance(cm)
 };
@@ -101,7 +101,7 @@ const MotionProfileConfig g_profile_long_push = {
 //    0.8f,   // a_dec
 //    0.05f,  // arrive_speed
 //    6.0f    // min_profile_distance(cm)
-    1.0f,   // v_max
+    1.5f,   // v_max
     6.0f,   // a_acc
     2.0f,   // a_dec
     0.05f,  // arrive_speed
