@@ -3323,6 +3323,11 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
     SimpleVector<point> obstacles;
     build_identification_obstacles(obstacles);
 
+    // 预先统计当前已观察到的各 slot 数量，用于停滞惩罚计算
+    int box_slot_count[10];
+    int target_slot_count[10];
+    collect_verified_semantic_slot_counts(box_slot_count, target_slot_count);
+
     for (int i = 0; i < box_count; ++i) {
         if (!boxes[i].active) continue;
         if (boxes[i].verified) continue;
@@ -3348,7 +3353,11 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
             int best_penalty = has_reachable ? semantic_observation_retry_penalty(best_plan.type == ObservationTargetType::BOX,
                                                                                   best_plan.index)
                                              : 0;
-            int candidate_rank = candidate.path_cost + candidate_penalty;
+            int stall_penalty = 0;
+            { int ps = boxes[i].id - 'A';
+              if (ps >= 0 && ps < 10 && box_slot_count[ps] < target_slot_count[ps])
+                  stall_penalty = SEMANTIC_OBSERVE_STALL_PENALTY; }
+            int candidate_rank = candidate.path_cost + candidate_penalty + stall_penalty;
             int best_rank = has_reachable ? (best_plan.path_cost + best_penalty) : 999999999;
             int target_dist = heuristic(player, boxes[i].pos);
             int best_target_dist = (best_plan.target_pos.x == -1)
@@ -3363,7 +3372,11 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
         } else {
             int candidate_penalty = semantic_observation_retry_penalty(true, i);
             int target_dist = heuristic(player, boxes[i].pos);
-            int candidate_rank = target_dist + candidate_penalty;
+            int stall_penalty2 = 0;
+            { int ps = boxes[i].id - 'A';
+              if (ps >= 0 && ps < 10 && box_slot_count[ps] < target_slot_count[ps])
+                  stall_penalty2 = SEMANTIC_OBSERVE_STALL_PENALTY; }
+            int candidate_rank = target_dist + candidate_penalty + stall_penalty2;
             int fallback_dist = (fallback_plan.target_pos.x == -1)
                                 ? 999999
                                 : heuristic(player, fallback_plan.target_pos);
@@ -3402,7 +3415,11 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
             int best_penalty = has_reachable ? semantic_observation_retry_penalty(best_plan.type == ObservationTargetType::BOX,
                                                                                   best_plan.index)
                                              : 0;
-            int candidate_rank = candidate.path_cost + candidate_penalty;
+            int stall_penalty = 0;
+            { int ps = targets[i].id - '0';
+              if (ps >= 0 && ps < 10 && target_slot_count[ps] < box_slot_count[ps])
+                  stall_penalty = SEMANTIC_OBSERVE_STALL_PENALTY; }
+            int candidate_rank = candidate.path_cost + candidate_penalty + stall_penalty;
             int best_rank = has_reachable ? (best_plan.path_cost + best_penalty) : 999999999;
             int target_dist = heuristic(player, targets[i].pos);
             int best_target_dist = (best_plan.target_pos.x == -1)
@@ -3417,7 +3434,11 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
         } else {
             int candidate_penalty = semantic_observation_retry_penalty(false, i);
             int target_dist = heuristic(player, targets[i].pos);
-            int candidate_rank = target_dist + candidate_penalty;
+            int stall_penalty2 = 0;
+            { int ps = targets[i].id - '0';
+              if (ps >= 0 && ps < 10 && target_slot_count[ps] < box_slot_count[ps])
+                  stall_penalty2 = SEMANTIC_OBSERVE_STALL_PENALTY; }
+            int candidate_rank = target_dist + candidate_penalty + stall_penalty2;
             int fallback_dist = (fallback_plan.target_pos.x == -1)
                                 ? 999999
                                 : heuristic(player, fallback_plan.target_pos);

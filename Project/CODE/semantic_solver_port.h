@@ -30,6 +30,13 @@
 // 则明确报错退出，避免无限重试或把失败目标伪装成 verified。
 #define SEMANTIC_OBSERVE_MAX_RETRIES   3
 
+// 停滞惩罚: 当某个 slot 中箱侧/目标侧观察数落后于对方时，继续观察落后侧
+// 不会增加 confirmed[k]=max(box_obs,tgt_obs)，属于无效往返。加惩罚使其在候选
+// 排名中降级，引导求解器优先选择能推进闭包的观察方向，减少小车总移动距离。
+// 值域说明: 典型路径代价 0~30, 重试惩罚 100000, 停滞惩罚 50 足以让同 slot
+// 领先侧优先于落后侧, 但不至于让极远的领先侧压过极近的落后侧。
+#define SEMANTIC_OBSERVE_STALL_PENALTY 50
+
 // 观察路径优化: 1=尝试 L 形路径 (行列/列行优先) 替代 BFS, 0=原 BFS 路径
 // L 形路径保证最少转弯 (≤1 次) 且步数不变, 对开放地图可减少路径抖动
 #define SEMANTIC_OBSERVE_PATH_OPT      1
