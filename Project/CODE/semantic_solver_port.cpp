@@ -3271,32 +3271,32 @@ bool SemanticSolver::infer_closure_unique_semantic_slots(bool infer_box_slot,
             ++closure_count;
         }
     }
-    bool can_infer = false;
-    if (closure_count == active_box_count) {
-        can_infer = true;
-    } else {
-        if (infer_box_slot && !infer_target_slot) {
-            int distinct = 0;
-            for (int k = 0; k < 10; ++k) {
-                if (box_slot_count[k] > 0) ++distinct;
+    // 统计地图中实际存在多少种不同的箱子字母和目标数字
+    bool box_letter_used[10] = {0};
+    bool target_digit_used[10] = {0};
+    int distinct_box_letters = 0;
+    int distinct_target_digits = 0;
+    for (int i = 0; i < box_count; ++i) {
+        if (boxes[i].active && boxes[i].id >= 'A' && boxes[i].id <= 'J') {
+            int slot = boxes[i].id - 'A';
+            if (!box_letter_used[slot]) {
+                box_letter_used[slot] = true;
+                ++distinct_box_letters;
             }
-            can_infer = (distinct == 1);
-        } else if (infer_target_slot && !infer_box_slot) {
-            int distinct = 0;
-            for (int k = 0; k < 10; ++k) {
-                if (target_slot_count[k] > 0) ++distinct;
-            }
-            can_infer = (distinct == 1);
-        } else if (infer_box_slot && infer_target_slot) {
-            int distinct_box = 0, distinct_tgt = 0;
-            for (int k = 0; k < 10; ++k) {
-                if (box_slot_count[k] > 0) ++distinct_box;
-                if (target_slot_count[k] > 0) ++distinct_tgt;
-            }
-            can_infer = (distinct_box == 1 && distinct_tgt == 1);
         }
     }
-    if (!can_infer) return false;
+    for (int i = 0; i < target_count; ++i) {
+        if (targets[i].id >= '0' && targets[i].id <= '9') {
+            int slot = targets[i].id - '0';
+            if (!target_digit_used[slot]) {
+                target_digit_used[slot] = true;
+                ++distinct_target_digits;
+            }
+        }
+    }
+    int needed_closure = (distinct_box_letters > distinct_target_digits)
+                         ? distinct_box_letters : distinct_target_digits;
+    if (closure_count < needed_closure) return false;
 
     int box_candidate = -1;
     int target_candidate = -1;
