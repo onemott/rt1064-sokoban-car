@@ -119,9 +119,12 @@ static void dbg_save_snapshot(SemanticSolver* solver)
 
     dbg_init_box_count = solver->box_count;
     for (i = 0; i < solver->box_count && i < 16; ++i) {
-        dbg_init_boxes[i].id     = solver->boxes[i].id;
-        dbg_init_boxes[i].pos    = solver->boxes[i].pos;
-        dbg_init_boxes[i].active = solver->boxes[i].active;
+        dbg_init_boxes[i].id       = solver->boxes[i].id;
+        dbg_init_boxes[i].pos      = solver->boxes[i].pos;
+        dbg_init_boxes[i].active   = solver->boxes[i].active;
+        dbg_init_boxes[i].show_id  = solver->boxes[i].show_id;
+        dbg_init_boxes[i].verified = solver->boxes[i].verified;
+        dbg_init_boxes[i].real_id  = solver->boxes[i].real_id;
     }
 
     dbg_init_target_count = solver->target_count;

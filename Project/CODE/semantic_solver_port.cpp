@@ -3743,9 +3743,9 @@ SemanticSolver::BufferResult SemanticSolver::find_buffer_move() {
     for(int i=0; i<box_count; ++i) {
         if (!boxes[i].active) continue;
         
-        // Anti-Loop Check: Don't move BACK to where we just came from
+        // Anti-Loop Check: Don't re-select the box we just buffer-moved
         if (boxes[i].id == last_buffer_id && boxes[i].pos == last_buffer_from) {
-             // Skip if we are at the position we just moved FROM
+            continue;
         }
 
         bool on_target = false;
@@ -6050,7 +6050,7 @@ void SemanticSolver::solve() {
         PRINT_MSG("Phase 1: Identification...\n");
         
         while(true) {
-            if (!dry_run && !g_demo_enabled) return;
+            if (!dry_run && !g_demo_enabled) { SDBG_LOG("[OBS-P1] demo disabled, abort Phase 1\n"); return; }
 
             ObservationPlan plan;
             if (!plan_next_semantic_observation(&plan) || !plan.exists) {
@@ -6180,6 +6180,7 @@ void SemanticSolver::solve() {
                          rt_thread_mdelay(100);
                          if (!g_demo_enabled) {
                              if (is_box) { openmv_cancel_object_identification_request(); } else { openmv_cancel_digit_identification_request(); }
+                             SDBG_LOG("[OBS-P1] demo disabled while waiting for ID, abort Phase 1\n");
                              return;
                          }
                          if (rt_tick_get() - req_start > 10000) { // 10s timeout
@@ -6311,7 +6312,7 @@ void SemanticSolver::solve() {
     }
     
     while (!pending_tasks.empty()) {
-        if (!dry_run && !g_demo_enabled) return;
+        if (!dry_run && !g_demo_enabled) { SDBG_LOG("[PHASE2] demo disabled, abort Phase 2\n"); return; }
         solver_log("Planning...");
         SimpleVector<Task> tasks = evaluate_tasks(pending_tasks);
         bool action_taken = false;
@@ -6411,6 +6412,8 @@ void SemanticSolver::solve() {
                     solver_log("Fallback bomb task aborted: %s", last_action_status);
                     return;
                 } else {
+                    SDBG_LOG("[PHASE2] Stuck! %d pending tasks remain, boxes may be in wrong positions\n",
+                             pending_tasks.size);
                     PRINT_MSG("Stuck! Check obstacles.\n");
                     if (!dry_run) {
                     wifi_spi_send_string("#STUCK#Path blocked by obstacles");
