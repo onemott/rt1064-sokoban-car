@@ -3271,60 +3271,32 @@ bool SemanticSolver::infer_closure_unique_semantic_slots(bool infer_box_slot,
             ++closure_count;
         }
     }
-    // 统计地图中实际存在多少种不同的箱子字母和目标数字
-    bool box_letter_used[10] = {0};
-    bool target_digit_used[10] = {0};
-    int distinct_box_letters = 0;
-    int distinct_target_digits = 0;
-    for (int i = 0; i < box_count; ++i) {
-        if (boxes[i].active && boxes[i].id >= 'A' && boxes[i].id <= 'J') {
-            int slot = boxes[i].id - 'A';
-            if (!box_letter_used[slot]) {
-                box_letter_used[slot] = true;
-                ++distinct_box_letters;
-            }
-        }
+    // 基于相机观察的闭包判定：配对规则 letter→digit 固定，
+    // 观察到一个 slot 的箱子就暗示对应目标存在（反之亦然）。
+    // confirmed[k] = max(箱观察数, 目标观察数)
+    // 当 sum(confirmed[k]) == active_box_count 时，所有 real_id 的
+    // 数量分布已完全确定，剩余未观察物品可通过排除法推断。
+    int total_confirmed = 0;
+    for (int k = 0; k < 10; ++k) {
+        int conf = (box_slot_count[k] > target_slot_count[k])
+                   ? box_slot_count[k] : target_slot_count[k];
+        total_confirmed += conf;
     }
-    for (int i = 0; i < target_count; ++i) {
-        if (targets[i].id >= '0' && targets[i].id <= '9') {
-            int slot = targets[i].id - '0';
-            if (!target_digit_used[slot]) {
-                target_digit_used[slot] = true;
-                ++distinct_target_digits;
-            }
-        }
-    }
-    int needed_closure = (distinct_box_letters > distinct_target_digits)
-                         ? distinct_box_letters : distinct_target_digits;
-    if (closure_count < needed_closure) return false;
+    if (total_confirmed < active_box_count) return false;
 
     int box_candidate = -1;
     int target_candidate = -1;
     for (int k = 0; k < 10; ++k) {
         if (!closure_slot[k]) continue;
-        if (infer_box_slot && box_slot_count[k] == 0) {
+        int confirmed = (box_slot_count[k] > target_slot_count[k])
+                        ? box_slot_count[k] : target_slot_count[k];
+        if (infer_box_slot && box_slot_count[k] < confirmed) {
             if (box_candidate >= 0) return false;
             box_candidate = k;
         }
-        if (infer_target_slot && target_slot_count[k] == 0) {
+        if (infer_target_slot && target_slot_count[k] < confirmed) {
             if (target_candidate >= 0) return false;
             target_candidate = k;
-        }
-    }
-    if (infer_box_slot && box_candidate < 0) {
-        for (int k = 0; k < 10; ++k) {
-            if (box_slot_count[k] > 0) {
-                if (box_candidate >= 0) return false;
-                box_candidate = k;
-            }
-        }
-    }
-    if (infer_target_slot && target_candidate < 0) {
-        for (int k = 0; k < 10; ++k) {
-            if (target_slot_count[k] > 0) {
-                if (target_candidate >= 0) return false;
-                target_candidate = k;
-            }
         }
     }
 
