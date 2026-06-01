@@ -169,7 +169,15 @@ void set_position_integration(uint8_t enable) {
 int initial_car_row = 0;
 int initial_car_col = 0;
 
-int g_is_long_push = 0;
+int g_is_long_push = 0;  // backward-compat 别名, 实际是 (bucket == MOTION_BUCKET_LONG)
+int g_motion_profile_bucket = MOTION_BUCKET_NORMAL;  // 0=normal / 1=long / 2=short
+
+// 把桶号 + 别名同步重置回 NORMAL. 段间移动结束/失败时调用.
+static inline void motion_profile_bucket_reset(void) {
+    g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
+    g_is_long_push = 0;
+}
+
 extern char solver_next_dir;
 
 float current_angle = 0.0f; // Initialized by IMU (zf_device_imu963ra.c)
@@ -229,6 +237,17 @@ const MotionProfileConfig g_profile_long_push = {
     2.0f,   // a_dec
     0.05f,  // arrive_speed
     4.0f    // min_profile_distance(cm)
+};
+// 短贴箱侧移专用 profile (桶 2) -- 2026-06-01 新增
+// 目的: 接触箱侧瞬间不冲, 横向过冲留缓冲. 速度牺牲 1 档换精度.
+// 与 long_push (a_acc=6) 的区别: 起步更肉 (a_acc=3), 末端更早刹车 (a_dec=3),
+// 巡航速度上限更低 (v_max=0.6), 任何距离都走梯形 (min_profile_distance=0).
+const MotionProfileConfig g_profile_short_slide = {
+    0.6f,   // v_max
+    3.0f,   // a_acc
+    3.0f,   // a_dec
+    0.04f,  // arrive_speed
+    0.0f    // min_profile_distance(cm) — 哪怕 1 格也走梯形
 };
 extern int openmv_frame_dt_ms;
 extern volatile uint32_t openmv_car_update_tick_ms;
@@ -2316,6 +2335,18 @@ static float apply_ramp(float target, float current, float max_acc, float dt) {
     }
 }
 
+// 段间桶 → 速度档 (2026-06-01 三元桶)
+// 单一权威入口, 所有读 g_is_long_push / g_motion_profile_bucket 的代码都走这里.
+static const MotionProfileConfig* pick_profile_cfg(int bucket)
+{
+    switch (bucket) {
+        case MOTION_BUCKET_LONG:  return &g_profile_long_push;
+        case MOTION_BUCKET_SHORT: return &g_profile_short_slide;
+        case MOTION_BUCKET_NORMAL:
+        default:                   return &g_profile_normal_move;
+    }
+}
+
 static float motion_profile_speed_limit(const MotionProfileConfig *cfg,
                                         float traveled_cm,
                                         float remain_cm)
@@ -2575,7 +2606,9 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                                             uint8_t enable_visual_track_target,
                                             const char *api_name) {
     const ObserverPose *pose = motion_pose_get();
-    const MotionProfileConfig *profile_cfg = g_is_long_push ? &g_profile_long_push : &g_profile_normal_move;
+    // 同步 g_is_long_push 别名 (backward-compat for any reader that still uses it)
+    g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
+    const MotionProfileConfig *profile_cfg = pick_profile_cfg(g_motion_profile_bucket);
     MoveResult result = MOVE_RESULT_ABORTED;
     MotionProfileState profile_state = {0};
     float last_err_x = 0.0f;

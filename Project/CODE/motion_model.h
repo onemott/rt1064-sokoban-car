@@ -164,17 +164,18 @@ extern "C" {
 #define VIS_GUIDE_DEBUG_DISABLE_STALE_ABORT     (1)
 #define VIS_GUIDE_DEBUG_DISABLE_POSE_DESYNC     (1)
 #else
-#define VIS_GUIDE_DEBUG_SEGMENTS_N              (2)
-#define VIS_GUIDE_DEBUG_DISABLE_OUTER_TIMEOUT   (0)
-#define VIS_GUIDE_DEBUG_DISABLE_DATA_RETRY      (0)
-#define VIS_GUIDE_DEBUG_DISABLE_MAX_ITERATIONS  (0)
-#define VIS_GUIDE_DEBUG_DISABLE_DENIED          (0)
-#define VIS_GUIDE_DEBUG_DISABLE_STALE_ABORT     (0)
-// 省赛临时 (2026-06-01): 不管 pose_observer 偏多少都不 abort 卡死, 继续推
-// 用户决策: 推错位顶多罚时 30s/箱, 卡死直接 0 分 -> 推比不推强
+// 省赛临时 (2026-06-01): 7 个 abort 开关全开, 不管视觉/位姿/超时/段耗尽都继续推
+// 用户决策: 推错位顶多罚时 30s/箱, 卡死直接 0 分 -> 推比不推强, 出问题手动抓车
 // 配套行为: handle_pose_sync_after_motion 短路 return true (semantic_solver_port.cpp:5791),
-//           SOFT_SYNC 静默纠位姿仍生效, 仅 desync abort 路径被绕过
-// 回滚: (1) 改回 (0), 一行 diff
+//           move_to_grid_visual_guided_float 段间继续, SOFT_SYNC 静默纠位姿仍生效
+// 副作用: 小车可能无限循环 (推完发现错位, 重新规划又偏, 再推)
+// 回滚: 7 行 (1) 改回 (0), 7 行 diff
+#define VIS_GUIDE_DEBUG_SEGMENTS_N              (2)
+#define VIS_GUIDE_DEBUG_DISABLE_OUTER_TIMEOUT   (1)
+#define VIS_GUIDE_DEBUG_DISABLE_DATA_RETRY      (1)
+#define VIS_GUIDE_DEBUG_DISABLE_MAX_ITERATIONS  (1)
+#define VIS_GUIDE_DEBUG_DISABLE_DENIED          (1)
+#define VIS_GUIDE_DEBUG_DISABLE_STALE_ABORT     (1)
 #define VIS_GUIDE_DEBUG_DISABLE_POSE_DESYNC     (1)
 #endif
 

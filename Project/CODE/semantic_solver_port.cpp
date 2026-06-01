@@ -22,6 +22,14 @@ extern "C" {
     extern void set_position_integration(uint8_t enable); // From motion_model.c
     extern volatile float g_start_zone_recorded_heading_deg;
     extern volatile uint8_t g_start_zone_recorded_heading_valid;
+    // 2026-06-01: 三元桶 + 信任度调度 (adaptive-trust-profile)
+    extern int g_motion_profile_bucket;
+    extern int g_is_long_push; // backward-compat alias of (bucket == MOTION_BUCKET_LONG)
+    #ifndef MOTION_BUCKET_NORMAL
+    #define MOTION_BUCKET_NORMAL (0)
+    #define MOTION_BUCKET_LONG   (1)
+    #define MOTION_BUCKET_SHORT  (2)
+    #endif
     extern void calibrate_position_with_openart(int target_row, int target_col);
     extern void imu_heading_default_set_deg(float heading_deg);
     
@@ -4938,12 +4946,17 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 solver_next_target_col = target_pos.y + 1;
                 solver_next_dir = move_str[0];
                 
-                extern int g_is_long_push;
+                extern int g_motion_profile_bucket;
                 if (action.type == ActionType::PUSH && dist > 1) {
-                    g_is_long_push = 1;
+                    g_motion_profile_bucket = MOTION_BUCKET_LONG;
+                } else if (dist == 1 &&
+                           (action.type == ActionType::PUSH ||
+                            action.type == ActionType::MOVE)) {
+                    g_motion_profile_bucket = MOTION_BUCKET_SHORT;
                 } else {
-                    g_is_long_push = 0;
+                    g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                 }
+                g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
                 
                 MoveResult move_result;
                 if (is_move_target_visual_ab_enabled()) {
@@ -5385,12 +5398,17 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             }
             move_set_segment_preview(&preview);
             
-            extern int g_is_long_push;
+            extern int g_motion_profile_bucket;
             if (action.type == ActionType::PUSH && dist > 1) {
-                g_is_long_push = 1;
+                g_motion_profile_bucket = MOTION_BUCKET_LONG;
+            } else if (dist == 1 &&
+                       (action.type == ActionType::PUSH ||
+                        action.type == ActionType::MOVE)) {
+                g_motion_profile_bucket = MOTION_BUCKET_SHORT;
             } else {
-                g_is_long_push = 0;
+                g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
             }
+            g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
             
             // Call Physical Move
             if (!dry_run) {
@@ -5421,6 +5439,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     solver_log("Move failed: %s target=(%.1f,%.1f)",
                                move_result_name(move_result), target_physical_x, target_physical_y);
                     set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
+                    g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                     g_is_long_push = 0;
                     move_clear_segment_preview();
                     return false;
@@ -5459,6 +5478,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                                                               vis_target_col,
                                                               (action.type == ActionType::PUSH || merged_with_push) ? 1u : 0u,
                                                               &move_result)) {
+                        g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                         g_is_long_push = 0;
                         move_clear_segment_preview();
                         return false;
@@ -5473,13 +5493,15 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     solver_log("Move failed: %s target=(%d,%d) path=%s",
                                move_result_name(move_result), target_pos.x + 1, target_pos.y + 1, move_str);
                     set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
+                    g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                     g_is_long_push = 0;
                     move_clear_segment_preview();
                     return false;
                 }
             }
             } // end if (!dry_run)
-            
+
+            g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
             g_is_long_push = 0;
             move_clear_segment_preview();
         }
