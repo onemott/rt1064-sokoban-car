@@ -106,7 +106,7 @@ extern "C" {
 // 而不是把视觉链路做成重滤波器。
 #define VISUAL_VEC_FILTER_ENABLED      (1)   // 视觉向量滤波开关：1=启用，0=禁用
 #define VISUAL_CHECK_PROTOCOL_ENABLED  (0)   // 视觉协议检查开关：1=启用，0=禁用
-#define VISUAL_VEC_FILTER_ALPHA        (0.9f)  // [TEMP-2026-06-01] 临时实验 0.4→0.9，看 col bias 跟踪/平滑现象，看完回滚到 0.4
+#define VISUAL_VEC_FILTER_ALPHA        (0.40f) // EMA滤波系数，越小越平滑但延迟越大
 #define VISUAL_VEC_RAW_DT_MAX_MS       (50)   // 允许的最大原始帧龄，超时报错
 #define VISUAL_VEC_JUMP_REJECT_GRID    (1.50f) // 跳变门限：超过1.5格即拒绝该帧
 #define VISUAL_TRACK_MEAS_CONFIDENCE   (0.70f) // 目标相关视觉观测默认置信度
