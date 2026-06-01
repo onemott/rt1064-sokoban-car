@@ -4119,7 +4119,7 @@ void pos_goto(int argc, char** argv) {
 }
 MSH_CMD_EXPORT(pos_goto, move to target grid);
 
-void trust_set_cmd(int argc, char** argv) {
+void trust_set(int argc, char** argv) {
     if (argc < 2) {
         rt_kprintf("Usage: trust_set <pct>  e.g. trust_set 300\n");
         rt_kprintf("  presets: LONG=%d SHORT=%d NORMAL=%d INHERITED=%d DEFAULT=%d\n",
