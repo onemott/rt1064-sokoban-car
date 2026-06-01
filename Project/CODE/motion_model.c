@@ -3811,6 +3811,58 @@ void set_current_position_from_abs_grid(float row_1based, float col_1based) {
                (int)current_angle);
 }
 
+// 二次发车里程计对齐 (2026-06-01)
+//   - 清零 encoder_data1~6_position (4 主驱动 + 2 从动) 到 0
+//   - reset pose observer + simple KF + 从动轮基线 s_follower5/6_last
+//   - 不动 current_angle (用户要求继承第一关完成后的航向)
+//
+// 整体效果: 二次发车起跑时里程计状态与"开机后第一次发车"完全对齐,
+// 消除 fallback (无 fresh ABS) 路径下编码器累加器和 KF P 协方差的累积残留。
+//
+// 调用时机: start_zone_handoff_prepare_for_restart() (serial_uart.c),
+// 此时 current_position 已经是 dock 网格中心 (返航动作已设过去),
+// 车已经停在发车区。
+void reset_odometry_for_second_departure(void)
+{
+    // 1. 清零 6 个编码器累加器 (PID_thread_entry_1 每 5ms 写,必须关中断)
+    {
+        rt_base_t level = rt_hw_interrupt_disable();
+        encoder_data1_position = 0;
+        encoder_data2_position = 0;
+        encoder_data3_position = 0;
+        encoder_data4_position = 0;
+        encoder_data5_position = 0;
+        encoder_data6_position = 0;
+        rt_hw_interrupt_enable(level);
+    }
+
+    // 2. Reset pose observer + simple KF + 从动轮 last 基线
+    //    current_position 已经是 dock 网格中心; current_angle 故意不动
+    if (POSE_OBSERVER_ENABLED) {
+        pose_observer_reset(current_position.x, current_position.y, current_angle);
+    }
+    {
+        rt_base_t level = rt_hw_interrupt_disable();
+        simple_kf_init(&g_simple_kf, current_position.x, current_position.y);
+        apply_follower_trust_override(&g_simple_kf);
+        s_follower5_last = encoder_data5_position;  // 已经是 0
+        s_follower6_last = encoder_data6_position;  // 已经是 0
+        rt_hw_interrupt_enable(level);
+    }
+
+    // 3. 保持陀螺仪/角度 PID flag 开 (与 set_current_position_from_abs_grid 一致)
+    {
+        rt_base_t level = rt_hw_interrupt_disable();
+        current_angle_start_flag = 1;
+        SysAnglePID_flag = 1;
+        rt_hw_interrupt_enable(level);
+    }
+
+    rt_kprintf("[ODO-RESET] second departure: encoders=0, KF/observer reset, "
+               "pos=(%.1f,%.1f) angle=%d (KEPT)\n",
+               current_position.x, current_position.y, (int)current_angle);
+}
+
 void move_debug(int argc, char** argv) {
     if (argc > 1) {
         MoveResult result = move_by_string(argv[1]);

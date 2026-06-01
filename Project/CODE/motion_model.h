@@ -49,8 +49,8 @@ extern "C" {
 //   - 只在每次 simple_kf_init 之后覆写一次，运行期 P 由 KF 自演化
 //   - 不影响视觉引导 / 位姿观测器 / 主动轮 PID 任何其他路径
 // ============================================================
-#define FOLLOWER_TRUST_OVERRIDE     (0)
-#define FOLLOWER_TRUST_PCT          (100)
+#define FOLLOWER_TRUST_OVERRIDE     (1)
+#define FOLLOWER_TRUST_PCT          (300)
 
 // --- Grid Motion ---
 
@@ -107,14 +107,14 @@ extern "C" {
 #define VISUAL_VEC_FILTER_ENABLED      (1)   // 视觉向量滤波开关：1=启用，0=禁用
 #define VISUAL_CHECK_PROTOCOL_ENABLED  (0)   // 视觉协议检查开关：1=启用，0=禁用
 #define VISUAL_VEC_FILTER_ALPHA        (0.40f) // EMA滤波系数，越小越平滑但延迟越大
-#define VISUAL_VEC_RAW_DT_MAX_MS       (50)   // 允许的最大原始帧龄，超时报错
+#define VISUAL_VEC_RAW_DT_MAX_MS       (500)   // 允许的最大原始帧龄，超时报错
 #define VISUAL_VEC_JUMP_REJECT_GRID    (1.50f) // 跳变门限：超过1.5格即拒绝该帧
 #define VISUAL_TRACK_MEAS_CONFIDENCE   (0.70f) // 目标相关视觉观测默认置信度
 #define VISUAL_GLOBAL_MEAS_CONFIDENCE  (0.95f) // 全局网格视觉观测默认置信度
 #define VISUAL_GLOBAL_LIVE_MIN_CONFIDENCE (0.30f) // 串口 ABS 实时接入的最低置信度
 #define VISUAL_GLOBAL_LIVE_MAX_AGE_MS  (500u)  // 串口 ABS 包在 MCU 侧允许的最大滞留时间
-#define VISUAL_TRACK_MAX_CORRECTION_CM (12.0f) // 目标相关观测单次最大修正
-#define VISUAL_GLOBAL_MAX_CORRECTION_CM (40.0f) // 全局观测单次最大修正
+#define VISUAL_TRACK_MAX_CORRECTION_CM (30.0f) // 目标相关观测单次最大修正
+#define VISUAL_GLOBAL_MAX_CORRECTION_CM (50.0f) // 全局观测单次最大修正
 #define VISUAL_MEAS_MIN_CONFIDENCE     (0.05f)
 #define VISUAL_MEAS_MAX_CONFIDENCE     (1.00f)
 
@@ -127,7 +127,7 @@ extern "C" {
 #define ABS_FRESHNESS_MAX_MS            (3000u)   // abs 快照最大允许年龄(ms)
 #define VIS_GUIDE_SEGMENTS_PER_ACTION   (2)      // 单次高层动作内，视觉引导最多允许执行的段数
 #define VIS_GUIDE_CONTINUE_MAX_ERROR_GRID (1.2f) // 允许续跑下一段的最大剩余网格误差(每轴)
-#define VIS_GUIDE_SEGMENT_SCALE_1       (1.05f)  // 第1段：近满比例吃掉当前网格误差
+#define VIS_GUIDE_SEGMENT_SCALE_1       (1.1f)  // 第1段：近满比例吃掉当前网格误差
 #define VIS_GUIDE_SEGMENT_SCALE_2       (0.6f)  // 第2段：默认吃掉一半剩余网格误差
 #define VIS_GUIDE_SEGMENT_SCALE_3       (0.5f)  // 第3段及兜底默认沿用最后一个显式配置
 #define VIS_GUIDE_SEGMENT_ARRIVAL_1    (0.30f) // 第1段到位+轴锁释放阈值(格)
@@ -494,6 +494,13 @@ void move_set_segment_preview(const MoveSegmentPreview *preview);
 void move_clear_segment_preview(void);
 const char* move_result_name(MoveResult result);
 MoveResult move_debug_get_last_result(void);
+
+// 二次发车里程计对齐 (2026-06-01): 清零 6 个编码器累加器 + reset KF/观测器。
+// current_angle (陀螺仪航向) 保持不动,继承第一关完成后的值。
+// 调用时机: 关卡完成、g_auto_run_count++ 之后,
+//          start_zone_handoff_prepare_for_restart() (serial_uart.c) 内。
+// 实现: 见 motion_model.c::reset_odometry_for_second_departure
+void reset_odometry_for_second_departure(void);
 
 // --- Pose Observer ---
 // 编译期开关: POSE_OBSERVER_ENABLED（观测器基础设施）和 VISUAL_TRACK_CORRECTION_ENABLED（CAR 修正注入）

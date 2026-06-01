@@ -1,5 +1,41 @@
 # Changelog
 
+## second-departure-odom-reset — 2026-06-01
+
+### 状态
+省赛 5.3 流程"关卡一 → 自动回发车区 → 关卡二"的关键补丁: 二次发车前清零编码器累加器、reset KF/位姿观测器,使里程计状态与第一次发车时对齐;陀螺仪航向(`current_angle`) 保持不动,继承第一关完成后的值,不主动 turn 回第一次发车录制的 `g_start_zone_recorded_heading`。
+
+### 改动
+1. **`motion_model.c::reset_odometry_for_second_departure()` 新增**:
+   - 关中断清零 6 个 `encoder_data1~6_position`(4 主驱动 + 2 从动)
+   - `pose_observer_reset(current_position, current_angle)`(`POSE_OBSERVER_ENABLED` 守卫)
+   - `simple_kf_init(&g_simple_kf, ...)` + `apply_follower_trust_override`
+   - `s_follower5_last = s_follower6_last = 0`(从动轮基线,此时 encoder_data5/6_position 已是 0)
+   - `current_angle_start_flag = 1`, `SysAnglePID_flag = 1`
+   - **不动 `current_angle`**
+2. **`motion_model.h`**:`extern` 声明 + 调用时机注释。
+3. **`serial_uart.c::start_zone_handoff_prepare_for_restart()`**:`motion_cancel_clear()` 之后、`openmv_set_find_map_mode_startzone()` 之前调用新函数(在 `openmv_send_remap` / `openmv_request_map` 之前)。
+4. **`semantic_solver_port.h` 新宏 `ENABLE_KEEP_HEADING_ON_SECOND_DEPARTURE 1`**:默认 1 = 继承航向;0 = 旧行为 turn 回录制航向。
+5. **`semantic_solver_port.cpp:7498-7516`**:整个 turn 块用 `#if !ENABLE_KEEP_HEADING_ON_SECOND_DEPARTURE ... #else KEEP current_angle ... #endif` 包住,`imu_heading_default_set_deg` 保留在 `#endif` 之后无条件执行。
+
+### 表现
+- 二次发车起跑时: 编码器累加器 = 0, KF/观测器 P = 初值, 从动轮基线 = 0 → 与开机后第一次发车状态完全一致
+- `current_angle` 不被强制 turn, 陀螺仪积分继续从"返航完成"的角度跑, 避免发车前原地转 360° 内任意角
+- `current_position` 已经是 dock 网格中心(返航动作已设过去), 所以不需额外 ABS 同步
+- **fallback 风险消除**: 即使 `start_zone_sync_pose_from_live_abs` 拿不到 fresh ABS(视觉掉链子), 编码器和 KF 状态都干净, 关卡二仍能正常起跑
+
+### 验证建议
+- **回归**: 从 RIGHT/LEFT 发车区各跑一次"关卡一 → 返航 → 二次发车", 看:
+  - `[ODO-RESET] second departure: encoders=0, KF/observer reset, pos=(...) angle=... (KEPT)` 是否打印
+  - `[P3-RETURN] second departure: KEEP current_angle=... (no turn to recorded heading)` 是否打印
+  - 关卡二入 Phase 0 观察时, 小车是从 dock 网格中心(类似第一次发车时)开始
+- **新 case**: 故意拔 OpenART 串口模拟"视觉 ABS 拿不到", 走 fallback 路径, 验证关卡二仍能正常起跑(只靠编码器/KF 的 reset)
+- **陀螺仪航向继承**: 用 `pos_status` 命令在二次发车前后打 `current_angle`, 应一致(或仅差陀螺仪漂移值, 不应被强制 turn)
+
+### 相关 commit
+- 详见 `git log second-departure-odom-reset`(本次为该分支 tip, subject:
+  `fix(odo): 二次发车前重置编码器/KF/观测器, 继承航向, 移除 fall-back 残留`)
+
 ## fix/return-zone-anchor — 2026-06-01
 
 ### 状态

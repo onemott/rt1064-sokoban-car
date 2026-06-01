@@ -1,4 +1,4 @@
-﻿#include "semantic_solver_port.h"
+#include "semantic_solver_port.h"
 #include "buzzer.h"
 #include "fault_monitor.h"
 #include "serial_uart.h"
@@ -7495,6 +7495,7 @@ void SemanticSolver::solve() {
     PRINT_MSG("Level completed. Return dock target reached. Triggering REMAP and yielding to UART thread...\n");
     ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_YELLOW, "鍏冲崱瀹屾垚 鍑嗗閲嶆壂");
     
+#if !ENABLE_KEEP_HEADING_ON_SECOND_DEPARTURE
     if (g_start_zone_recorded_heading_valid) {
         float recorded_heading = normalize_heading_deg_local(g_start_zone_recorded_heading_deg);
         float heading_err = normalize_heading_deg_local(recorded_heading - current_angle);
@@ -7513,6 +7514,14 @@ void SemanticSolver::solve() {
                    (int)current_angle);
         rt_thread_mdelay(1000);
     }
+#else
+    // 2026-06-01 二次发车: 继承第一关完成后的 current_angle, 不主动 turn 回第一次发车录制航向。
+    // g_start_zone_recorded_heading 是第一次发车前录的开机航向, 与"返航完成角度"通常不同,
+    // 强制 turn 会让发车前原地多转 360° 内任意角, 既费时又容易把车转出发车区。
+    SDBG_LOG("[P3-RETURN] second departure: KEEP current_angle=%d (no turn to recorded heading)\n",
+               (int)current_angle);
+    rt_thread_mdelay(200);
+#endif
     imu_heading_default_set_deg(current_angle);
     SDBG_LOG("[P3-DIAG-08] head aligned\n");
     
@@ -7800,8 +7809,8 @@ extern "C" void semantic_solve_openmv_path(const char* map_16x12) {
     }
     strncpy(openmv_map_cache, map_16x12, sizeof(openmv_map_cache) - 1);
     openmv_map_cache[sizeof(openmv_map_cache) - 1] = '\0';
-    // 绾跨▼鏍?64KB锛氬師 32KB锛屽洜 solve_subtask_by_pos->bfs_path 澶氬眰璋冪敤鍙犲姞 SimpleVector
-    // 灞€閮ㄥ璞★紝澶у湴鍥?12x16)涓嬫湁鏍堟孩鍑洪闄╋紝鎵╁ぇ鍒?64KB銆?
+    // 
+    // 
     rt_thread_t tid = rt_thread_create("omvpath", openmv_path_thread_entry, RT_NULL, 64 * 1024, 18, 20);
     if (tid != RT_NULL) {
         rt_thread_startup(tid);

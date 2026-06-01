@@ -68,6 +68,13 @@
 //       切换前请同步更新 serial_uart.c::leave_start_zone_thread_entry 的方向逻辑。
 #define RETURN_TO_ORIGINAL_ZONE 0
 
+// 二次发车保持航向 (2026-06-01):
+//   1 = 继承第一关完成后的 current_angle，不主动 turn 回第一次发车录制的
+//       g_start_zone_recorded_heading (避免"返航完成角度"和"开机录制角度"冲突
+//       导致发车前原地转任意角)。
+//   0 = 旧行为:若与录制航向差 >2° 则 turn_to_physical_angle(recorded_heading)。
+#define ENABLE_KEEP_HEADING_ON_SECOND_DEPARTURE 1
+
 // DIR_SCORE 逐节点详细日志: 1=输出每节点方向评分, 0=安静模式
 // 仅当 debug_stats 开启时生效; 日常调试建议置 0 以减少日志噪音
 #define SDBG_DIR_SCORE_VERBOSE         0
@@ -77,16 +84,11 @@
 // 1 = 极简输出（仅保留错误/警告/关键结果，sdbg_step/sdbg_auto 逐帧地图原封保留）
 #define SDBG_MINIMAL_OUTPUT 1
 
-// 发车区返航锚点网格坐标 (row, col)，0-base1d
-// 用户给出的中心目标为 1-based：右发车区(6.5,15.5)，左发车区(6.5,0.5)
-// 这里保留对应整数锚点，最终中心点由下方 G0 浮点偏移叠加得到
-// 验证：anchor(0-based) + offset(0-based) 必须等于用户给的 1-based 中心减 1。
-//   RIGHT: 5 + 0.5 = 5.5 (0-based)  = 1-based 6.5 ✓
-//   LEFT : 5 + 0.5 = 5.5 (0-based row) ✓；0 + (-0.5) = -0.5 (0-based col) = 1-based 0.5 ✓
+
 #define RETURN_TARGET_RIGHT_ROW  5
 #define RETURN_TARGET_RIGHT_COL  14
 #define RETURN_TARGET_LEFT_ROW   5
-#define RETURN_TARGET_LEFT_COL   0
+#define RETURN_TARGET_LEFT_COL   1
 
 // 返回发车区浮点视觉终点偏移（相对所选整数锚点，单位：G0 网格）
 // 规划层仍使用上面的整数锚点；执行层最终目标 = anchor + offset。
