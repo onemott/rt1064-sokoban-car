@@ -22,6 +22,46 @@ static float s_encoder_vy_body_cmps = 0.0f;  // 编码器反解的车体横向�
 static float s_wheel_disp_x_cm = 0.0f;  // 轮速累加位移（全局 X，cm），update 时与编码器对比
 static float s_wheel_disp_y_cm = 0.0f;  // 轮速累加位移（全局 Y，cm）
 
+// ============================================================
+// 从动轮信任度覆写（仅在 simple_kf_init 之后调用一次）
+// ============================================================
+// 物理含义：
+//   KF 稳态增益 K = P / (P + R)，对 R 单调反比。
+//   改 R 等价于"调整 KF 对从动轮量测的信任度"：
+//     R ↑ → K ↓ → KF 少采纳从动轮，多用主动轮推算
+//     R ↓ → K ↑ → KF 多采纳从动轮，少用主动轮推算
+//
+// 公式推导：
+//   设 pct ∈ (0, ∞) 为"相对现状的信任度百分比"，现状 pct=100。
+//   我们要让"新的 R"反映出"新的信任度"：
+//     - pct=100 时 R 不变（保持 simple_kf_init 里的 0.25）
+//     - pct=50  时信任度减半 → R 加倍（0.5）→ K 减小
+//     - pct=200 时信任度翻倍 → R 减半（0.125）→ K 增大
+//     - pct→0   时完全不信任 → R→∞ → K→0
+//   形式化：R_eff = R_baseline × (100 / pct)
+//
+// 关闭时（OVERRIDE=0）：
+//   整段函数体被预处理器消解，编译器看不到任何有效代码。
+//   调用点仍存在但被内联成 no-op，对运行时零影响。
+// ============================================================
+static inline void apply_follower_trust_override(SimpleKF_t *kf)
+{
+#if FOLLOWER_TRUST_OVERRIDE
+    if (!kf) return;
+    // R_baseline = 0.25, 与 simple_kf_init 中的 R_follower_diag 默认值一致
+    // 若 simple_kf_init 中的 0.25 被改，这里也要同步改
+    const float r_baseline = 0.25f;
+    // pct=0 时 (100/pct) 除零，用 1e9 模拟 R→∞ → K→0
+    const float scale = (FOLLOWER_TRUST_PCT > 0)
+                        ? (100.0f / (float)FOLLOWER_TRUST_PCT)
+                        : 1.0e9f;
+    kf->R_follower_diag[0] = r_baseline * scale;
+    kf->R_follower_diag[1] = r_baseline * scale;
+#else
+    (void)kf;  // 关闭 override → no-op, 编译期不生成任何代码
+#endif
+}
+
 
 
 void target_board_offset_init(float offset_deg)
@@ -3711,6 +3751,9 @@ void set_current_position_from_grid(int row, int col) {
     {
         rt_base_t level = rt_hw_interrupt_disable();
         simple_kf_init(&g_simple_kf, current_position.x, current_position.y);
+        // 从动轮信任度覆写：仅在 OVERRIDE=1 时生效, 关闭时编译为 no-op
+        // 详见 motion_model.h 顶部说明和 apply_follower_trust_override 定义
+        apply_follower_trust_override(&g_simple_kf);
         s_follower5_last = encoder_data5_position;
         s_follower6_last = encoder_data6_position;
         rt_hw_interrupt_enable(level);
@@ -3746,6 +3789,9 @@ void set_current_position_from_abs_grid(float row_1based, float col_1based) {
     {
         rt_base_t level = rt_hw_interrupt_disable();
         simple_kf_init(&g_simple_kf, current_position.x, current_position.y);
+        // 从动轮信任度覆写：仅在 OVERRIDE=1 时生效, 关闭时编译为 no-op
+        // 详见 motion_model.h 顶部说明和 apply_follower_trust_override 定义
+        apply_follower_trust_override(&g_simple_kf);
         s_follower5_last = encoder_data5_position;
         s_follower6_last = encoder_data6_position;
         rt_hw_interrupt_enable(level);
