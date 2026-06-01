@@ -3977,6 +3977,13 @@ void reset_odometry_for_second_departure(void)
     rt_kprintf("[ODO-RESET] second departure: encoders=0, KF/observer reset, "
                "pos=(%.1f,%.1f) angle=%d (KEPT)\n",
                current_position.x, current_position.y, (int)current_angle);
+
+    // 2026-06-01: 二次发车后, current_angle 继承值可能含 IMU 累积漂移
+    // (整个关卡一推过箱子 + 转弯 + 长推的累加). 开启"继承航向"保护段
+    // 让首 N 段 (宏 INHERITED_ANGLE_PROTECTION_SEGMENTS) 强制用
+    // FOLLOWER_TRUST_PCT_INHERITED_ANGLE (默认 150, 折中信任度),
+    // 之后按桶号 (normal/long/short) 自动恢复. 宏=0 时本行为整体关闭.
+    motion_arm_inherited_angle_protection();
 }
 
 void move_debug(int argc, char** argv) {

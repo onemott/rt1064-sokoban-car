@@ -30,6 +30,13 @@ extern "C" {
     #define MOTION_BUCKET_LONG   (1)
     #define MOTION_BUCKET_SHORT  (2)
     #endif
+    // 信任度调度 (运行期 API)
+    extern void  motion_set_follower_trust_pct(int pct);
+    extern int   motion_get_follower_trust_pct(void);
+    extern const char* motion_trust_pct_name(int pct);
+    extern int   motion_trust_pct_for_segment(int bucket, int is_inherited_angle_segment);
+    extern int   motion_get_inherited_angle_segments_remaining(void);
+    extern void  motion_consume_inherited_angle_protection(void);
     extern void calibrate_position_with_openart(int target_row, int target_col);
     extern void imu_heading_default_set_deg(float heading_deg);
     
@@ -4957,6 +4964,21 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                 }
                 g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
+                // 信任度调度: 按桶号 + 是否在二次发车保护段 → 写入 KF
+                {
+                    int inherited_left = motion_get_inherited_angle_segments_remaining();
+                    int trust_pct = motion_trust_pct_for_segment(g_motion_profile_bucket, inherited_left > 0);
+                    motion_set_follower_trust_pct(trust_pct);
+                    if (inherited_left > 0) {
+                        SDBG_LOG("[MOVE-PREP] bucket=%d inherited_left=%d trust=%d (%s)\n",
+                                 g_motion_profile_bucket, inherited_left, trust_pct,
+                                 motion_trust_pct_name(trust_pct));
+                    } else {
+                        SDBG_LOG("[MOVE-PREP] bucket=%d trust=%d (%s)\n",
+                                 g_motion_profile_bucket, trust_pct,
+                                 motion_trust_pct_name(trust_pct));
+                    }
+                }
                 
                 MoveResult move_result;
                 if (is_move_target_visual_ab_enabled()) {
@@ -4984,11 +5006,13 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                                                               vis_target_col,
                                                               action.type == ActionType::PUSH ? 1u : 0u,
                                                               &move_result)) {
+                        motion_consume_inherited_angle_protection();
                         return false;
                     }
                 } else {
                     move_result = move_by_string(move_str);
                 }
+                motion_consume_inherited_angle_protection();
                 if (!semantic_move_result_allows_progress(move_result)) {
                     solver_log("Move failed before action: %s target=(%d,%d)",
                                move_result_name(move_result), target_pos.x + 1, target_pos.y + 1);
@@ -5409,6 +5433,21 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                 g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
             }
             g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
+            // 信任度调度: 按桶号 + 是否在二次发车保护段 → 写入 KF
+            {
+                int inherited_left = motion_get_inherited_angle_segments_remaining();
+                int trust_pct = motion_trust_pct_for_segment(g_motion_profile_bucket, inherited_left > 0);
+                motion_set_follower_trust_pct(trust_pct);
+                if (inherited_left > 0) {
+                    SDBG_LOG("[MOVE-PREP] bucket=%d inherited_left=%d trust=%d (%s)\n",
+                             g_motion_profile_bucket, inherited_left, trust_pct,
+                             motion_trust_pct_name(trust_pct));
+                } else {
+                    SDBG_LOG("[MOVE-PREP] bucket=%d trust=%d (%s)\n",
+                             g_motion_profile_bucket, trust_pct,
+                             motion_trust_pct_name(trust_pct));
+                }
+            }
             
             // Call Physical Move
             if (!dry_run) {
@@ -5441,6 +5480,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
                     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                     g_is_long_push = 0;
+                    move_consume_inherited_angle_protection();
                     move_clear_segment_preview();
                     return false;
                 }
@@ -5480,6 +5520,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                                                               &move_result)) {
                         g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                         g_is_long_push = 0;
+                        motion_consume_inherited_angle_protection();
                         move_clear_segment_preview();
                         return false;
                     }
@@ -5495,6 +5536,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
                     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                     g_is_long_push = 0;
+                    motion_consume_inherited_angle_protection();
                     move_clear_segment_preview();
                     return false;
                 }
@@ -5503,6 +5545,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
 
             g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
             g_is_long_push = 0;
+            motion_consume_inherited_angle_protection();
             move_clear_segment_preview();
         }
         
