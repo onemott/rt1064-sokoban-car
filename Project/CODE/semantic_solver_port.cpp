@@ -4148,6 +4148,7 @@ int SemanticSolver::score_plan_actions(const SimpleVector<Action>& path) const {
     int initial_walk = 0;
     bool before_first_push = true;
     int last_push_dir = -1;
+    int push_segment_count = 0;  // 独立 PUSH 段计数（中间穿插 MOVE 即为新段）
 
     for (int i = 0; i < path.size; ++i) {
         const Action& a = path.data[i];
@@ -4157,6 +4158,10 @@ int SemanticSolver::score_plan_actions(const SimpleVector<Action>& path) const {
             continue;
         }
         if (a.type == ActionType::PUSH) {
+            // 进入新 PUSH 段：如果上一动作是 PUSH（同方向连续推）则不计数
+            bool new_segment = (i == 0) || (path.data[i - 1].type != ActionType::PUSH);
+            if (new_segment) ++push_segment_count;
+
             before_first_push = false;
             cost += PLAN_COST_PUSH_STEP;
 
@@ -4183,6 +4188,15 @@ int SemanticSolver::score_plan_actions(const SimpleVector<Action>& path) const {
     if (PLAN_COST_INITIAL_WALK_FACTOR > 0) {
         cost += initial_walk * PLAN_COST_INITIAL_WALK_FACTOR;
     }
+
+    // 复合推惩罚：≥2 个 PUSH 段（即"中间穿插 MOVE"的 L 型/Z 型复合推），
+    // 每多一段 +PLAN_COST_COMPOUND_PUSH_PENALTY。1-step lookahead 容易
+    // 误选"先做复合推让 player 停在目标附近"的策略，本惩罚让 cost_now
+    // 本身更贴合"推一次到位的简单推优于绕路复合推"的人工直觉。
+    if (PLAN_COST_COMPOUND_PUSH_PENALTY > 0 && push_segment_count > 1) {
+        cost += (push_segment_count - 1) * PLAN_COST_COMPOUND_PUSH_PENALTY;
+    }
+
     return cost;
 }
 
@@ -9076,10 +9090,12 @@ bool SemanticSolver::classic_solve_greedy() {
 
             int cost_now = score_subtask_result(res);
 
-            // Phase 0 瑙傚療绠卞亸缃細浼樺厛鎺ㄩ鐐硅瀵熷埌鐨勭瀛愶紝
-            // 浣胯瀵熺珯浣嶇洿鎺ヨ浆鍖栦负鎺ㄧ绔欎綅锛岄伩鍏?涓嬫柟瑙傚療鈫掔粫鍒颁笂鏂规帹"銆?
-            if (bi == phase0_observed_box_idx && phase0_observed_box_idx >= 0) {
-                cost_now -= 3;
+            // Phase 0 观察偏置（greedy 路径；当前 build 因 CLASSIC_USE_FULL_LOOKAHEAD
+            // 已定义，本块为 dead code，但保持与 LA 路径一致：cost_now 即 total）。
+            if (CLASSIC_PHASE0_TOTAL_BIAS > 0 &&
+                bi == phase0_observed_box_idx &&
+                phase0_observed_box_idx >= 0) {
+                cost_now -= CLASSIC_PHASE0_TOTAL_BIAS;
                 if (cost_now < 0) cost_now = 0;
             }
 
@@ -9157,11 +9173,9 @@ bool SemanticSolver::classic_solve_greedy() {
                         }
                     }
                 }
-                // Phase 0 瑙傚療绠卞亸缃細涓庤椽蹇冭矾寰勪竴鑷?
-                if (bi == phase0_observed_box_idx && phase0_observed_box_idx >= 0) {
-                    cost_now -= 3;
-                    if (cost_now < 0) cost_now = 0;
-                }
+                // Phase 0 观察偏置：从本 build 起移至 total 级别
+                // (见下方 CLASSIC_PHASE0_TOTAL_BIAS)，此处不再对 cost_now 减 3
+                // 避免与 total-bias 重复叠加。
                 // --- Patch B: 璁板綍 cost_now 鏈€灏忕殑鍊欓€?鏃?total 闄愬埗) ---
                 //  涓嶇 total 鏄惁 INF,鍙瘮杈?cost_now 鏈韩銆傜瓑寰幆缁撴潫
                 //  濡傛灉 best_b 浠嶄负 -1(鍏?infeasible),灏?fallback 鍒拌繖銆?
@@ -9270,6 +9284,17 @@ bool SemanticSolver::classic_solve_greedy() {
                         boxes[bi].active = saved_active;
                         player = saved_player;
                     }
+                }
+
+                // Phase 0 观察偏置（total 级）：原 cost_now-=3 在 cost_now=0 时
+                // 被 cap 失效（map_7 "明明首点先到左上但被绕开"）。本偏置直接
+                // 作用在 total 上，覆盖 cost_now=0 边界，强制让观察 box 优先推。
+                // 仅当 total 可行 (< INF) 时生效，不让不可行候选复活。
+                if (CLASSIC_PHASE0_TOTAL_BIAS > 0 &&
+                    bi == phase0_observed_box_idx &&
+                    phase0_observed_box_idx >= 0 &&
+                    total < CLASSIC_INF_COST) {
+                    total -= CLASSIC_PHASE0_TOTAL_BIAS;
                 }
 
                 if (debug_stats) {

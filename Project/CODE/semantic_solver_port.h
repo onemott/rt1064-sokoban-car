@@ -120,6 +120,14 @@
 #define PLAN_COST_PUSH_DIR_CHANGE       2
 #define PLAN_COST_INITIAL_WALK_FACTOR   1
 
+// 复合推额外惩罚：单次 subtask 内出现 ≥2 个独立 PUSH 段（即"中间穿插 MOVE"
+//   的 L 型/Z 型复合推，例如把箱子先 D 再 L 推进角点），每多一段 + 此值。
+//   1-step lookahead 仅看 cost_now + remaining，可能误选"先做复合推让 player
+//   停在目标附近"的策略；本惩罚让 cost_now 本身更贴合"推一次到位的简单推
+//   优于绕路复合推"的人工直觉。
+//   0 = 关闭    3-5 = 推荐范围    5 = 当前默认（map_2 验证可反转下→上→下的偏好）
+#define PLAN_COST_COMPOUND_PUSH_PENALTY 5
+
 // Classic 炸弹收益前瞻：只做一阶评估，限制候选数量，避免 RT1064 上爆算力。
 #define CLASSIC_BOMB_GAIN_CAND_POOL_LIMIT 40
 #define CLASSIC_BOMB_GAIN_EVAL_LIMIT      16
@@ -144,6 +152,13 @@
 //   lookahead 仅在无候选时兜底）。复杂地图 N≥3 时 lookahead 更优，
 //   代价 O(N²×A*) 每轮迭代。
 #define CLASSIC_USE_FULL_LOOKAHEAD
+
+// Phase 0 观察偏置（作用在 LA total 上）：首点观察到的 box 强制优先推。
+//   原实现仅 `cost_now -= 3`，当 cost_now=0 时偏置被 cap 失效（map_7
+//   "明明首点先到左上但被绕开"）。本宏直接减到 total，覆盖 cost_now=0
+//   的边界。值需 ≥ 典型候选间 total 差距（map_2/7 经验值 5-6）。
+//   0 = 关闭    15 = 当前推荐（足以覆盖大多数地图的 1-step 视差）
+#define CLASSIC_PHASE0_TOTAL_BIAS 15
 
 // ── 3. 性能优化 ───────────────────────────────────────────────────────
 // BFS 距离表缓存：按 target_pos 缓存纯墙 BFS 表（不回避箱子，使缓存与
