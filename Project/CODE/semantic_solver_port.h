@@ -465,6 +465,9 @@ public:
 
     bool dry_run;    // dry-run mode: skip all hardware interaction, keep planning logic
     bool debug_stats; // sdbg 专用：打印 subtask iters/max_open 统计到串口；默认 false 不加负担
+    int last_subtask_deadlock_prunes; // 最近一次 subtask 中被死锁剪枝的扩展数
+    point last_subtask_deadlock_box;
+    point last_subtask_deadlock_target;
 
     SemanticSolver(const char* map_str);
     ~SemanticSolver();
@@ -617,6 +620,7 @@ private:
     // Helpers
     bool is_occupied(point p) const;
     bool is_dead_end(point p);
+    bool is_box_deadlocked_for_target(point box_pos, point target_pos) const;
     SimpleVector<point> bfs_path_ignore_boxes(point start, point end);
     SimpleVector<point> get_walls_in_path(const SimpleVector<point>& path);
     int get_path_cost(point start, point end);
@@ -721,6 +725,13 @@ private:
     bool classic_try_bomb_unblock_assignment(const int* box_indices, int nb,
                                              const int* target_indices, int nt,
                                              const char* reason);
+
+    // Buffer unblock: 当 1-step lookahead 报全 infeasible、且无 bomb
+    // 可用时,扫"全 INF 行"找 stuck box,把挡路的箱子推到中转格让路。
+    // 推到非目标、非死胡同的相邻格,execute 后让主循环重建 cost 矩阵。
+    // 用于解 caged box 链式锁死(map_6 等)。
+    bool classic_try_buffer_unblock(const int* box_indices, int nb,
+                                    const int* target_indices, int nt);
 
     // Hungarian algorithm (min-cost assignment, O(n^3))
     void classic_hungarian(const int* cost, int n, int* assignment);
