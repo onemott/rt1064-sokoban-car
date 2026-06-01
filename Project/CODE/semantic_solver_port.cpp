@@ -5480,7 +5480,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
                     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                     g_is_long_push = 0;
-                    move_consume_inherited_angle_protection();
+                    motion_consume_inherited_angle_protection();
                     move_clear_segment_preview();
                     return false;
                 }
