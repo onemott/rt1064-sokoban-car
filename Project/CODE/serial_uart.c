@@ -2285,7 +2285,8 @@ static void leave_start_zone_thread_entry(void* parameter) {
    rt_kprintf("[START-ZONE] Recorded physical heading before departure: %d deg\r\n",
               (int)g_start_zone_recorded_heading_deg);
    
-   // 第一次发车用 45cm，第二次发车用 25cm（更短距离快速移出）
+   // 第一次发车用 45cm，第二次发车用 30cm（更短距离快速移出）
+   // 常量定义见 serial_uart.h::START_ZONE_DISTANCE_CM_FIRST / _SECOND
    float distance_cm = (g_auto_run_count == 0) ? START_ZONE_DISTANCE_CM_FIRST : START_ZONE_DISTANCE_CM_SECOND;
    float distance_abs = fabsf(distance_cm);
 

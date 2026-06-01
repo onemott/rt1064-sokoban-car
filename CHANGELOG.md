@@ -1,5 +1,32 @@
 # Changelog
 
+## fix/return-zone-anchor — 2026-06-01
+
+### 状态
+修复返航锚点 anchor 与用户给定的 1-based 发车区中心不对齐,导致 LEFT 发车区返航 dock 目标在 X 方向偏右 1 格(20cm),进而影响"从左边发车区出发时第二次自动发车"的车位(小车实际不在真发车区,发车方向与位置失配)。
+
+### 改动
+1. **`RETURN_TARGET_RIGHT_ROW` 6 → 5**:RIGHT 锚点 row 偏 +1,导致 dock 1-based Y 偏 1 格(20cm,仅 row 方向偏差,不直接影响第二次发车的横移所以现场未观察到异常)。
+2. **`RETURN_TARGET_LEFT_COL` 1 → 0**:LEFT 锚点 col 偏 +1,导致 dock 1-based X 偏 1 格(20cm),小车返航后位置在场地中偏右 1 格,第二次发车向右移出 30cm 后离真发车区 50cm,撞发车区外侧墙或在场地中迷路。
+3. **注释更新**:
+   - `serial_uart.c:2288` 注释"第二次发车用 25cm"改为 30cm(对齐 `serial_uart.h::START_ZONE_DISTANCE_CM_SECOND` 实际值)
+   - `semantic_solver_port.h:63-66` `RETURN_TO_ORIGINAL_ZONE` 注释调换顺序(0=当前默认,在前),并补充"切到 1 时 `g_last_return_zone_is_right` 不会被更新"的警告
+   - `semantic_solver_port.h:80-83` 锚点区添加"anchor + offset == 用户给的 1-based 中心减 1"的验证注释
+
+### 表现
+- 从 **RIGHT 发车区出发**:第二次发车行为基本不变(原 dock Y 偏差 20cm 不影响 X 横移,仅理论对齐)
+- 从 **LEFT 发车区出发**:第二次发车时小车实际 X 坐标从 30cm(原 dock)变为 10cm(新 dock,真发车区中心),`move_left=0` 向右移出 30cm 后 X = 40cm,落在场地内侧正常推箱区
+- `select_nearest_return_target` 中 LEFT 候选的虚拟 X 从 40cm 变为 20cm,跟 RIGHT 一致(均用 1-based 整数 × GRID_X_UNIT,距真发车区中心均差 10cm/0.5 格),"选最近发车区"决策的左右行为对称
+
+### 验证建议
+- **回归**:map_2/3/4 三个 baseline 跑通(原已通过)
+- **新 case**:SWITCH3=LOW,从 LEFT 发车区出发跑一次关卡一 → 自动返航 → 关卡二,看 `[P3-RETURN] target selected zone=...` 日志的 zone 是否为 LEFT,dock 目标是否落到 (1-based 0.5, 6.5) 附近
+- 视觉:屏幕上"二次发车(左区):向右平移"那行打印出现,且小车实际向右移出而非撞发车区墙
+
+### 相关 commit
+- 详见 `git log fix/return-zone-anchor`(本次为该分支 tip,subject:
+  `fix(anchor): 对齐返航 dock 目标与真发车区中心,修复 LEFT 出发第二次发车位错`)
+
 ## 8a516af — 2026-06-01
 
 ### 状态
