@@ -13,7 +13,7 @@ extern "C" {
 #define POSITION_SOURCE_KF_ENABLED (1)
 
 // ============================================================
-// 从动轮信任度覆盖开关（编译期切换，运行期不生效）
+// 从动轮信任度档位（调度层, 编译期可调, 运行期可改）
 // ============================================================
 // 背景：
 //   当前的 simple_kf 是 2 状态（x, y）线性 KF：
@@ -26,31 +26,38 @@ extern "C" {
 //     R ↓ → K ↑ → KF 越信从动轮实测
 //   所以"调 R"等价于"调从动轮信任度"。
 //
+// 4 档分别对应调度层的 4 种段间场景：
+//   NORMAL         默认段间（折中）
+//   LONG           长距离 / 长推箱（信任从动轮 — 起步摩擦稳定, 数据干净）
+//   SHORT          短贴箱侧移（降信 — 起步/摩擦不均, 从动轮抖动大）
+//   INHERITED_ANGLE 二次发车后首 N 段（降信 — current_angle 继承偏差）
+//
 // 用法：
-//   1. 把 FOLLOWER_TRUST_OVERRIDE 设为 1 打开覆盖；
-//   2. 改 FOLLOWER_TRUST_PCT 调信任度（100=现状, 50=半信, 0=不信, 200=超信）；
-//   3. 想立刻回退 → 把 OVERRIDE 设回 0 重新编译，无任何副作用。
+//   1. 改 FOLLOWER_TRUST_PCT_* 宏 → 重新编译即生效（全局调音）。
+//   2. 调 motion_set_follower_trust_pct(pct) → 运行期改（不重置 KF）。
+//   3. 串口 trust_set <pct> → 实时改, 调试用。
 //
-// 当前现状（OVERRIDE=0）：
-//   Q_diag        = (80, 60)   cm²/s，主动轮过程噪声强度
-//   R_follower    = (0.25, 0.25) cm²，从动轮量测噪声方差
-//   稳态 K_x ≈ 0.88，K_y ≈ 0.85 → 从动轮权重约 85-88%
-//
-// 参考表（dt=0.02s 推算, 仅 X 轴）：
-//   pct=0    → R=∞    → K_x≈0    → 纯主动轮里程计（不采纳从动轮）
-//   pct=20   → R=1.25 → K_x≈0.55 → 主轮主导
+// 参考表（dt=0.02s 推算, 仅 X 轴, r_baseline=0.25）：
+//   pct=0    → R=∞    → K_x≈0    → 纯主动轮里程计
 //   pct=50   → R=0.50 → K_x≈0.80 → 主轮:从动 ≈ 20:80
 //   pct=100  → R=0.25 → K_x≈0.88 → 现状
 //   pct=150  → R=0.17 → K_x≈0.91
-//   pct=200  → R=0.125→ K_x≈0.93 → 接近纯从动轮
+//   pct=200  → R=0.125→ K_x≈0.93
+//   pct=300  → R=0.083→ K_x≈0.95 → 接近纯从动轮
 //
 // 影响范围：
 //   - 仅缩放 R_follower_diag，Q_diag 保持原值
-//   - 只在每次 simple_kf_init 之后覆写一次，运行期 P 由 KF 自演化
+//   - KF init/reset 时用 FOLLOWER_TRUST_PCT 初值；运行期 motion_set_*
+//     会原地重写 R_follower_diag, 不动 KF 状态 (P/x/y 不重置)
 //   - 不影响视觉引导 / 位姿观测器 / 主动轮 PID 任何其他路径
 // ============================================================
-#define FOLLOWER_TRUST_OVERRIDE     (1)
-#define FOLLOWER_TRUST_PCT          (300)
+#define FOLLOWER_TRUST_OVERRIDE              (1)     // 编译期总开关
+#define FOLLOWER_TRUST_PCT                   (300)   // KF init/reset 初值 (= 现状, 零回归)
+#define FOLLOWER_TRUST_PCT_NORMAL            (200)   // 桶 0: 默认段间
+#define FOLLOWER_TRUST_PCT_LONG              (300)   // 桶 1: 长距离 / 长推箱
+#define FOLLOWER_TRUST_PCT_SHORT             (150)   // 桶 2: 短贴箱侧移
+#define FOLLOWER_TRUST_PCT_INHERITED_ANGLE   (150)   // 二次发车后首 N 段
+#define INHERITED_ANGLE_PROTECTION_SEGMENTS  (2)     // 二次发车后强制 INHERITED_ANGLE 的段数, 0=关闭
 
 // --- Grid Motion ---
 
@@ -163,7 +170,12 @@ extern "C" {
 #define VIS_GUIDE_DEBUG_DISABLE_MAX_ITERATIONS  (0)
 #define VIS_GUIDE_DEBUG_DISABLE_DENIED          (0)
 #define VIS_GUIDE_DEBUG_DISABLE_STALE_ABORT     (0)
-#define VIS_GUIDE_DEBUG_DISABLE_POSE_DESYNC     (0)
+// 省赛临时 (2026-06-01): 不管 pose_observer 偏多少都不 abort 卡死, 继续推
+// 用户决策: 推错位顶多罚时 30s/箱, 卡死直接 0 分 -> 推比不推强
+// 配套行为: handle_pose_sync_after_motion 短路 return true (semantic_solver_port.cpp:5791),
+//           SOFT_SYNC 静默纠位姿仍生效, 仅 desync abort 路径被绕过
+// 回滚: (1) 改回 (0), 一行 diff
+#define VIS_GUIDE_DEBUG_DISABLE_POSE_DESYNC     (1)
 #endif
 
 #if VIS_GUIDE_DEBUG_PURE_MODE
@@ -439,8 +451,23 @@ extern float AngleSetpoint;
 // Mecanum State
 extern float mecanum_wheel_speed_rpm[4];
 extern float last_body_vx, last_body_vy, last_body_omega;
+// 段间移动速度档 (编译期配置, 运行期不动):
+//   g_profile_normal_move  桶 0: 默认段间 (v_max=1.5, a_acc=14)
+//   g_profile_long_push    桶 1: 长推箱     (v_max=1.5, a_acc=6)
+//   g_profile_short_slide  桶 2: 短贴箱侧   (v_max=0.6, a_acc=3) -- 2026-06-01 新增
 extern const MotionProfileConfig g_profile_normal_move;
 extern const MotionProfileConfig g_profile_long_push;
+extern const MotionProfileConfig g_profile_short_slide;
+
+// 当前生效桶 (运行期, 由 execute_plan_step_by_step 入口按 action 设置)
+//   0 = NORMAL  默认段间
+//   1 = LONG    PUSH dist>1
+//   2 = SHORT   PUSH/MOVE dist<=1, 贴箱侧移
+// g_is_long_push 仍保留为 backward-compat 别名 (只在 motion_model.c 内部使用).
+extern int g_motion_profile_bucket;
+#define MOTION_BUCKET_NORMAL  (0)
+#define MOTION_BUCKET_LONG    (1)
+#define MOTION_BUCKET_SHORT   (2)
 
 // --- Core Motion Functions ---
 void update_position(float speed_fl, float speed_fr, float speed_rl, float speed_rr, float dt);
@@ -540,6 +567,22 @@ uint8_t visual_global_debug_get_status(uint32_t *rx_seq, uint32_t *applied_seq, 
 // --- Simple KF ---
 void simple_kf_update_from_follower(void);
 const SimpleKF_t* simple_kf_get_pose(void);
+
+// --- Adaptive Trust (运行期从动轮信任度调度) ---
+// 改 KF 当前 R_follower_diag, 不动 KF 状态 (P/x/y 不重置).
+// pct<=0 时 R=∞ → 完全不信从动轮 (K=0). pct=300 → 现状.
+void  motion_set_follower_trust_pct(int pct);
+int   motion_get_follower_trust_pct(void);
+// 把 trust pct 翻译成档位名 ("LONG" / "SHORT" / "NORMAL" / "INHERITED" / "CUSTOM(N)").
+// 返回 static buffer, 不要长期持有.
+const char* motion_trust_pct_name(int pct);
+// 二次发车后"继承航向"保护段数: arm/consume 由 reset_odometry_for_second_departure
+// 与 execute_plan_step_by_step 调度层调用.
+void  motion_arm_inherited_angle_protection(void);
+int   motion_get_inherited_angle_segments_remaining(void);
+void  motion_consume_inherited_angle_protection(void);
+// 把"段间桶 + 是否在保护段"翻译成要写入 KF 的 trust pct.
+int   motion_trust_pct_for_segment(int bucket, int is_inherited_angle_segment);
 
 // --- Helper Functions ---
 void speed_set(void);

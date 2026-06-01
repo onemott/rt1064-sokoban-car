@@ -23,7 +23,7 @@ static float s_wheel_disp_x_cm = 0.0f;  // 轮速累加位移（全局 X，cm）
 static float s_wheel_disp_y_cm = 0.0f;  // 轮速累加位移（全局 Y，cm）
 
 // ============================================================
-// 从动轮信任度覆写（仅在 simple_kf_init 之后调用一次）
+// 从动轮信任度覆写 (2026-06-01 升级为运行期可调)
 // ============================================================
 // 物理含义：
 //   KF 稳态增益 K = P / (P + R)，对 R 单调反比。
@@ -33,33 +33,116 @@ static float s_wheel_disp_y_cm = 0.0f;  // 轮速累加位移（全局 Y，cm）
 //
 // 公式推导：
 //   设 pct ∈ (0, ∞) 为"相对现状的信任度百分比"，现状 pct=100。
-//   我们要让"新的 R"反映出"新的信任度"：
-//     - pct=100 时 R 不变（保持 simple_kf_init 里的 0.25）
-//     - pct=50  时信任度减半 → R 加倍（0.5）→ K 减小
-//     - pct=200 时信任度翻倍 → R 减半（0.125）→ K 增大
-//     - pct→0   时完全不信任 → R→∞ → K→0
-//   形式化：R_eff = R_baseline × (100 / pct)
+//   R_eff = R_baseline × (100 / pct)，pct→0 时 R→∞ → K→0
+//
+// 调用入口：
+//   - apply_follower_trust_override()  编译期入口 (simple_kf_init 之后)
+//   - motion_set_follower_trust_pct()  运行期入口 (不改 KF 状态, 仅重写 R)
 //
 // 关闭时（OVERRIDE=0）：
 //   整段函数体被预处理器消解，编译器看不到任何有效代码。
 //   调用点仍存在但被内联成 no-op，对运行时零影响。
 // ============================================================
-static inline void apply_follower_trust_override(SimpleKF_t *kf)
+
+// 运行期 trust (初值 = FOLLOWER_TRUST_PCT, 永远跟 KF init 时同步)
+static int g_runtime_trust_pct = FOLLOWER_TRUST_PCT;
+
+// 把给定的 pct 实际写入 KF 的 R_follower_diag. 纯函数, 不重置 KF 状态.
+static inline void write_trust_pct_to_kf(SimpleKF_t *kf, int pct)
 {
-#if FOLLOWER_TRUST_OVERRIDE
     if (!kf) return;
     // R_baseline = 0.25, 与 simple_kf_init 中的 R_follower_diag 默认值一致
     // 若 simple_kf_init 中的 0.25 被改，这里也要同步改
     const float r_baseline = 0.25f;
     // pct=0 时 (100/pct) 除零，用 1e9 模拟 R→∞ → K→0
-    const float scale = (FOLLOWER_TRUST_PCT > 0)
-                        ? (100.0f / (float)FOLLOWER_TRUST_PCT)
-                        : 1.0e9f;
+    const float scale = (pct > 0) ? (100.0f / (float)pct) : 1.0e9f;
     kf->R_follower_diag[0] = r_baseline * scale;
     kf->R_follower_diag[1] = r_baseline * scale;
+}
+
+// 编译期入口: simple_kf_init 之后调用一次, 把 FOLLOWER_TRUST_PCT 写进 KF.
+// OVERRIDE=0 时整段编译为 no-op, 行为跟现状一致.
+static inline void apply_follower_trust_override(SimpleKF_t *kf)
+{
+#if FOLLOWER_TRUST_OVERRIDE
+    if (!kf) return;
+    g_runtime_trust_pct = FOLLOWER_TRUST_PCT; // 同步运行期
+    write_trust_pct_to_kf(kf, g_runtime_trust_pct);
 #else
-    (void)kf;  // 关闭 override → no-op, 编译期不生成任何代码
+    (void)kf;
 #endif
+}
+
+// --- Adaptive Trust 运行期 API ---
+
+void motion_set_follower_trust_pct(int pct)
+{
+    if (pct < 0) pct = 0;
+    g_runtime_trust_pct = pct;
+    if (g_simple_kf.initialized) {
+        write_trust_pct_to_kf(&g_simple_kf, pct);
+    }
+    rt_kprintf("[TRUST] set pct=%d (%s)\n", pct, motion_trust_pct_name(pct));
+}
+
+int motion_get_follower_trust_pct(void)
+{
+    return g_runtime_trust_pct;
+}
+
+const char* motion_trust_pct_name(int pct)
+{
+    if (pct == FOLLOWER_TRUST_PCT_LONG)              return "LONG";
+    if (pct == FOLLOWER_TRUST_PCT_SHORT)             return "SHORT";
+    if (pct == FOLLOWER_TRUST_PCT_NORMAL)            return "NORMAL";
+    if (pct == FOLLOWER_TRUST_PCT_INHERITED_ANGLE)   return "INHERITED";
+    static char buf[16];
+    rt_snprintf(buf, sizeof(buf), "CUSTOM(%d)", pct);
+    return buf;
+}
+
+// --- Inherited-Angle 保护段计数 (二次发车后) ---
+
+static int g_inherited_angle_segments_remaining = 0;
+
+void motion_arm_inherited_angle_protection(void)
+{
+#if INHERITED_ANGLE_PROTECTION_SEGMENTS > 0
+    g_inherited_angle_segments_remaining = INHERITED_ANGLE_PROTECTION_SEGMENTS;
+    rt_kprintf("[TRUST] inherited-angle protection armed: %d segments\n",
+               g_inherited_angle_segments_remaining);
+#else
+    rt_kprintf("[TRUST] inherited-angle protection DISABLED (macro=0)\n");
+#endif
+}
+
+int motion_get_inherited_angle_segments_remaining(void)
+{
+    return g_inherited_angle_segments_remaining;
+}
+
+void motion_consume_inherited_angle_protection(void)
+{
+    if (g_inherited_angle_segments_remaining > 0) {
+        g_inherited_angle_segments_remaining--;
+        rt_kprintf("[TRUST] inherited-angle consumed, remain=%d\n",
+                   g_inherited_angle_segments_remaining);
+    }
+}
+
+int motion_trust_pct_for_segment(int bucket, int is_inherited_angle_segment)
+{
+#if INHERITED_ANGLE_PROTECTION_SEGMENTS > 0
+    if (is_inherited_angle_segment) {
+        return FOLLOWER_TRUST_PCT_INHERITED_ANGLE;
+    }
+#endif
+    switch (bucket) {
+        case MOTION_BUCKET_LONG:  return FOLLOWER_TRUST_PCT_LONG;
+        case MOTION_BUCKET_SHORT: return FOLLOWER_TRUST_PCT_SHORT;
+        case MOTION_BUCKET_NORMAL:
+        default:                   return FOLLOWER_TRUST_PCT_NORMAL;
+    }
 }
 
 
@@ -3995,6 +4078,23 @@ void pos_goto(int argc, char** argv) {
     }
 }
 MSH_CMD_EXPORT(pos_goto, move to target grid);
+
+void trust_set_cmd(int argc, char** argv) {
+    if (argc < 2) {
+        rt_kprintf("Usage: trust_set <pct>  e.g. trust_set 300\n");
+        rt_kprintf("  presets: LONG=%d SHORT=%d NORMAL=%d INHERITED=%d DEFAULT=%d\n",
+                   FOLLOWER_TRUST_PCT_LONG, FOLLOWER_TRUST_PCT_SHORT,
+                   FOLLOWER_TRUST_PCT_NORMAL, FOLLOWER_TRUST_PCT_INHERITED_ANGLE,
+                   FOLLOWER_TRUST_PCT);
+        rt_kprintf("  current: %d (%s)\n",
+                   motion_get_follower_trust_pct(),
+                   motion_trust_pct_name(motion_get_follower_trust_pct()));
+        return;
+    }
+    int pct = atoi(argv[1]);
+    motion_set_follower_trust_pct(pct);
+}
+MSH_CMD_EXPORT(trust_set, Set follower trust pct at runtime: trust_set <pct>);
 
 void pose_observer_switch(int argc, char** argv)
 {
