@@ -3,16 +3,16 @@
 #include "common.h"
 #include <PID.h>
 
-#define ENCODER_1 (QTIMER2_ENCODER1)
+#define ENCODER_1 (QTIMER2_ENCODER1)//右前轮
 #define ENCODER_1_LSB (QTIMER2_ENCODER1_CH1_C3)
 #define ENCODER_1_DIR (QTIMER2_ENCODER1_CH2_C4)
-#define ENCODER_2 (QTIMER2_ENCODER2)
+#define ENCODER_2 (QTIMER2_ENCODER2)//左前轮
 #define ENCODER_2_LSB (QTIMER2_ENCODER2_CH1_C5)
 #define ENCODER_2_DIR (QTIMER2_ENCODER2_CH2_C25)
-#define ENCODER_3 (QTIMER1_ENCODER1)
+#define ENCODER_3 (QTIMER1_ENCODER1)//右后轮
 #define ENCODER_3_LSB (QTIMER1_ENCODER1_CH1_C0)
 #define ENCODER_3_DIR (QTIMER1_ENCODER1_CH2_C1)
-#define ENCODER_4 (QTIMER1_ENCODER2)
+#define ENCODER_4 (QTIMER1_ENCODER2)//左后轮
 #define ENCODER_4_LSB (QTIMER1_ENCODER2_CH1_C2)
 #define ENCODER_4_DIR (QTIMER1_ENCODER2_CH2_C24)
 //正交用法  右从动轮 朝前 (B18/B19)
@@ -103,7 +103,6 @@ typedef struct {
 extern int8 go_flag;
 void Pid_Init(void);
 void encoder_init(void);
-extern float dt;
 extern int change_set_speed2;
 
 extern int set_speed;

@@ -204,6 +204,10 @@ typedef struct {
 
 static float wrap_angle_deg(float angle_deg)
 {
+    // NaN/INF 守卫：传入非有限值时直接返回原值，避免下面的 while 死循环或污染下游 PID。
+    if (isnan(angle_deg) || isinf(angle_deg)) {
+        return angle_deg;
+    }
     while (angle_deg > 180.0f) angle_deg -= 360.0f;
     while (angle_deg < -180.0f) angle_deg += 360.0f;
     return angle_deg;
@@ -2079,19 +2083,25 @@ float custom_angle_trs(int16 degree) {
 }
 
 // --- Positioning ---
+// 把 4 轮角速度 (rad/s) → 底盘坐标系 vx_fwd / vy_left (m/s) → 全局 x/y 积分。
+// 符号链（与 apply_mecanum_kinematics 对称）：
+//   speed_fl/fr/rl/rr : 4 轮编码器测得角速度，正负号 = 编码器原始读数方向
+//   v_fwd / v_left    : 底盘坐标系速度，fwd=+x 朝前，left=+y 朝左
+//   硬件接线补偿统一为 -1（实验测得 fwd/left 都与运动学预期反向）；
+//   FORWARD_CORRECTION / LATERAL_CORRECTION 是物理参数（轮径、齿比）补偿系数。
 void update_position(float speed_fl, float speed_fr, float speed_rl, float speed_rr, float dt) {
     // 1. Inverse Kinematics for Mecanum (Robot Frame Velocities)
     // Robot Frame: Forward (vx), Left (vy)
-    float v_fwd = (speed_fl + speed_fr + speed_rl + speed_rr) / 4.0f;
-    float v_left = (-speed_fl + speed_fr + speed_rl - speed_rr) / 4.0f;
+    float v_fwd = (speed_fl + speed_fr + speed_rl + speed_rr) / 4.0f;   // 4 轮角速度平均 → 车体纵向速度 (rad/s·r)
+    float v_left = (-speed_fl + speed_fr + speed_rl - speed_rr) / 4.0f; // 麦轮反扭: 左/右侧反向求和 → 车体横向速度 (rad/s·r)
 
     // 硬件接线补偿：编码器反馈的速度方向反转
     // 纵向和横向偏差补偿 (Odometry Path: Multiply)
-    v_fwd = -v_fwd * FORWARD_CORRECTION;
-    v_left = -v_left * LATERAL_CORRECTION;
+    v_fwd = -v_fwd * FORWARD_CORRECTION;   // -1 * 物理参数修正
+    v_left = -v_left * LATERAL_CORRECTION; // -1 * 物理参数修正
 
-    s_encoder_vx_body_cmps = v_fwd * 100.0f;
-    s_encoder_vy_body_cmps = v_left * 100.0f;
+    s_encoder_vx_body_cmps = v_fwd * 100.0f;  // m/s → cm/s，喂给位姿观测器/KF
+    s_encoder_vy_body_cmps = v_left * 100.0f; // m/s → cm/s，喂给位姿观测器/KF
 
     if (POSE_OBSERVER_ENABLED) {
         pose_observer_predict(position_integration_enabled ? (v_fwd * 100.0f) : 0.0f,
@@ -2129,41 +2139,57 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
 
 // --- Mecanum Control ---
 // --- Internal Helper: Calculate & Apply to Motors ---
+// 把底盘指令 (vx_fwd, vy_left, omega) → 4 轮角速度 (rad/s) → 喂给 speed_set()。
+// 符号链（与 update_position 对称）：
+//   vx / vy    : 底盘坐标系目标速度，fwd=+x、left=+y (m/s)
+//   omega      : 车体自转角速度 (rad/s)，逆时针为正
+//   w_fl/...   : 4 轮角速度 (rad/s)，左/右侧轮子方向在麦轮正逆解里天然反向
+//   硬件接线补偿：与 update_position 一致，fwd/left 都 -1；
+//   Control Path 用除法 (Divide) 还原，与 Odometry Path 的乘法 (Multiply) 对称。
 static void apply_mecanum_kinematics(float vx, float vy, float omega)
 {
     // 硬件接线补偿：反转线速度 vx 和 vy 方向
     // 纵向和横向偏差补偿 (Control Path: Divide)
-    vx = -vx / FORWARD_CORRECTION;
-    vy = -vy / LATERAL_CORRECTION;
+    vx = -vx / FORWARD_CORRECTION;   // -1 / 物理参数修正
+    vy = -vy / LATERAL_CORRECTION;   // -1 / 物理参数修正
 
-    float sumL = Lx + Ly;
-    // 1. Inverse Kinematics
-    float w_fl = (vx - vy - sumL * omega) / WHEEL_RADIUS;
-    float w_fr = (vx + vy + sumL * omega) / WHEEL_RADIUS;
-    float w_rl = (vx + vy - sumL * omega) / WHEEL_RADIUS;
-    float w_rr = (vx - vy + sumL * omega) / WHEEL_RADIUS;
+    float sumL = Lx + Ly;            // 车体几何半轴之和 (m)
+    // 1. Inverse Kinematics (麦轮正运动学逆解)
+    float w_fl = (vx - vy - sumL * omega) / WHEEL_RADIUS; // 左前轮 (rad/s)
+    float w_fr = (vx + vy + sumL * omega) / WHEEL_RADIUS; // 右前轮 (rad/s)
+    float w_rl = (vx + vy - sumL * omega) / WHEEL_RADIUS; // 左后轮 (rad/s)
+    float w_rr = (vx - vy + sumL * omega) / WHEEL_RADIUS; // 右后轮 (rad/s)
 
     // 2. Apply to Motors
     // Motor Gear: 14T, Wheel Gear: 70T → Gear Ratio = 70/14 = 5.0
     // Motor Speed = Wheel Speed × 5.0
-    mecanum_wheel_speed_rpm[0] = clamp_rpm(w_fl * GEAR_RATIO);
-    mecanum_wheel_speed_rpm[1] = clamp_rpm(w_fr * GEAR_RATIO);
-    mecanum_wheel_speed_rpm[2] = clamp_rpm(w_rl * GEAR_RATIO);
-    mecanum_wheel_speed_rpm[3] = clamp_rpm(w_rr * GEAR_RATIO);
+    mecanum_wheel_speed_rpm[0] = clamp_rpm(w_fl * GEAR_RATIO); // 左前轮目标 RPM
+    mecanum_wheel_speed_rpm[1] = clamp_rpm(w_fr * GEAR_RATIO); // 右前轮目标 RPM
+    mecanum_wheel_speed_rpm[2] = clamp_rpm(w_rl * GEAR_RATIO); // 左后轮目标 RPM
+    mecanum_wheel_speed_rpm[3] = clamp_rpm(w_rr * GEAR_RATIO); // 右后轮目标 RPM
 
     // 3. Update Hardware
     speed_set();
 }
 
 // --- Acceleration Limiting Helper ---
+// 一阶加速度限幅：每个控制周期最多把 current 朝 target 改 max_acc*dt。
+// 用于底层 update_motion_ramp() 把 joystick_vel + manual_vel 的瞬时阶跃
+// 平滑成物理上能达到的速度曲线。
+// target   : 上层（move_to_position / 摇杆 / manual）给定的目标速度
+// current  : 上一周期 ramp 后的当前速度（即 last_body_v*）
+// max_acc  : 加速度上限 (m/s^2 或 rad/s^2)，由 MAX_ACC_LINEAR/ANGULAR 或
+//            全零刹车时的 2.5x boost 决定
+// dt       : 控制周期 (s)，固定 5ms
+// 返回     : 本周期允许送出的速度（已限制变化率）
 static float apply_ramp(float target, float current, float max_acc, float dt) {
-    float max_change = max_acc * dt;
-    float diff = target - current;
-    
+    float max_change = max_acc * dt;   // 本周期最大允许变化量
+    float diff = target - current;     // 目标与当前的差值（带符号）
+
     if (func_abs(diff) <= max_change) {
-        return target;
+        return target;                  // 差值在限幅内 → 一步到位
     } else {
-        return current + (diff > 0 ? max_change : -max_change);
+        return current + (diff > 0 ? max_change : -max_change); // 否则按最大变化率逼近
     }
 }
 
@@ -2278,11 +2304,17 @@ void update_motion_ramp(void)
 // --- Angle PID ---
 void SysAnglePID_Control(float target_angle, float current_angle, float dt)
 {
-    if (isnan(current_angle) || isinf(current_angle)) return;
-    
+    // NaN/INF 守卫：扩到 target_angle。原版只挡了 current_angle，
+    // 若 solver 或视觉引导段把 NaN/INF 灌进 AngleSetpoint，下面的 while
+    // 不会修 NaN（比较恒为 false），但会污染 angle_pid.Integral 累成 NaN。
+    if (isnan(target_angle) || isinf(target_angle) ||
+        isnan(current_angle) || isinf(current_angle)) {
+        return;
+    }
+
     static PID_Positional_t angle_pid;
     static int initialized = 0;
-    
+
     // Check if params changed (simple check)
     static float last_kp=0;
     if (!initialized || last_kp != SysAnglePID_kp) {
@@ -2291,18 +2323,18 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
         initialized = 1;
         last_kp = SysAnglePID_kp;
     }
-    
+
     // Force update dynamic parameters
     angle_pid.MaxOut = SysAPID_MaxO;
     angle_pid.MaxIntegral = SysAPID_MaxI;
-    
+
     // Error calculation with wrap-around
     float error = target_angle - current_angle;
     while (error > 180) error -= 360;
     while (error < -180) error += 360;
-    
+
     PID_Calculate_Positional(&angle_pid, error, 0);
-    
+
     // Output assignment
     SysAnglePID_out = angle_pid.Out;
 }

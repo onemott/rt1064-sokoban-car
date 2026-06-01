@@ -38,7 +38,6 @@ int32 encoder_data5_position = 0;  // 右从动轮 朝前
 int32 encoder_data6_position = 0;  // 左从动轮 朝侧
 
 int8 go_flag=0;
-float dt;
 int set_speed = -100;
 float imu_gain=0.0;
 int change_set_speed=0;
@@ -103,6 +102,10 @@ static void speed_pid_apply_all_configs(void)
 
 static float pid_tuning_wrap_angle_deg(float angle_deg)
 {
+    // NaN/INF 守卫：与 motion_model.c 的 wrap_angle_deg 保持同样的兜底语义。
+    if (isnan(angle_deg) || isinf(angle_deg)) {
+        return angle_deg;
+    }
     while (angle_deg >= 360.0f) {
         angle_deg -= 360.0f;
     }
@@ -114,6 +117,11 @@ static float pid_tuning_wrap_angle_deg(float angle_deg)
 
 static float pid_tuning_wrap_angle_error(float error_deg)
 {
+    // NaN/INF 守卫：调参模式下 target/feedback 若被外部污染，下面 while 比较恒假，
+    // NaN 会被原样塞进 PID 触发后续积分污染。直接返回原值由调用者处理。
+    if (isnan(error_deg) || isinf(error_deg)) {
+        return error_deg;
+    }
     while (error_deg > 180.0f) {
         error_deg -= 360.0f;
     }
@@ -265,13 +273,32 @@ void encoder_init(void) {
   encoder_dir_init(ENCODER_6, ENCODER_6_LSB, ENCODER_6_DIR);
 }
 extern volatile int temp_angle,temp_speed;
-//regular_to_pulse
+// regular_to_pulse
+// 麦轮运动学输出的 4 轮角速度 (rad/s) 喂给 PID 的 Target（脉冲/5ms）。
+// 符号约定：底盘坐标系 fwd=+x、left=+y；运动学输出的 w_fl/w_fr/w_rl/w_rr 已经
+// 包含"右半侧反向"的硬件接线补偿（见 apply_mecanum_kinematics 的负号）。
+// 但编码器读数侧：EN_2/4（左前/左后）朝前为正，EN_1/3（右前/右后）朝前为负。
+// 这里右半轮 Target 再取一次负号，作用是把 PID 的"目标方向"与编码器的"测量方向"对齐，
+// 即 v_fwd>0 时，VLeft_F.Target>0 且编码器读数<0（两者同号 → error 收敛到 0）。
 void speed_set(void) {
-  VLeft_F.Target  =  regular_to_pulse((mecanum_wheel_speed_rpm[0]));
-  VRight_F.Target = -regular_to_pulse((mecanum_wheel_speed_rpm[1]));
-  VLeft_B.Target  =  regular_to_pulse((mecanum_wheel_speed_rpm[2]));
-  VRight_B.Target = -regular_to_pulse((mecanum_wheel_speed_rpm[3]));
+  VLeft_F.Target  =  regular_to_pulse((mecanum_wheel_speed_rpm[0])); // 左前轮 PID 目标 =  +w_fl  (脉冲/5ms)
+  VRight_F.Target = -regular_to_pulse((mecanum_wheel_speed_rpm[1])); // 右前轮 PID 目标 =  -w_fr  (脉冲/5ms)
+  VLeft_B.Target  =  regular_to_pulse((mecanum_wheel_speed_rpm[2])); // 左后轮 PID 目标 =  +w_rl  (脉冲/5ms)
+  VRight_B.Target = -regular_to_pulse((mecanum_wheel_speed_rpm[3])); // 右后轮 PID 目标 =  -w_rr  (脉冲/5ms)
 }
+
+// --- Wheel PID auto-zero (停车归零) ---
+// 增量式 PID 没有"停车归零"路径：Out 会按 Kp*Δe + Ki*e 累加，停稳后靠
+// 编码器反馈慢慢收敛，但 Ki 的小残量 + 编码器零点漂移会让 Out 卡在一个
+// 非零值；下一段起步时会"先按残留推力动一下"再跟上新 Target。
+// 兜底：target 持续为 0 且反馈 |feedback| <= 死区（脉冲/5ms）累计 N 拍后，
+// 强制把 Out 清零。N 选 30 拍 = 150ms，足以盖过 ramp 收完 (≈100ms) +
+// 编码器衰减 (≈50ms) 的物理过渡。
+// 关闭方式：把 WHEEL_PID_AUTOZERO_ENABLED 置 0 即可，不影响其他逻辑。
+#define WHEEL_PID_AUTOZERO_ENABLED       (1)      // 总开关：1=启用，0=禁用
+#define WHEEL_PID_AUTOZERO_DWELL_TICKS   (30u)    // 5ms × 30 = 150ms 静止判定窗
+#define WHEEL_PID_AUTOZERO_DEADBAND_PULSE (2.0f)   // 2 脉冲/5ms ≈ 0.077 m/s 轮缘速度
+static uint16_t s_wheel_autozero_dwell[4] = {0u, 0u, 0u, 0u}; // 4 轮独立计数，顺序 LF/RF/LB/RB
 
 void PID_thread_entry_1(void *arg) {
     encoder_Left_F_speed  = -encoder_get_count(ENCODER_2);
@@ -321,6 +348,29 @@ void PID_thread_entry_1(void *arg) {
     PID_Calculate_Incremental(&VRight_F, VRight_F.Target, encoder_Right_F_speed);
     PID_Calculate_Incremental(&VLeft_B, VLeft_B.Target, encoder_Left_B_speed);
     PID_Calculate_Incremental(&VRight_B, VRight_B.Target, encoder_Right_B_speed);
+
+#if WHEEL_PID_AUTOZERO_ENABLED
+    // 停车归零：每轮独立计"target=0 且反馈 < 死区"的连续拍数，达到阈值就
+    // 强制 Out=0，避免增量式 PID 残留的 Ki 推力干扰下一段起步。
+    {
+        PID_Incremental_t *const wheels[4] = {&VLeft_F, &VRight_F, &VLeft_B, &VRight_B};
+        const int feedbacks[4] = {encoder_Left_F_speed, encoder_Right_F_speed,
+                                  encoder_Left_B_speed, encoder_Right_B_speed};
+        for (int w = 0; w < 4; w++) {
+            if (wheels[w]->Target == 0.0f &&
+                func_abs(feedbacks[w]) <= WHEEL_PID_AUTOZERO_DEADBAND_PULSE) {
+                if (s_wheel_autozero_dwell[w] < 0xFFFFu) {
+                    s_wheel_autozero_dwell[w]++;
+                }
+                if (s_wheel_autozero_dwell[w] >= WHEEL_PID_AUTOZERO_DWELL_TICKS) {
+                    wheels[w]->Out = 0.0f;
+                }
+            } else {
+                s_wheel_autozero_dwell[w] = 0u;
+            }
+        }
+    }
+#endif
 
     motor_0_pwm((int16)VLeft_F.Out);
     motor_1_pwm((int16)VRight_F.Out);
