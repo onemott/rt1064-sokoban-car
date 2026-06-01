@@ -1,3 +1,39 @@
-/.qoder
-debug.log
+# Python
 __pycache__/
+*.py[cod]
+*$py.class
+
+# AI IDE / 编辑器工作目录
+.claude/
+.trae/
+.qoder/
+.vscode/
+.idea/
+
+# Keil MDK 编译产物
+*.axf
+*.o
+*.d
+*.htm
+*.map
+*.dep
+*.lnp
+*.lst
+*.bin
+*.hex
+*.crf
+
+# Keil 编译输出目录
+Project/MDK/Objects/
+Project/MDK/Listings/
+
+# Keil 个人 IDE 布局(因人而异,不该 commit)
+Project/MDK/RT106X.uvguix.*
+
+# 调试日志
+debug.log
+debug2.log
+debug3.log
+debug4.log
+debug5.log
+debug6.log
