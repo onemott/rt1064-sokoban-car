@@ -1,6 +1,0 @@
-- [x] 视觉后检的参考帧与后续样本帧都来自同一个 committed ABS 快照源
-- [x] post-check 不再使用 `openmv_abs_debug_seq` 与 `openmv_abs_update_seq` 的跨源数值比较来判断新帧
-- [x] `tick_ms` 仅承担 freshness 过滤职责，不再单独决定“是否新帧”
-- [x] debug ABS 快照仍可用于原始行、解析状态和失败计数诊断，但不会改变 post-check 控制分支
-- [x] post-check 超时日志能够区分“控制链无新帧”“样本陈旧”“debug 有输入但未形成可用 committed ABS”
-- [x] 现有稳定窗口、多帧命中、`STALE_ABS`、`DENIED` 等高层视觉后检语义保持不变
