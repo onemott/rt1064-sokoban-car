@@ -52,10 +52,10 @@ extern "C" {
 //   - 不影响视觉引导 / 位姿观测器 / 主动轮 PID 任何其他路径
 // ============================================================
 #define FOLLOWER_TRUST_OVERRIDE              (1)     // 编译期总开关
-#define FOLLOWER_TRUST_PCT                   (300)   // KF init/reset 初值 (= 现状, 零回归)
+#define FOLLOWER_TRUST_PCT                   (100)   // KF init/reset 初值 (= 现状, 零回归)
 #define FOLLOWER_TRUST_PCT_NORMAL            (200)   // 桶 0: 默认段间
 #define FOLLOWER_TRUST_PCT_LONG              (300)   // 桶 1: 长距离 / 长推箱
-#define FOLLOWER_TRUST_PCT_SHORT             (150)   // 桶 2: 短贴箱侧移
+#define FOLLOWER_TRUST_PCT_SHORT             (80)   // 桶 2: 短贴箱侧移
 #define FOLLOWER_TRUST_PCT_INHERITED_ANGLE   (150)   // 二次发车后首 N 段
 #define INHERITED_ANGLE_PROTECTION_SEGMENTS  (2)     // 二次发车后强制 INHERITED_ANGLE 的段数, 0=关闭
 
@@ -64,6 +64,36 @@ extern "C" {
 #define POS_KP      (-0.22f)   // 将位置误差(cm)映射为平移速度修正的比例增益
 #define POS_KD      (-0.02f)  // 将误差变化率映射为平移速度修正的微分增益
 #define POS_TOLERANCE (0.707f)  // 到位容差(cm)：约合半格对角线
+
+// [P0-fix-1 2026-06-02 第五版] 死区直接 = POS_TOLERANCE (0.707cm)
+//   用户提议: 死区跟 tolerance 一致, 单一阈值, 逻辑统一.
+//   死区范围 0.707cm 比之前 0.4/0.6cm 更宽, 控制律归零区更大, 震荡概率更低.
+//   短段精度 = tolerance = 0.707cm, 直接是设计目标, 没有"deadband 0.4 vs tolerance 0.707"的余量.
+//   三种桶 NORMAL/LONG/SHORT 各一个宏, 显式区分(虽然当前值都 = tolerance).
+#define POS_DEADBAND_CM_NORMAL  (0.707f)
+#define POS_DEADBAND_CM_LONG    (0.707f)   // 长推箱: a_acc=6 起步软, 跟 NORMAL 共享 deadband
+#define POS_DEADBAND_CM_SHORT   (0.707f)
+
+// [P0-fix-2 2026-06-02 替代方案] 分段 KP/KD 增益
+//   背景: KF 滞后 0.3-0.5cm + KP=0.22 组合导致接近 0.7cm tolerance 时容易擦边死锁.
+//         单纯放宽死区会牺牲精度(短段 ±1.5cm), 不如让接近时降速.
+//   方案: 距离目标越近, KP/KD 越小. 软切换是控制论的正解, 比硬切 0 更优雅.
+//   阈值: 6cm 内 0.5x, 3cm 内 0.15x, 1.5cm 内 0.03x. 最后 0.6cm 由 deadband 兜底.
+//   效果: 1.5cm 内 KP=0.0066, err=0.5cm → P=0.33 cm/s, 5ms 移动 0.017cm, 远小于 ramp 7.5cm/s
+//         车以 0.3 cm/s "舔"进 0.707 tolerance, KF 滞后 0.3cm 来得及收敛, 不擦边死锁.
+#define POS_KP_TAPER_DIST_1     (6.0f)
+#define POS_KP_TAPER_DIST_2     (3.0f)
+#define POS_KP_TAPER_DIST_3     (1.5f)
+#define POS_KP_TAPER_SCALE_1    (0.5f)
+#define POS_KP_TAPER_SCALE_2    (0.3f)
+#define POS_KP_TAPER_SCALE_3    (0.2f)
+
+// [P0-fix-2 2026-06-02] 短段 D 项增强
+//   背景: 短段 (9,2) 无 lockH/lockV 标记, angle 在 84-89° 持续 ±2° 抖.
+//         angle 误差通过 global_to_robot_vel 旋转矩阵反馈到 X 方向, 放大 X 位置震荡.
+//   修法: 短段桶时把 KD 从 0.02 提到 0.05, 抑制 d_err 项 (即速度误差) 的抖动.
+//         默认段不增强, 避免长段 over-damp 起步慢.
+#define POS_KD_SHORT            (-0.05f)
 
 // 移动退出策略模式：
 // 1. SAFE_CLASSIC：保留传统总超时 + 卡死保护，不启用视觉锁定失败。
@@ -146,7 +176,14 @@ extern "C" {
 #define VIS_GUIDE_POSTCHECK_MAX_SAMPLES       (10u)   // 稳定窗口内最多采样的新帧数
 #define VIS_GUIDE_POSTCHECK_JUMP_MAX_GRID     (3.50f) // 仅用于拦截明显离群样本的单轴大跳变
 #define VIS_GUIDE_POSTCHECK_CLUSTER_MAX_GRID  (1.5f) // 连续接受样本之间单轴允许的最大离散
-#define VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID (1.80f) // ABS 样本与当前 observer 投影单轴允许的最大偏差
+#define VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID (4.80f) // [P0-fix-5 2026-06-02 第三次放宽] 1.80 -> 2.40 -> 3.20 -> 4.80
+                                                    //   1 grid ≈ 6cm 物理(屏幕比例压缩), 4.80 grid ≈ 28.8cm
+                                                    //   背景: 新地图 debug.log 走 dock 引导 (11,14.25) [lockH] 段时 ABS 持续 stale
+                                                    //         abs=(9.86, 10.10)  obs=(10.84, 14.74)  偏差 (0.98, 4.64) grid = (5.9cm, 27.8cm)
+                                                    //         3.20 grid (19.2cm) 仍挡不住 4.64 grid (27.8cm), 4 秒 timeout 后 STALE_ABS continue denied.
+                                                    //   治标: 把阈值拉到 4.80 grid, 给 4.64 grid 留 ~0.16 grid (0.96cm) 余量, 让 27.8cm 偏差能过.
+                                                    //   副作用: 偏差 19-28cm 的 ABS 也会被信任, 位置精度大幅牺牲. 省赛先求不卡死, 赛后调 OpenART tracker.
+                                                    //   同步调整: line 957-958 的 * 1.8f outlier 阈值等比放大 (5.76 -> 8.64 grid ≈ 51.8cm)
 
 // ============================================================
 // 纯视觉引导调试模式

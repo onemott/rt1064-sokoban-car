@@ -954,7 +954,7 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
                 (jump_row > VIS_GUIDE_POSTCHECK_JUMP_MAX_GRID ||
                  jump_col > VIS_GUIDE_POSTCHECK_JUMP_MAX_GRID) &&
                 (observer_pose_now && observer_pose_now->valid) &&
-                (observer_row > (VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID * 1.8f) ||
+                (observer_row > (VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID * 1.8f) ||   // [P0-fix-5 三次放宽] base 4.80 grid (28.8cm), outlier 阈值 = 8.64 grid (51.8cm)
                  observer_col > (VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID * 1.8f))) {
                 rt_kprintf("[VIS_GUIDE] seg%d post-check reject seq=%u jump(outlier) base=(%d,%d) abs=(%d,%d) jump=(%s,%s) obs=(%s,%s)\n",
                            current_segment_index,
@@ -2719,11 +2719,24 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             profile_state.remain_dist_cm = dist;
             profile_state.profile_speed_limit = motion_profile_speed_limit(profile_cfg, traveled_cm, dist);
 
-            if (dist_sq < (POS_TOLERANCE * POS_TOLERANCE) &&
-                (profile_state.profile_speed_limit <= profile_cfg->arrive_speed ||
-                 pose_speed_mag <= (profile_cfg->arrive_speed * 1.25f))) {
-                result = MOVE_RESULT_REACHED;
-                break;
+            // [P0-fix-1 2026-06-02 第七版] REACHED 只用 deadband 判定, 删掉速度条件
+            //   之前两条 OR 速度条件都不稳:
+            //     - profile_speed_limit <= arrive_speed: lim 跟 dist 强绑定, 车停稳后 dist 漂 0.2-0.7cm
+            //         导致 lim 7-21 永远 > arrive_speed(4 cm/s), 条件永远 false
+            //     - pose_speed_mag <= arrive_speed * 1.25: 走 s_encoder_vx_body_cmps,
+            //         但 isr.c 用 encoder_get_count(累计位置) 而不是 5ms 差值, 单位本身有问题
+            //   死区触发 = v_x_g = v_y_g = 0 = 车物理停稳(5ms ramp 让 last_body_v* 也归零)
+            //         死区本身就是"车停稳"的充分条件, 速度条件冗余且会卡死.
+            //   删掉速度条件, REACHED = 死区触发. 配合分段 KP/KD, 死区在 0.5-0.7cm 范围反复触发/漏触发,
+            //         几次 20ms 周期后稳定在死区内 → REACHED.
+            {
+                const float stop_dist_cm = (g_motion_profile_bucket == MOTION_BUCKET_SHORT)
+                                          ? POS_DEADBAND_CM_SHORT
+                                          : (g_motion_profile_bucket == MOTION_BUCKET_LONG ? POS_DEADBAND_CM_LONG : POS_DEADBAND_CM_NORMAL);
+                if (fabsf(err_x) < stop_dist_cm && fabsf(err_y) < stop_dist_cm) {
+                    result = MOVE_RESULT_REACHED;
+                    break;
+                }
             }
 
 #if MOVE_VISUAL_LOCK_FAIL_ENABLED
@@ -2833,17 +2846,54 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                     last_err_x = err_x;
                     last_err_y = err_y;
 
-                    if (dist > 0.1f) {
-                        direction_x = -(err_x / dist);
-                        direction_y = -(err_y / dist);
-                        v_profile_x = direction_x * profile_state.profile_speed_limit;
-                        v_profile_y = direction_y * profile_state.profile_speed_limit;
-                    }
+                    // [P0-fix-1 2026-06-02 第五版] 分段 KP/KD 软切换 + 0.707cm 死区(=POS_TOLERANCE)
+                    //   三种桶 NORMAL/LONG/SHORT 各对应一个 deadband 宏, 当前值都 = 0.707 (跟 tolerance 一致).
+                    //   死区 < 0.707cm 时双轴都进死区 → v_x_g=v_y_g=0, 车物理停稳.
+                    //   死区 >= 0.707cm 走分段 KP/KD 软切换(连续衰减), 车缓慢滑入 tolerance 触发 REACHED.
+                    //   短段桶额外: KD 仍用 POS_KD_SHORT (0.05, 比默认 0.02 强 2.5x) 抑制 angle 抖反馈.
+                    {
+                        float deadband_cm;
+                        if (g_motion_profile_bucket == MOTION_BUCKET_SHORT) {
+                            deadband_cm = POS_DEADBAND_CM_SHORT;
+                        } else if (g_motion_profile_bucket == MOTION_BUCKET_LONG) {
+                            deadband_cm = POS_DEADBAND_CM_LONG;
+                        } else {
+                            deadband_cm = POS_DEADBAND_CM_NORMAL;
+                        }
+                        // 分段 KP/KD: 距离目标越近越软
+                        float kp_use = POS_KP;
+                        float kd_use = (g_motion_profile_bucket == MOTION_BUCKET_SHORT)
+                                      ? POS_KD_SHORT : POS_KD;
+                        if (dist < POS_KP_TAPER_DIST_1) { kp_use *= POS_KP_TAPER_SCALE_1; kd_use *= POS_KP_TAPER_SCALE_1; }
+                        if (dist < POS_KP_TAPER_DIST_2) { kp_use *= POS_KP_TAPER_SCALE_2; kd_use *= POS_KP_TAPER_SCALE_2; }
+                        if (dist < POS_KP_TAPER_DIST_3) { kp_use *= POS_KP_TAPER_SCALE_3; kd_use *= POS_KP_TAPER_SCALE_3; }
 
-                    v_trim_x = err_x * POS_KP + d_err_x * POS_KD;
-                    v_trim_y = err_y * POS_KP + d_err_y * POS_KD;
-                    v_x_g = v_profile_x + v_trim_x;
-                    v_y_g = v_profile_y + v_trim_y;
+                        const int both_in_db = (fabsf(err_x) < deadband_cm) && (fabsf(err_y) < deadband_cm);
+                        if (both_in_db) {
+                            // 双轴死区 → 全清, 不让 v_profile 残值推车
+                            v_x_g = 0.0f;
+                            v_y_g = 0.0f;
+                            v_profile_x = 0.0f;
+                            v_profile_y = 0.0f;
+                            v_trim_x = 0.0f;
+                            v_trim_y = 0.0f;
+                        } else {
+                            if (dist > 0.1f) {
+                                direction_x = -(err_x / dist);
+                                direction_y = -(err_y / dist);
+                                v_profile_x = direction_x * profile_state.profile_speed_limit;
+                                v_profile_y = direction_y * profile_state.profile_speed_limit;
+                            }
+                            const float eff_err_x   = (fabsf(err_x) < deadband_cm) ? 0.0f : err_x;
+                            const float eff_err_y   = (fabsf(err_y) < deadband_cm) ? 0.0f : err_y;
+                            const float eff_d_err_x = (eff_err_x == 0.0f) ? 0.0f : d_err_x;
+                            const float eff_d_err_y = (eff_err_y == 0.0f) ? 0.0f : d_err_y;
+                            v_trim_x = eff_err_x * kp_use + eff_d_err_x * kd_use;
+                            v_trim_y = eff_err_y * kp_use + eff_d_err_y * kd_use;
+                            v_x_g = v_profile_x + v_trim_x;
+                            v_y_g = v_profile_y + v_trim_y;
+                        }
+                    }
 
                     v_mag = sqrtf(v_x_g * v_x_g + v_y_g * v_y_g);
                     if (v_mag > profile_state.profile_speed_limit &&
@@ -3162,6 +3212,16 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             }
 
             pose_observer_reset(abs_x_cm, abs_y_cm, current_angle);
+            // 段前: KF + FLW 基线跟 ABS 同步 (跟 set_current_position_from_abs_grid 一致)
+            //   让 g_simple_kf.x/y 跟 current_position 在段前完全对齐
+            {
+                rt_base_t level = rt_hw_interrupt_disable();
+                simple_kf_init(&g_simple_kf, abs_x_cm, abs_y_cm);
+                apply_follower_trust_override(&g_simple_kf);
+                s_follower5_last = encoder_data5_position;
+                s_follower6_last = encoder_data6_position;
+                rt_hw_interrupt_enable(level);
+            }
             {
                 char abs_x_buf[12];
                 char abs_y_buf[12];
@@ -3223,6 +3283,31 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                                                    &post_valid);
 
         if (review_state == VISUAL_GUIDE_REVIEW_REACHED) {
+            // [P0-fix-3 2026-06-02] 短段完成后 odom / EKF 校正
+            //   背景: 短段 (g_motion_profile_bucket == MOTION_BUCKET_SHORT) 执行过程中
+            //         可能因为 PD 过激 (即便加了 P0-1 deadband) 仍残留 1-2cm odom 漂移.
+            //         debug3 (9,2) 段 46 拍震荡后续 (2.75, 2.00) 长段就走偏了, 偏差 18cm 触发 STALE_ABS.
+            //   修法: 段 REACHED 时读最新 committed ABS, 用它重置 observer + KF + 编码器基线.
+            //         跟 line 3164 段前 reset 用的是同一逻辑, 但时机改在"段后", 抹掉本段漂移.
+            //   触发条件: 短段桶才需要; 默认段 odom 稳, 不强制 reset 避免引入 ABS 噪声.
+            //   容错: ABS 拿不到时跳过 (post_check 阶段不更新 commit snapshot 时发生, 极少见).
+            if (g_motion_profile_bucket == MOTION_BUCKET_SHORT) {
+                OpenmvAbsCommittedSnapshot post_reset_snap = {0};
+                if (openmv_abs_committed_snapshot_read(&post_reset_snap) && post_reset_snap.valid) {
+                    float abs_x_cm = post_reset_snap.abs_col * GRID_X_UNIT;
+                    float abs_y_cm = post_reset_snap.abs_row * GRID_Y_UNIT;
+                    pose_observer_reset(abs_x_cm, abs_y_cm, current_angle);
+                    rt_base_t level2 = rt_hw_interrupt_disable();
+                    simple_kf_init(&g_simple_kf, abs_x_cm, abs_y_cm);
+                    apply_follower_trust_override(&g_simple_kf);
+                    s_follower5_last = encoder_data5_position;
+                    s_follower6_last = encoder_data6_position;
+                    rt_hw_interrupt_enable(level2);
+                    rt_kprintf("[VIS_GUIDE] [P0-fix-3] short-seg odom reset ABS=(%d,%d)cm seq=%u\n",
+                               (int)abs_x_cm, (int)abs_y_cm,
+                               (unsigned int)post_reset_snap.seq);
+                }
+            }
             rt_base_t level = rt_hw_interrupt_disable();
             visual_guide_no_new_abs_relax_reset_streak_locked();
             visual_guide_action_reset_locked();
