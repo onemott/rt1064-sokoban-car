@@ -49,16 +49,17 @@ SpeedPidParams g_speed_pid_params[4] = {
                                               *   这里留 2.5x 余量 = 50。
                                               *   ramp 起步首拍 dTarget/dt 通常远大于
                                               *   物理可达,这个 cap 是关键安全网。 */
-#define SPEED_BRAKE_FF_SCALE    (0.0f)      /* 刹车方向 FF 缩放系数 (0.0~1.0)
+#define SPEED_BRAKE_FF_SCALE    (0.3f)      /* 刹车方向 FF 缩放系数 (0.0~1.0)
                                               *   0.0 = 刹车时彻底关 FF,只让 PID 干
-                                              *   0.3 = 刹车时用 30% FF 帮忙
+                                              *   0.3 = 刹车时用 30% FF 帮忙 (默认)
                                               *   1.0 = 加速/刹车用同 Kff
                                               *
                                               * 【v2 崩溃教训】update_motion_ramp 有
                                               *   2.5x 刹车 boost,ref_target 砸得比
                                               *   加速猛,FF 在刹车方向帮倒忙,Out 在
                                               *   ±MaxOut 之间反复跳 → 死循环震荡。
-                                              *   默认 0 保安全,后期调稳了再考虑放开。 */
+                                              *   默认 0.3 留点 FF 帮忙,如果还抖:
+                                              *   先 0.0,再 0(全关 SPEED_FF_ENABLED)。 */
 
 float g_speed_ff_gain = 2.0f;        /* 前馈增益 PWM/(脉冲/cycle²), 起步 2.0, 保守 */
 float g_speed_cc_gain = 0.10f;       /* 交叉耦合, 起步 0.10, >0.20 易抖 */
