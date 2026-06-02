@@ -1,5 +1,39 @@
 # Changelog
 
+## speed-brake-ff-scale — 2026-06-02 上午
+
+### 状态
+4bd8aac 修好起步崩溃后上板,加速段稳了,但刹车严重震荡。根因:`update_motion_ramp` 有 2.5x 刹车 boost(`acc_lin *= 2.5f` when target=0),ref_target 砸得比加速猛得多,FF 在刹车方向帮倒忙 → Out 在 ±MaxOut 之间反复跳 → 编码器读数跳 → loop 死循环震荡。
+
+### 改动
+1. **新增宏 `SPEED_BRAKE_FF_SCALE (0.0f)`**:刹车方向 (ref_accel < 0) 的 FF 缩放系数
+   - `0.0` = 刹车时彻底关 FF,只让 PID 干(默认,保安全)
+   - `0.3` = 刹车时用 30% FF 帮忙
+   - `1.0` = 加速/刹车用同 Kff(不推荐,会重新触发震荡)
+2. **代码内**:`if (ref_accel >= 0.0f) ff_gain_eff; else ff_gain_eff * SPEED_BRAKE_FF_SCALE;`,加速方向不受影响,刹车方向按比例缩。
+3. **CC 不动**:CC 在刹车时是稳定负反馈(慢轮推,快轮拉),不会引发震荡。
+
+### 为什么不让 PID 单独处理刹车
+- 刹车时 PID 误差响应本身就够,不需要 FF
+- FF 在加速方向的价值是"给所有轮子同步的预推力",刹车时各轮摩擦/制动不一致,FF 不能"一刀切"
+- 把刹车交给 PID,加速给 FF+CC,是更清晰的分工
+
+### 紧急逃生(任选)
+- `SPEED_BRAKE_FF_SCALE = 0.3f` → 刹车保留 30% FF,试试看是否稳
+- `SPEED_BRAKE_FF_SCALE = 1.0f` → 恢复加速/刹车同 Kff(慎用)
+- `SPEED_FF_ENABLED 0` → 完全关 FF
+
+### 验证建议
+- **回归**:map_2/3/4 跑通,起步/稳态/刹车都应稳
+- **刹车观察**:重点看小 sdbg_speed 抓刹车段 100ms 内 4 轮实际速度曲线,应平滑从巡航速度衰减到 0
+- **若仍震荡**:把 `SPEED_BRAKE_FF_SCALE` 改 0.3 重试;还不行就 `SPEED_FF_ENABLED 0` 完全关 FF
+- **若想榨性能**:稳了之后,可以试 Kff=2.5 → 3.0,刹车方向不动
+
+### 相关 commit
+- 本次:`fix(speed): 刹车方向 FF 缩放(默认关),修复 v2 刹车震荡`
+- 前置:`4bd8aac fix(speed): ref_accel 加物理上限 + Kff/Kcc 默认值砍半, 修复 v1 起步崩溃`
+- 前置:`638f4d0 feat(speed): 速度环加目标加速度前馈 + 四轮交叉耦合`
+
 ## speed-ff-cc-fix — 2026-06-02 上午
 
 ### 状态

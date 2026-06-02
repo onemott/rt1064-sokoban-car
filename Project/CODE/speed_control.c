@@ -49,6 +49,16 @@ SpeedPidParams g_speed_pid_params[4] = {
                                               *   这里留 2.5x 余量 = 50。
                                               *   ramp 起步首拍 dTarget/dt 通常远大于
                                               *   物理可达,这个 cap 是关键安全网。 */
+#define SPEED_BRAKE_FF_SCALE    (0.0f)      /* 刹车方向 FF 缩放系数 (0.0~1.0)
+                                              *   0.0 = 刹车时彻底关 FF,只让 PID 干
+                                              *   0.3 = 刹车时用 30% FF 帮忙
+                                              *   1.0 = 加速/刹车用同 Kff
+                                              *
+                                              * 【v2 崩溃教训】update_motion_ramp 有
+                                              *   2.5x 刹车 boost,ref_target 砸得比
+                                              *   加速猛,FF 在刹车方向帮倒忙,Out 在
+                                              *   ±MaxOut 之间反复跳 → 死循环震荡。
+                                              *   默认 0 保安全,后期调稳了再考虑放开。 */
 
 float g_speed_ff_gain = 2.0f;        /* 前馈增益 PWM/(脉冲/cycle²), 起步 2.0, 保守 */
 float g_speed_cc_gain = 0.10f;       /* 交叉耦合, 起步 0.10, >0.20 易抖 */
@@ -408,9 +418,14 @@ void PID_thread_entry_1(void *arg) {
             const float effective_target = ref_target[w] + err_offset;
             /* 调 PID（pid->Target 会被内部覆写成 effective_target，稍后恢复） */
             PID_Calculate_Incremental(wheels[w], effective_target, (float)feedbacks[w]);
-            /* 前馈叠加（开环通路，不参与反馈稳定） */
+            /* 前馈叠加（开环通路，不参与反馈稳定）
+             * 【v2 崩溃修复】刹车方向 (ref_accel < 0) 用 BRAKE_FF_SCALE 缩放,
+             * 默认 0 = 刹车方向彻底关 FF,避免 Out 在 ±MaxOut 之间反复跳。
+             * 加速方向正常用 ff_gain_eff。 */
             if (ff_gain_eff != 0.0f) {
-                wheels[w]->Out += ff_gain_eff * ref_accel;
+                const float ff_gain_signed = (ref_accel >= 0.0f) ? ff_gain_eff
+                                                                 : ff_gain_eff * SPEED_BRAKE_FF_SCALE;
+                wheels[w]->Out += ff_gain_signed * ref_accel;
                 /* 总输出限幅：避免前馈把 Out 推过 MaxOut */
                 if (wheels[w]->Out >  wheels[w]->MaxOut) wheels[w]->Out =  wheels[w]->MaxOut;
                 if (wheels[w]->Out < -wheels[w]->MaxOut) wheels[w]->Out = -wheels[w]->MaxOut;
