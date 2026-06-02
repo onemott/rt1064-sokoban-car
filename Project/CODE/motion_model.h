@@ -8,9 +8,31 @@
 extern "C" {
 #endif
 	
-// 位置来源切换：1=KF融合位置（更准确，融合从动轮数据），0=纯编码器里程计
-// 改 0→1 后重新编译即可，手动单步/自动求解模式均生效
+// 2026-06-02 省赛: 拆从动轮, 用纯 4 主动轮里程计比赛
+// FOLLOWER_DISABLED = 1 → 屏蔽从动轮相关代码路径, KF 位置源强制 0, 信任度调度强制 0
+// FOLLOWER_DISABLED = 0 → 恢复从动轮 + KF 融合 (省赛后改回 0 即可)
+// 改完重新编译即生效, 不需要动其他宏
+#define FOLLOWER_DISABLED (1)
+
+#if FOLLOWER_DISABLED
+// 拆从动轮模式: 位姿用 current_position (纯主动轮), KF 信任度强制 0
+#define POSITION_SOURCE_KF_ENABLED (0)
+#define FOLLOWER_TRUST_OVERRIDE    (0)
+#define FOLLOWER_TRUST_PCT         (0)
+#define FOLLOWER_TRUST_PCT_NORMAL  (0)
+#define FOLLOWER_TRUST_PCT_LONG    (0)
+#define FOLLOWER_TRUST_PCT_SHORT   (0)
+#define FOLLOWER_TRUST_PCT_INHERITED_ANGLE (0)
+#else
+// 正常模式 (省赛后恢复): 用 KF 融合位姿, 信任度调度开启
 #define POSITION_SOURCE_KF_ENABLED (1)
+#define FOLLOWER_TRUST_OVERRIDE    (1)
+#define FOLLOWER_TRUST_PCT         (100)
+#define FOLLOWER_TRUST_PCT_NORMAL  (200)
+#define FOLLOWER_TRUST_PCT_LONG    (300)
+#define FOLLOWER_TRUST_PCT_SHORT   (80)
+#define FOLLOWER_TRUST_PCT_INHERITED_ANGLE (150)
+#endif
 
 // ============================================================
 // 从动轮信任度档位（调度层, 编译期可调, 运行期可改）
@@ -50,13 +72,10 @@ extern "C" {
 //   - KF init/reset 时用 FOLLOWER_TRUST_PCT 初值；运行期 motion_set_*
 //     会原地重写 R_follower_diag, 不动 KF 状态 (P/x/y 不重置)
 //   - 不影响视觉引导 / 位姿观测器 / 主动轮 PID 任何其他路径
+//
+// 2026-06-02 省赛: 当 FOLLOWER_DISABLED=1 时, 上面 5 个 PCT 宏被强制为 0
+// (见顶部 #if FOLLOWER_DISABLED 块), 信任度调度自动失效.
 // ============================================================
-#define FOLLOWER_TRUST_OVERRIDE              (1)     // 编译期总开关
-#define FOLLOWER_TRUST_PCT                   (100)   // KF init/reset 初值 (= 现状, 零回归)
-#define FOLLOWER_TRUST_PCT_NORMAL            (200)   // 桶 0: 默认段间
-#define FOLLOWER_TRUST_PCT_LONG              (300)   // 桶 1: 长距离 / 长推箱
-#define FOLLOWER_TRUST_PCT_SHORT             (80)   // 桶 2: 短贴箱侧移
-#define FOLLOWER_TRUST_PCT_INHERITED_ANGLE   (150)   // 二次发车后首 N 段
 #define INHERITED_ANGLE_PROTECTION_SEGMENTS  (2)     // 二次发车后强制 INHERITED_ANGLE 的段数, 0=关闭
 
 // --- Grid Motion ---

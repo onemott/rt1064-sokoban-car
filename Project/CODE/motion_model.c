@@ -15,8 +15,10 @@ float g_target_board_offset_deg = 180.0f;
 
 // 简化卡尔曼滤波器实例
 SimpleKF_t g_simple_kf = {0};
+#if !FOLLOWER_DISABLED
 static int32_t s_follower5_last = 0;
 static int32_t s_follower6_last = 0;
+#endif
 static float s_encoder_vx_body_cmps = 0.0f;  // 编码器反解的车体纵向速度(cm/s)
 static float s_encoder_vy_body_cmps = 0.0f;  // 编码器反解的车体横向速度(cm/s)
 static float s_wheel_disp_x_cm = 0.0f;  // 轮速累加位移（全局 X，cm），update 时与编码器对比
@@ -2202,11 +2204,17 @@ float pulse_to_regular(float pulse) {
 }
 
 float follower_pulse_to_cm(int32 pulses) {
+#if !FOLLOWER_DISABLED
     // Direct-contact follower wheel: no motor gear train.
     // Input: encoder pulse count (accumulated over any interval)
     // Output: linear displacement in cm
     // FOLLOWER_PULSE_TO_CM = π * 5.8cm / 1024 ≈ 0.01779 cm/pulse
     return (float)pulses * FOLLOWER_PULSE_TO_CM;
+#else
+    // 2026-06-02 省赛: 拆了从动轮, 此函数不会被调用, 保留定义以满足 .h:629 extern
+    (void)pulses;
+    return 0.0f;
+#endif
 }
 
 static inline float clamp_rpm(float rpm) {
@@ -3217,9 +3225,11 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             {
                 rt_base_t level = rt_hw_interrupt_disable();
                 simple_kf_init(&g_simple_kf, abs_x_cm, abs_y_cm);
+#if !FOLLOWER_DISABLED
                 apply_follower_trust_override(&g_simple_kf);
                 s_follower5_last = encoder_data5_position;
                 s_follower6_last = encoder_data6_position;
+#endif
                 rt_hw_interrupt_enable(level);
             }
             {
@@ -3299,9 +3309,11 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                     pose_observer_reset(abs_x_cm, abs_y_cm, current_angle);
                     rt_base_t level2 = rt_hw_interrupt_disable();
                     simple_kf_init(&g_simple_kf, abs_x_cm, abs_y_cm);
+#if !FOLLOWER_DISABLED
                     apply_follower_trust_override(&g_simple_kf);
                     s_follower5_last = encoder_data5_position;
                     s_follower6_last = encoder_data6_position;
+#endif
                     rt_hw_interrupt_enable(level2);
                     rt_kprintf("[VIS_GUIDE] [P0-fix-3] short-seg odom reset ABS=(%d,%d)cm seq=%u\n",
                                (int)abs_x_cm, (int)abs_y_cm,
@@ -3954,9 +3966,11 @@ void set_current_position_from_grid(int row, int col) {
         simple_kf_init(&g_simple_kf, current_position.x, current_position.y);
         // 从动轮信任度覆写：仅在 OVERRIDE=1 时生效, 关闭时编译为 no-op
         // 详见 motion_model.h 顶部说明和 apply_follower_trust_override 定义
+#if !FOLLOWER_DISABLED
         apply_follower_trust_override(&g_simple_kf);
         s_follower5_last = encoder_data5_position;
         s_follower6_last = encoder_data6_position;
+#endif
         rt_hw_interrupt_enable(level);
     }
 
@@ -3992,9 +4006,11 @@ void set_current_position_from_abs_grid(float row_1based, float col_1based) {
         simple_kf_init(&g_simple_kf, current_position.x, current_position.y);
         // 从动轮信任度覆写：仅在 OVERRIDE=1 时生效, 关闭时编译为 no-op
         // 详见 motion_model.h 顶部说明和 apply_follower_trust_override 定义
+#if !FOLLOWER_DISABLED
         apply_follower_trust_override(&g_simple_kf);
         s_follower5_last = encoder_data5_position;
         s_follower6_last = encoder_data6_position;
+#endif
         rt_hw_interrupt_enable(level);
     }
 
@@ -4032,8 +4048,10 @@ void reset_odometry_for_second_departure(void)
         encoder_data2_position = 0;
         encoder_data3_position = 0;
         encoder_data4_position = 0;
+#if !FOLLOWER_DISABLED
         encoder_data5_position = 0;
         encoder_data6_position = 0;
+#endif
         rt_hw_interrupt_enable(level);
     }
 
@@ -4045,9 +4063,11 @@ void reset_odometry_for_second_departure(void)
     {
         rt_base_t level = rt_hw_interrupt_disable();
         simple_kf_init(&g_simple_kf, current_position.x, current_position.y);
+#if !FOLLOWER_DISABLED
         apply_follower_trust_override(&g_simple_kf);
         s_follower5_last = encoder_data5_position;  // 已经是 0
         s_follower6_last = encoder_data6_position;  // 已经是 0
+#endif
         rt_hw_interrupt_enable(level);
     }
 
@@ -4083,6 +4103,7 @@ MSH_CMD_EXPORT(move_debug, manual grid move debug);
 
 void simple_kf_update_from_follower(void)
 {
+#if !FOLLOWER_DISABLED
     if (!simple_kf_is_initialized(&g_simple_kf)) {
         return;
     }
@@ -4118,6 +4139,11 @@ void simple_kf_update_from_follower(void)
 
     // KF 量测更新：编码器位移 vs 轮速位移，H=I
     simple_kf_update_displacement(&g_simple_kf, enc_dx, enc_dy, wheel_dx, wheel_dy);
+#else
+    // 2026-06-02 省赛: FOLLOWER_DISABLED=1, 拆了从动轮, KF 不再采纳从动轮量测
+    // 函数保留是因为 .h:606 声明 + extern API, 链接需要; 实际效果 no-op
+    (void)0;
+#endif
 }
 
 const SimpleKF_t* simple_kf_get_pose(void)

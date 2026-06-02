@@ -1,5 +1,90 @@
 # Changelog
 
+## follower-removed-for-province — 2026-06-02 22:50
+
+### 状态
+**省赛 2026-06-05 不上从动轮**。拆右前 (B18/B19) + 左前 (C9/C10) 编码器从动轮, 
+回到"一两周前"纯 4 主动轮里程计。所有 KF/从动轮相关代码**全部保留**,
+用预编译宏 `FOLLOWER_DISABLED=1` 一键屏蔽, 省赛后改 0 一键恢复。
+
+### 改动 (1 个总开关宏 + 9 个 #if 包)
+
+**1. `Project/CODE/motion_model.h:15-36`** — 加主开关宏:
+```c
+#define FOLLOWER_DISABLED (1)   // 1=省赛拆了从动轮, 0=省赛后恢复
+#if FOLLOWER_DISABLED
+  #define POSITION_SOURCE_KF_ENABLED (0)  // 位姿用 current_position (纯主动轮)
+  #define FOLLOWER_TRUST_OVERRIDE    (0)  // 编译期 trust 入口关闭
+  #define FOLLOWER_TRUST_PCT         (0)  // 5 个 PCT 宏全部强制 0
+  #define FOLLOWER_TRUST_PCT_NORMAL  (0)
+  #define FOLLOWER_TRUST_PCT_LONG    (0)
+  #define FOLLOWER_TRUST_PCT_SHORT   (0)
+  #define FOLLOWER_TRUST_PCT_INHERITED_ANGLE (0)
+#else
+  // 省赛后恢复的基线值
+  #define POSITION_SOURCE_KF_ENABLED (1)
+  #define FOLLOWER_TRUST_OVERRIDE    (1)
+  #define FOLLOWER_TRUST_PCT         (100)
+  #define FOLLOWER_TRUST_PCT_NORMAL  (200)
+  #define FOLLOWER_TRUST_PCT_LONG    (300)
+  #define FOLLOWER_TRUST_PCT_SHORT   (80)
+  #define FOLLOWER_TRUST_PCT_INHERITED_ANGLE (150)
+#endif
+```
+
+**2. `Project/CODE/speed_control.c:375-403`** — `PID_thread_entry_1` 内的从动轮部分:
+- 屏蔽 `encoder_get_count(ENCODER_5/6)` 读数
+- 屏蔽 `encoder_Follower1/2_speed` 死区
+- 屏蔽 `encoder_data5/6_position` 累加
+- 强制全部写 0, 防止 EQEI 悬空采到随机脉冲污染
+
+**3. `Project/CODE/motion_model.c`** — 9 个 #if 包:
+- 静态变量 `s_follower5_last` / `s_follower6_last` 声明包 (line 18-20)
+- `follower_pulse_to_cm()` 函数体包 (line 2208-2216)
+- `simple_kf_update_from_follower()` 函数体包 (line 4104-4145)
+- 5 处 `simple_kf_init()` 后的 `apply_follower_trust_override` + `s_follower5/6_last` 赋值包
+  (line 3225, 3309, 3966, 4006, 4063)
+- 1 处二次发车重置的 `encoder_data5/6_position = 0` 包 (line 4048)
+
+### 保留未动 (但实际效果失效)
+- 所有 `motion_set/get/trust_pct_*` / `motion_arm/consume/get_inherited_*` API 保留
+  (C++ solver 链接需要, .c 定义 + .h 声明 + .cpp extern 全部齐全)
+- `apply_follower_trust_override` 本身用 `#if FOLLOWER_TRUST_OVERRIDE` 天然 no-op
+  (FOLLOWER_TRUST_OVERRIDE=0 时该宏内函数体被消解)
+- `simple_kf_init / predict` 仍被调用 (line 3227, 3311, 3966, 4006, 4065, 2279),
+  KF 状态机仍跑但位姿不读 (POSITION_SOURCE_KF_ENABLED=0) — 浪费少量 CPU, 无害
+- `g_simple_kf` 仍定义, `simple_kf_get_x/y` 仍可调用 (只是位姿不读)
+- 速度策略 `g_profile_normal_move/long_push/short_slide` + `MAX_ACC_*` 全部保留不动
+- `MSH_CMD_EXPORT(trust_set, ...)` 串口命令保留, 但运行时改 trust_pct 写到 R=1e9 (K=0)
+- `pos_status` 调试打印 SimpleKF X/Y 仍显示, 方便观察 KF 空转状态
+
+### 回退 (省赛后用)
+**只需要改 1 行**:
+```c
+// Project/CODE/motion_model.h:15
+#define FOLLOWER_DISABLED (0)   // 0=恢复从动轮 + KF 融合
+```
+重新编译即恢复全部功能, 其他代码不用动。
+
+### 必做的标定 (省赛前, 不做就裸奔)
+- `FORWARD_CORRECTION` / `LATERAL_CORRECTION` 重新标定 (推 1m 校准物理距离 vs 报数距离)
+- 纯主动轮 4% / 2% 系统性偏置 → 长途会累积, 推 5 箱决赛路径时要小心
+- 视觉引导 ABS 锚定仍生效, 能补偿一部分主动轮漂移
+
+### 风险
+- 纯主动轮比 KF 抖动大, `a_dec=1.5/2.0` 可能需要现场调到 0.8/1.0
+- `POS_TOLERANCE=0.707` 死区可能太严, 现场调到 1.0 缓解擦边
+- 拆从动轮后惯量变小, 速度环 PID 可能要轻调
+- 编码器 B18/B19, C9/C10 三个 GPIO 物理要拉低/屏蔽, 否则悬空噪声
+
+### 验证
+所有 .c/.h 残留检查通过, 链接符号对称:
+- 7 个 trust API (C++ extern ↔ .c 定义 ↔ .h 声明) ✅
+- 7 个 simple_kf API (simple_kf.c ↔ simple_kf.h) ✅
+- `simple_kf_update_from_follower` / `simple_kf_get_pose` / `follower_pulse_to_cm` 函数体 #if 包但定义保留 ✅
+- `g_simple_kf` 全局变量 extern ↔ 定义对称 ✅
+- 静态变量 `s_follower5/6_last` 包起来后无引用, 不会触发 unresolved external ✅
+
 ## reapply-v3-for-clean-test — 2026-06-02 上午
 
 ### 状态

@@ -71,6 +71,17 @@ SpeedPidParams g_speed_pid_params[4] = {
                                               *   默认 0.3 留点 FF 帮忙,如果还抖:
                                               *   先 0.0,再 0(全关 SPEED_FF_ENABLED)。 */
 
+/* 2026-06-02: 单纯前进后退时关 CC.
+ *   用户观察: 直行/后退时 CC (对角线对均值同步锚) 偶尔让车抖.
+ *   根因: 4 轮编码器纵向速度存在 wheel-by-wheel 偏置 (齿比/摩擦),
+ *          CC 把这个纵向偏置误判为"需要修的横向漂移", 反向注入 PID 误差.
+ *   修法: |body_vy| < THRESH 视为纯纵向, CC=0.
+ *         横向平移或斜向 (|body_vy| >= THRESH) 保留 CC, 那是它该修的工况.
+ *   单位说明: last_body_vy 是 update_motion_ramp() 之后的 ramped body-frame 速度, m/s.
+ *         直行常用 0.3-0.8 m/s, 横向平移 0.3-0.6 m/s, 阈值 0.10 留足够余量.
+ *   关闭: 把这个宏改 100.0f (大于任何合理 |body_vy|) 或 SPEED_CC_ENABLED=0 都行. */
+#define SPEED_CC_DISABLE_STRAIGHT_THRESH (0.10f)
+
 float g_speed_ff_gain = 1.0f;        /* 前馈增益 PWM/(脉冲/cycle²), 现场验证 1.0 稳 */
 float g_speed_cc_gain = 0.10f;       /* 交叉耦合, 起步 0.10, >0.20 易抖 */
 static float s_prev_speed_target[4] = {0.0f, 0.0f, 0.0f, 0.0f};  /* 上一拍 4 轮 Target, 顺序 LF/RF/LB/RB */
@@ -361,6 +372,8 @@ void PID_thread_entry_1(void *arg) {
     encoder_Right_F_speed = -encoder_get_count(ENCODER_1);
     encoder_Left_B_speed  = -encoder_get_count(ENCODER_4);
     encoder_Right_B_speed = -encoder_get_count(ENCODER_3);
+#if !FOLLOWER_DISABLED
+    // 2026-06-02 省赛: FOLLOWER_DISABLED=1 时整段不编译, 防止 EQEI 悬空采到随机脉冲污染
     encoder_Follower1_speed = -encoder_get_count(ENCODER_5);  // 右从动轮 朝前 (B18/B19) 取反使推车向前为正
     encoder_Follower2_speed =  encoder_get_count(ENCODER_6);  // 左从动轮 朝侧 (C9/C10)
 
@@ -372,12 +385,23 @@ void PID_thread_entry_1(void *arg) {
 	{
 		encoder_Follower2_speed = 0;
 	}
+#else
+    // 省赛: 拆了从动轮, 强制 0 防止悬空噪声
+    encoder_Follower1_speed = 0;
+    encoder_Follower2_speed = 0;
+#endif
     encoder_data1_position += encoder_Left_F_speed;
     encoder_data2_position += encoder_Right_F_speed;
     encoder_data3_position += encoder_Left_B_speed;
     encoder_data4_position += encoder_Right_B_speed;
+#if !FOLLOWER_DISABLED
     encoder_data5_position += encoder_Follower1_speed;  // 右从动轮 朝前
     encoder_data6_position += encoder_Follower2_speed;  // 左从动轮 朝侧
+#else
+    // 省赛: 累加器保持 0, 不让悬空噪声累计
+    encoder_data5_position = 0;
+    encoder_data6_position = 0;
+#endif
 
     encoder_clear_count(ENCODER_1);
     encoder_clear_count(ENCODER_2);
@@ -412,7 +436,12 @@ void PID_thread_entry_1(void *arg) {
         const float ref_target[4] = {VLeft_F.Target, VRight_F.Target,
                                      VLeft_B.Target,  VRight_B.Target};
         /* tuning_active 已在外层声明(FF/CC 块共用),见 update_motion_ramp() 之后 */
-        const float cc_gain_eff   = (SPEED_CC_ENABLED && !tuning_active) ? g_speed_cc_gain : 0.0f;
+        /* 2026-06-02: 单纯前进后退时关 CC (见 SPEED_CC_DISABLE_STRAIGHT_THRESH 注释)
+         *   |body_vy| < THRESH → cc=0 (纯纵向)
+         *   |body_vy| >= THRESH → cc=g_speed_cc_gain (横向/斜向, CC 该修的工况)
+         *   fabsf 因为 ramped body 速度有正负, 阈值用绝对值. */
+        const float cc_gain_eff   = (SPEED_CC_ENABLED && !tuning_active &&
+                                     fabsf(last_body_vy) >= SPEED_CC_DISABLE_STRAIGHT_THRESH) ? g_speed_cc_gain : 0.0f;
         const float ff_gain_eff   = (SPEED_FF_ENABLED && !tuning_active) ? g_speed_ff_gain : 0.0f;
 
         /* 1. 对角线对均值 —— "同步锚"  (v3 写法,2026-06-02 用户决定回炉)
