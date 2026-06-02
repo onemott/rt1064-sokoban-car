@@ -23,24 +23,35 @@ SpeedPidParams g_speed_pid_params[4] = {
 };
 
 /* ==================================================================
- * 速度环增强：目标加速度前馈 + 四轮交叉耦合同步 (2026-06-02)
- * 目的：减少加减速阶段四轮响应差异、改善车体姿态抖动。
+ * 速度环增强：目标加速度前馈 + 四轮交叉耦合同步 (2026-06-02, fix 2026-06-02 上午)
+ *
+ * v1 教训：起步瞬间 s_prev=0 → dTarget/dt 算出天问数字 → 前馈直接打满 MaxOut
+ *         → 积分卷死 → 速度环崩溃。修法：ref_accel 加物理上限 + 默认 Kff 大幅砍低。
+ *
  * 方案1：PWM_out += g_speed_ff_gain * dTarget/dt
  *        —— 把目标值变化率作为前馈，让所有轮子在加速段拿到"等量基础推力"
  * 方案3：PID_err += g_speed_cc_gain * (avg_feedback - this_feedback)
  *        —— 拉落后、压超前，把四轮"互差"作为误差补偿
  *
- * 调参指南（先 0 起步，逐步加）：
- *   g_speed_ff_gain : 0 → 5 → 10 → 20(若仍欠推可再 +5)
- *   g_speed_cc_gain : 0 → 0.10 → 0.15(>0.30 易在机械谐振点抖)
- * 调参模式 (PID_TUNING_EXCLUSIVE_ENABLED) 下两个增强自动绕开，避免干扰单轮辨识。
+ * 调参指南（Kff 必须先验证物理可达性再加大,别照搬 PID 参数的量级）：
+ *   g_speed_ff_gain : 0 → 1 → 2(默认)→ 3(若仍欠推)
+ *   g_speed_cc_gain : 0 → 0.10(默认)→ 0.15(>0.20 易抖)
+ * 紧急逃生：把任一全局改成 0 重编即可单独关掉那项,不用动结构。
+ * 调参模式 (PID_TUNING_EXCLUSIVE_ENABLED) 下两个增强自动绕开,避免干扰单轮辨识。
  * ================================================================== */
-#define SPEED_FF_ENABLED   (1)        /* 方案1 总开关：1=启用，0=禁用 */
-#define SPEED_CC_ENABLED   (1)        /* 方案3 总开关：1=启用，0=禁用 */
-#define SPEED_LOOP_DT_SEC  (0.005f)   /* 5ms 控制周期(PIT_CH0) */
+#define SPEED_FF_ENABLED        (1)         /* 方案1 总开关：1=启用，0=禁用 */
+#define SPEED_CC_ENABLED        (1)         /* 方案3 总开关：1=启用，0=禁用 */
+#define SPEED_LOOP_DT_SEC       (0.005f)    /* 5ms 控制周期(PIT_CH0) */
+#define SPEED_REF_ACCEL_CAP     (50.0f)     /* ref_accel 物理上限(脉冲/cycle²)
+                                              *   麦轮 + 5:1 齿比典型值:
+                                              *   max_speed ~ 600 脉冲/5ms,
+                                              *   0→max 约 30 拍, ≈ 20 脉冲/cycle²
+                                              *   这里留 2.5x 余量 = 50。
+                                              *   ramp 起步首拍 dTarget/dt 通常远大于
+                                              *   物理可达,这个 cap 是关键安全网。 */
 
-float g_speed_ff_gain = 10.0f;       /* 前馈增益 PWM/(脉冲/5ms²), 起步 10.0 */
-float g_speed_cc_gain = 0.15f;       /* 交叉耦合, 起步 0.10~0.20, >0.30 易抖 */
+float g_speed_ff_gain = 2.0f;        /* 前馈增益 PWM/(脉冲/cycle²), 起步 2.0, 保守 */
+float g_speed_cc_gain = 0.10f;       /* 交叉耦合, 起步 0.10, >0.20 易抖 */
 static float s_prev_speed_target[4] = {0.0f, 0.0f, 0.0f, 0.0f};  /* 上一拍 4 轮 Target, 顺序 LF/RF/LB/RB */
 
 int encoder_Left_F_speed  = 0;
@@ -384,8 +395,13 @@ void PID_thread_entry_1(void *arg) {
 
         /* 2. 逐轮：算 effective_target → 调 PID → 加前馈 → 限幅 → 恢复 Target 字段 */
         for (int w = 0; w < 4; w++) {
-            /* 目标加速度前馈量 = (本拍 Target - 上拍 Target) / 控制周期 */
-            const float ref_accel = (ref_target[w] - s_prev_speed_target[w]) / SPEED_LOOP_DT_SEC;
+            /* 目标加速度前馈量 = (本拍 Target - 上拍 Target) / 控制周期
+             * 【v1 崩溃修复】首拍 s_prev=0 时 dTarget/dt 会算出"天问数字"，
+             * 必须用 SPEED_REF_ACCEL_CAP 把它钳到物理可达上限，
+             * 否则前馈直接打满 MaxOut → 积分卷死 → 速度环崩。 */
+            float ref_accel = (ref_target[w] - s_prev_speed_target[w]) / SPEED_LOOP_DT_SEC;
+            if (ref_accel >  SPEED_REF_ACCEL_CAP) ref_accel =  SPEED_REF_ACCEL_CAP;
+            if (ref_accel < -SPEED_REF_ACCEL_CAP) ref_accel = -SPEED_REF_ACCEL_CAP;
             /* 交叉耦合项：本轮"我"与四轮均值的差，乘以耦合系数注入误差 */
             const float err_offset = cc_gain_eff * (avg_fb - (float)feedbacks[w]);
             /* effective_target = 原 Target + 耦合偏移，PID 内部 Error = effective_target - Measured */
