@@ -23,19 +23,26 @@ SpeedPidParams g_speed_pid_params[4] = {
 };
 
 /* ==================================================================
- * 速度环增强：目标加速度前馈 + 四轮交叉耦合同步 (2026-06-02, fix 2026-06-02 上午)
+ * 速度环增强：目标加速度前馈 + 对角线对交叉耦合同步 (2026-06-02)
  *
  * v1 教训：起步瞬间 s_prev=0 → dTarget/dt 算出天问数字 → 前馈直接打满 MaxOut
  *         → 积分卷死 → 速度环崩溃。修法：ref_accel 加物理上限 + 默认 Kff 大幅砍低。
+ * v2 教训：update_motion_ramp 有 2.5x 刹车 boost,刹车方向 FF 帮倒忙。
+ *         修法：刹车方向 FF 按 SPEED_BRAKE_FF_SCALE 缩放(默认 0.3)。
+ * v3 教训：v0 的"全 4 轮 avg" CC 破坏横向运动"交替符号"模式,
+ *         → 横向平移时 4 轮被拉向公共偏置 → vx 偏置 = 公共偏置·R → 前进/后退多走
+ *         修法：CC 改用"对角线对 avg"——LF+RB 一对,RF+LB 一对,两对之间不互相拉
+ *         → 横向模式保留,前向偏置天然为 0
  *
  * 方案1：PWM_out += g_speed_ff_gain * dTarget/dt
- *        —— 把目标值变化率作为前馈，让所有轮子在加速段拿到"等量基础推力"
- * 方案3：PID_err += g_speed_cc_gain * (avg_feedback - this_feedback)
- *        —— 拉落后、压超前，把四轮"互差"作为误差补偿
+ *        —— 把目标值变化率作为前馈,让所有轮子在加速段拿到"等量基础推力"
+ * 方案3 (v3)：PID_err += g_speed_cc_gain * (diag_pair_avg - this_feedback)
+ *        —— 本轮所属对角线对内的"互差"作为误差补偿,保留横向运动"交替符号"模式
  *
  * 调参指南（Kff 必须先验证物理可达性再加大,别照搬 PID 参数的量级）：
  *   g_speed_ff_gain : 0 → 1 → 2(默认)→ 3(若仍欠推)
- *   g_speed_cc_gain : 0 → 0.10(默认)→ 0.15(>0.20 易抖)
+ *   g_speed_cc_gain : 0 → 0.10(默认)→ 0.15(v3 对角线 CC 作用更集中,
+ *                                  必要时可上探到 0.20,>0.25 易抖)
  * 紧急逃生：把任一全局改成 0 重编即可单独关掉那项,不用动结构。
  * 调参模式 (PID_TUNING_EXCLUSIVE_ENABLED) 下两个增强自动绕开,避免干扰单轮辨识。
  * ================================================================== */
@@ -49,7 +56,7 @@ SpeedPidParams g_speed_pid_params[4] = {
                                               *   这里留 2.5x 余量 = 50。
                                               *   ramp 起步首拍 dTarget/dt 通常远大于
                                               *   物理可达,这个 cap 是关键安全网。 */
-#define SPEED_BRAKE_FF_SCALE    (0.3f)      /* 刹车方向 FF 缩放系数 (0.0~1.0)
+#define SPEED_BRAKE_FF_SCALE    (0.0f)      /* 刹车方向 FF 缩放系数 (0.0~1.0)
                                               *   0.0 = 刹车时彻底关 FF,只让 PID 干
                                               *   0.3 = 刹车时用 30% FF 帮忙 (默认)
                                               *   1.0 = 加速/刹车用同 Kff
@@ -387,7 +394,7 @@ void PID_thread_entry_1(void *arg) {
     pid_tuning_control_post_update();
 
     // Speed Loop (Incremental) + Feedforward + Cross-coupling
-    // 顺序：保存原始 Target → 算 avg_feedback / ref_accel → 注入 err_offset 调 PID
+    // 顺序：保存原始 Target → 算 diag_pair_avg / ref_accel → 注入 err_offset 调 PID
     //      → 叠加前馈 + 限幅 → 恢复 Target 字段(保留原始指令值给 debug 显示)
     {
         PID_Incremental_t *const wheels[4] = {&VLeft_F, &VRight_F, &VLeft_B, &VRight_B};
@@ -400,9 +407,19 @@ void PID_thread_entry_1(void *arg) {
         const float cc_gain_eff   = (SPEED_CC_ENABLED && !tuning_active) ? g_speed_cc_gain : 0.0f;
         const float ff_gain_eff   = (SPEED_FF_ENABLED && !tuning_active) ? g_speed_ff_gain : 0.0f;
 
-        /* 1. 四轮平均反馈 —— "同步锚" */
-        const float avg_fb = ((float)feedbacks[0] + (float)feedbacks[1] +
-                              (float)feedbacks[2] + (float)feedbacks[3]) * 0.25f;
+        /* 1. 对角线对均值 —— "同步锚"  (v3 修复,修掉横向平移时 vx 偏置)
+         *    麦轮运动学 (v_x, v_y, omega) → 4 轮:
+         *      LF = ( vx - vy - L*omega) / R      RB = ( vx - vy + L*omega) / R   ← 对角线 1 (LF+RB)
+         *      RF = ( vx + vy + L*omega) / R      LB = ( vx + vy - L*omega) / R   ← 对角线 2 (RF+LB)
+         *    横向运动 (vy) 时,LF+RB 同号,RF+LB 反号——两对"反向",必须独立同步,
+         *    拉到一起会破坏交替符号模式 → 4 轮均拉向公共偏置 → vx = 公共偏置·R ≠ 0
+         *    对角线对内同步、两对之间不互相拉 → LF=RB / RF=LB 各自稳定 → vx 偏置天然为 0 */
+        const float diag1_avg = 0.5f * ((float)feedbacks[0] + (float)feedbacks[3]);  /* LF + RB */
+        const float diag2_avg = 0.5f * ((float)feedbacks[1] + (float)feedbacks[2]);  /* RF + LB */
+        /* 每轮查它所属的对角线对:
+         *   w=0 LF → diag1   w=1 RF → diag2
+         *   w=2 LB → diag2   w=3 RB → diag1 */
+        const float diag_avg[4] = {diag1_avg, diag2_avg, diag2_avg, diag1_avg};
 
         /* 2. 逐轮：算 effective_target → 调 PID → 加前馈 → 限幅 → 恢复 Target 字段 */
         for (int w = 0; w < 4; w++) {
@@ -413,8 +430,8 @@ void PID_thread_entry_1(void *arg) {
             float ref_accel = (ref_target[w] - s_prev_speed_target[w]) / SPEED_LOOP_DT_SEC;
             if (ref_accel >  SPEED_REF_ACCEL_CAP) ref_accel =  SPEED_REF_ACCEL_CAP;
             if (ref_accel < -SPEED_REF_ACCEL_CAP) ref_accel = -SPEED_REF_ACCEL_CAP;
-            /* 交叉耦合项：本轮"我"与四轮均值的差，乘以耦合系数注入误差 */
-            const float err_offset = cc_gain_eff * (avg_fb - (float)feedbacks[w]);
+            /* 对角线 CC 项 (v3):本轮"我"与所属对角线对均值的差,乘以耦合系数注入误差 */
+            const float err_offset = cc_gain_eff * (diag_avg[w] - (float)feedbacks[w]);
             /* effective_target = 原 Target + 耦合偏移，PID 内部 Error = effective_target - Measured */
             const float effective_target = ref_target[w] + err_offset;
             /* 调 PID（pid->Target 会被内部覆写成 effective_target，稍后恢复） */
