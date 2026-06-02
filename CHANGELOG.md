@@ -1,5 +1,47 @@
 # Changelog
 
+## reapply-v3-for-clean-test — 2026-06-02 上午
+
+### 状态
+用户决定回炉 v3 (对角线对 CC),单独测试"抬起后部 + 横向拉动"是否真有 bug。
+之前 v3 + v4 共存时, 我们无法确定"前后方向运动趋势"是 v3 的 bug 还是 v4 的副作用。
+现在 v4 已彻底删 (0e720d3),v3 单独测才是干净的诊断。
+
+### 改动
+1. `Project/CODE/speed_control.c` v0 写法 → v3 写法 (1 行 + 几行注释):
+   - 之前: `diag_avg[4] = {avg_fb, avg_fb, avg_fb, avg_fb};` (全 4 轮共享同一锚)
+   - 现在: `diag_avg[4] = {diag1_avg, diag2_avg, diag2_avg, diag1_avg};` (对角线对内同步,跨对不互相拉)
+2. Kcc 保持 `0.10f` 不动 (v3 之前验证稳的值)
+3. v4 仍彻底删 (不动)
+
+### 省赛 go/no-go 计划 (3 天倒计时)
+**Day 1 (今天)**: 烧这个 commit, 跑关键 3 个测试:
+1. **横向平移 40cm** (回归测试) - 应该跟 v3 时代一样 1-2cm 漂移
+2. **"抬起后部 + 横向拉动"** (v3 怀疑测试) - 看 vx 偏置是否还存在
+3. **旋转 90°** - 角度 PID 联动是否正常
+
+**Day 2 (明天)**:
+- 三个测试都过 → v3 是稳的, 省赛就用 v3
+- 横向过 + 抬起后部也过 → v3 没问题, 之前怀疑是 v4 的锅
+- 横向过 + 抬起后部 fail → 确实是 v3 的 bug, 现场改 1 行回 v0 (commit 871197f 那行)
+- 横向 fail → v3 整体崩, 立即回 v0
+
+**Day 3 (后天)**: 省赛, 跑 map_2/3/4 + 实际比赛场景
+
+### 紧急逃生
+如果 v3 任何时候崩, 把 428 行那行改回 v0:
+```c
+const float avg_fb = ((float)feedbacks[0] + (float)feedbacks[1] +
+                      (float)feedbacks[2] + (float)feedbacks[3]) * 0.25f;
+const float diag_avg[4] = {avg_fb, avg_fb, avg_fb, avg_fb};
+```
+或 git revert 到 0e720d3。
+
+### 相关 commit
+- 本次:`reapply(speed): v3 对角线 CC 回炉, 单独测试抬起后部 bug`
+- 前置:`0e720d3 revert(speed): 彻底删 v4 (单位 bug + 跟角度环冲突, 省赛 3 天不上)`
+- 历史 v3: `2069ed1 fix(speed): CC 改用对角线对 avg, 修掉横向平移时 vx 偏置`
+
 ## revert-v4-completely — 2026-06-02 上午
 
 ### 状态

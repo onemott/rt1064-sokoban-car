@@ -415,17 +415,23 @@ void PID_thread_entry_1(void *arg) {
         const float cc_gain_eff   = (SPEED_CC_ENABLED && !tuning_active) ? g_speed_cc_gain : 0.0f;
         const float ff_gain_eff   = (SPEED_FF_ENABLED && !tuning_active) ? g_speed_ff_gain : 0.0f;
 
-        /* 1. 全 4 轮均值 —— "同步锚"  (v0 写法,2026-06-02 用户反馈 v3 对角线 CC
-         *    在"抬起后部横向拉动"测试下疑似有 bug,临时回退。修法最小:
-         *    diag_avg[4] 数组全填同一个值 = 4 轮平均,等价于 v0)
-         *    数学差异 (备忘,供事后复盘):
-         *      v3 对角线 CC: 两对"反向"独立同步,横向平移时 vx 偏置天然 = 0
-         *      v0 全 4 轮 avg: 4 轮拉向公共偏置,横向平移时 vx 偏置 ≠ 0
-         *    现场表现: v3 1-2cm 漂移,v0 几 cm 漂移。v3 看似更优,
-         *    但用户测试发现 v3 在某种工况下可能引发前后方向运动趋势, 先回 v0 保稳 */
-        const float avg_fb = ((float)feedbacks[0] + (float)feedbacks[1] +
-                              (float)feedbacks[2] + (float)feedbacks[3]) * 0.25f;
-        const float diag_avg[4] = {avg_fb, avg_fb, avg_fb, avg_fb};  /* v0 等价:全 4 轮共享同一锚 */
+        /* 1. 对角线对均值 —— "同步锚"  (v3 写法,2026-06-02 用户决定回炉)
+         *    麦轮运动学 (v_x, v_y, omega) → 4 轮:
+         *      LF = ( vx - vy - L*omega) / R      RB = ( vx - vy + L*omega) / R   ← 对角线 1 (LF+RB)
+         *      RF = ( vx + vy + L*omega) / R      LB = ( vx + vy - L*omega) / R   ← 对角线 2 (RF+LB)
+         *    横向运动 (vy) 时,LF+RB 同号,RF+LB 反号——两对"反向",必须独立同步,
+         *    拉到一起会破坏交替符号模式 → 4 轮均拉向公共偏置 → vx = 公共偏置·R ≠ 0
+         *    对角线对内同步、两对之间不互相拉 → LF=RB / RF=LB 各自稳定 → vx 偏置天然为 0
+         *
+         * 之前 v3 在 v4 共存时被怀疑有 bug,实际 v4 才是元凶(单位换算 + 跟角度环冲突)。
+         * v4 已彻底删 (commit 0e720d3),现在单独测试 v3 是否真有 bug。
+         * 如果"抬起后部 + 横向拉动"测试在 v3 单独下还有 vx 偏置,再回 v0 */
+        const float diag1_avg = 0.5f * ((float)feedbacks[0] + (float)feedbacks[3]);  /* LF + RB */
+        const float diag2_avg = 0.5f * ((float)feedbacks[1] + (float)feedbacks[2]);  /* RF + LB */
+        /* 每轮查它所属的对角线对:
+         *   w=0 LF → diag1   w=1 RF → diag2
+         *   w=2 LB → diag2   w=3 RB → diag1 */
+        const float diag_avg[4] = {diag1_avg, diag2_avg, diag2_avg, diag1_avg};
 
         /* 2. 逐轮：算 effective_target → 调 PID → 加前馈 → 限幅 → 恢复 Target 字段 */
         for (int w = 0; w < 4; w++) {
