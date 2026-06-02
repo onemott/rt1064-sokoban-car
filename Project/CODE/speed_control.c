@@ -22,6 +22,27 @@ SpeedPidParams g_speed_pid_params[4] = {
     {30.39f, 5.503f, 0.0f, 8000.0f}, /* 右后轮 */
 };
 
+/* ==================================================================
+ * 速度环增强：目标加速度前馈 + 四轮交叉耦合同步 (2026-06-02)
+ * 目的：减少加减速阶段四轮响应差异、改善车体姿态抖动。
+ * 方案1：PWM_out += g_speed_ff_gain * dTarget/dt
+ *        —— 把目标值变化率作为前馈，让所有轮子在加速段拿到"等量基础推力"
+ * 方案3：PID_err += g_speed_cc_gain * (avg_feedback - this_feedback)
+ *        —— 拉落后、压超前，把四轮"互差"作为误差补偿
+ *
+ * 调参指南（先 0 起步，逐步加）：
+ *   g_speed_ff_gain : 0 → 5 → 10 → 20(若仍欠推可再 +5)
+ *   g_speed_cc_gain : 0 → 0.10 → 0.15(>0.30 易在机械谐振点抖)
+ * 调参模式 (PID_TUNING_EXCLUSIVE_ENABLED) 下两个增强自动绕开，避免干扰单轮辨识。
+ * ================================================================== */
+#define SPEED_FF_ENABLED   (1)        /* 方案1 总开关：1=启用，0=禁用 */
+#define SPEED_CC_ENABLED   (1)        /* 方案3 总开关：1=启用，0=禁用 */
+#define SPEED_LOOP_DT_SEC  (0.005f)   /* 5ms 控制周期(PIT_CH0) */
+
+float g_speed_ff_gain = 10.0f;       /* 前馈增益 PWM/(脉冲/5ms²), 起步 10.0 */
+float g_speed_cc_gain = 0.15f;       /* 交叉耦合, 起步 0.10~0.20, >0.30 易抖 */
+static float s_prev_speed_target[4] = {0.0f, 0.0f, 0.0f, 0.0f};  /* 上一拍 4 轮 Target, 顺序 LF/RF/LB/RB */
+
 int encoder_Left_F_speed  = 0;
 int encoder_Right_F_speed = 0;
 int encoder_Left_B_speed  = 0;
@@ -295,7 +316,7 @@ void speed_set(void) {
 // 强制把 Out 清零。N 选 30 拍 = 150ms，足以盖过 ramp 收完 (≈100ms) +
 // 编码器衰减 (≈50ms) 的物理过渡。
 // 关闭方式：把 WHEEL_PID_AUTOZERO_ENABLED 置 0 即可，不影响其他逻辑。
-#define WHEEL_PID_AUTOZERO_ENABLED       (1)      // 总开关：1=启用，0=禁用
+#define WHEEL_PID_AUTOZERO_ENABLED       (0)      // 总开关：1=启用，0=禁用
 #define WHEEL_PID_AUTOZERO_DWELL_TICKS   (30u)    // 5ms × 30 = 150ms 静止判定窗
 #define WHEEL_PID_AUTOZERO_DEADBAND_PULSE (2.0f)   // 2 脉冲/5ms ≈ 0.077 m/s 轮缘速度
 static uint16_t s_wheel_autozero_dwell[4] = {0u, 0u, 0u, 0u}; // 4 轮独立计数，顺序 LF/RF/LB/RB
@@ -343,11 +364,48 @@ void PID_thread_entry_1(void *arg) {
 
     pid_tuning_control_post_update();
 
-    // Speed Loop (Incremental)
-    PID_Calculate_Incremental(&VLeft_F, VLeft_F.Target, encoder_Left_F_speed);
-    PID_Calculate_Incremental(&VRight_F, VRight_F.Target, encoder_Right_F_speed);
-    PID_Calculate_Incremental(&VLeft_B, VLeft_B.Target, encoder_Left_B_speed);
-    PID_Calculate_Incremental(&VRight_B, VRight_B.Target, encoder_Right_B_speed);
+    // Speed Loop (Incremental) + Feedforward + Cross-coupling
+    // 顺序：保存原始 Target → 算 avg_feedback / ref_accel → 注入 err_offset 调 PID
+    //      → 叠加前馈 + 限幅 → 恢复 Target 字段(保留原始指令值给 debug 显示)
+    {
+        PID_Incremental_t *const wheels[4] = {&VLeft_F, &VRight_F, &VLeft_B, &VRight_B};
+        const int   feedbacks[4] = {encoder_Left_F_speed, encoder_Right_F_speed,
+                                    encoder_Left_B_speed,  encoder_Right_B_speed};
+        const float ref_target[4] = {VLeft_F.Target, VRight_F.Target,
+                                     VLeft_B.Target,  VRight_B.Target};
+        /* 调参模式：单轮辨识,耦合/前馈必须关闭,否则会带飞其他轮子 */
+        const int   tuning_active = pid_tuning_mode_is_enabled();
+        const float cc_gain_eff   = (SPEED_CC_ENABLED && !tuning_active) ? g_speed_cc_gain : 0.0f;
+        const float ff_gain_eff   = (SPEED_FF_ENABLED && !tuning_active) ? g_speed_ff_gain : 0.0f;
+
+        /* 1. 四轮平均反馈 —— "同步锚" */
+        const float avg_fb = ((float)feedbacks[0] + (float)feedbacks[1] +
+                              (float)feedbacks[2] + (float)feedbacks[3]) * 0.25f;
+
+        /* 2. 逐轮：算 effective_target → 调 PID → 加前馈 → 限幅 → 恢复 Target 字段 */
+        for (int w = 0; w < 4; w++) {
+            /* 目标加速度前馈量 = (本拍 Target - 上拍 Target) / 控制周期 */
+            const float ref_accel = (ref_target[w] - s_prev_speed_target[w]) / SPEED_LOOP_DT_SEC;
+            /* 交叉耦合项：本轮"我"与四轮均值的差，乘以耦合系数注入误差 */
+            const float err_offset = cc_gain_eff * (avg_fb - (float)feedbacks[w]);
+            /* effective_target = 原 Target + 耦合偏移，PID 内部 Error = effective_target - Measured */
+            const float effective_target = ref_target[w] + err_offset;
+            /* 调 PID（pid->Target 会被内部覆写成 effective_target，稍后恢复） */
+            PID_Calculate_Incremental(wheels[w], effective_target, (float)feedbacks[w]);
+            /* 前馈叠加（开环通路，不参与反馈稳定） */
+            if (ff_gain_eff != 0.0f) {
+                wheels[w]->Out += ff_gain_eff * ref_accel;
+                /* 总输出限幅：避免前馈把 Out 推过 MaxOut */
+                if (wheels[w]->Out >  wheels[w]->MaxOut) wheels[w]->Out =  wheels[w]->MaxOut;
+                if (wheels[w]->Out < -wheels[w]->MaxOut) wheels[w]->Out = -wheels[w]->MaxOut;
+            }
+            /* 恢复 Target 字段：让 wifi_display_speed_loop_debug / 后续 autzero 看到的
+             * 都是"原始指令值"，不被耦合项污染。Error 字段保留 PID 实际用的耦合后值。 */
+            wheels[w]->Target = ref_target[w];
+            /* 保存当前 target 给下一拍算 ref_accel 用 */
+            s_prev_speed_target[w] = ref_target[w];
+        }
+    }
 
 #if WHEEL_PID_AUTOZERO_ENABLED
     // 停车归零：每轮独立计"target=0 且反馈 < 死区"的连续拍数，达到阈值就

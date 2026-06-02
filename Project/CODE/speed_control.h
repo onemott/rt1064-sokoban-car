@@ -120,6 +120,12 @@ extern float speed_P,speed_I,speed_D;
 extern float speed_max_out;
 extern SpeedPidParams g_speed_pid_params[4];
 
+/* 速度环增强：前馈增益 + 交叉耦合增益 (2026-06-02)
+ * 调参起步：g_speed_ff_gain=10.0f, g_speed_cc_gain=0.15f
+ * 详见 speed_control.c 顶部注释 */
+extern float g_speed_ff_gain;
+extern float g_speed_cc_gain;
+
 extern  int angle_finish_flag ;
 void pid_timer_thread_example(void);
 

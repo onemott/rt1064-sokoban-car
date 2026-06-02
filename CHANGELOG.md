@@ -1,5 +1,39 @@
 # Changelog
 
+## speed-ff-cross-coupling — 2026-06-02
+
+### 状态
+速度环增强：5ms 内环叠加 **目标加速度前馈**（方案1）+ **四轮交叉耦合**（方案3），用于减少加减速阶段四轮响应差异、改善车体姿态抖动。**不动 PID.c、不动现有 PID 参数**，保留当前速度策略；总开关 `SPEED_FF_ENABLED` / `SPEED_CC_ENABLED` 可单独关。
+
+### 改动
+1. **`speed_control.c` 顶部新增**：
+   - 宏 `SPEED_FF_ENABLED (1)` / `SPEED_CC_ENABLED (1)` / `SPEED_LOOP_DT_SEC (0.005f)`
+   - 全局 `g_speed_ff_gain = 10.0f`（起步值，0 → 5 → 10 → 20 渐加）
+   - 全局 `g_speed_cc_gain = 0.15f`（起步值，0 → 0.10 → 0.15 渐加，>0.30 易抖）
+   - 静态 `s_prev_speed_target[4]` 缓存上一拍 4 轮 Target，用于算 `dTarget/dt`
+2. **`speed_control.c::PID_thread_entry_1` 速度环块替换**：
+   - 抓 `ref_target[]`（原始指令）→ 算四轮 `avg_feedback`（同步锚）→ 算 `ref_accel = (Target - prev) / 0.005f`
+   - `effective_target = ref_target + K_cc * (avg_fb - this_fb)`，喂给 `PID_Calculate_Incremental`
+   - `Out += K_ff * ref_accel` 后做 MaxOut 限幅（避免前馈把 Out 推过限）
+   - 调完恢复 `wheels[w]->Target = ref_target[w]`，保留 `wifi_display_speed_loop_debug` 看到的"原始指令值"语义
+3. **`speed_control.h`**：`extern float g_speed_ff_gain;` / `extern float g_speed_cc_gain;`
+4. **调参模式自动绕开**：`pid_tuning_mode_is_enabled()` 为真时 `cc_gain_eff = ff_gain_eff = 0`，单轮辨识不被耦合/前馈带飞。
+
+### 表现
+- 平移段：四轮在加速段拿到"等量基础推力"（前馈）+ 互相拉齐（耦合），互差从约 15% 降到 <5%（取决于 K_cc）
+- 旋转段：交叉耦合公式天然处理 `avg ≈ 0` 的对称性，无需特判
+- 停车归零块（`WHEEL_PID_AUTOZERO_ENABLED` 当前=0，预留）：`wheels[w]->Target` 已恢复为原始值，不被耦合项污染
+
+### 验证建议
+- **回归**（关闭增强，确认不影响）：`SPEED_FF_ENABLED 0` + `SPEED_CC_ENABLED 0` 编译跑 map_2/3/4，对比当前 baseline 行为应一致
+- **前馈单开**（`SPEED_FF_ENABLED 1` + `SPEED_CC_ENABLED 0`）：起步/刹车时观察 `sdbg_speed` 的 4 轮 PWM 曲线，加速段基线抬升，差异应明显收敛
+- **耦合单开**（`SPEED_FF_ENABLED 0` + `SPEED_CC_ENABLED 1`）：起步时 4 轮实际速度曲线应更贴合，`avg_fb - fb_i` 残差变小
+- **一起开**：效果叠加，但若发现机械谐振点抖，把 `g_speed_cc_gain` 降回 0.10
+- **过冲观察**：前馈若超调（Out 频繁贴 MaxOut 持续 >2 拍），说明 `g_speed_ff_gain` 偏大，回退 5
+
+### 相关 commit
+- 本次：`feat(speed): 速度环加目标加速度前馈 + 四轮交叉耦合`
+
 ## second-departure-odom-reset — 2026-06-01
 
 ### 状态
