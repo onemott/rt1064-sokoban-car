@@ -1,5 +1,59 @@
 # Changelog
 
+## revert-v4-completely — 2026-06-02 上午
+
+### 状态
+v4 (底盘速度层垂直锁定) 现场实测后,省赛 3 天倒计时前彻底删除。
+3 个 bug 叠加 + 跟角度环冲突 = 不可接受的风险。
+
+### 根因 (从 3 个角度回顾)
+1. **概念层**: v4 设计假设"无 omega",但角度 PID 在 vx=0 时一直在工作(维持航向)
+   → 角度 PID 输出的 omega 引起 4 轮 sum 不对称(机械噪声/标定差)
+   → v4 把这个不对称当"vx 漂移"去"修",但其实是角度 PID 的合法输出
+2. **单位层**: v4 公式按 `update_position` (line 2237-2246) 抄,假设输入是 m/s
+   → 实际喂的是 pulse/5ms (编码器原始读数)
+   → 修正量被放大 200x。pulse/5ms ≈ 0.005 m/s,但 v4 当 0.5 m/s 算
+3. **符号层**: 翻符号修了"符号",但量级爆表的问题没修
+   → wheel commands 直接打到 ±MaxOut → 整个 loop 在 1-2 cycle 内发散
+
+### 改动 (彻底删除,不留代码痕迹)
+1. `Project/CODE/speed_control.c` 顶部注释块: 删 v4 段,标题改为 "FF + 全 4 轮均值 CC"
+2. 删 4 个 v4 宏 (`SPEED_PERP_LOCK_ENABLED/GAIN/DEADBAND_CMPS/CMD_THRESHOLD_MS`)
+3. 删 5ms 循环里的 v4 锁轴代码块 (反解编码器 + 修正 last_body_v*)
+4. 保留 `tuning_active` 声明 (FF/CC 块要共用)
+5. 顶部注释保留 v4 教训段(防止以后又踩同样的坑)
+
+### 历史保留
+v4 代码在以下 commit 留档,可 git checkout 回去分析:
+- `bee0f5a` feat(speed): 底盘速度层垂直方向锁定, 5ms 内环反解编码器修单轴漂移
+- `31d2355` fix(speed): 修 v4 编译错误, tuning_active 提到外层共用
+- `be79ee7` fix(speed): v4 lock 修正项符号翻过来, 用户实测震荡不收敛
+- (本次 `???` 即将生成) revert v4 completely
+
+### 当前生效配置 (省赛 baseline)
+- `SPEED_FF_ENABLED` = 1
+- `SPEED_CC_ENABLED` = 1 (v0 写法, Kcc=0.10)
+- `SPEED_BRAKE_FF_SCALE` = 0.0
+- `g_speed_ff_gain` = 1.0 (Kff, 现场验证)
+- `g_speed_cc_gain` = 0.10 (Kcc)
+- **v4: 已彻底删除**
+
+省赛期间: 不要加新功能, 不要碰 v3 / v4, 跑回归保稳。
+
+### 验证建议
+1. 烧这个 commit, 跑 map_2/3/4 baseline 应跟 871197f 一致 (v0 + FF)
+2. 重点测:
+   - 起步/稳态/刹车都稳
+   - 横向平移 40cm 应有 1-2cm 漂移 (v0 已知现象, 接受)
+   - 旋转 90° 正常
+   - 角度 PID 激活时(常态)不崩
+
+### 相关 commit
+- 本次:`revert(speed): 彻底删 v4 (单位 bug + 跟角度环冲突, 省赛 3 天不上)`
+- 前置:`871197f revert(speed): v3 对角线 CC 回 v0 全 4 轮 avg, 速度环崩溃/疑似 v3 问题, 保稳`
+- 前置:`be79ee7 fix(speed): v4 lock 修正项符号翻过来, 用户实测震荡不收敛`
+- 前置:`925dc07 chore(speed): g_speed_ff_gain 默认 2.0 -> 1.0, 已现场验证`
+
 ## revert-cc-to-v0 — 2026-06-02 上午
 
 ### 状态

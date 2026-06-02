@@ -23,34 +23,29 @@ SpeedPidParams g_speed_pid_params[4] = {
 };
 
 /* ==================================================================
- * 速度环增强：目标加速度前馈 + 对角线对交叉耦合同步 + 底盘速度层垂直锁定 (2026-06-02)
+ * 速度环增强：目标加速度前馈 + 全 4 轮均值交叉耦合同步 (2026-06-02)
  *
  * v1 教训：起步瞬间 s_prev=0 → dTarget/dt 算出天问数字 → 前馈直接打满 MaxOut
  *         → 积分卷死 → 速度环崩溃。修法：ref_accel 加物理上限 + 默认 Kff 大幅砍低。
  * v2 教训：update_motion_ramp 有 2.5x 刹车 boost,刹车方向 FF 帮倒忙。
- *         修法：刹车方向 FF 按 SPEED_BRAKE_FF_SCALE 缩放(默认 0.3)。
- * v3 教训：v0 的"全 4 轮 avg" CC 破坏横向运动"交替符号"模式,
- *         → 横向平移时 4 轮被拉向公共偏置 → vx 偏置 = 公共偏置·R → 前进/后退多走
- *         修法：CC 改用"对角线对 avg"——LF+RB 一对,RF+LB 一对,两对之间不互相拉
- *         → 横向模式保留,前向偏置天然为 0
- * v4 教训：v3 修掉了 4 主动轮的"公共偏置",但麦轮侧滑、底盘机械不对称等
- *         物理效应仍让横向平移 40cm 时产生 1-2cm 前/后方向漂移
- *         (1-2cm 对 20cm 箱子 = 5-10% 误差,会推偏)
- *         修法：5ms 内环反解 4 主动轮编码器 → 底盘速度,等价于 s_encoder_vx_body_cmps
- *         当 last_body_vx ≈ 0 (单轴横向移动) 但实际 vx ≠ 0 时,加反向修正到 last_body_vx
+ *         修法：刹车方向 FF 按 SPEED_BRAKE_FF_SCALE 缩放(默认 0.0,关闭)。
+ * v3 教训：v0 的"全 4 轮 avg" CC 破坏横向运动"交替符号"模式 (数学分析上),
+ *         改用"对角线对 avg"理论上能消除 vx 偏置。
+ *         但 2026-06-02 现场测试发现 v3 在某工况下疑似有 bug,临时回退到 v0 写法。
+ * v4 教训：底盘速度层垂直锁定 (5ms 内环反解 4 轮编码器修单轴漂移)。
+ *         现场实测引发速度环崩溃,根因 (1) 单位换算 bug: 把 pulse/5ms 当 m/s 用
+ *         修正量被放大 200x (2) 跟角度环冲突: 角度 PID 激活时 v4 几乎一直触发。
+ *         3 个 bug 叠加 + 省赛 3 天倒计时,省赛期间彻底不上 v4。
  *
- * 方案1：PWM_out += g_speed_ff_gain * dTarget/dt
+ * 方案1 (FF)：PWM_out += g_speed_ff_gain * dTarget/dt
  *        —— 把目标值变化率作为前馈,让所有轮子在加速段拿到"等量基础推力"
- * 方案3 (v3)：PID_err += g_speed_cc_gain * (diag_pair_avg - this_feedback)
- *        —— 本轮所属对角线对内的"互差"作为误差补偿,保留横向运动"交替符号"模式
- * 方案4 (v4, 底盘速度层)：last_body_v{x,y} += -K * v{x,y}_chassis_cmps * 0.01
- *        —— 1-cycle 延迟控制,反解 4 主动轮编码器得到真实底盘速度
- *        —— 单轴移动时锁住另一方向
+ * 方案3 (CC, v0 写法)：PID_err += g_speed_cc_gain * (avg_feedback - this_feedback)
+ *        —— 全 4 轮均值作为同步锚。横向平移会有 1-2cm 漂移,已知接受,
+ *           靠末段 ABS 正交精修收尾。
  *
  * 调参指南（Kff 必须先验证物理可达性再加大,别照搬 PID 参数的量级）：
  *   g_speed_ff_gain : 0 → 1(默认,已现场验证)→ 2(若仍欠推)
- *   g_speed_cc_gain : 0 → 0.10(默认)→ 0.15(v3 对角线 CC 作用更集中,
- *                                  必要时可上探到 0.20,>0.25 易抖)
+ *   g_speed_cc_gain : 0 → 0.10(默认)→ 0.15(v0 写法作用较温和,可上探,>0.20 易抖)
  * 紧急逃生：把任一全局改成 0 重编即可单独关掉那项,不用动结构。
  * 调参模式 (PID_TUNING_EXCLUSIVE_ENABLED) 下所有增强自动绕开,避免干扰单轮辨识。
  * ================================================================== */
@@ -80,35 +75,8 @@ float g_speed_ff_gain = 1.0f;        /* 前馈增益 PWM/(脉冲/cycle²), 现�
 float g_speed_cc_gain = 0.10f;       /* 交叉耦合, 起步 0.10, >0.20 易抖 */
 static float s_prev_speed_target[4] = {0.0f, 0.0f, 0.0f, 0.0f};  /* 上一拍 4 轮 Target, 顺序 LF/RF/LB/RB */
 
-/* ==================================================================
- * 底盘速度层垂直方向锁定 (v4, 2026-06-02)
- *
- * 解决: v3 对角线 CC 修掉了 4 主动轮"公共偏置",但麦轮侧滑、底盘机械不对称
- *       等物理效应仍会让横向平移 40cm 时产生 1-2cm 的前/后方向漂移
- *       (用户通过从动轮测出,1-2cm 对 20cm 箱子 = 5-10% 误差,会推偏)
- *
- * 思路: 5ms 内环反解 4 主动轮编码器 → 等价于 s_encoder_vx/vy_body_cmps
- *       当 last_body_vx ≈ 0 (单轴横向移动) 但实际 vx ≠ 0 时,加反向修正
- *       → 修掉横向移动时残留的前向漂移
- *
- * 公式来源: motion_model.c::update_position (line 2237-2246)
- *   v_fwd = (speed_fl + speed_fr + speed_rl + speed_rr) / 4
- *   v_left = (-speed_fl + speed_fr + speed_rl - speed_rr) / 4
- *   v_fwd = -v_fwd * FORWARD_CORRECTION   (m/s)
- *   v_left = -v_left * LATERAL_CORRECTION (m/s)
- *   vx_cmps = v_fwd * 100
- *
- * 不直接用 s_encoder_vx_body_cmps 全局(因为 update_position 没人调,那个全局是 0)
- * 也不动 update_position 避免触发 pose_observer/KF/current_position 联动(省赛前 3 天别动)
- * 公式完全等价,只在本函数内本地算
- *
- * 调参: SPEED_PERP_LOCK_GAIN 0 → 0.3 → 0.5(默认)→ 0.7,>1.0 易震荡
- * 紧急逃生: SPEED_PERP_LOCK_ENABLED 0
- * ================================================================== */
-#define SPEED_PERP_LOCK_ENABLED         (1)        /* 总开关: 1=启用, 0=禁用 (默认关, 现场验证稳了再开) */
-#define SPEED_PERP_LOCK_GAIN            (0.5f)     /* 反馈增益, 无量纲 0~1, 起步 0.5 */
-#define SPEED_PERP_LOCK_DEADBAND_CMPS   (0.5f)     /* 死区 cm/s, 滤编码器噪声, <0.5 cm/s 不修 */
-#define SPEED_PERP_LOCK_CMD_THRESHOLD_MS (0.01f)   /* |last_body_v*| < 此值视为"没指令轴向", 单位 m/s */
+/* v4 整个功能已在本次提交彻底删除 (单位换算 bug + 跟角度环冲突)。
+ * 历史代码见 git log 871197f 之前的 commit (bee0f5a / 31d2355 / be79ee7) */
 
 int encoder_Left_F_speed  = 0;
 int encoder_Right_F_speed = 0;
@@ -426,40 +394,8 @@ void PID_thread_entry_1(void *arg) {
     // 3. 由四个增量式 PID 跟踪轮速。
     update_motion_ramp();
 
-    /* 调参模式标志 (v4 + v3 都要用,提上来共用) */
+    /* 调参模式标志 (FF/CC 块共用,提到外层) */
     const int tuning_active = pid_tuning_mode_is_enabled();
-
-    /* v4: 底盘速度层垂直方向锁定 (5ms 内环)
-     * 1-cycle 延迟控制: 本循环开头读的 encoder 是上拍 PWM 指令的实际响应,
-     *                  → 反解出来的 vx/vy_chassis 是上一拍的真实车体速度
-     *                  → 用它修正本拍 last_body_vx/vy → 下拍 wheel commands
-     * 触发条件: |last_body_v*| < 指令阈值(说明没在指令这个轴向) 且 |v*_chassis_cmps| > 死区
-     * 修正方向: 反向 → 把漂移推回 0
-     *
-     * 注意: 公式与 motion_model.c::update_position (line 2237-2246) 完全等价,
-     *       本地算避免依赖那个"无人调用"的全局 s_encoder_vx_body_cmps */
-    if (SPEED_PERP_LOCK_ENABLED && !tuning_active) {
-        /* 反解 4 主动轮编码器 → 底盘速度 (cm/s, body frame) */
-        float vx_chassis_cmps = ((float)encoder_Left_F_speed + (float)encoder_Right_F_speed +
-                                 (float)encoder_Left_B_speed  + (float)encoder_Right_B_speed) * 0.25f;
-        vx_chassis_cmps = -vx_chassis_cmps * FORWARD_CORRECTION * 100.0f;
-        float vy_chassis_cmps = (-(float)encoder_Left_F_speed + (float)encoder_Right_F_speed +
-                                 (float)encoder_Left_B_speed  - (float)encoder_Right_B_speed) * 0.25f;
-        vy_chassis_cmps = -vy_chassis_cmps * LATERAL_CORRECTION * 100.0f;
-
-        /* 横向移动 (last_body_vx ≈ 0): 修残余前向漂移
-         * 【v4.1 符号修正】用户实测震荡不收敛 → 编码器接线方向跟运动学预期反了
-         * 公式仍按 update_position 等价,但修正项符号要翻过来 */
-        if (fabsf(last_body_vx) < SPEED_PERP_LOCK_CMD_THRESHOLD_MS &&
-            fabsf(vx_chassis_cmps) > SPEED_PERP_LOCK_DEADBAND_CMPS) {
-            last_body_vx += SPEED_PERP_LOCK_GAIN * vx_chassis_cmps * 0.01f;  /* cm/s → m/s */
-        }
-        /* 纵向移动 (last_body_vy ≈ 0): 修残余横向漂移 (符号同 vx) */
-        if (fabsf(last_body_vy) < SPEED_PERP_LOCK_CMD_THRESHOLD_MS &&
-            fabsf(vy_chassis_cmps) > SPEED_PERP_LOCK_DEADBAND_CMPS) {
-            last_body_vy += SPEED_PERP_LOCK_GAIN * vy_chassis_cmps * 0.01f;
-        }
-    }
 
     // Update target speeds based on current body velocity and angle PID
     mecanum_update_closed_loop();
@@ -475,7 +411,7 @@ void PID_thread_entry_1(void *arg) {
                                     encoder_Left_B_speed,  encoder_Right_B_speed};
         const float ref_target[4] = {VLeft_F.Target, VRight_F.Target,
                                      VLeft_B.Target,  VRight_B.Target};
-        /* tuning_active 已在外层声明(v4 + v3 共用),见 update_motion_ramp() 之后 */
+        /* tuning_active 已在外层声明(FF/CC 块共用),见 update_motion_ramp() 之后 */
         const float cc_gain_eff   = (SPEED_CC_ENABLED && !tuning_active) ? g_speed_cc_gain : 0.0f;
         const float ff_gain_eff   = (SPEED_FF_ENABLED && !tuning_active) ? g_speed_ff_gain : 0.0f;
 
