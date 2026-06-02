@@ -1,5 +1,44 @@
 # Changelog
 
+## revert-cc-to-v0 — 2026-06-02 上午
+
+### 状态
+用户反馈: be79ee7 (v4.1 翻符号) 烧板后速度环直接崩溃; 同时在另一个独立测试中
+(手动抬起后部 + 左右方向拉动) 观察到 v3 对角线 CC 疑似有"前后方向运动趋势"问题。
+省赛 3 天, 先回 v0 baseline 保稳, 后续再单独评估 v3 / v4 哪个真有问题。
+
+### 改动
+1. `Project/CODE/speed_control.c` v3 → v0 写法 (1 行改动):
+   - 之前: `diag_avg[4] = {diag1_avg, diag2_avg, diag2_avg, diag1_avg};` (对角线对)
+   - 现在: `diag_avg[4] = {avg_fb, avg_fb, avg_fb, avg_fb};` (全 4 轮共享一个锚)
+   - 保留变量名 `diag_avg[4]`, 跟 v3 同接口, 后续要换回 v3 改 1 行就行
+2. **v4 不动** (默认 `SPEED_PERP_LOCK_ENABLED (0)` 关闭), 代码保留作存档
+3. **Kff 保留 1.0** (用户在 v0 baseline 上验证稳的)
+
+### 当前生效配置 (回退后)
+- `SPEED_FF_ENABLED` = 1 (开)
+- `SPEED_CC_ENABLED` = 1 (开, 但 Kcc=0.10 跑的是 v0 写法)
+- `SPEED_BRAKE_FF_SCALE` = 0.0
+- `SPEED_PERP_LOCK_ENABLED` = 0 (关)
+- `g_speed_ff_gain` = 1.0
+- `g_speed_cc_gain` = 0.10
+
+数学差异 (备忘):
+- v0: 4 轮同步到一个公共偏置, 横向平移有 1-2cm 漂移 (用户已接受)
+- v3: 对角线对内同步, 横向平移理论上漂移 < 0.5cm
+       但用户在"抬起后部 + 横向拉动"测试中观察到疑似问题, 暂回 v0
+
+### 验证建议
+1. **回退后基线**: 烧这个 commit, 跑 map_2/3/4 baseline 应该跟 v0 行为一致 (1-2cm 漂移)
+2. **现场判据**: 跟 v3 时代的 baseline 对比, 漂移和姿态表现应一致
+3. **省赛期间**: 不要动 v3 / v4, 这两个功能等省赛后再单独评估
+
+### 相关 commit
+- 本次:`revert(speed): v3 对角线 CC 回 v0 全 4 轮 avg, 速度环崩溃/疑似 v3 问题, 保稳`
+- 前置:`be79ee7 fix(speed): v4 lock 修正项符号翻过来, 用户实测震荡不收敛`
+- 前置:`925dc07 chore(speed): g_speed_ff_gain 默认 2.0 -> 1.0, 已现场验证`
+- 前置:`2069ed1 fix(speed): CC 改用对角线对 avg, 修掉横向平移时 vx 偏置` (v3, 暂回退)
+
 ## speed-perp-lock-sign-flip — 2026-06-02 上午
 
 ### 状态
