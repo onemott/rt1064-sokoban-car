@@ -1,5 +1,55 @@
 # Changelog
 
+## speed-perp-lock — 2026-06-02 上午
+
+### 状态
+v3 (对角线 CC) 砍掉了 4 主动轮"公共偏置"后,用户实测横向平移 40cm 仍有 1-2cm 前/后方向漂移。这部分来自麦轮侧滑 / 底盘机械不对称 / 从动轮摩擦等纯物理效应,v3 修不到。对 20cm 箱子 1-2cm = 5-10% 误差,会推偏,必须修。
+
+### 改动
+1. **新增 4 个参数**(`Project/CODE/speed_control.c` line 89-92 附近):
+   - `SPEED_PERP_LOCK_ENABLED (0)` - 总开关,默认关,现场验证稳了再开
+   - `SPEED_PERP_LOCK_GAIN (0.5f)` - 反馈增益 0~1
+   - `SPEED_PERP_LOCK_DEADBAND_CMPS (0.5f)` - 死区 cm/s
+   - `SPEED_PERP_LOCK_CMD_THRESHOLD_MS (0.01f)` - |last_body_v*| < 此值视为没指令轴向
+2. **5ms 循环插入锁轴逻辑**(`Project/CODE/speed_control.c` `update_motion_ramp()` 之后):
+   - 反解 4 主动轮编码器得到 vx_chassis_cmps / vy_chassis_cmps (公式等价于 motion_model.c::update_position line 2237-2246)
+   - 触发条件:`|last_body_v*| < CMD_THRESHOLD` 且 `|v*_chassis_cmps| > DEADBAND`
+   - 修正:`last_body_v* += -GAIN * v*_chassis_cmps * 0.01` (cm/s → m/s)
+3. **1-cycle 延迟控制**:本循环开头读的 encoder 是上拍 PWM 指令的实际响应 → 用它修正本拍 last_body_v* → 下拍 wheel commands。标准 1-cycle 延迟闭环,稳定。
+4. **不动全局 `s_encoder_vx_body_cmps`**(那个全局 = 0 因为 `update_position` 没人调,以及动它会触发 pose_observer/KF/current_position 联动,省赛前 3 天别碰)
+
+### 预期效果
+- 横向平移 40cm:前/后方向漂移应从 1-2cm 降到 < 0.5cm
+- 直线前进 40cm:横向漂移应 < 0.5cm
+- 旋转 90°:漂移应 < 0.5cm
+- 斜向:两个方向都修,效果叠加
+
+### 调参
+- `SPEED_PERP_LOCK_GAIN`: 0 → 0.3 → 0.5(默认)→ 0.7 → 1.0。>1.0 易震荡
+- `SPEED_PERP_LOCK_DEADBAND_CMPS`: 默认 0.5 cm/s。如果从动轮噪声大,加大到 1.0~2.0
+- `SPEED_PERP_LOCK_CMD_THRESHOLD_MS`: 默认 0.01 m/s。正常不用动
+- 紧急逃生:`SPEED_PERP_LOCK_ENABLED 0`
+
+### 风险点(必须知道)
+1. **符号**:本地反解公式与 motion_model.c::update_position 严格对齐(已经验证过 line 2237-2246),但实际车上电机的接线方向跟运动学预期是否反,得现场验。如果漂移越修越歪,符号反了,把 `last_body_vx += -K * vx` 改成 `last_body_vx += K * vx`,重编
+2. **标幺化**:`* 0.01f` 把 cm/s 转 m/s(因为 last_body_vx 是 m/s)。这个换算前提是 encoder read 单位是"脉冲/5ms"且公式里隐含的"1 单位 = 1 cm/s"成立。**如果车上用的不是标准 PPR 或齿轮比,这个换算会偏差**。你之前用 Kcc=0.10 稳,说明 v3 的 cm/s 解读是合理的,v4 沿用应该 OK
+3. **跟 `visual_guide_axis_lock` 互斥**:开 v4 之后 `axis_lock` 还是 target 级的,不冲突,因为一个改目标、一个改 v4 的反馈
+4. **默认关闭**:本次提交 `SPEED_PERP_LOCK_ENABLED = 0`,你现场测试手动开
+
+### 验证建议(按顺序)
+1. **不开锁**:`SPEED_PERP_LOCK_ENABLED = 0` 跑,确认 v3 baseline 还在(横向平移 1-2cm 漂移)
+2. **开锁保守**:`SPEED_PERP_LOCK_ENABLED = 1` + `SPEED_PERP_LOCK_GAIN = 0.3` 跑,看漂移是否收敛
+3. **加大**:`SPEED_PERP_LOCK_GAIN = 0.5` (默认) 跑,看是否进一步改善
+4. **观察**:从动轮 `encoder_Follower1/2_speed` 应该跟车体实际漂移同步变化。如果 `sdbg_speed` 看到 last_body_vx 在 -0.01 ~ +0.01 m/s 范围内抖动,说明锁在工作中
+
+### 相关 commit
+- 本次:`feat(speed): 底盘速度层垂直方向锁定, 5ms 内环反解编码器修单轴漂移`
+- 前置:`2069ed1 fix(speed): CC 改用对角线对 avg, 修掉横向平移时 vx 偏置`
+- 前置:`4a9c267 chore(speed): SPEED_BRAKE_FF_SCALE 0.0 -> 0.3`
+- 前置:`df870b7 fix(speed): 刹车方向 FF 缩放(默认关), 修复 v2 刹车震荡`
+- 前置:`4bd8aac fix(speed): ref_accel 加物理上限 + Kff/Kcc 默认值砍半, 修复 v1 起步崩溃`
+- 前置:`638f4d0 feat(speed): 速度环加目标加速度前馈 + 四轮交叉耦合`
+
 ## speed-cc-diagonal — 2026-06-02 上午
 
 ### 状态
