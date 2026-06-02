@@ -48,7 +48,7 @@ SpeedPidParams g_speed_pid_params[4] = {
  *        —— 单轴移动时锁住另一方向
  *
  * 调参指南（Kff 必须先验证物理可达性再加大,别照搬 PID 参数的量级）：
- *   g_speed_ff_gain : 0 → 1 → 2(默认)→ 3(若仍欠推)
+ *   g_speed_ff_gain : 0 → 1(默认,已现场验证)→ 2(若仍欠推)
  *   g_speed_cc_gain : 0 → 0.10(默认)→ 0.15(v3 对角线 CC 作用更集中,
  *                                  必要时可上探到 0.20,>0.25 易抖)
  * 紧急逃生：把任一全局改成 0 重编即可单独关掉那项,不用动结构。
@@ -76,7 +76,7 @@ SpeedPidParams g_speed_pid_params[4] = {
                                               *   默认 0.3 留点 FF 帮忙,如果还抖:
                                               *   先 0.0,再 0(全关 SPEED_FF_ENABLED)。 */
 
-float g_speed_ff_gain = 2.0f;        /* 前馈增益 PWM/(脉冲/cycle²), 起步 2.0, 保守 */
+float g_speed_ff_gain = 1.0f;        /* 前馈增益 PWM/(脉冲/cycle²), 现场验证 1.0 稳 */
 float g_speed_cc_gain = 0.10f;       /* 交叉耦合, 起步 0.10, >0.20 易抖 */
 static float s_prev_speed_target[4] = {0.0f, 0.0f, 0.0f, 0.0f};  /* 上一拍 4 轮 Target, 顺序 LF/RF/LB/RB */
 
