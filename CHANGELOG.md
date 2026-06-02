@@ -1,5 +1,33 @@
 # Changelog
 
+## speed-perp-lock-sign-flip — 2026-06-02 上午
+
+### 状态
+bee0f5a (v4) 开锁后用户实测:震荡不收敛。CHANGELOG 早就警告过这个风险
+("公式严格对齐 motion_model.c:2237-2246,但实际车上编码器接线方向跟运动学预期
+可能反") —— 现场确认确实反了。
+
+### 改动
+1. `Project/CODE/speed_control.c` 修两个修正项符号:
+   - 之前: `last_body_vx += -SPEED_PERP_LOCK_GAIN * vx_chassis_cmps * 0.01f`
+   - 现在: `last_body_vx +=  SPEED_PERP_LOCK_GAIN * vx_chassis_cmps * 0.01f`
+   - vy 同样翻号
+2. 公式部分(vx_chassis_cmps / vy_chassis_cmps 的反解)不变 —— 那是按 update_position
+   严格对齐的"读编码器"方向,车上接线一确定就对了。错的只是"修正项"的符号。
+3. 跟 31d2355 一样, 用户工作区的 Kff 这次我不主动改回, 用户自己管
+
+### 验证建议
+- 重新烧录,开锁保守 (`GAIN 0.3f`),横向平移 40cm 看漂移
+- **关键判据**: 漂移应**收敛**(减小)而不是**发散**(增大)
+- 如果**反向收敛**(即漂移朝反方向被推),那 vx 方向对了但 vy 方向反, 改 vy 那行就行
+- 如果**震荡**还是发生, 八成是 GAIN 太大, 降到 0.2 再试
+
+### 相关 commit
+- 本次:`fix(speed): v4 lock 修正项符号翻过来, 用户实测震荡不收敛`
+- 前置:`925dc07 chore(speed): g_speed_ff_gain 默认 2.0 -> 1.0, 已现场验证`
+- 前置:`31d2355 fix(speed): 修 v4 编译错误, tuning_active 提到外层共用`
+- 前置:`bee0f5a feat(speed): 底盘速度层垂直方向锁定, 5ms 内环反解编码器修单轴漂移`
+
 ## kff-default-1.0 — 2026-06-02 上午
 
 ### 状态

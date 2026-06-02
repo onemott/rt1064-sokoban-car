@@ -447,15 +447,17 @@ void PID_thread_entry_1(void *arg) {
                                  (float)encoder_Left_B_speed  - (float)encoder_Right_B_speed) * 0.25f;
         vy_chassis_cmps = -vy_chassis_cmps * LATERAL_CORRECTION * 100.0f;
 
-        /* 横向移动 (last_body_vx ≈ 0): 修残余前向漂移 */
+        /* 横向移动 (last_body_vx ≈ 0): 修残余前向漂移
+         * 【v4.1 符号修正】用户实测震荡不收敛 → 编码器接线方向跟运动学预期反了
+         * 公式仍按 update_position 等价,但修正项符号要翻过来 */
         if (fabsf(last_body_vx) < SPEED_PERP_LOCK_CMD_THRESHOLD_MS &&
             fabsf(vx_chassis_cmps) > SPEED_PERP_LOCK_DEADBAND_CMPS) {
-            last_body_vx += -SPEED_PERP_LOCK_GAIN * vx_chassis_cmps * 0.01f;  /* cm/s → m/s */
+            last_body_vx += SPEED_PERP_LOCK_GAIN * vx_chassis_cmps * 0.01f;  /* cm/s → m/s */
         }
-        /* 纵向移动 (last_body_vy ≈ 0): 修残余横向漂移 */
+        /* 纵向移动 (last_body_vy ≈ 0): 修残余横向漂移 (符号同 vx) */
         if (fabsf(last_body_vy) < SPEED_PERP_LOCK_CMD_THRESHOLD_MS &&
             fabsf(vy_chassis_cmps) > SPEED_PERP_LOCK_DEADBAND_CMPS) {
-            last_body_vy += -SPEED_PERP_LOCK_GAIN * vy_chassis_cmps * 0.01f;
+            last_body_vy += SPEED_PERP_LOCK_GAIN * vy_chassis_cmps * 0.01f;
         }
     }
 
