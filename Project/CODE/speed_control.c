@@ -105,7 +105,7 @@ static float s_prev_speed_target[4] = {0.0f, 0.0f, 0.0f, 0.0f};  /* 上一拍 4 
  * 调参: SPEED_PERP_LOCK_GAIN 0 → 0.3 → 0.5(默认)→ 0.7,>1.0 易震荡
  * 紧急逃生: SPEED_PERP_LOCK_ENABLED 0
  * ================================================================== */
-#define SPEED_PERP_LOCK_ENABLED         (0)        /* 总开关: 1=启用, 0=禁用 (默认关, 现场验证稳了再开) */
+#define SPEED_PERP_LOCK_ENABLED         (1)        /* 总开关: 1=启用, 0=禁用 (默认关, 现场验证稳了再开) */
 #define SPEED_PERP_LOCK_GAIN            (0.5f)     /* 反馈增益, 无量纲 0~1, 起步 0.5 */
 #define SPEED_PERP_LOCK_DEADBAND_CMPS   (0.5f)     /* 死区 cm/s, 滤编码器噪声, <0.5 cm/s 不修 */
 #define SPEED_PERP_LOCK_CMD_THRESHOLD_MS (0.01f)   /* |last_body_v*| < 此值视为"没指令轴向", 单位 m/s */
@@ -426,6 +426,9 @@ void PID_thread_entry_1(void *arg) {
     // 3. 由四个增量式 PID 跟踪轮速。
     update_motion_ramp();
 
+    /* 调参模式标志 (v4 + v3 都要用,提上来共用) */
+    const int tuning_active = pid_tuning_mode_is_enabled();
+
     /* v4: 底盘速度层垂直方向锁定 (5ms 内环)
      * 1-cycle 延迟控制: 本循环开头读的 encoder 是上拍 PWM 指令的实际响应,
      *                  → 反解出来的 vx/vy_chassis 是上一拍的真实车体速度
@@ -470,8 +473,7 @@ void PID_thread_entry_1(void *arg) {
                                     encoder_Left_B_speed,  encoder_Right_B_speed};
         const float ref_target[4] = {VLeft_F.Target, VRight_F.Target,
                                      VLeft_B.Target,  VRight_B.Target};
-        /* 调参模式：单轮辨识,耦合/前馈必须关闭,否则会带飞其他轮子 */
-        const int   tuning_active = pid_tuning_mode_is_enabled();
+        /* tuning_active 已在外层声明(v4 + v3 共用),见 update_motion_ramp() 之后 */
         const float cc_gain_eff   = (SPEED_CC_ENABLED && !tuning_active) ? g_speed_cc_gain : 0.0f;
         const float ff_gain_eff   = (SPEED_FF_ENABLED && !tuning_active) ? g_speed_ff_gain : 0.0f;
 
