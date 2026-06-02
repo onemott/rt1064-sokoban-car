@@ -49,6 +49,14 @@ MODEL_THRESH  = 0.10         # 单帧最低置信度（仅滤除明显噪声，�
 MODEL_FRAMESIZE = sensor.QVGA
 MODEL_WINDOWING = (224, 224)
 
+# ----- 传感器热稳定配置 -----
+# OV2640 模拟前端(BLC / LSC / color matrix / 暗电流)上电后需要时间稳定
+# skip_frames(time=200) 只 flush 了 I/O 队列,200ms 远不够模拟前端收敛
+# 现场现象: 冷启动后立刻发车,首点要跑多轮投票才过;
+#          多上电 1~2 秒再发车,首点一次过 → 物理热稳定是关键
+# 改回 200 可快速复现老行为
+SENSOR_WARMUP_MS = 1500     # skip_frames(time=) 等待时间(ms),默认 1500
+
 # ----- 通用配置 -----
 ENABLE_DIAG   = False        # True=每帧打印全部 11 类分数，False=仅打印决策结果
 PRINT_EVERY   = 0           # 每 N 帧打印一次状态行（0 = 不打印）
@@ -561,7 +569,7 @@ sensor.set_vflip(True)
 time.sleep_ms(100)
 sensor.set_hmirror(True)
 time.sleep_ms(100)
-sensor.skip_frames(time=200)
+sensor.skip_frames(time=SENSOR_WARMUP_MS)
 
 
 # ==================== 启动 & 加载模型 ====================
