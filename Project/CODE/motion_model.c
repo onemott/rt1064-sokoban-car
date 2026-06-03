@@ -1,4 +1,34 @@
 #include "My_all_headfile.h"
+// [省赛调音 2026-06-03] 全局平移角度环"加力"总开关
+//   设计目的: 省赛 4 天倒计时, 想加强全局平移过程中角度环的自稳能力.
+//   行为:
+//     0 = 走原值(0.105 / 0.10 / 15.0), 代码与未加本块时完全等价.
+//     1 = 走 BOOST_ 三值(用户自行填, 见下方占位说明).
+//   范围: 仅影响 SysAnglePID_kp / kd / SysAPID_MaxO 三个运行期初值.
+//         SysAnglePID_ki = 0 不动; SysAPID_MaxI = 5.0 不动; 死区不动.
+//   不影响: 全局平移的 v_x_g/v_y_g 路径、POS_KP/KD/TAPER、麦轮逆解、menu.c (按用户要求忽略).
+//
+//   使用流程:
+//     1. 把 ANGLE_PID_BOOST_ENABLED 改成 1
+//     2. 填下方 3 个 BOOST_ 占位值(0.0f -> 你的目标值)
+//     3. 编译烧录
+//   ⚠️ 建议先跑档 A 保守值, 确认没震荡再上档 B 激进.
+//
+//   Agent 边界: 本块为结构性预编译总开关, agent 只加 #if/#else 框架;
+//               BOOST_ 三值必须由用户自行填入, agent 不擅自赋值.
+//   详见 CHANGELOG.md 2026-06-03 段.
+#define ANGLE_PID_BOOST_ENABLED  (1)
+
+#if ANGLE_PID_BOOST_ENABLED
+// ⚠️ 用户填值: 把下方 0.0f 改成你想要的非零值, 否则角度环输出恒 0 -> 车头不纠偏!
+//   建议档 A 保守 (先试这个):  kp=0.14f  kd=0.15f  MaxO=20.0f
+//   建议档 B 激进 (档 A 不够再上): kp=0.18f  kd=0.22f  MaxO=30.0f
+//   自检: 长段 (>6cm) 稳态串口打 SysAnglePID_out 应稳定在 ±1.0 内;
+//         超过 ±3~5 抖 = KD 太大 / KF 角度噪声被放大; 超过 ±10 = 震荡.
+#define ANGLE_PID_KP_BOOST   (0.13f)
+#define ANGLE_PID_KD_BOOST   (0.1f)
+#define ANGLE_PID_MAXO_BOOST (15.0f)
+#endif
 
 // --- Global Variables ---
 MotionMode current_motion_mode = MOTION_MODE_P2P; // MOTION_MODE_P2P Set to P2P as default ，other is "MOTION_MODE_PURE_PURSUIT;"
@@ -186,36 +216,6 @@ float current_angle = 0.0f; // Initialized by IMU (zf_device_imu963ra.c)
 float current_angle_xunji = 0;
 uint16 current_angle_start_flag = 0;
 
-// [省赛调音 2026-06-03] 全局平移角度环"加力"总开关
-//   设计目的: 省赛 4 天倒计时, 想加强全局平移过程中角度环的自稳能力.
-//   行为:
-//     0 = 走原值(0.105 / 0.10 / 15.0), 代码与未加本块时完全等价.
-//     1 = 走 BOOST_ 三值(用户自行填, 见下方占位说明).
-//   范围: 仅影响 SysAnglePID_kp / kd / SysAPID_MaxO 三个运行期初值.
-//         SysAnglePID_ki = 0 不动; SysAPID_MaxI = 5.0 不动; 死区不动.
-//   不影响: 全局平移的 v_x_g/v_y_g 路径、POS_KP/KD/TAPER、麦轮逆解、menu.c (按用户要求忽略).
-//
-//   使用流程:
-//     1. 把 ANGLE_PID_BOOST_ENABLED 改成 1
-//     2. 填下方 3 个 BOOST_ 占位值(0.0f -> 你的目标值)
-//     3. 编译烧录
-//   ⚠️ 建议先跑档 A 保守值, 确认没震荡再上档 B 激进.
-//
-//   Agent 边界: 本块为结构性预编译总开关, agent 只加 #if/#else 框架;
-//               BOOST_ 三值必须由用户自行填入, agent 不擅自赋值.
-//   详见 CHANGELOG.md 2026-06-03 段.
-#define ANGLE_PID_BOOST_ENABLED  (1)
-
-#if ANGLE_PID_BOOST_ENABLED
-// ⚠️ 用户填值: 把下方 0.0f 改成你想要的非零值, 否则角度环输出恒 0 -> 车头不纠偏!
-//   建议档 A 保守 (先试这个):  kp=0.14f  kd=0.15f  MaxO=20.0f
-//   建议档 B 激进 (档 A 不够再上): kp=0.18f  kd=0.22f  MaxO=30.0f
-//   自检: 长段 (>6cm) 稳态串口打 SysAnglePID_out 应稳定在 ±1.0 内;
-//         超过 ±3~5 抖 = KD 太大 / KF 角度噪声被放大; 超过 ±10 = 震荡.
-#define ANGLE_PID_KP_BOOST   (0.13f)
-#define ANGLE_PID_KD_BOOST   (0.1f)
-#define ANGLE_PID_MAXO_BOOST (15.0f)
-#endif
 
 // Angle PID Variables
 float SysAnglePID_out = 0;
@@ -2932,9 +2932,19 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                                 v_profile_y = direction_y * profile_state.profile_speed_limit;
                             }
                             const float eff_err_x   = (fabsf(err_x) < deadband_cm) ? 0.0f : err_x;
+#if AXIS_LOCK_INNER_PD_ENABLED
+                            // [axis-lock-inner-pd 2026-06-03] 内层轴锁模式:
+                            //   X 进死区截断 (主轴), Y 不进死区 (副轴独立锁, 漂移在 [0, deadband) 时仍参与 PD)
+                            //   d_err_y 跟随 eff_err_y 始终参与 (不靠死区触发截断, 避免 Y 抖)
+                            const float eff_err_y   = err_y;
+                            const float eff_d_err_x = (eff_err_x == 0.0f) ? 0.0f : d_err_x;
+                            const float eff_d_err_y = d_err_y;
+#else
+                            // 旧逻辑: 双轴进死区 + d_err 在 eff_err=0 时被截断
                             const float eff_err_y   = (fabsf(err_y) < deadband_cm) ? 0.0f : err_y;
                             const float eff_d_err_x = (eff_err_x == 0.0f) ? 0.0f : d_err_x;
                             const float eff_d_err_y = (eff_err_y == 0.0f) ? 0.0f : d_err_y;
+#endif
                             v_trim_x = eff_err_x * kp_use + eff_d_err_x * kd_use;
                             v_trim_y = eff_err_y * kp_use + eff_d_err_y * kd_use;
                             v_x_g = v_profile_x + v_trim_x;
@@ -2942,6 +2952,18 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                         }
                     }
 
+#if AXIS_LOCK_INNER_PD_ENABLED
+                    // [axis-lock-inner-pd 2026-06-03] 内层轴锁模式:
+                    //   v_mag 只算 X (主轴), Y 不进限幅 → 副轴拉回力不被合成限幅等比稀释
+                    //   v_y_g 保留 v_trim_y 完整输出 (主轴满速时副轴仍能拉回漂移)
+                    v_mag = fabsf(v_x_g);
+                    if (v_mag > profile_state.profile_speed_limit &&
+                        profile_state.profile_speed_limit > 0.0f) {
+                        v_x_g = (v_x_g / v_mag) * profile_state.profile_speed_limit;
+                        v_mag = profile_state.profile_speed_limit;
+                    }
+                    // v_y_g 不限幅 (副轴独立)
+#else
                     v_mag = sqrtf(v_x_g * v_x_g + v_y_g * v_y_g);
                     if (v_mag > profile_state.profile_speed_limit &&
                         profile_state.profile_speed_limit > 0.0f) {
@@ -2949,6 +2971,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                         v_y_g = (v_y_g / v_mag) * profile_state.profile_speed_limit;
                         v_mag = profile_state.profile_speed_limit;
                     }
+#endif
 
                     global_to_robot_vel(v_x_g, v_y_g, pose->theta_deg, &r_v_fwd, &r_v_left);
 
