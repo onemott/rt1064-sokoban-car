@@ -148,8 +148,11 @@ extern "C" {
 #define IMU963RA_MAG_FBR                            0x0B
 #define IMU963RA_MAG_CHIP_ID                        0x0D
 
-#define IMU963RA_ACC_SAMPLE                         (0x3C)                      
-#define IMU963RA_GYR_SAMPLE                         (0x5C)                      
+//#define IMU963RA_ACC_SAMPLE                         (0x3C)                      
+//#define IMU963RA_GYR_SAMPLE                         (0x5C)       
+#define IMU963RA_ACC_SAMPLE                         (0x5C)                      
+#define IMU963RA_GYR_SAMPLE                         (0x3C)     
+
 #define IMU963RA_MAG_SAMPLE                         (0x19)                      
 
 //================================================Internal Register Addresses of IMU963RA================================================
