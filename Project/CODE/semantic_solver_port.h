@@ -1,5 +1,26 @@
 #pragma once
 
+// ============================================================
+// 旋转陀螺仪漂移补偿 (2026-06-03):
+// 背景: 旋转时陀螺仪积分 current_angle 会产生微小漂移, 推箱时车会"歪着推",
+//       累积漂移越大, 后续推箱越歪, 严重时撞墙。
+// 方案: 在 execute_observation_turn() 入口记录右从动轮 (ENCODER_5) 编码器积分
+//       值 + 旋转前的 current_angle 作锚点。摄像头识别完成 → 拿到 ID → 继续
+//       推箱之前, 读取当前右从动轮积分值, 与锚点作差, 乘以 TURN_DRIFT_K 加到
+//       current_angle 上, 同时把 AngleSetpoint 设回 anchor_angle, 让角度环把
+//       车带回旋转前的航向, 直到 |AngleSetpoint - current_angle| < 阈值
+//       或达到超时, 归位结束再继续后续任务。
+// 关闭: ENABLE_TURN_DRIFT_CORRECTION = 0 → 整段宏内代码不编译, 行为回退。
+// 注意: K 和阈值都是经验值, 用宏集中在文件顶部方便调整和回退。
+//   - TURN_DRIFT_K               : 编码器差(脉冲) → 角度(度) 的转换系数
+//   - TURN_DRIFT_RETURN_THRESHOLD_DEG : 归位结束判据(与 turn_to_angle 的 2.0f 一致)
+//   - TURN_DRIFT_RETURN_TIMEOUT_MS    : 归位兜底超时, 防止卡死
+// ============================================================
+#define ENABLE_TURN_DRIFT_CORRECTION   0     // 0=关闭(默认), 1=启用
+#define TURN_DRIFT_K                   (0.01f)
+#define TURN_DRIFT_RETURN_THRESHOLD_DEG (2.0f)
+#define TURN_DRIFT_RETURN_TIMEOUT_MS    (4000u)
+
 // 校准开关：设置为 1 启用 Phase 0（首点观察） 视觉校准，0 则跳过校准直接使用里程计位置
 #define ENABLE_PHASE0_CALIBRATION 0
 
@@ -79,8 +100,8 @@
 // 仅当 debug_stats 开启时生效; 日常调试建议置 0 以减少日志噪音
 #define SDBG_DIR_SCORE_VERBOSE         0
 
-// 串口调试输出精简开关：
 // 0 = 完整输出（默认，行为不变）
+// 串口调试输出精简开关：
 // 1 = 极简输出（仅保留错误/警告/关键结果，sdbg_step/sdbg_auto 逐帧地图原封保留）
 #define SDBG_MINIMAL_OUTPUT 1
 
@@ -103,9 +124,9 @@
 // Type B: 推箱到位前(未送达) — 自然推箱，无额外补偿，保持标准 1 格(20cm)中心距
 #define PUSH_NORMAL_COLLISION_MARGIN_GRID          (0.0f)
 // Type C Segment 1: 绕箱离开段 — 侧向绕行段多退 5cm，确保逼近箱子时保持安全距离
-#define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.3f)
+#define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.5f)
 // Type D: 推箱送达目的地 — 反向压入 5cm，中心距 <=15cm 确保箱子完全推入目标
-#define PUSH_DELIVER_COLLISION_MARGIN_GRID         (-0.25f)
+#define PUSH_DELIVER_COLLISION_MARGIN_GRID         (-0.3f)
 
 // ============================================================================
 // Classic Solver — 优化开关（集中管理，按需调整）

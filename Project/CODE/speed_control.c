@@ -49,8 +49,8 @@ SpeedPidParams g_speed_pid_params[4] = {
  * 紧急逃生：把任一全局改成 0 重编即可单独关掉那项,不用动结构。
  * 调参模式 (PID_TUNING_EXCLUSIVE_ENABLED) 下所有增强自动绕开,避免干扰单轮辨识。
  * ================================================================== */
-#define SPEED_FF_ENABLED        (1)         /* 方案1 总开关：1=启用，0=禁用 */
-#define SPEED_CC_ENABLED        (1)         /* 方案3 总开关：1=启用，0=禁用 */
+#define SPEED_FF_ENABLED        (0)         /* 方案1 总开关：1=启用，0=禁用 */
+#define SPEED_CC_ENABLED        (0)         /* 方案3 总开关：1=启用，0=禁用 */
 #define SPEED_LOOP_DT_SEC       (0.005f)    /* 5ms 控制周期(PIT_CH0) */
 #define SPEED_REF_ACCEL_CAP     (50.0f)     /* ref_accel 物理上限(脉冲/cycle²)
                                               *   麦轮 + 5:1 齿比典型值:
@@ -82,7 +82,7 @@ SpeedPidParams g_speed_pid_params[4] = {
  *   关闭: 把这个宏改 100.0f (大于任何合理 |body_vy|) 或 SPEED_CC_ENABLED=0 都行. */
 #define SPEED_CC_DISABLE_STRAIGHT_THRESH (0.10f)
 
-float g_speed_ff_gain = 1.0f;        /* 前馈增益 PWM/(脉冲/cycle²), 现场验证 1.0 稳 */
+float g_speed_ff_gain = 0.2f;//1.0f;        /* 前馈增益 PWM/(脉冲/cycle²), 现场验证 1.0 稳 */
 float g_speed_cc_gain = 0.10f;       /* 交叉耦合, 起步 0.10, >0.20 易抖 */
 static float s_prev_speed_target[4] = {0.0f, 0.0f, 0.0f, 0.0f};  /* 上一拍 4 轮 Target, 顺序 LF/RF/LB/RB */
 
@@ -401,6 +401,19 @@ void PID_thread_entry_1(void *arg) {
     // 省赛: 累加器保持 0, 不让悬空噪声累计
     encoder_data5_position = 0;
     encoder_data6_position = 0;
+#endif
+
+#if ENABLE_TURN_DRIFT_CORRECTION
+    // 漂移补偿独立累加: 绕开 FOLLOWER_DISABLED 保护, 单独读 ENCODER_5
+    // QTIMER 硬件, 累加到 semantic_solver_port.cpp 内部的
+    // s_turn_drift_enc5_sum 里。必须在 encoder_clear_count(ENCODER_5) 之前读,
+    // 否则读到 0。注意: 我们直接走 QTIMER, 不受 #if !FOLLOWER_DISABLED 屏蔽,
+    // 也不会污染 encoder_Follower1_speed (省赛下被强制 0 那是 KF 的事, 我们独立)
+    {
+        extern void solver_on_enc5_tick(int32_t delta);
+        int32_t _enc5_raw = encoder_get_count(ENCODER_5);
+        solver_on_enc5_tick(-_enc5_raw);  // 取反对齐 "推车向前为正" 约定
+    }
 #endif
 
     encoder_clear_count(ENCODER_1);

@@ -4019,11 +4019,31 @@ static bool observation_wait_model_ready(bool is_box, uint32_t timeout_ms)
 
 } // namespace
 
+// ============================================================
+// 旋转陀螺仪漂移补偿 (2026-06-03) — 前向声明
+// 详细定义见文件下方 normalize_heading_deg_local() 之后。
+// execute_observation_turn() 在 4022 行就调用, 必须先把声明放前面。
+// ============================================================
+#if ENABLE_TURN_DRIFT_CORRECTION
+// speed_control.c::PID_thread_entry_1 每 5ms 调一次, 喂 ENCODER_5 增量给我们
+// 累加 (取反对齐 "推车向前为正" 约定, 跟原 encoder_Follower1_speed 一致)
+// 用 extern "C" 是因为 speed_control.c 是 C 文件, 必须 C-linkage
+extern "C" void solver_on_enc5_tick(int32_t delta);
+static inline void solver_record_turn_anchor(void);
+static void solver_apply_turn_drift_correction(const char* reason_tag);
+#endif
+
 bool SemanticSolver::execute_observation_turn(point target_pos, const char* pause_reason) {
     if (dry_run) {
         solver_log("dry_run: skip turn to (%d,%d)", target_pos.x + 1, target_pos.y + 1);
         return true;
     }
+
+#if ENABLE_TURN_DRIFT_CORRECTION
+    // 旋转开始瞬间记录: 右从动轮编码器积分 + 当前 current_angle
+    // (摄像头识别完成后会调 solver_apply_turn_drift_correction 归位)
+    solver_record_turn_anchor();
+#endif
 
     bool turned_to_target = turn_to_face_static(player, target_pos);
     if (turned_to_target &&
@@ -4954,11 +4974,18 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 solver_next_dir = move_str[0];
                 
                 extern int g_motion_profile_bucket;
-                if (action.type == ActionType::PUSH && dist > 1) {
+                // EXPLODE 的速度策略与 PUSH 一致:
+                //   - 2+ 格 → LONG (推箱 / 炸墙) 起步摩擦稳, a_acc 不需要太狠
+                //   - 1 格  → SHORT (推 / 走 / 炸) 贴箱侧不冲, 横向过冲留缓冲
+                // 省赛不上炸弹, 但代码先支持, 区赛/国赛用
+                if (dist > 1 &&
+                    (action.type == ActionType::PUSH ||
+                     action.type == ActionType::EXPLODE)) {
                     g_motion_profile_bucket = MOTION_BUCKET_LONG;
                 } else if (dist == 1 &&
                            (action.type == ActionType::PUSH ||
-                            action.type == ActionType::MOVE)) {
+                            action.type == ActionType::MOVE ||
+                            action.type == ActionType::EXPLODE)) {
                     g_motion_profile_bucket = MOTION_BUCKET_SHORT;
                 } else {
                     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
@@ -5423,11 +5450,15 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             move_set_segment_preview(&preview);
             
             extern int g_motion_profile_bucket;
-            if (action.type == ActionType::PUSH && dist > 1) {
+            // EXPLODE 的速度策略与 PUSH 一致 (见上方 plan-step 块同款注释)
+            if (dist > 1 &&
+                (action.type == ActionType::PUSH ||
+                 action.type == ActionType::EXPLODE)) {
                 g_motion_profile_bucket = MOTION_BUCKET_LONG;
             } else if (dist == 1 &&
                        (action.type == ActionType::PUSH ||
-                        action.type == ActionType::MOVE)) {
+                        action.type == ActionType::MOVE ||
+                        action.type == ActionType::EXPLODE)) {
                 g_motion_profile_bucket = MOTION_BUCKET_SHORT;
             } else {
                 g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
@@ -6022,7 +6053,7 @@ static bool turn_to_angle(float target_angle) {
 static bool turn_to_face_static(point player_pos, point target_pos) {
     int dx = target_pos.x - player_pos.x; // row diff (Down+)
     int dy = target_pos.y - player_pos.y; // col diff (Right+)
-    
+
     // Mapping Grid (Row, Col) to Angle (0=Right, 90=Down)
     // dx=1 (Down) -> 90
     // dx=-1 (Up) -> -90
@@ -6031,21 +6062,118 @@ static bool turn_to_face_static(point player_pos, point target_pos) {
     // CORRECTION based on motion_model.c:
     // Angle 0: Robot Fwd aligns with Global Down (Y+)
     // Angle 90: Robot Fwd aligns with Global Right (X+)
-    
+
     float target_angle = 0;
     if (dx > 0) target_angle = 0.0f;      // Down
     else if (dx < 0) target_angle = 180.0f; // Up
     else if (dy > 0) target_angle = 90.0f;  // Right
     else if (dy < 0) target_angle = -90.0f; // Left
-    
+
     return turn_to_angle(target_angle);
 }
 
+// ============================================================
+// 旋转陀螺仪漂移补偿 (2026-06-03) — 见 semantic_solver_port.h 顶部注释
+// ------------------------------------------------------------
+// 独立累加 (绕开 FOLLOWER_DISABLED 的 encoder_data5_position 强制清零):
+//   speed_control.c::PID_thread_entry_1() 末尾, 在
+//   encoder_clear_count(ENCODER_5) 清零之前, 调
+//   solver_on_enc5_tick(-encoder_get_count(ENCODER_5))
+//   我们这边只把 delta 累加到 s_turn_drift_enc5_sum, 不读任何
+//   现有变量。这样省赛拆从动轮模式 (FOLLOWER_DISABLED=1) 下,
+//   encoder_data5_position 仍被强制 0, 但我们的累加器照常工作。
+// 用法:
+//   execute_observation_turn() 入口 → solver_record_turn_anchor()
+//   摄像头识别完成 → solver_apply_turn_drift_correction(reason)
+// 关闭: ENABLE_TURN_DRIFT_CORRECTION = 0 整段消解, 行为回退到现状。
+// ============================================================
+#if ENABLE_TURN_DRIFT_CORRECTION
+// 注: speed_control.c 用 int32_t (stdint.h 风格), 跟这边保持一致避免类型警告
+extern "C" void solver_on_enc5_tick(int32_t delta);
+static inline void solver_record_turn_anchor(void);
+static void solver_apply_turn_drift_correction(const char* reason_tag);
+
+// 独立累加器 — 跟 speed_control.c::encoder_data5_position 完全解耦
+// speed_control.c 每 5ms 喂一次增量 (5ms 周期读 + 取反 + 累加, 见该文件末尾)
+static int32  s_turn_drift_enc5_sum = 0;    // 累计 ENCODER_5 脉冲 (取反后, 向前为正)
+// anchor 快照
+static int32  s_turn_anchor_enc5    = 0;    // 旋转开始时的 s_turn_drift_enc5_sum
+static float  s_turn_anchor_angle   = 0.0f; // 旋转开始时的 current_angle
+static uint8  s_turn_anchor_valid   = 0u;   // 1=有 anchor 待 apply, 0=无
+
+// 5ms 周期 hook: 由 speed_control.c::PID_thread_entry_1() 调用
+// 必须 extern "C" 包裹: speed_control.c 是 C 文件, C-linkage 才能找到符号
+extern "C" void solver_on_enc5_tick(int32_t delta)
+{
+    s_turn_drift_enc5_sum += delta;
+}
+
+// 在 execute_observation_turn() 入口处调用, 记录"旋转开始瞬间"的快照。
+// dry_run 模式下不实际旋转, 也跳过 anchor 记录(后续 apply 会被 dry_run 跳过)。
+static inline void solver_record_turn_anchor(void)
+{
+    s_turn_anchor_enc5  = s_turn_drift_enc5_sum;
+    s_turn_anchor_angle = current_angle;
+    s_turn_anchor_valid = 1u;
+    SDBG_LOG("[TURN-DRIFT] anchor set enc5=%d angle=%.2f\n",
+              (int)s_turn_anchor_enc5, (double)s_turn_anchor_angle);
+}
+
+// 摄像头识别完成后调用: 读独立累加器 s_turn_drift_enc5_sum 当前值, 与
+// anchor 作差, 乘 K 加到 current_angle 上, 同时把 AngleSetpoint 设回
+// anchor_angle, 等角度环把车带回到 anchor 角度, 误差 < 阈值或达到超时即返回。
+// reason_tag 仅用于日志, 不影响行为。
+static void solver_apply_turn_drift_correction(const char* reason_tag)
+{
+    if (!s_turn_anchor_valid) {
+        SDBG_LOG("[TURN-DRIFT] skip %s: no anchor\n",
+                  reason_tag ? reason_tag : "?");
+        return;
+    }
+    // 注: dry_run 模式下 execute_observation_turn 入口直接 return,
+    //     不会设 anchor, 所以这里 s_turn_anchor_valid 必为 0, 上面会早返。
+    //     实际所有调用点(phase 0/phase 1 识别完成)都只在 !dry_run 分支调,
+    //     不需要在归位函数里再判一次 dry_run。
+
+    int32  delta_encoder    = s_turn_drift_enc5_sum - s_turn_anchor_enc5;
+    float  angle_correction = (float)delta_encoder * TURN_DRIFT_K;
+
+    // 按用户原话: 差值乘 K 加到 current_angle 上; 角度设定值设回 anchor
+    current_angle += angle_correction;
+    AngleSetpoint  = s_turn_anchor_angle;
+
+    SDBG_LOG("[TURN-DRIFT] apply %s: d_enc=%d d_ang=%.3f anchor=%.2f set=%.2f cur=%.2f\n",
+              reason_tag ? reason_tag : "?", (int)delta_encoder,
+              (double)angle_correction,
+              (double)s_turn_anchor_angle,
+              (double)AngleSetpoint,
+              (double)current_angle);
+
+    // 等角度环把车带回 anchor 角度
+    uint32_t t0 = rt_tick_get();
+    while (rt_tick_get() - t0 < TURN_DRIFT_RETURN_TIMEOUT_MS) {
+        float err = AngleSetpoint - current_angle;
+        if (fabsf(err) < TURN_DRIFT_RETURN_THRESHOLD_DEG) {
+            SDBG_LOG("[TURN-DRIFT] settled %s err=%.3f elapsed=%dms\n",
+                      reason_tag ? reason_tag : "?",
+                      (double)err, (int)(rt_tick_get() - t0));
+            break;
+        }
+        // 维持 0 平移, 让角度环独立工作
+        move_omnidirectional(0, 0, 0, 0);
+        rt_thread_mdelay(20);
+    }
+    move_stop();
+    // 单次有效, 防止下一次非旋转路径意外触发
+    s_turn_anchor_valid = 0u;
+}
+#endif
+
 // ----------------------------------------------------------------------------
 // select_nearest_return_target
-// 浠庡乏鍙充袱涓彂杞﹀尯涓績鐩爣涓€夋嫨璺濈褰撳墠浣嶇疆鏈€杩戠殑涓€涓?
-// cur_x, cur_y    杈撳叆锛氬綋鍓嶇墿鐞嗗潗鏍囷紙cm锛?
-// target_row/col  杈撳嚭锛氭渶杩戠洰鏍囩偣缃戞牸鍧愭爣锛圙0锛?
+// 从左右两个发车区中心目标中选择距离当前位置最近的一个
+// cur_x, cur_y    输入: 当前物理坐标(cm)
+// target_row/col  输出: 最近目标点网格坐标(G0)
 // ----------------------------------------------------------------------------
 struct ReturnTargetSelection {
     int anchor_row_g0;
@@ -6070,7 +6198,7 @@ static void select_nearest_return_target(
     ReturnTargetSelection* target)
 {
 #if RETURN_TO_ORIGINAL_ZONE
-    // 浼樺厛浣跨敤鍑哄彂鍓嶅綍鍒剁殑瀹炴祴 ABS 缁濆鍧愭爣浣滀负杩旇埅缁堢偣
+    // 优先使用发车前录制的 ABS 绝对坐标作为返航终点(RECORDED 模式)
     if (g_start_zone_recorded_valid) {
         float rec_row = g_start_zone_recorded_abs_row_g0;
         float rec_col = g_start_zone_recorded_abs_col_g0;
@@ -6166,6 +6294,11 @@ static MoveResult execute_return_target_visual_guided_float(float target_row_1ba
     int target_row_display = (int)(target_row_1based + 0.5f);
     int target_col_display = (int)(target_col_1based + 0.5f);
     MoveResult move_ret = MOVE_RESULT_ABORTED;
+    // 2026-06-02 fix: dock 拉回前重置 trust 到基线 (pct=100)
+    //   之前 LONG/SHORT 段可能把 KF 切到 K=0.95 (LONG) 或 K=0.83 (SHORT)
+    //   dock 拉回是 4+ grid 斜向移动, 过信从动轮会让斜向累积误差被当真值 → 位置飘
+    //   重置到 pct=100 → R=0.25 → K=0.88, 跟 5/29 之前 (无 trust 调度) 行为一致
+    motion_set_follower_trust_pct(100);
     if (!semantic_execute_visual_guided_float(target_row_1based,
                                               target_col_1based,
                                               0u,
@@ -6864,6 +6997,12 @@ void SemanticSolver::solve() {
                     rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 mode: %s",
                                 game_mode == 0 ? "Classic" : "Semantic");
                     if (game_mode != 0) buzzer_try_send(1);
+#if ENABLE_TURN_DRIFT_CORRECTION
+                    // Phase 0 观察完成: 用 execute_observation_turn() 入口记录的
+                    // 编码器 + current_angle 锚点, 修正陀螺仪漂移, 把车带回到
+                    // 旋转前的航向, 再继续后续任务。
+                    solver_apply_turn_drift_correction("phase0-recog-done");
+#endif
                     SDBG_LOG("[DIAG-12] before 2nd print_grid, game_mode=%d\n", game_mode);
                     print_grid();
                     SDBG_LOG("[DIAG-13] after 2nd print_grid, phase0 complete\n");
@@ -7073,6 +7212,11 @@ void SemanticSolver::solve() {
                                (int)incoming_id,
                                (int)(rt_tick_get() - req_start));
                 }
+#if ENABLE_TURN_DRIFT_CORRECTION
+                // Phase 1 观察完成: 修正陀螺仪漂移, 把车带回到旋转前航向,
+                // 再继续后续 mark_semantic_observation_* / 推箱动作。
+                solver_apply_turn_drift_correction("phase1-recog-done");
+#endif
             }
             
             // 6. Update ID
