@@ -129,15 +129,17 @@
 // Type D: 推箱送达目的地 — 反向压入 ， 确保箱子完全推入目标
 #define PUSH_DELIVER_COLLISION_MARGIN_GRID         (-0.5f)
 
-// 观察 margin 障碍物夹紧 (2026-06-03 加):
-//   1 = 当 observe_pos 之外、margin 方向上 1 grid 内有 box / target / 墙时,
+// 观察 margin 障碍物夹紧 (2026-06-03 加, 2026-06-04 修订):
+//   1 = 当 observe_pos 之外、margin 方向上 1 grid 内有 box / 墙时,
 //       把 OBSERVE_COLLISION_MARGIN_GRID 临时降为 0, 避免车体 0.20 grid(4cm)
-//       物理覆盖下一个 box / target
+//       物理覆盖下一个 box / 撞墙
+//   注: target(目的地)不算障碍 — target 在物理属性上相当于空地, 可以经过;
+//       只有"观察 target"时需保持 1+OBSERVE_COLLISION_MARGIN_GRID 距
+//       (那是观察 target 的约束, 不是 margin 方向的障碍约束)
 //   0 = 关闭(默认,行为与历史一致 — 省赛 4 天倒计时, 先保持现状, 等用户拍板翻 1)
-// 修两类碰撞漏洞:
+// 修一类碰撞漏洞:
 //   1) 邻箱单格 box(3,5) box(5,5) gap(4,5) → 观察 A 时 margin 推车啃 B 4cm
-//   2) box-target 背靠背 box(5,5) target(3,5) → 旋转 180° 观察 target 时
-//      车体覆盖 target 数字, 识别失败
+//   2) box 外侧是墙 → 推车撞墙 (越界也算)
 // 注意: B/C/D 三类 margin 不动; 只针对 Type A 观察阶段
 #define OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED  0
 
@@ -552,7 +554,8 @@ private:
     void set_box_pos(char id, point p);
 
     // 观察 margin 障碍物夹紧: 返回 (observe -> target) 方向 1 grid 内
-    // 无 box/target/墙时的安全 margin; 否则返回 0.0f
+    // 无 box / 墙时的安全 margin; 否则返回 0.0f
+    // (target 是空地, 不算障碍)
     // OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED = 0 时直接返回 proposed_margin
     float clamp_observe_margin_for_obstacles(point observe_pos,
                                              point target_pos,

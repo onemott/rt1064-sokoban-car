@@ -443,11 +443,10 @@ float SemanticSolver::clamp_observe_margin_for_obstacles(point observe_pos,
                 return 0.0f;
             }
         }
-        for (int k = 0; k < target_count; ++k) {
-            if (targets[k].active && targets[k].pos == past) {
-                return 0.0f;
-            }
-        }
+        // 注意 (2026-06-04 修订): target(目的地) 不算障碍 — target 在物理属性上
+        //   相当于空地, 可以经过; 只有"观察 target"时需保持
+        //   1+OBSERVE_COLLISION_MARGIN_GRID 距(那是观察 target 的约束,
+        //   不是 margin 方向的障碍约束)。此前的 target 循环已删除。
     }
 #endif
     return proposed_margin_grid;
