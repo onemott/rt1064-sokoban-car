@@ -1,5 +1,96 @@
 # Changelog
 
+## ❗EXCEPTION❗ follower-as-odom-current — 2026-06-03 21:50
+
+> **省赛 4 天倒计时应急实验路径** — 加 1 个总开关 + 2 处 `#if/#endif` 包装,
+> 默认行为**完全不变**, 一个宏切到 1 即可启用从动轮 5/6 编码器积分直接喂
+> `current_position`, KF 不参与. 终极回退 3 步任选, 改宏重编即生效.
+
+### 状态
+
+- **默认 `FOLLOWER_AS_ODOM_CURRENT = 0`**: 行为与未加本块**完全等价**, `current_position`
+  仍来自 `observer_pose` (4 主动轮解算路径).
+- **切到 1** 同时把 `FOLLOWER_DISABLED` 从 1 改回 0: `current_position` 改成从动轮
+  5/6 编码器积分直喂, observer 仍跑但不再反向写 `current_position`, KF 仍跑
+  `simple_kf_predict` 但状态不影响位置环.
+- **配对警告**: 本宏 = 1 时 `FOLLOWER_DISABLED` 必须 = 0, 否则 `speed_control.c` 强制
+  把 `encoder_data5/6` 清零, 新积分段被 `#if` 消解, `pose_observer_publish_locked`
+  写 `current_position` 也被 `#if` 跳过 → **`current_position` 永远不更新, 车停在原位**.
+  现场改完务必 `sdbg_pos_status` 验证 X/Y 跟着主动轮动起来.
+
+### 改动 (1 个总开关 + 2 处 #if/#endif 包装)
+
+**1. `Project/CODE/motion_model.h:178-190`** — 在 `FOLLOWER_DISABLED` 紧下方加新宏
++ 完整说明 (回退步骤 + 配对警告):
+
+```c
+// [follower-as-odom 2026-06-03] 省赛 4 天倒计时实验路径 (跟 FOLLOWER_DISABLED 解耦)
+#define FOLLOWER_AS_ODOM_CURRENT (0)
+```
+
+**2. `Project/CODE/motion_model.c:1520-1526`** — `pose_observer_publish_locked` 里
+写 `current_position.x/y` 的 2 行用 `#if !FOLLOWER_AS_ODOM_CURRENT` 包装, 默认分支
+完全保留原代码:
+
+```c
+if (POSE_OBSERVER_ENABLED) {
+    observer_pose = g_pose_observer.pose_now;
+#if !FOLLOWER_AS_ODOM_CURRENT
+    // 默认: observer_pose 反向写 current_position (4 主动轮解算来源)
+    current_position.x = observer_pose.x_cm;
+    current_position.y = observer_pose.y_cm;
+#endif
+}
+```
+
+**3. `Project/CODE/motion_model.c:2318-2339`** — `update_position` 5ms 周期,
+POSE_OBSERVER 块之后 + KF 块之前, 插入从动轮积分段 (用 `#if !FOLLOWER_DISABLED &&
+FOLLOWER_AS_ODOM_CURRENT` 包装, 默认整段消解):
+
+```c
+//   5ms 周期, 跟 observer.predict 同步; 旋转期间自动跳过
+//   符号约定沿用 simple_kf_update_from_follower (motion_model.c:4226-4227)
+#if !FOLLOWER_DISABLED && FOLLOWER_AS_ODOM_CURRENT
+    if (position_integration_enabled) {
+        rt_base_t level = rt_hw_interrupt_disable();
+        int32_t d5 = encoder_data5_position - s_follower5_last;
+        int32_t d6 = encoder_data6_position - s_follower6_last;
+        s_follower5_last = encoder_data5_position;
+        s_follower6_last = encoder_data6_position;
+        float dx_local = follower_pulse_to_cm(d5); // 5 号朝前
+        float dy_local = follower_pulse_to_cm(d6); // 6 号朝侧
+        float theta_rad = current_angle * DEGREE_TO_RAD;
+        float c = cosf(theta_rad);
+        float s = sinf(theta_rad);
+        current_position.x += dx_local * s + dy_local * c;
+        current_position.y += dx_local * c - dy_local * s;
+        rt_hw_interrupt_enable(level);
+    }
+#endif
+```
+
+### 验证清单 (任何路径改动后必跑)
+
+- [ ] `#if/#endif` 配对: 跑 `motion_model.c` 行扫描确认 EOF 深度=0 (已用脚本验证)
+- [ ] 所有 `current_position.x/y =` 写入点: 5 处 (1524-25 / 2335-36 / 4059-60 / 4074-75 / 4114-15), 最后一组是 grid reset 起点同步, 不动
+- [ ] 视觉路径 (`pose_observer_apply_vision` → observer_pose → publish) 不再写 `current_position` (在 1524-25 已被跳过)
+- [ ] `s_follower5_last` / `s_follower6_last` 基线在 `set_current_position_from_grid` (4088-89) / `set_current_position_from_abs_grid` (4128-29) 已被正确重置 (`!FOLLOWER_DISABLED` 分支)
+
+### 启用步骤 (现场)
+
+1. `motion_model.h:176` 把 `FOLLOWER_DISABLED` 从 `(1)` 改成 `(0)`
+2. `motion_model.h:189` 把 `FOLLOWER_AS_ODOM_CURRENT` 从 `(0)` 改成 `(1)`
+3. 重编烧录
+4. **现场必验证**: `sdbg_pos_status` → 推车 1 秒, 看到 X/Y 跟着变 (从动轮实测), KF.x/y
+   也跟着变但**不**作为 current_position 来源; 推车回来 X/Y 归零 (从动轮反向积分
+   自动抵消).
+
+### 回退步骤 (3 步任选)
+
+- **A. 只回退新路径**: `motion_model.h:189` 改回 `(0)` ← **最快, 1 行改动**
+- **B. 回到省赛拆从动轮**: `FOLLOWER_DISABLED=1` + `FOLLOWER_AS_ODOM_CURRENT=0`
+- **C. 回到原版 (省赛前)**: B + KF 信任度宏恢复 100/200/300/80/150
+
 ## angle-pid-boost-switch — 2026-06-03 11:48
 
 ### 状态

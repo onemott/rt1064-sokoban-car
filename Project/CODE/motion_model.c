@@ -1517,8 +1517,13 @@ static void pose_observer_publish_locked(void)
 {
     if (POSE_OBSERVER_ENABLED) {
         observer_pose = g_pose_observer.pose_now;
+#if !FOLLOWER_AS_ODOM_CURRENT
+        // 默认: observer_pose 反向写 current_position (4 主动轮解算来源)
+        // [follower-as-odom 2026-06-03] 新路径: 从动轮积分直接喂 current_position,
+        //   observer_pose 不再覆盖, 位置环读到的就是从动轮实测积分.
         current_position.x = observer_pose.x_cm;
         current_position.y = observer_pose.y_cm;
+#endif
     }
 }
 
@@ -2309,6 +2314,29 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
         fill_direct_pose_snapshot_locked(&s_direct_pose_snapshot, rt_tick_get());
         rt_hw_interrupt_enable(level);
     }
+
+    // [follower-as-odom 2026-06-03] 从动轮 5/6 编码器积分 → current_position 唯一来源
+    //   5ms 周期, 跟 observer.predict 同步; 旋转期间自动跳过 (position_integration_enabled = 0).
+    //   符号约定沿用 simple_kf_update_from_follower (motion_model.c:4226-4227):
+    //     5 号朝前 (enc_fwd), 6 号朝侧 (enc_left), 旋转 (fwd,left) -> (x_global,y_global).
+    //   KF 不参与此路径: KF.predict 继续跑 (见下面 if 块), 状态不影响 current_position.
+#if !FOLLOWER_DISABLED && FOLLOWER_AS_ODOM_CURRENT
+    if (position_integration_enabled) {
+        rt_base_t level = rt_hw_interrupt_disable();
+        int32_t d5 = encoder_data5_position - s_follower5_last;
+        int32_t d6 = encoder_data6_position - s_follower6_last;
+        s_follower5_last = encoder_data5_position;
+        s_follower6_last = encoder_data6_position;
+        float dx_local = follower_pulse_to_cm(d5); // 5 号朝前
+        float dy_local = follower_pulse_to_cm(d6); // 6 号朝侧
+        float theta_rad = current_angle * DEGREE_TO_RAD;
+        float c = cosf(theta_rad);
+        float s = sinf(theta_rad);
+        current_position.x += dx_local * s + dy_local * c;
+        current_position.y += dx_local * c - dy_local * s;
+        rt_hw_interrupt_enable(level);
+    }
+#endif
 
     // 简化卡尔曼滤波器预测步（5ms 周期，仅 x/y，角度由陀螺仪独立给定）
     if (simple_kf_is_initialized(&g_simple_kf) && position_integration_enabled) {

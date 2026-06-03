@@ -175,6 +175,22 @@ extern "C" {
 // 改完重新编译即生效, 不需要动其他宏
 #define FOLLOWER_DISABLED (1)
 
+// [follower-as-odom 2026-06-03] 省赛 4 天倒计时实验路径 (跟 FOLLOWER_DISABLED 解耦)
+//   1 = 从动轮 5/6 编码器积分直接作为 current_position 唯一来源
+//       - 替代 observer_pose (4 主动轮解算) 反向写 current_position
+//       - KF 不参与此路径 (KF.predict 仍跑, 状态不影响 current_position)
+//       - 必须配合 FOLLOWER_DISABLED = 0 (否则 speed_control.c 把 encoder_data5/6 强制清零)
+//       - 旋转期间 (position_integration_enabled = 0) 自动跳过
+//   0 = 现状, current_position 来源 = observer_pose (4 主动轮解算) [默认]
+//   终极回退 (任选, 改宏重编烧录即可):
+//     A. 只回退新路径: 本宏改回 0
+//     B. 回到省赛拆从动轮: FOLLOWER_DISABLED=1 + 本宏=0
+//     C. 回到原版 (省赛前): 本宏=0 + FOLLOWER_DISABLED=0 + KF 信任度宏恢复原值
+//   ⚠️ 配对警告: 本宏=1 时 FOLLOWER_DISABLED 必须=0, 否则两路 #if 互锁导致
+//     current_position 永远不更新 (车停在原位不动). 现场改完务必重编后看
+//     sdbg_pos_status 验证 X/Y 跟着主动轮动起来.
+#define FOLLOWER_AS_ODOM_CURRENT (0)
+
 // ============================================================
 // 旋转陀螺仪漂移补偿 (2026-06-03) — C 兼容镜像
 // ------------------------------------------------------------
