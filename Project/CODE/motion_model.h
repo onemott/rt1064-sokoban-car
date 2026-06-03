@@ -52,11 +52,12 @@ extern "C" {
 //   Y_VEL_CLAMP: 副轴 v_y 独立限幅, 防止 Y 跳变 (KF reseed / observer 量测更新 / 编码器尖刺) 时 v_y 爆炸
 //                推荐范围 0.2-0.4 m/s, 默认 0.3 m/s
 //   Y_DEADBAND_CM: 副轴死区, 0=严格锁 (任何漂移都响应), 0.7=容忍噪声 (跟主轴死区一致)
-//                  严格按"轴锁"语义默认给 0, 嫌 Y 抖可改成 POS_DEADBAND_CM_NORMAL (0.7cm)
+//                  [2026-06-03 审查修复 A1] 默认 0.7cm (POS_DEADBAND_CM_NORMAL) 修车到位抖
+//                  (0.0f 时 y_in_db 永远 false, both_in_db 不触发, 副轴 err=0 但 d_err_y 仍可能输出 v_y 抖动)
 #define INNER_PD_Y_KP            (POS_KP)
 #define INNER_PD_Y_KD            (POS_KD)
 #define INNER_PD_Y_VEL_CLAMP     (0.3f)
-#define INNER_PD_Y_DEADBAND_CM   (0.0f)
+#define INNER_PD_Y_DEADBAND_CM   (POS_DEADBAND_CM_NORMAL)
 // [strict-inner-pd 2026-06-03] 严格独立 PD 主轴参数
 //   X_KP/X_KD: 默认跟 POS_KP/POS_KD 共享 (主环沿用现状符号约定, Kp<0)
 //   X_VEL_CLAMP: 主轴 v_x 独立限幅, 默认 0.5 m/s (跟 profile_speed_limit 同量级, 保持原"满速"能力)

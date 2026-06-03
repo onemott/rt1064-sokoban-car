@@ -2942,15 +2942,27 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                             //   副轴 Kp/Kd 默认跟主轴共享, 用户可独立调 (INNER_PD_Y_KP/KD)
                             //   各自独立限幅 (X_VEL_CLAMP / Y_VEL_CLAMP), 副轴不进 v_mag 合成限幅
                             //   Y setpoint 固定 = target_y, current_y 偏离后被 PD 拉回 (轴锁语义)
+                            //
+                            //   [2026-06-03 审查修复 A2] 主轴 v_x 限幅改用 profile_state.profile_speed_limit
+                            //     (NORMAL/LONG 桶 v_max=1.0, SHORT 桶 v_max=0.6; 起步/末端按 ramp 限, 跟现状 main move 的
+                            //      v_profile = direction * speed_limit 行为一致, 修主轴跑不到满速的问题)
+                            //     INNER_PD_X_VEL_CLAMP 宏保留 (给"硬上限"扩展用), 严格独立 PD 模式下不引用
+                            //
+                            //   [2026-06-03 审查修复 B] 短段桶主轴 Kd 增强
+                            //     SHORT 桶用 POS_KD_SHORT (= -0.05f) 替代 INNER_PD_X_KD (= POS_KD = -0.01f),
+                            //     跟现状 main move 的 kd_use 按桶选逻辑对齐, 防止短段 angle 抖反馈引起 X 位置震荡
                             {
                                 const int x_in_db = (fabsf(err_x) < deadband_cm);
                                 const int y_in_db = (fabsf(err_y) < INNER_PD_Y_DEADBAND_CM);
-                                // 主轴 X: 独立 PD + 限幅
+                                // 主轴 X Kd 按桶选 (B): SHORT 桶增强抑制 angle 抖
+                                const float kd_x_eff = (g_motion_profile_bucket == MOTION_BUCKET_SHORT)
+                                                       ? POS_KD_SHORT : INNER_PD_X_KD;
+                                // 主轴 X: 独立 PD + 限幅 (A2: 限幅用 profile_state.profile_speed_limit, 跟现状 v_profile speed_limit 联动)
                                 const float eff_d_err_x = x_in_db ? 0.0f : d_err_x;
-                                v_x_g = INNER_PD_X_KP * (x_in_db ? 0.0f : err_x) + INNER_PD_X_KD * eff_d_err_x;
-                                if (v_x_g >  INNER_PD_X_VEL_CLAMP) v_x_g =  INNER_PD_X_VEL_CLAMP;
-                                if (v_x_g < -INNER_PD_X_VEL_CLAMP) v_x_g = -INNER_PD_X_VEL_CLAMP;
-                                // 副轴 Y: 独立 PD + 限幅 (轴锁, Y setpoint 固定 = target)
+                                v_x_g = INNER_PD_X_KP * (x_in_db ? 0.0f : err_x) + kd_x_eff * eff_d_err_x;
+                                if (v_x_g >  profile_state.profile_speed_limit) v_x_g =  profile_state.profile_speed_limit;
+                                if (v_x_g < -profile_state.profile_speed_limit) v_x_g = -profile_state.profile_speed_limit;
+                                // 副轴 Y: 独立 PD + 限幅 (轴锁, Y setpoint 固定 = target, 限幅固定 INNER_PD_Y_VEL_CLAMP 防 Y 跳变爆炸)
                                 const float eff_d_err_y = y_in_db ? 0.0f : d_err_y;
                                 v_y_g = INNER_PD_Y_KP * (y_in_db ? 0.0f : err_y) + INNER_PD_Y_KD * eff_d_err_y;
                                 if (v_y_g >  INNER_PD_Y_VEL_CLAMP) v_y_g =  INNER_PD_Y_VEL_CLAMP;
