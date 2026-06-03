@@ -452,10 +452,18 @@ float SemanticSolver::clamp_observe_margin_for_obstacles(point observe_pos,
     return proposed_margin_grid;
 }
 
-// target 观察后退重校: 物理位置从 (observe + margin) 退到整数格
-// 走 execute_plan_step_by_step 1-element path + 反向 offset, 借 odom 实际移动
-// 后退量 = applied_margin_grid (GUARD 之后的值, 不是原始 0.25),
-//          GUARD 拦的时候 safe_margin=0, 后退量=0, 车不白动
+// target 观察后退重校: 物理位置从上一轮 margin 残留退到本轮"自然观察位"
+// 走 execute_plan_step_by_step 1-element path + 正向 2×margin offset,
+// 借 odom 实际移动, 让车到 (observe + margin × dir) 物理 = 距离下个 target 1+margin grid
+// 后退量 = 2 × applied_margin (worst case: 上一轮和本轮观察同 cell 但方向相反)
+//
+// 例: box(5,5) from (4,5) margin -X → 车到 (3.75, 5) 物理
+//     target(3,5) from (4,5) margin +X → 自然位 (4.25, 5) 物理
+//     后退 = (4.25, 5) - (3.75, 5) = 0.5 grid = 2 × margin
+//
+// 为什么不只是 1×margin: 上一轮 margin 把车推 0.25,本轮 margin 推 0.25 但方向相反,
+//                     总位移 = 0.5 (2×margin), 不是 0.25
+// GUARD 拦的时候 safe_margin=0, 后退量=0, 车不白动
 // 只对 target 生效 — caller 用 is_box flag 决定是否调用
 static bool execute_observe_back_up(SemanticSolver* solver,
                                     point observe_pos,
@@ -472,22 +480,22 @@ static bool execute_observe_back_up(SemanticSolver* solver,
         return true;  // 不是 1-axis-step 观察, 跳过
     }
 
-    // 1-element path: [player 整数格], offset 反向 = -applied_margin
+    // 1-element path: [player 整数格], offset = +2×applied_margin × dir
+    // dir = (observe - target) 方向, 与本轮 margin 方向一致
     SimpleVector<Action> back_actions;
     Action stay;
     stay.type = ActionType::MOVE;
     stay.pos = solver->player;  // 整数观察格 (= observe_pos)
     back_actions.push_back(stay);
 
-    float back_x = -(float)dc * applied_margin_grid * GRID_X_UNIT;
-    float back_y = -(float)dr * applied_margin_grid * GRID_Y_UNIT;
+    // 正向 2×margin: 走到 (observe + margin × dir) 物理 = 自然观察位
+    float back_x = (float)dc * 2.0f * applied_margin_grid * GRID_X_UNIT;
+    float back_y = (float)dr * 2.0f * applied_margin_grid * GRID_Y_UNIT;
 
-    // 借 move_pure_pursuit 实际移动, 物理位置退 margin 量
     if (!solver->execute_plan_step_by_step(back_actions, back_x, back_y)) {
         return false;
     }
-    // 物理已退 (车 odom 走了 margin 量, 反向),
-    // 逻辑 player 本来就在整数格, 不需要额外重校
+    // 物理位置已到 (observe + margin × dir) 物理 = 距离下个 target 1+margin grid
 #endif
     return true;
 }

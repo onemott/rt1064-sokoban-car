@@ -143,14 +143,19 @@
 // 注意: B/C/D 三类 margin 不动; 只针对 Type A 观察阶段
 #define OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED  0
 
-// 观察后退重校 (2026-06-04 加):
-//   1 = target(目的地) 观察完后, 车主动后退 applied_margin 量, 把物理位置
-//       拉回整数观察格, 防 empty path 残留(下一轮 BFS 选同侧 cell 时
-//       cost=0+path 空, margin 偏移被吞, 车在错误物理位置, 离下个 target < 1 grid,
+// 观察后退重校 (2026-06-04 加, 2026-06-04 修订后退量):
+//   1 = target(目的地) 观察完后, 车主动前进 2×applied_margin 量 (worst case
+//       同 cell 反向), 走到 (observe + margin × dir) 物理 = "自然观察位",
+//       防 empty path 残留(下一轮 BFS 选同侧 cell 时 cost=0+path 空,
+//       margin 偏移被吞, 车在错误物理位置, 离下个 target < 1 grid,
 //       车体覆盖 target 数字 → 识别失败)
 //   0 = 关闭(默认,行为与历史一致 — 省赛 4 天, 等用户拍板翻 1)
 // 只对 target 生效 — box/wall 由 BFS 路径 + OBSERVE_MARGIN_OBSTACLE_GUARD 处理
-// 后退量 = safe_margin (GUARD 之后的值, 不是原始 0.25), 避免 GUARD 拦了时白退
+// 后退量 = 2 × safe_margin (worst case: 上一轮和本轮同 cell 反向):
+//   例 box(5,5) from (4,5) margin -X → (3.75, 5) 物理
+//   例 target(3,5) from (4,5) margin +X → (4.25, 5) 物理
+//   后退 = 0.5 grid = 2 × margin
+// GUARD 拦了 safe_margin=0, 后退量=0, 车不白动
 #define OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED  0
 
 // ============================================================================
