@@ -2923,17 +2923,23 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                             // 双轴死区 → 全清, 不让 v_profile 残值推车
                             v_x_g = 0.0f;
                             v_y_g = 0.0f;
+#if !STRICT_INNER_PD_ENABLED
+                            // 旧逻辑专用: 严格独立 PD 模式 v_profile/v_trim 不存在 (line 2880 #if !STRICT_INNER_PD_ENABLED 不声明)
                             v_profile_x = 0.0f;
                             v_profile_y = 0.0f;
                             v_trim_x = 0.0f;
                             v_trim_y = 0.0f;
+#endif
                         } else {
+#if !STRICT_INNER_PD_ENABLED
+                            // 旧逻辑专用: 严格独立 PD 模式不用 v_profile (合成方向)
                             if (dist > 0.1f) {
                                 direction_x = -(err_x / dist);
                                 direction_y = -(err_y / dist);
                                 v_profile_x = direction_x * profile_state.profile_speed_limit;
                                 v_profile_y = direction_y * profile_state.profile_speed_limit;
                             }
+#endif
                             const float eff_err_x   = (fabsf(err_x) < deadband_cm) ? 0.0f : err_x;
 #if STRICT_INNER_PD_ENABLED
                             // [strict-inner-pd 2026-06-03] 严格独立 PD 结构:
