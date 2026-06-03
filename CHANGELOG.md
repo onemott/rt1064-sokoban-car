@@ -18,7 +18,7 @@
   写 `current_position` 也被 `#if` 跳过 → **`current_position` 永远不更新, 车停在原位**.
   现场改完务必 `sdbg_pos_status` 验证 X/Y 跟着主动轮动起来.
 
-### 改动 (1 个总开关 + 2 处 #if/#endif 包装)
+### 改动 (1 个总开关 + 4 处 #if/#endif 包装)
 
 **1. `Project/CODE/motion_model.h:178-190`** — 在 `FOLLOWER_DISABLED` 紧下方加新宏
 + 完整说明 (回退步骤 + 配对警告):
@@ -69,12 +69,55 @@ FOLLOWER_AS_ODOM_CURRENT` 包装, 默认整段消解):
 #endif
 ```
 
+**4. `Project/CODE/motion_model.c:3350-3358`** — `visual_guide` 段前 reset 块里
+加 `#if FOLLOWER_AS_ODOM_CURRENT` 显式写 `current_position` (段起点 = ABS, 段内
+从动轮积分从 0 增量开始). 与 s_follower5/6_last reset 在同一个 critical section
+里:
+
+```c
+#if FOLLOWER_AS_ODOM_CURRENT
+    // [follower-as-odom 2026-06-03] 段前 ABS reset 直接同步 current_position.
+    //   pose_observer_publish_locked 在 5ms 周期被 #if 跳过 (新模式让位给
+    //   从动轮积分), 段前显式补齐: 段起点 = ABS, 段内从动轮积分从 0 增量开始.
+    //   原流程 (本宏=0) 行为完全一致: observer_pose 通过 publish_locked 写回.
+    current_position.x = abs_x_cm;
+    current_position.y = abs_y_cm;
+#endif
+```
+
+**5. `Project/CODE/motion_model.c:3443-3448`** — 短段后 reset (P0-fix-3) 加同样
+块, 抹掉本段从动轮累积漂移 (语义跟 #4 段前 reset 一致):
+
+```c
+#if FOLLOWER_AS_ODOM_CURRENT
+    current_position.x = abs_x_cm;
+    current_position.y = abs_y_cm;
+#endif
+```
+
 ### 验证清单 (任何路径改动后必跑)
 
 - [ ] `#if/#endif` 配对: 跑 `motion_model.c` 行扫描确认 EOF 深度=0 (已用脚本验证)
-- [ ] 所有 `current_position.x/y =` 写入点: 5 处 (1524-25 / 2335-36 / 4059-60 / 4074-75 / 4114-15), 最后一组是 grid reset 起点同步, 不动
-- [ ] 视觉路径 (`pose_observer_apply_vision` → observer_pose → publish) 不再写 `current_position` (在 1524-25 已被跳过)
-- [ ] `s_follower5_last` / `s_follower6_last` 基线在 `set_current_position_from_grid` (4088-89) / `set_current_position_from_abs_grid` (4128-29) 已被正确重置 (`!FOLLOWER_DISABLED` 分支)
+- [ ] 所有 `current_position.x/y =` 写入点 (7 处): 1524-25 (publish, #if 跳过) / 2335-36 (从动轮积分, 新模式开启) / 3356-57 (段前 ABS, 新模式开启) / 3446-47 (短段后 ABS, 新模式开启) / 4059-60 / 4074-75 / 4114-15 (grid reset 起点同步, 不动)
+- [ ] 视觉路径 (`pose_observer_apply_vision` → observer_pose → publish) 在 5ms 周期**不**写 `current_position` (在 1524-25 已被跳过); 段前/段后 ABS reset 仍然**显式**写 `current_position` (3356-57 / 3446-47)
+- [ ] `s_follower5_last` / `s_follower6_last` 基线: 在 3 处 reset (4088-89 / 4128-29 / 3347-48 / 3440-41) 都正确重置, 段内从动轮积分从 0 增量开始
+- [ ] **新模式行为对原流程影响**: 段前 current_position 起点 = ABS (原流程一致); 段内 5ms 周期 current_position 来源 = 从动轮 5/6 编码器积分 (新模式独有); KF / observer 持续在跑但仅作状态, 不影响 current_position
+
+### fix-up 2026-06-03 22:05 段前 ABS reset 补齐 current_position 写
+
+**问题**: 初版只改了 `pose_observer_publish_locked` 和 `update_position` 2 处,
+没有考虑 visual_guide 段前 reset 路径. `pose_observer_publish_locked` 在 5ms 周期
+被持续调, 新模式下被 `#if !FOLLOWER_AS_ODOM_CURRENT` 跳过, 段前 reset
+(`pose_observer_reset(abs_x_cm, abs_y_cm, ...)`) **不**会同步 `current_position` — 段起点 = 上一段从动轮积分终点, 违背"原流程不变"原则.
+
+**修法**: 在两处段前 reset (3339 段前 / 3435 短段后) 里加 `#if FOLLOWER_AS_ODOM_CURRENT`
+块显式写 `current_position = abs`, 跟 KF + 从动轮基线 reset 在同一个 critical section
+里, 保持原流程语义 (段起点 = ABS). 不动 `pose_observer_publish_locked` 的 5ms 跳过
+(那个跳过是必要的, 让 5ms 周期里从动轮积分能持续写 current_position).
+
+**回归**: 2 个新加的 `#if` 块在 `FOLLOWER_AS_ODOM_CURRENT=0` 时整段消解, 默认行为
+完全不变. **5 个**写入点 (1524-25 / 4059-60 / 4074-75 / 4114-15 + 新加 3356-57 / 3446-47)
+都正确, 总 #if/#endif 配对平衡 (EOF 深度=0, 已脚本验证).
 
 ### 启用步骤 (现场)
 

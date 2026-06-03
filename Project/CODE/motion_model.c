@@ -3347,6 +3347,15 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 s_follower5_last = encoder_data5_position;
                 s_follower6_last = encoder_data6_position;
 #endif
+#if FOLLOWER_AS_ODOM_CURRENT
+                // [follower-as-odom 2026-06-03] 段前 ABS reset 直接同步 current_position.
+                //   pose_observer_publish_locked 在 5ms 周期被 #if 跳过 (新模式让位给
+                //   从动轮积分), 段前显式补齐: 段起点 = ABS, 段内从动轮积分从 0 增量开始
+                //   (s_follower5/6_last 上面已重置到当前编码器值). 原流程 (本宏=0) 行为
+                //   完全一致: observer_pose 通过 publish_locked 写回 current_position.
+                current_position.x = abs_x_cm;
+                current_position.y = abs_y_cm;
+#endif
                 rt_hw_interrupt_enable(level);
             }
             {
@@ -3430,6 +3439,12 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                     apply_follower_trust_override(&g_simple_kf);
                     s_follower5_last = encoder_data5_position;
                     s_follower6_last = encoder_data6_position;
+#endif
+#if FOLLOWER_AS_ODOM_CURRENT
+                    // [follower-as-odom 2026-06-03] 短段后 ABS reset 同步 current_position
+                    //   (语义跟 3340 处段前 reset 一致, 抹掉本段从动轮累积漂移)
+                    current_position.x = abs_x_cm;
+                    current_position.y = abs_y_cm;
 #endif
                     rt_hw_interrupt_enable(level2);
                     rt_kprintf("[VIS_GUIDE] [P0-fix-3] short-seg odom reset ABS=(%d,%d)cm seq=%u\n",
