@@ -2,6 +2,18 @@
 #include "buzzer.h"
 #include "fault_monitor.h"
 #include "serial_uart.h"
+// 角度环就位阈值(度): 旋转完成后, 角度误差 < 此值就算"到位";
+// 也用于判定"初始误差 < 此值则跳过旋转"。
+// 原值 2.0f 字面量, 2026-06-03 改为宏便于统一调参。
+// 与漂移补偿的 TURN_DRIFT_RETURN_THRESHOLD_DEG (语义不同) 各自独立。
+#define TURN_ARRIVAL_THRESHOLD_DEG  (0.5f)
+
+// 二次发车前 current_angle 漂移补偿(度): 第一关推完后陀螺仪会有累计漂移,
+// 二次发车前在 current_angle 上手动加一个 bias, 让新航向更接近"物理真值"。
+// 正值 = 往 - 方向(顺时针)补; 负值 = 往+ 方向(逆时针)补。
+// 2026-06-03 暂定 +3.0° (关一推完后目测车头偏左约 3°, 现场随时改)。
+// 范围建议 [-5.0, +5.0], 超过 ±5° 风险较大; 设为 0.0f 即关闭补偿。
+#define SECOND_DEPARTURE_ANGLE_BIAS_DEG  (2.0f)
 
 extern "C" {
     #include "zf_gpio.h"
@@ -16,7 +28,7 @@ extern "C" void wifi_spi_send_map(const char* map_data);
 
 extern "C" {
     extern float AngleSetpoint;     // From motion_model.c
-    extern float current_angle;     // 鐗╃悊IMU鑸悜锛堝害锛夛紝鏉ヨ嚜 motion_model.c
+    extern float current_angle;     // 
     extern float g_target_board_offset_deg; // 鏍囪瘑鐗屽畨瑁呭亸绉伙紙搴︼級锛屾潵鑷?motion_model.c
     extern uint8 SysAnglePID_flag;  // From motion_model.c
     extern void set_position_integration(uint8_t enable); // From motion_model.c
@@ -174,18 +186,6 @@ INIT_APP_EXPORT(openmv_path_mutex_init);
 #define SDBG_LOG(...) rt_kprintf(__VA_ARGS__)
 #endif
 
-// 角度环就位阈值(度): 旋转完成后, 角度误差 < 此值就算"到位";
-// 也用于判定"初始误差 < 此值则跳过旋转"。
-// 原值 2.0f 字面量, 2026-06-03 改为宏便于统一调参。
-// 与漂移补偿的 TURN_DRIFT_RETURN_THRESHOLD_DEG (语义不同) 各自独立。
-#define TURN_ARRIVAL_THRESHOLD_DEG  (0.5f)
-
-// 二次发车前 current_angle 漂移补偿(度): 第一关推完后陀螺仪会有累计漂移,
-// 二次发车前在 current_angle 上手动加一个 bias, 让新航向更接近"物理真值"。
-// 正值 = 往 + 方向(逆时针)补; 负值 = 往 - 方向(顺时针)补。
-// 2026-06-03 暂定 +3.0° (关一推完后目测车头偏左约 3°, 现场随时改)。
-// 范围建议 [-5.0, +5.0], 超过 ±5° 风险较大; 设为 0.0f 即关闭补偿。
-#define SECOND_DEPARTURE_ANGLE_BIAS_DEG  (3.0f)
 
 
 static void clear_screen() {
@@ -417,6 +417,40 @@ static bool push_action_reaches_target(const Action& action, const TargetEntry* 
         }
     }
     return false;
+}
+
+float SemanticSolver::clamp_observe_margin_for_obstacles(point observe_pos,
+                                                         point target_pos,
+                                                         float proposed_margin_grid) const
+{
+#if OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED
+    // (observe - target) 必须落在 1 个 axis step 上, 否则不是观察场景直接放行
+    int dr = observe_pos.x - target_pos.x;
+    int dc = observe_pos.y - target_pos.y;
+    if ((dr == 0 && (dc == 1 || dc == -1)) ||
+        (dc == 0 && (dr == 1 || dr == -1))) {
+        point past(observe_pos.x + dr, observe_pos.y + dc);
+
+        // 越界 = 当墙处理
+        if (past.x < 0 || past.x >= rows || past.y < 0 || past.y >= cols) {
+            return 0.0f;
+        }
+        if (is_wall(past.x, past.y)) {
+            return 0.0f;
+        }
+        for (int k = 0; k < box_count; ++k) {
+            if (boxes[k].active && boxes[k].pos == past) {
+                return 0.0f;
+            }
+        }
+        for (int k = 0; k < target_count; ++k) {
+            if (targets[k].active && targets[k].pos == past) {
+                return 0.0f;
+            }
+        }
+    }
+#endif
+    return proposed_margin_grid;
 }
 
 static bool get_push_target_approach_margin_offset(const Action& action,
@@ -6206,7 +6240,17 @@ extern "C" void solver_test_turn_drift_cycle(float target_angle, uint32_t recog_
     rt_kprintf("[TURN-DRIFT-TEST] === KEY1 cycle done ===\n");
 }
 #endif
-
+// 测试入口: main.c 按键1 #else 分支调用, 单纯走一次 turn_to_angle
+//   用于现场验证任务执行中的单次角度旋转, 不记 anchor / 不延时 / 不归位
+//   看 [TURN-ONLY-TEST] 日志: rotated=1 表示真的转动了, rotated=0 表示已在阈值内没动
+extern "C" void solver_test_turn_angle_only(float target_angle)
+{
+    rt_kprintf("[TURN-ONLY-TEST] === KEY1 #else trigger target=%.1f ===\n",
+                (double)target_angle);
+    bool rotated = turn_to_angle(target_angle);
+    rt_kprintf("[TURN-ONLY-TEST] === done rotated=%d final_heading=%.2f ===\n",
+                (int)rotated, (double)current_angle);
+}
 // ----------------------------------------------------------------------------
 // select_nearest_return_target
 // 从左右两个发车区中心目标中选择距离当前位置最近的一个
@@ -6922,8 +6966,18 @@ void SemanticSolver::solve() {
                 if (OBSERVE_COLLISION_MARGIN_GRID > 0.0f) {
                     float dir_row = (float)(best_neighbor.x - nearest_box.x);
                     float dir_col = (float)(best_neighbor.y - nearest_box.y);
-                    final_offset_x = dir_col * OBSERVE_COLLISION_MARGIN_GRID * GRID_X_UNIT;
-                    final_offset_y = dir_row * OBSERVE_COLLISION_MARGIN_GRID * GRID_Y_UNIT;
+                    float safe_margin = clamp_observe_margin_for_obstacles(
+                                            best_neighbor, nearest_box,
+                                            OBSERVE_COLLISION_MARGIN_GRID);
+#if OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED
+                    SDBG_LOG("[OBS-GUARD] obs=(%d,%d) tgt=(%d,%d) margin=%.2f->%.2f (%s)\n",
+                               best_neighbor.x + 1, best_neighbor.y + 1,
+                               nearest_box.x + 1, nearest_box.y + 1,
+                               OBSERVE_COLLISION_MARGIN_GRID, safe_margin,
+                               safe_margin < OBSERVE_COLLISION_MARGIN_GRID ? "clamped" : "ok");
+#endif
+                    final_offset_x = dir_col * safe_margin * GRID_X_UNIT;
+                    final_offset_y = dir_row * safe_margin * GRID_Y_UNIT;
                 }
                 if (!execute_plan_step_by_step(move_actions, final_offset_x, final_offset_y)) {
                     solver_log("Phase 0 aborted: %s", last_action_status);
@@ -7193,8 +7247,18 @@ void SemanticSolver::solve() {
             if (OBSERVE_COLLISION_MARGIN_GRID > 0.0f) {
                 float dir_row = (float)(plan.observe_pos.x - plan.target_pos.x);
                 float dir_col = (float)(plan.observe_pos.y - plan.target_pos.y);
-                final_offset_x = dir_col * OBSERVE_COLLISION_MARGIN_GRID * GRID_X_UNIT;
-                final_offset_y = dir_row * OBSERVE_COLLISION_MARGIN_GRID * GRID_Y_UNIT;
+                float safe_margin = clamp_observe_margin_for_obstacles(
+                                        plan.observe_pos, plan.target_pos,
+                                        OBSERVE_COLLISION_MARGIN_GRID);
+#if OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED
+                SDBG_LOG("[OBS-GUARD] obs=(%d,%d) tgt=(%d,%d) margin=%.2f->%.2f (%s)\n",
+                           plan.observe_pos.x + 1, plan.observe_pos.y + 1,
+                           plan.target_pos.x + 1, plan.target_pos.y + 1,
+                           OBSERVE_COLLISION_MARGIN_GRID, safe_margin,
+                           safe_margin < OBSERVE_COLLISION_MARGIN_GRID ? "clamped" : "ok");
+#endif
+                final_offset_x = dir_col * safe_margin * GRID_X_UNIT;
+                final_offset_y = dir_row * safe_margin * GRID_Y_UNIT;
             }
             if (!execute_plan_step_by_step(move_actions, final_offset_x, final_offset_y)) {
                 solver_log("Phase 1 aborted: %s", last_action_status);

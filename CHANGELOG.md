@@ -1,5 +1,104 @@
 # Changelog
 
+## observe-guard-clamp — 2026-06-04 00:05
+
+> **省赛 4 天倒计时 — OBSERVE margin 障碍物夹紧总开关** —
+> 加 1 个 0/1 总开关 + 1 个夹紧函数 + 2 处接入, 默认 `= 0` 保持现状.
+> 修两类车体 4cm 物理覆盖漏洞: 邻箱单格 / box-target 背靠背.
+
+### 状态
+
+- **默认 `OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED = 0`**: 行为与未加本块**完全等价**, `OBSERVE_COLLISION_MARGIN_GRID` 仍按原值 0.25 应用, 串口日志无新输出.
+- **切到 1**: 当 `observe_pos` 之外、margin 方向上 1 grid 内有 box / target / 墙 / 越界时, 把 margin 临时降为 0, 串口打 `[OBS-GUARD] obs=(...) tgt=(...) margin=0.25->0.00 (clamped)` 作为现场 fingerprint.
+
+### 改动 (1 个总开关 + 1 个方法声明 + 1 个函数实现 + 2 处接入)
+
+**1. `Project/CODE/semantic_solver_port.h:131-142`** — 紧接四个 margin 宏之后加新宏:
+
+```c
+// 观察 margin 障碍物夹紧 (2026-06-03 加):
+//   1 = 当 observe_pos 之外、margin 方向上 1 grid 内有 box / target / 墙时,
+//       把 OBSERVE_COLLISION_MARGIN_GRID 临时降为 0, 避免车体 0.20 grid(4cm)
+//       物理覆盖下一个 box / target
+//   0 = 关闭(默认,行为与历史一致 — 省赛 4 天倒计时, 先保持现状, 等用户拍板翻 1)
+#define OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED  0
+```
+
+**2. `Project/CODE/semantic_solver_port.h:550-557`** — 在 `private:` 段, 紧接 `set_box_pos` 之后加方法声明:
+
+```c
+// 观察 margin 障碍物夹紧: 返回 (observe -> target) 方向 1 grid 内
+// 无 box/target/墙时的安全 margin; 否则返回 0.0f
+// OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED = 0 时直接返回 proposed_margin
+float clamp_observe_margin_for_obstacles(point observe_pos,
+                                         point target_pos,
+                                         float proposed_margin_grid) const;
+```
+
+**3. `Project/CODE/semantic_solver_port.cpp:422-454`** — 紧接 `push_action_reaches_target` 之后、`get_push_target_approach_margin_offset` 之前加函数实现:
+
+```c
+float SemanticSolver::clamp_observe_margin_for_obstacles(point observe_pos,
+                                                         point target_pos,
+                                                         float proposed_margin_grid) const
+{
+#if OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED
+    int dr = observe_pos.x - target_pos.x;
+    int dc = observe_pos.y - target_pos.y;
+    if ((dr == 0 && (dc == 1 || dc == -1)) ||
+        (dc == 0 && (dr == 1 || dr == -1))) {
+        point past(observe_pos.x + dr, observe_pos.y + dc);
+        if (past.x < 0 || past.x >= rows || past.y < 0 || past.y >= cols) {
+            return 0.0f;
+        }
+        if (is_wall(past.x, past.y)) return 0.0f;
+        for (int k = 0; k < box_count; ++k) {
+            if (boxes[k].active && boxes[k].pos == past) return 0.0f;
+        }
+        for (int k = 0; k < target_count; ++k) {
+            if (targets[k].active && targets[k].pos == past) return 0.0f;
+        }
+    }
+#endif
+    return proposed_margin_grid;
+}
+```
+
+**4. `Project/CODE/semantic_solver_port.cpp:6965-6981`** — Phase 0 首点观察 margin 计算接入 clamp:
+
+```c
+float final_offset_x = 0.0f, final_offset_y = 0.0f;
+if (OBSERVE_COLLISION_MARGIN_GRID > 0.0f) {
+    float dir_row = (float)(best_neighbor.x - nearest_box.x);
+    float dir_col = (float)(best_neighbor.y - nearest_box.y);
+    float safe_margin = clamp_observe_margin_for_obstacles(
+                            best_neighbor, nearest_box,
+                            OBSERVE_COLLISION_MARGIN_GRID);
+#if OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED
+    SDBG_LOG("[OBS-GUARD] obs=(%d,%d) tgt=(%d,%d) margin=%.2f->%.2f (%s)\n",
+               best_neighbor.x + 1, best_neighbor.y + 1,
+               nearest_box.x + 1, nearest_box.y + 1,
+               OBSERVE_COLLISION_MARGIN_GRID, safe_margin,
+               safe_margin < OBSERVE_COLLISION_MARGIN_GRID ? "clamped" : "ok");
+#endif
+    final_offset_x = dir_col * safe_margin * GRID_X_UNIT;
+    final_offset_y = dir_row * safe_margin * GRID_Y_UNIT;
+}
+```
+
+**5. `Project/CODE/semantic_solver_port.cpp:7246-7262`** — Phase 1 逐点观察 margin 计算接入 clamp, 把 `best_neighbor/nearest_box` 换成 `plan.observe_pos/plan.target_pos`, 其余同上.
+
+### 修的两类漏洞 (默认关闭, 等用户拍板翻 1)
+
+| 场景 | 现状 (GUARD=0) | 启用后 (GUARD=1) |
+|------|--------------|----------------|
+| 邻箱单格 `box(3,5) box(5,5) gap(4,5)`, 观察 A | 车停在 (4.25, 5) 物理, 啃 box B 4cm | margin 临时降为 0, 车停在 (4, 5) 整数格, 与 B 相切 0cm, 不啃 |
+| box-target 背靠背 `box(5,5) target(3,5)`, 观察 box | 车停在 (3.75, 5), 旋转 180° 后车体压 target 4cm | margin 降为 0, 车停在 (4, 5), 与 target 相切 0cm |
+
+### 现场验证 fingerprint
+
+串口看到 `clamped` 才说明 GUARD 起作用; 全 `ok` 说明所有 cell 都没被夹, 等价于 GUARD=0.
+
 ## ❗EXCEPTION❗ follower-as-odom-current — 2026-06-03 21:50
 
 > **省赛 4 天倒计时应急实验路径** — 加 1 个总开关 + 2 处 `#if/#endif` 包装,

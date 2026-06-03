@@ -120,14 +120,26 @@
 #define RETURN_DOCK_LEFT_COL_OFFSET_G0   (-0.5f)
 
 // --- 碰撞距离补偿：四种移动类型独立可调 ---
-// Type A: 观察阶段(首点+逐点) — 小车格子中心与目标箱子格子中心距 >=25cm
+// Type A: 观察阶段(首点+逐点) — 小车格子中心与目标箱子格子中心距 
 #define OBSERVE_COLLISION_MARGIN_GRID              (0.25f)
 // Type B: 推箱到位前(未送达) — 自然推箱，无额外补偿，保持标准 1 格(20cm)中心距
 #define PUSH_NORMAL_COLLISION_MARGIN_GRID          (0.0f)
-// Type C Segment 1: 绕箱离开段 — 侧向绕行段多退 5cm，确保逼近箱子时保持安全距离
-#define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.5f)
-// Type D: 推箱送达目的地 — 反向压入 5cm，中心距 <=15cm 确保箱子完全推入目标
-#define PUSH_DELIVER_COLLISION_MARGIN_GRID         (-0.3f)
+// Type C Segment 1: 绕箱离开段 — 侧向绕行段多退 ，确保逼近箱子时保持安全距离
+#define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.75f)
+// Type D: 推箱送达目的地 — 反向压入 ， 确保箱子完全推入目标
+#define PUSH_DELIVER_COLLISION_MARGIN_GRID         (-0.5f)
+
+// 观察 margin 障碍物夹紧 (2026-06-03 加):
+//   1 = 当 observe_pos 之外、margin 方向上 1 grid 内有 box / target / 墙时,
+//       把 OBSERVE_COLLISION_MARGIN_GRID 临时降为 0, 避免车体 0.20 grid(4cm)
+//       物理覆盖下一个 box / target
+//   0 = 关闭(默认,行为与历史一致 — 省赛 4 天倒计时, 先保持现状, 等用户拍板翻 1)
+// 修两类碰撞漏洞:
+//   1) 邻箱单格 box(3,5) box(5,5) gap(4,5) → 观察 A 时 margin 推车啃 B 4cm
+//   2) box-target 背靠背 box(5,5) target(3,5) → 旋转 180° 观察 target 时
+//      车体覆盖 target 数字, 识别失败
+// 注意: B/C/D 三类 margin 不动; 只针对 Type A 观察阶段
+#define OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED  0
 
 // ============================================================================
 // Classic Solver — 优化开关（集中管理，按需调整）
@@ -538,6 +550,13 @@ private:
     bool box_reached_completion_target(int box_idx, point pos) const;
     point get_box_pos(char id) const;
     void set_box_pos(char id, point p);
+
+    // 观察 margin 障碍物夹紧: 返回 (observe -> target) 方向 1 grid 内
+    // 无 box/target/墙时的安全 margin; 否则返回 0.0f
+    // OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED = 0 时直接返回 proposed_margin
+    float clamp_observe_margin_for_obstacles(point observe_pos,
+                                             point target_pos,
+                                             float proposed_margin_grid) const;
 
     // Mapping-index-based accessors for duplicate-ID safety.
     int  get_box_index_by_map_idx(int map_idx) const;
