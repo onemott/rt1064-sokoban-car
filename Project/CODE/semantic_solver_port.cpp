@@ -7287,7 +7287,7 @@ void SemanticSolver::solve() {
             // 3. Move there
             SimpleVector<Action> move_actions;
             for(int k=1; k<plan.path.size; ++k) {
-                 Action act; act.type = ActionType::MOVE; act.pos = best_path[k];
+                 Action act; act.type = ActionType::MOVE; act.pos = plan.path[k];
                  move_actions.push_back(act);
             }
             float final_offset_x = 0.0f, final_offset_y = 0.0f;
@@ -7313,10 +7313,11 @@ void SemanticSolver::solve() {
                 return;
             }
 
-            // 3.5. target 观察后退重校 (2026-06-04): 把 margin 偏移从物理位置拉回整数格
+            // 3.5. target 观察后退重校 (2026-06-04): 把 margin 偏移从物理位置拉到"自然观察位"
             //   只对 target 生效 — box 由 BFS 路径 + GUARD 处理, 不需要后退
-            //   后退量 = safe_margin (GUARD 之后), GUARD 拦了时 = 0, 车不白动
-            //   必须在 execute_observation_turn 之前 — 让旋转和识别都在整数格做
+            //   后退量 = 2 × safe_margin (worst case: 上下轮观察同 cell 反向)
+            //   GUARD 拦了时 = 0, 车不白动
+            //   必须在 execute_observation_turn 之前 — 让旋转和识别都在自然观察位做
 #if OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED
             if (!is_box) {
                 execute_observe_back_up(this, plan.observe_pos, plan.target_pos, safe_margin);
@@ -7327,33 +7328,7 @@ void SemanticSolver::solve() {
             if (!execute_observation_turn(target_pos, "turn to target complete")) {
                 return;
             }
-            float final_offset_x = 0.0f, final_offset_y = 0.0f;
-            if (OBSERVE_COLLISION_MARGIN_GRID > 0.0f) {
-                float dir_row = (float)(plan.observe_pos.x - plan.target_pos.x);
-                float dir_col = (float)(plan.observe_pos.y - plan.target_pos.y);
-                float safe_margin = clamp_observe_margin_for_obstacles(
-                                        plan.observe_pos, plan.target_pos,
-                                        OBSERVE_COLLISION_MARGIN_GRID);
-#if OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED
-                SDBG_LOG("[OBS-GUARD] obs=(%d,%d) tgt=(%d,%d) margin=%.2f->%.2f (%s)\n",
-                           plan.observe_pos.x + 1, plan.observe_pos.y + 1,
-                           plan.target_pos.x + 1, plan.target_pos.y + 1,
-                           OBSERVE_COLLISION_MARGIN_GRID, safe_margin,
-                           safe_margin < OBSERVE_COLLISION_MARGIN_GRID ? "clamped" : "ok");
-#endif
-                final_offset_x = dir_col * safe_margin * GRID_X_UNIT;
-                final_offset_y = dir_row * safe_margin * GRID_Y_UNIT;
-            }
-            if (!execute_plan_step_by_step(move_actions, final_offset_x, final_offset_y)) {
-                solver_log("Phase 1 aborted: %s", last_action_status);
-                return;
-            }
-            
-            // 4. Turn to Face
-            if (!execute_observation_turn(target_pos, "turn to target complete")) {
-                return;
-            }
-            
+
             bool timeout = false;
             bool switch_timeout = false;
             if (dry_run) {
