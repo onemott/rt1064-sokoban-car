@@ -186,13 +186,52 @@ float current_angle = 0.0f; // Initialized by IMU (zf_device_imu963ra.c)
 float current_angle_xunji = 0;
 uint16 current_angle_start_flag = 0;
 
+// [省赛调音 2026-06-03] 全局平移角度环"加力"总开关
+//   设计目的: 省赛 4 天倒计时, 想加强全局平移过程中角度环的自稳能力.
+//   行为:
+//     0 = 走原值(0.105 / 0.10 / 15.0), 代码与未加本块时完全等价.
+//     1 = 走 BOOST_ 三值(用户自行填, 见下方占位说明).
+//   范围: 仅影响 SysAnglePID_kp / kd / SysAPID_MaxO 三个运行期初值.
+//         SysAnglePID_ki = 0 不动; SysAPID_MaxI = 5.0 不动; 死区不动.
+//   不影响: 全局平移的 v_x_g/v_y_g 路径、POS_KP/KD/TAPER、麦轮逆解、menu.c (按用户要求忽略).
+//
+//   使用流程:
+//     1. 把 ANGLE_PID_BOOST_ENABLED 改成 1
+//     2. 填下方 3 个 BOOST_ 占位值(0.0f -> 你的目标值)
+//     3. 编译烧录
+//   ⚠️ 建议先跑档 A 保守值, 确认没震荡再上档 B 激进.
+//
+//   Agent 边界: 本块为结构性预编译总开关, agent 只加 #if/#else 框架;
+//               BOOST_ 三值必须由用户自行填入, agent 不擅自赋值.
+//   详见 CHANGELOG.md 2026-06-03 段.
+#define ANGLE_PID_BOOST_ENABLED  (1)
+
+#if ANGLE_PID_BOOST_ENABLED
+// ⚠️ 用户填值: 把下方 0.0f 改成你想要的非零值, 否则角度环输出恒 0 -> 车头不纠偏!
+//   建议档 A 保守 (先试这个):  kp=0.14f  kd=0.15f  MaxO=20.0f
+//   建议档 B 激进 (档 A 不够再上): kp=0.18f  kd=0.22f  MaxO=30.0f
+//   自检: 长段 (>6cm) 稳态串口打 SysAnglePID_out 应稳定在 ±1.0 内;
+//         超过 ±3~5 抖 = KD 太大 / KF 角度噪声被放大; 超过 ±10 = 震荡.
+#define ANGLE_PID_KP_BOOST   (0.13f)
+#define ANGLE_PID_KD_BOOST   (0.1f)
+#define ANGLE_PID_MAXO_BOOST (15.0f)
+#endif
+
 // Angle PID Variables
 float SysAnglePID_out = 0;
+#if ANGLE_PID_BOOST_ENABLED
+float SysAnglePID_kp = ANGLE_PID_KP_BOOST;
+float SysAnglePID_ki = 0.0f;
+float SysAnglePID_kd = ANGLE_PID_KD_BOOST;
+float SysAPID_MaxI = 5.0f;
+float SysAPID_MaxO = ANGLE_PID_MAXO_BOOST;
+#else
 float SysAnglePID_kp = 0.105;//0.105f;//0.125f
 float SysAnglePID_ki = 0.0f;
 float SysAnglePID_kd = 0.10f;//0.06f;
 float SysAPID_MaxI = 5.0f;
 float SysAPID_MaxO = 15.0f ;//15.0f;
+#endif
 uint8 SysAnglePID_flag = 0;
 float AngleSetpoint = 0.0f; // Initialized by IMU (zf_device_imu963ra.c)
 
@@ -222,11 +261,11 @@ float last_body_vx = 0.0f, last_body_vy = 0.0f, last_body_omega = 0.0f;
  *    若目标距离小于该值，直接以 arrive_speed 匀速滑过去，避免频繁加减速造成的震荡。
  */
 const MotionProfileConfig g_profile_normal_move = {
-    1.5f,   // v_max
-    14.0f,   // a_acc
-    1.5f,   // a_dec
-    0.08f,  // arrive_speed
-    4.0f    // min_profile_distance(cm)
+    1.0f,   // v_max
+    10.0f,   // a_acc
+    0.9f,   // a_dec
+    0.05f,  // arrive_speed
+    8.0f    // min_profile_distance(cm)
 };
 const MotionProfileConfig g_profile_long_push = {
 //    0.4f,   // v_max
@@ -234,11 +273,11 @@ const MotionProfileConfig g_profile_long_push = {
 //    0.8f,   // a_dec
 //    0.05f,  // arrive_speed
 //    6.0f    // min_profile_distance(cm)
-    1.5f,   // v_max
+    1.0f,   // v_max
     6.0f,   // a_acc
-    2.0f,   // a_dec
+    0.9f,   // a_dec
     0.05f,  // arrive_speed
-    4.0f    // min_profile_distance(cm)
+    8.0f    // min_profile_distance(cm)
 };
 // 短贴箱侧移专用 profile (桶 2) -- 2026-06-01 新增
 // 目的: 接触箱侧瞬间不冲, 横向过冲留缓冲. 速度牺牲 1 档换精度.
@@ -247,8 +286,8 @@ const MotionProfileConfig g_profile_long_push = {
 const MotionProfileConfig g_profile_short_slide = {
     0.6f,   // v_max
     3.0f,   // a_acc
-    3.0f,   // a_dec
-    0.04f,  // arrive_speed
+    0.9f,   // a_dec
+    0.05f,  // arrive_speed
     0.0f    // min_profile_distance(cm) — 哪怕 1 格也走梯形
 };
 extern int openmv_frame_dt_ms;

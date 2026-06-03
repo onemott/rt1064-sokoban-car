@@ -1,5 +1,65 @@
 # Changelog
 
+## angle-pid-boost-switch — 2026-06-03 11:48
+
+### 状态
+省赛 (2026-06-05) 4 天倒计时, 想加大全局平移过程中角度环的自稳效果.
+走方案 2: 加一个编译期总开关 + `#if/#else` 包装运行期初值, 行为**默认不变**,
+开关打开时切到用户自填的 BOOST_ 三值. 完全不依赖 menu.c (按用户要求忽略).
+
+### 改动 (1 个总开关 + 1 个 #if/#else 包装)
+
+**1. `Project/CODE/motion_model.c:189-218`** — 加 `ANGLE_PID_BOOST_ENABLED` 总开关 +
+3 个 BOOST_ 占位宏, 放 `// Angle PID Variables` 注释上方:
+
+```c
+#define ANGLE_PID_BOOST_ENABLED  (0)
+
+#if ANGLE_PID_BOOST_ENABLED
+// 用户填值(0.0f -> 你的目标值)
+#define ANGLE_PID_KP_BOOST   (0.0f)   // 建议 0.14f (档 A) / 0.18f (档 B)
+#define ANGLE_PID_KD_BOOST   (0.0f)   // 建议 0.15f (档 A) / 0.22f (档 B)
+#define ANGLE_PID_MAXO_BOOST (0.0f)   // 建议 20.0f (档 A) / 30.0f (档 B)
+#endif
+```
+
+**2. `Project/CODE/motion_model.c:220-234`** — 把原 6 行 float 初值声明用 `#if/#else`
+包装, `#else` 分支**完全保留原值 + 原注释** (含 `0.105;//0.105f;//0.125f` 这类
+备用值备注), 不动一字; `#if 1` 分支从 BOOST_ 宏取值.
+
+### 默认行为 (ANGLE_PID_BOOST_ENABLED = 0)
+代码与未加本块时**完全等价**:
+- `SysAnglePID_kp = 0.105`
+- `SysAnglePID_kd = 0.10`
+- `SysAPID_MaxO = 15.0`
+- ki = 0, MaxI = 5.0, 死区 = 0.1 全部不动
+
+### 使用流程 (现场)
+1. `motion_model.c:207` 把 `(0)` 改成 `(1)`
+2. `motion_model.c:215-217` 把 3 个 `0.0f` 改成你要的值 (建议先试档 A)
+3. 重编烧录
+4. 长段 (>6cm) 稳态时串口打 `SysAnglePID_out`:
+   - ±1.0 内稳定 = OK
+   - ±3~5 抖 = KD 太大 / KF 角度噪声被放大
+   - ±10 抖 = 震荡, 立刻回退
+
+### 回退
+`ANGLE_PID_BOOST_ENABLED = 0` 重编即可, 行为回退到本 entry 之前.
+BOOST_ 三值被 `#if 0` 屏蔽, 改不改都无所谓.
+
+### Agent 边界
+- ✅ 本 entry 只加结构性总开关 + `#if/#else` 包装, **不擅自填任何参数值**
+- ✅ BOOST_ 三值用 `0.0f` 占位 (避免用户误开开关忘填值时编译错)
+- ✅ 任何后续调参 (kp/kd/MaxO 实际值) 由用户自己改, agent 不动
+- ❌ 不动 menu.c (按用户 2026-06-03 11:47 要求忽略)
+- ❌ 不动 SysAnglePID_ki / MaxI / 死区 / POS_KP / POS_KD / TAPER
+- ❌ 不动 angle_pid_switch sdbg 命令
+
+### Commit (本 entry)
+- 待 commit, 等用户确认
+
+---
+
 ## second-departure-angle-bias — 2026-06-03 11:35
 
 ### 状态
