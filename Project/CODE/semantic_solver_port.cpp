@@ -471,12 +471,20 @@ static bool execute_observe_back_up(SemanticSolver* solver,
                                     float applied_margin_grid)
 {
 #if OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED
-    if (applied_margin_grid <= 0.0f) return true;  // 没应用 margin, 不用退
+    if (applied_margin_grid <= 0.0f) {
+        SDBG_LOG("[OBS-BACKUP] obs=(%d,%d) tgt=(%d,%d) skipped margin=0 (GUARD clamped)\n",
+                   observe_pos.x + 1, observe_pos.y + 1,
+                   target_pos.x + 1, target_pos.y + 1);
+        return true;  // 没应用 margin, 不用退
+    }
 
     int dr = observe_pos.x - target_pos.x;
     int dc = observe_pos.y - target_pos.y;
     if (!((dr == 0 && (dc == 1 || dc == -1)) ||
           (dc == 0 && (dr == 1 || dr == -1)))) {
+        SDBG_LOG("[OBS-BACKUP] obs=(%d,%d) tgt=(%d,%d) skipped not 1-axis-step\n",
+                   observe_pos.x + 1, observe_pos.y + 1,
+                   target_pos.x + 1, target_pos.y + 1);
         return true;  // 不是 1-axis-step 观察, 跳过
     }
 
@@ -491,6 +499,12 @@ static bool execute_observe_back_up(SemanticSolver* solver,
     // 正向 2×margin: 走到 (observe + margin × dir) 物理 = 自然观察位
     float back_x = (float)dc * 2.0f * applied_margin_grid * GRID_X_UNIT;
     float back_y = (float)dr * 2.0f * applied_margin_grid * GRID_Y_UNIT;
+
+    SDBG_LOG("[OBS-BACKUP] obs=(%d,%d) tgt=(%d,%d) margin=%.2f back=%.2f dir=(%d,%d) (natural-obs)\n",
+               observe_pos.x + 1, observe_pos.y + 1,
+               target_pos.x + 1, target_pos.y + 1,
+               applied_margin_grid, 2.0f * applied_margin_grid,
+               (int)dc, (int)dr);
 
     if (!solver->execute_plan_step_by_step(back_actions, back_x, back_y)) {
         return false;

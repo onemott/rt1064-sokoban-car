@@ -141,7 +141,7 @@
 //   1) 邻箱单格 box(3,5) box(5,5) gap(4,5) → 观察 A 时 margin 推车啃 B 4cm
 //   2) box 外侧是墙 → 推车撞墙 (越界也算)
 // 注意: B/C/D 三类 margin 不动; 只针对 Type A 观察阶段
-#define OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED  0
+#define OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED  1
 
 // 观察后退重校 (2026-06-04 加, 2026-06-04 修订后退量):
 //   1 = target(目的地) 观察完后, 车主动前进 2×applied_margin 量 (worst case
@@ -156,7 +156,7 @@
 //   例 target(3,5) from (4,5) margin +X → (4.25, 5) 物理
 //   后退 = 0.5 grid = 2 × margin
 // GUARD 拦了 safe_margin=0, 后退量=0, 车不白动
-#define OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED  0
+#define OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED  1
 
 // ============================================================================
 // Classic Solver — 优化开关（集中管理，按需调整）

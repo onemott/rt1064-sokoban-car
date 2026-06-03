@@ -1,5 +1,63 @@
 # Changelog
 
+## observe-guard-back-up-enable — 2026-06-04 01:30
+
+> **省赛 4 天倒计时 — 启用 OBSERVE_MARGIN_OBSTACLE_GUARD + OBSERVE_RECALIBRATE_ON_RESIDUAL**
+> 用户 (2026-06-04 01:25) 拍板实车测试, 两个总开关从 0 翻 1, 加 OBS-BACKUP fingerprint 日志.
+
+### 状态
+
+- **`OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED = 1`**: 修邻箱单格 / box 外侧墙 撞墙/啃箱 (车体 4cm 物理覆盖)
+- **`OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED = 1`**: 修 target 观察 empty path 残留 (车体 4cm 覆盖 target 数字)
+- 实车测试前的关键变更 — 一旦发现问题, 把 1 改回 0 立即恢复历史行为 (单行宏改回 0 重编即可)
+
+### 改动 (2 个宏翻 1 + 1 个 SDBG_LOG 加 fingerprint)
+
+**1. `Project/CODE/semantic_solver_port.h:144`** — `OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED` 从 0 翻 1
+
+**2. `Project/CODE/semantic_solver_port.h:159`** — `OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED` 从 0 翻 1
+
+**3. `Project/CODE/semantic_solver_port.cpp:466-498`** — `execute_observe_back_up` 加 3 个 SDBG_LOG (实车 fingerprint):
+
+```c
+// 早退 1: margin=0 (GUARD 拦了)
+SDBG_LOG("[OBS-BACKUP] obs=(...) tgt=(...) skipped margin=0 (GUARD clamped)\n");
+
+// 早退 2: 不是 1-axis-step 观察
+SDBG_LOG("[OBS-BACKUP] obs=(...) tgt=(...) skipped not 1-axis-step\n");
+
+// 正常触发: 显示后退量
+SDBG_LOG("[OBS-BACKUP] obs=(...) tgt=(...) margin=0.25 back=0.50 dir=(0,1) (natural-obs)\n");
+```
+
+### 现场验证 (实车测试)
+
+串口应该看到两类日志(均在目标观察阶段):
+
+**OBS-GUARD 触发** (场景: past cell = box/wall):
+```
+[OBS-GUARD] obs=(4,5) tgt=(5,5) margin=0.25->0.00 (clamped)
+[OBS-BACKUP] obs=(4,5) tgt=(5,5) skipped margin=0 (GUARD clamped)
+```
+
+**OBS-BACKUP 触发** (场景: target 观察, margin 残留):
+```
+[OBS-GUARD] obs=(4,5) tgt=(3,5) margin=0.25->0.25 (ok)        <- past=空, GUARD 不拦
+[OBS-BACKUP] obs=(4,5) tgt=(3,5) margin=0.25 back=0.50 dir=(0,1) (natural-obs)
+```
+
+### 回滚方法 (1 行)
+
+如果实车出问题, 改回 0 即可恢复历史行为:
+- `semantic_solver_port.h:144` GUARD 改回 0
+- `semantic_solver_port.h:159` RECAL 改回 0
+- 重编 → 与 commit `619564a` (compile-fix 之前) byte-identical 行为
+
+## observe-back-up-compile-fix — 2026-06-04 01:25
+
+> 修 `observe-back-up-2x` 引入的 4 个编译错: best_path → plan.path + 删重复块.
+> 详见 commit `619564a`.
+
 ## observe-back-up — 2026-06-04 01:00
 
 > **省赛 4 天倒计时 — target 观察后退重校总开关** —
