@@ -1,5 +1,132 @@
 # Changelog
 
+## observe-back-up — 2026-06-04 01:00
+
+> **省赛 4 天倒计时 — target 观察后退重校总开关** —
+> 加 1 个 0/1 总开关 + 1 个后退 helper + Phase 1 接入, 默认 `= 0` 保持现状.
+> 修 empty path 残留: target 观察完 margin 偏移被吞, 车在错误物理位置.
+
+### 状态
+
+- **默认 `OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED = 0`**: 行为与未加本块**完全等价**, Phase 1 仍按原流程 move+turn+identify, 串口日志无新输出.
+- **切到 1**: target 观察完(在 move 与 turn 之间)自动发 1-element path + 反向 offset 的 micro-move, 把物理位置从 (observe + margin) 退到整数格.
+
+### 改动 (1 个总开关 + 1 个 helper + 1 处 Phase 1 接入)
+
+**1. `Project/CODE/semantic_solver_port.h:146-156`** — 紧接 OBSERVE_MARGIN_OBSTACLE_GUARD 之后加新宏:
+
+```c
+// 观察后退重校 (2026-06-04 加):
+//   1 = target(目的地) 观察完后, 车主动后退 applied_margin 量, 把物理位置
+//       拉回整数观察格, 防 empty path 残留(下一轮 BFS 选同侧 cell 时
+//       cost=0+path 空, margin 偏移被吞, 车在错误物理位置, 离下个 target < 1 grid,
+//       车体覆盖 target 数字 → 识别失败)
+//   0 = 关闭(默认,行为与历史一致 — 省赛 4 天, 等用户拍板翻 1)
+// 只对 target 生效 — box/wall 由 BFS 路径 + OBSERVE_MARGIN_OBSTACLE_GUARD 处理
+// 后退量 = safe_margin (GUARD 之后的值, 不是原始 0.25), 避免 GUARD 拦了时白退
+#define OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED  0
+```
+
+**2. `Project/CODE/semantic_solver_port.cpp:460-494`** — 紧接 `clamp_observe_margin_for_obstacles` 之后加静态 helper:
+
+```c
+// target 观察后退重校: 物理位置从 (observe + margin) 退到整数格
+// 走 execute_plan_step_by_step 1-element path + 反向 offset, 借 odom 实际移动
+// 后退量 = applied_margin_grid (GUARD 之后的值, 不是原始 0.25),
+//          GUARD 拦的时候 safe_margin=0, 后退量=0, 车不白动
+// 只对 target 生效 — caller 用 is_box flag 决定是否调用
+static bool execute_observe_back_up(SemanticSolver* solver,
+                                    point observe_pos,
+                                    point target_pos,
+                                    float applied_margin_grid) {
+#if OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED
+    if (applied_margin_grid <= 0.0f) return true;
+    int dr = observe_pos.x - target_pos.x;
+    int dc = observe_pos.y - target_pos.y;
+    if (!((dr == 0 && (dc == 1 || dc == -1)) ||
+          (dc == 0 && (dr == 1 || dr == -1)))) {
+        return true;
+    }
+    SimpleVector<Action> back_actions;
+    Action stay;
+    stay.type = ActionType::MOVE;
+    stay.pos = solver->player;
+    back_actions.push_back(stay);
+    float back_x = -(float)dc * applied_margin_grid * GRID_X_UNIT;
+    float back_y = -(float)dr * applied_margin_grid * GRID_Y_UNIT;
+    if (!solver->execute_plan_step_by_step(back_actions, back_x, back_y)) {
+        return false;
+    }
+#endif
+    return true;
+}
+```
+
+**3. `Project/CODE/semantic_solver_port.cpp:7285-7322`** — Phase 1 接入(`safe_margin` 提到 `if` 块外, move 与 turn 之间加后退调用):
+
+```c
+float safe_margin = 0.0f;  // 提到外面, 后退重校要用
+if (OBSERVE_COLLISION_MARGIN_GRID > 0.0f) {
+    ...
+    safe_margin = clamp_observe_margin_for_obstacles(...);
+    ...
+}
+if (!execute_plan_step_by_step(move_actions, final_offset_x, final_offset_y)) {
+    return;
+}
+
+// 3.5. target 观察后退重校 (2026-06-04): ...
+#if OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED
+if (!is_box) {
+    execute_observe_back_up(this, plan.observe_pos, plan.target_pos, safe_margin);
+}
+#endif
+
+// 4. Turn to Face
+if (!execute_observation_turn(target_pos, "turn to target complete")) {
+    return;
+}
+```
+
+### 修的场景 (默认关闭, 等用户拍板翻 1)
+
+| 场景 | 现状 (GUARD=0, RECAL=0) | 启用后 (RECAL=1) |
+|------|----------------------|----------------|
+| box(5,5) → target(3,5), BFS 选 (4,5) 同侧 cost 0, path 空 | 车在 (3.75, 5) 物理, 距 target 0.75 grid, 车体覆盖 target 4cm | target 观察后退 5cm →X 反向, 车到 (4.0, 5) 物理, 距 target 1 grid, 车体相切 0cm |
+| box(5,5) + target(5,3) 不同行, BFS 选 (4,5) 同侧 cost 0, path 空 | 车在 (3.75, 5) 物理, 距下个 target 0.75 grid | target 观察后退, 车到 (4.0, 5) 物理, 距下个 target 1 grid |
+
+### 与 OBSERVE_MARGIN_OBSTACLE_GUARD 关系
+
+- **GUARD** (`c6a1089`, 已 commit): 拦 box/wall 类硬障碍, 把 margin → 0
+- **后退重校** (本轮): 处理 target 类"可走但要保距", 把物理位置从 (整数格 + margin) 退到整数格
+- 两个机制**正交**:GUARD 拦 box/wall 撞, 后退重校补 target 保距, 默认都 0, 可独立翻 1
+
+## observe-guard-target-fix — 2026-06-04 00:45
+
+> 修订 OBSERVE_MARGIN_OBSTACLE_GUARD: target(目的地) 不算障碍.
+> 用户规则: target 在物理属性上相当于空地, 可经过, 只有观察时需保 1+margin 距.
+
+### 改动 (1 个删除 + 注释更新)
+
+**`Project/CODE/semantic_solver_port.cpp:441-450`** — `clamp_observe_margin_for_obstacles()` 内**删除** target_count 循环, 只留 wall / box / 越界 三种障碍检查:
+
+```c
+// 之前 (错):
+for (int k = 0; k < target_count; ++k) {
+    if (targets[k].active && targets[k].pos == past) {
+        return 0.0f;  // <-- 删了
+    }
+}
+
+// 之后 (对):
+// 注意 (2026-06-04 修订): target(目的地) 不算障碍 — target 在物理属性上
+//   相当于空地, 可以经过; 只有"观察 target"时需保持
+//   1+OBSERVE_COLLISION_MARGIN_GRID 距(那是观察 target 的约束,
+//   不是 margin 方向的障碍约束)。
+```
+
+**`Project/CODE/semantic_solver_port.h:132-144, 558-560`** — 更新宏注释和方法声明注释, 明确"target 不算障碍"。
+
 ## observe-guard-clamp — 2026-06-04 00:05
 
 > **省赛 4 天倒计时 — OBSERVE margin 障碍物夹紧总开关** —
