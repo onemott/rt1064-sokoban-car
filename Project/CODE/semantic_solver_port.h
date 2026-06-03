@@ -15,11 +15,12 @@
 //   - TURN_DRIFT_K               : 编码器差(脉冲) → 角度(度) 的转换系数
 //   - TURN_DRIFT_RETURN_THRESHOLD_DEG : 归位结束判据(与 turn_to_angle 的 2.0f 一致)
 //   - TURN_DRIFT_RETURN_TIMEOUT_MS    : 归位兜底超时, 防止卡死
-// ============================================================
-#define ENABLE_TURN_DRIFT_CORRECTION   0     // 0=关闭(默认), 1=启用
-#define TURN_DRIFT_K                   (0.01f)
-#define TURN_DRIFT_RETURN_THRESHOLD_DEG (2.0f)
-#define TURN_DRIFT_RETURN_TIMEOUT_MS    (4000u)
+//
+// 宏唯一权威位置: motion_model.h 顶部 (C 兼容路径, My_all 链可见)。
+// 这里**不**再 define 4 个宏 — 否则 semantic_solver_port.cpp 在 line 1
+// include 本头时会先把宏 define 为默认 0, 抢在 My_all/motion_model.h 之前,
+// 导致 user 在 motion_model.h 改的值无效。
+// 详细说明见上方 "旋转陀螺仪漂移补偿 (2026-06-03):" 注释块。
 
 // 校准开关：设置为 1 启用 Phase 0（首点观察） 视觉校准，0 则跳过校准直接使用里程计位置
 #define ENABLE_PHASE0_CALIBRATION 0

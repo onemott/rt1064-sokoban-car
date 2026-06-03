@@ -174,6 +174,12 @@ INIT_APP_EXPORT(openmv_path_mutex_init);
 #define SDBG_LOG(...) rt_kprintf(__VA_ARGS__)
 #endif
 
+// 角度环就位阈值(度): 旋转完成后, 角度误差 < 此值就算"到位";
+// 也用于判定"初始误差 < 此值则跳过旋转"。
+// 原值 2.0f 字面量, 2026-06-03 改为宏便于统一调参。
+// 与漂移补偿的 TURN_DRIFT_RETURN_THRESHOLD_DEG (语义不同) 各自独立。
+#define TURN_ARRIVAL_THRESHOLD_DEG  (1.0f)
+
 
 static void clear_screen() {
     // Just move cursor home, do NOT clear screen (avoid flicker/wipe)
@@ -5987,9 +5993,7 @@ bool SemanticSolver::handle_pose_sync_after_motion(point& player_pos, point expe
     return false;
 }
 
-// target_angle 鏄櫄鎷熷潗鏍囩郴瑙掑害锛坰olver/鏍囪瘑鐗岃瑙掞級銆?
-// current_angle 鏄墿鐞咺MU鑸悜銆傜墿鐞嗏啋铏氭嫙杞崲锛歷irtual = current_angle + g_target_board_offset_deg銆?
-// AngleSetpoint 蹇呴』鐢ㄧ墿鐞嗚搴﹁缃€?
+
 static float normalize_heading_deg_local(float angle_deg) {
     while (angle_deg > 180.0f) angle_deg -= 360.0f;
     while (angle_deg < -180.0f) angle_deg += 360.0f;
@@ -5999,15 +6003,15 @@ static float normalize_heading_deg_local(float angle_deg) {
 static bool turn_to_physical_angle(float target_physical_angle) {
     float physical_target = normalize_heading_deg_local(target_physical_angle);
     float initial_err = normalize_heading_deg_local(physical_target - current_angle);
-    bool rotated = fabsf(initial_err) >= 2.0f;
+    bool rotated = fabsf(initial_err) >= TURN_ARRIVAL_THRESHOLD_DEG;
 
     set_position_integration(0);
-    SysAPID_MaxO = 10;
+    SysAPID_MaxO = 5;
     AngleSetpoint = physical_target;
 
     for (int i = 0; i < 200; ++i) {
         float err = normalize_heading_deg_local(physical_target - current_angle);
-        if (fabsf(err) < 2.0f) break;
+        if (fabsf(err) < TURN_ARRIVAL_THRESHOLD_DEG) break;
         move_omnidirectional(0, 0, 0, 0);
         rt_thread_mdelay(20);
     }
@@ -6022,11 +6026,11 @@ static bool turn_to_angle(float target_angle) {
     float initial_err = target_angle - (current_angle + g_target_board_offset_deg);
     while (initial_err > 180.0f) initial_err -= 360.0f;
     while (initial_err < -180.0f) initial_err += 360.0f;
-    bool rotated = fabsf(initial_err) >= 2.0f;
+    bool rotated = fabsf(initial_err) >= TURN_ARRIVAL_THRESHOLD_DEG;
 
     // Use System PID to Turn
     set_position_integration(0); // Pause position integration during rotation
-    SysAPID_MaxO = 10; // Reduce max output for smooth rotation
+    SysAPID_MaxO = 5; // Reduce max output for smooth rotation
     float physical_target = target_angle - g_target_board_offset_deg;
     while (physical_target > 180.0f) physical_target -= 360.0f;
     while (physical_target < -180.0f) physical_target += 360.0f;
@@ -6038,7 +6042,7 @@ static bool turn_to_angle(float target_angle) {
         while(err > 180) err -= 360;
         while(err < -180) err += 360;
 
-        if (abs(err) < 2.0f) break;
+        if (abs(err) < TURN_ARRIVAL_THRESHOLD_DEG) break;
 
         // Ensure no manual velocity interferes
         move_omnidirectional(0, 0, 0, 0);
@@ -6135,6 +6139,10 @@ static void solver_apply_turn_drift_correction(const char* reason_tag)
     //     实际所有调用点(phase 0/phase 1 识别完成)都只在 !dry_run 分支调,
     //     不需要在归位函数里再判一次 dry_run。
 
+    // 归位跟主旋转一致: 临时降角度 PID max output, 退出前还原默认 15
+    // (主旋转 turn_to_angle 期间用 5, 退出时还原 15, 这里镜像同样模式)
+    SysAPID_MaxO = 5;
+
     int32  delta_encoder    = s_turn_drift_enc5_sum - s_turn_anchor_enc5;
     float  angle_correction = (float)delta_encoder * TURN_DRIFT_K;
 
@@ -6164,8 +6172,31 @@ static void solver_apply_turn_drift_correction(const char* reason_tag)
         rt_thread_mdelay(20);
     }
     move_stop();
+    // 还原默认 max output (跟 turn_to_angle 退出时的还原一致)
+    SysAPID_MaxO = 15;
     // 单次有效, 防止下一次非旋转路径意外触发
     s_turn_anchor_valid = 0u;
+}
+
+// 测试入口: main.c 按键1 调用, 模拟执行任务中一次观察旋转 + 摄像头识别 + 归位
+//   - 复刻 execute_observation_turn() 入口的 anchor 记录 (solver_record_turn_anchor)
+//   - 调 turn_to_angle 实际旋转到 target_angle
+//   - 模拟摄像头识别: 等 recog_ms
+//   - 调 solver_apply_turn_drift_correction 走归位逻辑
+// 用于现场观察: 编码器差 d_enc / 角度修正量 d_ang / 归位时间 / 是否成功收敛
+extern "C" void solver_test_turn_drift_cycle(float target_angle, uint32_t recog_ms)
+{
+    rt_kprintf("[TURN-DRIFT-TEST] === KEY1 trigger target=%.1f recog=%dms ===\n",
+                (double)target_angle, (int)recog_ms);
+    // 1. 模拟 execute_observation_turn() 入口: 记 anchor
+    solver_record_turn_anchor();
+    // 2. 实际旋转
+    turn_to_angle(target_angle);
+    // 3. 模拟摄像头识别 (主线程 sleep, 期间 PID 线程继续喂 encoder 增量)
+    rt_thread_mdelay(recog_ms);
+    // 4. 归位
+    solver_apply_turn_drift_correction("key1-test");
+    rt_kprintf("[TURN-DRIFT-TEST] === KEY1 cycle done ===\n");
 }
 #endif
 

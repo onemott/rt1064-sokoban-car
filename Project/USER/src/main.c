@@ -1,6 +1,7 @@
 #include "My_all_headfile.h"
 #include "fault_monitor.h"
 #include "semantic_manual_bridge.h"
+
 //这是我的0425版本的工程标记！--0511--1704
 void sokoban_run_demo(void);
 volatile int temp_angle = 0, temp_speed = 0;
@@ -673,7 +674,12 @@ void main(void)
     AbsTimingStats abs_timing_stats;
 
     abs_timing_stats_reset(&abs_timing_stats);
-
+//------------------------------------------------
+#if ENABLE_TURN_DRIFT_CORRECTION
+			current_angle_start_flag = 1;
+			SysAnglePID_flag = 1;
+#endif
+  //------------------------------------------------
     while (1)
     {
         if (pid_tuning_mode_is_enabled()) {
@@ -684,8 +690,21 @@ void main(void)
 
         if(rt_sem_trytake(key1_sem) == RT_EOK)
         {
+			
+#if ENABLE_TURN_DRIFT_CORRECTION
+            // 漂移补偿机制测试入口:
+            //   复刻 execute_observation_turn() 的 anchor 记录
+            //   + 调 turn_to_angle 实际旋转 (90 度, 模拟推箱子前转向箱子)
+            //   + 2000ms 延时模拟摄像头识别
+            //   + 调 solver_apply_turn_drift_correction 走归位
+            // 现场按一次按键1, 跑一个完整 cycle, 通过 sdbg 日志看
+            //   d_enc / d_ang / 归位时间 / 是否收敛
+            extern void solver_test_turn_drift_cycle(float target_angle, uint32_t recog_ms);
+            solver_test_turn_drift_cycle(90.0f, 1000u);
+#else
 
 //			display_overlay_toggle_mode();
+#endif
         }
         else if(rt_sem_trytake(key2_sem) == RT_EOK)
         {

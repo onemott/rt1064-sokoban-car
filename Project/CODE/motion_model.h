@@ -14,6 +14,31 @@ extern "C" {
 // 改完重新编译即生效, 不需要动其他宏
 #define FOLLOWER_DISABLED (1)
 
+// ============================================================
+// 旋转陀螺仪漂移补偿 (2026-06-03) — C 兼容镜像
+// ------------------------------------------------------------
+// 完整说明见 semantic_solver_port.h 顶部。这里放一份 #ifndef 副本
+// (默认值 0) 是为了: motion_model.h 是 My_all_headfile.h 链中的
+// 纯 C 兼容头, .c 文件 (e.g. main.c) 都能 include 到 —
+// semantic_solver_port.h 含 C++ class 定义, 不能被 .c 文件直接 include。
+//
+// 用户改宏: 改下面 4 行才是权威位置。
+//   semantic_solver_port.h 那份是给 C++ 文件看的, .c 文件 (main.c) 走
+//   My_all 链只能拿到这里这 4 行。改上面那 4 个值, 编译即生效。
+// ============================================================
+#ifndef ENABLE_TURN_DRIFT_CORRECTION
+#define ENABLE_TURN_DRIFT_CORRECTION   0     // 0=关闭(默认), 1=启用
+#endif
+#ifndef TURN_DRIFT_K
+#define TURN_DRIFT_K                   (0.005f)
+#endif
+#ifndef TURN_DRIFT_RETURN_THRESHOLD_DEG
+#define TURN_DRIFT_RETURN_THRESHOLD_DEG (2.0f)
+#endif
+#ifndef TURN_DRIFT_RETURN_TIMEOUT_MS
+#define TURN_DRIFT_RETURN_TIMEOUT_MS    (4000u)
+#endif
+
 #if FOLLOWER_DISABLED
 // 拆从动轮模式: 位姿用 current_position (纯主动轮), KF 信任度强制 0
 #define POSITION_SOURCE_KF_ENABLED (0)
@@ -80,8 +105,8 @@ extern "C" {
 
 // --- Grid Motion ---
 
-#define POS_KP      (-0.22f)   // 将位置误差(cm)映射为平移速度修正的比例增益
-#define POS_KD      (-0.02f)  // 将误差变化率映射为平移速度修正的微分增益
+#define POS_KP      (-0.15f)   // 将位置误差(cm)映射为平移速度修正的比例增益
+#define POS_KD      (-0.01f)  // 将误差变化率映射为平移速度修正的微分增益
 #define POS_TOLERANCE (0.707f)  // 到位容差(cm)：约合半格对角线
 
 // [P0-fix-1 2026-06-02 第五版] 死区直接 = POS_TOLERANCE (0.707cm)
@@ -100,19 +125,19 @@ extern "C" {
 //   阈值: 6cm 内 0.5x, 3cm 内 0.15x, 1.5cm 内 0.03x. 最后 0.6cm 由 deadband 兜底.
 //   效果: 1.5cm 内 KP=0.0066, err=0.5cm → P=0.33 cm/s, 5ms 移动 0.017cm, 远小于 ramp 7.5cm/s
 //         车以 0.3 cm/s "舔"进 0.707 tolerance, KF 滞后 0.3cm 来得及收敛, 不擦边死锁.
-#define POS_KP_TAPER_DIST_1     (6.0f)
-#define POS_KP_TAPER_DIST_2     (3.0f)
-#define POS_KP_TAPER_DIST_3     (1.5f)
-#define POS_KP_TAPER_SCALE_1    (0.5f)
-#define POS_KP_TAPER_SCALE_2    (0.3f)
-#define POS_KP_TAPER_SCALE_3    (0.2f)
+#define POS_KP_TAPER_DIST_1     (6.0F)//(6.0f)
+#define POS_KP_TAPER_DIST_2     (3.0F)//(3.0f)
+#define POS_KP_TAPER_DIST_3     (1.5F)//(1.5f)
+#define POS_KP_TAPER_SCALE_1    (1.0F)//(0.5f)
+#define POS_KP_TAPER_SCALE_2    (1.0F)//(0.3f)
+#define POS_KP_TAPER_SCALE_3    (1.0F)//(0.2f)
 
 // [P0-fix-2 2026-06-02] 短段 D 项增强
 //   背景: 短段 (9,2) 无 lockH/lockV 标记, angle 在 84-89° 持续 ±2° 抖.
 //         angle 误差通过 global_to_robot_vel 旋转矩阵反馈到 X 方向, 放大 X 位置震荡.
 //   修法: 短段桶时把 KD 从 0.02 提到 0.05, 抑制 d_err 项 (即速度误差) 的抖动.
 //         默认段不增强, 避免长段 over-damp 起步慢.
-#define POS_KD_SHORT            (-0.05f)
+#define POS_KD_SHORT            (-0.01f)//-0.05
 
 // 移动退出策略模式：
 // 1. SAFE_CLASSIC：保留传统总超时 + 卡死保护，不启用视觉锁定失败。
@@ -183,8 +208,8 @@ extern "C" {
 #define ABS_FRESHNESS_MAX_MS            (3000u)   // abs 快照最大允许年龄(ms)
 #define VIS_GUIDE_SEGMENTS_PER_ACTION   (2)      // 单次高层动作内，视觉引导最多允许执行的段数
 #define VIS_GUIDE_CONTINUE_MAX_ERROR_GRID (1.2f) // 允许续跑下一段的最大剩余网格误差(每轴)
-#define VIS_GUIDE_SEGMENT_SCALE_1       (1.1f)  // 第1段：近满比例吃掉当前网格误差
-#define VIS_GUIDE_SEGMENT_SCALE_2       (0.6f)  // 第2段：默认吃掉一半剩余网格误差
+#define VIS_GUIDE_SEGMENT_SCALE_1       (1.05f)  // 第1段：近满比例吃掉当前网格误差
+#define VIS_GUIDE_SEGMENT_SCALE_2       (1.0f)  // 第2段：默认吃掉一半剩余网格误差
 #define VIS_GUIDE_SEGMENT_SCALE_3       (0.5f)  // 第3段及兜底默认沿用最后一个显式配置
 #define VIS_GUIDE_SEGMENT_ARRIVAL_1    (0.30f) // 第1段到位+轴锁释放阈值(格)
 #define VIS_GUIDE_SEGMENT_ARRIVAL_2    (0.2f) // 第2段到位+轴锁释放阈值(格)
