@@ -178,7 +178,14 @@ INIT_APP_EXPORT(openmv_path_mutex_init);
 // 也用于判定"初始误差 < 此值则跳过旋转"。
 // 原值 2.0f 字面量, 2026-06-03 改为宏便于统一调参。
 // 与漂移补偿的 TURN_DRIFT_RETURN_THRESHOLD_DEG (语义不同) 各自独立。
-#define TURN_ARRIVAL_THRESHOLD_DEG  (1.0f)
+#define TURN_ARRIVAL_THRESHOLD_DEG  (0.5f)
+
+// 二次发车前 current_angle 漂移补偿(度): 第一关推完后陀螺仪会有累计漂移,
+// 二次发车前在 current_angle 上手动加一个 bias, 让新航向更接近"物理真值"。
+// 正值 = 往 + 方向(逆时针)补; 负值 = 往 - 方向(顺时针)补。
+// 2026-06-03 暂定 +3.0° (关一推完后目测车头偏左约 3°, 现场随时改)。
+// 范围建议 [-5.0, +5.0], 超过 ±5° 风险较大; 设为 0.0f 即关闭补偿。
+#define SECOND_DEPARTURE_ANGLE_BIAS_DEG  (3.0f)
 
 
 static void clear_screen() {
@@ -7758,8 +7765,10 @@ void SemanticSolver::solve() {
     // 2026-06-01 二次发车: 继承第一关完成后的 current_angle, 不主动 turn 回第一次发车录制航向。
     // g_start_zone_recorded_heading 是第一次发车前录的开机航向, 与"返航完成角度"通常不同,
     // 强制 turn 会让发车前原地多转 360° 内任意角, 既费时又容易把车转出发车区。
-    SDBG_LOG("[P3-RETURN] second departure: KEEP current_angle=%d (no turn to recorded heading)\n",
-               (int)current_angle);
+    // 2026-06-03: 加 SECOND_DEPARTURE_ANGLE_BIAS_DEG 漂移补偿 (宏定义在文件顶部)
+    current_angle += SECOND_DEPARTURE_ANGLE_BIAS_DEG;
+    SDBG_LOG("[P3-RETURN] second departure: KEEP current_angle=%d (no turn to recorded heading), bias=%.2f°\n",
+               (int)current_angle, (double)SECOND_DEPARTURE_ANGLE_BIAS_DEG);
     rt_thread_mdelay(200);
 #endif
     imu_heading_default_set_deg(current_angle);

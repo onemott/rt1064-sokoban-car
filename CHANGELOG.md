@@ -1,5 +1,45 @@
 # Changelog
 
+## second-departure-angle-bias — 2026-06-03 11:35
+
+### 状态
+省赛 (2026-06-05) 关一推完后陀螺仪有累积漂移, 二次发车前手动给
+`current_angle` 加一个 bias, 让新航向更接近"物理真值"。
+**补偿值现场可调**, 不需要重新 compile 多次, 改宏重编一次即可。
+
+### 改动 (1 个宏 + 1 处使用)
+
+**1. `Project/CODE/semantic_solver_port.cpp:188`** — 加主调参宏:
+```c
+// 二次发车前 current_angle 漂移补偿(度)
+// 正值 = 往 + 方向(逆时针)补; 负值 = 往 - 方向(顺时针)补。
+// 范围建议 [-5.0, +5.0], 超过 ±5° 风险较大; 设为 0.0f 即关闭补偿。
+#define SECOND_DEPARTURE_ANGLE_BIAS_DEG  (3.0f)
+```
+放文件顶部, 跟 `TURN_ARRIVAL_THRESHOLD_DEG` 同区, 现场随时改。
+
+**2. `Project/CODE/semantic_solver_port.cpp:7769`** — 二次发车 active 路径
+(`#else` 分支, `ENABLE_KEEP_HEADING_ON_SECOND_DEPARTURE=1` 走这里) 加:
+```c
+current_angle += SECOND_DEPARTURE_ANGLE_BIAS_DEG;
+SDBG_LOG("[P3-RETURN] second departure: KEEP current_angle=%d (no turn to recorded heading), bias=%.2f°\n",
+           (int)current_angle, (double)SECOND_DEPARTURE_ANGLE_BIAS_DEG);
+```
+在 `imu_heading_default_set_deg(current_angle)` 之前, 让补偿值"渗透"到
+下一关的 IMU 默认航向。SDBG_LOG 同时打出 bias, 串口可核对。
+
+### 现场调参流程
+1. 看串口 `[P3-RETURN]` 日志, 确认 `bias=3.00°` 已生效
+2. 跑关二, 看起步车头朝向是否符合预期
+3. 不对就改 `SECOND_DEPARTURE_ANGLE_BIAS_DEG` 重编, 不需要改其他任何东西
+
+### 边界
+- 设为 `0.0f` 即关闭补偿, 行为退化到本 entry 之前 (2026-06-02 `follower-removed-for-province` 之后)
+- 不会影响首轮发车, 也不会影响旋转时 `TURN_DRIFT_RETURN_THRESHOLD_DEG` 那个补偿 (语义不同)
+
+### Commit (本 entry)
+- `add SECOND_DEPARTURE_ANGLE_BIAS_DEG for province round 2 hand-off` (amend 过程中 hash 变化, 不在此固定引用)
+
 ## follower-removed-for-province — 2026-06-02 22:50
 
 ### 状态
