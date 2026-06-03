@@ -2877,12 +2877,15 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                 {
                     float d_err_x = first_run ? 0.0f : (err_x - last_err_x) / dt;
                     float d_err_y = first_run ? 0.0f : (err_y - last_err_y) / dt;
+#if !STRICT_INNER_PD_ENABLED
+                    // [strict-inner-pd 2026-06-03] 旧逻辑变量 (v_profile/v_trim 路径专用), 严格独立 PD 模式不声明避免 unused warning
                     float direction_x = 0.0f;
                     float direction_y = 0.0f;
                     float v_profile_x = 0.0f;
                     float v_profile_y = 0.0f;
                     float v_trim_x = 0.0f;
                     float v_trim_y = 0.0f;
+#endif
                     float v_x_g = 0.0f;
                     float v_y_g = 0.0f;
                     float v_mag = 0.0f;
@@ -2932,37 +2935,43 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                                 v_profile_y = direction_y * profile_state.profile_speed_limit;
                             }
                             const float eff_err_x   = (fabsf(err_x) < deadband_cm) ? 0.0f : err_x;
-#if AXIS_LOCK_INNER_PD_ENABLED
-                            // [axis-lock-inner-pd 2026-06-03] 内层轴锁模式:
-                            //   X 进死区截断 (主轴), Y 不进死区 (副轴独立锁, 漂移在 [0, deadband) 时仍参与 PD)
-                            //   d_err_y 跟随 eff_err_y 始终参与 (不靠死区触发截断, 避免 Y 抖)
-                            const float eff_err_y   = err_y;
-                            const float eff_d_err_x = (eff_err_x == 0.0f) ? 0.0f : d_err_x;
-                            const float eff_d_err_y = d_err_y;
+#if STRICT_INNER_PD_ENABLED
+                            // [strict-inner-pd 2026-06-03] 严格独立 PD 结构:
+                            //   丢弃 v_profile (合成方向), 主轴 X / 副轴 Y 各跑一套独立 PD
+                            //   主轴 Kp/Kd 跟 POS_KP/POS_KD 共享 (Kp<0 沿用现状符号约定)
+                            //   副轴 Kp/Kd 默认跟主轴共享, 用户可独立调 (INNER_PD_Y_KP/KD)
+                            //   各自独立限幅 (X_VEL_CLAMP / Y_VEL_CLAMP), 副轴不进 v_mag 合成限幅
+                            //   Y setpoint 固定 = target_y, current_y 偏离后被 PD 拉回 (轴锁语义)
+                            {
+                                const int x_in_db = (fabsf(err_x) < deadband_cm);
+                                const int y_in_db = (fabsf(err_y) < INNER_PD_Y_DEADBAND_CM);
+                                // 主轴 X: 独立 PD + 限幅
+                                const float eff_d_err_x = x_in_db ? 0.0f : d_err_x;
+                                v_x_g = INNER_PD_X_KP * (x_in_db ? 0.0f : err_x) + INNER_PD_X_KD * eff_d_err_x;
+                                if (v_x_g >  INNER_PD_X_VEL_CLAMP) v_x_g =  INNER_PD_X_VEL_CLAMP;
+                                if (v_x_g < -INNER_PD_X_VEL_CLAMP) v_x_g = -INNER_PD_X_VEL_CLAMP;
+                                // 副轴 Y: 独立 PD + 限幅 (轴锁, Y setpoint 固定 = target)
+                                const float eff_d_err_y = y_in_db ? 0.0f : d_err_y;
+                                v_y_g = INNER_PD_Y_KP * (y_in_db ? 0.0f : err_y) + INNER_PD_Y_KD * eff_d_err_y;
+                                if (v_y_g >  INNER_PD_Y_VEL_CLAMP) v_y_g =  INNER_PD_Y_VEL_CLAMP;
+                                if (v_y_g < -INNER_PD_Y_VEL_CLAMP) v_y_g = -INNER_PD_Y_VEL_CLAMP;
+                            }
 #else
-                            // 旧逻辑: 双轴进死区 + d_err 在 eff_err=0 时被截断
+                            // 旧逻辑: 双轴进死区 + d_err 在 eff_err=0 时被截断 (跟改动前完全一致)
                             const float eff_err_y   = (fabsf(err_y) < deadband_cm) ? 0.0f : err_y;
                             const float eff_d_err_x = (eff_err_x == 0.0f) ? 0.0f : d_err_x;
                             const float eff_d_err_y = (eff_err_y == 0.0f) ? 0.0f : d_err_y;
-#endif
                             v_trim_x = eff_err_x * kp_use + eff_d_err_x * kd_use;
                             v_trim_y = eff_err_y * kp_use + eff_d_err_y * kd_use;
                             v_x_g = v_profile_x + v_trim_x;
                             v_y_g = v_profile_y + v_trim_y;
+#endif
                         }
                     }
 
-#if AXIS_LOCK_INNER_PD_ENABLED
-                    // [axis-lock-inner-pd 2026-06-03] 内层轴锁模式:
-                    //   v_mag 只算 X (主轴), Y 不进限幅 → 副轴拉回力不被合成限幅等比稀释
-                    //   v_y_g 保留 v_trim_y 完整输出 (主轴满速时副轴仍能拉回漂移)
-                    v_mag = fabsf(v_x_g);
-                    if (v_mag > profile_state.profile_speed_limit &&
-                        profile_state.profile_speed_limit > 0.0f) {
-                        v_x_g = (v_x_g / v_mag) * profile_state.profile_speed_limit;
-                        v_mag = profile_state.profile_speed_limit;
-                    }
-                    // v_y_g 不限幅 (副轴独立)
+#if STRICT_INNER_PD_ENABLED
+                    // [strict-inner-pd 2026-06-03] 严格独立 PD 模式: v_mag 不算 (X/Y 各自独立限幅已结束)
+                    v_mag = 0.0f;
 #else
                     v_mag = sqrtf(v_x_g * v_x_g + v_y_g * v_y_g);
                     if (v_mag > profile_state.profile_speed_limit &&

@@ -39,12 +39,30 @@ extern "C" {
 #define PP_ENABLED (0)
 #define MOVE_EXIT_MODE                            MOVE_EXIT_MODE_EXPERIMENTAL_NO_VISUAL_FAIL
 #define VIS_GUIDE_DEBUG_PURE_MODE               (0)
-// [axis-lock-inner-pd 2026-06-03] 内层 PD 副轴独立锁定总开关 (预编译)
-//   1=开启: Y 不进死区截断 (eff_err_y/d_err_y 永为原始值), Y 不进 v_mag 限幅
-//   0=关闭: 旧逻辑 (双轴进死区 + 双轴 v_mag 限幅, 行为跟改动前一致, 可回退)
-//   适用场景: 绕箱侧移动 (move_reposition_applied) 时让副轴位置环不被合成限幅稀释
+// [strict-inner-pd 2026-06-03] 严格独立内层 PD 总开关 (预编译, 替代旧 AXIS_LOCK_INNER_PD_ENABLED)
+//   1=开启: 丢弃 v_profile (合成方向), 主轴 X/副轴 Y 各跑一套独立 PD, 各有限幅, 副轴不参与 v_mag 合成限幅
+//        主轴 err_x = target_x - current_x, v_x = Kp_x * err + Kd_x * d_err
+//        副轴 err_y = target_y - current_y, v_y = Kp_y * err + Kd_y * d_err (Y setpoint 固定 = target, current 偏离后被 PD 拉回)
+//   0=关闭: 旧逻辑 (v_profile + v_trim 合成, 双轴 v_mag 限幅, 双轴进死区, 行为与改动前完全一致)
 //   关闭 = 与改动前完全等价, 仅靠 #if 控制代码路径, 不动 POS_KP/POS_KD/DEADBAND/POS_KP_TAPER 等参数
-#define AXIS_LOCK_INNER_PD_ENABLED (0)
+#define STRICT_INNER_PD_ENABLED (0)
+
+// [strict-inner-pd 2026-06-03] 严格独立 PD 副轴参数 (用户自行调, 默认给保守值, 不动 POS_KP/POS_KD)
+//   Y_KP/Y_KD: 默认跟主轴共享 POS_KP/POS_KD, 用户可改成独立值 (例如想让副轴更激进拉回)
+//   Y_VEL_CLAMP: 副轴 v_y 独立限幅, 防止 Y 跳变 (KF reseed / observer 量测更新 / 编码器尖刺) 时 v_y 爆炸
+//                推荐范围 0.2-0.4 m/s, 默认 0.3 m/s
+//   Y_DEADBAND_CM: 副轴死区, 0=严格锁 (任何漂移都响应), 0.7=容忍噪声 (跟主轴死区一致)
+//                  严格按"轴锁"语义默认给 0, 嫌 Y 抖可改成 POS_DEADBAND_CM_NORMAL (0.7cm)
+#define INNER_PD_Y_KP            (POS_KP)
+#define INNER_PD_Y_KD            (POS_KD)
+#define INNER_PD_Y_VEL_CLAMP     (0.3f)
+#define INNER_PD_Y_DEADBAND_CM   (0.0f)
+// [strict-inner-pd 2026-06-03] 严格独立 PD 主轴参数
+//   X_KP/X_KD: 默认跟 POS_KP/POS_KD 共享 (主环沿用现状符号约定, Kp<0)
+//   X_VEL_CLAMP: 主轴 v_x 独立限幅, 默认 0.5 m/s (跟 profile_speed_limit 同量级, 保持原"满速"能力)
+#define INNER_PD_X_KP            (POS_KP)
+#define INNER_PD_X_KD            (POS_KD)
+#define INNER_PD_X_VEL_CLAMP     (0.5f)
 
 
 // ----------------------------------------------------------------------------
