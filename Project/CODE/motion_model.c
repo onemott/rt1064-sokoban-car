@@ -261,21 +261,17 @@ float last_body_vx = 0.0f, last_body_vy = 0.0f, last_body_omega = 0.0f;
  *    若目标距离小于该值，直接以 arrive_speed 匀速滑过去，避免频繁加减速造成的震荡。
  */
 const MotionProfileConfig g_profile_normal_move = {
-    1.0f,   // v_max
-    10.0f,   // a_acc
-    0.9f,   // a_dec
+    1.5f,   // v_max  1.0 1.2f
+    8.0f,   // a_acc
+    1.8f,   // a_dec 0.9
     0.05f,  // arrive_speed
     8.0f    // min_profile_distance(cm)
 };
 const MotionProfileConfig g_profile_long_push = {
-//    0.4f,   // v_max
-//    0.5f,   // a_acc
-//    0.8f,   // a_dec
-//    0.05f,  // arrive_speed
-//    6.0f    // min_profile_distance(cm)
-    1.0f,   // v_max
-    6.0f,   // a_acc
-    0.9f,   // a_dec
+
+    1.5f,   // v_max 1.0 1.2f
+    8.0f,   // a_acc  6 
+    1.8f,   // a_dec 0.9
     0.05f,  // arrive_speed
     8.0f    // min_profile_distance(cm)
 };
@@ -284,9 +280,9 @@ const MotionProfileConfig g_profile_long_push = {
 // 与 long_push (a_acc=6) 的区别: 起步更肉 (a_acc=3), 末端更早刹车 (a_dec=3),
 // 巡航速度上限更低 (v_max=0.6), 任何距离都走梯形 (min_profile_distance=0).
 const MotionProfileConfig g_profile_short_slide = {
-    0.6f,   // v_max
-    3.0f,   // a_acc
-    0.9f,   // a_dec
+    1.2f,   // v_max 2218 0.6f 0.8f
+    6.0f,   // a_acc
+    1.8f,   // a_dec 0.9
     0.05f,  // arrive_speed
     0.0f    // min_profile_distance(cm) — 哪怕 1 格也走梯形
 };
@@ -3092,7 +3088,20 @@ MoveResult move_to_grid(int row, int col) {
 
 void visual_guide_set_axis_lock_enabled(uint8_t enable)
 {
+#if STRICT_INNER_PD_ENABLED
+    // [strict-inner-pd 2026-06-03] 严格独立 PD 模式: 强制关闭外层 axis_lock
+    //   用户原话: "我设计的轴锁启用时, 原有的轴锁就不启用"
+    //   内层独立 PD 自己锁副轴 (Y setpoint = target, current 偏离后被 PD 拉回)
+    //   外层 axis_lock_enable 强制失效 -> move_to_grid_visual_guided_float:3167
+    //     的 if (visual_guide_is_axis_lock_enabled() ...) 永远不进入
+    //   -> target_y 永远是真目标 (不是段起点), Y 朝真目标走
+    //   -> 内层独立 PD 自动用 err_y = target_y - current_y 拉回
+    //   避免双重锁冲突 (外层钉 target_y + 内层独立 PD 拉回, 功能重复且语义不清)
+    (void)enable;  // 严格独立 PD 模式忽略 enable 参数
+    s_visual_guide_axis_lock_enabled = 0u;
+#else
     s_visual_guide_axis_lock_enabled = enable ? 1u : 0u;
+#endif
 }
 
 uint8_t visual_guide_is_axis_lock_enabled(void)
