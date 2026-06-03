@@ -576,6 +576,16 @@ private:
                                              point target_pos,
                                              float proposed_margin_grid) const;
 
+    // target 观察后退重校: 物理位置从上一轮 margin 残留退到本轮"自然观察位"
+    // 走 1-element path + 正向 2×margin offset, 借 execute_plan_step_by_step 实际移动
+    // 后退量 = 2 × applied_margin (worst case: 上一轮和本轮同 cell 反向)
+    // GUARD 拦了 safe_margin=0, 后退量=0, 车不白动
+    // 只对 target 生效 — caller 用 is_box flag 决定是否调用
+    // OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED = 0 时直接返回 true
+    bool execute_observe_back_up(point observe_pos,
+                                point target_pos,
+                                float applied_margin_grid);
+
     // Mapping-index-based accessors for duplicate-ID safety.
     int  get_box_index_by_map_idx(int map_idx) const;
     point get_box_pos_by_map_idx(int map_idx) const;

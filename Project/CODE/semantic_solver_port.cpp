@@ -465,10 +465,11 @@ float SemanticSolver::clamp_observe_margin_for_obstacles(point observe_pos,
 //                     总位移 = 0.5 (2×margin), 不是 0.25
 // GUARD 拦的时候 safe_margin=0, 后退量=0, 车不白动
 // 只对 target 生效 — caller 用 is_box flag 决定是否调用
-static bool execute_observe_back_up(SemanticSolver* solver,
-                                    point observe_pos,
-                                    point target_pos,
-                                    float applied_margin_grid)
+//
+// member function (不 static): 调用 execute_plan_step_by_step (private)
+bool SemanticSolver::execute_observe_back_up(point observe_pos,
+                                             point target_pos,
+                                             float applied_margin_grid)
 {
 #if OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED
     if (applied_margin_grid <= 0.0f) {
@@ -493,7 +494,7 @@ static bool execute_observe_back_up(SemanticSolver* solver,
     SimpleVector<Action> back_actions;
     Action stay;
     stay.type = ActionType::MOVE;
-    stay.pos = solver->player;  // 整数观察格 (= observe_pos)
+    stay.pos = this->player;  // 整数观察格 (= observe_pos)
     back_actions.push_back(stay);
 
     // 正向 2×margin: 走到 (observe + margin × dir) 物理 = 自然观察位
@@ -506,7 +507,7 @@ static bool execute_observe_back_up(SemanticSolver* solver,
                applied_margin_grid, 2.0f * applied_margin_grid,
                (int)dc, (int)dr);
 
-    if (!solver->execute_plan_step_by_step(back_actions, back_x, back_y)) {
+    if (!this->execute_plan_step_by_step(back_actions, back_x, back_y)) {
         return false;
     }
     // 物理位置已到 (observe + margin × dir) 物理 = 距离下个 target 1+margin grid
@@ -7334,7 +7335,7 @@ void SemanticSolver::solve() {
             //   必须在 execute_observation_turn 之前 — 让旋转和识别都在自然观察位做
 #if OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED
             if (!is_box) {
-                execute_observe_back_up(this, plan.observe_pos, plan.target_pos, safe_margin);
+                execute_observe_back_up(plan.observe_pos, plan.target_pos, safe_margin);
             }
 #endif
 
