@@ -45,11 +45,11 @@ MODEL_LABELS  = [
     "digit_8",
     "digit_9",
 ]
-MODEL_THRESH  = 0.80         # 单帧最低置信度
+MODEL_THRESH  = 0.20         # 单帧最低置信度
 
 # ----- 通用配置 -----
 ENABLE_DIAG   = False        # True=每帧打印全部 10 类分数，False=仅打印决策结果
-PRINT_EVERY   = 1            # 每 N 帧打印一次状态行（0 = 不打印）
+PRINT_EVERY   = 0            # 每 N 帧打印一次状态行（0 = 不打印）
 
 # ----- FPS UART 发送配置 -----
 ENABLE_FPS_UART = True       # 是否通过 UART 向小车发送帧率

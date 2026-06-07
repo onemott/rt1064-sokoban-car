@@ -4,7 +4,7 @@
 
 // --- 发车区配置 ---
 #define START_ZONE_DISTANCE_CM_FIRST  (45.0f)  // 第一次发车移出距离(cm)
-#define START_ZONE_DISTANCE_CM_SECOND (30.0f)  // 第二次及以后发车移出距离(cm)
+#define START_ZONE_DISTANCE_CM_SECOND (40.0f)  // 第二次及以后发车移出距离(cm)
 
 typedef enum {
     START_ZONE_HANDOFF_MODE_OFF = 0,
@@ -34,7 +34,7 @@ typedef enum {
 #define SD_ERR_MAX_RUN_REACHED       7  // 已达最大发车次数限制
 
 // 超时阈值(毫秒)：ARMED_WAIT_NOMAP 状态下等待 NOMAP 的最大时间
-#define SD_ARMED_NOMAP_TIMEOUT_MS    15000  // 15秒
+#define SD_ARMED_NOMAP_TIMEOUT_MS    60000  // 60秒
 
 // 发车交接模式默认保持当前行为，避免升级后无意改变现场语义。
 #define START_ZONE_HANDOFF_MODE_DEFAULT START_ZONE_HANDOFF_MODE_OFF
