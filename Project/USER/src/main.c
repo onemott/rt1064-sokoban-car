@@ -679,6 +679,7 @@ void main(void)
 			current_angle_start_flag = 1;
 			SysAnglePID_flag = 1;
 #endif
+
   //------------------------------------------------
     while (1)
     {
@@ -702,8 +703,15 @@ void main(void)
             extern void solver_test_turn_drift_cycle(float target_angle, uint32_t recog_ms);
             solver_test_turn_drift_cycle(90.0f, 1000u);
 #else
-
-//			display_overlay_toggle_mode();
+            // 任务执行中单次角度旋转测试 (无 anchor / 无延时 / 无归位)
+            // 现场按一次按键1, 走一次 turn_to_angle, 看 sdbg 日志:
+            //   rotated  : 1=真的转了, 0=已在 TURN_ARRIVAL_THRESHOLD_DEG 内没动
+            //   final_heading : 旋转结束后 current_angle 残值
+            // 改 target_angle 验证不同角度: 90.0f / 180.0f / -90.0f
+            extern void solver_test_turn_angle_only(float target_angle);
+			static int i = 0;
+            solver_test_turn_angle_only(90.0f*(++i));
+			
 #endif
         }
         else if(rt_sem_trytake(key2_sem) == RT_EOK)

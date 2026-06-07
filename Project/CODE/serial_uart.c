@@ -2277,7 +2277,7 @@ static void leave_start_zone_thread_entry(void* parameter) {
               start_zone_handoff_mode_name(handoff_mode));
    
    // 延时等待小车放置稳定
-   rt_thread_mdelay(1000);
+//   rt_thread_mdelay(1000);
    if (!start_zone_sync_pose_from_live_abs("leave_start_before_depart")) {
        rt_kprintf("[NOMAP] No fresh ABS before departure, fallback to existing current_position.\r\n");
    }
@@ -2615,66 +2615,75 @@ static void openmv_map_thread_entry(void* parameter) {
                    // 收到有效地图后：
                    // 1. 按键单步调试模式：只缓存地图并停住，等待按键4启动 Phase0。
                    // 2. 自动模式：沿用原有逻辑直接启动求解器。
-                   if (start_zone_handoff_is_waiting_valid_map(handoff_state)) {
-                       if (handoff_state == START_ZONE_HANDOFF_DEPARTING_WAIT_MAP) {
-                           StartZoneHandoffMode handoff_mode = start_zone_handoff_get_mode();
-                           if (handoff_mode == START_ZONE_HANDOFF_MODE_CONSERVATIVE) {
-                               float body_speed_cmps = 0.0f;
-                               float pose_speed_cmps = 0.0f;
-                               int body_speed_scaled = 0;
-                               int pose_speed_scaled = 0;
-                               int cmd_thr_scaled = 0;
-                               int pose_thr_scaled = 0;
-                               int gate_allow = start_zone_handoff_conservative_gate_allow(&body_speed_cmps,
-                                                                                           &pose_speed_cmps);
-                               body_speed_scaled = (int)(fabsf(body_speed_cmps) * 100.0f + 0.5f);
-                               pose_speed_scaled = (int)(fabsf(pose_speed_cmps) * 100.0f + 0.5f);
-                               cmd_thr_scaled = (int)(fabsf(START_ZONE_HANDOFF_CONSERVATIVE_CMD_SPEED_MAX_CMPS) * 100.0f + 0.5f);
-                               pose_thr_scaled = (int)(fabsf(START_ZONE_HANDOFF_CONSERVATIVE_POSE_SPEED_MAX_CMPS) * 100.0f + 0.5f);
-                               rt_kprintf("[START-HANDOFF][CONSERVATIVE] gate=%s body_speed=%s%d.%02d pose_speed=%s%d.%02d thr=(%s%d.%02d,%s%d.%02d)\n",
-                                          gate_allow ? "ALLOW" : "REJECT",
-                                          (body_speed_cmps < 0.0f) ? "-" : "",
-                                          body_speed_scaled / 100,
-                                          body_speed_scaled % 100,
-                                          (pose_speed_cmps < 0.0f) ? "-" : "",
-                                          pose_speed_scaled / 100,
-                                          pose_speed_scaled % 100,
-                                          (START_ZONE_HANDOFF_CONSERVATIVE_CMD_SPEED_MAX_CMPS < 0.0f) ? "-" : "",
-                                          cmd_thr_scaled / 100,
-                                          cmd_thr_scaled % 100,
-                                          (START_ZONE_HANDOFF_CONSERVATIVE_POSE_SPEED_MAX_CMPS < 0.0f) ? "-" : "",
-                                          pose_thr_scaled / 100,
-                                          pose_thr_scaled % 100);
-                               if (!gate_allow) {
-                                   uart_putstr(USART_8, (const int8*)"ACK\n");
-                                   req_map_target = 0;
-                                   start_zone_handoff_set_state(START_ZONE_HANDOFF_DEPARTING_LEGACY,
-                                                                "conservative gate rejected seamless handoff, continue full departure",
-                                                                YELLOW,
-                                                                "保守回退 继续发车");
-                                   openmv_last_valid = false;
-                                   continue;
-                               }
-                           }
+                    if (handoff_state == START_ZONE_HANDOFF_ARMED_WAIT_NOMAP) {
+                        // 2026-06-02 fix: 二次发车重扫 (state=ARMED_WAIT_NOMAP) 时,
+                        //   OpenART 一直送 valid map (车在 dock 中心, 摄像头能看见 AprilTag),
+                        //   永远不会送 NOMAP, 触发不了发车线程, 永远卡死
+                        //   把 valid map 当 "发车" 信号, 跟 NOMAP 一样走 trigger_leave_start_zone
+                        uart_putstr(USART_8, (const int8*)"ACK\n");
+                        req_map_target = 0;
+                        start_zone_sync_pose_from_live_abs("stable_validmap_before_depart");
+                        trigger_leave_start_zone();
+                    } else if (start_zone_handoff_is_waiting_valid_map(handoff_state)) {
+                        if (handoff_state == START_ZONE_HANDOFF_DEPARTING_WAIT_MAP) {
+                            StartZoneHandoffMode handoff_mode = start_zone_handoff_get_mode();
+                            if (handoff_mode == START_ZONE_HANDOFF_MODE_CONSERVATIVE) {
+                                float body_speed_cmps = 0.0f;
+                                float pose_speed_cmps = 0.0f;
+                                int body_speed_scaled = 0;
+                                int pose_speed_scaled = 0;
+                                int cmd_thr_scaled = 0;
+                                int pose_thr_scaled = 0;
+                                int gate_allow = start_zone_handoff_conservative_gate_allow(&body_speed_cmps,
+                                                                                            &pose_speed_cmps);
+                                body_speed_scaled = (int)(fabsf(body_speed_cmps) * 100.0f + 0.5f);
+                                pose_speed_scaled = (int)(fabsf(pose_speed_cmps) * 100.0f + 0.5f);
+                                cmd_thr_scaled = (int)(fabsf(START_ZONE_HANDOFF_CONSERVATIVE_CMD_SPEED_MAX_CMPS) * 100.0f + 0.5f);
+                                pose_thr_scaled = (int)(fabsf(START_ZONE_HANDOFF_CONSERVATIVE_POSE_SPEED_MAX_CMPS) * 100.0f + 0.5f);
+                                rt_kprintf("[START-HANDOFF][CONSERVATIVE] gate=%s body_speed=%s%d.%02d pose_speed=%s%d.%02d thr=(%s%d.%02d,%s%d.%02d)\n",
+                                           gate_allow ? "ALLOW" : "REJECT",
+                                           (body_speed_cmps < 0.0f) ? "-" : "",
+                                           body_speed_scaled / 100,
+                                           body_speed_scaled % 100,
+                                           (pose_speed_cmps < 0.0f) ? "-" : "",
+                                           pose_speed_scaled / 100,
+                                           pose_speed_scaled % 100,
+                                           (START_ZONE_HANDOFF_CONSERVATIVE_CMD_SPEED_MAX_CMPS < 0.0f) ? "-" : "",
+                                           cmd_thr_scaled / 100,
+                                           cmd_thr_scaled % 100,
+                                           (START_ZONE_HANDOFF_CONSERVATIVE_POSE_SPEED_MAX_CMPS < 0.0f) ? "-" : "",
+                                           pose_thr_scaled / 100,
+                                           pose_thr_scaled % 100);
+                                if (!gate_allow) {
+                                    uart_putstr(USART_8, (const int8*)"ACK\n");
+                                    req_map_target = 0;
+                                    start_zone_handoff_set_state(START_ZONE_HANDOFF_DEPARTING_LEGACY,
+                                                                 "conservative gate rejected seamless handoff, continue full departure",
+                                                                 YELLOW,
+                                                                 "保守回退 继续发车");
+                                    openmv_last_valid = false;
+                                    continue;
+                                }
+                            }
 
-                           start_zone_handoff_accept_valid_map_payload(local_buf);
-                           g_start_zone_map_ready_pending = 1u;
-                           start_zone_handoff_set_state(START_ZONE_HANDOFF_MAP_READY,
-                                                        "valid map stable during departure, request stop for handoff",
-                                                        GREEN,
-                                                        "已拿图 收口中");
-                           motion_cancel_request();
-                       } else if (handoff_state == START_ZONE_HANDOFF_DEPARTING_LEGACY) {
-                           uart_putstr(USART_8, (const int8*)"ACK\n");
-                           rt_kprintf("[START-HANDOFF][%s] Ignore departure map and keep legacy flow until stop.\n",
-                                      start_zone_handoff_mode_name(start_zone_handoff_get_mode()));
-                       } else {
-                           start_zone_handoff_accept_valid_map_payload(local_buf);
-                           start_zone_handoff_complete_with_valid_map();
-                       }
-                   } else {
-                       start_zone_handoff_accept_valid_map_payload(local_buf);
-                   }
+                            start_zone_handoff_accept_valid_map_payload(local_buf);
+                            g_start_zone_map_ready_pending = 1u;
+                            start_zone_handoff_set_state(START_ZONE_HANDOFF_MAP_READY,
+                                                         "valid map stable during departure, request stop for handoff",
+                                                         GREEN,
+                                                         "已拿图 收口中");
+                            motion_cancel_request();
+                        } else if (handoff_state == START_ZONE_HANDOFF_DEPARTING_LEGACY) {
+                            uart_putstr(USART_8, (const int8*)"ACK\n");
+                            rt_kprintf("[START-HANDOFF][%s] Ignore departure map and keep legacy flow until stop.\n",
+                                       start_zone_handoff_mode_name(start_zone_handoff_get_mode()));
+                        } else {
+                            start_zone_handoff_accept_valid_map_payload(local_buf);
+                            start_zone_handoff_complete_with_valid_map();
+                        }
+                    } else {
+                        start_zone_handoff_accept_valid_map_payload(local_buf);
+                    }
                    
                    // 真实地图处理完毕，重置防抖状态，为下一次可能的新地图做准备
                    openmv_last_valid = false;

@@ -1,5 +1,93 @@
 # Changelog
 
+## long-move-segmentation — 2026-06-06 00:35
+
+> **省赛 4 天倒计时 — 长距离全局点位移动拆段(消 odom 漂移)**
+> 用户拍板: 单次 > 60cm 的全局点位移动按主轴方向拆成多段, 每段都走完整的
+> "段前视觉引导 + 段内里程计位置环 + 段后复检"流程, 在每段起点都重置 odom/KF
+> 来切断长距离 odom 漂移累积. 机制不变化, 只是把"一次长 move"切成"几次短 move".
+
+### 触发条件
+
+- 主轴距离 > `LONG_MOVE_SEGMENT_THRESHOLD_CM` (默认 60cm = 3 格) **且**
+- 副轴距离 < `LONG_MOVE_SEGMENT_1D_NOISE_CM` (默认 5mm, 等价"副轴必须为 0")
+
+**不**满足任一条件 → 走原行为(单次调用, 跟改动前 byte-identical):
+- 短距离 (≤ 3 cells): 单次, 原行为
+- 2D 移动 (副轴 > 5mm): 单次, 走 `move_to_grid_visual_guided_float` 内部多段机制
+- 无 ABS: 单次, 跟原行为一致
+
+### 例子
+
+小车需要右移 5 格 (dr=0, dc=5), 5 > 3 cells, 副轴=0 满足 1D 条件:
+
+| 段 | sub-target | 走的流程 |
+|----|-----------|----------|
+| 1/2 | (cur_r, cur_c+3) | 段前视觉引导 + 3 格位置环 + 段后复检 |
+| 2/2 | (cur_r, cur_c+5) | 段前视觉引导 + 2 格位置环 + 段后复检 |
+
+每段都从 ABS 重新同步 odom/KF, 中间没有长距离 odom 漂移累积.
+
+### 改动
+
+**1. `Project/CODE/semantic_solver_port.cpp:35-49`** — 新增 4 个总开关宏(顶部):
+
+```c
+#define LONG_MOVE_SEGMENT_ENABLED          (1)    // 总开关: 0=关闭(单次行为), 1=开启
+#define LONG_MOVE_SEGMENT_THRESHOLD_CM     (60.0f) // 单段最大主轴距离, 默认 60cm = 3 格
+#define LONG_MOVE_SEGMENT_1D_NOISE_CM      (0.5f)  // 副轴 < 此值视为 1D (5mm, 远低于 ABS 噪声)
+#define LONG_MOVE_SEGMENT_MAX_SUBMOVES     (8)     // 单次全局移动最大拆段数
+```
+
+**2. `Project/CODE/semantic_solver_port.cpp:856-893`** — 把原 `semantic_execute_visual_guided_float` 函数体
+完整抽到 `_single` 后缀, 内部逻辑 0 修改(段前视觉引导 + 段内里程计闭环 + 段后复检 + 轴锁管理).
+
+**3. `Project/CODE/semantic_solver_port.cpp:899-992`** — 新 `semantic_execute_visual_guided_float` 是拆段包装:
+- 读 ABS → 计算 dr/dc
+- 短距离 / 2D / 无 ABS → 调 `_single` (原行为)
+- 长 1D → 按主轴步进切 sub-target, 循环调 `_single`, 任一子段失败立即终止并保留原 result 语义
+
+### 影响范围
+
+✅ **不变**:
+- 3 个调用点 (`semantic_solver_port.cpp:5161`, `:5677`, `:6533`) 调用方零修改
+- 所有保留参数 (`POS_KP/KD`, `*_CORRECTION`, `FOLLOWER_TRUST_PCT_*`, `INHERITED_ANGLE_PROTECTION_SEGMENTS` 等) 0 改动
+- 内部多段机制 (`VIS_GUIDE_SEGMENTS_PER_ACTION=2`, `VISUAL_GUIDE_MAX_ITERATIONS=5`) 完全保留
+- 轴锁 (`axis_lock_enable`) 透传给每个子段, 不变
+- 手动模式 (用 `move_to_grid_visual_guided` 不通过此函数) 0 影响
+
+⚠️ **变**: 长 1D 移动现在会触发多次 `move_to_grid_visual_guided_float` 调用(中间多次重置 odom/KF),
+调试日志多 `[LONG-MOVE-SEG]` 前缀.
+
+### 回滚方法 (1 行)
+
+如果实车出问题, 改回 0 即可恢复历史行为:
+- `semantic_solver_port.cpp:46` `LONG_MOVE_SEGMENT_ENABLED` 改回 0
+- 重编 → 拆段整段 `#if 0` 掉, 调用 `_single`, 跟改动前 byte-identical
+
+### 现场验证 (实车测试)
+
+串口应该看到三类日志(均在 solver 高层 move 阶段):
+
+**长 1D 移动 (场景: 5 cells 右推):**
+```
+[LONG-MOVE-SEG] split 1D: target=(3.00,8.00) cur=(3.00,3.00) dr=0.00 dc=5.00 n=2 threshold=60cm dominant=col
+[LONG-MOVE-SEG] sub 1/2 target=(3.00,6.00) progress=3.00cells
+[VIS_GUIDE-AXIS] target=(3.00,6.00) axis_lock=ON
+... (内部 段前+段内+段后) ...
+[LONG-MOVE-SEG] sub 2/2 target=(3.00,8.00) progress=5.00cells
+[VIS_GUIDE-AXIS] target=(3.00,8.00) axis_lock=ON
+... (内部 段前+段内+段后) ...
+[LONG-MOVE-SEG] all 2 sub-moves done, final result=MOVE_RESULT_REACHED
+```
+
+**短距离 / 2D / 无 ABS:** 不应出现 `[LONG-MOVE-SEG]`, 走原行为.
+
+**无 ABS (异常):**
+```
+[LONG-MOVE-SEG] no ABS, skip split target=(...)
+```
+
 ## observe-guard-back-up-enable — 2026-06-04 01:30
 
 > **省赛 4 天倒计时 — 启用 OBSERVE_MARGIN_OBSTACLE_GUARD + OBSERVE_RECALIBRATE_ON_RESIDUAL**
