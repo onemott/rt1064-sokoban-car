@@ -84,11 +84,9 @@
 
 // 返航终点策略：
 // 0 = 返回最近发车区（从 LEFT/RIGHT 中选距离当前位置更近的，当前默认）
-// 1 = 返回原出发区（使用发车前录制的 ABS 实测坐标）
-// 警告：设为 1 时 `g_last_return_zone_is_right` 不会被更新（RECORDED 路径不写入），
-//       第二次发车方向将沿用初始值 0（=LEFT），存在左右发车区与发车方向失配的风险，
-//       切换前请同步更新 serial_uart.c::leave_start_zone_thread_entry 的方向逻辑。
-#define RETURN_TO_ORIGINAL_ZONE 0
+// 1 = 返回原出发区
+
+#define RETURN_TO_ORIGINAL_ZONE 1
 
 // 二次发车保持航向 (2026-06-01):
 //   1 = 继承第一关完成后的 current_angle，不主动 turn 回第一次发车录制的

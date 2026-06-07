@@ -9,7 +9,6 @@
 #include "rtthread.h"
 #include "speed_control.h"
 #include "zf_device_ips200.h"
-
 #include "display_demo.h"
 #include "button.h"
 #include "seekfree_assistant.h"

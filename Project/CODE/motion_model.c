@@ -263,7 +263,7 @@ float last_body_vx = 0.0f, last_body_vy = 0.0f, last_body_omega = 0.0f;
 const MotionProfileConfig g_profile_normal_move = {
     1.5f,   // v_max  1.0 1.2f
     8.0f,   // a_acc
-    1.8f,   // a_dec 0.9
+    2.0f,   // a_dec 0.9
     0.05f,  // arrive_speed
     8.0f    // min_profile_distance(cm)
 };
@@ -271,7 +271,7 @@ const MotionProfileConfig g_profile_long_push = {
 
     1.5f,   // v_max 1.0 1.2f
     8.0f,   // a_acc  6 
-    1.8f,   // a_dec 0.9
+    2.0,   // a_dec 0.9
     0.05f,  // arrive_speed
     8.0f    // min_profile_distance(cm)
 };
@@ -279,12 +279,20 @@ const MotionProfileConfig g_profile_long_push = {
 // 目的: 接触箱侧瞬间不冲, 横向过冲留缓冲. 速度牺牲 1 档换精度.
 // 与 long_push (a_acc=6) 的区别: 起步更肉 (a_acc=3), 末端更早刹车 (a_dec=3),
 // 巡航速度上限更低 (v_max=0.6), 任何距离都走梯形 (min_profile_distance=0).
+//const MotionProfileConfig g_profile_short_slide = {
+//    1.2f,   // v_max 2218 0.6f 0.8f
+//    6.0f,   // a_acc
+//    1.8f,   // a_dec 0.9
+//    0.05f,  // arrive_speed
+//    0.0f    // min_profile_distance(cm) — 哪怕 1 格也走梯形
+//};
+
 const MotionProfileConfig g_profile_short_slide = {
-    1.2f,   // v_max 2218 0.6f 0.8f
-    6.0f,   // a_acc
-    1.8f,   // a_dec 0.9
-    0.05f,  // arrive_speed
-    0.0f    // min_profile_distance(cm) — 哪怕 1 格也走梯形
+    0.7f,   // v_max
+    3.0f,   // a_acc
+    3.0f,   // a_dec
+    0.05f,  // arrive_speed     // 不动
+    0.0f    // min_profile_distance  // 不动
 };
 extern int openmv_frame_dt_ms;
 extern volatile uint32_t openmv_car_update_tick_ms;

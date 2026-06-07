@@ -13,7 +13,24 @@
 // 正值 = 往 - 方向(顺时针)补; 负值 = 往+ 方向(逆时针)补。
 // 2026-06-03 暂定 +3.0° (关一推完后目测车头偏左约 3°, 现场随时改)。
 // 范围建议 [-5.0, +5.0], 超过 ±5° 风险较大; 设为 0.0f 即关闭补偿。
-#define SECOND_DEPARTURE_ANGLE_BIAS_DEG  (2.0f)
+//#define SECOND_DEPARTURE_ANGLE_BIAS_DEG  (3.2f)
+//------------------------------------------------
+#define SECOND_DEPARTURE_ANGLE_BIAS_DEG  (1.0f)
+
+// 2026-06-05: turn_to_face_static 通用偏置 (按"实际旋转方向 + 角度"分类).
+//   目的: 在调 turn_to_angle 之前, 对 current_angle 手动偏置, 补偿陀螺仪积分漂移
+//         导致的"目标转 N° 实际转 N° ± drift"问题.
+//   触发: turn_to_face_static 算出 physical_target 后, 计算 delta 并按方向+角度分类.
+//   覆盖: 任意 current_angle 起点 + 任意 4 个基本 target (0, ±90, 180) 组合.
+//   范围建议 [-5.0, +5.0]; 设为 0.0f 即关闭该 case 补偿.
+//   只在任务执行链路生效 (turn_to_face_static 路径);
+//   不影响 solver_test_turn_angle_only 测试入口, 后者直接调 turn_to_angle.
+//   不转 (|delta| < 0.5°): 不补偿.
+#define TURN_FACE_BIAS_90_CW_DEG     (0.75f)  // 顺时针 90° 旋转前, current_angle -= 此值
+#define TURN_FACE_BIAS_90_CCW_DEG    (0.8f)   // 逆时针 90° 旋转前, current_angle += 此值
+#define TURN_FACE_BIAS_180_CW_DEG    (1.0f)   // 顺时针 180° 旋转前, current_angle -= 此值
+#define TURN_FACE_BIAS_180_CCW_DEG   (1.0f)   // 逆时针 180° 旋转前, current_angle += 此值
+//------------------------------------------------
 
 extern "C" {
     #include "zf_gpio.h"
@@ -33,6 +50,9 @@ extern "C" {
     extern uint8 SysAnglePID_flag;  // From motion_model.c
     extern void set_position_integration(uint8_t enable); // From motion_model.c
     extern volatile float g_start_zone_recorded_heading_deg;
+	extern volatile uint8_t g_start_zone_recorded_heading_valid;
+	extern volatile int   start_zone_offset_direction;  // [fix-2026-06-05] SWITCH3 派生, 选返航区
+	
     extern volatile uint8_t g_start_zone_recorded_heading_valid;
     // 2026-06-01: 三元桶 + 信任度调度 (adaptive-trust-profile)
     extern int g_motion_profile_bucket;
@@ -6170,15 +6190,53 @@ static bool turn_to_face_static(point player_pos, point target_pos) {
     // Angle 0: Robot Fwd aligns with Global Down (Y+)
     // Angle 90: Robot Fwd aligns with Global Right (X+)
 
+//    float target_angle = 0;
+//    if (dx > 0) target_angle = 0.0f;      // Down
+//    else if (dx < 0) target_angle = 180.0f; // Up
+//    else if (dy > 0) target_angle = 90.0f;  // Right
+//    else if (dy < 0) target_angle = -90.0f; // Left
+
+//    return turn_to_angle(target_angle);
+//}
+	//---------------------------------------
     float target_angle = 0;
     if (dx > 0) target_angle = 0.0f;      // Down
     else if (dx < 0) target_angle = 180.0f; // Up
     else if (dy > 0) target_angle = 90.0f;  // Right
     else if (dy < 0) target_angle = -90.0f; // Left
 
+    // 2026-06-05: turn_to_angle 前的 current_angle 通用偏置.
+    //   任意 current 起点, 按"实际旋转方向 + 角度"分类, 4 个 case 各自一个宏.
+    //   物理目标 = target_angle - 180 (跟 turn_to_angle 内部 physical_target 一致, 不归一化).
+    //   delta = physical_target - current_angle, 归一化到 (-180, 180].
+    //   分类: |delta| < 0.5 → 不转; |delta| ≤ 90 → 90° case (按符号分 cw/ccw); 否则 180° case.
+    {
+        float physical_target_raw = target_angle - g_target_board_offset_deg;  // = target - 180
+        float delta = physical_target_raw - current_angle;
+        while (delta > 180.0f) delta -= 360.0f;
+        while (delta < -180.0f) delta += 360.0f;
+        float abs_delta = fabsf(delta);
+        if (abs_delta <=TURN_ARRIVAL_THRESHOLD_DEG) {
+            // 不转, 不补偿
+        } else if (abs_delta <= 90.0f) {
+            // 90° 旋转
+            if (delta > 0.0f) {
+                current_angle += TURN_FACE_BIAS_90_CCW_DEG;  // 逆时针 90°
+            } else {
+                current_angle -= TURN_FACE_BIAS_90_CW_DEG;   // 顺时针 90°
+            }
+        } else {
+            // 180° 旋转 (90 < abs_delta ≤ 180)
+            if (delta > 0.0f) {
+                current_angle += TURN_FACE_BIAS_180_CCW_DEG; // 逆时针 180°
+            } else {
+                current_angle -= TURN_FACE_BIAS_180_CW_DEG;  // 顺时针 180°
+            }
+        }
+    }
+
     return turn_to_angle(target_angle);
 }
-
 // ============================================================
 // 旋转陀螺仪漂移补偿 (2026-06-03) — 见 semantic_solver_port.h 顶部注释
 // ------------------------------------------------------------
@@ -6342,19 +6400,47 @@ static void select_nearest_return_target(
     ReturnTargetSelection* target)
 {
 #if RETURN_TO_ORIGINAL_ZONE
-    // 优先使用发车前录制的 ABS 绝对坐标作为返航终点(RECORDED 模式)
-    if (g_start_zone_recorded_valid) {
-        float rec_row = g_start_zone_recorded_abs_row_g0;
-        float rec_col = g_start_zone_recorded_abs_col_g0;
-        int anchor_row = (int)floorf(rec_row);
-        int anchor_col = (int)floorf(rec_col);
-        target->anchor_row_g0 = anchor_row;
-        target->anchor_col_g0 = anchor_col;
-        target->dock_row_g0    = rec_row;
-        target->dock_col_g0    = rec_col;
-        target->row_offset_g0  = rec_row - (float)anchor_row;
-        target->col_offset_g0  = rec_col - (float)anchor_col;
-        target->zone_tag       = "RECORDED";
+    // [fix-2026-06-05 省赛] RETURN_TO_ORIGINAL_ZONE=1: 不再用 ABS 录制坐标作为返航终点.
+    // ABS 录制在 leave_start_zone_thread_entry (2283) / stable_xxx_before_depart (2579/2633)
+    // 触发, 录制时车在发车区附近但 ABS 可能有 0.1~0.3 G0 偏差, 导致返航到偏差位置而不是
+    // RETURN_TARGET_LEFT/RIGHT 整数网格中心. 跟 =0 行为对比:
+    //   RETURN_TO_ORIGINAL_ZONE=0: 用 cur_x/cur_y 选最近
+    //   RETURN_TO_ORIGINAL_ZONE=1: 用 SWITCH3 派生方向选固定区
+    // 行为本体一致 (走 LEFT/RIGHT 候选数组 + 物理坐标 (col+1)*20), 区别只在上一步的选区策略.
+    //
+    // start_zone_offset_direction 语义 (serial_uart.c:1730):
+    //   1 = 第一次发车向左移出 (SWITCH3=HIGH, 车从右区 Zone 1 出发) → 返航回 RIGHT
+    //   2 = 第一次发车向右移出 (SWITCH3=LOW,  车从左区 Zone 2 出发) → 返航回 LEFT
+    //   0 = 异常 (未记录), 走下面 fallback 路径选最近
+    //
+    // 生命周期: start_zone_handoff_prepare_for_restart (serial_uart.c:1972) 清零,
+    // 但返航在 prepare_for_restart 之前 (select_nearest_return_target 在 solver 线程
+    // 调, 返航后才 g_auto_run_count++ 和 prepare_for_restart), 所以关卡一/二返航时
+    // 都能读到上一次发车时记录的方向.
+    if (start_zone_offset_direction == 1 || start_zone_offset_direction == 2) {
+        // 跟 fallback 一样的 LEFT/RIGHT 候选, 但只取 SWITCH3 选的那个
+        struct {
+            int row, col;
+            float row_offset, col_offset;
+            const char* tag;
+        } sw_candidates[2] = {
+            { RETURN_TARGET_RIGHT_ROW, RETURN_TARGET_RIGHT_COL,
+              RETURN_DOCK_RIGHT_ROW_OFFSET_G0, RETURN_DOCK_RIGHT_COL_OFFSET_G0, "RIGHT" },
+            { RETURN_TARGET_LEFT_ROW,  RETURN_TARGET_LEFT_COL,
+              RETURN_DOCK_LEFT_ROW_OFFSET_G0,  RETURN_DOCK_LEFT_COL_OFFSET_G0,  "LEFT"  },
+        };
+        // 1=向左移出 → 第一次从右区出发 → 选 RIGHT (idx=0)
+        // 2=向右移出 → 第一次从左区出发 → 选 LEFT  (idx=1)
+        int sw_idx = (start_zone_offset_direction == 1) ? 0 : 1;
+
+        target->anchor_row_g0 = sw_candidates[sw_idx].row;
+        target->anchor_col_g0 = sw_candidates[sw_idx].col;
+        target->row_offset_g0 = sw_candidates[sw_idx].row_offset;
+        target->col_offset_g0 = sw_candidates[sw_idx].col_offset;
+        target->dock_row_g0   = (float)sw_candidates[sw_idx].row + sw_candidates[sw_idx].row_offset;
+        target->dock_col_g0   = (float)sw_candidates[sw_idx].col + sw_candidates[sw_idx].col_offset;
+        target->zone_tag      = sw_candidates[sw_idx].tag;
+        g_last_return_zone_is_right = (target->zone_tag[0] == 'R') ? 1 : 0;
 
         char dock_row_buf[12];
         char dock_col_buf[12];
@@ -6364,15 +6450,16 @@ static void select_nearest_return_target(
         format_return_grid_x100(dock_col_buf, sizeof(dock_col_buf), target->dock_col_g0);
         format_return_grid_x100(row_offset_buf, sizeof(row_offset_buf), target->row_offset_g0);
         format_return_grid_x100(col_offset_buf, sizeof(col_offset_buf), target->col_offset_g0);
-        SDBG_LOG("[P3-RETURN] target=RECORDED cur_cm=(%d,%d) dock_g0=(%s,%s) offset_g0=(%s,%s)\n",
+        SDBG_LOG("[P3-RETURN] target=SWITCH3 zone=%s (offset_dir=%d) cur_cm=(%d,%d) dock_g0=(%s,%s) offset_g0=(%s,%s)\n",
+                   target->zone_tag, start_zone_offset_direction,
                    (int)cur_x, (int)cur_y,
                    dock_row_buf, dock_col_buf,
                    row_offset_buf, col_offset_buf);
         return;
     }
+    // start_zone_offset_direction==0: 异常 fallback, 走下面"选最近"路径
 #endif
-
-    // 2涓浐瀹氱洰鏍囩偣锛堢墿鐞嗗潗鏍?= (col+1)*20, (row+1)*20锛?
+    
     struct ReturnTarget {
         float x;
         float y;
@@ -7905,38 +7992,53 @@ void SemanticSolver::solve() {
     // 强制 turn 会让发车前原地多转 360° 内任意角, 既费时又容易把车转出发车区。
     // 2026-06-03: 加 SECOND_DEPARTURE_ANGLE_BIAS_DEG 漂移补偿 (宏定义在文件顶部)
     current_angle += SECOND_DEPARTURE_ANGLE_BIAS_DEG;
-    SDBG_LOG("[P3-RETURN] second departure: KEEP current_angle=%d (no turn to recorded heading), bias=%.2f°\n",
-               (int)current_angle, (double)SECOND_DEPARTURE_ANGLE_BIAS_DEG);
-    rt_thread_mdelay(200);
+//    SDBG_LOG("[P3-RETURN] second departure: KEEP current_angle=%d (no turn to recorded heading), bias=%.2f°\n",
+//               (int)current_angle, (double)SECOND_DEPARTURE_ANGLE_BIAS_DEG);
+//    rt_thread_mdelay(200);
 #endif
     imu_heading_default_set_deg(current_angle);
     SDBG_LOG("[P3-DIAG-08] head aligned\n");
     
-    // 閫氳繃涓插彛妯″潡鐨勬樉寮?handoff 鎺ュ彛閲嶆柊甯冮槻涓嬩竴杞彂杞︼紝
-    // 閬垮厤姹傝В鍣ㄧ洿鎺ユ搷浣滀覆鍙ｅ唴閮ㄦ爣蹇椾綅锛岄€犳垚鐘舵€佽亴璐ｆ贩鍙犮€?
-    start_zone_handoff_prepare_for_restart();
-    SDBG_LOG("[P3-DIAG-09] handoff re-armed\n");
-    
-    // 銆愪慨澶嶃€戯細蹇呴』鍚屾椂娓呯┖涓插彛鐨?last_map 缂撳瓨銆?
-    // 鍚﹀垯绗笁娆″彂杞︽椂锛屽鏋滆瑙夌鍙戞潵鐨?NOMAP 鍜岀浜屾鍙戣溅鍓嶇殑 NOMAP 涓€妯′竴鏍凤紝
-    // 闃叉姈閫昏緫 (strcmp(local_buf, openmv_last_map) == 0) 浼氫竴鐩存垚绔嬶紝鎴栬€呬竴鐩翠笉鎴愮珛锛屽鑷存棤娉曡Е鍙?
+//    // 閫氳繃涓插彛妯″潡鐨勬樉寮?handoff 鎺ュ彛閲嶆柊甯冮槻涓嬩竴杞彂杞︼紝
+//    // 閬垮厤姹傝В鍣ㄧ洿鎺ユ搷浣滀覆鍙ｅ唴閮ㄦ爣蹇椾綅锛岄€犳垚鐘舵€佽亴璐ｆ贩鍙犮€?
+//    start_zone_handoff_prepare_for_restart();
+//    SDBG_LOG("[P3-DIAG-09] handoff re-armed\n");
+//    
+//    // 銆愪慨澶嶃€戯細蹇呴』鍚屾椂娓呯┖涓插彛鐨?last_map 缂撳瓨銆?
+//    // 鍚﹀垯绗笁娆″彂杞︽椂锛屽鏋滆瑙夌鍙戞潵鐨?NOMAP 鍜岀浜屾鍙戣溅鍓嶇殑 NOMAP 涓€妯′竴鏍凤紝
+//    // 闃叉姈閫昏緫 (strcmp(local_buf, openmv_last_map) == 0) 浼氫竴鐩存垚绔嬶紝鎴栬€呬竴鐩翠笉鎴愮珛锛屽鑷存棤娉曡Е鍙?
     extern char openmv_last_map[256];
     extern volatile bool openmv_last_valid;
     openmv_last_map[0] = '\0';
     openmv_last_valid = false;
-    
-    // 鍙戦€侀噸鎵寚浠わ紝杩欎細瀵艰嚧瑙嗚绔繘鍏ュ鎵捐竟妗嗙姸鎬佸苟澶ф鐜囧彂閫?NOMAP
-    openmv_send_remap();
-    SDBG_LOG("[P3-DIAG-10] REMAP sent\n");
-    rt_thread_mdelay(200); // 绛夊緟瑙嗚绔鐞嗛噸缃寚浠?
-    
-    // 銆愬叧閿慨澶嶃€戯細寮€鍚噸鏂拌姹傚湴鍥炬爣蹇椾綅銆?
-    // 濡傛灉涓嶈皟鐢ㄦ鍑芥暟锛屽皬杞︿笉浼氬彂閫?REQ:MAP锛孫penART 绔篃涓嶄細鍥炲 NOMAP
-    openmv_request_map();
-    
-    // 褰撳墠姹傝В鍣ㄧ嚎绋嬪厜鑽ｉ€€浼戯紝璁╁嚭 CPU 缁?serial_uart.c 鐨勪覆鍙ｆ帴鏀剁嚎绋嬨€?
-    // 褰撲覆鍙ｇ嚎绋嬫敹鍒扮ǔ瀹氱殑 NOMAP 鏃讹紝瀹冧細璐熻矗鎷夎捣 trigger_leave_start_zone()銆?
-    SDBG_LOG("[P3-DIAG-11] Phase3 done\n");
+//    
+//    // 鍙戦€侀噸鎵寚浠わ紝杩欎細瀵艰嚧瑙嗚绔繘鍏ュ鎵捐竟妗嗙姸鎬佸苟澶ф鐜囧彂閫?NOMAP
+//    openmv_send_remap();
+////    SDBG_LOG("[P3-DIAG-10] REMAP sent\n");
+////    rt_thread_mdelay(200); // 绛夊緟瑙嗚绔鐞嗛噸缃寚浠?
+//    rt_thread_mdelay(20);
+//    // 銆愬叧閿慨澶嶃€戯細寮€鍚噸鏂拌姹傚湴鍥炬爣蹇椾綅銆?
+//    // 濡傛灉涓嶈皟鐢ㄦ鍑芥暟锛屽皬杞︿笉浼氬彂閫?REQ:MAP锛孫penART 绔篃涓嶄細鍥炲 NOMAP
+//    openmv_request_map();
+//    
+//    // 褰撳墠姹傝В鍣ㄧ嚎绋嬪厜鑽ｉ€€浼戯紝璁╁嚭 CPU 缁?serial_uart.c 鐨勪覆鍙ｆ帴鏀剁嚎绋嬨€?
+//    // 褰撲覆鍙ｇ嚎绋嬫敹鍒扮ǔ瀹氱殑 NOMAP 鏃讹紝瀹冧細璐熻矗鎷夎捣 trigger_leave_start_zone()銆?
+//    SDBG_LOG("[P3-DIAG-11] Phase3 done\n");
+
+//-------------------
+   // 【2026-06-05 省赛省时】返航到达 dock 后不再切到 ARMED_WAIT_NOMAP 等视觉端 NOMAP,
+   // 而是直接本地拉起 trigger_leave_start_zone(),leave_start_zone 线程会自己:
+   //   (1) 起步 delay(已砍到 200ms,见 serial_uart.c:2282)
+   //   (2) sync ABS(用返航录的 ABS 即可,不需要视觉端确认)
+   //   (3) 横移 40cm 出区
+   //   (4) move 完成后才发 REMAP/REQ:MAP 拿真图(走 handoff_mode=OFF 的旧路径)
+   // 这样省掉了视觉端 2 次稳定 NOMAP 的 ~430ms 防抖 + 1s 起步 delay = ~1.4s。
+   extern void trigger_leave_start_zone(void);
+   trigger_leave_start_zone();
+//   SDBG_LOG("[P3-DIAG-09/10/11] one-shot: bypass NOMAP wait, direct trigger leave_start\n");
+
+
+//-----------
 }
 
 // 瀹氫箟榛樿鍦板浘锛堢‖缂栫爜锛夛紝瀛樻斁鍦?SDRAM

@@ -1,27 +1,5 @@
 #include "My_all_headfile.h" 
 ALIGN(RT_ALIGN_SIZE)
-
-// Speed PID variables (Incremental)
-/* 四个轮子的增量式速度PID结构体，全部初始化为0 */
-PID_Incremental_t VLeft_F = {0};   /* 左前轮速度PID */
-PID_Incremental_t VLeft_B = {0};   /* 左后轮速度PID */
-PID_Incremental_t VRight_F = {0};  /* 右前轮速度PID */
-PID_Incremental_t VRight_B = {0};  /* 右后轮速度PID */
-
-/* 默认速度PID参数（全局变量，供调试或备用） */
-float speed_P = 30.39f;     /* 比例系数 */
-float speed_I = 5.503f;     /* 积分系数 */
-float speed_D = 0.0f;       /* 微分系数 */
-float speed_max_out = 8000.0f; /* 最大输出限幅，单位：脉冲/5ms */
-
-/* 四轮统一参数表，顺序：LF、RF、LB、RB，后续可通过调参工具动态修改 */
-SpeedPidParams g_speed_pid_params[4] = {
-    {30.39f, 5.503f, 0.0f, 8000.0f}, /* 左前轮 */
-    {30.39f, 5.503f, 0.0f, 8000.0f}, /* 右前轮 */
-    {30.39f, 5.503f, 0.0f, 8000.0f}, /* 左后轮 */
-    {30.39f, 5.503f, 0.0f, 8000.0f}, /* 右后轮 */
-};
-
 /* ==================================================================
  * 速度环增强：目标加速度前馈 + 全 4 轮均值交叉耦合同步 (2026-06-02)
  *
@@ -50,7 +28,7 @@ SpeedPidParams g_speed_pid_params[4] = {
  * 调参模式 (PID_TUNING_EXCLUSIVE_ENABLED) 下所有增强自动绕开,避免干扰单轮辨识。
  * ================================================================== */
 #define SPEED_FF_ENABLED        (0)         /* 方案1 总开关：1=启用，0=禁用 */
-#define SPEED_CC_ENABLED        (0)         /* 方案3 总开关：1=启用，0=禁用 */
+#define SPEED_CC_ENABLED        (1)         /* 方案3 总开关：1=启用，0=禁用 */
 #define SPEED_LOOP_DT_SEC       (0.005f)    /* 5ms 控制周期(PIT_CH0) */
 #define SPEED_REF_ACCEL_CAP     (50.0f)     /* ref_accel 物理上限(脉冲/cycle²)
                                               *   麦轮 + 5:1 齿比典型值:
@@ -81,9 +59,42 @@ SpeedPidParams g_speed_pid_params[4] = {
  *         直行常用 0.3-0.8 m/s, 横向平移 0.3-0.6 m/s, 阈值 0.10 留足够余量.
  *   关闭: 把这个宏改 100.0f (大于任何合理 |body_vy|) 或 SPEED_CC_ENABLED=0 都行. */
 #define SPEED_CC_DISABLE_STRAIGHT_THRESH (0.10f)
+// --- Wheel PID auto-zero (停车归零) ---
+// 增量式 PID 没有"停车归零"路径：Out 会按 Kp*Δe + Ki*e 累加，停稳后靠
+// 编码器反馈慢慢收敛，但 Ki 的小残量 + 编码器零点漂移会让 Out 卡在一个
+// 非零值；下一段起步时会"先按残留推力动一下"再跟上新 Target。
+// 兜底：target 持续为 0 且反馈 |feedback| <= 死区（脉冲/5ms）累计 N 拍后，
+// 强制把 Out 清零。N 选 30 拍 = 150ms，足以盖过 ramp 收完 (≈100ms) +
+// 编码器衰减 (≈50ms) 的物理过渡。
+// 关闭方式：把 WHEEL_PID_AUTOZERO_ENABLED 置 0 即可，不影响其他逻辑。
+#define WHEEL_PID_AUTOZERO_ENABLED       (0)      // 总开关：1=启用，0=禁用
+#define WHEEL_PID_AUTOZERO_DWELL_TICKS   (30u)    // 5ms × 30 = 150ms 静止判定窗
+#define WHEEL_PID_AUTOZERO_DEADBAND_PULSE (2.0f)   // 2 脉冲/5ms ≈ 0.077 m/s 轮缘速度
+
+// Speed PID variables (Incremental)
+/* 四个轮子的增量式速度PID结构体，全部初始化为0 */
+PID_Incremental_t VLeft_F = {0};   /* 左前轮速度PID */
+PID_Incremental_t VLeft_B = {0};   /* 左后轮速度PID */
+PID_Incremental_t VRight_F = {0};  /* 右前轮速度PID */
+PID_Incremental_t VRight_B = {0};  /* 右后轮速度PID */
+
+/* 默认速度PID参数（全局变量，供调试或备用） */
+float speed_P = 30.39f;     /* 比例系数 */
+float speed_I = 5.503f;     /* 积分系数 */
+float speed_D = 0.0f;       /* 微分系数 */
+float speed_max_out = 8000.0f; /* 最大输出限幅，单位：脉冲/5ms */
+
+/* 四轮统一参数表，顺序：LF、RF、LB、RB，后续可通过调参工具动态修改 */
+SpeedPidParams g_speed_pid_params[4] = {
+    {30.39f, 5.503f, 0.0f, 8000.0f}, /* 左前轮 */
+    {30.39f, 5.503f, 0.0f, 8000.0f}, /* 右前轮 */
+    {30.39f, 5.503f, 0.0f, 8000.0f}, /* 左后轮 */
+    {30.39f, 5.503f, 0.0f, 8000.0f}, /* 右后轮 */
+};
+
 
 float g_speed_ff_gain = 0.2f;//1.0f;        /* 前馈增益 PWM/(脉冲/cycle²), 现场验证 1.0 稳 */
-float g_speed_cc_gain = 0.10f;       /* 交叉耦合, 起步 0.10, >0.20 易抖 */
+float g_speed_cc_gain = 0.25f;     //0.15  /* 交叉耦合, 起步 0.10, >0.20 易抖 */
 static float s_prev_speed_target[4] = {0.0f, 0.0f, 0.0f, 0.0f};  /* 上一拍 4 轮 Target, 顺序 LF/RF/LB/RB */
 
 /* v4 整个功能已在本次提交彻底删除 (单位换算 bug + 跟角度环冲突)。
@@ -354,17 +365,6 @@ void speed_set(void) {
   VRight_B.Target = -regular_to_pulse((mecanum_wheel_speed_rpm[3])); // 右后轮 PID 目标 =  -w_rr  (脉冲/5ms)
 }
 
-// --- Wheel PID auto-zero (停车归零) ---
-// 增量式 PID 没有"停车归零"路径：Out 会按 Kp*Δe + Ki*e 累加，停稳后靠
-// 编码器反馈慢慢收敛，但 Ki 的小残量 + 编码器零点漂移会让 Out 卡在一个
-// 非零值；下一段起步时会"先按残留推力动一下"再跟上新 Target。
-// 兜底：target 持续为 0 且反馈 |feedback| <= 死区（脉冲/5ms）累计 N 拍后，
-// 强制把 Out 清零。N 选 30 拍 = 150ms，足以盖过 ramp 收完 (≈100ms) +
-// 编码器衰减 (≈50ms) 的物理过渡。
-// 关闭方式：把 WHEEL_PID_AUTOZERO_ENABLED 置 0 即可，不影响其他逻辑。
-#define WHEEL_PID_AUTOZERO_ENABLED       (0)      // 总开关：1=启用，0=禁用
-#define WHEEL_PID_AUTOZERO_DWELL_TICKS   (30u)    // 5ms × 30 = 150ms 静止判定窗
-#define WHEEL_PID_AUTOZERO_DEADBAND_PULSE (2.0f)   // 2 脉冲/5ms ≈ 0.077 m/s 轮缘速度
 static uint16_t s_wheel_autozero_dwell[4] = {0u, 0u, 0u, 0u}; // 4 轮独立计数，顺序 LF/RF/LB/RB
 
 void PID_thread_entry_1(void *arg) {

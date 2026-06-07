@@ -460,7 +460,7 @@ uint8 imu963ra_init(void) {
   } while (0);
 
   for (uint16 i = 0; i < 200; i++) {
-    imu963ra_get_gyro();
+		imu963ra_get_gyro();
 		//===================================原始数据滤波
 		imu963ra_gyro_x /=10;
 		imu963ra_gyro_x *=10;

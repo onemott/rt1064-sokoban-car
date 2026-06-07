@@ -1,0 +1,159 @@
+# AGENTS.md — 推箱子智能视觉小车 (西科视觉九队)
+
+> **项目级记忆入口**。任何 session 一进来先读这个文件 + 下方 `## 关键文档`。
+> 这是 git 仓库,改动 AGENTS.md / 关键文档后**直接 commit** 到本仓(无须 mavis memory)。
+
+---
+
+## 0. 一句话
+
+第 **21** 届全国大学生智能汽车竞赛 **智能视觉组**:实体小车 + 屏幕上的"虚实结合"推箱子游戏。
+小车看车载屏幕玩游戏,系统通过全场摄像头 + AprilTag 实时把真车模映射到虚拟地图。
+**3 个科目递进** + 炸弹元素 + 决赛对抗模式。
+
+→ **完整比赛说明见 [`docs/competition-brief.md`](docs/competition-brief.md)**(硬件/赛题/规则/Q&A 全在这)
+
+---
+
+## 1. 仓库地图
+
+```
+RTT1064V8_4-move-vision-0425/
+├── Project/
+│   ├── CODE/
+│   │   ├── semantic_solver_port.{cpp,h}     ← 主求解器入口
+│   │   ├── solver_debug.{cpp,h}              ← sdbg_* shell 调试命令
+│   │   └── ...
+│   └── MDK/RT106X.uvoptx                     ← Keil 工程
+├── docs/
+│   ├── competition-brief.md                  ← ★ 比赛说明(必读)
+│   ├── EKF_Risks_and_Optimizations.md
+│   ├── visual-col-bias-2026-06-01.md
+│   ├── plans/                                ← 历史方案/计划
+│   └── 智**/*.txt                              ← 串口日志/调试笔记
+├── openart_map_recognize_main_abs_{always,gated}.py   ← 上位机全局定位
+├── openart_class_recognize_main.py           ← 车载分类识别
+├── CHANGELOG.md                              ← 重要里程碑(顶插,Keep a Changelog)
+└── README.md
+```
+
+---
+
+## 2. 求解器架构速记
+
+> 详细见 `docs/competition-brief.md` §4。下面是**对应代码**。
+
+| 模式 | 调度函数 | 兜底 |
+|------|---------|------|
+| **Classic**(传统推箱子) | `classic_solve_greedy` (Hungarian + 1-step lookahead) | `classic_try_buffer_unblock` (caged box 链式锁死) |
+| **Semantic**(图片分类) | `solve()` Phase 2 (heuristic lookahead + `find_buffer_move`) | 同上 (模式无关) |
+| **Bomb**(任意模式 + TNT) | 先调 `classic_try_bomb_unblock_*` → 再走本模式 | 同上 |
+| **闯关** | 一关结束回发车区自动开下一关 | — |
+| **对抗**(决赛) | 我们**不重点准备**;但路径规划要支持斜向、车头自识别 | — |
+
+**3 modes × 2 paths = 6 组合**,改 solver 时这 6 组合都要测。
+
+---
+
+## 3. 约束清单(快速违反检查表)
+
+- 整车投影 ≤ **35cm × 35cm**
+- 顶部标识牌高度 **15cm ± 0.5cm**,**不能旋转**
+- 标识牌下两磁铁间距 **20cm ± 0.2cm**
+- 标识牌上铁片是**现场统一配发**,不分正反;自己车顶**装磁铁**
+- 一次只准推 **1 个箱子**
+- 推过的目标点**算合法**(TNT/箱子都能推过目标)
+- 越过外圈灰墙 → **比赛结束**;外圈**不能炸**
+- 数字 **6/9 颠倒算对**;数字侧**有 90°/180° 旋转**
+- 比赛**随机抽图**(8/16 题库);**别写死地图**
+- 罚时 **30 秒/箱**;< 50% 完成**无效成绩**
+- 比赛时间 = 出发 → **回发车区**
+
+---
+
+## 4. 工作约定(跟用户合作的默认)
+
+- **不动底盘**:碳纤维**只能加在底板上面**,不能替换
+- **C++ 路径在 RT1064 / RT-Thread 上跑**(ARMCC / Keil MDK),用户在板子上手动测
+- **测试边界**:agent **不生成/不跑** 任何车上脚本/仿真;用户在板子测 + 贴串口日志
+- **调试入口**:`sdbg_*` shell 命令 + 串口日志(COM8)
+- **回归基线**:map_2/3/4 通过 → 算"基本稳";新 map_6/7/8 → 测新问题
+- **commit 风格**:逐个 commit;遇到回退就回退;CHANGELOG.md 顶插新里程碑
+- **PowerShell + git commit 多 -m + 半角引号会炸**:用 temp file + `git commit -F` 或换全角
+- **参数/系数调整只能用户改 (2026-06-03 用户明确规则)**:
+  - agent 只能给"行号 + 当前值 + 建议值 + 改的理由"清单, **不动代码**
+  - 例外: 用户明确说"帮我改 + 给我值" 才动手; 应急(省赛 4 天倒计时)可先动 + 立刻 commit + 标 `❗EXCEPTION❗`
+  - 结构性预编译开关 (如 `FOLLOWER_DISABLED`, `PP_ENABLED`, `PP_ENABLED` 这种 0/1 总开关) 仍可加 — 因为是控制代码路径, 不是调参
+  - 不直接动: `*_PCT` / `*_CORRECTION` / `*_DEC` / `POS_KP` / `POS_KD` / `MAX_*` / `KF_MIN_P` / 任何 f 系数的修改
+
+---
+
+## 5. 当前状态(2026-06-01)
+
+- ✅ Classic / Semantic 模式基本稳定
+- ✅ `classic_try_buffer_unblock` caged box 兜底上线
+- ⚠️ Bomb 元素地图"基本恢复" — **未彻底**(map_4 推完第 2 个炸弹后不会主动为剩余推箱子铺路)
+- ⚠️ map_3 推箱顺序"不是最优解"(等用户后续)
+- 硬件层(电机/IMU/视觉)基本稳定,问题集中在**求解器层**
+
+### 5.1 比赛时间表(用户 2026-06-01 确认)
+
+| 阶段 | 时间 | 距今 |
+|------|------|------|
+| **省赛** | **2026-06-05**(周五) | **4 天** |
+| **区赛 / 分赛区** | **2026-07** | 一个月 |
+| **国赛** | **2026-08** | 两个月 |
+
+> ⚠️ **省赛倒计时 4 天 = freeze feature**。任何会动求解器主路径的 PR 都要慎重。
+
+### 5.2 省赛关键决策(用户已确认,2026-06-01)
+
+| 决策 | 状态 | 备注 |
+|------|------|------|
+| **Bomb 元素** | **省赛不上** | 跟省赛规则一致(规则未提) |
+| **6/9 颠倒** | **省赛不出现** | 模型已稳定 |
+| **关卡一 + 关卡二连跑** | **要支持** | 推完关卡一 → 自动回发车区 → 软件切关卡二 |
+| **省赛预赛 3 箱 / 决赛 5 箱** | **代码已支持** | 3 箱没问题,5 箱需再测 |
+
+### 5.3 省赛流程(代码必须适配)
+
+```
+[发车区] → 裁判按空格 → 小车发车键 → 小车驶出发车区
+   ↓
+[关卡一:传统推箱子 3 箱] → 推完 / 回发车区
+   ↓
+[自动回发车区](关键:小车需自规划回发车路径)
+   ↓
+[关卡二:图片分类 3 箱,目的地并列] → 推完 / 回发车区
+   ↓
+[系统自动结束计时] → 总时间 = 关卡一 + 关卡二
+```
+
+**预赛时长 25 分钟/队,3 次有效成绩取最佳;前 30% 晋级决赛;决赛箱子变 5 个、赛道变。**
+**零裁判模式:必须全程录视频(1080P,场地+大屏同框),5 分钟内现场上传。**
+**标识牌规格:30cm × 15cm = 7.5cm 红 + 15cm AprilTag + 7.5cm 灰绿,高 15cm ± 0.5cm。**
+
+详细:见 `docs/competition-brief.md` §6.5。
+
+详细进度见 `CHANGELOG.md` 顶部。
+
+---
+
+## 6. 关键文档(按重要性)
+
+1. [`docs/competition-brief.md`](docs/competition-brief.md) — **比赛说明**(必读)
+2. [`CHANGELOG.md`](CHANGELOG.md) — 重要里程碑
+3. [`docs/EKF_Risks_and_Optimizations.md`](docs/EKF_Risks_and_Optimizations.md) — EKF 风险/优化
+4. [`docs/visual-col-bias-2026-06-01.md`](docs/visual-col-bias-2026-06-01.md) — 视觉列偏移修复
+5. [`docs/plans/`](docs/plans/) — 历史方案/计划
+
+---
+
+## 7. 资料 / 链接(更新时点这几个)
+
+- 比赛细则: https://blog.csdn.net/zhuoqingjoking97298/article/details/154697884
+- 虚拟游戏系统: https://blog.csdn.net/zhuoqingjoking97298/article/details/156341754
+- Q&A: https://zhuoqing.blog.csdn.net/article/details/157686751
+- 数据集: 百度网盘 `1Ir2KopJUmcbrbpqg3ziFwg` 提取码 `jf8g`
+- 推箱子地图格式: https://sokoban.cn/sokoplayer/SokoPlayer_HTML5.php
+- 官方 QQ 群: 946236488
