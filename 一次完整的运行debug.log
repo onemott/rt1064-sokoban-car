@@ -1,0 +1,1042 @@
+IMU963RA offset end.
+[UART8] -> MODE:STARTZONE
+[UART8] <- MODE_ACK:STARTZONE (OpenART confirmed MODE)
+[WIFI ZERO] clearing joystick_vel due to centered sticks. raw=LX0LY0RX0RY0
+[EKF] Started angle integration with initial angle: 0 deg
+[START-HANDOFF][OFF] ARMED_WAIT_NOMAP -> TRIGGERING_DEPARTURE : stable NOMAP confirmed, launching leave-start thread
+[UART8] -> MODE:STARTZONE
+[NOMAP] Starting automatic departure from start zone (handoff_mode=OFF)...
+[UART8] <- MODE_ACK:STARTZONE (OpenART confirmed MODE)
+[NOMAP] No fresh ABS before departure, fallback to existing current_position.
+[START-ZONE] Recorded physical heading before departure: 0 deg
+[NOMAP] SWITCH3 is HIGH (Zone 1 on Right), moving LEFT globally...
+[START-HANDOFF][OFF] TRIGGERING_DEPARTURE -> DEPARTING_LEGACY : handoff mode off, finish departure before requesting map
+[AUTO CMD] move_to_position_continuous tgt_cm=(-45,0) pose_cm=(0,0,0) err_cm=(-45,0) joy_x100=(0,23,0) lim_x100=24
+[AUTO CMD] move_to_position_continuous tgt_cm=(-45,0) pose_cm=(-2,0,0) err_cm=(-42,0) joy_x100=(0,80,0) lim_x100=80
+[AUTO CMD] move_to_position_continuous tgt_cm=(-45,0) pose_cm=(-19,0,0) err_cm=(-25,0) joy_x100=(0,67,0) lim_x100=67
+[AUTO CMD] move_to_position_continuous tgt_cm=(-45,0) pose_cm=(-34,0,0) err_cm=(-10,0) joy_x100=(0,43,0) lim_x100=43
+[AUTO CMD] move_to_position_continuous tgt_cm=(-45,0) pose_cm=(-41,0,0) err_cm=(-3,0) joy_x100=(0,24,0) lim_x100=24
+[NOMAP] Handoff mode OFF: departure complete, request map after stop.
+[UART8] -> MODE:NORMAL_FINDMAP
+[START-HANDOFF][OFF] DEPARTING_LEGACY -> WAIT_MAP_AFTER_STOP : handoff mode off, request map after full departure stop
+[UART8] -> $REMAP$ (x3)
+[UART8] <- MODE_ACK:NORMAL_FINDMAP (OpenART confirmed MODE)
+[UART8] <- $REMAP_ACK$ (OpenART confirmed REMAP)
+[UART8] <- $REMAP_ACK$ (OpenART confirmed REMAP)
+[UART8] <- $REMAP_ACK$ (OpenART confirmed REMAP)
+[UART8 MAP] received: MAP_DATA, req_map=1, start_zone=1, last_valid=0, handoff=WAIT_MAP_AFTER_STOP
+[UART8 MAP] received: MAP_DATA, req_map=1, start_zone=1, last_valid=1, handoff=WAIT_MAP_AFTER_STOP
+Map cached (204 bytes)
+Position and EKF synced to Grid(5, 13), Angle: 0
+[START-DIAG] tag=accept_valid_map mode=auto map@_g1=(6,14) cur_cm=(%f,%f) pose_valid=-2147213019 pose_cm=(%f,%f,%f) pose_g1=(0[START-HANDOFF][OFF] WAIT_MAP_AFTER_STOP -> MAP_READY : valid map accepted, handoff to normal entry
+[START-DIAG] tag=handoff_complete_before_branch mode=auto map@_g1=(6,14) cur_cm=(%f,%f) pose_valid=-441415451 pose_cm=(%f,%f,%[NOMAP] Valid map ready. Waiting fresh ABS after handoff before solver. seq_floor=2
+[START-DIAG] tag=handoff_wait_fresh_abs_armed mode=auto map@_g1=(6,14) cur_cm=(%f,%f) pose_valid=-441415451 pose_cm=(%f,%f,%f)[START-HANDOFF] waiting fresh ABS before solver seq_floor=2 rx_seq=2 state=MAP_READY
+[START-HANDOFF] fresh ABS accepted before solver seq=4 floor=2 age=5 conf=%f car_g0=(0,1072693248)
+Position and EKF synced to ABS(%f, %f) -> CM(%f, %f), Angle: 536887864
+[START-HANDOFF] pose synced from fresh ABS tag=valid_map_before_solver abs=(%f,%f) car_g0=(0,1075422167) seq=0 age=1076634583 [EKF] Started angle integration with initial angle: 0 deg
+[START-DIAG] tag=handoff_complete_before_solve_now mode=auto map@_g1=(6,14) cur_cm=(%f,%f) pose_valid=589505315 pose_cm=(%f,%fStarting solver with cached map...
+[SOLVER-START-DIAG] tag=semantic_solve_openmv_path mode=auto map@_g1=(6,14) solver_cur_g1=(6,14) cur_cm=(%f,%f) angle=%f pose_[SOLVER-START-DIAG] tag=omvpath_thread_entry mode=auto map@_g1=(6,14) solver_cur_g1=(6,14) cur_cm=(%f,%f) angle=%f pose_valid=Position and EKF synced to Grid(5, 13), Angle: 0
+[DIAG-01] print_grid done, entering phase0 logic
+[VERIFY] enter target=(5,13) obs=1 vis_track=1 abs_seq=20 car_seq=20
+[ABS APPLY] stage=build reason=candidate_ready seq=20 age=24 conf=100 row_x100=641 col_x100=1407 car=(5,13) dt=8
+[ABS APPLY] stage=ingest reason=apply_reject seq=20 age=24 conf=100 row_x100=641 col_x100=1407 car=(5,13) dt=8
+位置校验已跳���: CHECK 协议宏已禁用
+[PHASE0 STARTPOSE] solver_before=(6,14) proj_ok=1 obs_proj=(6,14)
+[DIAG-02] entering game mode detection
+[PHASE0] enter: demo=1 box_count=4 player=(6,14)
+[PHASE0] selected box=(10,11) observe=(9,11) best_path.size=7
+[PHASE0 PLAN] player=(6,14) box=(10,11) observe=(9,11) best_path=7 move_actions=6
+[PHASE0] execute first move sequence: move_actions=6
+[VIS_GUIDE] new action → target grid (6.00,12.00)
+[VIS_GUIDE] seg1: abs=(6.41,14.07) diff=(0.41,2.07)
+[VIS_GUIDE] seg1: abs_pos=(281.40,128.20)cm scale=1.05 target=(237.93,119.59)cm delta=(-43.47,-8.61)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(237,119) pose_cm=(281,128,0) err_cm=(-43,-8) joy_x100=(4,23,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(237,119) pose_cm=(277,127,-2) err_cm=(-40,-7) joy_x100=(11,84,0) lim_x100=85
+[AUTO CMD] vis_guide_seg tgt_cm=(237,119) pose_cm=(259,123,0) err_cm=(-22,-4) joy_x100=(11,62,0) lim_x100=63
+[AUTO CMD] vis_guide_seg tgt_cm=(237,119) pose_cm=(247,121,0) err_cm=(-9,-1) joy_x100=(7,41,0) lim_x100=41
+[AUTO CMD] vis_guide_seg tgt_cm=(237,119) pose_cm=(240,119,0) err_cm=(-2,0) joy_x100=(3,20,0) lim_x100=20
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=120 after ref=118 target=(6,12) abs=(605,1233)
+[VIS_GUIDE] seg1 post-check sample1 seq=120 diff=(0.05,0.33) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=122 diff=(0.14,0.33) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=126 diff=(0.05,0.33) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=130 diff=(0.14,0.24) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(6,12) abs=(6.14,12.24) diff=(0.14,0.24) hits=1/4 seq=118->130
+[VIS_GUIDE] ARRIVED after seg1 at grid (6,12) via stable post-check
+[VIS_GUIDE] new action → target grid (8.00,12.00)
+[VIS_GUIDE] seg1: abs=(6.05,12.24) diff=(1.95,0.24)
+[VIS_GUIDE] seg1: abs_pos=(244.80,121.00)cm scale=1.05 target=(239.76,161.95)cm delta=(-5.04,40.95)cm
+[AUTO CMD] vis_gu[UART8] ABS optional fields fallback: no_crc no_conf raw=ABS:6.05,12.24;CAR:5,11;DT:4;CONFT:4
+ial fields fallback: no_crc no_conf raw=ABS:6.05,12.24;CAR:5,11;DT:4;CONFT:4
+[AUTO CMD] vis_guide_seg tgt_cm=(239,161) pose_cm=(243,124,-1) err_cm=(-4,37) joy_x100=(-81,7,0) lim_x100=82
+[AUTO CMD] vis_guide_seg tgt_cm=(239,161) pose_cm=(242,142,0) err_cm=(-2,18) joy_x100=(-58,7,0) lim_x100=58
+[AUTO CMD] vis_guide_seg tgt_cm=(239,161) pose_cm=(240,155,0) err_cm=(0,6) joy_x100=(-33,3,0) lim_x100=33
+[AUTO CMD] vis_guide_seg tgt_cm=(239,161) pose_cm=(240,159,0) err_cm=(0,2) joy_x100=(-19,3,0) lim_x100=19
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=222 after ref=220 target=(8,12) abs=(775,1189)
+[VIS_GUIDE] seg1 post-check sample1 seq=222 diff=(0.25,0.11) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(8,12) abs=(7.75,11.89) diff=(0.25,0.11) hits=1/1 seq=220->222
+[VIS_GUIDE] ARRIVED after seg1 at grid (8,12) via stable post-check
+[VIS_GUIDE] new action → target grid (8.00,11.00)
+[VIS_GUIDE] seg1: abs=(7.84,11.89) diff=(0.16,0.89)
+[VIS_GUIDE] seg1: abs_pos=(237.80,156.80)cm scale=1.05 target=(219.11,160.16)cm delta=(-18.69,3.36)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(219,160) pose_cm=(237,[UART8] ABS optional fields fallback: no_crc no_car no_conf raw=ABS:7.84,110.16,0.11;TGT:-1,-1;DT:4
+1onf raw=ABS:7.84,110.16,0.11;TGT:-1,-1;DT:4
+[AUTO CMD] vis_guide_seg tgt_cm=(219,160) pose_cm=(235,156,0) err_cm=(-16,3) joy_x100=(-10,53,0) lim_x100=54
+[AUTO CMD] vis_guide_seg tgt_cm=(219,160) pose_cm=(223,159,0) err_cm=(-4,0) joy_x100=(-5,27,0) lim_x100=27
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=282 after ref=278 target=(8,11) abs=(802,1163)
+[VIS_GUIDE] seg1 post-check sample1 seq=282 diff=(0.02,0.63) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=286 diff=(0.02,0.54) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=292 diff=(0.11,0.46) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=296 diff=(0.11,0.37) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=300 diff=(0.11,0.11) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(8,11) abs=(8.11,11.11) diff=(0.11,0.11) hits=1/5 seq=278->300
+[VIS_GUIDE] ARRIVED after seg1 at grid (8,11) via stable post-check
+[VIS_GUIDE] new action → target grid (8.75,11.00)
+[VIS_GUIDE] seg1: abs=(8.11,11.11) diff=(0.64,0.11)
+[VIS_GUIDE] seg1: abs_pos=(222.20,162.20)cm scale=1.05 target=(219.89,175.64)cm delta=(-2.31,13.44)cm
+[AU[UART8] ABS optional fields fallback: no_crc raw=ABS:8.11,11.11;CAR:7,10;DT:3;CONF:13
+TT8] ABS optional fields fallback: no_crc raw=ABS:8.11,11.11;CAR:7,10;DT:3;CONF:13
+[AUTO CMD] vis_guide_seg tgt_cm=(219,175) pose_cm=(221,165,0) err_cm=(-2,10) joy_x100=(-42,7,0) lim_x100=43
+[AUTO CMD] vis_guide_seg tgt_cm=(219,175) pose_cm=(220,175,0) err_cm=(0,0) joy_x100=(4,-6,0) lim_x100=8
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=352 after ref=348 target=(9,11) abs=(820,1111)
+[VIS_GUIDE] seg1 post-check sample1 seq=352 diff=(0.55,0.11) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=356 diff=(0.46,0.11) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=358 diff=(0.37,0.11) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=360 diff=(0.28,0.11) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(9,11) abs=(8.47,11.11) diff=(0.28,0.11) hits=1/4 seq=348->360
+[VIS_GUIDE] ARRIVED after seg1 at grid (9,11) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(0,-5)
+[DIAG-05] before observation turn player=(9,11) box=(10,11)
+[DIAG-06] observation turn done
+[DIAG-10] before switch+req for first observation
+[UART5] -> REQ:ID:1:0:5E
+[UART5] -> REQ:ID:1:0:5E
+[UART5] RES:ID -> 'N' (物体侧负样本) req=1
+[OBS-ID] received 'N' (78), waiting cleared
+[DIAG-11] REQ:ID done, timeout=0 incoming_id=N(78) elapsed_ms=800
+[PHASE0] REQ:ID='N' => Classic
+[DIAG-12] before 2nd print_grid, game_mode=0
+[DIAG-13] after 2nd print_grid, phase0 complete
+[UART5] RES ignored without pending object request: RES:ID:N:1:0
+[VIS_GUIDE] new action → target grid (10.00,11.00)
+[VIS_GUIDE] seg1: abs=(8.94,11.07) diff=(1.06,0.07) [lockV]
+[VIS_GUIDE] seg1: abs_pos=(221.40,178.80)cm scale=1.05 target=(221.40,201.06)cm delta=(0.00,22.26)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(221,201) pose_cm=(221,178,-179) err_cm=(0,22) joy_x100=(23,0,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(221,201) pose_cm=(221,182,-178) err_cm=(0,18) joy_x100=(57,-2,0) lim_x100=57
+[AUTO CMD] vis_guide_seg tgt_cm=(221,201) pose_cm=(221,196,179) err_cm=(0,4) joy_x100=(29,-1,0) lim_x100=29
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=698 after ref=694 target=(10,11) abs=(930,1107)
+[VIS_GUIDE] seg1 post-check sample1 seq=698 diff=(0.70,0.07) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=700 diff=(0.97,0.07) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=702 diff=(0.61,0.06) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=706 diff=(0.79,0.07) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=708 diff=(0.52,0.02) hits=0/1
+[VIS_GUIDE] seg1 post-check sample6 seq=712 diff=(0.15,0.03) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(10,11) abs=(9.85,10.97) diff=(0.15,0.03) hits=1/6 seq=694->712
+[VIS_GUIDE] ARRIVED after seg1 at grid (10,11) via stable post-check
+[VIS_GUIDE] new action → target grid (10.00,12.30)
+[VIS_GUIDE] seg1: abs=(9.94,10.89) diff=(0.06,1.41)
+[VIS_GUIDE] seg1: abs_pos=(217.80,198.80)cm scale=1.05 target=(247.41,200.06)cm delta=(29.61,1.26)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(247,200) pose_cm=(217,198,-179) err_cm=(29,1) joy_x100=(1,23,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(247,200) pose_cm=(221,199,179) err_cm=(25,0) joy_x100=(2,67,0) lim_x100=67
+[AUTO CMD] vis_guide_seg tgt_cm=(247,200) pose_cm=(236,199,-178) err_cm=(11,0) joy_x100=(0,44,0) lim_x100=44
+[AUTO CMD] vis_guide_seg tgt_cm=(247,200) pose_cm=(245,200,-179) err_cm=(1,0) joy_x100=(-1,17,0) lim_x100=17
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=780 after ref=776 target=(10,12) abs=(1003,1159)
+[VIS_GUIDE] seg1 post-check sample1 seq=780 diff=(0.03,0.71) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=782 diff=(0.03,0.54) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=784 diff=(0.03,0.36) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=788 diff=(0.03,0.27) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(10,12) abs=(10.03,12.03) diff=(0.03,0.27) hits=1/4 seq=776->788
+[VIS_GUIDE] ARRIVED after seg1 at grid (10,12) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(6,0)
+[VIS_GUIDE] new action → target grid (11.00,12.00)
+[VIS_GUIDE] seg1: abs=(10.03,12.11) diff=(0.97,0.11)
+[VIS_GUIDE] seg1: abs_pos=(242.20,200.60)cm scale=1.05 target=(239.89,220.97)cm delta=(-2.31,20.37)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(239,220) pose_cm=(242,200,179) err_cm=(-2,20) joy_x100=(23,-2,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(239,220) pose_cm=(241,204,-179) err_cm=(-1,16) joy_x100=(55,-2,0) lim_x100=55
+[AUTO CMD] vis_guide_seg tgt_cm=(239,220) pose_cm=(240,217,-179) err_cm=(0,3) joy_x100=(23,-6,0) lim_x100=24
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=852 after ref=846 target=(11,12) abs=(1021,1211)
+[VIS_GUIDE] seg1 post-check sample1 seq=852 diff=(0.79,0.11) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=856 diff=(0.79,0.11) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=860 diff=(0.42,0.20) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=864 diff=(0.69,0.11) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=866 diff=(0.24,0.20) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(11,12) abs=(10.76,12.20) diff=(0.24,0.20) hits=1/5 seq=846->866
+[VIS_GUIDE] ARRIVED after seg1 at grid (11,12) via stable post-check
+[VIS_GUIDE] new action → target grid (11.00,10.75)
+[VIS_GUIDE] seg1: abs=(10.76,12.20) diff=(0.24,1.45) [lockH]
+[VIS_GUIDE] seg1: abs_pos=(244.00,215.20)cm scale=1.05 target=(213.55,215.20)cm delta=(-30.45,0.00)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(213,215) pose_cm=(244,215,-179) err_cm=(-30,0) joy_x100=(0,-23,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(213,215) pose_cm=(240,215,-178) err_cm=(-26,0) joy_x100=(-2,-69,0) lim_x100=69
+[AUTO CMD] vis_guide_seg tgt_cm=(213,215) pose_cm=(225,215,178) err_cm=(-12,0) joy_x100=(1,-47,0) lim_x100=47
+[AUTO CMD] vis_guide_seg tgt_cm=(213,215) pose_cm=(216,215,178) err_cm=(-2,0) joy_x100=(0,-21,0) lim_x100=21
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=938 after ref=934 target=(11,11) abs=(1039,1132)
+[VIS_GUIDE] seg1 post-check sample1 seq=938 diff=(0.61,0.57) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=940 diff=(0.34,0.48) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=942 diff=(0.61,0.31) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=944 diff=(0.34,0.31) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=948 diff=(0.34,0.22) hits=0/1
+[VIS_GUIDE] seg1 post-check sample6 seq=952 diff=(0.61,0.22) hits=0/1
+[VIS_GUIDE] seg1 post-check sample7 seq=954 diff=(0.34,0.13) hits=0/1
+[VIS_GUIDE] seg1 post-check sample8 seq=956 diff=(0.25,0.13) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(11,11) abs=(10.75,10.88) diff=(0.25,0.13) hits=1/8 seq=934->956
+[VIS_GUIDE] ARRIVED after seg1 at grid (11,11) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(-5,0)
+[VIS_GUIDE] new action → target grid (10.00,11.00)
+[VIS_GUIDE] seg1: abs=(10.75,10.88) diff=(0.75,0.12)
+[VIS_GUIDE] seg1: abs_pos=(217.60,215.00)cm scale=1.05 target=(220.12,199.25)cm delta=(2.52,-15.75)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(220,199) pose_cm=(217,215,179) err_cm=(2,-15) joy_x100=(-23,3,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(220,199) pose_cm=(218,211,-179) err_cm=(1,-11) joy_x100=(-46,4,0) lim_x100=46
+[AUTO CMD] vis_guide_seg tgt_cm=(220,199) pose_cm=(219,200,-179) err_cm=(0,0) joy_x100=(-3,-10,0) lim_x100=11
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=1052 after ref=1050 target=(10,11) abs=(1039,1080)
+[VIS_GUIDE] seg1 post-check sample1 seq=1052 diff=(0.39,0.20) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=1054 diff=(0.66,0.12) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=1056 diff=(0.21,0.11) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(10,11) abs=(10.21,10.89) diff=(0.21,0.11) hits=1/3 seq=1050->1056
+[VIS_GUIDE] ARRIVED after seg1 at grid (10,11) via stable post-check
+[VIS_GUIDE] new action → target grid (10.00,9.00)
+[VIS_GUIDE] seg1: abs=(10.39,10.88) diff=(0.39,1.88)
+[VIS_GUIDE] seg1: abs_pos=[UART8] ABS parse failed(bad_abs): ABS:9.94C:0.06,0.11;TGT:-1,-1;DT:8
+(d_abs): ABS:9.94C:0.06,0.11;TGT:-1,-1;DT:8
+[AUTO CMD] vis_guide_seg tgt_cm=(178,199) pose_cm=(217,207,-179) err_cm=(-39,-8) joy_x100=(-5,-23,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(178,199) pose_cm=(212,207,-179) err_cm=(-34,-7) joy_x100=(-17,-78,0) lim_x100=79
+[AUTO CMD] vis_guide_seg tgt_cm=(178,199) pose_cm=(195,203,179) err_cm=(-17,-3) joy_x100=(-11,-55,0) lim_x100=56
+[AUTO CMD] vis_guide_seg tgt_cm=(178,199) pose_cm=(184,201,179) err_cm=(-6,-1) joy_x100=(-6,-34,0) lim_x100=35
+[AUTO CMD] vis_guide_seg tgt_cm=(178,199) pose_cm=(179,199,-179) err_cm=(-1,0) joy_x100=(-2,-14,0) lim_x100=14
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=1136 after ref=1132 target=(10,9) abs=(1002,948)
+[VIS_GUIDE] seg1 post-check sample1 seq=1136 diff=(0.02,0.48) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=1140 diff=(0.02,0.48) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=1144 diff=(0.08,0.31) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=1148 diff=(0.17,0.22) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(10,9) abs=(9.83,9.22) diff=(0.17,0.22) hits=1/4 seq=1132->1148
+[VIS_GUIDE] ARRIVED after seg1 at grid (10,9) via stable post-check
+[VIS_GUIDE] new action → target grid (10.00,7.75)
+[VIS_GUIDE] seg1: abs=(9.92,9.22) diff=(0.08,1.47) [lockH]
+[VIS_GUIDE] seg1: abs_pos=(184.40,198.40)cm scale=1.05 target=(153.53,198.40)cm delta=(-30.87,0.00)cm
+[AUTO CMD] vis_[UART8] ABS optional fields fallback: no_crc no_conf raw=ABS:9.83,9.22;CAR:9,8;DT:8;DT:8
+gonal fields fallback: no_crc no_conf raw=ABS:9.83,9.22;CAR:9,8;DT:8;DT:8
+[AUTO CMD] vis_guide_seg tgt_cm=(153,198) pose_cm=(181,198,-178) err_cm=(-28,0) joy_x100=(-1,-71,0) lim_x100=71
+[AUTO CMD] vis_guide_seg tgt_cm=(153,198) pose_cm=(166,198,-179) err_cm=(-12,0) joy_x100=(0,-47,0) lim_x100=47
+[AUTO CMD] vis_guide_seg tgt_cm=(153,198) pose_cm=(157,198,178) err_cm=(-3,0) joy_x100=(-3,-24,0) lim_x100=25
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=1224 after ref=1220 target=(10,8) abs=(983,834)
+[VIS_GUIDE] seg1 post-check sample1 seq=1224 diff=(0.17,0.59) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=1228 diff=(0.26,0.51) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=1230 diff=(0.18,0.24) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(10,8) abs=(9.82,7.99) diff=(0.18,0.24) hits=1/3 seq=1220->1230
+[VIS_GUIDE] ARRIVED after seg1 at grid (10,8) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(-5,0)
+[VIS_GUIDE] new action → target grid (10.00,7.00)
+[VIS_GUIDE] seg1: abs=(9.82,7.82) diff=(0.18,0.82)
+[VIS_GUIDE] seg1: abs_pos=(156.40,196.40)cm scale=1.05 target=(139.18,200.18)cm delta=(-17.22,3.78)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(139,200) pose_cm=(156,196,179) err_cm=(-17,3) joy_x100=(5,-23,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(139,200) pose_cm=(153,197,-178) err_cm=(-14,3) joy_x100=(10,-50,0) lim_x100=51
+[AUTO CMD] vis_guide_seg tgt_cm=(139,200) pose_cm=(143,199,179) err_cm=(-3,0) joy_x100=(5,-26,0) lim_x100=26
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=1318 after ref=1316 target=(10,7) abs=(991,747)
+[VIS_GUIDE] seg1 post-check sample1 seq=1318 diff=(0.09,0.47) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=1320 diff=(0.36,0.47) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=1324 diff=(0.36,0.38) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=1328 diff=(0.00,0.20) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(10,7) abs=(10.00,7.20) diff=(0.00,0.20) hits=1/4 seq=1316->1328
+[VIS_GUIDE] ARRIVED after seg1 at grid (10,7) via stable post-check
+[VIS_GUIDE] new action → target grid (6.00,7.00)
+[VIS_GUIDE] seg1: abs=(10.09,7.20) diff=(4.09,0.20)
+[VIS_GUIDE] seg1: abs_pos=(144.00,201.80)cm scale=1.05 target=(139.80,115.91)cm delta=(-4.20,-85.89)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(139,115) pose_cm=(144,201,179) err_cm=(-4,-85) joy_x100=(-23,-1,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(139,115) pose_cm=(144,196,-178) err_cm=(-4,-80) joy_x100=(-99,-4,0) lim_x100=100
+[AUTO CMD] vis_guide_seg tgt_cm=(139,115) pose_cm=(143,174,-178) err_cm=(-3,-58) joy_x100=(-99,-4,0) lim_x100=100
+[AUTO CMD] vis_guide_seg tgt_cm=(139,115) pose_cm=(142,151,-179) err_cm=(-2,-35) joy_x100=(-79,-4,0) lim_x100=80
+[AUTO CMD] vis_guide_seg tgt_cm=(139,115) pose_cm=(141,136,179) err_cm=(-1,-20) joy_x100=(-60,-4,0) lim_x100=60
+[AUTO CMD] vis_guide_seg tgt_cm=(139,115) pose_cm=(140,126,179) err_cm=(0,-10) joy_x100=(-42,-3,0) lim_x100=42
+[AUTO CMD] vis_guide_seg tgt_cm=(139,115) pose_cm=(140,118,-179) err_cm=(0,-2) joy_x100=(-20,-3,0) lim_x100=21
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=1446 after ref=1442 target=(6,7) abs=(619,697)
+[VIS_GUIDE] seg1 post-check sample1 seq=1446 diff=(0.19,0.03) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(6,7) abs=(6.19,6.97) diff=(0.19,0.03) hits=1/1 seq=1442->1446
+[VIS_GUIDE] ARRIVED after seg1 at grid (6,7) via stable post-check
+[VIS_GUIDE] new action → target grid (6.00,8.00)
+[VIS_GUIDE] seg1: abs=(6.56,7.06) diff=(0.56,0.94)
+[VIS_GUIDE] seg1: abs_pos=(141.20,131.20)cm scale=1.05 target=(160.94,119.44)cm delta=(19.74,-11.76)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(160,119) pose_cm=(141,131,-179) err_cm=(19,-11) joy_x100=(-12,20,0) lim_x100=24
+4)cm delta=(19.74,-11.76)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(160,119) pose_cm=(141,131,-179) err_cm=(19,-11) joy_x100=(-12,20,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(160,119) pose_cm=(143,130,178) err_cm=(17,-10) joy_x100=(-32,50,0) lim_x100=60
+[AUTO CMD] vis_guide_seg tgt_cm=(160,119) pose_cm=(155,122,-179) err_cm=(5,-3) joy_x100=(-18,29,0) lim_x100=34
+[AUTO CMD] vis_guide_seg tgt_cm=(160,119) pose_cm=(160,119,-179) err_cm=(0,0) joy_x100=(-6,0,0) lim_x100=8
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=1510 after ref=1508 target=(6,8) abs=(583,706)
+[VIS_GUIDE] seg1 post-check sample1 seq=1510 diff=(0.17,0.94) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=1512 diff=(0.17,0.85) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=1514 diff=(0.26,0.85) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=1518 diff=(0.35,0.59) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=1524 diff=(0.44,0.50) hits=0/1
+[VIS_GUIDE] seg1 post-check sample6 seq=1528 diff=(0.44,0.50) hits=0/1
+[VIS_GUIDE] seg1 post-check sample7 seq=1532 diff=(0.53,0.41) hits=0/1
+[VIS_GUIDE] seg1 post-check sample8 seq=1534 diff=(0.53,0.41) hits=0/1
+[VIS_GUIDE] seg1 post-check sample9 seq=1536 diff=(0.53,0.41) hits=0/1
+[VIS_GUIDE] seg1 post-check sample10 seq=1542 diff=(0.53,0.41) hits=0/1
+[VIS_GUIDE] seg1 stable review result=NOT_REACHED target=(6,8) abs=(5.47,7.59) diff=(0.53,0.41) hits=0/10 seq=1508->1542
+[VIS_GUIDE] seg1 debug tail seq=1544 parse_ok=1 fail=1 raw=ABS:5.47,7.59;CAR:4,7;DT:3;CONF:1.00;CRC:A4
+[VIS_GUIDE] seg1 done, can continue seg2 after stable review (remain=0.53,0.41 threshold<=1.20)
+[VIS_GUIDE] auto continue seg1 -> seg2 target=(6,8) float=(%f,%f)
+[VIS_GUIDE] seg2: abs=(5.47,7.59) diff=(0.53,0.41)
+[VIS_GUIDE] seg2: abs_pos=(151.80,109.40)cm scale=0.75 target=(157.95,117.35)cm delta=(6.15,7.95)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(157,117) pose_cm=(151,109,179) err_cm=(6,7) joy_x100=(18,14,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(157,117) pose_cm=(153,112,-179) err_cm=(4,5) joy_x100=(26,23,0) lim_x100=35
+[VIS_GUIDE] seg2: seg_result=REACHED
+[VIS_GUIDE] seg2 post-check accept first seq=1588 after ref=1584 target=(6,8) abs=(556,759)
+[VIS_GUIDE] seg2 post-check sample1 seq=1588 diff=(0.44,0.41) hits=0/1
+[VIS_GUIDE] seg2 post-check sample2 seq=1590 diff=(0.44,0.41) hits=0/1
+[VIS_GUIDE] seg2 post-check sample3 seq=1594 diff=(0.35,0.41) hits=0/1
+[VIS_GUIDE] seg2 post-check sample4 seq=1596 diff=(0.62,0.41) hits=0/1
+[VIS_GUIDE] seg2 post-check sample5 seq=1600 diff=(0.26,0.41) hits=0/1
+[VIS_GUIDE] seg2 post-check sample6 seq=1604 diff=(0.25,0.32) hits=0/1
+[VIS_GUIDE] seg2 post-check sample7 seq=1606 diff=(0.16,0.24) hits=1/1
+[VIS_GUIDE] seg2 stable review result=REACHED target=(6,8) abs=(5.84,7.76) diff=(0.16,0.24) hits=1/7 seq=1584->1606
+[VIS_GUIDE] ARRIVED after seg2 at grid (6,8) via stable post-check
+[VIS_GUIDE] new action → target grid (4.00,8.00)
+[VIS_GUIDE] seg1: abs=(5.93,7.76) diff=(1.93,0.24)
+[VIS_GUIDE] seg1: abs_pos=(155.20,118.60)cm scale=1.05 target=(160.24,78.07)cm delta=(5.04,-40.53)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(160,78) pose_cm=(155,118,-179) err_cm=(5,-40) joy_x100=(-23,2,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(160,78) pose_cm=(155,114,179) err_cm=(4,-36) joy_x100=(-80,10,0) lim_x100=81
+[AUTO CMD] vis_guide_seg tgt_cm=(160,78) pose_cm=(157,96,-179) err_cm=(2,-18) joy_x100=(-57,9,0) lim_x100=58
+[AUTO CMD] vis_guide_seg tgt_cm=(160,78) pose_cm=(159,84,179) err_cm=(0,-6) joy_x100=(-34,4,0) lim_x100=35
+[AUTO CMD] vis_guide_seg tgt_cm=(160,78) pose_cm=(159,80,-179) err_cm=(0,-2) joy_x100=(-21,2,0) lim_x100=21
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=1696 after ref=1692 target=(4,8) abs=(385,795)
+[VIS_GUIDE] seg1 post-check sample1 seq=1696 diff=(0.15,0.05) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(4,8) abs=(3.85,7.95) diff=(0.15,0.05) hits=1/1 seq=1692->1696
+[VIS_GUIDE] ARRIVED after seg1 at grid (4,8) via stable post-check
+[VIS_GUIDE] new action → target grid (4.00,7.00)
+[VIS_GUIDE] seg1: abs=(3.85,7.95) diff=(0.15,0.95)
+[VIS_GUIDE] seg1: abs_pos=(159.00,77.00)cm scale=1.05 target=(139.05,80.15)cm delta=(-19.95,3.15)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(139,80) pose_cm=(159,76,179) err_cm=(-19,3) joy_x100=(3,-23,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(139,80) pose_cm=(154,78,-178) err_cm=(-15,1) joy_x100=(5,-53,0) lim_x100=53
+[AUTO CMD] vis_guide_seg tgt_cm=(139,80) pose_cm=(143,79,178) err_cm=(-4,0) joy_x100=(4,-27,0) lim_x100=28
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=1750 after ref=1746 target=(4,7) abs=(366,778)
+[VIS_GUIDE] seg1 post-check sample1 seq=1750 diff=(0.34,0.78) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=1754 diff=(0.25,0.43) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=1756 diff=(0.07,0.69) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=1758 diff=(0.02,0.34) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=1764 diff=(0.11,0.25) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(4,7) abs=(4.11,7.25) diff=(0.11,0.25) hits=1/5 seq=1746->1764
+[VIS_GUIDE] ARRIVED after seg1 at grid (4,7) via stable post-check
+[VIS_GUIDE] new action → target grid (7.25,7.00)
+[VIS_GUIDE] seg1: abs=(4.11,7.25) diff=(3.14,0.25) [lockV]
+[VIS_GUIDE] seg1: abs_pos=(145.00,82.20)cm scale=1.05 target=(145.00,148.14)cm delta=(0.00,65.94)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(145,148) pose_cm=(145,82,179) err_cm=(0,65) joy_x100=(11,0,0) lim_x100=12
+[AUTO CMD] vis_guide_seg tgt_cm=(145,148) pose_cm=(145,83,-179) err_cm=(0,64) joy_x100=(37,0,0) lim_x100=37
+[AUTO CMD] vis_guide_seg tgt_cm=(145,148) pose_cm=(145,96,-178) err_cm=(0,51) joy_x100=(96,-3,0) lim_x100=96
+[AUTO CMD] vis_guide_seg tgt_cm=(145,148) pose_cm=(145,119,-179) err_cm=(0,28) joy_x100=(71,-2,0) lim_x100=71
+[AUTO CMD] vis_guide_seg tgt_cm=(145,148) pose_cm=(145,133,179) err_cm=(0,14) joy_x100=(50,0,0) lim_x100=50
+[AUTO CMD] vis_guide_seg tgt_cm=(145,148) pose_cm=(145,142,-179) err_cm=(0,6) joy_x100=(33,0,0) lim_x100=33
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=1878 after ref=1874 target=(7,7) abs=(647,706)
+[VIS_GUIDE] seg1 post-check sample1 seq=1878 diff=(0.78,0.06) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=1882 diff=(0.69,0.06) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=1886 diff=(0.24,0.05) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(7,7) abs=(7.01,7.05) diff=(0.24,0.05) hits=1/3 seq=1874->1886
+[VIS_GUIDE] ARRIVED after seg1 at grid (7,7) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(0,5)
+[VIS_GUIDE] new action → target grid (2.00,7.00)
+[VIS_GUIDE] seg1: abs=(6.83,7.05) diff=(4.83,0.05)
+[VIS_GUIDE] seg1: abs_pos=(141.00,136.60)cm scale=1.05 target=(139.95,35.17)cm delta=(-1.05,-101.43)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(139,35) pose_cm=(141,136,179) err_cm=(-1,-101) joy_x100=(-23,0,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(139,35) pose_cm=(140,130,179) err_cm=(0,-95) joy_x100=(-99,0,0) lim_x100=100
+[AUTO CMD] vis_guide_seg tgt_cm=(139,35) pose_cm=(140,108,179) err_cm=(0,-73) joy_x100=(-99,-2,0) lim_x100=100
+[AUTO CMD] vis_guide_seg tgt_cm=(139,35) pose_cm=(140,84,-179) err_cm=(0,-49) joy_x100=(-94,0,0) lim_x100=94
+[AUTO CMD] vis_guide_seg tgt_cm=(139,35) pose_cm=(140,67,-179) err_cm=(0,-32) joy_x100=(-75,0,0) lim_x100=75
+[AUTO CMD] vis_guide_seg tgt_cm=(139,35) pose_cm=(140,52,179) err_cm=(0,-17) joy_x100=(-55,0,0) lim_x100=55
+[AUTO CMD] vis_guide_seg tgt_cm=(139,35) pose_cm=(140,42,-179) err_cm=(0,-7) joy_x100=(-36,0,0) lim_x100=36
+[AUTO CMD] vis_guide_seg tgt_cm=(139,35) pose_cm=(140,36,179) err_cm=(0,-1) joy_x100=(-15,-2,0) lim_x100=16
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=2032 after ref=2028 target=(2,7) abs=(275,718)
+[VIS_GUIDE] seg1 post-check sample1 seq=2032 diff=(0.75,0.18) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=2034 diff=(0.66,0.09) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=2036 diff=(0.57,0.18) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=2038 diff=(0.48,0.09) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=2042 diff=(0.48,0.18) hits=0/1
+[VIS_GUIDE] seg1 post-check sample6 seq=2046 diff=(0.39,0.09) hits=0/1
+[VIS_GUIDE] seg1 post-check sample7 seq=2050 diff=(0.39,0.18) hits=0/1
+[VIS_GUIDE] seg1 post-check sample8 seq=2054 diff=(0.39,0.09) hits=0/1
+[VIS_GUIDE] seg1 post-check sample9 seq=2056 diff=(0.39,0.09) hits=0/1
+[VIS_GUIDE] seg1 post-check sample10 seq=2060 diff=(0.39,0.09) hits=0/1
+[VIS_GUIDE] seg1 stable review result=NOT_REACHED target=(2,7) abs=(2.39,7.09) diff=(0.39,0.09) hits=0/10 seq=2028->2060
+[VIS_GUIDE] seg1 debug tail seq=2062 parse_ok=1 fail=1 raw=ABS:2.39,7.09;CAR:1,6;DT:4;CONF:1.00;CRC:A6
+[VIS_GUIDE] seg1 done, can continue seg2 after stable review (remain=0.39,0.09 threshold<=1.20)
+[VIS_GUIDE] auto continue seg1 -> seg2 target=(2,7) float=(%f,%f)
+[VIS_GUIDE] seg2: abs=(2.39,7.09) diff=(0.39,0.09)
+[VIS_GUIDE] seg2: abs_pos=(141.80,47.80)cm scale=0.75 target=(140.45,41.95)cm delta=(-1.35,-5.85)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(140,41) pose_cm=(141,47,179) err_cm=(-1,-5) joy_x100=(-32,-7,0) lim_x100=32
+[AUTO CMD] vis_guide_seg tgt_cm=(140,41) pose_cm=(140,44,179) err_cm=(0,-2) joy_x100=(-20,0,0) lim_x100=20
+[VIS_GUIDE] seg2: seg_result=REACHED
+[VIS_GUIDE] seg2 post-check accept first seq=2094 after ref=2092 target=(2,7) abs=(202,710)
+[VIS_GUIDE] seg2 post-check sample1 seq=2094 diff=(0.02,0.10) hits=1/1
+[VIS_GUIDE] seg2 stable review result=REACHED target=(2,7) abs=(2.02,7.10) diff=(0.02,0.10) hits=1/1 seq=2092->2094
+[VIS_GUIDE] ARRIVED after seg2 at grid (2,7) via stable post-check
+[VIS_GUIDE] new action → target grid (2.00,2.00)
+[VIS_GUIDE] seg1: abs=(2.39,7.09) diff=(0.39,5.09)
+[VIS_GUIDE] seg1: abs_pos=(141.80,47.80)cm scale=1.05 target=(34.91,39.61)cm delta=(-106.89,-8.19)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(34,39) pose_cm=(141,47,-179) err_cm=(-106,-8) joy_x100=(-1,-23,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(34,39) pose_cm=(138,48,-178) err_cm=(-103,-9) joy_x100=(-9,-87,0) lim_x100=87
+[AUTO CMD] vis_guide_seg tgt_cm=(34,39) pose_cm=(117,47,179) err_cm=(-82,-7) joy_x100=(-7,-99,0) lim_x100=100
+[AUTO CMD] vis_guide_seg tgt_cm=(34,39) pose_cm=(96,44,178) err_cm=(-61,-5) joy_x100=(-7,-99,0) lim_x100=100
+[AUTO CMD] vis_guide_seg tgt_cm=(34,39) pose_cm=(74,43,179) err_cm=(-40,-3) joy_x100=(-7,-84,0) lim_x100=85
+[AUTO CMD] vis_guide_seg tgt_cm=(34,39) pose_cm=(59,41,179) err_cm=(-24,-2) joy_x100=(-6,-65,0) lim_x100=66
+[AUTO CMD] vis_guide_seg tgt_cm=(34,39) pose_cm=(46,40,-179) err_cm=(-11,0) joy_x100=(-2,-45,0) lim_x100=45
+[AUTO CMD] vis_guide_seg tgt_cm=(34,39) pose_cm=(38,39,179) err_cm=(-3,0) joy_x100=(-1,-25,0) lim_x100=25
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=2240 after ref=2238 target=(2,2) abs=(198,266)
+[VIS_GUIDE] seg1 post-check sample1 seq=2240 diff=(0.02,0.66) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=2242 diff=(0.02,0.48) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=2248 diff=(0.03,0.39) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=2252 diff=(0.03,0.39) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=2256 diff=(0.03,0.39) hits=0/1
+[VIS_GUIDE] seg1 post-check sample6 seq=2262 diff=(0.03,0.22) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(2,2) abs=(1.97,2.22) diff=(0.03,0.22) hits=1/6 seq=2238->2262
+[VIS_GUIDE] ARRIVED after seg1 at grid (2,2) via stable post-check
+[VIS_GUIDE] new action → target grid (3.00,2.00)
+[VIS_GUIDE] seg1: abs=(1.97,2.22) diff=(1.03,0.22)
+[VIS_GUIDE] seg1: abs_pos=(44.40,39.40)cm scale=1.05 target=(39.78,61.03)cm delta=(-4.62,21.63)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(39,61) pose_cm=(44,39,179) err_cm=(-4,21) joy_x100=(23,-4,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(39,61) pose_cm=(43,43,-178) err_cm=(-3,17) joy_x100=(54,-13,0) lim_x100=56
+[AUTO CMD] vis_guide_seg tgt_cm=(39,61) pose_cm=(41,57,179) err_cm=(-1,3) joy_x100=(24,-9,0) lim_x100=26
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=2320 after ref=2318 target=(3,2) abs=(197,222)
+[VIS_GUIDE] seg1 post-check sample1 seq=2320 diff=(1.03,0.22) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=2322 diff=(0.57,0.13) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=2324 diff=(0.57,0.13) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=2326 diff=(0.57,0.21) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=2330 diff=(0.21,0.12) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(3,2) abs=(2.79,2.12) diff=(0.21,0.12) hits=1/5 seq=2318->2330
+[VIS_GUIDE] ARRIVED after seg1 at grid (3,2) via stable post-check
+[VIS_GUIDE] new action → target grid (3.00,4.25)
+[VIS_GUIDE] seg1: abs=(2.79,2.12) diff=(0.21,2.13) [lockH]
+[VIS_GUIDE] seg1: abs_pos=(42.40,55.80)cm scale=1.05 target=(87.13,55.80)cm delta=(44.73,0.00)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(87,55) pose_cm=(42,55,179) err_cm=(44,0) joy_x100=(0,11,0) lim_x100=12
+[AUTO CMD] vis_guide_seg tgt_cm=(87,55) pose_cm=(44,55,179) err_cm=(42,0) joy_x100=(0,49,0) lim_x100=49
+[AUTO CMD] vis_guide_seg tgt_cm=(87,55) pose_cm=(58,55,-179) err_cm=(28,0) joy_x100=(1,71,0) lim_x100=71
+[AUTO CMD] vis_guide_seg tgt_cm=(87,55) pose_cm=(74,55,-179) err_cm=(12,0) joy_x100=(1,47,0) lim_x100=47
+[AUTO CMD] vis_guide_seg tgt_cm=(87,55) pose_cm=(82,55,-179) err_cm=(4,0) joy_x100=(0,28,0) lim_x100=28
+[AUTO CMD] vis_guide_seg tgt_cm=(87,55) pose_cm=(86,55,179) err_cm=(0,0) joy_x100=(4,7,0) lim_x100=11
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=2436 after ref=2432 target=(3,4) abs=(290,386)
+[VIS_GUIDE] seg1 post-check sample1 seq=2436 diff=(0.10,0.39) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=2438 diff=(0.19,0.30) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(3,4) abs=(2.81,3.95) diff=(0.19,0.30) hits=1/2 seq=2432->2438
+[VIS_GUIDE] ARRIVED after seg1 at grid (3,4) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(5,0)
+[P3-DIAG-01] Phase3 enter
+[P3-RETURN] target selected zone=LEFT cur_cm=(87,55) anchor_g0=(5,1) anchor_g1=(6,2) offset_g0=(0.50,-0.50) dock_g0=(5.50,0.50[P3-RETURN] exec direct visual mode anchor_g0=(5,1) anchor_g1=(6,2)
+[VIS_GUIDE] new action → target grid (6.50,1.50)
+[VIS_GUIDE] seg1: abs=(2.81,4.13) diff=(3.69,2.63)
+[VIS_GUIDE] seg1: abs_pos=(82.60,56.20)cm scale=1.05 target=(27.37,133.6[UART8] ABS optional fields fallback: no_crc raw=ABS:2.81,4.13;CAR:2,3;DT:3;CONF:1.00CSTAT:1;NF:0;ST:1229;SE:0
+9:3;CONF:1.00CSTAT:1;NF:0;ST:1229;SE:0
+[AUTO CMD] vis_guide_seg tgt_cm=(27,133) pose_cm=(82,56,-179) err_cm=(-55,77) joy_x100=(19,-14,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(27,133) pose_cm=(80,59,-179) err_cm=(-53,74) joy_x100=(72,-51,0) lim_x100=89
+[AUTO CMD] vis_guide_seg tgt_cm=(27,133) pose_cm=(68,77,-179) err_cm=(-41,56) joy_x100=(80,-59,0) lim_x100=100
+[AUTO CMD] vis_guide_seg tgt_cm=(27,133) pose_cm=(55,95,179) err_cm=(-27,37) joy_x100=(74,-53,0) lim_x100=91
+[AUTO CMD] vis_guide_seg tgt_cm=(27,133) pose_cm=(44,109,179) err_cm=(-17,23) joy_x100=(59,-42,0) lim_x100=72
+[AUTO CMD] vis_guide_seg tgt_cm=(27,133) pose_cm=(36,121,179) err_cm=(-8,12) joy_x100=(42,-30,0) lim_x100=52
+[AUTO CMD] vis_guide_seg tgt_cm=(27,133) pose_cm=(31,128,179) err_cm=(-3,5) joy_x100=(28,-18,0) lim_x100=33
+[AUTO CMD] vis_guide_seg tgt_cm=(27,133) pose_cm=(27,133,179) err_cm=(0,0) joy_x100=(-4,-2,0) lim_x100=8
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=2590 after ref=2588 target=(7,2) abs=(597,208)
+[VIS_GUIDE] seg1 post-check sample1 seq=2590 diff=(0.53,0.58) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=2592 diff=(0.53,0.58) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=2596 diff=(0.08,0.57) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=2600 diff=(0.08,0.49) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=2606 diff=(0.35,0.40) hits=0/1
+[VIS_GUIDE] seg1 post-check sample6 seq=2610 diff=(0.01,0.40) hits=0/1
+[VIS_GUIDE] seg1 post-check sample7 seq=2612 diff=(0.10,0.40) hits=0/1
+[VIS_GUIDE] seg1 post-check sample8 seq=2614 diff=(0.10,0.40) hits=0/1
+[VIS_GUIDE] seg1 post-check sample9 seq=2620 diff=(0.19,0.40) hits=0/1
+[VIS_GUIDE] seg1 post-check sample9 seq=2620 diff=(0.19,0.40) hits=0/1
+[VIS_GUIDE] seg1 post-check sample10 seq=2626 diff=(0.19,0.40) hits=0/1
+[VIS_GUIDE] seg1 stable review result=NOT_REACHED target=(7,2) abs=(6.69,1.90) diff=(0.19,0.40) hits=0/10 seq=2588->2626
+[VIS_GUIDE] seg1 debug tail seq=2628 parse_ok=1 fail=1 raw=ABS:6.69,1.90;CAR:6,1;DT:3;CONF:1.00;CRC:21
+[VIS_GUIDE] seg1 done, can continue seg2 after stable review (remain=0.19,0.40 threshold<=1.20)
+[VIS_GUIDE] auto continue seg1 -> seg2 target=(7,2) float=(%f,%f)
+[VIS_GUIDE] seg2: abs=(6.60,1.90) diff=(0.10,0.40)
+[VIS_GUIDE] seg2: abs_pos=(38.00,132.00)cm scale=0.75 target=(32.00,130.50)cm delta=(-6.00,-1.50)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(32,130) pose_cm=(38,132,179) err_cm=(-6,-1) joy_x100=(-8,-32,0) lim_x100=33
+[AUTO CMD] vis_guide_seg tgt_cm=(32,130) pose_cm=(34,130,-178) err_cm=(-2,0) joy_x100=(7,-19,0) lim_x100=20
+[VIS_GUIDE] seg2: seg_result=REACHED
+[VIS_GUIDE] seg2 post-check accept first seq=2664 after ref=2662 target=(7,2) abs=(624,190)
+[VIS_GUIDE] seg2 post-check sample1 seq=2664 diff=(0.26,0.40) hits=0/1
+[VIS_GUIDE] seg2 post-check sample2 seq=2668 diff=(0.10,0.40) hits=0/1
+[VIS_GUIDE] seg2 post-check sample3 seq=2674 diff=(0.26,0.49) hits=0/1
+[VIS_GUIDE] seg2 post-check sample4 seq=2678 diff=(0.10,0.31) hits=0/1
+[VIS_GUIDE] seg2 post-check sample5 seq=2682 diff=(0.10,0.31) hits=0/1
+[VIS_GUIDE] seg2 post-check sample6 seq=2686 diff=(0.01,0.31) hits=0/1
+[VIS_GUIDE] seg2 post-check sample7 seq=2692 diff=(0.01,0.22) hits=1/1
+[VIS_GUIDE] seg2 stable review result=REACHED target=(7,2) abs=(6.51,1.72) diff=(0.01,0.22) hits=1/7 seq=2662->2692
+[VIS_GUIDE] ARRIVED after seg2 at grid (7,2) via stable post-check
+[P3-RETURN] direct visual result=REACHED
+[P3-RETURN] dock target reached via direct visual zone=LEFT
+[P3-HANDOFF] dock visual target reached, still require NOMAP recheck
+[P3-HANDOFF] one-shot return (recheck compensation disabled), enter handoff stage
+[P3-DIAG-07] post-proc enter
+[P3-RETURN] restore physical heading target=0 current=179 err=-179
+[P3-DIAG-08] head aligned
+[UART8] -> MODE:STARTZONE
+[START-HANDOFF][OFF] MAP_READY -> ARMED_WAIT_NOMAP : restart armed, wait stable NOMAP
+[P3-DIAG-09] handoff re-armed
+[UART8] <- MODE_ACK:STARTZONE (OpenART confirmed MODE)
+[UART8] <- $REMAP_ACK$ (OpenART confirmed REMAP)
+[UART8] -> $REMAP$ (x3)
+[P3-DIAG-10] REMAP sent
+[UART8] <- $REMAP_ACK$ (OpenART confirmed REMAP)
+[UART8] <- $REMAP_ACK$ (OpenART confirmed REMAP)
+[P3-DIAG-11] Phase3 done
+[UART8 MAP] received: NOMAP, req_map=1, start_zone=0, last_valid=0, handoff=ARMED_WAIT_NOMAP
+[UART8 MAP] received: NOMAP, req_map=1, start_zone=0, last_valid=1, handoff=ARMED_WAIT_NOMAP
+Map cached (204 bytes)
+Position and EKF synced to Grid(6, 8), Angle: 0
+Position and EKF synced to ABS(%f, %f) -> CM(%f, %f), Angle: 536887864
+[START-HANDOFF] pose synced from fresh ABS tag=stable_nomap_before_depart abs=(%f,%f) car_g0=(-2147483648,1075377602) seq=3221[START-HANDOFF][OFF] ARMED_WAIT_NOMAP -> TRIGGERING_DEPARTURE : stable NOMAP confirmed, launching leave-start thread
+[UART8] -> MODE:STARTZONE
+[NOMAP] Starting automatic departure from start zone (handoff_mode=OFF)...
+[UART8 MAP] received: NOMAP, req_map=0, start_zone=0, last_valid=1, handoff=TRIGGERING_DEPARTURE
+[UART8] <- MODE_ACK:STARTZONE (OpenART confirmed MODE)
+Position and EKF synced to ABS(%f, %f) -> CM(%f, %f), Angle: 536887864
+[START-HANDOFF] pose synced from fresh ABS tag=leave_start_before_depart abs=(%f,%f) car_g0=(-2147483648,1075377602) seq=32212[START-ZONE] Recorded physical heading before departure: 0 deg
+[NOMAP] car in LEFT zone, move RIGHT, moving RIGHT globally...
+[START-HANDOFF][OFF] TRIGGERING_DEPARTURE -> DEPARTING_LEGACY : handoff mode off, finish departure before requesting map
+[AUTO CMD] move_to_position_continuous tgt_cm=(61,124) pose_cm=(31,124,0) err_cm=(30,0) joy_x100=(0,-23,0) lim_x100=24
+[AUTO CMD] move_to_position_continuous tgt_cm=(61,124) pose_cm=(35,125,2) err_cm=(25,0) joy_x100=(-2,-68,0) lim_x100=68
+[AUTO CMD] move_to_position_continuous tgt_cm=(61,124) pose_cm=(49,124,0) err_cm=(11,0) joy_x100=(0,-45,0) lim_x100=45
+[AUTO CMD] move_to_position_continuous tgt_cm=(61,124) pose_cm=(58,124,0) err_cm=(2,0) joy_x100=(-1,-20,0) lim_x100=20
+[NOMAP] Handoff mode OFF: departure complete, request map after stop.
+[UART8] -> MODE:NORMAL_FINDMAP
+[START-HANDOFF][OFF] DEPARTING_LEGACY -> WAIT_MAP_AFTER_STOP : handoff mode off, request map after full departure stop
+[UART8] -> $REMAP$ (x3)
+[UART8] <- MODE_ACK:NORMAL_FINDMAP (OpenART confirmed MODE)
+[UART8] <- $REMAP_ACK$ (OpenART confirmed REMAP)
+[UART8] <- $REMAP_ACK$ (OpenART confirmed REMAP)
+[UART8] <- $REMAP_ACK$ (OpenART confirmed REMAP)
+[UART8 MAP] received: MAP_DATA, req_map=1, start_zone=1, last_valid=0, handoff=WAIT_MAP_AFTER_STOP
+[UART8 MAP] received: MAP_DATA, req_map=1, start_zone=1, last_valid=1, handoff=WAIT_MAP_AFTER_STOP
+Map cached (204 bytes)
+Position and EKF synced to Grid(5, 2), Angle: 0
+[START-DIAG] tag=accept_valid_map mode=auto map@_g1=(6,3) cur_cm=(%f,%f) pose_valid=-2147213019 pose_cm=(%f,%f,%f) pose_g1=(0,[START-HANDOFF][OFF] WAIT_MAP_AFTER_STOP -> MAP_READY : valid map accepted, handoff to normal entry
+[START-DIAG] tag=handoff_complete_before_branch mode=auto map@_g1=(6,3) cur_cm=(%f,%f) pose_valid=-441415451 pose_cm=(%f,%f,%f[NOMAP] Valid map ready. Waiting fresh ABS after handoff before solver. seq_floor=2934
+[START-DIAG] tag=handoff_wait_fresh_abs_armed mode=auto map@_g1=(6,3) cur_cm=(%f,%f) pose_valid=-441415451 pose_cm=(%f,%f,%f) [START-HANDOFF] waiting fresh ABS before solver seq_floor=2934 rx_seq=2934 state=MAP_READY
+[UART8 MAP] received: MAP_DATA, req_map=0, start_zone=0, last_valid=0, handoff=MAP_READY
+[START-HANDOFF] waiting fresh ABS before solver seq_floor=2934 rx_seq=2934 state=MAP_READY
+[START-HANDOFF] fresh ABS accepted before solver seq=2936 floor=2934 age=7 conf=%f car_g0=(0,1072693248)
+Position and EKF synced to ABS(%f, %f) -> CM(%f, %f), Angle: 536887864
+[START-HANDOFF] pose synced from fresh ABS tag=valid_map_before_solver abs=(%f,%f) car_g0=(1073741824,1075477217) seq=26843545[EKF] Started angle integration with initial angle: 0 deg
+[START-DIAG] tag=handoff_complete_before_solve_now mode=auto map@_g1=(6,3) cur_cm=(%f,%f) pose_valid=589505315 pose_cm=(%f,%f,Starting solver with cached map...
+[SOLVER-START-DIAG] tag=semantic_solve_openmv_path mode=auto map@_g1=(6,3) solver_cur_g1=(6,3) cur_cm=(%f,%f) angle=%f pose_va[SOLVER-START-DIAG] tag=omvpath_thread_entry mode=auto map@_g1=(6,3) solver_cur_g1=(6,3) cur_cm=(%f,%f) angle=%f pose_valid=58Position and EKF synced to Grid(5, 2), Angle: 0
+[DIAG-01] print_grid done, entering phase0 logic
+[VERIFY] enter target=(5,2) obs=1 vis_track=1 abs_seq=2950 car_seq=2940
+[ABS APPLY] stage=build reason=candidate_ready seq=2952 age=7 conf=100 row_x100=662 col_x100=286 car=(6,2) dt=4
+[ABS APPLY] stage=ingest reason=apply_reject seq=2952 age=7 conf=100 row_x100=662 col_x100=286 car=(6,2) dt=4
+位置校验已跳过: CHECK 协议宏已禁用
+[PHASE0 STARTPOSE] solver_before=(6,3) proj_ok=1 obs_proj=(6,3)
+[DIAG-02] entering game mode detection
+[PHASE0] enter: demo=1 box_count=4 player=(6,3)
+[PHASE0] selected box=(3,3) observe=(4,3) best_path.size=3
+[PHASE0 PLAN] player=(6,3) box=(3,3) observe=(4,3) best_path=3 move_actions=2
+[PHASE0] execute first move sequence: move_actions=2
+[VIS_GUIDE] new action → target grid (4.25,3.00)
+[VIS_GUIDE] seg1: abs=(6.62,2.77) diff=(2.37,0.2[UART8] ABS optional fields fallback: no_crc no_conf raw=ABS:6.62,2.86;CAR:6,2T:-1,-1;DT:8
+3onf raw=ABS:6.62,2.86;CAR:6,2T:-1,-1;DT:8
+[VIS_GUIDE] seg1: abs_pos=(55.40,132.40)cm scale=1.05 target=(60.23,82.63)cm delta=(4.83,-49.77)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(60,82) pose_cm=(55,132,0) err_cm=(4,-49) joy_x100=(23,-1,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(60,82) pose_cm=(55,129,-1) err_cm=(4,-46) joy_x100=(88,-4,0) lim_x100=88
+[AUTO CMD] vis_guide_seg tgt_cm=(60,82) pose_cm=(57,108,-1) err_cm=(2,-26) joy_x100=(68,-6,0) lim_x100=68
+[AUTO CMD] vis_guide_seg tgt_cm=(60,82) pose_cm=(59,93,-1) err_cm=(1,-11) joy_x100=(44,-2,0) lim_x100=44
+[AUTO CMD] vis_guide_seg tgt_cm=(60,82) pose_cm=(59,87,-1) err_cm=(0,-4) joy_x100=(29,-4,0) lim_x100=29
+[AUTO CMD] vis_guide_seg tgt_cm=(60,82) pose_cm=(60,83,0) err_cm=(0,0) joy_x100=(-3,2,0) lim_x100=8
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=3060 after ref=3056 target=(4,3) abs=(416,298)
+[VIS_GUIDE] seg1 post-check sample1 seq=3060 diff=(0.09,0.02) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(4,3) abs=(4.16,2.98) diff=(0.09,0.02) hits=1/1 seq=3056->3060
+[VIS_GUIDE] ARRIVED after seg1 at grid (4,3) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(0,5)
+[DIAG-05] before observation turn player=(4,3) box=(3,3)
+[DIAG-06] observation turn done
+[DIAG-10] before switch+req for first observation
+[UART5] -> REQ:ID:2:[UART5] -> REQ:ID:2:0:E3
+0:E3
+[UART5] -> REQ:ID:2:0:E3
+[UART5] RES:ID -> 'N' (物体侧负样本) req=2
+[OBS-ID] received 'N' (78), waiting cleared
+[DIAG-11] REQ:ID done, timeout=0 incoming_id=N(78) elapsed_ms=500
+[PHASE0] REQ:ID='N' => Classic
+[DIAG-12] before 2nd print_grid, game_mode=0
+[DIAG-13] after 2nd print_grid, phase0 complete
+[UART5] RES ignored without pending object request: RES:ID:N:2:0
+[VIS_GUIDE] new action → target grid (4.00,2.00)
+[VIS_GUIDE] seg1: abs=(3.79,2.98) diff=(0.21,0.98)
+[VIS_GUIDE] seg1: abs_pos=(59.60,75.80)cm scale=1.05 target=(39.02,80.21)cm delta=(-20.58,4.41)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(39,80) pose_cm=(59,75,0) err_cm=(-20,4) joy_x100=(-5,23,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(39,80) pose_cm=(55,77,1) err_cm=(-16,3) joy_x100=(-7,54,0) lim_x100=54
+[AUTO CMD] vis_guide_seg tgt_cm=(39,80) pose_cm=(43,79,1) err_cm=(-4,0) joy_x100=(-5,27,0) lim_x100=27
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=3250 after ref=3246 target=(4,2) abs=(406,263)
+[VIS_GUIDE] seg1 post-check sample1 seq=3250 diff=(0.06,0.63) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=3254 diff=(0.03,0.54) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=3260 diff=(0.03,0.54) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=3264 diff=(0.06,0.45) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=3268 diff=(0.15,0.28) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(4,2) abs=(4.15,2.28) diff=(0.15,0.28) hits=1/5 seq=3246->3268
+[VIS_GUIDE] ARRIVED after seg1 at grid (4,2) via stable post-check
+[VIS_GUIDE] new action → target grid (3.00,2.00)
+[VIS_GUIDE] seg1: abs=(4.15,2.28) diff=(1.15,0.28)
+[VIS_GUIDE] seg1: abs_pos=(45.60,83.00)cm scale=1.05 target=(39.72,58.85)cm delta=(-5.88,-24.15)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(39,58) pose_cm=(45,83,0) err_cm=(-5,-24) joy_x100=(23,5,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(39,58) pose_cm=(45,79,0) err_cm=(-5,-20) joy_x100=(58,17,0) lim_x100=61
+[AUTO CMD] vis_guide_seg tgt_cm=(39,58) pose_cm=(41,64,0) err_cm=(-2,-6) joy_x100=(33,13,0) lim_x100=36
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=3336 after ref=3334 target=(3,2) abs=(379,202)
+[VIS_GUIDE] seg1 post-check sample1 seq=3336 diff=(0.79,0.02) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=3338 diff=(0.70,0.02) hits=0/1
+[VIS_GUIDE] seg1 post-check accept first seq=3336 after ref=3334 target=(3,2) abs=(379,202)
+[VIS_GUIDE] seg1 post-check sample1 seq=3336 diff=(0.79,0.02) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=3338 diff=(0.70,0.02) hits=0/1
+[VIS_GUIDE] seg1 post-check accept first seq=3336 after ref=3334 target=(3,2) abs=(379,202)
+[VIS_GUIDE] seg1 post-check sample1 seq=3336 diff=(0.79,0.02) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=3338 diff=(0.70,0.02) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=3344 diff=(0.24,0.06) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(3,2) abs=(3.24,1.94) diff=(0.24,0.06) hits=1/3 seq=3334->3344
+[VIS_GUIDE] ARRIVED after seg1 at grid (3,2) via stable post-check
+[VIS_GUIDE] new action → target grid (3.00,4.25)
+[VIS_GUID[UART8] ABS optional fields fallback: no_crc no_conf raw=ABS:3.15,1.94;CAR:2,1;DT:4;1;DT:4
+ES optional fields fallback: no_crc no_conf raw=ABS:3.15,1.94;CAR:2,1;DT:4;1;DT:4
+[VIS_GUIDE] seg1: abs_pos=(38.80,63.00)cm scale=1.05 target=(87.31,63.00)cm delta=(48.51,0.00)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(87,63) pose_cm=(38,63,0) err_cm=(48,0) joy_x100=(0,-11,0) lim_x100=12
+[AUTO CMD] vis_guide_seg tgt_cm=(87,63) pose_cm=(39,63,0) err_cm=(47,0) joy_x100=(0,-36,0) lim_x100=36
+[AUTO CMD] vis_guide_seg tgt_cm=(87,63) pose_cm=(53,63,0) err_cm=(33,0) joy_x100=(0,-78,0) lim_x100=78
+[AUTO CMD] vis_guide_seg tgt_cm=(87,63) pose_cm=(70,63,-1) err_cm=(16,0) joy_x100=(2,-54,0) lim_x100=54
+[AUTO CMD] vis_guide_seg tgt_cm=(87,63) pose_cm=(80,62,0) err_cm=(6,0) joy_x100=(-1,-34,0) lim_x100=34
+[AUTO CMD] vis_guide_seg tgt_cm=(87,63) pose_cm=(85,63,0) err_cm=(1,0) joy_x100=(3,-16,0) lim_x100=17
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=3456 after ref=3454 target=(3,4) abs=(298,360)
+[VIS_GUIDE] seg1 post-check sample1 seq=3456 diff=(0.02,0.65) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=3458 diff=(0.02,0.56) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=3462 diff=(0.11,0.47) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=3468 diff=(0.11,0.39) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=3472 diff=(0.11,0.30) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(3,4) abs=(2.89,3.95) diff=(0.11,0.30) hits=1/5 seq=3454->3472
+[VIS_GUIDE] ARRIVED after seg1 at grid (3,4) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(5,0)
+[VIS_GUIDE] new action → target grid (3.00,7.00)
+[VIS_GUIDE] seg1: abs=(2.89,4.04) diff=(0.11,2.96)
+[VIS_GUIDE] seg1: abs_pos=(80.80,57.80)cm scale=1.05 target=(142.96,60.11)cm delta=(62.16,2.31)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(142,60) pose_cm=(80,57,0) err_cm=(62,2) joy_x100=(0,-23,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(142,60) pose_cm=(84,57,1) err_cm=(58,2) joy_x100=(-5,-88,0) lim_x100=89
+[AUTO CMD] vis_guide_seg tgt_cm=(142,60) pose_cm=(104,59,-1) err_cm=(38,1) joy_x100=(0,-82,0) lim_x100=82
+[AUTO CMD] vis_guide_seg tgt_cm=(142,60) pose_cm=(121,59,0) err_cm=(21,0) joy_x100=(-1,-62,0) lim_x100=62
+[AUTO CMD] vis_guide_seg tgt_cm=(142,60) pose_cm=(133,59,0) err_cm=(9,0) joy_x100=(-1,-41,0) lim_x100=41
+[AUTO CMD] vis_guide_seg tgt_cm=(142,60) pose_cm=(140,59,0) err_cm=(2,0) joy_x100=(-1,-22,0) lim_x100=22
+[AUTO CMD] vis_guide_seg tgt_cm=(142,60) pose_cm=(140,59,0) err_cm=(2,0) joy_x100=(-1,-22,0) lim_x100=22
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=3622 after ref=3618 target=(3,7) abs=(303,650)
+[VIS_GUIDE] seg1 post-check sample1 seq=3622 diff=(0.03,0.50) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=3624 diff=(0.03,0.41) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=3626 diff=(0.03,0.41) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=3630 diff=(0.06,0.33) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=3636 diff=(0.06,0.33) hits=0/1
+[VIS_GUIDE] seg1 post-check sample6 seq=3638 diff=(0.06,0.33) hits=0/1
+[VIS_GUIDE] seg1 post-check sample7 seq=3640 diff=(0.06,0.33) hits=0/1
+[VIS_GUIDE] seg1 post-check sample8 seq=3644 diff=(0.03,0.15) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(3,7) abs=(3.03,6.85) diff=(0.03,0.15) hits=1/8 seq=3618->3644
+[VIS_GUIDE] ARRIVED after seg1 at grid (3,7) via stable post-check
+[VIS_GUIDE] new action → target grid (4.00,7.00)
+[VIS_GUIDE] seg1: abs=(2.94,6.85) diff=(1.06,0.15)
+[VIS_GUIDE] seg1: abs_pos=(137.00,58.80)cm scale=1.05 target=(140.15,81.06)cm delta=(3.15,22.26)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(140,81) pose_cm=(137,58,0) err_cm=(3,22) joy_x100=(-23,-3,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(140,81) pose_cm=(137,62,1) err_cm=(2,18) joy_x100=(-57,-7,0) lim_x100=57
+[AUTO CMD] vis_guide_seg tgt_cm=(140,81) pose_cm=(139,76,0) err_cm=(0,4) joy_x100=(-29,-4,0) lim_x100=29
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=3706 after ref=3704 target=(4,7) abs=(330,693)
+[VIS_GUIDE] seg1 post-check sample1 seq=3706 diff=(0.70,0.07) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=3708 diff=(0.34,0.02) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=3710 diff=(0.34,0.02) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=3712 diff=(0.34,0.02) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=3716 diff=(0.16,0.02) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(4,7) abs=(3.84,7.02) diff=(0.16,0.02) hits=1/5 seq=3704->3716
+[VIS_GUIDE] ARRIVED after seg1 at grid (4,7) via stable post-check
+[VIS_GUIDE] new action → target grid (7.25,7.00)
+[VIS_GUIDE] seg1: abs=(3.84,7.20) diff=(3.41,0.20) [lockV]
+[VIS_GUIDE] seg1: abs_pos=(144.00,76.80)cm scale=1.05 target=(144.00,148.41)cm delta=(0.00,71.61)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(144,148) pose_cm=(143,76,0) err_cm=(0,71) joy_x100=(-11,0,0) lim_x100=12
+[AUTO CMD] vis_guide_seg tgt_cm=(144,148) pose_cm=(143,77,0) err_cm=(0,70) joy_x100=(-33,0,0) lim_x100=33
+[AUTO CMD] vis_guide_seg tgt_cm=(144,148) pose_cm=(144,91,-1) err_cm=(0,57) joy_x100=(-99,-3,0) lim_x100=100
+[AUTO CMD] vis_guide_seg tgt_cm=(144,148) pose_cm=(143,114,0) err_cm=(0,33) joy_x100=(-77,0,0) lim_x100=77
+[AUTO CMD] vis_guide_seg tgt_cm=(144,148) pose_cm=(143,114,0) err_cm=(0,33) joy_x100=(-77,0,0) lim_x100=77
+[AUTO CMD] vis_guide_seg tgt_cm=(144,148) pose_cm=(144,128,0) err_cm=(0,19) joy_x100=(-59,0,0) lim_x100=59
+[UART8] ABS break signal received, count=1 code=0
+[AUTO CMD] vis_guide_seg tgt_cm=(144,148) pose_cm=(143,139,0) err_cm=(0,8) joy_x100=(-39,0,0) lim_x100=39
+[AUTO CMD] vis_guide_seg tgt_cm=(144,148) pose_cm=(143,146,0) err_cm=(0,1) joy_x100=(-18,-2,0) lim_x100=18
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=3844 after ref=3840 target=(7,7) abs=(694,705)
+[VIS_GUIDE] seg1 post-check sample1 seq=3844 diff=(0.31,0.05) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=3846 diff=(0.22,0.05) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(7,7) abs=(7.03,7.05) diff=(0.22,0.05) hits=1/2 seq=3840->3846
+[VIS_GUIDE] ARRIVED after seg1 at grid (7,7) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(0,5)
+[VIS_GUIDE] new action → target grid (9.00,7.00)
+[VIS_GUIDE] seg1: abs=(7.31,7.05) diff=(1.69,0.05)
+[VIS_GUIDE] seg1: abs_pos=(141.00,146.20)cm scale=1.05 target=(139.95,181.69)cm delta=(-1.05,35.49)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(139,181) pose_cm=(140,146,0) err_cm=(-1,35) joy_x100=(-23,0,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(139,181) pose_cm=(140,149,0) err_cm=(0,32) joy_x100=(-76,1,0) lim_x100=76
+[AUTO CMD] vis_guide_seg tgt_cm=(139,181) pose_cm=(140,165,0) err_cm=(0,15) joy_x100=(-53,2,0) lim_x100=53
+[AUTO CMD] vis_guide_seg tgt_cm=(139,181) pose_cm=(140,176,0) err_cm=(0,5) joy_x100=(-30,0,0) lim_x100=30
+[AUTO CMD] vis_guide_seg tgt_cm=(139,181) pose_cm=(139,180,0) err_cm=(0,1) joy_x100=(-14,0,0) lim_x100=14
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=3944 after ref=3940 target=(9,7) abs=(877,713)
+[VIS_GUIDE] seg1 post-check sample1 seq=3944 diff=(0.23,0.13) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(9,7) abs=(8.77,7.13) diff=(0.23,0.13) hits=1/1 seq=3940->3944
+[VIS_GUIDE] ARRIVED after seg1 at grid (9,7) via stable post-check
+[VIS_GUIDE] new action → target grid (9.00,9.00)
+[VIS_GUIDE] seg1: abs=(8.86,7.21) diff=(0.14,1.79)
+[VIS_GUIDE] seg1: abs_pos=(144.20,177.20)cm scale=1.05 target=(181.79,180.14)cm delta=(37.59,2.94)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(181,180) pose_cm=(144,177,0) err_cm=(37,2) joy_x100=(-1,-23,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(181,180) pose_cm=(148,177,0) err_cm=(33,2) joy_x100=(-5,-77,0) lim_x100=77
+[AUTO CMD] vis_guide_seg tgt_cm=(181,180) pose_cm=(163,179,0) err_cm=(17,1) joy_x100=(-2,-56,0) lim_x100=56
+[AUTO CMD] vis_guide_seg tgt_cm=(181,180) pose_cm=(175,179,0) err_cm=(5,0) joy_x100=(0,-32,0) lim_x100=32
+[AUTO CMD] vis_guide_seg tgt_cm=(181,180) pose_cm=(180,180,0) err_cm=(1,0) joy_x100=(-1,-15,0) lim_x100=15
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=4036 after ref=4034 target=(9,9) abs=(906,835)
+[VIS_GUIDE] seg1 post-check sample1 seq=4036 diff=(0.06,0.65) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=4038 diff=(0.07,0.47) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=4042 diff=(0.07,0.39) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=4046 diff=(0.07,0.30) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=4050 diff=(0.07,0.30) hits=0/1
+[VIS_GUIDE] seg1 post-check sample6 seq=4056 diff=(0.07,0.21) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(9,9) abs=(9.07,8.79) diff=(0.07,0.21) hits=1/6 seq=4034->4056
+[VIS_GUIDE] ARRIVED after seg1 at grid (9,9) via stable post-check
+[VIS_GUIDE] new action → target grid (10.00,9.00)
+[VIS_GUIDE] seg1: abs=(9.07,8.79) diff=(0.93,0.21)
+[VIS_GUIDE] seg1: abs_pos=(175.80,181.40)cm scale=1.05 target=(180.21,200.93)cm delta=(4.41,19.53)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(180,200) pose_cm=(175,181,0) err_cm=(4,19) joy_x100=(-23,-5,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(180,200) pose_cm=(177,186,-1) err_cm=(3,14) joy_x100=(-50,-11,0) lim_x100=51
+[AUTO CMD] vis_guide_seg tgt_cm=(180,200) pose_cm=(179,197,0) err_cm=(0,3) joy_x100=(-22,-8,0) lim_x100=23
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=4114 after ref=4112 target=(10,9) abs=(971,896)
+[VIS_GUIDE] seg1 post-check sample1 seq=4114 diff=(0.29,0.04) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(10,9) abs=(9.71,8.96) diff=(0.29,0.04) hits=1/1 seq=4112->4114
+[VIS_GUIDE] ARRIVED after seg1 at grid (10,9) via stable post-check
+[VIS_GUIDE] new action → target grid (10.00,7.75)
+[VIS_GUIDE] seg1: abs=(9.44,8.96) diff=(0.56,1.21) [lockH]
+[VIS_GUIDE] seg1: abs_pos=(179.20,188.80)cm scale=1.05 target=(153.79,188.80)cm delta=(-25.41,0.00)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(153,188) pose_cm=(179,188,0) err_cm=(-25,0) joy_x100=(0,23,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(153,188) pose_cm=(173,187,-1) err_cm=(-20,1) joy_x100=(-4,61,0) lim_x100=61
+[AUTO CMD] vis_guide_seg tgt_cm=(153,188) pose_cm=(160,188,0) err_cm=(-6,0) joy_x100=(0,35,0) lim_x100=35
+[AUTO CMD] vis_guide_seg tgt_cm=(153,188) pose_cm=(154,188,0) err_cm=(0,0) joy_x100=(-4,1,0) lim_x100=9
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=4182 after ref=4178 target=(10,8) abs=(989,861)
+[VIS_GUIDE] seg1 post-check sample1 seq=4182 diff=(0.11,0.86) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=4186 diff=(0.11,0.51) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=4190 diff=(0.12,0.42) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=4194 diff=(0.03,0.33) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=4198 diff=(0.03,0.33) hits=0/1
+[VIS_GUIDE] seg1 post-check sample6 seq=4200 diff=(0.03,0.24) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(10,8) abs=(9.97,7.99) diff=(0.03,0.24) hits=1/6 seq=4178->4200
+[VIS_GUIDE] ARRIVED after seg1 at grid (10,8) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(-5,0)
+[VIS_GUIDE] new action → target grid (10.00,6.70)
+[VIS_GUIDE] seg1: abs=(9.97,7.99) diff=(0.03,1.29)
+[VIS_GUIDE] seg1: abs_pos=(159.80,199.40)cm scale=1.05 target=(132.71,200.03)cm delta=(-27.09,0.63)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(132,200) pose_cm=(159,199,0) err_cm=(-27,0) joy_x100=(0,23,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(132,200) pose_cm=(158,199,0) err_cm=(-25,0) joy_x100=(-1,64,0) lim_x100=64
+[AUTO CMD] vis_guide_seg tgt_cm=(132,200) pose_cm=(143,199,1) err_cm=(-11,0) joy_x100=(0,44,0) lim_x100=44
+[AUTO CMD] vis_guide_seg tgt_cm=(132,200) pose_cm=(134,199,0) err_cm=(-2,0) joy_x100=(-7,18,0) lim_x100=19
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=4294 after ref=4290 target=(10,7) abs=(996,712)
+[VIS_GUIDE] seg1 post-check sample1 seq=4294 diff=(0.04,0.42) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=4296 diff=(0.05,0.41) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=4300 diff=(0.04,0.33) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=4304 diff=(0.04,0.24) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(10,7) abs=(9.96,6.94) diff=(0.04,0.24) hits=1/4 seq=4290->4304
+[VIS_GUIDE] ARRIVED after seg1 at grid (10,7) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(-6,0)
+[VIS_GUIDE] new action → target grid (5.70,7.00)
+[VIS_GUIDE] seg1: abs=(10.05,6.94) diff=(4.35,0.06)
+[VIS_GUIDE] seg1: abs_pos=(138.80,201.00)cm scale=1.05 target=(140.06,109.65)cm delta=(1.26,-91.35)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(140,109) pose_cm=(138,201,0) err_cm=(1,-91) joy_x100=(23,0,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(140,109) pose_cm=(140,195,0) err_cm=(0,-86) joy_x100=(99,0,0) lim_x100=100
+[AUTO CMD] vis_guide_seg tgt_cm=(140,109) pose_cm=(139,174,2) err_cm=(0,-64) joy_x100=(99,-6,0) lim_x100=100
+[AUTO CMD] vis_guide_seg tgt_cm=(140,109) pose_cm=(139,150,0) err_cm=(0,-40) joy_x100=(85,0,0) lim_x100=85
+[AUTO CMD] vis_guide_seg tgt_cm=(140,109) pose_cm=(139,135,0) err_cm=(0,-25) joy_x100=(67,0,0) lim_x100=67
+[AUTO CMD] vis_guide_seg tgt_cm=(140,109) pose_cm=(139,122,0) err_cm=(0,-12) joy_x100=(47,0,0) lim_x100=47
+[AUTO CMD] vis_guide_seg tgt_cm=(140,109) pose_cm=(140,114,0) err_cm=(0,-4) joy_x100=(28,0,0) lim_x100=28
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=4432 after ref=4428 target=(6,7) abs=(602,662)
+[VIS_GUIDE] seg1 post-check sample1 seq=4432 diff=(0.32,0.38) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=4436 diff=(0.32,0.38) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=4442 diff=(0.23,0.37) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=4446 diff=(0.14,0.37) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=4448 diff=(0.05,0.46) hits=0/1
+[VIS_GUIDE] seg1 post-check sample6 seq=4450 diff=(0.05,0.46) hits=0/1
+[VIS_GUIDE] seg1 post-check sample7 seq=4456 diff=(0.04,0.37) hits=0/1
+[VIS_GUIDE] seg1 post-check sample8 seq=4460 diff=(0.05,0.46) hits=0/1
+[VIS_GUIDE] seg1 post-check sample9 seq=4464 diff=(0.04,0.37) hits=0/1
+[VIS_GUIDE] seg1 post-check sample10 seq=4466 diff=(0.05,0.46) hits=0/1
+[VIS_GUIDE] seg1 stable review result=NOT_REACHED target=(6,7) abs=(5.65,6.54) diff=(0.05,0.46) hits=0/10 seq=4428->4466
+[VIS_GUIDE] seg1 debug tail seq=4468 parse_ok=1 fail=1 raw=ABS:5.65,6.54;CAR:5,6;DT:8;CONF:1.00;CRC:21
+[VIS_GUIDE] seg1 done, can continue seg2 after stable review (remain=0.05,0.46 threshold<=1.20)
+[VIS_GUIDE] auto continue seg1 -> seg2 target=(6,7) float=(%f,%f)
+[VIS_GUIDE] seg2: abs=(5.65,6.54) diff=(0.05,0.46)
+[VIS_GUIDE] seg2: abs_pos=(130.80,113.00)cm scale=0.75 target=(137.70,113.75)cm delta=(6.90,0.75)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(137,113) pose_cm=(130,113,0) err_cm=(6,0) joy_x100=(-3,-35,0) lim_x100=35
+[AUTO CMD] vis_guide_seg tgt_cm=(137,113) pose_cm=(134,113,1) err_cm=(3,0) joy_x100=(4,-23,0) lim_x100=24
+[VIS_GUIDE] seg2: seg_result=REACHED
+[VIS_GUIDE] seg2 post-check accept first seq=4500 after ref=4498 target=(6,7) abs=(575,654)
+[VIS_GUIDE] seg2 post-check sample1 seq=4500 diff=(0.05,0.46) hits=0/1
+[VIS_GUIDE] seg2 post-check sample2 seq=4502 diff=(0.05,0.37) hits=0/1
+[VIS_GUIDE] seg2 post-check sample3 seq=4506 diff=(0.05,0.55) hits=0/1
+[VIS_GUIDE] seg2 post-check sample4 seq=4510 diff=(0.41,0.46) hits=0/1
+[VIS_GUIDE] seg2 post-check sample4 seq=4510 diff=(0.41,0.46) hits=0/1
+[VIS_GUIDE] seg2 post-check sample5 seq=4514 diff=(0.14,0.37) hits=0/1
+[VIS_GUIDE] seg2 post-check sample6 seq=4516 diff=(0.41,0.29) hits=0/1
+[VIS_GUIDE] seg2 post-check sample7 seq=4518 diff=(0.14,0.20) hits=1/1
+[VIS_GUIDE] seg2 stable review result=REACHED target=(6,7) abs=(5.84,6.80) diff=(0.14,0.20) hits=1/7 seq=4498->4518
+[VIS_GUIDE] ARRIVED after seg2 at grid (6,7) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(0,-6)
+[VIS_GUIDE] new action → target grid (6.00,10.30)
+[VIS_GUIDE] seg1: abs=(6.12,6.89) diff=(0.12,3.41)
+[VIS_GUIDE] seg1: abs_pos=(137.80,122.40)cm scale=1.05 target=(209.41,119.88)cm delta=(71.61,-2.52)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(209,119) pose_cm=(137,122,0) err_cm=(71,-2) joy_x100=(0,-23,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(209,119) pose_cm=(140,122,1) err_cm=(69,-2) joy_x100=(1,-76,0) lim_x100=76
+[AUTO CMD] vis_guide_seg tgt_cm=(209,119) pose_cm=(160,121,0) err_cm=(48,-1) joy_x100=(2,-93,0) lim_x100=93
+[AUTO CMD] vis_guide_seg tgt_cm=(209,119) pose_cm=(181,120,0) err_cm=(28,-1) joy_x100=(3,-71,0) lim_x100=71
+[AUTO CMD] vis_guide_seg tgt_cm=(209,119) pose_cm=(194,120,0) err_cm=(15,0) joy_x100=(1,-52,0) lim_x100=52
+[AUTO CMD] vis_guide_seg tgt_cm=(209,119) pose_cm=(203,120,0) err_cm=(5,0) joy_x100=(1,-31,0) lim_x100=31
+[AUTO CMD] vis_guide_seg tgt_cm=(209,119) pose_cm=(208,119,0) err_cm=(0,0) joy_x100=(2,-7,0) lim_x100=10
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=4644 after ref=4640 target=(6,10) abs=(587,986)
+[VIS_GUIDE] seg1 post-check sample1 seq=4644 diff=(0.13,0.44) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=4646 diff=(0.13,0.44) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=4648 diff=(0.22,0.27) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(6,10) abs=(5.78,10.03) diff=(0.22,0.27) hits=1/3 seq=4640->4648
+[VIS_GUIDE] ARRIVED after seg1 at grid (6,10) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(6,0)
+[VIS_GUIDE] new action → target grid (4.70,10.00)
+[VIS_GUIDE] seg1: abs=(5.78,10.03) diff=(1.08,0.03)
+[VIS_GUIDE] seg1: abs_pos=(200.60,115.60)cm scale=1.05 target=(199.97,92.92)cm delta=(-0.63,-22.68)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(199,92) pose_cm=(200,115,0) err_cm=(0,-22) joy_x100=(23,0,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(199,92) pose_cm=(200,111,0) err_cm=(0,-18) joy_x100=(57,3,0) lim_x100=57
+[AUTO CMD] vis_guide_seg tgt_cm=(199,92) pose_cm=(200,96,0) err_cm=(0,-4) joy_x100=(26,7,0) lim_x100=27
+[AUTO CMD] vis_guide_seg tgt_cm=(199,92) pose_cm=(199,93,-1) err_cm=(0,0) joy_x100=(11,-1,0) lim_x100=11
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=4722 after ref=4718 target=(5,10) abs=(474,1007)
+[VIS_GUIDE] seg1 post-check sample1 seq=4722 diff=(0.04,0.07) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(5,10) abs=(4.74,10.07) diff=(0.04,0.07) hits=1/1 seq=4718->4722
+[VIS_GUIDE] ARRIVED after seg1 at grid (5,10) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(0,-6)
+[VIS_GUIDE] new action → target grid (5.00,12.30)
+[VIS_GUIDE] seg1: abs=(4.38,10.07) diff=(0.62,2.23)
+[VIS_GUIDE] seg1: abs_pos=(201.40,87.60)cm scale=1.05 target=(248.23,100.62)cm delta=(46.83,13.02)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(2[UART8] ABS parse failed(bad_abs): ABS:4EC:-0.38,-0.07;TGT:-1,-1;DT:4
+4ABS:4EC:-0.38,-0.07;TGT:-1,-1;DT:4
+[AUTO CMD] vis_guide_seg tgt_cm=(248,100) pose_cm=(204,88,1) err_cm=(43,12) joy_x100=(-24,-81,0) lim_x100=84
+[AUTO CMD] vis_guide_seg tgt_cm=(248,100) pose_cm=(220,93,0) err_cm=(27,7) joy_x100=(-19,-68,0) lim_x100=71
+[AUTO CMD] vis_guide_seg tgt_cm=(248,100) pose_cm=(235,97,0) err_cm=(12,3) joy_x100=(-10,-47,0) lim_x100=48
+[AUTO CMD] vis_guide_seg tgt_cm=(248,100) pose_cm=(243,99,0) err_cm=(4,1) joy_x100=(-7,-29,0) lim_x100=29
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=4822 after ref=4820 target=(5,12) abs=(498,1179)
+[VIS_GUIDE] seg1 post-check sample1 seq=4822 diff=(0.02,0.51) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=4824 diff=(0.12,0.43) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=4826 diff=(0.02,0.43) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=4828 diff=(0.11,0.25) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(5,12) abs=(4.89,12.05) diff=(0.11,0.25) hits=1/4 seq=4820->4828
+[VIS_GUIDE] ARRIVED after seg1 at grid (5,12) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(6,0)
+[VIS_GUIDE] new action → target grid (8.30,12.00)
+[VIS_GUIDE] seg1: abs=(4.89,12.05) diff=(3.41,0.05)
+[VIS_GUIDE] seg1: abs_pos=(241.00,97.80)cm scale=1.05 target=(239.95,169.41)cm delta=(-1.05,71.61)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(239,169) pose_cm=(241,97,0) err_cm=(-1,71) joy_x100=(-23,0,0) lim_x100=24
+VIS_GUIDE] ARRIVED after seg1 at grid (5,12) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(6,0)
+[VIS_GUIDE] new action → target grid (8.30,12.00)
+[VIS_GUIDE] seg1: abs=(4.89,12.05) diff=(3.41,0.05)
+[VIS_GUIDE] seg1: abs_pos=(241.00,97.80)cm scale=1.05 target=(239.95,169.41)cm delta=(-1.05,71.61)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(239,169) pose_cm=(241,97,0) err_cm=(-1,71) joy_x100=(-23,0,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(239,169) pose_cm=(240,100,0) err_cm=(0,68) joy_x100=(-84,1,0) lim_x100=84
+[AUTO CMD] vis_guide_seg tgt_cm=(239,169) pose_cm=(240,122,0) err_cm=(0,46) joy_x100=(-91,1,0) lim_x100=91
+[AUTO CMD] vis_guide_seg tgt_cm=(239,169) pose_cm=(240,142,0) err_cm=(0,27) joy_x100=(-70,1,0) lim_x100=70
+[AUTO CMD] vis_guide_seg tgt_cm=(239,169) pose_cm=(240,155,0) err_cm=(0,14) joy_x100=(-50,1,0) lim_x100=50
+[AUTO CMD] vis_guide_seg tgt_cm=(239,169) pose_cm=(240,164,0) err_cm=(0,5) joy_x100=(-30,1,0) lim_x100=30
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=4944 after ref=4940 target=(8,12) abs=(783,1212)
+[VIS_GUIDE] seg1 post-check sample1 seq=4944 diff=(0.47,0.12) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=4946 diff=(0.29,0.12) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(8,12) abs=(8.01,12.12) diff=(0.29,0.12) hits=1/2 seq=4940->4946
+[VIS_GUIDE] ARRIVED after seg1 at grid (8,12) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(0,6)
+[VIS_GUIDE] new action → target grid (8.00,10.70)
+[VIS_GUIDE] seg1: abs=(8.01,12.12) diff=(0.01,1.42)
+[VIS_GUIDE] seg1: abs_pos=(242.40,160.20)cm scale=1.05 target=(212.58,159.99)cm delta=(-29.82,-0.2[UART8] ABS parse failed(bad_abs): ABS:8.10,:-0.10,-0.12;TGT:-1,-1;DT:8
+1)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(212,159) pose_cm=(242,160,0) err_cm=(-29,0) joy_x100=(0,23,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(212,159) pose_cm=(238,159,0) err_cm=(-25,0) joy_x100=(-3,67,0) lim_x100=68
+[AUTO CMD] vis_guide_seg tgt_cm=(212,159) pose_cm=(222,159,0) err_cm=(-10,0) joy_x100=(0,43,0) lim_x100=43
+[AUTO CMD] vis_guide_seg tgt_cm=(212,159) pose_cm=(214,159,0) err_cm=(-1,0) joy_x100=(-1,17,0) lim_x100=17
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=5024 after ref=5022 target=(8,11) abs=(828,1133)
+[VIS_GUIDE] seg1 post-check sample1 seq=5024 diff=(0.28,0.63) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=5026 diff=(0.28,0.46) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=5028 diff=(0.28,0.46) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=5032 diff=(0.28,0.46) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=5038 diff=(0.27,0.37) hits=0/1
+[VIS_GUIDE] seg1 post-check sample6 seq=5042 diff=(0.27,0.37) hits=0/1
+[VIS_GUIDE] seg1 post-check sample7 seq=5048 diff=(0.27,0.37) hits=0/1
+[VIS_GUIDE] seg1 post-check sample8 seq=5052 diff=(0.27,0.37) hits=0/1
+[VIS_GUIDE] seg1 post-check sample9 seq=5056 diff=(0.27,0.37) hits=0/1
+[VIS_GUIDE] seg1 post-check sample10 seq=5062 diff=(0.27,0.37) hits=0/1
+[VIS_GUIDE] seg1 stable review result=NOT_REACHED target=(8,11) abs=(8.27,11.07) diff=(0.27,0.37) hits=0/10 seq=5022->5062
+[VIS_GUIDE] seg1 debug tail seq=5068 parse_ok=1 fail=3 raw=ABS:8.27,11.07;CAR:7,10;DT:3;CONF:1.00;CRC:C3
+[VIS_GUIDE] seg1 done, can continue seg2 after stable review (remain=0.27,0.37 threshold<=1.20)
+[VIS_GUIDE] auto continue seg1 -> seg2 target=(8,11) float=(%f,%f)
+[VIS_GUIDE] seg2: abs=(8.27,11.07) diff=(0.27,0.37)
+[VIS_GUIDE] seg2: abs_pos=(221.40,165.40)cm scale=0.75 target=(215.85,161.35)cm delta=(-5.55,-4.05)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(215,161) pose_cm=(221,165,0) err_cm=(-5,-4) joy_x100=(20,28,0) lim_x100=35
+[AUTO CMD] vis_guide_seg tgt_cm=(215,161) pose_cm=(218,162,0) err_cm=(-2,0) joy_x100=(0,21,0) lim_x100=21
+[VIS_GUIDE] seg2: seg_result=REACHED
+[VIS_GUIDE] seg2 post-check accept first seq=5100 after ref=5098 target=(8,11) abs=(827,1107)
+[VIS_GUIDE] seg2 post-check sample1 seq=5100 diff=(0.27,0.37) hits=0/1
+[VIS_GUIDE] seg2 post-check sample2 seq=5104 diff=(0.27,0.37) hits=0/1
+[VIS_GUIDE] seg2 post-check sample3 seq=5106 diff=(0.27,0.37) hits=0/1
+[VIS_GUIDE] seg2 post-check sample4 seq=5110 diff=(0.27,0.37) hits=0/1
+[VIS_GUIDE] seg2 post-check sample5 seq=5112 diff=(0.27,0.37) hits=0/1
+[VIS_GUIDE] seg2 post-check sample6 seq=5116 diff=(0.27,0.37) hits=0/1
+[VIS_GUIDE] seg2 post-check sample7 seq=5120 diff=(0.18,0.37) hits=0/1
+[VIS_GUIDE] seg2 post-check sample8 seq=5124 diff=(0.18,0.37) hits=0/1
+[VIS_GUIDE] seg2 post-check sample9 seq=5130 diff=(0.46,0.37) hits=0/1
+[VIS_GUIDE] seg2 post-check sample10 seq=5134 diff=(0.09,0.37) hits=0/1
+[VIS_GUIDE] seg2 stable review result=NOT_REACHED target=(8,11) abs=(8.09,11.07) diff=(0.09,0.37) hits=0/10 seq=5098->5134
+[VIS_GUIDE] seg2 debug tail seq=5140 parse_ok=1 fail=3 raw=ABS:8.09,11.07;CAR:7,10;DT:6;CONF:1.00;CRC:A0
+[VIS_GUIDE] seg2 done, no segment budget left after stable review, force pass remain=(0.09,0.37) valid=1
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(-6,0)
+[VIS_GUIDE] new action → target grid (10.00,11.00)
+[VIS_GUIDE] seg1: abs=(8.09,11.07) diff=(1.91,0.07) [lockV]
+[VIS_GUIDE] seg1: abs_pos=(221.40,161.80)cm scale=1.05 target=(221.40,201.91)cm delta=(0.00,40.11)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(221,201) pose_cm=(221,161,0) err_cm=(0,40) joy_x100=(-23,0,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(221,201) pose_cm=(221,167,-1) err_cm=(0,34) joy_x100=(-78,0,0) lim_x100=78
+[AUTO CMD] vis_guide_seg tgt_cm=(221,201) pose_cm=(221,184,0) err_cm=(0,17) joy_x100=(-55,0,0) lim_x100=55
+[AUTO CMD] vis_guide_seg tgt_cm=(221,201) pose_cm=(221,196,0) err_cm=(0,5) joy_x100=(-32,0,0) lim_x100=32
+[AUTO CMD] vis_guide_seg tgt_cm=(221,201) pose_cm=(221,199,0) err_cm=(0,1) joy_x100=(-18,0,0) lim_x100=18
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=5228 after ref=5226 target=(10,11) abs=(984,1106)
+[VIS_GUIDE] seg1 post-check sample1 seq=5228 diff=(0.16,0.06) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(10,11) abs=(9.84,11.06) diff=(0.16,0.06) hits=1/1 seq=5226->5228
+[VIS_GUIDE] ARRIVED after seg1 at grid (10,11) via stable post-check
+[VIS_GUIDE] new action → target grid (10.00,12.30)
+[VIS_GUIDE] seg1: abs=(10.02,10.89) diff=(0.02,1.41)
+[VIS_GUIDE] seg1: abs_pos=(217.80,200.40)cm scale=1.05 target=(247.41,199.98)cm delta=(29.61,-0.42)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(247,199) pose_cm=(217,200,0) err_cm=(29,0) joy_x100=(0,-23,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(247,199) pose_cm=(220,199,1) err_cm=(26,0) joy_x100=(-3,-69,0) lim_x100=69
+[AUTO CMD] vis_guide_seg tgt_cm=(247,199) pose_cm=(234,200,0) err_cm=(13,0) joy_x100=(0,-48,0) lim_x100=48
+[AUTO CMD] vis_guide_seg tgt_cm=(247,199) pose_cm=(244,199,-1) err_cm=(3,0) joy_x100=(-1,-23,0) lim_x100=23
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=5306 after ref=5304 target=(10,12) abs=(1012,1159)
+[VIS_GUIDE] seg1 post-check sample1 seq=5306 diff=(0.12,0.71) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=5310 diff=(0.12,0.62) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=5316 diff=(0.12,0.45) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=5320 diff=(0.12,0.45) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=5324 diff=(0.12,0.36) hits=0/1
+[VIS_GUIDE] seg1 post-check sample6 seq=5326 diff=(0.12,0.36) hits=0/1
+[VIS_GUIDE] seg1 post-check sample7 seq=5328 diff=(0.13,0.27) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(10,12) abs=(10.13,12.03) diff=(0.13,0.27) hits=1/7 seq=5304->5328
+[VIS_GUIDE] ARRIVED after seg1 at grid (10,12) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(6,0)
+[VIS_GUIDE] new action → target grid (11.00,12.00)
+[VIS_GUIDE] seg1: abs=(10.12,11.94) diff=(0.88,0.06)
+[VIS_GUIDE] seg1: abs_pos=(238.80,202.40)cm scale=1.05 target=(240.06,220.88)cm delta=(1.26,18.48)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(240,220) pose_cm=(238,202,0) err_cm=(1,18) joy_x100=(-23,-1,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(240,220) pose_cm=(238,206,0) err_cm=(1,14) joy_x100=(-50,-6,0) lim_x100=50
+[AUTO CMD] vis_guide_seg tgt_cm=(240,220) pose_cm=(239,218,0) err_cm=(0,1) joy_x100=(-13,0,0) lim_x100=18
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=5380 after ref=5376 target=(11,12) abs=(1022,1203)
+[VIS_GUIDE] seg1 post-check sample1 seq=5380 diff=(0.78,0.03) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=5382 diff=(0.78,0.03) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=5386 diff=(0.60,0.03) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=5390 diff=(0.60,0.11) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=5392 diff=(0.32,0.11) hits=0/1
+[VIS_GUIDE] seg1 post-check sample6 seq=5396 diff=(0.23,0.11) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(11,12) abs=(10.77,12.11) diff=(0.23,0.11) hits=1/6 seq=5376->5396
+[VIS_GUIDE] ARRIVED after seg1 at grid (11,12) via stable post-check
+[VIS_GUIDE] new action → target grid (11.00,10.75)
+[VIS_GUIDE] seg1: abs=(10.77,12.11) diff=(0.23,1.36) [lockH]
+[VIS_GUIDE] seg1: abs_pos=(242.20,215.40)cm scale=1.05 target=(213.64,215.40)cm delta=(-28.56,0.00)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(213,215) pose_cm=(242,215,0) err_cm=(-28,0) joy_x100=(0,23,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(213,215) pose_cm=(239,215,0) err_cm=(-26,0) joy_x100=(0,68,0) lim_x100=68
+[AUTO CMD] vis_guide_seg tgt_cm=(213,215) pose_cm=(224,215,0) err_cm=(-11,0) joy_x100=(-1,45,0) lim_x100=45
+[AUTO CMD] vis_guide_seg tgt_cm=(213,215) pose_cm=(215,215,0) err_cm=(-1,0) joy_x100=(2,18,0) lim_x100=18
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=5470 after ref=5466 target=(11,11) abs=(1076,1123)
+[VIS_GUIDE] seg1 post-check sample1 seq=5470 diff=(0.24,0.48) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=5474 diff=(0.25,0.40) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=5478 diff=(0.25,0.31) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=5484 diff=(0.25,0.31) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=5486 diff=(0.25,0.22) hits=1/1
+[VIS_GUIDE] seg1 stable review result=REACHED target=(11,11) abs=(10.75,10.97) diff=(0.25,0.22) hits=1/5 seq=5466->5486
+[VIS_GUIDE] ARRIVED after seg1 at grid (11,11) via stable post-check
+[POSE-SYNC] skip sync for offset step (after push/boom) offset=(-5,0)
+[P3-DIAG-01] Phase3 enter
+[P3-RETURN] target selected zone=RIGHT cur_cm=(214,215) anchor_g0=(6,14) anchor_g1=(7,15) offset_g0=(0.50,0.50) dock_g0=(6.50,[P3-RETURN] exec direct visual mode anchor_g0=(6,14) anchor_g1=(7,15)
+[VIS_GUIDE] new action → target grid (7.50,15.50)
+[VIS_GUIDE] seg1: abs=(10.75,10.88) diff=(3.25,4.62)
+[VIS_GUIDE] seg1: abs_pos=(217.60,215.00)cm scale=1.05 target=(314.62,146.75)cm delta=(97.02,-68.25)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(314,146) pose_cm=(217,215,0) err_cm=(97,-68) joy_x100=(13,-19,0) lim_x100=24
+[AUTO CMD] vis_guide_seg tgt_cm=(314,146) pose_cm=(222,210,0) err_cm=(91,-64) joy_x100=(55,-83,0) lim_x100=100
+[AUTO CMD] vis_guide_seg tgt_cm=(314,146) pose_cm=(240,198,0) err_cm=(74,-52) joy_x100=(57,-81,0) lim_x100=100
+[AUTO CMD] vis_guide_seg tgt_cm=(314,146) pose_cm=(258,185,0) err_cm=(55,-39) joy_x100=(58,-81,0) lim_x100=100
+[AUTO CMD] vis_guide_seg tgt_cm=(314,146) pose_cm=(274,174,0) err_cm=(39,-27) joy_x100=(53,-76,0) lim_x100=93
+[AUTO CMD] vis_guide_seg tgt_cm=(314,146) pose_cm=(290,163,0) err_cm=(23,-16) joy_x100=(42,-58,0) lim_x100=72
+[AUTO CMD] vis_guide_seg tgt_cm=(314,146) pose_cm=(301,155,0) err_cm=(12,-8) joy_x100=(29,-43,0) lim_x100=53
+[AUTO CMD] vis_guide_seg tgt_cm=(314,146) pose_cm=(309,150,0) err_cm=(4,-3) joy_x100=(19,-25,0) lim_x100=32
+[AUTO CMD] vis_guide_seg tgt_cm=(314,146) pose_cm=(313,147,0) err_cm=(0,0) joy_x100=(7,-7,0) lim_x100=13
+[VIS_GUIDE] seg1: seg_result=REACHED
+[VIS_GUIDE] seg1 post-check accept first seq=5650 after ref=5648 target=(8,16) abs=(768,1484)
+[VIS_GUIDE] seg1 post-check sample1 seq=5650 diff=(0.18,0.66) hits=0/1
+[VIS_GUIDE] seg1 post-check sample2 seq=5652 diff=(0.18,0.66) hits=0/1
+[VIS_GUIDE] seg1 post-check sample3 seq=5654 diff=(0.09,0.58) hits=0/1
+[VIS_GUIDE] seg1 post-check sample4 seq=5658 diff=(0.09,0.58) hits=0/1
+[VIS_GUIDE] seg1 post-check sample5 seq=5664 diff=(0.00,0.49) hits=0/1
+[VIS_GUIDE] seg1 post-check sample6 seq=5666 diff=(0.00,0.49) hits=0/1
+[VIS_GUIDE] seg1 post-check sample7 seq=5668 diff=(0.00,0.49) hits=0/1
+[VIS_GUIDE] seg1 post-check sample8 seq=5674 diff=(0.00,0.49) hits=0/1
+[VIS_GUIDE] seg1 post-check sample9 seq=5678 diff=(0.00,0.49) hits=0/1
+[VIS_GUIDE] seg1 post-check sample10 seq=5680 diff=(0.10,0.49) hits=0/1
+[VIS_GUIDE] seg1 stable review result=NOT_REACHED target=(8,16) abs=(7.40,15.01) diff=(0.10,0.49) hits=0/10 seq=5648->5680
+[VIS_GUIDE] seg1 debug tail seq=5686 parse_ok=1 fail=3 raw=ABS:7.40,15.01;CAR:6,14;DT:7;CONF:1.00;CRC:BC
+[VIS_GUIDE] seg1 done, can continue seg2 after stable review (remain=0.10,0.49 threshold<=1.20)
+[VIS_GUIDE] auto continue seg1 -> seg2 target=(8,16) float=(%f,%f)
+[VIS_GUIDE] seg2: abs=(7.41,15.10) diff=(0.09,0.40)
+[VIS_GUIDE] seg2: abs_pos=(302.00,148.20)cm scale=0.75 target=(308.00,149.55)cm delta=(6.00,1.35)cm
+[AUTO CMD] vis_guide_seg tgt_cm=(308,149) pose_cm=(302,148,0) err_cm=(6,1) joy_x100=(-7,-32,0) lim_x100=33
+[AUTO CMD] vis_guide_seg tgt_cm=(308,149) pose_cm=(306,149,1) err_cm=(1,0) joy_x100=(1,-14,0) lim_x100=18
+[VIS_GUIDE] seg2: seg_result=REACHED
+[VIS_GUIDE] seg2 post-check accept first seq=5722 after ref=5718 target=(8,16) abs=(741,1510)
+[VIS_GUIDE] seg2 post-check sample1 seq=5722 diff=(0.09,0.40) hits=0/1
+[VIS_GUIDE] seg2 post-check sample2 seq=5724 diff=(0.09,0.40) hits=0/1
+[VIS_GUIDE] seg2 post-check sample3 seq=5726 diff=(0.09,0.40) hits=0/1
+[VIS_GUIDE] seg2 post-check sample4 seq=5732 diff=(0.09,0.40) hits=0/1
+[VIS_GUIDE] seg2 post-check sample5 seq=5736 diff=(0.00,0.40) hits=0/1
+[VIS_GUIDE] seg2 post-check sample6 seq=5740 diff=(0.00,0.40) hits=0/1
+[VIS_GUIDE] seg2 post-check sample7 seq=5744 diff=(0.00,0.31) hits=0/1
+[VIS_GUIDE] seg2 post-check sample8 seq=5746 diff=(0.00,0.23) hits=1/1
+[VIS_GUIDE] seg2 stable review result=REACHED target=(8,16) abs=(7.50,15.27) diff=(0.00,0.23) hits=1/8 seq=5718->5746
+[VIS_GUIDE] ARRIVED after seg2 at grid (8,16) via stable post-check
+[P3-RETURN] direct visual result=REACHED
+[P3-RETURN] dock target reached via direct visual zone=RIGHT
+[P3-HANDOFF] dock visual target reached, still require NOMAP recheck
+[P3-HANDOFF] one-shot return (recheck compensation disabled), enter handoff stage
+[SD-ERR] code=7 reason=auto run limit reached
