@@ -1,0 +1,151 @@
+#ifndef _SPEED_CONTROL_H_
+#define _SPEED_CONTROL_H_
+#include "common.h"
+#include <PID.h>
+
+#define ENCODER_1 (QTIMER2_ENCODER1)//右前轮
+#define ENCODER_1_LSB (QTIMER2_ENCODER1_CH1_C3)
+#define ENCODER_1_DIR (QTIMER2_ENCODER1_CH2_C4)
+#define ENCODER_2 (QTIMER2_ENCODER2)//左前轮
+#define ENCODER_2_LSB (QTIMER2_ENCODER2_CH1_C5)
+#define ENCODER_2_DIR (QTIMER2_ENCODER2_CH2_C25)
+#define ENCODER_3 (QTIMER1_ENCODER1)//右后轮
+#define ENCODER_3_LSB (QTIMER1_ENCODER1_CH1_C0)
+#define ENCODER_3_DIR (QTIMER1_ENCODER1_CH2_C1)
+#define ENCODER_4 (QTIMER1_ENCODER2)//左后轮
+#define ENCODER_4_LSB (QTIMER1_ENCODER2_CH1_C2)
+#define ENCODER_4_DIR (QTIMER1_ENCODER2_CH2_C24)
+//正交用法  右从动轮 朝前 (B18/B19)
+#define ENCODER_5 (QTIMER3_ENCODER2)
+#define ENCODER_5_LSB (QTIMER3_ENCODER2_CH1_B18)
+#define ENCODER_5_DIR (QTIMER3_ENCODER2_CH2_B19)
+//正交用法  左从动轮 朝侧 (C9/C10)
+#define ENCODER_6 (QTIMER4_ENCODER1)
+#define ENCODER_6_LSB (QTIMER4_ENCODER1_CH1_C9)
+#define ENCODER_6_DIR (QTIMER4_ENCODER1_CH2_C10)
+#define PID_TUNING_SELECTED_MODE            PID_TUNING_MODE_NONE
+#define PID_TUNING_SELECTED_WHEEL           PID_TUNING_WHEEL_RB
+#define PID_TUNING_SPEED_STEP_PULSE         (120.0f)
+#define PID_TUNING_ANGLE_STEP_DEG           (10.0f)
+#define PID_TUNING_POSITION_STEP_COUNT      (800.0f)
+#define PID_TUNING_POSITION_KP              (0.35f)
+#define PID_TUNING_POSITION_KI              (0.000f)
+#define PID_TUNING_POSITION_KD              (0.020f)
+#define PID_TUNING_POSITION_MAX_INTEGRAL    (4000.0f)
+#define PID_TUNING_POSITION_MAX_SPEED_PULSE (600.0f)
+
+#if (PID_TUNING_SELECTED_MODE < PID_TUNING_MODE_NONE) || \
+    (PID_TUNING_SELECTED_MODE > PID_TUNING_MODE_WHEEL_POSITION)
+#error "PID_TUNING_SELECTED_MODE is invalid."
+#endif
+
+#if (PID_TUNING_SELECTED_WHEEL < PID_TUNING_WHEEL_LF) || \
+    (PID_TUNING_SELECTED_WHEEL > PID_TUNING_WHEEL_RB)
+#error "PID_TUNING_SELECTED_WHEEL is invalid."
+#endif
+
+#define PID_TUNING_EXCLUSIVE_ENABLED (PID_TUNING_SELECTED_MODE != PID_TUNING_MODE_NONE)
+
+
+extern float imu_gain;
+extern int encoder_Left_F_speed ;
+extern int encoder_Right_F_speed ;
+extern int encoder_Left_B_speed  ;
+extern int encoder_Right_B_speed ;
+extern int encoder_Follower1_speed;  // 右从动轮 朝前
+extern int encoder_Follower2_speed;  // 左从动轮 朝侧
+
+extern int32 encoder_data1_position ,encoder_data2_position ,encoder_data3_position ,encoder_data4_position;
+extern int32 encoder_data5_position, encoder_data6_position;  // 右(朝前)、左(朝侧)从动轮
+
+// Updated PID Externs
+extern PID_Incremental_t VLeft_F, VRight_F, VLeft_B, VRight_B;
+
+typedef enum {
+    PID_TUNING_MODE_NONE = 0,
+    PID_TUNING_MODE_WHEEL_SPEED = 1,
+    PID_TUNING_MODE_CHASSIS_ANGLE = 2,
+    PID_TUNING_MODE_WHEEL_POSITION = 3,
+} PidTuningMode;
+
+typedef enum {
+    PID_TUNING_WHEEL_LF = 0,
+    PID_TUNING_WHEEL_RF = 1,
+    PID_TUNING_WHEEL_LB = 2,
+    PID_TUNING_WHEEL_RB = 3,
+} PidTuningWheel;
+
+typedef struct {
+    float kp;
+    float ki;
+    float kd;
+    float max_out;
+} SpeedPidParams;
+
+
+typedef struct {
+    uint8_t enabled;
+    uint8_t mode;
+    uint8_t wheel;
+    int8_t last_step_direction;
+    float step_amplitude;
+    float target;
+    float feedback;
+    float error;
+    float controller_output;
+    float kp;
+    float ki;
+    float kd;
+    float max_out;
+    uint32_t waveform_reset_token;
+} PidTuningSnapshot;
+
+extern int8 go_flag;
+void Pid_Init(void);
+void encoder_init(void);
+extern int change_set_speed2;
+
+extern int set_speed;
+extern int change_set_speed;
+void speed_set(void) ;
+
+extern float step_size;
+extern int32_t last_encoder_position;
+
+void Pid_param_set(void) ;
+
+void PID_thread_entry_1(void *arg);
+
+extern float speed_P,speed_I,speed_D;
+extern float speed_max_out;
+extern SpeedPidParams g_speed_pid_params[4];
+
+/* 速度环增强：前馈增益 + 交叉耦合增益 (2026-06-02)
+ * 调参起步：g_speed_ff_gain=10.0f, g_speed_cc_gain=0.15f
+ * 详见 speed_control.c 顶部注释 */
+extern float g_speed_ff_gain;
+extern float g_speed_cc_gain;
+
+extern  int angle_finish_flag ;
+void pid_timer_thread_example(void);
+
+int pid_tuning_mode_is_enabled(void);
+void pid_tuning_control_pre_update(void);
+void pid_tuning_control_post_update(void);
+void pid_tuning_apply_step(int direction);
+void pid_tuning_get_snapshot(PidTuningSnapshot *snapshot);
+const char *pid_tuning_mode_name(void);
+const char *pid_tuning_wheel_name(void);
+const char *pid_tuning_last_step_name(void);
+const SpeedPidParams *speed_pid_get_params(PidTuningWheel wheel);
+
+/* ------------------------------------------------------------------
+ * 速度环 WiFi 屏幕调试显示
+ *   - 在 IPS_LINE0 ~ IPS_LINE14 行打印四轮速度环的目标/编码器/误差/
+ *     PID 参数/运算输出/最终 PWM 等调试量；
+ *   - 不在任何主循环自动调用，按需在按键2 响应处独立触发；
+ *   - 每次调用以相同坐标覆盖写入，无需额外清屏。
+ * ------------------------------------------------------------------ */
+void wifi_display_speed_loop_debug(void);
+
+#endif

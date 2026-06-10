@@ -1,0 +1,105 @@
+#ifndef _MY_ALL_HEADFILE_H
+#define _MY_ALL_HEADFILE_H
+#include "common.h"
+#include "zf_gpio.h"
+
+#include "function.h"
+#include "math.h"
+#include "motion_model.h"
+#include "rtthread.h"
+#include "speed_control.h"
+#include "zf_device_ips200.h"
+#include "display_demo.h"
+#include "button.h"
+#include "seekfree_assistant.h"
+#include "zf_device_imu963ra.h"
+#include "serial_uart.h"
+#include "headfile.h"
+#include "motor_control.h"
+#include "buzzer.h"
+#include "serial_uart.h"
+#include "zf_uart.h"
+#include "motor_control.h"
+#include "PID.h"
+#include "WIFI_SPI.h"
+#include "seekfree_assistant_interface.h"
+#include "zf_device_wifi_spi.h"
+#include <zf_pit.h>
+#include <zf_qtimer.h>
+#include <rthw.h>
+#include <zf_pit.h>
+
+#include "motion_model.h"
+#include "function.h"
+// #include "math.h"
+#include "speed_control.h"
+#include "zf_device_imu963ra.h"
+//==============================================================四位拨码开关
+#define SWITCH1             (B31)
+#define SWITCH2             (B30)
+#define SWITCH3             (C27) 
+#define SWITCH4             (C26) 
+#include <rthw.h>
+#include <rtthread.h>
+#include "fsl_common.h"
+#include "fsl_debug_console.h"
+#include "pin_mux.h"
+#include "zf_uart.h"
+#include "board.h"
+
+
+#include "zf_spi.h"
+#include <zf_pit.h>
+
+#include "zf_driver_soft_iic.h"
+
+#include "common.h"
+#include "zf_gpio.h"
+
+#include <stdio.h>
+#define RTK if(gpio_get(SWITCH1)&&gpio_get(SWITCH2))
+#define RTKN if(!(gpio_get(SWITCH1)&&gpio_get(SWITCH2)))
+#include <string.h>
+#include <stdlib.h>
+#include <stdbool.h>
+
+#include "display_demo.h"
+
+#include "button.h"
+#include "buzzer.h"
+#include "rtthread.h"
+#include "speed_control.h"
+
+#include "parameter_wifi_adjustment.h"
+
+#include "menu.h"
+#include "fsl_cache.h"
+#include "zf_rom_api.h"
+#include "zf_flash.h"
+#include "zf_common_interrupt.h"
+#include "stdint.h"
+#include "rtthread.h"
+#include "zf_device_config.h"
+#include "zf_device_ips200.h"
+#include "zf_driver_soft_iic.h"
+#include "zf_gpio.h"
+#include "isr.h"
+#include "headfile.h"
+#include "speed_control.h"
+#include "motion_model.h"
+#include "direction.h"
+
+#include "zf_driver_soft_spi.h"
+#include "zf_device_ips200pro.h"
+#include "paw3395.h"
+
+#include "matrix_math.h"
+#include "simple_kf.h"
+
+#include "i_loop_ctrl.h"
+
+
+extern bool wifi_enabled;
+extern bool display_enabled;
+
+#endif

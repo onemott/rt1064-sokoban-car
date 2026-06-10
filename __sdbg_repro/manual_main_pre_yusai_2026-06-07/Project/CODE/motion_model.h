@@ -1,0 +1,774 @@
+#ifndef _MOTION_MODEL_H_
+#define _MOTION_MODEL_H_
+#include "common.h"
+#include "PID.h"
+#include "matrix_math.h"
+#include "simple_kf.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+	
+
+// ============================================================================
+// USER-TUNABLE PARAMETER ZONE (concentrated at top, recompile after edit)
+// ============================================================================
+//   6 sections (Sec 5 details in note below):
+//     Sec 1  Mode switches (POSE_OBSERVER / PP / MOVE_EXIT / VIS_GUIDE_DEBUG)
+//     Sec 2  Geometry & hardware
+//     Sec 3  Motion (timing / accel)
+//     Sec 4  Position loop
+//     Sec 6  Vision
+//     Sec 7  Motion bucket
+//
+// Note 1: Sec 5 (MOVE_*_TIMEOUT_MS) stays in the mid-file #if MOVE_EXIT_MODE
+//         block (depends on Sec 1 MOVE_EXIT_MODE macro + #if nesting).
+//
+// Note 2: PP_ENABLED / VIS_GUIDE_DEBUG_PURE_MODE / MOVE_EXIT_MODE macros
+//         are individually lifted to Sec 1. Their #if conditional blocks
+//         stay in place (C preprocessor sees them globally, order-independent).
+//
+// Note 3: #if FOLLOWER_DISABLED block (POSITION_SOURCE_KF_ENABLED /
+//         FOLLOWER_TRUST_PCT_*) stays in place (FOLLOWER_DISABLED macro
+//         is already at the top of this file).
+
+// ----------------------------------------------------------------------------
+// SECTION 1: Mode Switches (POSE_OBSERVER / PP / MOVE_EXIT / VIS_GUIDE_DEBUG)
+// ----------------------------------------------------------------------------
+#define POSE_OBSERVER_ENABLED (1)
+#define VISUAL_TRACK_CORRECTION_ENABLED (0)
+#define PP_ENABLED (0)
+#define MOVE_EXIT_MODE                            MOVE_EXIT_MODE_EXPERIMENTAL_NO_VISUAL_FAIL
+#define VIS_GUIDE_DEBUG_PURE_MODE               (0)
+// [strict-inner-pd 2026-06-03] 严格独立内层 PD 总开关 (预编译, 替代旧 AXIS_LOCK_INNER_PD_ENABLED)
+//   1=开启: 丢弃 v_profile (合成方向), 主轴 X/副轴 Y 各跑一套独立 PD, 各有限幅, 副轴不参与 v_mag 合成限幅
+//        主轴 err_x = target_x - current_x, v_x = Kp_x * err + Kd_x * d_err
+//        副轴 err_y = target_y - current_y, v_y = Kp_y * err + Kd_y * d_err (Y setpoint 固定 = target, current 偏离后被 PD 拉回)
+//   0=关闭: 旧逻辑 (v_profile + v_trim 合成, 双轴 v_mag 限幅, 双轴进死区, 行为与改动前完全一致)
+//   关闭 = 与改动前完全等价, 仅靠 #if 控制代码路径, 不动 POS_KP/POS_KD/DEADBAND/POS_KP_TAPER 等参数
+#define STRICT_INNER_PD_ENABLED (0)
+
+// [strict-inner-pd 2026-06-03] 严格独立 PD 副轴参数 (用户自行调, 默认给保守值, 不动 POS_KP/POS_KD)
+//   Y_KP/Y_KD: 默认跟主轴共享 POS_KP/POS_KD, 用户可改成独立值 (例如想让副轴更激进拉回)
+//   Y_VEL_CLAMP: 副轴 v_y 独立限幅, 防止 Y 跳变 (KF reseed / observer 量测更新 / 编码器尖刺) 时 v_y 爆炸
+//                推荐范围 0.2-0.4 m/s, 默认 0.3 m/s
+//   Y_DEADBAND_CM: 副轴死区, 0=严格锁 (任何漂移都响应), 0.7=容忍噪声 (跟主轴死区一致)
+//                  [2026-06-03 审查修复 A1] 默认 0.7cm (POS_DEADBAND_CM_NORMAL) 修车到位抖
+//                  (0.0f 时 y_in_db 永远 false, both_in_db 不触发, 副轴 err=0 但 d_err_y 仍可能输出 v_y 抖动)
+#define INNER_PD_Y_KP            (POS_KP)
+#define INNER_PD_Y_KD            (POS_KD)
+#define INNER_PD_Y_VEL_CLAMP     (0.3f)
+#define INNER_PD_Y_DEADBAND_CM   (POS_DEADBAND_CM_NORMAL)
+// [strict-inner-pd 2026-06-03] 严格独立 PD 主轴参数
+//   X_KP/X_KD: 默认跟 POS_KP/POS_KD 共享 (主环沿用现状符号约定, Kp<0)
+//   X_VEL_CLAMP: 主轴 v_x 独立限幅, 默认 0.5 m/s (跟 profile_speed_limit 同量级, 保持原"满速"能力)
+#define INNER_PD_X_KP            (POS_KP)
+#define INNER_PD_X_KD            (POS_KD)
+#define INNER_PD_X_VEL_CLAMP     (0.5f)
+
+
+// ----------------------------------------------------------------------------
+// SECTION 2: Geometry & Hardware
+// ----------------------------------------------------------------------------
+#define WHEEL_RADIUS        (0.0315f) // 麦轮半径 63mm Ø (m)
+#define Lx                  (0.0900f)  // 车体几何参数(m)：纵向半轴
+#define Ly                  (0.1000f)  // 车体几何参数(m)：横向半轴
+#define GRID_X_UNIT         (20.0f)    // 地图 X 方向单格尺寸(cm)
+#define GRID_Y_UNIT         (20.0f)    // 地图 Y 方向单格尺寸(cm)
+#define FORWARD_CORRECTION  (1.0f) // 纵向校准系数（物理参数修正后重置）
+#define LATERAL_CORRECTION  (1.0f) // 横向校准系数（物理参数修正后重置）
+#define ENCODER_LINES       (1024.0f)
+#define MOTOR_GEAR_TEETH    (14.0f)
+#define DRIVEN_GEAR_TEETH   (70.0f)
+#define ENCODER_GEAR_TEETH  (30.0f) // M Model Encoder Gear
+#define GEAR_RATIO          (DRIVEN_GEAR_TEETH / MOTOR_GEAR_TEETH) // 5.0
+#define FOLLOWER_WHEEL_DIAMETER_CM  (5.8f)
+#define FOLLOWER_PULSE_TO_CM        ((My_PI * FOLLOWER_WHEEL_DIAMETER_CM) / ENCODER_LINES)
+#define MAX_WHEEL_RPM       (8000.0f)
+
+
+// ----------------------------------------------------------------------------
+// SECTION 3: Motion (Timing / Accel)
+// ----------------------------------------------------------------------------
+#define CONTROL_LOOP_DT        (0.005f) // 5ms 轮速内环节拍(s)
+#define ANGLE_LOOP_DT          (0.020f) // 20ms 姿态环与里程积分节拍(s)
+#define MOVE_OUTER_LOOP_DT_MS  (20u)    // move_to_position_internal() 线程节拍(ms)
+#define MOVE_OUTER_LOOP_DT_S   (0.020f) // move_to_position_internal() 线程节拍(s)
+#define MAX_ACC_LINEAR      (15.0f)  // 底层线速度命令斜坡上限(m/s^2)，作用于所有来源的 vx/vy 命令
+#define MAX_ACC_ANGULAR     (8.0f)  // 底层角速度命令斜坡上限(rad/s^2)，作用于所有来源的 omega 命令
+#define PID_dT              (0.005f) // 5ms speed loop
+
+
+// ----------------------------------------------------------------------------
+// SECTION 4: Position Loop
+// ----------------------------------------------------------------------------
+#define INHERITED_ANGLE_PROTECTION_SEGMENTS  (2)     // 二次发车后强制 INHERITED_ANGLE 的段数, 0=关闭
+#define POS_KP      (-0.155f)   // 将位置误差(cm)映射为平移速度修正的比例增益
+#define POS_KD      (-0.01f)  // 将误差变化率映射为平移速度修正的微分增益
+#define POS_TOLERANCE (0.707f)  // 到位容差(cm)：约合半格对角线
+#define POS_DEADBAND_CM_NORMAL  (0.707f)
+#define POS_DEADBAND_CM_LONG    (0.707f)   // 长推箱: a_acc=6 起步软, 跟 NORMAL 共享 deadband
+#define POS_DEADBAND_CM_SHORT   (0.707f)
+#define POS_KP_TAPER_DIST_1     (6.0F)//(6.0f)
+#define POS_KP_TAPER_DIST_2     (3.0F)//(3.0f)
+#define POS_KP_TAPER_DIST_3     (1.5F)//(1.5f)
+#define POS_KP_TAPER_SCALE_1    (1.0F)//(0.5f)
+#define POS_KP_TAPER_SCALE_2    (1.0F)//(0.3f)
+#define POS_KP_TAPER_SCALE_3    (1.0F)//(0.2f)
+#define POS_KD_SHORT            (-0.01f)//-0.05
+#define CALIB_POS_KP (0.01f)
+
+
+// ----------------------------------------------------------------------------
+// SECTION 6: Vision
+// ----------------------------------------------------------------------------
+#define VISUAL_DELAY_MS  (50)
+// 视觉端发来的 DT 仅表示这帧测量在发送时的原始帧龄，MCU 侧再叠加固定残余链路延迟。
+#define VISUAL_DELAY_BIAS_MS_DEFAULT  (20)
+#define VISUAL_DELAY_MIN_MS           (20)
+#define VISUAL_DELAY_MAX_MS           (100)
+#define VISUAL_VEC_FILTER_ENABLED      (1)   // 视觉向量滤波开关：1=启用，0=禁用
+#define VISUAL_CHECK_PROTOCOL_ENABLED  (0)   // 视觉协议检查开关：1=启用，0=禁用
+#define VISUAL_VEC_FILTER_ALPHA        (0.40f) // EMA滤波系数，越小越平滑但延迟越大
+#define VISUAL_VEC_RAW_DT_MAX_MS       (500)   // 允许的最大原始帧龄，超时报错
+#define VISUAL_VEC_JUMP_REJECT_GRID    (1.50f) // 跳变门限：超过1.5格即拒绝该帧
+#define VISUAL_TRACK_MEAS_CONFIDENCE   (0.70f) // 目标相关视觉观测默认置信度
+#define VISUAL_GLOBAL_MEAS_CONFIDENCE  (0.95f) // 全局网格视觉观测默认置信度
+#define VISUAL_GLOBAL_LIVE_MIN_CONFIDENCE (0.30f) // 串口 ABS 实时接入的最低置信度
+#define VISUAL_GLOBAL_LIVE_MAX_AGE_MS  (500u)  // 串口 ABS 包在 MCU 侧允许的最大滞留时间
+#define VISUAL_TRACK_MAX_CORRECTION_CM (30.0f) // 目标相关观测单次最大修正
+#define VISUAL_GLOBAL_MAX_CORRECTION_CM (50.0f) // 全局观测单次最大修正
+#define VISUAL_MEAS_MIN_CONFIDENCE     (0.05f)
+#define VISUAL_MEAS_MAX_CONFIDENCE     (1.00f)
+#define VISUAL_GRID_ARRIVAL_THRESHOLD   (0.30f)  // 到位阈值(格)：abs 与目标网格差 < 此值视为到达
+#define VISUAL_GUIDE_MAX_ITERATIONS     (5)      // 最大视觉引导段数
+#define VISUAL_GUIDE_SEGMENT_TIMEOUT_MS (10000u)  // 单段内层闭环超时(ms)
+#define VISUAL_GUIDE_TOTAL_TIMEOUT_MS   (15000u) // 外层总超时(ms)
+#define ABS_FRESHNESS_MAX_MS            (3000u)   // abs 快照最大允许年龄(ms)
+#define VIS_GUIDE_SEGMENTS_PER_ACTION   (2)      // 单次高层动作内，视觉引导最多允许执行的段数
+#define VIS_GUIDE_CONTINUE_MAX_ERROR_GRID (1.2f) // 允许续跑下一段的最大剩余网格误差(每轴)
+
+#define VIS_GUIDE_SEGMENT_SCALE_1       (1.05f)  // 第1段：近满比例吃掉当前网格误差
+#define VIS_GUIDE_SEGMENT_SCALE_2       (0.70f)  // 第2段：默认吃掉一半剩余网格误差
+#define VIS_GUIDE_SEGMENT_SCALE_3       (0.5f)  // 第3段及兜底默认沿用最后一个显式配置
+#define VIS_GUIDE_SEGMENT_ARRIVAL_1    (0.30f) // 第1段到位+轴锁释放阈值(格)
+#define VIS_GUIDE_SEGMENT_ARRIVAL_2    (0.30f) // 第2段到位+轴锁释放阈值(格)
+#define VIS_GUIDE_SEGMENT_ARRIVAL_3    (0.20f) // 第3段及兜底到位+轴锁释放阈值(格)
+#define VIS_GUIDE_POSTCHECK_WAIT_NEW_FRAME_MS (2000u)//(5000u) // 段结束后等待新 ABS 帧的最长时长
+#define VIS_GUIDE_POSTCHECK_STABLE_WINDOW_MS  (400u) // 停稳复检窗口时长
+#define VIS_GUIDE_POSTCHECK_REQUIRED_HITS     (1u)   // 判定“到位”所需的连续命中帧数
+#define VIS_GUIDE_POSTCHECK_MAX_SAMPLES       (5u)//(10u)   // 稳定窗口内最多采样的新帧数
+#define VIS_GUIDE_POSTCHECK_JUMP_MAX_GRID     (3.50f) // 仅用于拦截明显离群样本的单轴大跳变
+#define VIS_GUIDE_POSTCHECK_CLUSTER_MAX_GRID  (1.5f) // 连续接受样本之间单轴允许的最大离散
+#define VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID (4.80f) // [P0-fix-5 2026-06-02 第三次放宽] 1.80 -> 2.40 -> 3.20 -> 4.80
+
+
+// ----------------------------------------------------------------------------
+// SECTION 7: Motion Bucket
+// ----------------------------------------------------------------------------
+#define MOTION_BUCKET_NORMAL  (0)
+#define MOTION_BUCKET_LONG    (1)
+#define MOTION_BUCKET_SHORT   (2)
+
+// 2026-06-02 省赛: 拆从动轮, 用纯 4 主动轮里程计比赛
+// FOLLOWER_DISABLED = 1 → 屏蔽从动轮相关代码路径, KF 位置源强制 0, 信任度调度强制 0
+// FOLLOWER_DISABLED = 0 → 恢复从动轮 + KF 融合 (省赛后改回 0 即可)
+// 改完重新编译即生效, 不需要动其他宏
+#define FOLLOWER_DISABLED (1)
+
+// [follower-as-odom 2026-06-03] 省赛 4 天倒计时实验路径 (跟 FOLLOWER_DISABLED 解耦)
+//   1 = 从动轮 5/6 编码器积分直接作为 current_position 唯一来源
+//       - 替代 observer_pose (4 主动轮解算) 反向写 current_position
+//       - KF 不参与此路径 (KF.predict 仍跑, 状态不影响 current_position)
+//       - 必须配合 FOLLOWER_DISABLED = 0 (否则 speed_control.c 把 encoder_data5/6 强制清零)
+//       - 旋转期间 (position_integration_enabled = 0) 自动跳过
+//   0 = 现状, current_position 来源 = observer_pose (4 主动轮解算) [默认]
+//   终极回退 (任选, 改宏重编烧录即可):
+//     A. 只回退新路径: 本宏改回 0
+//     B. 回到省赛拆从动轮: FOLLOWER_DISABLED=1 + 本宏=0
+//     C. 回到原版 (省赛前): 本宏=0 + FOLLOWER_DISABLED=0 + KF 信任度宏恢复原值
+//   ⚠️ 配对警告: 本宏=1 时 FOLLOWER_DISABLED 必须=0, 否则两路 #if 互锁导致
+//     current_position 永远不更新 (车停在原位不动). 现场改完务必重编后看
+//     sdbg_pos_status 验证 X/Y 跟着主动轮动起来.
+#define FOLLOWER_AS_ODOM_CURRENT (0)
+
+// ============================================================
+// 旋转陀螺仪漂移补偿 (2026-06-03) — C 兼容镜像
+// ------------------------------------------------------------
+// 完整说明见 semantic_solver_port.h 顶部。这里放一份 #ifndef 副本
+// (默认值 0) 是为了: motion_model.h 是 My_all_headfile.h 链中的
+// 纯 C 兼容头, .c 文件 (e.g. main.c) 都能 include 到 —
+// semantic_solver_port.h 含 C++ class 定义, 不能被 .c 文件直接 include。
+//
+// 用户改宏: 改下面 4 行才是权威位置。
+//   semantic_solver_port.h 那份是给 C++ 文件看的, .c 文件 (main.c) 走
+//   My_all 链只能拿到这里这 4 行。改上面那 4 个值, 编译即生效。
+// ============================================================
+#ifndef ENABLE_TURN_DRIFT_CORRECTION
+#define ENABLE_TURN_DRIFT_CORRECTION   0     // 0=关闭(默认), 1=启用
+#endif
+#ifndef TURN_DRIFT_K
+#define TURN_DRIFT_K                   (0.005f)
+#endif
+#ifndef TURN_DRIFT_RETURN_THRESHOLD_DEG
+#define TURN_DRIFT_RETURN_THRESHOLD_DEG (2.0f)
+#endif
+#ifndef TURN_DRIFT_RETURN_TIMEOUT_MS
+#define TURN_DRIFT_RETURN_TIMEOUT_MS    (4000u)
+#endif
+
+#if FOLLOWER_DISABLED
+// 拆从动轮模式: 位姿用 current_position (纯主动轮), KF 信任度强制 0
+#define POSITION_SOURCE_KF_ENABLED (0)
+#define FOLLOWER_TRUST_OVERRIDE    (0)
+#define FOLLOWER_TRUST_PCT         (0)
+#define FOLLOWER_TRUST_PCT_NORMAL  (0)
+#define FOLLOWER_TRUST_PCT_LONG    (0)
+#define FOLLOWER_TRUST_PCT_SHORT   (0)
+#define FOLLOWER_TRUST_PCT_INHERITED_ANGLE (0)
+#else
+// 正常模式 (省赛后恢复): 用 KF 融合位姿, 信任度调度开启
+#define POSITION_SOURCE_KF_ENABLED (1)
+#define FOLLOWER_TRUST_OVERRIDE    (1)
+#define FOLLOWER_TRUST_PCT         (100)
+#define FOLLOWER_TRUST_PCT_NORMAL  (200)
+#define FOLLOWER_TRUST_PCT_LONG    (300)
+#define FOLLOWER_TRUST_PCT_SHORT   (80)
+#define FOLLOWER_TRUST_PCT_INHERITED_ANGLE (150)
+#endif
+
+// ============================================================
+// 从动轮信任度档位（调度层, 编译期可调, 运行期可改）
+// ============================================================
+// 背景：
+//   当前的 simple_kf 是 2 状态（x, y）线性 KF：
+//     - 预测步：4 个主动轮 → 麦轮逆运动学 → v_fwd/v_left → 推算位姿
+//               系统承认"推算有偏"，每步把不确定性 P 涨 Q·dt
+//     - 更新步：从动轮（5 号朝前、6 号朝侧）脉冲 → 实测位移 → 修正位姿
+//               系统承认"实测有噪声"，用 R 表达对从动轮的"信任度"
+//   KF 稳态增益 K = P / (P + R) 对 R 单调反比：
+//     R ↑ → K ↓ → KF 越信主动轮推算（少采纳从动轮实测）
+//     R ↓ → K ↑ → KF 越信从动轮实测
+//   所以"调 R"等价于"调从动轮信任度"。
+//
+// 4 档分别对应调度层的 4 种段间场景：
+//   NORMAL         默认段间（折中）
+//   LONG           长距离 / 长推箱（信任从动轮 — 起步摩擦稳定, 数据干净）
+//   SHORT          短贴箱侧移（降信 — 起步/摩擦不均, 从动轮抖动大）
+//   INHERITED_ANGLE 二次发车后首 N 段（降信 — current_angle 继承偏差）
+//
+// 用法：
+//   1. 改 FOLLOWER_TRUST_PCT_* 宏 → 重新编译即生效（全局调音）。
+//   2. 调 motion_set_follower_trust_pct(pct) → 运行期改（不重置 KF）。
+//   3. 串口 trust_set <pct> → 实时改, 调试用。
+//
+// 参考表（dt=0.02s 推算, 仅 X 轴, r_baseline=0.25）：
+//   pct=0    → R=∞    → K_x≈0    → 纯主动轮里程计
+//   pct=50   → R=0.50 → K_x≈0.80 → 主轮:从动 ≈ 20:80
+//   pct=100  → R=0.25 → K_x≈0.88 → 现状
+//   pct=150  → R=0.17 → K_x≈0.91
+//   pct=200  → R=0.125→ K_x≈0.93
+//   pct=300  → R=0.083→ K_x≈0.95 → 接近纯从动轮
+//
+// 影响范围：
+//   - 仅缩放 R_follower_diag，Q_diag 保持原值
+//   - KF init/reset 时用 FOLLOWER_TRUST_PCT 初值；运行期 motion_set_*
+//     会原地重写 R_follower_diag, 不动 KF 状态 (P/x/y 不重置)
+//   - 不影响视觉引导 / 位姿观测器 / 主动轮 PID 任何其他路径
+//
+// 2026-06-02 省赛: 当 FOLLOWER_DISABLED=1 时, 上面 5 个 PCT 宏被强制为 0
+// (见顶部 #if FOLLOWER_DISABLED 块), 信任度调度自动失效.
+// ============================================================
+
+// --- Grid Motion ---
+
+
+// [P0-fix-1 2026-06-02 第五版] 死区直接 = POS_TOLERANCE (0.707cm)
+//   用户提议: 死区跟 tolerance 一致, 单一阈值, 逻辑统一.
+//   死区范围 0.707cm 比之前 0.4/0.6cm 更宽, 控制律归零区更大, 震荡概率更低.
+//   短段精度 = tolerance = 0.707cm, 直接是设计目标, 没有"deadband 0.4 vs tolerance 0.707"的余量.
+//   三种桶 NORMAL/LONG/SHORT 各一个宏, 显式区分(虽然当前值都 = tolerance).
+
+// [P0-fix-2 2026-06-02 替代方案] 分段 KP/KD 增益
+//   背景: KF 滞后 0.3-0.5cm + KP=0.22 组合导致接近 0.7cm tolerance 时容易擦边死锁.
+//         单纯放宽死区会牺牲精度(短段 ±1.5cm), 不如让接近时降速.
+//   方案: 距离目标越近, KP/KD 越小. 软切换是控制论的正解, 比硬切 0 更优雅.
+//   阈值: 6cm 内 0.5x, 3cm 内 0.15x, 1.5cm 内 0.03x. 最后 0.6cm 由 deadband 兜底.
+//   效果: 1.5cm 内 KP=0.0066, err=0.5cm → P=0.33 cm/s, 5ms 移动 0.017cm, 远小于 ramp 7.5cm/s
+//         车以 0.3 cm/s "舔"进 0.707 tolerance, KF 滞后 0.3cm 来得及收敛, 不擦边死锁.
+
+// [P0-fix-2 2026-06-02] 短段 D 项增强
+//   背景: 短段 (9,2) 无 lockH/lockV 标记, angle 在 84-89° 持续 ±2° 抖.
+//         angle 误差通过 global_to_robot_vel 旋转矩阵反馈到 X 方向, 放大 X 位置震荡.
+//   修法: 短段桶时把 KD 从 0.02 提到 0.05, 抑制 d_err 项 (即速度误差) 的抖动.
+//         默认段不增强, 避免长段 over-damp 起步慢.
+
+// 移动退出策略模式：
+// 1. SAFE_CLASSIC：保留传统总超时 + 卡死保护，不启用视觉锁定失败。
+// 2. VISUAL_LOCK_FAIL：关闭传统超时/卡死，启用视觉锁定失败。适合你当前“视觉判真值”的主工作模式。
+// 3. EXPERIMENTAL_NO_VISUAL_FAIL：关闭传统超时/卡死，也关闭视觉锁定失败。适合观察“持续对抗收敛”。
+#define MOVE_EXIT_MODE_SAFE_CLASSIC               (0)
+#define MOVE_EXIT_MODE_VISUAL_LOCK_FAIL           (1)
+#define MOVE_EXIT_MODE_EXPERIMENTAL_NO_VISUAL_FAIL (2)
+
+#if MOVE_EXIT_MODE == MOVE_EXIT_MODE_SAFE_CLASSIC
+#define MOVE_TOTAL_TIMEOUT_ENABLED          (1)     // 总超时保护开关：1=开启
+#define MOVE_STUCK_EXIT_ENABLED             (1)     // 卡死退出开关：1=开启
+#define MOVE_VISUAL_LOCK_FAIL_ENABLED       (0)     // 视觉锁定失败检测开关：0=关闭
+#elif MOVE_EXIT_MODE == MOVE_EXIT_MODE_VISUAL_LOCK_FAIL
+#define MOVE_TOTAL_TIMEOUT_ENABLED          (0)     // 总超时保护开关：0=关闭
+#define MOVE_STUCK_EXIT_ENABLED             (0)     // 卡死退出开关：0=关闭
+#define MOVE_VISUAL_LOCK_FAIL_ENABLED       (1)     // 视觉锁定失败检测开关：1=开启
+#elif MOVE_EXIT_MODE == MOVE_EXIT_MODE_EXPERIMENTAL_NO_VISUAL_FAIL
+#define MOVE_TOTAL_TIMEOUT_ENABLED          (0)     // 总超时保护开关：0=关闭
+#define MOVE_STUCK_EXIT_ENABLED             (0)     // 卡死退出开关：0=关闭
+#define MOVE_VISUAL_LOCK_FAIL_ENABLED       (0)     // 视觉锁定失败检测开关：0=关闭
+#else
+#error "Invalid MOVE_EXIT_MODE"
+#endif
+
+#define MOVE_TOTAL_TIMEOUT_MS               (15000u) // 总超时时间：15 秒
+#define MOVE_STUCK_TIMEOUT_MS               (2000u)  // 卡死判定时间：2 秒
+#define MOVE_STUCK_MIN_PROGRESS_CM          (0.5f)   // 卡死最小进度：0.5 cm
+#define MOVE_VISUAL_LOCK_WINDOW_MS          (1200u)  // 视觉锁定判定窗口：1.2 秒
+#define MOVE_VISUAL_LOCK_MIN_VISUAL_FRAMES  (4u)     // 最小有效视觉帧数：4 帧
+#define MOVE_VISUAL_LOCK_MIN_POS_DELTA_CM   (0.5f)   // 最小位置变化：0.5 cm
+#define MOVE_VISUAL_LOCK_MIN_ERROR_CM       (3.0f)   // 视觉误差门限：3 cm
+
+// 视觉校准微调专用 P 增益
+
+// 无逐帧 DT 时使用的默认总视觉延迟估计 (ms)。
+// 用于位姿观测器历史队列回查的兜底值。
+// 视觉连续偏差预处理：先做目标一致性/帧龄/跳变门控，再做轻量 EMA。
+// 这里故意保持低延迟，主目标是给位姿观测器喂“低偏置、低抖动”的测量，
+// 而不是把视觉链路做成重滤波器。
+
+// --- 视觉引导段式闭环参数 ---
+// 外层用 abs_row/abs_col 视觉锚定 + 到位判定；内层用纯编码器 PD 闭环。
+                                                    //   1 grid ≈ 6cm 物理(屏幕比例压缩), 4.80 grid ≈ 28.8cm
+                                                    //   背景: 新地图 debug.log 走 dock 引导 (11,14.25) [lockH] 段时 ABS 持续 stale
+                                                    //         abs=(9.86, 10.10)  obs=(10.84, 14.74)  偏差 (0.98, 4.64) grid = (5.9cm, 27.8cm)
+                                                    //         3.20 grid (19.2cm) 仍挡不住 4.64 grid (27.8cm), 4 秒 timeout 后 STALE_ABS continue denied.
+                                                    //   治标: 把阈值拉到 4.80 grid, 给 4.64 grid 留 ~0.16 grid (0.96cm) 余量, 让 27.8cm 偏差能过.
+                                                    //   副作用: 偏差 19-28cm 的 ABS 也会被信任, 位置精度大幅牺牲. 省赛先求不卡死, 赛后调 OpenART tracker.
+                                                    //   同步调整: line 957-958 的 * 1.8f outlier 阈值等比放大 (5.76 -> 8.64 grid ≈ 51.8cm)
+
+// ============================================================
+// 纯视觉引导调试模式
+// 总开关置 1 后，以下独立子开关逐项关闭干扰因素，
+// 方便单独观察 N 段式视觉引导+里程计位置环的效果。
+// ============================================================
+
+#if VIS_GUIDE_DEBUG_PURE_MODE
+#define VIS_GUIDE_DEBUG_SEGMENTS_N              (1)
+#define VIS_GUIDE_DEBUG_DISABLE_OUTER_TIMEOUT   (1)
+#define VIS_GUIDE_DEBUG_DISABLE_DATA_RETRY      (1)
+#define VIS_GUIDE_DEBUG_DISABLE_MAX_ITERATIONS  (1)
+#define VIS_GUIDE_DEBUG_DISABLE_DENIED          (1)
+#define VIS_GUIDE_DEBUG_DISABLE_STALE_ABORT     (1)
+#define VIS_GUIDE_DEBUG_DISABLE_POSE_DESYNC     (1)
+#else
+// 省赛临时 (2026-06-01): 7 个 abort 开关全开, 不管视觉/位姿/超时/段耗尽都继续推
+// 用户决策: 推错位顶多罚时 30s/箱, 卡死直接 0 分 -> 推比不推强, 出问题手动抓车
+// 配套行为: handle_pose_sync_after_motion 短路 return true (semantic_solver_port.cpp:5791),
+//           move_to_grid_visual_guided_float 段间继续, SOFT_SYNC 静默纠位姿仍生效
+// 副作用: 小车可能无限循环 (推完发现错位, 重新规划又偏, 再推)
+// 回滚: 7 行 (1) 改回 (0), 7 行 diff
+#define VIS_GUIDE_DEBUG_SEGMENTS_N              (2)
+#define VIS_GUIDE_DEBUG_DISABLE_OUTER_TIMEOUT   (1)
+#define VIS_GUIDE_DEBUG_DISABLE_DATA_RETRY      (1)
+#define VIS_GUIDE_DEBUG_DISABLE_MAX_ITERATIONS  (1)
+#define VIS_GUIDE_DEBUG_DISABLE_DENIED          (1)
+#define VIS_GUIDE_DEBUG_DISABLE_STALE_ABORT     (1)
+#define VIS_GUIDE_DEBUG_DISABLE_POSE_DESYNC     (1)
+#endif
+
+#if VIS_GUIDE_DEBUG_PURE_MODE
+#undef  VIS_GUIDE_SEGMENTS_PER_ACTION
+#define VIS_GUIDE_SEGMENTS_PER_ACTION           (VIS_GUIDE_DEBUG_SEGMENTS_N)
+#endif
+
+// --- 目标板安装朝向偏移（运行时） ---
+// 目标板相对小车正前方的安装偏移角度（度）
+// 0.0 = 目标板正装，180.0 = 目标板反装180°
+// 不影响 IMU 航向，不影响底盘运动学。
+// 仅用于 solver 虚拟航向与物理 IMU 航向之间的转换（turn_to_angle 等旋转逻辑）。
+extern float g_target_board_offset_deg;
+
+// 设置目标板安装偏移。
+// 必须在 IMU 初始化后、首次 solver 旋转操作前调用一次。
+// IMU 航向不受此函数影响，始终表示小车真实物理朝向。
+void target_board_offset_init(float offset_deg);
+
+// --- Constants ---
+
+// 运动补偿系数（基于实验数据）
+
+// --- 位姿观测器开关说明 ---
+// POSE_OBSERVER_ENABLED: 观测器基础设施（死推算 + pose_observer_reset ABS 段间锚定
+//   + motion_pose_get 位姿读取）。关停后停车精校准跳过、observer_pose 不从观测器同步。
+// VISUAL_TRACK_CORRECTION_ENABLED: CAR rewind-replay 修正注入 + 160 帧历史写入。
+//   仅当 POSE_OBSERVER_ENABLED=1 时生效。关停后观测器退化为「从 ABS 锚定点出发纯靠
+//   编码器往前推」的里程计，视觉引导模式不受影响。
+// 两个宏独立控制，运行时不可切换，改后重新编译。
+
+// Control Loop Timing
+
+// Acceleration Limits
+// joystick_vel/manual_vel/last_body_v* 为底盘速度命令，按下游运动学使用 m/s / rad/s 解释。
+// 这里限制的是 5ms update_motion_ramp() 里“命令变化率”的上限，属于底层执行器保护/平滑层，
+// 不等于外层 move_to_position() 使用的 MotionProfileConfig.a_acc / a_dec。
+// 两层关系应满足：
+// 1. MotionProfileConfig 决定“这段路理论上希望怎样加减速”；
+// 2. MAX_ACC_* 决定“底盘每个控制周期最多允许把命令改多快”。
+// 因此 MAX_ACC_LINEAR 若大于外层 a_acc，通常不会成为瓶颈；若小于外层 a_acc，
+// 实际起步会比规划更肉，表现为“规划想冲，但底盘命令被慢慢放出来”。
+// current_position 与 observer_pose 坐标链路保持 cm；二者通过位置增益做量纲映射。
+
+// Gearbox and Encoder Parameters
+
+// Follower wheel direct-contact encoder constants
+// Wheel: 58mm diameter, Encoder: 1024 pulses/rev
+// Per-pulse displacement = π * 5.8cm / 1024 ≈ 0.01779 cm
+
+
+// --- Data Structures ---
+typedef struct {
+    float x;
+    float y;
+    float z;
+} CurrentPosition;
+
+typedef struct {
+    float x_cm;
+    float y_cm;
+    float theta_deg;
+    float vx_body_cmps;
+    float vy_body_cmps;
+    uint32_t tick_ms;
+    uint8_t valid;
+} ObserverPose;
+
+typedef struct {
+    float x_cm;
+    float y_cm;
+    float theta_deg;
+    float vx_body_cmps;
+    float vy_body_cmps;
+    uint32_t tick_ms;
+} PoseHistoryNode;
+
+typedef struct {
+    float meas_x_cm;
+    float meas_y_cm;
+    float err_x_cm;
+    float err_y_cm;
+    uint32_t arrival_tick_ms;
+    uint16_t delay_ms;
+    uint8_t measurement_type;
+    uint8_t source_type;
+    float confidence;
+    uint8_t valid;
+} VisionPoseMeasurement;
+
+typedef enum {
+    VISION_MEAS_TYPE_NONE = 0,
+    VISION_MEAS_TYPE_GLOBAL_GRID = 1,
+    VISION_MEAS_TYPE_TRACK_TARGET_VEC = 2
+} VisionMeasurementType;
+
+typedef enum {
+    VISION_MEAS_SOURCE_NONE = 0,
+    VISION_MEAS_SOURCE_VISUAL_REL_TARGET = 1,
+    VISION_MEAS_SOURCE_VISUAL_ABS_GRID = 2,
+    VISION_MEAS_SOURCE_MANUAL_RESET = 3
+} VisionMeasurementSourceType;
+
+typedef enum {
+    VISUAL_TARGET_PROTOCOL_IDLE = 0,
+    VISUAL_TARGET_PROTOCOL_TRACK,
+    VISUAL_TARGET_PROTOCOL_CHECK
+} VisualTargetProtocolMode;
+
+typedef struct {
+    ObserverPose pose_now;
+    PoseHistoryNode history[160];
+    uint16_t history_head;
+    uint16_t history_size;
+    uint16_t history_dt_ms;
+    uint16_t visual_delay_ms_default;
+    uint8_t initialized;
+} PoseObserver;
+
+// --- Global Variables ---
+typedef enum {
+    MOTION_MODE_P2P = 0,
+    MOTION_MODE_PURE_PURSUIT
+} MotionMode;
+
+// Pure Pursuit 预编译开关：置 0 从固件中完全移除 PP 代码
+
+typedef enum {
+    MOVE_RESULT_REACHED = 0,
+    MOVE_RESULT_VISUAL_LOCKED_NOT_REACHED,
+    MOVE_RESULT_TIMEOUT,
+    MOVE_RESULT_STUCK,
+    MOVE_RESULT_ABORTED,
+    MOVE_RESULT_CANCELED,
+    MOVE_RESULT_INVALID_TARGET,
+    MOVE_RESULT_VISUAL_GUIDE_TIMEOUT,
+    MOVE_RESULT_VISUAL_SEGMENT_LIMIT,
+    MOVE_RESULT_VISUAL_SEGMENT_STALE_ABS,
+    MOVE_RESULT_VISUAL_SEGMENT_DENIED,
+    MOVE_RESULT_VISUAL_SEGMENT_FORCED_PASS
+} MoveResult;
+
+typedef struct {
+    float v_max;                  // 巡航速度上限(m/s)
+    float a_acc;                  // 起步加速度上限(m/s^2)
+    float a_dec;                  // 末端减速度上限(m/s^2)
+    float arrive_speed;           // 判定“低速到位”的速度阈值(m/s)
+    float min_profile_distance;   // 启用完整梯形约束的最小段长(cm)
+} MotionProfileConfig;
+
+typedef struct {
+    float start_x_cm;
+    float start_y_cm;
+    float total_dist_cm;
+    float remain_dist_cm;
+    float profile_speed_limit;
+    uint8_t valid;
+} MotionProfileState;
+
+
+typedef enum {
+    VISUAL_GUIDE_REVIEW_IDLE = 0,
+    VISUAL_GUIDE_REVIEW_WAIT_NEW_FRAME,
+    VISUAL_GUIDE_REVIEW_STABLE_WINDOW,
+    VISUAL_GUIDE_REVIEW_CAN_CONTINUE,
+    VISUAL_GUIDE_REVIEW_STALE_ABS,
+    VISUAL_GUIDE_REVIEW_DENIED,
+    VISUAL_GUIDE_REVIEW_REACHED
+} VisualGuideReviewState;
+
+typedef struct {
+    float remain_row_grid;
+    float remain_col_grid;
+    float sample_abs_row;
+    float sample_abs_col;
+    uint8_t valid;
+    uint8_t can_continue;
+    uint8_t completed_segments;
+    uint8_t next_segment_index;
+    uint8_t review_state;
+    uint8_t hit_samples;
+    uint8_t total_samples;
+    int target_row_1based;
+    int target_col_1based;
+    float target_row_grid;
+    float target_col_grid;
+    uint32_t ref_seq;
+    uint32_t last_seq;
+    uint16_t no_new_abs_relax_total;
+    uint16_t no_new_abs_relax_streak;
+} VisualGuideSegmentStatus;
+
+typedef struct {
+    char next_dir;
+    uint8_t allow_corner_keep_speed;
+} MoveSegmentPreview;
+
+// 位姿观测器编译期开关（独立控制观测器基础设施）：
+// (1)=ON : 死推算 + pose_observer_reset ABS 锚定 + motion_pose_get 位姿读取
+// (0)=OFF: 观测器完全关闭，纯编码器直通（停车精校准、视觉引导 ABS 锚定等失效）
+
+// 视觉跟踪 CAR 修正注入开关（依赖 POSE_OBSERVER_ENABLED=1）：
+// (1)=ON : move 循环中每 20ms 注入 OpenMV CAR rewind-replay 修正 + 160 帧历史写入
+// (0)=OFF: 仅跳过 CAR 修正和 160 帧历史，观测器退化为纯编码器里程计（当前状态）
+
+typedef enum {
+    VISUAL_TARGET_TRACKING_DISABLED = 0,
+    VISUAL_TARGET_TRACKING_ENABLED = 1
+} VisualTargetTrackingSwitchState;
+
+typedef enum {
+    MOVE_TARGET_VISUAL_AB_DISABLED = 0,
+    MOVE_TARGET_VISUAL_AB_ENABLED = 1
+} MoveTargetVisualABSwitchState;
+
+extern MotionMode current_motion_mode;
+#if PP_ENABLED
+extern float pure_pursuit_lookahead;
+extern float costmap_inflation_radius;
+extern volatile int pp_debug_abort_flag; // Set by pp_stop to abort running pp_test thread
+#endif /* PP_ENABLED */
+
+typedef struct {
+    float x;
+    float y;
+} PathPoint;
+
+extern CurrentPosition current_position;
+extern float current_angle;
+extern float current_angle_xunji;
+extern uint16 current_angle_start_flag;
+extern uint8_t position_integration_enabled;
+extern SimpleKF_t g_simple_kf;
+// POSE_OBSERVER_ENABLED 宏（编译期常量），运行时不可切换。
+// g_pose_observer_switch_state 已移除，改为 POSE_OBSERVER_ENABLED 宏。
+extern VisualTargetTrackingSwitchState g_visual_target_tracking_switch_state;
+extern MoveTargetVisualABSwitchState g_move_target_visual_ab_switch_state;
+extern ObserverPose observer_pose;
+
+// Angle PID Variables
+extern float SysAnglePID_out;
+extern float SysAnglePID_kp, SysAnglePID_ki, SysAnglePID_kd;
+extern float SysAPID_MaxI, SysAPID_MaxO;
+extern float SysAnglePID_InputDeadZoneThr;
+extern uint8 SysAnglePID_flag;
+extern float AngleSetpoint;
+
+// Mecanum State
+extern float mecanum_wheel_speed_rpm[4];
+extern float last_body_vx, last_body_vy, last_body_omega;
+// 段间移动速度档 (编译期配置, 运行期不动):
+//   g_profile_normal_move  桶 0: 默认段间 (v_max=1.5, a_acc=14)
+//   g_profile_long_push    桶 1: 长推箱     (v_max=1.5, a_acc=6)
+//   g_profile_short_slide  桶 2: 短贴箱侧   (v_max=0.6, a_acc=3) -- 2026-06-01 新增
+extern const MotionProfileConfig g_profile_normal_move;
+extern const MotionProfileConfig g_profile_long_push;
+extern const MotionProfileConfig g_profile_short_slide;
+
+// 当前生效桶 (运行期, 由 execute_plan_step_by_step 入口按 action 设置)
+//   0 = NORMAL  默认段间
+//   1 = LONG    PUSH dist>1
+//   2 = SHORT   PUSH/MOVE dist<=1, 贴箱侧移
+// g_is_long_push 仍保留为 backward-compat 别名 (只在 motion_model.c 内部使用).
+extern int g_motion_profile_bucket;
+
+// --- Core Motion Functions ---
+void update_position(float speed_fl, float speed_fr, float speed_rl, float speed_rr, float dt);
+void mecanum_apply_wheel_speed_rpm(const float w[4]);
+void mecanum_update_closed_loop(void);
+void update_motion_ramp(void); // New periodic ramp function
+
+// --- PID Control ---
+void SysAnglePID_Control(float target_angle, float current_angle, float dt);
+
+// --- High Level Move API ---
+// Manual Control Functions (Update Manual Component)
+void move_forward_backward(float speed, uint32_t duration_ms);
+void move_sideways(float speed, uint32_t duration_ms);
+void spin(float angular_speed, uint32_t duration_ms);
+void move_arc(float linear_speed, float radius, uint32_t duration_ms);
+void move_manual_omnidirectional(float angle_deg, float speed, float omega, uint32_t duration_ms);
+void move_stop(void); // Stops manual movement only
+
+// Joystick Control Functions (Update Joystick Component)
+void move_omnidirectional(float angle_deg, float speed, float omega, uint32_t duration_ms);
+void motion_cancel_request(void);
+void motion_cancel_clear(void);
+int motion_cancel_is_requested(void);
+
+// --- Grid Motion ---
+MoveResult move_to_position(float target_x, float target_y);
+// 连续坐标闭环，不要求目标可投影到合法网格，也不会请求视觉 TRACK 目标。
+// 目前优先给 NOMAP 发车/离开发车区这类动作使用。
+MoveResult move_to_position_continuous(float target_x, float target_y);
+MoveResult move_to_grid(int row, int col);
+// 视觉引导段式闭环：外层读 abs 视觉锚定 + 到位判定，内层纯编码器 PD。
+// target_row_1based / target_col_1based 为 1-based 网格坐标（与 solver_next_target 同坐标系）。
+MoveResult move_to_grid_visual_guided(int target_row_1based, int target_col_1based);
+// 浮点网格版视觉引导：用于返航等需要直接对偏移后终点闭环的场景。
+MoveResult move_to_grid_visual_guided_float(float target_row_1based, float target_col_1based);
+// 单轴锁定仅建议在真实推箱段启用；非推箱动作应关闭以允许双轴共同收敛。
+void visual_guide_set_axis_lock_enabled(uint8_t enable);
+uint8_t visual_guide_is_axis_lock_enabled(void);
+MoveResult move_by_string(const char* cmd_str);
+#if PP_ENABLED
+void move_pure_pursuit(PathPoint* path, int num_points);
+#endif /* PP_ENABLED */
+void set_current_position_from_grid(int row, int col);
+void set_current_position_from_abs_grid(float row_1based, float col_1based);
+int verify_position_with_openmv(int target_row, int target_col);
+void calibrate_position_with_openart(int target_row, int target_col);
+void visual_guide_debug_get_status(VisualGuideSegmentStatus *status);
+void visual_guide_debug_clear_status(void);
+void move_set_segment_preview(const MoveSegmentPreview *preview);
+void move_clear_segment_preview(void);
+const char* move_result_name(MoveResult result);
+MoveResult move_debug_get_last_result(void);
+
+// 二次发车里程计对齐 (2026-06-01): 清零 6 个编码器累加器 + reset KF/观测器。
+// current_angle (陀螺仪航向) 保持不动,继承第一关完成后的值。
+// 调用时机: 关卡完成、g_auto_run_count++ 之后,
+//          start_zone_handoff_prepare_for_restart() (serial_uart.c) 内。
+// 实现: 见 motion_model.c::reset_odometry_for_second_departure
+void reset_odometry_for_second_departure(void);
+
+// --- Pose Observer ---
+// 编译期开关: POSE_OBSERVER_ENABLED（观测器基础设施）和 VISUAL_TRACK_CORRECTION_ENABLED（CAR 修正注入）
+// 当前: 观测器运行（死推算 + 视觉引导 ABS 锚定），CAR rewind-replay 修正关闭。
+void set_pose_observer_enabled(uint8_t enable);  // 已退化 no-op（编译期 POSE_OBSERVER_ENABLED）
+uint8_t is_pose_observer_enabled(void);          // 返回 POSE_OBSERVER_ENABLED 宏值
+// 读取”当前生效位姿”: motion_pose_get() / motion_pose_project_grid()
+const ObserverPose* motion_pose_get(void);
+// 推荐的新统一格点投影口，语义与 motion_pose_get 一致。
+int motion_pose_project_grid(int *row, int *col);
+// 以下 pose_observer_* 接口保留给现有代码兼容；
+// 若写新代码，优先通过上面的统一读口/投影口接入当前生效位姿。
+void pose_observer_init(float x_cm, float y_cm, float theta_deg);
+void pose_observer_reset(float x_cm, float y_cm, float theta_deg);
+const ObserverPose* pose_observer_get(void);
+void pose_observer_predict(float vx_body_cmps, float vy_body_cmps, float theta_deg, uint32_t tick_ms);
+int pose_observer_apply_vision(const VisionPoseMeasurement *meas);
+int pose_observer_project_grid(int *row, int *col);
+int build_vision_measurement_from_grid(VisionPoseMeasurement *meas, int row, int col, uint32_t now_tick_ms);
+int build_vision_measurement_from_abs(VisionPoseMeasurement *meas, float abs_row, float abs_col, int dt_ms, float conf, uint32_t now_tick_ms);
+int build_vision_measurement_from_vec(VisionPoseMeasurement *meas, float err_row, float err_col, int target_row, int target_col, uint32_t now_tick_ms);
+void set_visual_target_tracking_enabled(uint8_t enable);
+uint8_t is_visual_target_tracking_enabled(void);
+void set_move_target_visual_ab_enabled(uint8_t enable);
+uint8_t is_move_target_visual_ab_enabled(void);
+int visual_track_target_start(int target_row, int target_col);
+void visual_clear_target(void);
+int visual_check_target_once(int target_row, int target_col);
+uint8_t visual_debug_is_hold_mode(void);
+int visual_debug_get_target_row(void);
+int visual_debug_get_target_col(void);
+const char* visual_debug_get_protocol_name(void);
+uint32_t visual_debug_get_accept_seq_floor(void);
+uint32_t visual_debug_get_last_applied_seq(void);
+uint8_t visual_global_debug_get_status(uint32_t *rx_seq, uint32_t *applied_seq, uint32_t *age_ms, float *conf);
+
+// --- Simple KF ---
+void simple_kf_update_from_follower(void);
+const SimpleKF_t* simple_kf_get_pose(void);
+
+// --- Adaptive Trust (运行期从动轮信任度调度) ---
+// 改 KF 当前 R_follower_diag, 不动 KF 状态 (P/x/y 不重置).
+// pct<=0 时 R=∞ → 完全不信从动轮 (K=0). pct=300 → 现状.
+void  motion_set_follower_trust_pct(int pct);
+int   motion_get_follower_trust_pct(void);
+// 把 trust pct 翻译成档位名 ("LONG" / "SHORT" / "NORMAL" / "INHERITED" / "CUSTOM(N)").
+// 返回 static buffer, 不要长期持有.
+const char* motion_trust_pct_name(int pct);
+// 二次发车后"继承航向"保护段数: arm/consume 由 reset_odometry_for_second_departure
+// 与 execute_plan_step_by_step 调度层调用.
+void  motion_arm_inherited_angle_protection(void);
+int   motion_get_inherited_angle_segments_remaining(void);
+void  motion_consume_inherited_angle_protection(void);
+// 把"段间桶 + 是否在保护段"翻译成要写入 KF 的 trust pct.
+int   motion_trust_pct_for_segment(int bucket, int is_inherited_angle_segment);
+
+// --- Helper Functions ---
+void speed_set(void);
+float regular_to_pulse(float omigw);
+float pulse_to_regular(float pulse);
+float follower_pulse_to_cm(int32 pulses);
+float custom_angle_trs(int16 degree);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

@@ -1,0 +1,837 @@
+#pragma once
+
+// ============================================================
+// 旋转陀螺仪漂移补偿 (2026-06-03):
+// 背景: 旋转时陀螺仪积分 current_angle 会产生微小漂移, 推箱时车会"歪着推",
+//       累积漂移越大, 后续推箱越歪, 严重时撞墙。
+// 方案: 在 execute_observation_turn() 入口记录右从动轮 (ENCODER_5) 编码器积分
+//       值 + 旋转前的 current_angle 作锚点。摄像头识别完成 → 拿到 ID → 继续
+//       推箱之前, 读取当前右从动轮积分值, 与锚点作差, 乘以 TURN_DRIFT_K 加到
+//       current_angle 上, 同时把 AngleSetpoint 设回 anchor_angle, 让角度环把
+//       车带回旋转前的航向, 直到 |AngleSetpoint - current_angle| < 阈值
+//       或达到超时, 归位结束再继续后续任务。
+// 关闭: ENABLE_TURN_DRIFT_CORRECTION = 0 → 整段宏内代码不编译, 行为回退。
+// 注意: K 和阈值都是经验值, 用宏集中在文件顶部方便调整和回退。
+//   - TURN_DRIFT_K               : 编码器差(脉冲) → 角度(度) 的转换系数
+//   - TURN_DRIFT_RETURN_THRESHOLD_DEG : 归位结束判据(与 turn_to_angle 的 2.0f 一致)
+//   - TURN_DRIFT_RETURN_TIMEOUT_MS    : 归位兜底超时, 防止卡死
+//
+// 宏唯一权威位置: motion_model.h 顶部 (C 兼容路径, My_all 链可见)。
+// 这里**不**再 define 4 个宏 — 否则 semantic_solver_port.cpp 在 line 1
+// include 本头时会先把宏 define 为默认 0, 抢在 My_all/motion_model.h 之前,
+// 导致 user 在 motion_model.h 改的值无效。
+// 详细说明见上方 "旋转陀螺仪漂移补偿 (2026-06-03):" 注释块。
+
+// 校准开关：设置为 1 启用 Phase 0（首点观察） 视觉校准，0 则跳过校准直接使用里程计位置
+#define ENABLE_PHASE0_CALIBRATION 0
+
+// （运行时被 SWITCH4 拨码开关覆盖）
+//自动执行开关：设置为 1 启用接收地图后自动执行任务，0 则等待手动调试指令
+#define ENABLE_AUTO_SOLVE 1
+
+// 全自动连续发车次数限制：0=不限次数，>0=限制最大发车次数
+#define MAX_AUTO_RUN_LIMIT 2
+
+// 按键单步调试开关（运行时被 SWITCH4 拨码开关覆盖）：
+// 1 = 启用“按键5发车拿图 / 按键4启动 Phase0 / 按键3继续下一断点”
+// 0 = 关闭按键单步调试，求解器不在断点处暂停
+#define ENABLE_BUTTON_STEP_DEBUG 1
+
+// Phase 1 观察提前跳过：
+// 1. 不再依赖连续 ID/最小未使用槽位；允许本局实际参与的 ID 集合是稀疏的。
+// 2. 仅当“已观测箱/目的地槽位集合做闭包后”已唯一覆盖本局总配对数时，
+//    才允许为最后 1 个未观测箱子/目的地合成 real_id，或同时补最后 1 对。
+// 3. 若闭包仍不能唯一确定本局参与槽位集合，则继续逐点观察，不做自动补全。
+// 前提：box_count == target_count 且固定槽位一一配对（A<->0, B<->1, ...）
+// 0 = 原行为（逐点观察至全部 verified）
+// 1 = 启用提前跳过（默认，可节省最后 1~2 个观察点）
+#define ENABLE_SEMANTIC_OBSERVE_SKIP   1
+
+// Phase 1 单目标识别失败（超时/坏 ID）后允许的最大重试次数。
+// 达到上限后不再继续重试该目标；若剩余目标也无法通过闭包唯一补全收敛，
+// 则明确报错退出，避免无限重试或把失败目标伪装成 verified。
+#define SEMANTIC_OBSERVE_MAX_RETRIES   3
+
+// Phase 1 观察排序启发式:
+// - 优先观察能增加 confirmed[k]=max(box_obs[k], target_obs[k]) 的一侧；
+// - 已知 slot 已经一侧领先时，观察另一侧只是在补平，不会发现新 pair 类型，
+//   仅在闭包所需时保留较低优先级；
+// - 小权重偏向箱子侧，因为观察箱子后车辆通常更接近 Phase2 推箱起点。
+// 这些分数只使用已观察计数和几何位置，不读取 sdbg 地图里的原始 ID。
+#define SEMANTIC_OBSERVE_INFO_WEIGHT           6
+#define SEMANTIC_OBSERVE_SIDE_GAP_WEIGHT       4
+#define SEMANTIC_OBSERVE_BOX_ANCHOR_BONUS      1
+#define SEMANTIC_OBSERVE_PHASE2_ANCHOR_DIVISOR 4
+
+// Phase 1 观察点不可达时的炸弹开路候选限制。
+// 只评估目标周边观察位的穿墙路径前若干个墙，保持 RT1064 上计算有界。
+#define SEMANTIC_OBSERVE_BOMB_CAND_LIMIT       12
+
+// 观察路径优化: 1=尝试 L 形路径 (行列/列行优先) 替代 BFS, 0=原 BFS 路径
+// L 形路径保证最少转弯 (≤1 次) 且步数不变, 对开放地图可减少路径抖动
+#define SEMANTIC_OBSERVE_PATH_OPT      1
+
+// --- 返回发车区配置 ---
+#define ENABLE_RETURN_OBSTACLE_AVOID  0   // 0=不考虑障碍直接返回(默认), 1=BFS路径规划绕障返回
+
+// 返航复检补偿开关：
+// 0 = 一段式返航：视觉引导直达 dock 目标后直接进入 handoff，不再发 REMAP 做 NOMAP 复检，
+//     也不再因 OpenART 返回有地图而沿 +1.0 G0 方向补偿位移（避免把已在发车区的小车
+//     再推出发车区）。默认推荐 0。
+// 1 = 旧两段式：到达 dock 后额外做 NOMAP 复检，如仍有地图则最多补偿
+//     RETURN_RECHECK_MAX_COMPENSATIONS 次（每次目标 +1.0 G0）。
+#define ENABLE_RETURN_RECHECK_COMPENSATION 0
+
+// 返航终点策略：
+// 0 = 返回最近发车区（从 LEFT/RIGHT 中选距离当前位置更近的，当前默认）
+// 1 = 返回原出发区（使用发车前录制的 ABS 实测坐标）
+// 警告：设为 1 时 `g_last_return_zone_is_right` 不会被更新（RECORDED 路径不写入），
+//       第二次发车方向将沿用初始值 0（=LEFT），存在左右发车区与发车方向失配的风险，
+//       切换前请同步更新 serial_uart.c::leave_start_zone_thread_entry 的方向逻辑。
+#define RETURN_TO_ORIGINAL_ZONE 1
+
+// 二次发车保持航向 (2026-06-01):
+//   1 = 继承第一关完成后的 current_angle，不主动 turn 回第一次发车录制的
+//       g_start_zone_recorded_heading (避免"返航完成角度"和"开机录制角度"冲突
+//       导致发车前原地转任意角)。
+//   0 = 旧行为:若与录制航向差 >2° 则 turn_to_physical_angle(recorded_heading)。
+#define ENABLE_KEEP_HEADING_ON_SECOND_DEPARTURE 1
+
+// DIR_SCORE 逐节点详细日志: 1=输出每节点方向评分, 0=安静模式
+// 仅当 debug_stats 开启时生效; 日常调试建议置 0 以减少日志噪音
+#define SDBG_DIR_SCORE_VERBOSE         0
+
+// 0 = 完整输出（默认，行为不变）
+// 串口调试输出精简开关：
+// 1 = 极简输出（仅保留错误/警告/关键结果，sdbg_step/sdbg_auto 逐帧地图原封保留）
+#define SDBG_MINIMAL_OUTPUT 1
+
+
+#define RETURN_TARGET_RIGHT_ROW  5
+#define RETURN_TARGET_RIGHT_COL  14
+#define RETURN_TARGET_LEFT_ROW   5
+#define RETURN_TARGET_LEFT_COL   1
+
+// 返回发车区浮点视觉终点偏移（相对所选整数锚点，单位：G0 网格）
+// 规划层仍使用上面的整数锚点；执行层最终目标 = anchor + offset。
+#define RETURN_DOCK_RIGHT_ROW_OFFSET_G0  (0.5f)
+#define RETURN_DOCK_RIGHT_COL_OFFSET_G0  (0.5f)
+#define RETURN_DOCK_LEFT_ROW_OFFSET_G0   (0.5f)
+#define RETURN_DOCK_LEFT_COL_OFFSET_G0   (-0.5f)
+
+// --- 碰撞距离补偿：四种移动类型独立可调 ---
+// Type A: 观察阶段(首点+逐点) — 小车格子中心与目标箱子格子中心距 
+#define OBSERVE_COLLISION_MARGIN_GRID              (0.35f)
+// Type B: 推箱到位前(未送达) — 自然推箱，无额外补偿，保持标准 1 格(20cm)中心距
+#define PUSH_NORMAL_COLLISION_MARGIN_GRID          (0.0f)
+// Type C Segment 1: 绕箱离开段 — 侧向绕行段多退 ，确保逼近箱子时保持安全距离
+#define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.7f)
+// Type D: 推箱送达目的地 — 反向压入 ， 确保箱子完全推入目标
+#define PUSH_DELIVER_COLLISION_MARGIN_GRID         (-0.5f)
+
+// 观察 margin 障碍物夹紧 (2026-06-03 加, 2026-06-04 修订):
+//   1 = 当 observe_pos 之外、margin 方向上 1 grid 内有 box / 墙时,
+//       把 OBSERVE_COLLISION_MARGIN_GRID 临时降为 0, 避免车体 0.20 grid(4cm)
+//       物理覆盖下一个 box / 撞墙
+//   注: target(目的地)不算障碍 — target 在物理属性上相当于空地, 可以经过;
+//       只有"观察 target"时需保持 1+OBSERVE_COLLISION_MARGIN_GRID 距
+//       (那是观察 target 的约束, 不是 margin 方向的障碍约束)
+//   0 = 关闭(默认,行为与历史一致 — 省赛 4 天倒计时, 先保持现状, 等用户拍板翻 1)
+// 修一类碰撞漏洞:
+//   1) 邻箱单格 box(3,5) box(5,5) gap(4,5) → 观察 A 时 margin 推车啃 B 4cm
+//   2) box 外侧是墙 → 推车撞墙 (越界也算)
+// 注意: B/C/D 三类 margin 不动; 只针对 Type A 观察阶段
+#define OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED  1
+
+// 观察后退重校 (2026-06-04 加, 2026-06-04 修订后退量):
+//   1 = target(目的地) 观察完后, 车主动前进 2×applied_margin 量 (worst case
+//       同 cell 反向), 走到 (observe + margin × dir) 物理 = "自然观察位",
+//       防 empty path 残留(下一轮 BFS 选同侧 cell 时 cost=0+path 空,
+//       margin 偏移被吞, 车在错误物理位置, 离下个 target < 1 grid,
+//       车体覆盖 target 数字 → 识别失败)
+//   0 = 关闭(默认,行为与历史一致 — 省赛 4 天, 等用户拍板翻 1)
+// 只对 target 生效 — box/wall 由 BFS 路径 + OBSERVE_MARGIN_OBSTACLE_GUARD 处理
+// 后退量 = 2 × safe_margin (worst case: 上一轮和本轮同 cell 反向):
+//   例 box(5,5) from (4,5) margin -X → (3.75, 5) 物理
+//   例 target(3,5) from (4,5) margin +X → (4.25, 5) 物理
+//   后退 = 0.5 grid = 2 × margin
+// GUARD 拦了 safe_margin=0, 后退量=0, 车不白动
+#define OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED  1
+
+// ============================================================================
+// Classic Solver — 优化开关（集中管理，按需调整）
+// ============================================================================
+
+// 无穷大哨兵，大于任何可行路径代价
+#define CLASSIC_INF_COST            999999
+
+// ── 1. 代价函数 ───────────────────────────────────────────────────────
+// 空走惩罚：子任务首次推箱前，玩家初始步行的倍率。
+//   匈牙利基于单一玩家位置对所有箱→目标计费，但仅首箱真正支付空走，
+//   后续箱起点不同。倍率让近箱在分配中占优，减少跨图来回奔波。
+//   0 = 关闭    1 = 推荐（初始步数按原值计入）
+#define CLASSIC_TRAVEL_PENALTY_FACTOR  1
+
+// 统一动作代价：用于 Classic/Semantic 的任务排序和 lookahead。
+// P2P 实际执行中普通移动、推箱、推箱换向的耗时/距离不同，不能只用 path.size。
+#define PLAN_COST_MOVE_STEP             1
+#define PLAN_COST_PUSH_STEP             3
+#define PLAN_COST_PUSH_DIR_CHANGE       2
+#define PLAN_COST_INITIAL_WALK_FACTOR   1
+
+// 复合推额外惩罚：单次 subtask 内出现 ≥2 个独立 PUSH 段（即"中间穿插 MOVE"
+//   的 L 型/Z 型复合推，例如把箱子先 D 再 L 推进角点），每多一段 + 此值。
+//   1-step lookahead 仅看 cost_now + remaining，可能误选"先做复合推让 player
+//   停在目标附近"的策略；本惩罚让 cost_now 本身更贴合"推一次到位的简单推
+//   优于绕路复合推"的人工直觉。
+//   0 = 关闭    3-5 = 推荐范围    5 = 当前默认（map_2 验证可反转下→上→下的偏好）
+#define PLAN_COST_COMPOUND_PUSH_PENALTY 5
+
+// Classic 炸弹收益前瞻：只做一阶评估，限制候选数量，避免 RT1064 上爆算力。
+#define CLASSIC_BOMB_GAIN_CAND_POOL_LIMIT 40
+#define CLASSIC_BOMB_GAIN_EVAL_LIMIT      16
+#define CLASSIC_BOMB_GAIN_MIN_SCORE       8
+#define CLASSIC_BOMB_PUSH_COST_NUM        6
+#define CLASSIC_BOMB_PUSH_COST_DEN        5
+#define CLASSIC_BOMB_FEASIBILITY_BONUS    200000
+
+// 3-5 箱目标场景：启用轻量 beam/一阶后续代价评估来改善任务顺序。
+#define PHASE2_BEAM_TOPK                3
+#define PHASE2_LOOKAHEAD_REMAIN_WEIGHT  1
+
+// 转向惩罚：A* 每次变换推箱方向，g-cost 加此值。
+//   让 A* 代价函数本身偏好 L 型直行路径，而非仅依赖搜索顺序的弱 tiebreaker。
+//   L 型（1 转）g=N+1，zigzag（N-1 转）g=2N-1，差距随路径线性放大。
+//   0 = 关闭    1 = 推荐（轻微偏好）    2 = 激进（可能多走一步以换取少转）
+#define CLASSIC_TURN_PENALTY  1
+
+// ── 2. 算法策略 ───────────────────────────────────────────────────────
+// 推箱顺序：定义此宏 → 完整 1-step lookahead（模拟每候选首推后对剩余箱
+//   重跑 Hungarian，选全局最优）；注释掉 → 纯贪心（直接挑最便宜箱→目标，
+//   lookahead 仅在无候选时兜底）。复杂地图 N≥3 时 lookahead 更优，
+//   代价 O(N²×A*) 每轮迭代。
+#define CLASSIC_USE_FULL_LOOKAHEAD
+
+// Phase 0 观察偏置（作用在 LA total 上）：首点观察到的 box 强制优先推。
+//   原实现仅 `cost_now -= 3`，当 cost_now=0 时偏置被 cap 失效（map_7
+//   "明明首点先到左上但被绕开"）。本宏直接减到 total，覆盖 cost_now=0
+//   的边界。值需 ≥ 典型候选间 total 差距（map_2/7 经验值 5-6）。
+//   0 = 关闭    15 = 当前推荐（足以覆盖大多数地图的 1-step 视差）
+#define CLASSIC_PHASE0_TOTAL_BIAS 15
+
+// ── 3. 性能优化 ───────────────────────────────────────────────────────
+// BFS 距离表缓存：按 target_pos 缓存纯墙 BFS 表（不回避箱子，使缓存与
+//   箱状态无关）。Hungarian 阶段同一目标被 N 次 subtask 重复 BFS，
+//   缓存后仅首次执行，后续 O(rows×cols) 内存拷贝。N=5 时 25→5 次 BFS。
+//   注释掉 → 每次 subtask 重建 BFS（旧行为，避箱启发）。
+#define CLASSIC_BFS_CACHE
+
+// 开放地图快检：箱→目标 L 型直线上无墙且无其他箱时，跳过 A*，
+//   直接用 Manhattan + 步行估算返回代价（语义与 classic_compute_real_cost
+//   一致）。快检失败时自动回退 A*，零风险。
+//   注释掉 → 每次走完整 A*（旧行为）。
+#define CLASSIC_FAST_PATH
+
+// lookahead 候选剪枝：先以 sum-of-min-Manhattan 估算剩余代价下界，
+//   若 cost_now + 下界 ≥ best_total，则跳过昂贵的 (N-1)×(M-1) 次 A* +
+//   Hungarian 重算（true_total ≥ 下界 ≥ best_total，safe prune）。
+//   注释掉 → 每候选都完整重算（旧行为）。
+#define CLASSIC_LOOKAHEAD_PRUNE
+
+// ── 4. 地图常量 ───────────────────────────────────────────────────────
+
+// 游戏模式常量（与 SemanticSolver::game_mode 一致）
+#define GAME_MODE_CLASSIC  0  // Classic：无 ID，推箱子+炸弹
+#define GAME_MODE_SEMANTIC 1  // Semantic：有 ID，纯观察配对推箱子
+#define GAME_MODE_BOMB     2  // Bomb：手动覆盖用，炸弹由 bomb_count>0 数据驱动，不再自动判定
+
+// Classic 模式错误码 —— 在 classic_solve_greedy() 各 return false 分支设置，
+// 由 main.c LINE14 显示，用于快速定位"箱子未推完就返回发车区"的触发原因。
+// 对应关系（错误码 → 触发点）：
+//   0 CLS_ERR_NONE           无错误，正常完成（初始值 / greedy 成功退出）
+//   1 CLS_ERR_DEMO_DISABLED  demo 未启用 (g_demo_enabled==0) 且非 dry_run → line 6902
+//   2 CLS_ERR_NO_FREE_TARGETS 自由目标耗尽(nt==0) 但仍有活跃箱子(nb>0) → line 6922
+//   3 CLS_ERR_NO_ASSIGNMENT   Hungarian 分配无可行 box→target 配对 → line 6958
+//   4 CLS_ERR_SUBTASK_FAIL    A* 子任务路径求解失败 (solve_subtask_by_pos) → line 6974
+//   5 CLS_ERR_EXEC_FAIL       动作执行失败 (execute_plan_step_by_step) → line 7009
+//                               具体原因见 last_action_status: "Pose desync -> abort"
+//                               / "Move failed: TIMEOUT|STUCK|..." / 视觉引导失败 等
+#define CLS_ERR_NONE            0
+#define CLS_ERR_DEMO_DISABLED   1
+#define CLS_ERR_NO_FREE_TARGETS 2
+#define CLS_ERR_NO_ASSIGNMENT   3
+#define CLS_ERR_SUBTASK_FAIL    4
+#define CLS_ERR_EXEC_FAIL       5
+
+// 导出宏供其他文件使用
+#define IS_AUTO_SOLVE_ENABLED() (ENABLE_AUTO_SOLVE)
+
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include "point.h"
+#include "motion_model.h"
+
+// SDRAM Allocation Helpers (Declared here, defined in cpp)
+extern "C" {
+    void* solver_malloc(size_t size);
+    void solver_free(void* ptr);
+}
+
+extern "C" void semantic_preview_map_openmv(const char* map_16x12);
+extern "C" void semantic_solve_openmv_path(const char* map_16x12);
+extern "C" void semantic_preview_map_openmv_wifi(const char* map_16x12);
+extern "C" void semantic_solve_openmv_path_wifi(const char* map_16x12);
+extern "C" void semantic_update_map_cache(const char* map_data);
+extern "C" void semantic_init_pos_from_map(const char* map_data);
+extern "C" int semantic_auto_solve_is_enabled(void);
+extern "C" int semantic_manual_is_enabled(void);
+extern "C" void semantic_config_from_switch4(int switch4_level);
+extern "C" void semantic_manual_on_wait_map(void);
+extern "C" void semantic_manual_on_map_ready(void);
+extern "C" int semantic_manual_phase0_start(void);
+extern "C" int semantic_manual_continue(void);
+extern "C" int semantic_manual_get_state(void);
+extern "C" const char* semantic_manual_get_state_name(void);
+extern "C" const char* semantic_manual_get_hint(void);
+extern "C" int semantic_manual_is_waiting_visual_segment(void);
+extern "C" void semantic_debug_cycle_game_mode(void);  // 调试：循环切换 g_game_mode 0→1→2→0
+extern "C" int semantic_manual_request_phase0_start_from_source(const char* source_tag, uint32_t now_tick_ms);
+extern "C" void semantic_set_demo_enabled(int enabled);
+extern "C" void semantic_set_mode(int argc, char** argv); // 0=Classic, 1=Semantic
+
+// Global Placement New
+inline void* operator new(size_t, void* ptr) { return ptr; }
+inline void operator delete(void*, void*) {}
+
+// -----------------------------------------------------------------------------
+// Minimal Container Implementations (No STL)
+// -----------------------------------------------------------------------------
+
+// Simple Vector (Dynamic Array)
+template <typename T>
+class SimpleVector {
+public:
+    T* data;
+    int size;
+    int capacity;
+
+    SimpleVector(int initial_cap = 16) {
+        size = 0;
+        capacity = initial_cap;
+        data = (T*)solver_malloc(sizeof(T) * capacity);
+        if (data) memset(data, 0, sizeof(T) * capacity);
+    }
+
+    // Copy Constructor
+    SimpleVector(const SimpleVector& other) {
+        size = other.size;
+        capacity = other.capacity;
+        data = (T*)solver_malloc(sizeof(T) * capacity);
+        if (data) {
+            memset(data, 0, sizeof(T) * capacity);
+            for(int i=0; i<size; ++i) data[i] = other.data[i];
+        }
+    }
+
+    // Assignment Operator
+    SimpleVector& operator=(const SimpleVector& other) {
+        if (this != &other) {
+            // Reallocate only if needed, or free then alloc
+            // For simplicity/safety with current heap issues:
+            if (data) {
+                 for(int i=0; i<size; ++i) data[i].~T();
+                 solver_free(data);
+                 data = NULL;
+            }
+
+            size = other.size;
+            capacity = other.capacity;
+            if (capacity > 0) {
+                data = (T*)solver_malloc(sizeof(T) * capacity);
+                if (data) {
+                    memset(data, 0, sizeof(T) * capacity);
+                    for(int i=0; i<size; ++i) data[i] = other.data[i];
+                }
+            } else {
+                data = NULL;
+            }
+        }
+        return *this;
+    }
+
+    ~SimpleVector() {
+        if (data) {
+            for(int i=0; i<size; ++i) data[i].~T();
+            solver_free(data);
+            data = NULL; // Mark as freed
+        }
+    }
+
+    void push_back(const T& val) {
+        if (size >= capacity) {
+            int new_capacity = capacity == 0 ? 16 : capacity * 2;
+            T* new_data = (T*)solver_malloc(sizeof(T) * new_capacity);
+            if (new_data) {
+                memset(new_data, 0, sizeof(T) * new_capacity);
+                for(int i=0; i<size; ++i) {
+                    new_data[i] = data[i];
+                    data[i].~T(); // Destroy old instance after copy
+                }
+                if (data) solver_free(data);
+                data = new_data;
+                capacity = new_capacity;
+            } else {
+                // Allocation failed, handling?
+                return;
+            }
+        }
+        if (data) data[size++] = val;
+    }
+
+    void clear() {
+        for(int i=0; i<size; ++i) data[i].~T();
+        size = 0;
+    }
+    bool empty() const { return size == 0; }
+
+    T& operator[](int index) { return data[index]; }
+    const T& operator[](int index) const { return data[index]; }
+};
+
+// Simple Queue (Deque wrapper)
+template <typename T>
+class SimpleQueue {
+public:
+    SimpleVector<T> container;
+    int front_idx;
+
+    SimpleQueue() : front_idx(0) {}
+
+    void push(const T& val) { container.push_back(val); }
+
+    void pop() {
+        if (front_idx < container.size) front_idx++;
+        // Optional: periodic cleanup/memmove if needed, but for BFS usually fine if memory allows
+    }
+
+    T front() {
+        return container[front_idx];
+    }
+
+    bool empty() { return front_idx >= container.size; }
+    void clear() { container.clear(); front_idx = 0; }
+};
+
+// -----------------------------------------------------------------------------
+// Semantic Solver Definitions
+// -----------------------------------------------------------------------------
+
+enum class ActionType {
+    MOVE,
+    PUSH,
+    EXPLODE
+};
+
+struct Action {
+    ActionType type;
+    point pos;
+    char box_char;
+    point player_to;
+};
+
+// Fixed size limits for static maps to avoid complex map implementation
+#define MAX_BOXES 16
+#define MAX_TARGETS 16
+#define SOLVER_REPLAY_MAX_ROWS 12
+#define SOLVER_REPLAY_MAX_COLS 16
+
+struct SolverReplayBoxSnap {
+    char id;
+    point pos;
+    bool active;
+    bool show_id;
+    bool verified;
+    char real_id;
+};
+
+struct SolverReplayTargetSnap {
+    char id;
+    point pos;
+    bool show_id;
+    bool verified;
+    char real_id;
+};
+
+struct SolverReplayFrame {
+    int rows;
+    int cols;
+    point player;
+    char grid[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+    SolverReplayBoxSnap boxes[MAX_BOXES];
+    int box_count;
+    SolverReplayTargetSnap targets[MAX_TARGETS];
+    int target_count;
+    point bombs[MAX_BOXES];
+    int bomb_count;
+    int16_t player_moves;
+    int16_t player_turns;
+    int16_t push_count;
+    int16_t push_dir_changes;
+};
+
+typedef void (*SolverReplayCaptureFn)(const SolverReplayFrame* frame, void* user_ctx);
+
+struct BoxEntry {
+    char id;
+    point pos;
+    bool active;
+    bool show_id;
+    bool verified;     // New: Has been identified by camera
+    char real_id;      // New: The actual ID ('A'-'J')
+    bool obs_failed;   // 最近一次观察失败，允许后续降权重试
+    uint8_t obs_attempts; // 已发生的失败次数
+};
+
+struct TargetEntry {
+    char id;
+    point pos;
+    bool show_id;
+    bool verified;     // New: Has been identified by camera
+    char real_id;      // New: The actual ID ('0'-'9')
+    bool obs_failed;   // 最近一次观察失败，允许后续降权重试
+    uint8_t obs_attempts; // 已发生的失败次数
+};
+
+class SemanticSolver {
+public:
+    int rows, cols;
+    // Map data: fixed size 2D array pointer (allocated in parse_map)
+    char** grid;
+
+    // Simple Arrays for objects
+    BoxEntry boxes[MAX_BOXES];
+    int box_count;
+
+    TargetEntry targets[MAX_TARGETS];
+    int target_count;
+
+    point bombs[MAX_BOXES]; // Treat bombs like boxes for storage
+    int bomb_count;
+
+    point player;
+
+    // Mapping: Box Char -> Target Char
+    struct { char box; char target; } mapping[MAX_BOXES];
+    int mapping_count;
+
+    // Identification State
+    volatile bool waiting_for_id;
+    volatile char incoming_id;
+
+    // Game Mode: 0 = Classic (No ID), 1 = Semantic (With ID)
+    int game_mode;
+
+    // Phase 0 → Classic 桥梁：记录首点观察的箱子索引和观察站位，
+    // Classic 贪心求解时优先推该箱，避免"下方观察→绕到上方推"的浪费。
+    int phase0_observed_box_idx;
+    point phase0_observe_pos;
+
+    bool dry_run;    // dry-run mode: skip all hardware interaction, keep planning logic
+    bool debug_stats; // sdbg 专用：打印 subtask iters/max_open 统计到串口；默认 false 不加负担
+    int last_subtask_deadlock_prunes; // 最近一次 subtask 中被死锁剪枝的扩展数
+    point last_subtask_deadlock_box;
+    point last_subtask_deadlock_target;
+
+    SemanticSolver(const char* map_str);
+    ~SemanticSolver();
+
+    void parse_map(const char* map_str);
+    void infer_mapping();
+    void print_grid() const;
+    void draw_grid_lcd() const; // LCD drawing
+    void solve();
+    void set_path_capture(SimpleVector<point>* capture);
+    void set_replay_capture(SolverReplayCaptureFn capture_fn, void* user_ctx);
+    void notify_id(char id); // Callback for WiFi/UART
+    void prepare_dry_run_identification(); // sdbg dry-run: simulate Phase 1 ID results
+    bool simulate_phase0_observation();   // Phase 0 观察模拟（仅 SDBG dry_run 时执行）
+
+private:
+    mutable bool grid_drawn;
+
+    // Helper methods
+    bool is_wall(int r, int c) const;
+    bool is_bomb(point p) const;
+    bool dry_run_map_has_semantic_truth() const;
+    bool box_reached_completion_target(int box_idx, point pos) const;
+    point get_box_pos(char id) const;
+    void set_box_pos(char id, point p);
+
+    // 观察 margin 障碍物夹紧: 返回 (observe -> target) 方向 1 grid 内
+    // 无 box / 墙时的安全 margin; 否则返回 0.0f
+    // (target 是空地, 不算障碍)
+    // OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED = 0 时直接返回 proposed_margin
+    float clamp_observe_margin_for_obstacles(point observe_pos,
+                                             point target_pos,
+                                             float proposed_margin_grid) const;
+
+    // target 观察后退重校: 物理位置从上一轮 margin 残留退到本轮"自然观察位"
+    // 走 1-element path + 正向 2×margin offset, 借 execute_plan_step_by_step 实际移动
+    // 后退量 = 2 × applied_margin (worst case: 上一轮和本轮同 cell 反向)
+    // GUARD 拦了 safe_margin=0, 后退量=0, 车不白动
+    // 只对 target 生效 — caller 用 is_box flag 决定是否调用
+    // OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED = 0 时直接返回 true
+    bool execute_observe_back_up(point observe_pos,
+                                point target_pos,
+                                float applied_margin_grid);
+
+    // Mapping-index-based accessors for duplicate-ID safety.
+    int  get_box_index_by_map_idx(int map_idx) const;
+    point get_box_pos_by_map_idx(int map_idx) const;
+    void set_box_pos_by_map_idx(int map_idx, point p);
+    point get_target_pos_by_map_idx(int map_idx) const;
+    bool deactivate_box_by_map_idx(int map_idx);
+    int  get_map_idx_for_box_index(int box_idx) const;
+
+    // Search
+    SimpleVector<point> get_neighbors(point p);
+    SimpleVector<point> bfs_path(point start, point end, const SimpleVector<point>& obstacles);
+    SimpleVector<point> reduce_path_turns(const SimpleVector<point>& path, const SimpleVector<point>& obstacles);
+    bool validate_L_path(point from, point to, bool row_first, const SimpleVector<point>& obstacles);
+    int heuristic(point a, point b);
+
+    SimpleVector<point> astar_path_through_walls(point start, point end);
+
+    // Task System
+    enum class TaskType { TASK_BOX, TASK_BOMB };
+    struct Task {
+        TaskType type;
+        char id;
+        int map_idx;
+        point target;
+        int priority;
+        int cost;
+        int benefit;
+    };
+
+    SimpleVector<Task> evaluate_tasks(const SimpleVector<int>& pending_tasks);
+    int calculate_bomb_benefit(point wall_pos, point box_pos, point box_target);
+    SimpleVector<point>* path_capture;
+    SolverReplayCaptureFn replay_capture_fn;
+    void* replay_capture_ctx;
+
+    // Plan path metrics accumulated by execute_plan_step_by_step, consumed by capture_replay_frame
+    mutable int16_t last_plan_player_moves;
+    mutable int16_t last_plan_player_turns;
+    mutable int16_t last_plan_push_count;
+    mutable int16_t last_plan_push_dir_changes;
+    void capture_replay_frame() const;
+
+    struct SubtaskResult {
+        bool success;
+        char box_char;
+        int map_idx;
+        point new_box_pos;
+        SimpleVector<Action> path;
+        point new_player_pos;
+    };
+
+    SubtaskResult solve_subtask(char box_char, int map_idx = -1, point target_pos_override = point(-1, -1));
+    SubtaskResult solve_subtask_by_pos(point start_pos, point target_pos);
+    int score_plan_actions(const SimpleVector<Action>& path) const;
+    int score_subtask_result(const SubtaskResult& res) const;
+    void classic_apply_enroute_target_truncate(SubtaskResult* res) const;
+    int estimate_remaining_assignment_cost(const SimpleVector<int>& pending_tasks,
+                                           int skip_map_idx,
+                                           point simulated_player,
+                                           int* best_next_map_idx);
+    bool select_phase2_box_task(const SimpleVector<int>& pending_tasks,
+                                const SimpleVector<Task>& tasks,
+                                Task* selected,
+                                SubtaskResult* selected_result);
+
+    struct BufferResult {
+        bool success;
+        char box_char;
+        int map_idx;
+        point target_pos;
+        SimpleVector<Action> path;
+        point new_player_pos;
+    };
+    BufferResult find_buffer_move();
+
+    enum class ObservationTargetType {
+        BOX = 0,
+        TARGET = 1
+    };
+
+    struct ObservationPlan {
+        bool exists;
+        bool skip_inference;
+        bool reachable;
+        bool synth_box;
+        bool synth_target;
+        ObservationTargetType type;
+        int index;
+        int peer_index;
+        int box_index;
+        int target_index;
+        point target_pos;
+        point observe_pos;
+        int path_cost;
+        char synthetic_box_real_id;
+        char synthetic_target_real_id;
+        SimpleVector<point> path;
+
+        ObservationPlan()
+            : exists(false),
+              skip_inference(false),
+              reachable(false),
+              synth_box(false),
+              synth_target(false),
+              type(ObservationTargetType::BOX),
+              index(-1),
+              peer_index(-1),
+              box_index(-1),
+              target_index(-1),
+              target_pos(-1, -1),
+              observe_pos(-1, -1),
+              path_cost(999999),
+              synthetic_box_real_id(0),
+              synthetic_target_real_id(0),
+              path(0) {}
+    };
+
+    bool execute_bomb_task(point target_wall);
+    bool phase2_bomb_unlocks_pending(point target_wall,
+                                     const SimpleVector<int>& pending_tasks,
+                                     int* unlock_score);
+    bool execute_plan_step_by_step(const SimpleVector<Action>& plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
+
+    // Helpers
+    bool is_occupied(point p) const;
+    bool is_dead_end(point p);
+    bool is_box_deadlocked_for_target(point box_pos, point target_pos) const;
+    SimpleVector<point> bfs_path_ignore_boxes(point start, point end);
+    SimpleVector<point> get_walls_in_path(const SimpleVector<point>& path);
+    int get_path_cost(point start, point end);
+    void build_identification_obstacles(SimpleVector<point>& obstacles);
+    bool find_best_observation_path(point current_pos, point target_pos,
+                                    const SimpleVector<point>& obstacles,
+                                    point* best_neighbor,
+                                    SimpleVector<point>* best_path,
+                                    int* best_cost);
+    bool collect_verified_semantic_slot_counts(int box_slot_count[10],
+                                               int target_slot_count[10]) const;
+    bool apply_semantic_closure_inference();
+    bool infer_closure_unique_semantic_slots(bool infer_box_slot,
+                                             bool infer_target_slot,
+                                             int* inferred_box_idx,
+                                             int* inferred_target_idx) const;
+    int semantic_observation_retry_penalty(bool is_box, int index) const;
+    bool semantic_observation_retry_exhausted(bool is_box, int index) const;
+    void mark_semantic_observation_success(bool is_box, int index, char real_id);
+    void mark_semantic_observation_failure(bool is_box, int index);
+    bool plan_next_semantic_observation(ObservationPlan* plan);
+    char get_dry_run_observed_id(const ObservationPlan& plan) const;
+    bool try_observation_bomb_unblock(const ObservationPlan& blocked_plan);
+    bool execute_observation_turn(point target_pos, const char* pause_reason);
+
+    // Pure Pursuit & Smoothing
+    struct PathOffset {
+        int waypoint_index;
+        float offset_x_cm;
+        float offset_y_cm;
+    };
+#if PP_ENABLED
+    SimpleVector<PathPoint> generate_smoothed_path(const SimpleVector<point>& grid_path,
+                                                   const PathOffset* offsets = RT_NULL,
+                                                   int offset_count = 0);
+    bool execute_pure_pursuit_plan(const SimpleVector<Action>& raw_plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
+#endif /* PP_ENABLED */
+
+    // Mobility Analysis
+    void compute_reachable(point start, bool visited[32][32]);
+    int count_pushable_moves_for_box(char box_id, int map_idx = -1);
+
+    // Logging System
+    static const int LOG_HISTORY = 20;
+    static const int LOG_WIDTH = 128;
+    char log_buffer[LOG_HISTORY][LOG_WIDTH];
+    int log_head = 0; // Index of the NEWEST message
+    void solver_log(const char* fmt, ...);
+
+    // Solver pose sync state machine:
+    // WAIT_RELOCALIZE means ">1 grid mismatch without fresh global confirmation", so the solver
+    // must stop discrete execution and request one explicit relocalization check before hard desync.
+    enum class PoseSyncState {
+        ALIGNED = 0,
+        SOFT_SYNCED,
+        WAIT_RELOCALIZE,
+        DESYNC_LATCHED
+    };
+    PoseSyncState pose_sync_state;
+    point pose_sync_last_expected;
+    point pose_sync_last_observed;
+    void reset_pose_sync_state();
+    bool handle_pose_sync_after_motion(point& player_pos, point expected_pos, const char* stage_tag,
+                                          float sync_offset_x = 0.0f, float sync_offset_y = 0.0f);
+
+    // Dead Loop Prevention
+    char last_buffer_id = 0;
+    point last_buffer_from = point(-1, -1);
+
+    // =========================================================================
+    // Classic Solver (game_mode == 0) — Independent solve path
+    //   Configuration constants (CLASSIC_*) are at the top of this header.
+    // =========================================================================
+
+    // Target occupation tracking for Classic mode
+    bool classic_target_occupied[MAX_TARGETS];
+
+    // Classic Phase 2 entry point (梯度3 dispatcher)
+    void classic_solve_phase2();
+
+    // 梯度1: Greedy assignment with replanning
+    bool classic_solve_greedy();
+
+    // Cost computation
+    int classic_compute_real_cost(int box_idx, int target_idx);
+    int classic_compute_raw_cost(int box_idx, int target_idx);
+    int classic_try_fast_cost(int box_idx, int target_idx);  // 开放地图快检，失败返回-1
+    void classic_build_cost_matrix(int* cost, int* box_indices, int nb, int* target_indices, int nt);
+    bool classic_assignment_has_finite_solution(const int* box_indices, int nb,
+                                                const int* target_indices, int nt,
+                                                int* total_cost);
+    bool classic_try_path_bomb_unblock(const int* box_indices, int nb,
+                                       const int* target_indices, int nt,
+                                       const char* reason);
+    bool classic_try_bomb_gain_unblock(const int* box_indices, int nb,
+                                       const int* target_indices, int nt,
+                                       const int* base_cost, int base_n,
+                                       const char* reason);
+    bool classic_estimate_bomb_unblock_cost(const int* box_indices, int nb,
+                                            const int* target_indices, int nt,
+                                            int* estimated_cost);
+    bool classic_try_bomb_unblock_assignment(const int* box_indices, int nb,
+                                             const int* target_indices, int nt,
+                                             const char* reason);
+
+    // Buffer unblock: 当 1-step lookahead 报全 infeasible、且无 bomb
+    // 可用时,扫"全 INF 行"找 stuck box,把挡路的箱子推到中转格让路。
+    // 推到非目标、非死胡同的相邻格,execute 后让主循环重建 cost 矩阵。
+    // 用于解 caged box 链式锁死(map_6 等)。
+    bool classic_try_buffer_unblock(const int* box_indices, int nb,
+                                    const int* target_indices, int nt);
+
+    // Hungarian algorithm (min-cost assignment, O(n^3))
+    void classic_hungarian(const int* cost, int n, int* assignment);
+
+    // Check if pos is an unoccupied target; returns target index or -1
+    int classic_find_free_target_at(point pos) const;
+
+    // Status Reporting
+    char last_action_status[64];
+};
+

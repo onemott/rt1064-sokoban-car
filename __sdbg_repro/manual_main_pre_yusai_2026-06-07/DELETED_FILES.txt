@@ -1,0 +1,9 @@
+﻿DELETED FILES (在 main reset --hard 后会从 git 恢复, 但工作区当时没这些):
+  debug4.log
+  debug5.log
+  debug6.log
+  openart_class_digit_debug_preprocess.py
+  openart_class_recognize_main.py
+  openart_map_recognize_main_abs_always.py
+  openart_map_recognize_main_abs_gated.py
+  openartf_class_digit_model.py
