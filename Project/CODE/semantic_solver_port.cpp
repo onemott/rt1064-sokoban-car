@@ -5107,7 +5107,7 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 // EXPLODE 的速度策略与 PUSH 一致:
                 //   - 2+ 格 → LONG (推箱 / 炸墙) 起步摩擦稳, a_acc 不需要太狠
                 //   - 1 格  → SHORT (推 / 走 / 炸) 贴箱侧不冲, 横向过冲留缓冲
-                // 不上炸弹, 但代码先支持
+                // 炸弹元素: 规则未强制要求, 是否启用看现场规则文档
                 if (dist > 1 &&
                     (action.type == ActionType::PUSH ||
                      action.type == ActionType::EXPLODE)) {

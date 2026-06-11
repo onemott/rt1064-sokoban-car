@@ -189,10 +189,11 @@ extern "C" {
 // 全局方向档变量 — 与 g_motion_profile_bucket 同生命周期, 由上层 (solver 等) 在切 bucket 时同步切 direction
 extern int g_motion_profile_direction;
 
-// 2026-06-02 省赛: 拆从动轮, 用纯 4 主动轮里程计比赛
+// 当前比赛配置: 拆从动轮, 用纯 4 主动轮里程计
 // FOLLOWER_DISABLED = 1 → 屏蔽从动轮相关代码路径, KF 位置源强制 0, 信任度调度强制 0
-// FOLLOWER_DISABLED = 0 → 恢复从动轮 + KF 融合 (省赛后改回 0 即可)
+// FOLLOWER_DISABLED = 0 → 恢复从动轮 + KF 融合
 // 改完重新编译即生效, 不需要动其他宏
+// 历史: 2026-06-02 切换为 1 (拆从动轮); 调回 0 即可恢复从动轮 + KF 融合
 #define FOLLOWER_DISABLED (1)
 
 // [follower-as-odom 2026-06-03] 省赛 4 天倒计时实验路径 (跟 FOLLOWER_DISABLED 解耦)

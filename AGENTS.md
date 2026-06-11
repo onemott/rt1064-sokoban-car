@@ -152,7 +152,13 @@ RTT1064V8_4-move-vision-0425/
 
 - **现象**: 同档速度下, 前进后退比左右平移快, **纯物理原因** (麦轮橡胶辊轴向滑动摩擦 vs 纯滚动摩擦, 摩擦系数差5-10x), 代码侧未做不对称修正。
 - **修正选项**: 加 `LATERAL_SCALE_VY` 系数, 在 `apply_mecanum_kinematics` 里把 `vy` 额外放大 1.10~1.50 补偿摩擦。详见 §5.0 第5 条及上下文对话。
-- **状态**: **未实施**, 待用户决定是否在区赛前引入。
+- **状态 (2026-06-11)**: ✅ **已实施 — 方案B 6档-profile**, commit `2807897`。
+  - motion_model.h 加 `MOTION_DIR_*` + `LATERAL_V_SCALE/A_SCALE` (默认 1.0 = 零行为变化)
+  - motion_model.c 加 `g_profile_grid[3][2]` + `pick_profile_cfg_grid(bucket, direction)` 新 API + 老 API 保留 wrapper
+  - 调用链: `solver 切 bucket/direction` → `move_to_position_internal` 取 `profile_cfg` → `motion_profile_speed_limit` → `profile_state.profile_speed_limit` → `joystick_vel.vx/vy` 二次截幅 → 5ms ISR `apply_ramp` → 4 轮 RPM → PID → PWM
+  - 行为保证: `LATERAL_*_SCALE = 1.0` 时横向 cfg = 纵向 cfg (数字一字不差), 编译后行为完全等价现状
+  - 已知旁路: `move_omnidirectional / move_forward_backward / move_sideways / spin / move_arc` 5 个手动控制函数直接写 `joystick_vel`, 不经 profile 限速. 影响: 仅手动模式 (摇杆 / WiFi), 比赛求解器路径不受影响. 注释已在 motion_model.c:2672-2681 标记, 未来引入手动模式比赛时需手动接入.
+  - 调参: 用户刷板改 `LATERAL_V_SCALE = 1.30` (推荐起步), agent 不动值.
 
 详细进度见 `CHANGELOG.md` 顶部。
 

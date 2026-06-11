@@ -2670,6 +2670,14 @@ void move_stop(void)
 }
 
 // Joystick Control Functions (Update Joystick Component)
+//
+// 2026-06-11 [6档-profile] 旁路提醒:
+//   move_omnidirectional / move_forward_backward / move_sideways / spin / move_arc
+//   这几个手动控制函数直接写 joystick_vel.vx/vy/omega, 不调 pick_profile_cfg_grid.
+//   后果: 手动模式下 LATERAL_*_SCALE 系数不生效 (方向档不被读), profile_speed_limit 不限幅.
+//   当前影响面: 仅 WiFi 遥控/摇杆手动测试; 比赛求解器路径 (execute_plan_step_by_step)
+//   通过 move_to_position_internal 进入, 仍受 profile 限速, 区赛不受影响.
+//   未来若引入手动模式驱动比赛, 需要在这里手动接入 pick_profile_cfg_grid.
 void move_omnidirectional(float angle_deg, float speed, float omega, uint32_t duration_ms)
 {
     float rad = angle_deg * DEGREE_TO_RAD;
