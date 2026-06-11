@@ -5103,10 +5103,11 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 solver_next_dir = move_str[0];
                 
                 extern int g_motion_profile_bucket;
+                extern int g_motion_profile_direction;
                 // EXPLODE 的速度策略与 PUSH 一致:
                 //   - 2+ 格 → LONG (推箱 / 炸墙) 起步摩擦稳, a_acc 不需要太狠
                 //   - 1 格  → SHORT (推 / 走 / 炸) 贴箱侧不冲, 横向过冲留缓冲
-                // 省赛不上炸弹, 但代码先支持, 区赛/国赛用
+                // 不上炸弹, 但代码先支持
                 if (dist > 1 &&
                     (action.type == ActionType::PUSH ||
                      action.type == ActionType::EXPLODE)) {
@@ -5119,6 +5120,11 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 } else {
                     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                 }
+                // 2026-06-11 [6档-profile] direction 同步切: U/D=纵向, L/R=横向
+                //   dir 在上面 (5088-5091) 已经按 dx/dy 选好了, 这里直接用
+                g_motion_profile_direction = (dir == 'L' || dir == 'R')
+                                             ? MOTION_DIR_LATERAL
+                                             : MOTION_DIR_FORWARD_BACK;
                 g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
                 // 信任度调度: 按桶号 + 是否在二次发车保护段 → 写入 KF
                 {
@@ -5579,6 +5585,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             move_set_segment_preview(&preview);
             
             extern int g_motion_profile_bucket;
+            extern int g_motion_profile_direction;
             // EXPLODE 的速度策略与 PUSH 一致 (见上方 plan-step 块同款注释)
             if (dist > 1 &&
                 (action.type == ActionType::PUSH ||
@@ -5592,6 +5599,12 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             } else {
                 g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
             }
+            // 2026-06-11 [6档-profile] direction 同步切: 同 plan-step 块, U/D=纵向, L/R=横向
+            //   注: 这段代码里没有显式 dir 变量, 用 (dx != 0) 判断 — dx != 0 表示纵向 (U/D)
+            //   等价于 dir=='U'/'D'. dy != 0 表示横向 (L/R), 等价于 dir=='L'/'R'.
+            g_motion_profile_direction = (dx != 0)
+                                         ? MOTION_DIR_FORWARD_BACK
+                                         : MOTION_DIR_LATERAL;
             g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
             // 信任度调度: 按桶号 + 是否在二次发车保护段 → 写入 KF
             {
@@ -5640,6 +5653,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
                     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                     g_is_long_push = 0;
+                    g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;
                     motion_consume_inherited_angle_protection();
                     move_clear_segment_preview();
                     return false;
@@ -5680,6 +5694,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                                                               &move_result)) {
                         g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                         g_is_long_push = 0;
+                        g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;
                         motion_consume_inherited_angle_protection();
                         move_clear_segment_preview();
                         return false;
@@ -5696,6 +5711,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
                     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                     g_is_long_push = 0;
+                    g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;
                     motion_consume_inherited_angle_protection();
                     move_clear_segment_preview();
                     return false;
@@ -5705,6 +5721,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
 
             g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
             g_is_long_push = 0;
+            g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;
             motion_consume_inherited_angle_protection();
             move_clear_segment_preview();
         }

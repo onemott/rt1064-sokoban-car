@@ -203,11 +203,14 @@ int initial_car_col = 0;
 
 int g_is_long_push = 0;  // backward-compat 别名, 实际是 (bucket == MOTION_BUCKET_LONG)
 int g_motion_profile_bucket = MOTION_BUCKET_NORMAL;  // 0=normal / 1=long / 2=short
+// 2026-06-11 [6档-profile] direction 维度 — 与 bucket 正交, 由上层 solver 在切 bucket 时同步切
+int g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;  // 默认纵向, 保持现状行为
 
-// 把桶号 + 别名同步重置回 NORMAL. 段间移动结束/失败时调用.
+// 把桶号 + 别名 + 方向同步重置回 NORMAL/FORWARD_BACK. 段间移动结束/失败时调用.
 static inline void motion_profile_bucket_reset(void) {
     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
     g_is_long_push = 0;
+    g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;
 }
 
 extern char solver_next_dir;
@@ -286,6 +289,50 @@ const MotionProfileConfig g_profile_short_slide = {
     0.05f,  // arrive_speed     // 不动
     0.0f    // min_profile_distance  // 不动
 };
+
+// 2026-06-11 [6档-profile] 横向正交档 base 表 (方向维度的"裸"profile)
+//   跟上面 3 个 const 的纵向档数字完全一致, 横向 cfg 通过 LATERAL_V_SCALE/LATERAL_A_SCALE 系数
+//   在运行时生成 (见 apply_direction_scale + pick_profile_cfg_grid).
+//   索引顺序: [bucket][direction] = [NORMAL/LONG/SHORT] × [FWD_BACK/LATERAL]
+//   横向列保留跟纵向相同的数字, 是为了让 LATERAL_*_SCALE=1.0 时新旧行为完全等价 (零行为变化).
+const MotionProfileConfig g_profile_grid[3][2] = {
+    // bucket = MOTION_BUCKET_NORMAL (NORMAL × FWD_BACK / NORMAL × LATERAL)
+    { {1.5f, 8.0f, 2.0f, 0.05f, 8.0f}, {1.5f, 8.0f, 2.0f, 0.05f, 8.0f} },
+    // bucket = MOTION_BUCKET_LONG   (LONG × FWD_BACK / LONG × LATERAL)
+    { {1.5f, 8.0f, 2.0f, 0.05f, 8.0f}, {1.5f, 8.0f, 2.0f, 0.05f, 8.0f} },
+    // bucket = MOTION_BUCKET_SHORT  (SHORT × FWD_BACK / SHORT × LATERAL)
+    { {0.7f, 3.0f, 3.0f, 0.05f, 0.0f}, {0.7f, 3.0f, 3.0f, 0.05f, 0.0f} },
+};
+
+// 横向 cfg 运行时生成 helper (LATERAL_*_SCALE=1.0 时返回跟 base 完全相同的 cfg)
+//   线程: 只在主线程 (move_to_position_internal / move_to_grid_visual_guided_float 等)
+//   pick_profile_cfg_grid 调用前, 不需要任何加锁.
+static MotionProfileConfig s_cfg_out;  // 复用 buffer, 调用方不要长期持有
+static const MotionProfileConfig *apply_direction_scale(int bucket, int direction)
+{
+    const MotionProfileConfig *base = &g_profile_grid[bucket][direction];
+    if (direction == MOTION_DIR_LATERAL &&
+        (LATERAL_V_SCALE != 1.0f || LATERAL_A_SCALE != 1.0f)) {
+        s_cfg_out.v_max                = base->v_max * LATERAL_V_SCALE;
+        s_cfg_out.a_acc                = base->a_acc * LATERAL_A_SCALE;
+        s_cfg_out.a_dec                = base->a_dec * LATERAL_A_SCALE;
+        s_cfg_out.arrive_speed         = base->arrive_speed;  // 不动 (横向死区阈值不变)
+        s_cfg_out.min_profile_distance = base->min_profile_distance;
+        return &s_cfg_out;
+    }
+    return base;  // 纵向 / 横向 scale=1.0 → 直接返回 base, 零运行时开销
+}
+
+// 2026-06-11 [6档-profile] 新版 pick — 接受 bucket + direction 两个维度
+//   兼容旧版 pick_profile_cfg(bucket): 仅当 direction=FORWARD_BACK 时数字完全一致
+static const MotionProfileConfig *pick_profile_cfg_grid(int bucket, int direction)
+{
+    if (bucket < 0 || bucket > MOTION_BUCKET_SHORT) bucket = MOTION_BUCKET_NORMAL;
+    if (direction != MOTION_DIR_FORWARD_BACK && direction != MOTION_DIR_LATERAL) {
+        direction = MOTION_DIR_FORWARD_BACK;
+    }
+    return apply_direction_scale(bucket, direction);
+}
 extern int openmv_frame_dt_ms;
 extern volatile uint32_t openmv_car_update_tick_ms;
 extern volatile uint32_t openmv_car_update_seq;
@@ -2406,16 +2453,12 @@ static float apply_ramp(float target, float current, float max_acc, float dt) {
     }
 }
 
-// 段间桶 → 速度档 (2026-06-01 三元桶)
+// 段间桶 → 速度档 (2026-06-01 三元桶, 2026-06-11 升级成 3x2 网格含 direction)
 // 单一权威入口, 所有读 g_is_long_push / g_motion_profile_bucket 的代码都走这里.
+// 兼容老 API: pick_profile_cfg(bucket) 默认走 FORWARD_BACK 方向, 行为完全等价.
 static const MotionProfileConfig* pick_profile_cfg(int bucket)
 {
-    switch (bucket) {
-        case MOTION_BUCKET_LONG:  return &g_profile_long_push;
-        case MOTION_BUCKET_SHORT: return &g_profile_short_slide;
-        case MOTION_BUCKET_NORMAL:
-        default:                   return &g_profile_normal_move;
-    }
+    return pick_profile_cfg_grid(bucket, MOTION_DIR_FORWARD_BACK);
 }
 
 static float motion_profile_speed_limit(const MotionProfileConfig *cfg,
@@ -2679,7 +2722,9 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     const ObserverPose *pose = motion_pose_get();
     // 同步 g_is_long_push 别名 (backward-compat for any reader that still uses it)
     g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
-    const MotionProfileConfig *profile_cfg = pick_profile_cfg(g_motion_profile_bucket);
+    // 2026-06-11 [6档-profile] direction 维度传入 — 横向时由 LATERAL_*_SCALE 系数放大 v_max/a_acc
+    const MotionProfileConfig *profile_cfg = pick_profile_cfg_grid(g_motion_profile_bucket,
+                                                                   g_motion_profile_direction);
     MoveResult result = MOVE_RESULT_ABORTED;
     MotionProfileState profile_state = {0};
     float last_err_x = 0.0f;

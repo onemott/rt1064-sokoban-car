@@ -163,11 +163,31 @@ extern "C" {
 
 
 // ----------------------------------------------------------------------------
-// SECTION 7: Motion Bucket
+// SECTION 7: Motion Bucket + Direction
 // ----------------------------------------------------------------------------
+// Bucket: 按距离 + 动作类型切档 (long_push / normal_move / short_slide)
 #define MOTION_BUCKET_NORMAL  (0)
 #define MOTION_BUCKET_LONG    (1)
 #define MOTION_BUCKET_SHORT   (2)
+
+// Direction: 按当前运动方向正交切档 (forward_back / lateral)
+//   2026-06-11: 加这个维度是为了承认麦轮平移比直行慢 (橡胶辊轴向滑动摩擦 vs 纯滚动),
+//   让横向 v_max/a_acc 可以跟纵向独立 (通过 LATERAL_V_SCALE/LATERAL_A_SCALE 系数)
+//   direction 是辅助维度, 不替代 bucket. profile 选择 = pick(bucket, direction).
+#define MOTION_DIR_FORWARD_BACK  (0)  // 纵向: |target_vx| >= |target_vy|
+#define MOTION_DIR_LATERAL       (1)  // 横向: |target_vy| >  |target_vx|
+
+// 2026-06-11 [6档-profile] 横向速度策略系数占位 — 默认 1.0 = 跟现状一致 (零行为变化)
+//   调参建议 (待用户实测):
+//     1.10 保守 (横移响应慢 10%, 摩擦导致, 仅微补)
+//     1.30 推荐起步 (横向摩擦差 5-10x, 但只补 30% 是为了不破坏纵向比例感)
+//     1.50 激进 (横移明显加速, 起步可能冲, 现场先看 1.30 是否够)
+//   改完重新编译即生效, 跟 bucket 选择正交, 不破坏现有 6 个调用点的 bucket 调度
+#define LATERAL_V_SCALE  (1.0f)  // 横向 v_max 倍率
+#define LATERAL_A_SCALE  (1.0f)  // 横向 a_acc/a_dec 倍率
+
+// 全局方向档变量 — 与 g_motion_profile_bucket 同生命周期, 由上层 (solver 等) 在切 bucket 时同步切 direction
+extern int g_motion_profile_direction;
 
 // 2026-06-02 省赛: 拆从动轮, 用纯 4 主动轮里程计比赛
 // FOLLOWER_DISABLED = 1 → 屏蔽从动轮相关代码路径, KF 位置源强制 0, 信任度调度强制 0
