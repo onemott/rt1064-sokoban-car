@@ -88,6 +88,7 @@
 #include "speed_control.h"
 #include "motion_model.h"
 #include "direction.h"
+#include "motion_model.h"
 
 #include "zf_driver_soft_spi.h"
 #include "zf_device_ips200pro.h"
