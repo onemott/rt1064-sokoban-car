@@ -13,15 +13,8 @@
 //          跟 solver 的 U/D/L/R 字符一致 (motion_model.c:5088-5091 那套 dx/dy 方向)
 //   设发车方向: KEY1 物理 = UP, KEY3 物理 = DOWN, WIFI BTN_UP = UP, WIFI BTN_DOWN = DOWN
 //   (KEY2 物理 / BTN_RIGHT 跟发车无关, 跟 KEY1/3/5 一起由 ENABLE_LEGACY_KEY_LEGACY 屏蔽)
-typedef enum {
-    DEPART_DIR_NONE = 0,
-    DEPART_DIR_UP = 1,    // 全局 -Y
-    DEPART_DIR_DOWN = 2,  // 全局 +Y
-    DEPART_DIR_LEFT = 3,  // 全局 -X
-    DEPART_DIR_RIGHT = 4, // 全局 +X
-} DepartDirection;
-
-extern volatile DepartDirection g_depart_direction;  // 初始 = NONE (POWER-ON reset)
+//   typedef + extern 都在下方 extern "C" 块内 (line 65+), 跟 .c 文件的定义 C 链接一致
+//   (.cpp 看到时也是 C 链接, 不报 different language linkage)
 
 typedef enum {
     START_ZONE_HANDOFF_MODE_OFF = 0,
@@ -63,6 +56,17 @@ typedef enum {
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+// 2026-06-12 [start-zone-key-control] 发车方向 enum + 全局变量
+//   放在 extern "C" 块内, .cpp/.c 看到时都是 C 链接, 跟 serial_uart.c:1733 的定义一致
+typedef enum {
+    DEPART_DIR_NONE = 0,
+    DEPART_DIR_UP = 1,    // 全局 -Y
+    DEPART_DIR_DOWN = 2,  // 全局 +Y
+    DEPART_DIR_LEFT = 3,  // 全局 -X
+    DEPART_DIR_RIGHT = 4, // 全局 +X
+} DepartDirection;
+extern volatile DepartDirection g_depart_direction;  // 初始 = NONE (POWER-ON reset)
 
 void serial_uart_init(void);
 
