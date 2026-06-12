@@ -84,14 +84,8 @@ extern "C" {
     extern volatile bool openmv_map_ready;
     extern char openmv_map_buf[];
     extern void trigger_leave_start_zone(void);
+    extern volatile DepartDirection g_depart_direction;  // [start-zone-key-control] 发车方向
 }
-
-// 2026-06-12 [start-zone-key-control] g_depart_direction 在 serial_uart.h:69 extern "C" 块内
-//   声明 (C 链接), .cpp 通过 #include 拿到, 不需要在这里重复声明. 如果未来 .cpp 不再
-//   引用 g_depart_direction, 这个 extern 注释行就可以整个删除. 旧版 bug: .h 在 extern "C"
-//   块**外**声明, .cpp 在 .h include 后又加 C++ 链接 extern, 两边 C/C++ 链接不一致
-//   → 编译错 "different language linkage" (Keil AC5 严格检查语言链接). 修复: .h 把 extern
-//   移进 extern "C" 块, .cpp 这边直接删 extern (只留注释解释).
 
 // 鍏ㄥ眬鑷姩鍙戣溅璁℃暟锛屼緵 serial_uart.c 鏍规嵁鍙戣溅娆℃暟閫夋嫨涓嶅悓鐨勭Щ鍑鸿窛绂?
 int g_auto_run_count = 0;
