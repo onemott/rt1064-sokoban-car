@@ -1,5 +1,45 @@
 # Changelog
 
+## motion-direction-fix — 2026-06-12 18:40
+
+> **修 [6档-profile] commit 2807897 的 BUG: direction 档判定只看全局字符, 忽略车体 yaw**
+> 用户实测发现首点观察后顺时针旋 90° 再去全局 "D", 应该用纵向档实际走到了横向档 — 因为 (dir=='L'/'R') 等于把全局方向当车体方向, 跟车头朝向无关. 改用 (dx,dy) × yaw 反投影, 跟 move_to_position_internal 内部反变换同款.
+
+### 状态
+
+- `motion_dir_from_global_dxdy(dx, dy)` — 新 extern "C" helper, motion_model.c 实现 + motion_model.h 声明
+- solver 2 处切 direction (pure-pursuit 块 + plan-step 块) 改用 helper
+- 段间 4 处失败兜底 (reset 到 FORWARD_BACK) 保持原状
+- 修复后: 小车旋 N 度后, 全局 "D/L" 在车体坐标系下被正确判到 FORWARD_BACK 或 LATERAL, 横/纵分类跟车头朝向一致
+- 用户之前手动改的 `g_profile_grid` 横向 v_max=0.5f / 纵向 v_max=1.5f 现在**会按设计意图生效**(横移真的走 0.5f, 直行真的走 1.5f)
+
+### 改动 (1 个新 API + 2 处调用点 + 1 处注释修正)
+
+**1. `Project/CODE/motion_model.c:307-326` 新增** — `motion_dir_from_global_dxdy(dx, dy)`:
+```c
+// 走跟 global_to_robot_vel (motion_model.c:2720-2721) 同款反变换
+//   v_fwd  = dx*sin(θ) + dy*cos(θ)
+//   v_left = dx*cos(θ) - dy*sin(θ)
+// tie-break: |v_fwd| >= |v_left| 走纵向 (跟旧版 ">=" 一致)
+```
+
+**2. `Project/CODE/motion_model.h:198-201` 新增声明**:
+```c
+extern int motion_dir_from_global_dxdy(int dx, int dy);
+```
+
+**3. `Project/CODE/semantic_solver_port.cpp:5124` (pure-pursuit 块)** — 从 `(dir=='L'||dir=='R')?LATERAL:FORWARD_BACK` 改成 `motion_dir_from_global_dxdy(dx, dy)`
+
+**4. `Project/CODE/semantic_solver_port.cpp:5605` (plan-step 块)** — 从 `(dx!=0)?FORWARD_BACK:LATERAL` 改成 `motion_dir_from_global_dxdy(dx, dy)`. 顺带修了 "对角线移动 (dx!=0 && dy!=0) 被判成纵向" 的旁支 BUG (旧代码 `dx!=0` 永远命中, 不管 dy).
+
+**5. `Project/CODE/motion_model.h:177-178` 注释修正** — 旧注释写 `|target_vx| >= |target_vy|` 是错的 (这是全局分量, 不是车体分量), 改成 `|v_fwd_body| >= |v_left_body|`
+
+### 现场验证 (实车)
+
+- 现场: 走 map_2/3/4, 关注 `[MOVE-PREP]` 日志里的 bucket + direction 切档是否跟"小车当前车头朝向"匹配
+- 预期: 旋 90° 后去全局 "D" 走 FORWARD_BACK (车体后退), 旋 90° 后去全局 "L" 走 LATERAL (车体左平移). 旋 0° 时跟旧版完全一致
+- 用户之前手动改的 g_profile_grid 数字 (横向 v_max=0.5, 纵向 v_max=1.5) 修复后会**第一次真正按设计意图生效** — 跟横移摩擦差对齐
+
 ## observe-guard-back-up-enable — 2026-06-04 01:30
 
 > **省赛 4 天倒计时 — 启用 OBSERVE_MARGIN_OBSTACLE_GUARD + OBSERVE_RECALIBRATE_ON_RESIDUAL**

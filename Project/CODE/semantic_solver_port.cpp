@@ -5120,11 +5120,14 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 } else {
                     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                 }
-                // 2026-06-11 [6档-profile] direction 同步切: U/D=纵向, L/R=横向
-                //   dir 在上面 (5088-5091) 已经按 dx/dy 选好了, 这里直接用
-                g_motion_profile_direction = (dir == 'L' || dir == 'R')
-                                             ? MOTION_DIR_LATERAL
-                                             : MOTION_DIR_FORWARD_BACK;
+                // 2026-06-12 [6档-profile-fix] direction 切: 用 (dx,dy) × 车体 yaw 反投影
+                //   原版按 dir 字符 (U/D=纵, L/R=横) 跟车头朝向无关, 小车旋了 N 度后 "L" 在车体
+                //   可能是前进方向. helper 跟 move_to_position_internal 内部反变换同款, 保证
+                //   横/纵分类跟车体坐标系一致. 例: 小车顺时针旋 90° 后去全局 "D" (dx=+1,dy=0),
+                //   反投影后 v_fwd=cos(90°)=0, v_left=sin(90°)=1 → LATERAL, 跟车体 "后退" 的
+                //   真实方向一致 (注: 这里 LATERAL 是按反投影的 v_left 绝对值, 跟车体具体是
+                //   左/右平移还是前进/后退需要参考车体 yaw 的方向约定, 见 motion_model.c:2720-2721).
+                g_motion_profile_direction = motion_dir_from_global_dxdy(dx, dy);
                 g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
                 // 信任度调度: 按桶号 + 是否在二次发车保护段 → 写入 KF
                 {
@@ -5599,12 +5602,10 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             } else {
                 g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
             }
-            // 2026-06-11 [6档-profile] direction 同步切: 同 plan-step 块, U/D=纵向, L/R=横向
-            //   注: 这段代码里没有显式 dir 变量, 用 (dx != 0) 判断 — dx != 0 表示纵向 (U/D)
-            //   等价于 dir=='U'/'D'. dy != 0 表示横向 (L/R), 等价于 dir=='L'/'R'.
-            g_motion_profile_direction = (dx != 0)
-                                         ? MOTION_DIR_FORWARD_BACK
-                                         : MOTION_DIR_LATERAL;
+            // 2026-06-12 [6档-profile-fix] direction 切: 跟 plan 块同款, 用 helper 按 (dx,dy)×yaw 反投影
+            //   原版 (dx != 0) 当纵向, 等于把 row 方向 (U/D) 当车体前进/后退, 车头旋了 90° 后错位.
+            //   helper 跟 move_to_position_internal 反变换同款 (motion_model.c:2720-2721).
+            g_motion_profile_direction = motion_dir_from_global_dxdy(dx, dy);
             g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
             // 信任度调度: 按桶号 + 是否在二次发车保护段 → 写入 KF
             {

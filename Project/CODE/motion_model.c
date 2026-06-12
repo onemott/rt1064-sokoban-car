@@ -297,12 +297,33 @@ const MotionProfileConfig g_profile_short_slide = {
 //   横向列保留跟纵向相同的数字, 是为了让 LATERAL_*_SCALE=1.0 时新旧行为完全等价 (零行为变化).
 const MotionProfileConfig g_profile_grid[3][2] = {
     // bucket = MOTION_BUCKET_NORMAL (NORMAL × FWD_BACK / NORMAL × LATERAL)
-    { {1.5f, 8.0f, 2.0f, 0.05f, 8.0f}, {1.5f, 8.0f, 2.0f, 0.05f, 8.0f} },
+    { {1.5f, 8.0f, 2.0f, 0.05f, 8.0f}, {0.5f, 8.0f, 2.0f, 0.05f, 8.0f} },
     // bucket = MOTION_BUCKET_LONG   (LONG × FWD_BACK / LONG × LATERAL)
-    { {1.5f, 8.0f, 2.0f, 0.05f, 8.0f}, {1.5f, 8.0f, 2.0f, 0.05f, 8.0f} },
+    { {0.5f, 8.0f, 2.0f, 0.05f, 8.0f}, {0.5f, 8.0f, 2.0f, 0.05f, 8.0f} },
     // bucket = MOTION_BUCKET_SHORT  (SHORT × FWD_BACK / SHORT × LATERAL)
     { {0.7f, 3.0f, 3.0f, 0.05f, 0.0f}, {0.7f, 3.0f, 3.0f, 0.05f, 0.0f} },
 };
+
+// 2026-06-12 [6档-profile-fix] direction 判定 helper — 按全局方向 (dx,dy) × 车体 yaw 反投影
+//   修复 commit 2807897 的 BUG: 原版用 "dir==L/R" 判断横纵, 等于把全局 U/D/L/R 当车体方向,
+//   但小车已经旋了 N 度, 所谓 "L/R 横向" 在车体坐标系下可能是前进/后退. 这里改用跟 move_to_position_internal
+//   同款反变换 (global_to_robot_vel, motion_model.c:2720-2721), 把全局单位方向投到车体坐标系,
+//   按 |v_fwd_body| vs |v_left_body| 判定横纵. tie-break: 纵向优先 (跟旧版 ">= " 保持一致).
+//   线程: 只在主线程, 不需要加锁.
+//   暴露成 extern (非 static) 是因为要跨 .cpp 调, 走 motion_model.h 的 extern "C" 声明.
+int motion_dir_from_global_dxdy(int dx, int dy) {
+    if (dx == 0 && dy == 0) {
+        return MOTION_DIR_FORWARD_BACK;  // 无方向 → 默认纵向 (跟旧版 dir==0 行为一致, 不会进 pick)
+    }
+    // 单位向量 (dx,dy) ∈ {-1,0,+1}², 距离信息不重要, 投影只比绝对值
+    float alpha_rad = (float)current_angle * DEGREE_TO_RAD;
+    float cos_a = (float)my_cos(alpha_rad);
+    float sin_a = (float)my_sin(alpha_rad);
+    // 反变换 (跟 motion_model.c:2720-2721 同款, 见该函数注释的 "Derived Inverse Transformation")
+    float v_fwd  = (float)dx * sin_a + (float)dy * cos_a;
+    float v_left = (float)dx * cos_a - (float)dy * sin_a;
+    return (fabsf(v_fwd) >= fabsf(v_left)) ? MOTION_DIR_FORWARD_BACK : MOTION_DIR_LATERAL;
+}
 
 // 横向 cfg 运行时生成 helper (LATERAL_*_SCALE=1.0 时返回跟 base 完全相同的 cfg)
 //   线程: 只在主线程 (move_to_position_internal / move_to_grid_visual_guided_float 等)
