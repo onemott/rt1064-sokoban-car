@@ -174,12 +174,11 @@ extern "C" {
 //   2026-06-11: 加这个维度是为了承认麦轮平移比直行慢 (橡胶辊轴向滑动摩擦 vs 纯滚动),
 //   让横向 v_max/a_acc 可以跟纵向独立 (通过 LATERAL_V_SCALE/LATERAL_A_SCALE 系数)
 //   direction 是辅助维度, 不替代 bucket. profile 选择 = pick(bucket, direction).
-//   2026-06-12 修复 v3: 之前判定按全局 U/D/L/R 字符, 等于把全局方向当车体方向, 但小车已旋 N 度,
+//   2026-06-12 修复: 之前判定按全局 U/D/L/R 字符, 等于把全局方向当车体方向, 但小车已旋 N 度,
 //   车体坐标系下的 "前进/后退" 跟全局 U/D 已经不是一回事. 改成用 motion_dir_from_global_dxdy()
-//   按 (dx,dy) × 车体 yaw 数学对的标准反投影 (yaw=0 车头朝 +X 假设), 按 |v_fwd_body| vs |v_left_body| 比较
-//   (tie-break 纵向). v3 弃用 motion_model.c:2741-2742 的反变换 (跟 line 2725 注释版正变换不互逆,
-//   现场靠 line 2450 -vx 翻转抵消, 但作为 "反投影 ground truth" 用在 rotation case 下仍错位).
-//   这样小车旋了 90° 后, 全局 "D" (车体后退) 判定为 FORWARD_BACK, 跟车体坐标系物理意义一致.
+//   按 (dx,dy) × 车体 yaw 反投影到车体坐标系, 按 |v_fwd_body| vs |v_left_body| 比较 (tie-break 纵向).
+//   这样小车旋了 90° 后, 全局 "D" (车体后退) 判定为 FORWARD_BACK, 跟 move_to_position_internal
+//   内部反变换 (motion_model.c:2720-2721 global_to_robot_vel) 保持一致.
 #define MOTION_DIR_FORWARD_BACK  (0)  // 纵向: 车体前进/后退方向 (|v_fwd_body| >= |v_left_body|)
 #define MOTION_DIR_LATERAL       (1)  // 横向: 车体左右平移方向 (|v_left_body| >  |v_fwd_body|)
 
@@ -195,11 +194,10 @@ extern "C" {
 // 全局方向档变量 — 与 g_motion_profile_bucket 同生命周期, 由上层 (solver 等) 在切 bucket 时同步切 direction
 extern int g_motion_profile_direction;
 
-// 2026-06-12 [6档-profile-fix-v3] direction 判定 helper — extern API, solver 在切 direction 时调
-//   输入: grid 坐标系下 (dx, dy) ∈ {-1,0,+1}² (dx=row 差, dy=col 差)
+// 2026-06-12 [6档-profile-fix] direction 判定 helper — extern API, solver 在切 direction 时调
+//   输入: 全局方向单位向量 (dx, dy) ∈ {-1,0,+1}² (grid 差, row/col 增减)
 //   输出: MOTION_DIR_FORWARD_BACK 或 MOTION_DIR_LATERAL
-//   实现: 1) grid (dx,dy) → 物理 (V_X=dy, V_Y=dx); 2) 数学对的标准反投影 (yaw=0 车头朝 +X 假设);
-//         3) 比 |v_fwd_body| vs |v_left_body|, tie-break 纵向
+//   实现: 按 (dx,dy) × 车体 yaw 反投影, 比 |v_fwd_body| vs |v_left_body|, tie-break 纵向
 //   走 extern "C" 是为了 .cpp solver 调用无链接问题
 extern int motion_dir_from_global_dxdy(int dx, int dy);
 
