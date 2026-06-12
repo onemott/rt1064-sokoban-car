@@ -1726,6 +1726,11 @@ uint8 motion_angle_location_for_push_back_flag=0;
 
 // 发车区偏移补偿记录
 volatile int start_zone_offset_direction = 0; // 0=未记录, 1=向左, 2=向右
+// 2026-06-12 [start-zone-key-control-simple] 发车方向 (main.c KEY1/3 预编译设置)
+//   0 = 未设, fallback SWITCH3 (首次) / g_last_return_zone_is_right (二次+)
+//   1 = UP (全局 -Y), 2 = DOWN (+Y), 3 = LEFT (-X), 4 = RIGHT (+X)
+//   裸 int, 不跨 C/C++, 跟 ENABLE_DEPART_DIR_KEYS (motion_model.h) 配合
+volatile int g_depart_direction = 0;
 // 兼容旧逻辑/调试显示使用：非零表示本轮离开发车区动作已经实际启动。
 // 新的发车交接流程控制不再依赖它，而统一依赖显式的 handoff 状态机。
 volatile int start_zone_offset_time_ms = 0;
@@ -2296,17 +2301,35 @@ static void leave_start_zone_thread_entry(void* parameter) {
    // 因此向左发车（相对于场地的左侧）就是改变全局 X 轴坐标。
    // 假设：向左对应 X 坐标负方向，向右对应 X 坐标正方向（具体正负取决于你的场地定义，这里依常理左负右正处理）。
 
-   float d_X_global = 0.0f;
-   float d_Y_global = 0.0f;
+    float d_X_global = 0.0f;
+    float d_Y_global = 0.0f;
 
-   // 第一次发车：用 SWITCH3 决定方向；第二次及以后：根据返航时选中的发车区反向移出
-   int move_left = 0;
-   if (g_auto_run_count == 0) {
-       move_left = (gpio_get(SWITCH3) == 1);
-   } else {
-       // g_last_return_zone_is_right: 1=右侧发车区→向左移出, 0=左侧发车区→向右移出
-       move_left = g_last_return_zone_is_right;
-   }
+    // 2026-06-12 [start-zone-key-control-simple] 发车方向决策
+    //   优先级: g_depart_direction (main.c KEY1/3 预编译设过) > SWITCH3 (首次) / g_last_return_zone_is_right (二次+)
+    //   上下方向 (UP/DOWN) 时: 走 d_Y_global; 左右方向 (LEFT/RIGHT) 时: 走 d_X_global (跟原 move_left 逻辑一致)
+    //   不用 enum 不动 button.c, 跟之前的 [start-zone-key-control] commit 区别是:
+    //     - 不动 button.c / WIFI_SPI.c (不引入 ENABLE_LEGACY_KEY_LEGACY 宏)
+    //     - g_depart_direction 裸 int, 不在头文件 typedef, 没跨 C/C++ 链接问题
+    int move_left = 0;
+    if (g_depart_direction == 1 || g_depart_direction == 2) {
+        // 上下发车: 走 d_Y_global, move_left 走 d_X_global=0 (后处理在下面 switch)
+        if (g_depart_direction == 1) d_Y_global = -distance_abs; // UP
+        else                          d_Y_global = +distance_abs; // DOWN
+    } else if (g_depart_direction == 3) {
+        // 强制 LEFT
+        move_left = 1;
+    } else if (g_depart_direction == 4) {
+        // 强制 RIGHT
+        move_left = 0;
+    } else {
+        // g_depart_direction == 0 (未设): fallback 老逻辑
+        if (g_auto_run_count == 0) {
+            move_left = (gpio_get(SWITCH3) == 1);
+        } else {
+            // g_last_return_zone_is_right: 1=右侧发车区→向左移出, 0=左侧发车区→向右移出
+            move_left = g_last_return_zone_is_right;
+        }
+    }
 
    if (move_left) {
        rt_kprintf("[NOMAP] %s, moving LEFT globally...\r\n",
@@ -2353,9 +2376,25 @@ static void leave_start_zone_thread_entry(void* parameter) {
        openmv_send_remap();
        rt_thread_mdelay(200);
        openmv_request_map();
-   }
-   move_result = move_to_position_continuous(target_x, target_y);
-   move_stop(); // 确保停止
+    }
+    // 2026-06-12 [start-zone-key-control-simple + direction 修复] 发车段 profile 设置
+    //   修 BUG: 发车 45/40cm 走 move_to_position_continuous (绕过 solver 的 API), 内部读
+    //   g_motion_profile_direction 选 profile, 但发车段之前**完全没设过** direction, 保持
+    //   默认 FORWARD_BACK, 横向移动用了纵向档 v_max/a_acc. 现在按 (d_X_global, d_Y_global)
+    //   算出 grid (dx, dy), 喂 motion_dir_from_global_dxdy() (v5 helper, yaw=0 虚拟车头
+    //   朝 -Y 假设 + 物理/虚拟 180° 偏移补偿, 跟 move_to_position_internal 内部数学一致)
+    //   bucket 选 NORMAL: 45cm = 2.25 grid < 3 grid, 起步摩擦稳 / 末端不冲
+    {
+        extern int g_motion_profile_bucket;
+        extern int g_motion_profile_direction;
+        extern int motion_dir_from_global_dxdy(int dx, int dy);
+        int dx_grid = (int)(d_Y_global / GRID_Y_UNIT + (d_Y_global >= 0 ? 0.5f : -0.5f));  // 物理 Y → grid row
+        int dy_grid = (int)(d_X_global / GRID_X_UNIT + (d_X_global >= 0 ? 0.5f : -0.5f));  // 物理 X → grid col
+        g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
+        g_motion_profile_direction = motion_dir_from_global_dxdy(dx_grid, dy_grid);
+    }
+    move_result = move_to_position_continuous(target_x, target_y);
+    move_stop(); // 确保停止
 
    if (g_start_zone_map_ready_pending != 0u) {
        rt_kprintf("[NOMAP] Valid map became ready during departure. Finish handoff now.\r\n");

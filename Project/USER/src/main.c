@@ -690,8 +690,16 @@ void main(void)
 
         if(rt_sem_trytake(key1_sem) == RT_EOK)
         {
-			
-#if ENABLE_TURN_DRIFT_CORRECTION
+
+#if ENABLE_DEPART_DIR_KEYS
+            // 2026-06-12 [start-zone-key-control-simple] 发车方向 = UP (全局 -Y)
+            //   跟原来 solver_test_turn_angle_only 是不同的功能, #if 互斥
+            //   g_depart_direction 设了之后立刻按 KEY5 启动发车, 方向生效
+            //   二次发车时如果想再换方向, 重新按 KEY1 (覆盖上次设置, 不清)
+            extern volatile int g_depart_direction;
+            g_depart_direction = 1;  // 1=UP
+            buzzer_try_send(1);
+#elif ENABLE_TURN_DRIFT_CORRECTION
             // 漂移补偿机制测试入口:
             //   复刻 execute_observation_turn() 的 anchor 记录
             //   + 调 turn_to_angle 实际旋转 (90 度, 模拟推箱子前转向箱子)
@@ -710,7 +718,7 @@ void main(void)
             extern void solver_test_turn_angle_only(float target_angle);
 			static int i = 0;
             solver_test_turn_angle_only(90.0f*(++i));
-			
+
 #endif
         }
         else if(rt_sem_trytake(key2_sem) == RT_EOK)
@@ -727,6 +735,14 @@ void main(void)
         }
         else if(rt_sem_trytake(key3_sem) == RT_EOK)
         {
+#if ENABLE_DEPART_DIR_KEYS
+            // 2026-06-12 [start-zone-key-control-simple] 发车方向 = DOWN (全局 +Y)
+            //   跟原来 semantic_manual_continue 是不同功能, #if 互斥
+            //   跟 KEY1 同源: g_depart_direction 设了之后立刻按 KEY5 启动发车
+            extern volatile int g_depart_direction;
+            g_depart_direction = 2;  // 2=DOWN
+            buzzer_try_send(1);
+#else
             // 单步调试：继续推进到下一个自然动作断点
             if (visual_debug_is_hold_mode()) {
                 visual_clear_target();
@@ -754,6 +770,7 @@ void main(void)
                            is_pose_observer_enabled(), is_visual_target_tracking_enabled());
                 buzzer_try_send(2);
             }
+#endif
         }
         else if(rt_sem_trytake(key4_sem) == RT_EOK)
         {

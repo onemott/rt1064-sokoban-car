@@ -39,6 +39,14 @@ extern "C" {
 #define PP_ENABLED (0)
 #define MOVE_EXIT_MODE                            MOVE_EXIT_MODE_EXPERIMENTAL_NO_VISUAL_FAIL
 #define VIS_GUIDE_DEBUG_PURE_MODE               (0)
+// [start-zone-key-control-simple 2026-06-12] main.c KEY1/3 触发块里发车方向预编译开关
+//   0 = 屏蔽 (默认, 比赛版安全优先). KEY1/3 走老调试逻辑 (solver_test_turn_angle_only / semantic_manual_continue)
+//   1 = 启用. KEY1 → g_depart_direction = 1 (UP, 全局 -Y), KEY3 → 2 (DOWN, 全局 +Y)
+//        serial_uart.c 决策块读 g_depart_direction, 非 0 时覆盖 SWITCH3 (首次) / g_last_return_zone_is_right (二次+)
+//   KEY5 / KEY4 / 老发车逻辑 / 任何 IPC 资源**完全不动** — 这次只加"在 main.c KEY1/3 块里 #if 一下" + serial_uart.c 一处
+//   volatile int g_depart_direction 声明. 0=none, 1=up, 2=down, 3=left, 4=right. 不用 enum (跨 C/C++ 链接简单)
+//   0/1/2/3/4 跟 v1 一样的语义, 只是类型从 enum 简化为 int
+#define ENABLE_DEPART_DIR_KEYS (0)
 // [strict-inner-pd 2026-06-03] 严格独立内层 PD 总开关 (预编译, 替代旧 AXIS_LOCK_INNER_PD_ENABLED)
 //   1=开启: 丢弃 v_profile (合成方向), 主轴 X/副轴 Y 各跑一套独立 PD, 各有限幅, 副轴不参与 v_mag 合成限幅
 //        主轴 err_x = target_x - current_x, v_x = Kp_x * err + Kd_x * d_err
