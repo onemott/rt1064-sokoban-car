@@ -1731,6 +1731,13 @@ volatile int start_zone_offset_direction = 0; // 0=未记录, 1=向左, 2=向右
 //   1 = UP (全局 -Y), 2 = DOWN (+Y), 3 = LEFT (-X), 4 = RIGHT (+X)
 //   裸 int, 不跨 C/C++, 跟 ENABLE_DEPART_DIR_KEYS (motion_model.h) 配合
 volatile int g_depart_direction = 0;
+// 2026-06-12 [fix-return-zone-original-up-down] 发车区左右标志
+//   跟 start_zone_offset_direction (移出方向) 解耦: SWITCH3/KEY1/KEY3 都只决定"开出去
+//   朝场地哪边", 不决定"从 LEFT 还是 RIGHT 出发". 返航选区只认这个变量.
+//   0 = LEFT 发车区, 1 = RIGHT 发车区 (跟 g_last_return_zone_is_right 同义)
+//   生命周期: 跟 start_zone_offset_direction 同步 (start_zone_handoff_prepare_for_restart
+//   同步清零, 返航在 prepare_for_restart 之前能读到上一次发车时记录的值)
+volatile int g_depart_start_zone_is_right = 0;
 // 兼容旧逻辑/调试显示使用：非零表示本轮离开发车区动作已经实际启动。
 // 新的发车交接流程控制不再依赖它，而统一依赖显式的 handoff 状态机。
 volatile int start_zone_offset_time_ms = 0;
@@ -1973,6 +1980,7 @@ void start_zone_handoff_prepare_for_restart(void)
 {
    start_zone_offset_time_ms = 0;
    start_zone_offset_direction = 0;
+   g_depart_start_zone_is_right = 0; // 2026-06-12 [fix-return-zone-original-up-down] 跟 start_zone_offset_direction 同步清零
    g_start_zone_recorded_valid = 0;
    g_start_zone_recorded_heading_valid = 0;
    g_start_zone_map_ready_pending = 0u;
@@ -2316,31 +2324,59 @@ static void leave_start_zone_thread_entry(void* parameter) {
     //   修 BUG: 之前 KEY1/3 走 d_Y_global 但 move_left 留 0 → 下面 if/else 把 d_X_global 强制 +d,
     //           导致 KEY1 实际走 "右 + 上" 斜线. 现在决策块**直接**算 (d_X, d_Y) 不留 move_left 二阶段.
     int move_left_for_log = 0;  // 跟老 SWITCH3 路径**字字一致**的中间变量, 只读 1 次 SWITCH3
+    // 2026-06-12 [fix-return-zone-original-up-down] 发车区标志中间变量
+    //   KEY1/3 路径不发车区, 必须从 SWITCH3 (首次) / g_last_return_zone_is_right (二次+) 取
+    //   zone_is_right 跟 move_left_for_log 物理意义相反: 1=从 RIGHT 出发, 0=从 LEFT 出发
+    int zone_is_right = 0;
     if (g_depart_direction == 1) {
         d_X_global = 0.0f;
         d_Y_global = -distance_abs;
         start_zone_offset_direction = 3; // UP (新增: 跟 LEFT=1/RIGHT=2 平级)
+        // UP: 不动 d_X, 发车区跟 SWITCH3 / g_last (跟 0-fallback 路径用同一源)
+        if (g_auto_run_count == 0) {
+            zone_is_right = (gpio_get(SWITCH3) == 1) ? 1 : 0; // SWITCH3=HIGH→RIGHT
+        } else {
+            zone_is_right = g_last_return_zone_is_right;
+        }
     } else if (g_depart_direction == 2) {
         d_X_global = 0.0f;
         d_Y_global = +distance_abs;
         start_zone_offset_direction = 4; // DOWN (新增)
+        if (g_auto_run_count == 0) {
+            zone_is_right = (gpio_get(SWITCH3) == 1) ? 1 : 0;
+        } else {
+            zone_is_right = g_last_return_zone_is_right;
+        }
     } else if (g_depart_direction == 3) {
         d_X_global = -distance_abs;
         d_Y_global = 0.0f;
         start_zone_offset_direction = 1; // LEFT (跟原 move_left=1 一致)
         move_left_for_log = 1;
+        // LEFT: 跟原 move_left=1 物理意义一致 → SWITCH3=HIGH 走 RIGHT 区
+        if (g_auto_run_count == 0) {
+            zone_is_right = (gpio_get(SWITCH3) == 1) ? 1 : 0;
+        } else {
+            zone_is_right = g_last_return_zone_is_right;
+        }
     } else if (g_depart_direction == 4) {
         d_X_global = +distance_abs;
         d_Y_global = 0.0f;
         start_zone_offset_direction = 2; // RIGHT (跟原 move_left=0 一致)
         move_left_for_log = 0;
+        if (g_auto_run_count == 0) {
+            zone_is_right = (gpio_get(SWITCH3) == 1) ? 1 : 0;
+        } else {
+            zone_is_right = g_last_return_zone_is_right;
+        }
     } else {
         // g_depart_direction == 0 (未设): fallback 老 SWITCH3 (首次) / g_last_return_zone_is_right (二次+)
         if (g_auto_run_count == 0) {
             move_left_for_log = (gpio_get(SWITCH3) == 1);  // 跟老路径**只读 1 次** SWITCH3
+            zone_is_right = move_left_for_log ? 1 : 0;  // SWITCH3=HIGH→move_left=1→RIGHT
         } else {
             // g_last_return_zone_is_right: 1=右侧发车区→向左移出, 0=左侧发车区→向右移出
             move_left_for_log = g_last_return_zone_is_right;
+            zone_is_right = g_last_return_zone_is_right;
         }
         if (move_left_for_log) {
             d_X_global = -distance_abs; // 全局向左横移 (X负方向)
@@ -2350,6 +2386,9 @@ static void leave_start_zone_thread_entry(void* parameter) {
             start_zone_offset_direction = 2; // 记录向右移出
         }
     }
+    // 2026-06-12 [fix-return-zone-original-up-down] 写回发车区标志
+    //   5 路决策块都设了 zone_is_right, 这里统一写一次 (不破 §4 流程对称)
+    g_depart_start_zone_is_right = zone_is_right;
     
     // 2026-06-12 [start-zone-key-control-simple] 串口日志 + IPS 显示
     //   流程一致性: 5 路 (g_depart_direction 1/2/3/4 + 0-fallback) 走**同一种结构**打印日志/IPS

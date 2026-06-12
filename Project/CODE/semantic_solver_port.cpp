@@ -52,6 +52,12 @@ extern "C" {
     extern volatile float g_start_zone_recorded_heading_deg;
 	extern volatile uint8_t g_start_zone_recorded_heading_valid;
 	extern volatile int   start_zone_offset_direction;  // [fix-2026-06-05] SWITCH3 派生, 选返航区
+	// 2026-06-12 [fix-return-zone-original-up-down] 发车区 LEFT/RIGHT 标志 (跟移出方向解耦)
+	//   跟 start_zone_offset_direction 区别:
+	//     start_zone_offset_direction: 移出方向 (1=LEFT, 2=RIGHT, 3=UP, 4=DOWN), 仅日志用
+	//     g_depart_start_zone_is_right: 发车区在哪边 (0=LEFT, 1=RIGHT), 返航选区用
+	//   KEY1/3 路径: start_zone_offset_direction=3/4 不在返航判断范围, 必须用这个新变量
+	extern volatile int   g_depart_start_zone_is_right;
 	
     extern volatile uint8_t g_start_zone_recorded_heading_valid;
     // 2026-06-01: 三元桶 + 信任度调度 (adaptive-trust-profile)
@@ -6428,17 +6434,22 @@ static void select_nearest_return_target(
     //   RETURN_TO_ORIGINAL_ZONE=1: 用 SWITCH3 派生方向选固定区
     // 行为本体一致 (走 LEFT/RIGHT 候选数组 + 物理坐标 (col+1)*20), 区别只在上一步的选区策略.
     //
-    // start_zone_offset_direction 语义 (serial_uart.c:1730):
-    //   1 = 第一次发车向左移出 (SWITCH3=HIGH, 车从右区 Zone 1 出发) → 返航回 RIGHT
-    //   2 = 第一次发车向右移出 (SWITCH3=LOW,  车从左区 Zone 2 出发) → 返航回 LEFT
-    //   0 = 异常 (未记录), 走下面 fallback 路径选最近
+    // 2026-06-12 [fix-return-zone-original-up-down] 改用 g_depart_start_zone_is_right:
+    //   原用 start_zone_offset_direction (移出方向), 漏了 KEY1/3 (=3, =4) 路径.
+    //   KEY1/3 只决定"开出去朝场地 -Y / +Y", 不决定"从 LEFT 还是 RIGHT 出发".
+    //   发车区永远只有 LEFT/RIGHT, KEY1/3 也得从 SWITCH3 (首次) / g_last (二次+) 取区.
+    //   返航选区需要的是"发车区在哪边", 不是"开出去方向".
     //
-    // 生命周期: start_zone_handoff_prepare_for_restart (serial_uart.c:1972) 清零,
+    // g_depart_start_zone_is_right 语义 (serial_uart.c:1737):
+    //   0 = 从 LEFT 发车区出发  → 返航回 LEFT  (anchor_g0=(5,1))
+    //   1 = 从 RIGHT 发车区出发 → 返航回 RIGHT (anchor_g0=(5,14))
+    //
+    // 生命周期: start_zone_handoff_prepare_for_restart (serial_uart.c:1972/1976) 清零,
     // 但返航在 prepare_for_restart 之前 (select_nearest_return_target 在 solver 线程
     // 调, 返航后才 g_auto_run_count++ 和 prepare_for_restart), 所以关卡一/二返航时
-    // 都能读到上一次发车时记录的方向.
-    if (start_zone_offset_direction == 1 || start_zone_offset_direction == 2) {
-        // 跟 fallback 一样的 LEFT/RIGHT 候选, 但只取 SWITCH3 选的那个
+    // 都能读到上一次发车时记录的区.
+    if (g_depart_start_zone_is_right == 0 || g_depart_start_zone_is_right == 1) {
+        // 跟 fallback 一样的 LEFT/RIGHT 候选, 但只取发车区选的那个
         struct {
             int row, col;
             float row_offset, col_offset;
@@ -6449,9 +6460,9 @@ static void select_nearest_return_target(
             { RETURN_TARGET_LEFT_ROW,  RETURN_TARGET_LEFT_COL,
               RETURN_DOCK_LEFT_ROW_OFFSET_G0,  RETURN_DOCK_LEFT_COL_OFFSET_G0,  "LEFT"  },
         };
-        // 1=向左移出 → 第一次从右区出发 → 选 RIGHT (idx=0)
-        // 2=向右移出 → 第一次从左区出发 → 选 LEFT  (idx=1)
-        int sw_idx = (start_zone_offset_direction == 1) ? 0 : 1;
+        // g_depart_start_zone_is_right=1 → 从 RIGHT 出发 → 选 RIGHT (idx=0)
+        // g_depart_start_zone_is_right=0 → 从 LEFT 出发  → 选 LEFT  (idx=1)
+        int sw_idx = (g_depart_start_zone_is_right == 1) ? 0 : 1;
 
         target->anchor_row_g0 = sw_candidates[sw_idx].row;
         target->anchor_col_g0 = sw_candidates[sw_idx].col;
@@ -6470,14 +6481,14 @@ static void select_nearest_return_target(
         format_return_grid_x100(dock_col_buf, sizeof(dock_col_buf), target->dock_col_g0);
         format_return_grid_x100(row_offset_buf, sizeof(row_offset_buf), target->row_offset_g0);
         format_return_grid_x100(col_offset_buf, sizeof(col_offset_buf), target->col_offset_g0);
-        SDBG_LOG("[P3-RETURN] target=SWITCH3 zone=%s (offset_dir=%d) cur_cm=(%d,%d) dock_g0=(%s,%s) offset_g0=(%s,%s)\n",
-                   target->zone_tag, start_zone_offset_direction,
+        SDBG_LOG("[P3-RETURN] target=ORIGINAL_ZONE zone=%s (start_zone_is_right=%d, offset_dir=%d) cur_cm=(%d,%d) dock_g0=(%s,%s) offset_g0=(%s,%s)\n",
+                   target->zone_tag, g_depart_start_zone_is_right, start_zone_offset_direction,
                    (int)cur_x, (int)cur_y,
                    dock_row_buf, dock_col_buf,
                    row_offset_buf, col_offset_buf);
         return;
     }
-    // start_zone_offset_direction==0: 异常 fallback, 走下面"选最近"路径
+    // g_depart_start_zone_is_right==0: 异常 fallback, 走下面"选最近"路径
 #endif
     
     struct ReturnTarget {

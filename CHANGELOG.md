@@ -1,6 +1,69 @@
 # Changelog
 
-## motion-direction-fix-v5 — 2026-06-12 19:15
+## fix-return-zone-original-up-down — 2026-06-12 21:15
+
+> **修 RETURN_TO_ORIGINAL_ZONE=1 在 KEY1/3 发车方向下失效的 bug.**
+> 用户 2026-06-12 21:14 反馈: 按 KEY1 (UP) 或 KEY3 (DOWN) 发车, 任务结束返航去了"离车最近的"
+> 发车区, 而不是按 SWITCH3 选定的原发车区.
+
+### 根因
+
+`select_nearest_return_target` (semantic_solver_port.cpp:6440) 之前用
+`start_zone_offset_direction` 选返航区, 它的编码是 "移出方向":
+- `1 = LEFT` (SWITCH3=HIGH → 从 RIGHT 区出发向左开)
+- `2 = RIGHT` (SWITCH3=LOW  → 从 LEFT  区出发向右开)
+- `3 = UP` / `4 = DOWN` (KEY1/3 留下的开出去方向)
+- `0 = 未记录`
+
+判断是 `if (start_zone_offset_direction == 1 || == 2)`, **不认 3/4**. KEY1/3 路径下
+`start_zone_offset_direction` 永远是 3 或 4, 所以永远掉 fallback "选最近" — 跟
+`RETURN_TO_ORIGINAL_ZONE=0` 行为一致.
+
+**更深层的问题: 变量名误导.** `start_zone_offset_direction` 记的是"移出方向",
+**不是"发车区"**. KEY1/3 的 UP/DOWN 跟发车区 LEFT/RIGHT 完全是两码事:
+- KEY1/3 决定"车头朝场地 -Y / +Y 方向开出去" (沿场地纵深)
+- SWITCH3 决定"从 LEFT 还是 RIGHT 发车区出发" (场地横排)
+- 返航需要的是后者, 跟 KEY1/3 无关
+
+### 改动 (不破 §4 commit 4 项核对)
+
+1. **新增 `volatile int g_depart_start_zone_is_right`** (serial_uart.c:1737) — 跟
+   `start_zone_offset_direction` 解耦, 专门记"发车区在哪边" (0=LEFT, 1=RIGHT)
+2. **5 路决策块** (serial_uart.c:2319+) 全部用 `zone_is_right` 中间变量记录发车区
+   - KEY1/3 路径: 从 SWITCH3 (首次) / `g_last_return_zone_is_right` (二次+) 读
+   - SWITCH3 fallback 路径: 跟 `move_left_for_log` 同步
+3. **`start_zone_handoff_prepare_for_restart`** (serial_uart.c:1977) 同步清零
+4. **`select_nearest_return_target`** (semantic_solver_port.cpp:6440) 改判
+   `g_depart_start_zone_is_right` (0 或 1), 命中 SWITCH3 派生路径
+
+### 行为对照
+
+| 发车组合 | 移出方向 (offset_dir) | 发车区标志 (zone_is_right) | 返航区 |
+|----------|-----------------------|----------------------------|--------|
+| SWITCH3=HIGH, KEY1 (UP)   | 3 (UP)   | 1 (RIGHT) | RIGHT ✓ |
+| SWITCH3=HIGH, KEY3 (DOWN) | 4 (DOWN) | 1 (RIGHT) | RIGHT ✓ |
+| SWITCH3=HIGH, KEY3 (LEFT 旧) | 1 (LEFT) | 1 (RIGHT) | RIGHT ✓ (跟改前一致) |
+| SWITCH3=HIGH, KEY4 (RIGHT 旧)| 2 (RIGHT) | 1 (RIGHT) | RIGHT ✓ (跟改前一致) |
+| SWITCH3=LOW,  KEY1 (UP)   | 3 (UP)   | 0 (LEFT)  | LEFT  ✓ |
+| SWITCH3=LOW,  KEY3 (DOWN) | 4 (DOWN) | 0 (LEFT)  | LEFT  ✓ |
+| 二次发车, g_last=1, KEY1 (UP) | 3 (UP) | 1 (RIGHT) | RIGHT ✓ |
+
+之前所有 KEY1/3 路径 (前 2 行 + 5-6 行 + 7 行) 都掉 fallback "选最近", 现在全部走 ORIGINAL_ZONE.
+
+### 待用户验证 (上板测试, 写值不动)
+
+- [ ] 刷板后 SWITCH3=HIGH + KEY1 (UP) 发车 → 跑一次关卡一 → 看 `[P3-RETURN]` 日志:
+      `target=ORIGINAL_ZONE zone=RIGHT (start_zone_is_right=1, offset_dir=3)`, 走 RIGHT 区
+- [ ] 刷板后 SWITCH3=LOW + KEY3 (DOWN) 发车 → 跑一次关卡一 → 看日志:
+      `target=ORIGINAL_ZONE zone=LEFT (start_zone_is_right=0, offset_dir=4)`, 走 LEFT 区
+
+### 已知行为不变
+
+- SWITCH3 单独发车 (没按 KEY1/3, 走 0-fallback): 行为完全跟改前一致, 走的还是 SWITCH3 派生
+- KEY3/4 路径 (LEFT/RIGHT, 等同 SWITCH3 fallback): 行为完全跟改前一致
+- `g_last_return_zone_is_right` 的赋值点没动 (6463/6522 行), 二次发车选区逻辑不变
+
+
 
 > **修 v4 的 BUG: 忘了物理车头跟虚拟车头反装 180°, helper 用了物理 yaw 而不是虚拟 yaw**
 > 用户 2026-06-12 19:15 确认: 上电时虚拟车头朝 -Y (上), 但物理车头朝 +Y (下), 差 180° 由
