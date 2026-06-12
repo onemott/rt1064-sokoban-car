@@ -182,7 +182,8 @@ void button_init(void) {
 
 #if ENABLE_LEGACY_KEY_LEGACY
   // 2026-06-12 [start-zone-key-control] legacy 模式: key*_sem + menu_key*_sem 全部创建
-  //   比赛正式版 (ENABLE_LEGACY_KEY_LEGACY=0) 走 #else 分支, 也创建 sem (但只是 stub, 见下)
+  //   比赛正式版 (ENABLE_LEGACY_KEY_LEGACY=0) 走 #else 分支, 不创建 sem
+  //   节省 IPC 资源, 跟"屏蔽"逻辑一致
   key1_sem = rt_sem_create("key1", 0, RT_IPC_FLAG_FIFO);
   key2_sem = rt_sem_create("key2", 0, RT_IPC_FLAG_FIFO);
   key3_sem = rt_sem_create("key3", 0, RT_IPC_FLAG_FIFO);
@@ -195,25 +196,10 @@ void button_init(void) {
   menu_key4_sem = rt_sem_create("menu_k4", 0, RT_IPC_FLAG_FIFO);
   menu_key5_sem = rt_sem_create("menu_k5", 0, RT_IPC_FLAG_FIFO);
 #else
-  // 比赛正式版: 5 个 key sem 都创建**成 stub** (initial=0, 没人 release)
-  //   为什么: display_demo.c:801,823 + parameter_wifi_adjustment.c:20 三个地方
-  //   rt_sem_trytake(key3_sem) 在 main loop 调, RT-Thread 的 rt_sem_trytake 内部会
-  //   RT_ASSERT(sem != RT_NULL) (见 ipc.c:336), 传 RT_NULL 触发 assertion 死机
-  //   (commit dac9bc2 + 65c9116 用户实测的 (sem != RT_NULL) assertion failed at
-  //   function:rt_sem_take, line number:336 就是这个根因)
-  //   修法: 创建 stub sem, 永远不会被 release, trytake 永远拿不到, 但不会 NULL assertion 死机.
-  //   menu_key*_sem 同样创建 stub (key_sem_scan() 没人调, 死代码, 但为了保险也创建).
-  key1_sem = rt_sem_create("key1", 0, RT_IPC_FLAG_FIFO);
-  key2_sem = rt_sem_create("key2", 0, RT_IPC_FLAG_FIFO);
-  key3_sem = rt_sem_create("key3", 0, RT_IPC_FLAG_FIFO);
-  key4_sem = rt_sem_create("key4", 0, RT_IPC_FLAG_FIFO);
-  key5_sem = rt_sem_create("key5", 0, RT_IPC_FLAG_FIFO);
-
-  menu_key1_sem = rt_sem_create("menu_k1", 0, RT_IPC_FLAG_FIFO);
-  menu_key2_sem = rt_sem_create("menu_k2", 0, RT_IPC_FLAG_FIFO);
-  menu_key3_sem = rt_sem_create("menu_k3", 0, RT_IPC_FLAG_FIFO);
-  menu_key4_sem = rt_sem_create("menu_k4", 0, RT_IPC_FLAG_FIFO);
-  menu_key5_sem = rt_sem_create("menu_k5", 0, RT_IPC_FLAG_FIFO);
+  // 比赛正式版: 5 个 key sem 都不创建, KEY1/3/5 直接消费 (button_entry #else 分支)
+  // menu_key*_sem 也不创建 (menu 流程早就断的, 见 button_entry 注释)
+  (void)key1_sem; (void)key2_sem; (void)key3_sem; (void)key4_sem; (void)key5_sem;
+  (void)menu_key1_sem; (void)menu_key2_sem; (void)menu_key3_sem; (void)menu_key4_sem; (void)menu_key5_sem;
 #endif
 
   timer1 = rt_timer_create("button", button_entry, RT_NULL, 20,
