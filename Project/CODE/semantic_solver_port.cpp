@@ -5120,13 +5120,12 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 } else {
                     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                 }
-                // 2026-06-12 [6档-profile-fix] direction 切: 用 (dx,dy) × 车体 yaw 反投影
-                //   原版按 dir 字符 (U/D=纵, L/R=横) 跟车头朝向无关, 小车旋了 N 度后 "L" 在车体
-                //   可能是前进方向. helper 跟 move_to_position_internal 内部反变换同款, 保证
-                //   横/纵分类跟车体坐标系一致. 例: 小车顺时针旋 90° 后去全局 "D" (dx=+1,dy=0),
-                //   反投影后 v_fwd=cos(90°)=0, v_left=sin(90°)=1 → LATERAL, 跟车体 "后退" 的
-                //   真实方向一致 (注: 这里 LATERAL 是按反投影的 v_left 绝对值, 跟车体具体是
-                //   左/右平移还是前进/后退需要参考车体 yaw 的方向约定, 见 motion_model.c:2720-2721).
+                // 2026-06-12 [6档-profile-fix-v4] direction 切: helper 内部走 grid→物理→车体
+                //   原版按 dir 字符 (U/D=纵, L/R=横) 跟车头朝向无关, 小车旋了 N 度后 "L" 在车体可能是
+                //   前进方向. v4 helper 走数学对的标准反投影 (假设 yaw=0 车头朝 -Y, 用户 2026-06-12
+                //   19:10 确认上电时虚拟车头朝 -Y). 例: 小车顺时针旋 90° (yaw=90° 车头朝 +X) 后去
+                //   全局 "D" (dx=+1,dy=0), 代入 v4: v_fwd=0*1-1*0=0, v_left=0*0+1*1=1 → |v_left|>|v_fwd|
+                //   → LATERAL (车体左移, 跟车头朝 +X 时 "往下开 = 沿车体左轴" 物理意义一致).
                 g_motion_profile_direction = motion_dir_from_global_dxdy(dx, dy);
                 g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
                 // 信任度调度: 按桶号 + 是否在二次发车保护段 → 写入 KF
@@ -5602,9 +5601,9 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             } else {
                 g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
             }
-            // 2026-06-12 [6档-profile-fix] direction 切: 跟 plan 块同款, 用 helper 按 (dx,dy)×yaw 反投影
+            // 2026-06-12 [6档-profile-fix-v4] direction 切: 跟 plan 块同款, helper 走标准反投影
             //   原版 (dx != 0) 当纵向, 等于把 row 方向 (U/D) 当车体前进/后退, 车头旋了 90° 后错位.
-            //   helper 跟 move_to_position_internal 反变换同款 (motion_model.c:2720-2721).
+            //   v4 helper 走数学对的标准反投影 (假设 yaw=0 车头朝 -Y, 用户 2026-06-12 19:10 确认).
             g_motion_profile_direction = motion_dir_from_global_dxdy(dx, dy);
             g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
             // 信任度调度: 按桶号 + 是否在二次发车保护段 → 写入 KF

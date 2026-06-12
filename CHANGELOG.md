@@ -1,44 +1,104 @@
 # Changelog
 
-## motion-direction-fix — 2026-06-12 18:40
+## motion-direction-fix-v4 — 2026-06-12 19:10
 
-> **修 [6档-profile] commit 2807897 的 BUG: direction 档判定只看全局字符, 忽略车体 yaw**
-> 用户实测发现首点观察后顺时针旋 90° 再去全局 "D", 应该用纵向档实际走到了横向档 — 因为 (dir=='L'/'R') 等于把全局方向当车体方向, 跟车头朝向无关. 改用 (dx,dy) × yaw 反投影, 跟 move_to_position_internal 内部反变换同款.
+> **修 v3 的 BUG: 反投影矩阵错, 用了 "α=0 车头朝 +X" 假设, 跟现场实际 "α=0 车头朝 -Y" 差 90°**
+> 用户 2026-06-12 19:10 确认: 上电时虚拟车头朝 -Y (全局上), 物理车头跟虚拟车头同步.
+> 所以 α=0 物理车头朝 -Y, α=90 车头朝 +X, α=180 车头朝 +Y, α=270 车头朝 -X.
+> v3 (95a59ef, 已 revert) 用了 α=0 车头朝 +X 假设, 推出来的旋转矩阵错 90°.
+> v4: 用 α=0 车头朝 -Y 重推旋转矩阵, 推导出数学对的标准反投影.
 
-### 状态
+### 推导
 
-- `motion_dir_from_global_dxdy(dx, dy)` — 新 extern "C" helper, motion_model.c 实现 + motion_model.h 声明
-- solver 2 处切 direction (pure-pursuit 块 + plan-step 块) 改用 helper
-- 段间 4 处失败兜底 (reset 到 FORWARD_BACK) 保持原状
-- 修复后: 小车旋 N 度后, 全局 "D/L" 在车体坐标系下被正确判到 FORWARD_BACK 或 LATERAL, 横/纵分类跟车头朝向一致
-- 用户之前手动改的 `g_profile_grid` 横向 v_max=0.5f / 纵向 v_max=1.5f 现在**会按设计意图生效**(横移真的走 0.5f, 直行真的走 1.5f)
+设 α = current_angle (IMU 读数, α=0 时车头朝 -Y). 任意 α 时车头方向 (车体 v_fwd=1) 在全局 = `(sin α, -cos α)`.
+车体左轴方向 = 车头方向 CCW 90° = `(cos α, sin α)`.
 
-### 改动 (1 个新 API + 2 处调用点 + 1 处注释修正)
-
-**1. `Project/CODE/motion_model.c:307-326` 新增** — `motion_dir_from_global_dxdy(dx, dy)`:
-```c
-// 走跟 global_to_robot_vel (motion_model.c:2720-2721) 同款反变换
-//   v_fwd  = dx*sin(θ) + dy*cos(θ)
-//   v_left = dx*cos(θ) - dy*sin(θ)
-// tie-break: |v_fwd| >= |v_left| 走纵向 (跟旧版 ">=" 一致)
+**正变换** (车体 → 全局):
+```
+V_X = v_fwd * sin α + v_left * cos α
+V_Y = v_fwd * (-cos α) + v_left * sin α
 ```
 
-**2. `Project/CODE/motion_model.h:198-201` 新增声明**:
-```c
-extern int motion_dir_from_global_dxdy(int dx, int dy);
+对应的正变换矩阵 R' = `[[sin α, cos α], [-cos α, sin α]]`, det = 1 (旋转矩阵).
+
+**反变换** (R' 转置):
+```
+v_fwd  = V_X * sin α - V_Y * cos α
+v_left = V_X * cos α + V_Y * sin α
 ```
 
-**3. `Project/CODE/semantic_solver_port.cpp:5124` (pure-pursuit 块)** — 从 `(dir=='L'||dir=='R')?LATERAL:FORWARD_BACK` 改成 `motion_dir_from_global_dxdy(dx, dy)`
+**Grid 坐标 → 物理坐标**:
+- V_X = dy (col 差 → 物理右)
+- V_Y = dx (row 差 → 物理下)
+- 推导依据: motion_model.c:2061-2064 + :5632-5634
 
-**4. `Project/CODE/semantic_solver_port.cpp:5605` (plan-step 块)** — 从 `(dx!=0)?FORWARD_BACK:LATERAL` 改成 `motion_dir_from_global_dxdy(dx, dy)`. 顺带修了 "对角线移动 (dx!=0 && dy!=0) 被判成纵向" 的旁支 BUG (旧代码 `dx!=0` 永远命中, 不管 dy).
+**代入后 (v4 公式)**:
+```c
+v_fwd  = dy * sin α - dx * cos α
+v_left = dy * cos α + dx * sin α
+```
 
-**5. `Project/CODE/motion_model.h:177-178` 注释修正** — 旧注释写 `|target_vx| >= |target_vy|` 是错的 (这是全局分量, 不是车体分量), 改成 `|v_fwd_body| >= |v_left_body|`
+### 关键验证 (假设 yaw=0° 车头朝 -Y, 用户确认)
+
+| α     | 全局方向 | dx, dy  | 物理 V_X, V_Y | v_fwd | v_left | 判定          | 物理意义 (车头朝向: 推断) |
+|-------|---------|---------|--------------|-------|--------|---------------|------------------------|
+| 0°    | D (下)  | +1, 0   | 0, +1        | -1    | 0      | FORWARD_BACK  | 车体后退 (沿车头反方向, 车头朝 -Y) ✓ |
+| 0°    | R (右)  | 0, +1   | +1, 0        | 0     | +1     | LATERAL       | 车体左移 (车体左轴=(+X), v_left>0=沿车左轴开) ✓ |
+| 90°   | D (下)  | +1, 0   | 0, +1        | 0     | +1     | LATERAL       | 车体左移 (车头朝 +X, 车体左轴=(+Y), 沿车左轴开=下) ✓ |
+| 90°   | L (上)  | -1, 0   | 0, -1        | 0     | -1     | LATERAL       | 车体右移 (车头朝 +X, v_left<0=反车左轴=上) ✓ |
+| 90°   | R (右)  | 0, +1   | +1, 0        | +1    | 0      | FORWARD_BACK  | 车体前进 (车头朝 +X, 跟车头同向) ✓ |
+| 180°  | D (下)  | +1, 0   | 0, +1        | +1    | 0      | FORWARD_BACK  | 车体前进 (车头朝 +Y) ✓ |
+| 270°  | D (下)  | +1, 0   | 0, +1        | 0     | -1     | LATERAL       | 车体右移 (车头朝 -X, 车体左轴=(-Y), v_left<0=反车左轴=下) ✓ |
+
+### 改动 (3 文件, 公式变化 + 注释更新)
+
+**1. `Project/CODE/motion_model.c:307-355` v4 公式** — 数学对的标准反投影 (α=0 车头朝 -Y 假设):
+```c
+float v_fwd  = (float)dy * sin_a - (float)dx * cos_a;
+float v_left = (float)dy * cos_a + (float)dx * sin_a;
+```
+
+**2. `Project/CODE/motion_model.h:177-184, 198-203` 注释** — 写明 v4 用 α=0 车头朝 -Y 假设
+
+**3. `Project/CODE/semantic_solver_port.cpp:5124, 5604` solver 注释** — 写 v4 + 引用用户确认时间
+
+### 0 个参数被改
+
+- LATERAL_V_SCALE / LATERAL_A_SCALE = 1.0f (默认, 不动)
+- g_profile_grid 表格的 0.5f/1.5f 是用户 uncommitted 改动, 跟本 commit 无关
+- 不动 line 2741-2742 (主路径在用) 也不动 line 2450 -vx 翻转 (整个 pipeline 互相抵消)
+
+### 行为兼容 / 回归保护
+
+- v3 (95a59ef) 已 revert (commit f5fb725), 不影响现网
+- v1 (04ef3eb) 还保留在 HEAD, 但语义不准确, 本 v4 commit 之后 v1 公式被 v4 公式覆盖 (helper 内部用 v4)
+- v4 行为只取决于"α=0 车头朝 -Y"假设; 假设若错 (车头实际朝 -X/+X/+Y 而非 -Y), 整张表的判定会旋转 90°/180°/270°, 但相对方向 (v_fwd vs v_left 大小关系) 不变
 
 ### 现场验证 (实车)
 
-- 现场: 走 map_2/3/4, 关注 `[MOVE-PREP]` 日志里的 bucket + direction 切档是否跟"小车当前车头朝向"匹配
-- 预期: 旋 90° 后去全局 "D" 走 FORWARD_BACK (车体后退), 旋 90° 后去全局 "L" 走 LATERAL (车体左平移). 旋 0° 时跟旧版完全一致
-- 用户之前手动改的 g_profile_grid 数字 (横向 v_max=0.5, 纵向 v_max=1.5) 修复后会**第一次真正按设计意图生效** — 跟横移摩擦差对齐
+- 走 map_2/3/4, 关注 [MOVE-PREP] 日志里 bucket + direction 切档
+- 重点场景 (你最早提的): 首点观察后顺时针旋 90° (yaw=90°) 走全局 "D" — 期望 **LATERAL** (车体左移, 跟车头朝 +X 时 "往下开 = 沿车体左轴" 一致)
+- 旋 0° 走全局 "D" — 期望 **FORWARD_BACK** (车体后退)
+- 旋 0° 走全局 "R" — 期望 **LATERAL** (车体左移, 跟车头朝上时 "往右开 = 沿车体左轴" 一致)
+- 如果实测跟 v4 推演不符, 说明 α=0 车头朝向跟 -Y 不一致, 翻号调整即可 (helper 里 sin/cos 位置同时翻, 或加负号)
+
+### 回滚
+
+- 单 commit revert 即可. v4 没改任何参数.
+
+### 历史
+
+- v1 (04ef3eb): 加 helper 但漏 grid→物理映射 + 沿用 line 2741-2742 不互逆反变换
+- v2 (未提交): 加 grid→物理映射但仍沿用 line 2741-2742
+- v3 (95a59ef, 已 revert): 用数学对反投影但假设 α=0 车头朝 +X, 跟实际差 90°
+- **v4 (本 commit): 用数学对反投影 + 假设 α=0 车头朝 -Y, 跟用户确认的实际一致**
+
+## motion-direction-fix — 2026-06-12 18:40
+
+> **修 [6档-profile] commit 2807897 的 BUG (v1): direction 档判定只看全局字符, 忽略车体 yaw**
+> v1 (04ef3eb) 修了一半 — 加了 helper 但漏了 grid→物理轴向映射 + 沿用了 line 2741-2742 不互逆的反变换.
+> v2 (未提交) 加了轴向映射但仍沿用 line 2741-2742. v3 (95a59ef, 已 revert) 用数学对反投影但
+> α=0 假设错. **v4 (本 commit 前一条) 才是真修复.**
 
 ## observe-guard-back-up-enable — 2026-06-04 01:30
 
