@@ -304,24 +304,60 @@ const MotionProfileConfig g_profile_grid[3][2] = {
     { {0.7f, 3.0f, 3.0f, 0.05f, 0.0f}, {0.7f, 3.0f, 3.0f, 0.05f, 0.0f} },
 };
 
-// 2026-06-12 [6档-profile-fix] direction 判定 helper — 按全局方向 (dx,dy) × 车体 yaw 反投影
-//   修复 commit 2807897 的 BUG: 原版用 "dir==L/R" 判断横纵, 等于把全局 U/D/L/R 当车体方向,
-//   但小车已经旋了 N 度, 所谓 "L/R 横向" 在车体坐标系下可能是前进/后退. 这里改用跟 move_to_position_internal
-//   同款反变换 (global_to_robot_vel, motion_model.c:2720-2721), 把全局单位方向投到车体坐标系,
-//   按 |v_fwd_body| vs |v_left_body| 判定横纵. tie-break: 纵向优先 (跟旧版 ">= " 保持一致).
+// 2026-06-12 [6档-profile-fix-v3] direction 判定 helper — 数学对的反投影
+//   修复 commit 2807897 的 BUG (v3): 原版用 "dir==L/R" 判断横纵, 等于把全局 U/D/L/R 当车体方向,
+//   但小车已经旋了 N 度, "L/R 横向" 在车体坐标系下可能是前进/后退.
+//
+//   v1 (04ef3eb) 错把 grid (dx,dy) 直接当 (V_X,V_Y) 喂给反变换, 漏 grid→物理的轴向映射.
+//   v2 加了 grid→物理映射, 但沿用 motion_model.c:2741-2742 现场反变换公式 — 这公式跟 line 2725
+//      注释版的正变换数学上不互逆 (line 2450 apply_mecanum_kinematics 有 -vx 翻转抵消, 所以
+//      现场主路径开起来"对的", 但作为"反投影 ground truth"用, 在旋转 case 下判定仍错位).
+//      用户实测反馈: "前进后退档也对所有方向都生效了" — v2 把"车体后退方向"判定为 LATERAL.
+//   v3: 完全弃用 line 2741-2742 的反变换, 改用数学对的反变换 (从 line 2725 注释版正变换反推):
+//      正变换 (注释): V_X = v_fwd*cos(θ) - v_left*sin(θ)
+//                    V_Y = -v_fwd*sin(θ) - v_left*cos(θ)
+//      数学对的反变换: v_fwd  = V_X*cos(θ) - V_Y*sin(θ)
+//                     v_left = -V_X*sin(θ) - V_Y*cos(θ)
+//      这是 yaw=0 车头朝 +X (Global Right) 假设下的标准反变换, 物理上 self-consistent.
+//
+//   Grid 坐标 → 物理坐标轴向映射 (跟 v2 一样):
+//     - grid x (point.x) = row, 增=下=D 方向 ↔ 物理 Y
+//     - grid y (point.y) = col, 增=右=R 方向 ↔ 物理 X
+//     推导依据: motion_model.c:2061-2064 (*col ← pose->x_cm, *row ← pose->y_cm) 和
+//               motion_model.c:5632-5634 (target_physical_x ← target_pos.y * GRID_X_UNIT).
+//     所以单位向量: V_X = dy (col 差), V_Y = dx (row 差). 系数 20cm 投影时无关, 省去.
+//
+//   验证: yaw=90° 车头朝 -Y (上, 北). 全局 D (dx=+1, dy=0) = 物理 V_Y=+1 (下, 南).
+//     v_fwd  = 0*cos(90°) - 1*sin(90°) = -1   (车体后退, 沿车头反方向)
+//     v_left = -0*sin(90°) - 1*cos(90°) = 0
+//     |v_fwd|=1 >= |v_left|=0 → FORWARD_BACK ✓ (跟用户期望"车体后退 = 纵向"一致)
+//
+//   验证: yaw=0° 车头朝 +X (右). 全局 D (dx=+1, dy=0) = 物理 V_Y=+1 (下).
+//     v_fwd  = 0*1 - 1*0 = 0       (车体不前进)
+//     v_left = -0*0 - 1*1 = -1      (车体右移, v_left<0 表示右移)
+//     |v_fwd|=0 < |v_left|=1 → LATERAL ✓ (车体右移 = 横向, 跟 user 设计意图"区分前进后退 vs 左右平移"一致)
+//
+//   验证: yaw=0° 车头朝 +X (右). 全局 R (dx=0, dy=+1) = 物理 V_X=+1 (右).
+//     v_fwd  = 1*1 - 0*0 = 1
+//     v_left = -1*0 - 0*1 = 0
+//     |v_fwd|=1 >= |v_left|=0 → FORWARD_BACK ✓ (车体前进, 跟车头朝右一致)
+//
 //   线程: 只在主线程, 不需要加锁.
 //   暴露成 extern (非 static) 是因为要跨 .cpp 调, 走 motion_model.h 的 extern "C" 声明.
 int motion_dir_from_global_dxdy(int dx, int dy) {
     if (dx == 0 && dy == 0) {
         return MOTION_DIR_FORWARD_BACK;  // 无方向 → 默认纵向 (跟旧版 dir==0 行为一致, 不会进 pick)
     }
-    // 单位向量 (dx,dy) ∈ {-1,0,+1}², 距离信息不重要, 投影只比绝对值
+    // [v3] 数学对的反变换 (从 motion_model.c:2725 注释版正变换反推, 不沿用 line 2741-2742)
+    //   V_X = dy (grid col 差 → 物理右)
+    //   V_Y = dx (grid row 差 → 物理下)
+    //   v_fwd  = V_X*cos(θ) - V_Y*sin(θ)
+    //   v_left = -V_X*sin(θ) - V_Y*cos(θ)
     float alpha_rad = (float)current_angle * DEGREE_TO_RAD;
     float cos_a = (float)my_cos(alpha_rad);
     float sin_a = (float)my_sin(alpha_rad);
-    // 反变换 (跟 motion_model.c:2720-2721 同款, 见该函数注释的 "Derived Inverse Transformation")
-    float v_fwd  = (float)dx * sin_a + (float)dy * cos_a;
-    float v_left = (float)dx * cos_a - (float)dy * sin_a;
+    float v_fwd  = (float)dy * cos_a - (float)dx * sin_a;
+    float v_left = -(float)dy * sin_a - (float)dx * cos_a;
     return (fabsf(v_fwd) >= fabsf(v_left)) ? MOTION_DIR_FORWARD_BACK : MOTION_DIR_LATERAL;
 }
 
