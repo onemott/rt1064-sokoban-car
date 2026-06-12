@@ -2368,6 +2368,13 @@ static void leave_start_zone_thread_entry(void* parameter) {
         else if (g_depart_direction == 4) lbl = "RIGHT";
         ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "方向%s:%.0fcm",
                       lbl, distance_abs);
+        // 2026-06-12 [start-zone-key-control-simple] 读后清 0
+        //   修"不按 KEY1/3 + 直接 KEY5"时, 残留上次的 g_depart_direction 强制走 UP/DOWN
+        //   而非 SWITCH3 老逻辑. 决策块读完值立刻清 0, 下次发车重读 g_depart_direction:
+        //     - 0 = 未设, 走 SWITCH3
+        //     - 1/2/3/4 = KEY1/3 这次设过的新值
+        //   行为保证: 不按 KEY1/3 + 直接 KEY5 → 走 SWITCH3, 跟改前**完全一致** (含 2 次发车)
+        g_depart_direction = 0;
     }
     
     // 直接在全局坐标系上叠加增量，不考虑车身当前朝向，确保在场地中的绝对位移是正确的
