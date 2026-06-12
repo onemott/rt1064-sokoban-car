@@ -304,62 +304,63 @@ const MotionProfileConfig g_profile_grid[3][2] = {
     { {0.7f, 3.0f, 3.0f, 0.05f, 0.0f}, {0.7f, 3.0f, 3.0f, 0.05f, 0.0f} },
 };
 
-// 2026-06-12 [6档-profile-fix-v4] direction 判定 helper — 数学对的标准反投影
-//   修复 commit 2807897 的 BUG (v4): 原版用 "dir==L/R" 判断横纵, 等于把全局 U/D/L/R 当车体方向,
+// 2026-06-12 [6档-profile-fix-v5] direction 判定 helper — 数学对的标准反投影 + 虚拟车头 yaw
+//   修复 commit 2807897 的 BUG (v5): 原版用 "dir==L/R" 判断横纵, 等于把全局 U/D/L/R 当车体方向,
 //   但小车已经旋了 N 度, "L/R 横向" 在车体坐标系下可能是前进/后退.
 //
 //   v1 (04ef3eb) 错把 grid (dx,dy) 直接当 (V_X, V_Y) 喂给反变换, 漏 grid→物理的轴向映射.
 //   v3 (95a59ef, 已 revert) 用了反投影但假设 "α=0 车头朝 +X", 跟现场实际 "α=0 车头朝 -Y (上)" 差 90°.
-//   v4: 用 "α=0 车头朝 -Y (全局上)" 作为基础假设 (用户 2026-06-12 19:10 确认: 上电时虚拟车头朝 -Y,
-//       物理车头跟虚拟车头同步), 推对应的旋转矩阵和反变换.
+//   v4 (8acf542) 用了 α=0 车头朝 -Y 假设, 但**忘了物理车头跟虚拟车头反装 180°** — 用户 2026-06-12
+//      19:15 确认: 上电时虚拟车头朝 -Y (上), 物理车头朝 +Y (下), 差 180° 由
+//      target_board_offset_init(180.0f) 补偿 (motion_model.c:182-184, motion_model.c:44, 求解器
+//      用的虚拟车头角度 = current_angle + g_target_board_offset_deg, 见 semantic_solver_port.cpp:6166).
+//   v5: 跟 v4 同款反投影公式, 但输入用 α_virt = current_angle + g_target_board_offset_deg (默认 180).
+//      任务方向基于虚拟世界, 物理 yaw 转虚拟 yaw 后再算 (跟 turn_to_angle 的处理对齐).
 //
-//   推导:
-//   设 α = current_angle (IMU 读数, α=0 时车头朝 -Y). 任意 α 时车头方向 (车体 v_fwd=1) 在全局 = (sin α, -cos α).
-//   车体左轴方向 = 车头方向 CCW 90° = (cos α, sin α).
-//   正变换 (车体 → 全局):
-//     V_X = v_fwd * sin α + v_left * cos α
-//     V_Y = v_fwd * (-cos α) + v_left * sin α
-//        = -v_fwd * cos α + v_left * sin α
-//   对应的正变换矩阵 R' = [[sin α, cos α], [-cos α, sin α]], det = sin²α + cos²α = 1 (旋转矩阵).
-//   反变换 (R' 转置):
-//     v_fwd  = V_X * sin α + V_Y * (-cos α) = V_X * sin α - V_Y * cos α
-//     v_left = V_X * cos α + V_Y * sin α
+//   推导 (假设 α_virt=0 虚拟车头朝 -Y, 用户确认):
+//     任意 α_virt 时车头方向 (车体 v_fwd=1) 在全局 = (sin α, -cos α).
+//     车体左轴方向 = 车头方向 CCW 90° = (cos α, sin α).
+//     正变换 (车体 → 全局):
+//       V_X = v_fwd * sin α + v_left * cos α
+//       V_Y = v_fwd * (-cos α) + v_left * sin α
+//     反变换:
+//       v_fwd  = V_X * sin α - V_Y * cos α
+//       v_left = V_X * cos α + V_Y * sin α
 //
-//   Grid 坐标 → 物理坐标轴向映射 (跟 v2/v3 一致):
-//     - grid x (point.x) = row, 增=下=D 方向 ↔ 物理 Y (下)
-//     - grid y (point.y) = col, 增=右=R 方向 ↔ 物理 X (右)
-//     推导依据: motion_model.c:2061-2064 (*col ← pose->x_cm) + :5632-5634 (target_physical_x ← target_pos.y * GRID_X_UNIT)
-//     所以单位向量: V_X = dy (col 差), V_Y = dx (row 差). 系数 20cm 投影时无关, 省去.
+//   Grid 坐标 → 物理坐标轴向映射:
+//     - V_X = dy (col 差 → 物理右)
+//     - V_Y = dx (row 差 → 物理下)
+//     推导依据: motion_model.c:2061-2064 + :5632-5634
 //
-//   代入后 (v4 公式):
-//     v_fwd  = dy * sin α - dx * cos α
-//     v_left = dy * cos α + dx * sin α
+//   代入后 (v5 公式, 跟 v4 同款但 α = α_virt):
+//     v_fwd  = dy * sin α_virt - dx * cos α_virt
+//     v_left = dy * cos α_virt + dx * sin α_virt
+//     其中 α_virt = current_angle + g_target_board_offset_deg
 //
-//   关键验证 (假设 yaw=0° 车头朝 -Y):
-//     α=0°,  全局 D (dx=+1, dy=0) = 物理 V_Y=+1 (下).
+//   关键验证 (假设 yaw=0° 虚拟车头朝 -Y):
+//     α_virt=0°,  全局 D (dx=+1, dy=0) = 物理 V_Y=+1 (下).
 //       v_fwd = 0*0 - 1*1 = -1   (车体后退, 沿车头反方向) ✓
 //       v_left = 0*1 + 1*0 = 0
 //       |v_fwd|=1 >= |v_left|=0 → FORWARD_BACK ✓
 //
-//     α=0°,  全局 R (dx=0, dy=+1) = 物理 V_X=+1 (右).
+//     α_virt=0°,  全局 R (dx=0, dy=+1) = 物理 V_X=+1 (右).
 //       v_fwd = 1*0 - 0*1 = 0
-//       v_left = 1*1 + 0*0 = +1  (车体左轴 = (1, 0) 全局右, v_left>0 沿车体左轴开 = 车体左移)
+//       v_left = 1*1 + 0*0 = +1  (车体左移) ✓
 //       |v_fwd|=0 < |v_left|=1 → LATERAL ✓
 //
-//     α=90° (车头朝 +X, 顺时针 90°), 全局 D (dx=+1, dy=0):
+//     α_virt=90° (虚拟车头朝 +X, 物理车头朝 -X), 全局 D (dx=+1, dy=0):
 //       v_fwd = 0*1 - 1*0 = 0
-//       v_left = 0*0 + 1*1 = +1  (车体左轴 = (0, 1) 全局下, v_left>0 = 车体左移 = 往下开 = 全局 D) ✓
+//       v_left = 0*0 + 1*1 = +1  (车体左移, 车体左轴=全局 +Y) ✓
 //       |v_fwd|=0 < |v_left|=1 → LATERAL ✓
 //
-//     α=90°, 全局 L (dx=-1, dy=0) = 物理 V_Y=-1 (上).
-//       v_fwd = 0*1 - (-1)*0 = 0
-//       v_left = 0*0 + (-1)*1 = -1  (v_left<0 = 车体右移 = 沿车体左轴反方向 = 往全局上开 = 全局 L) ✓
-//       |v_fwd|=0 < |v_left|=1 → LATERAL ✓
-//
-//     α=90°, 全局 R (dx=0, dy=+1) = 物理 V_X=+1 (右) = 跟车头同向 → 车体前进.
+//     α_virt=90°, 全局 R (dx=0, dy=+1) = 物理 V_X=+1 (右) = 跟虚拟车头同向 → 车体前进.
 //       v_fwd = 1*1 - 0*0 = +1
 //       v_left = 1*0 + 0*1 = 0
-//       |v_fwd|=1 >= |v_left|=0 → FORWARD_BACK ✓ (车体前进) ✓
+//       |v_fwd|=1 >= |v_left|=0 → FORWARD_BACK ✓
+//
+//   跟 v4 的关键差异: 同样 dx=+1,dy=0, 同样 v4 helper 算出 LATERAL, 但**含义不同**:
+//     v4 (直接用 current_angle): "物理车头朝 +X 时去全局 D → 车体左移"
+//     v5 (用 α_virt = current_angle + 180): "虚拟车头朝 +X 时去全局 D → 车体左移" (物理车头实际朝 -X)
 //
 //   线程: 只在主线程, 不需要加锁.
 //   暴露成 extern (非 static) 是因为要跨 .cpp 调, 走 motion_model.h 的 extern "C" 声明.
@@ -367,12 +368,16 @@ int motion_dir_from_global_dxdy(int dx, int dy) {
     if (dx == 0 && dy == 0) {
         return MOTION_DIR_FORWARD_BACK;  // 无方向 → 默认纵向 (跟旧版 dir==0 行为一致, 不会进 pick)
     }
-    // [v4] 数学对的标准反投影 (假设 yaw=0 车头朝 -Y, 用户 2026-06-12 19:10 确认)
+    // [v5] 数学对的标准反投影 (假设 yaw=0 虚拟车头朝 -Y, 用户 2026-06-12 19:10/19:15 确认).
+    //   任务方向基于虚拟世界, 物理 yaw 转虚拟 yaw 后再算:
+    //     α_virt = current_angle + g_target_board_offset_deg
+    //   (跟 turn_to_angle (semantic_solver_port.cpp:6166) 的处理对齐)
     //   V_X = dy (col 差 → 物理右)
     //   V_Y = dx (row 差 → 物理下)
     //   v_fwd  = V_X * sin α - V_Y * cos α
     //   v_left = V_X * cos α + V_Y * sin α
-    float alpha_rad = (float)current_angle * DEGREE_TO_RAD;
+    float alpha_virt_deg = (float)current_angle + g_target_board_offset_deg;
+    float alpha_rad = alpha_virt_deg * DEGREE_TO_RAD;
     float cos_a = (float)my_cos(alpha_rad);
     float sin_a = (float)my_sin(alpha_rad);
     float v_fwd  = (float)dy * sin_a - (float)dx * cos_a;

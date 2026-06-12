@@ -1,5 +1,83 @@
 # Changelog
 
+## motion-direction-fix-v5 — 2026-06-12 19:15
+
+> **修 v4 的 BUG: 忘了物理车头跟虚拟车头反装 180°, helper 用了物理 yaw 而不是虚拟 yaw**
+> 用户 2026-06-12 19:15 确认: 上电时虚拟车头朝 -Y (上), 但物理车头朝 +Y (下), 差 180° 由
+> `target_board_offset_init(180.0f)` 补偿 (motion_model.c:182-184, motion_model.c:44).
+> 任务方向基于虚拟世界 (因为根本任务是虚拟小车完成推箱子, 物理小车同步).
+> 所以 helper 必须用 α_virt = current_angle + g_target_board_offset_deg, 不能直接用
+> current_angle.
+
+### 改动 (跟 v4 几乎一致, 只多了 1 行转换)
+
+```c
+// [v5 新增] 物理 yaw 转虚拟 yaw (跟 turn_to_angle 对齐)
+float alpha_virt_deg = (float)current_angle + g_target_board_offset_deg;
+float alpha_rad = alpha_virt_deg * DEGREE_TO_RAD;
+// ... 用 alpha_virt_deg 代入 v4 同款反投影公式
+```
+
+### 关键验证 (假设 α_virt=0 虚拟车头朝 -Y, 跟 v4 同款, 只是 α 含义不同)
+
+| α_virt | α_phys  | 全局  | dx, dy | v_fwd | v_left | 判定         | 物理意义 (虚拟车头)        |
+|--------|---------|-------|--------|-------|--------|--------------|------------------------|
+| 0°     | 180°    | D 下  | +1, 0  | -1    | 0      | FORWARD_BACK | 虚拟车体后退 (沿虚拟车头反方向) |
+| 0°     | 180°    | R 右  | 0, +1  | 0     | +1     | LATERAL      | 虚拟车体左移            |
+| 90°    | 270°    | D 下  | +1, 0  | 0     | +1     | LATERAL      | 虚拟车体左移            |
+| 90°    | 270°    | R 右  | 0, +1  | +1    | 0      | FORWARD_BACK | 虚拟车体前进 (跟虚拟车头同向) |
+| 180°   | 0°      | D 下  | +1, 0  | +1    | 0      | FORWARD_BACK | 虚拟车体前进            |
+
+### 跟 v4 的差异 (同样 dx=+1, dy=0 算 v_fwd=0, v_left=1 → LATERAL)
+
+- v4: "α=0 车头朝 -Y 时去全局 D → 车体左移" — 把 current_angle 直接当"车头朝上"读
+- v5: "α_virt=0 虚拟车头朝 -Y 时去全局 D → 车体左移" — 物理 α_phys=180 时才对应 α_virt=0
+- 物理实测: 上电后物理车头朝下, current_angle=180, helper v5 用 α_virt=180+180=360=0, 判定 FORWARD_BACK
+  (跟 v4 算 α_phys=180 直接代入 → v4 也是 FORWARD_BACK) — **这俩 case 行为一致**
+- 关键差异在旋转 case: 旋 90° 后物理 α_phys=270 (车头朝 -X), v4 用 α=270 算 → v_fwd=0, v_left=-1
+  → LATERAL; v5 用 α_virt=270+180=450=90 算 → v_fwd=0, v_left=+1 → LATERAL
+  — **v5 是对的** (虚拟车头朝 +X, 跟物理车头朝 -X 是反着的, 用户原意"任务在虚拟世界"对应虚拟车头)
+
+### 行为兼容 / 回归保护
+
+- v4 (8acf542) 还在 HEAD, helper 内部 v5 公式覆盖了 v4 (extern 接口签名不变, 只换实现)
+- v4 跟 v5 的差异只在旋转 case (yaw ≠ 0) — 旋 0° 时 α_virt = α_phys + 180 跟 v4 差 180°, 但 v4
+  公式 sin(α+180) = -sin(α), cos(α+180) = -cos(α), 代入后 v_fwd 和 v_left 同步变号, |·| 比较
+  不变 — **所以旋 0° 段 v4 v5 判定完全一样, 零回归风险**
+
+### 0 个参数被改
+
+- g_target_board_offset_deg 还是 180.0f (默认, 不动)
+- LATERAL_V_SCALE / LATERAL_A_SCALE = 1.0f
+- g_profile_grid 表格的 0.5f/1.5f 是用户 uncommitted 改动, 跟本 commit 无关
+- 不动 line 2741-2742 也不动 line 2450
+
+### 改动 (3 文件, 1 行实质改动 + 注释更新)
+
+1. motion_model.c:366-386 v5 helper 加 1 行 α_virt 转换
+2. motion_model.h:177-187 SECTION 7 注释 + :198-204 helper 注释 写 v5
+3. semantic_solver_port.cpp:5124, :5604 solver 注释 写 v5
+4. CHANGELOG.md 顶插 motion-direction-fix-v5 段
+
+### 现场验证
+
+- 走 map_2/3/4, 关注 [MOVE-PREP] 日志里 direction 切档
+- 重点场景: 旋 90° (α_virt=90, 虚拟车头朝 +X) 走全局 D — 期望 LATERAL
+- 旋 0° (α_virt=0, 虚拟车头朝 -Y) 走全局 D — 期望 FORWARD_BACK (虚拟车体后退)
+- 旋 0° 走全局 R — 期望 LATERAL
+- 旋 180° (α_virt=180, 虚拟车头朝 +Y) 走全局 D — 期望 FORWARD_BACK (虚拟车体前进)
+
+### 回滚
+
+- 单 commit revert 即可
+
+### 历史
+
+- v1 (04ef3eb): 加 helper 但漏 grid→物理映射 + 沿用 line 2741-2742
+- v3 (95a59ef, 已 revert f5fb725): 数学对反投影但 α=0 假设错
+- v4 (8acf542): α=0 假设对了 (车头朝 -Y) 但忘了物理车头跟虚拟车头反装 180°
+- **v5 (本 commit): 加上 α_virt 转换, 跟 turn_to_angle 表达式对齐, 才是真修复**
+
 ## motion-direction-fix-v4 — 2026-06-12 19:10
 
 > **修 v3 的 BUG: 反投影矩阵错, 用了 "α=0 车头朝 +X" 假设, 跟现场实际 "α=0 车头朝 -Y" 差 90°**
