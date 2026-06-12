@@ -39,6 +39,14 @@ extern "C" {
 #define PP_ENABLED (0)
 #define MOVE_EXIT_MODE                            MOVE_EXIT_MODE_EXPERIMENTAL_NO_VISUAL_FAIL
 #define VIS_GUIDE_DEBUG_PURE_MODE               (0)
+// [start-zone-key-control 2026-06-12] 屏蔽 legacy KEY1/2/3/5 物理检测 + WIFI 转发
+//   0 = 屏蔽 (默认, 比赛正式版). KEY1/2/3/5 的物理检测只会在 #if 内编译, sem_create + WIFI
+//   转发都一起 #if, 节省 ISR 时间 + 减少无关按键干扰
+//   1 = 启用 (调试时手动开). 恢复 button.c 5 个 key 检测 + WIFI 5 个 BTN_* 转发
+//   说明: KEY4 物理 + BTN_LEFT 跟 phase0 启动挂钩 (semantic_manual_request_phase0_start),
+//         不受此宏影响 (正式比赛用, 不能屏蔽). KEY2/BTN_RIGHT 跟发车无关, 一起屏蔽简化.
+//   相关: 新引入 g_depart_direction (serial_uart.h) 替代 SWITCH3 默认方向, 优先级 KEY1/3 > SWITCH3.
+#define ENABLE_LEGACY_KEY_LEGACY (0)
 // [strict-inner-pd 2026-06-03] 严格独立内层 PD 总开关 (预编译, 替代旧 AXIS_LOCK_INNER_PD_ENABLED)
 //   1=开启: 丢弃 v_profile (合成方向), 主轴 X/副轴 Y 各跑一套独立 PD, 各有限幅, 副轴不参与 v_mag 合成限幅
 //        主轴 err_x = target_x - current_x, v_x = Kp_x * err + Kd_x * d_err

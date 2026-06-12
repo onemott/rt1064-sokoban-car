@@ -6,6 +6,23 @@
 #define START_ZONE_DISTANCE_CM_FIRST  (45.0f)  // 第一次发车移出距离(cm)
 #define START_ZONE_DISTANCE_CM_SECOND (40.0f)  // 第二次及以后发车移出距离(cm)
 
+// 2026-06-12 [start-zone-key-control] 发车方向 (KEY1/3 物理 / WIFI BTN_UP/DOWN)
+//   NONE = 未设, fallback 到 SWITCH3 (首次) / g_last_return_zone_is_right (二次+)
+//   UP/DOWN/LEFT/RIGHT = 设过, 优先级最高, 覆盖 SWITCH3 / 自动反向逻辑
+//   坐标系: UP = 全局 -Y (上), DOWN = +Y (下), LEFT = -X (左), RIGHT = +X (右)
+//          跟 solver 的 U/D/L/R 字符一致 (motion_model.c:5088-5091 那套 dx/dy 方向)
+//   设发车方向: KEY1 物理 = UP, KEY3 物理 = DOWN, WIFI BTN_UP = UP, WIFI BTN_DOWN = DOWN
+//   (KEY2 物理 / BTN_RIGHT 跟发车无关, 跟 KEY1/3/5 一起由 ENABLE_LEGACY_KEY_LEGACY 屏蔽)
+typedef enum {
+    DEPART_DIR_NONE = 0,
+    DEPART_DIR_UP = 1,    // 全局 -Y
+    DEPART_DIR_DOWN = 2,  // 全局 +Y
+    DEPART_DIR_LEFT = 3,  // 全局 -X
+    DEPART_DIR_RIGHT = 4, // 全局 +X
+} DepartDirection;
+
+extern volatile DepartDirection g_depart_direction;  // 初始 = NONE (POWER-ON reset)
+
 typedef enum {
     START_ZONE_HANDOFF_MODE_OFF = 0,
     START_ZONE_HANDOFF_MODE_ON = 1,

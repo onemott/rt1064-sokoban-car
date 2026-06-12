@@ -1,5 +1,6 @@
 #include "My_all_headfile.h" 
 #include "semantic_manual_bridge.h"
+#include "serial_uart.h"  // [start-zone-key-control] DepartDirection + g_depart_direction
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -311,13 +312,27 @@ void wifi_spi_assistant_thread_entry(void *parameter) {
                     rt_thread_mdelay(10);
                 }
             } else if (strstr((const char *)wifi_spi_get_data_buffer, "BTN_UP")) {
+#if ENABLE_LEGACY_KEY_LEGACY
                 extern rt_sem_t key1_sem;
                 rt_sem_release(key1_sem);
                 buzzer_try_send(1);
+#else
+                // 2026-06-12 [start-zone-key-control] 比赛正式版: BTN_UP → 发车方向 = UP
+                //   跟物理 KEY1 等价, 跟 button.c #else 分支逻辑一致
+                g_depart_direction = DEPART_DIR_UP;
+                buzzer_try_send(1);
+#endif
             } else if (strstr((const char *)wifi_spi_get_data_buffer, "BTN_DOWN")) {
+#if ENABLE_LEGACY_KEY_LEGACY
                 extern rt_sem_t key3_sem;
                 rt_sem_release(key3_sem);
                 buzzer_try_send(1);
+#else
+                // 2026-06-12 [start-zone-key-control] 比赛正式版: BTN_DOWN → 发车方向 = DOWN
+                //   跟物理 KEY3 等价
+                g_depart_direction = DEPART_DIR_DOWN;
+                buzzer_try_send(1);
+#endif
             } else if (strstr((const char *)wifi_spi_get_data_buffer, "BTN_LEFT")) {
                 uint32_t now_tick = rt_tick_get();
                 uint32_t delta_ms = (now_tick >= s_wifi_key4_last_tick_ms) ? (now_tick - s_wifi_key4_last_tick_ms) : 0u;
@@ -339,13 +354,26 @@ void wifi_spi_assistant_thread_entry(void *parameter) {
                     }
                 }
             } else if (strstr((const char *)wifi_spi_get_data_buffer, "BTN_RIGHT")) {
+#if ENABLE_LEGACY_KEY_LEGACY
                 extern rt_sem_t key2_sem;
                 rt_sem_release(key2_sem);
                 buzzer_try_send(1);
+#else
+                // 2026-06-12 [start-zone-key-control] 比赛正式版: BTN_RIGHT 跟发车无关, noop
+                buzzer_try_send(1);
+#endif
             } else if (strstr((const char *)wifi_spi_get_data_buffer, "BTN_MID")) {
+#if ENABLE_LEGACY_KEY_LEGACY
                 extern rt_sem_t key5_sem;
                 rt_sem_release(key5_sem);
                 buzzer_try_send(1);
+#else
+                // 2026-06-12 [start-zone-key-control] 比赛正式版: BTN_MID → 触发发车
+                //   跟物理 KEY5 等价, 调 trigger_leave_start_zone
+                extern void trigger_leave_start_zone(void);
+                trigger_leave_start_zone();
+                buzzer_try_send(1);
+#endif
             } else if (strstr((const char *)wifi_spi_get_data_buffer, "DEMO_ON")) {
                 semantic_set_demo_enabled(1);
             } else if (strstr((const char *)wifi_spi_get_data_buffer, "DEMO_OFF")) {
