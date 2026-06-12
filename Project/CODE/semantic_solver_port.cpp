@@ -84,7 +84,6 @@ extern "C" {
     extern volatile bool openmv_map_ready;
     extern char openmv_map_buf[];
     extern void trigger_leave_start_zone(void);
-    extern volatile DepartDirection g_depart_direction;  // [start-zone-key-control] 发车方向
 }
 
 // 鍏ㄥ眬鑷姩鍙戣溅璁℃暟锛屼緵 serial_uart.c 鏍规嵁鍙戣溅娆℃暟閫夋嫨涓嶅悓鐨勭Щ鍑鸿窛绂?

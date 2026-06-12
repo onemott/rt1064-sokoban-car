@@ -1730,14 +1730,6 @@ volatile int start_zone_offset_direction = 0; // 0=未记录, 1=向左, 2=向右
 // 新的发车交接流程控制不再依赖它，而统一依赖显式的 handoff 状态机。
 volatile int start_zone_offset_time_ms = 0;
 
-// 2026-06-12 [start-zone-key-control] 发车方向
-//   KEY1 物理 / WIFI BTN_UP → DEPART_DIR_UP
-//   KEY3 物理 / WIFI BTN_DOWN → DEPART_DIR_DOWN
-//   KEY2 物理 / BTN_RIGHT 跟发车无关, 不引入 (LEFT/RIGHT 留给 SWITCH3/auto-fallback)
-//   上电重置 = DEPART_DIR_NONE, fallback SWITCH3 (首次) / g_last_return_zone_is_right (二次+)
-//   没引入 LOCK/互斥, 现场默认 "放好后 KEY1/3 一次 → 立刻 KEY5 启动", 不会有冲突
-volatile DepartDirection g_depart_direction = DEPART_DIR_NONE;
-
 // 出发前录制的 ABS 绝对坐标起点（G0 浮点），返航时直接作为视觉引导终点
 volatile float  g_start_zone_recorded_abs_row_g0 = 0.0f;
 volatile float  g_start_zone_recorded_abs_col_g0 = 0.0f;
@@ -2307,62 +2299,31 @@ static void leave_start_zone_thread_entry(void* parameter) {
    float d_X_global = 0.0f;
    float d_Y_global = 0.0f;
 
-   // 2026-06-12 [start-zone-key-control] 发车方向决策
-   //   优先级: g_depart_direction (KEY1/3 设过) > SWITCH3 (首次) / g_last_return_zone_is_right (二次+)
-   //   g_depart_direction == DEPART_DIR_UP/DOWN 时: 上下发车, 跟 SWITCH3 左/右默认逻辑不冲突
-   //                          (因为 g_depart_direction 优先级最高, 走它的方向)
-   //   g_depart_direction == DEPART_DIR_LEFT/RIGHT: 等同覆盖 SWITCH3 选 L/R
-   //   g_depart_direction == DEPART_DIR_NONE: fallback 旧逻辑 (SWITCH3 / g_last_return_zone_is_right)
-   //   注意: 不论第 N 次发车, 决策逻辑都用 g_depart_direction (KEY 设过的就覆盖, 没设就 fallback)
-   DepartDirection effective_dir = g_depart_direction;
-   if (effective_dir == DEPART_DIR_NONE) {
-       if (g_auto_run_count == 0) {
-           effective_dir = (gpio_get(SWITCH3) == 1) ? DEPART_DIR_LEFT : DEPART_DIR_RIGHT;
-       } else {
-           // g_last_return_zone_is_right: 1=右侧发车区→向左移出, 0=左侧发车区→向右移出
-           effective_dir = g_last_return_zone_is_right ? DEPART_DIR_LEFT : DEPART_DIR_RIGHT;
-       }
+   // 第一次发车：用 SWITCH3 决定方向；第二次及以后：根据返航时选中的发车区反向移出
+   int move_left = 0;
+   if (g_auto_run_count == 0) {
+       move_left = (gpio_get(SWITCH3) == 1);
+   } else {
+       // g_last_return_zone_is_right: 1=右侧发车区→向左移出, 0=左侧发车区→向右移出
+       move_left = g_last_return_zone_is_right;
    }
 
-   // 第一次发车：用 SWITCH3 决定方向；第二次及以后：根据返航时选中的发车区反向移出
-   //   (兼容老注释; 上面 effective_dir 决策完, 这块只是把方向打成 d_X/d_Y)
-   switch (effective_dir) {
-       case DEPART_DIR_LEFT:
-           rt_kprintf("[NOMAP] %s, moving LEFT globally...\r\n",
-                      (g_auto_run_count == 0) ? "SWITCH3 is HIGH (Zone 1 on Right)" : "car in RIGHT zone, move LEFT");
-           ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "%s:向左平移",
-                         (g_auto_run_count == 0) ? "发车区1(右侧)" : "二次发车(右区)");
-           d_X_global = -distance_abs; // 全局向左横移 (X负方向)
-           start_zone_offset_direction = 1; // 记录向左移出
-           break;
-       case DEPART_DIR_RIGHT:
-           rt_kprintf("[NOMAP] %s, moving RIGHT globally...\r\n",
-                      (g_auto_run_count == 0) ? "SWITCH3 is LOW (Zone 2 on Left)" : "car in LEFT zone, move RIGHT");
-           ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "%s:向右平移",
-                         (g_auto_run_count == 0) ? "发车区2(左侧)" : "二次发车(左区)");
-           d_X_global = distance_abs; // 全局向右横移 (X正方向)
-           start_zone_offset_direction = 2; // 记录向右移出
-           break;
-       case DEPART_DIR_UP:
-           rt_kprintf("[NOMAP] moving UP globally (KEY1/BTN_UP override)...\r\n");
-           ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "KEY1/3:向上发车");
-           d_Y_global = -distance_abs; // 全局向上 (-Y)
-           start_zone_offset_direction = 0; // 上下方向不算左右 (0 = 不记录, 跟 legacy 一致)
-           break;
-       case DEPART_DIR_DOWN:
-           rt_kprintf("[NOMAP] moving DOWN globally (KEY3/BTN_DOWN override)...\r\n");
-           ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "KEY1/3:向下发车");
-           d_Y_global = +distance_abs; // 全局向下 (+Y)
-           start_zone_offset_direction = 0;
-           break;
-       case DEPART_DIR_NONE:
-       default:
-           // 不可能到这里 (effective_dir 上面 fallback 保证非 NONE), 防御性 break
-           rt_kprintf("[NOMAP] WARNING: depart direction NONE after fallback, defaulting to RIGHT\r\n");
-           d_X_global = distance_abs;
-           start_zone_offset_direction = 2;
-           break;
+   if (move_left) {
+       rt_kprintf("[NOMAP] %s, moving LEFT globally...\r\n",
+                  (g_auto_run_count == 0) ? "SWITCH3 is HIGH (Zone 1 on Right)" : "car in RIGHT zone, move LEFT");
+       ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "%s:向左平移",
+                     (g_auto_run_count == 0) ? "发车区1(右侧)" : "二次发车(右区)");
+       d_X_global = -distance_abs; // 全局向左横移 (X负方向)
+       start_zone_offset_direction = 1; // 记录向左移出
+   } else {
+       rt_kprintf("[NOMAP] %s, moving RIGHT globally...\r\n",
+                  (g_auto_run_count == 0) ? "SWITCH3 is LOW (Zone 2 on Left)" : "car in LEFT zone, move RIGHT");
+       ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "%s:向右平移",
+                     (g_auto_run_count == 0) ? "发车区2(左侧)" : "二次发车(左区)");
+       d_X_global = distance_abs; // 全局向右横移 (X正方向)
+       start_zone_offset_direction = 2; // 记录向右移出
    }
+   
    // 直接在全局坐标系上叠加增量，不考虑车身当前朝向，确保在场地中的绝对位移是正确的
    float target_x = current_position.x + d_X_global;
    float target_y = current_position.y + d_Y_global;
@@ -2392,25 +2353,9 @@ static void leave_start_zone_thread_entry(void* parameter) {
        openmv_send_remap();
        rt_thread_mdelay(200);
        openmv_request_map();
-    }
-    // 2026-06-12 [start-zone-key-control + 6档-profile direction 修复] 发车段 profile 设置
-    //   修 commit 2807897 系列修复的 BUG: 发车 45/40cm 段走 move_to_position_continuous (绕过 solver
-    //   的 API), 内部读 g_motion_profile_direction 选 profile, 但之前**完全没设过** direction,
-    //   保持默认 FORWARD_BACK, 横向移动用了纵向档 v_max/a_acc. 现在按 (d_X_global, d_Y_global) 算出
-    //   grid 方向的 (dx, dy), 喂 motion_dir_from_global_dxdy() (v5 helper, yaw=0 虚拟车头朝 -Y
-    //   假设 + 物理/虚拟 180° 偏移补偿, 跟 move_to_position_internal 内部数学一致).
-    //   bucket 选 NORMAL: 45cm = 2.25 grid < 3 grid, 起步摩擦稳 / 末端不冲.
-    {
-        extern int g_motion_profile_bucket;
-        extern int g_motion_profile_direction;
-        extern int motion_dir_from_global_dxdy(int dx, int dy);
-        int dx_grid = (int)(d_Y_global / GRID_Y_UNIT + (d_Y_global >= 0 ? 0.5f : -0.5f));  // 物理 Y → grid row
-        int dy_grid = (int)(d_X_global / GRID_X_UNIT + (d_X_global >= 0 ? 0.5f : -0.5f));  // 物理 X → grid col
-        g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
-        g_motion_profile_direction = motion_dir_from_global_dxdy(dx_grid, dy_grid);
-    }
-    move_result = move_to_position_continuous(target_x, target_y);
-    move_stop(); // 确保停止
+   }
+   move_result = move_to_position_continuous(target_x, target_y);
+   move_stop(); // 确保停止
 
    if (g_start_zone_map_ready_pending != 0u) {
        rt_kprintf("[NOMAP] Valid map became ready during departure. Finish handoff now.\r\n");
