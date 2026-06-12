@@ -2315,6 +2315,7 @@ static void leave_start_zone_thread_entry(void* parameter) {
     //   不用 enum 不动 button.c, g_depart_direction 裸 int, 没跨 C/C++ 链接问题
     //   修 BUG: 之前 KEY1/3 走 d_Y_global 但 move_left 留 0 → 下面 if/else 把 d_X_global 强制 +d,
     //           导致 KEY1 实际走 "右 + 上" 斜线. 现在决策块**直接**算 (d_X, d_Y) 不留 move_left 二阶段.
+    int move_left_for_log = 0;  // 跟老 SWITCH3 路径**字字一致**的中间变量, 只读 1 次 SWITCH3
     if (g_depart_direction == 1) {
         d_X_global = 0.0f;
         d_Y_global = -distance_abs;
@@ -2327,55 +2328,87 @@ static void leave_start_zone_thread_entry(void* parameter) {
         d_X_global = -distance_abs;
         d_Y_global = 0.0f;
         start_zone_offset_direction = 1; // LEFT (跟原 move_left=1 一致)
+        move_left_for_log = 1;
     } else if (g_depart_direction == 4) {
         d_X_global = +distance_abs;
         d_Y_global = 0.0f;
         start_zone_offset_direction = 2; // RIGHT (跟原 move_left=0 一致)
+        move_left_for_log = 0;
     } else {
         // g_depart_direction == 0 (未设): fallback 老 SWITCH3 (首次) / g_last_return_zone_is_right (二次+)
-        int move_left = 0;
         if (g_auto_run_count == 0) {
-            move_left = (gpio_get(SWITCH3) == 1);
+            move_left_for_log = (gpio_get(SWITCH3) == 1);  // 跟老路径**只读 1 次** SWITCH3
         } else {
             // g_last_return_zone_is_right: 1=右侧发车区→向左移出, 0=左侧发车区→向右移出
-            move_left = g_last_return_zone_is_right;
+            move_left_for_log = g_last_return_zone_is_right;
         }
-        if (move_left) {
-            rt_kprintf("[NOMAP] %s, moving LEFT globally...\r\n",
-                       (g_auto_run_count == 0) ? "SWITCH3 is HIGH (Zone 1 on Right)" : "car in RIGHT zone, move LEFT");
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "%s:向左平移",
-                          (g_auto_run_count == 0) ? "发车区1(右侧)" : "二次发车(右区)");
+        if (move_left_for_log) {
             d_X_global = -distance_abs; // 全局向左横移 (X负方向)
             start_zone_offset_direction = 1; // 记录向左移出
         } else {
-            rt_kprintf("[NOMAP] %s, moving RIGHT globally...\r\n",
-                       (g_auto_run_count == 0) ? "SWITCH3 is LOW (Zone 2 on Left)" : "car in LEFT zone, move RIGHT");
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "%s:向右平移",
-                          (g_auto_run_count == 0) ? "发车区2(左侧)" : "二次发车(左区)");
             d_X_global = distance_abs; // 全局向右横移 (X正方向)
             start_zone_offset_direction = 2; // 记录向右移出
         }
     }
     
-    // 调试日志: 不管哪条路径, 都打 (d_X, d_Y) 方便现场核对
-    if (g_depart_direction != 0) {
-        rt_kprintf("[NOMAP] g_depart_direction=%d → d_X=%.1f d_Y=%.1f (dir=%d)\r\n",
-                   g_depart_direction, d_X_global, d_Y_global, start_zone_offset_direction);
-        const char* lbl = "?";
-        if (g_depart_direction == 1) lbl = "UP";
-        else if (g_depart_direction == 2) lbl = "DOWN";
-        else if (g_depart_direction == 3) lbl = "LEFT";
-        else if (g_depart_direction == 4) lbl = "RIGHT";
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "方向%s:%.0fcm",
-                      lbl, distance_abs);
-        // 2026-06-12 [start-zone-key-control-simple] 读后清 0
-        //   修"不按 KEY1/3 + 直接 KEY5"时, 残留上次的 g_depart_direction 强制走 UP/DOWN
-        //   而非 SWITCH3 老逻辑. 决策块读完值立刻清 0, 下次发车重读 g_depart_direction:
-        //     - 0 = 未设, 走 SWITCH3
-        //     - 1/2/3/4 = KEY1/3 这次设过的新值
-        //   行为保证: 不按 KEY1/3 + 直接 KEY5 → 走 SWITCH3, 跟改前**完全一致** (含 2 次发车)
-        g_depart_direction = 0;
+    // 2026-06-12 [start-zone-key-control-simple] 串口日志 + IPS 显示
+    //   流程一致性: 5 路 (g_depart_direction 1/2/3/4 + 0-fallback) 走**同一种结构**打印日志/IPS
+    //   - 串口: "[NOMAP] %s, moving %s globally..."  +  (区/手动) + (UP/DOWN/LEFT/RIGHT)
+    //   - IPS: "%s:%s平移"  +  (区/手动) + (向上/向下/向左/向右)
+    //   跟老 SWITCH3 路径**字字一致**(除了手动加 4 路方向, 区名是 "手动发车")
+    //   修"不按 KEY1/3 + 直接 KEY5"时, 残留上次的 g_depart_direction 强制走 UP/DOWN
+    //   而非 SWITCH3 老逻辑. 决策块读完值立刻清 0, 下次发车重读 g_depart_direction:
+    //     - 0 = 未设, 走 SWITCH3
+    //     - 1/2/3/4 = KEY1/3 这次设过的新值
+    //   行为保证: 不按 KEY1/3 + 直接 KEY5 → 走 SWITCH3, 跟改前**完全一致** (含 2 次发车)
+    {
+        const char* zone_lbl;  // 区名/手动: "发车区1(右侧)" / "发车区2(左侧)" / "二次发车(右区)" / "二次发车(左区)" / "手动发车"
+        const char* dir_lbl;   // 方向: "UP" / "DOWN" / "LEFT" / "RIGHT"
+        const char* dir_zh;    // IPS 中文: "向上" / "向下" / "向左" / "向右"
+        if (g_depart_direction == 1) {
+            zone_lbl = "手动发车";
+            dir_lbl = "UP";
+            dir_zh  = "向上";
+        } else if (g_depart_direction == 2) {
+            zone_lbl = "手动发车";
+            dir_lbl = "DOWN";
+            dir_zh  = "向下";
+        } else if (g_depart_direction == 3) {
+            zone_lbl = "手动发车";
+            dir_lbl = "LEFT";
+            dir_zh  = "向左";
+        } else if (g_depart_direction == 4) {
+            zone_lbl = "手动发车";
+            dir_lbl = "RIGHT";
+            dir_zh  = "向右";
+        } else {
+            // 0 = fallback, 跟老 SWITCH3 路径**字字一致**
+            if (g_auto_run_count == 0) {
+                if (move_left_for_log) {
+                    zone_lbl = "SWITCH3 is HIGH (Zone 1 on Right)";
+                    dir_lbl = "LEFT";
+                    dir_zh  = "向左";
+                } else {
+                    zone_lbl = "SWITCH3 is LOW (Zone 2 on Left)";
+                    dir_lbl = "RIGHT";
+                    dir_zh  = "向右";
+                }
+            } else {
+                if (move_left_for_log) {
+                    zone_lbl = "car in RIGHT zone, move LEFT";
+                    dir_lbl = "LEFT";
+                    dir_zh  = "向左";
+                } else {
+                    zone_lbl = "car in LEFT zone, move RIGHT";
+                    dir_lbl = "RIGHT";
+                    dir_zh  = "向右";
+                }
+            }
+        }
+        rt_kprintf("[NOMAP] %s, moving %s globally...\r\n", zone_lbl, dir_lbl);
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "%s:%s平移", zone_lbl, dir_zh);
     }
+    g_depart_direction = 0;
     
     // 直接在全局坐标系上叠加增量，不考虑车身当前朝向，确保在场地中的绝对位移是正确的
     float target_x = current_position.x + d_X_global;
