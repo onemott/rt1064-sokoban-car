@@ -115,7 +115,7 @@
 #define RETURN_DOCK_RIGHT_ROW_OFFSET_G0  (0.5f)
 #define RETURN_DOCK_RIGHT_COL_OFFSET_G0  (0.5f)
 #define RETURN_DOCK_LEFT_ROW_OFFSET_G0   (0.5f)
-#define RETURN_DOCK_LEFT_COL_OFFSET_G0   (-0.5f)
+#define RETURN_DOCK_LEFT_COL_OFFSET_G0   (-0.0f)
 
 // --- 碰撞距离补偿：四种移动类型独立可调 ---
 // Type A: 观察阶段(首点+逐点) — 小车格子中心与目标箱子格子中心距 

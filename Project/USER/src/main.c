@@ -622,8 +622,8 @@ void main(void)
   
 	gpio_init(SWITCH1,GPI,1,GPI_PULL_UP);
 	gpio_init(SWITCH2,GPI,1,GPI_PULL_UP);
-	gpio_init(SWITCH3,GPI,1,GPI_PULL_UP); // 预留给下一代主板
-	gpio_init(SWITCH4,GPI,1,GPI_PULL_UP); // 预留给下一代主板
+	gpio_init(SWITCH3,GPI,1,GPI_PULL_UP); 
+	gpio_init(SWITCH4,GPI,1,GPI_PULL_UP); 
 
   // 根据拨码开关状态决定是否启用 WiFi 和屏幕
   wifi_enabled = (gpio_get(SWITCH1) != 0);  //打开开关是低电平，关闭是高电平
@@ -643,8 +643,7 @@ void main(void)
   }
   
   button_init();
-//  paw3395_init_ok = (PAW3395_Init() != 0);
-//  paw3395_thread_start();
+
   motor_control_init();
   encoder_init();
   Pid_Init();

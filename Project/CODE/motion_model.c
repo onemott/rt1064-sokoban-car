@@ -299,7 +299,7 @@ const MotionProfileConfig g_profile_grid[3][2] = {
     // bucket = MOTION_BUCKET_NORMAL (NORMAL × FWD_BACK / NORMAL × LATERAL)
     { {1.5f, 8.0f, 2.0f, 0.05f, 8.0f}, {0.5f, 8.0f, 2.0f, 0.05f, 8.0f} },
     // bucket = MOTION_BUCKET_LONG   (LONG × FWD_BACK / LONG × LATERAL)
-    { {0.5f, 8.0f, 2.0f, 0.05f, 8.0f}, {0.5f, 8.0f, 2.0f, 0.05f, 8.0f} },
+    { {1.5f, 8.0f, 2.0f, 0.05f, 8.0f}, {0.5f, 8.0f, 2.0f, 0.05f, 8.0f} },
     // bucket = MOTION_BUCKET_SHORT  (SHORT × FWD_BACK / SHORT × LATERAL)
     { {0.7f, 3.0f, 3.0f, 0.05f, 0.0f}, {0.7f, 3.0f, 3.0f, 0.05f, 0.0f} },
 };
