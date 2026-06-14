@@ -197,6 +197,14 @@
 #define CLASSIC_BOMB_PUSH_COST_DEN        5
 #define CLASSIC_BOMB_FEASIBILITY_BONUS    200000
 
+// 炸弹爆炸半径（Chebyshev 距离，单位 = 1 grid）。
+//  0 = 1x1（只炸中心格）  1 = 3x3  2 = 5x5 ...
+// 2026-06-14 [bomb-radius] 改为 0（1x1），统一 5 处 3x3 dr/dc 数组入口。
+// 改 1 个数字 → 评估 (calculate_bomb_benefit / evaluate_tasks / phase2_bomb_unlocks_pending)
+//               和执行 (2 个 execute_pure_pursuit_plan EXPLODE handler)
+//               同步切换。
+#define BOMB_BLAST_RADIUS  0
+
 // 3-5 箱目标场景：启用轻量 beam/一阶后续代价评估来改善任务顺序。
 #define PHASE2_BEAM_TOPK                3
 #define PHASE2_LOOKAHEAD_REMAIN_WEIGHT  1
@@ -565,6 +573,26 @@ private:
     // Helper methods
     bool is_wall(int r, int c) const;
     bool is_bomb(point p) const;
+
+    // 收集 centre 周围 BOMB_BLAST_RADIUS Chebyshev 距离内的"应被炸"
+    // 格子（已剔除越界 / 外圈边界墙 / player 站立 / 有 active box 占的格）。
+    // 返回 tiles 列表。调用方根据 needs_save_restore 决定是否要
+    // apply_blast_to_grid() 后回填墙。
+    //   2026-06-14 [bomb-radius] 1x1 改后 0-radius 列表通常 = 1 项 (centre 本身)，
+    //   但仍保留半径/边界/player/box 过滤的统一入口，避免 4 处重复写。
+    void collect_blast_tiles(point centre,
+                             SimpleVector<point>* tiles,
+                             bool skip_player,
+                             bool skip_boxes) const;
+
+    // 把 tiles 列表里的墙('#') 改为 '-'。
+    //   调用方负责：如果需要"评估后复原"，把 tiles 备份后再调此函数；
+    //   如果是"实际执行"（EXPLODE action handler），调完不还原。
+    //   本身不检查越界 / player / box — 上游 collect_blast_tiles 已做。
+    //   grid 是 SemanticSolver 内部的 char**（动态分配），传指针 + rows/cols。
+    static void apply_blast_to_grid(char** grid,
+                                    int rows, int cols,
+                                    const SimpleVector<point>& tiles);
     bool dry_run_map_has_semantic_truth() const;
     bool box_reached_completion_target(int box_idx, point pos) const;
     point get_box_pos(char id) const;

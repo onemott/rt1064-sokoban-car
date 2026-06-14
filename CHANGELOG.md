@@ -1,5 +1,62 @@
 # Changelog
 
+## bomb-radius-1x1-helper — 2026-06-14 22:00
+
+> **炸弹爆炸半径 3×3 → 1×1: 5 处硬编码 dr/dc 数组统一抽到 helper, 改 1 个宏切半径.**
+> 用户 2026-06-14 21:50 拍板: "把炸弹爆炸的范围从 3*3 改成 1*1, 据此重新优化我们的路径求解算法".
+
+### 背景
+
+比赛规则 (用户口头, 待现场规则最终确认): 炸弹爆炸范围从 3×3 改成 1×1 (只炸中心格).
+原 solver 里 **5 处**硬编码 3×3 dr/dc 数组:
+1. `calculate_bomb_benefit` (cpp:2406, 评估) — 模拟炸墙算路径收益
+2. `evaluate_tasks` mobility-based (cpp:2620, 评估) — 模拟炸墙数可推方向
+3. `phase2_bomb_unlocks_pending` (cpp:4845, 评估) — Phase 2 bomb unblock 评估
+4. `execute_pure_pursuit_plan` EXPLODE handler (cpp:5270, **执行**)
+5. 另一条 EXPLODE handler (cpp:5860, **执行**)
+
+5 处必须**同步切换**, 否则 solver 评估假设能炸 3×3 但实际只炸 1×1 → 推完发现墙还在 → 卡死.
+
+### 改动
+
+1. **新宏 `BOMB_BLAST_RADIUS`** (semantic_solver_port.h:206): 0 = 1×1, 1 = 3×3, 2 = 5×5.
+   Chebyshev 距离半径. 当前 = 0 (1×1).
+
+2. **新 helper `collect_blast_tiles(centre, *tiles, skip_player, skip_boxes)`**
+   (semantic_solver_port.h:583, .cpp:1838):
+   扫 `BOMB_BLAST_RADIUS` 范围内的格子, 自动过滤越界 / 外圈边界墙 / player 站位 / 活动 box.
+   返回"应被炸"tiles 列表. 不直接改 grid.
+
+3. **新 helper `apply_blast_to_grid(grid, rows, cols, tiles)`**
+   (semantic_solver_port.h:594, .cpp:1871):
+   把 tiles 列表里的墙 '#' 改为 '-'. 不再过滤任何条件 (上游已做).
+
+4. **5 处调用点全部改用 helper**:
+   - 评估 3 处: `collect_blast_tiles` → `apply_blast_to_grid` → 自己 save/restore grid
+   - 执行 2 处: `collect_blast_tiles` → `apply_blast_to_grid` → 不还原
+
+5. **未来改半径**: 改 `BOMB_BLAST_RADIUS` 1 个数字, 5 处同步切. 不再满文件搜 dr/dc 数组.
+
+### 4 项 ✓ 核对
+
+1. **决策块数值**: 5 处都用 `centre = bomb_target_pos / wp / action.pos` (原本各自), 物理意义一致; helper 引入的 tiles 列表是中间状态, 无新数值变量.
+2. **helper 选档正确**: `BOMB_BLAST_RADIUS=0` → Chebyshev 距离 ≤ 0 → 只取 centre 1 格, 物理 = 1×1.
+3. **global 残留**: `BOMB_BLAST_RADIUS` 是编译期宏, 运行时无残留; helper 内部 tiles 是栈上 local, 跨函数不串.
+4. **流程/结构 5 路对称**: 5 处调用结构一致 (collect → apply → 自己决定 save/restore), 没新加调试日志 / IPS 覆盖.
+
+### 已知未做 (留给 Phase 2/3)
+
+- **`bomb_prio = 5000 + benefit - dist*10`**: 1×1 后 benefit 大幅缩水, 此打分公式可能作废. 等用户给新值.
+- **`calculate_bomb_benefit` 内部 `old_cost=20000` 当不可达 / `benefit + removed.size*50`**: 这些常量按 3×3 范围调过, 1×1 下偏置不合理, 等用户给新值.
+- **`evaluate_tasks` 里 `gain * 800 + removed.size * 50`**: 同上, 等用户给新值.
+- **map_2/3/4 回归**: 1×1 后老 baseline 大概率失效, 需用户刷板重新 baseline.
+
+### 联动 / 含用户手动改动
+
+本 commit 含 `Project/CODE/maps.h` 用户手动改动 (切换 #if 0/#if 1 + 换 1×1 炸弹测试图), 与本主题无关, 一并 commit.
+
+---
+
 ## visual-guide-dynamic-bucket — 2026-06-13 21:30
 
 > **视觉引导段式闭环按 dist 动态切桶: dist ≤ 28.28cm (≈1 格斜对角 20√2) 自动 SHORT 档.**

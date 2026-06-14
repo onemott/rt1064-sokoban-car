@@ -1835,6 +1835,54 @@ bool SemanticSolver::is_bomb(point p) const {
     return false;
 }
 
+// 2026-06-14 [bomb-radius] 炸弹爆炸统一入口。
+// 5 处 3x3 dr/dc 数组（评估 3 处 + 执行 2 处）全部走这里。
+// BOMB_BLAST_RADIUS 改 1 个数字 → 5 处同步切换。
+void SemanticSolver::collect_blast_tiles(point centre,
+                                         SimpleVector<point>* tiles,
+                                         bool skip_player,
+                                         bool skip_boxes) const {
+    if (!tiles) return;
+    for (int dr = -BOMB_BLAST_RADIUS; dr <= BOMB_BLAST_RADIUS; ++dr) {
+        for (int dc = -BOMB_BLAST_RADIUS; dc <= BOMB_BLAST_RADIUS; ++dc) {
+            int r = centre.x + dr;
+            int c = centre.y + dc;
+            // 越界
+            if (r < 0 || r >= rows || c < 0 || c >= cols) continue;
+            // 外圈边界墙不能炸
+            if (r == 0 || r == rows - 1 || c == 0 || c == cols - 1) continue;
+            // 玩家站立位置不能炸
+            if (skip_player && player.x == r && player.y == c) continue;
+            // 活动 box 占的格不能炸（评估/执行通用约定）
+            if (skip_boxes) {
+                bool occ = false;
+                for (int b = 0; b < box_count; ++b) {
+                    if (boxes[b].active && boxes[b].pos.x == r && boxes[b].pos.y == c) {
+                        occ = true; break;
+                    }
+                }
+                if (occ) continue;
+            }
+            // 去重（同一点不会重复加，因为 (r,c) 唯一确定）
+            tiles->push_back(point(r, c));
+        }
+    }
+}
+
+void SemanticSolver::apply_blast_to_grid(char** grid,
+                                         int rows, int cols,
+                                         const SimpleVector<point>& tiles) {
+    if (!grid) return;
+    for (int i = 0; i < tiles.size; ++i) {
+        int r = tiles[i].x;
+        int c = tiles[i].y;
+        if (r < 0 || r >= rows || c < 0 || c >= cols) continue;
+        if (grid[r][c] == '#') {
+            grid[r][c] = '-';
+        }
+    }
+}
+
 bool SemanticSolver::dry_run_map_has_semantic_truth() const {
     for (int i = 0; i < box_count; ++i) {
         if (boxes[i].show_id) return true;
@@ -2403,17 +2451,28 @@ int SemanticSolver::calculate_bomb_benefit(point bomb_target_pos, point box_pos,
     if (old_cost >= 999999) old_cost = 20000; // 璁句负涓€涓緝澶х殑鏈夐檺鍊硷紝琛ㄧず涓嶅彲杈句絾涓嶆槸鏃犵┓
     
     // 涓存椂淇敼 grid
-    int dr[] = {-1, -1, -1, 0, 0, 0, 1, 1, 1};
-    int dc[] = {-1, 0, 1, -1, 0, 1, -1, 0, 1};
+    // 2026-06-14 [bomb-radius] 走 collect_blast_tiles / apply_blast_to_grid
+    // 统一入口；BOMB_BLAST_RADIUS 改 1 个数字同步切半径。
     SimpleVector<point> removed;
+    collect_blast_tiles(bomb_target_pos, &removed, /*skip_player=*/true, /*skip_boxes=*/true);
+    apply_blast_to_grid(grid, rows, cols, removed);
     
-    for(int k=0; k<9; ++k) {
-        point p(bomb_target_pos.x + dr[k], bomb_target_pos.y + dc[k]);
-        if (p.x <= 0 || p.x >= rows-1 || p.y <= 0 || p.y >= cols-1) continue; // 杈圭晫澧欎笉鑳界偢
-        if (grid[p.x][p.y] == '#') {
-            grid[p.x][p.y] = '-';
-            removed.push_back(p);
-        }
+    // 濡傛灉娌℃湁鐐告帀浠讳綍澧欙紝鏀剁泭涓?0 (闄ら潪鏄负浜嗘竻闄ょ偢寮规湰韬紝浣嗗湪鏈嚱鏁颁腑鍙绠楄矾寰勬敹鐩?
+    if (removed.size == 0) return 0;
+    
+    int new_cost = get_path_cost(box_pos, box_target);
+    
+    // 鎭㈠ grid
+    for(int i=0; i<removed.size; ++i) {
+        grid[removed[i].x][removed[i].y] = '#';
+    }
+    
+    int benefit = old_cost - new_cost;
+    // 鍔犱笂鐐告帀澧欐湰韬殑鍥哄畾鏀剁泭锛堥紦鍔辩偢澧欙級
+    benefit += removed.size * 50;
+    
+    return benefit;
+}
     }
     
     // 濡傛灉娌℃湁鐐告帀浠讳綍澧欙紝鏀剁泭涓?0 (闄ら潪鏄负浜嗘竻闄ょ偢寮规湰韬紝浣嗗湪鏈嚱鏁颁腑鍙绠楄矾寰勬敹鐩?
@@ -2617,18 +2676,10 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
                     if (already_added) continue;
                     
                     // Sim Explosion (3x3)
-                    int r_dr[] = {-1, -1, -1, 0, 0, 0, 1, 1, 1};
-                    int r_dc[] = {-1, 0, 1, -1, 0, 1, -1, 0, 1};
+                    // 2026-06-14 [bomb-radius] 走 collect_blast_tiles / apply_blast_to_grid
                     SimpleVector<point> removed;
-                    
-                    for(int r=0; r<9; ++r) {
-                        point p(wp.x + r_dr[r], wp.y + r_dc[r]);
-                        if (p.x <= 0 || p.x >= rows-1 || p.y <= 0 || p.y >= cols-1) continue;
-                        if (grid[p.x][p.y] == '#') {
-                            grid[p.x][p.y] = '-';
-                            removed.push_back(p);
-                        }
-                    }
+                    collect_blast_tiles(wp, &removed, /*skip_player=*/true, /*skip_boxes=*/true);
+                    apply_blast_to_grid(grid, rows, cols, removed);
                     
                     if (removed.size > 0) {
                         int after_mobility = count_pushable_moves_for_box(id, m);
@@ -4791,28 +4842,10 @@ bool SemanticSolver::phase2_bomb_unlocks_pending(point target_wall,
         return false;
     }
 
-    int dr9[] = {-1, -1, -1, 0, 0, 0, 1, 1, 1};
-    int dc9[] = {-1, 0, 1, -1, 0, 1, -1, 0, 1};
+    // 2026-06-14 [bomb-radius] 走 collect_blast_tiles / apply_blast_to_grid
     SimpleVector<point> removed;
-
-    for (int k = 0; k < 9; ++k) {
-        point p(target_wall.x + dr9[k], target_wall.y + dc9[k]);
-        if (p.x <= 0 || p.x >= rows - 1 || p.y <= 0 || p.y >= cols - 1) continue;
-
-        bool occupied_by_box = false;
-        for (int b = 0; b < box_count; ++b) {
-            if (boxes[b].active && boxes[b].pos == p) {
-                occupied_by_box = true;
-                break;
-            }
-        }
-        if (occupied_by_box) continue;
-
-        if (grid[p.x][p.y] == '#') {
-            grid[p.x][p.y] = '-';
-            removed.push_back(p);
-        }
-    }
+    collect_blast_tiles(target_wall, &removed, /*skip_player=*/true, /*skip_boxes=*/true);
+    apply_blast_to_grid(grid, rows, cols, removed);
 
     if (removed.empty()) {
         return false;
@@ -5267,32 +5300,12 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
             } else if (action.type == ActionType::EXPLODE) {
                 rt_snprintf(last_action_status, sizeof(last_action_status), "EXPLODE at (%d,%d)", action.pos.x+1, action.pos.y+1);
                 
-                int dr[] = {-1, -1, -1, 0, 0, 0, 1, 1, 1};
-                int dc[] = {-1, 0, 1, -1, 0, 1, -1, 0, 1};
+                // 2026-06-14 [bomb-radius] 走 collect_blast_tiles / apply_blast_to_grid
+                SimpleVector<point> tiles;
+                collect_blast_tiles(action.pos, &tiles, /*skip_player=*/true, /*skip_boxes=*/true);
+                apply_blast_to_grid(grid, rows, cols, tiles);
                 
-                for(int k=0; k<9; ++k) {
-                    int nx = action.pos.x + dr[k];
-                    int ny = action.pos.y + dc[k];
-                    
-                    if (nx < 0 || nx >= rows || ny < 0 || ny >= cols) continue;
-                    if (nx == 0 || nx == rows - 1 || ny == 0 || ny == cols - 1) continue;
-                    if (player.x == nx && player.y == ny) continue;
-                    
-                    bool box_here = false;
-                    for(int b=0; b<box_count; ++b) {
-                        if (boxes[b].active && boxes[b].pos.x == nx && boxes[b].pos.y == ny) {
-                            box_here = true;
-                            break;
-                        }
-                    }
-                    if (box_here) continue;
-                    
-                    if (grid[nx][ny] == '#') {
-                        grid[nx][ny] = '-';
-                    }
-                }
-                
-                // Remove Bomb 鈥?the preceding PUSH already moved the bomb
+                // Remove Bomb — the preceding PUSH already moved the bomb
                 // to action.pos (the wall), so search there, not target_pos.
                 int bomb_idx = -1;
                 for(int b=0; b<bomb_count; ++b) {
@@ -5857,32 +5870,12 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             rt_snprintf(last_action_status, sizeof(last_action_status), "EXPLODE at (%d,%d)", action.pos.x+1, action.pos.y+1);
             
             // 3x3 Explosion Logic
-            int dr[] = {-1, -1, -1, 0, 0, 0, 1, 1, 1};
-            int dc[] = {-1, 0, 1, -1, 0, 1, -1, 0, 1};
+            // 2026-06-14 [bomb-radius] 走 collect_blast_tiles / apply_blast_to_grid
+            SimpleVector<point> tiles;
+            collect_blast_tiles(action.pos, &tiles, /*skip_player=*/true, /*skip_boxes=*/true);
+            apply_blast_to_grid(grid, rows, cols, tiles);
             
-            for(int k=0; k<9; ++k) {
-                int nx = action.pos.x + dr[k];
-                int ny = action.pos.y + dc[k];
-                
-                if (nx < 0 || nx >= rows || ny < 0 || ny >= cols) continue;
-                if (nx == 0 || nx == rows - 1 || ny == 0 || ny == cols - 1) continue;
-                
-                if (player.x == nx && player.y == ny) continue;
-                
-                bool box_here = false;
-                for(int b=0; b<box_count; ++b) {
-                    if (boxes[b].active && boxes[b].pos.x == nx && boxes[b].pos.y == ny) {
-                        box_here = true; break;
-                    }
-                }
-                if (box_here) continue;
-                
-                if (grid[nx][ny] == '#') {
-                    grid[nx][ny] = '-';
-                }
-            }
-            
-            // Remove Bomb 鈥?the preceding PUSH already moved the bomb to
+            // Remove Bomb — the preceding PUSH already moved the bomb to
             // action.pos (the wall), so search there, not target_pos.
             int bomb_idx = -1;
             for(int b=0; b<bomb_count; ++b) {
