@@ -2473,24 +2473,7 @@ int SemanticSolver::calculate_bomb_benefit(point bomb_target_pos, point box_pos,
     
     return benefit;
 }
-    }
-    
-    // 濡傛灉娌℃湁鐐告帀浠讳綍澧欙紝鏀剁泭涓?0 (闄ら潪鏄负浜嗘竻闄ょ偢寮规湰韬紝浣嗗湪鏈嚱鏁颁腑鍙绠楄矾寰勬敹鐩?
-    if (removed.size == 0) return 0;
-    
-    int new_cost = get_path_cost(box_pos, box_target);
-    
-    // 鎭㈠ grid
-    for(int i=0; i<removed.size; ++i) {
-        grid[removed[i].x][removed[i].y] = '#';
-    }
-    
-    int benefit = old_cost - new_cost;
-    // 鍔犱笂鐐告帀澧欐湰韬殑鍥哄畾鏀剁泭锛堥紦鍔辩偢澧欙級
-    benefit += removed.size * 50;
-    
-    return benefit;
-}
+
 
 SimpleVector<point> SemanticSolver::get_walls_in_path(const SimpleVector<point>& path) {
     SimpleVector<point> walls_list;
