@@ -114,7 +114,6 @@ void motion_set_follower_trust_pct(int pct)
     if (g_simple_kf.initialized) {
         write_trust_pct_to_kf(&g_simple_kf, pct);
     }
-    rt_kprintf("[TRUST] set pct=%d (%s)\n", pct, motion_trust_pct_name(pct));
 }
 
 int motion_get_follower_trust_pct(void)
@@ -141,10 +140,6 @@ void motion_arm_inherited_angle_protection(void)
 {
 #if INHERITED_ANGLE_PROTECTION_SEGMENTS > 0
     g_inherited_angle_segments_remaining = INHERITED_ANGLE_PROTECTION_SEGMENTS;
-    rt_kprintf("[TRUST] inherited-angle protection armed: %d segments\n",
-               g_inherited_angle_segments_remaining);
-#else
-    rt_kprintf("[TRUST] inherited-angle protection DISABLED (macro=0)\n");
 #endif
 }
 
@@ -157,8 +152,6 @@ void motion_consume_inherited_angle_protection(void)
 {
     if (g_inherited_angle_segments_remaining > 0) {
         g_inherited_angle_segments_remaining--;
-        rt_kprintf("[TRUST] inherited-angle consumed, remain=%d\n",
-                   g_inherited_angle_segments_remaining);
     }
 }
 

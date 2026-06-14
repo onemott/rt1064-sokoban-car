@@ -1,5 +1,46 @@
 # Changelog
 
+## trust-silence-follower-debug-prints — 2026-06-14 22:13
+
+> **从动轮 / 信任度机制废用, 删 4 条 [TRUST] rt_kprintf 调试打印.**
+> 用户 2026-06-14 22:10: "我已经不用从动轮和相关的信任度机制了, 相关的调试输出也应关闭".
+
+### 背景
+
+`FOLLOWER_DISABLED = 1` (motion_model.h:244, 拆从动轮模式) 已生效,
+KF 信任度调度被强制为 0 (motion_model.h:287-305 块). 但调用方
+(semantic_solver_port.cpp:5164 / 5626) 仍然每 PUSH 段
+`motion_set_follower_trust_pct(0)`, 函数体里 rt_kprintf
+(motion_model.c:117) 刷屏: "[TRUST] set pct=0 (LONG)" — 一秒 N 条.
+
+`motion_arm_inherited_angle_protection` (motion_model.c:144/147)
+和 `motion_consume_inherited_angle_protection` (motion_model.c:160)
+的 3 条 inherited-angle 打印也属"信任度机制"调试输出, 一并删.
+
+### 改动
+
+1. **motion_model.c:117** — 删 `motion_set_follower_trust_pct` 内的 `[TRUST] set pct=...` rt_kprintf
+2. **motion_model.c:144** — 删 `[TRUST] inherited-angle protection armed: ...` rt_kprintf
+3. **motion_model.c:147** — 删 `[TRUST] inherited-angle protection DISABLED (macro=0)` rt_kprintf
+4. **motion_model.c:160** — 删 `[TRUST] inherited-angle consumed, remain=...` rt_kprintf
+
+### 保留 (没动)
+
+- 4 个函数体本身的逻辑: 写 KF.R / 计数 / 消费, 仍正常工作.
+  (FOLLOWER_DISABLED=1 下都是 no-op, 但函数签名兼容, 将来要恢复
+   信任度机制只需重新加 rt_kprintf, 不需要重新连调用链)
+- `motion_trust_pct_name` 函数: 还可能被 SDBG_LOG 等用
+- `trust_set` shell 命令的 usage 打印 (motion_model.c:4536): 不是刷屏, 保留
+- semantic_solver_port.cpp:5167-5172 / 5629-5634 的 SDBG_LOG [MOVE-PREP]: 那是 SDBG_LOG (默认关), 不刷屏, 保留
+
+### 行为变化
+
+- 串口刷屏: [TRUST] 相关每秒 N 条 → 0 条
+- KF 行为: 完全不变 (R=∞, pct=0 路径与之前完全一致, 只少了打印)
+- 函数返回值: 不变
+
+---
+
 ## bomb-radius-1x1-helper — 2026-06-14 22:00
 
 > **炸弹爆炸半径 3×3 → 1×1: 5 处硬编码 dr/dc 数组统一抽到 helper, 改 1 个宏切半径.**
