@@ -178,6 +178,26 @@ extern "C" {
 #define MOTION_BUCKET_LONG    (1)
 #define MOTION_BUCKET_SHORT   (2)
 
+// 2026-06-13 [bucket-judgment-euclid] SHORT 桶判定的欧几里得距离阈值 (dx²+dy²)
+//   旧规则: dist == 1 (格数 / manhattan) 进 SHORT.
+//   新规则: dx² + dy² ≤ SHORT_BUCKET_EUCLID_MAX_GRID_SQ.
+//   当前值 2 = √2 格 (1 格斜对角) = 用户口径「≤ 20√2 cm」在
+//     GRID_X_UNIT/GRID_Y_UNIT=20cm 下的直接映射:
+//       √(1²+1²) × 20cm = √2 × 20cm = 20√2 cm ≈ 28.28cm. ✓ 数字对齐.
+//   覆盖: 直 1 格 (dx²+dy²=1) + 斜 1 格 (dx²+dy²=2).
+//   不覆盖: 直 2 格 (dx²+dy²=4).
+//   当前行为变化: 零. 调研确认:
+//     - solver 仅输出 UDLR 直行 (line 5094-5097), 直 1 格 dx²+dy²=1 等价 dist==1, 桶判定结果一致.
+//     - 发车段实际距离 45/40cm → 四舍五入到 grid 整数 2 (serial_uart.c:2498) → dx²+dy²=4 → NORMAL,
+//       跟旧强制 NORMAL 一致.
+//     - 视觉引导段式闭环 (move_to_grid_visual_guided_float) 跑视觉引导时**不读切桶公式**, 沿用
+//       g_motion_profile_bucket 当前值. 跟切桶判定公式无关.
+//     - dock 拉回 (4+ grid 斜向, line 6568 注释) 走 visual_guided_float + NORMAL 桶, 不走切桶公式.
+//   改动范围: solver 两处切桶判定 (semantic_solver_port.cpp:5117-5128 / 5600-5611)
+//     + serial_uart.c 发车段 (2490+). 失败清理路径 (5670-5735 强制 NORMAL) 不动.
+//   未来加斜向 solver action 类型时, 本阈值会自动覆盖 (无需再改).
+#define SHORT_BUCKET_EUCLID_MAX_GRID_SQ  (2)
+
 // Direction: 按当前运动方向正交切档 (forward_back / lateral)
 //   2026-06-11: 加这个维度是为了承认麦轮平移比直行慢 (橡胶辊轴向滑动摩擦 vs 纯滚动),
 //   让横向 v_max/a_acc 可以跟纵向独立 (通过 LATERAL_V_SCALE/LATERAL_A_SCALE 系数)
@@ -692,6 +712,13 @@ extern const MotionProfileConfig g_profile_short_slide;
 //   2 = SHORT   PUSH/MOVE dist<=1, 贴箱侧移
 // g_is_long_push 仍保留为 backward-compat 别名 (只在 motion_model.c 内部使用).
 extern int g_motion_profile_bucket;
+
+// 2026-06-13 [visual-guide-dynamic-bucket] move_to_position_internal 主循环 (20ms tick)
+//   按当前 dist 动态算 effective_bucket (dist ≤ √800 cm ≈ 28.28cm = SHORT, 否则沿用 g_motion_profile_bucket).
+//   主函数 (move_to_grid_visual_guided_float) 在段 REACHED 时读这个值, 决定是否做 odom 复位
+//   (P0-fix-3 短段后 odom/EKF 校正逻辑). 不重写 g_motion_profile_bucket 也不触发 trust 重写
+//   (避免 KF R 抖动). 线程: 只在主线程读写, 无需加锁 (跟 g_motion_profile_bucket 同套约定).
+extern int g_last_effective_bucket;
 
 // --- Core Motion Functions ---
 void update_position(float speed_fl, float speed_fr, float speed_rl, float speed_rr, float dt);

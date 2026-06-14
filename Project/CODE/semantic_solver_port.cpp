@@ -5110,15 +5110,20 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 
                 extern int g_motion_profile_bucket;
                 extern int g_motion_profile_direction;
-                // EXPLODE 的速度策略与 PUSH 一致:
-                //   - 2+ 格 → LONG (推箱 / 炸墙) 起步摩擦稳, a_acc 不需要太狠
-                //   - 1 格  → SHORT (推 / 走 / 炸) 贴箱侧不冲, 横向过冲留缓冲
-                // 炸弹元素: 规则未强制要求, 是否启用看现场规则文档
-                if (dist > 1 &&
+                // 2026-06-13 [bucket-judgment-euclid] 桶判定改用欧几里得距离 (dx²+dy² ≤ 2)
+                //   旧规则: dist == 1 (格数) 进 SHORT. 等价 dx²+dy² == 1.
+                //   新规则: dx²+dy² ≤ 2, 即 √(dx²+dy²) ≤ √2 格 ≈ 20√2 cm.
+                //   覆盖: 直 1 格 + 斜 1 格 ((±1,±1)). 当前 solver 仅输出 UDLR 直行 (line 5094-5097),
+                //     直 1 格 dx²+dy²=1 ≤ 2 等价 dist==1, 桶判定结果一致, **行为零变化**.
+                //   未来加斜向 action 类型时本判定自动覆盖, 不需要再改这里.
+                //   EXPLODE 仍跟 PUSH 一致 (推 / 炸起步摩擦同场景).
+                //   阈值常量 SHORT_BUCKET_EUCLID_MAX_GRID_SQ = 2 (详见 motion_model.h 注释).
+                const int euclid_sq = dx * dx + dy * dy;
+                if (euclid_sq > SHORT_BUCKET_EUCLID_MAX_GRID_SQ &&
                     (action.type == ActionType::PUSH ||
                      action.type == ActionType::EXPLODE)) {
                     g_motion_profile_bucket = MOTION_BUCKET_LONG;
-                } else if (dist == 1 &&
+                } else if (euclid_sq <= SHORT_BUCKET_EUCLID_MAX_GRID_SQ &&
                            (action.type == ActionType::PUSH ||
                             action.type == ActionType::MOVE ||
                             action.type == ActionType::EXPLODE)) {
@@ -5596,12 +5601,15 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             
             extern int g_motion_profile_bucket;
             extern int g_motion_profile_direction;
-            // EXPLODE 的速度策略与 PUSH 一致 (见上方 plan-step 块同款注释)
-            if (dist > 1 &&
+            // 2026-06-13 [bucket-judgment-euclid] 同 plan-step 块: 用 dx²+dy² 替代 dist==1
+            //   详见 semantic_solver_port.h::SHORT_BUCKET_EUCLID_MAX_GRID_SQ.
+            //   当前 solver 仅 UDLR 直行, 直 1 格行为零变化; 未来加斜向 action 直接生效.
+            const int euclid_sq = dx * dx + dy * dy;
+            if (euclid_sq > SHORT_BUCKET_EUCLID_MAX_GRID_SQ &&
                 (action.type == ActionType::PUSH ||
                  action.type == ActionType::EXPLODE)) {
                 g_motion_profile_bucket = MOTION_BUCKET_LONG;
-            } else if (dist == 1 &&
+            } else if (euclid_sq <= SHORT_BUCKET_EUCLID_MAX_GRID_SQ &&
                        (action.type == ActionType::PUSH ||
                         action.type == ActionType::MOVE ||
                         action.type == ActionType::EXPLODE)) {

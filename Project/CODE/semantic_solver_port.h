@@ -30,7 +30,7 @@
 #define ENABLE_AUTO_SOLVE 1
 
 // 全自动连续发车次数限制：0=不限次数，>0=限制最大发车次数
-#define MAX_AUTO_RUN_LIMIT 2
+#define MAX_AUTO_RUN_LIMIT 3
 
 // 按键单步调试开关（运行时被 SWITCH4 拨码开关覆盖）：
 // 1 = 启用“按键5发车拿图 / 按键4启动 Phase0 / 按键3继续下一断点”
@@ -162,6 +162,10 @@
 
 // 无穷大哨兵，大于任何可行路径代价
 #define CLASSIC_INF_COST            999999
+
+// SHORT 桶判定的欧几里得距离阈值定义在 motion_model.h (跟 MOTION_BUCKET_* 同区),
+//   serial_uart.c 通过 My_all_headfile.h 链拿, semantic_solver_port.cpp 通过
+//   line 39 #include "My_all_headfile.h" 间接拿. 这里不重复定义.
 
 // ── 1. 代价函数 ───────────────────────────────────────────────────────
 // 空走惩罚：子任务首次推箱前，玩家初始步行的倍率。
