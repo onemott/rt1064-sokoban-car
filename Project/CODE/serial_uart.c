@@ -2485,14 +2485,23 @@ static void leave_start_zone_thread_entry(void* parameter) {
     //   默认 FORWARD_BACK, 横向移动用了纵向档 v_max/a_acc. 现在按 (d_X_global, d_Y_global)
     //   算出 grid (dx, dy), 喂 motion_dir_from_global_dxdy() (v5 helper, yaw=0 虚拟车头
     //   朝 -Y 假设 + 物理/虚拟 180° 偏移补偿, 跟 move_to_position_internal 内部数学一致)
-    //   bucket 选 NORMAL: 45cm = 2.25 grid < 3 grid, 起步摩擦稳 / 末端不冲
+    // 2026-06-13 [bucket-judgment-euclid] 桶判定改成跟 solver 一致 (dx²+dy² ≤ 2 进 SHORT).
+    //   旧规则: 强制 NORMAL (注释: "45cm = 2.25 grid < 3 grid, 起步摩擦稳 / 末端不冲").
+    //   新规则: 1 格 (含斜 1 格, 当前 solver 不输出但公式覆盖) → SHORT; ≥2 格 → NORMAL.
+    //   行为变化: 无. 发车段实际距离 45/40cm → 四舍五入到 grid 整数 2 → euclid_sq = 4 > 2 → NORMAL.
+    //     (45cm / 20cm = 2.25, +0.5 后 round = 2; 40cm / 20cm = 2.0, +0.5 后 round = 2).
+    //     跟旧强制 NORMAL 完全一致. 改成公式判定是为未来"如果发车距离调整成 1 格"时
+    //     自动走 SHORT (e.g. 调试用短距发车), 跟 solver 路径同步.
     {
         extern int g_motion_profile_bucket;
         extern int g_motion_profile_direction;
         extern int motion_dir_from_global_dxdy(int dx, int dy);
         int dx_grid = (int)(d_Y_global / GRID_Y_UNIT + (d_Y_global >= 0 ? 0.5f : -0.5f));  // 物理 Y → grid row
         int dy_grid = (int)(d_X_global / GRID_X_UNIT + (d_X_global >= 0 ? 0.5f : -0.5f));  // 物理 X → grid col
-        g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
+        const int euclid_sq = dx_grid * dx_grid + dy_grid * dy_grid;
+        g_motion_profile_bucket = (euclid_sq <= SHORT_BUCKET_EUCLID_MAX_GRID_SQ)
+                                      ? MOTION_BUCKET_SHORT
+                                      : MOTION_BUCKET_NORMAL;
         g_motion_profile_direction = motion_dir_from_global_dxdy(dx_grid, dy_grid);
     }
     move_result = move_to_position_continuous(target_x, target_y);
