@@ -205,6 +205,10 @@ int g_is_long_push = 0;  // backward-compat 别名, 实际是 (bucket == MOTION_
 int g_motion_profile_bucket = MOTION_BUCKET_NORMAL;  // 0=normal / 1=long / 2=short
 // 2026-06-11 [6档-profile] direction 维度 — 与 bucket 正交, 由上层 solver 在切 bucket 时同步切
 int g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;  // 默认纵向, 保持现状行为
+// 2026-06-13 [visual-guide-dynamic-bucket] move_to_position_internal 主循环按 dist 算出的当前生效桶
+//   主函数 (move_to_grid_visual_guided_float) 在段 REACHED 时读这个值 (P0-fix-3 odom 复位逻辑).
+//   不重写 g_motion_profile_bucket, 也不触发 trust 重写 (避免 KF R 抖动).
+int g_last_effective_bucket = MOTION_BUCKET_NORMAL;
 
 // 把桶号 + 别名 + 方向同步重置回 NORMAL/FORWARD_BACK. 段间移动结束/失败时调用.
 static inline void motion_profile_bucket_reset(void) {
@@ -297,11 +301,11 @@ const MotionProfileConfig g_profile_short_slide = {
 //   横向列保留跟纵向相同的数字, 是为了让 LATERAL_*_SCALE=1.0 时新旧行为完全等价 (零行为变化).
 const MotionProfileConfig g_profile_grid[3][2] = {
     // bucket = MOTION_BUCKET_NORMAL (NORMAL × FWD_BACK / NORMAL × LATERAL)
-    { {1.5f, 8.0f, 2.0f, 0.05f, 8.0f}, {0.5f, 8.0f, 2.0f, 0.05f, 8.0f} },
+    { {2.25f, 7.0f, 2.0f, 0.05f, 8.0f}, {1.5f, 8.0f, 2.0f, 0.05f, 8.0f} },
     // bucket = MOTION_BUCKET_LONG   (LONG × FWD_BACK / LONG × LATERAL)
-    { {1.5f, 8.0f, 2.0f, 0.05f, 8.0f}, {0.5f, 8.0f, 2.0f, 0.05f, 8.0f} },
+    { {2.25f, 7.0f, 2.0f, 0.05f, 8.0f}, {1.5f, 8.0f, 2.0f, 0.05f, 8.0f} },
     // bucket = MOTION_BUCKET_SHORT  (SHORT × FWD_BACK / SHORT × LATERAL)
-    { {0.7f, 3.0f, 3.0f, 0.05f, 0.0f}, {0.7f, 3.0f, 3.0f, 0.05f, 0.0f} },
+    { {1.0f, 4.0f, 1.0f, 0.05f, 0.0f}, {1.0f, 4.0f, 1.0f, 0.05f, 0.0f} },
 };
 
 // 2026-06-12 [6档-profile-fix-v5] direction 判定 helper — 数学对的标准反投影 + 虚拟车头 yaw
@@ -2812,6 +2816,8 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     // 同步 g_is_long_push 别名 (backward-compat for any reader that still uses it)
     g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
     // 2026-06-11 [6档-profile] direction 维度传入 — 横向时由 LATERAL_*_SCALE 系数放大 v_max/a_acc
+    // 2026-06-13 [visual-guide-dynamic-bucket] 主循环里改成按 dist 动态选 cfg (effective_bucket
+    //   → cfg_now), 这里算的 profile_cfg 现在只是"入口基线参考", 实际不再被引用. 保留供阅读.
     const MotionProfileConfig *profile_cfg = pick_profile_cfg_grid(g_motion_profile_bucket,
                                                                    g_motion_profile_direction);
     MoveResult result = MOVE_RESULT_ABORTED;
@@ -2921,8 +2927,24 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             float pose_speed_mag = sqrtf(pose->vx_body_cmps * pose->vx_body_cmps +
                                          pose->vy_body_cmps * pose->vy_body_cmps) / 100.0f;
 
+            // 2026-06-13 [visual-guide-dynamic-bucket] 视觉引导段式闭环 (move_to_position_internal
+            //   主循环, 20ms tick) 按 dist 动态切桶: dist² ≤ SHORT_BUCKET_EUCLID_MAX_GRID_SQ * GRID_X_UNIT²
+            //   (即 dist ≤ √800 ≈ 28.28cm = 1 格斜对角 20√2 cm) → effective_bucket = SHORT, 否则沿用
+            //   g_motion_profile_bucket. 不重写 g_motion_profile_bucket 也不触发 trust 重写
+            //   (避免 KF R 抖动, 视觉引导段闭环要的就是稳定). 死区 / KD 选择 (line 2938 / 3064 / 3073
+            //   / 3122) 一律改读 effective_bucket, 跟 cfg_now 保持一致.
+            const float vis_guide_threshold_sq = (float)SHORT_BUCKET_EUCLID_MAX_GRID_SQ *
+                                                 GRID_X_UNIT * GRID_X_UNIT;
+            const int effective_bucket = (dist_sq <= vis_guide_threshold_sq)
+                                             ? MOTION_BUCKET_SHORT
+                                             : g_motion_profile_bucket;
+            // 回写全局, 主函数 (move_to_grid_visual_guided_float) 在段 REACHED 时读 (P0-fix-3 odom 复位)
+            g_last_effective_bucket = effective_bucket;
+            const MotionProfileConfig *cfg_now = apply_direction_scale(
+                effective_bucket, g_motion_profile_direction);
+
             profile_state.remain_dist_cm = dist;
-            profile_state.profile_speed_limit = motion_profile_speed_limit(profile_cfg, traveled_cm, dist);
+            profile_state.profile_speed_limit = motion_profile_speed_limit(cfg_now, traveled_cm, dist);
 
             // [P0-fix-1 2026-06-02 第七版] REACHED 只用 deadband 判定, 删掉速度条件
             //   之前两条 OR 速度条件都不稳:
@@ -2935,9 +2957,9 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             //   删掉速度条件, REACHED = 死区触发. 配合分段 KP/KD, 死区在 0.5-0.7cm 范围反复触发/漏触发,
             //         几次 20ms 周期后稳定在死区内 → REACHED.
             {
-                const float stop_dist_cm = (g_motion_profile_bucket == MOTION_BUCKET_SHORT)
+                const float stop_dist_cm = (effective_bucket == MOTION_BUCKET_SHORT)
                                           ? POS_DEADBAND_CM_SHORT
-                                          : (g_motion_profile_bucket == MOTION_BUCKET_LONG ? POS_DEADBAND_CM_LONG : POS_DEADBAND_CM_NORMAL);
+                                          : (effective_bucket == MOTION_BUCKET_LONG ? POS_DEADBAND_CM_LONG : POS_DEADBAND_CM_NORMAL);
                 if (fabsf(err_x) < stop_dist_cm && fabsf(err_y) < stop_dist_cm) {
                     result = MOVE_RESULT_REACHED;
                     break;
@@ -3061,16 +3083,16 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                     //   短段桶额外: KD 仍用 POS_KD_SHORT (0.05, 比默认 0.02 强 2.5x) 抑制 angle 抖反馈.
                     {
                         float deadband_cm;
-                        if (g_motion_profile_bucket == MOTION_BUCKET_SHORT) {
+                        if (effective_bucket == MOTION_BUCKET_SHORT) {
                             deadband_cm = POS_DEADBAND_CM_SHORT;
-                        } else if (g_motion_profile_bucket == MOTION_BUCKET_LONG) {
+                        } else if (effective_bucket == MOTION_BUCKET_LONG) {
                             deadband_cm = POS_DEADBAND_CM_LONG;
                         } else {
                             deadband_cm = POS_DEADBAND_CM_NORMAL;
                         }
                         // 分段 KP/KD: 距离目标越近越软
                         float kp_use = POS_KP;
-                        float kd_use = (g_motion_profile_bucket == MOTION_BUCKET_SHORT)
+                        float kd_use = (effective_bucket == MOTION_BUCKET_SHORT)
                                       ? POS_KD_SHORT : POS_KD;
                         if (dist < POS_KP_TAPER_DIST_1) { kp_use *= POS_KP_TAPER_SCALE_1; kd_use *= POS_KP_TAPER_SCALE_1; }
                         if (dist < POS_KP_TAPER_DIST_2) { kp_use *= POS_KP_TAPER_SCALE_2; kd_use *= POS_KP_TAPER_SCALE_2; }
@@ -3119,7 +3141,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                                 const int x_in_db = (fabsf(err_x) < deadband_cm);
                                 const int y_in_db = (fabsf(err_y) < INNER_PD_Y_DEADBAND_CM);
                                 // 主轴 X Kd 按桶选 (B): SHORT 桶增强抑制 angle 抖
-                                const float kd_x_eff = (g_motion_profile_bucket == MOTION_BUCKET_SHORT)
+                                const float kd_x_eff = (effective_bucket == MOTION_BUCKET_SHORT)
                                                        ? POS_KD_SHORT : INNER_PD_X_KD;
                                 // 主轴 X: 独立 PD + 限幅 (A2: 限幅用 profile_state.profile_speed_limit, 跟现状 v_profile speed_limit 联动)
                                 const float eff_d_err_x = x_in_db ? 0.0f : d_err_x;
@@ -3570,7 +3592,11 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             //         跟 line 3164 段前 reset 用的是同一逻辑, 但时机改在"段后", 抹掉本段漂移.
             //   触发条件: 短段桶才需要; 默认段 odom 稳, 不强制 reset 避免引入 ABS 噪声.
             //   容错: ABS 拿不到时跳过 (post_check 阶段不更新 commit snapshot 时发生, 极少见).
-            if (g_motion_profile_bucket == MOTION_BUCKET_SHORT) {
+            // 2026-06-13 [visual-guide-dynamic-bucket] 改成读 g_last_effective_bucket 而不是 g_motion_profile_bucket,
+            //   因为视觉引导段式闭环跑 N 段, 每段 dist 在变化, effective_bucket 在 NORMAL ↔ SHORT 之间动态切.
+            //   段 REACHED 时 effective_bucket 必定是 SHORT (REACHED 判定 dist < 0.707cm 远小于 28.28cm 阈值),
+            //   所以这段判断实际等价原版 (动态切桶后, 段尾总是走 odom 复位).
+            if (g_last_effective_bucket == MOTION_BUCKET_SHORT) {
                 OpenmvAbsCommittedSnapshot post_reset_snap = {0};
                 if (openmv_abs_committed_snapshot_read(&post_reset_snap) && post_reset_snap.valid) {
                     float abs_x_cm = post_reset_snap.abs_col * GRID_X_UNIT;

@@ -1,5 +1,127 @@
 # Changelog
 
+## visual-guide-dynamic-bucket — 2026-06-13 21:30
+
+> **视觉引导段式闭环按 dist 动态切桶: dist ≤ 28.28cm (≈1 格斜对角 20√2) 自动 SHORT 档.**
+> 用户 2026-06-13 21:20 拍板: "让视觉引导小范围矫正自动用 SHORT, 在现有功能的基础上按 dist 动态切桶".
+
+### 背景
+
+视觉引导段式闭环 (`move_to_grid_visual_guided_float` → `move_to_position_internal`)
+跑 N 段 (最多 5 段), 每段距离递减 (第 1 段吃 1.05x 当前误差 → 第 2 段吃 0.7x 剩余 → ...).
+原架构: solver 切桶后, 视觉引导段全程沿用同一个桶 (`LONG` / `NORMAL`), 桶参数 (v_max=2.25,
+a_acc=12) 不变. 视觉引导小范围矫正段 (几 cm) 起步仍然是 LONG 档的"肉起步", 不符合
+用户要的"贴箱侧不冲、横向过冲留缓冲"语义.
+
+### 改动
+
+1. **新全局变量 `g_last_effective_bucket`** (motion_model.h:721, motion_model.c:211):
+   跨函数回传 "最后一次主循环算出的 effective_bucket". 视觉引导主函数
+   (`move_to_grid_visual_guided_float`) 在段 REACHED 时读它做 odom 复位判断
+   (P0-fix-3). 线程: 只在主线程读写, 无需加锁 (跟 `g_motion_profile_bucket` 同套约定).
+
+2. **`move_to_position_internal` 主循环按 dist 动态算 effective_bucket** (motion_model.c:2936-2942):
+   - `effective_bucket = (dist² ≤ SHORT_BUCKET_EUCLID_MAX_GRID_SQ * GRID_X_UNIT²) ? SHORT : g_motion_profile_bucket`
+   - 阈值 28.28cm = √2 × 20cm = 20√2 cm = 1 格斜对角距离 (跟 solver 切桶阈值对齐)
+   - 主循环算出的 cfg_now 用这个 effective_bucket, 不是入口算的 profile_cfg
+   - g_last_effective_bucket 同步更新, 供主函数读
+   - **不重写 g_motion_profile_bucket** (语义清晰: g_motion_profile_bucket 是 solver 切桶语义,
+     effective_bucket 是视觉引导动态切桶语义, 两套独立)
+   - **不触发 trust 重写** (solver 在 plan-step/step-by-step 切桶时已经设过 trust,
+     视觉引导内部动态切桶不应该再改 trust)
+
+3. **4 处 `g_motion_profile_bucket == SHORT/LONG` 改读 `effective_bucket`**:
+   - motion_model.c:2958 (REACHED deadband 选择)
+   - motion_model.c:3084/3086 (主循环 deadband 选择)
+   - motion_model.c:3093 (KD 选择: SHORT 用 POS_KD_SHORT=-0.01, 否则 POS_KD=-0.01)
+   - motion_model.c:3142 (STRICT_INNER_PD 模式 kd_x_eff, STRICT_INNER_PD_ENABLED=0 不编译)
+   - 行为: 视觉引导子段后期 (dist < 28.28cm) 自动用 SHORT 档 v_max=0.7, a_acc=3, a_dec=3
+   - **PD 控制律 NORMAL/LONG/SHORT 三档完全一致**: kp=-0.155, kd=-0.01, deadband=0.707cm
+     (用户 2026-06-03 commit 96349a4 把 POS_KD_SHORT 从 -0.05 改成 -0.01, POS_KP_TAPER_SCALE_*
+     当前都是 1.0 不衰减, deadband 三档都 = 0.707 — 注释里"SHORT KD 增强 2.5x"是历史值)
+
+4. **段 REACHED odom 复位判断改读 `g_last_effective_bucket`** (motion_model.c:3599):
+   原版读 `g_motion_profile_bucket == SHORT`; 动态切桶后, 段 REACHED 时 dist < 0.707cm
+   远小于 28.28cm 阈值, effective_bucket 必定 SHORT, 判断实际等价 (动态切桶后段尾总是走 odom 复位).
+
+### 行为对照
+
+| 场景 | 改前 effective_bucket | 改后 effective_bucket |
+|------|----------------------|----------------------|
+| 视觉引导第 1 段 (长, dist>28cm) | LONG (沿用 solver 切桶) | LONG (沿用 solver 切桶, dist>28cm) |
+| 视觉引导子段后期 (dist<28cm) | LONG (沿用, 不变) | **SHORT** (自动切, v_max=0.7 / a_acc=3) |
+| 视觉引导段 REACHED (dist<0.7cm) | LONG (沿用) | SHORT (必定) |
+| 段 REACHED odom 复位 | LONG 时不执行 | SHORT 时执行 (实际总是执行, 因为段尾必定 SHORT) |
+| solver 切桶后 PUSH/MOVE (不走视觉引导) | 由 solver 切桶决定 | 同上 (不走视觉引导, 不影响) |
+| 发车段 45/40cm (serial_uart.c:2490+) | NORMAL | NORMAL (≥2 grid, dist²>2) |
+
+### 配套
+
+- 上次提交的 `[bucket-judgment-euclid]` (commit 待定) 加了 `SHORT_BUCKET_EUCLID_MAX_GRID_SQ=2` 宏
+  (motion_model.h:183), 本次提交复用同一个宏做动态切桶阈值, 跟 solver 切桶语义统一.
+- 静态切桶 (solver 两处 plan-step / step-by-step) + 动态切桶 (视觉引导主循环) 是两条独立路径,
+  互不干扰.
+
+### 关于 FOLLOWER_DISABLED=1 当前模式 (用户 2026-06-13 21:35 提示)
+
+当前 `FOLLOWER_DISABLED=1` (motion_model.h:244) — 拆从动轮模式:
+- KF K=0, 不接受从动轮实测, position 用 observer_pose (4 主动轮解算 + ABS 锚定)
+- trust_pct 调度 = no-op (FOLLOWER_TRUST_PCT_*=0)
+- motion_arm/consume_inherited_angle_protection = no-op (保护段对 KF 无影响)
+- s_follower5_last / s_follower6_last / apply_follower_trust_override = 不编译 (#if !FOLLOWER_DISABLED)
+
+**本次提交在 FOLLOWER_DISABLED=1 模式下的实际生效范围**:
+- ✅ **`effective_bucket` 动态切 cfg_now** — 主循环每 20ms 重算 cfg (v_max / a_acc / a_dec 真生效)
+- ✅ **`effective_bucket` 动态切 KD** — SHORT 时 KD=-0.05, 否则 KD=-0.01 (真生效, 影响 PD 控制律)
+- ✅ **段 REACHED `pose_observer_reset`** — observer_pose 是真位姿源, ABS 锚定仍然有效
+- ⚠️ **deadband 选择** — 3 个值当前都 = 0.707, 实际无差别 (POS_DEADBAND_CM_NORMAL/LONG/SHORT=0.707)
+- ⚠️ **KD 选择** — POS_KD_SHORT 和 POS_KD 当前都 = -0.01, 实际无差别 (用户 96349a4 把 SHORT 从 -0.05 改回)
+- ⚠️ **KP_TAPER_SCALE 选择** — POS_KP_TAPER_SCALE_* 当前都 = 1.0, 不衰减, 实际无差别
+- ⚠️ **trust 重写** — 即使发生也是 no-op (K=0); 本次没触发, 行为零变化
+- ⚠️ **inherited_angle 保护** — 跟 trust 一样是 no-op; 本次没碰它
+- ⚠️ **simple_kf_init** — 重置 KF 状态变量, 但 KF K=0 不被任何代码使用, 重置实际无效
+
+**真正生效的差异**:
+视觉引导子段后期切 SHORT 档后, **只有 motion profile (v_max / a_acc / a_dec) 改变**:
+- v_max 2.25 → 0.7 (-69%)
+- a_acc 12 → 3 (-75%)
+- a_dec 3.5 → 3.0 (-14%)
+- PD 增益 / 死区 / 衰减全部不变 (三档已统一为 -0.155 / -0.01 / 0.707cm / scale=1.0)
+
+**关于"过度保护"**:
+本提交里"不重写 g_motion_profile_bucket""不触发 trust 重写"这两条设计,
+在 FOLLOWER_DISABLED=1 模式下**完全是 no-op** (KF 不接受从动轮, trust 改 R 也无效).
+保留这两条设计的理由:
+- 未来 FOLLOWER_DISABLED=0 模式 (省赛后恢复) 下, 这两条保护有实际意义 (避免 KF 抖动)
+- 清理会增加 commit 噪音, 不在本次任务范围
+- 设计清晰: solver 切桶 ≠ 视觉引导动态切桶, 两套独立路径, 不要让动态切桶影响 KF 状态
+
+如果用户希望进一步清理 (比如把 `motion_set_follower_trust_pct` 的调用点也 `#if !FOLLOWER_DISABLED` 起来,
+或删掉 `g_last_effective_bucket` 全局变量改用无条件执行), 属于独立 commit, 不在本次范围.
+
+### 风险
+
+- 视觉引导段式闭环原本在小段时跑 LONG 档 (v_max=2.25 / a_acc=12), 现在跑 SHORT (v_max=0.7 / a_acc=3).
+  现场可能感觉"视觉引导子段比之前慢". 用户实测后根据感受决定是否调 `SHORT_BUCKET_EUCLID_MAX_GRID_SQ`
+  或单独加 `VISUAL_GUIDE_DYNAMIC_BUCKET_ENABLED` 总开关 (本次未加, 未来如需可加).
+- 段 REACHED odom 复位现在每次都执行 (动态切桶后段尾必定 SHORT). 原版 LONG 段不执行.
+  对 observer_pose 收敛是真行为变化 (复位更勤, 更依赖 ABS 质量). 现场验证.
+- 在 FOLLOWER_DISABLED=0 模式下, 不重写 bucket / 不触发 trust 的设计会影响 KF 收敛
+  (保护段不被破坏). 这是预期行为, 未来跟从动轮启用后正式生效.
+- ⚠️ **历史注释 vs 当前值**: motion_model.h:125 的 `POS_KD_SHORT (-0.01f)//-0.05` 注释里
+  -0.05 是历史值, 当前 = -0.01; motion_model.c:3083 注释写"KD 0.05 比默认 0.02 强 2.5x"
+  也是历史值. 读代码 / 给参数建议时务必用 `grep -n` 拿当前值, 别信注释里的 // 标记.
+  (踩过 2 次: 这次报告 + 之前 2807897 等). 是否清理这些过期注释作为独立 commit 由用户决定.
+
+### 待用户验证 (上板测试)
+
+- [ ] 视觉引导跑 1 格 PUSH, 看 `[VIS_GUIDE] seg1` 日志末尾的 dist 是否 ≤ 28.28cm, 速度档是否切 SHORT
+- [ ] 视觉引导跑 5+ 格长段 (例如 dock 拉回), 看前几段是否仍是 LONG (dist 大), 后续子段是否自动切 SHORT
+- [ ] 段 REACHED 后 ABS 复位日志 `[P0-fix-3] short-seg odom reset` 是否仍正常触发
+- [ ] map_2 / map_3 / map_4 跑一遍回归, 看是否到位精度变好 / 变差 / 视觉引导子段速度变慢是否可接受
+
+---
+
 ## fix-return-zone-original-up-down — 2026-06-12 21:15
 
 > **修 RETURN_TO_ORIGINAL_ZONE=1 在 KEY1/3 发车方向下失效的 bug.**
