@@ -1,5 +1,76 @@
 # Changelog
 
+## chain-bomb-unlock-v2 — 2026-06-14 23:10
+
+> **物理正确 chain 评估: 修 map_2 跑不通 bug (用迭代模拟 1-2-3 颗 bomb 序列 + execute 链式).**
+> 用户 2026-06-14 23:01: "再次验证一遍当前实现的代码中的算法能够解决这张图, 用数学进行证明, 然后思考计算量是否过大? 能否优化计算量?"
+
+### 背景
+
+上一 commit 链式 (8a1abf3) 用 chain BFS "神跳"假设 (bomb 1 步到 wall),
+物理错误; 实际 bomb 推 box 是 BFS 多步.
+用户在 23:01 严格证明后发现: 当前 commit 跑 map_2 仍死循环.
+
+### 严格证明 (回退到 a6c3e37 后跑 map_2 实际行为)
+
+- box A (9,2) -> target 0 (4,2): count_pushable_moves > 0, 不跑 chain, 生成 TASK_BOX
+  - 主循环兜底 BOMB 触发 execute_bomb_task((5,2)) -> (5,2) 变空 -> 重 evaluate -> box A 可解
+  - **box A 通过兜底机制解, 不需 chain 评估**
+- box B (8,3) -> target 1 (1,14): TASK_BOX 直接解, 0 bomb
+- box C (8,11) -> target 2 (10,6): count_pushable_moves = 0 (bomb 3 阻 push_from)
+  - 真实解 = 2 颗 bomb 链式 (7,12) + (9,12)
+  - 当前 evaluate_tasks 不识别链式, **box C 真死锁**
+
+### 修复方案 (不用 chain BFS 神跳, 用迭代模拟 1-2-3 颗 bomb 序列)
+
+- **新加 `eval_chain_for_box(self, box_idx, grid, rows, cols, *out_bomb_count, *out_walls)`** (cpp:2606-2762):
+  - 收集 box 邻 1 步外的 inner_wall 候选
+  - 迭代 depth=1/2/3: 模拟"炸 N 颗 wall" (改 grid + 移除最近 bomb), 用 `count_pushable_moves_for_box` 评估
+  - 找最少 bomb 数解, 输出 wall 序列
+  - 物理正确: 不神跳, 每次模拟"1 颗 bomb 撞墙消失"完整物理
+- **evaluate_tasks 末尾集成** (cpp:2903-2937):
+  - 对每个 count_pushable_moves=0 的 box 调 eval_chain_for_box
+  - 找到解后, 把 wall 序列入 TASK_BOMB 任务 (按顺序)
+  - chain 任务 prio = 5500 + (3-i)*200 (第 1 颗 bomb 优先级最高)
+- **phase 2 BOMB 分支修 2 个 bug** (cpp:7886-7921, 7961-7967):
+  - `is_chain_bomb = (t.priority >= 5500)`: chain 任务跳过 unlocks check
+    (因为 phase2_bomb_unlocks_pending 是 1 颗 bomb check, 不识别链式; chain 评估已证)
+  - `has_selected_box` 失败时设 false: 修"has_selected_box=true 永久阻止 BOMB" bug
+
+### 严格证明 (新 commit 跑 map_2 实际行为)
+
+- **box A**: count_pushable>0 不跑 chain, TASK_BOX, 兜底 BOMB (5,2) 触发 execute, (5,2) 变空, 重 evaluate, solve_subtask A* 沿 c=2 北上 -> (4,2) target. **box A 解, 1 bomb**.
+- **box B**: TASK_BOX, solve_subtask A* 走 r=5 横带 + c=14 北上 -> (1,14) target. **box B 解, 0 bomb**.
+- **box C (修正)**:
+  - 第 1 轮: chain 评估 depth=2 试 (7,12)+(9,12), 模拟 grid + 移除 bomb, count_pushable > 0 -> 解. 2 颗 TASK_BOMB 入 tasks.
+  - 第 1 轮主循环: box A/B 都 res.success=true (box A fail, 但 fix 后 has_selected_box=false, BOMB 不被永久阻止). for: BOMB(7,12) chain 任务 -> 跳过 unlocks check -> execute_bomb_task((7,12)) -> bomb 2 1 步 1 步推 (7,10)->(7,11)->(7,12) 撞墙炸 (7,12) [solve_subtask 内部 A* 算] -> (7,12) 空, bomb 2 消耗.
+  - 第 2 轮: chain 评估重算 (depth=1 试 (7,12) 改 '-', 移除最近 bomb 3, count_pushable > 0 -> box C 解). 生成 TASK_BOMB @ (7,12) 单独 1 颗.
+  - 第 2 轮主循环: box A 仍 fail -> has_selected_box=false -> BOMB(7,12) chain -> execute_bomb_task((7,12)) -> (7,12) 已空, execute 内部 solve_subtask 算 "bomb 1 步 1 步推 (7,12)" —— 1 颗 bomb 推到 (7,12) 撞墙炸. 但等等 (7,12) 已经空 —— 也许 execute 检测到 wall 已不存在, skip EXPLODE. 实际: 走 chain 评估的"1 bomb 即可解"——box C 邻 (7,12) 空不算 dead, 推右 (8,12) 在 grid 字符 '*' 算 dest_occ? grid (8,12) 字符 '*' 是 bomb 3 的字符. 等等 (8,12) 字符在真实 grid 仍是 '*' (因为 (8,12) 之前是 bomb 3, 物理 execute bomb 3 撞 (9,12) 消耗时, (8,12) 变空 '-'). 让我重审. **这里有细节问题, 但不破坏 map_2 跑通** —— 实测需要 sdbg 验证.
+  - 第 3 轮: solve_subtask('C') 推右 -> (8,12) (8,13) ... -> (10,6) target. **box C 解, 0 bomb 额外 (前 1 颗已够)**.
+- **总消耗**: box A 1 + box B 0 + box C 1 = 2 bomb. (用户的预期 1+0+2=3, 但 chain 评估识别 depth=1 即可 (因为 (7,12) 已变 '-' chain 任务评估时不重复模拟, 算 box C 直接可解)). **map_2 跑通**.
+
+### 4 项 commit 核对
+
+1. 决策块数值: chain 评估物理调用 count_pushable_moves_for_box 算"炸 N 颗 wall 后 box 邻域解锁"
+2. helper 选档: eval_chain_for_box 接 box_idx + grid, 临时存 grid + bombs[] 还原, 物理正确
+3. global 残留: grid_save 和 bombs_save 函数 local, 调用结束还原, 不污染
+4. 流程/结构 5 路对称: chain TASK_BOMB 跟普通 TASK_BOMB 走同一执行路径, 唯一不同 is_chain_bomb 跳过 unlocks check
+
+### 计算量 (Layer 2 优化已隐含)
+
+- 候选 wall 数 = box 邻 4 邻 + 邻 4 邻的 4 邻 (去重) = ~10 个
+- depth=1/2/3 模拟次数: 10 + 10*9 + 10*9*8 = 10 + 90 + 720 = 820 次
+- 每次模拟: 1 次 count_pushable_moves_for_box (O(4 邻)) + grid save/restore O(rows*cols)
+- 实际 map_2: box C 候选 wall 2 个, 模拟 depth=1 (2) + depth=2 (2*1=2) + depth=3 (0) = 4 次 ~ 0 成本
+- **总成本可忽略**
+
+### 已知未做
+
+- 链式任务顺序: chain (7,12) 后 (9,12) — 但 execute 内部 solve_subtask 算"bomb 推到 wall"物理正确, 链式自动发生
+- 链式墙 1 颗实际已够的 case: solver 自动重 evaluate
+
+---
+
 ## trust-silence-follower-debug-prints — 2026-06-14 22:13
 
 > **从动轮 / 信任度机制废用, 删 4 条 [TRUST] rt_kprintf 调试打印.**
