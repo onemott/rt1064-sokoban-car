@@ -2711,20 +2711,15 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
                 bomb_count--;
             }
         }
-        // 评估 box 可解 (depth=1 用 solve_subtask A* 物理正确, depth>=2 用乐观)
-        // 2026-06-14 [chain-bomb-unlock-v2.1] depth>=2 退回 count_pushable:
-        //   solve_subtask 算子重, depth=2 wall_cands^2 (e.g. 20 wall * 19 = 380 次)
-        //   总成本高 (380 * 10K A* = 3.8M 步). depth=1 用 solve_subtask 物理正确
-        //   多数死锁 1 颗 bomb 解决. depth=2/3 乐观, execute_bomb_task 内部 solve_subtask
-        //   物理验证 (链式 BOMB 任务按顺序执行, 第 1 颗成功消耗 bomb 后第 2 颗物理一致).
-        //   错选 (depth=1 乐观通过) 时 STUCK 退出可接受 (不修不死循环)
-        int pushable;
-        if (depth == 1) {
-            SubtaskResult st_res = solve_subtask(boxes[box_idx].id, -1);
-            pushable = st_res.success ? 1 : 0;
-        } else {
-            pushable = count_pushable_moves_for_box(boxes[box_idx].id, -1);
-        }
+        // 评估 box 可解 (统一用 solve_subtask A* 物理正确)
+        // 2026-06-15 [chain-bomb-unlock-v3] depth>=2 也改用 solve_subtask 物理验证,
+        //   消除 v2.1 "depth>=2 乐观 count_pushable 错选" 隐患.
+        //   计算量可控: wall_cands 限 ≤3 (line 2757), C(3,2)*2 = 6 组合,
+        //   每组 1 次 solve_subtask (~几千 iters), 总 ~30K 步, 与 depth=1 同量级.
+        //   v2.1 担心的 "20*19=380 次" 是 wall_cands 未限制的假设;
+        //   实际 wall_cands BFS 邻 5 步但 depth=2 前已 clamp 到 ≤3, 不会爆炸.
+        SubtaskResult st_res = solve_subtask(boxes[box_idx].id, -1);
+        int pushable = st_res.success ? 1 : 0;
         // restore grid wall
         for (int i = 0; i < wall_used_n; ++i) {
             grid[wall_used[i].x][wall_used[i].y] = wall_orig[i];
@@ -2751,8 +2746,8 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
     }
 
     // depth=2 (if depth=1 未找到, 限制 wall_cands 数 ≤ 3 控制计算量)
-    // 2026-06-14 [chain-bomb-unlock-v2.1] depth=2 用 solve_subtask 物理正确 (A* 算子重),
-    //   wall_cands 限 ≤ 3 = C(3,2)=3 组合, 总 3 * 10K = 30K 步
+    // 2026-06-14 [chain-bomb-unlock-v2.1] wall_cands 限 ≤ 3 = C(3,2)*2=6 组合
+    // 2026-06-15 [chain-bomb-unlock-v3] depth=2 也用 solve_subtask 物理正确
     if (best_depth == 0) {
         int d2_max = wall_cands.size < 3 ? wall_cands.size : 3;
         for (int w1 = 0; w1 < d2_max; ++w1) {
@@ -2772,7 +2767,6 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
     }
 
     // depth=3 删除: 实际 box 死锁通常 1-2 颗 bomb 解决, 3 颗不考虑
-    // 2026-06-14 [chain-bomb-unlock-v2.1] 减计算量
 
     // restore grid (虽然 try_walls 已 restore, 但保险)
     for (int r = 0; r < rows; ++r) {
@@ -2780,6 +2774,34 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
     }
     bomb_count = bomb_count_save;
     for (int b = 0; b < bomb_count; ++b) bombs[b] = bombs_save[b];
+
+    // 2026-06-15 [chain-bomb-unlock-v3] wall 序列按物理依赖排序
+    //   v2.1 best_walls 顺序由 BFS 邻域遍历决定 (dr4={-1,1,0,0}),
+    //   不保证物理解锁依赖. map_2 box C 恰好 [(7,12),(9,12)] 对,
+    //   换图可能错序 -> 第 1 颗推不到 -> STUCK.
+    //   排序规则: 第 1 颗必须是"当前原始 grid 有 bomb 能物理推到"的 wall.
+    //   depth=2 时试两种排列, 选 bomb 能推到第 1 颗的; 都推不到保持原序
+    //   (execute_bomb_task 执行时会再验, 失败由主循环下轮重评估兜底).
+    if (best_depth == 2) {
+        // 检查 wall_a 作为第 1 颗: 当前 grid 有 bomb 能推到 wall_a 吗?
+        auto bomb_can_reach_wall = [&](point wall_target) -> bool {
+            if (!is_wall(wall_target.x, wall_target.y)) return false;
+            for (int b = 0; b < bomb_count; ++b) {
+                SubtaskResult br = solve_subtask_by_pos(bombs[b], wall_target);
+                if (br.success) return true;
+            }
+            return false;
+        };
+        point wa = best_walls[0], wb = best_walls[1];
+        bool a_first_ok = bomb_can_reach_wall(wa);
+        bool b_first_ok = bomb_can_reach_wall(wb);
+        // 若 a 推不到但 b 推得到, 交换 (b 先炸, a 后炸)
+        // 若两者都推不到或都推得到, 保持原序 (都推不到时 execute 会失败, 下轮重评估)
+        if (!a_first_ok && b_first_ok) {
+            best_walls[0] = wb;
+            best_walls[1] = wa;
+        }
+    }
 
     // 释放 grid_save
     for (int r = 0; r < rows; ++r) solver_free(grid_save[r]);
@@ -2798,9 +2820,10 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
     }
 }
 
-// 注: eval_chain_for_box 暂时未在本文件后续调用, 仅作物理正确 chain 评估参考
-//     实际集成: 在 evaluate_tasks 末尾, 对 0 可推方向的 box 调一次,
-//     找到 best_depth 后, 把 best_walls[] 入 TASK_BOMB 任务 (按顺序执行)
+// 2026-06-15 [chain-bomb-unlock-v3] eval_chain_for_box 调用点:
+//   1. evaluate_tasks (semantic Phase2, line ~2963) - 生成 chain TASK_BOMB
+//   2. try_chain_bomb_unlock (Commit 2 新增独立函数) - classic/semantic 通用兜底
+//   depth 统一用 solve_subtask A* 物理验证, wall 序列按 bomb 可达性排序.
 
 SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVector<int>& pending_tasks) {
     SimpleVector<Task> tasks;
