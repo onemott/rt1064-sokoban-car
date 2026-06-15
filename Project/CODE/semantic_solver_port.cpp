@@ -2822,8 +2822,75 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
 
 // 2026-06-15 [chain-bomb-unlock-v3] eval_chain_for_box 调用点:
 //   1. evaluate_tasks (semantic Phase2, line ~2963) - 生成 chain TASK_BOMB
-//   2. try_chain_bomb_unlock (Commit 2 新增独立函数) - classic/semantic 通用兜底
+//   2. try_chain_bomb_unlock (下方独立函数) - classic/semantic 通用兜底
 //   depth 统一用 solve_subtask A* 物理验证, wall 序列按 bomb 可达性排序.
+
+// 2026-06-15 [chain-bomb-unlock-v3] try_chain_bomb_unlock
+//   mode-agnostic 兜底: 对单个 stuck box 找 chain wall 序列,
+//   执行第 1 颗 bomb (execute_bomb_task), 成功返回 true (grid 已变).
+//   主循环 continue 滚动重评估, 下轮 grid 变后 depth=1 即可解第 2 颗.
+//   classic / semantic 两路通用. reason 仅用于日志.
+bool SemanticSolver::try_chain_bomb_unlock(int box_idx, const char* reason) {
+    if (box_idx < 0 || box_idx >= box_count) return false;
+    if (!boxes[box_idx].active) return false;
+    if (bomb_count == 0) return false;
+
+    int chain_count = 0;
+    point chain_walls[3] = {point(-1,-1), point(-1,-1), point(-1,-1)};
+    eval_chain_for_box(box_idx, grid, rows, cols, &chain_count, chain_walls);
+    if (chain_count == 0) return false;
+
+    // 执行第 1 颗 (chain_walls[0] 已按 bomb 可达性排序)
+    point wall0 = chain_walls[0];
+    if (wall0.x < 0 || !is_wall(wall0.x, wall0.y)) return false;
+
+    if (debug_stats) {
+        SDBG_LOG("[CHAIN-UNLOCK] %s box=%c chain=%d wall0=(%d,%d)\n",
+                 reason ? reason : "unknown",
+                 boxes[box_idx].id, chain_count,
+                 wall0.x + 1, wall0.y + 1);
+    }
+    solver_log("Chain bomb %d/%d (%s): wall0=(%d,%d) for box %c unlock",
+               1, chain_count,
+               reason ? reason : "unknown",
+               wall0.x + 1, wall0.y + 1, boxes[box_idx].id);
+
+    if (!execute_bomb_task(wall0)) {
+        solver_log("Chain bomb step 1 failed (execute_bomb_task): %s", last_action_status);
+        return false;
+    }
+    // 成功: grid 已变 (wall0 炸空, bomb 消耗), 主循环 continue 下轮重评估
+    return true;
+}
+
+// 2026-06-15 [chain-bomb-unlock-v3] classic wrapper
+//   对 all-inf box (对所有 target cost=INF) 批量调 try_chain_bomb_unlock.
+//   只对真死锁 box 触发, map_3/4 无 all-inf 不受影响.
+bool SemanticSolver::classic_try_chain_bomb_unblock(const int* box_indices, int nb,
+                                                    const int* target_indices, int nt,
+                                                    const char* reason) {
+    if (bomb_count <= 0 || nb <= 0 || nt <= 0) return false;
+
+    for (int b = 0; b < nb; ++b) {
+        // 判 all-inf: 对所有 target cost=INF (复用 classic_compute_real_cost)
+        bool all_inf = true;
+        for (int t = 0; t < nt; ++t) {
+            if (classic_compute_real_cost(box_indices[b], target_indices[t]) <
+                CLASSIC_INF_COST) {
+                all_inf = false;
+                break;
+            }
+        }
+        if (!all_inf) continue;
+
+        if (try_chain_bomb_unlock(box_indices[b], reason)) {
+            capture_replay_frame();
+            print_grid();
+            return true;  // grid 已变, 主循环 continue 重建 cost 矩阵
+        }
+    }
+    return false;
+}
 
 SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVector<int>& pending_tasks) {
     SimpleVector<Task> tasks;

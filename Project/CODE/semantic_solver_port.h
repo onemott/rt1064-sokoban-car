@@ -792,6 +792,18 @@ private:
                             char** grid, int rows, int cols,
                             int* out_bomb_count, point* out_walls);
 
+    // Chain Bomb Unlock Executor (2026-06-15 [chain-bomb-unlock-v3])
+    //   mode-agnostic 兜底: 对单个 stuck box 找 chain wall 序列,
+    //   执行第 1 颗 bomb (execute_bomb_task), 成功返回 true (grid 已变).
+    //   主循环 continue 滚动重评估, 自然续上第 2 颗.
+    //   classic / semantic 两路通用. reason 仅用于日志.
+    bool try_chain_bomb_unlock(int box_idx, const char* reason);
+
+    // Classic wrapper: 对 all-inf box 批量调 try_chain_bomb_unlock
+    bool classic_try_chain_bomb_unblock(const int* box_indices, int nb,
+                                        const int* target_indices, int nt,
+                                        const char* reason);
+
     // Logging System
     static const int LOG_HISTORY = 20;
     static const int LOG_WIDTH = 128;
