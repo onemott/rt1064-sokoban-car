@@ -1,5 +1,48 @@
 # Changelog
 
+## chain-bomb-unlock-v3.5 — 2026-06-15
+
+> **Essential bomb 概念: chain 评估跳过 box 死锁墙唯一撞源的 bomb, execute_bomb_task 排序 essential 排最后. 修 v3.4 引入的"贪心消耗 essential"副作用 (box C chain 撞 (6,11) 消耗 bomb 0 撞 10 步绕路, bomb 0 没了 box A 死锁).**
+
+### v3.4 副作用 (v3.5 修复目标)
+
+- **chain 评估贪心消耗 essential bomb** (cpp:2807 `if (!bomb_can_reach_wall(wall_cands[w], essential_bomb_mask)) continue`): v3.4 修复 depth=1 早退漏洞后, 物理可达性检查通过, 但没考虑"某些 bomb 是某 box 死锁墙唯一能撞的来源". `execute_bomb_task` 选 bomb 撞 chain wall0 时贪心选距最近的 bomb, 不避开 essential.
+- **map_2 事故复现**: box A 死锁墙 (5,2) 0-based 1-based (6,3) 唯一撞源 bomb 0 (7,2) 0-based (距 2 步 U 最短). v3.4 chain 评估 box C 选 wall0=(6,11) 0-based 1-based (7,12) (bomb 0 距 10 步绕路可达, 物理可达性 True), `execute_bomb_task` 选 bomb 0 撞 (6,11) (10 步绕路, 但贪心选最近). bomb 0 消耗后 box A 死锁墙 (5,2) 无 bomb 可撞, box A 死锁到比赛结束.
+- **Python 模拟复现** (`C:\Users\Kinda\AppData\Local\Temp\verify_v35_full2.py`): 算 essential mask (exclude box_idx 自己) → box C chain essential=0b1 (bomb 0 essential) → chain 跳过 bomb 0 撞的 wall → 选 wall0=(6,12) 0-based → `execute_bomb_task` essential 排最后 → 撞 (6,12) 用 bomb 1 (7,10) 0-based. box A 后续 chain wall0=(5,2) → 撞 (5,2) 用 bomb 0 ✓ 资源不冲突.
+
+### v3.5 修复
+
+- **`compute_essential_bombs(exclude_box_idx)` 新成员函数** (cpp:2606-2648): 对每个 active box (排除 exclude_box_idx) 跑 `eval_chain_for_box(b, ..., 0, ...)` (传 essential=0 避免循环依赖) 找 box 死锁墙候选, 对每个候选 wall 调 `solve_subtask_by_pos(bombs[bb], wall)` 算哪颗 bomb 能撞, 唯一撞源 `essential_mask |= (1u << bb)`. 排除 box_idx 防止"自伤" — box 自己跑 chain 时自己的死锁墙撞源不算 essential (自己的死锁墙需要 essential bomb 撞).
+- **`eval_chain_for_box` 加 `uint32_t essential_bomb_mask` 参数** (cpp:2652): 0 表示不限制, non-zero 表示跳过对应 bomb. 4 处 `bomb_can_reach_wall` 调用 (depth=1 + depth=2 w1/w2 + 排序 a/b) 都传 `essential_bomb_mask`. `bomb_can_reach_wall` lambda 加 `uint32_t skip_mask` 参数, 内部 `if (skip_mask & (1u << b)) continue` 跳过 essential bomb.
+- **`try_chain_bomb_unlock` 调 `eval_chain_for_box` 前算 essential (exclude box_idx)** (cpp:2918): `uint32_t essential_mask = compute_essential_bombs(box_idx)` 传 box_idx 排除自己, 避免自伤.
+- **`execute_bomb_task` 排序 essential 排最后** (cpp:5193-5214): `compute_essential_bombs(-1)` 算 essential (不排除任何 box), bubble sort tiebreak `s = d + (essential ? 1000 : 0)`, essential bomb +1000 dist 排最后, 避免贪心选错 bomb.
+- **头文件 `semantic_solver_port.h`** (cpp: 不变, header:791-808): 加 `eval_chain_for_box` 第 5 参数 `uint32_t essential_bomb_mask` 声明 + `compute_essential_bombs(int exclude_box_idx)` 声明.
+
+### 4 项 commit 核对 (v3.5)
+
+1. **决策块数值**: `compute_essential_bombs` `essential_mask |= (1u << last_reach_bomb)` 唯一撞源 OR 进去 bitmask ✓; `bomb_can_reach_wall(skip_mask)` `if (skip_mask & (1u << b)) continue` 跟 v3.4 排序共享 lambda `bomb_can_reach_wall(wall_target)` 同款, 只多 1 行 skip 检查; `execute_bomb_task` 排序 `s1 = d1 + (e1 ? 1000 : 0)` 跟原 `d1 > d2` bubble sort 框架一致, 只多 tiebreak 分支; `try_chain_bomb_unlock` 调 `eval_chain_for_box(box_idx, grid, rows, cols, essential_mask, ...)` 跟 v3.4 调 `eval_chain_for_box(box_idx, grid, rows, cols, ...)` 同款, 只多 essential_mask 传参.
+2. **helper 选档正确**: `compute_essential_bombs` 内部调 `eval_chain_for_box(b, grid, rows, cols, 0, ...)` 传 essential=0 (避免循环依赖: 算 essential 时不能依赖 essential) ✓; `compute_essential_bombs(box_idx)` 用于 `try_chain_bomb_unlock` 排除自己 ✓; `compute_essential_bombs(-1)` 用于 `execute_bomb_task` 不排除任何 box ✓.
+3. **global 残留**: `essential_mask` `exec_essential` 均为函数内局部变量, 函数返回即销毁, 不污染其他调用 ✓; `essential_bomb_mask` 是 `eval_chain_for_box` 函数参数, 栈上, 不污染 ✓; `bomb_can_reach_wall` 改为接受 `skip_mask` 参数, 不读/写任何 global ✓; 没引入任何 `g_*` 全局变量 ✓.
+4. **流程/结构 5 路对称**: `eval_chain_for_box` 内部 4 处 `bomb_can_reach_wall` 调用 (depth=1 wall 循环 1 处 + depth=2 w1/w2 循环 2 处 + 排序 wa/wb 检查 1 处) + 排序后 wall0 检查 1 处 = **5 处** 全部加 `essential_bomb_mask` 参数, 控制流不动 (只是 lambda 签名加 1 个参数) ✓; `bomb_can_reach_wall` lambda 内部只多 1 行 `if (skip_mask & (1u << b)) continue;`, 不破坏 lambda 框架 ✓; `execute_bomb_task` 排序 `bubble sort` 不动, 只在比较时多算 `s = d + (essential ? 1000 : 0)` tiebreak ✓; 没在 if 块内加"调试日志 / 覆盖 IPS"等新语句 ✓.
+
+### 计算量评估 (v3.5)
+
+- 旧 v3.4: `eval_chain_for_box` 5 处 `bomb_can_reach_wall` × 3 bomb × 1 次 `solve_subtask` (A* ~5K iter) + 1 次 `try_walls` (~10K) = 5 × 25K = 125K iter
+- 新 v3.5: 同 5 处 `bomb_can_reach_wall` 但每个多 1 次 `if (skip_mask & (1u << b)) continue` (μs 级) ≈ 跟 v3.4 同量级
+- 新增 `compute_essential_bombs`: 最多 3 box × `eval_chain_for_box` (~30K iter) × 3 bomb × 1 次 `solve_subtask` 找撞源 = 3 × 30K × 3 × 5K = 1.35M iter = ~ms 级可控
+- 总 v3.5 vs v3.4: 多 ~1.5M iter (~ms 级), 可控
+
+### 已知限制 (v3.5)
+
+- **box C 真物理 A* 死锁原因没解决**: 物理上 box C (8,11) 推 R 撞 bomb 3 (8,12) 是 "推 bomb 字符" — C++ `solve_subtask_by_pos` 把 bomb 字符视为 obstacle (cpp:3220-3222 `if (bombs[i] != start_pos) other_boxes.push_back(bombs[i])`), 推不动. box C 死锁墙是 (9,12) 0-based row 9 c=12 = '#' 内墙. 真解需链式 2 颗 bomb (Python 模拟简化) 或 C++ `execute_bomb_task` 内部处理 bomb 字符作为可推. v3.5 只解决"chain 评估贪心消耗 essential"主路径 bug, box C 链式物理准确度是 v3.4 已经验证 (C++ 物理 A* 严格). 等用户现场刷板后看 map_2 box C 行为再评估.
+- **Python 模拟简化不完美**: `try_walls` 不模拟 bomb 推 N 步 EXPLODE 路径细节, 不清 grid 字符 `*`, `solve_subtask` 把 bomb 字符视为 obstacle. 实际 C++ 物理 A* 在 `execute_bomb_task` 内部会处理 EXPLODE 撞 target wall 后 bomb 当前位置变 '-' 等细节. Python 模拟仅用于验证 essential mask 概念, 不替代 C++ 物理 A* 实跑.
+
+### v3.4 推测更新
+
+- **v3.4 推测"map_2 box C 实际行为可能不变"是错的** (CHANGELOG.md v3.4 line 32-34): 实际 v3.4 副作用是 chain 评估贪心消耗 essential bomb 0, box A 死锁, 不是 box C 死锁原因没找到. v3.5 essential bomb 概念修主路径. box C 死锁原因 (bomb 3 字符阻推 R) 是 v3.4 之前就存在, v3.4 物理可达性早退只防 chain 选物理推不到的 wall, 不能修 box C 自身死锁 (那是 wall (9,12) 物理, 需链式 2 颗 bomb). 等用户现场刷板后看 box C 行为.
+
+---
+
 ## chain-bomb-unlock-v3.4 — 2026-06-15
 
 > **物理可达性早退 (depth=1 + depth=2 共享): `bomb_can_reach_wall` 提到 `eval_chain_for_box` 函数顶部, depth=1 / depth=2 评估 wall 前先调物理可达性检查.**

@@ -788,9 +788,21 @@ private:
     // Chain Bomb Evaluator (2026-06-14 [chain-bomb-unlock-v2.1])
     //   物理正确 chain 评估: 临时改 grid + bombs[], 用 solve_subtask A* 物理验证
     //   输出最少 bomb 数解的 wall 序列. 0 = 未找到.
+    // 2026-06-15 [chain-bomb-unlock-v3.5] essential_bomb_mask:
+    //   bitmask 标识 "哪些 bomb 是 box 死锁墙唯一能撞的来源", chain 评估跳过用 essential bomb 撞的 wall.
+    //   0 表示不限制 (全 bomb 可用).
     void eval_chain_for_box(int box_idx,
                             char** grid, int rows, int cols,
+                            uint32_t essential_bomb_mask,
                             int* out_bomb_count, point* out_walls);
+
+    // Compute Essential Bombs (2026-06-15 [chain-bomb-unlock-v3.5])
+    //   对每个 active box (排除 exclude_box_idx) 跑 eval_chain_for_box,
+    //   收集 "box 死锁墙" 候选, 对每个 wall 算哪颗 bomb 能撞.
+    //   唯一撞源 -> 该 bomb essential, 应留给对应 box 死锁墙, 不消耗给别的 box chain.
+    //   排除 exclude_box_idx: box 自己跑 chain 时不算 essential (自己的死锁墙需 essential bomb 撞).
+    //   返回 bitmask: bit b=1 表示 bomb b essential.
+    uint32_t compute_essential_bombs(int exclude_box_idx);
 
     // Chain Bomb Unlock Executor (2026-06-15 [chain-bomb-unlock-v3])
     //   mode-agnostic 兜底: 对单个 stuck box 找 chain wall 序列,

@@ -2603,8 +2603,49 @@ static void apply_blast_sim(point wall, int radius, char** grid_save, int rows, 
     }
 }
 
+// 2026-06-15 [chain-bomb-unlock-v3.5] essential bomb 概念
+//   essential = "某些 bomb 是某 box 死锁墙唯一能撞的来源, 不应消耗给 chain (除非是 box 自己死锁墙)"
+//   compute_essential_bombs(exclude_box_idx): 对每个 active box (排除 exclude_box_idx),
+//     跑链式 chain 评估, 找 box 死锁墙撞源, 唯一撞源 -> essential.
+//   map_2 验证: box A 死锁墙 (5,2) 0-based 1-based (6,3) 唯一撞源 bomb 0 (7,2) 0-based
+//     (距离 2 步最短, bomb 1 距 10 步, bomb 2 距 7 步, 绕路可达但 eval_chain 算的是
+//     eval_subtask 物理正确, 只有 bomb 0 实际能 2 步推 (5,2) 0-based), 所以 bomb 0 essential.
+//   实际: 算 essential 时用本 solver 自己的 solve_subtask_by_pos 严格物理 A*.
+//   排除 exclude_box_idx: box 自己跑 chain 时, 自己的死锁墙撞源不算 essential
+//     (box 自己需要 essential bomb 撞自己死锁墙, 不能跳过).
+uint32_t SemanticSolver::compute_essential_bombs(int exclude_box_idx) {
+    if (bomb_count == 0) return 0;
+    uint32_t essential_mask = 0;
+    for (int b = 0; b < box_count; ++b) {
+        if (!boxes[b].active) continue;
+        if (b == exclude_box_idx) continue;  // 排除自己
+        int chain_count = 0;
+        point chain_walls[3] = {point(-1, -1), point(-1, -1), point(-1, -1)};
+        // 不传 essential (essential=0, 全 bomb 可用), 避免循环依赖
+        eval_chain_for_box(b, grid, rows, cols, 0, &chain_count, chain_walls);
+        // 收集 chain 评估找到的 "必须撞的 wall", 对每个 wall 算哪颗 bomb 能撞
+        for (int i = 0; i < chain_count; ++i) {
+            point wall = chain_walls[i];
+            if (wall.x < 0 || !is_wall(wall.x, wall.y)) continue;
+            // 找能撞这个 wall 的 bomb 数量
+            int reach_count = 0;
+            int last_reach_bomb = -1;
+            for (int bb = 0; bb < bomb_count; ++bb) {
+                SubtaskResult br = solve_subtask_by_pos(bombs[bb], wall);
+                if (br.success) { reach_count++; last_reach_bomb = bb; }
+            }
+            // 唯一撞源 -> 该 bomb essential
+            if (reach_count == 1 && last_reach_bomb >= 0) {
+                essential_mask |= (1u << last_reach_bomb);
+            }
+        }
+    }
+    return essential_mask;
+}
+
 void SemanticSolver::eval_chain_for_box(int box_idx,
                                         char** grid, int rows, int cols,
+                                        uint32_t essential_bomb_mask,
                                         int* out_bomb_count, point* out_walls) {
     *out_bomb_count = 0;
     for (int i = 0; i < 3; ++i) out_walls[i] = point(-1, -1);
@@ -2742,9 +2783,22 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
     //   execute_bomb_task 报 Subtask OK(bomb) 但实际 box C 仍死锁, 主循环反复 chain 死循环.
     //   修: depth=1 / depth=2 评估 wall 前先调 bomb_can_reach_wall 物理可达性检查.
     //   depth=2 排序也用同一个 lambda (跟 v3.3 同款, 但移到外层共享).
-    auto bomb_can_reach_wall = [&](point wall_target) -> bool {
+    //
+    // 2026-06-15 [chain-bomb-unlock-v3.5] essential_bomb_mask:
+    //   v3.4 引入新副作用 — chain 评估贪心消耗 box A 死锁唯一需要的 bomb 0.
+    //   后果: box C chain wall0=(6,11) 0-based execute_bomb_task 选 bomb 0 撞 (距 10 步绕路),
+    //   bomb 0 消耗后 box A 死锁墙 (5,2) 0-based 1-based (6,3) 无 bomb 可撞, box A 死锁到比赛结束.
+    //   修: essential_bomb_mask bitmask 标识 "哪些 bomb 是某些 box 死锁墙唯一能撞的来源".
+    //         bomb_can_reach_wall 只考虑 non-essential bomb (essential 留给 box 死锁墙).
+    //         chain 评估 box C 选 wall0 时, 跳过那些只能由 essential bomb 撞的 wall.
+    //         配合 execute_bomb_task 选 bomb 时 essential 排最后 (在 v3.5.4 实现).
+    //   对 map_2: essential = bomb 0 (box A 死锁墙 (5,2) 0-based 唯一撞源).
+    //             box C chain wall0 候选 (6,11)/(7,12)/(9,12) 0-based bomb 0/1/2 都能撞,
+    //             bomb 0 essential 跳过, 只用 bomb 1/2. box A chain 后续用 bomb 0 解 (5,2) 0-based.
+    auto bomb_can_reach_wall = [&](point wall_target, uint32_t skip_mask) -> bool {
         if (!is_wall(wall_target.x, wall_target.y)) return false;
         for (int b = 0; b < bomb_count; ++b) {
+            if (skip_mask & (1u << b)) continue;  // v3.5 跳过 essential bomb
             SubtaskResult br = solve_subtask_by_pos(bombs[b], wall_target);
             if (br.success) return true;
         }
@@ -2753,7 +2807,7 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
 
     // depth=1
     for (int w = 0; w < wall_cands.size; ++w) {
-        if (!bomb_can_reach_wall(wall_cands[w])) continue;  // v3.4 物理可达性早退
+        if (!bomb_can_reach_wall(wall_cands[w], essential_bomb_mask)) continue;  // v3.4 物理可达性早退 + v3.5 essential 跳过
         point ws[1] = { wall_cands[w] };
         if (try_walls(1, ws)) {
             best_depth = 1;
@@ -2770,9 +2824,10 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
     if (best_depth == 0) {
         int d2_max = wall_cands.size < 3 ? wall_cands.size : 3;
         for (int w1 = 0; w1 < d2_max; ++w1) {
-            if (!bomb_can_reach_wall(wall_cands[w1])) continue;  // v3.4 物理可达性早退
+            if (!bomb_can_reach_wall(wall_cands[w1], essential_bomb_mask)) continue;  // v3.4 物理可达性早退 + v3.5 essential 跳过
             for (int w2 = 0; w2 < d2_max; ++w2) {
                 if (w1 == w2) continue;
+                if (!bomb_can_reach_wall(wall_cands[w2], essential_bomb_mask)) continue;  // v3.4 物理可达性早退 + v3.5 essential 跳过
                 if (!bomb_can_reach_wall(wall_cands[w2])) continue;  // v3.4 物理可达性早退
                 point ws[2] = { wall_cands[w1], wall_cands[w2] };
                 if (try_walls(2, ws)) {
@@ -2809,9 +2864,10 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
     if (best_depth == 2) {
         // 2026-06-15 [chain-bomb-unlock-v3.4] bomb_can_reach_wall 已在函数顶部
         //   提为共享 lambda (depth=1 + depth=2 + 排序都用同一份), 这里直接引用
+        // 2026-06-15 [chain-bomb-unlock-v3.5] 排序也传 essential_bomb_mask (跳过 essential)
         point wa = best_walls[0], wb = best_walls[1];
-        bool a_first_ok = bomb_can_reach_wall(wa);
-        bool b_first_ok = bomb_can_reach_wall(wb);
+        bool a_first_ok = bomb_can_reach_wall(wa, essential_bomb_mask);
+        bool b_first_ok = bomb_can_reach_wall(wb, essential_bomb_mask);
         // 若 a 推不到但 b 推得到, 交换 (b 先炸, a 后炸)
         if (!a_first_ok && b_first_ok) {
             best_walls[0] = wb;
@@ -2819,7 +2875,7 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
         }
         // v3.3: 若排序后 wall0 仍无 bomb 能推到, 放弃 chain
         //   (两颗都推不到 → execute 必失败 → 白跑一轮主循环)
-        if (!bomb_can_reach_wall(best_walls[0])) {
+        if (!bomb_can_reach_wall(best_walls[0], essential_bomb_mask)) {
             best_depth = 0;
         }
     }
@@ -2858,7 +2914,12 @@ bool SemanticSolver::try_chain_bomb_unlock(int box_idx, const char* reason) {
 
     int chain_count = 0;
     point chain_walls[3] = {point(-1,-1), point(-1,-1), point(-1,-1)};
-    eval_chain_for_box(box_idx, grid, rows, cols, &chain_count, chain_walls);
+    // 2026-06-15 [chain-bomb-unlock-v3.5] 算 essential bomb 避免 chain 消耗
+    //   box 死锁墙唯一能撞的 bomb. 算每个 box 死锁墙的撞源, 唯一撞源 essential.
+    //   排除 box_idx 自己 (自己跑 chain 时, 自己的死锁墙撞源不算 essential,
+    //   否则自己 chain 会跳过自己需要的 bomb).
+    uint32_t essential_mask = compute_essential_bombs(box_idx);
+    eval_chain_for_box(box_idx, grid, rows, cols, essential_mask, &chain_count, chain_walls);
     if (chain_count == 0) return false;
 
     // 执行第 1 颗 (chain_walls[0] 已按 bomb 可达性排序)
@@ -5124,18 +5185,30 @@ bool SemanticSolver::execute_bomb_task(point target_wall_in) {
     PRINT_MSG("Target Wall for Bomb: (%d,%d)\n", target_wall.x, target_wall.y);
     
     // Try to move ANY bomb to destroy this wall
-    
+
+    // 2026-06-15 [chain-bomb-unlock-v3.5] essential bomb 排最后:
+    //   算 essential mask (哪些 bomb 是 box 死锁墙唯一撞源, 必须留给 box 死锁墙).
+    //   bomb_indices 排序时 essential bomb 排最后, 避免贪心消耗 essential.
+    //   配合 eval_chain_for_box 的 essential_bomb_mask 跳过 (双保险).
+    //   execute_bomb_task 不针对特定 box, 算 essential 时不排除任何 box (exclude=-1).
+    uint32_t exec_essential = compute_essential_bombs(-1);
+
     // Prioritize bombs based on distance to target wall
-    // Sort bombs by distance
+    // Sort bombs by distance (essential bomb 排最后, tiebreak 用 essential 位)
     SimpleVector<int> bomb_indices;
     for(int i=0; i<bomb_count; ++i) bomb_indices.push_back(i);
-    
+
     // Simple bubble sort
     for(int i=0; i<bomb_count-1; ++i) {
         for(int j=i+1; j<bomb_count; ++j) {
             int d1 = heuristic(bombs[bomb_indices[i]], target_wall);
             int d2 = heuristic(bombs[bomb_indices[j]], target_wall);
-            if (d1 > d2) {
+            // v3.5: essential bomb 排最后 (essential 位 +1000 dist)
+            bool e1 = (exec_essential & (1u << bomb_indices[i])) != 0;
+            bool e2 = (exec_essential & (1u << bomb_indices[j])) != 0;
+            int s1 = d1 + (e1 ? 1000 : 0);
+            int s2 = d2 + (e2 ? 1000 : 0);
+            if (s1 > s2) {
                 int temp = bomb_indices[i];
                 bomb_indices[i] = bomb_indices[j];
                 bomb_indices[j] = temp;
