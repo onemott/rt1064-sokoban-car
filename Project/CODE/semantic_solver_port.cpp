@@ -2828,7 +2828,6 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
             for (int w2 = 0; w2 < d2_max; ++w2) {
                 if (w1 == w2) continue;
                 if (!bomb_can_reach_wall(wall_cands[w2], essential_bomb_mask)) continue;  // v3.4 物理可达性早退 + v3.5 essential 跳过
-                if (!bomb_can_reach_wall(wall_cands[w2])) continue;  // v3.4 物理可达性早退
                 point ws[2] = { wall_cands[w1], wall_cands[w2] };
                 if (try_walls(2, ws)) {
                     best_depth = 2;
