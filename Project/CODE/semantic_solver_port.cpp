@@ -3471,6 +3471,11 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 h_after[d] = h_val * 2 + aligned;
             }
 
+            // mob_at: count directions the box at `pos` can be pushed next.
+            // Considers wall + box + bomb as hard obstacles (a box cannot be
+            // pushed through another box or bomb — they would block the player
+            // from reaching the push position). Previously only checked walls,
+            // which caused inflated mobility in maps with bomb/box neighbours.
             auto mob_at = [&](point pos, int rev) -> int {
                 int cnt = 0;
                 for (int d2 = 0; d2 < 4; ++d2) {
@@ -3479,8 +3484,10 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     point pp2(pos.x - dr[d2], pos.y - dc[d2]);
                     if (nb2.x < 0 || nb2.x >= rows || nb2.y < 0 || nb2.y >= cols) continue;
                     if (is_wall(nb2.x, nb2.y)) continue;
+                    if (is_occupied(nb2)) continue;  // box/bomb blocks push-to
                     if (pp2.x < 0 || pp2.x >= rows || pp2.y < 0 || pp2.y >= cols) continue;
                     if (is_wall(pp2.x, pp2.y)) continue;
+                    if (is_occupied(pp2)) continue;  // box/bomb blocks push-from (player walk)
                     ++cnt;
                 }
                 return cnt;
