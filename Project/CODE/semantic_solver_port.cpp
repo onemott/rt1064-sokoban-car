@@ -7974,13 +7974,29 @@ void SemanticSolver::solve() {
             Task t = tasks[i];
             
             if (t.type == TaskType::TASK_BOMB) {
-                if (has_selected_box) {
-                    continue;
-                }
-                // 2026-06-14 [chain-bomb-unlock-v2] chain 任务 (prio >= 5500)
-                // 跳过 unlocks check (单颗 check 不识别链式, 但 chain 评估已证明
-                // 链式下能解, execute 内部 solve_subtask 物理正确)
                 bool is_chain_bomb = (t.priority >= 5500);
+                if (has_selected_box) {
+                    // 2026-06-15 [chain-bomb-unlock-v3.1] 修 has_selected_box 永久屏蔽
+                    //   chain bomb 的 bug: map_2 中 Box B 0-bomb 可解 → has_selected_box
+                    //   = true → Box A/C 的 chain TASK_BOMB 全被 continue 跳过, 直到 Box B
+                    //   推完才触发 chain 兜底.
+                    //   修复: chain bomb (prio>=5500) 在"存在 A* 失败的死锁 box"时不被
+                    //   屏蔽. 普通 bomb (prio<5500) 仍被屏蔽, 不影响 map_3/4.
+                    if (!is_chain_bomb) {
+                        continue;
+                    }
+                    bool has_deadlocked_box = false;
+                    for (int pi = 0; pi < pending_tasks.size; ++pi) {
+                        int pm = pending_tasks[pi];
+                        if (pm < 0 || pm >= mapping_count) continue;
+                        SubtaskResult st = solve_subtask(mapping[pm].box, pm);
+                        if (!st.success) { has_deadlocked_box = true; break; }
+                    }
+                    if (!has_deadlocked_box) {
+                        continue;
+                    }
+                    // 有死锁 box, 放行 chain bomb (穿透 has_selected_box 屏蔽)
+                }
                 if (!is_chain_bomb) {
                     int unlock_score = CLASSIC_INF_COST;
                     if (!phase2_bomb_unlocks_pending(t.target, pending_tasks, &unlock_score)) {
