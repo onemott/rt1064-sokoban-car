@@ -3028,50 +3028,11 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
         }
     }
 
-    // 2026-06-14 [chain-bomb-unlock-v2] 物理正确 chain 评估:
-    // 对每个 0 可推方向的 box, 调 eval_chain_for_box 找最少 bomb 序列
-    // (用临时 grid + 临时 bombs[] 模拟物理正确, 不神跳)
-    // 找到解后, 把序列里的 wall 全部入 TASK_BOMB 任务, 1 个 box 多个 bomb
-    // solver 主循环执行 1 颗 bomb -> grid 变 -> 下一轮重 evaluate -> 再 1 颗 -> ...
-    // 物理上 chain 链式自动发生, 不需新任务类型
-    if (bomb_count > 0) {
-        for (int m = 0; m < pending_tasks.size; ++m) {
-            char bid = mapping[pending_tasks[m]].box;
-            int b_idx = -1;
-            for (int b = 0; b < box_count; ++b) {
-                if (boxes[b].active && boxes[b].id == bid) { b_idx = b; break; }
-            }
-            if (b_idx < 0) continue;
-            // 只对 A* 找不到完整路径的 box 跑 chain (物理真死锁)
-            // 2026-06-14 [chain-bomb-unlock-v2.1] 替代 count_pushable_moves_for_box:
-            //   count_pushable 评估"1 步可推"不反映 A* 物理可达, 例: 推左 1 步 OK 但
-            //   player 走不到 push_from 物理阻. solve_subtask A* 完整链式物理判断
-            SubtaskResult st0 = solve_subtask(bid, pending_tasks[m]);
-            if (st0.success) continue;
-            int chain_count = 0;
-            point chain_walls[3] = {point(-1,-1), point(-1,-1), point(-1,-1)};
-            eval_chain_for_box(b_idx, grid, rows, cols, &chain_count, chain_walls);
-            if (chain_count == 0) continue;
-            // 把 wall 序列入 TASK_BOMB (按顺序, 多个 bomb 任务)
-            for (int i = 0; i < chain_count; ++i) {
-                point wall = chain_walls[i];
-                if (wall.x < 0) continue;
-                // 检查是否已入 (avoid duplicate)
-                bool dup = false;
-                for (int t = 0; t < tasks.size; ++t) {
-                    if (tasks[t].type == TaskType::TASK_BOMB && tasks[t].target == wall) {
-                        dup = true; break;
-                    }
-                }
-                if (dup) continue;
-                // prio: 链式首颗 bomb 优先级高 (解锁 box), 后续 bomb 优先级次之
-                int chain_prio = 5500 + (3 - i) * 200;
-                tasks.push_back({TaskType::TASK_BOMB, '*', -1, wall, chain_prio, 0, 0});
-                solver_log("[Plan] Chain bomb %d/%d: wall (%d,%d) for box %c unlock",
-                           i+1, chain_count, wall.x, wall.y, bid);
-            }
-        }
-    }
+    // 2026-06-15 [chain-bomb-unlock-v3] chain 评估已从 evaluate_tasks 移出,
+    // 改由 Phase2 主循环兜底调 try_chain_bomb_unlock (独立函数, 物理正确执行).
+    // 理由: evaluate_tasks 职责是"评估单步任务", chain 是"多步序列", 混在内部导致
+    //       priority 排序复杂 + is_chain_bomb (prio>=5500) 跳过 unlocks check 脆弱.
+    //       抽到兜底处更清晰, 且与 classic 路径对称 (classic_try_chain_bomb_unblock).
 
     // 鎺掑簭
     for(int i=0; i<tasks.size-1; ++i) {
@@ -8102,6 +8063,31 @@ void SemanticSolver::solve() {
                     has_selected_box = false;
                     // 不 break, 继续 for 循环遍历剩余 task
                     // (剩余 task 含 TASK_BOMB @ chain 解锁的 wall, 应该被 BOMB 分支抓到)
+                }
+            }
+        }
+
+        // 2026-06-15 [chain-bomb-unlock-v3] chain 兜底: 在 buffer_move 之前,
+        // 对 solve_subtask 失败 (物理真死锁) 的 box 调 try_chain_bomb_unlock.
+        // 放 buffer 之前: 死锁箱子挪开也没用 (路径被墙阻断), 必须先炸墙.
+        // chain 只对 A* 失败的 box 触发, buffer 对能推但路被占的 box 触发, 不冲突.
+        if (!action_taken && bomb_count > 0) {
+            for (int pi = 0; pi < pending_tasks.size; ++pi) {
+                int m = pending_tasks[pi];
+                if (m < 0 || m >= mapping_count) continue;
+                char bid = mapping[m].box;
+                int b_idx = -1;
+                for (int b = 0; b < box_count; ++b) {
+                    if (boxes[b].active && boxes[b].id == bid) { b_idx = b; break; }
+                }
+                if (b_idx < 0) continue;
+                // 只对 A* 找不到完整路径的 box (物理真死锁) 跑 chain
+                SubtaskResult st0 = solve_subtask(bid, m);
+                if (st0.success) continue;
+                if (try_chain_bomb_unlock(b_idx, "phase2-chain-fallback")) {
+                    capture_replay_frame();
+                    action_taken = true;
+                    break;
                 }
             }
         }
