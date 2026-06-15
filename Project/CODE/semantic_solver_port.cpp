@@ -3618,6 +3618,13 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 } else if (curr.last_push_dir != i) {
                     step_cost += CLASSIC_TURN_PENALTY;
                 }
+                // doom_penalty: 推 box 后 m1==0 表示该方向推到死区, A* 仍会迭代
+                // 但会因推不动反复回退造成来回振荡 (如 box B idx 6 L+RR 净位移 0).
+                // 除非 box 已经到达 target (h_after==0), 此时 A* 自然终止.
+                // 2026-06-15: 修 box B idx 6+10 来回振荡, 避免 A* 选推后死路.
+                if (mobility[i] == 0 && h_after[i] != 0) {
+                    step_cost += PLAN_COST_DOOMED_PUSH_PENALTY;
+                }
 
                 next_node.g = curr.g + step_cost;
                 if (next_node.g >= VIS_GET_G(next_box.x, next_box.y, curr.b_pos.x, curr.b_pos.y)) {

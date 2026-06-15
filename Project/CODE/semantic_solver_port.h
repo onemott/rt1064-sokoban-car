@@ -181,6 +181,12 @@
 #define PLAN_COST_PUSH_DIR_CHANGE       2
 #define PLAN_COST_INITIAL_WALK_FACTOR   1
 
+// 2026-06-15: 推 box 后 m1==0 表示该方向推到死区 (后续无法继续推),
+// A* 仍会迭代但会反复回退 (来回振荡, 如 box B idx 6 L+RR 净位移 0).
+// 除非 box 已经到达 target (h_after==0), 此时 A* 自然终止.
+// 100 = 推 1 步代价 3 + 后续绕回 ~30 步 walk ≈ 同量级, 抑制选推后死路
+#define PLAN_COST_DOOMED_PUSH_PENALTY   100
+
 // 复合推额外惩罚：单次 subtask 内出现 ≥2 个独立 PUSH 段（即"中间穿插 MOVE"
 //   的 L 型/Z 型复合推，例如把箱子先 D 再 L 推进角点），每多一段 + 此值。
 //   1-step lookahead 仅看 cost_now + remaining，可能误选"先做复合推让 player
