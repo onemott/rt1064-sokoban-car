@@ -785,6 +785,13 @@ private:
     void compute_reachable(point start, bool visited[32][32]);
     int count_pushable_moves_for_box(char box_id, int map_idx = -1);
 
+    // Chain Bomb Evaluator (2026-06-14 [chain-bomb-unlock-v2.1])
+    //   物理正确 chain 评估: 临时改 grid + bombs[], 用 solve_subtask A* 物理验证
+    //   输出最少 bomb 数解的 wall 序列. 0 = 未找到.
+    void eval_chain_for_box(int box_idx,
+                            char** grid, int rows, int cols,
+                            int* out_bomb_count, point* out_walls);
+
     // Logging System
     static const int LOG_HISTORY = 20;
     static const int LOG_WIDTH = 128;

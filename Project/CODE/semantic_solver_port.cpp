@@ -2603,16 +2603,16 @@ static void apply_blast_sim(point wall, int radius, char** grid_save, int rows, 
     }
 }
 
-static void eval_chain_for_box(SemanticSolver* self, int box_idx,
-                               char** grid, int rows, int cols,
-                               int* out_bomb_count, point* out_walls) {
+void SemanticSolver::eval_chain_for_box(int box_idx,
+                                        char** grid, int rows, int cols,
+                                        int* out_bomb_count, point* out_walls) {
     *out_bomb_count = 0;
     for (int i = 0; i < 3; ++i) out_walls[i] = point(-1, -1);
 
-    if (box_idx < 0 || box_idx >= self->box_count) return;
-    if (self->bomb_count == 0) return;
+    if (box_idx < 0 || box_idx >= box_count) return;
+    if (bomb_count == 0) return;
 
-    point box_pos = self->boxes[box_idx].pos;
+    point box_pos = boxes[box_idx].pos;
     if (box_pos.x < 0) return;
 
     // 收集 box 邻 1-5 步的 inner_wall 候选
@@ -2648,20 +2648,20 @@ static void eval_chain_for_box(SemanticSolver* self, int box_idx,
     for (int i = 0; i < nn; ++i) {
         point p = neighbors[i];
         if (p.x == 0 || p.x == rows - 1 || p.y == 0 || p.y == cols - 1) continue;
-        if (self->is_wall(p.x, p.y)) wall_cands.push_back(p);
+        if (is_wall(p.x, p.y)) wall_cands.push_back(p);
     }
     if (wall_cands.size == 0) return;
 
     // 保存 grid 当前状态
-    char** grid_save = (char**)self->solver_malloc(sizeof(char*) * rows);
+    char** grid_save = (char**)solver_malloc(sizeof(char*) * rows);
     for (int r = 0; r < rows; ++r) {
-        grid_save[r] = (char*)self->solver_malloc(sizeof(char) * cols);
+        grid_save[r] = (char*)solver_malloc(sizeof(char) * cols);
         for (int c = 0; c < cols; ++c) grid_save[r][c] = grid[r][c];
     }
     // 保存 bombs[] 状态
     point bombs_save[16];
-    int bomb_count_save = self->bomb_count;
-    for (int b = 0; b < self->bomb_count; ++b) bombs_save[b] = self->bombs[b];
+    int bomb_count_save = bomb_count;
+    for (int b = 0; b < bomb_count; ++b) bombs_save[b] = bombs[b];
 
     // depth=1: 单颗 bomb 评估
     // 对每个 wall 候选, 模拟"炸这个 wall (改 grid + 移除最近 1 颗 bomb)"
@@ -2693,22 +2693,22 @@ static void eval_chain_for_box(SemanticSolver* self, int box_idx,
             // 移除 1 颗 bomb (找距离 wall 最近的 bomb)
             int nearest = -1;
             int nearest_dist = 999;
-            for (int b = 0; b < self->bomb_count; ++b) {
-                int d2 = abs(self->bombs[b].x - wall.x) + abs(self->bombs[b].y - wall.y);
+            for (int b = 0; b < bomb_count; ++b) {
+                int d2 = abs(bombs[b].x - wall.x) + abs(bombs[b].y - wall.y);
                 if (d2 < nearest_dist) { nearest_dist = d2; nearest = b; }
             }
             if (nearest >= 0) {
                 // 记录被移除 bomb 位置, restore 时 grid 该位置改回 '*' (如果当前是 '-')
-                removed_bombs[d] = self->bombs[nearest];
+                removed_bombs[d] = bombs[nearest];
                 // 改 grid 该位置从 '*' (bomb 字符) -> '-' (模拟 bomb 消失)
-                if (grid[self->bombs[nearest].x][self->bombs[nearest].y] == '*') {
-                    grid[self->bombs[nearest].x][self->bombs[nearest].y] = '-';
+                if (grid[bombs[nearest].x][bombs[nearest].y] == '*') {
+                    grid[bombs[nearest].x][bombs[nearest].y] = '-';
                 }
                 // 从 bombs[] 移除 (swap with last)
-                if (nearest < self->bomb_count - 1) {
-                    self->bombs[nearest] = self->bombs[self->bomb_count - 1];
+                if (nearest < bomb_count - 1) {
+                    bombs[nearest] = bombs[bomb_count - 1];
                 }
-                self->bomb_count--;
+                bomb_count--;
             }
         }
         // 评估 box 可解 (depth=1 用 solve_subtask A* 物理正确, depth>=2 用乐观)
@@ -2720,10 +2720,10 @@ static void eval_chain_for_box(SemanticSolver* self, int box_idx,
         //   错选 (depth=1 乐观通过) 时 STUCK 退出可接受 (不修不死循环)
         int pushable;
         if (depth == 1) {
-            SubtaskResult st_res = self->solve_subtask(self->boxes[box_idx].id, -1);
+            SubtaskResult st_res = solve_subtask(boxes[box_idx].id, -1);
             pushable = st_res.success ? 1 : 0;
         } else {
-            pushable = self->count_pushable_moves_for_box(self->boxes[box_idx].id, -1);
+            pushable = count_pushable_moves_for_box(boxes[box_idx].id, -1);
         }
         // restore grid wall
         for (int i = 0; i < wall_used_n; ++i) {
@@ -2735,8 +2735,8 @@ static void eval_chain_for_box(SemanticSolver* self, int box_idx,
                 grid[removed_bombs[d].x][removed_bombs[d].y] = '*';
             }
         }
-        self->bomb_count = bomb_count_save;
-        for (int b = 0; b < self->bomb_count; ++b) self->bombs[b] = bombs_save[b];
+        bomb_count = bomb_count_save;
+        for (int b = 0; b < bomb_count; ++b) bombs[b] = bombs_save[b];
         return pushable > 0;
     };
 
@@ -2778,19 +2778,19 @@ static void eval_chain_for_box(SemanticSolver* self, int box_idx,
     for (int r = 0; r < rows; ++r) {
         for (int c = 0; c < cols; ++c) grid[r][c] = grid_save[r][c];
     }
-    self->bomb_count = bomb_count_save;
-    for (int b = 0; b < self->bomb_count; ++b) self->bombs[b] = bombs_save[b];
+    bomb_count = bomb_count_save;
+    for (int b = 0; b < bomb_count; ++b) bombs[b] = bombs_save[b];
 
     // 释放 grid_save
-    for (int r = 0; r < rows; ++r) self->solver_free(grid_save[r]);
-    self->solver_free(grid_save);
+    for (int r = 0; r < rows; ++r) solver_free(grid_save[r]);
+    solver_free(grid_save);
 
     if (best_depth > 0) {
         // 过滤: 输出 wall 必须是当前 grid 仍是 '#' (已被炸过的 wall 不再生成任务)
         // 2026-06-14 [chain-bomb-unlock-v2.1] 防"重 evaluate 时炸过的 wall 误入任务"
         int real_depth = 0;
         for (int i = 0; i < best_depth; ++i) {
-            if (self->is_wall(best_walls[i].x, best_walls[i].y)) {
+            if (is_wall(best_walls[i].x, best_walls[i].y)) {
                 out_walls[real_depth++] = best_walls[i];
             }
         }
@@ -2960,7 +2960,7 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
             if (st0.success) continue;
             int chain_count = 0;
             point chain_walls[3] = {point(-1,-1), point(-1,-1), point(-1,-1)};
-            eval_chain_for_box(this, b_idx, grid, rows, cols, &chain_count, chain_walls);
+            eval_chain_for_box(b_idx, grid, rows, cols, &chain_count, chain_walls);
             if (chain_count == 0) continue;
             // 把 wall 序列入 TASK_BOMB (按顺序, 多个 bomb 任务)
             for (int i = 0; i < chain_count; ++i) {
