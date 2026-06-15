@@ -8083,11 +8083,15 @@ void SemanticSolver::solve() {
             }
         }
 
-        // 2026-06-15 [chain-bomb-unlock-v3] chain 兜底: 在 buffer_move 之前,
-        // 对 solve_subtask 失败 (物理真死锁) 的 box 调 try_chain_bomb_unlock.
-        // 放 buffer 之前: 死锁箱子挪开也没用 (路径被墙阻断), 必须先炸墙.
-        // chain 只对 A* 失败的 box 触发, buffer 对能推但路被占的 box 触发, 不冲突.
-        if (!action_taken && bomb_count > 0) {
+        // 2026-06-15 [chain-bomb-unlock-v3.2] chain 主动扫描:
+        // v3.0 兜底仅在 !action_taken 时触发 — map_2 中 Box B 0-bomb 可解,
+        // 每轮 action_taken=true, chain 永远不触发, Box A/C 死锁到比赛结束.
+        // v3.2 改为: 无条件 (不依赖 action_taken) 扫描死锁 box.
+        //   有死锁 box + 有 bomb → 立即炸墙, 不等"全部推不动"才触发.
+        //   每轮主循环: 先推能推的 box (action_taken=true), 再检查死锁 box 主动炸.
+        //   一轮只炸 1 颗 (break), 下轮 continue 重评估.
+        //   chain 只对 A* 失败的 box 触发, buffer 对能推但路被占的 box 触发, 不冲突.
+        if (bomb_count > 0) {
             for (int pi = 0; pi < pending_tasks.size; ++pi) {
                 int m = pending_tasks[pi];
                 if (m < 0 || m >= mapping_count) continue;
@@ -8100,7 +8104,7 @@ void SemanticSolver::solve() {
                 // 只对 A* 找不到完整路径的 box (物理真死锁) 跑 chain
                 SubtaskResult st0 = solve_subtask(bid, m);
                 if (st0.success) continue;
-                if (try_chain_bomb_unlock(b_idx, "phase2-chain-fallback")) {
+                if (try_chain_bomb_unlock(b_idx, "phase2-proactive-chain")) {
                     capture_replay_frame();
                     action_taken = true;
                     break;
