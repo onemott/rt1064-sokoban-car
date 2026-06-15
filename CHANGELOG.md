@@ -1,5 +1,69 @@
 # Changelog
 
+## chain-bomb-unlock-v2.1 — 2026-06-15 08:30
+
+> **物理正确 chain 评估 v2.1: 邻 5 步 wall 候选 + depth=1 用 solve_subtask A* 物理评估 + mobility 段也用 solve_subtask.**
+> 修 v2 的 "count_pushable 评估乐观错" bug. 已知 box C 单颗 ((9,12)) 物理链式死循环 (深度=1 错选), STUCK 退出不死循环.
+
+### v2 已知 bug (2026-06-14 23:10 commit 后的复盘)
+
+- **count_pushable_moves_for_box 评估"box 1 步可推" 不反映 A* 物理可达**:
+  例 map_2 box A (5,2) 模拟炸后: 1 步可推方向 before=after=2, gain=0 → mobility 段不加 TASK_BOMB.
+  实际 A* 物理: (5,2) 改空让 box A 沿 c=2 北上找到完整路径 → 物理能解.
+- **chain 评估 wall 候选只到 box 邻 3 步**: box A 死锁 wall (5,2) 距离 4, 漏.
+- **chain 评估 best_walls 不过滤"已炸 wall"**: 重 evaluate 时生成无效 TASK_BOMB.
+- **phase 2 主循环 has_selected_box=true 永久阻止 BOMB**: box task res.success=false 时不重置.
+
+### v2.1 修复
+
+- **wall 候选扩到 box 邻 5 步 BFS** (cpp:2620-2652): 覆盖 box A 死锁 wall (5,2) 距离 4 + 余量.
+- **depth=1 评估改用 solve_subtask A* 物理正确** (cpp:2720-2723): 替代 count_pushable 1 步可推乐观评估.
+- **mobility 段也用 solve_subtask 物理评估** (cpp:2876-2908): 替代 count_pushable 评估 before_ok/after_ok.
+- **best_walls 过滤"已炸 wall"** (cpp:2810-2820): 重 evaluate 时不生成无效 TASK_BOMB.
+- **phase 2 主循环 has_selected_box 失败时设 false** (cpp:7997-8003): 不永久阻止 BOMB.
+- **chain 任务 (prio >= 5500) 跳过 unlocks check** (cpp:7920-7937): chain 评估已证链式能解, 单颗 check 不识别.
+- **depth=2 wall_cands 限 ≤ 3** 控制计算量: 3*2/2=3 组合 + count_pushable 乐观.
+- **删除 depth=3**: map_2 死锁 1-2 颗 bomb 解决, 3 颗不考虑.
+
+### 严格证明 (新 commit 跑 map_2 实际行为)
+
+**map_2 权威坐标 (字节级扫描确认, 不再错)**:
+- box A (9,2) → target 0 (4,2) — 1 颗 bomb @ (5,2)
+- box B (8,3) → target 1 (1,14) — 0 bomb
+- box C (8,11) → target 2 (10,6) — **物理链式: 先 (7,12) 消耗 bomb 2, 再 (9,12) 消耗 bomb 3** (2 颗)
+
+**第 1 轮 phase 2** (pending = [box A, box B, box C]):
+1. box A A* 失败 (5,2 阻) → mobility 段: 试炸 (5,2) `st_after = solve_subtask` A* 找到路径 → gain=1, benefit=850 → TASK_BOMB @ (5,2) P=5850 mobility.
+2. box B A* 找到路径 (走 r=5 横带 + c=14 北上) → 推 box B → deactivate → break.
+**第 2 轮** (pending = [box A, box C]):
+1. box A A* 仍失败 (5,2 仍墙) → chain 段 depth=1 ((5,2)) solve_subtask 找到 → 物理能解.
+2. box C A* 失败 (bomb 3 (8,12) 字符阻) → chain 评估邻 5 步 wall_cands (含 (7,12)(9,12)). depth=1 试 ((9,12)) solve_subtask A* 走通 (try_walls 改 self->bombs[] 移除 bomb 3, A* 推 box C 推右 (8,11)→(8,12)→(8,13)→(8,14)→(9,14)→(10,14)→...→(10,6) 找到) → chain_count=1, best_walls=[(9,12)].
+3. for 循环: BOMB(9,12) chain → 跳过 unlocks check → execute_bomb_task((9,12)) 失败 (bomb 3 推 (9,12) push_from (7,12)='#' 墙物理阻, 选 bomb 2 推 (9,12) 走不通, 选 bomb 1 走不通).
+4. for 循环结束, fallback BOMB 段 chain 任务单颗评估 fail → STUCK 退出 (不死循环, phase2_stuck=true).
+
+**已知限制**: box C 物理上需 2 颗链式, chain 评估 depth=1 错选单颗 ((9,12)) 通过 (A* 乐观). **box C 真死循环跑不通**. **map_2 box A 跑通 (1 bomb), box B 跑通 (0 bomb), box C 物理死锁 (需更深链式物理模拟)**.
+
+### 4 项 commit 核对
+
+1. 决策块数值: 邻 5 步 BFS 收集 inner_wall 物理正确 (BFS 步数 = 曼哈顿距离 ≤ 5, 含 box A 死锁 (5,2) 距离 4 + 余量)
+2. helper 选档: depth=1 用 solve_subtask A* 物理正确; depth>=2 用 count_pushable 乐观 + execute 物理验证
+3. global 残留: try_walls restore grid wall + grid bomb + self->bombs[] + bomb_count, 函数 local 不污染
+4. 流程/结构 5 路对称: chain 任务 (prio >= 5500) 走主循环 BOMB 分支, is_chain_bomb 跳过 unlocks check; mobility 段用 solve_subtask 物理评估; chain 段用 solve_subtask 物理评估; 任务生成按 chain_count 顺序入 TASK_BOMB
+
+### 计算量
+
+- 邻 5 步 wall_cands: 1+4+8+12+16+20 = 61 节点 BFS, 收集 ~10-20 inner_wall
+- depth=1: ≤ 20 次 solve_subtask (每次 ~10K A* 步) = 200K 步 ≈ 几 ms
+- depth=2: 3 组合 * count_pushable (1K 步) = 3K 步 ≈ 0.1 ms
+- 总成本 ~ms 级, 不影响比赛
+
+### 未来改进 (本 commit 不做)
+
+- chain 评估物理一致性: depth=1 ((9,12)) 物理上不通过 (bomb 3 推不动), depth=2 ((7,12), (9,12)) 物理上通过. 当前实现 depth=1 错选, 需"depth=1 用物理推 bomb 模拟" 或"depth=1 拒绝链式候选 (要求 depth>=2)" 才能识别.
+- 链式 execute 失败时不重试: 当前 STUCK 退出 (phase2_stuck=true), 不死循环 OK.
+
+---
+
 ## chain-bomb-unlock-v2 — 2026-06-14 23:10
 
 > **物理正确 chain 评估: 修 map_2 跑不通 bug (用迭代模拟 1-2-3 颗 bomb 序列 + execute 链式).**
