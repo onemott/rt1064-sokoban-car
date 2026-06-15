@@ -2782,6 +2782,9 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
     //   排序规则: 第 1 颗必须是"当前原始 grid 有 bomb 能物理推到"的 wall.
     //   depth=2 时试两种排列, 选 bomb 能推到第 1 颗的; 都推不到保持原序
     //   (execute_bomb_task 执行时会再验, 失败由主循环下轮重评估兜底).
+    // 2026-06-15 [chain-bomb-unlock-v3.3] 加强: 两颗 wall 都没有 bomb 能
+    //   物理推到时, 直接放弃 chain (best_depth=0), 避免 execute 白跑一轮.
+    //   之前的"保持原序"会浪费一轮主循环去尝试注定失败的 execute_bomb_task.
     if (best_depth == 2) {
         // 检查 wall_a 作为第 1 颗: 当前 grid 有 bomb 能推到 wall_a 吗?
         auto bomb_can_reach_wall = [&](point wall_target) -> bool {
@@ -2796,10 +2799,14 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
         bool a_first_ok = bomb_can_reach_wall(wa);
         bool b_first_ok = bomb_can_reach_wall(wb);
         // 若 a 推不到但 b 推得到, 交换 (b 先炸, a 后炸)
-        // 若两者都推不到或都推得到, 保持原序 (都推不到时 execute 会失败, 下轮重评估)
         if (!a_first_ok && b_first_ok) {
             best_walls[0] = wb;
             best_walls[1] = wa;
+        }
+        // v3.3: 若排序后 wall0 仍无 bomb 能推到, 放弃 chain
+        //   (两颗都推不到 → execute 必失败 → 白跑一轮主循环)
+        if (!bomb_can_reach_wall(best_walls[0])) {
+            best_depth = 0;
         }
     }
 
