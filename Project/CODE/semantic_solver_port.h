@@ -97,7 +97,7 @@
 
 // DIR_SCORE 逐节点详细日志: 1=输出每节点方向评分, 0=安静模式
 // 仅当 debug_stats 开启时生效; 日常调试建议置 0 以减少日志噪音
-#define SDBG_DIR_SCORE_VERBOSE         0
+#define SDBG_DIR_SCORE_VERBOSE         1
 
 // 0 = 完整输出（默认，行为不变）
 // 串口调试输出精简开关：
