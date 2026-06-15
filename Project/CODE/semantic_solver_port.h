@@ -102,7 +102,7 @@
 // 0 = 完整输出（默认，行为不变）
 // 串口调试输出精简开关：
 // 1 = 极简输出（仅保留错误/警告/关键结果，sdbg_step/sdbg_auto 逐帧地图原封保留）
-#define SDBG_MINIMAL_OUTPUT 1
+#define SDBG_MINIMAL_OUTPUT 0
 
 
 #define RETURN_TARGET_RIGHT_ROW  5

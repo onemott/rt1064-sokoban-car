@@ -2735,8 +2735,25 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
         return pushable > 0;
     };
 
+    // 2026-06-15 [chain-bomb-unlock-v3.4] 物理可达性早退 (depth=1 + depth=2 共享)
+    //   v3 之前 depth=1 贪心接受 try_walls(1, ws) 为 true 的 wall, 没检查 bomb 物理可达.
+    //   后果: map_2 box C eval_chain 选 wall0=(9,11) 0-based (chain=1, 物理推不到,
+    //   bomb 3 (8,12) 被 box C 阻, bomb 1 距 11 步, bomb 2 距 3 步但被 box C 阻),
+    //   execute_bomb_task 报 Subtask OK(bomb) 但实际 box C 仍死锁, 主循环反复 chain 死循环.
+    //   修: depth=1 / depth=2 评估 wall 前先调 bomb_can_reach_wall 物理可达性检查.
+    //   depth=2 排序也用同一个 lambda (跟 v3.3 同款, 但移到外层共享).
+    auto bomb_can_reach_wall = [&](point wall_target) -> bool {
+        if (!is_wall(wall_target.x, wall_target.y)) return false;
+        for (int b = 0; b < bomb_count; ++b) {
+            SubtaskResult br = solve_subtask_by_pos(bombs[b], wall_target);
+            if (br.success) return true;
+        }
+        return false;
+    };
+
     // depth=1
     for (int w = 0; w < wall_cands.size; ++w) {
+        if (!bomb_can_reach_wall(wall_cands[w])) continue;  // v3.4 物理可达性早退
         point ws[1] = { wall_cands[w] };
         if (try_walls(1, ws)) {
             best_depth = 1;
@@ -2748,11 +2765,15 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
     // depth=2 (if depth=1 未找到, 限制 wall_cands 数 ≤ 3 控制计算量)
     // 2026-06-14 [chain-bomb-unlock-v2.1] wall_cands 限 ≤ 3 = C(3,2)*2=6 组合
     // 2026-06-15 [chain-bomb-unlock-v3] depth=2 也用 solve_subtask 物理正确
+    // 2026-06-15 [chain-bomb-unlock-v3.4] depth=2 评估 wall 前也调 bomb_can_reach_wall
+    //   共享 lambda (上方定义), 跟 depth=1 同款早退
     if (best_depth == 0) {
         int d2_max = wall_cands.size < 3 ? wall_cands.size : 3;
         for (int w1 = 0; w1 < d2_max; ++w1) {
+            if (!bomb_can_reach_wall(wall_cands[w1])) continue;  // v3.4 物理可达性早退
             for (int w2 = 0; w2 < d2_max; ++w2) {
                 if (w1 == w2) continue;
+                if (!bomb_can_reach_wall(wall_cands[w2])) continue;  // v3.4 物理可达性早退
                 point ws[2] = { wall_cands[w1], wall_cands[w2] };
                 if (try_walls(2, ws)) {
                     best_depth = 2;
@@ -2786,15 +2807,8 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
     //   物理推到时, 直接放弃 chain (best_depth=0), 避免 execute 白跑一轮.
     //   之前的"保持原序"会浪费一轮主循环去尝试注定失败的 execute_bomb_task.
     if (best_depth == 2) {
-        // 检查 wall_a 作为第 1 颗: 当前 grid 有 bomb 能推到 wall_a 吗?
-        auto bomb_can_reach_wall = [&](point wall_target) -> bool {
-            if (!is_wall(wall_target.x, wall_target.y)) return false;
-            for (int b = 0; b < bomb_count; ++b) {
-                SubtaskResult br = solve_subtask_by_pos(bombs[b], wall_target);
-                if (br.success) return true;
-            }
-            return false;
-        };
+        // 2026-06-15 [chain-bomb-unlock-v3.4] bomb_can_reach_wall 已在函数顶部
+        //   提为共享 lambda (depth=1 + depth=2 + 排序都用同一份), 这里直接引用
         point wa = best_walls[0], wb = best_walls[1];
         bool a_first_ok = bomb_can_reach_wall(wa);
         bool b_first_ok = bomb_can_reach_wall(wb);

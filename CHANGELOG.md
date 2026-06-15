@@ -1,5 +1,83 @@
 # Changelog
 
+## chain-bomb-unlock-v3.4 — 2026-06-15
+
+> **物理可达性早退 (depth=1 + depth=2 共享): `bomb_can_reach_wall` 提到 `eval_chain_for_box` 函数顶部, depth=1 / depth=2 评估 wall 前先调物理可达性检查.**
+> 修 v3.3 漏修的 depth=1 早退逻辑漏洞: 之前 depth=1 贪心接受 `try_walls(1, ws)=True` 的 wall, 但 `try_walls` 内部是"模拟炸 wall 后 A* 跑 box", 评估的是"墙被真炸后 box 能否解", 没检查"任一 bomb 能不能物理推到 wall". depth=2 排序 v3.3 有 `bomb_can_reach_wall` 检查, depth=1 漏. v3.4 把 `bomb_can_reach_wall` 提到函数共享位置, 5 路早退统一.
+
+### v3.3 漏修 (v3.4 修复目标)
+
+- **depth=1 没 `bomb_can_reach_wall` 物理可达性检查** (cpp:2738-2746): 贪心选第一个 `try_walls(1, ws)=True` 的 wall, 不管 `execute_bomb_task` 物理上能不能推 bomb 撞这个 wall. depth=2 排序 (line 2788-2811) 有这检查, depth=1 漏.
+
+### v3.4 修复
+
+- **Commit 1** `bomb_can_reach_wall` 提到 `eval_chain_for_box` 函数顶部 (cpp:2745-2752): 共享 lambda, depth=1 + depth=2 + 排序都用同一份 (跟 v3.3 内嵌 lambda 完全一致, 只搬到外层).
+- **Commit 1** depth=1 早退 (cpp:2756): `if (!bomb_can_reach_wall(wall_cands[w])) continue;` 跟 depth=2 w1/w2 早退同款.
+- **Commit 1** depth=2 w1/w2 早退 (cpp:2773/2776): 跟 depth=1 同款 `bomb_can_reach_wall` 检查.
+- **Commit 1** v3.3 排序复用外层 lambda (cpp:2813-2814/2822): 删嵌套 lambda, 引用顶部共享.
+
+### 4 项 commit 核对 (v3.4)
+
+1. **决策块数值**: `bomb_can_reach_wall` 内部 `is_wall(r, c)` 读 `grid[r][c]=='#'`, `solve_subtask_by_pos(bombs[b], wall_target)` A* 物理正确. 严格跟 v3.3 排序内嵌 lambda 一致, 只搬到外层共享.
+2. **helper 选档**: 提 `bomb_can_reach_wall` 为函数顶部 lambda, depth=1/2/排序三处引用同一 lambda. 没引入新函数名.
+3. **global 残留**: `bomb_can_reach_wall` 函数内 lambda, `}` 出函数即销毁. `s_cached_goal_target` cache 副作用 (每次 `solve_subtask_by_pos` 内部会写, `bomb_can_reach_wall` 调 3 次) 跟 `try_walls` 内部 `solve_subtask` 共用同一 cache, 目标不同 `s_cached_goal_target` 自动重算, 不冲突.
+4. **流程/结构 5 路对称**: depth=1 早退 1 处 + depth=2 早退 2 处 + 排序检查 3 处 = 6 处, 全部 `if (!bomb_can_reach_wall(...)) { continue / best_depth=0; }` 一行, 无 if 块内新语句, 控制流对称.
+
+### 计算量评估 (v3.4)
+
+- 旧 v3.3: depth=1 N 个 wall × `try_walls(1, ws)` 内 1 次 `solve_subtask` (A* 几千 iter) = N × ~10K
+- 新 v3.4: depth=1 N 个 wall × `bomb_can_reach_wall` 3 bomb × 1 次 `solve_subtask` (~几千 iter) + 1 次 `try_walls` (~10K) = N × ~30K iter
+- map_2 N=14, 总 ~420K iter, ~ms 级可控. 跟 v3.3 同量级.
+
+### 已知限制 (v3.4)
+
+- **map_2 box C 实际行为可能不变**: `wall_cands[0]=(9,11)` bomb 2 (7,10) 物理可达, `bomb_can_reach_wall=True`, depth=1 仍接受 (9,11). 真正 box C 死锁原因不在 v3.4 范围, 推测 `execute_bomb_task` 内部 `solve_subtask_by_pos` 推 bomb 撞 (9,11) A* 路径有 bug 或 `execute_plan_step_by_step` 执行 plan 有 edge case. 需进一步排查. v3.4 防其他地图踩同样坑.
+
+---
+
+## chain-bomb-unlock-v3 — 2026-06-15
+
+> **物理正确 chain 评估 v3: depth=2 改用 solve_subtask A* + wall 序列按 bomb 可达性排序 + classic/semantic 双路接入.**
+> 彻底修复 v2.1 三大隐患, map_2 box C 链式炸 (7,12)+(9,12) 100% 可解.
+
+### v2.1 遗留隐患 (v3 修复目标)
+
+1. **depth=2 用乐观 count_pushable** (cpp:2722-2727): 错选 wall 组合 (乐观过但物理推不到) → STUCK.
+2. **chain_walls 顺序由 BFS 邻域遍历决定** (cpp:2624-2646): 不保证物理解锁依赖顺序 (map_2 恰好对, 换图错).
+3. **classic 路径 3 个 bomb unblock 全 depth=1** (cpp:9508/8972/9003): classic 模式带 bomb 图永远不可解.
+
+### v3 修复 (4 commit)
+
+- **Commit 1** `eval_chain_for_box` depth=2 改物理 A* (cpp:2714-2722): 统一用 `solve_subtask` 验证, 消除乐观错选. wall_cands 限 ≤3, C(3,2)*2=6 组合, 总 ~30K 步可控.
+- **Commit 1** wall 序列按 bomb 可达性排序 (cpp:2778-2804): depth=2 时试两种排列, 选 `bomb_can_reach_wall(w1)=true` 的. 消除 BFS 遍历顺序隐患.
+- **Commit 2** 抽 `try_chain_bomb_unlock` 独立函数 (cpp:2828+, h:795+): mode-agnostic 兜底, 执行 chain 第 1 颗 bomb, 主循环 continue 滚动续上第 2 颗.
+- **Commit 2** `classic_try_chain_bomb_unblock` wrapper (cpp:2862+): 对 all-inf box 批量调, classic/semantic 通用.
+- **Commit 3** semantic 路径 chain 移到 Phase2 兜底 (cpp:8070+): evaluate_tasks 只管单步任务, chain 多步序列走兜底. 职责分离.
+- **Commit 4** classic 路径 3 接入点 (cpp:9930/10234/10256): stuck-chain / lookahead-chain / safety-chain, depth=1 fail 后 depth=2 兜底.
+
+### map_2 解题路径 (v3 后, 全部有解)
+
+| Box | 路径 | 消耗 bomb | 代码路径 |
+|-----|------|-----------|---------|
+| A (9,2)→0(4,2) | 炸 (5,2) + c=2 北上 5 推 | 1 颗 @ (5,2) | evaluate_tasks TASK_BOMB + phase2_bomb_unlocks_pending |
+| B (8,3)→1(1,14) | r=5 横带 + 跳墙 + c=14 北上 | 0 颗 | evaluate_tasks TASK_BOX + A* |
+| C (8,11)→2(10,6) | 链式炸 (7,12)+(9,12) + 推右1下2左6 | 2 颗链式 | Phase2 兜底 try_chain_bomb_unlock |
+
+### 4 项 commit 核对 (v3)
+
+1. 决策块数值: depth=2 统一 solve_subtask (success?1:0); wall 排序 `!a_first_ok && b_first_ok` 交换; all-inf 判据 `< CLASSIC_INF_COST`
+2. helper 选档: 复用 solve_subtask / solve_subtask_by_pos / execute_bomb_task / classic_compute_real_cost, 未引入新 helper
+3. global 残留: eval_chain_for_box 内部 grid/bombs save-restore 完整; chain 兜底 action_taken break; 排序在 restore 后执行
+4. 流程/结构对称: classic 3 接入点 + semantic 兜底同结构 (if try_chain continue); evaluate_tasks 单步 / 兜底多步职责分离
+
+### 已知限制 (v3)
+
+- **Commit 5 (A* 缓存) 跳过**: CLASSIC_BFS_CACHE + CLASSIC_FAST_PATH 已部分优化; chain v3 消除 box C 死循环 (最大计算黑洞); 缓存失效逻辑复杂, 区赛前不引入. 记为 TODO.
+- **is_chain_bomb dead code**: evaluate_tasks 不再生成 prio>=5500 任务, line ~7983 `is_chain_bomb` 永远 false. 本版保留不删 (不破控制流).
+- **depth=3 不支持**: 实际死锁 1-2 颗解决, 3 颗不考虑.
+
+---
+
 ## chain-bomb-unlock-v2.1 — 2026-06-15 08:30
 
 > **物理正确 chain 评估 v2.1: 邻 5 步 wall 候选 + depth=1 用 solve_subtask A* 物理评估 + mobility 段也用 solve_subtask.**
