@@ -1,5 +1,58 @@
 # Changelog
 
+## box-B-idx6-来回振荡修复 — 2026-06-15
+
+> **消除 box B idx 6+idx 10 来回振荡 (L 推 1 西 + RR 推 2 东, box 净位移 0). 改前 9 步操作 + box 净位移 1 步东, 改后 box 走 LU 路径直接到 target (1,14) 1-indexed.**
+
+### 根因 (4 层)
+
+1. **物理约束**: box B 1-indexed 起点 (9,4),推 L (西 1 步) → (9,3),player 已在 box 东侧 (9,5) 1-indexed,player walk=0 是 L 唯一 0 walk 方向.
+2. **step_cost 评估**: `step_cost = walk * 1 + push * 3 = 0 + 3 = 3` (L 最低), A* 优先扩展 g=3 节点, 贪心选 L.
+3. **mobility bug**: `mob_at` (cpp:3474) 只查 `is_wall` 不查 box/bomb, 改前 L m1=3 (高估, 因 (7,2)=bomb + (9,2)=box A 没被算障碍).
+4. **doom 漏判**: 推 L 后 m1 真实值 0 (北 bomb + 南 box A 阻塞 + 西墙 + 东 box 推走), A* 没意识到"推到死区, 后续必须推 R 回来", 反复回退造成来回振荡.
+
+### 修复 (3 步)
+
+- **Step 1: `mob_at` 加 `is_occupied` 检查** (commit `7b5d884`, cpp:3474-3494):
+  nb2 (box 推到位) 和 pp2 (player 推位) 都加 `is_occupied` 跳过 box/bomb.
+  L m1 从 3 改成 0 (m1 真实反映死区). 改后 box B (8,3) 0-indexed 起点 mob[0,0,0,2].
+  **效果**: 修了 mobility 估算, 但 step_cost 排序仍选 L (g=3 最低), 来回振荡未消除.
+
+- **Step 3: A* `step_cost` 加 `PLAN_COST_DOOMED_PUSH_PENALTY` (100)** (commit `905d8dd`, h:184-187 + cpp:3621-3626):
+  当 `mobility[i]==0 && h_after[i]!=0` (推到死区但 box 未到 target), step_cost += 100.
+  L 推 g=3+100=103, 劣于 R g=5, A* 必选 R / U / D (m1>0 方向).
+  A* 继续从选中的方向 expand, 推 box LU 路径一路到 target (1,14) 1-indexed, 不再振荡.
+  **效果**: 现场刷板验证 box B 路径达到预期.
+
+- **Step 2 (跳过)**: `is_dead_end` 扩展 box/bomb 识别 评估为不必要 (影响 buffer move 兜底, 不走 box B idx 6 这条路径, 改它零收益 + 风险中).
+
+### 4 项 commit 核对 (Step 3)
+
+1. **决策块数值**: `step_cost += 100` 在 `mobility[i]==0 && h_after[i]!=0` 时触发, 物理意义 = "推后死区, 等价 ~30 步 walk 绕回", 等价抑制 A* 贪 g=3 选 L.
+2. **helper 选档正确**: 复用 `mobility[i]` (Step 1 改后) + `h_after[i]` (cpp:3471 已有), 无新 helper.
+3. **global 残留**: 都是函数局部, 无 global.
+4. **流程/结构 5 路对称**: 在原有 step_cost 算完后, 4 方向 d 维度对称加 if 检查, 不破 5 路对称. 不在 if 块内新加调试日志/IPS 覆盖.
+
+### 验证
+
+- **改前** debug2.log idx 5-10: walk D (1) + push L (1) + walk DD+LL+UU (6) + push RR (3) = 10 步动作, box B 净位移 1 步东 (9,4)→(9,5).
+- **改后** (现场刷板): box B 路径走 R / U 方向 + LU 推进到 target, 不再来回振荡.
+
+### 配套
+
+- `box_B_idx6_rootcause.md` (770b6be) 完整根因分析 + 4 个候选方案对比.
+- `box_B_idx6_optimization.md` (770b6be) 3 种可行方案对比 + ROI 排序.
+- 6 个 box_B_*.ps1 分析脚本 + verify_map2_proof.py 一并提交 (770b6be).
+- `SDBG_DIR_SCORE_VERBOSE` 调试开关: 开 1 抓数据 (510956d), 关 0 复原 (78216fa).
+
+### 已知限制
+
+- **PLAN_COST_DOOMED_PUSH_PENALTY 默认 100**: 用户可调, 若发现其他 box 性能退化, 调小到 30-50. 头文件 `semantic_solver_port.h:187` 集中放, 改起来不用满文件搜.
+- **m1=0 误杀风险**: 某些情况 A* 多步 lookahead 能 pre-compute 出 "m1=0 但能绕" 路径, doom_penalty 100 会强制绕过. 实际影响面限于 box 未到 target 时的死区方向, 大部分情况 m1=0 是真实死路.
+- **box C / 其他 box 没动**: doom_penalty 只影响 m1==0 死路方向, 其他 box 行为无变化.
+
+---
+
 ## chain-bomb-unlock-v3.5 — 2026-06-15
 
 > **Essential bomb 概念: chain 评估跳过 box 死锁墙唯一撞源的 bomb, execute_bomb_task 排序 essential 排最后. 修 v3.4 引入的"贪心消耗 essential"副作用 (box C chain 撞 (6,11) 消耗 bomb 0 撞 10 步绕路, bomb 0 没了 box A 死锁).**
