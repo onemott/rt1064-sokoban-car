@@ -9927,6 +9927,14 @@ bool SemanticSolver::classic_solve_greedy() {
                                                             : "deadlock-path")) {
                     continue;
                 }
+                // 2026-06-15 [chain-bomb-unlock-v3] depth=1 全 fail -> depth=2 chain
+                // 对 all-inf box (如 map_2 box C) 找链式 wall 序列, 执行第 1 颗.
+                // 主循环 continue 重评估, 下轮 depth=1 即可解第 2 颗.
+                if (classic_try_chain_bomb_unblock(box_indices, nb, tgt_indices, nt,
+                                                    any_stuck ? "stuck-chain"
+                                                              : "deadlock-chain")) {
+                    continue;
+                }
                 // No bomb could help; fall through to Hungarian/lookahead.
             } else if (deadlock_pair_count > 0) {
                 solver_log("Classic: deadlock-pruned alternatives detected, defer bomb to lookahead");
@@ -10223,6 +10231,11 @@ bool SemanticSolver::classic_solve_greedy() {
                                               "lookahead-path-fallback")) {
                 continue;
             }
+            // 2026-06-15 [chain-bomb-unlock-v3] depth=2 chain fallback
+            if (classic_try_chain_bomb_unblock(box_indices, nb, tgt_indices, nt,
+                                                "lookahead-chain-fallback")) {
+                continue;
+            }
         }
         
         if (best_b == -1 || best_cost >= CLASSIC_INF_COST) {
@@ -10239,6 +10252,11 @@ bool SemanticSolver::classic_solve_greedy() {
                 if (classic_try_path_bomb_unblock(box_indices, nb, tgt_indices, nt,
                                                   "safety-path-fallback")) {
                     continue; // Restart loop with updated grid and cost matrix
+                }
+                // 2026-06-15 [chain-bomb-unlock-v3] depth=2 chain fallback (最后兜底)
+                if (classic_try_chain_bomb_unblock(box_indices, nb, tgt_indices, nt,
+                                                    "safety-chain-fallback")) {
+                    continue;
                 }
             }
 
