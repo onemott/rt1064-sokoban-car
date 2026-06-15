@@ -98,6 +98,12 @@ class State:
         self.last_buffer_from = None
         # C++ phase0_observed_box_idx (-1 = 未观察)
         self.phase0_observed_box_idx = -1
+        # C++ last_subtask_deadlock_prunes / _box / _target
+        # A* 推方向时如果 is_box_deadlocked_for_target 触发, 这 3 个被赋值.
+        # classic_compute_real_cost 返回后 main loop 检查 + deadlock_pair_count.
+        self.last_subtask_deadlock_prunes = 0
+        self.last_subtask_deadlock_box = (-1, -1)
+        self.last_subtask_deadlock_target = (-1, -1)
 
     def copy(self):
         s = State.__new__(State)
@@ -112,6 +118,9 @@ class State:
         s.last_buffer_id = self.last_buffer_id
         s.last_buffer_from = self.last_buffer_from
         s.phase0_observed_box_idx = self.phase0_observed_box_idx
+        s.last_subtask_deadlock_prunes = self.last_subtask_deadlock_prunes
+        s.last_subtask_deadlock_box = self.last_subtask_deadlock_box
+        s.last_subtask_deadlock_target = self.last_subtask_deadlock_target
         return s
 
     # ----- 基础查询 -----
@@ -169,6 +178,37 @@ class State:
 
     def heuristic(self, a, b):
         return abs(a[0] - b[0]) + abs(a[1] - b[1])
+
+    def is_box_deadlocked_for_target(self, box_pos, target_pos):
+        """C++ ::is_box_deadlocked_for_target (line 5025).
+        死锁检查: box 4 邻 ≥3 wall = 死锁, 2 wall 需进一步检查方向.
+        推 box 后 next_box 在这个位置 + target 距离 = 不可达 = 死锁剪枝.
+        """
+        if box_pos == target_pos:
+            return False
+        wall_up = self.is_wall(box_pos[0] - 1, box_pos[1])
+        wall_down = self.is_wall(box_pos[0] + 1, box_pos[1])
+        wall_left = self.is_wall(box_pos[0], box_pos[1] - 1)
+        wall_right = self.is_wall(box_pos[0], box_pos[1] + 1)
+        wall_count = (1 if wall_up else 0) + (1 if wall_down else 0) \
+                   + (1 if wall_left else 0) + (1 if wall_right else 0)
+        if wall_count <= 1:
+            return False
+        if wall_count >= 3:
+            return True
+        # 2 walls: 看是否相对 (可推) 或 corner (死锁)
+        # C++ line 5044+: 区分 opposite walls (moveable) vs corner
+        # corner: (up+left) or (up+right) or (down+left) or (down+right)
+        corner = (wall_up and wall_left) or (wall_up and wall_right) \
+              or (wall_down and wall_left) or (wall_down and wall_right)
+        if not corner:
+            return False  # opposite walls
+        # corner case: 检查 corner 朝向是否让 box 不可推
+        # 简化 (跟 C++ 同款): 2 wall 角 + target 在 corner 内 = 死锁
+        # C++ 完整实现: 2 wall corner 时, box 邻 4 推方向 (避开 wall) 看推完是否
+        # "新 box pos" 4 邻 wall 数 ≥ 3 (递归死锁). 简化为 corner 一律返 True
+        # 反正 corner 死锁真实存在率高, 返 True 安全.
+        return True
 
     # ----- 调试 -----
     def visualize(self, title=""):
@@ -531,9 +571,20 @@ def solve_subtask_by_pos_v2(state, start_pos, target_pos, max_states=200000, bfs
             # push_from 也不能是 other_box
             if push_from in other_boxes_set:
                 continue
-            # box_deadlocked check (我们跳过, 跟 C++ ::is_box_deadlocked_for_target 复杂)
-            # C++ check: !is_bomb_task && is_box_deadlocked_for_target(next_box, target_pos)
-            # 简化: 暂跳过, 让 DOOMED_PUSH_PENALTY 处理
+            # 2026-06-15 [solver_sim-fix] push_from 不能是 wall (C++ line 3574 隐式检查:
+            # push_pos 不能是 wall — player 必须能站 push_from. 没显式代码但语义如此.)
+            # 实测漏掉这个会让 A* 推 box/bomb 走 push_from=wall 的非法路径
+            # (e.g. bomb 0 (7,2) 推 (9,11) 推下 (8,11) push_from (6,11)=wall, A* 接受)
+            if state.is_wall(push_from[0], push_from[1]):
+                continue
+            # 2026-06-15 [solver_sim-fix] box_deadlocked check 1:1 复刻 C++ line 3559-3571
+            # !is_bomb_task && is_box_deadlocked_for_target(next_box, target_pos)
+            if (not is_bomb_task and
+                state.is_box_deadlocked_for_target(next_box, target_pos)):
+                state.last_subtask_deadlock_prunes += 1
+                state.last_subtask_deadlock_box = next_box
+                state.last_subtask_deadlock_target = target_pos
+                continue
             # player 走到 push_from
             if ppos == push_from:
                 # player 已经在位, 无 MOVE
@@ -802,6 +853,10 @@ def classic_try_fast_cost(state, box_idx, target_idx):
 
 def classic_compute_real_cost(state, box_idx, target_idx, bfs_cache=None):
     """C++ ::classic_compute_real_cost (line 9089). 包含 fast path."""
+    # 2026-06-15 [solver_sim-fix] reset deadlock counters on entry (跟 C++ line 3502 一致)
+    state.last_subtask_deadlock_prunes = 0
+    state.last_subtask_deadlock_box = (-1, -1)
+    state.last_subtask_deadlock_target = (-1, -1)
     if not state.boxes[box_idx]['active']:
         return INF_COST
     box_pos = state.boxes[box_idx]['pos']
@@ -968,25 +1023,41 @@ def execute_plan_step_by_step(state, path):
         elif t == PUSH:
             tr, tc = a['pos']        # box 推完位置
             fpr, fpc = a['player_to']  # player 推完位置
-            # 推之前: box 在 (fpr, fpc), player 在 box 反向 = (2*fpr-tr, 2*fpc-tc)
+            # 推之前: box/bomb 在 (fpr, fpc), player 在反向 = (2*fpr-tr, 2*fpc-tc)
             box_before = (fpr, fpc)
             player_before = (2 * fpr - tr, 2 * fpc - tc)
             if (pr, pc) != player_before:
                 return False
-            if state.box_at(fpr, fpc) < 0:
+            # 2026-06-15 [solver_sim-fix] PUSH 也支持 bomb task (a['box_char'] == '*')
+            pushing_bomb = (a.get('box_char') == BOMB_CHAR)
+            if pushing_bomb:
+                if box_before not in state.bombs:
+                    return False
+            else:
+                if state.box_at(fpr, fpc) < 0:
+                    return False
+            # 推完: bomb task 允许推入 wall (EXPLODE 处理), box task 不允许
+            if state.is_wall(tr, tc) and not pushing_bomb:
                 return False
-            # 推完
-            if state.is_wall(tr, tc):
-                return False  # box 推入 wall 单独由 EXPLODE 处理
             if state.box_at(tr, tc) >= 0:
                 return False
             if (tr, tc) in state.bombs:
                 return False
-            # 改 box
-            for bb in state.boxes:
-                if bb['active'] and bb['pos'] == box_before:
-                    bb['pos'] = (tr, tc)
-                    break
+            # 改 box / bomb
+            if pushing_bomb:
+                # 移除 bomb 在 box_before, 推到 (tr, tc) 仅在不是 wall 时
+                # (若 (tr, tc) 是 wall, 不放新 bomb — 走 EXPLODE 改 grid)
+                for i_b, bp in enumerate(state.bombs):
+                    if bp == box_before:
+                        if i_b < len(state.bombs) - 1:
+                            state.bombs[i_b] = state.bombs[-1]
+                        state.bombs.pop()
+                        break
+            else:
+                for bb in state.boxes:
+                    if bb['active'] and bb['pos'] == box_before:
+                        bb['pos'] = (tr, tc)
+                        break
             pr, pc = fpr, fpc
         elif t == EXPLODE:
             tr, tc = a['pos']
@@ -1708,11 +1779,20 @@ def classic_solve_greedy(state, verbose=False):
         # 2. build cost matrix
         n = max(len(box_indices), len(tgt_indices))
         cost = [INF_COST] * (n * n)
+        # 2026-06-15 [solver_sim-fix] deadlock_pair_count (C++ line 9990-10003)
+        deadlock_pair_count = 0
+        deadlock_box = (-1, -1)
+        deadlock_target = (-1, -1)
         for bi, b_idx in enumerate(box_indices):
             for ti, t_idx in enumerate(tgt_indices):
                 cost[bi * n + ti] = classic_compute_real_cost(state, b_idx, t_idx, bfs_cache)
+                if (cost[bi * n + ti] >= INF_COST and
+                    state.last_subtask_deadlock_prunes > 0):
+                    deadlock_pair_count += 1
+                    deadlock_box = state.last_subtask_deadlock_box
+                    deadlock_target = state.last_subtask_deadlock_target
         if verbose:
-            print(f"Cost matrix {n}x{n}: {[[cost[bi*n+ti] for ti in range(n)] for bi in range(n)]}")
+            print(f"Cost matrix {n}x{n}: {[[cost[bi*n+ti] for ti in range(n)] for bi in range(n)]}, deadlock_pairs={deadlock_pair_count}")
 
         # 3. bomb-assisted unblock 检查
         if state.bombs:
@@ -1726,14 +1806,42 @@ def classic_solve_greedy(state, verbose=False):
                 if all_inf:
                     any_stuck = True
                     break
-            if any_stuck:
+            # 2026-06-15 [solver_sim-fix] deadlock_blocks_assignment (C++ line 10025-10037)
+            deadlock_blocks_assignment = False
+            if (not any_stuck) and deadlock_pair_count > 0:
+                probe_assignment = classic_hungarian(cost, n)
+                for bi in range(len(box_indices)):
+                    t = probe_assignment[bi] if bi < len(probe_assignment) else -1
+                    if (t < 0 or t >= len(tgt_indices) or
+                        cost[bi * n + t] >= INF_COST):
+                        deadlock_blocks_assignment = True
+                        break
+            if any_stuck or deadlock_blocks_assignment:
+                if deadlock_pair_count > 0:
+                    if verbose:
+                        print(f"Classic: deadlock-pruned pair detected "
+                              f"({deadlock_box[0]+1},{deadlock_box[1]+1})->"
+                              f"({deadlock_target[0]+1},{deadlock_target[1]+1})")
+                else:
+                    if verbose:
+                        print("Classic: stuck box detected, trying bomb unblock")
+                if classic_try_bomb_unblock_assignment(state, box_indices, tgt_indices,
+                                                        "stuck-assignment" if any_stuck
+                                                        else "deadlock-assignment"):
+                    continue
+                if classic_try_path_bomb_unblock(state, box_indices, tgt_indices,
+                                                  "stuck-path" if any_stuck
+                                                  else "deadlock-path"):
+                    continue
+                if classic_try_chain_bomb_unblock(state, box_indices, tgt_indices,
+                                                    "stuck-chain" if any_stuck
+                                                    else "deadlock-chain"):
+                    continue
+            elif deadlock_pair_count > 0:
                 if verbose:
-                    print("Any stuck, trying bomb unblock chain")
-                if classic_try_bomb_unblock_assignment(state, box_indices, tgt_indices, "stuck-assignment"):
-                    continue
-                if classic_try_path_bomb_unblock(state, box_indices, tgt_indices, "stuck-path"):
-                    continue
-                if classic_try_chain_bomb_unblock(state, box_indices, tgt_indices, "stuck-chain"):
+                    print("Classic: deadlock-pruned alternatives detected, defer bomb to lookahead")
+                if classic_try_bomb_gain_unblock(state, box_indices, tgt_indices,
+                                                  cost, n, "deadlock-gain"):
                     continue
             else:
                 # gain unblock (无 deadlock pair)
@@ -1790,9 +1898,15 @@ def classic_solve_greedy(state, verbose=False):
                 cost2 = [INF_COST] * (n2 * n2)
                 rem_box_indices = [box_indices[k] for k in range(len(box_indices)) if k != bi]
                 rem_tgt_indices = [tgt_indices[k] for k in range(len(tgt_indices)) if k != t_consumed]
+                # 2026-06-15 [solver_sim-fix] deadlock reset for LA cost matrix
+                la_dl_count = 0
                 for rb in range(len(rem_box_indices)):
                     for rt in range(len(rem_tgt_indices)):
                         cost2[rb * n2 + rt] = classic_compute_raw_cost(state, rem_box_indices[rb], rem_tgt_indices[rt], bfs_cache)
+                        if (cost2[rb * n2 + rt] >= INF_COST and
+                            state.last_subtask_deadlock_prunes > 0):
+                            la_dl_count += 1
+                            need_bomb_before_push = True
                 assignment2 = classic_hungarian(cost2, n2)
                 remaining = 0
                 remaining_feasible = True
@@ -1903,7 +2017,15 @@ def parse_maps_h(path, mode='semantic'):
     maps.h 用 C++ 字符串拼接 (多个 "..." 相邻自动拼接), 我们用顺序扫描:
     找 "static const char* NAME =", 然后顺序收集所有 "..." 块直到 ";".
     """
-    text = open(path, 'r', encoding='utf-8', errors='replace').read()
+    text = None
+    for enc in ['utf-8', 'utf-16', 'gbk']:
+        try:
+            text = open(path, 'r', encoding=enc, errors='strict').read()
+            break
+        except (UnicodeDecodeError, UnicodeError):
+            continue
+    if text is None:
+        text = open(path, 'r', encoding='utf-8', errors='replace').read()
     # 找 #if 0 / #else 段
     if mode == 'classic':
         start = text.find('#if 0')

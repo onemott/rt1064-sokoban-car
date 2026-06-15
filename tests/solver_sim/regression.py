@@ -20,7 +20,8 @@ def run_one(map_name, maps_h, mode='semantic', verbose=False):
     t0 = time.time()
     maps = ss.parse_maps_h(maps_h, mode=mode)
     if map_name not in maps:
-        return {'name': map_name, 'status': 'NO_MAP', 'time_ms': 0}
+        return {'name': map_name, 'status': 'NO_MAP', 'time_ms': 0,
+                'boxes': 0, 'targets': 0, 'bombs_init': 0, 'bombs_used': 0}
     state = ss.map_str_to_state(maps[map_name])
     n_boxes = sum(1 for b in state.boxes if b['active'])
     n_bombs = len(state.bombs)
