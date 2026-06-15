@@ -1,0 +1,135 @@
+
+RT-Thread shell commands:
+clear            - clear the terminal screen
+version          - show RT-Thread version information
+list_thread      - list thread
+list_sem         - list semaphore in system
+list_event       - list event in system
+list_mutex       - list mutex in system
+list_mailbox     - list mail box in system
+list_msgqueue    - list message queue in system
+list_memheap     - list memory heap in system
+list_mempool     - list memory pool in system
+list_timer       - list timer in system
+help             - RT-Thread shell help.
+ps               - List threads in the system.
+free             - Show the memory usage in the system.
+button_init      - button init
+buzzer_init      - buzzer_init
+motor_demo_control - motor control demo
+function_demo    - function_demo
+wifi_spi_demo    - wifi spi demo
+pid_timer_thread_example - pid_timer thread example
+move_debug       - manual grid move debug
+pos_status       - get current position status
+visual_delay_bias - get/set visual delay bias ms
+pos_reset        - reset position to grid
+pos_goto         - move to target grid
+trust_set        - Set follower trust pct at runtime: trust_set <pct>
+pose_observer_switch - pose observer compile-time switch (see (1) macro)
+angle_integrate  - get/set gyro angle integration flag: 0=OFF 1=ON
+angle_pid_switch - get/set angle PID output flag: 0=OFF 1=ON
+motion_mode      - get/set motion mode: 0=P2P 1=PurePursuit
+motion_model_test - motion_model_test
+serial_uart_init - serial_uart_init
+set_boot_angle   - Set initial robot angle before start
+imu963ra_thread  - imu963ra thread example
+display_demo     - display demo
+display_page_switch - display_page_switch [0-12]
+sdram_check      - Check if variables and functions are in SDRAM
+semantic_set_mode - Set Solver Mode 0=Classic 1=Semantic 2=Bomb(绛変环Semantic)
+semantic_solve   - Run Semantic Sokoban Solver
+semantic_send_check_now - Send one manual $CHECK$ request to OpenMV
+solve_now        - Solve map received from OpenMV
+sdbg_list        - List available maps for solver debug
+sdbg_load        - Load map N for debug: sdbg_load <0-7>
+sdbg_solve       - Solve loaded map in dry_run mode
+sdbg_step        - Step forward one captured replay frame
+sdbg_back        - Step backward one captured replay frame
+sdbg_auto        - Auto-play captured replay frames: sdbg_auto [interval_ms]
+sdbg_stop        - Stop auto-play
+sdbg_reset       - Reset replay to initial state
+sdbg_info        - Show current debug session info
+fault_status     - print latest captured fault snapshot
+
+msh >IMU963RA offset end.
+IMU963RA init error.
+[UART8] -> MODE:STARTZONE
+
+RT-Thread shell commands:
+clear            - clear the terminal screen
+version          - show RT-Thread version information
+list_thread      - list thread
+list_sem         - list semaphore in system
+list_event       - list event in system
+list_mutex       - list mutex in system
+list_mailbox     - list mail box in system
+list_msgqueue    - list message queue in system
+list_memheap     - list memory heap in system
+list_mempool     - list memory pool in system
+list_timer       - list timer in system
+help             - RT-Thread shell help.
+ps               - List threads in the system.
+free             - Show the memory usage in the system.
+button_init      - button init
+buzzer_init      - buzzer_init
+motor_demo_control - motor control demo
+function_demo    - function_demo
+wifi_spi_demo    - wifi spi demo
+pid_timer_thread_example - pid_timer thread example
+move_debug       - manual grid move debug
+pos_status       - get current position status
+visual_delay_bias - get/set visual delay bias ms
+pos_reset        - reset position to grid
+pos_goto         - move to target grid
+trust_set        - Set follower trust pct at runtime: trust_set <pct>
+pose_observer_switch - pose observer compile-time switch (see (1) macro)
+angle_integrate  - get/set gyro angle integration flag: 0=OFF 1=ON
+angle_pid_switch - get/set angle PID output flag: 0=OFF 1=ON
+motion_mode      - get/set motion mode: 0=P2P 1=PurePursuit
+motion_model_test - motion_model_test
+serial_uart_init - serial_uart_init
+set_boot_angle   - Set initial robot angle before start
+imu963ra_thread  - imu963ra thread example
+display_demo     - display demo
+display_page_switch - display_page_switch [0-12]
+sdram_check      - Check if variables and functions are in SDRAM
+semantic_set_mode - Set Solver Mode 0=Classic 1=Semantic 2=Bomb(绛変环Semantic)
+semantic_solve   - Run Semantic Sokoban Solver
+semantic_send_check_now - Send one manual $CHECK$ request to OpenMV
+solve_now        - Solve map received from OpenMV
+sdbg_list        - List available maps for solver debug
+sdbg_load        - Load map N for debug: sdbg_load <0-7>
+sdbg_solve       - Solve loaded map in dry_run mode
+sdbg_step        - Step forward one captured replay frame
+sdbg_back        - Step backward one captured replay frame
+sdbg_auto        - Auto-play captured replay frames: sdbg_auto [interval_ms]
+sdbg_stop        - Stop auto-play
+sdbg_reset       - Reset replay to initial state
+sdbg_info        - Show current debug session info
+fault_status     - print latest captured fault snapshot
+
+msh >sdbg_load 7
+[SDBG] Loading map 7: map_8   ...
+Game Mode set to: Semantic (1)
+Position synced to Grid(5, 14), Angle: 0
+[2J[1;1H=== Solver Debug | Map: map_8   | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(5,14) g1=(6,15)
+################
+#---####-------#
+#-#-#----###-#-#
+#---#-A--C-#---#
+#---#-B#-#-#---#
+#--##-##-#-##-@#
+#--#-1*0-2--#--#
+#--#----#---#--#
+#--##########--#
+#-#----------#-#
+#--------------#
+################
+---
+[SDBG] Map map_8   loaded, auto-detected mode: Semantic
+msh >[2Kmsh >sdbg_load 7      solve
+msh >Position synced to Grid(5, 14), Angle: 0
+[SDBG] Solving map 7 in dry_run mode ...
+[START-HANDOFF][OFF] ARMED_WAIT_NOMAP -> TRIGGERING_DEPARTURE : stable NOMAP confirmed, launching leave-start thread
