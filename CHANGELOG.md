@@ -1,5 +1,31 @@
 # Changelog
 
+## map_3-revise-planrank-boxfirst — 2026-06-16 22:10
+
+> **Phase 1 视觉观察撞 (1, 10) 物理不可达修复 — 改 plan_rank 加 box-first bias, 触发 closure inference 推断 target 2, 避免 (1, 12) 物理隔离撞墙死路. 物理证明 v3 留痕见 `docs/map_3_solution_proof_REVISE.md`.**
+
+### 根因 (跟 v2 报告 "撞 (1, 10) 是 box C 必经墙" 不冲突, 是**顺序错位**)
+
+v2 物理证明 step 5 walk (4, 3) → (1, 5) 走 c=3 列 r=1 横带绕过 (1, 6) bomb **物理可达**, 但**仅**当 player @ (4, 3) 0-based (box C 推 R 完). Phase 1 必须在 Phase 2 之前, 撞 (1, 10) 物理上**需要** player 走到 (1, 5) — **但**初始 player @ (4, 13) 0-based 严格避墙 BFS 走不到 (1, 5), 因为 **(1, 12) 墙**物理切断 r=1 横带东西两段.
+
+**Phase 1 撞 (1, 10) 物理不可达** + **Phase 2 撞 (1, 10) 物理可达** = 结构性顺序错位.
+
+### 修复 (1 步)
+
+`plan_next_semantic_observation` 的 `plan_rank` 加 box-first bias (semantic_solver_port.cpp:4523-4528): `still_discovering_pair_types` 阶段 box 额外 +1 优先, 让 Phase 1 优先看 box. 等 box 全部验证完, 剩 1 个 unv_tgt 触发 closure inference 推断, **不** 实际观察 target 2 → Phase 1 不撞 (1, 10) → 进 Phase 2 → Phase 2 chain 撞 (6, 10) + (4, 2) + (1, 10) **物理可达** (从 box C 推 R 完 player @ (4, 3) 0-based 走 c=3 列 r=1 横带).
+
+### 验证
+
+- **PC 模拟器**: map_3 仍 STUCK, 但 PC 模拟器**没**同步 chain-bomb-opt v4 depth=3 sequential, 不能当 C++ 行为判定 (跟之前 v4 教训一致). map_2 / map_4 / map_5 / map_6 / map_7 / map_8 / map_box 跟 baseline 一致, **无回归**.
+- **C++ 实测**: 待用户现场刷板 sdbg_load 2 / sdbg_solve 验证 Phase 1 不再 abort, 期望 4 颗 bomb 链式 (6, 10) → (4, 2) → (1, 10) → (10, 6) 全用, 3 box 推到 target.
+
+### 4 项 commit 核对
+
+1. **决策块数值**: `bonus += SEMANTIC_OBSERVE_BOX_ANCHOR_BONUS` 在 `still_discovering_pair_types && is_box` 触发, 加在已有 box anchor bonus 之上, 总共 2 个 anchor bonus. 物理意义 = "还没确认 pair 类型时, box 优先" 跟 `still_discovering_pair_types` 语义一致.
+2. **helper 选档**: 复用 `observation_priority_bonus` 内部逻辑, 无新 helper, 无新参数.
+3. **global 残留**: 函数局部, 无 global.
+4. **流程/结构 5 路对称**: 在原有 `if (is_box)` 块后**加** 1 个 if, 不破 5 路对称. 不在 if 块内新加调试日志/IPS 覆盖. **已确认**: box/target 选 1 路 + observation_priority_bonus 内 1 路, 5 路决策块保持 5 路.
+
 ## chain-bomb-v4-rollback — 2026-06-16 09:59
 
 > **回滚 chain-bomb v4 commit be1f89b 单 commit. 保留 5cf043c 模拟器增量 + 0d6aa49 模拟器 bug 修复 + 全部 v3 chain-bomb 系列 commit.**
