@@ -2720,8 +2720,11 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
     }
 
     // [chain-bomb-opt-B] 来源 2: box→active-target A* 穿墙路径墙
+    //   "active target" = 未被 box 推到的 target (即 classic_target_occupied[t] == false).
+    //   注意: TargetEntry 结构没有 active 字段, 这里用 classic_target_occupied 数组等价判断.
+    //   方案文档里写的 targets[t].active 是伪字段, 编译错修复用此替换.
     for (int t = 0; t < target_count; ++t) {
-        if (!targets[t].active) continue;
+        if (classic_target_occupied[t]) continue;
         point tgt_pos = targets[t].pos;
         SimpleVector<point> through_path = astar_path_through_walls(box_pos, tgt_pos);
         SimpleVector<point> path_walls = get_walls_in_path(through_path);

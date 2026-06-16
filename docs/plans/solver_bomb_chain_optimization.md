@@ -103,9 +103,11 @@ for (int b = 0; b < bomb_count; ++b) {
     }
 }
 
-// 来源 2: box→target A* 穿墙路径墙 (捕获远距离 path wall)
+// 来源 2: box→free-target A* 穿墙路径墙 (捕获远距离 path wall)
+//   "active target" 指未被 box 推到的 target, 代码里用 classic_target_occupied[t] 数组标记.
+//   注: TargetEntry 结构没有 active 字段 (只有 BoxEntry 才有), 实际代码如下.
 for (int t = 0; t < target_count; ++t) {
-    if (!targets[t].active) continue;
+    if (classic_target_occupied[t]) continue;
     auto through_path = astar_path_through_walls(box_pos, targets[t].pos);
     auto walls = get_walls_in_path(through_path);
     for each wall w: add unique to wall_cands;
