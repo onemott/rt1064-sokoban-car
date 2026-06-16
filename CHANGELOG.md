@@ -1,5 +1,47 @@
 # Changelog
 
+## chain-bomb-v4-rollback — 2026-06-16 09:59
+
+> **回滚 chain-bomb v4 commit be1f89b 单 commit. 保留 5cf043c 模拟器增量 + 0d6aa49 模拟器 bug 修复 + 全部 v3 chain-bomb 系列 commit.**
+
+### 背景
+2026-06-15 报告 `docs/map_3_solver_proof.md` + `map_3_solution_proof.md` 分析:
+map_3 (#else 段) 物理上需要 4 颗 bomb 链式 (6,10)→(4,2)→(1,10)→(10,6) 才能解 3 box.
+agent 基于报告下结论"v3 chain-bomb 不识别顺序依赖" → commit be1f89b 改 eval_chain_for_box:
+  1. wall_cands 14→20 (box + bomb 邻 5 跳 union dedup)
+  2. try_walls 同时模拟 → 顺序模拟 + 内联 bomb 物理可达性检查
+  3. depth=2 双向交换 (w1,w2)+(w2,w1)
+  4. depth=3 加回 (8 choose 3 * 2 = 112 try_walls)
+
+### 实测结果 (2026-06-16 09:48 板子 sdbg)
+1. **map_3 仍然没解** — PHASE1 5 帧 abort (`[OBS-P1] no reachable observation path for target at (2,12)`).
+   v4 改动在 eval_chain_for_box (PHASE2 内部), PHASE1 abort 发生在更早. v4 改动**根本没跑到**.
+2. **原有地图求解时间增加** — 8 张图全跑一轮,wall_cands 14→20 + d2_max 3→8 + d3_max 0→8,
+   每个 box 都付这个代价,depth=3 `C(8,3)*6=336` 组合/box 是求解时间膨胀的根因.
+3. **模拟器回归** — `tests/solver_sim/regression.py` 2/8 SOLVED 跟 baseline 一致.
+   模拟器自己有 A* 推 bomb 链式 bug,不能当 C++ 行为判定,这次给了"通过"假象.
+
+### 错在哪
+- **盲信报告** "4 颗 bomb 链式是充要条件",没质疑"如果连 PHASE1 都进不去,充要条件成立又有什么用?"
+- **没看实测数据** (5 帧 abort 的串口日志是上一轮结束后就有的, agent 在写 commit 时**没看**)
+- **4 项核对**只核"形式对",没核"实质能不能解" — 形式核对通过 ≠ 实际功能通过
+- 改了 `wall_cands` 收集范围 + `d2_max/d3_max` 翻 3 倍,**没考虑"原有地图也得付这个代价"**
+
+### 行动 (2026-06-16 09:59)
+- `git reset --hard 0d6aa49` (回到 v4 commit 的 parent, **保留** v3 chain-bomb 系列 + 模拟器增量)
+  - tag `pre-v4-baseline` = `v3.5-plus-sim` = `0d6aa49` 留 marker
+- 上一轮 09:54 误 reset --hard 14863a8 抹掉了用户对 maps.h 的手动改动,本次 reset 0d6aa49 **恢复了**:
+  - 5cf043c 改的 #else 段 map_3/map_5/map_6/map_7/map_8 (5 张 variant 图)
+  - 406538b 改的 #else 段 map_4/map_5 (经典格式)
+- untracked 保留: `__next_session_prompt.txt` (跨会话 prompt) + `docs/plans/COM8_2026_06_16.09.48.00.775.txt` (实测日志) + `.worktrees/`
+- backup: `~/.mavis/scratchpads/mvs_107fe9fb2f2a4ada870f9a3ac5e69d8c/pre-v4-rollback/` (09:54 那次 backup 仍可用)
+
+### 留给下一轮
+- **PHASE1 5 帧 abort** 是 map_3 真正的瓶颈,跟 chain-bomb 评估无关. 改 solver 前先修这个.
+- 模拟器 A* 推 bomb 链式 bug 仍存在, 模拟器回归**不能**当 C++ 实测判定.
+- 真要解 map_3, **不能**光看报告改算法, 得先看代码: PHASE1 观察路径规划为什么找不到 target 2 @ (1,11) 0-based 的观察位置.
+- **不**再用 git reset --hard 大幅回滚, 这次 21 commit 差点再丢. 改前先 backup, 改前先 `git log` 看清链路.
+
 ## box-B-idx6-来回振荡修复 — 2026-06-15
 
 > **消除 box B idx 6+idx 10 来回振荡 (L 推 1 西 + RR 推 2 东, box 净位移 0). 改前 9 步操作 + box 净位移 1 步东, 改后 box 走 LU 路径直接到 target (1,14) 1-indexed.**
