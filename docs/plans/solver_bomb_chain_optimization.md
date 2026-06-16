@@ -396,3 +396,32 @@ chain_unblock 只负责 "炸墙解锁 stuck box", 不决定 box 推路径. Box �
 | **map_2 (简单)** | ✓ | ✓ (零退化) |
 | **map_3 (复杂)** | ✗ ABORT | ✓ 可解 |
 | **计算量** | < 1ms | < 2ms (典型) / < 20ms (最差) |
+
+---
+
+## 10. 实施记录
+
+### 2026-06-16: 立即修复 (修复方案 §C/§D 实现的 3 个缺陷)
+
+**Fix 1: ChainSnap 补充 player 字段** (semantic_solver_port.cpp:2863-2910)
+
+- 问题: sequential 评估的 `ChainSnap` 快照只保存 grid+bombs, 不保存 player.
+  `seq_apply_blast_inplace` 炸墙后 player 不动 → 后续 `bomb_can_reach_wall`
+  的 `solve_subtask_by_pos` 用原始 player 位置规划路径，虽然 grid 已修改
+  (passage opened), 但 player 在远端时路径更长, 可能因步数上限/状态爆炸导致假阴性.
+- 修复: `ChainSnap` 新增 `point p`, `seq_snapshot_save`/`restore` 同步存取;
+  `seq_apply_blast_inplace` 炸后设 `player = bomb_pos` (推 bomb 后 player 站在 bomb 原位 — 合理近似).
+
+**Fix 2: depth=3 添加 wall 排序** (semantic_solver_port.cpp:3055-3082)
+
+- 问题: depth=2 有 wall 排序逻辑 (3017-3044 行, v3), 确保 chain[0] 物理可达.
+  depth=3 缺失 → 若 sequential loop 输出的 w1 在 essential_mask 过滤后不可达,
+  chain[0] 执行会失败.
+- 修复: depth=3 排序: 从 3 面 wall 中找第一个 `bomb_can_reach_wall` 通过的作为 chain[0];
+  若三面都不可达 → best_depth=0 (放弃 chain, 避免 execute 白跑).
+
+**Fix 3: blast 语义一致性验证** (无代码变更)
+
+- 确认 `BOMB_BLAST_RADIUS=0` → `collect_blast_tiles` 返回单 wall (Chebyshev ≤0).
+  `seq_apply_blast_inplace` 和 `try_walls` 的 blast 语义一致 (均 1×1).
+  无 mismatch, 无需修改.

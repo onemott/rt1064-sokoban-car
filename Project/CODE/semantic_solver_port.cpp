@@ -2864,6 +2864,7 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
         char g[32][32];
         point b[16];
         int n;
+        point p;  // player position (post-blast 追踪)
     };
     auto seq_snapshot_save = [&](ChainSnap& s) {
         for (int r = 0; r < rows; ++r)
@@ -2871,6 +2872,7 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
                 s.g[r][c] = grid[r][c];
         for (int bb = 0; bb < bomb_count; ++bb) s.b[bb] = bombs[bb];
         s.n = bomb_count;
+        s.p = player;  // save player
     };
     auto seq_snapshot_restore = [&](const ChainSnap& s) {
         for (int r = 0; r < rows; ++r)
@@ -2878,9 +2880,14 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
                 grid[r][c] = s.g[r][c];
         for (int bb = 0; bb < s.n; ++bb) bombs[bb] = s.b[bb];
         bomb_count = s.n;
+        player = s.p;  // restore player
     };
-    // seq_apply_blast_inplace: 模拟炸 wall (blast 3x3 '#'->'-' + 移除最近 1 颗 bomb)
-    //   消耗语义跟 try_walls / execute_bomb_task 一致 (最近 bomb 被推去撞).
+    // seq_apply_blast_inplace: 模拟炸 wall (BOMB_BLAST_RADIUS 半径 + 移除最近 1 颗 bomb)
+    //   消耗语义跟 try_walls / execute_bomb_task 一致.
+    //   炸后 player 近似更新为被消耗 bomb 的原位置 (推 bomb 后 player 站在 bomb 原位).
+    //   虽然 exact push_from 位置需要 solve_subtask_by_pos, 但 bomb 原位是合理近似 —
+    //   bomb_can_reach_wall 用 player 位置找推路径, grid 已被修改 (wall 炸开),
+    //   player 在 bomb 附近就能穿过新通道.
     auto seq_apply_blast_inplace = [&](point wall) {
         SimpleVector<point> tiles;
         collect_blast_tiles(wall, &tiles, /*skip_player=*/true, /*skip_boxes=*/true);
@@ -2892,11 +2899,13 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
                 if (d2 < nearest_dist) { nearest_dist = d2; nearest = bb; }
             }
             if (nearest >= 0) {
+                point bomb_pos = bombs[nearest];  // 记下 bomb 原位, player 推完后站在这里
                 if (grid[bombs[nearest].x][bombs[nearest].y] == '*')
                     grid[bombs[nearest].x][bombs[nearest].y] = '-';
                 if (nearest < bomb_count - 1)
                     bombs[nearest] = bombs[bomb_count - 1];
                 bomb_count--;
+                player = bomb_pos;  // player 近似: 推 bomb 后站在 bomb 原位
             }
         }
     };
@@ -3040,6 +3049,34 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
         //   (两颗都推不到 → execute 必失败 → 白跑一轮主循环)
         if (!bomb_can_reach_wall(best_walls[0], essential_bomb_mask)) {
             best_depth = 0;
+        }
+    }
+
+    // 2026-06-16 [chain-bomb-opt-D-fix] depth=3 wall 排序
+    //   seq 评估输出 best_walls 顺序 = (w1, w2, w3) 即 sequential loop 的外→内层.
+    //   w1 在 initial state 通过了 bomb_can_reach_wall 早退 → 通常直接可执行.
+    //   但若 wall_cands 某候选在 essential_mask 过滤后不可达 (e.g. bomb 被另 box 独占),
+    //   需要和其他位置交换. 试 w1→w2→w3 三种候选作为 chain[0], 选第一个可达的.
+    if (best_depth == 3) {
+        point bw[3] = { best_walls[0], best_walls[1], best_walls[2] };
+        // 找第一个 bomb_can_reach_wall 通过的 wall 作为 chain[0]
+        int first_ok = -1;
+        for (int i = 0; i < 3; ++i) {
+            if (bomb_can_reach_wall(bw[i], essential_bomb_mask)) {
+                first_ok = i; break;
+            }
+        }
+        if (first_ok < 0) {
+            // 三颗都推不到 → 放弃 chain
+            best_depth = 0;
+        } else if (first_ok != 0) {
+            // 交换: 把 first_ok 位置的 wall 换到 [0]
+            point tmp = bw[0];
+            bw[0] = bw[first_ok];
+            bw[first_ok] = tmp;
+            best_walls[0] = bw[0];
+            best_walls[1] = bw[1];
+            best_walls[2] = bw[2];
         }
     }
 
@@ -4487,6 +4524,19 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
             bonus += SEMANTIC_OBSERVE_BOX_ANCHOR_BONUS;
         }
         if (known_slot_count == 0 && is_box) {
+            bonus += SEMANTIC_OBSERVE_BOX_ANCHOR_BONUS;
+        }
+        // 2026-06-16 [map_3-revise-planrank-boxfirst] 还在确认 pair 类型时, box 优先 +1
+        //   物理意义: 还没建立 box↔target 配对, 先把 box 全验证 (3 box: A/B/C),
+        //   剩 1 个 unv_tgt 触发 closure inference 推断 (semantic_solver_port.cpp:4644-4678)
+        //   skip observation, **不**实际观察物理上不可达的目标 (如 map_3 target 2 @ (1,11)
+        //   4 邻全墙 + (1,12) 物理阻 player 走 r=1 西段, 撞 (1,10) 物理不可达).
+        //   Phase 2 chain-bomb 撞 (6,10)→(4,2)→(1,10)→(10,6) **依赖** box C 推 R 后
+        //   player @ (4,3) 0-based 才能走 c=3 列 r=1 横带绕 (1,6) bomb 到 (1,5) 推 bomb.
+        //   详见 docs/map_3_solution_proof_REVISE.md.
+        //   零退化: still_discovering_pair_types=true 只在已确认对数 < active box 时,
+        //   跟 known_slot_count=0 类似, 但更精确. 已有 box anchor bonus 之上累计 2 个 bonus.
+        if (still_discovering_pair_types && is_box) {
             bonus += SEMANTIC_OBSERVE_BOX_ANCHOR_BONUS;
         }
         return bonus;
