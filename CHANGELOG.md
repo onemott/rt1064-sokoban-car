@@ -1,5 +1,45 @@
 # Changelog
 
+## pair-driven-3opt — 2026-06-17 20:42
+
+> **Pair-Driven Semantic 主循环 3 项观察/链式炸弹优化. 1v1 缺口 closure 推断跳过观察 + 链式炸弹 plan baseline 对比 + 主动 chain 扫描去 `!action_taken` 条件. 跟 SEM_INCREMENTAL_PAIRDRIVEN=0 旧路径对齐.**
+
+### Changed
+- **semantic_solver_port.cpp** L4574-L4589: `plan_next_semantic_observation` 入口加 1v1 closure 推断
+  - unv_box==1 && unv_tgt==1 时先试 `apply_semantic_closure_inference`, 推断成功 → 全部识别, return false (跳过观察)
+  - 修 `infer_closure_unique_semantic_slots` L4329 严苛 `total_confirmed >= active_box_count` 漏掉的
+    "3 箱 3 target 已知 2 配对 剩 1 对配对类型 0 全 0 互补" 闭包场景
+- **semantic_solver_port.cpp** L11042-L11087: `plan_bomb_for_pair` 硬约束 5 加 baseline 对比
+  - 在 `apply_blast_temp` 后, `bombs[chosen_bomb] = point(-1, -1)` 前, 测 baseline (grid 未改, bomb 未消耗)
+  - baseline=不能推的不算被破坏, 直接跳过; baseline=能推 且 after=不能推 才 break
+  - 修旧实现把"原本就需要 bomb 才能解的 chain pair"误判为被破坏, 全部 reject
+- **semantic_solver_port.cpp** L11542-L11548: `incremental_pairdriven_main` 主动 chain 扫描去 `!action_taken` 条件
+  - 跟旧 v3.2 L8348 对齐 (无条件, 不依赖 action_taken)
+  - 修 pair-driven 沿用 v3.0 模板时的 `!action_taken` bug: 一旦某轮 action_taken=true, chain 永远不触发
+
+### Not Changed
+- `SEM_*` 宏值 (SEM_PAIR_BOMB_HARD_CHECKS / SEM_BOMB_CAND_LIMIT 等不变)
+- Pair-Driven 主循环结构 (Step A→B→C→D→E→F) — 3 项修改都是"在原有控制流节点插入/去掉条件", 流程/结构 5 路对称
+- Classic 模式 (`game_mode==0`) 行为不变
+- 求解逻辑 (helper 签名/物理 A*)
+
+### 4 项 commit 核对 (AGENTS.md §4) — 3 commit 各自核对
+- 决策块数值: 1v1 closure 跟 apply_semantic_closure_inference L4177 residual 分支等价;
+  baseline 测"入口 state" (blast + bomb 消耗前); chain 主动条件跟旧 v3.2 L8348 等价
+- helper 选档: `apply_semantic_closure_inference` / `solve_subtask` / `try_chain_bomb_unlock` 全是已有
+- global 残留: 3 commit 都没加新 global
+- 流程/结构 5 路对称: 1v1 closure 嵌 has_pending 后 + skip 前; baseline 嵌 blast 后 + bomb 消耗前;
+  chain 单纯去条件, 内部 if (st0.success) continue; 仍只对 A* 失败的 box 跑 chain
+
+### 实质功能核对
+- 编译过: 改的字段/函数/类型都已在 L699-L706 / L3271 / L3027 / L4140 / L4329 / L11035 验证存在
+- 物理一致性:
+  - 1v1 closure 跟 apply_semantic_closure_inference 同物理意义 (observed_counts_closed)
+  - baseline 是 solve_subtask 纯函数多次调 (不改 grid/bomb/box), 跟现状同量级 (~80 次 A*)
+  - chain 主动条件跟旧 v3.2 等价
+- 行为: SEM_INCREMENTAL_PAIRDRIVEN=1 路径 3 项优化, SEM_INCREMENTAL_PAIRDRIVEN=0 行为不变
+- `[unverified-compile]` 待用户刷板验证 — 模拟器回归 ≠ RT1064 实测
+
 ## pair-driven-cleanup — 2026-06-17 20:17
 
 > **Pair-Driven Semantic 主循环死代码清理 + 注释修正. 求解逻辑不变, 仅结构性清理.**
