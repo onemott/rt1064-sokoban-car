@@ -7889,6 +7889,22 @@ void SemanticSolver::solve() {
         }
     }
     // --- Phase 1:识别 ---
+#if SEM_INCREMENTAL_PAIRDRIVEN
+    // ===== 新主循环 (2026-06-17 Pair-Driven): 仅 Semantic 模式接管 7892~8474 整段 =====
+    //   Classic 模式仍走原 classic_solve_phase2 (game_mode==0 分支不变).
+    if (game_mode != 0) {
+        bool ok = incremental_pairdriven_main();
+        if (!ok) {
+            // STUCK / 异常: 跟旧路径一样直接 return (Phase 3 不跑)
+            print_dry_run_timing("dry_run abort (sem-pd)");
+            return;
+        }
+        SDBG_LOG("[SEM-PD] main loop exited cleanly, entering Phase 3\n");
+    } else {
+        PRINT_MSG("Phase 1: Skipped (Classic Mode)\n");
+        classic_solve_phase2();
+    }
+#else
     if (game_mode != 0) {  // Semantic 妯″紡闇€瑕?Phase 1 閫愮偣 ID 璇嗗埆锛孋lassic 璺宠繃
         PRINT_MSG("Phase 1: Identification...\n");
         
@@ -8472,6 +8488,7 @@ void SemanticSolver::solve() {
     }
     SDBG_LOG("[PHASE2] while loop exited, entering Phase 3\n");
     } // end of else (Semantic Phase 2)
+#endif  // SEM_INCREMENTAL_PAIRDRIVEN
     // --- Phase 3:返回起点(可选) ---
     if (dry_run) {
         if (debug_stats) SDBG_LOG("[SOLVER] dry_run: skip Phase 3 return\n");
@@ -8689,7 +8706,6 @@ extern "C" void semantic_solve(void) {
     rt_thread_t existing_tid = rt_thread_find((char*)"solver");
     if (existing_tid != RT_NULL) {
         rt_kprintf("Warning: Old solver thread found, trying to delete...\n");
-        // 銆愪慨澶嶃€戯細瀵逛簬閫氳繃 rt_thread_create 鍔ㄦ€佸垱寤虹殑绾跨▼锛屽簲璇ヤ娇鐢?rt_thread_delete
         // 而不是 rt_thread_detach (会触发 assertion failed 报错死机)
         rt_thread_delete(existing_tid);
         rt_thread_mdelay(50); // 短暂延时让系统喘口气
@@ -8718,7 +8734,6 @@ static void openmv_fill_map_buffer(const char* map_12x16) {
         }
     }
 
-    // 閫昏緫浼樺寲锛?
     // UART 层已将数据格式化为 12行 × 16列(带换行符)
     // 此处直接拷贝进解析,不再进行任何旋转
     
@@ -9048,10 +9063,7 @@ int SemanticSolver::classic_find_free_target_at(point pos) const {
 }
 
 /* ------------------------------------------------------------------
- * Task1 姝绘牸琛ㄧ浉鍏冲疄鐜板凡鍥為€€鍒犻櫎锛?
- *   - classic_build_dead_square_table()
- *   - classic_is_dead_square()
- * 瀵瑰簲澶存枃浠?semantic_solver_port.h 鐨勫０鏄庝篃宸插悓姝ュ垹闄ゃ€?
+
  * ------------------------------------------------------------------ */
 
 // 开放地图快查:箱子 → 目标 L 形直线上无障碍(墙 + 其他箱),直接返回 -1 代价值。
@@ -10646,7 +10658,7 @@ bool SemanticSolver::classic_solve_greedy() {
 
 
 // =========================================================================
-// Classic Phase 2 Dispatcher (姊阶梯3 hybrid strategy)
+// Classic Phase 2 Dispatcher (阶梯3 hybrid strategy)
 // =========================================================================
 void SemanticSolver::classic_solve_phase2() {
     PRINT_MSG("Phase 2: Classic Pushing...\n");
@@ -10696,7 +10708,7 @@ void SemanticSolver::classic_solve_phase2() {
                    cells_free, cells_wall, wall_pct);
         SDBG_LOG("[SDBG] MAP corridor=%d(%d%%) deadend=%d(%d%%)\n",
                    cells_corr, corr_pct, cells_dead, dead_pct);
-        /* 绮楃暐鍒嗙被锛堝彧鎻愮ず锛屼笉鍔ㄥ垎娲撅級 */
+        
         const char* hint = "open";
         if (corr_pct >= 40 || wall_pct >= 40) hint = "maze";
         else if (dead_pct >= 20) hint = "deadend-heavy";
@@ -10731,3 +10743,805 @@ void SemanticSolver::classic_solve_phase2() {
         }
     }
 }
+
+// ============================================================================
+// Semantic Pair-Driven 主循环 — 实现 (2026-06-17)
+// ============================================================================
+// 设计要点 (跟 semantic_solver_port.h 顶部 SEM_* 开关注释呼应):
+//   把"Phase 1 全量识别 → Phase 2 全量推"两段式改成"识别一对推一对"的增量
+//   主循环。每对优先 0-bomb 直推 (solve_subtask), 不行则 plan_bomb_for_pair
+//   选最优炸点 (4 路候选 + 6 项硬约束), 再不行落到原 fallback 链 (find_buffer
+//   _move ▸ classic_try_buffer_unblock ▸ STUCK).
+//
+// 整段用 #if SEM_INCREMENTAL_PAIRDRIVEN 包: 默认 0 → 不编译, 行为零变化;
+// 用户在 .h 翻 1 后才参与编译, 由 solve() 中 #if 切换替代旧 7892~8474 段.
+// ============================================================================
+
+#if SEM_INCREMENTAL_PAIRDRIVEN
+
+// ----- 几何 helpers --------------------------------------------------------
+
+bool SemanticSolver::is_outer_ring(point p) const {
+    return (p.x <= 0 || p.x >= rows - 1 || p.y <= 0 || p.y >= cols - 1);
+}
+
+int SemanticSolver::count_walls_on_segment(point a, point b, bool row_first) const {
+    // 收集 a -> b 的 L 形路径 (不含起点 a, 含终点 b), 数其中 '#' 格子数
+    // row_first=true: 先走行 (沿 x 变化) 再走列 (沿 y 变化)
+    int wcnt = 0;
+    point cur = a;
+    if (row_first) {
+        int dx = (b.x > a.x) ? 1 : (b.x < a.x ? -1 : 0);
+        while (cur.x != b.x) {
+            cur.x += dx;
+            if (cur.x < 0 || cur.x >= rows || cur.y < 0 || cur.y >= cols) return CLASSIC_INF_COST;
+            if (is_wall(cur.x, cur.y)) ++wcnt;
+        }
+        int dy = (b.y > a.y) ? 1 : (b.y < a.y ? -1 : 0);
+        while (cur.y != b.y) {
+            cur.y += dy;
+            if (cur.x < 0 || cur.x >= rows || cur.y < 0 || cur.y >= cols) return CLASSIC_INF_COST;
+            if (is_wall(cur.x, cur.y)) ++wcnt;
+        }
+    } else {
+        int dy = (b.y > a.y) ? 1 : (b.y < a.y ? -1 : 0);
+        while (cur.y != b.y) {
+            cur.y += dy;
+            if (cur.x < 0 || cur.x >= rows || cur.y < 0 || cur.y >= cols) return CLASSIC_INF_COST;
+            if (is_wall(cur.x, cur.y)) ++wcnt;
+        }
+        int dx = (b.x > a.x) ? 1 : (b.x < a.x ? -1 : 0);
+        while (cur.x != b.x) {
+            cur.x += dx;
+            if (cur.x < 0 || cur.x >= rows || cur.y < 0 || cur.y >= cols) return CLASSIC_INF_COST;
+            if (is_wall(cur.x, cur.y)) ++wcnt;
+        }
+    }
+    return wcnt;
+}
+
+void SemanticSolver::enumerate_L_shape_walls(point box_pos, point target_pos,
+                                             SimpleVector<point>* out, int top_k_per_dir) {
+    if (!out) return;
+    if (top_k_per_dir <= 0) return;
+    // 推后 box 落点的 4 个变体 (推方向: 4 邻; player 必须站 box 反向格)
+    const int dr[4] = {-1, 1, 0, 0};
+    const int dc[4] = {0, 0, -1, 1};
+
+    // 收集 (wall_count, L_path_walls) 对, 后排序
+    struct LCand {
+        int wall_count;
+        SimpleVector<point> walls;
+    };
+    SimpleVector<LCand> all;
+
+    for (int d = 0; d < 4; ++d) {
+        point box_after(box_pos.x + dr[d], box_pos.y + dc[d]);
+        if (box_after.x <= 0 || box_after.x >= rows - 1) continue;
+        if (box_after.y <= 0 || box_after.y >= cols - 1) continue;
+        if (is_wall(box_after.x, box_after.y)) continue;
+
+        // 推这个方向需要 player 站在 box 的反向格
+        point player_required(box_pos.x - dr[d], box_pos.y - dc[d]);
+        if (player_required.x < 0 || player_required.x >= rows ||
+            player_required.y < 0 || player_required.y >= cols) continue;
+        if (is_wall(player_required.x, player_required.y)) continue;
+
+        // 两条 L: 行优先 / 列优先
+        for (int rf = 0; rf < 2; ++rf) {
+            bool row_first = (rf == 0);
+            int wcnt = count_walls_on_segment(box_after, target_pos, row_first);
+            if (wcnt >= CLASSIC_INF_COST) continue;
+            LCand c; c.wall_count = wcnt;
+
+            // 重新走一遍, 把墙坐标加到 c.walls
+            point cur = box_after;
+            auto add_wall_if = [&](point p) {
+                if (p.x <= 0 || p.x >= rows - 1) return;
+                if (p.y <= 0 || p.y >= cols - 1) return;
+                if (!is_wall(p.x, p.y)) return;
+                bool dup = false;
+                for (int k = 0; k < c.walls.size; ++k) {
+                    if (c.walls[k] == p) { dup = true; break; }
+                }
+                if (!dup) c.walls.push_back(p);
+            };
+            if (row_first) {
+                int xs = (target_pos.x > cur.x) ? 1 : (target_pos.x < cur.x ? -1 : 0);
+                while (cur.x != target_pos.x) { cur.x += xs; add_wall_if(cur); }
+                int ys = (target_pos.y > cur.y) ? 1 : (target_pos.y < cur.y ? -1 : 0);
+                while (cur.y != target_pos.y) { cur.y += ys; add_wall_if(cur); }
+            } else {
+                int ys = (target_pos.y > cur.y) ? 1 : (target_pos.y < cur.y ? -1 : 0);
+                while (cur.y != target_pos.y) { cur.y += ys; add_wall_if(cur); }
+                int xs = (target_pos.x > cur.x) ? 1 : (target_pos.x < cur.x ? -1 : 0);
+                while (cur.x != target_pos.x) { cur.x += xs; add_wall_if(cur); }
+            }
+            all.push_back(c);
+        }
+    }
+
+    // 按 wall_count 升序排, 取每方向至多 top_k_per_dir 个 (这里整体 top_k_per_dir*4 上限)
+    // 实现: 简单选择排序前 N 个
+    int kept = 0;
+    int max_keep = top_k_per_dir * 4;
+    while (kept < all.size && kept < max_keep) {
+        int min_i = kept;
+        for (int j = kept + 1; j < all.size; ++j) {
+            if (all[j].wall_count < all[min_i].wall_count) min_i = j;
+        }
+        if (min_i != kept) {
+            LCand tmp = all[kept]; all[kept] = all[min_i]; all[min_i] = tmp;
+        }
+        // 把 walls 平铺到 out (去重)
+        for (int k = 0; k < all[kept].walls.size; ++k) {
+            point w = all[kept].walls[k];
+            bool dup = false;
+            for (int o = 0; o < out->size; ++o) {
+                if ((*out)[o] == w) { dup = true; break; }
+            }
+            if (!dup) out->push_back(w);
+        }
+        ++kept;
+    }
+}
+
+// ----- blast 模拟 ----------------------------------------------------------
+
+void SemanticSolver::apply_blast_temp(point wall, SimpleVector<point>* removed) {
+    if (!removed) return;
+    collect_blast_tiles(wall, removed, /*skip_player=*/true, /*skip_boxes=*/true);
+    apply_blast_to_grid(grid, rows, cols, *removed);
+}
+
+void SemanticSolver::revert_blast_temp(const SimpleVector<point>& removed) {
+    for (int i = 0; i < removed.size; ++i) {
+        int r = removed[i].x;
+        int c = removed[i].y;
+        if (r < 0 || r >= rows || c < 0 || c >= cols) continue;
+        grid[r][c] = '#';
+    }
+}
+
+// ----- bomb 推到 wall 的可行性 + 开销 --------------------------------------
+
+bool SemanticSolver::simulate_bomb_push(int bomb_idx, point wall,
+                                        SubtaskResult* out_res, int* out_score) {
+    if (bomb_idx < 0 || bomb_idx >= bomb_count) return false;
+    point bomb_pos = bombs[bomb_idx];
+    if (bomb_pos == wall) return false;
+    // 复用 solve_subtask_by_pos: bomb 当 box, wall 当 target;
+    // 函数内部 is_bomb_task 根据 target 是否为 wall 自动识别.
+    SubtaskResult res = solve_subtask_by_pos(bomb_pos, wall);
+    if (!res.success) return false;
+    if (out_res) *out_res = res;
+    if (out_score) *out_score = score_subtask_result(res);
+    return true;
+}
+
+// ----- 候选墙生成 (4 路并集 + 去重 + 上限) ---------------------------------
+
+void SemanticSolver::collect_pair_bomb_candidates(int box_idx, int map_idx,
+                                                  SimpleVector<point>* out) {
+    if (!out) return;
+    if (box_idx < 0 || box_idx >= box_count) return;
+    if (map_idx < 0 || map_idx >= mapping_count) return;
+    if (bomb_count <= 0) return;
+
+    point box_pos = boxes[box_idx].pos;
+    point target_pos = get_target_pos_by_map_idx(map_idx);
+    if (target_pos.x < 0) return;
+
+    auto try_add = [&](point w) {
+        if (out->size >= SEM_BOMB_CAND_LIMIT) return;
+        if (is_outer_ring(w)) return;
+        if (!is_wall(w.x, w.y)) return;
+        for (int k = 0; k < out->size; ++k) {
+            if ((*out)[k] == w) return;
+        }
+        out->push_back(w);
+    };
+
+    // 候选 1: L 形 (取墙数最少的 K 条)
+#if SEM_BOMB_LSHAPE_CANDIDATES
+    {
+        SimpleVector<point> ls;
+        enumerate_L_shape_walls(box_pos, target_pos, &ls, SEM_LSHAPE_TOPK_PER_DIR);
+        for (int i = 0; i < ls.size; ++i) try_add(ls[i]);
+    }
+#endif
+
+    // 候选 2: astar_path_through_walls 输出的最短"穿墙路径"上的墙
+    {
+        SimpleVector<point> p2 = astar_path_through_walls(box_pos, target_pos);
+        for (int i = 0; i < p2.size; ++i) {
+            point cell = p2[i];
+            if (is_wall(cell.x, cell.y)) try_add(cell);
+        }
+    }
+
+    // 候选 3: 4 步内 bomb 邻墙 (沿用 evaluate_tasks 现有逻辑思路)
+    for (int b = 0; b < bomb_count; ++b) {
+        point bp = bombs[b];
+        for (int dr = -4; dr <= 4; ++dr) {
+            for (int dc = -4; dc <= 4; ++dc) {
+                int r = bp.x + dr, c = bp.y + dc;
+                if (r <= 0 || r >= rows - 1 || c <= 0 || c >= cols - 1) continue;
+                if (!is_wall(r, c)) continue;
+                if (heuristic(bp, point(r, c)) > 4) continue;
+                try_add(point(r, c));
+            }
+        }
+    }
+    // 候选 4 (chain) 由 fallback 主循环 try_chain_bomb_unlock 兜底, 这里不重复.
+}
+
+// ----- 单对 plan_bomb_for_pair ---------------------------------------------
+
+SemanticSolver::BombPlan SemanticSolver::plan_bomb_for_pair(int box_idx, int map_idx) {
+    BombPlan best;
+    best.exists = false;
+    best.cost_estimate = CLASSIC_INF_COST;
+    best.bomb_idx = -1;
+
+    if (bomb_count <= 0) return best;
+    if (box_idx < 0 || box_idx >= box_count) return best;
+    if (map_idx < 0 || map_idx >= mapping_count) return best;
+    char box_id = boxes[box_idx].id;
+
+    SimpleVector<point> cands;
+    collect_pair_bomb_candidates(box_idx, map_idx, &cands);
+
+    for (int ci = 0; ci < cands.size; ++ci) {
+        point w = cands[ci];
+
+        // 硬约束 1: 外圈 (collect_pair_bomb_candidates 已过滤, 这里再保险)
+        if (is_outer_ring(w)) continue;
+        if (!is_wall(w.x, w.y)) continue;
+
+        // 硬约束 2 + 子开销: 选到 w 开销最小的 bomb
+        int chosen_bomb = -1;
+        int chosen_bomb_score = CLASSIC_INF_COST;
+        SubtaskResult chosen_bomb_res = {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+        for (int bi = 0; bi < bomb_count; ++bi) {
+            SubtaskResult br;
+            int bs;
+            if (!simulate_bomb_push(bi, w, &br, &bs)) continue;
+            if (bs < chosen_bomb_score) {
+                chosen_bomb = bi;
+                chosen_bomb_score = bs;
+                chosen_bomb_res = br;
+            }
+        }
+        if (chosen_bomb < 0) continue;
+
+        // 硬约束 3/4: 临时模拟 blast → 验证 box 推到 target 可达
+        SimpleVector<point> removed;
+        apply_blast_temp(w, &removed);
+        if (removed.empty()) {
+            // 没炸出任何空地 (可能 wall 周围全 player/box 被 skip)
+            revert_blast_temp(removed);
+            continue;
+        }
+
+        // 模拟 bomb 已被消耗 (临时把该 bomb 移到 (-1, -1) 避免后续 A*
+        // 仍把它当作障碍). 评估完后还原.
+        point bomb_save = bombs[chosen_bomb];
+        bombs[chosen_bomb] = point(-1, -1);
+
+        SubtaskResult after = solve_subtask(box_id, map_idx);
+        bool box_ok = after.success;
+
+#if SEM_PAIR_BOMB_HARD_CHECKS
+        // 硬约束 5: 炸完 + 消耗 bomb 后, 其他 pending pair 是否仍可解
+        //   (实现未做 baseline 对比 — 不区分原本能否推到, 只看炸完是否仍 success)
+        bool breaks_other = false;
+        if (box_ok) {
+            for (int mi = 0; mi < mapping_count; ++mi) {
+                if (mi == map_idx) continue;
+                int obi = get_box_index_by_map_idx(mi);
+                if (obi < 0 || obi >= box_count) continue;
+                if (!boxes[obi].active) continue;
+                point obox = boxes[obi].pos;
+                point otgt = get_target_pos_by_map_idx(mi);
+                if (otgt.x < 0) continue;
+                // 仅对"原本能推到的"做反向检查 (原本就不能推的不算被破坏)
+                // 这里假设当前局面下 obi 应该能推 — 如不能, 跳过.
+                // 性能权衡: 不再做 baseline 对比, 只看 after 是否仍 success.
+                SubtaskResult ores = solve_subtask(boxes[obi].id, mi);
+                if (!ores.success) { breaks_other = true; break; }
+            }
+        }
+#else
+        bool breaks_other = false;
+#endif
+
+        // 还原 bomb / grid
+        bombs[chosen_bomb] = bomb_save;
+        revert_blast_temp(removed);
+
+        if (!box_ok) continue;
+        if (breaks_other) continue;
+
+        int box_score = score_subtask_result(after);
+        // 综合 cost: 推 bomb + 推 box (等权; 不引入新数值参数)
+        int total = chosen_bomb_score + box_score;
+
+        if (total < best.cost_estimate) {
+            best.exists = true;
+            best.wall = w;
+            best.bomb_idx = chosen_bomb;
+            best.cost_estimate = total;
+            best.box_push_cost = box_score;
+            best.bomb_push_cost = chosen_bomb_score;
+            best.bomb_push_res = chosen_bomb_res;
+            best.post_blast_box_res = after;
+        }
+    }
+
+    return best;
+}
+
+// ----- Step C: evaluate_pair_candidates ------------------------------------
+
+void SemanticSolver::evaluate_pair_candidates(const SimpleVector<int>& newly_paired,
+                                              SimpleVector<PairCandidate>* out) {
+    if (!out) return;
+    for (int i = 0; i < newly_paired.size; ++i) {
+        int m = newly_paired[i];
+        if (m < 0 || m >= mapping_count) continue;
+        int bi = get_box_index_by_map_idx(m);
+        if (bi < 0 || bi >= box_count) continue;
+        if (!boxes[bi].active) continue;
+
+        PairCandidate pc;
+        pc.box_idx = bi;
+        pc.map_idx = m;
+        pc.direct_res = solve_subtask(boxes[bi].id, m);
+        pc.can_push_directly = pc.direct_res.success;
+        pc.bomb_plan.exists = false;
+        pc.bomb_plan.cost_estimate = CLASSIC_INF_COST;
+        pc.bomb_plan.bomb_idx = -1;
+        if (!pc.can_push_directly && bomb_count > 0) {
+            pc.bomb_plan = plan_bomb_for_pair(bi, m);
+        }
+        out->push_back(pc);
+    }
+}
+
+// ----- Step D: select_best_pair --------------------------------------------
+
+bool SemanticSolver::select_best_pair(const SimpleVector<PairCandidate>& cands,
+                                      PairCandidate* out_best,
+                                      bool* out_via_bomb) {
+    if (!out_best) return false;
+    int best_tier1 = -1;
+    int best_tier1_cost = CLASSIC_INF_COST;
+    int best_tier2 = -1;
+    int best_tier2_cost = CLASSIC_INF_COST;
+    for (int i = 0; i < cands.size; ++i) {
+        const PairCandidate& pc = cands[i];
+        if (pc.can_push_directly) {
+            int cost = score_subtask_result(pc.direct_res);
+            if (cost < best_tier1_cost) {
+                best_tier1 = i;
+                best_tier1_cost = cost;
+            }
+        } else if (pc.bomb_plan.exists) {
+            if (pc.bomb_plan.cost_estimate < best_tier2_cost) {
+                best_tier2 = i;
+                best_tier2_cost = pc.bomb_plan.cost_estimate;
+            }
+        }
+    }
+    if (best_tier1 >= 0) {
+        *out_best = cands[best_tier1];
+        if (out_via_bomb) *out_via_bomb = false;
+        return true;
+    }
+    if (best_tier2 >= 0) {
+        *out_best = cands[best_tier2];
+        if (out_via_bomb) *out_via_bomb = true;
+        return true;
+    }
+    return false;
+}
+
+// ----- Step E1/E2: 执行 ----------------------------------------------------
+
+bool SemanticSolver::execute_pair_direct(const PairCandidate& pc) {
+    if (!pc.can_push_directly) return false;
+    if (!execute_plan_step_by_step(pc.direct_res.path)) {
+        solver_log("Pair-direct aborted: %s", last_action_status);
+        return false;
+    }
+    bool reached_target = false;
+    int bi = pc.box_idx;
+    if (bi >= 0 && bi < box_count && !boxes[bi].active) {
+        reached_target = true;
+    } else if (bi >= 0 && bi < box_count && boxes[bi].active) {
+        reached_target = box_reached_completion_target(bi, boxes[bi].pos);
+    }
+    if (reached_target || pc.direct_res.new_box_pos == get_target_pos_by_map_idx(pc.map_idx)) {
+        deactivate_box_by_map_idx(pc.map_idx);
+        capture_replay_frame();
+        print_grid();
+        return true;
+    }
+    set_box_pos_by_map_idx(pc.map_idx, pc.direct_res.new_box_pos);
+    player = pc.direct_res.new_player_pos;
+    capture_replay_frame();
+    return true;  // 推动了 (虽然没到 target) 也算行进, 主循环会重新评估
+}
+
+bool SemanticSolver::execute_pair_via_bomb(const PairCandidate& pc) {
+    if (!pc.bomb_plan.exists) return false;
+    // Step E2.1: 把 bomb 推到 wall + 引爆 (沿用 execute_bomb_task)
+    if (!execute_bomb_task(pc.bomb_plan.wall)) {
+        solver_log("Pair-bomb: execute_bomb_task FAILED at (%d,%d): %s",
+                   pc.bomb_plan.wall.x + 1, pc.bomb_plan.wall.y + 1, last_action_status);
+        return false;
+    }
+    capture_replay_frame();
+    // Step E2.2: 重新规划 box → target (局面已变, 不能用预先 cache 的 path)
+    int bi = pc.box_idx;
+    if (bi < 0 || bi >= box_count) return false;
+    SubtaskResult res = solve_subtask(boxes[bi].id, pc.map_idx);
+    if (!res.success) {
+        solver_log("Pair-bomb: post-blast solve_subtask FAILED for box %c", boxes[bi].id);
+        return false;
+    }
+    if (!execute_plan_step_by_step(res.path)) {
+        solver_log("Pair-bomb: post-blast push aborted: %s", last_action_status);
+        return false;
+    }
+    bool reached_target = false;
+    if (!boxes[bi].active) {
+        reached_target = true;
+    } else if (boxes[bi].active) {
+        reached_target = box_reached_completion_target(bi, boxes[bi].pos);
+    }
+    if (reached_target || res.new_box_pos == get_target_pos_by_map_idx(pc.map_idx)) {
+        deactivate_box_by_map_idx(pc.map_idx);
+        capture_replay_frame();
+        print_grid();
+        return true;
+    }
+    set_box_pos_by_map_idx(pc.map_idx, res.new_box_pos);
+    player = res.new_player_pos;
+    capture_replay_frame();
+    return true;
+}
+
+// ----- Step A: run_one_observation_round -----------------------------------
+
+bool SemanticSolver::run_one_observation_round(int* identified_inc) {
+    if (identified_inc) *identified_inc = 0;
+    if (!dry_run && !g_demo_enabled) {
+        SDBG_LOG("[SEM-PD] demo disabled, abort observation round\n");
+        return false;
+    }
+    ObservationPlan plan;
+    if (!plan_next_semantic_observation(&plan) || !plan.exists) {
+        return false;  // 全部已识别
+    }
+    // 复用 Phase 1 的"skip_inference / synth" 路径
+    if (plan.skip_inference) {
+        if (plan.synth_box && plan.box_index >= 0 && plan.box_index < box_count) {
+            mark_semantic_observation_success(true, plan.box_index, plan.synthetic_box_real_id);
+            if (identified_inc) ++(*identified_inc);
+        }
+        if (plan.synth_target && plan.target_index >= 0 && plan.target_index < target_count) {
+            mark_semantic_observation_success(false, plan.target_index, plan.synthetic_target_real_id);
+            if (identified_inc) ++(*identified_inc);
+        }
+        capture_replay_frame();
+        print_grid();
+        if (apply_semantic_closure_inference()) {
+            if (identified_inc) ++(*identified_inc);
+        }
+        return true;
+    }
+
+    bool is_box = (plan.type == ObservationTargetType::BOX);
+    int target_idx = plan.index;
+    point target_pos = plan.target_pos;
+    if (semantic_observation_retry_exhausted(is_box, target_idx)) {
+        rt_kprintf("[SEM-PD] retry exhausted for %s at (%d,%d)\n",
+                   is_box ? "box" : "target", target_pos.x + 1, target_pos.y + 1);
+        return false;
+    }
+    if (!plan.reachable) {
+        if (try_observation_bomb_unblock(plan)) {
+            return true;  // 下一轮 plan_next_semantic_observation 重试
+        }
+        rt_kprintf("[SEM-PD] no reachable observation path for %s at (%d,%d)\n",
+                   is_box ? "box" : "target", target_pos.x + 1, target_pos.y + 1);
+        return false;
+    }
+
+    if (!dry_run) {
+        observation_request_model_if_needed(is_box, target_pos, plan.observe_pos);
+    }
+
+    SimpleVector<Action> move_actions;
+    for (int k = 1; k < plan.path.size; ++k) {
+        Action act; act.type = ActionType::MOVE; act.pos = plan.path[k];
+        move_actions.push_back(act);
+    }
+    float final_offset_x = 0.0f, final_offset_y = 0.0f;
+    float safe_margin = 0.0f;
+    if (OBSERVE_COLLISION_MARGIN_GRID > 0.0f) {
+        float dir_row = (float)(plan.observe_pos.x - plan.target_pos.x);
+        float dir_col = (float)(plan.observe_pos.y - plan.target_pos.y);
+        safe_margin = clamp_observe_margin_for_obstacles(
+                          plan.observe_pos, plan.target_pos,
+                          OBSERVE_COLLISION_MARGIN_GRID);
+        final_offset_x = dir_col * safe_margin * GRID_X_UNIT;
+        final_offset_y = dir_row * safe_margin * GRID_Y_UNIT;
+    }
+    if (!execute_plan_step_by_step(move_actions, final_offset_x, final_offset_y)) {
+        solver_log("SEM-PD obs aborted: %s", last_action_status);
+        return false;
+    }
+#if OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED
+    if (!is_box) {
+        execute_observe_back_up(plan.observe_pos, plan.target_pos, safe_margin);
+    }
+#endif
+    if (!execute_observation_turn(target_pos, "SEM-PD turn done")) {
+        return false;
+    }
+
+    bool timeout = false;
+    bool switch_timeout = false;
+    if (dry_run) {
+        incoming_id = get_dry_run_observed_id(plan);
+    } else {
+        if (!observation_wait_model_ready(is_box, 3000u)) {
+            switch_timeout = true;
+        }
+        if (!switch_timeout) {
+            waiting_for_id = true;
+            incoming_id = 0;
+            if (is_box) { openmv_request_object_identification(); } else { openmv_request_digit_identification(); }
+            uint32_t req_start = rt_tick_get();
+            while (waiting_for_id) {
+                rt_thread_mdelay(100);
+                if (!g_demo_enabled) {
+                    if (is_box) { openmv_cancel_object_identification_request(); } else { openmv_cancel_digit_identification_request(); }
+                    return false;
+                }
+                if (rt_tick_get() - req_start > 10000) {
+                    timeout = true;
+                    if (is_box) { openmv_cancel_object_identification_request(); } else { openmv_cancel_digit_identification_request(); }
+                    break;
+                }
+            }
+        }
+#if ENABLE_TURN_DRIFT_CORRECTION
+        solver_apply_turn_drift_correction("sem-pd-recog-done");
+#endif
+    }
+
+    if (switch_timeout || timeout) {
+        mark_semantic_observation_failure(is_box, target_idx);
+    } else if ((is_box && !(incoming_id >= 'A' && incoming_id <= 'J')) ||
+               (!is_box && !(incoming_id >= '0' && incoming_id <= '9'))) {
+        mark_semantic_observation_failure(is_box, target_idx);
+    } else {
+        mark_semantic_observation_success(is_box, target_idx, incoming_id);
+        if (identified_inc) ++(*identified_inc);
+        if (apply_semantic_closure_inference()) {
+            if (identified_inc) ++(*identified_inc);
+        }
+    }
+    capture_replay_frame();
+    print_grid();
+    return true;
+}
+
+// ----- 新主循环入口 --------------------------------------------------------
+
+bool SemanticSolver::incremental_pairdriven_main() {
+    SDBG_LOG("[SEM-PD] enter incremental pair-driven main loop\n");
+    PRINT_MSG("Phase 1+2 (Pair-Driven): start\n");
+
+    // Pair-Driven 自己维护 mapping[] (跟旧 8137~8185 等价的"按 box_idx 遍历, 找
+    // 已 verified 的 target real_id 一一配对, 1:1 mapping").
+    auto rebuild_mapping = [&]() -> int {
+        mapping_count = 0;
+        bool target_used[MAX_TARGETS] = {0};
+        for (int b = 0; b < box_count; ++b) {
+            if (!boxes[b].active) continue;
+            if (!boxes[b].verified || boxes[b].real_id == 0) continue;
+            char target_real_id = boxes[b].real_id - 'A' + '0';
+            for (int t = 0; t < target_count; ++t) {
+                if (target_used[t]) continue;
+                if (!targets[t].verified) continue;
+                if (targets[t].real_id != target_real_id) continue;
+                mapping[mapping_count].box = boxes[b].id;
+                mapping[mapping_count].target = targets[t].id;
+                ++mapping_count;
+                target_used[t] = true;
+                break;
+            }
+        }
+        return mapping_count;
+    };
+
+    SimpleVector<int> done_set;  // 已成功完成的 map_idx (重建后会变, 故同步用 box_idx 标记)
+    SimpleVector<int> done_box_idx;  // 通过 box_idx 标记 "已完成", 跨 mapping 重建仍稳定
+
+    int safety_iter = 0;
+    const int MAX_ITER = MAX_BOXES * 4 + 8;
+
+    while (++safety_iter <= MAX_ITER) {
+        if (!dry_run && !g_demo_enabled) {
+            SDBG_LOG("[SEM-PD] demo disabled, abort\n");
+            return false;
+        }
+
+        // Step A: 跑一轮观察 (若仍有未识别)
+        int inc = 0;
+        bool ran_obs = run_one_observation_round(&inc);
+        // ran_obs == false 表示"没有可观察对象 (全部已识别)"或观察失败; 都进入 Step B.
+
+        // Step B: 重建 mapping, 找 newly_paired
+        rebuild_mapping();
+
+        // 算 active 且未完成的 box 总数 (超时退出条件)
+        int active_pending = 0;
+        SimpleVector<int> newly_paired;
+        for (int m = 0; m < mapping_count; ++m) {
+            int bi = get_box_index_by_map_idx(m);
+            if (bi < 0 || bi >= box_count) continue;
+            if (!boxes[bi].active) continue;
+            // 已完成的 box_idx 跳过
+            bool done = false;
+            for (int k = 0; k < done_box_idx.size; ++k) {
+                if (done_box_idx[k] == bi) { done = true; break; }
+            }
+            if (done) continue;
+            ++active_pending;
+            newly_paired.push_back(m);
+        }
+        SDBG_LOG("[SEM-PD] iter=%d ran_obs=%d inc=%d mapping=%d pending=%d\n",
+                 safety_iter, ran_obs ? 1 : 0, inc, mapping_count, active_pending);
+
+        if (active_pending == 0) {
+            // 全部 active box 都已完成 (或没有 active box)
+            if (!ran_obs) {
+                // 全部已识别 + 全部已完成 → 主循环出口
+                PRINT_MSG("Pair-Driven: all pairs done.\n");
+                return true;
+            }
+            // 还有未识别, 但所有 pending 都完成了 — 继续观察 (识别完 phase3 才回发车)
+            continue;
+        }
+
+        // Step C: 评估 newly_paired
+        SimpleVector<PairCandidate> cands;
+        evaluate_pair_candidates(newly_paired, &cands);
+
+        // Step D: 多对竞争
+        PairCandidate best;
+        bool via_bomb = false;
+        bool has_best = select_best_pair(cands, &best, &via_bomb);
+
+        // Step E
+        if (has_best) {
+            bool ok = via_bomb ? execute_pair_via_bomb(best)
+                                : execute_pair_direct(best);
+            if (ok) {
+                // 标记 box_idx 已完成 (即使没到 target 也算这一轮 "推动了局面")
+                if (!boxes[best.box_idx].active ||
+                    box_reached_completion_target(best.box_idx, boxes[best.box_idx].pos)) {
+                    bool dup = false;
+                    for (int k = 0; k < done_box_idx.size; ++k) {
+                        if (done_box_idx[k] == best.box_idx) { dup = true; break; }
+                    }
+                    if (!dup) done_box_idx.push_back(best.box_idx);
+                }
+                continue;
+            }
+            // 执行失败 → 落到 fallback
+            if (strncmp(last_action_status, "Pose desync", 11) == 0 ||
+                strncmp(last_action_status, "Move failed", 11) == 0) {
+                SDBG_LOG("[SEM-PD] pair execution aborted: %s\n", last_action_status);
+                return false;
+            }
+        }
+
+        // Step F: fallback 链 (跟旧 8353~8462 等价: find_buffer_move ▸
+        //         classic_try_buffer_unblock ▸ STUCK)
+        bool action_taken = false;
+        BufferResult buf_res = find_buffer_move();
+        if (buf_res.success) {
+            if (!execute_plan_step_by_step(buf_res.path)) {
+                SDBG_LOG("[SEM-PD] buffer aborted: %s\n", last_action_status);
+                return false;
+            }
+            set_box_pos_by_map_idx(buf_res.map_idx, buf_res.target_pos);
+            player = buf_res.new_player_pos;
+            int buf_bi = get_box_index_by_map_idx(buf_res.map_idx);
+            if (buf_bi >= 0 && buf_bi < box_count &&
+                box_reached_completion_target(buf_bi, buf_res.target_pos)) {
+                deactivate_box_by_map_idx(buf_res.map_idx);
+                bool dup = false;
+                for (int k = 0; k < done_box_idx.size; ++k) {
+                    if (done_box_idx[k] == buf_bi) { dup = true; break; }
+                }
+                if (!dup) done_box_idx.push_back(buf_bi);
+            }
+            capture_replay_frame();
+            action_taken = true;
+        } else {
+            // classic_try_buffer_unblock (跨模式)
+            int box_indices_buf[MAX_BOXES];
+            int nb_buf = 0;
+            for (int m = 0; m < mapping_count; ++m) {
+                int bi = get_box_index_by_map_idx(m);
+                if (bi >= 0 && bi < box_count && boxes[bi].active) {
+                    bool dup = false;
+                    for (int k = 0; k < nb_buf; ++k) {
+                        if (box_indices_buf[k] == bi) { dup = true; break; }
+                    }
+                    if (!dup) box_indices_buf[nb_buf++] = bi;
+                }
+            }
+            int tgt_indices_buf[MAX_TARGETS];
+            int nt_buf = 0;
+            for (int ti = 0; ti < target_count; ++ti) {
+                tgt_indices_buf[nt_buf++] = ti;
+            }
+            if (nb_buf > 0 && nt_buf > 0 &&
+                classic_try_buffer_unblock(box_indices_buf, nb_buf,
+                                           tgt_indices_buf, nt_buf)) {
+                SDBG_LOG("[SEM-PD] classic_try_buffer_unblock rescued the chain\n");
+                action_taken = true;
+            }
+        }
+
+        // 主动 chain bomb 扫描 (跟旧 8324~8351 等价)
+        if (!action_taken && bomb_count > 0) {
+            for (int m = 0; m < mapping_count; ++m) {
+                int bi = get_box_index_by_map_idx(m);
+                if (bi < 0 || bi >= box_count) continue;
+                if (!boxes[bi].active) continue;
+                bool done = false;
+                for (int k = 0; k < done_box_idx.size; ++k) {
+                    if (done_box_idx[k] == bi) { done = true; break; }
+                }
+                if (done) continue;
+                SubtaskResult st0 = solve_subtask(boxes[bi].id, m);
+                if (st0.success) continue;
+                if (try_chain_bomb_unlock(bi, "sem-pd-proactive-chain")) {
+                    capture_replay_frame();
+                    action_taken = true;
+                    break;
+                }
+            }
+        }
+
+        if (!action_taken) {
+            SDBG_LOG("[SEM-PD] STUCK iter=%d pending=%d\n", safety_iter, active_pending);
+            solver_log("Pair-Driven stuck: %d pending", active_pending);
+            rt_snprintf(last_action_status, sizeof(last_action_status),
+                        "SEM-PD stuck: %d pending", active_pending);
+            PRINT_MSG("Stuck (Pair-Driven)! Check obstacles.\n");
+            if (!dry_run) {
+                wifi_spi_send_string("#STUCK#Pair-Driven blocked");
+                wifi_spi_udp_send_now();
+                buzzer_try_send(3);
+            }
+            return false;
+        }
+    }
+
+    SDBG_LOG("[SEM-PD] safety_iter exceeded MAX_ITER=%d\n", MAX_ITER);
+    return false;
+}
+
+#endif  // SEM_INCREMENTAL_PAIRDRIVEN
+
