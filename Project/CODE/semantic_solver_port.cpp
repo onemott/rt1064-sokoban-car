@@ -2188,93 +2188,10 @@ void SemanticSolver::draw_grid_lcd() const {
 }
 
 void SemanticSolver::print_grid() const {
-    // [DIAG-MUTE] 临时屏蔽网格字符输出，避免大量终端内容干扰 DIAG 诊断日志。
-    // 恢复方法：删除下方 return; 并取消 #if 0 / #endif 包裹。
+    // [DIAG-MUTE] 网格字符输出永久屏蔽：原 LCD 子线程刷屏与 main 线程 ipsPhone_show
+    // 并发访问同一 SPI 总线，无互斥保护会触发 HardFault。屏幕显示由 main 线程
+    // ipsPhone_show 统一承担，本函数保留为空 stub 以维持调用点接口稳定。
     return;
-#if 0
-    if (debug_stats) rt_kprintf("[SOLVER] print_grid enter\n");
-    // 刷新 LCD
-    // [DISABLED] draw_grid_lcd() 已停用，原因：
-    // 在子线程中调用 draw_grid_lcd() 会与 main 线程的 ipsPhone_show 并发操作
-    // 同一 SPI 总线 / LCD 控制器，无互斥保护时并发触发 HardFault 死机（已通过诊断日志确认）。
-    // main 线程的 ipsPhone_show 系列调用已承担所有屏幕显示职责。
-    // [恢复条件] 若未来需恢复，必须引入全局 LCD 互斥锁或改用主线程代理刷屏方案。
-    // draw_grid_lcd() 已通过 #if 0 禁用（见下）
-
-    if (!grid) return;
-
-    clear_screen(); // 回到主屏
-    
-    // --- 优化后的终端输出 ---
-    // 状态栏（ANSI 清行 \033[K）
-    rt_kprintf("Solver Status: Running | Pos: (%d,%d) | %s\033[K\n", 
-               player.x + 1, player.y + 1, last_action_status);
-    rt_kprintf("-----------------------+----------------------------------\033[K\n");
-    
-    int max_r = (rows > LOG_HISTORY) ? rows : LOG_HISTORY;
-    static char line_buf[256];
-    
-    for (int r = 0; r < max_r; ++r) {
-        int len = 0;
-        
-        // 1. 打印地图部分
-        if (r < rows) {
-            for(int c = 0; c < cols; ++c) {
-                point p(r, c);
-                char ch = '-';
-                
-                if (grid[r][c] == '#') {
-                    ch = '#';
-                } else if (player == p) {
-                    ch = '@';
-                } else {
-                    bool drawn = false;
-                    for(int i=0; i<box_count; ++i) {
-                        if (boxes[i].active && boxes[i].pos == p) {
-                            ch = boxes[i].verified ? boxes[i].real_id : boxes[i].id;
-                            drawn = true; break;
-                        }
-                    }
-                    if (!drawn) {
-                         for(int i=0; i<bomb_count; ++i) {
-                            if (bombs[i] == p) { ch = '*'; drawn = true; break; }
-                        }
-                    }
-                    if (!drawn) {
-                        for(int i=0; i<target_count; ++i) {
-                            if (targets[i].pos == p) {
-                                ch = targets[i].verified ? targets[i].real_id : targets[i].id;
-                                drawn = true; break;
-                            }
-                        }
-                    }
-                }
-                line_buf[len++] = ch;
-            }
-        }
-        // 右侧日志列对齐到 30 列
-        while (len < 30) line_buf[len++] = ' ';
-        line_buf[len++] = '|';
-        line_buf[len++] = ' ';
-        
-        // 2. 打印日志部分
-        // 使用环形缓冲区，从 log_head 向前回溯
-        // 最新日志放在最上方（r=0），配合滚动日志
-        int log_idx = (log_head - r + LOG_HISTORY) % LOG_HISTORY;
-        
-        const char* msg = log_buffer[log_idx];
-        int msg_len = strlen(msg);
-        for(int k=0; k<msg_len && len < 250; ++k) {
-            line_buf[len++] = msg[k];
-        }
-        
-        line_buf[len] = '\0';
-        // 追加 ANSI 清行符
-        rt_kprintf("%s\033[K\n", line_buf);
-    }
-    // 清掉下方可能残留的行（可选）
-    rt_kprintf("\033[J"); 
-#endif
 }
 
 SimpleVector<point> SemanticSolver::bfs_path_ignore_boxes(point start, point end) {
@@ -8731,33 +8648,12 @@ void SemanticSolver::solve() {
     imu_heading_default_set_deg(current_angle);
     SDBG_LOG("[P3-DIAG-08] head aligned\n");
     
-//    // 通过串口模块的显示 handoff 接口重新让下一轮发车,
-//    // 閬垮厤姹傝В鍣ㄧ洿鎺ユ搷浣滀覆鍙ｅ唴閮ㄦ爣蹇椾綅锛岄€犳垚鐘舵€佽亴璐ｆ贩鍙犮€?
-//    start_zone_handoff_prepare_for_restart();
-//    SDBG_LOG("[P3-DIAG-09] handoff 重新就绪\n");
-//    
-//    // 銆愪慨澶嶃€戯細蹇呴』鍚屾椂娓呯┖涓插彛鐨?last_map 缂撳瓨銆?
-//    // 否则第三轮发车时,若标志位发来的 NOMAP 和第二轮发车前的 NOMAP 一模一样,
-//    // 防呆逻辑 (strcmp(local_buf, openmv_last_map) == 0) 会一直成立,或者一直不成立,均无法触发
+
     extern char openmv_last_map[256];
     extern volatile bool openmv_last_valid;
     openmv_last_map[0] = '\0';
     openmv_last_valid = false;
-//    
-//    // 发送重定位,这会导致视觉端进入无主面板状态并大概率发 NOMAP
-//    openmv_send_remap();
-////    SDBG_LOG("[P3-DIAG-10] REMAP 已发送\n");
-////    rt_thread_mdelay(200); // 等待视觉端处理重定位
-//    rt_thread_mdelay(20);
-//    // 【关键修复】:开启重新换地图标记位。
-//    // 如果不调用此函数,小车不会发送 REQ:MAP,OpenART 端也不会返 NOMAP
-//    openmv_request_map();
-//    
-//    // 褰撳墠姹傝В鍣ㄧ嚎绋嬪厜鑽ｉ€€浼戯紝璁╁嚭 CPU 缁?serial_uart.c 鐨勪覆鍙ｆ帴鏀剁嚎绋嬨€?
-//    // 褰撲覆鍙ｇ嚎绋嬫敹鍒扮ǔ瀹氱殑 NOMAP 鏃讹紝瀹冧細璐熻矗鎷夎捣 trigger_leave_start_zone()銆?
-//    SDBG_LOG("[P3-DIAG-11] Phase3 完成\n");
 
-//-------------------
    // 【2026-06-05 省赛省时】返航到达 dock 后不再切到 ARMED_WAIT_NOMAP 等视觉端 NOMAP,
    // 而是直接本地拉起 trigger_leave_start_zone(),leave_start_zone 线程会自己:
    //   (1) 起步 delay(已砍到 200ms,见 serial_uart.c:2282)
@@ -8767,10 +8663,7 @@ void SemanticSolver::solve() {
    // 这样省掉了视觉端 2 次稳定 NOMAP 的 ~430ms 防抖 + 1s 起步 delay = ~1.4s。
    extern void trigger_leave_start_zone(void);
    trigger_leave_start_zone();
-//   SDBG_LOG("[P3-DIAG-09/10/11] 一次性:绕过 NOMAP 等待,直接触发 leave_start\n");
 
-
-//-----------
 }
 
 // 定义默认地图(硬编码),存放在 SDRAM
@@ -8778,7 +8671,7 @@ void SemanticSolver::solve() {
 static const char* default_map_str = map_4;
 
 static void semantic_solve_entry(void* parameter) {
-    // 澶嶅埗鍒?SDRAM buffer 涓?
+    
     if (map_buffer == NULL) {
         map_buffer = (char*)rt_memheap_alloc(&sdram_heap, 4096);
         if (map_buffer == NULL) {
@@ -8948,23 +8841,8 @@ static void openmv_path_thread_entry(void* parameter) {
         fault_monitor_mark(FAULT_BC_OMVPATH_SOLVE_BEGIN, "omvpath_solve_begin");
         solver->solve();
         fault_monitor_mark(FAULT_BC_OMVPATH_SOLVE_RETURN, "omvpath_solve_return");
-#if 0
-        // [已禁用] openmv_show_path_on_lcd() 在 OpenMV 地图求解路径(omvpath)执行上下文里
-        // 鐩存帴璋冪敤 ips200_fill_rect / ips200_show_string 绛夊簳灞?SPI LCD 鎿嶄綔锛?
-        // 与 main 线程持续的 ipsPhone_show 系列调用并发访问同一 SPI 总线。
-        // 由于两侧均无互斥保护,SPI 时序被打断,触发 HardFault 导致系统死机。
-        // 这与之前 draw_grid_lcd() 被强制停用的原因完全一致(SPI 总线冲突)。
-        //
-        // [诊断定位] 通过 DIAG 诊断日志确认:卡死必定发生在
-        //   [MOVE EXEC] result=REACHED 涔嬪悗銆佹湰鍑芥暟璋冪敤澶勶紙FAULT_BC_OMVPATH_SEND_PATH
-        //   标志位之前),与 draw_grid_lcd 死机现场吻合,根因判断一致。
-        //
-        // [关闭条件] 若后续需在求解路径上显示路径,必须满足以下两条:
-        //   1. 寮曞叆鍏ㄥ眬 LCD 浜掓枼閿侊紝姹傝В绾跨▼涓?main 绾跨▼鍧囨寔閿佸悗鍐嶆搷浣?SPI锛?
-        //   2. 改用主线程代理刷新方案:主线程仅写标记位/缓冲,
-        //      main 主循环每帧统一调用 LCD 刷新,彻底避免跨线程 SPI 并发。
-        openmv_show_path_on_lcd(path);
-#endif
+        // 注：原此处调用 openmv_show_path_on_lcd(path) 与 main 线程 ipsPhone_show
+        // 共享 SPI 总线产生并发，触发 HardFault；已永久移除，由主线程统一刷屏。
         fault_monitor_mark(FAULT_BC_OMVPATH_SEND_PATH, "omvpath_send_path");
         openmv_send_path(path, solver->rows);
         solver->~SemanticSolver();
@@ -9111,8 +8989,7 @@ extern "C" void semantic_init_pos_from_map(const char* map_data) {
         } else {
             if (*p == '@') {
                 set_current_position_from_grid(r, c);
-                // rt_kprintf("Found player at (%d, %d)\n", r, c);
-                
+
                 // 初始化 solver 当前位置全局变量(1-based)
                 solver_current_row = r + 1;
                 solver_current_col = c + 1;
