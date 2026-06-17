@@ -10761,7 +10761,7 @@ void SemanticSolver::classic_solve_phase2() {
 }
 
 // ============================================================================
-// Semantic Pair-Driven 主循环 — 实现 (2026-06-17)
+// Semantic Pair-Driven 主循环 — 实现 (2026-06-17) [已废弃 2026-06-17]
 // ============================================================================
 // 设计要点 (跟 semantic_solver_port.h 顶部 SEM_* 开关注释呼应):
 //   把"Phase 1 全量识别 → Phase 2 全量推"两段式改成"识别一对推一对"的增量
@@ -10769,11 +10769,15 @@ void SemanticSolver::classic_solve_phase2() {
 //   选最优炸点 (4 路候选 + 6 项硬约束), 再不行落到原 fallback 链 (find_buffer
 //   _move ▸ classic_try_buffer_unblock ▸ STUCK).
 //
-// 整段用 #if SEM_INCREMENTAL_PAIRDRIVEN 包: 默认 0 → 不编译, 行为零变化;
-// 用户在 .h 翻 1 后才参与编译, 由 solve() 中 #if 切换替代旧 7892~8474 段.
+// 2026-06-17 [pairdriven-deprecation] 本块强制 #if 0 化, 不参与编译.
+//   原因: PD "边推边算" (无真并行, 16x16 减 1 box 仅 -0.4% 计算量) + "边推边
+//   观察" (实际 wall clock 多 30s/关) 都未达到设计预期, 旧路径 wall clock 更短.
+//   复活 PD: 改本块 #if 0 为 #if SEM_INCREMENTAL_PAIRDRIVEN + 改 .h L173 宏为 1
+//   + 撤销 .h PD 声明区 (L743-L821) #if SEM_INCREMENTAL_PAIRDRIVEN 包.
+//   详见 CHANGELOG "pair-driven-deprecation" 里程碑.
 // ============================================================================
 
-#if SEM_INCREMENTAL_PAIRDRIVEN
+#if 0  // SEM_INCREMENTAL_PAIRDRIVEN — PD 链路废弃, 强制不编译
 
 // ----- 几何 helpers --------------------------------------------------------
 
@@ -11585,5 +11589,5 @@ bool SemanticSolver::incremental_pairdriven_main() {
     return false;
 }
 
-#endif  // SEM_INCREMENTAL_PAIRDRIVEN
+#endif  // 0  // SEM_INCREMENTAL_PAIRDRIVEN — PD 链路废弃, 强制不编译
 

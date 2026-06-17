@@ -168,9 +168,20 @@
 //   行为 == 旧 Phase1+Phase2 序列。用户开 1 后逐 commit 调试。
 // ============================================================================
 
-// 0 = 旧路径 (原 Phase1 → Phase2 两段式)
-// 1 = 新路径 (识别一对评估一对推一对)，仅 game_mode==1 (Semantic) 生效
-#define SEM_INCREMENTAL_PAIRDRIVEN 1
+// 0 = 路径0 (原 Phase1 → Phase2 两段式) — 当前默认
+// 1 = 路径1 (识别一对评估一对推一对)，仅 game_mode==1 (Semantic) 生效
+// 2026-06-17 [pairdriven-deprecation] 默认改 0, PD 链路废弃.
+//   原因: PD 边推边算 (无真并行, 16x16 减 1 box 仅 -0.4% 计算量) + 边推边观察
+//   (实际 wall clock 多 30s/关) 都未达到设计预期, 旧路径集中观察 + 集中推算
+//   wall clock 更短. 3 个优化 (1v1 closure / baseline / chain 主动) 状态:
+//     - 1v1 closure skip: 保留 (在 plan_next_semantic_observation 共享函数,
+//       旧路径自动受益)
+//     - baseline 对比 + chain 主动: 失效 (随 PD 链路废弃, 但旧路径 evaluate_tasks
+//       没这 2 个 bug, 移植无意义)
+//   复活方法: 改本宏为 1 + 头文件 L732-L805 PD 声明区 #if 包自然包含 +
+//   .cpp L10776 块 2 #if 0 改回 #if SEM_INCREMENTAL_PAIRDRIVEN. 详见
+//   CHANGELOG "pair-driven-deprecation" 里程碑.
+#define SEM_INCREMENTAL_PAIRDRIVEN 0
 
 // 0 = plan_bomb_for_pair 候选墙仅来自 path-A* + bomb 邻 (沿用 evaluate_tasks)
 // 1 = 额外加 L 形最短路 (先横后纵 / 先纵后横) 上的墙作为候选
@@ -731,9 +742,12 @@ private:
 
     // ===== Semantic Pair-Driven 新主循环 (2026-06-17 设计) ======================
     //   声明区: 实现见 semantic_solver_port.cpp 末尾 (#if SEM_INCREMENTAL_PAIRDRIVEN)
-    //   公共条件编译: 即便开关 = 0 也会编译 (默认 cpp 用 #if 包) — 让头文件本身
-    //   始终能 parse, 切到 1 时无需重构头。
+    //   2026-06-17 [pairdriven-deprecation] 默认 0 → 本块不参与编译.
+    //   旧注释"公共条件编译: 即便开关 = 0 也会编译"已失效, 因为 .cpp 块 2
+    //   (#if SEM_INCREMENTAL_PAIRDRIVEN) 跟本块同步, 默认 0 时声明 + 实现都不编译.
+    //   复活 PD: 改 .h L173 宏为 1 + 撤销 .cpp L10776 块 2 的 #if 0 标记.
     // ==========================================================================
+#if SEM_INCREMENTAL_PAIRDRIVEN
 
     // 单对 (box, target) 的炸弹方案
     struct BombPlan {
@@ -803,6 +817,7 @@ private:
     //   返回 true = 全部 pending 完成; false = STUCK (Phase 3 仍会跑)
     bool incremental_pairdriven_main();
     // ===== 以上为 Pair-Driven 新主循环 =========================================
+#endif  // SEM_INCREMENTAL_PAIRDRIVEN
 
     enum class ObservationTargetType {
         BOX = 0,
