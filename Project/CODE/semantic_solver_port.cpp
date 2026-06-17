@@ -11040,6 +11040,30 @@ SemanticSolver::BombPlan SemanticSolver::plan_bomb_for_pair(int box_idx, int map
             continue;
         }
 
+#if SEM_PAIR_BOMB_HARD_CHECKS
+        // 2026-06-17 [pair-bomb-baseline-fix] 硬约束 5 改 baseline 对比:
+        //   仅在"原本 (未炸, bomb 未消耗) 能推到" 且 "炸完后不能推到" 时 break.
+        //   旧实现没 baseline, 会把"原本就需要 bomb 才能解的 chain pair" 误判
+        //   为"被破坏", 导致 pair-driven 链式炸弹场景 plan_bomb_for_pair 全部 reject
+        //   → 走 fallback try_chain_bomb_unlock 兜底, 表现不如 SEM_INCREMENTAL_PAIRDRIVEN=0
+        //   旧路径. 修后 plan 接受 chain-兼容候选, 跟旧路径对齐.
+        //   baseline 在 blast + bomb 消耗**之前**算 (grid 未改, bomb 未消耗) —
+        //   测 obi 在 "pair_bomb_for_pair 入口" 时能否推到. 即 "原本状态".
+        //   复杂度: wall_cands ≤ 8 × box_count ≤ 10 × 1 solve_subtask ≈ 80 次 A*.
+        //   跟现状 80 次 A* 同量级, 零回归.
+        bool baseline_can_push[MAX_TARGETS] = {false};
+        for (int mi = 0; mi < mapping_count; ++mi) {
+            if (mi == map_idx) continue;
+            int obi = get_box_index_by_map_idx(mi);
+            if (obi < 0 || obi >= box_count) continue;
+            if (!boxes[obi].active) continue;
+            point otgt = get_target_pos_by_map_idx(mi);
+            if (otgt.x < 0) continue;
+            SubtaskResult ores = solve_subtask(boxes[obi].id, mi);
+            baseline_can_push[mi] = ores.success;
+        }
+#endif
+
         // 模拟 bomb 已被消耗 (临时把该 bomb 移到 (-1, -1) 避免后续 A*
         // 仍把它当作障碍). 评估完后还原.
         point bomb_save = bombs[chosen_bomb];
@@ -11049,21 +11073,17 @@ SemanticSolver::BombPlan SemanticSolver::plan_bomb_for_pair(int box_idx, int map
         bool box_ok = after.success;
 
 #if SEM_PAIR_BOMB_HARD_CHECKS
-        // 硬约束 5: 炸完 + 消耗 bomb 后, 其他 pending pair 是否仍可解
-        //   (实现未做 baseline 对比 — 不区分原本能否推到, 只看炸完是否仍 success)
         bool breaks_other = false;
         if (box_ok) {
+            // after (grid 已被 blast 改, bomb 已被临时消耗)
             for (int mi = 0; mi < mapping_count; ++mi) {
                 if (mi == map_idx) continue;
                 int obi = get_box_index_by_map_idx(mi);
                 if (obi < 0 || obi >= box_count) continue;
                 if (!boxes[obi].active) continue;
-                point obox = boxes[obi].pos;
                 point otgt = get_target_pos_by_map_idx(mi);
                 if (otgt.x < 0) continue;
-                // 仅对"原本能推到的"做反向检查 (原本就不能推的不算被破坏)
-                // 这里假设当前局面下 obi 应该能推 — 如不能, 跳过.
-                // 性能权衡: 不再做 baseline 对比, 只看 after 是否仍 success.
+                if (!baseline_can_push[mi]) continue;  // 原本就推不到, 不算被破坏
                 SubtaskResult ores = solve_subtask(boxes[obi].id, mi);
                 if (!ores.success) { breaks_other = true; break; }
             }
