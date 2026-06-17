@@ -1,5 +1,24 @@
 # Changelog
 
+## docs-gbk-comment-cleanup — 2026-06-17 12:13
+
+### Changed
+- **semantic_solver_port.cpp** L3000-L10856 (7857 行,占文件 ~73%):
+  - 125 处 GBK 乱码 `//` 单行注释 → 根据代码上下文重写为恰当中文
+  - 9 块 (22 行) GBK 乱码 `/* */` 块注释 → 同上
+  - 299 处英文 `//` 注释 → UTF-8 中文
+  - 保留装饰 `// ---` `// ===` 和死代码 (按用户规则不修改)
+  - 918/918 1:1 替换,代码逻辑 0 改动,indent 全保持
+  - 7 轮分批完成 (按用户千行为一批)
+- **semantic_solver_port.h** (uncommitted 合并):
+  - 头部 GBK 乱码注释 → 中文 (旋转陀螺仪漂移补偿 / Phase 0 校准 / Phase 1 跳过观察 等说明块)
+  - 行尾 normalize 为 LF (与 .cpp 一致)
+
+### Not Changed (per user rule 禁止影响任何一行代码或已有功能)
+- 代码逻辑、函数签名、宏定义、include
+- 装饰性 `// ---` `// ===` 行
+- 注释掉的死代码 (含 `// rt_thread_mdelay(...)` 等)
+
 ## map_3-revise-planrank-boxfirst — 2026-06-16 22:10
 
 > **Phase 1 视觉观察撞 (1, 10) 物理不可达修复 — 改 plan_rank 加 box-first bias, 触发 closure inference 推断 target 2, 避免 (1, 12) 物理隔离撞墙死路. 物理证明 v3 留痕见 `docs/map_3_solution_proof_REVISE.md`.**

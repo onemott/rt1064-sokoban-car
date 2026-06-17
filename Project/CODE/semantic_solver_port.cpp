@@ -3199,7 +3199,7 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
         }
     }
     
-    // 1. 鐢熸垚鎵€鏈夌瀛愪换鍔?
+    // 1. 为每个 pending box 生成 TASK_BOX 任务
     for(int i=0; i<pending_tasks.size; ++i) {
         int m = pending_tasks[i];
         char id = mapping[m].box;
@@ -3218,7 +3218,7 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
                 }
             }
         } else {
-             // 濡傛灉瀹屽叏娌℃湁璺緞锛堣澧欓樆鎸★級锛岃涓洪珮闃绘尅
+             // 如果完全没有路径(被墙阻挡),阻塞值设为 999 (高墙阻)
              blocking_count = 999; 
         }
 
@@ -3226,9 +3226,9 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
         int prio = 10000 - (blocking_count * 1000) - dist;
         tasks.push_back({TaskType::TASK_BOX, id, m, target_pos, prio, 0, 0});
         
-        // 2. 濡傛灉鏈夌偢寮癸紝璇勪及鐐稿脊浠诲姟
+        // 2. 如果有 bomb,评估爆破任务
         if (bomb_count > 0) {
-            // A. Path-based Walls
+            // A. 基于路径的墙
             SimpleVector<point> path_with_walls = astar_path_through_walls(box_pos, target_pos);
             SimpleVector<point> walls_in_path = get_walls_in_path(path_with_walls);
             
@@ -3248,7 +3248,7 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
                 }
             }
             
-            // B. Mobility-based Candidate Walls (from 0215Project)
+            // B. 基于移动度的候选墙 (来自 0215Project)
             // 2026-06-14 [chain-bomb-unlock-v2.1] 用 solve_subtask 替代 count_pushable_moves:
             //   count_pushable 评估"1 步可推"不反映 A* 物理可达, 例: 推 1 步 OK 但
             //   player 走不到 push_from 物理阻 (e.g. (5,2) 炸后 A* 找得到路径但
@@ -3260,7 +3260,7 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
                 for(int w=0; w<candidate_walls.size; ++w) {
                     point wp = candidate_walls[w];
 
-                    // Skip if already added
+                    // 已添加则跳过
                     bool already_added = false;
                     for(int t=0; t<tasks.size; ++t) {
                          if (tasks[t].type == TaskType::TASK_BOMB && tasks[t].target == wp) {
@@ -3269,7 +3269,7 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
                     }
                     if (already_added) continue;
 
-                    // Sim Explosion (3x3)
+                    // 模拟爆破 (3x3)
                     // 2026-06-14 [bomb-radius] 走 collect_blast_tiles / apply_blast_to_grid
                     SimpleVector<point> removed;
                     collect_blast_tiles(wp, &removed, /*skip_player=*/true, /*skip_boxes=*/true);
@@ -3282,7 +3282,7 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
                         // gain: 0 (炸前死锁) -> 1 (炸后解)
                         int gain = (after_ok && !before_ok) ? 1 : 0;
                         
-                        // Benefit: Gain (deadlock 0->1) * 800 + Walls Removed * 50
+                        // 收益: 解锁增益(死锁 0→1) × 800 + 移除墙数 × 50
                         //   物理 A* 评估下, gain=1 表示"炸这个 wall 让 box 可解" (死锁 0->1)
                         int benefit = gain * 800 + removed.size * 50;
 
@@ -3300,7 +3300,7 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
                                        wp.x, wp.y, before_ok, after_ok, gain, benefit);
                         }
 
-                        // Restore
+                        // 恢复
                         for(int r=0; r<removed.size; ++r) {
                             grid[removed[r].x][removed[r].y] = '#';
                         }
@@ -3316,7 +3316,7 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
     //       priority 排序复杂 + is_chain_bomb (prio>=5500) 跳过 unlocks check 脆弱.
     //       抽到兜底处更清晰, 且与 classic 路径对称 (classic_try_chain_bomb_unblock).
 
-    // 鎺掑簭
+    // 按优先级降序排序
     for(int i=0; i<tasks.size-1; ++i) {
         for(int j=i+1; j<tasks.size; ++j) {
             if (tasks[j].priority > tasks[i].priority) {
@@ -3331,21 +3331,21 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
 }
 
 // -----------------------------------------------------------------------------
-// Subtask Solver (BFS/A*)
+// 子任务求解器 (BFS/A*)
 // -----------------------------------------------------------------------------
 
 struct StateNode {
     int f, g, h;
-    point b_pos; // Box Position
-    point p_pos; // Player Position
+    point b_pos; // 箱子位置
+    point p_pos; // 玩家位置
     SimpleVector<Action> path;
     int8_t last_push_dir;
     int16_t push_turns;
     
-    // Hash for set
-    // For small maps, we can encode state in int?
-    // 32x32 map -> 5 bits for x, 5 bits for y.
-    // Box (10 bits) + Player (10 bits) = 20 bits. Fits in int.
+    // 用于 set 的哈希值
+    // 小地图可把状态编码进 int?
+    // 32x32 地图 -> x 占 5 位, y 占 5 位。
+    // 箱子 (10 位) + 玩家 (10 位) = 20 位。int 可容纳。
     int hash() const {
         return (b_pos.x << 15) | (b_pos.y << 10) | (p_pos.x << 5) | p_pos.y;
     }
@@ -3387,16 +3387,16 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask(char box_id, int map
     res.map_idx = map_idx;
     return res;
 }
-// BFS 璺濈琛ㄧ紦瀛?鈥?鎸?target_pos 绱㈠紩锛岀函澧欙紙涓庣瀛愭棤鍏筹級锛?
-// classic_solve_greedy 鍦ㄦ瘡杞凯浠ｅ紑濮嬫椂澶辨晥涔嬨€?
+// BFS 距离表缓存 —— 按 target_pos 索引,纯墙(与 box 位置无关)
+// classic_solve_greedy 在每轮开始时使缓存失效
 static point   s_cached_goal_target = {-1, -1};
 static int16_t s_cached_goal_dist[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
 
 SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_pos, point target_pos) {
     point box_pos = start_pos;
-    char box_char = '?'; // Unknown or irrelevant
+    char box_char = '?'; // 未知或不相关
     
-    // Identify char for logging or bomb check
+    // 识别字符用于日志或 bomb 检查
     for(int i=0; i<box_count; ++i) {
         if (boxes[i].active && boxes[i].pos == start_pos) {
             box_char = boxes[i].id;
@@ -3412,7 +3412,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         }
     }
     
-    // Prepare obstacles
+    // 准备障碍物
     SimpleVector<point> other_boxes;
     for(int i=0; i<box_count; ++i) {
         if (boxes[i].active && boxes[i].pos != start_pos) other_boxes.push_back(boxes[i].pos);
@@ -3424,16 +3424,16 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     bool is_bomb_task = is_wall(target_pos.x, target_pos.y);
 
     /* ------------------------------------------------------------------
-     * C-2: 鍚彂鍑芥暟鍗囩骇鈥斺€攖arget 鍙嶅悜 BFS 閬垮閬?box 璺濈琛?
-     *   鍘熷疄鐜帮細heuristic() = Manhattan锛屽浜庢湁澧?鏈夐渷鐨勫湴鍥惧亸浣庯紝鎵╁紶閲忓ぇ
-     *   鏂板疄鐜帮細鍏ュ彛鍋?1 娆?BFS鈥斺€旇捣鐐?target_pos锛岄偦灞呴伩寮€ wall +
-     *         other_boxes锛坰ubtask 鍐呭叾浠栫涓嶅姩锛夛紝寰?dist 琛紱
-     *         姣忔鎵╁睍 O(1) 鏌ヨ〃锛屼粛 admissible锛堜笅鐣岋級
-     *   鐗规畩锛歜omb task 涓?target 鏈韩鏄?wall锛屼粩缁嗕互 target 涓?dist=0 璧风偣
-     *         鍗冲彲锛岄偦灞呮墿灞曟椂浠嶆鏌?is_wall锛屽彧鏈夎捣鐐?wall 涓嶆鏌?
-     *   涓嶅彲杈?fallback锛氳〃涓负 -1 鏃堕€€鍥?Manhattan锛堥伩鍏嶉敊璇棤绌峰ぇ锛?
-     *   浼樺寲锛氭寜 target_pos 缂撳瓨绾 BFS 琛紝Hungarian 闃舵鍚屼竴鐩爣琚噸澶?
-     *         BFS N 娆★紝缂撳瓨鍚庝粎棣栨 BFS锛屽悗缁?O(rows脳cols) 鎷疯礉銆?
+     * C-2: 启发函数升级 —— target 反向 BFS 距离表 (覆盖 box 距离表)
+     *   原实现: heuristic() = Manhattan,对有墙 + 有 box 的地图偏低,扩张量大
+     *   新实现: 入口做 1 次 BFS —— 起点 target_pos,邻避绕开 wall +
+     *         other_boxes (subtask 内其他 box 不动),填 dist 表;
+     *         每次扩展 O(1) 查表,仍 admissible(下界)
+     *   特殊: bomb task 中 target 本身是 wall,仔细以 target 为 dist=0 起点
+     *         即可,邻避扩展时仍检查 is_wall,只有起点 wall 不检查
+     *   不可达 fallback: 表中为 -1 时退回 Manhattan(避免错误无穷大)
+     *   优化: 按 target_pos 缓存裸 BFS 表,Hungarian 阶段同一目标标记重用;
+     *         BFS N 次,缓存后仅首次 BFS,后续 O(rows×cols) 拷贝。
      * ------------------------------------------------------------------ */
     static int16_t goal_dist_tbl[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
 
@@ -3467,7 +3467,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     if (np.x >= SOLVER_REPLAY_MAX_ROWS || np.y >= SOLVER_REPLAY_MAX_COLS) continue;
                     if (is_wall(np.x, np.y)) continue;
 #ifdef CLASSIC_BFS_CACHE
-                    // 绾 BFS锛氫笉鍥為伩绠卞瓙锛屼娇缂撳瓨涓庣浣嶇疆鏃犲叧
+                    // CLASSIC_BFS_CACHE 模式:裸 BFS,不绕避 box,使缓存与 box 位置无关
 #else
                     {
                         bool blocked = false;
@@ -3511,15 +3511,15 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     int max_open_size = open_list.size;
 
     /* ------------------------------------------------------------------
-     * A* 瀛愪换鍔?best-g 琛?鈥斺€?2026-05 浼樺寲锛圓-1 + A-2锛?
-     *   缁村害锛?2x16x12x16锛堜笌 SOLVER_REPLAY_MAX_ROWS/COLS 瀵归綈锛?
-     *   瀛樺偍锛欰T_OCRAM_SECTION 鏀惧湪 OCRAM锛?12KB 娈碉級锛屾棤闇€ SDRAM cache flush
-     *   娓呴浂锛歷ersion 鎴筹紙uint16_t锛夛紱姣忔 solve 浠?++ver锛岀増鏈洖缁曟椂鍐?memset
-     *   鍘熷疄鐜帮細32x32x32x32 bool 鏀?SDRAM锛屾瘡娆?memset 1MB + DCache flush锛屾瀬鎱?
-     *   鍗犵敤锛歴een + best_g 涓ゅ紶 uint16 琛紝
-     *         12*16*12*16*2*2 = 147,456 B 鈮?144 KB銆?
-     *   鍘?visited 鍦ㄩ娆″埌杈炬椂灏佹鐘舵€侊紝浼氶敊杩囧悓涓€ (box,player) 鐨?
-     *   鏇翠綆鍔ㄤ綔鎬讳唬浠疯矾寰勶紱best-g 涓?score_plan_actions 鐨勪唬浠疯涔変竴鑷淬€?
+     * A* 子任务 best-g 表 —— 2026-05 优化(A-1 + A-2)
+     *   维度: 12x16x12x16(与 SOLVER_REPLAY_MAX_ROWS/COLS 对齐)
+     *   存储: AT_OCRAM_SECTION 放在 OCRAM(12KB 段),无需 SDRAM cache flush
+     *   清空: version 戳(uint16_t);每次 solve 自增 ++ver,版本回滚时需 memset
+     *   原实现: 32x32x32x32 bool 放 SDRAM,每次 memset 1MB + DCache flush,极慢
+     *   占用: seen + best_g 两张 uint16 表,
+     *         12*16*12*16*2*2 = 147,456 B ≈ 144 KB
+     *   去 visited 在多到达时覆盖状态,会错过同一 (box,player) 的
+     *   更低动作代价回溯路径;best-g 与 score_plan_actions 的代价值不一致。
      * ------------------------------------------------------------------ */
     #define SUBTASK_VIS_R SOLVER_REPLAY_MAX_ROWS  /* 12 */
     #define SUBTASK_VIS_C SOLVER_REPLAY_MAX_COLS  /* 16 */
@@ -3531,7 +3531,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                         [SUBTASK_VIS_R][SUBTASK_VIS_C]);
     static uint16_t subtask_visited_version = 0;
 
-    /* 鎺ㄨ繘鐗堟湰鍙凤紱鑻ュ洖缁曞埌 0锛屽垯鍋氫竴娆℃€у叏閲忔竻闆讹紝閬垮厤鎶婂巻鍙?0 璇涓哄凡璁块棶 */
+    /* 推进版本号;若回滚到 0,则做一次全清空,避免把历史 0 误判为已访问 */
     ++subtask_visited_version;
     if (subtask_visited_version == 0) {
         memset(subtask_seen_table, 0, sizeof(subtask_seen_table));
@@ -3539,7 +3539,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     }
     const uint16_t cur_ver = subtask_visited_version;
 
-    /* best-g 琛細鍚屼竴 (box, player) 鐘舵€佸彧鍦ㄦ€讳唬浠锋洿浣庢椂閲嶆柊鍏ラ槦銆?*/
+    /* best-g 表:同一 (box, player) 状态只在总代价更低时重新入队 */
     #define VIS_IN_BOUND(bx, by, px, py) \
         ((bx) >= 0 && (bx) < SUBTASK_VIS_R && (by) >= 0 && (by) < SUBTASK_VIS_C && \
          (px) >= 0 && (px) < SUBTASK_VIS_R && (py) >= 0 && (py) < SUBTASK_VIS_C)
@@ -3560,12 +3560,12 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     
     while (!open_list.empty()) {
         iterations++;
-        if (iterations > 10000) { // Increased limit
+        if (iterations > 10000) { // 提高后的迭代上限
             PRINT_MSG("Subtask Timeout! Iterations > 10000\n");
              break;
         }
 
-        // Pop Min F (Linear Scan)
+        // 弹出最小 F 值 (线性扫描)
         int min_idx = 0;
         int min_f = open_list[0].f;
         for(int i=1; i<open_list.size; ++i) {
@@ -3587,37 +3587,37 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         }
         
         StateNode curr = open_list[min_idx];
-        // Remove
+        // 移除
         open_list[min_idx] = open_list[open_list.size - 1];
         open_list.size--;
         
-        // Check Goal
+        // 检查是否到达目标
         if (curr.b_pos == target_pos) {
-            // Found!
+            // 找到解!
             if (debug_stats) SDBG_LOG("[SDBG] Subtask OK: iters=%d, max_open=%d\n", iterations, max_open_size);
             return {true, box_char, -1, curr.b_pos, curr.path, curr.p_pos};
         }
 
         /* ------------------------------------------------------------------
-         * 棰勮绠楃帺瀹跺彲杈捐窛绂诲浘 (B-2 浼樺寲)
-         *   鍘熷疄鐜帮細4 涓帹鍔ㄦ柟鍚戞瘡涓兘璋?bfs_path(curr.p_pos, push_pos, obs)
-         *              鈫?鍚屼竴 curr 涓?4 娆＄嫭绔嬪叏鍥?BFS锛屽ぇ閲忛噸澶?
-         *   鏂板疄鐜帮細姣忎釜 curr pop 鍚庡仛涓€娆?multi-source寮?BFS锛屽～婊″叏鍥?
-         *              dist + parent 琛紱4 涓柟鍚戞 O(1) 鏌ヨ〃 + O(path) 閲嶅缓
-         *   鏁堟灉锛欱FS 璋冪敤鍑忓皯 3/4锛沺layer_obs 浠呮瀯閫犱竴娆?
-         *   瀛樺偍锛歴tatic 灞€閮ㄦ暟缁勶紝缁村害瀵归綈 SOLVER_REPLAY_MAX_*
+         * 预算玩家可达距离图 (B-2 优化)
+         *   原实现: 4 个推动方向每个都调 bfs_path(curr.p_pos, push_pos, obs)
+         *              → 同一 curr 中 4 次独立全图 BFS,大量重复
+         *   新实现: 每个 curr pop 后做一次 multi-source 开 BFS,填满全图
+         *              dist + parent 表;4 个方向 O(1) 查表 + O(path) 重建
+         *   效果: BFS 调用减少 3/4;player_obs 仅构建一次
+         *   存储: static 局部数组,维度对齐 SOLVER_REPLAY_MAX_*
          * ------------------------------------------------------------------ */
         static int16_t player_dist[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
         static point   player_parent[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
 
-        /* 閲嶇疆璺濈琛細-1 琛ㄧず涓嶅彲杈撅紙浠呴渶瀹為檯 rows脳cols 鑼冨洿锛?*/
+        /* 重置距离表:-1 表示不可达(仅需实际 rows脳cols 范围) */
         for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri) {
             for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci) {
                 player_dist[ri][ci] = -1;
             }
         }
 
-        /* 鐜╁闅滅鐗╋細other_boxes + 褰撳墠绠卞瓙浣嶇疆锛堝 4 涓柟鍚戝潎鐩稿悓锛屾彁鍒板惊鐜锛?*/
+        /* 玩家障碍物:other_boxes + 当前箱子位置(因 4 个方向均相同,提到循环外) */
         SimpleVector<point> player_obs_cached = other_boxes;
         player_obs_cached.push_back(curr.b_pos);
 
@@ -3650,12 +3650,12 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             }
         }
 
-        // Expand Pushes
+        // 扩展推 box 动作
         int dr[] = {-1, 1, 0, 0};
         int dc[] = {0, 0, -1, 1};
 
-        // 缁熶竴鏂瑰悜璇勫垎锛歨_after锛堣秼杩戠洰鏍囷級涓轰富锛宮obility锛堜簩姝ュ墠鍚戣嚜鐢卞害锛変负杈呫€?
-        // 杩炵画鎬у鍔遍紦鍔卞悗缁帹绠变繚鎸佹柟鍚戯紝鍑忓皯杞集銆?
+        // 统一方向评分:h_after(距目标距离)为主,mobility(二步前向自由度)为辅
+        // 连续性加权缓冲后小幅推导,保持方向以减少来回震荡
         int mobility[4] = {0, 0, 0, 0};
         int h_after[4] = {9999, 9999, 9999, 9999};
         for (int d = 0; d < 4; ++d) {
@@ -3672,11 +3672,11 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 h_after[d] = h_val * 2 + aligned;
             }
 
-            // mob_at: count directions the box at `pos` can be pushed next.
-            // Considers wall + box + bomb as hard obstacles (a box cannot be
-            // pushed through another box or bomb — they would block the player
-            // from reaching the push position). Previously only checked walls,
-            // which caused inflated mobility in maps with bomb/box neighbours.
+            // mob_at: 统计 `pos` 位置的箱子下一步可推的方向数。
+            // 把墙 + 其他箱子 + bomb 都视为硬障碍 (箱子不能
+            // 越过另一个箱子或 bomb — 这些会阻挡玩家
+            // 到达推动位置)。之前只检查墙,
+            // 导致含 bomb/箱子邻接的地图移动度被高估。
             auto mob_at = [&](point pos, int rev) -> int {
                 int cnt = 0;
                 for (int d2 = 0; d2 < 4; ++d2) {
@@ -3685,10 +3685,10 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     point pp2(pos.x - dr[d2], pos.y - dc[d2]);
                     if (nb2.x < 0 || nb2.x >= rows || nb2.y < 0 || nb2.y >= cols) continue;
                     if (is_wall(nb2.x, nb2.y)) continue;
-                    if (is_occupied(nb2)) continue;  // box/bomb blocks push-to
+                    if (is_occupied(nb2)) continue;  // box/bomb 阻挡推到的位置
                     if (pp2.x < 0 || pp2.x >= rows || pp2.y < 0 || pp2.y >= cols) continue;
                     if (is_wall(pp2.x, pp2.y)) continue;
-                    if (is_occupied(pp2)) continue;  // box/bomb blocks push-from (player walk)
+                    if (is_occupied(pp2)) continue;  // box/bomb 阻挡推源位置(玩家行走)
                     ++cnt;
                 }
                 return cnt;
@@ -3708,7 +3708,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             mobility[d] = m1 < m2 ? m1 : m2;
         }
 
-        // 璇勫垎 = continuity_bonus 鈭?h_after脳4 + mobility锛堣秺楂樿秺浼橈級
+        // 评分 = continuity_bonus - h_after×4 + mobility(越高越优)
         int sorted[4] = {0, 1, 2, 3};
         for (int a = 0; a < 3; ++a)
             for (int b = a + 1; b < 4; ++b) {
@@ -3734,23 +3734,23 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         for(int di=0; di<4; ++di) {
             int i = dir_order[di];
             point next_box(curr.b_pos.x + dr[i], curr.b_pos.y + dc[i]);
-            point push_pos(curr.b_pos.x - dr[i], curr.b_pos.y - dc[i]); // Player stands here
+            point push_pos(curr.b_pos.x - dr[i], curr.b_pos.y - dc[i]); // 玩家站在这里推
             
-            // Check boundaries
+            // 检查边界
             if (next_box.x < 0 || next_box.x >= rows || next_box.y < 0 || next_box.y >= cols) continue;
             if (push_pos.x < 0 || push_pos.x >= rows || push_pos.y < 0 || push_pos.y >= cols) continue;
             
-            // Check Walls (Box cannot move into wall, UNLESS it is a bomb targeting that wall)
+            // 检查墙 (箱子不能移入墙,除非是 bomb 撞向目标墙)
             bool wall_collision = is_wall(next_box.x, next_box.y);
             if (wall_collision) {
                 if (is_bomb_task && box_char == '*' && next_box == target_pos) {
-                    // This is valid: Bomb moves into target wall
+                    // 这是合法的:bomb 移入目标墙
                 } else {
-                    continue; // Normal box cannot hit wall
+                    continue; // 普通箱子不能撞墙
                 }
             }
             
-            // Check Obstacles (Other boxes)
+            // 检查障碍 (其他箱子)
             bool obs_collision = false;
             for(int k=0; k<other_boxes.size; ++k) {
                 if (other_boxes[k] == next_box) { obs_collision = true; break; }
@@ -3771,25 +3771,25 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 continue;
             }
 
-            // Check Obstacles at PushFrom (Except Player)
+            // 检查推源位置的障碍 (玩家除外)
             obs_collision = false;
             for(int k=0; k<other_boxes.size; ++k) {
                 if (other_boxes[k] == push_pos) { obs_collision = true; break; }
             }
             if (obs_collision) continue;
             
-            // Check Player Reachability锛圔-2锛歄(1) 鏌?dist 琛?+ O(path) 鍥炴函 parent 閲嶅缓锛?
-            // 鍘熷疄鐜帮細姣忎釜鏂瑰悜閮芥嫾瑁?player_obs锛坥ther_boxes + curr.b_pos锛夊苟璋?bfs_path
-            // 绛変环鎬э細涓?bfs_path 浣跨敤鐩稿悓鐨勯殰纰嶉泦鍜屽洓杩為€氳鍒欙紝璺緞涓?start..end 鍖呭惈涓ょ鐨勫簭鍒?
+            // Check Player Reachability (B-2:(1) 查 dist 表 + O(path) 回溯 parent 重建)
+            // 原实现:每个方向都拼接 player_obs(other_boxes + curr.b_pos) 并调 bfs_path
+            // 等价性:与 bfs_path 使用相同的障碍集和四连通规则,路径 start..end 包含 box 的顺序
             bool player_reachable = false;
             SimpleVector<point> p_path;
             if (curr.p_pos == push_pos) {
-                // 鐜╁宸插湪鎺ㄥ姩浣嶃€備繚鎸佷笌鍘熷疄鐜颁竴鑷达細p_path 涓虹┖锛屾棤 MOVE action銆?
+                // 玩家已在推动位置。保持与原实现一致:p_path 为空,无 MOVE action
                 player_reachable = true;
             } else if (push_pos.x >= 0 && push_pos.x < SOLVER_REPLAY_MAX_ROWS &&
                        push_pos.y >= 0 && push_pos.y < SOLVER_REPLAY_MAX_COLS &&
                        player_dist[push_pos.x][push_pos.y] != -1) {
-                // 浠?push_pos 鍥炴函鑷?curr.p_pos锛岄噸寤?path
+                // 从 push_pos 回溯到 curr.p_pos,重建 path
                 SimpleVector<point> reversed;
                 point p = push_pos;
                 int guard = SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS + 8;
@@ -3810,7 +3810,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             }
 
             if (player_reachable) {
-                // 鏈夋晥鎺ㄧ
+                // 有效推 box
                 StateNode next_node;
                 int walk_steps = (p_path.size > 1) ? (p_path.size - 1) : 0;
                 int step_cost = walk_steps * PLAN_COST_MOVE_STEP + PLAN_COST_PUSH_STEP;
@@ -3835,41 +3835,41 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 next_node.h = GOAL_H(next_box) * PLAN_COST_PUSH_STEP;
                 next_node.f = next_node.g + next_node.h;
                 next_node.b_pos = next_box;
-                next_node.p_pos = curr.b_pos; // Player moves to where box was
+                next_node.p_pos = curr.b_pos; // 玩家移到箱子原位置
                 next_node.last_push_dir = i;
                 next_node.push_turns = curr.push_turns +
                     ((curr.last_push_dir >= 0 && curr.last_push_dir != i) ? 1 : 0);
                 next_node.path = curr.path;
                 
-                // Add Player Moves
-                for(int k=1; k<p_path.size; ++k) { // Skip start pos (index 0)
-                    // MOVE actions
+                // 添加玩家移动动作
+                for(int k=1; k<p_path.size; ++k) { // 跳过起点 (index 0)
+                    // MOVE 动作序列
                      next_node.path.push_back({ActionType::MOVE, p_path[k], 0, point()});
                 }
                 
-                // Add Push Action (bomb: push into wall, then explode as separate step)
+                // 添加推动作 (bomb: 推到墙里,然后作为独立步骤爆破)
                 Action push_action;
                 push_action.type = ActionType::PUSH;
-                push_action.pos = next_box; // Box moves to here
+                push_action.pos = next_box; // 箱子移到此处
                 push_action.box_char = box_char;
-                push_action.player_to = curr.b_pos; // Player ends up here
+                push_action.player_to = curr.b_pos; // 玩家最终位置
                 next_node.path.push_back(push_action);
 
                 bool exploded = false;
                 if (is_bomb_task && box_char == '*' && next_box == target_pos) {
                     // Bomb reached target wall 鈥?push complete, now explode at wall.
-                    // Separate EXPLODE action so sdbg replay shows bomb at wall
-                    // before it disappears.
+                    // 独立的 EXPLODE 动作,便于 sdbg 回放显示 bomb 在墙边
+                    // 消失前的状态。
                     Action boom;
                     boom.type        = ActionType::EXPLODE;
-                    boom.pos         = target_pos;       // explosion centre
+                    boom.pos         = target_pos;       // 爆炸中心
                     boom.box_char    = '*';
-                    boom.player_to   = curr.b_pos;       // player does not move
+                    boom.player_to   = curr.b_pos;       // 玩家不动
                     next_node.path.push_back(boom);
                     exploded = true;
                 }
 
-                // Mark best known cost for this state.
+                // 记录该状态的已知最优代价。
                 VIS_SET_G(next_box.x, next_box.y, curr.b_pos.x, curr.b_pos.y, next_node.g);
 
                 open_list.push_back(next_node);
@@ -3908,9 +3908,9 @@ SimpleVector<point> SemanticSolver::get_neighbors(point p) {
 }
 
 SimpleVector<point> SemanticSolver::bfs_path(point start, point end, const SimpleVector<point>& obstacles) {
-    // Custom BFS implementation
-    // Using a simple fixed-size visited array to avoid Set
-    // Assuming max map size 32x32
+    // 自定义 BFS 实现
+    // 用简单定长 visited 数组避免 Set 开销
+    // 假设最大地图 32x32
     static bool visited[32][32];
     static point parent[32][32];
     
@@ -3933,7 +3933,7 @@ SimpleVector<point> SemanticSolver::bfs_path(point start, point end, const Simpl
                 p = parent[p.x][p.y];
             }
             path.push_back(start);
-            // Reverse
+            // 反转
             SimpleVector<point> reversed_path;
             for(int i=path.size-1; i>=0; --i) reversed_path.push_back(path[i]);
             return reduce_path_turns(reversed_path, obstacles);
@@ -3943,7 +3943,7 @@ SimpleVector<point> SemanticSolver::bfs_path(point start, point end, const Simpl
         for(int i=0; i<neighbors.size; ++i) {
             point next = neighbors[i];
             
-            // Check dynamic obstacles
+            // 检查动态障碍
             bool is_obstacle = false;
             for(int k=0; k<obstacles.size; ++k) {
                 if (obstacles[k] == next) { is_obstacle = true; break; }
@@ -4311,8 +4311,8 @@ bool SemanticSolver::apply_semantic_closure_inference() {
         confirmed_total += pair_count[k];
     }
 
-    // If the observed count closure has not covered all pairs yet, there may be
-    // unseen pair types. Inferring now would guess from absence, which is unsafe.
+    // 如果观察计数闭包还没覆盖所有配对,可能还有
+    // 未知配对类型。此时推断相当于"凭缺失猜",不安全。
     if (confirmed_total != active_box_count) {
         return false;
     }
@@ -4398,11 +4398,11 @@ bool SemanticSolver::infer_closure_unique_semantic_slots(bool infer_box_slot,
             ++closure_count;
         }
     }
-    // 鍩轰簬鐩告満瑙傚療鐨勯棴鍖呭垽瀹氾細閰嶅瑙勫垯 letter鈫抎igit 鍥哄畾锛?
-    // 瑙傚療鍒颁竴涓?slot 鐨勭瀛愬氨鏆楃ず瀵瑰簲鐩爣瀛樺湪锛堝弽涔嬩害鐒讹級銆?
-    // confirmed[k] = max(绠辫瀵熸暟, 鐩爣瑙傚療鏁?
-    // 褰?sum(confirmed[k]) == active_box_count 鏃讹紝鎵€鏈?real_id 鐨?
-    // 鏁伴噺鍒嗗竷宸插畬鍏ㄧ‘瀹氾紝鍓╀綑鏈瀵熺墿鍝佸彲閫氳繃鎺掗櫎娉曟帹鏂€?
+    // 基于镜像观察的闭包判定:配对规则 letter↔digit 固定,
+    // 观察到一个 slot 的箱子就暗示对应目标槽在(反之亦然)。
+    // confirmed[k] = max(箱子观察数, 目标观察数)
+    // 当 sum(confirmed[k]) == active_box_count 时,所有 real_id 的
+    // 数量分布已完全确定,剩余未观察物品可通过排除法推出来。
     int total_confirmed = 0;
     for (int k = 0; k < 10; ++k) {
         int conf = (box_slot_count[k] > target_slot_count[k])
@@ -4450,7 +4450,7 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
     SimpleVector<point> obstacles;
     build_identification_obstacles(obstacles);
 
-    // 棰勫厛缁熻褰撳墠宸茶瀵熷埌鐨勫悇 slot 鏁伴噺锛岀敤浜庡仠婊炴儵缃氳绠?
+    // 预先统计当前已观察到的各 slot 数量,用于停筛削减的依据
     int box_slot_count[10];
     int target_slot_count[10];
     collect_verified_semantic_slot_counts(box_slot_count, target_slot_count);
@@ -4505,8 +4505,8 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
         }
 
         if (still_discovering_pair_types) {
-            // Prefer the side that still has observations beyond known deficits;
-            // those observations can increase confirmed_total and shorten Phase1.
+            // 优先选"已知缺口之外仍有观察"的一侧;
+            // 这些观察能增加 confirmed_total,缩短 Phase1。
             if (side_new_type_capacity > 0) {
                 bonus += SEMANTIC_OBSERVE_INFO_WEIGHT;
                 if (side_observed_total == 0) {
@@ -4516,7 +4516,7 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
                 bonus += SEMANTIC_OBSERVE_SIDE_GAP_WEIGHT;
             }
         } else {
-            // Pair-type distribution is known; now close whichever side is behind.
+            // 配对类型分布已知;现在关闭落后的那一侧。
             bonus += side_lag * SEMANTIC_OBSERVE_SIDE_GAP_WEIGHT;
         }
 
@@ -4881,7 +4881,7 @@ bool SemanticSolver::validate_L_path(point from, point to, bool row_first, const
     
     point p = from;
     if (row_first) {
-        // Move rows (vertical) first, then cols (horizontal)
+        // 先走行(垂直),再走列(水平)
         for (int r = 0; r < abs(dr); ++r) {
             p.x += step_r;
             if (is_wall(p.x, p.y)) return false;
@@ -4895,7 +4895,7 @@ bool SemanticSolver::validate_L_path(point from, point to, bool row_first, const
                 if (obstacles[k] == p) return false;
         }
     } else {
-        // Move cols (horizontal) first, then rows (vertical)
+        // 先走列(水平),再走行(垂直)
         for (int c = 0; c < abs(dc); ++c) {
             p.y += step_c;
             if (is_wall(p.x, p.y)) return false;
@@ -4923,27 +4923,27 @@ SimpleVector<point> SemanticSolver::reduce_path_turns(const SimpleVector<point>&
         int best_j = -1;
         bool best_row_first = true;
         
-        // Determine entry direction for preference
+        // 确定入口方向以做偏好选择
         bool prefer_row_first = true;
         if (result.size >= 2) {
             point prev = result[result.size - 2];
             point curr = result[result.size - 1];
-            // If we were moving vertically (row changing), prefer row-first to continue
+            // 如果之前在垂直移动(行变),继续时优先走行优先
             prefer_row_first = (curr.x != prev.x);
         }
         
-        // Try farthest reachable point first (greedy)
+        // 先试最远可达点(贪心)
         for (int j = path.size - 1; j >= i + 2; --j) {
             int dr = path[j].x - path[i].x;
             int dc = path[j].y - path[i].y;
 
-            // Try preferred direction first
+            // 先按偏好方向走
             if (validate_L_path(path[i], path[j], prefer_row_first, obstacles)) {
                 best_j = j;
                 best_row_first = prefer_row_first;
                 break;
             }
-            // Try alternate direction
+            // 再尝试替代方向
             if (validate_L_path(path[i], path[j], !prefer_row_first, obstacles)) {
                 best_j = j;
                 best_row_first = !prefer_row_first;
@@ -4952,7 +4952,7 @@ SimpleVector<point> SemanticSolver::reduce_path_turns(const SimpleVector<point>&
         }
         
         if (best_j > 0) {
-            // Emit L-path intermediate points (start already in result)
+            // 输出 L 形路径的中间点(起点已在结果中)
             point from = path[i];
             point to = path[best_j];
             int dr = to.x - from.x;
@@ -4982,7 +4982,7 @@ SimpleVector<point> SemanticSolver::reduce_path_turns(const SimpleVector<point>&
             }
             i = best_j;
         } else {
-            // Cannot optimize from this point, advance by 1
+            // 此处无法优化,前进 1 步
             i++;
             result.push_back(path[i]);
         }
@@ -5032,7 +5032,7 @@ int SemanticSolver::score_plan_actions(const SimpleVector<Action>& path) const {
             continue;
         }
         if (a.type == ActionType::EXPLODE) {
-            // Explosion itself does not move the car; the preceding bomb push paid movement cost.
+            // 爆炸本身不移动小车;之前的 bomb 推已经付过移动代价。
             before_first_push = false;
         }
     }
@@ -5207,8 +5207,8 @@ bool SemanticSolver::is_occupied(point p) const {
 }
 
 bool SemanticSolver::is_dead_end(point p) {
-    // Check if moving here creates a dead end (corner)
-    // Simple dead end: adjacent to 2 walls that form a corner
+    // 检查移到此格是否产生死角 (corner)
+    // 简单死角定义:相邻两墙组成 corner
     bool dead_end = false;
     int wall_count = 0;
     if (is_wall(p.x-1, p.y)) wall_count++;
@@ -5217,7 +5217,7 @@ bool SemanticSolver::is_dead_end(point p) {
     if (is_wall(p.x, p.y+1)) wall_count++;
     
     if (wall_count >= 2) {
-        // Corner check: (Up && Left) || (Up && Right) || (Down && Left) || (Down && Right)
+        // Corner 检查: (上 && 左) || (上 && 右) || (下 && 左) || (下 && 右)
         if ((is_wall(p.x-1, p.y) && is_wall(p.x, p.y-1)) ||
             (is_wall(p.x-1, p.y) && is_wall(p.x, p.y+1)) ||
             (is_wall(p.x+1, p.y) && is_wall(p.x, p.y-1)) ||
@@ -5231,7 +5231,7 @@ bool SemanticSolver::is_dead_end(point p) {
         if (targets[t].pos == p) { is_target_spot = true; break; }
     }
     
-    if (dead_end && !is_target_spot) return true; // It is a dead end
+    if (dead_end && !is_target_spot) return true; // 是死角
     
     return false;
 }
@@ -5249,24 +5249,24 @@ bool SemanticSolver::is_box_deadlocked_for_target(point box_pos, point target_po
 
     if (wall_count <= 1) return false;
 
-    // 3+ walls: box has 0-1 free neighbors. The only possible push
-    // requires the player to stand at one of the 3 wall positions
+    // 3 面以上墙:箱子 0-1 个自由邻居。唯一可能的推法
+    // 要求玩家站在 3 面墙的某一格上
     // ("push from behind"), which is impossible 鈫?provable deadlock.
     if (wall_count >= 3) return true;
 
-    // Exactly 2 walls. Distinguish opposite walls (moveable) from
+    // 恰好 2 面墙。区分对侧墙(可推)与
     // adjacent walls (corner 鈥?also a local deadlock because the
-    // player must stand at a wall to push into either free cell).
+    // 邻侧墙(要求玩家站在墙格上才能推到任一空格)。
     bool vert_pair = wall_up && wall_down;
     bool hori_pair = wall_left && wall_right;
     if (vert_pair || hori_pair) return false;
 
-    // 2 adjacent walls.  The box CANNOT be pushed locally: the two
-    // pushes into free cells require the player at wall positions.
-    // However, we apply a target-aware filter: if the target lies in
-    // the same quadrant as the free cells (away from both walls), the
-    // box might still be reachable via external state changes (bomb,
-    // another box moved first).  Only flag as deadlocked when the
+    // 2 面邻墙。箱子本地无法推动:两个
+    // 推到空格的方向都要求玩家站在墙格上。
+    // 但有目标感知过滤:若目标在
+    // 与空格同象限(远离两面墙),箱子
+    // 仍可能通过外部状态变化到达(bomb、
+    // 其他箱子先动)。仅在目标也
     // target is behind both walls 鈥?i.e. the corner direction itself.
     int dr = target_pos.x - box_pos.x;
     int dc = target_pos.y - box_pos.y;
@@ -5280,7 +5280,7 @@ bool SemanticSolver::is_box_deadlocked_for_target(point box_pos, point target_po
     if (wall_down && wall_left) {
         return (dr >= 0 && dc <= 0);
     }
-    // wall_down && wall_right
+    // 下墙 && 右墙
     return (dr >= 0 && dc >= 0);
 }
 
@@ -5290,13 +5290,13 @@ SemanticSolver::BufferResult SemanticSolver::find_buffer_move() {
     for(int i=0; i<box_count; ++i) {
         if (!boxes[i].active) continue;
         
-        // Anti-Loop Check: Don't re-select the box we just buffer-moved
+        // 防回环检查:不要重复选刚 buffer 移动过的箱子
         if (boxes[i].id == last_buffer_id && boxes[i].pos == last_buffer_from) {
             continue;
         }
 
         bool on_target = false;
-        // Check if on target
+        // 检查是否已在目标位
         for(int m=0; m<mapping_count; ++m) {
             if(mapping[m].box == boxes[i].id) {
                  for(int k=0; k<target_count; ++k) {
@@ -5306,34 +5306,34 @@ SemanticSolver::BufferResult SemanticSolver::find_buffer_move() {
                  }
             }
         }
-        if (on_target) continue; // Don't move boxes already on target
+        if (on_target) continue; // 已在目标位的箱子不动
 
-        // Try to move this box to ANY adjacent reachable empty cell
+        // 尝试把这个箱子推到任意相邻可达空格
         SimpleVector<point> neighbors = get_neighbors(boxes[i].pos);
         
         for(int n=0; n<neighbors.size; ++n) {
              point buffer_pos = neighbors[n];
              if (is_occupied(buffer_pos)) continue; 
              
-             // Anti-Loop Check
+             // 防回环检查
              if (boxes[i].id == last_buffer_id && buffer_pos == last_buffer_from) {
                  continue;
              }
              
-             // Dead End Check
+             // 死角检查
              if (is_dead_end(buffer_pos)) {
                  PRINT_MSG("  Skipping dead end at (%d,%d)\n", buffer_pos.x, buffer_pos.y);
                  continue;
              }
              
-             // Try to solve move to this buffer
+             // 尝试求解移动到这个 buffer
              SubtaskResult try_move = solve_subtask_by_pos(boxes[i].pos, buffer_pos);
              if (try_move.success) {
                  PRINT_MSG("Buffer Move Found: Box %c to (%d,%d)\n", boxes[i].id, buffer_pos.x, buffer_pos.y);
                  
-                 // Update Last Buffer State
+                 // 更新最近 buffer 状态
                  last_buffer_id = boxes[i].id;
-                 last_buffer_from = boxes[i].pos; // Where we are moving FROM
+                 last_buffer_from = boxes[i].pos; // 移动源位置
                  
                  int bm_idx = get_map_idx_for_box_index(i);
                  return {true, boxes[i].id, bm_idx, buffer_pos, try_move.path, try_move.new_player_pos};
@@ -5341,7 +5341,7 @@ SemanticSolver::BufferResult SemanticSolver::find_buffer_move() {
         }
     }
 
-    // Try to move BOMBS to buffer positions
+    // 尝试把 bomb 推到 buffer 位
     for(int i=0; i<bomb_count; ++i) {
         SimpleVector<point> neighbors = get_neighbors(bombs[i]);
         for(int n=0; n<neighbors.size; ++n) {
@@ -5375,12 +5375,12 @@ bool SemanticSolver::execute_bomb_task(point target_wall_in) {
     if (bomb_count == 0) return false;
     PRINT_MSG("Trying Bomb Planning...\n");
 
-    // Identify target wall from top priority task
-    // Now we use the passed target_wall if valid
+    // 从最高优先级任务中识别目标墙
+    // 现在如果传入了合法 target_wall 就用它
     point target_wall = target_wall_in;
     
     if (target_wall.x == -1) {
-        // Fallback to old logic: find wall from top task
+        // 回退到旧逻辑:从 top task 中找墙
         SimpleVector<int> pending_tasks;
         for(int i=0; i<mapping_count; ++i) {
             bool done = false;
@@ -5411,7 +5411,7 @@ bool SemanticSolver::execute_bomb_task(point target_wall_in) {
     if (target_wall.x == -1) return false;
     PRINT_MSG("Target Wall for Bomb: (%d,%d)\n", target_wall.x, target_wall.y);
     
-    // Try to move ANY bomb to destroy this wall
+    // 尝试移动任意 bomb 摧毁该墙
 
     // 2026-06-15 [chain-bomb-unlock-v3.5] essential bomb 排最后:
     //   算 essential mask (哪些 bomb 是 box 死锁墙唯一撞源, 必须留给 box 死锁墙).
@@ -5420,12 +5420,12 @@ bool SemanticSolver::execute_bomb_task(point target_wall_in) {
     //   execute_bomb_task 不针对特定 box, 算 essential 时不排除任何 box (exclude=-1).
     uint32_t exec_essential = compute_essential_bombs(-1);
 
-    // Prioritize bombs based on distance to target wall
+    // 按 bomb 到目标墙的距离排序优先级
     // Sort bombs by distance (essential bomb 排最后, tiebreak 用 essential 位)
     SimpleVector<int> bomb_indices;
     for(int i=0; i<bomb_count; ++i) bomb_indices.push_back(i);
 
-    // Simple bubble sort
+    // 简单冒泡排序
     for(int i=0; i<bomb_count-1; ++i) {
         for(int j=i+1; j<bomb_count; ++j) {
             int d1 = heuristic(bombs[bomb_indices[i]], target_wall);
@@ -5443,28 +5443,28 @@ bool SemanticSolver::execute_bomb_task(point target_wall_in) {
         }
     }
     
-    // Direct Bomb Push Logic
+    // 直接 bomb 推墙逻辑
     for(int idx=0; idx<bomb_count; ++idx) {
          int b = bomb_indices[idx];
          
-         // Try to push bomb directly INTO the target wall
-         // We pass 'target_wall' as the destination.
-         // solve_subtask_by_pos handles the "is_bomb_task" check (via wall check).
-         // It should generate a path ending with PUSH into wall.
+         // 尝试把 bomb 直接推到目标墙里
+         // 把 'target_wall' 作为终点传入。
+         // solve_subtask_by_pos 内部通过墙检查处理 "is_bomb_task"。
+         // 它应生成以 PUSH 入墙结尾的路径。
          
          SubtaskResult res = solve_subtask_by_pos(bombs[b], target_wall);
          if (res.success) {
              PRINT_MSG("Bomb Push Plan Found! Moving bomb to (%d,%d)\n", target_wall.x, target_wall.y);
              
-             // Execute move
+             // 执行移动
             if (!execute_plan_step_by_step(res.path)) {
                 return false;
             }
              
-             // The last action in 'res.path' should be the EXPLODE action (handled in solve_subtask logic)
-             // So execute_plan_step_by_step will see EXPLODE and handle wall removal and bomb removal.
+             // 'res.path' 最后一个动作应为 EXPLODE (solve_subtask 内部已处理)
+             // 所以 execute_plan_step_by_step 看到 EXPLODE 会处理墙移除和 bomb 移除。
              
-             // Just update player pos
+             // 只更新玩家位置
              player = res.new_player_pos;
              
              return true;
@@ -5536,7 +5536,7 @@ bool SemanticSolver::phase2_bomb_unlocks_pending(point target_wall,
     return true;
 }
 
-// Optimized Path Node function
+// 优化版路径节点函数
 #if PP_ENABLED
 SimpleVector<PathPoint> SemanticSolver::generate_smoothed_path(const SimpleVector<point>& grid_path,
                                                                const PathOffset* offsets,
@@ -5547,8 +5547,8 @@ SimpleVector<PathPoint> SemanticSolver::generate_smoothed_path(const SimpleVecto
     SimpleVector<PathPoint> phys_path;
     for (int i = 0; i < grid_path.size; i++) {
         PathPoint p;
-        p.x = (grid_path[i].y + 1) * GRID_X_UNIT; // y is col
-        p.y = (grid_path[i].x + 1) * GRID_Y_UNIT; // x is row
+        p.x = (grid_path[i].y + 1) * GRID_X_UNIT; // y 是列
+        p.y = (grid_path[i].x + 1) * GRID_Y_UNIT; // x 是行
         phys_path.push_back(p);
     }
 
@@ -5589,15 +5589,15 @@ SimpleVector<PathPoint> SemanticSolver::generate_smoothed_path(const SimpleVecto
         current = next_path;
     }
     
-    // Costmap Inflation Check
+    // Costmap 膨胀检查
     for (int i = 0; i < current.size; i++) {
         PathPoint pt = current[i];
         
-        // Find nearest obstacle (wall or box)
+        // 找最近障碍物(墙或箱子)
         float min_dist_sq = 1000000.0f;
         float nx = 0, ny = 0;
         
-        // Walls
+        // 墙
         for(int r=0; r<rows; ++r) {
             for(int c=0; c<cols; ++c) {
                 if (grid[r][c] == '#' || grid[r][c] == 'O') {
@@ -5614,7 +5614,7 @@ SimpleVector<PathPoint> SemanticSolver::generate_smoothed_path(const SimpleVecto
             }
         }
         
-        // Boxes
+        // 箱子
         for(int b=0; b<box_count; ++b) {
             float ox = (boxes[b].pos.y + 1) * GRID_X_UNIT;
             float oy = (boxes[b].pos.x + 1) * GRID_Y_UNIT;
@@ -5627,7 +5627,7 @@ SimpleVector<PathPoint> SemanticSolver::generate_smoothed_path(const SimpleVecto
             }
         }
         
-        // Bombs
+        // 炸弹
         for(int b=0; b<bomb_count; ++b) {
             float ox = (bombs[b].y + 1) * GRID_X_UNIT;
             float oy = (bombs[b].x + 1) * GRID_Y_UNIT;
@@ -5642,7 +5642,7 @@ SimpleVector<PathPoint> SemanticSolver::generate_smoothed_path(const SimpleVecto
         
         float min_dist = sqrtf(min_dist_sq);
         if (min_dist < costmap_inflation_radius && min_dist > 0.01f) {
-            // Push point away from obstacle
+            // 推离障碍物
             float push_dist = costmap_inflation_radius - min_dist;
             float dx = pt.x - nx;
             float dy = pt.y - ny;
@@ -5656,16 +5656,16 @@ SimpleVector<PathPoint> SemanticSolver::generate_smoothed_path(const SimpleVecto
 }
 
 bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_plan, float final_offset_x, float final_offset_y) {
-    // Instead of step by step, group consecutive MOVE actions into a single smooth trajectory
+    // 不一步步执行,把连续 MOVE 动作合并为一条平滑轨迹
     SimpleVector<Action> plan = raw_plan;
     point initial_player = player;
     
     int i = 0;
     while (i < plan.size) {
         if (plan[i].type == ActionType::MOVE) {
-            // Collect all consecutive MOVEs
+            // 收集所有连续 MOVE
             SimpleVector<point> move_path;
-            move_path.push_back(player); // Current position as start
+            move_path.push_back(player); // 当前位置作为起点
             
             int j = i;
             while (j < plan.size && plan[j].type == ActionType::MOVE) {
@@ -5714,7 +5714,7 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 }
             }
 
-            // Smooth and execute
+            // 平滑并执行
             SimpleVector<PathPoint> smooth_path = generate_smoothed_path(move_path,
                                                                          segment_offsets,
                                                                          segment_offset_count);
@@ -5736,7 +5736,7 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 
                 player = final_pos;
                 capture_replay_frame();
-                // 澶т簬 1 鏍肩殑鍋忓樊涓嶅啀闈欓粯鍚炴帀锛岃€屾槸绔嬪埢璁╂眰瑙ｅ櫒涓锛岄伩鍏嶅悗缁户缁寜閿欎綅鐘舵€佽鍒掋€?
+                // 大于 1 格的偏差不再平滑忽略掉,而是立即让层解器中止,避免后续继续按原位状态规划。
                 if (!handle_pose_sync_after_motion(player, final_pos, "after move")) {
                     return false;
                 }
@@ -5744,7 +5744,7 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
             
             i = j;
         } else {
-            // It's a PUSH or EXPLODE action. Execute it directly.
+            // PUSH 或 EXPLODE 动作,直接执行。
             Action action = plan[i];
             float push_target_row_offset_grid = 0.0f;
             float push_target_col_offset_grid = 0.0f;
@@ -5892,9 +5892,9 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                          }
                      }
                  } else {
-                     // Prefer position-based matching (safe with duplicate IDs).
-                     // Falls back to char-based for edge cases where player_to
-                     // might not exactly match boxes[].pos.
+                     // 优先按位置匹配(对重复 ID 安全)。
+                     // 兜底按字符匹配,处理 player_to
+                     // 跟 boxes[].pos 不完全一致的边缘情况。
                      bool box_updated = false;
                      for (int kb = 0; kb < box_count; ++kb) {
                          if (boxes[kb].active && boxes[kb].pos == action.player_to) {
@@ -5912,8 +5912,8 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                          }
                      }
 
-                     // Deactivate box if this push delivers it to a target
-                     // (position-based check, safe with duplicate box IDs)
+                     // 若本次推送到目标位,则停用箱子
+                     // (按位置检查,对重复 box ID 安全)
                      bool is_last_push = true;
                      for (int j = i + 1; j < plan.size; ++j) {
                          if (plan[j].type == ActionType::PUSH
@@ -5948,8 +5948,8 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 collect_blast_tiles(action.pos, &tiles, /*skip_player=*/true, /*skip_boxes=*/true);
                 apply_blast_to_grid(grid, rows, cols, tiles);
                 
-                // Remove Bomb — the preceding PUSH already moved the bomb
-                // to action.pos (the wall), so search there, not target_pos.
+                // 移除 Bomb —— 前面的 PUSH 已把 bomb
+                // 移到 action.pos(墙)上,搜索那里而不是 target_pos。
                 int bomb_idx = -1;
                 for(int b=0; b<bomb_count; ++b) {
                     if (bombs[b] == action.pos) {
@@ -5961,7 +5961,7 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                     if (bomb_idx < bomb_count - 1) bombs[bomb_idx] = bombs[bomb_count - 1];
                     bomb_count--;
                 } else {
-                    // Fallback: bomb within Manhattan distance 1
+                    // 兜底:bomb 在曼哈顿距离 1 内
                     for(int k=0; k<bomb_count; ++k) {
                         if (heuristic(bombs[k], action.pos) <= 1) {
                             if (k < bomb_count - 1) bombs[k] = bombs[bomb_count - 1];
@@ -6003,8 +6003,8 @@ SimpleVector<Action> optimizePathNodes(const SimpleVector<Action>& rawPath, poin
             continue;
         }
         
-        // Start of a MOVE or PUSH sequence
-        // Determine direction
+        // MOVE 或 PUSH 序列起点
+        // 确定方向
         int dx = 0, dy = 0;
         if (act.type == ActionType::MOVE) {
             dx = act.pos.x - curr.x;
@@ -6014,7 +6014,7 @@ SimpleVector<Action> optimizePathNodes(const SimpleVector<Action>& rawPath, poin
             dy = act.player_to.y - curr.y;
         }
         
-        // Look ahead
+        // 前瞻
         int j = i + 1;
         Action merged = act;
         
@@ -6022,7 +6022,7 @@ SimpleVector<Action> optimizePathNodes(const SimpleVector<Action>& rawPath, poin
             Action next_act = rawPath[j];
             if (next_act.type != act.type) break;
             
-            // If PUSH, box_char must match
+            // 如果是 PUSH,box_char 必须匹配
             if (act.type == ActionType::PUSH && next_act.box_char != act.box_char) break;
             
             int ndx = 0, ndy = 0;
@@ -6034,25 +6034,25 @@ SimpleVector<Action> optimizePathNodes(const SimpleVector<Action>& rawPath, poin
                 ndy = next_act.player_to.y - merged.player_to.y;
             }
             
-            // Check if same direction
+            // 检查是否同方向
             bool same_dir = false;
-            // Only strictly vertical or horizontal moves are generated by solver
+            // 求解器只生成严格水平或垂直动作
             if (dx != 0 && ndx != 0 && ((dx > 0) == (ndx > 0)) && dy == 0 && ndy == 0) same_dir = true;
             else if (dy != 0 && ndy != 0 && ((dy > 0) == (ndy > 0)) && dx == 0 && ndx == 0) same_dir = true;
             
             if (!same_dir) break;
             
-            // Extend
+            // 扩展
             if (merged.type == ActionType::MOVE) {
                 merged.pos = next_act.pos;
             } else { // PUSH
-                merged.pos = next_act.pos; // box final destination
-                merged.player_to = next_act.player_to; // player final destination
+                merged.pos = next_act.pos; // 箱子最终位置
+                merged.player_to = next_act.player_to; // 玩家最终位置
             }
             j++;
         }
         
-        // Create merged action
+        // 生成合并动作
         optimized.push_back(merged);
         
         if (merged.type == ActionType::MOVE) {
@@ -6073,9 +6073,9 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
     }
 #endif /* PP_ENABLED */
 
-    // Optimize the path to reduce motor commands
+    // 优化路径以减少电机指令
 
-    // Compute path metrics from raw_plan for SDBG diagnostics
+    // 从 raw_plan 计算路径指标供 SDBG 诊断
     {
         int pmoves = 0, pturns = 0, ppushes = 0, ppush_changes = 0;
         int prev_mdx = 0, prev_mdy = 0;
@@ -6162,13 +6162,13 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                        move_reposition_analysis.compensation_move_target.y + 1);
         }
         
-        // --- New: Move String & Physical Move ---
+        // --- 新增:移动字符串与物理移动 ---
         point target_pos = player;
         
         bool merged_with_push = false;
         if (action.type == ActionType::MOVE) {
             target_pos = action.pos;
-            // Merge rule: C-seg2 + B/D same direction
+            // 合并规则:C 段 2 + B/D 同方向
             if (move_reposition_analysis.kind == PUSH_REPOSITION_PATH_LATERAL_DETOUR
                 && i >= move_reposition_analysis.final_segment_start
                 && (i + 1) < plan.size
@@ -6190,7 +6190,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             target_pos = action.player_to;
         }
         
-        // Construct move string
+        // 构造移动字符串
         char move_str[64];
         memset(move_str, 0, sizeof(move_str));
         
@@ -6213,16 +6213,16 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             for(int k=0; k<dist; ++k) move_str[k] = dir;
             move_str[dist] = '\0';
 
-            // Optimized Status Update: Do NOT print "Move" to log, only to status header
+            // 状态显示优化:"Move" 不打日志,只打到状态头
             rt_snprintf(last_action_status, sizeof(last_action_status), "Move: %s", move_str);
-            // PRINT_MSG("Move: %s -> (%d,%d)\n", move_str, target_pos.x + 1, target_pos.y + 1); // Disabled log flood
+            // PRINT_MSG("Move: %s -> (%d,%d)\n", move_str, target_pos.x + 1, target_pos.y + 1); // 屏蔽防刷屏
             if (debug_stats) SDBG_LOG("[MOVE EXEC] path=%s from=(%d,%d) to=(%d,%d) action=%d idx=%d/%d\n",
                        move_str,
                        player.x + 1, player.y + 1,
                        target_pos.x + 1, target_pos.y + 1,
                        (int)action.type, i + 1, plan.size);
             
-            // Update global target variables for display (1-based)
+            // 更新全局目标变量用于显示(1-based)
             solver_current_row = player.x + 1;
             solver_current_col = player.y + 1;
             solver_next_target_row = target_pos.x + 1;
@@ -6295,7 +6295,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                 }
             }
             
-            // Call Physical Move
+            // 调用物理移动
             if (!dry_run) {
             if (action.type == ActionType::MOVE &&
                 !is_move_target_visual_ab_enabled() &&
@@ -6401,7 +6401,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         
         point player_before_action = player;
 
-        // Update Internal State (Player)
+        // 更新内部状态(玩家)
         player = target_pos;
         {
             if (!handle_pose_sync_after_motion(player, target_pos, "after push/boom",
@@ -6410,7 +6410,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             }
         }
         
-        // Update Box/Bomb State
+        // 更新箱子/bomb 状态
         if (action.type == ActionType::PUSH) {
              rt_snprintf(last_action_status, sizeof(last_action_status), "PUSH %c to (%d,%d)", action.box_char, action.pos.x+1, action.pos.y+1);
              point push_dir = normalize_axis_step(action.player_to, action.pos);
@@ -6418,8 +6418,8 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                                       (int8_t)(player_before_action.y + push_dir.y));
              
              if (action.box_char == '*') {
-                 // Find the bomb at its pre-push position. For merged long pushes,
-                 // action.player_to is the final player position, not the original object cell.
+                 // 在推前位置找 bomb。对于合并的长推动作,
+                 // action.player_to 是玩家最终位置,不是原始 object 格。
                  bool bomb_found = false;
                  for(int b=0; b<bomb_count; ++b) {
                      if (bombs[b] == pushed_object_from) {
@@ -6428,10 +6428,10 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                          break;
                      }
                  }
-                 // Fallback: if exact match failed, try Manhattan distance <= 1
+                 // 兜底:精确匹配失败时,试曼哈顿距离 <= 1
                  if (!bomb_found) {
                      int best_b = -1;
-                     int best_dist = 2; // threshold: only accept dist <= 1
+                     int best_dist = 2; // 阈值:只接受 dist <= 1
                      for(int b=0; b<bomb_count; ++b) {
                          int dist = abs(bombs[b].x - pushed_object_from.x) + abs(bombs[b].y - pushed_object_from.y);
                          if (dist > 0 && dist < best_dist) {
@@ -6450,7 +6450,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                      }
                  }
              } else {
-                 // Position-first with char fallback (safe with duplicate IDs)
+                 // 优先按位置 + 字符兜底(对重复 ID 安全)
                  bool box_updated = false;
                  int updated_box_index = -1;
                  for (int kb = 0; kb < box_count; ++kb) {
@@ -6482,9 +6482,9 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                      }
                  }
 
-                 // Position-based "last push" check: a later PUSH from the
-                 // same position means the same box is pushed again.
-                 // Safe with duplicate box IDs unlike char-based matching.
+                 // 按位置的 "last push" 检查:从同一位置
+                 // 后续的 PUSH 意味着同一箱子被再次推动。
+                 // 对重复 box ID 安全,不依赖字符匹配。
                  bool is_last_push = true;
                  for (int j = i + 1; j < plan.size; ++j) {
                      if (plan[j].type != ActionType::PUSH) {
@@ -6512,14 +6512,14 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             PRINT_MSG("BOOM at (%d,%d)\n", action.pos.x, action.pos.y);
             rt_snprintf(last_action_status, sizeof(last_action_status), "EXPLODE at (%d,%d)", action.pos.x+1, action.pos.y+1);
             
-            // 3x3 Explosion Logic
+            // 3x3 爆炸逻辑
             // 2026-06-14 [bomb-radius] 走 collect_blast_tiles / apply_blast_to_grid
             SimpleVector<point> tiles;
             collect_blast_tiles(action.pos, &tiles, /*skip_player=*/true, /*skip_boxes=*/true);
             apply_blast_to_grid(grid, rows, cols, tiles);
             
-            // Remove Bomb — the preceding PUSH already moved the bomb to
-            // action.pos (the wall), so search there, not target_pos.
+            // 移除 Bomb —— 前面的 PUSH 已把 bomb 移到
+            // action.pos(墙)上,搜索那里而不是 target_pos。
             int bomb_idx = -1;
             for(int b=0; b<bomb_count; ++b) {
                 if (bombs[b] == action.pos) {
@@ -6528,11 +6528,11 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                 }
             }
             if (bomb_idx != -1) {
-                // Remove from array
+                // 从数组中移除
                 if (bomb_idx < bomb_count - 1) bombs[bomb_idx] = bombs[bomb_count - 1];
                 bomb_count--;
             } else {
-                 // Fallback: bomb within Manhattan distance 1 of explosion centre
+                 // 兜底:bomb 在爆炸中心曼哈顿距离 1 内
                  for(int k=0; k<bomb_count; ++k) {
                      if (heuristic(bombs[k], action.pos) <= 1) {
                          if (k < bomb_count - 1) bombs[k] = bombs[bomb_count - 1];
@@ -6542,11 +6542,11 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                  }
             }
 
-            // Player already at action.player_to from the preceding PUSH
+            // 玩家已通过前序 PUSH 到达 action.player_to
             player = action.player_to;
         }
 
-        // Visualize
+        // 可视化
         if (path_capture) {
             if (path_capture->empty() || (*path_capture)[path_capture->size - 1] != player) {
                 path_capture->push_back(player);
@@ -6556,7 +6556,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
 
         if (g_demo_enabled) {
             print_grid();
-            // my_sleep_ms(100); // Reduce delay
+            // my_sleep_ms(100); // 缩短延时
         }
 
         if (!dry_run && !semantic_manual_pause_if_stepwise(SEMANTIC_MANUAL_STATE_PAUSED_STEP, last_action_status)) {
@@ -6564,9 +6564,9 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         }
     }
     
-    // Update path_capture final position (frame is NOT captured here;
-    // the caller is responsible for capturing after any post-step state changes,
-    // e.g. setting boxes[k].active = false for "Task Done").
+    // 更新 path_capture 最终位置(此处不抓帧;
+    // 调用方负责在任何 post-step 状态变更之后抓帧,
+    // 比如设置 boxes[k].active = false 表示 "任务完成"。
     if (path_capture) {
         if (path_capture->empty() || (*path_capture)[path_capture->size - 1] != player) {
             path_capture->push_back(player);
@@ -6665,8 +6665,8 @@ static SolverPoseSyncStatus sync_solver_position_from_observer(point& player_pos
         if (!solver_has_fresh_global_measurement()) {
             return SOLVER_POSE_SYNC_WAIT_RELOCALIZE;
         }
-        // 杩欓噷浠嶆妸 player 瀵归綈鍒拌娴嬪埌鐨勪綅缃紝鏂逛究鏃ュ織/鐣岄潰鏄剧ず鐪熷疄钀界偣锛?
-        // 浣嗚繑鍥?DESYNC 璁╀笂灞傜珛鍗冲仠涓嬪苟閲嶆柊鎺ョ锛岃€屼笉鏄户缁墽琛屾棫璁″垝銆?
+        // 这里仍把 player 对齐到观察到的位置,方便日志/界面显示真实锚点。
+        // 但返回 DESYNC 让上层立即停下并重新接续,而不是继续执行旧计划。
         player_pos = observed_pos;
         solver_current_row = player_pos.x + 1;
         solver_current_col = player_pos.y + 1;
@@ -6821,15 +6821,15 @@ static bool turn_to_angle(float target_angle) {
     while (initial_err < -180.0f) initial_err += 360.0f;
     bool rotated = fabsf(initial_err) >= TURN_ARRIVAL_THRESHOLD_DEG;
 
-    // Use System PID to Turn
-    set_position_integration(0); // Pause position integration during rotation
-    SysAPID_MaxO = 5; // Reduce max output for smooth rotation
+    // 用系统 PID 转弯
+    set_position_integration(0); // 旋转期间暂停位置积分
+    SysAPID_MaxO = 5; // 降低最大输出让旋转更顺
     float physical_target = target_angle - g_target_board_offset_deg;
     while (physical_target > 180.0f) physical_target -= 360.0f;
     while (physical_target < -180.0f) physical_target += 360.0f;
     AngleSetpoint = physical_target;
 
-    // Wait for completion (Timeout 4s)
+    // 等待完成 (超时 4s)
     for(int i=0; i<200; ++i) {
         float err = target_angle - (current_angle + g_target_board_offset_deg);
         while(err > 180) err -= 360;
@@ -6837,28 +6837,28 @@ static bool turn_to_angle(float target_angle) {
 
         if (abs(err) < TURN_ARRIVAL_THRESHOLD_DEG) break;
 
-        // Ensure no manual velocity interferes
+        // 确保没有手动速度干扰
         move_omnidirectional(0, 0, 0, 0);
         rt_thread_mdelay(20);
     }
     move_stop();
-    SysAPID_MaxO = 15; // Restore default max output
-    set_position_integration(1); // Resume position integration
+    SysAPID_MaxO = 15; // 恢复默认最大输出
+    set_position_integration(1); // 恢复位置积分
     return rotated;
 }
 
 static bool turn_to_face_static(point player_pos, point target_pos) {
-    int dx = target_pos.x - player_pos.x; // row diff (Down+)
-    int dy = target_pos.y - player_pos.y; // col diff (Right+)
+    int dx = target_pos.x - player_pos.x; // 行差(下+)
+    int dy = target_pos.y - player_pos.y; // 列差(右+)
 
-    // Mapping Grid (Row, Col) to Angle (0=Right, 90=Down)
-    // dx=1 (Down) -> 90
-    // dx=-1 (Up) -> -90
-    // dy=1 (Right) -> 0
-    // dy=-1 (Left) -> 180
-    // CORRECTION based on motion_model.c:
-    // Angle 0: Robot Fwd aligns with Global Down (Y+)
-    // Angle 90: Robot Fwd aligns with Global Right (X+)
+    // 网格 (行, 列) 映射到角度 (0=右, 90=下)
+    // dx=1 (下) -> 90
+    // dx=-1 (上) -> -90
+    // dy=1 (右) -> 0
+    // dy=-1 (左) -> 180
+    // 根据 motion_model.c 校正:
+    // 角度 0:小车正向与全局下(Y+)对齐
+    // 角度 90:小车正向与全局右(X+)对齐
 
 //    float target_angle = 0;
 //    if (dx > 0) target_angle = 0.0f;      // Down
@@ -6870,10 +6870,10 @@ static bool turn_to_face_static(point player_pos, point target_pos) {
 //}
 	//---------------------------------------
     float target_angle = 0;
-    if (dx > 0) target_angle = 0.0f;      // Down
+    if (dx > 0) target_angle = 0.0f;      // 下
     else if (dx < 0) target_angle = 180.0f; // Up
-    else if (dy > 0) target_angle = 90.0f;  // Right
-    else if (dy < 0) target_angle = -90.0f; // Left
+    else if (dy > 0) target_angle = 90.0f;  // 右
+    else if (dy < 0) target_angle = -90.0f; // 左
 
     // 2026-06-05: turn_to_angle 前的 current_angle 通用偏置.
     //   任意 current 起点, 按"实际旋转方向 + 角度"分类, 4 个 case 各自一个宏.
@@ -7378,17 +7378,17 @@ static bool run_return_recheck_loop(const ReturnTargetSelection& return_target)
 
 // =============================================================================
 // Phase 0 Observation Simulation (SDBG dry_run only)
-// Greedy nearest-neighbor + BFS to visit observation points adjacent to all
-// boxes and targets. Used to visualize the observation path in replay.
+// 贪心最近邻 + BFS,遍历所有箱子和目标旁边的观察点
+// 箱子和目标。用于在回放中可视化观察路径。
 // =============================================================================
 bool SemanticSolver::simulate_phase0_observation() {
     if (game_mode != 1) return true;  // 浠?Semantic 妯″紡
 
-    // --- 1. 鏀堕泦鎵€鏈夐渶瑕佽瀵熺殑鐩爣 ---
+    // --- 1. 收集所有需要观察的目标 ---
     struct ObsTarget {
-        point target_pos;   // 琚瀵熷璞＄殑浣嶇疆
-        int type;           // 0=box, 1=target
-        int index;          // 鍦?boxes[] 鎴?targets[] 涓殑绱㈠紩
+        point target_pos;   // 被观察物体的位置
+        int type;           // 0=箱子,1=目标
+        int index;          // 在 boxes[] 或 targets[] 中的索引
     };
 
     ObsTarget obs_list[32];
@@ -7414,11 +7414,11 @@ bool SemanticSolver::simulate_phase0_observation() {
     SDBG_LOG("[Phase0-Sim] Observation targets: %d (boxes: %d, targets: %d)\n",
                obs_count, box_count, target_count);
 
-    // --- 2. BFS 璺濈鍜岃矾寰勫伐鍏?---
-    // 闅滅鐗╁垽瀹氾細澧?'#') + 绠卞瓙浣嶇疆
-    // 鐩爣鏍煎彲绌胯繃锛孭hase 0 涓嶆帹绠卞瓙
+    // --- 2. BFS 距离和路径工具 ---
+    // 障碍物判定:墙('#') + 箱子位置
+    // 目标值可空跳过,Phase 0 不推箱子
 
-    // 鍐呴儴 lambda锛氭鏌ユ煇鐐规槸鍚﹀彲璧?
+    // 内部 lambda:检查某点是否可达
     auto is_walkable = [&](int r, int c) -> bool {
         if (r < 0 || r >= rows || c < 0 || c >= cols) return false;
         if (grid[r][c] == '#') return false;
@@ -7429,7 +7429,7 @@ bool SemanticSolver::simulate_phase0_observation() {
         return true;
     };
 
-    // BFS 璁＄畻璺濈锛堜笉鍥炴函璺緞锛?
+    // BFS 计算距离(不回溯路径)
     auto bfs_distance_fn = [&](point start, point goal) -> int {
         if (start == goal) return 0;
         bool visited[12][16];
@@ -7460,7 +7460,7 @@ bool SemanticSolver::simulate_phase0_observation() {
         return -1; // 涓嶅彲杈?
     };
 
-    // BFS 鑾峰彇璺緞骞舵瀯閫?Action 搴忓垪
+    // BFS 获取路径并构建 Action 序列
     auto bfs_build_path = [&](point start, point goal, SimpleVector<Action>& actions) {
         if (start == goal) return;
         bool visited[12][16];
@@ -7488,7 +7488,7 @@ bool SemanticSolver::simulate_phase0_observation() {
             }
         }
         if (!found) return;
-        // 鍥炴函璺緞
+        // 回溯路径
         point path_buf[192];
         int path_len = 0;
         point p = goal;
@@ -7507,7 +7507,7 @@ bool SemanticSolver::simulate_phase0_observation() {
         }
     };
 
-    // --- 3. 璐績鏈€杩戦偦閬嶅巻 ---
+    // --- 3. 贪心最近邻遍历 ---
     bool visited[32] = {false};
     point current = player;
     int total_dist = 0;
@@ -7556,7 +7556,7 @@ bool SemanticSolver::simulate_phase0_observation() {
                    obs_list[best_idx].target_pos.x, obs_list[best_idx].target_pos.y,
                    best_obs_point.x, best_obs_point.y, best_dist);
 
-        // --- 4. 鏋勯€犺矾寰勫苟鎵ц ---
+        // --- 4. 构建路径并执行 ---
         if (best_dist > 0) {
             SimpleVector<Action> path_actions;
             bfs_build_path(current, best_obs_point, path_actions);
@@ -7574,7 +7574,7 @@ bool SemanticSolver::simulate_phase0_observation() {
 
 void SemanticSolver::prepare_dry_run_identification() {
     if (game_mode != 0) {  // Semantic 妯″紡锛圕lassic 璧?infer_mapping锛?
-        // 浠?id 瀛楁鎺ㄥ real_id锛堟ā鎷?Phase 1 璇嗗埆缁撴灉锛?
+        // 由 id 字符推断 real_id(模拟 Phase 1 识别结果)
         for (int i = 0; i < box_count; i++) {
             if (boxes[i].active) {
                 mark_semantic_observation_success(true, i, boxes[i].id);  // id 瀛樺偍鐨勬槸 A-J
@@ -7602,10 +7602,10 @@ void SemanticSolver::solve() {
         PRINT_MSG("Error: Grid not allocated, cannot solve.\n");
         return;
     }
-    /* 绔埌绔鏃跺煁鐐癸紙浠?debug_stats 涓嬬敓鏁堬級锛?
-     * 鐩栦綇 solve() 鍏ㄧ▼鈥斺€斿惈 print_grid銆乮ter 鏃ュ織銆丮OVE EXEC 鎵撳嵃銆?
-     * execute_plan_step_by_step 绛夋墍鏈?UART 鍜岃绠楀紑閿€锛屽搴斾綘鎵嬫帢琛?
-     * 鐪嬪埌鐨?96s/110s 閭ｄ釜鍖洪棿銆備笅娆′笉鐢ㄦ墜鎺橈紝鐩存帴璇?TOTAL elapsed_ms 鍗冲彲銆*/
+    /* 端到端计时埋点(仅 debug_stats 下生效):
+     * 覆盖 solve() 全程——含 print_grid、inter 日志、MOVE EXEC 打印、
+     * execute_plan_step_by_step 等所有 UART 和 debug 输出,对应你手按串口
+     * 看到的 96s/110s 那个区间。下次不用手按,直接读 TOTAL elapsed_ms 即可。*/
     uint32_t t_solve_start = debug_stats ? rt_tick_get() : 0;
     auto print_dry_run_timing = [&](const char* reason) {
         if (!dry_run || !debug_stats) return;
@@ -7619,7 +7619,7 @@ void SemanticSolver::solve() {
                    s_classic_core_status);
     };
 
-    // 閲嶇疆瀛愰」璁℃椂/璁℃暟鐨勬殏瀛樺€硷紝閬垮厤涓婃娈嬬暀骞叉壈鏈鏈熬姹囨€绘姤鍛娿€?
+    // 重置子项计时/计数的暂存区,避免上段残留并防最后末端状态误报
     s_classic_build_ms    = 0;
     s_classic_core_ms     = 0;
     s_classic_core_status = "N/A";
@@ -7633,7 +7633,7 @@ void SemanticSolver::solve() {
 
     // 鐐稿脊鐢?bomb_count>0 鏁版嵁椹卞姩锛屼笉璁剧嫭绔嬫ā寮忋€侰lassic / Semantic 鐢?Phase 0 棣栫偣 ID 瑙傚療缁撴灉鍐冲畾銆?
 
-    // --- Initial Position Check ---
+    // --- 初始位置检查 ---
     if (dry_run) {
         if (debug_stats) SDBG_LOG("[SOLVER] dry_run: skip initial verify\n");
     } else {
@@ -7641,7 +7641,7 @@ void SemanticSolver::solve() {
         verify_position_with_openmv(player.x, player.y);
     }
     
-    // Update player position if correction happened
+    // 若发生校正则更新玩家位置
     int new_row = player.x;
     int new_col = player.y;
     int pose_project_ok = motion_pose_project_grid(&new_row, &new_col);
@@ -7659,8 +7659,8 @@ void SemanticSolver::solve() {
     }
     // ------------------------------
     
-    // --- Phase 0: Game Mode Detection ---
-    // Classic / Semantic 鐢遍鐐?ID 瑙傚療缁撴灉鍐冲畾锛圓-J 鈫?Semantic锛孨 鈫?Classic锛夛紝鐐稿脊鐢?bomb_count>0 鏁版嵁椹卞姩銆?
+    // --- Phase 0:游戏模式识别 ---
+    // Classic / Semantic 用观察点 ID 观察结果决定(A-J → Semantic,其他 → Classic),爆破用 bomb_count>0 数据驱动。
     SDBG_LOG("[DIAG-02] entering game mode detection\n");
     PRINT_MSG("Phase 0: Game Mode Detection...\n");
     SDBG_LOG("[PHASE0] enter: demo=%d box_count=%d player=(%d,%d)\n",
@@ -7668,8 +7668,8 @@ void SemanticSolver::solve() {
                box_count,
                player.x + 1, player.y + 1);
     if (box_count > 0) {
-        // Find the nearest reachable box by evaluating the shortest path
-        // to any free adjacent observation cell around each active box.
+        // 通过评估每个活跃箱子周围空闲观察格的最短路径,找最近可达箱子
+        // 选最优可达格子作为该箱子观察点
         point nearest_box(-1, -1);
         point best_neighbor(-1, -1);
         SimpleVector<point> best_path;
@@ -7694,7 +7694,7 @@ void SemanticSolver::solve() {
             SimpleVector<point> candidate_path;
             point candidate_neighbor(-1, -1);
             int candidate_path_len = 9999;
-            int candidate_alignment = 0;  // 0=涓嶈兘鎺? 1=鍙帹浣嗚繙绂荤洰鏍? 3=鍙帹涓旈潬杩戠洰鏍?
+            int candidate_alignment = 0;  // 0=不能推; 1=可推但远离目标; 3=可推且靠近目标
 
             for(int n=0; n<neighbors.size; ++n) {
                 point nb = neighbors[n];
@@ -7709,7 +7709,7 @@ void SemanticSolver::solve() {
 
                 SimpleVector<point> path = bfs_path(player, nb, obstacles);
                 if (!path.empty() || player == nb) {
-                    // 鎺ㄧ鏂瑰悜棰勫垽锛氫粠 nb 鎺?box锛岀瀛愪細鍚?box_pos-nb 鏂瑰悜绉诲姩
+                    // 推断方向预判:从 nb 推 box,箱子会沿 box_pos-nb 方向移动
                     int align = 0;
                     point push_dir(box_pos.x - nb.x, box_pos.y - nb.y);
                     point pushed_to(box_pos.x + push_dir.x, box_pos.y + push_dir.y);
@@ -7720,17 +7720,17 @@ void SemanticSolver::solve() {
                             if (obstacles[k] == pushed_to) { occ = true; break; }
                         }
                         if (!occ) {
-                            align = 1;  // 鍙帹锛屾湁鏁堟帹绠辨柟鍚?
+                            align = 1;  // 可推,有有效推方向
                             for(int t=0; t<target_count; ++t) {
                                 int before = abs(box_pos.x - targets[t].pos.x)
                                             + abs(box_pos.y - targets[t].pos.y);
                                 int after  = abs(pushed_to.x - targets[t].pos.x)
                                             + abs(pushed_to.y - targets[t].pos.y);
-                                if (after < before) { align = 3; break; }  // 鎺ㄨ繎鐩爣
+                                if (after < before) { align = 3; break; }  // 推近目标
                             }
                         }
                     }
-                    // 鏈夋晥璺緞闀?= 瀹為檯璺緞 - 瀵归綈濂栧姳锛堣嚦澶氬亸缃?姝ワ紝閬垮厤缁曡繙璺級
+                    // 有效路径长 = 实际路径 - 对齐奖励(至多偏移 3 步,避免绕远路)
                     int effective_len = path.size - align;
                     int prev_effective = candidate_path_len - candidate_alignment;
                     if (effective_len < prev_effective ||
@@ -7743,7 +7743,7 @@ void SemanticSolver::solve() {
                 }
             }
 
-            // If this box has no reachable observation cell, automatically try the next one.
+            // 若该箱子无任何可达观察格,自动跳到下一个箱子
             if (candidate_neighbor.x == -1) continue;
 
             int box_dist = heuristic(player, box_pos);
@@ -7768,7 +7768,7 @@ void SemanticSolver::solve() {
                        best_neighbor.x + 1, best_neighbor.y + 1,
                        best_path.size, best_alignment);
             if (best_neighbor.x != -1) {
-                // Move there
+                // 移动到该位置
                 SimpleVector<Action> move_actions;
                 for(int k=1; k<best_path.size; ++k) {
                      Action act; act.type = ActionType::MOVE; act.pos = best_path[k];
@@ -7825,13 +7825,13 @@ void SemanticSolver::solve() {
                     }
                 }
 
-                // --- Phase 0 Position Calibration via OpenART ---
+                // --- Phase 0:通过 OpenART 校准位置 ---
 #if ENABLE_PHASE0_CALIBRATION
                 SDBG_LOG("[DIAG-03] before calibrate_position_with_openart at observe=(%d,%d)\n", best_neighbor.x+1, best_neighbor.y+1);
                 const ObserverPose* pose_before_cal = get_solver_pose();
                 solver_log("Pre-Calibration Pos: %.1f, %.1f", pose_before_cal->x_cm, pose_before_cal->y_cm);
                 
-                // Call calibration function
+                // 调用校准函数
                 calibrate_position_with_openart(best_neighbor.x, best_neighbor.y);
                 SDBG_LOG("[DIAG-04] calibrate_position_with_openart returned\n");
                 
@@ -7843,7 +7843,7 @@ void SemanticSolver::solve() {
                 solver_log("Phase 0 Calibration SKIPPED. Pos: %.1f, %.1f", pose_skip_cal->x_cm, pose_skip_cal->y_cm);
 #endif
                 
-                // Turn to Face
+                // 转向面向目标
                 SDBG_LOG("[DIAG-05] before observation turn player=(%d,%d) box=(%d,%d)\n", player.x+1, player.y+1, nearest_box.x+1, nearest_box.y+1);
                 if (!execute_observation_turn(nearest_box, "phase0 rotate complete")) {
                     return;
@@ -7923,11 +7923,11 @@ void SemanticSolver::solve() {
                     print_grid();
                     SDBG_LOG("[DIAG-13] after 2nd print_grid, phase0 complete\n");
                 } else {
-                    // dry_run: simulate first observation using map IDs, no camera.
-                    // Detect game_mode from map content (A-J boxes = Semantic, otherwise Classic).
+                    // dry_run:用地图 ID 模拟首次观察,不用摄像头。
+                    // 从地图内容检测游戏模式(A-J 箱子 = Semantic,否则 Classic)。
                     {
-                        // parse_map assigns synthetic A/B IDs to Classic $ boxes too,
-                        // so distinguish by show_id: Semantic boxes have show_id=true.
+                        // parse_map 给 Classic $ 箱子也分配了合成 A/B ID,
+                        // 所以用 show_id 区分:Semantic 箱子 show_id=true。
                         bool has_semantic_id = dry_run_map_has_semantic_truth();
                         game_mode = has_semantic_id ? 1 : 0;
                         if (target_idx >= 0 && target_idx < box_count) {
@@ -7937,7 +7937,7 @@ void SemanticSolver::solve() {
                                 solver_log("dry_run Phase0: simulated box %c at (%d,%d)", sim_id,
                                            boxes[target_idx].pos.x + 1, boxes[target_idx].pos.y + 1);
                             } else {
-                                // Classic mode: mark box as observed (no semantic ID needed)
+                                // Classic 模式:标记箱子已观察(无需语义 ID)
                                 boxes[target_idx].verified = true;
                                 boxes[target_idx].show_id = false;
                                 boxes[target_idx].obs_failed = false;
@@ -7971,7 +7971,7 @@ void SemanticSolver::solve() {
             return;
         }
     }
-    // --- Phase 1: Identification ---
+    // --- Phase 1:识别 ---
     if (game_mode != 0) {  // Semantic 妯″紡闇€瑕?Phase 1 閫愮偣 ID 璇嗗埆锛孋lassic 璺宠繃
         PRINT_MSG("Phase 1: Identification...\n");
         
@@ -8061,7 +8061,7 @@ void SemanticSolver::solve() {
                 observation_request_model_if_needed(is_box, target_pos, plan.observe_pos);
             }
 
-            // 3. Move there
+            // 3. 移动到该位置
             SimpleVector<Action> move_actions;
             for(int k=1; k<plan.path.size; ++k) {
                  Action act; act.type = ActionType::MOVE; act.pos = plan.path[k];
@@ -8101,7 +8101,7 @@ void SemanticSolver::solve() {
             }
 #endif
 
-            // 4. Turn to Face
+            // 4. 转向面向
             if (!execute_observation_turn(target_pos, "turn to target complete")) {
                 return;
             }
@@ -8121,7 +8121,7 @@ void SemanticSolver::solve() {
 
                 if (!switch_timeout) {
                     rt_snprintf(last_action_status, sizeof(last_action_status), "P1 switch ok");
-                    // 5. Request ID
+                    // 5. 请求 ID
                     waiting_for_id = true;
                     incoming_id = 0;
                     rt_snprintf(last_action_status, sizeof(last_action_status), "P1 wait ID");
@@ -8136,7 +8136,7 @@ void SemanticSolver::solve() {
                              SDBG_LOG("[OBS-P1] demo disabled while waiting for ID, abort Phase 1\n");
                              return;
                          }
-                         if (rt_tick_get() - req_start > 10000) { // 10s timeout
+                         if (rt_tick_get() - req_start > 10000) { // 10s 超时
                              timeout = true;
                              if (is_box) { openmv_cancel_object_identification_request(); } else { openmv_cancel_digit_identification_request(); }
                              rt_snprintf(last_action_status, sizeof(last_action_status), "P1 ID timeout");
@@ -8157,7 +8157,7 @@ void SemanticSolver::solve() {
 #endif
             }
             
-            // 6. Update ID
+            // 6. 更新 ID
             if (switch_timeout) {
                 solver_log("Model switch timeout! Mark retry.");
                 SDBG_LOG("[OBS-P1] switch timeout, mark retry for %s at (%d,%d)\n",
@@ -8170,7 +8170,7 @@ void SemanticSolver::solve() {
                 SDBG_LOG("[OBS-P1] ID timeout, mark retry for %s at (%d,%d)\n",
                            observation_plan_type_name(is_box),
                            target_pos.x + 1, target_pos.y + 1);
-                buzzer_try_send(2); // Double beep for warning
+                buzzer_try_send(2); // 警告双响
                 mark_semantic_observation_failure(is_box, target_idx);
             } else if ((is_box && !(incoming_id >= 'A' && incoming_id <= 'J')) ||
                        (!is_box && !(incoming_id >= '0' && incoming_id <= '9'))) {
@@ -8194,7 +8194,7 @@ void SemanticSolver::solve() {
                            observation_plan_type_name(is_box),
                            target_pos.x + 1, target_pos.y + 1);
                 if (!dry_run) {
-                    buzzer_try_send(1); // Success beep
+                    buzzer_try_send(1); // 成功单响
                 }
                 if (apply_semantic_closure_inference()) {
                     rt_kprintf("[OBS-P1] closure inference applied after %s observation\n",
@@ -8208,18 +8208,18 @@ void SemanticSolver::solve() {
         PRINT_MSG("Phase 1: Skipped (Classic Mode)\n");
     }
     
-    // --- Phase 2: Pushing ---
+    // --- Phase 2:推箱子 ---
     if (game_mode == 0) {
-        // Classic mode: independent solve path
+        // Classic 模式:独立求解路径
         classic_solve_phase2();
     } else {
     SDBG_LOG("[PHASE2] enter: game_mode=%d box_count=%d\n", game_mode, box_count);
     PRINT_MSG("Phase 2: Pushing...\n");
     
-    // Re-infer mapping dynamically for Semantic mode (Classic uses infer_mapping() from ctor)
+    // Semantic 模式动态重推 mapping (Classic 用 ctor 的 infer_mapping())
     if (game_mode != 0) {
         mapping_count = 0;
-        bool target_used[MAX_TARGETS] = {0}; // Ensure 1-to-1 mapping
+        bool target_used[MAX_TARGETS] = {0}; // 保证 1-to-1 映射
         
         for(int b=0; b<box_count; ++b) {
             if (!boxes[b].active) continue;
@@ -8248,8 +8248,8 @@ void SemanticSolver::solve() {
             }
         }
         
-        // 纭墠缃潯浠讹細鎵€鏈夋椿璺冪瀛愬繀椤诲畬鎴愯瘑鍒苟寤?mapping锛屽惁鍒欐嫆缁濊繘鍏?Phase 2銆?
-        // 涔嬪墠杩欓噷鏄?warn-and-continue锛屼細瀵艰嚧鏈厤瀵圭瀛愮暀鍦ㄥ満涓娿€佸洖鏀炬甯哥粨鏉熶絾浠诲姟鏈畬鎴愩€?
+        // 确认前置条件:所有活跃箱子必须完成识别并建立 mapping,否则拒绝进入 Phase 2
+        // 之前这里是 warn-and-continue,会导致未配对箱子留在场上、回收不一致但任务未完成
         SDBG_LOG("[PHASE2] mapping_count=%d box_count=%d\n", mapping_count, box_count);
         if (mapping_count < box_count) {
             solver_log("FATAL: %d/%d boxes lack identification, Phase 2 blocked", box_count - mapping_count, box_count);
@@ -8266,7 +8266,7 @@ void SemanticSolver::solve() {
             return;
         }
     }
-    // In Classic Mode, mapping_count is already set by infer_mapping() in constructor based on map file IDs.
+    // Classic 模式,mapping_count 已在构造时由 infer_mapping() 基于地图文件 ID 设置。
     
     SimpleVector<int> pending_tasks;
     for(int i=0; i<mapping_count; ++i) {
@@ -8337,7 +8337,7 @@ void SemanticSolver::solve() {
                 }
                 solver_log("Sel: BOMB (%d,%d) P:%d", t.target.x, t.target.y, t.priority);
                 if (execute_bomb_task(t.target)) {
-                    capture_replay_frame();  // capture post-bomb state
+                    capture_replay_frame();  // 抓取 bomb 后状态
                     action_taken = true;
                     break;
                 } else if (strncmp(last_action_status, "Pose desync", 11) == 0 ||
@@ -8365,7 +8365,7 @@ void SemanticSolver::solve() {
                         return;
                     }
 
-                    // Verify against actual box position (not just planned result)
+                    // 对照实际箱子位置(不只是计划结果)校验
                     bool reached_target = false;
                     int bi = get_box_index_by_map_idx(t.map_idx);
                     if (bi >= 0 && bi < box_count && !boxes[bi].active) {
@@ -8444,7 +8444,7 @@ void SemanticSolver::solve() {
                 set_box_pos_by_map_idx(buf_res.map_idx, buf_res.target_pos);
                 player = buf_res.new_player_pos;
 
-                // Check if buffer push delivered the box to a target
+                // 检查 buffer 推是否把箱子送到了目标位
                 bool buf_on_target = false;
                 {
                     int buf_bi = get_box_index_by_map_idx(buf_res.map_idx);
@@ -8463,13 +8463,13 @@ void SemanticSolver::solve() {
                 action_taken = true;
             } else {
                 // --- 璺ㄦā寮忓厹搴?classic_try_buffer_unblock(妯″紡鏃犲叧) ---
-                // find_buffer_move 鎵?浠绘剰涓€鍙兘鎺ㄧ殑绠卞瓙"鎺ㄥ埌绌洪棽鏍?
+                // find_buffer_move 找任意一个能推的箱子推到空闲格
                 // 姣旇緝娉?classic_try_buffer_unblock 涓撻棬鎵?鍏?INF 琛岀殑
                 // stuck box + 鎸¤矾 blocker"鍋氱簿纭?buffer,澶勭悊 caged 閾惧紡
-                // 閿佹銆傝涔夋ā寮忎笅浠讳綍琚崱鐨勭瀛?閲嶅 ID 浜掗攣銆佸闂村绠?
-                // 绛?涔熻兘琚繖姝ュ鐞嗐€?
+                // 锁定。但语义模式下任何被卡住的箱子,重 ID 互锁或墙挡住
+                // 都能被这一步处理。
                 {
-                    // 鎶?pending_tasks 鐨?mapping 绱㈠紩杞垚 boxes[] 鏁扮粍绱㈠紩
+                    // 把 pending_tasks 的 mapping 索引转成 boxes[] 数组索引
                     int box_indices_buf[MAX_BOXES];
                     int nb_buf = 0;
                     for (int pp = 0; pp < pending_tasks.size; ++pp) {
@@ -8479,8 +8479,8 @@ void SemanticSolver::solve() {
                             box_indices_buf[nb_buf++] = bi;
                         }
                     }
-                    // classic_compute_raw_cost 鍐呴儴鍙敤 targets[] 鏁扮粍涓嬫爣
-                    // 绠?A* 璺緞,鎵€浠ヨ繖閲岀洿鎺ョ粰鎵€鏈夌洰鏍囦笅鏍?妯″紡鏃犲叧)銆?
+                    // classic_compute_raw_cost 内部直接用 targets[] 数组下标
+                    // A* 路径,所以这里直接给所有目标下标(模式无关)。
                     int tgt_indices_buf[MAX_TARGETS];
                     int nt_buf = 0;
                     for (int ti = 0; ti < target_count; ++ti) {
@@ -8555,7 +8555,7 @@ void SemanticSolver::solve() {
     }
     SDBG_LOG("[PHASE2] while loop exited, entering Phase 3\n");
     } // end of else (Semantic Phase 2)
-    // --- Phase 3: Return to Start (Optional) ---
+    // --- Phase 3:返回起点(可选) ---
     if (dry_run) {
         if (debug_stats) SDBG_LOG("[SOLVER] dry_run: skip Phase 3 return\n");
         print_dry_run_timing("dry_run end");
@@ -8578,7 +8578,7 @@ void SemanticSolver::solve() {
 
         // 3. 鏍规嵁寮€鍏冲喅瀹氳繑鍥炴柟寮?
 #if ENABLE_RETURN_OBSTACLE_AVOID
-        // BFS 璺緞瑙勫垝鏂瑰紡锛堥€夋嫨鎬э級
+        // BFS 路径规划方式(选择性)
         SDBG_LOG("[P3-RETURN] exec BFS visual mode anchor_g0=(%d,%d) anchor_g1=(%d,%d)\n",
                    return_target.anchor_row_g0, return_target.anchor_col_g0,
                    return_target.anchor_row_g0 + 1, return_target.anchor_col_g0 + 1);
@@ -8674,9 +8674,9 @@ void SemanticSolver::solve() {
 
         rt_kprintf("[P3-HANDOFF] return recheck confirmed NOMAP, enter handoff stage\n");
 #else
-        // 涓€娈靛紡杩旇埅锛氳瑙夊紩瀵煎畬鎴愬悗鐩存帴杩涘叆 handoff锛屼笉鍋?NOMAP 澶嶆涓庤ˉ鍋夸綅绉汇€?
-        // 閬垮厤鍥?OpenART 鐨勫湴鍥惧垽瀹氭粸鍚?璇垽瀵艰嚧灏嗗凡鍦ㄥ彂杞﹀尯鐨勫皬杞︽部 +1.0 G0 鍐嶆帹涓€鏍硷紝
-        // 娑电洊鍘?"return_recheck_reset + 缁撴潫" 鍒嗘敮锛屼娇鍚庣画 handoff 鐘舵€佹満璧版甯告祦绋嬨€?
+        // 一段返航导航:标志位引导完成后直接进入 handoff,不做 NOMAP 复检和回零位
+        // 避免 OpenART 地图判定耗时导致已在发车区的小车被 +1.0 G0 误推
+        // 盖住"return_recheck_reset + 终结"分支,使后续 handoff 状态机更顺
         rt_kprintf("[P3-HANDOFF] one-shot return (recheck compensation disabled), enter handoff stage\n");
         return_recheck_reset();
 #endif
@@ -8691,10 +8691,10 @@ void SemanticSolver::solve() {
         PRINT_MSG("Reached maximum auto run limit (%d). Halting.\n", MAX_AUTO_RUN_LIMIT);
         second_departure_set_error(SD_ERR_MAX_RUN_REACHED, "auto run limit reached");
         ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "宸茶揪鏈€澶у彂杞︽鏁?鍋滄杩愯");
-        return; // 杈惧埌娆℃暟闄愬埗锛屼笉鍐嶄笅鍙?$REMAP$ 鍜岃姹傚湴鍥撅紝鐩存帴鎸傝捣绾跨▼
+        return; // 达到次数限制,不再下放 $REMAP$ 和换地图,直接踢起流程
     }
 
-    // 浠诲姟瀹屾垚鍚庡洖鍒板彂杞﹀尯锛屾竻鐞嗙姸鎬侊紝绛夊緟瑙嗚绔噸鎵苟鐢变覆鍙ｇ嚎绋嬫帴绠″彂杞?
+    // 任务完成后回到发车区,清理状态,等待视觉端重新识别并用覆写钩接管发车
     SDBG_LOG("[P3-DIAG-07] post-proc enter\n");
     PRINT_MSG("Level completed. Return dock target reached. Triggering REMAP and yielding to UART thread...\n");
     ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_YELLOW, "鍏冲崱瀹屾垚 鍑嗗閲嶆壂");
@@ -8724,38 +8724,38 @@ void SemanticSolver::solve() {
     // 强制 turn 会让发车前原地多转 360° 内任意角, 既费时又容易把车转出发车区。
     // 2026-06-03: 加 SECOND_DEPARTURE_ANGLE_BIAS_DEG 漂移补偿 (宏定义在文件顶部)
     current_angle += SECOND_DEPARTURE_ANGLE_BIAS_DEG;
-//    SDBG_LOG("[P3-RETURN] second departure: KEEP current_angle=%d (no turn to recorded heading), bias=%.2f°\n",
+//    SDBG_LOG("[P3-RETURN] 二次发车:保持当前角度=%d (不转向已记录航向),偏移=%.2f°\n",
 //               (int)current_angle, (double)SECOND_DEPARTURE_ANGLE_BIAS_DEG);
 //    rt_thread_mdelay(200);
 #endif
     imu_heading_default_set_deg(current_angle);
     SDBG_LOG("[P3-DIAG-08] head aligned\n");
     
-//    // 閫氳繃涓插彛妯″潡鐨勬樉寮?handoff 鎺ュ彛閲嶆柊甯冮槻涓嬩竴杞彂杞︼紝
+//    // 通过串口模块的显示 handoff 接口重新让下一轮发车,
 //    // 閬垮厤姹傝В鍣ㄧ洿鎺ユ搷浣滀覆鍙ｅ唴閮ㄦ爣蹇椾綅锛岄€犳垚鐘舵€佽亴璐ｆ贩鍙犮€?
 //    start_zone_handoff_prepare_for_restart();
-//    SDBG_LOG("[P3-DIAG-09] handoff re-armed\n");
+//    SDBG_LOG("[P3-DIAG-09] handoff 重新就绪\n");
 //    
 //    // 銆愪慨澶嶃€戯細蹇呴』鍚屾椂娓呯┖涓插彛鐨?last_map 缂撳瓨銆?
-//    // 鍚﹀垯绗笁娆″彂杞︽椂锛屽鏋滆瑙夌鍙戞潵鐨?NOMAP 鍜岀浜屾鍙戣溅鍓嶇殑 NOMAP 涓€妯′竴鏍凤紝
-//    // 闃叉姈閫昏緫 (strcmp(local_buf, openmv_last_map) == 0) 浼氫竴鐩存垚绔嬶紝鎴栬€呬竴鐩翠笉鎴愮珛锛屽鑷存棤娉曡Е鍙?
+//    // 否则第三轮发车时,若标志位发来的 NOMAP 和第二轮发车前的 NOMAP 一模一样,
+//    // 防呆逻辑 (strcmp(local_buf, openmv_last_map) == 0) 会一直成立,或者一直不成立,均无法触发
     extern char openmv_last_map[256];
     extern volatile bool openmv_last_valid;
     openmv_last_map[0] = '\0';
     openmv_last_valid = false;
 //    
-//    // 鍙戦€侀噸鎵寚浠わ紝杩欎細瀵艰嚧瑙嗚绔繘鍏ュ鎵捐竟妗嗙姸鎬佸苟澶ф鐜囧彂閫?NOMAP
+//    // 发送重定位,这会导致视觉端进入无主面板状态并大概率发 NOMAP
 //    openmv_send_remap();
-////    SDBG_LOG("[P3-DIAG-10] REMAP sent\n");
-////    rt_thread_mdelay(200); // 绛夊緟瑙嗚绔鐞嗛噸缃寚浠?
+////    SDBG_LOG("[P3-DIAG-10] REMAP 已发送\n");
+////    rt_thread_mdelay(200); // 等待视觉端处理重定位
 //    rt_thread_mdelay(20);
-//    // 銆愬叧閿慨澶嶃€戯細寮€鍚噸鏂拌姹傚湴鍥炬爣蹇椾綅銆?
-//    // 濡傛灉涓嶈皟鐢ㄦ鍑芥暟锛屽皬杞︿笉浼氬彂閫?REQ:MAP锛孫penART 绔篃涓嶄細鍥炲 NOMAP
+//    // 【关键修复】:开启重新换地图标记位。
+//    // 如果不调用此函数,小车不会发送 REQ:MAP,OpenART 端也不会返 NOMAP
 //    openmv_request_map();
 //    
 //    // 褰撳墠姹傝В鍣ㄧ嚎绋嬪厜鑽ｉ€€浼戯紝璁╁嚭 CPU 缁?serial_uart.c 鐨勪覆鍙ｆ帴鏀剁嚎绋嬨€?
 //    // 褰撲覆鍙ｇ嚎绋嬫敹鍒扮ǔ瀹氱殑 NOMAP 鏃讹紝瀹冧細璐熻矗鎷夎捣 trigger_leave_start_zone()銆?
-//    SDBG_LOG("[P3-DIAG-11] Phase3 done\n");
+//    SDBG_LOG("[P3-DIAG-11] Phase3 完成\n");
 
 //-------------------
    // 【2026-06-05 省赛省时】返航到达 dock 后不再切到 ARMED_WAIT_NOMAP 等视觉端 NOMAP,
@@ -8767,14 +8767,14 @@ void SemanticSolver::solve() {
    // 这样省掉了视觉端 2 次稳定 NOMAP 的 ~430ms 防抖 + 1s 起步 delay = ~1.4s。
    extern void trigger_leave_start_zone(void);
    trigger_leave_start_zone();
-//   SDBG_LOG("[P3-DIAG-09/10/11] one-shot: bypass NOMAP wait, direct trigger leave_start\n");
+//   SDBG_LOG("[P3-DIAG-09/10/11] 一次性:绕过 NOMAP 等待,直接触发 leave_start\n");
 
 
 //-----------
 }
 
-// 瀹氫箟榛樿鍦板浘锛堢‖缂栫爜锛夛紝瀛樻斁鍦?SDRAM
-// Select map from maps.h: map_box, map_2, map_3, map_4, map_5, map_6, map_7
+// 定义默认地图(硬编码),存放在 SDRAM
+// 从 maps.h 选择地图:map_box, map_2, map_3, map_4, map_5, map_6, map_7 (含标识符,保持英文名)
 static const char* default_map_str = map_4;
 
 static void semantic_solve_entry(void* parameter) {
@@ -8797,13 +8797,13 @@ extern "C" void semantic_solve(void) {
     if (existing_tid != RT_NULL) {
         rt_kprintf("Warning: Old solver thread found, trying to delete...\n");
         // 銆愪慨澶嶃€戯細瀵逛簬閫氳繃 rt_thread_create 鍔ㄦ€佸垱寤虹殑绾跨▼锛屽簲璇ヤ娇鐢?rt_thread_delete
-        // 鑰屼笉鏄?rt_thread_detach (浼氬鑷?assertion failed 鎶ラ敊姝绘満)
+        // 而不是 rt_thread_detach (会触发 assertion failed 报错死机)
         rt_thread_delete(existing_tid);
-        rt_thread_mdelay(50); // Small delay to let system breathe
+        rt_thread_mdelay(50); // 短暂延时让系统喘口气
     }
     
-    // Create a thread with large stack (64KB) to prevent stack overflow
-    // and run the solver in it.
+    // 创建大栈线程(64KB)防止栈溢出
+    // 并在其中运行求解器。
     rt_thread_t tid = rt_thread_create("solver", semantic_solve_entry, RT_NULL, 
                                        64 * 1024, 
                                        20, 20);
@@ -8826,8 +8826,8 @@ static void openmv_fill_map_buffer(const char* map_12x16) {
     }
 
     // 閫昏緫浼樺寲锛?
-    // UART 灞傚凡灏嗘暟鎹牸寮忓寲涓?12琛?* 16鍒楋紙甯︽崲琛岀锛?
-    // 姝ゅ鐩存帴鎷疯礉瑙ｆ瀽锛屼笉鍐嶈繘琛屼换浣曟棆杞?
+    // UART 层已将数据格式化为 12行 × 16列(带换行符)
+    // 此处直接拷贝进解析,不再进行任何旋转
     
     int idx = 0;
     const char* p = map_12x16;
@@ -8835,7 +8835,7 @@ static void openmv_fill_map_buffer(const char* map_12x16) {
     for (int r = 0; r < 12; ++r) {
         for (int c = 0; c < 16; ++c) {
             char ch = '-';
-            // 瀵绘壘涓嬩竴涓湁鏁堝瓧绗?
+            // 查找下一个有效字符
             while (*p) {
                 char temp = *p++;
                 if (temp != '\r' && temp != '\n') {
@@ -8949,20 +8949,20 @@ static void openmv_path_thread_entry(void* parameter) {
         solver->solve();
         fault_monitor_mark(FAULT_BC_OMVPATH_SOLVE_RETURN, "omvpath_solve_return");
 #if 0
-        // [DISABLED] openmv_show_path_on_lcd() 鍦?OpenMV 鍦板浘姹傝В璺緞锛坥mvpath锛夋墽琛屼笂涓嬫枃涓?
+        // [已禁用] openmv_show_path_on_lcd() 在 OpenMV 地图求解路径(omvpath)执行上下文里
         // 鐩存帴璋冪敤 ips200_fill_rect / ips200_show_string 绛夊簳灞?SPI LCD 鎿嶄綔锛?
-        // 涓?main 绾跨▼鎸佺画鎵ц鐨?ipsPhone_show 绯诲垪璋冪敤骞跺彂璁块棶鍚屼竴 SPI 鎬荤嚎銆?
-        // 鐢变簬涓や晶鍧囨棤浜掓枼淇濇姢锛孲PI 鏃跺簭琚牬鍧忥紝瑙﹀彂 HardFault 瀵艰嚧绯荤粺姝绘満銆?
-        // 杩欎笌姝ゅ墠 draw_grid_lcd() 琚鐢ㄧ殑鏍瑰洜瀹屽叏涓€鑷达紙SPI 鎬荤嚎绔炰簤锛夈€?
+        // 与 main 线程持续的 ipsPhone_show 系列调用并发访问同一 SPI 总线。
+        // 由于两侧均无互斥保护,SPI 时序被打断,触发 HardFault 导致系统死机。
+        // 这与之前 draw_grid_lcd() 被强制停用的原因完全一致(SPI 总线冲突)。
         //
-        // [璇婃柇瀹氫綅] 閫氳繃 DIAG 璇婃柇鏃ュ織纭锛氭鏈虹ǔ瀹氬彂鐢熷湪
+        // [诊断定位] 通过 DIAG 诊断日志确认:卡死必定发生在
         //   [MOVE EXEC] result=REACHED 涔嬪悗銆佹湰鍑芥暟璋冪敤澶勶紙FAULT_BC_OMVPATH_SEND_PATH
-        //   鏍囪涔嬪墠锛夛紝涓?draw_grid_lcd 姝绘満鐜拌薄鍚诲悎锛屾牴鍥犲垽鏂竴鑷淬€?
+        //   标志位之前),与 draw_grid_lcd 死机现场吻合,根因判断一致。
         //
-        // [鎭㈠鏉′欢] 鑻ュ悗缁渶鍦ㄨ璺緞涓樉绀鸿矾寰勶紝蹇呴』婊¤冻浠ヤ笅涔嬩竴锛?
+        // [关闭条件] 若后续需在求解路径上显示路径,必须满足以下两条:
         //   1. 寮曞叆鍏ㄥ眬 LCD 浜掓枼閿侊紝姹傝В绾跨▼涓?main 绾跨▼鍧囨寔閿佸悗鍐嶆搷浣?SPI锛?
-        //   2. 鏀圭敤涓荤嚎绋嬩唬鐞嗗埛鏂版柟妗堬細鏈嚎绋嬪彧鍐欐爣蹇椾綅/缂撳啿鍖猴紝
-        //      main 寰幆杞鍚庣粺涓€璋冪敤 LCD 鍒锋柊锛屽交搴曢伩鍏嶈法绾跨▼ SPI 骞跺彂銆?
+        //   2. 改用主线程代理刷新方案:主线程仅写标记位/缓冲,
+        //      main 主循环每帧统一调用 LCD 刷新,彻底避免跨线程 SPI 并发。
         openmv_show_path_on_lcd(path);
 #endif
         fault_monitor_mark(FAULT_BC_OMVPATH_SEND_PATH, "omvpath_send_path");
@@ -9014,9 +9014,9 @@ extern "C" void semantic_solve_openmv_path(const char* map_16x12) {
     if (!map_16x12) return;
     semantic_diag_dump_start_context("semantic_solve_openmv_path", map_16x12);
 
-    // The next run may arrive while the previous omvpath worker is still
-    // finishing teardown. Wait briefly for a clean handoff instead of rejecting
-    // the next solve request outright.
+    // 下一次跑可能在前一个 omvpath worker 仍在
+    // 清理时到达。稍等以干净交接,而不是直接拒绝
+    // 下一个求解请求。
     if (!wait_for_openmv_solver_idle(OPENMV_SOLVER_REENTRY_WAIT_TIMEOUT_MS)) {
         rt_kprintf("Warning: omvpath worker did not become idle, skip re-entry.\n");
         return;
@@ -9053,7 +9053,7 @@ extern "C" void semantic_solve_openmv_path_wifi(const char* map_16x12) {
     rt_mutex_release(openmv_path_mutex);
     strncpy(openmv_map_cache, map_16x12, sizeof(openmv_map_cache) - 1);
     openmv_map_cache[sizeof(openmv_map_cache) - 1] = '\0';
-    // 绾跨▼鏍?64KB锛氬師 32KB锛屽悓 omvpath锛屽ぇ鍦板浘涓嬪灞傝皟鐢ㄥ瓨鍦ㄦ爤婧㈠嚭椋庨櫓锛屾墿澶у埌 64KB銆?
+    // 线程栈 64KB:原 32KB,同 omvpath,大地图下递归调用存在栈溢出风险,扩大至 64KB。
     rt_thread_t tid = rt_thread_create("omvpathw", openmv_path_wifi_thread_entry, RT_NULL, 64 * 1024, 18, 20);
     if (tid != RT_NULL) {
         rt_thread_startup(tid);
@@ -9087,7 +9087,7 @@ extern "C" void semantic_preview_map_openmv_wifi(const char* map_16x12) {
     wifi_spi_send_map(map_16x12);
 }
 
-// Added cache update function
+// 新增缓存更新函数
 extern "C" void semantic_update_map_cache(const char* map_data) {
     if (!map_data) return;
     strncpy(openmv_map_cache, map_data, sizeof(openmv_map_cache) - 1);
@@ -9107,13 +9107,13 @@ extern "C" void semantic_init_pos_from_map(const char* map_data) {
             r++;
             c = 0;
         } else if (*p == '\r') {
-            // skip
+            // 跳过
         } else {
             if (*p == '@') {
                 set_current_position_from_grid(r, c);
                 // rt_kprintf("Found player at (%d, %d)\n", r, c);
                 
-                // Initialize solver current position globals (1-based)
+                // 初始化 solver 当前位置全局变量(1-based)
                 solver_current_row = r + 1;
                 solver_current_col = c + 1;
                 return;
@@ -9151,14 +9151,14 @@ extern "C" void solve_now(void) {
         semantic_solve_openmv_path(openmv_map_cache);
     } else {
         rt_kprintf("No map cached! Send map via UART8 first.\n");
-        // Optional: Use default map for testing
+        // 可选:使用默认地图测试
         // semantic_solve_openmv_path(default_map_str);
     }
 }
 MSH_CMD_EXPORT(solve_now, Solve map received from OpenMV);
 
 // =========================================================================
-// Classic Solver Implementation (game_mode == 0)
+// Classic 求解器实现 (game_mode == 0)
 // =========================================================================
 
 int SemanticSolver::classic_find_free_target_at(point pos) const {
@@ -9177,9 +9177,9 @@ int SemanticSolver::classic_find_free_target_at(point pos) const {
  * 瀵瑰簲澶存枃浠?semantic_solver_port.h 鐨勫０鏄庝篃宸插悓姝ュ垹闄ゃ€?
  * ------------------------------------------------------------------ */
 
-// 寮€鏀惧湴鍥惧揩妫€锛氱鈫掔洰鏍?L 鍨嬬洿绾夸笂鏃犻殰纰嶏紙澧?+ 鍏朵粬绠憋級锛岀洿鎺ヨ繑鍥炰及绠椾唬浠凤紝
-// 璺宠繃瀹屾暣 A*銆傝繑鍥?-1 琛ㄧず蹇涓嶅彲鐢紝璋冪敤鏂瑰簲鍥為€€鍒?A*銆?
-// 浠ｄ环涓?classic_compute_real_cost 璇箟涓€鑷达細鎺ㄧ姝?+ 鐜╁姝ヨ + 绌鸿蛋鎯╃綒 + 杞悜鎯╃綒銆?
+// 开放地图快查:箱子 → 目标 L 形直线上无障碍(墙 + 其他箱),直接返回 -1 代价值。
+// 跳过完整 A*。返回 -1 表示快查不可用,调用方再走 A*。
+// 含义与 classic_compute_real_cost 定义一致:推 1 步 + 玩家步数 + 空跑惩罚 + 转向惩罚。
 int SemanticSolver::classic_try_fast_cost(int box_idx, int target_idx) {
     point box_pos = boxes[box_idx].pos;
     point tgt_pos = targets[target_idx].pos;
@@ -9191,7 +9191,7 @@ int SemanticSolver::classic_try_fast_cost(int box_idx, int target_idx) {
     int sr = (dr > 0) ? 1 : (dr < 0) ? -1 : 0;
     int sc = (dc > 0) ? 1 : (dc < 0) ? -1 : 0;
 
-    // 杈呭姪锛氭壂鎻忕洿绾?(r1,c1)鈫?r2,c2) 鏄惁鏃犲涓旀棤鍏朵粬娲昏穬绠?
+    // 扫一遍:判断直线 (r1,c1)→(r2,c2) 上是否无墙且无其他活跃箱
     auto line_clear = [&](int r1, int c1, int r2, int c2) -> bool {
         int ls = (r2 > r1) ? 1 : (r2 < r1) ? -1 : 0;
         int lc = (c2 > c1) ? 1 : (c2 < c1) ? -1 : 0;
@@ -9211,7 +9211,7 @@ int SemanticSolver::classic_try_fast_cost(int box_idx, int target_idx) {
         return true;
     };
 
-    // L 鍨嬩袱鏉″€欓€夎矾寰勶細鍏堣鍚庡垪 / 鍏堝垪鍚庤
+    // L 形两条边选路径:先行后列 / 先列后行
     bool row_first = line_clear(box_pos.x, box_pos.y, tgt_pos.x, box_pos.y)
                   && line_clear(tgt_pos.x, box_pos.y, tgt_pos.x, tgt_pos.y);
     bool col_first = line_clear(box_pos.x, box_pos.y, box_pos.x, tgt_pos.y)
@@ -9221,8 +9221,8 @@ int SemanticSolver::classic_try_fast_cost(int box_idx, int target_idx) {
 
     int pushes = abs(dr) + abs(dc);
 
-    // 鐜╁鍒版帹绠辫捣濮嬩綅鐨勬琛岃窛绂汇€備笉鑳界敤 Manhattan锛氳糠瀹浘閲岄殧澧欏緢甯歌锛?
-    // 浼板皬璇ュ€间細璁?Hungarian/lookahead 閫夋嫨瀹為檯寰堣繙鐨勭瀛愩€?
+    // 玩家到推算起点的实际距离。不能用 Manhattan:在满墙地图里隔墙估算非常乐观,
+    // 减小该值:让 Hungarian/lookahead 选实际更远的箱子。
     static int16_t fast_player_dist[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
     for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri) {
         for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci) {
@@ -9282,7 +9282,7 @@ int SemanticSolver::classic_try_fast_cost(int box_idx, int target_idx) {
     if (sc != 0) try_push_pos(point(box_pos.x, box_pos.y - sc));
     if (init_walk >= 9999) return -1;
 
-    // 鏂瑰悜鍒囨崲鏃剁殑鐜╁閲嶅畾浣嶆琛?
+    // 方向切换时的玩家重定位
     int reposition = 0;
     if (dr != 0 && dc != 0) {
         int rep_rf = abs(tgt_pos.x - sr - tgt_pos.x) + abs(box_pos.y - (tgt_pos.y - sc));
@@ -9308,7 +9308,7 @@ int SemanticSolver::classic_compute_real_cost(int box_idx, int target_idx) {
 
     if (box_pos == tgt_pos) return 0;
 
-    // 寮€鏀惧湴鍥惧揩妫€锛歀 鍨嬫棤闅滅鍒欒烦杩?A*
+    // 开放地图快查:L 形无障碍则跳过 A*
 #ifdef CLASSIC_FAST_PATH
     {
         int fast = classic_try_fast_cost(box_idx, target_idx);
@@ -9316,7 +9316,7 @@ int SemanticSolver::classic_compute_real_cost(int box_idx, int target_idx) {
     }
 #endif
 
-    // 鍥為€€鍒板畬鏁?A*锛堣鐘舵€侊紝涓嶄慨鏀癸級
+    // 回退到完整 A*(无快查时,跳过不修改)
     SubtaskResult res = solve_subtask_by_pos(box_pos, tgt_pos);
 
     if (!res.success) return CLASSIC_INF_COST;
@@ -9341,7 +9341,7 @@ int SemanticSolver::classic_compute_raw_cost(int box_idx, int target_idx) {
 }
 
 void SemanticSolver::classic_build_cost_matrix(int* cost, int* box_indices, int nb, int* target_indices, int nt) {
-    // cost is nb x nt matrix, row-major: cost[b * nt + t]
+    // cost 是 nb x nt 矩阵,行优先: cost[b * nt + t]
     for (int b = 0; b < nb; ++b) {
         for (int t = 0; t < nt; ++t) {
             cost[b * nt + t] = classic_compute_real_cost(box_indices[b], target_indices[t]);
@@ -9402,7 +9402,7 @@ bool SemanticSolver::classic_try_path_bomb_unblock(const int* box_indices, int n
     //   复杂度: ≤10 wall × (1 collect_blast + 1 assignment) < 1ms.
     //   save/restore 范围: grid (blast 改 '#'), bombs[]/bomb_count (移除 1 颗).
     auto path_feasible_after_blast = [&](point wall) -> bool {
-        // 1. save grid + bombs
+        // 1. 保存 grid + bombs
         char grid_save[32][32];
         for (int r = 0; r < rows; ++r)
             for (int c = 0; c < cols; ++c)
@@ -9436,7 +9436,7 @@ bool SemanticSolver::classic_try_path_bomb_unblock(const int* box_indices, int n
         bool feasible = classic_assignment_has_finite_solution(
             box_indices, nb, target_indices, nt, RT_NULL);
 
-        // 5. restore
+        // 5. 恢复
         for (int r = 0; r < rows; ++r)
             for (int c = 0; c < cols; ++c)
                 grid[r][c] = grid_save[r][c];
@@ -9842,33 +9842,33 @@ bool SemanticSolver::classic_estimate_bomb_unblock_cost(const int* box_indices, 
 }
 
 // -----------------------------------------------------------------------------
-// classic_try_buffer_unblock 鈥?闈?bomb 鍏滃簳,澶勭悊 caged box 閾惧紡閿佹
+// classic_try_buffer_unblock —— 非 bomb 兜底,处理 caged box 死锁锁死
 //
 // 瑙﹀彂鍦烘櫙: 1-step lookahead 瀵规墍鏈夊€欓€夐兘鎶?"infeasible remainder"
-//   (鍓╀綑绠卞瓙閲屾湁 2+ 涓叏 INF 鐨?stuck box),涓?bomb_count==0銆?
-//   1 姝ュ墠鐬荤湅涓嶅嚭 "鍏堟帹 A 闂存帴瑙ｆ斁 B" 鐨勯摼寮忎緷璧?浣嗙函璐績杩唬
-//   閲嶅缓 cost 鐭╅樀灏辫兘鑷劧瑙ｅ紑鈥斺€旀湰鍑芥暟灏辨槸琛ヨ繖涓€鎵嬨€?
+//   (剩余箱子中有 2+ 个全 INF 的 stuck box),且 bomb_count==0。
+//   1 步前瞻看不出 "先推 A 间接释放 B" 的链式依赖,但纯贪婪求解
+//   重建 cost 矩阵就能自然解开 —— 本函数就是填这一手。
 //
 // 绛栫暐:
 //   1) 閲嶅缓 cost 鐭╅樀(鏃?bomb 鏃剁洿鎺ヨ皟 classic_compute_raw_cost)
 //   2) 鎵惧叏 INF 琛?鈫?stuck box
-//   3) 鎵?stuck box 鐨?4 閭诲眳,琚彟涓€鍙椿璺冪瀛愬崰鐨勫氨鏄?blocker
-//   4) 缁?blocker 鎵句竴涓潪澧欍€侀潪鍏朵粬绠便€侀潪鐩爣銆侀潪姝昏儭鍚岀殑 buffer_pos
-//      (浼樺厛閫夌 stuck box 閭诲眳鏈€杩戠殑鏍?杩欐牱鎺ㄨ繃鍘诲悗 stuck box 瑙ｉ攣鍙楃泭鏈€澶?
+//   3) 找 stuck box 的 4 邻居,被另一台活跃箱子堵的就是 blocker
+//   4) 给 blocker 找一个非墙、非其他箱、非目标、非自身同样的 buffer_pos
+//      (优先选离 stuck box 邻居最近的格,这样推过去后 stuck box 解锁受益最大)
 //   5) solve_subtask_by_pos 楠岃瘉 A* 鐪熻兘鎺?
 //   6) execute + set_box_pos + 鏇存柊 player / last_buffer,return true
-//      璁╀富寰幆 continue 閲嶅缓 cost 鐭╅樀
+//      让主循环 continue 重建 cost 矩阵
 //   7) last_buffer_id / last_buffer_from 鎶楀洖鐜?
 //
-// 澶嶆潅搴? 姣忔璋冪敤 O(nb*nt + stuck * 4 * 4) 鐨?A* 璇曟帰,杩滀綆浜?
-//   1-step lookahead 閲嶇畻 Hungarian 鐨勬垚鏈€傚け璐ョ珛鍗宠繑鍥?false,
-//   涓嶅奖鍝嶄富璺緞銆?
+// 复杂度:每次调用 O(nb*nt + stuck * 4 * 4) 的 A* 试探,远低于
+//   1-step lookahead 重算 Hungarian 的成本。一旦失败立即返回 false,
+//   不影响主路径。
 // -----------------------------------------------------------------------------
 bool SemanticSolver::classic_try_buffer_unblock(const int* box_indices, int nb,
                                                 const int* target_indices, int nt) {
     if (nb <= 0 || nt <= 0) return false;
 
-    // --- Step 1: 鎵竴閬嶆垚鏈煩闃?鎵惧叏 INF 鐨?stuck 琛?-----------------
+    // --- Step 1: 找一圈成本矩阵里全 INF 的 stuck 行 -----------------
     int stuck_local_idx[MAX_BOXES];
     int stuck_count = 0;
     for (int b = 0; b < nb && stuck_count < MAX_BOXES; ++b) {
@@ -9911,7 +9911,7 @@ bool SemanticSolver::classic_try_buffer_unblock(const int* box_indices, int nb,
                 nb_pos.y < 0 || nb_pos.y >= cols) continue;
             if (is_wall(nb_pos.x, nb_pos.y)) continue;
 
-            // 鎵惧摢鍙椿璺冪瀛愬崰浜?nb_pos(blocker)
+            // 找哪台活跃箱子堵了 nb_pos(blocker)
             int blocker_idx = -1;
             for (int b2 = 0; b2 < box_count; ++b2) {
                 if (!boxes[b2].active) continue;
@@ -9922,7 +9922,7 @@ bool SemanticSolver::classic_try_buffer_unblock(const int* box_indices, int nb,
             }
             if (blocker_idx < 0) continue;
 
-            // 鎶楀洖鐜?鍚屼竴绠卞瓙涓嶈兘鍙嶅 buffer 鍒板悓涓€鏍?
+            // 推回试:同一箱子不能反复推 buffer 到同一格
             if (boxes[blocker_idx].id == last_buffer_id &&
                 boxes[blocker_idx].pos == last_buffer_from) {
                 continue;
@@ -9952,8 +9952,8 @@ bool SemanticSolver::classic_try_buffer_unblock(const int* box_indices, int nb,
             if (best_buf.x < 0) continue;
 
             // 鐢?A* 楠岃瘉鑳藉惁鐪熸帹杩囧幓
-            // solve_subtask_by_pos 鍐呴儴浼氬熀浜庡綋鍓?boxes 鐘舵€佺嫭绔嬭绠?
-            // other_boxes,杩欓噷鐩存帴璋冨嵆鍙€?
+            // solve_subtask_by_pos 内部会基于当前 boxes 状态独立求解
+            // other_boxes,这里直接调即可。
             SubtaskResult try_move =
                 solve_subtask_by_pos(boxes[blocker_idx].pos, best_buf);
             if (!try_move.success) continue;
@@ -9967,7 +9967,7 @@ bool SemanticSolver::classic_try_buffer_unblock(const int* box_indices, int nb,
                          sbox.x + 1, sbox.y + 1);
             }
 
-            // 鐪熸鎺ㄨ繃鍘?
+            // 真推过去?
             if (!execute_plan_step_by_step(try_move.path)) {
                 solver_log("Classic buffer move exec failed: %s", last_action_status);
                 return false;
@@ -10135,19 +10135,19 @@ bool SemanticSolver::classic_try_bomb_unblock_assignment(const int* box_indices,
 }
 
 void SemanticSolver::classic_hungarian(const int* cost, int n, int* assignment) {
-    // Hungarian algorithm (Kuhn-Munkres) for minimum cost assignment
-    // cost: n x n matrix, row-major
-    // assignment: output, assignment[i] = j means row i assigned to col j
+    // 匈牙利算法 (Kuhn-Munkres) 求最小代价分配
+    // cost: n x n 矩阵,行优先
+    // assignment: 输出,assignment[i] = j 表示行 i 分给列 j
 
     if (n == 0) return;
     if (n == 1) { assignment[0] = 0; return; }
 
-    // We use 1-indexed internally for convenience (standard Hungarian formulation)
-    // u[i], v[j]: potentials for rows and columns
-    // p[j]: row assigned to column j (0 = unassigned)
-    // way[j]: used for augmenting path reconstruction
+    // 内部用 1-indexed 方便实现(标准 Hungarian 公式)
+    // u[i], v[j]: 行和列的势
+    // p[j]: 分给列 j 的行(0 = 未分配)
+    // way[j]: 用于增广路径重构
     
-    const int MAXN = MAX_BOXES + 1; // 17, enough for n <= 16
+    const int MAXN = MAX_BOXES + 1; // 17,足够 n <= 16
     int u[MAXN], v[MAXN], p[MAXN], way[MAXN];
     int minv[MAXN];
     bool used[MAXN];
@@ -10173,7 +10173,7 @@ void SemanticSolver::classic_hungarian(const int* cost, int n, int* assignment) 
             
             for (int j = 1; j <= n; ++j) {
                 if (!used[j]) {
-                    // cost is 0-indexed: row (i0-1), col (j-1)
+                    // cost 是 0-indexed: 行 (i0-1), 列 (j-1)
                     int cur = cost[(i0 - 1) * n + (j - 1)] - u[i0] - v[j];
                     if (cur < minv[j]) {
                         minv[j] = cur;
@@ -10198,7 +10198,7 @@ void SemanticSolver::classic_hungarian(const int* cost, int n, int* assignment) 
             j0 = j1;
         } while (p[j0] != 0);
         
-        // Augmenting path
+        // 增广路径
         do {
             int j1 = way[j0];
             p[j0] = p[j1];
@@ -10206,7 +10206,7 @@ void SemanticSolver::classic_hungarian(const int* cost, int n, int* assignment) 
         } while (j0);
     }
     
-    // Extract assignment (convert from 1-indexed to 0-indexed)
+    // 提取分配(从 1-indexed 转 0-indexed)
     for (int j = 1; j <= n; ++j) {
         if (p[j] != 0) {
             assignment[p[j] - 1] = j - 1;
@@ -10215,18 +10215,18 @@ void SemanticSolver::classic_hungarian(const int* cost, int n, int* assignment) 
 }
 
 // =========================================================================
-// Gradient 1: Greedy Assignment Solver
+// Gradient 1: 贪婪分配求解器
 // =========================================================================
 
 bool SemanticSolver::classic_solve_greedy() {
-    // Initialize target occupation state
+    // 初始化目标占用状态
     memset(classic_target_occupied, 0, sizeof(classic_target_occupied));
     
     solver_log("Classic Greedy: start");
     g_classic_error_code = CLS_ERR_NONE;
 
     while (true) {
-        // 澶辨晥 BFS 璺濈琛ㄧ紦瀛?鈥?鏈疆鍙兘鏈夌偢寮圭偢澧欏鑷?grid 鍙樺寲
+        // 失效 BFS 距离表缓存 —— 地图可能新增墙或墙变化
 #ifdef CLASSIC_BFS_CACHE
         s_cached_goal_target = {-1, -1};
 #endif
@@ -10236,7 +10236,7 @@ bool SemanticSolver::classic_solve_greedy() {
             return false;
         }
         
-        // 1. Collect active box indices and free target indices
+        // 1. 收集活跃箱子下标和空闲目标下标
         int box_indices[MAX_BOXES];
         int nb = 0;
         int tgt_indices[MAX_TARGETS];
@@ -10260,7 +10260,7 @@ bool SemanticSolver::classic_solve_greedy() {
             return false;
         }
         
-        // 2. Build cost matrix (square: n x n, padded with INF)
+        // 2. 构建成本矩阵(方阵:n x n,用 INF 填充)
         int n = nb > nt ? nb : nt;
         int cost[MAX_BOXES * MAX_TARGETS];
         for (int i = 0; i < n * n; ++i) cost[i] = CLASSIC_INF_COST;
@@ -10281,11 +10281,11 @@ bool SemanticSolver::classic_solve_greedy() {
             }
         }
 
-        // Bomb-assisted unblocking: if walls make any box unreachable,
-        // use bombs to clear walls before Hungarian assignment.
-        // This MUST run before step 3 to prevent the greedy solver from
-        // making bad intermediate choices that exhaust free targets while
-        // a stuck box remains blocked.
+        // bomb 辅助解堵:若墙让任何箱子不可达,
+        // 在 Hungarian 分配前用 bomb 清墙。
+        // 这必须在步骤 3 之前运行,避免贪婪求解器做出糟糕的中间选择
+        // 在 stuck box 仍被卡住时消耗空闲目标。
+        // 在 stuck box 仍被卡住时消耗空闲目标。
         if (bomb_count > 0) {
             bool any_stuck = false;
             for (int b = 0; b < nb; ++b) {
@@ -10324,7 +10324,7 @@ bool SemanticSolver::classic_solve_greedy() {
                 if (classic_try_bomb_unblock_assignment(box_indices, nb, tgt_indices, nt,
                                                         any_stuck ? "stuck-assignment"
                                                                   : "deadlock-assignment")) {
-                    continue; // Grid changed, restart loop to rebuild cost matrix
+                    continue; // 网格改变,重启循环重建 cost 矩阵
                 }
                 if (classic_try_path_bomb_unblock(box_indices, nb, tgt_indices, nt,
                                                   any_stuck ? "stuck-path"
@@ -10339,7 +10339,7 @@ bool SemanticSolver::classic_solve_greedy() {
                                                               : "deadlock-chain")) {
                     continue;
                 }
-                // No bomb could help; fall through to Hungarian/lookahead.
+                // 无 bomb 可用;落到 Hungarian/lookahead。
             } else if (deadlock_pair_count > 0) {
                 solver_log("Classic: deadlock-pruned alternatives detected, defer bomb to lookahead");
                 if (classic_try_bomb_gain_unblock(box_indices, nb, tgt_indices, nt,
@@ -10354,7 +10354,7 @@ bool SemanticSolver::classic_solve_greedy() {
             }
         }
 
-        // 3. Hungarian assignment
+        // 3. Hungarian 分配
         int assignment[MAX_BOXES];
         for (int i = 0; i < n; ++i) assignment[i] = -1;
         classic_hungarian(cost, n, assignment);
@@ -10366,10 +10366,10 @@ bool SemanticSolver::classic_solve_greedy() {
         bool best_uses_bomb_after = false;
 
 #ifndef CLASSIC_USE_FULL_LOOKAHEAD
-        // 4. Pure greedy: sort Hungarian-assigned boxes by cost_now
-        //    (path + travel penalty), pick the cheapest.  No deadlock
+        // 4. 纯贪婪:按 Hungarian 分配的箱子按 cost_now 排序
+        //    (路径 + 行路代价),挑最便宜的。无死锁
         //    safety check required 鈥?boxes disappear on targets, and
-        //    each target is assigned only once, so an occupied target
+        //    每个目标只被分配一次,被占目标不会阻塞其他箱子的目的地。
         //    never blocks another box's destination.
         struct {
             int b, bi, ti, cost_now;
@@ -10400,7 +10400,7 @@ bool SemanticSolver::classic_solve_greedy() {
                 if (cost_now < 0) cost_now = 0;
             }
 
-            // Insert sorted by cost_now (ascending)
+            // 按 cost_now 升序插入
             int pos = nc;
             while (pos > 0 && cands[pos - 1].cost_now > cost_now) {
                 cands[pos] = cands[pos - 1];
@@ -10417,11 +10417,11 @@ bool SemanticSolver::classic_solve_greedy() {
 
         if (nc > 0) {
             // Pick the cheapest candidate directly 鈥?no deadlock safety
-            // check needed.  When a box reaches its target it disappears
-            // (frees space); the occupied target is unique per Hungarian
-            // assignment so it never blocks another box's destination.
-            // The rare case where a target coincidentally blocks a corridor
-            // for a remaining box is caught by the next iteration's
+            // 不需检查。当箱子到达目标时它消失
+            // (腾出空间);被占目标 Hungarian 分配保证唯一
+            // 所以它不会阻塞其他箱子的目的地。
+            // 极少见情况:目标意外挡住剩余箱子的通道
+            // 下一次迭代的检查会发现。
             // infeasibility check (best_b stays -1 鈫?safety-net).
             best_b     = cands[0].b;
             best_cost  = cands[0].cost_now;
@@ -10429,20 +10429,20 @@ bool SemanticSolver::classic_solve_greedy() {
             best_total = cands[0].cost_now;
         }
 #else
-        // 4. Full 1-step lookahead (CLASSIC_USE_FULL_LOOKAHEAD enabled).
-        //    Skip the greedy fast path; use the complete lookahead with
-        //    raw-cost reduced matrix for every iteration.
+        // 4. 完整 1-step lookahead(CLASSIC_USE_FULL_LOOKAHEAD 启用)。
+        //    跳过贪婪快速路径,用完整 lookahead 配合
+        //    每轮 raw-cost 缩减矩阵。
         bool use_fallback = true;
 #endif
 
         // 4b. Legacy full 1-step lookahead 鈥?used as fallback when
-        //     nc == 0 (greedy mode), or as primary path when the
-        //     CLASSIC_USE_FULL_LOOKAHEAD macro is defined.
+        //     nc == 0(贪婪模式),或作为主路径当
+        //     CLASSIC_USE_FULL_LOOKAHEAD 宏已定义。
         bool need_bomb_before_push = false;
-        // --- Patch B: 1-step 鍏?infeasible 鏃剁殑绾椽蹇?fallback 杩借釜 ---
+        // --- Patch B: 1-step 全 infeasible 时的兜底 fallback 寻找 ---
         //  1 姝ュ墠鐬荤湅涓嶅嚭"鍏堟帹 A 闂存帴瑙ｆ斁 B"鐨勯摼寮忎緷璧?map_6 鍏稿瀷)銆?
-        //  褰撴墍鏈夊€欓€夌殑 total=INF 鏃?閫€鑰屾眰鍏舵鎸?cost_now 鏈€灏忕殑涓€瀵?
-        //  鐩存帴鎺?涓诲惊鐜笅涓€杞噸寤?cost 鐭╅樀,閫氬父閾惧紡閿佹鑷姩瑙ｅ紑銆?
+        //  当所有候选的 total=INF 时,退而求其次找 cost_now 最小的一对
+        //  直接推,主循环下一帧重建 cost 矩阵,通常死锁锁死自动解开。
         int fallback_b         = -1;
         int fallback_t         = -1;
         int fallback_cost_now  = CLASSIC_INF_COST;
@@ -10478,7 +10478,7 @@ bool SemanticSolver::classic_solve_greedy() {
                 // (见下方 CLASSIC_PHASE0_TOTAL_BIAS)，此处不再对 cost_now 减 3
                 // 避免与 total-bias 重复叠加。
                 // --- Patch B: 璁板綍 cost_now 鏈€灏忕殑鍊欓€?鏃?total 闄愬埗) ---
-                //  涓嶇 total 鏄惁 INF,鍙瘮杈?cost_now 鏈韩銆傜瓑寰幆缁撴潫
+                //  不看 total 是否 INF,只看 cost_now 本身。等主循环结束
                 //  濡傛灉 best_b 浠嶄负 -1(鍏?infeasible),灏?fallback 鍒拌繖銆?
                 if (cost_now < fallback_cost_now) {
                     fallback_cost_now = cost_now;
@@ -10492,7 +10492,7 @@ bool SemanticSolver::classic_solve_greedy() {
 
                 if (nb > 1) {
 #ifdef CLASSIC_LOOKAHEAD_PRUNE
-                    // 涓嬬晫鍓灊锛氱敤 Manhattan 浼扮畻鍓╀綑浠ｄ环銆傝嫢涓嬬晫宸?鈮?best_total锛?
+                    // 下界估计:用 Manhattan 估算剩余代价值。若下界 >= best_total,
                     // 鍒欒烦杩囨槀璐电殑 Hungarian+A* 閲嶇畻锛坱rue_total 鈮?lb 鈮?best_total锛夈€?
                     int lb_remaining = 0;
                     for (int b2 = 0; b2 < nb; ++b2) {
@@ -10635,7 +10635,7 @@ bool SemanticSolver::classic_solve_greedy() {
                                               "lookahead-path-fallback")) {
                 continue;
             }
-            // 2026-06-15 [chain-bomb-unlock-v3] depth=2 chain fallback
+            // 2026-06-15 [chain-bomb-unlock-v3] depth=2 chain 兜底
             if (classic_try_chain_bomb_unblock(box_indices, nb, tgt_indices, nt,
                                                 "lookahead-chain-fallback")) {
                 continue;
@@ -10643,9 +10643,9 @@ bool SemanticSolver::classic_solve_greedy() {
         }
         
         if (best_b == -1 || best_cost >= CLASSIC_INF_COST) {
-            // Safety net: try bomb unblocking as last resort.
-            // The proactive check above catches single-box all-INF cases;
-            // this catches cross-box deadlocks where no single box is
+            // 安全网:把 bomb 解堵作为最后手段。
+            // 前面的主动检查抓单 box 全 INF 情况;
+            // 这里抓跨 box 死锁(无单 box 全 stuck 但组合分配不可行)。
             // fully stuck but the combined assignment is infeasible.
             if (bomb_count > 0) {
                 solver_log("Classic: assignment infeasible, trying bomb unblock (safety net)");
@@ -10655,7 +10655,7 @@ bool SemanticSolver::classic_solve_greedy() {
                 }
                 if (classic_try_path_bomb_unblock(box_indices, nb, tgt_indices, nt,
                                                   "safety-path-fallback")) {
-                    continue; // Restart loop with updated grid and cost matrix
+                    continue; // 用更新后的 grid 和 cost 矩阵重启循环
                 }
                 // 2026-06-15 [chain-bomb-unlock-v3] depth=2 chain fallback (最后兜底)
                 if (classic_try_chain_bomb_unblock(box_indices, nb, tgt_indices, nt,
@@ -10664,10 +10664,10 @@ bool SemanticSolver::classic_solve_greedy() {
                 }
             }
 
-            // --- Patch B: 1-step 鍏?infeasible 鈫?閫€鍒扮函璐績 cost_now 鏈€灏忓 ---
-            // 閾惧紡閿佹鍦烘櫙(map_6): 1 姝ュ墠鐬荤湅涓嶅嚭"鍏堟帹 A 闂存帴瑙ｆ斁 B"銆?
-            // 閫€鑰屾眰鍏舵: 鐩存帴閫?cost_now 鏈€灏忕殑涓€瀵规帹杩囧幓,涓诲惊鐜笅涓€杞?
-            // 閲嶅缓 cost 鐭╅樀,琚崱鐨勭瀛愬ぇ姒傜巼鑷姩瑙ｉ攣銆?
+            // --- Patch B: 1-step 全 infeasible → 退回纯贪婪 cost_now 最小解 ---
+            // 死锁锁死场景(map_6):1 步前瞻看不出"先推 A 间接释放 B"。
+            // 退而求其次:直接选 cost_now 最小的一对推过去,主循环下一帧
+            // 重建 cost 矩阵,被卡住的箱子大概率自动解锁。
             if (fallback_b >= 0 && fallback_t >= 0 && fallback_cost_now < CLASSIC_INF_COST) {
                 int fbi = box_indices[fallback_b];
                 int fti = tgt_indices[fallback_t];
@@ -10693,13 +10693,13 @@ bool SemanticSolver::classic_solve_greedy() {
             }
             // --- end Patch B ---
 
-            // --- Patch A: 閾惧紡閿佹鏇存繁鐨勬儏褰?璧?buffer 鎺ㄥ厹搴?-----------
-            // 鍗充娇 Patch B 閫€鍒拌椽蹇冧篃鏁戜笉浜?姣斿绗竴姝ュ氨鏄渶渚垮疁鐨勪絾鍏?
-            // 鏈韩涔熸槸 INF),杩欓噷鏄惧紡鎵?stuck box,鎵?blocker 鎺?buffer
-            // 瑙ｆ斁 caged box,涓诲惊鐜噸寤?cost 鐭╅樀銆?
+            // --- Patch A: 死锁锁死更深的场景 —— buffer 推也失败 -----------
+            // 即使 Patch B 退回兜底也救不了(比如第一步就是最便宜的但解仍是 INF),这里正式找 stuck box,找 blocker 推 buffer
+            // 释放 caged box,主循环重建 cost 矩阵。
+            // 释放 caged box,主循环重建 cost 矩阵。
             if (best_b == -1 || best_cost >= CLASSIC_INF_COST) {
                 if (classic_try_buffer_unblock(box_indices, nb, tgt_indices, nt)) {
-                    continue;  // 宸叉帹涓€涓?buffer,涓诲惊鐜噸寤?cost 鐭╅樀
+                    continue;  // 已推一个 buffer,主循环重建 cost 矩阵
                 }
             }
             // --- end Patch A ---
@@ -10711,7 +10711,7 @@ bool SemanticSolver::classic_solve_greedy() {
             }
         }
         
-        // 5. Execute the chosen subtask
+        // 5. 执行选中的子任务
         int bi = box_indices[best_b];
         int ti = tgt_indices[best_t];
         point box_pos = boxes[bi].pos;
@@ -10728,25 +10728,25 @@ bool SemanticSolver::classic_solve_greedy() {
             return false;
         }
         
-        // 6. En-route target intercept: truncate path if box passes through a free target
+        // 6. 路上目标截取:若箱子路径经过空闲目标则截断
         classic_apply_enroute_target_truncate(&res);
         
-        // 7. Execute path
+        // 7. 执行路径
         if (!execute_plan_step_by_step(res.path)) {
             solver_log("Classic: exec failed: %s", last_action_status);
             g_classic_error_code = CLS_ERR_EXEC_FAIL;
             return false;
         }
         
-        // 8. Check if box reached a free target
+        // 8. 检查箱子是否到达空闲目标
         point final_box_pos = res.new_box_pos;
         int matched_target = classic_find_free_target_at(final_box_pos);
         
         if (matched_target >= 0) {
             PRINT_MSG("Classic: Box %c done (%d,%d)->T%d\n",
                       boxes[bi].id, final_box_pos.x + 1, final_box_pos.y + 1, matched_target);
-            // [B鏂规] execute_plan_step_by_step 鍐呴儴閫氬父宸插畬鎴愬け娲?capture锛?
-            // 姝ゅ骞傜瓑鍏滃簳锛涗粎鍦ㄧ姸鎬佺‘瀹炲彉鍖栨椂鎵嶈ˉ capture锛岄伩鍏嶅啑浣欓噸澶嶅抚銆?
+            // [B计划] execute_plan_step_by_step 内部通常已完成失败 capture,
+            // 此处不重复;仅在状态确实变化时才补 capture,避免冗余重复抚。
             bool any_changed = false;
             if (boxes[bi].active) {
                 boxes[bi].active = false;
@@ -10763,19 +10763,19 @@ bool SemanticSolver::classic_solve_greedy() {
         
         player = res.new_player_pos;
         
-        // Loop back to rebuild cost matrix and re-plan
+        // 回到循环头重建 cost 矩阵和重规划
     }
 }
 
 
 // =========================================================================
-// Classic Phase 2 Dispatcher (姊害3 hybrid strategy)
+// Classic Phase 2 Dispatcher (姊阶梯3 hybrid strategy)
 // =========================================================================
 void SemanticSolver::classic_solve_phase2() {
     PRINT_MSG("Phase 2: Classic Pushing...\n");
     solver_log("Classic Phase 2 enter");
     
-    // Count active boxes
+    // 统计活跃箱子数
     int active_count = 0;
     for (int i = 0; i < box_count; ++i) {
         if (boxes[i].active) active_count++;
@@ -10784,10 +10784,10 @@ void SemanticSolver::classic_solve_phase2() {
     solver_log("Classic: %d active boxes, %d targets", active_count, target_count);
 
     /* ------------------------------------------------------------------
-     * 鍦板浘澶嶆潅搴﹁瘖鏂紙Part A锛夆€斺€?浠呭湪 debug_stats 涓嬫墦鍗帮紝涓嶅奖鍝嶅垎娲?
-     *   鐩殑锛氱粰鐢ㄦ埛涓€涓暟瀛楀寲鍦板浘鐢诲儚锛屽悗缁墠鑳藉畾闃€鍊?
-     *   璁＄畻锛歄(rows*cols)锛岄珮灞傜壒寰佷粎 4 涓紙free / wall / corridor / deadend锛?
-     *   娉細h0 涓嶅湪姝ょ畻锛孖DA* 鍏ュ彛澶勬湁瀹屾暣鐨勯伩澧?BFS 棰勮绠楋紝瀹冮偅閲屾墦鍗?
+     * 地图复杂度诊断(Part A)—— 仅在 debug_stats 下打印,不影响分发。
+     *   目的:给用户一个数字化地图画像,后续才能定阈值。
+     *   计算:Q(rows*cols),高层特征仅 4 个(free / wall / corridor / deadend)。
+     *   注:h0 不在此算,IDA* 入口处有完整的避墙 BFS 预算,可放那里打印。
      * ------------------------------------------------------------------ */
     if (debug_stats) {
         int cells_total   = rows * cols;
@@ -10833,7 +10833,7 @@ void SemanticSolver::classic_solve_phase2() {
     
     bool solved = false;
     
-    // 缁熶竴浣跨敤璐績鍒嗘淳 + 閲嶈鍒?
+    // 统一使用贪婪分配 + 重算。
     solver_log("Classic: using greedy assignment (N=%d)", active_count);
     uint32_t t_core_start = debug_stats ? rt_tick_get() : 0;
     solved = classic_solve_greedy();
