@@ -1,5 +1,50 @@
 # Changelog
 
+## pair-driven-deprecation — 2026-06-17 21:23
+
+> **PD 链路彻底废弃. 默认 `SEM_INCREMENTAL_PAIRDRIVEN=0`, 走原 Phase1 → Phase2 两段式旧路径. PD 块 2 (.cpp L10776-L11592) 强制 `#if 0` 化, 头文件 PD 声明区用 `#if SEM_INCREMENTAL_PAIRDRIVEN` 包, 复活方法记录在 commit message.**
+
+### Why (设计动机错的两个点)
+- **"边推边算" (并行算)**: RT1064 + RT-Thread **单线程**, A* 跟小车移动**竞争 CPU** (非并行).
+  16×16 地图减 1 box, A* 状态空间 256 → 255, **减 0.4% 计算量**, 忽略不计.
+  小车推箱子时跑 A* = "fill idle time", 但总 wall clock 不变.
+- **"边推边观察"**: `execute_pair_direct` (L11188) 推箱子途中**不调** `plan_next_semantic_observation` (核验: 仓内 8 处 plan_next_semantic_observation 调用, 0 处在 execute_plan_step_by_step 内部). 推完折返观察浪费 5-10s wall clock / 次. 比赛实际 30s/关 损耗.
+
+### What (3 个优化状态)
+- **1v1 closure skip** (`commit f49612c`): **保留**, 在 `plan_next_semantic_observation` 共享函数 (L4574-L4589), 旧路径自动受益
+- **baseline 对比** (`commit 70831db`, `plan_bomb_for_pair` baseline check): **失效**, 旧路径 `evaluate_tasks` 根本没"破坏其他 pair"check, 移植无意义
+- **chain 主动扫描** (`commit d0b1cf1`, `incremental_pairdriven_main` 去 `!action_taken` 条件): **失效**, 旧路径 L8348 已经是 v3.2 无条件, 没这 bug, 移植无意义
+
+### Changed
+- **semantic_solver_port.h** L168-L186: `SEM_INCREMENTAL_PAIRDRIVEN` 默认 1 → 0, 加 11 行 deprecation 注释 (复活方法 + 3 优化状态)
+- **semantic_solver_port.h** L743-L821: PD 声明区 (2 个 struct + 12 个 helper) 用 `#if SEM_INCREMENTAL_PAIRDRIVEN` 包, 避免头文件声明 + .cpp 实现不同步链接错
+- **semantic_solver_port.cpp** L10763-L11592: PD 块 2 整段 `#if SEM_INCREMENTAL_PAIRDRIVEN` → `#if 0  // PD 链路废弃`, 描述注释加 deprecation 段 (复活方法 6 行)
+- **semantic_solver_port.cpp** L11592: `#endif  // 0  // SEM_INCREMENTAL_PAIRDRIVEN — PD 链路废弃, 强制不编译`
+
+### Not Changed
+- `plan_next_semantic_observation` (L4354-L4638) **共享函数**, 旧路径仍调, 修复 1 自动生效
+- `semantic_solver_port.cpp` L7908-L8507 块 1 (Phase 1 旧路径块) — 不动, 默认 0 自动走 `#else` 旧路径
+- 旧路径 `evaluate_tasks` / `try_chain_bomb_unlock` / `select_phase2_box_task` / `find_buffer_move` / `classic_try_buffer_unblock` — 全在 .cpp 块外, 不受影响
+- 求解逻辑 (helper 签名 / 物理 A* / 参数)
+
+### 复活方法 (万一以后需要)
+1. `semantic_solver_port.h` L173 改 `0` → `1`
+2. `semantic_solver_port.cpp` L10776 改 `#if 0  // SEM_INCREMENTAL_PAIRDRIVEN` → `#if SEM_INCREMENTAL_PAIRDRIVEN`
+3. `semantic_solver_port.cpp` L11592 改 `#endif  // 0  // SEM_INCREMENTAL_PAIRDRIVEN` → `#endif  // SEM_INCREMENTAL_PAIRDRIVEN`
+4. `semantic_solver_port.h` L743-L821 头部 `#if SEM_INCREMENTAL_PAIRDRIVEN` 取消 (或保留自动包含)
+
+### 4 项 commit 核对 (AGENTS.md §4)
+- 决策块数值: 不涉及 (改宏 + #if 包, 整段条件编译跳过)
+- helper 选档: 不涉及
+- global 残留: PD 块 2 整段失效, `g_xxx` 全清理
+- 流程/结构 5 路对称: 头文件 PD 声明 + .cpp PD 实现同步 #if 化, 不破任何旧路径控制流
+
+### 实质功能核对
+- 行为: 走旧路径, 等价于 7892~8474 段 (`game_mode != 0` 走 `plan_next_semantic_observation` 循环 + Phase 2 `evaluate_tasks` + `select_phase2_box_task` + `try_chain_bomb_unlock` + `find_buffer_move`)
+- 修复 1 (1v1 closure skip) 在 `plan_next_semantic_observation` 共享函数内, 旧路径自动受益
+- 编译过自检: PD 块 2 `#if 0` 强制不编译, 头文件 PD 声明 `#if SEM_INCREMENTAL_PAIRDRIVEN` (默认 0) 跳过, 头 + 实现一致, 无链接错
+- `[unverified-compile]` 待用户刷板验证
+
 ## pair-driven-3opt — 2026-06-17 20:42
 
 > **Pair-Driven Semantic 主循环 3 项观察/链式炸弹优化. 1v1 缺口 closure 推断跳过观察 + 链式炸弹 plan baseline 对比 + 主动 chain 扫描去 `!action_taken` 条件. 跟 SEM_INCREMENTAL_PAIRDRIVEN=0 旧路径对齐.**
