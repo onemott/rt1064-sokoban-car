@@ -4571,6 +4571,22 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
         return false;
     }
 
+    // 2026-06-17 [pairdriven-1v1-closure-skip] unv_box==1 && unv_tgt==1 时
+    //   先试 apply_semantic_closure_inference, 它用 observed_counts_closed 推
+    //   最后 1 对 (closure 互补: box_count[k]==target_count[k] 对所有 k).
+    //   修 infer_closure_unique_semantic_slots L4329 严苛 total_confirmed>=active_box_count
+    //   漏掉: 3 箱 3 target 已知 2 配对 (box A→t1, B→t2), 剩 box C+t0 各 0 slot
+    //   互补 → 闭包推断天然最后一对, 不需要实际观察 (物理不可能撞墙过去).
+    //   修前: 走观察 → 走不通 → STUCK; 修后: closure 推, 进 Step B 重建 mapping.
+    if (unv_box == 1 && unv_tgt == 1) {
+        if (apply_semantic_closure_inference()) {
+            SDBG_LOG("[SEM-PD-SKIP] closure inferred last 1v1 pair, "
+                     "skip observation\n");
+            *plan = ObservationPlan();
+            return false;  // 全部识别, run_one_observation_round 退出 → Step B
+        }
+    }
+
 #if ENABLE_SEMANTIC_OBSERVE_SKIP
     bool need_box_skip = (unv_box == 1 && last_unv_box_idx >= 0);
     bool need_target_skip = (unv_tgt == 1 && last_unv_tgt_idx >= 0);
