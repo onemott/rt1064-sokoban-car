@@ -1,5 +1,34 @@
 # Changelog
 
+## pair-driven-cleanup — 2026-06-17 20:17
+
+> **Pair-Driven Semantic 主循环死代码清理 + 注释修正. 求解逻辑不变, 仅结构性清理.**
+
+### Changed
+- **semantic_solver_port.h** L802-L806: 删 2 个未调用 helper 声明
+  - `collect_fully_paired(SimpleVector<int>*)` — 头注释说返回 map_idx, 实现把 box_idx push 进 out; 主循环没调用
+  - `is_pair_done(int, const SimpleVector<int>&)` — 主循环用 `done_box_idx` 数组 O(N) 扫, 没调用此函数
+- **semantic_solver_port.cpp** L11343-L11372: 删对应实现 (30 行死代码)
+- **semantic_solver_port.cpp** L11036 注释: "硬约束 5: 不破坏其他 pending pair" 改为
+  - "硬约束 5: 炸完 + 消耗 bomb 后, 其他 pending pair 是否仍可解
+    (实现未做 baseline 对比 — 不区分原本能否推到, 只看炸完是否仍 success)"
+
+### Not Changed
+- 求解逻辑、`SEM_*` 宏值、helper 签名
+- Pair-Driven 主循环结构 (Step A→B→C→D→E→F)
+- 用户 Pair-Driven 主循环完整实现 (本里程碑内含, 行为 0 变化)
+
+### 4 项 commit 核对 (AGENTS.md §4)
+- 决策块数值: 不涉及, 删的是未调用函数, 改的是字面注释
+- helper 选档: 删 2 个无 caller helper, 不影响其他 helper 选档
+- global 残留: 删的函数不写 global, 改的注释不引入新 global
+- 流程/结构 5 路对称: 删死代码 + 改注释都不破流程, 增量主循环结构不变
+
+### 实质功能核对
+- 编译过: 删的是无 caller 私有成员函数, 链接不受影响
+- 物理一致性: 删死代码 + 改注释不改变求解逻辑
+- 行为: SEM_INCREMENTAL_PAIRDRIVEN=1 路径行为完全不变
+
 ## docs-gbk-comment-cleanup — 2026-06-17 12:13
 
 ### Changed
