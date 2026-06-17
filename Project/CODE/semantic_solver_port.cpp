@@ -11539,8 +11539,14 @@ bool SemanticSolver::incremental_pairdriven_main() {
             }
         }
 
-        // 主动 chain bomb 扫描 (跟旧 8324~8351 等价)
-        if (!action_taken && bomb_count > 0) {
+        // 主动 chain bomb 扫描 (跟旧 8348 v3.2 等价 — 无条件, 不依赖 action_taken)
+        //   2026-06-17 [pairdriven-chain-conditional-fix] pair-driven 主循环原本带
+        //   `!action_taken` 条件 (v3.0 bug), 跟旧路径 v3.0 一样: 一旦某轮
+        //   action_taken=true (buffer/直接推成功), chain 永远不触发, 死锁 box
+        //   卡到比赛结束. 旧路径 v3.2 已修 (L8348 注释 + 无条件扫描), 但
+        //   pair-driven 沿用 v3.0 模板时漏修. 现去掉 `!action_taken` 条件,
+        //   跟旧 v3.2 对齐, chain-兼容 box 死锁时主动炸.
+        if (bomb_count > 0) {
             for (int m = 0; m < mapping_count; ++m) {
                 int bi = get_box_index_by_map_idx(m);
                 if (bi < 0 || bi >= box_count) continue;
