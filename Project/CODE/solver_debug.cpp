@@ -797,10 +797,19 @@ int sdbg_info(int argc, char** argv)
 /* helper: 按 name 找 map_table idx (name 支持 map_box / map_2 / ... 8)
  * map_table[i].name 是 6 字符固定长度 (含尾空格), 用户输入 "map_2" 短,
  * 先算 n 实际长度 (跳过尾空格) 再 strncmp 用户输入长度
+ * v30-sdbg-num-alias: 数字 alias "0".."MAP_COUNT-1" (跟 sdbg_load 0-7 一致)
+ *   - 单字符 0-9 + 0 结束 -> atoi 走 idx, 范围越界返 -1
+ *   - 多字符 / 非数字走原字符串路径
  */
 static int sdbg_v30_find_map(const char* name)
 {
     if (name == RT_NULL) return -1;
+    // v30-sdbg-num-alias: 数字 alias (0..MAP_COUNT-1), 跟 sdbg_load 一致
+    if (name[0] >= '0' && name[0] <= '9' && name[1] == '\0') {
+        int idx = name[0] - '0';
+        if (idx >= 0 && idx < MAP_COUNT) return idx;
+        return -1;
+    }
     int name_len = (int)strlen(name);
     if (name_len <= 0) return -1;
     for (int i = 0; i < MAP_COUNT; ++i) {
@@ -816,14 +825,15 @@ static int sdbg_v30_find_map(const char* name)
 int sdbg_v30_test(int argc, char** argv)
 {
     if (argc < 2) {
-        rt_kprintf("Usage: sdbg_v30_test <map_name>\n");
+        rt_kprintf("Usage: sdbg_v30_test <map_name|0-7>\n");
         rt_kprintf("  map_name: map_box / map_2 / map_3 / map_4 / map_5 / map_6 / map_7 / map_8\n");
+        rt_kprintf("  alias:    0=map_box 1=map_2 2=map_3 3=map_4 4=map_5 5=map_6 6=map_7 7=map_8\n");
         return -1;
     }
     int idx = sdbg_v30_find_map(argv[1]);
     if (idx < 0) {
         rt_kprintf("[V30] unknown map: '%s'\n", argv[1]);
-        rt_kprintf("[V30] valid: map_box / map_2 / map_3 / map_4 / map_5 / map_6 / map_7 / map_8\n");
+        rt_kprintf("[V30] valid: map_box / map_2 / ... / map_8, or 0-7\n");
         return -1;
     }
     const char* raw_map = map_table[idx].data;
@@ -853,7 +863,8 @@ int sdbg_v30_test(int argc, char** argv)
 int sdbg_v30_graph(int argc, char** argv)
 {
     if (argc < 2) {
-        rt_kprintf("Usage: sdbg_v30_graph <map_name>\n");
+        rt_kprintf("Usage: sdbg_v30_graph <map_name|0-7>\n");
+        rt_kprintf("  alias: 0=map_box 1=map_2 2=map_3 3=map_4 4=map_5 5=map_6 6=map_7 7=map_8\n");
         return -1;
     }
     int idx = sdbg_v30_find_map(argv[1]);
@@ -889,7 +900,8 @@ int sdbg_v30_graph(int argc, char** argv)
 int sdbg_v30_bomtable(int argc, char** argv)
 {
     if (argc < 2) {
-        rt_kprintf("Usage: sdbg_v30_bomtable <map_name>\n");
+        rt_kprintf("Usage: sdbg_v30_bomtable <map_name|0-7>\n");
+        rt_kprintf("  alias: 0=map_box 1=map_2 2=map_3 3=map_4 4=map_5 5=map_6 6=map_7 7=map_8\n");
         return -1;
     }
     int idx = sdbg_v30_find_map(argv[1]);
