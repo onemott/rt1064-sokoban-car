@@ -790,6 +790,130 @@ int sdbg_info(int argc, char** argv)
 }
 
 /* ------------------------------------------------------------------ */
+/*  v30 Algorithm sdbg Commands (V30_ENABLED=1 时生效)               */
+/* ------------------------------------------------------------------ */
+#if V30_ENABLED
+
+/* helper: 按 name 找 map_table idx (name 支持 map_box / map_2 / ... 8)
+ * map_table[i].name 是 6 字符固定长度 (含尾空格), 用户输入 "map_2" 短,
+ * 先算 n 实际长度 (跳过尾空格) 再 strncmp 用户输入长度
+ */
+static int sdbg_v30_find_map(const char* name)
+{
+    if (name == RT_NULL) return -1;
+    int name_len = (int)strlen(name);
+    if (name_len <= 0) return -1;
+    for (int i = 0; i < MAP_COUNT; ++i) {
+        const char* n = map_table[i].name;
+        int nlen = 0;
+        while (n[nlen] && n[nlen] != ' ') ++nlen;
+        if (nlen == name_len && strncmp(name, n, nlen) == 0) return i;
+    }
+    return -1;
+}
+
+/* sdbg_v30_test <map_name>  用 v30 算法跑指定地图, 输出 plan */
+int sdbg_v30_test(int argc, char** argv)
+{
+    if (argc < 2) {
+        rt_kprintf("Usage: sdbg_v30_test <map_name>\n");
+        rt_kprintf("  map_name: map_box / map_2 / map_3 / map_4 / map_5 / map_6 / map_7 / map_8\n");
+        return -1;
+    }
+    int idx = sdbg_v30_find_map(argv[1]);
+    if (idx < 0) {
+        rt_kprintf("[V30] unknown map: '%s'\n", argv[1]);
+        rt_kprintf("[V30] valid: map_box / map_2 / map_3 / map_4 / map_5 / map_6 / map_7 / map_8\n");
+        return -1;
+    }
+    const char* raw_map = map_table[idx].data;
+    rt_kprintf("[V30] running on map %d: %s\n", idx, map_table[idx].name);
+
+    V30FullPlan plan;
+    char log_buf[V30_MAX_LOG_LEN];
+    int ret = v30_run_on_map(raw_map, &plan, log_buf);
+    if (ret < 0) {
+        rt_kprintf("[V30] v30_run_on_map failed: %d\n", ret);
+        rt_kprintf("%s\n", log_buf);
+        return -1;
+    }
+    rt_kprintf("%s\n", log_buf);
+    if (plan.ok) {
+        rt_kprintf("[V30] plan ok: %d push steps, %d bombs (V30_GBASE=%d, V30_BOMB_TABLE=%d, V30_BRIDGE_BOMB=%d, V30_SEARCH=%d)\n",
+                   plan.push_step_count, plan.bomb_count,
+                   V30_GBASE_ENABLED, V30_BOMB_TABLE_ENABLED,
+                   V30_BRIDGE_BOMB_ENABLED, V30_SEARCH_ENABLED);
+    } else {
+        rt_kprintf("[V30] plan failed (V30_SEARCH 当前退化到 multi_box, 完整 searchStatePlan 留 v30.1)\n");
+    }
+    return 0;
+}
+
+/* sdbg_v30_graph <map_name>  用 v30 build_graph, dump G_base */
+int sdbg_v30_graph(int argc, char** argv)
+{
+    if (argc < 2) {
+        rt_kprintf("Usage: sdbg_v30_graph <map_name>\n");
+        return -1;
+    }
+    int idx = sdbg_v30_find_map(argv[1]);
+    if (idx < 0) {
+        rt_kprintf("[V30] unknown map: '%s'\n", argv[1]);
+        return -1;
+    }
+    /* parse + build_graph + dump */
+    V30Problem p;
+    int ret = v30_parse_problem(map_table[idx].data, &p);
+    if (ret < 0) {
+        rt_kprintf("[V30] v30_parse_problem failed: %d\n", ret);
+        return -1;
+    }
+    /* build graph using v30 graph structure */
+    V30Graph g;
+    memset(&g, 0, sizeof(g));
+    for (int r = 0; r < V30_MAX_ROWS; ++r) {
+        for (int c = 0; c < V30_MAX_COLS; ++c) {
+            g.grid[r][c] = p.walls[r][c];
+        }
+    }
+    g.rows = V30_MAX_ROWS;
+    g.cols = V30_MAX_COLS;
+    v30_build_graph(&g);
+    char log_buf[V30_MAX_LOG_LEN];
+    v30_dump_graph(&g, log_buf);
+    rt_kprintf("%s\n", log_buf);
+    return 0;
+}
+
+/* sdbg_v30_bomtable <map_name>  用 v30 build_bomb_table, dump */
+int sdbg_v30_bomtable(int argc, char** argv)
+{
+    if (argc < 2) {
+        rt_kprintf("Usage: sdbg_v30_bomtable <map_name>\n");
+        return -1;
+    }
+    int idx = sdbg_v30_find_map(argv[1]);
+    if (idx < 0) {
+        rt_kprintf("[V30] unknown map: '%s'\n", argv[1]);
+        return -1;
+    }
+    V30Problem p;
+    int ret = v30_parse_problem(map_table[idx].data, &p);
+    if (ret < 0) {
+        rt_kprintf("[V30] v30_parse_problem failed: %d\n", ret);
+        return -1;
+    }
+    V30BombTable table;
+    v30_build_bomb_table(&table, p.walls, V30_MAX_ROWS, V30_MAX_COLS);
+    char log_buf[V30_MAX_LOG_LEN];
+    v30_dump_bomb_table(&table, log_buf);
+    rt_kprintf("%s\n", log_buf);
+    return 0;
+}
+
+#endif /* V30_ENABLED sdbg commands */
+
+/* ------------------------------------------------------------------ */
 /*  MSH Command Export                                                 */
 /* ------------------------------------------------------------------ */
 MSH_CMD_EXPORT(sdbg_list,  List available maps for solver debug);
@@ -801,3 +925,8 @@ MSH_CMD_EXPORT(sdbg_auto,  Auto-play captured replay frames: sdbg_auto [interval
 MSH_CMD_EXPORT(sdbg_stop,  Stop auto-play);
 MSH_CMD_EXPORT(sdbg_reset, Reset replay to initial state);
 MSH_CMD_EXPORT(sdbg_info,  Show current debug session info);
+#if V30_ENABLED
+MSH_CMD_EXPORT(sdbg_v30_test,     v30 test on map: sdbg_v30_test <map_name>);
+MSH_CMD_EXPORT(sdbg_v30_graph,    v30 dump G_base: sdbg_v30_graph <map_name>);
+MSH_CMD_EXPORT(sdbg_v30_bomtable, v30 dump bomb_table: sdbg_v30_bomtable <map_name>);
+#endif
