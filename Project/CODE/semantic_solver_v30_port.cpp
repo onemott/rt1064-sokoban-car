@@ -1426,7 +1426,9 @@ static bool v30_search_state_plan(
                                                       unused_bombs, V30_MAX_BOMBS);
 
     // ---- 分支 1: 推箱 (L917-943 1:1) ----
-    V30StepPlan push_candidates[V30_MAX_BOXES];
+    // v30-tshell-stack-fix: 改 static 省 2.7K/层栈 (10 * V30StepPlan 268B), 7 步 7 层 5 决赛 worst
+    // 从 70K 降到 ~50K; push_candidate_count 每次重置 0, 残留 [count..9] 不被访问安全
+    static V30StepPlan push_candidates[V30_MAX_BOXES];
     int push_candidate_count = 0;
     for (int box_id = 0; box_id < box_count; ++box_id) {
         if (delivered_mask & (1 << box_id)) continue;
