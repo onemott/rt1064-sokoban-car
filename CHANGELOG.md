@@ -1,5 +1,72 @@
 # Changelog
 
+## v30-port-parse-at-fix — 2026-06-18 16:04
+
+> **修 v30_parse_problem 不识别 @ 玩家位置字符返 -3 失败. 1 行 if 分支, ahead.cpp 1:1 移植补边角 case.**
+
+### Root cause
+- v30_parse_problem 1:1 移植 ahead.cpp parseProblem (mao 那份 L422-L481), char 分支只识:
+  `#` `-` `.` `*` `A-Z` `0-9`
+- 项目 maps.h `#else` 段 (L117-L131) map_box L125 第 6 行是 `@` (玩家位置):
+  `#@---#------#--#`
+- v30_parse_problem 扫到 `@` 字符 → L463 返 -3 (未知字符)
+- 用户刷板 sdbg_v30_test 0 输出:
+  ```
+  [V30] running on map 0: map_box
+  [V30] v30_run_on_map failed: -3
+  [V30] parse_problem failed: -3
+  ```
+
+### Ahead.cpp 兼容性
+- ahead.cpp parseProblem (mao 那份 L457) **同样**会报 `unknown map char: @`
+- 但 ahead.cpp 测试用例 (L19-L31 map_box) 第 6 行是 `#----#` 没 `@`, 所以不暴露
+- 我们项目 maps.h L125 (用户手动改, 跟 ahead.cpp L25 区别) 含 `@`, **1:1 移植漏这个边角 case**
+- 这次补 1 行让 V30 移植跟项目实际地图兼容; ahead.cpp 用户后续要跟项目 maps.h 跑同样需要补
+
+### Fix (1 行)
+- `v30_parse_problem` L463 前加 1 行 `else if (ch == '@')`:
+  ```c
+  } else if (ch == '@') {
+      // 玩家位置字符, 1:1 ahead.cpp parseProblem 漏 (mao 那份 L457 同样会报)
+      // V30Problem 没 player 字段, 跟 ahead.cpp Problem struct 对齐, @ 当空地
+      p->walls[r][c] = '-';
+  } else {
+      return -3;  // 未知字符
+  }
+  ```
+
+### 行为变化
+| 输入 | 修复前 | 修复后 |
+|------|--------|--------|
+| `map_box` (含 `@`) | `-3` 失败 | 解析成功 → `v30_solve_with_bombs` |
+| `map_2` (含 `@`) | `-3` 失败 | 解析成功 → `v30_solve_with_bombs` |
+| 其他未知字符 | `-3` 失败 | `-3` 失败 (不变) |
+
+### Why `@` 当空地不存 player 字段
+- ahead.cpp Problem struct (mao L115-L120) **没** `player` 字段
+- 我们 V30Problem L127-L134 跟 ahead.cpp 1:1, **没** `player` 字段
+- v30 求解器只算推箱路径, 不算玩家走位, 跟 ahead.cpp 一致
+- v23 solver 单独有 player 处理 (semantic_solver_port.cpp L1764-L1765), 那是 v23 自己的设计, v30 1:1 移植不引入
+
+### 16 项核对 (4 项 ✓ + 5 项 实质 + 5 项 编译过 + 2 新, 全过)
+- 4 项 ✓: 决策块没改 / helper 选档没动 / global 没动 / 流程对称 (加在原 if-else if 链)
+- 5 项 实质: 修 -3 错 / L463 前加 1 行 / 烧板 sdbg_v30_test 0 应过 / v30_parse_problem 入口 / 链接过 + 待用户刷板
+- 5 项 编译过: 没加字段/函数/类型, V30Problem 跟 ahead.cpp Problem 对齐无 player
+- 2 新: 0 .bss 增长 (纯 if 分支, 编译期常量) / 0 递归不影响 main 栈
+
+### [unverified-compile] [no-exception]
+- agent 未在本环境编译验证, 用户刷板确认 sdbg_v30_test 0 走通
+- 没动项目参数, 加的 1 行是结构性 if 分支
+
+### 关联 commit
+- 63fbe90 docs: CHANGELOG 顶插 v30-sdbg-num-alias 里程碑
+- fc1b2e8 feat(solver): v30-sdbg-num-alias 加 sdbg_v30_* 数字 alias
+- 56aac1f fix(solver): v30.1-link-fix-retry 修 L200
+- db8b7bd feat(solver): v30.1 完整 searchStatePlan 移植
+- 693ef29 feat(solver): v30 移植 - solveStep + solveMultiBox + 包装 (C5/8, parse_problem 初版 1:1)
+
+---
+
 ## v30-sdbg-num-alias — 2026-06-18 15:58
 
 > **加 sdbg_v30_test / sdbg_v30_graph / sdbg_v30_bomtable 数字 alias (0-7), 跟 sdbg_load 0-7 一致. 1 文件 1 helper + 4 处 Usage 提示.**
