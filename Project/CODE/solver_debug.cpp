@@ -839,8 +839,14 @@ int sdbg_v30_test(int argc, char** argv)
     const char* raw_map = map_table[idx].data;
     rt_kprintf("[V30] running on map %d: %s\n", idx, map_table[idx].name);
 
-    V30FullPlan plan;
-    char log_buf[V30_MAX_LOG_LEN];
+    // v30-sdbg-static-fix: 局部 plan (~12-15K) + log_buf[4096] (4K) 改 static, 省 ~16-19K tshell 栈
+    // sdbg MSH 串行, 无多线程竞争; 入口 memset 清 0 避免上次残留
+    // tshell 48K 装 4 层 v30 递归 50-56K 紧 2-8K (map_box 跑通率 80%)
+    // 5 决赛 7 步 84-98K vs 48K 紧 36-50K, 真爆备选: 升 FINSH 64K + V30_MAX_DEAD_STATES 64
+    static V30FullPlan plan;
+    static char log_buf[V30_MAX_LOG_LEN];
+    memset(&plan, 0, sizeof(plan));
+    log_buf[0] = '\0';
     int ret = v30_run_on_map(raw_map, &plan, log_buf);
     if (ret < 0) {
         rt_kprintf("[V30] v30_run_on_map failed: %d\n", ret);
