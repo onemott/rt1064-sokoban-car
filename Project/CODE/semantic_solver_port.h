@@ -228,7 +228,7 @@
 //     dr9/dc9 (14863a8 漏改) 一并走 collect_blast_tiles.
 
 // 爆炸半径: 0=1×1, 1=3×3, 2=5×5
-#define BOMB_BLAST_RADIUS              0
+#define BOMB_BLAST_RADIUS              1
 
 #if BOMB_BLAST_RADIUS == 0
     // ---- 1×1 模式默认值 (跟当前测试基线一字不差, 改这里会破坏 map_2/3/4 baseline) ----
@@ -692,6 +692,19 @@ private:
     static void apply_blast_to_grid(char** grid,
                                     int rows, int cols,
                                     const SimpleVector<point>& tiles);
+
+    // 模拟炸 wall (BOMB_BLAST_RADIUS 半径), 返回"实际被炸的墙"列表 (供 restore 用).
+    //   2026-06-18 [bomb-restore-fix] 修复 3×3 模式 "墙体莫名出现" bug.
+    //   旧 collect_blast_tiles 返回的 tiles 包含非墙格 (空地/box/bomb),
+    //   restore 循环 grid[removed[k]]='#' 会把这些非墙格设回 '#' = "墙体莫名出现".
+    //   本函数: 1) 收集 BOMB_BLAST_RADIUS 半径内候选 (skip_player/skip_boxes 同 collect_blast_tiles),
+    //          2) 过滤出"原本是墙的格子" (跟旧 dr9/dc9 语义一致),
+    //          3) apply_blast_to_grid 翻墙,
+    //          4) 返回实际被炸的墙列表 (restore 只回填这些, 不会误设非墙格).
+    //   调用方负责在评估后用返回列表回填墙: grid[walls[i]] = '#'.
+    //   1×1 模式: 返回 1 项 (centre 本身, 必是墙).
+    //   3×3 模式: 返回 0-5 项 (实际 3×3 内的墙数).
+    SimpleVector<point> simulate_blast_inplace(point centre);
     bool dry_run_map_has_semantic_truth() const;
     bool box_reached_completion_target(int box_idx, point pos) const;
     point get_box_pos(char id) const;

@@ -1885,6 +1885,23 @@ void SemanticSolver::apply_blast_to_grid(char** grid,
     }
 }
 
+// 2026-06-18 [bomb-restore-fix] 修复 3×3 模式 "墙体莫名出现" bug.
+// 旧 collect_blast_tiles 返回的 tiles 含非墙格 (空地/box/bomb), restore 循环
+// grid[removed[k]]='#' 会把这些非墙格设回墙. 本函数: 收集候选 → 过滤出"原本是墙"
+// → apply_blast_to_grid 翻墙 → 返回实际被炸的墙列表 (供调用方 restore 用).
+SimpleVector<point> SemanticSolver::simulate_blast_inplace(point centre) {
+    SimpleVector<point> tiles;
+    collect_blast_tiles(centre, &tiles, /*skip_player=*/true, /*skip_boxes=*/true);
+    SimpleVector<point> walls;
+    for (int k = 0; k < tiles.size; ++k) {
+        if (is_wall(tiles[k].x, tiles[k].y)) {
+            walls.push_back(tiles[k]);
+        }
+    }
+    apply_blast_to_grid(grid, rows, cols, tiles);
+    return walls;
+}
+
 bool SemanticSolver::dry_run_map_has_semantic_truth() const {
     for (int i = 0; i < box_count; ++i) {
         if (boxes[i].show_id) return true;
@@ -2370,15 +2387,14 @@ int SemanticSolver::calculate_bomb_benefit(point bomb_target_pos, point box_pos,
     if (old_cost >= 999999) old_cost = 20000; // 设为一个较大的有限值，表示不可达但不是无穷
     
     // 临时修改 grid
-    // 2026-06-14 [bomb-radius] 走 collect_blast_tiles / apply_blast_to_grid
-    // 统一入口；BOMB_BLAST_RADIUS 改 1 个数字同步切半径。
-    SimpleVector<point> removed;
-    collect_blast_tiles(bomb_target_pos, &removed, /*skip_player=*/true, /*skip_boxes=*/true);
-    apply_blast_to_grid(grid, rows, cols, removed);
-    
+    // 2026-06-18 [bomb-restore-fix] 改走 simulate_blast_inplace (返回"实际被炸的墙"
+    //   列表, restore 不会误设非墙格为墙). 旧 collect_blast_tiles 在 3×3 模式
+    //   会把空地/box/bomb 也 push 进 removed, restore 时设回墙 = 墙体莫名出现.
+    SimpleVector<point> removed = simulate_blast_inplace(bomb_target_pos);
+
     // 如果没有炸掉任何墙，收益为 0（除非是为了清除炸弹本身，但本函数中只计算路径收益）
     if (removed.size == 0) return 0;
-    
+
     int new_cost = get_path_cost(box_pos, box_target);
     
     // 恢复 grid
@@ -3187,11 +3203,10 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
                     }
                     if (already_added) continue;
 
-                    // 模拟爆破 (3x3)
-                    // 2026-06-14 [bomb-radius] 走 collect_blast_tiles / apply_blast_to_grid
-                    SimpleVector<point> removed;
-                    collect_blast_tiles(wp, &removed, /*skip_player=*/true, /*skip_boxes=*/true);
-                    apply_blast_to_grid(grid, rows, cols, removed);
+                    // 模拟爆破
+                    // 2026-06-18 [bomb-restore-fix] 改走 simulate_blast_inplace
+                    //   (返回实际被炸的墙, restore 不会误设非墙格为墙)
+                    SimpleVector<point> removed = simulate_blast_inplace(wp);
 
                     if (removed.size > 0) {
                         // 物理 A* 评估 (替代 count_pushable)
@@ -5419,10 +5434,9 @@ bool SemanticSolver::phase2_bomb_unlocks_pending(point target_wall,
         return false;
     }
 
-    // 2026-06-14 [bomb-radius] 走 collect_blast_tiles / apply_blast_to_grid
-    SimpleVector<point> removed;
-    collect_blast_tiles(target_wall, &removed, /*skip_player=*/true, /*skip_boxes=*/true);
-    apply_blast_to_grid(grid, rows, cols, removed);
+    // 2026-06-18 [bomb-restore-fix] 改走 simulate_blast_inplace
+    //   (返回实际被炸的墙, restore 不会误设非墙格为墙)
+    SimpleVector<point> removed = simulate_blast_inplace(target_wall);
 
     if (removed.empty()) {
         return false;
@@ -9554,9 +9568,9 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
         }
         if (bomb_cost >= CLASSIC_INF_COST) continue;
 
-        SimpleVector<point> removed;
-        collect_blast_tiles(wall, &removed, /*skip_player=*/true, /*skip_boxes=*/true);
-        apply_blast_to_grid(grid, rows, cols, removed);
+        // 2026-06-18 [bomb-restore-fix] 改走 simulate_blast_inplace
+        //   (返回实际被炸的墙, restore 不会误设非墙格为墙)
+        SimpleVector<point> removed = simulate_blast_inplace(wall);
         if (removed.size == 0) continue;
 
         int saved_bomb_count = bomb_count;
@@ -9712,9 +9726,9 @@ bool SemanticSolver::classic_estimate_bomb_unblock_cost(const int* box_indices, 
         }
         if (best_bomb_cost >= CLASSIC_INF_COST) continue;
 
-        SimpleVector<point> removed;
-        collect_blast_tiles(wall, &removed, /*skip_player=*/true, /*skip_boxes=*/true);
-        apply_blast_to_grid(grid, rows, cols, removed);
+        // 2026-06-18 [bomb-restore-fix] 改走 simulate_blast_inplace
+        //   (返回实际被炸的墙, restore 不会误设非墙格为墙)
+        SimpleVector<point> removed = simulate_blast_inplace(wall);
         if (removed.size == 0) continue;
 
         int saved_bomb_count = bomb_count;
@@ -9973,9 +9987,9 @@ bool SemanticSolver::classic_try_bomb_unblock_assignment(const int* box_indices,
         }
         if (!bomb_can_reach) continue;
 
-        SimpleVector<point> removed;
-        collect_blast_tiles(wall, &removed, /*skip_player=*/true, /*skip_boxes=*/true);
-        apply_blast_to_grid(grid, rows, cols, removed);
+        // 2026-06-18 [bomb-restore-fix] 改走 simulate_blast_inplace
+        //   (返回实际被炸的墙, restore 不会误设非墙格为墙)
+        SimpleVector<point> removed = simulate_blast_inplace(wall);
         if (removed.size == 0) continue;
 
         int total = CLASSIC_INF_COST;

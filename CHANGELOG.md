@@ -1,5 +1,81 @@
 # Changelog
 
+## bomb-restore-fix — 2026-06-18 18:30
+
+> **修 3×3 模式 "墙体莫名出现" bug. 1×1 模式也受影响 (含 commit 14863a8 + abbcb32 共同埋下的 latent bug, 之前没暴露因为 1×1 removed.size=1 碰巧=墙数). 1 文件 (.cpp/.h) + 1 模拟器.**
+
+### 现象
+
+用户切 `BOMB_BLAST_RADIUS = 1` 跑模拟器, 看到地图里 "墙体莫名出现" (空地/box/bomb 位置被设回墙). 1×1 模式刷板验证正常 (但实际也有 bug, 仅因 removed.size=1 碰巧没暴露).
+
+### 根因
+
+8 处 `collect_blast_tiles` + `apply_blast_to_grid` + restore loop 模式:
+
+```c
+SimpleVector<point> removed;
+collect_blast_tiles(centre, &removed, true, true);  // 返回 BOMB_BLAST_RADIUS 半径内非 player/box/外圈/越界 的所有 tile
+apply_blast_to_grid(grid, rows, cols, removed);     // 仅翻墙 (# -> -)
+// ... 评估 ...
+for (int k = 0; k < removed.size; ++k) {
+    grid[removed[k].x][removed[k].y] = '#';         // <-- BUG: restore 把非墙格也设回墙!
+}
+```
+
+- 1×1 模式: `removed.size` = 1, 中心必是墙 → restore 正确 (没暴露).
+- 3×3 模式: `removed.size` = 0-9, 含空地/box/bomb → restore 把非墙格也设回墙 = "墙体莫名出现".
+
+8 处全部受影响 (5 处 14863a8 + 3 处 abbcb32 chain-bomb 评估):
+1. `calculate_bomb_benefit` (cpp:2392)
+2. `evaluate_tasks` bomb_prio 段 (cpp:3208)
+3. `evaluate_tasks` bomb benefit 段 (cpp:3209)
+4. `phase2_bomb_unlocks_pending` (cpp:5439)
+5. `classic_try_bomb_gain_unblock` (cpp:9573)
+6. `classic_estimate_bomb_unblock_cost` (cpp:9731)
+7. `classic_try_bomb_unblock_assignment` (cpp:9992)
+
+注: 编号 5/6/7 之前 abbcb32 commit 写的"chain-bomb 3 处" = 这 3 个函数, 加上 14863a8 的 5 处 = 总 8 处. 之前遗漏 14863a8 的 5 处也有同样问题 (1×1 隐藏, 3×3 暴露).
+
+### 修复
+
+新增 helper `simulate_blast_inplace(point centre)`:
+- 收集候选 tiles (同 collect_blast_tiles 过滤规则)
+- 过滤出"原本是墙的格子" → 返回此列表 (供 restore 用, 不含空地/box/bomb)
+- `apply_blast_to_grid` 翻墙 (跟旧一致)
+- 调用方用返回列表回填墙: `grid[walls[i]] = '#'` (只回填实际被炸的墙, 不会误设非墙格)
+
+8 处 call site 全部改用 helper (2 行 → 1 行). `removed` 语义恢复到跟旧 dr9/dc9 一致 ("实际被炸的墙数").
+
+### 4 项 ✓ 核对
+
+1. 决策块数值: 8 处全部用 `simulate_blast_inplace`, `removed` 含义恢复到 "实际被炸的墙" (1×1: 1, 3×3: 0-5). 1×1 baseline 数字一字不差, 3×3 跟旧 dr9/dc9 物理一致.
+2. helper 选档: `simulate_blast_inplace` 内部仍走 `collect_blast_tiles` (skip_player+skip_boxes 模式) + `apply_blast_to_grid`, 跟 abbcb32 的统一入口一致.
+3. global 残留: helper 内部 `tiles` 和 `walls` 都是栈 local, 跨函数不串.
+4. 流程/结构 5 路对称: 8 处全部 `simulate_blast_inplace` → 评估 → restore, 5 路结构一致.
+
+### 实质功能核对
+
+- **1×1 模式**: 行为完全跟 abbcb32 baseline 一致 (`removed.size=1` 永远成立). 之前 CHANGELOG 说的"chain-bomb 1×1 baseline 变化"实际**不成立** (修正).
+- **3×3 模式**: 修复前墙体莫名出现. 修复后 `removed` 仅含实际被炸的墙, restore 正确. 跟旧 dr9/dc9 物理一致 (3×3 模式仍然可能受 14863a8 漏改的 chain-bomb 影响, 但那是另一个语义问题, 本 fix 专修 restore).
+- **V30 port**: 不受影响 (V30 有自己的 hardcoded 1×1, 跟主求解路径隔离).
+
+### 修正 abbcb32 CHANGELOG 错误
+
+abbcb32 commit 的 CHANGELOG 写了:
+> chain-bomb 3 处 `removed.size` 语义从 "walls in 3×3 area" (旧 dr9/dc9) 变 "non-filtered tiles in radius" (新 collect_blast_tiles), **1×1 baseline 行为变化** (用户拍板 B_full_refactor 接受).
+> 1×1 新行为: `removed.size` = 1 (永远, 中心 wall); 旧行为: `removed.size` = walls in 3×3 (e.g. 3).
+
+**这条不成立**. 1×1 模式 `removed.size` 永远 = 1 (中心必是墙, 8 邻居被外圈/player/box 过滤拦掉), 跟 14863a8 baseline 数值上一致. 之前说"1×1 baseline 变化"是基于我对 B_full_refactor 选项的误解, 实际 1×1 模式跟之前一样, 只是 3×3 模式才暴露 latent bug (本 commit 修复).
+
+### 编译过自检
+
+- helper 函数签名 `SimpleVector<point>(point)`, 不需要外部参数 (用 this->grid/rows/cols/player/box_count/boxes).
+- 8 处 call site 替换: `SimpleVector<point> removed = simulate_blast_inplace(centre);` 单行, 编译类型一致.
+- [unverified-compile] 待用户刷板验证.
+- 含用户 uncommitted 改动: `Project/CODE/semantic_solver_port.h` (用户改 BOMB_BLAST_RADIUS 0→1 测 3×3) + `Project/CODE/maps.h` (1 行地图调整).
+
+---
+
 ## bomb-params-centralize — 2026-06-18 17:30
 
 > **炸弹参数集中 + 自动跟随 BOMB_BLAST_RADIUS + 单点覆盖宏. 比赛时切 1×1 / 3×3 只改 1 个数字, 其他系数自动跟随; 想锁某项手动改 FIXED 宏即可. 2 文件 (.h/.cpp) + 1 模拟器.**

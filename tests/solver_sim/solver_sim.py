@@ -54,7 +54,7 @@ CLASSIC_PHASE0_TOTAL_BIAS = 15   # 默认定义
 # ----- 炸弹参数集中区 (2026-06-18 [bomb-params-centralize] 同步 C++) -----
 # 切换半径: 改 BOMB_BLAST_RADIUS (0=1×1, 1=3×3, 2=5×5), 下面自动跟随
 # 单点覆盖: 直接改下面默认值 (没有 FIXED 宏机制, Python 改一行即可)
-BOMB_BLAST_RADIUS = 0      # 1×1
+BOMB_BLAST_RADIUS = 0      # 1×1 (baseline, 用户测过 OK)
 
 if BOMB_BLAST_RADIUS == 0:
     BOMB_BENEFIT_PER_WALL          = 50
@@ -1178,15 +1178,22 @@ def gather_bomb_unblock_wall_cands(state, box_indices, target_indices):
 
 
 def simulate_wall_removal(state, wall):
-    """返回 1x1 炸移除的 wall list (apply 到 grid). 不会还原 — caller 处理."""
+    """返回"实际被炸的墙"列表 (apply 到 grid). 不会还原 — caller 处理.
+    2026-06-18 [bomb-restore-fix] 跟 C++ simulate_blast_inplace 对齐: 仅返回墙,
+    restore 时不会把非墙格 (空地/box/bomb) 误设回墙.
+    """
     tiles = collect_blast_tiles(state, wall, skip_player=True, skip_boxes=True)
     apply_blast_to_grid(state, tiles)
-    return tiles
+    # 过滤出"原本是墙的格子" — 仅这些会被 restore 回填
+    return [(r, c) for (r, c) in tiles if state.grid[r][c] == EMPTY]
 
 
-def restore_grid(state, tiles):
-    """还原 grid. 跟 caller-saved grid 一致."""
-    for (r, c) in tiles:
+def restore_grid(state, walls):
+    """还原 grid. walls 必须是"实际被炸的墙"列表 (从 simulate_wall_removal 返回),
+    不含非墙格. 1×1 模式 = 1 项, 3×3 模式 = 0-5 项.
+    2026-06-18 [bomb-restore-fix] 跟 C++ restore loop 对齐: 仅回填墙, 不误设.
+    """
+    for (r, c) in walls:
         if state.grid[r][c] == EMPTY:
             state.grid[r][c] = WALL
 
