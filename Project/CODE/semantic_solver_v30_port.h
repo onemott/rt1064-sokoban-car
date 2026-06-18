@@ -65,11 +65,11 @@ extern "C" {
 #include "point.h"   // project point (int8 x/y, local, use) - v30 只用 x/y
 
 // =============================================================================
-// 常量 (16x12 比赛地图)
+// 常量 (比赛地图 12 行 x 16 列, 见 Project/CODE/maps.h + solver_debug.cpp L48)
 // =============================================================================
-#define V30_MAX_ROWS         16
-#define V30_MAX_COLS         12
-#define V30_MAX_GRID_CELLS   (V30_MAX_ROWS * V30_MAX_COLS)  // 192
+#define V30_MAX_ROWS         16     // 实际地图 12 行, 留 4 行余量
+#define V30_MAX_COLS         16     // 实际地图 16 列, 必须 >= 16
+#define V30_MAX_GRID_CELLS   (V30_MAX_ROWS * V30_MAX_COLS)  // 256
 #define V30_MAX_NODES        64
 #define V30_MAX_NODE_CELLS   (V30_MAX_ROWS * V30_MAX_COLS)  // 单节点最大格子数
 #define V30_MAX_BOXES        10
