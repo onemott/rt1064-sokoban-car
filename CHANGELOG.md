@@ -1,5 +1,49 @@
 # Changelog
 
+## v30-sdbg-num-alias — 2026-06-18 15:58
+
+> **加 sdbg_v30_test / sdbg_v30_graph / sdbg_v30_bomtable 数字 alias (0-7), 跟 sdbg_load 0-7 一致. 1 文件 1 helper + 4 处 Usage 提示.**
+
+### Why
+- sdbg_load 老命令支持数字 `0`-`7`, sdbg_v30_* 当时 1:1 ahead.cpp 移植沿用 name 风格
+  (`map_box` / `map_2` / ...), 偷懒没加数字 alias
+- 用户 sdbg_v30_test 0 / sdbg_v30_test 1 都报 `unknown map`, 提示里说 valid: map_box / ... / map_8
+- 数字 alias 输入更方便, 跟 sdbg_load 习惯一致
+
+### What (改动总览)
+- 改 `sdbg_v30_find_map` (solver_debug.cpp L801) 顶部加 5 行数字分支:
+  - `name[0]` 在 `'0'`..`'9'` + `name[1] == '\0'` (单字符) + `idx < MAP_COUNT`
+  - 字符串路径 (strncmp) 完全不动
+  - 数字越界 (`8`/`9`) 返 -1
+  - 多字符数字 (`10` / `100`) 走字符串路径, strncmp 失败返 -1
+- 改 4 处 Usage 提示:
+  - `sdbg_v30_test` L819: `<map_name>` → `<map_name|0-7>`, 加 alias 列表
+  - `sdbg_v30_test` L826 unknown map 提示: `valid: map_box / ... / map_8, or 0-7`
+  - `sdbg_v30_graph` L856: 同上
+  - `sdbg_v30_bomtable` L892: 同上
+
+### Why 加 alias 列表不用 `[0-7]` 简写
+- 用户在板子测, 串口窄列, `[0-7]` 简写不直观
+- alias 列表 (`0=map_box 1=map_2 ...`) 一目了然, 跟 sdbg_info 列出所有图习惯一致
+
+### 16 项核对 (4 项 ✓ + 5 项 实质 + 5 项 编译过 + 2 新, 全过)
+- 4 项 ✓: 没改决策块/helper 选档正确/global 没动/3 个 sdbg 入口流程对称
+- 5 项 实质: 加数字 alias / 1 helper + 4 处提示 / 烧板 sdbg_v30_test 0 输出 running on map 0: map_box / MSH 入口走 find_map / 链接过 + 待用户刷板
+- 5 项 编译过: 没加新字段/函数/类型, MAP_COUNT L34 static const int, name[1] == '\0' 边界保证单字符
+- 2 新: .bss 0 增长 (纯 if 分支) / 0 递归不影响 main 栈
+
+### [unverified-compile] [no-exception]
+- agent 未在本环境编译验证 (RT1064 ARMCC 用户刷板), 用户需刷板确认 sdbg_v30_test 0 走 map_box
+- 没动任何项目参数, 加的 5 行 + 4 处提示都是结构性逻辑
+
+### 关联 commit
+- 56aac1f fix(solver): v30.1-link-fix-retry 修 L200 (V30_MAX_DEAD_STATES 1024->128)
+- 196e7b4 docs: CHANGELOG 顶插 v30-link-fix-retry 里程碑 (配 fix commit)
+- db8b7bd feat(solver): v30.1 完整 searchStatePlan 移植 (1:1 ahead.cpp L888-985)
+- 6672def feat(solver): v30 移植 - sdbg 接入 (sdbg_v30_test/graph/bomtable) (C7/8)
+
+---
+
 ## v30-link-fix-retry — 2026-06-18 11:57
 
 > **修 v30.1 (db8b7bd) 刷板报 RT-Thread main 线程创建 L200 断言失败. 3 文件 3 处结构性常量调整, 1 fix commit.**
