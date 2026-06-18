@@ -2346,19 +2346,9 @@
               <FilePath>..\CODE\point.h</FilePath>
             </File>
             <File>
-              <FileName>semantic_solver_port.cpp</FileName>
-              <FileType>8</FileType>
-              <FilePath>..\CODE\semantic_solver_port.cpp</FilePath>
-            </File>
-            <File>
               <FileName>solver_debug.cpp</FileName>
               <FileType>8</FileType>
               <FilePath>..\CODE\solver_debug.cpp</FilePath>
-            </File>
-            <File>
-              <FileName>semantic_solver_port.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\CODE\semantic_solver_port.h</FilePath>
             </File>
             <File>
               <FileName>fault_monitor.c</FileName>
@@ -2434,6 +2424,16 @@
               <FileName>simple_kf.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\\CODE\\simple_kf.h</FilePath>
+            </File>
+            <File>
+              <FileName>semantic_solver_port.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\semantic_solver_port.h</FilePath>
+            </File>
+            <File>
+              <FileName>semantic_solver_port.cpp</FileName>
+              <FileType>8</FileType>
+              <FilePath>..\CODE\semantic_solver_port.cpp</FilePath>
             </File>
             <File>
               <FileName>semantic_solver_v30_port.cpp</FileName>
@@ -4788,19 +4788,9 @@
               <FilePath>..\CODE\point.h</FilePath>
             </File>
             <File>
-              <FileName>semantic_solver_port.cpp</FileName>
-              <FileType>8</FileType>
-              <FilePath>..\CODE\semantic_solver_port.cpp</FilePath>
-            </File>
-            <File>
               <FileName>solver_debug.cpp</FileName>
               <FileType>8</FileType>
               <FilePath>..\CODE\solver_debug.cpp</FilePath>
-            </File>
-            <File>
-              <FileName>semantic_solver_port.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\CODE\semantic_solver_port.h</FilePath>
             </File>
             <File>
               <FileName>fault_monitor.c</FileName>
@@ -4876,6 +4866,16 @@
               <FileName>simple_kf.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\\CODE\\simple_kf.h</FilePath>
+            </File>
+            <File>
+              <FileName>semantic_solver_port.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\semantic_solver_port.h</FilePath>
+            </File>
+            <File>
+              <FileName>semantic_solver_port.cpp</FileName>
+              <FileType>8</FileType>
+              <FilePath>..\CODE\semantic_solver_port.cpp</FilePath>
             </File>
             <File>
               <FileName>semantic_solver_v30_port.cpp</FileName>
