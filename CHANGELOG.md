@@ -1,5 +1,55 @@
 # Changelog
 
+## pair-driven-physical-removal — 2026-06-18 09:20
+
+> **PD 链路物理删除. 在 353685e [pair-driven-deprecation] 强制 `#if 0` 化的基础上, 进一步把 PD 声明区 + PD 块 2 + 4 个 PD 死宏全部物理删除. 编译后二进制 = 旧路径. 源码层面净减 ~920 行 (.h -110, .cpp -830). 复活需要 `git revert` 1 commit + 重写实现 (不是改 4 处 #if).**
+
+### Why (进一步物理删, 不留死代码)
+- 353685e 后 PD 链路**编译期跳过**, 0 运行时 + 0 字节指令, **但源码里还有**:
+  - `.h` L743-L820 PD 声明区 78 行 (struct + helper 声明)
+  - `.cpp` L10763-L11592 PD 块 2 830 行 (实现 + 注释)
+  - `.h` L186-L200 4 个 PD 死宏 (`SEM_BOMB_LSHAPE_CANDIDATES` / `SEM_PAIR_BOMB_HARD_CHECKS` / `SEM_LSHAPE_TOPK_PER_DIR` / `SEM_BOMB_CAND_LIMIT`)
+  - `.h` L160-L169 顶部 Pair-Driven 设计注释 10 行
+  - **净 -920 行源码, 0 行运行时**
+- 留着这些**好处**: 复活 PD 改 4 处 `#if` 即可 (~5 分钟)
+- 留着这些**坏处**:
+  - 头文件声明 + .cpp 实现**永远不可能**不一致 (因为同时存在但同时 #if 0 跳过) — 死代码维护陷阱
+  - 阅读代码时, 820 行死代码**干扰**对真实控制流的理解
+  - 编译时间几乎一样 (跳过快), 但**预处理**仍要 parse 死代码段
+  - 仓库体积 + 后续 code review 噪音
+- 决策: 物理删除. 复活需要 `git revert` 1 commit (本 commit) + 重写实现, 复活成本变高但不会"误以为代码活着"
+
+### What (3 块物理删)
+- **`.h` L160-L169**: 顶部 Pair-Driven 设计注释 10 行 (Phase 1+Phase 2 融合意图 + fallback 链 + 复活说明) 整段删
+- **`.h` L186-L200**: 4 个 PD 死宏 + 它们的解释注释 15 行整段删 (引用点全在 #if 0 块内, 已物理删)
+- **`.h` L743-L820**: PD 声明区 78 行 (2 个 struct `BombPlan` / `PairCandidate` + 12 个 helper) 整段删
+- **`.h` L168-L184** (现 L160-L167): `SEM_INCREMENTAL_PAIRDRIVEN` 宏**保留**, 顶部 12 行 deprecation 注释**重写**为 7 行 physical-removal 历史注释 (复活方法从"改 4 处 #if" 改成"git revert + 重写")
+- **`.cpp` L10763-L11592**: PD 块 2 830 行 (实现 + 8 行设计注释 + 6 行 deprecation 注释 + 4 个 `// ----- 几何 helpers` 分隔 + 6 项硬约束子块) 整段删
+
+### Not Changed (跟 353685e 一样)
+- `plan_next_semantic_observation` (L4354-L4638) 共享函数 — 1v1 closure skip 修复**保留**
+- `.cpp` L7908-L8507 块 1 (Phase 1 if/else) — 结构性 if/else 切换**保留**, 默认 0 走 `#else` 旧路径
+- `SEM_INCREMENTAL_PAIRDRIVEN` 宏本身 — **保留** (块 1 L7908 还要用)
+- 求解逻辑 (helper 签名 / 物理 A* / 参数 / 控制流)
+
+### 复活方法 (物理删除后)
+1. `git revert <本 commit hash>` — 拿回 PD 声明区 + PD 块 2 + 4 个死宏 + 顶部设计注释
+2. `semantic_solver_port.h` 现 L167 `#define SEM_INCREMENTAL_PAIRDRIVEN 0` 改 `1`
+3. 检查复活后的 `.cpp` 块 1 L7908-L8507 `#if/else` 结构 (默认 0 走 else, 现在要走 if 调 `incremental_pairdriven_main()`)
+4. 编译验证 (会重新链接到 `incremental_pairdriven_main()` 实现)
+
+### 4 项 commit 核对 (AGENTS.md §4)
+- 决策块数值: 不涉及 (删的是 #if 0 跳过段 + #if SEM_INCREMENTAL_PAIRDRIVEN 包, 决策块整段不参与)
+- helper 选档: 不涉及
+- global 残留: PD 块 2 整段物理删, 块内 0 个 `g_xxx` (PD 块无全局状态)
+- 流程/结构 5 路对称: 头文件 PD 声明 + .cpp PD 实现**同步物理删**, 旧路径 (Phase 0/1/2/3) 控制流**字节级不动**
+
+### 实质功能核对
+- 行为: 走旧路径, 等价于 353685e 之后的旧路径
+- 修复 1 (1v1 closure skip) 在 `plan_next_semantic_observation` 共享函数, 旧路径自动受益
+- 编译过自检: `.h` 缺 `incremental_pairdriven_main()` 声明 + `.cpp` 块 2 缺实现, 但**只在 `SEM_INCREMENTAL_PAIRDRIVEN=1` 时**触发, 默认 0 安全. 头 + 实现**同步删**, 不会链接错
+- `[unverified-compile]` 待用户刷板验证
+
 ## pair-driven-deprecation — 2026-06-17 21:23
 
 > **PD 链路彻底废弃. 默认 `SEM_INCREMENTAL_PAIRDRIVEN=0`, 走原 Phase1 → Phase2 两段式旧路径. PD 块 2 (.cpp L10776-L11592) 强制 `#if 0` 化, 头文件 PD 声明区用 `#if SEM_INCREMENTAL_PAIRDRIVEN` 包, 复活方法记录在 commit message.**

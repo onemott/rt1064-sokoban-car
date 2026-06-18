@@ -157,47 +157,14 @@
 #define OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED  1
 
 // ============================================================================
-// Semantic Pair-Driven 主循环 (2026-06-17 设计):
-//   把 Phase 1 (识别) + Phase 2 (推) 融合为"识别一对推一对"的增量主循环。
-//   对每对 (box, target):
-//     - 优先尝试不带 bomb 的直推 (solve_subtask)
-//     - 直推失败 → plan_bomb_for_pair() 选炸点 (4 路候选 + 6 项硬约束)
-//     - 都失败 → 回退到原 fallback 链 (find_buffer_move ▸
-//                                       classic_try_buffer_unblock ▸ STUCK)
-//   不动数值参数 (AGENTS.md §4): 全部用结构性预编译开关，默认 0,
-//   行为 == 旧 Phase1+Phase2 序列。用户开 1 后逐 commit 调试。
-// ============================================================================
-
-// 0 = 路径0 (原 Phase1 → Phase2 两段式) — 当前默认
-// 1 = 路径1 (识别一对评估一对推一对)，仅 game_mode==1 (Semantic) 生效
-// 2026-06-17 [pairdriven-deprecation] 默认改 0, PD 链路废弃.
-//   原因: PD 边推边算 (无真并行, 16x16 减 1 box 仅 -0.4% 计算量) + 边推边观察
-//   (实际 wall clock 多 30s/关) 都未达到设计预期, 旧路径集中观察 + 集中推算
-//   wall clock 更短. 3 个优化 (1v1 closure / baseline / chain 主动) 状态:
-//     - 1v1 closure skip: 保留 (在 plan_next_semantic_observation 共享函数,
-//       旧路径自动受益)
-//     - baseline 对比 + chain 主动: 失效 (随 PD 链路废弃, 但旧路径 evaluate_tasks
-//       没这 2 个 bug, 移植无意义)
-//   复活方法: 改本宏为 1 + 头文件 L732-L805 PD 声明区 #if 包自然包含 +
-//   .cpp L10776 块 2 #if 0 改回 #if SEM_INCREMENTAL_PAIRDRIVEN. 详见
-//   CHANGELOG "pair-driven-deprecation" 里程碑.
+// 2026-06-18 [pairdriven-physical-removal] PD 链路已物理删除 (commit 353685e + 本 commit).
+//   历史: SEM_INCREMENTAL_PAIRDRIVEN 2026-06-17 [pairdriven-deprecation] 默认改 0
+//   强制 #if 跳过; 本 commit 进一步把 PD 声明区 (.h L743-L820) + PD 块 2
+//   (.cpp L10763-L11592) + 4 个 PD 死宏 (SEM_BOMB_LSHAPE_CANDIDATES /
+//   SEM_PAIR_BOMB_HARD_CHECKS / SEM_LSHAPE_TOPK_PER_DIR / SEM_BOMB_CAND_LIMIT)
+//   全部物理删除. 宏本身保留 (块 1 L7908-L8507 #if/else 仍引用作结构性切换).
+//   详见 CHANGELOG "pair-driven-physical-removal" 里程碑.
 #define SEM_INCREMENTAL_PAIRDRIVEN 0
-
-// 0 = plan_bomb_for_pair 候选墙仅来自 path-A* + bomb 邻 (沿用 evaluate_tasks)
-// 1 = 额外加 L 形最短路 (先横后纵 / 先纵后横) 上的墙作为候选
-#define SEM_BOMB_LSHAPE_CANDIDATES 1
-
-// 0 = 仅校验 "炸完后 box 是否 A* 可推到 target"
-// 1 = 6 项硬约束全开 (外圈过滤、bomb→wall 可推性、推 bomb 期间 player 可达、
-//     炸完 box 可推、不破坏其他 pending pair、不消耗 essential bomb)
-#define SEM_PAIR_BOMB_HARD_CHECKS 1
-
-// L 形候选每方向最多保留几条 (取墙数最少的 K 条)。
-//   2 个推方向 × 2 条 L = 至多 4 条, 仍受候选墙总数硬上限约束。
-#define SEM_LSHAPE_TOPK_PER_DIR 2
-
-// 候选墙总数硬上限 (避免 RT1064 上模拟 blast 爆算力)。
-#define SEM_BOMB_CAND_LIMIT 8
 
 // ============================================================================
 // Classic Solver — 优化开关（集中管理，按需调整）
@@ -739,85 +706,6 @@ private:
         point new_player_pos;
     };
     BufferResult find_buffer_move();
-
-    // ===== Semantic Pair-Driven 新主循环 (2026-06-17 设计) ======================
-    //   声明区: 实现见 semantic_solver_port.cpp 末尾 (#if SEM_INCREMENTAL_PAIRDRIVEN)
-    //   2026-06-17 [pairdriven-deprecation] 默认 0 → 本块不参与编译.
-    //   旧注释"公共条件编译: 即便开关 = 0 也会编译"已失效, 因为 .cpp 块 2
-    //   (#if SEM_INCREMENTAL_PAIRDRIVEN) 跟本块同步, 默认 0 时声明 + 实现都不编译.
-    //   复活 PD: 改 .h L173 宏为 1 + 撤销 .cpp L10776 块 2 的 #if 0 标记.
-    // ==========================================================================
-#if SEM_INCREMENTAL_PAIRDRIVEN
-
-    // 单对 (box, target) 的炸弹方案
-    struct BombPlan {
-        bool exists;
-        point wall;                       // 选定要炸的墙 (单墙)
-        int bomb_idx;                     // 用哪颗 bomb 推到 wall (索引到 bombs[])
-        int cost_estimate;                // 综合开销 = 推 bomb + 炸 + 推 box
-        int box_push_cost;                // 炸完后推 box 到 target 的 score
-        int bomb_push_cost;               // 把 bomb 推到 wall 的 score
-        SubtaskResult bomb_push_res;      // 推 bomb 的 A* 结果 (含 path)
-        SubtaskResult post_blast_box_res; // 炸完后推 box 的 A* 结果 (含 path)
-    };
-
-    // 单对 (box_idx, map_idx) 的整体推断结果
-    struct PairCandidate {
-        int box_idx;          // 索引到 boxes[]
-        int map_idx;          // 索引到 mapping[]
-        bool can_push_directly;
-        SubtaskResult direct_res;
-        BombPlan bomb_plan;   // 仅当 !can_push_directly 时填充
-    };
-
-    // 几何 helper: 收集"先横后纵 / 先纵后横"两条 L 路径上的墙到 out (按墙数升序去重)
-    void enumerate_L_shape_walls(point box_pos, point target_pos,
-                                 SimpleVector<point>* out, int top_k_per_dir);
-    // 数 path 上 (segment) 还是墙的格子数; 起终点不计
-    int count_walls_on_segment(point a, point b, bool row_first) const;
-
-    // 单墙: 是否在外圈
-    bool is_outer_ring(point p) const;
-
-    // 评估"把 bomb_idx 推到 wall 的可行性 + 开销"
-    //   返回 true 时 *out_res 填好 SubtaskResult, *out_score 是综合 score
-    bool simulate_bomb_push(int bomb_idx, point wall,
-                            SubtaskResult* out_res, int* out_score);
-
-    // 临时把 wall 周围 blast tiles 改成空地 (返回 removed 列表用于 revert)
-    void apply_blast_temp(point wall, SimpleVector<point>* removed);
-    void revert_blast_temp(const SimpleVector<point>& removed);
-
-    // 单对 plan: 给定 box, target, 选最优炸点
-    BombPlan plan_bomb_for_pair(int box_idx, int map_idx);
-
-    // 全局候选墙生成 (4 路并集 + 去重 + 上限)
-    void collect_pair_bomb_candidates(int box_idx, int map_idx,
-                                      SimpleVector<point>* out);
-
-    // Step C: 对 newly_paired 中每对评估
-    void evaluate_pair_candidates(const SimpleVector<int>& newly_paired,
-                                  SimpleVector<PairCandidate>* out);
-
-    // Step D: 多对竞争选最佳 (tier1 直推优先, tier2 炸+推, 都没 → exists=false)
-    bool select_best_pair(const SimpleVector<PairCandidate>& cands,
-                          PairCandidate* out_best,
-                          bool* out_via_bomb);
-
-    // Step E1/E2: 执行一对的"直推"或"炸+推"; 成功 deactivate
-    bool execute_pair_direct(const PairCandidate& pc);
-    bool execute_pair_via_bomb(const PairCandidate& pc);
-
-    // Step A: 在新主循环里跑一轮观察 (若仍有未识别对象)
-    //   返回 true = 跑了一次观察 (无论成功/失败), false = 全部已识别完
-    //   identified_inc *> 0 时表示这轮新增了 verified 数 (闭包推断也算增量)
-    bool run_one_observation_round(int* identified_inc);
-
-    // 新主循环入口 (仅 SEM_INCREMENTAL_PAIRDRIVEN=1 时由 solve() 调用)
-    //   返回 true = 全部 pending 完成; false = STUCK (Phase 3 仍会跑)
-    bool incremental_pairdriven_main();
-    // ===== 以上为 Pair-Driven 新主循环 =========================================
-#endif  // SEM_INCREMENTAL_PAIRDRIVEN
 
     enum class ObservationTargetType {
         BOX = 0,
