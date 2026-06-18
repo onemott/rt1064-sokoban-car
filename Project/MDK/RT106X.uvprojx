@@ -2433,7 +2433,17 @@
             <File>
               <FileName>simple_kf.h</FileName>
               <FileType>5</FileType>
-              <FilePath>..\CODE\simple_kf.h</FilePath>
+              <FilePath>..\\CODE\\simple_kf.h</FilePath>
+            </File>
+            <File>
+              <FileName>semantic_solver_v30_port.cpp</FileName>
+              <FileType>8</FileType>
+              <FilePath>..\\CODE\\semantic_solver_v30_port.cpp</FilePath>
+            </File>
+            <File>
+              <FileName>semantic_solver_v30_port.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\\CODE\\semantic_solver_v30_port.h</FilePath>
             </File>
           </Files>
         </Group>
@@ -4865,7 +4875,17 @@
             <File>
               <FileName>simple_kf.h</FileName>
               <FileType>5</FileType>
-              <FilePath>..\CODE\simple_kf.h</FilePath>
+              <FilePath>..\\CODE\\simple_kf.h</FilePath>
+            </File>
+            <File>
+              <FileName>semantic_solver_v30_port.cpp</FileName>
+              <FileType>8</FileType>
+              <FilePath>..\\CODE\\semantic_solver_v30_port.cpp</FilePath>
+            </File>
+            <File>
+              <FileName>semantic_solver_v30_port.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\\CODE\\semantic_solver_v30_port.h</FilePath>
             </File>
           </Files>
         </Group>
