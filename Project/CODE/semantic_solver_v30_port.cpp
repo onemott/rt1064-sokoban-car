@@ -459,6 +459,12 @@ int v30_parse_problem(const char* text, V30Problem* p)
                 goals_tmp[id] = v30_make_point(r, c);
                 has_goal[id] = true;
                 p->walls[r][c] = '-';
+            } else if (ch == '@') {
+                // v30-port-parse-at-fix: 玩家位置字符, 1:1 ahead.cpp parseProblem 漏 (mao 那份
+                // ahead.cpp L457 同样会报 'unknown map char: @', 但 ahead.cpp 测试用例无 @ 所以不暴露)
+                // ahead.cpp 自身 Problem struct 没 player 字段, 我们 V30Problem 也没, 所以 @ 当空地
+                // 跟 ahead.cpp 行为一致; v23 solver (semantic_solver_port.cpp L1764) 单独记录 player
+                p->walls[r][c] = '-';
             } else {
                 return -3;  // 未知字符
             }
