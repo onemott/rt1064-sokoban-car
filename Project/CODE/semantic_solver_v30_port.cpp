@@ -1142,7 +1142,9 @@ V30MultiPlan v30_solve_multi_box(const V30Problem* p,
 //   V30_MAX_DEAD_STATES=1024 * V30StateKey(300B) = 307KB
 //   cache[32][V30_MAX_BOXES] = 86KB
 //   总 v30 静态 .bss = 393KB (RT1064 DTCM 448K + OCRAM 512K = 960K 装得下)
-#define V30_MAX_DEAD_STATES     1024
+// v30.1-link-fix-retry: 1024 * 300B = 307KB 装不下 DTCM (DTCM 431K - v23 159K - 其他 22K ≈ 250K)
+// 比赛 max 5 箱 = 1<<5=32 states × 4 branches = 128 entries 够, 128*300B = 38400B ≈ 37.5KB
+#define V30_MAX_DEAD_STATES     128
 #define V30_MAX_STACK_DEPTH     64      // 留 (ahead.cpp 真递归不需, v30.2 备选)
 #define V30_MAX_HASH_LEN        300     // 16*16 + 16'\n' = 272, 留余量 (旧 1024 装不下 .bss)
 

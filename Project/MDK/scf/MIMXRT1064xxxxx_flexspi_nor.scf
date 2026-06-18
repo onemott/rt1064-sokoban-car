@@ -96,8 +96,8 @@
 #if (defined(__stack_size__))
   #define Stack_Size                   __stack_size__
 #else
-  /* 原值 0x1000(4KB)，扩大到 0x4000(16KB)，匹配 rtconfig.h 中 RT_MAIN_THREAD_STACK_SIZE */
-  #define Stack_Size                   0x4000
+  /* v30.1-link-fix-retry: 0x4000(16K) 不够 v30_search_state_plan 7 步递归 70KB, 扩大到 0x18000(96K), 匹配 rtconfig.h 中 RT_MAIN_THREAD_STACK_SIZE 98304 */
+  #define Stack_Size                   0x18000
 #endif
 
 #if (defined(__heap_size__))
