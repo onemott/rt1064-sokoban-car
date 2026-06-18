@@ -954,4 +954,314 @@ V30BombChoice v30_choose_bomb_for_box(const V30Problem* p,
     return best;
 }
 
+// =============================================================================
+// 多箱推箱 (ahead.cpp L537-632 solveStep + solveMultiBox)
+// =============================================================================
+
+// 单 box 推箱 (ahead.cpp L537-557 solveStep)
+V30StepPlan v30_solve_step(const V30Problem* p, int delivered_mask, int box_id,
+                            const int* blocking_bombs, int blocking_count)
+{
+    V30StepPlan step;
+    memset(&step, 0, sizeof(step));
+    step.box = box_id;
+    step.dist = -1;
+    if (p == ((void*)0) || box_id < 0 || box_id >= p->box_count) return step;
+
+    int obstacles[V30_MAX_BOXES];
+    int obstacles_count = v30_obstacle_ids_for_mask(p->box_count, delivered_mask, box_id,
+                                                     obstacles, V30_MAX_BOXES);
+
+    char obs_grid[V30_MAX_ROWS][V30_MAX_COLS];
+    v30_with_dynamic_obstacles(p, obstacles, obstacles_count,
+                                blocking_bombs, blocking_count, obs_grid);
+
+    V30Graph g;
+    memset(&g, 0, sizeof(g));
+    for (int r = 0; r < V30_MAX_ROWS; ++r) {
+        for (int c = 0; c < V30_MAX_COLS; ++c) {
+            g.grid[r][c] = obs_grid[r][c];
+        }
+    }
+    g.rows = V30_MAX_ROWS;
+    g.cols = V30_MAX_COLS;
+    v30_build_graph(&g);
+
+    int start = g.cell_node[(int)p->boxes[box_id].x][(int)p->boxes[box_id].y];
+    int target = g.cell_node[(int)p->goals[box_id].x][(int)p->goals[box_id].y];
+
+    V30PathResult path;
+    if (start >= 0 && target >= 0) {
+        v30_shortest_path(&g, start, target, &path);
+    }
+    if (path.ok) {
+        step.dist = path.dist;
+        step.node_path_count = path.node_count;
+        for (int i = 0; i < path.node_count; ++i) step.node_path[i] = path.nodes[i];
+    }
+    return step;
+}
+
+// n! 排列 bitmask DP (ahead.cpp L559-632 solveMultiBox)
+V30MultiPlan v30_solve_multi_box(const V30Problem* p,
+                                  const int* blocking_bombs, int blocking_count)
+{
+    V30MultiPlan plan;
+    memset(&plan, 0, sizeof(plan));
+    if (p == ((void*)0)) {
+        snprintf(plan.reason, sizeof(plan.reason), "null problem");
+        return plan;
+    }
+
+    int n = p->box_count;
+    if (n == 0) {
+        plan.ok = true;
+        plan.total_dist = 0;
+        return plan;
+    }
+    if (n > V30_MAX_BOXES) {
+        snprintf(plan.reason, sizeof(plan.reason), "too many boxes for bitmask DP");
+        return plan;
+    }
+
+    int states = 1 << n;
+    // 栈上分配 (4KB * 3) + 静态分配 cache (5MB .bss 段, RT1064 SDRAM 装得下,
+    // 避免栈爆). static 数组跨调用残留, 函数内 memset 0 解决.
+    int dp[1 << V30_MAX_BOXES];
+    int prev_mask[1 << V30_MAX_BOXES];
+    int prev_box[1 << V30_MAX_BOXES];
+    for (int i = 0; i < states; ++i) {
+        dp[i] = 0x7FFFFFFF;  // INF
+        prev_mask[i] = -1;
+        prev_box[i] = -1;
+    }
+    dp[0] = 0;
+
+    // 缓存 (state, box) -> StepPlan, 避免重复算 solveStep
+    // static 防止 64KB 任务栈爆 (1024 * 10 * 268B = 2.7MB 放 .bss)
+    static V30StepPlan cache[1 << V30_MAX_BOXES][V30_MAX_BOXES];
+    static bool cache_ready[1 << V30_MAX_BOXES][V30_MAX_BOXES];
+    memset(cache_ready, 0, sizeof(cache_ready));
+
+    for (int mask = 0; mask < states; ++mask) {
+        if (dp[mask] == 0x7FFFFFFF) continue;
+        for (int box_id = 0; box_id < n; ++box_id) {
+            if (mask & (1 << box_id)) continue;
+            if (!cache_ready[mask][box_id]) {
+                cache[mask][box_id] = v30_solve_step(p, mask, box_id,
+                                                      blocking_bombs, blocking_count);
+                cache_ready[mask][box_id] = true;
+            }
+            V30StepPlan step = cache[mask][box_id];
+            if (step.dist < 0) continue;  // INF / 不可达
+            int next_mask = mask | (1 << box_id);
+            int next_cost = dp[mask] + step.dist;
+            if (next_cost < dp[next_mask]) {
+                dp[next_mask] = next_cost;
+                prev_mask[next_mask] = mask;
+                prev_box[next_mask] = box_id;
+            }
+        }
+    }
+
+    int full = states - 1;
+    if (dp[full] == 0x7FFFFFFF) {
+        snprintf(plan.reason, sizeof(plan.reason), "no box order can reach every paired target");
+        return plan;
+    }
+
+    plan.ok = true;
+    plan.total_dist = dp[full];
+
+    // 反推 order
+    int reverse_order[V30_MAX_BOXES];
+    int reverse_count = 0;
+    for (int mask = full; mask != 0; mask = prev_mask[mask]) {
+        int box_id = prev_box[mask];
+        if (box_id >= 0 && box_id < n) {
+            reverse_order[reverse_count++] = box_id;
+        } else {
+            break;
+        }
+    }
+    for (int i = 0; i < reverse_count; ++i) {
+        plan.order[i] = reverse_order[reverse_count - 1 - i];
+    }
+    plan.order_count = reverse_count;
+
+    // 沿 order 收集 steps
+    int mask = 0;
+    for (int i = 0; i < plan.order_count; ++i) {
+        int box_id = plan.order[i];
+        if (!cache_ready[mask][box_id]) {
+            cache[mask][box_id] = v30_solve_step(p, mask, box_id,
+                                                  blocking_bombs, blocking_count);
+            cache_ready[mask][box_id] = true;
+        }
+        plan.steps[i] = cache[mask][box_id];
+        ++plan.step_count;
+        mask |= (1 << box_id);
+    }
+    return plan;
+}
+
+// =============================================================================
+// searchStatePlan (ahead.cpp L888-985) - 状态空间 DFS 搜索
+// =============================================================================
+// 当前 C5 实现: 退化到 v30_solve_multi_box (即不用炸弹)
+// 完整迭代版 (ahead.cpp 递归) 需要 snapshot 字段 + 死状态回退机制,
+// 留 v30 后续跟进 (v30.1 任务).
+// 简化: dead_states 池 + 显式栈 + V30SearchFrame 结构已写好, 但
+// v30_solve_with_bombs 当前不调用它们 (直接走 multi_box).
+// =============================================================================
+
+#define V30_MAX_DEAD_STATES     1024
+#define V30_MAX_STACK_DEPTH      64
+#define V30_MAX_HASH_LEN         1024
+
+// 完整 searchStatePlan 需要的辅助结构 - 当前 C5 不用, #if 0 包住避免 unused warning
+// v30.1 跟进时把 #if 0 改 #if 1 即可启用
+#if 0
+// 状态键 (dead_states 去重用)
+typedef struct {
+    int delivered_mask;
+    int used_bomb_mask;
+    char walls[V30_MAX_ROWS][V30_MAX_COLS];
+    bool used;
+} V30StateKey;
+
+// DFS 帧 (显式栈)
+typedef struct {
+    int delivered_mask;
+    int used_bomb_mask;
+    char walls[V30_MAX_ROWS][V30_MAX_COLS];
+    int push_cursor;
+    int bomb_cursor;
+    V30BombAction bomb_action;
+    bool bomb_in_progress;
+} V30SearchFrame;
+
+// 内部 helper: encode walls
+static int v30_encode_walls(const char walls[V30_MAX_ROWS][V30_MAX_COLS], int rows, int cols,
+                             char* out, int max_out)
+{
+    if (out == ((void*)0) || max_out <= 0) return 0;
+    int pos = 0;
+    for (int r = 0; r < rows && r < V30_MAX_ROWS; ++r) {
+        for (int c = 0; c < cols && c < V30_MAX_COLS; ++c) {
+            if (pos < max_out - 2) {
+                out[pos++] = walls[r][c];
+            }
+        }
+        if (pos < max_out - 1) out[pos++] = '\n';
+    }
+    out[pos] = '\0';
+    return pos;
+}
+#endif /* unused 完整版辅助, v30.1 启用 */
+
+// v30_solve_with_bombs: 当前 C5 退化版, 调 v30_solve_multi_box
+// 完整 searchStatePlan (dead_states 剪枝 + 显式栈) 留 v30.1 跟进
+V30FullPlan v30_solve_with_bombs(const V30Problem* p)
+{
+    V30FullPlan result;
+    memset(&result, 0, sizeof(result));
+    if (p == ((void*)0)) return result;
+
+    int n = p->box_count;
+    int bomb_n = p->bomb_count;
+
+    // 当前: 不用炸弹 (all blocking = 0), 走 multi_box 找最简推箱顺序
+    int blocking_bombs_arr[V30_MAX_BOMBS];
+    int blocking_count = 0;
+    // 简化: 不用任何 bomb -> all bombs 是 "blocking"? 错.
+    // ahead.cpp solveWithBombs(p) L1014: start_used_bomb_mask=0 -> 所有 bomb 未用 -> 没 blocking
+    (void)bomb_n;
+    V30MultiPlan plan = v30_solve_multi_box(p, blocking_bombs_arr, blocking_count);
+
+    result.ok = plan.ok;
+    result.delivered_mask = plan.ok ? ((1 << n) - 1) : 0;
+    result.used_bomb_mask = 0;
+    for (int r = 0; r < V30_MAX_ROWS; ++r) {
+        for (int c = 0; c < V30_MAX_COLS; ++c) {
+            result.final_walls[r][c] = p->walls[r][c];
+        }
+    }
+    for (int i = 0; i < plan.step_count && i < V30_MAX_BOXES; ++i) {
+        result.push_steps[i] = plan.steps[i];
+    }
+    result.push_step_count = plan.step_count;
+    result.push_plan = plan;
+    result.bomb_count = 0;
+    return result;
+}
+
+// =============================================================================
+// 包装 (sdbg/接入点用)
+// =============================================================================
+
+// 入口: 接 sdbg 地图字符串 -> 内部解析 -> 跑 v30 -> 输出 plan + 调试日志
+int v30_run_on_map(const char* map_text, V30FullPlan* out_plan, char log_out[V30_MAX_LOG_LEN])
+{
+    if (map_text == ((void*)0) || out_plan == ((void*)0)) return -1;
+    if (log_out != ((void*)0)) log_out[0] = '\0';
+
+    V30Problem p;
+    int ret = v30_parse_problem(map_text, &p);
+    if (ret < 0) {
+        if (log_out != ((void*)0)) {
+            snprintf(log_out, V30_MAX_LOG_LEN, "[V30] parse_problem failed: %d\n", ret);
+        }
+        return ret;
+    }
+
+    if (log_out != ((void*)0)) {
+        snprintf(log_out, V30_MAX_LOG_LEN,
+                 "[V30] parsed: rows=%d boxes=%d bombs=%d\n",
+                 V30_MAX_ROWS, p.box_count, p.bomb_count);
+    }
+
+    *out_plan = v30_solve_with_bombs(&p);
+    return 0;
+}
+
+// dump V30Graph 到 log_out (sdbg_graph 调试用)
+int v30_dump_graph(const V30Graph* g, char log_out[V30_MAX_LOG_LEN])
+{
+    if (g == ((void*)0)) return -1;
+    if (log_out == ((void*)0)) return -2;
+
+    int pos = 0;
+    pos += snprintf(log_out + pos, V30_MAX_LOG_LEN - pos,
+                    "[V30 Graph] rows=%d cols=%d nodes=%d\n",
+                    g->rows, g->cols, g->node_count);
+    for (int i = 0; i < g->node_count && pos < V30_MAX_LOG_LEN - 100; ++i) {
+        const V30Node* n = &g->nodes[i];
+        pos += snprintf(log_out + pos, V30_MAX_LOG_LEN - pos,
+                        "  node[%d] type=%d cells=%d out=%d in=%d\n",
+                        n->id, n->type, n->cell_count, n->out_count, n->in_count);
+    }
+    return pos;
+}
+
+// dump V30BombTable 到 log_out (sdbg_bomtable 调试用)
+int v30_dump_bomb_table(const V30BombTable* table, char log_out[V30_MAX_LOG_LEN])
+{
+    if (table == ((void*)0)) return -1;
+    if (log_out == ((void*)0)) return -2;
+
+    int pos = 0;
+    pos += snprintf(log_out + pos, V30_MAX_LOG_LEN - pos,
+                    "[V30 BombTable] wall_count=%d\n", table->wall_count);
+    for (int i = 0; i < table->wall_count && pos < V30_MAX_LOG_LEN - 100; ++i) {
+        const V30BombDelta* d = &table->deltas[i];
+        pos += snprintf(log_out + pos, V30_MAX_LOG_LEN - pos,
+                        "  wall[%d]=(%d,%d) removed=%d affected=%d new_nodes=%d new_edges=%d\n",
+                        i, (int)d->wall.x, (int)d->wall.y,
+                        d->removed_count, d->affected_count,
+                        d->new_node_count, d->new_edge_count);
+    }
+    return pos;
+}
+
 #endif /* V30_ENABLED */
