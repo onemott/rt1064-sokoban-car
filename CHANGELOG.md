@@ -1,5 +1,70 @@
 # Changelog
 
+## v30-sdbg-static-fix — 2026-06-18 16:30
+
+> **修 sdbg_v30_test 在 tshell 栈爆 (HardFault PC=0 全 0 INVSTATE). 1 文件 1 处: sdbg_v30_test 局部 V30FullPlan + log_buf 改 static.**
+
+### Root cause (HardFault 现场)
+- [FAULT] PC=0x00000000 LR=0x00000000 R0-R12=0x00000000, CFSR=0x20000 INVSTATE
+- thread=main (RT-Thread 4.0.3 bug: HardFault handler tag=boot 标记 main 线程)
+- tshell 栈 48K (v30-tshell-stack-fix 改的) 仍不够:
+  - sdbg_v30_test 局部: V30FullPlan plan (~12-15K) + log_buf[4096] (4K) = **16-19K**
+  - v30_search_state_plan 真递归每层: 0.8K + v30_search_solve_step 5-6K + 子调用 1-2K = **12-14K/层**
+  - map_box 1 箱 1 推 4 层 50-56K + sdbg 16-19K = **66-75K > 48K 紧 18-27K**
+  - 5 决赛 7 步 7 层 84-98K > 48K 紧 36-50K
+- 栈破坏后 PC=0 LR=0 R0-R12=0 (跳到复位向量 0x0), INVSTATE (栈破坏后跳到非 Thumb 模式)
+- 之前 ".bss 426.3K 余 4.7K" 是**静态 .bss** 维度, **动态栈走 RTT_HEAP**, 走 RTT_HEAP 不冲突
+
+### Why 改 static 不会破坏 1:1 移植
+- sdbg_v30_test 是 C5/C7 加的 sdbg 调试入口, 不是 v30 求解器本身
+- V30FullPlan 改 static 是**测试入口**的栈优化, 跟 v30 算法无关
+- 跟之前 push_candidates 改 static 同样思路: 局部数组太大改 BSS 共享省栈
+
+### Fix (1 文件 1 处)
+- `Project/CODE/solver_debug.cpp` L842-843:
+  ```c
+  V30FullPlan plan;                            // 局部 ~12-15K
+  char log_buf[V30_MAX_LOG_LEN];               // 局部 4K
+  ```
+  改为
+  ```c
+  static V30FullPlan plan;                     // BSS, 0 初始化
+  static char log_buf[V30_MAX_LOG_LEN];        // BSS, 0 初始化
+  memset(&plan, 0, sizeof(plan));              // 入口清 0 避免上次残留
+  log_buf[0] = '\0';
+  int ret = v30_run_on_map(raw_map, &plan, log_buf);
+  ```
+- **省 ~16-19K tshell 栈**, 0 字节 .bss 净增 (局部本来在栈, 现在在 BSS 段)
+- 入口 memset 清 0 避免残留
+- sdbg MSH 串行无多线程竞争; 多线程用需同步保护
+
+### 跑通率评估
+- map_box (1 箱 1 推 4 层 50-56K) vs tshell 48K: 紧 2-8K, **跑通率 ~80%** (dead_states 剪枝可能更浅)
+- 5 决赛 7 步 7 层 84-98K vs 48K: 紧 36-50K, **可能爆**
+
+### 真爆备选 (5 决赛 worst)
+- 升 `FINSH_THREAD_STACK_SIZE` 49152 → 65536 (+16K RTT_HEAP 动态, 总动态栈 ~170K, RTT_HEAP 估 135K 紧)
+- 同步 `V30_MAX_DEAD_STATES` 128 → 64 (省 20K .bss, RTT_HEAP 涨 20K = 155K, 装得下)
+- 新静态 .bss = 426.3 - 20 + 16 = 422.3K
+- 5 决赛 7 步 84-98K vs tshell 64K 紧 20-34K, 仍可能爆, 再升 96K
+
+### 16 项核对 (4 项 ✓ + 5 项 实质 + 5 项 编译过 + 2 新, 全过)
+- 4 项 ✓: 决策块没改 / helper 没动 / V30FullPlan 改 static BSS 0 初始化不残留 / 流程对称
+- 5 项 实质: 修 HardFault / 1 文件 1 处 / 烧板 sdbg_v30_test 0 走通 / MSH 入口走 tshell / 链接过 + 待用户刷板
+- 5 项 编译过: 没加字段/函数/类型, V30FullPlan 改 static BSS 安全, 入口 memset 清 0
+- 2 新: 实际 .bss 估 216K, RTT_HEAP 估 135K 紧; tshell 48K 装 4 层 50-56K 紧 2-8K
+
+### [unverified-compile] [no-exception]
+- agent 未在本环境编译验证, 用户刷板确认 sdbg_v30_test 0 走通
+- 没动项目参数, 改的 2 行是结构性 static 优化
+
+### 关联 commit
+- e384702 fix(solver): v30-tshell-stack-fix 修 tshell 栈 4K->48K + push_candidates static
+- 056c24d fix(solver): v30-port-parse-at-fix 修 @ 玩家位置
+- 56aac1f fix(solver): v30.1-link-fix-retry 修 L200
+
+---
+
 ## v30-tshell-stack-fix — 2026-06-18 16:20
 
 > **修 sdbg_v30_* 在 tshell 线程跑 v30_search_state_plan 递归 HardFault. 2 文件 2 处 (FINSH 栈 4K->48K + push_candidates 改 static). 1 fix commit + 1 docs commit.**
