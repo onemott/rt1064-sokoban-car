@@ -1024,9 +1024,17 @@ V30MultiPlan v30_solve_multi_box(const V30Problem* p,
         snprintf(plan.reason, sizeof(plan.reason), "too many boxes for bitmask DP");
         return plan;
     }
+    // RT1064 SRAM 限制: cache 大小限制 5 箱比赛 (1<<5=32 states max)
+    // 旧 (1<<10=1024) -> 2.7MB 装不下 RT1064 DTCM 256KB + OCRAM 768KB
+    // 新 (32) -> 32 * 10 * 268B = 86KB, 装得下
+    if (n > 5) {
+        snprintf(plan.reason, sizeof(plan.reason),
+                 "n=%d > 5 (RT1064 SRAM limit, cache[32][V30_MAX_BOXES])", n);
+        return plan;
+    }
 
     int states = 1 << n;
-    // 栈上分配 (4KB * 3) + 静态分配 cache (5MB .bss 段, RT1064 SDRAM 装得下,
+    // 栈上分配 (4KB * 3) + 静态分配 cache (86KB .bss 段, RT1064 OCRAM 装得下,
     // 避免栈爆). static 数组跨调用残留, 函数内 memset 0 解决.
     int dp[1 << V30_MAX_BOXES];
     int prev_mask[1 << V30_MAX_BOXES];
@@ -1039,9 +1047,12 @@ V30MultiPlan v30_solve_multi_box(const V30Problem* p,
     dp[0] = 0;
 
     // 缓存 (state, box) -> StepPlan, 避免重复算 solveStep
-    // static 防止 64KB 任务栈爆 (1024 * 10 * 268B = 2.7MB 放 .bss)
-    static V30StepPlan cache[1 << V30_MAX_BOXES][V30_MAX_BOXES];
-    static bool cache_ready[1 << V30_MAX_BOXES][V30_MAX_BOXES];
+    // RT1064 SRAM 限制: 限制到 32 states (= 1<<5, 5 箱比赛上限)
+    //   cache[32][V30_MAX_BOXES] = 32 * 10 * 268B = 86KB, 装得下
+    // 旧 (cache[1<<10=1024][10]) -> 2.7MB 装不下 RT1064 SRAM
+    // 安全: n>5 已在上面早退, mask 永远 <= 31, cache 索引安全
+    static V30StepPlan cache[32][V30_MAX_BOXES];
+    static bool cache_ready[32][V30_MAX_BOXES];
     memset(cache_ready, 0, sizeof(cache_ready));
 
     for (int mask = 0; mask < states; ++mask) {
