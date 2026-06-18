@@ -1,5 +1,108 @@
 # Changelog
 
+## v30.1 — 2026-06-18 11:31
+
+> **v30 移植 v30.1 = ahead.cpp searchStatePlan + solveWithBombs 1:1 移植. 替代 C5 退化版 v30_solve_with_bombs (调 v30_solve_multi_box 无 bomb), 完整 DFS 推 + 炸 + dead_states 剪枝. 1 commit (`db8b7bd`).**
+
+### Why (v30.1 移植背景)
+- C5 commit 留 #if 0 块 (V30StateKey/V30SearchFrame/v30_encode_walls) + 注释
+  "v30_solve_with_bombs 退化到 multi_box, 完整 searchStatePlan 留 v30.1"
+- L6406E 修复 (acdfc3c) 让 V30_ENABLED=1 链接过, V30_SEARCH_ENABLED=0 走 multi_box
+  fallback. v30.1 改 V30_SEARCH_ENABLED=1 走完整 searchStatePlan
+- 用户提供 ahead.cpp 全文 (frommao_Project\route_plan_solver_ahead.cpp 1857 行)
+  + 最终方案.txt (Phase 0/1/2a/2b 桥接炸弹 step 1-6) + v30_implementation_checklist.txt
+
+### What (改动总览)
+- 改 V30_MAX_HASH_LEN: 1024 → 300 (16*16 + 16'\n' = 272 + 余量, 节省 .bss)
+- 简化 V30StateKey: C5 留的 4 字段版 (delivered/used/walls/used) → {char key[300]}
+  (dead_states 用 strcmp 去重, 不需要单独存 delivered/used)
+- V30SearchFrame 留 #if 0 (ahead.cpp 是真 C++ 递归, C 移植用真 C 递归不需显式栈)
+- v30_encode_walls 启用 (C5 留, ahead.cpp encodeWalls L788-794 1:1 + max_out 边界)
+- 新加 13 个 helper (ahead.cpp 1:1 移植, C 风格固定数组):
+  - v30_dead_clear / v30_dead_contains / v30_dead_insert (dead_states 池 API)
+  - v30_make_state_key (L797-801 1:1, walls + delivered/used 拼 string)
+  - v30_bomb_ids_by_used_mask (L828-835 1:1, 取 used/unused 炸弹)
+  - v30_remaining_box_ids (L498-504 1:1, 取 delivered_mask=0 箱)
+  - v30_make_push_action_id (L803-807 1:1, "P:0" / "P:1" ...)
+  - v30_make_bomb_action_id (L809-813 1:1, "B:0:r,c")
+  - v30_push_steps_to_plan (L837-847 1:1, V30StepPlan[] -> V30MultiPlan)
+  - v30_push_action_text (L849-855 1:1, "push A -> 0, dist=N, nodes=[...]")
+  - v30_bomb_action_text (L857-865 1:1, "bomb 0 (r,c) -> wall (r,c), removed ...")
+  - v30_search_solve_step (L537-557 1:1, 接 walls 参数, 调 v30_build_graph + v30_shortest_path)
+- 新加 v30_search_state_plan (L888-985 1:1, C 风格真递归, base case + dead check +
+  分支 1 推箱 + 分支 2 炸墙 + dead insert)
+- 改 v30_solve_with_bombs (L1177 旧, 退化到 multi_box) -> v30.1 完整版:
+  调 v30_dead_clear + v30_search_state_plan + fallback v30_solve_multi_box
+  (跟 ahead.cpp L1014-1018 1:1)
+- 改 solver_debug.cpp L847 提示: 退化版 -> v30.1 完整版
+
+### 关键设计决策 (v30.1 vs ahead.cpp 差异)
+- **V30SearchFrame 留 #if 0**: ahead.cpp 是真 C++ 递归, C 移植用真 C 递归
+  (函数局部 walls 数组, C 按指针传不拷贝, 但 v30_apply_explosion 写到新 next_walls
+  不改 caller walls, 递归 pop_back 模拟状态回退). v30.2 备选显式栈
+- **v30_search_solve_step 新写, 不复用 v30_solve_step**: v30_solve_step (L963) 不接
+  walls 参数, 用 p->walls; ahead.cpp solveStep (L537) 接 current walls 参数.
+  searchStatePlan 递归中 walls 会变 (炸墙清空), 必须用 current walls
+  推箱, 否则撞死墙死锁
+- **rejected_actions / rejected_plans 不参与**: ahead.cpp 5 个重载 solveWithBombs
+  都有这 2 个参数 (mao 同学 interactive review 用), v30.1 比赛不用, 留空不参与
+- **V30StateKey 简化**: ahead.cpp 用 set<string> dead_states, v30.1 用 static 数组 +
+  strcmp. key 已含 delivered/used (v30_make_state_key snprintf 进去),
+  不需要单独存字段
+
+### 4 项核对 (AGENTS.md §4)
+- 决策块数值: v30_search_state_plan base case delivered_mask==full_box_mask
+  (L1397), 递归推 mask|=(1<<box) (L1466), 炸 mask|=(1<<bomb) (L1563)
+  物理意义跟 V30FullPlan/V30MultiPlan 字段对得上
+- helper 选档: v30_search_solve_step 内部调 v30_obstacle_ids_for_mask / v30_build_graph
+  / v30_shortest_path (跟 v30_solve_step 同 helper, 但接 walls 参数)
+- global 残留: s_v30_dead_keys / s_v30_dead_count 函数内 static,
+  v30_solve_with_bombs 入口 v30_dead_clear() 重置 (L1599), 不污染其他调用
+- 流程/结构 5 路对称: v30_solve_with_bombs 签名不变 (const V30Problem* p -> V30FullPlan),
+  sdbg_v30_test / v30_run_on_map 接入不破 (L1653 v30_run_on_map 仍调 v30_solve_with_bombs)
+
+### 5 项实质功能核对 (mavis 永久规则)
+- 改的目标: 1:1 移植 ahead.cpp searchStatePlan + solveWithBombs (比赛用 (p) 简单版)
+- 目标在哪一步: v30_solve_with_bombs (L1584) 替代 C5 退化版
+- 验证: V30_ENABLED=0 编译过 (旧路径不变) + V30_ENABLED=1 编译过 (新路径可编译) - 用户刷板
+- 模拟器 != 烧板: 标 [unverified-compile] 等用户刷板
+- 改的代码段跑得到: V30_ENABLED=1 触发 v30_solve_with_bombs -> v30_search_state_plan
+  (5 箱比赛 max 32 states, 递归深度 ~10, 任务栈 64KB 装得下)
+- 充要条件 != 跑得到: 1:1 ahead.cpp 移植 + 4 项 ✓ 核对 + 静态字段/函数/类型核对 ✓
+- 栈检查: v30_search_state_plan 局部 ~1KB (walls[256B] + key[300B] + log[128B] + local 1KB)
+  * 10 递归 = ~10KB, 任务栈 64KB 装得下
+
+### 5 项编译过自检 (mavis 永久规则)
+- 新引用字段: V30StateKey {key} 简化版 (L1151-1153) - 简化版只 1 字段, 用 strcmp + count
+- 新引用函数: 13 个新 helper 全部已实现, grep 验证 (L1169-1584)
+- 新引用类型: V30StateKey 简化版 + V30SearchFrame (留 #if 0) - 字段对得上 v30_port.h
+- 没抄伪代码: 全部 1:1 ahead.cpp 移植 (L888-985 searchStatePlan + L987-1018 solveWithBombs
+  + L788-866 helpers 全部跟 ahead.cpp 行号对应)
+- 静态字段核对: V30BombAction (bomb_id/wall/removed_walls/removed_count) +
+  V30MultiPlan (ok/total_dist/order/order_count/steps/step_count/reason) +
+  V30FullPlan (ok/bombs/bomb_count/push_steps/push_step_count/action_log/count/
+  action_ids/count/final_walls/push_plan/delivered_mask/used_bomb_mask) 全部对得上
+- [unverified-compile] 待用户 V30_SEARCH_ENABLED=1 刷板验证
+- [no-exception] 这次 commit 没动任何参数/系数, 全部是结构性 + 1:1 移植
+- 复活: git revert db8b7bd
+
+### 静态 .bss 预算 (L6406E 修复后, 跟 v30_solve_multi_box cache 一起算)
+- V30_MAX_DEAD_STATES=1024 * V30StateKey{key[300]}=1024*300 = 307KB
+- cache[32][V30_MAX_BOXES] (v30_solve_multi_box L1054) = 86KB
+- 总 v30 静态 .bss = 393KB
+- RT1064 DTCM 448K + OCRAM 512K = 960K 装得下
+
+### 含用户 uncommitted 改动 (AGENTS.md "一并提交" 规则)
+- 无 (uvprojx 4911/4911 整文件行尾, 工具副作用, git diff -w 0 行, 跳过 - 上次 acdfc3c
+  已说明原因, uvprojx 状态未变)
+
+### NOT add (用户可后续处理)
+- Project/MDK/RT106X.uvprojx: 4911/4911 整文件行尾, 工具副作用, 0 真实改动
+  (跟 acdfc3c 同样原因跳过)
+- .worktrees/: git worktree 残留
+- Project/MDK/RT106X.uvprojx.bak: C9 备份
+- __sdbg_repro/: 调试脚本残留
+
 ## v30-link-fix — 2026-06-18 11:02
 
 > **v30 移植 scaffold 完成后烧板, 链接报 L6406E x 504 errors. 根因: v30_solve_multi_box 静态 cache[1024][10] = 2.7MB, 装不下 RT1064 DTCM 448KB + OCRAM 512KB = ~960KB .bss 段. Fix: cache 限 [32][10] = 86KB (5 箱比赛上限), 加 n>5 早退. 1 commit (`acdfc3c`).**
