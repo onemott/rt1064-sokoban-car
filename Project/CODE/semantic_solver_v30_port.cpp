@@ -598,4 +598,360 @@ void v30_apply_explosion(const char in[V30_MAX_ROWS][V30_MAX_COLS], int rows, in
     }
 }
 
+// =============================================================================
+// bomb_table 预处理 (v30 文档 §一.2, ahead.cpp 没独立函数, 本移植新写)
+// =============================================================================
+// 简化版: 只填 wall / removed_walls / affected_cells
+//   new_nodes / new_edges 留 0 (ahead.cpp chooseBombForBox 现场算, 不预存)
+//   后续性能优化可补: 对每面墙临时重建 G_base_temp, 对比 G_base 找 new_edges
+// 跟当前 cpp BOMB_BLAST_RADIUS=0 (1x1) 一致: 每面墙 1 个 removed = 中心 1 格
+// =============================================================================
+int v30_build_bomb_table(V30BombTable* table,
+                          const char grid[V30_MAX_ROWS][V30_MAX_COLS],
+                          int rows, int cols)
+{
+    if (table == ((void*)0) || grid == ((void*)0)) return -1;
+    memset(table, 0, sizeof(*table));
+
+    int count = 0;
+    for (int r = 1; r < rows - 1 && r < V30_MAX_ROWS; ++r) {
+        for (int c = 1; c < cols - 1 && c < V30_MAX_COLS; ++c) {
+            if (grid[r][c] != '#') continue;
+            if (count >= V30_MAX_WALLS || count >= V30_MAX_BOMB_DELTAS) break;
+
+            V30BombDelta* d = &table->deltas[count];
+            d->wall = v30_make_point(r, c);
+            // 1x1 模式: 仅中心 1 格
+            d->removed_walls[0] = d->wall;
+            d->removed_count = 1;
+            // affected_cells: 爆炸影响的格子 = removed_walls
+            for (int i = 0; i < d->removed_count; ++i) {
+                d->affected_cells[i][0] = d->removed_walls[i].x;
+                d->affected_cells[i][1] = d->removed_walls[i].y;
+            }
+            d->affected_count = d->removed_count;
+            // new_nodes / new_edges 留 0 (ahead.cpp 没这俩字段)
+            table->wall_list[count] = count;
+            ++count;
+        }
+    }
+    table->wall_count = count;
+    return count;
+}
+
+// =============================================================================
+// 桥接炸弹: 3 段启发式 (ahead.cpp L659-786)
+// =============================================================================
+
+// 内部 helper: 检查 cell (r,c) 在 movement_grid 上是否空 (不是墙/越界)
+static int v30_cell_passable(const char grid[V30_MAX_ROWS][V30_MAX_COLS], int rows, int cols,
+                              int r, int c)
+{
+    if (r < 0 || r >= rows || c < 0 || c >= cols) return 0;
+    if (r >= V30_MAX_ROWS || c >= V30_MAX_COLS) return 0;
+    if (grid[r][c] == '#') return 0;
+    return 1;
+}
+
+// 从 bomb_start 出发沿 out_edges BFS, 找所有可推到 (car 站位合法) 的内墙
+// (ahead.cpp L659-694 pushableWallsForBomb)
+int v30_pushable_walls_for_bomb(
+    const char walls[V30_MAX_ROWS][V30_MAX_COLS], int rows, int cols,
+    const char movement_grid[V30_MAX_ROWS][V30_MAX_COLS],
+    point bomb_start, point* out_walls, int max_out)
+{
+    if (walls == ((void*)0) || movement_grid == ((void*)0) ||
+        out_walls == ((void*)0) || max_out <= 0) {
+        return 0;
+    }
+
+    // 1) 在 movement_grid 上 build graph + 找 bomb_start 所属节点 + 可达集
+    V30Graph g;
+    memset(&g, 0, sizeof(g));
+    for (int r = 0; r < rows && r < V30_MAX_ROWS; ++r) {
+        for (int c = 0; c < cols && c < V30_MAX_COLS; ++c) {
+            g.grid[r][c] = movement_grid[r][c];
+        }
+    }
+    g.rows = (rows < V30_MAX_ROWS) ? rows : V30_MAX_ROWS;
+    g.cols = (cols < V30_MAX_COLS) ? cols : V30_MAX_COLS;
+    v30_build_graph(&g);
+
+    int start = g.cell_node[(int)bomb_start.x][(int)bomb_start.y];
+    if (start < 0) return 0;
+
+    int reachable[V30_MAX_NODES];
+    int reachable_count = v30_reachable_nodes(&g, start, 0, reachable, V30_MAX_NODES);
+    // 加速: bool 标记
+    bool reach_mark[V30_MAX_NODES] = {false};
+    for (int i = 0; i < reachable_count; ++i) {
+        if (reachable[i] >= 0 && reachable[i] < V30_MAX_NODES) {
+            reach_mark[reachable[i]] = true;
+        }
+    }
+
+    // 2) 遍历所有 internal wall, 检查 4 邻: adj 可达 + stand 合法 -> car 站位合法
+    int out_count = 0;
+    for (int r = 1; r < rows - 1 && r < V30_MAX_ROWS; ++r) {
+        for (int c = 1; c < cols - 1 && c < V30_MAX_COLS; ++c) {
+            if (walls[r][c] != '#') continue;  // 不是内墙
+
+            int can_push = 0;
+            for (int k = 0; k < 4; ++k) {
+                int adj_r = r - V30_DR[k];
+                int adj_c = c - V30_DC[k];
+                if (!v30_cell_passable(movement_grid, rows, cols, adj_r, adj_c)) continue;
+                int adj_node = g.cell_node[adj_r][adj_c];
+                if (adj_node < 0 || !reach_mark[adj_node]) continue;
+
+                int stand_r = adj_r - V30_DR[k];
+                int stand_c = adj_c - V30_DC[k];
+                if (!v30_cell_passable(movement_grid, rows, cols, stand_r, stand_c)) continue;
+
+                can_push = 1;
+                break;
+            }
+            if (can_push) {
+                if (out_count < max_out) {
+                    out_walls[out_count++] = v30_make_point(r, c);
+                }
+            }
+        }
+    }
+    return out_count;
+}
+
+// 评分排序 (ahead.cpp L696-710 betterBombChoice)
+// 返回 1 表示 b 比 a 优, 0 表示 a 保持
+int v30_better_bomb_choice(const V30BombChoice* a, const V30BombChoice* b)
+{
+    if (!a->valid) return 1;   // a 无效, b 优
+    if (!b->valid) return 0;   // b 无效, a 优
+
+    if (a->direct != b->direct) {
+        return a->direct ? 0 : 1;  // direct=true 优
+    }
+    if (a->direct && b->direct) {
+        if (a->after_dist != b->after_dist) return a->after_dist < b->after_dist;
+        if (a->removed_count != b->removed_count) return a->removed_count < b->removed_count;
+        if (a->bomb_id != b->bomb_id) return a->bomb_id < b->bomb_id;
+        // wall 字典序: 跟 ahead.cpp Pos operator< 一致 (先 r=x 再 c=y)
+        if (a->wall.x != b->wall.x) return a->wall.x < b->wall.x;
+        return a->wall.y < b->wall.y;
+    }
+    // 都非 direct: score 大的优
+    if (a->score != b->score) return a->score > b->score;
+    if (a->removed_count != b->removed_count) return a->removed_count < b->removed_count;
+    if (a->bomb_id != b->bomb_id) return a->bomb_id < b->bomb_id;
+    if (a->wall.x != b->wall.x) return a->wall.x < b->wall.x;
+    return a->wall.y < b->wall.y;
+}
+
+// 3 段启发式选最佳桥接炸弹 (ahead.cpp L712-786 chooseBombForBox)
+V30BombChoice v30_choose_bomb_for_box(const V30Problem* p,
+                                       int delivered_mask, int box_id,
+                                       const int* unused_bombs, int unused_count)
+{
+    V30BombChoice best;
+    memset(&best, 0, sizeof(best));
+    best.valid = false;
+
+    if (p == ((void*)0) || box_id < 0 || box_id >= p->box_count) return best;
+
+    // 算 obstacles (未推 box, 排除 current_box)
+    int obstacles[V30_MAX_BOXES];
+    int obstacles_count = v30_obstacle_ids_for_mask(p->box_count, delivered_mask, box_id,
+                                                     obstacles, V30_MAX_BOXES);
+
+    // base_g = G_base 跟其他未推 box + unused bombs 当墙
+    V30Graph base_g;
+    {
+        char obs_grid[V30_MAX_ROWS][V30_MAX_COLS];
+        v30_with_dynamic_obstacles(p, obstacles, obstacles_count,
+                                    unused_bombs, unused_count, obs_grid);
+        memset(&base_g, 0, sizeof(base_g));
+        for (int r = 0; r < V30_MAX_ROWS; ++r) {
+            for (int c = 0; c < V30_MAX_COLS; ++c) {
+                base_g.grid[r][c] = obs_grid[r][c];
+            }
+        }
+        base_g.rows = V30_MAX_ROWS;
+        base_g.cols = V30_MAX_COLS;
+        v30_build_graph(&base_g);
+    }
+
+    int base_start = base_g.cell_node[(int)p->boxes[box_id].x][(int)p->boxes[box_id].y];
+    int base_target = base_g.cell_node[(int)p->goals[box_id].x][(int)p->goals[box_id].y];
+
+    // 如果直接可达, 不需要炸弹
+    V30PathResult base_path;
+    if (base_start >= 0 && base_target >= 0) {
+        v30_shortest_path(&base_g, base_start, base_target, &base_path);
+        if (base_path.ok) return best;
+    }
+
+    // 算 old_box_cells (S_box) + old_target_cells (S_target)
+    point old_box_cells[V30_MAX_GRID_CELLS];
+    int old_box_count = 0;
+    point old_target_cells[V30_MAX_GRID_CELLS];
+    int old_target_count = 0;
+    {
+        int nodes_buf[V30_MAX_NODES];
+        if (base_start >= 0) {
+            int n = v30_reachable_nodes(&base_g, base_start, 0, nodes_buf, V30_MAX_NODES);
+            old_box_count = v30_cells_for_nodes(&base_g, nodes_buf, n,
+                                                  old_box_cells, V30_MAX_GRID_CELLS);
+        }
+        if (base_target >= 0) {
+            int n = v30_reachable_nodes(&base_g, base_target, 1, nodes_buf, V30_MAX_NODES);
+            old_target_count = v30_cells_for_nodes(&base_g, nodes_buf, n,
+                                                     old_target_cells, V30_MAX_GRID_CELLS);
+        }
+    }
+
+    // 遍历 unused_bombs
+    for (int bi = 0; bi < unused_count; ++bi) {
+        int bomb_id = unused_bombs[bi];
+        if (bomb_id < 0 || bomb_id >= p->bomb_count) continue;
+
+        // other_bombs = unused_bombs \ {bomb_id}
+        int other_bombs[V30_MAX_BOMBS];
+        int other_count = 0;
+        for (int i = 0; i < unused_count; ++i) {
+            if (unused_bombs[i] != bomb_id) {
+                other_bombs[other_count++] = unused_bombs[i];
+            }
+        }
+        // all_remaining_boxes: 未推所有 box (包括 current_box 自身, 因为 bomb 当作要推开这些)
+        int all_remaining[V30_MAX_BOXES];
+        int all_remaining_count = 0;
+        for (int i = 0; i < p->box_count; ++i) {
+            if ((delivered_mask & (1 << i)) == 0) {
+                all_remaining[all_remaining_count++] = i;
+            }
+        }
+
+        // bomb_movement_grid: walls + all_remaining 当墙 + other_bombs 当墙
+        char bomb_movement_grid[V30_MAX_ROWS][V30_MAX_COLS];
+        v30_with_dynamic_obstacles(p, all_remaining, all_remaining_count,
+                                    other_bombs, other_count, bomb_movement_grid);
+
+        // candidates: bomb 可推到的内墙 (考虑 car 站位)
+        point wall_cands[V30_MAX_WALLS];
+        int wall_cand_count = v30_pushable_walls_for_bomb(
+            p->walls, V30_MAX_ROWS, V30_MAX_COLS,
+            bomb_movement_grid, p->bombs[bomb_id],
+            wall_cands, V30_MAX_WALLS);
+
+        for (int wi = 0; wi < wall_cand_count; ++wi) {
+            point wall = wall_cands[wi];
+
+            // 1) 爆炸影响列表 (1x1 模式: 仅自身)
+            point removed[V30_MAX_REMOVED];
+            int removed_count = v30_explosion_removed_walls(
+                p->walls, V30_MAX_ROWS, V30_MAX_COLS,
+                wall, removed, V30_MAX_REMOVED);
+            if (removed_count == 0) continue;
+
+            // 2) 炸后地图
+            char after_walls[V30_MAX_ROWS][V30_MAX_COLS];
+            v30_apply_explosion(p->walls, V30_MAX_ROWS, V30_MAX_COLS,
+                                  wall, after_walls);
+
+            // 3) 炸后 G_base (考虑 obstacles + other_bombs)
+            V30Graph after_g;
+            {
+                char after_obs[V30_MAX_ROWS][V30_MAX_COLS];
+                v30_with_dynamic_obstacles(p, obstacles, obstacles_count,
+                                            other_bombs, other_count, after_obs);
+                // 在 after_obs 上炸 (但 after_walls 已经炸了, 所以用 after_walls + obstacles)
+                // 实际: after_walls 已经是炸后 walls, 直接把 obstacles 叠加
+                for (int i = 0; i < obstacles_count; ++i) {
+                    int id = obstacles[i];
+                    if (id < 0 || id >= p->box_count) continue;
+                    int rr = (int)p->boxes[id].x;
+                    int cc = (int)p->boxes[id].y;
+                    if (rr >= 0 && rr < V30_MAX_ROWS && cc >= 0 && cc < V30_MAX_COLS) {
+                        after_walls[rr][cc] = '#';
+                    }
+                }
+                for (int i = 0; i < other_count; ++i) {
+                    int id = other_bombs[i];
+                    if (id < 0 || id >= p->bomb_count) continue;
+                    int rr = (int)p->bombs[id].x;
+                    int cc = (int)p->bombs[id].y;
+                    if (rr >= 0 && rr < V30_MAX_ROWS && cc >= 0 && cc < V30_MAX_COLS) {
+                        after_walls[rr][cc] = '#';
+                    }
+                }
+                memset(&after_g, 0, sizeof(after_g));
+                for (int r = 0; r < V30_MAX_ROWS; ++r) {
+                    for (int c = 0; c < V30_MAX_COLS; ++c) {
+                        after_g.grid[r][c] = after_walls[r][c];
+                    }
+                }
+                after_g.rows = V30_MAX_ROWS;
+                after_g.cols = V30_MAX_COLS;
+                v30_build_graph(&after_g);
+            }
+
+            int after_start = after_g.cell_node[(int)p->boxes[box_id].x][(int)p->boxes[box_id].y];
+            int after_target = after_g.cell_node[(int)p->goals[box_id].x][(int)p->goals[box_id].y];
+
+            V30PathResult after_path;
+            bool path_ok = false;
+            if (after_start >= 0 && after_target >= 0) {
+                v30_shortest_path(&after_g, after_start, after_target, &after_path);
+                path_ok = after_path.ok;
+            }
+
+            V30BombChoice cand;
+            memset(&cand, 0, sizeof(cand));
+            cand.valid = true;
+            cand.bomb_id = bomb_id;
+            cand.box_id = box_id;
+            cand.wall = wall;
+            for (int k = 0; k < removed_count && k < V30_MAX_REMOVED; ++k) {
+                cand.removed_walls[k] = removed[k];
+            }
+            cand.removed_count = removed_count;
+
+            if (path_ok) {
+                cand.direct = true;
+                cand.after_dist = after_path.dist;
+                cand.score = 1000000 - after_path.dist;
+            } else {
+                // 算 S_box 扩展 + S_target 扩展
+                point new_box_cells[V30_MAX_GRID_CELLS];
+                int new_box_count = 0;
+                point new_target_cells[V30_MAX_GRID_CELLS];
+                int new_target_count = 0;
+                int nodes_buf[V30_MAX_NODES];
+                if (after_start >= 0) {
+                    int n = v30_reachable_nodes(&after_g, after_start, 0, nodes_buf, V30_MAX_NODES);
+                    new_box_count = v30_cells_for_nodes(&after_g, nodes_buf, n,
+                                                          new_box_cells, V30_MAX_GRID_CELLS);
+                }
+                if (after_target >= 0) {
+                    int n = v30_reachable_nodes(&after_g, after_target, 1, nodes_buf, V30_MAX_NODES);
+                    new_target_count = v30_cells_for_nodes(&after_g, nodes_buf, n,
+                                                             new_target_cells, V30_MAX_GRID_CELLS);
+                }
+                int box_gain = v30_new_cell_count(new_box_cells, new_box_count,
+                                                    old_box_cells, old_box_count);
+                int target_gain = v30_new_cell_count(new_target_cells, new_target_count,
+                                                       old_target_cells, old_target_count);
+                cand.score = box_gain * 2 + target_gain;
+                if (cand.score <= 0) cand.valid = false;
+            }
+
+            if (v30_better_bomb_choice(&cand, &best)) {
+                best = cand;
+            }
+        }
+    }
+
+    return best;
+}
+
 #endif /* V30_ENABLED */
