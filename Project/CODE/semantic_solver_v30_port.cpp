@@ -1,7 +1,7 @@
 // =============================================================================
 // semantic_solver_v30_port.cpp - C2/8 基础函数
 // =============================================================================
-// 移植自 mao 同学 route_plan_solver_ahead.cpp:
+// 移植自 route_plan_solver_ahead.cpp:
 //   - classifyCell (L213)
 //   - canMerge (L226)
 //   - pushAllowed (L233)
@@ -24,6 +24,7 @@
 
 #if V30_ENABLED
 
+#include <stdio.h>      // snprintf (v30_run_on_map / dump_graph / dump_bomb_table 用)
 #include <string.h>
 #include <stdbool.h>
 

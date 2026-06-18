@@ -29,7 +29,7 @@
 // 比赛规则沿用当前 cpp BOMB_BLAST_RADIUS=0 (1x1 模式, 仅炸中心 1 格).
 // 爆炸范围跟 ahead.cpp 注释 + L16 BLAST_SIZE=1 + L638 radius=0 一致.
 //
-// 作者: mao 同学 (原 ahead.cpp) + 西科视觉九队 (移植到 RT1064 + RT-Thread)
+// 
 // 日期: 2026-06-18
 // =============================================================================
 
@@ -38,24 +38,27 @@
 
 #pragma once
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+// v30 模块**不**放在 extern "C" 块内:
+//   v30 数据结构 (V30BombChoice / V30FullPlan / V30MultiPlan / V30StepPlan)
+//   含 point 字段 (point.h 是 C++ class, 不是 C 兼容 POD).
+//   extern "C" 函数返回这些 struct 会触发 clang -Wreturn-type-c-linkage 错
+//   (-Werror 模式下挂掉). caller (sdbg_v30_test / solve() marker) 都是 C++,
+//   不需要 extern "C" 桥接.
 
 // =============================================================================
 // 预编译总开关
 // =============================================================================
 // 0 = 整个 v30 模块不参与编译 (头文件其余内容被 #if 包裹, 0 字节码增量)
 // 1 = 完整编译 v30 模块
-#define V30_ENABLED                0
+#define V30_ENABLED                1
 
 // 4 档细分 (V30_ENABLED=1 时有效)
 // 0 = 对应类函数 stub 化 (返回默认值, 接口存在但不可用)
 // 1 = 完整实现
-#define V30_GBASE_ENABLED          0
-#define V30_BOMB_TABLE_ENABLED     0
-#define V30_BRIDGE_BOMB_ENABLED    0
-#define V30_SEARCH_ENABLED         0
+#define V30_GBASE_ENABLED          1
+#define V30_BOMB_TABLE_ENABLED     1
+#define V30_BRIDGE_BOMB_ENABLED    1
+#define V30_SEARCH_ENABLED         1
 
 #if V30_ENABLED
 
@@ -323,9 +326,5 @@ int v30_dump_graph(const V30Graph* g, char log_out[V30_MAX_LOG_LEN]);
 int v30_dump_bomb_table(const V30BombTable* table, char log_out[V30_MAX_LOG_LEN]);
 
 #endif /* V30_ENABLED */
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* _SEMANTIC_SOLVER_V30_PORT_H_ */
