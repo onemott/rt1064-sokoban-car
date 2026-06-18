@@ -844,7 +844,7 @@ int sdbg_v30_test(int argc, char** argv)
                    V30_GBASE_ENABLED, V30_BOMB_TABLE_ENABLED,
                    V30_BRIDGE_BOMB_ENABLED, V30_SEARCH_ENABLED);
     } else {
-        rt_kprintf("[V30] plan failed (V30_SEARCH 当前退化到 multi_box, 完整 searchStatePlan 留 v30.1)\n");
+        rt_kprintf("[V30] plan failed (V30_SEARCH 完整 searchStatePlan 启用 v30.1, 1:1 ahead.cpp L888-985, fallback multi_box 也失败)\n");
     }
     return 0;
 }

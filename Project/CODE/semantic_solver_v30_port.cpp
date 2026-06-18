@@ -1127,22 +1127,33 @@ V30MultiPlan v30_solve_multi_box(const V30Problem* p,
 // v30_solve_with_bombs 当前不调用它们 (直接走 multi_box).
 // =============================================================================
 
+// =============================================================================
+// searchStatePlan (ahead.cpp L888-985) - 状态空间 DFS 搜索 (v30.1 完整版)
+// =============================================================================
+// 完整版 1:1 移植 ahead.cpp searchStatePlan + solveWithBombs (L987-1018):
+//   - DFS 推 + 炸, dead_states 剪枝 (rejected_actions/rejected_plans 比赛不用)
+//   - 真 C 递归 (ahead.cpp 也是真 C++ 递归, 函数局部 walls 拷贝, 不需显式栈)
+//   - 死状态池 static V30StateKey[1024] (RT1064 SRAM 装得下, 见下)
+//   - fallback: 失败时调 v30_solve_multi_box (跟 ahead.cpp L1001 1:1)
+// 替代 C5 退化版 v30_solve_with_bombs (L1177 旧, 调 v30_solve_multi_box 不调 searchStatePlan)
+// 比赛最大 5 箱 (1<<5=32 states) + 5 炸 (10 步), 递归深度 ~10, 任务栈 64KB 装得下
+//
+// 静态 .bss 预算 (跟 v30_solve_multi_box cache 一起算, 见 L1054 注释):
+//   V30_MAX_DEAD_STATES=1024 * V30StateKey(300B) = 307KB
+//   cache[32][V30_MAX_BOXES] = 86KB
+//   总 v30 静态 .bss = 393KB (RT1064 DTCM 448K + OCRAM 512K = 960K 装得下)
 #define V30_MAX_DEAD_STATES     1024
-#define V30_MAX_STACK_DEPTH      64
-#define V30_MAX_HASH_LEN         1024
+#define V30_MAX_STACK_DEPTH     64      // 留 (ahead.cpp 真递归不需, v30.2 备选)
+#define V30_MAX_HASH_LEN        300     // 16*16 + 16'\n' = 272, 留余量 (旧 1024 装不下 .bss)
 
-// 完整 searchStatePlan 需要的辅助结构 - 当前 C5 不用, #if 0 包住避免 unused warning
-// v30.1 跟进时把 #if 0 改 #if 1 即可启用
-#if 0
-// 状态键 (dead_states 去重用)
+// 状态键 (dead_states 去重用, 简化版只存 make_state_key 输出的 string)
+// 完整版 delivered/used/walls 字段 (C5 留的 4 字段版) 不需要 — dead_states 用 strcmp 去重
 typedef struct {
-    int delivered_mask;
-    int used_bomb_mask;
-    char walls[V30_MAX_ROWS][V30_MAX_COLS];
-    bool used;
+    char key[V30_MAX_HASH_LEN];
 } V30StateKey;
 
-// DFS 帧 (显式栈)
+// 显式栈 (留 v30.2 备选, ahead.cpp 是真递归, 当前不用)
+#if 0
 typedef struct {
     int delivered_mask;
     int used_bomb_mask;
@@ -1152,8 +1163,33 @@ typedef struct {
     V30BombAction bomb_action;
     bool bomb_in_progress;
 } V30SearchFrame;
+#endif
 
-// 内部 helper: encode walls
+// dead_states 池 (函数内 static, 跨调用保留, 每次 v30_solve_with_bombs 入口 v30_dead_clear 重置)
+static V30StateKey s_v30_dead_keys[V30_MAX_DEAD_STATES];
+static int s_v30_dead_count = 0;
+
+static void v30_dead_clear(void) { s_v30_dead_count = 0; }
+
+// 检查 key 是否在 dead_states 池中
+static bool v30_dead_contains(const char* key) {
+    for (int i = 0; i < s_v30_dead_count; ++i) {
+        if (strcmp(s_v30_dead_keys[i].key, key) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 插入 key 到 dead_states 池 (满了就丢, 比赛 max 5 箱 ~160 states visited, 1024 够)
+static void v30_dead_insert(const char* key) {
+    if (s_v30_dead_count >= V30_MAX_DEAD_STATES) return;
+    strncpy(s_v30_dead_keys[s_v30_dead_count].key, key, V30_MAX_HASH_LEN - 1);
+    s_v30_dead_keys[s_v30_dead_count].key[V30_MAX_HASH_LEN - 1] = '\0';
+    s_v30_dead_count++;
+}
+
+// 编码 walls 到 char[] (C5 留, ahead.cpp encodeWalls L788-794 1:1 移植, 加 max_out 边界检查)
 static int v30_encode_walls(const char walls[V30_MAX_ROWS][V30_MAX_COLS], int rows, int cols,
                              char* out, int max_out)
 {
@@ -1170,10 +1206,381 @@ static int v30_encode_walls(const char walls[V30_MAX_ROWS][V30_MAX_COLS], int ro
     out[pos] = '\0';
     return pos;
 }
-#endif /* unused 完整版辅助, v30.1 启用 */
 
-// v30_solve_with_bombs: 当前 C5 退化版, 调 v30_solve_multi_box
-// 完整 searchStatePlan (dead_states 剪枝 + 显式栈) 留 v30.1 跟进
+// makeStateKey: walls 编码 + delivered/used mask 拼成 1 个 char[] (ahead.cpp L797-801 1:1)
+static void v30_make_state_key(const char walls[V30_MAX_ROWS][V30_MAX_COLS], int rows, int cols,
+                                int delivered_mask, int used_bomb_mask,
+                                char* out, int max_out)
+{
+    if (out == ((void*)0) || max_out <= 0) return;
+    int pos = snprintf(out, max_out, "%d|%d\n", delivered_mask, used_bomb_mask);
+    if (pos < 0 || pos >= max_out) return;
+    v30_encode_walls(walls, rows, cols, out + pos, max_out - pos);
+}
+
+// bombIdsByUsedMask (ahead.cpp L828-835 1:1): 取 used 或 unused 炸弹 ID 列表
+static int v30_bomb_ids_by_used_mask(const V30Problem* p, int used_bomb_mask,
+                                      bool want_used, int* out, int max_out)
+{
+    int n = 0;
+    if (p == ((void*)0) || out == ((void*)0) || max_out <= 0) return 0;
+    for (int i = 0; i < p->bomb_count; ++i) {
+        bool used = (used_bomb_mask & (1 << i)) != 0;
+        if (used == want_used) {
+            if (n < max_out) out[n++] = i;
+        }
+    }
+    return n;
+}
+
+// remainingBoxIds (ahead.cpp L498-504 1:1): 取 delivered_mask=0 的箱 ID 列表
+static int v30_remaining_box_ids(int n, int delivered_mask, int* out, int max_out)
+{
+    int cnt = 0;
+    if (out == ((void*)0) || max_out <= 0) return 0;
+    for (int i = 0; i < n; ++i) {
+        if ((delivered_mask & (1 << i)) == 0) {
+            if (cnt < max_out) out[cnt++] = i;
+        }
+    }
+    return cnt;
+}
+
+// makePushActionId (ahead.cpp L803-807 1:1): "P:0" / "P:1" / ...
+static void v30_make_push_action_id(int box_id, char* out, int max_out)
+{
+    if (out == ((void*)0) || max_out <= 0) return;
+    snprintf(out, max_out, "P:%d", box_id);
+}
+
+// makeBombActionId (ahead.cpp L809-813 1:1): "B:0:r,c"
+static void v30_make_bomb_action_id(int bomb_id, point wall, char* out, int max_out)
+{
+    if (out == ((void*)0) || max_out <= 0) return;
+    snprintf(out, max_out, "B:%d:%d,%d", bomb_id, (int)wall.x, (int)wall.y);
+}
+
+// pushStepsToPlan (ahead.cpp L837-847 1:1): V30StepPlan[] -> V30MultiPlan
+static void v30_push_steps_to_plan(const V30StepPlan* steps, int step_count,
+                                    V30MultiPlan* out)
+{
+    if (out == ((void*)0)) return;
+    memset(out, 0, sizeof(*out));
+    out->ok = true;
+    out->total_dist = 0;
+    for (int i = 0; i < step_count && i < V30_MAX_BOXES; ++i) {
+        out->steps[i] = steps[i];
+        out->order[i] = steps[i].box;
+        if (steps[i].dist != 0x7FFFFFFF /* INF */) {
+            out->total_dist += steps[i].dist;
+        }
+    }
+    out->step_count = step_count;
+    out->order_count = step_count;
+}
+
+// pushActionText (ahead.cpp L849-855 1:1): "push A -> 0, dist=N, nodes=[0,1,2]"
+static void v30_push_action_text(const V30StepPlan* step, char* out, int max_out)
+{
+    if (out == ((void*)0) || max_out <= 0 || step == ((void*)0)) return;
+    int pos = snprintf(out, max_out, "push %c -> %d, dist=%d, nodes=[",
+                       'A' + step->box, step->box, step->dist);
+    if (pos < 0 || pos >= max_out) { out[max_out - 1] = '\0'; return; }
+    for (int i = 0; i < step->node_path_count && i < V30_MAX_NODES; ++i) {
+        int n = snprintf(out + pos, max_out - pos, "%s%d", (i == 0 ? "" : ","), step->node_path[i]);
+        if (n < 0 || pos + n >= max_out) break;
+        pos += n;
+    }
+    snprintf(out + pos, max_out - pos, "]");
+}
+
+// bombActionText (ahead.cpp L857-865 1:1): "bomb 0 (r,c) -> wall (r,c), removed ..."
+static void v30_bomb_action_text(const V30BombAction* action, const V30Problem* p,
+                                  char* out, int max_out)
+{
+    if (out == ((void*)0) || max_out <= 0 || action == ((void*)0) || p == ((void*)0)) return;
+    int pos = snprintf(out, max_out, "bomb %d %d,%d -> wall %d,%d, removed",
+                       action->bomb_id,
+                       (int)p->bombs[action->bomb_id].x, (int)p->bombs[action->bomb_id].y,
+                       (int)action->wall.x, (int)action->wall.y);
+    if (pos < 0 || pos >= max_out) { out[max_out - 1] = '\0'; return; }
+    for (int i = 0; i < action->removed_count && i < V30_MAX_REMOVED; ++i) {
+        int n = snprintf(out + pos, max_out - pos, " %d,%d",
+                         (int)action->removed_walls[i].x, (int)action->removed_walls[i].y);
+        if (n < 0 || pos + n >= max_out) break;
+        pos += n;
+    }
+}
+
+// v30.1 searchStatePlan 内部推 1 步 (ahead.cpp solveStep L537-557 1:1 移植, 接 walls)
+// 跟 v30_solve_step (L963) 区别: 接 current walls 参数 (递归中可变), 不用 p->walls
+// 不破 C3-C5: v30_solve_step 仍保留 (fallback 路径用), v30_search_solve_step 是 v30.1 专属
+static V30StepPlan v30_search_solve_step(
+    const char walls[V30_MAX_ROWS][V30_MAX_COLS],
+    const V30Problem* p,
+    int delivered_mask, int box_id,
+    const int* blocking_bombs, int blocking_count)
+{
+    V30StepPlan step;
+    memset(&step, 0, sizeof(step));
+    step.box = box_id;
+    step.dist = -1;
+    if (p == ((void*)0) || box_id < 0 || box_id >= p->box_count) return step;
+
+    int obstacles[V30_MAX_BOXES];
+    int obstacles_count = v30_obstacle_ids_for_mask(p->box_count, delivered_mask, box_id,
+                                                     obstacles, V30_MAX_BOXES);
+
+    // 1:1 ahead.cpp withDynamicObstacles L506-526: 复制 walls (current), box/bomb 当墙
+    char obs_grid[V30_MAX_ROWS][V30_MAX_COLS];
+    for (int r = 0; r < V30_MAX_ROWS; ++r) {
+        for (int c = 0; c < V30_MAX_COLS; ++c) {
+            obs_grid[r][c] = walls[r][c];
+        }
+    }
+    for (int i = 0; i < obstacles_count; ++i) {
+        int id = obstacles[i];
+        int r = (int)p->boxes[id].x;
+        int c = (int)p->boxes[id].y;
+        if (r >= 0 && r < V30_MAX_ROWS && c >= 0 && c < V30_MAX_COLS) {
+            obs_grid[r][c] = '#';
+        }
+    }
+    for (int i = 0; i < blocking_count; ++i) {
+        int id = blocking_bombs[i];
+        int r = (int)p->bombs[id].x;
+        int c = (int)p->bombs[id].y;
+        if (r >= 0 && r < V30_MAX_ROWS && c >= 0 && c < V30_MAX_COLS) {
+            obs_grid[r][c] = '#';
+        }
+    }
+
+    V30Graph g;
+    memset(&g, 0, sizeof(g));
+    for (int r = 0; r < V30_MAX_ROWS; ++r) {
+        for (int c = 0; c < V30_MAX_COLS; ++c) {
+            g.grid[r][c] = obs_grid[r][c];
+        }
+    }
+    g.rows = V30_MAX_ROWS;
+    g.cols = V30_MAX_COLS;
+    v30_build_graph(&g);
+
+    int start = g.cell_node[(int)p->boxes[box_id].x][(int)p->boxes[box_id].y];
+    int target = g.cell_node[(int)p->goals[box_id].x][(int)p->goals[box_id].y];
+
+    V30PathResult path;
+    if (start >= 0 && target >= 0) {
+        v30_shortest_path(&g, start, target, &path);
+    }
+    if (path.ok) {
+        step.dist = path.dist;
+        step.node_path_count = path.node_count;
+        for (int i = 0; i < path.node_count && i < V30_MAX_NODES; ++i) {
+            step.node_path[i] = path.nodes[i];
+        }
+    }
+    return step;
+}
+
+// v30.1 searchStatePlan 主体 (ahead.cpp L888-985 1:1 移植, C 风格真递归)
+// rejected_actions/rejected_plans 比赛不用 (mao 同学 interactive review 用), 留空
+static bool v30_search_state_plan(
+    const V30Problem* p,
+    char walls[V30_MAX_ROWS][V30_MAX_COLS],  // current walls (递归修改, base case 时回退)
+    int delivered_mask,
+    int used_bomb_mask,
+    V30FullPlan* current)
+{
+    int box_count = p->box_count;
+    int full_box_mask = (1 << box_count) - 1;
+
+    // base case: 全部箱子推到目标 (L900-910 1:1)
+    if (delivered_mask == full_box_mask) {
+        // v30.1: rejected_plans 不用, 跳过
+        current->ok = true;
+        memcpy(current->final_walls, walls, sizeof(current->final_walls));
+        current->delivered_mask = delivered_mask;
+        current->used_bomb_mask = used_bomb_mask;
+        v30_push_steps_to_plan(current->push_steps, current->push_step_count, &current->push_plan);
+        return true;
+    }
+
+    // dead_state check (L912-913 1:1)
+    char key[V30_MAX_HASH_LEN];
+    v30_make_state_key(walls, V30_MAX_ROWS, V30_MAX_COLS,
+                       delivered_mask, used_bomb_mask, key, sizeof(key));
+    if (v30_dead_contains(key)) return false;
+
+    // 未用炸弹 (L915 1:1)
+    int unused_bombs[V30_MAX_BOMBS];
+    int unused_bomb_count = v30_bomb_ids_by_used_mask(p, used_bomb_mask, false,
+                                                      unused_bombs, V30_MAX_BOMBS);
+
+    // ---- 分支 1: 推箱 (L917-943 1:1) ----
+    V30StepPlan push_candidates[V30_MAX_BOXES];
+    int push_candidate_count = 0;
+    for (int box_id = 0; box_id < box_count; ++box_id) {
+        if (delivered_mask & (1 << box_id)) continue;
+        V30StepPlan step = v30_search_solve_step(walls, p, delivered_mask, box_id,
+                                                  unused_bombs, unused_bomb_count);
+        if (step.dist != -1) {  // v30_solve_step/solveStep 用 -1 表示不可达
+            push_candidates[push_candidate_count++] = step;
+        }
+    }
+    // sort by (dist, box) - ahead.cpp PushCandidateCmp L868-873 1:1
+    for (int i = 0; i < push_candidate_count; ++i) {
+        for (int j = i + 1; j < push_candidate_count; ++j) {
+            if (push_candidates[j].dist < push_candidates[i].dist ||
+                (push_candidates[j].dist == push_candidates[i].dist &&
+                 push_candidates[j].box < push_candidates[i].box)) {
+                V30StepPlan tmp = push_candidates[i];
+                push_candidates[i] = push_candidates[j];
+                push_candidates[j] = tmp;
+            }
+        }
+    }
+
+    for (int i = 0; i < push_candidate_count; ++i) {
+        V30StepPlan step = push_candidates[i];
+        char action_id[64];
+        v30_make_push_action_id(step.box, action_id, sizeof(action_id));
+        // v30.1: rejected_actions 不用
+        if (current->push_step_count >= V30_MAX_BOXES) return false;  // 溢出保护
+        current->push_steps[current->push_step_count++] = step;
+        char log[128];
+        v30_push_action_text(&step, log, sizeof(log));
+        if (current->action_log_count < V30_MAX_BOXES + V30_MAX_BOMBS) {
+            strncpy(current->action_log[current->action_log_count], log,
+                    sizeof(current->action_log[0]) - 1);
+            current->action_log[current->action_log_count][sizeof(current->action_log[0]) - 1] = '\0';
+            current->action_log_count++;
+        }
+        if (current->action_id_count < V30_MAX_BOXES + V30_MAX_BOMBS) {
+            strncpy(current->action_ids[current->action_id_count], action_id,
+                    sizeof(current->action_ids[0]) - 1);
+            current->action_ids[current->action_id_count][sizeof(current->action_ids[0]) - 1] = '\0';
+            current->action_id_count++;
+        }
+        // 推箱不改变 walls (L935 1:1)
+        if (v30_search_state_plan(p, walls, delivered_mask | (1 << step.box),
+                                   used_bomb_mask, current)) {
+            return true;
+        }
+        // pop_back (L939-942 1:1)
+        current->action_id_count--;
+        current->action_log_count--;
+        current->push_step_count--;
+    }
+
+    // ---- 分支 2: 炸墙 (L945-981 1:1) ----
+    int remaining_boxes[V30_MAX_BOXES];
+    int remaining_box_count = v30_remaining_box_ids(box_count, delivered_mask,
+                                                      remaining_boxes, V30_MAX_BOXES);
+    for (int bi = 0; bi < unused_bomb_count; ++bi) {
+        int bomb_id = unused_bombs[bi];
+        int other_bombs[V30_MAX_BOMBS];
+        int other_bomb_count = 0;
+        for (int bj = 0; bj < unused_bomb_count; ++bj) {
+            if (bj != bi) other_bombs[other_bomb_count++] = unused_bombs[bj];
+        }
+        // 注: v30_with_dynamic_obstacles 用 p->walls (跟 ahead.cpp L949 1:1)
+        //     "炸弹推墙" 验证不需要 current walls
+        char movement_grid[V30_MAX_ROWS][V30_MAX_COLS];
+        v30_with_dynamic_obstacles(p, remaining_boxes, remaining_box_count,
+                                    other_bombs, other_bomb_count, movement_grid);
+        // 注: v30_pushable_walls_for_bomb 第 1 参数 walls (传入的 current walls)
+        //     跟 ahead.cpp L950 1:1
+        point wall_set[V30_MAX_WALLS];
+        int wall_set_count = v30_pushable_walls_for_bomb(walls, V30_MAX_ROWS, V30_MAX_COLS,
+                                                          movement_grid, p->bombs[bomb_id],
+                                                          wall_set, V30_MAX_WALLS);
+        point walls_to_try[V30_MAX_WALLS];
+        int walls_to_try_count = 0;
+        for (int i = 0; i < wall_set_count && i < V30_MAX_WALLS; ++i) {
+            walls_to_try[walls_to_try_count++] = wall_set[i];
+        }
+        // sort by (explosion area desc, position) - ahead.cpp WallToTryCmp L877-886 1:1
+        for (int i = 0; i < walls_to_try_count; ++i) {
+            for (int j = i + 1; j < walls_to_try_count; ++j) {
+                point ar[V30_MAX_REMOVED];
+                int ar_count = v30_explosion_removed_walls(walls, V30_MAX_ROWS, V30_MAX_COLS,
+                                                            walls_to_try[i], ar, V30_MAX_REMOVED);
+                point br[V30_MAX_REMOVED];
+                int br_count = v30_explosion_removed_walls(walls, V30_MAX_ROWS, V30_MAX_COLS,
+                                                            walls_to_try[j], br, V30_MAX_REMOVED);
+                if (br_count > ar_count ||
+                    (br_count == ar_count &&
+                     (walls_to_try[j].x < walls_to_try[i].x ||
+                      (walls_to_try[j].x == walls_to_try[i].x &&
+                       walls_to_try[j].y < walls_to_try[i].y)))) {
+                    point tmp = walls_to_try[i];
+                    walls_to_try[i] = walls_to_try[j];
+                    walls_to_try[j] = tmp;
+                }
+            }
+        }
+
+        for (int wi = 0; wi < walls_to_try_count; ++wi) {
+            point wall = walls_to_try[wi];
+            point removed[V30_MAX_REMOVED];
+            int removed_count = v30_explosion_removed_walls(walls, V30_MAX_ROWS, V30_MAX_COLS,
+                                                            wall, removed, V30_MAX_REMOVED);
+            if (removed_count == 0) continue;
+
+            V30BombAction action;
+            memset(&action, 0, sizeof(action));
+            action.bomb_id = bomb_id;
+            action.wall = wall;
+            for (int i = 0; i < removed_count && i < V30_MAX_REMOVED; ++i) {
+                action.removed_walls[i] = removed[i];
+            }
+            action.removed_count = removed_count;
+
+            char next_walls[V30_MAX_ROWS][V30_MAX_COLS];
+            v30_apply_explosion(walls, V30_MAX_ROWS, V30_MAX_COLS, wall, next_walls);
+
+            char action_id[64];
+            v30_make_bomb_action_id(bomb_id, wall, action_id, sizeof(action_id));
+            // v30.1: rejected_actions 不用
+            if (current->bomb_count >= V30_MAX_BOMBS) return false;  // 溢出保护
+            current->bombs[current->bomb_count++] = action;
+            char log[128];
+            v30_bomb_action_text(&action, p, log, sizeof(log));
+            if (current->action_log_count < V30_MAX_BOXES + V30_MAX_BOMBS) {
+                strncpy(current->action_log[current->action_log_count], log,
+                        sizeof(current->action_log[0]) - 1);
+                current->action_log[current->action_log_count][sizeof(current->action_log[0]) - 1] = '\0';
+                current->action_log_count++;
+            }
+            if (current->action_id_count < V30_MAX_BOXES + V30_MAX_BOMBS) {
+                strncpy(current->action_ids[current->action_id_count], action_id,
+                        sizeof(current->action_ids[0]) - 1);
+                current->action_ids[current->action_id_count][sizeof(current->action_ids[0]) - 1] = '\0';
+                current->action_id_count++;
+            }
+            // 炸墙后递归 (L972 1:1)
+            if (v30_search_state_plan(p, next_walls, delivered_mask,
+                                       used_bomb_mask | (1 << bomb_id), current)) {
+                return true;
+            }
+            // pop_back (L976-979 1:1)
+            current->action_id_count--;
+            current->action_log_count--;
+            current->bomb_count--;
+        }
+    }
+
+    // dead state insert (L983 1:1)
+    v30_dead_insert(key);
+    return false;
+}
+
+// v30.1 solveWithBombs (ahead.cpp L1014-1018 1:1 移植, 比赛用 const Problem& p 简单版)
+// 替代 C5 退化版 (L1177 旧, 调 v30_solve_multi_box 不调 searchStatePlan)
+// 流程 (跟 ahead.cpp L987-1018 一致):
+//   1. 调 v30_search_state_plan (DFS 推 + 炸 + dead_states 剪枝)
+//   2. 失败 fallback 调 v30_solve_multi_box (无 bomb, 推箱 bitmask DP)
 V30FullPlan v30_solve_with_bombs(const V30Problem* p)
 {
     V30FullPlan result;
@@ -1181,30 +1588,40 @@ V30FullPlan v30_solve_with_bombs(const V30Problem* p)
     if (p == ((void*)0)) return result;
 
     int n = p->box_count;
-    int bomb_n = p->bomb_count;
 
-    // 当前: 不用炸弹 (all blocking = 0), 走 multi_box 找最简推箱顺序
-    int blocking_bombs_arr[V30_MAX_BOMBS];
-    int blocking_count = 0;
-    // 简化: 不用任何 bomb -> all bombs 是 "blocking"? 错.
-    // ahead.cpp solveWithBombs(p) L1014: start_used_bomb_mask=0 -> 所有 bomb 未用 -> 没 blocking
-    (void)bomb_n;
-    V30MultiPlan plan = v30_solve_multi_box(p, blocking_bombs_arr, blocking_count);
+    // ahead.cpp solveWithBombs(p) L1014-1018 1:1
+    char start_walls[V30_MAX_ROWS][V30_MAX_COLS];
+    memcpy(start_walls, p->walls, sizeof(start_walls));
+    int start_used_bomb_mask = 0;
+    // v30.1: rejected_actions/rejected_plans 空 set, 不参与 (比赛不用 interactive review)
 
-    result.ok = plan.ok;
-    result.delivered_mask = plan.ok ? ((1 << n) - 1) : 0;
-    result.used_bomb_mask = 0;
-    for (int r = 0; r < V30_MAX_ROWS; ++r) {
-        for (int c = 0; c < V30_MAX_COLS; ++c) {
-            result.final_walls[r][c] = p->walls[r][c];
+    // dead_states 重置 (跨调用残留, 函数入口清)
+    v30_dead_clear();
+
+    bool found = v30_search_state_plan(p, start_walls, 0, start_used_bomb_mask, &result);
+    if (!found) {
+        // fallback: 走 multi_box (跟 ahead.cpp L1001 1:1)
+        int unused_bombs[V30_MAX_BOMBS];
+        int unused_bomb_count = v30_bomb_ids_by_used_mask(p, 0, false,
+                                                          unused_bombs, V30_MAX_BOMBS);
+        result.push_plan = v30_solve_multi_box(p, unused_bombs, unused_bomb_count);
+        if (result.push_plan.ok) {
+            result.ok = true;
+            result.delivered_mask = (1 << n) - 1;
+            result.used_bomb_mask = 0;
+            memcpy(result.final_walls, start_walls, sizeof(result.final_walls));
+            for (int i = 0; i < result.push_plan.step_count && i < V30_MAX_BOXES; ++i) {
+                result.push_steps[i] = result.push_plan.steps[i];
+            }
+            result.push_step_count = result.push_plan.step_count;
+        } else {
+            // fallback 也失败, 维持 result.ok=false
+            result.delivered_mask = 0;
+            result.used_bomb_mask = 0;
+            result.push_step_count = 0;
+            result.bomb_count = 0;
         }
     }
-    for (int i = 0; i < plan.step_count && i < V30_MAX_BOXES; ++i) {
-        result.push_steps[i] = plan.steps[i];
-    }
-    result.push_step_count = plan.step_count;
-    result.push_plan = plan;
-    result.bomb_count = 0;
     return result;
 }
 
