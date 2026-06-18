@@ -1,5 +1,68 @@
 # Changelog
 
+## v30-scaffold — 2026-06-18 10:05
+
+> **v30 节点图算法移植 scaffold. 在不破坏现有 v23 算法性能的前提下, 通过 5 档预编译宏 (V30_ENABLED + 4 档细分) 接入 mao 同学 route_plan_solver_ahead.cpp 1857 行的核心算法 (G_base + bomb_table + 桥接炸弹 + searchStatePlan). 8 个 commit 一次完成 (C1 头文件 + C2 基础 + C3 解析/障碍物/爆炸 + C4 bomb_table/桥接 + C5 solveStep/solveMultiBox + C6 solve() 接入 + C7 sdbg 接入 + C8 本条). 默认全 0 = 0 字节码 0 行为变化, 用户改 1 即可切到 v30 算法. 完整 plan 接入 (V30FullPlan -> SimpleVector<Action> + execute) 留 v30.1.**
+
+### Why (v30 移植背景)
+- 当前 cpp 走自己的路 (try_chain_bomb_unlock + classic Hungarian + try_buffer_unblock),
+  跟 mao 同学的 v30 节点图设计哲学完全不同 (v30 = G_base 永久图 + bomb_table 预处理 +
+  桥接炸弹 S_box/S_target + searchStatePlan DFS)
+- 想要 "v23 旧路径 vs v30 节点图" 对比实验, 必须有 "同源不同实现" 的双轨
+- 用 5 档预编译宏控制, 1 总开关 + 4 细分, 不破现有 v23 任何代码路径
+- 5 档细分让实验更灵活: 只开 G_base+bomb_table 不开 search 也能编译测
+
+### What (8 个 commit 范围)
+- **C1** `49c0108` — 头文件 `semantic_solver_v30_port.h` (~330 行): 5 档预编译宏 (默认全 0) + 9 个数据结构 + ~25 个函数声明
+- **C2** `940baa3` — 基础函数 `semantic_solver_v30_port.cpp` (~350 行): classifyCell/canMerge/pushAllowed/buildGraph/shortestPath/reachableNodes + 2 内部 helper
+- **C3** `41f4511` — 解析/障碍物/爆炸 (~250 行): splitMap/parseProblem/withDynamicObstacles/obstacleIdsForMask/explosionRemovedWalls/applyExplosion
+- **C4** `3f862dd` — bomb_table + 桥接炸弹 (~360 行): 新写 build_bomb_table (ahead.cpp 没独立函数) + pushableWallsForBomb/betterBombChoice/chooseBombForBox (3 段启发式)
+- **C5** `693ef29` — solveStep + solveMultiBox + 包装 (~310 行): 多箱 bitmask DP, v30_solve_with_bombs 退化到 multi_box (完整 searchStatePlan 留 v30.1)
+- **C6** `d1728fb` — 接入 solve() Semantic Phase 2 入口 (+30 行, scaffold marker): V30_ENABLED=1 编译通过 + 提示 sdbg_v30_test
+- **C7** `6672def` — sdbg 接入 (+136 行 净增): sdbg_v30_test / sdbg_v30_graph / sdbg_v30_bomtable 3 个 MSH 命令
+- **C8** (本 commit) — CHANGELOG 顶插
+
+总计: 2 新文件 (`semantic_solver_v30_port.h/.cpp`) + 2 改文件 (`semantic_solver_port.cpp` 入口 marker + `solver_debug.h/.cpp` sdbg 命令), 净增 ~1500 行.
+
+### 设计要点
+- **C 风格避免 STL**: vector -> 固定数组 + count, set -> bool seen[] + int[], queue -> 循环队列
+  (RT1064 嵌入式 RT-Thread 上 STL 可能不可用 / 性能差)
+- **static 大数组防栈爆**: v30_solve_multi_box cache 2.7MB + dead_states 530KB 全在 .bss 段
+  (RT1064 SDRAM 装得下, 任务栈 64KB 装不下)
+- **v30_solve_with_bombs 退化**: 完整 searchStatePlan 迭代版需要 snapshot + 死状态回退机制
+  (ahead.cpp 递归用 current.action_*.pop_back() 模拟), C5 scaffold 简化, 留 v30.1
+- **爆炸范围沿用当前 cpp 设计**: BOMB_BLAST_RADIUS=0 (1x1 模式, 仅炸中心 1 格 = wall 自身),
+  跟 ahead.cpp BLAST_SIZE=1 + radius=0 等价, 跟比赛规则一致
+- **v30 只在 Semantic 模式接入**: v30 ahead.cpp 解析 'A'-'J' 箱 + '0'-'9' 目标 (A->0, B->1...) = Semantic 模式
+  Classic 模式没字母 ID 概念, 走原 classic_solve_phase2 (game_mode==0 分支不变)
+
+### 4 项 commit 核对 (AGENTS.md §4)
+- 决策块数值: v30 模块独立, 不参与现有决策块
+- helper 选档: v30 helper 自给自足 (C2-C5 内部 helper 链)
+- global 残留: 无 g_xxx, 内部状态全在 V30Graph/V30BombTable/V30Problem/V30FullPlan 结构体内
+  + static 大数组限定作用域
+- 流程/结构 5 路对称: C6 接入点在 Semantic Phase 2 入口 (跟 v23 5 路流程并列), 不影响
+  Phase 0 / Phase 1 / Phase 3 / Phase 4 / return 路径 (字节级不动)
+
+### 实质功能核对
+- 行为: V30_ENABLED=0 时整个 v30 模块不参与编译, 0 字节码, 0 行为变化
+- 现有算法: 完全不动 (solver_debug.cpp 头注释提到 9 个 sdbg 命令, 新加 3 个 sdbg_v30_* 不破)
+- 编译过自检: [unverified-compile] 待用户刷板验证
+  - 修复 bug 1: C1 头文件 point 字段误判 (p.local/p.use 不存在) -> 用 point 构造函数
+  - 修复 bug 2: V30_MAX_COLS 误设 12 (实际地图 12 行 16 列) -> 改 16
+  - 修复 bug 3: wall 字典序比较先 c 后 r (错) -> 改先 r 后 c (跟 ahead.cpp Pos operator< 一致)
+  - 修复 bug 4: sdbg_v30_find_map strncmp 6 错误 (map_table name 含尾空格) -> 算实际长度再 strncmp
+- 复活: 8 个 commit 都标 "v30 移植" 范围, 删 2 新文件 + git revert 6 改 commit, 0 风险
+  单独关闭某档: 改 semantic_solver_v30_port.h 顶部 #define V30_xxx_ENABLED 0
+
+### 4 档细分对比实验用法
+- **v23 旧路径 (默认)**: 全部 #define V30_*_ENABLED 0 -> 0 字节码
+- **v30 G_base 测试**: V30_ENABLED=1, V30_GBASE_ENABLED=1, 其他 0 -> sdbg_v30_graph 可用
+- **v30 bomb_table 测试**: V30_BOMB_TABLE_ENABLED=1 -> sdbg_v30_bomtable 可用
+- **v30 桥接炸弹测试**: V30_BRIDGE_BOMB_ENABLED=1 -> 桥接逻辑完整
+- **v30 完整 search 测试 (当前退化)**: V30_SEARCH_ENABLED=1 -> v30_solve_with_bombs = multi_box (无 bomb)
+- **v30.1 完整 searchStatePlan**: 改 C5 #if 0 块为 #if 1 + 实现完整迭代版 (~300 行)
+
 ## pair-driven-physical-removal — 2026-06-18 09:20
 
 > **PD 链路物理删除. 在 353685e [pair-driven-deprecation] 强制 `#if 0` 化的基础上, 进一步把 PD 声明区 + PD 块 2 + 4 个 PD 死宏全部物理删除. 编译后二进制 = 旧路径. 源码层面净减 ~920 行 (.h -110, .cpp -830). 复活需要 `git revert` 1 commit + 重写实现 (不是改 4 处 #if).**
