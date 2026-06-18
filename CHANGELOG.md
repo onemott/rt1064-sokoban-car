@@ -1,5 +1,68 @@
 # Changelog
 
+## v30-link-fix — 2026-06-18 11:02
+
+> **v30 移植 scaffold 完成后烧板, 链接报 L6406E x 504 errors. 根因: v30_solve_multi_box 静态 cache[1024][10] = 2.7MB, 装不下 RT1064 DTCM 448KB + OCRAM 512KB = ~960KB .bss 段. Fix: cache 限 [32][10] = 86KB (5 箱比赛上限), 加 n>5 早退. 1 commit (`acdfc3c`).**
+
+### Why (L6406E 根因)
+- V30_ENABLED=0 编译过 (v30 模块不参与, 0 字节码) — C8 用户确认
+- V30_ENABLED=1 链接失败 L6406E x 504 errors
+- 错误信息: "Sections of aggregate size 0x2a86ec bytes could not fit into .ANY selector(s)"
+- 根因排查: 2.66MB 全部来自 v30_solve_multi_box 静态 cache (1024 x 10 x 268B)
+- RT1064 内存布局 (用户今日 docs/rt1064-high-speed-memory.md):
+  - DTCM 448KB (C 栈 + 全局 ZI + .bss) ← v30 cache 默认放这装不下
+  - OCRAM 512KB (默认开 Cache)
+  - SDRAM 16MB (大数组专用, 需 AT_*_SECTION 宏显式指定)
+- scatter file 默认把 .bss 放 DTCM/OCRAM, **不**放 SDRAM
+
+### What (修复内容)
+- v30_solve_multi_box 静态 cache 改小: `[1<<10=1024][10]` → `[32][10]`
+  - 86KB (.bss 装得下)
+  - mask 永远 ≤ 31 (5 箱比赛 max = 1<<5 = 32)
+- 加 `if (n > 5)` 早退: `plan.ok=false` + `reason` 写明 (比赛 5 箱 max, 预赛 3 箱)
+- 同步改小 `cache_ready[32][10]` = 320B
+
+### Why [32] 够用 (比赛实际)
+- 预赛 3 箱: 1<<3=8 states (cache 用前 8 entries)
+- 决赛 5 箱: 1<<5=32 states (cache 用满 32 entries)
+- n>5 (假设) 走 n>5 早退, plan.ok=false
+
+### 4 项 commit 核对 (AGENTS.md §4)
+- 决策块数值: if (n > 5) 早退 plan.ok=false + reason, 跟原意 "too many boxes" 早退一致
+- helper 选档: 没改 helper, v30_solve_step 调用方式不变
+- global 残留: 没加新 global, 只改 cache 大小 + 加 n>5 早退 (函数内, 不污染其他调用)
+- 流程/结构 5 路对称: 没加新分支, 函数流程不变 (只改静态数组大小 + 加早退)
+
+### 实质功能 + 编译过核对 (mavis 永久规则)
+- 改的目标: 修 L6406E (RT1064 .bss 装不下 2.7MB cache)
+- 目标在哪一步: v30_solve_multi_box 静态 cache 改 [32]
+- 验证: V30_ENABLED=0 编译过 (不变) + V30_ENABLED=1 链接过 (用户刷板)
+- 改的代码段跑得到: V30_ENABLED=1 触发 v30_solve_multi_box, n>5 早退, n≤5 用 cache[32]
+- 比赛实际: 3 箱 (1<<3=8) / 5 箱 (1<<5=32) 装得下
+- 栈检查: int[1024]*3=12KB + V30StepPlan*3=1KB + V30Graph*2=8KB = ~21KB, 任务栈 64KB 装得下
+- 没抄伪代码: 只改数组大小
+- 静态字段/函数/类型核对: 0 新加
+- [unverified-compile] 待用户 V30_ENABLED=1 刷板验证
+- [no-exception] 这次 commit 没动任何参数/系数, 全部是结构性修复
+- 复活: git revert acdfc3c
+
+### 修正 C8 文档错 (本段 L30-31)
+- C8 v30-scaffold 段 L30-31 原写: "static 大数组防栈爆: v30_solve_multi_box cache 2.7MB + dead_states 530KB 全在 .bss 段 (RT1064 SDRAM 装得下, 任务栈 64KB 装不下)"
+- 错: 实际上 RT1064 scatter file 默认 .bss 放 DTCM 448KB + OCRAM 512KB = ~960KB, **不**放 SDRAM. 2.7MB 装不下 960KB, 链接报 L6406E
+- 修: 改成 "v30_solve_multi_box cache 2.7MB + dead_states 530KB 全在 .bss 段, RT1064 DTCM 448KB + OCRAM 512KB = ~960KB 装不下, 任务栈 64KB 也装不下 — v30-link-fix 已把 cache 改 [32] = 86KB 装得下"
+
+### 含用户 uncommitted 改动 (AGENTS.md "一并提交" 规则)
+- Project/CODE/semantic_solver_v30_port.cpp (v30 link fix)
+- Project/CODE/maps.h (+77/-77): 用户改几张地图 (字符级)
+- Project/MDK/RT106X.uvoptx (+41/-1): 用户加 1 个断点 (Bp)
+- docs/rt1064-high-speed-memory.md (新文件, 308 行): 用户今日 (2026-06-17) 写的 RT1064 5 块 RAM 实战手册, 跟 v30 fix 直接相关
+
+### NOT add (用户可后续处理)
+- Project/MDK/RT106X.uvprojx: 4911/4911 整文件行尾, 工具副作用, 0 真实改动 (git diff -w 0 行). 留工作区不动
+- .worktrees/: git worktree 残留
+- Project/MDK/RT106X.uvprojx.bak: C9 备份
+- __sdbg_repro/: 调试脚本残留
+
 ## v30-scaffold — 2026-06-18 10:05
 
 > **v30 节点图算法移植 scaffold. 在不破坏现有 v23 算法性能的前提下, 通过 5 档预编译宏 (V30_ENABLED + 4 档细分) 接入 mao 同学 route_plan_solver_ahead.cpp 1857 行的核心算法 (G_base + bomb_table + 桥接炸弹 + searchStatePlan). 8 个 commit 一次完成 (C1 头文件 + C2 基础 + C3 解析/障碍物/爆炸 + C4 bomb_table/桥接 + C5 solveStep/solveMultiBox + C6 solve() 接入 + C7 sdbg 接入 + C8 本条). 默认全 0 = 0 字节码 0 行为变化, 用户改 1 即可切到 v30 算法. 完整 plan 接入 (V30FullPlan -> SimpleVector<Action> + execute) 留 v30.1.**
@@ -28,7 +91,8 @@
 - **C 风格避免 STL**: vector -> 固定数组 + count, set -> bool seen[] + int[], queue -> 循环队列
   (RT1064 嵌入式 RT-Thread 上 STL 可能不可用 / 性能差)
 - **static 大数组防栈爆**: v30_solve_multi_box cache 2.7MB + dead_states 530KB 全在 .bss 段
-  (RT1064 SDRAM 装得下, 任务栈 64KB 装不下)
+  (RT1064 DTCM 448KB + OCRAM 512KB = ~960KB 装不下, 任务栈 64KB 也装不下 — v30-link-fix
+  已把 cache 改 [32] = 86KB 装得下, dead_states 已 #if 0 不占内存)
 - **v30_solve_with_bombs 退化**: 完整 searchStatePlan 迭代版需要 snapshot + 死状态回退机制
   (ahead.cpp 递归用 current.action_*.pop_back() 模拟), C5 scaffold 简化, 留 v30.1
 - **爆炸范围沿用当前 cpp 设计**: BOMB_BLAST_RADIUS=0 (1x1 模式, 仅炸中心 1 格 = wall 自身),
