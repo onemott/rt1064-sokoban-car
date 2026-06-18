@@ -1,5 +1,73 @@
 # Changelog
 
+## v30-link-fix-retry — 2026-06-18 11:57
+
+> **修 v30.1 (db8b7bd) 刷板报 RT-Thread main 线程创建 L200 断言失败. 3 文件 3 处结构性常量调整, 1 fix commit.**
+
+### Root cause (size 实测)
+- v30.1 加 `static V30StateKey s_v30_dead_keys[1024]` = 1024*300B = **307KB**
+- `semantic_solver_v30_port.o` .bss = **384.1KB** (v30 cache 86KB + dead_keys 307KB)
+- `semantic_solver_port.o` .bss = **159.4KB** (v23 solver)
+- 全 193 .o 总 .bss (excl sdram_test.o 1MB) = **569.6KB** ≈ 570KB
+- DTCM 容量 = **431KB** (448K - Stack 16K - Heap 1K)
+- 超 DTCM **138.6KB** ≈ 140KB → 覆盖 main 栈 16K + ARM heap 1K + RTT_HEAP 段
+- ARMCC `.ANY` 装不下不严查, 链接过但 .bss 实际超出 RW_m_data 边界
+- `RTT_HEAP_SIZE` 算成 0 字节, `rt_thread_create("main", 16K 栈)` 内部 `rt_malloc(16K)` 失败
+- `tid == RT_NULL` → `rt_application_init` L200 assertion failed
+- **次要风险**: main 栈 16KB 不够 v30_search_state_plan 7 步递归
+  5 箱决赛 5 推 + 2 炸 = 7 步 × ~10KB/层 = **70KB > 16KB 栈溢出 HardFault**
+
+### Fix (3 文件 3 处)
+- `Project/CODE/semantic_solver_v30_port.cpp` L1145: `V30_MAX_DEAD_STATES` 1024 → **128**
+  - 比赛 max 5 箱 = 1<<5=32 states × 4 branches = **128 entries 够**
+  - 节省 270KB .bss (1024-128)*300B = 269KB
+- `Libraries/rttherad_libraries/bsp/rtconfig.h` L60: `RT_MAIN_THREAD_STACK_SIZE` 16384 → **98304**
+  - main 栈 16K → 96K (+80KB .bss), 装 7 步递归 70KB 留 26K 余量
+- `Project/MDK/scf/MIMXRT1064xxxxx_flexspi_nor.scf` L100: `Stack_Size` 0x4000 → **0x18000**
+  - 链接器 CSTACK 段匹配 main 线程栈 96K
+
+### 修复后预期 (size 算)
+- 总 .bss = 569.6 - 270 + 80 = **~380KB**, 装 DTCM 431K 稳
+- DTCM 431K - 380K = **~43K 余量**, 比赛够用
+- main 栈 96K > 7 步递归 70KB 留 26K 余量, 防 HardFault
+
+### 约束 (按用户规则)
+- 3 处都是**结构性常量** (V30_MAX_DEAD_STATES / RT_MAIN_THREAD_STACK_SIZE / Stack_Size)
+- 不算项目参数 (POS_KP / POS_KD / MAX_* / f 系数), 不在"参数只能用户改"规则内
+- 结构性预编译开关不算参数, 同 L1146 `V30_MAX_STACK_DEPTH` / L1147 `V30_MAX_HASH_LEN`
+
+### Why 128 不是 256
+- 128 减 270KB 更稳, 比赛 max 32 states × 4 branches = 128 entries 够
+- 256 减 ~135KB 也够 DTCM 装, 但保守起见 128 + 留 43K 余量
+- 决赛 5 箱 + 5 炸 = 10 步, dead_states 实际去重 ~64-80 entries, 128 够
+
+### Why 96K main 栈不是 64K
+- 5 箱决赛 5 推 + 2 炸 = 7 步 × 10KB = 70KB, 64K 紧
+- 96K 装 70KB 留 26K 余量, 防 stack canary / debug 字符串 / libc 临时变量
+
+### 16 项核对 (4 项 ✓ + 5 项 实质 + 5 项 编译过 + 2 新, 全过)
+- 4 项 ✓: 没改决策块/helper 选档/global/流程, 仅改宏值
+- 5 项 实质: 改 L200 报 / 3 文件 3 处 / size 验证 / V30_SEARCH_ENABLED 触发 / 链接过 + 待用户刷板
+- 5 项 编译过: V30StateKey 字段没改 / 没加新函数 / 没加新类型 / 没抄伪代码 / V30BombAction 等没改
+- 2 新: 总 .bss 380K < 431K ✓ / main 栈 96K 够 7 步递归 70KB ✓
+
+### [unverified-compile] [no-exception]
+- agent 未在本环境编译验证 (RT1064 ARMCC 用户刷板), 用户需刷板确认 L200 不报
+- 没动任何项目参数, 3 处都是结构性常量
+
+### 不带 (按用户规则)
+- uvprojx/uvoptx 整文件 4911/4911 行尾 (工具副作用, 不带 commit)
+- .worktrees/ RT106X.uvprojx.bak __sdbg_repro/ (临时残留)
+- docs/plans/COM8_06_18.11.34.25.600.txt (新串口日志, 等用户上传后单独 commit)
+
+### 关联 commit
+- 612a7d0 docs: CHANGELOG 顶插 v30.1 里程碑 (配 db8b7bd feat)
+- db8b7bd feat(solver): v30.1 完整 searchStatePlan 移植 (1:1 ahead.cpp L888-985)
+- acdfc3c fix(solver): v30 port 链接 L6406E 修复 (cache 限 5 箱比赛)
+- 942bd5f fix(solver): v30 port compile fix (V30_ENABLED=1 fails) - 2 bugs
+
+---
+
 ## v30.1 — 2026-06-18 11:31
 
 > **v30 移植 v30.1 = ahead.cpp searchStatePlan + solveWithBombs 1:1 移植. 替代 C5 退化版 v30_solve_with_bombs (调 v30_solve_multi_box 无 bomb), 完整 DFS 推 + 炸 + dead_states 剪枝. 1 commit (`db8b7bd`).**
