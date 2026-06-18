@@ -2388,8 +2388,8 @@ int SemanticSolver::calculate_bomb_benefit(point bomb_target_pos, point box_pos,
     
     int benefit = old_cost - new_cost;
     // 加上炸掉墙本身的固定收益（鼓励炸墙）
-    benefit += removed.size * 50;
-    
+    benefit += removed.size * BOMB_BENEFIT_PER_WALL;
+
     return benefit;
 }
 
@@ -3161,7 +3161,7 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
                         if (d < min_bomb_dist) min_bomb_dist = d;
                     }
                     
-                    int bomb_prio = 5000 + benefit - (min_bomb_dist * 10);
+                    int bomb_prio = BOMB_TASK_BASE_PRIO + benefit - (min_bomb_dist * BOMB_TASK_DIST_PENALTY);
                     tasks.push_back({TaskType::TASK_BOMB, '*', -1, wall_pos, bomb_prio, min_bomb_dist, benefit});
                 }
             }
@@ -3200,9 +3200,9 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
                         // gain: 0 (炸前死锁) -> 1 (炸后解)
                         int gain = (after_ok && !before_ok) ? 1 : 0;
                         
-                        // 收益: 解锁增益(死锁 0→1) × 800 + 移除墙数 × 50
+                        // 收益: 解锁增益(死锁 0→1) × BOMB_BENEFIT_UNLOCK_MULT + 移除墙数 × BOMB_BENEFIT_PER_WALL
                         //   物理 A* 评估下, gain=1 表示"炸这个 wall 让 box 可解" (死锁 0->1)
-                        int benefit = gain * 800 + removed.size * 50;
+                        int benefit = gain * BOMB_BENEFIT_UNLOCK_MULT + removed.size * BOMB_BENEFIT_PER_WALL;
 
                         if (benefit > 0) {
                              int min_dist = 999;
@@ -3211,7 +3211,7 @@ SimpleVector<SemanticSolver::Task> SemanticSolver::evaluate_tasks(const SimpleVe
                                  if (d < min_dist) min_dist = d;
                              }
 
-                             int bomb_prio = 5000 + benefit - (min_dist * 10);
+                             int bomb_prio = BOMB_TASK_BASE_PRIO + benefit - (min_dist * BOMB_TASK_DIST_PENALTY);
                              tasks.push_back({TaskType::TASK_BOMB, '*', -1, wp, bomb_prio, min_dist, benefit});
 
                              solver_log("[Plan] Bomb (%d,%d) A* %d->%d G:%d Ben:%d",
@@ -9522,8 +9522,9 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
         }
     }
 
-    const int dr9[] = {-1,-1,-1, 0,0,0, 1,1,1};
-    const int dc9[] = {-1, 0, 1,-1,0,1,-1,0,1};
+    // 2026-06-18 [bomb-params-centralize] chain-bomb gain 评估改走
+    //   collect_blast_tiles + apply_blast_to_grid (跟 5 处统一入口一致),
+    //   自动跟随 BOMB_BLAST_RADIUS. 原硬编码 3×3 dr9/dc9 (14863a8 漏改) 删除.
 
     int eval_limit = cand_count < CLASSIC_BOMB_GAIN_EVAL_LIMIT
                    ? cand_count : CLASSIC_BOMB_GAIN_EVAL_LIMIT;
@@ -9554,14 +9555,8 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
         if (bomb_cost >= CLASSIC_INF_COST) continue;
 
         SimpleVector<point> removed;
-        for (int k = 0; k < 9; ++k) {
-            point p(wall.x + dr9[k], wall.y + dc9[k]);
-            if (p.x <= 0 || p.x >= rows - 1 || p.y <= 0 || p.y >= cols - 1) continue;
-            if (grid[p.x][p.y] == '#') {
-                grid[p.x][p.y] = '-';
-                removed.push_back(p);
-            }
-        }
+        collect_blast_tiles(wall, &removed, /*skip_player=*/true, /*skip_boxes=*/true);
+        apply_blast_to_grid(grid, rows, cols, removed);
         if (removed.size == 0) continue;
 
         int saved_bomb_count = bomb_count;
@@ -9607,7 +9602,7 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
             score = base_total - after_total;
         }
         score -= (bomb_cost * CLASSIC_BOMB_PUSH_COST_NUM) / CLASSIC_BOMB_PUSH_COST_DEN;
-        score += removed.size * 3;
+        score += removed.size * BOMB_CHAIN_WALL_SCORE_GAIN;
 
         if (score > best_score) {
             best_score = score;
@@ -9693,8 +9688,8 @@ bool SemanticSolver::classic_estimate_bomb_unblock_cost(const int* box_indices, 
         }
     }
 
-    const int dr9[] = {-1,-1,-1, 0,0,0, 1,1,1};
-    const int dc9[] = {-1, 0, 1,-1,0,1,-1,0,1};
+    // 2026-06-18 [bomb-params-centralize] chain-bomb estimate 评估改走
+    //   collect_blast_tiles + apply_blast_to_grid. 原硬编码 3×3 dr9/dc9 (14863a8 漏改) 删除.
 
     int best = CLASSIC_INF_COST;
     point saved_bombs[MAX_BOXES];
@@ -9718,14 +9713,8 @@ bool SemanticSolver::classic_estimate_bomb_unblock_cost(const int* box_indices, 
         if (best_bomb_cost >= CLASSIC_INF_COST) continue;
 
         SimpleVector<point> removed;
-        for (int k = 0; k < 9; ++k) {
-            point p(wall.x + dr9[k], wall.y + dc9[k]);
-            if (p.x <= 0 || p.x >= rows - 1 || p.y <= 0 || p.y >= cols - 1) continue;
-            if (grid[p.x][p.y] == '#') {
-                grid[p.x][p.y] = '-';
-                removed.push_back(p);
-            }
-        }
+        collect_blast_tiles(wall, &removed, /*skip_player=*/true, /*skip_boxes=*/true);
+        apply_blast_to_grid(grid, rows, cols, removed);
         if (removed.size == 0) continue;
 
         int saved_bomb_count = bomb_count;
@@ -9764,7 +9753,7 @@ bool SemanticSolver::classic_estimate_bomb_unblock_cost(const int* box_indices, 
 
         if (!feasible) continue;
 
-        int estimate = best_bomb_cost + after_total - removed.size * 3;
+        int estimate = best_bomb_cost + after_total - removed.size * BOMB_CHAIN_WALL_SCORE_EST;
         if (estimate < best) best = estimate;
     }
 
@@ -9960,8 +9949,9 @@ bool SemanticSolver::classic_try_bomb_unblock_assignment(const int* box_indices,
     int best_total = CLASSIC_INF_COST;
     int best_removed_count = 0;
 
-    const int dr9[] = {-1,-1,-1, 0,0,0, 1,1,1};
-    const int dc9[] = {-1, 0, 1,-1,0,1,-1,0,1};
+    // 2026-06-18 [bomb-params-centralize] chain-bomb path unblock 评估改走
+    //   collect_blast_tiles + apply_blast_to_grid. 原硬编码 3×3 dr9/dc9 (14863a8 漏改) 删除.
+    //   原 dead restore-loop (if (removed.size == 0) { for (...size...) restore }) 顺手清掉, 逻辑等价.
 
     for (int w = 0; w < cand_walls.size; ++w) {
         point wall = cand_walls[w];
@@ -9984,20 +9974,9 @@ bool SemanticSolver::classic_try_bomb_unblock_assignment(const int* box_indices,
         if (!bomb_can_reach) continue;
 
         SimpleVector<point> removed;
-        for (int k = 0; k < 9; ++k) {
-            point p(wall.x + dr9[k], wall.y + dc9[k]);
-            if (p.x <= 0 || p.x >= rows - 1 || p.y <= 0 || p.y >= cols - 1) continue;
-            if (grid[p.x][p.y] == '#') {
-                grid[p.x][p.y] = '-';
-                removed.push_back(p);
-            }
-        }
-        if (removed.size == 0) {
-            for (int k = 0; k < removed.size; ++k) {
-                grid[removed[k].x][removed[k].y] = '#';
-            }
-            continue;
-        }
+        collect_blast_tiles(wall, &removed, /*skip_player=*/true, /*skip_boxes=*/true);
+        apply_blast_to_grid(grid, rows, cols, removed);
+        if (removed.size == 0) continue;
 
         int total = CLASSIC_INF_COST;
         point saved_bombs[MAX_BOXES];
@@ -10033,7 +10012,7 @@ bool SemanticSolver::classic_try_bomb_unblock_assignment(const int* box_indices,
 
         if (!feasible) continue;
 
-        int score = total + best_bomb_cost - removed.size * 4;
+        int score = total + best_bomb_cost - removed.size * BOMB_CHAIN_WALL_SCORE_PATH;
         if (score < best_score) {
             best_score = score;
             best_wall = wall;

@@ -36,7 +36,6 @@ Action 三种:
 # 宏常量 — 跟 semantic_solver_port.h 一字一致
 # ============================================================================
 INF_COST = 999999          # CLASSIC_INF_COST
-BOMB_BLAST_RADIUS = 0      # 1x1
 PLAN_COST_MOVE_STEP = 1
 PLAN_COST_PUSH_STEP = 3
 PLAN_COST_PUSH_DIR_CHANGE = 2
@@ -51,6 +50,36 @@ CLASSIC_BOMB_PUSH_COST_DEN = 5
 CLASSIC_BOMB_FEASIBILITY_BONUS = 200000
 CLASSIC_TURN_PENALTY = 1
 CLASSIC_PHASE0_TOTAL_BIAS = 15   # 默认定义
+
+# ----- 炸弹参数集中区 (2026-06-18 [bomb-params-centralize] 同步 C++) -----
+# 切换半径: 改 BOMB_BLAST_RADIUS (0=1×1, 1=3×3, 2=5×5), 下面自动跟随
+# 单点覆盖: 直接改下面默认值 (没有 FIXED 宏机制, Python 改一行即可)
+BOMB_BLAST_RADIUS = 0      # 1×1
+
+if BOMB_BLAST_RADIUS == 0:
+    BOMB_BENEFIT_PER_WALL          = 50
+    BOMB_BENEFIT_UNLOCK_MULT       = 800
+    BOMB_TASK_BASE_PRIO            = 5000
+    BOMB_TASK_DIST_PENALTY         = 10
+    BOMB_CHAIN_WALL_SCORE_GAIN     = 3
+    BOMB_CHAIN_WALL_SCORE_EST      = 3
+    BOMB_CHAIN_WALL_SCORE_PATH     = 4
+elif BOMB_BLAST_RADIUS == 1:
+    BOMB_BENEFIT_PER_WALL          = 10
+    BOMB_BENEFIT_UNLOCK_MULT       = 800
+    BOMB_TASK_BASE_PRIO            = 5000
+    BOMB_TASK_DIST_PENALTY         = 20
+    BOMB_CHAIN_WALL_SCORE_GAIN     = 1
+    BOMB_CHAIN_WALL_SCORE_EST      = 1
+    BOMB_CHAIN_WALL_SCORE_PATH     = 1
+else:
+    BOMB_BENEFIT_PER_WALL          = 4
+    BOMB_BENEFIT_UNLOCK_MULT       = 800
+    BOMB_TASK_BASE_PRIO            = 5000
+    BOMB_TASK_DIST_PENALTY         = 40
+    BOMB_CHAIN_WALL_SCORE_GAIN     = 0
+    BOMB_CHAIN_WALL_SCORE_EST      = 0
+    BOMB_CHAIN_WALL_SCORE_PATH     = 0
 
 # 编译开关 — 跟 C++ 当前 build 一致
 USE_CLASSIC_FAST_PATH = True

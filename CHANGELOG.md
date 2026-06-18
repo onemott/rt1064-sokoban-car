@@ -1,5 +1,82 @@
 # Changelog
 
+## bomb-params-centralize — 2026-06-18 17:30
+
+> **炸弹参数集中 + 自动跟随 BOMB_BLAST_RADIUS + 单点覆盖宏. 比赛时切 1×1 / 3×3 只改 1 个数字, 其他系数自动跟随; 想锁某项手动改 FIXED 宏即可. 2 文件 (.h/.cpp) + 1 模拟器.**
+
+### 改动概要
+
+| 类别 | 旧 | 新 |
+|------|----|----|
+| **爆炸半径宏** | `BOMB_BLAST_RADIUS 0` 单宏 | 区域化, 顶部 1 个 + #if 自动 7 系数 + 7 个 FIXED 覆盖 |
+| **calculate_bomb_benefit (cpp:2391)** | `removed.size * 50` | `removed.size * BOMB_BENEFIT_PER_WALL` |
+| **evaluate_tasks (cpp:3205/3214)** | `gain * 800 + removed.size * 50`, `5000 + benefit - (min_dist * 10)` | `gain * BOMB_BENEFIT_UNLOCK_MULT + removed.size * BOMB_BENEFIT_PER_WALL`, `BOMB_TASK_BASE_PRIO + benefit - (min_dist * BOMB_TASK_DIST_PENALTY)` |
+| **evaluate_tasks bomb_prio (cpp:3164)** | `5000 + benefit - (min_bomb_dist * 10)` | 同上模板替换 |
+| **chain gain (cpp:9605)** | `removed.size * 3` | `removed.size * BOMB_CHAIN_WALL_SCORE_GAIN` |
+| **chain estimate (cpp:9756)** | `removed.size * 3` | `removed.size * BOMB_CHAIN_WALL_SCORE_EST` |
+| **chain path unblock (cpp:10015)** | `removed.size * 4` | `removed.size * BOMB_CHAIN_WALL_SCORE_PATH` |
+| **chain-bomb 评估 3 处** | 硬编码 `const int dr9[9]` + `for k<9` | 改走 `collect_blast_tiles` + `apply_blast_to_grid` (跟 commit 14863a8 的 5 处统一入口对齐) |
+
+### 1×1 vs 3×3 自动跟随 (#if 默认值)
+
+| 宏 | 1×1 模式 | 3×3 模式 (经验估计, 待用户微调) |
+|----|---------|-------------------------------|
+| `BOMB_BENEFIT_PER_WALL` | 50 | 10 (typical removed.size~3, 等效 30/bomb) |
+| `BOMB_BENEFIT_UNLOCK_MULT` | 800 | 800 |
+| `BOMB_TASK_BASE_PRIO` | 5000 | 5000 |
+| `BOMB_TASK_DIST_PENALTY` | 10 | 20 (距离惩罚加倍, 防乱炸远处) |
+| `BOMB_CHAIN_WALL_SCORE_GAIN` | 3 | 1 (chain 评分保守) |
+| `BOMB_CHAIN_WALL_SCORE_EST` | 3 | 1 |
+| `BOMB_CHAIN_WALL_SCORE_PATH` | 4 | 1 |
+
+### 用户手动覆盖 (FIXED 宏机制)
+
+```c
+// 在 .h 集中区底部取消对应行注释 + 改值 = 覆盖 #if 默认值, 不论 BOMB_BLAST_RADIUS
+// #define BOMB_BENEFIT_PER_WALL_FIXED          30
+// #define BOMB_TASK_DIST_PENALTY_FIXED         15
+// ... (7 个 FIXED 宏)
+```
+
+7 个 `#ifdef` + `#undef` + `#define` 链覆盖在 .h 底部, 比赛时单点微调不破坏 #if 自动跟随.
+
+### 4 项 ✓ 核对 (AGENTS.md §4)
+
+1. **决策块数值**: 6 处常量替换, 物理意义不变 (removed.size 含义保持 "应被炸 tile 数", 跟 commit 14863a8 的 5 处一致).
+   - 注: chain-bomb 3 处 `removed.size` 语义从 "walls in 3×3 area" (旧 dr9/dc9) 变 "non-filtered tiles in radius" (新 collect_blast_tiles), **1×1 baseline 行为变化** (用户拍板 B_full_refactor 接受).
+   - 1×1 新行为: `removed.size` = 1 (永远, 中心 wall); 旧行为: `removed.size` = walls in 3×3 (e.g. 3). 评分公式 `score += removed.size * 3` 由 `3 * 3 = 9` 降为 `1 * 3 = 3`, chain 触发保守.
+   - 3×3 新行为: `removed.size` = up to 9; 旧行为同 (巧合一致).
+
+2. **helper 选档正确**: 3 处 chain-bomb 都改 `collect_blast_tiles(wall, &removed, true, true)` + `apply_blast_to_grid(grid, rows, cols, removed)`, 跟 commit 14863a8 的 5 处完全一致 (skip_player+skip_boxes 模式).
+   - dr9/dc9 数组删除, 死循环 `if (removed.size == 0) { for k<size restore }` 顺手清掉 (逻辑等价).
+
+3. **global 残留**: 7 个 BOMB_*_FIXED `#undef` + `#define` 链在编译期完成, 运行时无残留; collect_blast_tiles 内部 tiles 是栈 local.
+
+4. **流程/结构 5 路对称**: 8 处调用 (calculate_bomb_benefit + evaluate_tasks*2 + phase2_bomb_unlocks_pending + 2x EXPLODE handler + chain-bomb*3) 结构全部一致 (collect → apply → 自己决定 save/restore).
+
+### 实质功能核对
+
+- **1×1 模式 (默认)**: 编译后 `BOMB_BENEFIT_PER_WALL=50`, `BOMB_TASK_DIST_PENALTY=10`, `BOMB_CHAIN_*_SCORE_*=3/3/4`. 跟 commit 14863a8 之前 baseline **数字一字不差** → 编译过 + map_2/3/4 行为完全一致 (除了 chain-bomb 评估改 collect_blast_tiles, 见上).
+- **chain-bomb 1×1 baseline 变化**: `removed.size` 从 1-5 变为 1 (always), 评分公式 `score += removed.size * 3` 数值变小. chain 触发更保守. **需要重测 map_2/3/4 baseline** (用户拍板 B 接受).
+- **3×3 模式**: 编译后 `BOMB_BENEFIT_PER_WALL=10` 等. **未实测**, 系数是经验估计. 用户刷板后按实际微调.
+- **V30 port**: `v30_explosion_removed_walls` 仍 hardcoded 1×1 (不在比赛路径, V30_ENABLED=1 但只通过 sdbg 接入点触发, 不影响主求解). 用户启用 V30 + 3×3 时需单独改这个函数.
+
+### 编译过自检
+
+- agent 不直接 ARMCC 编译, 做字段/类型静态核对:
+  - 7 个 BOMB_* 宏定义位置 `semantic_solver_port.h:235-263` (C++ `#define` 语法合法)
+  - 7 个 BOMB_*_FIXED 宏 `#ifdef` + `#undef` + `#define` 链 `semantic_solver_port.h:278-305` (嵌套合法, BOMB_BLAST_RADIUS 已定义)
+  - `.cpp` 引用 7 个宏名与 .h 定义完全一致 (`grep -n` 验证)
+  - `collect_blast_tiles` 函数签名 `void(point, SimpleVector<point>*, bool, bool)` (语义同 cpp:1843 已存在)
+  - `apply_blast_to_grid` 函数签名 `void(char**, int, int, const SimpleVector<point>&)` (语义同 cpp:1874 已存在)
+  - **commit message 加 `[unverified-compile]` 标记待用户刷板**
+
+### 联动 / 含用户 uncommitted 改动
+
+本 commit 无用户 uncommitted 改动 (改前 `git status` 已核).
+
+---
+
 ## v30-sdbg-static-fix — 2026-06-18 16:30
 
 > **修 sdbg_v30_test 在 tshell 栈爆 (HardFault PC=0 全 0 INVSTATE). 1 文件 1 处: sdbg_v30_test 局部 V30FullPlan + log_buf 改 static.**

@@ -213,13 +213,96 @@
 #define CLASSIC_BOMB_PUSH_COST_DEN        5
 #define CLASSIC_BOMB_FEASIBILITY_BONUS    200000
 
-// 炸弹爆炸半径（Chebyshev 距离，单位 = 1 grid）。
-//  0 = 1x1（只炸中心格）  1 = 3x3  2 = 5x5 ...
-// 2026-06-14 [bomb-radius] 改为 0（1x1），统一 5 处 3x3 dr/dc 数组入口。
-// 改 1 个数字 → 评估 (calculate_bomb_benefit / evaluate_tasks / phase2_bomb_unlocks_pending)
-//               和执行 (2 个 execute_pure_pursuit_plan EXPLODE handler)
-//               同步切换。
-#define BOMB_BLAST_RADIUS  0
+// ===== 炸弹参数集中区 (用户手动调参, 比赛时可快速切换 1×1 / 3×3) =====
+//
+// 用法:
+//   1. 比赛时切爆炸半径: 改 BOMB_BLAST_RADIUS 1 个数字 (0=1×1, 1=3×3, 2=5×5),
+//      下面 7 个参数自动按 #if 设置对应经验默认值. 重编译即可.
+//   2. 想锁某个值不跟随: 取消下方 BOMB_*_FIXED 注释 + 改值 (优先级最高, 覆盖 #if).
+//   3. 改 #if 块里的值: 也行, 但下次切 BOMB_BLAST_RADIUS 会被覆盖. 推荐用 FIXED.
+//
+// 历史:
+//   - 2026-06-14 [bomb-radius] 1×1 切换, 5 处走 collect_blast_tiles 统一入口.
+//   - 2026-06-18 [bomb-params-centralize] 7 个 bomb 评估/优先级系数集中到 .h,
+//     #if 自动跟随半径 + BOMB_*_FIXED 用户覆盖. 6 处常量 + 3 处 chain-bomb
+//     dr9/dc9 (14863a8 漏改) 一并走 collect_blast_tiles.
+
+// 爆炸半径: 0=1×1, 1=3×3, 2=5×5
+#define BOMB_BLAST_RADIUS              0
+
+#if BOMB_BLAST_RADIUS == 0
+    // ---- 1×1 模式默认值 (跟当前测试基线一字不差, 改这里会破坏 map_2/3/4 baseline) ----
+    #define BOMB_BENEFIT_PER_WALL          50    // 单墙收益系数 (cpp:2391 / cpp:3205)
+    #define BOMB_BENEFIT_UNLOCK_MULT       800   // 解锁增益: 死锁 0->1 (cpp:3205)
+    #define BOMB_TASK_BASE_PRIO            5000  // bomb 任务基础优先级 (cpp:3214)
+    #define BOMB_TASK_DIST_PENALTY         10    // 距离惩罚系数 (cpp:3214)
+    #define BOMB_CHAIN_WALL_SCORE_GAIN     3     // chain gain 评分 (cpp:9610)
+    #define BOMB_CHAIN_WALL_SCORE_EST      3     // chain estimate 评分 (cpp:9767)
+    #define BOMB_CHAIN_WALL_SCORE_PATH     4     // chain path unblock 评分 (cpp:10036)
+#elif BOMB_BLAST_RADIUS == 1
+    // ---- 3×3 模式默认值 (typical removed.size~3-5, 系数按等效 ~50/颗 bomb 缩 5x 防过度偏好) ----
+    //   这些值是经验估计, 用户刷板后按实际效果微调.
+    //   BOMB_BENEFIT_PER_WALL=10: 3-5 walls × 10 = 30-50 / bomb ≈ 跟 1×1 同量级
+    //   BOMB_TASK_DIST_PENALTY=20: 3×3 评估机会多, 距离惩罚加倍让算法别乱炸远处
+    //   BOMB_CHAIN_*_SCORE=1: chain 评估保守, 避免 1 颗 bomb 触发大规模 chain
+    #define BOMB_BENEFIT_PER_WALL          10
+    #define BOMB_BENEFIT_UNLOCK_MULT       800
+    #define BOMB_TASK_BASE_PRIO            5000
+    #define BOMB_TASK_DIST_PENALTY         20
+    #define BOMB_CHAIN_WALL_SCORE_GAIN     1
+    #define BOMB_CHAIN_WALL_SCORE_EST      1
+    #define BOMB_CHAIN_WALL_SCORE_PATH     1
+#else
+    // ---- 5×5+ 模式默认值 (typical removed.size~13) ----
+    #define BOMB_BENEFIT_PER_WALL          4
+    #define BOMB_BENEFIT_UNLOCK_MULT       800
+    #define BOMB_TASK_BASE_PRIO            5000
+    #define BOMB_TASK_DIST_PENALTY         40
+    #define BOMB_CHAIN_WALL_SCORE_GAIN     0
+    #define BOMB_CHAIN_WALL_SCORE_EST      0
+    #define BOMB_CHAIN_WALL_SCORE_PATH     0
+#endif
+
+// ===== 用户手动覆盖区 (单点微调, 优先级最高, 不会被 #if 自动覆盖) =====
+//   留空所有 = 纯 #if 默认值
+//   比赛时微调某项: 取消对应行注释 + 改值 (覆盖 #if 默认, 不论 BOMB_BLAST_RADIUS)
+//   例: 改 BOMB_BENEFIT_PER_WALL_FIXED = 30, 不论 BOMB_BLAST_RADIUS = 0 还是 1 都强制 30.
+// #define BOMB_BENEFIT_PER_WALL_FIXED          30
+// #define BOMB_BENEFIT_UNLOCK_MULT_FIXED       600
+// #define BOMB_TASK_BASE_PRIO_FIXED            4500
+// #define BOMB_TASK_DIST_PENALTY_FIXED         15
+// #define BOMB_CHAIN_WALL_SCORE_GAIN_FIXED     2
+// #define BOMB_CHAIN_WALL_SCORE_EST_FIXED      2
+// #define BOMB_CHAIN_WALL_SCORE_PATH_FIXED     3
+
+#ifdef BOMB_BENEFIT_PER_WALL_FIXED
+    #undef BOMB_BENEFIT_PER_WALL
+    #define BOMB_BENEFIT_PER_WALL       BOMB_BENEFIT_PER_WALL_FIXED
+#endif
+#ifdef BOMB_BENEFIT_UNLOCK_MULT_FIXED
+    #undef BOMB_BENEFIT_UNLOCK_MULT
+    #define BOMB_BENEFIT_UNLOCK_MULT    BOMB_BENEFIT_UNLOCK_MULT_FIXED
+#endif
+#ifdef BOMB_TASK_BASE_PRIO_FIXED
+    #undef BOMB_TASK_BASE_PRIO
+    #define BOMB_TASK_BASE_PRIO         BOMB_TASK_BASE_PRIO_FIXED
+#endif
+#ifdef BOMB_TASK_DIST_PENALTY_FIXED
+    #undef BOMB_TASK_DIST_PENALTY
+    #define BOMB_TASK_DIST_PENALTY      BOMB_TASK_DIST_PENALTY_FIXED
+#endif
+#ifdef BOMB_CHAIN_WALL_SCORE_GAIN_FIXED
+    #undef BOMB_CHAIN_WALL_SCORE_GAIN
+    #define BOMB_CHAIN_WALL_SCORE_GAIN  BOMB_CHAIN_WALL_SCORE_GAIN_FIXED
+#endif
+#ifdef BOMB_CHAIN_WALL_SCORE_EST_FIXED
+    #undef BOMB_CHAIN_WALL_SCORE_EST
+    #define BOMB_CHAIN_WALL_SCORE_EST   BOMB_CHAIN_WALL_SCORE_EST_FIXED
+#endif
+#ifdef BOMB_CHAIN_WALL_SCORE_PATH_FIXED
+    #undef BOMB_CHAIN_WALL_SCORE_PATH
+    #define BOMB_CHAIN_WALL_SCORE_PATH  BOMB_CHAIN_WALL_SCORE_PATH_FIXED
+#endif
 
 // 3-5 箱目标场景：启用轻量 beam/一阶后续代价评估来改善任务顺序。
 #define PHASE2_BEAM_TOPK                3
