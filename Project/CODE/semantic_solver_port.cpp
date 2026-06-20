@@ -3271,10 +3271,16 @@ struct StateNode {
     int f, g, h;
     point b_pos; // 箱子位置
     point p_pos; // 玩家位置
-    SimpleVector<Action> path;
     int8_t last_push_dir;
     int16_t push_turns;
-    
+    // path 重构: 不再内嵌 SimpleVector<Action>(每次拷贝走深拷 + malloc/free,
+    // 是搜索热点)。改为记录"父节点下标 + 本步动作段在 action_pool 中的切片",
+    // 终点回溯重建完整 path。StateNode 由此变成纯 POD,open_list 拷贝退化为
+    // memcpy 小结构。
+    int parent;     // 父节点在 node_pool 中的下标, -1 表示根
+    int seg_start;  // 本步新增动作在 action_pool 中的起始下标
+    int seg_len;    // 本步新增动作数量
+
     // 用于 set 的哈希值
     // 小地图可把状态编码进 int?
     // 32x32 地图 -> x 占 5 位, y 占 5 位。
@@ -3283,6 +3289,38 @@ struct StateNode {
         return (b_pos.x << 15) | (b_pos.y << 10) | (p_pos.x << 5) | p_pos.y;
     }
 };
+
+// open_list 条目: 内联排序键 (f / push_turns / h) + 节点下标。
+// 把键内联可让 pop 的线性扫描顺序访问连续内存(cache 友好),
+// 不必再 deref node_pool[idx] 取键(散列 gather,cache miss)。
+struct OpenEntry {
+    int f;
+    int16_t push_turns;
+    int16_t h;
+    int node_idx; // 指向 node_pool
+};
+
+// 从 node_pool 中沿 parent 链回溯, 按 根->叶 顺序拼接各步动作段,
+// 重建一条完整的 path。与旧实现"每个节点保存整条 path"等价:
+// 旧 next.path = parent.path + 本步段, 这里展开为父链段的顺序拼接。
+static SimpleVector<Action> reconstruct_path(const SimpleVector<StateNode>& node_pool,
+                                             const SimpleVector<Action>& action_pool,
+                                             int leaf_idx) {
+    SimpleVector<int> chain; // 节点下标: 叶 -> 根
+    int p = leaf_idx;
+    while (p >= 0) {
+        chain.push_back(p);
+        p = node_pool[p].parent;
+    }
+    SimpleVector<Action> out;
+    for (int ci = chain.size - 1; ci >= 0; --ci) { // 反向 => 根 -> 叶
+        const StateNode& nd = node_pool[chain[ci]];
+        for (int k = 0; k < nd.seg_len; ++k) {
+            out.push_back(action_pool[nd.seg_start + k]);
+        }
+    }
+    return out;
+}
 
 SemanticSolver::SubtaskResult SemanticSolver::solve_subtask(char box_id, int map_idx, point target_pos_override) {
     point box_pos = (map_idx >= 0) ? get_box_pos_by_map_idx(map_idx)
@@ -3430,16 +3468,24 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             ? (int)goal_dist_tbl[(bp).x][(bp).y] \
             : (abs((bp).x - target_pos.x) + abs((bp).y - target_pos.y)))
 
-    SimpleVector<StateNode> open_list;
-    SimpleVector<Action> initial_path;
+    // node_pool: append-only, 永不重排 -> 下标稳定, 可作 parent 引用。
+    // open_list: 存 OpenEntry{内联排序键 + node_pool 下标}, 扫描连续 cache 友好。
+    // action_pool: 扁平存放各节点本步新增的动作段, 终点回溯时按 parent 链拼接。
+    SimpleVector<StateNode> node_pool(1024);   // 预留容量, 减少 append 期 realloc+memset
+    SimpleVector<OpenEntry> open_list(1024);    // 内联排序键 + node_pool 下标
+    SimpleVector<Action>    action_pool(4096);
     int h_val = GOAL_H(box_pos);
     last_subtask_deadlock_prunes = 0;
     last_subtask_deadlock_box = point(-1, -1);
     last_subtask_deadlock_target = target_pos;
 
-    open_list.push_back({h_val * PLAN_COST_PUSH_STEP, 0,
+    // 根节点: parent=-1, 动作段为空
+    node_pool.push_back({h_val * PLAN_COST_PUSH_STEP, 0,
                          h_val * PLAN_COST_PUSH_STEP,
-                         box_pos, player, initial_path, -1, 0});
+                         box_pos, player, (int8_t)-1, (int16_t)0,
+                         /*parent*/-1, /*seg_start*/0, /*seg_len*/0});
+    open_list.push_back({h_val * PLAN_COST_PUSH_STEP, (int16_t)0,
+                         (int16_t)(h_val * PLAN_COST_PUSH_STEP), 0});
 
     int max_open_size = open_list.size;
 
@@ -3489,6 +3535,20 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
 
     VIS_SET_G(box_pos.x, box_pos.y, player.x, player.y, 0);
 
+    /* 玩家障碍网格: other_boxes 整个 solve 期间不变, 入口烙一次。
+     * 每轮 BFS 的障碍判定由此查表 O(1), 替代原来"每轮拷贝 other_boxes +
+     * 每个邻居线性扫描"。curr.b_pos 每轮单独比较, 不进表。 */
+    static bool player_obs_grid[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+    for (int ri = 0; ri < SOLVER_REPLAY_MAX_ROWS; ++ri)
+        for (int ci = 0; ci < SOLVER_REPLAY_MAX_COLS; ++ci)
+            player_obs_grid[ri][ci] = false;
+    for (int k = 0; k < other_boxes.size; ++k) {
+        const point& ob = other_boxes[k];
+        if (ob.x >= 0 && ob.x < SOLVER_REPLAY_MAX_ROWS &&
+            ob.y >= 0 && ob.y < SOLVER_REPLAY_MAX_COLS)
+            player_obs_grid[ob.x][ob.y] = true;
+    }
+
     int iterations = 0;
     
     while (!open_list.empty()) {
@@ -3498,37 +3558,41 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
              break;
         }
 
-        // 弹出最小 F 值 (线性扫描)
+        // 弹出最小 F 值 (线性扫描; open_list 内联排序键, 连续访问 cache 友好)
         int min_idx = 0;
         int min_f = open_list[0].f;
         for(int i=1; i<open_list.size; ++i) {
+            const OpenEntry& ni = open_list[i];
+            const OpenEntry& nm = open_list[min_idx];
             bool better = false;
-            if (open_list[i].f < min_f) {
+            if (ni.f < min_f) {
                 better = true;
-            } else if (open_list[i].f == min_f) {
-                if (open_list[i].push_turns < open_list[min_idx].push_turns) {
+            } else if (ni.f == min_f) {
+                if (ni.push_turns < nm.push_turns) {
                     better = true;
-                } else if (open_list[i].push_turns == open_list[min_idx].push_turns &&
-                           open_list[i].h < open_list[min_idx].h) {
+                } else if (ni.push_turns == nm.push_turns &&
+                           ni.h < nm.h) {
                     better = true;
                 }
             }
             if (better) {
-                min_f = open_list[i].f;
+                min_f = ni.f;
                 min_idx = i;
             }
         }
-        
-        StateNode curr = open_list[min_idx];
+
+        int curr_idx = open_list[min_idx].node_idx;
+        StateNode curr = node_pool[curr_idx]; // POD 拷贝, 廉价
         // 移除
         open_list[min_idx] = open_list[open_list.size - 1];
         open_list.size--;
-        
+
         // 检查是否到达目标
         if (curr.b_pos == target_pos) {
             // 找到解!
             if (debug_stats) SDBG_LOG("[SDBG] Subtask OK: iters=%d, max_open=%d\n", iterations, max_open_size);
-            return {true, box_char, -1, curr.b_pos, curr.path, curr.p_pos};
+            SimpleVector<Action> full = reconstruct_path(node_pool, action_pool, curr_idx);
+            return {true, box_char, -1, curr.b_pos, full, curr.p_pos};
         }
 
         /* ------------------------------------------------------------------
@@ -3550,35 +3614,43 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             }
         }
 
-        /* 玩家障碍物:other_boxes + 当前箱子位置(因 4 个方向均相同,提到循环外) */
+        /* 玩家障碍物:other_boxes + 当前箱子位置(reduce_path_turns 仍需此向量) */
         SimpleVector<point> player_obs_cached = other_boxes;
         player_obs_cached.push_back(curr.b_pos);
 
         {
-            SimpleQueue<point> bfs_q;
+            /* 玩家可达 BFS (本函数最大堆分配热点, 已去分配):
+             *   - 内联 4 邻居: 原 get_neighbors 每出队格子 malloc 一个 SimpleVector
+             *     并按值返回再拷一次 -> 每轮上百次锁定 SDRAM 堆操作。改就地 4 方向, 零分配。
+             *   - 障碍判定查 player_obs_grid (入口烙) + curr.b_pos 单点比较,
+             *     替代原来对 player_obs_cached 的逐邻居线性扫描。
+             *   - 队列改 static 定长缓冲: 每格至多入队一次, 容量 ROWS*COLS 足够,
+             *     去掉 SimpleQueue 每轮的 malloc + 扩容。
+             *   邻居展开顺序 {上,下,左,右} 与 FIFO 均与原实现一致 => parent 指针逐位等价。
+             */
+            static point bfs_buf[SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS];
+            int q_head = 0, q_tail = 0;
+            const int g_dr[4] = {-1, 1, 0, 0};
+            const int g_dc[4] = {0, 0, -1, 1};
             if (curr.p_pos.x >= 0 && curr.p_pos.x < SOLVER_REPLAY_MAX_ROWS &&
                 curr.p_pos.y >= 0 && curr.p_pos.y < SOLVER_REPLAY_MAX_COLS) {
                 player_dist[curr.p_pos.x][curr.p_pos.y] = 0;
                 player_parent[curr.p_pos.x][curr.p_pos.y] = point(-1, -1);
-                bfs_q.push(curr.p_pos);
+                bfs_buf[q_tail++] = curr.p_pos;
             }
-            while (!bfs_q.empty()) {
-                point cur_pt = bfs_q.front();
-                bfs_q.pop();
-                SimpleVector<point> nbs = get_neighbors(cur_pt);
-                for (int ni = 0; ni < nbs.size; ++ni) {
-                    point nx = nbs[ni];
+            while (q_head < q_tail) {
+                point cur_pt = bfs_buf[q_head++];
+                for (int d = 0; d < 4; ++d) {
+                    point nx(cur_pt.x + g_dr[d], cur_pt.y + g_dc[d]);
+                    if (is_wall(nx.x, nx.y)) continue;       // 原 get_neighbors 过滤(含越界)
                     if (nx.x < 0 || nx.x >= SOLVER_REPLAY_MAX_ROWS ||
                         nx.y < 0 || nx.y >= SOLVER_REPLAY_MAX_COLS) continue;
                     if (player_dist[nx.x][nx.y] != -1) continue;
-                    bool is_obs = false;
-                    for (int k = 0; k < player_obs_cached.size; ++k) {
-                        if (player_obs_cached[k] == nx) { is_obs = true; break; }
-                    }
-                    if (is_obs) continue;
+                    if (player_obs_grid[nx.x][nx.y]) continue; // other_boxes
+                    if (nx == curr.b_pos) continue;            // 当前箱子
                     player_dist[nx.x][nx.y]   = player_dist[cur_pt.x][cur_pt.y] + 1;
                     player_parent[nx.x][nx.y] = cur_pt;
-                    bfs_q.push(nx);
+                    bfs_buf[q_tail++] = nx;
                 }
             }
         }
@@ -3772,21 +3844,24 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 next_node.last_push_dir = i;
                 next_node.push_turns = curr.push_turns +
                     ((curr.last_push_dir >= 0 && curr.last_push_dir != i) ? 1 : 0);
-                next_node.path = curr.path;
-                
+
+                // 本步动作段: parent 指向 curr, 段从 action_pool 当前末尾开始
+                next_node.parent = curr_idx;
+                next_node.seg_start = action_pool.size;
+
                 // 添加玩家移动动作
                 for(int k=1; k<p_path.size; ++k) { // 跳过起点 (index 0)
                     // MOVE 动作序列
-                     next_node.path.push_back({ActionType::MOVE, p_path[k], 0, point()});
+                     action_pool.push_back({ActionType::MOVE, p_path[k], 0, point()});
                 }
-                
+
                 // 添加推动作 (bomb: 推到墙里,然后作为独立步骤爆破)
                 Action push_action;
                 push_action.type = ActionType::PUSH;
                 push_action.pos = next_box; // 箱子移到此处
                 push_action.box_char = box_char;
                 push_action.player_to = curr.b_pos; // 玩家最终位置
-                next_node.path.push_back(push_action);
+                action_pool.push_back(push_action);
 
                 bool exploded = false;
                 if (is_bomb_task && box_char == '*' && next_box == target_pos) {
@@ -3798,19 +3873,25 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     boom.pos         = target_pos;       // 爆炸中心
                     boom.box_char    = '*';
                     boom.player_to   = curr.b_pos;       // 玩家不动
-                    next_node.path.push_back(boom);
+                    action_pool.push_back(boom);
                     exploded = true;
                 }
+
+                next_node.seg_len = action_pool.size - next_node.seg_start;
 
                 // 记录该状态的已知最优代价。
                 VIS_SET_G(next_box.x, next_box.y, curr.b_pos.x, curr.b_pos.y, next_node.g);
 
-                open_list.push_back(next_node);
+                int next_idx = node_pool.size;
+                node_pool.push_back(next_node);
+                open_list.push_back({next_node.f, next_node.push_turns,
+                                     (int16_t)next_node.h, next_idx});
                 if (open_list.size > max_open_size) max_open_size = open_list.size;
 
                 if (exploded) {
                      if (debug_stats) SDBG_LOG("[SDBG] Subtask OK(bomb): iters=%d, max_open=%d\n", iterations, max_open_size);
-                     return {true, box_char, -1, next_box, next_node.path, next_node.p_pos};
+                     SimpleVector<Action> full = reconstruct_path(node_pool, action_pool, next_idx);
+                     return {true, box_char, -1, next_box, full, next_node.p_pos};
                 }
             }
         }
