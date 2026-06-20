@@ -951,6 +951,24 @@ int sdbg_v30_bomtable(int argc, char** argv)
  * sdbg_step / sdbg_back / sdbg_auto / sdbg_reset / sdbg_info 单步对比。
  * 粒度: 每个 plan 动作 1 帧 (推 1 箱到目标 / 炸 1 次), 比 v23 逐格推粗,
  *       足够对比箱序 / 炸弹顺序。player 不被 v30 规划 (仅显示起点 @)。 */
+/* v30-reach-diag: Kuhn 增广 (box i - goal j 当 dmat[i][j]>=0), 算最大二分匹配 */
+static bool v30_diag_augment(int i, int n,
+                             const int dmat[V30_MAX_BOXES][V30_MAX_BOXES],
+                             int* match_goal, bool* used)
+{
+    for (int j = 0; j < n; ++j) {
+        if (dmat[i][j] >= 0 && !used[j]) {
+            used[j] = true;
+            if (match_goal[j] < 0 ||
+                v30_diag_augment(match_goal[j], n, dmat, match_goal, used)) {
+                match_goal[j] = i;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 static void v30_fill_replay_frame(SolverReplayFrame* f,
                                   const char walls[V30_MAX_ROWS][V30_MAX_COLS],
                                   int rows, int cols, point player,
@@ -1065,24 +1083,28 @@ int sdbg_v30_solve(int argc, char** argv)
             }
             rt_kprintf("\n");
         }
-        bool pairing_limiter = false, any_diag_blocked = false;
+        /* 最大二分匹配: 若 < box_count 则无完整无炸墙分配 -> 必须炸墙 */
+        int match_goal[V30_MAX_BOXES];
+        for (int j = 0; j < p.box_count; ++j) match_goal[j] = -1;
+        int matched = 0;
         for (int i = 0; i < p.box_count; ++i) {
-            if (dmat[i][i] < 0) {
-                any_diag_blocked = true;
-                for (int j = 0; j < p.box_count; ++j)
-                    if (j != i && dmat[i][j] >= 0) pairing_limiter = true;
-            }
+            bool used[V30_MAX_BOXES];
+            for (int j = 0; j < p.box_count; ++j) used[j] = false;
+            if (v30_diag_augment(i, p.box_count, dmat, match_goal, used)) ++matched;
         }
-        rt_kprintf("[V30 REACH] 对角线 i->i (v30 实际配对): ");
+        bool diag_perfect = true;
+        for (int i = 0; i < p.box_count; ++i) if (dmat[i][i] < 0) diag_perfect = false;
+        rt_kprintf("[V30 REACH] diag i->i: ");
         for (int i = 0; i < p.box_count; ++i)
             rt_kprintf("%c->%d=%s ", (char)('A' + i), i, (dmat[i][i] < 0) ? "X" : "ok");
         rt_kprintf("\n");
-        if (pairing_limiter)
-            rt_kprintf("[V30 REACH] => 有箱到不了自己下标目标却到得了别的目标: 失败由\"下标配对\"致 (嫌疑#1坐实)\n");
-        else if (any_diag_blocked)
-            rt_kprintf("[V30 REACH] => 有箱(不炸墙)任何目标都到不了: 需炸墙桥接 (嫌疑#2)\n");
+        rt_kprintf("[V30 REACH] 无炸墙最大匹配=%d/%d\n", matched, p.box_count);
+        if (matched < p.box_count)
+            rt_kprintf("[V30 REACH] => 无完整分配, 必须炸墙 (#2)\n");
+        else if (!diag_perfect)
+            rt_kprintf("[V30 REACH] => 有完整分配但非下标配对 (#1)\n");
         else
-            rt_kprintf("[V30 REACH] => 下标配对下每箱都能到自己目标: 失败在搜索/多箱交互, 非配对\n");
+            rt_kprintf("[V30 REACH] => 下标配对即完整可达, 查搜索 (#3)\n");
     }
     if (!plan.ok) {
         rt_kprintf("[V30] plan failed (no solution) — replay 未建立\n");
