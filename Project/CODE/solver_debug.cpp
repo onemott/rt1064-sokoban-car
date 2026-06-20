@@ -1038,6 +1038,52 @@ int sdbg_v30_solve(int argc, char** argv)
 
     static V30FullPlan plan;
     plan = v30_solve_with_bombs(&p);
+
+    /* v30-reach-diag: 坐实"下标配对"假设。对每个 box i, 算它在初始图(其它箱当障碍,
+     * 不炸墙)能否到达每个 goal j; 临时把 goals[i] 换成 goals[j] 复用 v30_solve_step。
+     * 对角线 i->i 是 v30 实际用的下标配对。若某行对角 -1 但他列可达 => 失败由下标配对致。*/
+    {
+        int all_bombs[V30_MAX_BOMBS];
+        for (int b = 0; b < p.bomb_count && b < V30_MAX_BOMBS; ++b) all_bombs[b] = b;
+        int dmat[V30_MAX_BOXES][V30_MAX_BOXES];
+        for (int i = 0; i < p.box_count && i < V30_MAX_BOXES; ++i)
+            for (int j = 0; j < p.box_count && j < V30_MAX_BOXES; ++j) {
+                V30Problem pc = p;
+                pc.goals[i] = p.goals[j];
+                V30StepPlan st = v30_solve_step(&pc, 0, i, all_bombs, p.bomb_count);
+                dmat[i][j] = st.dist;
+            }
+        rt_kprintf("[V30 REACH] box->goal 距离 (初始图, 其它箱=障碍, 不炸墙; -1=不可达)\n");
+        rt_kprintf("       ");
+        for (int j = 0; j < p.box_count; ++j) rt_kprintf("  g%d ", j);
+        rt_kprintf("\n");
+        for (int i = 0; i < p.box_count; ++i) {
+            rt_kprintf("   %c: ", (char)('A' + i));
+            for (int j = 0; j < p.box_count; ++j) {
+                if (dmat[i][j] < 0) rt_kprintf("  -1 ");
+                else                rt_kprintf(" %3d ", dmat[i][j]);
+            }
+            rt_kprintf("\n");
+        }
+        bool pairing_limiter = false, any_diag_blocked = false;
+        for (int i = 0; i < p.box_count; ++i) {
+            if (dmat[i][i] < 0) {
+                any_diag_blocked = true;
+                for (int j = 0; j < p.box_count; ++j)
+                    if (j != i && dmat[i][j] >= 0) pairing_limiter = true;
+            }
+        }
+        rt_kprintf("[V30 REACH] 对角线 i->i (v30 实际配对): ");
+        for (int i = 0; i < p.box_count; ++i)
+            rt_kprintf("%c->%d=%s ", (char)('A' + i), i, (dmat[i][i] < 0) ? "X" : "ok");
+        rt_kprintf("\n");
+        if (pairing_limiter)
+            rt_kprintf("[V30 REACH] => 有箱到不了自己下标目标却到得了别的目标: 失败由\"下标配对\"致 (嫌疑#1坐实)\n");
+        else if (any_diag_blocked)
+            rt_kprintf("[V30 REACH] => 有箱(不炸墙)任何目标都到不了: 需炸墙桥接 (嫌疑#2)\n");
+        else
+            rt_kprintf("[V30 REACH] => 下标配对下每箱都能到自己目标: 失败在搜索/多箱交互, 非配对\n");
+    }
     if (!plan.ok) {
         rt_kprintf("[V30] plan failed (no solution) — replay 未建立\n");
         return -1;
