@@ -1106,6 +1106,27 @@ int sdbg_v30_solve(int argc, char** argv)
         else
             rt_kprintf("[V30 REACH] => 下标配对即完整可达, 查搜索 (#3)\n");
     }
+    /* v30-bomb-diag: 根态每颗炸弹能推到的墙 (pushable_walls), 探"炸弹桥接"能力。
+     * movement_grid = 全部箱 + 其它炸弹 当墙 (跟搜索根态一致)。仅根态: 有些墙要先
+     * 炸开别的才可达, 此处看不到; 但能判断 v30 是否连根态该炸的墙都够不着。坐标 0-based。*/
+    rt_kprintf("[V30 BOMB] boxes=%d bombs=%d\n", p.box_count, p.bomb_count);
+    for (int bi = 0; bi < p.bomb_count; ++bi) {
+        int all_boxes[V30_MAX_BOXES];
+        for (int k = 0; k < p.box_count; ++k) all_boxes[k] = k;
+        int other_bombs[V30_MAX_BOMBS];
+        int oc = 0;
+        for (int k = 0; k < p.bomb_count; ++k) if (k != bi) other_bombs[oc++] = k;
+        char mg[V30_MAX_ROWS][V30_MAX_COLS];
+        v30_with_dynamic_obstacles(&p, all_boxes, p.box_count, other_bombs, oc, mg);
+        point pw[V30_MAX_WALLS];
+        int nw = v30_pushable_walls_for_bomb(p.walls, V30_MAX_ROWS, V30_MAX_COLS,
+                                             mg, p.bombs[bi], pw, V30_MAX_WALLS);
+        rt_kprintf("[V30 BOMB] bomb%d@(%d,%d) 可推墙=%d:", bi,
+                   (int)p.bombs[bi].x, (int)p.bombs[bi].y, nw);
+        for (int k = 0; k < nw && k < 12; ++k)
+            rt_kprintf(" (%d,%d)", (int)pw[k].x, (int)pw[k].y);
+        rt_kprintf("\n");
+    }
     if (!plan.ok) {
         rt_kprintf("[V30] plan failed (no solution) — replay 未建立\n");
         return -1;
