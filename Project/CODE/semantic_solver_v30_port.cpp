@@ -1426,16 +1426,30 @@ static bool v30_search_state_plan(
                                                       unused_bombs, V30_MAX_BOMBS);
 
     // ---- 分支 1: 推箱 (L917-943 1:1) ----
-    // v30-tshell-stack-fix: 改 static 省 2.7K/层栈 (10 * V30StepPlan 268B), 7 步 7 层 5 决赛 worst
-    // 从 70K 降到 ~50K; push_candidate_count 每次重置 0, 残留 [count..9] 不被访问安全
-    static V30StepPlan push_candidates[V30_MAX_BOXES];
+    // v30-static-cand-fix (修 v30-tshell-stack-fix 引入的递归共享 bug):
+    //   旧实现把候选数组声明为 `static V30StepPlan push_candidates[]` 以省栈,
+    //   但本函数是真递归 —— static 数组被所有递归层共享。本层 for 循环里
+    //   第 i 次调 v30_search_state_plan 递归后, 深层会用它自己的候选覆写整个
+    //   static 数组; 回溯到本层继续读 push_candidates[i+1] 时拿到的已是深层
+    //   残留 (推错箱 / 漏解, 只在"每步仅 1 个可推箱"的地图上碰巧不暴露)。
+    //   旧注释"count 每次重置 0 残留不被访问安全"只保证了 count 正确,
+    //   没保证 [i] 数据跨递归后仍有效。
+    //   新实现: 本地只存 (dist, box) 排序键 (2*int*10 = 80B/层, 仍远低于
+    //   full V30StepPlan 2.7K/层, 不重新引入栈压力), 循环内对选中 box 重新调
+    //   v30_search_solve_step 还原完整 step —— 推箱分支内 walls/delivered_mask/
+    //   unused_bombs 均不变, v30_search_solve_step 是纯函数, 结果与 gather 阶段
+    //   1:1 一致。
+    struct PushCand { int dist; int box; };
+    PushCand push_candidates[V30_MAX_BOXES];
     int push_candidate_count = 0;
     for (int box_id = 0; box_id < box_count; ++box_id) {
         if (delivered_mask & (1 << box_id)) continue;
         V30StepPlan step = v30_search_solve_step(walls, p, delivered_mask, box_id,
                                                   unused_bombs, unused_bomb_count);
         if (step.dist != -1) {  // v30_solve_step/solveStep 用 -1 表示不可达
-            push_candidates[push_candidate_count++] = step;
+            push_candidates[push_candidate_count].dist = step.dist;
+            push_candidates[push_candidate_count].box  = step.box;
+            push_candidate_count++;
         }
     }
     // sort by (dist, box) - ahead.cpp PushCandidateCmp L868-873 1:1
@@ -1444,7 +1458,7 @@ static bool v30_search_state_plan(
             if (push_candidates[j].dist < push_candidates[i].dist ||
                 (push_candidates[j].dist == push_candidates[i].dist &&
                  push_candidates[j].box < push_candidates[i].box)) {
-                V30StepPlan tmp = push_candidates[i];
+                PushCand tmp = push_candidates[i];
                 push_candidates[i] = push_candidates[j];
                 push_candidates[j] = tmp;
             }
@@ -1452,7 +1466,12 @@ static bool v30_search_state_plan(
     }
 
     for (int i = 0; i < push_candidate_count; ++i) {
-        V30StepPlan step = push_candidates[i];
+        // 还原完整 step (walls / delivered_mask / unused_bombs 在本 push 分支内不变,
+        // v30_search_solve_step 纯函数, 结果与上面 gather 阶段一致)。
+        V30StepPlan step = v30_search_solve_step(walls, p, delivered_mask,
+                                                 push_candidates[i].box,
+                                                 unused_bombs, unused_bomb_count);
+        if (step.dist == -1) continue;  // 防御: gather 时可达, 理论不会发生
         char action_id[64];
         v30_make_push_action_id(step.box, action_id, sizeof(action_id));
         // v30.1: rejected_actions 不用

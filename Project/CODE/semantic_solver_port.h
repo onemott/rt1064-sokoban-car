@@ -228,7 +228,7 @@
 //     dr9/dc9 (14863a8 漏改) 一并走 collect_blast_tiles.
 
 // 爆炸半径: 0=1×1, 1=3×3, 2=5×5
-#define BOMB_BLAST_RADIUS              1
+#define BOMB_BLAST_RADIUS              0
 
 #if BOMB_BLAST_RADIUS == 0
     // ---- 1×1 模式默认值 (跟当前测试基线一字不差, 改这里会破坏 map_2/3/4 baseline) ----
