@@ -944,6 +944,175 @@ int sdbg_v30_bomtable(int argc, char** argv)
     return 0;
 }
 
+/* ------------------------------------------------------------------ */
+/*  sdbg_v30_solve: 把 v30 plan 展开成 replay frames, 复用 step/back/auto  */
+/* ------------------------------------------------------------------ */
+/* v30-replay: 与 v23 sdbg 对齐 —— sdbg_v30_solve 跑完后, 用现有
+ * sdbg_step / sdbg_back / sdbg_auto / sdbg_reset / sdbg_info 单步对比。
+ * 粒度: 每个 plan 动作 1 帧 (推 1 箱到目标 / 炸 1 次), 比 v23 逐格推粗,
+ *       足够对比箱序 / 炸弹顺序。player 不被 v30 规划 (仅显示起点 @)。 */
+static void v30_fill_replay_frame(SolverReplayFrame* f,
+                                  const char walls[V30_MAX_ROWS][V30_MAX_COLS],
+                                  int rows, int cols, point player,
+                                  const point* box_pos, const bool* box_active, int box_n,
+                                  const point* goals, int goal_n,
+                                  const point* bomb_pos, const bool* bomb_active, int bomb_n)
+{
+    SolverReplayFrame local = {};
+    local.rows = (rows < SOLVER_REPLAY_MAX_ROWS) ? rows : SOLVER_REPLAY_MAX_ROWS;
+    local.cols = (cols < SOLVER_REPLAY_MAX_COLS) ? cols : SOLVER_REPLAY_MAX_COLS;
+    local.player = player;
+    for (int r = 0; r < SOLVER_REPLAY_MAX_ROWS; ++r)
+        for (int c = 0; c < SOLVER_REPLAY_MAX_COLS; ++c)
+            local.grid[r][c] = (char)' ';
+    for (int r = 0; r < local.rows; ++r)
+        for (int c = 0; c < local.cols; ++c)
+            local.grid[r][c] = (walls[r][c] == '#') ? '#' : '-';
+    int bc = 0;
+    for (int i = 0; i < box_n && bc < MAX_BOXES; ++i) {
+        local.boxes[bc].id = (char)('A' + i);
+        local.boxes[bc].pos = box_pos[i];
+        local.boxes[bc].active = box_active[i];
+        local.boxes[bc].show_id = true;
+        local.boxes[bc].verified = false;
+        local.boxes[bc].real_id = 0;
+        ++bc;
+    }
+    local.box_count = bc;
+    int tc = 0;
+    for (int i = 0; i < goal_n && tc < MAX_TARGETS; ++i) {
+        local.targets[tc].id = (char)('0' + i);
+        local.targets[tc].pos = goals[i];
+        local.targets[tc].show_id = true;
+        local.targets[tc].verified = false;
+        local.targets[tc].real_id = 0;
+        ++tc;
+    }
+    local.target_count = tc;
+    int mc = 0;
+    for (int i = 0; i < bomb_n && mc < MAX_BOXES; ++i) {
+        if (bomb_active[i]) local.bombs[mc++] = bomb_pos[i];
+    }
+    local.bomb_count = mc;
+    *f = local;
+}
+
+/* sdbg_v30_solve <map>  跑 v30 + 展开 replay, 之后用 sdbg_step/auto/back 调试 */
+int sdbg_v30_solve(int argc, char** argv)
+{
+    if (argc < 2) {
+        rt_kprintf("Usage: sdbg_v30_solve <map_name|0-7>\n");
+        rt_kprintf("  之后用 sdbg_step / sdbg_back / sdbg_auto / sdbg_reset / sdbg_info 调试\n");
+        return -1;
+    }
+    int idx = sdbg_v30_find_map(argv[1]);
+    if (idx < 0) {
+        rt_kprintf("[V30] unknown map: '%s'\n", argv[1]);
+        return -1;
+    }
+    const char* raw_map = map_table[idx].data;
+    rt_kprintf("[V30] solving map %d: %s\n", idx, map_table[idx].name);
+
+    static V30Problem p;
+    int ret = v30_parse_problem(raw_map, &p);
+    if (ret < 0) {
+        rt_kprintf("[V30] v30_parse_problem failed: %d\n", ret);
+        return -1;
+    }
+
+    /* 扫描原始地图文本找 player @ + 计算 rows/cols (V30Problem 不存 player/rows/cols) */
+    point player((int8_t)-1, (int8_t)-1);
+    int rows = 0, cols = 0;
+    {
+        int r = 0, c = 0, maxc = 0;
+        for (const char* s = raw_map; *s; ++s) {
+            if (*s == '\n') { if (c > maxc) maxc = c; ++r; c = 0; }
+            else if (*s == '\r') { /* skip CR */ }
+            else { if (*s == '@') player = point((int8_t)r, (int8_t)c); ++c; }
+        }
+        if (c > 0) { if (c > maxc) maxc = c; ++r; }
+        rows = r; cols = maxc;
+        if (rows > V30_MAX_ROWS) rows = V30_MAX_ROWS;
+        if (cols > V30_MAX_COLS) cols = V30_MAX_COLS;
+    }
+
+    static V30FullPlan plan;
+    plan = v30_solve_with_bombs(&p);
+    if (!plan.ok) {
+        rt_kprintf("[V30] plan failed (no solution) — replay 未建立\n");
+        return -1;
+    }
+
+    /* 工作态 (随动作逐步演进) */
+    point cur_box[V30_MAX_BOXES];
+    bool  box_active[V30_MAX_BOXES];
+    for (int i = 0; i < p.box_count && i < V30_MAX_BOXES; ++i) { cur_box[i] = p.boxes[i]; box_active[i] = true; }
+    bool bomb_active[V30_MAX_BOMBS];
+    for (int i = 0; i < p.bomb_count && i < V30_MAX_BOMBS; ++i) bomb_active[i] = true;
+    char cur_walls[V30_MAX_ROWS][V30_MAX_COLS];
+    memcpy(cur_walls, p.walls, sizeof(cur_walls));
+
+    /* 填 dbg_init_* (供 reset / 非 solved 快照路径) */
+    dbg_loaded_map = idx;
+    dbg_init_rows = rows; dbg_init_cols = cols; dbg_init_player = player;
+    for (int r = 0; r < 12; ++r) for (int c = 0; c < 16; ++c)
+        dbg_init_grid[r][c] = (r < V30_MAX_ROWS && c < V30_MAX_COLS && cur_walls[r][c] == '#') ? '#' : '-';
+    dbg_init_box_count = p.box_count;
+    for (int i = 0; i < p.box_count && i < 16; ++i) {
+        dbg_init_boxes[i].id = (char)('A' + i); dbg_init_boxes[i].pos = p.boxes[i];
+        dbg_init_boxes[i].active = true; dbg_init_boxes[i].show_id = true;
+        dbg_init_boxes[i].verified = false; dbg_init_boxes[i].real_id = 0;
+    }
+    dbg_init_target_count = p.box_count;
+    for (int i = 0; i < p.box_count && i < 16; ++i) {
+        dbg_init_targets[i].id = (char)('0' + i); dbg_init_targets[i].pos = p.goals[i];
+        dbg_init_targets[i].show_id = true; dbg_init_targets[i].verified = false;
+        dbg_init_targets[i].real_id = 0;
+    }
+    dbg_init_bomb_count = p.bomb_count;
+    for (int i = 0; i < p.bomb_count && i < 16; ++i) dbg_init_bombs[i] = p.bombs[i];
+
+    /* 展开 frames: frame0 = 初始, 之后每个动作 1 帧 */
+    dbg_release_frames();
+    SolverReplayFrame f;
+    v30_fill_replay_frame(&f, cur_walls, rows, cols, player,
+                          cur_box, box_active, p.box_count,
+                          p.goals, p.box_count, p.bombs, bomb_active, p.bomb_count);
+    dbg_capture_frame(&f, RT_NULL);
+
+    int bomb_seq = 0;
+    for (int i = 0; i < plan.action_id_count; ++i) {
+        const char* aid = plan.action_ids[i];
+        if (aid[0] == 'P') {
+            int bid = aid[2] - '0';   /* "P:<id>" id 0-9 */
+            if (bid >= 0 && bid < p.box_count) cur_box[bid] = p.goals[bid];
+        } else if (aid[0] == 'B') {
+            if (bomb_seq < plan.bomb_count) {
+                const V30BombAction* ba = &plan.bombs[bomb_seq++];
+                for (int k = 0; k < ba->removed_count && k < V30_MAX_REMOVED; ++k) {
+                    point w = ba->removed_walls[k];
+                    if (w.x >= 0 && w.x < V30_MAX_ROWS && w.y >= 0 && w.y < V30_MAX_COLS)
+                        cur_walls[(int)w.x][(int)w.y] = '-';
+                }
+                if (ba->bomb_id >= 0 && ba->bomb_id < p.bomb_count) bomb_active[ba->bomb_id] = false;
+            }
+        }
+        v30_fill_replay_frame(&f, cur_walls, rows, cols, player,
+                              cur_box, box_active, p.box_count,
+                              p.goals, p.box_count, p.bombs, bomb_active, p.bomb_count);
+        dbg_capture_frame(&f, RT_NULL);
+    }
+
+    dbg_solved = true;
+    dbg_frame_idx = 0;
+    dbg_reset_to_init();
+    dbg_render_grid();
+    rt_kprintf("[V30] replay ready: %d frames (%d push + %d bomb). "
+               "sdbg_step/back/auto/reset/info 可用。\n",
+               dbg_frame_count, plan.push_step_count, plan.bomb_count);
+    return 0;
+}
+
 #endif /* V30_ENABLED sdbg commands */
 
 /* ------------------------------------------------------------------ */
@@ -962,4 +1131,5 @@ MSH_CMD_EXPORT(sdbg_info,  Show current debug session info);
 MSH_CMD_EXPORT(sdbg_v30_test,     v30 test on map: sdbg_v30_test <map_name>);
 MSH_CMD_EXPORT(sdbg_v30_graph,    v30 dump G_base: sdbg_v30_graph <map_name>);
 MSH_CMD_EXPORT(sdbg_v30_bomtable, v30 dump bomb_table: sdbg_v30_bomtable <map_name>);
+MSH_CMD_EXPORT(sdbg_v30_solve,     v30 solve+replay: sdbg_v30_solve <map_name>);
 #endif

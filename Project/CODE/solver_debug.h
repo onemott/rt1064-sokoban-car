@@ -21,6 +21,7 @@ int sdbg_info(int argc, char** argv);
 int sdbg_v30_test(int argc, char** argv);
 int sdbg_v30_graph(int argc, char** argv);
 int sdbg_v30_bomtable(int argc, char** argv);
+int sdbg_v30_solve(int argc, char** argv);
 #endif
 
 #ifdef __cplusplus
