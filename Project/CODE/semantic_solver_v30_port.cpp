@@ -183,6 +183,12 @@ void v30_build_graph(V30Graph* g)
         for (int c = 0; c < g->cols; ++c) {
             if (g->cell_type[r][c] == V30_CELL_WALL) continue;
             if (g->cell_node[r][c] != -1) continue;
+            // v30-node-overflow-fix: 外层 r 循环有 node_count<MAX 守卫, 但内层 c 循环
+            //   缺守卫 -> 一行内 node_count 冲到 V30_MAX_NODES 后仍创建 nodes[64+], 写穿
+            //   V30Graph (栈上时踩栈被掩盖; 改 SDRAM 堆后破坏相邻块 magic -> memheap 断言)。
+            //   碎图 (节点数 > 64) 时此处停止建新节点, 剩余格 cell_node 保持 -1 (不可达),
+            //   退化为该 box 不可解, 不再越界崩溃。
+            if (g->node_count >= V30_MAX_NODES) break;
 
             int new_id = g->node_count;
             V30Node* node = &g->nodes[new_id];
