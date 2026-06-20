@@ -29,6 +29,19 @@
 #include <stdbool.h>
 
 // =============================================================================
+// v30-graph-heap-fix: 大结构体 (V30Graph ~100KB) 改 SDRAM 堆分配, 避免爆栈
+// =============================================================================
+//   V30Graph 含 nodes[64] (单个 ~1.5KB) ≈ 100KB; 若作为函数局部放栈上, 单个
+//   就超过 FINSH 栈 48KB / main 栈 96KB -> sdbg_v30_test 一调到建图函数即 HardFault。
+//   solver_malloc/solver_free 定义在 semantic_solver_port.cpp, 走专用 30MB SDRAM
+//   堆 (rt_memheap), 与 SimpleVector 同一分配器。这里只声明, 不引整个 solver 头。
+//   单线程 sdbg 调用, 每次建图函数入口分配 / 所有 return 前释放, 峰值仅 1-2 个图。
+extern "C" {
+    void* solver_malloc(size_t size);
+    void  solver_free(void* ptr);
+}
+
+// =============================================================================
 // 4 邻方向 (跟 ahead.cpp L191-192 一致)
 // =============================================================================
 static const int V30_DR[4] = {-1, 1, 0, 0};
@@ -673,7 +686,10 @@ int v30_pushable_walls_for_bomb(
     }
 
     // 1) 在 movement_grid 上 build graph + 找 bomb_start 所属节点 + 可达集
-    V30Graph g;
+    // v30-graph-heap-fix: V30Graph 改 SDRAM 堆分配, 引用别名 g 保持下方代码不变
+    V30Graph* v30_graph_buf = (V30Graph*)solver_malloc(sizeof(V30Graph));
+    if (v30_graph_buf == ((void*)0)) return 0;
+    V30Graph& g = *v30_graph_buf;
     memset(&g, 0, sizeof(g));
     for (int r = 0; r < rows && r < V30_MAX_ROWS; ++r) {
         for (int c = 0; c < cols && c < V30_MAX_COLS; ++c) {
@@ -685,7 +701,7 @@ int v30_pushable_walls_for_bomb(
     v30_build_graph(&g);
 
     int start = g.cell_node[(int)bomb_start.x][(int)bomb_start.y];
-    if (start < 0) return 0;
+    if (start < 0) { solver_free(v30_graph_buf); return 0; }
 
     int reachable[V30_MAX_NODES];
     int reachable_count = v30_reachable_nodes(&g, start, 0, reachable, V30_MAX_NODES);
@@ -725,6 +741,7 @@ int v30_pushable_walls_for_bomb(
             }
         }
     }
+    solver_free(v30_graph_buf);
     return out_count;
 }
 
@@ -771,7 +788,16 @@ V30BombChoice v30_choose_bomb_for_box(const V30Problem* p,
                                                      obstacles, V30_MAX_BOXES);
 
     // base_g = G_base 跟其他未推 box + unused bombs 当墙
-    V30Graph base_g;
+    // v30-graph-heap-fix: base_g/after_g 改 SDRAM 堆分配 (两图各 ~100KB, 不能放栈),
+    //   各只分配一次, 函数所有 return 前释放; after_g 在下方循环内复用同一缓冲。
+    V30Graph* v30_base_buf  = (V30Graph*)solver_malloc(sizeof(V30Graph));
+    V30Graph* v30_after_buf = (V30Graph*)solver_malloc(sizeof(V30Graph));
+    if (v30_base_buf == ((void*)0) || v30_after_buf == ((void*)0)) {
+        if (v30_base_buf)  solver_free(v30_base_buf);
+        if (v30_after_buf) solver_free(v30_after_buf);
+        return best;  // best.valid=false (分配失败安全退回)
+    }
+    V30Graph& base_g = *v30_base_buf;
     {
         char obs_grid[V30_MAX_ROWS][V30_MAX_COLS];
         v30_with_dynamic_obstacles(p, obstacles, obstacles_count,
@@ -794,7 +820,7 @@ V30BombChoice v30_choose_bomb_for_box(const V30Problem* p,
     V30PathResult base_path;
     if (base_start >= 0 && base_target >= 0) {
         v30_shortest_path(&base_g, base_start, base_target, &base_path);
-        if (base_path.ok) return best;
+        if (base_path.ok) { solver_free(v30_base_buf); solver_free(v30_after_buf); return best; }
     }
 
     // 算 old_box_cells (S_box) + old_target_cells (S_target)
@@ -866,7 +892,8 @@ V30BombChoice v30_choose_bomb_for_box(const V30Problem* p,
                                   wall, after_walls);
 
             // 3) 炸后 G_base (考虑 obstacles + other_bombs)
-            V30Graph after_g;
+            // v30-graph-heap-fix: 复用预分配的 after 缓冲, 每轮 memset 重置 (见下)
+            V30Graph& after_g = *v30_after_buf;
             {
                 char after_obs[V30_MAX_ROWS][V30_MAX_COLS];
                 v30_with_dynamic_obstacles(p, obstacles, obstacles_count,
@@ -958,6 +985,8 @@ V30BombChoice v30_choose_bomb_for_box(const V30Problem* p,
         }
     }
 
+    solver_free(v30_base_buf);
+    solver_free(v30_after_buf);
     return best;
 }
 
@@ -983,7 +1012,9 @@ V30StepPlan v30_solve_step(const V30Problem* p, int delivered_mask, int box_id,
     v30_with_dynamic_obstacles(p, obstacles, obstacles_count,
                                 blocking_bombs, blocking_count, obs_grid);
 
-    V30Graph g;
+    V30Graph* v30_graph_buf = (V30Graph*)solver_malloc(sizeof(V30Graph));
+    if (v30_graph_buf == ((void*)0)) return step;  // step.dist=-1 (不可达)
+    V30Graph& g = *v30_graph_buf;
     memset(&g, 0, sizeof(g));
     for (int r = 0; r < V30_MAX_ROWS; ++r) {
         for (int c = 0; c < V30_MAX_COLS; ++c) {
@@ -1006,6 +1037,7 @@ V30StepPlan v30_solve_step(const V30Problem* p, int delivered_mask, int box_id,
         step.node_path_count = path.node_count;
         for (int i = 0; i < path.node_count; ++i) step.node_path[i] = path.nodes[i];
     }
+    solver_free(v30_graph_buf);
     return step;
 }
 
@@ -1363,7 +1395,9 @@ static V30StepPlan v30_search_solve_step(
         }
     }
 
-    V30Graph g;
+    V30Graph* v30_graph_buf = (V30Graph*)solver_malloc(sizeof(V30Graph));
+    if (v30_graph_buf == ((void*)0)) return step;  // step.dist=-1 (不可达)
+    V30Graph& g = *v30_graph_buf;
     memset(&g, 0, sizeof(g));
     for (int r = 0; r < V30_MAX_ROWS; ++r) {
         for (int c = 0; c < V30_MAX_COLS; ++c) {
@@ -1388,6 +1422,7 @@ static V30StepPlan v30_search_solve_step(
             step.node_path[i] = path.nodes[i];
         }
     }
+    solver_free(v30_graph_buf);
     return step;
 }
 

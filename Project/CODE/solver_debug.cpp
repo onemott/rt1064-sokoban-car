@@ -886,7 +886,13 @@ int sdbg_v30_graph(int argc, char** argv)
         return -1;
     }
     /* build graph using v30 graph structure */
-    V30Graph g;
+    /* v30-graph-heap-fix: V30Graph(~100KB) 改 SDRAM 堆分配, 避免撑爆 FINSH 48KB 栈 */
+    V30Graph* g_buf = (V30Graph*)solver_malloc(sizeof(V30Graph));
+    if (g_buf == RT_NULL) {
+        rt_kprintf("[V30] solver_malloc V30Graph failed\n");
+        return -1;
+    }
+    V30Graph& g = *g_buf;
     memset(&g, 0, sizeof(g));
     for (int r = 0; r < V30_MAX_ROWS; ++r) {
         for (int c = 0; c < V30_MAX_COLS; ++c) {
@@ -899,6 +905,7 @@ int sdbg_v30_graph(int argc, char** argv)
     char log_buf[V30_MAX_LOG_LEN];
     v30_dump_graph(&g, log_buf);
     rt_kprintf("%s\n", log_buf);
+    solver_free(g_buf);
     return 0;
 }
 
@@ -921,11 +928,19 @@ int sdbg_v30_bomtable(int argc, char** argv)
         rt_kprintf("[V30] v30_parse_problem failed: %d\n", ret);
         return -1;
     }
-    V30BombTable table;
+    /* v30-graph-heap-fix: V30BombTable(~130KB, 含 deltas[100]×new_edges[128][2])
+       改 SDRAM 堆分配, 避免撑爆 FINSH 48KB 栈 */
+    V30BombTable* table_buf = (V30BombTable*)solver_malloc(sizeof(V30BombTable));
+    if (table_buf == RT_NULL) {
+        rt_kprintf("[V30] solver_malloc V30BombTable failed\n");
+        return -1;
+    }
+    V30BombTable& table = *table_buf;
     v30_build_bomb_table(&table, p.walls, V30_MAX_ROWS, V30_MAX_COLS);
     char log_buf[V30_MAX_LOG_LEN];
     v30_dump_bomb_table(&table, log_buf);
     rt_kprintf("%s\n", log_buf);
+    solver_free(table_buf);
     return 0;
 }
 
