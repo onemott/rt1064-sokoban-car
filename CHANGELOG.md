@@ -1,5 +1,41 @@
 # Changelog
 
+## sdbg-maps-timing-isolation — 2026-06-21 18:23
+
+> **修复"加图拖慢 sdbg 求解"：把 sdbg_maps 表+地图串改派到独立段 `SDRAM_NonCacheable`(ncache 区 @0x81E00000), 与求解器热代码所在的 `ER_m_ram_text` 物理隔离。加/减图只增减隔离区, 不再挪动 `.ANY(+RO)` 里的热代码/const 表/FinSH 表 → sdbg 计时对"加图"稳定。纯数据搬家, 求解逻辑/地图内容零改动, 删 #pragma 即回退。**
+
+### 根因 (为何 maps.h 改动会影响求解计时)
+
+- scatter (`MIMXRT1064xxxxx_flexspi_nor_v5.scf`) `ER_m_ram_text`(SDRAM @0x80000400) 用 `.ANY(+RO)` 把**全部应用代码 + 只读数据**混在一起, 由链接顺序定址, 全程从可缓存 SDRAM 执行 (Cortex-M7 L1 I/D-cache 各 16KB)。
+- `.map` 实测: `sdbg_maps @0x800561c4` 就在该区, 与求解器热代码/const 表毗邻。每加几副图, `solver_debug.o` rodata 变大 → armlink 把其后的热代码/热表整体后移几 KB → L1 cache set 映射改变 → A*/DFS 累积出几十~100ms 抖动, 且因图而异。
+- 与已知"求解器对内存布局/分支顺序极敏感"同源 (`semantic_solver_port.cpp:1523`; solver-perf-profiling 记忆)。求解器**不在热循环读 flash 地图串** (parse_map 一次性拷进内部 grid), 故确认是布局/缓存假象, 非算法。
+
+### Changed
+
+- `Project/CODE/maps.h`:
+  - `sdbg_maps[]` 数组定义外层加 `#if defined(__clang__) #pragma clang section rodata="SDRAM_NonCacheable" #endif` ... `rodata=""` 包裹, 把表 + 内联地图串整体改派到 ncache 独立段。
+  - 仅 AC6(armclang) 生效; 其他编译器 (solver_sim host gcc) 走默认段, 功能不变。
+
+### 安全性 / 可回退
+
+- **不碰 FinSH**: 只改派唯一命名的 rodata 段, 不动 `.text` / `FSymTab`(命令表连续区间 `$$Base..$$Limit`) / 自动初始化段 → shell 命令、autoinit、中断向量零影响。
+  - (否决的错误做法: `solver_debug.o(+RO)` 整对象钉尾部会把其 `FSymTab` 拽出连续区间 → sdbg 命令从 shell 消失。)
+- **不会变砖**: 段名/布局问题均为链接期报错, 非静默运行时损坏。
+- **零 scatter 改动**: 复用既有 `*(SDRAM_NonCacheable)` 选择器, 不动布局文件。
+- **可回退**: 删掉两段 `#pragma clang section` 即恢复原状。
+
+### 局限 (诚实交代)
+
+- 一次性重基线: 首次启用热代码整体挪一次, 之后才稳定。
+- 不等于 SDBG_ENABLED=0 的比赛固件计时 (sdbg 命令代码仍在 `.ANY`, 量具扰动被量对象, 无法消除)。
+- parse_map 改为从非缓存 SDRAM 读地图串一次 (一次性, 可忽略)。
+
+### 验证 (待手动烧板)
+
+1. **`.map` 确认搬家生效**: `sdbg_maps` 及地图串落在 `0x81E00000` 段 (SDRAM_ncache), 不再在 `0x800x_xxxx`。
+   - 若 `#pragma clang section` 未抓到池化字符串 (软失败: 构建正常但串没搬), 退方案二: 带名数组 + scatter 尾部专用区。
+2. **计时回归**: 固定一副图多次 solve 取基线 → 再加 1-2 副图重测, 同一副图的 solve 时间应不再漂移。
+
 ## sdbg-maps-array — 2026-06-21 17:12
 
 > **maps.h 从 `#if 0/#else` 双套切换 + 命名指针, 重构为单一 `sdbg_maps[]` 注册表 (16 副并存, 数量 sizeof 自动推导, 上限 99). 整条 sdbg 调试链路 (maps + solver_debug 命令 + semantic_solve) 受单一总开关 `SDBG_ENABLED` 门控, =0 时零开销; 正式(摄像头)链路始终不依赖此处.**
