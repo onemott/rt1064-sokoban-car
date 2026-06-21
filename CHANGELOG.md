@@ -1,5 +1,36 @@
 # Changelog
 
+## sdbg-single-map-verify — 2026-06-21 18:47
+
+> **新增预编译开关 `SDBG_SINGLE_MAP`(默认 0): =1 切到"单张固定内联图"验证模式(自动停用重构后的多图+ncache 隔离机制), 用于测同一副图 solve 耗时能否随地图数据量减少而回归 / 逼近比赛固件布局; =0 与当前行为字节级一致。求解器逻辑零改动, 检查点 `d0aa8fc` 可完全回退。**
+
+### 动机
+
+验证"maps.h 数据量变化经链接布局漂移影响 sdbg 求解耗时"(4693ms→4786ms) 的假设: 用最小地图数据量(单图内联, 无隔离)观察同一副图耗时是否回归。
+
+### Changed
+
+- `Project/CODE/maps.h`:
+  - 新增 `#ifndef SDBG_SINGLE_MAP / #define SDBG_SINGLE_MAP 0`(可被 Keil `-D` 覆盖)。
+  - `sdbg_maps[]` 外层加 `#if SDBG_SINGLE_MAP`(单张内联图, **故意不加** ncache 隔离, 复刻旧 #if 内联风格) `#else`(当前多图+ncache 隔离, 整段未改) `#endif`。
+  - 新增 `SDBG_DEFAULT_MAP_IDX`: 单图模式=0 / 常规模式=3, 供 semantic_solve 默认图取值(避免单图越界)。
+- `Project/CODE/semantic_solver_port.cpp`:
+  - `default_map_str = sdbg_maps[3].data` → `sdbg_maps[SDBG_DEFAULT_MAP_IDX].data`。
+
+### 安全性 / 可回退
+
+- **OFF(默认)字节级等价**: `cpp -DSDBG_ENABLED=1 -DSDBG_SINGLE_MAP=0` 展开 maps.h 与检查点 `d0aa8fc` **逐行 diff 为空**; `SDBG_DEFAULT_MAP_IDX=3` 使 semantic 仍取 `sdbg_maps[3]`。编译产物不变。
+- **ON 安全**: 展开仅 1 张图(`map_single`), `MAP_COUNT=1`, `sdbg_list`/`sdbg_load 0`/默认图 idx=0 均不越界; solver_debug.cpp / 求解器代码零改动 → 求解质量与性能不降。
+- **求解逻辑零改动**: parse_map 仍一次性拷图进内部 grid, 地图内容合法。
+- **完全回退**: `git reset --hard d0aa8fc` 即回到启用此开关前的状态; 或保持宏=0(等价当前)。
+
+### 用法 (验证流程)
+
+1. 把单图分支里的 `map_single` 换成你基准测试的那副图(当前放 map_1 内容)。
+2. Keil 加 `SDBG_SINGLE_MAP=1` 编译烧录 → `sdbg_load 0` → `sdbg_solve` 计时。
+3. 与 OFF(多图)同图耗时对比: 若回归/接近, 印证布局-缓存假设。
+4. 局限: 仍非比赛固件(SDBG_ENABLED=0)布局 —— sdbg 命令代码仍在 `.ANY`, 只能逼近不能等同。
+
 ## sdbg-maps-timing-isolation — 2026-06-21 18:23
 
 > **修复"加图拖慢 sdbg 求解"：把 sdbg_maps 表+地图串改派到独立段 `SDRAM_NonCacheable`(ncache 区 @0x81E00000), 与求解器热代码所在的 `ER_m_ram_text` 物理隔离。加/减图只增减隔离区, 不再挪动 `.ANY(+RO)` 里的热代码/const 表/FinSH 表 → sdbg 计时对"加图"稳定。纯数据搬家, 求解逻辑/地图内容零改动, 删 #pragma 即回退。**
