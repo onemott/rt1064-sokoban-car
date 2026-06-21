@@ -1,5 +1,62 @@
 # Changelog
 
+## sdbg-maps-array — 2026-06-21 17:12
+
+> **maps.h 从 `#if 0/#else` 双套切换 + 命名指针, 重构为单一 `sdbg_maps[]` 注册表 (16 副并存, 数量 sizeof 自动推导, 上限 99). 整条 sdbg 调试链路 (maps + solver_debug 命令 + semantic_solve) 受单一总开关 `SDBG_ENABLED` 门控, =0 时零开销; 正式(摄像头)链路始终不依赖此处.**
+
+### Changed
+
+- `Project/CODE/maps.h`:
+  - 删除 `#if 0/#else/#endif` 双套 8 副互斥切换 → 16 副地图并存于不定长数组 `static const SdbgMap sdbg_maps[]`（原 `#else` active 套 = map_1..map_8, 原 `#if 0` 套 = map_9..map_16, 地图串字节级保真, 用脚本提取非手抄）
+  - 新增总开关 `SDBG_ENABLED`（默认 1, `#ifndef` 包裹可被 Keil `-D` 覆盖）
+  - `SDBG_MAP_NUM` 改为 `sizeof(sdbg_maps)/sizeof(sdbg_maps[0])` 自动推导 → 加图只追加数组元素, 计数/范围/alias 全自动跟随
+  - `static_assert(SDBG_MAP_NUM <= 99, ...)` 编译期护栏（数字 alias 两位数设计）
+- `Project/CODE/solver_debug.cpp`:
+  - 删除手写 `struct MapEntry` + `map_table[]` + 8 副名字引用 → `map_table` 改为 `sdbg_maps` 的别名指针, `MAP_COUNT = SDBG_MAP_NUM`, 下方 ~25 处 `map_table[i]` 引用零改动
+  - `sdbg_v30_find_map` 数字 alias 从单位数升级为多位数解析（支持 10-99, 与 `sdbg_load` 一致）, 名字匹配改为整串 `strcmp`（sdbg_maps[].name 无尾空格）
+  - 整个模块体包入 `#if SDBG_ENABLED ... #endif`
+  - 帮助文本 `map_box.../0-7` → `map_1..map_N / 0-N`
+- `Project/CODE/semantic_solver_port.cpp`:
+  - `static const char* default_map_str = map_4` → `= sdbg_maps[3].data`（内容即原 active map_4, 不变）
+  - `default_map_str` + `semantic_solve_entry` + `semantic_solve` MSH 命令整段包入 `#if SDBG_ENABLED`
+
+### SDBG_ENABLED=0 状态（正式固件）
+
+| 项 | 占用 |
+|---|---|
+| ROM/Flash | **0**（maps 数组 + 16 副字符串 + 指针表全不编译）|
+| RAM | 0 |
+| CPU | 0 |
+| FinSH | **0 命令注册**（solver_debug.cpp 产空目标文件, semantic_solve 不导出）|
+| 行为 | 正式链路走 `openmv_map_cache`, 与本链路完全解耦, byte-for-byte 等价 |
+
+### SDBG_ENABLED=1 状态（调试固件）
+
+| 项 | 占用 |
+|---|---|
+| Flash | 16 副地图串 + 指针表 + sdbg_* / semantic_solve 命令（const, 在 flash, 不占 RAM）|
+| 行为 | `sdbg_list` 列全部地图, `sdbg_load <0-N-1>` / 数字 alias / `sdbg_v30_*` 全可用 |
+
+### 设计决策: 为何不把数组拆成 .c 单一定义 + 头文件 extern
+
+- 收益小且打在非瓶颈: 仅省调试固件 ~3-6KB **flash**（正式固件本就为 0）; const 数据在 flash 不占紧张的 RAM/栈（tshell 48K）; `-fdata-sections` 下未引用项可 GC、相同只读数据链接器还可能合并
+- extern 会破坏新特性: `extern const SdbgMap sdbg_maps[]` 是不完整类型, `sizeof` 不可用 → 自动计数 `SDBG_MAP_NUM` 在仅有声明的 TU 失效, 被迫退回运行时 `extern int` 计数并丢失编译期 `static_assert` 护栏, 或重新引入手动同步数字
+- C++17 `inline` 变量（既消重复又保 sizeof）不可用: 工程 `v6LangP` 同时含 `1`(C++98)/`8`(gnu++17) 两 target, 不能保证全程 C++17
+- 结论: 保留 header `static` 自包含设计, 在安全/行为一致/关键资源零开销上已最优, **不做改动**
+
+### 引用安全
+
+`grep sdbg_maps|map_table|MAP_COUNT|SDBG_MAP_NUM|default_map_str|semantic_solve_entry` 全工程:
+- 全部引用均在 `#if SDBG_ENABLED` 门控内; 唯一门控外的 `semantic_solver_port.cpp:9353` 是注释行（`//`）, 不产生编译引用
+- `sdbg_*` / `semantic_solve` 系列在全工程**无外部调用者**（仅自身定义 + MSH 导出）→ 门控掉后无未定义符号、无断链
+- 预处理指令配平: 三文件 `#if/#endif` depth 均归 0（脚本校验通过）
+
+### 验证（待手动烧板, 按约定不跑 solver_sim）
+
+1. 默认构建: `sdbg_list` 列出 16 副, `sdbg_load 15` 加载 map_16
+2. 追加 1 副后重建: `sdbg_list` 自动变 17 副, `sdbg_load 16` 可用（无需改任何计数）
+3. 可选 `SDBG_ENABLED=0` 构建: map 容量从固件消失, sdbg_*/semantic_solve 在 FinSH 中不再出现
+
 ## imu2-zero-overhead — 2026-06-21 16:35
 
 > **IMU2_ENABLED=0 时彻底零运行时开销 (DCE 完全消除). 配合 imu2-mirror + imu2-fusion, IMU2 子系统在两种状态下都是干净的.**
