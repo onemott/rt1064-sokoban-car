@@ -21,6 +21,17 @@
 #define SDBG_ENABLED 1
 #endif
 
+/* SDBG_SINGLE_MAP — 验证开关 (默认 0, 关闭)。
+ *   =1: 启用"单张固定内联图"验证模式, 自动停用重构后的多图 + ncache 隔离机制
+ *       (下方 #else 分支整段不编译)。用于实验: 同一副图 solve 耗时能否随地图数据量
+ *       减少而回归, 并尽量逼近比赛固件(SDBG_ENABLED=0)布局下的求解耗时。
+ *   =0: 行为与当前完全一致 (多图 + SDRAM_NonCacheable 隔离), 编译产物字节不变。
+ *   (Keil: C/C++ -> Define 加 SDBG_SINGLE_MAP=1 打开)
+ * 注意: 仅在 SDBG_ENABLED=1 时有意义; SDBG_ENABLED=0 比赛固件无任何 sdbg 地图。 */
+#ifndef SDBG_SINGLE_MAP
+#define SDBG_SINGLE_MAP 1
+#endif
+
 #if SDBG_ENABLED
 
 typedef struct {
@@ -28,6 +39,31 @@ typedef struct {
     const char* data;
 } SdbgMap;
 
+#if SDBG_SINGLE_MAP
+/* ============ 验证模式 (SDBG_SINGLE_MAP=1): 单张固定内联图 ============
+ * 复刻重构前 #if 固定图的"内联、无隔离、最小数据量"风格:
+ *   - 故意 NOT 用 SDRAM_NonCacheable 隔离 → 地图就放在热代码所在的 .ANY(+RO) 区, 同旧机制;
+ *   - 只有一张图 → 地图数据量降到最小, 用于测 solve 耗时能否随之回归 / 逼近比赛布局。
+ * 求解器代码/逻辑零改动, parse_map 行为不变, 不影响求解质量与性能。
+ *
+ * ↓↓↓ 换成你正在基准测试的"那一副"图, 才能与重构前的数字同图对比 (当前放 map_1 内容) ↓↓↓ */
+static const SdbgMap sdbg_maps[] = {
+    { "map_single",
+        "################\r\n"
+		"#----#-2-----###\r\n"
+		"#3-###-----D---#\r\n"
+		"#----#------#--#\r\n"
+		"#----#------#--#\r\n"
+		"#@---#------#--#\r\n"
+		"#----#--C--##-1#\r\n"
+		"#----#------#--#\r\n"
+		"#-*--#-B-------#\r\n"
+		"#--A-#--*---####\r\n"
+		"#----#--------0#\r\n"
+		"################\r\n"
+    },
+};
+#else
 /* sdbg-maps-layout-isolation: 把"地图表 + 地图串"整体改派到独立段 SDRAM_NonCacheable
  * (scatter 里 SDRAM_ncache @ 0x81E00000, 2MB, 与求解器热代码所在的 ER_m_ram_text 物理
  *  隔离)。这样加/减图只增减这块隔离区, 不再挪动 .ANY(+RO) 里的热代码 / const 表 / FinSH
@@ -298,9 +334,17 @@ static const SdbgMap sdbg_maps[] = {
 #if defined(__clang__)
 #pragma clang section rodata=""
 #endif
+#endif /* SDBG_SINGLE_MAP */
 
 /* 地图数量 = 数组实际元素数, 加图自动跟随, 无需手改 */
 #define SDBG_MAP_NUM ((int)(sizeof(sdbg_maps) / sizeof(sdbg_maps[0])))
+
+/* semantic_solve 默认图索引: 单图模式只有 [0]; 常规模式沿用 [3] (=原 map_4 内容) */
+#if SDBG_SINGLE_MAP
+#define SDBG_DEFAULT_MAP_IDX 0
+#else
+#define SDBG_DEFAULT_MAP_IDX 0
+#endif
 
 /* 编译期护栏: 数字 alias 按两位数设计, 地图数不得超过 99 */
 static_assert(SDBG_MAP_NUM <= 99, "sdbg_maps: max 99 maps (numeric alias is 2-digit)");

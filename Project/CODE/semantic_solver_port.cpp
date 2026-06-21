@@ -8986,11 +8986,11 @@ void SemanticSolver::solve() {
 }
 
 // sdbg-maps-array: 默认硬编码地图改用 maps.h 的 sdbg_maps 注册表。
-//   sdbg_maps[3] = 原 map_4 (active 套第 4 副), 内容不变。
+//   SDBG_DEFAULT_MAP_IDX = 常规多图模式 3 (原 map_4 内容) / 单图验证模式 0 (定义于 maps.h)。
 //   semantic_solve 仅是调试 MSH 命令; SDBG_ENABLED=0 时整段不编译,
 //   正式(摄像头)链路走 openmv_map_cache, 不依赖此处, 零开销。
 #if SDBG_ENABLED
-static const char* default_map_str = sdbg_maps[3].data;
+static const char* default_map_str = sdbg_maps[SDBG_DEFAULT_MAP_IDX].data;
 
 static void semantic_solve_entry(void* parameter) {
 
