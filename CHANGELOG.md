@@ -1,5 +1,54 @@
 # Changelog
 
+## imu2-fusion — 2026-06-21 16:30
+
+> **IMU1 (SPI4) + IMU2 (SPI3) 角速度数据融合 (算术平均), IMU2_ENABLED=1 时启用. 理论噪声 σ 降 √2 ≈ 1.4x, 长期积分漂移同步降.**
+
+### Added
+
+- `motion_model.h` / `motion_model.c`: `volatile float g_gyro_z_dps_b_shared` (+5 / +4 行)
+  - PIT_CH3 写, PIT_CH1 读. volatile float 4-byte aligned atomic (ARM Cortex-M7)
+
+### Changed
+
+- `zf_device_imu963ra.c` PIT_CH1 handler (+18 行, `#if IMU2_ENABLED` 包内 if 分支):
+  ```c
+  if (current_angle_start_flag == 1) {
+  #if IMU2_ENABLED
+      float gyro_z_fused = (gyro_z_dps + g_gyro_z_dps_b_shared) * 0.5f;
+      current_angle  += gyro_z_fused * 0.005f;
+      current_angle_b += gyro_z_fused * 0.005f;
+  #else
+      current_angle += gyro_z_dps * 0.005f;
+  #endif
+  }
+  ```
+- `zf_device_imu963ra_b.c` PIT_CH3 handler (+12 行, `#if IMU2_ENABLED` 包内):
+  ```c
+  #if IMU2_ENABLED
+      // 仅采样 + 共享 gyro_z_dps_b 给 IMU1, 不重复积分
+      g_gyro_z_dps_b_shared = gyro_z_dps_b;
+  #else
+      current_angle_b += gyro_z_dps_b * 0.005f;
+  #endif
+  ```
+
+### 行为
+
+- `IMU2_ENABLED=0` (默认): `#else` 走原版, **C 预处理器验证 byte-for-byte 等价于 HEAD** (imu963ra.c 20785 bytes == HEAD, imu963ra_b.c 35 bytes == HEAD), 行为零变化
+- `IMU2_ENABLED=1`: 融合分支启用, 两套 IMU 平均降低噪声
+
+### 设计要点
+
+- **单点算融合**: PIT_CH1 算 fused, 两套航向 (current_angle + current_angle_b) 都用 fused 积分. 避免 PIT_CH1 vs PIT_CH3 双重积分 race.
+- **共享变量**: volatile float 4-byte aligned, ARM Cortex-M7 单指令读 atomic. 即使 PIT_CH3 在 PIT_CH1 中途改写, 读到的也是 PIT_CH3 上一次完整值 (无撕裂).
+- **零成本回退**: IMU2_ENABLED=0 时整个 `g_gyro_z_dps_b_shared` 不存在 (被 `#if` 包), 4B RAM 占位是 motion_model.c 永远定义 (跟 current_angle_b 同处理).
+
+### 用户授权
+
+- 第一套 PIT_CH1 handler 改动**只限 `#if IMU2_ENABLED` 包内的 if 分支** (用户 16:25 明确授权)
+- IMU2_ENABLED=0 时**字节级零变化**, 比赛版无感知
+
 ## imu2-mirror — 2026-06-21 16:10
 
 > **第二套 IMU963RA 镜像 (SPI3/B0~B3, PIT_CH3 5ms, 默认禁用). 完整克隆第一套驱动逻辑, 命名 _b 后缀, 共用 current_angle_start_flag 同步启停积分.**
