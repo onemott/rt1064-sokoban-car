@@ -2336,11 +2336,6 @@
               <FilePath>..\CODE\point.h</FilePath>
             </File>
             <File>
-              <FileName>solver_debug.cpp</FileName>
-              <FileType>8</FileType>
-              <FilePath>..\CODE\solver_debug.cpp</FilePath>
-            </File>
-            <File>
               <FileName>fault_monitor.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\CODE\fault_monitor.c</FilePath>
@@ -2414,6 +2409,11 @@
               <FileName>simple_kf.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\\CODE\\simple_kf.h</FilePath>
+            </File>
+            <File>
+              <FileName>solver_debug.cpp</FileName>
+              <FileType>8</FileType>
+              <FilePath>..\CODE\solver_debug.cpp</FilePath>
             </File>
             <File>
               <FileName>semantic_solver_port.cpp</FileName>
@@ -4788,11 +4788,6 @@
               <FilePath>..\CODE\point.h</FilePath>
             </File>
             <File>
-              <FileName>solver_debug.cpp</FileName>
-              <FileType>8</FileType>
-              <FilePath>..\CODE\solver_debug.cpp</FilePath>
-            </File>
-            <File>
               <FileName>fault_monitor.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\CODE\fault_monitor.c</FilePath>
@@ -4866,6 +4861,11 @@
               <FileName>simple_kf.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\\CODE\\simple_kf.h</FilePath>
+            </File>
+            <File>
+              <FileName>solver_debug.cpp</FileName>
+              <FileType>8</FileType>
+              <FilePath>..\CODE\solver_debug.cpp</FilePath>
             </File>
             <File>
               <FileName>semantic_solver_port.cpp</FileName>
