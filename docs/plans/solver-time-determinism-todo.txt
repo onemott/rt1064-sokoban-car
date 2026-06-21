@@ -1,0 +1,89 @@
+========================================================================
+ 待办: 求解器 solve 计时确定性 (让 solve 时间不随无关改动漂移)
+ 创建: 2026-06-21   状态: 暂停, 下次再干
+ 关联记忆: sdbg-solve-time-layout-sensitive
+========================================================================
+
+【目标】
+  让 sdbg/求解 的 solve 耗时对"链接布局改动"免疫(不再 ±2% 漂移),
+  且不降低求解性能、不改路径质量、其他行为一致。
+
+【背景 (已确认的事实)】
+  - 现象: maps.h 重构等无关改动 -> solve 时间 ±2% 漂移(如 4693->4786)。
+    已证是纯 cache 布局假象(同一计算、同 86帧/85步), 非算法退化。
+  - 根因有两条线:
+      (1) 热代码地址(SDRAM, 走 L1 I-cache) 随布局移动 -> I-cache set 重映射。
+      (2) 工作数据地址(sdram_heap) 随布局移动 -> D-cache。
+  - 已做并保留: Stage1 = 固定 sdram_heap 绝对基址 0x80800000
+      (semantic_solver_port.cpp, 替代浮动的 Image$$ER_m_ram_text$$ZI$$Limit)。
+      治了线(2), 但 A/B 方差没收敛(118ms) -> 主因是线(1) 热代码。
+  - 已试并【回退】: Stage2 = scatter 把 semantic_solver_port.o(+RO-CODE)
+      钉到 SDRAM 固定基址 0x80000400。结果: 方差略缩(118->86ms) 但绝对耗时
+      暴涨 ~600ms/13% (95KB 连续摆放 -> I-cache 自冲突更重)。净亏, 已撤销。
+  - 教训: 在【可缓存 SDRAM】里钉固定地址是死路(固定位 cache 行为不可预测)。
+
+【当前内存版图 (RT1064, 来自 scatter + .map)】
+  - ITCM  64KB  @0x00000000  : 空闲(0 used)。不过缓存/单周期。
+  - DTCM  448KB @0x20000000  : 已占满(RW+stack 96KB+RTT_HEAP 弹性吃满)。
+  - OCRAM 512KB @0x20200000  : 已用 ~144KB(A* 热表), 余 ~368KB。片内/快/可缓存。
+  - SDRAM ~32MB @0x80000000  : 全部应用代码+rodata+堆在此(经 SEMC, 慢)。
+  - 求解器代码 semantic_solver_port.o .text = ~95.2KB, 现全在 SDRAM。
+  - A* 热表已在 OCRAM: subtask_seen_table / subtask_best_g_table
+      (semantic_solver_port.cpp:3577/3580, AT_OCRAM_SECTION)。地址固定, 故从不漂移。
+  - MPU region6 (OCRAM,0x20200000) = 可执行(XN=0)+可缓存。代码可在 OCRAM 跑, 无需改 MPU。
+      (board.c:382-383)
+
+【方案排序 (下次按此试)】
+
+  方案① OCRAM 放求解器代码  [首选试]
+    - 做法: 把 semantic_solver_port.o(+RO-CODE) 放到 OCRAM(段名 OCRAM_CACHE,
+      scatter 已把该段路由到 0x20200000); 或给热函数加 section 属性。
+    - 够空间: 95KB << 368KB 余量。OK。
+    - 安全: MPU 可执行+可缓存(已验证); 只选 +RO-CODE -> FSymTab 留 .ANY(shell 安全);
+      __main 启动拷贝; 错误均链接期可见。
+    - 优点: 地址固定(不漂移) + OCRAM cache miss 比 SDRAM 便宜得多。
+    - 风险: 仍走 cache -> 连续 95KB 仍【可能】I-cache 自冲突(同 Stage2 类);
+      但 miss 更便宜, 惩罚应远小于 SDRAM 那次, 很可能净赚。**必须烧板实测**。
+    - 若实测因自冲突变慢: 退方案②。
+
+  方案② ITCM 放热子集  [备选, 最强但需迭代]
+    - 做法: 只把热内层调用树(估计 solve_subtask_by_pos 7.3KB + astar_path_through_walls
+      1.3KB + BFS 几个, 共 ~15-25KB)打 section 属性进 ITCM(64KB 够)。
+    - 优点: ITCM 不过缓存/单周期 -> 无 cache 冲突 -> 又快又确定(对该子集 100%)。
+    - 风险/代价: 必须【精确捕获整条热调用树】(漏一个被调函数 -> 确定性不完整);
+      需逐轮: 标注 -> 烧板测 -> 看收敛 -> 补标注。2-3 轮。
+    - 注: DTCM 已满, 不能放(且 DTCM 是数据 TCM)。
+
+  方案③ 接受现状  [最省事]
+    - ±2% 是可缓存 SDRAM 的固有噪声, 良性。benchmark 用【同一二进制】对比即可,
+      不跨构建比绝对数。Stage1 留着(无害)。
+
+【动手前必查 (踩过的坑)】
+  - Keil 多 target! 当前激活 = nor_sdram_zf_dtcm_v6 (uvoptx IsCurrentTarget=1),
+    用 scatter Project/MDK/scf/MIMXRT1064xxxxx_flexspi_nor.scf (不是 _v5.scf!)。
+    改 scatter 前先核 uvoptx 的 IsCurrentTarget; 改完用 Rebuild(非增量 Build)。
+  - 编辑 scatter 注意编码/行尾: nor.scf = CRLF, _v5.scf = LF, 都含 GBK 中文注释。
+    普通文本 Edit 可能把整文件转 UTF-8/CRLF(噪声+混编)。用字节保留方式(python wb)
+    或只加 ASCII 注释, 别动其余字节。
+  - scatter 改后用 .map 验证生效: 找 semantic_solver_port.o .text 是否落到目标区
+    (OCRAM=0x2020xxxx / ITCM=0x0000xxxx); 没生效八成是改错 scatter 或没 Rebuild。
+
+【验证流程 (A/B 工程已就绪)】
+  - Build B = 主仓 (refactored maps), Build A = worktree D:/Desktop/RTT1064V8/AB_prerefactor_maps
+    (pre-refactor maps), 两者仅差 maps 机制, 都含 Stage1。
+  - 改完 -> A、B 各 Rebuild v6 -> 看 .map 确认代码落点 -> 烧板同图复测:
+      A ≈ B(差消失) 且 绝对耗时 不升 => 成功(又确定又不降速)。
+      若变慢 => 该方案不行, 换下一个。
+
+
+【关键 git 锚点 (主仓)】
+  - 13b9119  当前 HEAD (Stage2 已回退, Stage1 保留)
+  - 6f0a1f4  Stage1 完成 (固定堆基址) 之后
+  - 4c18f14  Build B 基线 (单图开关 + Keil 设置)
+  - d0aa8fc  加单图开关之前 (含 timing-isolation)
+  - 回退参考: git reset --hard <锚点>
+
+【备注】
+  - 路径质量/算法: 任何"挪代码/数据位置"方案都不改指令, 路径质量恒定一致。
+  - 别再碰"SDRAM 固定钉"(已证 +600ms)。
+========================================================================
