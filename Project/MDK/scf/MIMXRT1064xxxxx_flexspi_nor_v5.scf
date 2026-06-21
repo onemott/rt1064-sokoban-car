@@ -127,20 +127,20 @@ LR_m_rom_ivt m_ivt_start m_ivt_size {   ; load region size_region
 
 LR_m_text m_interrupts_start m_text_start+m_text_size-m_interrupts_size {   ; load region size_region
   
-  ; ÔÚFALSHÖĞµÄÖĞ¶ÏÏòÁ¿±í
+  ; ï¿½ï¿½FALSHï¿½Ğµï¿½ï¿½Ğ¶ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
   VECTOR_ROM m_interrupts_start m_interrupts_size { ; load address = execution address
     * (RESET,+FIRST)
   }
   
-  ; * (InRoot$$Sections)ÊÇ__mainÖĞ´Ó¼ÓÔØÓò¸´ÖÆ´úÂëµ½Ö´ĞĞÓòµÄ³ÌĞòscatter_copy£¬
-  ; Æô¶¯Ê±ÔËĞĞµÄstartup_mimxrt1064tºÍsystem_mimxrt1064ÖĞµÄ´úÂëÒª´æ·ÅÔÚFLASHÖĞ
+  ; * (InRoot$$Sections)ï¿½ï¿½__mainï¿½Ğ´Ó¼ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Æ´ï¿½ï¿½ëµ½Ö´ï¿½ï¿½ï¿½ï¿½Ä³ï¿½ï¿½ï¿½scatter_copyï¿½ï¿½
+  ; ï¿½ï¿½ï¿½ï¿½Ê±ï¿½ï¿½ï¿½Ğµï¿½startup_mimxrt1064tï¿½ï¿½system_mimxrt1064ï¿½ĞµÄ´ï¿½ï¿½ï¿½Òªï¿½ï¿½ï¿½ï¿½ï¿½FLASHï¿½ï¿½
   ER_m_text m_text_start m_text_size { ; load address = execution address
 	* (InRoot$$Sections)
 	startup_mimxrt1064.o(+RO)
 	system_mimxrt1064.o(+RO)
   } 
 
-  ;	EMPTY±íÊ¾Õâ¶Î¿Õ¼äÁô¿Õ£¬·ÀÖ¹ÆäËüÓ¦ÓÃÕ¼ÓÃ»ò±àÒëÌáÊ¾warning
+  ;	EMPTYï¿½ï¿½Ê¾ï¿½ï¿½Î¿Õ¼ï¿½ï¿½ï¿½ï¿½Õ£ï¿½ï¿½ï¿½Ö¹ï¿½ï¿½ï¿½ï¿½Ó¦ï¿½ï¿½Õ¼ï¿½Ã»ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ê¾warning
   VECTOR_RAM m_ram_interrupts_start EMPTY m_ram_interrupts_size { ;execution address
 
   }
@@ -148,12 +148,18 @@ LR_m_text m_interrupts_start m_text_start+m_text_size-m_interrupts_size {   ; lo
 #define RTT_HEAP_SIZE (m_data_size-ImageLength(RW_m_data)-ImageLength(ARM_LIB_HEAP)-ImageLength(ARM_LIB_STACK))
 
 
-  ;´æ·ÅÖ÷Ìå³ÌĞòµÄSDRAM¿Õ¼ä£¬ÓÉ__mainº¯Êı´ÓFLASHÖĞ¼ÓÔØ
-  ER_m_ram_text m_ram_text_start m_ram_text_size { ;execution address
+  ;ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½SDRAMï¿½Õ¼ä£¬ï¿½ï¿½__mainï¿½ï¿½ï¿½ï¿½ï¿½ï¿½FLASHï¿½Ğ¼ï¿½ï¿½ï¿½
+  ; stage2-pin-solver-code: æ±‚è§£å™¨ä»£ç é’‰åˆ°å›ºå®šåŸºå€åŒº, å…ç–« maps/å¸ƒå±€å˜åŒ– -> çƒ­ä»£ç  I-cache ç¨³å®šã€‚
+  ; åªé€‰ +RO-CODE(ä»£ç ), ä¸å« FSymTab(RO-DATA) -> FinSH å‘½ä»¤è¡¨ä»åœ¨ .ANY è¿ç»­, shell ä¸å—å½±å“ã€‚
+  ; ä¸Šé™ 128KB(å½“å‰~95KB); è‹¥æ±‚è§£å™¨ä»£ç è¶… 128KB ä¼šé“¾æ¥æŠ¥é”™(å®‰å…¨å¯è§), å±Šæ—¶è°ƒå¤§æ­¤å€¼å³å¯ã€‚
+  ER_solver_code m_ram_text_start 0x00020000 { ; å›ºå®šåŸºå€ 0x80000400
+    semantic_solver_port.o (+RO-CODE)
+  }
+  ER_m_ram_text (m_ram_text_start+0x00020000) (m_ram_text_size-0x00020000) { ;execution address (ç»å¯¹åŸºå€, å›ºå®š, æ¥åœ¨æ±‚è§£å™¨ä»£ç åŒºä¹‹å)
     .ANY (+RO)
 	* (SDRAM_CACHE.init)
     * (SDRAM_CACHE)
-  }  
+  }
   
   ;DTCM
   RW_m_data m_data_start m_data_size-Stack_Size-Heap_Size { ; RW data
