@@ -348,6 +348,37 @@
 #define SOLVER_BESTG_REKEY     0
 #define SOLVER_BESTG_USE_DTCM  1
 
+// ── 子任务 A* 分段计时 profiling 开关 (2026-06-21) ───────────────────────
+//   默认 0 = 完全关闭: 所有 PROF_* 宏展开为空, 不增加任何指令, 二进制与未加
+//   profiling 时逐字节一致 —— 求解性能零影响。
+//   置 1 = profiling 构建: 在 solve_subtask_by_pos 热循环里用 DWT->CYCCNT 累计
+//   各段周期(SCAN/BFS/DIR/EXPAND/REDUCE), 配合 shell 命令 `sdbg_prof` 打印占比。
+//   ⚠ 置 1 会让求解变慢(每节点多 ~8-12 次 CYCCNT 读), 仅用于定位热点, 测完改回 0。
+#define SOLVER_PROFILE_SEGMENTS 1
+
+#if SOLVER_PROFILE_SEGMENTS
+#include <stdint.h>   /* 本头在 .cpp line 1 被 include, 早于 My_all_headfile.h;
+                         需自带 stdint 以解析下面的 uint32_t */
+enum {
+    PROF_SCAN = 0,   // open_list 线性找最小 F
+    PROF_BFS,        // 玩家可达多源 BFS(含 player_dist 重置 + player_obs 复制)
+    PROF_DIR,        // 4 方向 mobility + 评分排序
+    PROF_EXPAND,     // 4 方向扩展循环整体(含 REDUCE + 去重 + 建节点)
+    PROF_REDUCE,     // └ 其中 reduce_path_turns(EXPAND 的子集, 不计入合计)
+    PROF_N
+};
+#ifdef __cplusplus
+extern "C" {
+#endif
+extern volatile uint32_t g_solver_prof_cyc[PROF_N];  // 各段累计周期
+extern volatile uint32_t g_solver_prof_cnt[PROF_N];  // 各段进入次数
+void     solver_prof_reset(void);   // 启用 DWT 周期计数器 + 清零累加器
+uint32_t solver_prof_now(void);     // 读 DWT->CYCCNT(供调用方测 solve 总时长)
+#ifdef __cplusplus
+}
+#endif
+#endif
+
 // ── 2. 算法策略 ───────────────────────────────────────────────────────
 // 推箱顺序：定义此宏 → 完整 1-step lookahead（模拟每候选首推后对剩余箱
 //   重跑 Hungarian，选全局最优）；注释掉 → 纯贪心（直接挑最便宜箱→目标，

@@ -1015,6 +1015,122 @@ static void v30_fill_replay_frame(SolverReplayFrame* f,
     *f = local;
 }
 
+/* ------------------------------------------------------------------ */
+/*  v30-replay-anim: 把 v30 plan 的"瞬移"动作细化成逐格动画帧          */
+/*  与原 sdbg 链路对齐: @ 走位 + 逐格推箱 + 炸弹推墙清墙               */
+/* ------------------------------------------------------------------ */
+/* 4 邻方向 (上/下/左/右), 与 row=x col=y 对应 */
+static const int8_t V30_DR[4] = { -1, 1, 0, 0 };
+static const int8_t V30_DC[4] = {  0, 0, -1, 1 };
+
+/* 某格是否被墙/活动箱/活动炸弹占据 (excl_box/excl_bomb = 正在移动的对象, 不算自身) */
+static bool v30_dyn_blocked(int r, int c,
+                            const char walls[V30_MAX_ROWS][V30_MAX_COLS], int rows, int cols,
+                            const point* box_pos, const bool* box_active, int box_n, int excl_box,
+                            const point* bomb_pos, const bool* bomb_active, int bomb_n, int excl_bomb)
+{
+    if (r < 0 || r >= rows || c < 0 || c >= cols) return true;
+    if (walls[r][c] == '#') return true;
+    for (int i = 0; i < box_n; ++i)
+        if (i != excl_box && box_active[i] && (int)box_pos[i].x == r && (int)box_pos[i].y == c) return true;
+    for (int i = 0; i < bomb_n; ++i)
+        if (i != excl_bomb && bomb_active[i] && (int)bomb_pos[i].x == r && (int)bomb_pos[i].y == c) return true;
+    return false;
+}
+
+/* 玩家自由行走 BFS: src -> dst, 只走空格 (避开墙/箱/炸弹)。
+ * 填 out_path (不含 src, 含 dst), 返回格数; src==dst 返 0; 不可达返 -1。*/
+static int v30_bfs_player_path(const char walls[V30_MAX_ROWS][V30_MAX_COLS], int rows, int cols,
+                               point src, point dst,
+                               const point* box_pos, const bool* box_active, int box_n,
+                               const point* bomb_pos, const bool* bomb_active, int bomb_n,
+                               point* out_path, int max_out)
+{
+    if (src == dst) return 0;
+    static int16_t parent[V30_MAX_GRID_CELLS];
+    static int16_t queue[V30_MAX_GRID_CELLS];
+    for (int i = 0; i < V30_MAX_GRID_CELLS; ++i) parent[i] = -2;
+    int head = 0, tail = 0;
+    int sidx = (int)src.x * V30_MAX_COLS + (int)src.y;
+    int didx = (int)dst.x * V30_MAX_COLS + (int)dst.y;
+    parent[sidx] = -1;
+    queue[tail++] = (int16_t)sidx;
+    bool found = false;
+    while (head < tail) {
+        int cur = queue[head++];
+        if (cur == didx) { found = true; break; }
+        int r = cur / V30_MAX_COLS, c = cur % V30_MAX_COLS;
+        for (int k = 0; k < 4; ++k) {
+            int nr = r + V30_DR[k], nc = c + V30_DC[k];
+            if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+            int nidx = nr * V30_MAX_COLS + nc;
+            if (parent[nidx] != -2) continue;
+            if (v30_dyn_blocked(nr, nc, walls, rows, cols,
+                                box_pos, box_active, box_n, -1,
+                                bomb_pos, bomb_active, bomb_n, -1)) continue;
+            parent[nidx] = (int16_t)cur;
+            queue[tail++] = (int16_t)nidx;
+        }
+    }
+    if (!found) return -1;
+    static int cells[V30_MAX_GRID_CELLS];
+    int len = 0, cur = didx;
+    while (cur != sidx) { cells[len++] = cur; cur = parent[cur]; }
+    int n = 0;
+    for (int i = len - 1; i >= 0 && n < max_out; --i)
+        out_path[n++] = point((int8_t)(cells[i] / V30_MAX_COLS), (int8_t)(cells[i] % V30_MAX_COLS));
+    return n;
+}
+
+/* 推箱/推炸弹 BFS (简化 Sokoban): 物体 S -> G, 每步要求目标格空 + 物体身后格空
+ * (玩家须站身后才能推)。填 out_cells (不含 S, 含 G), 返回格数; 不可达返 -1。*/
+static int v30_bfs_push_path(const char walls[V30_MAX_ROWS][V30_MAX_COLS], int rows, int cols,
+                             point S, point G,
+                             const point* box_pos, const bool* box_active, int box_n, int excl_box,
+                             const point* bomb_pos, const bool* bomb_active, int bomb_n, int excl_bomb,
+                             point* out_cells, int max_out)
+{
+    if (S == G) return 0;
+    static int16_t parent[V30_MAX_GRID_CELLS];
+    static int16_t queue[V30_MAX_GRID_CELLS];
+    for (int i = 0; i < V30_MAX_GRID_CELLS; ++i) parent[i] = -2;
+    int head = 0, tail = 0;
+    int sidx = (int)S.x * V30_MAX_COLS + (int)S.y;
+    int didx = (int)G.x * V30_MAX_COLS + (int)G.y;
+    parent[sidx] = -1;
+    queue[tail++] = (int16_t)sidx;
+    bool found = false;
+    while (head < tail) {
+        int cur = queue[head++];
+        if (cur == didx) { found = true; break; }
+        int r = cur / V30_MAX_COLS, c = cur % V30_MAX_COLS;
+        for (int k = 0; k < 4; ++k) {
+            int dr = V30_DR[k], dc = V30_DC[k];
+            int nr = r + dr, nc = c + dc;   /* 物体落点 */
+            int br = r - dr, bc = c - dc;   /* 玩家身后位 */
+            if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+            int nidx = nr * V30_MAX_COLS + nc;
+            if (parent[nidx] != -2) continue;
+            if (v30_dyn_blocked(nr, nc, walls, rows, cols,
+                                box_pos, box_active, box_n, excl_box,
+                                bomb_pos, bomb_active, bomb_n, excl_bomb)) continue;
+            if (v30_dyn_blocked(br, bc, walls, rows, cols,
+                                box_pos, box_active, box_n, excl_box,
+                                bomb_pos, bomb_active, bomb_n, excl_bomb)) continue;
+            parent[nidx] = (int16_t)cur;
+            queue[tail++] = (int16_t)nidx;
+        }
+    }
+    if (!found) return -1;
+    static int cells[V30_MAX_GRID_CELLS];
+    int len = 0, cur = didx;
+    while (cur != sidx) { cells[len++] = cur; cur = parent[cur]; }
+    int n = 0;
+    for (int i = len - 1; i >= 0 && n < max_out; --i)
+        out_cells[n++] = point((int8_t)(cells[i] / V30_MAX_COLS), (int8_t)(cells[i] % V30_MAX_COLS));
+    return n;
+}
+
 /* sdbg_v30_solve <map>  跑 v30 + 展开 replay, 之后用 sdbg_step/auto/back 调试 */
 int sdbg_v30_solve(int argc, char** argv)
 {
@@ -1133,11 +1249,13 @@ int sdbg_v30_solve(int argc, char** argv)
     }
 
     /* 工作态 (随动作逐步演进) */
+    point cur_player = player;
     point cur_box[V30_MAX_BOXES];
     bool  box_active[V30_MAX_BOXES];
     for (int i = 0; i < p.box_count && i < V30_MAX_BOXES; ++i) { cur_box[i] = p.boxes[i]; box_active[i] = true; }
+    point cur_bomb[V30_MAX_BOMBS];
     bool bomb_active[V30_MAX_BOMBS];
-    for (int i = 0; i < p.bomb_count && i < V30_MAX_BOMBS; ++i) bomb_active[i] = true;
+    for (int i = 0; i < p.bomb_count && i < V30_MAX_BOMBS; ++i) { cur_bomb[i] = p.bombs[i]; bomb_active[i] = true; }
     char cur_walls[V30_MAX_ROWS][V30_MAX_COLS];
     memcpy(cur_walls, p.walls, sizeof(cur_walls));
 
@@ -1161,48 +1279,230 @@ int sdbg_v30_solve(int argc, char** argv)
     dbg_init_bomb_count = p.bomb_count;
     for (int i = 0; i < p.bomb_count && i < 16; ++i) dbg_init_bombs[i] = p.bombs[i];
 
-    /* 展开 frames: frame0 = 初始, 之后每个动作 1 帧 */
+    /* 展开 frames: frame0 = 初始, 之后每个动作细化成"按段合并"的动画帧
+     * v30-replay-anim2: @走位(同向合并) + 推箱/炸弹(先绕到身后再推, 同向合并) +
+     *   箱到目的地后消失 + 炸弹推墙清墙; 全程 BFS 不穿墙, 与原 sdbg 链路对齐 */
     dbg_release_frames();
     SolverReplayFrame f;
-    v30_fill_replay_frame(&f, cur_walls, rows, cols, player,
-                          cur_box, box_active, p.box_count,
-                          p.goals, p.box_count, p.bombs, bomb_active, p.bomb_count);
-    dbg_capture_frame(&f, RT_NULL);
+    #define V30_EMIT_FRAME() do { \
+        v30_fill_replay_frame(&f, cur_walls, rows, cols, cur_player, \
+                              cur_box, box_active, p.box_count, \
+                              p.goals, p.box_count, cur_bomb, bomb_active, p.bomb_count); \
+        dbg_capture_frame(&f, RT_NULL); \
+    } while (0)
+
+    static point walk_buf[V30_MAX_GRID_CELLS];
+    static point push_buf[V30_MAX_GRID_CELLS];
+
+    /* 玩家从当前位置 BFS 走到 dst, 同向移动合并成一帧 (拐点/终点各 1 帧); 走不通则保持原位 */
+    #define V30_WALK_TO(dst) do { \
+        point _d = (dst); \
+        int _wn = v30_bfs_player_path(cur_walls, rows, cols, cur_player, _d, \
+                                      cur_box, box_active, p.box_count, \
+                                      cur_bomb, bomb_active, p.bomb_count, \
+                                      walk_buf, V30_MAX_GRID_CELLS); \
+        if (_wn > 0) { \
+            point _ps = cur_player; \
+            for (int _w = 0; _w < _wn; ++_w) { \
+                point _din = walk_buf[_w] - ((_w == 0) ? _ps : walk_buf[_w-1]); \
+                bool _emit = (_w == _wn - 1); \
+                if (!_emit) { point _dout = walk_buf[_w+1] - walk_buf[_w]; if (_dout != _din) _emit = true; } \
+                cur_player = walk_buf[_w]; \
+                if (_emit) V30_EMIT_FRAME(); \
+            } \
+        } \
+    } while (0)
+
+    V30_EMIT_FRAME();   /* frame0: 初始态 */
 
     int bomb_seq = 0;
     for (int i = 0; i < plan.action_id_count; ++i) {
         const char* aid = plan.action_ids[i];
         if (aid[0] == 'P') {
             int bid = aid[2] - '0';   /* "P:<id>" id 0-9 */
-            if (bid >= 0 && bid < p.box_count) cur_box[bid] = p.goals[bid];
+            if (bid < 0 || bid >= p.box_count) continue;
+            point S = cur_box[bid];
+            point G = p.goals[bid];
+            int pn = v30_bfs_push_path(cur_walls, rows, cols, S, G,
+                                       cur_box, box_active, p.box_count, bid,
+                                       cur_bomb, bomb_active, p.bomb_count, -1,
+                                       push_buf, V30_MAX_GRID_CELLS);
+            if (pn > 0) {
+                int s = 0;
+                while (s < pn) {
+                    point P = (s == 0) ? S : push_buf[s-1];   /* 段前箱位 */
+                    point d = push_buf[s] - P;                /* 推动方向 */
+                    int e = s;
+                    while (e + 1 < pn && (push_buf[e+1] - push_buf[e]) == d) ++e;
+                    cur_box[bid] = P;                         /* 箱在 P, 作为玩家障碍 */
+                    V30_WALK_TO(P - d);                       /* 推前先绕到箱身后 */
+                    cur_box[bid] = push_buf[e];               /* 同向一次推到段尾 */
+                    cur_player = push_buf[e] - d;             /* 玩家紧随箱后 */
+                    V30_EMIT_FRAME();
+                    s = e + 1;
+                }
+            }
+            cur_box[bid] = G;
+            box_active[bid] = false;   /* 箱到目的地后消失 (与原 sdbg deactivate 对齐) */
+            V30_EMIT_FRAME();
         } else if (aid[0] == 'B') {
-            if (bomb_seq < plan.bomb_count) {
-                const V30BombAction* ba = &plan.bombs[bomb_seq++];
-                for (int k = 0; k < ba->removed_count && k < V30_MAX_REMOVED; ++k) {
-                    point w = ba->removed_walls[k];
+            if (bomb_seq >= plan.bomb_count) continue;
+            const V30BombAction* ba = &plan.bombs[bomb_seq++];
+            int bomb_id = ba->bomb_id;
+            point W = ba->wall;
+            bool animated = false;
+            if (bomb_id >= 0 && bomb_id < p.bomb_count && bomb_active[bomb_id] &&
+                W.x >= 0 && W.x < rows && W.y >= 0 && W.y < cols) {
+                point Bs = cur_bomb[bomb_id];
+                /* 找一个可从其推炸弹入墙的邻格 n: n = W - d, 玩家位 = n - d 均须空 */
+                for (int k = 0; k < 4 && !animated; ++k) {
+                    int dr = V30_DR[k], dc = V30_DC[k];
+                    point n((int8_t)(W.x - dr), (int8_t)(W.y - dc));
+                    point pl((int8_t)(n.x - dr), (int8_t)(n.y - dc));
+                    if (v30_dyn_blocked(n.x, n.y, cur_walls, rows, cols,
+                                        cur_box, box_active, p.box_count, -1,
+                                        cur_bomb, bomb_active, p.bomb_count, bomb_id)) continue;
+                    if (v30_dyn_blocked(pl.x, pl.y, cur_walls, rows, cols,
+                                        cur_box, box_active, p.box_count, -1,
+                                        cur_bomb, bomb_active, p.bomb_count, bomb_id)) continue;
+                    int pn = v30_bfs_push_path(cur_walls, rows, cols, Bs, n,
+                                               cur_box, box_active, p.box_count, -1,
+                                               cur_bomb, bomb_active, p.bomb_count, bomb_id,
+                                               push_buf, V30_MAX_GRID_CELLS);
+                    if (pn < 0) continue;
+                    int s = 0;
+                    while (s < pn) {
+                        point P = (s == 0) ? Bs : push_buf[s-1];
+                        point d = push_buf[s] - P;
+                        int e = s;
+                        while (e + 1 < pn && (push_buf[e+1] - push_buf[e]) == d) ++e;
+                        cur_bomb[bomb_id] = P;
+                        V30_WALK_TO(P - d);
+                        cur_bomb[bomb_id] = push_buf[e];
+                        cur_player = push_buf[e] - d;
+                        V30_EMIT_FRAME();
+                        s = e + 1;
+                    }
+                    if (pn == 0) {
+                        /* 炸弹已在 n: 仍需玩家绕到身后再引爆 */
+                        V30_WALK_TO(pl);
+                    }
+                    cur_bomb[bomb_id] = n;
+                    /* 引爆: 墙炸为空地 + 炸弹消失 */
+                    for (int rw = 0; rw < ba->removed_count && rw < V30_MAX_REMOVED; ++rw) {
+                        point w = ba->removed_walls[rw];
+                        if (w.x >= 0 && w.x < V30_MAX_ROWS && w.y >= 0 && w.y < V30_MAX_COLS)
+                            cur_walls[(int)w.x][(int)w.y] = '-';
+                    }
+                    bomb_active[bomb_id] = false;
+                    V30_EMIT_FRAME();
+                    animated = true;
+                }
+            }
+            if (!animated) {
+                /* 回退: 无法逐格推则直接清墙 + 撤炸弹 (旧行为) */
+                for (int rw = 0; rw < ba->removed_count && rw < V30_MAX_REMOVED; ++rw) {
+                    point w = ba->removed_walls[rw];
                     if (w.x >= 0 && w.x < V30_MAX_ROWS && w.y >= 0 && w.y < V30_MAX_COLS)
                         cur_walls[(int)w.x][(int)w.y] = '-';
                 }
-                if (ba->bomb_id >= 0 && ba->bomb_id < p.bomb_count) bomb_active[ba->bomb_id] = false;
+                if (bomb_id >= 0 && bomb_id < p.bomb_count) bomb_active[bomb_id] = false;
+                V30_EMIT_FRAME();
             }
         }
-        v30_fill_replay_frame(&f, cur_walls, rows, cols, player,
-                              cur_box, box_active, p.box_count,
-                              p.goals, p.box_count, p.bombs, bomb_active, p.bomb_count);
-        dbg_capture_frame(&f, RT_NULL);
     }
+    #undef V30_WALK_TO
+    #undef V30_EMIT_FRAME
 
     dbg_solved = true;
     dbg_frame_idx = 0;
     dbg_reset_to_init();
     dbg_render_grid();
-    rt_kprintf("[V30] replay ready: %d frames (%d push + %d bomb). "
+    rt_kprintf("[V30] replay ready: %d frames (分段动画: @绕到身后再推+同向合并+箱到位消失+炸弹推墙, %d push + %d bomb). "
                "sdbg_step/back/auto/reset/info 可用。\n",
                dbg_frame_count, plan.push_step_count, plan.bomb_count);
     return 0;
 }
 
 #endif /* V30_ENABLED sdbg commands */
+
+/* ------------------------------------------------------------------ */
+/*  sdbg_prof: 子任务 A* 分段计时 (需 SOLVER_PROFILE_SEGMENTS=1)        */
+/* ------------------------------------------------------------------ */
+#if SOLVER_PROFILE_SEGMENTS
+static void dbg_prof_thread_entry(void* param)
+{
+    (void)param;
+    const char* map_str = map_table[dbg_loaded_map].data;
+
+    void* mem = solver_malloc(sizeof(SemanticSolver));
+    if (!mem) {
+        rt_kprintf("[PROF] ERROR: solver_malloc failed\n");
+        dbg_solving = false;
+        return;
+    }
+
+    SemanticSolver* solver = new (mem) SemanticSolver(map_str);
+    solver->dry_run = true;
+    /* 不开 debug_stats: 避免串口打印挤进计时区间, 污染占比 */
+
+    solver_prof_reset();                 /* 使能 DWT + 清零累加器 */
+    uint32_t t0 = solver_prof_now();
+    solver->solve();
+    uint32_t total = solver_prof_now() - t0;
+
+    solver->~SemanticSolver();
+    solver_free(mem);
+
+    static const char* const names[PROF_N] = {
+        "SCAN  (open_list 找最小)",
+        "BFS   (玩家可达)",
+        "DIR   (方向评分)",
+        "EXPAND(扩展, 含 REDUCE)",
+        "  +-> REDUCE(reduce_path_turns)"
+    };
+    /* 合计不含 REDUCE(它是 EXPAND 的子集), 避免重复计数 */
+    uint32_t sum = 0;
+    for (int i = 0; i < PROF_N; ++i) if (i != PROF_REDUCE) sum += g_solver_prof_cyc[i];
+    uint32_t other = (total > sum) ? (total - sum) : 0;
+
+    rt_kprintf("\n[PROF] map %d (%s)  total=%u cyc  (~%u us @600MHz)\n",
+               dbg_loaded_map, map_table[dbg_loaded_map].name, total, total / 600);
+    for (int i = 0; i < PROF_N; ++i) {
+        uint32_t pct = total ? (uint32_t)((uint64_t)g_solver_prof_cyc[i] * 100 / total) : 0;
+        rt_kprintf("  %-32s %10u cyc  %3u%%  (n=%u)\n",
+                   names[i], g_solver_prof_cyc[i], pct, g_solver_prof_cnt[i]);
+    }
+    rt_kprintf("  %-32s %10u cyc  %3u%%   (子任务A*之外: 矩阵/Hungarian/score/重构等)\n",
+               "OTHER (其余)", other, total ? (uint32_t)((uint64_t)other * 100 / total) : 0);
+
+    dbg_solving = false;
+}
+
+int sdbg_prof(int argc, char** argv)
+{
+    (void)argc; (void)argv;
+    if (dbg_loaded_map < 0) {
+        rt_kprintf("[PROF] No map loaded. Use 'sdbg_load <N>' first.\n");
+        return -1;
+    }
+    if (dbg_solving) {
+        rt_kprintf("[PROF] Busy.\n");
+        return -1;
+    }
+    dbg_solving = true;
+    rt_thread_t tid = rt_thread_create("sdbgprof", dbg_prof_thread_entry,
+                                       RT_NULL, 65536, 20, 10);
+    if (tid != RT_NULL) {
+        rt_thread_startup(tid);
+    } else {
+        rt_kprintf("[PROF] ERROR: failed to create prof thread\n");
+        dbg_solving = false;
+        return -1;
+    }
+    return 0;
+}
+#endif /* SOLVER_PROFILE_SEGMENTS */
 
 /* ------------------------------------------------------------------ */
 /*  MSH Command Export                                                 */
@@ -1216,6 +1516,9 @@ MSH_CMD_EXPORT(sdbg_auto,  Auto-play captured replay frames: sdbg_auto [interval
 MSH_CMD_EXPORT(sdbg_stop,  Stop auto-play);
 MSH_CMD_EXPORT(sdbg_reset, Reset replay to initial state);
 MSH_CMD_EXPORT(sdbg_info,  Show current debug session info);
+#if SOLVER_PROFILE_SEGMENTS
+MSH_CMD_EXPORT(sdbg_prof,  Profile solve segments: sdbg_load <N> then sdbg_prof);
+#endif
 #if V30_ENABLED
 MSH_CMD_EXPORT(sdbg_v30_test,     v30 test on map: sdbg_v30_test <map_name>);
 MSH_CMD_EXPORT(sdbg_v30_graph,    v30 dump G_base: sdbg_v30_graph <map_name>);

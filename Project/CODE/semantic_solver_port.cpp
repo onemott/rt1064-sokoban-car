@@ -3366,10 +3366,36 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask(char box_id, int map
 static point   s_cached_goal_target = {-1, -1};
 static int16_t s_cached_goal_dist[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
 
+/* ── 子任务 A* 分段计时 profiling (默认关闭, 见 .h 的 SOLVER_PROFILE_SEGMENTS) ──
+ *   关闭时: 下面 PROF_* 全部展开为 ((void)0), 零指令零影响。
+ *   开启时: 用 DWT->CYCCNT 累计各段周期。需要 CMSIS core_cm7.h(DWT/CoreDebug),
+ *           由 My_all_headfile.h -> SDK 设备头引入。                            */
+#if SOLVER_PROFILE_SEGMENTS
+extern "C" {
+volatile uint32_t g_solver_prof_cyc[PROF_N] = {0};
+volatile uint32_t g_solver_prof_cnt[PROF_N] = {0};
+uint32_t solver_prof_now(void) { return DWT->CYCCNT; }
+void solver_prof_reset(void) {
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;   /* 使能 DWT */
+    DWT->CTRL        |= DWT_CTRL_CYCCNTENA_Msk;        /* 使能周期计数 */
+    DWT->CYCCNT       = 0;
+    for (int i = 0; i < PROF_N; ++i) { g_solver_prof_cyc[i] = 0; g_solver_prof_cnt[i] = 0; }
+}
+}
+    #define PROF_SCRATCH   uint32_t _pt = 0, _pr = 0
+    #define PROF_BEG(v)    do { (v) = DWT->CYCCNT; } while (0)
+    #define PROF_END(id,v) do { g_solver_prof_cyc[id] += (uint32_t)(DWT->CYCCNT - (v)); \
+                                g_solver_prof_cnt[id]++; } while (0)
+#else
+    #define PROF_SCRATCH   ((void)0)
+    #define PROF_BEG(v)    ((void)0)
+    #define PROF_END(id,v) ((void)0)
+#endif
+
 SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_pos, point target_pos) {
     point box_pos = start_pos;
     char box_char = '?'; // 未知或不相关
-    
+
     // 识别字符用于日志或 bomb 检查
     for(int i=0; i<box_count; ++i) {
         if (boxes[i].active && boxes[i].pos == start_pos) {
@@ -3616,8 +3642,10 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             PRINT_MSG("Subtask Timeout! Iterations > 10000\n");
              break;
         }
+        PROF_SCRATCH;
 
         // 弹出最小 F 值 (线性扫描; open_list 内联排序键, 连续访问 cache 友好)
+        PROF_BEG(_pt);
         int min_idx = 0;
         int min_f = open_list[0].f;
         for(int i=1; i<open_list.size; ++i) {
@@ -3639,6 +3667,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 min_idx = i;
             }
         }
+        PROF_END(PROF_SCAN, _pt);
 
         int curr_idx = open_list[min_idx].node_idx;
         StateNode curr = node_pool[curr_idx]; // POD 拷贝, 廉价
@@ -3666,6 +3695,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         static int16_t player_dist[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
         static point   player_parent[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
 
+        PROF_BEG(_pt);
         /* 重置距离表:-1 表示不可达(仅需实际 rows脳cols 范围) */
         for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri) {
             for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci) {
@@ -3713,6 +3743,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 }
             }
         }
+        PROF_END(PROF_BFS, _pt);
 
         // 扩展推 box 动作
         int dr[] = {-1, 1, 0, 0};
@@ -3720,6 +3751,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
 
         // 统一方向评分:h_after(距目标距离)为主,mobility(二步前向自由度)为辅
         // 连续性加权缓冲后小幅推导,保持方向以减少来回震荡
+        PROF_BEG(_pt);
         int mobility[4] = {0, 0, 0, 0};
         int h_after[4] = {9999, 9999, 9999, 9999};
         for (int d = 0; d < 4; ++d) {
@@ -3794,7 +3826,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             h_after[0], h_after[1], h_after[2], h_after[3],
             dir_order[0], dir_order[1], dir_order[2], dir_order[3]);
 #endif
+        PROF_END(PROF_DIR, _pt);
 
+        PROF_BEG(_pt);
         for(int di=0; di<4; ++di) {
             int i = dir_order[di];
             point next_box(curr.b_pos.x + dr[i], curr.b_pos.y + dc[i]);
@@ -3869,7 +3903,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                         p_path.push_back(reversed[ri]);
                     }
                     player_reachable = true;
+                    PROF_BEG(_pr);
                     p_path = reduce_path_turns(p_path, player_obs_cached);
+                    PROF_END(PROF_REDUCE, _pr);
                 }
             }
 
@@ -3975,8 +4011,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 }
             }
         }
+        PROF_END(PROF_EXPAND, _pt);
     }
-    
+
     if (debug_stats) SDBG_LOG("[SDBG] Subtask FAIL: iters=%d, max_open=%d\n", iterations, max_open_size);
     #undef SUBTASK_VIS_R
     #undef SUBTASK_VIS_C
