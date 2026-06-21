@@ -28,6 +28,19 @@ typedef struct {
     const char* data;
 } SdbgMap;
 
+/* sdbg-maps-layout-isolation: 把"地图表 + 地图串"整体改派到独立段 SDRAM_NonCacheable
+ * (scatter 里 SDRAM_ncache @ 0x81E00000, 2MB, 与求解器热代码所在的 ER_m_ram_text 物理
+ *  隔离)。这样加/减图只增减这块隔离区, 不再挪动 .ANY(+RO) 里的热代码 / const 表 / FinSH
+ *  命令表 → sdbg 求解计时对"加图"稳定 (详见 CHANGELOG: sdbg-maps-timing-isolation)。
+ *
+ * 安全性:
+ *   - 仅改派一个唯一命名的 rodata 段, 不碰 .text / FSymTab / 初始化段 → shell / 自动初始化无影响。
+ *   - 仅 AC6(armclang/__clang__) 生效; 其他编译器(如 solver_sim 的 host gcc)走默认段, 功能不变。
+ *   - 纯数据搬家, parse_map 仍是一次性把串拷进内部 grid, 求解逻辑/地图内容零改动。
+ *   - 可回退: 删掉这两段 #pragma 即恢复原状。 */
+#if defined(__clang__)
+#pragma clang section rodata="SDRAM_NonCacheable"
+#endif
 static const SdbgMap sdbg_maps[] = {
     { "map_1",
         "################\r\n"
@@ -253,7 +266,38 @@ static const SdbgMap sdbg_maps[] = {
         "#--------------#\r\n"
         "################\r\n"
     },
+	{ "map_17",
+		"################\r\n"
+		"#----#-2-----###\r\n"
+		"#3-###-----D---#\r\n"
+		"#----#------#--#\r\n"
+		"#----#------#--#\r\n"
+		"#@---#------#--#\r\n"
+		"#----#--C--##-1#\r\n"
+		"#----#------#--#\r\n"
+		"#-*--#-B-------#\r\n"
+		"#--A-#--*---####\r\n"
+		"#----#--------0#\r\n"
+		"################\r\n"
+    },
+	{ "map_18",
+		 "################\r\n"
+		 "#-#---#--#----1#\r\n"
+		 "#---#--#-####--#\r\n"
+		 "##-###-#-#-----#\r\n"
+		 "#-0#-#-#-#--#--#\r\n"
+		 "#-##-#---------#\r\n"
+		 "#--#-------##--#\r\n"
+		 "#-*-@-----*-#--#\r\n"
+		 "#--B-#-----C*--#\r\n"
+		 "#-A--########--#\r\n"
+		 "#----#2--------#\r\n"
+		 "################\r\n"
+    },
 };
+#if defined(__clang__)
+#pragma clang section rodata=""
+#endif
 
 /* 地图数量 = 数组实际元素数, 加图自动跟随, 无需手改 */
 #define SDBG_MAP_NUM ((int)(sizeof(sdbg_maps) / sizeof(sdbg_maps[0])))
