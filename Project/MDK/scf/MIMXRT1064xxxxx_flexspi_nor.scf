@@ -150,13 +150,7 @@ LR_m_text m_interrupts_start m_text_start+m_text_size-m_interrupts_size {   ; lo
 #define RTT_HEAP_SIZE (m_data_size-ImageLength(RW_m_data)-ImageLength(ARM_LIB_HEAP)-ImageLength(ARM_LIB_STACK))
 	
   ;�����������SDRAM�ռ䣬��__main������FLASH�м���
-  ; stage2-pin-solver-code: pin solver code to a fixed base (immune to maps/layout shift -> stable I-cache).
-  ; select +RO-CODE only (excludes FSymTab/RO-DATA) -> FinSH command table stays contiguous in .ANY.
-  ; ER_solver_code cap = 128KB (now ~95KB). Overflow = link error (safe/visible); raise cap if exceeded.
-  ER_solver_code m_ram_text_start 0x00020000 { ; fixed base 0x80000400
-    semantic_solver_port.o (+RO-CODE)
-  }
-  ER_m_ram_text (m_ram_text_start+0x00020000) (m_ram_text_size-0x00020000) { ;execution address (absolute fixed base)
+  ER_m_ram_text m_ram_text_start m_ram_text_size { ;execution address
     .ANY (+RO)
 	* (SDRAM_CACHE.init)
     * (*SDRAM_CACHE)
