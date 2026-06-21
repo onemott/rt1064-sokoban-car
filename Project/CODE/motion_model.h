@@ -679,6 +679,12 @@ extern CurrentPosition current_position;
 extern float current_angle;
 extern float current_angle_xunji;
 extern uint16 current_angle_start_flag;
+// IMU2 (第二套 IMU963RA, 2026-06-21 增) 物理独立, 命名 _b 后缀.
+// current_angle_b 仅在 motion_model.c 定义 (永远, 4B RAM), imu963ra_b.c 写它 (PIT handler).
+// IMU_offset_b / gyro_*_dps_b 等 IMU2 专属全局仅在 imu963ra_b.h extern (跟随 IMU2_ENABLED),
+//   因为 motion_model.c 不引用它们, 不需要在 motion_model.h 重复 extern.
+// 共用 current_angle_start_flag 启停积分, 跟 IMU1 同步.
+extern float current_angle_b;
 extern uint8_t position_integration_enabled;
 extern SimpleKF_t g_simple_kf;
 // POSE_OBSERVER_ENABLED 宏（编译期常量），运行时不可切换。

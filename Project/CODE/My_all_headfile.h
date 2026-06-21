@@ -93,6 +93,7 @@
 #include "zf_driver_soft_spi.h"
 #include "zf_device_ips200pro.h"
 #include "paw3395.h"
+#include "zf_device_imu963ra_b.h"  // IMU2 (第二套 IMU963RA, 2026-06-21 增), 默认 IMU2_ENABLED=0 不参与编译
 
 #include "matrix_math.h"
 #include "simple_kf.h"

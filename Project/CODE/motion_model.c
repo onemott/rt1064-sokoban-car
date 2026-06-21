@@ -213,6 +213,9 @@ static inline void motion_profile_bucket_reset(void) {
 extern char solver_next_dir;
 
 float current_angle = 0.0f; // Initialized by IMU (zf_device_imu963ra.c)
+// IMU2 (第二套 IMU963RA, 2026-06-21 增) 物理独立航向, 命名 _b 后缀.
+// 永远定义 (4B RAM), IMU2_ENABLED=0 时占位不影响, IMU2_ENABLED=1 时 imu963ra_b.c 写它 (PIT handler).
+float current_angle_b = 0.0f; // Initialized by IMU2 (zf_device_imu963ra_b.c)
 float current_angle_xunji = 0;
 uint16 current_angle_start_flag = 0;
 
