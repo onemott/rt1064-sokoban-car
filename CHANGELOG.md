@@ -1,5 +1,45 @@
 # Changelog
 
+## imu2-zero-overhead — 2026-06-21 16:35
+
+> **IMU2_ENABLED=0 时彻底零运行时开销 (DCE 完全消除). 配合 imu2-mirror + imu2-fusion, IMU2 子系统在两种状态下都是干净的.**
+
+### Changed
+
+- `motion_model.h` / `motion_model.c`:
+  - `extern float current_angle_b` + `float current_angle_b = 0.0f` → 包 `#if IMU2_ENABLED`
+  - `extern volatile float g_gyro_z_dps_b_shared` + `volatile float g_gyro_z_dps_b_shared = 0.0f` → 包 `#if IMU2_ENABLED`
+
+### IMU2_ENABLED=0 状态
+
+| 项 | 占用 |
+|---|---|
+| RAM | **0B** (extern + 定义包 #if, 完全 DCE) |
+| ROM | 0 (imu963ra_b.c / imu963ra_b.h extern / PIT handler 已包 #if) |
+| CPU | 0 (无代码运行) |
+| 行为 | byte-for-byte 等价 HEAD |
+
+### IMU2_ENABLED=1 状态
+
+| 项 | 占用 |
+|---|---|
+| RAM | current_angle_b (4B) + g_gyro_z_dps_b_shared (4B) + IMU_offset_b (12B) + gyro_*_dps_b (12B) + imu963ra_b_* 18B ≈ 50B |
+| ROM | 镜像驱动 + 融合 PIT handler |
+| CPU | PIT_CH1 5ms + PIT_CH3 5ms, 融合算 1 次乘法 |
+| 行为 | IMU1+IMU2 镜像 + 算术平均融合 (σ 降 √2 ≈ 1.4x) |
+
+### 引用安全
+
+`grep current_angle_b|g_gyro_z_dps_b_shared` 在 imu963ra.c / imu963ra_b.c / motion_model.c / motion_model.h:
+- 全部 4+4=8 处引用都已在 `#if IMU2_ENABLED` 内
+- extern + 定义包 #if 后 IMU2_ENABLED=0 时所有引用消失, 无链接错
+
+### 验证
+
+Python 预处理模拟 IMU2_ENABLED=0 vs HEAD:
+- 4 个文件全部 byte-for-byte 等价 (去掉 gcc 元数据行后)
+- 引用计数 = 0 (current_angle_b / g_gyro_z_dps_b_shared / imu963ra_b_pit_handler / imu963ra_b_init 全部为 0)
+
 ## imu2-fusion — 2026-06-21 16:30
 
 > **IMU1 (SPI4) + IMU2 (SPI3) 角速度数据融合 (算术平均), IMU2_ENABLED=1 时启用. 理论噪声 σ 降 √2 ≈ 1.4x, 长期积分漂移同步降.**
