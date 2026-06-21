@@ -2445,6 +2445,16 @@
               <FileType>5</FileType>
               <FilePath>..\\CODE\\semantic_solver_v30_port.h</FilePath>
             </File>
+            <File>
+              <FileName>zf_device_imu963ra_b.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\CODE\zf_device_imu963ra_b.c</FilePath>
+            </File>
+            <File>
+              <FileName>zf_device_imu963ra_b.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\zf_device_imu963ra_b.h</FilePath>
+            </File>
           </Files>
         </Group>
       </Groups>
@@ -4886,6 +4896,16 @@
               <FileName>semantic_solver_v30_port.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\\CODE\\semantic_solver_v30_port.h</FilePath>
+            </File>
+            <File>
+              <FileName>zf_device_imu963ra_b.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\CODE\zf_device_imu963ra_b.c</FilePath>
+            </File>
+            <File>
+              <FileName>zf_device_imu963ra_b.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\zf_device_imu963ra_b.h</FilePath>
             </File>
           </Files>
         </Group>
