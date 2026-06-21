@@ -1,5 +1,35 @@
 # Changelog
 
+## stage1-fixed-heap-base — 2026-06-21 19:45
+
+> **根治计时漂移 Stage 1: sdram_heap 基址从"镜像 ZI 末尾(随布局浮动)"改为固定绝对地址 0x80800000。使求解器工作数据(TT/dead_tbl/搜索数组)地址与代码/rodata 布局解耦 → D-cache 映射稳定 → solve 计时不再随无关改动漂移。纯一处宏改动 + 运行时护栏, 不降功能/性能, 可一行回退。**
+
+### 背景
+
+`sdbg-solve-time-layout-sensitive` 深挖发现布局敏感有**两个**来源: ①热代码地址(I-cache) ②工作数据地址(D-cache)。其中 ② = `sdram_heap` 基址 = `Image$$ER_m_ram_text$$ZI$$Limit`(代码+rodata+ZI 末尾, 随布局浮动)。`semantic_solver_port.cpp:1523` 与 profiling 记忆都记载"挪 dead_tbl 改 TT 命中率/DFS 顺序" → 工作数据摆位是已知大敏感源。Stage 1 先治 ②(最低风险、可能主因)。
+
+### Changed
+
+- `Project/CODE/semantic_solver_port.cpp`:
+  - `#define SDRAM_HEAP_BEGIN` 由 `(&Image$$ER_m_ram_text$$ZI$$Limit)` 改为固定 `(0x80800000u)`;
+    保留 `#define SDRAM_HEAP_ZI_LIMIT (&Image$$ER_m_ram_text$$ZI$$Limit)` 仅供安全校验。
+  - `sdram_heap_init` 入口加运行时护栏: `begin_addr < zi_limit` 时报错返回 -1(防镜像增长后与堆重叠), 不静默损坏。
+
+### 安全 / 可回退 / 无降级
+
+- 固定基址 0x80800000 = SDRAM 8MB 处, 高于当前 ZI 末尾(~0x801608ac) ~6.6MB; 堆 = [0x80800000, 0x81E00000) ≈ 22.5MB, 远超求解器所需(<4MB) → 无功能/性能降级。
+- 仅改基址来源, 不动算法 / 求解逻辑 / 分配接口(solver_malloc/free) / 其他行为。
+- 失败模式安全: 护栏触发则堆不初始化 → solver_malloc 返 NULL → 既有 NULL 检查优雅失败, 不损坏。
+- 回退: `SDRAM_HEAP_BEGIN` 改回 `SDRAM_HEAP_ZI_LIMIT` 即恢复原行为。
+
+### 验证 (待手动烧板)
+
+1. 启动打印 `SDRAM Heap Initialized: 0x80800000 - 0x81E00000 (Size: ~22.5MB)`, 求解功能正常(86帧/85步同前)。
+2. **关键**: 用现成 A/B 工程(`AB_prerefactor_maps` vs 主仓)同图复测 —
+   - 若两边 solve 时间**收敛一致** → 工作数据漂移(②)是主因, Stage 1 已根治, 无需 Stage 2。
+   - 若仍有残余差 → 残余来自热代码 I-cache(①), 再上 Stage 2(热代码钉 ITCM)。
+3. 注: 固定基址后绝对耗时是**新的稳定基线**(可能与旧 4785 不同), 重点看"同图跨构建是否一致", 而非回到某个旧数值。
+
 ## sdbg-single-map-verify — 2026-06-21 18:47
 
 > **新增预编译开关 `SDBG_SINGLE_MAP`(默认 0): =1 切到"单张固定内联图"验证模式(自动停用重构后的多图+ncache 隔离机制), 用于测同一副图 solve 耗时能否随地图数据量减少而回归 / 逼近比赛固件布局; =0 与当前行为字节级一致。求解器逻辑零改动, 检查点 `d0aa8fc` 可完全回退。**
