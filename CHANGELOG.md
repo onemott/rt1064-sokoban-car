@@ -1,5 +1,37 @@
 # Changelog
 
+## stage2-pin-solver-code — 2026-06-21 20:09
+
+> **根治计时漂移 Stage 2(方案B): 把 semantic_solver_port.o 的代码(+RO-CODE)钉到 SDRAM 固定基址 0x80000400(scatter 新增 ER_solver_code 区), 使求解器热代码地址不再随 maps/无关改动移动 → I-cache 映射稳定。配合 Stage 1(工作数据固定), 代码+数据两条线都钉死 → solve 计时对布局改动免疫。仅 scatter 改动, 不动源码/算法, 速度不变(仍缓存 SDRAM), 可回退。**
+
+### 背景 (A/B 实测定位)
+
+Stage 1 后 A/B(重构前 vs 重构后 maps)同图实测 4635 vs 4753ms, 差 118ms **未收敛** → 证明残差 100% 来自热代码 I-cache 摆位(工作数据已被 Stage 1 钉到同址)。Stage 2 钉死热代码地址。
+
+### Changed
+
+- `Project/MDK/scf/MIMXRT1064xxxxx_flexspi_nor_v5.scf` (活动 scatter):
+  - 新增执行区 `ER_solver_code` @ `m_ram_text_start`(0x80000400), 上限 0x20000(128KB), 放 `semantic_solver_port.o (+RO-CODE)`。
+  - `ER_m_ram_text` 基址改为绝对 `(m_ram_text_start+0x00020000)`(=0x80020400, 固定), 大小 `(m_ram_text_size-0x00020000)`, 仍到 0x81E00000(ncache)。
+  - 求解器代码在固定区, maps 改动只动其后的 `.ANY` → 求解器代码地址不动。
+
+### 安全 / 可回退 / 无降级
+
+- **FinSH 安全**: 只选 `+RO-CODE`(代码), 不含 `FSymTab`(RO-DATA) → 命令表仍在 `.ANY` 连续, shell/自动初始化不受影响。
+- **不会变砖**: scatter 错误(语法/溢出/重叠)均为链接期报错。代码 >128KB(当前~95KB)会报 ER_solver_code 溢出, 安全可见, 调大上限即可。
+- **速度不变**: 代码仍在可缓存 SDRAM, 只是地址固定; 非搬 TCM, 无微架构副作用。
+- **源码/算法零改动**: 求解逻辑、路径质量、其他行为完全一致。
+- **可回退**: 删除 ER_solver_code 区、ER_m_ram_text 恢复 `m_ram_text_start m_ram_text_size` 即原状。
+- 注: 非活动的 `MIMXRT1064xxxxx_flexspi_nor.scf`(非 v5)未改; 当前 build 用 v5。
+
+### 验证 (待手动烧板, A/B 已同步本改动)
+
+1. **功能/链接**: 两 build 正常链接(无 ER_solver_code 溢出); `.map` 中 `semantic_solver_port.o` 代码应落在 0x80000400 区; 求解正常(86帧/85步)。
+2. **确定性(关键)**: 烧 Build A(AB_prerefactor_maps) 与 Build B, 同图复测 —
+   - **A ≈ B(118ms 差基本消失)** → 热代码摆位是残差主因, 方案B 已根治, 全确定达成。
+   - **仍有可感残差** → 来自跨对象热调用(SimpleVector/中断等仍在 .ANY) → 再评估叠加方案A(热子集钉 ITCM)。
+3. 注: 绝对耗时是新基线, 重点看 A 与 B 是否收敛, 而非具体数值。
+
 ## stage1-fixed-heap-base — 2026-06-21 19:45
 
 > **根治计时漂移 Stage 1: sdram_heap 基址从"镜像 ZI 末尾(随布局浮动)"改为固定绝对地址 0x80800000。使求解器工作数据(TT/dead_tbl/搜索数组)地址与代码/rodata 布局解耦 → D-cache 映射稳定 → solve 计时不再随无关改动漂移。纯一处宏改动 + 运行时护栏, 不降功能/性能, 可一行回退。**
