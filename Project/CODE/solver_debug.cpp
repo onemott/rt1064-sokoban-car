@@ -1475,13 +1475,20 @@ static void dbg_prof_thread_entry(void* param)
         "EXPAND(扩展, 含 REDUCE)",
         "  +-> REDUCE(reduce_path_turns)",
         "GOAL  (goal-dist BFS/子任务)",
-        "SCORE (score_plan_actions)"
+        "SCORE (score_plan_actions)",
+        "[SUBTASK 函数体合计/聚合]"
     };
-    /* 合计不含 REDUCE(它是 EXPAND 的子集), 避免重复计数 */
-    uint32_t sum = 0;
-    for (int i = 0; i < PROF_N; ++i) if (i != PROF_REDUCE) sum += g_solver_prof_cyc[i];
-    uint32_t other = (total > sum) ? (total - sum) : 0;
-
+    /* leaf 合计: 互不重叠的叶子段, 累加趋近 total。
+     *   排除 REDUCE(EXPAND 子集) 与 SUBTASK(聚合, 含 SCAN/BFS/DIR/EXPAND/GOAL)。 */
+    uint32_t leaf_inside = g_solver_prof_cyc[PROF_SCAN] + g_solver_prof_cyc[PROF_BFS]
+                         + g_solver_prof_cyc[PROF_DIR]  + g_solver_prof_cyc[PROF_EXPAND]
+                         + g_solver_prof_cyc[PROF_GOAL];           /* 子任务内已细分 */
+    uint32_t sub_total  = g_solver_prof_cyc[PROF_SUBTASK];        /* 子任务函数体合计 */
+    /* OTHER 拆两半:
+     *   inside_unmeasured = 子任务内未细分(setup + reconstruct_path + node_pool/open_list 增长)
+     *   outside_subtask   = solve 内、子任务外(矩阵构建循环 + Hungarian + 观察模拟 + replay 抓帧 + score) */
+    uint32_t inside_unmeasured = (sub_total > leaf_inside) ? (sub_total - leaf_inside) : 0;
+    uint32_t outside_subtask   = (total > sub_total) ? (total - sub_total) : 0;
     rt_kprintf("\n[PROF] map %d (%s)  total=%u cyc  (~%u us @600MHz)\n",
                dbg_loaded_map, map_table[dbg_loaded_map].name, total, total / 600);
     for (int i = 0; i < PROF_N; ++i) {
@@ -1489,8 +1496,14 @@ static void dbg_prof_thread_entry(void* param)
         rt_kprintf("  %-32s %10u cyc  %3u%%  (n=%u)\n",
                    names[i], g_solver_prof_cyc[i], pct, g_solver_prof_cnt[i]);
     }
-    rt_kprintf("  %-32s %10u cyc  %3u%%   (子任务A*之外: 矩阵/Hungarian/score/重构等)\n",
-               "OTHER (其余)", other, total ? (uint32_t)((uint64_t)other * 100 / total) : 0);
+    /* 把旧的 OTHER 拆成两半, 钉死它的来源(SUBTASK 聚合与叶子段不重复计数): */
+    rt_kprintf("  -- OTHER 拆分 (SCAN/BFS/DIR/EXPAND/GOAL 之外的全部) --\n");
+    rt_kprintf("  %-32s %10u cyc  %3u%%   (setup + reconstruct_path + 容器增长)\n",
+               "OTHER-子任务内(未细分)", inside_unmeasured,
+               total ? (uint32_t)((uint64_t)inside_unmeasured * 100 / total) : 0);
+    rt_kprintf("  %-32s %10u cyc  %3u%%   (矩阵/Hungarian/观察/replay; 含上面 SCORE)\n",
+               "OTHER-子任务外(solve 层)", outside_subtask,
+               total ? (uint32_t)((uint64_t)outside_subtask * 100 / total) : 0);
     if (g_solver_prof_cnt[PROF_SCAN] == 0) {
         rt_kprintf("[PROF] 警告: 各段计数为 0 -> 本次 solve 没走到 solve_subtask_by_pos "
                    "(可能 map 由其它路径求解, 或 solve 提前返回)。\n");

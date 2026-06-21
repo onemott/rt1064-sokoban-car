@@ -3402,6 +3402,7 @@ void solver_prof_reset(void) {
 #endif
 
 SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_pos, point target_pos) {
+    PROF_SCOPE(PROF_SUBTASK);   /* 聚合: 整个子任务函数体(含 3 个 return, RAII 不漏) */
     point box_pos = start_pos;
     char box_char = '?'; // 未知或不相关
 
