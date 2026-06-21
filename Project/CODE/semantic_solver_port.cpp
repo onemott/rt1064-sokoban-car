@@ -3386,10 +3386,19 @@ void solver_prof_reset(void) {
     #define PROF_BEG(v)    do { (v) = DWT->CYCCNT; } while (0)
     #define PROF_END(id,v) do { g_solver_prof_cyc[id] += (uint32_t)(DWT->CYCCNT - (v)); \
                                 g_solver_prof_cnt[id]++; } while (0)
+    /* RAII 作用域计时: 包整段函数体也不怕多 return 漏 END */
+    struct ProfScope {
+        int id_; uint32_t t0_;
+        ProfScope(int id) : id_(id), t0_(DWT->CYCCNT) {}
+        ~ProfScope() { g_solver_prof_cyc[id_] += (uint32_t)(DWT->CYCCNT - t0_);
+                       g_solver_prof_cnt[id_]++; }
+    };
+    #define PROF_SCOPE(id) ProfScope _prof_scope_obj_##id(id)
 #else
     #define PROF_SCRATCH   ((void)0)
     #define PROF_BEG(v)    ((void)0)
     #define PROF_END(id,v) ((void)0)
+    #define PROF_SCOPE(id) ((void)0)
 #endif
 
 SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_pos, point target_pos) {
@@ -3437,6 +3446,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
      * ------------------------------------------------------------------ */
     static int16_t goal_dist_tbl[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
 
+    { PROF_SCOPE(PROF_GOAL);   /* 计 goal-dist BFS(每子任务一次, while 之前) */
 #ifdef CLASSIC_BFS_CACHE
     if (s_cached_goal_target == target_pos) {
         for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri)
@@ -3490,6 +3500,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         s_cached_goal_target = target_pos;
 #endif
     }
+    }  /* end PROF_GOAL scope */
     #define GOAL_H(bp)  \
         (((bp).x >= 0 && (bp).x < SOLVER_REPLAY_MAX_ROWS && \
           (bp).y >= 0 && (bp).y < SOLVER_REPLAY_MAX_COLS && \
@@ -3721,11 +3732,33 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             int q_head = 0, q_tail = 0;
             const int g_dr[4] = {-1, 1, 0, 0};
             const int g_dc[4] = {0, 0, -1, 1};
+#if SOLVER_BFS_EARLY_EXIT
+            /* 早停: 只需发现 curr.b_pos 的 ≤4 个候选推位(= di-loop 的 push_pos)。
+             * 标记这些目标格, 全部被发现即停。BFS 先发现即最短(FIFO), 目标及其
+             * 父链在发现时已定 -> 路径重建/可达判定逐位不变。push_target_grid 用后
+             * 即清(只清自己标的 ≤4 格), 故无需全图重置。 */
+            static bool push_target_grid[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+            point et_cells[4];
+            int   targets_needed = 0, targets_found = 0;
+            for (int d = 0; d < 4; ++d) {
+                point pp(curr.b_pos.x - g_dr[d], curr.b_pos.y - g_dc[d]);
+                if (pp.x < 0 || pp.x >= SOLVER_REPLAY_MAX_ROWS ||
+                    pp.y < 0 || pp.y >= SOLVER_REPLAY_MAX_COLS) continue;
+                if (is_wall(pp.x, pp.y)) continue;
+                if (player_obs_grid[pp.x][pp.y]) continue;   // other_boxes 挡住, BFS 不会到
+                if (push_target_grid[pp.x][pp.y]) continue;  // 去重保险
+                push_target_grid[pp.x][pp.y] = true;
+                et_cells[targets_needed++] = pp;
+            }
+#endif
             if (curr.p_pos.x >= 0 && curr.p_pos.x < SOLVER_REPLAY_MAX_ROWS &&
                 curr.p_pos.y >= 0 && curr.p_pos.y < SOLVER_REPLAY_MAX_COLS) {
                 player_dist[curr.p_pos.x][curr.p_pos.y] = 0;
                 player_parent[curr.p_pos.x][curr.p_pos.y] = point(-1, -1);
                 bfs_buf[q_tail++] = curr.p_pos;
+#if SOLVER_BFS_EARLY_EXIT
+                if (push_target_grid[curr.p_pos.x][curr.p_pos.y]) ++targets_found;
+#endif
             }
             while (q_head < q_tail) {
                 point cur_pt = bfs_buf[q_head++];
@@ -3740,8 +3773,18 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     player_dist[nx.x][nx.y]   = player_dist[cur_pt.x][cur_pt.y] + 1;
                     player_parent[nx.x][nx.y] = cur_pt;
                     bfs_buf[q_tail++] = nx;
+#if SOLVER_BFS_EARLY_EXIT
+                    if (push_target_grid[nx.x][nx.y]) ++targets_found;
+#endif
                 }
+#if SOLVER_BFS_EARLY_EXIT
+                if (targets_needed && targets_found >= targets_needed) break;
+#endif
             }
+#if SOLVER_BFS_EARLY_EXIT
+            for (int d = 0; d < targets_needed; ++d)
+                push_target_grid[et_cells[d].x][et_cells[d].y] = false;  // 清自己标的格
+#endif
         }
         PROF_END(PROF_BFS, _pt);
 
@@ -5145,6 +5188,7 @@ int SemanticSolver::heuristic(point a, point b) {
 }
 
 int SemanticSolver::score_plan_actions(const SimpleVector<Action>& path) const {
+    PROF_SCOPE(PROF_SCORE);
     int cost = 0;
     int initial_walk = 0;
     bool before_first_push = true;

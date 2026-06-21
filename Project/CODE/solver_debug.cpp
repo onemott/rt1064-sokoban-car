@@ -1442,24 +1442,40 @@ static void dbg_prof_thread_entry(void* param)
         return;
     }
 
+    /* 完整镜像 dbg_solve_thread_entry 的已验证 setup, 只把 debug_stats 关掉
+     * (避免串口打印挤进计时), 并在 solve 前后做 prof reset / 打印。 */
+    start_zone_handoff_debug_pause(1u);
+
     SemanticSolver* solver = new (mem) SemanticSolver(map_str);
     solver->dry_run = true;
-    /* 不开 debug_stats: 避免串口打印挤进计时区间, 污染占比 */
+    solver->debug_stats = false;          /* 不打印, 防止污染计时占比 */
 
-    solver_prof_reset();                 /* 使能 DWT + 清零累加器 */
+    dbg_save_snapshot(solver);
+    dbg_release_frames();
+    solver->set_replay_capture(dbg_capture_frame, RT_NULL);
+
+    rt_kprintf("[PROF] solving map %d (%s) ... (debug_stats off)\n",
+               dbg_loaded_map, map_table[dbg_loaded_map].name);
+
+    solver_prof_reset();                  /* 使能 DWT + 清零累加器 */
     uint32_t t0 = solver_prof_now();
     solver->solve();
     uint32_t total = solver_prof_now() - t0;
 
     solver->~SemanticSolver();
     solver_free(mem);
+    start_zone_handoff_debug_pause(0u);
+
+    dbg_solved  = true;
 
     static const char* const names[PROF_N] = {
         "SCAN  (open_list 找最小)",
         "BFS   (玩家可达)",
         "DIR   (方向评分)",
         "EXPAND(扩展, 含 REDUCE)",
-        "  +-> REDUCE(reduce_path_turns)"
+        "  +-> REDUCE(reduce_path_turns)",
+        "GOAL  (goal-dist BFS/子任务)",
+        "SCORE (score_plan_actions)"
     };
     /* 合计不含 REDUCE(它是 EXPAND 的子集), 避免重复计数 */
     uint32_t sum = 0;
@@ -1475,13 +1491,19 @@ static void dbg_prof_thread_entry(void* param)
     }
     rt_kprintf("  %-32s %10u cyc  %3u%%   (子任务A*之外: 矩阵/Hungarian/score/重构等)\n",
                "OTHER (其余)", other, total ? (uint32_t)((uint64_t)other * 100 / total) : 0);
+    if (g_solver_prof_cnt[PROF_SCAN] == 0) {
+        rt_kprintf("[PROF] 警告: 各段计数为 0 -> 本次 solve 没走到 solve_subtask_by_pos "
+                   "(可能 map 由其它路径求解, 或 solve 提前返回)。\n");
+    }
 
+    dbg_reset_to_init();
     dbg_solving = false;
 }
 
 int sdbg_prof(int argc, char** argv)
 {
     (void)argc; (void)argv;
+    rt_kprintf("[PROF] cmd entered (SOLVER_PROFILE_SEGMENTS=1)\n");
     if (dbg_loaded_map < 0) {
         rt_kprintf("[PROF] No map loaded. Use 'sdbg_load <N>' first.\n");
         return -1;
@@ -1490,7 +1512,9 @@ int sdbg_prof(int argc, char** argv)
         rt_kprintf("[PROF] Busy.\n");
         return -1;
     }
-    dbg_solving = true;
+    dbg_solved   = false;
+    dbg_solving  = true;
+    dbg_release_frames();
     rt_thread_t tid = rt_thread_create("sdbgprof", dbg_prof_thread_entry,
                                        RT_NULL, 65536, 20, 10);
     if (tid != RT_NULL) {

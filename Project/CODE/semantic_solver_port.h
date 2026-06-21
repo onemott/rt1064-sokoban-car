@@ -354,7 +354,7 @@
 //   置 1 = profiling 构建: 在 solve_subtask_by_pos 热循环里用 DWT->CYCCNT 累计
 //   各段周期(SCAN/BFS/DIR/EXPAND/REDUCE), 配合 shell 命令 `sdbg_prof` 打印占比。
 //   ⚠ 置 1 会让求解变慢(每节点多 ~8-12 次 CYCCNT 读), 仅用于定位热点, 测完改回 0。
-#define SOLVER_PROFILE_SEGMENTS 1
+#define SOLVER_PROFILE_SEGMENTS 0
 
 #if SOLVER_PROFILE_SEGMENTS
 #include <stdint.h>   /* 本头在 .cpp line 1 被 include, 早于 My_all_headfile.h;
@@ -365,6 +365,8 @@ enum {
     PROF_DIR,        // 4 方向 mobility + 评分排序
     PROF_EXPAND,     // 4 方向扩展循环整体(含 REDUCE + 去重 + 建节点)
     PROF_REDUCE,     // └ 其中 reduce_path_turns(EXPAND 的子集, 不计入合计)
+    PROF_GOAL,       // 每子任务一次的 goal-dist BFS(启发式表, while 循环之前)
+    PROF_SCORE,      // score_plan_actions(规划层, lookahead 反复调用)
     PROF_N
 };
 #ifdef __cplusplus
@@ -378,6 +380,14 @@ uint32_t solver_prof_now(void);     // 读 DWT->CYCCNT(供调用方测 solve 总
 }
 #endif
 #endif
+
+// ── 子任务玩家可达 BFS 早停开关 (2026-06-21) ─────────────────────────────
+//   1 = 早停(默认): 玩家可达 BFS 一旦把 curr.b_pos 的 ≤4 个推位(候选 push_pos)
+//       全部发现即停, 不再泛洪到用不到的远端格子。BFS 先发现即最短(FIFO),
+//       推位及其父链在发现时已定 -> 路径重建/可达判定逐位不变, 不降路径质量。
+//   0 = 旧行为: 每次泛洪铺满全图(回退用)。
+//   profiling 实测 BFS 占 ~39%, 此项专门压它; 若个别图反而变慢可置 0 回退。
+#define SOLVER_BFS_EARLY_EXIT 1
 
 // ── 2. 算法策略 ───────────────────────────────────────────────────────
 // 推箱顺序：定义此宏 → 完整 1-step lookahead（模拟每候选首推后对剩余箱
