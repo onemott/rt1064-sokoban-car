@@ -1,5 +1,32 @@
 # Changelog
 
+## cleanup-line-ending + 含用户手动改动 — 2026-06-21 15:38
+
+> **混合 commit: 行尾 CRLF→LF normalize (imu963ra.c / main.c, 纯格式无代码改动) + 用户手动微调 (maps.h / semantic_solver_port.h / main.c) + 删 6 个旧串口日志**
+
+### Changed
+
+- `Project/CODE/maps.h`: map_7 两个 cell `$` → `D`, `.` → `3` (用户手动调整)
+- `Project/CODE/semantic_solver_port.h`: 新增 `PROF_SUBTASK` 枚举 (跟 9422d75 profiling 拆 OTHER 同源, 上次 commit 漏提)
+- `Project/USER/src/main.c`: 版本标记 `--0511--1704` → `--0620--14:33` (用户手动)
+
+### Chore
+
+- `Project/CODE/zf_device_imu963ra.c`: 行尾 CRLF → LF, 跟 HEAD 一致 (`git diff -w` 验证 0 行代码改动)
+- `Project/USER/src/main.c`: 行尾 CRLF → LF, 跟 HEAD 一致
+
+### Removed
+
+- 6 个旧 COM 串口日志 (`docs/plans/COM6_2026_06_15*` × 1 + `COM8_2026_06_15-16*` × 5)
+
+### 未提交 untracked (留给用户决定)
+
+- `docs/bfs-early-stop-correctness.txt`
+- `docs/plans/2026-06-20-solver-perf-todo.txt`
+- `docs/plans/COM8_2026_06_20.18.29.58.954.txt`
+- `docs/plans/COM8_2026_06_21.11.18.34.736.txt`
+- `docs/plans/diff5_v2.txt`
+
 ## bomb-restore-fix — 2026-06-18 18:30
 
 > **修 3×3 模式 "墙体莫名出现" bug. 1×1 模式也受影响 (含 commit 14863a8 + abbcb32 共同埋下的 latent bug, 之前没暴露因为 1×1 removed.size=1 碰巧=墙数). 1 文件 (.cpp/.h) + 1 模拟器.**
