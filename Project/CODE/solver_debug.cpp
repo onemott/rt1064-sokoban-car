@@ -13,25 +13,19 @@
 #include <rtthread.h>
 #include <string.h>
 
+/* sdbg-maps-array: 整个 solver_debug 模块受 SDBG_ENABLED (定义于 maps.h) 门控。
+ * SDBG_ENABLED=0 时本文件除头文件外不产出任何代码/数据/FinSH 命令注册,
+ * 正式固件零开销。注意: #include "maps.h" 必须在本 #if 之前以取得 SDBG_ENABLED。 */
+#if SDBG_ENABLED
+
 /* ------------------------------------------------------------------ */
 /*  Map Registry                                                       */
 /* ------------------------------------------------------------------ */
-struct MapEntry {
-    const char* name;
-    const char* data;
-};
-
-static const MapEntry map_table[] = {
-    {"map_box",  map_box},
-    {"map_2  ",  map_2},
-    {"map_3  ",  map_3},
-    {"map_4  ",  map_4},
-    {"map_5  ",  map_5},
-    {"map_6  ",  map_6},
-    {"map_7  ",  map_7},
-    {"map_8  ",  map_8},
-};
-static const int MAP_COUNT = sizeof(map_table) / sizeof(map_table[0]);
+/* sdbg-maps-array: 注册表来自 maps.h 的 sdbg_maps[] (map_1, map_2, ...)。
+ * 保留 map_table / MAP_COUNT 旧名做别名, 下方所有引用无需改动。
+ * 加图只改 maps.h 数组, MAP_COUNT 经 SDBG_MAP_NUM 自动跟随 (sizeof 推导)。 */
+static const SdbgMap* const map_table = sdbg_maps;
+static const int MAP_COUNT = SDBG_MAP_NUM;
 
 /* ------------------------------------------------------------------ */
 /*  Debug Session State                                                */
@@ -794,29 +788,27 @@ int sdbg_info(int argc, char** argv)
 /* ------------------------------------------------------------------ */
 #if V30_ENABLED
 
-/* helper: 按 name 找 map_table idx (name 支持 map_box / map_2 / ... 8)
- * map_table[i].name 是 6 字符固定长度 (含尾空格), 用户输入 "map_2" 短,
- * 先算 n 实际长度 (跳过尾空格) 再 strncmp 用户输入长度
- * v30-sdbg-num-alias: 数字 alias "0".."MAP_COUNT-1" (跟 sdbg_load 0-7 一致)
- *   - 单字符 0-9 + 0 结束 -> atoi 走 idx, 范围越界返 -1
- *   - 多字符 / 非数字走原字符串路径
+/* helper: 按 name 找 map_table idx (name 支持 map_1 / map_2 / ... map_16)
+ * sdbg-maps-array: name 来自 sdbg_maps[].name, 无尾空格, 直接整串 strcmp。
+ * v30-sdbg-num-alias: 纯数字 alias "0".."MAP_COUNT-1" (跟 sdbg_load 0-15 一致)
+ *   - 全数字串 -> 逐位累加成 idx, 范围越界返 -1 (支持两位数 10-15)
+ *   - 含非数字字符走字符串路径
  */
 static int sdbg_v30_find_map(const char* name)
 {
-    if (name == RT_NULL) return -1;
-    // v30-sdbg-num-alias: 数字 alias (0..MAP_COUNT-1), 跟 sdbg_load 一致
-    if (name[0] >= '0' && name[0] <= '9' && name[1] == '\0') {
-        int idx = name[0] - '0';
-        if (idx >= 0 && idx < MAP_COUNT) return idx;
-        return -1;
+    if (name == RT_NULL || name[0] == '\0') return -1;
+    // v30-sdbg-num-alias: 全数字 alias (0..MAP_COUNT-1), 跟 sdbg_load 一致
+    {
+        const char* s = name;
+        int idx = 0;
+        while (*s >= '0' && *s <= '9') { idx = idx * 10 + (*s - '0'); ++s; }
+        if (*s == '\0') {  // 整串都是数字
+            if (idx >= 0 && idx < MAP_COUNT) return idx;
+            return -1;
+        }
     }
-    int name_len = (int)strlen(name);
-    if (name_len <= 0) return -1;
     for (int i = 0; i < MAP_COUNT; ++i) {
-        const char* n = map_table[i].name;
-        int nlen = 0;
-        while (n[nlen] && n[nlen] != ' ') ++nlen;
-        if (nlen == name_len && strncmp(name, n, nlen) == 0) return i;
+        if (strcmp(name, map_table[i].name) == 0) return i;
     }
     return -1;
 }
@@ -825,15 +817,14 @@ static int sdbg_v30_find_map(const char* name)
 int sdbg_v30_test(int argc, char** argv)
 {
     if (argc < 2) {
-        rt_kprintf("Usage: sdbg_v30_test <map_name|0-7>\n");
-        rt_kprintf("  map_name: map_box / map_2 / map_3 / map_4 / map_5 / map_6 / map_7 / map_8\n");
-        rt_kprintf("  alias:    0=map_box 1=map_2 2=map_3 3=map_4 4=map_5 5=map_6 6=map_7 7=map_8\n");
+        rt_kprintf("Usage: sdbg_v30_test <map_name|0-15>\n");
+        rt_kprintf("  map_name: map_1 / map_2 / ... / map_16  (alias 0-15)\n");
         return -1;
     }
     int idx = sdbg_v30_find_map(argv[1]);
     if (idx < 0) {
         rt_kprintf("[V30] unknown map: '%s'\n", argv[1]);
-        rt_kprintf("[V30] valid: map_box / map_2 / ... / map_8, or 0-7\n");
+        rt_kprintf("[V30] valid: map_1 / map_2 / ... / map_16, or 0-15\n");
         return -1;
     }
     const char* raw_map = map_table[idx].data;
@@ -869,8 +860,8 @@ int sdbg_v30_test(int argc, char** argv)
 int sdbg_v30_graph(int argc, char** argv)
 {
     if (argc < 2) {
-        rt_kprintf("Usage: sdbg_v30_graph <map_name|0-7>\n");
-        rt_kprintf("  alias: 0=map_box 1=map_2 2=map_3 3=map_4 4=map_5 5=map_6 6=map_7 7=map_8\n");
+        rt_kprintf("Usage: sdbg_v30_graph <map_name|0-15>\n");
+        rt_kprintf("  alias: map_1 / map_2 / ... / map_16  (0-15)\n");
         return -1;
     }
     int idx = sdbg_v30_find_map(argv[1]);
@@ -913,8 +904,8 @@ int sdbg_v30_graph(int argc, char** argv)
 int sdbg_v30_bomtable(int argc, char** argv)
 {
     if (argc < 2) {
-        rt_kprintf("Usage: sdbg_v30_bomtable <map_name|0-7>\n");
-        rt_kprintf("  alias: 0=map_box 1=map_2 2=map_3 3=map_4 4=map_5 5=map_6 6=map_7 7=map_8\n");
+        rt_kprintf("Usage: sdbg_v30_bomtable <map_name|0-15>\n");
+        rt_kprintf("  alias: map_1 / map_2 / ... / map_16  (0-15)\n");
         return -1;
     }
     int idx = sdbg_v30_find_map(argv[1]);
@@ -1135,7 +1126,7 @@ static int v30_bfs_push_path(const char walls[V30_MAX_ROWS][V30_MAX_COLS], int r
 int sdbg_v30_solve(int argc, char** argv)
 {
     if (argc < 2) {
-        rt_kprintf("Usage: sdbg_v30_solve <map_name|0-7>\n");
+        rt_kprintf("Usage: sdbg_v30_solve <map_name|0-15>\n");
         rt_kprintf("  之后用 sdbg_step / sdbg_back / sdbg_auto / sdbg_reset / sdbg_info 调试\n");
         return -1;
     }
@@ -1545,7 +1536,7 @@ int sdbg_prof(int argc, char** argv)
 /*  MSH Command Export                                                 */
 /* ------------------------------------------------------------------ */
 MSH_CMD_EXPORT(sdbg_list,  List available maps for solver debug);
-MSH_CMD_EXPORT(sdbg_load,  Load map N for debug: sdbg_load <0-7>);
+MSH_CMD_EXPORT(sdbg_load,  Load map N for debug: sdbg_load <0-15>);
 MSH_CMD_EXPORT(sdbg_solve, Solve loaded map in dry_run mode);
 MSH_CMD_EXPORT(sdbg_step,  Step forward one captured replay frame);
 MSH_CMD_EXPORT(sdbg_back,  Step backward one captured replay frame);
@@ -1562,3 +1553,5 @@ MSH_CMD_EXPORT(sdbg_v30_graph,    v30 dump G_base: sdbg_v30_graph <map_name>);
 MSH_CMD_EXPORT(sdbg_v30_bomtable, v30 dump bomb_table: sdbg_v30_bomtable <map_name>);
 MSH_CMD_EXPORT(sdbg_v30_solve,     v30 solve+replay: sdbg_v30_solve <map_name>);
 #endif
+
+#endif /* SDBG_ENABLED — 整个 solver_debug 模块门控收尾 */

@@ -8985,12 +8985,15 @@ void SemanticSolver::solve() {
 
 }
 
-// 定义默认地图(硬编码),存放在 SDRAM
-// 从 maps.h 选择地图:map_box, map_2, map_3, map_4, map_5, map_6, map_7 (含标识符,保持英文名)
-static const char* default_map_str = map_4;
+// sdbg-maps-array: 默认硬编码地图改用 maps.h 的 sdbg_maps 注册表。
+//   sdbg_maps[3] = 原 map_4 (active 套第 4 副), 内容不变。
+//   semantic_solve 仅是调试 MSH 命令; SDBG_ENABLED=0 时整段不编译,
+//   正式(摄像头)链路走 openmv_map_cache, 不依赖此处, 零开销。
+#if SDBG_ENABLED
+static const char* default_map_str = sdbg_maps[3].data;
 
 static void semantic_solve_entry(void* parameter) {
-    
+
     if (map_buffer == NULL) {
         map_buffer = (char*)rt_memheap_alloc(&sdram_heap, 4096);
         if (map_buffer == NULL) {
@@ -8999,7 +9002,7 @@ static void semantic_solve_entry(void* parameter) {
         }
     }
     strncpy(map_buffer, default_map_str, 4096 - 1);
-    
+
     SemanticSolver solver(map_buffer);
     solver.solve();
 }
@@ -9012,11 +9015,11 @@ extern "C" void semantic_solve(void) {
         rt_thread_delete(existing_tid);
         rt_thread_mdelay(50); // 短暂延时让系统喘口气
     }
-    
+
     // 创建大栈线程(64KB)防止栈溢出
     // 并在其中运行求解器。
-    rt_thread_t tid = rt_thread_create("solver", semantic_solve_entry, RT_NULL, 
-                                       64 * 1024, 
+    rt_thread_t tid = rt_thread_create("solver", semantic_solve_entry, RT_NULL,
+                                       64 * 1024,
                                        20, 20);
     if (tid != RT_NULL) {
         rt_thread_startup(tid);
@@ -9025,6 +9028,7 @@ extern "C" void semantic_solve(void) {
     }
 }
 MSH_CMD_EXPORT(semantic_solve, Run Semantic Sokoban Solver);
+#endif /* SDBG_ENABLED */
 
 static void openmv_fill_map_buffer(const char* map_12x16) {
     if (!map_12x16) return;
