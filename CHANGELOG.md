@@ -1,5 +1,21 @@
 # Changelog
 
+## stage2-reverted-sdram-pin-backfired — 2026-06-21 20:38
+
+> **Stage2(scatter 把求解器代码钉到 SDRAM 固定基址 0x80000400)实测净亏, 已回退。固定地址使 A/B 方差略缩(118→86ms), 但两 build 绝对耗时暴涨 ~600ms/13%(A 4634→5233, B 4752→5319) —— 95KB 代码连续摆在该固定位造成更重的 L1 I-cache 自冲突。违反"不降性能"原则, 回退两个 scatter 到 Stage1 后状态。Stage1(固定堆基址)保留。**
+
+### 结论 / 教训
+
+- **可缓存 SDRAM 里"钉固定地址"是死路**: 能减方差, 但固定位的 cache 行为不可预测、可能更差; 调位靠运气且需逐轮烧板。
+- 唯一不带缓存惩罚的确定性路子 = **ITCM**(不过缓存/单周期/无冲突), 但仅 64KB(<95KB 求解器代码), 只能放热子集, 需精确识别热调用树 + 逐轮实测(无法离线自验)。
+- **务实结论**: ±2% 是本求解器跑可缓存 SDRAM 的固有缓存噪声(已证同一计算、同 86帧/85步); 建议**接受**, benchmark 用同一二进制对比, 不跨构建比绝对数。
+- (过程教训: Keil 当前激活 target=`nor_sdram_zf_dtcm_v6` 用 `nor.scf` 非 `_v5.scf`; 改 scatter 前先核 uvoptx `IsCurrentTarget`。)
+
+### Changed
+
+- `Project/MDK/scf/MIMXRT1064xxxxx_flexspi_nor.scf` 和 `..._v5.scf`: 还原到 Stage1 后状态(移除 `ER_solver_code` 固定基址区)。
+- Stage1 的源码改动(`semantic_solver_port.cpp` 固定 sdram_heap 基址)**保留**: 无害, 工作数据布局解耦。
+
 ## stage2-pin-solver-code — 2026-06-21 20:09
 
 > **根治计时漂移 Stage 2(方案B): 把 semantic_solver_port.o 的代码(+RO-CODE)钉到 SDRAM 固定基址 0x80000400(scatter 新增 ER_solver_code 区), 使求解器热代码地址不再随 maps/无关改动移动 → I-cache 映射稳定。配合 Stage 1(工作数据固定), 代码+数据两条线都钉死 → solve 计时对布局改动免疫。仅 scatter 改动, 不动源码/算法, 速度不变(仍缓存 SDRAM), 可回退。**
