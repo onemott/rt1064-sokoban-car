@@ -10,7 +10,8 @@ Stage 1 后 A/B(重构前 vs 重构后 maps)同图实测 4635 vs 4753ms, 差 118
 
 ### Changed
 
-- `Project/MDK/scf/MIMXRT1064xxxxx_flexspi_nor_v5.scf` (活动 scatter):
+- **活动 target = `nor_sdram_zf_dtcm_v6`(IsCurrentTarget=1), 用 `Project/MDK/scf/MIMXRT1064xxxxx_flexspi_nor.scf`**(非 v5)。
+  (首次误改了非活动 target 的 `..._v5.scf` → Stage2 未生效, 实测 A/B 仍 118ms; 已修正改到 nor.scf; 两个 scatter 现都含此改动。)
   - 新增执行区 `ER_solver_code` @ `m_ram_text_start`(0x80000400), 上限 0x20000(128KB), 放 `semantic_solver_port.o (+RO-CODE)`。
   - `ER_m_ram_text` 基址改为绝对 `(m_ram_text_start+0x00020000)`(=0x80020400, 固定), 大小 `(m_ram_text_size-0x00020000)`, 仍到 0x81E00000(ncache)。
   - 求解器代码在固定区, maps 改动只动其后的 `.ANY` → 求解器代码地址不动。
