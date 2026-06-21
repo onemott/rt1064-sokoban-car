@@ -213,13 +213,15 @@ static inline void motion_profile_bucket_reset(void) {
 extern char solver_next_dir;
 
 float current_angle = 0.0f; // Initialized by IMU (zf_device_imu963ra.c)
+#if IMU2_ENABLED
 // IMU2 (第二套 IMU963RA, 2026-06-21 增) 物理独立航向, 命名 _b 后缀.
-// 永远定义 (4B RAM), IMU2_ENABLED=0 时占位不影响, IMU2_ENABLED=1 时 imu963ra_b.c 写它 (PIT handler).
+// 定义包 #if, IMU2_ENABLED=0 时**零 RAM 开销** (DCE 完全消除).
+// imu963ra_b.c (PIT_CH3 5ms) 写它, imu963ra.c (PIT_CH1 5ms) 读它 (融合分支).
 float current_angle_b = 0.0f; // Initialized by IMU2 (zf_device_imu963ra_b.c)
 // [imu2-fusion 2026-06-21] IMU1+IMU2 角速度融合共享变量.
 //   PIT_CH3 写, PIT_CH1 读. volatile float 4-byte aligned atomic (ARM Cortex-M7).
-//   IMU2_ENABLED=0 时 0 占位不影响 (4B RAM).
 volatile float g_gyro_z_dps_b_shared = 0.0f;
+#endif
 float current_angle_xunji = 0;
 uint16 current_angle_start_flag = 0;
 
