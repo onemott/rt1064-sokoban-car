@@ -566,11 +566,23 @@ void imu963ra_b_pit_handler(void *parm)
 
 
 	if(current_angle_start_flag==1) {
+#if IMU2_ENABLED
+        // [imu2-fusion 2026-06-21] 仅采样 + 共享 gyro_z_dps_b 给 IMU1 (PIT_CH1) 算融合.
+        //   不重复积分 (current_angle_b 已在 PIT_CH1 里用 fused 值更新, 避免双重积分 race).
+        //   ARM Cortex-M7 volatile float 4-byte aligned atomic 写.
+        g_gyro_z_dps_b_shared = gyro_z_dps_b;
+#else
         // 1. 高频直接积分:保证控制稳定性(零延迟)
         current_angle_b += gyro_z_dps_b * 0.005f;
+#endif
     }
 	else {
+#if IMU2_ENABLED
+        // IMU2_ENABLED=1 时钉默认航向由 PIT_CH1 统一调用 imu_heading_b_apply_default_now,
+        // 这里不重复 (避免双写 race + 状态分裂).
+#else
         imu_heading_b_apply_default_now();
+#endif
     }
 
 }

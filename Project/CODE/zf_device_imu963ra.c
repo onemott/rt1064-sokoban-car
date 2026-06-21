@@ -563,11 +563,29 @@ void imu963ra_pit_handler(void *parm)
 
 
 	if(current_angle_start_flag==1) {
+#if IMU2_ENABLED
+        // [imu2-fusion 2026-06-21] IMU1+IMU2 算术平均 (噪声方差 σ² -> σ²/2)
+        //   gyro_z_dps_b 由 imu963ra_b_pit_handler (PIT_CH3, 5ms) 异步写入.
+        //   volatile float 4-byte aligned atomic 读 (ARM Cortex-M7), 无撕裂.
+        //   两套航向 (current_angle + current_angle_b) 都用 fused, 单点算避免 PIT_CH1/PIT_CH3 双重积分 race.
+        {
+            float gyro_z_fused = (gyro_z_dps + g_gyro_z_dps_b_shared) * 0.5f;
+            current_angle  += gyro_z_fused * 0.005f;
+            current_angle_b += gyro_z_fused * 0.005f;
+        }
+#else
         // 1. 高频直接积分：保证控制稳定性（零延迟）
         current_angle += gyro_z_dps * 0.005f;
+#endif
     }
 	else {
+#if IMU2_ENABLED
+        // IMU2 也钉回默认航向 (PIT_CH3 handler 不重复, 这里统一处理避免 race)
         imu_heading_apply_default_now();
+        imu_heading_b_apply_default_now();
+#else
+        imu_heading_apply_default_now();
+#endif
     }
 
 }

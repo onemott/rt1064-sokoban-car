@@ -685,6 +685,11 @@ extern uint16 current_angle_start_flag;
 //   因为 motion_model.c 不引用它们, 不需要在 motion_model.h 重复 extern.
 // 共用 current_angle_start_flag 启停积分, 跟 IMU1 同步.
 extern float current_angle_b;
+// [imu2-fusion 2026-06-21] IMU1+IMU2 角速度数据融合 (算术平均)
+//   PIT_CH3 (IMU2 5ms) 写入, PIT_CH1 (IMU1 5ms) 读取. volatile 保证可见性,
+//   float 4 字节 ARM Cortex-M7 对齐读 atomic (单指令读, 无撕裂).
+//   IMU2_ENABLED=0 时整个变量不存在 (被 #if 包), 字节级零成本.
+extern volatile float g_gyro_z_dps_b_shared;
 extern uint8_t position_integration_enabled;
 extern SimpleKF_t g_simple_kf;
 // POSE_OBSERVER_ENABLED 宏（编译期常量），运行时不可切换。
