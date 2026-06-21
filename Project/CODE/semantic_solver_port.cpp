@@ -111,7 +111,17 @@ const uint16_t COL_PINK    = RGB565_PINK;
 // SDRAM 堆初始化
 // ----------------------------------------------------------------------------
 extern int Image$$ER_m_ram_text$$ZI$$Limit;
-#define SDRAM_HEAP_BEGIN    (&Image$$ER_m_ram_text$$ZI$$Limit)
+/* stage1-fixed-heap-base: sdram_heap 基址由"镜像 ZI 末尾(随布局浮动)"改为"固定绝对地址"。
+ * 动机: 求解器工作数据(TT / dead_tbl / 搜索数组)从 sdram_heap 分配; 旧基址 = ZI$$Limit
+ *       会随代码/rodata 大小移动 -> 工作数据整体平移 -> D-cache 映射变 -> solve 计时随
+ *       无关改动漂移 (与 [[sdbg-solve-time-layout-sensitive]] 同源)。固定基址使工作数据
+ *       地址与镜像布局解耦, D-cache 稳定。
+ * 取值: 0x80800000 = SDRAM 内 8MB 处, 远高于当前 ZI 末尾(~0x80160000), 距 ncache
+ *       (0x81E00000) 仍留 ~22MB 堆 (求解器实际用 <4MB), 不降低功能/性能。
+ * 安全: sdram_heap_init 入口有运行时护栏, 校验固定基址 >= 实际 ZI 末尾, 防镜像增长后重叠。
+ * 回退: 把 SDRAM_HEAP_BEGIN 改回 SDRAM_HEAP_ZI_LIMIT 即恢复原行为。 */
+#define SDRAM_HEAP_ZI_LIMIT (&Image$$ER_m_ram_text$$ZI$$Limit) // 镜像 ZI 末尾, 仅用于安全校验
+#define SDRAM_HEAP_BEGIN    (0x80800000u)                      // 固定绝对基址 (布局无关)
 #define SDRAM_HEAP_END      (0x81E00000u) // NonCacheable 段起始地址
 
 struct rt_memheap sdram_heap;
@@ -139,23 +149,24 @@ static bool turn_to_face_static(point player_pos, point target_pos);
 
 static int sdram_heap_init(void)
 {
-    // SDRAM_HEAP_BEGIN 由链接器符号 Image$$ER_m_ram_text$$ZI$$Limit 派生
-    // 该符号指向 ER_m_ram_text 区域中 ZI 段的末尾。
-    // scatter 文件定义：
-    // ER_m_ram_text m_ram_text_start m_ram_text_size { ... }
-    // m_ram_text_start = 0x80000400
-    // m_ram_text_size  = 0x01DFDC00  => 末尾约 0x81E00000
-    // SDRAM_ncache 起始于 0x81E00000 (m_ncache_start)
-    
-    // 需要保证 [SDRAM_HEAP_BEGIN, SDRAM_HEAP_END] 不与
-    // m_ncache 区域或其它已用区域重叠。
-    
+    // stage1-fixed-heap-base: 基址改为固定绝对地址 SDRAM_HEAP_BEGIN(0x80800000),
+    // 使工作数据地址与镜像布局解耦 (D-cache 稳定)。SDRAM_HEAP_END=0x81E00000(ncache 起点)。
+    // 安全护栏: 固定基址必须 >= 实际镜像 ZI 末尾, 否则与代码/ZI 重叠 -> 报错, 不静默损坏。
+
     rt_uint32_t begin_addr = (rt_uint32_t)SDRAM_HEAP_BEGIN;
     rt_uint32_t end_addr = (rt_uint32_t)SDRAM_HEAP_END;
-    
+    rt_uint32_t zi_limit = (rt_uint32_t)SDRAM_HEAP_ZI_LIMIT; // 镜像 ZI 末尾 (随布局浮动)
+
+    // 护栏: 固定基址若低于镜像 ZI 末尾, 说明镜像已增长到与堆重叠 -> 拒绝初始化
+    if (begin_addr < zi_limit) {
+        rt_kprintf("Error: SDRAM_HEAP_BEGIN 0x%08X below image ZI end 0x%08X (overlap)\n",
+                   begin_addr, zi_limit);
+        return -1;
+    }
+
     // 将 begin_addr 对齐到 4 字节
     begin_addr = (begin_addr + 3) & ~3;
-    
+
     // 检查范围是否合法
     if (begin_addr >= end_addr) {
         rt_kprintf("Error: SDRAM Heap empty or invalid range: 0x%08X - 0x%08X\n", begin_addr, end_addr);
