@@ -3273,6 +3273,9 @@ struct StateNode {
     point p_pos; // 玩家位置
     int8_t last_push_dir;
     int16_t push_turns;
+#ifdef SUBTASK_G_ALIGN_SCORE
+    int8_t push_segments;  // 已产生的独立 PUSH 段数 (g 对齐 score 时累加复合推罚用)
+#endif
     // path 重构: 不再内嵌 SimpleVector<Action>(每次拷贝走深拷 + malloc/free,
     // 是搜索热点)。改为记录"父节点下标 + 本步动作段在 action_pool 中的切片",
     // 终点回溯重建完整 path。StateNode 由此变成纯 POD,open_list 拷贝退化为
@@ -3483,6 +3486,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     node_pool.push_back({h_val * PLAN_COST_PUSH_STEP, 0,
                          h_val * PLAN_COST_PUSH_STEP,
                          box_pos, player, (int8_t)-1, (int16_t)0,
+#ifdef SUBTASK_G_ALIGN_SCORE
+                         /*push_segments*/(int8_t)0,
+#endif
                          /*parent*/-1, /*seg_start*/0, /*seg_len*/0});
     open_list.push_back({h_val * PLAN_COST_PUSH_STEP, (int16_t)0,
                          (int16_t)(h_val * PLAN_COST_PUSH_STEP), 0});
@@ -3490,24 +3496,42 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     int max_open_size = open_list.size;
 
     /* ------------------------------------------------------------------
-     * A* 子任务 best-g 表 —— 2026-05 优化(A-1 + A-2)
-     *   维度: 12x16x12x16(与 SOLVER_REPLAY_MAX_ROWS/COLS 对齐)
-     *   存储: AT_OCRAM_SECTION 放在 OCRAM(12KB 段),无需 SDRAM cache flush
-     *   清空: version 戳(uint16_t);每次 solve 自增 ++ver,版本回滚时需 memset
-     *   原实现: 32x32x32x32 bool 放 SDRAM,每次 memset 1MB + DCache flush,极慢
-     *   占用: seen + best_g 两张 uint16 表,
-     *         12*16*12*16*2*2 = 147,456 B ≈ 144 KB
-     *   去 visited 在多到达时覆盖状态,会错过同一 (box,player) 的
-     *   更低动作代价回溯路径;best-g 与 score_plan_actions 的代价值不一致。
+     * A* 子任务 best-g 去重表 —— 2026-05(A-1+A-2), 2026-06-21 重新键控 + 存储区开关
+     *   状态: 子任务期间 other_boxes 恒定, 真实状态 = (箱位, 玩家位)。
+     *   推箱后玩家恒落箱后 → 玩家位 = 箱位 - 推动方向, 故 (箱位,玩家位) 与
+     *   (箱位,dir∈0..3) 一一对应; 据此把表 [12][16][12][16](144KB) 重新键控为
+     *   [12][16][4](3KB), dedup 行为逐位等价(同状态同槽, 不丢解, 不改剪枝)。
+     *   键控/存储区由 semantic_solver_port.h 两个开关控制 (硬件实测 A/B):
+     *     SOLVER_BESTG_REKEY   : 1=新[12][16][4]键(箱,方向) / 0=旧[12][16][12][16]键(箱,玩家,144KB 基线)
+     *     SOLVER_BESTG_USE_DTCM: (仅 REKEY=1) 1=DTCM(恒 1cy,无cache) / 0=OCRAM(走 cache,miss~30-50cy)
+     *   清空: version 戳(uint16_t), 每次 ++ver; 回滚到 0 时 memset 全表。
+     *   注: best-g 用内部 step_cost, 与 score_plan_actions 口径可能不一致
+     *       (SUBTASK_G_ALIGN_SCORE 控制), 与本表维度无关。
      * ------------------------------------------------------------------ */
     #define SUBTASK_VIS_R SOLVER_REPLAY_MAX_ROWS  /* 12 */
     #define SUBTASK_VIS_C SOLVER_REPLAY_MAX_COLS  /* 16 */
+#if SOLVER_BESTG_REKEY && SOLVER_BESTG_USE_DTCM
+    #define SUBTASK_BESTG_SECTION(decl) AT_DTCM_SECTION(decl)   /* 3KB 放 DTCM,1-cycle */
+#else
+    #define SUBTASK_BESTG_SECTION(decl) AT_OCRAM_SECTION(decl)  /* OCRAM,走 cache */
+#endif
+
+#if SOLVER_BESTG_REKEY
+    /* 新: 键 = (箱位, 推动方向 dir∈0..3) —— 2*1536B ≈ 3KB */
+    #define SUBTASK_VIS_D 4
+    SUBTASK_BESTG_SECTION(static uint16_t subtask_seen_table
+                        [SUBTASK_VIS_R][SUBTASK_VIS_C][SUBTASK_VIS_D]);
+    SUBTASK_BESTG_SECTION(static uint16_t subtask_best_g_table
+                        [SUBTASK_VIS_R][SUBTASK_VIS_C][SUBTASK_VIS_D]);
+#else
+    /* 旧基线: 键 = (箱位, 玩家位) —— 2*73728B ≈ 144KB, 只能放 OCRAM */
     AT_OCRAM_SECTION(static uint16_t subtask_seen_table
                         [SUBTASK_VIS_R][SUBTASK_VIS_C]
                         [SUBTASK_VIS_R][SUBTASK_VIS_C]);
     AT_OCRAM_SECTION(static uint16_t subtask_best_g_table
                         [SUBTASK_VIS_R][SUBTASK_VIS_C]
                         [SUBTASK_VIS_R][SUBTASK_VIS_C]);
+#endif
     static uint16_t subtask_visited_version = 0;
 
     /* 推进版本号;若回滚到 0,则做一次全清空,避免把历史 0 误判为已访问 */
@@ -3518,22 +3542,57 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     }
     const uint16_t cur_ver = subtask_visited_version;
 
-    /* best-g 表:同一 (box, player) 状态只在总代价更低时重新入队 */
-    #define VIS_IN_BOUND(bx, by, px, py) \
+    /* GET/SET/IN_BOUND 统一签名 (bx,by,px,py,dir): 两套键控各取所需下标,
+     * 调用点保持一致, 不随开关变化。同一状态只在总代价更低时重新入队。 */
+#if SOLVER_BESTG_REKEY
+    #define VIS_IN_BOUND(bx, by, px, py, dir) \
+        ((bx) >= 0 && (bx) < SUBTASK_VIS_R && (by) >= 0 && (by) < SUBTASK_VIS_C && \
+         (dir) >= 0 && (dir) < SUBTASK_VIS_D)
+    #define VIS_GET_G(bx, by, px, py, dir) \
+        (VIS_IN_BOUND(bx, by, px, py, dir) && \
+         subtask_seen_table[bx][by][dir] == cur_ver ? \
+            (int)subtask_best_g_table[bx][by][dir] : CLASSIC_INF_COST)
+    #define VIS_SET_G(bx, by, px, py, dir, gv) \
+        do { if (VIS_IN_BOUND(bx, by, px, py, dir)) { \
+                subtask_seen_table[bx][by][dir] = cur_ver; \
+                subtask_best_g_table[bx][by][dir] = \
+                    (uint16_t)(((gv) > 65534) ? 65534 : (gv)); \
+             } } while (0)
+#else
+    #define VIS_IN_BOUND(bx, by, px, py, dir) \
         ((bx) >= 0 && (bx) < SUBTASK_VIS_R && (by) >= 0 && (by) < SUBTASK_VIS_C && \
          (px) >= 0 && (px) < SUBTASK_VIS_R && (py) >= 0 && (py) < SUBTASK_VIS_C)
-    #define VIS_GET_G(bx, by, px, py) \
-        (VIS_IN_BOUND(bx, by, px, py) && \
+    #define VIS_GET_G(bx, by, px, py, dir) \
+        (VIS_IN_BOUND(bx, by, px, py, dir) && \
          subtask_seen_table[bx][by][px][py] == cur_ver ? \
             (int)subtask_best_g_table[bx][by][px][py] : CLASSIC_INF_COST)
-    #define VIS_SET_G(bx, by, px, py, gv) \
-        do { if (VIS_IN_BOUND(bx, by, px, py)) { \
+    #define VIS_SET_G(bx, by, px, py, dir, gv) \
+        do { if (VIS_IN_BOUND(bx, by, px, py, dir)) { \
                 subtask_seen_table[bx][by][px][py] = cur_ver; \
                 subtask_best_g_table[bx][by][px][py] = \
                     (uint16_t)(((gv) > 65534) ? 65534 : (gv)); \
              } } while (0)
+#endif
 
-    VIS_SET_G(box_pos.x, box_pos.y, player.x, player.y, 0);
+    /* 根态: last_push_dir = -1, 玩家位 = 初始位置(未必贴箱)。
+     *   新键控: 仅当玩家正贴箱后(玩家位 = 箱位 - 单位方向)时落在某 dir 槽并标 g=0;
+     *           否则无后继能命中该 (箱位,玩家位) 状态(后继玩家恒贴箱), 无需记录,
+     *           与旧实现剪枝行为完全等价。方向约定: 0=(-1,0) 1=(1,0) 2=(0,-1) 3=(0,1)。
+     *   旧键控: 直接按 (箱位, 玩家位) 标 g=0 (dir 参数被忽略)。 */
+#if SOLVER_BESTG_REKEY
+    {
+        int rdr = box_pos.x - player.x;
+        int rdc = box_pos.y - player.y;
+        int rdir = -1;
+        if      (rdr == -1 && rdc ==  0) rdir = 0;
+        else if (rdr ==  1 && rdc ==  0) rdir = 1;
+        else if (rdr ==  0 && rdc == -1) rdir = 2;
+        else if (rdr ==  0 && rdc ==  1) rdir = 3;
+        if (rdir >= 0) VIS_SET_G(box_pos.x, box_pos.y, player.x, player.y, rdir, 0);
+    }
+#else
+    VIS_SET_G(box_pos.x, box_pos.y, player.x, player.y, /*dir*/0, 0);
+#endif
 
     /* 玩家障碍网格: other_boxes 整个 solve 期间不变, 入口烙一次。
      * 每轮 BFS 的障碍判定由此查表 O(1), 替代原来"每轮拷贝 other_boxes +
@@ -3674,7 +3733,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             {
                 int h_val = GOAL_H(nb);
                 int aligned = (abs(nb.x - target_pos.x) == 0 || abs(nb.y - target_pos.y) == 0) ? 0 : 1;
-                h_after[d] = h_val * 2 + aligned;
+                h_after[d] = h_val * SUBTASK_DIR_H_WEIGHT + aligned;
             }
 
             // mob_at: 统计 `pos` 位置的箱子下一步可推的方向数。
@@ -3718,10 +3777,10 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         for (int a = 0; a < 3; ++a)
             for (int b = a + 1; b < 4; ++b) {
                 int da = sorted[a], db = sorted[b];
-                int ca = (curr.last_push_dir >= 0 && da == curr.last_push_dir) ? 8 : 0;
-                int cb = (curr.last_push_dir >= 0 && db == curr.last_push_dir) ? 8 : 0;
-                int sa = ca - h_after[da] * 4 + mobility[da];
-                int sb = cb - h_after[db] * 4 + mobility[db];
+                int ca = (curr.last_push_dir >= 0 && da == curr.last_push_dir) ? SUBTASK_DIR_CONTINUITY_BONUS : 0;
+                int cb = (curr.last_push_dir >= 0 && db == curr.last_push_dir) ? SUBTASK_DIR_CONTINUITY_BONUS : 0;
+                int sa = ca - h_after[da] * SUBTASK_DIR_H_AFTER_WEIGHT + mobility[da];
+                int sb = cb - h_after[db] * SUBTASK_DIR_H_AFTER_WEIGHT + mobility[db];
                 if (sb > sa) {
                     int t = sorted[a]; sorted[a] = sorted[b]; sorted[b] = t;
                 }
@@ -3822,8 +3881,25 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 if (curr.last_push_dir < 0) {
                     step_cost += walk_steps * PLAN_COST_INITIAL_WALK_FACTOR;
                 } else if (curr.last_push_dir != i) {
+#ifdef SUBTASK_G_ALIGN_SCORE
+                    step_cost += PLAN_COST_PUSH_DIR_CHANGE;  // 与 score_plan_actions 同口径
+#else
                     step_cost += CLASSIC_TURN_PENALTY;
+#endif
                 }
+#ifdef SUBTASK_G_ALIGN_SCORE
+                // 复合推段罚: 与 score_plan_actions 逐项对齐——首段免费, 此后每新开
+                // 一段 +PLAN_COST_COMPOUND_PUSH_PENALTY。新段判据与 score 完全一致:
+                // 本步推前有 MOVE(walk_steps>0) 或这是首次推(curr.push_segments==0) 即新段。
+                int seg_total = curr.push_segments;
+                bool new_push_segment = (walk_steps > 0) || (curr.push_segments == 0);
+                if (new_push_segment) {
+                    ++seg_total;
+                    if (PLAN_COST_COMPOUND_PUSH_PENALTY > 0 && seg_total > 1) {
+                        step_cost += PLAN_COST_COMPOUND_PUSH_PENALTY;
+                    }
+                }
+#endif
                 // doom_penalty: 推 box 后 m1==0 表示该方向推到死区, A* 仍会迭代
                 // 但会因推不动反复回退造成来回振荡 (如 box B idx 6 L+RR 净位移 0).
                 // 除非 box 已经到达 target (h_after==0), 此时 A* 自然终止.
@@ -3833,7 +3909,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 }
 
                 next_node.g = curr.g + step_cost;
-                if (next_node.g >= VIS_GET_G(next_box.x, next_box.y, curr.b_pos.x, curr.b_pos.y)) {
+                if (next_node.g >= VIS_GET_G(next_box.x, next_box.y, curr.b_pos.x, curr.b_pos.y, i)) {
                     continue;
                 }
 
@@ -3844,6 +3920,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 next_node.last_push_dir = i;
                 next_node.push_turns = curr.push_turns +
                     ((curr.last_push_dir >= 0 && curr.last_push_dir != i) ? 1 : 0);
+#ifdef SUBTASK_G_ALIGN_SCORE
+                next_node.push_segments = (int8_t)seg_total;
+#endif
 
                 // 本步动作段: parent 指向 curr, 段从 action_pool 当前末尾开始
                 next_node.parent = curr_idx;
@@ -3879,8 +3958,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
 
                 next_node.seg_len = action_pool.size - next_node.seg_start;
 
-                // 记录该状态的已知最优代价。
-                VIS_SET_G(next_box.x, next_box.y, curr.b_pos.x, curr.b_pos.y, next_node.g);
+                // 记录该状态的已知最优代价。统一签名 (箱,玩家,方向);
+                // 新键控用方向 i, 旧键控用玩家位 curr.b_pos —— 二者等价。
+                VIS_SET_G(next_box.x, next_box.y, curr.b_pos.x, curr.b_pos.y, i, next_node.g);
 
                 int next_idx = node_pool.size;
                 node_pool.push_back(next_node);
@@ -3900,6 +3980,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     if (debug_stats) SDBG_LOG("[SDBG] Subtask FAIL: iters=%d, max_open=%d\n", iterations, max_open_size);
     #undef SUBTASK_VIS_R
     #undef SUBTASK_VIS_C
+    #undef SUBTASK_VIS_D
+    #undef SUBTASK_BESTG_SECTION
     #undef VIS_IN_BOUND
     #undef VIS_GET_G
     #undef VIS_SET_G

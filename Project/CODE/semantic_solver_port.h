@@ -314,6 +314,40 @@
 //   0 = 关闭    1 = 推荐（轻微偏好）    2 = 激进（可能多走一步以换取少转）
 #define CLASSIC_TURN_PENALTY  1
 
+// 子任务 A* 方向排序权重（仅影响 4 个推箱方向的"扩展先后/并列打破"，
+//   不进入 g/h/f，故不影响 A* 最优性——真正的弹出顺序由 f=g+h 决定，
+//   这些只是 tie-break 启发）。提宏自原内联字面量，数值与历史一致：
+//   h_after[d] = GOAL_H(nb) * H_WEIGHT + aligned;
+//   score      = (同向 ? CONTINUITY_BONUS : 0) - h_after * H_AFTER_WEIGHT + mobility;
+#define SUBTASK_DIR_H_WEIGHT          2  // h_after 里 GOAL_H 的权重
+#define SUBTASK_DIR_CONTINUITY_BONUS  8  // 保持上次推向的连续性奖励
+#define SUBTASK_DIR_H_AFTER_WEIGHT    4  // 排序打分里 h_after 的权重
+
+// ── 子任务 best-g 去重表:键控 + 存储区 A/B 开关 (2026-06-21) ─────────────
+//   背景: 推箱后玩家恒落箱后 → 玩家位 = 箱位 - 推动方向, 故 (箱位,玩家位) 与
+//         (箱位,dir∈0..3) 一一对应。据此把表从 [12][16][12][16](144KB) 重新
+//         键控成 [12][16][4](3KB)。dedup 行为逐位等价(同状态同槽), 不改最优性。
+//   下面两个开关用于硬件实测 A/B, 默认 = 新实现:
+//
+//   SOLVER_BESTG_REKEY:
+//     1 = 新: [12][16][4] 键(箱位, 推动方向)。
+//     0 = 旧基线: [12][16][12][16] 键(箱位, 玩家位), 144KB —— 本次改动前的原实现,
+//         用于回退测原始基线。(此模式强制走 OCRAM, 144KB 放不进 DTCM。)
+//
+//   SOLVER_BESTG_USE_DTCM (仅 REKEY==1 时有效):
+//     1 = 3KB 小表放 DTCM(恒 1-cycle, 不走 cache, 无 miss/写回)——理论最快。
+//     0 = 放 OCRAM(走 cache, 命中~1cy / miss~30-50cy)——与旧基线同区, 便于
+//         单独隔离"仅键控"这一变量(REKEY=1,DTCM=0 对比 REKEY=0)。
+//   三种组合可三方对比, 钉死耗时差到底来自"键控"还是"存储区":
+//     A) REKEY=0            : 原始基线   (144KB, OCRAM, 箱位+玩家位)
+//     B) REKEY=1, DTCM=0    : 仅换键控   (3KB,  OCRAM, 箱位+方向)
+//     C) REKEY=1, DTCM=1    : 键控+迁区  (3KB,  DTCM,  箱位+方向)
+//   2026-06-21 硬件实测(map_box/map2): A/B/C 三组差异仅 ~0.3-0.6%(代码布局抖动量级),
+//     B vs C 几乎为 0 → 此表存储区不是性能杠杆。默认取 A(基线, 零回归);
+//     OCRAM 当前不紧张, 暂不需要省那 144KB。需要时切 C 即可。
+#define SOLVER_BESTG_REKEY     0
+#define SOLVER_BESTG_USE_DTCM  1
+
 // ── 2. 算法策略 ───────────────────────────────────────────────────────
 // 推箱顺序：定义此宏 → 完整 1-step lookahead（模拟每候选首推后对剩余箱
 //   重跑 Hungarian，选全局最优）；注释掉 → 纯贪心（直接挑最便宜箱→目标，
@@ -346,6 +380,22 @@
 //   Hungarian 重算（true_total ≥ 下界 ≥ best_total，safe prune）。
 //   注释掉 → 每候选都完整重算（旧行为）。
 #define CLASSIC_LOOKAHEAD_PRUNE
+
+// 【行为开关 · 默认关闭】A* 内部 g 与外层 score_plan_actions 口径对齐。
+//   背景: A* 用 g 找"它认为最优"的路径, 外层却用 score_plan_actions 重新评分
+//         挑箱/挑目标, 两把尺子不同 —— A* 返回的路径未必是 score 口径下最便宜的。
+//   差异三处: ① 换向罚 g 用 CLASSIC_TURN_PENALTY(1), score 用 PLAN_COST_PUSH_DIR_CHANGE(2);
+//             ② score 有复合推段罚 PLAN_COST_COMPOUND_PUSH_PENALTY, g 没有;
+//             ③ g 有 PLAN_COST_DOOMED_PUSH_PENALTY(搜索剪枝用), score 没有。
+//   开启后 (仅 g 侧改动, score 不动):
+//     · 换向罚改用 PLAN_COST_PUSH_DIR_CHANGE, 与 score 同值;
+//     · g 内按与 score 完全一致的"新段判据"累加复合推段罚;
+//     · doomed 罚保留 —— 它只在 mobility==0 的死推上触发, 不会出现在最终最优
+//       路径里, 故不破坏 g≈score; 仅作搜索期避坑剪枝。
+//   admissible 不变 (h 仍只估推动步数, 是新 g 的下界 → A* 仍最优)。
+//   ⚠ 这是行为改变, 会改 A* 返回的路径与外层选箱; 当前无离线测试可验证,
+//      故默认注释关闭, 默认构建字节等价于历史。需在硬件上 A/B 验证后再决定是否常开。
+//#define SUBTASK_G_ALIGN_SCORE
 
 // ── 4. 地图常量 ───────────────────────────────────────────────────────
 
