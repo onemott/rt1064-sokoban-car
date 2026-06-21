@@ -13,7 +13,7 @@ extern "C" {
 // 改动本宏后重新编译即生效. 不动第一套 (IMU963RA) 任何字节.
 // ============================================================
 #ifndef IMU2_ENABLED
-#define IMU2_ENABLED  (1)
+#define IMU2_ENABLED  (0)
 #endif
 
 // 引脚 / SPI / 量程宏: 永远可见 (宏定义不占内存, 仅文本替换).

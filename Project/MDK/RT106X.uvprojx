@@ -2266,16 +2266,6 @@
               <FilePath>..\CODE\serial_uart.h</FilePath>
             </File>
             <File>
-              <FileName>zf_device_imu963ra.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\CODE\zf_device_imu963ra.c</FilePath>
-            </File>
-            <File>
-              <FileName>zf_device_imu963ra.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\CODE\zf_device_imu963ra.h</FilePath>
-            </File>
-            <File>
               <FileName>My_all_headfile.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\My_all_headfile.h</FilePath>
@@ -2426,14 +2416,14 @@
               <FilePath>..\\CODE\\simple_kf.h</FilePath>
             </File>
             <File>
-              <FileName>semantic_solver_port.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\CODE\semantic_solver_port.h</FilePath>
-            </File>
-            <File>
               <FileName>semantic_solver_port.cpp</FileName>
               <FileType>8</FileType>
               <FilePath>..\CODE\semantic_solver_port.cpp</FilePath>
+            </File>
+            <File>
+              <FileName>semantic_solver_port.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\semantic_solver_port.h</FilePath>
             </File>
             <File>
               <FileName>semantic_solver_v30_port.cpp</FileName>
@@ -2444,6 +2434,16 @@
               <FileName>semantic_solver_v30_port.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\\CODE\\semantic_solver_v30_port.h</FilePath>
+            </File>
+            <File>
+              <FileName>zf_device_imu963ra.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\CODE\zf_device_imu963ra.c</FilePath>
+            </File>
+            <File>
+              <FileName>zf_device_imu963ra.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\zf_device_imu963ra.h</FilePath>
             </File>
             <File>
               <FileName>zf_device_imu963ra_b.c</FileName>
@@ -4718,16 +4718,6 @@
               <FilePath>..\CODE\serial_uart.h</FilePath>
             </File>
             <File>
-              <FileName>zf_device_imu963ra.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\CODE\zf_device_imu963ra.c</FilePath>
-            </File>
-            <File>
-              <FileName>zf_device_imu963ra.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\CODE\zf_device_imu963ra.h</FilePath>
-            </File>
-            <File>
               <FileName>My_all_headfile.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\My_all_headfile.h</FilePath>
@@ -4878,14 +4868,14 @@
               <FilePath>..\\CODE\\simple_kf.h</FilePath>
             </File>
             <File>
-              <FileName>semantic_solver_port.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\CODE\semantic_solver_port.h</FilePath>
-            </File>
-            <File>
               <FileName>semantic_solver_port.cpp</FileName>
               <FileType>8</FileType>
               <FilePath>..\CODE\semantic_solver_port.cpp</FilePath>
+            </File>
+            <File>
+              <FileName>semantic_solver_port.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\semantic_solver_port.h</FilePath>
             </File>
             <File>
               <FileName>semantic_solver_v30_port.cpp</FileName>
@@ -4896,6 +4886,16 @@
               <FileName>semantic_solver_v30_port.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\\CODE\\semantic_solver_v30_port.h</FilePath>
+            </File>
+            <File>
+              <FileName>zf_device_imu963ra.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\CODE\zf_device_imu963ra.c</FilePath>
+            </File>
+            <File>
+              <FileName>zf_device_imu963ra.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\zf_device_imu963ra.h</FilePath>
             </File>
             <File>
               <FileName>zf_device_imu963ra_b.c</FileName>
