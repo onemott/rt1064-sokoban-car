@@ -1,5 +1,44 @@
 # Changelog
 
+## imu2-mirror — 2026-06-21 16:10
+
+> **第二套 IMU963RA 镜像 (SPI3/B0~B3, PIT_CH3 5ms, 默认禁用). 完整克隆第一套驱动逻辑, 命名 _b 后缀, 共用 current_angle_start_flag 同步启停积分.**
+
+### Added
+
+- `Project/CODE/zf_device_imu963ra_b.h` / `.c`: 第二套 IMU 头/驱动
+  - 引脚对照: `C20=CS / C21=MISO / C22=MOSI / C23=SCK` (IMU1, SPI4) → `B3=CS / B2=MISO / B1=MOSI / B0=SCK` (IMU2, SPI3)
+  - SPI 模式/速度/量程/零偏校准 (200 次 × 10ms ≈ 2s) 全部跟 IMU1 一致
+  - PIT 通道: `PIT_CH1` (IMU1) → `PIT_CH3` (IMU2, RT1064 PIT_CH3 当前空闲)
+  - 寄存器宏复用 IMU963RA_* (同型号芯片, 不重复定义)
+  - 总开关 `#define IMU2_ENABLED (0)`, 默认禁用, 改 1 + Keil 工程加 .c/.h + 重编译即生效
+
+### Changed
+
+- `motion_model.h`: `extern float current_angle_b;` (+6 行, 含注释)
+- `motion_model.c`: `float current_angle_b = 0.0f;` (+3 行, 含注释)
+- `My_all_headfile.h`: `#include "zf_device_imu963ra_b.h"` (+1 行)
+- `main.c`: `#if IMU2_ENABLED imu963ra_b_thread(); #endif` (+3 行)
+
+### 设计要点 - 命名空间 + 共用
+
+- 独立变量 (命名 _b 后缀, 跟 IMU1 互不影响): `current_angle_b / IMU_offset_b[3] / gyro_x/y/z_dps_b` + `imu963ra_b_acc/gyro/mag_x/y/z`
+- 独立 heading API: `imu_heading_b_default_get/set_deg` + MSH 命令 `set_boot_angle_b <int>` + `imu963ra_b_thread`
+- **共用 `current_angle_start_flag`**: 两套 IMU 同步启停积分, 航向是单一全局概念, per-IMU 区分是 over-engineering (详见 commit message rationale)
+
+### 第一套严格未动
+
+- `zf_device_imu963ra.c` / `.h`: 字节级未动 (git diff 验证 0 行)
+- 引脚/逻辑/PIT 通道/heading API 全部跟改动前一致
+- 仅新增 `current_angle_b` 命名空间, 不污染现有 extern
+
+### 用户操作
+
+1. 改 `zf_device_imu963ra_b.h` line ~25 `#define IMU2_ENABLED (0)` → `(1)`
+2. Keil 工程: 右击 Project/CODE 文件夹 → Add Existing Files → 选 `zf_device_imu963ra_b.c` 和 `.h`
+3. 重新编译烧录
+4. 串口命令 `set_boot_angle_b <角度>` 设 IMU2 默认航向; `imu963ra_b_thread` 跑第二套
+
 ## cleanup-line-ending + 含用户手动改动 — 2026-06-21 15:38
 
 > **混合 commit: 行尾 CRLF→LF normalize (imu963ra.c / main.c, 纯格式无代码改动) + 用户手动微调 (maps.h / semantic_solver_port.h / main.c) + 删 6 个旧串口日志**
