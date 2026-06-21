@@ -367,6 +367,8 @@ enum {
     PROF_REDUCE,     // └ 其中 reduce_path_turns(EXPAND 的子集, 不计入合计)
     PROF_GOAL,       // 每子任务一次的 goal-dist BFS(启发式表, while 循环之前)
     PROF_SCORE,      // score_plan_actions(规划层, lookahead 反复调用)
+    PROF_SUBTASK,    // 整个 solve_subtask_by_pos 函数体(聚合, 含上面 SCAN/BFS/DIR/EXPAND/GOAL;
+                     //   不计入 leaf 合计, 仅用于把 OTHER 拆成"子任务内未细分"vs"子任务外")
     PROF_N
 };
 #ifdef __cplusplus
