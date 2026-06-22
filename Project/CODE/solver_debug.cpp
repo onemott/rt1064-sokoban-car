@@ -833,24 +833,10 @@ int sdbg_info(int argc, char** argv)
             if (wall_removed) ++bombs;
         }
 
-        // 加权比赛时间估算 (经验权重, 后续标定调整)
-        // 权重含义: move=直线走一格, turn=方向改变一次, push=推一格, bomb=炸一次
-        static const uint32_t W_MOVE = 300;
-        static const uint32_t W_TURN = 600;
-        static const uint32_t W_PUSH = 400;
-        static const uint32_t W_BOMB = 1500;
-        uint32_t est_ms = moves * W_MOVE + turns_total * W_TURN +
-                          pushes * W_PUSH + bombs * W_BOMB;
-
         rt_kprintf("  --- Path Quality ---\n");
         rt_kprintf("  Moves: %u  Pushes: %u  Turns: %u  Bombs: %u\n",
                    (unsigned)moves, (unsigned)pushes,
                    (unsigned)turns_total, (unsigned)bombs);
-        rt_kprintf("  Est. race time: %u ms (%u.%03us)  [w: move=%u turn=%u push=%u bomb=%u]\n",
-                   (unsigned)est_ms,
-                   (unsigned)(est_ms / 1000u), (unsigned)(est_ms % 1000u),
-                   (unsigned)W_MOVE, (unsigned)W_TURN,
-                   (unsigned)W_PUSH, (unsigned)W_BOMB);
     }
 
     rt_kprintf("===============================\n");
