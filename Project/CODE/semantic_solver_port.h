@@ -37,16 +37,6 @@
 // 0 = 关闭按键单步调试，求解器不在断点处暂停
 #define ENABLE_BUTTON_STEP_DEBUG 1
 
-// Phase 1 观察提前跳过：
-// 1. 不再依赖连续 ID/最小未使用槽位；允许本局实际参与的 ID 集合是稀疏的。
-// 2. 仅当“已观测箱/目的地槽位集合做闭包后”已唯一覆盖本局总配对数时，
-//    才允许为最后 1 个未观测箱子/目的地合成 real_id，或同时补最后 1 对。
-// 3. 若闭包仍不能唯一确定本局参与槽位集合，则继续逐点观察，不做自动补全。
-// 前提：box_count == target_count 且固定槽位一一配对（A<->0, B<->1, ...）
-// 0 = 原行为（逐点观察至全部 verified）
-// 1 = 启用提前跳过（默认，可节省最后 1~2 个观察点）
-#define ENABLE_SEMANTIC_OBSERVE_SKIP   1
-
 // Phase 1 单目标识别失败（超时/坏 ID）后允许的最大重试次数。
 // 达到上限后不再继续重试该目标；若剩余目标也无法通过闭包唯一补全收敛，
 // 则明确报错退出，避免无限重试或把失败目标伪装成 verified。
@@ -903,38 +893,24 @@ private:
 
     struct ObservationPlan {
         bool exists;
-        bool skip_inference;
         bool reachable;
-        bool synth_box;
-        bool synth_target;
         ObservationTargetType type;
         int index;
         int peer_index;
-        int box_index;
-        int target_index;
         point target_pos;
         point observe_pos;
         int path_cost;
-        char synthetic_box_real_id;
-        char synthetic_target_real_id;
         SimpleVector<point> path;
 
         ObservationPlan()
             : exists(false),
-              skip_inference(false),
               reachable(false),
-              synth_box(false),
-              synth_target(false),
               type(ObservationTargetType::BOX),
               index(-1),
               peer_index(-1),
-              box_index(-1),
-              target_index(-1),
               target_pos(-1, -1),
               observe_pos(-1, -1),
               path_cost(999999),
-              synthetic_box_real_id(0),
-              synthetic_target_real_id(0),
               path(0) {}
     };
 
@@ -960,10 +936,6 @@ private:
     bool collect_verified_semantic_slot_counts(int box_slot_count[10],
                                                int target_slot_count[10]) const;
     bool apply_semantic_closure_inference();
-    bool infer_closure_unique_semantic_slots(bool infer_box_slot,
-                                             bool infer_target_slot,
-                                             int* inferred_box_idx,
-                                             int* inferred_target_idx) const;
     int semantic_observation_retry_penalty(bool is_box, int index) const;
     bool semantic_observation_retry_exhausted(bool is_box, int index) const;
     void mark_semantic_observation_success(bool is_box, int index, char real_id);

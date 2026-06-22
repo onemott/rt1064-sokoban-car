@@ -1,5 +1,63 @@
 # Changelog
 
+## obs-skip-merge-unify-closure — 2026-06-22 [日期占位, 用户填]
+
+> **合并 Phase 1 双闭包推断入口, 删除 `ENABLE_SEMANTIC_OBSERVE_SKIP` 机制 + A* 前置剪枝。原 `infer_closure_unique_semantic_slots` + `apply_semantic_closure_inference` 数学等价 (引理 1/2 证), 统一收敛到 `apply_*` 唯一入口; `plan_next_semantic_observation` 入口预跑一次推断, 收敛后立即 has_pending 早退, 省下原代码每轮 N 次 `find_best_observation_path`(BFS+A*)。烧板验证: 路径行为与改动前 100% 一致, 不降速、不损路径质量。净删 175 行代码。**
+
+### 结论 / 收益
+
+- **两个闭包函数本质等价**: `infer_*` 用 `total_confirmed >= N`, `apply_*` 严格分支用 `observed_counts_closed` + 批量分支用 `total_confirmed == N` + `missing_slots == 1`。两者在 `unv_box==1` 时数学上推同一个 slot (引理 2)。把它们合并消除一个开关 + 一组重复代码。
+- **A\* 前置剪枝**: 入口先调 `apply_*()`, 若 has_pending 因此归零就在 obstacles 构建和 A* 循环之前 return false。Phase 1 末轮 (最常见的 closure 收尾轮) 省下 N 次 `find_best_observation_path`(与 [[solver-perf-profiling-findings]] 列的 BFS+A* 热点重叠)。
+- **删的代码 = 死代码**: 原 `#if ENABLE_SEMANTIC_OBSERVE_SKIP` 块下"双侧合成"分支 (synth_box && synth_target) 永远走不到 (4853 1v1 闭包优先拦截); skip_plan 携带的 `box_index/target_index/synthetic_*_real_id` 5 个字段也只在该死分支用。
+- **路径质量保证**: 推断只标 verified + 写 real_id, 不改 box/target 的 id/pos。Phase 2 输入 (real_id 配对) 与原 `=1` 链路 100% 等价, 输出路径必然 100% 等价 (已烧板验证)。
+- **可观测性轻微变化**: 闭包推断瞬间完成, 不再调 capture_replay_frame / print_grid (原 skip_plan 消费里的两个 const 方法, 无算法副作用)。真实观察成功后的 replay 帧仍连续记录。
+
+### Changed
+
+- **`Project/CODE/semantic_solver_port.h` (净 -28 行)**
+  - 删宏 `#define ENABLE_SEMANTIC_OBSERVE_SKIP` 及 9 行注释 (原 40–48 行)。
+  - `ObservationPlan` struct 删 5 个字段 (`skip_inference`, `synth_box`, `synth_target`, `synthetic_box_real_id`, `synthetic_target_real_id`) + `box_index/target_index` 共 7 字段及其初始化。
+  - 删私有方法声明 `infer_closure_unique_semantic_slots(...)`。
+
+- **`Project/CODE/semantic_solver_port.cpp` (净 -147 行)**
+  - 删 `infer_closure_unique_semantic_slots(...)` 整个函数 (67 行)。
+  - `plan_next_semantic_observation` 入口加 `apply_semantic_closure_inference()` 预调用 + has_pending 早退分支 (优化 ① 前置剪枝)。
+  - 删函数末尾 `unv_box==1 && unv_tgt==1` 1v1 闭包检查块 (15 行) 和整个 `#if ENABLE_SEMANTIC_OBSERVE_SKIP ... #endif` 块 (35 行) —— 功能已被入口预调用覆盖。
+  - 主循环 (Phase 1 while) 删 `if (plan.skip_inference) { ... continue; }` 整个 skip_plan 消费分支 (28 行)。
+  - 真实观察成功后的 `apply_*()` 调用加 [防御 ⑥] 注释, 说明它与入口调用形成"双锚点"幂等闭包。
+  - `apply_semantic_closure_inference` 函数加唯一入口注释 (引理 1/2 数学保证 + 触发点列表)。
+
+### 验证
+
+- 烧板实测: 路径行为与改动前 100% 一致 (用户确认)。
+- 数学引理:
+  - **引理 1** (`total_confirmed >= N` 等价 `== N`): `confirmed[k] >= B[k]` 且 `confirmed[k] <= B_true[k]`, `Σ B_true[k] = N` ⟹ `Σ confirmed[k] <= N`, 故 `>= N ⟺ == N`。
+  - **引理 2** (单侧 unv==1 时推断唯一正确): `confirmed[k] == B_true[k]` 全 k 成立; 唯一未观察 box 的真值 k* 满足 `B[k*] < confirmed[k*]`, 其它 k 满足 `B[k] == confirmed[k]`, 故 box_candidate 唯一 = k*。
+- 无残留: grep `ENABLE_SEMANTIC_OBSERVE_SKIP|infer_closure_unique|skip_inference|synth_box|synth_target|synthetic_*_real_id` 在 Project/CODE/ 下仅剩追溯性注释, 无任何代码引用 (`__sdbg_repro` 归档目录的旧副本不计)。
+
+### 回退
+
+- 回退点 tag: `_before_obs_skip_merge` (HEAD 在重构前)。
+- 回退分支: `refactor/obs-skip-merge-v2` (本次重构所在分支)。
+- 一键回退: `git reset --hard _before_obs_skip_merge`。
+
+## stage3-ocram-code-bricked — 2026-06-22 21:13
+
+> **Stage3(求解器代码放 OCRAM): scatter 路由正确、余量充足、MPU 可执行, 但烧录后立刻死机(无串口输出)。根因是 I-cache 在 scatter copy 前已开, copy 后无 cache maintenance → I-fetch 拿到上电随机值 → HardFault。放弃, 终局接受 ±2% 缓存噪声。**
+
+### 结论 / 教训
+
+- **OCRAM 做可执行区有 I/D-cache 一致性坑**: `SystemInit()` 在 `__main/scatter copy` 之前开 I-cache + D-cache。scatter copy 写 OCRAM 时内容驻留 D-cache, 不保证回写。CPU 首次从 OCRAM 取指令时 I-cache 从物理存储 fetch 到的是上电随机值 → 解码非法指令 → HardFault → 无串口无任何输出。
+- **A\* 热表(bss OCRAM_CACHE)一直正常的原因是**: 它们是 ZI 零初始化数据段, 走 D-cache 纯数据通道, 不涉及 I-cache, 从不触发此问题。代码和数据对 cache 一致性的要求不同。
+- 要修通需侵入 startup 序列(在 scatter copy 后 `CleanDCache` + `InvalidateICache` + `DSB/ISB`), 或让 SystemInit 推迟开 cache —— 两条路都严重破坏既有启动假设, 对消除 ±2% 良性噪声的目标投入产出比极低。
+- **终局结论**: 可缓存 SDRAM 的 ±2% solve 时间是良性缓存噪声, **接受**, benchmark 用同一二进制对比、不跨构建比绝对数。三个路径走通: SDREAM 固定钉(坑)/OCRAM 代码(一致性坑)/ITCM 热子集(余量 64KB<95KB, 需精确捕获热调用树成本高)。不再投入。
+- (过程教训: armclang scatter 支持 `semantic_solver_port.o(.text*)` 语法选择单个 .o 的所有 -ffunction-sections 代码段; 但链接正确 ≠ 运行时正确, 必须考虑 cache maintenance。)
+
+### Changed
+
+- `Project/MDK/scf/MIMXRT1064xxxxx_flexspi_nor.scf` 和 AB worktree 同一文件: OCRAM_cache 区加过 `semantic_solver_port.o(.text*)`、已 revert。HEAD 无改动的文件。
+- 内存 `sdbg-solve-time-layout-sensitive` 同步更新 Stage3 根因和终局结论。
+
 ## stage2-reverted-sdram-pin-backfired — 2026-06-21 20:38
 
 > **Stage2(scatter 把求解器代码钉到 SDRAM 固定基址 0x80000400)实测净亏, 已回退。固定地址使 A/B 方差略缩(118→86ms), 但两 build 绝对耗时暴涨 ~600ms/13%(A 4634→5233, B 4752→5319) —— 95KB 代码连续摆在该固定位造成更重的 L1 I-cache 自冲突。违反"不降性能"原则, 回退两个 scatter 到 Stage1 后状态。Stage1(固定堆基址)保留。**

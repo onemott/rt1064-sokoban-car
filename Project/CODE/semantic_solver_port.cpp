@@ -4408,6 +4408,17 @@ void SemanticSolver::mark_semantic_observation_failure(bool is_box, int index) {
     if (targets[index].obs_attempts < 255) ++targets[index].obs_attempts;
 }
 
+// [优化⑤] 唯一闭包推断入口 (合并自原 infer_closure_unique_semantic_slots).
+//   触发点:
+//     1. plan_next_semantic_observation 入口 (A* 前置剪枝, 省 N 次 BFS+A*)
+//     2. 一次真实观察成功后 (主循环 8308 行, 增量收敛剩余物)
+//   数学保证 (引理 1/2):
+//     - 严格分支 (4448 行): observed_counts_closed + unv_box==1 && unv_tgt==1 -> 取
+//       一个未用 synth_slot 同时标 box/target.
+//     - 批量分支 (4502 行): total_confirmed == N (sum max(B[k],T[k]) == active_box)
+//       -> 每侧若只缺 1 个 slot 且 missing_total == unverified_side, 排除法填.
+//   推断只标 verified + 写 real_id, 不改 id/pos. 失败 (条件未满足) 返 false, 无副作用.
+//   原 ENABLE_SEMANTIC_OBSERVE_SKIP 机制已删除: 它的"单侧 1 个推断"被批量分支 cover.
 bool SemanticSolver::apply_semantic_closure_inference() {
     int active_box_count = 0;
     for (int i = 0; i < box_count; ++i) {
@@ -4554,76 +4565,19 @@ bool SemanticSolver::apply_semantic_closure_inference() {
     return changed;
 }
 
-bool SemanticSolver::infer_closure_unique_semantic_slots(bool infer_box_slot,
-                                                         bool infer_target_slot,
-                                                         int* inferred_box_idx,
-                                                         int* inferred_target_idx) const {
-    if (!infer_box_slot && !infer_target_slot) return false;
-    if (infer_box_slot && !inferred_box_idx) return false;
-    if (infer_target_slot && !inferred_target_idx) return false;
-    if (inferred_box_idx) *inferred_box_idx = -1;
-    if (inferred_target_idx) *inferred_target_idx = -1;
-
-    int active_box_count = 0;
-    for (int i = 0; i < box_count; ++i) {
-        if (boxes[i].active) ++active_box_count;
-    }
-    if (active_box_count <= 0 || active_box_count != target_count || active_box_count > 10) {
-        return false;
-    }
-
-    int box_slot_count[10];
-    int target_slot_count[10];
-    if (!collect_verified_semantic_slot_counts(box_slot_count, target_slot_count)) {
-        return false;
-    }
-
-    bool closure_slot[10] = {0};
-    int closure_count = 0;
-    for (int k = 0; k < 10; ++k) {
-        if (box_slot_count[k] > 0 || target_slot_count[k] > 0) {
-            closure_slot[k] = true;
-            ++closure_count;
-        }
-    }
-    // 基于镜像观察的闭包判定:配对规则 letter↔digit 固定,
-    // 观察到一个 slot 的箱子就暗示对应目标槽在(反之亦然)。
-    // confirmed[k] = max(箱子观察数, 目标观察数)
-    // 当 sum(confirmed[k]) == active_box_count 时,所有 real_id 的
-    // 数量分布已完全确定,剩余未观察物品可通过排除法推出来。
-    int total_confirmed = 0;
-    for (int k = 0; k < 10; ++k) {
-        int conf = (box_slot_count[k] > target_slot_count[k])
-                   ? box_slot_count[k] : target_slot_count[k];
-        total_confirmed += conf;
-    }
-    if (total_confirmed < active_box_count) return false;
-
-    int box_candidate = -1;
-    int target_candidate = -1;
-    for (int k = 0; k < 10; ++k) {
-        if (!closure_slot[k]) continue;
-        int confirmed = (box_slot_count[k] > target_slot_count[k])
-                        ? box_slot_count[k] : target_slot_count[k];
-        if (infer_box_slot && box_slot_count[k] < confirmed) {
-            if (box_candidate >= 0) return false;
-            box_candidate = k;
-        }
-        if (infer_target_slot && target_slot_count[k] < confirmed) {
-            if (target_candidate >= 0) return false;
-            target_candidate = k;
-        }
-    }
-
-    if (infer_box_slot && box_candidate < 0) return false;
-    if (infer_target_slot && target_candidate < 0) return false;
-    if (inferred_box_idx) *inferred_box_idx = box_candidate;
-    if (inferred_target_idx) *inferred_target_idx = target_candidate;
-    return true;
-}
-
 bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
     if (!plan) return false;
+
+    // [优化⑤+①] 函数入口预跑闭包推断 + has_pending 前置剪枝:
+    //   - 把原 4852 行 1v1 闭包检查 + 原 #if ENABLE_SEMANTIC_OBSERVE_SKIP 块的功能
+    //     合并到这里, 它们的数学条件都被 apply_semantic_closure_inference 包含
+    //     (见 引理 1/2: total_confirmed >= N + observed_counts_closed 双阈值).
+    //   - 推断完后立即重算 has_pending, 若全部 verified 就在 A* 循环之前退出,
+    //     省下原代码 4751-4838 对每个 unverified 物的 find_best_observation_path
+    //     (含 BFS + A*, 与 [[solver-perf-profiling-findings]] 列的热点重叠).
+    //   - 推断不改变 box/target 的 id 和 pos, 只标 verified + 写 real_id,
+    //     phase 2 输入完全等价于"全部走真实观察后的状态" -> 路径质量不降.
+    apply_semantic_closure_inference();
 
     ObservationPlan best_plan;
     ObservationPlan fallback_plan;
@@ -4634,6 +4588,20 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
     int unv_tgt = 0;
     int last_unv_box_idx = -1;
     int last_unv_tgt_idx = -1;
+
+    // 早查 has_pending: 推断收敛后若无 unverified 物, 直接返回, 跳过 obstacles 构建和 A* 循环
+    for (int i = 0; i < box_count; ++i) {
+        if (boxes[i].active && !boxes[i].verified) { has_pending = true; break; }
+    }
+    if (!has_pending) {
+        for (int i = 0; i < target_count; ++i) {
+            if (!targets[i].verified) { has_pending = true; break; }
+        }
+    }
+    if (!has_pending) {
+        *plan = ObservationPlan();
+        return false;
+    }
 
     SimpleVector<point> obstacles;
     build_identification_obstacles(obstacles);
@@ -4842,57 +4810,13 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
         return false;
     }
 
-    // 2026-06-17 [pairdriven-1v1-closure-skip] unv_box==1 && unv_tgt==1 时
-    //   先试 apply_semantic_closure_inference, 它用 observed_counts_closed 推
-    //   最后 1 对 (closure 互补: box_count[k]==target_count[k] 对所有 k).
-    //   修 infer_closure_unique_semantic_slots L4329 严苛 total_confirmed>=active_box_count
-    //   漏掉: 3 箱 3 target 已知 2 配对 (box A→t1, B→t2), 剩 box C+t0 各 0 slot
-    //   互补 → 闭包推断天然最后一对, 不需要实际观察 (物理不可能撞墙过去).
-    //   修前: 走观察 → 走不通 → STUCK; 修后: closure 推, 进 Step B 重建 mapping.
-    if (unv_box == 1 && unv_tgt == 1) {
-        if (apply_semantic_closure_inference()) {
-            SDBG_LOG("[SEM-PD-SKIP] closure inferred last 1v1 pair, "
-                     "skip observation\n");
-            *plan = ObservationPlan();
-            return false;  // 全部识别, run_one_observation_round 退出 → Step B
-        }
-    }
-
-#if ENABLE_SEMANTIC_OBSERVE_SKIP
-    bool need_box_skip = (unv_box == 1 && last_unv_box_idx >= 0);
-    bool need_target_skip = (unv_tgt == 1 && last_unv_tgt_idx >= 0);
-    if (need_box_skip || need_target_skip) {
-        int inferred_box_idx = -1;
-        int inferred_target_idx = -1;
-        if (infer_closure_unique_semantic_slots(need_box_skip,
-                                                need_target_skip,
-                                                &inferred_box_idx,
-                                                &inferred_target_idx)) {
-            ObservationPlan skip_plan;
-            skip_plan.exists = true;
-            skip_plan.skip_inference = true;
-            skip_plan.reachable = true;
-            skip_plan.synth_box = need_box_skip;
-            skip_plan.synth_target = need_target_skip;
-            if (need_box_skip) {
-                skip_plan.box_index = last_unv_box_idx;
-                skip_plan.synthetic_box_real_id = (char)('A' + inferred_box_idx);
-                skip_plan.target_pos = boxes[last_unv_box_idx].pos;
-            }
-            if (need_target_skip) {
-                skip_plan.target_index = last_unv_tgt_idx;
-                skip_plan.synthetic_target_real_id = (char)('0' + inferred_target_idx);
-                if (!need_box_skip) {
-                    skip_plan.target_pos = targets[last_unv_tgt_idx].pos;
-                }
-            }
-            skip_plan.observe_pos = player;
-            skip_plan.path_cost = 0;
-            *plan = skip_plan;
-            return true;
-        }
-    }
-#endif
+    // [优化⑤备注] 原 4852 行 unv_box==1 && unv_tgt==1 的 1v1 闭包检查 +
+    //   原 #if ENABLE_SEMANTIC_OBSERVE_SKIP 块的 infer_closure_unique_semantic_slots
+    //   skip plan 构造, 已合并到函数入口处一次性调 apply_semantic_closure_inference.
+    //   数学等价性: 引理 1 证 total_confirmed >= N 等价于 sum confirmed == N;
+    //              引理 2 证 unv_box==1 时 box_candidate 唯一 = unverified 物的真值 real_id.
+    //   推断后立即重算 has_pending, 全部 verified -> 函数前部已 return false.
+    //   仍有 unverified -> 落到下面 has_reachable/has_fallback 分支走真实观察.
 
     if (has_reachable) {
         *plan = best_plan;
@@ -8205,34 +8129,10 @@ void SemanticSolver::solve() {
                 break;
             }
 
-            if (plan.skip_inference) {
-                if (plan.synth_box && plan.box_index >= 0 && plan.box_index < box_count) {
-                    mark_semantic_observation_success(true, plan.box_index, plan.synthetic_box_real_id);
-                }
-                if (plan.synth_target && plan.target_index >= 0 && plan.target_index < target_count) {
-                    mark_semantic_observation_success(false, plan.target_index, plan.synthetic_target_real_id);
-                }
-
-                if (plan.synth_box && plan.synth_target) {
-                    PRINT_MSG("Skip-Pair Box %c <-> Tgt %c (syn %c/%c)\n",
-                              boxes[plan.box_index].id,
-                              targets[plan.target_index].id,
-                              boxes[plan.box_index].real_id,
-                              targets[plan.target_index].real_id);
-                } else if (plan.synth_target) {
-                    PRINT_MSG("Skip-Target Tgt %c (syn %c)\n",
-                              targets[plan.target_index].id,
-                              targets[plan.target_index].real_id);
-                } else if (plan.synth_box) {
-                    PRINT_MSG("Skip-Box Box %c (syn %c)\n",
-                              boxes[plan.box_index].id,
-                              boxes[plan.box_index].real_id);
-                }
-                capture_replay_frame();
-                print_grid();
-                apply_semantic_closure_inference();
-                continue;
-            }
+            // [优化⑤] 原 plan.skip_inference 消费分支已删除.
+            //   闭包推断现在统一由 plan_next_semantic_observation 入口 + 真实观察成功后
+            //   (见下面的 apply_semantic_closure_inference() 调用) 触发,
+            //   不再下发"合成 plan"占用一个 while 迭代. 数学等价, 代码更扁.
 
             bool is_box = (plan.type == ObservationTargetType::BOX);
             int target_idx = plan.index;
@@ -8416,6 +8316,12 @@ void SemanticSolver::solve() {
                 if (!dry_run) {
                     buzzer_try_send(1); // 成功单响
                 }
+                // [防御⑥] 真实观察成功后再跑一次闭包推断:
+                //   - 当 total_confirmed 刚好补到 N 或某 slot 出现 missing_slots==1 时,
+                //     这里能把剩余未识别物批量直接 verify, 省下 1+ 次后续观察循环.
+                //   - 与函数入口的 apply_*() 形成"双锚点": 入口 = 进入下一轮规划前预收敛,
+                //     这里 = 一次真实观察的增量收敛. 两次调用都是幂等的(已 verified 的物
+                //     不会被重写), 没有副作用.
                 if (apply_semantic_closure_inference()) {
                     rt_kprintf("[OBS-P1] closure inference applied after %s observation\n",
                                observation_plan_type_name(is_box));
