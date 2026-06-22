@@ -779,6 +779,80 @@ int sdbg_info(int argc, char** argv)
     }
 
     rt_kprintf("  Auto-play: %s\n", dbg_auto_playing ? "RUNNING" : "stopped");
+
+    // ----- Algorithm Metrics (基于 replay frames 后处理, 求解链路 0 开销) -----
+    // 设计: 不在 solve() 中插桩, 而在 sdbg_info 调用时遍历已捕获的 dbg_frames
+    //       做 frame-diff 反推路径指标. 真实物理事件 (player 走/箱推/炸墙) 都已
+    //       存在 frames 里. estimated_ms 用经验权重做比赛时间估算, 标定后可调.
+    if (dbg_solved && dbg_frame_count >= 2) {
+        uint32_t moves = 0;          // 玩家走过的格子数
+        uint32_t pushes = 0;          // 推箱次数 (任一 box.pos 变化的帧)
+        uint32_t turns_total = 0;     // 玩家方向改变次数 (含 90° 和 180°)
+        uint32_t bombs = 0;           // 实际触发的爆炸数 (grid '#' 消失的帧)
+        int prev_dx = 0, prev_dy = 0;
+
+        for (int fi = 1; fi < dbg_frame_count; ++fi) {
+            const SolverReplayFrame& a = dbg_frames[fi - 1];
+            const SolverReplayFrame& b = dbg_frames[fi];
+
+            // 玩家位移 (曼哈顿)
+            int dx = b.player.x - a.player.x;
+            int dy = b.player.y - a.player.y;
+            int dist = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+            moves += dist;
+
+            // 方向变化 (only count if moved this frame)
+            if (dx != 0 || dy != 0) {
+                if ((prev_dx != 0 || prev_dy != 0) &&
+                    (prev_dx != dx || prev_dy != dy)) {
+                    ++turns_total;
+                }
+                prev_dx = dx; prev_dy = dy;
+            }
+
+            // 推箱: 任一 active box 的位置变化
+            for (int k = 0; k < a.box_count && k < b.box_count; ++k) {
+                if (a.boxes[k].active && b.boxes[k].active &&
+                    (a.boxes[k].pos.x != b.boxes[k].pos.x ||
+                     a.boxes[k].pos.y != b.boxes[k].pos.y)) {
+                    ++pushes;
+                    break;  // 一帧最多一次推 (sokoban 物理)
+                }
+            }
+
+            // 炸墙: grid 中 '#' 变非 '#' 的帧
+            bool wall_removed = false;
+            for (int r = 0; r < a.rows && r < SOLVER_REPLAY_MAX_ROWS && !wall_removed; ++r) {
+                for (int c = 0; c < a.cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
+                    if (a.grid[r][c] == '#' && b.grid[r][c] != '#') {
+                        wall_removed = true;
+                        break;
+                    }
+                }
+            }
+            if (wall_removed) ++bombs;
+        }
+
+        // 加权比赛时间估算 (经验权重, 后续标定调整)
+        // 权重含义: move=直线走一格, turn=方向改变一次, push=推一格, bomb=炸一次
+        static const uint32_t W_MOVE = 300;
+        static const uint32_t W_TURN = 600;
+        static const uint32_t W_PUSH = 400;
+        static const uint32_t W_BOMB = 1500;
+        uint32_t est_ms = moves * W_MOVE + turns_total * W_TURN +
+                          pushes * W_PUSH + bombs * W_BOMB;
+
+        rt_kprintf("  --- Path Quality ---\n");
+        rt_kprintf("  Moves: %u  Pushes: %u  Turns: %u  Bombs: %u\n",
+                   (unsigned)moves, (unsigned)pushes,
+                   (unsigned)turns_total, (unsigned)bombs);
+        rt_kprintf("  Est. race time: %u ms (%u.%03us)  [w: move=%u turn=%u push=%u bomb=%u]\n",
+                   (unsigned)est_ms,
+                   (unsigned)(est_ms / 1000u), (unsigned)(est_ms % 1000u),
+                   (unsigned)W_MOVE, (unsigned)W_TURN,
+                   (unsigned)W_PUSH, (unsigned)W_BOMB);
+    }
+
     rt_kprintf("===============================\n");
     return 0;
 }
