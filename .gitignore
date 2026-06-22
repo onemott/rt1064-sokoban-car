@@ -37,3 +37,6 @@ debug3.log
 debug4.log
 debug5.log
 debug6.log
+
+# 串口实时日志 (运行时 append)
+docs/plans/COM*_*.txt
