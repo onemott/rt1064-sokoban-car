@@ -6739,6 +6739,997 @@ bool SemanticSolver::decision_rank_phase2_tasks(const SimpleVector<int>& pending
 }
 #endif // ENABLE_PHASE2_GRAPH_RERANK
 
+#if ENABLE_PREID_PLANNING
+// ============================================================
+// frommao PreID main body: pick_bomb_candidate + run_loop (Phase 5, 2026-06-23)
+// Copied verbatim from frommao_Project/.../semantic_solver_port.cpp L6619-L7587 (969 lines)
+// Only edit: run_loop applied_deltas[MAX_BOXES] stack -> heap (13KB), see follow-up commit
+// ============================================================
+bool SemanticSolver::semantic_preid_pick_bomb_candidate(
+    const PreIdReachabilityReport& before,
+    const SimpleVector<point>& rejected,
+    const DecisionBombDelta* applied_deltas,
+    int applied_delta_count,
+    PreIdBombCandidate* out) {
+    if (!out || bomb_count <= 0) return false;
+
+    PreIdBombCandidate best;
+    best.found = false;
+    best.bomb_index = -1;
+    best.wall = point(-1, -1);
+    best.score = -CLASSIC_INF_COST;
+    best.bomb_cost = CLASSIC_INF_COST;
+    best.gain_box_any = 0;
+    best.gain_target_any = 0;
+    best.gain_reach = 0;
+    best.after = before;
+
+    int before_box_any[MAX_BOXES] = {0};
+    int before_target_any[MAX_TARGETS] = {0};
+    for (int bs = 0; bs < before.active_box_count; ++bs) {
+        for (int ts = 0; ts < before.target_count; ++ts) {
+            if (before.can_reach[bs][ts]) {
+                before_box_any[bs] = 1;
+                before_target_any[ts] = 1;
+            }
+        }
+    }
+
+    uint8_t verified_wall[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+    memset(verified_wall, 0, sizeof(verified_wall));
+    int verified_count = 0;
+    int useful_verified = 0;
+    int bomb_astar_trials = 0;
+    int box_push_astar_trials = 0;
+
+    PreIdReachabilityReport physical_before =
+        semantic_preid_evaluate_physical_reachability();
+    int physical_before_box_any[MAX_BOXES] = {0};
+    int physical_before_target_any[MAX_TARGETS] = {0};
+    for (int bs = 0; bs < physical_before.active_box_count; ++bs) {
+        for (int ts = 0; ts < physical_before.target_count; ++ts) {
+            if (!physical_before.can_reach[bs][ts]) continue;
+            physical_before_box_any[bs] = 1;
+            physical_before_target_any[ts] = 1;
+        }
+    }
+    box_push_astar_trials +=
+        physical_before.active_box_count * physical_before.target_count;
+    if (physical_before.perfect_matching) {
+        rt_kprintf("[PREID] physical ready match=%d/%d reach=%d; skip bomb preprocessing\n",
+                   physical_before.matched_count,
+                   physical_before.active_box_count,
+                   physical_before.reachable_count);
+        return false;
+    }
+    memcpy(before_box_any, physical_before_box_any, sizeof(before_box_any));
+    memcpy(before_target_any, physical_before_target_any, sizeof(before_target_any));
+
+    auto bomb_wall_order_cost = [](point bomb, point wall) -> int {
+        int dr = bomb.x - wall.x;
+        int dc = bomb.y - wall.y;
+        if (dr < 0) dr = -dr;
+        if (dc < 0) dc = -dc;
+        return dr + dc + ((dr > 0 && dc > 0) ? 1 : 0);
+    };
+
+    auto verify_wall_online = [&](point wall,
+                                  const int* bomb_order,
+                                  int bomb_order_count,
+                                  int expansion_score,
+                                  const char* source) -> bool {
+        if (wall.x <= 0 || wall.x >= rows - 1 ||
+            wall.y <= 0 || wall.y >= cols - 1) {
+            return false;
+        }
+        if (wall.x >= SOLVER_REPLAY_MAX_ROWS ||
+            wall.y >= SOLVER_REPLAY_MAX_COLS) {
+            return false;
+        }
+        if (!is_wall(wall.x, wall.y)) return false;
+        if (semantic_preid_candidate_rejected(wall, rejected)) return false;
+        if (verified_wall[wall.x][wall.y]) return false;
+        verified_wall[wall.x][wall.y] = 1;
+        ++verified_count;
+        rt_kprintf("[PREIDCHK] verify source=%s wall0=(%d,%d) wall1=(%d,%d) expansion=%d bombs=%d\n",
+                   source ? source : "unknown",
+                   wall.x, wall.y, wall.x + 1, wall.y + 1,
+                   expansion_score, bomb_order_count);
+
+        SimpleVector<point> removed;
+        collect_blast_tiles(wall, &removed,
+                            /*skip_player=*/true,
+                            /*skip_boxes=*/true);
+        if (removed.empty()) return false;
+
+        int best_bomb = -1;
+        int best_bomb_cost = CLASSIC_INF_COST;
+        SubtaskResult best_bomb_res =
+            {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+
+        SimpleVector<int> bomb_indices;
+        if (bomb_order && bomb_order_count > 0) {
+            for (int i = 0; i < bomb_order_count; ++i) {
+                if (bomb_order[i] >= 0 && bomb_order[i] < bomb_count) {
+                    bomb_indices.push_back(bomb_order[i]);
+                }
+            }
+        } else {
+            for (int b = 0; b < bomb_count; ++b) {
+                bomb_indices.push_back(b);
+            }
+            for (int i = 0; i < bomb_indices.size - 1; ++i) {
+                for (int j = i + 1; j < bomb_indices.size; ++j) {
+                    int di = bomb_wall_order_cost(bombs[bomb_indices[i]], wall);
+                    int dj = bomb_wall_order_cost(bombs[bomb_indices[j]], wall);
+                    if (di > dj) {
+                        int tmp = bomb_indices[i];
+                        bomb_indices[i] = bomb_indices[j];
+                        bomb_indices[j] = tmp;
+                    }
+                }
+            }
+        }
+
+        for (int bi = 0; bi < bomb_indices.size; ++bi) {
+            int b = bomb_indices[bi];
+            ++bomb_astar_trials;
+            SubtaskResult res = solve_subtask_by_pos(bombs[b], wall);
+            if (!res.success) continue;
+            int cost = score_subtask_result(res);
+            if (cost > SEMANTIC_PREID_MAX_BOMB_COST) continue;
+            best_bomb_cost = cost;
+            best_bomb = b;
+            best_bomb_res = res;
+            break;
+        }
+        if (best_bomb < 0) return false;
+
+        point saved_player = player;
+        point saved_bombs[MAX_BOXES];
+        int saved_bomb_count = bomb_count;
+        for (int b = 0; b < saved_bomb_count; ++b) {
+            saved_bombs[b] = bombs[b];
+        }
+
+        apply_blast_to_grid(grid, rows, cols, removed);
+        if (best_bomb < bomb_count - 1) {
+            bombs[best_bomb] = bombs[bomb_count - 1];
+        }
+        --bomb_count;
+        player = best_bomb_res.new_player_pos;
+#ifdef CLASSIC_BFS_CACHE
+        s_cached_goal_target = {-1, -1};
+#endif
+
+        PreIdReachabilityReport after = semantic_preid_evaluate_reachability();
+        int after_box_any[MAX_BOXES] = {0};
+        int after_target_any[MAX_TARGETS] = {0};
+        for (int bs = 0; bs < after.active_box_count; ++bs) {
+            for (int ts = 0; ts < after.target_count; ++ts) {
+                if (after.can_reach[bs][ts]) {
+                    after_box_any[bs] = 1;
+                    after_target_any[ts] = 1;
+                }
+            }
+        }
+
+        int gain_reach = 0;
+        int gain_box_any = 0;
+        int gain_target_any = 0;
+        int cmp_boxes = before.active_box_count < after.active_box_count
+                      ? before.active_box_count : after.active_box_count;
+        int cmp_targets = before.target_count < after.target_count
+                        ? before.target_count : after.target_count;
+        for (int bs = 0; bs < cmp_boxes; ++bs) {
+            if (!before_box_any[bs] && after_box_any[bs]) ++gain_box_any;
+            for (int ts = 0; ts < cmp_targets; ++ts) {
+                if (!before.can_reach[bs][ts] && after.can_reach[bs][ts]) {
+                    ++gain_reach;
+                }
+            }
+        }
+        for (int ts = 0; ts < cmp_targets; ++ts) {
+            if (!before_target_any[ts] && after_target_any[ts]) {
+                ++gain_target_any;
+            }
+        }
+
+        auto restore_after_verify = [&]() {
+            player = saved_player;
+            bomb_count = saved_bomb_count;
+            for (int b = 0; b < bomb_count; ++b) {
+                bombs[b] = saved_bombs[b];
+            }
+            for (int r = 0; r < removed.size; ++r) {
+                grid[removed[r].x][removed[r].y] = '#';
+            }
+#ifdef CLASSIC_BFS_CACHE
+            s_cached_goal_target = {-1, -1};
+#endif
+        };
+
+        PreIdReachabilityReport physical_after = after;
+        memset(physical_after.can_reach, 0, sizeof(physical_after.can_reach));
+        for (int ts = 0; ts < MAX_TARGETS; ++ts) {
+            physical_after.match_target_to_box_slot[ts] = -1;
+        }
+        physical_after.reachable_count = 0;
+        physical_after.matched_count = 0;
+        physical_after.perfect_matching = false;
+
+        int physical_after_box_any[MAX_BOXES] = {0};
+        int physical_after_target_any[MAX_TARGETS] = {0};
+        bool strict_new_push_verified = false;
+        int best_push_cost = CLASSIC_INF_COST;
+        auto verify_push_pair = [&](int bs, int ts) -> bool {
+            if (bs < 0 || bs >= cmp_boxes || ts < 0 || ts >= cmp_targets) return false;
+            if (!after.can_reach[bs][ts]) return false;
+            if (physical_after.can_reach[bs][ts]) return true;
+            int bi = after.active_box_indices[bs];
+            if (bi < 0 || bi >= box_count || !boxes[bi].active) return false;
+            ++box_push_astar_trials;
+            SubtaskResult push_res =
+                solve_subtask_by_pos(boxes[bi].pos, targets[ts].pos);
+            if (!push_res.success) return false;
+            int cost = score_subtask_result(push_res);
+            if (cost < best_push_cost) best_push_cost = cost;
+            physical_after.can_reach[bs][ts] = 1;
+            ++physical_after.reachable_count;
+            physical_after_box_any[bs] = 1;
+            physical_after_target_any[ts] = 1;
+            if (!physical_before.can_reach[bs][ts] &&
+                (!physical_before_box_any[bs] ||
+                 !physical_before_target_any[ts])) {
+                strict_new_push_verified = true;
+            }
+            return true;
+        };
+
+        for (int bs = 0; bs < cmp_boxes; ++bs) {
+            for (int ts = 0; ts < cmp_targets; ++ts) {
+                if (!after.can_reach[bs][ts]) continue;
+                if (physical_before.can_reach[bs][ts]) continue;
+                if (physical_before_box_any[bs] &&
+                    physical_before_target_any[ts]) {
+                    continue;
+                }
+                verify_push_pair(bs, ts);
+            }
+        }
+
+        if (!strict_new_push_verified) {
+            if (debug_stats) {
+                rt_kprintf("[PREIDCHK] reject wall0=(%d,%d) wall1=(%d,%d) reason=no_strict_physical_new node_match=%d/%d phys_before=%d/%d phys_after_reach=%d\n",
+                           wall.x, wall.y, wall.x + 1, wall.y + 1,
+                           after.matched_count, after.active_box_count,
+                           physical_before.matched_count,
+                           physical_before.active_box_count,
+                           physical_after.reachable_count);
+            }
+            restore_after_verify();
+            return false;
+        }
+
+        if (!after.perfect_matching) {
+            if (debug_stats) {
+                rt_kprintf("[PREIDCHK] reject wall0=(%d,%d) wall1=(%d,%d) reason=node_not_perfect node_match=%d/%d phys_before=%d/%d\n",
+                           wall.x, wall.y, wall.x + 1, wall.y + 1,
+                           after.matched_count, after.active_box_count,
+                           physical_before.matched_count,
+                           physical_before.active_box_count);
+            }
+            restore_after_verify();
+            return false;
+        }
+
+        for (int bs = 0; bs < cmp_boxes; ++bs) {
+            for (int ts = 0; ts < cmp_targets; ++ts) {
+                verify_push_pair(bs, ts);
+            }
+        }
+        for (int bs = 0; bs < physical_after.active_box_count; ++bs) {
+            int seen_targets[MAX_TARGETS] = {0};
+            if (semantic_preid_augment_match(bs,
+                                             physical_after,
+                                             seen_targets,
+                                             physical_after.match_target_to_box_slot)) {
+                ++physical_after.matched_count;
+            }
+        }
+        physical_after.perfect_matching =
+            (physical_after.matched_count == physical_after.active_box_count);
+        if (!physical_after.perfect_matching) {
+            if (debug_stats) {
+                rt_kprintf("[PREIDCHK] reject wall0=(%d,%d) wall1=(%d,%d) reason=physical_not_perfect node_match=%d/%d phys_after=%d/%d reach=%d strict=%d\n",
+                           wall.x, wall.y, wall.x + 1, wall.y + 1,
+                           after.matched_count, after.active_box_count,
+                           physical_after.matched_count,
+                           physical_after.active_box_count,
+                           physical_after.reachable_count,
+                           strict_new_push_verified ? 1 : 0);
+            }
+            restore_after_verify();
+            return false;
+        }
+
+        int physical_gain_box_any = 0;
+        int physical_gain_target_any = 0;
+        for (int bs = 0; bs < cmp_boxes; ++bs) {
+            if (!physical_before_box_any[bs] && physical_after_box_any[bs]) {
+                ++physical_gain_box_any;
+            }
+        }
+        for (int ts = 0; ts < cmp_targets; ++ts) {
+            if (!physical_before_target_any[ts] && physical_after_target_any[ts]) {
+                ++physical_gain_target_any;
+            }
+        }
+
+        restore_after_verify();
+
+        int score = physical_gain_box_any * 20000
+                  + physical_gain_target_any * 20000
+                  + gain_reach * 1000
+                  + removed.size * 50
+                  + expansion_score / 10
+                  - best_bomb_cost
+                  - best_push_cost / 4;
+        if (debug_stats) {
+            rt_kprintf("[PREIDCHK] accept source=%s wall0=(%d,%d) wall1=(%d,%d) bomb=%d bomb_cost=%d node_match=%d/%d phys_after=%d/%d gain_box=%d gain_tgt=%d score=%d\n",
+                       source ? source : "unknown",
+                       wall.x, wall.y, wall.x + 1, wall.y + 1,
+                       best_bomb,
+                       best_bomb_cost,
+                       after.matched_count, after.active_box_count,
+                       physical_after.matched_count,
+                       physical_after.active_box_count,
+                       physical_gain_box_any,
+                       physical_gain_target_any,
+                       score);
+        }
+        if (!best.found || score > best.score ||
+            (score == best.score && best_bomb_cost < best.bomb_cost)) {
+            best.found = true;
+            best.bomb_index = best_bomb;
+            best.wall = wall;
+            best.score = score;
+            best.bomb_cost = best_bomb_cost;
+            best.gain_box_any = physical_gain_box_any;
+            best.gain_target_any = physical_gain_target_any;
+            best.gain_reach = gain_reach;
+            best.after = after;
+        }
+        ++useful_verified;
+        return true;
+    };
+
+    for (int bs = 0; bs < before.active_box_count && !best.found; ++bs) {
+        int bi = before.active_box_indices[bs];
+        if (bi < 0 || bi >= box_count || !boxes[bi].active) continue;
+        for (int ts = 0; ts < before.target_count && !best.found; ++ts) {
+            if (physical_before.can_reach[bs][ts]) continue;
+            SimpleVector<point> through_path =
+                astar_path_through_walls(boxes[bi].pos, targets[ts].pos);
+            SimpleVector<point> path_walls = get_walls_in_path(through_path);
+            for (int wi = 0; wi < path_walls.size && !best.found; ++wi) {
+                verify_wall_online(path_walls[wi],
+                                   RT_NULL,
+                                   0,
+                                   0,
+                                   "preid-physical-missing-path");
+            }
+        }
+    }
+    if (best.found) {
+        rt_kprintf("[PREID] physical-missing fallback verified useful=%d bomb_astar=%d push_astar=%d\n",
+                   useful_verified,
+                   bomb_astar_trials,
+                   box_push_astar_trials);
+        *out = best;
+        return true;
+    }
+
+    auto build_local_delta_from_removed =
+        [&](const DecisionGraph& graph,
+            point wall,
+            const point* removed,
+            int removed_count,
+            DecisionBombDelta* out_delta) -> bool {
+        if (!out_delta || !removed || removed_count <= 0) return false;
+        memset(out_delta, 0, sizeof(*out_delta));
+        out_delta->wall = wall;
+        for (int i = 0; i < removed_count && i < DECISION_MAX_BLAST_TILES; ++i) {
+            out_delta->removed[out_delta->removed_count++] = removed[i];
+        }
+
+        const int dr4[4] = {-1, 1, 0, 0};
+        const int dc4[4] = {0, 0, -1, 1};
+        auto local_removed_node = [&](int r, int c) -> int {
+            for (int i = 0; i < out_delta->removed_count; ++i) {
+                if (out_delta->removed[i].x == r &&
+                    out_delta->removed[i].y == c) {
+                    return DECISION_NEW_NODE_BASE
+                         + r * SOLVER_REPLAY_MAX_COLS + c;
+                }
+            }
+            return -1;
+        };
+        auto add_delta_edge = [&](int from, int to) {
+            if (from < 0 || to < 0 || from == to) return;
+            if (decision_graph_has_edge(graph, from, to)) return;
+            for (int e = 0; e < out_delta->edge_count; ++e) {
+                if (out_delta->edges[e].from == from &&
+                    out_delta->edges[e].to == to) {
+                    return;
+                }
+            }
+            if (out_delta->edge_count < DECISION_MAX_DELTA_EDGES) {
+                out_delta->edges[out_delta->edge_count].from = from;
+                out_delta->edges[out_delta->edge_count].to = to;
+                ++out_delta->edge_count;
+            }
+        };
+
+        for (int ri = 0; ri < out_delta->removed_count; ++ri) {
+            point rp = out_delta->removed[ri];
+            int new_node = DECISION_NEW_NODE_BASE
+                         + rp.x * SOLVER_REPLAY_MAX_COLS + rp.y;
+            uint8_t new_type = decision_classify_cell(rp.x, rp.y,
+                                                      out_delta->removed,
+                                                      out_delta->removed_count);
+            for (int k = 0; k < 4; ++k) {
+                int nr = rp.x + dr4[k];
+                int nc = rp.y + dc4[k];
+                if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+                int neighbor_node = local_removed_node(nr, nc);
+                if (neighbor_node < 0) neighbor_node = graph.cell_node[nr][nc];
+                if (neighbor_node < 0 || neighbor_node == new_node) continue;
+
+                uint8_t neigh_type = decision_classify_cell(nr, nc,
+                                                            out_delta->removed,
+                                                            out_delta->removed_count);
+                if (decision_push_allowed(new_type, dr4[k], dc4[k])) {
+                    add_delta_edge(new_node, neighbor_node);
+                }
+                if (decision_push_allowed(neigh_type, -dr4[k], -dc4[k])) {
+                    add_delta_edge(neighbor_node, new_node);
+                }
+            }
+        }
+
+        for (int ri = 0; ri < out_delta->removed_count; ++ri) {
+            point rp = out_delta->removed[ri];
+            for (int ak = 0; ak < 4; ++ak) {
+                int ar = rp.x + dr4[ak];
+                int ac = rp.y + dc4[ak];
+                if (ar < 0 || ar >= rows || ac < 0 || ac >= cols) continue;
+                if (decision_grid_is_wall(ar, ac,
+                                          out_delta->removed,
+                                          out_delta->removed_count)) {
+                    continue;
+                }
+                int from = local_removed_node(ar, ac);
+                if (from < 0) from = graph.cell_node[ar][ac];
+                if (from < 0) continue;
+                uint8_t from_type = decision_classify_cell(ar, ac,
+                                                           out_delta->removed,
+                                                           out_delta->removed_count);
+                for (int k = 0; k < 4; ++k) {
+                    int nr = ar + dr4[k];
+                    int nc = ac + dc4[k];
+                    if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+                    int to = local_removed_node(nr, nc);
+                    if (to < 0) to = graph.cell_node[nr][nc];
+                    if (to < 0 || to == from) continue;
+                    if (decision_push_allowed(from_type, dr4[k], dc4[k])) {
+                        add_delta_edge(from, to);
+                    }
+                }
+            }
+        }
+        out_delta->valid = (out_delta->edge_count > 0);
+        return out_delta->valid;
+    };
+
+    DecisionGraph* decision_graph = RT_NULL;
+    DecisionBombTable* bomb_table = RT_NULL;
+    int decision_nodes = 0;
+    int table_count = 0;
+    int expansion_hits = 0;
+    int overlap_hits = 0;
+    if (decision_ensure_cache(&decision_graph, &bomb_table,
+                              applied_delta_count > 0)) {
+        decision_nodes = decision_graph->node_count;
+        table_count = bomb_table->count;
+
+        int (*box_reach)[DECISION_MAX_REACH_NODES] =
+            (int (*)[DECISION_MAX_REACH_NODES])solver_malloc(sizeof(int) * MAX_BOXES * DECISION_MAX_REACH_NODES);
+        int (*target_reach)[DECISION_MAX_REACH_NODES] =
+            (int (*)[DECISION_MAX_REACH_NODES])solver_malloc(sizeof(int) * MAX_TARGETS * DECISION_MAX_REACH_NODES);
+        int* box_reach_count =
+            (int*)solver_malloc(sizeof(int) * MAX_BOXES);
+        int* target_reach_count =
+            (int*)solver_malloc(sizeof(int) * MAX_TARGETS);
+        int (*bomb_reach)[DECISION_MAX_REACH_NODES] =
+            (int (*)[DECISION_MAX_REACH_NODES])solver_malloc(sizeof(int) * MAX_BOXES * DECISION_MAX_REACH_NODES);
+        int* bomb_reach_count =
+            (int*)solver_malloc(sizeof(int) * MAX_BOXES);
+
+        if (box_reach && target_reach && box_reach_count && target_reach_count &&
+            bomb_reach && bomb_reach_count) {
+            memset(box_reach_count, 0, sizeof(int) * MAX_BOXES);
+            memset(target_reach_count, 0, sizeof(int) * MAX_TARGETS);
+            memset(bomb_reach_count, 0, sizeof(int) * MAX_BOXES);
+
+            for (int box_slot = 0; box_slot < before.active_box_count; ++box_slot) {
+                int bi = before.active_box_indices[box_slot];
+                int box_node = decision_node_for_cell(*decision_graph, boxes[bi].pos);
+                if (box_node < 0) continue;
+                decision_collect_reachable_with_deltas(*decision_graph,
+                                                       &box_node,
+                                                       1,
+                                                       applied_deltas,
+                                                       applied_delta_count,
+                                                       true,
+                                                       box_reach[box_slot],
+                                                       &box_reach_count[box_slot],
+                                                       DECISION_MAX_REACH_NODES);
+            }
+
+            for (int target_slot = 0; target_slot < before.target_count; ++target_slot) {
+                int target_node = decision_node_for_cell(*decision_graph,
+                                                         targets[target_slot].pos);
+                if (target_node < 0) continue;
+                decision_collect_reachable_with_deltas(*decision_graph,
+                                                       &target_node,
+                                                       1,
+                                                       applied_deltas,
+                                                       applied_delta_count,
+                                                       false,
+                                                       target_reach[target_slot],
+                                                       &target_reach_count[target_slot],
+                                                       DECISION_MAX_REACH_NODES);
+            }
+
+            for (int bomb_slot = 0; bomb_slot < bomb_count && bomb_slot < MAX_BOXES; ++bomb_slot) {
+                int bomb_node = decision_node_for_cell(*decision_graph, bombs[bomb_slot]);
+                if (bomb_node < 0) continue;
+                decision_collect_reachable_with_deltas(*decision_graph,
+                                                       &bomb_node,
+                                                       1,
+                                                       applied_deltas,
+                                                       applied_delta_count,
+                                                       true,
+                                                       bomb_reach[bomb_slot],
+                                                       &bomb_reach_count[bomb_slot],
+                                                       DECISION_MAX_REACH_NODES);
+            }
+
+            int* wall_order =
+                (int*)solver_malloc(sizeof(int) * DECISION_MAX_BOMB_DELTAS);
+            int* wall_order_score =
+                (int*)solver_malloc(sizeof(int) * DECISION_MAX_BOMB_DELTAS);
+            int (*wall_bomb_order)[MAX_BOXES] =
+                (int (*)[MAX_BOXES])solver_malloc(sizeof(int) * DECISION_MAX_BOMB_DELTAS * MAX_BOXES);
+            int* wall_bomb_order_count =
+                (int*)solver_malloc(sizeof(int) * DECISION_MAX_BOMB_DELTAS);
+            uint8_t* wall_scored =
+                (uint8_t*)solver_malloc(sizeof(uint8_t) * DECISION_MAX_BOMB_DELTAS);
+            uint8_t* wall_accepted =
+                (uint8_t*)solver_malloc(sizeof(uint8_t) * DECISION_MAX_BOMB_DELTAS);
+            int* wall_score_cache =
+                (int*)solver_malloc(sizeof(int) * DECISION_MAX_BOMB_DELTAS);
+            uint8_t* wall_sent_to_verify =
+                (uint8_t*)solver_malloc(sizeof(uint8_t) * DECISION_MAX_BOMB_DELTAS);
+            int wall_order_count = 0;
+            if (wall_order && wall_order_score && wall_bomb_order &&
+                wall_bomb_order_count && wall_scored && wall_accepted &&
+                wall_score_cache && wall_sent_to_verify) {
+                for (int i = 0; i < DECISION_MAX_BOMB_DELTAS; ++i) {
+                    wall_bomb_order_count[i] = 0;
+                    wall_scored[i] = 0;
+                    wall_accepted[i] = 0;
+                    wall_score_cache[i] = 0;
+                    wall_sent_to_verify[i] = 0;
+                }
+                for (int di = 0; di < bomb_table->count; ++di) {
+                    const DecisionBombDelta& delta = bomb_table->deltas[di];
+                    if (!delta.valid) continue;
+                    int best_dist = CLASSIC_INF_COST;
+                    for (int b = 0; b < bomb_count; ++b) {
+                        if (wall_bomb_order_count[di] >= MAX_BOXES) break;
+                        int d = bomb_wall_order_cost(bombs[b], delta.wall);
+                        int bpos = wall_bomb_order_count[di];
+                        while (bpos > 0 &&
+                               bomb_wall_order_cost(bombs[wall_bomb_order[di][bpos - 1]],
+                                                    delta.wall) > d) {
+                            wall_bomb_order[di][bpos] =
+                                wall_bomb_order[di][bpos - 1];
+                            --bpos;
+                        }
+                        if (wall_bomb_order_count[di] < MAX_BOXES) {
+                            wall_bomb_order[di][bpos] = b;
+                            ++wall_bomb_order_count[di];
+                        }
+                        if (d < best_dist) {
+                            best_dist = d;
+                        }
+                    }
+                    int pos = wall_order_count;
+                    while (pos > 0 && wall_order_score[pos - 1] > best_dist) {
+                        wall_order[pos] = wall_order[pos - 1];
+                        wall_order_score[pos] = wall_order_score[pos - 1];
+                        --pos;
+                    }
+                    wall_order[pos] = di;
+                    wall_order_score[pos] = best_dist;
+                    ++wall_order_count;
+                }
+            }
+
+            for (int box_slot = 0;
+                 box_slot < before.active_box_count && !best.found;
+                 ++box_slot) {
+                if (box_reach_count[box_slot] <= 0) continue;
+                for (int target_slot = 0;
+                     target_slot < before.target_count && !best.found;
+                     ++target_slot) {
+                    if (physical_before.can_reach[box_slot][target_slot]) continue;
+                    if (before_box_any[box_slot] && before_target_any[target_slot]) continue;
+                    if (target_reach_count[target_slot] <= 0) continue;
+
+                    for (int oi = 0; oi < wall_order_count && !best.found; ++oi) {
+                        int di = wall_order[oi];
+                        const DecisionBombDelta& delta = bomb_table->deltas[di];
+                        if (!delta.valid) continue;
+                        if (semantic_preid_candidate_rejected(delta.wall, rejected)) continue;
+                        if (wall_sent_to_verify[di]) continue;
+                        bool overlaps_applied = false;
+                        point overlap_removed[DECISION_MAX_BLAST_TILES];
+                        int overlap_removed_count = 0;
+                        auto add_overlap_removed = [&](point p) {
+                            for (int oi = 0; oi < overlap_removed_count; ++oi) {
+                                if (overlap_removed[oi] == p) return;
+                            }
+                            if (overlap_removed_count < DECISION_MAX_BLAST_TILES) {
+                                overlap_removed[overlap_removed_count++] = p;
+                            }
+                        };
+                        for (int ri = 0; ri < delta.removed_count; ++ri) {
+                            add_overlap_removed(delta.removed[ri]);
+                        }
+                        for (int ai = 0; ai < applied_delta_count; ++ai) {
+                            if (decision_delta_overlaps(delta, applied_deltas[ai])) {
+                                overlaps_applied = true;
+                                for (int ri = 0; ri < applied_deltas[ai].removed_count; ++ri) {
+                                    add_overlap_removed(applied_deltas[ai].removed[ri]);
+                                }
+                            }
+                        }
+                        if (!overlaps_applied && wall_scored[di]) {
+                            if (!wall_accepted[di]) continue;
+                            for (int bo = 0; bo < wall_bomb_order_count[di]; ++bo) {
+                                int bomb_slot = wall_bomb_order[di][bo];
+                                const int* eval_bomb_reach = bomb_reach[bomb_slot];
+                                int eval_bomb_reach_count = bomb_reach_count[bomb_slot];
+                                if (eval_bomb_reach_count <= 0) continue;
+                                if (!decision_delta_pushable_from_reach(delta,
+                                                                        eval_bomb_reach,
+                                                                        eval_bomb_reach_count)) {
+                                    continue;
+                                }
+                                ++expansion_hits;
+                                wall_sent_to_verify[di] = 1;
+                                if (verify_wall_online(delta.wall,
+                                                       wall_bomb_order[di],
+                                                       wall_bomb_order_count[di],
+                                                       wall_score_cache[di],
+                                                       "preid-cached-wall")) {
+                                    break;
+                                }
+                            }
+                            continue;
+                        }
+
+                        const DecisionGraph* eval_graph = decision_graph;
+                        const DecisionBombDelta* eval_delta = &delta;
+                        const DecisionBombDelta* eval_applied = applied_deltas;
+                        int eval_applied_count = applied_delta_count;
+                        DecisionBombDelta local_delta;
+                        memset(&local_delta, 0, sizeof(local_delta));
+                        if (overlaps_applied) {
+                            if (!build_local_delta_from_removed(*decision_graph,
+                                                                delta.wall,
+                                                                overlap_removed,
+                                                                overlap_removed_count,
+                                                                &local_delta)) {
+                                continue;
+                            }
+                            eval_delta = &local_delta;
+                        }
+
+                        const int* eval_box_reach = box_reach[box_slot];
+                        int eval_box_reach_count = box_reach_count[box_slot];
+                        const int* eval_target_reach = target_reach[target_slot];
+                        int eval_target_reach_count = target_reach_count[target_slot];
+
+                        bool direct_bridge = false;
+                        int expansion_score =
+                            decision_score_delta_expansion(*eval_graph,
+                                                           *eval_delta,
+                                                           eval_applied,
+                                                           eval_applied_count,
+                                                           eval_box_reach,
+                                                           eval_box_reach_count,
+                                                           eval_target_reach,
+                                                           eval_target_reach_count,
+                                                           &direct_bridge);
+                        bool accepted_bridge = (direct_bridge && expansion_score > 0);
+                        if (!overlaps_applied) {
+                            wall_scored[di] = 1;
+                            wall_score_cache[di] = expansion_score;
+                            wall_accepted[di] = accepted_bridge ? 1 : 0;
+                        }
+                        if (!accepted_bridge) continue;
+                        for (int bo = 0; bo < wall_bomb_order_count[di]; ++bo) {
+                            int bomb_slot = wall_bomb_order[di][bo];
+                            const int* eval_bomb_reach = bomb_reach[bomb_slot];
+                            int eval_bomb_reach_count = bomb_reach_count[bomb_slot];
+                            if (eval_bomb_reach_count <= 0) continue;
+                            if (!decision_delta_pushable_from_reach(*eval_delta,
+                                                                    eval_bomb_reach,
+                                                                    eval_bomb_reach_count)) {
+                                continue;
+                            }
+                            ++expansion_hits;
+                            if (overlaps_applied) ++overlap_hits;
+                            if (!overlaps_applied) wall_sent_to_verify[di] = 1;
+                            if (verify_wall_online(eval_delta->wall,
+                                                   wall_bomb_order[di],
+                                                   wall_bomb_order_count[di],
+                                                   expansion_score,
+                                                   overlaps_applied
+                                                       ? "preid-overlap-delta"
+                                                       : "preid-direct-bridge")) {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (wall_order) solver_free(wall_order);
+            if (wall_order_score) solver_free(wall_order_score);
+            if (wall_bomb_order) solver_free(wall_bomb_order);
+            if (wall_bomb_order_count) solver_free(wall_bomb_order_count);
+            if (wall_scored) solver_free(wall_scored);
+            if (wall_accepted) solver_free(wall_accepted);
+            if (wall_score_cache) solver_free(wall_score_cache);
+            if (wall_sent_to_verify) solver_free(wall_sent_to_verify);
+        }
+        if (box_reach) solver_free(box_reach);
+        if (target_reach) solver_free(target_reach);
+        if (box_reach_count) solver_free(box_reach_count);
+        if (target_reach_count) solver_free(target_reach_count);
+        if (bomb_reach) solver_free(bomb_reach);
+        if (bomb_reach_count) solver_free(bomb_reach_count);
+    }
+    rt_kprintf("[PREID] decision nodes=%d bomb_table=%d expansion_hits=%d overlap_hits=%d verified=%d useful=%d bomb_astar=%d push_astar=%d\n",
+               decision_nodes, table_count, expansion_hits, overlap_hits,
+               verified_count, useful_verified, bomb_astar_trials,
+               box_push_astar_trials);
+
+    if (!best.found) return false;
+    *out = best;
+    return true;
+}
+
+bool SemanticSolver::semantic_preid_run_loop() {
+#if !ENABLE_SEMANTIC_PREID_PLANNING
+    return true;
+#else
+    if (game_mode == GAME_MODE_CLASSIC) return true;
+    if (bomb_count <= 0) return true;
+    if (box_count <= 0 || target_count <= 0) return true;
+
+    SimpleVector<point> rejected_walls;
+    // Phase 5 stack->heap: DecisionBombDelta[MAX_BOXES] ~= 13 KB, lift to heap to keep stack ~50 KB safe.
+    DecisionBombDelta* applied_deltas =
+        (DecisionBombDelta*)solver_malloc(sizeof(DecisionBombDelta) * MAX_BOXES);
+    if (!applied_deltas) {
+        solver_log("PreID stop: applied_deltas malloc failed (heap exhausted)");
+        return true;
+    }
+    int applied_delta_count = 0;
+    int preid_bombs_used = 0;
+    int preid_bomb_limit = bomb_count;
+    if (preid_bomb_limit > SEMANTIC_PREID_MAX_BOMBS_USED) {
+        preid_bomb_limit = SEMANTIC_PREID_MAX_BOMBS_USED;
+    }
+    for (int iter = 0; iter < SEMANTIC_PREID_MAX_ITER; ++iter) {
+        if (preid_bombs_used >= preid_bomb_limit) {
+            solver_log("PreID stop: bomb use limit reached used=%d left=%d",
+                       preid_bombs_used, bomb_count);
+            rt_kprintf("[PREID] stop reason=bomb_limit used=%d left=%d\n",
+                       preid_bombs_used, bomb_count);
+            solver_free(applied_deltas);
+            return true;
+        }
+        if (bomb_count <= SEMANTIC_PREID_MIN_REMAINING_BOMBS) {
+            solver_log("PreID stop: keep remaining bombs left=%d min=%d",
+                       bomb_count, SEMANTIC_PREID_MIN_REMAINING_BOMBS);
+            rt_kprintf("[PREID] stop reason=min_remaining left=%d min=%d\n",
+                       bomb_count, SEMANTIC_PREID_MIN_REMAINING_BOMBS);
+            solver_free(applied_deltas);
+            return true;
+        }
+        PreIdReachabilityReport before = semantic_preid_evaluate_reachability();
+        semantic_preid_log_report(before, "before");
+        if (before.perfect_matching) {
+            PreIdReachabilityReport physical_before =
+                semantic_preid_evaluate_physical_reachability();
+            if (physical_before.perfect_matching) {
+                solver_log("PreID ready: physical matching already feasible");
+                rt_kprintf("[PREID] ready reason=physical_perfect graph_match=%d/%d graph_reach=%d phys_reach=%d bombs=%d\n",
+                           before.matched_count,
+                           before.active_box_count,
+                           before.reachable_count,
+                           physical_before.reachable_count,
+                           bomb_count);
+                solver_free(applied_deltas);
+                return true;
+            }
+            rt_kprintf("[PREID] graph-perfect but physical-missing graph_match=%d/%d phys_match=%d/%d graph_reach=%d phys_reach=%d\n",
+                       before.matched_count,
+                       before.active_box_count,
+                       physical_before.matched_count,
+                       physical_before.active_box_count,
+                       before.reachable_count,
+                       physical_before.reachable_count);
+            if (before.active_box_count > 1) {
+                solver_log("PreID defer: multi-box graph matching left to Phase2");
+                rt_kprintf("[PREID] defer reason=multi_box_physical_missing boxes=%d targets=%d bombs=%d\n",
+                           before.active_box_count,
+                           before.target_count,
+                           bomb_count);
+                solver_free(applied_deltas);
+                return true;
+            }
+        }
+        if (bomb_count <= 0) {
+            solver_log("PreID stop: no bombs left before perfect matching");
+            rt_kprintf("[PREID] stop reason=no_bombs before_match=%d/%d reach=%d\n",
+                       before.matched_count,
+                       before.active_box_count,
+                       before.reachable_count);
+            solver_free(applied_deltas);
+            return true;
+        }
+
+        PreIdBombCandidate candidate;
+        candidate.found = false;
+        candidate.bomb_index = -1;
+        candidate.wall = point(-1, -1);
+        candidate.score = -CLASSIC_INF_COST;
+        candidate.bomb_cost = CLASSIC_INF_COST;
+        if (!semantic_preid_pick_bomb_candidate(before,
+                                                rejected_walls,
+                                                applied_deltas,
+                                                applied_delta_count,
+                                                &candidate)) {
+            if (before.perfect_matching) {
+                solver_log("PreID stop: graph-perfect but no useful physical pre-bomb");
+                rt_kprintf("[PREID] stop reason=graph_perfect_no_prebomb graph_match=%d/%d reach=%d bombs=%d\n",
+                           before.matched_count,
+                           before.active_box_count,
+                           before.reachable_count,
+                           bomb_count);
+            } else {
+                solver_log("PreID stop: no executable useful bomb candidate");
+                rt_kprintf("[PREID] stop reason=no_candidate match=%d/%d reach=%d bombs=%d rejected=%d applied=%d\n",
+                           before.matched_count,
+                           before.active_box_count,
+                           before.reachable_count,
+                           bomb_count,
+                           rejected_walls.size,
+                           applied_delta_count);
+            }
+            solver_free(applied_deltas);
+            return true;
+        }
+
+        solver_log("PreID plan iter=%d wall=(%d,%d) bomb=%d score=%d cost=%d gain_box=%d gain_tgt=%d gain_reach=%d",
+                   iter + 1,
+                   candidate.wall.x + 1,
+                   candidate.wall.y + 1,
+                   candidate.bomb_index,
+                   candidate.score,
+                   candidate.bomb_cost,
+                   candidate.gain_box_any,
+                   candidate.gain_target_any,
+                   candidate.gain_reach);
+
+        DecisionBombDelta executed_delta;
+        memset(&executed_delta, 0, sizeof(executed_delta));
+        DecisionGraph* cached_graph = RT_NULL;
+        DecisionBombTable* cached_table = RT_NULL;
+        if (decision_ensure_cache(&cached_graph,
+                                  &cached_table,
+                                  applied_delta_count > 0) &&
+            cached_table) {
+            const DecisionBombDelta* cached_delta =
+                decision_find_bomb_delta(*cached_table, candidate.wall);
+            if (cached_delta) {
+                executed_delta = *cached_delta;
+            }
+        }
+        bool executed_overlaps = false;
+        if (executed_delta.valid) {
+            for (int ai = 0; ai < applied_delta_count; ++ai) {
+                if (decision_delta_overlaps(executed_delta,
+                                            applied_deltas[ai])) {
+                    executed_overlaps = true;
+                    break;
+                }
+            }
+        }
+        if (executed_overlaps || !executed_delta.valid) {
+            DecisionGraph* current_graph =
+                (DecisionGraph*)solver_malloc(sizeof(DecisionGraph));
+            if (current_graph) {
+                DecisionBombDelta current_delta;
+                if (decision_build_graph(current_graph) &&
+                    decision_build_bomb_delta(*current_graph,
+                                              candidate.wall,
+                                              &current_delta)) {
+                    executed_delta = current_delta;
+                }
+                solver_free(current_graph);
+            }
+        }
+
+        rt_kprintf("[BOMBEXEC] source=preid iter=%d wall0=(%d,%d) wall1=(%d,%d) bomb=%d score=%d cost=%d\n",
+                   iter + 1,
+                   candidate.wall.x, candidate.wall.y,
+                   candidate.wall.x + 1, candidate.wall.y + 1,
+                   candidate.bomb_index,
+                   candidate.score,
+                   candidate.bomb_cost);
+        if (execute_bomb_task(candidate.wall)) {
+            ++preid_bombs_used;
+            if (executed_delta.valid && applied_delta_count < MAX_BOXES) {
+                applied_deltas[applied_delta_count++] = executed_delta;
+            }
+            capture_replay_frame();
+            print_grid();
+            PreIdReachabilityReport after_exec = semantic_preid_evaluate_reachability();
+            semantic_preid_log_report(after_exec, "after-exec");
+            continue;
+        }
+
+        if (strncmp(last_action_status, "Pose desync", 11) == 0 ||
+            strncmp(last_action_status, "Move failed", 11) == 0) {
+            solver_log("PreID abort: %s", last_action_status);
+            solver_free(applied_deltas);
+            return false;
+        }
+
+        solver_log("PreID reject wall=(%d,%d): %s",
+                   candidate.wall.x + 1,
+                   candidate.wall.y + 1,
+                   last_action_status);
+        rejected_walls.push_back(candidate.wall);
+    }
+
+        solver_log("PreID stop: iteration limit reached");
+        rt_kprintf("[PREID] stop reason=iter_limit used=%d left=%d\n",
+                   preid_bombs_used, bomb_count);
+        solver_free(applied_deltas);
+        return true;
+#endif
+}
+#endif // ENABLE_PREID_PLANNING
+
 // 优化版路径节点函数
 #if PP_ENABLED
 SimpleVector<PathPoint> SemanticSolver::generate_smoothed_path(const SimpleVector<point>& grid_path,
