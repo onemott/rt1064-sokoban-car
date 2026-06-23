@@ -1,0 +1,228 @@
+# frommao decision-graph + PreID 移植进度日志
+
+> 调查报告 (只读引用): [v30-port-staged-investigation.md](v30-port-staged-investigation.md)
+> 本文件: 每阶段烧板结果 / AB 验证 / 风险记录的活跃日志, 随 Phase 推进持续追加.
+
+---
+
+## 元信息
+
+- 分支: `feat/frommao-decision-graph-port`
+- Phase 0 起点 commit: `b59dacb` (main HEAD on 2026-06-23)
+- 计划工期: ~11-12 小时, 8 个 Phase (含 Phase 5.5 量化)
+- 默认宏: 全 `#if 0` 包住, 任一阶段失败 0-diff 回退
+- 全局原则 (备忘录):
+  - 照抄 frommao 代码, 只允许改: 日志 tag / include 路径 / `applied_deltas[16]` 13KB 栈→堆 / PreID 接入点后 `s_cached_goal_target = {-1,-1}` cache 失效
+  - `BOMB_BLAST_RADIUS=0` 不动
+  - `SEMANTIC_PREID_MIN_REMAINING_BOMBS` 取 1 而非 0 (留 1 颗给 Phase 2 兜底)
+  - closure 早退 (cpp:4580) 绝对不动, PreID 插在 phase0 后 phase1 前
+  - Keil 工程文件 (.uvprojx/.uvoptx) CRLF+BOM, 改完字节级核对; 用 Python 字节级编辑, 不用 Edit/Write
+
+---
+
+## Phase 状态总览
+
+| Phase | 内容 | 状态 | 起 commit | 验证结果 |
+|---|---|---|---|---|
+| 0 | 准备工作 (分支 + 进度日志) | 🟢 进行中 | b59dacb → | — |
+| 1 | .h 宏 + 数据结构 + 类成员声明 | ⚪ 未开始 | — | — |
+| 2 | .cpp decision_* 实现 (依赖图 leaf-first) | ⚪ 未开始 | — | — |
+| 3 | Phase2 重排接入 (`decision_rank_phase2_tasks`) | ⚪ 未开始 | — | — |
+| 4 | PreID helper (5 件套) | ⚪ 未开始 | — | — |
+| 5 | PreID 主体 (`pick_bomb_candidate` 778 + `run_loop` 189) | ⚪ 未开始 | — | — |
+| 5.5 | 量化 + 廉价探测 gate 决策 | ⚪ 未开始 | — | — |
+| 6 | 接入 solve() + 难图烧板 | ⚪ 未开始 | — | — |
+| 7 | 收尾 (默认宏开启 + memory 更新) | ⚪ 未开始 | — | — |
+
+图例: 🟢 进行中 / 🟡 待验证 / ✅ 通过 / ❌ 回退 / ⚪ 未开始
+
+---
+
+## Phase 0 — 准备工作
+
+### 完成项
+
+- [x] 主仓 baseline clean (commit `b59dacb`, maps.h sdbg 第一张地图调试变体已落盘为前置 commit)
+- [x] 新建并切到 `feat/frommao-decision-graph-port` (从 `b59dacb` 派生)
+- [x] 新建 `docs/plans/frommao-port-progress.md` 进度日志 (本文件)
+
+### 待办
+
+- [ ] Phase 0 自身 commit 落盘 (含本进度日志初始版本)
+
+### 注意事项 (给后续 Phase 的 agent)
+
+- Phase 1+ 派 worktree agent 必须用 `baseRef: head` 从本分支当前 head 派生 (而非默认 fresh, 见 worktree-baseref-pitfall.md)
+- 派单前先 `git status` 主仓 clean, agent 报清单不符立即停
+- Keil .uvprojx/.uvoptx 改完用 Python 字节级核对 CRLF+BOM 无漂移
+
+---
+
+## Phase 1 — .h 宏 + 数据结构
+
+(待开工)
+
+### 计划改动
+
+文件: `Project/CODE/semantic_solver_port.h`
+
+- 3 个总开关宏 (默认 0):
+  - `ENABLE_DECISION_GRAPH`
+  - `ENABLE_PREID_PLANNING`
+  - `ENABLE_PHASE2_GRAPH_RERANK`
+- 5 个 PreID 宏 (照抄, 但 `SEMANTIC_PREID_MIN_REMAINING_BOMBS = 1` 不是 0)
+- 类内 `#if ENABLE_DECISION_GRAPH` 块: frommao .h L664-928 全部 (struct/enum/cache/函数原型)
+
+### 验证
+
+- [ ] `keil build all` → 0 warning 0 error
+- [ ] binary size 与 main 完全一致 (`#if 0` 不增加字节码)
+
+### 烧板记录
+
+(待补)
+
+---
+
+## Phase 2 — .cpp decision_* 实现
+
+(待开工)
+
+### 计划改动
+
+文件: `Project/CODE/semantic_solver_port.cpp`
+
+- 14 个 leaf helper (~250 行)
+- 9 个 graph builder (~400 行)
+- ctor/dtor 补 cache 字段 init + free
+
+### 验证
+
+- [ ] build pass
+- [ ] binary size 一致
+
+---
+
+## Phase 3 — Phase2 重排接入
+
+(待开工; 已精读 `decision_rank_phase2_tasks`, safe, 见调查报告 7.9 节)
+
+### 计划改动
+
+- 照抄 `decision_rank_phase2_tasks` (frommao .cpp L6552-6617, ~70 行)
+- `select_phase2_box_task` 入口插入 5 行 `#if ENABLE_PHASE2_GRAPH_RERANK`
+
+### 烧板验证
+
+- [ ] 开 `(DECISION_GRAPH=1, PREID=0, RERANK=1)`, 跑 map_2/3/4 → sdbg 耗时不退步 + 同样能解
+
+---
+
+## Phase 4 — PreID helper
+
+(待开工)
+
+### 计划改动
+
+- 5 个函数 ~190 行: `_augment_match` / `_evaluate_reachability` / `_evaluate_physical_reachability` / `_log_report` / `_candidate_rejected`
+- 全部 `#if ENABLE_PREID_PLANNING` 包
+
+---
+
+## Phase 5 — PreID 主体 (重头戏)
+
+(待开工; 12 处陷阱清单见调查报告 7.3.7 节)
+
+### 计划改动
+
+- `semantic_preid_pick_bomb_candidate` (frommao .cpp L6619-7396, 778 行, 含 3 个内嵌 lambda 保持内嵌)
+- `semantic_preid_run_loop` (L7398-7587, 189 行)
+
+### 唯一允许的栈→堆改造
+
+1. `run_loop` 内 `applied_deltas[MAX_BOXES]` 13KB → 函数入口 `solver_malloc`, 末尾 `solver_free`, 所有错误 return 路径加 free 兜底 (不改函数签名)
+2. `decision_score_delta_expansion` 双 scratch (3.2KB 各 1.6KB): **暂缓**, Phase 5.5 量化后再决定. 当前栈预算 64KB 占 ~42% 安全, 见调查报告 7.14.
+
+### 12 处陷阱逐条核对
+
+(每条打勾, 待 Phase 5 完工时填; 完整清单见调查报告 7.3.7 节)
+
+---
+
+## Phase 5.5 — 量化 + gate 决策
+
+(待开工)
+
+### 量化清单 (5 件事, 调查报告 7.10.4)
+
+1. [ ] `semantic_quick_hard_map_probe` 实测开销 (期望 <10ms)
+2. [ ] 简单图绕过率 (期望 100%, 即 map_2/3/4 都判 false)
+3. [ ] 难图判定准确率 (期望 100%)
+4. [ ] PreID 主体在难图实测开销 (绝对值, 决定值不值得)
+5. [ ] `decision_rank_phase2_tasks` 在简单图实测开销 (期望 <10ms)
+
+### 决策点
+
+- [ ] 廉价探测阈值如何调
+- [ ] `SEMANTIC_PREID_MIN_REMAINING_BOMBS` 最终取值 (建议 1)
+- [ ] `score_delta_expansion` 双 scratch 改不改 (若难图深度递归栈深超 50KB 才补)
+
+### Profile 接入
+
+- [ ] `SOLVER_PROFILE_SEGMENTS` 加 `PROF_PREID` 段
+- [ ] 测量手段用 frame-diff 后处理, 不在热路径插桩 (方法论 M2 + 备忘录 diagnostics-via-frame-postprocess)
+
+---
+
+## Phase 6 — 接入 solve() + 烧板
+
+(待开工)
+
+### 接入点 (调查报告 7.10.3)
+
+```cpp
+// solve() 主入口, phase0 完成后, phase1 之前
+#if ENABLE_PREID_PLANNING
+if (game_mode != GAME_MODE_CLASSIC) {
+    if (semantic_quick_hard_map_probe()) {
+        if (!semantic_preid_run_loop()) {
+            stage_abort("preid");
+            return;
+        }
+        // PreID 炸过墙, BFS cache 失效
+        #ifdef CLASSIC_BFS_CACHE
+        s_cached_goal_target = {-1, -1};
+        #endif
+    }
+}
+#endif
+```
+
+### AB 三档验证
+
+- [ ] 关 (默认 `(0,0,0)`): 跑 map_2/3/4 → 跟当前完全一致
+- [ ] 开 `(1,1,0)`: 跑难图 (用户提到的"我们解不了 frommao 能解的那张") → 应能解
+- [ ] 开 `(1,1,1)`: 再跑 map_2/3/4 → 不退步
+
+---
+
+## Phase 7 — 收尾
+
+(待开工)
+
+- [ ] `V30_ENABLED` 默认改 0 (v30_port 已废弃, 仅 sdbg 调试工具留作可选)
+- [ ] 默认开启: `(DECISION_GRAPH=1, PREID=1, RERANK=1)` (RERANK 视 Phase 3 烧板结果)
+- [ ] 更新 memory (`v30-port-investigation-2026-06-22.md`) → 标记移植完成
+- [ ] 合并 commit message: `feat(solver): 移植 frommao decision-graph + preid 阶段 [frommao-port-v1]`
+
+---
+
+## 风险记录 / 待解决问题
+
+(空 — 每个阶段遇到的非预期问题在此追加, 不写 commit message 里)
+
+---
+
+## 烧板原始日志归档
+
+(空 — 每次烧板把 sdbg 输出截屏 / 串口 log 路径登记在此)
