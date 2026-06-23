@@ -10165,6 +10165,20 @@ void SemanticSolver::solve() {
             return;
         }
     }
+    // === Phase 6: PreID 接入 (frommao L10048-10056 对位; ENABLE_PREID_PLANNING 默认 0 → 零字节码增量) ===
+#if ENABLE_PREID_PLANNING
+    if (game_mode != GAME_MODE_CLASSIC) {
+        PRINT_MSG("Pre-ID: planning bomb preprocessing...\n");
+        if (!semantic_preid_run_loop()) {
+            SDBG_LOG("[PREID] abort\n");
+            return;
+        }
+        // PreID 炸过墙 -> BFS goal cache 失效 (调查报告 7.13.2, 唯一允许的自加偏离)
+#ifdef CLASSIC_BFS_CACHE
+        s_cached_goal_target = {-1, -1};
+#endif
+    }
+#endif
     // --- Phase 1:识别 ---
 #if SEM_INCREMENTAL_PAIRDRIVEN
     // ===== 新主循环 (2026-06-17 Pair-Driven): 仅 Semantic 模式接管 7892~8474 整段 =====
