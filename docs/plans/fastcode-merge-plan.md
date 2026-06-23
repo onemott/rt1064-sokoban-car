@@ -18,7 +18,7 @@ Phase 1-6 移植期间我们漏了这一升级 — 这是 map_3 死锁的真正�
 
 | Phase | 内容 | LOC | 工时 | 风险 | 状态 |
 |---|---|---|---|---|---|
-| **A** | `try_observation_bomb_unblock` 强算法整段替换 | 116/38 | 1h | 低 | ✅ commit `f962e65` 🟡 待用户 B 档烧板验证 map_3 |
+| **A** | `try_observation_bomb_unblock` 强算法整段替换 | 116/38 | 1h | 低 | ✅ commit `f962e65`, 烧板 #1 map_3 **PASS** (2259 ms, 62 frames) |
 | **B** | `verify_wall_online` 内 `physical_after = physical_before` 预填 9 行 | 9/0 | 0.3h | 低 | ⏳ A 通过后启动 |
 | **C** | A* StateNode 瘦身 + OpenEntry + parent链 + action_pool | ~150/40 | 2h | 中 | ⏳ 选做 (性能优化) |
 | **D** | player BFS 早停 + 网格化 + `SOLVER_BFS_EARLY_EXIT` 宏 | ~60 | 1h | 低 | ⏳ 选做 (性能优化) |
@@ -63,7 +63,14 @@ A 通过后再讨论 B/C/D/E 部署节奏.
 
 ### 烧板记录
 
-(空, 待用户烧板)
+- **2026-06-23 烧板 #1 PASS** — B 档 (DECISION_GRAPH=1, PREID=1, RERANK=0), map_3:
+  - PreID 按预期 defer (`reason=multi_box_physical_missing boxes=3 targets=3 bombs=4`)
+  - Phase 1 观察到 digit `0` 后, 找 target `2` 观察位失败 → 触发 `try_observation_bomb_unblock`
+  - 强算法找到 `wall=(6,10) eval=2 reachable=4 blocked=1 score=419661 bomb_cost=15`
+  - `[BOMBEXEC] source=phase1-observation-unblock wall0=(6,10) wall1=(7,11) obs1=(2,12)`
+  - 炸完继续观察 box `B` + digit `1`, 闭包推断 → 全部 verified, 跳过剩余观察
+  - 总耗时 `2259 ms` (dry_run), replay 62 frames / 61 moves
+- (待) A 档 map_2/3/4 默认配置验证不退步
 
 ---
 
