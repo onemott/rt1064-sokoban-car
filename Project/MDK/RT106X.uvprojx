@@ -2426,16 +2426,6 @@
               <FilePath>..\CODE\semantic_solver_port.h</FilePath>
             </File>
             <File>
-              <FileName>semantic_solver_v30_port.cpp</FileName>
-              <FileType>8</FileType>
-              <FilePath>..\\CODE\\semantic_solver_v30_port.cpp</FilePath>
-            </File>
-            <File>
-              <FileName>semantic_solver_v30_port.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\\CODE\\semantic_solver_v30_port.h</FilePath>
-            </File>
-            <File>
               <FileName>zf_device_imu963ra.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\CODE\zf_device_imu963ra.c</FilePath>
@@ -4876,16 +4866,6 @@
               <FileName>semantic_solver_port.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\semantic_solver_port.h</FilePath>
-            </File>
-            <File>
-              <FileName>semantic_solver_v30_port.cpp</FileName>
-              <FileType>8</FileType>
-              <FilePath>..\\CODE\\semantic_solver_v30_port.cpp</FilePath>
-            </File>
-            <File>
-              <FileName>semantic_solver_v30_port.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\\CODE\\semantic_solver_v30_port.h</FilePath>
             </File>
             <File>
               <FileName>zf_device_imu963ra.c</FileName>

@@ -40,7 +40,6 @@ extern "C" {
 #include "My_all_headfile.h" // 替代 common.h, rtthread.h 等头文件
 #include "maps.h" // 预定义地图
 #include "WIFI_SPI.h"
-#include "semantic_solver_v30_port.h" // v30 算法移植 (5 档预编译宏, 默认 V30_ENABLED=0, 函数声明全在 #if V30_ENABLED 内不参与编译)
 
 // extern "C" void set_current_position_from_grid(int row, int col); // 函数定义在 motion_model.h，已用 extern "C" 声明
 extern "C" void wifi_spi_send_map(const char* map_data);
@@ -8398,32 +8397,6 @@ void SemanticSolver::solve() {
     for(int i=0; i<mapping_count; ++i) {
         pending_tasks.push_back(i);
     }
-
-#if V30_ENABLED
-    // ============================================================
-    // v30 算法入口 (scaffold)
-    // ============================================================
-    // 目的: 验证 v30 模块编译 + 链接, 提示 sdbg 入口
-    // 完整 plan 接入 (V30FullPlan -> SimpleVector<Action> + execute_plan_step_by_step)
-    // 留 v30.1 任务
-    //   - V30StepPlan.node_path[] 是节点 ID, 需要转 (a) 节点->实际格子 (b) 推箱动作
-    //     (c) car 路径. 涉及 SimpleVector<Action> + execute_plan_step_by_step 适配.
-    //   - V30BombAction.wall 推到 wall 也需要 PUSH + EXPLODE action 生成.
-    //   - dead_states 完整 searchStatePlan 也留 v30.1
-    //
-    // 当前 C6 范围:
-    //   - V30_ENABLED=1: 编译 + 链接成功, solver_log 提示 sdbg_v30_test
-    //   - V30_ENABLED=0: 整段不参与编译
-    {
-        SDBG_LOG("[V30] v30 module compiled (V30_ENABLED=1, "
-                 "V30_GBASE=%d, V30_BOMB_TABLE=%d, V30_BRIDGE_BOMB=%d, V30_SEARCH=%d)\n",
-                 V30_GBASE_ENABLED, V30_BOMB_TABLE_ENABLED,
-                 V30_BRIDGE_BOMB_ENABLED, V30_SEARCH_ENABLED);
-        SDBG_LOG("[V30] solve() integration is scaffold-only; "
-                 "use 'sdbg_v30_test <map_name>' to test v30 algorithm\n");
-        SDBG_LOG("[V30] full plan integration (FullPlan -> Action) is v30.1 task\n");
-    }
-#endif /* V30_ENABLED */
 
     bool phase2_stuck = false;
     while (!pending_tasks.empty()) {

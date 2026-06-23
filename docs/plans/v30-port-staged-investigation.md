@@ -1,3 +1,13 @@
+> ⚠️ **v30_port 已彻底废弃 (2026-06-23)**
+>
+> 本调查报告中关于 v30_port scaffold 的部分已成历史. v30_port 移植的是 `route_plan_solver_ahead.cpp` (PC DFS 版), 跟用户口中"实战难图能解"的 baseline `frommao_Project/Project/CODE/semantic_solver_port.cpp` (decision_* 贪心版) 不是同一套算法.
+>
+> commit `chore(solver): 彻底废弃 v30_port 模块 + 归档 v30 旧计划` 已物理删除 `semantic_solver_v30_port.{h,cpp}` + 所有 sdbg_v30_* 命令 + 工程文件引用 + 旧 v30-iter-dfs-* 计划归档到 `_archived/`.
+>
+> 本报告保留作历史记录, **第 7.4-7.14 节关于 frommao decision_* + semantic_preid_* 移植的调查结论仍然有效**, 是 Phase 0-7 移植的依据.
+
+---
+
 # v30 / frommao 强算法移植 —— 阶段性调查报告 (2026-06-22)
 
 > 目的: 在 API 额度紧张暂停动手前, 把当前调查结论凝练成一份"下次会话直接接着推进"的资料.
