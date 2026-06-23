@@ -28,7 +28,7 @@
 | 1 | .h 宏 + 数据结构 + 类成员声明 | ✅ 通过 | e315426 → 8d709d9 | 0 error/0 新增 warning, axf 零字节码增量 (map 无 decision_*/preid_* 符号), Total ROM 363.50 KB baseline |
 | 2 | .cpp decision_* 实现 (依赖图 leaf-first) | ✅ 通过 | f81ed4a → f788932 | 0 error/0 新增 warning, axf 372224 bytes (零增量), map 无 decision_* 符号 |
 | 3 | Phase2 重排接入 (`decision_rank_phase2_tasks`) | 🟡 待编译验证 | 4e147da → be0c4d3 | 字节级双侧确认: 函数体 2371 B + 接入码 1156 B 与 frommao L6552-L6617/L5174-L5201 100% 相等 |
-| 4 | PreID helper (5 件套) | 🟡 待编译验证 | 4693aab → cf91ca9 | 字节级双侧确认: 175 行 6401 B (LF) == frommao L5614-L5788 6576 B (CRLF) 完全相等 |
+| 4 | PreID helper (5 件套) | ✅ 通过 | 4693aab → cf91ca9 | 0 error/0 新增 warning, axf 372224 bytes 零增量 (用户烧板 2026-06-23) |
 | 5 | PreID 主体 (`pick_bomb_candidate` 778 + `run_loop` 189) | ⚪ 未开始 | — | — |
 | 5.5 | 量化 + 廉价探测 gate 决策 | ⚪ 未开始 | — | — |
 | 6 | 接入 solve() + 难图烧板 | ⚪ 未开始 | — | — |
@@ -199,11 +199,12 @@
 
 - [x] 字节级一致性 (主仓 Python 独立确认 diff=0)
 - [x] 5 个函数签名全部在 `#if ENABLE_PREID_PLANNING ... #endif` 块内
-- [ ] `keil build all` 默认宏关 → 0 error, 0 新增 warning (**待用户烧板**, 应仍 372224 bytes 零增量)
+- [x] `keil build all` 默认宏关 → 0 error, 0 新增 warning (用户烧板 2026-06-23)
+- [x] binary size 零字节码增量 (axf 372224 bytes, 与 Phase 1/2/3 baseline 完全相等)
 
 ### 烧板记录
 
-(待补)
+- 2026-06-23 — Keil build pass, axf 372224 bytes, ENABLE_PREID_PLANNING=0 完整短路 5 个 helper
 
 ### 经验记录
 
