@@ -58,12 +58,14 @@
 #define SEMANTIC_OBSERVE_BOMB_CAND_LIMIT       12
 // ========================================================================
 // frommao decision-graph + PreID 移植 (Phase 1, 2026-06-23)
-// 默认 3 个总开关全 0，仅添加声明/原型，不增加字节码. 见
-// docs/plans/v30-port-staged-investigation.md 7 节 + frommao-port-progress.md
+// 默认 3 个总开关全 1 (生产配置, 2026-06-23 烧板 #2 验证 C 档 map_2/3/4 全 PASS).
+// 移植期 (Phase 1-6) 默认全 0 作字节码增量基线对照, 现已退役该基线.
+// 见 docs/plans/v30-port-staged-investigation.md 7 节 + frommao-port-progress.md +
+// fastcode-merge-plan.md 烧板 #2 全档全图对比表.
 // ========================================================================
-#define ENABLE_DECISION_GRAPH       0   // decision_* graph 基础设施 (Phase 2)
-#define ENABLE_PREID_PLANNING       0   // semantic_preid_* PreID 主体 (Phase 4-6)
-#define ENABLE_PHASE2_GRAPH_RERANK  0   // decision_rank_phase2_tasks 接入 (Phase 3)
+#define ENABLE_DECISION_GRAPH       1   // decision_* graph 基础设施 (Phase 2)
+#define ENABLE_PREID_PLANNING       1   // semantic_preid_* PreID 主体 (Phase 4-6)
+#define ENABLE_PHASE2_GRAPH_RERANK  1   // decision_rank_phase2_tasks 接入 (Phase 3)
 
 // PreID 5 个限值 (照抄 frommao .h L73-77，全部对齐原值)
 #define ENABLE_SEMANTIC_PREID_PLANNING     1
