@@ -5710,6 +5710,189 @@ bool SemanticSolver::phase2_bomb_unlocks_pending(point target_wall,
     return true;
 }
 
+#if ENABLE_PREID_PLANNING
+// ============================================================
+// frommao PreID helper 5 functions (Phase 4, 2026-06-23)
+// Copied verbatim from frommao_Project/.../semantic_solver_port.cpp L5614-L5788
+// (#if ENABLE_PREID_PLANNING wrapping, default 0 -> zero binary delta)
+// ============================================================
+bool SemanticSolver::semantic_preid_augment_match(
+    int box_slot,
+    const PreIdReachabilityReport& report,
+    int seen_targets[MAX_TARGETS],
+    int match_target_to_box_slot[MAX_TARGETS]) const {
+    if (box_slot < 0 || box_slot >= report.active_box_count) return false;
+
+    for (int target_slot = 0; target_slot < report.target_count; ++target_slot) {
+        if (!report.can_reach[box_slot][target_slot] || seen_targets[target_slot]) {
+            continue;
+        }
+        seen_targets[target_slot] = 1;
+        int matched_box = match_target_to_box_slot[target_slot];
+        if (matched_box < 0 ||
+            semantic_preid_augment_match(matched_box, report,
+                                         seen_targets,
+                                         match_target_to_box_slot)) {
+            match_target_to_box_slot[target_slot] = box_slot;
+            return true;
+        }
+    }
+    return false;
+}
+
+SemanticSolver::PreIdReachabilityReport
+SemanticSolver::semantic_preid_evaluate_reachability() {
+    PreIdReachabilityReport report;
+    memset(&report, 0, sizeof(report));
+    report.perfect_matching = false;
+    report.target_count = target_count < MAX_TARGETS ? target_count : MAX_TARGETS;
+    for (int i = 0; i < MAX_TARGETS; ++i) {
+        report.match_target_to_box_slot[i] = -1;
+    }
+
+    for (int b = 0; b < box_count && report.active_box_count < MAX_BOXES; ++b) {
+        if (!boxes[b].active) continue;
+        report.active_box_indices[report.active_box_count++] = b;
+    }
+
+    if (report.active_box_count == 0) {
+        report.perfect_matching = true;
+        return report;
+    }
+    if (report.active_box_count != report.target_count) {
+        return report;
+    }
+
+    DecisionGraph* graph =
+        (DecisionGraph*)solver_malloc(sizeof(DecisionGraph));
+    if (!graph) {
+        return report;
+    }
+    if (!decision_build_graph(graph)) {
+        solver_free(graph);
+        return report;
+    }
+
+    for (int box_slot = 0; box_slot < report.active_box_count; ++box_slot) {
+        int bi = report.active_box_indices[box_slot];
+        int box_node = decision_node_for_cell(*graph, boxes[bi].pos);
+        if (box_node < 0) continue;
+
+        int reachable_nodes[DECISION_MAX_REACH_NODES];
+        int reachable_count = 0;
+        decision_collect_reachable(*graph,
+                                   box_node,
+                                   true,
+                                   reachable_nodes,
+                                   &reachable_count,
+                                   DECISION_MAX_REACH_NODES);
+
+        for (int target_slot = 0; target_slot < report.target_count; ++target_slot) {
+            int target_node = decision_node_for_cell(*graph,
+                                                     targets[target_slot].pos);
+            if (target_node < 0) continue;
+            for (int ri = 0; ri < reachable_count; ++ri) {
+                if (reachable_nodes[ri] == target_node) {
+                    report.can_reach[box_slot][target_slot] = 1;
+                    ++report.reachable_count;
+                    break;
+                }
+            }
+        }
+    }
+
+    for (int box_slot = 0; box_slot < report.active_box_count; ++box_slot) {
+        int seen_targets[MAX_TARGETS] = {0};
+        if (semantic_preid_augment_match(box_slot, report,
+                                         seen_targets,
+                                         report.match_target_to_box_slot)) {
+            ++report.matched_count;
+        }
+    }
+    report.perfect_matching = (report.matched_count == report.active_box_count);
+    solver_free(graph);
+    return report;
+}
+
+SemanticSolver::PreIdReachabilityReport
+SemanticSolver::semantic_preid_evaluate_physical_reachability() {
+    PreIdReachabilityReport report;
+    memset(&report, 0, sizeof(report));
+    report.perfect_matching = false;
+    report.target_count = target_count < MAX_TARGETS ? target_count : MAX_TARGETS;
+    for (int i = 0; i < MAX_TARGETS; ++i) {
+        report.match_target_to_box_slot[i] = -1;
+    }
+
+    for (int b = 0; b < box_count && report.active_box_count < MAX_BOXES; ++b) {
+        if (!boxes[b].active) continue;
+        report.active_box_indices[report.active_box_count++] = b;
+    }
+
+    if (report.active_box_count == 0) {
+        report.perfect_matching = true;
+        return report;
+    }
+    if (report.active_box_count != report.target_count) {
+        return report;
+    }
+
+    for (int bs = 0; bs < report.active_box_count; ++bs) {
+        int bi = report.active_box_indices[bs];
+        if (bi < 0 || bi >= box_count || !boxes[bi].active) continue;
+        for (int ts = 0; ts < report.target_count; ++ts) {
+            SubtaskResult res =
+                solve_subtask_by_pos(boxes[bi].pos, targets[ts].pos);
+            if (!res.success) continue;
+            report.can_reach[bs][ts] = 1;
+            ++report.reachable_count;
+        }
+    }
+
+    for (int bs = 0; bs < report.active_box_count; ++bs) {
+        int seen_targets[MAX_TARGETS] = {0};
+        if (semantic_preid_augment_match(bs,
+                                         report,
+                                         seen_targets,
+                                         report.match_target_to_box_slot)) {
+            ++report.matched_count;
+        }
+    }
+    report.perfect_matching = (report.matched_count == report.active_box_count);
+    return report;
+}
+
+void SemanticSolver::semantic_preid_log_report(
+    const PreIdReachabilityReport& report,
+    const char* tag) {
+    solver_log("PreID %s: unknown-match=%d/%d reach=%d perfect=%d bombs=%d",
+               tag ? tag : "state",
+               report.matched_count,
+               report.active_box_count,
+               report.reachable_count,
+               report.perfect_matching ? 1 : 0,
+               bomb_count);
+    if (debug_stats) {
+        rt_kprintf("[PREID] %s match=%d/%d reach=%d perfect=%d bombs=%d\n",
+                   tag ? tag : "state",
+                   report.matched_count,
+                   report.active_box_count,
+                   report.reachable_count,
+                   report.perfect_matching ? 1 : 0,
+                   bomb_count);
+    }
+}
+
+bool SemanticSolver::semantic_preid_candidate_rejected(
+    point wall,
+    const SimpleVector<point>& rejected) const {
+    for (int i = 0; i < rejected.size; ++i) {
+        if (rejected[i] == wall) return true;
+    }
+    return false;
+}
+#endif // ENABLE_PREID_PLANNING
+
 #if ENABLE_DECISION_GRAPH
 // ============================================================
 // frommao decision-graph 23 个函数实现 (Phase 2, 2026-06-23)
