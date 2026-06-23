@@ -65,11 +65,11 @@
 #define ENABLE_PREID_PLANNING       0   // semantic_preid_* PreID 主体 (Phase 4-6)
 #define ENABLE_PHASE2_GRAPH_RERANK  0   // decision_rank_phase2_tasks 接入 (Phase 3)
 
-// PreID 5 个限值 (照抄 frommao .h L73-77，仅 MIN_REMAINING_BOMBS 改 1 → 留弹给 Phase 2 兜底)
+// PreID 5 个限值 (照抄 frommao .h L73-77，全部对齐原值)
 #define ENABLE_SEMANTIC_PREID_PLANNING     1
 #define SEMANTIC_PREID_MAX_ITER            16
 #define SEMANTIC_PREID_MAX_BOMBS_USED      16
-#define SEMANTIC_PREID_MIN_REMAINING_BOMBS 1
+#define SEMANTIC_PREID_MIN_REMAINING_BOMBS 0
 #define SEMANTIC_PREID_MAX_BOMB_COST       120
 
 // 观察路径优化: 1=尝试 L 形路径 (行列/列行优先) 替代 BFS, 0=原 BFS 路径
