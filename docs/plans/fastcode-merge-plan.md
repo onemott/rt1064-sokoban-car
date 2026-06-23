@@ -1,0 +1,182 @@
+# fast_code 融合移植计划
+
+**起点**: 2026-06-23, baseline `b146439` (Phase 6 + MIN_REMAINING_BOMBS 已修)
+**目标工程**: `D:\Desktop\RTT1064V8\frommao_Project\fast_code\Project(5)(fast)`
+**调查结论**: 详见本文末尾 "调查报告" 区. fast_code 与 frommao base 的 cpp 真实算法差异约 200 行 (`diff -w` 验证), .h 仅 1 行新宏. 18597 行 diff 中绝大多数是 CRLF / mojibake / 行号偏移.
+
+---
+
+## 真正的 map_3 死结根因 (我们 ≠ frommao base)
+
+主仓 `try_observation_bomb_unblock` (cpp:4858 旧版) 是 frommao 历史早期的**弱算法** (沿 astar_path_through_walls 找墙). frommao base 和 fast **都已升级**到**强算法** (cpp:4675 / 4759 字节级一致, 全图墙枚举 + 模拟炸 + 评估 reachable_count 评分).
+
+Phase 1-6 移植期间我们漏了这一升级 — 这是 map_3 死锁的真正根源, **不是 Phase 6 PreID 接入的回归**.
+
+---
+
+## 移植阶段表
+
+| Phase | 内容 | LOC | 工时 | 风险 | 状态 |
+|---|---|---|---|---|---|
+| **A** | `try_observation_bomb_unblock` 强算法整段替换 | 116/38 | 1h | 低 | ✅ commit `f962e65` 🟡 待用户 B 档烧板验证 map_3 |
+| **B** | `verify_wall_online` 内 `physical_after = physical_before` 预填 9 行 | 9/0 | 0.3h | 低 | ⏳ A 通过后启动 |
+| **C** | A* StateNode 瘦身 + OpenEntry + parent链 + action_pool | ~150/40 | 2h | 中 | ⏳ 选做 (性能优化) |
+| **D** | player BFS 早停 + 网格化 + `SOLVER_BFS_EARLY_EXIT` 宏 | ~60 | 1h | 低 | ⏳ 选做 (性能优化) |
+| **E** | semantic_preid_run_loop multi-box defer 上移 + 日志改名 | ~10 | 0.3h | 低 | ⏳ 选做 (行为等价, 仅 log 改名) |
+
+A 通过后再讨论 B/C/D/E 部署节奏.
+
+---
+
+## Phase A — try_observation_bomb_unblock 强算法 (✅ 落地)
+
+### 旧 vs 新算法对比
+
+**旧 (cpp:4858, 89 行)**:
+- 输入: `blocked_plan.target_pos` 的邻居作为观察候选
+- 对每个观察候选 `obs`, `astar_path_through_walls(player, obs)` 找穿墙路径
+- 沿路径收墙, 限 `SEMANTIC_OBSERVE_BOMB_CAND_LIMIT` 颗内试 bomb
+- score = `w * 20 + best_bomb_cost + heuristic(wall, target_pos)` (越低越好)
+- **缺陷**: target 不可达时 astar 直接失败, 拿不到候选墙, return false
+
+**新 (frommao base cpp:4675, 167 行, 字节级一致)**:
+- 输入: 整图所有 `is_wall` 的内部格 `[1,rows-2] × [1,cols-2]`
+- 对每面墙: `collect_blast_tiles` → 对每颗 bomb 试 `solve_subtask_by_pos(bombs[b], wall)`, 选最短代价
+- 临时改 grid + 减 bomb_count + 推 player → 重新评估**所有未识别 box+target** 的 `find_best_observation_path` 可达性 → 回滚
+- score = `reachable_count*100000 + blocked_reachable*20000 - wall_bomb_cost*20 - total_obs_cost - heuristic` (越高越好)
+- 受 `SEMANTIC_OBSERVE_BOMB_CAND_LIMIT` 限 (达到 limit 就 break)
+- **优势**: 不依赖 astar 路径预先存在, 探索性炸墙开路, 用"炸完会多解锁几个识别位"作主评分
+
+### 改动
+
+- `Project/CODE/semantic_solver_port.cpp`: `+116 / -38`, 函数体 89 → 167 行
+- commit `f962e65`
+- 字节级核对: 与 frommao base cpp:4675-4841 完全一致 (Python diff=0)
+- 用到的 helper 全已存在 (`apply_blast_to_grid` / `collect_blast_tiles` / `find_best_observation_path` / `execute_bomb_task` / `score_subtask_result`)
+
+### 验证 (用户烧板)
+
+| 档 | 配置 | 测试 | 通过判据 |
+|---|---|---|---|
+| A 关 | 默认 `(DECISION_GRAPH=0, PREID=0)` | map_2/3/4 简单图 | 行为不退步, 旧 try_observation_bomb_unblock 调用点 (cpp:10241) 不变 |
+| B 难 | `(DECISION_GRAPH=1, PREID=1)` | **map_3** | 应能解 (Phase 1 找 target 2 失败时, unblock 全图枚举找到炸 (1,12) 或类似墙, 让 target 2 变可达) |
+
+### 烧板记录
+
+(空, 待用户烧板)
+
+---
+
+## Phase B — physical_after 预填 (待启)
+
+### 来源
+
+fast_code cpp:6918-6926 (9 行), frommao base 同位置无对应代码.
+
+### 算法语义
+
+在 `verify_wall_online` (pick_bomb_candidate 内嵌 lambda) 候选评估时, 把 `physical_after.can_reach[][]` 从空初始化改成**从 `physical_before.can_reach[][]` 预填**, 然后再叠加炸完后新增的边.
+
+效果:
+1. 第二轮 `verify_push_pair` 短路掉所有"炸前已可达"的 (box,target) 对, 省 A* 验证
+2. 增广匹配 `semantic_preid_augment_match(physical_after)` 自带炸前所有物理边, 更容易凑出 perfect → wall 更易被 `accepted_bridge` 接受
+
+**这是 fast_code 唯一可能改变"哪面墙被接受"的算法变化** (Explorer 1 关于 Phase A 影响 PreID 的判断, 实际真正机制在这里).
+
+### 改动范围
+
+修 `semantic_solver_port.cpp` 单点 9 行新增, 不删, 不改签名.
+
+---
+
+## Phase C — A* 重构 (待启, 性能优化)
+
+### 来源
+
+fast_code cpp:3156-3197 (StateNode/OpenEntry/reconstruct_path 重构) + 3457-3470 + 3854-3900 + .h:267 `SOLVER_BFS_EARLY_EXIT` 宏.
+
+### 优化要点
+
+1. 删 StateNode 内的 `SimpleVector<Action> path` (深拷贝消除)
+2. 新增 `int parent / int seg_start / int seg_len` 指向共享 `action_pool` 切片
+3. 新增 `OpenEntry` 16 字节, 替代整个 StateNode 入 open_list
+4. 三个 arena: `node_pool(1024)` / `open_list(1024)` / `action_pool(4096)`
+5. 终态用 `reconstruct_path()` 沿 parent 链回溯拼路径
+
+### 风险
+
+- 改 A* 数据结构, 下游所有消费 `result.path` 的地方必须验证 (`score_plan_actions` / `classic_apply_enroute_target_truncate` / replay 录制等)
+- ~150 行集中改动, 4 个 hunk 必须一致替换, 字节级核对必做
+
+### 收益 (profiling 命中)
+
+- A* 节点深拷贝消除 → REDUCE 16% 热点下降
+- 内存碎片 / heap 压力降低
+
+### 部署条件
+
+仅在 A+B 烧板通过后, 用户主动要求性能优化时启动. **省赛 4 天倒计时**, 算法正确性优先, 性能优化稍缓.
+
+---
+
+## Phase D — player BFS 早停 + 网格化 (待启, 性能优化)
+
+### 来源
+
+fast_code cpp:3527 + 3604-3637, .h:267 `SOLVER_BFS_EARLY_EXIT 1` 宏门控.
+
+### 优化
+
+- `SimpleQueue<point>` → 栈上 `point bfs_buf[12*16]` + `q_head/q_tail`
+- 障碍判定: `for k in player_obs_cached` 线性扫 → `static bool player_obs_grid[][]` 二维位图 O(1)
+- BFS 一旦 4 个 push 起点全部找到, `break` 早停 (受 `SOLVER_BFS_EARLY_EXIT` 控)
+
+### 收益
+
+profiling OTHER 34% 热点下降. 跟 Phase C 配套.
+
+---
+
+## Phase E — multi-box defer 上移 (待启)
+
+### 来源
+
+fast_code cpp:7524-7533 vs base cpp:7431-7458.
+
+### 算法语义
+
+fast 把 `if (active_box_count > 1) defer` 检查**前置**到 `physical_before` 评估之前, base 是先评估 physical_before 再 defer.
+
+| 阶段 | base | fast |
+|---|---|---|
+| graph_perfect + multi_box | 先评估 physical (~几百 ms), 再 defer | 直接 defer, 跳过 physical 评估 |
+| graph_perfect + single_box | 同 fast | 同 base |
+
+defer reason 字符串改名 `multi_box_physical_missing` → `multi_box_graph_perfect`.
+
+### 行为等价 + 性能优化
+
+两边都走 defer, 仅 fast 省了一次 physical 探测, 不影响结果. 性能上看可省 ~几百 ms (难图 graph perfect 单次).
+
+### 部署条件
+
+跟 Phase B 配对一起搬, 因为两处都在 PreID 主循环里, 一次修改一次烧板更省事.
+
+---
+
+## 调查报告 (压缩版)
+
+详见会话历史. 关键发现:
+
+1. **18597 行 diff 是 CRLF/mojibake 伪差异**, `diff -w` 后真实差异 ~200 行集中在 5 处
+2. **map_3 死结**: 主仓 `try_observation_bomb_unblock` (cpp:4858) 漏了 frommao base 早期升级, 弱算法 → 强算法
+3. **fast 跟 base 的 PreID multi-box defer 行为等价**, 唯一真正算法层差异是 `physical_after = physical_before` 预填 9 行
+4. **fast 性能优化主体在 A* 重构 + BFS 早停**, 跟 map_3 能否解无直接关系, 但能让"Phase 2 defer 之后真正跑得动"
+5. **与我们项目扩展 0 代码域冲突** (`ENABLE_TURN_DRIFT_CORRECTION` / `OBSERVE_MARGIN_*` / `RETURN_*` 全部在运动/感知层)
+
+### 移植决策
+
+- A: 必搬 (解 map_3 死锁)
+- B: 强烈建议 (PreID 候选评分质变)
+- C/D: 性能优化, 省赛 4 天先不动, 算法正确性优先
+- E: 跟 B 配套, 顺手
