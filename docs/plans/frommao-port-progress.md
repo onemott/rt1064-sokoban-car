@@ -25,7 +25,7 @@
 | Phase | 内容 | 状态 | 起 commit | 验证结果 |
 |---|---|---|---|---|
 | 0 | 准备工作 (分支 + 进度日志) | ✅ 通过 | b59dacb → e315426 | — |
-| 1 | .h 宏 + 数据结构 + 类成员声明 | 🟡 待编译验证 | e315426 → (本 commit) | binary size 待 Keil build 确认 |
+| 1 | .h 宏 + 数据结构 + 类成员声明 | ✅ 通过 | e315426 → 8d709d9 | 0 error/0 新增 warning, axf 零字节码增量 (map 无 decision_*/preid_* 符号), Total ROM 363.50 KB baseline |
 | 2 | .cpp decision_* 实现 (依赖图 leaf-first) | ⚪ 未开始 | — | — |
 | 3 | Phase2 重排接入 (`decision_rank_phase2_tasks`) | ⚪ 未开始 | — | — |
 | 4 | PreID helper (5 件套) | ⚪ 未开始 | — | — |
@@ -85,12 +85,12 @@
 ### 验证
 
 - [x] 文件结构 / 行尾 / 行数 / 内容关键 grep (本地)
-- [ ] `keil build all` → 0 warning 0 error (**待用户烧板**)
-- [ ] binary size 与 e315426 完全一致 (`#if 0` 不增加字节码) (**待用户烧板**)
+- [x] `keil build all` → 0 error, 0 新增 warning (用户烧板 2026-06-23 18:34)
+- [x] binary size 零字节码增量 (axf 372224 bytes, map file 无 decision_*/preid_* 符号, 证实 `#if 0` 全包住)
 
 ### 烧板记录
 
-(待补 — 用户确认 Keil build 通过后填)
+- 2026-06-23 18:34 — Keil build pass, Total ROM 363.50 KB (Code+RO 363.14 KB / RW 1617 KB), 作为后续 Phase 2-7 baseline
 
 ---
 
