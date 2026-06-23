@@ -27,7 +27,7 @@
 | 0 | 准备工作 (分支 + 进度日志) | ✅ 通过 | b59dacb → e315426 | — |
 | 1 | .h 宏 + 数据结构 + 类成员声明 | ✅ 通过 | e315426 → 8d709d9 | 0 error/0 新增 warning, axf 零字节码增量 (map 无 decision_*/preid_* 符号), Total ROM 363.50 KB baseline |
 | 2 | .cpp decision_* 实现 (依赖图 leaf-first) | ✅ 通过 | f81ed4a → f788932 | 0 error/0 新增 warning, axf 372224 bytes (零增量), map 无 decision_* 符号 |
-| 3 | Phase2 重排接入 (`decision_rank_phase2_tasks`) | ⚪ 未开始 | — | — |
+| 3 | Phase2 重排接入 (`decision_rank_phase2_tasks`) | 🟡 待编译验证 | 4e147da → be0c4d3 | 字节级双侧确认: 函数体 2371 B + 接入码 1156 B 与 frommao L6552-L6617/L5174-L5201 100% 相等 |
 | 4 | PreID helper (5 件套) | ⚪ 未开始 | — | — |
 | 5 | PreID 主体 (`pick_bomb_candidate` 778 + `run_loop` 189) | ⚪ 未开始 | — | — |
 | 5.5 | 量化 + 廉价探测 gate 决策 | ⚪ 未开始 | — | — |
@@ -131,16 +131,40 @@
 
 ## Phase 3 — Phase2 重排接入
 
-(待开工; 已精读 `decision_rank_phase2_tasks`, safe, 见调查报告 7.9 节)
+### 完成项
 
-### 计划改动
+- [x] `decision_rank_phase2_tasks` 函数体 (66 行) 照抄 frommao L6552-6617, 放在 Phase 2 的 `#endif // ENABLE_DECISION_GRAPH` 之后, 用独立的 `#if ENABLE_PHASE2_GRAPH_RERANK ... #endif` 包住
+- [x] `select_phase2_box_task` 入口接入代码 (28 行) 照抄 frommao L5174-L5201, 同样 `#if` 包住
+- [x] 字节级双侧确认: 函数体 2371 B + 接入码 1156 B 与 frommao 完全相等
+- [x] CR=0 / LF=11814 / 无 BOM
 
-- 照抄 `decision_rank_phase2_tasks` (frommao .cpp L6552-6617, ~70 行)
-- `select_phase2_box_task` 入口插入 5 行 `#if ENABLE_PHASE2_GRAPH_RERANK`
+### 设计要点
 
-### 烧板验证
+- `ENABLE_PHASE2_GRAPH_RERANK` 是独立开关, **但内部依赖 `ENABLE_DECISION_GRAPH` 提供的 `decision_build_graph` / `decision_node_for_cell` / `decision_graph_distance`**. 所以"RERANK=1 必须 DECISION_GRAPH=1"是隐含约束 (Phase 5.5 决策时再写编译期 #error 检查)
+- 失败兜底: `decision_rank_phase2_tasks` 返回 false 时, `select_phase2_box_task` 自动 fall through 到原 beam-search 逻辑 (frommao 行为相同)
+- `phase0_observed_box_idx` 在 Semantic 模式下永远 = -1, score 减 50 分支不触发 → 跟我们 closure 早退完全无冲突 (调查报告 7.9.3 已论证)
 
-- [ ] 开 `(DECISION_GRAPH=1, PREID=0, RERANK=1)`, 跑 map_2/3/4 → sdbg 耗时不退步 + 同样能解
+### 改动
+
+- Agent: `a1a9452e55d22bcc0` (本次直接在主仓派, 跳过 worktree, **顺利**)
+- 起 baseline: `4e147da`
+- 终 commit: `be0c4d3`
+- diff stat: `Project/CODE/semantic_solver_port.cpp | 106 ++++` (66 函数 + 28 接入 + 12 行 `#if/#endif/banner`)
+
+### 验证
+
+- [x] 字节级一致性 (主仓 + agent 双侧 Python 独立确认)
+- [ ] `keil build all` 默认宏关 → 0 error, 0 新增 warning (**待用户烧板**, 应仍 372224 bytes)
+- [ ] `keil build all` 开 `(DECISION_GRAPH=1, RERANK=1)` → 0 error 0 新增 warning, ROM 涨幅可见
+- [ ] **AB 烧板**: 开 `(DECISION_GRAPH=1, RERANK=1, PREID=0)` 跑 map_2/3/4 → 不退步 + 同样能解 (Phase 3 通过判据)
+
+### 烧板记录
+
+(待补)
+
+### 经验记录
+
+- 放弃 worktree, 直接主仓派单, 流程顺畅, 0 baseline 错位, 0 重新派单. Phase 4+ 继续这模式.
 
 ---
 
