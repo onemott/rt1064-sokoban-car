@@ -344,12 +344,17 @@ if (game_mode != GAME_MODE_CLASSIC) {
 
 ### 烧板记录
 
-(空, 待用户烧板)
+- 2026-06-23 烧板 #1 — B 档 (DECISION_GRAPH=1, PREID=1, RERANK=0) **失败**: 难图无法解决.
+  - 根因: `SEMANTIC_PREID_MIN_REMAINING_BOMBS=1` (Phase 1 偏离, frommao 原值 0).
+  - PreID 在 `bomb_count<=1` 时早退 (`[PREID] stop reason=min_remaining`), "最后一颗弹"被锁死留给 Phase 2 兜底, 但 Phase 2 `select_phase2_box_task` 在 graph imperfect 时不主动找墙炸 → 弹永远剩 1 颗烂在手里 → 难图死锁.
+  - 修复: `.h:72` 改回 0 (commit pending). 默认宏仍 0, 零字节码增量不破.
+  - 待用户重烧 B 档复验.
 
 ### 经验记录
 
 - `stage_abort` lambda 我们当初没移植 (frommao L9686, 依赖 stage_end + t_stage_start 整套计时), 接入块里 stage_abort 替换成 `SDBG_LOG("[PREID] abort\n")` 是允许的日志 tag 偏离.
 - frommao L10057 `stage_done` 同理丢失, 不影响控制流.
+- **(2026-06-23 教训)**: Phase 1 移植 `.h` 常量时把 `SEMANTIC_PREID_MIN_REMAINING_BOMBS` 从 0 改成 1, 自加注释 "留弹给 Phase 2 兜底". 这是**未验证的耦合假设**: frommao 原版 0 + Phase 2 兜底是一套耦合设计, 单独改保守一边会导致两边都不接力. 调查报告 7.10.3 / 7.10.4 之前的 `.h 直接照抄` 硬约束就是为了避开这类偏离, 这次回到 0.
 
 ---
 
@@ -367,6 +372,8 @@ if (game_mode != GAME_MODE_CLASSIC) {
 ## 风险记录 / 待解决问题
 
 (空 — 每个阶段遇到的非预期问题在此追加, 不写 commit message 里)
+
+- 2026-06-23 — Phase 1 偏离 `SEMANTIC_PREID_MIN_REMAINING_BOMBS` 已撤回 (commit `bef74f5` 或后续修复). 此处提醒: **未来如果再次出现"frommao .h 直接照抄"硬约束的偏离冲动, 必须先写出"原值如何与上下游耦合 + 改后哪条调用链兜底"的双向论证, 否则禁止改**.
 
 ---
 
