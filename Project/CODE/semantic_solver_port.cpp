@@ -4861,63 +4861,128 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
     SimpleVector<point> obstacles;
     build_identification_obstacles(obstacles);
 
-    SimpleVector<point> obs_candidates = get_neighbors(blocked_plan.target_pos);
     point best_wall(-1, -1);
-    int best_score = CLASSIC_INF_COST;
+    int best_score = -CLASSIC_INF_COST;
+    int best_reachable = 0;
+    int best_blocked_reachable = 0;
+    int best_bomb_cost = CLASSIC_INF_COST;
     int evaluated = 0;
-    point seen_walls[SEMANTIC_OBSERVE_BOMB_CAND_LIMIT];
-    int seen_count = 0;
 
-    for (int n = 0; n < obs_candidates.size; ++n) {
-        point obs = obs_candidates[n];
+    auto observation_reachable_after_bomb =
+        [&](point object_pos, int* out_cost) -> bool {
+        point best_neighbor(-1, -1);
+        SimpleVector<point> path;
+        int path_cost = CLASSIC_INF_COST;
+        bool ok = find_best_observation_path(player,
+                                             object_pos,
+                                             obstacles,
+                                             &best_neighbor,
+                                             &path,
+                                             &path_cost);
+        if (ok && out_cost) *out_cost = path_cost;
+        return ok;
+    };
 
-        bool occupied = false;
-        for (int k = 0; k < obstacles.size; ++k) {
-            if (obstacles[k] == obs) {
-                occupied = true;
-                break;
-            }
-        }
-        if (occupied) continue;
-
-        SimpleVector<point> through_path = astar_path_through_walls(player, obs);
-        SimpleVector<point> walls = get_walls_in_path(through_path);
-
-        for (int w = 0; w < walls.size; ++w) {
+    for (int r = 1; r < rows - 1; ++r) {
+        for (int c = 1; c < cols - 1; ++c) {
+            point wall(r, c);
+            if (!is_wall(wall.x, wall.y)) continue;
             if (evaluated >= SEMANTIC_OBSERVE_BOMB_CAND_LIMIT) break;
 
-            point wall = walls[w];
-            if (wall.x <= 0 || wall.x >= rows - 1 ||
-                wall.y <= 0 || wall.y >= cols - 1) {
-                continue;
-            }
+            SimpleVector<point> removed;
+            collect_blast_tiles(wall, &removed,
+                                /*skip_player=*/true,
+                                /*skip_boxes=*/true);
+            if (removed.empty()) continue;
 
-            bool duplicate = false;
-            for (int s = 0; s < seen_count; ++s) {
-                if (seen_walls[s] == wall) {
-                    duplicate = true;
-                    break;
-                }
-            }
-            if (duplicate) continue;
-            if (seen_count < SEMANTIC_OBSERVE_BOMB_CAND_LIMIT) {
-                seen_walls[seen_count++] = wall;
-            }
-
-            int best_bomb_cost = CLASSIC_INF_COST;
+            int wall_bomb_cost = CLASSIC_INF_COST;
+            int wall_bomb_idx = -1;
+            SubtaskResult wall_bomb_res =
+                {false, 0, -1, point(), SimpleVector<Action>(0), point()};
             for (int b = 0; b < bomb_count; ++b) {
                 SubtaskResult bomb_res = solve_subtask_by_pos(bombs[b], wall);
                 if (!bomb_res.success) continue;
-                int c = score_subtask_result(bomb_res);
-                if (c < best_bomb_cost) best_bomb_cost = c;
+                int cost = score_subtask_result(bomb_res);
+                if (cost < wall_bomb_cost) {
+                    wall_bomb_cost = cost;
+                    wall_bomb_idx = b;
+                    wall_bomb_res = bomb_res;
+                }
             }
-            if (best_bomb_cost >= CLASSIC_INF_COST) continue;
+            if (wall_bomb_idx < 0) continue;
+
+            point saved_player = player;
+            point saved_bombs[MAX_BOXES];
+            int saved_bomb_count = bomb_count;
+            for (int b = 0; b < saved_bomb_count; ++b) {
+                saved_bombs[b] = bombs[b];
+            }
+
+            apply_blast_to_grid(grid, rows, cols, removed);
+            if (wall_bomb_idx < bomb_count - 1) {
+                bombs[wall_bomb_idx] = bombs[bomb_count - 1];
+            }
+            --bomb_count;
+            player = wall_bomb_res.new_player_pos;
+#ifdef CLASSIC_BFS_CACHE
+            s_cached_goal_target = {-1, -1};
+#endif
+
+            int reachable_count = 0;
+            int blocked_reachable = 0;
+            int total_obs_cost = 0;
+            for (int bi = 0; bi < box_count; ++bi) {
+                if (!boxes[bi].active || boxes[bi].verified) continue;
+                int obs_cost = CLASSIC_INF_COST;
+                if (observation_reachable_after_bomb(boxes[bi].pos, &obs_cost)) {
+                    ++reachable_count;
+                    if (blocked_plan.type == ObservationTargetType::BOX &&
+                        blocked_plan.index == bi) {
+                        blocked_reachable = 1;
+                    }
+                    if (obs_cost < CLASSIC_INF_COST) total_obs_cost += obs_cost;
+                }
+            }
+            for (int ti = 0; ti < target_count; ++ti) {
+                if (targets[ti].verified) continue;
+                int obs_cost = CLASSIC_INF_COST;
+                if (observation_reachable_after_bomb(targets[ti].pos, &obs_cost)) {
+                    ++reachable_count;
+                    if (blocked_plan.type == ObservationTargetType::TARGET &&
+                        blocked_plan.index == ti) {
+                        blocked_reachable = 1;
+                    }
+                    if (obs_cost < CLASSIC_INF_COST) total_obs_cost += obs_cost;
+                }
+            }
+
+            player = saved_player;
+            bomb_count = saved_bomb_count;
+            for (int b = 0; b < bomb_count; ++b) {
+                bombs[b] = saved_bombs[b];
+            }
+            for (int ri = 0; ri < removed.size; ++ri) {
+                grid[removed[ri].x][removed[ri].y] = '#';
+            }
+#ifdef CLASSIC_BFS_CACHE
+            s_cached_goal_target = {-1, -1};
+#endif
+
+            if (reachable_count <= 0) continue;
 
             ++evaluated;
-            int score = w * 20 + best_bomb_cost + heuristic(wall, blocked_plan.target_pos);
-            if (score < best_score) {
+            int score = reachable_count * 100000
+                      + blocked_reachable * 20000
+                      - wall_bomb_cost * 20
+                      - total_obs_cost
+                      - heuristic(wall, blocked_plan.target_pos);
+            if (score > best_score ||
+                (score == best_score && wall_bomb_cost < best_bomb_cost)) {
                 best_score = score;
                 best_wall = wall;
+                best_reachable = reachable_count;
+                best_blocked_reachable = blocked_reachable;
+                best_bomb_cost = wall_bomb_cost;
             }
         }
     }
@@ -4933,6 +4998,19 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
     solver_log("P1 unblock: bomb wall (%d,%d) for observation (%d,%d)",
                best_wall.x + 1,
                best_wall.y + 1,
+               blocked_plan.target_pos.x + 1,
+               blocked_plan.target_pos.y + 1);
+    rt_kprintf("[OBS-BOMB] choose wall0=(%d,%d) wall1=(%d,%d) reachable=%d blocked=%d score=%d bomb_cost=%d eval=%d\n",
+               best_wall.x, best_wall.y,
+               best_wall.x + 1, best_wall.y + 1,
+               best_reachable,
+               best_blocked_reachable,
+               best_score,
+               best_bomb_cost,
+               evaluated);
+    rt_kprintf("[BOMBEXEC] source=phase1-observation-unblock wall0=(%d,%d) wall1=(%d,%d) obs1=(%d,%d)\n",
+               best_wall.x, best_wall.y,
+               best_wall.x + 1, best_wall.y + 1,
                blocked_plan.target_pos.x + 1,
                blocked_plan.target_pos.y + 1);
     if (!execute_bomb_task(best_wall)) {
