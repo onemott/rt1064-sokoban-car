@@ -28,7 +28,7 @@
 | 1 | .h 宏 + 数据结构 + 类成员声明 | ✅ 通过 | e315426 → 8d709d9 | 0 error/0 新增 warning, axf 零字节码增量 (map 无 decision_*/preid_* 符号), Total ROM 363.50 KB baseline |
 | 2 | .cpp decision_* 实现 (依赖图 leaf-first) | ✅ 通过 | f81ed4a → f788932 | 0 error/0 新增 warning, axf 372224 bytes (零增量), map 无 decision_* 符号 |
 | 3 | Phase2 重排接入 (`decision_rank_phase2_tasks`) | 🟡 待编译验证 | 4e147da → be0c4d3 | 字节级双侧确认: 函数体 2371 B + 接入码 1156 B 与 frommao L6552-L6617/L5174-L5201 100% 相等 |
-| 4 | PreID helper (5 件套) | ⚪ 未开始 | — | — |
+| 4 | PreID helper (5 件套) | 🟡 待编译验证 | 4693aab → cf91ca9 | 字节级双侧确认: 175 行 6401 B (LF) == frommao L5614-L5788 6576 B (CRLF) 完全相等 |
 | 5 | PreID 主体 (`pick_bomb_candidate` 778 + `run_loop` 189) | ⚪ 未开始 | — | — |
 | 5.5 | 量化 + 廉价探测 gate 决策 | ⚪ 未开始 | — | — |
 | 6 | 接入 solve() + 难图烧板 | ⚪ 未开始 | — | — |
@@ -170,12 +170,44 @@
 
 ## Phase 4 — PreID helper
 
-(待开工)
+### 完成项
 
-### 计划改动
+- [x] 5 个 PreID helper 函数照抄 frommao .cpp L5614-L5788 (175 行) → 我们 cpp 插入到 `phase2_bomb_unlocks_pending` (L5710) 之后, Phase 2 `#if ENABLE_DECISION_GRAPH` 块 (原 L5713) 之前
+  - `semantic_preid_augment_match` (L5614-5636, 23 行) — Hungarian augment 递归核心
+  - `semantic_preid_evaluate_reachability` (L5638-5710, 73 行) — graph 层探测 (依赖 Phase 2 的 `decision_build_graph` / `decision_node_for_cell` / `decision_collect_reachable`)
+  - `semantic_preid_evaluate_physical_reachability` (L5712-5758, 47 行) — 物理层探测 (依赖 `solve_subtask_by_pos`)
+  - `semantic_preid_log_report` (L5760-5779, 20 行) — solver_log + 可选 rt_kprintf 双通道
+  - `semantic_preid_candidate_rejected` (L5781-5788, 8 行) — 墙拒绝去重 helper
+- [x] 整段用独立 `#if ENABLE_PREID_PLANNING ... #endif` 包住 (默认 0)
+- [x] 字节级一致性: **主仓侧独立 Python 验证**: 6401 字节 (LF) == frommao 6576 字节 (CRLF) 完全相等, 仅 CRLF→LF 行尾转换
+- [x] CR=0 / LF=11997 / 无 BOM (LF only 风格保持)
 
-- 5 个函数 ~190 行: `_augment_match` / `_evaluate_reachability` / `_evaluate_physical_reachability` / `_log_report` / `_candidate_rejected`
-- 全部 `#if ENABLE_PREID_PLANNING` 包
+### 设计要点
+
+- 函数原型在 Phase 1 落盘的 .h `#if ENABLE_DECISION_GRAPH` 块内 (L1183-1193). 函数体外层包 `#if ENABLE_PREID_PLANNING` (= 0) → 既不冲突也不引用未定义符号 (因为 Phase 5+ 会同时开 DECISION_GRAPH 和 PREID_PLANNING).
+- `evaluate_reachability` 内部直接 call Phase 2 落盘的 `decision_build_graph` / `decision_collect_reachable` 等 → 隐含约束 "PREID=1 必须 DECISION_GRAPH=1" (Phase 5.5 决策时再写编译期 #error 检查).
+- frommao 原文里 `evaluate_physical_reachability` 没有调 graph, 仅靠 `solve_subtask_by_pos` 直接物理探测; 作为 fallback / 验证手段 (Phase 5 主体 `pick_bomb_candidate` 才决定先 graph 探还是物理探).
+
+### 改动
+
+- 本次直接在主仓 working tree Python 字节级写入 (跳过 worktree, 跳过 Edit/Write, 跟 Phase 3 一样平稳)
+- 起 baseline: `4693aab`
+- 终 commit: `cf91ca9`
+- diff stat: `Project/CODE/semantic_solver_port.cpp | 183 ++++` (1 file, 183 insertions, 0 deletions — 175 函数体 + 6 banner + 1 #endif + 1 末尾空行)
+
+### 验证
+
+- [x] 字节级一致性 (主仓 Python 独立确认 diff=0)
+- [x] 5 个函数签名全部在 `#if ENABLE_PREID_PLANNING ... #endif` 块内
+- [ ] `keil build all` 默认宏关 → 0 error, 0 新增 warning (**待用户烧板**, 应仍 372224 bytes 零增量)
+
+### 烧板记录
+
+(待补)
+
+### 经验记录
+
+- 继续放弃 worktree, 直接主仓 + Python 字节级写入, 流程顺畅, 0 baseline 错位.
 
 ---
 
