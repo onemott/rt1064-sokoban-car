@@ -500,7 +500,197 @@ if (game_mode != GAME_MODE_CLASSIC) {
 
 ---
 
-## 7.11 `semantic_preid_run_loop` 主循环精读 (L7398-7587, 189 行)
+## 7.14 栈风险重新评估 (第四轮发现 solver 线程栈 64KB)
+
+### 7.14.1 我们 solver 线程实际栈
+
+`semantic_solver_port.cpp:8938` 创建 solver 线程时栈分配:
+```c
+rt_thread_t tid = rt_thread_create("solver", semantic_solve_entry, RT_NULL,
+                                   64 * 1024,    // ★ 64 KB stack
+                                   20, 20);
+```
+
+**栈预算 64KB**, 不是之前推测的 8KB. `sdbg_prof` 调试线程 (solver_debug.cpp L571) 也是 64KB.
+
+### 7.14.2 PreID 移植后栈占用估算
+
+最坏栈深 (`pick_bomb_candidate` 主循环中调 `score_delta_expansion`, 同时 `run_loop` 的 `applied_deltas` 在外层栈帧):
+
+| 数组 | 大小 | 累计 |
+|---|---|---|
+| `run_loop` 内 `applied_deltas[MAX_BOXES]` | 16 × ~840B = **13.4 KB** | 13.4 KB |
+| `pick_bomb_candidate` 局部 (verified_wall, before_*_any, physical_before, ...) | ~2 KB | 15.4 KB |
+| `verify_wall_online` lambda 帧 (saved_bombs, after, physical_after, ...) | ~3 KB | 18.4 KB |
+| `decision_score_delta_expansion` 内 2×scratch | 2 × 1.6 KB = **3.2 KB** | 21.6 KB |
+| 其他调用链 (solve_subtask_by_pos A* 栈) | ~5 KB | **26.6 KB** |
+
+**估算最坏栈占用 ~27 KB / 64 KB ≈ 42%**, 安全余量充足.
+
+### 7.14.3 栈→堆改造必要性重评估
+
+之前 7.3.5 / Phase 5 升级方案要改 2 处 (applied_deltas 13KB + score_delta_expansion 3.2KB 双 scratch). 现在重新评估:
+
+| 改造 | 必要性 | Phase 5 影响 |
+|---|---|---|
+| `applied_deltas` 13KB → solver_malloc | **推荐** (占栈 21%, 移到 22.5MB SDRAM heap 无压力) | 改 run_loop 函数体一处 |
+| `score_delta_expansion` 双 scratch 改 caller 提供 | **可选** (3.2KB 不爆栈, 改函数签名风险大) | **暂缓**, Phase 5.5 量化后再决定 |
+
+### 7.14.4 Phase 5 工时回调
+
+之前升级到 3-4h (含 2 处栈→堆 + 改函数签名同步调用点). 现在只改 1 处, 不改签名: **回到 3h**.
+
+如果 Phase 5.5 量化发现 PreID 在难图深度递归栈深超 50KB, 再补 `score_delta_expansion` 那一处 (Phase 5.5 增量 0.5h).
+
+### 7.14.5 同步更新 Phase 5 改造清单
+
+照抄期间允许改的:
+1. 字符串字面量 (日志 tag)
+2. include 路径调整
+3. **`semantic_preid_run_loop` 内 `DecisionBombDelta applied_deltas[MAX_BOXES]` 13KB 改 solver_malloc + 函数末 solver_free + 全部错误 return 路径加 free 兜底** (1 处, 不改签名)
+4. **PreID 接入点后加 `s_cached_goal_target = {-1, -1};` cache 一致性维护** (1 行, 见 7.13.2)
+
+其他**坚决不改**, 包括 `decision_score_delta_expansion` 内 2 个 1.6KB scratch 保留栈, fast-path 缓存逻辑, insertion-sort, 12 处陷阱清单等.
+
+---
+
+
+
+### 7.13.1 我们已有的 cache 失效协议
+
+`CLASSIC_BFS_CACHE` 控制的 `s_cached_goal_target` + `s_cached_goal_dist[12][16]` 已在 10 处手动 invalidate:
+- L9756, 9773 (`classic_try_path_bomb_unblock` 内 bomb 评估前后)
+- L9914, 9931 (`classic_try_bomb_gain_unblock` 同)
+- L10176, 10190 (`classic_try_bomb_unblock_assignment` 同)
+- L10322 (`classic_solve_greedy` 主循环开头, 一次性 invalidate)
+
+**协议**: `execute_bomb_task` 本身**不主动**失效, caller 在炸完后或下一轮规划开始时手动 `s_cached_goal_target = {-1, -1}`.
+
+`try_chain_bomb_unlock` 调 `execute_bomb_task` 后**直接 return true**, 不失效. 因为外层主循环 continue 重新进入 `classic_solve_greedy` 时, L10322 一次性 invalidate. 协议自洽.
+
+### 7.13.2 PreID 接入时的 cache 失效义务
+
+frommao `semantic_preid_run_loop` 主循环每轮 (L7551) `execute_bomb_task` 后会 `capture_replay_frame + print_grid + re-evaluate`, 但**不 invalidate `s_cached_goal_target`** (frommao 那边可能没有 BFS_CACHE 或者协议不同).
+
+我们移植后必须在 PreID 主体后接入点显式 invalidate:
+
+```c
+#if ENABLE_PREID_PLANNING
+if (game_mode != GAME_MODE_CLASSIC) {
+    if (semantic_quick_hard_map_probe()) {
+        if (!semantic_preid_run_loop()) {
+            stage_abort("preid");
+            return;
+        }
+        // ★ PreID 炸了 N 颗墙, grid 变, 我们的 BFS cache 失效
+#ifdef CLASSIC_BFS_CACHE
+        s_cached_goal_target = {-1, -1};
+#endif
+        // ★ frommao decision_cache 由 hash 自动失效, 不用动
+    }
+}
+#endif
+```
+
+frommao 自己的 `decision_*_cache` 通过 `decision_compute_cache_hash` (基于 grid + box/target 位置 + BOMB_BLAST_RADIUS 的 FNV-1a) 自动检测失效, 不需手动 invalidate. 这是 frommao 设计上的优势, 比我们手动 invalidate 更鲁棒.
+
+### 7.13.3 跟 Phase 2 chain bomb 协议兼容性
+
+Phase 2 内的 chain bomb 还是按现有协议工作 (`execute_bomb_task → return → 外层 L10322 invalidate`). 我们只在 PreID 阶段额外加一次 invalidate, 不动 Phase 2 既有协议. ✓
+
+### 7.13.4 同步进入 Phase 5 改造清单
+
+之前 7.3.6 列的"唯一允许 2 处栈→堆改造", 现在加第 3 处:
+
+**新增改动**: PreID 接入点后加 `s_cached_goal_target = {-1, -1};` 一行 (假设 CLASSIC_BFS_CACHE 启用). 这不是栈→堆改造, 是 cache 一致性维护, 不算违反"原样照抄"原则.
+
+---
+
+
+
+### 7.12.1 我们 solve() 完整流程 (确认接入点)
+
+```
+solve()
+├─ Phase 0  (L7728-8101): 游戏模式识别 (Classic/Semantic 二选一)
+│  └─ apply_phase0_classic / phase0_observed_box_idx 仅 Classic 设值
+│
+├─ ★ PreID 阶段 (新增接入点, L8101-L8119 之间)
+│  └─ if (semantic_quick_hard_map_probe()) { semantic_preid_run_loop(); }
+│       └─ 真实 execute_bomb_task (改 grid + 减 bomb_count, 不可逆)
+│
+├─ Phase 1  (L8119-8335): Semantic 才走, 逐点 ID 识别
+│  └─ plan_next_semantic_observation 入口 closure 早退 (我们独家)
+│  └─ try_observation_bomb_unblock (Phase 1 内的炸墙不属于 PreID)
+│
+├─ Phase 2  (L8337-8709):
+│  ├─ Classic (game_mode==0): classic_solve_phase2() → classic_solve_greedy
+│  │  └─ 4 套 bomb 决策: try_chain_bomb_unlock / classic_try_path_bomb_unblock
+│  │                     classic_try_bomb_gain_unblock / classic_try_buffer_unblock
+│  │
+│  └─ Semantic (game_mode!=0): L8341-L8709 内联代码块
+│     └─ 调用 evaluate_tasks + select_phase2_box_task ← ★ rank_phase2 接入点
+│     └─ 也会调用 try_chain_bomb_unlock (跨模式共享)
+│
+└─ Phase 3  (L8711-): 返回起点
+```
+
+### 7.12.2 Bomb 决策 6 套梳理 (确认无冲突)
+
+接入后我们将拥有的 bomb 决策入口:
+
+| # | 名称 | 时机 | 触发条件 | 来源 |
+|---|---|---|---|---|
+| 1 | `semantic_preid_run_loop` | **Phase 0 后 Phase 1 前** | graph imperfect (廉价探测) | frommao 新引入 |
+| 2 | `try_observation_bomb_unblock` | **Phase 1 内** | 观察点不可达 | 我们已有 |
+| 3 | `try_chain_bomb_unlock` | Phase 2 (Classic + Semantic 都用) | box 死锁需链式炸 | 我们已有 |
+| 4 | `classic_try_path_bomb_unblock` | Phase 2 Classic | 路径上有墙阻 | 我们已有 |
+| 5 | `classic_try_bomb_gain_unblock` | Phase 2 Classic | 收益型炸墙 | 我们已有 |
+| 6 | `classic_try_buffer_unblock` | Phase 2 Classic | 缓冲格调度 (caged box) | 我们已有 |
+
+**时间上完全不重叠**: ①在 Phase 1 之前, ②在 Phase 1 内, ③④⑤⑥在 Phase 2. **不存在算法冲突**.
+
+**物理资源 (bomb_count) 共享**: ①消耗多少, ②③④⑤⑥可用就少多少. PreID 的 `SEMANTIC_PREID_MIN_REMAINING_BOMBS=0` 是个**风险默认值**, 它允许 PreID 把 bomb 用光. 建议:
+
+> **改默认 `SEMANTIC_PREID_MIN_REMAINING_BOMBS = 1`** (留 1 颗给 Phase 2 兜底), 或者等用户烧板量化后再决定. 这条记入 Phase 5.5 待量化清单.
+
+### 7.12.3 Phase 2 接入点细节 (`decision_rank_phase2_tasks`)
+
+我们项目的 Phase 2 有两路:
+- **Classic 路径**: `classic_solve_phase2() → classic_solve_greedy()`, Hungarian 选 box
+- **Semantic 路径**: L8341-L8709 内联代码块, 调 `evaluate_tasks` + (推测) `select_phase2_box_task`
+
+frommao 在 `select_phase2_box_task` (L5174) 接入 `decision_rank_phase2_tasks`. **我们的接入必须只发生在 Semantic 路径**, Classic 路径 `classic_solve_greedy` 内部已有 Hungarian, 不复用 frommao 这套.
+
+Phase 3 接入伪代码:
+```c
+// 在 select_phase2_box_task 入口
+#if ENABLE_PHASE2_GRAPH_RERANK
+int ordered_maps[MAX_BOXES];
+int ordered_count = 0;
+if (decision_rank_phase2_tasks(pending_tasks, ordered_maps, &ordered_count)) {
+    // 按 ordered_maps[] 重排 tasks 后再走原逻辑
+    // 失败 → 走原 cost-matrix 路径
+}
+#endif
+```
+
+**关键**: 不动 `classic_solve_greedy` Classic 路径, 简单图 Classic baseline 100% 保留.
+
+### 7.12.4 物理风险 (PreID 真炸墙) 实际可控
+
+PreID 调用 `execute_bomb_task` 跟我们 Phase 2 已有的 6 处 `execute_bomb_task` 调用是**同一个函数** (cpp L5503), 物理行为完全一致:
+- 跑 `solve_subtask` A* 算 bomb→wall 路径
+- 真实驱动小车把 bomb 推到 wall 撞爆
+- 改 grid (墙变空) + 减 bomb_count + 触发 `capture_replay_frame`
+
+**风险等同 Phase 2 任意一颗 bomb**, 不是 PreID 引入的新风险. 我们已经在比赛实战中跑过 chain bomb 链式 N 颗, 路径有完整的 desync/abort 保护. PreID 复用同一套兜底.
+
+**唯一新风险**: 廉价探测误判, 把简单图也送进 PreID. 这就是为什么 7.10.4 的量化清单第二条 "简单图绕过率 100%" 是硬指标 —— 一旦绕过率 <100%, 默认 PreID 必须关闭直到探测改对.
+
+---
+
+
 
 精读完发现两个**修正之前理解**的关键事实:
 
