@@ -56,6 +56,21 @@
 // Phase 1 观察点不可达时的炸弹开路候选限制。
 // 只评估目标周边观察位的穿墙路径前若干个墙，保持 RT1064 上计算有界。
 #define SEMANTIC_OBSERVE_BOMB_CAND_LIMIT       12
+// ========================================================================
+// frommao decision-graph + PreID 移植 (Phase 1, 2026-06-23)
+// 默认 3 个总开关全 0，仅添加声明/原型，不增加字节码. 见
+// docs/plans/v30-port-staged-investigation.md 7 节 + frommao-port-progress.md
+// ========================================================================
+#define ENABLE_DECISION_GRAPH       0   // decision_* graph 基础设施 (Phase 2)
+#define ENABLE_PREID_PLANNING       0   // semantic_preid_* PreID 主体 (Phase 4-6)
+#define ENABLE_PHASE2_GRAPH_RERANK  0   // decision_rank_phase2_tasks 接入 (Phase 3)
+
+// PreID 5 个限值 (照抄 frommao .h L73-77，仅 MIN_REMAINING_BOMBS 改 1 → 留弹给 Phase 2 兜底)
+#define ENABLE_SEMANTIC_PREID_PLANNING     1
+#define SEMANTIC_PREID_MAX_ITER            16
+#define SEMANTIC_PREID_MAX_BOMBS_USED      16
+#define SEMANTIC_PREID_MIN_REMAINING_BOMBS 1
+#define SEMANTIC_PREID_MAX_BOMB_COST       120
 
 // 观察路径优化: 1=尝试 L 形路径 (行列/列行优先) 替代 BFS, 0=原 BFS 路径
 // L 形路径保证最少转弯 (≤1 次) 且步数不变, 对开放地图可减少路径抖动
@@ -1071,5 +1086,189 @@ private:
 
     // Status Reporting
     char last_action_status[64];
+#if ENABLE_DECISION_GRAPH
+    // ============================================================
+    // frommao decision-graph + PreID 数据结构 + 函数原型
+    // 照抄自 frommao_Project/.../semantic_solver_port.h L664-928
+    // (不含已存在的 Task/SubtaskResult/evaluate_tasks/select_phase2_box_task/
+    //  execute_bomb_task/phase2_bomb_unlocks_pending/capture_replay_frame
+    //  等我们已经有的部分)
+    // ============================================================
+
+    struct PreIdReachabilityReport {
+        bool perfect_matching;
+        int active_box_count;
+        int target_count;
+        int reachable_count;
+        int matched_count;
+        int active_box_indices[MAX_BOXES];
+        int can_reach[MAX_BOXES][MAX_TARGETS];
+        int match_target_to_box_slot[MAX_TARGETS];
+    };
+
+    struct PreIdBombCandidate {
+        bool found;
+        int bomb_index;
+        point wall;
+        int score;
+        int bomb_cost;
+        int gain_box_any;
+        int gain_target_any;
+        int gain_reach;
+        PreIdReachabilityReport after;
+    };
+
+    enum {
+        DECISION_MAX_NODES = SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS,
+        DECISION_MAX_NODE_EDGES = 32,
+        DECISION_MAX_DELTA_EDGES = 96,
+        DECISION_MAX_BLAST_TILES = 25,
+        DECISION_MAX_BOMB_DELTAS = SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS,
+        DECISION_MAX_REACH_NODES = DECISION_MAX_NODES + DECISION_MAX_BLAST_TILES * (MAX_BOXES + 1),
+        DECISION_NEW_NODE_BASE = 1000
+    };
+
+    enum DecisionCellType {
+        DECISION_CELL_WALL = 0,
+        DECISION_CELL_FREE = 1,
+        DECISION_CELL_HORIZ = 2,
+        DECISION_CELL_VERT = 3,
+        DECISION_CELL_TRAP = 4
+    };
+
+    struct DecisionNode {
+        bool valid;
+        int id;
+        uint8_t type;
+        uint8_t out_count;
+        uint8_t in_count;
+        int out_edges[DECISION_MAX_NODE_EDGES];
+        int in_edges[DECISION_MAX_NODE_EDGES];
+    };
+
+    struct DecisionGraph {
+        int node_count;
+        int node_ids[DECISION_MAX_NODES];
+        int cell_node[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+        int node_index_by_cell[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+        uint8_t cell_type[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+        DecisionNode nodes[DECISION_MAX_NODES];
+    };
+
+    struct DecisionEdge {
+        int from;
+        int to;
+    };
+
+    struct DecisionBombDelta {
+        bool valid;
+        point wall;
+        uint8_t removed_count;
+        point removed[DECISION_MAX_BLAST_TILES];
+        uint8_t edge_count;
+        DecisionEdge edges[DECISION_MAX_DELTA_EDGES];
+    };
+
+    struct DecisionBombTable {
+        int count;
+        int delta_index_by_cell[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+        DecisionBombDelta deltas[DECISION_MAX_BOMB_DELTAS];
+    };
+
+    mutable DecisionGraph* decision_graph_cache;
+    mutable DecisionBombTable* decision_bomb_table_cache;
+    mutable uint32_t decision_cache_hash;
+    mutable bool decision_cache_valid;
+
+    bool semantic_preid_run_loop();
+    PreIdReachabilityReport semantic_preid_evaluate_reachability();
+    PreIdReachabilityReport semantic_preid_evaluate_physical_reachability();
+    bool semantic_preid_augment_match(int box_slot,
+                                      const PreIdReachabilityReport& report,
+                                      int seen_targets[MAX_TARGETS],
+                                      int match_target_to_box_slot[MAX_TARGETS]) const;
+    void semantic_preid_log_report(const PreIdReachabilityReport& report,
+                                   const char* tag);
+    bool semantic_preid_candidate_rejected(point wall,
+                                           const SimpleVector<point>& rejected) const;
+    bool semantic_preid_pick_bomb_candidate(const PreIdReachabilityReport& before,
+                                            const SimpleVector<point>& rejected,
+                                            const DecisionBombDelta* applied_deltas,
+                                            int applied_delta_count,
+                                            PreIdBombCandidate* out);
+
+    uint32_t decision_compute_cache_hash() const;
+    void decision_invalidate_cache() const;
+    bool decision_ensure_cache(DecisionGraph** graph,
+                               DecisionBombTable** table,
+                               bool allow_stale = false) const;
+    bool decision_build_graph(DecisionGraph* graph) const;
+    bool decision_grid_is_wall(int r, int c,
+                               const point* removed,
+                               int removed_count) const;
+    uint8_t decision_classify_cell(int r, int c,
+                                   const point* removed,
+                                   int removed_count) const;
+    bool decision_merge_allowed(uint8_t type, int dr, int dc) const;
+    bool decision_push_allowed(uint8_t type, int dr, int dc) const;
+    int decision_node_index(const DecisionGraph& graph, int node_id) const;
+    int decision_node_for_cell(const DecisionGraph& graph, point p) const;
+    void decision_add_graph_edge(DecisionGraph* graph, int from, int to) const;
+    bool decision_graph_has_edge(const DecisionGraph& graph, int from, int to) const;
+    void decision_collect_reachable(const DecisionGraph& graph,
+                                    int start_node,
+                                    bool forward,
+                                    int* out_nodes,
+                                    int* out_count,
+                                    int max_count) const;
+    void decision_collect_reachable_with_deltas(const DecisionGraph& graph,
+                                                const int* start_nodes,
+                                                int start_count,
+                                                const DecisionBombDelta* deltas,
+                                                int delta_count,
+                                                bool forward,
+                                                int* out_nodes,
+                                                int* out_count,
+                                                int max_count,
+                                                const DecisionBombDelta* extra_delta = RT_NULL) const;
+    int decision_graph_distance(const DecisionGraph& graph,
+                                int start_node,
+                                int target_node) const;
+    bool decision_build_bomb_delta(const DecisionGraph& graph,
+                                   point wall,
+                                   DecisionBombDelta* delta) const;
+    bool decision_build_bomb_table(const DecisionGraph& graph,
+                                   DecisionBombTable* table) const;
+    const DecisionBombDelta* decision_find_bomb_delta(const DecisionBombTable& table,
+                                                      point wall) const;
+    bool decision_delta_overlaps(const DecisionBombDelta& a,
+                                 const DecisionBombDelta& b) const;
+    bool decision_node_in_set(const int* nodes,
+                              int count,
+                              int node) const;
+    int decision_score_delta_expansion(const DecisionGraph& graph,
+                                       const DecisionBombDelta& delta,
+                                       const DecisionBombDelta* applied_deltas,
+                                       int applied_delta_count,
+                                       const int* box_nodes,
+                                       int box_count,
+                                       const int* target_nodes,
+                                       int target_count,
+                                       bool* direct_bridge) const;
+    bool decision_delta_pushable_from_reach(const DecisionBombDelta& delta,
+                                            const int* reach_nodes,
+                                            int reach_count) const;
+    bool decision_delta_bridges(const DecisionGraph& graph,
+                                const DecisionBombDelta& delta,
+                                const int* box_nodes,
+                                int box_count,
+                                const int* target_nodes,
+                                int target_count,
+                                int* added_box_nodes,
+                                int* added_target_nodes) const;
+    bool decision_rank_phase2_tasks(const SimpleVector<int>& pending_tasks,
+                                    int ordered_maps[MAX_BOXES],
+                                    int* ordered_count);
+#endif // ENABLE_DECISION_GRAPH
 };
 

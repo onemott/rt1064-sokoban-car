@@ -24,8 +24,8 @@
 
 | Phase | 内容 | 状态 | 起 commit | 验证结果 |
 |---|---|---|---|---|
-| 0 | 准备工作 (分支 + 进度日志) | 🟢 进行中 | b59dacb → | — |
-| 1 | .h 宏 + 数据结构 + 类成员声明 | ⚪ 未开始 | — | — |
+| 0 | 准备工作 (分支 + 进度日志) | ✅ 通过 | b59dacb → e315426 | — |
+| 1 | .h 宏 + 数据结构 + 类成员声明 | 🟡 待编译验证 | e315426 → (本 commit) | binary size 待 Keil build 确认 |
 | 2 | .cpp decision_* 实现 (依赖图 leaf-first) | ⚪ 未开始 | — | — |
 | 3 | Phase2 重排接入 (`decision_rank_phase2_tasks`) | ⚪ 未开始 | — | — |
 | 4 | PreID helper (5 件套) | ⚪ 未开始 | — | — |
@@ -60,27 +60,37 @@
 
 ## Phase 1 — .h 宏 + 数据结构
 
-(待开工)
+### 完成项
 
-### 计划改动
+- [x] 顶部插入 3 个总开关宏 + 5 个 PreID 宏 (L59-73)
+- [x] 类内 private 区追加 `#if ENABLE_DECISION_GRAPH` 大块 (L1089-1272, 184 行)
+  - 2 个 struct: `PreIdReachabilityReport` / `PreIdBombCandidate`
+  - 1 个匿名 enum (DECISION 7 个常量) + 1 个 `DecisionCellType` enum (5 个)
+  - 5 个 struct: `DecisionNode/Graph/Edge/BombDelta/BombTable`
+  - 4 个 mutable cache 成员
+  - 7 个 `semantic_preid_*` + 24 个 `decision_*` 函数原型
+- [x] 字节级写入: CRLF 单一行尾终止符, 无 BOM, 无 LF 混合
+- [x] `SEMANTIC_PREID_MIN_REMAINING_BOMBS = 1` (非 frommao 原值 0, 留弹给 Phase 2)
+- [x] `RT_NULL` 保留 frommao 风格不替换
 
-文件: `Project/CODE/semantic_solver_port.h`
+### 改动 (worktree agent → 主仓 sync)
 
-- 3 个总开关宏 (默认 0):
-  - `ENABLE_DECISION_GRAPH`
-  - `ENABLE_PREID_PLANNING`
-  - `ENABLE_PHASE2_GRAPH_RERANK`
-- 5 个 PreID 宏 (照抄, 但 `SEMANTIC_PREID_MIN_REMAINING_BOMBS = 1` 不是 0)
-- 类内 `#if ENABLE_DECISION_GRAPH` 块: frommao .h L664-928 全部 (struct/enum/cache/函数原型)
+- Agent: `ae9e805afb9f7d626` (worktree `agent-a6522cddfc6632f1b`)
+- 起 baseline: `e315426` (Phase 0 head)
+- diff stat: `Project/CODE/semantic_solver_port.h | 199 +++` (1 file, 199 insertions, 0 deletions)
+- agent 9 项自检 6 项 PASS (status / stat / file 编码 / wc / 前 5 字节 / MIN_REMAINING_BOMBS=1)
+- 2 项 grep 计数 +1 系清单写法漏算注释行出现的关键字, 内容正确
+- 1 项 `git diff --check` 398 trailing-whitespace warnings = CRLF 在 `core.autocrlf=false` 下的伪报警, 跟历史 commit (如 `a943859`) 行为一致, **接受**
 
 ### 验证
 
-- [ ] `keil build all` → 0 warning 0 error
-- [ ] binary size 与 main 完全一致 (`#if 0` 不增加字节码)
+- [x] 文件结构 / 行尾 / 行数 / 内容关键 grep (本地)
+- [ ] `keil build all` → 0 warning 0 error (**待用户烧板**)
+- [ ] binary size 与 e315426 完全一致 (`#if 0` 不增加字节码) (**待用户烧板**)
 
 ### 烧板记录
 
-(待补)
+(待补 — 用户确认 Keil build 通过后填)
 
 ---
 
