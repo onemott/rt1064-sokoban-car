@@ -29,7 +29,7 @@
 | 2 | .cpp decision_* 实现 (依赖图 leaf-first) | ✅ 通过 | f81ed4a → f788932 | 0 error/0 新增 warning, axf 372224 bytes (零增量), map 无 decision_* 符号 |
 | 3 | Phase2 重排接入 (`decision_rank_phase2_tasks`) | 🟡 待编译验证 | 4e147da → be0c4d3 | 字节级双侧确认: 函数体 2371 B + 接入码 1156 B 与 frommao L6552-L6617/L5174-L5201 100% 相等 |
 | 4 | PreID helper (5 件套) | ✅ 通过 | 4693aab → cf91ca9 | 0 error/0 新增 warning, axf 372224 bytes 零增量 (用户烧板 2026-06-23) |
-| 5 | PreID 主体 (`pick_bomb_candidate` 778 + `run_loop` 189) | 🟡 待编译验证 | c2b8b76 → c542b39 | pick byte-equal (37498 B) + run_loop 仅 14+1 行 patch (栈→堆); 12 处陷阱清单全 PASS |
+| 5 | PreID 主体 (`pick_bomb_candidate` 778 + `run_loop` 189) | ✅ 通过 | c2b8b76 → c542b39 | 0 error/0 新增 warning, axf 372224 bytes 零增量 (用户烧板 2026-06-23) |
 | 5.5 | 量化 + 廉价探测 gate 决策 | ⚪ 未开始 | — | — |
 | 6 | 接入 solve() + 难图烧板 | ⚪ 未开始 | — | — |
 | 7 | 收尾 (默认宏开启 + memory 更新) | ⚪ 未开始 | — | — |
@@ -258,11 +258,12 @@
 - [x] run_loop diff 仅 14 + 1 行 (栈→堆 patch, 行号 / 内容全核对过)
 - [x] 8 个 post-malloc return 全配 `solver_free(applied_deltas)`
 - [x] 12 陷阱清单全 PASS
-- [ ] `keil build all` 默认宏关 → 0 error, 0 新增 warning (**待用户烧板**, 应仍 372224 bytes 零增量)
+- [x] `keil build all` 默认宏关 → 0 error, 0 新增 warning (用户烧板 2026-06-23)
+- [x] binary size 零字节码增量 (axf 372224 bytes, 与 Phase 1/2/3/4 baseline 完全相等)
 
 ### 烧板记录
 
-(待补)
+- 2026-06-23 — Keil build pass, axf 372224 bytes, ENABLE_PREID_PLANNING=0 完整短路 969 行 PreID 主体 + Phase 4 helper 175 行 + Phase 2 decision_* 760 行 + Phase 3 RERANK 95 行 → 总计 ~2000 行新增代码默认全部 #if 短路, 0 字节码增量
 
 ### 经验记录
 
