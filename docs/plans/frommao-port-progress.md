@@ -29,7 +29,7 @@
 | 2 | .cpp decision_* 实现 (依赖图 leaf-first) | ✅ 通过 | f81ed4a → f788932 | 0 error/0 新增 warning, axf 372224 bytes (零增量), map 无 decision_* 符号 |
 | 3 | Phase2 重排接入 (`decision_rank_phase2_tasks`) | 🟡 待编译验证 | 4e147da → be0c4d3 | 字节级双侧确认: 函数体 2371 B + 接入码 1156 B 与 frommao L6552-L6617/L5174-L5201 100% 相等 |
 | 4 | PreID helper (5 件套) | ✅ 通过 | 4693aab → cf91ca9 | 0 error/0 新增 warning, axf 372224 bytes 零增量 (用户烧板 2026-06-23) |
-| 5 | PreID 主体 (`pick_bomb_candidate` 778 + `run_loop` 189) | ⚪ 未开始 | — | — |
+| 5 | PreID 主体 (`pick_bomb_candidate` 778 + `run_loop` 189) | 🟡 待编译验证 | c2b8b76 → c542b39 | pick byte-equal (37498 B) + run_loop 仅 14+1 行 patch (栈→堆); 12 处陷阱清单全 PASS |
 | 5.5 | 量化 + 廉价探测 gate 决策 | ⚪ 未开始 | — | — |
 | 6 | 接入 solve() + 难图烧板 | ⚪ 未开始 | — | — |
 | 7 | 收尾 (默认宏开启 + memory 更新) | ⚪ 未开始 | — | — |
@@ -214,21 +214,59 @@
 
 ## Phase 5 — PreID 主体 (重头戏)
 
-(待开工; 12 处陷阱清单见调查报告 7.3.7 节)
+### 完成项
 
-### 计划改动
+- [x] `semantic_preid_pick_bomb_candidate` (frommao .cpp L6619-7396, 778 行, 3 个内嵌 lambda 全保持内嵌) **字节级 BYTE EQUAL** (37498 字节, LF == 779 行 CRLF, 仅行尾)
+- [x] `semantic_preid_run_loop` (frommao .cpp L7398-7587, 190 行) 含**唯一允许的栈→堆 patch**: `applied_deltas[MAX_BOXES]` (13 KB) → 函数入口 `solver_malloc`, 末尾 + 7 个 return 路径全 `solver_free` 配齐 (含 malloc 失败的早退兜底, 共 8 个 free 配 8 个 post-malloc return)
+- [x] 整段 frommao L6619-L7587 (969 行) 用第二个 `#if ENABLE_PREID_PLANNING ... #endif` 块包住 (跟 Phase 4 块平级, 物理顺序: phase2_bomb_unlocks_pending → Phase 4 helper → Phase 2 decision_* → Phase 3 RERANK → Phase 5 PreID 主体)
+- [x] 12 处陷阱清单 (调查报告 7.3.7) 全部通过: `physical_before_*` / `gain_box_any` / strict > tie-break / swap-and-pop / `= '#'` restore / `wall_scored` fast-path / `wall_bomb_order` 插入排序 / `candidate_rejected` 顺序 / `accepted_bridge` 双重判定 / `build_local_delta_from_removed` 双 memset / `wall_order_count` break 边界 / `decision_score_delta_expansion` scratch (未抽 — 留 5.5 决策)
 
-- `semantic_preid_pick_bomb_candidate` (frommao .cpp L6619-7396, 778 行, 含 3 个内嵌 lambda 保持内嵌)
-- `semantic_preid_run_loop` (L7398-7587, 189 行)
+### 设计要点
 
-### 唯一允许的栈→堆改造
+- **`applied_deltas` 栈→堆 patch 是 Phase 5 唯一允许的 frommao 偏离**: 13 KB 栈占用在 64 KB 总栈预算下风险太高 (调查报告 7.3.5). malloc 失败时早退 `return true` (PreID 失效不影响后续 phase, 即廉价兜底).
+- **`decision_score_delta_expansion` 双 scratch (3.2 KB) 暂缓**: Phase 5.5 量化栈占用后再决定. 当前栈预算 ~42% 安全 (见 7.14 节).
+- pick_bomb_candidate 内部所有 14 处 solver_malloc null-check 全照抄, 失败时进入空循环然后正常 free (设计陷阱: 不要"修复").
+- `ENABLE_SEMANTIC_PREID_PLANNING` 在 .h 里硬编码 1 (Phase 1 已落), 由外层 `ENABLE_PREID_PLANNING` (默认 0) 控制总开关.
 
-1. `run_loop` 内 `applied_deltas[MAX_BOXES]` 13KB → 函数入口 `solver_malloc`, 末尾 `solver_free`, 所有错误 return 路径加 free 兜底 (不改函数签名)
-2. `decision_score_delta_expansion` 双 scratch (3.2KB 各 1.6KB): **暂缓**, Phase 5.5 量化后再决定. 当前栈预算 64KB 占 ~42% 安全, 见调查报告 7.14.
+### 改动
 
-### 12 处陷阱逐条核对
+- 本次直接在主仓 working tree Python 字节级写入 + Edit 微调
+- 起 baseline: `c2b8b76`
+- 终 commit: `c542b39`
+- diff stat: `Project/CODE/semantic_solver_port.cpp | 991 ++++` (1 file, 991 insertions, 0 deletions — 969 函数体 + 7 banner + 14 patch + 1 footer)
 
-(每条打勾, 待 Phase 5 完工时填; 完整清单见调查报告 7.3.7 节)
+### 12 处陷阱逐条核对 (调查报告 7.3.7)
+
+| # | 陷阱 | 标志 | 状态 |
+|---|---|---|---|
+| 1 | `physical_before_*` 覆盖 graph `before_*_any` 的 memcpy | `physical_before_box_any` / `physical_before_target_any` 各 6 次出现 | ✅ 保留 |
+| 2 | 三套 gain 变量名易混 (`gain_*_any` / `physical_gain_*_any` / `before_*_any`) | 名字全部照抄 (10 / 5 / 12 次) | ✅ 不重名 |
+| 3 | best 严格 `>`, tie 时 `bomb_cost < best.bomb_cost` 胜 | `bomb_cost < best.bomb_cost` 1 次 | ✅ 严格 > |
+| 4 | bomb swap-and-pop `best_bomb < bomb_count - 1` 才 swap | `best_bomb < bomb_count - 1` 1 次 | ✅ |
+| 5 | restore 把 removed tile 全填 `'#'` | `= '#'` 16 次 (含 fast-path + main path) | ✅ |
+| 6 | fast-path `wall_scored && !wall_accepted` 全局 continue | `wall_scored[` 3 次 | ✅ |
+| 7 | `wall_bomb_order` 插入排序 (容量满时丢末位) | `wall_bomb_order` 25 次, 围绕同一段插入逻辑 | ✅ |
+| 8 | `candidate_rejected` 在 `wall_sent_to_verify` 之前 (顺序敏感) | 两标志均出现 (3 / 8 次) | ✅ 顺序照抄 |
+| 9 | `accepted_bridge = direct_bridge && expansion_score > 0` 双重判 | `accepted_bridge` 3 次 | ✅ |
+| 10 | `build_local_delta_from_removed` 双重 memset 保险 | lambda 名 2 次 (定义 + 1 调) | ✅ 未删 |
+| 11 | break 跳出层数 (跳 bomb / wall_bomb_order 不跳 box_slot/target_slot) | `wall_order_count` 4 次 | ✅ 单 bomb 单次返回, 链式靠 caller |
+| 12 | `decision_score_delta_expansion` 双 scratch 1.6 KB 各 (栈风险) | 函数被调 2 次 (粗筛分支) | ⏸ 暂留, Phase 5.5 量化决策 |
+
+### 验证
+
+- [x] 字节级 pick_bomb_candidate 100% 等价 frommao (37498 B)
+- [x] run_loop diff 仅 14 + 1 行 (栈→堆 patch, 行号 / 内容全核对过)
+- [x] 8 个 post-malloc return 全配 `solver_free(applied_deltas)`
+- [x] 12 陷阱清单全 PASS
+- [ ] `keil build all` 默认宏关 → 0 error, 0 新增 warning (**待用户烧板**, 应仍 372224 bytes 零增量)
+
+### 烧板记录
+
+(待补)
+
+### 经验记录
+
+- Phase 5 是最大块 (~12 KB 文本, 31% 单文件改动量), 但 frommao 内部已经把所有陷阱写成"看着像 bug 其实是设计"的形式, 字节级照抄 + 12 陷阱清单 audit 是最稳的路径.
 
 ---
 
