@@ -1564,6 +1564,12 @@ SemanticSolver::SemanticSolver(const char* map_str) {
     path_capture = NULL;
     replay_capture_fn = NULL;
     replay_capture_ctx = NULL;
+#if ENABLE_DECISION_GRAPH
+    decision_graph_cache = NULL;
+    decision_bomb_table_cache = NULL;
+    decision_cache_hash = 0;
+    decision_cache_valid = false;
+#endif
     grid_drawn = false;
 
     // 日志系统必须先初始化：infer_mapping() 会通过 PRINT_MSG -> solver_log() 写日志
@@ -1595,6 +1601,16 @@ SemanticSolver::SemanticSolver(const char* map_str) {
 
 SemanticSolver::~SemanticSolver() {
     if (g_solver_instance == this) g_solver_instance = NULL;
+#if ENABLE_DECISION_GRAPH
+    if (decision_graph_cache) {
+        solver_free(decision_graph_cache);
+        decision_graph_cache = NULL;
+    }
+    if (decision_bomb_table_cache) {
+        solver_free(decision_bomb_table_cache);
+        decision_bomb_table_cache = NULL;
+    }
+#endif
     if (grid) {
         for(int i=0; i<rows; ++i) {
             if (grid[i]) solver_free(grid[i]);
@@ -5662,6 +5678,777 @@ bool SemanticSolver::phase2_bomb_unlocks_pending(point target_wall,
                best_cost);
     return true;
 }
+
+#if ENABLE_DECISION_GRAPH
+// ============================================================
+// frommao decision-graph 23 个函数实现 (Phase 2, 2026-06-23)
+// 照抄自 frommao_Project/.../semantic_solver_port.cpp L5790-L6550
+// (leaf-first 依赖顺序, 不分段, 一个 #if 包住整段)
+// ============================================================
+
+uint32_t SemanticSolver::decision_compute_cache_hash() const {
+    uint32_t h = 2166136261u;
+    auto mix = [&](uint32_t v) {
+        h ^= v;
+        h *= 16777619u;
+    };
+    mix((uint32_t)rows);
+    mix((uint32_t)cols);
+    mix((uint32_t)BOMB_BLAST_RADIUS);
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            mix((uint32_t)(unsigned char)grid[r][c]);
+        }
+    }
+    return h;
+}
+
+void SemanticSolver::decision_invalidate_cache() const {
+    decision_cache_valid = false;
+    decision_cache_hash = 0;
+}
+
+bool SemanticSolver::decision_ensure_cache(DecisionGraph** graph,
+                                           DecisionBombTable** table,
+                                           bool allow_stale) const {
+    if (graph) *graph = RT_NULL;
+    if (table) *table = RT_NULL;
+    if (!grid || rows <= 0 || cols <= 0) return false;
+
+    uint32_t hash = decision_compute_cache_hash();
+    if (decision_cache_valid &&
+        decision_graph_cache &&
+        decision_bomb_table_cache &&
+        (allow_stale || decision_cache_hash == hash)) {
+        if (graph) *graph = decision_graph_cache;
+        if (table) *table = decision_bomb_table_cache;
+        return true;
+    }
+
+    if (!decision_graph_cache) {
+        decision_graph_cache = (DecisionGraph*)solver_malloc(sizeof(DecisionGraph));
+    }
+    if (!decision_bomb_table_cache) {
+        decision_bomb_table_cache = (DecisionBombTable*)solver_malloc(sizeof(DecisionBombTable));
+    }
+    if (!decision_graph_cache || !decision_bomb_table_cache) {
+        decision_cache_valid = false;
+        return false;
+    }
+    if (!decision_build_graph(decision_graph_cache) ||
+        !decision_build_bomb_table(*decision_graph_cache, decision_bomb_table_cache)) {
+        decision_cache_valid = false;
+        return false;
+    }
+
+    decision_cache_hash = hash;
+    decision_cache_valid = true;
+    if (graph) *graph = decision_graph_cache;
+    if (table) *table = decision_bomb_table_cache;
+    return true;
+}
+
+bool SemanticSolver::decision_grid_is_wall(int r, int c,
+                                           const point* removed,
+                                           int removed_count) const {
+    if (r < 0 || r >= rows || c < 0 || c >= cols) return true;
+    for (int i = 0; i < removed_count; ++i) {
+        if (removed[i].x == r && removed[i].y == c) return false;
+    }
+    return is_wall(r, c);
+}
+
+uint8_t SemanticSolver::decision_classify_cell(int r, int c,
+                                               const point* removed,
+                                               int removed_count) const {
+    if (decision_grid_is_wall(r, c, removed, removed_count)) {
+        return DECISION_CELL_WALL;
+    }
+    bool wall_up = decision_grid_is_wall(r - 1, c, removed, removed_count);
+    bool wall_down = decision_grid_is_wall(r + 1, c, removed, removed_count);
+    bool wall_left = decision_grid_is_wall(r, c - 1, removed, removed_count);
+    bool wall_right = decision_grid_is_wall(r, c + 1, removed, removed_count);
+    bool up_down = wall_up || wall_down;
+    bool left_right = wall_left || wall_right;
+    if (up_down && left_right) return DECISION_CELL_TRAP;
+    if (up_down) return DECISION_CELL_HORIZ;
+    if (left_right) return DECISION_CELL_VERT;
+    return DECISION_CELL_FREE;
+}
+
+bool SemanticSolver::decision_merge_allowed(uint8_t type, int dr, int dc) const {
+    if (type == DECISION_CELL_FREE) return true;
+    if (type == DECISION_CELL_HORIZ) return (dr == 0 && dc != 0);
+    if (type == DECISION_CELL_VERT) return (dr != 0 && dc == 0);
+    return false;
+}
+
+bool SemanticSolver::decision_push_allowed(uint8_t type, int dr, int dc) const {
+    if (type == DECISION_CELL_WALL) return false;
+    if (type == DECISION_CELL_HORIZ) return (dr == 0 && dc != 0);
+    if (type == DECISION_CELL_VERT) return (dr != 0 && dc == 0);
+    return true;
+}
+
+int SemanticSolver::decision_node_index(const DecisionGraph& graph, int node_id) const {
+    if (node_id >= 0) {
+        int r = node_id / SOLVER_REPLAY_MAX_COLS;
+        int c = node_id % SOLVER_REPLAY_MAX_COLS;
+        if (r >= 0 && r < SOLVER_REPLAY_MAX_ROWS &&
+            c >= 0 && c < SOLVER_REPLAY_MAX_COLS) {
+            int idx = graph.node_index_by_cell[r][c];
+            if (idx >= 0 && idx < graph.node_count &&
+                graph.nodes[idx].valid &&
+                graph.nodes[idx].id == node_id) {
+                return idx;
+            }
+        }
+    }
+    for (int i = 0; i < graph.node_count; ++i) {
+        if (graph.nodes[i].valid && graph.nodes[i].id == node_id) return i;
+    }
+    return -1;
+}
+
+int SemanticSolver::decision_node_for_cell(const DecisionGraph& graph, point p) const {
+    if (p.x < 0 || p.x >= rows || p.x >= SOLVER_REPLAY_MAX_ROWS ||
+        p.y < 0 || p.y >= cols || p.y >= SOLVER_REPLAY_MAX_COLS) {
+        return -1;
+    }
+    return graph.cell_node[p.x][p.y];
+}
+
+bool SemanticSolver::decision_graph_has_edge(const DecisionGraph& graph,
+                                             int from,
+                                             int to) const {
+    int idx = decision_node_index(graph, from);
+    if (idx < 0) return false;
+    for (int i = 0; i < graph.nodes[idx].out_count; ++i) {
+        if (graph.nodes[idx].out_edges[i] == to) return true;
+    }
+    return false;
+}
+
+void SemanticSolver::decision_add_graph_edge(DecisionGraph* graph,
+                                             int from,
+                                             int to) const {
+    if (!graph || from < 0 || to < 0 || from == to) return;
+    int from_idx = decision_node_index(*graph, from);
+    int to_idx = decision_node_index(*graph, to);
+    if (from_idx < 0 || to_idx < 0) return;
+    for (int i = 0; i < graph->nodes[from_idx].out_count; ++i) {
+        if (graph->nodes[from_idx].out_edges[i] == to) return;
+    }
+    if (graph->nodes[from_idx].out_count < DECISION_MAX_NODE_EDGES) {
+        graph->nodes[from_idx].out_edges[graph->nodes[from_idx].out_count++] = to;
+    }
+    for (int i = 0; i < graph->nodes[to_idx].in_count; ++i) {
+        if (graph->nodes[to_idx].in_edges[i] == from) return;
+    }
+    if (graph->nodes[to_idx].in_count < DECISION_MAX_NODE_EDGES) {
+        graph->nodes[to_idx].in_edges[graph->nodes[to_idx].in_count++] = from;
+    }
+}
+
+bool SemanticSolver::decision_build_graph(DecisionGraph* graph) const {
+    if (!graph || rows > SOLVER_REPLAY_MAX_ROWS || cols > SOLVER_REPLAY_MAX_COLS) {
+        return false;
+    }
+    memset(graph, 0, sizeof(*graph));
+    for (int r = 0; r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+        for (int c = 0; c < SOLVER_REPLAY_MAX_COLS; ++c) {
+            graph->cell_node[r][c] = -1;
+            graph->node_index_by_cell[r][c] = -1;
+            graph->cell_type[r][c] = DECISION_CELL_WALL;
+        }
+    }
+
+    const int dr4[4] = {-1, 1, 0, 0};
+    const int dc4[4] = {0, 0, -1, 1};
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            graph->cell_type[r][c] = decision_classify_cell(r, c, RT_NULL, 0);
+        }
+    }
+
+    point queue[SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS];
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            uint8_t type = graph->cell_type[r][c];
+            if (type == DECISION_CELL_WALL || graph->cell_node[r][c] >= 0) continue;
+            if (graph->node_count >= DECISION_MAX_NODES) return false;
+            int node_id = r * SOLVER_REPLAY_MAX_COLS + c;
+            int node_idx = graph->node_count++;
+            graph->node_ids[node_idx] = node_id;
+            graph->nodes[node_idx].valid = true;
+            graph->nodes[node_idx].id = node_id;
+            graph->nodes[node_idx].type = type;
+
+            int head = 0;
+            int tail = 0;
+            graph->cell_node[r][c] = node_id;
+            graph->node_index_by_cell[r][c] = node_idx;
+            queue[tail++] = point(r, c);
+            while (head < tail) {
+                point cur = queue[head++];
+                for (int k = 0; k < 4; ++k) {
+                    int nr = cur.x + dr4[k];
+                    int nc = cur.y + dc4[k];
+                    if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+                    if (graph->cell_node[nr][nc] >= 0) continue;
+                    if (graph->cell_type[nr][nc] != type) continue;
+                    if (!decision_merge_allowed(type, dr4[k], dc4[k])) continue;
+                    graph->cell_node[nr][nc] = node_id;
+                    graph->node_index_by_cell[nr][nc] = node_idx;
+                    if (tail < SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS) {
+                        queue[tail++] = point(nr, nc);
+                    }
+                }
+            }
+        }
+    }
+
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            int from = graph->cell_node[r][c];
+            if (from < 0) continue;
+            uint8_t type = graph->cell_type[r][c];
+            for (int k = 0; k < 4; ++k) {
+                int nr = r + dr4[k];
+                int nc = c + dc4[k];
+                if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+                int to = graph->cell_node[nr][nc];
+                if (to < 0 || to == from) continue;
+                if (decision_push_allowed(type, dr4[k], dc4[k])) {
+                    decision_add_graph_edge(graph, from, to);
+                }
+            }
+        }
+    }
+    return true;
+}
+
+void SemanticSolver::decision_collect_reachable(const DecisionGraph& graph,
+                                                int start_node,
+                                                bool forward,
+                                                int* out_nodes,
+                                                int* out_count,
+                                                int max_count) const {
+    if (!out_nodes || !out_count || max_count <= 0) return;
+    *out_count = 0;
+    int start_idx = decision_node_index(graph, start_node);
+    if (start_idx < 0) return;
+
+    bool seen[DECISION_MAX_NODES];
+    memset(seen, 0, sizeof(seen));
+    int queue[DECISION_MAX_NODES];
+    int head = 0;
+    int tail = 0;
+    seen[start_idx] = true;
+    queue[tail++] = start_node;
+    while (head < tail) {
+        int node = queue[head++];
+        if (*out_count < max_count) {
+            out_nodes[(*out_count)++] = node;
+        }
+        int idx = decision_node_index(graph, node);
+        if (idx < 0) continue;
+        const DecisionNode& n = graph.nodes[idx];
+        int edge_count = forward ? n.out_count : n.in_count;
+        for (int i = 0; i < edge_count; ++i) {
+            int next = forward ? n.out_edges[i] : n.in_edges[i];
+            int next_idx = decision_node_index(graph, next);
+            if (next_idx < 0 || seen[next_idx]) continue;
+            seen[next_idx] = true;
+            if (tail < DECISION_MAX_NODES) queue[tail++] = next;
+        }
+    }
+}
+
+void SemanticSolver::decision_collect_reachable_with_deltas(
+    const DecisionGraph& graph,
+    const int* start_nodes,
+    int start_count,
+    const DecisionBombDelta* deltas,
+    int delta_count,
+    bool forward,
+    int* out_nodes,
+    int* out_count,
+    int max_count,
+    const DecisionBombDelta* extra_delta) const {
+    if (!out_nodes || !out_count || max_count <= 0) return;
+    *out_count = 0;
+    if (!start_nodes || start_count <= 0) return;
+
+    int seen[DECISION_MAX_REACH_NODES];
+    int seen_count = 0;
+    int queue[DECISION_MAX_REACH_NODES];
+    int head = 0;
+    int tail = 0;
+
+    auto seen_has = [&](int node) -> bool {
+        for (int i = 0; i < seen_count; ++i) {
+            if (seen[i] == node) return true;
+        }
+        return false;
+    };
+    auto mark_node = [&](int node) {
+        if (node < 0 || seen_has(node)) return;
+        if (seen_count >= DECISION_MAX_REACH_NODES ||
+            tail >= DECISION_MAX_REACH_NODES) {
+            return;
+        }
+        seen[seen_count++] = node;
+        queue[tail++] = node;
+        if (*out_count < max_count) {
+            out_nodes[(*out_count)++] = node;
+        }
+    };
+
+    for (int i = 0; i < start_count; ++i) {
+        mark_node(start_nodes[i]);
+    }
+
+    while (head < tail) {
+        int node_id = queue[head++];
+        int idx = decision_node_index(graph, node_id);
+        if (idx >= 0) {
+            const DecisionNode& node = graph.nodes[idx];
+            int edge_count = forward ? node.out_count : node.in_count;
+            for (int i = 0; i < edge_count; ++i) {
+                int next = forward ? node.out_edges[i] : node.in_edges[i];
+                mark_node(next);
+            }
+        }
+
+        auto scan_delta_edges = [&](const DecisionBombDelta& delta) {
+            if (!delta.valid) return;
+            for (int e = 0; e < delta.edge_count; ++e) {
+                const DecisionEdge& edge = delta.edges[e];
+                if (forward) {
+                    if (edge.from == node_id) mark_node(edge.to);
+                } else {
+                    if (edge.to == node_id) mark_node(edge.from);
+                }
+            }
+        };
+
+        for (int di = 0; deltas && di < delta_count; ++di) {
+            scan_delta_edges(deltas[di]);
+        }
+        if (extra_delta) {
+            scan_delta_edges(*extra_delta);
+        }
+    }
+}
+
+int SemanticSolver::decision_graph_distance(const DecisionGraph& graph,
+                                            int start_node,
+                                            int target_node) const {
+    int start_idx = decision_node_index(graph, start_node);
+    if (start_idx < 0 || decision_node_index(graph, target_node) < 0) {
+        return CLASSIC_INF_COST;
+    }
+    bool seen[DECISION_MAX_NODES];
+    int dist[DECISION_MAX_NODES];
+    int queue[DECISION_MAX_NODES];
+    memset(seen, 0, sizeof(seen));
+    for (int i = 0; i < DECISION_MAX_NODES; ++i) dist[i] = CLASSIC_INF_COST;
+    int head = 0;
+    int tail = 0;
+    seen[start_idx] = true;
+    dist[start_idx] = 0;
+    queue[tail++] = start_node;
+    while (head < tail) {
+        int node = queue[head++];
+        int idx = decision_node_index(graph, node);
+        if (idx < 0) continue;
+        if (node == target_node) return dist[idx];
+        const DecisionNode& n = graph.nodes[idx];
+        for (int i = 0; i < n.out_count; ++i) {
+            int next = n.out_edges[i];
+            int next_idx = decision_node_index(graph, next);
+            if (next_idx < 0 || seen[next_idx]) continue;
+            seen[next_idx] = true;
+            dist[next_idx] = dist[idx] + 1;
+            if (tail < DECISION_MAX_NODES) queue[tail++] = next;
+        }
+    }
+    return CLASSIC_INF_COST;
+}
+
+bool SemanticSolver::decision_build_bomb_delta(const DecisionGraph& graph,
+                                               point wall,
+                                               DecisionBombDelta* delta) const {
+    if (!delta || wall.x <= 0 || wall.x >= rows - 1 ||
+        wall.y <= 0 || wall.y >= cols - 1 || !is_wall(wall.x, wall.y)) {
+        return false;
+    }
+    memset(delta, 0, sizeof(*delta));
+    delta->wall = wall;
+
+    SimpleVector<point> removed_vec;
+    collect_blast_tiles(wall, &removed_vec,
+                        /*skip_player=*/true,
+                        /*skip_boxes=*/true);
+    if (removed_vec.empty()) return false;
+    for (int i = 0; i < removed_vec.size && i < DECISION_MAX_BLAST_TILES; ++i) {
+        delta->removed[delta->removed_count++] = removed_vec[i];
+    }
+
+    const int dr4[4] = {-1, 1, 0, 0};
+    const int dc4[4] = {0, 0, -1, 1};
+    auto add_delta_edge = [&](int from, int to) {
+        if (from < 0 || to < 0 || from == to) return;
+        if (decision_graph_has_edge(graph, from, to)) return;
+        for (int e = 0; e < delta->edge_count; ++e) {
+            if (delta->edges[e].from == from &&
+                delta->edges[e].to == to) {
+                return;
+            }
+        }
+        if (delta->edge_count < DECISION_MAX_DELTA_EDGES) {
+            delta->edges[delta->edge_count].from = from;
+            delta->edges[delta->edge_count].to = to;
+            ++delta->edge_count;
+        }
+    };
+
+    for (int ri = 0; ri < delta->removed_count; ++ri) {
+        point rp = delta->removed[ri];
+        int new_node = DECISION_NEW_NODE_BASE + rp.x * SOLVER_REPLAY_MAX_COLS + rp.y;
+        uint8_t new_type = decision_classify_cell(rp.x, rp.y,
+                                                  delta->removed,
+                                                  delta->removed_count);
+        for (int k = 0; k < 4; ++k) {
+            int nr = rp.x + dr4[k];
+            int nc = rp.y + dc4[k];
+            if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+            int neighbor_node = -1;
+            bool neighbor_is_removed = false;
+            for (int j = 0; j < delta->removed_count; ++j) {
+                if (delta->removed[j].x == nr && delta->removed[j].y == nc) {
+                    neighbor_node = DECISION_NEW_NODE_BASE
+                                  + nr * SOLVER_REPLAY_MAX_COLS + nc;
+                    neighbor_is_removed = true;
+                    break;
+                }
+            }
+            if (!neighbor_is_removed) {
+                neighbor_node = graph.cell_node[nr][nc];
+            }
+            if (neighbor_node < 0 || neighbor_node == new_node) continue;
+
+            uint8_t neigh_type = decision_classify_cell(nr, nc,
+                                                        delta->removed,
+                                                        delta->removed_count);
+            if (decision_push_allowed(new_type, dr4[k], dc4[k]) &&
+                !decision_graph_has_edge(graph, new_node, neighbor_node)) {
+                add_delta_edge(new_node, neighbor_node);
+            }
+            if (decision_push_allowed(neigh_type, -dr4[k], -dc4[k]) &&
+                !decision_graph_has_edge(graph, neighbor_node, new_node)) {
+                add_delta_edge(neighbor_node, new_node);
+            }
+        }
+    }
+
+    for (int ri = 0; ri < delta->removed_count; ++ri) {
+        point rp = delta->removed[ri];
+        for (int ak = 0; ak < 4; ++ak) {
+            int ar = rp.x + dr4[ak];
+            int ac = rp.y + dc4[ak];
+            if (ar < 0 || ar >= rows || ac < 0 || ac >= cols) continue;
+            if (decision_grid_is_wall(ar, ac, delta->removed, delta->removed_count)) {
+                continue;
+            }
+            int from = graph.cell_node[ar][ac];
+            if (from < 0) continue;
+            uint8_t new_type = decision_classify_cell(ar, ac,
+                                                      delta->removed,
+                                                      delta->removed_count);
+            for (int k = 0; k < 4; ++k) {
+                int nr = ar + dr4[k];
+                int nc = ac + dc4[k];
+                if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+                int to = -1;
+                for (int j = 0; j < delta->removed_count; ++j) {
+                    if (delta->removed[j].x == nr && delta->removed[j].y == nc) {
+                        to = DECISION_NEW_NODE_BASE
+                           + nr * SOLVER_REPLAY_MAX_COLS + nc;
+                        break;
+                    }
+                }
+                if (to < 0) to = graph.cell_node[nr][nc];
+                if (to < 0 || to == from) continue;
+                if (decision_push_allowed(new_type, dr4[k], dc4[k])) {
+                    add_delta_edge(from, to);
+                }
+            }
+        }
+    }
+    delta->valid = (delta->edge_count > 0);
+    return delta->valid;
+}
+
+bool SemanticSolver::decision_build_bomb_table(const DecisionGraph& graph,
+                                               DecisionBombTable* table) const {
+    if (!table) return false;
+    memset(table, 0, sizeof(*table));
+    for (int r = 0; r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+        for (int c = 0; c < SOLVER_REPLAY_MAX_COLS; ++c) {
+            table->delta_index_by_cell[r][c] = -1;
+        }
+    }
+    for (int r = 1; r < rows - 1; ++r) {
+        for (int c = 1; c < cols - 1; ++c) {
+            if (!is_wall(r, c)) continue;
+            if (table->count >= DECISION_MAX_BOMB_DELTAS) return true;
+            DecisionBombDelta delta;
+            if (!decision_build_bomb_delta(graph, point(r, c), &delta)) {
+                continue;
+            }
+            table->deltas[table->count] = delta;
+            if (r < SOLVER_REPLAY_MAX_ROWS && c < SOLVER_REPLAY_MAX_COLS) {
+                table->delta_index_by_cell[r][c] = table->count;
+            }
+            ++table->count;
+        }
+    }
+    return true;
+}
+
+const SemanticSolver::DecisionBombDelta*
+SemanticSolver::decision_find_bomb_delta(const DecisionBombTable& table,
+                                         point wall) const {
+    if (wall.x < 0 || wall.x >= SOLVER_REPLAY_MAX_ROWS ||
+        wall.y < 0 || wall.y >= SOLVER_REPLAY_MAX_COLS) {
+        return RT_NULL;
+    }
+    int idx = table.delta_index_by_cell[wall.x][wall.y];
+    if (idx >= 0 && idx < table.count &&
+        table.deltas[idx].valid &&
+        table.deltas[idx].wall == wall) {
+        return &table.deltas[idx];
+    }
+    return RT_NULL;
+}
+
+bool SemanticSolver::decision_delta_overlaps(const DecisionBombDelta& a,
+                                             const DecisionBombDelta& b) const {
+    if (!a.valid || !b.valid) return false;
+    int reach = BOMB_BLAST_RADIUS * 2;
+    int dr = a.wall.x - b.wall.x;
+    int dc = a.wall.y - b.wall.y;
+    if (dr < 0) dr = -dr;
+    if (dc < 0) dc = -dc;
+    if (dr <= reach && dc <= reach) return true;
+    for (int i = 0; i < a.removed_count; ++i) {
+        for (int j = 0; j < b.removed_count; ++j) {
+            if (a.removed[i] == b.removed[j]) return true;
+        }
+    }
+    return false;
+}
+
+bool SemanticSolver::decision_node_in_set(const int* nodes,
+                                          int count,
+                                          int node) const {
+    if (!nodes) return false;
+    for (int i = 0; i < count; ++i) {
+        if (nodes[i] == node) return true;
+    }
+    return false;
+}
+
+int SemanticSolver::decision_score_delta_expansion(const DecisionGraph& graph,
+                                                   const DecisionBombDelta& delta,
+                                                   const DecisionBombDelta* applied_deltas,
+                                                   int applied_delta_count,
+                                                   const int* box_nodes,
+                                                   int box_count_in,
+                                                   const int* target_nodes,
+                                                   int target_count_in,
+                                                   bool* direct_bridge) const {
+    if (direct_bridge) *direct_bridge = false;
+    if (!delta.valid || !box_nodes || !target_nodes) return 0;
+
+    int after_box[DECISION_MAX_REACH_NODES];
+    int after_target[DECISION_MAX_REACH_NODES];
+    int after_box_count = 0;
+    int after_target_count = 0;
+    decision_collect_reachable_with_deltas(graph,
+                                           box_nodes,
+                                           box_count_in,
+                                           applied_deltas,
+                                           applied_delta_count,
+                                           true,
+                                           after_box,
+                                           &after_box_count,
+                                           DECISION_MAX_REACH_NODES,
+                                           &delta);
+    decision_collect_reachable_with_deltas(graph,
+                                           target_nodes,
+                                           target_count_in,
+                                           applied_deltas,
+                                           applied_delta_count,
+                                           false,
+                                           after_target,
+                                           &after_target_count,
+                                           DECISION_MAX_REACH_NODES,
+                                           &delta);
+
+    int added_box_nodes = 0;
+    for (int i = 0; i < after_box_count; ++i) {
+        if (!decision_node_in_set(box_nodes, box_count_in, after_box[i])) {
+            ++added_box_nodes;
+        }
+    }
+    int added_target_nodes = 0;
+    for (int i = 0; i < after_target_count; ++i) {
+        if (!decision_node_in_set(target_nodes, target_count_in, after_target[i])) {
+            ++added_target_nodes;
+        }
+    }
+
+    bool bridge = false;
+    for (int i = 0; i < after_box_count && !bridge; ++i) {
+        if (decision_node_in_set(after_target, after_target_count, after_box[i])) {
+            bridge = true;
+        }
+    }
+    if (direct_bridge) *direct_bridge = bridge;
+
+    if (!bridge && added_box_nodes <= 0 && added_target_nodes <= 0) {
+        return 0;
+    }
+
+    int score = 0;
+    if (bridge) score += 10000;
+    score += added_box_nodes * 120;
+    score += added_target_nodes * 100;
+    score += delta.edge_count;
+    score -= delta.removed_count * 2;
+    (void)graph;
+    return score;
+}
+
+bool SemanticSolver::decision_delta_pushable_from_reach(const DecisionBombDelta& delta,
+                                                        const int* reach_nodes,
+                                                        int reach_count) const {
+    if (!delta.valid || !reach_nodes || reach_count <= 0) return false;
+    for (int e = 0; e < delta.edge_count; ++e) {
+        if (decision_node_in_set(reach_nodes, reach_count, delta.edges[e].from)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool SemanticSolver::decision_delta_bridges(const DecisionGraph& graph,
+                                            const DecisionBombDelta& delta,
+                                            const int* box_nodes,
+                                            int box_count_in,
+                                            const int* target_nodes,
+                                            int target_count_in,
+                                            int* added_box_nodes,
+                                            int* added_target_nodes) const {
+    if (added_box_nodes) *added_box_nodes = 0;
+    if (added_target_nodes) *added_target_nodes = 0;
+    if (!delta.valid || !box_nodes || !target_nodes) return false;
+
+    auto contains_node = [](const int* nodes, int count, int node) -> bool {
+        for (int i = 0; i < count; ++i) {
+            if (nodes[i] == node) return true;
+        }
+        return false;
+    };
+
+    int delta_nodes[DECISION_MAX_DELTA_EDGES * 2];
+    int delta_node_count = 0;
+    auto add_delta_node = [&](int node) {
+        if (node < 0) return;
+        for (int i = 0; i < delta_node_count; ++i) {
+            if (delta_nodes[i] == node) return;
+        }
+        if (delta_node_count < (int)(sizeof(delta_nodes) / sizeof(delta_nodes[0]))) {
+            delta_nodes[delta_node_count++] = node;
+        }
+    };
+
+    for (int e = 0; e < delta.edge_count; ++e) {
+        add_delta_node(delta.edges[e].from);
+        add_delta_node(delta.edges[e].to);
+    }
+
+    bool seen_graph[DECISION_MAX_NODES];
+    bool seen_delta[DECISION_MAX_DELTA_EDGES * 2];
+    int queue[DECISION_MAX_NODES + DECISION_MAX_DELTA_EDGES * 2];
+    memset(seen_graph, 0, sizeof(seen_graph));
+    memset(seen_delta, 0, sizeof(seen_delta));
+    int head = 0;
+    int tail = 0;
+
+    auto mark_node = [&](int node) {
+        if (node < 0) return;
+        int gidx = decision_node_index(graph, node);
+        if (gidx >= 0) {
+            if (seen_graph[gidx]) return;
+            seen_graph[gidx] = true;
+        } else {
+            int didx = -1;
+            for (int i = 0; i < delta_node_count; ++i) {
+                if (delta_nodes[i] == node) { didx = i; break; }
+            }
+            if (didx < 0 || seen_delta[didx]) return;
+            seen_delta[didx] = true;
+        }
+        if (tail < (int)(sizeof(queue) / sizeof(queue[0]))) {
+            queue[tail++] = node;
+        }
+    };
+
+    for (int i = 0; i < box_count_in; ++i) {
+        mark_node(box_nodes[i]);
+    }
+
+    bool direct = false;
+    while (head < tail) {
+        int cur = queue[head++];
+        if (contains_node(target_nodes, target_count_in, cur)) {
+            direct = true;
+            break;
+        }
+        int cur_idx = decision_node_index(graph, cur);
+        if (cur_idx >= 0) {
+            const DecisionNode& node = graph.nodes[cur_idx];
+            for (int i = 0; i < node.out_count; ++i) {
+                mark_node(node.out_edges[i]);
+            }
+        }
+        for (int e = 0; e < delta.edge_count; ++e) {
+            if (delta.edges[e].from != cur) continue;
+            mark_node(delta.edges[e].to);
+        }
+    }
+
+    for (int e = 0; e < delta.edge_count; ++e) {
+        int from = delta.edges[e].from;
+        int to = delta.edges[e].to;
+        bool from_box = contains_node(box_nodes, box_count_in, from);
+        bool to_box = contains_node(box_nodes, box_count_in, to);
+        bool from_target = contains_node(target_nodes, target_count_in, from);
+        bool to_target = contains_node(target_nodes, target_count_in, to);
+        if (from_box && !to_box && added_box_nodes) ++(*added_box_nodes);
+        if (to_target && !from_target && added_target_nodes) ++(*added_target_nodes);
+        if (to_box && !from_box && added_box_nodes) ++(*added_box_nodes);
+        if (from_target && !to_target && added_target_nodes) ++(*added_target_nodes);
+    }
+    (void)graph;
+    return direct;
+}
+
+#endif // ENABLE_DECISION_GRAPH
 
 // 优化版路径节点函数
 #if PP_ENABLED
