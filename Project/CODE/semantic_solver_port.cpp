@@ -5277,6 +5277,37 @@ bool SemanticSolver::select_phase2_box_task(const SimpleVector<int>& pending_tas
                                             SubtaskResult* selected_result) {
     if (!selected || !selected_result) return false;
 
+#if ENABLE_PHASE2_GRAPH_RERANK
+    int decision_order[MAX_BOXES];
+    int decision_order_count = 0;
+    if (decision_rank_phase2_tasks(pending_tasks,
+                                   decision_order,
+                                   &decision_order_count)) {
+        for (int oi = 0; oi < decision_order_count; ++oi) {
+            int m = decision_order[oi];
+            for (int ti = 0; ti < tasks.size; ++ti) {
+                Task t = tasks[ti];
+                if (t.type != TaskType::TASK_BOX || t.map_idx != m) continue;
+                SubtaskResult res = solve_subtask(t.id, t.map_idx);
+                if (!res.success) {
+                    if (debug_stats) {
+                        SDBG_LOG("[DECISION-P2] reject map=%d box=%c by executor\n",
+                                 t.map_idx, t.id);
+                    }
+                    break;
+                }
+                *selected = t;
+                *selected_result = res;
+                if (debug_stats) {
+                    SDBG_LOG("[DECISION-P2] select map=%d box=%c order=%d\n",
+                             t.map_idx, t.id, oi);
+                }
+                return true;
+            }
+        }
+    }
+#endif
+
     Task best_task;
     SubtaskResult best_result = {false, 0, -1, point(), SimpleVector<Action>(0), point()};
     int best_score = CLASSIC_INF_COST;
@@ -6449,6 +6480,81 @@ bool SemanticSolver::decision_delta_bridges(const DecisionGraph& graph,
 }
 
 #endif // ENABLE_DECISION_GRAPH
+
+#if ENABLE_PHASE2_GRAPH_RERANK
+// ============================================================
+// frommao decision_rank_phase2_tasks 实现 (Phase 3, 2026-06-23)
+// 照抄自 frommao_Project/.../semantic_solver_port.cpp L6552-L6617
+// 依赖 ENABLE_DECISION_GRAPH 提供的 decision_build_graph /
+// decision_node_for_cell / decision_graph_distance
+// ============================================================
+bool SemanticSolver::decision_rank_phase2_tasks(const SimpleVector<int>& pending_tasks,
+                                                int ordered_maps[MAX_BOXES],
+                                                int* ordered_count) {
+    if (!ordered_maps || !ordered_count) return false;
+    *ordered_count = 0;
+    DecisionGraph* graph =
+        (DecisionGraph*)solver_malloc(sizeof(DecisionGraph));
+    if (!graph) return false;
+    if (!decision_build_graph(graph)) {
+        solver_free(graph);
+        return false;
+    }
+
+    struct RankedTask {
+        int map_idx;
+        int score;
+        int graph_dist;
+    };
+    RankedTask ranked[MAX_BOXES];
+    int ranked_count = 0;
+
+    for (int i = 0; i < pending_tasks.size && ranked_count < MAX_BOXES; ++i) {
+        int m = pending_tasks[i];
+        if (m < 0 || m >= mapping_count) continue;
+        point box_pos = get_box_pos_by_map_idx(m);
+        point target_pos = get_target_pos_by_map_idx(m);
+        if (box_pos.x < 0 || target_pos.x < 0) continue;
+
+        int box_node = decision_node_for_cell(*graph, box_pos);
+        int target_node = decision_node_for_cell(*graph, target_pos);
+        int graph_dist = decision_graph_distance(*graph, box_node, target_node);
+        int score = (graph_dist >= CLASSIC_INF_COST)
+                  ? CLASSIC_INF_COST / 2
+                  : graph_dist * 100;
+        score += heuristic(box_pos, target_pos) * 10;
+        if (m == phase0_observed_box_idx && phase0_observed_box_idx >= 0) {
+            score -= 50;
+        }
+        if (score < 0) score = 0;
+
+        int pos = ranked_count;
+        while (pos > 0 && ranked[pos - 1].score > score) {
+            ranked[pos] = ranked[pos - 1];
+            --pos;
+        }
+        ranked[pos].map_idx = m;
+        ranked[pos].score = score;
+        ranked[pos].graph_dist = graph_dist;
+        ++ranked_count;
+    }
+
+    for (int i = 0; i < ranked_count; ++i) {
+        ordered_maps[i] = ranked[i].map_idx;
+    }
+    *ordered_count = ranked_count;
+    if (debug_stats && ranked_count > 0) {
+        SDBG_LOG("[DECISION-P2] order_count=%d first_map=%d dist=%d score=%d nodes=%d\n",
+                 ranked_count,
+                 ranked[0].map_idx,
+                 ranked[0].graph_dist,
+                 ranked[0].score,
+                 graph->node_count);
+    }
+    solver_free(graph);
+    return ranked_count > 0;
+}
+#endif // ENABLE_PHASE2_GRAPH_RERANK
 
 // 优化版路径节点函数
 #if PP_ENABLED
