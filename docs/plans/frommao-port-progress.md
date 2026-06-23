@@ -298,33 +298,58 @@
 
 ## Phase 6 — 接入 solve() + 烧板
 
-(待开工)
+🟡 代码已落, 待用户分 3 档烧板验证
 
-### 接入点 (调查报告 7.10.3)
+### 完成项
+
+- [x] `solve()` 主入口 phase0 末尾 ↔ phase1 入口边界插入 14 行 PreID 接入块 (`cpp:10168-10181`)
+- [x] 接入块用 `#if ENABLE_PREID_PLANNING ... #endif` 包住, 默认 0 → 整块短路
+- [x] PreID 炸完后显式 `s_cached_goal_target = {-1, -1}` (调查报告 7.13.2 唯一允许的自加偏离)
+- [x] 对位 frommao L10048-10056 (11 行), 字节级偏离:
+  - L10053 `stage_abort("preid");` → 我们 `SDBG_LOG("[PREID] abort\n");` (允许日志 tag 偏离, 因 stage_end/t_stage_start 整套计时框架我们未移植)
+  - L10057 `stage_done(...)` → 丢失 (同上, 日志层)
+  - 新增 3 行 `CLASSIC_BFS_CACHE` 失效 (调查报告 7.13.2 唯一允许的自加偏离)
+
+### 改动
+
+- 单文件 `Project/CODE/semantic_solver_port.cpp` +14 / -0
+- 起 baseline: `f0dfe76`
+
+### 接入点实际代码 (cpp:10168-10181)
 
 ```cpp
-// solve() 主入口, phase0 完成后, phase1 之前
+// === Phase 6: PreID 接入 (frommao L10048-10056 对位; ENABLE_PREID_PLANNING 默认 0 → 零字节码增量) ===
 #if ENABLE_PREID_PLANNING
 if (game_mode != GAME_MODE_CLASSIC) {
-    if (semantic_quick_hard_map_probe()) {
-        if (!semantic_preid_run_loop()) {
-            stage_abort("preid");
-            return;
-        }
-        // PreID 炸过墙, BFS cache 失效
-        #ifdef CLASSIC_BFS_CACHE
-        s_cached_goal_target = {-1, -1};
-        #endif
+    PRINT_MSG("Pre-ID: planning bomb preprocessing...\n");
+    if (!semantic_preid_run_loop()) {
+        SDBG_LOG("[PREID] abort\n");
+        return;
     }
+    // PreID 炸过墙 -> BFS goal cache 失效 (调查报告 7.13.2, 唯一允许的自加偏离)
+#ifdef CLASSIC_BFS_CACHE
+    s_cached_goal_target = {-1, -1};
+#endif
 }
 #endif
 ```
 
-### AB 三档验证
+### AB 三档验证 (用户烧板)
 
-- [ ] 关 (默认 `(0,0,0)`): 跑 map_2/3/4 → 跟当前完全一致
-- [ ] 开 `(1,1,0)`: 跑难图 (用户提到的"我们解不了 frommao 能解的那张") → 应能解
-- [ ] 开 `(1,1,1)`: 再跑 map_2/3/4 → 不退步
+| 档 | 宏配置 | 测试地图 | 通过判据 | 状态 |
+|---|---|---|---|---|
+| A 关 | `(DECISION_GRAPH=0, PREID=0, RERANK=0)` 默认 | map_2/3/4 简单图 | 跟当前完全一致, axf 仍 372224 bytes | ⏳ |
+| B 难 | `(DECISION_GRAPH=1, PREID=1, RERANK=0)` | "frommao 能解我们解不了"那张难图 | 应能解 | ⏳ |
+| C 回归 | `(DECISION_GRAPH=1, PREID=1, RERANK=1)` | map_2/3/4 简单图 | 不退步 (sdbg 耗时不爆涨) | ⏳ |
+
+### 烧板记录
+
+(空, 待用户烧板)
+
+### 经验记录
+
+- `stage_abort` lambda 我们当初没移植 (frommao L9686, 依赖 stage_end + t_stage_start 整套计时), 接入块里 stage_abort 替换成 `SDBG_LOG("[PREID] abort\n")` 是允许的日志 tag 偏离.
+- frommao L10057 `stage_done` 同理丢失, 不影响控制流.
 
 ---
 
