@@ -26,7 +26,7 @@
 |---|---|---|---|---|
 | 0 | 准备工作 (分支 + 进度日志) | ✅ 通过 | b59dacb → e315426 | — |
 | 1 | .h 宏 + 数据结构 + 类成员声明 | ✅ 通过 | e315426 → 8d709d9 | 0 error/0 新增 warning, axf 零字节码增量 (map 无 decision_*/preid_* 符号), Total ROM 363.50 KB baseline |
-| 2 | .cpp decision_* 实现 (依赖图 leaf-first) | ⚪ 未开始 | — | — |
+| 2 | .cpp decision_* 实现 (依赖图 leaf-first) | 🟡 待编译验证 | f81ed4a → f788932 | 字节级一致性: 29554 bytes 与 frommao L5790-L6550 完全相等 |
 | 3 | Phase2 重排接入 (`decision_rank_phase2_tasks`) | ⚪ 未开始 | — | — |
 | 4 | PreID helper (5 件套) | ⚪ 未开始 | — | — |
 | 5 | PreID 主体 (`pick_bomb_candidate` 778 + `run_loop` 189) | ⚪ 未开始 | — | — |
@@ -96,20 +96,36 @@
 
 ## Phase 2 — .cpp decision_* 实现
 
-(待开工)
+### 完成项
 
-### 计划改动
+- [x] ctor (L1567-1572) 加 4 行 cache 字段 init (`#if ENABLE_DECISION_GRAPH` 包住)
+- [x] dtor (L1604-1613) 加 cache 字段 solver_free (同样 `#if` 包住)
+- [x] 主函数体: 照抄 frommao .cpp L5790-L6550 共 761 行 → 我们 cpp 插入到 `phase2_bomb_unlocks_pending` (L5605-5664) 之后, 整段 `#if ENABLE_DECISION_GRAPH ... #endif` 包住
+- [x] 23 个 `decision_*` 函数全部就位 (依赖图 leaf-first 物理顺序, 与 frommao 完全一致)
+- [x] 字节级一致性: agent 报 byte diff = 0; **主仓侧独立 Python 验证**: 29554 字节完全相等 (frommao block vs our block, 仅 CRLF→LF 行尾转换)
+- [x] CR=0 / LF=11708 / 无 BOM (LF only 风格保持)
 
-文件: `Project/CODE/semantic_solver_port.cpp`
+### 改动
 
-- 14 个 leaf helper (~250 行)
-- 9 个 graph builder (~400 行)
-- ctor/dtor 补 cache 字段 init + free
+- Agent: `a52226735f47e8299` (再次踩 worktree-baseref-pitfall, HEAD 跑到 `9acfd2c`, 直接在主仓 working tree 操作完成)
+- 起 baseline: `f81ed4a`
+- 终 commit: `f788932`
+- diff stat: `Project/CODE/semantic_solver_port.cpp | 787 ++++` (1 file, 787 insertions, 0 deletions)
 
 ### 验证
 
-- [ ] build pass
-- [ ] binary size 一致
+- [x] 字节级一致性 (本地 Python 双侧独立确认)
+- [x] 文件结构 / 行尾 / 行数 / 关键 grep (9 项自检 + 主仓侧重核)
+- [ ] `keil build all` → 0 error, 0 新增 warning (**待用户烧板**)
+- [ ] binary size 零字节码增量 (**待用户烧板**, 应仍为 372224 bytes)
+
+### 烧板记录
+
+(待补 — 用户确认 Keil build 通过后填)
+
+### 经验记录
+
+- 第二次踩 worktree-baseref-pitfall (Phase 1 / Phase 2 都中). worktree 隔离模式在这个 repo 下不可靠, **下次 Phase 3+ 派单建议放弃 worktree, 改用直接在主仓上派 agent + 严格三件套校验**.
 
 ---
 
