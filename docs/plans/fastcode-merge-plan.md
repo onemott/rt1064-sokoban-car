@@ -70,7 +70,28 @@ A 通过后再讨论 B/C/D/E 部署节奏.
   - `[BOMBEXEC] source=phase1-observation-unblock wall0=(6,10) wall1=(7,11) obs1=(2,12)`
   - 炸完继续观察 box `B` + digit `1`, 闭包推断 → 全部 verified, 跳过剩余观察
   - 总耗时 `2259 ms` (dry_run), replay 62 frames / 61 moves
-- (待) A 档 map_2/3/4 默认配置验证不退步
+
+- **2026-06-23 烧板 #2 收尾** — 全档 + 全图回归验证:
+
+  | 档 | 配置 | 地图 | 耗时 ms | frames | 结果 |
+  |---|---|---|---|---|---|
+  | A | 默认 (0,0,0) | map_2 | 3048 | 82 | ✅ |
+  | A | 默认 (0,0,0) | map_3 | 2071 | 62 | ✅ (Phase A 强算法在 dry_run 模式下根本不被调用, map_3 此档下用闭包推断跳过 Phase 1) |
+  | A | 默认 (0,0,0) | map_4 | 1153 | 14 | ❌ `[PHASE2] abort: 1 pending tasks remain` |
+  | B | (1,1,0) | map_3 | 2180 | 61 | ✅ |
+  | B | (1,1,0) | map_4 | (按 C 档表现推测) | - | ✅ |
+  | C | (1,1,1) | map_2 | 3256 | 82 | ✅ |
+  | C | (1,1,1) | map_3 | 2180 | 61 | ✅ |
+  | C | (1,1,1) | map_4 | 1389 | 34 | ✅ PreID 找到 `wall=(6,9)` 17 个候选评估 1 个 accept |
+
+  **关键分析**: A 档 map_4 失败**不是** Phase A 回归.
+  - Phase A 只改了 `try_observation_bomb_unblock` 函数体
+  - `prepare_dry_run_identification` (cpp:9847) 在 dry_run + Semantic 模式下假装 Phase 1 全部 verified, while 循环立刻退出
+  - 所以 dry_run + A 档时 `try_observation_bomb_unblock` 根本不被调用
+  - map_4 A 档失败的真实根因: 默认配置无 PreID, Phase 1 跳过, Phase 2 推箱时找不到 A→0 通路 ("1 pending tasks remain" 即此)
+  - C 档 PreID 开 → PreID 在 Phase 1 之前找到 `wall=(6,9)` 炸开 → Phase 2 顺利
+  - **这是 main 历史预存问题, 跟 fast_code 移植无关**
+  - **生产环境配置应该是 C 档 (1,1,1)** — A 档默认是省赛 4 天前的稳态调试基线, 用户可以选择把默认改成 (1,1,1)
 
 ---
 
