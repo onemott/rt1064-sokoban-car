@@ -1,0 +1,70 @@
+=== Solver Debug | Map: map_8 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(6,1) g1=(7,2)
+################
+#--#-#----#-#--#
+#-*#*#--C-#*#*-#
+#--#-#-*--#-#--#
+#--##########--#
+#--------------#
+#@-------------#
+#-------*------#
+################
+#---A-------B--#
+#------012-----#
+################
+---
+[SDBG] Map map_8 loaded, auto-detected mode: Semantic
+msh >sdbg_solve
+msh >Position synced to Grid(6, 1), Angle: 0
+[SDBG] Solving map 7 in dry_run mode ...
+[PHASE0] skipped: no reachable box. demo=1 box_count=3
+[PREID] before match=2/3 reach=6 perfect=0 bombs=6
+[PREIDCHK] verify source=preid-physical-missing-path wall0=(4,8) wall1=(5,9) expansion=0 bombs=0
+[PREIDCHK] reject wall0=(4,8) wall1=(5,9) reason=no_strict_physical_new node_match=2/3 phys_before=0/3 phys_after_reach=0
+[PREIDCHK] verify source=preid-physical-missing-path wall0=(8,7) wall1=(9,8) expansion=0 bombs=0
+[PREIDCHK] reject wall0=(8,7) wall1=(9,8) reason=node_not_perfect node_match=2/3 phys_before=0/3
+[PREIDCHK] verify source=preid-physical-missing-path wall0=(8,9) wall1=(9,10) expansion=0 bombs=0
+[PREIDCHK] reject wall0=(8,9) wall1=(9,10) reason=node_not_perfect node_match=2/3 phys_before=0/3
+[PREID] decision nodes=34 bomb_table=36 expansion_hits=0 overlap_hits=0 verified=3 useful=0 bomb_astar=7 push_astar=27
+[PREID] stop reason=no_candidate match=2/3 reach=6 bombs=6 rejected=0 applied=0
+[OBS-BOMB] choose wall0=(8,8) wall1=(9,9) reachable=5 blocked=1 score=519637 bomb_cost=17 eval=12
+[BOMBEXEC] source=phase1-observation-unblock wall0=(8,8) wall1=(9,9) obs1=(10,5)
+[OBS-P1] accepted id='A' for box at (10,5)
+[OBS-P1] accepted id='0' for digit at (11,8)
+[OBS-P1] accepted id='1' for digit at (11,9)
+[OBS-P1] accepted id='2' for digit at (11,10)
+[OBS-P1] accepted id='B' for box at (10,13)
+[OBS-P1] closure inference applied after box observation
+[SDBG] TOTAL elapsed_ms=3214 (dry_run end)
+[SDBG]   build_ms=0 core_ms=0 (N/A)
+[SDBG] Solve ended. Replay frames: 66, moves: 65
+msh >sdbg_info
+====== Solver Debug Info ======
+  Map     : 7 - map_8
+  Size    : 12 x 16
+  Solved  : YES
+  Frames  : 66
+  Move    : 0 / 65
+  Player  : g0=(6,1) g1=(7,2)
+  --- Last Plan Metrics ---
+  Player path : 22 moves, 6 turns
+  Box pushes  : 11 pushes, 1 dir-changes
+  Boxes   : 3
+    [C] (2,8) active
+    [A] (9,4) active
+    [B] (9,12) active
+  Targets : 3
+    [0] (10,7)
+    [1] (10,8)
+    [2] (10,9)
+  Bombs   : 6
+    (2,2)
+    (2,4)
+    (2,11)
+    (2,13)
+    (3,7)
+    (7,8)
+  Auto-play: stopped
+  --- Path Quality ---
+  Moves: 127  Pushes: 6  Turns: 50  Bombs: 2
+===============================
