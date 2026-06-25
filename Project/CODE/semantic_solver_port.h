@@ -411,6 +411,13 @@ enum {
     PROF_SEM_EXEC,       // execute_plan_step_by_step / buffer 执行
     PROF_SEM_REPLAY,     // capture_replay_frame / print_grid
     PROF_SEM_BUFFER,     // find_buffer_move
+    // OBS/Phase0/Phase1 专用外层细分: 最保守 #if PROF 插桩版 / #else 原代码。
+    PROF_OBS_PHASE0,     // Phase0 最近观察点/PreID/模式识别外壳
+    PROF_OBS_P1_PLAN,    // plan_next_semantic_observation
+    PROF_OBS_P1_MOVE,    // 移动到观察点 / 后退重校
+    PROF_OBS_P1_TURN,    // execute_observation_turn
+    PROF_OBS_P1_ID,      // dry_run ID / 等待 OpenMV ID
+    PROF_OBS_P1_APPLY,   // mark observation + closure + capture/print
     PROF_N
 };
 #ifdef __cplusplus

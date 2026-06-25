@@ -938,7 +938,13 @@ static void dbg_prof_thread_entry(void* param)
         "SEM_BOMB (Phase2 bomb/chain)",
         "SEM_EXEC (Phase2 执行)",
         "SEM_REPLAY (Phase2 抓帧/打印)",
-        "SEM_BUFFER (buffer move)"
+        "SEM_BUFFER (buffer move)",
+        "OBS_PHASE0 (Phase0/PreID)",
+        "OBS_P1_PLAN (plan observation)",
+        "OBS_P1_MOVE (move/backoff)",
+        "OBS_P1_TURN (turn to observe)",
+        "OBS_P1_ID (ID/dry_run)",
+        "OBS_P1_APPLY (apply/capture)"
     };
     /* leaf 合计: 互不重叠的叶子段, 累加趋近 total。
      *   排除 REDUCE(EXPAND 子集) 与 SUBTASK(聚合, 含 SCAN/BFS/DIR/EXPAND/GOAL)。 */
@@ -979,7 +985,13 @@ static void dbg_prof_thread_entry(void* param)
                        + g_solver_prof_cyc[PROF_SEM_BOMB]
                        + g_solver_prof_cyc[PROF_SEM_EXEC]
                        + g_solver_prof_cyc[PROF_SEM_REPLAY]
-                       + g_solver_prof_cyc[PROF_SEM_BUFFER];
+                       + g_solver_prof_cyc[PROF_SEM_BUFFER]
+                       + g_solver_prof_cyc[PROF_OBS_PHASE0]
+                       + g_solver_prof_cyc[PROF_OBS_P1_PLAN]
+                       + g_solver_prof_cyc[PROF_OBS_P1_MOVE]
+                       + g_solver_prof_cyc[PROF_OBS_P1_TURN]
+                       + g_solver_prof_cyc[PROF_OBS_P1_ID]
+                       + g_solver_prof_cyc[PROF_OBS_P1_APPLY];
     uint32_t out_rest = (outside_subtask > out_named) ? (outside_subtask - out_named) : 0;
     rt_kprintf("  -- OTHER-外细分 (exclusive; solve_subtask_by_pos 自动暂停外层计时) --\n");
     rt_kprintf("  %-32s %10u cyc  %3u%%\n", "OUT_SUM(命名段合计)", out_named,

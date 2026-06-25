@@ -10243,6 +10243,328 @@ void SemanticSolver::solve() {
                g_demo_enabled ? 1 : 0,
                box_count,
                player.x + 1, player.y + 1);
+#if SOLVER_PROFILE_SEGMENTS
+    if (box_count > 0) {
+        PROF_OUT_SCOPE(PROF_OUT_OBS);
+        PROF_OUT_SCOPE(PROF_OBS_PHASE0);
+        // 通过评估每个活跃箱子周围空闲观察格的最短路径,找最近可达箱子
+        // 选最优可达格子作为该箱子观察点
+        point nearest_box(-1, -1);
+        point best_neighbor(-1, -1);
+        SimpleVector<point> best_path;
+        int best_path_len = 9999;
+        int best_box_dist = 9999;
+        int best_alignment = 0;
+        int target_idx = -1;
+
+        SimpleVector<point> obstacles;
+        for(int k=0; k<box_count; ++k) {
+            if (boxes[k].active) obstacles.push_back(boxes[k].pos);
+        }
+        for(int k=0; k<bomb_count; ++k) {
+            obstacles.push_back(bombs[k]);
+        }
+
+        for(int i=0; i<box_count; ++i) {
+            if (!boxes[i].active) continue;
+
+            point box_pos = boxes[i].pos;
+            SimpleVector<point> neighbors = get_neighbors(box_pos);
+            SimpleVector<point> candidate_path;
+            point candidate_neighbor(-1, -1);
+            int candidate_path_len = 9999;
+            int candidate_alignment = 0;  // 0=不能推; 1=可推但远离目标; 3=可推且靠近目标
+
+            for(int n=0; n<neighbors.size; ++n) {
+                point nb = neighbors[n];
+                bool blocked = false;
+                for(int k=0; k<obstacles.size; ++k) {
+                    if (obstacles[k] == nb) {
+                        blocked = true;
+                        break;
+                    }
+                }
+                if (blocked) continue;
+
+                SimpleVector<point> path = bfs_path(player, nb, obstacles);
+                if (!path.empty() || player == nb) {
+                    // 推断方向预判:从 nb 推 box,箱子会沿 box_pos-nb 方向移动
+                    int align = 0;
+                    point push_dir(box_pos.x - nb.x, box_pos.y - nb.y);
+                    point pushed_to(box_pos.x + push_dir.x, box_pos.y + push_dir.y);
+                    bool push_free = !is_wall(pushed_to.x, pushed_to.y);
+                    if (push_free) {
+                        bool occ = false;
+                        for(int k=0; k<obstacles.size; ++k) {
+                            if (obstacles[k] == pushed_to) { occ = true; break; }
+                        }
+                        if (!occ) {
+                            align = 1;  // 可推,有有效推方向
+                            for(int t=0; t<target_count; ++t) {
+                                int before = abs(box_pos.x - targets[t].pos.x)
+                                            + abs(box_pos.y - targets[t].pos.y);
+                                int after  = abs(pushed_to.x - targets[t].pos.x)
+                                            + abs(pushed_to.y - targets[t].pos.y);
+                                if (after < before) { align = 3; break; }  // 推近目标
+                            }
+                        }
+                    }
+                    // 有效路径长 = 实际路径 - 对齐奖励(至多偏移 3 步,避免绕远路)
+                    int effective_len = path.size - align;
+                    int prev_effective = candidate_path_len - candidate_alignment;
+                    if (effective_len < prev_effective ||
+                        (effective_len == prev_effective && align > candidate_alignment)) {
+                        candidate_path_len = path.size;
+                        candidate_path = path;
+                        candidate_neighbor = nb;
+                        candidate_alignment = align;
+                    }
+                }
+            }
+
+            // 若该箱子无任何可达观察格,自动跳到下一个箱子
+            if (candidate_neighbor.x == -1) continue;
+
+            int box_dist = heuristic(player, box_pos);
+            int candidate_eff = candidate_path_len - candidate_alignment;
+            int best_eff = best_path_len - best_alignment;
+            if (candidate_eff < best_eff ||
+                (candidate_eff == best_eff && box_dist < best_box_dist)) {
+                best_path_len = candidate_path_len;
+                best_box_dist = box_dist;
+                best_path = candidate_path;
+                best_neighbor = candidate_neighbor;
+                nearest_box = box_pos;
+                target_idx = i;
+                best_alignment = candidate_alignment;
+            }
+        }
+
+        if (nearest_box.x != -1) {
+            solver_log("Detect Mode at Box (%d,%d)", nearest_box.x+1, nearest_box.y+1);
+            SDBG_LOG("[PHASE0] selected box=(%d,%d) observe=(%d,%d) best_path.size=%d alignment=%d\n",
+                       nearest_box.x + 1, nearest_box.y + 1,
+                       best_neighbor.x + 1, best_neighbor.y + 1,
+                       best_path.size, best_alignment);
+            if (best_neighbor.x != -1) {
+                // 移动到该位置
+                SimpleVector<Action> move_actions;
+                for(int k=1; k<best_path.size; ++k) {
+                     Action act; act.type = ActionType::MOVE; act.pos = best_path[k];
+                     move_actions.push_back(act);
+                }
+                SDBG_LOG("[PHASE0 PLAN] player=(%d,%d) box=(%d,%d) observe=(%d,%d) best_path=%d move_actions=%d\n",
+                           player.x + 1, player.y + 1,
+                           nearest_box.x + 1, nearest_box.y + 1,
+                           best_neighbor.x + 1, best_neighbor.y + 1,
+                           best_path.size, move_actions.size);
+                if (best_path.size <= 1 || move_actions.size == 0) {
+                    SDBG_LOG("[PHASE0] already at phase0 observation point, waiting KEY3. player=(%d,%d) observe=(%d,%d)\n",
+                               player.x + 1, player.y + 1,
+                               best_neighbor.x + 1, best_neighbor.y + 1);
+                } else {
+                    SDBG_LOG("[PHASE0] execute first move sequence: move_actions=%d\n", move_actions.size);
+                }
+                float final_offset_x = 0.0f, final_offset_y = 0.0f;
+                if (OBSERVE_COLLISION_MARGIN_GRID > 0.0f) {
+                    float dir_row = (float)(best_neighbor.x - nearest_box.x);
+                    float dir_col = (float)(best_neighbor.y - nearest_box.y);
+                    float safe_margin = clamp_observe_margin_for_obstacles(
+                                            best_neighbor, nearest_box,
+                                            OBSERVE_COLLISION_MARGIN_GRID);
+#if OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED
+                    SDBG_LOG("[OBS-GUARD] obs=(%d,%d) tgt=(%d,%d) margin=%.2f->%.2f (%s)\n",
+                               best_neighbor.x + 1, best_neighbor.y + 1,
+                               nearest_box.x + 1, nearest_box.y + 1,
+                               OBSERVE_COLLISION_MARGIN_GRID, safe_margin,
+                               safe_margin < OBSERVE_COLLISION_MARGIN_GRID ? "clamped" : "ok");
+#endif
+                    final_offset_x = dir_col * safe_margin * GRID_X_UNIT;
+                    final_offset_y = dir_row * safe_margin * GRID_Y_UNIT;
+                }
+                if (!execute_plan_step_by_step(move_actions, final_offset_x, final_offset_y)) {
+                    solver_log("Phase 0 aborted: %s", last_action_status);
+                    if (g_manual_debug_enabled) {
+                        semantic_manual_set_state(semantic_manual_is_denied_state()
+                                                      ? SEMANTIC_MANUAL_STATE_DENIED
+                                                      : SEMANTIC_MANUAL_STATE_ERROR,
+                                                  last_action_status);
+                        SDBG_LOG("[MANUAL] Phase0 first move aborted: %s\n", last_action_status);
+                    }
+                    return;
+                }
+                
+                if (g_manual_debug_enabled && g_manual_pause_mode == SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE) {
+                    g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_STEPWISE;
+                    SDBG_LOG("[PHASE0] pause after first observation point. reason=phase0 first point reached\n");
+                    SDBG_LOG("[DIAG-07] before manual pause (phase0 first point reached)\n");
+                    if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE,
+                                                    "phase0 first point reached")) {
+                        return;
+                    }
+                }
+
+                // --- Phase 0:通过 OpenART 校准位置 ---
+#if ENABLE_PHASE0_CALIBRATION
+                SDBG_LOG("[DIAG-03] before calibrate_position_with_openart at observe=(%d,%d)\n", best_neighbor.x+1, best_neighbor.y+1);
+                const ObserverPose* pose_before_cal = get_solver_pose();
+                solver_log("Pre-Calibration Pos: %.1f, %.1f", pose_before_cal->x_cm, pose_before_cal->y_cm);
+                
+                // 调用校准函数
+                calibrate_position_with_openart(best_neighbor.x, best_neighbor.y);
+                SDBG_LOG("[DIAG-04] calibrate_position_with_openart returned\n");
+                
+                const ObserverPose* pose_after_cal = get_solver_pose();
+                solver_log("Post-Calibration Pos: %.1f, %.1f", pose_after_cal->x_cm, pose_after_cal->y_cm);
+                
+#else
+                const ObserverPose* pose_skip_cal = get_solver_pose();
+                solver_log("Phase 0 Calibration SKIPPED. Pos: %.1f, %.1f", pose_skip_cal->x_cm, pose_skip_cal->y_cm);
+#endif
+                
+                // 转向面向目标
+                SDBG_LOG("[DIAG-05] before observation turn player=(%d,%d) box=(%d,%d)\n", player.x+1, player.y+1, nearest_box.x+1, nearest_box.y+1);
+                if (!execute_observation_turn(nearest_box, "phase0 rotate complete")) {
+                    return;
+                }
+                SDBG_LOG("[DIAG-06] observation turn done\n");
+
+                // --- 棣栫偣瑙傚療锛氱洿鎺ョ敤 REQ:ID锛屾ā鍨嬬粨鏋滃尯鍒?Classic/Semantic ---
+                if (!dry_run) {
+                    SDBG_LOG("[DIAG-10] before switch+req for first observation\n");
+                    openmv_identification_flow_reset();
+
+                    rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 req obj");
+                    solver_log("Requesting object identification for first observation...");
+                    waiting_for_id = true;
+                    incoming_id = 0;
+                    rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 wait ID");
+                    openmv_request_object_identification();
+
+                    uint32_t req_start = rt_tick_get();
+                    bool timeout = false;
+                    while(waiting_for_id) {
+                         rt_thread_mdelay(100);
+                         if (rt_tick_get() - req_start > 10000) {
+                             timeout = true;
+                             openmv_cancel_object_identification_request();
+                             rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 ID timeout");
+                             break;
+                         }
+                    }
+                    SDBG_LOG("[DIAG-11] REQ:ID done, timeout=%d incoming_id=%c(%d) elapsed_ms=%d\n",
+                               timeout ? 1 : 0,
+                               (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
+                               (int)incoming_id, (int)(rt_tick_get() - req_start));
+
+                    auto apply_phase0_classic = [&]() {
+                        game_mode = 0;
+                        if (target_idx >= 0 && target_idx < box_count) {
+                            boxes[target_idx].verified = true;
+                            boxes[target_idx].show_id = false;
+                            boxes[target_idx].obs_failed = false;
+                            boxes[target_idx].obs_attempts = 0;
+                            phase0_observed_box_idx = target_idx;
+                            phase0_observe_pos = best_neighbor;
+                        }
+                    };
+
+                    if (timeout) {
+                        solver_log("REQ:ID Timeout! Defaulting to Semantic.");
+                        game_mode = 1;
+                        rt_kprintf("[PHASE0] REQ:ID timeout, default Semantic\n");
+                    } else if (incoming_id >= 'A' && incoming_id <= 'J') {
+                        solver_log("REQ:ID -> '%c'. Mode = Semantic", incoming_id);
+                        game_mode = 1;
+                        mark_semantic_observation_success(true, target_idx, incoming_id);
+                        rt_kprintf("[PHASE0] REQ:ID='%c' => Semantic with concrete box id\n", incoming_id);
+                    } else if (incoming_id == 'N') {
+                        solver_log("REQ:ID -> 'N' (background). Mode = Classic");
+                        apply_phase0_classic();
+                        rt_kprintf("[PHASE0] REQ:ID='N' => Classic\n");
+                    } else {
+                        solver_log("Unknown REQ:ID '%c'. Defaulting to Semantic.", incoming_id);
+                        game_mode = 1;
+                        rt_kprintf("[PHASE0] unexpected REQ:ID='%c'(%d), default Semantic\n",
+                                   (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
+                                   (int)incoming_id);
+                    }
+                    rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 mode: %s",
+                                game_mode == 0 ? "Classic" : "Semantic");
+                    if (game_mode != 0) buzzer_try_send(1);
+#if ENABLE_TURN_DRIFT_CORRECTION
+                    // Phase 0 观察完成: 用 execute_observation_turn() 入口记录的
+                    // 编码器 + current_angle 锚点, 修正陀螺仪漂移, 把车带回到
+                    // 旋转前的航向, 再继续后续任务。
+                    solver_apply_turn_drift_correction("phase0-recog-done");
+#endif
+                    SDBG_LOG("[DIAG-12] before 2nd print_grid, game_mode=%d\n", game_mode);
+                    print_grid();
+                    SDBG_LOG("[DIAG-13] after 2nd print_grid, phase0 complete\n");
+                } else {
+                    // dry_run:用地图 ID 模拟首次观察,不用摄像头。
+                    // 从地图内容检测游戏模式(A-J 箱子 = Semantic,否则 Classic)。
+                    {
+                        // parse_map 给 Classic $ 箱子也分配了合成 A/B ID,
+                        // 所以用 show_id 区分:Semantic 箱子 show_id=true。
+                        bool has_semantic_id = dry_run_map_has_semantic_truth();
+                        game_mode = has_semantic_id ? 1 : 0;
+                        if (target_idx >= 0 && target_idx < box_count) {
+                            if (has_semantic_id) {
+                                char sim_id = boxes[target_idx].id;
+                                mark_semantic_observation_success(true, target_idx, sim_id);
+                                solver_log("dry_run Phase0: simulated box %c at (%d,%d)", sim_id,
+                                           boxes[target_idx].pos.x + 1, boxes[target_idx].pos.y + 1);
+                            } else {
+                                // Classic 模式:标记箱子已观察(无需语义 ID)
+                                boxes[target_idx].verified = true;
+                                boxes[target_idx].show_id = false;
+                                boxes[target_idx].obs_failed = false;
+                                boxes[target_idx].obs_attempts = 0;
+                                phase0_observed_box_idx = target_idx;
+                                phase0_observe_pos = best_neighbor;
+                            }
+                        }
+                        SDBG_LOG("[PHASE0] dry_run: mode=%s\n", has_semantic_id ? "Semantic" : "Classic");
+                        rt_snprintf(last_action_status, sizeof(last_action_status),
+                                    "Phase0 mode: %s (dry_run)", has_semantic_id ? "Semantic" : "Classic");
+                        print_grid();
+                    }
+                }
+            }
+
+        } else {
+            solver_log("No reachable box for Mode Detect!");
+            rt_kprintf("[PHASE0] skipped: no reachable box. demo=%d box_count=%d\n",
+                       g_demo_enabled ? 1 : 0, box_count);
+        }
+    } else {
+        rt_kprintf("[PHASE0] skipped: box_count=0 demo=%d\n", g_demo_enabled ? 1 : 0);
+    }
+
+    if (g_manual_debug_enabled && g_manual_pause_mode == SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE) {
+        g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_STEPWISE;
+        rt_kprintf("[PHASE0] skipped or no extra move, hand over to KEY3 step mode\n");
+        if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE,
+                                        "phase0 skipped, hand over to step mode")) {
+            return;
+        }
+    }
+    // === Phase 6: PreID 接入 (frommao L10048-10056 对位; ENABLE_PREID_PLANNING 默认 0 → 零字节码增量) ===
+#if ENABLE_PREID_PLANNING
+    if (game_mode != GAME_MODE_CLASSIC) {
+        PRINT_MSG("Pre-ID: planning bomb preprocessing...\n");
+        if (!semantic_preid_run_loop()) {
+            SDBG_LOG("[PREID] abort\n");
+            return;
+        }
+        // PreID 炸过墙 -> BFS goal cache 失效 (调查报告 7.13.2, 唯一允许的自加偏离)
+#ifdef CLASSIC_BFS_CACHE
+        s_cached_goal_target = {-1, -1};
+#endif
+    }
+#endif
+#else
     if (box_count > 0) {
         PROF_OUT_SCOPE(PROF_OUT_OBS);
         // 通过评估每个活跃箱子周围空闲观察格的最短路径,找最近可达箱子
@@ -10562,6 +10884,7 @@ void SemanticSolver::solve() {
 #endif
     }
 #endif
+#endif  // SOLVER_PROFILE_SEGMENTS (OBS Phase0 profiling)
     // --- Phase 1:识别 ---
 #if SEM_INCREMENTAL_PAIRDRIVEN
     // ===== 新主循环 (2026-06-17 Pair-Driven): 仅 Semantic 模式接管 7892~8474 整段 =====
@@ -10578,6 +10901,236 @@ void SemanticSolver::solve() {
         PRINT_MSG("Phase 1: Skipped (Classic Mode)\n");
         classic_solve_phase2();
     }
+#else
+#if SOLVER_PROFILE_SEGMENTS
+    if (game_mode != 0) {  // Semantic 妯″紡闇€瑕?Phase 1 閫愮偣 ID 璇嗗埆锛孋lassic 璺宠繃
+        PROF_OUT_SCOPE(PROF_OUT_OBS);
+        PRINT_MSG("Phase 1: Identification...\n");
+        
+        while(true) {
+            if (!dry_run && !g_demo_enabled) { SDBG_LOG("[OBS-P1] demo disabled, abort Phase 1\n"); return; }
+
+            ObservationPlan plan;
+            if (!PROF_OUT_EXPR(PROF_OBS_P1_PLAN, plan_next_semantic_observation(&plan)) || !plan.exists) {
+                PRINT_MSG("All verified!\n");
+                SDBG_LOG("[OBS-P1] all verified, exiting Phase 1 loop\n");
+                break;
+            }
+
+            // [优化⑤] 原 plan.skip_inference 消费分支已删除.
+            //   闭包推断现在统一由 plan_next_semantic_observation 入口 + 真实观察成功后
+            //   (见下面的 apply_semantic_closure_inference() 调用) 触发,
+            //   不再下发"合成 plan"占用一个 while 迭代. 数学等价, 代码更扁.
+
+            bool is_box = (plan.type == ObservationTargetType::BOX);
+            int target_idx = plan.index;
+            point target_pos = plan.target_pos;
+            if (semantic_observation_retry_exhausted(is_box, target_idx)) {
+                solver_log("Phase 1 exhausted retries for %s at (%d,%d)",
+                           is_box ? "box" : "target",
+                           target_pos.x + 1, target_pos.y + 1);
+                rt_snprintf(last_action_status, sizeof(last_action_status),
+                            "P1 retry exhausted: %s(%d,%d)",
+                            is_box ? "box" : "tgt",
+                            target_pos.x + 1, target_pos.y + 1);
+                rt_kprintf("[OBS-P1] retry exhausted for %s at (%d,%d), abort phase1\n",
+                           is_box ? "box" : "target",
+                           target_pos.x + 1, target_pos.y + 1);
+                if (!dry_run) buzzer_try_send(3);
+                return;
+            }
+            solver_log("Verify %s (%d,%d) via (%d,%d) cost=%d",
+                       is_box ? "Box" : "Tgt",
+                       target_pos.x + 1, target_pos.y + 1,
+                       plan.observe_pos.x + 1, plan.observe_pos.y + 1,
+                       plan.path_cost);
+
+            if (!plan.reachable) {
+                if (try_observation_bomb_unblock(plan)) {
+                    SDBG_LOG("[OBS-P1] bomb unblock applied, replanning observation\n");
+                    continue;
+                }
+                solver_log("Phase 1 fatal: no reachable observation target");
+                rt_snprintf(last_action_status, sizeof(last_action_status),
+                            "P1 unreachable: %s(%d,%d)",
+                            is_box ? "box" : "tgt",
+                            target_pos.x + 1, target_pos.y + 1);
+                rt_kprintf("[OBS-P1] no reachable observation path for %s at (%d,%d), abort phase1\n",
+                           is_box ? "box" : "target",
+                           target_pos.x + 1, target_pos.y + 1);
+                if (!dry_run) buzzer_try_send(3);
+                return;
+            }
+
+            if (!dry_run) {
+                solver_log("Pre-switch to %s Model before move...", observation_plan_model_name(is_box));
+                rt_snprintf(last_action_status, sizeof(last_action_status), "P1 pre-switch %s",
+                            is_box ? "obj" : "digit");
+                observation_request_model_if_needed(is_box, target_pos, plan.observe_pos);
+            }
+
+            // 3. 移动到该位置
+            SimpleVector<Action> move_actions;
+            for(int k=1; k<plan.path.size; ++k) {
+                 Action act; act.type = ActionType::MOVE; act.pos = plan.path[k];
+                 move_actions.push_back(act);
+            }
+            float final_offset_x = 0.0f, final_offset_y = 0.0f;
+            float safe_margin = 0.0f;  // 提到外面, 后退重校要用
+            if (OBSERVE_COLLISION_MARGIN_GRID > 0.0f) {
+                float dir_row = (float)(plan.observe_pos.x - plan.target_pos.x);
+                float dir_col = (float)(plan.observe_pos.y - plan.target_pos.y);
+                safe_margin = clamp_observe_margin_for_obstacles(
+                                  plan.observe_pos, plan.target_pos,
+                                  OBSERVE_COLLISION_MARGIN_GRID);
+#if OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED
+                SDBG_LOG("[OBS-GUARD] obs=(%d,%d) tgt=(%d,%d) margin=%.2f->%.2f (%s)\n",
+                           plan.observe_pos.x + 1, plan.observe_pos.y + 1,
+                           plan.target_pos.x + 1, plan.target_pos.y + 1,
+                           OBSERVE_COLLISION_MARGIN_GRID, safe_margin,
+                           safe_margin < OBSERVE_COLLISION_MARGIN_GRID ? "clamped" : "ok");
+#endif
+                final_offset_x = dir_col * safe_margin * GRID_X_UNIT;
+                final_offset_y = dir_row * safe_margin * GRID_Y_UNIT;
+            }
+            if (!PROF_OUT_EXPR(PROF_OBS_P1_MOVE,
+                               execute_plan_step_by_step(move_actions, final_offset_x, final_offset_y))) {
+                solver_log("Phase 1 aborted: %s", last_action_status);
+                return;
+            }
+
+            // 3.5. target 观察后退重校 (2026-06-04): 把 margin 偏移从物理位置拉到"自然观察位"
+            //   只对 target 生效 — box 由 BFS 路径 + GUARD 处理, 不需要后退
+            //   后退量 = 2 × safe_margin (worst case: 上下轮观察同 cell 反向)
+            //   GUARD 拦了时 = 0, 车不白动
+            //   必须在 execute_observation_turn 之前 — 让旋转和识别都在自然观察位做
+#if OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED
+            if (!is_box) {
+                PROF_OUT_DO(PROF_OBS_P1_MOVE,
+                            execute_observe_back_up(plan.observe_pos, plan.target_pos, safe_margin));
+            }
+#endif
+
+            // 4. 转向面向
+            if (!PROF_OUT_EXPR(PROF_OBS_P1_TURN,
+                               execute_observation_turn(target_pos, "turn to target complete"))) {
+                return;
+            }
+
+            bool timeout = false;
+            bool switch_timeout = false;
+            {
+                PROF_OUT_SCOPE(PROF_OBS_P1_ID);
+            if (dry_run) {
+                incoming_id = get_dry_run_observed_id(plan);
+                solver_log("dry_run ID: %c", incoming_id ? incoming_id : '?');
+            } else {
+                rt_snprintf(last_action_status, sizeof(last_action_status), "P1 wait model");
+                if (!observation_wait_model_ready(is_box, 3000u)) {
+                    solver_log("Model Switch Timeout!");
+                    rt_snprintf(last_action_status, sizeof(last_action_status), "P1 switch timeout");
+                    switch_timeout = true;
+                }
+
+                if (!switch_timeout) {
+                    rt_snprintf(last_action_status, sizeof(last_action_status), "P1 switch ok");
+                    // 5. 请求 ID
+                    waiting_for_id = true;
+                    incoming_id = 0;
+                    rt_snprintf(last_action_status, sizeof(last_action_status), "P1 wait ID");
+                    if (is_box) { openmv_request_object_identification(); } else { openmv_request_digit_identification(); }
+
+                    solver_log("Waiting for ID...");
+                    uint32_t req_start = rt_tick_get();
+                    while(waiting_for_id) {
+                         rt_thread_mdelay(100);
+                         if (!g_demo_enabled) {
+                             if (is_box) { openmv_cancel_object_identification_request(); } else { openmv_cancel_digit_identification_request(); }
+                             SDBG_LOG("[OBS-P1] demo disabled while waiting for ID, abort Phase 1\n");
+                             return;
+                         }
+                         if (rt_tick_get() - req_start > 10000) { // 10s 超时
+                             timeout = true;
+                             if (is_box) { openmv_cancel_object_identification_request(); } else { openmv_cancel_digit_identification_request(); }
+                             rt_snprintf(last_action_status, sizeof(last_action_status), "P1 ID timeout");
+                             break;
+                         }
+                    }
+                    SDBG_LOG("[OBS-P1] REQ:ID done type=%s timeout=%d id=%c(%d) elapsed=%d ms\n",
+                               observation_plan_type_name(is_box),
+                               timeout ? 1 : 0,
+                               (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
+                               (int)incoming_id,
+                               (int)(rt_tick_get() - req_start));
+                }
+#if ENABLE_TURN_DRIFT_CORRECTION
+                // Phase 1 观察完成: 修正陀螺仪漂移, 把车带回到旋转前航向,
+                // 再继续后续 mark_semantic_observation_* / 推箱动作。
+                solver_apply_turn_drift_correction("phase1-recog-done");
+#endif
+            }
+            }
+
+            // 6. 更新 ID
+            {
+                PROF_OUT_SCOPE(PROF_OBS_P1_APPLY);
+            if (switch_timeout) {
+                solver_log("Model switch timeout! Mark retry.");
+                SDBG_LOG("[OBS-P1] switch timeout, mark retry for %s at (%d,%d)\n",
+                           observation_plan_type_name(is_box),
+                           target_pos.x + 1, target_pos.y + 1);
+                buzzer_try_send(2);
+                mark_semantic_observation_failure(is_box, target_idx);
+            } else if (timeout) {
+                solver_log("ID Timeout! Mark retry.");
+                SDBG_LOG("[OBS-P1] ID timeout, mark retry for %s at (%d,%d)\n",
+                           observation_plan_type_name(is_box),
+                           target_pos.x + 1, target_pos.y + 1);
+                buzzer_try_send(2); // 警告双响
+                mark_semantic_observation_failure(is_box, target_idx);
+            } else if ((is_box && !(incoming_id >= 'A' && incoming_id <= 'J')) ||
+                       (!is_box && !(incoming_id >= '0' && incoming_id <= '9'))) {
+                solver_log("Unexpected ID '%c' for %s observation, mark retry.",
+                           incoming_id, observation_plan_type_name(is_box));
+                rt_snprintf(last_action_status, sizeof(last_action_status), "P1 bad ID: %c",
+                            incoming_id ? incoming_id : '?');
+                SDBG_LOG("[OBS-P1] unexpected id='%c'(%d) for %s at (%d,%d), mark retry\n",
+                           (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
+                           (int)incoming_id,
+                           observation_plan_type_name(is_box),
+                           target_pos.x + 1, target_pos.y + 1);
+                buzzer_try_send(2);
+                mark_semantic_observation_failure(is_box, target_idx);
+            } else {
+                mark_semantic_observation_success(is_box, target_idx, incoming_id);
+                solver_log("ID: %c", incoming_id);
+                rt_snprintf(last_action_status, sizeof(last_action_status), "P1 ID: %c", incoming_id);
+                rt_kprintf("[OBS-P1] accepted id='%c' for %s at (%d,%d)\n",
+                           incoming_id,
+                           observation_plan_type_name(is_box),
+                           target_pos.x + 1, target_pos.y + 1);
+                if (!dry_run) {
+                    buzzer_try_send(1); // 成功单响
+                }
+                // [防御⑥] 真实观察成功后再跑一次闭包推断:
+                //   - 当 total_confirmed 刚好补到 N 或某 slot 出现 missing_slots==1 时,
+                //     这里能把剩余未识别物批量直接 verify, 省下 1+ 次后续观察循环.
+                //   - 与函数入口的 apply_*() 形成"双锚点": 入口 = 进入下一轮规划前预收敛,
+                //     这里 = 一次真实观察的增量收敛. 两次调用都是幂等的(已 verified 的物
+                //     不会被重写), 没有副作用.
+                if (apply_semantic_closure_inference()) {
+                    rt_kprintf("[OBS-P1] closure inference applied after %s observation\n",
+                               observation_plan_type_name(is_box));
+                }
+            }
+            capture_replay_frame();
+            print_grid();
+            }
+        }
+    } else {
+        PRINT_MSG("Phase 1: Skipped (Classic Mode)\n");
+    }
+    
 #else
     if (game_mode != 0) {  // Semantic 妯″紡闇€瑕?Phase 1 閫愮偣 ID 璇嗗埆锛孋lassic 璺宠繃
         PROF_OUT_SCOPE(PROF_OUT_OBS);
@@ -10798,6 +11351,7 @@ void SemanticSolver::solve() {
         PRINT_MSG("Phase 1: Skipped (Classic Mode)\n");
     }
     
+#endif  // SOLVER_PROFILE_SEGMENTS (OBS Phase1 profiling)
     // --- Phase 2:推箱子 ---
     if (game_mode == 0) {
         // Classic 模式:独立求解路径
