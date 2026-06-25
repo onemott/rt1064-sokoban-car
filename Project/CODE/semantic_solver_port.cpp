@@ -3666,7 +3666,11 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     if (np.x >= SOLVER_REPLAY_MAX_ROWS || np.y >= SOLVER_REPLAY_MAX_COLS) continue;
                     if (is_wall(np.x, np.y)) continue;
 #ifdef CLASSIC_BFS_CACHE
-                    // CLASSIC_BFS_CACHE 模式:裸 BFS,不绕避 box,使缓存与 box 位置无关
+                    // CLASSIC_BFS_CACHE 模式:裸 BFS,不绕避 box,使缓存与 box 位置无关。
+                    // §2 不变量 (2026-06-25): 矩阵构建的 outer-t/inner-b 循环序复用
+                    // 同 target 下的缓存表 → 跨 box 复用; 若此处改回\"避箱 BFS\"会破坏
+                    // 该不变量, 矩阵构建必须同步退回 outer-b/inner-t。修改前查 cpp:11860
+                    // / 12745 / 13012 三处循环序。
 #else
                     {
                         bool blocked = false;
@@ -11857,8 +11861,12 @@ bool SemanticSolver::classic_assignment_has_finite_solution(const int* box_indic
     int cost[MAX_BOXES * MAX_TARGETS];
     for (int i = 0; i < n * n; ++i) cost[i] = CLASSIC_INF_COST;
 
-    for (int b = 0; b < nb; ++b) {
-        for (int t = 0; t < nt; ++t) {
+    // §2 (2026-06-25): 外循环 t 内循环 b 让 CLASSIC_BFS_CACHE 在每个 target 下
+    // 命中 nb-1 次 (原 outer-b/inner-t 每次 target 都换 → 100% miss)。BFS 在
+    // #ifdef CLASSIC_BFS_CACHE 下不绕箱 (cpp:3668-3678 不变量), 结果只依赖墙,
+    // 跨 box 复用语义等价; cost[b*n+t] 单点赋值, 遍历序与最终矩阵内容无关。
+    for (int t = 0; t < nt; ++t) {
+        for (int b = 0; b < nb; ++b) {
             cost[b * n + t] = classic_compute_raw_cost(box_indices[b], target_indices[t]);
         }
     }
@@ -12742,8 +12750,14 @@ bool SemanticSolver::classic_solve_greedy() {
         point deadlock_target(-1, -1);
         
         solver_log("Classic: cost matrix %dx%d (nb=%d nt=%d)", n, n, nb, nt);
-        for (int b = 0; b < nb; ++b) {
-            for (int t = 0; t < nt; ++t) {
+        // §2 (2026-06-25): 外循环 t 内循环 b 让 CLASSIC_BFS_CACHE 命中。
+        // 等价性逐 byte: cost[b*n+t] 单点赋值, 无 break / 累加 / 跨 t 共享;
+        // last_subtask_deadlock_* 是 per-call 在 solve_subtask_by_pos 入口
+        // (cpp:3733-3735) 重置, 不跨 pair 污染。唯一可观察差异: deadlock 日志
+        // 的"代表 pair" 字符串变为最后被遍历的 INF pair (顺序变 → 代表变),
+        // 不进决策, 仅影响 solver_log 输出。
+        for (int t = 0; t < nt; ++t) {
+            for (int b = 0; b < nb; ++b) {
                 cost[b * n + t] = classic_compute_real_cost(box_indices[b], tgt_indices[t]);
                 if (cost[b * n + t] >= CLASSIC_INF_COST &&
                     last_subtask_deadlock_prunes > 0) {
@@ -13009,8 +13023,12 @@ bool SemanticSolver::classic_solve_greedy() {
                             rem_tgt_indices[rem_nt++] = tgt_indices[t2];
                         }
 
-                        for (int rb = 0; rb < rem_nb; ++rb) {
-                            for (int rt = 0; rt < rem_nt; ++rt) {
+                        // §2 (2026-06-25): 外循环 rt 内循环 rb 让 CLASSIC_BFS_CACHE
+                        // 在 LA 候选剩余分配里也命中。boxes[bi].active=false 临时
+                        // 状态对 BFS 无影响 (CLASSIC_BFS_CACHE 模式下 BFS 不绕箱),
+                        // 与 Step 1/2 同一不变量, 等价性同理。
+                        for (int rt = 0; rt < rem_nt; ++rt) {
+                            for (int rb = 0; rb < rem_nb; ++rb) {
                                 cost2[rb * n2 + rt] = classic_compute_raw_cost(rem_box_indices[rb],
                                                                                rem_tgt_indices[rt]);
                                 if (cost2[rb * n2 + rt] >= CLASSIC_INF_COST &&
