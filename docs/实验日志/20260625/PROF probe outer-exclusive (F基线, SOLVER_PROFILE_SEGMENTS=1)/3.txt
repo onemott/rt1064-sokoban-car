@@ -1,0 +1,51 @@
+=== Solver Debug | Map: map_3 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(5,14) g1=(6,15)
+################
+#-----*----2#-0#
+#--#-##-----#--#
+#-#---##--###--#
+#-#C---##-#-#--#
+#-*#------#-#-@#
+#---------#*---#
+#--##-###-#----#
+#-##--#---#----#
+#----*#--###--A#
+#--#---B---1#--#
+################
+---
+[SDBG] Map map_3 loaded, auto-detected mode: Semantic
+msh >sdbg_prof
+[PROF] cmd entered (SOLVER_PROFILE_SEGMENTS=1)
+msh >Position synced to Grid(5, 14), Angle: -3
+[PROF] solving map 2 (map_3) ... (debug_stats off)
+[PREID] defer reason=multi_box_graph_perfect boxes=3 targets=3 reach=5 bombs=4
+[OBS-P1] accepted id='0' for digit at (2,15)
+[OBS-BOMB] choose wall0=(6,10) wall1=(7,11) reachable=4 blocked=1 score=419661 bomb_cost=15 eval=2
+[BOMBEXEC] source=phase1-observation-unblock wall0=(6,10) wall1=(7,11) obs1=(2,12)
+[OBS-P1] accepted id='B' for box at (11,8)
+[OBS-P1] accepted id='1' for digit at (11,12)
+[OBS-P1] closure inference applied after digit observation
+
+[PROF] map 2 (map_3)  total=1103930299 cyc  (~1839883 us @600MHz)
+  SCAN  (open_list 找最小)         5293806 cyc    0%  (n=5782)
+  BFS   (玩家可达)              143324629 cyc   12%  (n=5732)
+  DIR   (方向评分)               33747623 cyc    3%  (n=5732)
+  EXPAND(扩展, 含 REDUCE)        143300179 cyc   12%  (n=5709)
+    +-> REDUCE(reduce_path_turns)    26817426 cyc    2%  (n=7666)
+  GOAL  (goal-dist BFS/子任务)    17154827 cyc    1%  (n=606)
+  SCORE (score_plan_actions)             2583 cyc    0%  (n=2)
+  [SUBTASK 函数体合计/聚合]  390079602 cyc   35%  (n=606)
+  OUT_MATRIX (外层矩阵, excl subtask)          0 cyc    0%  (n=0)
+  OUT_HUNGARIAN (分配)                    0 cyc    0%  (n=0)
+  OUT_LOOKAHEAD (前瞻, excl subtask)          0 cyc    0%  (n=0)
+  OUT_BOMB (bomb/unblock)                   0 cyc    0%  (n=0)
+  OUT_REPLAY (执行/抓帧)                0 cyc    0%  (n=0)
+  OUT_OBS (观察/Phase0/P1)        457861019 cyc   41%  (n=522)
+  OUT_REST (保留/未直接计时)          0 cyc    0%  (n=0)
+  -- OTHER 拆分 (SCAN/BFS/DIR/EXPAND/GOAL 之外的全部) --
+  OTHER-子任务内(未细分)      47258538 cyc    4%   (setup + reconstruct_path + 容器增长)
+  OTHER-子任务外(solve 层)     713850697 cyc   64%   (矩阵/Hungarian/观察/replay;    上面 SCORE)
+  -- OTHER-外细分 (exclusive; solve_subtask_by_pos 自动暂停外层计时) --
+  OUT_SUM(命名段合计)          457861019 cyc   41%
+  OUT_REST(未命名残差)         255989678 cyc   23%
+  OUT_UNACCOUNTED(负值   0)               0 cyc    0%
