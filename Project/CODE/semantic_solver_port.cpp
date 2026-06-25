@@ -3535,6 +3535,21 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             ? (int)goal_dist_tbl[(bp).x][(bp).y] \
             : (abs((bp).x - target_pos.x) + abs((bp).y - target_pos.y)))
 
+    /* h 紧度提升: 在 GOAL_H * PUSH_STEP 之上, 当 box 与 target 不在同一行/列且尚未到达时
+     * 加一个换向罚下界 (因为推到目标必须经过 ≥1 次方向切换). 与 g 端换向罚口径对齐:
+     *   SUBTASK_G_ALIGN_SCORE 开 -> 用 PLAN_COST_PUSH_DIR_CHANGE (=2)
+     *   SUBTASK_G_ALIGN_SCORE 关 -> 用 CLASSIC_TURN_PENALTY (=1)
+     * Admissible 性质保持: 此下界只在确实需换向时加, 不会高估 true cost. */
+#ifdef SUBTASK_G_ALIGN_SCORE
+    #define SUBTASK_H_TURN_PENALTY  PLAN_COST_PUSH_DIR_CHANGE
+#else
+    #define SUBTASK_H_TURN_PENALTY  CLASSIC_TURN_PENALTY
+#endif
+    #define GOAL_H_COST(bp)  \
+        (GOAL_H(bp) * PLAN_COST_PUSH_STEP + \
+         (((bp).x != target_pos.x && (bp).y != target_pos.y && GOAL_H(bp) > 0) \
+            ? SUBTASK_H_TURN_PENALTY : 0))
+
     // node_pool: append-only, 永不重排 -> 下标稳定, 可作 parent 引用。
     // open_list: 存 OpenEntry{内联排序键 + node_pool 下标}, 扫描连续 cache 友好。
     // action_pool: 扁平存放各节点本步新增的动作段, 终点回溯时按 parent 链拼接。
@@ -3542,20 +3557,21 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     SimpleVector<OpenEntry> open_list(1024);    // 内联排序键 + node_pool 下标
     SimpleVector<Action>    action_pool(4096);
     int h_val = GOAL_H(box_pos);
+    int h_cost = GOAL_H_COST(box_pos);
     last_subtask_deadlock_prunes = 0;
     last_subtask_deadlock_box = point(-1, -1);
     last_subtask_deadlock_target = target_pos;
 
     // 根节点: parent=-1, 动作段为空
-    node_pool.push_back({h_val * PLAN_COST_PUSH_STEP, 0,
-                         h_val * PLAN_COST_PUSH_STEP,
+    node_pool.push_back({h_cost, 0,
+                         h_cost,
                          box_pos, player, (int8_t)-1, (int16_t)0,
 #ifdef SUBTASK_G_ALIGN_SCORE
                          /*push_segments*/(int8_t)0,
 #endif
                          /*parent*/-1, /*seg_start*/0, /*seg_len*/0});
-    open_list.push_back({h_val * PLAN_COST_PUSH_STEP, (int16_t)0,
-                         (int16_t)(h_val * PLAN_COST_PUSH_STEP), 0});
+    open_list.push_back({h_cost, (int16_t)0,
+                         (int16_t)h_cost, 0});
 
     int max_open_size = open_list.size;
 
@@ -3716,7 +3732,17 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         // 检查是否到达目标
         if (curr.b_pos == target_pos) {
             // 找到解!
-            if (debug_stats) SDBG_LOG("[SDBG] Subtask OK: iters=%d, max_open=%d\n", iterations, max_open_size);
+            if (debug_stats) {
+#ifdef SUBTASK_G_ALIGN_SCORE
+                SDBG_LOG("[SDBG] Subtask OK: iters=%d, max_open=%d, dir_changes=%d, push_segments=%d, f=%d\n",
+                         iterations, max_open_size,
+                         (int)curr.push_turns, (int)curr.push_segments, curr.f);
+#else
+                SDBG_LOG("[SDBG] Subtask OK: iters=%d, max_open=%d, dir_changes=%d, f=%d\n",
+                         iterations, max_open_size,
+                         (int)curr.push_turns, curr.f);
+#endif
+            }
             SimpleVector<Action> full = reconstruct_path(node_pool, action_pool, curr_idx);
             return {true, box_char, -1, curr.b_pos, full, curr.p_pos};
         }
@@ -4019,7 +4045,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     continue;
                 }
 
-                next_node.h = GOAL_H(next_box) * PLAN_COST_PUSH_STEP;
+                next_node.h = GOAL_H_COST(next_box);  /* 含换向罚下界 */
                 next_node.f = next_node.g + next_node.h;
                 next_node.b_pos = next_box;
                 next_node.p_pos = curr.b_pos; // 玩家移到箱子原位置
@@ -4093,6 +4119,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     #undef VIS_GET_G
     #undef VIS_SET_G
     #undef GOAL_H
+    #undef GOAL_H_COST
+    #undef SUBTASK_H_TURN_PENALTY
     return {false, 0, -1, point(), SimpleVector<Action>(0), point()};
 }
 

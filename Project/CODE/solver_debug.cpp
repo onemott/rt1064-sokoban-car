@@ -789,7 +789,12 @@ int sdbg_info(int argc, char** argv)
         uint32_t pushes = 0;          // 推箱次数 (任一 box.pos 变化的帧)
         uint32_t turns_total = 0;     // 玩家方向改变次数 (含 90° 和 180°)
         uint32_t bombs = 0;           // 实际触发的爆炸数 (grid '#' 消失的帧)
+        uint32_t push_segments = 0;   // 连续推段数 (用于估算复合推罚)
+        uint32_t push_dir_changes = 0;// 推箱方向变化次数 (上一次推 vs 本次推, 跨 MOVE)
         int prev_dx = 0, prev_dy = 0;
+        bool in_push_run = false;
+        int last_push_dx = 0, last_push_dy = 0;
+        bool seen_push = false;
 
         for (int fi = 1; fi < dbg_frame_count; ++fi) {
             const SolverReplayFrame& a = dbg_frames[fi - 1];
@@ -811,13 +816,31 @@ int sdbg_info(int argc, char** argv)
             }
 
             // 推箱: 任一 active box 的位置变化
+            bool is_push_this_frame = false;
+            int push_dx = 0, push_dy = 0;
             for (int k = 0; k < a.box_count && k < b.box_count; ++k) {
                 if (a.boxes[k].active && b.boxes[k].active &&
                     (a.boxes[k].pos.x != b.boxes[k].pos.x ||
                      a.boxes[k].pos.y != b.boxes[k].pos.y)) {
+                    is_push_this_frame = true;
+                    push_dx = b.boxes[k].pos.x - a.boxes[k].pos.x;
+                    push_dy = b.boxes[k].pos.y - a.boxes[k].pos.y;
                     ++pushes;
                     break;  // 一帧最多一次推 (sokoban 物理)
                 }
+            }
+
+            // 推段/推方向统计 (帧后处理, 求解链路 0 开销)
+            if (is_push_this_frame) {
+                if (!in_push_run) ++push_segments;
+                if (seen_push && (push_dx != last_push_dx || push_dy != last_push_dy)) {
+                    ++push_dir_changes;
+                }
+                last_push_dx = push_dx; last_push_dy = push_dy;
+                seen_push = true;
+                in_push_run = true;
+            } else {
+                in_push_run = false;
             }
 
             // 炸墙: grid 中 '#' 变非 '#' 的帧
@@ -833,10 +856,18 @@ int sdbg_info(int argc, char** argv)
             if (wall_removed) ++bombs;
         }
 
+        // 推算估 g/score 端的可调代价分量 (与 PLAN_COST_* 对齐)
+        uint32_t compound_cost   = (push_segments > 1) ?
+            (push_segments - 1) * PLAN_COST_COMPOUND_PUSH_PENALTY : 0;
+        uint32_t dir_change_cost = push_dir_changes * PLAN_COST_PUSH_DIR_CHANGE;
+
         rt_kprintf("  --- Path Quality ---\n");
         rt_kprintf("  Moves: %u  Pushes: %u  Turns: %u  Bombs: %u\n",
                    (unsigned)moves, (unsigned)pushes,
                    (unsigned)turns_total, (unsigned)bombs);
+        rt_kprintf("  PushSeg: %u  PushDirChg: %u  CompoundCost: %u  DirChgCost: %u\n",
+                   (unsigned)push_segments, (unsigned)push_dir_changes,
+                   (unsigned)compound_cost, (unsigned)dir_change_cost);
     }
 
     rt_kprintf("===============================\n");
