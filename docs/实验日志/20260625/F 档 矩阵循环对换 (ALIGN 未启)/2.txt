@@ -1,0 +1,57 @@
+=== Solver Debug | Map: map_2 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(7,4) g1=(8,5)
+################
+#-#---#--#----1#
+#---#--#-####--#
+##-###-#-#-----#
+#-0#-#-#-#--#--#
+#-##-#---------#
+#--#-------##--#
+#-*-@-----*-#--#
+#--B-#-----C*--#
+#-A--########--#
+#----#2--------#
+################
+---
+[SDBG] Map map_2 loaded, auto-detected mode: Semantic
+msh >sdbg_solve
+msh >Position synced to Grid(7, 4), Angle: 0
+[SDBG] Solving map 1 in dry_run mode ...
+[PREID] before match=3/3 reach=9 perfect=1 bombs=3
+[PREID] defer reason=multi_box_graph_perfect boxes=3 targets=3 reach=9 bombs=3
+[OBS-P1] accepted id='A' for box at (10,3)
+[OBS-P1] accepted id='0' for digit at (5,3)
+[OBS-P1] accepted id='C' for box at (9,12)
+[OBS-P1] accepted id='1' for digit at (2,15)
+[OBS-P1] closure inference applied after digit observation
+[SDBG] TOTAL elapsed_ms=2513 (dry_run end)
+[SDBG]   build_ms=0 core_ms=0 (N/A)
+[SDBG] Solve ended. Replay frames: 82, moves: 81
+msh >sdbg_info
+====== Solver Debug Info ======
+  Map     : 1 - map_2
+  Size    : 12 x 16
+  Solved  : YES
+  Frames  : 82
+  Move    : 0 / 81
+  Player  : g0=(7,4) g1=(8,5)
+  --- Last Plan Metrics ---
+  Player path : 19 moves, 9 turns
+  Box pushes  : 9 pushes, 2 dir-changes
+  Boxes   : 3
+    [B] (8,3) active
+    [C] (8,11) active
+    [A] (9,2) active
+  Targets : 3
+    [1] (1,14)
+    [0] (4,2)
+    [2] (10,6)
+  Bombs   : 3
+    (7,2)
+    (7,10)
+    (8,12)
+  Auto-play: stopped
+  --- Path Quality ---
+  Moves: 160  Pushes: 7  Turns: 65  Bombs: 3
+  PushSeg: 7  PushDirChg: 6  CompoundCost: 30  DirChgCost: 12
+===============================

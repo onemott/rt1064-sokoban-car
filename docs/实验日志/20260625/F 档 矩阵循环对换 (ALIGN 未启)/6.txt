@@ -1,0 +1,68 @@
+=== Solver Debug | Map: map_6 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(5,14) g1=(6,15)
+################
+#---####-------#
+#-#-#----###-#-#
+#---#-A--C-#---#
+#---#-B#-#-#---#
+#--##--#-####-@#
+#--#-*----*#---#
+#--#---##---#--#
+#--##########--#
+#-#--2-1-0---#-#
+#--------------#
+################
+---
+[SDBG] Map map_6 loaded, auto-detected mode: Semantic
+msh >sdbg_solve
+msh >Position synced to Grid(5, 14), Angle: -1
+[SDBG] Solving map 5 in dry_run mode ...
+[PREID] before match=0/3 reach=0 perfect=0 bombs=2
+[PREIDCHK] verify source=preid-direct-bridge wall0=(8,5) wall1=(9,6) expansion=15384 bombs=2
+[PREIDCHK] reject wall0=(8,5) wall1=(9,6) reason=physical_not_perfect node_match=3/3 phys_after=1/3 reach=3 strict=1
+[PREIDCHK] verify source=preid-direct-bridge wall0=(8,10) wall1=(9,11) expansion=15384 bombs=2
+[PREIDCHK] verify source=preid-direct-bridge wall0=(8,4) wall1=(9,5) expansion=15383 bombs=2
+[PREIDCHK] reject wall0=(8,4) wall1=(9,5) reason=physical_not_perfect node_match=3/3 phys_after=1/3 reach=3 strict=1
+[PREIDCHK] verify source=preid-direct-bridge wall0=(8,6) wall1=(9,7) expansion=15383 bombs=2
+[PREIDCHK] reject wall0=(8,6) wall1=(9,7) reason=physical_not_perfect node_match=3/3 phys_after=1/3 reach=3 strict=1
+[PREIDCHK] verify source=preid-direct-bridge wall0=(8,9) wall1=(9,10) expansion=15383 bombs=2
+[PREIDCHK] verify source=preid-direct-bridge wall0=(8,11) wall1=(9,12) expansion=15383 bombs=2
+[PREIDCHK] verify source=preid-direct-bridge wall0=(8,3) wall1=(9,4) expansion=15382 bombs=2
+[PREIDCHK] verify source=preid-direct-bridge wall0=(9,2) wall1=(10,3) expansion=15384 bombs=2
+[PREID] decision nodes=51 bomb_table=40 expansion_hits=16 overlap_hits=0 verified=8 useful=0 bomb_astar=13 push_astar=54
+[PREID] stop reason=no_candidate match=0/3 reach=0 bombs=2 rejected=0 applied=0
+[OBS-P1] accepted id='C' for box at (4,10)
+[OBS-P1] accepted id='B' for box at (5,7)
+[OBS-P1] accepted id='0' for digit at (10,10)
+[OBS-P1] accepted id='1' for digit at (10,8)
+[OBS-P1] closure inference applied after digit observation
+[SDBG] TOTAL elapsed_ms=3958 (dry_run end)
+[SDBG]   build_ms=0 core_ms=0 (N/A)
+[SDBG] Solve ended. Replay frames: 95, moves: 94
+msh >sdbg_info
+====== Solver Debug Info ======
+  Map     : 5 - map_6
+  Size    : 12 x 16
+  Solved  : YES
+  Frames  : 95
+  Move    : 0 / 94
+  Player  : g0=(5,14) g1=(6,15)
+  --- Last Plan Metrics ---
+  Player path : 21 moves, 7 turns
+  Box pushes  : 8 pushes, 1 dir-changes
+  Boxes   : 3
+    [A] (3,6) active
+    [C] (3,9) active
+    [B] (4,6) active
+  Targets : 3
+    [2] (9,5)
+    [1] (9,7)
+    [0] (9,9)
+  Bombs   : 2
+    (6,5)
+    (6,10)
+  Auto-play: stopped
+  --- Path Quality ---
+  Moves: 252  Pushes: 7  Turns: 80  Bombs: 2
+  PushSeg: 7  PushDirChg: 6  CompoundCost: 30  DirChgCost: 12
+===============================
