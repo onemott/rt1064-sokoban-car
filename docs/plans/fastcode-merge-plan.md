@@ -20,13 +20,17 @@ Phase 1-6 移植期间我们漏了这一升级 — 这是 map_3 死锁的真正�
 |---|---|---|---|---|---|
 | **A** | `try_observation_bomb_unblock` 强算法整段替换 | 116/38 | 1h | 低 | ✅ commit `f962e65`, 烧板 #1 map_3 **PASS** (2259 ms, 62 frames) |
 | **B** | `verify_wall_online` 内 `physical_after = physical_before` 预填 9 行 | 9/0 | 0.3h | 低 | ✅ commit `e92f790` (与 E 同批), 烧板 PASS, 净改进 |
-| **C** | A* StateNode 瘦身 + OpenEntry + parent链 + action_pool | ~150/40 | 2h | 中 | ⏳ 选做 (性能优化) |
-| **D** | player BFS 早停 + 网格化 + `SOLVER_BFS_EARLY_EXIT` 宏 | ~60 | 1h | 低 | ⏳ 选做 (性能优化) |
+| **C** | A* StateNode 瘦身 + OpenEntry + parent链 + action_pool | ~150/40 | 2h | 中 | ✅ **已存** commit `ac12457` (2026-06-20, 计划前 3 天独立落地), 计算时间约降至 1/3 |
+| **D** | player BFS 早停 + 网格化 + `SOLVER_BFS_EARLY_EXIT` 宏 | ~60 | 1h | 低 | ✅ **已存** commit `9422d75` (2026-06-21, 计划前 2 天独立落地), map_box 6.33s→4.77s (-25%) |
 | **E** | semantic_preid_run_loop multi-box defer 上移 + 日志改名 | ~10 | 0.3h | 低 | ✅ commit `e92f790` (与 B 同批), 烧板 PASS, 控制流等价 |
 
 A 通过后再讨论 B/C/D/E 部署节奏.
 
-**2026-06-25 更新**: B + E 同批落地 (commit `e92f790`), 烧板验证 PASS, 确认净改进 0 求解路径质量回归. 剩余 C/D 性能优化待后续部署.
+**2026-06-25 更新 (#1)**: B + E 同批落地 (commit `e92f790`), 烧板验证 PASS, 确认净改进 0 求解路径质量回归.
+
+**2026-06-25 更新 (#2)**: 调研 Phase D 准备开工时发现 C/D 实际**早已独立落地** —— commit `ac12457` (Phase C 内容) 和 `9422d75` (Phase D 内容) 是项目自身 profiling 驱动的性能工作, 与 fast_code 平行收敛到同一套优化 (StateNode/OpenEntry/parent链/action_pool/player_obs_grid/bfs_buf/push_target_grid/SOLVER_BFS_EARLY_EXIT 全套). 跟 fast_code 字节级比对差异仅在: 项目扩展 (`hash()`方法/`PROF_*`仪表/`SUBTASK_G_ALIGN_SCORE`字段)、栈vs静态存储选择、变量命名、is_wall 内含的越界保护让某些显式边界检查变冗余可省. **0 算法差异, 0 求解质量差异**.
+
+**结论**: fastcode-merge-plan.md 全部 A/B/C/D/E 五个 Phase 均已落地, 移植任务结束.
 
 ---
 
@@ -144,55 +148,120 @@ fast_code cpp:6918-6926 (9 行), frommao base 同位置无对应代码.
 
 ## Phase E — multi-box defer 上移 (✅ 落地)
 
-## Phase C — A* 重构 (待启, 性能优化)
+### 来源
+
+fast_code cpp:7524-7551 vs base cpp:7431-7458.
+
+### 算法语义
+
+fast 把 `if (active_box_count > 1) defer` 检查**前置**到 `physical_before` 评估之前, base 是先评估 physical_before 再 defer.
+
+| 阶段 | base | fast |
+|---|---|---|
+| graph_perfect + multi_box | 先评估 physical (~几百 ms), 再 defer | 直接 defer, 跳过 physical 评估 |
+| graph_perfect + single_box | 同 fast | 同 base |
+
+defer reason 字符串改名 `multi_box_physical_missing` → `multi_box_graph_perfect`, 新增 `reach=%d` 字段.
+
+### 控制流等价性论证 (落地前深查)
+
+四种 (active_box_count × graph_perfect × physical_perfect) 组合逐档对比:
+
+| 场景 | base 路径 | fast 路径 | 等价 |
+|---|---|---|---|
+| graph 不 perfect | 直接掉到墙搜索 | 同 | ✅ |
+| 单盒 + graph perfect + 物理 perfect | 返回 READY | 跳过 multi-box → 评估物理 → 返回 READY | ✅ |
+| 单盒 + graph perfect + 物理不 perfect | log → 掉到墙搜索 | 跳过 multi-box → 评估物理 → log → 掉到墙搜索 | ✅ |
+| 多盒 + graph perfect + 物理 perfect | 评估物理 → 返回 READY | 直接 defer 返回 | ⚠️ READY vs DEFER |
+| 多盒 + graph perfect + 物理不 perfect | 评估物理 → log → 返回 DEFER | 直接 defer 返回 | ✅ |
+
+**唯一差异**: 多盒 + graph perfect + 物理 perfect 时 READY vs DEFER. 但 `solve()` 接入点 (cpp:10168-10181) 两者处理**完全相同** (都 `return true`, 都触发 `s_cached_goal_target={-1,-1}`, 都进入 Phase 1), **下游 0 差异**.
+
+### 行为等价 + 性能优化
+
+两边都走 defer, 仅 fast 省了一次 physical 探测, 不影响结果. 多盒难图 graph perfect 单次省 `active_boxes × targets` 次 `solve_subtask_by_pos` ≈ ~几百 ms.
+
+### 唯一可视回归 (非算法层)
+
+base 在 multi-box defer 前会输出 `[PREID] graph-perfect but physical-missing graph_match=... phys_match=...` 诊断日志, fast 跳过物理评估也就没了这条日志. 诊断信息减少 1 条, 非阻塞.
+
+### 改动范围
+
+修 `semantic_solver_port.cpp` `semantic_preid_run_loop()` 内 30 行重排.
+与 fast_code cpp:7524-7551 仅差 2 行 `solver_free(applied_deltas)` 合规偏离 (Phase 5 栈→堆 patch 配套).
+
+### 烧板记录
+
+- **2026-06-25 烧板 PASS** (与 Phase B 同批, commit `e92f790`)
+  - 默认 C 档 (DECISION_GRAPH=1, PREID=1, RERANK=1), map_2/3/4 全图回归
+  - 控制流等价, 0 求解路径质量回归
+
+---
+
+## Phase C — A* StateNode 瘦身 + parent链 + action_pool (✅ 已存)
+
+> **2026-06-25 调研发现**: Phase D 调研开工时核对代码, 发现 Phase C 内容**早已通过项目自身 profiling 工作落地** (commit `ac12457`, 2026-06-20, 计划撰写前 3 天). 项目独立路径与 fast_code 平行收敛到同一套优化, 无需再移植.
 
 ### 来源
 
-fast_code cpp:3156-3197 (StateNode/OpenEntry/reconstruct_path 重构) + 3457-3470 + 3854-3900 + .h:267 `SOLVER_BFS_EARLY_EXIT` 宏.
+fast_code cpp:3156-3197 (StateNode/OpenEntry/reconstruct_path 重构) + 3457-3470 (三 arena 容量).
 
-### 优化要点
+### 优化要点 (项目侧实现)
 
-1. 删 StateNode 内的 `SimpleVector<Action> path` (深拷贝消除)
-2. 新增 `int parent / int seg_start / int seg_len` 指向共享 `action_pool` 切片
-3. 新增 `OpenEntry` 16 字节, 替代整个 StateNode 入 open_list
-4. 三个 arena: `node_pool(1024)` / `open_list(1024)` / `action_pool(4096)`
-5. 终态用 `reconstruct_path()` 沿 parent 链回溯拼路径
+| 要点 | 我方实现 | fast 实现 | 等价 |
+|---|---|---|---|
+| StateNode 内 `SimpleVector<Action> path` 消除 | ✅ 去除 | ✅ 去除 | ✓ |
+| 父节点指向 `int parent / int seg_start / int seg_len` | ✅ cpp:3309-3311 | ✅ cpp:3162-3164 | ✓ |
+| `struct OpenEntry` 内联排序键 + node_idx | ✅ cpp:3325-3330 | ✅ cpp:3167-3172 | ✓ |
+| 三 arena `node_pool(1024)` / `open_list(1024)` / `action_pool(4096)` | ✅ cpp:3541-3543 | ✅ cpp:3457-3459 | ✓ |
+| `reconstruct_path()` 沿 parent 链回溯 | ✅ cpp:3335-3352 | ✅ cpp:3174-3196 | ✓ |
 
-### 风险
+### 项目侧扩展 (与 fast 不同, 全部为非算法差异)
 
-- 改 A* 数据结构, 下游所有消费 `result.path` 的地方必须验证 (`score_plan_actions` / `classic_apply_enroute_target_truncate` / replay 录制等)
-- ~150 行集中改动, 4 个 hunk 必须一致替换, 字节级核对必做
+- `StateNode::hash()` 方法 (旧 visited set 用), fast 无
+- `StateNode::push_segments` 字段 (`#ifdef SUBTASK_G_ALIGN_SCORE`, 默认未启), fast 无
+- `reconstruct_path` chain 容器: `SimpleVector<int>` (堆, 弹性) vs fast `int chain[512]` (栈, 2KB), 都正确
+- `reconstruct_path` 上限保护: fast 有 `chain_count < 512` 防御性检查, 我方无 (parent 链算法保证无环)
 
-### 收益 (profiling 命中)
+### 实测收益 (commit `ac12457` 提交信息引)
 
-- A* 节点深拷贝消除 → REDUCE 16% 热点下降
+- 子任务 A* 节点深拷贝消除: 计算时间约降至原 1/3
 - 内存碎片 / heap 压力降低
 
-### 部署条件
-
-仅在 A+B 烧板通过后, 用户主动要求性能优化时启动. 改 A* 数据结构, 下游影响面大, 建议单独烧板便于二分定位.
-
 ---
 
-## Phase D — player BFS 早停 + 网格化 (待启, 性能优化)
+## Phase D — player BFS 早停 + 网格化 (✅ 已存)
+
+> **2026-06-25 调研发现**: Phase D 内容**早已通过项目自身 profiling 工作落地** (commit `9422d75`, 2026-06-21, 计划撰写前 2 天). 项目独立路径与 fast_code 平行收敛到同一套优化, 无需再移植.
 
 ### 来源
 
-fast_code cpp:3527 + 3604-3637, .h:267 `SOLVER_BFS_EARLY_EXIT 1` 宏门控.
+fast_code cpp:3520-3532 (`player_obs_grid` 初始化) + 3603-3663 (BFS 块) + `.h:267 SOLVER_BFS_EARLY_EXIT 1` 宏门控.
 
-### 优化
+### 优化要点 (项目侧实现)
 
-- `SimpleQueue<point>` → 栈上 `point bfs_buf[12*16]` + `q_head/q_tail`
-- 障碍判定: `for k in player_obs_cached` 线性扫 → `static bool player_obs_grid[][]` 二维位图 O(1)
-- BFS 一旦 4 个 push 起点全部找到, `break` 早停 (受 `SOLVER_BFS_EARLY_EXIT` 控)
+| 要点 | 我方实现 | fast 实现 | 等价 |
+|---|---|---|---|
+| `SimpleQueue<point>` → 栈/静态 `point bfs_buf[]` + `q_head/q_tail` | ✅ cpp:3758 (static) | ✅ cpp:3604 (栈) | ✓ |
+| 障碍判定 `for k in player_obs_cached` 线性扫 → `static bool player_obs_grid[][]` O(1) 位图 | ✅ cpp:3664-3673 + 查 L3798 | ✅ cpp:3520-3532 + 查 L3643 | ✓ |
+| 4 个 push 起点全部找到即 break 早停 | ✅ cpp:3767-3779 + 3803-3809 + 3811-3814 (清自标格) | ✅ cpp:3610-3623 + 3650-3656 + 3658-3662 | ✓ |
+| `SOLVER_BFS_EARLY_EXIT` 宏门控 | ✅ .h:399 (默认 1) | ✅ .h:267 (默认 1) | ✓ |
 
-### 收益
+### 项目侧扩展 (与 fast 不同, 全部为非算法差异)
 
-profiling OTHER 34% 热点下降. 跟 Phase C 配套.
+- `bfs_buf` 存储: 我方 `static` (函数局部静态, 省 ~768B 栈), fast 局部栈数组
+- 变量命名: 我方 `g_dr/g_dc/et_cells`, fast `bfs_dr/bfs_dc/early_targets`
+- BFS 邻居越界顺序: 我方 `is_wall` 先 + REPLAY_MAX 后 (`is_wall` 内已含 `r<0/r>=rows` 兜底), fast REPLAY_MAX 先 + `rows/cols` 中 + `is_wall` 后. 两套都安全.
+- `bfs_buf` 容量保护: 我方无 (算法保证每格入队 ≤1, 容量 REPLAY_MAX² ≥ rows×cols 必够), fast 有 `if (q_tail < ...)` 冗余保险
+- PROF 仪表: 我方 `PROF_BEG/END(PROF_BFS, _pt)` 包住 BFS 段, fast 无
+
+### 实测收益 (commit `9422d75` 提交信息引)
+
+- map_box 总时长 6.33s → 4.77s (**-25%**)
+- BFS 段周期数 1502M → 457M cyc (**-70%**)
+- 路径质量不变 (逐位等价, 因 BFS FIFO 先发现即最短的性质)
 
 ---
-
-## Phase E — multi-box defer 上移 (✅ 落地)
 
 ### 来源
 
@@ -256,7 +325,19 @@ base 在 multi-box defer 前会输出 `[PREID] graph-perfect but physical-missin
 
 ### 移植决策
 
-- A: 必搬 (解 map_3 死锁) — ✅ 已落地
-- B: 强烈建议 (PreID 候选评分质变) — ✅ 已落地
-- C/D: 性能优化, 后续部署 (D 风险低先搬, C 改 A* 数据结构单独烧板)
-- E: 跟 B 配套, 顺手 — ✅ 已落地
+- A: 必搬 (解 map_3 死锁) — ✅ 已落地 (commit `f962e65`)
+- B: 强烈建议 (PreID 候选评分质变) — ✅ 已落地 (commit `e92f790`)
+- C: 项目自身 profiling 工作早已独立落地 — ✅ 已存 (commit `ac12457`, 计划前 3 天)
+- D: 项目自身 profiling 工作早已独立落地 — ✅ 已存 (commit `9422d75`, 计划前 2 天)
+- E: 跟 B 配套, 顺手 — ✅ 已落地 (commit `e92f790`)
+
+---
+
+## 移植任务完结 (2026-06-25)
+
+**fastcode-merge-plan.md 全部 5 个 Phase 均已落地, 本 plan 不再有未完成项**.
+
+A/B/E 是本次 fast_code 移植的直接产物 (commit `f962e65` / `e92f790`).
+C/D 在写本 plan 之前已通过项目自身 profiling 驱动的性能工作独立完成 (commit `ac12457` / `9422d75`), 与 fast_code 平行收敛到同一套优化, 字节级比对差异仅在风格 / 项目扩展 / 边界保护冗余度上, **0 算法差异, 0 求解质量差异**.
+
+下一步工作主题已脱离 fast_code 移植范畴, 由用户另行决定.
