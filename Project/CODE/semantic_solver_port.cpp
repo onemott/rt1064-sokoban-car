@@ -3538,55 +3538,69 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     /* 严格等价 reduce_path_turns bitmap 版: 算法与成员函数 reduce_path_turns 完全一致,
      * 仅 validate_L_path 调用换成 validate_L_bitmap, obstacles 参数替换成 curr.b_pos 单点.
      * A* 热路径 (cpp:4003) 改调本 lambda; bfs_path 等冷路径继续用原成员函数 (留兜底).
+     *
+     * 候选 B: in-place 去 heap。原版每次调用至少 2 malloc + 2 free (result 构造 +
+     * 调用点 operator= 深拷贝)。改造: 入参 path 快照到函数静态 reduce_scratch,
+     * 清空 path (POD clear 保留 capacity → 0 realloc), push_back 回 path 自身。
+     * 算法 1:1 等价 (读 reduce_scratch, 写 path), validate_L_bitmap 不动。
      */
-    auto reduce_path_turns_bitmap = [&](const SimpleVector<point>& path, point cb) -> SimpleVector<point> {
-        if (path.size <= 2) return path;
-        SimpleVector<point> result;
-        result.push_back(path[0]);
+    static point reduce_scratch[SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS + 8];
+    auto reduce_path_turns_bitmap = [&](SimpleVector<point>& path, point cb) -> void {
+        if (path.size <= 2) return;
+        int in_size = path.size;
+        if (in_size > (int)(sizeof(reduce_scratch) / sizeof(reduce_scratch[0]))) {
+            // 防御性: 路径超长 (理论不可能, BFS 在 ROWS*COLS 网格内不重复), 放弃 reduce
+            // 等价于"未找到任何可缩短点", path 保持原样
+            return;
+        }
+        for (int k = 0; k < in_size; ++k) reduce_scratch[k] = path.data[k];
+
+        // 清空 path: POD point, clear() 不释放 data, capacity 保留, 后续 push_back 不 realloc
+        path.clear();
+        path.push_back(reduce_scratch[0]);
         int i = 0;
-        while (i < path.size - 1) {
+        while (i < in_size - 1) {
             int best_j = -1;
             bool best_row_first = true;
             bool prefer_row_first = true;
-            if (result.size >= 2) {
-                point prev = result[result.size - 2];
-                point curr_pt = result[result.size - 1];
+            if (path.size >= 2) {
+                point prev = path[path.size - 2];
+                point curr_pt = path[path.size - 1];
                 prefer_row_first = (curr_pt.x != prev.x);
             }
-            for (int j = path.size - 1; j >= i + 2; --j) {
-                if (validate_L_bitmap(path[i], path[j], prefer_row_first, cb)) {
+            for (int j = in_size - 1; j >= i + 2; --j) {
+                if (validate_L_bitmap(reduce_scratch[i], reduce_scratch[j], prefer_row_first, cb)) {
                     best_j = j;
                     best_row_first = prefer_row_first;
                     break;
                 }
-                if (validate_L_bitmap(path[i], path[j], !prefer_row_first, cb)) {
+                if (validate_L_bitmap(reduce_scratch[i], reduce_scratch[j], !prefer_row_first, cb)) {
                     best_j = j;
                     best_row_first = !prefer_row_first;
                     break;
                 }
             }
             if (best_j > 0) {
-                point from = path[i];
-                point to = path[best_j];
+                point from = reduce_scratch[i];
+                point to = reduce_scratch[best_j];
                 int dr = to.x - from.x;
                 int dc = to.y - from.y;
                 int step_r = (dr > 0) ? 1 : ((dr < 0) ? -1 : 0);
                 int step_c = (dc > 0) ? 1 : ((dc < 0) ? -1 : 0);
                 point p = from;
                 if (best_row_first) {
-                    for (int r = 0; r < abs(dr); ++r) { p.x += step_r; result.push_back(p); }
-                    for (int c = 0; c < abs(dc); ++c) { p.y += step_c; result.push_back(p); }
+                    for (int r = 0; r < abs(dr); ++r) { p.x += step_r; path.push_back(p); }
+                    for (int c = 0; c < abs(dc); ++c) { p.y += step_c; path.push_back(p); }
                 } else {
-                    for (int c = 0; c < abs(dc); ++c) { p.y += step_c; result.push_back(p); }
-                    for (int r = 0; r < abs(dr); ++r) { p.x += step_r; result.push_back(p); }
+                    for (int c = 0; c < abs(dc); ++c) { p.y += step_c; path.push_back(p); }
+                    for (int r = 0; r < abs(dr); ++r) { p.x += step_r; path.push_back(p); }
                 }
                 i = best_j;
             } else {
                 i++;
-                result.push_back(path[i]);
+                path.push_back(reduce_scratch[i]);
             }
         }
-        return result;
     };
 
     /* ============================================================ */
@@ -4157,7 +4171,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     }
                     player_reachable = true;
                     PROF_BEG(_pr);
-                    p_path = reduce_path_turns_bitmap(p_path, curr.b_pos);
+                    reduce_path_turns_bitmap(p_path, curr.b_pos);
                     PROF_END(PROF_REDUCE, _pr);
                 }
             }
