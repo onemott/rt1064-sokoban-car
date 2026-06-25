@@ -7038,6 +7038,15 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
 
         int physical_after_box_any[MAX_BOXES] = {0};
         int physical_after_target_any[MAX_TARGETS] = {0};
+        for (int bs = 0; bs < cmp_boxes; ++bs) {
+            for (int ts = 0; ts < cmp_targets; ++ts) {
+                if (!physical_before.can_reach[bs][ts]) continue;
+                physical_after.can_reach[bs][ts] = 1;
+                ++physical_after.reachable_count;
+                physical_after_box_any[bs] = 1;
+                physical_after_target_any[ts] = 1;
+            }
+        }
         bool strict_new_push_verified = false;
         int best_push_cost = CLASSIC_INF_COST;
         auto verify_push_pair = [&](int bs, int ts) -> bool {
@@ -7644,6 +7653,16 @@ bool SemanticSolver::semantic_preid_run_loop() {
         PreIdReachabilityReport before = semantic_preid_evaluate_reachability();
         semantic_preid_log_report(before, "before");
         if (before.perfect_matching) {
+            if (before.active_box_count > 1) {
+                solver_log("PreID defer: multi-box graph matching left to Phase2");
+                rt_kprintf("[PREID] defer reason=multi_box_graph_perfect boxes=%d targets=%d reach=%d bombs=%d\n",
+                           before.active_box_count,
+                           before.target_count,
+                           before.reachable_count,
+                           bomb_count);
+                solver_free(applied_deltas);
+                return true;
+            }
             PreIdReachabilityReport physical_before =
                 semantic_preid_evaluate_physical_reachability();
             if (physical_before.perfect_matching) {
@@ -7664,15 +7683,6 @@ bool SemanticSolver::semantic_preid_run_loop() {
                        physical_before.active_box_count,
                        before.reachable_count,
                        physical_before.reachable_count);
-            if (before.active_box_count > 1) {
-                solver_log("PreID defer: multi-box graph matching left to Phase2");
-                rt_kprintf("[PREID] defer reason=multi_box_physical_missing boxes=%d targets=%d bombs=%d\n",
-                           before.active_box_count,
-                           before.target_count,
-                           bomb_count);
-                solver_free(applied_deltas);
-                return true;
-            }
         }
         if (bomb_count <= 0) {
             solver_log("PreID stop: no bombs left before perfect matching");
