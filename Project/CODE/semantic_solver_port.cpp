@@ -3820,6 +3820,30 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             player_obs_grid[ob.x][ob.y] = true;
     }
 
+    /* DIR 段 mob_at 障碍网格: 严格复刻 is_occupied 的语义 ——
+     * 扫 boxes[] 全集 (含被推那个箱的原始位置, 与现有 mob_at 行为一致)
+     * + bombs[]。墙由调用点 is_wall 早判已剥离, 此表不含墙。
+     * subtask 期内 boxes/bombs 不变 (入口烙一次), 替代 mob_at 内每次
+     * O(N+M) 线扫 is_occupied。curr.b_pos 不进表 —— is_occupied 本身
+     * 也不把它当障碍 (boxes[curr.b_idx].pos 是原始位置), 故无须补丁。 */
+    static bool box_bomb_obs_grid[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+    for (int ri = 0; ri < SOLVER_REPLAY_MAX_ROWS; ++ri)
+        for (int ci = 0; ci < SOLVER_REPLAY_MAX_COLS; ++ci)
+            box_bomb_obs_grid[ri][ci] = false;
+    for (int i = 0; i < box_count; ++i) {
+        if (boxes[i].active &&
+            boxes[i].pos.x >= 0 && boxes[i].pos.x < SOLVER_REPLAY_MAX_ROWS &&
+            boxes[i].pos.y >= 0 && boxes[i].pos.y < SOLVER_REPLAY_MAX_COLS) {
+            box_bomb_obs_grid[boxes[i].pos.x][boxes[i].pos.y] = true;
+        }
+    }
+    for (int i = 0; i < bomb_count; ++i) {
+        if (bombs[i].x >= 0 && bombs[i].x < SOLVER_REPLAY_MAX_ROWS &&
+            bombs[i].y >= 0 && bombs[i].y < SOLVER_REPLAY_MAX_COLS) {
+            box_bomb_obs_grid[bombs[i].x][bombs[i].y] = true;
+        }
+    }
+
     int iterations = 0;
     
     while (!open_list.empty()) {
@@ -4010,10 +4034,10 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     point pp2(pos.x - dr[d2], pos.y - dc[d2]);
                     if (nb2.x < 0 || nb2.x >= rows || nb2.y < 0 || nb2.y >= cols) continue;
                     if (is_wall(nb2.x, nb2.y)) continue;
-                    if (is_occupied(nb2)) continue;  // box/bomb 阻挡推到的位置
+                    if (box_bomb_obs_grid[nb2.x][nb2.y]) continue;  // box/bomb 阻挡推到的位置 (查表, 等价 is_occupied 去墙)
                     if (pp2.x < 0 || pp2.x >= rows || pp2.y < 0 || pp2.y >= cols) continue;
                     if (is_wall(pp2.x, pp2.y)) continue;
-                    if (is_occupied(pp2)) continue;  // box/bomb 阻挡推源位置(玩家行走)
+                    if (box_bomb_obs_grid[pp2.x][pp2.y]) continue;  // box/bomb 阻挡推源位置(玩家行走) (查表, 等价 is_occupied 去墙)
                     ++cnt;
                 }
                 return cnt;
