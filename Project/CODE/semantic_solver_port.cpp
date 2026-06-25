@@ -3436,14 +3436,60 @@ void solver_prof_reset(void) {
                        g_solver_prof_cnt[id_]++; }
     };
     #define PROF_SCOPE(id) ProfScope _prof_scope_obj_##id(id)
+
+    /* solve 外层 exclusive profiling: 用一个可暂停/恢复的 outer 作用域, 避免
+     * MATRIX/LOOKAHEAD/BOMB 等外层段把 solve_subtask_by_pos 时间重复计入。
+     * solve_subtask_by_pos 入口 PROF_PAUSE_OUTER(), return 时 RAII 自动恢复。 */
+    static int      g_prof_outer_id = -1;
+    static uint32_t g_prof_outer_t0 = 0;
+    struct ProfOuterScope {
+        int id_; int saved_id_; uint32_t saved_t0_;
+        ProfOuterScope(int id) : id_(id), saved_id_(g_prof_outer_id), saved_t0_(g_prof_outer_t0) {
+            if (saved_id_ >= 0) {
+                g_solver_prof_cyc[saved_id_] += (uint32_t)(DWT->CYCCNT - saved_t0_);
+                g_solver_prof_cnt[saved_id_]++;
+            }
+            g_prof_outer_id = id_;
+            g_prof_outer_t0 = DWT->CYCCNT;
+        }
+        ~ProfOuterScope() {
+            if (g_prof_outer_id == id_) {
+                g_solver_prof_cyc[id_] += (uint32_t)(DWT->CYCCNT - g_prof_outer_t0);
+                g_solver_prof_cnt[id_]++;
+            }
+            g_prof_outer_id = saved_id_;
+            if (saved_id_ >= 0) g_prof_outer_t0 = DWT->CYCCNT;
+        }
+    };
+    struct ProfOuterPauseScope {
+        int saved_id_;
+        ProfOuterPauseScope() : saved_id_(g_prof_outer_id) {
+            if (saved_id_ >= 0) {
+                g_solver_prof_cyc[saved_id_] += (uint32_t)(DWT->CYCCNT - g_prof_outer_t0);
+                g_solver_prof_cnt[saved_id_]++;
+                g_prof_outer_id = -1;
+            }
+        }
+        ~ProfOuterPauseScope() {
+            if (saved_id_ >= 0) {
+                g_prof_outer_id = saved_id_;
+                g_prof_outer_t0 = DWT->CYCCNT;
+            }
+        }
+    };
+    #define PROF_OUT_SCOPE(id) ProfOuterScope _prof_outer_scope_obj_##id(id)
+    #define PROF_PAUSE_OUTER() ProfOuterPauseScope _prof_outer_pause_scope_obj
 #else
-    #define PROF_SCRATCH   ((void)0)
-    #define PROF_BEG(v)    ((void)0)
-    #define PROF_END(id,v) ((void)0)
-    #define PROF_SCOPE(id) ((void)0)
+    #define PROF_SCRATCH      ((void)0)
+    #define PROF_BEG(v)       ((void)0)
+    #define PROF_END(id,v)    ((void)0)
+    #define PROF_SCOPE(id)    ((void)0)
+    #define PROF_OUT_SCOPE(id) ((void)0)
+    #define PROF_PAUSE_OUTER() ((void)0)
 #endif
 
 SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_pos, point target_pos) {
+    PROF_PAUSE_OUTER();
     PROF_SCOPE(PROF_SUBTASK);   /* 聚合: 整个子任务函数体(含 3 个 return, RAII 不漏) */
     point box_pos = start_pos;
     char box_char = '?'; // 未知或不相关
@@ -10194,6 +10240,7 @@ void SemanticSolver::solve() {
                box_count,
                player.x + 1, player.y + 1);
     if (box_count > 0) {
+        PROF_OUT_SCOPE(PROF_OUT_OBS);
         // 通过评估每个活跃箱子周围空闲观察格的最短路径,找最近可达箱子
         // 选最优可达格子作为该箱子观察点
         point nearest_box(-1, -1);
@@ -10529,6 +10576,7 @@ void SemanticSolver::solve() {
     }
 #else
     if (game_mode != 0) {  // Semantic 妯″紡闇€瑕?Phase 1 閫愮偣 ID 璇嗗埆锛孋lassic 璺宠繃
+        PROF_OUT_SCOPE(PROF_OUT_OBS);
         PRINT_MSG("Phase 1: Identification...\n");
         
         while(true) {
@@ -11861,19 +11909,25 @@ bool SemanticSolver::classic_assignment_has_finite_solution(const int* box_indic
     int cost[MAX_BOXES * MAX_TARGETS];
     for (int i = 0; i < n * n; ++i) cost[i] = CLASSIC_INF_COST;
 
-    // §2 (2026-06-25): 外循环 t 内循环 b 让 CLASSIC_BFS_CACHE 在每个 target 下
-    // 命中 nb-1 次 (原 outer-b/inner-t 每次 target 都换 → 100% miss)。BFS 在
-    // #ifdef CLASSIC_BFS_CACHE 下不绕箱 (cpp:3668-3678 不变量), 结果只依赖墙,
-    // 跨 box 复用语义等价; cost[b*n+t] 单点赋值, 遍历序与最终矩阵内容无关。
-    for (int t = 0; t < nt; ++t) {
-        for (int b = 0; b < nb; ++b) {
-            cost[b * n + t] = classic_compute_raw_cost(box_indices[b], target_indices[t]);
+    {
+        PROF_OUT_SCOPE(PROF_OUT_MATRIX);
+        // §2 (2026-06-25): 外循环 t 内循环 b 让 CLASSIC_BFS_CACHE 在每个 target 下
+        // 命中 nb-1 次 (原 outer-b/inner-t 每次 target 都换 → 100% miss)。BFS 在
+        // #ifdef CLASSIC_BFS_CACHE 下不绕箱 (cpp:3668-3678 不变量), 结果只依赖墙,
+        // 跨 box 复用语义等价; cost[b*n+t] 单点赋值, 遍历序与最终矩阵内容无关。
+        for (int t = 0; t < nt; ++t) {
+            for (int b = 0; b < nb; ++b) {
+                cost[b * n + t] = classic_compute_raw_cost(box_indices[b], target_indices[t]);
+            }
         }
     }
 
     int assignment[MAX_BOXES];
     for (int i = 0; i < n; ++i) assignment[i] = -1;
-    classic_hungarian(cost, n, assignment);
+    {
+        PROF_OUT_SCOPE(PROF_OUT_HUNGARIAN);
+        classic_hungarian(cost, n, assignment);
+    }
 
     int sum = 0;
     for (int b = 0; b < nb; ++b) {
@@ -12750,20 +12804,23 @@ bool SemanticSolver::classic_solve_greedy() {
         point deadlock_target(-1, -1);
         
         solver_log("Classic: cost matrix %dx%d (nb=%d nt=%d)", n, n, nb, nt);
-        // §2 (2026-06-25): 外循环 t 内循环 b 让 CLASSIC_BFS_CACHE 命中。
-        // 等价性逐 byte: cost[b*n+t] 单点赋值, 无 break / 累加 / 跨 t 共享;
-        // last_subtask_deadlock_* 是 per-call 在 solve_subtask_by_pos 入口
-        // (cpp:3733-3735) 重置, 不跨 pair 污染。唯一可观察差异: deadlock 日志
-        // 的"代表 pair" 字符串变为最后被遍历的 INF pair (顺序变 → 代表变),
-        // 不进决策, 仅影响 solver_log 输出。
-        for (int t = 0; t < nt; ++t) {
-            for (int b = 0; b < nb; ++b) {
-                cost[b * n + t] = classic_compute_real_cost(box_indices[b], tgt_indices[t]);
-                if (cost[b * n + t] >= CLASSIC_INF_COST &&
-                    last_subtask_deadlock_prunes > 0) {
-                    ++deadlock_pair_count;
-                    deadlock_box = last_subtask_deadlock_box;
-                    deadlock_target = last_subtask_deadlock_target;
+        {
+            PROF_OUT_SCOPE(PROF_OUT_MATRIX);
+            // §2 (2026-06-25): 外循环 t 内循环 b 让 CLASSIC_BFS_CACHE 命中。
+            // 等价性逐 byte: cost[b*n+t] 单点赋值, 无 break / 累加 / 跨 t 共享;
+            // last_subtask_deadlock_* 是 per-call 在 solve_subtask_by_pos 入口
+            // (cpp:3733-3735) 重置, 不跨 pair 污染。唯一可观察差异: deadlock 日志
+            // 的"代表 pair" 字符串变为最后被遍历的 INF pair (顺序变 → 代表变),
+            // 不进决策, 仅影响 solver_log 输出。
+            for (int t = 0; t < nt; ++t) {
+                for (int b = 0; b < nb; ++b) {
+                    cost[b * n + t] = classic_compute_real_cost(box_indices[b], tgt_indices[t]);
+                    if (cost[b * n + t] >= CLASSIC_INF_COST &&
+                        last_subtask_deadlock_prunes > 0) {
+                        ++deadlock_pair_count;
+                        deadlock_box = last_subtask_deadlock_box;
+                        deadlock_target = last_subtask_deadlock_target;
+                    }
                 }
             }
         }
@@ -12774,6 +12831,7 @@ bool SemanticSolver::classic_solve_greedy() {
         // 在 stuck box 仍被卡住时消耗空闲目标。
         // 在 stuck box 仍被卡住时消耗空闲目标。
         if (bomb_count > 0) {
+            PROF_OUT_SCOPE(PROF_OUT_BOMB);
             bool any_stuck = false;
             for (int b = 0; b < nb; ++b) {
                 bool all_inf = true;
@@ -12844,7 +12902,10 @@ bool SemanticSolver::classic_solve_greedy() {
         // 3. Hungarian 分配
         int assignment[MAX_BOXES];
         for (int i = 0; i < n; ++i) assignment[i] = -1;
-        classic_hungarian(cost, n, assignment);
+        {
+            PROF_OUT_SCOPE(PROF_OUT_HUNGARIAN);
+            classic_hungarian(cost, n, assignment);
+        }
         
         int best_b = -1;
         int best_cost = CLASSIC_INF_COST;
@@ -12935,6 +12996,7 @@ bool SemanticSolver::classic_solve_greedy() {
         int fallback_cost_now  = CLASSIC_INF_COST;
         // --- end Patch B ---
         if (use_fallback) {
+            PROF_OUT_SCOPE(PROF_OUT_LOOKAHEAD);
             solver_log("Classic: entering fallback lookahead (nb=%d nt=%d)", nb, nt);
             for (int b = 0; b < nb; ++b) {
                 int t_assigned = assignment[b];
@@ -13023,24 +13085,30 @@ bool SemanticSolver::classic_solve_greedy() {
                             rem_tgt_indices[rem_nt++] = tgt_indices[t2];
                         }
 
-                        // §2 (2026-06-25): 外循环 rt 内循环 rb 让 CLASSIC_BFS_CACHE
-                        // 在 LA 候选剩余分配里也命中。boxes[bi].active=false 临时
-                        // 状态对 BFS 无影响 (CLASSIC_BFS_CACHE 模式下 BFS 不绕箱),
-                        // 与 Step 1/2 同一不变量, 等价性同理。
-                        for (int rt = 0; rt < rem_nt; ++rt) {
-                            for (int rb = 0; rb < rem_nb; ++rb) {
-                                cost2[rb * n2 + rt] = classic_compute_raw_cost(rem_box_indices[rb],
-                                                                               rem_tgt_indices[rt]);
-                                if (cost2[rb * n2 + rt] >= CLASSIC_INF_COST &&
-                                    last_subtask_deadlock_prunes > 0) {
-                                    need_bomb_before_push = true;
+                        {
+                            PROF_OUT_SCOPE(PROF_OUT_MATRIX);
+                            // §2 (2026-06-25): 外循环 rt 内循环 rb 让 CLASSIC_BFS_CACHE
+                            // 在 LA 候选剩余分配里也命中。boxes[bi].active=false 临时
+                            // 状态对 BFS 无影响 (CLASSIC_BFS_CACHE 模式下 BFS 不绕箱),
+                            // 与 Step 1/2 同一不变量, 等价性同理。
+                            for (int rt = 0; rt < rem_nt; ++rt) {
+                                for (int rb = 0; rb < rem_nb; ++rb) {
+                                    cost2[rb * n2 + rt] = classic_compute_raw_cost(rem_box_indices[rb],
+                                                                                   rem_tgt_indices[rt]);
+                                    if (cost2[rb * n2 + rt] >= CLASSIC_INF_COST &&
+                                        last_subtask_deadlock_prunes > 0) {
+                                        need_bomb_before_push = true;
+                                    }
                                 }
                             }
                         }
 
                         int assignment2[MAX_BOXES];
                         for (int k = 0; k < n2; ++k) assignment2[k] = -1;
-                        classic_hungarian(cost2, n2, assignment2);
+                        {
+                            PROF_OUT_SCOPE(PROF_OUT_HUNGARIAN);
+                            classic_hungarian(cost2, n2, assignment2);
+                        }
 
                         int remaining = 0;
                         bool remaining_feasible = true;
@@ -13117,6 +13185,7 @@ bool SemanticSolver::classic_solve_greedy() {
         }
 
         if (need_bomb_before_push && best_b == -1 && bomb_count > 0) {
+            PROF_OUT_SCOPE(PROF_OUT_BOMB);
             solver_log("Classic: lookahead found infeasible remainder, trying bomb unblock");
             if (classic_try_bomb_unblock_assignment(box_indices, nb, tgt_indices, nt,
                                                     "lookahead-assignment-fallback")) {
@@ -13139,6 +13208,7 @@ bool SemanticSolver::classic_solve_greedy() {
             // 这里抓跨 box 死锁(无单 box 全 stuck 但组合分配不可行)。
             // fully stuck but the combined assignment is infeasible.
             if (bomb_count > 0) {
+                PROF_OUT_SCOPE(PROF_OUT_BOMB);
                 solver_log("Classic: assignment infeasible, trying bomb unblock (safety net)");
                 if (classic_try_bomb_unblock_assignment(box_indices, nb, tgt_indices, nt,
                                                         "safety-assignment-fallback")) {
@@ -13189,6 +13259,7 @@ bool SemanticSolver::classic_solve_greedy() {
             // 释放 caged box,主循环重建 cost 矩阵。
             // 释放 caged box,主循环重建 cost 矩阵。
             if (best_b == -1 || best_cost >= CLASSIC_INF_COST) {
+                PROF_OUT_SCOPE(PROF_OUT_BOMB);
                 if (classic_try_buffer_unblock(box_indices, nb, tgt_indices, nt)) {
                     continue;  // 已推一个 buffer,主循环重建 cost 矩阵
                 }
@@ -13223,10 +13294,13 @@ bool SemanticSolver::classic_solve_greedy() {
         classic_apply_enroute_target_truncate(&res);
         
         // 7. 执行路径
-        if (!execute_plan_step_by_step(res.path)) {
-            solver_log("Classic: exec failed: %s", last_action_status);
-            g_classic_error_code = CLS_ERR_EXEC_FAIL;
-            return false;
+        {
+            PROF_OUT_SCOPE(PROF_OUT_REPLAY);
+            if (!execute_plan_step_by_step(res.path)) {
+                solver_log("Classic: exec failed: %s", last_action_status);
+                g_classic_error_code = CLS_ERR_EXEC_FAIL;
+                return false;
+            }
         }
         
         // 8. 检查箱子是否到达空闲目标
@@ -13245,6 +13319,7 @@ bool SemanticSolver::classic_solve_greedy() {
             }
             classic_target_occupied[matched_target] = true;
             if (any_changed) {
+                PROF_OUT_SCOPE(PROF_OUT_REPLAY);
                 capture_replay_frame();
             }
             print_grid();

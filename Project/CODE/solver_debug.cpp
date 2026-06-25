@@ -924,7 +924,14 @@ static void dbg_prof_thread_entry(void* param)
         "  +-> REDUCE(reduce_path_turns)",
         "GOAL  (goal-dist BFS/子任务)",
         "SCORE (score_plan_actions)",
-        "[SUBTASK 函数体合计/聚合]"
+        "[SUBTASK 函数体合计/聚合]",
+        "OUT_MATRIX (外层矩阵, excl subtask)",
+        "OUT_HUNGARIAN (分配)",
+        "OUT_LOOKAHEAD (前瞻, excl subtask)",
+        "OUT_BOMB (bomb/unblock)",
+        "OUT_REPLAY (执行/抓帧)",
+        "OUT_OBS (观察/Phase0/P1)",
+        "OUT_REST (保留/未直接计时)"
     };
     /* leaf 合计: 互不重叠的叶子段, 累加趋近 total。
      *   排除 REDUCE(EXPAND 子集) 与 SUBTASK(聚合, 含 SCAN/BFS/DIR/EXPAND/GOAL)。 */
@@ -952,6 +959,22 @@ static void dbg_prof_thread_entry(void* param)
     rt_kprintf("  %-32s %10u cyc  %3u%%   (矩阵/Hungarian/观察/replay; 含上面 SCORE)\n",
                "OTHER-子任务外(solve 层)", outside_subtask,
                total ? (uint32_t)((uint64_t)outside_subtask * 100 / total) : 0);
+
+    uint32_t out_named = g_solver_prof_cyc[PROF_OUT_MATRIX]
+                       + g_solver_prof_cyc[PROF_OUT_HUNGARIAN]
+                       + g_solver_prof_cyc[PROF_OUT_LOOKAHEAD]
+                       + g_solver_prof_cyc[PROF_OUT_BOMB]
+                       + g_solver_prof_cyc[PROF_OUT_REPLAY]
+                       + g_solver_prof_cyc[PROF_OUT_OBS];
+    uint32_t out_rest = (outside_subtask > out_named) ? (outside_subtask - out_named) : 0;
+    rt_kprintf("  -- OTHER-外细分 (exclusive; solve_subtask_by_pos 自动暂停外层计时) --\n");
+    rt_kprintf("  %-32s %10u cyc  %3u%%\n", "OUT_SUM(命名段合计)", out_named,
+               total ? (uint32_t)((uint64_t)out_named * 100 / total) : 0);
+    rt_kprintf("  %-32s %10u cyc  %3u%%\n", "OUT_REST(未命名残差)", out_rest,
+               total ? (uint32_t)((uint64_t)out_rest * 100 / total) : 0);
+    rt_kprintf("  %-32s %10u cyc  %3u%%\n", "OUT_UNACCOUNTED(负值截0)",
+               (out_named > outside_subtask) ? (out_named - outside_subtask) : 0,
+               total ? (uint32_t)((uint64_t)((out_named > outside_subtask) ? (out_named - outside_subtask) : 0) * 100 / total) : 0);
     if (g_solver_prof_cnt[PROF_SCAN] == 0) {
         rt_kprintf("[PROF] 警告: 各段计数为 0 -> 本次 solve 没走到 solve_subtask_by_pos "
                    "(可能 map 由其它路径求解, 或 solve 提前返回)。\n");

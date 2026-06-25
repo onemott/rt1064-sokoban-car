@@ -393,6 +393,15 @@ enum {
     PROF_SCORE,      // score_plan_actions(规划层, lookahead 反复调用)
     PROF_SUBTASK,    // 整个 solve_subtask_by_pos 函数体(聚合, 含上面 SCAN/BFS/DIR/EXPAND/GOAL;
                      //   不计入 leaf 合计, 仅用于把 OTHER 拆成"子任务内未细分"vs"子任务外")
+    // solve()/classic_solve_greedy 外层 exclusive profiling: 通过 PROF_OUT_SCOPE +
+    // solve_subtask_by_pos 入口 PROF_PAUSE_OUTER 实现, 不把 subtask 时间重复计入外层。
+    PROF_OUT_MATRIX,     // 代价矩阵外壳(不含 solve_subtask_by_pos)
+    PROF_OUT_HUNGARIAN,  // Hungarian 分配
+    PROF_OUT_LOOKAHEAD,  // lookahead 外层(不含 solve_subtask_by_pos)
+    PROF_OUT_BOMB,       // bomb/unblock/chain 评估
+    PROF_OUT_REPLAY,     // execute_plan_step_by_step / replay capture / dry_run 模拟
+    PROF_OUT_OBS,        // PREID / OBS / phase0 观察模拟
+    PROF_OUT_REST,       // solve 层其它零碎(兜底)
     PROF_N
 };
 #ifdef __cplusplus
