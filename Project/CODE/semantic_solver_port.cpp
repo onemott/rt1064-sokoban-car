@@ -3460,25 +3460,27 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     bool is_bomb_task = is_wall(target_pos.x, target_pos.y);
 
     /* ============================================================
-     * L-path validation bitmap (优化 3.1 等价更轻量 L 优化)
-     *   原 validate_L_path 每个 L 沿途格子 is_wall + obstacles 线性扫 (~6 ops/cell)
-     *   →  PROF_REDUCE 段占总求解 ~16%.
-     *   预计算 "列段全清 / 行段全清" 位图 (other_boxes 子任务内静态) → validate_L
-     *   退化为 O(1) 段查询 + curr.b_pos 单点检查. 严格等价, 内存 ~5.5 KB function-static.
+     * L-path validation 前缀和 (优化 3.1 v2: 段位图 -> 2D 前缀和)
+     *   原 (v1, commit 8ab8408): 3D 段位图 clear_h_seg[R][C][C] + clear_v_seg[C][R][R],
+     *      预计算 O(R·C² + C·R²) ≈ 5400 ops ≈ 30 μs, 内存 5.5 KB.
+     *      实测 map_5 -20%, 但 map_3 +4% (短 A* 调用频次高, 预计算摊销不开).
+     *   现 (v2): 2D "阻塞前缀和", 任意闭区间 [c1, c2] 全 walkable 由两个前缀差查 O(1),
+     *      预计算 O(R·C + C·R) ≈ 400 ops ≈ 2 μs, 内存 ~0.6 KB.
+     *      数学严格等价: prefix[c2+1] - prefix[c1] = 区间内阻塞计数, 0 即全清.
      *
-     *   ws_static[r][c]    : (r,c) 不是 wall 且不在 other_boxes 中
-     *   clear_h_seg[r][c1][c2] : 行 r 区间 [c1,c2] 全 walkable (c1 <= c2)
-     *   clear_v_seg[c][r1][r2] : 列 c 区间 [r1,r2] 全 walkable (r1 <= r2)
-     *   归纳计算 O(R·C² + C·R²) ≈ 5400 ops, ~10 μs per subtask.
+     *   ws_static[r][c]       : (r,c) 不是 wall 且不在 other_boxes 中
+     *   prefix_blk_h[r][c+1]  : 行 r 区间 [0..c] 内的阻塞格数 (sentinel prefix[r][0]=0)
+     *   prefix_blk_v[c][r+1]  : 列 c 区间 [0..r] 内的阻塞格数 (sentinel prefix[c][0]=0)
+     *
+     *   查询接口:
+     *     row r 列段 [c1, c2] 全 walkable  iff  prefix_blk_h[r][c2+1] == prefix_blk_h[r][c1]
+     *     col c 行段 [r1, r2] 全 walkable  iff  prefix_blk_v[c][r2+1] == prefix_blk_v[c][r1]
      * ============================================================ */
-    static bool ws_static[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
-    static bool clear_h_seg[SOLVER_REPLAY_MAX_ROWS]
-                           [SOLVER_REPLAY_MAX_COLS]
-                           [SOLVER_REPLAY_MAX_COLS];
-    static bool clear_v_seg[SOLVER_REPLAY_MAX_COLS]
-                           [SOLVER_REPLAY_MAX_ROWS]
-                           [SOLVER_REPLAY_MAX_ROWS];
+    static bool    ws_static[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+    static uint8_t prefix_blk_h[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS + 1];
+    static uint8_t prefix_blk_v[SOLVER_REPLAY_MAX_COLS][SOLVER_REPLAY_MAX_ROWS + 1];
 
+    /* Step 1: ws_static (含 wall + other_boxes 检查), O(R·C·obs) ≤ 12·16·5 ≈ 1000 ops */
     for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
         for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
             if (is_wall(r, c)) { ws_static[r][c] = false; continue; }
@@ -3489,25 +3491,25 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             ws_static[r][c] = !blocked;
         }
     }
+
+    /* Step 2: prefix_blk_h 行方向阻塞前缀和, O(R·C) ≈ 200 ops */
     for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
-        for (int c1 = 0; c1 < cols && c1 < SOLVER_REPLAY_MAX_COLS; ++c1) {
-            clear_h_seg[r][c1][c1] = ws_static[r][c1];
-            for (int c2 = c1 + 1; c2 < cols && c2 < SOLVER_REPLAY_MAX_COLS; ++c2) {
-                clear_h_seg[r][c1][c2] = clear_h_seg[r][c1][c2-1] && ws_static[r][c2];
-            }
-        }
-    }
-    for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
-        for (int r1 = 0; r1 < rows && r1 < SOLVER_REPLAY_MAX_ROWS; ++r1) {
-            clear_v_seg[c][r1][r1] = ws_static[r1][c];
-            for (int r2 = r1 + 1; r2 < rows && r2 < SOLVER_REPLAY_MAX_ROWS; ++r2) {
-                clear_v_seg[c][r1][r2] = clear_v_seg[c][r1][r2-1] && ws_static[r2][c];
-            }
+        prefix_blk_h[r][0] = 0;
+        for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
+            prefix_blk_h[r][c + 1] = (uint8_t)(prefix_blk_h[r][c] + (ws_static[r][c] ? 0 : 1));
         }
     }
 
-    /* 严格等价 validate_L_path bitmap 版: 与成员函数 validate_L_path 输入输出一致,
-     * 仅把 "is_wall(p) + obstacles 线性扫" 整段替换为段位图 + curr_box 单点判定.
+    /* Step 3: prefix_blk_v 列方向阻塞前缀和, O(C·R) ≈ 200 ops */
+    for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
+        prefix_blk_v[c][0] = 0;
+        for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+            prefix_blk_v[c][r + 1] = (uint8_t)(prefix_blk_v[c][r] + (ws_static[r][c] ? 0 : 1));
+        }
+    }
+
+    /* 严格等价 validate_L_path 前缀和版: 与成员函数 validate_L_path 输入输出一致,
+     * 仅把 "is_wall(p) + obstacles 线性扫" 整段替换为前缀差查询 + curr_box 单点判定.
      *
      *   row_first  : true => 先走列 from.y (变 x), 再走行 to.x (变 y)
      *                false => 先走行 from.x (变 y), 再走列 to.y (变 x)
@@ -3520,13 +3522,13 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         int c1 = from.y < to.y ? from.y : to.y;
         int c2 = from.y > to.y ? from.y : to.y;
         if (row_first) {
-            if (!clear_v_seg[from.y][r1][r2]) return false;
-            if (!clear_h_seg[to.x][c1][c2])   return false;
+            if (prefix_blk_v[from.y][r2 + 1] != prefix_blk_v[from.y][r1]) return false;
+            if (prefix_blk_h[to.x][c2 + 1]   != prefix_blk_h[to.x][c1])   return false;
             if (cb.y == from.y && cb.x >= r1 && cb.x <= r2) return false;
             if (cb.x == to.x   && cb.y >= c1 && cb.y <= c2) return false;
         } else {
-            if (!clear_h_seg[from.x][c1][c2]) return false;
-            if (!clear_v_seg[to.y][r1][r2])   return false;
+            if (prefix_blk_h[from.x][c2 + 1] != prefix_blk_h[from.x][c1]) return false;
+            if (prefix_blk_v[to.y][r2 + 1]   != prefix_blk_v[to.y][r1])   return false;
             if (cb.x == from.x && cb.y >= c1 && cb.y <= c2) return false;
             if (cb.y == to.y   && cb.x >= r1 && cb.x <= r2) return false;
         }
