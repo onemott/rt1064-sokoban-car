@@ -3456,8 +3456,138 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     for(int i=0; i<bomb_count; ++i) {
         if (bombs[i] != start_pos) other_boxes.push_back(bombs[i]);
     }
-    
+
     bool is_bomb_task = is_wall(target_pos.x, target_pos.y);
+
+    /* ============================================================
+     * L-path validation bitmap (优化 3.1 等价更轻量 L 优化)
+     *   原 validate_L_path 每个 L 沿途格子 is_wall + obstacles 线性扫 (~6 ops/cell)
+     *   →  PROF_REDUCE 段占总求解 ~16%.
+     *   预计算 "列段全清 / 行段全清" 位图 (other_boxes 子任务内静态) → validate_L
+     *   退化为 O(1) 段查询 + curr.b_pos 单点检查. 严格等价, 内存 ~5.5 KB function-static.
+     *
+     *   ws_static[r][c]    : (r,c) 不是 wall 且不在 other_boxes 中
+     *   clear_h_seg[r][c1][c2] : 行 r 区间 [c1,c2] 全 walkable (c1 <= c2)
+     *   clear_v_seg[c][r1][r2] : 列 c 区间 [r1,r2] 全 walkable (r1 <= r2)
+     *   归纳计算 O(R·C² + C·R²) ≈ 5400 ops, ~10 μs per subtask.
+     * ============================================================ */
+    static bool ws_static[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+    static bool clear_h_seg[SOLVER_REPLAY_MAX_ROWS]
+                           [SOLVER_REPLAY_MAX_COLS]
+                           [SOLVER_REPLAY_MAX_COLS];
+    static bool clear_v_seg[SOLVER_REPLAY_MAX_COLS]
+                           [SOLVER_REPLAY_MAX_ROWS]
+                           [SOLVER_REPLAY_MAX_ROWS];
+
+    for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+        for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
+            if (is_wall(r, c)) { ws_static[r][c] = false; continue; }
+            bool blocked = false;
+            for (int k = 0; k < other_boxes.size; ++k) {
+                if (other_boxes[k].x == r && other_boxes[k].y == c) { blocked = true; break; }
+            }
+            ws_static[r][c] = !blocked;
+        }
+    }
+    for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+        for (int c1 = 0; c1 < cols && c1 < SOLVER_REPLAY_MAX_COLS; ++c1) {
+            clear_h_seg[r][c1][c1] = ws_static[r][c1];
+            for (int c2 = c1 + 1; c2 < cols && c2 < SOLVER_REPLAY_MAX_COLS; ++c2) {
+                clear_h_seg[r][c1][c2] = clear_h_seg[r][c1][c2-1] && ws_static[r][c2];
+            }
+        }
+    }
+    for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
+        for (int r1 = 0; r1 < rows && r1 < SOLVER_REPLAY_MAX_ROWS; ++r1) {
+            clear_v_seg[c][r1][r1] = ws_static[r1][c];
+            for (int r2 = r1 + 1; r2 < rows && r2 < SOLVER_REPLAY_MAX_ROWS; ++r2) {
+                clear_v_seg[c][r1][r2] = clear_v_seg[c][r1][r2-1] && ws_static[r2][c];
+            }
+        }
+    }
+
+    /* 严格等价 validate_L_path bitmap 版: 与成员函数 validate_L_path 输入输出一致,
+     * 仅把 "is_wall(p) + obstacles 线性扫" 整段替换为段位图 + curr_box 单点判定.
+     *
+     *   row_first  : true => 先走列 from.y (变 x), 再走行 to.x (变 y)
+     *                false => 先走行 from.x (变 y), 再走列 to.y (变 x)
+     *   段闭区间 [r1, r2] / [c1, c2] 包含 from 端点, 因 from 必 walkable, 不会假阴性.
+     */
+    auto validate_L_bitmap = [&](point from, point to, bool row_first, point cb) -> bool {
+        if (from.x == to.x && from.y == to.y) return true;
+        int r1 = from.x < to.x ? from.x : to.x;
+        int r2 = from.x > to.x ? from.x : to.x;
+        int c1 = from.y < to.y ? from.y : to.y;
+        int c2 = from.y > to.y ? from.y : to.y;
+        if (row_first) {
+            if (!clear_v_seg[from.y][r1][r2]) return false;
+            if (!clear_h_seg[to.x][c1][c2])   return false;
+            if (cb.y == from.y && cb.x >= r1 && cb.x <= r2) return false;
+            if (cb.x == to.x   && cb.y >= c1 && cb.y <= c2) return false;
+        } else {
+            if (!clear_h_seg[from.x][c1][c2]) return false;
+            if (!clear_v_seg[to.y][r1][r2])   return false;
+            if (cb.x == from.x && cb.y >= c1 && cb.y <= c2) return false;
+            if (cb.y == to.y   && cb.x >= r1 && cb.x <= r2) return false;
+        }
+        return true;
+    };
+
+    /* 严格等价 reduce_path_turns bitmap 版: 算法与成员函数 reduce_path_turns 完全一致,
+     * 仅 validate_L_path 调用换成 validate_L_bitmap, obstacles 参数替换成 curr.b_pos 单点.
+     * A* 热路径 (cpp:4003) 改调本 lambda; bfs_path 等冷路径继续用原成员函数 (留兜底).
+     */
+    auto reduce_path_turns_bitmap = [&](const SimpleVector<point>& path, point cb) -> SimpleVector<point> {
+        if (path.size <= 2) return path;
+        SimpleVector<point> result;
+        result.push_back(path[0]);
+        int i = 0;
+        while (i < path.size - 1) {
+            int best_j = -1;
+            bool best_row_first = true;
+            bool prefer_row_first = true;
+            if (result.size >= 2) {
+                point prev = result[result.size - 2];
+                point curr_pt = result[result.size - 1];
+                prefer_row_first = (curr_pt.x != prev.x);
+            }
+            for (int j = path.size - 1; j >= i + 2; --j) {
+                if (validate_L_bitmap(path[i], path[j], prefer_row_first, cb)) {
+                    best_j = j;
+                    best_row_first = prefer_row_first;
+                    break;
+                }
+                if (validate_L_bitmap(path[i], path[j], !prefer_row_first, cb)) {
+                    best_j = j;
+                    best_row_first = !prefer_row_first;
+                    break;
+                }
+            }
+            if (best_j > 0) {
+                point from = path[i];
+                point to = path[best_j];
+                int dr = to.x - from.x;
+                int dc = to.y - from.y;
+                int step_r = (dr > 0) ? 1 : ((dr < 0) ? -1 : 0);
+                int step_c = (dc > 0) ? 1 : ((dc < 0) ? -1 : 0);
+                point p = from;
+                if (best_row_first) {
+                    for (int r = 0; r < abs(dr); ++r) { p.x += step_r; result.push_back(p); }
+                    for (int c = 0; c < abs(dc); ++c) { p.y += step_c; result.push_back(p); }
+                } else {
+                    for (int c = 0; c < abs(dc); ++c) { p.y += step_c; result.push_back(p); }
+                    for (int r = 0; r < abs(dr); ++r) { p.x += step_r; result.push_back(p); }
+                }
+                i = best_j;
+            } else {
+                i++;
+                result.push_back(path[i]);
+            }
+        }
+        return result;
+    };
+
+    /* ============================================================ */
 
     /* ------------------------------------------------------------------
      * C-2: 启发函数升级 —— target 反向 BFS 距离表 (覆盖 box 距离表)
@@ -3767,9 +3897,10 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             }
         }
 
-        /* 玩家障碍物:other_boxes + 当前箱子位置(reduce_path_turns 仍需此向量) */
-        SimpleVector<point> player_obs_cached = other_boxes;
-        player_obs_cached.push_back(curr.b_pos);
+        /* 玩家障碍 BFS 用 player_obs_grid (入口烙) + curr.b_pos 单点比较;
+         * L-path 后处理用 reduce_path_turns_bitmap (上方 lambda, 拿 curr.b_pos 单独检查).
+         * 不再构造 SimpleVector<point> player_obs_cached, 省 A* 每轮一次 heap 分配 + 拷贝.
+         */
 
         {
             /* 玩家可达 BFS (本函数最大堆分配热点, 已去分配):
@@ -4000,7 +4131,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     }
                     player_reachable = true;
                     PROF_BEG(_pr);
-                    p_path = reduce_path_turns(p_path, player_obs_cached);
+                    p_path = reduce_path_turns_bitmap(p_path, curr.b_pos);
                     PROF_END(PROF_REDUCE, _pr);
                 }
             }
