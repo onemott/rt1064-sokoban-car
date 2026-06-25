@@ -402,6 +402,15 @@ enum {
     PROF_OUT_REPLAY,     // execute_plan_step_by_step / replay capture / dry_run 模拟
     PROF_OUT_OBS,        // PREID / OBS / phase0 观察模拟
     PROF_OUT_REST,       // solve 层其它零碎(兜底)
+    // Semantic Phase2 专用外层细分: 均通过 PROF_OUT_SCOPE, 内部若调用
+    // solve_subtask_by_pos 会被 PROF_PAUSE_OUTER 自动剔除, 不重复计入 SUBTASK。
+    PROF_SEM_EVAL_TASKS, // evaluate_tasks(pending_tasks)
+    PROF_SEM_SELECT_TASK,// select_phase2_box_task(...)
+    PROF_SEM_TASK_LOOP,  // tasks 遍历/调度外壳
+    PROF_SEM_BOMB,       // execute_bomb_task / chain bomb / unblock
+    PROF_SEM_EXEC,       // execute_plan_step_by_step / buffer 执行
+    PROF_SEM_REPLAY,     // capture_replay_frame / print_grid
+    PROF_SEM_BUFFER,     // find_buffer_move
     PROF_N
 };
 #ifdef __cplusplus

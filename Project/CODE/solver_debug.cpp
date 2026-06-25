@@ -931,7 +931,14 @@ static void dbg_prof_thread_entry(void* param)
         "OUT_BOMB (bomb/unblock)",
         "OUT_REPLAY (执行/抓帧)",
         "OUT_OBS (观察/Phase0/P1)",
-        "OUT_REST (保留/未直接计时)"
+        "OUT_REST (保留/未直接计时)",
+        "SEM_EVAL_TASKS (evaluate_tasks)",
+        "SEM_SELECT_TASK (select_phase2)",
+        "SEM_TASK_LOOP (任务调度外壳)",
+        "SEM_BOMB (Phase2 bomb/chain)",
+        "SEM_EXEC (Phase2 执行)",
+        "SEM_REPLAY (Phase2 抓帧/打印)",
+        "SEM_BUFFER (buffer move)"
     };
     /* leaf 合计: 互不重叠的叶子段, 累加趋近 total。
      *   排除 REDUCE(EXPAND 子集) 与 SUBTASK(聚合, 含 SCAN/BFS/DIR/EXPAND/GOAL)。 */
@@ -965,7 +972,14 @@ static void dbg_prof_thread_entry(void* param)
                        + g_solver_prof_cyc[PROF_OUT_LOOKAHEAD]
                        + g_solver_prof_cyc[PROF_OUT_BOMB]
                        + g_solver_prof_cyc[PROF_OUT_REPLAY]
-                       + g_solver_prof_cyc[PROF_OUT_OBS];
+                       + g_solver_prof_cyc[PROF_OUT_OBS]
+                       + g_solver_prof_cyc[PROF_SEM_EVAL_TASKS]
+                       + g_solver_prof_cyc[PROF_SEM_SELECT_TASK]
+                       + g_solver_prof_cyc[PROF_SEM_TASK_LOOP]
+                       + g_solver_prof_cyc[PROF_SEM_BOMB]
+                       + g_solver_prof_cyc[PROF_SEM_EXEC]
+                       + g_solver_prof_cyc[PROF_SEM_REPLAY]
+                       + g_solver_prof_cyc[PROF_SEM_BUFFER];
     uint32_t out_rest = (outside_subtask > out_named) ? (outside_subtask - out_named) : 0;
     rt_kprintf("  -- OTHER-外细分 (exclusive; solve_subtask_by_pos 自动暂停外层计时) --\n");
     rt_kprintf("  %-32s %10u cyc  %3u%%\n", "OUT_SUM(命名段合计)", out_named,

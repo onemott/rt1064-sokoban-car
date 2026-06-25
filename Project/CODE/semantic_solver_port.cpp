@@ -3479,6 +3479,8 @@ void solver_prof_reset(void) {
     };
     #define PROF_OUT_SCOPE(id) ProfOuterScope _prof_outer_scope_obj_##id(id)
     #define PROF_PAUSE_OUTER() ProfOuterPauseScope _prof_outer_pause_scope_obj
+    #define PROF_OUT_EXPR(id, expr) ([&]() -> decltype(expr) { PROF_OUT_SCOPE(id); return (expr); }())
+    #define PROF_OUT_DO(id, stmt) do { PROF_OUT_SCOPE(id); stmt; } while (0)
 #else
     #define PROF_SCRATCH      ((void)0)
     #define PROF_BEG(v)       ((void)0)
@@ -3486,6 +3488,8 @@ void solver_prof_reset(void) {
     #define PROF_SCOPE(id)    ((void)0)
     #define PROF_OUT_SCOPE(id) ((void)0)
     #define PROF_PAUSE_OUTER() ((void)0)
+    #define PROF_OUT_EXPR(id, expr) (expr)
+    #define PROF_OUT_DO(id, stmt) do { stmt; } while (0)
 #endif
 
 SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_pos, point target_pos) {
@@ -10860,6 +10864,288 @@ void SemanticSolver::solve() {
     }
 
     bool phase2_stuck = false;
+#if SOLVER_PROFILE_SEGMENTS
+    while (!pending_tasks.empty()) {
+        if (!dry_run && !g_demo_enabled) { SDBG_LOG("[PHASE2] demo disabled, abort Phase 2\n"); return; }
+        solver_log("Planning...");
+        SimpleVector<Task> tasks = PROF_OUT_EXPR(PROF_SEM_EVAL_TASKS,
+                                                  evaluate_tasks(pending_tasks));
+        bool action_taken = false;
+
+        Task selected_box_task;
+        SubtaskResult selected_box_res = {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+        bool selector_ready = false;
+        bool has_selected_box = false;
+
+        has_selected_box = PROF_OUT_EXPR(PROF_SEM_SELECT_TASK,
+                                          select_phase2_box_task(pending_tasks,
+                                                                 tasks,
+                                                                 &selected_box_task,
+                                                                 &selected_box_res));
+        selector_ready = true;
+
+        {
+            PROF_OUT_SCOPE(PROF_SEM_TASK_LOOP);
+            for(int i=0; i<tasks.size; ++i) {
+            Task t = tasks[i];
+            
+            if (t.type == TaskType::TASK_BOMB) {
+                bool is_chain_bomb = (t.priority >= 5500);
+                if (has_selected_box) {
+                    // 2026-06-15 [chain-bomb-unlock-v3.1] 修 has_selected_box 永久屏蔽
+                    //   chain bomb 的 bug: map_2 中 Box B 0-bomb 可解 → has_selected_box
+                    //   = true → Box A/C 的 chain TASK_BOMB 全被 continue 跳过, 直到 Box B
+                    //   推完才触发 chain 兜底.
+                    //   修复: chain bomb (prio>=5500) 在"存在 A* 失败的死锁 box"时不被
+                    //   屏蔽. 普通 bomb (prio<5500) 仍被屏蔽, 不影响 map_3/4.
+                    if (!is_chain_bomb) {
+                        continue;
+                    }
+                    bool has_deadlocked_box = false;
+                    for (int pi = 0; pi < pending_tasks.size; ++pi) {
+                        int pm = pending_tasks[pi];
+                        if (pm < 0 || pm >= mapping_count) continue;
+                        SubtaskResult st = solve_subtask(mapping[pm].box, pm);
+                        if (!st.success) { has_deadlocked_box = true; break; }
+                    }
+                    if (!has_deadlocked_box) {
+                        continue;
+                    }
+                    // 有死锁 box, 放行 chain bomb (穿透 has_selected_box 屏蔽)
+                }
+                if (!is_chain_bomb) {
+                    int unlock_score = CLASSIC_INF_COST;
+                    if (!phase2_bomb_unlocks_pending(t.target, pending_tasks, &unlock_score)) {
+                        solver_log("Skip BOMB (%d,%d): does not unlock pending boxes",
+                                   t.target.x + 1,
+                                   t.target.y + 1);
+                        continue;
+                    }
+                    solver_log("Sel: BOMB unlock (%d,%d) P:%d score=%d",
+                               t.target.x + 1,
+                               t.target.y + 1,
+                               t.priority,
+                               unlock_score);
+                } else {
+                    solver_log("Sel: CHAIN BOMB (%d,%d) P:%d (skip unlocks check)",
+                               t.target.x + 1, t.target.y + 1, t.priority);
+                }
+                solver_log("Sel: BOMB (%d,%d) P:%d", t.target.x, t.target.y, t.priority);
+                if (PROF_OUT_EXPR(PROF_SEM_BOMB, execute_bomb_task(t.target))) {
+                    PROF_OUT_DO(PROF_SEM_REPLAY, capture_replay_frame());  // 抓取 bomb 后状态
+                    action_taken = true;
+                    break;
+                } else if (strncmp(last_action_status, "Pose desync", 11) == 0 ||
+                           strncmp(last_action_status, "Move failed", 11) == 0) {
+                    solver_log("Phase 2 bomb task aborted: %s", last_action_status);
+                    return;
+                }
+            } else {
+                if (!selector_ready) {
+                    has_selected_box = PROF_OUT_EXPR(PROF_SEM_SELECT_TASK,
+                                                      select_phase2_box_task(pending_tasks,
+                                                                             tasks,
+                                                                             &selected_box_task,
+                                                                             &selected_box_res));
+                    selector_ready = true;
+                }
+                if (has_selected_box) {
+                    t = selected_box_task;
+                }
+                solver_log("Sel: BOX %c P:%d", t.id, t.priority);
+                SubtaskResult res = has_selected_box ? selected_box_res
+                                                     : solve_subtask(t.id, t.map_idx);
+                if (res.success) {
+                    if (!PROF_OUT_EXPR(PROF_SEM_EXEC, execute_plan_step_by_step(res.path))) {
+                        solver_log("Phase 2 aborted: %s", last_action_status);
+                        return;
+                    }
+
+                    // 对照实际箱子位置(不只是计划结果)校验
+                    bool reached_target = false;
+                    int bi = get_box_index_by_map_idx(t.map_idx);
+                    if (bi >= 0 && bi < box_count && !boxes[bi].active) {
+                        reached_target = true;
+                    } else if (bi >= 0 && bi < box_count && boxes[bi].active) {
+                        reached_target = box_reached_completion_target(bi, boxes[bi].pos);
+                    }
+                    if (reached_target || res.new_box_pos == t.target) {
+                        PRINT_MSG("Task %c Done!\n", t.id);
+                        bool any_changed = deactivate_box_by_map_idx(t.map_idx);
+                        SimpleVector<int> new_pending;
+                        for(int k=0; k<pending_tasks.size; ++k) {
+                            if (pending_tasks[k] != t.map_idx) new_pending.push_back(pending_tasks[k]);
+                        }
+                        pending_tasks = new_pending;
+                        if (any_changed) {
+                            PROF_OUT_DO(PROF_SEM_REPLAY, capture_replay_frame());
+                        }
+                        PROF_OUT_DO(PROF_SEM_REPLAY, print_grid());
+                    } else {
+                        set_box_pos_by_map_idx(t.map_idx, res.new_box_pos);
+                    }
+                    player = res.new_player_pos;
+                    action_taken = true;
+                    PROF_OUT_DO(PROF_SEM_REPLAY, capture_replay_frame());
+                    break;
+                }
+                // res.success=false: 该 box task 推不动, 重新允许 BOMB 分支执行
+                // (否则 has_selected_box=true 会永久阻止 BOMB, 死循环)
+                // 2026-06-14 [chain-bomb-unlock-v2] 修 has_selected_box 永久阻止 BOMB 的 bug
+                if (has_selected_box) {
+                    has_selected_box = false;
+                    // 不 break, 继续 for 循环遍历剩余 task
+                    // (剩余 task 含 TASK_BOMB @ chain 解锁的 wall, 应该被 BOMB 分支抓到)
+                }
+            }
+        }
+        }
+
+        // 2026-06-15 [chain-bomb-unlock-v3.2] chain 主动扫描:
+        // v3.0 兜底仅在 !action_taken 时触发 — map_2 中 Box B 0-bomb 可解,
+        // 每轮 action_taken=true, chain 永远不触发, Box A/C 死锁到比赛结束.
+        // v3.2 改为: 无条件 (不依赖 action_taken) 扫描死锁 box.
+        //   有死锁 box + 有 bomb → 立即炸墙, 不等"全部推不动"才触发.
+        //   每轮主循环: 先推能推的 box (action_taken=true), 再检查死锁 box 主动炸.
+        //   一轮只炸 1 颗 (break), 下轮 continue 重评估.
+        //   chain 只对 A* 失败的 box 触发, buffer 对能推但路被占的 box 触发, 不冲突.
+        if (bomb_count > 0) {
+            PROF_OUT_SCOPE(PROF_SEM_BOMB);
+            for (int pi = 0; pi < pending_tasks.size; ++pi) {
+                int m = pending_tasks[pi];
+                if (m < 0 || m >= mapping_count) continue;
+                char bid = mapping[m].box;
+                int b_idx = -1;
+                for (int b = 0; b < box_count; ++b) {
+                    if (boxes[b].active && boxes[b].id == bid) { b_idx = b; break; }
+                }
+                if (b_idx < 0) continue;
+                // 只对 A* 找不到完整路径的 box (物理真死锁) 跑 chain
+                SubtaskResult st0 = solve_subtask(bid, m);
+                if (st0.success) continue;
+                if (try_chain_bomb_unlock(b_idx, "phase2-proactive-chain")) {
+                    PROF_OUT_DO(PROF_SEM_REPLAY, capture_replay_frame());
+                    action_taken = true;
+                    break;
+                }
+            }
+        }
+
+        if (!action_taken) {
+            BufferResult buf_res = PROF_OUT_EXPR(PROF_SEM_BUFFER, find_buffer_move());
+            if (buf_res.success) {
+                solver_log("Buffer: %c -> (%d,%d)", buf_res.box_char, buf_res.target_pos.x, buf_res.target_pos.y);
+                if (!PROF_OUT_EXPR(PROF_SEM_EXEC, execute_plan_step_by_step(buf_res.path))) {
+                    solver_log("Buffer strategy aborted: %s", last_action_status);
+                    return;
+                }
+                set_box_pos_by_map_idx(buf_res.map_idx, buf_res.target_pos);
+                player = buf_res.new_player_pos;
+
+                // 检查 buffer 推是否把箱子送到了目标位
+                bool buf_on_target = false;
+                {
+                    int buf_bi = get_box_index_by_map_idx(buf_res.map_idx);
+                    buf_on_target = box_reached_completion_target(buf_bi, buf_res.target_pos);
+                }
+                if (buf_on_target) {
+                    deactivate_box_by_map_idx(buf_res.map_idx);
+                    SimpleVector<int> new_pending2;
+                    for(int k=0; k<pending_tasks.size; ++k) {
+                        if (pending_tasks[k] != buf_res.map_idx) new_pending2.push_back(pending_tasks[k]);
+                    }
+                    pending_tasks = new_pending2;
+                }
+
+                PROF_OUT_DO(PROF_SEM_REPLAY, capture_replay_frame());
+                action_taken = true;
+            } else {
+                // --- 璺ㄦā寮忓厹搴?classic_try_buffer_unblock(妯″紡鏃犲叧) ---
+                // find_buffer_move 找任意一个能推的箱子推到空闲格
+                // 姣旇緝娉?classic_try_buffer_unblock 涓撻棬鎵?鍏?INF 琛岀殑
+                // stuck box + 鎸¤矾 blocker"鍋氱簿纭?buffer,澶勭悊 caged 閾惧紡
+                // 锁定。但语义模式下任何被卡住的箱子,重 ID 互锁或墙挡住
+                // 都能被这一步处理。
+                {
+                    // 把 pending_tasks 的 mapping 索引转成 boxes[] 数组索引
+                    int box_indices_buf[MAX_BOXES];
+                    int nb_buf = 0;
+                    for (int pp = 0; pp < pending_tasks.size; ++pp) {
+                        int mi = pending_tasks[pp];
+                        int bi = get_box_index_by_map_idx(mi);
+                        if (bi >= 0 && bi < box_count && boxes[bi].active) {
+                            box_indices_buf[nb_buf++] = bi;
+                        }
+                    }
+                    // classic_compute_raw_cost 内部直接用 targets[] 数组下标
+                    // A* 路径,所以这里直接给所有目标下标(模式无关)。
+                    int tgt_indices_buf[MAX_TARGETS];
+                    int nt_buf = 0;
+                    for (int ti = 0; ti < target_count; ++ti) {
+                        tgt_indices_buf[nt_buf++] = ti;
+                    }
+                    if (nb_buf > 0 && nt_buf > 0 &&
+                        PROF_OUT_EXPR(PROF_SEM_BOMB,
+                                      classic_try_buffer_unblock(box_indices_buf, nb_buf,
+                                                                 tgt_indices_buf, nt_buf))) {
+                        solver_log("[PHASE2] classic_try_buffer_unblock rescued the chain");
+                        action_taken = true;
+                    }
+                }
+
+                if (!action_taken) {
+                    bool bomb_used = false;
+                    for (int bi = 0; bi < tasks.size; ++bi) {
+                        Task bt = tasks[bi];
+                        if (bt.type != TaskType::TASK_BOMB) continue;
+
+                        int unlock_score = CLASSIC_INF_COST;
+                        if (!phase2_bomb_unlocks_pending(bt.target, pending_tasks, &unlock_score)) {
+                            solver_log("Skip fallback BOMB (%d,%d): does not unlock pending boxes",
+                                       bt.target.x + 1,
+                                       bt.target.y + 1);
+                            continue;
+                        }
+                        solver_log("Fallback BOMB unlock (%d,%d) score=%d",
+                                   bt.target.x + 1,
+                                   bt.target.y + 1,
+                                   unlock_score);
+                        if (PROF_OUT_EXPR(PROF_SEM_BOMB, execute_bomb_task(bt.target))) {
+                            bomb_used = true;
+                            break;
+                        }
+                        if (strncmp(last_action_status, "Pose desync", 11) == 0 ||
+                            strncmp(last_action_status, "Move failed", 11) == 0) {
+                            break;
+                        }
+                    }
+                    if (bomb_used) {
+                        action_taken = true;
+                    } else if (strncmp(last_action_status, "Pose desync", 11) == 0 ||
+                               strncmp(last_action_status, "Move failed", 11) == 0) {
+                        solver_log("Fallback bomb task aborted: %s", last_action_status);
+                        return;
+                    } else {
+                        SDBG_LOG("[PHASE2] Stuck! %d pending tasks remain, boxes may be in wrong positions\n",
+                                 pending_tasks.size);
+                        solver_log("Phase 2 stuck: %d pending tasks remain", pending_tasks.size);
+                        rt_snprintf(last_action_status, sizeof(last_action_status),
+                                    "P2 stuck: %d pending", pending_tasks.size);
+                        PRINT_MSG("Stuck! Check obstacles.\n");
+                        if (!dry_run) {
+                        wifi_spi_send_string("#STUCK#Path blocked by obstacles");
+                        wifi_spi_udp_send_now();
+                        buzzer_try_send(3);
+                        }
+                        phase2_stuck = true;
+                        break;
+                    }
+                }
+            }
+
+        }
+    }
+#else
     while (!pending_tasks.empty()) {
         if (!dry_run && !g_demo_enabled) { SDBG_LOG("[PHASE2] demo disabled, abort Phase 2\n"); return; }
         solver_log("Planning...");
@@ -10879,7 +11165,7 @@ void SemanticSolver::solve() {
 
         for(int i=0; i<tasks.size; ++i) {
             Task t = tasks[i];
-            
+
             if (t.type == TaskType::TASK_BOMB) {
                 bool is_chain_bomb = (t.priority >= 5500);
                 if (has_selected_box) {
@@ -11132,6 +11418,7 @@ void SemanticSolver::solve() {
 
         }
     }
+#endif  // SOLVER_PROFILE_SEGMENTS (Semantic Phase2 profiling)
     if (phase2_stuck || !pending_tasks.empty()) {
         rt_kprintf("[PHASE2] abort: %d pending tasks remain, status=%s\n",
                    pending_tasks.size,
