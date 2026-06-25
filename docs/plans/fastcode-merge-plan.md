@@ -19,12 +19,14 @@ Phase 1-6 移植期间我们漏了这一升级 — 这是 map_3 死锁的真正�
 | Phase | 内容 | LOC | 工时 | 风险 | 状态 |
 |---|---|---|---|---|---|
 | **A** | `try_observation_bomb_unblock` 强算法整段替换 | 116/38 | 1h | 低 | ✅ commit `f962e65`, 烧板 #1 map_3 **PASS** (2259 ms, 62 frames) |
-| **B** | `verify_wall_online` 内 `physical_after = physical_before` 预填 9 行 | 9/0 | 0.3h | 低 | ⏳ A 通过后启动 |
+| **B** | `verify_wall_online` 内 `physical_after = physical_before` 预填 9 行 | 9/0 | 0.3h | 低 | ✅ commit `e92f790` (与 E 同批), 烧板 PASS, 净改进 |
 | **C** | A* StateNode 瘦身 + OpenEntry + parent链 + action_pool | ~150/40 | 2h | 中 | ⏳ 选做 (性能优化) |
 | **D** | player BFS 早停 + 网格化 + `SOLVER_BFS_EARLY_EXIT` 宏 | ~60 | 1h | 低 | ⏳ 选做 (性能优化) |
-| **E** | semantic_preid_run_loop multi-box defer 上移 + 日志改名 | ~10 | 0.3h | 低 | ⏳ 选做 (行为等价, 仅 log 改名) |
+| **E** | semantic_preid_run_loop multi-box defer 上移 + 日志改名 | ~10 | 0.3h | 低 | ✅ commit `e92f790` (与 B 同批), 烧板 PASS, 控制流等价 |
 
 A 通过后再讨论 B/C/D/E 部署节奏.
+
+**2026-06-25 更新**: B + E 同批落地 (commit `e92f790`), 烧板验证 PASS, 确认净改进 0 求解路径质量回归. 剩余 C/D 性能优化待后续部署.
 
 ---
 
@@ -95,7 +97,7 @@ A 通过后再讨论 B/C/D/E 部署节奏.
 
 ---
 
-## Phase B — physical_after 预填 (待启)
+## Phase B — physical_after 预填 (✅ 落地)
 
 ### 来源
 
@@ -111,11 +113,36 @@ fast_code cpp:6918-6926 (9 行), frommao base 同位置无对应代码.
 
 **这是 fast_code 唯一可能改变"哪面墙被接受"的算法变化** (Explorer 1 关于 Phase A 影响 PreID 的判断, 实际真正机制在这里).
 
+### 正确性论证 (落地前深查)
+
+**炸弹单调性不变量**: 墙只会被移除, 不会被新增.
+
+- 炸后 grid ⊇ 炸前 grid (自由格只增不减)
+- 新玩家位置 `new_player_pos` 是炸前老玩家可达区的一员 (玩家走到爆点引爆)
+- 炸前 player_old 能完成的 `(box→target)` 推箱方案, 炸后 player_new 也能 (沿炸前路径走回 player_old, 再执行原方案; 炸后只多通路)
+
+→ `physical_before.can_reach[bs][ts] == true` 可证 implies `physical_after.can_reach[bs][ts] == true`, 预填**不会产生假阳性**.
+
 ### 改动范围
 
-修 `semantic_solver_port.cpp` 单点 9 行新增, 不删, 不改签名.
+修 `semantic_solver_port.cpp` 单点 9 行新增 (cpp:7041-7049), 不删, 不改签名.
+与 fast_code cpp:6918-6926 字节级 BYTE EQUAL (Python diff=0).
+
+### 评分影响审计
+
+- `physical_gain_box_any/target_any`: gain 计算用 `!physical_before_X && physical_after_X`, 预填只命中两者都为 1 的位置, gain 差 = 0, **不虚抬分**
+- `strict_new_push_verified`: 只在真正跑 A* 成功的路径置位, 预填命中短路**不置位**, 严格性检查行为等价
+- `best_push_cost`: 预填命中短路不更新, fast 版只反映"被这面墙新解锁的对"的最廉价代价 → **评分更具区分度** (墙价值更聚焦), 质量微升非降
+
+### 烧板记录
+
+- **2026-06-25 烧板 PASS** (与 Phase E 同批, commit `e92f790`)
+  - 默认 C 档 (DECISION_GRAPH=1, PREID=1, RERANK=1), map_2/3/4 全图回归
+  - 净改进确认, 0 求解路径质量回归
 
 ---
+
+## Phase E — multi-box defer 上移 (✅ 落地)
 
 ## Phase C — A* 重构 (待启, 性能优化)
 
@@ -143,7 +170,7 @@ fast_code cpp:3156-3197 (StateNode/OpenEntry/reconstruct_path 重构) + 3457-347
 
 ### 部署条件
 
-仅在 A+B 烧板通过后, 用户主动要求性能优化时启动. **省赛 4 天倒计时**, 算法正确性优先, 性能优化稍缓.
+仅在 A+B 烧板通过后, 用户主动要求性能优化时启动. 改 A* 数据结构, 下游影响面大, 建议单独烧板便于二分定位.
 
 ---
 
@@ -165,11 +192,11 @@ profiling OTHER 34% 热点下降. 跟 Phase C 配套.
 
 ---
 
-## Phase E — multi-box defer 上移 (待启)
+## Phase E — multi-box defer 上移 (✅ 落地)
 
 ### 来源
 
-fast_code cpp:7524-7533 vs base cpp:7431-7458.
+fast_code cpp:7524-7551 vs base cpp:7431-7458.
 
 ### 算法语义
 
@@ -180,15 +207,40 @@ fast 把 `if (active_box_count > 1) defer` 检查**前置**到 `physical_before`
 | graph_perfect + multi_box | 先评估 physical (~几百 ms), 再 defer | 直接 defer, 跳过 physical 评估 |
 | graph_perfect + single_box | 同 fast | 同 base |
 
-defer reason 字符串改名 `multi_box_physical_missing` → `multi_box_graph_perfect`.
+defer reason 字符串改名 `multi_box_physical_missing` → `multi_box_graph_perfect`, 新增 `reach=%d` 字段.
+
+### 控制流等价性论证 (落地前深查)
+
+四种 (active_box_count × graph_perfect × physical_perfect) 组合逐档对比:
+
+| 场景 | base 路径 | fast 路径 | 等价 |
+|---|---|---|---|
+| graph 不 perfect | 直接掉到墙搜索 | 同 | ✅ |
+| 单盒 + graph perfect + 物理 perfect | 返回 READY | 跳过 multi-box → 评估物理 → 返回 READY | ✅ |
+| 单盒 + graph perfect + 物理不 perfect | log → 掉到墙搜索 | 跳过 multi-box → 评估物理 → log → 掉到墙搜索 | ✅ |
+| 多盒 + graph perfect + 物理 perfect | 评估物理 → 返回 READY | 直接 defer 返回 | ⚠️ READY vs DEFER |
+| 多盒 + graph perfect + 物理不 perfect | 评估物理 → log → 返回 DEFER | 直接 defer 返回 | ✅ |
+
+**唯一差异**: 多盒 + graph perfect + 物理 perfect 时 READY vs DEFER. 但 `solve()` 接入点 (cpp:10168-10181) 两者处理**完全相同** (都 `return true`, 都触发 `s_cached_goal_target={-1,-1}`, 都进入 Phase 1), **下游 0 差异**.
 
 ### 行为等价 + 性能优化
 
-两边都走 defer, 仅 fast 省了一次 physical 探测, 不影响结果. 性能上看可省 ~几百 ms (难图 graph perfect 单次).
+两边都走 defer, 仅 fast 省了一次 physical 探测, 不影响结果. 多盒难图 graph perfect 单次省 `active_boxes × targets` 次 `solve_subtask_by_pos` ≈ ~几百 ms.
 
-### 部署条件
+### 唯一可视回归 (非算法层)
 
-跟 Phase B 配对一起搬, 因为两处都在 PreID 主循环里, 一次修改一次烧板更省事.
+base 在 multi-box defer 前会输出 `[PREID] graph-perfect but physical-missing graph_match=... phys_match=...` 诊断日志, fast 跳过物理评估也就没了这条日志. 诊断信息减少 1 条, 非阻塞.
+
+### 改动范围
+
+修 `semantic_solver_port.cpp` `semantic_preid_run_loop()` 内 30 行重排.
+与 fast_code cpp:7524-7551 仅差 2 行 `solver_free(applied_deltas)` 合规偏离 (Phase 5 栈→堆 patch 配套).
+
+### 烧板记录
+
+- **2026-06-25 烧板 PASS** (与 Phase B 同批, commit `e92f790`)
+  - 默认 C 档 (DECISION_GRAPH=1, PREID=1, RERANK=1), map_2/3/4 全图回归
+  - 控制流等价, 0 求解路径质量回归
 
 ---
 
@@ -204,7 +256,7 @@ defer reason 字符串改名 `multi_box_physical_missing` → `multi_box_graph_p
 
 ### 移植决策
 
-- A: 必搬 (解 map_3 死锁)
-- B: 强烈建议 (PreID 候选评分质变)
-- C/D: 性能优化, 省赛 4 天先不动, 算法正确性优先
-- E: 跟 B 配套, 顺手
+- A: 必搬 (解 map_3 死锁) — ✅ 已落地
+- B: 强烈建议 (PreID 候选评分质变) — ✅ 已落地
+- C/D: 性能优化, 后续部署 (D 风险低先搬, C 改 A* 数据结构单独烧板)
+- E: 跟 B 配套, 顺手 — ✅ 已落地
