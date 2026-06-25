@@ -330,6 +330,23 @@
 #define SUBTASK_DIR_CONTINUITY_BONUS  8  // 保持上次推向的连续性奖励
 #define SUBTASK_DIR_H_AFTER_WEIGHT    4  // 排序打分里 h_after 的权重
 
+// ── 子任务 A* 三个核心容器静态化容量上限 (2026-06-25 P2 优化) ──────────────
+//   原实现: solve_subtask_by_pos 入口 SimpleVector(1024)/(1024)/(4096) 三个
+//   动态容器, 每次调用 solver_malloc + memset(92KB) + ctor; 困难 subtask 还
+//   会多轮 grow (倍增) 叠加 SDRAM memset/memcpy 流量。每 level 调用 ~100 次
+//   → ~9MB SDRAM memset, 是 OTHER 段最大头。
+//
+//   改: 三个 file-static 数组 + size 计数器, AT_SDRAM_SECTION 落 SDRAM 段,
+//   零 malloc, 零 memset (POD push_back 直接写)。保守容量, 困难 subtask 也
+//   无 grow; 极端溢出按"跳过该子节点"降级 (best-g 表已剪掉绝大多数状态,
+//   实际现场 N+M ~ 5-15, 远小于 cap)。
+//
+//   预算: 16384*32 + 4096*12 + 32768*12 = 512+48+384 = 944KB SDRAM 静态区,
+//   SDRAM 总量充足 (>10MB 余)。不放 OCRAM, 避开与 best-g 144KB 表竞争。
+#define SUBTASK_NODE_POOL_CAP     16384   // StateNode (32B): 512KB
+#define SUBTASK_OPEN_LIST_CAP      4096   // OpenEntry (12B):  48KB
+#define SUBTASK_ACTION_POOL_CAP   32768   // Action    (12B): 384KB
+
 // ── 子任务 best-g 去重表:键控 + 存储区 A/B 开关 (2026-06-21) ─────────────
 //   背景: 推箱后玩家恒落箱后 → 玩家位 = 箱位 - 推动方向, 故 (箱位,玩家位) 与
 //         (箱位,dir∈0..3) 一一对应。据此把表从 [12][16][12][16](144KB) 重新

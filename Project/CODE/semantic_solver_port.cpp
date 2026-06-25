@@ -3329,11 +3329,27 @@ struct OpenEntry {
     int node_idx; // 指向 node_pool
 };
 
+/* ── P2: solve_subtask_by_pos 三个核心池静态化 (2026-06-25) ──────────────────
+ *   原入口 SimpleVector(1024)/(1024)/(4096) 每次调用 malloc + 92KB SDRAM
+ *   memset; 每 level ~100 次调用 → ~9MB SDRAM memset, 是 OTHER 段最大头。
+ *   改为 file-static AT_SDRAM_SECTION 数组 + size 计数器, 零 malloc/memset。
+ *   solve_subtask_by_pos 不递归调用自身 (单线程 + 调用图无环), 与 reduce_scratch
+ *   / box_bomb_obs_grid / player_obs_grid / subtask_seen_table 同一假设。
+ *   cap 定义在 semantic_solver_port.h:SUBTASK_*_CAP。
+ */
+AT_SDRAM_SECTION(static StateNode g_subtask_node_pool[SUBTASK_NODE_POOL_CAP]);
+AT_SDRAM_SECTION(static OpenEntry g_subtask_open_list[SUBTASK_OPEN_LIST_CAP]);
+AT_SDRAM_SECTION(static Action    g_subtask_action_pool[SUBTASK_ACTION_POOL_CAP]);
+static int g_subtask_node_pool_size = 0;
+static int g_subtask_open_list_size = 0;
+static int g_subtask_action_pool_size = 0;
+
 // 从 node_pool 中沿 parent 链回溯, 按 根->叶 顺序拼接各步动作段,
 // 重建一条完整的 path。与旧实现"每个节点保存整条 path"等价:
 // 旧 next.path = parent.path + 本步段, 这里展开为父链段的顺序拼接。
-static SimpleVector<Action> reconstruct_path(const SimpleVector<StateNode>& node_pool,
-                                             const SimpleVector<Action>& action_pool,
+// P2: node_pool/action_pool 签名改为裸指针 (来自 file-static 池), 语义不变。
+static SimpleVector<Action> reconstruct_path(const StateNode* node_pool,
+                                             const Action* action_pool,
                                              int leaf_idx) {
     SimpleVector<int> chain; // 节点下标: 叶 -> 根
     int p = leaf_idx;
@@ -3699,27 +3715,37 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     // node_pool: append-only, 永不重排 -> 下标稳定, 可作 parent 引用。
     // open_list: 存 OpenEntry{内联排序键 + node_pool 下标}, 扫描连续 cache 友好。
     // action_pool: 扁平存放各节点本步新增的动作段, 终点回溯时按 parent 链拼接。
-    SimpleVector<StateNode> node_pool(1024);   // 预留容量, 减少 append 期 realloc+memset
-    SimpleVector<OpenEntry> open_list(1024);    // 内联排序键 + node_pool 下标
-    SimpleVector<Action>    action_pool(4096);
+    // P2 (2026-06-25): 三个池静态化, 入口 size=0 即"清空", 零 malloc/memset。
+    // 别名局部裸指针 + size 引用, 保持调用风格接近原 SimpleVector。
+    StateNode* const node_pool = g_subtask_node_pool;
+    OpenEntry* const open_list = g_subtask_open_list;
+    Action*    const action_pool = g_subtask_action_pool;
+    int& node_pool_size   = g_subtask_node_pool_size;
+    int& open_list_size   = g_subtask_open_list_size;
+    int& action_pool_size = g_subtask_action_pool_size;
+    node_pool_size = 0;
+    open_list_size = 0;
+    action_pool_size = 0;
+    bool pool_overflow_logged = false;  // 仅本次 solve_subtask 内的 once-flag, 防止溢出日志洪水
+
     int h_val = GOAL_H(box_pos);
     int h_cost = GOAL_H_COST(box_pos);
     last_subtask_deadlock_prunes = 0;
     last_subtask_deadlock_box = point(-1, -1);
     last_subtask_deadlock_target = target_pos;
 
-    // 根节点: parent=-1, 动作段为空
-    node_pool.push_back({h_cost, 0,
+    // 根节点: parent=-1, 动作段为空。Cap 远大于 1, 直接写入无需检查。
+    node_pool[node_pool_size++] = {h_cost, 0,
                          h_cost,
                          box_pos, player, (int8_t)-1, (int16_t)0,
 #ifdef SUBTASK_G_ALIGN_SCORE
                          /*push_segments*/(int8_t)0,
 #endif
-                         /*parent*/-1, /*seg_start*/0, /*seg_len*/0});
-    open_list.push_back({h_cost, (int16_t)0,
-                         (int16_t)h_cost, 0});
+                         /*parent*/-1, /*seg_start*/0, /*seg_len*/0};
+    open_list[open_list_size++] = {h_cost, (int16_t)0,
+                         (int16_t)h_cost, 0};
 
-    int max_open_size = open_list.size;
+    int max_open_size = open_list_size;
 
     /* ------------------------------------------------------------------
      * A* 子任务 best-g 去重表 —— 2026-05(A-1+A-2), 2026-06-21 重新键控 + 存储区开关
@@ -3859,8 +3885,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     }
 
     int iterations = 0;
-    
-    while (!open_list.empty()) {
+
+    while (open_list_size > 0) {
         iterations++;
         if (iterations > 10000) { // 提高后的迭代上限
             PRINT_MSG("Subtask Timeout! Iterations > 10000\n");
@@ -3872,7 +3898,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         PROF_BEG(_pt);
         int min_idx = 0;
         int min_f = open_list[0].f;
-        for(int i=1; i<open_list.size; ++i) {
+        for(int i=1; i<open_list_size; ++i) {
             const OpenEntry& ni = open_list[i];
             const OpenEntry& nm = open_list[min_idx];
             bool better = false;
@@ -3896,8 +3922,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         int curr_idx = open_list[min_idx].node_idx;
         StateNode curr = node_pool[curr_idx]; // POD 拷贝, 廉价
         // 移除
-        open_list[min_idx] = open_list[open_list.size - 1];
-        open_list.size--;
+        open_list[min_idx] = open_list[open_list_size - 1];
+        --open_list_size;
 
         // 检查是否到达目标
         if (curr.b_pos == target_pos) {
@@ -4216,6 +4242,21 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     continue;
                 }
 
+                // P2 overflow 守门: 在向三个池写任何内容之前确认容量充足。
+                // 单分支最多新增 (p_path.size MOVE + 1 PUSH + 1 EXPLODE) actions,
+                // 1 node, 1 open entry。极端情况(best-g 失效)才会触发, 现场无样本。
+                int actions_needed = p_path.size + 2;  // walk_steps + PUSH + 最多 EXPLODE
+                if (action_pool_size + actions_needed > SUBTASK_ACTION_POOL_CAP ||
+                    node_pool_size + 1 > SUBTASK_NODE_POOL_CAP ||
+                    open_list_size + 1 > SUBTASK_OPEN_LIST_CAP) {
+                    if (!pool_overflow_logged) {
+                        PRINT_MSG("[SOLVER] subtask pool overflow, dropping branch (iters=%d)\n",
+                                  iterations);
+                        pool_overflow_logged = true;
+                    }
+                    continue;
+                }
+
                 next_node.h = GOAL_H_COST(next_box);  /* 含换向罚下界 */
                 next_node.f = next_node.g + next_node.h;
                 next_node.b_pos = next_box;
@@ -4229,12 +4270,12 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
 
                 // 本步动作段: parent 指向 curr, 段从 action_pool 当前末尾开始
                 next_node.parent = curr_idx;
-                next_node.seg_start = action_pool.size;
+                next_node.seg_start = action_pool_size;
 
                 // 添加玩家移动动作
                 for(int k=1; k<p_path.size; ++k) { // 跳过起点 (index 0)
                     // MOVE 动作序列
-                     action_pool.push_back({ActionType::MOVE, p_path[k], 0, point()});
+                     action_pool[action_pool_size++] = {ActionType::MOVE, p_path[k], 0, point()};
                 }
 
                 // 添加推动作 (bomb: 推到墙里,然后作为独立步骤爆破)
@@ -4243,7 +4284,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 push_action.pos = next_box; // 箱子移到此处
                 push_action.box_char = box_char;
                 push_action.player_to = curr.b_pos; // 玩家最终位置
-                action_pool.push_back(push_action);
+                action_pool[action_pool_size++] = push_action;
 
                 bool exploded = false;
                 if (is_bomb_task && box_char == '*' && next_box == target_pos) {
@@ -4255,21 +4296,21 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     boom.pos         = target_pos;       // 爆炸中心
                     boom.box_char    = '*';
                     boom.player_to   = curr.b_pos;       // 玩家不动
-                    action_pool.push_back(boom);
+                    action_pool[action_pool_size++] = boom;
                     exploded = true;
                 }
 
-                next_node.seg_len = action_pool.size - next_node.seg_start;
+                next_node.seg_len = action_pool_size - next_node.seg_start;
 
                 // 记录该状态的已知最优代价。统一签名 (箱,玩家,方向);
                 // 新键控用方向 i, 旧键控用玩家位 curr.b_pos —— 二者等价。
                 VIS_SET_G(next_box.x, next_box.y, curr.b_pos.x, curr.b_pos.y, i, next_node.g);
 
-                int next_idx = node_pool.size;
-                node_pool.push_back(next_node);
-                open_list.push_back({next_node.f, next_node.push_turns,
-                                     (int16_t)next_node.h, next_idx});
-                if (open_list.size > max_open_size) max_open_size = open_list.size;
+                int next_idx = node_pool_size;
+                node_pool[node_pool_size++] = next_node;
+                open_list[open_list_size++] = {next_node.f, next_node.push_turns,
+                                     (int16_t)next_node.h, next_idx};
+                if (open_list_size > max_open_size) max_open_size = open_list_size;
 
                 if (exploded) {
                      if (debug_stats) SDBG_LOG("[SDBG] Subtask OK(bomb): iters=%d, max_open=%d\n", iterations, max_open_size);
