@@ -1,0 +1,62 @@
+=== Solver Debug | Map: map_5 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(6,14) g1=(7,15)
+################
+#--------#---###
+#-B---#--#-#---#
+#-----#----##--#
+#-#---#-1*-###-#
+#--####-2--#---#
+#--#----0###--@#
+#--#----C#-----#
+#--#######-*---#
+#--A----------##
+#--------------#
+################
+---
+[SDBG] Map map_5 loaded, auto-detected mode: Semantic
+msh >sdbg_prof
+[PROF] cmd entered (SOLVER_PROFILE_SEGMENTS=1)
+msh >Position synced to Grid(6, 14), Angle: -1
+[PROF] solving map 4 (map_5) ... (debug_stats off)
+[PREID] defer reason=multi_box_graph_perfect boxes=3 targets=3 reach=9 bombs=2
+[OBS-P1] accepted id='B' for box at (3,3)
+[OBS-P1] accepted id='1' for digit at (5,9)
+[OBS-P1] accepted id='2' for digit at (6,9)
+[OBS-P1] closure inference applied after digit observation
+
+[PROF] map 4 (map_5)  total=1262087623 cyc  (~2103479 us @600MHz)
+  SCAN  (open_list 找最小)         6717124 cyc    0%  (n=8808)
+  BFS   (玩家可达)              211028558 cyc   16%  (n=8779)
+  DIR   (方向评分)               50734365 cyc    4%  (n=8779)
+  EXPAND(扩展, 含 REDUCE)        315577960 cyc   25%  (n=8751)
+    +-> REDUCE(reduce_path_turns)   103344937 cyc    8%  (n=13613)
+  GOAL  (goal-dist BFS/子任务)    11681846 cyc    0%  (n=153)
+  SCORE (score_plan_actions)                0 cyc    0%  (n=0)
+  [SUBTASK 函数体合计/聚合]  610709433 cyc   48%  (n=153)
+  OUT_MATRIX (外层矩阵, excl subtask)          0 cyc    0%  (n=0)
+  OUT_HUNGARIAN (分配)                    0 cyc    0%  (n=0)
+  OUT_LOOKAHEAD (前瞻, excl subtask)          0 cyc    0%  (n=0)
+  OUT_BOMB (bomb/unblock)                   0 cyc    0%  (n=0)
+  OUT_REPLAY (执行/抓帧)                0 cyc    0%  (n=0)
+  OUT_OBS (观察/Phase0/P1)            93541 cyc    0%  (n=21)
+  OUT_REST (保留/未直接计时)          0 cyc    0%  (n=0)
+  SEM_EVAL_TASKS (evaluate_tasks)     5418680 cyc    0%  (n=53)
+  SEM_SELECT_TASK (select_phase2)     2101238 cyc    0%  (n=19)
+  SEM_TASK_LOOP (任务调度外壳)     227101 cyc    0%  (n=23)
+  SEM_BOMB (Phase2 bomb/chain)      131725685 cyc   10%  (n=90)
+  SEM_EXEC (Phase2 执行)          179553422 cyc   14%  (n=3)
+  SEM_REPLAY (Phase2 抓帧/打印)     105798 cyc    0%  (n=8)
+  SEM_BUFFER (buffer move)                  0 cyc    0%  (n=0)
+  OBS_PHASE0 (Phase0/PreID)          65058198 cyc    5%  (n=1)
+  OBS_P1_PLAN (plan observation)     12821535 cyc    1%  (n=4)
+  OBS_P1_MOVE (move/backoff)        239610174 cyc   18%  (n=5)
+  OBS_P1_TURN (turn to observe)         23177 cyc    0%  (n=3)
+  OBS_P1_ID (ID/dry_run)                 8263 cyc    0%  (n=3)
+  OBS_P1_APPLY (apply/capture)        9867389 cyc    0%  (n=3)
+  -- OTHER 拆分 (SCAN/BFS/DIR/EXPAND/GOAL 之外的全部) --
+  OTHER-子任务内(未细分)      14969580 cyc    1%   (setup + reconstruct_path + 容器增长)
+  OTHER-子任务外(solve 层)     651378190 cyc   51%   (矩阵/Hungarian/观察/replay;   上面 SCORE)
+  -- OTHER-外细分 (exclusive; solve_subtask_by_pos 自动暂停外层计时) --
+  OUT_SUM(命名段   计)          646614201 cyc   51%
+  OUT_REST(未命名残差)           4763989 cyc    0%
+  OUT_UNACCOUNTED(负值  0)               0 cyc    0%

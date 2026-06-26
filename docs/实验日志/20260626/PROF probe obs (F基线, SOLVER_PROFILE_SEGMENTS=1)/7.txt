@@ -1,0 +1,77 @@
+=== Solver Debug | Map: map_7 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(5,1) g1=(6,2)
+################
+#------#-------#
+#------#-------#
+#---B-----B----#
+#------#-------#
+#@-----#-------#
+#--------------#
+#----0---DC----#
+####-11#-A--####
+#--#--------#--#
+#3-#*------*#-2#
+################
+---
+[SDBG] Map map_7 loaded, auto-detected mode: Semantic
+msh >sdbg_prof
+[PROF] cmd entered (SOLVER_PROFILE_SEGMENTS=1)
+msh >Position synced to Grid(5, 1), Angle: -1
+[PROF] solving map 6 (map_7) ... (debug_stats off)
+[PREIDCHK] verify source=preid-physical-missing-path wall0=(8,2) wall1=(9,3) expansion=0 bombs=0
+[PREIDCHK] verify source=preid-physical-missing-path wall0=(8,13) wall1=(9,14) expansion=0 bombs=0
+[PREIDCHK] verify source=preid-physical-missing-path wall0=(9,3) wall1=(10,4) expansion=0 bombs=0
+[PREIDCHK] verify source=preid-physical-missing-path wall0=(8,14) wall1=(9,15) expansion=0 bombs=0
+[PREIDCHK] verify source=preid-physical-missing-path wall0=(9,12) wall1=(10,13) expansion=0 bombs=0
+[PREIDCHK] verify source=preid-direct-bridge wall0=(10,3) wall1=(11,4) expansion=13602 bombs=2
+[PREIDCHK] verify source=preid-direct-bridge wall0=(8,1) wall1=(9,2) expansion=13602 bombs=2
+[PREID] decision nodes=37 bomb_table=15 expansion_hits=8 overlap_hits=0 verified=7 useful=0 bomb_astar=13 push_astar=33
+[PREID] stop reason=no_candidate match=3/5 reach=15 bombs=2 rejected=0 applied=0
+[OBS-P1] accepted id='0' for digit at (8,6)
+[OBS-P1] accepted id='1' for digit at (9,6)
+[OBS-P1] accepted id='1' for digit at (9,7)
+[OBS-P1] accepted id='D' for box at (8,10)
+[OBS-P1] accepted id='A' for box at (9,10)
+[OBS-P1] accepted id='C' for box at (8,11)
+[OBS-P1] closure inference applied after box observation
+[OBS-BOMB] choose wall0=(10,12) wall1=(11,13) reachable=1 blocked=1 score=119696 bomb_cost=15 eval=2
+[BOMBEXEC] source=phase1-observation-unblock wall0=(10,12) wall1=(11,13) obs1=(11,15)
+[OBS-P1] accepted id='2' for digit at (11,15)
+[OBS-P1] closure inference applied after digit observation
+
+[PROF] map 6 (map_7)  total=2040400415 cyc  (~3400667 us @600MHz)
+  SCAN  (open_list 找最小)        19098231 cyc    0%  (n=10736)
+  BFS   (玩家可达)              227219876 cyc   11%  (n=10671)
+  DIR   (方向评分)               82224304 cyc    4%  (n=10671)
+  EXPAND(扩展, 含 REDUCE)        320649769 cyc   15%  (n=10637)
+    +-> REDUCE(reduce_path_turns)    57000036 cyc    2%  (n=23699)
+  GOAL  (goal-dist BFS/子任务)    27251445 cyc    1%  (n=329)
+  SCORE (score_plan_actions)            13722 cyc    0%  (n=7)
+  [SUBTASK 函数体合计/聚合]  707332934 cyc   34%  (n=329)
+  OUT_MATRIX (外层矩阵, excl subtask)          0 cyc    0%  (n=0)
+  OUT_HUNGARIAN (分配)                    0 cyc    0%  (n=0)
+  OUT_LOOKAHEAD (前瞻, excl subtask)          0 cyc    0%  (n=0)
+  OUT_BOMB (bomb/unblock)                   0 cyc    0%  (n=0)
+  OUT_REPLAY (执行/抓帧)                0 cyc    0%  (n=0)
+  OUT_OBS (观察/Phase0/P1)         84870637 cyc    4%  (n=197)
+  OUT_REST (保留/未直接计时)          0 cyc    0%  (n=0)
+  SEM_EVAL_TASKS (evaluate_tasks)    16874331 cyc    0%  (n=35)
+  SEM_SELECT_TASK (select_phase2)     2364761 cyc    0%  (n=10)
+  SEM_TASK_LOOP (任务调度外壳)     172639 cyc    0%  (n=20)
+  SEM_BOMB (Phase2 bomb/chain)       79808321 cyc    3%  (n=100)
+  SEM_EXEC (Phase2 执行)          300370326 cyc   14%  (n=5)
+  SEM_REPLAY (Phase2 抓帧/打印)     129740 cyc    0%  (n=11)
+  SEM_BUFFER (buffer move)                  0 cyc    0%  (n=0)
+  OBS_PHASE0 (Phase0/PreID)          66974694 cyc    3%  (n=1)
+  OBS_P1_PLAN (plan observation)     43255105 cyc    2%  (n=9)
+  OBS_P1_MOVE (move/backoff)        658206899 cyc   32%  (n=11)
+  OBS_P1_TURN (turn to observe)         56701 cyc    0%  (n=7)
+  OBS_P1_ID (ID/dry_run)                19985 cyc    0%  (n=7)
+  OBS_P1_APPLY (apply/capture)       22064537 cyc    1%  (n=7)
+  -- OTHER 拆分 (SCAN/BFS/DIR/EXPAND/GOAL 之外的全部) --
+  OTHER-子任务内(未细分)      30889309 cyc    1%   (setup + reconstruct_path + 容器增长)
+  OTHER-子任务外(solve 层)    1333067481 cyc   65%   (矩阵/Hungarian/观察/replay; 含上面 SCORE)
+  -- OTHER-外细分 (exclusive; solve_subtask_by_pos 自动暂停外层计时) --
+  OUT_SUM(  名段合计)         1275168676 cyc   62%
+  OUT_REST(未命名残差)          57898805 cyc    2%
+  OUT_UNACCOUNTED(负值截0)               0 cyc    0%
