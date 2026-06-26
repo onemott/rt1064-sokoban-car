@@ -3344,6 +3344,20 @@ static int g_subtask_node_pool_size = 0;
 static int g_subtask_open_list_size = 0;
 static int g_subtask_action_pool_size = 0;
 
+/* ── E1: EXPAND di-loop 内 p_path / reversed 静态化 (2026-06-26) ─────────────
+ *   原 SimpleVector<point> p_path / reversed 每 di-iteration ctor + 至少 1
+ *   malloc + 至少 1 free, 23K pop × ~2 dir × 2 容器 ≈ 94K SDRAM heap op/level。
+ *   改为 file-static AT_SDRAM_SECTION 双 buffer + size 计数器, 零 malloc/free。
+ *   容量上界 = SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS + 8 = 200,
+ *   取 256 对齐 (与 cpp 内 reversed guard 和 reduce_scratch 同公式)。
+ *   与 P2 三池同假设: solve_subtask_by_pos 不递归调用自身 (单线程 + 调用图无环);
+ *   每 di-iteration 头部 size = 0 → 顺序写顺序读 [0,size), 无残值污染。
+ */
+AT_SDRAM_SECTION(static point g_subtask_p_path_buf[256]);
+AT_SDRAM_SECTION(static point g_subtask_reversed_buf[256]);
+static int g_subtask_p_path_size = 0;
+static int g_subtask_reversed_size = 0;
+
 // 从 node_pool 中沿 parent 链回溯, 按 根->叶 顺序拼接各步动作段,
 // 重建一条完整的 path。与旧实现"每个节点保存整条 path"等价:
 // 旧 next.path = parent.path + 本步段, 这里展开为父链段的顺序拼接。
@@ -3649,29 +3663,39 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
      * 调用点 operator= 深拷贝)。改造: 入参 path 快照到函数静态 reduce_scratch,
      * 清空 path (POD clear 保留 capacity → 0 realloc), push_back 回 path 自身。
      * 算法 1:1 等价 (读 reduce_scratch, 写 path), validate_L_bitmap 不动。
+     *
+     * E1 (2026-06-26): 签名改 (point* path_buf, int& path_size, int path_cap, point cb),
+     * 配合调用点 EXPAND di-loop 内的 file-static g_subtask_p_path_buf。算法逻辑零改动,
+     * 所有 path.size / path[i] / path.data[i] / path.push_back(x) / path.clear() 一一映射:
+     *   path.size       → path_size
+     *   path[i] / .data → path_buf[i]
+     *   path.push_back  → path_buf[path_size++] = x
+     *   path.clear()    → path_size = 0
+     * path_cap 用于将来防御性 (现仅 EXPAND 调用一处, 上限 200 由调用方 guard 保证)。
      */
     static point reduce_scratch[SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS + 8];
-    auto reduce_path_turns_bitmap = [&](SimpleVector<point>& path, point cb) -> void {
-        if (path.size <= 2) return;
-        int in_size = path.size;
+    auto reduce_path_turns_bitmap = [&](point* path_buf, int& path_size, int path_cap, point cb) -> void {
+        (void)path_cap; // 现仅 EXPAND 一处调用, 上限由调用方 g_subtask_p_path_buf[256] 保证
+        if (path_size <= 2) return;
+        int in_size = path_size;
         if (in_size > (int)(sizeof(reduce_scratch) / sizeof(reduce_scratch[0]))) {
             // 防御性: 路径超长 (理论不可能, BFS 在 ROWS*COLS 网格内不重复), 放弃 reduce
             // 等价于"未找到任何可缩短点", path 保持原样
             return;
         }
-        for (int k = 0; k < in_size; ++k) reduce_scratch[k] = path.data[k];
+        for (int k = 0; k < in_size; ++k) reduce_scratch[k] = path_buf[k];
 
-        // 清空 path: POD point, clear() 不释放 data, capacity 保留, 后续 push_back 不 realloc
-        path.clear();
-        path.push_back(reduce_scratch[0]);
+        // 清空 path: POD point, 原 clear() 不释放 data, capacity 保留, 后续 push_back 不 realloc
+        path_size = 0;
+        path_buf[path_size++] = reduce_scratch[0];
         int i = 0;
         while (i < in_size - 1) {
             int best_j = -1;
             bool best_row_first = true;
             bool prefer_row_first = true;
-            if (path.size >= 2) {
-                point prev = path[path.size - 2];
-                point curr_pt = path[path.size - 1];
+            if (path_size >= 2) {
+                point prev = path_buf[path_size - 2];
+                point curr_pt = path_buf[path_size - 1];
                 prefer_row_first = (curr_pt.x != prev.x);
             }
             for (int j = in_size - 1; j >= i + 2; --j) {
@@ -3695,16 +3719,16 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 int step_c = (dc > 0) ? 1 : ((dc < 0) ? -1 : 0);
                 point p = from;
                 if (best_row_first) {
-                    for (int r = 0; r < abs(dr); ++r) { p.x += step_r; path.push_back(p); }
-                    for (int c = 0; c < abs(dc); ++c) { p.y += step_c; path.push_back(p); }
+                    for (int r = 0; r < abs(dr); ++r) { p.x += step_r; path_buf[path_size++] = p; }
+                    for (int c = 0; c < abs(dc); ++c) { p.y += step_c; path_buf[path_size++] = p; }
                 } else {
-                    for (int c = 0; c < abs(dc); ++c) { p.y += step_c; path.push_back(p); }
-                    for (int r = 0; r < abs(dr); ++r) { p.x += step_r; path.push_back(p); }
+                    for (int c = 0; c < abs(dc); ++c) { p.y += step_c; path_buf[path_size++] = p; }
+                    for (int r = 0; r < abs(dr); ++r) { p.x += step_r; path_buf[path_size++] = p; }
                 }
                 i = best_j;
             } else {
                 i++;
-                path.push_back(reduce_scratch[i]);
+                path_buf[path_size++] = reduce_scratch[i];
             }
         }
     };
@@ -4232,6 +4256,10 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
 
         PROF_BEG(_pt);
         for(int di=0; di<4; ++di) {
+            // E1: 每方向头部双 reset, 保证相邻 di-iteration 数据不串流。
+            // reset 必须在任何 continue 之前 (作用域顶端), 与原 ctor 时机等价。
+            g_subtask_p_path_size = 0;
+            g_subtask_reversed_size = 0;
             int i = dir_order[di];
             point next_box(curr.b_pos.x + dr[i], curr.b_pos.y + dc[i]);
             point push_pos(curr.b_pos.x - dr[i], curr.b_pos.y - dc[i]); // 玩家站在这里推
@@ -4278,7 +4306,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             // 原实现:每个方向都拼接 player_obs(other_boxes + curr.b_pos) 并调 bfs_path
             // 等价性:与 bfs_path 使用相同的障碍集和四连通规则,路径 start..end 包含 box 的顺序
             bool player_reachable = false;
-            SimpleVector<point> p_path;
+            // E1: p_path 改用 file-static g_subtask_p_path_buf (size 由 di-loop 头部 reset)
             if (curr.p_pos == push_pos) {
                 // 玩家已在推动位置。保持与原实现一致:p_path 为空,无 MOVE action
                 player_reachable = true;
@@ -4286,23 +4314,23 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                        push_pos.y >= 0 && push_pos.y < SOLVER_REPLAY_MAX_COLS &&
                        player_dist_ver[push_pos.x][push_pos.y] == s_player_dist_cur_ver) {  // B0: 本轮戳=可达
                 // 从 push_pos 回溯到 curr.p_pos,重建 path
-                SimpleVector<point> reversed;
+                // E1: reversed 改用 file-static g_subtask_reversed_buf (size 由 di-loop 头部 reset)
                 point p = push_pos;
                 int guard = SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS + 8;
                 while (!(p == curr.p_pos) && guard-- > 0) {
-                    reversed.push_back(p);
+                    g_subtask_reversed_buf[g_subtask_reversed_size++] = p;
                     point par = player_parent[p.x][p.y];
                     if (par.x < 0) break;
                     p = par;
                 }
                 if (p == curr.p_pos) {
-                    reversed.push_back(curr.p_pos);
-                    for (int ri = reversed.size - 1; ri >= 0; --ri) {
-                        p_path.push_back(reversed[ri]);
+                    g_subtask_reversed_buf[g_subtask_reversed_size++] = curr.p_pos;
+                    for (int ri = g_subtask_reversed_size - 1; ri >= 0; --ri) {
+                        g_subtask_p_path_buf[g_subtask_p_path_size++] = g_subtask_reversed_buf[ri];
                     }
                     player_reachable = true;
                     PROF_BEG(_pr);
-                    reduce_path_turns_bitmap(p_path, curr.b_pos);
+                    reduce_path_turns_bitmap(g_subtask_p_path_buf, g_subtask_p_path_size, 256, curr.b_pos);
                     PROF_END(PROF_REDUCE, _pr);
                 }
             }
@@ -4310,7 +4338,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             if (player_reachable) {
                 // 有效推 box
                 StateNode next_node;
-                int walk_steps = (p_path.size > 1) ? (p_path.size - 1) : 0;
+                int walk_steps = (g_subtask_p_path_size > 1) ? (g_subtask_p_path_size - 1) : 0;
                 int step_cost = walk_steps * PLAN_COST_MOVE_STEP + PLAN_COST_PUSH_STEP;
                 if (curr.last_push_dir < 0) {
                     step_cost += walk_steps * PLAN_COST_INITIAL_WALK_FACTOR;
@@ -4350,7 +4378,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 // P2 overflow 守门: 在向三个池写任何内容之前确认容量充足。
                 // 单分支最多新增 (p_path.size MOVE + 1 PUSH + 1 EXPLODE) actions,
                 // 1 node, 1 open entry。极端情况(best-g 失效)才会触发, 现场无样本。
-                int actions_needed = p_path.size + 2;  // walk_steps + PUSH + 最多 EXPLODE
+                int actions_needed = g_subtask_p_path_size + 2;  // walk_steps + PUSH + 最多 EXPLODE
                 if (action_pool_size + actions_needed > SUBTASK_ACTION_POOL_CAP ||
                     node_pool_size + 1 > SUBTASK_NODE_POOL_CAP ||
                     open_list_size + 1 > SUBTASK_OPEN_LIST_CAP) {
@@ -4378,9 +4406,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 next_node.seg_start = action_pool_size;
 
                 // 添加玩家移动动作
-                for(int k=1; k<p_path.size; ++k) { // 跳过起点 (index 0)
+                for(int k=1; k<g_subtask_p_path_size; ++k) { // 跳过起点 (index 0)
                     // MOVE 动作序列
-                     action_pool[action_pool_size++] = {ActionType::MOVE, p_path[k], 0, point()};
+                     action_pool[action_pool_size++] = {ActionType::MOVE, g_subtask_p_path_buf[k], 0, point()};
                 }
 
                 // 添加推动作 (bomb: 推到墙里,然后作为独立步骤爆破)
