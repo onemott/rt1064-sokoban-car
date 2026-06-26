@@ -1,0 +1,33 @@
+=== Solver Debug | Map: map_1 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(6,1) g1=(7,2)
+################
+#----#-2-----###
+#3-###------D--#
+#----#------#--#
+#----#------#--#
+#----#------#--#
+#@---#--C--##-1#
+#----#------#--#
+#-*--#-B-------#
+#--A-#--*---####
+#----#--------0#
+################
+---
+[SDBG] Map map_1 loaded, auto-detected mode: Semantic
+msh >sdbg_solve 
+msh >Position synced to Grid(6, 1), Angle: 0
+[SDBG] Solving map 0 in dry_run mode ...
+[PREID] before match=4/4 reach=10 perfect=1 bombs=2
+[PREID] defer reason=multi_box_graph_perfect boxes=4 targets=4 reach=10 bombs=2
+[OBS-P1] accepted id='3' for digit at (3,2)
+[OBS-BOMB] choose wall0=(7,5) wall1=(8,6) reachable=6 blocked=1 score=619245 bomb_cost=35 eval=8
+[BOMBEXEC] source=phase1-observation-unblock wall0=(7,5) wall1=(8,6) obs1=(7,9)
+[OBS-P1] accepted id='B' for box at (9,8)
+[OBS-P1] accepted id='C' for box at (7,9)
+[OBS-P1] closure inference applied after box observation
+[OBS-P1] accepted id='2' for digit at (2,8)
+[OBS-P1] accepted id='1' for digit at (7,15)
+[OBS-P1] closure inference applied after digit observation
+[SDBG] TOTAL elapsed_ms=1903 (dry_run end)
+[SDBG]   build_ms=0 core_ms=0 (N/A)
+[SDBG] Solve ended. Replay frames: 93, moves: 92
