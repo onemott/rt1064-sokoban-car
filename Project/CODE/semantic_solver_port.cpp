@@ -4195,12 +4195,12 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 }
             }
             
-            // 检查障碍 (其他箱子)
-            bool obs_collision = false;
-            for(int k=0; k<other_boxes.size; ++k) {
-                if (other_boxes[k] == next_box) { obs_collision = true; break; }
-            }
-            if (obs_collision) continue;
+            // 检查障碍 (其他箱子) - E0 (2026-06-26):
+            //   player_obs_grid (cpp:3906-3915) 已在 subtask 入口由 other_boxes 烙制,
+            //   subtask 期不变。next_box 已通过 cpp:4185 bound check (< rows <= MAX),
+            //   故 [x][y] 查表绝不 OOB。语义与 for-loop 线扫 other_boxes 逐位等价。
+            //   候选 A 当时只改了 mob_at lambda 的 is_occupied, 漏改了 EXPAND 这两段。
+            if (player_obs_grid[next_box.x][next_box.y]) continue;
             
             if (!is_bomb_task && is_box_deadlocked_for_target(next_box, target_pos)) {
                 ++last_subtask_deadlock_prunes;
@@ -4216,12 +4216,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 continue;
             }
 
-            // 检查推源位置的障碍 (玩家除外)
-            obs_collision = false;
-            for(int k=0; k<other_boxes.size; ++k) {
-                if (other_boxes[k] == push_pos) { obs_collision = true; break; }
-            }
-            if (obs_collision) continue;
+            // 检查推源位置的障碍 (玩家除外) - E0 同上, push_pos 由 cpp:4186 bound 保护。
+            if (player_obs_grid[push_pos.x][push_pos.y]) continue;
             
             // Check Player Reachability (B-2:(1) 查 dist 表 + O(path) 回溯 parent 重建)
             // 原实现:每个方向都拼接 player_obs(other_boxes + curr.b_pos) 并调 bfs_path
