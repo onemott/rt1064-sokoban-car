@@ -3351,14 +3351,19 @@ static int g_subtask_action_pool_size = 0;
 /* ── E1: EXPAND di-loop 内 p_path / reversed 静态化 (2026-06-26) ─────────────
  *   原 SimpleVector<point> p_path / reversed 每 di-iteration ctor + 至少 1
  *   malloc + 至少 1 free, 23K pop × ~2 dir × 2 容器 ≈ 94K SDRAM heap op/level。
- *   改为 file-static AT_SDRAM_SECTION 双 buffer + size 计数器, 零 malloc/free。
+ *   改为 file-static 双 buffer + size 计数器, 零 malloc/free。
  *   容量上界 = SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS + 8 = 200,
  *   取 256 对齐 (与 cpp 内 reversed guard 和 reduce_scratch 同公式)。
  *   与 P2 三池同假设: solve_subtask_by_pos 不递归调用自身 (单线程 + 调用图无环);
  *   每 di-iteration 头部 size = 0 → 顺序写顺序读 [0,size), 无残值污染。
+ *
+ *   A9b (2026-06-26): 从 SDRAM_CACHE 迁 DTCM (1-cycle 直连), 1 KB 占用,
+ *   通过消除 ~200K-1M 次 SDRAM cache miss / level 提升 REDUCE/EXPAND
+ *   段访存吞吐。命门: DTCM/SDRAM 都是字节寻址 RAM, 移位后字节级等价。
+ *   DTCM 当前充裕 (best_g 当前走 OCRAM, REKEY=0; +1KB 不会溢)。
  */
-AT_SDRAM_SECTION(static point g_subtask_p_path_buf[256]);
-AT_SDRAM_SECTION(static point g_subtask_reversed_buf[256]);
+AT_DTCM_SECTION(static point g_subtask_p_path_buf[256]);
+AT_DTCM_SECTION(static point g_subtask_reversed_buf[256]);
 static int g_subtask_p_path_size = 0;
 static int g_subtask_reversed_size = 0;
 
@@ -4333,9 +4338,14 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                         g_subtask_p_path_buf[g_subtask_p_path_size++] = g_subtask_reversed_buf[ri];
                     }
                     player_reachable = true;
-                    PROF_BEG(_pr);
-                    reduce_path_turns_bitmap(g_subtask_p_path_buf, g_subtask_p_path_size, 256, curr.b_pos);
-                    PROF_END(PROF_REDUCE, _pr);
+                    // C1 (2026-06-26): 提前 walk_steps>=2 guard, 削掉 ~30% 空调用
+                    // 的 entry/PROF 帧开销。lambda 内已有 `if (path_size <= 2) return;`
+                    // (cpp:3683), 此处为同语义的提前 1 帧。语义零变化。
+                    if (g_subtask_p_path_size > 2) {
+                        PROF_BEG(_pr);
+                        reduce_path_turns_bitmap(g_subtask_p_path_buf, g_subtask_p_path_size, 256, curr.b_pos);
+                        PROF_END(PROF_REDUCE, _pr);
+                    }
                 }
             }
 
