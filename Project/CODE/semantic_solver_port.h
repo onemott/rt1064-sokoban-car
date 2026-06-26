@@ -879,7 +879,7 @@ private:
     int  get_map_idx_for_box_index(int box_idx) const;
 
     // Search
-    SimpleVector<point> get_neighbors(point p);
+    void get_neighbors(point p, point* out, int& out_count);
     SimpleVector<point> bfs_path(point start, point end, const SimpleVector<point>& obstacles);
     SimpleVector<point> reduce_path_turns(const SimpleVector<point>& path, const SimpleVector<point>& obstacles);
     bool validate_L_path(point from, point to, bool row_first, const SimpleVector<point>& obstacles);

@@ -2266,8 +2266,10 @@ SimpleVector<point> SemanticSolver::bfs_path_ignore_boxes(point start, point end
             return reversed_path;
         }
         
-        SimpleVector<point> neighbors = get_neighbors(curr);
-        for(int i=0; i<neighbors.size; ++i) {
+        point neighbors[4];
+        int neighbors_count;
+        get_neighbors(curr, neighbors, neighbors_count);
+        for(int i=0; i<neighbors_count; ++i) {
             point next = neighbors[i];
             if (!visited[next.x][next.y]) {
                 visited[next.x][next.y] = true;
@@ -2462,10 +2464,12 @@ void SemanticSolver::compute_reachable(point start, bool visited[32][32]) {
         point curr = q.front();
         q.pop();
         
-        SimpleVector<point> neighbors = get_neighbors(curr);
-        for(int i=0; i<neighbors.size; ++i) {
+        point neighbors[4];
+        int neighbors_count;
+        get_neighbors(curr, neighbors, neighbors_count);
+        for(int i=0; i<neighbors_count; ++i) {
             point next = neighbors[i];
-            
+
             if (visited[next.x][next.y]) continue;
             
             bool blocked = false;
@@ -4469,18 +4473,17 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     return {false, 0, -1, point(), SimpleVector<Action>(0), point()};
 }
 
-SimpleVector<point> SemanticSolver::get_neighbors(point p) {
-    SimpleVector<point> res;
+void SemanticSolver::get_neighbors(point p, point* out, int& out_count) {
+    out_count = 0;
     int dr[] = {-1, 1, 0, 0};
     int dc[] = {0, 0, -1, 1};
-    
+
     for (int i = 0; i < 4; ++i) {
         point np(p.x + dr[i], p.y + dc[i]);
         if (!is_wall(np.x, np.y)) {
-            res.push_back(np);
+            out[out_count++] = np;
         }
     }
-    return res;
 }
 
 SimpleVector<point> SemanticSolver::bfs_path(point start, point end, const SimpleVector<point>& obstacles) {
@@ -4515,10 +4518,12 @@ SimpleVector<point> SemanticSolver::bfs_path(point start, point end, const Simpl
             return reduce_path_turns(reversed_path, obstacles);
         }
         
-        SimpleVector<point> neighbors = get_neighbors(curr);
-        for(int i=0; i<neighbors.size; ++i) {
+        point neighbors[4];
+        int neighbors_count;
+        get_neighbors(curr, neighbors, neighbors_count);
+        for(int i=0; i<neighbors_count; ++i) {
             point next = neighbors[i];
-            
+
             // 检查动态障碍
             bool is_obstacle = false;
             for(int k=0; k<obstacles.size; ++k) {
@@ -4559,8 +4564,10 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
     int best_side_penalty = 999999;
     int best_axis_penalty = 999999;
 
-    SimpleVector<point> neighbors = get_neighbors(target_pos);
-    for (int n = 0; n < neighbors.size; ++n) {
+    point neighbors[4];
+    int neighbors_count;
+    get_neighbors(target_pos, neighbors, neighbors_count);
+    for (int n = 0; n < neighbors_count; ++n) {
         point nb = neighbors[n];
         bool blocked = false;
         for (int k = 0; k < obstacles.size; ++k) {
@@ -5935,9 +5942,11 @@ SemanticSolver::BufferResult SemanticSolver::find_buffer_move() {
         if (on_target) continue; // 已在目标位的箱子不动
 
         // 尝试把这个箱子推到任意相邻可达空格
-        SimpleVector<point> neighbors = get_neighbors(boxes[i].pos);
-        
-        for(int n=0; n<neighbors.size; ++n) {
+        point neighbors[4];
+        int neighbors_count;
+        get_neighbors(boxes[i].pos, neighbors, neighbors_count);
+
+        for(int n=0; n<neighbors_count; ++n) {
              point buffer_pos = neighbors[n];
              if (is_occupied(buffer_pos)) continue; 
              
@@ -5969,8 +5978,10 @@ SemanticSolver::BufferResult SemanticSolver::find_buffer_move() {
 
     // 尝试把 bomb 推到 buffer 位
     for(int i=0; i<bomb_count; ++i) {
-        SimpleVector<point> neighbors = get_neighbors(bombs[i]);
-        for(int n=0; n<neighbors.size; ++n) {
+        point neighbors[4];
+        int neighbors_count;
+        get_neighbors(bombs[i], neighbors, neighbors_count);
+        for(int n=0; n<neighbors_count; ++n) {
              point buffer_pos = neighbors[n];
              if (is_occupied(buffer_pos)) continue; 
              
@@ -10353,13 +10364,15 @@ void SemanticSolver::solve() {
             if (!boxes[i].active) continue;
 
             point box_pos = boxes[i].pos;
-            SimpleVector<point> neighbors = get_neighbors(box_pos);
+            point neighbors[4];
+            int neighbors_count;
+            get_neighbors(box_pos, neighbors, neighbors_count);
             SimpleVector<point> candidate_path;
             point candidate_neighbor(-1, -1);
             int candidate_path_len = 9999;
             int candidate_alignment = 0;  // 0=不能推; 1=可推但远离目标; 3=可推且靠近目标
 
-            for(int n=0; n<neighbors.size; ++n) {
+            for(int n=0; n<neighbors_count; ++n) {
                 point nb = neighbors[n];
                 bool blocked = false;
                 for(int k=0; k<obstacles.size; ++k) {
@@ -10673,13 +10686,15 @@ void SemanticSolver::solve() {
             if (!boxes[i].active) continue;
 
             point box_pos = boxes[i].pos;
-            SimpleVector<point> neighbors = get_neighbors(box_pos);
+            point neighbors[4];
+            int neighbors_count;
+            get_neighbors(box_pos, neighbors, neighbors_count);
             SimpleVector<point> candidate_path;
             point candidate_neighbor(-1, -1);
             int candidate_path_len = 9999;
             int candidate_alignment = 0;  // 0=不能推; 1=可推但远离目标; 3=可推且靠近目标
 
-            for(int n=0; n<neighbors.size; ++n) {
+            for(int n=0; n<neighbors_count; ++n) {
                 point nb = neighbors[n];
                 bool blocked = false;
                 for(int k=0; k<obstacles.size; ++k) {
