@@ -9149,7 +9149,12 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         }
     }
     print_grid();
-    if (g_demo_enabled) {
+    // dry_run 跳过 100ms demo 节奏阻塞: 该 sleep 仅服务真车 demo 节奏感, sdbg/
+    // 仿真路径不需要节奏停顿; 真车 (dry_run==false) 行为字节级不变。
+    // 调研 (d442ec5 OBS PROF 日志) 显示 execute_plan_step_by_step 在 dry_run
+    // 下被 OBS_P1_MOVE+SEM_EXEC 占总时 ~31.6%, 其中相当一部分是这条 100ms 阻塞
+    // (每次 solve 内每次 execute_plan_step_by_step 末尾都会触发, n ~ 10-15/solve)。
+    if (g_demo_enabled && !dry_run) {
         my_sleep_ms(100);
     }
     return true;
