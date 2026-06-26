@@ -3540,6 +3540,31 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
 
     bool is_bomb_task = wall_grid[target_pos.x][target_pos.y];
 
+    /* E8 (2026-06-26) dl_for_target LUT: 入口一次性烙制 192-cell deadlock 表,
+     * 替代 EXPAND 段 hot path (cpp:4235) 上的 is_box_deadlocked_for_target 函数调用。
+     *
+     * 等价性 (调研已证):
+     *   - is_box_deadlocked_for_target (cpp:5812-5858) 是纯函数, 只依赖
+     *     (grid, target_pos, box_pos), 内部仅 4×is_wall + 象限判断, 无副作用。
+     *   - grid 在 subtask 期内绝不变 (B4+B5 已证)。
+     *   - target_pos 是 solve_subtask_by_pos 入参, 期内不变 (无内部赋值)。
+     *   - hot path cpp:4235 的 next_box 在 cpp:4215 已被 [0,rows)×[0,cols) bound
+     *     check, 落在表覆盖区间内, 字节级等价。
+     *
+     * 频次: 每 pop 4 dir = 4 次调用, 23K pop = ~100K+ 次/solve。
+     * 入口烙制 ~10-30 μs, 打平点 < 200 次, 是确定净赚。
+     *
+     * bomb_task (is_bomb_task=true) 路径下 cpp:4235 由 !is_bomb_task 短路,
+     * 实际不查表; 烙制成本仍付一次, 是可接受的小浪费 (10-30 μs / subtask)。
+     * 若想极致, 用 if (!is_bomb_task) 包烙制循环 — 此处保持简单不优化。 */
+    static bool dl_for_target[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+    memset(dl_for_target, 0, sizeof(dl_for_target));  // OOB 默认 false 安全 (hot path 已 bound)
+    for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+        for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
+            dl_for_target[r][c] = is_box_deadlocked_for_target(point(r, c), target_pos);
+        }
+    }
+
     /* ============================================================
      * L-path validation 前缀和 (优化 3.1 v2: 段位图 -> 2D 前缀和)
      *   原 (v1, commit 8ab8408): 3D 段位图 clear_h_seg[R][C][C] + clear_v_seg[C][R][R],
@@ -4232,7 +4257,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             //   候选 A 当时只改了 mob_at lambda 的 is_occupied, 漏改了 EXPAND 这两段。
             if (player_obs_grid[next_box.x][next_box.y]) continue;
             
-            if (!is_bomb_task && is_box_deadlocked_for_target(next_box, target_pos)) {
+            if (!is_bomb_task && dl_for_target[next_box.x][next_box.y]) {  // E8: 查表替函数调用
                 ++last_subtask_deadlock_prunes;
                 last_subtask_deadlock_box = next_box;
                 last_subtask_deadlock_target = target_pos;
