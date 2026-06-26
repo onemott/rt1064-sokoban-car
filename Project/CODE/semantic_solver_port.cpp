@@ -4008,13 +4008,24 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
          * ------------------------------------------------------------------ */
         static int16_t player_dist[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
         static point   player_parent[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+        /* B0 (2026-06-26) version-stamp 去 BFS 入口固定税:
+         * 原入口对 player_dist 全表重置 -1, 每 pop 192 次 int16 写 ≈ 2500 cyc 固定成本。
+         * 改: 每 BFS 入口 ++cur_ver, 读取时 ver[r][c] == cur_ver 才视为"已访问/dist 有效"。
+         * uint16_t ver: 65535 个版本号容量, wrap 时一次 memset(384B) ≈ 50 cyc, 摊到 65535 次 ≈ 忽略。
+         * static (函数体内, 同 player_dist scope), 全程序唯一实例, 单线程不递归。
+         * player_parent 不需要 ver: chain 走只在 ver[push_pos]==cur_ver 时启动, 链上每节点
+         * 的 parent 都在本轮 BFS expansion 写入, 路径回溯天然有效。 */
+        static uint16_t player_dist_ver[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+        static uint16_t s_player_dist_cur_ver = 0;  // 0 = "never visited" sentinel, 真实 ver 从 1 起
 
         PROF_BEG(_pt);
-        /* 重置距离表:-1 表示不可达(仅需实际 rows脳cols 范围) */
-        for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri) {
-            for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci) {
-                player_dist[ri][ci] = -1;
-            }
+        /* B0: 推进版本号替代全表 memset(-1)。++ver, 若 wrap 到 0 则做一次 384B
+         * memset 把 ver 表清零, 然后取 1 作为新起点 (0 保留为"never visited" 哨兵)。
+         * 摊销: 65535 BFS 一次 memset ≈ 50 cyc / 65535 = 忽略不计。 */
+        ++s_player_dist_cur_ver;
+        if (s_player_dist_cur_ver == 0) {
+            memset(player_dist_ver, 0, sizeof(player_dist_ver));
+            s_player_dist_cur_ver = 1;
         }
 
         /* 玩家障碍 BFS 用 player_obs_grid (入口烙) + curr.b_pos 单点比较;
@@ -4059,6 +4070,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 curr.p_pos.y >= 0 && curr.p_pos.y < SOLVER_REPLAY_MAX_COLS) {
                 player_dist[curr.p_pos.x][curr.p_pos.y] = 0;
                 player_parent[curr.p_pos.x][curr.p_pos.y] = point(-1, -1);
+                player_dist_ver[curr.p_pos.x][curr.p_pos.y] = s_player_dist_cur_ver;  // B0
                 bfs_buf[q_tail++] = curr.p_pos;
 #if SOLVER_BFS_EARLY_EXIT
                 if (push_target_grid[curr.p_pos.x][curr.p_pos.y]) ++targets_found;
@@ -4071,11 +4083,12 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     if (is_wall(nx.x, nx.y)) continue;       // 原 get_neighbors 过滤(含越界)
                     if (nx.x < 0 || nx.x >= SOLVER_REPLAY_MAX_ROWS ||
                         nx.y < 0 || nx.y >= SOLVER_REPLAY_MAX_COLS) continue;
-                    if (player_dist[nx.x][nx.y] != -1) continue;
+                    if (player_dist_ver[nx.x][nx.y] == s_player_dist_cur_ver) continue;  // B0: 本轮已访问
                     if (player_obs_grid[nx.x][nx.y]) continue; // other_boxes
                     if (nx == curr.b_pos) continue;            // 当前箱子
                     player_dist[nx.x][nx.y]   = player_dist[cur_pt.x][cur_pt.y] + 1;
                     player_parent[nx.x][nx.y] = cur_pt;
+                    player_dist_ver[nx.x][nx.y] = s_player_dist_cur_ver;  // B0: 本轮戳
                     bfs_buf[q_tail++] = nx;
 #if SOLVER_BFS_EARLY_EXIT
                     if (push_target_grid[nx.x][nx.y]) ++targets_found;
@@ -4229,7 +4242,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 player_reachable = true;
             } else if (push_pos.x >= 0 && push_pos.x < SOLVER_REPLAY_MAX_ROWS &&
                        push_pos.y >= 0 && push_pos.y < SOLVER_REPLAY_MAX_COLS &&
-                       player_dist[push_pos.x][push_pos.y] != -1) {
+                       player_dist_ver[push_pos.x][push_pos.y] == s_player_dist_cur_ver) {  // B0: 本轮戳=可达
                 // 从 push_pos 回溯到 curr.p_pos,重建 path
                 SimpleVector<point> reversed;
                 point p = push_pos;
