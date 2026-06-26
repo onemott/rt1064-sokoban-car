@@ -3523,7 +3523,22 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         if (bombs[i] != start_pos) other_boxes.push_back(bombs[i]);
     }
 
-    bool is_bomb_task = is_wall(target_pos.x, target_pos.y);
+    /* B4+B5 (2026-06-26) wall_grid LUT: 替代 hot path 上所有 is_wall(r,c) 函数调用。
+     * is_wall 内含函数调用开销 + bound check + grid[r][c]=='#'; 改 O(1) bool 查表。
+     * 等价性命门: solve_subtask_by_pos 调用期内 grid[][] 绝不变化 (所有 blast/restore
+     * 都在外层串行, subtask 内部子例程仅读 grid)。函数级 static, 入口必重烙, 跨调用
+     * 自动反映最新 grid (与 player_obs_grid / box_bomb_obs_grid 同模式)。
+     * 默认 memset(1)=true 让越界/MAX 之外格保持 'wall' 语义 (与 is_wall OOB 返 true 一致),
+     * 仅 [0, rows) × [0, cols) 区间写入实际值。rows<=12, cols<=16 项目硬约束。 */
+    static bool wall_grid[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+    memset(wall_grid, 1, sizeof(wall_grid));
+    for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+        for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
+            wall_grid[r][c] = (grid[r][c] == '#');
+        }
+    }
+
+    bool is_bomb_task = wall_grid[target_pos.x][target_pos.y];
 
     /* ============================================================
      * L-path validation 前缀和 (优化 3.1 v2: 段位图 -> 2D 前缀和)
@@ -3549,7 +3564,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     /* Step 1: ws_static (含 wall + other_boxes 检查), O(R·C·obs) ≤ 12·16·5 ≈ 1000 ops */
     for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
         for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
-            if (is_wall(r, c)) { ws_static[r][c] = false; continue; }
+            if (wall_grid[r][c]) { ws_static[r][c] = false; continue; }  // B4+B5
             bool blocked = false;
             for (int k = 0; k < other_boxes.size; ++k) {
                 if (other_boxes[k].x == r && other_boxes[k].y == c) { blocked = true; break; }
@@ -3714,7 +3729,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     if (np.x < 0 || np.y < 0) continue;
                     if (np.x >= rows || np.y >= cols) continue;
                     if (np.x >= SOLVER_REPLAY_MAX_ROWS || np.y >= SOLVER_REPLAY_MAX_COLS) continue;
-                    if (is_wall(np.x, np.y)) continue;
+                    if (wall_grid[np.x][np.y]) continue;  // B4+B5
 #ifdef CLASSIC_BFS_CACHE
                     // CLASSIC_BFS_CACHE 模式:裸 BFS,不绕避 box,使缓存与 box 位置无关。
                     // §2 不变量 (2026-06-25): 矩阵构建的 outer-t/inner-b 循环序复用
@@ -4059,7 +4074,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 point pp(curr.b_pos.x - g_dr[d], curr.b_pos.y - g_dc[d]);
                 if (pp.x < 0 || pp.x >= SOLVER_REPLAY_MAX_ROWS ||
                     pp.y < 0 || pp.y >= SOLVER_REPLAY_MAX_COLS) continue;
-                if (is_wall(pp.x, pp.y)) continue;
+                if (wall_grid[pp.x][pp.y]) continue;  // B4+B5
                 if (player_obs_grid[pp.x][pp.y]) continue;   // other_boxes 挡住, BFS 不会到
                 if (push_target_grid[pp.x][pp.y]) continue;  // 去重保险
                 push_target_grid[pp.x][pp.y] = true;
@@ -4080,9 +4095,11 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 point cur_pt = bfs_buf[q_head++];
                 for (int d = 0; d < 4; ++d) {
                     point nx(cur_pt.x + g_dr[d], cur_pt.y + g_dc[d]);
-                    if (is_wall(nx.x, nx.y)) continue;       // 原 get_neighbors 过滤(含越界)
+                    // B4+B5: OOB check 重排到 wall 查表之前 (原 is_wall 内含 OOB→true 短路;
+                    // 直接索引 wall_grid 必须先确保 [0, MAX) 范围内, 否则数组越界)。
                     if (nx.x < 0 || nx.x >= SOLVER_REPLAY_MAX_ROWS ||
                         nx.y < 0 || nx.y >= SOLVER_REPLAY_MAX_COLS) continue;
+                    if (wall_grid[nx.x][nx.y]) continue;  // wall (含 [rows,MAX) 区域 memset 留 true)
                     if (player_dist_ver[nx.x][nx.y] == s_player_dist_cur_ver) continue;  // B0: 本轮已访问
                     if (player_obs_grid[nx.x][nx.y]) continue; // other_boxes
                     if (nx == curr.b_pos) continue;            // 当前箱子
@@ -4118,9 +4135,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             point nb(curr.b_pos.x + dr[d], curr.b_pos.y + dc[d]);
             point pp(curr.b_pos.x - dr[d], curr.b_pos.y - dc[d]);
             if (nb.x < 0 || nb.x >= rows || nb.y < 0 || nb.y >= cols) continue;
-            if (is_wall(nb.x, nb.y)) continue;
+            if (wall_grid[nb.x][nb.y]) continue;  // B4+B5
             if (pp.x < 0 || pp.x >= rows || pp.y < 0 || pp.y >= cols) continue;
-            if (is_wall(pp.x, pp.y)) continue;
+            if (wall_grid[pp.x][pp.y]) continue;  // B4+B5
 
             {
                 int h_val = GOAL_H(nb);
@@ -4140,10 +4157,10 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     point nb2(pos.x + dr[d2], pos.y + dc[d2]);
                     point pp2(pos.x - dr[d2], pos.y - dc[d2]);
                     if (nb2.x < 0 || nb2.x >= rows || nb2.y < 0 || nb2.y >= cols) continue;
-                    if (is_wall(nb2.x, nb2.y)) continue;
+                    if (wall_grid[nb2.x][nb2.y]) continue;  // B4+B5
                     if (box_bomb_obs_grid[nb2.x][nb2.y]) continue;  // box/bomb 阻挡推到的位置 (查表, 等价 is_occupied 去墙)
                     if (pp2.x < 0 || pp2.x >= rows || pp2.y < 0 || pp2.y >= cols) continue;
-                    if (is_wall(pp2.x, pp2.y)) continue;
+                    if (wall_grid[pp2.x][pp2.y]) continue;  // B4+B5
                     if (box_bomb_obs_grid[pp2.x][pp2.y]) continue;  // box/bomb 阻挡推源位置(玩家行走) (查表, 等价 is_occupied 去墙)
                     ++cnt;
                 }
@@ -4157,7 +4174,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             if (nb2.x < 0 || nb2.x >= rows || nb2.y < 0 || nb2.y >= cols) {
                 mobility[d] = m1; continue;
             }
-            if (is_wall(nb2.x, nb2.y)) {
+            if (wall_grid[nb2.x][nb2.y]) {  // B4+B5
                 mobility[d] = m1; continue;
             }
             int m2 = mob_at(nb2, d ^ 1);
@@ -4199,7 +4216,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             if (push_pos.x < 0 || push_pos.x >= rows || push_pos.y < 0 || push_pos.y >= cols) continue;
             
             // 检查墙 (箱子不能移入墙,除非是 bomb 撞向目标墙)
-            bool wall_collision = is_wall(next_box.x, next_box.y);
+            bool wall_collision = wall_grid[next_box.x][next_box.y];  // B4+B5
             if (wall_collision) {
                 if (is_bomb_task && box_char == '*' && next_box == target_pos) {
                     // 这是合法的:bomb 移入目标墙
