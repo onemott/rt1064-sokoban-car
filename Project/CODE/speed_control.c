@@ -373,9 +373,16 @@ extern volatile int temp_angle,temp_speed;
 // 麦轮运动学输出的 4 轮角速度 (rad/s) 喂给 PID 的 Target（脉冲/5ms）。
 // 符号约定：底盘坐标系 fwd=+x、left=+y；运动学输出的 w_fl/w_fr/w_rl/w_rr 已经
 // 包含"右半侧反向"的硬件接线补偿（见 apply_mecanum_kinematics 的负号）。
-// 但编码器读数侧：EN_2/4（左前/左后）朝前为正，EN_1/3（右前/右后）朝前为负。
-// 这里右半轮 Target 再取一次负号，作用是把 PID 的"目标方向"与编码器的"测量方向"对齐，
-// 即 v_fwd>0 时，VLeft_F.Target>0 且编码器读数<0（两者同号 → error 收敛到 0）。
+// 编码器读数侧 (2026-06-27 修正, 实测零速扰动响应推得):
+//   * LF/LB (左侧, 已换 AB 编码器): raw 朝前为 +N, motor_pwm 与 encoder 同向,
+//     PID 取 +encoder_get_count 即可形成稳定负反馈.
+//   * RF/RB (右侧, 仍 DIR 编码器): raw 朝前为 +N (与左侧一致),
+//     但右侧 motor 接线极性与 encoder 反相 (motor_pwm+ 驱动 encoder- 方向),
+//     PID 必须取 -encoder_get_count 才能形成稳定负反馈 — 否则零速锁定下
+//     轻微扰动即正反馈失稳 (实测 2026-06-27 疯转症状). 这条负号补偿的是
+//     电机相对编码器反相, 不是编码器自身极性, 与左侧负号(旧约定)起源不同.
+// 右半轮 Target 仍取负号: 抵消 mecanum_wheel_speed_rpm[1]/[3] 的"右半侧反向"
+//   还原为与各自轮反馈对齐的约定.
 void speed_set(void) {
   VLeft_F.Target  =  regular_to_pulse((mecanum_wheel_speed_rpm[0])); // 左前轮 PID 目标 =  +w_fl  (脉冲/5ms)
   VRight_F.Target = -regular_to_pulse((mecanum_wheel_speed_rpm[1])); // 右前轮 PID 目标 =  -w_fr  (脉冲/5ms)
@@ -386,9 +393,10 @@ void speed_set(void) {
 static uint16_t s_wheel_autozero_dwell[4] = {0u, 0u, 0u, 0u}; // 4 轮独立计数，顺序 LF/RF/LB/RB
 
 void PID_thread_entry_1(void *arg) {
-    encoder_Left_F_speed  = -encoder_get_count(ENCODER_2);
+    // 2026-06-27: 左侧 +, 右侧 - (左右起源不同, 详见 speed_set 上方注释).
+    encoder_Left_F_speed  =  encoder_get_count(ENCODER_2);
     encoder_Right_F_speed = -encoder_get_count(ENCODER_1);
-    encoder_Left_B_speed  = -encoder_get_count(ENCODER_4);
+    encoder_Left_B_speed  =  encoder_get_count(ENCODER_4);
     encoder_Right_B_speed = -encoder_get_count(ENCODER_3);
 #if !FOLLOWER_DISABLED
     // 2026-06-02 省赛: FOLLOWER_DISABLED=1 时整段不编译, 防止 EQEI 悬空采到随机脉冲污染
