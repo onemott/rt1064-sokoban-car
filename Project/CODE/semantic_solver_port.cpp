@@ -4314,15 +4314,96 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             // Check Player Reachability (B-2:(1) 查 dist 表 + O(path) 回溯 parent 重建)
             // 原实现:每个方向都拼接 player_obs(other_boxes + curr.b_pos) 并调 bfs_path
             // 等价性:与 bfs_path 使用相同的障碍集和四连通规则,路径 start..end 包含 box 的顺序
+            //
+            /* ============================================================
+             * X1 (2026-06-26): VIS_GET_G 预剪枝上提
+             *
+             * 原代码顺序: BFS-trace → 反转 → reduce → step_cost → VIS_GET_G → 写池
+             * X1 改造后:  step_cost (pre) → VIS_GET_G → BFS-trace → 反转 → reduce → 写池
+             *
+             * 关键命门 (字节级):
+             *   1. walk_steps_pre ≡ player_dist[push_pos] (BFS 保最短 + reduce 保 Manhattan 长度)
+             *      - 分支 A (curr.p_pos == push_pos): walk_steps = 0
+             *      - 分支 B (player_dist_ver match): walk_steps = player_dist[push_pos.x][push_pos.y]
+             *   2. VIS_GET_G 是纯函数 (仅读 subtask_seen_table / subtask_best_g_table)
+             *   3. 4 个 case 全部字节级等价:
+             *      - 剪枝命中: 原/X1 都 continue, 都不写池
+             *      - 剪枝通过: 原/X1 都做 BFS-trace + reduce + 写池
+             *      - BFS-trace 异常 (defense): 原/X1 都 continue
+             *      - push_pos OOB / dist_ver mismatch: 原/X1 都 continue
+             *
+             * 收益: 剪枝命中率 ~30-40% × (REDUCE 35-40% + parent-trace 5-10%) =
+             *       EXPAND 内省 12-20% → 全程 -3-5% (N 档 PROF 校准)
+             *
+             * 真车跑题路径不变: 不改 plan / action_pool 字节内容, 仅顺序重排.
+             * ============================================================
+             */
+            // === X1 STAGE 1: 计算 walk_steps + 快速可达性判定 (无副作用, 不调 BFS-trace) ===
+            //   命门: walk_steps ≡ player_dist[push_pos] (BFS 保最短 + reduce 保 Manhattan 长度)
+            int walk_steps_pre;
+            bool quick_reachable;
+            if (curr.p_pos == push_pos) {
+                walk_steps_pre = 0;
+                quick_reachable = true;
+            } else if (push_pos.x >= 0 && push_pos.x < SOLVER_REPLAY_MAX_ROWS &&
+                       push_pos.y >= 0 && push_pos.y < SOLVER_REPLAY_MAX_COLS &&
+                       player_dist_ver[push_pos.x][push_pos.y] == s_player_dist_cur_ver) {  // B0: 本轮戳=可达
+                walk_steps_pre = player_dist[push_pos.x][push_pos.y];
+                quick_reachable = true;
+            } else {
+                quick_reachable = false;
+                walk_steps_pre = -1;  // sentinel, 不会被使用
+            }
+            if (!quick_reachable) continue;
+
+            // === X1 STAGE 2: 算 step_cost (复用原 cpp:4356-4385 整段, walk_steps → walk_steps_pre) ===
+            int step_cost_pre = walk_steps_pre * PLAN_COST_MOVE_STEP + PLAN_COST_PUSH_STEP;
+            if (curr.last_push_dir < 0) {
+                step_cost_pre += walk_steps_pre * PLAN_COST_INITIAL_WALK_FACTOR;
+            } else if (curr.last_push_dir != i) {
+#ifdef SUBTASK_G_ALIGN_SCORE
+                step_cost_pre += PLAN_COST_PUSH_DIR_CHANGE;  // 与 score_plan_actions 同口径
+#else
+                step_cost_pre += CLASSIC_TURN_PENALTY;
+#endif
+            }
+#ifdef SUBTASK_G_ALIGN_SCORE
+            // 复合推段罚: 与 score_plan_actions 逐项对齐——首段免费, 此后每新开
+            // 一段 +PLAN_COST_COMPOUND_PUSH_PENALTY。新段判据与 score 完全一致:
+            // 本步推前有 MOVE(walk_steps>0) 或这是首次推(curr.push_segments==0) 即新段。
+            int seg_total = curr.push_segments;
+            bool new_push_segment = (walk_steps_pre > 0) || (curr.push_segments == 0);
+            if (new_push_segment) {
+                ++seg_total;
+                if (PLAN_COST_COMPOUND_PUSH_PENALTY > 0 && seg_total > 1) {
+                    step_cost_pre += PLAN_COST_COMPOUND_PUSH_PENALTY;
+                }
+            }
+#endif
+            // doom_penalty: 推 box 后 m1==0 表示该方向推到死区, A* 仍会迭代
+            // 但会因推不动反复回退造成来回振荡 (如 box B idx 6 L+RR 净位移 0).
+            // 除非 box 已经到达 target (h_after==0), 此时 A* 自然终止.
+            // 2026-06-15: 修 box B idx 6+10 来回振荡, 避免 A* 选推后死路.
+            if (mobility[i] == 0 && h_after[i] != 0) {
+                step_cost_pre += PLAN_COST_DOOMED_PUSH_PENALTY;
+            }
+
+            int g_pre = curr.g + step_cost_pre;
+
+            // === X1 STAGE 3: VIS_GET_G 预剪枝 (上提自 cpp:4388, 原位置已删除) ===
+            if (g_pre >= VIS_GET_G(next_box.x, next_box.y, curr.b_pos.x, curr.b_pos.y, i)) {
+                continue;  // 剪枝命中: 省下 BFS-trace + 反转 + reduce, 字节级等价
+            }
+
+            // === X1 STAGE 4: 通过预剪枝, 现在才做 BFS-trace + reduce ===
             bool player_reachable = false;
             // E1: p_path 改用 file-static g_subtask_p_path_buf (size 由 di-loop 头部 reset)
             if (curr.p_pos == push_pos) {
                 // 玩家已在推动位置。保持与原实现一致:p_path 为空,无 MOVE action
                 player_reachable = true;
-            } else if (push_pos.x >= 0 && push_pos.x < SOLVER_REPLAY_MAX_ROWS &&
-                       push_pos.y >= 0 && push_pos.y < SOLVER_REPLAY_MAX_COLS &&
-                       player_dist_ver[push_pos.x][push_pos.y] == s_player_dist_cur_ver) {  // B0: 本轮戳=可达
+            } else {
                 // 从 push_pos 回溯到 curr.p_pos,重建 path
+                // (X1: bounds + dist_ver 已在 stage 1 校过, 此处直接 trace; OOB / mismatch 已 continue)
                 // E1: reversed 改用 file-static g_subtask_reversed_buf (size 由 di-loop 头部 reset)
                 point p = push_pos;
                 int guard = SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS + 8;
@@ -4348,122 +4429,93 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     }
                 }
             }
+            if (!player_reachable) continue;  // BFS-trace 异常 (defense): 与原代码不写池等价
 
-            if (player_reachable) {
-                // 有效推 box
-                StateNode next_node;
-                int walk_steps = (g_subtask_p_path_size > 1) ? (g_subtask_p_path_size - 1) : 0;
-                int step_cost = walk_steps * PLAN_COST_MOVE_STEP + PLAN_COST_PUSH_STEP;
-                if (curr.last_push_dir < 0) {
-                    step_cost += walk_steps * PLAN_COST_INITIAL_WALK_FACTOR;
-                } else if (curr.last_push_dir != i) {
+            // === X1 STAGE 5: 写池 (复用原 cpp:4393-4466, step_cost / g 已在 stage 2-3 算过) ===
+            // 有效推 box
+            StateNode next_node;
+            int walk_steps = (g_subtask_p_path_size > 1) ? (g_subtask_p_path_size - 1) : 0;
+            /* 严格命门: walk_steps == walk_steps_pre (BFS+reduce 保 Manhattan 长度) */
+            (void)walk_steps;  // 仅留作 sanity 文档, 实际写池不再使用
+            int step_cost = step_cost_pre;  // 复用 X1 STAGE 2 已算的值
+            (void)step_cost;
+            next_node.g = g_pre;
+            /* 原 cpp:4388 VIS_GET_G 检查已在 X1 STAGE 3 完成, 此处删除重复检查 */
+
+            // P2 overflow 守门: 在向三个池写任何内容之前确认容量充足。
+            // 单分支最多新增 (p_path.size MOVE + 1 PUSH + 1 EXPLODE) actions,
+            // 1 node, 1 open entry。极端情况(best-g 失效)才会触发, 现场无样本。
+            int actions_needed = g_subtask_p_path_size + 2;  // walk_steps + PUSH + 最多 EXPLODE
+            if (action_pool_size + actions_needed > SUBTASK_ACTION_POOL_CAP ||
+                node_pool_size + 1 > SUBTASK_NODE_POOL_CAP ||
+                open_list_size + 1 > SUBTASK_OPEN_LIST_CAP) {
+                if (!pool_overflow_logged) {
+                    PRINT_MSG("[SOLVER] subtask pool overflow, dropping branch (iters=%d)\n",
+                              iterations);
+                    pool_overflow_logged = true;
+                }
+                continue;
+            }
+
+            next_node.h = GOAL_H_COST(next_box);  /* 含换向罚下界 */
+            next_node.f = next_node.g + next_node.h;
+            next_node.b_pos = next_box;
+            next_node.p_pos = curr.b_pos; // 玩家移到箱子原位置
+            next_node.last_push_dir = i;
+            next_node.push_turns = curr.push_turns +
+                ((curr.last_push_dir >= 0 && curr.last_push_dir != i) ? 1 : 0);
 #ifdef SUBTASK_G_ALIGN_SCORE
-                    step_cost += PLAN_COST_PUSH_DIR_CHANGE;  // 与 score_plan_actions 同口径
-#else
-                    step_cost += CLASSIC_TURN_PENALTY;
-#endif
-                }
-#ifdef SUBTASK_G_ALIGN_SCORE
-                // 复合推段罚: 与 score_plan_actions 逐项对齐——首段免费, 此后每新开
-                // 一段 +PLAN_COST_COMPOUND_PUSH_PENALTY。新段判据与 score 完全一致:
-                // 本步推前有 MOVE(walk_steps>0) 或这是首次推(curr.push_segments==0) 即新段。
-                int seg_total = curr.push_segments;
-                bool new_push_segment = (walk_steps > 0) || (curr.push_segments == 0);
-                if (new_push_segment) {
-                    ++seg_total;
-                    if (PLAN_COST_COMPOUND_PUSH_PENALTY > 0 && seg_total > 1) {
-                        step_cost += PLAN_COST_COMPOUND_PUSH_PENALTY;
-                    }
-                }
-#endif
-                // doom_penalty: 推 box 后 m1==0 表示该方向推到死区, A* 仍会迭代
-                // 但会因推不动反复回退造成来回振荡 (如 box B idx 6 L+RR 净位移 0).
-                // 除非 box 已经到达 target (h_after==0), 此时 A* 自然终止.
-                // 2026-06-15: 修 box B idx 6+10 来回振荡, 避免 A* 选推后死路.
-                if (mobility[i] == 0 && h_after[i] != 0) {
-                    step_cost += PLAN_COST_DOOMED_PUSH_PENALTY;
-                }
-
-                next_node.g = curr.g + step_cost;
-                if (next_node.g >= VIS_GET_G(next_box.x, next_box.y, curr.b_pos.x, curr.b_pos.y, i)) {
-                    continue;
-                }
-
-                // P2 overflow 守门: 在向三个池写任何内容之前确认容量充足。
-                // 单分支最多新增 (p_path.size MOVE + 1 PUSH + 1 EXPLODE) actions,
-                // 1 node, 1 open entry。极端情况(best-g 失效)才会触发, 现场无样本。
-                int actions_needed = g_subtask_p_path_size + 2;  // walk_steps + PUSH + 最多 EXPLODE
-                if (action_pool_size + actions_needed > SUBTASK_ACTION_POOL_CAP ||
-                    node_pool_size + 1 > SUBTASK_NODE_POOL_CAP ||
-                    open_list_size + 1 > SUBTASK_OPEN_LIST_CAP) {
-                    if (!pool_overflow_logged) {
-                        PRINT_MSG("[SOLVER] subtask pool overflow, dropping branch (iters=%d)\n",
-                                  iterations);
-                        pool_overflow_logged = true;
-                    }
-                    continue;
-                }
-
-                next_node.h = GOAL_H_COST(next_box);  /* 含换向罚下界 */
-                next_node.f = next_node.g + next_node.h;
-                next_node.b_pos = next_box;
-                next_node.p_pos = curr.b_pos; // 玩家移到箱子原位置
-                next_node.last_push_dir = i;
-                next_node.push_turns = curr.push_turns +
-                    ((curr.last_push_dir >= 0 && curr.last_push_dir != i) ? 1 : 0);
-#ifdef SUBTASK_G_ALIGN_SCORE
-                next_node.push_segments = (int8_t)seg_total;
+            next_node.push_segments = (int8_t)seg_total;
 #endif
 
-                // 本步动作段: parent 指向 curr, 段从 action_pool 当前末尾开始
-                next_node.parent = curr_idx;
-                next_node.seg_start = action_pool_size;
+            // 本步动作段: parent 指向 curr, 段从 action_pool 当前末尾开始
+            next_node.parent = curr_idx;
+            next_node.seg_start = action_pool_size;
 
-                // 添加玩家移动动作
-                for(int k=1; k<g_subtask_p_path_size; ++k) { // 跳过起点 (index 0)
-                    // MOVE 动作序列
-                     action_pool[action_pool_size++] = {ActionType::MOVE, g_subtask_p_path_buf[k], 0, point()};
-                }
+            // 添加玩家移动动作
+            for(int k=1; k<g_subtask_p_path_size; ++k) { // 跳过起点 (index 0)
+                // MOVE 动作序列
+                 action_pool[action_pool_size++] = {ActionType::MOVE, g_subtask_p_path_buf[k], 0, point()};
+            }
 
-                // 添加推动作 (bomb: 推到墙里,然后作为独立步骤爆破)
-                Action push_action;
-                push_action.type = ActionType::PUSH;
-                push_action.pos = next_box; // 箱子移到此处
-                push_action.box_char = box_char;
-                push_action.player_to = curr.b_pos; // 玩家最终位置
-                action_pool[action_pool_size++] = push_action;
+            // 添加推动作 (bomb: 推到墙里,然后作为独立步骤爆破)
+            Action push_action;
+            push_action.type = ActionType::PUSH;
+            push_action.pos = next_box; // 箱子移到此处
+            push_action.box_char = box_char;
+            push_action.player_to = curr.b_pos; // 玩家最终位置
+            action_pool[action_pool_size++] = push_action;
 
-                bool exploded = false;
-                if (is_bomb_task && box_char == '*' && next_box == target_pos) {
-                    // Bomb reached target wall 鈥?push complete, now explode at wall.
-                    // 独立的 EXPLODE 动作,便于 sdbg 回放显示 bomb 在墙边
-                    // 消失前的状态。
-                    Action boom;
-                    boom.type        = ActionType::EXPLODE;
-                    boom.pos         = target_pos;       // 爆炸中心
-                    boom.box_char    = '*';
-                    boom.player_to   = curr.b_pos;       // 玩家不动
-                    action_pool[action_pool_size++] = boom;
-                    exploded = true;
-                }
+            bool exploded = false;
+            if (is_bomb_task && box_char == '*' && next_box == target_pos) {
+                // Bomb reached target wall 鈥?push complete, now explode at wall.
+                // 独立的 EXPLODE 动作,便于 sdbg 回放显示 bomb 在墙边
+                // 消失前的状态。
+                Action boom;
+                boom.type        = ActionType::EXPLODE;
+                boom.pos         = target_pos;       // 爆炸中心
+                boom.box_char    = '*';
+                boom.player_to   = curr.b_pos;       // 玩家不动
+                action_pool[action_pool_size++] = boom;
+                exploded = true;
+            }
 
-                next_node.seg_len = action_pool_size - next_node.seg_start;
+            next_node.seg_len = action_pool_size - next_node.seg_start;
 
-                // 记录该状态的已知最优代价。统一签名 (箱,玩家,方向);
-                // 新键控用方向 i, 旧键控用玩家位 curr.b_pos —— 二者等价。
-                VIS_SET_G(next_box.x, next_box.y, curr.b_pos.x, curr.b_pos.y, i, next_node.g);
+            // 记录该状态的已知最优代价。统一签名 (箱,玩家,方向);
+            // 新键控用方向 i, 旧键控用玩家位 curr.b_pos —— 二者等价。
+            VIS_SET_G(next_box.x, next_box.y, curr.b_pos.x, curr.b_pos.y, i, next_node.g);
 
-                int next_idx = node_pool_size;
-                node_pool[node_pool_size++] = next_node;
-                open_list[open_list_size++] = {next_node.f, next_node.push_turns,
-                                     (int16_t)next_node.h, next_idx};
-                if (open_list_size > max_open_size) max_open_size = open_list_size;
+            int next_idx = node_pool_size;
+            node_pool[node_pool_size++] = next_node;
+            open_list[open_list_size++] = {next_node.f, next_node.push_turns,
+                                 (int16_t)next_node.h, next_idx};
+            if (open_list_size > max_open_size) max_open_size = open_list_size;
 
-                if (exploded) {
-                     if (debug_stats) SDBG_LOG("[SDBG] Subtask OK(bomb): iters=%d, max_open=%d\n", iterations, max_open_size);
-                     SimpleVector<Action> full = reconstruct_path(node_pool, action_pool, next_idx);
-                     return {true, box_char, -1, next_box, full, next_node.p_pos};
-                }
+            if (exploded) {
+                 if (debug_stats) SDBG_LOG("[SDBG] Subtask OK(bomb): iters=%d, max_open=%d\n", iterations, max_open_size);
+                 SimpleVector<Action> full = reconstruct_path(node_pool, action_pool, next_idx);
+                 return {true, box_char, -1, next_box, full, next_node.p_pos};
             }
         }
         PROF_END(PROF_EXPAND, _pt);
