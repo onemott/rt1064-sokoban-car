@@ -1,3 +1,13 @@
+// ============================================================================
+// DEPRECATED 2026-06-27: 本文件 (menu.c / menu.h) 已废弃, 仅保留未清理.
+//   - menu_init / save_current_page / refresh_runtime_params 等无任何调用方
+//     (验证: grep -r 'menu_init\|save_current_page' Project/CODE → 仅本文件内自指)
+//   - 原 flash 持久化 last_page 的恢复路径 (menu.c:845-850) 不跑, 因此
+//     display_demo.c::ips200pro_demo_init 的开机默认页钉到
+//     ENCODER_MONITOR_PAGE_INDEX 不与本文件交互.
+//   - 真删除需同步动 Keil 工程文件 (.uvprojx, CRLF/BOM/XML 元素顺序敏感), 暂留.
+//   后续读源码者: 不要在本文件加新依赖; 不要假设这里的函数会被调用.
+// ============================================================================
 #include "My_all_headfile.h"
 #ifndef rt_min
 #define rt_min(a, b) ((a) < (b) ? (a) : (b))

@@ -1,3 +1,11 @@
+// ============================================================================
+// DEPRECATED 2026-06-27: 本头文件 (menu.h / menu.c) 已废弃, 仅保留未清理.
+//   声明的 menu_init / save_current_page / refresh_runtime_params /
+//   get_encoder_count 等函数无调用方; 配套定义在 menu.c 同样未被任何
+//   .c 文件 include 后调用 (verify: grep -r 'menu_init' Project/CODE).
+//   真删除需同步动 Keil 工程文件 (.uvprojx, CRLF/BOM/XML 顺序敏感), 暂留.
+//   后续读源码者: 不要在本文件加新声明; 不要假设这些函数会被使用.
+// ============================================================================
 #ifndef _menu_h_
 #define _menu_h_
 #include "common.h"
