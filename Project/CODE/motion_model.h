@@ -4,6 +4,19 @@
 #include "PID.h"
 #include "matrix_math.h"
 #include "simple_kf.h"
+
+// ============================================================================
+// ENCODER_MODE_QUAD — 编码器模式总开关 (2026-06-27 增).
+//   默认在 zf_qtimer.h 里定义为 0 (方向编码器); 这里 #ifndef 防护
+//   是为了 paw3395.c / semantic_solver_port.h 这些不经 My_all_headfile.h
+//   而直接 #include motion_model.h 的 .c 文件能看到该宏.
+//   实际 mode 切换位于 zf_qtimer.c, 本 header 只负责应 ENCODER_LINES
+//   的 1024/4096 选择 (真正交 mode 下 IP 4x 解码, 物理线不变
+//   但 CNTR 寄存器每转多 4 倍, 所以 ENCODER_LINES 应跟着×4).
+// ============================================================================
+#ifndef ENCODER_MODE_QUAD
+#define ENCODER_MODE_QUAD  (0)
+#endif
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -84,7 +97,18 @@ extern "C" {
 #define GRID_Y_UNIT         (20.0f)    // 地图 Y 方向单格尺寸(cm)
 #define FORWARD_CORRECTION  (1.0f) // 纵向校准系数（物理参数修正后重置）
 #define LATERAL_CORRECTION  (1.0f) // 横向校准系数（物理参数修正后重置）
+// ENCODER_LINES 按 ENCODER_MODE_QUAD 切换 (2026-06-27 增):
+//   0 = 1024 (原值, 方向编码器下 IP 只数 PULSE 上升沿, 1 物理线 = 1 计数)
+//   1 = 4096 (真正交 mode 下 IP 4x 解码, 1 物理线 = 4 计数)
+//   原始具体作用: motion_model.c:2368 `encoder_revs = pulse / ENCODER_LINES`,
+//   pulse = encoder_get_count() = CNTR 寄存器读数, 所以 ENCODER_LINES 与 IP
+//   解码倍数 严格对应. 改动上下 4x 以保证
+//   encoder_revs 与物理转数一致.
+#if ENCODER_MODE_QUAD
+#define ENCODER_LINES       (4096.0f)
+#else
 #define ENCODER_LINES       (1024.0f)
+#endif
 #define MOTOR_GEAR_TEETH    (14.0f)
 #define DRIVEN_GEAR_TEETH   (70.0f)
 #define ENCODER_GEAR_TEETH  (30.0f) // M Model Encoder Gear
