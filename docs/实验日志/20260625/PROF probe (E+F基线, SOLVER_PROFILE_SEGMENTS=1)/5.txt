@@ -1,0 +1,38 @@
+=== Solver Debug | Map: map_5 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(6,14) g1=(7,15)
+################
+#--------#---###
+#-B---#--#-#---#
+#-----#----##--#
+#-#---#-1*-###-#
+#--####-2--#---#
+#--#----0###--@#
+#--#----C#-----#
+#--#######-*---#
+#--A----------##
+#--------------#
+################
+---
+[SDBG] Map map_5 loaded, auto-detected mode: Semantic
+msh >sdbg_prof
+[PROF] cmd entered (SOLVER_PROFILE_SEGMENTS=1)
+msh >Position synced to Grid(6, 14), Angle: 0
+[PROF] solving map 4 (map_5) ... (debug_stats off)
+[PREID] defer reason=multi_box_graph_perfect boxes=3 targets=3 reach=9 bombs=2
+[OBS-P1] accepted id='B' for box at (3,3)
+[OBS-P1] accepted id='1' for digit at (5,9)
+[OBS-P1] accepted id='2' for digit at (6,9)
+[OBS-P1] closure inference applied after digit observation
+
+[PROF] map 4 (map_5)  total=1245770564 cyc  (~2076284 us @600MHz)
+  SCAN  (open_list 找最小)         6663907 cyc    0%  (n=8808)
+  BFS   (玩家可达)              211371982 cyc   16%  (n=8779)
+  DIR   (方向评分)               49668961 cyc    3%  (n=8779)
+  EXPAND(扩展, 含 REDUCE)        303272235 cyc   24%  (n=8751)
+    +-> REDUCE(reduce_path_turns)   103950324 cyc    8%  (n=13613)
+  GOAL  (goal-dist BFS/子任务)    11546558 cyc    0%  (n=153)
+  SCORE (score_plan_actions)                0 cyc    0%  (n=0)
+  [SUBTASK 函数体合计/聚合]  597871204 cyc   47%  (n=153)
+  -- OTHER 拆分 (SCAN/BFS/DIR/EXPAND/GOAL 之外的全部) --
+  OTHER-子任务内(未细分)      15347561 cyc    1%   (setup + reconstruct_path + 容器增长)
+  OTHER-子任务外(solve 层)     647899360 cyc   52%   (矩阵/Hungarian/观察/replay; 含上面 SCORE)

@@ -1,0 +1,22 @@
+=== Solver Debug | Map: map_18 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(6,14) g1=(7,15)
+################
+#-###---#.---###
+#--#--#--------#
+#-$--------$---#
+#--------------#
+#--##-------#--#
+#--#-.#-------@#
+#--#--#--.-.---#
+#--$--#--------#
+#---##-----$--##
+#-#----------###
+################
+---
+[SDBG] Map map_18 loaded, auto-detected mode: Classic
+msh >sdbg_solve
+msh >Position synced to Grid(6, 14), Angle: 3
+[SDBG] Solving map 17 in dry_run mode ...
+[SDBG] TOTAL elapsed_ms=127 (dry_run end)
+[SDBG]   build_ms=0 core_ms=120 (GREEDY_OK)
+[SDBG] Solve ended. Replay frames: 44, moves: 43

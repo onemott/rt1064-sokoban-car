@@ -1,0 +1,57 @@
+=== Solver Debug | Map: map_14 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(6,7) g1=(7,8)
+################
+##-------------#
+#----#-##-$.---#
+#--#-#--------##
+#--#-#--$-##---#
+#------#-.-----#
+#------@-------#
+#-#--$-#-#---###
+##-------------#
+###----------.##
+#--------#--####
+################
+---
+[SDBG] Map map_14 loaded, auto-detected mode: Classic
+msh >sdbg_prof   
+[PROF] cmd entered (SOLVER_PROFILE_SEGMENTS=1)
+msh >Position synced to Grid(6, 7), Angle: 0
+[PROF] solving map 13 (map_14) ... (debug_stats off)
+
+[PROF] map 13 (map_14)  total=35281577 cyc  (~58802 us @600MHz)
+  SCAN  (open_list 找最小)         1339725 cyc    3%  (n=734)
+  BFS   (玩家可达)               11034160 cyc   31%  (n=705)
+  DIR   (方向评分)                3842666 cyc   10%  (n=705)
+  EXPAND(扩展, 含 REDUCE)          8803072 cyc   24%  (n=705)
+    +-> REDUCE(reduce_path_turns)     3370046 cyc    9%  (n=1674)
+  GOAL  (goal-dist BFS/子任务)     1687005 cyc    4%  (n=29)
+  SCORE (score_plan_actions)            43322 cyc    0%  (n=26)
+  [SUBTASK 函数体合计/聚合]   31340377 cyc   88%  (n=29)
+  OUT_MATRIX (外层矩阵, excl subtask)    1306792 cyc    3%  (n=28)
+  OUT_HUNGARIAN (分配)                20402 cyc    0%  (n=8)
+  OUT_LOOKAHEAD (前瞻, excl subtask)     135548 cyc    0%  (n=19)
+  OUT_BOMB (bomb/unblock)                   0 cyc    0%  (n=0)
+  OUT_REPLAY (执行/抓帧)           765573 cyc    2%  (n=3)
+  OUT_OBS (观察/Phase0/P1)              415 cyc    0%  (n=2)
+  OUT_REST (保留/未直接计时)          0 cyc    0%  (n=0)
+  SEM_EVAL_TASKS (evaluate_tasks)           0 cyc    0%  (n=0)
+  SEM_SELECT_TASK (select_phase2)           0 cyc    0%  (n=0)
+  SEM_TASK_LOOP (任务调度外壳)          0 cyc    0%  (n=0)
+  SEM_BOMB (Phase2 bomb/chain)              0 cyc    0%  (n=0)
+  SEM_EXEC (Phase2 执行)                  0 cyc    0%  (n=0)
+  SEM_REPLAY (Phase2 抓帧/打印)          0 cyc    0%  (n=0)
+  SEM_BUFFER (buffer move)                  0 cyc    0%  (n=0)
+  OBS_PHASE0 (Phase0/PreID)           1553532 cyc    4%  (n=1)
+  OBS_P1_PLAN (plan observation)            0 cyc    0%  (n=0)
+  OBS_P1_MOVE (move/backoff)                0 cyc    0%  (n=0)
+  OBS_P1_TURN (turn to observe)             0 cyc    0%  (n=0)
+  OBS_P1_ID (ID/dry_run)                    0 cyc    0%  (n=0)
+  OBS_P1_APPLY (apply/capture)              0 cyc    0%  (n=0)
+  -- OTHER 拆分 (SCAN/BFS/DIR/EXPAND/GOAL 之外的全部) --
+  OTHER-子任务内(未细分)       4633749 cyc   13%   (setup + reconstruct_path + 容器增长)
+  OTHER-子任务外(solve 层)       3941200 cyc   11%   (矩阵/Hungarian/观察/replay; 含上面 SCORE)
+  -- OTHER-外细分 (exclusive; solve_subtask_by_pos 自动暂停外层计时) --
+  OUT_SUM(命名段合计)            3782262 cyc   10%
+  OUT_REST(未命名残差)            158938 cyc    0%
+  OUT_UNACCOUNTED(负值截0)               0 cyc    0%

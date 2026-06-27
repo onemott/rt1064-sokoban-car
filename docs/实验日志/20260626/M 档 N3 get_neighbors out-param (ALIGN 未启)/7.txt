@@ -1,0 +1,44 @@
+=== Solver Debug | Map: map_7 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(5,1) g1=(6,2)
+################
+#------#-------#
+#------#-------#
+#---B-----B----#
+#------#-------#
+#@-----#-------#
+#--------------#
+#----0---DC----#
+####-11#-A--####
+#--#--------#--#
+#3-#*------*#-2#
+################
+---
+[SDBG] Map map_7 loaded, auto-detected mode: Semantic
+msh >sdbg_solve
+msh >Position synced to Grid(5, 1), Angle: 0
+[SDBG] Solving map 6 in dry_run mode ...
+[PREID] before match=3/5 reach=15 perfect=0 bombs=2
+[PREIDCHK] verify source=preid-physical-missing-path wall0=(8,2) wall1=(9,3) expansion=0 bombs=0
+[PREIDCHK] verify source=preid-physical-missing-path wall0=(8,13) wall1=(9,14) expansion=0 bombs=0
+[PREIDCHK] verify source=preid-physical-missing-path wall0=(9,3) wall1=(10,4) expansion=0 bombs=0
+[PREIDCHK] verify source=preid-physical-missing-path wall0=(8,14) wall1=(9,15) expansion=0 bombs=0
+[PREIDCHK] verify source=preid-physical-missing-path wall0=(9,12) wall1=(10,13) expansion=0 bombs=0
+[PREIDCHK] verify source=preid-direct-bridge wall0=(10,3) wall1=(11,4) expansion=13602 bombs=2
+[PREIDCHK] reject wall0=(10,3) wall1=(11,4) reason=node_not_perfect node_match=4/5 phys_before=3/5
+[PREIDCHK] verify source=preid-direct-bridge wall0=(8,1) wall1=(9,2) expansion=13602 bombs=2
+[PREID] decision nodes=37 bomb_table=15 expansion_hits=8 overlap_hits=0 verified=7 useful=0 bomb_astar=13 push_astar=33
+[PREID] stop reason=no_candidate match=3/5 reach=15 bombs=2 rejected=0 applied=0
+[OBS-P1] accepted id='0' for digit at (8,6)
+[OBS-P1] accepted id='1' for digit at (9,6)
+[OBS-P1] accepted id='1' for digit at (9,7)
+[OBS-P1] accepted id='D' for box at (8,10)
+[OBS-P1] accepted id='A' for box at (9,10)
+[OBS-P1] accepted id='C' for box at (8,11)
+[OBS-P1] closure inference applied after box observation
+[OBS-BOMB] choose wall0=(10,12) wall1=(11,13) reachable=1 blocked=1 score=119696 bomb_cost=15 eval=2
+[BOMBEXEC] source=phase1-observation-unblock wall0=(10,12) wall1=(11,13) obs1=(11,15)
+[OBS-P1] accepted id='2' for digit at (11,15)
+[OBS-P1] closure inference applied after digit observation
+[SDBG] TOTAL elapsed_ms=974 (dry_run end)
+[SDBG]   build_ms=0 core_ms=0 (N/A)
+[SDBG] Solve ended. Replay frames: 82, moves: 81

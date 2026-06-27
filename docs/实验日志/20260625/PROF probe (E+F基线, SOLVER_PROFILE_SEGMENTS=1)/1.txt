@@ -1,0 +1,43 @@
+=== Solver Debug | Map: map_1 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(6,1) g1=(7,2)
+################
+#----#-2-----###
+#3-###------D--#
+#----#------#--#
+#----#------#--#
+#----#------#--#
+#@---#--C--##-1#
+#----#------#--#
+#-*--#-B-------#
+#--A-#--*---####
+#----#--------0#
+################
+---
+[SDBG] Map map_1 loaded, auto-detected mode: Semantic
+msh >sdbg_prof  
+[PROF] cmd entered (SOLVER_PROFILE_SEGMENTS=1)
+msh >Position synced to Grid(6, 1), Angle: 0
+[PROF] solving map 0 (map_1) ... (debug_stats off)
+[PREID] defer reason=multi_box_graph_perfect boxes=4 targets=4 reach=10 bombs=2
+[OBS-P1] accepted id='3' for digit at (3,2)
+[OBS-BOMB] choose wall0=(7,5) wall1=(8,6) reachable=6 blocked=1 score=619245 bomb_cost=35 eval=8
+[BOMBEXEC] source=phase1-observation-unblock wall0=(7,5) wall1=(8,6) obs1=(7,9)
+[OBS-P1] accepted id='B' for box at (9,8)
+[OBS-P1] accepted id='C' for box at (7,9)
+[OBS-P1] closure inference applied after box observation
+[OBS-P1] accepted id='2' for digit at (2,8)
+[OBS-P1] accepted id='1' for digit at (7,15)
+[OBS-P1] closure inference applied after digit observation
+
+[PROF] map 0 (map_1)  total=2302891068 cyc  (~3838151 us @600MHz)
+  SCAN  (open_list 找最小)        36236964 cyc    1%  (n=23667)
+  BFS   (玩家可达)              479147977 cyc   20%  (n=23637)
+  DIR   (方向评分)              162693232 cyc    7%  (n=23637)
+  EXPAND(扩展, 含 REDUCE)        601141054 cyc   26%  (n=23565)
+    +-> REDUCE(reduce_path_turns)   110690566 cyc    4%  (n=48073)
+  GOAL  (goal-dist BFS/子任务)    19727318 cyc    0%  (n=246)
+  SCORE (score_plan_actions)            17270 cyc    0%  (n=10)
+  [SUBTASK 函数体合计/聚合] 1329843622 cyc   57%  (n=246)
+  -- OTHER 拆分 (SCAN/BFS/DIR/EXPAND/GOAL 之外的全部) --
+  OTHER-子任务内(未细分)      30897077 cyc    1%   (setup + reconstruct_path + 容器增长)
+  OTHER-子任务外(solve 层)     973047446 cyc   42%   (矩阵/Hungarian/观察/replay; 含上面 SCORE)
