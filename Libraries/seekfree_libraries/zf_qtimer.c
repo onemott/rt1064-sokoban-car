@@ -154,7 +154,15 @@ void encoder_quad_init (encoder_index_enum encoder_n, encoder_channel1_enum ch1_
     QTMR_Deinit(qtimer_index[encoder_n / 2], (qtmr_channel_selection_t)(qtimer_cha));           // 复位外设
     QTMR_Init(qtimer_index[encoder_n / 2], (qtmr_channel_selection_t)(qtimer_cha), &qtmrConfig);// 重新初始化设置正确的参数
     
+    // 计数模式按 ENCODER_MODE_QUAD 切换 (2026-06-27 增):
+    //   0 = kQTMR_PriSrcRiseEdgeSecDir (Count & Direction, 原方向编码器)
+    //   1 = kQTMR_QuadCountMode        (真正交, A/B 两相 4x 解码)
+    // iomux 已在 qtimer_iomuxc 配好 CH1/CH2 两根线, 两模式共用同一对引脚.
+#if ENCODER_MODE_QUAD
+    QTMR_StartTimer(qtimer_index[encoder_n / 2], (qtmr_channel_selection_t)(qtimer_cha), kQTMR_QuadCountMode);
+#else
     QTMR_StartTimer(qtimer_index[encoder_n / 2], (qtmr_channel_selection_t)(qtimer_cha), kQTMR_PriSrcRiseEdgeSecDir);
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------------------------

@@ -25,6 +25,20 @@
 #include "common.h"
 #include "fsl_qtmr.h"
 
+// ============================================================================
+// ENCODER_MODE_QUAD — 编码器模式总开关 (2026-06-27 增, 配合硬件由方向编码器
+// 切换到正交编码器用).
+//   0 = 方向编码器 (Count & Direction, QTIMER mode = kQTMR_PriSrcRiseEdgeSecDir)
+//       保留 1 根 PULSE + 1 根 DIR 两路独立信号;
+//   1 = 正交编码器 (Quadrature, QTIMER mode = kQTMR_QuadCountMode, 4x 解码)
+//       需硬件已切换为 A/B 两相 90° 输出的编码器, 同时 motion_model.h
+//       里的 ENCODER_LINES 必须从 1024 切到 4096 (= 1024 物理线 × 4x 解码).
+//   默认 0: 不动现状, 行为完全等价于改动前.
+// ============================================================================
+#ifndef ENCODER_MODE_QUAD
+#define ENCODER_MODE_QUAD  (0)
+#endif
+
 typedef enum
 {
     QTIMER1_ENCODER1_CH1_C0  = 2 * 2, 
