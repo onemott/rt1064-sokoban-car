@@ -13,7 +13,7 @@ extern "C" {
 // 改动本宏后重新编译即生效. 不动第一套 (IMU963RA) 任何字节.
 // ============================================================
 #ifndef IMU2_ENABLED
-#define IMU2_ENABLED  (0)
+#define IMU2_ENABLED  (1)
 #endif
 
 // 引脚 / SPI / 量程宏: 永远可见 (宏定义不占内存, 仅文本替换).
@@ -63,6 +63,9 @@ extern float gyro_z_dps_b;     // 物理单位: 度/秒
 // 跟第一套 imu_heading_default_* 命名独立 (互不影响).
 float imu_heading_b_default_get_deg(void);
 void imu_heading_b_default_set_deg(float heading_deg);
+// 钉回 IMU2 默认航向. imu963ra.c (PIT_CH1) 启停分支跨文件调用,
+// 在 PIT_CH3 handler 内**不**调用 (避免双钉 race, 统一由 PIT_CH1 处理).
+void imu_heading_b_apply_default_now(void);
 void imu963ra_b_thread(void);
 #endif /* IMU2_ENABLED */
 

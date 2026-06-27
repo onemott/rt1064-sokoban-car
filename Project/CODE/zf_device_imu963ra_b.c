@@ -511,7 +511,9 @@ static float imu_heading_b_normalize_deg(float heading_deg)
     return heading_deg;
 }
 
-static void imu_heading_b_apply_default_now(void)
+// 非 static: imu963ra.c (PIT_CH1) 在 IMU2_ENABLED=1 启停分支里跨文件调用本函数,
+// 统一把第二套 current_angle_b 钉回默认航向, 避免在 PIT_CH3 handler 内重复钉造成 race.
+void imu_heading_b_apply_default_now(void)
 {
     // 第二套只更新自己的 current_angle_b, 不动 AngleSetpoint (避免覆盖 IMU1 的 PID setpoint).
     current_angle_b = g_imu_heading_b_default_deg;

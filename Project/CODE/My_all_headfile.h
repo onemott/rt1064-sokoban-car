@@ -1,5 +1,18 @@
 #ifndef _MY_ALL_HEADFILE_H
 #define _MY_ALL_HEADFILE_H
+
+// ============================================================
+// IMU2 全局开关 (2026-06-21 增, 2026-06-27 上提到此处)
+//   必须在 motion_model.h / imu963ra*.h 等任何引用 IMU2_ENABLED 的头文件之前定义,
+//   否则它们里面的 `#if IMU2_ENABLED` 块会因为宏未定义而当成 0,
+//   导致 extern current_angle_b / g_gyro_z_dps_b_shared 等声明被剔除,
+//   后续 .c 文件再 #if IMU2_ENABLED=1 引用就会报 undeclared identifier.
+//   imu963ra_b.h 内仍保留同名 #ifndef 防护, 不影响外部统一覆盖.
+// ============================================================
+#ifndef IMU2_ENABLED
+#define IMU2_ENABLED  (1)
+#endif
+
 #include "common.h"
 #include "zf_gpio.h"
 
