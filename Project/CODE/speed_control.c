@@ -341,6 +341,23 @@ void Pid_Init(void)
 }
 
 void encoder_init(void) {
+  // 按 ENCODER_MODE_QUAD 总开关切换 6 路编码器 init (2026-06-27 增):
+  //   0 = encoder_dir_init  (方向编码器, Count & Direction mode)
+  //   1 = encoder_quad_init (真正交 mode, A/B 两相 4x 解码)
+  // seekfree 库原 encoder_dir_init 是 encoder_quad_init 的空 shell wrapper (zf_qtimer.c:173-177),
+  // 两者调用同一个 QTMR 初始化路径; 本处分两个 init 走两条路径
+  // 是为了在预编译阶段就明确切换 mode 不会占位走错 (不同 mode
+  // 要 pulse 顺序 + dir 顺序都不同, 实际运行时需逐轮测试方向性).
+#if ENCODER_MODE_QUAD
+  encoder_quad_init(ENCODER_1, ENCODER_1_LSB, ENCODER_1_DIR);
+  encoder_quad_init(ENCODER_2, ENCODER_2_LSB, ENCODER_2_DIR);
+  encoder_quad_init(ENCODER_3, ENCODER_3_LSB, ENCODER_3_DIR);
+  encoder_quad_init(ENCODER_4, ENCODER_4_LSB, ENCODER_4_DIR);
+  
+  // Follower wheels encoders: ENCODER_5(右从动轮 朝前 B18/B19), ENCODER_6(左从动轮 朝侧 C9/C10)
+  encoder_quad_init(ENCODER_5, ENCODER_5_LSB, ENCODER_5_DIR);
+  encoder_quad_init(ENCODER_6, ENCODER_6_LSB, ENCODER_6_DIR);
+#else
   encoder_dir_init(ENCODER_1, ENCODER_1_LSB, ENCODER_1_DIR);
   encoder_dir_init(ENCODER_2, ENCODER_2_LSB, ENCODER_2_DIR);
   encoder_dir_init(ENCODER_3, ENCODER_3_LSB, ENCODER_3_DIR);
@@ -349,6 +366,7 @@ void encoder_init(void) {
   // Follower wheels encoders: ENCODER_5(右从动轮 朝前 B18/B19), ENCODER_6(左从动轮 朝侧 C9/C10)
   encoder_dir_init(ENCODER_5, ENCODER_5_LSB, ENCODER_5_DIR);
   encoder_dir_init(ENCODER_6, ENCODER_6_LSB, ENCODER_6_DIR);
+#endif
 }
 extern volatile int temp_angle,temp_speed;
 // regular_to_pulse
