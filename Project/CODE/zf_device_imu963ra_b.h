@@ -7,13 +7,15 @@ extern "C" {
 #endif
 
 // ============================================================
-// 第二套 IMU 总开关 (2026-06-21 增)
-// 0 = 不参与编译, 默认. .c 实现 + main.c 调用 + motion_model.c 定义全部不编
-// 1 = 启用. imu963ra_b_thread() 接入启动流程, PIT_CH3 5ms 起调度
-// 改动本宏后重新编译即生效. 不动第一套 (IMU963RA) 任何字节.
+// 第二套 IMU 开关引用 (2026-06-21 增, 2026-06-27 统一)
+//   ⚠ 此处不再定义 IMU2_ENABLED. 唯一真源是 My_all_headfile.h.
+//     原来 `#ifndef IMU2_ENABLED #define ... #endif` 兜底块已删除,
+//     原因: My_all_headfile.h 总是先于本头执行 (本文件第 3 行已 #include 它),
+//     兜底永远到不了, 反而被误当总开关时改在这里会静默失效 (踩过坑).
+//   想关掉 IMU2: 改 My_all_headfile.h 里的 #define IMU2_ENABLED.
 // ============================================================
 #ifndef IMU2_ENABLED
-#define IMU2_ENABLED  (1)
+#error "IMU2_ENABLED 未定义. 唯一真源是 My_all_headfile.h, 请确认包含顺序: 任何 .c 须先 #include \"My_all_headfile.h\"."
 #endif
 
 // 引脚 / SPI / 量程宏: 永远可见 (宏定义不占内存, 仅文本替换).

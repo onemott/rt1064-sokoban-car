@@ -592,8 +592,16 @@ void imu963ra_b_thread(void)
 {
   if (imu963ra_b_init()) {
     rt_kprintf("IMU963RA_B init error.\n"); //
-  } else
+    // alive 保持初值 0, 融合路径自动 fallback 到 IMU1 单独积分, 不会出现 ω/2 退化.
+  } else {
     pit_interrupt_ms(PIT_CH3, 5);
+    // [imu2-alive-guard 2026-06-27] init 通过 + PIT 注册后才置 alive=1.
+    //   只有走到这里, PIT_CH3 才真的会跑 imu963ra_b_pit_handler 并写 g_gyro_z_dps_b_shared,
+    //   融合 (gyro_z_dps + g_gyro_z_dps_b_shared) * 0.5f 才有意义.
+    //   init 失败 / 自检 timeout / SPI 不通 → alive=0, PIT_CH1 fallback IMU1 单独积分,
+    //   行为完全等价 IMU2_ENABLED=0, 90° 还是 90°.
+    g_imu2_alive = 1;
+  }
 }
 
 MSH_CMD_EXPORT(imu963ra_b_thread, imu963ra_b thread example);

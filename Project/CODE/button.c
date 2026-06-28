@@ -98,19 +98,14 @@ void button_entry(void *parameter) {
                  (unsigned int)delta_ms);
     } else {
       s_phy_key4_last_release_tick_ms = now_tick_ms;
-      // 原逻辑先 release(key4_sem) 再 trytake(key4_sem) 存在竞争窗口，
-      // 已改为先判断 switch 状态再决定释放目标，两路径互斥。
-//      if(switch1_status==0&&switch2_status==0)
-//      {
-//        rt_sem_release(menu_key4_sem);
-//      }
-//      else
-      {
-        int key4_ret = semantic_manual_request_phase0_start_from_source("phy", now_tick_ms);
-        if (key4_ret != 0) {
-          rt_sem_release(key4_sem);
-        }
-      }
+      // 2026-06-27 [ISR-safety-fix]
+      //   button_entry 是 hard timer (无 RT_TIMER_FLAG_SOFT_TIMER), 跑在 SysTick ISR.
+      //   原 dac9bc2 在此直调 semantic_manual_request_phase0_start_from_source(...),
+      //   当 SWITCH4=ON + state=MAP_READY 时会一路深入到 rt_sem_create / rt_thread_delay,
+      //   触发 "shall not be used in ISR" assertion (ipc.c:271).
+      //   契约: timer ISR 只做边沿检测+防抖+释放 sem, 业务交给 main.c key4_sem 主循环
+      //   (在线程上下文里调同一个 semantic_manual_request_..., 行为完全一致).
+      rt_sem_release(key4_sem);
       rt_mb_send(buzzer_mailbox, 1);
     }
   }

@@ -568,8 +568,14 @@ void imu963ra_pit_handler(void *parm)
         //   gyro_z_dps_b 由 imu963ra_b_pit_handler (PIT_CH3, 5ms) 异步写入.
         //   volatile float 4-byte aligned atomic 读 (ARM Cortex-M7), 无撕裂.
         //   两套航向 (current_angle + current_angle_b) 都用 fused, 单点算避免 PIT_CH1/PIT_CH3 双重积分 race.
+        // [imu2-alive-guard 2026-06-27] g_imu2_alive=0 时 fallback IMU1 单独积分.
+        //   原版无条件 (gyro_z_dps + g_gyro_z_dps_b_shared) * 0.5 在 IMU2 静默挂掉
+        //   (init 失败 / SPI 不通 / chip 不在) 时退化成 ω/2, 表现 90° 实转 180°,
+        //   这次踩过坑加 alive 守门.
         {
-            float gyro_z_fused = (gyro_z_dps + g_gyro_z_dps_b_shared) * 0.5f;
+            float gyro_z_fused = g_imu2_alive
+                                 ? (gyro_z_dps + g_gyro_z_dps_b_shared) * 0.5f
+                                 : gyro_z_dps;
             current_angle  += gyro_z_fused * 0.005f;
             current_angle_b += gyro_z_fused * 0.005f;
         }

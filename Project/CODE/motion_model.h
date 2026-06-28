@@ -59,7 +59,7 @@ extern "C" {
 //   KEY5 / KEY4 / 老发车逻辑 / 任何 IPC 资源**完全不动** — 这次只加"在 main.c KEY1/3 块里 #if 一下" + serial_uart.c 一处
 //   volatile int g_depart_direction 声明. 0=none, 1=up, 2=down, 3=left, 4=right. 不用 enum (跨 C/C++ 链接简单)
 //   0/1/2/3/4 跟 v1 一样的语义, 只是类型从 enum 简化为 int
-#define ENABLE_DEPART_DIR_KEYS (1)
+#define ENABLE_DEPART_DIR_KEYS (0)
 // [strict-inner-pd 2026-06-03] 严格独立内层 PD 总开关 (预编译, 替代旧 AXIS_LOCK_INNER_PD_ENABLED)
 //   1=开启: 丢弃 v_profile (合成方向), 主轴 X/副轴 Y 各跑一套独立 PD, 各有限幅, 副轴不参与 v_mag 合成限幅
 //        主轴 err_x = target_x - current_x, v_x = Kp_x * err + Kd_x * d_err
@@ -715,6 +715,12 @@ extern float current_angle_b;
 //   PIT_CH3 (IMU2 5ms) 写入, PIT_CH1 (IMU1 5ms) 读取. volatile 保证可见性,
 //   float 4 字节 ARM Cortex-M7 对齐读 atomic (单指令读, 无撕裂).
 extern volatile float g_gyro_z_dps_b_shared;
+// [imu2-alive-guard 2026-06-27] IMU2 init 成功后才置 1; 融合路径仅在 alive=1 时取
+//   平均, 否则 fallback IMU1 单独积分. 防"打开 IMU2_ENABLED 但 IMU2 静默挂掉"
+//   退化成 ω/2 → 2× 转角的事故.
+//   写: imu963ra_b_thread, init 成功 + pit_interrupt_ms 返回后置 1.
+//   读: PIT_CH1 (imu963ra.c fusion 分支), volatile int ARM 单指令读 atomic.
+extern volatile int g_imu2_alive;
 #endif
 extern uint8_t position_integration_enabled;
 extern SimpleKF_t g_simple_kf;

@@ -221,6 +221,11 @@ float current_angle_b = 0.0f; // Initialized by IMU2 (zf_device_imu963ra_b.c)
 // [imu2-fusion 2026-06-21] IMU1+IMU2 角速度融合共享变量.
 //   PIT_CH3 写, PIT_CH1 读. volatile float 4-byte aligned atomic (ARM Cortex-M7).
 volatile float g_gyro_z_dps_b_shared = 0.0f;
+// [imu2-alive-guard 2026-06-27] IMU2 健康标志. 默认 0 = 未就绪;
+//   imu963ra_b_thread() 在 imu963ra_b_init() 成功 + pit_interrupt_ms 注册后置 1.
+//   PIT_CH1 融合分支据此决定: alive=1 走平均, alive=0 fallback IMU1 单独积分.
+//   写一次/读频繁, 不需要任何锁; volatile int 4-byte ARM 单指令读 atomic.
+volatile int g_imu2_alive = 0;
 #endif
 float current_angle_xunji = 0;
 uint16 current_angle_start_flag = 0;
@@ -303,11 +308,11 @@ const MotionProfileConfig g_profile_short_slide = {
 //   横向列保留跟纵向相同的数字, 是为了让 LATERAL_*_SCALE=1.0 时新旧行为完全等价 (零行为变化).
 const MotionProfileConfig g_profile_grid[3][2] = {
     // bucket = MOTION_BUCKET_NORMAL (NORMAL × FWD_BACK / NORMAL × LATERAL)
-    { {2.25f, 7.0f, 2.0f, 0.05f, 8.0f}, {1.5f, 8.0f, 2.0f, 0.05f, 8.0f} },
+    { {1.8f, 1.0f, 5.0f, 0.05f, 8.0f}, {1.7f, 6.0f, 2.0f, 0.05f, 8.0f} },
     // bucket = MOTION_BUCKET_LONG   (LONG × FWD_BACK / LONG × LATERAL)
-    { {2.25f, 7.0f, 2.0f, 0.05f, 8.0f}, {1.5f, 8.0f, 2.0f, 0.05f, 8.0f} },
+    { {1.8f, 1.0f, 5.0f, 0.05f, 8.0f}, {1.7f, 6.0f, 2.0f, 0.05f, 8.0f} },
     // bucket = MOTION_BUCKET_SHORT  (SHORT × FWD_BACK / SHORT × LATERAL)
-    { {1.0f, 4.0f, 1.0f, 0.05f, 0.0f}, {1.0f, 4.0f, 1.0f, 0.05f, 0.0f} },
+    { {1.0f, 4.0f, 1.0f, 0.05f, 0.0f}, {1.7f, 4.0f, 1.0f, 0.05f, 0.0f} },
 };
 
 // 2026-06-12 [6档-profile-fix-v5] direction 判定 helper — 数学对的标准反投影 + 虚拟车头 yaw

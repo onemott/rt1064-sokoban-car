@@ -2,16 +2,22 @@
 #define _MY_ALL_HEADFILE_H
 
 // ============================================================
-// IMU2 全局开关 (2026-06-21 增, 2026-06-27 上提到此处)
+// IMU2 全局开关 — 唯一真源 (single source of truth, 2026-06-27 统一)
+//   0 = 不参与编译 (默认). imu963ra_b.c / main.c / motion_model.c 全部 #if 块剔除.
+//   1 = 启用. imu963ra_b_thread() 接入启动流程, PIT_CH3 5ms 起调度.
+//
+//   ⚠ 改本宏前请先看完: 不要在 imu963ra_b.h / Keil Preprocessor Symbols 等任何
+//     其它位置再 #define 同名宏, 否则 "先到先得" 会让此处改动静默失效.
+//     imu963ra_b.h 已用 #error 守住, 任何重复定义会在编译期炸出来.
+//
 //   必须在 motion_model.h / imu963ra*.h 等任何引用 IMU2_ENABLED 的头文件之前定义,
-//   否则它们里面的 `#if IMU2_ENABLED` 块会因为宏未定义而当成 0,
-//   导致 extern current_angle_b / g_gyro_z_dps_b_shared 等声明被剔除,
+//   否则它们里面的 `#if IMU2_ENABLED` 块会因宏未定义当成 0, extern 声明被剔除,
 //   后续 .c 文件再 #if IMU2_ENABLED=1 引用就会报 undeclared identifier.
-//   imu963ra_b.h 内仍保留同名 #ifndef 防护, 不影响外部统一覆盖.
 // ============================================================
-#ifndef IMU2_ENABLED
-#define IMU2_ENABLED  (1)
+#ifdef IMU2_ENABLED
+#error "IMU2_ENABLED 已在更早位置被定义. 唯一真源是 My_all_headfile.h, 检查 Keil Preprocessor Symbols / 其它头文件不要重复定义."
 #endif
+#define IMU2_ENABLED  (0)
 
 #include "common.h"
 #include "zf_gpio.h"
