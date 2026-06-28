@@ -40,3 +40,25 @@ debug6.log
 
 # 串口实时日志 (运行时 append)
 docs/plans/COM*_*.txt
+
+# =====================================================================
+# OpenART 视觉脚本 — 工作副本 / 历史 / 训练集 / 例程 (2026-06-28)
+#   这些是 FYH 工作副本 / 中间产物, 不进仓库, 各自在 local 保留即可
+# =====================================================================
+
+# 训练数据集 (体积大, 仓库不需要; 当前已在 openartplus_class/synthetic_digit_dataset/)
+openartplus_class/synthetic_digit_dataset/
+openartplus_map/synthetic_digit_dataset/
+
+# 老副本 / history / 调试样本 (FYH 工作副本)
+**/history/
+**/lastmain/
+**/hismain/
+**/his_model/
+**/his-record/
+**/docx/
+**/debugphoto/
+**/scripts/
+
+# OpenART Plus 厂商例程副本 (中文目录, GBK 文件名)
+/**/【例程】*/
