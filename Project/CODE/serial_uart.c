@@ -893,6 +893,7 @@ lpuart_handle_t openart8_g_lpuartHandle;
 uint8 uart8_rx_buf[UART8_RX_BUF_SIZE];  // 接收缓冲区
 volatile uint16_t uart8_rx_index = 0;          // 写入位置索引（Write Index）
 volatile uint16_t uart8_rx_read_index = 0;     // 读取位置索引（Read Index）
+volatile uint8_t  g_uart8_ring_overflow_flag = 0u;  /* 码 8: ISR 检测到环形溢出时置位, omvmap 消费 */
 volatile bool data8_ready = false;     // 接收完成标志
 uint8 rx8_byte;
 
@@ -2187,6 +2188,8 @@ static void start_zone_handoff_complete_with_valid_map(void)
        } else {
            g_start_zone_solver_wait_active = 0u;
            g_start_zone_solver_wait_generation++;
+           /* 码 8: handoff_abs 线程创建失败 → handoff 流程死, leave_start 无法启动 */
+           buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
            rt_kprintf("[START-HANDOFF] Failed to create fresh-ABS wait thread. Reset handoff for safe retry.\n");
            start_diag_dump_context("handoff_wait_fresh_abs_thread_fail",
                                    "auto",
@@ -2212,6 +2215,10 @@ static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter)
    const uint32_t wait_generation = (uint32_t)(uintptr_t)parameter;
    const uint32_t seq_floor = g_start_zone_solver_wait_seq_floor;
    uint32_t last_log_tick_ms = 0u;
+   /* 码 6 第二处: handoff 阶段 fresh-ABS 永等盲区 (原版无超时, ABS 不来该线程永远轮询)。
+    * 30s 是 SD_ARMED_NOMAP_TIMEOUT_MS (60s) 的一半, 比 NOMAP 超时早响避免双报警同时叠加。 */
+   const uint32_t wait_start_tick_ms = rt_tick_get();
+   const uint32_t WAIT_FRESH_ABS_TIMEOUT_MS = 30000u;
 
    while (1) {
        OpenmvAbsCommittedSnapshot snapshot = {0};
@@ -2229,6 +2236,12 @@ static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter)
        if (start_zone_handoff_get_state() != START_ZONE_HANDOFF_MAP_READY) {
            rt_kprintf("[START-HANDOFF] fresh-ABS wait aborted because handoff state=%s.\n",
                       start_zone_handoff_state_name(start_zone_handoff_get_state()));
+           break;
+       }
+       /* 30s 兜底: ABS 一直不来导致该线程永等 -> 码 6 + 退出, 让外层 handoff 走 NOMAP 超时路径 */
+       if ((now_tick_ms - wait_start_tick_ms) > WAIT_FRESH_ABS_TIMEOUT_MS) {
+           buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_DATA_FAIL);
+           rt_kprintf("[START-HANDOFF] fresh-ABS wait 30s timeout, ABS link dead, code 6\n");
            break;
        }
 
@@ -2590,7 +2603,50 @@ static void openmv_map_thread_entry(void* parameter) {
    char uart5_line[UART5_RX_BUF_SIZE];
    uint32_t last_uart4_drop_report = 0;
    uint32_t last_uart5_drop_report = 0;
+   /* 码 1 (UART8_SILENT_BOOT): 启动后 5s 内 UART8 0 字节, 摄像头未上电/接线断/波特率错。
+    * 只触发一次, uart8_rx_index>0 即拆除哨兵; 5s 后无论是否触发都拆除, 避免比赛运行期
+    * 视觉短暂静默误鸣。性能轻量: 5s 窗口内每 20ms 仅 1 tick 比较, 拆除后该分支永不再走;
+    * 比原版每 20ms 跑 (now-boot)*1000/TPS 的 64-bit 乘除省一个数量级。 */
+   const rt_tick_t boot_silence_deadline = rt_tick_get() +
+       (rt_tick_t)((5000u * RT_TICK_PER_SECOND) / 1000u);
+   bool boot_silence_check_armed = true;
+   /* 码 6 第三处 (VISUAL_DATA_FAIL): 运行期 ABS 断流监测。曾收过 ABS 后, 距上次 > 3s 即触发。
+    * 不依赖 omvpath_busy (跨模块 static 不暴露), 以"曾收过 ABS"作为车在工作的隐含前提;
+    * 静止段未识别地图也算 ABS 链路问题, 码 6 合理。set_persistent_error 内部对同 digit 重复设置
+    * 直接 no-op, 所以 20ms 高频调用零成本。 */
+   const rt_tick_t abs_stale_threshold_ticks = (rt_tick_t)((3000u * RT_TICK_PER_SECOND) / 1000u);
    while (1) {
+       /* 启动哨兵: 见到字节 -> 拆除; 5s 到期仍 0 字节 -> 码 1。
+        * deadline 减法的最高位 = 0 表示 now >= deadline (无符号回绕安全, 32-bit tick) */
+       if (boot_silence_check_armed) {
+           if (uart8_rx_index != 0) {
+               boot_silence_check_armed = false;
+           } else if (((rt_tick_t)(rt_tick_get() - boot_silence_deadline)) <
+                      (rt_tick_t)0x80000000u) {
+               buzzer_set_persistent_error(BUZZ_DIGIT_UART8_SILENT_BOOT);
+               rt_kprintf("[UART8] boot silence: no byte in 5s, camera link suspect\r\n");
+               boot_silence_check_armed = false;
+           }
+       }
+
+       /* 码 6 (VISUAL_DATA_FAIL) 运行期 ABS 断流监测: 曾收过 ABS 但距上次 > 3s。
+        * set_persistent_error 同 digit 重复设置内部 no-op, 高频调用零开销。
+        * 新关启动时 omvpath_thread_entry 会 clear, 避免错误循环跨关。 */
+       {
+           uint32_t abs_last = openmv_abs_update_tick_ms;
+           if (abs_last != 0u &&
+               (rt_tick_t)(rt_tick_get() - abs_last) > abs_stale_threshold_ticks) {
+               buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_DATA_FAIL);
+           }
+       }
+
+       /* 码 8 (SYSTEM_FAULT) UART8 环形缓冲溢出消费: ISR 置 flag, 这里转 buzzer 调用 */
+       if (g_uart8_ring_overflow_flag != 0u) {
+           g_uart8_ring_overflow_flag = 0u;  /* 清 flag 后下次再溢出可再触发 */
+           buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
+           rt_kprintf("[UART8] ring buffer overflow detected (writer overtook reader), code 8\r\n");
+       }
+
        // 从软件环形缓冲区读取数据并解析
        while (uart8_rx_read_index != uart8_rx_index) {
            uint8 b = uart8_rx_buf[uart8_rx_read_index];
@@ -2871,6 +2927,9 @@ static void openmv_map_thread_entry(void* parameter) {
                    second_departure_set_error(SD_ERR_ARMED_NOMAP_TIMEOUT, "NOMAP not received within timeout");
                    rt_kprintf("[SD-ERR] ARMED_WAIT_NOMAP timeout %dms > %dms, handoff stuck\n",
                               (int)elapsed_ms, (int)SD_ARMED_NOMAP_TIMEOUT_MS);
+                   /* 码 2 (..▬▬▬): 60s 未收到 NOMAP, 摄像头无响应或电源/接线问题。
+                    * buzzer 层 5s 同 digit 限频会避免被反复打印路径刷屏 (见 buzzer.c)。 */
+                   buzzer_set_persistent_error(BUZZ_DIGIT_ARMED_NOMAP_TIMEOUT);
                    // 不自动重置状态机，仅报错。让用户通过屏幕看到问题。
                    sd_armed_enter_tick = rt_tick_get(); // 重置计时避免反复打印
                }
@@ -2975,6 +3034,14 @@ void openmv_uart5_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t 
 void openart_uart8_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t status, void *userData) {
    // 收到一个字节
    if (kStatus_LPUART_RxIdle == status) {
+       /* 码 8 (SYSTEM_FAULT) ring overflow 检测: 写指针即将追上读指针 (差 1 槽即满)。
+        * ISR 上下文不能调 buzzer (用 mailbox 走 RTOS), 仅置 flag, omvmap 线程消费置 buzzer。
+        * 一旦溢出, 视觉数据丢字节, 后续 ABS/MAP 帧解析会乱码。 */
+       uint16_t next_write = uart8_rx_index + 1u;
+       if (next_write >= UART8_RX_BUF_SIZE) next_write = 0u;
+       if (next_write == uart8_rx_read_index) {
+           g_uart8_ring_overflow_flag = 1u;
+       }
        // 存入软件环形缓冲区
        uart8_rx_buf[uart8_rx_index] = rx8_byte;
        uart8_rx_index++;
@@ -2996,6 +3063,10 @@ void serial_uart_init(void)
        rt_thread_t tid = rt_thread_create("omvmap", openmv_map_thread_entry, RT_NULL, 8192, 15, 10);
        if (tid != RT_NULL) {
            rt_thread_startup(tid);
+       } else {
+           /* 码 8: omvmap 线程创建失败 (heap 不足 / 名字冲突), 视觉链彻底瘫 */
+           buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
+           rt_kprintf("[BOOT] omvmap thread create FAILED, vision link dead, code 8\r\n");
        }
    }
 	uart_init(USART_8, 115200, UART8_TX_D16, UART8_RX_D17);

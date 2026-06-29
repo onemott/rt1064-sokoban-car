@@ -143,7 +143,12 @@ rt_err_t fault_monitor_exception_hook(void *context)
 
     rt_kprintf("[FAULT] hard fault captured before default handler.\r\n");
     fault_monitor_print_snapshot("[FAULT]");
-    return -RT_ERROR;
+
+    /* HardFault 兜底: 直 GPIO bitbang 蜂鸣 (绕过 RTOS, buzzer 线程可能已死)。
+     * 不返回, 进入 while(1) 长鸣循环, 跟所有正常错误码区分。
+     * 调用方应通过返回 -RT_ERROR 让 RTOS 走 default handler, 但 buzzer 兜底先进入永久警报。 */
+    buzzer_hardfault_bitbang();
+    return -RT_ERROR;  /* 不会到达, buzzer_hardfault_bitbang 已 while(1) */
 }
 
 void fault_monitor_capture_simple(uint32_t fault_type, const char *stage_tag)
@@ -155,6 +160,9 @@ void fault_monitor_capture_simple(uint32_t fault_type, const char *stage_tag)
 
 void fault_monitor_halt(void)
 {
+    /* Halt 时也走 GPIO 长鸣兜底, 跟正常错误码区分。
+     * 调用方多在 fault_monitor_capture_simple() 之后, 已打 snapshot。 */
+    buzzer_hardfault_bitbang();
     while (1)
     {
     }

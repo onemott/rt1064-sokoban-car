@@ -421,6 +421,12 @@ extern int motion_dir_from_global_dxdy(int dx, int dy);
 #define MOVE_TOTAL_TIMEOUT_MS               (15000u) // 总超时时间：15 秒
 #define MOVE_STUCK_TIMEOUT_MS               (2000u)  // 卡死判定时间：2 秒
 #define MOVE_STUCK_MIN_PROGRESS_CM          (0.5f)   // 卡死最小进度：0.5 cm
+/* 软超时硬兜底: 无论 MOVE_EXIT_MODE 怎么选, 单段 move_to_position_internal
+ * 都不允许跑超过 20 秒. EXPERIMENTAL_NO_VISUAL_FAIL 模式把传统超时全关了,
+ * 这里是最后一道防线, 命中即 buzzer 莫斯码 51 + motion_cancel + ABORTED 退出.
+ * 阈值 > MOVE_TOTAL_TIMEOUT_MS (15s), 老模式下永远先走 buzzer_try_send(3),
+ * 该兜底只在实验模式下兜出沉默死循环. */
+#define MOVE_SOFT_TIMEOUT_MS                (20000u) // 软超时硬兜底：20 秒
 #define MOVE_VISUAL_LOCK_WINDOW_MS          (1200u)  // 视觉锁定判定窗口：1.2 秒
 #define MOVE_VISUAL_LOCK_MIN_VISUAL_FRAMES  (4u)     // 最小有效视觉帧数：4 帧
 #define MOVE_VISUAL_LOCK_MIN_POS_DELTA_CM   (0.5f)   // 最小位置变化：0.5 cm

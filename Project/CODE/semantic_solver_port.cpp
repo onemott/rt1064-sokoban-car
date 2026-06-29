@@ -235,6 +235,10 @@ static void my_sleep_ms(int ms) {
     rt_thread_mdelay(ms);
 }
 static volatile bool openmv_path_busy = false;
+/* 标记 execute_plan_step_by_step 是否在本次 solve() 内中途失败上抛。
+ * 由失败返回点置 true, omvpath_thread_entry 启动时清零, 用来防止"码 41 响完后又来一个成功双响"。
+ * volatile 是因为 solve thread 写、omvpath_thread_entry 读 (同一线程内但跨函数, 保守起见)。 */
+static volatile bool g_omv_solver_exec_failed = false;
 static char openmv_map_cache[256];
 static void openmv_show_path_on_lcd(const SimpleVector<point>& path);
 static volatile int g_demo_enabled = 1;
@@ -896,8 +900,20 @@ static bool semantic_manual_consume_visual_segment_limits(int target_row, int ta
         return false;
     }
 
+    /* 码 7 (VISUAL_RETRY_LOOP): 视觉段限自循环重试上限。原版无上限 → 套娃, 撞码 5 才退。
+     * 8 次后跳出, 让上层 execute_plan 看到 VISUAL_SEGMENT_LIMIT 走 false 退出 (码 4),
+     * 同时码 7 持续播报告知"是视觉段重试卡了, 不是底层运动 stuck"。 */
+    int retry_count = 0;
+    const int max_retries = 8;
+
     while (1) {
         if (*result == MOVE_RESULT_VISUAL_SEGMENT_LIMIT) {
+            if (++retry_count > max_retries) {
+                buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_RETRY_LOOP);
+                rt_kprintf("[VIS_GUIDE] segment retry loop >%d at target=(%d,%d), abort, code 7\n",
+                           max_retries, target_row, target_col);
+                return false;
+            }
             VisualGuideSegmentStatus status = {0};
             visual_guide_debug_get_status(&status);
 
@@ -1078,8 +1094,18 @@ static bool semantic_manual_consume_visual_segment_limits_float(float target_row
     const int target_row_display = semantic_visual_target_to_display_1based(target_row_1based);
     const int target_col_display = semantic_visual_target_to_display_1based(target_col_1based);
 
+    /* 码 7 (VISUAL_RETRY_LOOP): float 版段限套娃, 同 int 版 8 次上限 */
+    int retry_count = 0;
+    const int max_retries = 8;
+
     while (1) {
         if (*result == MOVE_RESULT_VISUAL_SEGMENT_LIMIT) {
+            if (++retry_count > max_retries) {
+                buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_RETRY_LOOP);
+                rt_kprintf("[VIS_GUIDE] float segment retry loop >%d at target=(%.2f,%.2f), abort, code 7\n",
+                           max_retries, (double)target_row_1based, (double)target_col_1based);
+                return false;
+            }
             VisualGuideSegmentStatus status = {0};
             visual_guide_debug_get_status(&status);
 
@@ -9057,6 +9083,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;
                     motion_consume_inherited_angle_protection();
                     move_clear_segment_preview();
+                    buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL); g_omv_solver_exec_failed = true;
                     return false;
                 }
             } else {
@@ -9098,6 +9125,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                         g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;
                         motion_consume_inherited_angle_protection();
                         move_clear_segment_preview();
+                        buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL); g_omv_solver_exec_failed = true;
                         return false;
                     }
                 } else {
@@ -9115,6 +9143,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;
                     motion_consume_inherited_angle_protection();
                     move_clear_segment_preview();
+                    buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL); g_omv_solver_exec_failed = true;
                     return false;
                 }
             }
@@ -9134,6 +9163,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         {
             if (!handle_pose_sync_after_motion(player, target_pos, "after push/boom",
                                                action_sync_offset_x, action_sync_offset_y)) {
+                buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL); g_omv_solver_exec_failed = true;
                 return false;
             }
         }
@@ -9288,6 +9318,9 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         }
 
         if (!dry_run && !semantic_manual_pause_if_stepwise(SEMANTIC_MANUAL_STATE_PAUSED_STEP, last_action_status)) {
+            /* 码 41: stepwise 暂停等待外部命令失败 (g_manual_solver_sem ERROR 等),
+             * 走的也是 execute_plan_step_by_step 中止路径 */
+            buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL); g_omv_solver_exec_failed = true;
             return false;
         }
     }
@@ -11850,7 +11883,8 @@ void SemanticSolver::solve() {
                         if (!dry_run) {
                         wifi_spi_send_string("#STUCK#Path blocked by obstacles");
                         wifi_spi_udp_send_now();
-                        buzzer_try_send(3);
+                        /* 码 9 (SOLVE_DEADEND): Phase 2 增量求解判定无解, pending 任务无法完成 */
+                        buzzer_set_persistent_error(BUZZ_DIGIT_SOLVE_DEADEND);
                         }
                         phase2_stuck = true;
                         break;
@@ -12123,7 +12157,8 @@ void SemanticSolver::solve() {
                         if (!dry_run) {
                         wifi_spi_send_string("#STUCK#Path blocked by obstacles");
                         wifi_spi_udp_send_now();
-                        buzzer_try_send(3);
+                        /* 码 9 (SOLVE_DEADEND): Phase 2 增量求解判定无解, pending 任务无法完成 */
+                        buzzer_set_persistent_error(BUZZ_DIGIT_SOLVE_DEADEND);
                         }
                         phase2_stuck = true;
                         break;
@@ -12279,6 +12314,8 @@ void SemanticSolver::solve() {
     if (MAX_AUTO_RUN_LIMIT > 0 && g_auto_run_count >= MAX_AUTO_RUN_LIMIT) {
         PRINT_MSG("Reached maximum auto run limit (%d). Halting.\n", MAX_AUTO_RUN_LIMIT);
         second_departure_set_error(SD_ERR_MAX_RUN_REACHED, "auto run limit reached");
+        /* 码 9 (SOLVE_DEADEND): 自动发车次数用完, 比赛回合数到顶 */
+        buzzer_set_persistent_error(BUZZ_DIGIT_SOLVE_DEADEND);
         ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "宸茶揪鏈€澶у彂杞︽鏁?鍋滄杩愯");
         return; // 达到次数限制,不再下放 $REMAP$ 和换地图,直接踢起流程
     }
@@ -12494,10 +12531,16 @@ static void openmv_path_wifi_thread_entry(void* parameter) {
 
 static void openmv_path_thread_entry(void* parameter) {
     fault_monitor_mark(FAULT_BC_OMVPATH_ENTRY, "omvpath_entry");
+    g_omv_solver_exec_failed = false;  /* 进新一关清零, 末尾据此决定 41 / 33 / 成功双响 */
+    buzzer_clear_persistent_error();   /* 新关启动清掉上一关遗留的错误循环 */
     openmv_fill_map_buffer(openmv_map_cache);
     semantic_diag_dump_start_context("omvpath_thread_entry", openmv_map_cache);
     if (!map_buffer) {
         semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "map buffer null");
+        /* 码 3: 求解入口失败 (合并 map_buffer null / solver alloc null / state ERROR),
+         * kprintf 文本区分具体原因。自动模式 (g_manual_debug_enabled=0) 原来完全静默。 */
+        buzzer_set_persistent_error(BUZZ_DIGIT_OMV_ENTRY_FAIL);
+        rt_kprintf("[OMVPATH] ENTRY FAIL: map_buffer NULL\r\n");
         rt_mutex_take(openmv_path_mutex, RT_WAITING_FOREVER);
         openmv_path_busy = false;
         rt_mutex_release(openmv_path_mutex);
@@ -12521,13 +12564,33 @@ static void openmv_path_thread_entry(void* parameter) {
         openmv_send_path(path, solver->rows);
         solver->~SemanticSolver();
         solver_free(solver);
+        /* 码 3 (OMV_ENTRY_FAIL) / 0 (OK) / 4 (EXEC_FAIL): solve() 已返回, 三档分流。
+         * - g_omv_solver_exec_failed=true: execute_plan_step_by_step 中途 abort,
+         *   码 4 已在失败位置响过, 这里静默 (避免成功声混在错误声后给"已完成"错觉)。
+         * - state==ERROR: solver 内部其它路径上抛 (Phase 0/1 已有局部 buzzer 兜底),
+         *   码 3 (与入口失败合并发声, kprintf 文本区分)。
+         * - 其它 (FINISHED/RUNNING): 视为本关完成, 码 0 长划 (▬▬▬▬▬, ~3.9s 悠扬)。 */
+        if (g_omv_solver_exec_failed) {
+            /* 沉默, 码 4 已响 */
+        } else if (g_manual_debug_state == SEMANTIC_MANUAL_STATE_ERROR) {
+            buzzer_set_persistent_error(BUZZ_DIGIT_OMV_ENTRY_FAIL);
+            rt_kprintf("[OMVPATH] SOLVE_RETURN with state=ERROR\r\n");
+        } else {
+            buzzer_play_morse_digit(BUZZ_DIGIT_OK);
+        }
         if (g_manual_debug_enabled &&
             g_manual_debug_state == SEMANTIC_MANUAL_STATE_RUNNING) {
             semantic_manual_set_state(SEMANTIC_MANUAL_STATE_FINISHED, "solver returned");
             g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_NONE;
         }
-    } else if (g_manual_debug_enabled) {
-        semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "solver alloc failed");
+    } else {
+        /* 码 3 (合并入口失败): solver_malloc 返回 NULL (OOM / heap 损坏)。
+         * 原代码仅在 g_manual_debug_enabled 下 set_state(ERROR), 自动模式完全静默。 */
+        buzzer_set_persistent_error(BUZZ_DIGIT_OMV_ENTRY_FAIL);
+        rt_kprintf("[OMVPATH] ENTRY FAIL: solver_malloc returned NULL\r\n");
+        if (g_manual_debug_enabled) {
+            semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "solver alloc failed");
+        }
     }
     rt_mutex_take(openmv_path_mutex, RT_WAITING_FOREVER);
     openmv_path_busy = false;
@@ -14418,7 +14481,8 @@ void SemanticSolver::classic_solve_phase2() {
         if (!dry_run) {
             wifi_spi_send_string("#STUCK#Classic solver stuck");
             wifi_spi_udp_send_now();
-            buzzer_try_send(3);
+            /* 码 9 (SOLVE_DEADEND): Classic 求解器卡死, 走 greedy 全失败, 算法判定无解 */
+            buzzer_set_persistent_error(BUZZ_DIGIT_SOLVE_DEADEND);
         }
     }
 }

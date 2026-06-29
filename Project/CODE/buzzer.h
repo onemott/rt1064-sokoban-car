@@ -13,16 +13,61 @@ extern rt_mailbox_t buzzer_mailbox;
 void buzzer_init(void);
 void buzzer_try_send(int beep_count);
 
-/* 莫斯码 0-9 数字播放, 用于区分多种报错类型 (与 buzzer_try_send 共用同一线程/邮箱)
- *   buzzer_play_morse_digit(d): 播放单个数字  d ∈ [0,9]
- *   buzzer_play_morse_code(c):  播放十进制错误码  c ∈ [0,9999]
- *                               数字之间留 letter gap, 末尾留 word gap
+/* 莫斯码 0-9 数字播放 (一次性, 5s 同 digit 限频)。
+ *   buzzer_play_morse_digit(d): 播放单个数字 d ∈ [0,9]
+ *   buzzer_play_morse_code(c):  保留接口, 当前 debug 系统不用
  * 时间基: 单位 = 150ms (DOT=1u, DASH=3u, intra=1u, letter=3u, word=7u)
- * 完整一个数字最长约 5*(3+1)+6 = 26u ≈ 3.9s; 4 位数最坏约 16s
- * 非阻塞: 内部入邮箱后立即返回, 实际播放在 buzzer 线程进行
+ * 完整一个数字最长约 5*(3+1)+6 = 26u ≈ 3.9s
+ * 非阻塞: 入邮箱即返回, 实际播放在 buzzer 线程
  */
 void buzzer_play_morse_digit(int digit);
 void buzzer_play_morse_code(int code);
+
+/* 持续错误循环播报机制 (v3, 2026-06-29):
+ * 调用 buzzer_set_persistent_error(d) 后, buzzer 线程进入"循环播报模式":
+ * 每 ~5.5s 重播一次该数字 (3.9s pattern + 1.5s 间隔)。
+ * 新错误覆盖旧错误 (last-set wins, 最后停下时的最近故障 = 通常的 root cause)。
+ * 一次性 buzzer_play_morse_digit(N) 可临时打断循环 1 轮 (播完继续循环)。
+ *
+ * 调用 buzzer_clear_persistent_error() 退出循环模式 (omvpath 新关入口/成功路径会自动 clear)。
+ *
+ * 用途: 任务执行中途车停下时, 用户期望持续听到错误码以分辨故障类型;
+ *      停下时车不动, 循环播报不影响运行。
+ */
+void buzzer_set_persistent_error(int digit);
+void buzzer_clear_persistent_error(void);
+int  buzzer_get_persistent_error(void);  /* 查询当前 active error, -1 表示无 */
+
+/* HardFault 直 GPIO 兜底 (绕过 RTOS, 因为 buzzer 线程可能已死):
+ * fault_monitor_exception_hook 内调用, 长鸣 1s + 短停 0.2s + 重复, 跟所有错误码区分。
+ * 进入 while(1) 不返回, 配合 fault_monitor_halt() 使用。
+ */
+void buzzer_hardfault_bitbang(void);
+
+/* 错误码命名表 (v3, 数字 0-9 全占满)
+ * 远处听首 1-2 个 element (0.15-0.45s) 即可分辨 dot 系 (1-5) 还是 dash 系 (0/6-9):
+ *   - 0 全划悠扬 = 成功
+ *   - 1-5 dot 多 = 软件层故障 (越大越接近运动末端)
+ *   - 6-9 dash 多 = 系统/链路层故障 (越大越偏向终极不可恢复)
+ *
+ * 串口 rt_kprintf 仍打文本, 复盘看 log 不丢精度。
+ */
+#define BUZZ_DIGIT_OK                   0  /* ▬▬▬▬▬ 关卡完成 */
+#define BUZZ_DIGIT_UART8_SILENT_BOOT    1  /* .▬▬▬▬ 启动 5s 内 UART8 0 字节, 摄像头链路 */
+#define BUZZ_DIGIT_ARMED_NOMAP_TIMEOUT  2  /* ..▬▬▬ handoff 60s 未收到 NOMAP */
+#define BUZZ_DIGIT_OMV_ENTRY_FAIL       3  /* ...▬▬ 求解器入口/内部失败 */
+#define BUZZ_DIGIT_EXEC_FAIL            4  /* ....▬ execute_plan_step_by_step 中途 abort */
+#define BUZZ_DIGIT_MOVE_STUCK           5  /* ..... move_to_position_internal 20s 软超时 */
+#define BUZZ_DIGIT_VISUAL_DATA_FAIL     6  /* ▬.... 视觉数据流故障 (ABS 运行期断流 / handoff 永等 / VISUAL_GUIDE_TIMEOUT) */
+#define BUZZ_DIGIT_VISUAL_RETRY_LOOP    7  /* ▬▬... 视觉段限重试套娃 (consume_visual_segment_limits >8 次) */
+#define BUZZ_DIGIT_SYSTEM_FAULT         8  /* ▬▬▬.. 系统/传感器故障 (IMU 自检 / 线程创建 NULL / UART8 ring overflow) */
+#define BUZZ_DIGIT_SOLVE_DEADEND        9  /* ▬▬▬▬. 求解死路 (auto_run_count 用完 / unsolvable / REMAP 超限) */
+
+/* 一次性 morse_digit 5s 同 digit 限频间隔 (ms). 持续循环不受此限制 */
+#define BUZZ_DIGIT_MIN_INTERVAL_MS      5000u
+
+/* 持续循环每轮间隔 (ms). pattern 自身 ~3.9s, 加间隔 = 一轮 ~5.5s */
+#define BUZZ_PERSISTENT_LOOP_GAP_MS     1500u
 
 #ifdef __cplusplus
 }

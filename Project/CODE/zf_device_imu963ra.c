@@ -595,10 +595,13 @@ void imu963ra_pit_handler(void *parm)
     }
 
 }
-void imu963ra_thread(void) 
+void imu963ra_thread(void)
 {
   if (imu963ra_init()) {
-    rt_kprintf("IMU963RA init error.\n"); // 
+    rt_kprintf("IMU963RA init error.\n");
+    /* 码 8 (SYSTEM_FAULT): IMU 自检失败 → PIT_CH1 不启 → 角度积分死 → 姿态闭环全废。
+     * 原版仅 kprintf 完全静默, 用户上电后毫无察觉直到运动出大问题。 */
+    buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
   } else
     pit_interrupt_ms(PIT_CH1, 5);
 }

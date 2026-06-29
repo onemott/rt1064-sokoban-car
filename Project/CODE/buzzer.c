@@ -2,7 +2,7 @@
 #include "rtthread.h"
 
 /* mailbox 命令编码 (rt_ubase_t = 32-bit on this platform)
- *   高 16 bit: 命令 (0=legacy beep, 1=morse digit, 2=morse code)
+ *   高 16 bit: 命令 (0=legacy beep, 1=morse digit, 2=morse code, 3=wakeup)
  *   低 16 bit: payload
  * cmd=0 时整字即 beep count, 完整保留老调用方语义 (buzzer_try_send(1/2/3))
  */
@@ -11,6 +11,7 @@
 #define BUZZER_CMD_BEEP        0u
 #define BUZZER_CMD_MORSE_DIGIT 1u
 #define BUZZER_CMD_MORSE_CODE  2u
+#define BUZZER_CMD_WAKEUP      3u  /* 唤醒持续循环线程, 让它重新检查 g_active_error_digit */
 
 /* 莫斯码时间单位 (ms). 150ms 与既有 50ms beep 明显区分, 人耳易辨 */
 #define MORSE_UNIT_MS          150
@@ -25,24 +26,41 @@ static const rt_uint8_t morse_digit_table[10] = {
     0x00, 0x10, 0x18, 0x1C, 0x1E,
 };
 
+rt_mailbox_t buzzer_mailbox = RT_NULL;
 
-rt_mailbox_t buzzer_mailbox =RT_NULL;
+/* 持续错误状态 (v3): -1 = 无 active error, 0-9 = 循环播放该数字。
+ * volatile: 设置者来自任意线程 (包括 ISR-out 的回调路径), 读者是 buzzer 线程。
+ * last-set-wins: 多源并发时, 最后一次 set 胜出 (最近故障 = 通常的 root cause)。
+ */
+static volatile int g_active_error_digit = -1;
 
- void buzzer_try_send(int beep_count) {
-     if (buzzer_mailbox != RT_NULL) {
-         rt_mb_send(buzzer_mailbox, beep_count);
-     }
- }
+void buzzer_try_send(int beep_count) {
+    if (buzzer_mailbox != RT_NULL) {
+        rt_mb_send(buzzer_mailbox, beep_count);
+    }
+}
 
 void buzzer_play_morse_digit(int digit) {
     if (buzzer_mailbox == RT_NULL) return;
     if (digit < 0 || digit > 9) return;
+
+    /* 同一 digit 5s 全局限频 (一次性播放路径)。持续循环不走这里, 不受限。 */
+    static rt_tick_t s_last_play_tick[10] = {0};
+    static const rt_tick_t s_interval_ticks = (BUZZ_DIGIT_MIN_INTERVAL_MS * RT_TICK_PER_SECOND) / 1000u;
+    rt_tick_t now = rt_tick_get();
+    rt_tick_t last = s_last_play_tick[digit];
+    if (last != 0 && (rt_tick_t)(now - last) < s_interval_ticks) {
+        return;
+    }
+    s_last_play_tick[digit] = (now == 0) ? 1 : now;
+
     rt_ubase_t msg = ((rt_ubase_t)BUZZER_CMD_MORSE_DIGIT << BUZZER_CMD_SHIFT) |
                      (rt_ubase_t)digit;
     rt_mb_send(buzzer_mailbox, msg);
 }
 
 void buzzer_play_morse_code(int code) {
+    /* 保留接口给未来 2 位+ 扩展用。当前 debug 系统不调用此函数。 */
     if (buzzer_mailbox == RT_NULL) return;
     if (code < 0 || code > 9999) return;
     rt_ubase_t msg = ((rt_ubase_t)BUZZER_CMD_MORSE_CODE << BUZZER_CMD_SHIFT) |
@@ -50,10 +68,28 @@ void buzzer_play_morse_code(int code) {
     rt_mb_send(buzzer_mailbox, msg);
 }
 
-/* 内部辅助: 播一个莫斯码 element
- *   is_dash=1 -> 蜂鸣 3u + 静音 1u (intra-character gap)
- *   is_dash=0 -> 蜂鸣 1u + 静音 1u
- */
+void buzzer_set_persistent_error(int digit) {
+    if (digit < 0 || digit > 9) return;
+    if (g_active_error_digit == digit) return;  /* 同 digit 无需重设, 避免唤醒打断当前循环节奏 */
+    g_active_error_digit = digit;
+    /* 唤醒 buzzer 线程, 让它从 mb_recv 阻塞中醒来开始循环。
+     * 用 WAKEUP cmd (cmd=3), buzzer_entry 处理时不实际发声, 仅作为唤醒信号。 */
+    if (buzzer_mailbox != RT_NULL) {
+        rt_ubase_t msg = (rt_ubase_t)BUZZER_CMD_WAKEUP << BUZZER_CMD_SHIFT;
+        rt_mb_send(buzzer_mailbox, msg);
+    }
+}
+
+void buzzer_clear_persistent_error(void) {
+    g_active_error_digit = -1;
+    /* 不唤醒线程 — 下一轮 mb_recv 超时或新消息到来时自然不会再播 */
+}
+
+int buzzer_get_persistent_error(void) {
+    return g_active_error_digit;
+}
+
+/* 内部辅助: 播一个莫斯码 element */
 static void buzzer_play_element(int is_dash) {
     int on_units = is_dash ? 3 : 1;
     gpio_set(BUZZER_PIN, 1);
@@ -62,9 +98,7 @@ static void buzzer_play_element(int is_dash) {
     rt_thread_mdelay(MORSE_UNIT_MS);
 }
 
-/* 内部辅助: 播一个数字的 5 个 element, 末尾仅含 1u intra-gap
- * 调用方负责补齐后续 letter gap (再加 2u) 或 word gap (再加 6u)
- */
+/* 内部辅助: 播一个数字的 5 个 element, 末尾仅含 1u intra-gap */
 static void buzzer_play_digit_pattern(int digit) {
     rt_uint8_t pattern = morse_digit_table[digit];
     for (int bit = 4; bit >= 0; bit--) {
@@ -72,77 +106,104 @@ static void buzzer_play_digit_pattern(int digit) {
     }
 }
 
- void buzzer_entry(void *parameter) {
-  rt_ubase_t mb_data;
-  while (1) {
-    // 接收邮箱数据，如果没有数据则持续等待并释放CPU控制权
-    rt_mb_recv(buzzer_mailbox, &mb_data, RT_WAITING_FOREVER);
-
-    rt_uint32_t cmd     = (rt_uint32_t)(mb_data >> BUZZER_CMD_SHIFT);
-    rt_uint32_t payload = (rt_uint32_t)(mb_data & BUZZER_CMD_MASK);
-
-    if (cmd == BUZZER_CMD_BEEP) {
-      /* 老路径: mb_data 整字即 beep count, 保留原 50ms on/off 节奏 */
-      int beep_count = (int)mb_data;
-
-      // 防止内存损坏或异常值导致蜂鸣器死循环鸣叫，限制单次最大鸣叫次数
-      if (beep_count <= 0) continue;
-      if (beep_count > 10) beep_count = 10;
-
-      while (beep_count > 0) {
-        beep_count--;
-        gpio_set(BUZZER_PIN, 1); // 打开蜂鸣器
-        rt_thread_mdelay(50);    // 延时
-        gpio_set(BUZZER_PIN, 0); // 关闭蜂鸣器
-        rt_thread_mdelay(50);    // 延时
-      }
-    } else if (cmd == BUZZER_CMD_MORSE_DIGIT) {
-      if (payload > 9) continue;
-      buzzer_play_digit_pattern((int)payload);
-      /* 末尾补到 word gap (7u). element 后已含 1u, 再补 6u */
-      rt_thread_mdelay(6 * MORSE_UNIT_MS);
-    } else if (cmd == BUZZER_CMD_MORSE_CODE) {
-      rt_uint32_t v = payload;
-      int digits[4];
-      int n = 0;
-
-      /* 十进制拆位, 高位先发 */
-      if (v == 0) {
-        digits[n++] = 0;
-      } else {
-        while (v > 0 && n < 4) {
-          digits[n++] = (int)(v % 10);
-          v /= 10;
-        }
-      }
-
-      for (int i = n - 1; i >= 0; i--) {
-        buzzer_play_digit_pattern(digits[i]);
-        if (i > 0) {
-          /* 数字间补到 letter gap (3u). 已 1u, 再补 2u */
-          rt_thread_mdelay(2 * MORSE_UNIT_MS);
-        } else {
-          /* 末尾补到 word gap (7u). 已 1u, 再补 6u */
-          rt_thread_mdelay(6 * MORSE_UNIT_MS);
-        }
-      }
+/* HardFault 直 GPIO bitbang (绕过 RTOS)。
+ * 调用前提: 已在异常上下文, buzzer 线程可能已死。
+ * 节奏: 长鸣 1s + 静音 0.2s + 重复, 跟所有莫斯码 (3.9s 长划) 风格区别 — 明显的紧促警报感。
+ * 不返回 (进入 while(1))。 */
+void buzzer_hardfault_bitbang(void) {
+    while (1) {
+        gpio_set(BUZZER_PIN, 1);
+        /* 不能用 rt_thread_mdelay (RTOS 可能已坏), 用 CPU 空转。
+         * 600MHz CPU, 一秒约 6e8 cycle; 这里粗略 1e7 = 167ms 安全估计为"~1s"级别,
+         * 仅作 HardFault 后异常告警, 节拍不需精确。 */
+        for (volatile uint32_t i = 0; i < 60000000u; i++) { __asm volatile("nop"); }
+        gpio_set(BUZZER_PIN, 0);
+        for (volatile uint32_t i = 0; i < 12000000u; i++) { __asm volatile("nop"); }
     }
-    /* 其他 cmd: 静默丢弃, 不阻塞线程 */
-  }
+}
+
+void buzzer_entry(void *parameter) {
+    rt_ubase_t mb_data;
+    /* 主循环规则:
+     * - g_active_error_digit < 0: 阻塞等 mailbox (省 CPU)
+     * - g_active_error_digit >= 0: 进入循环播报模式, 每轮播一次 + 间隔, 间隔期短超时
+     *   recv 检测新消息打断
+     */
+    while (1) {
+        int active = g_active_error_digit;
+        if (active < 0) {
+            /* 无 active error: 阻塞等消息 */
+            rt_mb_recv(buzzer_mailbox, &mb_data, RT_WAITING_FOREVER);
+        } else {
+            /* 有 active error: 先非阻塞看一眼有没有新消息要先处理 */
+            rt_err_t err = rt_mb_recv(buzzer_mailbox, &mb_data, RT_WAITING_NO);
+            if (err != RT_EOK) {
+                /* 无新消息, 播一轮循环错误码 */
+                buzzer_play_digit_pattern(active);
+                rt_thread_mdelay(6 * MORSE_UNIT_MS);  /* word gap = 6u */
+                rt_thread_mdelay(BUZZ_PERSISTENT_LOOP_GAP_MS);  /* 循环间隔 1.5s */
+                continue;  /* 回循环头重新检查 g_active_error_digit (可能被 clear 或换值) */
+            }
+            /* 有新消息, 落到下面 dispatch (这条新消息会先播放, 播完回循环头继续 active) */
+        }
+
+        rt_uint32_t cmd     = (rt_uint32_t)(mb_data >> BUZZER_CMD_SHIFT);
+        rt_uint32_t payload = (rt_uint32_t)(mb_data & BUZZER_CMD_MASK);
+
+        if (cmd == BUZZER_CMD_BEEP) {
+            /* 老路径: mb_data 整字即 beep count, 50ms on/off */
+            int beep_count = (int)mb_data;
+            if (beep_count <= 0) continue;
+            if (beep_count > 10) beep_count = 10;
+            while (beep_count > 0) {
+                beep_count--;
+                gpio_set(BUZZER_PIN, 1);
+                rt_thread_mdelay(50);
+                gpio_set(BUZZER_PIN, 0);
+                rt_thread_mdelay(50);
+            }
+        } else if (cmd == BUZZER_CMD_MORSE_DIGIT) {
+            if (payload > 9) continue;
+            buzzer_play_digit_pattern((int)payload);
+            rt_thread_mdelay(6 * MORSE_UNIT_MS);  /* word gap */
+        } else if (cmd == BUZZER_CMD_MORSE_CODE) {
+            rt_uint32_t v = payload;
+            int digits[4];
+            int n = 0;
+            if (v == 0) {
+                digits[n++] = 0;
+            } else {
+                while (v > 0 && n < 4) {
+                    digits[n++] = (int)(v % 10);
+                    v /= 10;
+                }
+            }
+            for (int i = n - 1; i >= 0; i--) {
+                buzzer_play_digit_pattern(digits[i]);
+                if (i > 0) {
+                    rt_thread_mdelay(2 * MORSE_UNIT_MS);  /* letter gap */
+                } else {
+                    rt_thread_mdelay(6 * MORSE_UNIT_MS);  /* word gap */
+                }
+            }
+        } else if (cmd == BUZZER_CMD_WAKEUP) {
+            /* 唤醒信号, 不实际发声, 仅让 buzzer 线程重新检查 g_active_error_digit */
+            continue;
+        }
+    }
 }
 
 void buzzer_init(void) {
-  rt_thread_t tid = RT_NULL;
+    rt_thread_t tid = RT_NULL;
 
-  // 创建邮箱
-  buzzer_mailbox = rt_mb_create("buzzer", 20, RT_IPC_FLAG_FIFO);
+    /* 邮箱容量 20: 持续循环模式下消息低频, 20 够用 */
+    buzzer_mailbox = rt_mb_create("buzzer", 20, RT_IPC_FLAG_FIFO);
 
-  // 创建蜂鸣器的线程
-  tid = rt_thread_create("buzzer", buzzer_entry, RT_NULL, 2048, 12, 2);
+    /* stack 2048 -> 3072: 持续循环 + 多分支播放需更多栈余量 */
+    tid = rt_thread_create("buzzer", buzzer_entry, RT_NULL, 3072, 12, 2);
 
-  // 启动线程
-  if (RT_NULL != tid) {
-    rt_thread_startup(tid);
-  }
+    if (RT_NULL != tid) {
+        rt_thread_startup(tid);
+    }
 }
 MSH_CMD_EXPORT(buzzer_init, buzzer_init);

@@ -25,7 +25,7 @@
 //   建议档 B 激进 (档 A 不够再上): kp=0.18f  kd=0.22f  MaxO=30.0f
 //   自检: 长段 (>6cm) 稳态串口打 SysAnglePID_out 应稳定在 ±1.0 内;
 //         超过 ±3~5 抖 = KD 太大 / KF 角度噪声被放大; 超过 ±10 = 震荡.
-#define ANGLE_PID_KP_BOOST   (0.13f)
+#define ANGLE_PID_KP_BOOST   (0.16f)
 #define ANGLE_PID_KD_BOOST   (0.1f)
 #define ANGLE_PID_MAXO_BOOST (15.0f)
 #endif
@@ -2924,6 +2924,25 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
         }
 #endif
 
+        /* 软超时硬兜底: 仅在传统超时关闭 (MOVE_TOTAL_TIMEOUT_ENABLED=0, 即 VISUAL_LOCK_FAIL
+         * 和 EXPERIMENTAL_NO_VISUAL_FAIL 模式) 时编入, 避免与上面 #if MOVE_TOTAL_TIMEOUT_ENABLED
+         * 块重复比较. EXPERIMENTAL 模式三大保护全关时这是唯一 hard 兜底 — 撞墙/推不动/视觉飘飞
+         * 不会再让电机永远输出。命中即 BUZZ_DIGIT_MOVE_STUCK 单数字 5 (..... 紧促 5 dot, 2.4s)。
+         * 性能: hot path 内 1 个无符号减+比较, < 5 cycle/iter, 20ms loop 内忽略不计。 */
+#if !MOVE_TOTAL_TIMEOUT_ENABLED
+        if (current_tick - start_tick > MOVE_SOFT_TIMEOUT_MS) {
+            char target_x_buf[12];
+            char target_y_buf[12];
+            motion_debug_format_float_x100(target_x_buf, sizeof(target_x_buf), target_x);
+            motion_debug_format_float_x100(target_y_buf, sizeof(target_y_buf), target_y);
+            rt_kprintf("ERROR: %s SOFT timeout (>%ums) at (%s,%s)\n",
+                       api_name, (unsigned int)MOVE_SOFT_TIMEOUT_MS, target_x_buf, target_y_buf);
+            buzzer_set_persistent_error(BUZZ_DIGIT_MOVE_STUCK);
+            result = MOVE_RESULT_TIMEOUT;
+            break;
+        }
+#endif
+
         {
             float err_x = target_x - pose->x_cm;
             float err_y = target_y - pose->y_cm;
@@ -3333,6 +3352,8 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
         visual_guide_debug_clear_status_locked();
         rt_hw_interrupt_enable(level);
         s_last_move_result = MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
+        /* 码 7: 段迭代上限 (套娃重试 > VISUAL_GUIDE_MAX_ITERATIONS), 视觉段层套娃 */
+        buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_RETRY_LOOP);
         rt_kprintf("[VIS_GUIDE] max iterations (%d) exhausted before segment %d\n",
                    VISUAL_GUIDE_MAX_ITERATIONS, current_segment_index);
         return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
@@ -3352,6 +3373,8 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             visual_guide_debug_clear_status_locked();
             rt_hw_interrupt_enable(level);
             s_last_move_result = MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
+            /* 码 6: 视觉数据流故障 (外层 15s 总超时, 多为 ABS 链路 / 帧识别长期失败) */
+            buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_DATA_FAIL);
             rt_kprintf("[VIS_GUIDE] total timeout before segment %d, retries=%d\n",
                        current_segment_index, data_retry);
             return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
@@ -3369,6 +3392,8 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 visual_guide_debug_clear_status_locked();
                 rt_hw_interrupt_enable(level);
                 s_last_move_result = MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
+                /* 码 6: ABS snapshot 反复无效 (parse fail / CRC fail), 视觉数据流问题 */
+                buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_DATA_FAIL);
                 rt_kprintf("[VIS_GUIDE] abs data invalid %d times before segment %d, abort\n",
                            data_retry, current_segment_index);
                 return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
@@ -3388,6 +3413,8 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 visual_guide_debug_clear_status_locked();
                 rt_hw_interrupt_enable(level);
                 s_last_move_result = MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
+                /* 码 6: ABS 长期 stale (>ABS_FRESHNESS_MAX_MS) 反复重试失败, 视觉数据流断 */
+                buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_DATA_FAIL);
                 rt_kprintf("[VIS_GUIDE] abs stale %d times before segment %d, abort\n",
                            data_retry, current_segment_index);
                 return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
