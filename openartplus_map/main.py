@@ -349,6 +349,27 @@ def find_grid_centers(corners, rows=RawGrid_rows, cols=RawGrid_cols):
     centers = [perspective_transform(p) for p in grid_points]
     return centers
 
+# 格心缓存: map_corners 变化频率极低 (尤其 corners_locked 后), 且同一帧内
+# FIND_MAP 主流程与 NOMAP 分支的 process_abs_tracking_frame(allow_check_reply=False)
+# 会用同一 map_corners 各算一次 192 点双线性。按 4 角点元组值比较命中, 命中率极高。
+# centers 返回 (int,int) tuple 列表 (不可变), 调用方只读, 缓存共享安全。
+_grid_centers_cache_key = None
+_grid_centers_cache_val = None
+
+def get_grid_centers(corners, rows=RawGrid_rows, cols=RawGrid_cols):
+    """find_grid_centers 的值缓存包装: corners 不变时直接复用上一次结果。"""
+    global _grid_centers_cache_key, _grid_centers_cache_val
+    key = None
+    if corners and len(corners) == 4:
+        key = (tuple(corners[0]), tuple(corners[1]), tuple(corners[2]), tuple(corners[3]))
+    if key is not None and key == _grid_centers_cache_key and _grid_centers_cache_val is not None:
+        return _grid_centers_cache_val
+    val = find_grid_centers(corners, rows, cols)
+    if key is not None:
+        _grid_centers_cache_key = key
+        _grid_centers_cache_val = val
+    return val
+
 def clamp01(value):
     if value < 0.0:
         return 0.0
@@ -684,6 +705,28 @@ def find_best_virtual_car_blob(blue_blobs, green_blobs, pairing_mult=1.5):
 
     return best_blob
 
+def detect_car_blob(img, roi, pairing_mult=1.5):
+    """
+    在 roi 内用主阈值(绿/蓝)配对小车; 主阈值配对失败时切到 union 备用阈值。
+    返回 (best_car_blob, green_blobs, blue_blobs):
+      - best_car_blob: 最佳小车候选 (VirtualCarBlob) 或 None
+      - green_blobs / blue_blobs: 最后一次 find_blobs 的色块列表 (供失败诊断复用,
+        与原内联逻辑一致: 主配对失败跑 union 后, 这里返回的是 union 结果)
+    主路径性能等同原版; 仅在 "小车偏离主阈值" 罕见情况下多跑 2x find_blobs。
+    """
+    green_blobs = img.find_blobs([CAR_THRESHOLD_PART1_GREEN], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
+    blue_blobs = img.find_blobs([CAR_THRESHOLD_PART2_BLUE], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
+
+    best_car_blob = find_best_virtual_car_blob(blue_blobs, green_blobs, pairing_mult)
+    if not best_car_blob:
+        log_event("WARN", "main car thresholds pair failed, trying union fallback")
+        green_blobs = img.find_blobs([CAR_GREEN_UNION], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
+        blue_blobs = img.find_blobs([CAR_BLUE_UNION], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
+        best_car_blob = find_best_virtual_car_blob(blue_blobs, green_blobs, pairing_mult)
+        if best_car_blob:
+            log_event("WARN", "union fallback succeeded for car detection")
+    return best_car_blob, green_blobs, blue_blobs
+
 def blob_center_in_roi(blob, roi):
     """判断 blob 中心是否位于给定 ROI 内。"""
     if not blob or not roi:
@@ -812,20 +855,8 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
     roi = (max(0, int(x_min)), max(0, int(y_min)), w, h)
 
     detected_blobs = []
-    green_blobs = img.find_blobs([CAR_THRESHOLD_PART1_GREEN], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
-    blue_blobs = img.find_blobs([CAR_THRESHOLD_PART2_BLUE], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
-
     pairing_mult = 3.0 if allow_check_reply else 1.5
-    best_car_blob = find_best_virtual_car_blob(blue_blobs, green_blobs, pairing_mult)
-    # 2026-06-02 加: 主阈值配对失败时, 切到 union 备用阈值 (8 个区域阈值 union 出来)
-    # 主路径性能等同原版; 仅在 "小车偏离主阈值" 罕见情况下多跑 2x find_blobs。
-    if not best_car_blob:
-        log_event("WARN", "main car thresholds pair failed, trying union fallback")
-        green_blobs = img.find_blobs([CAR_GREEN_UNION], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
-        blue_blobs = img.find_blobs([CAR_BLUE_UNION], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
-        best_car_blob = find_best_virtual_car_blob(blue_blobs, green_blobs, pairing_mult)
-        if best_car_blob:
-            log_event("WARN", "union fallback succeeded for car detection")
+    best_car_blob, green_blobs, blue_blobs = detect_car_blob(img, roi, pairing_mult)
     if best_car_blob:
         detected_blobs.append(best_car_blob)
 
@@ -869,7 +900,7 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
         car_final_row, car_final_col = center_coords_to_grid_index(
             car_center_row, car_center_col)
     else:
-        centers = find_grid_centers(map_corners)
+        centers = get_grid_centers(map_corners)
         if not centers:
             log_event("WARN", "Grid centers calculation failed.")
             push_abs_diag(ABS_DIAG_CENTERS_FAIL, abs_diag)
@@ -1832,29 +1863,12 @@ if __name__ == "__main__":
                         detected_blobs.append(blob)
 
                     # --- 单独查找小车色块 (双色距离组合) ---
-                    green_blobs = img.find_blobs([CAR_THRESHOLD_PART1_GREEN], roi=search_roi, pixels_threshold=10, area_threshold=10, merge=False)
-                    # for b in green_blobs:
-                    #     img.draw_string(b.x(), b.y() + 10, "G", color=(255, 255, 255))
-
-                    blue_blobs = img.find_blobs([CAR_THRESHOLD_PART2_BLUE], roi=search_roi, pixels_threshold=10, area_threshold=10, merge=False)
-                    # for b in blue_blobs:
-                    #     img.draw_string(b.x(), b.y() - 10, "B", color=(255, 255, 255))
-
-                    best_car_blob = find_best_virtual_car_blob(blue_blobs, green_blobs)
-                    # 2026-06-02 加: 主阈值配对失败时, 切到 union 备用阈值。
-                    # 主路径性能等同原版; 仅在 "小车偏离主阈值" 罕见情况下多跑 2x find_blobs。
-                    if not best_car_blob:
-                        log_event("WARN", "main car thresholds pair failed (find_map), trying union fallback")
-                        green_blobs = img.find_blobs([CAR_GREEN_UNION], roi=search_roi, pixels_threshold=10, area_threshold=10, merge=False)
-                        blue_blobs = img.find_blobs([CAR_BLUE_UNION], roi=search_roi, pixels_threshold=10, area_threshold=10, merge=False)
-                        best_car_blob = find_best_virtual_car_blob(blue_blobs, green_blobs)
-                        if best_car_blob:
-                            log_event("WARN", "union fallback succeeded (find_map)")
+                    best_car_blob, _green_blobs, _blue_blobs = detect_car_blob(img, search_roi)
                     if best_car_blob:
                         detected_blobs.append(best_car_blob)
 
                     # 4. 计算网格中心并识别
-                    centers = find_grid_centers(map_corners)
+                    centers = get_grid_centers(map_corners)
                     if centers:
                         cols_count = RawGrid_cols
                         rows_count = RawGrid_rows
