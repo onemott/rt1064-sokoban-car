@@ -219,6 +219,20 @@ def maybe_send_car_status(last_status_flags, last_status_tick_ms, status_flags, 
         return status_flags, now_tick_ms
     return last_status_flags, last_status_tick_ms
 
+def report_abs_failure(car_status_diag, last_car_status_flags, last_car_status_tick_ms,
+                       break_reason_out, break_reason_code,
+                       status_flags=CAR_STATUS_OUT_OF_ROI, period_ms=100):
+    """ABS 失败路径统一: 更新车状态诊断 + 发 CSTAT + 写 break_reason。
+    用于 map_missing/dim_invalid/uv_fail/centers_fail/out_of_roi/car_not_found 等失败分支。
+    返回 (last_car_status_flags, last_car_status_tick_ms)。"""
+    update_car_status_diag(car_status_diag, status_flags)
+    last_car_status_flags, last_car_status_tick_ms = maybe_send_car_status(
+        last_car_status_flags, last_car_status_tick_ms,
+        status_flags, car_status_diag, period_ms=period_ms)
+    if break_reason_out is not None:
+        break_reason_out[0] = break_reason_code
+    return last_car_status_flags, last_car_status_tick_ms
+
 # 颜色阈值配置 (Updated from 寻找色块 调试版.py)
 # 1=TNT, 2=Box, 4=Dest, 8=Car
 RED_THRESHOLD =  (0, 100, 45, 127, -33, 127)      # 红色(TNT)
@@ -804,7 +818,8 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
                                car_status_diag, abs_diag, frame_capture_ms,
                                allow_check_reply,
                                abs_sent_out=None,
-                               break_reason_out=None):
+                               break_reason_out=None,
+                               frame_count=0):
     """
     复用同一套小车检测 + ABS/VEC 输出逻辑。
     - 正常 TRACKING 模式：allow_check_reply=True
@@ -821,12 +836,9 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
         # 2026-06-02 补: 失败路径也发 CSTAT, 让 MCU 知道"OpenART 在工作但无 ABS"。
         # 用 OUT_OF_ROI 表达"地图都没,自然不在 ROI"。period_ms=100 避免默认 500ms
         # 的沉默窗口, 让断流期 MCU 仍能持续看到状态。
-        update_car_status_diag(car_status_diag, CAR_STATUS_OUT_OF_ROI)
-        last_car_status_flags, last_car_status_tick_ms = maybe_send_car_status(
-            last_car_status_flags, last_car_status_tick_ms, CAR_STATUS_OUT_OF_ROI,
-            car_status_diag, period_ms=100)
-        if break_reason_out is not None:
-            break_reason_out[0] = ABSBREAK_MAP_MISSING
+        last_car_status_flags, last_car_status_tick_ms = report_abs_failure(
+            car_status_diag, last_car_status_flags, last_car_status_tick_ms,
+            break_reason_out, ABSBREAK_MAP_MISSING)
         return (tracking_pos_history, pending_check_target,
                 last_abs_log_msg, last_abs_log_tick_ms,
                 last_car_status_flags, last_car_status_tick_ms)
@@ -842,12 +854,9 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
         log_event("WARN", "Invalid map dimensions.")
         push_abs_diag(ABS_DIAG_DIM_INVALID, abs_diag)
         # 2026-06-02 补: 失败路径也发 CSTAT, period_ms=100 (同 map_corners missing 注释)。
-        update_car_status_diag(car_status_diag, CAR_STATUS_OUT_OF_ROI)
-        last_car_status_flags, last_car_status_tick_ms = maybe_send_car_status(
-            last_car_status_flags, last_car_status_tick_ms, CAR_STATUS_OUT_OF_ROI,
-            car_status_diag, period_ms=100)
-        if break_reason_out is not None:
-            break_reason_out[0] = ABSBREAK_DIM_INVALID
+        last_car_status_flags, last_car_status_tick_ms = report_abs_failure(
+            car_status_diag, last_car_status_flags, last_car_status_tick_ms,
+            break_reason_out, ABSBREAK_DIM_INVALID)
         return (tracking_pos_history, pending_check_target,
                 last_abs_log_msg, last_abs_log_tick_ms,
                 last_car_status_flags, last_car_status_tick_ms)
@@ -862,13 +871,12 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
 
     if not detected_blobs:
         car_status_flags, car_status_msg = analyze_car_detection_failure(img, roi, green_blobs, blue_blobs)
-        update_car_status_diag(car_status_diag, car_status_flags)
-        last_car_status_flags, last_car_status_tick_ms = maybe_send_car_status(
-            last_car_status_flags, last_car_status_tick_ms, car_status_flags, car_status_diag)
+        last_car_status_flags, last_car_status_tick_ms = report_abs_failure(
+            car_status_diag, last_car_status_flags, last_car_status_tick_ms,
+            break_reason_out, ABSBREAK_CAR_NOT_FOUND,
+            status_flags=car_status_flags, period_ms=500)
         if ENABLE_DEBUG_DIAG:
             log_event("WARN", car_status_msg)
-        if break_reason_out is not None:
-            break_reason_out[0] = ABSBREAK_CAR_NOT_FOUND
         tracking_pos_history = []
         return (tracking_pos_history, pending_check_target,
                 last_abs_log_msg, last_abs_log_tick_ms,
@@ -883,12 +891,9 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
     if not measured_center:
         push_abs_diag(ABS_DIAG_UV_FAIL, abs_diag)
         # 2026-06-02 补: 失败路径也发 CSTAT, period_ms=100。
-        update_car_status_diag(car_status_diag, CAR_STATUS_OUT_OF_ROI)
-        last_car_status_flags, last_car_status_tick_ms = maybe_send_car_status(
-            last_car_status_flags, last_car_status_tick_ms, CAR_STATUS_OUT_OF_ROI,
-            car_status_diag, period_ms=100)
-        if break_reason_out is not None:
-            break_reason_out[0] = ABSBREAK_UV_FAIL
+        last_car_status_flags, last_car_status_tick_ms = report_abs_failure(
+            car_status_diag, last_car_status_flags, last_car_status_tick_ms,
+            break_reason_out, ABSBREAK_UV_FAIL)
         tracking_pos_history = []
         return (tracking_pos_history, pending_check_target,
                 last_abs_log_msg, last_abs_log_tick_ms,
@@ -905,12 +910,9 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
             log_event("WARN", "Grid centers calculation failed.")
             push_abs_diag(ABS_DIAG_CENTERS_FAIL, abs_diag)
             # 2026-06-02 补: 失败路径也发 CSTAT, period_ms=100。
-            update_car_status_diag(car_status_diag, CAR_STATUS_OUT_OF_ROI)
-            last_car_status_flags, last_car_status_tick_ms = maybe_send_car_status(
-                last_car_status_flags, last_car_status_tick_ms, CAR_STATUS_OUT_OF_ROI,
-                car_status_diag, period_ms=100)
-            if break_reason_out is not None:
-                break_reason_out[0] = ABSBREAK_CENTERS_FAIL
+            last_car_status_flags, last_car_status_tick_ms = report_abs_failure(
+                car_status_diag, last_car_status_flags, last_car_status_tick_ms,
+                break_reason_out, ABSBREAK_CENTERS_FAIL)
             return (tracking_pos_history, pending_check_target,
                     last_abs_log_msg, last_abs_log_tick_ms,
                     last_car_status_flags, last_car_status_tick_ms)
@@ -938,11 +940,9 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
                 car_final_col = idx % RawGrid_cols
 
         if car_final_row < 0 or car_final_col < 0:
-            update_car_status_diag(car_status_diag, CAR_STATUS_OUT_OF_ROI)
-            last_car_status_flags, last_car_status_tick_ms = maybe_send_car_status(
-                last_car_status_flags, last_car_status_tick_ms, CAR_STATUS_OUT_OF_ROI, car_status_diag)
-            if break_reason_out is not None:
-                break_reason_out[0] = ABSBREAK_OUT_OF_ROI
+            last_car_status_flags, last_car_status_tick_ms = report_abs_failure(
+                car_status_diag, last_car_status_flags, last_car_status_tick_ms,
+                break_reason_out, ABSBREAK_OUT_OF_ROI, period_ms=500)
             tracking_pos_history = []
             return (tracking_pos_history, pending_check_target,
                     last_abs_log_msg, last_abs_log_tick_ms,
@@ -2240,7 +2240,8 @@ if __name__ == "__main__":
                                         last_abs_log_msg, last_abs_log_tick_ms,
                                         last_car_status_flags, last_car_status_tick_ms,
                                         car_status_diag, abs_diag, frame_capture_ms,
-                                        False, abs_sent, break_reason_nomap)
+                                        False, abs_sent, break_reason_nomap,
+                                        frame_count=frame_count)
 
                                     if abs_sent[0]:
                                         abs_was_flowing = True
@@ -2510,7 +2511,8 @@ if __name__ == "__main__":
                     last_abs_log_msg, last_abs_log_tick_ms,
                     last_car_status_flags, last_car_status_tick_ms,
                     car_status_diag, abs_diag, frame_capture_ms,
-                    True, abs_sent, break_reason)
+                    True, abs_sent, break_reason,
+                    frame_count=frame_count)
 
                 if abs_sent[0]:
                     abs_was_flowing = True
