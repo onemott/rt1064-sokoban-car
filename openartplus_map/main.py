@@ -54,6 +54,13 @@ CAR_STATUS_OUT_OF_ROI = 0x10
 MAP_CORNERS_CACHE_FILE = "/sd/last_map_corners.txt"
 MAP_CORNERS_FALLBACK_THRESHOLD = 3  # 连续多少帧自动检测失败后启用缓存角点（数值越小越激进：5 快切、10 稳健、更大保守）
 
+# P0 角点粘性锁定 (自动检测成功后跳过 find_map_corners):
+# FIND_MAP/NOMAP 稳态每帧省一次全量角点检测 (灰度copy+形态学+多路find_blobs+双方案仲裁)。
+# 漂移兜底: 锁定后 border 校验连续失败达 LOCKED_BORDER_FAIL_THRESHOLD 帧才解锁回自动检测。
+# 烧板验证若有角点不更新/识别卡死, 置 ENABLE_FINDMAP_CORNER_LOCK=False 一键回原行为。
+ENABLE_FINDMAP_CORNER_LOCK = True
+LOCKED_BORDER_FAIL_THRESHOLD = 3
+
 def log_event(tag, message):
     if not ENABLE_DEBUG_LOG:
         return
@@ -1626,6 +1633,8 @@ if __name__ == "__main__":
     # 后续帧直接复用缓存值并跳过 find_map_corners（符合“环境物理固定”的先验，避免重复无效尝试）；
     # 只有收到 $REMAP$ 时才解锁。
     corners_locked = False
+    auto_locked_corners = None       # P0: 自动检测成功后粘性锁定的角点 (无需缓存文件)
+    locked_border_fail_streak = 0    # P0: 锁定态 border 连续失败计数 (漂移兜底)
 
     frame_count = 0
     while True:
@@ -1663,6 +1672,8 @@ if __name__ == "__main__":
                 elif payload == "NORMAL_FINDMAP":
                     find_map_mode = FIND_MAP_MODE_NORMAL
                     corners_locked = False
+                    auto_locked_corners = None
+                    locked_border_fail_streak = 0
                     auto_detect_fail_streak = 0
                     log_event("MODE", "Find-map mode -> NORMAL_FINDMAP")
                     uart.write("MODE_ACK:NORMAL_FINDMAP\n")
@@ -1705,6 +1716,8 @@ if __name__ == "__main__":
                         uart.write("ADIAG:0;NF:0;ST:0;SE:0\n")
                         # 解除粘性锁定并重置回退计数（保留缓存文件）
                         corners_locked = False
+                        auto_locked_corners = None
+                        locked_border_fail_streak = 0
                         auto_detect_fail_streak = 0
                         using_fallback_corners = False
                         uart.write("$REMAP_ACK$\n")
@@ -1763,6 +1776,7 @@ if __name__ == "__main__":
 
                 # 1. 寻找地图边框
                 using_fallback_corners = False
+                using_locked_corners = False  # P0: 本帧是否复用自动检测锁定角点
                 force_cached_corners_in_find_map = (
                     find_map_mode == FIND_MAP_MODE_STARTZONE and
                     cached_corners_fallback is not None
@@ -1783,6 +1797,21 @@ if __name__ == "__main__":
                         "source": "cached_forced_findmap"
                     }
                     using_fallback_corners = True
+                elif corners_locked and auto_locked_corners is not None:
+                    # P0: 自动检测成功后粘性锁定, 跳过 find_map_corners (省全量角点检测:
+                    #     灰度copy+形态学+多路find_blobs+双方案仲裁)。漂移由 border 连续失败兜底。
+                    corners = list(auto_locked_corners)
+                    corners_debug = {
+                        "gray_rect": None,
+                        "gray_quad": None,
+                        "blue_rect": None,
+                        "blue_inner_quad": None,
+                        "blue_quad": None,
+                        "final_rect": quad_bounds(corners),
+                        "final_quad": corners,
+                        "source": "auto_locked"
+                    }
+                    using_locked_corners = True
                 elif corners_locked and cached_corners_fallback is not None:
                     # 粘性锁定态：完全跳过自动检测，直接复用缓存角点
                     # （先验：环境物理固定 → 反复跑 find_map_corners 无意义且耗 CPU）
@@ -2209,12 +2238,23 @@ if __name__ == "__main__":
                                 current_map_score = 0
                                 # 方案A：NOMAP 意味着角点位置合理（车在发车区），视为第一阶段有效输出，清零失败计数。
                                 auto_detect_fail_streak = 0
-                                # 粘性锁定：使用缓存角点成功得出 NOMAP → 锁定到缓存角点，后续帧跳过自动检测
-                                if using_fallback_corners and not corners_locked:
-                                    corners_locked = True
-                                    log_event("CORNERS",
-                                              "Locked to cached corners after NOMAP success: %s"
-                                              % str(map_corners))
+                                # 粘性锁定：缓存角点 or 自动检测角点, NOMAP 成功 → 锁定, 后续帧跳过自动检测
+                                if not corners_locked:
+                                    if using_fallback_corners:
+                                        corners_locked = True
+                                        log_event("CORNERS",
+                                                  "Locked to cached corners after NOMAP success: %s"
+                                                  % str(map_corners))
+                                    elif ENABLE_FINDMAP_CORNER_LOCK:
+                                        corners_locked = True
+                                        auto_locked_corners = list(map_corners)
+                                        locked_border_fail_streak = 0
+                                        log_event("CORNERS",
+                                                  "Auto-detected corners locked after NOMAP success: %s"
+                                                  % str(map_corners))
+                                # 锁定态 NOMAP → 角点对发车区仍有效, 重置漂移计数
+                                if using_locked_corners:
+                                    locked_border_fail_streak = 0
 
                                 if nomap_current_score >= 2:
                                     if nomap_current_score > nomap_best_score:
@@ -2267,17 +2307,35 @@ if __name__ == "__main__":
                                     if abs_break_frame % 10 == 0:
                                         uart.write("$ABSBREAK$:%d\n" % abs_break_reason)
                             else:
-                                log_event("WARN", "Border validation failed (not all '#'). Resetting corners.")
-                                # 丢弃当前角点和历史记录，促使程序下一帧重新寻找地图边框
-                                map_corners = None
-                                map_history = []
-                                current_map_score = 0
-                                nomap_current_score = 0
-                                nomap_ready = False
-                                # 方案A：自动检测返回了角点但 border 校验失败——视同“未能完成第一阶段识别”，
-                                # 累加失败计数以便后续启用缓存回退；使用缓存角点的那一帧若仍失败则不重复累加，避免计数无限增长。
-                                if not using_fallback_corners:
-                                    auto_detect_fail_streak += 1
+                                if using_locked_corners:
+                                    # P0: 锁定态 border 失败 — 可能角点漂移, 累计计数, 不立即解锁。
+                                    # 偶发噪声一帧不清锁; committed map 保留, 仅本轮不提交新地图。
+                                    locked_border_fail_streak += 1
+                                    log_event("BORDER", "Locked corners border fail streak=%d/%d" %
+                                              (locked_border_fail_streak, LOCKED_BORDER_FAIL_THRESHOLD))
+                                    if locked_border_fail_streak >= LOCKED_BORDER_FAIL_THRESHOLD:
+                                        corners_locked = False
+                                        auto_locked_corners = None
+                                        log_event("CORNERS", "Auto-locked corners drift (border fail %d frames). Unlocking." %
+                                                  locked_border_fail_streak)
+                                    # 不累加 auto_detect_fail_streak: 锁定态不走缓存回退路径
+                                    map_corners = None
+                                    map_history = []
+                                    current_map_score = 0
+                                    nomap_current_score = 0
+                                    nomap_ready = False
+                                else:
+                                    log_event("WARN", "Border validation failed (not all '#'). Resetting corners.")
+                                    # 丢弃当前角点和历史记录，促使程序下一帧重新寻找地图边框
+                                    map_corners = None
+                                    map_history = []
+                                    current_map_score = 0
+                                    nomap_current_score = 0
+                                    nomap_ready = False
+                                    # 方案A：自动检测返回了角点但 border 校验失败——视同“未能完成第一阶段识别”，
+                                    # 累加失败计数以便后续启用缓存回退；使用缓存角点的那一帧若仍失败则不重复累加，避免计数无限增长。
+                                    if not using_fallback_corners:
+                                        auto_detect_fail_streak += 1
                         else:
                             # 生成地图字符串
                             map_string = ""
@@ -2293,12 +2351,23 @@ if __name__ == "__main__":
                             # 方案A：只有 border 校验通过才算真正完成第一阶段识别，此时才清零失败计数。
                             auto_detect_fail_streak = 0
 
-                            # 粘性锁定：使用缓存角点且 border 校验通过 → 锁定到缓存角点，后续帧跳过自动检测
-                            if using_fallback_corners and not corners_locked:
-                                corners_locked = True
-                                log_event("CORNERS",
-                                          "Locked to cached corners after border validation success: %s"
-                                          % str(map_corners))
+                            # 粘性锁定：缓存角点 or 自动检测角点, border 校验通过 → 锁定, 后续帧跳过自动检测
+                            if not corners_locked:
+                                if using_fallback_corners:
+                                    corners_locked = True
+                                    log_event("CORNERS",
+                                              "Locked to cached corners after border validation success: %s"
+                                              % str(map_corners))
+                                elif ENABLE_FINDMAP_CORNER_LOCK:
+                                    corners_locked = True
+                                    auto_locked_corners = list(map_corners)
+                                    locked_border_fail_streak = 0
+                                    log_event("CORNERS",
+                                              "Auto-detected corners locked after border valid: %s"
+                                              % str(map_corners))
+                            # 锁定态 border 通过 → 角点仍有效, 重置漂移计数
+                            if using_locked_corners:
+                                locked_border_fail_streak = 0
 
                             # 首次自动检测并通过边框校验后，把角点写入独立配置文件（只保存来自自动检测的结果）
                             if (not first_auto_corners_saved
@@ -2411,6 +2480,8 @@ if __name__ == "__main__":
                         uart.write("ADIAG:0;NF:0;ST:0;SE:0\n")
                         # 解除粘性锁定并重置回退计数（保留缓存文件）
                         corners_locked = False
+                        auto_locked_corners = None
+                        locked_border_fail_streak = 0
                         auto_detect_fail_streak = 0
                         using_fallback_corners = False
                         uart.write("$REMAP_ACK$\n")
