@@ -2650,11 +2650,13 @@ void update_motion_ramp(void)
     float acc_lin = MAX_ACC_LINEAR;
     float acc_ang = MAX_ACC_ANGULAR;
     
-    // Braking Boost
+    // Braking Boost (倍率与开关见 motion_model.h BRAKE_ACC_BOOST_*)
+#if BRAKE_BOOST_ENABLED
     if (target_vx == 0 && target_vy == 0 && target_omega == 0) {
-        acc_lin *= 2.5f;
-        acc_ang *= 2.5f;
+        acc_lin *= BRAKE_ACC_BOOST_LINEAR;
+        acc_ang *= BRAKE_ACC_BOOST_ANGULAR;
     }
+#endif
     
     last_body_vx = apply_ramp(target_vx, last_body_vx, acc_lin, CONTROL_LOOP_DT);
     last_body_vy = apply_ramp(target_vy, last_body_vy, acc_lin, CONTROL_LOOP_DT);

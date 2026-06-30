@@ -125,8 +125,17 @@ extern "C" {
 #define ANGLE_LOOP_DT          (0.020f) // 20ms 姿态环与里程积分节拍(s)
 #define MOVE_OUTER_LOOP_DT_MS  (20u)    // move_to_position_internal() 线程节拍(ms)
 #define MOVE_OUTER_LOOP_DT_S   (0.020f) // move_to_position_internal() 线程节拍(s)
-#define MAX_ACC_LINEAR      (15.0f)  // 底层线速度命令斜坡上限(m/s^2)，作用于所有来源的 vx/vy 命令
-#define MAX_ACC_ANGULAR     (8.0f)  // 底层角速度命令斜坡上限(rad/s^2)，作用于所有来源的 omega 命令
+#define MAX_ACC_LINEAR      (15.0f)  // 底盘线速度命令斜坡上限(m/s^2)，作用于所有来源的 vx/vy 命令
+#define MAX_ACC_ANGULAR     (8.0f)  // 底盘角速度命令斜坡上限(rad/s^2)，作用于所有来源的 omega 命令
+// --- 刹车 Boost (Braking Boost) ---
+// 触发条件: joystick+manual 全零指令 (target_vx==0 && target_vy==0 && target_omega==0)
+// 即任何"停车"瞬态都触发, 不只到位停车 (含松手/段间停顿/视觉段切换)。
+// 倍率作用于 update_motion_ramp() 的 acc_lin/acc_ang, 1.0=不 boost 回到匀减速。
+// 调试: 觉得刹车太猛先降 BRAKE_ACC_BOOST_ANGULAR (角加速度阶跃最易饱和轮速环);
+//       设 BRAKE_BOOST_ENABLED=0 可一键回退匀减速做 A/B 对比。
+#define BRAKE_BOOST_ENABLED         (1)     // 1=启用刹车 boost, 0=关闭回到匀减速
+#define BRAKE_ACC_BOOST_LINEAR      (2.5f)  // 全零指令时线加速度倍率
+#define BRAKE_ACC_BOOST_ANGULAR     (2.5f)  // 全零指令时角加速度倍率
 #define PID_dT              (0.005f) // 5ms speed loop
 
 
