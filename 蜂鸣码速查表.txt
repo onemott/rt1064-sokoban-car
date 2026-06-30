@@ -74,8 +74,13 @@
 │   - 看 OpenART IDE 是否能连上摄像头, 跑 IDE 看 print 输出                  │
 │   - 万用表量 地图串口 TX 引脚是否有信号 (115200 baud)                     │
 │                                                                            │
-│ 代码: serial_uart.c:2626 (boot 哨兵, 一次性触发后拆除)                     │
+│ 代码: serial_uart.c (boot 哨兵, 一次性触发后拆除)                          │
 │ 串口: [UART8] boot silence: no byte in 5s, camera link suspect            │
+│                                                                            │
+│ boot 重发机制 (2026-06-30 修误触): 摄像头 boot 明显慢于 MCU, 首条          │
+│       MODE:STARTZONE 常在摄像头 UART 构造前到达而丢失。哨兵 armed 期间     │
+│       每 500ms 重发一次 MODE:STARTZONE, 摄像头 boot 完成首帧即读到命令     │
+│       回 MODE_ACK 拆除哨兵。摄像头真挂时重发无效, 5s 后仍鸣码 1。          │
 │                                                                            │
 │ 注意: 该哨兵只在启动 5s 窗口内生效, 比赛运行期 地图串口 临时断不会触发码 1, │
 │       会走码 6 (运行期 ABS 断流) 或码 2 (handoff NOMAP 超时)               │

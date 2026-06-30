@@ -31,6 +31,10 @@ static int s_start_diag_last_map_g1_col = -1;
 #define START_ZONE_WAIT_FRESH_ABS_POLL_MS         (20u)
 #define START_ZONE_WAIT_FRESH_ABS_LOG_INTERVAL_MS (250u)
 
+/* boot 哨兵期 MODE:STARTZONE 重发间隔 (ms): 摄像头 boot 慢于 MCU, 首条 MODE 常丢失,
+ * 哨兵 armed 期间每此间隔重发一次让摄像头 boot 完成即收到。5s 窗口内最多 ~10 次。 */
+#define BOOT_MODE_RESEND_INTERVAL_MS              (500u)
+
 static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter);
 extern void solve_now(void);
 
@@ -2603,13 +2607,23 @@ static void openmv_map_thread_entry(void* parameter) {
    char uart5_line[UART5_RX_BUF_SIZE];
    uint32_t last_uart4_drop_report = 0;
    uint32_t last_uart5_drop_report = 0;
-   /* 码 1 (UART8_SILENT_BOOT): 启动后 5s 内 UART8 0 字节, 摄像头未上电/接线断/波特率错。
+   /* 码 1 (UART8_SILENT_BOOT / 地图串口): 启动后 5s 内 UART8 0 字节, 摄像头未上电/接线断/波特率错。
     * 只触发一次, uart8_rx_index>0 即拆除哨兵; 5s 后无论是否触发都拆除, 避免比赛运行期
     * 视觉短暂静默误鸣。性能轻量: 5s 窗口内每 20ms 仅 1 tick 比较, 拆除后该分支永不再走;
-    * 比原版每 20ms 跑 (now-boot)*1000/TPS 的 64-bit 乘除省一个数量级。 */
+    * 比原版每 20ms 跑 (now-boot)*1000/TPS 的 64-bit 乘除省一个数量级。
+    *
+    * boot 重发机制 (2026-06-30 修码 1 误触): 摄像头(OpenART) boot 明显慢于 MCU, serial_uart_init
+    * 末尾发的首条 MODE:STARTZONE 常在摄像头 UART(12) 构造前到达而丢失; 且摄像头完全被动
+    * (HEARTBEAT_EVERY=0, ENABLE_FPS_UART=False), 收不到命令就零字节输出。故哨兵仍 armed 期间
+    * 每 BOOT_MODE_RESEND_INTERVAL_MS 重发一次 MODE:STARTZONE, 让摄像头 boot 完成首帧即可读到
+    * 命令回 MODE_ACK 拆除哨兵。摄像头真挂时重发也收不到回包, 5s 后照常鸣码 1 (真报保留)。
+    * 拆除后 armed=false, 重发分支永不再走, 运行期零开销。 */
    const rt_tick_t boot_silence_deadline = rt_tick_get() +
        (rt_tick_t)((5000u * RT_TICK_PER_SECOND) / 1000u);
    bool boot_silence_check_armed = true;
+   const rt_tick_t boot_mode_resend_interval_ticks =
+       (rt_tick_t)((BOOT_MODE_RESEND_INTERVAL_MS * RT_TICK_PER_SECOND) / 1000u);
+   rt_tick_t last_boot_mode_send_tick = rt_tick_get();  /* serial_uart_init 末尾刚发过一次, 这里作为基准 */
    /* 码 6 第三处 (VISUAL_DATA_FAIL): 运行期 ABS 断流监测。曾收过 ABS 后, 距上次 > 3s 即触发。
     * 不依赖 omvpath_busy (跨模块 static 不暴露), 以"曾收过 ABS"作为车在工作的隐含前提;
     * 静止段未识别地图也算 ABS 链路问题, 码 6 合理。set_persistent_error 内部对同 digit 重复设置
@@ -2627,6 +2641,13 @@ static void openmv_map_thread_entry(void* parameter) {
                rt_kprintf("[UART8] boot silence: no byte in 5s, camera link suspect\r\n");
                boot_silence_check_armed = false;
            }
+       }
+       /* boot 重发 MODE:STARTZONE: 仅哨兵 armed 期间, 每间隔重发一次。
+        * 摄像头 boot 慢于 MCU 时兜住首帧丢失; 收到任意字节后 armed 已 false, 此分支不再走。 */
+       if (boot_silence_check_armed &&
+           (rt_tick_t)(rt_tick_get() - last_boot_mode_send_tick) >= boot_mode_resend_interval_ticks) {
+           openmv_set_find_map_mode_startzone();
+           last_boot_mode_send_tick = rt_tick_get();
        }
 
        /* 码 6 (VISUAL_DATA_FAIL) 运行期 ABS 断流监测: 曾收过 ABS 但距上次 > 3s。
