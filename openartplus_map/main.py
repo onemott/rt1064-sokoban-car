@@ -61,6 +61,19 @@ MAP_CORNERS_FALLBACK_THRESHOLD = 3  # 连续多少帧自动检测失败后启用
 ENABLE_FINDMAP_CORNER_LOCK = True
 LOCKED_BORDER_FAIL_THRESHOLD = 3
 
+# 滑动窗口 ROI (TRACKING 热路径性能优化):
+# 用上一帧小车像素位置算一个 WINDOW_SIZE_GRID 格的局部窗口作 find_blobs 的 roi,
+# 避免每帧全图扫描小车色块。仅 TRACKING (allow_check_reply=True) 启用;
+# FIND_MAP 仍用全图 (车静态 + 需要全图诊断)。
+# 命中失败时自动回退全图重扫, 保证丢车诊断语义不变 (不在 "窗口内没有" 上误判 OUT_OF_ROI)。
+# 烧板验证若有丢车/检测不稳, 置 ENABLE_SLIDING_WINDOW=False 一键回全图。
+ENABLE_SLIDING_WINDOW = True
+WINDOW_SIZE_GRID = 3     # 窗口尺寸 (网格数), 建议 3~5; 太小易丢车, 太大收益低
+
+# 滑动窗口状态 (TRACKING 帧间复用上一帧小车像素中心)
+last_car_px = None       # (cx, cy) 上一帧小车中心像素坐标
+last_car_valid = False   # 是否有有效的上一帧位置
+
 def log_event(tag, message):
     if not ENABLE_DEBUG_LOG:
         return
@@ -870,11 +883,48 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
 
     roi = (max(0, int(x_min)), max(0, int(y_min)), w, h)
 
+    # 滑动窗口 ROI: TRACKING 下用上一帧小车像素位置算局部窗口, 缩小 find_blobs 扫描区。
+    # 仅 allow_check_reply=True (TRACKING) 启用; FIND_MAP (allow_check_reply=False) 用全图 roi。
+    # 命中失败时回退全图重扫, 保证丢车诊断语义不变。
+    search_roi = roi
+    used_sliding_window = False
+    if (allow_check_reply and ENABLE_SLIDING_WINDOW
+            and last_car_valid and last_car_px is not None):
+        est_cell_w = w / RawGrid_cols
+        est_cell_h = h / RawGrid_rows
+        win_w = int(WINDOW_SIZE_GRID * est_cell_w)
+        win_h = int(WINDOW_SIZE_GRID * est_cell_h)
+        cx, cy = last_car_px
+        win_x = int(cx - win_w // 2)
+        win_y = int(cy - win_h // 2)
+        # 限制窗口不超出地图边界
+        win_x = max(int(x_min), min(int(x_max) - win_w, win_x))
+        win_y = max(int(y_min), min(int(y_max) - win_h, win_y))
+        win_w = min(win_w, int(x_max) - win_x)
+        win_h = min(win_h, int(y_max) - win_y)
+        if win_w > 10 and win_h > 10:
+            search_roi = (max(0, win_x), max(0, win_y), win_w, win_h)
+            used_sliding_window = True
+
     detected_blobs = []
     pairing_mult = 3.0 if allow_check_reply else 1.5
-    best_car_blob, green_blobs, blue_blobs = detect_car_blob(img, roi, pairing_mult)
+    best_car_blob, green_blobs, blue_blobs = detect_car_blob(img, search_roi, pairing_mult)
+
+    # 滑动窗口未命中 → 回退全图重扫一次 (保证不因窗口跟丢车; 诊断用全图 blobs)
+    if not best_car_blob and used_sliding_window:
+        log_event("WARN", "sliding window miss, retry full roi")
+        best_car_blob, green_blobs, blue_blobs = detect_car_blob(img, roi, pairing_mult)
+
     if best_car_blob:
         detected_blobs.append(best_car_blob)
+        # Bug1 修复: 所有成功路径 (主阈值 + union fallback + 回退全图) 都更新上一帧位置,
+        # 让滑动窗口能跟上小车移动。仅 TRACKING 维护 (FIND_MAP 车静态, 不维护)。
+        if allow_check_reply:
+            last_car_px = (best_car_blob.cx(), best_car_blob.cy())
+            last_car_valid = True
+    elif allow_check_reply:
+        # TRACKING 下连续丢车 → 清空上一帧位置, 下一帧直接全图搜索重新锁定
+        last_car_valid = False
 
     if not detected_blobs:
         car_status_flags, car_status_msg = analyze_car_detection_failure(img, roi, green_blobs, blue_blobs)
@@ -1720,6 +1770,9 @@ if __name__ == "__main__":
                         locked_border_fail_streak = 0
                         auto_detect_fail_streak = 0
                         using_fallback_corners = False
+                        # 清滑动窗口状态 (FIND_MAP 不用, 但避免残留到下次 TRACKING)
+                        last_car_px = None
+                        last_car_valid = False
                         uart.write("$REMAP_ACK$\n")
                         rx_buf = rx_buf[end_idx+1:]
                         log_event("RESET", "REMAP requested by MCU. Resetting Find Map Mode.")
@@ -1759,6 +1812,9 @@ if __name__ == "__main__":
                                 # 2026-06-02 补: exposure 切换后立即取下一帧,色块全丢 → ABS 缺失。
                                 # skip 100ms 让 sensor 用新 exposure 重新出 1~2 帧再继续。
                                 sensor.skip_frames(time=100)
+                                # 切入 TRACKING: 清滑动窗口状态, 首帧用全图锁定小车
+                                last_car_px = None
+                                last_car_valid = False
                                 log_event("STATE", "Map confirmed by MCU via OK:MAP. Switching to Tracking Mode.")
                             else:
                                 log_event("WARN", "Received OK:MAP without committed map. Ignored.")
@@ -2484,6 +2540,9 @@ if __name__ == "__main__":
                         locked_border_fail_streak = 0
                         auto_detect_fail_streak = 0
                         using_fallback_corners = False
+                        # 清滑动窗口状态 (退回 FIND_MAP, 下次进 TRACKING 重新锁定)
+                        last_car_px = None
+                        last_car_valid = False
                         uart.write("$REMAP_ACK$\n")
                         log_event("RESET", "REMAP requested by MCU. Switching to Find Map Mode.")
                         rx_buf = rx_buf[end_idx+1:]
