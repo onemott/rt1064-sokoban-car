@@ -60,5 +60,8 @@ openartplus_map/synthetic_digit_dataset/
 **/debugphoto/
 **/scripts/
 
+# untitled_1.py: 滑动窗口+卡尔曼实验草稿 (有 Bug1+双重滤波, 已被 a0174eb 正确重实现取代), local 保留供参考
+openartplus_map/untitled_1.py
+
 # OpenART Plus 厂商例程副本 (中文目录, GBK 文件名)
 /**/【例程】*/
