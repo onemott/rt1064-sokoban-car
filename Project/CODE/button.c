@@ -173,4 +173,7 @@ void button_init(void) {
   }
 }
 
-MSH_CMD_EXPORT(button_init, button init)
+// button_init 已在 main.c 启动流程自动调用, 不再 MSH_CMD_EXPORT 导出:
+//   导出后控制台误敲 button_init 会重复 rt_timer_create + 5×rt_sem_create,
+//   旧 timer/sem 泄漏 + 两个 20ms timer 同时 release 同一 sem 致按键双触发。
+//   运行时无需重建按键, 直接去掉误触发入口比加 static 守门更干净。
