@@ -10,6 +10,19 @@ extern "C" {
 #define BUZZER_PIN B11
 extern rt_mailbox_t buzzer_mailbox;
 
+/* ===================== 摩斯码哨兵总开关 =====================
+ * BUZZER_MORSE_ENABLE = 1 (默认, 开): 摩斯码哨兵系统全开, 行为与设计完全一致
+ *   - buzzer_set_persistent_error (码 1-9 持续循环) 正常工作
+ *   - buzzer_play_morse_digit (一次性莫斯, 含码 0 关卡完成) 正常工作
+ * BUZZER_MORSE_ENABLE = 0 (关): 上述两条摩斯输出静音, 用于临时调试运动参数时
+ *   免受蜂鸣器噪音干扰。不影响:
+ *   - buzzer_try_send (按键反馈 50ms*N 短促 beep, 非莫斯)
+ *   - buzzer_hardfault_bitbang (HardFault 直 GPIO 告警, CPU 崩溃仍响)
+ *   - buzzer_clear/get_persistent_error (状态查询/清理, 静音时 get 恒返回 -1)
+ * 门控在 buzzer.c 两函数入口, 开启时常量 false 分支被编译器消除, 行为字节级一致。
+ */
+#define BUZZER_MORSE_ENABLE              1
+
 void buzzer_init(void);
 void buzzer_try_send(int beep_count);
 

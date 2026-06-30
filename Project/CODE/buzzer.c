@@ -41,6 +41,7 @@ void buzzer_try_send(int beep_count) {
 }
 
 void buzzer_play_morse_digit(int digit) {
+    if (!BUZZER_MORSE_ENABLE) return;  /* 摩斯哨兵总开关关闭: 静音一次性莫斯 (含码 0) */
     if (buzzer_mailbox == RT_NULL) return;
     if (digit < 0 || digit > 9) return;
 
@@ -69,6 +70,7 @@ void buzzer_play_morse_code(int code) {
 }
 
 void buzzer_set_persistent_error(int digit) {
+    if (!BUZZER_MORSE_ENABLE) return;  /* 摩斯哨兵总开关关闭: 静音码 1-9 持续循环, 不置 active error */
     if (digit < 0 || digit > 9) return;
     if (g_active_error_digit == digit) return;  /* 同 digit 无需重设, 避免唤醒打断当前循环节奏 */
     g_active_error_digit = digit;
