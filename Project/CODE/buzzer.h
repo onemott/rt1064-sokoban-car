@@ -54,7 +54,7 @@ void buzzer_hardfault_bitbang(void);
  * 串口 rt_kprintf 仍打文本, 复盘看 log 不丢精度。
  */
 #define BUZZ_DIGIT_OK                   0  /* ▬▬▬▬▬ 关卡完成 */
-#define BUZZ_DIGIT_UART8_SILENT_BOOT    1  /* .▬▬▬▬ 启动 5s 内 UART8 0 字节, 摄像头链路 */
+#define BUZZ_DIGIT_UART8_SILENT_BOOT    1  /* .▬▬▬▬ 启动 5s 内地图串口(UART8) 0 字节, 摄像头链路 */
 #define BUZZ_DIGIT_ARMED_NOMAP_TIMEOUT  2  /* ..▬▬▬ handoff 60s 未收到 NOMAP */
 #define BUZZ_DIGIT_OMV_ENTRY_FAIL       3  /* ...▬▬ 求解器入口/内部失败 */
 #define BUZZ_DIGIT_EXEC_FAIL            4  /* ....▬ execute_plan_step_by_step 中途 abort */
@@ -62,7 +62,7 @@ void buzzer_hardfault_bitbang(void);
  * 20s 软超时仍保留静默 MOVE_RESULT_TIMEOUT 兜底, 不再鸣码。 */
 #define BUZZ_DIGIT_VISUAL_DATA_FAIL     6  /* ▬.... 视觉数据流故障 (ABS 运行期断流 / handoff 永等 / VISUAL_GUIDE_TIMEOUT) */
 #define BUZZ_DIGIT_VISUAL_RETRY_LOOP    7  /* ▬▬... 视觉段限重试套娃 (consume_visual_segment_limits >8 次) */
-#define BUZZ_DIGIT_SYSTEM_FAULT         8  /* ▬▬▬.. 系统/传感器故障 (IMU 自检 / 线程创建 NULL / UART8 ring overflow) */
+#define BUZZ_DIGIT_SYSTEM_FAULT         8  /* ▬▬▬.. 系统/传感器故障 (IMU 自检 / 线程创建 NULL / 地图串口(UART8) ring overflow) */
 #define BUZZ_DIGIT_SOLVE_DEADEND        9  /* ▬▬▬▬. 求解死路 (auto_run_count 用完 / unsolvable / REMAP 超限) */
 
 /* 一次性 morse_digit 5s 同 digit 限频间隔 (ms). 持续循环不受此限制 */
