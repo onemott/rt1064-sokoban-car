@@ -44,10 +44,11 @@ int  buzzer_get_persistent_error(void);  /* 查询当前 active error, -1 表示
  */
 void buzzer_hardfault_bitbang(void);
 
-/* 错误码命名表 (v3, 数字 0-9 全占满)
- * 远处听首 1-2 个 element (0.15-0.45s) 即可分辨 dot 系 (1-5) 还是 dash 系 (0/6-9):
+/* 错误码命名表 (v3, 数字 0-9, 码 5 预留未用)
+ * 远处听首 1-2 个 element (0.15-0.45s) 即可分辨 dot 系 (1-4) 还是 dash 系 (0/6-9):
  *   - 0 全划悠扬 = 成功
- *   - 1-5 dot 多 = 软件层故障 (越大越接近运动末端)
+ *   - 1-4 dot 多 = 软件层故障 (越大越接近运动末端)
+ *   - 5 预留 (原运动卡死报警已下线, 20s 软超时改为静默 ABORT)
  *   - 6-9 dash 多 = 系统/链路层故障 (越大越偏向终极不可恢复)
  *
  * 串口 rt_kprintf 仍打文本, 复盘看 log 不丢精度。
@@ -57,7 +58,8 @@ void buzzer_hardfault_bitbang(void);
 #define BUZZ_DIGIT_ARMED_NOMAP_TIMEOUT  2  /* ..▬▬▬ handoff 60s 未收到 NOMAP */
 #define BUZZ_DIGIT_OMV_ENTRY_FAIL       3  /* ...▬▬ 求解器入口/内部失败 */
 #define BUZZ_DIGIT_EXEC_FAIL            4  /* ....▬ execute_plan_step_by_step 中途 abort */
-#define BUZZ_DIGIT_MOVE_STUCK           5  /* ..... move_to_position_internal 20s 软超时 */
+/* 码 5 预留: 原 BUZZ_DIGIT_MOVE_STUCK (运动卡死) 报警已下线, move_to_position_internal
+ * 20s 软超时仍保留静默 MOVE_RESULT_TIMEOUT 兜底, 不再鸣码。 */
 #define BUZZ_DIGIT_VISUAL_DATA_FAIL     6  /* ▬.... 视觉数据流故障 (ABS 运行期断流 / handoff 永等 / VISUAL_GUIDE_TIMEOUT) */
 #define BUZZ_DIGIT_VISUAL_RETRY_LOOP    7  /* ▬▬... 视觉段限重试套娃 (consume_visual_segment_limits >8 次) */
 #define BUZZ_DIGIT_SYSTEM_FAULT         8  /* ▬▬▬.. 系统/传感器故障 (IMU 自检 / 线程创建 NULL / UART8 ring overflow) */

@@ -6,7 +6,7 @@
 【一秒辨认 — 听首 1-2 个 element (0.15-0.45s) 就能定位大类】
 
   ▬▬▬▬▬ 5 个长划悠扬     → 0  关卡完成 (一次性, 不循环)
-  . 短点开头紧促          → 1-5 软件层故障 (dot 多越急促, 故障越接近运动末端)
+  . 短点开头紧促          → 1-4 软件层故障 (dot 多越急促, 故障越接近运动末端)
   ▬ 长划开头沉稳          → 6-9 系统/链路层故障 (dash 多越严重)
   1s长鸣 + 0.2s 短停 循环 → HARDFAULT (最严重, CPU 异常, 直 GPIO)
 
@@ -23,7 +23,7 @@
 ║ 2  ║ ..▬▬▬       ║ 3.3s   ║ handoff 60s 未收到 NOMAP                      ║
 ║ 3  ║ ...▬▬       ║ 3.0s   ║ 求解器入口/内部失败                            ║
 ║ 4  ║ ....▬       ║ 2.7s   ║ execute_plan 中途 abort                       ║
-║ 5  ║ .....       ║ 2.4s   ║ 运动卡死 (move_to_position 20s 超时)          ║
+║ 5  ║ (预留)      ║  —     ║ 已下线 (运动卡死报警移除, 20s 软超时静默兜底) ║
 ║ 6  ║ ▬....       ║ 3.0s   ║ 视觉数据流故障 (ABS 断流 / VIS_GUIDE 超时)    ║
 ║ 7  ║ ▬▬...       ║ 3.3s   ║ 视觉段限套娃 >8 次                            ║
 ║ 8  ║ ▬▬▬..       ║ 3.6s   ║ 系统/传感器故障 (IMU/线程/UART overflow)      ║
@@ -138,14 +138,14 @@
 │                                                                            │
 │ 常见原因:                                                                  │
 │   1. move_to_grid_visual_guided 返回非 REACHED (撞墙/段超时等)              │
-│      — 通常下面还会跟码 5 (运动卡死) 或码 6 (ABS 问题)                      │
+│      — 通常下面还会跟码 6 (ABS 问题)                                       │
 │   2. 推箱子后 pose 同步失败 (handle_pose_sync 不通过)                       │
 │   3. dry_run 模式仿真发现路径不可执行                                       │
 │                                                                            │
 │ 排查动作:                                                                  │
 │   - 串口看 [MOVE EXEC] result=... 日志, 找到失败的具体段                    │
 │   - 看屏幕停下位置, 检查地图上下一步该去哪                                  │
-│   - 看是否同时听到码 5/6 (并发故障, 码 4 是中层结果)                        │
+│   - 看是否同时听到码 6 (并发故障, 码 4 是中层结果)                         │
 │                                                                            │
 │ 代码: semantic_solver_port.cpp:9086/9128/9146/9166/9323                   │
 │ 配合: g_omv_solver_exec_failed=true 防止后续误响成功码 0                    │
@@ -153,24 +153,15 @@
 
 
 ┌────────────────────────────────────────────────────────────────────────────┐
-│ 码 5 : .....  (5 个短点紧促, 2.4s)                                         │
-│ 含义: 运动卡死, move_to_position_internal 跑了 20s 还没到位                  │
+│ 码 5 : (已下线, 预留)                                                      │
+│ 含义: 原"运动卡死"报警已移除, 不再鸣码 5                                   │
 ├────────────────────────────────────────────────────────────────────────────┤
-│ 常见原因:                                                                  │
-│   1. 撞墙 - 物理障碍挡住小车                                                │
-│   2. 推不动箱子 - 电机扭矩不足 / 箱子卡墙                                   │
-│   3. ABS 视觉飘飞导致 pose 跑到不可达点 (通常先听到码 6)                    │
-│   4. PID 参数飘掉, 不收敛                                                  │
-│   5. 死区设置不合理, 永远进不了 deadband                                    │
+│ 现状: move_to_position_internal 20s 软超时兜底仍保留, 但改为静默退出,       │
+│       命中后只打串口 log + MOVE_RESULT_TIMEOUT, 不再触发 buzzer 循环。      │
+│       (运动卡死不再作为独立报警类别, 由串口 log / 停车行为自行判断)          │
 │                                                                            │
-│ 排查动作:                                                                  │
-│   - 看屏幕显示的停下位置是否合理 (vs 目标点)                                │
-│   - 串口 [ERROR] move_to_position SOFT timeout at (x.xx, y.yy) 文本        │
-│   - 查地图上下一步该去哪, 是不是路径规划本身错了 (走到了墙边)               │
-│   - 看电机有没有声音 (PWM 还在输出但电机没动 = 卡死)                        │
-│                                                                            │
-│ 代码: motion_model.c:2940 (#if !MOVE_TOTAL_TIMEOUT_ENABLED 编译期门控)     │
-│ 配置: motion_model.h:425 MOVE_SOFT_TIMEOUT_MS = 20000u                    │
+│ 代码: motion_model.c (#if !MOVE_TOTAL_TIMEOUT_ENABLED 编译期门控)          │
+│ 配置: motion_model.h MOVE_SOFT_TIMEOUT_MS = 20000u                        │
 │ 串口: ERROR: move_to_position_internal SOFT timeout (>20000ms) at (X,Y)   │
 └────────────────────────────────────────────────────────────────────────────┘
 
@@ -324,7 +315,7 @@
 
 【多故障并发】
   - last-set-wins: 最后一个 set 的码胜出 (最近故障 = 通常的 root cause)
-  - 例: 先码 6 (ABS 断流) → 20s 后撞码 5 (运动卡死) → 实际听到码 5
+  - 例: 先码 6 (ABS 断流) → 后续并发其它故障 → 实际听到最后 set 的码
         但 ROOT CAUSE 其实是 ABS 断流, 看串口 log 才能溯源
 
 【按键反馈不冲突】
@@ -339,7 +330,7 @@
 【听到任何错误循环码, 三步走】
 
 步骤 1 — 听清码号
-  循环每 ~6s 一次, 听 2-3 轮确认数字 (尤其相邻码如 5..... vs 4....▬)
+  循环每 ~6s 一次, 听 2-3 轮确认数字 (尤其相邻码如 4....▬ vs 3...▬▬)
 
 步骤 2 — 看辅助信息
   a) 屏幕 IPS:
@@ -390,7 +381,7 @@
 按"任务执行中途停下"故障域分类, 覆盖率 ≥95%:
 
   A 运动控制:
-    [✓] move_to_position 死循环      → 码 5
+    [~] move_to_position 死循环      → 静默 ABORT (码 5 已下线, 20s 软超时仍兜底)
     [✓] VISUAL_GUIDE_TIMEOUT         → 码 6
     [✓] VISUAL_SEGMENT_LIMIT 套娃     → 码 7
 
@@ -430,7 +421,7 @@
   Project/CODE/buzzer.c               (循环机制 + bitbang + 限频)
   Project/CODE/buzzer.h               (10 个 BUZZ_DIGIT_* 宏 + API)
   Project/CODE/fault_monitor.c        (HardFault hook + halt 调 bitbang)
-  Project/CODE/motion_model.c         (码 5/6/7 - 5 处)
+  Project/CODE/motion_model.c         (码 6/7 - 4 处; 码 5 已下线)
   Project/CODE/motion_model.h         (MOVE_SOFT_TIMEOUT_MS = 20000)
   Project/CODE/semantic_solver_port.cpp (码 0/3/4/7/9 - 16 处)
   Project/CODE/serial_uart.c          (码 1/2/6/8 + ring overflow - 8 处)

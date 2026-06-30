@@ -2927,7 +2927,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
         /* 软超时硬兜底: 仅在传统超时关闭 (MOVE_TOTAL_TIMEOUT_ENABLED=0, 即 VISUAL_LOCK_FAIL
          * 和 EXPERIMENTAL_NO_VISUAL_FAIL 模式) 时编入, 避免与上面 #if MOVE_TOTAL_TIMEOUT_ENABLED
          * 块重复比较. EXPERIMENTAL 模式三大保护全关时这是唯一 hard 兜底 — 撞墙/推不动/视觉飘飞
-         * 不会再让电机永远输出。命中即 BUZZ_DIGIT_MOVE_STUCK 单数字 5 (..... 紧促 5 dot, 2.4s)。
+         * 不会再让电机永远输出。命中即静默 MOVE_RESULT_TIMEOUT 退出 (不再鸣码; 运动卡死报警已下线)。
          * 性能: hot path 内 1 个无符号减+比较, < 5 cycle/iter, 20ms loop 内忽略不计。 */
 #if !MOVE_TOTAL_TIMEOUT_ENABLED
         if (current_tick - start_tick > MOVE_SOFT_TIMEOUT_MS) {
@@ -2937,7 +2937,6 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             motion_debug_format_float_x100(target_y_buf, sizeof(target_y_buf), target_y);
             rt_kprintf("ERROR: %s SOFT timeout (>%ums) at (%s,%s)\n",
                        api_name, (unsigned int)MOVE_SOFT_TIMEOUT_MS, target_x_buf, target_y_buf);
-            buzzer_set_persistent_error(BUZZ_DIGIT_MOVE_STUCK);
             result = MOVE_RESULT_TIMEOUT;
             break;
         }
