@@ -308,7 +308,7 @@ const MotionProfileConfig g_profile_short_slide = {
 //   横向列保留跟纵向相同的数字, 是为了让 LATERAL_*_SCALE=1.0 时新旧行为完全等价 (零行为变化).
 const MotionProfileConfig g_profile_grid[3][2] = {
     // bucket = MOTION_BUCKET_NORMAL (NORMAL × FWD_BACK / NORMAL × LATERAL)
-    { {1.8f, 1.0f, 5.0f, 0.05f, 8.0f}, {1.7f, 6.0f, 2.0f, 0.05f, 8.0f} },
+    { {1.8f, 2.0f, 2.0f, 0.05f, 8.0f}, {1.0f, 1.5f, 2.0f, 0.05f, 8.0f} },
     // bucket = MOTION_BUCKET_LONG   (LONG × FWD_BACK / LONG × LATERAL)
     { {1.8f, 1.0f, 5.0f, 0.05f, 8.0f}, {1.7f, 6.0f, 2.0f, 0.05f, 8.0f} },
     // bucket = MOTION_BUCKET_SHORT  (SHORT × FWD_BACK / SHORT × LATERAL)
