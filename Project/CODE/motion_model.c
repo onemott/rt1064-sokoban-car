@@ -368,7 +368,8 @@ int motion_speed_pid_dir_from_global_dxdy(int dx, int dy) {
 
 // 2026-07-01 [step3] 2 向 profile direction 派生自 4 向 g_speed_pid_direction.
 //   映射: FORWARD/BACKWARD → FORWARD_BACK (纵向), LEFT/RIGHT → LATERAL (横向).
-//   替代原独立全局 g_motion_profile_direction + 9 个 setter 站点, 消除并行全局耦合.
+//   替代原独立全局 g_motion_profile_direction + 7 个活 setter 站点 (2 设置 + 4 重置 +
+//   1 发车设置; 另有 1 处定义初始化 + 1 处死函数内赋值, 非活路径), 消除并行全局耦合.
 //   线程: 主循环 20ms tick 读 (apply_direction_scale 调用点), g_speed_pid_direction 是
 //   32-bit int ARM 原子读, 无锁安全 (ISR 已无锁读同一变量). 暴露 extern 供主循环用.
 int motion_profile_direction_from_speed_pid(void) {
