@@ -2497,11 +2497,12 @@ static void leave_start_zone_thread_entry(void* parameter) {
        openmv_request_map();
     }
     // 2026-06-12 [start-zone-key-control-simple + direction 修复] 发车段 profile 设置
-    //   修 BUG: 发车 45/40cm 走 move_to_position_continuous (绕过 solver 的 API), 内部读
-    //   g_motion_profile_direction 选 profile, 但发车段之前**完全没设过** direction, 保持
-    //   默认 FORWARD_BACK, 横向移动用了纵向档 v_max/a_acc. 现在按 (d_X_global, d_Y_global)
-    //   算出 grid (dx, dy), 喂 motion_dir_from_global_dxdy() (v5 helper, yaw=0 虚拟车头
-    //   朝 -Y 假设 + 物理/虚拟 180° 偏移补偿, 跟 move_to_position_internal 内部数学一致)
+    //   修 BUG: 发车 45/40cm 走 move_to_position_continuous (绕过 solver 的 API), 内部按
+    //   g_speed_pid_direction 派生 profile direction (step3 后 2 向派生自 4 向), 但发车段
+    //   之前完全没设过 direction, 默认 FORWARD, 横向移动用了纵向档 v_max/a_acc. 现在按
+    //   (d_X_global, d_Y_global) 算出 grid (dx, dy), 喂 motion_speed_pid_dir_from_global_dxdy()
+    //   (4 向判定, yaw=0 虚拟车头朝 -Y 假设 + 物理/虚拟 180° 偏移补偿, 跟 move_to_position_internal
+    //   内部数学一致). 4 向写入后 2 向 profile direction 自动派生, 不再独立设.
     // 2026-06-13 [bucket-judgment-euclid] 桶判定改成跟 solver 一致 (dx²+dy² ≤ 2 进 SHORT).
     //   旧规则: 强制 NORMAL (注释: "45cm = 2.25 grid < 3 grid, 起步摩擦稳 / 末端不冲").
     //   新规则: 1 格 (含斜 1 格, 当前 solver 不输出但公式覆盖) → SHORT; ≥2 格 → NORMAL.
@@ -2511,17 +2512,14 @@ static void leave_start_zone_thread_entry(void* parameter) {
     //     自动走 SHORT (e.g. 调试用短距发车), 跟 solver 路径同步.
     {
         extern int g_motion_profile_bucket;
-        extern int g_motion_profile_direction;
-        extern int motion_dir_from_global_dxdy(int dx, int dy);
-        extern int g_speed_pid_direction;                                   // [speed-pid-4way]
-        extern int motion_speed_pid_dir_from_global_dxdy(int dx, int dy);  // [speed-pid-4way]
+        extern int g_speed_pid_direction;
+        extern int motion_speed_pid_dir_from_global_dxdy(int dx, int dy);
         int dx_grid = (int)(d_Y_global / GRID_Y_UNIT + (d_Y_global >= 0 ? 0.5f : -0.5f));  // 物理 Y → grid row
         int dy_grid = (int)(d_X_global / GRID_X_UNIT + (d_X_global >= 0 ? 0.5f : -0.5f));  // 物理 X → grid col
         const int euclid_sq = dx_grid * dx_grid + dy_grid * dy_grid;
         g_motion_profile_bucket = (euclid_sq <= SHORT_BUCKET_EUCLID_MAX_GRID_SQ)
                                       ? MOTION_BUCKET_SHORT
                                       : MOTION_BUCKET_NORMAL;
-        g_motion_profile_direction = motion_dir_from_global_dxdy(dx_grid, dy_grid);
         // 2026-07-01 [speed-pid-4way] 速度环 4 向方向档: 跟 profile direction 同站点写
         g_speed_pid_direction = motion_speed_pid_dir_from_global_dxdy(dx_grid, dy_grid);
     }

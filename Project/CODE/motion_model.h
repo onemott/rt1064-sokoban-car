@@ -233,7 +233,7 @@ extern "C" {
 
 // Direction: 按当前运动方向正交切档 (forward_back / lateral)
 //   2026-06-11: 加这个维度是为了承认麦轮平移比直行慢 (橡胶辊轴向滑动摩擦 vs 纯滚动),
-//   让横向 v_max/a_acc 可以跟纵向独立 (通过 LATERAL_V_SCALE/LATERAL_A_SCALE 系数)
+//   让横向 v_max/a_acc 可以跟纵向独立 (直接改 g_profile_grid 横向 cell).
 //   direction 是辅助维度, 不替代 bucket. profile 选择 = pick(bucket, direction).
 //   2026-06-12 修复 v5: 之前判定按全局 U/D/L/R 字符, 等于把全局方向当车体方向, 但小车已旋 N 度,
 //   车体坐标系下的 "前进/后退" 跟全局 U/D 已经不是一回事. 改成用 motion_dir_from_global_dxdy()
@@ -247,34 +247,17 @@ extern "C" {
 #define MOTION_DIR_FORWARD_BACK  (0)  // 纵向: 车体前进/后退方向 (|v_fwd_body| >= |v_left_body|)
 #define MOTION_DIR_LATERAL       (1)  // 横向: 车体左右平移方向 (|v_left_body| >  |v_fwd_body|)
 
-// 2026-06-11 [6档-profile] 横向速度策略系数占位 — 默认 1.0 = 跟现状一致 (零行为变化)
-//   调参建议 (待用户实测):
-//     1.10 保守 (横移响应慢 10%, 摩擦导致, 仅微补)
-//     1.30 推荐起步 (横向摩擦差 5-10x, 但只补 30% 是为了不破坏纵向比例感)
-//     1.50 激进 (横移明显加速, 起步可能冲, 现场先看 1.30 是否够)
-//   改完重新编译即生效, 跟 bucket 选择正交, 不破坏现有 6 个调用点的 bucket 调度
-#define LATERAL_V_SCALE  (1.0f)  // 横向 v_max 倍率
-#define LATERAL_A_SCALE  (1.0f)  // 横向 a_acc/a_dec 倍率
-
-// 全局方向档变量 — 与 g_motion_profile_bucket 同生命周期, 由上层 (solver 等) 在切 bucket 时同步切 direction
-extern int g_motion_profile_direction;
-
-// 2026-06-12 [6档-profile-fix-v5] direction 判定 helper — extern API, solver 在切 direction 时调
-//   输入: grid 坐标系下 (dx, dy) ∈ {-1,0,+1}² (dx=row 差, dy=col 差)
-//   输出: MOTION_DIR_FORWARD_BACK 或 MOTION_DIR_LATERAL
-//   实现: 1) grid (dx,dy) → 物理 (V_X=dy, V_Y=dx); 2) α_virt = current_angle +
-//         g_target_board_offset_deg (物理车头反装 180° 补偿, 任务方向基于虚拟世界);
-//         3) 数学对的标准反投影 (α_virt=0 虚拟车头朝 -Y 假设, 用户 2026-06-12 19:15 确认);
-//         4) 比 |v_fwd_body| vs |v_left_body|, tie-break 纵向
-//   走 extern "C" 是为了 .cpp solver 调用无链接问题
-extern int motion_dir_from_global_dxdy(int dx, int dy);
+// 2026-07-01 [step3] 2 向 profile direction 派生自 4 向 g_speed_pid_direction — 不再独立存储.
+//   motion_profile_direction_from_speed_pid() 映射 FORWARD/BACKWARD→FORWARD_BACK, LEFT/RIGHT→LATERAL.
+//   历史: 原 g_motion_profile_direction 独立全局 + motion_dir_from_global_dxdy 判定函数已删
+//   (9 个 setter 站点跟 4 向同步写入, 派生后冗余; 判定逻辑被 4 向 motion_speed_pid_dir_from_global_dxdy 覆盖).
+extern int motion_profile_direction_from_speed_pid(void);
 
 // 2026-07-01 [speed-pid-4way] 速度环 4 向 PID 方向档 (车体坐标系)
-//   跟 g_motion_profile_direction (2 向, 服务 profile v_max/a_acc) 正交独立, 服务轮速环
-//   Kp/Ki/Kd 按方向切换. 4 组参数 (前进/后退/左平移/右平移) 各含 4 轮, 由 solver/serial_uart
-//   在切段时跟 g_motion_profile_direction 同站点写入, 速度环 ISR (PID_thread_entry_1) 据此
-//   懒加载对应 PID 组 (软切, 不清 Out/Error 状态, bumpless).
-//   判定: 跟 motion_dir_from_global_dxdy 同款 grid→物理→车体反投影, 先取主轴 (|v_fwd| vs
+//   服务轮速环 Kp/Ki/Kd 按方向切换. 4 组参数 (前进/后退/左平移/右平移) 各含 4 轮, 由 solver/serial_uart
+//   在切段时写入 g_speed_pid_direction, 速度环 ISR (PID_thread_entry_1) 据此懒加载对应 PID 组
+//   (软切, 不清 Out/Error 状态, bumpless). profile 链路 (v_max/a_acc) 通过派生 helper 复用本变量.
+//   判定: motion_speed_pid_dir_from_global_dxdy 走 grid→物理→车体反投影, 先取主轴 (|v_fwd| vs
 //         |v_left|, tie-break 纵向), 再按主轴符号细分前后/左右.
 #define SPEED_PID_DIR_FORWARD   (0)  // 前进  (主轴纵向, v_fwd  >= 0)
 #define SPEED_PID_DIR_BACKWARD  (1)  // 后退  (主轴纵向, v_fwd  <  0)
@@ -648,7 +631,6 @@ typedef struct {
     float v_max;                  // 巡航速度上限(m/s)
     float a_acc;                  // 起步加速度上限(m/s^2)
     float a_dec;                  // 末端减速度上限(m/s^2)
-    float arrive_speed;           // 判定“低速到位”的速度阈值(m/s)
     float min_profile_distance;   // 启用完整梯形约束的最小段长(cm)
 } MotionProfileConfig;
 
@@ -771,13 +753,6 @@ extern float AngleSetpoint;
 // Mecanum State
 extern float mecanum_wheel_speed_rpm[4];
 extern float last_body_vx, last_body_vy, last_body_omega;
-// 段间移动速度档 (编译期配置, 运行期不动):
-//   g_profile_normal_move  桶 0: 默认段间 (v_max=1.5, a_acc=14)
-//   g_profile_long_push    桶 1: 长推箱     (v_max=1.5, a_acc=6)
-//   g_profile_short_slide  桶 2: 短贴箱侧   (v_max=0.6, a_acc=3) -- 2026-06-01 新增
-extern const MotionProfileConfig g_profile_normal_move;
-extern const MotionProfileConfig g_profile_long_push;
-extern const MotionProfileConfig g_profile_short_slide;
 
 // 当前生效桶 (运行期, 由 execute_plan_step_by_step 入口按 action 设置)
 //   0 = NORMAL  默认段间

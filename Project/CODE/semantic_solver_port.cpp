@@ -8539,7 +8539,6 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 solver_next_dir = move_str[0];
                 
                 extern int g_motion_profile_bucket;
-                extern int g_motion_profile_direction;
                 // 2026-06-13 [bucket-judgment-euclid] 桶判定改用欧几里得距离 (dx²+dy² ≤ 2)
                 //   旧规则: dist == 1 (格数) 进 SHORT. 等价 dx²+dy² == 1.
                 //   新规则: dx²+dy² ≤ 2, 即 √(dx²+dy²) ≤ √2 格 ≈ 20√2 cm.
@@ -8569,9 +8568,8 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 //   全局 "D" (dx=+1,dy=0), 代入 v5: α_virt=0+90=90 (虚拟车头朝 +X), v_fwd=0*1-1*0=0,
                 //   v_left=0*0+1*1=1 → |v_left|>|v_fwd| → LATERAL (车体左移, 跟虚拟车头朝 +X 时
                 //   "往下开 = 沿虚拟车体左轴" 物理意义一致).
-                g_motion_profile_direction = motion_dir_from_global_dxdy(dx, dy);
-                // 2026-07-01 [speed-pid-4way] 速度环 4 向方向档: 跟 profile direction 同站点写,
-                //   4 向细分 (前后/左右) 由 motion_speed_pid_dir_from_global_dxdy 算, ISR 据此切 PID 组
+                // 2026-07-01 [step3] 2 向 profile direction 改派生自 4 向 (motion_profile_direction_from_speed_pid),
+                //   不再独立设. 这里只写 4 向 g_speed_pid_direction, profile 链路自动派生.
                 g_speed_pid_direction = motion_speed_pid_dir_from_global_dxdy(dx, dy);
                 g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
                 // 信任度调度: 按桶号 + 是否在二次发车保护段 → 写入 KF
@@ -9013,7 +9011,6 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             move_set_segment_preview(&preview);
             
             extern int g_motion_profile_bucket;
-            extern int g_motion_profile_direction;
             // 2026-06-13 [bucket-judgment-euclid] 同 plan-step 块: 用 dx²+dy² 替代 dist==1
             //   详见 semantic_solver_port.h::SHORT_BUCKET_EUCLID_MAX_GRID_SQ.
             //   当前 solver 仅 UDLR 直行, 直 1 格行为零变化; 未来加斜向 action 直接生效.
@@ -9034,7 +9031,6 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             //   原版 (dx != 0) 当纵向, 等于把 row 方向 (U/D) 当车体前进/后退, 车头旋了 90° 后错位.
             //   v5 helper 走数学对的标准反投影, 用 α_virt = current_angle + g_target_board_offset_deg
             //   (任务方向基于虚拟世界, 物理 yaw 转虚拟 yaw, 用户 2026-06-12 19:15 确认).
-            g_motion_profile_direction = motion_dir_from_global_dxdy(dx, dy);
             // 2026-07-01 [speed-pid-4way] 速度环 4 向方向档: 跟 profile direction 同站点写
             g_speed_pid_direction = motion_speed_pid_dir_from_global_dxdy(dx, dy);
             g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
@@ -9085,7 +9081,6 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
                     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                     g_is_long_push = 0;
-                    g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;
                     g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
                     motion_consume_inherited_angle_protection();
                     move_clear_segment_preview();
@@ -9128,7 +9123,6 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                                                               &move_result)) {
                         g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                         g_is_long_push = 0;
-                        g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;
                         g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
                         motion_consume_inherited_angle_protection();
                         move_clear_segment_preview();
@@ -9147,7 +9141,6 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
                     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                     g_is_long_push = 0;
-                    g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;
                     g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
                     motion_consume_inherited_angle_protection();
                     move_clear_segment_preview();
@@ -9159,7 +9152,6 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
 
             g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
             g_is_long_push = 0;
-            g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;
             g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
             motion_consume_inherited_angle_protection();
             move_clear_segment_preview();

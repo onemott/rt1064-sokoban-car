@@ -196,23 +196,14 @@ int initial_car_col = 0;
 
 int g_is_long_push = 0;  // backward-compat 别名, 实际是 (bucket == MOTION_BUCKET_LONG)
 int g_motion_profile_bucket = MOTION_BUCKET_NORMAL;  // 0=normal / 1=long / 2=short
-// 2026-06-11 [6档-profile] direction 维度 — 与 bucket 正交, 由上层 solver 在切 bucket 时同步切
-int g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;  // 默认纵向, 保持现状行为
-// 2026-07-01 [speed-pid-4way] 速度环 4 向方向档 — 跟 g_motion_profile_direction 同生命周期,
-//   由 solver/serial_uart 在切段时同步写, 速度环 ISR 据此切 4 组 PID. 默认 FORWARD.
+// 2026-07-01 [speed-pid-4way] 速度环 4 向方向档 — 由 solver/serial_uart 在切段时写,
+//   速度环 ISR 据此切 4 组 PID. 默认 FORWARD. 2 向 direction (profile 用) 改派生自本变量
+//   (motion_profile_direction_from_speed_pid), 不再独立存储 (删并行全局链, step3).
 int g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
 // 2026-06-13 [visual-guide-dynamic-bucket] move_to_position_internal 主循环按 dist 算出的当前生效桶
 //   主函数 (move_to_grid_visual_guided_float) 在段 REACHED 时读这个值 (P0-fix-3 odom 复位逻辑).
 //   不重写 g_motion_profile_bucket, 也不触发 trust 重写 (避免 KF R 抖动).
 int g_last_effective_bucket = MOTION_BUCKET_NORMAL;
-
-// 把桶号 + 别名 + 方向同步重置回 NORMAL/FORWARD_BACK. 段间移动结束/失败时调用.
-static inline void motion_profile_bucket_reset(void) {
-    g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
-    g_is_long_push = 0;
-    g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;
-    g_speed_pid_direction = SPEED_PID_DIR_FORWARD;  // [speed-pid-4way] 同步重置回前进档
-}
 
 extern char solver_next_dir;
 
@@ -259,64 +250,23 @@ float SysAnglePID_InputDeadZoneThr = 0.1f;
 // Mecanum State
 float mecanum_wheel_speed_rpm[4] = {0};
 float last_body_vx = 0.0f, last_body_vy = 0.0f, last_body_omega = 0.0f;
-/*
- * 正常行驶的运动规划参数
- * 对小车运动的逐项影响：
- * 1. v_max = 1.0 m/s
- *    直线/圆弧巡航时的最大线速度，决定“最快能跑多快”。
- *    值越大，同样距离耗时越短，但对电机力矩、轮胎打滑、定位精度要求越高。
- * 2. a_acc = 1.0 m/s²
- *    加速阶段的加速度上限。值越大，起步、提速越“冲”，乘客/货物感受到的惯性越大；
- *    过小则起步绵软，比赛用时增加。
- * 3. a_dec = 0.9 m/s²
- *    减速阶段减速度上限。通常略小于加速度，保证刹车平稳且给定位留余量；
- *    若场地摩擦系数低，需再下调，否则易侧滑或 overshoot。
- * 4. arrive_speed = 0.08 m/s
- *    进入“目标窗口”后允许的残余速度。决定最终定位精度：
- *    值越小，停车越准，但到达判定耗时越长；过大则会在未完全停稳时提前结束运动。
- * 5. min_profile_distance = 8 cm
- *    生成梯形/三角形速度曲线所需的最短行程。
- *    若目标距离小于该值，直接以 arrive_speed 匀速滑过去，避免频繁加减速造成的震荡。
- */
-const MotionProfileConfig g_profile_normal_move = {
-    1.5f,   // v_max  1.0 1.2f
-    8.0f,   // a_acc
-    2.0f,   // a_dec 0.9
-    0.05f,  // arrive_speed
-    8.0f    // min_profile_distance(cm)
-};
-const MotionProfileConfig g_profile_long_push = {
 
-    1.5f,   // v_max  1.0 1.2f
-    8.0f,   // a_acc
-    2.0f,   // a_dec 0.9
-    0.05f,  // arrive_speed
-    8.0f    // min_profile_distance(cm)
-};
-// 短贴箱侧移专用 profile (桶 2) -- 2026-06-01 新增
-// 目的: 接触箱侧瞬间不冲, 横向过冲留缓冲. 速度牺牲 1 档换精度.
-// 与 long_push (a_acc=6) 的区别: 起步更肉 (a_acc=3), 末端更早刹车 (a_dec=3),
-// 巡航速度上限更低 (v_max=0.6), 任何距离都走梯形 (min_profile_distance=0).
-const MotionProfileConfig g_profile_short_slide = {
-    0.7f,   // v_max
-    3.0f,   // a_acc
-    3.0f,   // a_dec
-    0.05f,  // arrive_speed     // 不动
-    0.0f    // min_profile_distance  // 不动
-};
-
-// 2026-06-11 [6档-profile] 横向正交档 base 表 (方向维度的"裸"profile)
-//   跟上面 3 个 const 的纵向档数字完全一致, 横向 cfg 通过 LATERAL_V_SCALE/LATERAL_A_SCALE 系数
-//   在运行时生成 (见 apply_direction_scale + pick_profile_cfg_grid).
-//   索引顺序: [bucket][direction] = [NORMAL/LONG/SHORT] × [FWD_BACK/LATERAL]
-//   横向列保留跟纵向相同的数字, 是为了让 LATERAL_*_SCALE=1.0 时新旧行为完全等价 (零行为变化).
+// 2026-06-11 [6档-profile] 段间运动规划参数表 (方向维度的"裸"profile)
+//   索引顺序: [bucket][direction] = [NORMAL/LONG/SHORT] x [FWD_BACK/LATERAL]
+//   字段顺序 {v_max, a_acc, a_dec, min_profile_distance} (m/s, m/s^2, m/s^2, cm).
+//   v_max 巡航速度上限 / a_acc 起步加速度上限 / a_dec 末端减速度上限 /
+//   min_profile_distance 启用完整梯形约束的最小段长.
+//   历史: arrive_speed 字段已删 (死字段, REACHED 改纯死区判定后从未被读);
+//         3 个老单维 const (g_profile_normal_move/long_push/short_slide) 已删 (零调用方,
+//         值已陈旧被 grid 取代); LATERAL_V/A_SCALE 已删 (死分支, scale=1.0 恒休眠,
+//         横向调参直接改 grid 横向 cell 即可, grid 是更细粒度调参面).
 const MotionProfileConfig g_profile_grid[3][2] = {
-    // bucket = MOTION_BUCKET_NORMAL (NORMAL × FWD_BACK / NORMAL × LATERAL)
-    { {1.8f, 2.0f, 2.0f, 0.05f, 8.0f}, {1.0f, 1.5f, 2.0f, 0.05f, 8.0f} },
-    // bucket = MOTION_BUCKET_LONG   (LONG × FWD_BACK / LONG × LATERAL)
-    { {1.8f, 1.0f, 5.0f, 0.05f, 8.0f}, {1.7f, 6.0f, 2.0f, 0.05f, 8.0f} },
-    // bucket = MOTION_BUCKET_SHORT  (SHORT × FWD_BACK / SHORT × LATERAL)
-    { {1.0f, 4.0f, 1.0f, 0.05f, 0.0f}, {1.7f, 4.0f, 1.0f, 0.05f, 0.0f} },
+    // bucket = MOTION_BUCKET_NORMAL (NORMAL x FWD_BACK / NORMAL x LATERAL)
+    { {1.8f, 2.0f, 2.0f, 8.0f}, {1.0f, 1.5f, 2.0f, 8.0f} },
+    // bucket = MOTION_BUCKET_LONG   (LONG x FWD_BACK / LONG x LATERAL)
+    { {1.8f, 1.0f, 5.0f, 8.0f}, {1.7f, 6.0f, 2.0f, 8.0f} },
+    // bucket = MOTION_BUCKET_SHORT  (SHORT x FWD_BACK / SHORT x LATERAL)
+    { {1.0f, 4.0f, 1.0f, 0.0f}, {1.7f, 4.0f, 1.0f, 0.0f} },
 };
 
 // 2026-06-12 [6档-profile-fix-v5] direction 判定 helper — 数学对的标准反投影 + 虚拟车头 yaw
@@ -396,25 +346,17 @@ static void motion_project_dxdy_to_body(int dx, int dy, float *v_fwd, float *v_l
     *v_left = (float)dy * cos_a + (float)dx * sin_a;
 }
 
-int motion_dir_from_global_dxdy(int dx, int dy) {
-    if (dx == 0 && dy == 0) {
-        return MOTION_DIR_FORWARD_BACK;  // 无方向 → 默认纵向 (跟旧版 dir==0 行为一致, 不会进 pick)
-    }
-    float v_fwd, v_left;
-    motion_project_dxdy_to_body(dx, dy, &v_fwd, &v_left);
-    return (fabsf(v_fwd) >= fabsf(v_left)) ? MOTION_DIR_FORWARD_BACK : MOTION_DIR_LATERAL;
-}
-
-// 2026-07-01 [speed-pid-4way] 速度环 4 向方向判定 — 跟 motion_dir_from_global_dxdy 同款反投影,
-//   先取主轴 (|v_fwd| vs |v_left|, tie-break 纵向), 再按主轴符号细分:
+// 2026-07-01 [speed-pid-4way] 速度环 4 向方向判定 — 跟原 2 向判定同款反投影 (共享
+//   motion_project_dxdy_to_body), 先取主轴 (|v_fwd| vs |v_left|, tie-break 纵向), 再按
+//   主轴符号细分:
 //     纵向主轴: v_fwd >= 0 → FORWARD, v_fwd < 0 → BACKWARD
 //     横向主轴: v_left >= 0 → LEFT,    v_left < 0 → RIGHT
 //   输入 (dx,dy) 语义跟 motion_dir_from_global_dxdy 完全一致 (grid row/col 差).
 //   线程: 只在主线程 (solver / serial_uart 切段时调), 不需要加锁.
-//   暴露 extern (非 static) 同 motion_dir_from_global_dxdy, 走 motion_model.h 的 extern "C".
+//   暴露 extern (非 static) 走 motion_model.h 的 extern "C", 供 .cpp solver 调用.
 int motion_speed_pid_dir_from_global_dxdy(int dx, int dy) {
     if (dx == 0 && dy == 0) {
-        return SPEED_PID_DIR_FORWARD;  // 无方向 → 默认前进 (跟 2 向默认 FORWARD_BACK 行为对齐)
+        return SPEED_PID_DIR_FORWARD;  // 无方向 → 默认前进 (跟旧 2 向默认 FORWARD_BACK 行为对齐)
     }
     float v_fwd, v_left;
     motion_project_dxdy_to_body(dx, dy, &v_fwd, &v_left);
@@ -424,27 +366,25 @@ int motion_speed_pid_dir_from_global_dxdy(int dx, int dy) {
     return (v_left >= 0.0f) ? SPEED_PID_DIR_LEFT : SPEED_PID_DIR_RIGHT;
 }
 
-// 横向 cfg 运行时生成 helper (LATERAL_*_SCALE=1.0 时返回跟 base 完全相同的 cfg)
-//   线程: 只在主线程 (move_to_position_internal / move_to_grid_visual_guided_float 等)
-//   pick_profile_cfg_grid 调用前, 不需要任何加锁.
-static MotionProfileConfig s_cfg_out;  // 复用 buffer, 调用方不要长期持有
-static const MotionProfileConfig *apply_direction_scale(int bucket, int direction)
-{
-    const MotionProfileConfig *base = &g_profile_grid[bucket][direction];
-    if (direction == MOTION_DIR_LATERAL &&
-        (LATERAL_V_SCALE != 1.0f || LATERAL_A_SCALE != 1.0f)) {
-        s_cfg_out.v_max                = base->v_max * LATERAL_V_SCALE;
-        s_cfg_out.a_acc                = base->a_acc * LATERAL_A_SCALE;
-        s_cfg_out.a_dec                = base->a_dec * LATERAL_A_SCALE;
-        s_cfg_out.arrive_speed         = base->arrive_speed;  // 不动 (横向死区阈值不变)
-        s_cfg_out.min_profile_distance = base->min_profile_distance;
-        return &s_cfg_out;
-    }
-    return base;  // 纵向 / 横向 scale=1.0 → 直接返回 base, 零运行时开销
+// 2026-07-01 [step3] 2 向 profile direction 派生自 4 向 g_speed_pid_direction.
+//   映射: FORWARD/BACKWARD → FORWARD_BACK (纵向), LEFT/RIGHT → LATERAL (横向).
+//   替代原独立全局 g_motion_profile_direction + 9 个 setter 站点, 消除并行全局耦合.
+//   线程: 主循环 20ms tick 读 (apply_direction_scale 调用点), g_speed_pid_direction 是
+//   32-bit int ARM 原子读, 无锁安全 (ISR 已无锁读同一变量). 暴露 extern 供主循环用.
+int motion_profile_direction_from_speed_pid(void) {
+    return (g_speed_pid_direction >= SPEED_PID_DIR_LEFT)
+               ? MOTION_DIR_LATERAL
+               : MOTION_DIR_FORWARD_BACK;
 }
 
-// 2026-06-11 [6档-profile] 新版 pick — 接受 bucket + direction 两个维度
-//   兼容旧版 pick_profile_cfg(bucket): 仅当 direction=FORWARD_BACK 时数字完全一致
+// profile 选取 helper: 直接返回 grid 对应 cell (LATERAL_V/A_SCALE 死分支已删,
+//   横向调参改 grid 横向 cell 即可). 线程: 只在主线程, 不需要加锁.
+static const MotionProfileConfig *apply_direction_scale(int bucket, int direction)
+{
+    return &g_profile_grid[bucket][direction];
+}
+
+// 2026-06-11 [6档-profile] pick — 接受 bucket + direction 两个维度, 带越界保护
 static const MotionProfileConfig *pick_profile_cfg_grid(int bucket, int direction)
 {
     if (bucket < 0 || bucket > MOTION_BUCKET_SHORT) bucket = MOTION_BUCKET_NORMAL;
@@ -2575,12 +2515,6 @@ static float apply_ramp(float target, float current, float max_acc, float dt) {
 
 // 段间桶 → 速度档 (2026-06-01 三元桶, 2026-06-11 升级成 3x2 网格含 direction)
 // 单一权威入口, 所有读 g_is_long_push / g_motion_profile_bucket 的代码都走这里.
-// 兼容老 API: pick_profile_cfg(bucket) 默认走 FORWARD_BACK 方向, 行为完全等价.
-static const MotionProfileConfig* pick_profile_cfg(int bucket)
-{
-    return pick_profile_cfg_grid(bucket, MOTION_DIR_FORWARD_BACK);
-}
-
 static float motion_profile_speed_limit(const MotionProfileConfig *cfg,
                                         float traveled_cm,
                                         float remain_cm)
@@ -2852,11 +2786,8 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     const ObserverPose *pose = motion_pose_get();
     // 同步 g_is_long_push 别名 (backward-compat for any reader that still uses it)
     g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
-    // 2026-06-11 [6档-profile] direction 维度传入 — 横向时由 LATERAL_*_SCALE 系数放大 v_max/a_acc
-    // 2026-06-13 [visual-guide-dynamic-bucket] 主循环里改成按 dist 动态选 cfg (effective_bucket
-    //   → cfg_now), 这里算的 profile_cfg 现在只是"入口基线参考", 实际不再被引用. 保留供阅读.
-    const MotionProfileConfig *profile_cfg = pick_profile_cfg_grid(g_motion_profile_bucket,
-                                                                   g_motion_profile_direction);
+    // 2026-06-13 [visual-guide-dynamic-bucket] 主循环里按 dist 动态选 cfg (effective_bucket
+    //   → cfg_now), 入口处不再预算 profile_cfg (历史死读, 已删).
     MoveResult result = MOVE_RESULT_ABORTED;
     MotionProfileState profile_state = {0};
     float last_err_x = 0.0f;
@@ -2995,8 +2926,9 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                                              : g_motion_profile_bucket;
             // 回写全局, 主函数 (move_to_grid_visual_guided_float) 在段 REACHED 时读 (P0-fix-3 odom 复位)
             g_last_effective_bucket = effective_bucket;
+            // 2026-07-01 [step3] 2 向 direction 改派生自 4 向 g_speed_pid_direction (删并行全局链)
             const MotionProfileConfig *cfg_now = apply_direction_scale(
-                effective_bucket, g_motion_profile_direction);
+                effective_bucket, motion_profile_direction_from_speed_pid());
 
             profile_state.remain_dist_cm = dist;
             profile_state.profile_speed_limit = motion_profile_speed_limit(cfg_now, traveled_cm, dist);
