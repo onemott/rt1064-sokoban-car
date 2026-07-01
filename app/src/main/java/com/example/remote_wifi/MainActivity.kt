@@ -854,115 +854,87 @@ fun CarControllerScreen(onDisconnect: () -> Unit) {
     
     DisposableEffect(Unit) {
         UdpCarController.setOnDataReceivedListener { data ->
+            // #REQ_ID# 早退(原 L857-859): contains 检测,设 hasUnreadRequest=true 后继续走链
             if (data.contains("#REQ_ID#")) {
                 hasUnreadRequest = true
             }
-            
-            if (data.startsWith("#IPS#")) {
-                try {
-                    val content = data.substring(5)
-                    val parts = content.split(",", limit = 4)
-                    if (parts.size == 4) {
-                        val x = parts[0].toFloatOrNull() ?: 0f
-                        val y = parts[1].toFloatOrNull() ?: 0f
-                        val colorInt = parts[2].toIntOrNull() ?: 0
-                        val rawText = parts[3]
-                        val color = rgb565ToColor(colorInt)
-                        
-                        // Handle newlines in text: split into multiple lines with 50px spacing (IPS_LINE_H)
-                        val lines = rawText.split("\n", "\\n")
-                        lines.forEachIndexed { index, lineText ->
-                            if (lineText.isNotEmpty()) {
-                                val currentY = y + index * 50f // 50 matches IPS_LINE_H in WIFI_SPI.h
-                                
-                                // Smart Proximity Detection: Remove existing texts within 15 pixels
-                                val keysToRemove = ipsTexts.filter { (_, item) ->
-                                    val dx = x - item.x
-                                    val dy = currentY - item.y
-                                    (dx * dx + dy * dy) <= 225 // 15^2 = 225
-                                }.keys
-                                keysToRemove.forEach { ipsTexts.remove(it) }
 
-                                // Use "x,y" as key to replace existing text at same location
-                                val key = "${x.toInt()},${currentY.toInt()}"
-                                ipsTexts[key] = IpsText(x, currentY, color, lineText, System.currentTimeMillis())
-                            }
-                        }
-                        
-                        // Optional: Clean up very old items if map gets too big (though key collision handles most)
-                        if (ipsTexts.size > 200) {
-                            // Remove oldest
-                            val oldestKey = ipsTexts.entries.minByOrNull { it.value.timestamp }?.key
-                            if (oldestKey != null) ipsTexts.remove(oldestKey)
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.e("IPS", "Error parsing: $data", e)
-                }
-            } else if (data.startsWith("#MAP#")) {
-                val payload = data.removePrefix("#MAP#")
-                val lines = payload.split("\r\n", "\n", "\r", "\\n")
-                    .map { it.trimEnd() }
-                    .filter { it.isNotBlank() }
-                if (lines.isNotEmpty()) {
-                    val normalized = lines.take(12).map { line ->
-                        // Keep @ (initial static car position) but sanitize nulls
-                        val cleaned = line.replace("\u0000", "")
-                        when {
-                            cleaned.length >= 16 -> cleaned.substring(0, 16)
-                            else -> cleaned.padEnd(16, '-')
+            when (val event = WifiProtocolParser.parse(data)) {
+                is WifiProtocolParser.CarEvent.Ips -> {
+                    val x = event.x
+                    val y = event.y
+                    val color = event.color
+                    val rawText = event.text
+
+                    // Handle newlines in text: split into multiple lines with 50px spacing (IPS_LINE_H)
+                    val lines = rawText.split("\n", "\\n")
+                    lines.forEachIndexed { index, lineText ->
+                        if (lineText.isNotEmpty()) {
+                            val currentY = y + index * 50f // 50 matches IPS_LINE_H in WIFI_SPI.h
+
+                            // Smart Proximity Detection: Remove existing texts within 15 pixels
+                            val keysToRemove = ipsTexts.filter { (_, item) ->
+                                val dx = x - item.x
+                                val dy = currentY - item.y
+                                (dx * dx + dy * dy) <= 225 // 15^2 = 225
+                            }.keys
+                            keysToRemove.forEach { ipsTexts.remove(it) }
+
+                            // Use "x,y" as key to replace existing text at same location
+                            val key = "${x.toInt()},${currentY.toInt()}"
+                            ipsTexts[key] = IpsText(x, currentY, color, lineText, System.currentTimeMillis())
                         }
                     }
-                    mapLines = normalized
+
+                    // Optional: Clean up very old items if map gets too big (though key collision handles most)
+                    if (ipsTexts.size > 200) {
+                        // Remove oldest
+                        val oldestKey = ipsTexts.entries.minByOrNull { it.value.timestamp }?.key
+                        if (oldestKey != null) ipsTexts.remove(oldestKey)
+                    }
                 }
-            } else if (data.startsWith("#POS#")) {
-                val payload = data.removePrefix("#POS#")
-                // Format: x,y
-                val parts = payload.split(",")
-                if (parts.size >= 2) {
-                    val x = parts[0].toFloatOrNull() ?: 0f
-                    val y = parts[1].toFloatOrNull() ?: 0f
-                    
+                is WifiProtocolParser.CarEvent.Map -> {
+                    mapLines = event.lines
+                }
+                is WifiProtocolParser.CarEvent.Pos -> {
+                    val x = event.x
+                    val y = event.y
+
                     lastMcuPos = x to y
-                    
+
                     if (useGlobalPosition) {
                         // Absolute position mode
                         // MCU sends absolute coordinates (cm) based on 0-based grid index
                         // x = col * 20, y = row * 20
                         val unitsPerGrid = 20.0f
-                        
+
                         // x corresponds to Column (horizontal), y to Row (vertical)
                         // Note: MCU uses (grid_index + 1) * 20 for absolute position
                         val newC = (x / unitsPerGrid) - 1.0f
                         val newR = (y / unitsPerGrid) - 1.0f
-                        
+
                         // Clamp to map bounds (12x16)
                         val clampedR = newR.coerceIn(0f, 11.99f)
                         val clampedC = newC.coerceIn(0f, 15.99f)
-                        
+
                         globalCarPoint = FloatPoint(clampedR, clampedC)
                     }
                 }
-            } else if (data.startsWith("#CAR#")) {
-                val payload = data.removePrefix("#CAR#")
-                lastCarRaw = payload // Update debug info
-                // Support negative coordinates and spaces: "r,c;dr,dc"
-                // e.g. "10,5;0.5,-0.5" or "10, 5; 0.5, -0.5"
-                val regex = Regex("""(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*;\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)""")
-                val match = regex.find(payload)
-                if (match != null) {
-                    val r = match.groupValues[1].toFloat()
-                    val c = match.groupValues[2].toFloat()
-                    val dr = match.groupValues[3].toFloat()
-                    val dc = match.groupValues[4].toFloat()
-                    carPoint = FloatPoint(r, c)
-                    carVec = dr to dc
-                } else {
-                    Log.w("CAR_PARSE", "Failed to parse: $payload")
+                is WifiProtocolParser.CarEvent.Car -> {
+                    val r = event.r
+                    val c = event.c
+                    val dr = event.dr
+                    val dc = event.dc
+                    if (r != null && c != null && dr != null && dc != null) {
+                        carPoint = FloatPoint(r, c)
+                        carVec = dr to dc
+                    }
+                    lastCarRaw = event.raw // Update debug info (原 L948: 无条件设)
                 }
-            } else {
-                messages.add("小车: $data")
-                connectionInfo = UdpCarController.getConnectionInfo()
+                is WifiProtocolParser.CarEvent.Unknown -> {
+                    messages.add("小车: ${event.raw}")
+                    connectionInfo = UdpCarController.getConnectionInfo()
+                }
             }
         }
         onDispose {}
@@ -1420,11 +1392,6 @@ private fun calculateStrength(center: Offset, position: Offset, radius: Float): 
     val dy = position.y - center.y
     val distance = sqrt((dx * dx + dy * dy).toDouble())
     return min(1.0, distance / radius)
-}
-
-private fun calculateDirectionCommand(angle: Double, strength: Double): String? {
-    // Deprecated but kept to avoid compilation errors if referenced elsewhere
-    return calculateJoystickCommand(angle, strength)
 }
 
 data class IpsText(val x: Float, val y: Float, val color: Color, val text: String, val timestamp: Long)
