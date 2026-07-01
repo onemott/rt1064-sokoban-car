@@ -199,37 +199,37 @@ void refresh_runtime_params(void) {
         if (strcmp(config.params[i].name, "Car_go") == 0) {
             go_flag = (int8_t)config.params[i].value;
         } else if (strcmp(config.params[i].name, "lf_spd_kp") == 0) {
-            g_speed_pid_params[PID_TUNING_WHEEL_LF].kp = config.params[i].value;
+            g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_LF].kp = config.params[i].value;
         } else if (strcmp(config.params[i].name, "lf_spd_ki") == 0) {
-            g_speed_pid_params[PID_TUNING_WHEEL_LF].ki = config.params[i].value;
+            g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_LF].ki = config.params[i].value;
         } else if (strcmp(config.params[i].name, "lf_spd_kd") == 0) {
-            g_speed_pid_params[PID_TUNING_WHEEL_LF].kd = config.params[i].value;
+            g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_LF].kd = config.params[i].value;
         } else if (strcmp(config.params[i].name, "lf_spd_max") == 0) {
-            g_speed_pid_params[PID_TUNING_WHEEL_LF].max_out = config.params[i].value;
+            g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_LF].max_out = config.params[i].value;
         } else if (strcmp(config.params[i].name, "rf_spd_kp") == 0) {
-            g_speed_pid_params[PID_TUNING_WHEEL_RF].kp = config.params[i].value;
+            g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_RF].kp = config.params[i].value;
         } else if (strcmp(config.params[i].name, "rf_spd_ki") == 0) {
-            g_speed_pid_params[PID_TUNING_WHEEL_RF].ki = config.params[i].value;
+            g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_RF].ki = config.params[i].value;
         } else if (strcmp(config.params[i].name, "rf_spd_kd") == 0) {
-            g_speed_pid_params[PID_TUNING_WHEEL_RF].kd = config.params[i].value;
+            g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_RF].kd = config.params[i].value;
         } else if (strcmp(config.params[i].name, "rf_spd_max") == 0) {
-            g_speed_pid_params[PID_TUNING_WHEEL_RF].max_out = config.params[i].value;
+            g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_RF].max_out = config.params[i].value;
         } else if (strcmp(config.params[i].name, "lb_spd_kp") == 0) {
-            g_speed_pid_params[PID_TUNING_WHEEL_LB].kp = config.params[i].value;
+            g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_LB].kp = config.params[i].value;
         } else if (strcmp(config.params[i].name, "lb_spd_ki") == 0) {
-            g_speed_pid_params[PID_TUNING_WHEEL_LB].ki = config.params[i].value;
+            g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_LB].ki = config.params[i].value;
         } else if (strcmp(config.params[i].name, "lb_spd_kd") == 0) {
-            g_speed_pid_params[PID_TUNING_WHEEL_LB].kd = config.params[i].value;
+            g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_LB].kd = config.params[i].value;
         } else if (strcmp(config.params[i].name, "lb_spd_max") == 0) {
-            g_speed_pid_params[PID_TUNING_WHEEL_LB].max_out = config.params[i].value;
+            g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_LB].max_out = config.params[i].value;
         } else if (strcmp(config.params[i].name, "rb_spd_kp") == 0) {
-            g_speed_pid_params[PID_TUNING_WHEEL_RB].kp = config.params[i].value;
+            g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_RB].kp = config.params[i].value;
         } else if (strcmp(config.params[i].name, "rb_spd_ki") == 0) {
-            g_speed_pid_params[PID_TUNING_WHEEL_RB].ki = config.params[i].value;
+            g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_RB].ki = config.params[i].value;
         } else if (strcmp(config.params[i].name, "rb_spd_kd") == 0) {
-            g_speed_pid_params[PID_TUNING_WHEEL_RB].kd = config.params[i].value;
+            g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_RB].kd = config.params[i].value;
         } else if (strcmp(config.params[i].name, "rb_spd_max") == 0) {
-            g_speed_pid_params[PID_TUNING_WHEEL_RB].max_out = config.params[i].value;
+            g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_RB].max_out = config.params[i].value;
         } else if (strcmp(config.params[i].name, "SysAnglePID_kp") == 0) {
             SysAnglePID_kp = config.params[i].value;
         } else if (strcmp(config.params[i].name, "SysAnglePID_ki") == 0) {
@@ -246,10 +246,10 @@ void refresh_runtime_params(void) {
             SysAnglePID_InputDeadZoneThr = config.params[i].value;
         }
     }
-    speed_P = g_speed_pid_params[PID_TUNING_WHEEL_LF].kp;
-    speed_I = g_speed_pid_params[PID_TUNING_WHEEL_LF].ki;
-    speed_D = g_speed_pid_params[PID_TUNING_WHEEL_LF].kd;
-    speed_max_out = g_speed_pid_params[PID_TUNING_WHEEL_LF].max_out;
+    speed_P = g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_LF].kp;
+    speed_I = g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_LF].ki;
+    speed_D = g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_LF].kd;
+    speed_max_out = g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_LF].max_out;
     is_initialized = true;
     Pid_param_set();
 }

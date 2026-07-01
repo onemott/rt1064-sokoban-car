@@ -84,21 +84,13 @@ float speed_I = 5.503f;     /* 积分系数 */
 float speed_D = 0.0f;       /* 微分系数 */
 float speed_max_out = 8000.0f; /* 最大输出限幅，单位：脉冲/5ms */
 
-/* 四轮统一参数表，顺序：LF、RF、LB、RB，后续可通过调参工具动态修改 */
-SpeedPidParams g_speed_pid_params[4] = {
-    {40.39f, 10.503f, 0.0f, 8000.0f}, /* 左前轮 */
-    {60.39f, 12.503f, 0.0f, 8000.0f}, /* 右前轮 */
-    {60.39f, 12.503f, 0.0f, 8000.0f}, /* 左后轮 */
-    {40.39f, 10.503f, 0.0f, 8000.0f}, /* 右后轮 */
-};
-
 /* 2026-07-01 [speed-pid-4way] 4 向方向档速度 PID 参数表 [direction][wheel].
- *   wheel 顺序: LF/RF/LB/RB (跟 g_speed_pid_params 一致). direction 用 SPEED_PID_DIR_*.
- *   默认 4 组全等 = 上面 g_speed_pid_params 的当前值 → 任一方向行为完全一致 (零回归).
- *   烧板验证 4 组等价后, 按方向分别调参 (典型: 横向辊摩擦大可能需更大 Kp; 后退/右移因
- *   重心/接线不对称可能需独立整定). 改本表对应行的 4 个 {kp,ki,kd,max_out} 重编译即生效.
- *   注: g_speed_pid_params[4] 仍保留为"当前生效行"活跃副本, speed_pid_apply_direction
- *       切档时把对应行同步进去, 旧 speed_pid_get_params / (已废弃) menu 调参路径不变. */
+ *   wheel 顺序: LF/RF/LB/RB. direction 用 SPEED_PID_DIR_* (motion_model.h).
+ *   默认 4 组全等 → 任一方向行为完全一致 (零回归). 烧板验证 4 组等价后, 按方向分别
+ *   调参 (典型: 横向辊摩擦大可能需更大 Kp; 后退/右移因重心/接线不对称可能需独立整定).
+ *   改本表对应行的 4 个 {kp,ki,kd,max_out} 重编译即生效.
+ *   消费: speed_pid_apply_direction 按 g_speed_pid_direction 把对应行装进 4 个 PID 结构体;
+ *         speed_pid_get_params 返回当前生效方向行 (供 pid_tuning snapshot 显示). */
 SpeedPidParams g_speed_pid_params_dir[SPEED_PID_DIR_COUNT][4] = {
     /* SPEED_PID_DIR_FORWARD — 前进 (4 轮顺序 LF / RF / LB / RB) */
     { {40.39f, 10.503f, 0.0f, 8000.0f}, {60.39f, 12.503f, 0.0f, 8000.0f},
@@ -172,6 +164,10 @@ static PID_Incremental_t *speed_pid_handle_by_wheel(PidTuningWheel wheel)
     }
 }
 
+/* 2026-07-01 [speed-pid-4way] 当前已应用到 4 个 PID 结构体的方向档 (懒加载哨兵).
+ *   -1 = 未装过 (Pid_Init 前), speed_pid_get_params 守卫回退 FORWARD. */
+static int s_speed_pid_dir_applied = -1;
+
 const SpeedPidParams *speed_pid_get_params(PidTuningWheel wheel)
 {
     uint8_t index = (uint8_t)wheel;
@@ -179,7 +175,11 @@ const SpeedPidParams *speed_pid_get_params(PidTuningWheel wheel)
     if (index >= 4u) {
         index = (uint8_t)PID_TUNING_WHEEL_RB;
     }
-    return &g_speed_pid_params[index];
+    int dir = s_speed_pid_dir_applied;
+    if (dir < 0 || dir >= SPEED_PID_DIR_COUNT) {
+        dir = SPEED_PID_DIR_FORWARD;  // Pid_Init 前守卫
+    }
+    return &g_speed_pid_params_dir[dir][index];
 }
 
 static void speed_pid_apply_single(PidTuningWheel wheel)
@@ -200,16 +200,11 @@ static void speed_pid_apply_all_configs(void)
     speed_pid_apply_single(PID_TUNING_WHEEL_RB);
 }
 
-/* 2026-07-01 [speed-pid-4way] 当前已应用到 4 个 PID 结构体的方向档 (懒加载哨兵).
- *   -1 = 未装过, 保证 Pid_Init 后首拍 ISR 一定装一次 (即使方向就是默认 FORWARD). */
-static int s_speed_pid_dir_applied = -1;
-
 /* 2026-07-01 [speed-pid-4way] 按方向懒加载 4 组 PID 参数到 4 个 PID 结构体.
  *   软切 (bumpless): 只覆写 Kp/Ki/Kd/MaxOut, 保留 Out/Error/Error_1/Error_2.
  *   增量式 PID 的 Out 是累加器 (相当于积分项), 切档时保留它避免瞬时推力突变.
- *   同时把对应行同步进 g_speed_pid_params[4] 活跃副本 (供 speed_pid_get_params / debug 显示).
  *   线程安全: 主线程 (Pid_Init) 与 5ms ISR (PID_thread_entry_1) 调用; 仅写 4 个 PID 结构体
- *   的增益字段 + 4 个 SpeedPidParams + 1 个哨兵, 无阻塞, ISR 安全. */
+ *   的增益字段 + 1 个哨兵, 无阻塞, ISR 安全. */
 void speed_pid_apply_direction(int dir)
 {
     if (dir < 0 || dir >= SPEED_PID_DIR_COUNT) {
@@ -217,11 +212,11 @@ void speed_pid_apply_direction(int dir)
     }
     PID_Incremental_t *const wheels[4] = {&VLeft_F, &VRight_F, &VLeft_B, &VRight_B};
     for (int w = 0; w < 4; w++) {
-        g_speed_pid_params[w] = g_speed_pid_params_dir[dir][w];
-        wheels[w]->Kp     = g_speed_pid_params[w].kp;
-        wheels[w]->Ki     = g_speed_pid_params[w].ki;
-        wheels[w]->Kd     = g_speed_pid_params[w].kd;
-        wheels[w]->MaxOut = g_speed_pid_params[w].max_out;
+        const SpeedPidParams *p = &g_speed_pid_params_dir[dir][w];
+        wheels[w]->Kp     = p->kp;
+        wheels[w]->Ki     = p->ki;
+        wheels[w]->Kd     = p->kd;
+        wheels[w]->MaxOut = p->max_out;
     }
     s_speed_pid_dir_applied = dir;
 }
@@ -385,13 +380,10 @@ void Pid_param_set(void)
 
 void Pid_Init(void)
 {
-    /* 2026-07-01 [speed-pid-4way] 启动装 FORWARD 组: 把主表 FORWARD 行同步进活跃副本,
-     *   再 speed_pid_apply_all_configs (PID_Incremental_Init 清零状态 + 装填增益, 启动无 bump 顾虑),
-     *   最后标记哨兵 = FORWARD, ISR 首拍不会重复装. */
+    /* 2026-07-01 [speed-pid-4way] 启动装 FORWARD 组: apply_all_configs 走 PID_Incremental_Init
+     *   清零状态 + 装填增益 (get_params 守卫 s_speed_pid_dir_applied=-1 → 返回 FORWARD 行),
+     *   再标记哨兵 = FORWARD, ISR 首拍不会重复装. */
     g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
-    for (int w = 0; w < 4; w++) {
-        g_speed_pid_params[w] = g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][w];
-    }
     speed_pid_apply_all_configs();
     s_speed_pid_dir_applied = SPEED_PID_DIR_FORWARD;
 }

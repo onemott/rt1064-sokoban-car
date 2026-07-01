@@ -379,24 +379,29 @@ const MotionProfileConfig g_profile_grid[3][2] = {
 //
 //   线程: 只在主线程, 不需要加锁.
 //   暴露成 extern (非 static) 是因为要跨 .cpp 调, 走 motion_model.h 的 extern "C" 声明.
-int motion_dir_from_global_dxdy(int dx, int dy) {
-    if (dx == 0 && dy == 0) {
-        return MOTION_DIR_FORWARD_BACK;  // 无方向 → 默认纵向 (跟旧版 dir==0 行为一致, 不会进 pick)
-    }
-    // [v5] 数学对的标准反投影 (假设 yaw=0 虚拟车头朝 -Y, 用户 2026-06-12 19:10/19:15 确认).
-    //   任务方向基于虚拟世界, 物理 yaw 转虚拟 yaw 后再算:
-    //     α_virt = current_angle + g_target_board_offset_deg
-    //   (跟 turn_to_angle (semantic_solver_port.cpp:6166) 的处理对齐)
-    //   V_X = dy (col 差 → 物理右)
-    //   V_Y = dx (row 差 → 物理下)
-    //   v_fwd  = V_X * sin α - V_Y * cos α
-    //   v_left = V_X * cos α + V_Y * sin α
+// [v5] 反投影核心: grid (dx,dy) → 车体 (v_fwd, v_left). 2 向 / 4 向方向判定共享此投影.
+//   任务方向基于虚拟世界, 物理 yaw 转虚拟 yaw 后再算:
+//     α_virt = current_angle + g_target_board_offset_deg (物理/虚拟车头反装 180° 补偿,
+//              跟 turn_to_angle semantic_solver_port.cpp:6166 对齐)
+//   grid→物理: V_X = dy (col 差 → 物理右), V_Y = dx (row 差 → 物理下)
+//   v_fwd  = V_X * sin α - V_Y * cos α
+//   v_left = V_X * cos α + V_Y * sin α
+//   完整推导 + 验证用例见上方 v5 长注释. 线程: 只在主线程, 不需要加锁.
+static void motion_project_dxdy_to_body(int dx, int dy, float *v_fwd, float *v_left) {
     float alpha_virt_deg = (float)current_angle + g_target_board_offset_deg;
     float alpha_rad = alpha_virt_deg * DEGREE_TO_RAD;
     float cos_a = (float)my_cos(alpha_rad);
     float sin_a = (float)my_sin(alpha_rad);
-    float v_fwd  = (float)dy * sin_a - (float)dx * cos_a;
-    float v_left = (float)dy * cos_a + (float)dx * sin_a;
+    *v_fwd  = (float)dy * sin_a - (float)dx * cos_a;
+    *v_left = (float)dy * cos_a + (float)dx * sin_a;
+}
+
+int motion_dir_from_global_dxdy(int dx, int dy) {
+    if (dx == 0 && dy == 0) {
+        return MOTION_DIR_FORWARD_BACK;  // 无方向 → 默认纵向 (跟旧版 dir==0 行为一致, 不会进 pick)
+    }
+    float v_fwd, v_left;
+    motion_project_dxdy_to_body(dx, dy, &v_fwd, &v_left);
     return (fabsf(v_fwd) >= fabsf(v_left)) ? MOTION_DIR_FORWARD_BACK : MOTION_DIR_LATERAL;
 }
 
@@ -411,13 +416,8 @@ int motion_speed_pid_dir_from_global_dxdy(int dx, int dy) {
     if (dx == 0 && dy == 0) {
         return SPEED_PID_DIR_FORWARD;  // 无方向 → 默认前进 (跟 2 向默认 FORWARD_BACK 行为对齐)
     }
-    // 同 motion_dir_from_global_dxdy 的 v5 反投影 (α_virt = current_angle + g_target_board_offset_deg)
-    float alpha_virt_deg = (float)current_angle + g_target_board_offset_deg;
-    float alpha_rad = alpha_virt_deg * DEGREE_TO_RAD;
-    float cos_a = (float)my_cos(alpha_rad);
-    float sin_a = (float)my_sin(alpha_rad);
-    float v_fwd  = (float)dy * sin_a - (float)dx * cos_a;
-    float v_left = (float)dy * cos_a + (float)dx * sin_a;
+    float v_fwd, v_left;
+    motion_project_dxdy_to_body(dx, dy, &v_fwd, &v_left);
     if (fabsf(v_fwd) >= fabsf(v_left)) {
         return (v_fwd >= 0.0f) ? SPEED_PID_DIR_FORWARD : SPEED_PID_DIR_BACKWARD;
     }
