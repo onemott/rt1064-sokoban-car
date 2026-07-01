@@ -2,7 +2,7 @@
 
 ## phone-debugger APP 优化第一轮 — 2026-07-01
 
-> **4 commit (`1a52369` / `3929d5f` / `0a16945` / `573acd6`):P0 线程修复 + 删死代码扫描链 + 清 unused imports。MainActivity.kt 净减 421 行 (1635 → 1214),UdpCarController.kt 微调线程模型。纯结构/安全改动,行为零变化,等用户刷板验证。**
+> **4 commit (`1a52369` / `3929d5f` / `0a16945` / `573acd6`):P0 线程修复 + 删死代码扫描链 + 清 unused imports。MainActivity.kt 净减 414 行 (1662 → 1248),UdpCarController.kt 微调线程模型。纯结构/安全改动,行为零变化,等用户刷板验证。**
 
 ### 背景 / 决策
 
@@ -57,7 +57,7 @@
 - **协议零改动**: `WIFI_SPI.c` + `WifiProtocolParser.kt` 双边不动 (跟 RTT1064V8 项目 §5.6 协议同步规则一致)
 - **Project/CODE/** 0 改动
 - **Libraries/** 0 改动
-- **MainActivity.kt** 净减 421 行 (1635 → 1214)
+- **MainActivity.kt** 净减 414 行 (1662 → 1248)
 - **UdpCarController.kt** 净改 +3 -35 行 (新加 mainScope + testConnection 简化)
 - **MainActivity.kt imports** 74 → 53 行
 
