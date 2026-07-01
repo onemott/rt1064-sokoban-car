@@ -93,8 +93,8 @@ float speed_max_out = 8000.0f; /* 最大输出限幅，单位：脉冲/5ms */
  *         speed_pid_get_params 返回当前生效方向行 (供 pid_tuning snapshot 显示). */
 SpeedPidParams g_speed_pid_params_dir[SPEED_PID_DIR_COUNT][4] = {
     /* SPEED_PID_DIR_FORWARD — 前进 (4 轮顺序 LF / RF / LB / RB) */
-    { {40.39f, 10.503f, 0.0f, 8000.0f}, {60.39f, 12.503f, 0.0f, 8000.0f},
-      {60.39f, 12.503f, 0.0f, 8000.0f}, {40.39f, 10.503f, 0.0f, 8000.0f} },
+    { {20.39f, 10.503f, 0.0f, 8000.0f}, {60.39f, 10.503f, 0.0f, 8000.0f},
+      {60.39f, 10.503f, 0.0f, 8000.0f}, {20.39f, 10.503f, 0.0f, 8000.0f} },
     /* SPEED_PID_DIR_BACKWARD — 后退 */
     { {40.39f, 10.503f, 0.0f, 8000.0f}, {60.39f, 12.503f, 0.0f, 8000.0f},
       {60.39f, 12.503f, 0.0f, 8000.0f}, {40.39f, 10.503f, 0.0f, 8000.0f} },
