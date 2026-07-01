@@ -1,5 +1,90 @@
 # Changelog
 
+## phone-debugger APP 优化第一轮 — 2026-07-01
+
+> **4 commit (`1a52369` / `3929d5f` / `0a16945` / `573acd6`):P0 线程修复 + 删死代码扫描链 + 清 unused imports。MainActivity.kt 净减 421 行 (1635 → 1214),UdpCarController.kt 微调线程模型。纯结构/安全改动,行为零变化,等用户刷板验证。**
+
+### 背景 / 决策
+
+- **触发**: 用户 2026-07-01 20:04 说"开始优化我们的 APP",用户偏好"改代码前先约定范围"。agent 先深入调研 (扫描 9 个 Kotlin 文件 + 死代码 + 协程 + unused imports),列出 P0-P3 优先级 4 档 + 推荐 P0+架构拆。用户从 ask_user 选 "P0 BUG + B1.1 + B1.2 + P2 (纯安全,不动架构)"。
+- **决策**: 4 commit, 每个 1 个具体改动; 纯结构/安全, 行为零变化; **不动协议** (`WIFI_SPI.c` + `WifiProtocolParser.kt` 双边不动); **不动架构** (`B1.3` 拆 MainActivity 6 文件 + `B1.5` ViewModel 推迟到下一轮)。
+
+### Changed
+
+#### Commit 1 `1a52369`: fix(udp): UdpCarController 线程修复
+
+**问题**:
+- L173 `CoroutineScope(Dispatchers.Main).launch` 每次 UDP 包都创建匿名 scope, 无父 job, 长期跑会泄漏几十个闲置 job
+- L206 `setConnected` 同样
+- L259 `testConnection` 用主 socket 设 `soTimeout = 2000`, 跟后台 `startReceiving` 共享 socket, 会互相干扰 (后台 receive 抛 SocketTimeoutException 后再恢复)
+
+**修法**:
+- 加 `private val mainScope = CoroutineScope(Dispatchers.Main + SupervisorJob())` 单例 (跟 `coroutineScope` 同生命周期)
+- L173/L206 改用 `mainScope.launch`
+- `testConnection` 改用独立临时 `DatagramSocket`, 收发 + timeout 都隔离, `finally` 关 socket
+
+#### Commit 2 `3929d5f`: fix(ui): MainScreen onClick 协程改 rememberCoroutineScope
+
+**问题**: L558 按钮 onClick 裸用 `CoroutineScope(Dispatchers.IO).launch` — 每次点击都 new scope, Composable 离开 composition 后还在跑
+
+**修法**:
+- `MainScreen` 顶部加 `val coroutineScope = rememberCoroutineScope()` (Composable 生命周期绑定, 离开时自动 cancel)
+- onClick 改用 `coroutineScope.launch { withContext(IO) { ... } ... }`
+- 删 `import kotlinx.coroutines.CoroutineScope` (不再用)
+
+#### Commit 3 `0a16945`: refactor(wifi): 删死代码扫描链 ~409 行 (B1.1 + B1.2)
+
+**问题**:
+- `scanSuccess` 和 `scanFailure` 100% 重复 150 行 (只是结尾 Log.d 不同)
+- `scannedDevices` (字段+setter 副作用) + `scannedDevicesState` (mutableStateOf) **双重状态**, setter 强行同步
+- 整套没人调: `DeviceSelectionDialog` / `DeviceItem` / `getPotentialCarIp` / `getCarIpFromConnection` / `WifiDevice` data class
+- `wifiScanReceiver` / `checkLocationPermission` / `startWifiScan` / `onRequestPermissionsResult` / `unregisterReceiver(wifiScanReceiver)`
+
+**修法**: 整条删除 (~409 行)
+- 替代路径: 用户在 `MainScreen` 设置页手动输入 IP → `UdpCarController.updateCarIpAndPort` → "应用设置并连接" 按钮 → `testConnection` (走 commit 1 的临时 socket)
+- 决定不重写简化版扫描: 真实 OTA 场景用户已知 IP (从车上串口), 自动扫描收益有限; 重写 = ~150 行新代码 + 全局状态, 推迟到 `B1.3` 拆 MainActivity 时再做
+
+**行为零变化**: 用户从来没走过"自动扫描选设备"路径 (UI 入口是死代码)。
+
+#### Commit 4 `573acd6`: chore(lint): 清 unused imports ~12 个
+
+**删除**: `animateOffsetAsState` / `snap` / `PointerInputScope` / `LocalConfiguration` / `Handler` / `Looper` / `toArgb` / `Icons` / `Close` / `Refresh` / `cos` / `sin` (L60 `kotlin.math.*` wildcard 已包含)
+
+**保留**: `tween` (animateTo) / `Animatable` / `VectorConverter` / `AnimatedVisibility` / `fadeIn` / `fadeOut` / `WifiManager` / `Context` / `Bundle` / `Toast` / `Log` 等所有 grep 确认 used 的 imports
+
+### 硬约束 / 安全保证
+
+- **协议零改动**: `WIFI_SPI.c` + `WifiProtocolParser.kt` 双边不动 (跟 RTT1064V8 项目 §5.6 协议同步规则一致)
+- **Project/CODE/** 0 改动
+- **Libraries/** 0 改动
+- **MainActivity.kt** 净减 421 行 (1635 → 1214)
+- **UdpCarController.kt** 净改 +3 -35 行 (新加 mainScope + testConnection 简化)
+- **MainActivity.kt imports** 74 → 53 行
+
+### 待用户验证
+
+- [ ] 烧板编译通过 (Android Studio Run 一下 `app:assembleDebug`)
+- [ ] 启动 APP, 设置页输入 IP → 连接 → 验证 IPS / MAP / POS / CAR / REQ_ID 5 路协议正常
+- [ ] 测摇杆 + 方向键发送, 验证 UDP send 通路
+- [ ] 测 testConnection (设置页"应用设置并连接"按钮, 应该 PING → PONG 2s 内完成)
+
+### 下一轮候选 (用户决定)
+
+- `B1.3` 拆 MainActivity 1214 行 → 6-7 个 Composable 文件 (推荐, README §仓库约定明确目标)
+- `B1.5` 抽 ConnectionViewModel (StateFlow 暴露 CarState)
+- `B1.4` 拆 `HotspotDeviceScanner.kt` 402 行 (死代码 dialog 删除)
+- `P3` 加单测覆盖 WifiProtocolParser 等 5 个纯函数
+
+### 回滚
+
+```bash
+git reset --hard 636dbd5  # 回到合并提交,4 个 commit 全部丢弃
+```
+
+(或者 `git revert` 逐个撤回)
+
+---
+
 ## phone-debugger 同仓合并 — 2026-07-01
 
 > **将原独立 git 仓 `phone-debugger/`(2026-07-01 才 init)合并回主仓 `rt1064-sokoban-car` 同仓子项目。保留 2 个 commits 作为 merge commit 链入主仓 (`1b1ed67` init + `c7913f4` parser 重构),不丢任何历史,不破坏智能车项目任何代码。**
