@@ -1,5 +1,46 @@
 # Changelog
 
+## phone-debugger 同仓合并 — 2026-07-01
+
+> **将原独立 git 仓 `phone-debugger/`(2026-07-01 才 init)合并回主仓 `rt1064-sokoban-car` 同仓子项目。保留 2 个 commits 作为 merge commit 链入主仓 (`1b1ed67` init + `c7913f4` parser 重构),不丢任何历史,不破坏智能车项目任何代码。**
+
+### 背景 / 决策
+
+- **原状态**: `phone-debugger/` 是 git 独立仓,主仓用 `.gitignore` 屏蔽,Android Gradle 工程跟 C 固件完全物理隔离。问题是文档跨仓维护成本高(AGENTS.md §5.5 + README.md 都要单独写"独立仓"措辞),`local.properties` / `.gitignore` 等配置要在两个仓各维护一份。
+- **决策**: 同仓合并,Android Gradle 工程跟 C 固件在同仓,通过 `.gitignore` 隔离编译产物(`.gradle/` / `build/` / `local.properties` / `.idea/` / `*.iml` / `.kotlin/`),等于一个仓管两个工程。
+- **历史保留**: 用 `git subtree add --prefix=phone-debugger <独立仓路径> main` 把独立仓 2 个 commits 作为 1 个 merge commit 链入主仓 (`dc2054a Add 'phone-debugger/' from commit 'c7913f4'`)。作者 `onemott <1532439062@qq.com>` / 时间 / commit message 全部原样保留。
+
+### Changed
+
+- **`AGENTS.md` §5.5 (手机端 WiFi 调试遥控 APP 配套项目)**
+  - "**独立 git 仓库**(2026-07-01 init),不与本仓混合" → "**同仓子项目** `./phone-debugger/`(2026-07-01 由独立 git 仓 `git subtree add` 合并进主仓,保留 2 个 commits)"
+  - "改 phone-debugger 代码**不影响**本仓(独立仓),commit 互相独立" → "改 phone-debugger 代码**会**影响本仓(已合并),commit 跟主仓一起走"
+  - 当前痛点 4 条 → 3 条(`MainActivity.kt` 行数 1695 → 1584;协议解析已拆 `WifiProtocolParser.kt`;`calculateDirectionCommand` dead code 已删)
+- **`phone-debugger/README.md` (仓库约定段 + 相关项目段)**
+  - L60 "**独立 git 仓库**(不挂到主 `RTT1064V8` 仓)" → "**同仓子项目** `./phone-debugger/`(`git subtree add` 合并进主仓 `rt1064-sokoban-car`,保留 2 个 commits)"
+  - L64 `MainActivity.kt` 1695 行 + 协议解析 L861-966 待拆 → `MainActivity.kt` 1584 行 + 协议解析已拆 `WifiProtocolParser.kt`
+  - L68 父仓路径 `RTT1064V8_4-move-vision-0425/` → 同仓根 `../`
+- **`.gitignore`**: 删 `phone-debugger/` 那 2 行 (注释 + 规则),主仓开始 track `phone-debugger/` 子目录
+- **主仓历史**: 新增 1 个 merge commit `dc2054a`,含独立仓 2 个 commits (`1b1ed67` + `c7913f4`)
+
+### 硬约束 / 安全保证
+
+- **Project/CODE/** 85 个 `.c/.h/.cpp`(含 `WIFI_SPI.{c,h}` / `zf_device_wifi_spi.{c,h}`) 0 改动
+- **Libraries/** 0 改动
+- **Project/MDK/** 0 改动
+- **5 个 stash** 完整保留 (合并前后都 = 5,新增的 `.gitignore` 改动单独 stash 进 `stash@{0}` 待用户 commit)
+- **2 个 worktree** 完整 (主 + `D:/Desktop/RTT1064V8/AB_prerefactor_maps`)
+- **所有已有 commit** 未修改,只新增 `dc2054a`
+
+### 备份 / 回滚
+
+- 主仓 bundle + tag `pre-phone-debugger-merge`: 在 `$env:TEMP\Mavis-backup-rt1064-merge-20260701-192611\` 下,有 `main.bundle` (37.7 MB) + 完整 tag / branch / stash
+- 独立仓 bundle + `.git/` 整体目录备份: 同目录 `phone-debugger.bundle` (2 MB) + `phone-debugger-dotgit-backup/`
+- 独立仓 STASH 工作区备份: `phone-debugger-workspace-backup/`(69.5 MB,仅源码,不含 `.git`)
+- **回滚命令**: `git reset --hard pre-phone-debugger-merge` (恢复到 HEAD = `10f7588`)
+
+---
+
 ## obs-skip-merge-unify-closure — 2026-06-22 [日期占位, 用户填]
 
 > **合并 Phase 1 双闭包推断入口, 删除 `ENABLE_SEMANTIC_OBSERVE_SKIP` 机制 + A* 前置剪枝。原 `infer_closure_unique_semantic_slots` + `apply_semantic_closure_inference` 数学等价 (引理 1/2 证), 统一收敛到 `apply_*` 唯一入口; `plan_next_semantic_observation` 入口预跑一次推断, 收敛后立即 has_pending 早退, 省下原代码每轮 N 次 `find_best_observation_path`(BFS+A*)。烧板验证: 路径行为与改动前 100% 一致, 不降速、不损路径质量。净删 175 行代码。**

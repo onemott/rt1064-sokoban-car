@@ -57,13 +57,13 @@
 
 ## 仓库约定
 
-- **独立 git 仓库**(不挂到主 `RTT1064V8` 仓)— Android Gradle 工程不与 C 固件混仓
-- `.gitignore` 已覆盖:`.gradle/`、`build/`、`local.properties`、`.idea/`、`*.iml`
+- **同仓子项目** `./phone-debugger/`(2026-07-01 由独立 git 仓 `git subtree add` 合并进主仓 `rt1064-sokoban-car`,保留 2 个 commits: `1b1ed67` init + `c7913f4` parser 重构) — Android Gradle 工程跟 C 固件在同仓,通过 `.gitignore` 隔离编译产物
+- `.gitignore` 已覆盖:`.gradle/`、`build/`、`local.properties`、`.idea/`、`*.iml`、`/.kotlin/`
 - `local.properties` 含本机 SDK 路径, **不入仓** — 提交前确认没误 add
 - 不引第三方网络库,UDP 走 `java.net.DatagramSocket`,异步走 Kotlin Coroutines
-- `MainActivity.kt` 1695 行(单文件巨),协议解析在 `L861-966` — 后续重构目标:拆出 `WifiProtocolParser.kt` / `VirtualJoystick.kt` / `SemanticMapView.kt` 等独立 Composable
+- `MainActivity.kt` 1584 行(已拆 `WifiProtocolParser.kt` -111 行,协议解析已解耦);后续重构目标:再拆 `VirtualJoystick.kt` / `SemanticMapView.kt` 等独立 Composable
 
 ## 相关项目
 
-- 主仓库:`RTT1064V8_4-move-vision-0425/`(车上 RT1064 固件, Keil MDK)
-- 协议参考:`RTT1064V8_4-move-vision-0425/Project/CODE/WIFI_SPI.c` / `zf_device_wifi_spi.{c,h}`
+- 主仓根:`../`(同仓子项目, parent = `rt1064-sokoban-car` 推箱子智能视觉小车项目)
+- 协议参考:`../Project/CODE/WIFI_SPI.c` / `zf_device_wifi_spi.{c,h}`

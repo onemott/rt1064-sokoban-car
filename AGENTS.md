@@ -203,22 +203,22 @@ rt1064-sokoban-car/
 
 ### 5.5 配套项目: `phone-debugger/` (手机端 WiFi 调试遥控 APP)
 
-- **位置**:`./phone-debugger/`(原 `remote_wifi-0`,2026-07-01 改名)
-- **仓库**:**独立 git 仓库**(2026-07-01 init),不与本仓混合
+- **位置**:`./phone-debugger/`(原 `remote_wifi-0`,2026-07-01 改名 + 同期由独立 git 仓合并为同仓子项目)
+- **仓库**:**同仓子项目** `./phone-debugger/`(2026-07-01 由独立 git 仓 `git subtree add` 合并进主仓,保留 2 个 commits: `1b1ed67` init + `c7913f4` parser 重构),Android Gradle 工程跟 C 固件在同仓,通过 `.gitignore` 隔离 `.gradle/` / `build/` / `local.properties` 等编译产物
 - **角色**:手机通过 UDP 与车上 `Project/CODE/WIFI_SPI.c` 双向通信,提供虚拟 IPS 屏同步、虚拟摇杆、方向键、PID 实时下发、12×16 地图渲染、LogPage 速选按钮等功能
 - **默认端口**:小车 6666,手机 8087(对应 `zf_device_wifi_spi.h:35-36`)
 - **app_name**:"智能视觉SCD",versionName `4.0`,package `com.example.remote_wifi`
 - **技术栈**:Kotlin 2.0.21 + Jetpack Compose (BOM 2024.09.00) + AGP 8.13.1,minSdk 24 / targetSdk 36
 - **当前痛点**:
-  - `MainActivity.kt` 1695 行(协议解析 + 4 个 Composable 屏 + 摇杆数学 + IPS/地图渲染全在一起)
-  - 协议处理是字符串前缀 if/else 链(`MainActivity.kt:861-966`),新加协议要改主入口
+  - `MainActivity.kt` 1584 行(已拆 `WifiProtocolParser.kt` -111,协议解析链已解耦)
+  - 协议处理已拆出 `WifiProtocolParser.kt`(158 行 object + sealed `CarEvent`),`MainActivity` listener 走 5 路 `when` 派发(`Ips/Map/Pos/Car/Unknown`);新加协议 = parser 加 `case` + listener 加 `case`,两层解耦
   - `scannedDevices` 字段 + `mutableStateOf` 双状态,只 `mutableStateOf` 实际喂给 Compose
-  - `calculateDirectionCommand` (L1425-1428) 标了 Deprecated 但未删
+  - `calculateDirectionCommand` dead code 已删 (commit `c7913f4`)
 - **AGENTS 规则**(给本仓 agent 看,改 phone-debugger 时遵守):
-  - 改 phone-debugger 代码**不影响**本仓(独立仓),commit 互相独立
+  - 改 phone-debugger 代码**会**影响本仓(已合并),commit 跟主仓一起走
   - 协议变更**必须**先在 `Project/CODE/WIFI_SPI.c` 同步,不能单边动
   - `local.properties` 含本机 SDK 路径,**不入 git**(已在 .gitignore)
-  - agent 不修改 `MainActivity.kt` 协议前缀 if/else 链以外的"参数/系数" 类数值(同 §4 规则)
+  - agent 不修改 `MainActivity.kt`/`WifiProtocolParser.kt` 协议前缀 if/else 链 / parser dispatch 以外的"参数/系数" 类数值(同 §4 规则)
 - **完整协议对接表**:见 `phone-debugger/README.md` §协议对接清单
 
 ---

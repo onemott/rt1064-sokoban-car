@@ -1,16 +1,16 @@
-# Python
+﻿# Python
 __pycache__/
 *.py[cod]
 *$py.class
 
-# AI IDE / 编辑器工作目录
+# AI IDE / 缂栬緫鍣ㄥ伐浣滅洰褰?
 .claude/
 .trae/
 .qoder/
 .vscode/
 .idea/
 
-# Keil MDK 编译产物
+# Keil MDK 缂栬瘧浜х墿
 *.axf
 *.o
 *.d
@@ -23,14 +23,14 @@ __pycache__/
 *.hex
 *.crf
 
-# Keil 编译输出目录
+# Keil 缂栬瘧杈撳嚭鐩綍
 Project/MDK/Objects/
 Project/MDK/Listings/
 
-# Keil 个人 IDE 布局(因人而异,不该 commit)
+# Keil 涓汉 IDE 甯冨眬(鍥犱汉鑰屽紓,涓嶈 commit)
 Project/MDK/RT106X.uvguix.*
 
-# 调试日志
+# 璋冭瘯鏃ュ織
 debug.log
 debug2.log
 debug3.log
@@ -38,19 +38,19 @@ debug4.log
 debug5.log
 debug6.log
 
-# 串口实时日志 (运行时 append)
+# 涓插彛瀹炴椂鏃ュ織 (杩愯鏃?append)
 docs/plans/COM*_*.txt
 
 # =====================================================================
-# OpenART 视觉脚本 — 工作副本 / 历史 / 训练集 / 例程 (2026-06-28)
-#   这些是 FYH 工作副本 / 中间产物, 不进仓库, 各自在 local 保留即可
+# OpenART 瑙嗚鑴氭湰 鈥?宸ヤ綔鍓湰 / 鍘嗗彶 / 璁粌闆?/ 渚嬬▼ (2026-06-28)
+#   杩欎簺鏄?FYH 宸ヤ綔鍓湰 / 涓棿浜х墿, 涓嶈繘浠撳簱, 鍚勮嚜鍦?local 淇濈暀鍗冲彲
 # =====================================================================
 
-# 训练数据集 (体积大, 仓库不需要; 当前已在 openartplus_class/synthetic_digit_dataset/)
+# 璁粌鏁版嵁闆?(浣撶Н澶? 浠撳簱涓嶉渶瑕? 褰撳墠宸插湪 openartplus_class/synthetic_digit_dataset/)
 openartplus_class/synthetic_digit_dataset/
 openartplus_map/synthetic_digit_dataset/
 
-# 老副本 / history / 调试样本 (FYH 工作副本)
+# 鑰佸壇鏈?/ history / 璋冭瘯鏍锋湰 (FYH 宸ヤ綔鍓湰)
 **/history/
 **/lastmain/
 **/hismain/
@@ -60,14 +60,12 @@ openartplus_map/synthetic_digit_dataset/
 **/debugphoto/
 **/scripts/
 
-# untitled_1.py: 滑动窗口+卡尔曼实验草稿 (有 Bug1+双重滤波, 已被 a0174eb 正确重实现取代), local 保留供参考
+# untitled_1.py: 婊戝姩绐楀彛+鍗″皵鏇煎疄楠岃崏绋?(鏈?Bug1+鍙岄噸婊ゆ尝, 宸茶 a0174eb 姝ｇ‘閲嶅疄鐜板彇浠?, local 淇濈暀渚涘弬鑰?
 openartplus_map/untitled_1.py
 
-# OpenART Plus 厂商例程副本 (中文目录, GBK 文件名)
-/**/【例程】*/
+# OpenART Plus 鍘傚晢渚嬬▼鍓湰 (涓枃鐩綍, GBK 鏂囦欢鍚?
+/**/銆愪緥绋嬨€?/
 
-# phone-debugger/ - independent git repo (2026-07-01 handover), parent repo does NOT track its inner files
-phone-debugger/
 
 # .workbuddy/ - IDE plugin work logs (auto-generated session notes), keep local only
 .workbuddy/
