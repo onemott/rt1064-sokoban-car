@@ -220,6 +220,94 @@ rt1064-sokoban-car/
   - `local.properties` 含本机 SDK 路径,**不入 git**(已在 .gitignore)
   - agent 不修改 `MainActivity.kt`/`WifiProtocolParser.kt` 协议前缀 if/else 链 / parser dispatch 以外的"参数/系数" 类数值(同 §4 规则)
 - **完整协议对接表**:见 `phone-debugger/README.md` §协议对接清单
+- **开发工作流** (协议同步 / Git / Agent 协作规则 / 构建调试): 详见 §5.6
+
+---
+
+### 5.6 phone-debugger 开发工作流 (2026-07-01 合并后定稿)
+
+#### 架构现状
+同仓管双工程, `.gitignore` 隔离编译产物:
+
+- **RT1064 C 固件**: `Project/CODE/` + `Libraries/` + `Project/MDK/` (Keil 编译烧板, 串口 COM8 调试)
+- **Android APP**: `phone-debugger/` (Gradle 编译 APK, Android Studio Run 调试)
+- **协议接口**: `Project/CODE/WIFI_SPI.c` (车上发) ↔ `phone-debugger/app/src/main/java/com/example/remote_wifi/WifiProtocolParser.kt` (APP 收)
+- **隔离规则** (`.gitignore`): `phone-debugger/` 子目录下 `build/` `.gradle/` `local.properties` `.idea/` `.kotlin/` 不入仓
+
+#### 日常开发 3 场景
+
+**场景 A — 只改 APP**: Kotlin 代码 → Android Studio Run → APK 装手机 → `git add phone-debugger/ && commit`. 若动协议 → **必须**同步改 `WIFI_SPI.c`, 一起 commit.
+
+**场景 B — 只改 C 固件**: C 代码 → Keil 编译 → 烧板 → 串口日志验证 → `git add Project/CODE/ && commit`. 若动协议 → **必须**同步改 `WifiProtocolParser.kt`, 一起 commit.
+
+**场景 C — 协议双向同步** (最常见 / 最易翻车):
+1. 先改 `WIFI_SPI.c` (发送方) → 烧板验证串口日志
+2. 再改 `WifiProtocolParser.kt` (接收方) → APP 装包验证 LogPage
+3. 两个文件 1 个 commit, 描述里说清协议变更前后对比
+4. 协议字段在 `phone-debugger/README.md` §协议对接清单 + `Project/CODE/WIFI_SPI.c` 两边同步维护
+
+#### Git 工作流
+- **分支**: 默认 `main`, 功能开发 `feat/<name>` / `fix/<name>`, 完成后 fast-forward merge
+- **commit 规范**: 沿用 conventional commits (`feat:` / `fix:` / `refactor:` / `chore:` / `docs:`)
+- **原子性**: 1 commit = 1 逻辑改动; 协议变更 APP + C 必须 1 commit (强制 atomic)
+- **不要混**: PID 调参 ≠ 代码重构 (即使都在 `Project/CODE/`)
+- **大改动**: `CHANGELOG.md` 顶插 1 条 (Keep a Changelog 风格, 参考 `636dbd5`)
+- **备份机制**: 重大合并 / 重构前 `git tag <anchor> HEAD` + `bundle` 到 `$env:TEMP` (参考 `pre-phone-debugger-merge`)
+
+#### Agent 协作规则 (硬约束, §4 项目级扩展)
+
+**agent 可以**: 写代码 / 加新函数 / 改架构 / 加 parser case / 加 UI / 删死代码 / 加结构性预编译总开关 / 写文档 / 排查解释.
+
+**agent 不可以** (同 §4 "参数只能用户改", 项目级扩展):
+- 直接改 `*_PCT` / `*_CORRECTION` / `*_DEC` / `MAX_*` / `POS_KP` / `POS_KD` / `KF_MIN_P` / 任何 f 系数 / 任何 1→0 翻转系数
+- 改 PID 参数 (`g_speed_pid_params_dir` 等)
+- 改颜色值 / 端口号 / 任何"调参"类
+- 改 `LATERAL_V_SCALE` / `LATERAL_A_SCALE` 等 6 档 profile 系数
+- 改 `MAX_ACC_LINEAR` (motion_model.h:96, 全局 ramp, 影响面比单点 PID 旋钮大 5-10x)
+
+**结构性预编译总开关** (e.g. `PROTOCOL_DEBUG=0/1`, `FOLLOWER_DISABLED=0/1`): **可加** — 控制代码路径, 不是参数.
+
+**协议变更**: 必须先改 `WIFI_SPI.c` 再改 `WifiProtocolParser.kt`, 1 个 commit. 反向 (先 APP 后 C) 禁止.
+
+**build 配置**: `local.properties` (SDK 路径) 不入 git, 已 `.gitignore`.
+
+**commit 4 项核对清单** (同 §4, 加新分支 / 新 case 时逐项打勾):
+1. **决策块数值** — 新分支算的 d_X / d_Y / 中间变量跟老分支物理意义对得上
+2. **helper 选档** — 调 profile / bucket / direction helper 时喂的输入跟文档一致
+3. **global 残留** — 写新 global (g_xxx) 跨线程用时决策块读后清 0
+4. **流程/结构 5 路对称** — 加新分支时所有分支走同一种结构, 不破控制流
+
+#### 构建 / 部署 / 调试
+
+**APP 构建**:
+```bash
+cd D:\Desktop\RTT1064V8\rt1064-sokoban-car\phone-debugger
+./gradlew :app:assembleDebug    # 产物: app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assembleRelease
+```
+
+**真机调试**:
+1. Android Studio 选真机 (开发者模式 + USB 调试)
+2. Run → APK 装手机
+3. 手机连小车 WiFi 热点 (白名单 `SEEK/WIFI` / MAC `10:91:a8:*`)
+4. APP 自动扫描 + 选车 → 连接
+5. LogPage 看 IPS 屏同步 + 协议字段
+
+**协议字段双向对照**:
+- **车上发**: 串口日志 (COM8) → `sdbg_log_protocol` 命令打印协议原文
+- **APP 收**: LogPage Composable 直接看 `#IPS# / #MAP# / #CAR#` 解析结果
+- 改协议时**两边同时看**, 漏改直接挂
+
+#### 文档维护
+| 文档 | 何时改 |
+|---|---|
+| `AGENTS.md §5.5 / §5.6` | 工作流变化 / 新增 agent 规则 |
+| `phone-debugger/README.md` §协议对接清单 | 新增协议字段 / 构建步骤变化 |
+| `CHANGELOG.md` | 顶插每条大改动 |
+| `docs/competition-brief.md` | 比赛规则变化 |
+
+#### 1 句话总原则
+**改动有边界, 提交要原子, 协议同步必一起, 备份改前做.**
 
 ---
 
