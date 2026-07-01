@@ -1,12 +1,6 @@
 package com.example.remote_wifi
 
-import android.Manifest
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.PackageManager
-import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.util.Log
@@ -51,8 +45,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.platform.LocalConfiguration
 import android.os.Handler
 import android.os.Looper
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.PlatformTextStyle
@@ -65,7 +57,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import com.example.remote_wifi.ui.theme.RemoteWifiTheme
-import com.example.remote_wifi.HotspotDeviceScanner
 import kotlin.math.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -78,182 +69,6 @@ import kotlin.math.sin
  */
 class MainActivity : ComponentActivity() {
     private val TAG = "MainActivity"
-    private lateinit var wifiManager: WifiManager
-    private val REQUEST_LOCATION_PERMISSION = 1
-    
-    // 添加一个全局的scannedDevices状态，用于存储扫描结果
-    var scannedDevices = listOf<WifiDevice>()
-        set(value) {
-            field = value
-            // 更新Compose UI中的状态
-            scannedDevicesState.value = value
-        }
-    
-    // 添加一个MutableState来在Compose中使用
-    val scannedDevicesState = mutableStateOf(listOf<WifiDevice>())
-    
-    private val wifiScanReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            val success = intent.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED, false)
-            if (success) {
-                scanSuccess()
-            } else {
-                // 扫描失败，使用过时的扫描结果
-                scanFailure()
-            }
-        }
-    }
-    
-    private fun scanSuccess() {
-        try {
-            val results = wifiManager.scanResults
-            // 过滤出小车设备（基于名称或MAC地址），排除手机热点
-            val carDevices = results.filter { result ->
-                // 检查是否符合小车设备特征
-                val isCarDevice = result.SSID.contains("SEEK", ignoreCase = true) || 
-                                 result.SSID.contains("WIFI", ignoreCase = true) ||
-                                 result.BSSID?.contains("10:91:a8", ignoreCase = true) ?: false
-                
-                // 排除典型的手机热点命名
-                val isHotspot = result.SSID.contains("AndroidAP", ignoreCase = true) ||
-                               result.SSID.contains("iPhone", ignoreCase = true) ||
-                               result.SSID.contains("iPad", ignoreCase = true) ||
-                               result.SSID.contains("Samsung", ignoreCase = true) ||
-                               result.SSID.contains("Galaxy", ignoreCase = true) ||
-                               result.SSID.contains("HUAWEI", ignoreCase = true) ||
-                               result.SSID.contains("Honor", ignoreCase = true) ||
-                               result.SSID.contains("OPPO", ignoreCase = true) ||
-                               result.SSID.contains("vivo", ignoreCase = true) ||
-                               result.SSID.contains("Xiaomi", ignoreCase = true) ||
-                               result.SSID.contains("Redmi", ignoreCase = true) ||
-                // 检查是否是移动热点的典型特征
-                               result.SSID.matches(Regex("^[A-Za-z]{4,8}[0-9]{3,4}$")) ||  // 例如: John123, Phone4567
-                               result.SSID.matches(Regex("^[A-Za-z]+\\s[A-Za-z]+$")) ||   // 例如: John Phone
-                               result.SSID.contains("Hotspot", ignoreCase = true) ||
-                               result.SSID.contains("热点", ignoreCase = true) ||
-                               result.SSID.contains("Mobile", ignoreCase = true) ||
-                               result.SSID.contains("Tether", ignoreCase = true) ||
-                               result.SSID.contains("Share", ignoreCase = true)
-                
-                // 是小车设备且不是热点
-                isCarDevice && !isHotspot
-            }.map { result ->
-                // 尝试从当前连接的WiFi网络信息推导可能的小车IP地址
-                val potentialIp = getPotentialCarIp(this)
-                WifiDevice(result.SSID, result.BSSID ?: "", potentialIp)
-            }
-            
-            // 检查是否已连接到WiFi网络
-            val connectionInfo = wifiManager.connectionInfo
-            val isConnected = connectionInfo != null && connectionInfo.networkId != -1
-            
-            // 如果没有找到符合条件的小车设备，但用户已经连接了WiFi网络，
-            // 则添加一个基于当前连接信息推导的小车设备
-            if (carDevices.isEmpty() && isConnected) {
-                // 使用当前连接的WiFi信息创建一个虚拟的小车设备
-                val carIp = getPotentialCarIp(this)
-                val ssid = connectionInfo.ssid.replace("\"", "")
-                val bssid = connectionInfo.bssid ?: ""
-                val virtualDevice = WifiDevice(ssid, bssid, carIp)
-                scannedDevices = listOf(virtualDevice)
-            } else {
-                scannedDevices = carDevices
-                
-                // 即使找到了设备，如果用户已连接WiFi网络，也添加当前连接的设备
-                if (isConnected) {
-                    val carIp = getPotentialCarIp(this)
-                    val ssid = connectionInfo.ssid.replace("\"", "")
-                    val bssid = connectionInfo.bssid ?: ""
-                    val currentDevice = WifiDevice(ssid, bssid, carIp)
-                    
-                    // 检查是否已经在列表中
-                    if (!scannedDevices.any { it.ssid == currentDevice.ssid && it.mac == currentDevice.mac }) {
-                        scannedDevices = scannedDevices + currentDevice
-                    }
-                }
-            }
-            
-            Log.d(TAG, "找到 ${scannedDevices.size} 个可能的小车设备")
-        } catch (e: Exception) {
-            Log.e(TAG, "扫描成功但处理结果时出错", e)
-        }
-    }
-    
-    private fun scanFailure() {
-        try {
-            val results = wifiManager.scanResults
-            // 使用与scanSuccess相同的方式处理结果
-            // 过滤出小车设备（基于名称或MAC地址），排除手机热点
-            val carDevices = results.filter { result ->
-                // 检查是否符合小车设备特征
-                val isCarDevice = result.SSID.contains("SEEK", ignoreCase = true) || 
-                                 result.SSID.contains("WIFI", ignoreCase = true) ||
-                                 result.BSSID?.contains("10:91:a8", ignoreCase = true) ?: false
-                
-                // 排除典型的手机热点命名
-                val isHotspot = result.SSID.contains("AndroidAP", ignoreCase = true) ||
-                               result.SSID.contains("iPhone", ignoreCase = true) ||
-                               result.SSID.contains("iPad", ignoreCase = true) ||
-                               result.SSID.contains("Samsung", ignoreCase = true) ||
-                               result.SSID.contains("Galaxy", ignoreCase = true) ||
-                               result.SSID.contains("HUAWEI", ignoreCase = true) ||
-                               result.SSID.contains("Honor", ignoreCase = true) ||
-                               result.SSID.contains("OPPO", ignoreCase = true) ||
-                               result.SSID.contains("vivo", ignoreCase = true) ||
-                               result.SSID.contains("Xiaomi", ignoreCase = true) ||
-                               result.SSID.contains("Redmi", ignoreCase = true) ||
-                // 检查是否是移动热点的典型特征
-                               result.SSID.matches(Regex("^[A-Za-z]{4,8}[0-9]{3,4}$")) ||  // 例如: John123, Phone4567
-                               result.SSID.matches(Regex("^[A-Za-z]+\\s[A-Za-z]+$")) ||   // 例如: John Phone
-                               result.SSID.contains("Hotspot", ignoreCase = true) ||
-                               result.SSID.contains("热点", ignoreCase = true) ||
-                               result.SSID.contains("Mobile", ignoreCase = true) ||
-                               result.SSID.contains("Tether", ignoreCase = true) ||
-                               result.SSID.contains("Share", ignoreCase = true)
-                
-                // 是小车设备且不是热点
-                isCarDevice && !isHotspot
-            }.map { result ->
-                // 尝试从当前连接的WiFi网络信息推导可能的小车IP地址
-                val potentialIp = getPotentialCarIp(this)
-                WifiDevice(result.SSID, result.BSSID ?: "", potentialIp)
-            }
-            
-            // 检查是否已连接到WiFi网络
-            val connectionInfo = wifiManager.connectionInfo
-            val isConnected = connectionInfo != null && connectionInfo.networkId != -1
-            
-            // 如果没有找到符合条件的小车设备，但用户已经连接了WiFi网络，
-            // 则添加一个基于当前连接信息推导的小车设备
-            if (carDevices.isEmpty() && isConnected) {
-                // 使用当前连接的WiFi信息创建一个虚拟的小车设备
-                val carIp = getPotentialCarIp(this)
-                val ssid = connectionInfo.ssid.replace("\"", "")
-                val bssid = connectionInfo.bssid ?: ""
-                val virtualDevice = WifiDevice(ssid, bssid, carIp)
-                scannedDevices = listOf(virtualDevice)
-            } else {
-                scannedDevices = carDevices
-                
-                // 即使找到了设备，如果用户已连接WiFi网络，也添加当前连接的设备
-                if (isConnected) {
-                    val carIp = getPotentialCarIp(this)
-                    val ssid = connectionInfo.ssid.replace("\"", "")
-                    val bssid = connectionInfo.bssid ?: ""
-                    val currentDevice = WifiDevice(ssid, bssid, carIp)
-                    
-                    // 检查是否已经在列表中
-                    if (!scannedDevices.any { it.ssid == currentDevice.ssid && it.mac == currentDevice.mac }) {
-                        scannedDevices = scannedDevices + currentDevice
-                    }
-                }
-            }
-            
-            Log.d(TAG, "扫描失败，使用缓存结果: ${scannedDevices.size}")
-        } catch (e: Exception) {
-            Log.e(TAG, "处理扫描失败结果时出错", e)
-        }
-    }
 
     private fun loadSettings() {
         try {
@@ -273,27 +88,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        
+
         // Enable immersive mode (hide system bars)
         val windowInsetsController = WindowCompat.getInsetsController(window, window.decorView)
         windowInsetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         windowInsetsController.hide(WindowInsetsCompat.Type.systemBars())
-        
+
         // 加载保存的设置
         loadSettings()
-        
-        try {
-            // 初始化WiFi管理器
-            wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            
-            // 注册WiFi扫描结果接收器
-            val intentFilter = IntentFilter()
-            intentFilter.addAction(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
-            registerReceiver(wifiScanReceiver, intentFilter)
-        } catch (e: Exception) {
-            Log.e(TAG, "初始化WiFi管理器时出错", e)
-        }
-        
+
         try {
             // 初始化UDP控制器
             UdpCarController.initialize()
@@ -301,66 +104,12 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) {
             Log.e(TAG, "初始化UDP控制器时出错", e)
         }
-        
+
         setContent {
             RemoteWifiTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     MainScreen(context = this@MainActivity)
                 }
-            }
-        }
-        
-        // 检查位置权限（Android 10+需要位置权限才能扫描WiFi）
-        checkLocationPermission()
-    }
-    
-    private fun checkLocationPermission() {
-        try {
-            if (ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.ACCESS_FINE_LOCATION
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                ActivityCompat.requestPermissions(
-                    this,
-                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),
-                    REQUEST_LOCATION_PERMISSION
-                )
-            } else {
-                // 已有权限，可以开始扫描
-                startWifiScan()
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "检查位置权限时出错", e)
-        }
-    }
-    
-    private fun startWifiScan() {
-        try {
-            val success = wifiManager.startScan()
-            if (!success) {
-                // 扫描失败处理
-                scanFailure()
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "启动WiFi扫描时出错", e)
-        }
-    }
-    
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        when (requestCode) {
-            REQUEST_LOCATION_PERMISSION -> {
-                if ((grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)) {
-                    startWifiScan()
-                } else {
-                    Toast.makeText(this, "需要位置权限才能扫描WiFi设备", Toast.LENGTH_SHORT).show()
-                }
-                return
             }
         }
     }
@@ -371,12 +120,6 @@ class MainActivity : ComponentActivity() {
             UdpCarController.close()
         } catch (e: Exception) {
             Log.e(TAG, "关闭UDP控制器时出错", e)
-        }
-        
-        try {
-            unregisterReceiver(wifiScanReceiver)
-        } catch (e: Exception) {
-            Log.e(TAG, "注销WiFi扫描接收器时出错", e)
         }
     }
 }
@@ -619,154 +362,6 @@ fun MainScreen(context: Context) {
             }
         }
     }
-}
-
-// WiFi设备数据类
-data class WifiDevice(val ssid: String, val mac: String, val ip: String)
-
-@Composable
-fun DeviceSelectionDialog(
-    devices: List<WifiDevice>,
-    onSelectDevice: (WifiDevice) -> Unit,
-    onDismiss: () -> Unit
-) {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.5f))
-                .clickable { onDismiss() },
-            color = Color.Transparent
-        ) {}
-        
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.8f)
-                .padding(20.dp)
-                .clickable { /* 防止点击对话框内容关闭对话框 */ },
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(text = "选择设备", style = MaterialTheme.typography.headlineMedium)
-                Spacer(modifier = Modifier.height(16.dp))
-                
-                if (devices.isEmpty()) {
-                    Text(text = "未找到可用的设备")
-                } else {
-                    LazyColumn {
-                        items(devices) {
-                            DeviceItem(device = it, onClick = { onSelectDevice(it) })
-                        }
-                    }
-                }
-                
-                Spacer(modifier = Modifier.height(16.dp))
-                Button(
-                    onClick = { onDismiss() },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(text = "关闭")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun DeviceItem(device: WifiDevice, onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(8.dp)
-            .clickable { onClick() },
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.primaryContainer
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(text = device.ssid, style = MaterialTheme.typography.titleMedium)
-            Text(text = "MAC地址: ${device.mac}", style = MaterialTheme.typography.bodySmall)
-            Text(text = "推荐IP地址: ${device.ip}", style = MaterialTheme.typography.bodyLarge)
-        }
-    }
-}
-
-/**
- * 从WiFi连接信息中推导小车IP地址
- * 小车通常使用固定的IP地址模式，如网关地址或特定网段
- */
-private fun getPotentialCarIp(context: Context): String {
-    val wifiManager = context.getSystemService(Context.WIFI_SERVICE) as WifiManager
-    val dhcpInfo = wifiManager.dhcpInfo
-    
-    if (dhcpInfo.gateway != 0) {
-        // 转换网关IP为字符串格式
-        val gatewayIp = String.format("%d.%d.%d.%d",
-            (dhcpInfo.gateway and 0xFF),
-            (dhcpInfo.gateway shr 8 and 0xFF),
-            (dhcpInfo.gateway shr 16 and 0xFF),
-            (dhcpInfo.gateway shr 24 and 0xFF))
-        
-        // 如果网关是192.168.43.1，小车可能是192.168.43.100
-        if (gatewayIp.startsWith("192.168.43.")) {
-            return "192.168.43.100"
-        }
-        // 如果网关是192.168.8.x，小车可能是192.168.8.165
-        else if (gatewayIp.startsWith("192.168.8.")) {
-            return "192.168.8.165"
-        }
-        // 其他情况下，假设小车IP是网关地址最后一段改为1
-        else {
-            val parts = gatewayIp.split(".")
-            if (parts.size == 4) {
-                return "${parts[0]}.${parts[1]}.${parts[2]}.1"
-            }
-        }
-    }
-    
-    // 默认IP地址
-    return "192.168.43.100"
-}
-
-/**
- * 从当前WiFi连接中获取小车的实际IP地址
- * 优先从连接信息推导，如果无法推导则使用备选方案
- */
-private fun getCarIpFromConnection(context: Context): String {
-    // 方案1：尝试从小车设备获取IP（如果设备支持）
-    val wifiManager = context.getSystemService(Context.WIFI_SERVICE) as WifiManager
-    val connectionInfo = wifiManager.connectionInfo
-    
-    if (connectionInfo != null && connectionInfo.networkId != -1) {
-        // 获取当前网络的网关信息
-        val dhcpInfo = wifiManager.dhcpInfo
-        
-        // 根据不同的WiFi网络返回对应的小车IP地址
-        if (dhcpInfo != null) {
-            val gatewayIp = String.format("%d.%d.%d.%d",
-                (dhcpInfo.gateway and 0xFF),
-                (dhcpInfo.gateway shr 8 and 0xFF),
-                (dhcpInfo.gateway shr 16 and 0xFF),
-                (dhcpInfo.gateway shr 24 and 0xFF))
-            
-            // 根据常见的小车IP地址模式返回对应的地址
-            when {
-                gatewayIp.startsWith("192.168.43.") -> return "192.168.43.100"
-                gatewayIp.startsWith("192.168.8.") -> return "192.168.8.165"
-                gatewayIp.startsWith("192.168.1.") -> return "192.168.1.1"
-                gatewayIp.startsWith("192.168.0.") -> return "192.168.0.1"
-                else -> {
-                    // 对于其他网络，尝试使用网关地址或常见的小车IP地址
-                    val parts = gatewayIp.split(".")
-                    if (parts.size == 4) {
-                        return "${parts[0]}.${parts[1]}.${parts[2]}.1"
-                    }
-                }
-            }
-        }
-    }
-    
-    // 如果无法从连接信息中推导，返回默认IP地址
-    return getPotentialCarIp(context)
 }
 
 @Composable
