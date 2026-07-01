@@ -68,3 +68,6 @@ openartplus_map/untitled_1.py
 
 # phone-debugger/ - independent git repo (2026-07-01 handover), parent repo does NOT track its inner files
 phone-debugger/
+
+# .workbuddy/ - IDE plugin work logs (auto-generated session notes), keep local only
+.workbuddy/
