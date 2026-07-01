@@ -198,6 +198,9 @@ int g_is_long_push = 0;  // backward-compat 别名, 实际是 (bucket == MOTION_
 int g_motion_profile_bucket = MOTION_BUCKET_NORMAL;  // 0=normal / 1=long / 2=short
 // 2026-06-11 [6档-profile] direction 维度 — 与 bucket 正交, 由上层 solver 在切 bucket 时同步切
 int g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;  // 默认纵向, 保持现状行为
+// 2026-07-01 [speed-pid-4way] 速度环 4 向方向档 — 跟 g_motion_profile_direction 同生命周期,
+//   由 solver/serial_uart 在切段时同步写, 速度环 ISR 据此切 4 组 PID. 默认 FORWARD.
+int g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
 // 2026-06-13 [visual-guide-dynamic-bucket] move_to_position_internal 主循环按 dist 算出的当前生效桶
 //   主函数 (move_to_grid_visual_guided_float) 在段 REACHED 时读这个值 (P0-fix-3 odom 复位逻辑).
 //   不重写 g_motion_profile_bucket, 也不触发 trust 重写 (避免 KF R 抖动).
@@ -208,6 +211,7 @@ static inline void motion_profile_bucket_reset(void) {
     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
     g_is_long_push = 0;
     g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;
+    g_speed_pid_direction = SPEED_PID_DIR_FORWARD;  // [speed-pid-4way] 同步重置回前进档
 }
 
 extern char solver_next_dir;
@@ -394,6 +398,30 @@ int motion_dir_from_global_dxdy(int dx, int dy) {
     float v_fwd  = (float)dy * sin_a - (float)dx * cos_a;
     float v_left = (float)dy * cos_a + (float)dx * sin_a;
     return (fabsf(v_fwd) >= fabsf(v_left)) ? MOTION_DIR_FORWARD_BACK : MOTION_DIR_LATERAL;
+}
+
+// 2026-07-01 [speed-pid-4way] 速度环 4 向方向判定 — 跟 motion_dir_from_global_dxdy 同款反投影,
+//   先取主轴 (|v_fwd| vs |v_left|, tie-break 纵向), 再按主轴符号细分:
+//     纵向主轴: v_fwd >= 0 → FORWARD, v_fwd < 0 → BACKWARD
+//     横向主轴: v_left >= 0 → LEFT,    v_left < 0 → RIGHT
+//   输入 (dx,dy) 语义跟 motion_dir_from_global_dxdy 完全一致 (grid row/col 差).
+//   线程: 只在主线程 (solver / serial_uart 切段时调), 不需要加锁.
+//   暴露 extern (非 static) 同 motion_dir_from_global_dxdy, 走 motion_model.h 的 extern "C".
+int motion_speed_pid_dir_from_global_dxdy(int dx, int dy) {
+    if (dx == 0 && dy == 0) {
+        return SPEED_PID_DIR_FORWARD;  // 无方向 → 默认前进 (跟 2 向默认 FORWARD_BACK 行为对齐)
+    }
+    // 同 motion_dir_from_global_dxdy 的 v5 反投影 (α_virt = current_angle + g_target_board_offset_deg)
+    float alpha_virt_deg = (float)current_angle + g_target_board_offset_deg;
+    float alpha_rad = alpha_virt_deg * DEGREE_TO_RAD;
+    float cos_a = (float)my_cos(alpha_rad);
+    float sin_a = (float)my_sin(alpha_rad);
+    float v_fwd  = (float)dy * sin_a - (float)dx * cos_a;
+    float v_left = (float)dy * cos_a + (float)dx * sin_a;
+    if (fabsf(v_fwd) >= fabsf(v_left)) {
+        return (v_fwd >= 0.0f) ? SPEED_PID_DIR_FORWARD : SPEED_PID_DIR_BACKWARD;
+    }
+    return (v_left >= 0.0f) ? SPEED_PID_DIR_LEFT : SPEED_PID_DIR_RIGHT;
 }
 
 // 横向 cfg 运行时生成 helper (LATERAL_*_SCALE=1.0 时返回跟 base 完全相同的 cfg)

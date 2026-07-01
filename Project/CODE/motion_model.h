@@ -269,6 +269,21 @@ extern int g_motion_profile_direction;
 //   走 extern "C" 是为了 .cpp solver 调用无链接问题
 extern int motion_dir_from_global_dxdy(int dx, int dy);
 
+// 2026-07-01 [speed-pid-4way] 速度环 4 向 PID 方向档 (车体坐标系)
+//   跟 g_motion_profile_direction (2 向, 服务 profile v_max/a_acc) 正交独立, 服务轮速环
+//   Kp/Ki/Kd 按方向切换. 4 组参数 (前进/后退/左平移/右平移) 各含 4 轮, 由 solver/serial_uart
+//   在切段时跟 g_motion_profile_direction 同站点写入, 速度环 ISR (PID_thread_entry_1) 据此
+//   懒加载对应 PID 组 (软切, 不清 Out/Error 状态, bumpless).
+//   判定: 跟 motion_dir_from_global_dxdy 同款 grid→物理→车体反投影, 先取主轴 (|v_fwd| vs
+//         |v_left|, tie-break 纵向), 再按主轴符号细分前后/左右.
+#define SPEED_PID_DIR_FORWARD   (0)  // 前进  (主轴纵向, v_fwd  >= 0)
+#define SPEED_PID_DIR_BACKWARD  (1)  // 后退  (主轴纵向, v_fwd  <  0)
+#define SPEED_PID_DIR_LEFT      (2)  // 左平移 (主轴横向, v_left >= 0)
+#define SPEED_PID_DIR_RIGHT     (3)  // 右平移 (主轴横向, v_left <  0)
+#define SPEED_PID_DIR_COUNT     (4)
+extern int g_speed_pid_direction;  // 默认 SPEED_PID_DIR_FORWARD, 跟现状行为一致
+extern int motion_speed_pid_dir_from_global_dxdy(int dx, int dy);
+
 // 当前比赛配置: 拆从动轮, 用纯 4 主动轮里程计
 // FOLLOWER_DISABLED = 1 → 屏蔽从动轮相关代码路径, KF 位置源强制 0, 信任度调度强制 0
 // FOLLOWER_DISABLED = 0 → 恢复从动轮 + KF 融合

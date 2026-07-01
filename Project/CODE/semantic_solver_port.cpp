@@ -8570,6 +8570,9 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 //   v_left=0*0+1*1=1 → |v_left|>|v_fwd| → LATERAL (车体左移, 跟虚拟车头朝 +X 时
                 //   "往下开 = 沿虚拟车体左轴" 物理意义一致).
                 g_motion_profile_direction = motion_dir_from_global_dxdy(dx, dy);
+                // 2026-07-01 [speed-pid-4way] 速度环 4 向方向档: 跟 profile direction 同站点写,
+                //   4 向细分 (前后/左右) 由 motion_speed_pid_dir_from_global_dxdy 算, ISR 据此切 PID 组
+                g_speed_pid_direction = motion_speed_pid_dir_from_global_dxdy(dx, dy);
                 g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
                 // 信任度调度: 按桶号 + 是否在二次发车保护段 → 写入 KF
                 {
@@ -9032,6 +9035,8 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             //   v5 helper 走数学对的标准反投影, 用 α_virt = current_angle + g_target_board_offset_deg
             //   (任务方向基于虚拟世界, 物理 yaw 转虚拟 yaw, 用户 2026-06-12 19:15 确认).
             g_motion_profile_direction = motion_dir_from_global_dxdy(dx, dy);
+            // 2026-07-01 [speed-pid-4way] 速度环 4 向方向档: 跟 profile direction 同站点写
+            g_speed_pid_direction = motion_speed_pid_dir_from_global_dxdy(dx, dy);
             g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
             // 信任度调度: 按桶号 + 是否在二次发车保护段 → 写入 KF
             {
@@ -9081,6 +9086,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                     g_is_long_push = 0;
                     g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;
+                    g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
                     motion_consume_inherited_angle_protection();
                     move_clear_segment_preview();
                     buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL); g_omv_solver_exec_failed = true;
@@ -9123,6 +9129,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                         g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                         g_is_long_push = 0;
                         g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;
+                        g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
                         motion_consume_inherited_angle_protection();
                         move_clear_segment_preview();
                         buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL); g_omv_solver_exec_failed = true;
@@ -9141,6 +9148,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                     g_is_long_push = 0;
                     g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;
+                    g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
                     motion_consume_inherited_angle_protection();
                     move_clear_segment_preview();
                     buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL); g_omv_solver_exec_failed = true;
@@ -9152,6 +9160,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
             g_is_long_push = 0;
             g_motion_profile_direction = MOTION_DIR_FORWARD_BACK;
+            g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
             motion_consume_inherited_angle_protection();
             move_clear_segment_preview();
         }

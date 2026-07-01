@@ -120,6 +120,16 @@ extern float speed_P,speed_I,speed_D;
 extern float speed_max_out;
 extern SpeedPidParams g_speed_pid_params[4];
 
+// 2026-07-01 [speed-pid-4way] 4 向方向档速度 PID 参数表 — 索引 [direction][wheel],
+//   wheel 顺序 LF/RF/LB/RB (跟 g_speed_pid_params 一致). direction 用 SPEED_PID_DIR_*
+//   (motion_model.h). 默认 4 组全等 = 当前单组值 → 零行为变化, 烧板后按方向分别调参.
+//   g_speed_pid_params[4] 退化为"当前生效行"的活跃副本 (供 speed_pid_get_params / debug 显示).
+//   [4] 用字面量而非 SPEED_PID_DIR_COUNT, 避免本头被未含 motion_model.h 的 TU 直接包含时编译失败.
+extern SpeedPidParams g_speed_pid_params_dir[4][4];
+// 按方向懒加载对应 PID 组到 4 个 PID 结构体 (软切: 只改 Kp/Ki/Kd/MaxOut, 保留 Out/Error 状态,
+//   避免切段瞬间输出跳变). 由 Pid_Init 调一次 + ISR 检测到方向变化时调.
+void speed_pid_apply_direction(int dir);
+
 /* 速度环增强：前馈增益 + 交叉耦合增益 (2026-06-02)
  * 调参起步：g_speed_ff_gain=10.0f, g_speed_cc_gain=0.15f
  * 详见 speed_control.c 顶部注释 */

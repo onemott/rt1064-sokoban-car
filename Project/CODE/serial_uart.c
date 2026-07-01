@@ -2513,6 +2513,8 @@ static void leave_start_zone_thread_entry(void* parameter) {
         extern int g_motion_profile_bucket;
         extern int g_motion_profile_direction;
         extern int motion_dir_from_global_dxdy(int dx, int dy);
+        extern int g_speed_pid_direction;                                   // [speed-pid-4way]
+        extern int motion_speed_pid_dir_from_global_dxdy(int dx, int dy);  // [speed-pid-4way]
         int dx_grid = (int)(d_Y_global / GRID_Y_UNIT + (d_Y_global >= 0 ? 0.5f : -0.5f));  // 物理 Y → grid row
         int dy_grid = (int)(d_X_global / GRID_X_UNIT + (d_X_global >= 0 ? 0.5f : -0.5f));  // 物理 X → grid col
         const int euclid_sq = dx_grid * dx_grid + dy_grid * dy_grid;
@@ -2520,6 +2522,8 @@ static void leave_start_zone_thread_entry(void* parameter) {
                                       ? MOTION_BUCKET_SHORT
                                       : MOTION_BUCKET_NORMAL;
         g_motion_profile_direction = motion_dir_from_global_dxdy(dx_grid, dy_grid);
+        // 2026-07-01 [speed-pid-4way] 速度环 4 向方向档: 跟 profile direction 同站点写
+        g_speed_pid_direction = motion_speed_pid_dir_from_global_dxdy(dx_grid, dy_grid);
     }
     move_result = move_to_position_continuous(target_x, target_y);
     move_stop(); // 确保停止
