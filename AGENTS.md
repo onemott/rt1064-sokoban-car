@@ -33,7 +33,7 @@ rt1064-sokoban-car/
 │   └── 智**/*.txt                              ← 串口日志/调试笔记
 ├── openart_map_recognize_main_abs_{always,gated}.py   ← 上位机全局定位
 ├── openart_class_recognize_main.py           ← 车载分类识别
-├── phone-debugger/                           ← 手机端 WiFi 调试遥控 APP (独立 git 仓库,见 §5.5)
+├── phone-debugger/                           ← 手机端 WiFi 调试遥控 APP (同仓子项目,见 §5.5)
 ├── CHANGELOG.md                              ← 重要里程碑(顶插,Keep a Changelog)
 └── README.md
 ```
