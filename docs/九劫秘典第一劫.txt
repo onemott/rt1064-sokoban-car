@@ -1,18 +1,18 @@
 一、
 问题1：经典模式下箱子—目的地的对应是"预先映射死"的，而不是任意匹配
-- 求解器构造阶段会无条件调用 [SemanticSolver::infer_mapping()](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp)。它的做法是：把所有箱子字符和目的地字符分别按字典序排序，然后"排序后第 i 个箱子"固定配给"排序后第 i 个目的地"。
+- 求解器构造阶段会无条件调用 [SemanticSolver::infer_mapping()](file:///d:/Desktop/RTT1064V8/rt1064-sokoban-car/Project/CODE/semantic_solver_port.cpp)。它的做法是：把所有箱子字符和目的地字符分别按字典序排序，然后"排序后第 i 个箱子"固定配给"排序后第 i 个目的地"。
 - 这个结果被 Classic 与 Semantic 两种模式共享使用：Semantic 模式在 Phase 1 之后会根据识别结果把它重写（见 Phase 2 里按 real_id 做 1 对 1 匹配的那段）；但 Classic 模式完全沿用 `infer_mapping()` 的排序结果，不再覆盖。
-- 后续整个 A* 规划（[solve_subtask](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp)、[evaluate_tasks](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp)、缓冲移动 [find_buffer_move](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp)、以及 `pending_tasks` 的生成）都只会按这张 mapping 中固定的"该箱子应去的那个目的地"去寻路。
+- 后续整个 A* 规划（[solve_subtask](file:///d:/Desktop/RTT1064V8/rt1064-sokoban-car/Project/CODE/semantic_solver_port.cpp)、[evaluate_tasks](file:///d:/Desktop/RTT1064V8/rt1064-sokoban-car/Project/CODE/semantic_solver_port.cpp)、缓冲移动 [find_buffer_move](file:///d:/Desktop/RTT1064V8/rt1064-sokoban-car/Project/CODE/semantic_solver_port.cpp)、以及 `pending_tasks` 的生成）都只会按这张 mapping 中固定的"该箱子应去的那个目的地"去寻路。
 - 所以会出现：箱子 B 明明紧挨着目的地 0，但它在 mapping 里被钉死成 B→1，于是算法把它推向更远的目的地 1。这是用户观察到"箱子旁边有目的地却推向别处"的根因。
 
 问题2：经典模式下"箱子经过任意目的地就应一同消失"的需求在代码中完全没有实现
 - 任务完成判定位于 Phase 2 主循环里，判据只有一条：`res.new_box_pos == t.target`，其中 `t.target` 取自 mapping 对应的那个目的地坐标。到达其他目的地不会被识别为"完成"，也就不会触发 `boxes[k].active = false` 与对应目的地的覆盖显示。
-- [find_buffer_move](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp) 中"该箱子是否已在目的地上"的判断，也是只检查 mapping 指定的那个目的地。
+- [find_buffer_move](file:///d:/Desktop/RTT1064V8/rt1064-sokoban-car/Project/CODE/semantic_solver_port.cpp) 中"该箱子是否已在目的地上"的判断，也是只检查 mapping 指定的那个目的地。
 - 换言之，当前实现事实上把 Semantic 的"一一对应 + 经过非对应目的地不消失"语义套用在了 Classic 上。Classic 模式下，"任意箱子到任意目的地都等价完成"这条语义在算法里是缺失的。
 
 二、sdbg 回放链路侧的现状（与根因相关）
-- [solver_debug.cpp](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/solver_debug.cpp) 的 [detect_map_mode](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/solver_debug.cpp)、[sdbg_load](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/solver_debug.cpp) 已经会根据地图字符正确切换 `g_game_mode` 为 Classic/Semantic，因此 sdbg 回放里暴露的确实是求解器自身的逻辑问题，不是回放侧误判模式。
-- [dbg_render_grid](file:///d:/Desktop/RTT1064V8/RTT1064V8_4-move-vision-0425/Project/CODE/solver_debug.cpp) 只是在"显示层"补齐了 inactive 箱子与目的地重叠时的底色回落，属于可视化对齐，并不改变完成判定。所以 Classic 模式下的两类异常，在回放里都会真实反映出来。
+- [solver_debug.cpp](file:///d:/Desktop/RTT1064V8/rt1064-sokoban-car/Project/CODE/solver_debug.cpp) 的 [detect_map_mode](file:///d:/Desktop/RTT1064V8/rt1064-sokoban-car/Project/CODE/solver_debug.cpp)、[sdbg_load](file:///d:/Desktop/RTT1064V8/rt1064-sokoban-car/Project/CODE/solver_debug.cpp) 已经会根据地图字符正确切换 `g_game_mode` 为 Classic/Semantic，因此 sdbg 回放里暴露的确实是求解器自身的逻辑问题，不是回放侧误判模式。
+- [dbg_render_grid](file:///d:/Desktop/RTT1064V8/rt1064-sokoban-car/Project/CODE/solver_debug.cpp) 只是在"显示层"补齐了 inactive 箱子与目的地重叠时的底色回落，属于可视化对齐，并不改变完成判定。所以 Classic 模式下的两类异常，在回放里都会真实反映出来。
 =======================
 把问题重新放到"Classic 与 Semantic 是两套独立求解器"的前提下重新审视，同时把"总步数最小"作为 Classic 的首要目标。
 

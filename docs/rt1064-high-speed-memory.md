@@ -296,8 +296,8 @@ RT1064 把 ITCM/DTCM/OCRAM 物理上叫 **FlexRAM**, 比例在 eFuse 烧死. 当
 
 - E14 demo 完整代码: `D:\Desktop\RTT1064V8\RT1064_Library-master\Example\Coreboard_Demo\E14_code_running_in_itcm_demo\`
 - 宏定义: `SeekFree_RT1064_Opensource_Library/libraries/zf_common/zf_common_typedef.h` (L114-205)
-- 用户当前 scf: `D:\Desktop\RTT1064V8\RTT1064V8_4-move-vision-0425\Project\MDK\scf\MIMXRT1064xxxxx_flexspi_nor.scf`
-- 用户当前 ini: `D:\Desktop\RTT1064V8\RTT1064V8_4-move-vision-0425\Project\MDK\ini\evkmimxrt1064_flexspi_nor.ini`
+- 用户当前 scf: `D:\Desktop\RTT1064V8\rt1064-sokoban-car\Project\MDK\scf\MIMXRT1064xxxxx_flexspi_nor.scf`
+- 用户当前 ini: `D:\Desktop\RTT1064V8\rt1064-sokoban-car\Project\MDK\ini\evkmimxrt1064_flexspi_nor.ini`
 - NXP RM: *IMXRT1060RM Rev. B* — Chapter 2 System Boot & Chapter 5 System Control
   (FlexRAM / FlexSPI / SEMC 章节)
 - ARM Cortex-M7 TRM: ITCM / DTCM / Cache 行为 (Cortex-M7 TRM, Issue 0101-00)

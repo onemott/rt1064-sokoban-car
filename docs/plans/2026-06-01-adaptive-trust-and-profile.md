@@ -137,7 +137,7 @@ const char* motion_trust_pct_name(int pct)
 **Step 4: 编译验证 (用户板子, 不在 agent 跑)**
 
 ```powershell
-& 'D:\UniSoftware\Keil_v5\UV4\UV4.exe' -b 'D:\Desktop\RTT1064V8\RTT1064V8_4-move-vision-0425\Project\MDK\RT106X.uvprojx' -j0
+& 'D:\UniSoftware\Keil_v5\UV4\UV4.exe' -b 'D:\Desktop\RTT1064V8\rt1064-sokoban-car\Project\MDK\RT106X.uvprojx' -j0
 ```
 
 **Expected:**
@@ -260,7 +260,7 @@ if (action.type == ActionType::PUSH && dist > 1) {
 **Step 5: 编译验证**
 
 ```powershell
-& 'D:\UniSoftware\Keil_v5\UV4\UV4.exe' -b 'D:\Desktop\RTT1064V8\RTT1064V8_4-move-vision-0425\Project\MDK\RT106X.uvprojx' -j0
+& 'D:\UniSoftware\Keil_v5\UV4\UV4.exe' -b 'D:\Desktop\RTT1064V8\rt1064-sokoban-car\Project\MDK\RT106X.uvprojx' -j0
 ```
 
 **Expected:** 编译通过, 默认桶 0 行为同现状 (走 g_profile_normal_move).
@@ -367,7 +367,7 @@ extern void motion_consume_inherited_angle_protection(void) {
 **Step 5: 编译 + 实机回归**
 
 ```powershell
-& 'D:\UniSoftware\Keil_v5\UV4\UV4.exe' -b 'D:\Desktop\RTT1064V8\RTT1064V8_4-move-vision-0425\Project\MDK\RT106X.uvprojx' -j0
+& 'D:\UniSoftware\Keil_v5\UV4\UV4.exe' -b 'D:\Desktop\RTT1064V8\rt1064-sokoban-car\Project\MDK\RT106X.uvprojx' -j0
 ```
 
 **Expected:** 编译通过.

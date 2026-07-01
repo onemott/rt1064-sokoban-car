@@ -67,7 +67,7 @@
 
 ## 三、我们强在哪 (速度优化 + 闭包推断, 7 条)
 
-均位于 `RTT1064V8_4-move-vision-0425/Project/CODE/semantic_solver_port.cpp`:
+均位于 `rt1064-sokoban-car/Project/CODE/semantic_solver_port.cpp`:
 
 | # | 机制 | 位置 | 效果 |
 |---|---|---|---|

@@ -18,7 +18,7 @@
 ## 1. 仓库地图
 
 ```
-RTT1064V8_4-move-vision-0425/
+rt1064-sokoban-car/
 ├── Project/
 │   ├── CODE/
 │   │   ├── semantic_solver_port.{cpp,h}     ← 主求解器入口
