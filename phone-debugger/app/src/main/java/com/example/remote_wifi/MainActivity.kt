@@ -60,7 +60,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.toArgb
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -429,7 +428,11 @@ fun MainScreen(context: Context) {
     }
     
     var connectedIp by remember { mutableStateOf(UdpCarController.getCarIp()) }
-    
+
+    // Composable 生命周期的 CoroutineScope (Main dispatcher) — 替代 onClick 里裸用
+    // CoroutineScope(Dispatchers.IO) 导致的无父 job / 内存泄漏。
+    val coroutineScope = rememberCoroutineScope()
+
     Scaffold(
         // FAB removed to avoid overlap
     ) { paddingValues ->
@@ -553,19 +556,19 @@ fun MainScreen(context: Context) {
                                     
                                     if (initSuccess) {
                                         UdpCarController.startReceiving()
-                                        
+
                                         // Test connection
-                                        CoroutineScope(Dispatchers.IO).launch {
-                                            val testConnection = UdpCarController.testConnection()
-                                            withContext(Dispatchers.Main) {
-                                                if (testConnection) {
-                                                    UdpCarController.setConnected(true)
-                                                    connectedIp = carIp
-                                                    Toast.makeText(context, "连接成功", Toast.LENGTH_SHORT).show()
-                                                } else {
-                                                    Toast.makeText(context, "连接测试失败，但UDP服务已启动", Toast.LENGTH_SHORT).show()
-                                                    UdpCarController.setConnected(true) 
-                                                }
+                                        coroutineScope.launch {
+                                            val testConnection = withContext(Dispatchers.IO) {
+                                                UdpCarController.testConnection()
+                                            }
+                                            if (testConnection) {
+                                                UdpCarController.setConnected(true)
+                                                connectedIp = carIp
+                                                Toast.makeText(context, "连接成功", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                Toast.makeText(context, "连接测试失败，但UDP服务已启动", Toast.LENGTH_SHORT).show()
+                                                UdpCarController.setConnected(true)
                                             }
                                         }
                                     } else {
