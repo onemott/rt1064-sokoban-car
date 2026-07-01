@@ -33,6 +33,7 @@ RTT1064V8_4-move-vision-0425/
 │   └── 智**/*.txt                              ← 串口日志/调试笔记
 ├── openart_map_recognize_main_abs_{always,gated}.py   ← 上位机全局定位
 ├── openart_class_recognize_main.py           ← 车载分类识别
+├── phone-debugger/                           ← 手机端 WiFi 调试遥控 APP (独立 git 仓库,见 §5.5)
 ├── CHANGELOG.md                              ← 重要里程碑(顶插,Keep a Changelog)
 └── README.md
 ```
@@ -199,6 +200,26 @@ RTT1064V8_4-move-vision-0425/
   - 调参: 用户刷板改 `LATERAL_V_SCALE = 1.30` (推荐起步), agent 不动值.
 
 详细进度见 `CHANGELOG.md` 顶部。
+
+### 5.5 配套项目: `phone-debugger/` (手机端 WiFi 调试遥控 APP)
+
+- **位置**:`./phone-debugger/`(原 `remote_wifi-0`,2026-07-01 改名)
+- **仓库**:**独立 git 仓库**(2026-07-01 init),不与本仓混合
+- **角色**:手机通过 UDP 与车上 `Project/CODE/WIFI_SPI.c` 双向通信,提供虚拟 IPS 屏同步、虚拟摇杆、方向键、PID 实时下发、12×16 地图渲染、LogPage 速选按钮等功能
+- **默认端口**:小车 6666,手机 8087(对应 `zf_device_wifi_spi.h:35-36`)
+- **app_name**:"智能视觉SCD",versionName `4.0`,package `com.example.remote_wifi`
+- **技术栈**:Kotlin 2.0.21 + Jetpack Compose (BOM 2024.09.00) + AGP 8.13.1,minSdk 24 / targetSdk 36
+- **当前痛点**:
+  - `MainActivity.kt` 1695 行(协议解析 + 4 个 Composable 屏 + 摇杆数学 + IPS/地图渲染全在一起)
+  - 协议处理是字符串前缀 if/else 链(`MainActivity.kt:861-966`),新加协议要改主入口
+  - `scannedDevices` 字段 + `mutableStateOf` 双状态,只 `mutableStateOf` 实际喂给 Compose
+  - `calculateDirectionCommand` (L1425-1428) 标了 Deprecated 但未删
+- **AGENTS 规则**(给本仓 agent 看,改 phone-debugger 时遵守):
+  - 改 phone-debugger 代码**不影响**本仓(独立仓),commit 互相独立
+  - 协议变更**必须**先在 `Project/CODE/WIFI_SPI.c` 同步,不能单边动
+  - `local.properties` 含本机 SDK 路径,**不入 git**(已在 .gitignore)
+  - agent 不修改 `MainActivity.kt` 协议前缀 if/else 链以外的"参数/系数" 类数值(同 §4 规则)
+- **完整协议对接表**:见 `phone-debugger/README.md` §协议对接清单
 
 ---
 

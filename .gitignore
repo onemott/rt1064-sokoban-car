@@ -65,3 +65,6 @@ openartplus_map/untitled_1.py
 
 # OpenART Plus 厂商例程副本 (中文目录, GBK 文件名)
 /**/【例程】*/
+
+# phone-debugger/ - independent git repo (2026-07-01 handover), parent repo does NOT track its inner files
+phone-debugger/
