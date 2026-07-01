@@ -28,6 +28,9 @@ object UdpCarController {
     private var onDataReceivedListener: ((String) -> Unit)? = null
     private var isReceiving = false
     private val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    // 单次 Main 线程任务 (e.g. listener invoke) — 避免每次都 new CoroutineScope(Dispatchers.Main)
+    // 导致泄漏;同样长生命周期 (== Application),单次 launch 后自然结束。
+    private val mainScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     
     /**
      * 更新小车IP地址
@@ -167,7 +170,7 @@ object UdpCarController {
                     )
                     
                     // 在主线程更新UI
-                    CoroutineScope(Dispatchers.Main).launch {
+                    mainScope.launch {
                         onDataReceivedListener?.invoke(receivedData)
                     }
                     
@@ -203,7 +206,7 @@ object UdpCarController {
         if (isConnected != connected) {
             isConnected = connected
             // Notify listener on main thread
-            CoroutineScope(Dispatchers.Main).launch {
+            mainScope.launch {
                 connectionStateListener?.invoke(connected)
             }
         }
@@ -241,55 +244,50 @@ object UdpCarController {
      * @return 连接是否成功
      */
     fun testConnection(): Boolean {
+        // 用独立临时 socket 收发,避免污染主 socket.soTimeout (与 startReceiving
+        // 共享同一 socket 时,设 soTimeout 会让后台 receive loop 抛 SocketTimeoutException)
+        var tempSocket: DatagramSocket? = null
         return try {
             val address = InetAddress.getByName(CAR_IP)
             val command = "PING"
             val buffer = command.toByteArray(Charset.forName("UTF-8"))
             val packet = DatagramPacket(buffer, buffer.size, address, CAR_PORT)
-            
+
+            tempSocket = DatagramSocket().apply { soTimeout = 2000 }
             // 发送PING命令
-            socket?.send(packet)
+            tempSocket.send(packet)
             Log.d(TAG, "Sent test command: $command")
-            
+
             // 等待响应（最多等待2秒）
             val responseBuffer = ByteArray(1024)
             val responsePacket = DatagramPacket(responseBuffer, responseBuffer.size)
-            
-            // 设置超时时间
-            socket?.soTimeout = 2000
             val startTime = System.currentTimeMillis()
-            
-            try {
-                while (System.currentTimeMillis() - startTime < 2000) {
-                    socket?.receive(responsePacket)
-                    val responseData = String(
-                        responsePacket.data, 
-                        0, 
-                        responsePacket.length, 
-                        Charset.forName("UTF-8")
-                    )
-                    
-                    // 检查响应是否为PONG
-                    if (responseData.trim() == "PONG") {
-                        Log.d(TAG, "Received valid response: $responseData")
-                        return true
-                    } else {
-                        Log.d(TAG, "Received non-PONG response: $responseData")
-                        // Continue waiting for PONG
-                    }
+
+            while (System.currentTimeMillis() - startTime < 2000) {
+                tempSocket.receive(responsePacket)
+                val responseData = String(
+                    responsePacket.data,
+                    0,
+                    responsePacket.length,
+                    Charset.forName("UTF-8")
+                )
+
+                // 检查响应是否为PONG
+                if (responseData.trim() == "PONG") {
+                    Log.d(TAG, "Received valid response: $responseData")
+                    return true
+                } else {
+                    Log.d(TAG, "Received non-PONG response: $responseData")
+                    // Continue waiting for PONG
                 }
-                Log.d(TAG, "Timed out waiting for PONG")
-                return false
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to receive response", e)
-                false
-            } finally {
-                // 重置超时时间
-                socket?.soTimeout = 0
             }
+            Log.d(TAG, "Timed out waiting for PONG")
+            false
         } catch (e: Exception) {
             Log.e(TAG, "Failed to test connection", e)
             false
+        } finally {
+            tempSocket?.close()
         }
     }
 }
