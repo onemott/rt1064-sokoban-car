@@ -54,6 +54,7 @@ BLUE_INNER_RATIO_MIN = 0.8             # 蓝色地面长宽比下限 (理论 14/
 BLUE_INNER_RATIO_MAX = 2.0             # 蓝色地面长宽比上限。调试: 同上, 误入时减小
 BLUE_INNER_MIN_SIZE = 50               # 蓝色内框最小宽/高 (像素)。调试: 防过小误检触发内推; 太小区域应跳过
 BLUE_BIN_CLOSE_RADIUS = 1              # 蓝色二值化闭运算半径。调试: 蓝色地面断裂时增大
+BLUE_SCHEME_SIMPLE_MAX_RECT = True     # 简化版蓝色方案: 最大 blob 外接矩形直接外推 (跳过过滤/真实轮廓)。实测优于原版, 设为默认; 不行改 False 回原版
 
 # --- 方案 2: 灰墙包裹校验 (蓝色地面外围必须有灰墙才算数) ---
 BLUE_WALL_PROBE_PAD = 10               # 向外探测灰墙的像素数。调试: 探不到墙时增大; 靠近图像边时减小
@@ -1457,7 +1458,25 @@ def find_map_corners(img):
     # 方案 2：蓝色地面内推法 (鲁棒性高，并基于“灰墙包裹”进行严苛过滤)
     # ==========================================================
     blue_blobs = img.find_blobs([ground_threshold], pixels_threshold=BLUE_BLOB_PIXELS_THRESHOLD, area_threshold=BLUE_BLOB_AREA_THRESHOLD, merge=True)
-    if blue_blobs:
+    if blue_blobs and BLUE_SCHEME_SIMPLE_MAX_RECT:
+        # 简化版: 最大蓝色 blob 外接矩形 → 外推一圈作边框
+        # 跳过过滤(长宽比/灰墙包裹)和真实轮廓提取(extract_quad_from_binary)
+        max_blob = max(blue_blobs, key=lambda b: b.rect()[2] * b.rect()[3])
+        bx, by, bw, bh = max_blob.rect()
+        cols_inner = RawGrid_cols - 2
+        rows_inner = RawGrid_rows - 2
+        inner_w = bw
+        inner_h = bh
+        if inner_w > BLUE_INNER_MIN_SIZE and inner_h > BLUE_INNER_MIN_SIZE:
+            cell_w = inner_w / cols_inner
+            cell_h = inner_h / rows_inner
+            blue_rect = (int(bx - cell_w), int(by - cell_h),
+                         int(inner_w + 2 * cell_w), int(inner_h + 2 * cell_h))
+            blue_inner_quad = [(bx, by), (bx + bw, by), (bx + bw, by + bh), (bx, by + bh)]
+            blue_quad = expand_inner_quad_to_outer(
+                blue_inner_quad, cols_inner, rows_inner, img.width(), img.height())
+
+    if blue_blobs and blue_quad is None:
         valid_blue_blobs = []
 
         for b in blue_blobs:
