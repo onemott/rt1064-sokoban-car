@@ -670,7 +670,11 @@ void main(void)
   }
   
   if (display_enabled) {
+#if PWA_ENABLED
+    // PWA 模式: PWA 线程负责 IPS200PRO 显示调参页 (不创建 display 线程, 避免并发冲突)
+#else
     display_demo();
+#endif
   }
 
     AbsTimingStats abs_timing_stats;

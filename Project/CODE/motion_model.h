@@ -634,6 +634,10 @@ typedef struct {
     float min_profile_distance;   // 启用完整梯形约束的最小段长(cm)
 } MotionProfileConfig;
 
+extern MotionProfileConfig g_profile_grid[3][2];
+extern float g_pwa_move_total_dist_cm;
+extern float g_pwa_move_remain_dist_cm;
+
 typedef struct {
     float start_x_cm;
     float start_y_cm;

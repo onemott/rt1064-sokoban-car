@@ -260,14 +260,20 @@ float last_body_vx = 0.0f, last_body_vy = 0.0f, last_body_omega = 0.0f;
 //         3 个老单维 const (g_profile_normal_move/long_push/short_slide) 已删 (零调用方,
 //         值已陈旧被 grid 取代); LATERAL_V/A_SCALE 已删 (死分支, scale=1.0 恒休眠,
 //         横向调参直接改 grid 横向 cell 即可, grid 是更细粒度调参面).
-const MotionProfileConfig g_profile_grid[3][2] = {
+MotionProfileConfig g_profile_grid[3][2] = {
     // bucket = MOTION_BUCKET_NORMAL (NORMAL x FWD_BACK / NORMAL x LATERAL)
-    { {1.8f, 2.0f, 2.0f, 8.0f}, {1.0f, 1.5f, 2.0f, 8.0f} },
+    { {1.8f, 2.0f, 2.0f, 8.0f}, {1.8f, 2.0f, 2.0f, 8.0f} },
     // bucket = MOTION_BUCKET_LONG   (LONG x FWD_BACK / LONG x LATERAL)
     { {1.8f, 1.0f, 5.0f, 8.0f}, {1.7f, 6.0f, 2.0f, 8.0f} },
     // bucket = MOTION_BUCKET_SHORT  (SHORT x FWD_BACK / SHORT x LATERAL)
     { {1.0f, 4.0f, 1.0f, 0.0f}, {1.7f, 4.0f, 1.0f, 0.0f} },
+
 };
+
+#if PWA_ENABLED
+float g_pwa_move_total_dist_cm = 0.0f;
+float g_pwa_move_remain_dist_cm = 0.0f;
+#endif
 
 // 2026-06-12 [6档-profile-fix-v5] direction 判定 helper — 数学对的标准反投影 + 虚拟车头 yaw
 //   修复 commit 2807897 的 BUG (v5): 原版用 "dir==L/R" 判断横纵, 等于把全局 U/D/L/R 当车体方向,
@@ -2932,6 +2938,10 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                 effective_bucket, motion_profile_direction_from_speed_pid());
 
             profile_state.remain_dist_cm = dist;
+#if PWA_ENABLED
+            g_pwa_move_remain_dist_cm = dist;
+            g_pwa_move_total_dist_cm = profile_state.total_dist_cm;
+#endif
             profile_state.profile_speed_limit = motion_profile_speed_limit(cfg_now, traveled_cm, dist);
 
             // [P0-fix-1 2026-06-02 第七版] REACHED 只用 deadband 判定, 删掉速度条件

@@ -2206,6 +2206,16 @@
               <FilePath>..\CODE\seekfree_assistant_interface.h</FilePath>
             </File>
             <File>
+              <FileName>parameter_wifi_adjustment.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\CODE\parameter_wifi_adjustment.c</FilePath>
+            </File>
+            <File>
+              <FileName>parameter_wifi_adjustment.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\parameter_wifi_adjustment.h</FilePath>
+            </File>
+            <File>
               <FileName>WIFI_SPI.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\CODE\WIFI_SPI.c</FilePath>
@@ -2279,16 +2289,6 @@
               <FileName>display_demo.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\display_demo.h</FilePath>
-            </File>
-            <File>
-              <FileName>parameter_wifi_adjustment.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\CODE\parameter_wifi_adjustment.c</FilePath>
-            </File>
-            <File>
-              <FileName>parameter_wifi_adjustment.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\CODE\parameter_wifi_adjustment.h</FilePath>
             </File>
             <File>
               <FileName>zf_common_interrupt.c</FileName>
@@ -4648,6 +4648,16 @@
               <FilePath>..\CODE\seekfree_assistant_interface.h</FilePath>
             </File>
             <File>
+              <FileName>parameter_wifi_adjustment.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\CODE\parameter_wifi_adjustment.c</FilePath>
+            </File>
+            <File>
+              <FileName>parameter_wifi_adjustment.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\parameter_wifi_adjustment.h</FilePath>
+            </File>
+            <File>
               <FileName>WIFI_SPI.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\CODE\WIFI_SPI.c</FilePath>
@@ -4721,16 +4731,6 @@
               <FileName>display_demo.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\display_demo.h</FilePath>
-            </File>
-            <File>
-              <FileName>parameter_wifi_adjustment.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\CODE\parameter_wifi_adjustment.c</FilePath>
-            </File>
-            <File>
-              <FileName>parameter_wifi_adjustment.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\CODE\parameter_wifi_adjustment.h</FilePath>
             </File>
             <File>
               <FileName>zf_common_interrupt.c</FileName>

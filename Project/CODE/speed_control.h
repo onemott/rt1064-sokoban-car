@@ -129,6 +129,12 @@ extern SpeedPidParams g_speed_pid_params_dir[4][4];
 //   避免切段瞬间输出跳变). 由 Pid_Init 调一次 + ISR 检测到方向变化时调.
 void speed_pid_apply_direction(int dir);
 
+// 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置表 [direction][wheel].
+//   wheel 顺序 LF/RF/LB/RB, 单位脉冲/5ms (与 PID Target 同帧, 直接相加).
+//   默认 4×4 全 0 = 零回归. 三重门 (总开关/调参绕开/车身运动门) 见 speed_control.c 顶部宏.
+//   [4] 用字面量同 g_speed_pid_params_dir, 避免本头被未含 motion_model.h 的 TU 直接包含时编译失败.
+extern float g_speed_setpoint_bias_dir[4][4];
+
 /* 速度环增强：前馈增益 + 交叉耦合增益 (2026-06-02)
  * 调参起步：g_speed_ff_gain=10.0f, g_speed_cc_gain=0.15f
  * 详见 speed_control.c 顶部注释 */

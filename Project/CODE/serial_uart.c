@@ -1,4 +1,7 @@
 #include "My_all_headfile.h"
+#if PWA_ENABLED
+float g_pwa_start_zone_distance_cm_first = 300.0f;
+#endif
 #include "WIFI_SPI.h"
 #include "crc8.h" // 使用外部定义的 crc8 算法
 #include <ctype.h>
@@ -2318,7 +2321,13 @@ static void leave_start_zone_thread_entry(void* parameter) {
    
    // 第一次发车用 45cm，第二次发车用 30cm（更短距离快速移出）
    // 常量定义见 serial_uart.h::START_ZONE_DISTANCE_CM_FIRST / _SECOND
-   float distance_cm = (g_auto_run_count == 0) ? START_ZONE_DISTANCE_CM_FIRST : START_ZONE_DISTANCE_CM_SECOND;
+   float distance_cm = (g_auto_run_count == 0) ?
+#if PWA_ENABLED
+       g_pwa_start_zone_distance_cm_first
+#else
+       START_ZONE_DISTANCE_CM_FIRST
+#endif
+       : START_ZONE_DISTANCE_CM_SECOND;
    float distance_abs = fabsf(distance_cm);
 
    // 【修改】：基于"全局坐标系"进行横移。
