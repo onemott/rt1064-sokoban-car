@@ -6478,6 +6478,30 @@
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
       <bDave2>0</bDave2>
+      <PathWithFileName>..\CODE\parameter_wifi_adjustment.c</PathWithFileName>
+      <FilenameWithoutPath>parameter_wifi_adjustment.c</FilenameWithoutPath>
+      <RteFlg>0</RteFlg>
+      <bShared>0</bShared>
+    </File>
+    <File>
+      <GroupNumber>20</GroupNumber>
+      <FileNumber>347</FileNumber>
+      <FileType>5</FileType>
+      <tvExp>0</tvExp>
+      <tvExpOptDlg>0</tvExpOptDlg>
+      <bDave2>0</bDave2>
+      <PathWithFileName>..\CODE\parameter_wifi_adjustment.h</PathWithFileName>
+      <FilenameWithoutPath>parameter_wifi_adjustment.h</FilenameWithoutPath>
+      <RteFlg>0</RteFlg>
+      <bShared>0</bShared>
+    </File>
+    <File>
+      <GroupNumber>20</GroupNumber>
+      <FileNumber>348</FileNumber>
+      <FileType>1</FileType>
+      <tvExp>0</tvExp>
+      <tvExpOptDlg>0</tvExpOptDlg>
+      <bDave2>0</bDave2>
       <PathWithFileName>..\CODE\WIFI_SPI.c</PathWithFileName>
       <FilenameWithoutPath>WIFI_SPI.c</FilenameWithoutPath>
       <RteFlg>0</RteFlg>
@@ -6485,7 +6509,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>347</FileNumber>
+      <FileNumber>349</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6497,7 +6521,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>348</FileNumber>
+      <FileNumber>350</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6509,7 +6533,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>349</FileNumber>
+      <FileNumber>351</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6521,7 +6545,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>350</FileNumber>
+      <FileNumber>352</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6533,7 +6557,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>351</FileNumber>
+      <FileNumber>353</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6545,7 +6569,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>352</FileNumber>
+      <FileNumber>354</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6557,7 +6581,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>353</FileNumber>
+      <FileNumber>355</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6569,7 +6593,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>354</FileNumber>
+      <FileNumber>356</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6581,7 +6605,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>355</FileNumber>
+      <FileNumber>357</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6593,7 +6617,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>356</FileNumber>
+      <FileNumber>358</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6605,7 +6629,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>357</FileNumber>
+      <FileNumber>359</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6617,7 +6641,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>358</FileNumber>
+      <FileNumber>360</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6629,7 +6653,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>359</FileNumber>
+      <FileNumber>361</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6641,37 +6665,13 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>360</FileNumber>
+      <FileNumber>362</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
       <bDave2>0</bDave2>
       <PathWithFileName>..\CODE\display_demo.h</PathWithFileName>
       <FilenameWithoutPath>display_demo.h</FilenameWithoutPath>
-      <RteFlg>0</RteFlg>
-      <bShared>0</bShared>
-    </File>
-    <File>
-      <GroupNumber>20</GroupNumber>
-      <FileNumber>361</FileNumber>
-      <FileType>1</FileType>
-      <tvExp>0</tvExp>
-      <tvExpOptDlg>0</tvExpOptDlg>
-      <bDave2>0</bDave2>
-      <PathWithFileName>..\CODE\parameter_wifi_adjustment.c</PathWithFileName>
-      <FilenameWithoutPath>parameter_wifi_adjustment.c</FilenameWithoutPath>
-      <RteFlg>0</RteFlg>
-      <bShared>0</bShared>
-    </File>
-    <File>
-      <GroupNumber>20</GroupNumber>
-      <FileNumber>362</FileNumber>
-      <FileType>5</FileType>
-      <tvExp>0</tvExp>
-      <tvExpOptDlg>0</tvExpOptDlg>
-      <bDave2>0</bDave2>
-      <PathWithFileName>..\CODE\parameter_wifi_adjustment.h</PathWithFileName>
-      <FilenameWithoutPath>parameter_wifi_adjustment.h</FilenameWithoutPath>
       <RteFlg>0</RteFlg>
       <bShared>0</bShared>
     </File>
