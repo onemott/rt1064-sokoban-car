@@ -11,8 +11,8 @@
 	#define WIFI_SSID         "ZVVZ"      //注意打开2.4GHZ
 	#define WIFI_PASSWORD     "mimashizvvz"  //  liunaixuan mimashikinda
 #else
-	#define WIFI_SSID         "KINDA0"      //   KINDA
-	#define WIFI_PASSWORD     "88888888"  //    mimashikinda
+	#define WIFI_SSID         "ZVVZ"      //   KINDAKINDA0
+	#define WIFI_PASSWORD     "mimashizvvz"  //    mimashikinda88888888
 #endif
 
 
