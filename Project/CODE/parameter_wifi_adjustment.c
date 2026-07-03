@@ -2,9 +2,10 @@
 
 /* ============================================================================
  * PWA implementation. See parameter_wifi_adjustment.h for design.
- * 完全使用 seekfree_assistant V2 官方协议 (debug_param_analysis + oscilloscope_send).
- *   PWA=1 时独占 wifi_spi (不创建 joystick 线程).
- *   PWA=1 且 display_enabled 时独占 IPS200PRO (不创建 display 线程), 显示调参页.
+ * 使用 seekfree_assistant V1 官方协议 (与 E6_08_wifi_spi_oscilloscope_demo 例程一致):
+ *   - 示波器: seekfree_assistant_oscilloscope_data (全局) + oscilloscope_send
+ *   - 参数:   seekfree_assistant_data_analysis + seekfree_assistant_parameter[]/update_flag[]
+ * PWA=1 时独占 wifi_spi (不创建 joystick 线程) + 独占 IPS200PRO (不创建 display 线程).
  * All code guarded by PWA_ENABLED (default 0 = empty translation unit).
  * ========================================================================== */
 
@@ -20,11 +21,7 @@
 /* --------------------------------------------------------------------------
  * Globals
  * ------------------------------------------------------------------------ */
-seekfree_assistant_debug_param_struct g_pwa_debug_para = {0};
 int g_pwa_combo = 0;                     /* current combo 0..9, set by ch8 */
-
-static seekfree_assistant_oscilloscope_struct g_pwa_osc_cfg;
-static float g_pwa_osc_buf[PWA_OSC_CHANNEL_NUM];
 
 /* ---- IPS200PRO display (PWA 独占, 不与 display 线程并发) ---- */
 static uint16 s_pwa_page_id = 0;
@@ -208,7 +205,8 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
 }
 
 /* --------------------------------------------------------------------------
- * pwa_handle_param: handle one param from official debug_param_analysis.
+ * pwa_handle_param: handle one param from seekfree_assistant_data_analysis.
+ *   ch=8: switch combo (0..9). ch=1..7: apply to current combo's parameter.
  * ------------------------------------------------------------------------ */
 static void pwa_handle_param(uint8 ch, float val)
 {
@@ -226,38 +224,43 @@ static void pwa_handle_param(uint8 ch, float val)
 }
 
 /* --------------------------------------------------------------------------
- * pwa_oscilloscope_send: sample + send one frame (official API).
+ * pwa_oscilloscope_send: 填全局 seekfree_assistant_oscilloscope_data + send (V1 API).
+ *   与例程 E6_08 调用方式一致: 填 data[] + channel_num, 再 oscilloscope_send.
  * ------------------------------------------------------------------------ */
 static void pwa_oscilloscope_send(void)
 {
-    g_pwa_osc_buf[0] = fabsf(VLeft_F.Target);
-    g_pwa_osc_buf[1] = fabsf((float)encoder_Left_F_speed);
-    g_pwa_osc_buf[2] = fabsf((float)encoder_Right_F_speed);
-    g_pwa_osc_buf[3] = fabsf((float)encoder_Left_B_speed);
-    g_pwa_osc_buf[4] = fabsf((float)encoder_Right_B_speed);
-    g_pwa_osc_buf[5] = g_pwa_move_total_dist_cm - g_pwa_move_remain_dist_cm;
-    g_pwa_osc_buf[6] = g_pwa_move_total_dist_cm;
-    seekfree_assistant_oscilloscope_send(&g_pwa_osc_cfg);
+    /* ch0: |theoretical target| (4 wheels share same |target|, use LF) */
+    seekfree_assistant_oscilloscope_data.data[0] = fabsf(VLeft_F.Target);
+    /* ch1..4: |actual wheel speed| (encoder pulses/5ms) */
+    seekfree_assistant_oscilloscope_data.data[1] = fabsf((float)encoder_Left_F_speed);    /* LF */
+    seekfree_assistant_oscilloscope_data.data[2] = fabsf((float)encoder_Right_F_speed);   /* RF */
+    seekfree_assistant_oscilloscope_data.data[3] = fabsf((float)encoder_Left_B_speed);    /* LB */
+    seekfree_assistant_oscilloscope_data.data[4] = fabsf((float)encoder_Right_B_speed);   /* RB */
+    /* ch5: traveled distance (cm) = total - remain */
+    seekfree_assistant_oscilloscope_data.data[5] = g_pwa_move_total_dist_cm - g_pwa_move_remain_dist_cm;
+    /* ch6: total set distance (cm) */
+    seekfree_assistant_oscilloscope_data.data[6] = g_pwa_move_total_dist_cm;
+
+    seekfree_assistant_oscilloscope_data.channel_num = PWA_OSC_CHANNEL_NUM;
+    seekfree_assistant_oscilloscope_send(&seekfree_assistant_oscilloscope_data);
 }
 
 /* --------------------------------------------------------------------------
  * pwa_display_init: IPS200PRO 初始化 + 创建调参页 + 8 个 label.
- *   PWA=1 时由 pwa_thread_entry 启动时调用 (不创建 display 线程, 独占 IPS200PRO).
  * ------------------------------------------------------------------------ */
 static void pwa_display_init(void)
 {
     ips200pro_init("PWA Tune", IPS200PRO_TITLE_BOTTOM, 20);
     s_pwa_page_id = ips200pro_page_create("PWA Tune");
-    if (s_pwa_page_id == 0) return;          /* IPS200PRO 未就绪 */
+    if (s_pwa_page_id == 0) return;
     ips200pro_page_switch(s_pwa_page_id, PAGE_ANIM_OFF);
-    s_pwa_label_ids[0] = ips200pro_label_create(0, 0, 320, 24);      /* title */
+    s_pwa_label_ids[0] = ips200pro_label_create(0, 0, 320, 24);
     for (int i = 0; i < 7; i++)
-        s_pwa_label_ids[i+1] = ips200pro_label_create(0, 28 + i*24, 320, 24);  /* ch1..7 */
+        s_pwa_label_ids[i+1] = ips200pro_label_create(0, 28 + i*24, 320, 24);
 }
 
 /* --------------------------------------------------------------------------
  * pwa_display_update: 刷新调参页 (标题 + 7 通道参数名 + 当前值).
- *   由 pwa_thread_entry 每 10 次循环 (~200ms) 调用.
  * ------------------------------------------------------------------------ */
 static void pwa_display_update(void)
 {
@@ -275,15 +278,15 @@ static void pwa_display_update(void)
 
 /* --------------------------------------------------------------------------
  * pwa_thread_entry: PWA 线程入口 (由 wifi_spi_demo 在 PWA_ENABLED=1 时创建).
- *   独占 wifi_spi (官方 seekfree_assistant V2 协议) + 独占 IPS200PRO (调参页).
+ *   独占 wifi_spi (seekfree_assistant V1 协议) + 独占 IPS200PRO (调参页).
+ *   调用方式与 E6_08 例程一致: oscilloscope_send → data_analysis.
  * ------------------------------------------------------------------------ */
 void pwa_thread_entry(void *parameter)
 {
     (void)parameter;
 
-    /* wifi_spi 回调挂载 + 示波器配置 */
+    /* wifi_spi 回调挂载 (V1: 不需 oscilloscope_config, 用全局 oscilloscope_data) */
     seekfree_assistant_interface_init(SEEKFREE_ASSISTANT_WIFI_SPI);
-    seekfree_assistant_oscilloscope_config(&g_pwa_osc_cfg, PWA_OSC_CHANNEL_NUM, g_pwa_osc_buf);
 
     /* IPS200PRO 调参页 (如果 display_enabled) */
     if (display_enabled)
@@ -291,21 +294,21 @@ void pwa_thread_entry(void *parameter)
 
     while (1)
     {
-        /* 官方参数解析 */
-        seekfree_assistant_debug_param_analysis(&g_pwa_debug_para);
-        for (uint8 i = 0; i < SEEKFREE_ASSISTANT_DEBUG_PARAM_MAX; i++)
+        /* 示波器发送 (V1: 填全局 data + send) */
+        pwa_oscilloscope_send();
+
+        /* 参数解析 (V1: data_analysis 填全局 parameter[]/update_flag[]) */
+        seekfree_assistant_data_analysis();
+        for (uint8 i = 0; i < SEEKFREE_ASSISTANT_SET_PARAMETR_COUNT; i++)
         {
-            if (g_pwa_debug_para.update_flag[i])
+            if (seekfree_assistant_parameter_update_flag[i])
             {
-                g_pwa_debug_para.update_flag[i] = 0;
-                pwa_handle_param(i + 1, g_pwa_debug_para.data[i]);
+                seekfree_assistant_parameter_update_flag[i] = 0;
+                pwa_handle_param(i + 1, seekfree_assistant_parameter[i]);  /* i=0→ch1 ... i=7→ch8 */
             }
         }
 
-        /* 官方示波器发送 */
-        pwa_oscilloscope_send();
-
-        /* IPS200PRO 调参页刷新 (约 200ms 一次, 避免阻塞 20ms 节拍) */
+        /* IPS200PRO 调参页刷新 (约 200ms 一次) */
         if (display_enabled && ++s_pwa_display_cnt >= 10)
         {
             s_pwa_display_cnt = 0;

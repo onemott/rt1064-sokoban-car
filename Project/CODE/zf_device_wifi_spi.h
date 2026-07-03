@@ -20,7 +20,7 @@ extern "C" {
 
 #define WIFI_SPI_RECVIVE_FIFO_SIZE  (1024)
 #define WIFI_SPI_READ_TRANSFER      (1)
-#define WIFI_SPI_AUTO_CONNECT       (2)
+#define WIFI_SPI_AUTO_CONNECT       (0)
 
 #if     (WIFI_SPI_AUTO_CONNECT > 2)    
 #error "WIFI_SPI_AUTO_CONNECT 只能为 [0,1,2]" 

@@ -464,9 +464,18 @@ void wifi_spi_demo(void)
   buzzer_try_send(2);
 	
 #if PWA_ENABLED
+  /* PWA: TCP 连接 (与 seekfree_assistant 上位机一致, 参考 E6_08 例程) */
+  while (wifi_spi_socket_connect("TCP", WIFI_SPI_TARGET_IP, WIFI_SPI_TARGET_PORT, WIFI_SPI_LOCAL_PORT)) {
+    rt_kprintf("PWA TCP connect failed, retry\n");
+    rt_thread_mdelay(100);
+  }
   rt_thread_t tid = rt_thread_create("pwa", pwa_thread_entry,
                                      RT_NULL, 4096, 15, 10);
 #else
+  /* joystick: UDP 连接 (AUTO=0 改手动, 行为同原 AUTO=2) */
+  while (wifi_spi_socket_connect("UDP", WIFI_SPI_TARGET_IP, WIFI_SPI_TARGET_PORT, WIFI_SPI_LOCAL_PORT)) {
+    rt_thread_mdelay(100);
+  }
   rt_thread_t tid = rt_thread_create("wifi_spi", wifi_spi_assistant_thread_entry,
                                      RT_NULL, 4096, 15, 10);
 #endif
