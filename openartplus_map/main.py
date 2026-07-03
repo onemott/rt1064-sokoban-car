@@ -9,8 +9,9 @@ sensor.reset()  # 重置摄像头，恢复默认配置
 sensor.set_pixformat(sensor.RGB565)  # 可改为 sensor.GRAYSCALE / sensor.BAYER / sensor.YUV422
 sensor.set_framesize(sensor.QVGA)
 sensor.set_framerate(60)
+
 sensor.set_auto_whitebal(False)  # True/False；若 False 可追加 rgb_gain_db=(r,g,b) 手动设增益
-sensor.set_auto_exposure(False, exposure_us=650)  # True/False；若 False 可改 exposure_us=任意整数微秒
+sensor.set_auto_exposure(False, exposure_us=1500)  # True/False；若 False 可改 exposure_us=任意整数微秒
 sensor.set_auto_gain(False)  # True/False；若 False 可追加 gain_db=任意浮点增益值
 sensor.skip_frames(time=200)  # time=毫秒 或 n=帧数；可改任意正整数
 # sensor.set_vflip(True)  # True/False；可改
@@ -30,6 +31,76 @@ ENABLE_DEBUG_LOG = not IS_RELEASE_MODE
 ENABLE_DEBUG_DRAW = not IS_RELEASE_MODE
 ENABLE_DEBUG_DIAG = not IS_RELEASE_MODE
 ENABLE_ABS_LOG = False          # 是否在 OpenMV IDE 打印 [ABS] 逐帧定位日志
+
+# ============================================================================================
+# 调参配置区 (集中放置, 调试改这里)
+# 所有可调参数宏集中于此; 改参只需来这一处。注释格式: 作用 | 调试: 调参方向
+# ============================================================================================
+
+# --- 地图边框方案选择 (find_map_corners 仲裁) ---
+MAP_CORNER_SCHEME = "auto"             # 方案: "auto"(自动仲裁)/"gray"(强制灰度)/"blue"(强制蓝)/"fused"(强制融合)
+                                        # 调试: 怀疑某方案拖累识别时强制另一方案验证; 默认 auto 零回归
+
+# --- 方案 1: 灰度边框检测 (亮度二值化找墙体) ---
+GRAY_BIN_THRESHOLD = (100, 255)        # 二值化亮度范围 (L 通道), 墙体浅色亮。调试: 墙体漏检(底部缺失)时降下限; 噪点多时升下限
+GRAY_CLOSE_RADIUS = 2                  # 闭运算半径 (连接间隙)。调试: 墙体断裂成多块时增大; 边缘发糊时减小
+GRAY_BLOB_PIXELS_THRESHOLD = 2000      # 灰度 blob 最小像素数。调试: 噪点误判为墙时增大; 真墙漏检时减小
+GRAY_BLOB_AREA_THRESHOLD = 2000        # 灰度 blob 最小外接矩形面积。调试: 同上
+
+# --- 方案 2: 蓝色地面内推法 ---
+BLUE_BLOB_PIXELS_THRESHOLD = 500       # 蓝色地面 blob 最小像素数。调试: 地面漏检时减小; 干扰色块误入时增大
+BLUE_BLOB_AREA_THRESHOLD = 500         # 蓝色地面 blob 最小面积。调试: 同上
+BLUE_INNER_RATIO_MIN = 0.8             # 蓝色地面长宽比下限 (理论 14/10=1.4)。调试: 漏斗/长条干扰误入时增大
+BLUE_INNER_RATIO_MAX = 2.0             # 蓝色地面长宽比上限。调试: 同上, 误入时减小
+BLUE_INNER_MIN_SIZE = 50               # 蓝色内框最小宽/高 (像素)。调试: 防过小误检触发内推; 太小区域应跳过
+BLUE_BIN_CLOSE_RADIUS = 1              # 蓝色二值化闭运算半径。调试: 蓝色地面断裂时增大
+
+# --- 方案 2: 灰墙包裹校验 (蓝色地面外围必须有灰墙才算数) ---
+BLUE_WALL_PROBE_PAD = 10               # 向外探测灰墙的像素数。调试: 探不到墙时增大; 靠近图像边时减小
+BLUE_WALL_LUMA_THRESHOLD = 50          # 外围 ROI 平均亮度下限 (>= 视为灰墙)。调试: 正常地面被卡掉时降低; 干扰放进时升高
+BLUE_WALL_WRAP_MIN_EDGES = 3           # 至少 N 方向被墙包裹才采信 (共 4)。调试: 3 宽松, 4 严格(易漏检)
+
+# --- 方案仲裁与融合 ---
+QUAD_SIMILAR_TOL = 0.15                # 两方案相似性容差 (相对图像尺寸)。调试: 差异大仍融合时降低; 总不融合时升高
+
+# --- 边框格墙体表决 (classify_border_wall_vote + border 校验救回) ---
+BORDER_VOTE_STEP_RATIO = 0.22          # 表决采样步长 (相对格子尺寸)。调试: 表决不准时调采样密度
+BORDER_VOTE_ROI_RATIO = 0.18           # 表决采样 ROI 边长 (相对格子尺寸)。调试: 同上
+BORDER_VOTE_MIN_PX = 2                 # 采样步长/ROI 最小像素。调试: 防极小格退化, 一般不动
+BORDER_RESCUE_WALL_MARGIN = 1          # 救回为墙: 墙体票需多于地面票的差。调试: 边框格误判地面时减小(更易救回)
+BORDER_RESCUE_WALL_RATIO_NUM = 2       # 救回为墙: 墙体票占比分子 (2/3)。调试: 救回过严时降低占比
+BORDER_RESCUE_WALL_RATIO_DEN = 3       # 救回为墙: 占比分母。调试: 同上
+
+# --- 小车色块 find_blobs 阈值 (detect_car_blob / analyze_car_detection_failure) ---
+CAR_BLOB_PIXELS_THRESHOLD = 10         # 小车蓝/绿色块最小像素数。调试: 小车漏检时减小; 噪点误判车时增大
+CAR_BLOB_AREA_THRESHOLD = 10           # 小车蓝/绿色块最小面积。调试: 同上
+
+# --- 蓝绿配对 (find_best_virtual_car_blob / detect_car_blob) ---
+CAR_PAIRING_MULT_DEFAULT = 1.5         # 默认配对距离乘数 (蓝绿中心距 <= max(w,h)*mult)。调试: 配对不上时增大
+CAR_PAIRING_MULT_TRACKING = 3.0        # TRACKING 配对乘数。调试: TRACKING 丢车时增大; 误配时减小
+CAR_PAIRING_MULT_FINDMAP = 1.5         # FIND_MAP 配对乘数。调试: FIND_MAP 误配时减小
+CAR_PAIRING_SCORE_SCALE = 1000         # 配对评分放大系数 (保整数精度)。调试: 一般不动
+
+# --- FIND_MAP 网格匹配 (process_abs_tracking_frame, allow_check_reply=False) ---
+CAR_STABLE_BIAS_RATIO = 0.6            # 上一稳定格距离折扣。调试: 越小越偏好稳定格(防跳格); 过小易锁死旧位置
+CAR_GRID_MATCH_RADIUS = 0.6            # 网格匹配半径 (相对格子尺寸)。调试: 越小越严(易丢); 越大越宽(易误配)
+
+# --- 中心采样 ROI (get_center_sample_roi / diagnose_car_neighbor_cell) ---
+CENTER_SAMPLE_SCALE = 0.5              # 中心采样 ROI 边长 (相对格子尺寸)。调试: 影响地面/墙体判定范围
+CENTER_SAMPLE_MIN_PX = 2               # 中心采样 ROI 最小像素。调试: 防极小格退化, 一般不动
+
+# --- 滑动窗口 (process_abs_tracking_frame, TRACKING) ---
+SLIDING_WINDOW_MIN_SIZE = 10           # 滑动窗口最小宽/高 (像素)。调试: 窗口太小丢车时增大; 欲强制全图时设很大
+
+# --- 调试绘制开关 (配合 ENABLE_DEBUG_DRAW 总开关; 仅自动检测帧有 quad) ---
+ENABLE_GRAY_QUAD_OUTLINE = False       # 绘制灰度方案边框 (黄)。调试: 看黄线是否偏移, 验证灰度方案
+GRAY_QUAD_OUTLINE_COLOR = (255, 255, 0)
+ENABLE_BLUE_INNER_QUAD_OUTLINE = False # 绘制蓝色内框 (绿)。调试: 看绿线验证蓝色地面检测范围
+BLUE_INNER_QUAD_OUTLINE_COLOR = (0, 255, 0)
+ENABLE_BLUE_OUTER_QUAD_OUTLINE = False # 绘制蓝色外推外框 (青)。调试: 看青线是否越界, 验证蓝色外推
+BLUE_OUTER_QUAD_OUTLINE_COLOR = (0, 255, 255)
+ENABLE_CAR_BLOB_OUTLINE = False        # 绘制小车色块外接矩形 (白)。调试: 看白框验证小车定位
+CAR_BLOB_OUTLINE_COLOR = (255, 255, 255)
 
 # ----- FPS UART 发送配置 -----
 ENABLE_FPS_UART = False       # 是否通过 UART 向小车发送地图端帧率
@@ -256,12 +327,12 @@ def report_abs_failure(car_status_diag, last_car_status_flags, last_car_status_t
 # 颜色阈值配置 (Updated from 寻找色块 调试版.py)
 # 1=TNT, 2=Box, 4=Dest, 8=Car
 RED_THRESHOLD =  (0, 100, 45, 127, -33, 127)      # 红色(TNT)
-YELLOW_THRESHOLD = (65, 100, 127, -50, 38, 127)    # 黄色(箱子)准确的
-LA_PINK_THRESHOLD = (0, 100, 90, 127, -128, -56)   #目的地
+YELLOW_THRESHOLD = (65, 99, -36, 1, 41, 127)   # 黄色(箱子)准确的
+LA_PINK_THRESHOLD = (0, 100, 81, 127, -92, -41)   #目的地
 CAR_THRESHOLD = (70, 100, -128, -33, -128, 127)    # 小车(淡蓝/淡绿)和黄色箱子
 CAR_THRESHOLD_PART1_GREEN = (65, 100, -128, -57, -128, 127)
-CAR_THRESHOLD_PART2_BLUE = (65, 100, -128, -25, -59, 0)# (69, 100, -128, -14, -64, -12)
-ground_threshold = (0, 100, -128, 127, -128, -70) # 地面阈值 (原有)
+CAR_THRESHOLD_PART2_BLUE = (65, 100, -128, -25, -59, 0)
+ground_threshold = (15, 54, 29, 78, -107, -73) # 地面阈值 (原有)
 
 # ----- 小车备用阈值 (2026-06-02 现场实测, 不同地图区域下的 8 组蓝/绿) -----
 # 现场问题: 主阈值 (65,100,...) 在小车移到地图边缘/角落时, 因曝光和色温变化,
@@ -675,9 +746,12 @@ def draw_map_debug_overlays(img, gray_quad, inner_quad, blue_outer_quad, final_q
     """在本帧所有识别流程结束后，再统一绘制地图调试边框。"""
     if not ENABLE_DEBUG_DRAW:
         return
-    # draw_quad_outline(img, gray_quad, color=(255, 255, 0), thickness=1)
-    # draw_quad_outline(img, inner_quad, color=(0, 255, 0), thickness=1)
-    # draw_quad_outline(img, blue_outer_quad, color=(0, 255, 255), thickness=1)
+    if ENABLE_GRAY_QUAD_OUTLINE:
+        draw_quad_outline(img, gray_quad, color=GRAY_QUAD_OUTLINE_COLOR, thickness=1)
+    if ENABLE_BLUE_INNER_QUAD_OUTLINE:
+        draw_quad_outline(img, inner_quad, color=BLUE_INNER_QUAD_OUTLINE_COLOR, thickness=1)
+    if ENABLE_BLUE_OUTER_QUAD_OUTLINE:
+        draw_quad_outline(img, blue_outer_quad, color=BLUE_OUTER_QUAD_OUTLINE_COLOR, thickness=1)
     draw_quad_outline(img, final_quad, color=(255, 255, 255), thickness=1)
 
 class VirtualCarBlob:
@@ -710,7 +784,7 @@ def build_virtual_car_blob(blue_blob, green_blob):
     car_h = max(blue_blob.y() + blue_blob.h(), green_blob.y() + green_blob.h()) - car_y
     return VirtualCarBlob(car_cx, car_cy, car_x, car_y, car_w, car_h)
 
-def find_best_virtual_car_blob(blue_blobs, green_blobs, pairing_mult=1.5):
+def find_best_virtual_car_blob(blue_blobs, green_blobs, pairing_mult=CAR_PAIRING_MULT_DEFAULT):
     """
     在所有有效蓝/绿配对中只保留一个最佳小车候选。
     先比较归一化中心距，再用合并面积做平局仲裁。
@@ -729,7 +803,7 @@ def find_best_virtual_car_blob(blue_blobs, green_blobs, pairing_mult=1.5):
             candidate = build_virtual_car_blob(bb, gb)
             combined_area = candidate.w() * candidate.h()
             # 更小的归一化距离更可信；距离近似时优先更完整的目标。
-            score = (dist_sq * 1000) // max(1, limit_dist_sq)
+            score = (dist_sq * CAR_PAIRING_SCORE_SCALE) // max(1, limit_dist_sq)
 
             if (best_blob is None or
                     score < best_score[0] or
@@ -739,7 +813,7 @@ def find_best_virtual_car_blob(blue_blobs, green_blobs, pairing_mult=1.5):
 
     return best_blob
 
-def detect_car_blob(img, roi, pairing_mult=1.5):
+def detect_car_blob(img, roi, pairing_mult=CAR_PAIRING_MULT_DEFAULT):
     """
     在 roi 内用主阈值(绿/蓝)配对小车; 主阈值配对失败时切到 union 备用阈值。
     返回 (best_car_blob, green_blobs, blue_blobs):
@@ -748,14 +822,14 @@ def detect_car_blob(img, roi, pairing_mult=1.5):
         与原内联逻辑一致: 主配对失败跑 union 后, 这里返回的是 union 结果)
     主路径性能等同原版; 仅在 "小车偏离主阈值" 罕见情况下多跑 2x find_blobs。
     """
-    green_blobs = img.find_blobs([CAR_THRESHOLD_PART1_GREEN], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
-    blue_blobs = img.find_blobs([CAR_THRESHOLD_PART2_BLUE], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
+    green_blobs = img.find_blobs([CAR_THRESHOLD_PART1_GREEN], roi=roi, pixels_threshold=CAR_BLOB_PIXELS_THRESHOLD, area_threshold=CAR_BLOB_AREA_THRESHOLD, merge=False)
+    blue_blobs = img.find_blobs([CAR_THRESHOLD_PART2_BLUE], roi=roi, pixels_threshold=CAR_BLOB_PIXELS_THRESHOLD, area_threshold=CAR_BLOB_AREA_THRESHOLD, merge=False)
 
     best_car_blob = find_best_virtual_car_blob(blue_blobs, green_blobs, pairing_mult)
     if not best_car_blob:
         log_event("WARN", "main car thresholds pair failed, trying union fallback")
-        green_blobs = img.find_blobs([CAR_GREEN_UNION], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
-        blue_blobs = img.find_blobs([CAR_BLUE_UNION], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
+        green_blobs = img.find_blobs([CAR_GREEN_UNION], roi=roi, pixels_threshold=CAR_BLOB_PIXELS_THRESHOLD, area_threshold=CAR_BLOB_AREA_THRESHOLD, merge=False)
+        blue_blobs = img.find_blobs([CAR_BLUE_UNION], roi=roi, pixels_threshold=CAR_BLOB_PIXELS_THRESHOLD, area_threshold=CAR_BLOB_AREA_THRESHOLD, merge=False)
         best_car_blob = find_best_virtual_car_blob(blue_blobs, green_blobs, pairing_mult)
         if best_car_blob:
             log_event("WARN", "union fallback succeeded for car detection")
@@ -796,8 +870,8 @@ def analyze_car_detection_failure(img, roi, roi_green_blobs, roi_blue_blobs):
                 "No car blobs detected [找到但没配对]. "
                 "roi_green=%d roi_blue=%d" % (roi_green_count, roi_blue_count))
 
-    full_green_blobs = img.find_blobs([CAR_THRESHOLD_PART1_GREEN], pixels_threshold=10, area_threshold=10, merge=False)
-    full_blue_blobs = img.find_blobs([CAR_THRESHOLD_PART2_BLUE], pixels_threshold=10, area_threshold=10, merge=False)
+    full_green_blobs = img.find_blobs([CAR_THRESHOLD_PART1_GREEN], pixels_threshold=CAR_BLOB_PIXELS_THRESHOLD, area_threshold=CAR_BLOB_AREA_THRESHOLD, merge=False)
+    full_blue_blobs = img.find_blobs([CAR_THRESHOLD_PART2_BLUE], pixels_threshold=CAR_BLOB_PIXELS_THRESHOLD, area_threshold=CAR_BLOB_AREA_THRESHOLD, merge=False)
     full_green_count = len(full_green_blobs)
     full_blue_count = len(full_blue_blobs)
     outside_green_count = count_blobs_outside_roi(full_green_blobs, roi)
@@ -902,12 +976,12 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
         win_y = max(int(y_min), min(int(y_max) - win_h, win_y))
         win_w = min(win_w, int(x_max) - win_x)
         win_h = min(win_h, int(y_max) - win_y)
-        if win_w > 10 and win_h > 10:
+        if win_w > SLIDING_WINDOW_MIN_SIZE and win_h > SLIDING_WINDOW_MIN_SIZE:
             search_roi = (max(0, win_x), max(0, win_y), win_w, win_h)
             used_sliding_window = True
 
     detected_blobs = []
-    pairing_mult = 3.0 if allow_check_reply else 1.5
+    pairing_mult = CAR_PAIRING_MULT_TRACKING if allow_check_reply else CAR_PAIRING_MULT_FINDMAP
     best_car_blob, green_blobs, blue_blobs = detect_car_blob(img, search_roi, pairing_mult)
 
     # 滑动窗口未命中 → 回退全图重扫一次 (保证不因窗口跟丢车; 诊断用全图 blobs)
@@ -988,9 +1062,9 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
         for idx, (cx, cy) in enumerate(centers):
             dist_sq = (best_blob_cx - cx)**2 + (best_blob_cy - cy)**2
             if idx == last_stable_idx:
-                dist_sq = dist_sq * 0.6
+                dist_sq = dist_sq * CAR_STABLE_BIAS_RATIO
 
-            limit_dist_sq = (est_cell_w * 0.6)**2 + (est_cell_h * 0.6)**2
+            limit_dist_sq = (est_cell_w * CAR_GRID_MATCH_RADIUS)**2 + (est_cell_h * CAR_GRID_MATCH_RADIUS)**2
             if dist_sq < limit_dist_sq and dist_sq < min_dist_sq:
                 min_dist_sq = dist_sq
                 car_final_row = idx // RawGrid_cols
@@ -1190,10 +1264,10 @@ def classify_border_wall_vote(img, center, cell_w, cell_h):
     只有当大多数采样点明显不是蓝地面时，才把该格视为墙体。
     """
     cx, cy = center
-    step_x = max(2, int(cell_w * 0.22))
-    step_y = max(2, int(cell_h * 0.22))
-    roi_w = max(2, int(cell_w * 0.18))
-    roi_h = max(2, int(cell_h * 0.18))
+    step_x = max(BORDER_VOTE_MIN_PX, int(cell_w * BORDER_VOTE_STEP_RATIO))
+    step_y = max(BORDER_VOTE_MIN_PX, int(cell_h * BORDER_VOTE_STEP_RATIO))
+    roi_w = max(BORDER_VOTE_MIN_PX, int(cell_w * BORDER_VOTE_ROI_RATIO))
+    roi_h = max(BORDER_VOTE_MIN_PX, int(cell_h * BORDER_VOTE_ROI_RATIO))
 
     ground_votes = 0
     wall_votes = 0
@@ -1219,11 +1293,11 @@ def classify_border_wall_vote(img, center, cell_w, cell_h):
 
     return wall_votes, ground_votes, sample_count
 
-def get_center_sample_roi(img, center, cell_w, cell_h, scale=0.5):
+def get_center_sample_roi(img, center, cell_w, cell_h, scale=CENTER_SAMPLE_SCALE):
     """复用普通格子的中心采样 ROI 规则。"""
     cx, cy = center
-    roi_w = max(2, int(cell_w * scale))
-    roi_h = max(2, int(cell_h * scale))
+    roi_w = max(CENTER_SAMPLE_MIN_PX, int(cell_w * scale))
+    roi_h = max(CENTER_SAMPLE_MIN_PX, int(cell_h * scale))
     roi_x = max(0, int(cx - roi_w // 2))
     roi_y = max(0, int(cy - roi_h // 2))
     roi_w = min(img.width() - roi_x, roi_w)
@@ -1260,7 +1334,7 @@ def diagnose_car_neighbor_cell(img, center, cell_w, cell_h, cell_char, direction
     """
     复用普通格子的中心采样规则，给 @ 周围 3x3 受车影响区提供解释性诊断。
     """
-    roi = get_center_sample_roi(img, center, cell_w, cell_h, scale=0.5)
+    roi = get_center_sample_roi(img, center, cell_w, cell_h, scale=CENTER_SAMPLE_SCALE)
     roi_x, roi_y, roi_w, roi_h = roi
 
     stats = img.get_statistics(roi=roi)
@@ -1270,8 +1344,8 @@ def diagnose_car_neighbor_cell(img, center, cell_w, cell_h, cell_char, direction
     is_ground = check_color_in_threshold(l_val, a_val, b_val, ground_threshold)
 
     overlap_area = rect_intersection_area(roi, car_blob_rect)
-    expand_pad_x = max(2, int(cell_w * CAR_DIAG_EXPAND_RATIO))
-    expand_pad_y = max(2, int(cell_h * CAR_DIAG_EXPAND_RATIO))
+    expand_pad_x = max(CENTER_SAMPLE_MIN_PX, int(cell_w * CAR_DIAG_EXPAND_RATIO))
+    expand_pad_y = max(CENTER_SAMPLE_MIN_PX, int(cell_h * CAR_DIAG_EXPAND_RATIO))
     expanded_car_rect = expand_rect(car_blob_rect, expand_pad_x, expand_pad_y, img.width(), img.height())
     near_overlap_area = rect_intersection_area(roi, expanded_car_rect)
 
@@ -1369,11 +1443,11 @@ def find_map_corners(img):
     # ==========================================================
     img_gray = img.copy()
     img_gray = img_gray.to_grayscale(True)
-    THRESHOLD = [(100, 255)]
+    THRESHOLD = [GRAY_BIN_THRESHOLD]
     img_gray.binary(THRESHOLD)
-    img_gray.close(2)
+    img_gray.close(GRAY_CLOSE_RADIUS)
     #img_gray.erode(1)
-    gray_blobs = img_gray.find_blobs([(255, 255)], pixels_threshold=2000, area_threshold=2000, merge=True)
+    gray_blobs = img_gray.find_blobs([(255, 255)], pixels_threshold=GRAY_BLOB_PIXELS_THRESHOLD, area_threshold=GRAY_BLOB_AREA_THRESHOLD, merge=True)
     if gray_blobs:
         max_gray_blob = max(gray_blobs, key=lambda b: b.rect()[2] * b.rect()[3])
         gray_rect = max_gray_blob.rect()
@@ -1382,13 +1456,9 @@ def find_map_corners(img):
     # ==========================================================
     # 方案 2：蓝色地面内推法 (鲁棒性高，并基于“灰墙包裹”进行严苛过滤)
     # ==========================================================
-    blue_blobs = img.find_blobs([ground_threshold], pixels_threshold=500, area_threshold=500, merge=True)
+    blue_blobs = img.find_blobs([ground_threshold], pixels_threshold=BLUE_BLOB_PIXELS_THRESHOLD, area_threshold=BLUE_BLOB_AREA_THRESHOLD, merge=True)
     if blue_blobs:
         valid_blue_blobs = []
-
-        # 预先生成灰墙二值化图的统计信息，用于后续的“包裹校验”
-        # 获取整图的灰墙统计特征（作为墙体颜色的基准）
-        wall_threshold = (100, 255) # 原有灰墙二值化亮度阈值
 
         for b in blue_blobs:
             bx, by, bw, bh = b.rect()
@@ -1396,13 +1466,13 @@ def find_map_corners(img):
             # 条件 A：长宽比必须接近内部地图理论比例 (14:10 = 1.4)
             # 允许一定误差，避免把漏斗（倒三角）或者长条干扰算进来
             ratio = bw / bh if bh > 0 else 0
-            if ratio < 0.8 or ratio > 2.0:
+            if ratio < BLUE_INNER_RATIO_MIN or ratio > BLUE_INNER_RATIO_MAX:
                 continue
 
-            # 条件 B：“灰墙包裹校验”
+            # 条件 B：”灰墙包裹校验”
             # 既然它是地图的蓝色地面，它的外围（上下左右边缘之外）必定存在灰墙
-            # 我们向外探测一圈 (扩展 10~15 像素)，检查外围的亮度分布是否符合灰墙特征
-            pad = 10
+            # 向外探测一圈 (BLUE_WALL_PROBE_PAD 像素)，检查外围的亮度分布是否符合灰墙特征
+            pad = BLUE_WALL_PROBE_PAD
 
             # 构造四个方向的外围探测 ROI
             top_roi = (max(0, bx), max(0, by - pad), min(img.width()-bx, bw), pad)
@@ -1412,21 +1482,19 @@ def find_map_corners(img):
 
             valid_edges = 0
 
-            # 辅助函数：检查 ROI 内是否有足够的灰墙（亮度 > 70 的像素占比）
+            # 辅助函数: ROI 平均亮度达 BLUE_WALL_LUMA_THRESHOLD 即视为灰墙
             def check_wall_in_roi(roi):
-                # 获取该区域的亮度统计信息
                 stats = img.get_statistics(roi=roi)
-                # l_mean() 表示该边缘区域的平均亮度
-                # 如果是灰墙，平均亮度应该明显大于背景或暗色漏斗
-                return stats.l_mean() > 50  # 放宽一点阈值以适应光照变化
+                # l_mean() 为该边缘 ROI 平均亮度; 灰墙应明显大于背景/暗色漏斗
+                return stats.l_mean() > BLUE_WALL_LUMA_THRESHOLD
 
             if check_wall_in_roi(top_roi): valid_edges += 1
             if check_wall_in_roi(bottom_roi): valid_edges += 1
             if check_wall_in_roi(left_roi): valid_edges += 1
             if check_wall_in_roi(right_roi): valid_edges += 1
 
-            # 只要有至少 3 个方向被灰墙包裹，就认为是真正的地图中心地面
-            if valid_edges >= 3:
+            # 只要有至少 BLUE_WALL_WRAP_MIN_EDGES 个方向被灰墙包裹，就认为是真正的地图中心地面
+            if valid_edges >= BLUE_WALL_WRAP_MIN_EDGES:
                 valid_blue_blobs.append(b)
 
         # 如果没有找到完美包裹的，且存在灰度大框，使用大框进行后备过滤
@@ -1453,7 +1521,7 @@ def find_map_corners(img):
             cols_inner = RawGrid_cols - 2
             rows_inner = RawGrid_rows - 2
 
-            if inner_w > 50 and inner_h > 50:
+            if inner_w > BLUE_INNER_MIN_SIZE and inner_h > BLUE_INNER_MIN_SIZE:
                 cell_w = inner_w / cols_inner
                 cell_h = inner_h / rows_inner
 
@@ -1466,7 +1534,7 @@ def find_map_corners(img):
 
                 img_blue = img.copy()
                 img_blue.binary([ground_threshold])
-                img_blue.close(1)
+                img_blue.close(BLUE_BIN_CLOSE_RADIUS)
                 inner_rect = (x_min, y_min, inner_w, inner_h)
                 inner_quad = extract_quad_from_binary(img_blue, inner_rect)
                 blue_inner_quad = clip_quad(inner_quad, img.width(), img.height())
@@ -1491,44 +1559,72 @@ def find_map_corners(img):
     if not blue_quad and blue_rect:
         blue_quad = rect_to_corners(blue_rect)
 
-    if gray_quad and blue_quad:
-        gray_box = quad_bounds(gray_quad)
-        blue_box = quad_bounds(blue_quad)
-        gx, gy, gw, gh = gray_box
-        bx, by, bw, bh = blue_box
-
-        g_ratio = quad_ratio(gray_quad)
-        b_ratio = quad_ratio(blue_quad)
-        g_diff = abs(g_ratio - TARGET_RATIO)
-        b_diff = abs(b_ratio - TARGET_RATIO)
-
-        # 检查两者差异是否在合理范围内 (位置和尺寸相差不超过 15%)
-        dx = abs(gx - bx)
-        dy = abs(gy - by)
-        dw = abs(gw - bw)
-        dh = abs(gh - bh)
-
-        is_similar = (dx < img.width()*0.15) and (dy < img.height()*0.15) and (dw < img.width()*0.15) and (dh < img.height()*0.15)
-
-        if is_similar:
-            # 两者相近时做角点级融合，保留透视形变信息。
+    if MAP_CORNER_SCHEME == "gray":
+        # 强制灰度方案; 缺失时退回蓝色
+        if gray_quad:
+            final_quad = gray_quad
+            decision_source = "gray_quad_forced"
+        elif blue_quad:
+            final_quad = blue_quad
+            decision_source = "blue_quad(gray_fallback)"
+    elif MAP_CORNER_SCHEME == "blue":
+        # 强制蓝色内推方案; 缺失时退回灰度
+        if blue_quad:
+            final_quad = blue_quad
+            decision_source = "blue_quad_forced"
+        elif gray_quad:
+            final_quad = gray_quad
+            decision_source = "gray_quad(blue_fallback)"
+    elif MAP_CORNER_SCHEME == "fused":
+        # 强制融合; 缺一方时退回单方案
+        if gray_quad and blue_quad:
             final_quad = average_quads(gray_quad, blue_quad)
-            decision_source = "fused_quad"
-        else:
-            # 差异较大时，谁更接近理论比例就选谁。
-            if g_diff < b_diff:
-                final_quad = gray_quad
-                decision_source = "gray_quad"
-            else:
-                final_quad = blue_quad
-                decision_source = "blue_quad"
+            decision_source = "fused_quad_forced"
+        elif gray_quad:
+            final_quad = gray_quad
+            decision_source = "gray_quad(fused_fallback)"
+        elif blue_quad:
+            final_quad = blue_quad
+            decision_source = "blue_quad(fused_fallback)"
+    else:
+        # auto: 自动仲裁 (相近融合, 差异大选比例优者)
+        if gray_quad and blue_quad:
+            gray_box = quad_bounds(gray_quad)
+            blue_box = quad_bounds(blue_quad)
+            gx, gy, gw, gh = gray_box
+            bx, by, bw, bh = blue_box
 
-    elif gray_quad:
-        final_quad = gray_quad
-        decision_source = "gray_quad"
-    elif blue_quad:
-        final_quad = blue_quad
-        decision_source = "blue_quad"
+            g_ratio = quad_ratio(gray_quad)
+            b_ratio = quad_ratio(blue_quad)
+            g_diff = abs(g_ratio - TARGET_RATIO)
+            b_diff = abs(b_ratio - TARGET_RATIO)
+
+            # 检查两者差异是否在合理范围内 (位置和尺寸相差不超过 QUAD_SIMILAR_TOL)
+            dx = abs(gx - bx)
+            dy = abs(gy - by)
+            dw = abs(gw - bw)
+            dh = abs(gh - bh)
+
+            is_similar = (dx < img.width()*QUAD_SIMILAR_TOL) and (dy < img.height()*QUAD_SIMILAR_TOL) and (dw < img.width()*QUAD_SIMILAR_TOL) and (dh < img.height()*QUAD_SIMILAR_TOL)
+
+            if is_similar:
+                # 两者相近时做角点级融合，保留透视形变信息。
+                final_quad = average_quads(gray_quad, blue_quad)
+                decision_source = "fused_quad"
+            else:
+                # 差异较大时，谁更接近理论比例就选谁。
+                if g_diff < b_diff:
+                    final_quad = gray_quad
+                    decision_source = "gray_quad"
+                else:
+                    final_quad = blue_quad
+                    decision_source = "blue_quad"
+        elif gray_quad:
+            final_quad = gray_quad
+            decision_source = "gray_quad"
+        elif blue_quad:
+            final_quad = blue_quad
+            decision_source = "blue_quad"
 
     if final_quad:
         final_quad = clip_quad(final_quad, img.width(), img.height())
@@ -2139,16 +2235,19 @@ if __name__ == "__main__":
                                     grid_map[nidx] = '-'
                                     rescued_car_neighbors.append((direction_name, nr, nc, zone_type, info["reason"]))
 
+                        # 小车色块边框 (独立开关, 白色): 画车体外接矩形, 直观确认小车定位。
+                        # 独立于下方 DEBUG_CAR_NEIGHBOR_DIAG 邻居诊断块, 默认关闭零开销。
+                        if ENABLE_CAR_BLOB_OUTLINE and car_blob_rect:
+                            img.draw_rectangle(car_blob_rect[0], car_blob_rect[1], car_blob_rect[2], car_blob_rect[3],
+                                               color=CAR_BLOB_OUTLINE_COLOR, thickness=2)
+
                         if ENABLE_DEBUG_DIAG and DEBUG_CAR_NEIGHBOR_DIAG and car_raw_r >= 0 and car_raw_c >= 0:
                             car_idx = car_raw_r * cols_count + car_raw_c
                             car_center = centers[car_idx]
-                            car_roi = get_center_sample_roi(img, car_center, est_cell_w, est_cell_h, scale=0.5)
+                            car_roi = get_center_sample_roi(img, car_center, est_cell_w, est_cell_h, scale=CENTER_SAMPLE_SCALE)
                             img.draw_rectangle(car_roi[0], car_roi[1], car_roi[2], car_roi[3],
                                                color=(255, 0, 0), thickness=2)
                             img.draw_cross(car_center[0], car_center[1], color=(255, 0, 0), size=6, thickness=1)
-                            if car_blob_rect:
-                                img.draw_rectangle(car_blob_rect[0], car_blob_rect[1], car_blob_rect[2], car_blob_rect[3],
-                                                   color=(255, 255, 0), thickness=2)
 
                             neighbor_specs = [
                                 (-1, -1, "UP_LEFT", "UL", "diag", (180, 255, 255)),
@@ -2245,7 +2344,7 @@ if __name__ == "__main__":
                                             est_cell_w,
                                             est_cell_h
                                         )
-                                        if wall_votes >= ground_votes + 1 and wall_votes >= (sample_count * 2) // 3:
+                                        if wall_votes >= ground_votes + BORDER_RESCUE_WALL_MARGIN and wall_votes >= (sample_count * BORDER_RESCUE_WALL_RATIO_NUM) // BORDER_RESCUE_WALL_RATIO_DEN:
                                             cell_char = '#'
                                             grid_map[idx] = '#'
                                             rescued_border_cells.append((r, c, wall_votes, ground_votes))
