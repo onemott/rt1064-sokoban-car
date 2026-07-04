@@ -23,7 +23,7 @@
  * ========================================================================== */
 
 #ifndef PWA_ENABLED
-#define PWA_ENABLED  (0)
+#define PWA_ENABLED  (1)
 #endif
 
 #if PWA_ENABLED
