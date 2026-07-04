@@ -5,20 +5,21 @@
 import sensor, image, time, math
 from machine import UART
 
+# --- sensor 曝光参数 (分阶段独立调试; 放此处因启动即用, 无法集中到顶部配置区) ---
+EXPOSURE_US_INIT = 1500              # 启动初始曝光 (sensor 初始化处)
+EXPOSURE_US_TRACKING = 1500          # TRACKING 阶段曝光 (进 TRACKING 时切)
+EXPOSURE_US_FINDMAP = 1500            # FIND_MAP 阶段曝光 (REMAP 退回 FIND_MAP 时切)
+
 sensor.reset()  # 重置摄像头，恢复默认配置
 sensor.set_pixformat(sensor.RGB565)  # 可改为 sensor.GRAYSCALE / sensor.BAYER / sensor.YUV422
 sensor.set_framesize(sensor.QVGA)
 sensor.set_framerate(60)
 
 sensor.set_auto_whitebal(False)  # True/False；若 False 可追加 rgb_gain_db=(r,g,b) 手动设增益
-sensor.set_auto_exposure(False, exposure_us=1500)  # True/False；若 False 可改 exposure_us=任意整数微秒
+sensor.set_auto_exposure(False, exposure_us=EXPOSURE_US_INIT)  # True/False；若 False 可改 exposure_us=任意整数微秒
 sensor.set_auto_gain(False)  # True/False；若 False 可追加 gain_db=任意浮点增益值
 sensor.skip_frames(time=200)  # time=毫秒 或 n=帧数；可改任意正整数
-# sensor.set_vflip(True)  # True/False；可改
-# time.sleep_ms(100)  # 等待配置完毕
-# sensor.set_hmirror(True)  # True/False；可改
-# time.sleep_ms(100)  #
-# sensor.set_brightness(100)
+
 uart = UART(12,baudrate=115200)
 
 try:
@@ -30,11 +31,12 @@ IS_RELEASE_MODE = (SCRIPT_NAME == "main.py")
 ENABLE_DEBUG_LOG = not IS_RELEASE_MODE
 ENABLE_DEBUG_DRAW = not IS_RELEASE_MODE
 ENABLE_DEBUG_DIAG = not IS_RELEASE_MODE
-ENABLE_ABS_LOG = False          # 是否在 OpenMV IDE 打印 [ABS] 逐帧定位日志
+ENABLE_ABS_LOG = True          # 是否在 OpenMV IDE 打印 [ABS] 逐帧定位日志
 
 # ============================================================================================
 # 调参配置区 (集中放置, 调试改这里)
 # 所有可调参数宏集中于此; 改参只需来这一处。注释格式: 作用 | 调试: 调参方向
+# 注: sensor 曝光 (EXPOSURE_US_INIT/TRACKING/FINDMAP) 见文件顶部 import 后 — 启动即用, 无法集中本区
 # ============================================================================================
 
 # --- 地图边框方案选择 (find_map_corners 仲裁) ---
@@ -42,7 +44,7 @@ MAP_CORNER_SCHEME = "auto"             # 方案: "auto"(自动仲裁)/"gray"(强
                                         # 调试: 怀疑某方案拖累识别时强制另一方案验证; 默认 auto 零回归
 
 # --- 方案 1: 灰度边框检测 (亮度二值化找墙体) ---
-GRAY_BIN_THRESHOLD = (100, 255)        # 二值化亮度范围 (L 通道), 墙体浅色亮。调试: 墙体漏检(底部缺失)时降下限; 噪点多时升下限
+GRAY_BIN_THRESHOLD = (75, 255)        # 二值化亮度范围 (L 通道), 墙体浅色亮。调试: 墙体漏检(底部缺失)时降下限; 噪点多时升下限
 GRAY_CLOSE_RADIUS = 2                  # 闭运算半径 (连接间隙)。调试: 墙体断裂成多块时增大; 边缘发糊时减小
 GRAY_BLOB_PIXELS_THRESHOLD = 2000      # 灰度 blob 最小像素数。调试: 噪点误判为墙时增大; 真墙漏检时减小
 GRAY_BLOB_AREA_THRESHOLD = 2000        # 灰度 blob 最小外接矩形面积。调试: 同上
@@ -100,7 +102,7 @@ ENABLE_BLUE_INNER_QUAD_OUTLINE = False # 绘制蓝色内框 (绿)。调试: 看�
 BLUE_INNER_QUAD_OUTLINE_COLOR = (0, 255, 0)
 ENABLE_BLUE_OUTER_QUAD_OUTLINE = False # 绘制蓝色外推外框 (青)。调试: 看青线是否越界, 验证蓝色外推
 BLUE_OUTER_QUAD_OUTLINE_COLOR = (0, 255, 255)
-ENABLE_CAR_BLOB_OUTLINE = False        # 绘制小车色块外接矩形 (白)。调试: 看白框验证小车定位
+ENABLE_CAR_BLOB_OUTLINE = True        # 绘制小车色块外接矩形 (白)。调试: 看白框验证小车定位
 CAR_BLOB_OUTLINE_COLOR = (255, 255, 255)
 
 # ----- FPS UART 发送配置 -----
@@ -1923,7 +1925,7 @@ if __name__ == "__main__":
                             if committed_result_kind == "map" and committed_map_payload != "":
                                 current_state = STATE_TRACKING
                                 req_map = False
-                                sensor.set_auto_exposure(False, exposure_us=1000)
+                                sensor.set_auto_exposure(False, exposure_us=EXPOSURE_US_TRACKING)
                                 # 2026-06-02 补: exposure 切换后立即取下一帧,色块全丢 → ABS 缺失。
                                 # skip 100ms 让 sensor 用新 exposure 重新出 1~2 帧再继续。
                                 sensor.skip_frames(time=100)
@@ -2263,10 +2265,6 @@ if __name__ == "__main__":
                         if ENABLE_DEBUG_DIAG and DEBUG_CAR_NEIGHBOR_DIAG and car_raw_r >= 0 and car_raw_c >= 0:
                             car_idx = car_raw_r * cols_count + car_raw_c
                             car_center = centers[car_idx]
-                            car_roi = get_center_sample_roi(img, car_center, est_cell_w, est_cell_h, scale=CENTER_SAMPLE_SCALE)
-                            img.draw_rectangle(car_roi[0], car_roi[1], car_roi[2], car_roi[3],
-                                               color=(255, 0, 0), thickness=2)
-                            img.draw_cross(car_center[0], car_center[1], color=(255, 0, 0), size=6, thickness=1)
 
                             neighbor_specs = [
                                 (-1, -1, "UP_LEFT", "UL", "diag", (180, 255, 255)),
@@ -2299,11 +2297,6 @@ if __name__ == "__main__":
                                         car_center, car_blob_rect, car_blob_center
                                     )
                                     roi = info["roi"]
-                                    img.draw_rectangle(roi[0], roi[1], roi[2], roi[3],
-                                                       color=draw_color, thickness=2)
-                                    label_y = roi[1] - 10 if roi[1] >= 10 else roi[1] + roi[3] + 2
-                                    img.draw_string(roi[0], label_y, "%s:%s" % (tag, grid_map[nidx]),
-                                                    color=draw_color)
                                     lab = info["lab"]
                                     diag_lines.append(
                                         "  %s[%s] (%d,%d) -> %s | reason=%s | ROI=%s | LAB=(%d,%d,%d) | ground=%s | overlap=%d | near=%d | offset=(%.2f,%.2f) | bias=%s | rescue=%s" %
@@ -2621,7 +2614,7 @@ if __name__ == "__main__":
                     end_idx = rx_buf.find("\n", idx)
                     if end_idx != -1:
                         current_state = STATE_FIND_MAP
-                        sensor.set_auto_exposure(False, exposure_us=500)
+                        sensor.set_auto_exposure(False, exposure_us=EXPOSURE_US_FINDMAP)
                         # 2026-06-02 补: exposure 切回 500 后,色块识别阈值跟之前不同,
                         # 不 skip 会拿到过渡帧导致 border 校验失败。
                         sensor.skip_frames(time=100)
