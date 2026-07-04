@@ -41,6 +41,15 @@
  *   ch6: total set distance cm
  */
 
+/* ---- Oscilloscope ring buffer (5ms PIT_CH0 中断采样, PWA 线程 5ms 发送) ----
+ *   采样在 5ms 速度环中断里完成 (Target/encoder 同拍配对, 无假相位差);
+ *   PWA 线程 5ms 节拍从 ring 取一帧发送 (200Hz 匹配速度环, 无混叠).
+ *   SPSC: 中断生产 head, 线程消费 tail, 满则丢新数据保时序连续. */
+#define PWA_OSC_RING_SIZE       (8)     /* 环形深度 (8×5ms=40ms 吸收线程抖动) */
+
+/* 5ms 中断采样入口. 由 PIT_CH0 handler 在 PID_thread_entry_1 之后调用. */
+void pwa_osc_sample(void);
+
 /* ---- Param combos (ch8 on upper-computer sends 0..9 to select) ---- */
 #define PWA_COMBO_COUNT         (10)
 #define PWA_PARAM_CHANNELS      (7)   /* ch1..ch7 tune, ch8 selects combo */

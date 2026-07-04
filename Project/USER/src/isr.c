@@ -25,6 +25,9 @@ void PIT_IRQHandler(void)
     if(PIT_FLAG_GET(PIT_CH0))     //5ms
     {
 		PID_thread_entry_1(NULL);
+#if PWA_ENABLED
+        pwa_osc_sample();          /* 5ms 中断采样 (速度环同拍, 无假相位差) */
+#endif
         PIT_FLAG_CLEAR(PIT_CH0);
     }
     if(PIT_FLAG_GET(PIT_CH2)) //20ms 

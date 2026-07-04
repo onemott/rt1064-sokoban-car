@@ -27,6 +27,11 @@ static seekfree_assistant_oscilloscope_struct g_pwa_osc_cfg;
 static float g_pwa_osc_buf[PWA_OSC_CHANNEL_NUM];
 static seekfree_assistant_debug_param_struct g_pwa_debug_para = {0};
 
+/* ---- 5ms 中断采样环形 buffer (SPSC: PIT_CH0 中断生产, PWA 线程消费) ---- */
+static float g_pwa_osc_ring[PWA_OSC_RING_SIZE][PWA_OSC_CHANNEL_NUM];
+static volatile uint8 g_pwa_osc_ring_head;  /* 中断写位置 (生产者) */
+static volatile uint8 g_pwa_osc_ring_tail;  /* 线程读位置 (消费者) */
+
 /* ---- IPS200PRO display (PWA 独占, 不与 display 线程并发) ---- */
 static uint16 s_pwa_page_id = 0;
 static uint16 s_pwa_label_ids[8] = {0};  /* [0]=title, [1..7]=ch1..7 */
@@ -226,23 +231,44 @@ static void pwa_handle_param(uint8 ch, float val)
 }
 
 /* --------------------------------------------------------------------------
- * pwa_oscilloscope_send: sample + send one frame (V2 official API).
+ * pwa_oscilloscope_send: 从环形 buffer 取一帧发送 (SPSC 消费者).
+ *   buffer 空则跳过 (中断还没采到). 数据 memcpy 到 g_pwa_osc_buf 后再 send
+ *   (oscilloscope_config 时 data_buffer 指针定死 g_pwa_osc_buf).
+ *   并发安全: 线程读 ring[tail] 期间, 中断只写 ring[head] (head!=tail 时不覆盖 tail).
  * ------------------------------------------------------------------------ */
 static void pwa_oscilloscope_send(void)
 {
-    /* ch0: |theoretical target| (4 wheels share same |target|, use LF) */
-    g_pwa_osc_buf[0] = fabsf(VLeft_F.Target);
-    /* ch1..4: |actual wheel speed| (encoder pulses/5ms) */
-    g_pwa_osc_buf[1] = fabsf((float)encoder_Left_F_speed);    /* LF */
-    g_pwa_osc_buf[2] = fabsf((float)encoder_Right_F_speed);   /* RF */
-    g_pwa_osc_buf[3] = fabsf((float)encoder_Left_B_speed);    /* LB */
-    g_pwa_osc_buf[4] = fabsf((float)encoder_Right_B_speed);   /* RB */
-    /* ch5: traveled distance (cm) = total - remain */
-    g_pwa_osc_buf[5] = g_pwa_move_total_dist_cm - g_pwa_move_remain_dist_cm;
-    /* ch6: total set distance (cm) */
-    g_pwa_osc_buf[6] = g_pwa_move_total_dist_cm;
-
+    if (g_pwa_osc_ring_tail == g_pwa_osc_ring_head)
+    {
+        return;  /* buffer 空: 中断未采到新数据, 跳过本帧 */
+    }
+    memcpy(g_pwa_osc_buf, g_pwa_osc_ring[g_pwa_osc_ring_tail], sizeof(g_pwa_osc_buf));
+    g_pwa_osc_ring_tail = (uint8)((g_pwa_osc_ring_tail + 1u) % PWA_OSC_RING_SIZE);
     seekfree_assistant_oscilloscope_send(&g_pwa_osc_cfg);
+}
+
+/* --------------------------------------------------------------------------
+ * pwa_osc_sample: 5ms 中断采样入口 (PIT_CH0 调用, SPSC 生产者).
+ *   采 7 通道存 ring[head], 满则丢新数据 (PWA 线程跟不上时保已有时序连续).
+ *   Target/encoder 同属 PIT_CH0 上下文 → 同一拍配对, 无假相位差.
+ *   注: ch5/6 距离在 motion_model 更新, float 4 字节对齐读 atomic 无撕裂.
+ * ------------------------------------------------------------------------ */
+void pwa_osc_sample(void)
+{
+    uint8 next = (uint8)((g_pwa_osc_ring_head + 1u) % PWA_OSC_RING_SIZE);
+    if (next == g_pwa_osc_ring_tail)
+    {
+        return;  /* buffer 满: 丢新数据保时序连续 */
+    }
+    float *slot = g_pwa_osc_ring[g_pwa_osc_ring_head];
+    slot[0] = fabsf(VLeft_F.Target);
+    slot[1] = fabsf((float)encoder_Left_F_speed);    /* LF */
+    slot[2] = fabsf((float)encoder_Right_F_speed);   /* RF */
+    slot[3] = fabsf((float)encoder_Left_B_speed);    /* LB */
+    slot[4] = fabsf((float)encoder_Right_B_speed);   /* RB */
+    slot[5] = g_pwa_move_total_dist_cm - g_pwa_move_remain_dist_cm;
+    slot[6] = g_pwa_move_total_dist_cm;
+    g_pwa_osc_ring_head = next;
 }
 
 /* --------------------------------------------------------------------------
@@ -283,6 +309,7 @@ static void pwa_display_update(void)
 void pwa_thread_entry(void *parameter)
 {
     (void)parameter;
+    uint8 osc_param_cnt = 0;  /* 参数解析降频计数 (每 20 次=100ms 解析一次) */
 
     /* wifi_spi 回调挂载 + V2 示波器配置 */
     seekfree_assistant_interface_init(SEEKFREE_ASSISTANT_WIFI_SPI);
@@ -294,28 +321,32 @@ void pwa_thread_entry(void *parameter)
 
     while (1)
     {
-        /* V2 示波器发送 */
+        /* 示波器发送: 5ms 一帧 (200Hz 匹配速度环, 从 5ms 中断 ring 取数据) */
         pwa_oscilloscope_send();
 
-        /* V2 参数解析 (官方 debug_param_analysis, FIFO 状态机拆 0x55 帧) */
-        seekfree_assistant_debug_param_analysis(&g_pwa_debug_para);
-        for (uint8 i = 0; i < SEEKFREE_ASSISTANT_DEBUG_PARAM_MAX; i++)
+        /* 参数解析: 降频到 100ms (参数下发低频, 无需 5ms 解析, 省 SPI 带宽给示波器) */
+        if (++osc_param_cnt >= 20)
         {
-            if (g_pwa_debug_para.update_flag[i])
+            osc_param_cnt = 0;
+            seekfree_assistant_debug_param_analysis(&g_pwa_debug_para);
+            for (uint8 i = 0; i < SEEKFREE_ASSISTANT_DEBUG_PARAM_MAX; i++)
             {
-                g_pwa_debug_para.update_flag[i] = 0;
-                pwa_handle_param(i + 1, g_pwa_debug_para.data[i]);  /* i=0→ch1 ... i=7→ch8 */
+                if (g_pwa_debug_para.update_flag[i])
+                {
+                    g_pwa_debug_para.update_flag[i] = 0;
+                    pwa_handle_param(i + 1, g_pwa_debug_para.data[i]);  /* i=0→ch1 ... i=7→ch8 */
+                }
             }
         }
 
-        /* IPS200PRO 调参页刷新 (约 200ms 一次) */
-        if (display_enabled && ++s_pwa_display_cnt >= 10)
+        /* IPS200PRO 调参页刷新 (200ms 一次, 不阻塞 5ms 示波器节拍) */
+        if (display_enabled && ++s_pwa_display_cnt >= 40)
         {
             s_pwa_display_cnt = 0;
             pwa_display_update();
         }
 
-        rt_thread_mdelay(20);
+        rt_thread_mdelay(5);  /* 5ms 节拍 (200Hz) */
     }
 }
 
