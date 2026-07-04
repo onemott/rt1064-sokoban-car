@@ -915,6 +915,7 @@ static char openmv_car_buf[64];
 
 volatile uint8_t req_map_target = 0;          // 是否处于请求地图结果状态
 volatile uint32_t last_req_map_send_time = 0;   // 上次发送 REQ:MAP 的时间
+volatile uint8_t g_first_map_request = 1;       // 启动后第一关发车=1: 跳过 REMAP 直接拿摄像头已识别缓存; 之后=0
 
 /**
 * @brief 发送请求获取地图结果
@@ -931,6 +932,9 @@ void openmv_request_map(void) {
 * @note  发送 $REMAP$\n 给视觉端，使其强制回到 STATE_FIND_MAP 重新扫图
 */
 void openmv_send_remap(void) {
+   if (g_first_map_request) {
+       return;   // 第一关: 不发 $REMAP$, 保摄像头 committed_map 缓存 (g_first 在 OK:MAP 后清)
+   }
    int i;
    for (i = 0; i < 3; i++) {
        uart_putstr(USART_8, (const int8*)"$REMAP$\n");
@@ -2011,6 +2015,7 @@ void start_zone_handoff_debug_pause(uint8_t pause)
 static void start_zone_handoff_accept_valid_map_payload(const char* map_payload)
 {
    uart_putstr(USART_8, (const int8*)"OK:MAP\n");
+   g_first_map_request = 0;   // 第一关成功拿到地图, 后续关发车走 REMAP 重新识别
    req_map_target = 0;
    wifi_spi_send_map(map_payload);
    semantic_update_map_cache(map_payload);
