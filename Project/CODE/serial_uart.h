@@ -3,7 +3,7 @@
 #include "common.h"
 
 // --- 发车区配置 ---
-#define START_ZONE_DISTANCE_CM_FIRST  (45.0f)  // 第一次发车移出距离(cm)
+#define START_ZONE_DISTANCE_CM_FIRST  (300.0f)  // 第一次发车移出距离(cm)
 extern float g_pwa_start_zone_distance_cm_first;
 #define START_ZONE_DISTANCE_CM_SECOND (40.0f)  // 第二次及以后发车移出距离(cm)
 
