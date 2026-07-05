@@ -2436,6 +2436,11 @@
               <FilePath>..\CODE\My_all_headfile.h</FilePath>
             </File>
             <File>
+              <FileName>project_compile_switches.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\project_compile_switches.h</FilePath>
+            </File>
+            <File>
               <FileName>parameter_wifi_adjustment.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\CODE\parameter_wifi_adjustment.c</FilePath>
@@ -4891,6 +4896,11 @@
               <FileName>My_all_headfile.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\My_all_headfile.h</FilePath>
+            </File>
+            <File>
+              <FileName>project_compile_switches.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\project_compile_switches.h</FilePath>
             </File>
             <File>
               <FileName>parameter_wifi_adjustment.c</FileName>
