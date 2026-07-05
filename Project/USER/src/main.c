@@ -720,7 +720,7 @@ void main(void)
             //   d_enc / d_ang / 归位时间 / 是否收敛
             extern void solver_test_turn_drift_cycle(float target_angle, uint32_t recog_ms);
             solver_test_turn_drift_cycle(90.0f, 1000u);
-#else
+#elif ANGLE_PID_STANDALONE_DEBUG_ENABLED
             // 任务执行中单次角度旋转测试 (无 anchor / 无延时 / 无归位)
             // 现场按一次按键1, 走一次 turn_to_angle, 看 sdbg 日志:
             //   rotated  : 1=真的转了, 0=已在 TURN_ARRIVAL_THRESHOLD_DEG 内没动
@@ -731,6 +731,11 @@ void main(void)
             current_angle_start_flag = 1;
             motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_TURN);
             SysAnglePID_flag = 1;
+            solver_test_turn_angle_only(90.0f*(++i));
+#else
+            // 普通 turn-only 测试入口: 不额外改角度积分/PID 开关, 行为保持原调试逻辑.
+            extern void solver_test_turn_angle_only(float target_angle);
+			static int i = 0;
             solver_test_turn_angle_only(90.0f*(++i));
 
 #endif

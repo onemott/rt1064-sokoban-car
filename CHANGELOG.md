@@ -1,5 +1,14 @@
 # Changelog
 
+## 角度环单独调试宏 — 2026-07-05
+
+### Changed
+
+- 新增 `ANGLE_PID_STANDALONE_DEBUG_ENABLED` 宏, 打开时 KEY1 的 `solver_test_turn_angle_only` 分支自动打开角度积分 + TURN 角度环。
+- 宏打开时 PWA 示波器 7 通道切为角度环调试量: `current_angle / AngleSetpoint / error / gyro_z / SysAnglePID_out / mode / flags`。
+- 宏关闭时 PWA 示波器恢复原速度/距离布局, KEY1 保持普通 turn-only 测试入口。
+- 含用户手动改动: 保留当前 `START_ZONE_DISTANCE_CM_FIRST=300.0f`。
+
 ## HOLD/TURN 角度环参数拆分 — 2026-07-05
 
 ### Changed

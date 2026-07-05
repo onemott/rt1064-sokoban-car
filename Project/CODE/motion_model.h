@@ -52,6 +52,11 @@ extern "C" {
 #define PP_ENABLED (0)
 #define MOVE_EXIT_MODE                            MOVE_EXIT_MODE_EXPERIMENTAL_NO_VISUAL_FAIL
 #define VIS_GUIDE_DEBUG_PURE_MODE               (0)
+// [angle-pid-standalone-debug] 角度环单独调试模式
+//   1 = KEY1 走 solver_test_turn_angle_only 前自动打开角度积分 + TURN 角度环;
+//       PWA 示波器切为角度环波形: current_angle / AngleSetpoint / err / gyro_z / PID_out / mode / flags.
+//   0 = KEY1 保持普通 turn-only 测试; PWA 示波器恢复原速度/距离 7 通道。
+#define ANGLE_PID_STANDALONE_DEBUG_ENABLED      (1)
 // [start-zone-key-control-simple 2026-06-12] main.c KEY1/3 触发块里发车方向预编译开关
 //   0 = 屏蔽 (默认, 比赛版安全优先). KEY1/3 走老调试逻辑 (solver_test_turn_angle_only / semantic_manual_continue)
 //   1 = 启用. KEY1 → g_depart_direction = 1 (UP, 全局 -Y), KEY3 → 2 (DOWN, 全局 +Y)

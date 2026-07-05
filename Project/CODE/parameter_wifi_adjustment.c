@@ -541,6 +541,24 @@ static uint8 pwa_oscilloscope_send(void)
     return 0u;
 }
 
+#if ANGLE_PID_STANDALONE_DEBUG_ENABLED
+static float pwa_angle_debug_wrap_error(float error_deg)
+{
+    while (error_deg > 180.0f) error_deg -= 360.0f;
+    while (error_deg < -180.0f) error_deg += 360.0f;
+    return error_deg;
+}
+
+static float pwa_angle_debug_gyro_z_dps(void)
+{
+#if IMU2_ENABLED
+    return g_imu2_alive ? (gyro_z_dps + g_gyro_z_dps_b_shared) * 0.5f : gyro_z_dps;
+#else
+    return gyro_z_dps;
+#endif
+}
+#endif /* ANGLE_PID_STANDALONE_DEBUG_ENABLED */
+
 /* --------------------------------------------------------------------------
  * pwa_osc_sample: 5ms 中断采样入口 (PIT_CH0 调用, SPSC 生产者).
  *   采 7 通道存 ring[head], 满则丢新数据 (PWA 线程跟不上时保已有时序连续).
@@ -555,6 +573,16 @@ void pwa_osc_sample(void)
         return;  /* buffer 满: 丢新数据保时序连续 */
     }
     float *slot = g_pwa_osc_ring[g_pwa_osc_ring_head];
+#if ANGLE_PID_STANDALONE_DEBUG_ENABLED
+    slot[0] = current_angle;
+    slot[1] = AngleSetpoint;
+    slot[2] = pwa_angle_debug_wrap_error(AngleSetpoint - current_angle);
+    slot[3] = pwa_angle_debug_gyro_z_dps();
+    slot[4] = SysAnglePID_out;
+    slot[5] = (float)g_motion_angle_pid_mode;
+    slot[6] = (float)((current_angle_start_flag ? 1u : 0u) |
+                      (SysAnglePID_flag ? 2u : 0u));
+#else
     slot[0] = fabsf(VLeft_F.Target);
     slot[1] = fabsf((float)encoder_Left_F_speed);    /* LF */
     slot[2] = fabsf((float)encoder_Right_F_speed);   /* RF */
@@ -562,6 +590,7 @@ void pwa_osc_sample(void)
     slot[4] = fabsf((float)encoder_Right_B_speed);   /* RB */
     slot[5] = g_pwa_move_total_dist_cm - g_pwa_move_remain_dist_cm;
     slot[6] = g_pwa_move_total_dist_cm;
+#endif
     g_pwa_osc_ring_head = next;
 }
 

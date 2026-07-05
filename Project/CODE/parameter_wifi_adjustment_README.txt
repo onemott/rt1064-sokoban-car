@@ -63,15 +63,25 @@
 
 
 四、示波器通道 (7 通道, 上位机显示波形)
-  ch0: |理论目标速度| (4 轮一致, 取绝对值发 1 个, 脉冲/5ms)
-  ch1: |左前轮实测速度| (脉冲/5ms)
-  ch2: |右前轮实测速度|
-  ch3: |左后轮实测速度|
-  ch4: |右后轮实测速度|
-  ch5: 已走距离 (cm) = 设定距离 - 剩余距离
-  ch6: 设定距离 (cm, 当前 move 段总距离)
+  默认速度/距离布局 (ANGLE_PID_STANDALONE_DEBUG_ENABLED=0):
+    ch0: |理论目标速度| (4 轮一致, 取绝对值发 1 个, 脉冲/5ms)
+    ch1: |左前轮实测速度| (脉冲/5ms)
+    ch2: |右前轮实测速度|
+    ch3: |左后轮实测速度|
+    ch4: |右后轮实测速度|
+    ch5: 已走距离 (cm) = 设定距离 - 剩余距离
+    ch6: 设定距离 (cm, 当前 move 段总距离)
 
-  示波器布局 (5ms 采样, 默认 20ms 一帧发送):
+  角度环单独调试布局 (ANGLE_PID_STANDALONE_DEBUG_ENABLED=1):
+    ch0: current_angle (deg, 陀螺仪实时积分角度)
+    ch1: AngleSetpoint (deg, 角度环设定值)
+    ch2: angle error (deg, wrap 到 ±180)
+    ch3: gyro_z_dps (deg/s, IMU2 开启时用融合值)
+    ch4: SysAnglePID_out
+    ch5: angle mode (0=HOLD, 1=TURN)
+    ch6: flags (bit0=角度积分, bit1=角度 PID)
+
+  默认示波器布局 (5ms 采样, 默认 20ms 一帧发送):
     ch0 Target  ┌──────┐           ← 理论目标速度 (梯形)
     ch1 LF      ┌──────┐           ← 4 轮实际速度应跟随 Target
     ch2 RF      ┌──────┐           ← 调 PID 时看跟随度

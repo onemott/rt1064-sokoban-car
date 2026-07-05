@@ -32,13 +32,23 @@
 
 /* ---- Oscilloscope channel layout (V1 最大 8 通道) ---- */
 #define PWA_OSC_CHANNEL_NUM     (7)
-/*   ch0: |理论目标速度| (4 轮一致, 取绝对值发 1 个, 脉冲/5ms)
+/*   ANGLE_PID_STANDALONE_DEBUG_ENABLED=0 时:
+ *   ch0: |理论目标速度| (4 轮一致, 取绝对值发 1 个, 脉冲/5ms)
  *   ch1: |LF actual speed| (encoder pulses/5ms)
  *   ch2: |RF actual speed|
  *   ch3: |LB actual speed|
  *   ch4: |RB actual speed|
  *   ch5: traveled distance (total - remain) cm
  *   ch6: total set distance cm
+ *
+ *   ANGLE_PID_STANDALONE_DEBUG_ENABLED=1 时:
+ *   ch0: current_angle (deg)
+ *   ch1: AngleSetpoint (deg)
+ *   ch2: wrapped angle error (deg)
+ *   ch3: gyro_z_dps (deg/s, IMU2 enabled 时使用融合值)
+ *   ch4: SysAnglePID_out
+ *   ch5: g_motion_angle_pid_mode (0=HOLD, 1=TURN)
+ *   ch6: flags bit0=current_angle_start_flag, bit1=SysAnglePID_flag
  */
 
 /* ---- Oscilloscope ring buffer (5ms PIT_CH0 中断采样, PWA 线程降频发送) ----

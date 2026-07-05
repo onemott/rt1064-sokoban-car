@@ -321,6 +321,7 @@ cd D:\Desktop\RTT1064V8\rt1064-sokoban-car\phone-debugger
 - **PWA 主循环顺序**: 示波器 5ms 一帧; 参数轮询默认 20ms 一次, 轮询发生时先 `seekfree_assistant_debug_param_analysis()` 主动拉取参数, 再 `pwa_oscilloscope_send()` 发送示波器。
 - **PWA 安全诊断**: shell 命令 `pwa_status` 可查看 PWA 线程阶段、心跳、参数更新计数、示波器发送尝试和 WiFi-SPI PWA 短超时/忙跳过计数。
 - **屏幕正式显示**: `Combo N: <主题>` + `ch1..ch7` 参数名和值; `OK/C/B/P`、`RAW` 只属于历史临时诊断显示, 当前不再显示。
+- **角度环单独调试宏**: `ANGLE_PID_STANDALONE_DEBUG_ENABLED=1` 时, KEY1 的 `solver_test_turn_angle_only` 分支会自动打开角度积分 + TURN 角度环, PWA 示波器改发 `current_angle/AngleSetpoint/error/gyro_z/SysAnglePID_out/mode/flags`; 置 0 时恢复原速度/距离示波器布局。
 - **位置环 / 角度环参数已接入 PWA**: combo 21 = `pKp/pKd/kdS/dbN/dbL/dbS`; combo 22 = KP taper `td1/td2/td3/kpS1/kpS2/kpS3`; combo 23 = KD taper `kdS1/kdS2/kdS3`; combo 24 = HOLD 航向保持角度环 `hKp/hKi/hKd/hMI/hMO/hDb`; combo 25 = TURN 转向角度环 `tKp/tKi/tKd/tMI/tMO/tDb`。taper 是**分段绝对倍率,不累乘**; 默认值等于当前 `POS_*` / `SysAngle*PID_*` 运行期初值, PWA 改 RAM 断电丢失。详见 `Project/CODE/parameter_wifi_adjustment_README.txt`。
 - **角度环双模式参数已拆分**: TURN 模式用于旋转到指定角度, 保留角度误差 PID; HOLD 模式用于行进航向保持, 使用角度误差回正 + 陀螺仪实时角速度阻尼快速抑制扰动。`hKd` 在 HOLD 中以 `|hKd|` 作为陀螺角速度阻尼强度; `tKd` 在 TURN 中是角度误差差分 D。
 - **排查备忘**: 若后续 V1 又异常, 先看 WiFi-SPI 下行诊断函数 (`wifi_spi_get_read_*` / `wifi_spi_get_last_*`), 不要直接回退到 V2。
