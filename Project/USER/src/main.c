@@ -728,6 +728,9 @@ void main(void)
             // 改 target_angle 验证不同角度: 90.0f / 180.0f / -90.0f
             extern void solver_test_turn_angle_only(float target_angle);
 			static int i = 0;
+            current_angle_start_flag = 1;
+            motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_TURN);
+            SysAnglePID_flag = 1;
             solver_test_turn_angle_only(90.0f*(++i));
 
 #endif

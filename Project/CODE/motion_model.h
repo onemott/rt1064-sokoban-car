@@ -59,7 +59,7 @@ extern "C" {
 //   KEY5 / KEY4 / 老发车逻辑 / 任何 IPC 资源**完全不动** — 这次只加"在 main.c KEY1/3 块里 #if 一下" + serial_uart.c 一处
 //   volatile int g_depart_direction 声明. 0=none, 1=up, 2=down, 3=left, 4=right. 不用 enum (跨 C/C++ 链接简单)
 //   0/1/2/3/4 跟 v1 一样的语义, 只是类型从 enum 简化为 int
-#define ENABLE_DEPART_DIR_KEYS (1)
+#define ENABLE_DEPART_DIR_KEYS (0)
 // [strict-inner-pd 2026-06-03] 严格独立内层 PD 总开关 (预编译, 替代旧 AXIS_LOCK_INNER_PD_ENABLED)
 //   1=开启: 丢弃 v_profile (合成方向), 主轴 X/副轴 Y 各跑一套独立 PD, 各有限幅, 副轴不参与 v_mag 合成限幅
 //        主轴 err_x = target_x - current_x, v_x = Kp_x * err + Kd_x * d_err
