@@ -63,11 +63,12 @@ ALIGN(RT_ALIGN_SIZE)
 /* 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置 (开环 feedforward bias).
  *   动机: 单轮速度环 PID 即便调到理想, 也只能让 4 轮"转速"一致; 摩擦力轮间差异
  *   使等转速下出力不均 → 直线 (如 3m 前进) 产生横向漂移. 本偏置按当前方向档
- *   给每个轮子的设定值独立叠加一个常数 (脉冲/5ms), 让 4 轮"转速"人为错开以
+ *   给每个轮子的设定值按目标转向独立调幅值 (脉冲/5ms), 让 4 轮"转速"人为错开以
  *   平衡出力, 补 PID 闭环修不掉的力矩不对称.
  *   与 CC (闭环反馈同步锚) 正交: CC 修动态同步, 本偏置修静态摩擦偏置.
  *
- *   注入点: PID_thread_entry_1 的 FF/CC 块, effective_target += dir_bias.
+ *   注入点: PID_thread_entry_1 的 FF/CC 块,
+ *           effective_target += sign(ref_target) * dir_bias.
  *   默认 4×4 全 0 → 字节级零回归. 烧板后按方向/按轮手动给定非零值生效.
  *
  *   三重门 (任一不满足 bias=0):
@@ -77,13 +78,12 @@ ALIGN(RT_ALIGN_SIZE)
  *        停车 / 原地旋转 (纯 omega) 时车身平移速度=0 → bias 关 → 防爬行、
  *        防干扰角度环保持. 直行/平移时车身在动 → bias 开.
  *
- *   符号约定: bias 直接加到 ref_target[w] (PID 目标帧, 脉冲/5ms). 该帧对 4 轮
- *   统一: 正值 = 前进方向增大 (右半轮的接线取反已在 speed_set/编码器侧成对抵消,
- *   PID 内 target-feedback 同号). 故:
- *     - FORWARD:  bias>0 → 该轮前进转速增大 (车右漂则左轮加正/右轮加负);
- *     - BACKWARD: target 本身为负, bias>0 → 该轮后退转速减小 (反向同理);
- *     - LEFT/RIGHT: 同理叠加到横向设定值.
- *   调参靠观察: 直线跑偏方向 → 给偏慢一侧轮加正 bias 或偏快一侧加负 bias. */
+ *   符号约定: bias 是"目标幅值偏置", 不是带符号零点偏置:
+ *     - ref_target > 0: effective_target += bias;
+ *     - ref_target < 0: effective_target -= bias;
+ *     - ref_target = 0: 不注入 bias.
+ *   故 bias>0 表示该轮沿当前目标转向多给一点速度, bias<0 表示少给一点速度.
+ *   调参靠观察: 直线跑偏方向 → 给偏慢/欠力轮加正 bias, 或给偏快/过力轮加负 bias. */
 #define SPEED_SETPOINT_BIAS_ENABLED  (1)       /* 总开关：1=启用，0=禁用 (默认开, 表全0=无作用) */
 #define SPEED_BIAS_GATE_THRESH       (0.05f)   /* 车身平移速度 L1 范数门限 (m/s), 低于此视为停车/纯旋转 */
 // --- Wheel PID auto-zero (停车归零) ---
@@ -126,16 +126,16 @@ SpeedPidParams g_speed_pid_params_dir[SPEED_PID_DIR_COUNT][4] = {
     { {80.39f, 11.0f, 0.0f, 8000.0f},  {80.39f, 11.0f, 0.0f, 8000.0f},
        {80.39f, 11.0f, 0.0f, 8000.0f}, {80.39f, 11.0f, 0.0f, 8000.0f} },
     /* SPEED_PID_DIR_LEFT — 左平移 */
-    { {40.39f, 10.503f, 0.0f, 8000.0f}, {40.39f, 10.503f, 0.0f, 8000.0f},
-      {40.39f, 10.503f, 0.0f, 8000.0f}, {40.39f, 10.503f, 0.0f, 8000.0f} },
+    { {80.39f, 11.0f, 0.0f, 8000.0f},  {80.39f, 11.0f, 0.0f, 8000.0f},
+       {80.39f, 11.0f, 0.0f, 8000.0f}, {80.39f, 11.0f, 0.0f, 8000.0f} },
     /* SPEED_PID_DIR_RIGHT — 右平移 */
-    { {40.39f, 10.503f, 0.0f, 8000.0f}, {40.39f, 10.503f, 0.0f, 8000.0f},
-      {40.39f, 10.503f, 0.0f, 8000.0f}, {40.39f, 10.503f, 0.0f, 8000.0f} },
+    { {80.39f, 11.0f, 0.0f, 8000.0f},  {80.39f, 11.0f, 0.0f, 8000.0f},
+       {80.39f, 11.0f, 0.0f, 8000.0f}, {80.39f, 11.0f, 0.0f, 8000.0f} }
 };
 
 
 float g_speed_ff_gain = 0.2f;//1.0f;        /* 前馈增益 PWM/(脉冲/cycle²), 现场验证 1.0 稳 */
-float g_speed_cc_gain = 0.25f;     //0.15  /* 交叉耦合, 起步 0.10, >0.20 易抖 */
+float g_speed_cc_gain = 0.05f;     //0.15  /* 交叉耦合, 起步 0.10, >0.20 易抖 */
 
 /* 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置表 [direction][wheel].
  *   wheel 顺序: LF/RF/LB/RB. direction 用 SPEED_PID_DIR_* (motion_model.h).
@@ -145,9 +145,9 @@ float g_speed_cc_gain = 0.25f;     //0.15  /* 交叉耦合, 起步 0.10, >0.20 �
  *   调参: 烧板后改本表对应方向行的 4 个值重编译即生效 (典型先调 FORWARD 治直行漂移). */
 float g_speed_setpoint_bias_dir[SPEED_PID_DIR_COUNT][4] = {
     /* SPEED_PID_DIR_FORWARD — 前进 (LF / RF / LB / RB) */
-    { 3.36f, 0.0f, 0.0f, 3.36f },
+    { 0.0f, 3.55f, 3.55f, 0.0f },
     /* SPEED_PID_DIR_BACKWARD — 后退 */
-    { 3.36f, 0.0f, 0.0f, 3.36f },
+    { 0.0f, 3.55f, 3.55f, 0.0f },
     /* SPEED_PID_DIR_LEFT — 左平移 */
     { 0.0f, 0.0f, 0.0f, 0.0f },
     /* SPEED_PID_DIR_RIGHT — 右平移 */
@@ -636,12 +636,14 @@ void PID_thread_entry_1(void *arg) {
             if (ref_accel < -SPEED_REF_ACCEL_CAP) ref_accel = -SPEED_REF_ACCEL_CAP;
             /* 对角线 CC 项 (v3):本轮"我"与所属对角线对均值的差,乘以耦合系数注入误差 */
             const float err_offset = cc_gain_eff * (diag_avg[w] - (float)feedbacks[w]);
-            /* 方向档设定值偏置 (开环 feedforward bias): 按当前方向档给该轮叠加常数,
+            /* 方向档设定值偏置 (开环 feedforward bias): 按当前目标符号调目标幅值,
              * 平衡轮间摩擦力矩差 (PID 闭环修不掉的静态出力不对称). 默认表全 0 / 门关时
-             * dir_bias=0, effective_target 与原逻辑字节级一致 (零回归). */
+             * mag_bias=0, effective_target 与原逻辑字节级一致 (零回归). */
             const float dir_bias = bias_enabled_eff ? g_speed_setpoint_bias_dir[bias_dir][w] : 0.0f;
-            /* effective_target = 原 Target + 耦合偏移 + 方向档偏置, PID 内部 Error = effective_target - Measured */
-            const float effective_target = ref_target[w] + err_offset + dir_bias;
+            const float mag_bias = (ref_target[w] > 0.0f) ? dir_bias :
+                                   ((ref_target[w] < 0.0f) ? -dir_bias : 0.0f);
+            /* effective_target = 原 Target + 耦合偏移 + 方向档幅值偏置, PID 内部 Error = effective_target - Measured */
+            const float effective_target = ref_target[w] + err_offset + mag_bias;
             /* 调 PID（pid->Target 会被内部覆写成 effective_target，稍后恢复） */
             PID_Calculate_Incremental(wheels[w], effective_target, (float)feedbacks[w]);
             /* 前馈叠加（开环通路，不参与反馈稳定）

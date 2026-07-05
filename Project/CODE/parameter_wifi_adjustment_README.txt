@@ -103,6 +103,8 @@
 
   2. 轮间偏置: g_speed_setpoint_bias_dir[dir][wheel]
      - 同上维度, 治摩擦力不对称直行漂移 (单轮 PID 修不掉的力矩差)
+     - 语义: 按当前轮目标方向调幅值, bias>0 表示沿目标转向多给一点速度,
+       bias<0 表示少给一点速度; ref_target=0 时不注入
 
   3. 运动 profile: g_profile_grid[dist][axis]
      - dist 距离档: 0=NORMAL正常, 1=LONG长距离, 2=SHORT短距离
@@ -125,7 +127,8 @@
     ch5 = bRF   (g_speed_setpoint_bias_dir[dir][1])
     ch6 = bLB   (g_speed_setpoint_bias_dir[dir][2])
     ch7 = bRB   (g_speed_setpoint_bias_dir[dir][3])
-    注: 写入后调 speed_pid_apply_direction() 立即生效
+    注: 写入后调 speed_pid_apply_direction() 立即生效;
+        bias 按目标符号注入 effective_target, 正值=该轮目标幅值增大, 负值=目标幅值减小
 
   ---- Combo 4: max_out 4 向 + start_zone ----
   标题: max_out+发车
@@ -332,7 +335,8 @@
      (要单独调某轮需改 pwa_apply_param case 0-3 代码)
   3. combo 0-3 写入后立即 speed_pid_apply_direction(): PID 参数实时生效
   4. combo 4-7 的 profile 不自动生效: 写入全局变量, 下次运动规划时使用
-  5. 偏置单位: 脉冲/5ms, 与 encoder 反馈同单位 (不是百分比), 一般 ±10 以内
+  5. 偏置单位: 脉冲/5ms, 与 encoder 反馈同单位 (不是百分比), 一般 ±10 以内;
+     偏置按目标符号调幅值, 不是直接加到带符号 Target 上
   6. 采样: 5ms PIT_CH0 中断采样 + SPSC ring buffer[8] + 默认 20ms 线程发送 (50Hz)
   7. PWA 诊断: shell 执行 pwa_status 可看 pwa 阶段、心跳、参数更新、示波器尝试/成功/失败/退避、WiFi-SPI 短超时/忙跳过计数
 

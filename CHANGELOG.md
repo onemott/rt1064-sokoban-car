@@ -1,5 +1,13 @@
 # Changelog
 
+## 速度偏置改为目标幅值语义 — 2026-07-05
+
+### Changed
+
+- `g_speed_setpoint_bias_dir` 从直接加到带符号 `ref_target` 改为按目标符号调幅值: `ref_target>0` 时加 bias, `ref_target<0` 时减 bias, `ref_target=0` 时不注入。
+- PWA 文档同步 bias 调参语义: 正值表示该轮沿当前目标转向多给一点速度, 负值表示少给一点速度。
+- 保留当前工作区内用户手动调出的 PID / CC / bias 数值, 本次只改结构语义与说明。
+
 ## PWA 位置环 Taper 拆分 — 2026-07-05
 
 ### Changed
