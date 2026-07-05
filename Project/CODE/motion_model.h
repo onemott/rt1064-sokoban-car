@@ -143,7 +143,7 @@ extern "C" {
 // SECTION 4: Position Loop
 // ----------------------------------------------------------------------------
 #define INHERITED_ANGLE_PROTECTION_SEGMENTS  (2)     // 二次发车后强制 INHERITED_ANGLE 的段数, 0=关闭
-#define POS_KP      (-0.155f)   // 将位置误差(cm)映射为平移速度修正的比例增益
+#define POS_KP      (-0.35f)   // 将位置误差(cm)映射为平移速度修正的比例增益
 #define POS_KD      (-0.01f)  // 将误差变化率映射为平移速度修正的微分增益
 #define POS_TOLERANCE (0.707f)  // 到位容差(cm)：约合半格对角线
 #define POS_DEADBAND_CM_NORMAL  (0.707f)

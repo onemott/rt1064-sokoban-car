@@ -8,7 +8,7 @@
   本系统通过 WiFi SPI 模块连接逐飞助手上位机, 提供:
     1. 示波器: 实时上传速度/距离波形 (7 通道, 5ms 采样, 默认 20ms 一帧 50Hz 发送)
     2. 参数调节: 上位机下发参数, 在线修改小车 PID / 速度偏置 /
-       运动 profile / 发车距离等 (8 通道: 前 7 调参 + 第 8 切换组合)
+       运动 profile / 位置环 / 角度环 / 发车距离等 (8 通道: 前 7 调参 + 第 8 切换组合)
     3. IPS200PRO 调参页: 屏幕实时显示当前组合的 7 个参数名 + 当前值
 
   设计原则: 使用 seekfree_assistant V1 官方帧格式, 不自创协议:
@@ -86,7 +86,7 @@
     channel 1-based (1..8), data[channel-1]
     上位机显示通道 0..7 对应 channel 1..8
 
-  上位机通道 7  =  ch8  =  切换 combo (发 0..23 选组合)
+  上位机通道 7  =  ch8  =  切换 combo (发 0..24 选组合)
   上位机通道 0..6  =  ch1..ch7  =  调当前 combo 的 7 个参数
 
   协议: 使用 seekfree_assistant V1 官方参数帧:
@@ -94,7 +94,7 @@
   上位机 (逐飞助手) 按 V1 协议发送, MCU 用 debug_param_analysis 解析.
 
 
-六、背景知识 (3 类参数)
+六、背景知识 (核心参数类型)
 
   1. 方向档 PID: g_speed_pid_params_dir[dir][wheel]
      - dir 方向档: 0=FWD前进, 1=BWD后退, 2=LEFT左移, 3=RIGHT右移
@@ -111,8 +111,12 @@
      - axis 运动轴: 0=FWD_BACK前后, 1=LATERAL横移
      - 每组: v_max / a_acc / a_dec
 
+  4. 角度环: SysAnglePID_kp / ki / kd / SysAPID_MaxI / SysAPID_MaxO /
+     SysAnglePID_InputDeadZoneThr
+     - PWA 改 RAM 运行期变量, SysAnglePID_Control 每拍刷新到内部 PID 结构体
 
-七、24 个 Combo 参数映射表 (详细)
+
+七、25 个 Combo 参数映射表 (详细)
 
   ---- Combo 0-3: 4 向方向档 PID + 轮间偏置 ----
   Combo 0 = FWD PID+bias  (前进)
@@ -241,6 +245,18 @@
     ch4-7 = (保留未用)
     注: 初始值全部等于 motion_model.h 中当前 taper 宏值; PWA 改的是 RAM, 断电丢失.
 
+  ---- Combo 24: 角度环 PID + 限幅 + 死区 ----
+  标题: 角度环 PID
+    ch1 = aKp   (SysAnglePID_kp)
+    ch2 = aKi   (SysAnglePID_ki)
+    ch3 = aKd   (SysAnglePID_kd)
+    ch4 = aMI   (SysAPID_MaxI, 积分限幅)
+    ch5 = aMO   (SysAPID_MaxO, 输出限幅)
+    ch6 = aDb   (SysAnglePID_InputDeadZoneThr, 输入死区 deg)
+    ch7 = (保留未用)
+    注: SysAnglePID_Control 每拍刷新 Kp/Ki/Kd/MaxI/MaxO/DeadZone, PWA 改 RAM 立即生效,
+        断电丢失; AngleSetpoint / SysAnglePID_flag 不属于本 combo.
+
 
 八、Profile 网格全览 (g_profile_grid[dist][axis])
 
@@ -253,13 +269,17 @@
   注: combo 5/6/7 按距离档分组, 每个 combo 含该档 FWD_BACK + LATERAL 两轴完整 profile
 
 
-九、参数覆盖清单 (105 个, 不遗漏)
+九、参数覆盖清单 (126 个, 不遗漏)
   PID 64 (4方向×4轮×4参数kp/ki/kd/max_out)
   + bias 16 (4方向×4轮)
   + profile 18 (3距离档×2轴×3参数)
   + start_zone 1
   + 涵道风扇 6 (3档×左右)
-  = 105, 全覆盖
+  + 位置环 PD/死区 6
+  + 位置环 KP taper 6
+  + 位置环 KD taper 3
+  + 角度环 PID/限幅/死区 6
+  = 126, 全覆盖
   (详见 parameter_wifi_adjustment.c::pwa_apply_param)
 
 
@@ -279,6 +299,8 @@
     - 调 LONG 档 profile:   通道 7 发 6 (选 combo 6) → 通道 0-2 调 FWD_BACK, 通道 3-5 调 LATERAL
     - 调发车距离:  通道 7 发 4 (选 combo 4) → 通道 4 调 sZ
     - 调 4 向 PID 限幅: 通道 7 发 4 (选 combo 4) → 通道 0-3 调 moF/moB/moL/moR
+    - 调角度环 PID: 通道 7 发 24 (选 combo 24) → 通道 0/1/2 调 aKp/aKi/aKd,
+      通道 3/4/5 调 aMI/aMO/aDb
 
 
 十一、IPS200PRO 调参页 (display_enabled=1 且 PWA=1 时)
@@ -330,7 +352,7 @@
 
 
 十三、关键点
-  1. ch8 (上位机通道7) 是元通道: 不发参数值, 发 0..23 切换 combo
+  1. ch8 (上位机通道7) 是元通道: 不发参数值, 发 0..24 切换 combo
   2. combo 0-3 的 PID 4 轮同步写: 一次写 4 个轮, 不能单独调某轮
      (要单独调某轮需改 pwa_apply_param case 0-3 代码)
   3. combo 0-3 写入后立即 speed_pid_apply_direction(): PID 参数实时生效

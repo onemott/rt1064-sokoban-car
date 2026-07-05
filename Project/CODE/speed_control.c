@@ -120,22 +120,22 @@ float speed_max_out = 8000.0f; /* 最大输出限幅，单位：脉冲/5ms */
  *         speed_pid_get_params 返回当前生效方向行 (供 pid_tuning snapshot 显示). */
 SpeedPidParams g_speed_pid_params_dir[SPEED_PID_DIR_COUNT][4] = {
     /* SPEED_PID_DIR_FORWARD — 前进 (4 轮顺序 LF / RF / LB / RB) */
-    { {80.39f, 11.0f, 0.0f, 8000.0f},  {80.39f, 11.0f, 0.0f, 8000.0f},
-       {80.39f, 11.0f, 0.0f, 8000.0f}, {80.39f, 11.0f, 0.0f, 8000.0f} },
+    { {60.00f, 11.0f, 0.0f, 8000.0f},  {60.00f, 11.0f, 0.0f, 8000.0f},
+       {60.00f, 11.0f, 0.0f, 8000.0f}, {60.00f, 11.0f, 0.0f, 8000.0f} },
     /* SPEED_PID_DIR_BACKWARD — 后退 */
-    { {80.39f, 11.0f, 0.0f, 8000.0f},  {80.39f, 11.0f, 0.0f, 8000.0f},
-       {80.39f, 11.0f, 0.0f, 8000.0f}, {80.39f, 11.0f, 0.0f, 8000.0f} },
+    { {60.00f, 11.0f, 0.0f, 8000.0f},  {60.00f, 11.0f, 0.0f, 8000.0f},
+       {60.00f, 11.0f, 0.0f, 8000.0f}, {60.00f, 11.0f, 0.0f, 8000.0f} },
     /* SPEED_PID_DIR_LEFT — 左平移 */
-    { {80.39f, 11.0f, 0.0f, 8000.0f},  {80.39f, 11.0f, 0.0f, 8000.0f},
-       {80.39f, 11.0f, 0.0f, 8000.0f}, {80.39f, 11.0f, 0.0f, 8000.0f} },
+    { {60.00f, 11.0f, 0.0f, 8000.0f},  {60.00f, 11.0f, 0.0f, 8000.0f},
+       {60.00f, 11.0f, 0.0f, 8000.0f}, {60.00f, 11.0f, 0.0f, 8000.0f} },
     /* SPEED_PID_DIR_RIGHT — 右平移 */
-    { {80.39f, 11.0f, 0.0f, 8000.0f},  {80.39f, 11.0f, 0.0f, 8000.0f},
-       {80.39f, 11.0f, 0.0f, 8000.0f}, {80.39f, 11.0f, 0.0f, 8000.0f} }
+    { {60.00f, 11.0f, 0.0f, 8000.0f},  {60.00f, 11.0f, 0.0f, 8000.0f},
+       {60.00f, 11.0f, 0.0f, 8000.0f}, {60.00f, 11.0f, 0.0f, 8000.0f} }
 };
 
 
-float g_speed_ff_gain = 0.2f;//1.0f;        /* 前馈增益 PWM/(脉冲/cycle²), 现场验证 1.0 稳 */
-float g_speed_cc_gain = 0.05f;     //0.15  /* 交叉耦合, 起步 0.10, >0.20 易抖 */
+float g_speed_ff_gain = 0.2f;        /* 前馈增益 PWM/(脉冲/cycle²) */
+float g_speed_cc_gain = 0.05f;       /* 交叉耦合 */
 
 /* 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置表 [direction][wheel].
  *   wheel 顺序: LF/RF/LB/RB. direction 用 SPEED_PID_DIR_* (motion_model.h).
@@ -145,9 +145,9 @@ float g_speed_cc_gain = 0.05f;     //0.15  /* 交叉耦合, 起步 0.10, >0.20 �
  *   调参: 烧板后改本表对应方向行的 4 个值重编译即生效 (典型先调 FORWARD 治直行漂移). */
 float g_speed_setpoint_bias_dir[SPEED_PID_DIR_COUNT][4] = {
     /* SPEED_PID_DIR_FORWARD — 前进 (LF / RF / LB / RB) */
-    { 0.0f, 3.55f, 3.55f, 0.0f },
+    { 0.0f, 0.0f, 0.0f, 0.0f },
     /* SPEED_PID_DIR_BACKWARD — 后退 */
-    { 0.0f, 3.55f, 3.55f, 0.0f },
+    { 0.0f, 0.0f, 0.0f, 0.0f },
     /* SPEED_PID_DIR_LEFT — 左平移 */
     { 0.0f, 0.0f, 0.0f, 0.0f },
     /* SPEED_PID_DIR_RIGHT — 右平移 */

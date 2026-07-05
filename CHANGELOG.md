@@ -1,5 +1,14 @@
 # Changelog
 
+## PWA 追加角度环参数组合 — 2026-07-05
+
+### Changed
+
+- PWA 追加 combo 24: 角度环 `aKp/aKi/aKd/aMI/aMO/aDb`, 覆盖 `SysAnglePID_kp/ki/kd`、`SysAPID_MaxI/MaxO`、`SysAnglePID_InputDeadZoneThr`。
+- `SysAnglePID_Control` 改为每拍刷新 Kp/Ki/Kd/MaxI/MaxO/DeadZone 到内部位置式 PID, 修复只改 kd/ki/deadband 时不完整生效的问题。
+- 同步 `parameter_wifi_adjustment_README.txt` 与 `AGENTS.md` 的 combo 范围、参数覆盖清单和调参说明。
+- 含用户手动改动: 保留当前工作区内 `motion_model.c/.h` 和 `speed_control.c` 的现场参数调整。
+
 ## 速度偏置改为目标幅值语义 — 2026-07-05
 
 ### Changed

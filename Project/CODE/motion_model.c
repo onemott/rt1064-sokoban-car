@@ -262,11 +262,11 @@ float last_body_vx = 0.0f, last_body_vy = 0.0f, last_body_omega = 0.0f;
 //         横向调参直接改 grid 横向 cell 即可, grid 是更细粒度调参面).
 MotionProfileConfig g_profile_grid[3][2] = {
     // bucket = MOTION_BUCKET_NORMAL (NORMAL x FWD_BACK / NORMAL x LATERAL)
-    { {1.8f, 4.0f, 2.0f, 8.0f}, {1.8f, 4.0f, 2.0f, 8.0f} },
+    { {2.0f, 4.0f, 1.5f, 8.0f}, {2.0f, 4.0f, 1.5f, 8.0f} },
     // bucket = MOTION_BUCKET_LONG   (LONG x FWD_BACK / LONG x LATERAL)
-    { {1.8f, 4.0f, 2.0f, 8.0f}, {1.8f, 4.0f, 2.0f, 8.0f} },
+    { {2.0f, 4.0f, 1.5f, 8.0f}, {2.0f, 4.0f, 1.5f, 8.0f} },
     // bucket = MOTION_BUCKET_SHORT  (SHORT x FWD_BACK / SHORT x LATERAL)
-    { {1.0f, 4.0f, 1.0f, 0.0f}, {1.0f, 4.0f, 1.0f, 0.0f} },
+    { {2.0f, 3.0f, 1.5f, 0.0f}, {2.0f, 3.0f, 1.5f, 0.0f} },
 
 };
 
@@ -2676,18 +2676,18 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
     static PID_Positional_t angle_pid;
     static int initialized = 0;
 
-    // Check if params changed (simple check)
-    static float last_kp=0;
-    if (!initialized || last_kp != SysAnglePID_kp) {
+    if (!initialized) {
         PID_Positional_Init(&angle_pid, SysAnglePID_kp, SysAnglePID_ki, SysAnglePID_kd, SysAPID_MaxI, SysAPID_MaxO);
-        angle_pid.DeadZone = SysAnglePID_InputDeadZoneThr;
         initialized = 1;
-        last_kp = SysAnglePID_kp;
     }
 
-    // Force update dynamic parameters
+    // Force update dynamic parameters (PWA can change any angle-loop field online).
+    angle_pid.Kp = SysAnglePID_kp;
+    angle_pid.Ki = SysAnglePID_ki;
+    angle_pid.Kd = SysAnglePID_kd;
     angle_pid.MaxOut = SysAPID_MaxO;
     angle_pid.MaxIntegral = SysAPID_MaxI;
+    angle_pid.DeadZone = SysAnglePID_InputDeadZoneThr;
 
     // Error calculation with wrap-around
     float error = target_angle - current_angle;
