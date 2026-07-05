@@ -1,10 +1,12 @@
 #ifndef parameter_wifi_adjustment_h_
 #define parameter_wifi_adjustment_h_
+#include "project_compile_switches.h"
 #include "common.h"
 
 /* ============================================================================
  * PWA - Parameter WiFi Adjustment (seekfree_assistant V1 官方协议, WIFI_SPI)
- *   Master switch: PWA_ENABLED (0 = fully disabled, zero code / zero overhead)
+ *   Master switch: PWA_ENABLED in project_compile_switches.h
+ *     0 = fully disabled, zero code / zero overhead
  *
  *   使用 seekfree_assistant V1 协议 (匹配 V1 逐飞助手上位机):
  *     - 示波器: oscilloscope_send
@@ -21,10 +23,6 @@
  *     - g_pwa_move_total_dist_cm / g_pwa_move_remain_dist_cm  (motion_model.c)
  *     - g_pwa_start_zone_distance_cm_first                    (serial_uart.c)
  * ========================================================================== */
-
-#ifndef PWA_ENABLED
-#define PWA_ENABLED  (1)
-#endif
 
 #if PWA_ENABLED
 

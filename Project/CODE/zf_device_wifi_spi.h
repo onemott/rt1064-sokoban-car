@@ -1,6 +1,7 @@
 #ifndef _zf_device_wifi_spi_h
 #define _zf_device_wifi_spi_h
 
+#include "project_compile_switches.h"
 #include "common.h"
 #include "serial_uart.h"
 #ifdef __cplusplus
@@ -98,10 +99,14 @@ uint8   wifi_spi_socket_connect     (char *transport_type, char *ip_addr, char *
 uint8   wifi_spi_socket_disconnect  (void);
 uint8   wifi_spi_udp_send_now       (void);
 uint32  wifi_spi_send_buffer        (const uint8 *buff, uint32 length);
+#if PWA_ENABLED
 uint32  wifi_spi_pwa_send_buffer    (const uint8 *buff, uint32 length);
+#endif
 void    wifi_spi_send_string        (const char *string);
 uint32  wifi_spi_read_buffer        (uint8 *buffer, uint32 length);
+#if PWA_ENABLED
 uint32  wifi_spi_pwa_read_buffer    (uint8 *buffer, uint32 length);
+#endif
 
 uint8   wifi_spi_get_mutex(void);       /* RX DIAG: 0=IDLE 1=BUSY */
 uint32  wifi_spi_get_fifo_used(void);   /* RX DIAG: wifi_spi_fifo 已用字节数 */
@@ -110,12 +115,14 @@ uint32  wifi_spi_get_read_calls(void);  /* RX DIAG: read_buffer 调用次数 */
 uint32  wifi_spi_get_read_bytes(void);  /* RX DIAG: read_buffer 交给上层的总字节数 */
 uint32  wifi_spi_get_data_packets(void);/* RX DIAG: 模块返回 DATA 包次数 */
 uint32  wifi_spi_get_wait_timeouts(void);/* RX DIAG: 等待 INT 超时次数 */
+#if PWA_ENABLED
 uint32  wifi_spi_get_pwa_send_calls(void);/* RX DIAG: PWA send 调用次数 */
 uint32  wifi_spi_get_pwa_read_calls(void);/* RX DIAG: PWA read 调用次数 */
 uint32  wifi_spi_get_pwa_send_timeouts(void);/* RX DIAG: PWA send 短超时次数 */
 uint32  wifi_spi_get_pwa_read_timeouts(void);/* RX DIAG: PWA read 短超时次数 */
 uint32  wifi_spi_get_pwa_send_busy_skips(void);/* RX DIAG: PWA send 因 SPI busy 跳过次数 */
 uint32  wifi_spi_get_pwa_read_busy_skips(void);/* RX DIAG: PWA read 因 SPI busy 跳过次数 */
+#endif
 uint8   wifi_spi_get_last_reply_cmd(void);/* RX DIAG: 最后一次模块 reply command */
 uint16  wifi_spi_get_last_reply_len(void);/* RX DIAG: 最后一次模块 reply length */
 uint8   wifi_spi_get_last_read_byte(uint8 index);/* RX DIAG: 最后交给上层的原始字节 */

@@ -113,11 +113,13 @@ void seekfree_assistant_interface_init (seekfree_assistant_transfer_device_enum 
             seekfree_assistant_receive_callback = wifi_spi_read_buffer;
         }break;
 
+#if PWA_ENABLED
         case SEEKFREE_ASSISTANT_WIFI_SPI_PWA:
         {
             seekfree_assistant_transfer_callback = wifi_spi_pwa_send_buffer;
             seekfree_assistant_receive_callback = wifi_spi_pwa_read_buffer;
         }break;
+#endif
 
         default:
         {

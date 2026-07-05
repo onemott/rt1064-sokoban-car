@@ -1,6 +1,8 @@
 #ifndef _MY_ALL_HEADFILE_H
 #define _MY_ALL_HEADFILE_H
 
+#include "project_compile_switches.h"
+
 // ============================================================
 // IMU2 全局开关 — 唯一真源 (single source of truth, 2026-06-27 统一)
 //   0 = 不参与编译 (默认). imu963ra_b.c / main.c / motion_model.c 全部 #if 块剔除.

@@ -24,11 +24,12 @@
       (独立线程 pwa_disp 优先级 20, 避免 soft SPI 阻塞参数解析)
 
   系统完全由宏 PWA_ENABLED 控制:
-    PWA_ENABLED = 0: 全部代码剔除, wifi_spi_demo 创建原 joystick 线程
+    PWA_ENABLED = 0: PWA 主实现 / ISR 采样 / PWA 线程 / PWA 专用 WiFi-SPI 回调与诊断接口剔除,
+                     wifi_spi_demo 创建原 joystick 线程
     PWA_ENABLED = 1 (当前默认, 已开启): 启用调参系统
 
-  启用方法: 编辑 Project/CODE/parameter_wifi_adjustment.h
-    把 #define PWA_ENABLED 改为 1, 重新编译烧录
+  启用方法: 编辑 Project/CODE/project_compile_switches.h
+    修改 #define PWA_ENABLED, 重新编译烧录
 
 
 二、启用前提
@@ -357,8 +358,8 @@
 
 
 十二、注意事项
-  1. PWA_ENABLED=0: 系统完全剔除, wifi_spi_demo 创建原 joystick 线程,
-     display_enabled 时创建原 display 线程, 不影响任何原有功能
+  1. PWA_ENABLED=0: PWA 主实现 / ISR 采样 / PWA 线程 / PWA 专用 WiFi-SPI 回调与诊断接口剔除,
+     wifi_spi_demo 创建原 joystick 线程, display_enabled 时创建原 display 线程, 不影响任何原有功能
   2. PWA_ENABLED=1 (当前): wifi_spi_demo 创建 pwa 线程 (不创建 joystick 线程),
      display_enabled 时创建 pwa_disp 显示线程 (PWA 独占 IPS200PRO).
      调参期间无 joystick 遥控 (单 WiFi-SPI 模块二选一)
@@ -391,8 +392,9 @@
 
 
 十四、相关文件
+  - project_compile_switches.h    : 项目级编译开关唯一入口 (PWA_ENABLED)
   - parameter_wifi_adjustment.c  : PWA 主实现 (pwa_apply_param/pwa_handle_param/pwa_thread_entry/pwa_display_thread_entry)
-  - parameter_wifi_adjustment.h  : PWA 接口 (PWA_COMBO_COUNT/PWA_PARAM_CHANNELS/PWA_ENABLED)
+  - parameter_wifi_adjustment.h  : PWA 接口 (PWA_COMBO_COUNT/PWA_PARAM_CHANNELS)
   - seekfree_assistant.c         : V1 协议 (oscilloscope_send/debug_param_analysis)
   - seekfree_assistant_interface.c : 传输层 (WIFI_SPI 回调挂载)
   - zf_device_wifi_spi.c         : WIFI_SPI 驱动 (send_buffer/read_buffer + RX 诊断辅助函数)

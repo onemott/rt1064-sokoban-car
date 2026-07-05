@@ -24,12 +24,14 @@ static volatile uint32 wifi_spi_diag_read_calls;
 static volatile uint32 wifi_spi_diag_read_bytes;
 static volatile uint32 wifi_spi_diag_data_packets;
 static volatile uint32 wifi_spi_diag_wait_timeouts;
+#if PWA_ENABLED
 static volatile uint32 wifi_spi_diag_pwa_send_calls;
 static volatile uint32 wifi_spi_diag_pwa_read_calls;
 static volatile uint32 wifi_spi_diag_pwa_send_timeouts;
 static volatile uint32 wifi_spi_diag_pwa_read_timeouts;
 static volatile uint32 wifi_spi_diag_pwa_send_busy_skips;
 static volatile uint32 wifi_spi_diag_pwa_read_busy_skips;
+#endif
 static volatile uint8  wifi_spi_diag_last_reply_cmd;
 static volatile uint16 wifi_spi_diag_last_reply_len;
 static volatile uint8  wifi_spi_diag_last_bytes[8];
@@ -532,6 +534,7 @@ uint32 wifi_spi_send_buffer (const uint8 *buffer, uint32 length)
 // 返回参数     uint32          剩余未发送的长度
 // 备注信息     短超时 + 有限清包: 允许丢示波器帧, 不允许 PWA 线程被长时间阻塞
 //-------------------------------------------------------------------------------------------------------------------
+#if PWA_ENABLED
 uint32 wifi_spi_pwa_send_buffer (const uint8 *buffer, uint32 length)
 {
     assert(NULL != buffer);
@@ -594,6 +597,7 @@ uint32 wifi_spi_pwa_send_buffer (const uint8 *buffer, uint32 length)
     wifi_spi_mutex = WIFI_SPI_IDLE;
     return length;
 }
+#endif /* PWA_ENABLED */
 
 //-------------------------------------------------------------------------------------------------------------------
 // 函数简介     WIFI SPI 字符串发送函数并同步接收数据
@@ -703,6 +707,7 @@ uint32 wifi_spi_read_buffer (uint8 *buffer, uint32 length)
 // 返回参数     uint32          实际读取数据长度
 // 备注信息     短超时 + 最多清有限 DATA_START 包, 防止调参线程阻塞导致示波器一起停
 //-------------------------------------------------------------------------------------------------------------------
+#if PWA_ENABLED
 uint32 wifi_spi_pwa_read_buffer (uint8 *buffer, uint32 length)
 {
     assert(NULL != buffer);
@@ -781,6 +786,7 @@ uint32 wifi_spi_pwa_read_buffer (uint8 *buffer, uint32 length)
 
     return write_length;
 }
+#endif /* PWA_ENABLED */
 
 //-------------------------------------------------------------------------------------------------------------------
 // RX DIAG: 暴露 read_buffer / FIFO 状态, 供 WiFi-SPI 下行排查使用
@@ -792,12 +798,14 @@ uint32 wifi_spi_get_read_calls(void) { return wifi_spi_diag_read_calls; }
 uint32 wifi_spi_get_read_bytes(void) { return wifi_spi_diag_read_bytes; }
 uint32 wifi_spi_get_data_packets(void) { return wifi_spi_diag_data_packets; }
 uint32 wifi_spi_get_wait_timeouts(void) { return wifi_spi_diag_wait_timeouts; }
+#if PWA_ENABLED
 uint32 wifi_spi_get_pwa_send_calls(void) { return wifi_spi_diag_pwa_send_calls; }
 uint32 wifi_spi_get_pwa_read_calls(void) { return wifi_spi_diag_pwa_read_calls; }
 uint32 wifi_spi_get_pwa_send_timeouts(void) { return wifi_spi_diag_pwa_send_timeouts; }
 uint32 wifi_spi_get_pwa_read_timeouts(void) { return wifi_spi_diag_pwa_read_timeouts; }
 uint32 wifi_spi_get_pwa_send_busy_skips(void) { return wifi_spi_diag_pwa_send_busy_skips; }
 uint32 wifi_spi_get_pwa_read_busy_skips(void) { return wifi_spi_diag_pwa_read_busy_skips; }
+#endif
 uint8  wifi_spi_get_last_reply_cmd(void) { return wifi_spi_diag_last_reply_cmd; }
 uint16 wifi_spi_get_last_reply_len(void) { return wifi_spi_diag_last_reply_len; }
 uint8  wifi_spi_get_last_read_byte(uint8 index)

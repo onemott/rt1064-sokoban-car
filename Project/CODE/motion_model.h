@@ -1,5 +1,6 @@
 #ifndef _MOTION_MODEL_H_
 #define _MOTION_MODEL_H_
+#include "project_compile_switches.h"
 #include "common.h"
 #include "PID.h"
 #include "matrix_math.h"
@@ -655,8 +656,10 @@ extern float g_pos_kp_taper_scale_3;
 extern float g_pos_kd_taper_scale_1;
 extern float g_pos_kd_taper_scale_2;
 extern float g_pos_kd_taper_scale_3;
+#if PWA_ENABLED
 extern float g_pwa_move_total_dist_cm;
 extern float g_pwa_move_remain_dist_cm;
+#endif
 
 typedef struct {
     float start_x_cm;

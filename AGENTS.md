@@ -318,6 +318,7 @@ cd D:\Desktop\RTT1064V8\rt1064-sokoban-car\phone-debugger
 - **当前协议**: `Project/CODE/seekfree_assistant.c` 内部按 V1 帧格式工作:
   - 示波器: `AA | (0x10 | channel_num) | check_sum | length | float...`
   - 参数: `55 | 0x20 | channel | check_sum | float`
+- **PWA 总开关唯一入口**: `Project/CODE/project_compile_switches.h` 中的 `PWA_ENABLED`。`PWA_ENABLED=0` 时 PWA 主实现、PIT 采样、PWA 线程、PWA 专用 WiFi-SPI 回调/诊断接口都从编译边界剔除; WiFi-SPI 回到原 UDP joystick/display_demo 行为。
 - **PWA 主循环顺序**: 示波器 5ms 一帧; 参数轮询默认 20ms 一次, 轮询发生时先 `seekfree_assistant_debug_param_analysis()` 主动拉取参数, 再 `pwa_oscilloscope_send()` 发送示波器。
 - **PWA 安全诊断**: shell 命令 `pwa_status` 可查看 PWA 线程阶段、心跳、参数更新计数、示波器发送尝试和 WiFi-SPI PWA 短超时/忙跳过计数。
 - **屏幕正式显示**: `Combo N: <主题>` + `ch1..ch7` 参数名和值; `OK/C/B/P`、`RAW` 只属于历史临时诊断显示, 当前不再显示。

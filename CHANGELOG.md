@@ -1,5 +1,13 @@
 # Changelog
 
+## PWA 总开关语义对齐 — 2026-07-05
+
+### Changed
+
+- 新增 `project_compile_switches.h` 作为 `PWA_ENABLED` 唯一编译期开关入口, 默认仍保持启用。
+- 删除 `parameter_wifi_adjustment.h/.c` 内部分散的 `PWA_ENABLED` 兜底定义, 避免不同编译单元因 include 顺序看到不同默认值。
+- `PWA_ENABLED=0` 时同步剔除 PWA 专用 WiFi-SPI 回调、PWA 诊断 getter、PWA extern 声明与 seekfree_assistant PWA case, 行为回到原 UDP joystick/display_demo 路径。
+
 ## 角度环单独调试宏 — 2026-07-05
 
 ### Changed
