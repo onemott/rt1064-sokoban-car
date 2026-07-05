@@ -397,6 +397,7 @@ static void pid_tuning_bootstrap_if_needed(void)
     case PID_TUNING_MODE_CHASSIS_ANGLE:
         s_pid_tuning_angle_target_deg = pid_tuning_wrap_angle_deg(current_angle);
         AngleSetpoint = s_pid_tuning_angle_target_deg;
+        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_TURN);
         SysAnglePID_flag = 1;
         break;
     case PID_TUNING_MODE_WHEEL_POSITION:
@@ -717,6 +718,7 @@ void pid_tuning_control_pre_update(void)
     move_stop();
 
     if (PID_TUNING_SELECTED_MODE == PID_TUNING_MODE_CHASSIS_ANGLE) {
+        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_TURN);
         SysAnglePID_flag = 1;
         AngleSetpoint = s_pid_tuning_angle_target_deg;
     } else {

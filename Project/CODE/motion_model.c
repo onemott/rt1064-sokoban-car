@@ -242,6 +242,7 @@ float SysAPID_MaxI = 5.0f;
 float SysAPID_MaxO = 15.0f ;//15.0f;
 #endif
 uint8 SysAnglePID_flag = 0;
+volatile int g_motion_angle_pid_mode = MOTION_ANGLE_PID_MODE_HOLD;
 float AngleSetpoint = 0.0f; // Initialized by IMU (zf_device_imu963ra.c)
 
 // PID Internal Config
@@ -2663,6 +2664,28 @@ void update_motion_ramp(void)
 }
 
 // --- Angle PID ---
+void motion_angle_pid_set_mode(int mode)
+{
+    if (mode != MOTION_ANGLE_PID_MODE_TURN) {
+        mode = MOTION_ANGLE_PID_MODE_HOLD;
+    }
+    g_motion_angle_pid_mode = mode;
+}
+
+int motion_angle_pid_get_mode(void)
+{
+    return g_motion_angle_pid_mode;
+}
+
+static float motion_angle_pid_gyro_z_dps(void)
+{
+#if IMU2_ENABLED
+    return g_imu2_alive ? (gyro_z_dps + g_gyro_z_dps_b_shared) * 0.5f : gyro_z_dps;
+#else
+    return gyro_z_dps;
+#endif
+}
+
 void SysAnglePID_Control(float target_angle, float current_angle, float dt)
 {
     // NaN/INF 守卫：扩到 target_angle。原版只挡了 current_angle，
@@ -2694,7 +2717,39 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
     while (error > 180) error -= 360;
     while (error < -180) error += 360;
 
-    PID_Calculate_Positional(&angle_pid, error, 0);
+    if (g_motion_angle_pid_mode == MOTION_ANGLE_PID_MODE_TURN) {
+        // TURN: rotate to a requested angle; keep the legacy angle-error PID.
+        PID_Calculate_Positional(&angle_pid, error, 0);
+    } else {
+        // HOLD: small angle-error correction + direct gyro-rate damping.
+        // Use |Kd| as damping strength; keep the old "deg per control tick" scale with gyro_z_dps * dt.
+        angle_pid.Target = error;
+        angle_pid.Measured = 0.0f;
+        angle_pid.Error = error;
+        if (angle_pid.DeadZone > 0.0f &&
+            angle_pid.Error < angle_pid.DeadZone &&
+            angle_pid.Error > -angle_pid.DeadZone) {
+            angle_pid.Error = 0.0f;
+        }
+
+        angle_pid.Integral += angle_pid.Error;
+        if (angle_pid.MaxIntegral > 0.0f) {
+            if (angle_pid.Integral > angle_pid.MaxIntegral) angle_pid.Integral = angle_pid.MaxIntegral;
+            else if (angle_pid.Integral < -angle_pid.MaxIntegral) angle_pid.Integral = -angle_pid.MaxIntegral;
+        }
+
+        const float gyro_delta_deg = motion_angle_pid_gyro_z_dps() * dt;
+        const float gyro_damping_kd = fabsf(angle_pid.Kd);
+        angle_pid.Out = angle_pid.Kp * angle_pid.Error +
+                        angle_pid.Ki * angle_pid.Integral -
+                        gyro_damping_kd * gyro_delta_deg;
+
+        if (angle_pid.MaxOut > 0.0f) {
+            if (angle_pid.Out > angle_pid.MaxOut) angle_pid.Out = angle_pid.MaxOut;
+            else if (angle_pid.Out < -angle_pid.MaxOut) angle_pid.Out = -angle_pid.MaxOut;
+        }
+        angle_pid.Last_Error = angle_pid.Error;
+    }
 
     // Output assignment
     SysAnglePID_out = angle_pid.Out;
@@ -3217,6 +3272,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
 
                     joystick_vel.vx = r_v_fwd;
                     joystick_vel.vy = r_v_left;
+                    motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
                     SysAnglePID_flag = 1;
                     joystick_vel.omega = 0.0f;
                     if (last_cmd_log_tick == 0 || (current_tick - last_cmd_log_tick) >= 200) {
@@ -3948,6 +4004,7 @@ void move_pure_pursuit(PathPoint* path, int num_points) {
 
         joystick_vel.vx = r_v_fwd;
         joystick_vel.vy = r_v_left;
+        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
         SysAnglePID_flag = 1;
         joystick_vel.omega = 0.0f; 
         
@@ -4249,6 +4306,7 @@ void calibrate_position_with_openart(int target_row, int target_col) {
             joystick_vel.vx = r_v_fwd;
             joystick_vel.vy = r_v_left;
             joystick_vel.omega = 0;
+            motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
             SysAnglePID_flag = 1;
             rt_hw_interrupt_enable(level);
         }
@@ -4322,6 +4380,7 @@ void set_current_position_from_grid(int row, int col) {
     {
         rt_base_t level = rt_hw_interrupt_disable();
         current_angle_start_flag = 1;
+        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
         SysAnglePID_flag = 1;
         rt_hw_interrupt_enable(level);
     }
@@ -4360,6 +4419,7 @@ void set_current_position_from_abs_grid(float row_1based, float col_1based) {
     {
         rt_base_t level = rt_hw_interrupt_disable();
         current_angle_start_flag = 1;
+        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
         SysAnglePID_flag = 1;
         rt_hw_interrupt_enable(level);
     }
@@ -4417,6 +4477,7 @@ void reset_odometry_for_second_departure(void)
     {
         rt_base_t level = rt_hw_interrupt_disable();
         current_angle_start_flag = 1;
+        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
         SysAnglePID_flag = 1;
         rt_hw_interrupt_enable(level);
     }

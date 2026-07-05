@@ -114,6 +114,8 @@
   4. 角度环: SysAnglePID_kp / ki / kd / SysAPID_MaxI / SysAPID_MaxO /
      SysAnglePID_InputDeadZoneThr
      - PWA 改 RAM 运行期变量, SysAnglePID_Control 每拍刷新到内部 PID 结构体
+     - 控制模式分两类: 转向到指定角度时使用角度误差 PID; 航向保持时使用角度误差回正
+       + 陀螺仪实时角速度阻尼, 其中 |kd| 在 HOLD 模式下作为角速度阻尼强度
 
 
 七、25 个 Combo 参数映射表 (详细)
@@ -256,6 +258,8 @@
     ch7 = (保留未用)
     注: SysAnglePID_Control 每拍刷新 Kp/Ki/Kd/MaxI/MaxO/DeadZone, PWA 改 RAM 立即生效,
         断电丢失; AngleSetpoint / SysAnglePID_flag 不属于本 combo.
+        TURN 模式用于旋转到指定角度, 保留角度误差 PID; HOLD 模式用于行进航向保持,
+        Kp/Ki 按角度误差回正, |Kd| 直接阻尼陀螺仪实时角速度.
 
 
 八、Profile 网格全览 (g_profile_grid[dist][axis])

@@ -794,6 +794,11 @@ void mecanum_update_closed_loop(void);
 void update_motion_ramp(void); // New periodic ramp function
 
 // --- PID Control ---
+#define MOTION_ANGLE_PID_MODE_HOLD  (0)
+#define MOTION_ANGLE_PID_MODE_TURN  (1)
+extern volatile int g_motion_angle_pid_mode;
+void motion_angle_pid_set_mode(int mode);
+int motion_angle_pid_get_mode(void);
 void SysAnglePID_Control(float target_angle, float current_angle, float dt);
 
 // --- High Level Move API ---

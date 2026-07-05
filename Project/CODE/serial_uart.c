@@ -2271,6 +2271,7 @@ static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter)
            SysAnglePID_flag = 0;
            rt_thread_delay(100);
            current_angle_start_flag = 1;
+           motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
            SysAnglePID_flag = 1;
            start_diag_dump_context("handoff_complete_before_solve_now",
                                    "auto",

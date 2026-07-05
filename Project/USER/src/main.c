@@ -686,6 +686,7 @@ void main(void)
 //------------------------------------------------
 #if ENABLE_TURN_DRIFT_CORRECTION
 			current_angle_start_flag = 1;
+			motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
 			SysAnglePID_flag = 1;
 #endif
 
@@ -861,6 +862,7 @@ void main(void)
 			SysAnglePID_flag = 0;
 			rt_thread_delay(100);
 			current_angle_start_flag = 1;
+			motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
 			SysAnglePID_flag = 1;
 			set_pose_observer_enabled(1);//启动位姿观测器
 			set_visual_target_tracking_enabled(1);
