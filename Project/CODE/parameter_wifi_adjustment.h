@@ -65,7 +65,7 @@ extern int g_pwa_combo;                 /* current combo 0..19, set by ch8 */
  *   独占 wifi_spi, 使用 seekfree_assistant V1 官方协议:
  *     - seekfree_assistant_oscilloscope_send 发送示波器波形 (V1 帧 0xAA)
  *     - seekfree_assistant_debug_param_analysis 解析上位机下发的参数 (V1 帧 0x55)
- *   循环节拍 5ms. */
+ *   线程节拍 5ms; 示波器 5ms 一帧, 参数轮询 20ms 一次. */
 void pwa_thread_entry(void *parameter);
 
 #endif /* PWA_ENABLED */

@@ -113,6 +113,12 @@ void seekfree_assistant_interface_init (seekfree_assistant_transfer_device_enum 
             seekfree_assistant_receive_callback = wifi_spi_read_buffer;
         }break;
 
+        case SEEKFREE_ASSISTANT_WIFI_SPI_PWA:
+        {
+            seekfree_assistant_transfer_callback = wifi_spi_pwa_send_buffer;
+            seekfree_assistant_receive_callback = wifi_spi_pwa_read_buffer;
+        }break;
+
         default:
         {
             // 根据自己的需求 自行实现seekfree_assistant_transfer与seekfree_assistant_receive函数，完成数据的收发

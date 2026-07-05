@@ -1,8 +1,21 @@
 # Changelog
 
+## PWA WiFi-SPI 收发安全优化 — 2026-07-05
+
+### Changed
+
+- PWA 改挂 `SEEKFREE_ASSISTANT_WIFI_SPI_PWA` 专用回调, WiFi-SPI 收/发使用短超时, 避免 1000ms 等待卡住 pwa 线程。
+- 示波器仍 5ms 一帧; 参数轮询降回 20ms 一次, 轮询发生时仍保持先收参数、再发示波器。
+- 参数解析单轮最多处理 `SEEKFREE_ASSISTANT_DEBUG_PARAM_MAX` 个包, 异常数据不会无限占用一次轮询。
+- 新增 `pwa_status` shell 命令, 输出 pwa 阶段/心跳/参数更新/示波器尝试/WiFi-SPI PWA 短超时和 busy 跳过计数。
+
+### Note
+
+- 已验证正常基线仍是 `baseline/pwa-v1-normal-2026-07-05`; 本安全优化需用户刷板复测后再决定是否替换基线。
+
 ## PWA 调参系统正常基线 — 2026-07-05
 
-> **当前状态被确认为 PWA 调参系统功能完全正常的基线。后续若出现异常, 优先对照/回退参考标签 `baseline/pwa-v1-normal-2026-07-05`。**
+> **标签 `baseline/pwa-v1-normal-2026-07-05` 对应的状态被确认为 PWA 调参系统功能完全正常的已验证基线。后续若出现异常, 优先对照/回退参考该标签。**
 
 ### Baseline
 

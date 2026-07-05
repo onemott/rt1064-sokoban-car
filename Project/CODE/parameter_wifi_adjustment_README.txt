@@ -49,9 +49,10 @@
     - isr.c #if PWA_ENABLED 守门
 
   PWA 主线程 (优先级 15):
-    - 5ms polling: seekfree_assistant_debug_param_analysis (参数接收, V1 帧)
+    - 20ms polling: seekfree_assistant_debug_param_analysis (参数接收, V1 帧)
     - 5ms 节拍: pwa_oscilloscope_send (从 ring 取一帧发送, 200Hz)
-    - 顺序固定为先收参数、再发示波器, 优先主动拉取 WiFi-SPI 下行
+    - 参数轮询发生时先收参数、再发示波器, 优先主动拉取 WiFi-SPI 下行
+    - PWA 使用 WiFi-SPI 短超时回调: 允许丢示波器帧/跳过本次轮询, 不允许长时间卡住 pwa 线程
 
   显示线程 pwa_disp (优先级 20, 低于主线程):
     - 200ms 刷新: pwa_display_update (标题 + 7 个参数 label_printf)
@@ -292,6 +293,7 @@
   4. combo 4-7 的 profile 不自动生效: 写入全局变量, 下次运动规划时使用
   5. 偏置单位: 脉冲/5ms, 与 encoder 反馈同单位 (不是百分比), 一般 ±10 以内
   6. 采样: 5ms PIT_CH0 中断采样 + SPSC ring buffer[8] + 5ms 线程发送 (200Hz)
+  7. PWA 诊断: shell 执行 pwa_status 可看 pwa 阶段、心跳、参数更新、示波器发送尝试、WiFi-SPI 短超时/忙跳过计数
 
 
 十四、相关文件

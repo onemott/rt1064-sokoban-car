@@ -2266,11 +2266,6 @@
               <FilePath>..\CODE\serial_uart.h</FilePath>
             </File>
             <File>
-              <FileName>My_all_headfile.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\CODE\My_all_headfile.h</FilePath>
-            </File>
-            <File>
               <FileName>display_demo.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\CODE\display_demo.c</FilePath>
@@ -2334,11 +2329,6 @@
               <FileName>fault_monitor.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\fault_monitor.h</FilePath>
-            </File>
-            <File>
-              <FileName>maps.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\CODE\maps.h</FilePath>
             </File>
             <File>
               <FileName>zf_device_ips200pro.c</FileName>
@@ -2434,6 +2424,16 @@
               <FileName>zf_device_imu963ra_b.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\zf_device_imu963ra_b.h</FilePath>
+            </File>
+            <File>
+              <FileName>maps.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\maps.h</FilePath>
+            </File>
+            <File>
+              <FileName>My_all_headfile.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\My_all_headfile.h</FilePath>
             </File>
             <File>
               <FileName>parameter_wifi_adjustment.c</FileName>
@@ -4723,11 +4723,6 @@
               <FilePath>..\CODE\serial_uart.h</FilePath>
             </File>
             <File>
-              <FileName>My_all_headfile.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\CODE\My_all_headfile.h</FilePath>
-            </File>
-            <File>
               <FileName>display_demo.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\CODE\display_demo.c</FilePath>
@@ -4791,11 +4786,6 @@
               <FileName>fault_monitor.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\fault_monitor.h</FilePath>
-            </File>
-            <File>
-              <FileName>maps.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\CODE\maps.h</FilePath>
             </File>
             <File>
               <FileName>zf_device_ips200pro.c</FileName>
@@ -4891,6 +4881,16 @@
               <FileName>zf_device_imu963ra_b.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\zf_device_imu963ra_b.h</FilePath>
+            </File>
+            <File>
+              <FileName>maps.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\maps.h</FilePath>
+            </File>
+            <File>
+              <FileName>My_all_headfile.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\My_all_headfile.h</FilePath>
             </File>
             <File>
               <FileName>parameter_wifi_adjustment.c</FileName>

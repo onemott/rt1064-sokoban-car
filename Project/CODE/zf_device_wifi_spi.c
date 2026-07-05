@@ -7,6 +7,8 @@
 #define WIFI_CONNECT_TIME_OUT       10000       // 单位毫秒
 #define SOCKET_CONNECT_TIME_OUT     50000       // 单位毫秒
 #define OTHER_TIME_OUT              1000        // 单位毫秒
+#define PWA_TIME_OUT                1           // 单位毫秒: PWA 回调短超时, 防止调参线程被 WiFi-SPI 长时间卡住
+#define PWA_DRAIN_PACKET_MAX        2           // PWA 单次收发最多顺手清理的 DATA_START 包数量
 
 char wifi_spi_version[12];                      // 保存模块固件版本信息
 char wifi_spi_mac_addr[20];                     // 保存模块MAC地址信息
@@ -21,6 +23,12 @@ static volatile uint32 wifi_spi_diag_read_calls;
 static volatile uint32 wifi_spi_diag_read_bytes;
 static volatile uint32 wifi_spi_diag_data_packets;
 static volatile uint32 wifi_spi_diag_wait_timeouts;
+static volatile uint32 wifi_spi_diag_pwa_send_calls;
+static volatile uint32 wifi_spi_diag_pwa_read_calls;
+static volatile uint32 wifi_spi_diag_pwa_send_timeouts;
+static volatile uint32 wifi_spi_diag_pwa_read_timeouts;
+static volatile uint32 wifi_spi_diag_pwa_send_busy_skips;
+static volatile uint32 wifi_spi_diag_pwa_read_busy_skips;
 static volatile uint8  wifi_spi_diag_last_reply_cmd;
 static volatile uint16 wifi_spi_diag_last_reply_len;
 static volatile uint8  wifi_spi_diag_last_bytes[8];
@@ -452,7 +460,8 @@ uint32 wifi_spi_send_buffer (const uint8 *buffer, uint32 length)
 {
     uint16 send_length;
     wifi_spi_packets_struct temp_packets;
-    
+    temp_packets.head.command = WIFI_SPI_REPLY_DATA_END;
+
     // 检查WIFI SPI状态，如果在其他中断或者线程中已经发起了通讯，则本次不能发送数据
     if(WIFI_SPI_IDLE == wifi_spi_mutex)
     {
@@ -508,6 +517,76 @@ uint32 wifi_spi_send_buffer (const uint8 *buffer, uint32 length)
         }
         wifi_spi_mutex = WIFI_SPI_IDLE;
     }
+    return length;
+}
+
+//-------------------------------------------------------------------------------------------------------------------
+// 函数简介     PWA 专用 WIFI SPI 数据块发送函数
+// 参数说明     *buff           需要发送的数据地址
+// 参数说明     length          发送长度
+// 返回参数     uint32          剩余未发送的长度
+// 备注信息     短超时 + 有限清包: 允许丢示波器帧, 不允许 PWA 线程被长时间阻塞
+//-------------------------------------------------------------------------------------------------------------------
+uint32 wifi_spi_pwa_send_buffer (const uint8 *buffer, uint32 length)
+{
+    assert(NULL != buffer);
+    uint16 send_length;
+    uint8 drain_count = 0;
+    wifi_spi_packets_struct temp_packets;
+    temp_packets.head.command = WIFI_SPI_REPLY_DATA_END;
+    wifi_spi_diag_pwa_send_calls++;
+
+    if(WIFI_SPI_IDLE != wifi_spi_mutex)
+    {
+        wifi_spi_diag_pwa_send_busy_skips++;
+        return length;
+    }
+
+    wifi_spi_mutex = WIFI_SPI_BUSY;
+    while(length)
+    {
+        send_length = length > WIFI_SPI_TRANSFER_SIZE ? WIFI_SPI_TRANSFER_SIZE : length;
+        if(wifi_spi_wait_idle(PWA_TIME_OUT))
+        {
+            wifi_spi_diag_pwa_send_timeouts++;
+            break;
+        }
+
+        wifi_spi_transfer_data(buffer, &temp_packets, send_length);
+        wifi_spi_diag_last_reply_cmd = temp_packets.head.command;
+        wifi_spi_diag_last_reply_len = temp_packets.head.length;
+        if(((WIFI_SPI_REPLY_DATA_START == temp_packets.head.command) || (WIFI_SPI_REPLY_DATA_END == temp_packets.head.command)) &&
+           temp_packets.head.length)
+        {
+            fifo_write_buffer(&wifi_spi_fifo, temp_packets.buffer, temp_packets.head.length);
+        }
+
+        length -= send_length;
+        buffer += send_length;
+    }
+
+    while((WIFI_SPI_REPLY_DATA_START == temp_packets.head.command) && (drain_count < PWA_DRAIN_PACKET_MAX))
+    {
+        drain_count++;
+        if(wifi_spi_wait_idle(PWA_TIME_OUT))
+        {
+            wifi_spi_diag_pwa_send_timeouts++;
+            break;
+        }
+
+        temp_packets.head.command = WIFI_SPI_DATA;
+        temp_packets.head.length  = 0;
+        wifi_spi_transfer_command(&temp_packets, WIFI_SPI_RECVIVE_SIZE);
+        wifi_spi_diag_last_reply_cmd = temp_packets.head.command;
+        wifi_spi_diag_last_reply_len = temp_packets.head.length;
+        if(((WIFI_SPI_REPLY_DATA_START == temp_packets.head.command) || (WIFI_SPI_REPLY_DATA_END == temp_packets.head.command)) &&
+           temp_packets.head.length)
+        {
+            fifo_write_buffer(&wifi_spi_fifo, temp_packets.buffer, temp_packets.head.length);
+        }
+    }
+
+    wifi_spi_mutex = WIFI_SPI_IDLE;
     return length;
 }
 
@@ -609,6 +688,92 @@ uint32 wifi_spi_read_buffer (uint8 *buffer, uint32 length)
 }
 
 //-------------------------------------------------------------------------------------------------------------------
+// 函数简介     PWA 专用 WIFI SPI 读取缓冲区
+// 参数说明     *buff           接收缓冲区
+// 参数说明     length          读取数据长度
+// 返回参数     uint32          实际读取数据长度
+// 备注信息     短超时 + 最多清有限 DATA_START 包, 防止调参线程阻塞导致示波器一起停
+//-------------------------------------------------------------------------------------------------------------------
+uint32 wifi_spi_pwa_read_buffer (uint8 *buffer, uint32 length)
+{
+    assert(NULL != buffer);
+    uint32 fifo_read_length;
+    uint32 write_length = 0;
+    uint8 drain_count = 0;
+    wifi_spi_packets_struct temp_packets;
+    temp_packets.head.command = WIFI_SPI_REPLY_DATA_END;
+    wifi_spi_diag_read_calls++;
+    wifi_spi_diag_pwa_read_calls++;
+
+    if(fifo_used(&wifi_spi_fifo))
+    {
+        fifo_read_length = fifo_used(&wifi_spi_fifo);
+        fifo_read_length = length < fifo_read_length ? length : fifo_read_length;
+        fifo_read_buffer(&wifi_spi_fifo, buffer, &fifo_read_length, FIFO_READ_AND_CLEAN);
+        wifi_spi_diag_record_read_bytes(buffer, fifo_read_length);
+
+        buffer += fifo_read_length;
+        length -= fifo_read_length;
+        write_length += fifo_read_length;
+    }
+
+#if(1 == WIFI_SPI_READ_TRANSFER)
+    if((length != 0) && (WIFI_SPI_IDLE == wifi_spi_mutex))
+    {
+        wifi_spi_mutex = WIFI_SPI_BUSY;
+        do
+        {
+            if(WIFI_SPI_RECVIVE_SIZE > wifi_spi_fifo.size)
+            {
+                break;
+            }
+            if(wifi_spi_wait_idle(PWA_TIME_OUT))
+            {
+                wifi_spi_diag_wait_timeouts++;
+                wifi_spi_diag_pwa_read_timeouts++;
+                break;
+            }
+            temp_packets.head.command = WIFI_SPI_DATA;
+            temp_packets.head.length  = 0;
+            wifi_spi_transfer_command(&temp_packets, WIFI_SPI_RECVIVE_SIZE);
+            wifi_spi_diag_last_reply_cmd = temp_packets.head.command;
+            wifi_spi_diag_last_reply_len = temp_packets.head.length;
+            if(((WIFI_SPI_REPLY_DATA_START == temp_packets.head.command) || (WIFI_SPI_REPLY_DATA_END == temp_packets.head.command)) &&
+               temp_packets.head.length)
+            {
+                wifi_spi_diag_data_packets++;
+                if(length)
+                {
+                    fifo_read_length = length >= temp_packets.head.length ? temp_packets.head.length : length;
+                    memcpy(buffer, temp_packets.buffer, fifo_read_length);
+                    wifi_spi_diag_record_read_bytes(buffer, fifo_read_length);
+                    buffer += fifo_read_length;
+                    length -= fifo_read_length;
+                    write_length += fifo_read_length;
+                    if(fifo_read_length < temp_packets.head.length)
+                    {
+                        fifo_write_buffer(&wifi_spi_fifo, temp_packets.buffer + fifo_read_length, temp_packets.head.length - fifo_read_length);
+                    }
+                }
+                else
+                {
+                    fifo_write_buffer(&wifi_spi_fifo, temp_packets.buffer, temp_packets.head.length);
+                }
+            }
+            drain_count++;
+        }while((WIFI_SPI_REPLY_DATA_START == temp_packets.head.command) && (drain_count < PWA_DRAIN_PACKET_MAX));
+        wifi_spi_mutex = WIFI_SPI_IDLE;
+    }
+    else if((length != 0) && (WIFI_SPI_IDLE != wifi_spi_mutex))
+    {
+        wifi_spi_diag_pwa_read_busy_skips++;
+    }
+#endif
+
+    return write_length;
+}
+
+//-------------------------------------------------------------------------------------------------------------------
 // RX DIAG: 暴露 read_buffer / FIFO 状态, 供 WiFi-SPI 下行排查使用
 //-------------------------------------------------------------------------------------------------------------------
 uint8  wifi_spi_get_mutex(void)      { return (uint8)wifi_spi_mutex; }       /* 0=IDLE 1=BUSY */
@@ -618,6 +783,12 @@ uint32 wifi_spi_get_read_calls(void) { return wifi_spi_diag_read_calls; }
 uint32 wifi_spi_get_read_bytes(void) { return wifi_spi_diag_read_bytes; }
 uint32 wifi_spi_get_data_packets(void) { return wifi_spi_diag_data_packets; }
 uint32 wifi_spi_get_wait_timeouts(void) { return wifi_spi_diag_wait_timeouts; }
+uint32 wifi_spi_get_pwa_send_calls(void) { return wifi_spi_diag_pwa_send_calls; }
+uint32 wifi_spi_get_pwa_read_calls(void) { return wifi_spi_diag_pwa_read_calls; }
+uint32 wifi_spi_get_pwa_send_timeouts(void) { return wifi_spi_diag_pwa_send_timeouts; }
+uint32 wifi_spi_get_pwa_read_timeouts(void) { return wifi_spi_diag_pwa_read_timeouts; }
+uint32 wifi_spi_get_pwa_send_busy_skips(void) { return wifi_spi_diag_pwa_send_busy_skips; }
+uint32 wifi_spi_get_pwa_read_busy_skips(void) { return wifi_spi_diag_pwa_read_busy_skips; }
 uint8  wifi_spi_get_last_reply_cmd(void) { return wifi_spi_diag_last_reply_cmd; }
 uint16 wifi_spi_get_last_reply_len(void) { return wifi_spi_diag_last_reply_len; }
 uint8  wifi_spi_get_last_read_byte(uint8 index)

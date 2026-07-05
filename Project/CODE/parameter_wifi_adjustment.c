@@ -18,6 +18,18 @@
 #include <string.h>
 #include <math.h>
 
+#define PWA_PARAM_POLL_DIV      (4u)    /* 4 × 5ms = 20ms 参数轮询, 示波器仍保持 5ms */
+
+typedef enum
+{
+    PWA_STAGE_INIT = 0,
+    PWA_STAGE_LOOP,
+    PWA_STAGE_PARAM_RX,
+    PWA_STAGE_PARAM_HANDLE,
+    PWA_STAGE_OSC_SEND,
+    PWA_STAGE_DELAY,
+}pwa_stage_enum;
+
 /* --------------------------------------------------------------------------
  * Globals
  * ------------------------------------------------------------------------ */
@@ -35,6 +47,27 @@ static volatile uint8 g_pwa_osc_ring_tail;  /* 线程读位置 (消费者) */
 /* ---- IPS200PRO display (PWA 独占, 不与 display 线程并发) ---- */
 static uint16 s_pwa_page_id = 0;
 static uint16 s_pwa_label_ids[8] = {0};  /* [0]=title, [1..7]=ch1..7 */
+
+static volatile uint32 s_pwa_loop_count;
+static volatile uint32 s_pwa_last_tick;
+static volatile uint32 s_pwa_param_polls;
+static volatile uint32 s_pwa_param_updates;
+static volatile uint32 s_pwa_osc_attempts;
+static volatile uint8  s_pwa_stage = PWA_STAGE_INIT;
+
+static const char *pwa_stage_name(uint8 stage)
+{
+    switch ((pwa_stage_enum)stage)
+    {
+    case PWA_STAGE_INIT:         return "INIT";
+    case PWA_STAGE_LOOP:         return "LOOP";
+    case PWA_STAGE_PARAM_RX:     return "PARAM_RX";
+    case PWA_STAGE_PARAM_HANDLE: return "PARAM_HANDLE";
+    case PWA_STAGE_OSC_SEND:     return "OSC_SEND";
+    case PWA_STAGE_DELAY:        return "DELAY";
+    default:                     return "UNKNOWN";
+    }
+}
 
 /* --------------------------------------------------------------------------
  * pwa_decode_wheel_combo: combo 8-19 → (dir, param). param: 0=kp 1=ki 2=kd.
@@ -425,9 +458,10 @@ static void pwa_display_thread_entry(void *parameter)
 void pwa_thread_entry(void *parameter)
 {
     (void)parameter;
+    uint8 param_poll_div = PWA_PARAM_POLL_DIV - 1u;
 
-    /* wifi_spi 回调挂载 + V1 示波器配置 */
-    seekfree_assistant_interface_init(SEEKFREE_ASSISTANT_WIFI_SPI);
+    /* wifi_spi 回调挂载 + V1 示波器配置. PWA 使用短超时回调, 防止 WiFi-SPI 卡住调参线程. */
+    seekfree_assistant_interface_init(SEEKFREE_ASSISTANT_WIFI_SPI_PWA);
     seekfree_assistant_oscilloscope_config(&g_pwa_osc_cfg, PWA_OSC_CHANNEL_NUM, g_pwa_osc_buf);
 
     /* 显示刷新独立线程 (优先级 20 低于 PWA 主线程 15, label_printf 不再阻塞参数解析) */
@@ -441,22 +475,66 @@ void pwa_thread_entry(void *parameter)
 
     while (1)
     {
-        /* 参数解析: 5ms 一次, 先收后发, 优先主动 polling WIFI_SPI RX */
-        seekfree_assistant_debug_param_analysis(&g_pwa_debug_para);
-        for (uint8 i = 0; i < SEEKFREE_ASSISTANT_DEBUG_PARAM_MAX; i++)
+        s_pwa_stage = PWA_STAGE_LOOP;
+        s_pwa_loop_count++;
+        s_pwa_last_tick = rt_tick_get();
+
+        /* 参数解析: 20ms 一次, 轮询发生时先收后发, 优先主动 polling WIFI_SPI RX */
+        if (++param_poll_div >= PWA_PARAM_POLL_DIV)
         {
-            if (g_pwa_debug_para.update_flag[i])
+            param_poll_div = 0;
+            s_pwa_stage = PWA_STAGE_PARAM_RX;
+            s_pwa_param_polls++;
+            seekfree_assistant_debug_param_analysis(&g_pwa_debug_para);
+
+            s_pwa_stage = PWA_STAGE_PARAM_HANDLE;
+            for (uint8 i = 0; i < SEEKFREE_ASSISTANT_DEBUG_PARAM_MAX; i++)
             {
-                g_pwa_debug_para.update_flag[i] = 0;
-                pwa_handle_param(i + 1, g_pwa_debug_para.data[i]);  /* i=0→ch1 ... i=7→ch8 */
+                if (g_pwa_debug_para.update_flag[i])
+                {
+                    g_pwa_debug_para.update_flag[i] = 0;
+                    pwa_handle_param(i + 1, g_pwa_debug_para.data[i]);  /* i=0→ch1 ... i=7→ch8 */
+                    s_pwa_param_updates++;
+                }
             }
         }
 
         /* 示波器发送: 5ms 一帧 (200Hz 匹配速度环, 从 5ms 中断 ring 取数据) */
+        s_pwa_stage = PWA_STAGE_OSC_SEND;
+        s_pwa_osc_attempts++;
         pwa_oscilloscope_send();
 
+        s_pwa_stage = PWA_STAGE_DELAY;
         rt_thread_mdelay(5);  /* 5ms 节拍 (200Hz) */
     }
 }
+
+void pwa_status(void)
+{
+    rt_kprintf("[PWA] stage=%s(%u) loop=%u last_tick=%u poll=%u update=%u osc=%u combo=%d start_zone=%d.%02d\r\n",
+               pwa_stage_name(s_pwa_stage),
+               (unsigned)s_pwa_stage,
+               (unsigned)s_pwa_loop_count,
+               (unsigned)s_pwa_last_tick,
+               (unsigned)s_pwa_param_polls,
+               (unsigned)s_pwa_param_updates,
+               (unsigned)s_pwa_osc_attempts,
+               g_pwa_combo,
+               (int)g_pwa_start_zone_distance_cm_first,
+               (int)(fabsf(g_pwa_start_zone_distance_cm_first - (int)g_pwa_start_zone_distance_cm_first) * 100.0f));
+    rt_kprintf("[PWA-WIFI] calls send/read=%u/%u timeout send/read=%u/%u busy send/read=%u/%u fifo=%u mutex=%u last=%02X/%u bytes=%u\r\n",
+               (unsigned)wifi_spi_get_pwa_send_calls(),
+               (unsigned)wifi_spi_get_pwa_read_calls(),
+               (unsigned)wifi_spi_get_pwa_send_timeouts(),
+               (unsigned)wifi_spi_get_pwa_read_timeouts(),
+               (unsigned)wifi_spi_get_pwa_send_busy_skips(),
+               (unsigned)wifi_spi_get_pwa_read_busy_skips(),
+               (unsigned)wifi_spi_get_fifo_used(),
+               (unsigned)wifi_spi_get_mutex(),
+               (unsigned)wifi_spi_get_last_reply_cmd(),
+               (unsigned)wifi_spi_get_last_reply_len(),
+               (unsigned)wifi_spi_get_read_bytes());
+}
+MSH_CMD_EXPORT(pwa_status, print PWA runtime and WIFI-SPI safety counters);
 
 #endif /* PWA_ENABLED */

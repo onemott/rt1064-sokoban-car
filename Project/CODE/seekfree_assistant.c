@@ -476,6 +476,7 @@ void seekfree_assistant_debug_param_analysis (seekfree_assistant_debug_param_str
     seekfree_assistant_debug_param_cmd_struct *debug_param_cmd_obj = (seekfree_assistant_debug_param_cmd_struct *)packet_buffer;
     uint8   temp_sum = 0xFF;
     uint8   packet_sum = 0;
+    uint8   packet_count = 0;
     uint32  read_length = 0;
 
     // 尝试读取一个数据包
@@ -492,8 +493,10 @@ void seekfree_assistant_debug_param_analysis (seekfree_assistant_debug_param_str
     }
 
     while(  sizeof(seekfree_assistant_debug_param_cmd_struct)
-        <=  fifo_used(&seekfree_assistant_debug_param_fifo))
+        <=  fifo_used(&seekfree_assistant_debug_param_fifo)
+        &&  packet_count < SEEKFREE_ASSISTANT_DEBUG_PARAM_MAX)
     {   // 如果 FIFO 中数据量大于一个数据包 那么就进行解析
+        packet_count++;
         // 直接读一个数据包长度
         read_length = sizeof(seekfree_assistant_debug_param_cmd_struct);
         fifo_read_buffer(
