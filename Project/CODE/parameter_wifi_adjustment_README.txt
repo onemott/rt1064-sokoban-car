@@ -86,7 +86,7 @@
     channel 1-based (1..8), data[channel-1]
     上位机显示通道 0..7 对应 channel 1..8
 
-  上位机通道 7  =  ch8  =  切换 combo (发 0..20 选组合)
+  上位机通道 7  =  ch8  =  切换 combo (发 0..22 选组合)
   上位机通道 0..6  =  ch1..ch7  =  调当前 combo 的 7 个参数
 
   协议: 使用 seekfree_assistant V1 官方参数帧:
@@ -110,7 +110,7 @@
      - 每组: v_max / a_acc / a_dec
 
 
-七、21 个 Combo 参数映射表 (详细)
+七、23 个 Combo 参数映射表 (详细)
 
   ---- Combo 0-3: 4 向方向档 PID + 轮间偏置 ----
   Combo 0 = FWD PID+bias  (前进)
@@ -208,6 +208,27 @@
           encoder_clear_count(ENCODER_5/6) 已加 FOLLOWER_DISABLED 保护防干扰 PWM.
         用途: 涵道风扇产生下压力增大抓地力, 高速档(LONG)大脉宽, 精修档(SHORT)小脉宽.
 
+  ---- Combo 21: 位置环 PD + 三档死区 ----
+  标题: 位置环 PD+死区
+    ch1 = pKp   (g_pos_kp, 初值 POS_KP)
+    ch2 = pKd   (g_pos_kd, 初值 POS_KD)
+    ch3 = kdS   (g_pos_kd_short, SHORT 桶 KD, 初值 POS_KD_SHORT)
+    ch4 = dbN   (g_pos_deadband_cm_normal, NORMAL 桶到位死区 cm)
+    ch5 = dbL   (g_pos_deadband_cm_long, LONG 桶到位死区 cm)
+    ch6 = dbS   (g_pos_deadband_cm_short, SHORT 桶到位死区 cm)
+    ch7 = (保留未用)
+
+  ---- Combo 22: 位置环 Taper 距离/倍率 ----
+  标题: 位置环 Taper
+    ch1 = td1   (g_pos_taper_dist_1, 第 1 段软切换距离 cm)
+    ch2 = td2   (g_pos_taper_dist_2, 第 2 段软切换距离 cm)
+    ch3 = td3   (g_pos_taper_dist_3, 第 3 段软切换距离 cm)
+    ch4 = ts1   (g_pos_taper_scale_1, 第 1 段 KP/KD 倍率)
+    ch5 = ts2   (g_pos_taper_scale_2, 第 2 段 KP/KD 倍率)
+    ch6 = ts3   (g_pos_taper_scale_3, 第 3 段 KP/KD 倍率)
+    ch7 = (保留未用)
+    注: 初始值全部等于 motion_model.h 中当前宏值; PWA 改的是 RAM, 断电丢失.
+
 
 八、Profile 网格全览 (g_profile_grid[dist][axis])
 
@@ -284,12 +305,13 @@
   4. g_profile_grid 原 const 已去除 (支持在线改), 功能不变
   5. START_ZONE_DISTANCE_CM_FIRST 原 #define, 现改为运行时变量
      g_pwa_start_zone_distance_cm_first (初值 300.0f, 等于原宏)
-  6. 使用 seekfree_assistant V1 官方帧格式, 不自创协议; V2 上位机已判定不稳定, 不作为默认链路
-  7. 扩展新增参数: 在 pwa_apply_param + pwa_get_param_info 里用预留组合添加 case
+  6. 位置环 POS_KP/POS_KD/死区/taper 原宏值保留为默认值, PWA 读取运行时变量 g_pos_*
+  7. 使用 seekfree_assistant V1 官方帧格式, 不自创协议; V2 上位机已判定不稳定, 不作为默认链路
+  8. 扩展新增参数: 在 pwa_apply_param + pwa_get_param_info 里用预留组合添加 case
 
 
 十三、关键点
-  1. ch8 (上位机通道7) 是元通道: 不发参数值, 发 0..20 切换 combo
+  1. ch8 (上位机通道7) 是元通道: 不发参数值, 发 0..22 切换 combo
   2. combo 0-3 的 PID 4 轮同步写: 一次写 4 个轮, 不能单独调某轮
      (要单独调某轮需改 pwa_apply_param case 0-3 代码)
   3. combo 0-3 写入后立即 speed_pid_apply_direction(): PID 参数实时生效

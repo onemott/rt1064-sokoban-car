@@ -635,6 +635,18 @@ typedef struct {
 } MotionProfileConfig;
 
 extern MotionProfileConfig g_profile_grid[3][2];
+extern float g_pos_kp;
+extern float g_pos_kd;
+extern float g_pos_kd_short;
+extern float g_pos_deadband_cm_normal;
+extern float g_pos_deadband_cm_long;
+extern float g_pos_deadband_cm_short;
+extern float g_pos_taper_dist_1;
+extern float g_pos_taper_dist_2;
+extern float g_pos_taper_dist_3;
+extern float g_pos_taper_scale_1;
+extern float g_pos_taper_scale_2;
+extern float g_pos_taper_scale_3;
 extern float g_pwa_move_total_dist_cm;
 extern float g_pwa_move_remain_dist_cm;
 

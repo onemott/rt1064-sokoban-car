@@ -36,7 +36,7 @@ typedef enum
 /* --------------------------------------------------------------------------
  * Globals
  * ------------------------------------------------------------------------ */
-int g_pwa_combo = 0;                     /* current combo 0..19, set by ch8 */
+int g_pwa_combo = 0;                     /* current combo 0..22, set by ch8 */
 
 static seekfree_assistant_oscilloscope_struct g_pwa_osc_cfg;
 static float g_pwa_osc_buf[PWA_OSC_CHANNEL_NUM];
@@ -198,6 +198,32 @@ static void pwa_apply_param(int combo, int ch, float val)
         }
         break;
     }
+    case 21:   /* 位置环 PD + 三档死区 */
+    {
+        switch (ch)
+        {
+        case 1: g_pos_kp = val; break;
+        case 2: g_pos_kd = val; break;
+        case 3: g_pos_kd_short = val; break;
+        case 4: g_pos_deadband_cm_normal = val; break;
+        case 5: g_pos_deadband_cm_long = val; break;
+        case 6: g_pos_deadband_cm_short = val; break;
+        }
+        break;
+    }
+    case 22:   /* 位置环 taper 距离/倍率 */
+    {
+        switch (ch)
+        {
+        case 1: g_pos_taper_dist_1 = val; break;
+        case 2: g_pos_taper_dist_2 = val; break;
+        case 3: g_pos_taper_dist_3 = val; break;
+        case 4: g_pos_taper_scale_1 = val; break;
+        case 5: g_pos_taper_scale_2 = val; break;
+        case 6: g_pos_taper_scale_3 = val; break;
+        }
+        break;
+    }
     default: break;
     }
 }
@@ -231,6 +257,8 @@ static const char* pwa_get_combo_title(int combo)
     case 18: return "右移 ki/轮";
     case 19: return "右移 kd/轮";
     case 20: return "涵道风扇档位";
+    case 21: return "位置环 PD+死区";
+    case 22: return "位置环 Taper";
     default: return "保留";
     }
 }
@@ -342,13 +370,39 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
         }
         break;
     }
+    case 21:
+    {
+        switch (ch)
+        {
+        case 1: *name = "pKp"; *value = g_pos_kp; break;
+        case 2: *name = "pKd"; *value = g_pos_kd; break;
+        case 3: *name = "kdS"; *value = g_pos_kd_short; break;
+        case 4: *name = "dbN"; *value = g_pos_deadband_cm_normal; break;
+        case 5: *name = "dbL"; *value = g_pos_deadband_cm_long; break;
+        case 6: *name = "dbS"; *value = g_pos_deadband_cm_short; break;
+        }
+        break;
+    }
+    case 22:
+    {
+        switch (ch)
+        {
+        case 1: *name = "td1"; *value = g_pos_taper_dist_1; break;
+        case 2: *name = "td2"; *value = g_pos_taper_dist_2; break;
+        case 3: *name = "td3"; *value = g_pos_taper_dist_3; break;
+        case 4: *name = "ts1"; *value = g_pos_taper_scale_1; break;
+        case 5: *name = "ts2"; *value = g_pos_taper_scale_2; break;
+        case 6: *name = "ts3"; *value = g_pos_taper_scale_3; break;
+        }
+        break;
+    }
     default: break;
     }
 }
 
 /* --------------------------------------------------------------------------
  * pwa_handle_param: handle one param from official debug_param_analysis.
- *   ch=8: switch combo (0..19). ch=1..7: apply to current combo's parameter.
+ *   ch=8: switch combo (0..22). ch=1..7: apply to current combo's parameter.
  * ------------------------------------------------------------------------ */
 static void pwa_handle_param(uint8 ch, float val)
 {

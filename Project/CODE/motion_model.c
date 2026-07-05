@@ -270,6 +270,19 @@ MotionProfileConfig g_profile_grid[3][2] = {
 
 };
 
+float g_pos_kp = POS_KP;
+float g_pos_kd = POS_KD;
+float g_pos_kd_short = POS_KD_SHORT;
+float g_pos_deadband_cm_normal = POS_DEADBAND_CM_NORMAL;
+float g_pos_deadband_cm_long = POS_DEADBAND_CM_LONG;
+float g_pos_deadband_cm_short = POS_DEADBAND_CM_SHORT;
+float g_pos_taper_dist_1 = POS_KP_TAPER_DIST_1;
+float g_pos_taper_dist_2 = POS_KP_TAPER_DIST_2;
+float g_pos_taper_dist_3 = POS_KP_TAPER_DIST_3;
+float g_pos_taper_scale_1 = POS_KP_TAPER_SCALE_1;
+float g_pos_taper_scale_2 = POS_KP_TAPER_SCALE_2;
+float g_pos_taper_scale_3 = POS_KP_TAPER_SCALE_3;
+
 #if PWA_ENABLED
 float g_pwa_move_total_dist_cm = 0.0f;
 float g_pwa_move_remain_dist_cm = 0.0f;
@@ -2956,8 +2969,8 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             //         几次 20ms 周期后稳定在死区内 → REACHED.
             {
                 const float stop_dist_cm = (effective_bucket == MOTION_BUCKET_SHORT)
-                                          ? POS_DEADBAND_CM_SHORT
-                                          : (effective_bucket == MOTION_BUCKET_LONG ? POS_DEADBAND_CM_LONG : POS_DEADBAND_CM_NORMAL);
+                                          ? g_pos_deadband_cm_short
+                                          : (effective_bucket == MOTION_BUCKET_LONG ? g_pos_deadband_cm_long : g_pos_deadband_cm_normal);
                 if (fabsf(err_x) < stop_dist_cm && fabsf(err_y) < stop_dist_cm) {
                     result = MOVE_RESULT_REACHED;
                     break;
@@ -3078,23 +3091,23 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                     //   三种桶 NORMAL/LONG/SHORT 各对应一个 deadband 宏, 当前值都 = 0.707 (跟 tolerance 一致).
                     //   死区 < 0.707cm 时双轴都进死区 → v_x_g=v_y_g=0, 车物理停稳.
                     //   死区 >= 0.707cm 走分段 KP/KD 软切换(连续衰减), 车缓慢滑入 tolerance 触发 REACHED.
-                    //   短段桶额外: KD 仍用 POS_KD_SHORT (0.05, 比默认 0.02 强 2.5x) 抑制 angle 抖反馈.
+                    //   短段桶额外: KD 用 g_pos_kd_short (初值等于 POS_KD_SHORT) 抑制 angle 抖反馈.
                     {
                         float deadband_cm;
                         if (effective_bucket == MOTION_BUCKET_SHORT) {
-                            deadband_cm = POS_DEADBAND_CM_SHORT;
+                            deadband_cm = g_pos_deadband_cm_short;
                         } else if (effective_bucket == MOTION_BUCKET_LONG) {
-                            deadband_cm = POS_DEADBAND_CM_LONG;
+                            deadband_cm = g_pos_deadband_cm_long;
                         } else {
-                            deadband_cm = POS_DEADBAND_CM_NORMAL;
+                            deadband_cm = g_pos_deadband_cm_normal;
                         }
                         // 分段 KP/KD: 距离目标越近越软
-                        float kp_use = POS_KP;
+                        float kp_use = g_pos_kp;
                         float kd_use = (effective_bucket == MOTION_BUCKET_SHORT)
-                                      ? POS_KD_SHORT : POS_KD;
-                        if (dist < POS_KP_TAPER_DIST_1) { kp_use *= POS_KP_TAPER_SCALE_1; kd_use *= POS_KP_TAPER_SCALE_1; }
-                        if (dist < POS_KP_TAPER_DIST_2) { kp_use *= POS_KP_TAPER_SCALE_2; kd_use *= POS_KP_TAPER_SCALE_2; }
-                        if (dist < POS_KP_TAPER_DIST_3) { kp_use *= POS_KP_TAPER_SCALE_3; kd_use *= POS_KP_TAPER_SCALE_3; }
+                                      ? g_pos_kd_short : g_pos_kd;
+                        if (dist < g_pos_taper_dist_1) { kp_use *= g_pos_taper_scale_1; kd_use *= g_pos_taper_scale_1; }
+                        if (dist < g_pos_taper_dist_2) { kp_use *= g_pos_taper_scale_2; kd_use *= g_pos_taper_scale_2; }
+                        if (dist < g_pos_taper_dist_3) { kp_use *= g_pos_taper_scale_3; kd_use *= g_pos_taper_scale_3; }
 
                         const int both_in_db = (fabsf(err_x) < deadband_cm) && (fabsf(err_y) < deadband_cm);
                         if (both_in_db) {
@@ -3122,7 +3135,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
 #if STRICT_INNER_PD_ENABLED
                             // [strict-inner-pd 2026-06-03] 严格独立 PD 结构:
                             //   丢弃 v_profile (合成方向), 主轴 X / 副轴 Y 各跑一套独立 PD
-                            //   主轴 Kp/Kd 跟 POS_KP/POS_KD 共享 (Kp<0 沿用现状符号约定)
+                            //   主轴 Kp/Kd 跟 g_pos_kp/g_pos_kd 共享 (Kp<0 沿用现状符号约定)
                             //   副轴 Kp/Kd 默认跟主轴共享, 用户可独立调 (INNER_PD_Y_KP/KD)
                             //   各自独立限幅 (X_VEL_CLAMP / Y_VEL_CLAMP), 副轴不进 v_mag 合成限幅
                             //   Y setpoint 固定 = target_y, current_y 偏离后被 PD 拉回 (轴锁语义)
@@ -3133,22 +3146,22 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                             //     INNER_PD_X_VEL_CLAMP 宏保留 (给"硬上限"扩展用), 严格独立 PD 模式下不引用
                             //
                             //   [2026-06-03 审查修复 B] 短段桶主轴 Kd 增强
-                            //     SHORT 桶用 POS_KD_SHORT (= -0.05f) 替代 INNER_PD_X_KD (= POS_KD = -0.01f),
+                            //     SHORT 桶用 g_pos_kd_short 替代 g_pos_kd,
                             //     跟现状 main move 的 kd_use 按桶选逻辑对齐, 防止短段 angle 抖反馈引起 X 位置震荡
                             {
                                 const int x_in_db = (fabsf(err_x) < deadband_cm);
-                                const int y_in_db = (fabsf(err_y) < INNER_PD_Y_DEADBAND_CM);
+                                const int y_in_db = (fabsf(err_y) < g_pos_deadband_cm_normal);
                                 // 主轴 X Kd 按桶选 (B): SHORT 桶增强抑制 angle 抖
                                 const float kd_x_eff = (effective_bucket == MOTION_BUCKET_SHORT)
-                                                       ? POS_KD_SHORT : INNER_PD_X_KD;
+                                                       ? g_pos_kd_short : g_pos_kd;
                                 // 主轴 X: 独立 PD + 限幅 (A2: 限幅用 profile_state.profile_speed_limit, 跟现状 v_profile speed_limit 联动)
                                 const float eff_d_err_x = x_in_db ? 0.0f : d_err_x;
-                                v_x_g = INNER_PD_X_KP * (x_in_db ? 0.0f : err_x) + kd_x_eff * eff_d_err_x;
+                                v_x_g = g_pos_kp * (x_in_db ? 0.0f : err_x) + kd_x_eff * eff_d_err_x;
                                 if (v_x_g >  profile_state.profile_speed_limit) v_x_g =  profile_state.profile_speed_limit;
                                 if (v_x_g < -profile_state.profile_speed_limit) v_x_g = -profile_state.profile_speed_limit;
                                 // 副轴 Y: 独立 PD + 限幅 (轴锁, Y setpoint 固定 = target, 限幅固定 INNER_PD_Y_VEL_CLAMP 防 Y 跳变爆炸)
                                 const float eff_d_err_y = y_in_db ? 0.0f : d_err_y;
-                                v_y_g = INNER_PD_Y_KP * (y_in_db ? 0.0f : err_y) + INNER_PD_Y_KD * eff_d_err_y;
+                                v_y_g = g_pos_kp * (y_in_db ? 0.0f : err_y) + g_pos_kd * eff_d_err_y;
                                 if (v_y_g >  INNER_PD_Y_VEL_CLAMP) v_y_g =  INNER_PD_Y_VEL_CLAMP;
                                 if (v_y_g < -INNER_PD_Y_VEL_CLAMP) v_y_g = -INNER_PD_Y_VEL_CLAMP;
                             }

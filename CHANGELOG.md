@@ -1,5 +1,13 @@
 # Changelog
 
+## PWA 追加位置环参数组合 — 2026-07-05
+
+### Changed
+
+- PWA 末位追加 combo 21/22: 位置环 PD+三档死区、位置环 taper 距离/倍率。
+- `motion_model.c` 新增 `g_pos_*` 运行时变量, 初始值全部等于当前 `POS_*` 宏, 控制律读取改为运行时变量以支持 PWA 在线调参。
+- 同步 `parameter_wifi_adjustment_README.txt` 的 combo 上限与参数映射表。
+
 ## PWA V1 长跑稳定性板测较稳定 — 2026-07-05
 
 ### Verified
