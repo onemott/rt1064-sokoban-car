@@ -33,6 +33,11 @@
 #define ANGLE_PID_HOLD_MAXI_BASE      (5.0f)
 #define ANGLE_PID_HOLD_MAXO_BASE      (15.0f)
 #define ANGLE_PID_HOLD_DEADZONE_BASE  (0.1f)
+/* HOLD is for heading retention around the current command, not for recovering
+ * from arbitrary large manual rotations. Around the ±180 deg shortest-error
+ * singularity, taper angle correction to zero and keep only gyro damping. */
+#define ANGLE_PID_HOLD_FULL_CORRECTION_DEG  (90.0f)
+#define ANGLE_PID_HOLD_ZERO_CORRECTION_DEG  (180.0f)
 
 #define ANGLE_PID_TURN_KP_BASE        ANGLE_PID_HOLD_KP_BASE
 #define ANGLE_PID_TURN_KI_BASE        ANGLE_PID_HOLD_KI_BASE
@@ -2726,6 +2731,34 @@ static float motion_angle_pid_gyro_z_dps(void)
 #endif
 }
 
+static float motion_angle_normalize_deg(float angle_deg)
+{
+    angle_deg = fmodf(angle_deg, 360.0f);
+    if (angle_deg > 180.0f) {
+        angle_deg -= 360.0f;
+    } else if (angle_deg <= -180.0f) {
+        angle_deg += 360.0f;
+    }
+    return angle_deg;
+}
+
+static float motion_angle_shortest_error_deg(float target_angle, float current_angle)
+{
+    return motion_angle_normalize_deg(target_angle - current_angle);
+}
+
+static float motion_angle_hold_error_scale(float abs_error)
+{
+    if (abs_error <= ANGLE_PID_HOLD_FULL_CORRECTION_DEG) {
+        return 1.0f;
+    }
+    if (abs_error >= ANGLE_PID_HOLD_ZERO_CORRECTION_DEG) {
+        return 0.0f;
+    }
+    return (ANGLE_PID_HOLD_ZERO_CORRECTION_DEG - abs_error) /
+           (ANGLE_PID_HOLD_ZERO_CORRECTION_DEG - ANGLE_PID_HOLD_FULL_CORRECTION_DEG);
+}
+
 void SysAnglePID_Control(float target_angle, float current_angle, float dt)
 {
     // NaN/INF 守卫：扩到 target_angle。原版只挡了 current_angle，
@@ -2757,10 +2790,9 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
         initialized = 1;
     }
 
-    // Error calculation with wrap-around
-    float error = target_angle - current_angle;
-    while (error > 180) error -= 360;
-    while (error < -180) error += 360;
+    // Error calculation with wrap-around. TURN and HOLD both consume absolute
+    // headings modulo 360; multi-turn commands are not represented here.
+    float error = motion_angle_shortest_error_deg(target_angle, current_angle);
 
     if (g_motion_angle_pid_mode == MOTION_ANGLE_PID_MODE_TURN) {
         pid = &turn_pid;
@@ -2781,16 +2813,26 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
         pid->MaxIntegral = SysAngleHoldPID_MaxI;
         pid->DeadZone = SysAngleHoldPID_InputDeadZoneThr;
         // HOLD: small angle-error correction + direct gyro-rate damping.
+        // Near ±180 deg, the shortest-path error has an unavoidable sign
+        // discontinuity. Taper the angle term there so a lifted/manual 180 deg
+        // rotation cannot make the car suddenly reverse direction at the branch cut.
+        float abs_error = fabsf(error);
+        float hold_scale = motion_angle_hold_error_scale(abs_error);
+        float hold_error = error * hold_scale;
+
         // Use |Kd| as damping strength; keep the old "deg per control tick" scale with gyro_z_dps * dt.
-        pid->Target = error;
+        pid->Target = hold_error;
         pid->Measured = 0.0f;
-        pid->Error = error;
+        pid->Error = hold_error;
         if (pid->DeadZone > 0.0f &&
             pid->Error < pid->DeadZone &&
             pid->Error > -pid->DeadZone) {
             pid->Error = 0.0f;
         }
 
+        if (hold_scale <= 0.0f) {
+            pid->Integral = 0.0f;
+        }
         pid->Integral += pid->Error;
         if (pid->MaxIntegral > 0.0f) {
             if (pid->Integral > pid->MaxIntegral) pid->Integral = pid->MaxIntegral;

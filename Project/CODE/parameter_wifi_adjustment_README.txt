@@ -269,6 +269,8 @@
     ch6 = hDb   (SysAngleHoldPID_InputDeadZoneThr, 输入死区 deg)
     ch7 = (保留未用)
     注: HOLD 模式用于行进航向保持, Kp/Ki 按角度误差回正, |Kd| 直接阻尼陀螺仪实时角速度.
+        角度误差接近 ±180° 归一化边界时, 回正项会连续衰减到 0, 只保留 gyro_z 阻尼,
+        避免手动抬车旋转跨边界瞬间反向猛打.
 
   ---- Combo 25: TURN 转向角度环 PID + 限幅 + 死区 ----
   标题: 转向角度环
@@ -279,7 +281,8 @@
     ch5 = tMO   (SysAngleTurnPID_MaxO, 输出限幅)
     ch6 = tDb   (SysAngleTurnPID_InputDeadZoneThr, 输入死区 deg)
     ch7 = (保留未用)
-    注: TURN 模式用于旋转到指定角度, 保留角度误差 PID; 转向函数会临时降低 tMO,
+    注: TURN 模式用于旋转到指定绝对航向, 目标角按 360° 归一化 (400° 等价 40°,
+        不表示多圈旋转), 保留角度误差 PID; 转向函数会临时降低 tMO,
         退出后恢复原 tMO, 不覆盖 PWA 调出的 TURN 限幅.
 
 

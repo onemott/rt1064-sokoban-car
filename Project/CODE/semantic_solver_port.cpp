@@ -9562,8 +9562,9 @@ bool SemanticSolver::handle_pose_sync_after_motion(point& player_pos, point expe
 
 
 static float normalize_heading_deg_local(float angle_deg) {
-    while (angle_deg > 180.0f) angle_deg -= 360.0f;
-    while (angle_deg < -180.0f) angle_deg += 360.0f;
+    angle_deg = fmodf(angle_deg, 360.0f);
+    if (angle_deg > 180.0f) angle_deg -= 360.0f;
+    else if (angle_deg <= -180.0f) angle_deg += 360.0f;
     return angle_deg;
 }
 
@@ -9594,9 +9595,11 @@ static bool turn_to_physical_angle(float target_physical_angle) {
 }
 
 static bool turn_to_angle(float target_angle) {
-    float initial_err = target_angle - (current_angle + g_target_board_offset_deg);
-    while (initial_err > 180.0f) initial_err -= 360.0f;
-    while (initial_err < -180.0f) initial_err += 360.0f;
+    // Absolute virtual heading command. Values outside one circle are reduced
+    // modulo 360; e.g. 400 deg means virtual heading 40 deg, not a 400 deg spin.
+    float virtual_target = normalize_heading_deg_local(target_angle);
+    float initial_err = normalize_heading_deg_local(
+        virtual_target - (current_angle + g_target_board_offset_deg));
     bool rotated = fabsf(initial_err) >= TURN_ARRIVAL_THRESHOLD_DEG;
     int prev_angle_pid_mode = motion_angle_pid_get_mode();
     float prev_turn_maxo = SysAngleTurnPID_MaxO;
@@ -9605,18 +9608,15 @@ static bool turn_to_angle(float target_angle) {
     set_position_integration(0); // 旋转期间暂停位置积分
     motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_TURN);
     SysAngleTurnPID_MaxO = 5; // 降低最大输出让旋转更顺
-    float physical_target = target_angle - g_target_board_offset_deg;
-    while (physical_target > 180.0f) physical_target -= 360.0f;
-    while (physical_target < -180.0f) physical_target += 360.0f;
+    float physical_target = normalize_heading_deg_local(virtual_target - g_target_board_offset_deg);
     AngleSetpoint = physical_target;
 
     // 等待完成 (超时 4s)
     for(int i=0; i<200; ++i) {
-        float err = target_angle - (current_angle + g_target_board_offset_deg);
-        while(err > 180) err -= 360;
-        while(err < -180) err += 360;
+        float err = normalize_heading_deg_local(
+            virtual_target - (current_angle + g_target_board_offset_deg));
 
-        if (abs(err) < TURN_ARRIVAL_THRESHOLD_DEG) break;
+        if (fabsf(err) < TURN_ARRIVAL_THRESHOLD_DEG) break;
 
         // 确保没有手动速度干扰
         move_omnidirectional(0, 0, 0, 0);
