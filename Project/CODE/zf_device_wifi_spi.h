@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define WIFI_SPI_TARGET_PORT        "8087"//非vivo流量则8087 192.168.137.44，不然6666 192.168.137.1
-#define WIFI_SPI_LOCAL_PORT         "8080"
+#define WIFI_SPI_LOCAL_PORT         "6666"
 #endif
 
 
@@ -104,6 +104,13 @@ uint32  wifi_spi_read_buffer        (uint8 *buffer, uint32 length);
 uint8   wifi_spi_get_mutex(void);       /* TEMP DIAG: 0=IDLE 1=BUSY */
 uint32  wifi_spi_get_fifo_used(void);   /* TEMP DIAG: wifi_spi_fifo 已用字节数 */
 uint8   wifi_spi_get_execution(void);   /* TEMP DIAG: fifo execution 0=IDLE 1=RESET 2=CLEAR 4=WRITE 8=READ */
+uint32  wifi_spi_get_read_calls(void);  /* TEMP DIAG: read_buffer 调用次数 */
+uint32  wifi_spi_get_read_bytes(void);  /* TEMP DIAG: read_buffer 交给上层的总字节数 */
+uint32  wifi_spi_get_data_packets(void);/* TEMP DIAG: 模块返回 DATA 包次数 */
+uint32  wifi_spi_get_wait_timeouts(void);/* TEMP DIAG: 等待 INT 超时次数 */
+uint8   wifi_spi_get_last_reply_cmd(void);/* TEMP DIAG: 最后一次模块 reply command */
+uint16  wifi_spi_get_last_reply_len(void);/* TEMP DIAG: 最后一次模块 reply length */
+uint8   wifi_spi_get_last_read_byte(uint8 index);/* TEMP DIAG: 最后交给上层的原始字节 */
 
 uint8  wifi_spi_init                (char *wifi_ssid, char *pass_word);
 

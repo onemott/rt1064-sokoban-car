@@ -15,6 +15,25 @@ char wifi_spi_ip_addr_port[25];                 // 保存模块IP地址与端口
 static fifo_struct  wifi_spi_fifo;
 static uint8        wifi_spi_buffer[WIFI_SPI_RECVIVE_FIFO_SIZE];
 static volatile     wifi_spi_state_enum wifi_spi_mutex;
+
+/* TEMP DIAG: WiFi SPI RX raw diagnostics for seekfree_assistant debug params. */
+static volatile uint32 wifi_spi_diag_read_calls;
+static volatile uint32 wifi_spi_diag_read_bytes;
+static volatile uint32 wifi_spi_diag_data_packets;
+static volatile uint32 wifi_spi_diag_wait_timeouts;
+static volatile uint8  wifi_spi_diag_last_reply_cmd;
+static volatile uint16 wifi_spi_diag_last_reply_len;
+static volatile uint8  wifi_spi_diag_last_bytes[8];
+
+static void wifi_spi_diag_record_read_bytes(const uint8 *data, uint32 length)
+{
+    uint32 copy_len = (length < sizeof(wifi_spi_diag_last_bytes)) ? length : sizeof(wifi_spi_diag_last_bytes);
+    wifi_spi_diag_read_bytes += length;
+    for(uint32 i = 0; i < copy_len; i++)
+    {
+        wifi_spi_diag_last_bytes[i] = data[i];
+    }
+}
 //-------------------------------------------------------------------------------------------------------------------
 // 函数简介     等待WIFI SPI就绪
 // 参数说明     wait_time       最大等待时间 单位毫秒
@@ -515,11 +534,25 @@ void wifi_spi_send_string(const char *string)
 uint32 wifi_spi_read_buffer (uint8 *buffer, uint32 length)
 {
     assert(NULL != buffer);
-    uint32 data_len = length;
-    
-#if(1 == WIFI_SPI_READ_TRANSFER)
-    
+    uint32 fifo_read_length;
+    uint32 write_length = 0;
     wifi_spi_packets_struct temp_packets;
+    wifi_spi_diag_read_calls++;
+
+    if(fifo_used(&wifi_spi_fifo))
+    {
+        fifo_read_length = fifo_used(&wifi_spi_fifo);
+        fifo_read_length = length < fifo_read_length ? length : fifo_read_length;
+        fifo_read_buffer(&wifi_spi_fifo, buffer, &fifo_read_length, FIFO_READ_AND_CLEAN);
+        wifi_spi_diag_record_read_bytes(buffer, fifo_read_length);
+
+        buffer += fifo_read_length;
+        length -= fifo_read_length;
+        write_length += fifo_read_length;
+    }
+
+#if(1 == WIFI_SPI_READ_TRANSFER)
+
     // 检查WIFI SPI状态，如果在其他中断或者线程中已经发起了通讯，则本次不能发送数据
     if(WIFI_SPI_IDLE == wifi_spi_mutex)
     {
@@ -529,18 +562,40 @@ uint32 wifi_spi_read_buffer (uint8 *buffer, uint32 length)
         // 发起通讯查看模块内是否有数据未读取
         do
         {
+            if(WIFI_SPI_RECVIVE_SIZE > wifi_spi_fifo.size)
+            {
+                break;
+            }
             if(wifi_spi_wait_idle(OTHER_TIME_OUT))
             {
+                wifi_spi_diag_wait_timeouts++;
                 break;
             }
             temp_packets.head.command = WIFI_SPI_DATA;
             temp_packets.head.length  = 0;
             wifi_spi_transfer_command(&temp_packets, WIFI_SPI_RECVIVE_SIZE);
+            wifi_spi_diag_last_reply_cmd = temp_packets.head.command;
+            wifi_spi_diag_last_reply_len = temp_packets.head.length;
             // 检查收到的包中是否有数据
-            if((WIFI_SPI_REPLY_DATA_START == temp_packets.head.command) || (WIFI_SPI_REPLY_DATA_END == temp_packets.head.command))
+            if( ((WIFI_SPI_REPLY_DATA_START == temp_packets.head.command) || (WIFI_SPI_REPLY_DATA_END == temp_packets.head.command)) &&
+                (temp_packets.head.length)
+              )
             {
-                // 保存接收到的数据
-                if(temp_packets.head.length)
+                wifi_spi_diag_data_packets++;
+                if(length)
+                {
+                    fifo_read_length = length >= temp_packets.head.length ? temp_packets.head.length : length;
+                    memcpy(buffer, temp_packets.buffer, fifo_read_length);
+                    wifi_spi_diag_record_read_bytes(buffer, fifo_read_length);
+                    buffer += fifo_read_length;
+                    length -= fifo_read_length;
+                    write_length += fifo_read_length;
+                    if(fifo_read_length < temp_packets.head.length)
+                    {
+                        fifo_write_buffer(&wifi_spi_fifo, temp_packets.buffer + fifo_read_length, temp_packets.head.length - fifo_read_length);
+                    }
+                }
+                else
                 {
                     fifo_write_buffer(&wifi_spi_fifo, temp_packets.buffer, temp_packets.head.length);
                 }
@@ -548,10 +603,9 @@ uint32 wifi_spi_read_buffer (uint8 *buffer, uint32 length)
         }while(WIFI_SPI_REPLY_DATA_START == temp_packets.head.command);
         wifi_spi_mutex = WIFI_SPI_IDLE;
     }
-#endif 
-    
-    fifo_read_buffer(&wifi_spi_fifo, buffer, &data_len, FIFO_READ_AND_CLEAN);
-    return data_len;
+#endif
+
+    return write_length;
 }
 
 //-------------------------------------------------------------------------------------------------------------------
@@ -560,6 +614,16 @@ uint32 wifi_spi_read_buffer (uint8 *buffer, uint32 length)
 uint8  wifi_spi_get_mutex(void)      { return (uint8)wifi_spi_mutex; }       /* 0=IDLE 1=BUSY */
 uint32 wifi_spi_get_fifo_used(void)  { return fifo_used(&wifi_spi_fifo); }  /* fifo 已用字节数 */
 uint8  wifi_spi_get_execution(void)  { return wifi_spi_fifo.execution; }     /* 0=IDLE 1=RESET 2=CLEAR 4=WRITE 8=READ */
+uint32 wifi_spi_get_read_calls(void) { return wifi_spi_diag_read_calls; }
+uint32 wifi_spi_get_read_bytes(void) { return wifi_spi_diag_read_bytes; }
+uint32 wifi_spi_get_data_packets(void) { return wifi_spi_diag_data_packets; }
+uint32 wifi_spi_get_wait_timeouts(void) { return wifi_spi_diag_wait_timeouts; }
+uint8  wifi_spi_get_last_reply_cmd(void) { return wifi_spi_diag_last_reply_cmd; }
+uint16 wifi_spi_get_last_reply_len(void) { return wifi_spi_diag_last_reply_len; }
+uint8  wifi_spi_get_last_read_byte(uint8 index)
+{
+    return (index < sizeof(wifi_spi_diag_last_bytes)) ? wifi_spi_diag_last_bytes[index] : 0;
+}
 
 //-------------------------------------------------------------------------------------------------------------------
 // 函数简介     WiFi 模块初始化
