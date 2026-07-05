@@ -1,5 +1,13 @@
 # Changelog
 
+## PWA 位置环 Taper 拆分 — 2026-07-05
+
+### Changed
+
+- combo 22 改为位置环 KP taper: `td1/td2/td3 + kpS1/kpS2/kpS3`。
+- 新增 combo 23 位置环 KD taper: `kdS1/kdS2/kdS3`。
+- taper 倍率语义从累乘改为分段绝对倍率: `dist<td3` 时只使用第 3 段倍率, 不再叠乘第 1/2 段。
+
 ## PWA 追加位置环参数组合 — 2026-07-05
 
 ### Changed

@@ -644,9 +644,12 @@ extern float g_pos_deadband_cm_short;
 extern float g_pos_taper_dist_1;
 extern float g_pos_taper_dist_2;
 extern float g_pos_taper_dist_3;
-extern float g_pos_taper_scale_1;
-extern float g_pos_taper_scale_2;
-extern float g_pos_taper_scale_3;
+extern float g_pos_kp_taper_scale_1;
+extern float g_pos_kp_taper_scale_2;
+extern float g_pos_kp_taper_scale_3;
+extern float g_pos_kd_taper_scale_1;
+extern float g_pos_kd_taper_scale_2;
+extern float g_pos_kd_taper_scale_3;
 extern float g_pwa_move_total_dist_cm;
 extern float g_pwa_move_remain_dist_cm;
 

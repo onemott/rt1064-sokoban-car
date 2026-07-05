@@ -279,9 +279,26 @@ float g_pos_deadband_cm_short = POS_DEADBAND_CM_SHORT;
 float g_pos_taper_dist_1 = POS_KP_TAPER_DIST_1;
 float g_pos_taper_dist_2 = POS_KP_TAPER_DIST_2;
 float g_pos_taper_dist_3 = POS_KP_TAPER_DIST_3;
-float g_pos_taper_scale_1 = POS_KP_TAPER_SCALE_1;
-float g_pos_taper_scale_2 = POS_KP_TAPER_SCALE_2;
-float g_pos_taper_scale_3 = POS_KP_TAPER_SCALE_3;
+float g_pos_kp_taper_scale_1 = POS_KP_TAPER_SCALE_1;
+float g_pos_kp_taper_scale_2 = POS_KP_TAPER_SCALE_2;
+float g_pos_kp_taper_scale_3 = POS_KP_TAPER_SCALE_3;
+float g_pos_kd_taper_scale_1 = POS_KP_TAPER_SCALE_1;
+float g_pos_kd_taper_scale_2 = POS_KP_TAPER_SCALE_2;
+float g_pos_kd_taper_scale_3 = POS_KP_TAPER_SCALE_3;
+
+static float pos_taper_scale_for_dist(float dist, float scale_1, float scale_2, float scale_3)
+{
+    if (dist < g_pos_taper_dist_3) {
+        return scale_3;
+    }
+    if (dist < g_pos_taper_dist_2) {
+        return scale_2;
+    }
+    if (dist < g_pos_taper_dist_1) {
+        return scale_1;
+    }
+    return 1.0f;
+}
 
 #if PWA_ENABLED
 float g_pwa_move_total_dist_cm = 0.0f;
@@ -3105,9 +3122,14 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                         float kp_use = g_pos_kp;
                         float kd_use = (effective_bucket == MOTION_BUCKET_SHORT)
                                       ? g_pos_kd_short : g_pos_kd;
-                        if (dist < g_pos_taper_dist_1) { kp_use *= g_pos_taper_scale_1; kd_use *= g_pos_taper_scale_1; }
-                        if (dist < g_pos_taper_dist_2) { kp_use *= g_pos_taper_scale_2; kd_use *= g_pos_taper_scale_2; }
-                        if (dist < g_pos_taper_dist_3) { kp_use *= g_pos_taper_scale_3; kd_use *= g_pos_taper_scale_3; }
+                        kp_use *= pos_taper_scale_for_dist(dist,
+                                                           g_pos_kp_taper_scale_1,
+                                                           g_pos_kp_taper_scale_2,
+                                                           g_pos_kp_taper_scale_3);
+                        kd_use *= pos_taper_scale_for_dist(dist,
+                                                           g_pos_kd_taper_scale_1,
+                                                           g_pos_kd_taper_scale_2,
+                                                           g_pos_kd_taper_scale_3);
 
                         const int both_in_db = (fabsf(err_x) < deadband_cm) && (fabsf(err_y) < deadband_cm);
                         if (both_in_db) {
