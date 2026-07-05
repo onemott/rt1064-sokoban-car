@@ -36,12 +36,6 @@ static volatile uint8 g_pwa_osc_ring_tail;  /* 线程读位置 (消费者) */
 static uint16 s_pwa_page_id = 0;
 static uint16 s_pwa_label_ids[8] = {0};  /* [0]=title, [1..7]=ch1..7 */
 
-/* TEMP DIAG: 参数接收诊断 (m=mutex q=fifo_used e=execution rx=接收次数) */
-static volatile uint8  s_pwa_diag_m = 0;
-static volatile uint32 s_pwa_diag_q = 0;
-static volatile uint8  s_pwa_diag_e = 0;
-static volatile uint32 s_pwa_diag_rx = 0;
-
 /* --------------------------------------------------------------------------
  * pwa_decode_wheel_combo: combo 8-19 → (dir, param). param: 0=kp 1=ki 2=kd.
  *   combo = 8 + dir*3 + param (dir=0..3 FWD/BWD/LEFT/RIGHT, param=0..2 kp/ki/kd).
@@ -395,25 +389,13 @@ static void pwa_display_update(void)
 {
     if (s_pwa_page_id == 0) return;
     int combo = g_pwa_combo;
-    /* TEMP DIAG: 前两行显示 WiFi SPI 原始 RX, 用来区分没回包/有回包但解析失败. */
-    ips200pro_label_printf(s_pwa_label_ids[0], "OK=%u C=%u B=%u P=%u",
-                           (unsigned)s_pwa_diag_rx,
-                           (unsigned)wifi_spi_get_read_calls(),
-                           (unsigned)wifi_spi_get_read_bytes(),
-                           (unsigned)wifi_spi_get_data_packets());
-    ips200pro_label_printf(s_pwa_label_ids[1], "T=%u R=%02X/%u RAW %02X%02X%02X",
-                           (unsigned)wifi_spi_get_wait_timeouts(),
-                           (unsigned)wifi_spi_get_last_reply_cmd(),
-                           (unsigned)wifi_spi_get_last_reply_len(),
-                           (unsigned)wifi_spi_get_last_read_byte(0),
-                           (unsigned)wifi_spi_get_last_read_byte(1),
-                           (unsigned)wifi_spi_get_last_read_byte(2));
-    for (int i = 0; i < 6; i++)
+    ips200pro_label_printf(s_pwa_label_ids[0], "Combo %d: %s", combo, pwa_get_combo_title(combo));
+    for (int i = 0; i < 7; i++)
     {
         const char *name;
         float value;
         pwa_get_param_info(combo, i+1, &name, &value);
-        ips200pro_label_printf(s_pwa_label_ids[i+2], "ch%d %-6s=%9.3f", i+1, name, value);
+        ips200pro_label_printf(s_pwa_label_ids[i+1], "ch%d %-6s=%9.3f", i+1, name, value);
     }
 }
 
@@ -467,13 +449,8 @@ void pwa_thread_entry(void *parameter)
             {
                 g_pwa_debug_para.update_flag[i] = 0;
                 pwa_handle_param(i + 1, g_pwa_debug_para.data[i]);  /* i=0→ch1 ... i=7→ch8 */
-                s_pwa_diag_rx++;  /* TEMP DIAG: 记录参数接收次数 */
             }
         }
-        /* TEMP DIAG: 记录 mutex/fifo/execution 状态 */
-        s_pwa_diag_m = wifi_spi_get_mutex();
-        s_pwa_diag_q = wifi_spi_get_fifo_used();
-        s_pwa_diag_e = wifi_spi_get_execution();
 
         /* 示波器发送: 5ms 一帧 (200Hz 匹配速度环, 从 5ms 中断 ring 取数据) */
         pwa_oscilloscope_send();
