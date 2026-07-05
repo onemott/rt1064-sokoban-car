@@ -7026,6 +7026,18 @@
     <File>
       <GroupNumber>20</GroupNumber>
       <FileNumber>392</FileNumber>
+      <FileType>5</FileType>
+      <tvExp>0</tvExp>
+      <tvExpOptDlg>0</tvExpOptDlg>
+      <bDave2>0</bDave2>
+      <PathWithFileName>..\CODE\project_compile_switches.h</PathWithFileName>
+      <FilenameWithoutPath>project_compile_switches.h</FilenameWithoutPath>
+      <RteFlg>0</RteFlg>
+      <bShared>0</bShared>
+    </File>
+    <File>
+      <GroupNumber>20</GroupNumber>
+      <FileNumber>393</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -7037,7 +7049,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>393</FileNumber>
+      <FileNumber>394</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -7049,7 +7061,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>394</FileNumber>
+      <FileNumber>395</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -7061,7 +7073,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>395</FileNumber>
+      <FileNumber>396</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -7073,25 +7085,13 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>396</FileNumber>
+      <FileNumber>397</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
       <bDave2>0</bDave2>
       <PathWithFileName>..\CODE\duct_fan_control.h</PathWithFileName>
       <FilenameWithoutPath>duct_fan_control.h</FilenameWithoutPath>
-      <RteFlg>0</RteFlg>
-      <bShared>0</bShared>
-    </File>
-    <File>
-      <GroupNumber>20</GroupNumber>
-      <FileNumber>397</FileNumber>
-      <FileType>5</FileType>
-      <tvExp>0</tvExp>
-      <tvExpOptDlg>0</tvExpOptDlg>
-      <bDave2>0</bDave2>
-      <PathWithFileName>..\CODE\project_compile_switches.h</PathWithFileName>
-      <FilenameWithoutPath>project_compile_switches.h</FilenameWithoutPath>
       <RteFlg>0</RteFlg>
       <bShared>0</bShared>
     </File>

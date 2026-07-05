@@ -149,6 +149,13 @@ rt1064-sokoban-car/
 
 **自检**: 提到任何 `*_PCT` / `*_CORRECTION` / `POS_KP` / `POS_KD` / `POS_KP_TAPER_*` / `POS_DEADBAND_CM_*` / `MAX_*` / `KF_MIN_P` 数值 → **必须 `grep -n` 工作区当前值**, 别信注释。踩过 2 次: 这次 + 之前 2807897 等的"a_acc=6"过时注释。
 
+### 5.0c IMU2 半速积分坑 (2026-07-05)
+
+- **现象**: `IMU2_ENABLED=1` 后设定旋转 90°, 实车约转 180° 才停。
+- **根因**: `imu963ra_b_thread()` 成功后置 `g_imu2_alive=1`, 但 PIT_CH3 中断曾只清标志、不调用 `imu963ra_b_pit_handler()`, 导致 `g_gyro_z_dps_b_shared` 长期为 0; IMU1 融合分支变成 `(gyro_z_dps + 0) * 0.5`, `current_angle` 积分半速。
+- **修复点**: `Project/USER/src/isr.c` 的 PIT_CH3 分支在 `IMU2_ENABLED=1` 时必须调用 `imu963ra_b_pit_handler(NULL)`; 两个 PIT handler 原型在 `zf_device_imu963ra*.h` 中维护。
+- **排查口诀**: 90° 实转 180° 优先查 `g_imu2_alive` 与 `g_gyro_z_dps_b_shared` 是否同时真实更新, 不能只看 IMU2 init 成功。
+
 ### 5.1 比赛时间表(用户 2026-06-11 确认)
 
 | 阶段 | 时间 | 距今 | 状态 |

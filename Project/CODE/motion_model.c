@@ -27,7 +27,7 @@
 // HOLD: 行进航向保持, 使用角度误差回正 + gyro_z 角速度阻尼.
 // Agent 规则: 本区只允许整理结构, 不擅自改任何数值.
 // ============================================================
-#define ANGLE_PID_HOLD_KP_BASE        (0.105f)  // 0.105f; 0.125f 是历史值
+#define ANGLE_PID_HOLD_KP_BASE        (0.235f)  // 0.105f; 0.125f 是历史值
 #define ANGLE_PID_HOLD_KI_BASE        (0.0f)
 #define ANGLE_PID_HOLD_KD_BASE        (0.10f)   // 0.06f 是历史值
 #define ANGLE_PID_HOLD_MAXI_BASE      (5.0f)

@@ -1,6 +1,5 @@
 #include "My_all_headfile.h"
 
-void imu963ra_pit_handler(void);   //1ms
 uint16 pit_ms_count         = 0;
 uint8  pit_ms_flag          = 0;
 
@@ -19,7 +18,7 @@ void PIT_IRQHandler(void)
 	
     if(PIT_FLAG_GET(PIT_CH1))  //5ms
     {
-		imu963ra_pit_handler();
+		imu963ra_pit_handler(NULL);
         PIT_FLAG_CLEAR(PIT_CH1);
     }
     if(PIT_FLAG_GET(PIT_CH0))     //5ms
@@ -61,6 +60,9 @@ void PIT_IRQHandler(void)
 
     if(PIT_FLAG_GET(PIT_CH3)) // 
     { 
+#if IMU2_ENABLED
+        imu963ra_b_pit_handler(NULL);
+#endif
         PIT_FLAG_CLEAR(PIT_CH3);
     }
 

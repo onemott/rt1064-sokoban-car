@@ -68,6 +68,7 @@ void imu_heading_b_default_set_deg(float heading_deg);
 // 钉回 IMU2 默认航向. imu963ra.c (PIT_CH1) 启停分支跨文件调用,
 // 在 PIT_CH3 handler 内**不**调用 (避免双钉 race, 统一由 PIT_CH1 处理).
 void imu_heading_b_apply_default_now(void);
+void imu963ra_b_pit_handler(void *parm);
 void imu963ra_b_thread(void);
 #endif /* IMU2_ENABLED */
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## IMU2 PIT_CH3 采样链路修复 — 2026-07-05
+
+### Fixed
+
+- 修复 `IMU2_ENABLED=1` 时 PIT_CH3 中断只清标志、不调用 `imu963ra_b_pit_handler()` 的问题。
+- 根因: `imu963ra_b_thread()` 成功后置 `g_imu2_alive=1`, 但 IMU2 共享角速度 `g_gyro_z_dps_b_shared` 未被 PIT_CH3 更新, IMU1 融合分支退化为 `(gyro_z_dps + 0) * 0.5`, 使 `current_angle` 积分约半速, 表现为设定旋转 90° 实际约 180°。
+- `isr.c` 改为 PIT_CH1 调 `imu963ra_pit_handler(NULL)`, PIT_CH3 在 `IMU2_ENABLED=1` 时调 `imu963ra_b_pit_handler(NULL)`; 两个 handler 原型补入 IMU 头文件。
+- 含用户手动改动: 保留当前 `IMU2_ENABLED=1`、角度环 HOLD KP 现场值、Keil 工程视图顺序调整。
+
 ## PWA 总开关语义对齐 — 2026-07-05
 
 ### Changed
