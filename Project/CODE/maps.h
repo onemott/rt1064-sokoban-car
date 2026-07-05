@@ -21,6 +21,15 @@
 #define SDBG_ENABLED 1
 #endif
 
+/* SDBG_MINIMAL_OUTPUT — sdbg 链路高频 trace 开关 (默认 1, 精简)。
+ *   1 = 精简: SDBG_LOG 关, 只留骨架 (elapsed_ms/frames/Solve ended; 命令响应 rt_kprintf 不受影响)
+ *   0 = 全 trace: SDBG_LOG = LOG_I, 输出 [OBS]/[VIS_GUIDE]/[DIAG]/[PREID] 等高频调试细节
+ *   与 RTT_LOG_ENABLED 正交: SDBG_LOG 最终走 LOG_I, RTT_LOG=0 时仍静音。
+ *   测真实 solve 耗时用 RTT_LOG=1 + SDBG_MINIMAL_OUTPUT=1 (关 trace 不膨胀 elapsed_ms)。 */
+#ifndef SDBG_MINIMAL_OUTPUT
+#define SDBG_MINIMAL_OUTPUT 1
+#endif
+
 /* SDBG_SINGLE_MAP — 验证开关 (默认 0, 关闭)。
  *   =1: 启用"单张固定内联图"验证模式, 自动停用重构后的多图 + ncache 隔离机制
  *       (下方 #else 分支整段不编译)。用于实验: 同一副图 solve 耗时能否随地图数据量

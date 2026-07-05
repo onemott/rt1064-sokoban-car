@@ -219,7 +219,11 @@ INIT_APP_EXPORT(openmv_path_mutex_init);
 // 注意：本宏仅可在 SemanticSolver 成员方法（'this' 可用）中使用。
 // 静态函数必须直接用 LOG_I。
 #define PRINT_MSG(...) solver_log(__VA_ARGS__)
-#define SDBG_LOG(...) LOG_I(__VA_ARGS__)
+#if SDBG_MINIMAL_OUTPUT
+#define SDBG_LOG(...) ((void)0)            /* 精简: 关 sdbg 高频 trace, 只留骨架 */
+#else
+#define SDBG_LOG(...) LOG_I(__VA_ARGS__)   /* 全 trace (仍受 RTT_LOG 门控) */
+#endif
 
 
 
@@ -907,7 +911,7 @@ static bool semantic_manual_consume_visual_segment_limits(int target_row, int ta
         if (*result == MOVE_RESULT_VISUAL_SEGMENT_LIMIT) {
             if (++retry_count > max_retries) {
                 buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_RETRY_LOOP);
-                LOG_I("[VIS_GUIDE] segment retry loop >%d at target=(%d,%d), abort, code 7\n",
+                SDBG_LOG("[VIS_GUIDE] segment retry loop >%d at target=(%d,%d), abort, code 7\n",
                            max_retries, target_row, target_col);
                 return false;
             }
@@ -1099,7 +1103,7 @@ static bool semantic_manual_consume_visual_segment_limits_float(float target_row
         if (*result == MOVE_RESULT_VISUAL_SEGMENT_LIMIT) {
             if (++retry_count > max_retries) {
                 buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_RETRY_LOOP);
-                LOG_I("[VIS_GUIDE] float segment retry loop >%d at target=(%.2f,%.2f), abort, code 7\n",
+                SDBG_LOG("[VIS_GUIDE] float segment retry loop >%d at target=(%.2f,%.2f), abort, code 7\n",
                            max_retries, (double)target_row_1based, (double)target_col_1based);
                 return false;
             }
@@ -5465,7 +5469,7 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
                best_wall.y + 1,
                blocked_plan.target_pos.x + 1,
                blocked_plan.target_pos.y + 1);
-    LOG_I("[OBS-BOMB] choose wall0=(%d,%d) wall1=(%d,%d) reachable=%d blocked=%d score=%d bomb_cost=%d eval=%d\n",
+    SDBG_LOG("[OBS-BOMB] choose wall0=(%d,%d) wall1=(%d,%d) reachable=%d blocked=%d score=%d bomb_cost=%d eval=%d\n",
                best_wall.x, best_wall.y,
                best_wall.x + 1, best_wall.y + 1,
                best_reachable,
@@ -5473,7 +5477,7 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
                best_score,
                best_bomb_cost,
                evaluated);
-    LOG_I("[BOMBEXEC] source=phase1-observation-unblock wall0=(%d,%d) wall1=(%d,%d) obs1=(%d,%d)\n",
+    SDBG_LOG("[BOMBEXEC] source=phase1-observation-unblock wall0=(%d,%d) wall1=(%d,%d) obs1=(%d,%d)\n",
                best_wall.x, best_wall.y,
                best_wall.x + 1, best_wall.y + 1,
                blocked_plan.target_pos.x + 1,
@@ -6420,7 +6424,7 @@ void SemanticSolver::semantic_preid_log_report(
                report.perfect_matching ? 1 : 0,
                bomb_count);
     if (debug_stats) {
-        LOG_I("[PREID] %s match=%d/%d reach=%d perfect=%d bombs=%d\n",
+        SDBG_LOG("[PREID] %s match=%d/%d reach=%d perfect=%d bombs=%d\n",
                    tag ? tag : "state",
                    report.matched_count,
                    report.active_box_count,
@@ -7343,7 +7347,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
     box_push_astar_trials +=
         physical_before.active_box_count * physical_before.target_count;
     if (physical_before.perfect_matching) {
-        LOG_I("[PREID] physical ready match=%d/%d reach=%d; skip bomb preprocessing\n",
+        SDBG_LOG("[PREID] physical ready match=%d/%d reach=%d; skip bomb preprocessing\n",
                    physical_before.matched_count,
                    physical_before.active_box_count,
                    physical_before.reachable_count);
@@ -7378,7 +7382,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
         if (verified_wall[wall.x][wall.y]) return false;
         verified_wall[wall.x][wall.y] = 1;
         ++verified_count;
-        LOG_I("[PREIDCHK] verify source=%s wall0=(%d,%d) wall1=(%d,%d) expansion=%d bombs=%d\n",
+        SDBG_LOG("[PREIDCHK] verify source=%s wall0=(%d,%d) wall1=(%d,%d) expansion=%d bombs=%d\n",
                    source ? source : "unknown",
                    wall.x, wall.y, wall.x + 1, wall.y + 1,
                    expansion_score, bomb_order_count);
@@ -7556,7 +7560,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
 
         if (!strict_new_push_verified) {
             if (debug_stats) {
-                LOG_I("[PREIDCHK] reject wall0=(%d,%d) wall1=(%d,%d) reason=no_strict_physical_new node_match=%d/%d phys_before=%d/%d phys_after_reach=%d\n",
+                SDBG_LOG("[PREIDCHK] reject wall0=(%d,%d) wall1=(%d,%d) reason=no_strict_physical_new node_match=%d/%d phys_before=%d/%d phys_after_reach=%d\n",
                            wall.x, wall.y, wall.x + 1, wall.y + 1,
                            after.matched_count, after.active_box_count,
                            physical_before.matched_count,
@@ -7569,7 +7573,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
 
         if (!after.perfect_matching) {
             if (debug_stats) {
-                LOG_I("[PREIDCHK] reject wall0=(%d,%d) wall1=(%d,%d) reason=node_not_perfect node_match=%d/%d phys_before=%d/%d\n",
+                SDBG_LOG("[PREIDCHK] reject wall0=(%d,%d) wall1=(%d,%d) reason=node_not_perfect node_match=%d/%d phys_before=%d/%d\n",
                            wall.x, wall.y, wall.x + 1, wall.y + 1,
                            after.matched_count, after.active_box_count,
                            physical_before.matched_count,
@@ -7597,7 +7601,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
             (physical_after.matched_count == physical_after.active_box_count);
         if (!physical_after.perfect_matching) {
             if (debug_stats) {
-                LOG_I("[PREIDCHK] reject wall0=(%d,%d) wall1=(%d,%d) reason=physical_not_perfect node_match=%d/%d phys_after=%d/%d reach=%d strict=%d\n",
+                SDBG_LOG("[PREIDCHK] reject wall0=(%d,%d) wall1=(%d,%d) reason=physical_not_perfect node_match=%d/%d phys_after=%d/%d reach=%d strict=%d\n",
                            wall.x, wall.y, wall.x + 1, wall.y + 1,
                            after.matched_count, after.active_box_count,
                            physical_after.matched_count,
@@ -7632,7 +7636,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
                   - best_bomb_cost
                   - best_push_cost / 4;
         if (debug_stats) {
-            LOG_I("[PREIDCHK] accept source=%s wall0=(%d,%d) wall1=(%d,%d) bomb=%d bomb_cost=%d node_match=%d/%d phys_after=%d/%d gain_box=%d gain_tgt=%d score=%d\n",
+            SDBG_LOG("[PREIDCHK] accept source=%s wall0=(%d,%d) wall1=(%d,%d) bomb=%d bomb_cost=%d node_match=%d/%d phys_after=%d/%d gain_box=%d gain_tgt=%d score=%d\n",
                        source ? source : "unknown",
                        wall.x, wall.y, wall.x + 1, wall.y + 1,
                        best_bomb,
@@ -7678,7 +7682,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
         }
     }
     if (best.found) {
-        LOG_I("[PREID] physical-missing fallback verified useful=%d bomb_astar=%d push_astar=%d\n",
+        SDBG_LOG("[PREID] physical-missing fallback verified useful=%d bomb_astar=%d push_astar=%d\n",
                    useful_verified,
                    bomb_astar_trials,
                    box_push_astar_trials);
@@ -8070,7 +8074,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
         if (bomb_reach) solver_free(bomb_reach);
         if (bomb_reach_count) solver_free(bomb_reach_count);
     }
-    LOG_I("[PREID] decision nodes=%d bomb_table=%d expansion_hits=%d overlap_hits=%d verified=%d useful=%d bomb_astar=%d push_astar=%d\n",
+    SDBG_LOG("[PREID] decision nodes=%d bomb_table=%d expansion_hits=%d overlap_hits=%d verified=%d useful=%d bomb_astar=%d push_astar=%d\n",
                decision_nodes, table_count, expansion_hits, overlap_hits,
                verified_count, useful_verified, bomb_astar_trials,
                box_push_astar_trials);
@@ -8106,7 +8110,7 @@ bool SemanticSolver::semantic_preid_run_loop() {
         if (preid_bombs_used >= preid_bomb_limit) {
             solver_log("PreID stop: bomb use limit reached used=%d left=%d",
                        preid_bombs_used, bomb_count);
-            LOG_I("[PREID] stop reason=bomb_limit used=%d left=%d\n",
+            SDBG_LOG("[PREID] stop reason=bomb_limit used=%d left=%d\n",
                        preid_bombs_used, bomb_count);
             solver_free(applied_deltas);
             return true;
@@ -8114,7 +8118,7 @@ bool SemanticSolver::semantic_preid_run_loop() {
         if (bomb_count <= SEMANTIC_PREID_MIN_REMAINING_BOMBS) {
             solver_log("PreID stop: keep remaining bombs left=%d min=%d",
                        bomb_count, SEMANTIC_PREID_MIN_REMAINING_BOMBS);
-            LOG_I("[PREID] stop reason=min_remaining left=%d min=%d\n",
+            SDBG_LOG("[PREID] stop reason=min_remaining left=%d min=%d\n",
                        bomb_count, SEMANTIC_PREID_MIN_REMAINING_BOMBS);
             solver_free(applied_deltas);
             return true;
@@ -8124,7 +8128,7 @@ bool SemanticSolver::semantic_preid_run_loop() {
         if (before.perfect_matching) {
             if (before.active_box_count > 1) {
                 solver_log("PreID defer: multi-box graph matching left to Phase2");
-                LOG_I("[PREID] defer reason=multi_box_graph_perfect boxes=%d targets=%d reach=%d bombs=%d\n",
+                SDBG_LOG("[PREID] defer reason=multi_box_graph_perfect boxes=%d targets=%d reach=%d bombs=%d\n",
                            before.active_box_count,
                            before.target_count,
                            before.reachable_count,
@@ -8136,7 +8140,7 @@ bool SemanticSolver::semantic_preid_run_loop() {
                 semantic_preid_evaluate_physical_reachability();
             if (physical_before.perfect_matching) {
                 solver_log("PreID ready: physical matching already feasible");
-                LOG_I("[PREID] ready reason=physical_perfect graph_match=%d/%d graph_reach=%d phys_reach=%d bombs=%d\n",
+                SDBG_LOG("[PREID] ready reason=physical_perfect graph_match=%d/%d graph_reach=%d phys_reach=%d bombs=%d\n",
                            before.matched_count,
                            before.active_box_count,
                            before.reachable_count,
@@ -8145,7 +8149,7 @@ bool SemanticSolver::semantic_preid_run_loop() {
                 solver_free(applied_deltas);
                 return true;
             }
-            LOG_I("[PREID] graph-perfect but physical-missing graph_match=%d/%d phys_match=%d/%d graph_reach=%d phys_reach=%d\n",
+            SDBG_LOG("[PREID] graph-perfect but physical-missing graph_match=%d/%d phys_match=%d/%d graph_reach=%d phys_reach=%d\n",
                        before.matched_count,
                        before.active_box_count,
                        physical_before.matched_count,
@@ -8155,7 +8159,7 @@ bool SemanticSolver::semantic_preid_run_loop() {
         }
         if (bomb_count <= 0) {
             solver_log("PreID stop: no bombs left before perfect matching");
-            LOG_I("[PREID] stop reason=no_bombs before_match=%d/%d reach=%d\n",
+            SDBG_LOG("[PREID] stop reason=no_bombs before_match=%d/%d reach=%d\n",
                        before.matched_count,
                        before.active_box_count,
                        before.reachable_count);
@@ -8176,14 +8180,14 @@ bool SemanticSolver::semantic_preid_run_loop() {
                                                 &candidate)) {
             if (before.perfect_matching) {
                 solver_log("PreID stop: graph-perfect but no useful physical pre-bomb");
-                LOG_I("[PREID] stop reason=graph_perfect_no_prebomb graph_match=%d/%d reach=%d bombs=%d\n",
+                SDBG_LOG("[PREID] stop reason=graph_perfect_no_prebomb graph_match=%d/%d reach=%d bombs=%d\n",
                            before.matched_count,
                            before.active_box_count,
                            before.reachable_count,
                            bomb_count);
             } else {
                 solver_log("PreID stop: no executable useful bomb candidate");
-                LOG_I("[PREID] stop reason=no_candidate match=%d/%d reach=%d bombs=%d rejected=%d applied=%d\n",
+                SDBG_LOG("[PREID] stop reason=no_candidate match=%d/%d reach=%d bombs=%d rejected=%d applied=%d\n",
                            before.matched_count,
                            before.active_box_count,
                            before.reachable_count,
@@ -8245,7 +8249,7 @@ bool SemanticSolver::semantic_preid_run_loop() {
             }
         }
 
-        LOG_I("[BOMBEXEC] source=preid iter=%d wall0=(%d,%d) wall1=(%d,%d) bomb=%d score=%d cost=%d\n",
+        SDBG_LOG("[BOMBEXEC] source=preid iter=%d wall0=(%d,%d) wall1=(%d,%d) bomb=%d score=%d cost=%d\n",
                    iter + 1,
                    candidate.wall.x, candidate.wall.y,
                    candidate.wall.x + 1, candidate.wall.y + 1,
@@ -8279,7 +8283,7 @@ bool SemanticSolver::semantic_preid_run_loop() {
     }
 
         solver_log("PreID stop: iteration limit reached");
-        LOG_I("[PREID] stop reason=iter_limit used=%d left=%d\n",
+        SDBG_LOG("[PREID] stop reason=iter_limit used=%d left=%d\n",
                    preid_bombs_used, bomb_count);
         solver_free(applied_deltas);
         return true;
@@ -11125,7 +11129,7 @@ void SemanticSolver::solve() {
                             "P1 retry exhausted: %s(%d,%d)",
                             is_box ? "box" : "tgt",
                             target_pos.x + 1, target_pos.y + 1);
-                LOG_I("[OBS-P1] retry exhausted for %s at (%d,%d), abort phase1\n",
+                SDBG_LOG("[OBS-P1] retry exhausted for %s at (%d,%d), abort phase1\n",
                            is_box ? "box" : "target",
                            target_pos.x + 1, target_pos.y + 1);
                 if (!dry_run) buzzer_try_send(3);
@@ -11147,7 +11151,7 @@ void SemanticSolver::solve() {
                             "P1 unreachable: %s(%d,%d)",
                             is_box ? "box" : "tgt",
                             target_pos.x + 1, target_pos.y + 1);
-                LOG_I("[OBS-P1] no reachable observation path for %s at (%d,%d), abort phase1\n",
+                SDBG_LOG("[OBS-P1] no reachable observation path for %s at (%d,%d), abort phase1\n",
                            is_box ? "box" : "target",
                            target_pos.x + 1, target_pos.y + 1);
                 if (!dry_run) buzzer_try_send(3);
@@ -11297,7 +11301,7 @@ void SemanticSolver::solve() {
                 mark_semantic_observation_success(is_box, target_idx, incoming_id);
                 solver_log("ID: %c", incoming_id);
                 rt_snprintf(last_action_status, sizeof(last_action_status), "P1 ID: %c", incoming_id);
-                LOG_I("[OBS-P1] accepted id='%c' for %s at (%d,%d)\n",
+                SDBG_LOG("[OBS-P1] accepted id='%c' for %s at (%d,%d)\n",
                            incoming_id,
                            observation_plan_type_name(is_box),
                            target_pos.x + 1, target_pos.y + 1);
@@ -11311,7 +11315,7 @@ void SemanticSolver::solve() {
                 //     这里 = 一次真实观察的增量收敛. 两次调用都是幂等的(已 verified 的物
                 //     不会被重写), 没有副作用.
                 if (apply_semantic_closure_inference()) {
-                    LOG_I("[OBS-P1] closure inference applied after %s observation\n",
+                    SDBG_LOG("[OBS-P1] closure inference applied after %s observation\n",
                                observation_plan_type_name(is_box));
                 }
             }
@@ -11354,7 +11358,7 @@ void SemanticSolver::solve() {
                             "P1 retry exhausted: %s(%d,%d)",
                             is_box ? "box" : "tgt",
                             target_pos.x + 1, target_pos.y + 1);
-                LOG_I("[OBS-P1] retry exhausted for %s at (%d,%d), abort phase1\n",
+                SDBG_LOG("[OBS-P1] retry exhausted for %s at (%d,%d), abort phase1\n",
                            is_box ? "box" : "target",
                            target_pos.x + 1, target_pos.y + 1);
                 if (!dry_run) buzzer_try_send(3);
@@ -11376,7 +11380,7 @@ void SemanticSolver::solve() {
                             "P1 unreachable: %s(%d,%d)",
                             is_box ? "box" : "tgt",
                             target_pos.x + 1, target_pos.y + 1);
-                LOG_I("[OBS-P1] no reachable observation path for %s at (%d,%d), abort phase1\n",
+                SDBG_LOG("[OBS-P1] no reachable observation path for %s at (%d,%d), abort phase1\n",
                            is_box ? "box" : "target",
                            target_pos.x + 1, target_pos.y + 1);
                 if (!dry_run) buzzer_try_send(3);
@@ -11518,7 +11522,7 @@ void SemanticSolver::solve() {
                 mark_semantic_observation_success(is_box, target_idx, incoming_id);
                 solver_log("ID: %c", incoming_id);
                 rt_snprintf(last_action_status, sizeof(last_action_status), "P1 ID: %c", incoming_id);
-                LOG_I("[OBS-P1] accepted id='%c' for %s at (%d,%d)\n",
+                SDBG_LOG("[OBS-P1] accepted id='%c' for %s at (%d,%d)\n",
                            incoming_id,
                            observation_plan_type_name(is_box),
                            target_pos.x + 1, target_pos.y + 1);
@@ -11532,7 +11536,7 @@ void SemanticSolver::solve() {
                 //     这里 = 一次真实观察的增量收敛. 两次调用都是幂等的(已 verified 的物
                 //     不会被重写), 没有副作用.
                 if (apply_semantic_closure_inference()) {
-                    LOG_I("[OBS-P1] closure inference applied after %s observation\n",
+                    SDBG_LOG("[OBS-P1] closure inference applied after %s observation\n",
                                observation_plan_type_name(is_box));
                 }
             }
