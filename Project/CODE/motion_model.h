@@ -134,7 +134,7 @@ extern "C" {
 // 调试: 觉得刹车太猛先降 BRAKE_ACC_BOOST_ANGULAR (角加速度阶跃最易饱和轮速环);
 //       设 BRAKE_BOOST_ENABLED=0 可一键回退匀减速做 A/B 对比。
 #define BRAKE_BOOST_ENABLED         (1)     // 1=启用刹车 boost, 0=关闭回到匀减速
-#define BRAKE_ACC_BOOST_LINEAR      (1.2f)  // 全零指令时线加速度倍率
+#define BRAKE_ACC_BOOST_LINEAR      (1.0f)  // 全零指令时线加速度倍率
 #define BRAKE_ACC_BOOST_ANGULAR     (1.5f)  // 全零指令时角加速度倍率
 #define PID_dT              (0.005f) // 5ms speed loop
 
