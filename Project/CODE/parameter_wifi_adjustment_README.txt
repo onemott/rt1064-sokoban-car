@@ -310,7 +310,13 @@
   2. PWA_ENABLED=1 (当前): wifi_spi_demo 创建 pwa 线程 (不创建 joystick 线程),
      display_enabled 时创建 pwa_disp 显示线程 (PWA 独占 IPS200PRO).
      调参期间无 joystick 遥控 (单 WiFi-SPI 模块二选一)
-  3. 参数实时生效但断电丢失 (改 RAM), 需手动写回源码固化
+  3. 参数写入 RAM, 断电丢失, 需手动写回源码固化。生效时机按参数类型不同:
+     - 当前方向 PID / 当前方向 bias / 当前方向 max_out: 写入后调用 speed_pid_apply_direction(), 5ms 速度环下一拍生效
+     - 非当前方向 PID / bias / max_out: 写入表后保存, 切到对应方向时生效
+     - profile 速度/加减速: move_to_position_internal 每个 20ms 外环重新读取, 当前运动段下一外环可生效
+     - start_zone: 只影响下一次第一次发车距离, 已经开始的发车动作不会回头改距离
+     - 涵道风扇: 写入后 duct_fan_refresh(), 当前档且已武装时立即刷新 PWM; 未武装或非当前档只更新表
+     - 位置环 PD/死区/taper: move_to_position_internal 每个 20ms 外环重新读取, 当前运动段下一外环可生效
   4. g_profile_grid 原 const 已去除 (支持在线改), 功能不变
   5. START_ZONE_DISTANCE_CM_FIRST 原 #define, 现改为运行时变量
      g_pwa_start_zone_distance_cm_first (初值 300.0f, 等于原宏)
