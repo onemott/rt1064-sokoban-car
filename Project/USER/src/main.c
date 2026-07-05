@@ -732,11 +732,6 @@ void main(void)
             motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_TURN);
             SysAnglePID_flag = 1;
             solver_test_turn_angle_only(90.0f*(++i));
-#else
-            // 普通 turn-only 测试入口: 不额外改角度积分/PID 开关, 行为保持原调试逻辑.
-            extern void solver_test_turn_angle_only(float target_angle);
-			static int i = 0;
-            solver_test_turn_angle_only(90.0f*(++i));
 
 #endif
         }
