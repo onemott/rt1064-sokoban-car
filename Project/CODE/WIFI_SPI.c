@@ -253,6 +253,13 @@ static void ips_text_sanitize_inplace(char *text)
 }
 
 void ipsPhone_show(uint16 x, uint16 y, uint16 color, const char *fmt, ...) {
+#if PWA_ENABLED
+    (void)x;
+    (void)y;
+    (void)color;
+    (void)fmt;
+    return;
+#else
     if (!wifi_enabled) return;
     char buffer[512];      // Increased
     char text_buffer[256]; // Increased
@@ -268,30 +275,50 @@ void ipsPhone_show(uint16 x, uint16 y, uint16 color, const char *fmt, ...) {
 
     wifi_spi_send_string(buffer);
     wifi_spi_udp_send_now();
+#endif
 }
 
 void wifi_spi_send_map(const char* map_data) {
+#if PWA_ENABLED
+    (void)map_data;
+    return;
+#else
     if (!wifi_enabled || !map_data) return;
     char buffer[320];
     rt_snprintf(buffer, sizeof(buffer), "#MAP#%s", map_data);
     wifi_spi_send_string(buffer);
     wifi_spi_udp_send_now();
+#endif
 }
 
 void wifi_spi_send_car(int r, int c, float dr, float dc) {
+#if PWA_ENABLED
+    (void)r;
+    (void)c;
+    (void)dr;
+    (void)dc;
+    return;
+#else
     if (!wifi_enabled) return;
     char buffer[64];
     mini_snprintf(buffer, sizeof(buffer), "#CAR#%d,%d;%.2f,%.2f", r, c, dr, dc);
     wifi_spi_send_string(buffer);
     wifi_spi_udp_send_now();
+#endif
 }
 
 void wifi_spi_send_pos(float x, float y) {
+#if PWA_ENABLED
+    (void)x;
+    (void)y;
+    return;
+#else
     if (!wifi_enabled) return;
     char buffer[64];
     mini_snprintf(buffer, sizeof(buffer), "#POS#%.2f,%.2f", x, y);
     wifi_spi_send_string(buffer);
     wifi_spi_udp_send_now();
+#endif
 }
 
 void wifi_spi_assistant_thread_entry(void *parameter) {

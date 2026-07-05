@@ -4,6 +4,7 @@
 #include "zf_systick.h"
 #include "function.h"
 #include "zf_common_fifo.h"
+#include "parameter_wifi_adjustment.h"
 #define WIFI_CONNECT_TIME_OUT       10000       // 单位毫秒
 #define SOCKET_CONNECT_TIME_OUT     50000       // 单位毫秒
 #define OTHER_TIME_OUT              1000        // 单位毫秒
@@ -394,6 +395,9 @@ uint8 wifi_spi_reset (void)
 //-------------------------------------------------------------------------------------------------------------------
 uint8 wifi_spi_udp_send_now (void)
 {
+#if PWA_ENABLED
+    return 0;
+#else
     uint8 return_state = 1;
     wifi_spi_packets_struct temp_packets;
     
@@ -444,8 +448,9 @@ uint8 wifi_spi_udp_send_now (void)
         // 将通讯状态设置为空闲
         wifi_spi_mutex = WIFI_SPI_IDLE;
     } 
-    
+
     return return_state;
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------------------------
@@ -599,7 +604,11 @@ uint32 wifi_spi_pwa_send_buffer (const uint8 *buffer, uint32 length)
 //-------------------------------------------------------------------------------------------------------------------
 void wifi_spi_send_string(const char *string)
 {
+#if PWA_ENABLED
+    (void)string;
+#else
     wifi_spi_send_buffer((uint8*)string, strlen(string));
+#endif
 }
     
 //-------------------------------------------------------------------------------------------------------------------

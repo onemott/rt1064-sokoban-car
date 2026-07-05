@@ -41,9 +41,9 @@
  *   ch6: total set distance cm
  */
 
-/* ---- Oscilloscope ring buffer (5ms PIT_CH0 中断采样, PWA 线程 5ms 发送) ----
+/* ---- Oscilloscope ring buffer (5ms PIT_CH0 中断采样, PWA 线程降频发送) ----
  *   采样在 5ms 速度环中断里完成 (Target/encoder 同拍配对, 无假相位差);
- *   PWA 线程 5ms 节拍从 ring 取一帧发送 (200Hz 匹配速度环, 无混叠).
+ *   PWA 线程默认 20ms 从 ring 取一帧发送, 降低 V1 TCP/WiFi-SPI 长跑压力.
  *   SPSC: 中断生产 head, 线程消费 tail, 满则丢新数据保时序连续. */
 #define PWA_OSC_RING_SIZE       (8)     /* 环形深度 (8×5ms=40ms 吸收线程抖动) */
 
@@ -65,7 +65,7 @@ extern int g_pwa_combo;                 /* current combo 0..19, set by ch8 */
  *   独占 wifi_spi, 使用 seekfree_assistant V1 官方协议:
  *     - seekfree_assistant_oscilloscope_send 发送示波器波形 (V1 帧 0xAA)
  *     - seekfree_assistant_debug_param_analysis 解析上位机下发的参数 (V1 帧 0x55)
- *   线程节拍 5ms; 示波器 5ms 一帧, 参数轮询 20ms 一次. */
+ *   线程节拍 5ms; 示波器默认 20ms 一帧, 参数轮询 20ms 一次. */
 void pwa_thread_entry(void *parameter);
 
 #endif /* PWA_ENABLED */

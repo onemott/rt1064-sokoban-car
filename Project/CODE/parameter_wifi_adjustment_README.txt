@@ -6,7 +6,7 @@
 
 一、系统概述
   本系统通过 WiFi SPI 模块连接逐飞助手上位机, 提供:
-    1. 示波器: 实时上传速度/距离波形 (7 通道, 5ms 一帧 200Hz)
+    1. 示波器: 实时上传速度/距离波形 (7 通道, 5ms 采样, 默认 20ms 一帧 50Hz 发送)
     2. 参数调节: 上位机下发参数, 在线修改小车 PID / 速度偏置 /
        运动 profile / 发车距离等 (8 通道: 前 7 调参 + 第 8 切换组合)
     3. IPS200PRO 调参页: 屏幕实时显示当前组合的 7 个参数名 + 当前值
@@ -18,6 +18,8 @@
 
   独占 WiFi-SPI 与 IPS200PRO:
     - PWA=1 时不创建 joystick 线程, PWA 线程独占 wifi_spi (单模块二选一)
+    - PWA=1 时旧手机 APP 文本协议 (#IPS#/#MAP#/#CAR#/#POS#/#STUCK#) 不再走 WiFi-SPI,
+      避免污染 V1 逐飞助手的 TCP 字节流
     - PWA=1 且 display_enabled 时 PWA 显示线程独占 IPS200PRO
       (独立线程 pwa_disp 优先级 20, 避免 soft SPI 阻塞参数解析)
 
@@ -50,9 +52,10 @@
 
   PWA 主线程 (优先级 15):
     - 20ms polling: seekfree_assistant_debug_param_analysis (参数接收, V1 帧)
-    - 5ms 节拍: pwa_oscilloscope_send (从 ring 取一帧发送, 200Hz)
+    - 20ms 发送: pwa_oscilloscope_send (从 5ms ring 取一帧发送, 默认 50Hz)
     - 参数轮询发生时先收参数、再发示波器, 优先主动拉取 WiFi-SPI 下行
     - PWA 使用 WiFi-SPI 短超时回调: 允许丢示波器帧/跳过本次轮询, 不允许长时间卡住 pwa 线程
+    - 连续示波器发送失败会短暂退避, 优先保住参数接收
 
   显示线程 pwa_disp (优先级 20, 低于主线程):
     - 200ms 刷新: pwa_display_update (标题 + 7 个参数 label_printf)
@@ -68,7 +71,7 @@
   ch5: 已走距离 (cm) = 设定距离 - 剩余距离
   ch6: 设定距离 (cm, 当前 move 段总距离)
 
-  示波器布局 (5ms 一帧, 200Hz 匹配速度环):
+  示波器布局 (5ms 采样, 默认 20ms 一帧发送):
     ch0 Target  ┌──────┐           ← 理论目标速度 (梯形)
     ch1 LF      ┌──────┐           ← 4 轮实际速度应跟随 Target
     ch2 RF      ┌──────┐           ← 调 PID 时看跟随度
@@ -292,8 +295,8 @@
   3. combo 0-3 写入后立即 speed_pid_apply_direction(): PID 参数实时生效
   4. combo 4-7 的 profile 不自动生效: 写入全局变量, 下次运动规划时使用
   5. 偏置单位: 脉冲/5ms, 与 encoder 反馈同单位 (不是百分比), 一般 ±10 以内
-  6. 采样: 5ms PIT_CH0 中断采样 + SPSC ring buffer[8] + 5ms 线程发送 (200Hz)
-  7. PWA 诊断: shell 执行 pwa_status 可看 pwa 阶段、心跳、参数更新、示波器发送尝试、WiFi-SPI 短超时/忙跳过计数
+  6. 采样: 5ms PIT_CH0 中断采样 + SPSC ring buffer[8] + 默认 20ms 线程发送 (50Hz)
+  7. PWA 诊断: shell 执行 pwa_status 可看 pwa 阶段、心跳、参数更新、示波器尝试/成功/失败/退避、WiFi-SPI 短超时/忙跳过计数
 
 
 十四、相关文件

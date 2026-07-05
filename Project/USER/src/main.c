@@ -2,7 +2,7 @@
 #include "fault_monitor.h"
 #include "semantic_manual_bridge.h"
 
-//这是我的0425版本的工程标记！--0620--14:33
+//这是我的0425版本的工程标记！--0705--15:56
 void sokoban_run_demo(void);
 volatile int temp_angle = 0, temp_speed = 0;
 

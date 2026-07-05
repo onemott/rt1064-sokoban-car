@@ -1,5 +1,19 @@
 # Changelog
 
+## PWA V1 长跑稳定性隔离 — 2026-07-05
+
+### Changed
+
+- PWA 模式下屏蔽旧手机 APP 文本协议发送入口: `#IPS#/#MAP#/#CAR#/#POS#/#STUCK#` 不再写入 WiFi-SPI, 避免污染 V1 逐飞助手 TCP 字节流。
+- 示波器保持 5ms 中断采样, 发送从 5ms/200Hz 降为默认 20ms/50Hz, 降低 V1 上位机 + WiFi-SPI 长跑压力。
+- 示波器发送改为 PWA 直发 V1 帧并检查剩余未发送长度; 连续失败后临时退避 500ms, 优先保证参数接收。
+- `pwa_status` 增加示波器发送成功/失败/退避计数, 便于判断是上位机/TCP 链路压力还是参数解析问题。
+
+### Note
+
+- `[SD-ERR] ARMED_WAIT_NOMAP timeout ... handoff stuck` 属于发车/拿图状态机异常, 不是 PWA 参数解析本身; 但该流程会触发显示/地图发送路径。PWA 模式现在已隔离这些旧文本包, 避免二者共用 WiFi-SPI 协议流互相拖垮。
+- 本改动待板测验证, 不替换已验证基线 `baseline/pwa-v1-normal-2026-07-05`。
+
 ## PWA WiFi-SPI 收发安全优化 — 2026-07-05
 
 ### Changed

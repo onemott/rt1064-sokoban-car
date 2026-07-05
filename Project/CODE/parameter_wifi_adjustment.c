@@ -18,7 +18,10 @@
 #include <string.h>
 #include <math.h>
 
-#define PWA_PARAM_POLL_DIV      (4u)    /* 4 × 5ms = 20ms 参数轮询, 示波器仍保持 5ms */
+#define PWA_PARAM_POLL_DIV      (4u)    /* 4 × 5ms = 20ms 参数轮询 */
+#define PWA_OSC_SEND_DIV        (4u)    /* 4 × 5ms = 20ms 示波器发送, 降低 V1 TCP 长跑压力 */
+#define PWA_OSC_FAIL_LIMIT      (8u)    /* 连续 8 次发送失败后临时退避 */
+#define PWA_OSC_BACKOFF_LOOPS   (100u)  /* 100 × 5ms = 500ms 暂停示波器, 保参数接收 */
 
 typedef enum
 {
@@ -53,6 +56,10 @@ static volatile uint32 s_pwa_last_tick;
 static volatile uint32 s_pwa_param_polls;
 static volatile uint32 s_pwa_param_updates;
 static volatile uint32 s_pwa_osc_attempts;
+static volatile uint32 s_pwa_osc_sent;
+static volatile uint32 s_pwa_osc_fail;
+static volatile uint32 s_pwa_osc_backoff_events;
+static volatile uint16 s_pwa_osc_backoff_left;
 static volatile uint8  s_pwa_stage = PWA_STAGE_INIT;
 
 static const char *pwa_stage_name(uint8 stage)
@@ -364,15 +371,45 @@ static void pwa_handle_param(uint8 ch, float val)
  *   (oscilloscope_config 时 data_buffer 指针定死 g_pwa_osc_buf).
  *   并发安全: 线程读 ring[tail] 期间, 中断只写 ring[head] (head!=tail 时不覆盖 tail).
  * ------------------------------------------------------------------------ */
-static void pwa_oscilloscope_send(void)
+static uint8 pwa_sum_u8(const uint8 *buffer, uint32 length)
 {
+    uint8 sum = 0;
+    while (length--)
+    {
+        sum += *buffer++;
+    }
+    return sum;
+}
+
+static uint8 pwa_oscilloscope_send(void)
+{
+    uint8 packet[4 + PWA_OSC_CHANNEL_NUM * sizeof(float)];
+    uint8 packet_size = (uint8)(4u + PWA_OSC_CHANNEL_NUM * sizeof(float));
+    uint32 remain;
+
     if (g_pwa_osc_ring_tail == g_pwa_osc_ring_head)
     {
-        return;  /* buffer 空: 中断未采到新数据, 跳过本帧 */
+        return 1u;  /* buffer 空: 中断未采到新数据, 跳过本帧 */
     }
     memcpy(g_pwa_osc_buf, g_pwa_osc_ring[g_pwa_osc_ring_tail], sizeof(g_pwa_osc_buf));
     g_pwa_osc_ring_tail = (uint8)((g_pwa_osc_ring_tail + 1u) % PWA_OSC_RING_SIZE);
-    seekfree_assistant_oscilloscope_send(&g_pwa_osc_cfg);
+
+    packet[0] = 0xAAu;
+    packet[1] = (uint8)(0x10u | PWA_OSC_CHANNEL_NUM);
+    packet[2] = 0u;
+    packet[3] = packet_size;
+    memcpy(&packet[4], g_pwa_osc_buf, sizeof(g_pwa_osc_buf));
+    packet[2] = pwa_sum_u8(packet, packet_size);
+
+    remain = wifi_spi_pwa_send_buffer(packet, packet_size);
+    if (remain == 0u)
+    {
+        s_pwa_osc_sent++;
+        return 1u;
+    }
+
+    s_pwa_osc_fail++;
+    return 0u;
 }
 
 /* --------------------------------------------------------------------------
@@ -459,6 +496,8 @@ void pwa_thread_entry(void *parameter)
 {
     (void)parameter;
     uint8 param_poll_div = PWA_PARAM_POLL_DIV - 1u;
+    uint8 osc_send_div = PWA_OSC_SEND_DIV - 1u;
+    uint8 osc_consecutive_fail = 0u;
 
     /* wifi_spi 回调挂载 + V1 示波器配置. PWA 使用短超时回调, 防止 WiFi-SPI 卡住调参线程. */
     seekfree_assistant_interface_init(SEEKFREE_ASSISTANT_WIFI_SPI_PWA);
@@ -499,10 +538,27 @@ void pwa_thread_entry(void *parameter)
             }
         }
 
-        /* 示波器发送: 5ms 一帧 (200Hz 匹配速度环, 从 5ms 中断 ring 取数据) */
-        s_pwa_stage = PWA_STAGE_OSC_SEND;
-        s_pwa_osc_attempts++;
-        pwa_oscilloscope_send();
+        /* 示波器发送: 默认 20ms 一帧. 采样仍是 5ms, 发送降频避免 V1 TCP/WiFi-SPI 长跑压垮参数下行. */
+        if (s_pwa_osc_backoff_left != 0u)
+        {
+            s_pwa_osc_backoff_left--;
+        }
+        else if (++osc_send_div >= PWA_OSC_SEND_DIV)
+        {
+            osc_send_div = 0u;
+            s_pwa_stage = PWA_STAGE_OSC_SEND;
+            s_pwa_osc_attempts++;
+            if (pwa_oscilloscope_send())
+            {
+                osc_consecutive_fail = 0u;
+            }
+            else if (++osc_consecutive_fail >= PWA_OSC_FAIL_LIMIT)
+            {
+                osc_consecutive_fail = 0u;
+                s_pwa_osc_backoff_left = PWA_OSC_BACKOFF_LOOPS;
+                s_pwa_osc_backoff_events++;
+            }
+        }
 
         s_pwa_stage = PWA_STAGE_DELAY;
         rt_thread_mdelay(5);  /* 5ms 节拍 (200Hz) */
@@ -511,17 +567,23 @@ void pwa_thread_entry(void *parameter)
 
 void pwa_status(void)
 {
-    rt_kprintf("[PWA] stage=%s(%u) loop=%u last_tick=%u poll=%u update=%u osc=%u combo=%d start_zone=%d.%02d\r\n",
+    rt_kprintf("[PWA] stage=%s(%u) loop=%u last_tick=%u poll=%u update=%u combo=%d start_zone=%d.%02d\r\n",
                pwa_stage_name(s_pwa_stage),
                (unsigned)s_pwa_stage,
                (unsigned)s_pwa_loop_count,
                (unsigned)s_pwa_last_tick,
                (unsigned)s_pwa_param_polls,
                (unsigned)s_pwa_param_updates,
-               (unsigned)s_pwa_osc_attempts,
                g_pwa_combo,
                (int)g_pwa_start_zone_distance_cm_first,
                (int)(fabsf(g_pwa_start_zone_distance_cm_first - (int)g_pwa_start_zone_distance_cm_first) * 100.0f));
+    rt_kprintf("[PWA-OSC] div=%u attempt/sent/fail=%u/%u/%u backoff=%u left=%u\r\n",
+               (unsigned)PWA_OSC_SEND_DIV,
+               (unsigned)s_pwa_osc_attempts,
+               (unsigned)s_pwa_osc_sent,
+               (unsigned)s_pwa_osc_fail,
+               (unsigned)s_pwa_osc_backoff_events,
+               (unsigned)s_pwa_osc_backoff_left);
     rt_kprintf("[PWA-WIFI] calls send/read=%u/%u timeout send/read=%u/%u busy send/read=%u/%u fifo=%u mutex=%u last=%02X/%u bytes=%u\r\n",
                (unsigned)wifi_spi_get_pwa_send_calls(),
                (unsigned)wifi_spi_get_pwa_read_calls(),
