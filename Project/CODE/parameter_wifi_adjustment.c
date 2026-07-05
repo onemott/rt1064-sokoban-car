@@ -36,7 +36,7 @@ typedef enum
 /* --------------------------------------------------------------------------
  * Globals
  * ------------------------------------------------------------------------ */
-int g_pwa_combo = 0;                     /* current combo 0..24, set by ch8 */
+int g_pwa_combo = 0;                     /* current combo 0..25, set by ch8 */
 
 static seekfree_assistant_oscilloscope_struct g_pwa_osc_cfg;
 static float g_pwa_osc_buf[PWA_OSC_CHANNEL_NUM];
@@ -234,16 +234,29 @@ static void pwa_apply_param(int combo, int ch, float val)
         }
         break;
     }
-    case 24:   /* 角度环 PID + 输出/积分限幅 + 输入死区 */
+    case 24:   /* HOLD 航向保持角度环 PID + 输出/积分限幅 + 输入死区 */
     {
         switch (ch)
         {
-        case 1: SysAnglePID_kp = val; break;
-        case 2: SysAnglePID_ki = val; break;
-        case 3: SysAnglePID_kd = val; break;
-        case 4: SysAPID_MaxI = val; break;
-        case 5: SysAPID_MaxO = val; break;
-        case 6: SysAnglePID_InputDeadZoneThr = val; break;
+        case 1: SysAngleHoldPID_kp = val; break;
+        case 2: SysAngleHoldPID_ki = val; break;
+        case 3: SysAngleHoldPID_kd = val; break;
+        case 4: SysAngleHoldPID_MaxI = val; break;
+        case 5: SysAngleHoldPID_MaxO = val; break;
+        case 6: SysAngleHoldPID_InputDeadZoneThr = val; break;
+        }
+        break;
+    }
+    case 25:   /* TURN 转向角度环 PID + 输出/积分限幅 + 输入死区 */
+    {
+        switch (ch)
+        {
+        case 1: SysAngleTurnPID_kp = val; break;
+        case 2: SysAngleTurnPID_ki = val; break;
+        case 3: SysAngleTurnPID_kd = val; break;
+        case 4: SysAngleTurnPID_MaxI = val; break;
+        case 5: SysAngleTurnPID_MaxO = val; break;
+        case 6: SysAngleTurnPID_InputDeadZoneThr = val; break;
         }
         break;
     }
@@ -283,7 +296,8 @@ static const char* pwa_get_combo_title(int combo)
     case 21: return "位置环 PD+死区";
     case 22: return "位置环 KP Taper";
     case 23: return "位置环 KD Taper";
-    case 24: return "角度环 PID";
+    case 24: return "航向保持角度环";
+    case 25: return "转向角度环";
     default: return "保留";
     }
 }
@@ -435,12 +449,25 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
     {
         switch (ch)
         {
-        case 1: *name = "aKp"; *value = SysAnglePID_kp; break;
-        case 2: *name = "aKi"; *value = SysAnglePID_ki; break;
-        case 3: *name = "aKd"; *value = SysAnglePID_kd; break;
-        case 4: *name = "aMI"; *value = SysAPID_MaxI; break;
-        case 5: *name = "aMO"; *value = SysAPID_MaxO; break;
-        case 6: *name = "aDb"; *value = SysAnglePID_InputDeadZoneThr; break;
+        case 1: *name = "hKp"; *value = SysAngleHoldPID_kp; break;
+        case 2: *name = "hKi"; *value = SysAngleHoldPID_ki; break;
+        case 3: *name = "hKd"; *value = SysAngleHoldPID_kd; break;
+        case 4: *name = "hMI"; *value = SysAngleHoldPID_MaxI; break;
+        case 5: *name = "hMO"; *value = SysAngleHoldPID_MaxO; break;
+        case 6: *name = "hDb"; *value = SysAngleHoldPID_InputDeadZoneThr; break;
+        }
+        break;
+    }
+    case 25:
+    {
+        switch (ch)
+        {
+        case 1: *name = "tKp"; *value = SysAngleTurnPID_kp; break;
+        case 2: *name = "tKi"; *value = SysAngleTurnPID_ki; break;
+        case 3: *name = "tKd"; *value = SysAngleTurnPID_kd; break;
+        case 4: *name = "tMI"; *value = SysAngleTurnPID_MaxI; break;
+        case 5: *name = "tMO"; *value = SysAngleTurnPID_MaxO; break;
+        case 6: *name = "tDb"; *value = SysAngleTurnPID_InputDeadZoneThr; break;
         }
         break;
     }
@@ -450,7 +477,7 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
 
 /* --------------------------------------------------------------------------
  * pwa_handle_param: handle one param from official debug_param_analysis.
- *   ch=8: switch combo (0..24). ch=1..7: apply to current combo's parameter.
+ *   ch=8: switch combo (0..25). ch=1..7: apply to current combo's parameter.
  * ------------------------------------------------------------------------ */
 static void pwa_handle_param(uint8 ch, float val)
 {

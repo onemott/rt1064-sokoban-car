@@ -4,8 +4,8 @@
 //   行为:
 //     0 = 走原值(0.105 / 0.10 / 15.0), 代码与未加本块时完全等价.
 //     1 = 走 BOOST_ 三值(用户自行填, 见下方占位说明).
-//   范围: 仅影响 SysAnglePID_kp / kd / SysAPID_MaxO 三个运行期初值.
-//         SysAnglePID_ki = 0 不动; SysAPID_MaxI = 5.0 不动; 死区不动.
+//   范围: 仅影响 HOLD/TURN 两套角度环 kp / kd / MaxO 三个运行期初值.
+//         ki = 0 不动; MaxI = 5.0 不动; 死区不动.
 //   不影响: 全局平移的 v_x_g/v_y_g 路径、POS_KP/KD/TAPER、麦轮逆解、menu.c (按用户要求忽略).
 //
 //   使用流程:
@@ -22,18 +22,26 @@
 // ============================================================
 // 角度环参数集中区
 // ------------------------------------------------------------
-// PWA combo 24 改的是下方运行期变量的 RAM 值; 断电后仍回到这里的初值.
+// PWA combo 24/25 改的是下方运行期变量的 RAM 值; 断电后仍回到这里的初值.
 // TURN: 旋转到指定角度, 使用角度误差 PID.
 // HOLD: 行进航向保持, 使用角度误差回正 + gyro_z 角速度阻尼.
 // Agent 规则: 本区只允许整理结构, 不擅自改任何数值.
 // ============================================================
-#define ANGLE_PID_KP_BASE        (0.105f)  // 0.105f; 0.125f 是历史值
-#define ANGLE_PID_KI_BASE        (0.0f)
-#define ANGLE_PID_KD_BASE        (0.10f)   // 0.06f 是历史值
-#define ANGLE_PID_MAXI_BASE      (5.0f)
-#define ANGLE_PID_MAXO_BASE      (15.0f)
-#define ANGLE_PID_DEADZONE_BASE  (0.1f)
-#define ANGLE_PID_DEFAULT_MODE   (MOTION_ANGLE_PID_MODE_HOLD)
+#define ANGLE_PID_HOLD_KP_BASE        (0.105f)  // 0.105f; 0.125f 是历史值
+#define ANGLE_PID_HOLD_KI_BASE        (0.0f)
+#define ANGLE_PID_HOLD_KD_BASE        (0.10f)   // 0.06f 是历史值
+#define ANGLE_PID_HOLD_MAXI_BASE      (5.0f)
+#define ANGLE_PID_HOLD_MAXO_BASE      (15.0f)
+#define ANGLE_PID_HOLD_DEADZONE_BASE  (0.1f)
+
+#define ANGLE_PID_TURN_KP_BASE        ANGLE_PID_HOLD_KP_BASE
+#define ANGLE_PID_TURN_KI_BASE        ANGLE_PID_HOLD_KI_BASE
+#define ANGLE_PID_TURN_KD_BASE        ANGLE_PID_HOLD_KD_BASE
+#define ANGLE_PID_TURN_MAXI_BASE      ANGLE_PID_HOLD_MAXI_BASE
+#define ANGLE_PID_TURN_MAXO_BASE      ANGLE_PID_HOLD_MAXO_BASE
+#define ANGLE_PID_TURN_DEADZONE_BASE  ANGLE_PID_HOLD_DEADZONE_BASE
+
+#define ANGLE_PID_DEFAULT_MODE        (MOTION_ANGLE_PID_MODE_HOLD)
 
 #if ANGLE_PID_BOOST_ENABLED
 // ⚠️ 用户填值: 把下方 0.0f 改成你想要的非零值, 否则角度环输出恒 0 -> 车头不纠偏!
@@ -44,18 +52,27 @@
 #define ANGLE_PID_KP_BOOST   (0.16f)
 #define ANGLE_PID_KD_BOOST   (0.1f)
 #define ANGLE_PID_MAXO_BOOST (15.0f)
-#define ANGLE_PID_KP_INIT    ANGLE_PID_KP_BOOST
-#define ANGLE_PID_KD_INIT    ANGLE_PID_KD_BOOST
-#define ANGLE_PID_MAXO_INIT  ANGLE_PID_MAXO_BOOST
+#define ANGLE_PID_HOLD_KP_INIT    ANGLE_PID_KP_BOOST
+#define ANGLE_PID_HOLD_KD_INIT    ANGLE_PID_KD_BOOST
+#define ANGLE_PID_HOLD_MAXO_INIT  ANGLE_PID_MAXO_BOOST
+#define ANGLE_PID_TURN_KP_INIT    ANGLE_PID_KP_BOOST
+#define ANGLE_PID_TURN_KD_INIT    ANGLE_PID_KD_BOOST
+#define ANGLE_PID_TURN_MAXO_INIT  ANGLE_PID_MAXO_BOOST
 #else
-#define ANGLE_PID_KP_INIT    ANGLE_PID_KP_BASE
-#define ANGLE_PID_KD_INIT    ANGLE_PID_KD_BASE
-#define ANGLE_PID_MAXO_INIT  ANGLE_PID_MAXO_BASE
+#define ANGLE_PID_HOLD_KP_INIT    ANGLE_PID_HOLD_KP_BASE
+#define ANGLE_PID_HOLD_KD_INIT    ANGLE_PID_HOLD_KD_BASE
+#define ANGLE_PID_HOLD_MAXO_INIT  ANGLE_PID_HOLD_MAXO_BASE
+#define ANGLE_PID_TURN_KP_INIT    ANGLE_PID_TURN_KP_BASE
+#define ANGLE_PID_TURN_KD_INIT    ANGLE_PID_TURN_KD_BASE
+#define ANGLE_PID_TURN_MAXO_INIT  ANGLE_PID_TURN_MAXO_BASE
 #endif
 
-#define ANGLE_PID_KI_INIT        ANGLE_PID_KI_BASE
-#define ANGLE_PID_MAXI_INIT      ANGLE_PID_MAXI_BASE
-#define ANGLE_PID_DEADZONE_INIT  ANGLE_PID_DEADZONE_BASE
+#define ANGLE_PID_HOLD_KI_INIT        ANGLE_PID_HOLD_KI_BASE
+#define ANGLE_PID_HOLD_MAXI_INIT      ANGLE_PID_HOLD_MAXI_BASE
+#define ANGLE_PID_HOLD_DEADZONE_INIT  ANGLE_PID_HOLD_DEADZONE_BASE
+#define ANGLE_PID_TURN_KI_INIT        ANGLE_PID_TURN_KI_BASE
+#define ANGLE_PID_TURN_MAXI_INIT      ANGLE_PID_TURN_MAXI_BASE
+#define ANGLE_PID_TURN_DEADZONE_INIT  ANGLE_PID_TURN_DEADZONE_BASE
 
 // --- Global Variables ---
 MotionMode current_motion_mode = MOTION_MODE_P2P; // MOTION_MODE_P2P Set to P2P as default ，other is "MOTION_MODE_PURE_PURSUIT;"
@@ -255,15 +272,21 @@ uint16 current_angle_start_flag = 0;
 
 // Angle PID runtime variables. Initial values are centralized in the angle PID parameter block above.
 float SysAnglePID_out = 0.0f;
-float SysAnglePID_kp = ANGLE_PID_KP_INIT;
-float SysAnglePID_ki = ANGLE_PID_KI_INIT;
-float SysAnglePID_kd = ANGLE_PID_KD_INIT;
-float SysAPID_MaxI = ANGLE_PID_MAXI_INIT;
-float SysAPID_MaxO = ANGLE_PID_MAXO_INIT;
+float SysAngleHoldPID_kp = ANGLE_PID_HOLD_KP_INIT;
+float SysAngleHoldPID_ki = ANGLE_PID_HOLD_KI_INIT;
+float SysAngleHoldPID_kd = ANGLE_PID_HOLD_KD_INIT;
+float SysAngleHoldPID_MaxI = ANGLE_PID_HOLD_MAXI_INIT;
+float SysAngleHoldPID_MaxO = ANGLE_PID_HOLD_MAXO_INIT;
+float SysAngleHoldPID_InputDeadZoneThr = ANGLE_PID_HOLD_DEADZONE_INIT;
+float SysAngleTurnPID_kp = ANGLE_PID_TURN_KP_INIT;
+float SysAngleTurnPID_ki = ANGLE_PID_TURN_KI_INIT;
+float SysAngleTurnPID_kd = ANGLE_PID_TURN_KD_INIT;
+float SysAngleTurnPID_MaxI = ANGLE_PID_TURN_MAXI_INIT;
+float SysAngleTurnPID_MaxO = ANGLE_PID_TURN_MAXO_INIT;
+float SysAngleTurnPID_InputDeadZoneThr = ANGLE_PID_TURN_DEADZONE_INIT;
 uint8 SysAnglePID_flag = 0;
 volatile int g_motion_angle_pid_mode = ANGLE_PID_DEFAULT_MODE;
 float AngleSetpoint = 0.0f; // Initialized by IMU (zf_device_imu963ra.c)
-float SysAnglePID_InputDeadZoneThr = ANGLE_PID_DEADZONE_INIT;
 
 // Mecanum State
 float mecanum_wheel_speed_rpm[4] = {0};
@@ -2713,21 +2736,26 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
         return;
     }
 
-    static PID_Positional_t angle_pid;
+    static PID_Positional_t hold_pid;
+    static PID_Positional_t turn_pid;
     static int initialized = 0;
+    PID_Positional_t *pid;
 
     if (!initialized) {
-        PID_Positional_Init(&angle_pid, SysAnglePID_kp, SysAnglePID_ki, SysAnglePID_kd, SysAPID_MaxI, SysAPID_MaxO);
+        PID_Positional_Init(&hold_pid,
+                            SysAngleHoldPID_kp,
+                            SysAngleHoldPID_ki,
+                            SysAngleHoldPID_kd,
+                            SysAngleHoldPID_MaxI,
+                            SysAngleHoldPID_MaxO);
+        PID_Positional_Init(&turn_pid,
+                            SysAngleTurnPID_kp,
+                            SysAngleTurnPID_ki,
+                            SysAngleTurnPID_kd,
+                            SysAngleTurnPID_MaxI,
+                            SysAngleTurnPID_MaxO);
         initialized = 1;
     }
-
-    // Force update dynamic parameters (PWA can change any angle-loop field online).
-    angle_pid.Kp = SysAnglePID_kp;
-    angle_pid.Ki = SysAnglePID_ki;
-    angle_pid.Kd = SysAnglePID_kd;
-    angle_pid.MaxOut = SysAPID_MaxO;
-    angle_pid.MaxIntegral = SysAPID_MaxI;
-    angle_pid.DeadZone = SysAnglePID_InputDeadZoneThr;
 
     // Error calculation with wrap-around
     float error = target_angle - current_angle;
@@ -2735,41 +2763,55 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
     while (error < -180) error += 360;
 
     if (g_motion_angle_pid_mode == MOTION_ANGLE_PID_MODE_TURN) {
+        pid = &turn_pid;
+        pid->Kp = SysAngleTurnPID_kp;
+        pid->Ki = SysAngleTurnPID_ki;
+        pid->Kd = SysAngleTurnPID_kd;
+        pid->MaxOut = SysAngleTurnPID_MaxO;
+        pid->MaxIntegral = SysAngleTurnPID_MaxI;
+        pid->DeadZone = SysAngleTurnPID_InputDeadZoneThr;
         // TURN: rotate to a requested angle; keep the legacy angle-error PID.
-        PID_Calculate_Positional(&angle_pid, error, 0);
+        PID_Calculate_Positional(pid, error, 0);
     } else {
+        pid = &hold_pid;
+        pid->Kp = SysAngleHoldPID_kp;
+        pid->Ki = SysAngleHoldPID_ki;
+        pid->Kd = SysAngleHoldPID_kd;
+        pid->MaxOut = SysAngleHoldPID_MaxO;
+        pid->MaxIntegral = SysAngleHoldPID_MaxI;
+        pid->DeadZone = SysAngleHoldPID_InputDeadZoneThr;
         // HOLD: small angle-error correction + direct gyro-rate damping.
         // Use |Kd| as damping strength; keep the old "deg per control tick" scale with gyro_z_dps * dt.
-        angle_pid.Target = error;
-        angle_pid.Measured = 0.0f;
-        angle_pid.Error = error;
-        if (angle_pid.DeadZone > 0.0f &&
-            angle_pid.Error < angle_pid.DeadZone &&
-            angle_pid.Error > -angle_pid.DeadZone) {
-            angle_pid.Error = 0.0f;
+        pid->Target = error;
+        pid->Measured = 0.0f;
+        pid->Error = error;
+        if (pid->DeadZone > 0.0f &&
+            pid->Error < pid->DeadZone &&
+            pid->Error > -pid->DeadZone) {
+            pid->Error = 0.0f;
         }
 
-        angle_pid.Integral += angle_pid.Error;
-        if (angle_pid.MaxIntegral > 0.0f) {
-            if (angle_pid.Integral > angle_pid.MaxIntegral) angle_pid.Integral = angle_pid.MaxIntegral;
-            else if (angle_pid.Integral < -angle_pid.MaxIntegral) angle_pid.Integral = -angle_pid.MaxIntegral;
+        pid->Integral += pid->Error;
+        if (pid->MaxIntegral > 0.0f) {
+            if (pid->Integral > pid->MaxIntegral) pid->Integral = pid->MaxIntegral;
+            else if (pid->Integral < -pid->MaxIntegral) pid->Integral = -pid->MaxIntegral;
         }
 
         const float gyro_delta_deg = motion_angle_pid_gyro_z_dps() * dt;
-        const float gyro_damping_kd = fabsf(angle_pid.Kd);
-        angle_pid.Out = angle_pid.Kp * angle_pid.Error +
-                        angle_pid.Ki * angle_pid.Integral -
-                        gyro_damping_kd * gyro_delta_deg;
+        const float gyro_damping_kd = fabsf(pid->Kd);
+        pid->Out = pid->Kp * pid->Error +
+                   pid->Ki * pid->Integral -
+                   gyro_damping_kd * gyro_delta_deg;
 
-        if (angle_pid.MaxOut > 0.0f) {
-            if (angle_pid.Out > angle_pid.MaxOut) angle_pid.Out = angle_pid.MaxOut;
-            else if (angle_pid.Out < -angle_pid.MaxOut) angle_pid.Out = -angle_pid.MaxOut;
+        if (pid->MaxOut > 0.0f) {
+            if (pid->Out > pid->MaxOut) pid->Out = pid->MaxOut;
+            else if (pid->Out < -pid->MaxOut) pid->Out = -pid->MaxOut;
         }
-        angle_pid.Last_Error = angle_pid.Error;
+        pid->Last_Error = pid->Error;
     }
 
     // Output assignment
-    SysAnglePID_out = angle_pid.Out;
+    SysAnglePID_out = pid->Out;
 }
 
 // --- High Level Moves ---

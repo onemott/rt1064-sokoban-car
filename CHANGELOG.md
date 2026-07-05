@@ -1,5 +1,15 @@
 # Changelog
 
+## HOLD/TURN 角度环参数拆分 — 2026-07-05
+
+### Changed
+
+- 角度环运行期参数拆成 HOLD 航向保持与 TURN 转向两套: `SysAngleHoldPID_*` / `SysAngleTurnPID_*`。
+- `SysAnglePID_Control` 内部拆成 HOLD/TURN 两套位置式 PID 状态, 积分和上一拍误差不再互相污染。
+- PWA combo 24 改为 HOLD 角度环 `hKp/hKi/hKd/hMI/hMO/hDb`, 新增 combo 25 为 TURN 角度环 `tKp/tKi/tKd/tMI/tMO/tDb`。
+- 旧菜单 `SysAnglePID_*` 和 WiFi `#PID#` 兼容入口保留, 但改为同步写 HOLD+TURN 两套参数。
+- 转向函数临时降低 TURN 的输出限幅后恢复原 TURN 限幅, 不覆盖 PWA 调出的 `tMO`。
+
 ## 角度环参数集中整理 — 2026-07-05
 
 ### Changed

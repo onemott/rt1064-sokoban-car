@@ -9572,10 +9572,11 @@ static bool turn_to_physical_angle(float target_physical_angle) {
     float initial_err = normalize_heading_deg_local(physical_target - current_angle);
     bool rotated = fabsf(initial_err) >= TURN_ARRIVAL_THRESHOLD_DEG;
     int prev_angle_pid_mode = motion_angle_pid_get_mode();
+    float prev_turn_maxo = SysAngleTurnPID_MaxO;
 
     set_position_integration(0);
     motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_TURN);
-    SysAPID_MaxO = 5;
+    SysAngleTurnPID_MaxO = 5;
     AngleSetpoint = physical_target;
 
     for (int i = 0; i < 200; ++i) {
@@ -9586,7 +9587,7 @@ static bool turn_to_physical_angle(float target_physical_angle) {
     }
 
     move_stop();
-    SysAPID_MaxO = 15;
+    SysAngleTurnPID_MaxO = prev_turn_maxo;
     set_position_integration(1);
     motion_angle_pid_set_mode(prev_angle_pid_mode);
     return rotated;
@@ -9598,11 +9599,12 @@ static bool turn_to_angle(float target_angle) {
     while (initial_err < -180.0f) initial_err += 360.0f;
     bool rotated = fabsf(initial_err) >= TURN_ARRIVAL_THRESHOLD_DEG;
     int prev_angle_pid_mode = motion_angle_pid_get_mode();
+    float prev_turn_maxo = SysAngleTurnPID_MaxO;
 
     // 用系统 PID 转弯
     set_position_integration(0); // 旋转期间暂停位置积分
     motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_TURN);
-    SysAPID_MaxO = 5; // 降低最大输出让旋转更顺
+    SysAngleTurnPID_MaxO = 5; // 降低最大输出让旋转更顺
     float physical_target = target_angle - g_target_board_offset_deg;
     while (physical_target > 180.0f) physical_target -= 360.0f;
     while (physical_target < -180.0f) physical_target += 360.0f;
@@ -9621,7 +9623,7 @@ static bool turn_to_angle(float target_angle) {
         rt_thread_mdelay(20);
     }
     move_stop();
-    SysAPID_MaxO = 15; // 恢复默认最大输出
+    SysAngleTurnPID_MaxO = prev_turn_maxo; // 恢复转向模式原输出限幅
     set_position_integration(1); // 恢复位置积分
     motion_angle_pid_set_mode(prev_angle_pid_mode);
     return rotated;
@@ -9750,11 +9752,12 @@ static void solver_apply_turn_drift_correction(const char* reason_tag)
     //     实际所有调用点(phase 0/phase 1 识别完成)都只在 !dry_run 分支调,
     //     不需要在归位函数里再判一次 dry_run。
 
-    // 归位跟主旋转一致: 临时降角度 PID max output, 退出前还原默认 15
-    // (主旋转 turn_to_angle 期间用 5, 退出时还原 15, 这里镜像同样模式)
+    // 归位跟主旋转一致: 临时降 TURN 角度 PID max output, 退出前还原原值
+    // (主旋转 turn_to_angle 期间用 5, 退出时还原; 这里镜像同样模式)
     int prev_angle_pid_mode = motion_angle_pid_get_mode();
+    float prev_turn_maxo = SysAngleTurnPID_MaxO;
     motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_TURN);
-    SysAPID_MaxO = 5;
+    SysAngleTurnPID_MaxO = 5;
 
     int32  delta_encoder    = s_turn_drift_enc5_sum - s_turn_anchor_enc5;
     float  angle_correction = (float)delta_encoder * TURN_DRIFT_K;
@@ -9785,8 +9788,8 @@ static void solver_apply_turn_drift_correction(const char* reason_tag)
         rt_thread_mdelay(20);
     }
     move_stop();
-    // 还原默认 max output (跟 turn_to_angle 退出时的还原一致)
-    SysAPID_MaxO = 15;
+    // 还原转向模式原 max output (跟 turn_to_angle 退出时的还原一致)
+    SysAngleTurnPID_MaxO = prev_turn_maxo;
     motion_angle_pid_set_mode(prev_angle_pid_mode);
     // 单次有效, 防止下一次非旋转路径意外触发
     s_turn_anchor_valid = 0u;

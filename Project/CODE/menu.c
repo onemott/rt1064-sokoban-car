@@ -231,19 +231,25 @@ void refresh_runtime_params(void) {
         } else if (strcmp(config.params[i].name, "rb_spd_max") == 0) {
             g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_RB].max_out = config.params[i].value;
         } else if (strcmp(config.params[i].name, "SysAnglePID_kp") == 0) {
-            SysAnglePID_kp = config.params[i].value;
+            SysAngleHoldPID_kp = config.params[i].value;
+            SysAngleTurnPID_kp = config.params[i].value;
         } else if (strcmp(config.params[i].name, "SysAnglePID_ki") == 0) {
-            SysAnglePID_ki = config.params[i].value;
+            SysAngleHoldPID_ki = config.params[i].value;
+            SysAngleTurnPID_ki = config.params[i].value;
         } else if (strcmp(config.params[i].name, "SysAnglePID_kd") == 0) {
-            SysAnglePID_kd = config.params[i].value;
+            SysAngleHoldPID_kd = config.params[i].value;
+            SysAngleTurnPID_kd = config.params[i].value;
         } else if (strcmp(config.params[i].name, "set_speed") == 0) {
             set_speed = (int)config.params[i].value;
         } else if (strcmp(config.params[i].name, "SysAPID_MaxI") == 0) {
-            SysAPID_MaxI = config.params[i].value;
+            SysAngleHoldPID_MaxI = config.params[i].value;
+            SysAngleTurnPID_MaxI = config.params[i].value;
         } else if (strcmp(config.params[i].name, "SysAPID_MaxO") == 0) {
-            SysAPID_MaxO = config.params[i].value;
+            SysAngleHoldPID_MaxO = config.params[i].value;
+            SysAngleTurnPID_MaxO = config.params[i].value;
         } else if (strcmp(config.params[i].name, "SysAPID_IDeadZ") == 0) {
-            SysAnglePID_InputDeadZoneThr = config.params[i].value;
+            SysAngleHoldPID_InputDeadZoneThr = config.params[i].value;
+            SysAngleTurnPID_InputDeadZoneThr = config.params[i].value;
         }
     }
     speed_P = g_speed_pid_params_dir[SPEED_PID_DIR_FORWARD][PID_TUNING_WHEEL_LF].kp;

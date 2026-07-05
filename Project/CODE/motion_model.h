@@ -763,9 +763,12 @@ extern ObserverPose observer_pose;
 
 // Angle PID Variables
 extern float SysAnglePID_out;
-extern float SysAnglePID_kp, SysAnglePID_ki, SysAnglePID_kd;
-extern float SysAPID_MaxI, SysAPID_MaxO;
-extern float SysAnglePID_InputDeadZoneThr;
+extern float SysAngleHoldPID_kp, SysAngleHoldPID_ki, SysAngleHoldPID_kd;
+extern float SysAngleHoldPID_MaxI, SysAngleHoldPID_MaxO;
+extern float SysAngleHoldPID_InputDeadZoneThr;
+extern float SysAngleTurnPID_kp, SysAngleTurnPID_ki, SysAngleTurnPID_kd;
+extern float SysAngleTurnPID_MaxI, SysAngleTurnPID_MaxO;
+extern float SysAngleTurnPID_InputDeadZoneThr;
 extern uint8 SysAnglePID_flag;
 extern float AngleSetpoint;
 

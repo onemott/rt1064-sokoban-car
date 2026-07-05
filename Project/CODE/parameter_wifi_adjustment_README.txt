@@ -86,7 +86,7 @@
     channel 1-based (1..8), data[channel-1]
     上位机显示通道 0..7 对应 channel 1..8
 
-  上位机通道 7  =  ch8  =  切换 combo (发 0..24 选组合)
+  上位机通道 7  =  ch8  =  切换 combo (发 0..25 选组合)
   上位机通道 0..6  =  ch1..ch7  =  调当前 combo 的 7 个参数
 
   协议: 使用 seekfree_assistant V1 官方参数帧:
@@ -111,14 +111,15 @@
      - axis 运动轴: 0=FWD_BACK前后, 1=LATERAL横移
      - 每组: v_max / a_acc / a_dec
 
-  4. 角度环: SysAnglePID_kp / ki / kd / SysAPID_MaxI / SysAPID_MaxO /
-     SysAnglePID_InputDeadZoneThr
-     - PWA 改 RAM 运行期变量, SysAnglePID_Control 每拍刷新到内部 PID 结构体
+  4. 角度环: HOLD 与 TURN 两套独立参数
+     - HOLD: SysAngleHoldPID_kp/ki/kd/MaxI/MaxO/InputDeadZoneThr
+     - TURN: SysAngleTurnPID_kp/ki/kd/MaxI/MaxO/InputDeadZoneThr
+     - PWA 改 RAM 运行期变量, SysAnglePID_Control 每拍按当前模式刷新到对应内部 PID 结构体
      - 控制模式分两类: 转向到指定角度时使用角度误差 PID; 航向保持时使用角度误差回正
        + 陀螺仪实时角速度阻尼, 其中 |kd| 在 HOLD 模式下作为角速度阻尼强度
 
 
-七、25 个 Combo 参数映射表 (详细)
+七、26 个 Combo 参数映射表 (详细)
 
   ---- Combo 0-3: 4 向方向档 PID + 轮间偏置 ----
   Combo 0 = FWD PID+bias  (前进)
@@ -247,19 +248,28 @@
     ch4-7 = (保留未用)
     注: 初始值全部等于 motion_model.h 中当前 taper 宏值; PWA 改的是 RAM, 断电丢失.
 
-  ---- Combo 24: 角度环 PID + 限幅 + 死区 ----
-  标题: 角度环 PID
-    ch1 = aKp   (SysAnglePID_kp)
-    ch2 = aKi   (SysAnglePID_ki)
-    ch3 = aKd   (SysAnglePID_kd)
-    ch4 = aMI   (SysAPID_MaxI, 积分限幅)
-    ch5 = aMO   (SysAPID_MaxO, 输出限幅)
-    ch6 = aDb   (SysAnglePID_InputDeadZoneThr, 输入死区 deg)
+  ---- Combo 24: HOLD 航向保持角度环 PID + 限幅 + 死区 ----
+  标题: 航向保持角度环
+    ch1 = hKp   (SysAngleHoldPID_kp)
+    ch2 = hKi   (SysAngleHoldPID_ki)
+    ch3 = hKd   (SysAngleHoldPID_kd, 以 |hKd| 作为 gyro_z 阻尼强度)
+    ch4 = hMI   (SysAngleHoldPID_MaxI, 积分限幅)
+    ch5 = hMO   (SysAngleHoldPID_MaxO, 输出限幅)
+    ch6 = hDb   (SysAngleHoldPID_InputDeadZoneThr, 输入死区 deg)
     ch7 = (保留未用)
-    注: SysAnglePID_Control 每拍刷新 Kp/Ki/Kd/MaxI/MaxO/DeadZone, PWA 改 RAM 立即生效,
-        断电丢失; AngleSetpoint / SysAnglePID_flag 不属于本 combo.
-        TURN 模式用于旋转到指定角度, 保留角度误差 PID; HOLD 模式用于行进航向保持,
-        Kp/Ki 按角度误差回正, |Kd| 直接阻尼陀螺仪实时角速度.
+    注: HOLD 模式用于行进航向保持, Kp/Ki 按角度误差回正, |Kd| 直接阻尼陀螺仪实时角速度.
+
+  ---- Combo 25: TURN 转向角度环 PID + 限幅 + 死区 ----
+  标题: 转向角度环
+    ch1 = tKp   (SysAngleTurnPID_kp)
+    ch2 = tKi   (SysAngleTurnPID_ki)
+    ch3 = tKd   (SysAngleTurnPID_kd)
+    ch4 = tMI   (SysAngleTurnPID_MaxI, 积分限幅)
+    ch5 = tMO   (SysAngleTurnPID_MaxO, 输出限幅)
+    ch6 = tDb   (SysAngleTurnPID_InputDeadZoneThr, 输入死区 deg)
+    ch7 = (保留未用)
+    注: TURN 模式用于旋转到指定角度, 保留角度误差 PID; 转向函数会临时降低 tMO,
+        退出后恢复原 tMO, 不覆盖 PWA 调出的 TURN 限幅.
 
 
 八、Profile 网格全览 (g_profile_grid[dist][axis])
@@ -273,7 +283,7 @@
   注: combo 5/6/7 按距离档分组, 每个 combo 含该档 FWD_BACK + LATERAL 两轴完整 profile
 
 
-九、参数覆盖清单 (126 个, 不遗漏)
+九、参数覆盖清单 (132 个, 不遗漏)
   PID 64 (4方向×4轮×4参数kp/ki/kd/max_out)
   + bias 16 (4方向×4轮)
   + profile 18 (3距离档×2轴×3参数)
@@ -282,8 +292,9 @@
   + 位置环 PD/死区 6
   + 位置环 KP taper 6
   + 位置环 KD taper 3
-  + 角度环 PID/限幅/死区 6
-  = 126, 全覆盖
+  + HOLD 角度环 PID/限幅/死区 6
+  + TURN 角度环 PID/限幅/死区 6
+  = 132, 全覆盖
   (详见 parameter_wifi_adjustment.c::pwa_apply_param)
 
 
@@ -303,8 +314,10 @@
     - 调 LONG 档 profile:   通道 7 发 6 (选 combo 6) → 通道 0-2 调 FWD_BACK, 通道 3-5 调 LATERAL
     - 调发车距离:  通道 7 发 4 (选 combo 4) → 通道 4 调 sZ
     - 调 4 向 PID 限幅: 通道 7 发 4 (选 combo 4) → 通道 0-3 调 moF/moB/moL/moR
-    - 调角度环 PID: 通道 7 发 24 (选 combo 24) → 通道 0/1/2 调 aKp/aKi/aKd,
-      通道 3/4/5 调 aMI/aMO/aDb
+    - 调航向保持角度环: 通道 7 发 24 (选 combo 24) → 通道 0/1/2 调 hKp/hKi/hKd,
+      通道 3/4/5 调 hMI/hMO/hDb
+    - 调转向角度环: 通道 7 发 25 (选 combo 25) → 通道 0/1/2 调 tKp/tKi/tKd,
+      通道 3/4/5 调 tMI/tMO/tDb
 
 
 十一、IPS200PRO 调参页 (display_enabled=1 且 PWA=1 时)
@@ -356,7 +369,7 @@
 
 
 十三、关键点
-  1. ch8 (上位机通道7) 是元通道: 不发参数值, 发 0..24 切换 combo
+  1. ch8 (上位机通道7) 是元通道: 不发参数值, 发 0..25 切换 combo
   2. combo 0-3 的 PID 4 轮同步写: 一次写 4 个轮, 不能单独调某轮
      (要单独调某轮需改 pwa_apply_param case 0-3 代码)
   3. combo 0-3 写入后立即 speed_pid_apply_direction(): PID 参数实时生效

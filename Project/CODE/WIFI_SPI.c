@@ -393,9 +393,12 @@ void wifi_spi_assistant_thread_entry(void *parameter) {
                 if (ptr) {
                     ptr += 5; // Skip #PID#
                     if (sscanf(ptr, "%f,%f,%f", &p, &i, &d) == 3) {
-                        SysAnglePID_kp = p;
-                        SysAnglePID_ki = i;
-                        SysAnglePID_kd = d;
+                        SysAngleHoldPID_kp = p;
+                        SysAngleHoldPID_ki = i;
+                        SysAngleHoldPID_kd = d;
+                        SysAngleTurnPID_kp = p;
+                        SysAngleTurnPID_ki = i;
+                        SysAngleTurnPID_kd = d;
                         buzzer_try_send(1);
                     }
                 }
