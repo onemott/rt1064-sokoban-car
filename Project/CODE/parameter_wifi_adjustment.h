@@ -15,7 +15,7 @@
  *   独占 wifi_spi: PWA_ENABLED=1 时, wifi_spi_demo 不创建 joystick 线程,
  *     改创建 pwa 线程 (本文件 pwa_thread_entry). 单 WiFi-SPI 模块二选一.
  *   独占 IPS200PRO: PWA=1 且 display_enabled 时, main 不调 display_demo,
- *     PWA 线程独占 IPS200PRO 显示调参页.
+ *     改由 pwa_disp 线程独占 IPS200PRO 显示调参页.
  *
  *   依赖 (其他模块提供, PWA_ENABLED-guarded):
  *     - g_pwa_move_total_dist_cm / g_pwa_move_remain_dist_cm  (motion_model.c)

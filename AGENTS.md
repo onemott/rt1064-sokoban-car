@@ -311,6 +311,18 @@ cd D:\Desktop\RTT1064V8\rt1064-sokoban-car\phone-debugger
 
 ---
 
+### 5.7 PWA 逐飞助手 WiFi 调参链路定论 (2026-07-05)
+
+- **结论**: V1 逐飞助手全链路已由用户板上验证正常; V2 上位机/协议链路不稳定, 不再作为默认调参链路。
+- **当前协议**: `Project/CODE/seekfree_assistant.c` 内部按 V1 帧格式工作:
+  - 示波器: `AA | (0x10 | channel_num) | check_sum | length | float...`
+  - 参数: `55 | 0x20 | channel | check_sum | float`
+- **PWA 主循环顺序**: 每 5ms 先 `seekfree_assistant_debug_param_analysis()` 主动拉取参数, 再 `pwa_oscilloscope_send()` 发送示波器。
+- **屏幕正式显示**: `Combo N: <主题>` + `ch1..ch7` 参数名和值; `OK/C/B/P`、`RAW` 只属于历史临时诊断显示, 当前不再显示。
+- **排查备忘**: 若后续 V1 又异常, 先看 WiFi-SPI 下行诊断函数 (`wifi_spi_get_read_*` / `wifi_spi_get_last_*`), 不要直接回退到 V2。
+
+---
+
 ## 6. 关键文档(按重要性)
 
 1. [`docs/competition-brief.md`](docs/competition-brief.md) — **比赛说明**(必读)

@@ -5,7 +5,7 @@
  * 使用 seekfree_assistant V1 官方协议 (匹配 V1 逐飞助手上位机):
  *   - 示波器: oscilloscope_send (帧 0xAA | 0x10|ch_num | check_sum | len | float...)
  *   - 参数:   debug_param_analysis (帧 0x55 | 0x20 | ch | check_sum | float)
- * PWA=1 时独占 wifi_spi (不创建 joystick 线程) + 独占 IPS200PRO (不创建 display 线程).
+ * PWA=1 时独占 wifi_spi (不创建 joystick 线程) + 独占 IPS200PRO (不创建原 display_demo 线程).
  * All code guarded by PWA_ENABLED (default 0 = empty translation unit).
  * ========================================================================== */
 

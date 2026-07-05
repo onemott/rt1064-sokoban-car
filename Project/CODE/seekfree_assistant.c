@@ -463,10 +463,10 @@ void seekfree_assistant_oscilloscope_send (seekfree_assistant_oscilloscope_struc
 
 #if (SEEKFREE_ASSISTANT_DEBUG_PARAM_ENABLE)
 //-------------------------------------------------------------------------------------------------------------------
-// 函数简介     逐飞助手 虚拟示波器 发送函数
-// 参数说明     *debug_param_obj        示波器数据结构体
+// 函数简介     逐飞助手 V1 参数调试解析函数
+// 参数说明     *debug_param_obj        参数调试数据结构体
 // 返回参数     void
-// 使用示例     seekfree_assistant_oscilloscope_send(&seekfree_assistant_oscilloscope_data);
+// 使用示例     seekfree_assistant_debug_param_analysis(&debug_param_obj);
 //-------------------------------------------------------------------------------------------------------------------
 void seekfree_assistant_debug_param_analysis (seekfree_assistant_debug_param_struct *debug_param_obj)
 {

@@ -1,7 +1,7 @@
 ==============================================================
   PWA 调参系统完整说明 (Parameter WiFi Adjustment)
   基于 seekfree_assistant V1 官方协议, WIFI_SPI 通道
-  合并自 README + combo 说明, 2026-07-04 已验证正常
+  合并自 README + combo 说明, 2026-07-05 V1 全链路已验证正常
 ==============================================================
 
 一、系统概述
@@ -14,6 +14,7 @@
   设计原则: 使用 seekfree_assistant V1 官方帧格式, 不自创协议:
     - 参数接收: seekfree_assistant_debug_param_analysis (内部已切 V1 解析)
     - 示波器发送: seekfree_assistant_oscilloscope_send (官方)
+    - 2026-07-05 结论: V2 上位机/协议链路不稳定, 本项目默认使用 V1 上位机
 
   独占 WiFi-SPI 与 IPS200PRO:
     - PWA=1 时不创建 joystick 线程, PWA 线程独占 wifi_spi (单模块二选一)
@@ -48,11 +49,12 @@
     - isr.c #if PWA_ENABLED 守门
 
   PWA 主线程 (优先级 15):
-    - 5ms 节拍: pwa_oscilloscope_send (从 ring 取一帧发送, 200Hz)
     - 5ms polling: seekfree_assistant_debug_param_analysis (参数接收, V1 帧)
+    - 5ms 节拍: pwa_oscilloscope_send (从 ring 取一帧发送, 200Hz)
+    - 顺序固定为先收参数、再发示波器, 优先主动拉取 WiFi-SPI 下行
 
   显示线程 pwa_disp (优先级 20, 低于主线程):
-    - 200ms 刷新: pwa_display_update (7 个 label_printf)
+    - 200ms 刷新: pwa_display_update (标题 + 7 个参数 label_printf)
     - 独立线程避免 label_printf 软 SPI 阻塞参数解析 polling
 
 
@@ -228,7 +230,7 @@
   1. 烧录 (PWA_ENABLED=1, SWITCH2 拨到 display_enabled=1)
   2. 上电, shell 执行 wifi_spi_demo (创建 pwa 线程, 独占 wifi_spi + IPS200PRO)
   3. IPS200PRO 显示调参页 (当前组合 + 7 通道参数名 + 值)
-  4. 打开逐飞助手, 连接 WiFi SPI, 进入示波器 + 参数调试界面
+  4. 打开 V1 逐飞助手, 连接 WiFi SPI, 进入示波器 + 参数调试界面
   5. 示波器: ch0 (理论) vs ch1-4 (实测) 调 PID; ch5-6 看距离
   6. 调参: ch8 切组合 (屏幕同步切换显示), ch1-7 调参 (屏幕数值实时刷新)
   7. 满意后记录参数值, 写回源码永久固化
@@ -278,7 +280,7 @@
   4. g_profile_grid 原 const 已去除 (支持在线改), 功能不变
   5. START_ZONE_DISTANCE_CM_FIRST 原 #define, 现改为运行时变量
      g_pwa_start_zone_distance_cm_first (初值 300.0f, 等于原宏)
-  6. 使用 seekfree_assistant V1 官方帧格式, 不自创协议
+  6. 使用 seekfree_assistant V1 官方帧格式, 不自创协议; V2 上位机已判定不稳定, 不作为默认链路
   7. 扩展新增参数: 在 pwa_apply_param + pwa_get_param_info 里用预留组合添加 case
 
 
@@ -297,7 +299,7 @@
   - parameter_wifi_adjustment.h  : PWA 接口 (PWA_COMBO_COUNT/PWA_PARAM_CHANNELS/PWA_ENABLED)
   - seekfree_assistant.c         : V1 协议 (oscilloscope_send/debug_param_analysis)
   - seekfree_assistant_interface.c : 传输层 (WIFI_SPI 回调挂载)
-  - zf_device_wifi_spi.c         : WIFI_SPI 驱动 (send_buffer/read_buffer + 诊断函数 get_mutex/fifo_used/execution)
+  - zf_device_wifi_spi.c         : WIFI_SPI 驱动 (send_buffer/read_buffer + RX 诊断辅助函数)
   - zf_device_ips200pro.c        : IPS200PRO 屏幕 (label_printf/page_create/set_direction)
   - isr.c                        : PIT_CH0 5ms 中断 (pwa_osc_sample)
   - WIFI_SPI.c                   : wifi_spi_demo (PWA=1 创建 pwa 线程 + TCP 连接)

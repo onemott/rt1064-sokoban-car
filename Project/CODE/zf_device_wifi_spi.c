@@ -16,7 +16,7 @@ static fifo_struct  wifi_spi_fifo;
 static uint8        wifi_spi_buffer[WIFI_SPI_RECVIVE_FIFO_SIZE];
 static volatile     wifi_spi_state_enum wifi_spi_mutex;
 
-/* TEMP DIAG: WiFi SPI RX raw diagnostics for seekfree_assistant debug params. */
+/* RX DIAG: WiFi SPI receive diagnostics for seekfree_assistant debug params. */
 static volatile uint32 wifi_spi_diag_read_calls;
 static volatile uint32 wifi_spi_diag_read_bytes;
 static volatile uint32 wifi_spi_diag_data_packets;
@@ -609,7 +609,7 @@ uint32 wifi_spi_read_buffer (uint8 *buffer, uint32 length)
 }
 
 //-------------------------------------------------------------------------------------------------------------------
-// TEMP DIAG: 暴露 mutex/fifo 状态供 PWA 诊断 read_buffer 拉不到数据 (b=0)
+// RX DIAG: 暴露 read_buffer / FIFO 状态, 供 WiFi-SPI 下行排查使用
 //-------------------------------------------------------------------------------------------------------------------
 uint8  wifi_spi_get_mutex(void)      { return (uint8)wifi_spi_mutex; }       /* 0=IDLE 1=BUSY */
 uint32 wifi_spi_get_fifo_used(void)  { return fifo_used(&wifi_spi_fifo); }  /* fifo 已用字节数 */
