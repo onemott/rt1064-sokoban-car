@@ -1,0 +1,46 @@
+sdbg_load 7
+[SDBG] Loading map 7: map_8 ...
+Game Mode set to: Semantic (1)
+Position synced to Grid(6, 1), Angle: 0
+--- Raw Map ---
+################
+
+#--#-#----#-#--#
+
+#-*#*#--C-#*#*-#
+
+#--#-#-*--#-#--#
+
+#--##########--#
+
+#--------------#
+
+#@-------------#
+
+--- End Raw Map ---
+[2J[1;1H=== Solver Debug | Map: map_8 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(6,1) g1=(7,2)
+################
+#--#-#----#-#--#
+#-*#*#--C-#*#*-#
+#--#-#-*--#-#--#
+#--##########--#
+#--------------#
+#@-------------#
+#-------*------#
+################
+#---A-------B--#
+#------012-----#
+################
+---
+[SDBG] Map map_8 loaded, auto-detected mode: Semantic
+[SDBG] Use 'sdbg_solve' to compute path.
+msh >sdbg_solve
+msh >Position synced to Grid(6, 1), Angle: 0
+[SDBG] Solving map 7 in dry_run mode ...
+[SDBG] Reusing shared semantic observation planner in dry_run solve ...
+[PHASE0] skipped: no reachable box. demo=1 box_count=3
+[SDBG] TOTAL elapsed_ms=800 (dry_run end)
+[SDBG]   build_ms=0 core_ms=0 (N/A)
+[SDBG] Solve ended. Replay frames: 66, moves: 65
+[SDBG] Use 'sdbg_step' to step, 'sdbg_auto' to auto-play
