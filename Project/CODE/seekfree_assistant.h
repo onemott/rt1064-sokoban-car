@@ -68,7 +68,7 @@ typedef enum
 
 #define SEEKFREE_ASSISTANT_STC_DATA_ENABLE          ( 0     )                   // STC 单片机需要使能这个宏定义
 
-#define SEEKFREE_ASSISTANT_OSCILLOSCOPE_MAX         ( 16    )                   // 定义示波器的最大通道数量
+#define SEEKFREE_ASSISTANT_OSCILLOSCOPE_MAX         ( 8     )                   // 定义 V1 示波器的最大通道数量
 #define SEEKFREE_ASSISTANT_CCD_RESOLUTION_DEFAULT   ( SEEKFREE_ASSISTANT_CCD_RESOLUTION_12BIT ) // 默认 CCD 的精度 用来确认上位机纵轴长度
 
 #define SEEKFREE_ASSISTANT_DEBUG_PARAM_ENABLE       ( 1     )                   // 1：使能参数调节的功能  0：关闭参数调节的功能
@@ -164,9 +164,9 @@ typedef union
 typedef struct
 {
     uint8       head                        ;                                   // 帧头
+    uint8       function                    ;                                   // 功能字
+    uint8       channel                     ;                                   // 通道
     uint8       check_sum                   ;                                   // 和校验
-    uint8       cmd                         ;                                   // 命令功能字
-    uint8       channel_index               ;                                   // 通道索引
     seekfree_assistant_param_struct dat     ;                                   // 一个数据
 
 }seekfree_assistant_debug_param_cmd_struct;
@@ -285,9 +285,9 @@ void seekfree_assistant_camera_rectangular_send (uint16 x, uint16 y, uint16 widt
 //-------------------------------------------------------------------------------------------------------------------
 // 函数简介     逐飞助手 虚拟示波器 配置
 // 参数说明     *oscilloscope_obj       示波器数据结构体
-// 参数说明     channel_max             最大通道数量 范围是 [1, 16] 超过范围会缩限到这个范围
+// 参数说明     channel_max             最大通道数量 范围是 [1, 8] 超过范围会缩限到这个范围
 // 返回参数     void
-// 使用示例     seekfree_assistant_oscilloscope_config(oscilloscope_obj, 16);
+// 使用示例     seekfree_assistant_oscilloscope_config(oscilloscope_obj, 8);
 //-------------------------------------------------------------------------------------------------------------------
 void seekfree_assistant_oscilloscope_config (
     seekfree_assistant_oscilloscope_struct *oscilloscope_obj,

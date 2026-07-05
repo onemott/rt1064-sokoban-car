@@ -2,9 +2,9 @@
 
 /* ============================================================================
  * PWA implementation. See parameter_wifi_adjustment.h for design.
- * 使用 seekfree_assistant V2 官方协议 (匹配最新版逐飞助手上位机):
- *   - 示波器: oscilloscope_config + oscilloscope_send (帧 0xAA | check_sum | 0x10 | ...)
- *   - 参数:   debug_param_analysis (帧 0x55 | check_sum | 0x20 | ch | float)
+ * 使用 seekfree_assistant V1 官方协议 (匹配 V1 逐飞助手上位机):
+ *   - 示波器: oscilloscope_send (帧 0xAA | 0x10|ch_num | check_sum | len | float...)
+ *   - 参数:   debug_param_analysis (帧 0x55 | 0x20 | ch | check_sum | float)
  * PWA=1 时独占 wifi_spi (不创建 joystick 线程) + 独占 IPS200PRO (不创建 display 线程).
  * All code guarded by PWA_ENABLED (default 0 = empty translation unit).
  * ========================================================================== */
@@ -35,6 +35,12 @@ static volatile uint8 g_pwa_osc_ring_tail;  /* 线程读位置 (消费者) */
 /* ---- IPS200PRO display (PWA 独占, 不与 display 线程并发) ---- */
 static uint16 s_pwa_page_id = 0;
 static uint16 s_pwa_label_ids[8] = {0};  /* [0]=title, [1..7]=ch1..7 */
+
+/* TEMP DIAG: 参数接收诊断 (m=mutex q=fifo_used e=execution rx=接收次数) */
+static volatile uint8  s_pwa_diag_m = 0;
+static volatile uint32 s_pwa_diag_q = 0;
+static volatile uint8  s_pwa_diag_e = 0;
+static volatile uint32 s_pwa_diag_rx = 0;
 
 /* --------------------------------------------------------------------------
  * pwa_decode_wheel_combo: combo 8-19 → (dir, param). param: 0=kp 1=ki 2=kd.
@@ -389,19 +395,31 @@ static void pwa_display_update(void)
 {
     if (s_pwa_page_id == 0) return;
     int combo = g_pwa_combo;
-    ips200pro_label_printf(s_pwa_label_ids[0], "Combo %d: %s", combo, pwa_get_combo_title(combo));
-    for (int i = 0; i < 7; i++)
+    /* TEMP DIAG: 前两行显示 WiFi SPI 原始 RX, 用来区分没回包/有回包但解析失败. */
+    ips200pro_label_printf(s_pwa_label_ids[0], "OK=%u C=%u B=%u P=%u",
+                           (unsigned)s_pwa_diag_rx,
+                           (unsigned)wifi_spi_get_read_calls(),
+                           (unsigned)wifi_spi_get_read_bytes(),
+                           (unsigned)wifi_spi_get_data_packets());
+    ips200pro_label_printf(s_pwa_label_ids[1], "T=%u R=%02X/%u RAW %02X%02X%02X",
+                           (unsigned)wifi_spi_get_wait_timeouts(),
+                           (unsigned)wifi_spi_get_last_reply_cmd(),
+                           (unsigned)wifi_spi_get_last_reply_len(),
+                           (unsigned)wifi_spi_get_last_read_byte(0),
+                           (unsigned)wifi_spi_get_last_read_byte(1),
+                           (unsigned)wifi_spi_get_last_read_byte(2));
+    for (int i = 0; i < 6; i++)
     {
         const char *name;
         float value;
         pwa_get_param_info(combo, i+1, &name, &value);
-        ips200pro_label_printf(s_pwa_label_ids[i+1], "ch%d %-6s=%9.3f", i+1, name, value);
+        ips200pro_label_printf(s_pwa_label_ids[i+2], "ch%d %-6s=%9.3f", i+1, name, value);
     }
 }
 
 /* --------------------------------------------------------------------------
  * pwa_thread_entry: PWA 线程入口 (由 wifi_spi_demo 在 PWA_ENABLED=1 时创建).
- *   独占 wifi_spi (seekfree_assistant V2 协议) + 独占 IPS200PRO (调参页).
+ *   独占 wifi_spi (seekfree_assistant V1 协议) + 独占 IPS200PRO (调参页).
  * ------------------------------------------------------------------------ */
 /* --------------------------------------------------------------------------
  * pwa_display_thread_entry: 显示刷新独立线程.
@@ -425,9 +443,8 @@ static void pwa_display_thread_entry(void *parameter)
 void pwa_thread_entry(void *parameter)
 {
     (void)parameter;
-    uint8 osc_param_cnt = 0;  /* 参数解析计数 (每 4 次=20ms 解析一次, WIFI_SPI RX 需 MCU 主动 polling) */
 
-    /* wifi_spi 回调挂载 + V2 示波器配置 */
+    /* wifi_spi 回调挂载 + V1 示波器配置 */
     seekfree_assistant_interface_init(SEEKFREE_ASSISTANT_WIFI_SPI);
     seekfree_assistant_oscilloscope_config(&g_pwa_osc_cfg, PWA_OSC_CHANNEL_NUM, g_pwa_osc_buf);
 
@@ -442,23 +459,24 @@ void pwa_thread_entry(void *parameter)
 
     while (1)
     {
-        /* 示波器发送: 5ms 一帧 (200Hz 匹配速度环, 从 5ms 中断 ring 取数据) */
-        pwa_oscilloscope_send();
-
-        /* 参数解析: 20ms 一次 (50Hz polling, WIFI_SPI RX 需 MCU 主动发起 SPI 拉数据) */
-        if (++osc_param_cnt >= 4)
+        /* 参数解析: 5ms 一次, 先收后发, 优先主动 polling WIFI_SPI RX */
+        seekfree_assistant_debug_param_analysis(&g_pwa_debug_para);
+        for (uint8 i = 0; i < SEEKFREE_ASSISTANT_DEBUG_PARAM_MAX; i++)
         {
-            osc_param_cnt = 0;
-            seekfree_assistant_debug_param_analysis(&g_pwa_debug_para);
-            for (uint8 i = 0; i < SEEKFREE_ASSISTANT_DEBUG_PARAM_MAX; i++)
+            if (g_pwa_debug_para.update_flag[i])
             {
-                if (g_pwa_debug_para.update_flag[i])
-                {
-                    g_pwa_debug_para.update_flag[i] = 0;
-                    pwa_handle_param(i + 1, g_pwa_debug_para.data[i]);  /* i=0→ch1 ... i=7→ch8 */
-                }
+                g_pwa_debug_para.update_flag[i] = 0;
+                pwa_handle_param(i + 1, g_pwa_debug_para.data[i]);  /* i=0→ch1 ... i=7→ch8 */
+                s_pwa_diag_rx++;  /* TEMP DIAG: 记录参数接收次数 */
             }
         }
+        /* TEMP DIAG: 记录 mutex/fifo/execution 状态 */
+        s_pwa_diag_m = wifi_spi_get_mutex();
+        s_pwa_diag_q = wifi_spi_get_fifo_used();
+        s_pwa_diag_e = wifi_spi_get_execution();
+
+        /* 示波器发送: 5ms 一帧 (200Hz 匹配速度环, 从 5ms 中断 ring 取数据) */
+        pwa_oscilloscope_send();
 
         rt_thread_mdelay(5);  /* 5ms 节拍 (200Hz) */
     }

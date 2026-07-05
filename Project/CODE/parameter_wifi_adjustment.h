@@ -3,14 +3,14 @@
 #include "common.h"
 
 /* ============================================================================
- * PWA - Parameter WiFi Adjustment (seekfree_assistant V2 官方协议, WIFI_SPI)
+ * PWA - Parameter WiFi Adjustment (seekfree_assistant V1 官方协议, WIFI_SPI)
  *   Master switch: PWA_ENABLED (0 = fully disabled, zero code / zero overhead)
  *
- *   使用 seekfree_assistant V2 协议 (匹配最新版逐飞助手上位机):
- *     - 示波器: oscilloscope_config + oscilloscope_send
- *       帧: 0xAA | check_sum | 0x10(cmd) | channel_max | data_type | reserve[3] | data
- *     - 参数:   debug_param_analysis
- *       帧: 0x55 | check_sum | 0x20(cmd) | channel_index | float
+ *   使用 seekfree_assistant V1 协议 (匹配 V1 逐飞助手上位机):
+ *     - 示波器: oscilloscope_send
+ *       帧: 0xAA | (0x10 | channel_num) | check_sum | length | float...
+ *     - 参数:   debug_param_analysis (内部已切 V1 解析)
+ *       帧: 0x55 | 0x20(cmd) | channel | check_sum | float
  *
  *   独占 wifi_spi: PWA_ENABLED=1 时, wifi_spi_demo 不创建 joystick 线程,
  *     改创建 pwa 线程 (本文件 pwa_thread_entry). 单 WiFi-SPI 模块二选一.
@@ -30,7 +30,7 @@
 
 #include "seekfree_assistant.h"
 
-/* ---- Oscilloscope channel layout (V2 最大 16 通道) ---- */
+/* ---- Oscilloscope channel layout (V1 最大 8 通道) ---- */
 #define PWA_OSC_CHANNEL_NUM     (7)
 /*   ch0: |理论目标速度| (4 轮一致, 取绝对值发 1 个, 脉冲/5ms)
  *   ch1: |LF actual speed| (encoder pulses/5ms)
@@ -62,10 +62,10 @@ void pwa_osc_sample(void);
 extern int g_pwa_combo;                 /* current combo 0..19, set by ch8 */
 
 /* PWA 线程入口. 由 wifi_spi_demo 在 PWA_ENABLED=1 时创建 (替代 joystick 线程).
- *   独占 wifi_spi, 使用 seekfree_assistant V2 官方协议:
- *     - seekfree_assistant_oscilloscope_send 发送示波器波形 (V2 帧 0xAA)
- *     - seekfree_assistant_debug_param_analysis 解析上位机下发的参数 (V2 帧 0x55)
- *   循环节拍 20ms. */
+ *   独占 wifi_spi, 使用 seekfree_assistant V1 官方协议:
+ *     - seekfree_assistant_oscilloscope_send 发送示波器波形 (V1 帧 0xAA)
+ *     - seekfree_assistant_debug_param_analysis 解析上位机下发的参数 (V1 帧 0x55)
+ *   循环节拍 5ms. */
 void pwa_thread_entry(void *parameter);
 
 #endif /* PWA_ENABLED */

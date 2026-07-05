@@ -436,21 +436,29 @@ void seekfree_assistant_oscilloscope_config (
 //-------------------------------------------------------------------------------------------------------------------
 void seekfree_assistant_oscilloscope_send (seekfree_assistant_oscilloscope_struct *oscilloscope_obj)
 {
-    // 和校验计算
-    oscilloscope_obj->config.check_sum  = SEEKFREE_ASSISTANT_SEND_HEAD;
-    oscilloscope_obj->config.check_sum += seekfree_assistant_sum(
-        &(oscilloscope_obj->config.cmd),
-        sizeof(oscilloscope_obj->config) - 2);
-    oscilloscope_obj->config.check_sum += seekfree_assistant_sum(
-        (oscilloscope_obj->data_buffer),
-        oscilloscope_obj->buffer_byte_size);
+    uint8 channel_num = oscilloscope_obj->config.channel_max & 0x0f;
+    uint8 packet_size;
+    uint8 packet[4 + SEEKFREE_ASSISTANT_OSCILLOSCOPE_MAX * sizeof(float)];
 
-    seekfree_assistant_transfer_callback(
-        (const uint8 *)oscilloscope_obj,
-        sizeof(oscilloscope_obj->config));
-    seekfree_assistant_transfer_callback(
-        (const uint8 *)(oscilloscope_obj->data_buffer),
-        oscilloscope_obj->buffer_byte_size);
+    zf_assert(NULL != oscilloscope_obj->data_buffer);
+    if(channel_num == 0)
+    {
+        channel_num = 1;
+    }
+    if(SEEKFREE_ASSISTANT_OSCILLOSCOPE_MAX < channel_num)
+    {
+        channel_num = SEEKFREE_ASSISTANT_OSCILLOSCOPE_MAX;
+    }
+
+    packet_size = (uint8)(4 + channel_num * sizeof(float));
+    packet[0] = SEEKFREE_ASSISTANT_SEND_HEAD;
+    packet[1] = (uint8)(SEEKFREE_ASSISTANT_SEND_OSCILLOSCOPE_CMD | channel_num);
+    packet[2] = 0;
+    packet[3] = packet_size;
+    memcpy(&packet[4], oscilloscope_obj->data_buffer, channel_num * sizeof(float));
+    packet[2] = seekfree_assistant_sum(packet, packet_size);
+
+    seekfree_assistant_transfer_callback(packet, packet_size);
 }
 
 #if (SEEKFREE_ASSISTANT_DEBUG_PARAM_ENABLE)
@@ -464,21 +472,22 @@ void seekfree_assistant_debug_param_analysis (seekfree_assistant_debug_param_str
 {
     zf_assert(NULL != debug_param_obj);
 
-    seekfree_assistant_debug_param_cmd_struct debug_param_cmd_obj;              // 新建一个数据包
-    uint8   *debug_param_cmd_pointer = (uint8 *)&debug_param_cmd_obj;           // 用一个指针指向数据包方便操作
-    uint8   temp_sum = 0xFF;                                                    // 校验和临时变量
-    uint32  read_length = 0;                                                    // 读取长度用临时变量
+    uint8   packet_buffer[sizeof(seekfree_assistant_debug_param_cmd_struct)];
+    seekfree_assistant_debug_param_cmd_struct *debug_param_cmd_obj = (seekfree_assistant_debug_param_cmd_struct *)packet_buffer;
+    uint8   temp_sum = 0xFF;
+    uint8   packet_sum = 0;
+    uint32  read_length = 0;
 
     // 尝试读取一个数据包
     // 如果不是自定义的传输方式则从接收回调中读取数据
     read_length = seekfree_assistant_receive_callback(
-        debug_param_cmd_pointer,
-        sizeof(seekfree_assistant_debug_param_cmd_struct));
+        packet_buffer,
+        sizeof(packet_buffer));
     if(read_length)
     {   // 如果有数据 将读取到的数据写入FIFO
         fifo_write_buffer(
             &seekfree_assistant_debug_param_fifo,
-            debug_param_cmd_pointer,
+            packet_buffer,
             read_length);
     }
 
@@ -489,34 +498,38 @@ void seekfree_assistant_debug_param_analysis (seekfree_assistant_debug_param_str
         read_length = sizeof(seekfree_assistant_debug_param_cmd_struct);
         fifo_read_buffer(
             &seekfree_assistant_debug_param_fifo,
-            debug_param_cmd_pointer,
+            packet_buffer,
             &read_length,
             FIFO_READ_ONLY);
 
-        if(     SEEKFREE_ASSISTANT_RECEIVE_HEAD == debug_param_cmd_pointer[0]
-            &&  SEEKFREE_ASSISTANT_RECEIVE_DEBUG_PARAM_CMD == debug_param_cmd_pointer[2])
-        {   // 直接匹配上帧头 并且功能字也匹配
-            temp_sum = debug_param_cmd_obj.check_sum;                           // 读取数据包的校验和
-            debug_param_cmd_obj.check_sum = 0;                                  // 清空包内校验和值 方便计算整包校验和
-            if( temp_sum ==  seekfree_assistant_sum(debug_param_cmd_pointer, sizeof(seekfree_assistant_debug_param_cmd_struct)))
+        if(     SEEKFREE_ASSISTANT_RECEIVE_HEAD == packet_buffer[0]
+            &&  SEEKFREE_ASSISTANT_RECEIVE_DEBUG_PARAM_CMD == packet_buffer[1])
+        {   // V1 参数帧: 55 | 20 | channel | checksum | float
+            packet_sum = packet_buffer[3];
+            packet_buffer[3] = 0;
+            if(     packet_sum == seekfree_assistant_sum(packet_buffer, sizeof(packet_buffer))
+                &&  debug_param_cmd_obj->channel >= 1
+                &&  debug_param_cmd_obj->channel <= SEEKFREE_ASSISTANT_DEBUG_PARAM_MAX)
             {   // 和校验成功保存数据
-                debug_param_obj->data[debug_param_cmd_obj.channel_index - 1] = debug_param_cmd_obj.dat.data_float;
+                uint8 index = (uint8)(debug_param_cmd_obj->channel - 1);
                 #if (SEEKFREE_ASSISTANT_STC_DATA_ENABLE)
                 // 如果是 STC 那么大小端反一下
-                debug_param_obj->dat.data_buffer[0] ^= debug_param_obj->dat.data_buffer[3];
-                debug_param_obj->dat.data_buffer[3] ^= debug_param_obj->dat.data_buffer[0];
-                debug_param_obj->dat.data_buffer[0] ^= debug_param_obj->dat.data_buffer[3];
-                debug_param_obj->dat.data_buffer[1] ^= debug_param_obj->dat.data_buffer[2];
-                debug_param_obj->dat.data_buffer[2] ^= debug_param_obj->dat.data_buffer[1];
-                debug_param_obj->dat.data_buffer[1] ^= debug_param_obj->dat.data_buffer[2];
+                debug_param_cmd_obj->dat.data_uint8[0] ^= debug_param_cmd_obj->dat.data_uint8[3];
+                debug_param_cmd_obj->dat.data_uint8[3] ^= debug_param_cmd_obj->dat.data_uint8[0];
+                debug_param_cmd_obj->dat.data_uint8[0] ^= debug_param_cmd_obj->dat.data_uint8[3];
+                debug_param_cmd_obj->dat.data_uint8[1] ^= debug_param_cmd_obj->dat.data_uint8[2];
+                debug_param_cmd_obj->dat.data_uint8[2] ^= debug_param_cmd_obj->dat.data_uint8[1];
+                debug_param_cmd_obj->dat.data_uint8[1] ^= debug_param_cmd_obj->dat.data_uint8[2];
                 #endif
-                debug_param_obj->update_flag[debug_param_cmd_obj.channel_index - 1] = 1;
+                debug_param_obj->data[index] = debug_param_cmd_obj->dat.data_float;
+                debug_param_obj->update_flag[index] = 1;
                 temp_sum = 0x00;
             }
             else
             {   // 如果校验和匹配错误 置位临时校验和为 0xFF 表示解析错误
                 temp_sum = 0xFF;
             }
+            packet_buffer[3] = packet_sum;
         }
         else
         {   // 如果匹配不上帧头和功能字 置位临时校验和为 0xFF 表示解析错误
@@ -527,7 +540,7 @@ void seekfree_assistant_debug_param_analysis (seekfree_assistant_debug_param_str
         {   // 如果跑完一遍包解析后临时校验和为 0xFF 那么就是解析错误 从数据中寻找下一个帧头
             for(read_length = 1; sizeof(seekfree_assistant_debug_param_cmd_struct) > read_length; read_length ++)
             {   // 因为读取的一整包 所以最大遍历一整包
-                if(SEEKFREE_ASSISTANT_RECEIVE_HEAD == debug_param_cmd_pointer[read_length])
+                if(SEEKFREE_ASSISTANT_RECEIVE_HEAD == packet_buffer[read_length])
                 {   // 找到下个帧头就退出
                     break;
                 }
@@ -537,7 +550,7 @@ void seekfree_assistant_debug_param_analysis (seekfree_assistant_debug_param_str
         // 丢弃无需使用的数据
         fifo_read_buffer(
             &seekfree_assistant_debug_param_fifo,
-            debug_param_cmd_pointer,
+            packet_buffer,
             &read_length,
             FIFO_READ_AND_CLEAN);
     }

@@ -1,5 +1,24 @@
 # Changelog
 
+## 逐飞助手协议回退 V1 — 2026-07-05
+
+> **PWA WiFi 调参链路从 V2 协议回退到 V1 上位机协议。触发原因: 板上能看到下行原始帧 `RAW 55 20 08`, 但 V2 参数解析一直 `OK=0`; V1 官方参数帧正是 `55 | 20 | channel | checksum | float`。**
+
+### Changed
+
+- `seekfree_assistant_oscilloscope_send` 改发 V1 示波器帧:
+  `AA | (0x10 | channel_num) | check_sum | length | float...`
+- `seekfree_assistant_debug_param_analysis` 改解析 V1 参数帧:
+  `55 | 20 | channel | check_sum | float`
+- `SEEKFREE_ASSISTANT_OSCILLOSCOPE_MAX` 按 V1 官方例程收回到 8 通道。
+- PWA 主循环保持 5ms 先解析参数、再发送示波器，优先拉取 WiFi-SPI 下行。
+- 文档/注释同步改为 V1 上位机协议说明。
+
+### Verify
+
+- 已做静态检查: `git diff --check` 通过。
+- 板上验证期望: 使用 V1 逐飞助手下发参数时，屏幕 `RAW` 应出现 `5520xx`，随后 `OK` 自增，目标通道参数变化。
+
 ## phone-debugger APP 优化第一轮 — 2026-07-01
 
 > **4 commit (`1a52369` / `3929d5f` / `0a16945` / `573acd6`):P0 线程修复 + 删死代码扫描链 + 清 unused imports。MainActivity.kt 净减 414 行 (1662 → 1248),UdpCarController.kt 微调线程模型。纯结构/安全改动,行为零变化,等用户刷板验证。**
