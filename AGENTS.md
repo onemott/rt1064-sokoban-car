@@ -314,6 +314,7 @@ cd D:\Desktop\RTT1064V8\rt1064-sokoban-car\phone-debugger
 ### 5.7 PWA 逐飞助手 WiFi 调参链路定论 (2026-07-05)
 
 - **结论**: V1 逐飞助手全链路已由用户板上验证正常; V2 上位机/协议链路不稳定, 不再作为默认调参链路。
+- **功能正常基线**: 当前 PWA 调参系统功能完全正常, 作为后续异常排查/回退参考基线; 基线标签为 `baseline/pwa-v1-normal-2026-07-05`。
 - **当前协议**: `Project/CODE/seekfree_assistant.c` 内部按 V1 帧格式工作:
   - 示波器: `AA | (0x10 | channel_num) | check_sum | length | float...`
   - 参数: `55 | 0x20 | channel | check_sum | float`
