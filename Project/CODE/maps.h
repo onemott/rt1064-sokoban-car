@@ -21,13 +21,38 @@
 #define SDBG_ENABLED 1
 #endif
 
-/* SDBG_MINIMAL_OUTPUT — sdbg 链路高频 trace 开关 (默认 1, 精简)。
- *   1 = 精简: SDBG_LOG 关, 只留骨架 (elapsed_ms/frames/Solve ended; 命令响应 rt_kprintf 不受影响)
- *   0 = 全 trace: SDBG_LOG = LOG_I, 输出 [OBS]/[VIS_GUIDE]/[DIAG]/[PREID] 等高频调试细节
- *   与 RTT_LOG_ENABLED 正交: SDBG_LOG 最终走 LOG_I, RTT_LOG=0 时仍静音。
- *   测真实 solve 耗时用 RTT_LOG=1 + SDBG_MINIMAL_OUTPUT=1 (关 trace 不膨胀 elapsed_ms)。 */
-#ifndef SDBG_MINIMAL_OUTPUT
-#define SDBG_MINIMAL_OUTPUT 1
+/*============================================================
+ * 日志配置矩阵
+ *
+ *  场景              RTT_LOG  SDBG_VERBOSE  效果
+ *  ──────────────────────────────────────────────────────────
+ *  比赛 (零开销)         0        ×      完全静音 (SDBG_ENABLED=0 整模块消失)
+ *  日常精简 (默认)       1        0      业务+性能指标, sdbg trace 关
+ *  日常全量              1        1      全输出 ([OBS]/[VIS_GUIDE]/[PREID] 等)
+ *  ──────────────────────────────────────────────────────────
+ *  评估算法耗时: RTT_LOG=1 + SDBG_VERBOSE=0 (trace 关不膨胀 elapsed_ms)
+ *  静音固件测性能: SDBG_PERF_ALWAYS=1 (elapsed_ms 用 rt_kprintf 不受 RTT_LOG 影响)
+ * ============================================================ */
+
+/* SDBG_VERBOSE — sdbg 链路高频 trace 开关 (默认 0, 精简)。
+ *   0 = 精简(默认): SDBG_LOG→((void)0), 关 [OBS]/[VIS_GUIDE]/[PREID] 等高频 trace
+ *   1 = 全 trace:   SDBG_LOG→LOG_I, 输出全部 sdbg 调试细节 (仍受 RTT_LOG 门控)
+ *   与 RTT_LOG_ENABLED 正交: RTT_LOG=0 时 SDBG_LOG 无论如何均静音。 */
+#ifndef SDBG_VERBOSE
+#define SDBG_VERBOSE 0
+#endif
+
+/* SDBG_PERF_ALWAYS — 性能指标独立输出开关 (默认 0)。
+ *   0 = elapsed_ms/build_ms/core_ms 受 RTT_LOG 门控 (PERF_LOG=LOG_I, 默认)
+ *   1 = 始终用 rt_kprintf 输出性能指标, 不受 RTT_LOG 影响
+ *       用途: RTT_LOG=0 静音固件下测真实 solve 耗时 (如比赛前性能验证) */
+#ifndef SDBG_PERF_ALWAYS
+#define SDBG_PERF_ALWAYS 0
+#endif
+
+/* 旧名称守门: 检测遗留用法, 防止 Keil Define 里留着旧宏静默失效 */
+#ifdef SDBG_MINIMAL_OUTPUT
+#error "SDBG_MINIMAL_OUTPUT 已废弃, 请改用 SDBG_VERBOSE (语义相反: VERBOSE=0 等价旧 MINIMAL=1)"
 #endif
 
 /* SDBG_SINGLE_MAP — 验证开关 (默认 0, 关闭)。

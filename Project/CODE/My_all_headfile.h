@@ -78,6 +78,12 @@
 #include <stdio.h>
 #define RTK if(gpio_get(SWITCH1)&&gpio_get(SWITCH2))
 #define RTKN if(!(gpio_get(SWITCH1)&&gpio_get(SWITCH2)))
+/*============================================================
+ * 日志配置矩阵 (完整说明见 maps.h SDBG_VERBOSE / SDBG_PERF_ALWAYS)
+ *
+ *  RTT_LOG_ENABLED = 0  → 比赛静音: LOG_I→((void)0), 业务+sdbg算法日志全关
+ *  RTT_LOG_ENABLED = 1  → 正常输出: 搭配 maps.h 的 SDBG_VERBOSE 选择精简/全量
+ * ============================================================ */
 // 日志总开关: 1=调试全开(默认), 0=比赛静默(LOG_I 编译期消失, 零开销)
 // 用 LOG_I(...) 替代 rt_kprintf(...) 后由本开关统一门控
 #ifndef RTT_LOG_ENABLED

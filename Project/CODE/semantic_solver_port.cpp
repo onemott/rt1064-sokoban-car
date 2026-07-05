@@ -219,10 +219,15 @@ INIT_APP_EXPORT(openmv_path_mutex_init);
 // 注意：本宏仅可在 SemanticSolver 成员方法（'this' 可用）中使用。
 // 静态函数必须直接用 LOG_I。
 #define PRINT_MSG(...) solver_log(__VA_ARGS__)
-#if SDBG_MINIMAL_OUTPUT
-#define SDBG_LOG(...) ((void)0)            /* 精简: 关 sdbg 高频 trace, 只留骨架 */
+#if SDBG_VERBOSE
+#define SDBG_LOG(...) LOG_I(__VA_ARGS__)    /* 全 trace (仍受 RTT_LOG 门控) */
 #else
-#define SDBG_LOG(...) LOG_I(__VA_ARGS__)   /* 全 trace (仍受 RTT_LOG 门控) */
+#define SDBG_LOG(...) ((void)0)             /* 精简(默认): 关 sdbg 高频 trace */
+#endif
+#if SDBG_PERF_ALWAYS
+#define PERF_LOG(...) rt_kprintf(__VA_ARGS__)  /* 性能指标恒输出, 不受 RTT_LOG 影响 */
+#else
+#define PERF_LOG(...) LOG_I(__VA_ARGS__)       /* 性能指标受 RTT_LOG 门控 (默认) */
 #endif
 
 
@@ -10378,10 +10383,10 @@ void SemanticSolver::solve() {
     auto print_dry_run_timing = [&](const char* reason) {
         if (!dry_run || !debug_stats) return;
         uint32_t total_ms = (uint32_t)(rt_tick_get() - t_solve_start);
-        LOG_I("[SDBG] TOTAL elapsed_ms=%u (%s)\n",
+        PERF_LOG("[SDBG] TOTAL elapsed_ms=%u (%s)\n",
                    (unsigned)total_ms,
                    reason ? reason : "dry_run");
-        LOG_I("[SDBG]   build_ms=%u core_ms=%u (%s)\n",
+        PERF_LOG("[SDBG]   build_ms=%u core_ms=%u (%s)\n",
                    (unsigned)s_classic_build_ms,
                    (unsigned)s_classic_core_ms,
                    s_classic_core_status);
