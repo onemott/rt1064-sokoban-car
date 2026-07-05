@@ -19,6 +19,22 @@
 //   详见 CHANGELOG.md 2026-06-03 段.
 #define ANGLE_PID_BOOST_ENABLED  (1)
 
+// ============================================================
+// 角度环参数集中区
+// ------------------------------------------------------------
+// PWA combo 24 改的是下方运行期变量的 RAM 值; 断电后仍回到这里的初值.
+// TURN: 旋转到指定角度, 使用角度误差 PID.
+// HOLD: 行进航向保持, 使用角度误差回正 + gyro_z 角速度阻尼.
+// Agent 规则: 本区只允许整理结构, 不擅自改任何数值.
+// ============================================================
+#define ANGLE_PID_KP_BASE        (0.105f)  // 0.105f; 0.125f 是历史值
+#define ANGLE_PID_KI_BASE        (0.0f)
+#define ANGLE_PID_KD_BASE        (0.10f)   // 0.06f 是历史值
+#define ANGLE_PID_MAXI_BASE      (5.0f)
+#define ANGLE_PID_MAXO_BASE      (15.0f)
+#define ANGLE_PID_DEADZONE_BASE  (0.1f)
+#define ANGLE_PID_DEFAULT_MODE   (MOTION_ANGLE_PID_MODE_HOLD)
+
 #if ANGLE_PID_BOOST_ENABLED
 // ⚠️ 用户填值: 把下方 0.0f 改成你想要的非零值, 否则角度环输出恒 0 -> 车头不纠偏!
 //   建议档 A 保守 (先试这个):  kp=0.14f  kd=0.15f  MaxO=20.0f
@@ -28,7 +44,18 @@
 #define ANGLE_PID_KP_BOOST   (0.16f)
 #define ANGLE_PID_KD_BOOST   (0.1f)
 #define ANGLE_PID_MAXO_BOOST (15.0f)
+#define ANGLE_PID_KP_INIT    ANGLE_PID_KP_BOOST
+#define ANGLE_PID_KD_INIT    ANGLE_PID_KD_BOOST
+#define ANGLE_PID_MAXO_INIT  ANGLE_PID_MAXO_BOOST
+#else
+#define ANGLE_PID_KP_INIT    ANGLE_PID_KP_BASE
+#define ANGLE_PID_KD_INIT    ANGLE_PID_KD_BASE
+#define ANGLE_PID_MAXO_INIT  ANGLE_PID_MAXO_BASE
 #endif
+
+#define ANGLE_PID_KI_INIT        ANGLE_PID_KI_BASE
+#define ANGLE_PID_MAXI_INIT      ANGLE_PID_MAXI_BASE
+#define ANGLE_PID_DEADZONE_INIT  ANGLE_PID_DEADZONE_BASE
 
 // --- Global Variables ---
 MotionMode current_motion_mode = MOTION_MODE_P2P; // MOTION_MODE_P2P Set to P2P as default ，other is "MOTION_MODE_PURE_PURSUIT;"
@@ -226,27 +253,17 @@ float current_angle_xunji = 0;
 uint16 current_angle_start_flag = 0;
 
 
-// Angle PID Variables
-float SysAnglePID_out = 0;
-#if ANGLE_PID_BOOST_ENABLED
-float SysAnglePID_kp = ANGLE_PID_KP_BOOST;
-float SysAnglePID_ki = 0.0f;
-float SysAnglePID_kd = ANGLE_PID_KD_BOOST;
-float SysAPID_MaxI = 5.0f;
-float SysAPID_MaxO = ANGLE_PID_MAXO_BOOST;
-#else
-float SysAnglePID_kp = 0.105;//0.105f;//0.125f
-float SysAnglePID_ki = 0.0f;
-float SysAnglePID_kd = 0.10f;//0.06f;
-float SysAPID_MaxI = 5.0f;
-float SysAPID_MaxO = 15.0f ;//15.0f;
-#endif
+// Angle PID runtime variables. Initial values are centralized in the angle PID parameter block above.
+float SysAnglePID_out = 0.0f;
+float SysAnglePID_kp = ANGLE_PID_KP_INIT;
+float SysAnglePID_ki = ANGLE_PID_KI_INIT;
+float SysAnglePID_kd = ANGLE_PID_KD_INIT;
+float SysAPID_MaxI = ANGLE_PID_MAXI_INIT;
+float SysAPID_MaxO = ANGLE_PID_MAXO_INIT;
 uint8 SysAnglePID_flag = 0;
-volatile int g_motion_angle_pid_mode = MOTION_ANGLE_PID_MODE_HOLD;
+volatile int g_motion_angle_pid_mode = ANGLE_PID_DEFAULT_MODE;
 float AngleSetpoint = 0.0f; // Initialized by IMU (zf_device_imu963ra.c)
-
-// PID Internal Config
-float SysAnglePID_InputDeadZoneThr = 0.1f;
+float SysAnglePID_InputDeadZoneThr = ANGLE_PID_DEADZONE_INIT;
 
 // Mecanum State
 float mecanum_wheel_speed_rpm[4] = {0};
