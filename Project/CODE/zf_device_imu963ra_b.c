@@ -378,7 +378,7 @@ uint8 imu963ra_b_init(void) {
     imu963ra_b_write_acc_gyro_register(IMU963RA_FUNC_CFG_ACCESS,
                                      0x00); // 关闭HUB寄存器访问
     if (imu963ra_b_acc_gyro_self_check()) {
-      rt_kprintf("IMU963RA_B acc and gyro self check error.");
+      LOG_I("IMU963RA_B acc and gyro self check error.");
       return_state = 1;
       break;
     }
@@ -441,7 +441,7 @@ uint8 imu963ra_b_init(void) {
     rt_thread_mdelay(2);
 
     if (imu963ra_b_mag_self_check()) {
-      rt_kprintf("IMU963RA_B mag self check error.");
+      LOG_I("IMU963RA_B mag self check error.");
       return_state = 1;
       break;
     }
@@ -488,7 +488,7 @@ uint8 imu963ra_b_init(void) {
   IMU_offset_b[0] /= 200.0;
   IMU_offset_b[1] /= 200.0;
   IMU_offset_b[2] /= 200.0;
-  rt_kprintf("IMU963RA_B offset end.\r\n");
+  LOG_I("IMU963RA_B offset end.\r\n");
   rt_thread_mdelay(500);
   rt_mb_send(buzzer_mailbox, 2);
   return return_state;
@@ -538,10 +538,10 @@ void imu_heading_b_default_set_deg(float heading_deg)
 void set_boot_angle_b(int argc, char** argv) {
     if (argc > 1) {
         imu_heading_b_default_set_deg((float)atoi(argv[1]));
-        rt_kprintf("IMU2 default heading set to: %d\n", (int)imu_heading_b_default_get_deg());
+        LOG_I("IMU2 default heading set to: %d\n", (int)imu_heading_b_default_get_deg());
     } else {
-        rt_kprintf("Usage: set_boot_angle_b <int_angle>\n");
-        rt_kprintf("IMU2 current default heading: %d\n", (int)imu_heading_b_default_get_deg());
+        LOG_I("Usage: set_boot_angle_b <int_angle>\n");
+        LOG_I("IMU2 current default heading: %d\n", (int)imu_heading_b_default_get_deg());
     }
 }
 MSH_CMD_EXPORT(set_boot_angle_b, Set initial IMU2 robot angle before start);
@@ -591,7 +591,7 @@ void imu963ra_b_pit_handler(void *parm)
 void imu963ra_b_thread(void)
 {
   if (imu963ra_b_init()) {
-    rt_kprintf("IMU963RA_B init error.\n"); //
+    LOG_I("IMU963RA_B init error.\n"); //
     // alive 保持初值 0, 融合路径自动 fallback 到 IMU1 单独积分, 不会出现 ω/2 退化.
   } else {
     pit_interrupt_ms(PIT_CH3, 5);

@@ -413,7 +413,7 @@ static void dbg_solve_thread_entry(void* param)
 
     rt_kprintf("[SDBG] Solving map %d in dry_run mode ...\n", dbg_loaded_map);
 
-#if !SDBG_MINIMAL_OUTPUT
+#if 1
     rt_kprintf("[SDBG] Reusing shared semantic observation planner in dry_run solve ...\n");
 #endif
     solver->solve();
@@ -429,7 +429,7 @@ static void dbg_solve_thread_entry(void* param)
     rt_kprintf("[SDBG] Solve ended. Replay frames: %d, moves: %d\n",
                dbg_frame_count,
                (dbg_frame_count > 0) ? (dbg_frame_count - 1) : 0);
-#if !SDBG_MINIMAL_OUTPUT
+#if 1
     if (dbg_frames_truncated) {
         rt_kprintf("[SDBG] WARNING: replay capture truncated at %d frames.\n",
                    DBG_MAX_REPLAY_FRAMES);
@@ -532,7 +532,7 @@ int sdbg_load(int argc, char** argv)
     dbg_reset_to_init();
 
     /* --- Step 4: print raw map text verbatim --- */
-#if !SDBG_MINIMAL_OUTPUT
+#if 1
     rt_kprintf("--- Raw Map ---\n");
     rt_kprintf("%s", raw_map);
     rt_kprintf("--- End Raw Map ---\n");
@@ -543,7 +543,7 @@ int sdbg_load(int argc, char** argv)
 
     rt_kprintf("[SDBG] Map %s loaded, auto-detected mode: %s\n",
                map_table[idx].name, detected_mode ? "Semantic" : "Classic");
-#if !SDBG_MINIMAL_OUTPUT
+#if 1
     rt_kprintf("[SDBG] Use 'sdbg_solve' to compute path.\n");
 #endif
     return 0;

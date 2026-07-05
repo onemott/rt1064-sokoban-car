@@ -1,11 +1,12 @@
 ==============================================================
-  PWA 调参系统使用说明 (Parameter WiFi Adjustment)
+  PWA 调参系统完整说明 (Parameter WiFi Adjustment)
   基于 seekfree_assistant V2 官方协议, WIFI_SPI 通道
+  合并自 README + combo 说明, 2026-07-04 已验证正常
 ==============================================================
 
 一、系统概述
   本系统通过 WiFi SPI 模块连接逐飞助手上位机, 提供:
-    1. 示波器: 实时上传速度/距离波形 (7 通道)
+    1. 示波器: 实时上传速度/距离波形 (7 通道, 5ms 一帧 200Hz)
     2. 参数调节: 上位机下发参数, 在线修改小车 PID / 速度偏置 /
        运动 profile / 发车距离等 (8 通道: 前 7 调参 + 第 8 切换组合)
     3. IPS200PRO 调参页: 屏幕实时显示当前组合的 7 个参数名 + 当前值
@@ -16,33 +17,46 @@
 
   独占 WiFi-SPI 与 IPS200PRO:
     - PWA=1 时不创建 joystick 线程, PWA 线程独占 wifi_spi (单模块二选一)
-    - PWA=1 且 display_enabled 时不创建 display 线程, PWA 线程独占 IPS200PRO
-      (避免 soft SPI 并发冲突)
+    - PWA=1 且 display_enabled 时 PWA 显示线程独占 IPS200PRO
+      (独立线程 pwa_disp 优先级 20, 避免 soft SPI 阻塞参数解析)
 
   系统完全由宏 PWA_ENABLED 控制:
-    PWA_ENABLED = 0 (默认): 全部代码剔除, wifi_spi_demo 创建原 joystick 线程,
-                              display_enabled 时创建原 display 线程
-    PWA_ENABLED = 1:         启用调参系统, wifi_spi_demo 创建 pwa 线程,
-                              display_enabled 时 PWA 线程独占 IPS200PRO 显示调参页
+    PWA_ENABLED = 0: 全部代码剔除, wifi_spi_demo 创建原 joystick 线程
+    PWA_ENABLED = 1 (当前默认, 已开启): 启用调参系统
 
   启用方法: 编辑 Project/CODE/parameter_wifi_adjustment.h
-    把 #define PWA_ENABLED 0 改为 1, 重新编译烧录
+    把 #define PWA_ENABLED 改为 1, 重新编译烧录
 
 
 二、启用前提
   1. WiFi SPI 已初始化: 上电后通过 RT-Thread shell 执行 wifi_spi_demo
-     - PWA=1: wifi_spi_init + 创建 pwa_thread_entry 线程 (调参, 独占 wifi_spi + IPS200PRO)
-     - PWA=0: wifi_spi_init + 创建 wifi_spi_assistant_thread_entry 线程 (joystick 遥控, 原样)
+     - PWA=1: wifi_spi_init + 创建 pwa_thread_entry 线程 (调参, 独占 wifi_spi)
+     - PWA=0: wifi_spi_init + 创建 wifi_spi_assistant_thread_entry 线程 (joystick)
   2. pwa_thread_entry 内部自动完成:
      - seekfree_assistant_interface_init (挂载 wifi_spi 回调)
      - seekfree_assistant_oscilloscope_config (配置示波器)
-     - 若 display_enabled: ips200pro_init + 创建调参页 + 8 个 label
+     - 若 display_enabled: 创建 pwa_disp 显示线程 + 创建调参页 + 8 个 label
   3. 上位机: 使用逐飞助手 (seekfree_assistant) V2 版本
      连接 WiFi SPI 模块的 IP/端口 (见 zf_device_wifi_spi.h 配置)
   4. IPS200PRO 显示: display_enabled 由拨码开关 SWITCH2 决定 (main.c)
 
 
-三、示波器通道 (7 通道, 上位机显示波形)
+三、架构 (5ms 中断采样 + 独立显示线程)
+  采样: PIT_CH0 5ms 中断里 pwa_osc_sample() 采 7 通道存 SPSC ring buffer[8]
+    - Target/encoder 同属 PIT_CH0 上下文, 同拍配对, 无假相位差
+    - SPSC: 中断生产 head, 线程消费 tail, 满则丢新数据保时序连续
+    - isr.c #if PWA_ENABLED 守门
+
+  PWA 主线程 (优先级 15):
+    - 5ms 节拍: pwa_oscilloscope_send (从 ring 取一帧发送, 200Hz)
+    - 20ms polling: seekfree_assistant_debug_param_analysis (参数接收)
+
+  显示线程 pwa_disp (优先级 20, 低于主线程):
+    - 200ms 刷新: pwa_display_update (7 个 label_printf)
+    - 独立线程避免 label_printf 软 SPI 阻塞参数解析 polling
+
+
+四、示波器通道 (7 通道, 上位机显示波形)
   ch0: |理论目标速度| (4 轮一致, 取绝对值发 1 个, 脉冲/5ms)
   ch1: |左前轮实测速度| (脉冲/5ms)
   ch2: |右前轮实测速度|
@@ -51,46 +65,165 @@
   ch5: 已走距离 (cm) = 设定距离 - 剩余距离
   ch6: 设定距离 (cm, 当前 move 段总距离)
 
+  示波器布局 (5ms 一帧, 200Hz 匹配速度环):
+    ch0 Target  ┌──────┐           ← 理论目标速度 (梯形)
+    ch1 LF      ┌──────┐           ← 4 轮实际速度应跟随 Target
+    ch2 RF      ┌──────┐           ← 调 PID 时看跟随度
+    ch3 LB      ┌──────┐           ← 调偏置时看 4 轮是否对齐
+    ch4 RB      ┌──────┐
+    ch5 已行距离─────────           ← 单调递增
+    ch6 总距离  ─────────           ← 恒定
 
-四、参数调节通道 (8 通道, 官方协议)
-  ch1..ch7: 调节当前组合的 7 个参数 (每通道 1 个)
-  ch8:      切换参数组合 (发送 0-9 整数, 选择组合)
+
+五、参数调节通道 (8 通道) + 通道映射
+  seekfree_assistant V2 协议: debug_param_analysis 解析 0x55 帧
+    channel_index 1-based (1..8), data[channel_index-1]
+    上位机显示通道 0..7 对应 channel_index 1..8
+
+  上位机通道 7  =  ch8  =  切换 combo (发 0..20 选组合)
+  上位机通道 0..6  =  ch1..ch7  =  调当前 combo 的 7 个参数
 
   协议: 完全使用 seekfree_assistant V2 官方 debug_param 协议.
   上位机 (逐飞助手) 按 V2 协议发送, MCU 用官方 debug_param_analysis 解析.
 
 
-五、参数组合表 (10 个组合, 覆盖全部 99 个参数)
+六、背景知识 (3 类参数)
 
-  ---- 组合 0: 前进 FORWARD PID + 偏置 ----
-    ch1: kp (4 轮同步)   ch2: ki   ch3: kd
-    ch4: 偏置 LF         ch5: 偏置 RF   ch6: 偏置 LB   ch7: 偏置 RB
-  ---- 组合 1: 后退 BACKWARD (同 0, 方向=后退) ----
-  ---- 组合 2: 左平移 LEFT (同 0, 方向=左) ----
-  ---- 组合 3: 右平移 RIGHT (同 0, 方向=右) ----
-  ---- 组合 4: max_out (4 方向) + profile[正常][纵] ----
-    ch1-4: 前进/后退/左/右 max_out (4 轮同步)
-    ch5-7: profile[正常][纵] v_max / a_acc / a_dec
-  ---- 组合 5: profile[正常][横] + profile[长][纵] + 发车距离 ----
-    ch1-3: profile[正常][横] v/a/d
-    ch4-6: profile[长][纵] v/a/d
-    ch7: START_ZONE_DISTANCE_CM_FIRST
-  ---- 组合 6: profile[长][横] + profile[短][纵] ----
-    ch1-3: profile[长][横] v/a/d
-    ch4-6: profile[短][纵] v/a/d
-    ch7: 预留
-  ---- 组合 7: profile[短][横] ----
-    ch1-3: profile[短][横] v/a/d
-    ch4-7: 预留
-  ---- 组合 8, 9: 全预留 ----
+  1. 方向档 PID: g_speed_pid_params_dir[dir][wheel]
+     - dir 方向档: 0=FWD前进, 1=BWD后退, 2=LEFT左移, 3=RIGHT右移
+     - wheel 轮:   0=LF左前, 1=RF右前, 2=LB左后, 3=RB右后
+     - 每组: kp / ki / kd / max_out
+
+  2. 轮间偏置: g_speed_setpoint_bias_dir[dir][wheel]
+     - 同上维度, 治摩擦力不对称直行漂移 (单轮 PID 修不掉的力矩差)
+
+  3. 运动 profile: g_profile_grid[dist][axis]
+     - dist 距离档: 0=NORMAL正常, 1=LONG长距离, 2=SHORT短距离
+     - axis 运动轴: 0=FWD_BACK前后, 1=LATERAL横移
+     - 每组: v_max / a_acc / a_dec
 
 
-六、参数覆盖清单 (99 个, 不遗漏)
-  PID 64 + bias 16 + profile 18 + start_zone 1 = 99, 全覆盖
+七、21 个 Combo 参数映射表 (详细)
+
+  ---- Combo 0-3: 4 向方向档 PID + 轮间偏置 ----
+  Combo 0 = FWD PID+bias  (前进)
+  Combo 1 = BWD PID+bias  (后退)
+  Combo 2 = LEFT PID+bias (左移)
+  Combo 3 = RIGHT PID+bias(右移)
+
+    ch1 = kp    (4 轮同步写 g_speed_pid_params_dir[dir][0..3].kp)
+    ch2 = ki    (4 轮同步写)
+    ch3 = kd    (4 轮同步写)
+    ch4 = bLF   (g_speed_setpoint_bias_dir[dir][0])
+    ch5 = bRF   (g_speed_setpoint_bias_dir[dir][1])
+    ch6 = bLB   (g_speed_setpoint_bias_dir[dir][2])
+    ch7 = bRB   (g_speed_setpoint_bias_dir[dir][3])
+    注: 写入后调 speed_pid_apply_direction() 立即生效
+
+  ---- Combo 4: max_out 4 向 + start_zone ----
+  标题: max_out+发车
+    ch1 = moF   (FWD max_out, 4 轮同步写 g_speed_pid_params_dir[0][0..3].max_out)
+    ch2 = moB   (BWD max_out, 4 轮同步写 g_speed_pid_params_dir[1][0..3].max_out)
+    ch3 = moL   (LEFT max_out, 4 轮同步写 g_speed_pid_params_dir[2][0..3].max_out)
+    ch4 = moR   (RIGHT max_out, 4 轮同步写 g_speed_pid_params_dir[3][0..3].max_out)
+    ch5 = sZ    (第一关发车距离, g_pwa_start_zone_distance_cm_first)
+    ch6-7 = (保留未用)
+    注: max_out 写入后调 speed_pid_apply_direction() 立即生效
+
+  ---- Combo 5: NORMAL 档 (FWD_BACK + LATERAL) ----
+  标题: NORMAL档
+    ch1 = Nfv   (NORMAL/FWD_BACK v_max, g_profile_grid[0][0].v_max)
+    ch2 = Nfa   (NORMAL/FWD_BACK a_acc, g_profile_grid[0][0].a_acc)
+    ch3 = Nfd   (NORMAL/FWD_BACK a_dec, g_profile_grid[0][0].a_dec)
+    ch4 = Nlv   (NORMAL/LATERAL v_max, g_profile_grid[0][1].v_max)
+    ch5 = Nla   (NORMAL/LATERAL a_acc, g_profile_grid[0][1].a_acc)
+    ch6 = Nld   (NORMAL/LATERAL a_dec, g_profile_grid[0][1].a_dec)
+    ch7 = (保留未用)
+
+  ---- Combo 6: LONG 档 (FWD_BACK + LATERAL) ----
+  标题: LONG档
+    ch1 = Lfv   (LONG/FWD_BACK v_max, g_profile_grid[1][0].v_max)
+    ch2 = Lfa   (LONG/FWD_BACK a_acc, g_profile_grid[1][0].a_acc)
+    ch3 = Lfd   (LONG/FWD_BACK a_dec, g_profile_grid[1][0].a_dec)
+    ch4 = Llv   (LONG/LATERAL v_max, g_profile_grid[1][1].v_max)
+    ch5 = Lla   (LONG/LATERAL a_acc, g_profile_grid[1][1].a_acc)
+    ch6 = Lld   (LONG/LATERAL a_dec, g_profile_grid[1][1].a_dec)
+    ch7 = (保留未用)
+
+  ---- Combo 7: SHORT 档 (FWD_BACK + LATERAL) ----
+  标题: SHORT档
+    ch1 = Sfv   (SHORT/FWD_BACK v_max, g_profile_grid[2][0].v_max)
+    ch2 = Sfa   (SHORT/FWD_BACK a_acc, g_profile_grid[2][0].a_acc)
+    ch3 = Sfd   (SHORT/FWD_BACK a_dec, g_profile_grid[2][0].a_dec)
+    ch4 = Slv   (SHORT/LATERAL v_max, g_profile_grid[2][1].v_max)
+    ch5 = Sla   (SHORT/LATERAL a_acc, g_profile_grid[2][1].a_acc)
+    ch6 = Sld   (SHORT/LATERAL a_dec, g_profile_grid[2][1].a_dec)
+    ch7 = (保留未用)
+
+  ---- Combo 8-19: 单轮 PID 微调 (4 方向 × 3 参数, ch1-4=LF/RF/LB/RB) ----
+  编码: combo = 8 + dir×3 + param  (dir=0..3 FWD/BWD/LEFT/RIGHT, param=0..2 kp/ki/kd)
+
+  Combo 8  = FWD kp/轮   ch1=LF kp  ch2=RF kp  ch3=LB kp  ch4=RB kp  ch5-7保留
+  Combo 9  = FWD ki/轮   ch1=LF ki  ch2=RF ki  ch3=LB ki  ch4=RB ki
+  Combo 10 = FWD kd/轮   ch1=LF kd  ch2=RF kd  ch3=LB kd  ch4=RB kd
+  Combo 11 = BWD kp/轮   (同上, dir=1)
+  Combo 12 = BWD ki/轮
+  Combo 13 = BWD kd/轮
+  Combo 14 = LEFT kp/轮  (dir=2)
+  Combo 15 = LEFT ki/轮
+  Combo 16 = LEFT kd/轮
+  Combo 17 = RIGHT kp/轮 (dir=3)
+  Combo 18 = RIGHT ki/轮
+  Combo 19 = RIGHT kd/轮
+
+  注: 单轮写入 g_speed_pid_params_dir[dir][wheel].kp/ki/kd, 立即 speed_pid_apply_direction 生效
+  用途: combo 0-3 4轮同步调到大致OK后, 用 combo 8-19 单轮微调修某轮差异
+
+  ---- Combo 20: 涵道风扇档位脉宽 (NORMAL/LONG/SHORT × 左/右) ----
+  标题: 涵道风扇档位
+    ch1 = NfL   (NORMAL 左 脉宽 us, g_duct_fan_pulse_us[0][0])
+    ch2 = NfR   (NORMAL 右 脉宽 us, g_duct_fan_pulse_us[0][1])
+    ch3 = LfL   (LONG   左 脉宽 us, g_duct_fan_pulse_us[1][0])
+    ch4 = LfR   (LONG   右 脉宽 us, g_duct_fan_pulse_us[1][1])
+    ch5 = SfL   (SHORT  左 脉宽 us, g_duct_fan_pulse_us[2][0])
+    ch6 = SfR   (SHORT  右 脉宽 us, g_duct_fan_pulse_us[2][1])
+    ch7 = (保留未用)
+    注: 写入后调 duct_fan_refresh(), 改的是当前生效档则立即 pwm_duty 生效,
+        改的是其他档只更新表 (切档时 duct_fan_set_bucket 读新值).
+        档位联动: 5ms ISR duct_fan_update 轮询 g_motion_profile_bucket 变化.
+        电调协议: 50Hz PWM, 脉宽 900-2100us (中位 1500us, 900=最小油门 2100=最大).
+        边界保护: 边界限制 900-2100us (电调协议) + 最大限幅 90%油门=1980us
+                  (DUCT_FAN_THROTTLE_LIMIT_PCT, 保护风扇防止满载, 改宏调整).
+        引脚 (DUCT_FAN_PIN_GROUP 宏切换, 默认 0):
+          组0: C10=左 (QTIMER4 ch1) C9=右 (QTIMER4 ch0) — C10 实测控制左涵道
+          组1: B18=左 (QTIMER3 ch2) B19=右 (QTIMER3 ch3) — 备用 (B18/B19 无 FLEXPWM 用 QTIMER3)
+          都用 QTIMER 硬件 PWM, 不跟电机冲突;
+          encoder_clear_count(ENCODER_5/6) 已加 FOLLOWER_DISABLED 保护防干扰 PWM.
+        用途: 涵道风扇产生下压力增大抓地力, 高速档(LONG)大脉宽, 精修档(SHORT)小脉宽.
+
+
+八、Profile 网格全览 (g_profile_grid[dist][axis])
+
+                  FWD_BACK (前后)        LATERAL (横移)
+  NORMAL (正常)   combo 5 (ch1-3)        combo 5 (ch4-6)
+  LONG   (长距离) combo 6 (ch1-3)        combo 6 (ch4-6)
+  SHORT  (短距离) combo 7 (ch1-3)        combo 7 (ch4-6)
+
+  每个格子: v_max / a_acc / a_dec 三个参数
+  注: combo 5/6/7 按距离档分组, 每个 combo 含该档 FWD_BACK + LATERAL 两轴完整 profile
+
+
+九、参数覆盖清单 (105 个, 不遗漏)
+  PID 64 (4方向×4轮×4参数kp/ki/kd/max_out)
+  + bias 16 (4方向×4轮)
+  + profile 18 (3距离档×2轴×3参数)
+  + start_zone 1
+  + 涵道风扇 6 (3档×左右)
+  = 105, 全覆盖
   (详见 parameter_wifi_adjustment.c::pwa_apply_param)
 
 
-七、调参流程示例
+十、调参流程示例
   1. 烧录 (PWA_ENABLED=1, SWITCH2 拨到 display_enabled=1)
   2. 上电, shell 执行 wifi_spi_demo (创建 pwa 线程, 独占 wifi_spi + IPS200PRO)
   3. IPS200PRO 显示调参页 (当前组合 + 7 通道参数名 + 值)
@@ -99,17 +232,26 @@
   6. 调参: ch8 切组合 (屏幕同步切换显示), ch1-7 调参 (屏幕数值实时刷新)
   7. 满意后记录参数值, 写回源码永久固化
 
+  操作示例:
+    - 调前进 PID:  通道 7 发 0 (选 combo 0) → 通道 0/1/2 调 kp/ki/kd
+    - 调左移偏置:  通道 7 发 2 (选 combo 2) → 通道 3-6 调 bLF/bRF/bLB/bRB
+    - 调 NORMAL 档 profile: 通道 7 发 5 (选 combo 5) → 通道 0-2 调 FWD_BACK, 通道 3-5 调 LATERAL
+    - 调 LONG 档 profile:   通道 7 发 6 (选 combo 6) → 通道 0-2 调 FWD_BACK, 通道 3-5 调 LATERAL
+    - 调发车距离:  通道 7 发 4 (选 combo 4) → 通道 4 调 sZ
+    - 调 4 向 PID 限幅: 通道 7 发 4 (选 combo 4) → 通道 0-3 调 moF/moB/moL/moR
 
-八、IPS200PRO 调参页 (display_enabled=1 且 PWA=1 时)
-  PWA 线程独占 IPS200PRO (不创建 display 线程, 避免并发冲突).
 
-  布局 (横屏 320×240, 字体 16):
-    第 1 行 (y=0):   标题 "Combo N: <主题>" (如 "Combo 0: FWD PID+bias")
+十一、IPS200PRO 调参页 (display_enabled=1 且 PWA=1 时)
+  显示刷新独立线程 pwa_disp (优先级 20, 低于 PWA 主线程 15):
+    避免 label_printf 软 SPI (GPIO busy loop) 阻塞参数解析 polling.
+
+  布局 (横屏 320×240, set_direction(IPS200PRO_CROSSWISE), 字体 16):
+    第 1 行 (y=0):   标题 "Combo N: <主题>" (如 "Combo 0: 前进 PID+偏置")
     第 2-8 行 (y=28,52,...,172): ch1..ch7 参数
       格式: "chN <参数名>=<当前值>"
       如 "ch1 kp       =   80.390"
 
-  刷新: 约 200ms 一次 (pwa_thread_entry 每 10 次循环刷新, 不阻塞 20ms 节拍).
+  刷新: 200ms 一次 (pwa_disp 线程 rt_thread_mdelay(200)).
   组合切换 (ch8 发新值): 标题 + 7 行参数名立即同步切换.
   参数调节 (ch1-7 发新值): 数值实时刷新 (下次 200ms 刷新周期).
 
@@ -119,12 +261,17 @@
     - profile: 取对应 bucket/direction
     - start_zone: g_pwa_start_zone_distance_cm_first
 
+  初始化 (pwa_display_init):
+    - ips200pro_init(NULL, ...) 不建首页 (避免与 PWA 页重名)
+    - ips200pro_set_direction(IPS200PRO_CROSSWISE) 横屏 (label 宽 320 需横屏)
+    - ips200pro_page_create("PWA Tune") 创建 PWA 页 (内部自动 page_switch)
 
-九、注意事项
-  1. PWA_ENABLED=0 (默认): 系统完全剔除, wifi_spi_demo 创建原 joystick 线程,
+
+十二、注意事项
+  1. PWA_ENABLED=0: 系统完全剔除, wifi_spi_demo 创建原 joystick 线程,
      display_enabled 时创建原 display 线程, 不影响任何原有功能
-  2. PWA_ENABLED=1: wifi_spi_demo 创建 pwa 线程 (不创建 joystick 线程),
-     display_enabled 时不创建 display 线程 (PWA 线程独占 IPS200PRO).
+  2. PWA_ENABLED=1 (当前): wifi_spi_demo 创建 pwa 线程 (不创建 joystick 线程),
+     display_enabled 时创建 pwa_disp 显示线程 (PWA 独占 IPS200PRO).
      调参期间无 joystick 遥控 (单 WiFi-SPI 模块二选一)
   3. 参数实时生效但断电丢失 (改 RAM), 需手动写回源码固化
   4. g_profile_grid 原 const 已去除 (支持在线改), 功能不变
@@ -132,5 +279,26 @@
      g_pwa_start_zone_distance_cm_first (初值 300.0f, 等于原宏)
   6. 完全使用 seekfree_assistant V2 官方协议, 不自创协议
   7. 扩展新增参数: 在 pwa_apply_param + pwa_get_param_info 里用预留组合添加 case
+
+
+十三、关键点
+  1. ch8 (上位机通道7) 是元通道: 不发参数值, 发 0..20 切换 combo
+  2. combo 0-3 的 PID 4 轮同步写: 一次写 4 个轮, 不能单独调某轮
+     (要单独调某轮需改 pwa_apply_param case 0-3 代码)
+  3. combo 0-3 写入后立即 speed_pid_apply_direction(): PID 参数实时生效
+  4. combo 4-7 的 profile 不自动生效: 写入全局变量, 下次运动规划时使用
+  5. 偏置单位: 脉冲/5ms, 与 encoder 反馈同单位 (不是百分比), 一般 ±10 以内
+  6. 采样: 5ms PIT_CH0 中断采样 + SPSC ring buffer[8] + 5ms 线程发送 (200Hz)
+
+
+十四、相关文件
+  - parameter_wifi_adjustment.c  : PWA 主实现 (pwa_apply_param/pwa_handle_param/pwa_thread_entry/pwa_display_thread_entry)
+  - parameter_wifi_adjustment.h  : PWA 接口 (PWA_COMBO_COUNT/PWA_PARAM_CHANNELS/PWA_ENABLED)
+  - seekfree_assistant.c         : V2 协议 (oscilloscope_send/debug_param_analysis)
+  - seekfree_assistant_interface.c : 传输层 (WIFI_SPI 回调挂载)
+  - zf_device_wifi_spi.c         : WIFI_SPI 驱动 (send_buffer/read_buffer + 诊断函数 get_mutex/fifo_used/execution)
+  - zf_device_ips200pro.c        : IPS200PRO 屏幕 (label_printf/page_create/set_direction)
+  - isr.c                        : PIT_CH0 5ms 中断 (pwa_osc_sample)
+  - WIFI_SPI.c                   : wifi_spi_demo (PWA=1 创建 pwa 线程 + TCP 连接)
 
 ==============================================================

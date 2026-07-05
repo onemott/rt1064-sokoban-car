@@ -1,0 +1,561 @@
+sdbg_load 3
+[SDBG] Loading map 3: map_4 ...
+Game Mode set to: Semantic (1)
+Position synced to Grid(5, 14), Angle: 0
+--- Raw Map ---
+################
+
+#---#----#-----#
+
+#-A-#----#-----#
+
+#--#------#----#
+
+#-*-##-#---#---#
+
+#-------------@#
+
+#-####-#-#-##--#
+
+--- End Raw Map ---
+[2J[1;1H=== Solver Debug | Map: map_4 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(5,14) g1=(6,15)
+################
+#---#----#-----#
+#-A-#----#-----#
+#--#------#----#
+#-*-##-#---#---#
+#-------------@#
+#-####-#-#-##--#
+#-#--#----#----#
+#--##--#----##-#
+#-#---#-##--#-##
+#--#-#-----0-#-#
+################
+---
+[SDBG] Map map_4 loaded, auto-detected mode: Semantic
+[SDBG] Use 'sdbg_solve' to compute path.
+msh >sdbg_solve
+msh >Position synced to Grid(5, 14), Angle: 0
+[SDBG] Solving map 3 in dry_run mode ...
+[SDBG] Reusing shared semantic observation planner in dry_run solve ...
+[SOLVER] solve entered before print_grid. rows=12 cols=16 boxes=1 targets=1 bombs=1 pos=(6,15)
+[DIAG-01] print_grid done, entering phase0 logic
+[SOLVER] dry_run: skip initial verify
+[PHASE0 STARTPOSE] solver_before=(6,15) proj_ok=1 obs_proj=(6,15)
+[DIAG-02] entering game mode detection
+[PHASE0] enter: demo=1 box_count=1 player=(6,15)
+[PHASE0] selected box=(3,3) observe=(3,2) best_path.size=17 alignment=3
+[PHASE0 PLAN] player=(6,15) box=(3,3) observe=(3,2) best_path=17 move_actions=16
+[PHASE0] execute first move sequence: move_actions=16
+[OBS-GUARD] obs=(3,2) tgt=(3,3) margin=%f->%f (+.痞^H<�镬釿W
+囻凨Bx坦�.艒F揊?~��)j荀�栺饶�7WT0��遨�;垆梘s(-J9;3�A肁螆[MOVE EXEC] path=LLLLLLLLLLLLL from=(6,15) to=(6,2) action=0 idx=1/2
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=UUU from=(6,2) to=(3,2) action=0 idx=2/2
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[DIAG-05] before observation turn player=(3,2) box=(3,3)
+[DIAG-06] observation turn done
+[PHASE0] dry_run: mode=Semantic
+[PREID] before match=1/1 reach=1 perfect=1 bombs=1
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Subtask FAIL: iters=15, max_open=5
+[PREID] graph-perfect but physical-missing graph_match=1/1 phys_match=0/1 graph_reach=1 phys_reach=0
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Subtask FAIL: iters=15, max_open=5
+[PREIDCHK] verify source=preid-direct-bridge wall0=(4,4) wall1=(5,5) expansion=10222 bombs=1
+[SDBG] Subtask OK(bomb): iters=89, max_open=36
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Subtask FAIL: iters=146, max_open=33
+[PREIDCHK] reject wall0=(4,4) wall1=(5,5) reason=no_strict_physical_new node_match=1/1 phys_before=0/1 phys_after_reach=0
+[PREIDCHK] verify source=preid-direct-bridge wall0=(6,2) wall1=(7,3) expansion=10222 bombs=1
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,3) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,3) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(7,3) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Subtask FAIL: iters=145, max_open=30
+[PREIDCHK] reject wall0=(6,2) wall1=(7,3) reason=no_strict_physical_new node_match=1/1 phys_before=0/1 phys_after_reach=0
+[PREIDCHK] verify source=preid-direct-bridge wall0=(3,3) wall1=(4,4) expansion=10227 bombs=1
+[SDBG] Subtask OK(bomb): iters=83, max_open=35
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Subtask FAIL: iters=163, max_open=40
+[PREIDCHK] reject wall0=(3,3) wall1=(4,4) reason=no_strict_physical_new node_match=1/1 phys_before=0/1 phys_after_reach=0
+[PREIDCHK] verify source=preid-direct-bridge wall0=(4,5) wall1=(5,6) expansion=10222 bombs=1
+[SDBG] Subtask OK(bomb): iters=44, max_open=26
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Subtask FAIL: iters=145, max_open=32
+[PREIDCHK] reject wall0=(4,5) wall1=(5,6) reason=no_strict_physical_new node_match=1/1 phys_before=0/1 phys_after_reach=0
+[PREIDCHK] verify source=preid-direct-bridge wall0=(6,3) wall1=(7,4) expansion=10663 bombs=1
+[SDBG] Subtask OK(bomb): iters=3, max_open=6
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(8,5) target=(11,12)
+[SDBG] Subtask FAIL: iters=145, max_open=33
+[PREIDCHK] reject wall0=(6,3) wall1=(7,4) reason=no_strict_physical_new node_match=1/1 phys_before=0/1 phys_after_reach=0
+[PREIDCHK] verify source=preid-direct-bridge wall0=(2,4) wall1=(3,5) expansion=10224 bombs=1
+[SDBG] Subtask OK(bomb): iters=27, max_open=27
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Subtask FAIL: iters=154, max_open=50
+[PREIDCHK] reject wall0=(2,4) wall1=(3,5) reason=no_strict_physical_new node_match=1/1 phys_before=0/1 phys_after_reach=0
+[PREIDCHK] verify source=preid-direct-bridge wall0=(4,7) wall1=(5,8) expansion=10225 bombs=1
+[SDBG] Subtask OK(bomb): iters=12, max_open=13
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Subtask FAIL: iters=153, max_open=33
+[PREIDCHK] reject wall0=(4,7) wall1=(5,8) reason=no_strict_physical_new node_match=1/1 phys_before=0/1 phys_after_reach=0
+[PREIDCHK] verify source=preid-direct-bridge wall0=(9,2) wall1=(10,3) expansion=10345 bombs=1
+[SDBG] Subtask FAIL: iters=140, max_open=36
+[PREIDCHK] verify source=preid-direct-bridge wall0=(1,4) wall1=(2,5) expansion=10222 bombs=1
+[SDBG] Subtask OK(bomb): iters=100, max_open=36
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Subtask FAIL: iters=152, max_open=32
+[PREIDCHK] reject wall0=(1,4) wall1=(2,5) reason=no_strict_physical_new node_match=1/1 phys_before=0/1 phys_after_reach=0
+[PREIDCHK] verify source=preid-direct-bridge wall0=(8,3) wall1=(9,4) expansion=10663 bombs=1
+[SDBG] Subtask FAIL: iters=140, max_open=36
+[PREIDCHK] verify source=preid-direct-bridge wall0=(7,5) wall1=(8,6) expansion=10664 bombs=1
+[SDBG] Subtask OK(bomb): iters=97, max_open=36
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(8,4) target=(11,12)
+[SDBG] Subtask FAIL: iters=145, max_open=32
+[PREIDCHK] reject wall0=(7,5) wall1=(8,6) reason=no_strict_physical_new node_match=1/1 phys_before=0/1 phys_after_reach=0
+[PREIDCHK] verify source=preid-direct-bridge wall0=(8,4) wall1=(9,5) expansion=10784 bombs=1
+[SDBG] Subtask FAIL: iters=140, max_open=36
+[PREIDCHK] verify source=preid-direct-bridge wall0=(10,3) wall1=(11,4) expansion=10343 bombs=1
+[SDBG] Subtask FAIL: iters=140, max_open=36
+[PREIDCHK] verify source=preid-direct-bridge wall0=(4,11) wall1=(5,12) expansion=10225 bombs=1
+[SDBG] Subtask OK(bomb): iters=38, max_open=25
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Subtask FAIL: iters=158, max_open=36
+[PREIDCHK] reject wall0=(4,11) wall1=(5,12) reason=no_strict_physical_new node_match=1/1 phys_before=0/1 phys_after_reach=0
+[PREIDCHK] verify source=preid-direct-bridge wall0=(2,9) wall1=(3,10) expansion=10224 bombs=1
+[SDBG] Subtask OK(bomb): iters=36, max_open=30
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Subtask FAIL: iters=159, max_open=35
+[PREIDCHK] reject wall0=(2,9) wall1=(3,10) reason=no_strict_physical_new node_match=1/1 phys_before=0/1 phys_after_reach=0
+[PREIDCHK] verify source=preid-direct-bridge wall0=(3,10) wall1=(4,11) expansion=10226 bombs=1
+[SDBG] Subtask OK(bomb): iters=98, max_open=44
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Subtask FAIL: iters=158, max_open=33
+[PREIDCHK] reject wall0=(3,10) wall1=(4,11) reason=no_strict_physical_new node_match=1/1 phys_before=0/1 phys_after_reach=0
+[PREIDCHK] verify source=preid-direct-bridge wall0=(6,9) wall1=(7,10) expansion=10226 bombs=1
+[SDBG] Subtask OK(bomb): iters=9, max_open=11
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Subtask OK: iters=50, max_open=28, dir_changes=4, f=199
+[PREIDCHK] accept source=preid-direct-bridge wall0=(6,9) wall1=(7,10) bomb=0 bomb_cost=49 node_match=1/1 phys_after=1/1 gain_b[PREID] decision nodes=70 bomb_table=35 expansion_hits=17 overlap_hits=0 verified=17 useful=1 bomb_astar=17 push_astar=14
+[BOMBEXEC] source=preid iter=1 wall0=(6,9) wall1=(7,10) bomb=0 score=40993 cost=49
+[SDBG] Subtask OK(bomb): iters=83, max_open=35
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Subtask FAIL: iters=160, max_open=39
+[SDBG] Subtask OK(bomb): iters=27, max_open=27
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Subtask FAIL: iters=153, max_open=47
+[SDBG] Subtask OK(bomb): iters=100, max_open=36
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Subtask FAIL: iters=152, max_open=31
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,3) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,3) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(7,3) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Subtask FAIL: iters=145, max_open=30
+[SDBG] Subtask OK(bomb): iters=89, max_open=36
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Subtask FAIL: iters=146, max_open=33
+[SDBG] Subtask FAIL: iters=140, max_open=36
+[SDBG] Subtask OK(bomb): iters=3, max_open=6
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(8,5) target=(11,12)
+[SDBG] Subtask FAIL: iters=145, max_open=33
+[SDBG] Subtask OK(bomb): iters=44, max_open=26
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(9,15) target=(11,12)
+[SDBG] Deadlock prune box=(9,7) target=(11,12)
+[SDBG] Deadlock prune box=(4,5) target=(11,12)
+[SDBG] Deadlock prune box=(11,3) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Deadlock prune box=(4,12) target=(11,12)
+[SDBG] Subtask FAIL: iters=145, max_open=33
+[SDBG] Subtask FAIL: iters=140, max_open=36
+[SDBG] Subtask OK(bomb): iters=83, max_open=35
+[SDBG] Subtask OK(bomb): iters=27, max_open=27
+[SDBG] Subtask OK(bomb): iters=100, max_open=36
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Subtask OK(bomb): iters=89, max_open=36
+[SDBG] Subtask FAIL: iters=140, max_open=36
+[SDBG] Subtask OK(bomb): iters=3, max_open=6
+[SDBG] Subtask OK(bomb): iters=44, max_open=26
+[SDBG] Subtask FAIL: iters=140, max_open=36
+[SDBG] Subtask OK(bomb): iters=9, max_open=11
+[MOVE EXEC] path=D from=(3,2) to=(4,2) action=0 idx=1/10
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=R from=(4,2) to=(4,3) action=0 idx=2/10
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=no_lateral_reposition box=(5,3) push_pos=(4,3) move_idx=-1 move=(0,0)
+[MOVE EXEC] path=D from=(4,3) to=(5,3) action=1 idx=3/10
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=L from=(5,3) to=(5,2) action=0 idx=4/10
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=D from=(5,2) to=(6,2) action=0 idx=5/10
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=RRRRRRR from=(6,2) to=(6,9) action=1 idx=6/10
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=6 target=(5,9)
+[MOVE EXEC] path=U from=(6,9) to=(5,9) action=0 idx=7/10
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=R from=(5,9) to=(5,10) action=0 idx=8/10
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=lateral_detour box=(6,10) push_pos=(5,10) move_idx=6 move=(5,9)
+[MOVE EXEC] path=D from=(5,10) to=(6,10) action=1 idx=9/10
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PREID] after-exec match=1/1 reach=1 perfect=1 bombs=0
+[PREID] stop reason=bomb_limit used=1 left=0
+[OBS-CLOSURE] infer target[0] as 0 by pair-count closure
+[OBS-P1] all verified, exiting Phase 1 loop
+[PHASE2] enter: game_mode=1 box_count=1
+[PHASE2] mapping_count=1 box_count=1
+[DECISION-P2] order_count=1 first_map=0 dist=10 score=1170 nodes=67
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(9,3) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Deadlock prune box=(3,4) target=(11,12)
+[SDBG] Deadlock prune box=(7,11) target=(11,12)
+[SDBG] Subtask OK: iters=50, max_open=28, dir_changes=4, f=199
+[DECISION-P2] select map=0 box=A order=0
+[MOVE EXEC] path=LLLLLLLL from=(6,10) to=(6,2) action=0 idx=1/19
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=UUUU from=(6,2) to=(2,2) action=0 idx=2/19
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=R from=(2,2) to=(2,3) action=0 idx=3/19
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=DDD from=(2,3) to=(5,3) action=1 idx=4/19
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[MOVE EXEC] path=L from=(5,3) to=(5,2) action=0 idx=5/19
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=D from=(5,2) to=(6,2) action=0 idx=6/19
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=RRRRRRR from=(6,2) to=(6,9) action=1 idx=7/19
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[MOVE EXEC] path=U from=(6,9) to=(5,9) action=0 idx=8/19
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=R from=(5,9) to=(5,10) action=0 idx=9/19
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=DDD from=(5,10) to=(8,10) action=1 idx=10/19
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[MOVE EXEC] path=L from=(8,10) to=(8,9) action=0 idx=11/19
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=D from=(8,9) to=(9,9) action=0 idx=12/19
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=RR from=(9,9) to=(9,11) action=1 idx=13/19
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[MOVE EXEC] path=L from=(9,11) to=(9,10) action=0 idx=14/19
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=UUU from=(9,10) to=(6,10) action=0 idx=15/19
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=RRRR from=(6,10) to=(6,14) action=0 idx=16/19
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=DD from=(6,14) to=(8,14) action=0 idx=17/19
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=LL from=(8,14) to=(8,12) action=0 idx=18/19
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=DD from=(8,12) to=(10,12) action=1 idx=19/19
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[PHASE2] while loop exited, entering Phase 3
+[SOLVER] dry_run: skip Phase 3 return
+[SDBG] TOTAL elapsed_ms=2628 (dry_run end)
+[SDBG]   build_ms=0 core_ms=0 (N/A)
+[SDBG] Solve ended. Replay frames: 34, moves: 33
+[SDBG] Use 'sdbg_step' to step, 'sdbg_auto' to auto-play

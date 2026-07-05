@@ -43,6 +43,7 @@ extern "C" {
 
 // extern "C" void set_current_position_from_grid(int row, int col); // 函数定义在 motion_model.h，已用 extern "C" 声明
 extern "C" void wifi_spi_send_map(const char* map_data);
+extern "C" void duct_fan_off(void);  // duct_fan_control.c: 所有关卡完成后关涵道风扇
 
 extern "C" {
     extern float AngleSetpoint;     // 来自 motion_model.c
@@ -158,7 +159,7 @@ static int sdram_heap_init(void)
 
     // 护栏: 固定基址若低于镜像 ZI 末尾, 说明镜像已增长到与堆重叠 -> 拒绝初始化
     if (begin_addr < zi_limit) {
-        rt_kprintf("Error: SDRAM_HEAP_BEGIN 0x%08X below image ZI end 0x%08X (overlap)\n",
+        LOG_I("Error: SDRAM_HEAP_BEGIN 0x%08X below image ZI end 0x%08X (overlap)\n",
                    begin_addr, zi_limit);
         return -1;
     }
@@ -168,7 +169,7 @@ static int sdram_heap_init(void)
 
     // 检查范围是否合法
     if (begin_addr >= end_addr) {
-        rt_kprintf("Error: SDRAM Heap empty or invalid range: 0x%08X - 0x%08X\n", begin_addr, end_addr);
+        LOG_I("Error: SDRAM Heap empty or invalid range: 0x%08X - 0x%08X\n", begin_addr, end_addr);
         return -1;
     }
     
@@ -189,7 +190,7 @@ static int sdram_heap_init(void)
     size = size & ~(RT_ALIGN_SIZE - 1);
     
     rt_memheap_init(&sdram_heap, "sdram", (void*)begin_addr, size);
-    rt_kprintf("SDRAM Heap Initialized: 0x%08X - 0x%08X (Size: %d)\n", begin_addr, begin_addr + size, size);
+    LOG_I("SDRAM Heap Initialized: 0x%08X - 0x%08X (Size: %d)\n", begin_addr, begin_addr + size, size);
     return 0;
 }
 INIT_APP_EXPORT(sdram_heap_init);
@@ -204,7 +205,7 @@ static int openmv_path_mutex_init(void)
 {
     openmv_path_mutex = rt_mutex_create("omv_path", RT_IPC_FLAG_PRIO);
     if (openmv_path_mutex == RT_NULL) {
-        rt_kprintf("[openmv] ERROR: failed to create openmv_path_mutex\n");
+        LOG_I("[openmv] ERROR: failed to create openmv_path_mutex\n");
     }
     return 0;
 }
@@ -216,19 +217,15 @@ INIT_APP_EXPORT(openmv_path_mutex_init);
 
 // 将 PRINT_MSG 重定向到 solver_log，避免屏幕闪烁
 // 注意：本宏仅可在 SemanticSolver 成员方法（'this' 可用）中使用。
-// 静态函数必须直接用 rt_kprintf。
+// 静态函数必须直接用 LOG_I。
 #define PRINT_MSG(...) solver_log(__VA_ARGS__)
-#if SDBG_MINIMAL_OUTPUT
-#define SDBG_LOG(...)
-#else
-#define SDBG_LOG(...) rt_kprintf(__VA_ARGS__)
-#endif
+#define SDBG_LOG(...) LOG_I(__VA_ARGS__)
 
 
 
 static void clear_screen() {
     // 仅将光标移回原点，不清屏（避免闪烁/抹屏）
-    rt_kprintf("\033[1;1H");
+    LOG_I("\033[1;1H");
 }
 
 static void my_sleep_ms(int ms) {
@@ -910,7 +907,7 @@ static bool semantic_manual_consume_visual_segment_limits(int target_row, int ta
         if (*result == MOVE_RESULT_VISUAL_SEGMENT_LIMIT) {
             if (++retry_count > max_retries) {
                 buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_RETRY_LOOP);
-                rt_kprintf("[VIS_GUIDE] segment retry loop >%d at target=(%d,%d), abort, code 7\n",
+                LOG_I("[VIS_GUIDE] segment retry loop >%d at target=(%d,%d), abort, code 7\n",
                            max_retries, target_row, target_col);
                 return false;
             }
@@ -1102,7 +1099,7 @@ static bool semantic_manual_consume_visual_segment_limits_float(float target_row
         if (*result == MOVE_RESULT_VISUAL_SEGMENT_LIMIT) {
             if (++retry_count > max_retries) {
                 buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_RETRY_LOOP);
-                rt_kprintf("[VIS_GUIDE] float segment retry loop >%d at target=(%.2f,%.2f), abort, code 7\n",
+                LOG_I("[VIS_GUIDE] float segment retry loop >%d at target=(%.2f,%.2f), abort, code 7\n",
                            max_retries, (double)target_row_1based, (double)target_col_1based);
                 return false;
             }
@@ -1522,13 +1519,13 @@ extern "C" void semantic_set_mode(int argc, char** argv) {
     if (argc >= 2) {
         int mode = atoi(argv[1]);
         if (mode < 0 || mode > 2) {
-            rt_kprintf("Invalid mode %d. Use 0=Classic, 1=Semantic, 2=Bomb\n", mode);
+            LOG_I("Invalid mode %d. Use 0=Classic, 1=Semantic, 2=Bomb\n", mode);
             return;
         }
         g_game_mode = mode;
-        rt_kprintf("Game Mode set to: %s (%d)\n", game_mode_name(mode), mode);
+        LOG_I("Game Mode set to: %s (%d)\n", game_mode_name(mode), mode);
     } else {
-        rt_kprintf("Usage: semantic_set_mode <0|1|2>\n");
+        LOG_I("Usage: semantic_set_mode <0|1|2>\n");
         SDBG_LOG("  0 = Classic\n  1 = Semantic\n  2 = Bomb\n");
         SDBG_LOG("Current: %s (%d)\n", game_mode_name(g_game_mode), g_game_mode);
     }
@@ -1856,9 +1853,9 @@ void SemanticSolver::infer_mapping() {
 
     // 项目硬不变量：box_count == target_count 且一一对应。
     // 濡傛灉瑙ｆ瀽缁撴灉涓嶇瓑锛屽繀鐒舵槸鍦板浘鐢熸垚鍣?/ 涓婁紶鏁版嵁鍙戠敓鏁版嵁鐮村潖锛?
-    // 用 rt_kprintf 高亮告警，便于一眼定位（不受 debug_stats 屏蔽）。
+    // 用 LOG_I 高亮告警，便于一眼定位（不受 debug_stats 屏蔽）。
     if (box_count != target_count) {
-        rt_kprintf("[SOLVER][INVARIANT] box/target count mismatch: %d/%d\n",
+        LOG_I("[SOLVER][INVARIANT] box/target count mismatch: %d/%d\n",
                    box_count, target_count);
     }
     // min() 浣滀负瀹夊叏杈圭晫淇濈暀锛氫笉鍙橀噺涓嬬瓑浠蜂簬 box_count/target_count锛?
@@ -4280,7 +4277,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             }
         int dir_order[4];
         for (int d = 0; d < 4; ++d) dir_order[d] = sorted[d];
-#if SDBG_DIR_SCORE_VERBOSE
+#if 0
         SDBG_LOG("[SDBG] DIR_SCORE box(%d,%d) tgt(%d,%d) mob[%d,%d,%d,%d] h[%d,%d,%d,%d] ord[%d,%d,%d,%d]\n",
             (int)curr.b_pos.x, (int)curr.b_pos.y, (int)target_pos.x, (int)target_pos.y,
             mobility[0], mobility[1], mobility[2], mobility[3],
@@ -5468,7 +5465,7 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
                best_wall.y + 1,
                blocked_plan.target_pos.x + 1,
                blocked_plan.target_pos.y + 1);
-    rt_kprintf("[OBS-BOMB] choose wall0=(%d,%d) wall1=(%d,%d) reachable=%d blocked=%d score=%d bomb_cost=%d eval=%d\n",
+    LOG_I("[OBS-BOMB] choose wall0=(%d,%d) wall1=(%d,%d) reachable=%d blocked=%d score=%d bomb_cost=%d eval=%d\n",
                best_wall.x, best_wall.y,
                best_wall.x + 1, best_wall.y + 1,
                best_reachable,
@@ -5476,7 +5473,7 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
                best_score,
                best_bomb_cost,
                evaluated);
-    rt_kprintf("[BOMBEXEC] source=phase1-observation-unblock wall0=(%d,%d) wall1=(%d,%d) obs1=(%d,%d)\n",
+    LOG_I("[BOMBEXEC] source=phase1-observation-unblock wall0=(%d,%d) wall1=(%d,%d) obs1=(%d,%d)\n",
                best_wall.x, best_wall.y,
                best_wall.x + 1, best_wall.y + 1,
                blocked_plan.target_pos.x + 1,
@@ -6423,7 +6420,7 @@ void SemanticSolver::semantic_preid_log_report(
                report.perfect_matching ? 1 : 0,
                bomb_count);
     if (debug_stats) {
-        rt_kprintf("[PREID] %s match=%d/%d reach=%d perfect=%d bombs=%d\n",
+        LOG_I("[PREID] %s match=%d/%d reach=%d perfect=%d bombs=%d\n",
                    tag ? tag : "state",
                    report.matched_count,
                    report.active_box_count,
@@ -7346,7 +7343,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
     box_push_astar_trials +=
         physical_before.active_box_count * physical_before.target_count;
     if (physical_before.perfect_matching) {
-        rt_kprintf("[PREID] physical ready match=%d/%d reach=%d; skip bomb preprocessing\n",
+        LOG_I("[PREID] physical ready match=%d/%d reach=%d; skip bomb preprocessing\n",
                    physical_before.matched_count,
                    physical_before.active_box_count,
                    physical_before.reachable_count);
@@ -7381,7 +7378,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
         if (verified_wall[wall.x][wall.y]) return false;
         verified_wall[wall.x][wall.y] = 1;
         ++verified_count;
-        rt_kprintf("[PREIDCHK] verify source=%s wall0=(%d,%d) wall1=(%d,%d) expansion=%d bombs=%d\n",
+        LOG_I("[PREIDCHK] verify source=%s wall0=(%d,%d) wall1=(%d,%d) expansion=%d bombs=%d\n",
                    source ? source : "unknown",
                    wall.x, wall.y, wall.x + 1, wall.y + 1,
                    expansion_score, bomb_order_count);
@@ -7559,7 +7556,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
 
         if (!strict_new_push_verified) {
             if (debug_stats) {
-                rt_kprintf("[PREIDCHK] reject wall0=(%d,%d) wall1=(%d,%d) reason=no_strict_physical_new node_match=%d/%d phys_before=%d/%d phys_after_reach=%d\n",
+                LOG_I("[PREIDCHK] reject wall0=(%d,%d) wall1=(%d,%d) reason=no_strict_physical_new node_match=%d/%d phys_before=%d/%d phys_after_reach=%d\n",
                            wall.x, wall.y, wall.x + 1, wall.y + 1,
                            after.matched_count, after.active_box_count,
                            physical_before.matched_count,
@@ -7572,7 +7569,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
 
         if (!after.perfect_matching) {
             if (debug_stats) {
-                rt_kprintf("[PREIDCHK] reject wall0=(%d,%d) wall1=(%d,%d) reason=node_not_perfect node_match=%d/%d phys_before=%d/%d\n",
+                LOG_I("[PREIDCHK] reject wall0=(%d,%d) wall1=(%d,%d) reason=node_not_perfect node_match=%d/%d phys_before=%d/%d\n",
                            wall.x, wall.y, wall.x + 1, wall.y + 1,
                            after.matched_count, after.active_box_count,
                            physical_before.matched_count,
@@ -7600,7 +7597,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
             (physical_after.matched_count == physical_after.active_box_count);
         if (!physical_after.perfect_matching) {
             if (debug_stats) {
-                rt_kprintf("[PREIDCHK] reject wall0=(%d,%d) wall1=(%d,%d) reason=physical_not_perfect node_match=%d/%d phys_after=%d/%d reach=%d strict=%d\n",
+                LOG_I("[PREIDCHK] reject wall0=(%d,%d) wall1=(%d,%d) reason=physical_not_perfect node_match=%d/%d phys_after=%d/%d reach=%d strict=%d\n",
                            wall.x, wall.y, wall.x + 1, wall.y + 1,
                            after.matched_count, after.active_box_count,
                            physical_after.matched_count,
@@ -7635,7 +7632,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
                   - best_bomb_cost
                   - best_push_cost / 4;
         if (debug_stats) {
-            rt_kprintf("[PREIDCHK] accept source=%s wall0=(%d,%d) wall1=(%d,%d) bomb=%d bomb_cost=%d node_match=%d/%d phys_after=%d/%d gain_box=%d gain_tgt=%d score=%d\n",
+            LOG_I("[PREIDCHK] accept source=%s wall0=(%d,%d) wall1=(%d,%d) bomb=%d bomb_cost=%d node_match=%d/%d phys_after=%d/%d gain_box=%d gain_tgt=%d score=%d\n",
                        source ? source : "unknown",
                        wall.x, wall.y, wall.x + 1, wall.y + 1,
                        best_bomb,
@@ -7681,7 +7678,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
         }
     }
     if (best.found) {
-        rt_kprintf("[PREID] physical-missing fallback verified useful=%d bomb_astar=%d push_astar=%d\n",
+        LOG_I("[PREID] physical-missing fallback verified useful=%d bomb_astar=%d push_astar=%d\n",
                    useful_verified,
                    bomb_astar_trials,
                    box_push_astar_trials);
@@ -8073,7 +8070,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
         if (bomb_reach) solver_free(bomb_reach);
         if (bomb_reach_count) solver_free(bomb_reach_count);
     }
-    rt_kprintf("[PREID] decision nodes=%d bomb_table=%d expansion_hits=%d overlap_hits=%d verified=%d useful=%d bomb_astar=%d push_astar=%d\n",
+    LOG_I("[PREID] decision nodes=%d bomb_table=%d expansion_hits=%d overlap_hits=%d verified=%d useful=%d bomb_astar=%d push_astar=%d\n",
                decision_nodes, table_count, expansion_hits, overlap_hits,
                verified_count, useful_verified, bomb_astar_trials,
                box_push_astar_trials);
@@ -8109,7 +8106,7 @@ bool SemanticSolver::semantic_preid_run_loop() {
         if (preid_bombs_used >= preid_bomb_limit) {
             solver_log("PreID stop: bomb use limit reached used=%d left=%d",
                        preid_bombs_used, bomb_count);
-            rt_kprintf("[PREID] stop reason=bomb_limit used=%d left=%d\n",
+            LOG_I("[PREID] stop reason=bomb_limit used=%d left=%d\n",
                        preid_bombs_used, bomb_count);
             solver_free(applied_deltas);
             return true;
@@ -8117,7 +8114,7 @@ bool SemanticSolver::semantic_preid_run_loop() {
         if (bomb_count <= SEMANTIC_PREID_MIN_REMAINING_BOMBS) {
             solver_log("PreID stop: keep remaining bombs left=%d min=%d",
                        bomb_count, SEMANTIC_PREID_MIN_REMAINING_BOMBS);
-            rt_kprintf("[PREID] stop reason=min_remaining left=%d min=%d\n",
+            LOG_I("[PREID] stop reason=min_remaining left=%d min=%d\n",
                        bomb_count, SEMANTIC_PREID_MIN_REMAINING_BOMBS);
             solver_free(applied_deltas);
             return true;
@@ -8127,7 +8124,7 @@ bool SemanticSolver::semantic_preid_run_loop() {
         if (before.perfect_matching) {
             if (before.active_box_count > 1) {
                 solver_log("PreID defer: multi-box graph matching left to Phase2");
-                rt_kprintf("[PREID] defer reason=multi_box_graph_perfect boxes=%d targets=%d reach=%d bombs=%d\n",
+                LOG_I("[PREID] defer reason=multi_box_graph_perfect boxes=%d targets=%d reach=%d bombs=%d\n",
                            before.active_box_count,
                            before.target_count,
                            before.reachable_count,
@@ -8139,7 +8136,7 @@ bool SemanticSolver::semantic_preid_run_loop() {
                 semantic_preid_evaluate_physical_reachability();
             if (physical_before.perfect_matching) {
                 solver_log("PreID ready: physical matching already feasible");
-                rt_kprintf("[PREID] ready reason=physical_perfect graph_match=%d/%d graph_reach=%d phys_reach=%d bombs=%d\n",
+                LOG_I("[PREID] ready reason=physical_perfect graph_match=%d/%d graph_reach=%d phys_reach=%d bombs=%d\n",
                            before.matched_count,
                            before.active_box_count,
                            before.reachable_count,
@@ -8148,7 +8145,7 @@ bool SemanticSolver::semantic_preid_run_loop() {
                 solver_free(applied_deltas);
                 return true;
             }
-            rt_kprintf("[PREID] graph-perfect but physical-missing graph_match=%d/%d phys_match=%d/%d graph_reach=%d phys_reach=%d\n",
+            LOG_I("[PREID] graph-perfect but physical-missing graph_match=%d/%d phys_match=%d/%d graph_reach=%d phys_reach=%d\n",
                        before.matched_count,
                        before.active_box_count,
                        physical_before.matched_count,
@@ -8158,7 +8155,7 @@ bool SemanticSolver::semantic_preid_run_loop() {
         }
         if (bomb_count <= 0) {
             solver_log("PreID stop: no bombs left before perfect matching");
-            rt_kprintf("[PREID] stop reason=no_bombs before_match=%d/%d reach=%d\n",
+            LOG_I("[PREID] stop reason=no_bombs before_match=%d/%d reach=%d\n",
                        before.matched_count,
                        before.active_box_count,
                        before.reachable_count);
@@ -8179,14 +8176,14 @@ bool SemanticSolver::semantic_preid_run_loop() {
                                                 &candidate)) {
             if (before.perfect_matching) {
                 solver_log("PreID stop: graph-perfect but no useful physical pre-bomb");
-                rt_kprintf("[PREID] stop reason=graph_perfect_no_prebomb graph_match=%d/%d reach=%d bombs=%d\n",
+                LOG_I("[PREID] stop reason=graph_perfect_no_prebomb graph_match=%d/%d reach=%d bombs=%d\n",
                            before.matched_count,
                            before.active_box_count,
                            before.reachable_count,
                            bomb_count);
             } else {
                 solver_log("PreID stop: no executable useful bomb candidate");
-                rt_kprintf("[PREID] stop reason=no_candidate match=%d/%d reach=%d bombs=%d rejected=%d applied=%d\n",
+                LOG_I("[PREID] stop reason=no_candidate match=%d/%d reach=%d bombs=%d rejected=%d applied=%d\n",
                            before.matched_count,
                            before.active_box_count,
                            before.reachable_count,
@@ -8248,7 +8245,7 @@ bool SemanticSolver::semantic_preid_run_loop() {
             }
         }
 
-        rt_kprintf("[BOMBEXEC] source=preid iter=%d wall0=(%d,%d) wall1=(%d,%d) bomb=%d score=%d cost=%d\n",
+        LOG_I("[BOMBEXEC] source=preid iter=%d wall0=(%d,%d) wall1=(%d,%d) bomb=%d score=%d cost=%d\n",
                    iter + 1,
                    candidate.wall.x, candidate.wall.y,
                    candidate.wall.x + 1, candidate.wall.y + 1,
@@ -8282,7 +8279,7 @@ bool SemanticSolver::semantic_preid_run_loop() {
     }
 
         solver_log("PreID stop: iteration limit reached");
-        rt_kprintf("[PREID] stop reason=iter_limit used=%d left=%d\n",
+        LOG_I("[PREID] stop reason=iter_limit used=%d left=%d\n",
                    preid_bombs_used, bomb_count);
         solver_free(applied_deltas);
         return true;
@@ -9784,7 +9781,7 @@ static void solver_apply_turn_drift_correction(const char* reason_tag)
 // 用于现场观察: 编码器差 d_enc / 角度修正量 d_ang / 归位时间 / 是否成功收敛
 extern "C" void solver_test_turn_drift_cycle(float target_angle, uint32_t recog_ms)
 {
-    rt_kprintf("[TURN-DRIFT-TEST] === KEY1 trigger target=%.1f recog=%dms ===\n",
+    LOG_I("[TURN-DRIFT-TEST] === KEY1 trigger target=%.1f recog=%dms ===\n",
                 (double)target_angle, (int)recog_ms);
     // 1. 模拟 execute_observation_turn() 入口: 记 anchor
     solver_record_turn_anchor();
@@ -9794,7 +9791,7 @@ extern "C" void solver_test_turn_drift_cycle(float target_angle, uint32_t recog_
     rt_thread_mdelay(recog_ms);
     // 4. 归位
     solver_apply_turn_drift_correction("key1-test");
-    rt_kprintf("[TURN-DRIFT-TEST] === KEY1 cycle done ===\n");
+    LOG_I("[TURN-DRIFT-TEST] === KEY1 cycle done ===\n");
 }
 #endif
 // 测试入口: main.c 按键1 #else 分支调用, 单纯走一次 turn_to_angle
@@ -9802,10 +9799,10 @@ extern "C" void solver_test_turn_drift_cycle(float target_angle, uint32_t recog_
 //   看 [TURN-ONLY-TEST] 日志: rotated=1 表示真的转动了, rotated=0 表示已在阈值内没动
 extern "C" void solver_test_turn_angle_only(float target_angle)
 {
-    rt_kprintf("[TURN-ONLY-TEST] === KEY1 #else trigger target=%.1f ===\n",
+    LOG_I("[TURN-ONLY-TEST] === KEY1 #else trigger target=%.1f ===\n",
                 (double)target_angle);
     bool rotated = turn_to_angle(target_angle);
-    rt_kprintf("[TURN-ONLY-TEST] === done rotated=%d final_heading=%.2f ===\n",
+    LOG_I("[TURN-ONLY-TEST] === done rotated=%d final_heading=%.2f ===\n",
                 (int)rotated, (double)current_angle);
 }
 // ----------------------------------------------------------------------------
@@ -10036,7 +10033,7 @@ static bool wait_return_recheck_settle(void)
             yaw_rate_dps <= settle_gyro_threshold_dps) {
             stable_ms += settle_sample_ms;
             if (stable_ms >= settle_stable_required_ms) {
-                rt_kprintf("[P3-RETURN-RECHECK] settle ok waited=%ums stable=%ums speed_x100=%d gyro_x100=%d\n",
+                LOG_I("[P3-RETURN-RECHECK] settle ok waited=%ums stable=%ums speed_x100=%d gyro_x100=%d\n",
                            (unsigned int)waited_ms,
                            (unsigned int)stable_ms,
                            (int)(body_speed_cmps * 100.0f + 0.5f),
@@ -10045,7 +10042,7 @@ static bool wait_return_recheck_settle(void)
             }
         } else {
             if ((waited_ms % 100u) == 0u) {
-                rt_kprintf("[P3-RETURN-RECHECK] settle waiting pose_valid=%d speed_x100=%d gyro_x100=%d stable=%u/%u\n",
+                LOG_I("[P3-RETURN-RECHECK] settle waiting pose_valid=%d speed_x100=%d gyro_x100=%d stable=%u/%u\n",
                            pose_valid,
                            (int)(body_speed_cmps * 100.0f + 0.5f),
                            (int)(yaw_rate_dps * 100.0f + 0.5f),
@@ -10059,7 +10056,7 @@ static bool wait_return_recheck_settle(void)
         waited_ms += settle_sample_ms;
     }
 
-    rt_kprintf("[P3-RETURN-RECHECK] settle timeout after %ums, continue conservatively\n",
+    LOG_I("[P3-RETURN-RECHECK] settle timeout after %ums, continue conservatively\n",
                (unsigned int)settle_timeout_ms);
     return false;
 }
@@ -10088,7 +10085,7 @@ static bool run_return_recheck_loop(const ReturnTargetSelection& return_target)
         ReturnRecheckState state = wait_for_return_recheck_result(RETURN_RECHECK_SINGLE_TIMEOUT_MS);
 
         if (state == RETURN_RECHECK_GOT_NOMAP) {
-            rt_kprintf("[P3-RETURN-RECHECK] confirmed NOMAP zone=%s compensate=%d\n",
+            LOG_I("[P3-RETURN-RECHECK] confirmed NOMAP zone=%s compensate=%d\n",
                        return_target.zone_tag, compensation_count);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE0, RGB565_GREEN, "杩旇埅澶嶆鎴愬姛 宸插洖鍙戣溅鍖");
             return_recheck_reset();
@@ -10098,14 +10095,14 @@ static bool run_return_recheck_loop(const ReturnTargetSelection& return_target)
         if (state == RETURN_RECHECK_GOT_VALID_MAP) {
             MoveResult move_ret;
             if (compensation_count >= RETURN_RECHECK_MAX_COMPENSATIONS) {
-                rt_kprintf("[P3-RETURN-RECHECK] compensation limit reached=%d\n",
+                LOG_I("[P3-RETURN-RECHECK] compensation limit reached=%d\n",
                            RETURN_RECHECK_MAX_COMPENSATIONS);
                 ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "杩旇埅澶嶆琛ュ伩瓒呴檺");
                 return_recheck_reset();
                 return false;
             }
             compensation_count++;
-            rt_kprintf("[P3-RETURN-RECHECK] valid map detected zone=%s, compensation #%d\n",
+            LOG_I("[P3-RETURN-RECHECK] valid map detected zone=%s, compensation #%d\n",
                        return_target.zone_tag, compensation_count);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_YELLOW, "杩旇埅澶嶆:鏈夊湴鍥?琛ュ伩涓");
             {
@@ -10125,7 +10122,7 @@ static bool run_return_recheck_loop(const ReturnTargetSelection& return_target)
                 move_ret == MOVE_RESULT_VISUAL_SEGMENT_LIMIT ||
                 move_ret == MOVE_RESULT_VISUAL_SEGMENT_STALE_ABS ||
                 move_ret == MOVE_RESULT_VISUAL_SEGMENT_DENIED) {
-                rt_kprintf("[P3-RETURN-RECHECK] compensation failed result=%s\n",
+                LOG_I("[P3-RETURN-RECHECK] compensation failed result=%s\n",
                            move_result_name(move_ret));
                 ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "杩旇埅琛ュ伩澶辫触:%s", move_result_name(move_ret));
                 return false;
@@ -10133,9 +10130,9 @@ static bool run_return_recheck_loop(const ReturnTargetSelection& return_target)
             continue;
         }
 
-        rt_kprintf("[P3-RETURN-RECHECK] wait result timeout/idle state=%d zone=%s\n",
+        LOG_I("[P3-RETURN-RECHECK] wait result timeout/idle state=%d zone=%s\n",
                    (int)state, return_target.zone_tag);
-        rt_kprintf("[P3-RETURN-RECHECK] wait result timeout\n");
+        LOG_I("[P3-RETURN-RECHECK] wait result timeout\n");
         ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "杩旇埅澶嶆瓒呮椂");
         return_recheck_reset();
         return false;
@@ -10377,10 +10374,10 @@ void SemanticSolver::solve() {
     auto print_dry_run_timing = [&](const char* reason) {
         if (!dry_run || !debug_stats) return;
         uint32_t total_ms = (uint32_t)(rt_tick_get() - t_solve_start);
-        rt_kprintf("[SDBG] TOTAL elapsed_ms=%u (%s)\n",
+        LOG_I("[SDBG] TOTAL elapsed_ms=%u (%s)\n",
                    (unsigned)total_ms,
                    reason ? reason : "dry_run");
-        rt_kprintf("[SDBG]   build_ms=%u core_ms=%u (%s)\n",
+        LOG_I("[SDBG]   build_ms=%u core_ms=%u (%s)\n",
                    (unsigned)s_classic_build_ms,
                    (unsigned)s_classic_core_ms,
                    s_classic_core_status);
@@ -10665,20 +10662,20 @@ void SemanticSolver::solve() {
                     if (timeout) {
                         solver_log("REQ:ID Timeout! Defaulting to Semantic.");
                         game_mode = 1;
-                        rt_kprintf("[PHASE0] REQ:ID timeout, default Semantic\n");
+                        LOG_I("[PHASE0] REQ:ID timeout, default Semantic\n");
                     } else if (incoming_id >= 'A' && incoming_id <= 'J') {
                         solver_log("REQ:ID -> '%c'. Mode = Semantic", incoming_id);
                         game_mode = 1;
                         mark_semantic_observation_success(true, target_idx, incoming_id);
-                        rt_kprintf("[PHASE0] REQ:ID='%c' => Semantic with concrete box id\n", incoming_id);
+                        LOG_I("[PHASE0] REQ:ID='%c' => Semantic with concrete box id\n", incoming_id);
                     } else if (incoming_id == 'N') {
                         solver_log("REQ:ID -> 'N' (background). Mode = Classic");
                         apply_phase0_classic();
-                        rt_kprintf("[PHASE0] REQ:ID='N' => Classic\n");
+                        LOG_I("[PHASE0] REQ:ID='N' => Classic\n");
                     } else {
                         solver_log("Unknown REQ:ID '%c'. Defaulting to Semantic.", incoming_id);
                         game_mode = 1;
-                        rt_kprintf("[PHASE0] unexpected REQ:ID='%c'(%d), default Semantic\n",
+                        LOG_I("[PHASE0] unexpected REQ:ID='%c'(%d), default Semantic\n",
                                    (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
                                    (int)incoming_id);
                     }
@@ -10728,16 +10725,16 @@ void SemanticSolver::solve() {
 
         } else {
             solver_log("No reachable box for Mode Detect!");
-            rt_kprintf("[PHASE0] skipped: no reachable box. demo=%d box_count=%d\n",
+            LOG_I("[PHASE0] skipped: no reachable box. demo=%d box_count=%d\n",
                        g_demo_enabled ? 1 : 0, box_count);
         }
     } else {
-        rt_kprintf("[PHASE0] skipped: box_count=0 demo=%d\n", g_demo_enabled ? 1 : 0);
+        LOG_I("[PHASE0] skipped: box_count=0 demo=%d\n", g_demo_enabled ? 1 : 0);
     }
 
     if (g_manual_debug_enabled && g_manual_pause_mode == SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE) {
         g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_STEPWISE;
-        rt_kprintf("[PHASE0] skipped or no extra move, hand over to KEY3 step mode\n");
+        LOG_I("[PHASE0] skipped or no extra move, hand over to KEY3 step mode\n");
         if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE,
                                         "phase0 skipped, hand over to step mode")) {
             return;
@@ -10987,20 +10984,20 @@ void SemanticSolver::solve() {
                     if (timeout) {
                         solver_log("REQ:ID Timeout! Defaulting to Semantic.");
                         game_mode = 1;
-                        rt_kprintf("[PHASE0] REQ:ID timeout, default Semantic\n");
+                        LOG_I("[PHASE0] REQ:ID timeout, default Semantic\n");
                     } else if (incoming_id >= 'A' && incoming_id <= 'J') {
                         solver_log("REQ:ID -> '%c'. Mode = Semantic", incoming_id);
                         game_mode = 1;
                         mark_semantic_observation_success(true, target_idx, incoming_id);
-                        rt_kprintf("[PHASE0] REQ:ID='%c' => Semantic with concrete box id\n", incoming_id);
+                        LOG_I("[PHASE0] REQ:ID='%c' => Semantic with concrete box id\n", incoming_id);
                     } else if (incoming_id == 'N') {
                         solver_log("REQ:ID -> 'N' (background). Mode = Classic");
                         apply_phase0_classic();
-                        rt_kprintf("[PHASE0] REQ:ID='N' => Classic\n");
+                        LOG_I("[PHASE0] REQ:ID='N' => Classic\n");
                     } else {
                         solver_log("Unknown REQ:ID '%c'. Defaulting to Semantic.", incoming_id);
                         game_mode = 1;
-                        rt_kprintf("[PHASE0] unexpected REQ:ID='%c'(%d), default Semantic\n",
+                        LOG_I("[PHASE0] unexpected REQ:ID='%c'(%d), default Semantic\n",
                                    (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
                                    (int)incoming_id);
                     }
@@ -11050,16 +11047,16 @@ void SemanticSolver::solve() {
 
         } else {
             solver_log("No reachable box for Mode Detect!");
-            rt_kprintf("[PHASE0] skipped: no reachable box. demo=%d box_count=%d\n",
+            LOG_I("[PHASE0] skipped: no reachable box. demo=%d box_count=%d\n",
                        g_demo_enabled ? 1 : 0, box_count);
         }
     } else {
-        rt_kprintf("[PHASE0] skipped: box_count=0 demo=%d\n", g_demo_enabled ? 1 : 0);
+        LOG_I("[PHASE0] skipped: box_count=0 demo=%d\n", g_demo_enabled ? 1 : 0);
     }
 
     if (g_manual_debug_enabled && g_manual_pause_mode == SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE) {
         g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_STEPWISE;
-        rt_kprintf("[PHASE0] skipped or no extra move, hand over to KEY3 step mode\n");
+        LOG_I("[PHASE0] skipped or no extra move, hand over to KEY3 step mode\n");
         if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE,
                                         "phase0 skipped, hand over to step mode")) {
             return;
@@ -11128,7 +11125,7 @@ void SemanticSolver::solve() {
                             "P1 retry exhausted: %s(%d,%d)",
                             is_box ? "box" : "tgt",
                             target_pos.x + 1, target_pos.y + 1);
-                rt_kprintf("[OBS-P1] retry exhausted for %s at (%d,%d), abort phase1\n",
+                LOG_I("[OBS-P1] retry exhausted for %s at (%d,%d), abort phase1\n",
                            is_box ? "box" : "target",
                            target_pos.x + 1, target_pos.y + 1);
                 if (!dry_run) buzzer_try_send(3);
@@ -11150,7 +11147,7 @@ void SemanticSolver::solve() {
                             "P1 unreachable: %s(%d,%d)",
                             is_box ? "box" : "tgt",
                             target_pos.x + 1, target_pos.y + 1);
-                rt_kprintf("[OBS-P1] no reachable observation path for %s at (%d,%d), abort phase1\n",
+                LOG_I("[OBS-P1] no reachable observation path for %s at (%d,%d), abort phase1\n",
                            is_box ? "box" : "target",
                            target_pos.x + 1, target_pos.y + 1);
                 if (!dry_run) buzzer_try_send(3);
@@ -11300,7 +11297,7 @@ void SemanticSolver::solve() {
                 mark_semantic_observation_success(is_box, target_idx, incoming_id);
                 solver_log("ID: %c", incoming_id);
                 rt_snprintf(last_action_status, sizeof(last_action_status), "P1 ID: %c", incoming_id);
-                rt_kprintf("[OBS-P1] accepted id='%c' for %s at (%d,%d)\n",
+                LOG_I("[OBS-P1] accepted id='%c' for %s at (%d,%d)\n",
                            incoming_id,
                            observation_plan_type_name(is_box),
                            target_pos.x + 1, target_pos.y + 1);
@@ -11314,7 +11311,7 @@ void SemanticSolver::solve() {
                 //     这里 = 一次真实观察的增量收敛. 两次调用都是幂等的(已 verified 的物
                 //     不会被重写), 没有副作用.
                 if (apply_semantic_closure_inference()) {
-                    rt_kprintf("[OBS-P1] closure inference applied after %s observation\n",
+                    LOG_I("[OBS-P1] closure inference applied after %s observation\n",
                                observation_plan_type_name(is_box));
                 }
             }
@@ -11357,7 +11354,7 @@ void SemanticSolver::solve() {
                             "P1 retry exhausted: %s(%d,%d)",
                             is_box ? "box" : "tgt",
                             target_pos.x + 1, target_pos.y + 1);
-                rt_kprintf("[OBS-P1] retry exhausted for %s at (%d,%d), abort phase1\n",
+                LOG_I("[OBS-P1] retry exhausted for %s at (%d,%d), abort phase1\n",
                            is_box ? "box" : "target",
                            target_pos.x + 1, target_pos.y + 1);
                 if (!dry_run) buzzer_try_send(3);
@@ -11379,7 +11376,7 @@ void SemanticSolver::solve() {
                             "P1 unreachable: %s(%d,%d)",
                             is_box ? "box" : "tgt",
                             target_pos.x + 1, target_pos.y + 1);
-                rt_kprintf("[OBS-P1] no reachable observation path for %s at (%d,%d), abort phase1\n",
+                LOG_I("[OBS-P1] no reachable observation path for %s at (%d,%d), abort phase1\n",
                            is_box ? "box" : "target",
                            target_pos.x + 1, target_pos.y + 1);
                 if (!dry_run) buzzer_try_send(3);
@@ -11521,7 +11518,7 @@ void SemanticSolver::solve() {
                 mark_semantic_observation_success(is_box, target_idx, incoming_id);
                 solver_log("ID: %c", incoming_id);
                 rt_snprintf(last_action_status, sizeof(last_action_status), "P1 ID: %c", incoming_id);
-                rt_kprintf("[OBS-P1] accepted id='%c' for %s at (%d,%d)\n",
+                LOG_I("[OBS-P1] accepted id='%c' for %s at (%d,%d)\n",
                            incoming_id,
                            observation_plan_type_name(is_box),
                            target_pos.x + 1, target_pos.y + 1);
@@ -11535,7 +11532,7 @@ void SemanticSolver::solve() {
                 //     这里 = 一次真实观察的增量收敛. 两次调用都是幂等的(已 verified 的物
                 //     不会被重写), 没有副作用.
                 if (apply_semantic_closure_inference()) {
-                    rt_kprintf("[OBS-P1] closure inference applied after %s observation\n",
+                    LOG_I("[OBS-P1] closure inference applied after %s observation\n",
                                observation_plan_type_name(is_box));
                 }
             }
@@ -12171,7 +12168,7 @@ void SemanticSolver::solve() {
     }
 #endif  // SOLVER_PROFILE_SEGMENTS (Semantic Phase2 profiling)
     if (phase2_stuck || !pending_tasks.empty()) {
-        rt_kprintf("[PHASE2] abort: %d pending tasks remain, status=%s\n",
+        LOG_I("[PHASE2] abort: %d pending tasks remain, status=%s\n",
                    pending_tasks.size,
                    last_action_status);
         print_dry_run_timing("dry_run abort");
@@ -12228,7 +12225,7 @@ void SemanticSolver::solve() {
                 }
                 bool exec_ret = execute_plan_step_by_step(move_actions);
                 if (!exec_ret) {
-                    rt_kprintf("[P3-RETURN] WARN: BFS exec failed status=%s\n", last_action_status);
+                    LOG_I("[P3-RETURN] WARN: BFS exec failed status=%s\n", last_action_status);
                 } else {
                     char dock_row_buf[12];
                     char dock_col_buf[12];
@@ -12238,7 +12235,7 @@ void SemanticSolver::solve() {
                                return_target.zone_tag, dock_row_buf, dock_col_buf);
                 }
             } else {
-                rt_kprintf("[P3-RETURN] WARN: BFS path empty, keep handoff blocked\n");
+                LOG_I("[P3-RETURN] WARN: BFS path empty, keep handoff blocked\n");
             }
         }
 #else
@@ -12285,24 +12282,24 @@ void SemanticSolver::solve() {
         }
 
         if (!return_reached) {
-            rt_kprintf("[P3-HANDOFF] dock visual target not reached, switch to return recheck loop\n");
+            LOG_I("[P3-HANDOFF] dock visual target not reached, switch to return recheck loop\n");
             PRINT_MSG("Return dock target not reached. Switch to return recheck loop.\n");
         } else {
-            rt_kprintf("[P3-HANDOFF] dock visual target reached, still require NOMAP recheck\n");
+            LOG_I("[P3-HANDOFF] dock visual target reached, still require NOMAP recheck\n");
         }
 
 #if ENABLE_RETURN_RECHECK_COMPENSATION
         if (!run_return_recheck_loop(return_target)) {
-            rt_kprintf("[P3-HANDOFF] return recheck failed, stop post process\n");
+            LOG_I("[P3-HANDOFF] return recheck failed, stop post process\n");
             return;
         }
 
-        rt_kprintf("[P3-HANDOFF] return recheck confirmed NOMAP, enter handoff stage\n");
+        LOG_I("[P3-HANDOFF] return recheck confirmed NOMAP, enter handoff stage\n");
 #else
         // 一段返航导航:标志位引导完成后直接进入 handoff,不做 NOMAP 复检和回零位
         // 避免 OpenART 地图判定耗时导致已在发车区的小车被 +1.0 G0 误推
         // 盖住"return_recheck_reset + 终结"分支,使后续 handoff 状态机更顺
-        rt_kprintf("[P3-HANDOFF] one-shot return (recheck compensation disabled), enter handoff stage\n");
+        LOG_I("[P3-HANDOFF] one-shot return (recheck compensation disabled), enter handoff stage\n");
         return_recheck_reset();
 #endif
     }
@@ -12317,6 +12314,10 @@ void SemanticSolver::solve() {
         second_departure_set_error(SD_ERR_MAX_RUN_REACHED, "auto run limit reached");
         /* 码 9 (SOLVE_DEADEND): 自动发车次数用完, 比赛回合数到顶 */
         buzzer_set_persistent_error(BUZZ_DIGIT_SOLVE_DEADEND);
+        /* 涵道风扇: 所有关卡完成 + 已回发车区, 2秒后自动关闭 */
+        rt_thread_mdelay(2000);
+        duct_fan_off();
+        LOG_I("[DUCT_FAN] auto-off after all levels completed (count=%d).\r\n", g_auto_run_count);
         ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "宸茶揪鏈€澶у彂杞︽鏁?鍋滄杩愯");
         return; // 达到次数限制,不再下放 $REMAP$ 和换地图,直接踢起流程
     }
@@ -12388,7 +12389,7 @@ static void semantic_solve_entry(void* parameter) {
     if (map_buffer == NULL) {
         map_buffer = (char*)rt_memheap_alloc(&sdram_heap, 4096);
         if (map_buffer == NULL) {
-            rt_kprintf("Error: Failed to allocate map_buffer in SDRAM!\n");
+            LOG_I("Error: Failed to allocate map_buffer in SDRAM!\n");
             return;
         }
     }
@@ -12401,7 +12402,7 @@ static void semantic_solve_entry(void* parameter) {
 extern "C" void semantic_solve(void) {
     rt_thread_t existing_tid = rt_thread_find((char*)"solver");
     if (existing_tid != RT_NULL) {
-        rt_kprintf("Warning: Old solver thread found, trying to delete...\n");
+        LOG_I("Warning: Old solver thread found, trying to delete...\n");
         // 而不是 rt_thread_detach (会触发 assertion failed 报错死机)
         rt_thread_delete(existing_tid);
         rt_thread_mdelay(50); // 短暂延时让系统喘口气
@@ -12415,7 +12416,7 @@ extern "C" void semantic_solve(void) {
     if (tid != RT_NULL) {
         rt_thread_startup(tid);
     } else {
-        rt_kprintf("Error: Failed to create solver thread! (OOM)\n");
+        LOG_I("Error: Failed to create solver thread! (OOM)\n");
     }
 }
 MSH_CMD_EXPORT(semantic_solve, Run Semantic Sokoban Solver);
@@ -12426,7 +12427,7 @@ static void openmv_fill_map_buffer(const char* map_12x16) {
     if (map_buffer == NULL) {
         map_buffer = (char*)rt_memheap_alloc(&sdram_heap, 4096);
         if (map_buffer == NULL) {
-            rt_kprintf("Error: Failed to allocate map_buffer in SDRAM!\n");
+            LOG_I("Error: Failed to allocate map_buffer in SDRAM!\n");
             return;
         }
     }
@@ -12541,7 +12542,7 @@ static void openmv_path_thread_entry(void* parameter) {
         /* 码 3: 求解入口失败 (合并 map_buffer null / solver alloc null / state ERROR),
          * kprintf 文本区分具体原因。自动模式 (g_manual_debug_enabled=0) 原来完全静默。 */
         buzzer_set_persistent_error(BUZZ_DIGIT_OMV_ENTRY_FAIL);
-        rt_kprintf("[OMVPATH] ENTRY FAIL: map_buffer NULL\r\n");
+        LOG_I("[OMVPATH] ENTRY FAIL: map_buffer NULL\r\n");
         rt_mutex_take(openmv_path_mutex, RT_WAITING_FOREVER);
         openmv_path_busy = false;
         rt_mutex_release(openmv_path_mutex);
@@ -12575,7 +12576,7 @@ static void openmv_path_thread_entry(void* parameter) {
             /* 沉默, 码 4 已响 */
         } else if (g_manual_debug_state == SEMANTIC_MANUAL_STATE_ERROR) {
             buzzer_set_persistent_error(BUZZ_DIGIT_OMV_ENTRY_FAIL);
-            rt_kprintf("[OMVPATH] SOLVE_RETURN with state=ERROR\r\n");
+            LOG_I("[OMVPATH] SOLVE_RETURN with state=ERROR\r\n");
         } else {
             buzzer_play_morse_digit(BUZZ_DIGIT_OK);
         }
@@ -12588,7 +12589,7 @@ static void openmv_path_thread_entry(void* parameter) {
         /* 码 3 (合并入口失败): solver_malloc 返回 NULL (OOM / heap 损坏)。
          * 原代码仅在 g_manual_debug_enabled 下 set_state(ERROR), 自动模式完全静默。 */
         buzzer_set_persistent_error(BUZZ_DIGIT_OMV_ENTRY_FAIL);
-        rt_kprintf("[OMVPATH] ENTRY FAIL: solver_malloc returned NULL\r\n");
+        LOG_I("[OMVPATH] ENTRY FAIL: solver_malloc returned NULL\r\n");
         if (g_manual_debug_enabled) {
             semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "solver alloc failed");
         }
@@ -12634,7 +12635,7 @@ extern "C" void semantic_solve_openmv_path(const char* map_16x12) {
     // 清理时到达。稍等以干净交接,而不是直接拒绝
     // 下一个求解请求。
     if (!wait_for_openmv_solver_idle(OPENMV_SOLVER_REENTRY_WAIT_TIMEOUT_MS)) {
-        rt_kprintf("Warning: omvpath worker did not become idle, skip re-entry.\n");
+        LOG_I("Warning: omvpath worker did not become idle, skip re-entry.\n");
         return;
     }
 
@@ -12762,10 +12763,10 @@ MSH_CMD_EXPORT(semantic_send_check_now, Send one manual $CHECK$ request to OpenM
 
 extern "C" void solve_now(void) {
     if (strlen(openmv_map_cache) > 0) {
-        rt_kprintf("Starting solver with cached map...\n");
+        LOG_I("Starting solver with cached map...\n");
         semantic_solve_openmv_path(openmv_map_cache);
     } else {
-        rt_kprintf("No map cached! Send map via UART8 first.\n");
+        LOG_I("No map cached! Send map via UART8 first.\n");
         // 可选:使用默认地图测试
         // semantic_solve_openmv_path(default_map_str);
     }

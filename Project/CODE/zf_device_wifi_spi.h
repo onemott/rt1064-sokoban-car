@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define WIFI_SPI_TARGET_PORT        "8087"//非vivo流量则8087 192.168.137.44，不然6666 192.168.137.1
-#define WIFI_SPI_LOCAL_PORT         "6666"
+#define WIFI_SPI_LOCAL_PORT         "8080"
 #endif
 
 
@@ -100,6 +100,10 @@ uint8   wifi_spi_udp_send_now       (void);
 uint32  wifi_spi_send_buffer        (const uint8 *buff, uint32 length);
 void    wifi_spi_send_string        (const char *string);
 uint32  wifi_spi_read_buffer        (uint8 *buffer, uint32 length);
+
+uint8   wifi_spi_get_mutex(void);       /* TEMP DIAG: 0=IDLE 1=BUSY */
+uint32  wifi_spi_get_fifo_used(void);   /* TEMP DIAG: wifi_spi_fifo 已用字节数 */
+uint8   wifi_spi_get_execution(void);   /* TEMP DIAG: fifo execution 0=IDLE 1=RESET 2=CLEAR 4=WRITE 8=READ */
 
 uint8  wifi_spi_init                (char *wifi_ssid, char *pass_word);
 

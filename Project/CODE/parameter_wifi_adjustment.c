@@ -21,7 +21,7 @@
 /* --------------------------------------------------------------------------
  * Globals
  * ------------------------------------------------------------------------ */
-int g_pwa_combo = 0;                     /* current combo 0..9, set by ch8 */
+int g_pwa_combo = 0;                     /* current combo 0..19, set by ch8 */
 
 static seekfree_assistant_oscilloscope_struct g_pwa_osc_cfg;
 static float g_pwa_osc_buf[PWA_OSC_CHANNEL_NUM];
@@ -35,7 +35,19 @@ static volatile uint8 g_pwa_osc_ring_tail;  /* 线程读位置 (消费者) */
 /* ---- IPS200PRO display (PWA 独占, 不与 display 线程并发) ---- */
 static uint16 s_pwa_page_id = 0;
 static uint16 s_pwa_label_ids[8] = {0};  /* [0]=title, [1..7]=ch1..7 */
-static int s_pwa_display_cnt = 0;
+
+/* --------------------------------------------------------------------------
+ * pwa_decode_wheel_combo: combo 8-19 → (dir, param). param: 0=kp 1=ki 2=kd.
+ *   combo = 8 + dir*3 + param (dir=0..3 FWD/BWD/LEFT/RIGHT, param=0..2 kp/ki/kd).
+ *   非单轮 combo 返回 0. apply/get_info 共用, 消除三组 fallthrough 重复.
+ * ------------------------------------------------------------------------ */
+static int pwa_decode_wheel_combo(int combo, int *dir, int *param)
+{
+    if (combo < 8 || combo > 19) return 0;
+    *dir   = (combo - 8) / 3;
+    *param = (combo - 8) % 3;
+    return 1;
+}
 
 /* --------------------------------------------------------------------------
  * pwa_apply_param: write val to the real parameter identified by (combo, ch).
@@ -60,7 +72,7 @@ static void pwa_apply_param(int combo, int ch, float val)
         speed_pid_apply_direction(g_speed_pid_direction);
         break;
     }
-    case 4:   /* max_out 4 dirs (4-wheel sync) + profile[NORMAL][FWD_BACK] */
+    case 4:   /* max_out 4 dirs (4-wheel sync) + start_zone */
     {
         switch (ch)
         {
@@ -68,47 +80,81 @@ static void pwa_apply_param(int combo, int ch, float val)
         case 2: for (int w=0; w<4; w++) g_speed_pid_params_dir[1][w].max_out = val; break;
         case 3: for (int w=0; w<4; w++) g_speed_pid_params_dir[2][w].max_out = val; break;
         case 4: for (int w=0; w<4; w++) g_speed_pid_params_dir[3][w].max_out = val; break;
-        case 5: g_profile_grid[0][0].v_max = val; break;
-        case 6: g_profile_grid[0][0].a_acc = val; break;
-        case 7: g_profile_grid[0][0].a_dec = val; break;
+        case 5: g_pwa_start_zone_distance_cm_first = val; break;
         }
         speed_pid_apply_direction(g_speed_pid_direction);
         break;
     }
-    case 5:   /* profile[NORMAL][LATERAL] + profile[LONG][FWD_BACK] + start_zone */
+    case 5:   /* profile[NORMAL][FWD_BACK] + profile[NORMAL][LATERAL] (NORMAL 档完整) */
     {
         switch (ch)
         {
-        case 1: g_profile_grid[0][1].v_max = val; break;
-        case 2: g_profile_grid[0][1].a_acc = val; break;
-        case 3: g_profile_grid[0][1].a_dec = val; break;
-        case 4: g_profile_grid[1][0].v_max = val; break;
-        case 5: g_profile_grid[1][0].a_acc = val; break;
-        case 6: g_profile_grid[1][0].a_dec = val; break;
-        case 7: g_pwa_start_zone_distance_cm_first = val; break;
+        case 1: g_profile_grid[0][0].v_max = val; break;
+        case 2: g_profile_grid[0][0].a_acc = val; break;
+        case 3: g_profile_grid[0][0].a_dec = val; break;
+        case 4: g_profile_grid[0][1].v_max = val; break;
+        case 5: g_profile_grid[0][1].a_acc = val; break;
+        case 6: g_profile_grid[0][1].a_dec = val; break;
         }
         break;
     }
-    case 6:   /* profile[LONG][LATERAL] + profile[SHORT][FWD_BACK] */
+    case 6:   /* profile[LONG][FWD_BACK] + profile[LONG][LATERAL] (LONG 档完整) */
     {
         switch (ch)
         {
-        case 1: g_profile_grid[1][1].v_max = val; break;
-        case 2: g_profile_grid[1][1].a_acc = val; break;
-        case 3: g_profile_grid[1][1].a_dec = val; break;
-        case 4: g_profile_grid[2][0].v_max = val; break;
-        case 5: g_profile_grid[2][0].a_acc = val; break;
-        case 6: g_profile_grid[2][0].a_dec = val; break;
+        case 1: g_profile_grid[1][0].v_max = val; break;
+        case 2: g_profile_grid[1][0].a_acc = val; break;
+        case 3: g_profile_grid[1][0].a_dec = val; break;
+        case 4: g_profile_grid[1][1].v_max = val; break;
+        case 5: g_profile_grid[1][1].a_acc = val; break;
+        case 6: g_profile_grid[1][1].a_dec = val; break;
         }
         break;
     }
-    case 7:   /* profile[SHORT][LATERAL] */
+    case 7:   /* profile[SHORT][FWD_BACK] + profile[SHORT][LATERAL] (SHORT 档完整) */
     {
         switch (ch)
         {
-        case 1: g_profile_grid[2][1].v_max = val; break;
-        case 2: g_profile_grid[2][1].a_acc = val; break;
-        case 3: g_profile_grid[2][1].a_dec = val; break;
+        case 1: g_profile_grid[2][0].v_max = val; break;
+        case 2: g_profile_grid[2][0].a_acc = val; break;
+        case 3: g_profile_grid[2][0].a_dec = val; break;
+        case 4: g_profile_grid[2][1].v_max = val; break;
+        case 5: g_profile_grid[2][1].a_acc = val; break;
+        case 6: g_profile_grid[2][1].a_dec = val; break;
+        }
+        break;
+    }
+    /* combo 8-19: 单轮 PID 微调. ch1-4 = LF/RF/LB/RB, param = kp/ki/kd */
+    case 8: case 9: case 10: case 11: case 12: case 13:
+    case 14: case 15: case 16: case 17: case 18: case 19:
+    {
+        int dir, param;
+        pwa_decode_wheel_combo(combo, &dir, &param);
+        if (ch >= 1 && ch <= 4)
+        {
+            SpeedPidParams *p = &g_speed_pid_params_dir[dir][ch-1];
+            switch (param)
+            {
+            case 0: p->kp = val; break;
+            case 1: p->ki = val; break;
+            case 2: p->kd = val; break;
+            }
+            speed_pid_apply_direction(g_speed_pid_direction);
+        }
+        break;
+    }
+    case 20:   /* 涵道风扇档位脉宽 (ch1-6 = NfL/NfR/LfL/LfR/SfL/SfR, us 900-1980) */
+    {
+        int bucket = (ch - 1) / 2;   /* ch1-2→NORMAL(0), ch3-4→LONG(1), ch5-6→SHORT(2) */
+        int side  = (ch - 1) % 2;    /* 奇数→LEFT(0), 偶数→RIGHT(1) */
+        if (ch >= 1 && ch <= 6)      /* 边界保护: 防 bucket=(ch-1)/2 越界 g_duct_fan_pulse_us[3][2] */
+        {
+            float v = val;
+            /* 边界限制 (电调协议 900-2100) + 最大限幅 (90%油门=1980us, 保护风扇) */
+            if (v < (float)DUCT_FAN_PULSE_MIN_US)   v = (float)DUCT_FAN_PULSE_MIN_US;
+            if (v > (float)DUCT_FAN_PULSE_LIMIT_US) v = (float)DUCT_FAN_PULSE_LIMIT_US;
+            g_duct_fan_pulse_us[bucket][side] = v;
+            duct_fan_refresh();   /* 改的是当前档 → 立即 pwm_duty 生效; 否则只更新表 */
         }
         break;
     }
@@ -123,15 +169,29 @@ static const char* pwa_get_combo_title(int combo)
 {
     switch (combo)
     {
-    case 0: return "FWD PID+bias";
-    case 1: return "BWD PID+bias";
-    case 2: return "LEFT PID+bias";
-    case 3: return "RIGHT PID+bias";
-    case 4: return "max_out+N-FB";
-    case 5: return "N-LAT+L-FB+SZ";
-    case 6: return "L-LAT+S-FB";
-    case 7: return "S-LAT";
-    default: return "reserved";
+    case 0: return "前进 PID+偏置";
+    case 1: return "后退 PID+偏置";
+    case 2: return "左移 PID+偏置";
+    case 3: return "右移 PID+偏置";
+    case 4: return "限幅+发车距离";
+    case 5: return "正常档 Profile";
+    case 6: return "长距档 Profile";
+    case 7: return "短距档 Profile";
+    /* combo 8-19: 单轮 PID 微调 (4 方向 × 3 参数, ch1-4=LF/RF/LB/RB) */
+    case 8:  return "前进 kp/轮";
+    case 9:  return "前进 ki/轮";
+    case 10: return "前进 kd/轮";
+    case 11: return "后退 kp/轮";
+    case 12: return "后退 ki/轮";
+    case 13: return "后退 kd/轮";
+    case 14: return "左移 kp/轮";
+    case 15: return "左移 ki/轮";
+    case 16: return "左移 kd/轮";
+    case 17: return "右移 kp/轮";
+    case 18: return "右移 ki/轮";
+    case 19: return "右移 kd/轮";
+    case 20: return "涵道风扇档位";
+    default: return "保留";
     }
 }
 
@@ -164,9 +224,7 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
         case 2: *name = "moB"; *value = g_speed_pid_params_dir[1][0].max_out; break;
         case 3: *name = "moL"; *value = g_speed_pid_params_dir[2][0].max_out; break;
         case 4: *name = "moR"; *value = g_speed_pid_params_dir[3][0].max_out; break;
-        case 5: *name = "Nfv"; *value = g_profile_grid[0][0].v_max; break;
-        case 6: *name = "Nfa"; *value = g_profile_grid[0][0].a_acc; break;
-        case 7: *name = "Nfd"; *value = g_profile_grid[0][0].a_dec; break;
+        case 5: *name = "sZ";  *value = g_pwa_start_zone_distance_cm_first; break;
         }
         break;
     }
@@ -174,13 +232,12 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
     {
         switch (ch)
         {
-        case 1: *name = "Nlv"; *value = g_profile_grid[0][1].v_max; break;
-        case 2: *name = "Nla"; *value = g_profile_grid[0][1].a_acc; break;
-        case 3: *name = "Nld"; *value = g_profile_grid[0][1].a_dec; break;
-        case 4: *name = "Lfv"; *value = g_profile_grid[1][0].v_max; break;
-        case 5: *name = "Lfa"; *value = g_profile_grid[1][0].a_acc; break;
-        case 6: *name = "Lfd"; *value = g_profile_grid[1][0].a_dec; break;
-        case 7: *name = "sZ";  *value = g_pwa_start_zone_distance_cm_first; break;
+        case 1: *name = "Nfv"; *value = g_profile_grid[0][0].v_max; break;
+        case 2: *name = "Nfa"; *value = g_profile_grid[0][0].a_acc; break;
+        case 3: *name = "Nfd"; *value = g_profile_grid[0][0].a_dec; break;
+        case 4: *name = "Nlv"; *value = g_profile_grid[0][1].v_max; break;
+        case 5: *name = "Nla"; *value = g_profile_grid[0][1].a_acc; break;
+        case 6: *name = "Nld"; *value = g_profile_grid[0][1].a_dec; break;
         }
         break;
     }
@@ -188,12 +245,12 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
     {
         switch (ch)
         {
-        case 1: *name = "Llv"; *value = g_profile_grid[1][1].v_max; break;
-        case 2: *name = "Lla"; *value = g_profile_grid[1][1].a_acc; break;
-        case 3: *name = "Lld"; *value = g_profile_grid[1][1].a_dec; break;
-        case 4: *name = "Sfv"; *value = g_profile_grid[2][0].v_max; break;
-        case 5: *name = "Sfa"; *value = g_profile_grid[2][0].a_acc; break;
-        case 6: *name = "Sfd"; *value = g_profile_grid[2][0].a_dec; break;
+        case 1: *name = "Lfv"; *value = g_profile_grid[1][0].v_max; break;
+        case 2: *name = "Lfa"; *value = g_profile_grid[1][0].a_acc; break;
+        case 3: *name = "Lfd"; *value = g_profile_grid[1][0].a_dec; break;
+        case 4: *name = "Llv"; *value = g_profile_grid[1][1].v_max; break;
+        case 5: *name = "Lla"; *value = g_profile_grid[1][1].a_acc; break;
+        case 6: *name = "Lld"; *value = g_profile_grid[1][1].a_dec; break;
         }
         break;
     }
@@ -201,9 +258,47 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
     {
         switch (ch)
         {
-        case 1: *name = "Slv"; *value = g_profile_grid[2][1].v_max; break;
-        case 2: *name = "Sla"; *value = g_profile_grid[2][1].a_acc; break;
-        case 3: *name = "Sld"; *value = g_profile_grid[2][1].a_dec; break;
+        case 1: *name = "Sfv"; *value = g_profile_grid[2][0].v_max; break;
+        case 2: *name = "Sfa"; *value = g_profile_grid[2][0].a_acc; break;
+        case 3: *name = "Sfd"; *value = g_profile_grid[2][0].a_dec; break;
+        case 4: *name = "Slv"; *value = g_profile_grid[2][1].v_max; break;
+        case 5: *name = "Sla"; *value = g_profile_grid[2][1].a_acc; break;
+        case 6: *name = "Sld"; *value = g_profile_grid[2][1].a_dec; break;
+        }
+        break;
+    }
+    /* combo 8-19: 单轮 PID 微调. ch1-4 = LF/RF/LB/RB, param = kp/ki/kd */
+    case 8: case 9: case 10: case 11: case 12: case 13:
+    case 14: case 15: case 16: case 17: case 18: case 19:
+    {
+        int dir, param;
+        pwa_decode_wheel_combo(combo, &dir, &param);
+        if (ch >= 1 && ch <= 4)
+        {
+            static const char *wn[3][4] = {
+                {"LFkp","RFkp","LBkp","RBkp"},
+                {"LFki","RFki","LBki","RBki"},
+                {"LFkd","RFkd","LBkd","RBkd"},
+            };
+            SpeedPidParams *p = &g_speed_pid_params_dir[dir][ch-1];
+            *name  = wn[param][ch-1];
+            *value = (param == 0) ? p->kp : (param == 1) ? p->ki : p->kd;
+        }
+        break;
+    }
+    case 20:   /* 涵道风扇档位脉宽 (ch1-6 = NfL/NfR/LfL/LfR/SfL/SfR, us) */
+    {
+        int bucket = (ch - 1) / 2;
+        int side  = (ch - 1) % 2;
+        if (ch >= 1 && ch <= 6)
+        {
+            static const char *fan_names[3][2] = {
+                {"NfL", "NfR"},  /* NORMAL 左/右 */
+                {"LfL", "LfR"},  /* LONG   左/右 */
+                {"SfL", "SfR"},  /* SHORT  左/右 */
+            };
+            *name  = fan_names[bucket][side];
+            *value = g_duct_fan_pulse_us[bucket][side];
         }
         break;
     }
@@ -213,7 +308,7 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
 
 /* --------------------------------------------------------------------------
  * pwa_handle_param: handle one param from official debug_param_analysis.
- *   ch=8: switch combo (0..9). ch=1..7: apply to current combo's parameter.
+ *   ch=8: switch combo (0..19). ch=1..7: apply to current combo's parameter.
  * ------------------------------------------------------------------------ */
 static void pwa_handle_param(uint8 ch, float val)
 {
@@ -276,10 +371,12 @@ void pwa_osc_sample(void)
  * ------------------------------------------------------------------------ */
 static void pwa_display_init(void)
 {
-    ips200pro_init("PWA Tune", IPS200PRO_TITLE_BOTTOM, 20);
-    s_pwa_page_id = ips200pro_page_create("PWA Tune");
+    /* ips200pro_init 内部已 set_format/font/optimize. 传 NULL 不建首页 (避免与 PWA 页重名).
+       set_direction 须在 page_create 前设才对该页有效 (ips200pro 注释). */
+    ips200pro_init(NULL, IPS200PRO_TITLE_BOTTOM, 20);
+    ips200pro_set_direction(IPS200PRO_CROSSWISE);  /* 横屏 320×240 (label 宽 320 需横屏) */
+    s_pwa_page_id = ips200pro_page_create("PWA Tune");  /* 创建 PWA 页 (内部自动 page_switch) */
     if (s_pwa_page_id == 0) return;
-    ips200pro_page_switch(s_pwa_page_id, PAGE_ANIM_OFF);
     s_pwa_label_ids[0] = ips200pro_label_create(0, 0, 320, 24);
     for (int i = 0; i < 7; i++)
         s_pwa_label_ids[i+1] = ips200pro_label_create(0, 28 + i*24, 320, 24);
@@ -306,26 +403,50 @@ static void pwa_display_update(void)
  * pwa_thread_entry: PWA 线程入口 (由 wifi_spi_demo 在 PWA_ENABLED=1 时创建).
  *   独占 wifi_spi (seekfree_assistant V2 协议) + 独占 IPS200PRO (调参页).
  * ------------------------------------------------------------------------ */
+/* --------------------------------------------------------------------------
+ * pwa_display_thread_entry: 显示刷新独立线程.
+ *   label_printf 发软 SPI 包 (7 个) 阻塞几十-上百 ms, 若在 PWA 主线程会挤压
+ *   参数解析的 read_buffer polling 时机 → 参数收不到. 独立线程优先级低 (20),
+ *   不抢占 PWA 主线程 (15). WIFI_SPI(硬SPI1) 与 IPS200PRO(软SPI B14/15) 不共用.
+ *   并发安全: 显示线程读 g_pwa_combo/g_speed_pid_params_dir (PWA 线程写),
+ *   volatile float 4 字节对齐读 atomic 无撕裂.
+ * ------------------------------------------------------------------------ */
+static void pwa_display_thread_entry(void *parameter)
+{
+    (void)parameter;
+    pwa_display_init();
+    while (1)
+    {
+        pwa_display_update();
+        rt_thread_mdelay(200);  /* 200ms 刷新 (独立线程, 不阻塞示波器/参数解析) */
+    }
+}
+
 void pwa_thread_entry(void *parameter)
 {
     (void)parameter;
-    uint8 osc_param_cnt = 0;  /* 参数解析降频计数 (每 20 次=100ms 解析一次) */
+    uint8 osc_param_cnt = 0;  /* 参数解析计数 (每 4 次=20ms 解析一次, WIFI_SPI RX 需 MCU 主动 polling) */
 
     /* wifi_spi 回调挂载 + V2 示波器配置 */
     seekfree_assistant_interface_init(SEEKFREE_ASSISTANT_WIFI_SPI);
     seekfree_assistant_oscilloscope_config(&g_pwa_osc_cfg, PWA_OSC_CHANNEL_NUM, g_pwa_osc_buf);
 
-    /* IPS200PRO 调参页 (如果 display_enabled) */
+    /* 显示刷新独立线程 (优先级 20 低于 PWA 主线程 15, label_printf 不再阻塞参数解析) */
     if (display_enabled)
-        pwa_display_init();
+    {
+        rt_thread_t disp_tid = rt_thread_create("pwa_disp", pwa_display_thread_entry,
+                                                 RT_NULL, 2048, 20, 10);
+        if (disp_tid != RT_NULL)
+            rt_thread_startup(disp_tid);
+    }
 
     while (1)
     {
         /* 示波器发送: 5ms 一帧 (200Hz 匹配速度环, 从 5ms 中断 ring 取数据) */
         pwa_oscilloscope_send();
 
-        /* 参数解析: 降频到 100ms (参数下发低频, 无需 5ms 解析, 省 SPI 带宽给示波器) */
-        if (++osc_param_cnt >= 20)
+        /* 参数解析: 20ms 一次 (50Hz polling, WIFI_SPI RX 需 MCU 主动发起 SPI 拉数据) */
+        if (++osc_param_cnt >= 4)
         {
             osc_param_cnt = 0;
             seekfree_assistant_debug_param_analysis(&g_pwa_debug_para);
@@ -337,13 +458,6 @@ void pwa_thread_entry(void *parameter)
                     pwa_handle_param(i + 1, g_pwa_debug_para.data[i]);  /* i=0→ch1 ... i=7→ch8 */
                 }
             }
-        }
-
-        /* IPS200PRO 调参页刷新 (200ms 一次, 不阻塞 5ms 示波器节拍) */
-        if (display_enabled && ++s_pwa_display_cnt >= 40)
-        {
-            s_pwa_display_cnt = 0;
-            pwa_display_update();
         }
 
         rt_thread_mdelay(5);  /* 5ms 节拍 (200Hz) */

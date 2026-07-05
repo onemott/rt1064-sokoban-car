@@ -93,7 +93,7 @@ void button_entry(void *parameter) {
                         (now_tick_ms - s_phy_key4_last_release_tick_ms) : 0u;
 
     if (s_phy_key4_last_release_tick_ms != 0u && delta_ms < PHY_KEY4_DEDUP_MS) {
-      rt_kprintf("[KEY4 PHY] reject=dedup tick=%u delta=%u\r\n",
+      LOG_I("[KEY4 PHY] reject=dedup tick=%u delta=%u\r\n",
                  (unsigned int)now_tick_ms,
                  (unsigned int)delta_ms);
     } else {

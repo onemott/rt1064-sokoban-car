@@ -989,7 +989,7 @@ void display_demo(void)
     if (display_thread != RT_NULL) {
         rt_thread_startup(display_thread);
     } else {
-        rt_kprintf("create display thread failed!\n");
+        LOG_I("create display thread failed!\n");
     }
 }
 

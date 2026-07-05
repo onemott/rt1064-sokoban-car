@@ -1002,7 +1002,7 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
                 last_stale_abs_row = post_snap.abs_row;
                 last_stale_abs_col = post_snap.abs_col;
                 last_sample_seq = post_snap.seq;
-                rt_kprintf("[VIS_GUIDE] seg%d post-check reject committed seq=%u stale_frame age=%u ref=%u abs=(%d,%d)\n",
+                LOG_I("[VIS_GUIDE] seg%d post-check reject committed seq=%u stale_frame age=%u ref=%u abs=(%d,%d)\n",
                            current_segment_index,
                            (unsigned int)post_snap.seq,
                            (unsigned int)((now_ms >= post_snap.tick_ms) ? (now_ms - post_snap.tick_ms) : 0u),
@@ -1049,7 +1049,7 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
                 last_stale_abs_row = post_snap.abs_row;
                 last_stale_abs_col = post_snap.abs_col;
                 last_sample_seq = post_snap.seq;
-                rt_kprintf("[VIS_GUIDE] seg%d post-check reject seq=%u stale abs=(%d,%d) obs=(%d,%d) d=(%s,%s)\n",
+                LOG_I("[VIS_GUIDE] seg%d post-check reject seq=%u stale abs=(%d,%d) obs=(%d,%d) d=(%s,%s)\n",
                            current_segment_index,
                            (unsigned int)post_snap.seq,
                            (int)(post_snap.abs_row * 100.0f + 0.5f),
@@ -1085,7 +1085,7 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
                 (jump_row > VIS_GUIDE_POSTCHECK_JUMP_MAX_GRID ||
                  jump_col > VIS_GUIDE_POSTCHECK_JUMP_MAX_GRID) &&
                 (!observer_pose_now || !observer_pose_now->valid)) {
-                rt_kprintf("[VIS_GUIDE] seg%d post-check reject seq=%u jump(no_obs) target=(%d,%d) base=(%d,%d) abs=(%d,%d) jump=(%s,%s)\n",
+                LOG_I("[VIS_GUIDE] seg%d post-check reject seq=%u jump(no_obs) target=(%d,%d) base=(%d,%d) abs=(%d,%d) jump=(%s,%s)\n",
                            current_segment_index,
                            (unsigned int)post_snap.seq,
                            target_row_display,
@@ -1107,7 +1107,7 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
                 (observer_pose_now && observer_pose_now->valid) &&
                 (observer_row > (VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID * 1.8f) ||   // [P0-fix-5 三次放宽] base 4.80 grid (28.8cm), outlier 阈值 = 8.64 grid (51.8cm)
                  observer_col > (VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID * 1.8f))) {
-                rt_kprintf("[VIS_GUIDE] seg%d post-check reject seq=%u jump(outlier) base=(%d,%d) abs=(%d,%d) jump=(%s,%s) obs=(%s,%s)\n",
+                LOG_I("[VIS_GUIDE] seg%d post-check reject seq=%u jump(outlier) base=(%d,%d) abs=(%d,%d) jump=(%s,%s) obs=(%s,%s)\n",
                            current_segment_index,
                            (unsigned int)post_snap.seq,
                            (int)(base_abs_row * 100.0f + 0.5f),
@@ -1126,7 +1126,7 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
             if (have_last_accepted &&
                 (cluster_row > VIS_GUIDE_POSTCHECK_CLUSTER_MAX_GRID ||
                  cluster_col > VIS_GUIDE_POSTCHECK_CLUSTER_MAX_GRID)) {
-                rt_kprintf("[VIS_GUIDE] seg%d post-check reject seq=%u cluster abs=(%d,%d) prev=(%d,%d) d=(%s,%s)\n",
+                LOG_I("[VIS_GUIDE] seg%d post-check reject seq=%u cluster abs=(%d,%d) prev=(%d,%d) d=(%s,%s)\n",
                            current_segment_index,
                            (unsigned int)post_snap.seq,
                            (int)(post_snap.abs_row * 100.0f + 0.5f),
@@ -1157,7 +1157,7 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
 
             if (stable_start_ms == 0u) {
                 stable_start_ms = now_ms;
-                rt_kprintf("[VIS_GUIDE] seg%d post-check accept first seq=%u after ref=%u target=(%d,%d) abs=(%d,%d)\n",
+                LOG_I("[VIS_GUIDE] seg%d post-check accept first seq=%u after ref=%u target=(%d,%d) abs=(%d,%d)\n",
                            current_segment_index,
                            (unsigned int)post_snap.seq,
                            (unsigned int)ref_seq,
@@ -1175,7 +1175,7 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
                 consecutive_hits = 0u;
             }
 
-            rt_kprintf("[VIS_GUIDE] seg%d post-check sample%u seq=%u diff=(%s,%s) hits=%u/%u\n",
+            LOG_I("[VIS_GUIDE] seg%d post-check sample%u seq=%u diff=(%s,%s) hits=%u/%u\n",
                        current_segment_index,
                        (unsigned int)total_samples,
                        (unsigned int)post_snap.seq,
@@ -1212,7 +1212,7 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
 
         if (stable_start_ms == 0u) {
             if ((now_ms - wait_start_ms) >= VIS_GUIDE_POSTCHECK_WAIT_NEW_FRAME_MS) {
-                rt_kprintf("[VIS_GUIDE] seg%d post-check wait new committed ABS timeout ref=%u ctrl_last=%u age=%u tick=%u\n",
+                LOG_I("[VIS_GUIDE] seg%d post-check wait new committed ABS timeout ref=%u ctrl_last=%u age=%u tick=%u\n",
                            current_segment_index,
                            (unsigned int)ref_seq,
                            (unsigned int)last_control_seq,
@@ -1273,7 +1273,7 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
         motion_debug_format_float_x100(abs_col_buf, sizeof(abs_col_buf), last_stale_abs_col);
         motion_debug_format_float_x100(obs_row_buf, sizeof(obs_row_buf), observer_row_grid);
         motion_debug_format_float_x100(obs_col_buf, sizeof(obs_col_buf), observer_col_grid);
-        rt_kprintf("[VIS_GUIDE] seg%d stable review result=STALE_ABS target=(%d,%d) abs=(%s,%s) obs=(%s,%s) stale=%u seq=%u->%u\n",
+        LOG_I("[VIS_GUIDE] seg%d stable review result=STALE_ABS target=(%d,%d) abs=(%s,%s) obs=(%s,%s) stale=%u seq=%u->%u\n",
                    current_segment_index,
                    target_row_display,
                    target_col_display,
@@ -1284,7 +1284,7 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
                    (unsigned int)stale_reject_count,
                    (unsigned int)ref_seq,
                    (unsigned int)last_sample_seq);
-        rt_kprintf("[VIS_GUIDE] seg%d stale detail source=%s freshness=%u observer=%u ctrl_last=%u age=%u\n",
+        LOG_I("[VIS_GUIDE] seg%d stale detail source=%s freshness=%u observer=%u ctrl_last=%u age=%u\n",
                    current_segment_index,
                    last_stale_due_to_freshness ? "freshness" : "observer",
                    (unsigned int)freshness_stale_reject_count,
@@ -1301,7 +1301,7 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
         motion_debug_format_float_x100(abs_col_buf, sizeof(abs_col_buf), last_abs_col);
         motion_debug_format_float_x100(diff_row_buf, sizeof(diff_row_buf), post_diff_row ? *post_diff_row : 0.0f);
         motion_debug_format_float_x100(diff_col_buf, sizeof(diff_col_buf), post_diff_col ? *post_diff_col : 0.0f);
-        rt_kprintf("[VIS_GUIDE] seg%d stable review result=%s target=(%d,%d) abs=(%s,%s) diff=(%s,%s) hits=%u/%u seq=%u->%u\n",
+        LOG_I("[VIS_GUIDE] seg%d stable review result=%s target=(%d,%d) abs=(%s,%s) diff=(%s,%s) hits=%u/%u seq=%u->%u\n",
                    current_segment_index,
                    final_state == VISUAL_GUIDE_REVIEW_REACHED ? "REACHED" : "NOT_REACHED",
                    target_row_display,
@@ -1320,7 +1320,7 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
 
         motion_debug_format_float_x100(diff_row_buf, sizeof(diff_row_buf), post_diff_row ? *post_diff_row : 0.0f);
         motion_debug_format_float_x100(diff_col_buf, sizeof(diff_col_buf), post_diff_col ? *post_diff_col : 0.0f);
-        rt_kprintf("[VIS_GUIDE] seg%d stable review result=%s target=(%d,%d) abs=(invalid) diff=(%s,%s) hits=%u/%u seq=%u->%u ctrl_last=%u age=%u\n",
+        LOG_I("[VIS_GUIDE] seg%d stable review result=%s target=(%d,%d) abs=(invalid) diff=(%s,%s) hits=%u/%u seq=%u->%u ctrl_last=%u age=%u\n",
                    current_segment_index,
                    final_state == VISUAL_GUIDE_REVIEW_REACHED ? "REACHED" : "NO_NEW_FRAME",
                    target_row_display,
@@ -1336,7 +1336,7 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
     }
 
     if (final_state != VISUAL_GUIDE_REVIEW_REACHED && final_debug_ready) {
-        rt_kprintf("[VIS_GUIDE] seg%d debug tail seq=%u parse_ok=%u fail=%u raw=%s\n",
+        LOG_I("[VIS_GUIDE] seg%d debug tail seq=%u parse_ok=%u fail=%u raw=%s\n",
                    current_segment_index,
                    (unsigned int)final_debug_snap.seq,
                    (unsigned int)final_debug_snap.parse_ok,
@@ -1890,7 +1890,7 @@ void set_move_target_visual_ab_enabled(uint8_t enable)
     }
 
     g_move_target_visual_ab_switch_state = next_state;
-    rt_kprintf("[MOVE AB] target_visual=%s\n",
+    LOG_I("[MOVE AB] target_visual=%s\n",
                next_state == MOVE_TARGET_VISUAL_AB_ENABLED ? "ON" : "OFF");
 }
 
@@ -2227,7 +2227,7 @@ static void abs_apply_log_event(const char *stage, const char *reason,
     s_last_reason = reason;
     s_last_stage = stage;
     s_last_tick_ms = now_tick_ms;
-    rt_kprintf("[ABS APPLY] stage=%s reason=%s seq=%u age=%u conf=%d row_x100=%d col_x100=%d car=(%d,%d) dt=%d\n",
+    LOG_I("[ABS APPLY] stage=%s reason=%s seq=%u age=%u conf=%d row_x100=%d col_x100=%d car=(%d,%d) dt=%d\n",
                stage,
                reason,
                (unsigned int)seq,
@@ -2818,7 +2818,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
         char target_y_buf[12];
         motion_debug_format_float_x100(target_x_buf, sizeof(target_x_buf), target_x);
         motion_debug_format_float_x100(target_y_buf, sizeof(target_y_buf), target_y);
-        rt_kprintf("ERROR: %s invalid target x=%s y=%s pose_valid=%d\n",
+        LOG_I("ERROR: %s invalid target x=%s y=%s pose_valid=%d\n",
                    api_name, target_x_buf, target_y_buf, (pose != RT_NULL) ? pose->valid : 0);
         result = MOVE_RESULT_INVALID_TARGET;
         goto exit_move_to_position;
@@ -2829,7 +2829,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
         char target_y_buf[12];
         motion_debug_format_float_x100(target_x_buf, sizeof(target_x_buf), target_x);
         motion_debug_format_float_x100(target_y_buf, sizeof(target_y_buf), target_y);
-        rt_kprintf("ERROR: %s invalid target x=%s y=%s row=%d col=%d\n",
+        LOG_I("ERROR: %s invalid target x=%s y=%s row=%d col=%d\n",
                    api_name, target_x_buf, target_y_buf, target_row, target_col);
         result = MOVE_RESULT_INVALID_TARGET;
         goto exit_move_to_position;
@@ -2862,7 +2862,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
 
         if (s_motion_cancel_requested != 0u) {
             s_motion_cancel_requested = 0u;
-            rt_kprintf("INFO: %s canceled by external request\n", api_name);
+            LOG_I("INFO: %s canceled by external request\n", api_name);
             result = MOVE_RESULT_CANCELED;
             break;
         }
@@ -2872,7 +2872,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             char target_y_buf[12];
             motion_debug_format_float_x100(target_x_buf, sizeof(target_x_buf), target_x);
             motion_debug_format_float_x100(target_y_buf, sizeof(target_y_buf), target_y);
-            rt_kprintf("ERROR: %s aborted due to invalid pose target=(%s,%s)\n",
+            LOG_I("ERROR: %s aborted due to invalid pose target=(%s,%s)\n",
                        api_name, target_x_buf, target_y_buf);
             result = MOVE_RESULT_ABORTED;
             break;
@@ -2884,7 +2884,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             char target_y_buf[12];
             motion_debug_format_float_x100(target_x_buf, sizeof(target_x_buf), target_x);
             motion_debug_format_float_x100(target_y_buf, sizeof(target_y_buf), target_y);
-            rt_kprintf("ERROR: %s timeout at (%s,%s)\n", api_name, target_x_buf, target_y_buf);
+            LOG_I("ERROR: %s timeout at (%s,%s)\n", api_name, target_x_buf, target_y_buf);
             openmv_send_remap();
             buzzer_try_send(3);
             result = MOVE_RESULT_TIMEOUT;
@@ -2903,7 +2903,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             char target_y_buf[12];
             motion_debug_format_float_x100(target_x_buf, sizeof(target_x_buf), target_x);
             motion_debug_format_float_x100(target_y_buf, sizeof(target_y_buf), target_y);
-            rt_kprintf("ERROR: %s SOFT timeout (>%ums) at (%s,%s)\n",
+            LOG_I("ERROR: %s SOFT timeout (>%ums) at (%s,%s)\n",
                        api_name, (unsigned int)MOVE_SOFT_TIMEOUT_MS, target_x_buf, target_y_buf);
             result = MOVE_RESULT_TIMEOUT;
             break;
@@ -2998,7 +2998,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                             motion_debug_format_float_x100(pose_y_buf, sizeof(pose_y_buf), pose->y_cm);
                             motion_debug_format_float_x100(err_x_buf, sizeof(err_x_buf), err_x);
                             motion_debug_format_float_x100(err_y_buf, sizeof(err_y_buf), err_y);
-                            rt_kprintf("ERROR: %s visual lock fail tgt=(%d,%d) pose=(%s,%s) err=(%s,%s) RX=%d AP=%d TGT=%d,%d\n",
+                            LOG_I("ERROR: %s visual lock fail tgt=(%d,%d) pose=(%s,%s) err=(%s,%s) RX=%d AP=%d TGT=%d,%d\n",
                                        api_name,
                                        target_row, target_col,
                                        pose_x_buf, pose_y_buf,
@@ -3035,7 +3035,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                     motion_debug_format_float_x100(pose_y_buf, sizeof(pose_y_buf), pose->y_cm);
                     motion_debug_format_float_x100(target_x_buf, sizeof(target_x_buf), target_x);
                     motion_debug_format_float_x100(target_y_buf, sizeof(target_y_buf), target_y);
-                    rt_kprintf("ERROR: Robot stuck at (%s,%s) moving to (%s,%s)\n",
+                    LOG_I("ERROR: Robot stuck at (%s,%s) moving to (%s,%s)\n",
                                pose_x_buf, pose_y_buf, target_x_buf, target_y_buf);
                     openmv_send_remap();
                     buzzer_try_send(2);
@@ -3186,7 +3186,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                     joystick_vel.omega = 0.0f;
                     if (last_cmd_log_tick == 0 || (current_tick - last_cmd_log_tick) >= 200) {
                         last_cmd_log_tick = current_tick;
-                        rt_kprintf("[AUTO CMD] %s tgt_cm=(%d,%d) pose_cm=(%d,%d,%d) err_cm=(%d,%d) joy_x100=(%d,%d,%d) lim_x100=%d\n",
+                        LOG_I("[AUTO CMD] %s tgt_cm=(%d,%d) pose_cm=(%d,%d,%d) err_cm=(%d,%d) joy_x100=(%d,%d,%d) lim_x100=%d\n",
                                    api_name,
                                    (int)target_x, (int)target_y,
                                    (int)pose->x_cm, (int)pose->y_cm, (int)pose->theta_deg,
@@ -3293,7 +3293,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
         s_last_move_result = MOVE_RESULT_INVALID_TARGET;
         motion_debug_format_float_x100(target_row_buf, sizeof(target_row_buf), target_row_1based);
         motion_debug_format_float_x100(target_col_buf, sizeof(target_col_buf), target_col_1based);
-        rt_kprintf("[VIS_GUIDE] invalid target row=%s col=%s\n", target_row_buf, target_col_buf);
+        LOG_I("[VIS_GUIDE] invalid target row=%s col=%s\n", target_row_buf, target_col_buf);
         return MOVE_RESULT_INVALID_TARGET;
     }
 
@@ -3309,7 +3309,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             visual_guide_debug_clear_status_locked();
             motion_debug_format_float_x100(target_row_buf, sizeof(target_row_buf), target_row_1based);
             motion_debug_format_float_x100(target_col_buf, sizeof(target_col_buf), target_col_1based);
-            rt_kprintf("[VIS_GUIDE] new action → target grid (%s,%s)\n",
+            LOG_I("[VIS_GUIDE] new action → target grid (%s,%s)\n",
                        target_row_buf, target_col_buf);
         }
         current_segment_index = (int)s_visual_guide_action_state.used_segments + 1;
@@ -3326,7 +3326,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
         s_last_move_result = MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
         /* 码 7: 段迭代上限 (套娃重试 > VISUAL_GUIDE_MAX_ITERATIONS), 视觉段层套娃 */
         buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_RETRY_LOOP);
-        rt_kprintf("[VIS_GUIDE] max iterations (%d) exhausted before segment %d\n",
+        LOG_I("[VIS_GUIDE] max iterations (%d) exhausted before segment %d\n",
                    VISUAL_GUIDE_MAX_ITERATIONS, current_segment_index);
         return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
     }
@@ -3347,7 +3347,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             s_last_move_result = MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
             /* 码 6: 视觉数据流故障 (外层 15s 总超时, 多为 ABS 链路 / 帧识别长期失败) */
             buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_DATA_FAIL);
-            rt_kprintf("[VIS_GUIDE] total timeout before segment %d, retries=%d\n",
+            LOG_I("[VIS_GUIDE] total timeout before segment %d, retries=%d\n",
                        current_segment_index, data_retry);
             return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
         }
@@ -3366,12 +3366,12 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 s_last_move_result = MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
                 /* 码 6: ABS snapshot 反复无效 (parse fail / CRC fail), 视觉数据流问题 */
                 buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_DATA_FAIL);
-                rt_kprintf("[VIS_GUIDE] abs data invalid %d times before segment %d, abort\n",
+                LOG_I("[VIS_GUIDE] abs data invalid %d times before segment %d, abort\n",
                            data_retry, current_segment_index);
                 return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
             }
 #endif
-            rt_kprintf("[VIS_GUIDE] abs snapshot invalid (retry %d), retrying...\n", data_retry);
+            LOG_I("[VIS_GUIDE] abs snapshot invalid (retry %d), retrying...\n", data_retry);
             rt_thread_mdelay(150);
             continue;
         }
@@ -3387,12 +3387,12 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 s_last_move_result = MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
                 /* 码 6: ABS 长期 stale (>ABS_FRESHNESS_MAX_MS) 反复重试失败, 视觉数据流断 */
                 buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_DATA_FAIL);
-                rt_kprintf("[VIS_GUIDE] abs stale %d times before segment %d, abort\n",
+                LOG_I("[VIS_GUIDE] abs stale %d times before segment %d, abort\n",
                            data_retry, current_segment_index);
                 return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
             }
 #endif
-            rt_kprintf("[VIS_GUIDE] abs stale age=%ums (retry %d), retrying...\n",
+            LOG_I("[VIS_GUIDE] abs stale age=%ums (retry %d), retrying...\n",
                        (unsigned)(now - snap.tick_ms), data_retry);
             rt_thread_mdelay(150);
             continue;
@@ -3459,7 +3459,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 motion_debug_format_float_x100(abs_col_buf, sizeof(abs_col_buf), snap.abs_col);
                 motion_debug_format_float_x100(diff_row_buf, sizeof(diff_row_buf), diff_row);
                 motion_debug_format_float_x100(diff_col_buf, sizeof(diff_col_buf), diff_col);
-                rt_kprintf("[VIS_GUIDE] seg%d: abs=(%s,%s) diff=(%s,%s)%s\n",
+                LOG_I("[VIS_GUIDE] seg%d: abs=(%s,%s) diff=(%s,%s)%s\n",
                            current_segment_index, abs_row_buf, abs_col_buf, diff_row_buf, diff_col_buf,
                            axis_lock_enabled ? (lock_is_horizontal ? " [lockH]" : " [lockV]") : "");
             }
@@ -3479,7 +3479,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                     char diff_col_buf[12];
                     motion_debug_format_float_x100(diff_row_buf, sizeof(diff_row_buf), diff_row);
                     motion_debug_format_float_x100(diff_col_buf, sizeof(diff_col_buf), diff_col);
-                    rt_kprintf("[VIS_GUIDE] seg%d: release axis lock for orthogonal refine diff=(%s,%s)\n",
+                    LOG_I("[VIS_GUIDE] seg%d: release axis lock for orthogonal refine diff=(%s,%s)\n",
                                current_segment_index, diff_row_buf, diff_col_buf);
                     axis_lock_enabled = 0u;
                     continue;
@@ -3500,7 +3500,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                     motion_debug_format_float_x100(abs_col_buf, sizeof(abs_col_buf), snap.abs_col);
                     motion_debug_format_float_x100(target_row_buf, sizeof(target_row_buf), target_row_1based);
                     motion_debug_format_float_x100(target_col_buf, sizeof(target_col_buf), target_col_1based);
-                    rt_kprintf("[VIS_GUIDE] ARRIVED before seg%d at grid (%s,%s) abs=(%s,%s)\n",
+                    LOG_I("[VIS_GUIDE] ARRIVED before seg%d at grid (%s,%s) abs=(%s,%s)\n",
                                current_segment_index, target_row_buf, target_col_buf,
                                abs_row_buf, abs_col_buf);
                     return MOVE_RESULT_REACHED;
@@ -3544,7 +3544,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 motion_debug_format_float_x100(tgt_y_buf, sizeof(tgt_y_buf), seg_target_y);
                 motion_debug_format_float_x100(delta_x_buf, sizeof(delta_x_buf), seg_delta_x);
                 motion_debug_format_float_x100(delta_y_buf, sizeof(delta_y_buf), seg_delta_y);
-                rt_kprintf("[VIS_GUIDE] seg%d: abs_pos=(%s,%s)cm scale=%s target=(%s,%s)cm delta=(%s,%s)cm\n",
+                LOG_I("[VIS_GUIDE] seg%d: abs_pos=(%s,%s)cm scale=%s target=(%s,%s)cm delta=(%s,%s)cm\n",
                            current_segment_index, abs_x_buf, abs_y_buf, scale_buf,
                            tgt_x_buf, tgt_y_buf, delta_x_buf, delta_y_buf);
             }
@@ -3557,7 +3557,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 "vis_guide_seg"
             );
 
-            rt_kprintf("[VIS_GUIDE] seg%d: seg_result=%s\n",
+            LOG_I("[VIS_GUIDE] seg%d: seg_result=%s\n",
                        current_segment_index, move_result_name(seg_result));
 
             if (seg_result == MOVE_RESULT_ABORTED || seg_result == MOVE_RESULT_INVALID_TARGET) {
@@ -3622,7 +3622,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                     current_position.y = abs_y_cm;
 #endif
                     rt_hw_interrupt_enable(level2);
-                    rt_kprintf("[VIS_GUIDE] [P0-fix-3] short-seg odom reset ABS=(%d,%d)cm seq=%u\n",
+                    LOG_I("[VIS_GUIDE] [P0-fix-3] short-seg odom reset ABS=(%d,%d)cm seq=%u\n",
                                (int)abs_x_cm, (int)abs_y_cm,
                                (unsigned int)post_reset_snap.seq);
                 }
@@ -3633,7 +3633,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             visual_guide_debug_clear_status_locked();
             rt_hw_interrupt_enable(level);
             s_last_move_result = MOVE_RESULT_REACHED;
-            rt_kprintf("[VIS_GUIDE] ARRIVED after seg%d at grid (%d,%d) via stable post-check\n",
+            LOG_I("[VIS_GUIDE] ARRIVED after seg%d at grid (%d,%d) via stable post-check\n",
                        current_segment_index, target_row_display, target_col_display);
             return MOVE_RESULT_REACHED;
         }
@@ -3647,7 +3647,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             s_visual_guide_segment_status.review_state = VISUAL_GUIDE_REVIEW_STALE_ABS;
             rt_hw_interrupt_enable(level);
             s_last_move_result = MOVE_RESULT_VISUAL_SEGMENT_STALE_ABS;
-            rt_kprintf("[VIS_GUIDE] seg%d done, stable review saw stale ABS cluster, wait fresh review before continue\n",
+            LOG_I("[VIS_GUIDE] seg%d done, stable review saw stale ABS cluster, wait fresh review before continue\n",
                        current_segment_index);
             return MOVE_RESULT_VISUAL_SEGMENT_STALE_ABS;
         }
@@ -3696,12 +3696,12 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             motion_debug_format_float_x100(dc_buf, sizeof(dc_buf), post_diff_col);
             motion_debug_format_float_x100(thr_buf, sizeof(thr_buf), VIS_GUIDE_CONTINUE_MAX_ERROR_GRID);
             if (review_state == VISUAL_GUIDE_REVIEW_WAIT_NEW_FRAME) {
-                rt_kprintf("[VIS_GUIDE] seg%d done, no new ABS after stable review, relax continue seg%d ref=%u last=%u\n",
+                LOG_I("[VIS_GUIDE] seg%d done, no new ABS after stable review, relax continue seg%d ref=%u last=%u\n",
                            current_segment_index, current_segment_index + 1,
                            (unsigned int)s_visual_guide_segment_status.ref_seq,
                            (unsigned int)s_visual_guide_segment_status.last_seq);
             } else {
-                rt_kprintf("[VIS_GUIDE] seg%d done, can continue seg%d after stable review (remain=%s,%s threshold<=%s)\n",
+                LOG_I("[VIS_GUIDE] seg%d done, can continue seg%d after stable review (remain=%s,%s threshold<=%s)\n",
                            current_segment_index, current_segment_index + 1,
                            dr_buf, dc_buf, thr_buf);
             }
@@ -3724,7 +3724,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             char dc_buf[12];
             motion_debug_format_float_x100(dr_buf, sizeof(dr_buf), post_diff_row);
             motion_debug_format_float_x100(dc_buf, sizeof(dc_buf), post_diff_col);
-            rt_kprintf("[VIS_GUIDE] seg%d done, no segment budget left after stable review, force pass remain=(%s,%s) valid=%d\n",
+            LOG_I("[VIS_GUIDE] seg%d done, no segment budget left after stable review, force pass remain=(%s,%s) valid=%d\n",
                        current_segment_index, dr_buf, dc_buf, post_valid ? 1 : 0);
         }
         return MOVE_RESULT_VISUAL_SEGMENT_FORCED_PASS;
@@ -3738,7 +3738,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
         motion_debug_format_float_x100(dr_buf, sizeof(dr_buf), post_diff_row);
         motion_debug_format_float_x100(dc_buf, sizeof(dc_buf), post_diff_col);
         motion_debug_format_float_x100(thr_buf, sizeof(thr_buf), VIS_GUIDE_CONTINUE_MAX_ERROR_GRID);
-        rt_kprintf("[VIS_GUIDE] seg%d done, continue denied after stable review remain=(%s,%s) valid=%d threshold<=%s\n",
+        LOG_I("[VIS_GUIDE] seg%d done, continue denied after stable review remain=(%s,%s) valid=%d threshold<=%s\n",
                    current_segment_index, dr_buf, dc_buf,
                    post_valid ? 1 : 0, thr_buf);
     }
@@ -3833,13 +3833,13 @@ void move_pure_pursuit(PathPoint* path, int num_points) {
         
         // Abort flag check (set by pp_stop command)
         if (pp_debug_abort_flag) {
-            rt_kprintf("move_pure_pursuit: aborted by pp_stop\n");
+            LOG_I("move_pure_pursuit: aborted by pp_stop\n");
             break;
         }
         
         // Total timeout (e.g. 30 seconds for a whole path)
         if (current_tick - start_tick > 30000) {
-            rt_kprintf("ERROR: move_pure_pursuit timeout\n");
+            LOG_I("ERROR: move_pure_pursuit timeout\n");
             openmv_send_remap();
             buzzer_try_send(3);
             break;
@@ -3866,7 +3866,7 @@ void move_pure_pursuit(PathPoint* path, int num_points) {
             char pose_y_buf[12];
             motion_debug_format_float_x100(pose_x_buf, sizeof(pose_x_buf), pose->x_cm);
             motion_debug_format_float_x100(pose_y_buf, sizeof(pose_y_buf), pose->y_cm);
-            rt_kprintf("ERROR: Robot stuck in pure pursuit at (%s, %s)\n", pose_x_buf, pose_y_buf);
+            LOG_I("ERROR: Robot stuck in pure pursuit at (%s, %s)\n", pose_x_buf, pose_y_buf);
             openmv_send_remap();
             buzzer_try_send(2);
             break; 
@@ -3907,7 +3907,7 @@ void move_pure_pursuit(PathPoint* path, int num_points) {
 
         // Second abort check: narrow the window between pp_stop and velocity write
         if (pp_debug_abort_flag) {
-            rt_kprintf("move_pure_pursuit: aborted by pp_stop (pre-write)\n");
+            LOG_I("move_pure_pursuit: aborted by pp_stop (pre-write)\n");
             break;
         }
 
@@ -3928,7 +3928,7 @@ void move_pure_pursuit(PathPoint* path, int num_points) {
 #endif /* move_pure_pursuit */
 
 int verify_position_with_openmv(int target_row, int target_col) {
-    rt_kprintf("[VERIFY] enter target=(%d,%d) obs=%d vis_track=%d abs_seq=%d car_seq=%d\n",
+    LOG_I("[VERIFY] enter target=(%d,%d) obs=%d vis_track=%d abs_seq=%d car_seq=%d\n",
                target_row, target_col,
                POSE_OBSERVER_ENABLED ? 1 : 0,
                g_visual_target_tracking_switch_state == VISUAL_TARGET_TRACKING_ENABLED ? 1 : 0,
@@ -3947,7 +3947,7 @@ int verify_position_with_openmv(int target_row, int target_col) {
                 project_global_measurement_to_grid(global_meas.meas_x_cm, global_meas.meas_y_cm,
                                                    &real_row, &real_col);
             }
-            rt_kprintf("[VERIFY] ABS target=(%d,%d) actual=(%d,%d) conf_x100=%d delay=%dms\n",
+            LOG_I("[VERIFY] ABS target=(%d,%d) actual=(%d,%d) conf_x100=%d delay=%dms\n",
                        target_row, target_col, real_row, real_col,
                        (int)(global_meas.confidence * 100.0f), global_meas.delay_ms);
             return (real_row == target_row && real_col == target_col) ? 1 : 0;
@@ -3955,12 +3955,12 @@ int verify_position_with_openmv(int target_row, int target_col) {
     }
 
     if (!VISUAL_CHECK_PROTOCOL_ENABLED) {
-        rt_kprintf("位置校验已跳过: CHECK 协议宏已禁用\n");
+        LOG_I("位置校验已跳过: CHECK 协议宏已禁用\n");
         return -2;
     }
 
     if (g_visual_target_tracking_switch_state != VISUAL_TARGET_TRACKING_ENABLED) {
-        rt_kprintf("位置校验已跳过: 视觉目标跟踪开关=OFF\n");
+        LOG_I("位置校验已跳过: 视觉目标跟踪开关=OFF\n");
         return -2;
     }
     int max_attempts = 3;
@@ -3973,10 +3973,10 @@ int verify_position_with_openmv(int target_row, int target_col) {
         // 2. 发送校验请求
         if (visual_check_target_once(target_row, target_col) != 0) {
             visual_finish_check_debug();
-            rt_kprintf("[VERIFY] CHECK send failed target=(%d,%d)\n", target_row, target_col);
+            LOG_I("[VERIFY] CHECK send failed target=(%d,%d)\n", target_row, target_col);
             return -1;
         }
-        rt_kprintf("[VERIFY] CHECK sent target=(%d,%d) attempt=%d/%d\n",
+        LOG_I("[VERIFY] CHECK sent target=(%d,%d) attempt=%d/%d\n",
                    target_row, target_col, attempt + 1, max_attempts);
         
         // 3. 等待响应（超时1500ms）
@@ -3988,7 +3988,7 @@ int verify_position_with_openmv(int target_row, int target_col) {
         }
         
         if (!position_check_response_ready) {
-            rt_kprintf("[VERIFY] CHECK timeout attempt=%d/%d target=(%d,%d)\n",
+            LOG_I("[VERIFY] CHECK timeout attempt=%d/%d target=(%d,%d)\n",
                        attempt + 1, max_attempts, target_row, target_col);
             visual_finish_check_debug();
             openmv_send_remap(); // 单次通信超时尝试重置视觉状态
@@ -3998,7 +3998,7 @@ int verify_position_with_openmv(int target_row, int target_col) {
         // 4. 处理响应
         if (position_check_response_type == 1) {
             visual_finish_check_debug();
-            rt_kprintf("[VERIFY] CHECK match target=(%d,%d)\n", target_row, target_col);
+            LOG_I("[VERIFY] CHECK match target=(%d,%d)\n", target_row, target_col);
             return 1;
         } 
         else if (position_check_response_type == 2) {
@@ -4006,30 +4006,30 @@ int verify_position_with_openmv(int target_row, int target_col) {
             int real_col = position_check_real_col;
             VisionPoseMeasurement meas;
             
-            rt_kprintf("[VERIFY] CHECK mismatch target=(%d,%d) actual=(%d,%d)\n", 
+            LOG_I("[VERIFY] CHECK mismatch target=(%d,%d) actual=(%d,%d)\n", 
                       target_row, target_col, real_row, real_col);
 
             if (POSE_OBSERVER_ENABLED &&
                 build_vision_measurement_from_grid(&meas, real_row, real_col, rt_tick_get()) &&
                 apply_visual_measurement(&meas)) {
                 visual_finish_check_debug();
-                rt_kprintf("[VERIFY] observer corrected delay=%dms conf_x100=%d\n",
+                LOG_I("[VERIFY] observer corrected delay=%dms conf_x100=%d\n",
                            meas.delay_ms, (int)(meas.confidence * 100.0f));
                 return 0;
             }
 
             visual_finish_check_debug();
             if (POSE_OBSERVER_ENABLED) {
-                rt_kprintf("警告: 观测器视觉校正未生效，等待下一帧重试\n");
+                LOG_I("警告: 观测器视觉校正未生效，等待下一帧重试\n");
             } else {
-                rt_kprintf("位置观测完成: 观测器总开关=OFF，本次仅显示/记录，不做融合\n");
+                LOG_I("位置观测完成: 观测器总开关=OFF，本次仅显示/记录，不做融合\n");
                 return 0;
             }
         }
     }
     
     visual_finish_check_debug();
-    rt_kprintf("[VERIFY] failed after retries, request remap\n");
+    LOG_I("[VERIFY] failed after retries, request remap\n");
     openmv_send_remap(); // 最终校验失败强制重扫地图
     return -1;
 }
@@ -4068,7 +4068,7 @@ MoveResult move_by_string(const char* cmd_str) {
         else if (dir == 'L') cur_col -= count;
         else if (dir == 'R') cur_col += count;
         else {
-            rt_kprintf("ERROR: move_by_string invalid dir='%c' cmd=%s\n", dir, cmd_str);
+            LOG_I("ERROR: move_by_string invalid dir='%c' cmd=%s\n", dir, cmd_str);
             s_last_move_result = MOVE_RESULT_INVALID_TARGET;
             return MOVE_RESULT_INVALID_TARGET;
         }
@@ -4076,7 +4076,7 @@ MoveResult move_by_string(const char* cmd_str) {
         // Execute long move
         result = move_to_grid(cur_row, cur_col);
         if (result != MOVE_RESULT_REACHED) {
-            rt_kprintf("ERROR: move_by_string stop dir=%c target=(%d,%d) result=%s\n",
+            LOG_I("ERROR: move_by_string stop dir=%c target=(%d,%d) result=%s\n",
                        dir, cur_row, cur_col, move_result_name(result));
             s_last_move_result = result;
             return result;
@@ -4092,7 +4092,7 @@ MoveResult move_by_string(const char* cmd_str) {
 
 void calibrate_position_with_openart(int target_row, int target_col) {
     if (!POSE_OBSERVER_ENABLED) {
-        rt_kprintf("停车精校准已跳过: 位姿观测器总开关=OFF\n");
+        LOG_I("停车精校准已跳过: 位姿观测器总开关=OFF\n");
         return;
     }
 
@@ -4114,7 +4114,7 @@ void calibrate_position_with_openart(int target_row, int target_col) {
     // 1. 若目标相关视觉链路可用，则继续维持 TRACK；否则退回为仅依赖全局 ABS 观测。
     if (g_visual_target_tracking_switch_state == VISUAL_TARGET_TRACKING_ENABLED) {
         if (visual_track_target_start(target_row, target_col) < 0) {
-            rt_kprintf("校准启动警告: TRACK target=(%d,%d) 失败，回退为仅用全局 ABS\n",
+            LOG_I("校准启动警告: TRACK target=(%d,%d) 失败，回退为仅用全局 ABS\n",
                        target_row, target_col);
         } else {
             use_track_measurement = 1;
@@ -4122,7 +4122,7 @@ void calibrate_position_with_openart(int target_row, int target_col) {
             last_visual_seq = (min_visual_seq > 0u) ? (min_visual_seq - 1u) : 0u;
         }
     } else {
-        rt_kprintf("校准提示: 视觉目标链路=OFF，仅尝试全局 ABS 观测\n");
+        LOG_I("校准提示: 视觉目标链路=OFF，仅尝试全局 ABS 观测\n");
     }
 
     // 2. 优先使用 GlobalMeasurement；若当前没有新鲜 ABS，则回退到 TrackMeasurement。
@@ -4135,12 +4135,12 @@ void calibrate_position_with_openart(int target_row, int target_col) {
 
         if (!POSE_OBSERVER_ENABLED) {
             aborted_by_switch = 1;
-            rt_kprintf("校准中止: 位姿观测器总开关在运行中被关闭\n");
+            LOG_I("校准中止: 位姿观测器总开关在运行中被关闭\n");
             break;
         }
 
         if (now_tick - start_tick > 4000u) {
-            rt_kprintf("校准超时: target=(%d,%d)\n", target_row, target_col);
+            LOG_I("校准超时: target=(%d,%d)\n", target_row, target_col);
             break;
         }
 
@@ -4208,7 +4208,7 @@ void calibrate_position_with_openart(int target_row, int target_col) {
                 abort_pose_calibration_locked();
                 rt_hw_interrupt_enable(level);
                 aborted_by_switch = 1;
-                rt_kprintf("校准中止: 位姿观测器总开关在速度提交前被关闭\n");
+                LOG_I("校准中止: 位姿观测器总开关在速度提交前被关闭\n");
                 break;
             }
             joystick_vel.vx = r_v_fwd;
@@ -4233,7 +4233,7 @@ void calibrate_position_with_openart(int target_row, int target_col) {
     }
 
     if (!success) {
-        rt_kprintf("校准未完成，保持观测器当前位置\n");
+        LOG_I("校准未完成，保持观测器当前位置\n");
         return;
     }
 
@@ -4243,7 +4243,7 @@ void calibrate_position_with_openart(int target_row, int target_col) {
         // 提交校准结果前把开关检查和位置提交放进同一个临界区，避免日志说丢弃但位置已写入。
         if (!POSE_OBSERVER_ENABLED) {
             rt_hw_interrupt_enable(level);
-            rt_kprintf("校准结果丢弃: 位姿观测器总开关已关闭\n");
+            LOG_I("校准结果丢弃: 位姿观测器总开关已关闭\n");
             return;
         }
         current_position.x = (float)(target_col + 1) * GRID_X_UNIT;
@@ -4291,12 +4291,12 @@ void set_current_position_from_grid(int row, int col) {
         rt_hw_interrupt_enable(level);
     }
 
-    rt_kprintf("Position synced to Grid(%d, %d), Angle: %d\n", row, col, (int)current_angle);
+    LOG_I("Position synced to Grid(%d, %d), Angle: %d\n", row, col, (int)current_angle);
 }
 
 void set_current_position_from_abs_grid(float row_1based, float col_1based) {
     if (row_1based <= 0.0f || col_1based <= 0.0f) {
-        rt_kprintf("Position sync from ABS skipped: invalid abs=(%.2f, %.2f)\n",
+        LOG_I("Position sync from ABS skipped: invalid abs=(%.2f, %.2f)\n",
                    row_1based, col_1based);
         return;
     }
@@ -4329,7 +4329,7 @@ void set_current_position_from_abs_grid(float row_1based, float col_1based) {
         rt_hw_interrupt_enable(level);
     }
 
-    rt_kprintf("Position and EKF synced to ABS(%.2f, %.2f) -> CM(%.1f, %.1f), Angle: %d\n",
+    LOG_I("Position and EKF synced to ABS(%.2f, %.2f) -> CM(%.1f, %.1f), Angle: %d\n",
                row_1based, col_1based,
                current_position.x, current_position.y,
                (int)current_angle);
@@ -4386,7 +4386,7 @@ void reset_odometry_for_second_departure(void)
         rt_hw_interrupt_enable(level);
     }
 
-    rt_kprintf("[ODO-RESET] second departure: encoders=0, KF/observer reset, "
+    LOG_I("[ODO-RESET] second departure: encoders=0, KF/observer reset, "
                "pos=(%.1f,%.1f) angle=%d (KEPT)\n",
                current_position.x, current_position.y, (int)current_angle);
 
@@ -4401,9 +4401,9 @@ void reset_odometry_for_second_departure(void)
 void move_debug(int argc, char** argv) {
     if (argc > 1) {
         MoveResult result = move_by_string(argv[1]);
-        rt_kprintf("move_debug result=%s\n", move_result_name(result));
+        LOG_I("move_debug result=%s\n", move_result_name(result));
     } else {
-        rt_kprintf("Usage: move_debug [UUUDDRL]\n");
+        LOG_I("Usage: move_debug [UUUDDRL]\n");
     }
 }
 MSH_CMD_EXPORT(move_debug, manual grid move debug);
@@ -4464,24 +4464,24 @@ void pos_status(void) {
     int obs_col = -1;
     int visual_delay_use_ms = resolve_visual_delay_ms(openmv_frame_dt_ms);
     motion_pose_project_grid(&obs_row, &obs_col);
-    rt_kprintf("Current Position: X=%d, Y=%d (cm)\n", (int)current_position.x, (int)current_position.y);
-    rt_kprintf("Estimated Grid: Row=%d, Col=%d\n",
+    LOG_I("Current Position: X=%d, Y=%d (cm)\n", (int)current_position.x, (int)current_position.y);
+    LOG_I("Estimated Grid: Row=%d, Col=%d\n",
               (int)((current_position.y + GRID_Y_UNIT/2) / GRID_Y_UNIT) - 1,
               (int)((current_position.x + GRID_X_UNIT/2) / GRID_X_UNIT) - 1);
-    rt_kprintf("Pose Observer Switch: %s\n", is_pose_observer_enabled() ? "ON" : "OFF");
-    rt_kprintf("Observer Pose: X=%d, Y=%d, A=%d (cm/deg)\n", (int)pose->x_cm, (int)pose->y_cm, (int)pose->theta_deg);
-    rt_kprintf("Observer Grid: Row=%d, Col=%d\n", obs_row, obs_col);
-    rt_kprintf("Current Angle: %d (deg)\n", (int)current_angle);
-    rt_kprintf("Angle PID: %s, Setpoint: %d\n", SysAnglePID_flag ? "ON" : "OFF", (int)AngleSetpoint);
-    rt_kprintf("Gyro Integrate: %s (current_angle_start_flag=%d)\n",
+    LOG_I("Pose Observer Switch: %s\n", is_pose_observer_enabled() ? "ON" : "OFF");
+    LOG_I("Observer Pose: X=%d, Y=%d, A=%d (cm/deg)\n", (int)pose->x_cm, (int)pose->y_cm, (int)pose->theta_deg);
+    LOG_I("Observer Grid: Row=%d, Col=%d\n", obs_row, obs_col);
+    LOG_I("Current Angle: %d (deg)\n", (int)current_angle);
+    LOG_I("Angle PID: %s, Setpoint: %d\n", SysAnglePID_flag ? "ON" : "OFF", (int)AngleSetpoint);
+    LOG_I("Gyro Integrate: %s (current_angle_start_flag=%d)\n",
                current_angle_start_flag ? "ON" : "OFF",
                (int)current_angle_start_flag);
-    rt_kprintf("Visual Delay: raw=%d bias=%d use=%d (ms)\n", openmv_frame_dt_ms, s_visual_delay_bias_ms, visual_delay_use_ms);
+    LOG_I("Visual Delay: raw=%d bias=%d use=%d (ms)\n", openmv_frame_dt_ms, s_visual_delay_bias_ms, visual_delay_use_ms);
     if (simple_kf_is_initialized(&g_simple_kf)) {
-        rt_kprintf("SimpleKF: X=%d, Y=%d (cm)\n",
+        LOG_I("SimpleKF: X=%d, Y=%d (cm)\n",
                    (int)g_simple_kf.x, (int)g_simple_kf.y);
     } else {
-        rt_kprintf("SimpleKF: NOT initialized\n");
+        LOG_I("SimpleKF: NOT initialized\n");
     }
 }
 MSH_CMD_EXPORT(pos_status, get current position status);
@@ -4489,7 +4489,7 @@ MSH_CMD_EXPORT(pos_status, get current position status);
 void visual_delay_bias(int argc, char** argv)
 {
     if (argc < 2) {
-        rt_kprintf("visual_delay_bias: raw=%d bias=%d use=%d fallback=%d (ms)\n",
+        LOG_I("visual_delay_bias: raw=%d bias=%d use=%d fallback=%d (ms)\n",
                    openmv_frame_dt_ms,
                    s_visual_delay_bias_ms,
                    resolve_visual_delay_ms(openmv_frame_dt_ms),
@@ -4499,12 +4499,12 @@ void visual_delay_bias(int argc, char** argv)
 
     int bias_ms = atoi(argv[1]);
     if (bias_ms < 0 || bias_ms > VISUAL_DELAY_MAX_MS) {
-        rt_kprintf("Usage: visual_delay_bias <0-%d>\n", VISUAL_DELAY_MAX_MS);
+        LOG_I("Usage: visual_delay_bias <0-%d>\n", VISUAL_DELAY_MAX_MS);
         return;
     }
 
     s_visual_delay_bias_ms = bias_ms;
-    rt_kprintf("visual_delay_bias set: raw=%d bias=%d use=%d (ms)\n",
+    LOG_I("visual_delay_bias set: raw=%d bias=%d use=%d (ms)\n",
                openmv_frame_dt_ms,
                s_visual_delay_bias_ms,
                resolve_visual_delay_ms(openmv_frame_dt_ms));
@@ -4513,7 +4513,7 @@ MSH_CMD_EXPORT(visual_delay_bias, get/set visual delay bias ms);
 
 void pos_reset(int argc, char** argv) {
     if (argc < 3) {
-        rt_kprintf("Usage: pos_reset <row> <col>\n");
+        LOG_I("Usage: pos_reset <row> <col>\n");
         return;
     }
     int row = atoi(argv[1]);
@@ -4524,27 +4524,27 @@ MSH_CMD_EXPORT(pos_reset, reset position to grid);
 
 void pos_goto(int argc, char** argv) {
     if (argc < 3) {
-        rt_kprintf("Usage: pos_goto <row> <col>\n");
+        LOG_I("Usage: pos_goto <row> <col>\n");
         return;
     }
     int row = atoi(argv[1]);
     int col = atoi(argv[2]);
-    rt_kprintf("Moving to Grid(%d, %d)...\n", row, col);
+    LOG_I("Moving to Grid(%d, %d)...\n", row, col);
     {
         MoveResult result = move_to_grid(row, col);
-        rt_kprintf("Move result: %s\n", move_result_name(result));
+        LOG_I("Move result: %s\n", move_result_name(result));
     }
 }
 MSH_CMD_EXPORT(pos_goto, move to target grid);
 
 void trust_set(int argc, char** argv) {
     if (argc < 2) {
-        rt_kprintf("Usage: trust_set <pct>  e.g. trust_set 300\n");
-        rt_kprintf("  presets: LONG=%d SHORT=%d NORMAL=%d INHERITED=%d DEFAULT=%d\n",
+        LOG_I("Usage: trust_set <pct>  e.g. trust_set 300\n");
+        LOG_I("  presets: LONG=%d SHORT=%d NORMAL=%d INHERITED=%d DEFAULT=%d\n",
                    FOLLOWER_TRUST_PCT_LONG, FOLLOWER_TRUST_PCT_SHORT,
                    FOLLOWER_TRUST_PCT_NORMAL, FOLLOWER_TRUST_PCT_INHERITED_ANGLE,
                    FOLLOWER_TRUST_PCT);
-        rt_kprintf("  current: %d (%s)\n",
+        LOG_I("  current: %d (%s)\n",
                    motion_get_follower_trust_pct(),
                    motion_trust_pct_name(motion_get_follower_trust_pct()));
         return;
@@ -4557,15 +4557,15 @@ MSH_CMD_EXPORT(trust_set, Set follower trust pct at runtime: trust_set <pct>);
 void pose_observer_switch(int argc, char** argv)
 {
     if (argc < 2) {
-        rt_kprintf("pose_observer_switch: current = %s (compile-time POSE_OBSERVER_ENABLED=%d)\n",
+        LOG_I("pose_observer_switch: current = %s (compile-time POSE_OBSERVER_ENABLED=%d)\n",
                    is_pose_observer_enabled() ? "ON" : "OFF",
                    (int)POSE_OBSERVER_ENABLED);
         return;
     }
 
-    rt_kprintf("pose_observer_switch: 运行时切换已移除。"
+    LOG_I("pose_observer_switch: 运行时切换已移除。"
                "请修改 motion_model.h 中 POSE_OBSERVER_ENABLED 宏并重新编译。\n");
-    rt_kprintf("  当前值: %s (POSE_OBSERVER_ENABLED=%d)\n",
+    LOG_I("  当前值: %s (POSE_OBSERVER_ENABLED=%d)\n",
                is_pose_observer_enabled() ? "ON" : "OFF",
                (int)POSE_OBSERVER_ENABLED);
 }
@@ -4578,17 +4578,17 @@ MSH_CMD_EXPORT(pose_observer_switch, pose observer compile-time switch (see POSE
 void angle_integrate(int argc, char** argv)
 {
     if (argc < 2) {
-        rt_kprintf("angle_integrate: current_angle_start_flag = %d (%s)\n",
+        LOG_I("angle_integrate: current_angle_start_flag = %d (%s)\n",
                    (int)current_angle_start_flag,
                    current_angle_start_flag ? "ON" : "OFF");
-        rt_kprintf("  OFF -> IMU 中断会把 current_angle / AngleSetpoint 钉在默认航向(set_boot_angle)\n");
-        rt_kprintf("  ON  -> current_angle 由陀螺仪积分，Angle PID 可自稳\n");
-        rt_kprintf("Usage: angle_integrate <0|1>\n");
+        LOG_I("  OFF -> IMU 中断会把 current_angle / AngleSetpoint 钉在默认航向(set_boot_angle)\n");
+        LOG_I("  ON  -> current_angle 由陀螺仪积分，Angle PID 可自稳\n");
+        LOG_I("Usage: angle_integrate <0|1>\n");
         return;
     }
     int enable = atoi(argv[1]);
     if (enable != 0 && enable != 1) {
-        rt_kprintf("Usage: angle_integrate <0|1>\n");
+        LOG_I("Usage: angle_integrate <0|1>\n");
         return;
     }
     {
@@ -4596,9 +4596,9 @@ void angle_integrate(int argc, char** argv)
         current_angle_start_flag = (uint16)enable;
         rt_hw_interrupt_enable(level);
     }
-    rt_kprintf("angle_integrate set to %s\n", current_angle_start_flag ? "ON" : "OFF");
+    LOG_I("angle_integrate set to %s\n", current_angle_start_flag ? "ON" : "OFF");
     if (!current_angle_start_flag) {
-        rt_kprintf("[warn] 陀螺仪积分已关闭，current_angle 将每 5ms 被钉回默认航向\n");
+        LOG_I("[warn] 陀螺仪积分已关闭，current_angle 将每 5ms 被钉回默认航向\n");
     }
 }
 MSH_CMD_EXPORT(angle_integrate, get/set gyro angle integration flag: 0=OFF 1=ON);
@@ -4611,16 +4611,16 @@ MSH_CMD_EXPORT(angle_integrate, get/set gyro angle integration flag: 0=OFF 1=ON)
 void angle_pid_switch(int argc, char** argv)
 {
     if (argc < 2) {
-        rt_kprintf("angle_pid_switch: SysAnglePID_flag = %d (%s)\n",
+        LOG_I("angle_pid_switch: SysAnglePID_flag = %d (%s)\n",
                    (int)SysAnglePID_flag,
                    SysAnglePID_flag ? "ON" : "OFF");
-        rt_kprintf("  配合 angle_integrate 同时为 ON 才能自稳。\n");
-        rt_kprintf("Usage: angle_pid_switch <0|1>\n");
+        LOG_I("  配合 angle_integrate 同时为 ON 才能自稳。\n");
+        LOG_I("Usage: angle_pid_switch <0|1>\n");
         return;
     }
     int enable = atoi(argv[1]);
     if (enable != 0 && enable != 1) {
-        rt_kprintf("Usage: angle_pid_switch <0|1>\n");
+        LOG_I("Usage: angle_pid_switch <0|1>\n");
         return;
     }
     {
@@ -4628,9 +4628,9 @@ void angle_pid_switch(int argc, char** argv)
         SysAnglePID_flag = (uint8)enable;
         rt_hw_interrupt_enable(level);
     }
-    rt_kprintf("angle_pid_switch set to %s\n", SysAnglePID_flag ? "ON" : "OFF");
+    LOG_I("angle_pid_switch set to %s\n", SysAnglePID_flag ? "ON" : "OFF");
     if (SysAnglePID_flag && !current_angle_start_flag) {
-        rt_kprintf("[warn] current_angle_start_flag=0，Angle PID 误差将恒为 0，需先执行 angle_integrate 1 或 pose_observer_switch 1\n");
+        LOG_I("[warn] current_angle_start_flag=0，Angle PID 误差将恒为 0，需先执行 angle_integrate 1 或 pose_observer_switch 1\n");
     }
 }
 MSH_CMD_EXPORT(angle_pid_switch, get/set angle PID output flag: 0=OFF 1=ON);
@@ -4648,23 +4648,23 @@ static volatile int s_pp_test_running = 0;
 
 static void pp_test_thread_entry(void* param) {
     s_pp_test_running = 1;
-    rt_kprintf("[pp_test] thread started, %d points\n", s_pp_test_num_points);
+    LOG_I("[pp_test] thread started, %d points\n", s_pp_test_num_points);
     move_pure_pursuit(s_pp_test_path, s_pp_test_num_points);
-    rt_kprintf("[pp_test] thread finished\n");
+    LOG_I("[pp_test] thread finished\n");
     s_pp_test_running = 0;
 }
 
 void pp_test(int argc, char** argv) {
     // argv[1..] are pairs: row col row col ...
     if (argc < 3 || (argc - 1) % 2 != 0) {
-        rt_kprintf("Usage: pp_test <row1> <col1> [row2 col2 ...]\n");
-        rt_kprintf("  Example: pp_test 0 0 1 0 2 0\n");
+        LOG_I("Usage: pp_test <row1> <col1> [row2 col2 ...]\n");
+        LOG_I("  Example: pp_test 0 0 1 0 2 0\n");
         return;
     }
 
     int num_pts = (argc - 1) / 2;
     if (num_pts > PP_TEST_MAX_POINTS) {
-        rt_kprintf("[pp_test] ERROR: too many points (max %d)\n", PP_TEST_MAX_POINTS);
+        LOG_I("[pp_test] ERROR: too many points (max %d)\n", PP_TEST_MAX_POINTS);
         return;
     }
 
@@ -4679,7 +4679,7 @@ void pp_test(int argc, char** argv) {
             char world_y_buf[12];
             motion_debug_format_float_x100(world_x_buf, sizeof(world_x_buf), s_pp_test_path[i].x);
             motion_debug_format_float_x100(world_y_buf, sizeof(world_y_buf), s_pp_test_path[i].y);
-            rt_kprintf("  [pp_test] point[%d]: grid(%d,%d) -> world(%s, %s)cm\n",
+            LOG_I("  [pp_test] point[%d]: grid(%d,%d) -> world(%s, %s)cm\n",
                        i, row, col, world_x_buf, world_y_buf);
         }
     }
@@ -4687,7 +4687,7 @@ void pp_test(int argc, char** argv) {
 
     // Guard: reject if a previous pp_test thread is still running
     if (s_pp_test_running) {
-        rt_kprintf("[pp_test] pp_test is already running, use pp_stop first\n");
+        LOG_I("[pp_test] pp_test is already running, use pp_stop first\n");
         return;
     }
 
@@ -4702,11 +4702,11 @@ void pp_test(int argc, char** argv) {
                                        10,
                                        20);
     if (tid == RT_NULL) {
-        rt_kprintf("[pp_test] ERROR: failed to create thread\n");
+        LOG_I("[pp_test] ERROR: failed to create thread\n");
         return;
     }
     rt_thread_startup(tid);
-    rt_kprintf("[pp_test] thread launched (use pp_stop to abort)\n");
+    LOG_I("[pp_test] thread launched (use pp_stop to abort)\n");
 }
 MSH_CMD_EXPORT(pp_test, pure pursuit path test: pp_test row1 col1 [row2 col2 ...]);
 
@@ -4714,18 +4714,18 @@ void pp_lookahead(int argc, char** argv) {
     if (argc < 2) {
         char lookahead_buf[12];
         motion_debug_format_float_x100(lookahead_buf, sizeof(lookahead_buf), pure_pursuit_lookahead);
-        rt_kprintf("pp_lookahead: current = %s cm\n", lookahead_buf);
+        LOG_I("pp_lookahead: current = %s cm\n", lookahead_buf);
     } else {
         float val = (float)atof(argv[1]);
         if (val <= 0.0f) {
-            rt_kprintf("[pp_lookahead] ERROR: distance must be > 0\n");
+            LOG_I("[pp_lookahead] ERROR: distance must be > 0\n");
             return;
         }
         pure_pursuit_lookahead = val;
         {
             char lookahead_buf[12];
             motion_debug_format_float_x100(lookahead_buf, sizeof(lookahead_buf), pure_pursuit_lookahead);
-            rt_kprintf("[pp_lookahead] set to %s cm\n", lookahead_buf);
+            LOG_I("[pp_lookahead] set to %s cm\n", lookahead_buf);
         }
     }
 }
@@ -4734,21 +4734,21 @@ MSH_CMD_EXPORT(pp_lookahead, get/set pure pursuit lookahead distance (cm));
 
 void motion_mode(int argc, char** argv) {
     if (argc < 2) {
-        rt_kprintf("motion_mode: current = %d (%s)\n",
+        LOG_I("motion_mode: current = %d (%s)\n",
                    (int)current_motion_mode,
                    (current_motion_mode == MOTION_MODE_P2P) ? "P2P" : "PurePursuit");
     } else {
         int mode = atoi(argv[1]);
         if (mode == 0) {
             current_motion_mode = MOTION_MODE_P2P;
-            rt_kprintf("[motion_mode] set to P2P (0)\n");
+            LOG_I("[motion_mode] set to P2P (0)\n");
 #if PP_ENABLED
         } else if (mode == 1) {
             current_motion_mode = MOTION_MODE_PURE_PURSUIT;
-            rt_kprintf("[motion_mode] set to PurePursuit (1)\n");
+            LOG_I("[motion_mode] set to PurePursuit (1)\n");
 #endif
         } else {
-            rt_kprintf("[motion_mode] ERROR: invalid mode (0=P2P, 1=PurePursuit)\n");
+            LOG_I("[motion_mode] ERROR: invalid mode (0=P2P, 1=PurePursuit)\n");
         }
     }
 }
@@ -4765,14 +4765,14 @@ void pp_stop(void) {
     manual_vel.vy = 0.0f;
     manual_vel.omega = 0.0f;
     update_motion_state();
-    rt_kprintf("[pp_stop] abort flag set, velocities zeroed\n");
+    LOG_I("[pp_stop] abort flag set, velocities zeroed\n");
 }
 MSH_CMD_EXPORT(pp_stop, emergency stop pure pursuit and zero velocities);
 
 void pp_status(void) {
     const ObserverPose *pose = motion_pose_get();
-    rt_kprintf("--- Pure Pursuit Status ---\n");
-    rt_kprintf("Motion Mode  : %d (%s)\n",
+    LOG_I("--- Pure Pursuit Status ---\n");
+    LOG_I("Motion Mode  : %d (%s)\n",
                (int)current_motion_mode,
                (current_motion_mode == MOTION_MODE_P2P) ? "P2P" : "PurePursuit");
     {
@@ -4800,21 +4800,21 @@ void pp_status(void) {
         motion_debug_format_float_x100(body_vy_buf, sizeof(body_vy_buf), last_body_vy);
         motion_debug_format_float_x100(body_omega_buf, sizeof(body_omega_buf), last_body_omega);
 
-        rt_kprintf("Lookahead    : %s cm\n", lookahead_buf);
-        rt_kprintf("Abort Flag   : %d\n", pp_debug_abort_flag);
-        rt_kprintf("Pose Switch  : %s\n", is_pose_observer_enabled() ? "ON" : "OFF");
-        rt_kprintf("Position     : Odom(%s, %s) Obs(%s, %s)\n",
+        LOG_I("Lookahead    : %s cm\n", lookahead_buf);
+        LOG_I("Abort Flag   : %d\n", pp_debug_abort_flag);
+        LOG_I("Pose Switch  : %s\n", is_pose_observer_enabled() ? "ON" : "OFF");
+        LOG_I("Position     : Odom(%s, %s) Obs(%s, %s)\n",
                    odom_x_buf, odom_y_buf, obs_x_buf, obs_y_buf);
-        rt_kprintf("Est. Grid    : Row=%d, Col=%d\n",
+        LOG_I("Est. Grid    : Row=%d, Col=%d\n",
                    (int)((current_position.y + GRID_Y_UNIT / 2.0f) / GRID_Y_UNIT) - 1,
                    (int)((current_position.x + GRID_X_UNIT / 2.0f) / GRID_X_UNIT) - 1);
-        rt_kprintf("Angle        : raw=%s obs=%s deg\n", raw_angle_buf, obs_angle_buf);
-        rt_kprintf("AnglePID     : %s, Setpoint=%s deg\n",
+        LOG_I("Angle        : raw=%s obs=%s deg\n", raw_angle_buf, obs_angle_buf);
+        LOG_I("AnglePID     : %s, Setpoint=%s deg\n",
                    SysAnglePID_flag ? "ON" : "OFF", setpoint_buf);
-        rt_kprintf("Body Vel     : vx=%s vy=%s omega=%s\n",
+        LOG_I("Body Vel     : vx=%s vy=%s omega=%s\n",
                    body_vx_buf, body_vy_buf, body_omega_buf);
     }
-    rt_kprintf("---------------------------\n");
+    LOG_I("---------------------------\n");
 }
 MSH_CMD_EXPORT(pp_status, print pure pursuit runtime status);
 

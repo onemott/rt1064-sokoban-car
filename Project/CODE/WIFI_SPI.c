@@ -322,7 +322,7 @@ void wifi_spi_assistant_thread_entry(void *parameter) {
                 uint32_t now_tick = rt_tick_get();
                 uint32_t delta_ms = (now_tick >= s_wifi_key4_last_tick_ms) ? (now_tick - s_wifi_key4_last_tick_ms) : 0u;
                 if (s_wifi_key4_last_tick_ms != 0u && delta_ms < WIFI_KEY4_DEDUP_MS) {
-                    rt_kprintf("[KEY4 SAFE] src=wifi reject=dedup tick=%u delta=%u raw=%s\n",
+                    LOG_I("[KEY4 SAFE] src=wifi reject=dedup tick=%u delta=%u raw=%s\n",
                                (unsigned int)now_tick,
                                (unsigned int)delta_ms,
                                wifi_spi_get_data_buffer);
@@ -332,7 +332,7 @@ void wifi_spi_assistant_thread_entry(void *parameter) {
                         s_wifi_key4_last_tick_ms = now_tick;
                         buzzer_try_send(1);
                     } else {
-                        rt_kprintf("[KEY4 SAFE] src=wifi phase0_rejected ret=%d state=%s raw=%s\n",
+                        LOG_I("[KEY4 SAFE] src=wifi phase0_rejected ret=%d state=%s raw=%s\n",
                                    key4_ret,
                                    semantic_manual_get_state_name(),
                                    wifi_spi_get_data_buffer);
@@ -423,7 +423,7 @@ void wifi_spi_assistant_thread_entry(void *parameter) {
                         uint32_t now_tick = rt_tick_get();
                         if (last_wifi_zero_log_tick == 0 || (now_tick - last_wifi_zero_log_tick) >= 200) {
                             last_wifi_zero_log_tick = now_tick;
-                            rt_kprintf("[WIFI ZERO] clearing joystick_vel due to centered sticks. raw=%s\n",
+                            LOG_I("[WIFI ZERO] clearing joystick_vel due to centered sticks. raw=%s\n",
                                        wifi_spi_get_data_buffer);
                         }
                         move_omnidirectional(0, 0, 0, 0);
@@ -452,21 +452,21 @@ void wifi_spi_demo(void)
   while (wifi_spi_init(WIFI_SSID, WIFI_PASSWORD)) {
     wifi_retry_count++;
     if (wifi_retry_count >= WIFI_MAX_RETRY) {
-      rt_kprintf("\n WiFi init failed after %d attempts, continue without WiFi\n", WIFI_MAX_RETRY);
+      LOG_I("\n WiFi init failed after %d attempts, continue without WiFi\n", WIFI_MAX_RETRY);
       return;
     }
-    rt_kprintf("\n connect wifi failed. retry %d/%d\n", wifi_retry_count, WIFI_MAX_RETRY);
+    LOG_I("\n connect wifi failed. retry %d/%d\n", wifi_retry_count, WIFI_MAX_RETRY);
     rt_thread_mdelay(1000); 
   }
-  rt_kprintf(" module version:%s\n", wifi_spi_version);  
-  rt_kprintf(" module mac    :%s\n", wifi_spi_mac_addr); 
-  rt_kprintf(" module ip     :%s\n", wifi_spi_ip_addr_port);
+  LOG_I(" module version:%s\n", wifi_spi_version);  
+  LOG_I(" module mac    :%s\n", wifi_spi_mac_addr); 
+  LOG_I(" module ip     :%s\n", wifi_spi_ip_addr_port);
   buzzer_try_send(2);
 	
 #if PWA_ENABLED
   /* PWA: TCP 连接 (与 seekfree_assistant 上位机一致, 参考 E6_08 例程) */
   while (wifi_spi_socket_connect("TCP", WIFI_SPI_TARGET_IP, WIFI_SPI_TARGET_PORT, WIFI_SPI_LOCAL_PORT)) {
-    rt_kprintf("PWA TCP connect failed, retry\n");
+    LOG_I("PWA TCP connect failed, retry\n");
     rt_thread_mdelay(100);
   }
   rt_thread_t tid = rt_thread_create("pwa", pwa_thread_entry,

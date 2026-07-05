@@ -102,16 +102,6 @@
 //   0 = 旧行为:若与录制航向差 >2° 则 turn_to_physical_angle(recorded_heading)。
 #define ENABLE_KEEP_HEADING_ON_SECOND_DEPARTURE 1
 
-// DIR_SCORE 逐节点详细日志: 1=输出每节点方向评分, 0=安静模式
-// 仅当 debug_stats 开启时生效; 日常调试建议置 0 以减少日志噪音
-#define SDBG_DIR_SCORE_VERBOSE         0
-
-// 0 = 完整输出（默认，行为不变）
-// 串口调试输出精简开关：
-// 1 = 极简输出（仅保留错误/警告/关键结果，sdbg_step/sdbg_auto 逐帧地图原封保留）
-#define SDBG_MINIMAL_OUTPUT 1
-
-
 #define RETURN_TARGET_RIGHT_ROW  5
 #define RETURN_TARGET_RIGHT_COL  14
 #define RETURN_TARGET_LEFT_ROW   5

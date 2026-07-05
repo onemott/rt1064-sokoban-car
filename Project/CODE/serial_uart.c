@@ -104,7 +104,7 @@ static void start_diag_dump_context(const char *tag,
        map_g1_col = s_start_diag_last_map_g1_col;
    }
 
-   rt_kprintf("[START-DIAG] tag=%s mode=%s map@_g1=(%d,%d) cur_cm=(%.1f,%.1f) "
+   LOG_I("[START-DIAG] tag=%s mode=%s map@_g1=(%d,%d) cur_cm=(%.1f,%.1f) "
               "pose_valid=%d pose_cm=(%.1f,%.1f,%.1f) pose_g1=(%d,%d) "
               "abs_ok=%d abs=(%.2f,%.2f) abs_car_g1=(%d,%d) age=%u conf=%.2f seq=%u "
               "rec_valid=%d rec_abs_g0=(%.2f,%.2f) handoff=%d start_zone=%d\n",
@@ -464,7 +464,7 @@ static void uart4_send_cmd(const char *cmd)
    hex[2] = '\0';
    uart_putstr(USART_4, (const int8 *)hex);
    uart_putstr(USART_4, (const int8 *)"\r\n");
-   rt_kprintf("[UART4] -> %s:%s\r\n", cmd, hex);
+   LOG_I("[UART4] -> %s:%s\r\n", cmd, hex);
 }
 
 /*
@@ -481,7 +481,7 @@ static void uart5_send_cmd(const char *cmd)
    hex[2] = '\0';
    uart_putstr(USART_5, (const int8 *)hex);
    uart_putstr(USART_5, (const int8 *)"\r\n");
-   rt_kprintf("[UART5] -> %s:%s\r\n", cmd, hex);
+   LOG_I("[UART5] -> %s:%s\r\n", cmd, hex);
 }
 
 /**
@@ -542,7 +542,7 @@ void openmv_send_object_id_ack(void) {
        uart5_send_cmd(cmd);
        rt_thread_mdelay(10);
    }
-   rt_kprintf("[UART5] -> %s (Sent 2 times)\r\n", cmd);
+   LOG_I("[UART5] -> %s (Sent 2 times)\r\n", cmd);
 }
 
 void openmv_send_digit_id_ack(void) {
@@ -557,7 +557,7 @@ void openmv_send_digit_id_ack(void) {
        uart4_send_cmd(cmd);
        rt_thread_mdelay(10);
    }
-   rt_kprintf("[UART4] -> %s (Sent 2 times)\r\n", cmd);
+   LOG_I("[UART4] -> %s (Sent 2 times)\r\n", cmd);
 }
 
 extern void semantic_preview_map_openmv(const char* map_16x12);
@@ -639,7 +639,7 @@ static int uart4_extract_crc_body(const char *line, char *body, size_t body_size
        local_crc = crc8((const uint8_t *)body, (uint16_t)strlen(body));
        sscanf(last_colon + 1, "%02X", &rx_crc);
        if (local_crc != (uint8_t)rx_crc) {
-           rt_kprintf("[UART4] CRC Error: rx=%02X, local=%02X body=%s\r\n",
+           LOG_I("[UART4] CRC Error: rx=%02X, local=%02X body=%s\r\n",
                       rx_crc, local_crc, body);
            return 0;
        }
@@ -683,22 +683,22 @@ static void openmv_handle_uart4_line(const char *uart4_line)
        }
 
        if (sscanf(payload, "%c:%lu:%lu", &id, &req_seq, &model_seq) < 1) {
-           rt_kprintf("[UART4] RES parse failed: %s\r\n", body);
+           LOG_I("[UART4] RES parse failed: %s\r\n", body);
            return;
        }
 
        if (digit_req_id_target == 0u) {
-           rt_kprintf("[UART4] RES ignored without pending digit request: %s\r\n", body);
+           LOG_I("[UART4] RES ignored without pending digit request: %s\r\n", body);
            return;
        }
        if (req_seq != 0ul && req_seq != digit_req_id_pending_seq) {
-           rt_kprintf("[UART4] RES ignored stale req seq=%lu expect=%lu\r\n",
+           LOG_I("[UART4] RES ignored stale req seq=%lu expect=%lu\r\n",
                       req_seq, (unsigned long)digit_req_id_pending_seq);
            return;
        }
 
        if (id >= '0' && id <= '9') {
-           rt_kprintf("[UART4] RES:ID -> '%c' (数字) req=%lu\r\n", id, req_seq);
+           LOG_I("[UART4] RES:ID -> '%c' (数字) req=%lu\r\n", id, req_seq);
            openmv_identification_flow_append((char[]){id, '\0'});
            semantic_notify_identification(id);
            digit_identification_snapshot_commit(id);
@@ -710,7 +710,7 @@ static void openmv_handle_uart4_line(const char *uart4_line)
            digit_last_req_send_time = 0;
            digit_req_id_pending_seq = 0;
        } else if (id == 'N') {
-           rt_kprintf("[UART4] RES:ID -> 'N' (数字侧负样本) req=%lu\r\n", req_seq);
+           LOG_I("[UART4] RES:ID -> 'N' (数字侧负样本) req=%lu\r\n", req_seq);
            digit_identification_snapshot_commit(id);
 #if OPENART_ACK_ENABLED
            openmv_send_digit_id_ack();
@@ -720,7 +720,7 @@ static void openmv_handle_uart4_line(const char *uart4_line)
            digit_last_req_send_time = 0;
            digit_req_id_pending_seq = 0;
        } else {
-           rt_kprintf("[UART4] RES:ID ignored unsupported id '%c' (digit channel)\r\n",
+           LOG_I("[UART4] RES:ID ignored unsupported id '%c' (digit channel)\r\n",
                       (id >= 32 && id < 127) ? id : '?');
        }
    } else if (strncmp(body, "FPS:", 4) == 0) {
@@ -798,7 +798,7 @@ static int uart5_extract_crc_body(const char *line, char *body, size_t body_size
        local_crc = crc8((const uint8_t *)body, (uint16_t)strlen(body));
        sscanf(last_colon + 1, "%02X", &rx_crc);
        if (local_crc != (uint8_t)rx_crc) {
-           rt_kprintf("[UART5] CRC Error: rx=%02X, local=%02X body=%s\r\n",
+           LOG_I("[UART5] CRC Error: rx=%02X, local=%02X body=%s\r\n",
                       rx_crc, local_crc, body);
            return 0;
        }
@@ -834,22 +834,22 @@ static void openmv_handle_uart5_line(const char *uart5_line)
        }
 
        if (sscanf(payload, "%c:%lu:%lu", &id, &req_seq, &model_seq) < 1) {
-           rt_kprintf("[UART5] RES parse failed: %s\r\n", body);
+           LOG_I("[UART5] RES parse failed: %s\r\n", body);
            return;
        }
 
        if (object_req_id_target == 0u) {
-           rt_kprintf("[UART5] RES ignored without pending object request: %s\r\n", body);
+           LOG_I("[UART5] RES ignored without pending object request: %s\r\n", body);
            return;
        }
        if (req_seq != 0ul && req_seq != object_req_id_pending_seq) {
-           rt_kprintf("[UART5] RES ignored stale req seq=%lu expect=%lu\r\n",
+           LOG_I("[UART5] RES ignored stale req seq=%lu expect=%lu\r\n",
                       req_seq, (unsigned long)object_req_id_pending_seq);
            return;
        }
 
        if (id >= 'A' && id <= 'J') {
-           rt_kprintf("[UART5] RES:ID -> '%c' (物体) req=%lu\r\n", id, req_seq);
+           LOG_I("[UART5] RES:ID -> '%c' (物体) req=%lu\r\n", id, req_seq);
            openmv_identification_flow_append((char[]){id, '\0'});
            semantic_notify_identification(id);
            object_identification_snapshot_commit(id);
@@ -861,7 +861,7 @@ static void openmv_handle_uart5_line(const char *uart5_line)
            object_last_req_send_time = 0;
            object_req_id_pending_seq = 0;
        } else if (id == 'N') {
-           rt_kprintf("[UART5] RES:ID -> 'N' (物体侧负样本) req=%lu\r\n", req_seq);
+           LOG_I("[UART5] RES:ID -> 'N' (物体侧负样本) req=%lu\r\n", req_seq);
            semantic_notify_identification(id);
            object_identification_snapshot_commit(id);
 #if OPENART_ACK_ENABLED
@@ -872,7 +872,7 @@ static void openmv_handle_uart5_line(const char *uart5_line)
            object_last_req_send_time = 0;
            object_req_id_pending_seq = 0;
        } else {
-           rt_kprintf("[UART5] RES:ID ignored unsupported id '%c' (object channel)\r\n",
+           LOG_I("[UART5] RES:ID ignored unsupported id '%c' (object channel)\r\n",
                       (id >= 32 && id < 127) ? id : '?');
        }
    } else if (strncmp(body, "FPS:", 4) == 0) {
@@ -940,7 +940,7 @@ void openmv_send_remap(void) {
        uart_putstr(USART_8, (const int8*)"$REMAP$\n");
        rt_thread_mdelay(10);
    }
-   rt_kprintf("[UART8] -> $REMAP$ (x3)\n");
+   LOG_I("[UART8] -> $REMAP$ (x3)\n");
 }
 
 static void openmv_send_find_map_mode_command(const char* mode_name)
@@ -951,7 +951,7 @@ static void openmv_send_find_map_mode_command(const char* mode_name)
    uart_putstr(USART_8, (const int8*)"MODE:");
    uart_putstr(USART_8, (const int8*)mode_name);
    uart_putstr(USART_8, (const int8*)"\n");
-   rt_kprintf("[UART8] -> MODE:%s\n", mode_name);
+   LOG_I("[UART8] -> MODE:%s\n", mode_name);
 }
 
 static void openmv_set_find_map_mode_startzone(void)
@@ -1058,7 +1058,7 @@ static void openmv_abs_log_parse_notice(uint8_t notice_mask, const char *line)
    s_last_notice_mask = notice_mask;
    s_last_notice_tick_ms = now_tick_ms;
 
-   rt_kprintf("[UART8] ABS optional fields fallback:%s%s%s%s raw=%s\r\n",
+   LOG_I("[UART8] ABS optional fields fallback:%s%s%s%s raw=%s\r\n",
               (notice_mask & OPENMV_ABS_PARSE_NOTICE_NO_CRC) ? " no_crc" : "",
               (notice_mask & OPENMV_ABS_PARSE_NOTICE_NO_CAR) ? " no_car" : "",
               (notice_mask & OPENMV_ABS_PARSE_NOTICE_NO_DT) ? " no_dt" : "",
@@ -1614,7 +1614,7 @@ static void openmv_feed_byte(uint8 b) {
                    openmv_abs_log_parse_notice(notice_mask, rx8_line_buf);
                } else {
                    openmv_abs_debug_store_line(rx8_line_buf, 0u, 0.0f, 0.0f, -1, -1, 0, 0.0f);
-                   rt_kprintf("[UART8] ABS parse failed(%s): %s\r\n", fail_reason, rx8_line_buf);
+                   LOG_I("[UART8] ABS parse failed(%s): %s\r\n", fail_reason, rx8_line_buf);
                }
            }
            // 4. 处理偏差向量 VEC:
@@ -1702,7 +1702,7 @@ static void openmv_feed_byte(uint8 b) {
                if (openmv_abs_gone_stale == 0u) {
                    openmv_abs_break_count++;
                    openmv_abs_break_last_reason = (uint8_t)break_code;
-                   rt_kprintf("[UART8] ABS break signal received, count=%lu code=%d\r\n",
+                   LOG_I("[UART8] ABS break signal received, count=%lu code=%d\r\n",
                               (unsigned long)openmv_abs_break_count, break_code);
                }
                openmv_abs_gone_stale = 1u;
@@ -1715,10 +1715,10 @@ static void openmv_feed_byte(uint8 b) {
                }
            }
            else if (strncmp(rx8_line_buf, "$REMAP_ACK$", 11) == 0) {
-               rt_kprintf("[UART8] <- $REMAP_ACK$ (OpenART confirmed REMAP)\n");
+               LOG_I("[UART8] <- $REMAP_ACK$ (OpenART confirmed REMAP)\n");
            }
            else if (strncmp(rx8_line_buf, "MODE_ACK:", 9) == 0) {
-               rt_kprintf("[UART8] <- %s (OpenART confirmed MODE)\n", rx8_line_buf);
+               LOG_I("[UART8] <- %s (OpenART confirmed MODE)\n", rx8_line_buf);
            }
 
            rx8_line_pos = 0;
@@ -1789,7 +1789,7 @@ void second_departure_set_error(int code, const char* reason)
         g_second_departure_error_code = code;
         g_second_departure_error_tick = rt_tick_get();
         if (code != SD_ERR_NONE) {
-            rt_kprintf("[SD-ERR] code=%d reason=%s\n", code, reason ? reason : "");
+            LOG_I("[SD-ERR] code=%d reason=%s\n", code, reason ? reason : "");
         }
     }
 }
@@ -1841,7 +1841,7 @@ void return_recheck_reset(void)
    ReturnRecheckState old_state = (ReturnRecheckState)g_return_recheck_state;
    g_return_recheck_state = RETURN_RECHECK_IDLE;
    if (old_state != RETURN_RECHECK_IDLE) {
-       rt_kprintf("[RETURN-RECHECK] %s -> %s\n",
+       LOG_I("[RETURN-RECHECK] %s -> %s\n",
                   return_recheck_state_name(old_state),
                   return_recheck_state_name(RETURN_RECHECK_IDLE));
    }
@@ -1851,7 +1851,7 @@ void return_recheck_begin_wait_result(void)
 {
    ReturnRecheckState old_state = (ReturnRecheckState)g_return_recheck_state;
    g_return_recheck_state = RETURN_RECHECK_WAIT_RESULT;
-   rt_kprintf("[RETURN-RECHECK] %s -> %s\n",
+   LOG_I("[RETURN-RECHECK] %s -> %s\n",
               return_recheck_state_name(old_state),
               return_recheck_state_name(RETURN_RECHECK_WAIT_RESULT));
 }
@@ -1866,12 +1866,12 @@ static void return_recheck_set_state(ReturnRecheckState state, const char* reaso
    ReturnRecheckState old_state = return_recheck_get_state();
    g_return_recheck_state = (uint8_t)state;
    if (reason != RT_NULL && reason[0] != '\0') {
-       rt_kprintf("[RETURN-RECHECK] %s -> %s : %s\n",
+       LOG_I("[RETURN-RECHECK] %s -> %s : %s\n",
                   return_recheck_state_name(old_state),
                   return_recheck_state_name(state),
                   reason);
    } else if (old_state != state) {
-       rt_kprintf("[RETURN-RECHECK] %s -> %s\n",
+       LOG_I("[RETURN-RECHECK] %s -> %s\n",
                   return_recheck_state_name(old_state),
                   return_recheck_state_name(state));
    }
@@ -1970,13 +1970,13 @@ static void start_zone_handoff_set_state(StartZoneHandoffState state,
    StartZoneHandoffMode mode = start_zone_handoff_get_mode();
    g_start_zone_handoff_state = (uint8_t)state;
    if (reason != RT_NULL && reason[0] != '\0') {
-       rt_kprintf("[START-HANDOFF][%s] %s -> %s : %s\n",
+       LOG_I("[START-HANDOFF][%s] %s -> %s : %s\n",
                   start_zone_handoff_mode_name(mode),
                   start_zone_handoff_state_name(old_state),
                   start_zone_handoff_state_name(state),
                   reason);
    } else if (old_state != state) {
-       rt_kprintf("[START-HANDOFF][%s] %s -> %s\n",
+       LOG_I("[START-HANDOFF][%s] %s -> %s\n",
                   start_zone_handoff_mode_name(mode),
                   start_zone_handoff_state_name(old_state),
                   start_zone_handoff_state_name(state));
@@ -2130,7 +2130,7 @@ static int start_zone_sync_pose_from_abs_snapshot(const OpenmvAbsCommittedSnapsh
    g_start_zone_recorded_abs_row_g0 = snapshot->abs_row;
    g_start_zone_recorded_abs_col_g0 = snapshot->abs_col;
    g_start_zone_recorded_valid = 1;
-   rt_kprintf("[START-HANDOFF] pose synced from fresh ABS tag=%s abs=(%.2f,%.2f) car_g0=(%d,%d) seq=%u age=%u conf=%.2f\n"
+   LOG_I("[START-HANDOFF] pose synced from fresh ABS tag=%s abs=(%.2f,%.2f) car_g0=(%d,%d) seq=%u age=%u conf=%.2f\n"
               "              start position recorded g0=(%.2f,%.2f)\n",
               (reason_tag != RT_NULL) ? reason_tag : "-",
               snapshot->abs_row, snapshot->abs_col,
@@ -2173,7 +2173,7 @@ static void start_zone_handoff_complete_with_valid_map(void)
                            (int)start_zone_offset_time_ms);
 
    if (!semantic_auto_solve_is_enabled()) {
-       rt_kprintf("[MANUAL] Valid map ready. Waiting KEY4 for Phase0 start.\n");
+       LOG_I("[MANUAL] Valid map ready. Waiting KEY4 for Phase0 start.\n");
        semantic_manual_on_map_ready();
    } else {
        rt_thread_t tid = RT_NULL;
@@ -2181,7 +2181,7 @@ static void start_zone_handoff_complete_with_valid_map(void)
        g_start_zone_solver_wait_seq_floor = start_zone_capture_abs_seq_floor();
        g_start_zone_solver_wait_generation++;
        g_start_zone_solver_wait_active = 1u;
-       rt_kprintf("[NOMAP] Valid map ready. Waiting fresh ABS after handoff before solver. seq_floor=%u\n",
+       LOG_I("[NOMAP] Valid map ready. Waiting fresh ABS after handoff before solver. seq_floor=%u\n",
                   (unsigned int)g_start_zone_solver_wait_seq_floor);
        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, GREEN, "已拿图 等新ABS");
        start_diag_dump_context("handoff_wait_fresh_abs_armed",
@@ -2202,7 +2202,7 @@ static void start_zone_handoff_complete_with_valid_map(void)
            g_start_zone_solver_wait_generation++;
            /* 码 8: handoff_abs 线程创建失败 → handoff 流程死, leave_start 无法启动 */
            buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
-           rt_kprintf("[START-HANDOFF] Failed to create fresh-ABS wait thread. Reset handoff for safe retry.\n");
+           LOG_I("[START-HANDOFF] Failed to create fresh-ABS wait thread. Reset handoff for safe retry.\n");
            start_diag_dump_context("handoff_wait_fresh_abs_thread_fail",
                                    "auto",
                                    RT_NULL,
@@ -2238,28 +2238,28 @@ static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter)
        uint32_t age_ms = 0u;
 
        if (g_start_zone_solver_wait_generation != wait_generation) {
-           rt_kprintf("[START-HANDOFF] fresh-ABS wait cancelled by newer handoff generation.\n");
+           LOG_I("[START-HANDOFF] fresh-ABS wait cancelled by newer handoff generation.\n");
            break;
        }
        if (!semantic_auto_solve_is_enabled()) {
-           rt_kprintf("[START-HANDOFF] fresh-ABS wait aborted because auto mode is off.\n");
+           LOG_I("[START-HANDOFF] fresh-ABS wait aborted because auto mode is off.\n");
            break;
        }
        if (start_zone_handoff_get_state() != START_ZONE_HANDOFF_MAP_READY) {
-           rt_kprintf("[START-HANDOFF] fresh-ABS wait aborted because handoff state=%s.\n",
+           LOG_I("[START-HANDOFF] fresh-ABS wait aborted because handoff state=%s.\n",
                       start_zone_handoff_state_name(start_zone_handoff_get_state()));
            break;
        }
        /* 30s 兜底: ABS 一直不来导致该线程永等 -> 码 6 + 退出, 让外层 handoff 走 NOMAP 超时路径 */
        if ((now_tick_ms - wait_start_tick_ms) > WAIT_FRESH_ABS_TIMEOUT_MS) {
            buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_DATA_FAIL);
-           rt_kprintf("[START-HANDOFF] fresh-ABS wait 30s timeout, ABS link dead, code 6\n");
+           LOG_I("[START-HANDOFF] fresh-ABS wait 30s timeout, ABS link dead, code 6\n");
            break;
        }
 
        if (openmv_abs_committed_snapshot_read(&snapshot) &&
            start_zone_is_fresh_abs_snapshot(&snapshot, seq_floor, now_tick_ms, &age_ms)) {
-           rt_kprintf("[START-HANDOFF] fresh ABS accepted before solver seq=%u floor=%u age=%u conf=%.2f car_g0=(%d,%d)\n",
+           LOG_I("[START-HANDOFF] fresh ABS accepted before solver seq=%u floor=%u age=%u conf=%.2f car_g0=(%d,%d)\n",
                       (unsigned int)snapshot.seq,
                       (unsigned int)seq_floor,
                       (unsigned int)age_ms,
@@ -2288,7 +2288,7 @@ static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter)
            if ((rx_seq & 0x1u) != 0u) {
                rx_seq--;
            }
-           rt_kprintf("[START-HANDOFF] waiting fresh ABS before solver seq_floor=%u rx_seq=%u state=%s\n",
+           LOG_I("[START-HANDOFF] waiting fresh ABS before solver seq_floor=%u rx_seq=%u state=%s\n",
                       (unsigned int)seq_floor,
                       (unsigned int)rx_seq,
                       start_zone_handoff_state_name(start_zone_handoff_get_state()));
@@ -2311,17 +2311,17 @@ static int return_recheck_is_active(void)
 // 自动离开发车区（无地图状态）的独立线程
 static void leave_start_zone_thread_entry(void* parameter) {
    StartZoneHandoffMode handoff_mode = start_zone_handoff_get_mode();
-   rt_kprintf("[NOMAP] Starting automatic departure from start zone (handoff_mode=%s)...\r\n",
+   LOG_I("[NOMAP] Starting automatic departure from start zone (handoff_mode=%s)...\r\n",
               start_zone_handoff_mode_name(handoff_mode));
    
    // 延时等待小车放置稳定
 //   rt_thread_mdelay(1000);
    if (!start_zone_sync_pose_from_live_abs("leave_start_before_depart")) {
-       rt_kprintf("[NOMAP] No fresh ABS before departure, fallback to existing current_position.\r\n");
+       LOG_I("[NOMAP] No fresh ABS before departure, fallback to existing current_position.\r\n");
    }
    g_start_zone_recorded_heading_deg = current_angle;
    g_start_zone_recorded_heading_valid = 1;
-   rt_kprintf("[START-ZONE] Recorded physical heading before departure: %d deg\r\n",
+   LOG_I("[START-ZONE] Recorded physical heading before departure: %d deg\r\n",
               (int)g_start_zone_recorded_heading_deg);
    
    // 第一次发车用 45cm，第二次发车用 30cm（更短距离快速移出）
@@ -2475,7 +2475,7 @@ static void leave_start_zone_thread_entry(void* parameter) {
                 }
             }
         }
-        rt_kprintf("[NOMAP] %s, moving %s globally...\r\n", zone_lbl, dir_lbl);
+        LOG_I("[NOMAP] %s, moving %s globally...\r\n", zone_lbl, dir_lbl);
         ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "%s:%s平移", zone_lbl, dir_zh);
     }
     g_depart_direction = 0;
@@ -2541,7 +2541,7 @@ static void leave_start_zone_thread_entry(void* parameter) {
     move_stop(); // 确保停止
 
    if (g_start_zone_map_ready_pending != 0u) {
-       rt_kprintf("[NOMAP] Valid map became ready during departure. Finish handoff now.\r\n");
+       LOG_I("[NOMAP] Valid map became ready during departure. Finish handoff now.\r\n");
        start_zone_handoff_complete_with_valid_map();
        return;
    }
@@ -2549,7 +2549,7 @@ static void leave_start_zone_thread_entry(void* parameter) {
    if (move_result != MOVE_RESULT_REACHED) {
        int target_x_scaled = (int)(fabsf(target_x) * 100.0f + 0.5f);
        int target_y_scaled = (int)(fabsf(target_y) * 100.0f + 0.5f);
-       rt_kprintf("[NOMAP] Departure failed: %s target=(%s%d.%02d, %s%d.%02d)\r\n",
+       LOG_I("[NOMAP] Departure failed: %s target=(%s%d.%02d, %s%d.%02d)\r\n",
                   move_result_name(move_result),
                   (target_x < 0.0f) ? "-" : "",
                   target_x_scaled / 100,
@@ -2561,13 +2561,13 @@ static void leave_start_zone_thread_entry(void* parameter) {
        start_zone_handoff_fail_and_reset("departure move failed", "发车失败 等待重试");
        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, RED, "发车失败:%s", move_result_name(move_result));
        if (semantic_manual_is_enabled()) {
-           rt_kprintf("[MANUAL] Leave-start-zone failed. Keep current state for operator retry.\r\n");
+           LOG_I("[MANUAL] Leave-start-zone failed. Keep current state for operator retry.\r\n");
        }
        return;
    }
 
    if (handoff_mode == START_ZONE_HANDOFF_MODE_OFF) {
-       rt_kprintf("[NOMAP] Handoff mode OFF: departure complete, request map after stop.\r\n");
+       LOG_I("[NOMAP] Handoff mode OFF: departure complete, request map after stop.\r\n");
        openmv_set_find_map_mode_normal();
        start_zone_handoff_enter_wait_map_after_stop("handoff mode off, request map after full departure stop",
                                                     "停稳后 等有效图",
@@ -2576,14 +2576,14 @@ static void leave_start_zone_thread_entry(void* parameter) {
    }
 
    if (start_zone_handoff_get_state() == START_ZONE_HANDOFF_DEPARTING_LEGACY) {
-       rt_kprintf("[NOMAP] Conservative gate rejected departure map. Reacquire map after stop.\r\n");
+       LOG_I("[NOMAP] Conservative gate rejected departure map. Reacquire map after stop.\r\n");
        start_zone_handoff_enter_wait_map_after_stop("conservative fallback to legacy flow, reacquire map after stop",
                                                     "保守回退 停稳拿图",
                                                     1u);
        return;
    }
 
-   rt_kprintf("[NOMAP] Departure reached max distance. Waiting valid map without blind moving.\r\n");
+   LOG_I("[NOMAP] Departure reached max distance. Waiting valid map without blind moving.\r\n");
    start_zone_handoff_enter_wait_map_after_stop("max departure distance reached, keep waiting valid map",
                                                 "到上限 等有效图",
                                                 0u);
@@ -2592,7 +2592,7 @@ static void leave_start_zone_thread_entry(void* parameter) {
 void trigger_leave_start_zone(void) {
    rt_thread_t existing_tid = rt_thread_find("leave_start");
    if (existing_tid != RT_NULL) {
-       rt_kprintf("Warning: Old leave_start thread found, deleting...\n");
+       LOG_I("Warning: Old leave_start thread found, deleting...\n");
        rt_thread_delete(existing_tid);
        rt_thread_mdelay(50);
    }
@@ -2608,7 +2608,7 @@ void trigger_leave_start_zone(void) {
    if (tid != RT_NULL) {
        rt_thread_startup(tid);
    } else {
-       rt_kprintf("Error: Failed to create leave_start thread!\n");
+       LOG_I("Error: Failed to create leave_start thread!\n");
        second_departure_set_error(SD_ERR_THREAD_CREATE_FAIL, "leave_start thread create failed");
        start_zone_handoff_set_state(START_ZONE_HANDOFF_ARMED_WAIT_NOMAP,
                                     "leave-start thread create failed, re-arm NOMAP trigger",
@@ -2654,7 +2654,7 @@ static void openmv_map_thread_entry(void* parameter) {
            } else if (((rt_tick_t)(rt_tick_get() - boot_silence_deadline)) <
                       (rt_tick_t)0x80000000u) {
                buzzer_set_persistent_error(BUZZ_DIGIT_UART8_SILENT_BOOT);
-               rt_kprintf("[UART8] boot silence: no byte in 5s, camera link suspect\r\n");
+               LOG_I("[UART8] boot silence: no byte in 5s, camera link suspect\r\n");
                boot_silence_check_armed = false;
            }
        }
@@ -2681,7 +2681,7 @@ static void openmv_map_thread_entry(void* parameter) {
        if (g_uart8_ring_overflow_flag != 0u) {
            g_uart8_ring_overflow_flag = 0u;  /* 清 flag 后下次再溢出可再触发 */
            buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
-           rt_kprintf("[UART8] ring buffer overflow detected (writer overtook reader), code 8\r\n");
+           LOG_I("[UART8] ring buffer overflow detected (writer overtook reader), code 8\r\n");
        }
 
        // 从软件环形缓冲区读取数据并解析
@@ -2700,7 +2700,7 @@ static void openmv_map_thread_entry(void* parameter) {
        }
 
        if (uart5_msg_queue_drop_count != last_uart5_drop_report) {
-           rt_kprintf("[UART5] line queue drop_count=%u\r\n",
+           LOG_I("[UART5] line queue drop_count=%u\r\n",
                       (unsigned int)uart5_msg_queue_drop_count);
            last_uart5_drop_report = uart5_msg_queue_drop_count;
        }
@@ -2711,7 +2711,7 @@ static void openmv_map_thread_entry(void* parameter) {
        }
 
        if (uart4_msg_queue_drop_count != last_uart4_drop_report) {
-           rt_kprintf("[UART4] line queue drop_count=%u\r\n",
+           LOG_I("[UART4] line queue drop_count=%u\r\n",
                       (unsigned int)uart4_msg_queue_drop_count);
            last_uart4_drop_report = uart4_msg_queue_drop_count;
        }
@@ -2746,7 +2746,7 @@ static void openmv_map_thread_entry(void* parameter) {
            // 每隔 100ms 尝试请求一次，直到 OpenART 发回稳定真实地图并完成 OK:MAP 握手
            if (current_time - last_req_map_send_time > 100) {
                uart_putstr(USART_8, (const int8*)"REQ:MAP\n");
-               // rt_kprintf("[UART8] (Retry) -> REQ:MAP\n");
+               // LOG_I("[UART8] (Retry) -> REQ:MAP\n");
                last_req_map_send_time = current_time;
            }
        }
@@ -2763,8 +2763,8 @@ static void openmv_map_thread_entry(void* parameter) {
            // 打印接收到的信息及关键标志位，方便调试"准备重扫"后不发车的问题
            extern volatile int start_zone_offset_time_ms;
            
-           // 使用 rt_kprintf 打印到 RT-Thread 终端
-           rt_kprintf("[UART8 MAP] received: %s, req_map=%d, start_zone=%d, last_valid=%d, handoff=%s\n", 
+           // 使用 LOG_I 打印到 RT-Thread 终端
+           LOG_I("[UART8 MAP] received: %s, req_map=%d, start_zone=%d, last_valid=%d, handoff=%s\n", 
                       local_buf[0]=='N' ? local_buf : "MAP_DATA", 
                       req_map_target, start_zone_offset_time_ms, openmv_last_valid,
                       start_zone_handoff_state_name(start_zone_handoff_get_state()));
@@ -2883,7 +2883,7 @@ static void openmv_map_thread_entry(void* parameter) {
                                 pose_speed_scaled = (int)(fabsf(pose_speed_cmps) * 100.0f + 0.5f);
                                 cmd_thr_scaled = (int)(fabsf(START_ZONE_HANDOFF_CONSERVATIVE_CMD_SPEED_MAX_CMPS) * 100.0f + 0.5f);
                                 pose_thr_scaled = (int)(fabsf(START_ZONE_HANDOFF_CONSERVATIVE_POSE_SPEED_MAX_CMPS) * 100.0f + 0.5f);
-                                rt_kprintf("[START-HANDOFF][CONSERVATIVE] gate=%s body_speed=%s%d.%02d pose_speed=%s%d.%02d thr=(%s%d.%02d,%s%d.%02d)\n",
+                                LOG_I("[START-HANDOFF][CONSERVATIVE] gate=%s body_speed=%s%d.%02d pose_speed=%s%d.%02d thr=(%s%d.%02d,%s%d.%02d)\n",
                                            gate_allow ? "ALLOW" : "REJECT",
                                            (body_speed_cmps < 0.0f) ? "-" : "",
                                            body_speed_scaled / 100,
@@ -2918,7 +2918,7 @@ static void openmv_map_thread_entry(void* parameter) {
                             motion_cancel_request();
                         } else if (handoff_state == START_ZONE_HANDOFF_DEPARTING_LEGACY) {
                             uart_putstr(USART_8, (const int8*)"ACK\n");
-                            rt_kprintf("[START-HANDOFF][%s] Ignore departure map and keep legacy flow until stop.\n",
+                            LOG_I("[START-HANDOFF][%s] Ignore departure map and keep legacy flow until stop.\n",
                                        start_zone_handoff_mode_name(start_zone_handoff_get_mode()));
                         } else {
                             start_zone_handoff_accept_valid_map_payload(local_buf);
@@ -2962,7 +2962,7 @@ static void openmv_map_thread_entry(void* parameter) {
                uint32_t elapsed_ms = (uint32_t)((rt_tick_get() - sd_armed_enter_tick) * 1000u / RT_TICK_PER_SECOND);
                if (elapsed_ms > SD_ARMED_NOMAP_TIMEOUT_MS) {
                    second_departure_set_error(SD_ERR_ARMED_NOMAP_TIMEOUT, "NOMAP not received within timeout");
-                   rt_kprintf("[SD-ERR] ARMED_WAIT_NOMAP timeout %dms > %dms, handoff stuck\n",
+                   LOG_I("[SD-ERR] ARMED_WAIT_NOMAP timeout %dms > %dms, handoff stuck\n",
                               (int)elapsed_ms, (int)SD_ARMED_NOMAP_TIMEOUT_MS);
                    /* 码 2 (..▬▬▬): 60s 未收到 NOMAP, 摄像头无响应或电源/接线问题。
                     * buzzer 层 5s 同 digit 限频会避免被反复打印路径刷屏 (见 buzzer.c)。 */
@@ -3103,7 +3103,7 @@ void serial_uart_init(void)
        } else {
            /* 码 8: omvmap 线程创建失败 (heap 不足 / 名字冲突), 视觉链彻底瘫 */
            buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
-           rt_kprintf("[BOOT] omvmap thread create FAILED, vision link dead, code 8\r\n");
+           LOG_I("[BOOT] omvmap thread create FAILED, vision link dead, code 8\r\n");
        }
    }
 	uart_init(USART_8, 115200, UART8_TX_D16, UART8_RX_D17);

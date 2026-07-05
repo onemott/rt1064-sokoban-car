@@ -555,6 +555,13 @@ uint32 wifi_spi_read_buffer (uint8 *buffer, uint32 length)
 }
 
 //-------------------------------------------------------------------------------------------------------------------
+// TEMP DIAG: 暴露 mutex/fifo 状态供 PWA 诊断 read_buffer 拉不到数据 (b=0)
+//-------------------------------------------------------------------------------------------------------------------
+uint8  wifi_spi_get_mutex(void)      { return (uint8)wifi_spi_mutex; }       /* 0=IDLE 1=BUSY */
+uint32 wifi_spi_get_fifo_used(void)  { return fifo_used(&wifi_spi_fifo); }  /* fifo 已用字节数 */
+uint8  wifi_spi_get_execution(void)  { return wifi_spi_fifo.execution; }     /* 0=IDLE 1=RESET 2=CLEAR 4=WRITE 8=READ */
+
+//-------------------------------------------------------------------------------------------------------------------
 // 函数简介     WiFi 模块初始化
 // 参数说明     *wifi_ssid      目标连接的 WiFi 的名称 字符串形式
 // 参数说明     *pass_word      目标连接的 WiFi 的密码 字符串形式

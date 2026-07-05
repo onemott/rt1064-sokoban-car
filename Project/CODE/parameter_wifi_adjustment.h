@@ -50,11 +50,16 @@
 /* 5ms 中断采样入口. 由 PIT_CH0 handler 在 PID_thread_entry_1 之后调用. */
 void pwa_osc_sample(void);
 
-/* ---- Param combos (ch8 on upper-computer sends 0..9 to select) ---- */
-#define PWA_COMBO_COUNT         (10)
+/* ---- Param combos (ch8 on upper-computer sends 0..19 to select) ----
+ *   combo 0-3: 4 方向 4 轮同步 PID+bias (快速调参, ch1-3=kp/ki/kd 4轮同步, ch4-7=bias)
+ *   combo 4:   max_out 4 向 + start_zone (ch1-4=max_out, ch5=start_zone, ch6-7 保留)
+ *   combo 5-7: profile 按距离档分组 (5=NORMAL/6=LONG/7=SHORT, ch1-3=FWD_BACK, ch4-6=LATERAL)
+ *   combo 8-19: 单轮 PID 微调 (4 方向 × 3 参数 kp/ki/kd, ch1-4=LF/RF/LB/RB, ch5-7 保留)
+ *   combo 20:   涵道风扇档位占空比 (NORMAL/LONG/SHORT × 左/右 = 6 路, ch1-6, ch7 保留) */
+#define PWA_COMBO_COUNT         (21)
 #define PWA_PARAM_CHANNELS      (7)   /* ch1..ch7 tune, ch8 selects combo */
 
-extern int g_pwa_combo;                 /* current combo 0..9, set by ch8 */
+extern int g_pwa_combo;                 /* current combo 0..19, set by ch8 */
 
 /* PWA 线程入口. 由 wifi_spi_demo 在 PWA_ENABLED=1 时创建 (替代 joystick 线程).
  *   独占 wifi_spi, 使用 seekfree_assistant V2 官方协议:

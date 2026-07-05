@@ -1,0 +1,3001 @@
+sdbg_load 5
+[SDBG] Loading map 5: map_6 ...
+Game Mode set to: Semantic (1)
+Position synced to Grid(5, 14), Angle: 0
+--- Raw Map ---
+################
+
+#---####-------#
+
+#-#-#----###-#-#
+
+#---#-A--C-#---#
+
+#---#-B#-#-#---#
+
+#--##--#-####-@#
+
+#--#-*----*#---#
+
+--- End Raw Map ---
+[2J[1;1H=== Solver Debug | Map: map_6 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(5,14) g1=(6,15)
+################
+#---####-------#
+#-#-#----###-#-#
+#---#-A--C-#---#
+#---#-B#-#-#---#
+#--##--#-####-@#
+#--#-*----*#---#
+#--#---##---#--#
+#--##########--#
+#-#--2-1-0---#-#
+#--------------#
+################
+---
+[SDBG] Map map_6 loaded, auto-detected mode: Semantic
+[SDBG] Use 'sdbg_solve' to compute path.
+msh >sdbg_solve
+msh >Position synced to Grid(5, 14), Angle: 0
+[SDBG] Solving map 5 in dry_run mode ...
+[SDBG] Reusing shared semantic observation planner in dry_run solve ...
+[SOLVER] solve entered before print_grid. rows=12 cols=16 boxes=3 targets=3 bombs=2 pos=(6,15)
+[DIAG-01] print_grid done, entering phase0 logic
+[SOLVER] dry_run: skip initial verify
+[PHASE0 STARTPOSE] solver_before=(6,15) proj_ok=1 obs_proj=(6,15)
+[DIAG-02] entering game mode detection
+[PHASE0] enter: demo=1 box_count=3 player=(6,15)
+[PHASE0] selected box=(4,7) observe=(4,8) best_path.size=14 alignment=3
+[PHASE0 PLAN] player=(6,15) box=(4,7) observe=(4,8) best_path=14 move_actions=13
+[PHASE0] execute first move sequence: move_actions=13
+[OBS-GUARD] obs=(4,8) tgt=(4,7) margin=%f->%f (+.痞^H<�镬釿W
+囻凨Bx坦�.艒F揊?~��)j荀�栺饶�7WT0��遨�;垆梘s(-J9;3�A肁螆�[MOVE EXEC] path=UUUU from=(6,15) to=(2,15) action=0 idx=1/4
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=LLLLLL from=(2,15) to=(2,9) action=0 idx=2/4
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=DD from=(2,9) to=(4,9) action=0 idx=3/4
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=L from=(4,9) to=(4,8) action=0 idx=4/4
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[DIAG-05] before observation turn player=(4,8) box=(4,7)
+[DIAG-06] observation turn done
+[PHASE0] dry_run: mode=Semantic
+[PREID] before match=0/3 reach=0 perfect=0 bombs=2
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Subtask FAIL: iters=16, max_open=6
+[SDBG] Deadlock prune box=(8,10) target=(10,8)
+[SDBG] Subtask FAIL: iters=16, max_open=6
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=16, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,8)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,10)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[PREIDCHK] verify source=preid-direct-bridge wall0=(8,5) wall1=(9,6) expansion=15384 bombs=2
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Subtask OK: iters=8, max_open=12, dir_changes=1, f=40
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Subtask OK: iters=30, max_open=20, dir_changes=2, f=83
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Subtask OK: iters=34, max_open=22, dir_changes=2, f=89
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,8)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,10)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,8)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,10)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[PREIDCHK] reject wall0=(8,5) wall1=(9,6) reason=physical_not_perfect node_match=3/3 phys_after=1/3 reach=3 strict=1
+[PREIDCHK] verify source=preid-direct-bridge wall0=(8,10) wall1=(9,11) expansion=15384 bombs=2
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[PREIDCHK] verify source=preid-direct-bridge wall0=(8,4) wall1=(9,5) expansion=15383 bombs=2
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Subtask OK: iters=26, max_open=19, dir_changes=4, f=93
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Subtask OK: iters=32, max_open=19, dir_changes=4, f=99
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Subtask OK: iters=36, max_open=21, dir_changes=4, f=105
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,8)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,10)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,8)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,10)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[PREIDCHK] reject wall0=(8,4) wall1=(9,5) reason=physical_not_perfect node_match=3/3 phys_after=1/3 reach=3 strict=1
+[PREIDCHK] verify source=preid-direct-bridge wall0=(8,6) wall1=(9,7) expansion=15383 bombs=2
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask OK: iters=27, max_open=19, dir_changes=4, f=83
+[SDBG] Subtask OK: iters=31, max_open=19, dir_changes=4, f=85
+[SDBG] Subtask OK: iters=35, max_open=21, dir_changes=4, f=91
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,8)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,10)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,8)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,10)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[PREIDCHK] reject wall0=(8,6) wall1=(9,7) reason=physical_not_perfect node_match=3/3 phys_after=1/3 reach=3 strict=1
+[PREIDCHK] verify source=preid-direct-bridge wall0=(8,9) wall1=(9,10) expansion=15383 bombs=2
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[PREIDCHK] verify source=preid-direct-bridge wall0=(8,11) wall1=(9,12) expansion=15383 bombs=2
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[PREIDCHK] verify source=preid-direct-bridge wall0=(8,3) wall1=(9,4) expansion=15382 bombs=2
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[PREIDCHK] verify source=preid-direct-bridge wall0=(9,2) wall1=(10,3) expansion=15384 bombs=2
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[PREID] decision nodes=51 bomb_table=40 expansion_hits=16 overlap_hits=0 verified=8 useful=0 bomb_astar=13 push_astar=54
+[PREID] stop reason=no_candidate match=0/3 reach=0 bombs=2 rejected=0 applied=0
+[OBS-GUARD] obs=(4,9) tgt=(4,10) margin=%f->%f (+.痞^H<�镬釿W
+囻凨Bx坦�.艒F揊?~��)j荀�栺饶�7WT0��遨�;垆梘s(-J9;3�A肁螆[MOVE EXEC] path=R from=(4,8) to=(4,9) action=0 idx=1/1
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[OBS-P1] accepted id='C' for box at (4,10)
+[OBS-GUARD] obs=(5,6) tgt=(5,7) margin=%f->%f (.痞^H<�镬釿W
+囻凨Bx坦�.艒F揊?~��)j荀�栺饶�7WT0��遨�;垆梘s(-J9;3�A肁螆�歔MOVE EXEC] path=U from=(4,9) to=(3,9) action=0 idx=1/3
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=LLL from=(3,9) to=(3,6) action=0 idx=2/3
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=DD from=(3,6) to=(5,6) action=0 idx=3/3
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[OBS-P1] accepted id='B' for box at (5,7)
+[OBS-GUARD] obs=(11,10) tgt=(10,10) margin=%f->%f (�镬釿W
+囻凨Bx坦�.艒F揊?~��)j荀�栺饶�7WT0��遨�;垆梘s(-J9;3�A肁螆�殑擺MOVE EXEC] path=UU from=(5,6) to=(3,6) action=0 idx=1/6
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=RRR from=(3,6) to=(3,9) action=0 idx=2/6
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=U from=(3,9) to=(2,9) action=0 idx=3/6
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=RRRRRR from=(2,9) to=(2,15) action=0 idx=4/6
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=DDDDDDDDD from=(2,15) to=(11,15) action=0 idx=5/6
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=LLLLL from=(11,15) to=(11,10) action=0 idx=6/6
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[OBS-BACKUP] obs=(11,10) tgt=(10,10) skipped margin=0 (GUARD clamped)
+[OBS-P1] accepted id='0' for digit at (10,10)
+[OBS-GUARD] obs=(11,8) tgt=(10,8) margin=%f->%f (�镬釿W
+囻凨Bx坦�.艒F揊?~��)j荀�栺饶�7WT0��遨�;垆梘s(-J9;3�A肁螆�殑攦[MOVE EXEC] path=LL from=(11,10) to=(11,8) action=0 idx=1/1
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[OBS-BACKUP] obs=(11,8) tgt=(10,8) skipped margin=0 (GUARD clamped)
+[OBS-P1] accepted id='1' for digit at (10,8)
+[OBS-CLOSURE] infer target[0] as 2 by pair-count closure
+[OBS-P1] closure inference applied after digit observation
+[OBS-P1] all verified, exiting Phase 1 loop
+[PHASE2] enter: game_mode=1 box_count=3
+[PHASE2] mapping_count=3 box_count=3
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(5,4) target=(10,10)
+[SDBG] Deadlock prune box=(9,3) target=(10,10)
+[SDBG] Deadlock prune box=(5,4) target=(10,10)
+[SDBG] Deadlock prune box=(9,3) target=(10,10)
+[SDBG] Deadlock prune box=(5,4) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=49, max_open=16
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=18, max_open=6
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=23, max_open=9
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=19, max_open=7
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=18, max_open=7
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=18, max_open=7
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Subtask FAIL: iters=18, max_open=6
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=18, max_open=7
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=18, max_open=7
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=18, max_open=7
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=20, max_open=6
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=21, max_open=6
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=21, max_open=6
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Subtask FAIL: iters=21, max_open=6
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=21, max_open=6
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=21, max_open=6
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[DECISION-P2] order_count=3 first_map=2 dist=999999 score=500059 nodes=51
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[DECISION-P2] reject map=2 box=B by executor
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[DECISION-P2] reject map=0 box=A by executor
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[DECISION-P2] reject map=1 box=C by executor
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=21, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=19, max_open=8
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=18, max_open=7
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=21, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=18, max_open=7
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=20, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=18, max_open=7
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Subtask FAIL: iters=13, max_open=6
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Subtask FAIL: iters=14, max_open=6
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=18, max_open=7
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=21, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Subtask FAIL: iters=21, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=18, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=21, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=18, max_open=7
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=18, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(5,4) target=(10,10)
+[SDBG] Deadlock prune box=(9,3) target=(10,10)
+[SDBG] Deadlock prune box=(5,4) target=(10,10)
+[SDBG] Deadlock prune box=(9,3) target=(10,10)
+[SDBG] Deadlock prune box=(5,4) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=49, max_open=16
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Subtask FAIL: iters=14, max_open=5
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Deadlock prune box=(5,13) target=(10,6)
+[SDBG] Deadlock prune box=(9,14) target=(10,6)
+[SDBG] Deadlock prune box=(5,13) target=(10,6)
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Deadlock prune box=(5,13) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Subtask FAIL: iters=51, max_open=17
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=23, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,8)
+[SDBG] Subtask FAIL: iters=17, max_open=8
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Subtask FAIL: iters=25, max_open=8
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=10, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=19, max_open=10
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK(bomb): iters=19, max_open=10
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask OK(bomb): iters=21, max_open=10
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Subtask FAIL: iters=55, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=13, max_open=9
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Subtask FAIL: iters=44, max_open=12
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask OK(bomb): iters=4, max_open=9
+[SDBG] Deadlock prune box=(8,9) target=(10,6)
+[SDBG] Deadlock prune box=(8,9) target=(10,6)
+[SDBG] Deadlock prune box=(8,9) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Subtask FAIL: iters=41, max_open=10
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(9,14) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(5,13) target=(10,6)
+[SDBG] Deadlock prune box=(5,13) target=(10,6)
+[SDBG] Deadlock prune box=(9,14) target=(10,6)
+[SDBG] Deadlock prune box=(5,13) target=(10,6)
+[SDBG] Subtask FAIL: iters=87, max_open=22
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=23, max_open=10
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Deadlock prune box=(2,6) target=(10,6)
+[SDBG] Subtask FAIL: iters=40, max_open=12
+[SDBG] Subtask OK(bomb): iters=23, max_open=10
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Subtask FAIL: iters=52, max_open=14
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask OK(bomb): iters=11, max_open=9
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Subtask FAIL: iters=43, max_open=11
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=10, max_open=9
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Subtask FAIL: iters=46, max_open=18
+[SDBG] Subtask OK(bomb): iters=10, max_open=9
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Subtask FAIL: iters=78, max_open=26
+[SDBG] Subtask OK(bomb): iters=11, max_open=9
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Subtask FAIL: iters=76, max_open=17
+[SDBG] Subtask OK(bomb): iters=11, max_open=9
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Subtask OK: iters=48, max_open=17, dir_changes=6, f=326
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=10, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=19, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=19, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=10, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=19, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=19, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask OK(bomb): iters=10, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask OK(bomb): iters=7, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask OK(bomb): iters=30, max_open=11
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask OK(bomb): iters=30, max_open=11
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=8, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=8, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask OK(bomb): iters=8, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask OK(bomb): iters=27, max_open=11
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask OK(bomb): iters=7, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=25, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask OK(bomb): iters=16, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=10
+[SDBG] Subtask FAIL: iters=32, max_open=10
+[SDBG] Subtask OK(bomb): iters=8, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=8, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask OK(bomb): iters=25, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=10
+[SDBG] Subtask FAIL: iters=32, max_open=10
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=13, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=10, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask OK(bomb): iters=23, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=23, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=11, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=11, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=4, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=10, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=21, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask OK(bomb): iters=11, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=11, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=73, max_open=19
+[SDBG] Subtask OK(bomb): iters=45, max_open=18
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=73, max_open=18
+[SDBG] Subtask FAIL: iters=73, max_open=19
+[SDBG] Subtask FAIL: iters=73, max_open=19
+[SDBG] Subtask OK(bomb): iters=35, max_open=15
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=73, max_open=18
+[SDBG] Subtask OK(bomb): iters=71, max_open=19
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=70, max_open=19
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=71, max_open=19
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=39, max_open=15
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=41, max_open=15
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=73, max_open=20
+[SDBG] Subtask OK(bomb): iters=5, max_open=11
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=73, max_open=20
+[SDBG] Subtask FAIL: iters=73, max_open=19
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=73, max_open=20
+[SDBG] Subtask OK(bomb): iters=4, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=35, max_open=15
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=12
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=55, max_open=21
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=73, max_open=20
+[SDBG] Subtask FAIL: iters=73, max_open=19
+[SDBG] Subtask FAIL: iters=73, max_open=20
+[SDBG] Subtask FAIL: iters=73, max_open=17
+[SDBG] Subtask FAIL: iters=73, max_open=17
+[SDBG] Subtask OK(bomb): iters=37, max_open=15
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=37, max_open=15
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=13
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=28, max_open=20
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=53, max_open=19
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=73, max_open=18
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=19, max_open=10
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(2,6) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=30, max_open=10
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=19, max_open=10
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(5,4) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=41, max_open=13
+[SDBG] Subtask OK(bomb): iters=10, max_open=9
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=33, max_open=11
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=34, max_open=13
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask OK: iters=35, max_open=21, dir_changes=4, f=99
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=10, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=19, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=19, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=10, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=19, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=19, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask OK(bomb): iters=10, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask OK(bomb): iters=7, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask OK(bomb): iters=30, max_open=11
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask OK(bomb): iters=30, max_open=11
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=8, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=8, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask OK(bomb): iters=8, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask OK(bomb): iters=27, max_open=11
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask OK(bomb): iters=7, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=25, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask OK(bomb): iters=16, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=10
+[SDBG] Subtask FAIL: iters=32, max_open=10
+[SDBG] Subtask OK(bomb): iters=8, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=8, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask FAIL: iters=32, max_open=11
+[SDBG] Subtask OK(bomb): iters=25, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=32, max_open=10
+[SDBG] Subtask FAIL: iters=32, max_open=10
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=13, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=10, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask OK(bomb): iters=23, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=23, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=11, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=11, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=4, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=10, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=21, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask OK(bomb): iters=11, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=11, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=73, max_open=19
+[SDBG] Subtask OK(bomb): iters=45, max_open=18
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=73, max_open=18
+[SDBG] Subtask FAIL: iters=73, max_open=19
+[SDBG] Subtask FAIL: iters=73, max_open=19
+[SDBG] Subtask OK(bomb): iters=35, max_open=15
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=73, max_open=18
+[SDBG] Subtask OK(bomb): iters=71, max_open=19
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=70, max_open=19
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=71, max_open=19
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=39, max_open=15
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=41, max_open=15
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=73, max_open=20
+[SDBG] Subtask OK(bomb): iters=5, max_open=11
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=73, max_open=20
+[SDBG] Subtask FAIL: iters=73, max_open=19
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=73, max_open=20
+[SDBG] Subtask OK(bomb): iters=4, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=35, max_open=15
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=12
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=55, max_open=21
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=73, max_open=20
+[SDBG] Subtask FAIL: iters=73, max_open=19
+[SDBG] Subtask FAIL: iters=73, max_open=20
+[SDBG] Subtask FAIL: iters=73, max_open=17
+[SDBG] Subtask FAIL: iters=73, max_open=17
+[SDBG] Subtask OK(bomb): iters=37, max_open=15
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=37, max_open=15
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=13
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=28, max_open=20
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=53, max_open=19
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=73, max_open=18
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Subtask FAIL: iters=25, max_open=8
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=19, max_open=10
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(2,6) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=30, max_open=10
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=19, max_open=10
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(5,4) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=41, max_open=13
+[SDBG] Subtask OK(bomb): iters=10, max_open=9
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=33, max_open=11
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=34, max_open=13
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask OK: iters=35, max_open=21, dir_changes=4, f=99
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Subtask FAIL: iters=25, max_open=8
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=10, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=19, max_open=10
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK(bomb): iters=19, max_open=10
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=10
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask OK(bomb): iters=21, max_open=10
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Subtask FAIL: iters=55, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=13, max_open=9
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Subtask FAIL: iters=44, max_open=12
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask OK(bomb): iters=4, max_open=9
+[SDBG] Deadlock prune box=(8,9) target=(10,6)
+[SDBG] Deadlock prune box=(8,9) target=(10,6)
+[SDBG] Deadlock prune box=(8,9) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Subtask FAIL: iters=41, max_open=10
+[SDBG] Subtask OK(bomb): iters=6, max_open=9
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(9,14) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(5,13) target=(10,6)
+[SDBG] Deadlock prune box=(5,13) target=(10,6)
+[SDBG] Deadlock prune box=(9,14) target=(10,6)
+[SDBG] Deadlock prune box=(5,13) target=(10,6)
+[SDBG] Subtask FAIL: iters=87, max_open=22
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=23, max_open=10
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Deadlock prune box=(2,6) target=(10,6)
+[SDBG] Subtask FAIL: iters=40, max_open=12
+[SDBG] Subtask OK(bomb): iters=23, max_open=10
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Subtask FAIL: iters=52, max_open=14
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask OK(bomb): iters=11, max_open=9
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Subtask FAIL: iters=43, max_open=11
+[SDBG] Subtask FAIL: iters=24, max_open=9
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask FAIL: iters=24, max_open=10
+[SDBG] Subtask OK(bomb): iters=10, max_open=9
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Subtask FAIL: iters=46, max_open=18
+[SDBG] Subtask OK(bomb): iters=10, max_open=9
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Subtask FAIL: iters=78, max_open=26
+[SDBG] Subtask OK(bomb): iters=11, max_open=9
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Subtask FAIL: iters=76, max_open=17
+[SDBG] Subtask OK(bomb): iters=11, max_open=9
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Subtask OK: iters=48, max_open=17, dir_changes=6, f=326
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=20, max_open=9
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=17, max_open=6
+[SDBG] Subtask OK: iters=2, max_open=2, dir_changes=0, f=53
+[MOVE EXEC] path=RRRRRRR from=(11,8) to=(11,15) action=0 idx=1/6
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=UUUUUUUUU from=(11,15) to=(2,15) action=0 idx=2/6
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=LLLLLL from=(2,15) to=(2,9) action=0 idx=3/6
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=DD from=(2,9) to=(4,9) action=0 idx=4/6
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=L from=(4,9) to=(4,8) action=0 idx=5/6
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=no_lateral_reposition box=(4,7) push_pos=(4,8) move_idx=-1 move=(0,0)
+[MOVE EXEC] path=L from=(4,8) to=(4,7) action=1 idx=6/6
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Deadlock prune box=(5,4) target=(10,10)
+[SDBG] Deadlock prune box=(9,3) target=(10,10)
+[SDBG] Deadlock prune box=(5,4) target=(10,10)
+[SDBG] Deadlock prune box=(9,3) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Deadlock prune box=(5,4) target=(10,10)
+[SDBG] Subtask FAIL: iters=44, max_open=14
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=7, max_open=4
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Subtask FAIL: iters=7, max_open=3
+[DECISION-P2] order_count=3 first_map=2 dist=999999 score=500059 nodes=51
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Subtask FAIL: iters=7, max_open=3
+[DECISION-P2] reject map=2 box=B by executor
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[DECISION-P2] reject map=0 box=A by executor
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[DECISION-P2] reject map=1 box=C by executor
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Subtask FAIL: iters=7, max_open=3
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Subtask FAIL: iters=7, max_open=3
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Subtask FAIL: iters=7, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Subtask FAIL: iters=7, max_open=3
+[SDBG] Subtask FAIL: iters=7, max_open=4
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Subtask FAIL: iters=8, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Subtask FAIL: iters=7, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Subtask FAIL: iters=8, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Subtask FAIL: iters=7, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Subtask FAIL: iters=8, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Subtask FAIL: iters=7, max_open=3
+[SDBG] Subtask FAIL: iters=5, max_open=3
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK: iters=24, max_open=13, dir_changes=1, f=153
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=5, max_open=7
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=22, max_open=12
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=7
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask FAIL: iters=29, max_open=14
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Deadlock prune box=(8,7) target=(10,10)
+[SDBG] Subtask OK: iters=32, max_open=23, dir_changes=1, f=171
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=16, max_open=6
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=7
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=7
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=5, max_open=7
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK(bomb): iters=5, max_open=7
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=7
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=7
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK(bomb): iters=2, max_open=6
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=7
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask OK(bomb): iters=17, max_open=7
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Subtask FAIL: iters=52, max_open=11
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask OK(bomb): iters=11, max_open=7
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Subtask FAIL: iters=41, max_open=10
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask OK(bomb): iters=6, max_open=7
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(9,14) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(5,13) target=(10,6)
+[SDBG] Deadlock prune box=(5,13) target=(10,6)
+[SDBG] Deadlock prune box=(9,14) target=(10,6)
+[SDBG] Deadlock prune box=(5,13) target=(10,6)
+[SDBG] Subtask FAIL: iters=84, max_open=22
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask OK(bomb): iters=10, max_open=7
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Subtask FAIL: iters=39, max_open=10
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask FAIL: iters=17, max_open=7
+[SDBG] Subtask OK(bomb): iters=9, max_open=7
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Subtask FAIL: iters=41, max_open=13
+[SDBG] Subtask OK(bomb): iters=9, max_open=7
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Subtask FAIL: iters=78, max_open=25
+[SDBG] Subtask OK(bomb): iters=10, max_open=7
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(9,3) target=(10,6)
+[SDBG] Deadlock prune box=(5,4) target=(10,6)
+[SDBG] Subtask FAIL: iters=73, max_open=16
+[SDBG] Subtask OK(bomb): iters=10, max_open=7
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,12) target=(10,6)
+[SDBG] Subtask OK: iters=43, max_open=17, dir_changes=6, f=250
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=7
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=7, max_open=7
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Deadlock prune box=(8,10) target=(10,8)
+[SDBG] Subtask FAIL: iters=31, max_open=13
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=5, max_open=7
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Deadlock prune box=(8,7) target=(10,8)
+[SDBG] Deadlock prune box=(8,10) target=(10,8)
+[SDBG] Subtask FAIL: iters=24, max_open=8
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=13, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=7
+[SDBG] Subtask OK: iters=26, max_open=16, dir_changes=1, f=153
+[SDBG] Subtask OK(bomb): iters=6, max_open=7
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=7
+[MOVE EXEC] path=RR from=(4,7) to=(4,9) action=0 idx=1/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=DDD from=(4,9) to=(7,9) action=0 idx=2/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=LL from=(7,9) to=(7,7) action=0 idx=3/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=U from=(7,7) to=(6,7) action=0 idx=4/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=L from=(6,7) to=(6,6) action=0 idx=5/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=no_lateral_reposition box=(7,6) push_pos=(6,6) move_idx=-1 move=(0,0)
+[MOVE EXEC] path=D from=(6,6) to=(7,6) action=1 idx=6/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=6 target=(7,5)
+[MOVE EXEC] path=L from=(7,6) to=(7,5) action=0 idx=7/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=D from=(7,5) to=(8,5) action=0 idx=8/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=lateral_detour box=(8,6) push_pos=(8,5) move_idx=6 move=(7,5)
+[MOVE EXEC] path=R from=(8,5) to=(8,6) action=1 idx=9/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=9 target=(7,6)
+[MOVE EXEC] path=U from=(8,6) to=(7,6) action=0 idx=10/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=R from=(7,6) to=(7,7) action=0 idx=11/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=lateral_detour box=(8,7) push_pos=(7,7) move_idx=9 move=(7,6)
+[MOVE EXEC] path=D from=(7,7) to=(8,7) action=1 idx=12/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[SDBG] Subtask OK: iters=33, max_open=21, dir_changes=3, f=191
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask OK: iters=31, max_open=23, dir_changes=3, f=181
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,8)
+[SDBG] Subtask OK: iters=29, max_open=17, dir_changes=1, f=169
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK: iters=26, max_open=17, dir_changes=1, f=169
+[SDBG] Subtask OK: iters=33, max_open=21, dir_changes=3, f=191
+[SDBG] Subtask OK: iters=33, max_open=21, dir_changes=3, f=191
+[SDBG] Subtask OK: iters=33, max_open=21, dir_changes=3, f=191
+[SDBG] Subtask OK: iters=33, max_open=21, dir_changes=3, f=191
+[SDBG] Subtask OK: iters=33, max_open=21, dir_changes=3, f=191
+[SDBG] Subtask OK: iters=38, max_open=22, dir_changes=3, f=191
+[SDBG] Subtask OK: iters=35, max_open=22, dir_changes=3, f=191
+[SDBG] Subtask OK: iters=33, max_open=21, dir_changes=3, f=191
+[SDBG] Subtask OK: iters=33, max_open=21, dir_changes=3, f=191
+[SDBG] Subtask OK: iters=33, max_open=21, dir_changes=3, f=191
+[SDBG] Subtask OK: iters=29, max_open=21, dir_changes=3, f=183
+[SDBG] Deadlock prune box=(8,8) target=(10,10)
+[SDBG] Deadlock prune box=(8,8) target=(10,10)
+[SDBG] Subtask OK: iters=32, max_open=22, dir_changes=3, f=195
+[SDBG] Subtask OK: iters=33, max_open=21, dir_changes=3, f=191
+[SDBG] Subtask OK: iters=29, max_open=21, dir_changes=3, f=181
+[SDBG] Deadlock prune box=(9,9) target=(10,10)
+[SDBG] Subtask OK: iters=33, max_open=21, dir_changes=3, f=191
+[SDBG] Subtask OK: iters=19, max_open=21, dir_changes=3, f=171
+[SDBG] Subtask OK: iters=21, max_open=23, dir_changes=3, f=173
+[SDBG] Subtask OK: iters=22, max_open=22, dir_changes=3, f=175
+[SDBG] Subtask OK: iters=33, max_open=21, dir_changes=3, f=189
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask OK: iters=26, max_open=17, dir_changes=1, f=169
+[DECISION-P2] order_count=3 first_map=2 dist=4 score=460 nodes=53
+[SDBG] Subtask OK: iters=26, max_open=17, dir_changes=1, f=169
+[DECISION-P2] select map=2 box=B order=0
+[MOVE EXEC] path=U from=(8,7) to=(7,7) action=0 idx=1/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=RR from=(7,7) to=(7,9) action=0 idx=2/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=UUU from=(7,9) to=(4,9) action=0 idx=3/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=LL from=(4,9) to=(4,7) action=0 idx=4/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=DDDDD from=(4,7) to=(9,7) action=1 idx=5/13
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=5 target=(11,6)
+[MOVE EXEC] path=UUUUUU from=(9,7) to=(3,7) action=0 idx=6/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=6 target=(11,6)
+[MOVE EXEC] path=RR from=(3,7) to=(3,9) action=0 idx=7/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=7 target=(11,6)
+[MOVE EXEC] path=U from=(3,9) to=(2,9) action=0 idx=8/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=8 target=(11,6)
+[MOVE EXEC] path=RRRRRR from=(2,9) to=(2,15) action=0 idx=9/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=9 target=(11,6)
+[MOVE EXEC] path=DDDDDDDDD from=(2,15) to=(11,15) action=0 idx=10/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=10 target=(11,6)
+[MOVE EXEC] path=LLLLLLLLL from=(11,15) to=(11,6) action=0 idx=11/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=U from=(11,6) to=(10,6) action=0 idx=12/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=lateral_detour box=(10,7) push_pos=(10,6) move_idx=10 move=(11,6)
+[MOVE EXEC] path=R from=(10,6) to=(10,7) action=1 idx=13/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[SDBG] Subtask OK: iters=41, max_open=22, dir_changes=3, f=187
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,10)
+[SDBG] Subtask OK: iters=36, max_open=24, dir_changes=3, f=177
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK: iters=41, max_open=22, dir_changes=3, f=187
+[SDBG] Subtask OK: iters=41, max_open=22, dir_changes=3, f=187
+[SDBG] Subtask OK: iters=41, max_open=22, dir_changes=3, f=187
+[SDBG] Subtask OK: iters=41, max_open=22, dir_changes=3, f=187
+[SDBG] Subtask OK: iters=41, max_open=22, dir_changes=3, f=187
+[SDBG] Subtask OK: iters=46, max_open=24, dir_changes=3, f=187
+[SDBG] Subtask OK: iters=43, max_open=23, dir_changes=3, f=187
+[SDBG] Subtask OK: iters=41, max_open=22, dir_changes=3, f=187
+[SDBG] Subtask OK: iters=41, max_open=22, dir_changes=3, f=187
+[SDBG] Subtask OK: iters=41, max_open=22, dir_changes=3, f=187
+[SDBG] Subtask OK: iters=34, max_open=22, dir_changes=3, f=179
+[SDBG] Deadlock prune box=(8,8) target=(10,10)
+[SDBG] Deadlock prune box=(8,8) target=(10,10)
+[SDBG] Subtask OK: iters=44, max_open=25, dir_changes=3, f=191
+[SDBG] Subtask OK: iters=41, max_open=22, dir_changes=3, f=187
+[SDBG] Subtask OK: iters=34, max_open=22, dir_changes=3, f=177
+[SDBG] Deadlock prune box=(9,9) target=(10,10)
+[SDBG] Subtask OK: iters=41, max_open=22, dir_changes=3, f=187
+[SDBG] Subtask OK: iters=20, max_open=22, dir_changes=3, f=167
+[SDBG] Subtask OK: iters=25, max_open=23, dir_changes=3, f=169
+[SDBG] Subtask OK: iters=25, max_open=23, dir_changes=3, f=171
+[SDBG] Subtask OK: iters=41, max_open=22, dir_changes=3, f=185
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[DECISION-P2] order_count=2 first_map=0 dist=4 score=500 nodes=53
+[SDBG] Subtask OK: iters=41, max_open=22, dir_changes=3, f=187
+[DECISION-P2] select map=0 box=A order=0
+[MOVE EXEC] path=UUUUUUU from=(10,7) to=(3,7) action=0 idx=1/17
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=L from=(3,7) to=(3,6) action=0 idx=2/17
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=DDDD from=(3,6) to=(7,6) action=1 idx=3/17
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=3 target=(7,5)
+[MOVE EXEC] path=L from=(7,6) to=(7,5) action=0 idx=4/17
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=D from=(7,5) to=(8,5) action=0 idx=5/17
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=lateral_detour box=(8,6) push_pos=(8,5) move_idx=3 move=(7,5)
+[MOVE EXEC] path=R from=(8,5) to=(8,6) action=1 idx=6/17
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=U from=(8,6) to=(7,6) action=0 idx=7/17
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=R from=(7,6) to=(7,7) action=0 idx=8/17
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=DD from=(7,7) to=(9,7) action=1 idx=9/17
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[MOVE EXEC] path=UUUUUU from=(9,7) to=(3,7) action=0 idx=10/17
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=RR from=(3,7) to=(3,9) action=0 idx=11/17
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=U from=(3,9) to=(2,9) action=0 idx=12/17
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=RRRRRR from=(2,9) to=(2,15) action=0 idx=13/17
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=DDDDDDDDD from=(2,15) to=(11,15) action=0 idx=14/17
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=LLLLLLLLL from=(11,15) to=(11,6) action=0 idx=15/17
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=U from=(11,6) to=(10,6) action=0 idx=16/17
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=RRR from=(10,6) to=(10,9) action=1 idx=17/17
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[SDBG] Deadlock prune box=(5,11) target=(10,6)
+[SDBG] Subtask FAIL: iters=2, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Subtask OK: iters=53, max_open=29, dir_changes=2, f=90
+[CHAIN-UNLOCK] phase2-proactive-chain box=C chain=1 wall0=(6,11)
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Subtask OK: iters=53, max_open=29, dir_changes=2, f=90
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[MOVE EXEC] path=LL from=(10,9) to=(10,7) action=0 idx=1/7
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=UUU from=(10,7) to=(7,7) action=0 idx=2/7
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=RRR from=(7,7) to=(7,10) action=0 idx=3/7
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=D from=(7,10) to=(8,10) action=0 idx=4/7
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=R from=(8,10) to=(8,11) action=0 idx=5/7
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=no_lateral_reposition box=(7,11) push_pos=(8,11) move_idx=-1 move=(0,0)
+[MOVE EXEC] path=U from=(8,11) to=(7,11) action=1 idx=6/7
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[DECISION-P2] order_count=1 first_map=1 dist=7 score=800 nodes=52
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Deadlock prune box=(8,10) target=(10,6)
+[SDBG] Subtask OK: iters=53, max_open=29, dir_changes=2, f=72
+[DECISION-P2] select map=1 box=C order=0
+[MOVE EXEC] path=UUU from=(7,11) to=(4,11) action=0 idx=1/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=LLL from=(4,11) to=(4,8) action=1 idx=2/13
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[MOVE EXEC] path=U from=(4,8) to=(3,8) action=0 idx=3/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=L from=(3,8) to=(3,7) action=0 idx=4/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=DDDDDD from=(3,7) to=(9,7) action=1 idx=5/13
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=5 target=(11,8)
+[MOVE EXEC] path=UUUUUU from=(9,7) to=(3,7) action=0 idx=6/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=6 target=(11,8)
+[MOVE EXEC] path=RR from=(3,7) to=(3,9) action=0 idx=7/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=7 target=(11,8)
+[MOVE EXEC] path=U from=(3,9) to=(2,9) action=0 idx=8/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=8 target=(11,8)
+[MOVE EXEC] path=RRRRRR from=(2,9) to=(2,15) action=0 idx=9/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=9 target=(11,8)
+[MOVE EXEC] path=DDDDDDDDD from=(2,15) to=(11,15) action=0 idx=10/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=10 target=(11,8)
+[MOVE EXEC] path=LLLLLLL from=(11,15) to=(11,8) action=0 idx=11/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=U from=(11,8) to=(10,8) action=0 idx=12/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=lateral_detour box=(10,7) push_pos=(10,8) move_idx=10 move=(11,8)
+[MOVE EXEC] path=L from=(10,8) to=(10,7) action=1 idx=13/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PHASE2] while loop exited, entering Phase 3
+[SOLVER] dry_run: skip Phase 3 return
+[SDBG] TOTAL elapsed_ms=13213 (dry_run end)
+[SDBG]   build_ms=0 core_ms=0 (N/A)
+[SDBG] Solve ended. Replay frames: 95, moves: 94
+[SDBG] Use 'sdbg_step' to step, 'sdbg_auto' to auto-play

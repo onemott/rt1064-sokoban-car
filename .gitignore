@@ -69,3 +69,5 @@ openartplus_map/【例程】OpenART Plus例程/
 
 # .workbuddy/ - IDE plugin work logs (auto-generated session notes), keep local only
 .workbuddy/
+# UV4 CLI build/flash logs (Claude 临时产物, 不进仓)
+*_claude.log

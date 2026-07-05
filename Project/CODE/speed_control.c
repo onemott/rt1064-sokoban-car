@@ -446,18 +446,25 @@ void encoder_init(void) {
   encoder_quad_init(ENCODER_3, ENCODER_3_LSB, ENCODER_3_DIR);
   encoder_quad_init(ENCODER_4, ENCODER_4_LSB, ENCODER_4_DIR);
   
+#if !FOLLOWER_DISABLED
   // Follower wheels encoders: ENCODER_5(右从动轮 朝前 B18/B19), ENCODER_6(左从动轮 朝侧 C9/C10)
+  //   2026-07-04: 加 FOLLOWER_DISABLED 保护. 从动轮已拆时不再初始化 ENCODER_5/6,
+  //   避免 encoder_quad_init 的 QTMR_Deinit+StartTimer 干扰 duct_fan_init 对 QTIMER4 ch0 的 PWM 配置.
   encoder_quad_init(ENCODER_5, ENCODER_5_LSB, ENCODER_5_DIR);
   encoder_quad_init(ENCODER_6, ENCODER_6_LSB, ENCODER_6_DIR);
+#endif
 #else
   encoder_dir_init(ENCODER_1, ENCODER_1_LSB, ENCODER_1_DIR);
   encoder_dir_init(ENCODER_2, ENCODER_2_LSB, ENCODER_2_DIR);
   encoder_dir_init(ENCODER_3, ENCODER_3_LSB, ENCODER_3_DIR);
   encoder_dir_init(ENCODER_4, ENCODER_4_LSB, ENCODER_4_DIR);
   
+#if !FOLLOWER_DISABLED
   // Follower wheels encoders: ENCODER_5(右从动轮 朝前 B18/B19), ENCODER_6(左从动轮 朝侧 C9/C10)
+  //   2026-07-04: 加 FOLLOWER_DISABLED 保护 (见上方 ENCODER_MODE_QUAD 分支同名注释).
   encoder_dir_init(ENCODER_5, ENCODER_5_LSB, ENCODER_5_DIR);
   encoder_dir_init(ENCODER_6, ENCODER_6_LSB, ENCODER_6_DIR);
+#endif
 #endif
 }
 extern volatile int temp_angle,temp_speed;
@@ -547,8 +554,14 @@ void PID_thread_entry_1(void *arg) {
     encoder_clear_count(ENCODER_2);
     encoder_clear_count(ENCODER_3);
     encoder_clear_count(ENCODER_4);
+#if !FOLLOWER_DISABLED
+    // 2026-07-04: 加 FOLLOWER_DISABLED 保护. 从动轮已拆时不清 ENCODER_5/6 的 CNTR.
+    //   否则 encoder_clear_count(ENCODER_6) 每 5ms 清 QTIMER4 ch0 (C9) 的计数器,
+    //   导致 duct_fan 的 QTIMER4 ch0 PWM 永远计不到 COMP 值, OFLAG 不翻转, C9 无输出.
+    //   同理 ENCODER_5 清 QTIMER3 ch2 (B18). 拆从动轮后这两个 CNTR 不需要清.
     encoder_clear_count(ENCODER_5);
     encoder_clear_count(ENCODER_6);
+#endif
 
     pid_tuning_control_pre_update();
 	

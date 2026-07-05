@@ -39,7 +39,7 @@ static void pid_tuning_handle_key_steps(void)
         kprintf_signed_x100(snapshot.target, target_sign, sizeof(target_sign), &target_int, &target_frac);
         kprintf_signed_x100(snapshot.feedback, feedback_sign, sizeof(feedback_sign), &feedback_int, &feedback_frac);
         kprintf_signed_x100(snapshot.error, error_sign, sizeof(error_sign), &error_int, &error_frac);
-        rt_kprintf("[PID_TUNING] KEY1 +step mode=%s wheel=%s target=%s%d.%02d feedback=%s%d.%02d error=%s%d.%02d\r\n",
+        LOG_I("[PID_TUNING] KEY1 +step mode=%s wheel=%s target=%s%d.%02d feedback=%s%d.%02d error=%s%d.%02d\r\n",
                    pid_tuning_mode_name(),
                    pid_tuning_wheel_name(),
                    target_sign, target_int, target_frac,
@@ -52,7 +52,7 @@ static void pid_tuning_handle_key_steps(void)
         kprintf_signed_x100(snapshot.target, target_sign, sizeof(target_sign), &target_int, &target_frac);
         kprintf_signed_x100(snapshot.feedback, feedback_sign, sizeof(feedback_sign), &feedback_int, &feedback_frac);
         kprintf_signed_x100(snapshot.error, error_sign, sizeof(error_sign), &error_int, &error_frac);
-        rt_kprintf("[PID_TUNING] KEY2 -step mode=%s wheel=%s target=%s%d.%02d feedback=%s%d.%02d error=%s%d.%02d\r\n",
+        LOG_I("[PID_TUNING] KEY2 -step mode=%s wheel=%s target=%s%d.%02d feedback=%s%d.%02d error=%s%d.%02d\r\n",
                    pid_tuning_mode_name(),
                    pid_tuning_wheel_name(),
                    target_sign, target_int, target_frac,
@@ -409,7 +409,7 @@ static void display_overlay_toggle_mode(void)
     g_display_overlay_mode = (g_display_overlay_mode == DISPLAY_MODE_DIAGNOSTIC) ?
                              DISPLAY_MODE_RACE :
                              DISPLAY_MODE_DIAGNOSTIC;
-    rt_kprintf("[DISPLAY] overlay mode => %s\r\n",
+    LOG_I("[DISPLAY] overlay mode => %s\r\n",
                display_overlay_mode_name(g_display_overlay_mode));
     ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "显示:%s",
                   display_overlay_mode_name(g_display_overlay_mode));
@@ -598,7 +598,7 @@ static void abs_timing_stats_update_and_maybe_print(AbsTimingStats *stats,
         period_est_avg = stats->period_est_sum / (int)stats->interval_count;
     }
 
-    rt_kprintf("[ABS STAT] n=%d age=%d/%d/%d dt=%d/%d/%d frame=%d/%d/%d per=%d/%d/%d seq=%d->%d stall=%d odd=%d small=%d\r\n",
+    LOG_I("[ABS STAT] n=%d age=%d/%d/%d dt=%d/%d/%d frame=%d/%d/%d per=%d/%d/%d seq=%d->%d stall=%d odd=%d small=%d\r\n",
                (int)stats->sample_count,
                stats->age_min, age_avg, stats->age_max,
                stats->dt_min, dt_avg, stats->dt_max,
@@ -647,6 +647,9 @@ void main(void)
   motor_control_init();
   encoder_init();
   Pid_Init();
+#if DUCT_FAN_ENABLED
+  duct_fan_init();    // 涵道风扇 PWM 初始化 (motor_control_init 后, pit_init 前)
+#endif
   pit_init();
   imu963ra_thread();
 #if IMU2_ENABLED
@@ -663,7 +666,7 @@ void main(void)
   if (!pid_tuning_mode_is_enabled()) {
     serial_uart_init();
   } else {
-    rt_kprintf("[PID_TUNING] exclusive mode enabled. mode=%s wheel=%s display=%d\r\n",
+    LOG_I("[PID_TUNING] exclusive mode enabled. mode=%s wheel=%s display=%d\r\n",
                pid_tuning_mode_name(),
                pid_tuning_wheel_name(),
                display_enabled ? 1 : 0);
@@ -730,15 +733,21 @@ void main(void)
         }
         else if(rt_sem_trytake(key2_sem) == RT_EOK)
         {
-#if PHOTO_RELAY_ENABLED
-            uart_putchar(USART_4, 's');
+            // KEY2: 涵道风扇开关 toggle (上电默认关, 发车前按一次开启, 再按一次关闭)
+            //   起步瞬间涵道已在作用, 两全其美: 既按需开启, 又保证发车即有下压力.
+            // 原功能 (请求摄像头识别物体+数字) 已注释保留, 如需恢复取消下方注释:
+            // #if PHOTO_RELAY_ENABLED
+            //     uart_putchar(USART_4, 's');
+            //     buzzer_try_send(1);
+            // #else
+            //     openmv_request_object_identification();
+            //     openmv_request_digit_identification();
+            //     ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "request Both");
+            //     buzzer_try_send(1);
+            // #endif
+            int armed = duct_fan_toggle();
+            LOG_I("[DUCT_FAN] KEY2 toggle -> %s\r\n", armed ? "ARMED (on)" : "DISARMED (off)");
             buzzer_try_send(1);
-#else
-            openmv_request_object_identification();
-            openmv_request_digit_identification();
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "request Both");
-            buzzer_try_send(1);
-#endif
         }
         else if(rt_sem_trytake(key3_sem) == RT_EOK)
         {
@@ -753,27 +762,27 @@ void main(void)
             // 单步调试：继续推进到下一个自然动作断点
             if (visual_debug_is_hold_mode()) {
                 visual_clear_target();
-                rt_kprintf("[MANUAL] KEY3 cleared held visual target before continue.\r\n");
+                LOG_I("[MANUAL] KEY3 cleared held visual target before continue.\r\n");
             }
             int ret = semantic_manual_continue();
             if (ret == 0) {
-                rt_kprintf("[MANUAL] KEY3 continue natural step. state=%s solver=%d,%d->%d,%d vis=%s req=%d,%d cam=%d,%d\r\n",
+                LOG_I("[MANUAL] KEY3 continue natural step. state=%s solver=%d,%d->%d,%d vis=%s req=%d,%d cam=%d,%d\r\n",
                            semantic_manual_get_state_name(),
                            solver_current_row, solver_current_col,
                            solver_next_target_row, solver_next_target_col,
                            visual_debug_get_protocol_name(),
                            visual_debug_get_target_row(), visual_debug_get_target_col(),
                            openmv_car_target_row, openmv_car_target_col);
-                rt_kprintf("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
+                LOG_I("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
                            is_pose_observer_enabled(), is_visual_target_tracking_enabled());
                 buzzer_try_send(1);
             } else {
-                rt_kprintf("[MANUAL] KEY3 ignored. ret=%d state=%s vis=%s req=%d,%d cam=%d,%d\r\n",
+                LOG_I("[MANUAL] KEY3 ignored. ret=%d state=%s vis=%s req=%d,%d cam=%d,%d\r\n",
                            ret, semantic_manual_get_state_name(),
                            visual_debug_get_protocol_name(),
                            visual_debug_get_target_row(), visual_debug_get_target_col(),
                            openmv_car_target_row, openmv_car_target_col);
-                rt_kprintf("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
+                LOG_I("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
                            is_pose_observer_enabled(), is_visual_target_tracking_enabled());
                 buzzer_try_send(2);
             }
@@ -784,27 +793,27 @@ void main(void)
             if (semantic_manual_is_waiting_visual_segment()) {
                 if (visual_debug_is_hold_mode()) {
                     visual_clear_target();
-                    rt_kprintf("[MANUAL] KEY4 cleared held visual target before segment continue.\r\n");
+                    LOG_I("[MANUAL] KEY4 cleared held visual target before segment continue.\r\n");
                 }
                 int ret = semantic_manual_continue();
                 if (ret == 0) {
-                    rt_kprintf("[MANUAL] KEY4 continue visual segment. state=%s solver=%d,%d->%d,%d vis=%s req=%d,%d cam=%d,%d\r\n",
+                    LOG_I("[MANUAL] KEY4 continue visual segment. state=%s solver=%d,%d->%d,%d vis=%s req=%d,%d cam=%d,%d\r\n",
                                semantic_manual_get_state_name(),
                                solver_current_row, solver_current_col,
                                solver_next_target_row, solver_next_target_col,
                                visual_debug_get_protocol_name(),
                                visual_debug_get_target_row(), visual_debug_get_target_col(),
                                openmv_car_target_row, openmv_car_target_col);
-                    rt_kprintf("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
+                    LOG_I("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
                                is_pose_observer_enabled(), is_visual_target_tracking_enabled());
                     buzzer_try_send(1);
                 } else {
-                    rt_kprintf("[MANUAL] KEY4 segment continue ignored. ret=%d state=%s vis=%s req=%d,%d cam=%d,%d\r\n",
+                    LOG_I("[MANUAL] KEY4 segment continue ignored. ret=%d state=%s vis=%s req=%d,%d cam=%d,%d\r\n",
                                ret, semantic_manual_get_state_name(),
                                visual_debug_get_protocol_name(),
                                visual_debug_get_target_row(), visual_debug_get_target_col(),
                                openmv_car_target_row, openmv_car_target_col);
-                    rt_kprintf("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
+                    LOG_I("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
                                is_pose_observer_enabled(), is_visual_target_tracking_enabled());
                     buzzer_try_send(2);
                 }
@@ -814,7 +823,7 @@ void main(void)
                 uint32_t key4_now_tick = rt_tick_get();
                 OpenmvAbsDebugSnapshot key4_abs_debug = {0};
                 int key4_abs_ok = openmv_abs_debug_snapshot_read(&key4_abs_debug);
-                rt_kprintf("[KEY4 MAIN] src=phy/manual state=%s abs_rx=%d abs_ok=%d abs_seq=%d car_seq=%d\r\n",
+                LOG_I("[KEY4 MAIN] src=phy/manual state=%s abs_rx=%d abs_ok=%d abs_seq=%d car_seq=%d\r\n",
                            semantic_manual_get_state_name(),
                            key4_abs_ok ? key4_abs_debug.valid : 0,
                            key4_abs_ok ? key4_abs_debug.parse_ok : 0,
@@ -822,23 +831,23 @@ void main(void)
                            (int)openmv_car_update_seq);
                 int ret = semantic_manual_request_phase0_start_from_source("phy/manual", key4_now_tick);
                 if (ret == 0) {
-                    rt_kprintf("[MANUAL] KEY4 phase0 start. state=%s solver=%d,%d->%d,%d vis=%s req=%d,%d cam=%d,%d\r\n",
+                    LOG_I("[MANUAL] KEY4 phase0 start. state=%s solver=%d,%d->%d,%d vis=%s req=%d,%d cam=%d,%d\r\n",
                                semantic_manual_get_state_name(),
                                solver_current_row, solver_current_col,
                                solver_next_target_row, solver_next_target_col,
                                visual_debug_get_protocol_name(),
                                visual_debug_get_target_row(), visual_debug_get_target_col(),
                                openmv_car_target_row, openmv_car_target_col);
-                    rt_kprintf("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
+                    LOG_I("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
                                is_pose_observer_enabled(), is_visual_target_tracking_enabled());
                     buzzer_try_send(1);
                 } else {
-                    rt_kprintf("[MANUAL] KEY4 ignored. ret=%d state=%s vis=%s req=%d,%d cam=%d,%d\r\n",
+                    LOG_I("[MANUAL] KEY4 ignored. ret=%d state=%s vis=%s req=%d,%d cam=%d,%d\r\n",
                                ret, semantic_manual_get_state_name(),
                                visual_debug_get_protocol_name(),
                                visual_debug_get_target_row(), visual_debug_get_target_col(),
                                openmv_car_target_row, openmv_car_target_col);
-                    rt_kprintf("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
+                    LOG_I("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
                                is_pose_observer_enabled(), is_visual_target_tracking_enabled());
                     buzzer_try_send(2);
                 }

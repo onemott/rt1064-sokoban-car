@@ -1,0 +1,408 @@
+sdbg_load 11
+[SDBG] Loading map 11: map_12 ...
+Game Mode set to: Semantic (1)
+Position synced to Grid(6, 1), Angle: 0
+--- Raw Map ---
+################
+
+#--------------#
+
+#--------#---D-#
+
+#-#B#----#3----#
+
+#-*##1--B-##---#
+
+#---#----------#
+
+#@-----01------#
+
+--- End Raw Map ---
+[2J[1;1H=== Solver Debug | Map: map_12 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(6,1) g1=(7,2)
+################
+#--------------#
+#--------#---D-#
+#-#B#----#3----#
+#-*##1--B-##---#
+#---#----------#
+#@-----01------#
+#----------#---#
+#---#A---*-#---#
+#---*#----A#-0-#
+#----------#---#
+################
+---
+[SDBG] Map map_12 loaded, auto-detected mode: Semantic
+[SDBG] Use 'sdbg_solve' to compute path.
+msh >sdbg_solve
+msh >Position synced to Grid(6, 1), Angle: 0
+[SDBG] Solving map 11 in dry_run mode ...
+[SDBG] Reusing shared semantic observation planner in dry_run solve ...
+[SOLVER] solve entered before print_grid. rows=12 cols=16 boxes=5 targets=5 bombs=3 pos=(7,2)
+[DIAG-01] print_grid done, entering phase0 logic
+[SOLVER] dry_run: skip initial verify
+[PHASE0 STARTPOSE] solver_before=(7,2) proj_ok=1 obs_proj=(7,2)
+[DIAG-02] entering game mode detection
+[PHASE0] enter: demo=1 box_count=5 player=(7,2)
+[PHASE0] selected box=(9,6) observe=(8,6) best_path.size=6 alignment=0
+[PHASE0 PLAN] player=(7,2) box=(9,6) observe=(8,6) best_path=6 move_actions=5
+[PHASE0] execute first move sequence: move_actions=5
+[OBS-GUARD] obs=(8,6) tgt=(9,6) margin=%f->%f (^H<�镬釿W
+囻凨Bx坦�.艒F揊?~��)j荀�栺饶�7WT0��遨�;垆梘s(-J9;3�A肁螆�殑攦[MOVE EXEC] path=D from=(7,2) to=(8,2) action=0 idx=1/2
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=RRRR from=(8,2) to=(8,6) action=0 idx=2/2
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[DIAG-05] before observation turn player=(8,6) box=(9,6)
+[DIAG-06] observation turn done
+[PHASE0] dry_run: mode=Semantic
+[PREID] before match=5/5 reach=25 perfect=1 bombs=3
+[PREID] defer reason=multi_box_graph_perfect boxes=5 targets=5 reach=25 bombs=3
+[OBS-GUARD] obs=(6,6) tgt=(5,6) margin=%f->%f (痞^H<�镬釿W
+囻凨Bx坦�.艒F揊?~��)j荀�栺饶�7WT0��遨�;垆梘s(-J9;3�A肁螆�殑[MOVE EXEC] path=UU from=(8,6) to=(6,6) action=0 idx=1/1
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[OBS-BACKUP] obs=(6,6) tgt=(5,6) margin=%f back=%f dir=(1,0) (natural-obs)
+[OBS-P1] accepted id='1' for digit at (5,6)
+[OBS-GUARD] obs=(6,9) tgt=(5,9) margin=%f->%f (痞^H<�镬釿W
+囻凨Bx坦�.艒F揊?~��)j荀�栺饶�7WT0��遨�;垆梘s(-J9;3�A肁螆�殑[MOVE EXEC] path=RRR from=(6,6) to=(6,9) action=0 idx=1/1
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[OBS-P1] accepted id='B' for box at (5,9)
+[OBS-GUARD] obs=(6,9) tgt=(7,9) margin=%f->%f (痞^H<�镬釿W
+囻凨Bx坦�.艒F揊?~��)j荀�栺饶�7WT0��遨�;垆梘s(-J9;3�A肁螆�殑[OBS-BACKUP] obs=(6,9) tgt=(7,9) skipped margin=0 (GUARD clamped)
+[OBS-P1] accepted id='1' for digit at (7,9)
+[OBS-GUARD] obs=(6,8) tgt=(7,8) margin=%f->%f (痞^H<�镬釿W
+囻凨Bx坦�.艒F揊?~��)j荀�栺饶�7WT0��遨�;垆梘s(-J9;3�A肁螆�殑[MOVE EXEC] path=L from=(6,9) to=(6,8) action=0 idx=1/1
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[OBS-BACKUP] obs=(6,8) tgt=(7,8) margin=%f back=%f dir=(1,0) (natural-obs)
+[OBS-P1] accepted id='0' for digit at (7,8)
+[OBS-GUARD] obs=(9,11) tgt=(10,11) margin=%f->%f (H<�镬釿W
+囻凨Bx坦�.艒F揊?~��)j荀�栺饶�7WT0��遨�;垆梘s(-J9;3�A肁螆�殑[MOVE EXEC] path=RRR from=(6,8) to=(6,11) action=0 idx=1/2
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=DDD from=(6,11) to=(9,11) action=0 idx=2/2
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[OBS-P1] accepted id='A' for box at (10,11)
+[OBS-GUARD] obs=(4,14) tgt=(3,14) margin=%f->%f (+.痞^H<�镬釿W
+囻凨Bx坦�.艒F揊?~��)j荀�栺饶�7WT0��遨�;垆梘s(-J9;3�A肁蝃MOVE EXEC] path=UUU from=(9,11) to=(6,11) action=0 idx=1/3
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=RRR from=(6,11) to=(6,14) action=0 idx=2/3
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=UU from=(6,14) to=(4,14) action=0 idx=3/3
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[OBS-P1] accepted id='D' for box at (3,14)
+[OBS-CLOSURE] infer box[1] as B by pair-count closure
+[OBS-P1] closure inference applied after box observation
+[OBS-GUARD] obs=(4,12) tgt=(4,11) margin=%f->%f (+.痞^H<�镬釿W
+囻凨Bx坦�.艒F揊?~��)j荀�栺饶�7WT0��遨�;垆梘s(-J9;3�A肁蝃MOVE EXEC] path=LL from=(4,14) to=(4,12) action=0 idx=1/1
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[OBS-BACKUP] obs=(4,12) tgt=(4,11) margin=%f back=%f dir=(1,0) (natural-obs)
+[OBS-P1] accepted id='3' for digit at (4,11)
+[OBS-CLOSURE] infer target[4] as 0 by pair-count closure
+[OBS-P1] closure inference applied after digit observation
+[OBS-P1] all verified, exiting Phase 1 loop
+[PHASE2] enter: game_mode=1 box_count=5
+[PHASE2] mapping_count=5 box_count=5
+[SDBG] Subtask OK: iters=8, max_open=16, dir_changes=1, f=23
+[SDBG] Subtask OK: iters=8, max_open=16, dir_changes=1, f=23
+[SDBG] Subtask OK: iters=8, max_open=16, dir_changes=1, f=23
+[SDBG] Subtask OK: iters=8, max_open=16, dir_changes=1, f=23
+[SDBG] Subtask OK: iters=8, max_open=16, dir_changes=1, f=23
+[SDBG] Subtask OK: iters=8, max_open=16, dir_changes=1, f=23
+[SDBG] Subtask OK: iters=8, max_open=16, dir_changes=1, f=23
+[SDBG] Subtask OK: iters=8, max_open=16, dir_changes=1, f=23
+[SDBG] Subtask OK: iters=8, max_open=16, dir_changes=1, f=23
+[SDBG] Subtask OK: iters=8, max_open=16, dir_changes=1, f=23
+[SDBG] Subtask OK: iters=8, max_open=16, dir_changes=1, f=23
+[SDBG] Subtask OK: iters=8, max_open=16, dir_changes=1, f=23
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK: iters=3, max_open=7, dir_changes=0, f=20
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK: iters=11, max_open=19, dir_changes=2, f=161
+[DECISION-P2] order_count=5 first_map=2 dist=0 score=20 nodes=37
+[SDBG] Subtask OK: iters=3, max_open=7, dir_changes=0, f=20
+[DECISION-P2] select map=2 box=B order=0
+[MOVE EXEC] path=UU from=(4,12) to=(2,12) action=0 idx=1/4
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=LLL from=(2,12) to=(2,9) action=0 idx=2/4
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=DD from=(2,9) to=(4,9) action=0 idx=3/4
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=DD from=(4,9) to=(6,9) action=1 idx=4/4
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[SDBG] Subtask OK: iters=8, max_open=16, dir_changes=1, f=33
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=10, max_open=20
+[SDBG] Subtask OK: iters=8, max_open=16, dir_changes=1, f=33
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=10, max_open=20
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=18
+[SDBG] Subtask OK: iters=6, max_open=14, dir_changes=1, f=29
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=18
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=66, max_open=54
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=28, max_open=38
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=295, max_open=65
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=3, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=16
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=18
+[SDBG] Subtask OK: iters=6, max_open=14, dir_changes=1, f=29
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=18
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=41
+[CHAIN-UNLOCK] phase2-proactive-chain box=B chain=1 wall0=(5,4)
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=10, max_open=20
+[SDBG] Subtask OK: iters=8, max_open=16, dir_changes=1, f=33
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=10, max_open=20
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=41
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=284, max_open=78
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=18
+[SDBG] Subtask OK: iters=6, max_open=14, dir_changes=1, f=29
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=18
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=66, max_open=54
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=28, max_open=38
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=295, max_open=65
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=3, max_open=9
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=16
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=18
+[SDBG] Subtask OK: iters=6, max_open=14, dir_changes=1, f=29
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=18
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[MOVE EXEC] path=D from=(6,9) to=(7,9) action=0 idx=1/5
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=LLLLLLL from=(7,9) to=(7,2) action=0 idx=2/5
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=UU from=(7,2) to=(5,2) action=0 idx=3/5
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=no_lateral_reposition box=(5,3) push_pos=(5,2) move_idx=-1 move=(0,0)
+[MOVE EXEC] path=R from=(5,2) to=(5,3) action=1 idx=4/5
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[SDBG] Subtask OK: iters=10, max_open=22, dir_changes=1, f=51
+[SDBG] Subtask OK: iters=8, max_open=16, dir_changes=1, f=47
+[SDBG] Subtask OK: iters=10, max_open=22, dir_changes=1, f=51
+[SDBG] Subtask OK: iters=10, max_open=22, dir_changes=1, f=51
+[SDBG] Subtask OK: iters=10, max_open=22, dir_changes=1, f=51
+[SDBG] Subtask OK: iters=10, max_open=22, dir_changes=1, f=51
+[SDBG] Subtask OK: iters=10, max_open=22, dir_changes=1, f=51
+[SDBG] Subtask OK: iters=10, max_open=22, dir_changes=1, f=51
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=27
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK: iters=11, max_open=19, dir_changes=2, f=161
+[DECISION-P2] order_count=4 first_map=3 dist=1 score=140 nodes=36
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[DECISION-P2] reject map=3 box=A by executor
+[SDBG] Subtask OK: iters=10, max_open=22, dir_changes=1, f=51
+[DECISION-P2] select map=0 box=D order=1
+[MOVE EXEC] path=DD from=(5,3) to=(7,3) action=0 idx=1/7
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=RRRRRRRRRRRR from=(7,3) to=(7,15) action=0 idx=2/7
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=UUUU from=(7,15) to=(3,15) action=0 idx=3/7
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=LLL from=(3,15) to=(3,12) action=1 idx=4/7
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=4 target=(2,12)
+[MOVE EXEC] path=U from=(3,12) to=(2,12) action=0 idx=5/7
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=L from=(2,12) to=(2,11) action=0 idx=6/7
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=lateral_detour box=(3,11) push_pos=(2,11) move_idx=4 move=(2,12)
+[MOVE EXEC] path=D from=(2,11) to=(3,11) action=1 idx=7/7
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=55
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=25, max_open=53
+[SDBG] Subtask OK: iters=6, max_open=10, dir_changes=2, f=47
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=25, max_open=53
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=71, max_open=57
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=35, max_open=35
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=298, max_open=69
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=4, max_open=12
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=11, max_open=31
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK: iters=6, max_open=14, dir_changes=1, f=43
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=18
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK: iters=6, max_open=14, dir_changes=1, f=43
+[CHAIN-UNLOCK] phase2-proactive-chain box=A chain=1 wall0=(10,6)
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=25, max_open=53
+[SDBG] Subtask OK: iters=6, max_open=10, dir_changes=2, f=47
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=25, max_open=53
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK: iters=6, max_open=14, dir_changes=1, f=43
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=18
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=71, max_open=57
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=35, max_open=35
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=298, max_open=69
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=4, max_open=12
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=11, max_open=31
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK: iters=6, max_open=14, dir_changes=1, f=43
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[SDBG] Subtask OK(bomb): iters=6, max_open=18
+[SDBG] Subtask OK(bomb): iters=1, max_open=1
+[MOVE EXEC] path=U from=(3,11) to=(2,11) action=0 idx=1/7
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=LL from=(2,11) to=(2,9) action=0 idx=2/7
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=DDDDDD from=(2,9) to=(8,9) action=0 idx=3/7
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=LLLLL from=(8,9) to=(8,4) action=0 idx=4/7
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=DD from=(8,4) to=(10,4) action=0 idx=5/7
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=no_lateral_reposition box=(10,5) push_pos=(10,4) move_idx=-1 move=(0,0)
+[MOVE EXEC] path=R from=(10,4) to=(10,5) action=1 idx=6/7
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=37
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=37
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=37
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=37
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=37
+[SDBG] Subtask OK: iters=5, max_open=11, dir_changes=1, f=17
+[SDBG] Subtask OK: iters=10, max_open=20, dir_changes=2, f=147
+[DECISION-P2] order_count=3 first_map=3 dist=1 score=140 nodes=35
+[SDBG] Subtask OK: iters=5, max_open=11, dir_changes=1, f=17
+[DECISION-P2] select map=3 box=A order=0
+[MOVE EXEC] path=R from=(10,5) to=(10,6) action=0 idx=1/5
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=UU from=(10,6) to=(8,6) action=1 idx=2/5
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[MOVE EXEC] path=L from=(8,6) to=(8,5) action=0 idx=3/5
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=U from=(8,5) to=(7,5) action=0 idx=4/5
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=RR from=(7,5) to=(7,7) action=1 idx=5/5
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=35
+[SDBG] Subtask OK: iters=11, max_open=19, dir_changes=2, f=149
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=35
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=35
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=35
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=35
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=35
+[SDBG] Subtask OK: iters=11, max_open=19, dir_changes=2, f=149
+[DECISION-P2] order_count=2 first_map=4 dist=3 score=330 nodes=35
+[SDBG] Subtask OK: iters=11, max_open=19, dir_changes=2, f=149
+[DECISION-P2] select map=4 box=A order=0
+[MOVE EXEC] path=DDDD from=(7,7) to=(11,7) action=0 idx=1/9
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=RRRR from=(11,7) to=(11,11) action=0 idx=2/9
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=UUU from=(11,11) to=(8,11) action=1 idx=3/9
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[MOVE EXEC] path=L from=(8,11) to=(8,10) action=0 idx=4/9
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=U from=(8,10) to=(7,10) action=0 idx=5/9
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=RRR from=(7,10) to=(7,13) action=1 idx=6/9
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[MOVE EXEC] path=U from=(7,13) to=(6,13) action=0 idx=7/9
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=R from=(6,13) to=(6,14) action=0 idx=8/9
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=DDD from=(6,14) to=(9,14) action=1 idx=9/9
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=53
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=53
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=53
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=53
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=53
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=53
+[DECISION-P2] order_count=1 first_map=1 dist=4 score=430 nodes=35
+[SDBG] Subtask OK: iters=9, max_open=13, dir_changes=2, f=53
+[DECISION-P2] select map=1 box=B order=0
+[MOVE EXEC] path=UU from=(9,14) to=(7,14) action=0 idx=1/12
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=LLLLLLLLLL from=(7,14) to=(7,4) action=0 idx=2/12
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=UU from=(7,4) to=(5,4) action=0 idx=3/12
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=no_lateral_reposition box=(4,4) push_pos=(5,4) move_idx=-1 move=(0,0)
+[MOVE EXEC] path=U from=(5,4) to=(4,4) action=1 idx=4/12
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=D from=(4,4) to=(5,4) action=0 idx=5/12
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=LL from=(5,4) to=(5,2) action=0 idx=6/12
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=UU from=(5,2) to=(3,2) action=0 idx=7/12
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=R from=(3,2) to=(3,3) action=0 idx=8/12
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=RR from=(3,3) to=(3,5) action=1 idx=9/12
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[MOVE EXEC] path=U from=(3,5) to=(2,5) action=0 idx=10/12
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=R from=(2,5) to=(2,6) action=0 idx=11/12
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=DD from=(2,6) to=(4,6) action=1 idx=12/12
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[PHASE2] while loop exited, entering Phase 3
+[SOLVER] dry_run: skip Phase 3 return
+[SDBG] TOTAL elapsed_ms=1908 (dry_run end)
+[SDBG]   build_ms=0 core_ms=0 (N/A)
+[SDBG] Solve ended. Replay frames: 78, moves: 77
+[SDBG] Use 'sdbg_step' to step, 'sdbg_auto' to auto-play

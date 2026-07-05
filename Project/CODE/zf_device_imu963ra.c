@@ -374,7 +374,7 @@ uint8 imu963ra_init(void) {
     imu963ra_write_acc_gyro_register(IMU963RA_FUNC_CFG_ACCESS,
                                      0x00); // 关闭HUB寄存器访问
     if (imu963ra_acc_gyro_self_check()) {
-      rt_kprintf("IMU963RA acc and gyro self check error.");
+      LOG_I("IMU963RA acc and gyro self check error.");
       return_state = 1;
       break;
     }
@@ -437,7 +437,7 @@ uint8 imu963ra_init(void) {
     rt_thread_mdelay(2);
 
     if (imu963ra_mag_self_check()) {
-      rt_kprintf("IMU963RA mag self check error.");
+      LOG_I("IMU963RA mag self check error.");
       return_state = 1;
       break;
     }
@@ -484,7 +484,7 @@ uint8 imu963ra_init(void) {
   IMU_offset[0] /= 200.0;
   IMU_offset[1] /= 200.0;
   IMU_offset[2] /= 200.0;
-  rt_kprintf("IMU963RA offset end.\r\n");
+  LOG_I("IMU963RA offset end.\r\n");
   rt_thread_mdelay(500);
   rt_mb_send(buzzer_mailbox, 2);
   return return_state;
@@ -533,10 +533,10 @@ void imu_heading_default_set_deg(float heading_deg)
 void set_boot_angle(int argc, char** argv) {
     if (argc > 1) {
         imu_heading_default_set_deg((float)atoi(argv[1]));
-        rt_kprintf("Default heading set to: %d\n", (int)imu_heading_default_get_deg());
+        LOG_I("Default heading set to: %d\n", (int)imu_heading_default_get_deg());
     } else {
-        rt_kprintf("Usage: set_boot_angle <int_angle>\n");
-        rt_kprintf("Current default heading: %d\n", (int)imu_heading_default_get_deg());
+        LOG_I("Usage: set_boot_angle <int_angle>\n");
+        LOG_I("Current default heading: %d\n", (int)imu_heading_default_get_deg());
     }
 }
 MSH_CMD_EXPORT(set_boot_angle, Set initial robot angle before start);
@@ -598,7 +598,7 @@ void imu963ra_pit_handler(void *parm)
 void imu963ra_thread(void)
 {
   if (imu963ra_init()) {
-    rt_kprintf("IMU963RA init error.\n");
+    LOG_I("IMU963RA init error.\n");
     /* 码 8 (SYSTEM_FAULT): IMU 自检失败 → PIT_CH1 不启 → 角度积分死 → 姿态闭环全废。
      * 原版仅 kprintf 完全静默, 用户上电后毫无察觉直到运动出大问题。 */
     buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);

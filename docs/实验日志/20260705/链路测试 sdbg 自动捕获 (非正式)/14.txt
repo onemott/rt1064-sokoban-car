@@ -1,0 +1,158 @@
+sdbg_load 13
+[SDBG] Loading map 13: map_14 ...
+Game Mode set to: Classic (0)
+Position synced to Grid(6, 7), Angle: 0
+--- Raw Map ---
+################
+
+##-------------#
+
+#----#-##-$.---#
+
+#--#-#--------##
+
+#--#-#--$-##---#
+
+#------#-.-----#
+
+#------@-------#
+
+--- End Raw Map ---
+[2J[1;1H=== Solver Debug | Map: map_14 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(6,7) g1=(7,8)
+################
+##-------------#
+#----#-##-$.---#
+#--#-#--------##
+#--#-#--$-##---#
+#------#-.-----#
+#------@-------#
+#-#--$-#-#---###
+##-------------#
+###----------.##
+#--------#--####
+################
+---
+[SDBG] Map map_14 loaded, auto-detected mode: Classic
+[SDBG] Use 'sdbg_solve' to compute path.
+msh >sdbg_solve
+msh >Position synced to Grid(6, 7), Angle: 0
+[SDBG] Solving map 13 in dry_run mode ...
+[SDBG] Reusing shared semantic observation planner in dry_run solve ...
+[SOLVER] solve entered before print_grid. rows=12 cols=16 boxes=3 targets=3 bombs=0 pos=(7,8)
+[DIAG-01] print_grid done, entering phase0 logic
+[SOLVER] dry_run: skip initial verify
+[PHASE0 STARTPOSE] solver_before=(7,8) proj_ok=1 obs_proj=(7,8)
+[DIAG-02] entering game mode detection
+[PHASE0] enter: demo=1 box_count=3 player=(7,8)
+[PHASE0] selected box=(5,9) observe=(6,9) best_path.size=3 alignment=3
+[PHASE0 PLAN] player=(7,8) box=(5,9) observe=(6,9) best_path=3 move_actions=2
+[PHASE0] execute first move sequence: move_actions=2
+[OBS-GUARD] obs=(6,9) tgt=(5,9) margin=%f->%f (痞^H<�镬釿W
+囻凨Bx坦�.艒F揊?~��)j荀�栺饶�7WT0��遨�;垆梘s(-J9;3�A肁螆�殑[MOVE EXEC] path=R from=(7,8) to=(7,9) action=0 idx=1/2
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=U from=(7,9) to=(6,9) action=0 idx=2/2
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[DIAG-05] before observation turn player=(6,9) box=(5,9)
+[DIAG-06] observation turn done
+[PHASE0] dry_run: mode=Classic
+[SDBG] MAP N=3 T=3  cells=192 free=115 wall=77(40%)
+[SDBG] MAP corridor=19(16%) deadend=4(3%)
+[SDBG] MAP hint=maze (dispatch unchanged for now)
+[SDBG] Subtask OK: iters=22, max_open=21, dir_changes=3, f=34
+[SDBG] Subtask OK: iters=88, max_open=94, dir_changes=3, f=60
+[SDBG] Subtask OK: iters=70, max_open=59, dir_changes=3, f=47
+[SDBG] Subtask OK: iters=13, max_open=27, dir_changes=2, f=44
+[SDBG] Subtask OK: iters=2, max_open=4, dir_changes=0, f=11
+[SDBG] Subtask OK: iters=3, max_open=5, dir_changes=1, f=19
+[SDBG] Subtask OK: iters=70, max_open=59, dir_changes=3, f=57
+[SDBG] Subtask OK: iters=25, max_open=51, dir_changes=4, f=52
+[SDBG] Subtask OK: iters=24, max_open=50, dir_changes=3, f=57
+[CLASSIC-LA] cand box=(3,11) tgt=(3,12) now=11 total=111 best=999999
+[SDBG] Subtask OK: iters=5, max_open=9, dir_changes=1, f=21
+[SDBG] Subtask OK: iters=2, max_open=4, dir_changes=0, f=7
+[SDBG] Subtask OK: iters=97, max_open=105, dir_changes=3, f=64
+[SDBG] Subtask OK: iters=13, max_open=27, dir_changes=2, f=40
+[SDBG] Subtask OK: iters=24, max_open=50, dir_changes=3, f=51
+[CLASSIC-LA] cand box=(5,9) tgt=(6,10) now=27 total=88 best=111
+[SDBG] Subtask OK: iters=24, max_open=50, dir_changes=3, f=47
+[SDBG] Subtask OK: iters=2, max_open=4, dir_changes=0, f=23
+[SDBG] Subtask OK: iters=23, max_open=24, dir_changes=3, f=50
+[SDBG] Subtask OK: iters=5, max_open=9, dir_changes=1, f=31
+[SDBG] Subtask OK: iters=5, max_open=9, dir_changes=1, f=33
+[CLASSIC-LA] cand box=(8,6) tgt=(10,14) now=65 total=127 best=88
+[SDBG] Subtask OK: iters=5, max_open=9, dir_changes=1, f=21
+[PUSH-REPOS] exec=step apply=move move_idx=0 target=(5,7)
+[MOVE EXEC] path=D from=(6,9) to=(7,9) action=0 idx=1/8
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=1 target=(5,7)
+[MOVE EXEC] path=LL from=(7,9) to=(7,7) action=0 idx=2/8
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=2 target=(5,7)
+[MOVE EXEC] path=UU from=(7,7) to=(5,7) action=0 idx=3/8
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[PUSH-REPOS] exec=step merge=Cseg2+push merge_to=(5,9)
+[MOVE EXEC] path=RR from=(5,7) to=(5,9) action=0 idx=4/8
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=lateral_detour box=(5,9) push_pos=(5,8) move_idx=2 move=(5,7)
+[PUSH-REPOS] exec=step apply=move move_idx=5 target=(4,9)
+[MOVE EXEC] path=U from=(5,9) to=(4,9) action=0 idx=6/8
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=R from=(4,9) to=(4,10) action=0 idx=7/8
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=lateral_detour box=(5,10) push_pos=(4,10) move_idx=5 move=(4,9)
+[MOVE EXEC] path=D from=(4,10) to=(5,10) action=1 idx=8/8
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[SDBG] Subtask OK: iters=97, max_open=105, dir_changes=3, f=64
+[SDBG] Subtask OK: iters=13, max_open=27, dir_changes=2, f=40
+[SDBG] Subtask OK: iters=2, max_open=4, dir_changes=0, f=7
+[SDBG] Subtask OK: iters=24, max_open=50, dir_changes=3, f=57
+[CLASSIC-LA] cand box=(3,11) tgt=(3,12) now=7 total=82 best=999999
+[SDBG] Subtask OK: iters=24, max_open=50, dir_changes=3, f=51
+[SDBG] Subtask OK: iters=2, max_open=4, dir_changes=0, f=23
+[CLASSIC-LA] cand box=(8,6) tgt=(10,14) now=69 total=92 best=82
+[SDBG] Subtask OK: iters=2, max_open=4, dir_changes=0, f=7
+[MOVE EXEC] path=UU from=(5,10) to=(3,10) action=0 idx=1/2
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=no_lateral_reposition box=(3,11) push_pos=(3,10) move_idx=-1 move=(0,0)
+[MOVE EXEC] path=R from=(3,10) to=(3,11) action=1 idx=2/2
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[SDBG] Subtask OK: iters=24, max_open=50, dir_changes=3, f=57
+[CLASSIC-LA] cand box=(8,6) tgt=(10,14) now=75 total=75 best=999999
+[SDBG] Subtask OK: iters=24, max_open=50, dir_changes=3, f=57
+[MOVE EXEC] path=L from=(3,11) to=(3,10) action=0 idx=1/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=DDDD from=(3,10) to=(7,10) action=0 idx=2/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[MOVE EXEC] path=LLLL from=(7,10) to=(7,6) action=0 idx=3/13
+[MOVE-PREP] bucket=0 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=no_lateral_reposition box=(8,6) push_pos=(7,6) move_idx=-1 move=(0,0)
+[MOVE EXEC] path=D from=(7,6) to=(8,6) action=1 idx=4/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=L from=(8,6) to=(8,5) action=0 idx=5/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=D from=(8,5) to=(9,5) action=0 idx=6/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=RRRRRRR from=(9,5) to=(9,12) action=1 idx=7/13
+[MOVE-PREP] bucket=1 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=7 target=(8,12)
+[MOVE EXEC] path=U from=(9,12) to=(8,12) action=0 idx=8/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=R from=(8,12) to=(8,13) action=0 idx=9/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=lateral_detour box=(9,13) push_pos=(8,13) move_idx=7 move=(8,12)
+[MOVE EXEC] path=D from=(8,13) to=(9,13) action=1 idx=10/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step apply=move move_idx=10 target=(9,12)
+[MOVE EXEC] path=L from=(9,13) to=(9,12) action=0 idx=11/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[MOVE EXEC] path=D from=(9,12) to=(10,12) action=0 idx=12/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[PUSH-REPOS] exec=step kind=lateral_detour box=(10,13) push_pos=(10,12) move_idx=10 move=(9,12)
+[MOVE EXEC] path=R from=(10,12) to=(10,13) action=1 idx=13/13
+[MOVE-PREP] bucket=2 trust=0 (LONG)
+[SOLVER] dry_run: skip Phase 3 return
+[SDBG] TOTAL elapsed_ms=613 (dry_run end)
+[SDBG]   build_ms=0 core_ms=510 (GREEDY_OK)
+[SDBG] Solve ended. Replay frames: 26, moves: 25
+[SDBG] Use 'sdbg_step' to step, 'sdbg_auto' to auto-play
