@@ -125,7 +125,10 @@
   4. 角度环: HOLD 与 TURN 两套独立参数
      - HOLD: SysAngleHoldPID_kp/ki/kd/MaxI/MaxO/InputDeadZoneThr
      - TURN: SysAngleTurnPID_kp/ki/kd/MaxI/MaxO/InputDeadZoneThr
+     - motion_model.c 顶部 ANGLE_PID_HOLD_*_DEFAULT / ANGLE_PID_TURN_*_DEFAULT
+       是上电默认值, 也是 PWA 页面初次显示值
      - PWA 改 RAM 运行期变量, SysAnglePID_Control 每拍按当前模式刷新到对应内部 PID 结构体
+     - PWA 改值实时生效但断电丢失; 调稳后手动写回 DEFAULT 区固化
      - 控制模式分两类: 转向到指定角度时使用角度误差 PID; 航向保持时使用角度误差回正
        + 陀螺仪实时角速度阻尼, 其中 |kd| 在 HOLD 模式下作为角速度阻尼强度
 
@@ -268,7 +271,8 @@
     ch5 = hMO   (SysAngleHoldPID_MaxO, 输出限幅)
     ch6 = hDb   (SysAngleHoldPID_InputDeadZoneThr, 输入死区 deg)
     ch7 = (保留未用)
-    注: HOLD 模式用于行进航向保持, Kp/Ki 按角度误差回正, |Kd| 直接阻尼陀螺仪实时角速度.
+    注: 初始值来自 motion_model.c 的 ANGLE_PID_HOLD_*_DEFAULT; PWA 改的是 RAM, 断电丢失.
+        HOLD 模式用于行进航向保持, Kp/Ki 按角度误差回正, |Kd| 直接阻尼陀螺仪实时角速度.
         角度误差接近 ±180° 归一化边界时, 回正项会连续衰减到 0, 只保留 gyro_z 阻尼,
         避免手动抬车旋转跨边界瞬间反向猛打.
 
@@ -281,7 +285,8 @@
     ch5 = tMO   (SysAngleTurnPID_MaxO, 输出限幅)
     ch6 = tDb   (SysAngleTurnPID_InputDeadZoneThr, 输入死区 deg)
     ch7 = (保留未用)
-    注: TURN 模式用于旋转到指定绝对航向, 目标角按 360° 归一化 (400° 等价 40°,
+    注: 初始值来自 motion_model.c 的 ANGLE_PID_TURN_*_DEFAULT; PWA 改的是 RAM, 断电丢失.
+        TURN 模式用于旋转到指定绝对航向, 目标角按 360° 归一化 (400° 等价 40°,
         不表示多圈旋转), 保留角度误差 PID; 转向函数会临时降低 tMO,
         退出后恢复原 tMO, 不覆盖 PWA 调出的 TURN 限幅.
 

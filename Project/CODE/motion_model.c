@@ -1,83 +1,34 @@
 #include "My_all_headfile.h"
-// [省赛调音 2026-06-03] 全局平移角度环"加力"总开关
-//   设计目的: 省赛 4 天倒计时, 想加强全局平移过程中角度环的自稳能力.
-//   行为:
-//     0 = 走原值(0.105 / 0.10 / 15.0), 代码与未加本块时完全等价.
-//     1 = 走 BOOST_ 三值(用户自行填, 见下方占位说明).
-//   范围: 仅影响 HOLD/TURN 两套角度环 kp / kd / MaxO 三个运行期初值.
-//         ki = 0 不动; MaxI = 5.0 不动; 死区不动.
-//   不影响: 全局平移的 v_x_g/v_y_g 路径、POS_KP/KD/TAPER、麦轮逆解、menu.c (按用户要求忽略).
-//
-//   使用流程:
-//     1. 把 ANGLE_PID_BOOST_ENABLED 改成 1
-//     2. 填下方 3 个 BOOST_ 占位值(0.0f -> 你的目标值)
-//     3. 编译烧录
-//   ⚠️ 建议先跑档 A 保守值, 确认没震荡再上档 B 激进.
-//
-//   Agent 边界: 本块为结构性预编译总开关, agent 只加 #if/#else 框架;
-//               BOOST_ 三值必须由用户自行填入, agent 不擅自赋值.
-//   详见 CHANGELOG.md 2026-06-03 段.
-#define ANGLE_PID_BOOST_ENABLED  (1)
-
 // ============================================================
 // 角度环参数集中区
 // ------------------------------------------------------------
-// PWA combo 24/25 改的是下方运行期变量的 RAM 值; 断电后仍回到这里的初值.
+// DEFAULT = 上电初值, 也是 PWA combo 24/25 页面初次显示的值.
+// PWA combo 24/25 改的是下方 SysAngle* 运行期变量的 RAM 值, 每拍实时生效.
+// PWA 改值断电丢失; 调稳后手动把结果固化回本 DEFAULT 区.
 // TURN: 旋转到指定角度, 使用角度误差 PID.
 // HOLD: 行进航向保持, 使用角度误差回正 + gyro_z 角速度阻尼.
-// Agent 规则: 本区只允许整理结构, 不擅自改任何数值.
+// Agent 规则: 本区是调参值, 未经用户明确要求不得擅自改数值.
 // ============================================================
-#define ANGLE_PID_HOLD_KP_BASE        (0.235f)  // 0.105f; 0.125f 是历史值
-#define ANGLE_PID_HOLD_KI_BASE        (0.0f)
-#define ANGLE_PID_HOLD_KD_BASE        (0.10f)   // 0.06f 是历史值
-#define ANGLE_PID_HOLD_MAXI_BASE      (5.0f)
-#define ANGLE_PID_HOLD_MAXO_BASE      (15.0f)
-#define ANGLE_PID_HOLD_DEADZONE_BASE  (0.1f)
+#define ANGLE_PID_HOLD_KP_DEFAULT        (0.16f)
+#define ANGLE_PID_HOLD_KI_DEFAULT        (0.0f)
+#define ANGLE_PID_HOLD_KD_DEFAULT        (0.10f)
+#define ANGLE_PID_HOLD_MAXI_DEFAULT      (5.0f)
+#define ANGLE_PID_HOLD_MAXO_DEFAULT      (15.0f)
+#define ANGLE_PID_HOLD_DEADZONE_DEFAULT  (0.1f)
 /* HOLD is for heading retention around the current command, not for recovering
  * from arbitrary large manual rotations. Around the ±180 deg shortest-error
  * singularity, taper angle correction to zero and keep only gyro damping. */
 #define ANGLE_PID_HOLD_FULL_CORRECTION_DEG  (90.0f)
 #define ANGLE_PID_HOLD_ZERO_CORRECTION_DEG  (180.0f)
 
-#define ANGLE_PID_TURN_KP_BASE        ANGLE_PID_HOLD_KP_BASE
-#define ANGLE_PID_TURN_KI_BASE        ANGLE_PID_HOLD_KI_BASE
-#define ANGLE_PID_TURN_KD_BASE        ANGLE_PID_HOLD_KD_BASE
-#define ANGLE_PID_TURN_MAXI_BASE      ANGLE_PID_HOLD_MAXI_BASE
-#define ANGLE_PID_TURN_MAXO_BASE      ANGLE_PID_HOLD_MAXO_BASE
-#define ANGLE_PID_TURN_DEADZONE_BASE  ANGLE_PID_HOLD_DEADZONE_BASE
+#define ANGLE_PID_TURN_KP_DEFAULT        (0.16f)
+#define ANGLE_PID_TURN_KI_DEFAULT        (0.0f)
+#define ANGLE_PID_TURN_KD_DEFAULT        (0.10f)
+#define ANGLE_PID_TURN_MAXI_DEFAULT      (5.0f)
+#define ANGLE_PID_TURN_MAXO_DEFAULT      (15.0f)
+#define ANGLE_PID_TURN_DEADZONE_DEFAULT  (0.1f)
 
 #define ANGLE_PID_DEFAULT_MODE        (MOTION_ANGLE_PID_MODE_HOLD)
-
-#if ANGLE_PID_BOOST_ENABLED
-// ⚠️ 用户填值: 把下方 0.0f 改成你想要的非零值, 否则角度环输出恒 0 -> 车头不纠偏!
-//   建议档 A 保守 (先试这个):  kp=0.14f  kd=0.15f  MaxO=20.0f
-//   建议档 B 激进 (档 A 不够再上): kp=0.18f  kd=0.22f  MaxO=30.0f
-//   自检: 长段 (>6cm) 稳态串口打 SysAnglePID_out 应稳定在 ±1.0 内;
-//         超过 ±3~5 抖 = KD 太大 / KF 角度噪声被放大; 超过 ±10 = 震荡.
-#define ANGLE_PID_KP_BOOST   (0.16f)
-#define ANGLE_PID_KD_BOOST   (0.1f)
-#define ANGLE_PID_MAXO_BOOST (15.0f)
-#define ANGLE_PID_HOLD_KP_INIT    ANGLE_PID_KP_BOOST
-#define ANGLE_PID_HOLD_KD_INIT    ANGLE_PID_KD_BOOST
-#define ANGLE_PID_HOLD_MAXO_INIT  ANGLE_PID_MAXO_BOOST
-#define ANGLE_PID_TURN_KP_INIT    ANGLE_PID_KP_BOOST
-#define ANGLE_PID_TURN_KD_INIT    ANGLE_PID_KD_BOOST
-#define ANGLE_PID_TURN_MAXO_INIT  ANGLE_PID_MAXO_BOOST
-#else
-#define ANGLE_PID_HOLD_KP_INIT    ANGLE_PID_HOLD_KP_BASE
-#define ANGLE_PID_HOLD_KD_INIT    ANGLE_PID_HOLD_KD_BASE
-#define ANGLE_PID_HOLD_MAXO_INIT  ANGLE_PID_HOLD_MAXO_BASE
-#define ANGLE_PID_TURN_KP_INIT    ANGLE_PID_TURN_KP_BASE
-#define ANGLE_PID_TURN_KD_INIT    ANGLE_PID_TURN_KD_BASE
-#define ANGLE_PID_TURN_MAXO_INIT  ANGLE_PID_TURN_MAXO_BASE
-#endif
-
-#define ANGLE_PID_HOLD_KI_INIT        ANGLE_PID_HOLD_KI_BASE
-#define ANGLE_PID_HOLD_MAXI_INIT      ANGLE_PID_HOLD_MAXI_BASE
-#define ANGLE_PID_HOLD_DEADZONE_INIT  ANGLE_PID_HOLD_DEADZONE_BASE
-#define ANGLE_PID_TURN_KI_INIT        ANGLE_PID_TURN_KI_BASE
-#define ANGLE_PID_TURN_MAXI_INIT      ANGLE_PID_TURN_MAXI_BASE
-#define ANGLE_PID_TURN_DEADZONE_INIT  ANGLE_PID_TURN_DEADZONE_BASE
 
 // --- Global Variables ---
 MotionMode current_motion_mode = MOTION_MODE_P2P; // MOTION_MODE_P2P Set to P2P as default ，other is "MOTION_MODE_PURE_PURSUIT;"
@@ -277,18 +228,18 @@ uint16 current_angle_start_flag = 0;
 
 // Angle PID runtime variables. Initial values are centralized in the angle PID parameter block above.
 float SysAnglePID_out = 0.0f;
-float SysAngleHoldPID_kp = ANGLE_PID_HOLD_KP_INIT;
-float SysAngleHoldPID_ki = ANGLE_PID_HOLD_KI_INIT;
-float SysAngleHoldPID_kd = ANGLE_PID_HOLD_KD_INIT;
-float SysAngleHoldPID_MaxI = ANGLE_PID_HOLD_MAXI_INIT;
-float SysAngleHoldPID_MaxO = ANGLE_PID_HOLD_MAXO_INIT;
-float SysAngleHoldPID_InputDeadZoneThr = ANGLE_PID_HOLD_DEADZONE_INIT;
-float SysAngleTurnPID_kp = ANGLE_PID_TURN_KP_INIT;
-float SysAngleTurnPID_ki = ANGLE_PID_TURN_KI_INIT;
-float SysAngleTurnPID_kd = ANGLE_PID_TURN_KD_INIT;
-float SysAngleTurnPID_MaxI = ANGLE_PID_TURN_MAXI_INIT;
-float SysAngleTurnPID_MaxO = ANGLE_PID_TURN_MAXO_INIT;
-float SysAngleTurnPID_InputDeadZoneThr = ANGLE_PID_TURN_DEADZONE_INIT;
+float SysAngleHoldPID_kp = ANGLE_PID_HOLD_KP_DEFAULT;
+float SysAngleHoldPID_ki = ANGLE_PID_HOLD_KI_DEFAULT;
+float SysAngleHoldPID_kd = ANGLE_PID_HOLD_KD_DEFAULT;
+float SysAngleHoldPID_MaxI = ANGLE_PID_HOLD_MAXI_DEFAULT;
+float SysAngleHoldPID_MaxO = ANGLE_PID_HOLD_MAXO_DEFAULT;
+float SysAngleHoldPID_InputDeadZoneThr = ANGLE_PID_HOLD_DEADZONE_DEFAULT;
+float SysAngleTurnPID_kp = ANGLE_PID_TURN_KP_DEFAULT;
+float SysAngleTurnPID_ki = ANGLE_PID_TURN_KI_DEFAULT;
+float SysAngleTurnPID_kd = ANGLE_PID_TURN_KD_DEFAULT;
+float SysAngleTurnPID_MaxI = ANGLE_PID_TURN_MAXI_DEFAULT;
+float SysAngleTurnPID_MaxO = ANGLE_PID_TURN_MAXO_DEFAULT;
+float SysAngleTurnPID_InputDeadZoneThr = ANGLE_PID_TURN_DEADZONE_DEFAULT;
 uint8 SysAnglePID_flag = 0;
 volatile int g_motion_angle_pid_mode = ANGLE_PID_DEFAULT_MODE;
 float AngleSetpoint = 0.0f; // Initialized by IMU (zf_device_imu963ra.c)
