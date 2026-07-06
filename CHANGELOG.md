@@ -1,5 +1,13 @@
 # Changelog
 
+## 角度环调试现场配置 — 2026-07-06
+
+### Changed
+
+- 打开 PWA 角度环示波器布局: `PWA_OSC_LAYOUT_MODE=PWA_OSC_LAYOUT_ANGLE_PID`。
+- 保留当前 TURN-only 角度调试入口: `KEY_TURN_PID_DEBUG_ENABLED=1`, `ENABLE_DEPART_DIR_KEYS=0`, `PID_TUNING_SELECTED_MODE=NONE`。
+- 含用户手动配置: 第一次发车距离 `300cm`, 速度环交叉耦合 `g_speed_cc_gain=0.00`。
+
 ## KEY4 速度阶跃方向独立修正 — 2026-07-06
 
 ### Fixed

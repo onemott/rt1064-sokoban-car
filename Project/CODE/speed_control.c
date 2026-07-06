@@ -135,7 +135,7 @@ SpeedPidParams g_speed_pid_params_dir[SPEED_PID_DIR_COUNT][4] = {
 
 
 float g_speed_ff_gain = 0.2f;        /* 前馈增益 PWM/(脉冲/cycle²) */
-float g_speed_cc_gain = 0.05f;       /* 交叉耦合 */
+float g_speed_cc_gain = 0.00f;       /* 交叉耦合 */
 
 /* 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置表 [direction][wheel].
  *   wheel 顺序: LF/RF/LB/RB. direction 用 SPEED_PID_DIR_* (motion_model.h).
