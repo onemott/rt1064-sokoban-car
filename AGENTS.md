@@ -165,9 +165,9 @@ rt1064-sokoban-car/
 ### 5.0e 运动层车体方向符号 (2026-07-06)
 
 - **当前底盘坐标语义**: `v_fwd > 0` = 小车实际前进, `v_fwd < 0` = 小车实际后退; `v_left > 0` = 小车实际向自身左侧移动, `v_left < 0` = 小车实际向自身右侧移动。
-- **修复点**: `motion_model.c::apply_mecanum_kinematics()` 与 `update_position()` 已去掉历史 `vx/vy/fwd/left` 的 `-1` 补偿; `FORWARD_CORRECTION` / `LATERAL_CORRECTION` 只做物理比例修正, 不再承担方向翻转。
-- **速度阶跃旁路**: KEY4 speed-step 调参直接写四轮 PID Target, 不走麦轮运动学, 所以它的方向矩阵必须与 `speed_set()` 后的 PID Target 符号一致: FWD=`LF+ RF- LB+ RB-`, BACK=`LF- RF+ LB- RB+`, LEFT=`LF- RF- LB+ RB+`, RIGHT=`LF+ RF+ LB- RB-`。
-- **排查提示**: 若以后又出现"以为前进实际后退 / 以为左移实际右移", 优先查电机/编码器接线与 `speed_set()` 目标符号, 不要重新在 `apply_mecanum_kinematics()` 外层加全局 `-1`。
+- **硬件方向补偿**: 2026-07-06 正式发车实测确认, 底层轮速输出相对车体语义 fwd/left 均反向; `motion_model.c::apply_mecanum_kinematics()` 需要对 `vx/vy` 统一乘 `-1` 才能让实车方向与语义一致。`update_position()` 保持同样的反向补偿, 与控制路径对称。
+- **速度阶跃旁路**: KEY4 speed-step 调参直接写四轮 PID Target, 不走麦轮运动学, 所以它的方向矩阵必须与硬件补偿后的实际方向一致: FWD=`LF- RF+ LB- RB+`, BACK=`LF+ RF- LB+ RB-`, LEFT=`LF+ RF+ LB- RB-`, RIGHT=`LF- RF- LB+ RB+`。
+- **排查提示**: 若以后又出现"以为前进实际后退 / 以为左移实际右移", 优先确认 `apply_mecanum_kinematics()` 的 fwd/left 硬件补偿没有被误删, 再查电机/编码器接线与 `speed_set()` 目标符号。
 
 ### 5.1 比赛时间表(用户 2026-06-11 确认)
 

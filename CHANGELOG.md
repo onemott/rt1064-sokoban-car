@@ -1,5 +1,14 @@
 # Changelog
 
+## 运动层正式发车方向翻正 — 2026-07-06
+
+### Fixed
+
+- 根据正式发车实测修正底层麦轮输出方向: KEY3/FWD、KEY1/BACK、SWITCH3 左右发车均在电机输出前统一翻正 `vx/vy`。
+- 恢复 `apply_mecanum_kinematics()` 与 `update_position()` 的 fwd/left 硬件方向补偿, 让底盘语义 `v_fwd>0 / v_left>0` 对应实车前进 / 自身左移。
+- 同步修正速度环 KEY4 one-shot 阶跃矩阵: FWD=`LF- RF+ LB- RB+`, BACK=`LF+ RF- LB+ RB-`, LEFT=`LF+ RF+ LB- RB-`, RIGHT=`LF- RF- LB+ RB+`。
+- 含用户现场配置改动: `PID_TUNING_SELECTED_MODE=NONE`, PWA 示波器布局 `DEFAULT`, 第一次发车距离 `40cm`。
+
 ## 运动层车体方向符号修正 — 2026-07-06
 
 ### Fixed
