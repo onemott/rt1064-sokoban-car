@@ -18,6 +18,7 @@
 #define PWA_OSC_SEND_DIV        (4u)    /* 4 × 5ms = 20ms 示波器发送, 降低 V1 TCP 长跑压力 */
 #define PWA_OSC_FAIL_LIMIT      (8u)    /* 连续 8 次发送失败后临时退避 */
 #define PWA_OSC_BACKOFF_LOOPS   (100u)  /* 100 × 5ms = 500ms 暂停示波器, 保参数接收 */
+#define PWA_OSC_VALUE_LIMIT     (100000.0f) /* 发给上位机前钳位, 防 NaN/Inf/离谱值卡解析 */
 
 typedef enum
 {
@@ -38,7 +39,7 @@ static seekfree_assistant_oscilloscope_struct g_pwa_osc_cfg;
 static float g_pwa_osc_buf[PWA_OSC_CHANNEL_NUM];
 static seekfree_assistant_debug_param_struct g_pwa_debug_para = {0};
 
-/* ---- 5ms 中断采样环形 buffer (SPSC: PIT_CH0 中断生产, PWA 线程消费) ---- */
+/* ---- 5ms 中断采样环形 buffer (PIT_CH0 生产, PWA 线程消费) ---- */
 static float g_pwa_osc_ring[PWA_OSC_RING_SIZE][PWA_OSC_CHANNEL_NUM];
 static volatile uint8 g_pwa_osc_ring_head;  /* 中断写位置 (生产者) */
 static volatile uint8 g_pwa_osc_ring_tail;  /* 线程读位置 (消费者) */
@@ -51,11 +52,16 @@ static volatile uint32 s_pwa_loop_count;
 static volatile uint32 s_pwa_last_tick;
 static volatile uint32 s_pwa_param_polls;
 static volatile uint32 s_pwa_param_updates;
+static volatile uint32 s_pwa_osc_samples;
+static volatile uint32 s_pwa_osc_drop_oldest;
+static volatile uint32 s_pwa_osc_empty;
+static volatile uint32 s_pwa_osc_sanitized;
 static volatile uint32 s_pwa_osc_attempts;
 static volatile uint32 s_pwa_osc_sent;
 static volatile uint32 s_pwa_osc_fail;
 static volatile uint32 s_pwa_osc_backoff_events;
 static volatile uint16 s_pwa_osc_backoff_left;
+static volatile uint8  s_pwa_osc_max_used;
 static volatile uint8  s_pwa_stage = PWA_STAGE_INIT;
 
 static const char *pwa_stage_name(uint8 stage)
@@ -516,10 +522,10 @@ static void pwa_handle_param(uint8 ch, float val)
 }
 
 /* --------------------------------------------------------------------------
- * pwa_oscilloscope_send: 从环形 buffer 取一帧发送 (SPSC 消费者).
+ * pwa_oscilloscope_send: 从环形 buffer 取一帧发送.
  *   buffer 空则跳过 (中断还没采到). 数据 memcpy 到 g_pwa_osc_buf 后再 send
  *   (oscilloscope_config 时 data_buffer 指针定死 g_pwa_osc_buf).
- *   并发安全: 线程读 ring[tail] 期间, 中断只写 ring[head] (head!=tail 时不覆盖 tail).
+ *   并发安全: 线程读 tail 时短暂关中断, 避免 ISR 满队列丢旧帧时同时改 tail.
  * ------------------------------------------------------------------------ */
 static uint8 pwa_sum_u8(const uint8 *buffer, uint32 length)
 {
@@ -531,18 +537,61 @@ static uint8 pwa_sum_u8(const uint8 *buffer, uint32 length)
     return sum;
 }
 
+static uint8 pwa_osc_ring_used(uint8 head, uint8 tail)
+{
+    return (head >= tail) ? (uint8)(head - tail)
+                          : (uint8)(PWA_OSC_RING_SIZE + head - tail);
+}
+
+static uint8 pwa_osc_ring_next(uint8 index)
+{
+    return (uint8)((index + 1u) % PWA_OSC_RING_SIZE);
+}
+
+static float pwa_osc_sanitize_float(float value)
+{
+    if (isnan(value) || isinf(value))
+    {
+        s_pwa_osc_sanitized++;
+        return 0.0f;
+    }
+    if (value > PWA_OSC_VALUE_LIMIT)
+    {
+        s_pwa_osc_sanitized++;
+        return PWA_OSC_VALUE_LIMIT;
+    }
+    if (value < -PWA_OSC_VALUE_LIMIT)
+    {
+        s_pwa_osc_sanitized++;
+        return -PWA_OSC_VALUE_LIMIT;
+    }
+    return value;
+}
+
+static void pwa_osc_sanitize_slot(float *slot)
+{
+    for (uint8 i = 0; i < PWA_OSC_CHANNEL_NUM; i++)
+    {
+        slot[i] = pwa_osc_sanitize_float(slot[i]);
+    }
+}
+
 static uint8 pwa_oscilloscope_send(void)
 {
     uint8 packet[4 + PWA_OSC_CHANNEL_NUM * sizeof(float)];
     uint8 packet_size = (uint8)(4u + PWA_OSC_CHANNEL_NUM * sizeof(float));
     uint32 remain;
 
+    rt_base_t level = rt_hw_interrupt_disable();
     if (g_pwa_osc_ring_tail == g_pwa_osc_ring_head)
     {
+        rt_hw_interrupt_enable(level);
+        s_pwa_osc_empty++;
         return 1u;  /* buffer 空: 中断未采到新数据, 跳过本帧 */
     }
     memcpy(g_pwa_osc_buf, g_pwa_osc_ring[g_pwa_osc_ring_tail], sizeof(g_pwa_osc_buf));
-    g_pwa_osc_ring_tail = (uint8)((g_pwa_osc_ring_tail + 1u) % PWA_OSC_RING_SIZE);
+    g_pwa_osc_ring_tail = pwa_osc_ring_next(g_pwa_osc_ring_tail);
+    rt_hw_interrupt_enable(level);
 
     packet[0] = 0xAAu;
     packet[1] = (uint8)(0x10u | PWA_OSC_CHANNEL_NUM);
@@ -592,17 +641,18 @@ static PidTuningWheel pwa_speed_step_view_wheel(void)
 #endif /* PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SINGLE */
 
 /* --------------------------------------------------------------------------
- * pwa_osc_sample: 5ms 中断采样入口 (PIT_CH0 调用, SPSC 生产者).
- *   采 7 通道存 ring[head], 满则丢新数据 (PWA 线程跟不上时保已有时序连续).
+ * pwa_osc_sample: 5ms 中断采样入口 (PIT_CH0 调用).
+ *   采 7 通道存 ring[head], 满则丢最旧帧保最新数据.
  *   Target/encoder 同属 PIT_CH0 上下文 → 同一拍配对, 无假相位差.
  *   注: ch5/6 距离在 motion_model 更新, float 4 字节对齐读 atomic 无撕裂.
  * ------------------------------------------------------------------------ */
 void pwa_osc_sample(void)
 {
-    uint8 next = (uint8)((g_pwa_osc_ring_head + 1u) % PWA_OSC_RING_SIZE);
+    uint8 next = pwa_osc_ring_next(g_pwa_osc_ring_head);
     if (next == g_pwa_osc_ring_tail)
     {
-        return;  /* buffer 满: 丢新数据保时序连续 */
+        g_pwa_osc_ring_tail = pwa_osc_ring_next(g_pwa_osc_ring_tail);
+        s_pwa_osc_drop_oldest++;  /* 发送慢于采样时保最新帧, 避免上位机看起来卡在旧数据 */
     }
     float *slot = g_pwa_osc_ring[g_pwa_osc_ring_head];
 #if PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_ANGLE_PID
@@ -642,7 +692,16 @@ void pwa_osc_sample(void)
     slot[5] = g_pwa_move_total_dist_cm - g_pwa_move_remain_dist_cm;
     slot[6] = g_pwa_move_total_dist_cm;
 #endif
+    pwa_osc_sanitize_slot(slot);
     g_pwa_osc_ring_head = next;
+    s_pwa_osc_samples++;
+    {
+        uint8 used = pwa_osc_ring_used(g_pwa_osc_ring_head, g_pwa_osc_ring_tail);
+        if (used > s_pwa_osc_max_used)
+        {
+            s_pwa_osc_max_used = used;
+        }
+    }
 }
 
 /* --------------------------------------------------------------------------
@@ -793,6 +852,15 @@ void pwa_status(void)
                (unsigned)s_pwa_osc_fail,
                (unsigned)s_pwa_osc_backoff_events,
                (unsigned)s_pwa_osc_backoff_left);
+    rt_kprintf("[PWA-OSC-RING] sample=%u drop_old=%u empty=%u sanitize=%u used=%u max=%u head=%u tail=%u\r\n",
+               (unsigned)s_pwa_osc_samples,
+               (unsigned)s_pwa_osc_drop_oldest,
+               (unsigned)s_pwa_osc_empty,
+               (unsigned)s_pwa_osc_sanitized,
+               (unsigned)pwa_osc_ring_used(g_pwa_osc_ring_head, g_pwa_osc_ring_tail),
+               (unsigned)s_pwa_osc_max_used,
+               (unsigned)g_pwa_osc_ring_head,
+               (unsigned)g_pwa_osc_ring_tail);
     rt_kprintf("[PWA-WIFI] calls send/read=%u/%u timeout send/read=%u/%u busy send/read=%u/%u fifo=%u mutex=%u last=%02X/%u bytes=%u\r\n",
                (unsigned)wifi_spi_get_pwa_send_calls(),
                (unsigned)wifi_spi_get_pwa_read_calls(),

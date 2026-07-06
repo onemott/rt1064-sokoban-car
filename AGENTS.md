@@ -333,7 +333,7 @@ cd D:\Desktop\RTT1064V8\rt1064-sokoban-car\phone-debugger
   - 参数: `55 | 0x20 | channel | check_sum | float`
 - **PWA 总开关唯一入口**: `Project/CODE/project_compile_switches.h` 中的 `PWA_ENABLED`。`PWA_ENABLED=0` 时 PWA 主实现、PIT 采样、PWA 线程、PWA 专用 WiFi-SPI 回调/诊断接口都从编译边界剔除; WiFi-SPI 回到原 UDP joystick/display_demo 行为。
 - **PWA 主循环顺序**: 示波器 5ms 一帧; 参数轮询默认 20ms 一次, 轮询发生时先 `seekfree_assistant_debug_param_analysis()` 主动拉取参数, 再 `pwa_oscilloscope_send()` 发送示波器。
-- **PWA 安全诊断**: shell 命令 `pwa_status` 可查看 PWA 线程阶段、心跳、参数更新计数、示波器发送尝试和 WiFi-SPI PWA 短超时/忙跳过计数。
+- **PWA 安全诊断**: shell 命令 `pwa_status` 可查看 PWA 线程阶段、心跳、参数更新计数、示波器发送尝试、ring sample/drop_old/empty/sanitize/used/max 和 WiFi-SPI PWA 短超时/忙跳过计数。
 - **屏幕正式显示**: `Combo N: <主题>` + `ch1..ch7` 参数名和值; `OK/C/B/P`、`RAW` 只属于历史临时诊断显示, 当前不再显示。
 - **PWA 示波器布局统一入口**: `PWA_OSC_LAYOUT_MODE` 可选 `DEFAULT / ANGLE_PID / SPEED_STEP_SUMMARY / SPEED_STEP_SINGLE`; 角度环布局发 `current_angle/AngleSetpoint/error/gyro_z/SysAnglePID_out/mode/flags`, 速度阶跃布局用于速度环 KEY4 one-shot 响应观察。`KEY_TURN_PID_DEBUG_ENABLED=1` 才让 KEY1 走 `solver_test_turn_angle_only` TURN-only 测试; 调 HOLD 航向保持时使用 `PID_TUNING_SELECTED_MODE=PID_TUNING_MODE_NONE`、`ENABLE_DEPART_DIR_KEYS=1`, KEY1/KEY3 选发车方向后按 KEY5 发车。
 - **速度环阶跃调试**: `PID_TUNING_SELECTED_MODE=PID_TUNING_MODE_WHEEL_SPEED` 时可启用 `PID_TUNING_SPEED_STEP_TEST_ENABLED`; KEY4 空闲触发一次有限时长阶跃、运行中再次按 KEY4 立即归零取消、到时自动归零。阶跃方向匹配发车方向语义: KEY1=FWD, KEY3=BACK; 未按 KEY1/KEY3 时按 SWITCH3 默认 LEFT/RIGHT 平移。PWA 汇总布局对 target/4轮 feedback 取绝对值便于宏观对比, 单轮布局保留实际带符号 target/feedback/error。KEY5 在 PID 独占调参中不启动发车, KEY2 始终保留涵道风扇 toggle, 不参与速度阶跃。

@@ -1,5 +1,13 @@
 # Changelog
 
+## PWA 速度示波器卡住保护 — 2026-07-06
+
+### Fixed
+
+- PWA 示波器 ring 满时改为丢最旧帧、保留最新采样, 避免 5ms 采样 / 20ms 发送长期积压后上位机看起来卡在旧数据。
+- 示波器 7 通道发出前增加 NaN/Inf/极端值钳位, 降低速度 PID 单轮布局中 `Out/Error` 异常值卡住上位机解析的风险。
+- `pwa_status` 新增 ring `sample/drop_old/empty/sanitize/used/max/head/tail` 诊断, 方便区分是发送失败、ring 积压还是坏 float。
+
 ## 速度阶跃方向匹配发车方向语义 — 2026-07-06
 
 ### Fixed

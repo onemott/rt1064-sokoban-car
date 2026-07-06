@@ -46,9 +46,10 @@
 
 
 三、架构 (5ms 中断采样 + 独立显示线程)
-  采样: PIT_CH0 5ms 中断里 pwa_osc_sample() 采 7 通道存 SPSC ring buffer[8]
+  采样: PIT_CH0 5ms 中断里 pwa_osc_sample() 采 7 通道存 ring buffer[8]
     - Target/encoder 同属 PIT_CH0 上下文, 同拍配对, 无假相位差
-    - SPSC: 中断生产 head, 线程消费 tail, 满则丢新数据保时序连续
+    - 满则丢最旧帧、保留最新采样, 避免发送慢于采样时上位机长期显示旧帧
+    - 所有通道发出前过滤 NaN/Inf/极端值, 避免速度 PID 异常值卡住上位机解析
     - isr.c #if PWA_ENABLED 守门
 
   PWA 主线程 (优先级 15):
@@ -446,8 +447,10 @@
   4. combo 4-7 的 profile 不自动生效: 写入全局变量, 下次运动规划时使用
   5. 偏置单位: 脉冲/5ms, 与 encoder 反馈同单位 (不是百分比), 一般 ±10 以内;
      偏置按目标符号调幅值, 不是直接加到带符号 Target 上
-  6. 采样: 5ms PIT_CH0 中断采样 + SPSC ring buffer[8] + 默认 20ms 线程发送 (50Hz)
-  7. PWA 诊断: shell 执行 pwa_status 可看 pwa 阶段、心跳、参数更新、示波器尝试/成功/失败/退避、WiFi-SPI 短超时/忙跳过计数
+  6. 采样: 5ms PIT_CH0 中断采样 + ring buffer[8] + 默认 20ms 线程发送 (50Hz);
+     发送慢于采样时丢最旧帧保最新, 并过滤 NaN/Inf/极端值, 防上位机示波器卡在坏帧/旧帧
+  7. PWA 诊断: shell 执行 pwa_status 可看 pwa 阶段、心跳、参数更新、示波器尝试/成功/失败/退避、
+     ring sample/drop_old/empty/sanitize/used/max 与 WiFi-SPI 短超时/忙跳过计数
   8. 速度阶跃测试: PID_TUNING_SELECTED_MODE=PID_TUNING_MODE_WHEEL_SPEED 时,
      KEY4 空闲触发一次有限时长阶跃, 运行中再次按 KEY4 立即归零取消;
      KEY1/KEY3 保留给 ENABLE_DEPART_DIR_KEYS 方向选择语义, 不再触发速度阶跃,

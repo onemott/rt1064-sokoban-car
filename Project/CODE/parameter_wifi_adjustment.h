@@ -67,7 +67,8 @@
 /* ---- Oscilloscope ring buffer (5ms PIT_CH0 中断采样, PWA 线程降频发送) ----
  *   采样在 5ms 速度环中断里完成 (Target/encoder 同拍配对, 无假相位差);
  *   PWA 线程默认 20ms 从 ring 取一帧发送, 降低 V1 TCP/WiFi-SPI 长跑压力.
- *   SPSC: 中断生产 head, 线程消费 tail, 满则丢新数据保时序连续. */
+ *   满则丢最旧帧并保留最新采样, 避免发送端长期看到旧数据像卡住.
+ *   所有通道发出前做 NaN/Inf/极端值钳位, 避免上位机被坏 float 卡住. */
 #define PWA_OSC_RING_SIZE       (8)     /* 环形深度 (8×5ms=40ms 吸收线程抖动) */
 
 /* 5ms 中断采样入口. 由 PIT_CH0 handler 在 PID_thread_entry_1 之后调用. */
