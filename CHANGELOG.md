@@ -1,5 +1,13 @@
 # Changelog
 
+## 速度阶跃方向语义对齐车体方向 — 2026-07-06
+
+### Fixed
+
+- 修正速度环 KEY4 one-shot 阶跃的 KEY1/KEY3 方向映射: KEY3=FWD, KEY1=BACK。
+- 明确未按 KEY1/KEY3 时的 SWITCH3 fallback: SWITCH3=HIGH 按小车自身 LEFT 平移, SWITCH3=LOW 按小车自身 RIGHT 平移。
+- 同步更新速度阶跃注释、PWA README、启动日志与 AGENTS 说明。
+
 ## PWA 速度示波器卡住保护 — 2026-07-06
 
 ### Fixed

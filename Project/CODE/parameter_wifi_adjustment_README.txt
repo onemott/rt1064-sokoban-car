@@ -453,9 +453,9 @@
      ring sample/drop_old/empty/sanitize/used/max 与 WiFi-SPI 短超时/忙跳过计数
   8. 速度阶跃测试: PID_TUNING_SELECTED_MODE=PID_TUNING_MODE_WHEEL_SPEED 时,
      KEY4 空闲触发一次有限时长阶跃, 运行中再次按 KEY4 立即归零取消;
-     KEY1/KEY3 保留给 ENABLE_DEPART_DIR_KEYS 方向选择语义, 不再触发速度阶跃,
-     且作为速度阶跃 FWD/BACK 方向选择; 未按 KEY1/KEY3 时, KEY4 按 SWITCH3
-     默认左右发车方向做 LEFT/RIGHT 平移阶跃;
+     KEY1/KEY3 保留给 ENABLE_DEPART_DIR_KEYS 方向选择语义, 不再触发速度阶跃;
+     速度阶跃方向: KEY3=FWD, KEY1=BACK; 未按 KEY1/KEY3 时,
+     SWITCH3=HIGH 按小车自身 LEFT 平移, SWITCH3=LOW 按小车自身 RIGHT 平移;
      KEY5 在 PID 独占调参中不启动发车, KEY2 始终保留涵道风扇 toggle.
 
 

@@ -369,9 +369,9 @@ static int pid_tuning_speed_step_resolve_direction(void)
 
     switch (g_depart_direction) {
     case 1:
-        return SPEED_PID_DIR_FORWARD;   /* KEY1: UP / forward */
+        return SPEED_PID_DIR_BACKWARD;  /* KEY1: DOWN / backward */
     case 2:
-        return SPEED_PID_DIR_BACKWARD;  /* KEY3: DOWN / backward */
+        return SPEED_PID_DIR_FORWARD;   /* KEY3: UP / forward */
     case 3:
         return SPEED_PID_DIR_LEFT;
     case 4:

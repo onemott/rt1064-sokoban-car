@@ -30,7 +30,8 @@
 //   PID_TUNING_MODE_WHEEL_POSITION : 单轮位置调试; KEY4 正向步进
 //   调参独占模式下:
 //     - KEY1/KEY3 在 ENABLE_DEPART_DIR_KEYS=1 时仍只做方向选择, 不触发速度阶跃
-//       速度阶跃方向: KEY1=FWD, KEY3=BACK; 未按 KEY1/KEY3 时按 SWITCH3 默认 LEFT/RIGHT 平移
+//       速度阶跃按车体方向解释: KEY3=FWD, KEY1=BACK;
+//       未按 KEY1/KEY3 时: SWITCH3=HIGH -> 车体 LEFT, SWITCH3=LOW -> 车体 RIGHT
 //     - KEY5 不启动发车流程; 若要用 KEY1/KEY3 + KEY5 调 HOLD 航向保持, 先设为 PID_TUNING_MODE_NONE
 #define PID_TUNING_SELECTED_MODE            PID_TUNING_MODE_WHEEL_SPEED
 
@@ -43,10 +44,10 @@
 
 // [speed-step-test] 速度环 one-shot 阶跃测试
 //   KEY4: 空闲时按当前方向触发一次阶跃; 运行中再次按下立即归零取消
-//   KEY1/KEY3: 若 ENABLE_DEPART_DIR_KEYS=1, 保持发车方向选择语义, 并作为速度阶跃 FWD/BACK 方向
-//   未按 KEY1/KEY3: KEY4 按 SWITCH3 默认左右发车方向做 LEFT/RIGHT 平移阶跃
+//   KEY1/KEY3: 若 ENABLE_DEPART_DIR_KEYS=1, 保持发车方向选择语义; 速度阶跃解释为 KEY3=FWD, KEY1=BACK
+//   未按 KEY1/KEY3: SWITCH3=HIGH 时按小车自身 LEFT, SWITCH3=LOW 时按小车自身 RIGHT 平移阶跃
 //   KEY2: 始终保留涵道风扇 toggle, 不参与速度阶跃
-#define PID_TUNING_SPEED_STEP_PULSE         (30.0f)   // 阶跃幅值, 单位 pulse/5ms; 按现场调试需要调整
+#define PID_TUNING_SPEED_STEP_PULSE         (50.0f)   // 阶跃幅值, 单位 pulse/5ms; 按现场调试需要调整
 #define PID_TUNING_SPEED_STEP_TEST_ENABLED  (1)        // 1=启用 KEY4 one-shot; 0=退回 KEY4 手动累加 step
 #define PID_TUNING_SPEED_STEP_HOLD_MS       (2000u)    // 单次阶跃保持时间, 到时自动 target=0
 

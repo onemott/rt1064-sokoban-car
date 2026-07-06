@@ -708,7 +708,7 @@ void main(void)
                pid_tuning_wheel_name(),
                display_enabled ? 1 : 0,
                wifi_enabled ? 1 : 0);
-    LOG_I("[PID_TUNING] keys: KEY4=dir-step KEY2=duct KEY1/KEY3=FWD/BACK(if enabled) SWITCH3=LEFT/RIGHT default KEY5=ignored\r\n");
+    LOG_I("[PID_TUNING] keys: KEY4=dir-step KEY2=duct KEY3=FWD KEY1=BACK SWITCH3(H/L)=LEFT/RIGHT default KEY5=ignored\r\n");
   }
   
   if (display_enabled) {
