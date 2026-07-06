@@ -1,5 +1,14 @@
 # Changelog
 
+## 速度阶跃触发键改为 KEY4 — 2026-07-06
+
+### Fixed
+
+- 将 PID 调参独占模式下的速度环 one-shot 阶跃触发键从 KEY1 改为 KEY4, 避免 `ENABLE_DEPART_DIR_KEYS=1` 时 KEY1 的发车方向语义被速度调参覆盖。
+- KEY1/KEY3 在 `ENABLE_DEPART_DIR_KEYS=1` 时保留发车方向选择语义; KEY5 在 PID 独占调参中明确不启动发车。
+- KEY2 继续只负责涵道风扇 toggle; KEY1/KEY3 不再被速度阶跃占用。
+- 同步修正 `speed_control.h`、`motion_model.h`、PWA README 与 AGENTS 中关于速度阶跃触发键和调参独占边界的说明。
+
 ## PID 调参模式保留 PWA 链路 — 2026-07-06
 
 ### Fixed

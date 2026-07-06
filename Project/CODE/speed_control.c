@@ -851,7 +851,7 @@ void pid_tuning_apply_step(int direction)
     }
 }
 
-void pid_tuning_apply_key1(void)
+void pid_tuning_apply_step_trigger(void)
 {
     if (!PID_TUNING_EXCLUSIVE_ENABLED) {
         return;

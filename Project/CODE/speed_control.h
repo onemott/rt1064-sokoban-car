@@ -24,10 +24,13 @@
 #define ENCODER_6_LSB (QTIMER4_ENCODER1_CH1_C9)
 #define ENCODER_6_DIR (QTIMER4_ENCODER1_CH2_C10)
 // [pid-tuning-exclusive] 速度/角度/位置环独占调试模式
-//   PID_TUNING_MODE_NONE           : 关闭调参独占模式, 正常比赛/任务流程
-//   PID_TUNING_MODE_WHEEL_SPEED    : 速度环调试; KEY1 走 one-shot 阶跃, KEY2 仍是涵道 toggle
-//   PID_TUNING_MODE_CHASSIS_ANGLE  : 车身角度调试; KEY1 正向步进
-//   PID_TUNING_MODE_WHEEL_POSITION : 单轮位置调试; KEY1 正向步进
+//   PID_TUNING_MODE_NONE           : 关闭调参独占模式, 正常比赛/任务流程; KEY5 可发车
+//   PID_TUNING_MODE_WHEEL_SPEED    : 速度环调试; KEY4 走 one-shot 阶跃, KEY2 仍是涵道 toggle
+//   PID_TUNING_MODE_CHASSIS_ANGLE  : 车身角度调试; KEY4 正向步进
+//   PID_TUNING_MODE_WHEEL_POSITION : 单轮位置调试; KEY4 正向步进
+//   调参独占模式下:
+//     - KEY1/KEY3 在 ENABLE_DEPART_DIR_KEYS=1 时仍只做方向选择, 不触发速度阶跃
+//     - KEY5 不启动发车流程; 若要用 KEY1/KEY3 + KEY5 调 HOLD 航向保持, 先设为 PID_TUNING_MODE_NONE
 #define PID_TUNING_SELECTED_MODE            PID_TUNING_MODE_WHEEL_SPEED
 
 // [pid-tuning-wheel] 调试对象轮子
@@ -38,10 +41,11 @@
 #define PID_TUNING_SELECTED_WHEEL           PID_TUNING_WHEEL_LF
 
 // [speed-step-test] 速度环 one-shot 阶跃测试
-//   KEY1: 空闲时触发一次 +step/-step; 运行中再次按下立即归零取消
+//   KEY4: 空闲时触发一次 +step/-step; 运行中再次按下立即归零取消
+//   KEY1/KEY3: 若 ENABLE_DEPART_DIR_KEYS=1, 保持发车方向选择语义
 //   KEY2: 始终保留涵道风扇 toggle, 不参与速度阶跃
 #define PID_TUNING_SPEED_STEP_PULSE         (100.0f)   // 阶跃幅值, 单位 pulse/5ms; 先用 100 观察响应
-#define PID_TUNING_SPEED_STEP_TEST_ENABLED  (1)        // 1=启用 KEY1 one-shot; 0=退回 KEY1 手动累加 step
+#define PID_TUNING_SPEED_STEP_TEST_ENABLED  (1)        // 1=启用 KEY4 one-shot; 0=退回 KEY4 手动累加 step
 #define PID_TUNING_SPEED_STEP_HOLD_MS       (3000u)    // 单次阶跃保持时间, 到时自动 target=0
 
 // [speed-step-target-mode] 阶跃目标施加方式
@@ -185,7 +189,7 @@ int pid_tuning_mode_is_enabled(void);
 void pid_tuning_control_pre_update(void);
 void pid_tuning_control_post_update(void);
 void pid_tuning_apply_step(int direction);
-void pid_tuning_apply_key1(void);
+void pid_tuning_apply_step_trigger(void);
 void pid_tuning_get_snapshot(PidTuningSnapshot *snapshot);
 const char *pid_tuning_mode_name(void);
 const char *pid_tuning_wheel_name(void);

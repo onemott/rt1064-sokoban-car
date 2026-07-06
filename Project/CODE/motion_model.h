@@ -73,14 +73,18 @@ extern "C" {
 // [key-turn-pid-debug] KEY1 TURN-only 调试入口
 //   1 = KEY1 走 solver_test_turn_angle_only 前自动打开角度积分 + TURN 角度环。
 //   0 = KEY1 不触发 TURN-only 调试。调 HOLD 航向保持时保持 0, 改用 ENABLE_DEPART_DIR_KEYS 选发车方向。
-//   注意: ENABLE_DEPART_DIR_KEYS=1 时 KEY1/KEY3 优先作为发车方向键, 本入口不会生效。
+//   注意:
+//     - ENABLE_DEPART_DIR_KEYS=1 时 KEY1/KEY3 优先作为发车方向键, 本入口不会生效。
+//     - PID_TUNING_SELECTED_MODE != PID_TUNING_MODE_NONE 时主循环进入 PID 调参路由, 本入口也不会生效。
 #define KEY_TURN_PID_DEBUG_ENABLED              (0)
 // [start-zone-key-control-simple 2026-06-12] main.c KEY1/3 触发块里发车方向预编译开关
 //   0 = 屏蔽. KEY1/3 走老调试逻辑 (solver_test_turn_angle_only / semantic_manual_continue)
 //   1 = 启用. KEY1 → g_depart_direction = 1 (UP, 全局 -Y), KEY3 → 2 (DOWN, 全局 +Y)
 //       当前用于 HOLD 航向保持调试: 选方向后按 KEY5 发车, PWA 示波器看 mode=0.
+//       若 PID_TUNING_SELECTED_MODE != PID_TUNING_MODE_NONE, KEY1/KEY3 仍只写方向选择,
+//       但 KEY5 发车被 PID 独占调参屏蔽; 完整 HOLD 发车测试需关闭 PID 调参模式.
 //        serial_uart.c 决策块读 g_depart_direction, 非 0 时覆盖 SWITCH3 (首次) / g_last_return_zone_is_right (二次+)
-//   KEY5 / KEY4 / 老发车逻辑 / 任何 IPC 资源**完全不动** — 这次只加"在 main.c KEY1/3 块里 #if 一下" + serial_uart.c 一处
+//   正常任务模式下 KEY5 / KEY4 / 老发车逻辑不变; PID 调参模式下 KEY4 归 PID step 使用、KEY5 被屏蔽。
 //   volatile int g_depart_direction 声明. 0=none, 1=up, 2=down, 3=left, 4=right. 不用 enum (跨 C/C++ 链接简单)
 //   0/1/2/3/4 跟 v1 一样的语义, 只是类型从 enum 简化为 int
 #define ENABLE_DEPART_DIR_KEYS (1)

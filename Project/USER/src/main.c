@@ -8,6 +8,43 @@ volatile int temp_angle = 0, temp_speed = 0;
 
 bool wifi_enabled = true;
 bool display_enabled = true;
+
+static void depart_direction_select(int direction, const char *key_name, const char *direction_name)
+{
+#if ENABLE_DEPART_DIR_KEYS
+    extern volatile int g_depart_direction;
+    g_depart_direction = direction;
+    LOG_I("[DEPART_DIR] %s select %s (pid_tuning=%d)\r\n",
+          key_name,
+          direction_name,
+          pid_tuning_mode_is_enabled());
+    buzzer_try_send(1);
+#else
+    (void)direction;
+    (void)key_name;
+    (void)direction_name;
+#endif
+}
+
+static int depart_direction_try_handle_key(rt_sem_t key_sem,
+                                           int direction,
+                                           const char *key_name,
+                                           const char *direction_name)
+{
+    if (rt_sem_trytake(key_sem) == RT_EOK) {
+#if ENABLE_DEPART_DIR_KEYS
+        depart_direction_select(direction, key_name, direction_name);
+#else
+        (void)direction;
+        (void)direction_name;
+        LOG_I("[DEPART_DIR] %s ignored because ENABLE_DEPART_DIR_KEYS=0\r\n", key_name);
+        buzzer_try_send(2);
+#endif
+        return 1;
+    }
+    return 0;
+}
+
 static void kprintf_signed_x100(float value, char *sign_buf, rt_size_t sign_buf_size, int *int_part, int *frac_part)
 {
     int scaled = (int)(fabsf(value) * 100.0f + 0.5f);
@@ -33,13 +70,13 @@ static void pid_tuning_handle_key_steps(void)
     int feedback_int = 0, feedback_frac = 0;
     int error_int = 0, error_frac = 0;
 
-    if (rt_sem_trytake(key1_sem) == RT_EOK) {
-        pid_tuning_apply_key1();
+    if (rt_sem_trytake(key4_sem) == RT_EOK) {
+        pid_tuning_apply_step_trigger();
         pid_tuning_get_snapshot(&snapshot);
         kprintf_signed_x100(snapshot.target, target_sign, sizeof(target_sign), &target_int, &target_frac);
         kprintf_signed_x100(snapshot.feedback, feedback_sign, sizeof(feedback_sign), &feedback_int, &feedback_frac);
         kprintf_signed_x100(snapshot.error, error_sign, sizeof(error_sign), &error_int, &error_frac);
-        LOG_I("[PID_TUNING] KEY1 step mode=%s wheel=%s target=%s%d.%02d feedback=%s%d.%02d error=%s%d.%02d run=%d remain=%ums\r\n",
+        LOG_I("[PID_TUNING] KEY4 step mode=%s wheel=%s target=%s%d.%02d feedback=%s%d.%02d error=%s%d.%02d run=%d remain=%ums\r\n",
                    pid_tuning_mode_name(),
                    pid_tuning_wheel_name(),
                    target_sign, target_int, target_frac,
@@ -52,13 +89,14 @@ static void pid_tuning_handle_key_steps(void)
         int armed = duct_fan_toggle();
         LOG_I("[DUCT_FAN] KEY2 toggle -> %s\r\n", armed ? "ARMED (on)" : "DISARMED (off)");
         buzzer_try_send(1);
+    } else if (depart_direction_try_handle_key(key1_sem, 1, "KEY1", "UP")) {
+        /* handled by ENABLE_DEPART_DIR_KEYS */
+    } else if (depart_direction_try_handle_key(key3_sem, 2, "KEY3", "DOWN")) {
+        /* handled by ENABLE_DEPART_DIR_KEYS */
+    } else if (rt_sem_trytake(key5_sem) == RT_EOK) {
+        LOG_I("[PID_TUNING] KEY5 depart ignored in exclusive tuning mode; set PID_TUNING_SELECTED_MODE=NONE for depart test.\r\n");
+        buzzer_try_send(2);
     }
-
-    if (!display_enabled) {
-        rt_sem_trytake(key3_sem);
-    }
-    rt_sem_trytake(key4_sem);
-    rt_sem_trytake(key5_sem);
 }
 
 // paw_dx, paw_dy, paw_x_mm, paw_y_mm 已在 paw3395.c 中定义并初始化
@@ -669,6 +707,7 @@ void main(void)
                pid_tuning_wheel_name(),
                display_enabled ? 1 : 0,
                wifi_enabled ? 1 : 0);
+    LOG_I("[PID_TUNING] keys: KEY4=step KEY2=duct KEY1/KEY3=depart-dir(if enabled) KEY5=ignored\r\n");
   }
   
   if (display_enabled) {
@@ -707,9 +746,7 @@ void main(void)
             //   跟 solver_test_turn_angle_only 是不同功能, #if 互斥
             //   g_depart_direction 设了之后立刻按 KEY5 启动发车, 方向生效
             //   二次发车时如果想再换方向, 重新按 KEY1 (覆盖上次设置, 不清)
-            extern volatile int g_depart_direction;
-            g_depart_direction = 1;  // 1=UP
-            buzzer_try_send(1);
+            depart_direction_select(1, "KEY1", "UP");  // 1=UP
 #elif ENABLE_TURN_DRIFT_CORRECTION
             // 漂移补偿机制测试入口:
             //   复刻 execute_observation_turn() 的 anchor 记录
@@ -761,9 +798,7 @@ void main(void)
             //   调 HOLD 航向保持时, KEY1/KEY3 只负责选发车方向; 再按 KEY5 启动发车看角度环波形
             //   跟原来 semantic_manual_continue 是不同功能, #if 互斥
             //   跟 KEY1 同源: g_depart_direction 设了之后立刻按 KEY5 启动发车
-            extern volatile int g_depart_direction;
-            g_depart_direction = 2;  // 2=DOWN
-            buzzer_try_send(1);
+            depart_direction_select(2, "KEY3", "DOWN");  // 2=DOWN
 #else
             // 单步调试：继续推进到下一个自然动作断点
             if (visual_debug_is_hold_mode()) {

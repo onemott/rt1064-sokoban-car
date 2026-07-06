@@ -380,7 +380,8 @@
     - 调航向保持角度环: 通道 7 发 24 (选 combo 24) → 通道 0/1/2 调 hKp/hKi/hKd,
        通道 3/4/5 调 hMI/hMO/hDb
       调 HOLD 时建议: PWA_OSC_LAYOUT_MODE=PWA_OSC_LAYOUT_ANGLE_PID, ENABLE_DEPART_DIR_KEYS=1,
-      KEY_TURN_PID_DEBUG_ENABLED=0; KEY1/KEY3 选方向, KEY5 发车, 示波器看 mode=0.
+      PID_TUNING_SELECTED_MODE=PID_TUNING_MODE_NONE, KEY_TURN_PID_DEBUG_ENABLED=0;
+      KEY1/KEY3 选方向, KEY5 发车, 示波器看 mode=0.
     - 调转向角度环: 通道 7 发 25 (选 combo 25) → 通道 0/1/2 调 tKp/tKi/tKd,
        通道 3/4/5 调 tMI/tMO/tDb
     - 调转向小误差角度环: 通道 7 发 26 (选 combo 26) → 通道 0/1/2 调 tfKp/tfKi/tfKd,
@@ -446,7 +447,9 @@
   6. 采样: 5ms PIT_CH0 中断采样 + SPSC ring buffer[8] + 默认 20ms 线程发送 (50Hz)
   7. PWA 诊断: shell 执行 pwa_status 可看 pwa 阶段、心跳、参数更新、示波器尝试/成功/失败/退避、WiFi-SPI 短超时/忙跳过计数
   8. 速度阶跃测试: PID_TUNING_SELECTED_MODE=PID_TUNING_MODE_WHEEL_SPEED 时,
-     KEY1 空闲触发一次有限时长阶跃, 运行中再次按 KEY1 立即归零取消; KEY2 始终保留涵道风扇 toggle.
+     KEY4 空闲触发一次有限时长阶跃, 运行中再次按 KEY4 立即归零取消;
+     KEY1/KEY3 保留给 ENABLE_DEPART_DIR_KEYS 方向选择语义, 不再触发速度阶跃;
+     KEY5 在 PID 独占调参中不启动发车, KEY2 始终保留涵道风扇 toggle.
 
 
 十四、相关文件
