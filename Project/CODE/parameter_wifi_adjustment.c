@@ -615,11 +615,11 @@ void pwa_osc_sample(void)
     slot[6] = (float)((current_angle_start_flag ? 1u : 0u) |
                       (SysAnglePID_flag ? 2u : 0u));
 #elif PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY
-    slot[0] = pid_tuning_get_common_speed_target();
-    slot[1] = pid_tuning_get_wheel_feedback(PID_TUNING_WHEEL_LF);
-    slot[2] = pid_tuning_get_wheel_feedback(PID_TUNING_WHEEL_RF);
-    slot[3] = pid_tuning_get_wheel_feedback(PID_TUNING_WHEEL_LB);
-    slot[4] = pid_tuning_get_wheel_feedback(PID_TUNING_WHEEL_RB);
+    slot[0] = fabsf(pid_tuning_get_common_speed_target());
+    slot[1] = fabsf(pid_tuning_get_wheel_feedback(PID_TUNING_WHEEL_LF));
+    slot[2] = fabsf(pid_tuning_get_wheel_feedback(PID_TUNING_WHEEL_RF));
+    slot[3] = fabsf(pid_tuning_get_wheel_feedback(PID_TUNING_WHEEL_LB));
+    slot[4] = fabsf(pid_tuning_get_wheel_feedback(PID_TUNING_WHEEL_RB));
     slot[5] = (float)pid_tuning_speed_step_is_running();
     slot[6] = (float)pid_tuning_speed_step_remaining_ms();
 #elif PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SINGLE

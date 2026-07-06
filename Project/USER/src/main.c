@@ -76,8 +76,9 @@ static void pid_tuning_handle_key_steps(void)
         kprintf_signed_x100(snapshot.target, target_sign, sizeof(target_sign), &target_int, &target_frac);
         kprintf_signed_x100(snapshot.feedback, feedback_sign, sizeof(feedback_sign), &feedback_int, &feedback_frac);
         kprintf_signed_x100(snapshot.error, error_sign, sizeof(error_sign), &error_int, &error_frac);
-        LOG_I("[PID_TUNING] KEY4 step mode=%s wheel=%s target=%s%d.%02d feedback=%s%d.%02d error=%s%d.%02d run=%d remain=%ums\r\n",
+        LOG_I("[PID_TUNING] KEY4 step mode=%s dir=%s wheel=%s target=%s%d.%02d feedback=%s%d.%02d error=%s%d.%02d run=%d remain=%ums\r\n",
                    pid_tuning_mode_name(),
+                   pid_tuning_speed_step_direction_name(),
                    pid_tuning_wheel_name(),
                    target_sign, target_int, target_frac,
                    feedback_sign, feedback_int, feedback_frac,
@@ -707,7 +708,7 @@ void main(void)
                pid_tuning_wheel_name(),
                display_enabled ? 1 : 0,
                wifi_enabled ? 1 : 0);
-    LOG_I("[PID_TUNING] keys: KEY4=step KEY2=duct KEY1/KEY3=depart-dir(if enabled) KEY5=ignored\r\n");
+    LOG_I("[PID_TUNING] keys: KEY4=dir-step KEY2=duct KEY1/KEY3=FWD/BACK(if enabled) SWITCH3=LEFT/RIGHT default KEY5=ignored\r\n");
   }
   
   if (display_enabled) {

@@ -1,5 +1,13 @@
 # Changelog
 
+## 速度阶跃方向匹配发车方向语义 — 2026-07-06
+
+### Fixed
+
+- 速度环 one-shot 阶跃不再使用抽象正负交替方向, 改为匹配发车方向语义: KEY1=FWD, KEY3=BACK; 未按 KEY1/KEY3 时按 SWITCH3 默认 LEFT/RIGHT 平移。
+- 启动速度阶跃时同步切换 `g_speed_pid_direction` 与四方向 PID 参数行, 让参数行与阶跃方向一致。
+- PWA 速度阶跃汇总布局改为 target/四轮反馈取绝对值, 便于四轮宏观对比; 单轮布局保留实际带符号 target/feedback/error 方便看单轮方向。
+
 ## 速度阶跃触发键改为 KEY4 — 2026-07-06
 
 ### Fixed

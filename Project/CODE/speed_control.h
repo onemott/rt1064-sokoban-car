@@ -30,6 +30,7 @@
 //   PID_TUNING_MODE_WHEEL_POSITION : 单轮位置调试; KEY4 正向步进
 //   调参独占模式下:
 //     - KEY1/KEY3 在 ENABLE_DEPART_DIR_KEYS=1 时仍只做方向选择, 不触发速度阶跃
+//       速度阶跃方向: KEY1=FWD, KEY3=BACK; 未按 KEY1/KEY3 时按 SWITCH3 默认 LEFT/RIGHT 平移
 //     - KEY5 不启动发车流程; 若要用 KEY1/KEY3 + KEY5 调 HOLD 航向保持, 先设为 PID_TUNING_MODE_NONE
 #define PID_TUNING_SELECTED_MODE            PID_TUNING_MODE_WHEEL_SPEED
 
@@ -41,8 +42,9 @@
 #define PID_TUNING_SELECTED_WHEEL           PID_TUNING_WHEEL_LF
 
 // [speed-step-test] 速度环 one-shot 阶跃测试
-//   KEY4: 空闲时触发一次 +step/-step; 运行中再次按下立即归零取消
-//   KEY1/KEY3: 若 ENABLE_DEPART_DIR_KEYS=1, 保持发车方向选择语义
+//   KEY4: 空闲时按当前方向触发一次阶跃; 运行中再次按下立即归零取消
+//   KEY1/KEY3: 若 ENABLE_DEPART_DIR_KEYS=1, 保持发车方向选择语义, 并作为速度阶跃 FWD/BACK 方向
+//   未按 KEY1/KEY3: KEY4 按 SWITCH3 默认左右发车方向做 LEFT/RIGHT 平移阶跃
 //   KEY2: 始终保留涵道风扇 toggle, 不参与速度阶跃
 #define PID_TUNING_SPEED_STEP_PULSE         (100.0f)   // 阶跃幅值, 单位 pulse/5ms; 先用 100 观察响应
 #define PID_TUNING_SPEED_STEP_TEST_ENABLED  (1)        // 1=启用 KEY4 one-shot; 0=退回 KEY4 手动累加 step
@@ -198,6 +200,8 @@ float pid_tuning_get_wheel_feedback(PidTuningWheel wheel);
 float pid_tuning_get_wheel_error(PidTuningWheel wheel);
 float pid_tuning_get_wheel_output(PidTuningWheel wheel);
 float pid_tuning_get_common_speed_target(void);
+int pid_tuning_speed_step_direction(void);
+const char *pid_tuning_speed_step_direction_name(void);
 uint8_t pid_tuning_speed_step_is_running(void);
 uint32_t pid_tuning_speed_step_remaining_ms(void);
 const char *pid_tuning_last_step_name(void);

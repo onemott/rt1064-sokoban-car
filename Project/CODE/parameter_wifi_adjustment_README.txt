@@ -86,22 +86,24 @@
     ch6: flags (bit0=角度积分, bit1=角度 PID)
     注: 这只是示波器布局, HOLD/TURN 共用. KEY1 TURN-only 测试入口由
         KEY_TURN_PID_DEBUG_ENABLED 单独控制; HOLD 调试建议打开 ENABLE_DEPART_DIR_KEYS,
+        并将 PID_TUNING_SELECTED_MODE 设为 PID_TUNING_MODE_NONE,
         KEY1/KEY3 选发车方向后按 KEY5 发车.
 
   速度阶跃汇总布局 (PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY):
-    ch0: common speed target (signed pulse/5ms)
-    ch1: LF feedback (已按共同目标方向折算符号)
-    ch2: RF feedback (已按共同目标方向折算符号)
-    ch3: LB feedback (已按共同目标方向折算符号)
-    ch4: RB feedback (已按共同目标方向折算符号)
+    ch0: |common speed target| (pulse/5ms)
+    ch1: |LF feedback|
+    ch2: |RF feedback|
+    ch3: |LB feedback|
+    ch4: |RB feedback|
     ch5: step running (0/1)
     ch6: remaining_ms
     注: 适合宏观看四轮响应是否一致. 阶跃驱动单轮/四轮由
-        speed_control.h::PID_TUNING_SPEED_STEP_TARGET_MODE 选择.
+        speed_control.h::PID_TUNING_SPEED_STEP_TARGET_MODE 选择. 汇总布局统一取绝对值,
+        避免前后/左右平移时四轮目标符号不同影响宏观对比.
 
   速度阶跃单轮布局 (PWA_OSC_LAYOUT_SPEED_STEP_SINGLE):
-    ch0: selected wheel target (signed pulse/5ms)
-    ch1: selected wheel feedback (signed pulse/5ms)
+    ch0: selected wheel target (actual signed pulse/5ms)
+    ch1: selected wheel feedback (actual signed pulse/5ms)
     ch2: selected wheel error
     ch3: selected wheel PID out
     ch4: wheel id (0=LF, 1=RF, 2=LB, 3=RB)
@@ -448,7 +450,9 @@
   7. PWA 诊断: shell 执行 pwa_status 可看 pwa 阶段、心跳、参数更新、示波器尝试/成功/失败/退避、WiFi-SPI 短超时/忙跳过计数
   8. 速度阶跃测试: PID_TUNING_SELECTED_MODE=PID_TUNING_MODE_WHEEL_SPEED 时,
      KEY4 空闲触发一次有限时长阶跃, 运行中再次按 KEY4 立即归零取消;
-     KEY1/KEY3 保留给 ENABLE_DEPART_DIR_KEYS 方向选择语义, 不再触发速度阶跃;
+     KEY1/KEY3 保留给 ENABLE_DEPART_DIR_KEYS 方向选择语义, 不再触发速度阶跃,
+     且作为速度阶跃 FWD/BACK 方向选择; 未按 KEY1/KEY3 时, KEY4 按 SWITCH3
+     默认左右发车方向做 LEFT/RIGHT 平移阶跃;
      KEY5 在 PID 独占调参中不启动发车, KEY2 始终保留涵道风扇 toggle.
 
 

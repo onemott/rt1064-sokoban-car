@@ -49,14 +49,14 @@
  *   ch6: flags bit0=current_angle_start_flag, bit1=SysAnglePID_flag
  *
  *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY:
- *   ch0: common speed target (signed pulse/5ms)
- *   ch1..ch4: LF/RF/LB/RB signed feedback mapped to common target direction
+ *   ch0: |common speed target| (pulse/5ms)
+ *   ch1..ch4: |LF/RF/LB/RB feedback|, 取绝对值便于四轮宏观对比
  *   ch5: step running (0/1)
  *   ch6: remaining_ms
  *
  *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SINGLE:
- *   ch0: selected wheel signed target
- *   ch1: selected wheel signed feedback
+ *   ch0: selected wheel actual signed target
+ *   ch1: selected wheel actual signed feedback
  *   ch2: selected wheel error
  *   ch3: selected wheel PID out
  *   ch4: wheel id (0=LF,1=RF,2=LB,3=RB)
