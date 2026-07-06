@@ -34,30 +34,23 @@ static void pid_tuning_handle_key_steps(void)
     int error_int = 0, error_frac = 0;
 
     if (rt_sem_trytake(key1_sem) == RT_EOK) {
-        pid_tuning_apply_step(1);
+        pid_tuning_apply_key1();
         pid_tuning_get_snapshot(&snapshot);
         kprintf_signed_x100(snapshot.target, target_sign, sizeof(target_sign), &target_int, &target_frac);
         kprintf_signed_x100(snapshot.feedback, feedback_sign, sizeof(feedback_sign), &feedback_int, &feedback_frac);
         kprintf_signed_x100(snapshot.error, error_sign, sizeof(error_sign), &error_int, &error_frac);
-        LOG_I("[PID_TUNING] KEY1 +step mode=%s wheel=%s target=%s%d.%02d feedback=%s%d.%02d error=%s%d.%02d\r\n",
+        LOG_I("[PID_TUNING] KEY1 step mode=%s wheel=%s target=%s%d.%02d feedback=%s%d.%02d error=%s%d.%02d run=%d remain=%ums\r\n",
                    pid_tuning_mode_name(),
                    pid_tuning_wheel_name(),
                    target_sign, target_int, target_frac,
                    feedback_sign, feedback_int, feedback_frac,
-                   error_sign, error_int, error_frac);
+                   error_sign, error_int, error_frac,
+                   (int)snapshot.speed_step_running,
+                   (unsigned int)snapshot.speed_step_remaining_ms);
         buzzer_try_send(1);
     } else if (rt_sem_trytake(key2_sem) == RT_EOK) {
-        pid_tuning_apply_step(-1);
-        pid_tuning_get_snapshot(&snapshot);
-        kprintf_signed_x100(snapshot.target, target_sign, sizeof(target_sign), &target_int, &target_frac);
-        kprintf_signed_x100(snapshot.feedback, feedback_sign, sizeof(feedback_sign), &feedback_int, &feedback_frac);
-        kprintf_signed_x100(snapshot.error, error_sign, sizeof(error_sign), &error_int, &error_frac);
-        LOG_I("[PID_TUNING] KEY2 -step mode=%s wheel=%s target=%s%d.%02d feedback=%s%d.%02d error=%s%d.%02d\r\n",
-                   pid_tuning_mode_name(),
-                   pid_tuning_wheel_name(),
-                   target_sign, target_int, target_frac,
-                   feedback_sign, feedback_int, feedback_frac,
-                   error_sign, error_int, error_frac);
+        int armed = duct_fan_toggle();
+        LOG_I("[DUCT_FAN] KEY2 toggle -> %s\r\n", armed ? "ARMED (on)" : "DISARMED (off)");
         buzzer_try_send(1);
     }
 

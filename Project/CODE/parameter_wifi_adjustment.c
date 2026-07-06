@@ -562,7 +562,7 @@ static uint8 pwa_oscilloscope_send(void)
     return 0u;
 }
 
-#if PWA_OSC_ANGLE_PID_DEBUG_ENABLED
+#if PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_ANGLE_PID
 static float pwa_angle_debug_wrap_error(float error_deg)
 {
     while (error_deg > 180.0f) error_deg -= 360.0f;
@@ -578,7 +578,18 @@ static float pwa_angle_debug_gyro_z_dps(void)
     return gyro_z_dps;
 #endif
 }
-#endif /* PWA_OSC_ANGLE_PID_DEBUG_ENABLED */
+#endif /* PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_ANGLE_PID */
+
+#if PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SINGLE
+static PidTuningWheel pwa_speed_step_view_wheel(void)
+{
+    int wheel = PID_TUNING_SPEED_STEP_VIEW_WHEEL;
+    if (wheel < PID_TUNING_WHEEL_LF || wheel > PID_TUNING_WHEEL_RB) {
+        wheel = PID_TUNING_SELECTED_WHEEL;
+    }
+    return (PidTuningWheel)wheel;
+}
+#endif /* PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SINGLE */
 
 /* --------------------------------------------------------------------------
  * pwa_osc_sample: 5ms 中断采样入口 (PIT_CH0 调用, SPSC 生产者).
@@ -594,7 +605,7 @@ void pwa_osc_sample(void)
         return;  /* buffer 满: 丢新数据保时序连续 */
     }
     float *slot = g_pwa_osc_ring[g_pwa_osc_ring_head];
-#if PWA_OSC_ANGLE_PID_DEBUG_ENABLED
+#if PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_ANGLE_PID
     slot[0] = current_angle;
     slot[1] = AngleSetpoint;
     slot[2] = pwa_angle_debug_wrap_error(AngleSetpoint - current_angle);
@@ -603,6 +614,25 @@ void pwa_osc_sample(void)
     slot[5] = (float)g_motion_angle_pid_mode;
     slot[6] = (float)((current_angle_start_flag ? 1u : 0u) |
                       (SysAnglePID_flag ? 2u : 0u));
+#elif PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY
+    slot[0] = pid_tuning_get_common_speed_target();
+    slot[1] = pid_tuning_get_wheel_feedback(PID_TUNING_WHEEL_LF);
+    slot[2] = pid_tuning_get_wheel_feedback(PID_TUNING_WHEEL_RF);
+    slot[3] = pid_tuning_get_wheel_feedback(PID_TUNING_WHEEL_LB);
+    slot[4] = pid_tuning_get_wheel_feedback(PID_TUNING_WHEEL_RB);
+    slot[5] = (float)pid_tuning_speed_step_is_running();
+    slot[6] = (float)pid_tuning_speed_step_remaining_ms();
+#elif PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SINGLE
+    {
+        PidTuningWheel wheel = pwa_speed_step_view_wheel();
+        slot[0] = pid_tuning_get_wheel_target(wheel);
+        slot[1] = pid_tuning_get_wheel_feedback(wheel);
+        slot[2] = pid_tuning_get_wheel_error(wheel);
+        slot[3] = pid_tuning_get_wheel_output(wheel);
+        slot[4] = (float)wheel;
+        slot[5] = (float)pid_tuning_speed_step_is_running();
+        slot[6] = (float)pid_tuning_speed_step_remaining_ms();
+    }
 #else
     slot[0] = fabsf(VLeft_F.Target);
     slot[1] = fabsf((float)encoder_Left_F_speed);    /* LF */

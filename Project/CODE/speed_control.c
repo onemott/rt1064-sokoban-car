@@ -192,6 +192,14 @@ static float s_pid_tuning_position_target_count = 0.0f;
 static float s_pid_tuning_last_controller_output = 0.0f;
 static int8_t s_pid_tuning_last_step_direction = 0;
 static uint32_t s_pid_tuning_waveform_reset_token = 0u;
+static uint8_t s_pid_tuning_speed_step_running = 0u;
+static uint32_t s_pid_tuning_speed_step_ticks_left = 0u;
+static int8_t s_pid_tuning_speed_step_next_direction = 1;
+
+#define PID_TUNING_SPEED_STEP_CONTROL_TICK_MS (5u)
+#define PID_TUNING_SPEED_STEP_HOLD_TICKS \
+    ((uint32_t)((PID_TUNING_SPEED_STEP_HOLD_MS + PID_TUNING_SPEED_STEP_CONTROL_TICK_MS - 1u) / \
+                PID_TUNING_SPEED_STEP_CONTROL_TICK_MS))
 
 static PID_Incremental_t *speed_pid_handle_by_wheel(PidTuningWheel wheel)
 {
@@ -331,9 +339,9 @@ static int32_t *pid_tuning_selected_position_feedback_ptr(void)
     }
 }
 
-static float pid_tuning_selected_direction_sign(void)
+static float pid_tuning_wheel_direction_sign(PidTuningWheel wheel)
 {
-    switch (PID_TUNING_SELECTED_WHEEL) {
+    switch (wheel) {
     case PID_TUNING_WHEEL_RF:
     case PID_TUNING_WHEEL_RB:
         return -1.0f;
@@ -342,6 +350,11 @@ static float pid_tuning_selected_direction_sign(void)
     default:
         return 1.0f;
     }
+}
+
+static float pid_tuning_selected_direction_sign(void)
+{
+    return pid_tuning_wheel_direction_sign(PID_TUNING_SELECTED_WHEEL);
 }
 
 static float pid_tuning_selected_position_feedback(void)
@@ -378,6 +391,44 @@ static float pid_tuning_current_step_amplitude(void)
     }
 }
 
+static void pid_tuning_speed_step_stop(uint8_t advance_next_direction)
+{
+    s_pid_tuning_speed_target_pulse = 0.0f;
+    s_pid_tuning_speed_step_running = 0u;
+    s_pid_tuning_speed_step_ticks_left = 0u;
+    s_pid_tuning_last_step_direction = 0;
+    s_pid_tuning_waveform_reset_token++;
+    if (advance_next_direction) {
+        s_pid_tuning_speed_step_next_direction =
+            (s_pid_tuning_speed_step_next_direction > 0) ? -1 : 1;
+    }
+}
+
+static void pid_tuning_speed_step_start(void)
+{
+    int8_t direction = (s_pid_tuning_speed_step_next_direction >= 0) ? 1 : -1;
+
+    s_pid_tuning_speed_target_pulse = (float)direction * PID_TUNING_SPEED_STEP_PULSE;
+    s_pid_tuning_speed_step_running = 1u;
+    s_pid_tuning_speed_step_ticks_left = PID_TUNING_SPEED_STEP_HOLD_TICKS;
+    s_pid_tuning_last_step_direction = direction;
+    s_pid_tuning_waveform_reset_token++;
+}
+
+static void pid_tuning_speed_step_service(void)
+{
+    if (!s_pid_tuning_speed_step_running) {
+        return;
+    }
+
+    if (s_pid_tuning_speed_step_ticks_left > 0u) {
+        s_pid_tuning_speed_step_ticks_left--;
+    }
+    if (s_pid_tuning_speed_step_ticks_left == 0u) {
+        pid_tuning_speed_step_stop(1u);
+    }
+}
+
 static void pid_tuning_bootstrap_if_needed(void)
 {
     if (!PID_TUNING_EXCLUSIVE_ENABLED || s_pid_tuning_bootstrapped) {
@@ -388,6 +439,9 @@ static void pid_tuning_bootstrap_if_needed(void)
     pid_tuning_zero_all_speed_targets();
     s_pid_tuning_last_controller_output = 0.0f;
     s_pid_tuning_last_step_direction = 0;
+    s_pid_tuning_speed_step_running = 0u;
+    s_pid_tuning_speed_step_ticks_left = 0u;
+    s_pid_tuning_speed_step_next_direction = 1;
     s_pid_tuning_waveform_reset_token++;
 
     switch (PID_TUNING_SELECTED_MODE) {
@@ -739,8 +793,16 @@ void pid_tuning_control_post_update(void)
 
     switch (PID_TUNING_SELECTED_MODE) {
     case PID_TUNING_MODE_WHEEL_SPEED:
+        pid_tuning_speed_step_service();
         pid_tuning_zero_all_speed_targets();
+#if PID_TUNING_SPEED_STEP_TARGET_MODE == PID_TUNING_SPEED_STEP_TARGET_ALL
+        VLeft_F.Target  = pid_tuning_wheel_direction_sign(PID_TUNING_WHEEL_LF) * s_pid_tuning_speed_target_pulse;
+        VRight_F.Target = pid_tuning_wheel_direction_sign(PID_TUNING_WHEEL_RF) * s_pid_tuning_speed_target_pulse;
+        VLeft_B.Target  = pid_tuning_wheel_direction_sign(PID_TUNING_WHEEL_LB) * s_pid_tuning_speed_target_pulse;
+        VRight_B.Target = pid_tuning_wheel_direction_sign(PID_TUNING_WHEEL_RB) * s_pid_tuning_speed_target_pulse;
+#else
         selected_pid->Target = pid_tuning_selected_direction_sign() * s_pid_tuning_speed_target_pulse;
+#endif
         s_pid_tuning_last_controller_output = selected_pid->Out;
         break;
     case PID_TUNING_MODE_CHASSIS_ANGLE:
@@ -789,6 +851,28 @@ void pid_tuning_apply_step(int direction)
     }
 }
 
+void pid_tuning_apply_key1(void)
+{
+    if (!PID_TUNING_EXCLUSIVE_ENABLED) {
+        return;
+    }
+
+    pid_tuning_bootstrap_if_needed();
+
+#if PID_TUNING_SPEED_STEP_TEST_ENABLED
+    if (PID_TUNING_SELECTED_MODE == PID_TUNING_MODE_WHEEL_SPEED) {
+        if (s_pid_tuning_speed_step_running) {
+            pid_tuning_speed_step_stop(0u);
+        } else {
+            pid_tuning_speed_step_start();
+        }
+        return;
+    }
+#endif
+
+    pid_tuning_apply_step(1);
+}
+
 void pid_tuning_get_snapshot(PidTuningSnapshot *snapshot)
 {
     float target = 0.0f;
@@ -812,6 +896,10 @@ void pid_tuning_get_snapshot(PidTuningSnapshot *snapshot)
     snapshot->ki = params->ki;
     snapshot->kd = params->kd;
     snapshot->max_out = params->max_out;
+    snapshot->speed_step_running = s_pid_tuning_speed_step_running;
+    snapshot->speed_step_target_mode = (uint8_t)PID_TUNING_SPEED_STEP_TARGET_MODE;
+    snapshot->speed_step_remaining_ms =
+        s_pid_tuning_speed_step_ticks_left * PID_TUNING_SPEED_STEP_CONTROL_TICK_MS;
 
     if (!PID_TUNING_EXCLUSIVE_ENABLED) {
         return;
@@ -844,6 +932,51 @@ void pid_tuning_get_snapshot(PidTuningSnapshot *snapshot)
     snapshot->feedback = feedback;
     snapshot->error = error;
     snapshot->controller_output = s_pid_tuning_last_controller_output;
+}
+
+float pid_tuning_get_wheel_target(PidTuningWheel wheel)
+{
+    return pid_tuning_wheel_direction_sign(wheel) * speed_pid_handle_by_wheel(wheel)->Target;
+}
+
+float pid_tuning_get_wheel_feedback(PidTuningWheel wheel)
+{
+    switch (wheel) {
+    case PID_TUNING_WHEEL_LF:
+        return pid_tuning_wheel_direction_sign(wheel) * (float)encoder_Left_F_speed;
+    case PID_TUNING_WHEEL_RF:
+        return pid_tuning_wheel_direction_sign(wheel) * (float)encoder_Right_F_speed;
+    case PID_TUNING_WHEEL_LB:
+        return pid_tuning_wheel_direction_sign(wheel) * (float)encoder_Left_B_speed;
+    case PID_TUNING_WHEEL_RB:
+    default:
+        return pid_tuning_wheel_direction_sign(wheel) * (float)encoder_Right_B_speed;
+    }
+}
+
+float pid_tuning_get_wheel_error(PidTuningWheel wheel)
+{
+    return pid_tuning_get_wheel_target(wheel) - pid_tuning_get_wheel_feedback(wheel);
+}
+
+float pid_tuning_get_wheel_output(PidTuningWheel wheel)
+{
+    return speed_pid_handle_by_wheel(wheel)->Out;
+}
+
+float pid_tuning_get_common_speed_target(void)
+{
+    return s_pid_tuning_speed_target_pulse;
+}
+
+uint8_t pid_tuning_speed_step_is_running(void)
+{
+    return s_pid_tuning_speed_step_running;
+}
+
+uint32_t pid_tuning_speed_step_remaining_ms(void)
+{
+    return s_pid_tuning_speed_step_ticks_left * PID_TUNING_SPEED_STEP_CONTROL_TICK_MS;
 }
 
 const char *pid_tuning_mode_name(void)

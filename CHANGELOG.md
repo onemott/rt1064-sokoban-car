@@ -1,5 +1,14 @@
 # Changelog
 
+## 速度环 KEY1 one-shot 阶跃调试 — 2026-07-06
+
+### Changed
+
+- 新增速度环 one-shot 阶跃测试: `PID_TUNING_SELECTED_MODE=PID_TUNING_MODE_WHEEL_SPEED` 且 `PID_TUNING_SPEED_STEP_TEST_ENABLED=1` 时, KEY1 空闲触发一次有限时长阶跃, 运行中再次按 KEY1 立即归零取消, 到时自动归零并切换下次正/反方向。
+- 新增 `PID_TUNING_SPEED_STEP_TARGET_MODE`: 可选择只驱动 `PID_TUNING_SELECTED_WHEEL` 或四轮同时按共同逻辑目标阶跃。
+- PWA 示波器从角度环布尔开关升级为 `PWA_OSC_LAYOUT_MODE`, 新增速度阶跃 `SUMMARY` 与 `SINGLE` 两种布局, 分别用于四轮宏观观察和单轮细调。
+- 修正 PID 调参独占模式下 KEY2 被用作负阶跃的问题; KEY2 始终保留涵道风扇 toggle。
+
 ## PWA 发车距离初值单一来源 — 2026-07-06
 
 ### Fixed

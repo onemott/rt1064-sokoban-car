@@ -64,7 +64,10 @@
 
 
 四、示波器通道 (7 通道, 上位机显示波形)
-  默认速度/距离布局 (PWA_OSC_ANGLE_PID_DEBUG_ENABLED=0):
+  布局由 motion_model.h::PWA_OSC_LAYOUT_MODE 选择:
+    PWA_OSC_LAYOUT_DEFAULT / ANGLE_PID / SPEED_STEP_SUMMARY / SPEED_STEP_SINGLE
+
+  默认速度/距离布局 (PWA_OSC_LAYOUT_DEFAULT):
     ch0: |理论目标速度| (4 轮一致, 取绝对值发 1 个, 脉冲/5ms)
     ch1: |左前轮实测速度| (脉冲/5ms)
     ch2: |右前轮实测速度|
@@ -73,7 +76,7 @@
     ch5: 已走距离 (cm) = 设定距离 - 剩余距离
     ch6: 设定距离 (cm, 当前 move 段总距离)
 
-  角度环示波器布局 (PWA_OSC_ANGLE_PID_DEBUG_ENABLED=1):
+  角度环示波器布局 (PWA_OSC_LAYOUT_ANGLE_PID):
     ch0: current_angle (deg, 陀螺仪实时积分角度)
     ch1: AngleSetpoint (deg, 角度环设定值)
     ch2: angle error (deg, wrap 到 ±180)
@@ -81,9 +84,31 @@
     ch4: SysAnglePID_out
     ch5: angle mode (0=HOLD, 1=TURN)
     ch6: flags (bit0=角度积分, bit1=角度 PID)
-    注: 这只是示波器布局开关, HOLD/TURN 共用. KEY1 TURN-only 测试入口由
+    注: 这只是示波器布局, HOLD/TURN 共用. KEY1 TURN-only 测试入口由
         KEY_TURN_PID_DEBUG_ENABLED 单独控制; HOLD 调试建议打开 ENABLE_DEPART_DIR_KEYS,
         KEY1/KEY3 选发车方向后按 KEY5 发车.
+
+  速度阶跃汇总布局 (PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY):
+    ch0: common speed target (signed pulse/5ms)
+    ch1: LF feedback (已按共同目标方向折算符号)
+    ch2: RF feedback (已按共同目标方向折算符号)
+    ch3: LB feedback (已按共同目标方向折算符号)
+    ch4: RB feedback (已按共同目标方向折算符号)
+    ch5: step running (0/1)
+    ch6: remaining_ms
+    注: 适合宏观看四轮响应是否一致. 阶跃驱动单轮/四轮由
+        speed_control.h::PID_TUNING_SPEED_STEP_TARGET_MODE 选择.
+
+  速度阶跃单轮布局 (PWA_OSC_LAYOUT_SPEED_STEP_SINGLE):
+    ch0: selected wheel target (signed pulse/5ms)
+    ch1: selected wheel feedback (signed pulse/5ms)
+    ch2: selected wheel error
+    ch3: selected wheel PID out
+    ch4: wheel id (0=LF, 1=RF, 2=LB, 3=RB)
+    ch5: step running (0/1)
+    ch6: remaining_ms
+    注: 观察轮由 speed_control.h::PID_TUNING_SPEED_STEP_VIEW_WHEEL 选择,
+        可独立于 PID_TUNING_SELECTED_WHEEL.
 
   默认示波器布局 (5ms 采样, 默认 20ms 一帧发送):
     ch0 Target  ┌──────┐           ← 理论目标速度 (梯形)
@@ -354,7 +379,7 @@
     - 调 4 向 PID 限幅: 通道 7 发 4 (选 combo 4) → 通道 0-3 调 moF/moB/moL/moR
     - 调航向保持角度环: 通道 7 发 24 (选 combo 24) → 通道 0/1/2 调 hKp/hKi/hKd,
        通道 3/4/5 调 hMI/hMO/hDb
-      调 HOLD 时建议: PWA_OSC_ANGLE_PID_DEBUG_ENABLED=1, ENABLE_DEPART_DIR_KEYS=1,
+      调 HOLD 时建议: PWA_OSC_LAYOUT_MODE=PWA_OSC_LAYOUT_ANGLE_PID, ENABLE_DEPART_DIR_KEYS=1,
       KEY_TURN_PID_DEBUG_ENABLED=0; KEY1/KEY3 选方向, KEY5 发车, 示波器看 mode=0.
     - 调转向角度环: 通道 7 发 25 (选 combo 25) → 通道 0/1/2 调 tKp/tKi/tKd,
        通道 3/4/5 调 tMI/tMO/tDb
@@ -420,6 +445,8 @@
      偏置按目标符号调幅值, 不是直接加到带符号 Target 上
   6. 采样: 5ms PIT_CH0 中断采样 + SPSC ring buffer[8] + 默认 20ms 线程发送 (50Hz)
   7. PWA 诊断: shell 执行 pwa_status 可看 pwa 阶段、心跳、参数更新、示波器尝试/成功/失败/退避、WiFi-SPI 短超时/忙跳过计数
+  8. 速度阶跃测试: PID_TUNING_SELECTED_MODE=PID_TUNING_MODE_WHEEL_SPEED 时,
+     KEY1 空闲触发一次有限时长阶跃, 运行中再次按 KEY1 立即归零取消; KEY2 始终保留涵道风扇 toggle.
 
 
 十四、相关文件

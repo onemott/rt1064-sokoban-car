@@ -25,7 +25,14 @@
 #define ENCODER_6_DIR (QTIMER4_ENCODER1_CH2_C10)
 #define PID_TUNING_SELECTED_MODE            PID_TUNING_MODE_NONE
 #define PID_TUNING_SELECTED_WHEEL           PID_TUNING_WHEEL_RB
-#define PID_TUNING_SPEED_STEP_PULSE         (120.0f)
+// 速度环 one-shot 阶跃测试: KEY1 触发/取消, KEY2 保留涵道 toggle.
+#define PID_TUNING_SPEED_STEP_PULSE         (100.0f)
+#define PID_TUNING_SPEED_STEP_TEST_ENABLED  (1)
+#define PID_TUNING_SPEED_STEP_HOLD_MS       (3000u)
+#define PID_TUNING_SPEED_STEP_TARGET_SELECTED (0)
+#define PID_TUNING_SPEED_STEP_TARGET_ALL      (1)
+#define PID_TUNING_SPEED_STEP_TARGET_MODE     PID_TUNING_SPEED_STEP_TARGET_SELECTED
+#define PID_TUNING_SPEED_STEP_VIEW_WHEEL      PID_TUNING_SELECTED_WHEEL
 #define PID_TUNING_ANGLE_STEP_DEG           (10.0f)
 #define PID_TUNING_POSITION_STEP_COUNT      (800.0f)
 #define PID_TUNING_POSITION_KP              (0.35f)
@@ -42,6 +49,11 @@
 #if (PID_TUNING_SELECTED_WHEEL < PID_TUNING_WHEEL_LF) || \
     (PID_TUNING_SELECTED_WHEEL > PID_TUNING_WHEEL_RB)
 #error "PID_TUNING_SELECTED_WHEEL is invalid."
+#endif
+
+#if (PID_TUNING_SPEED_STEP_TARGET_MODE != PID_TUNING_SPEED_STEP_TARGET_SELECTED) && \
+    (PID_TUNING_SPEED_STEP_TARGET_MODE != PID_TUNING_SPEED_STEP_TARGET_ALL)
+#error "PID_TUNING_SPEED_STEP_TARGET_MODE is invalid."
 #endif
 
 #define PID_TUNING_EXCLUSIVE_ENABLED (PID_TUNING_SELECTED_MODE != PID_TUNING_MODE_NONE)
@@ -98,6 +110,9 @@ typedef struct {
     float kd;
     float max_out;
     uint32_t waveform_reset_token;
+    uint8_t speed_step_running;
+    uint8_t speed_step_target_mode;
+    uint32_t speed_step_remaining_ms;
 } PidTuningSnapshot;
 
 extern int8 go_flag;
@@ -148,9 +163,17 @@ int pid_tuning_mode_is_enabled(void);
 void pid_tuning_control_pre_update(void);
 void pid_tuning_control_post_update(void);
 void pid_tuning_apply_step(int direction);
+void pid_tuning_apply_key1(void);
 void pid_tuning_get_snapshot(PidTuningSnapshot *snapshot);
 const char *pid_tuning_mode_name(void);
 const char *pid_tuning_wheel_name(void);
+float pid_tuning_get_wheel_target(PidTuningWheel wheel);
+float pid_tuning_get_wheel_feedback(PidTuningWheel wheel);
+float pid_tuning_get_wheel_error(PidTuningWheel wheel);
+float pid_tuning_get_wheel_output(PidTuningWheel wheel);
+float pid_tuning_get_common_speed_target(void);
+uint8_t pid_tuning_speed_step_is_running(void);
+uint32_t pid_tuning_speed_step_remaining_ms(void);
 const char *pid_tuning_last_step_name(void);
 const SpeedPidParams *speed_pid_get_params(PidTuningWheel wheel);
 

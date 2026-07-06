@@ -30,7 +30,7 @@
 
 /* ---- Oscilloscope channel layout (V1 最大 8 通道) ---- */
 #define PWA_OSC_CHANNEL_NUM     (7)
-/*   PWA_OSC_ANGLE_PID_DEBUG_ENABLED=0 时:
+/*   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_DEFAULT:
  *   ch0: |理论目标速度| (4 轮一致, 取绝对值发 1 个, 脉冲/5ms)
  *   ch1: |LF actual speed| (encoder pulses/5ms)
  *   ch2: |RF actual speed|
@@ -39,7 +39,7 @@
  *   ch5: traveled distance (total - remain) cm
  *   ch6: total set distance cm
  *
- *   PWA_OSC_ANGLE_PID_DEBUG_ENABLED=1 时:
+ *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_ANGLE_PID:
  *   ch0: current_angle (deg)
  *   ch1: AngleSetpoint (deg)
  *   ch2: wrapped angle error (deg)
@@ -47,6 +47,21 @@
  *   ch4: SysAnglePID_out
  *   ch5: g_motion_angle_pid_mode (0=HOLD, 1=TURN)
  *   ch6: flags bit0=current_angle_start_flag, bit1=SysAnglePID_flag
+ *
+ *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY:
+ *   ch0: common speed target (signed pulse/5ms)
+ *   ch1..ch4: LF/RF/LB/RB signed feedback mapped to common target direction
+ *   ch5: step running (0/1)
+ *   ch6: remaining_ms
+ *
+ *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SINGLE:
+ *   ch0: selected wheel signed target
+ *   ch1: selected wheel signed feedback
+ *   ch2: selected wheel error
+ *   ch3: selected wheel PID out
+ *   ch4: wheel id (0=LF,1=RF,2=LB,3=RB)
+ *   ch5: step running (0/1)
+ *   ch6: remaining_ms
  */
 
 /* ---- Oscilloscope ring buffer (5ms PIT_CH0 中断采样, PWA 线程降频发送) ----

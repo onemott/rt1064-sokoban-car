@@ -53,11 +53,16 @@ extern "C" {
 #define PP_ENABLED (0)
 #define MOVE_EXIT_MODE                            MOVE_EXIT_MODE_EXPERIMENTAL_NO_VISUAL_FAIL
 #define VIS_GUIDE_DEBUG_PURE_MODE               (0)
-// [pwa-angle-pid-osc-debug] PWA 示波器角度环布局
-//   1 = PWA 示波器发角度环波形: current_angle / AngleSetpoint / err / gyro_z / PID_out / mode / flags.
-//       HOLD/TURN 共用; mode=0 表示 HOLD, mode=1 表示 TURN.
-//   0 = PWA 示波器恢复原速度/距离 7 通道。
-#define PWA_OSC_ANGLE_PID_DEBUG_ENABLED         (1)
+// [pwa-osc-layout] PWA 示波器 7 通道布局
+//   DEFAULT            : 原速度/距离布局
+//   ANGLE_PID          : 角度环 current_angle / setpoint / error / gyro_z / out / mode / flags
+//   SPEED_STEP_SUMMARY : 速度阶跃总览 common target + 4 轮 signed feedback + state + remaining_ms
+//   SPEED_STEP_SINGLE  : 单轮细看 target / feedback / error / PID out / wheel / state / remaining_ms
+#define PWA_OSC_LAYOUT_DEFAULT                  (0)
+#define PWA_OSC_LAYOUT_ANGLE_PID                (1)
+#define PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY       (2)
+#define PWA_OSC_LAYOUT_SPEED_STEP_SINGLE        (3)
+#define PWA_OSC_LAYOUT_MODE                     PWA_OSC_LAYOUT_DEFAULT
 // [key-turn-pid-debug] KEY1 TURN-only 调试入口
 //   1 = KEY1 走 solver_test_turn_angle_only 前自动打开角度积分 + TURN 角度环。
 //   0 = KEY1 不触发 TURN-only 调试。调 HOLD 航向保持时保持 0, 改用 ENABLE_DEPART_DIR_KEYS 选发车方向。
