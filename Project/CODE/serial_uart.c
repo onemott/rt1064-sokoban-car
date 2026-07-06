@@ -2007,6 +2007,35 @@ void start_zone_handoff_prepare_for_restart(void)
                                 "准备重扫");
 }
 
+void start_zone_handoff_reset_for_new_round(void)
+{
+   int old_count = g_auto_run_count;
+   g_auto_run_count = 0;
+   g_first_map_request = 1;
+   req_map_target = 0;
+   openmv_last_valid = false;
+   start_zone_offset_time_ms = 0;
+   start_zone_offset_direction = 0;
+   g_depart_start_zone_is_right = 0;
+   g_start_zone_recorded_valid = 0;
+   g_start_zone_recorded_heading_valid = 0;
+   g_start_zone_map_ready_pending = 0u;
+   g_start_zone_solver_wait_active = 0u;
+   g_start_zone_solver_wait_generation++;
+   second_departure_error_clear();
+   return_recheck_reset();
+   motion_cancel_clear();
+   reset_odometry_for_second_departure();
+   openmv_set_find_map_mode_startzone();
+   LOG_I("[START-HANDOFF] new round reset: auto_run_count %d -> 0, first_map_request=1\n",
+         old_count);
+   start_zone_handoff_set_state(START_ZONE_HANDOFF_ARMED_WAIT_NOMAP,
+                                "new round reset, wait stable NOMAP",
+                                PINK,
+                                "新一轮待发车");
+}
+MSH_CMD_EXPORT(start_zone_handoff_reset_for_new_round, Reset auto-run level state for a new match round);
+
 void start_zone_handoff_debug_pause(uint8_t pause)
 {
    g_start_zone_handoff_debug_paused = pause ? 1u : 0u;

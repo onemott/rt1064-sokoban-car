@@ -10467,12 +10467,22 @@ void SemanticSolver::solve() {
     // 按关卡号自动设定模式, 跳过 Phase 0 观察识别
     //   g_auto_run_count == 0 (第一关) → Classic
     //   g_auto_run_count >  0 (第二关+) → Semantic (炸弹由 bomb_count 数据驱动)
+    // dry_run/sdbg 没有关卡完成递增语义, 仍按地图真值判定模式。
     // ============================================================
-    game_mode = (g_auto_run_count == 0) ? GAME_MODE_CLASSIC : GAME_MODE_SEMANTIC;
-    SDBG_LOG("[PHASE0-SKIP] auto_run_count=%d => mode=%s\n",
-             g_auto_run_count, game_mode_name(game_mode));
-    solver_log("Phase 0 SKIPPED (by level). Level=%d => %s",
-               g_auto_run_count + 1, game_mode_name(game_mode));
+    if (dry_run) {
+        bool has_semantic_id = dry_run_map_has_semantic_truth();
+        game_mode = has_semantic_id ? GAME_MODE_SEMANTIC : GAME_MODE_CLASSIC;
+        SDBG_LOG("[PHASE0-SKIP] dry_run map truth => mode=%s\n",
+                 game_mode_name(game_mode));
+        solver_log("Phase 0 SKIPPED (dry_run map truth). Mode=%s",
+                   game_mode_name(game_mode));
+    } else {
+        game_mode = (g_auto_run_count == 0) ? GAME_MODE_CLASSIC : GAME_MODE_SEMANTIC;
+        SDBG_LOG("[PHASE0-SKIP] auto_run_count=%d => mode=%s\n",
+                 g_auto_run_count, game_mode_name(game_mode));
+        solver_log("Phase 0 SKIPPED (by level). Level=%d => %s",
+                   g_auto_run_count + 1, game_mode_name(game_mode));
+    }
     PRINT_MSG("Phase 0 SKIPPED. Mode: %s\n", game_mode_name(game_mode));
     print_grid();
 

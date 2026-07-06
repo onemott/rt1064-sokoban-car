@@ -30,8 +30,8 @@
 //   1 = 按关卡号自动设定模式, 跳过 Phase 0 观察识别:
 //       g_auto_run_count == 0 (第一关) → Classic
 //       g_auto_run_count >  0 (第二关+) → Semantic (炸弹由 bomb_count 数据驱动)
-//   注意: 开启后 semantic_set_mode / cycle_game_mode 仍改 g_game_mode,
-//         但实例 game_mode 会在 solve() 入口被关卡号覆写, shell 命令对此无效
+//   注意: 开启后真车 solve 会在入口按关卡号覆写实例 game_mode;
+//         dry_run/sdbg 没有关卡递增语义, 仍按地图真值判定模式。
 #define PHASE0_AUTO_MODE_BY_LEVEL 0
 
 // （运行时被 SWITCH4 拨码开关覆盖）
