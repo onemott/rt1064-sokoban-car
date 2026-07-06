@@ -1,5 +1,15 @@
 # Changelog
 
+## 角度环调试宏拆分 — 2026-07-06
+
+### Changed
+
+- 将旧 `ANGLE_PID_STANDALONE_DEBUG_ENABLED` 拆成 `PWA_OSC_ANGLE_PID_DEBUG_ENABLED` 与 `KEY_TURN_PID_DEBUG_ENABLED`:
+  - `PWA_OSC_ANGLE_PID_DEBUG_ENABLED=1` 只控制 PWA 示波器是否显示角度环波形, HOLD/TURN 共用。
+  - `KEY_TURN_PID_DEBUG_ENABLED=1` 只控制 KEY1 是否进入 `solver_test_turn_angle_only` TURN-only 调试入口。
+- 打开 `ENABLE_DEPART_DIR_KEYS`, 使 KEY1/KEY3 可作为发车方向选择键; 调 HOLD 航向保持时再按 KEY5 发车, 示波器看 `mode=0` 的角度环数据。
+- 更新 PWA 文档与 AGENTS 当前状态说明, 明确 HOLD 调试不需要先旋转 90°。
+
 ## TURN 小误差段角度环与 PWA combo 26 — 2026-07-06
 
 ### Changed

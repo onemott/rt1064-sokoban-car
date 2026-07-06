@@ -704,7 +704,8 @@ void main(void)
 
 #if ENABLE_DEPART_DIR_KEYS
             // 2026-06-12 [start-zone-key-control-simple] 发车方向 = UP (全局 -Y)
-            //   跟原来 solver_test_turn_angle_only 是不同的功能, #if 互斥
+            //   调 HOLD 航向保持时, KEY1/KEY3 只负责选发车方向; 再按 KEY5 启动发车看角度环波形
+            //   跟 solver_test_turn_angle_only 是不同功能, #if 互斥
             //   g_depart_direction 设了之后立刻按 KEY5 启动发车, 方向生效
             //   二次发车时如果想再换方向, 重新按 KEY1 (覆盖上次设置, 不清)
             extern volatile int g_depart_direction;
@@ -720,12 +721,13 @@ void main(void)
             //   d_enc / d_ang / 归位时间 / 是否收敛
             extern void solver_test_turn_drift_cycle(float target_angle, uint32_t recog_ms);
             solver_test_turn_drift_cycle(90.0f, 1000u);
-#elif ANGLE_PID_STANDALONE_DEBUG_ENABLED
+#elif KEY_TURN_PID_DEBUG_ENABLED
             // 任务执行中单次角度旋转测试 (无 anchor / 无延时 / 无归位)
             // 现场按一次按键1, 走一次 turn_to_angle, 看 sdbg 日志:
             //   rotated  : 1=真的转了, 0=已在 TURN_ARRIVAL_THRESHOLD_DEG 内没动
             //   final_heading : 旋转结束后 current_angle 残值
             // 改 target_angle 验证不同角度: 90.0f / 180.0f / -90.0f
+            // 注意: ENABLE_DEPART_DIR_KEYS=1 时 KEY1 优先作为发车方向键, 本分支不会编译进来
             extern void solver_test_turn_angle_only(float target_angle);
 			static int i = 0;
             current_angle_start_flag = 1;
@@ -757,6 +759,7 @@ void main(void)
         {
 #if ENABLE_DEPART_DIR_KEYS
             // 2026-06-12 [start-zone-key-control-simple] 发车方向 = DOWN (全局 +Y)
+            //   调 HOLD 航向保持时, KEY1/KEY3 只负责选发车方向; 再按 KEY5 启动发车看角度环波形
             //   跟原来 semantic_manual_continue 是不同功能, #if 互斥
             //   跟 KEY1 同源: g_depart_direction 设了之后立刻按 KEY5 启动发车
             extern volatile int g_depart_direction;

@@ -562,7 +562,7 @@ static uint8 pwa_oscilloscope_send(void)
     return 0u;
 }
 
-#if ANGLE_PID_STANDALONE_DEBUG_ENABLED
+#if PWA_OSC_ANGLE_PID_DEBUG_ENABLED
 static float pwa_angle_debug_wrap_error(float error_deg)
 {
     while (error_deg > 180.0f) error_deg -= 360.0f;
@@ -578,7 +578,7 @@ static float pwa_angle_debug_gyro_z_dps(void)
     return gyro_z_dps;
 #endif
 }
-#endif /* ANGLE_PID_STANDALONE_DEBUG_ENABLED */
+#endif /* PWA_OSC_ANGLE_PID_DEBUG_ENABLED */
 
 /* --------------------------------------------------------------------------
  * pwa_osc_sample: 5ms 中断采样入口 (PIT_CH0 调用, SPSC 生产者).
@@ -594,7 +594,7 @@ void pwa_osc_sample(void)
         return;  /* buffer 满: 丢新数据保时序连续 */
     }
     float *slot = g_pwa_osc_ring[g_pwa_osc_ring_head];
-#if ANGLE_PID_STANDALONE_DEBUG_ENABLED
+#if PWA_OSC_ANGLE_PID_DEBUG_ENABLED
     slot[0] = current_angle;
     slot[1] = AngleSetpoint;
     slot[2] = pwa_angle_debug_wrap_error(AngleSetpoint - current_angle);

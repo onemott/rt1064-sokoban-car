@@ -64,7 +64,7 @@
 
 
 四、示波器通道 (7 通道, 上位机显示波形)
-  默认速度/距离布局 (ANGLE_PID_STANDALONE_DEBUG_ENABLED=0):
+  默认速度/距离布局 (PWA_OSC_ANGLE_PID_DEBUG_ENABLED=0):
     ch0: |理论目标速度| (4 轮一致, 取绝对值发 1 个, 脉冲/5ms)
     ch1: |左前轮实测速度| (脉冲/5ms)
     ch2: |右前轮实测速度|
@@ -73,7 +73,7 @@
     ch5: 已走距离 (cm) = 设定距离 - 剩余距离
     ch6: 设定距离 (cm, 当前 move 段总距离)
 
-  角度环单独调试布局 (ANGLE_PID_STANDALONE_DEBUG_ENABLED=1):
+  角度环示波器布局 (PWA_OSC_ANGLE_PID_DEBUG_ENABLED=1):
     ch0: current_angle (deg, 陀螺仪实时积分角度)
     ch1: AngleSetpoint (deg, 角度环设定值)
     ch2: angle error (deg, wrap 到 ±180)
@@ -81,6 +81,9 @@
     ch4: SysAnglePID_out
     ch5: angle mode (0=HOLD, 1=TURN)
     ch6: flags (bit0=角度积分, bit1=角度 PID)
+    注: 这只是示波器布局开关, HOLD/TURN 共用. KEY1 TURN-only 测试入口由
+        KEY_TURN_PID_DEBUG_ENABLED 单独控制; HOLD 调试建议打开 ENABLE_DEPART_DIR_KEYS,
+        KEY1/KEY3 选发车方向后按 KEY5 发车.
 
   默认示波器布局 (5ms 采样, 默认 20ms 一帧发送):
     ch0 Target  ┌──────┐           ← 理论目标速度 (梯形)
@@ -351,6 +354,8 @@
     - 调 4 向 PID 限幅: 通道 7 发 4 (选 combo 4) → 通道 0-3 调 moF/moB/moL/moR
     - 调航向保持角度环: 通道 7 发 24 (选 combo 24) → 通道 0/1/2 调 hKp/hKi/hKd,
        通道 3/4/5 调 hMI/hMO/hDb
+      调 HOLD 时建议: PWA_OSC_ANGLE_PID_DEBUG_ENABLED=1, ENABLE_DEPART_DIR_KEYS=1,
+      KEY_TURN_PID_DEBUG_ENABLED=0; KEY1/KEY3 选方向, KEY5 发车, 示波器看 mode=0.
     - 调转向角度环: 通道 7 发 25 (选 combo 25) → 通道 0/1/2 调 tKp/tKi/tKd,
        通道 3/4/5 调 tMI/tMO/tDb
     - 调转向小误差角度环: 通道 7 发 26 (选 combo 26) → 通道 0/1/2 调 tfKp/tfKi/tfKd,
