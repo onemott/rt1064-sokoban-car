@@ -90,9 +90,9 @@ static void pid_tuning_handle_key_steps(void)
         int armed = duct_fan_toggle();
         LOG_I("[DUCT_FAN] KEY2 toggle -> %s\r\n", armed ? "ARMED (on)" : "DISARMED (off)");
         buzzer_try_send(1);
-    } else if (depart_direction_try_handle_key(key1_sem, 1, "KEY1", "UP")) {
+    } else if (depart_direction_try_handle_key(key1_sem, 1, "KEY1", "BACK")) {
         /* handled by ENABLE_DEPART_DIR_KEYS */
-    } else if (depart_direction_try_handle_key(key3_sem, 2, "KEY3", "DOWN")) {
+    } else if (depart_direction_try_handle_key(key3_sem, 2, "KEY3", "FWD")) {
         /* handled by ENABLE_DEPART_DIR_KEYS */
     } else if (rt_sem_trytake(key5_sem) == RT_EOK) {
         LOG_I("[PID_TUNING] KEY5 depart ignored in exclusive tuning mode; set PID_TUNING_SELECTED_MODE=NONE for depart test.\r\n");
@@ -742,12 +742,12 @@ void main(void)
         {
 
 #if ENABLE_DEPART_DIR_KEYS
-            // 2026-06-12 [start-zone-key-control-simple] 发车方向 = UP (全局 -Y)
+            // 2026-07-06 [start-zone-key-control-simple] KEY1 = BACK (全局 -Y, 日志 UP)
             //   调 HOLD 航向保持时, KEY1/KEY3 只负责选发车方向; 再按 KEY5 启动发车看角度环波形
             //   跟 solver_test_turn_angle_only 是不同功能, #if 互斥
             //   g_depart_direction 设了之后立刻按 KEY5 启动发车, 方向生效
             //   二次发车时如果想再换方向, 重新按 KEY1 (覆盖上次设置, 不清)
-            depart_direction_select(1, "KEY1", "UP");  // 1=UP
+            depart_direction_select(1, "KEY1", "BACK");  // 1=BACK/UP
 #elif ENABLE_TURN_DRIFT_CORRECTION
             // 漂移补偿机制测试入口:
             //   复刻 execute_observation_turn() 的 anchor 记录
@@ -795,11 +795,11 @@ void main(void)
         else if(rt_sem_trytake(key3_sem) == RT_EOK)
         {
 #if ENABLE_DEPART_DIR_KEYS
-            // 2026-06-12 [start-zone-key-control-simple] 发车方向 = DOWN (全局 +Y)
+            // 2026-07-06 [start-zone-key-control-simple] KEY3 = FWD (全局 +Y, 日志 DOWN)
             //   调 HOLD 航向保持时, KEY1/KEY3 只负责选发车方向; 再按 KEY5 启动发车看角度环波形
             //   跟原来 semantic_manual_continue 是不同功能, #if 互斥
             //   跟 KEY1 同源: g_depart_direction 设了之后立刻按 KEY5 启动发车
-            depart_direction_select(2, "KEY3", "DOWN");  // 2=DOWN
+            depart_direction_select(2, "KEY3", "FWD");  // 2=FWD/DOWN
 #else
             // 单步调试：继续推进到下一个自然动作断点
             if (visual_debug_is_hold_mode()) {

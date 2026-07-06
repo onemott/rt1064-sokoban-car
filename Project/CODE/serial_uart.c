@@ -2376,26 +2376,28 @@ static void leave_start_zone_thread_entry(void* parameter) {
     // 2026-06-12 [start-zone-key-control-simple] 发车方向决策
     //   优先级: g_depart_direction (main.c KEY1/3 预编译设过) > SWITCH3 (首次) / g_last_return_zone_is_right (二次+)
     //   g_depart_direction 编码:
-    //     1 = UP    → ( 0, -d)   纯全局 -Y 移动 (小车沿场地 -Y 方向整体向上平移 45cm)
-    //     2 = DOWN  → ( 0, +d)   纯全局 +Y 移动
+    //     1 = BACK  → ( 0, -d)   纯全局 -Y 移动, 日志仍显示 UP
+    //     2 = FWD   → ( 0, +d)   纯全局 +Y 移动, 日志仍显示 DOWN
     //     3 = LEFT  → (-d,  0)   纯全局 -X 移动 (跟原 move_left=1 行为一致)
     //     4 = RIGHT → (+d,  0)   纯全局 +X 移动 (跟原 move_left=0 行为一致)
-    //     0 = (未设) → fallback 老 SWITCH3 / g_last_return_zone_is_right 逻辑
+    //     0 = (未设) → fallback SWITCH3 / g_last_return_zone_is_right:
+    //         SWITCH3=HIGH: 左侧发车区, 小车向自身 LEFT, 全局 RIGHT(+X)
+    //         SWITCH3=LOW : 右侧发车区, 小车向自身 RIGHT, 全局 LEFT(-X)
     //   不用 enum 不动 button.c, g_depart_direction 裸 int, 没跨 C/C++ 链接问题
     //   修 BUG: 之前 KEY1/3 走 d_Y_global 但 move_left 留 0 → 下面 if/else 把 d_X_global 强制 +d,
     //           导致 KEY1 实际走 "右 + 上" 斜线. 现在决策块**直接**算 (d_X, d_Y) 不留 move_left 二阶段.
-    int move_left_for_log = 0;  // 跟老 SWITCH3 路径**字字一致**的中间变量, 只读 1 次 SWITCH3
+    int move_left_for_log = 0;  // 1=全局 LEFT(-X), 0=全局 RIGHT(+X)
     // 2026-06-12 [fix-return-zone-original-up-down] 发车区标志中间变量
     //   KEY1/3 路径不发车区, 必须从 SWITCH3 (首次) / g_last_return_zone_is_right (二次+) 取
-    //   zone_is_right 跟 move_left_for_log 物理意义相反: 1=从 RIGHT 出发, 0=从 LEFT 出发
+    //   zone_is_right 只记录发车区: 1=从 RIGHT 出发, 0=从 LEFT 出发
     int zone_is_right = 0;
     if (g_depart_direction == 1) {
         d_X_global = 0.0f;
         d_Y_global = -distance_abs;
         start_zone_offset_direction = 3; // UP (新增: 跟 LEFT=1/RIGHT=2 平级)
-        // UP: 不动 d_X, 发车区跟 SWITCH3 / g_last (跟 0-fallback 路径用同一源)
+        // BACK/UP: 不动 d_X, 发车区跟 SWITCH3 / g_last (跟 0-fallback 路径用同一源)
         if (g_auto_run_count == 0) {
-            zone_is_right = (gpio_get(SWITCH3) == 1) ? 1 : 0; // SWITCH3=HIGH→RIGHT
+            zone_is_right = (gpio_get(SWITCH3) == 1) ? 0 : 1; // HIGH→LEFT, LOW→RIGHT
         } else {
             zone_is_right = g_last_return_zone_is_right;
         }
@@ -2404,7 +2406,7 @@ static void leave_start_zone_thread_entry(void* parameter) {
         d_Y_global = +distance_abs;
         start_zone_offset_direction = 4; // DOWN (新增)
         if (g_auto_run_count == 0) {
-            zone_is_right = (gpio_get(SWITCH3) == 1) ? 1 : 0;
+            zone_is_right = (gpio_get(SWITCH3) == 1) ? 0 : 1;
         } else {
             zone_is_right = g_last_return_zone_is_right;
         }
@@ -2413,9 +2415,9 @@ static void leave_start_zone_thread_entry(void* parameter) {
         d_Y_global = 0.0f;
         start_zone_offset_direction = 1; // LEFT (跟原 move_left=1 一致)
         move_left_for_log = 1;
-        // LEFT: 跟原 move_left=1 物理意义一致 → SWITCH3=HIGH 走 RIGHT 区
+        // LEFT: 手动全局 LEFT, 发车区仍按 SWITCH3 / g_last 记录
         if (g_auto_run_count == 0) {
-            zone_is_right = (gpio_get(SWITCH3) == 1) ? 1 : 0;
+            zone_is_right = (gpio_get(SWITCH3) == 1) ? 0 : 1;
         } else {
             zone_is_right = g_last_return_zone_is_right;
         }
@@ -2425,15 +2427,16 @@ static void leave_start_zone_thread_entry(void* parameter) {
         start_zone_offset_direction = 2; // RIGHT (跟原 move_left=0 一致)
         move_left_for_log = 0;
         if (g_auto_run_count == 0) {
-            zone_is_right = (gpio_get(SWITCH3) == 1) ? 1 : 0;
+            zone_is_right = (gpio_get(SWITCH3) == 1) ? 0 : 1;
         } else {
             zone_is_right = g_last_return_zone_is_right;
         }
     } else {
-        // g_depart_direction == 0 (未设): fallback 老 SWITCH3 (首次) / g_last_return_zone_is_right (二次+)
+        // g_depart_direction == 0 (未设): fallback SWITCH3 (首次) / g_last_return_zone_is_right (二次+)
         if (g_auto_run_count == 0) {
-            move_left_for_log = (gpio_get(SWITCH3) == 1);  // 跟老路径**只读 1 次** SWITCH3
-            zone_is_right = move_left_for_log ? 1 : 0;  // SWITCH3=HIGH→move_left=1→RIGHT
+            int switch3_high = (gpio_get(SWITCH3) == 1);  // 只读 1 次 SWITCH3
+            zone_is_right = switch3_high ? 0 : 1;         // HIGH→LEFT区, LOW→RIGHT区
+            move_left_for_log = zone_is_right ? 1 : 0;    // RIGHT区向左移出, LEFT区向右移出
         } else {
             // g_last_return_zone_is_right: 1=右侧发车区→向左移出, 0=左侧发车区→向右移出
             move_left_for_log = g_last_return_zone_is_right;
@@ -2455,12 +2458,12 @@ static void leave_start_zone_thread_entry(void* parameter) {
     //   流程一致性: 5 路 (g_depart_direction 1/2/3/4 + 0-fallback) 走**同一种结构**打印日志/IPS
     //   - 串口: "[NOMAP] %s, moving %s globally..."  +  (区/手动) + (UP/DOWN/LEFT/RIGHT)
     //   - IPS: "%s:%s平移"  +  (区/手动) + (向上/向下/向左/向右)
-    //   跟老 SWITCH3 路径**字字一致**(除了手动加 4 路方向, 区名是 "手动发车")
+    //   fallback: SWITCH3=HIGH→LEFT区→全局 RIGHT; SWITCH3=LOW→RIGHT区→全局 LEFT
     //   修"不按 KEY1/3 + 直接 KEY5"时, 残留上次的 g_depart_direction 强制走 UP/DOWN
     //   而非 SWITCH3 老逻辑. 决策块读完值立刻清 0, 下次发车重读 g_depart_direction:
     //     - 0 = 未设, 走 SWITCH3
     //     - 1/2/3/4 = KEY1/3 这次设过的新值
-    //   行为保证: 不按 KEY1/3 + 直接 KEY5 → 走 SWITCH3, 跟改前**完全一致** (含 2 次发车)
+    //   行为保证: 不按 KEY1/3 + 直接 KEY5 → 走 SWITCH3 fallback; 二次发车沿用 g_last_return_zone_is_right
     {
         const char* zone_lbl;  // 区名/手动: "发车区1(右侧)" / "发车区2(左侧)" / "二次发车(右区)" / "二次发车(左区)" / "手动发车"
         const char* dir_lbl;   // 方向: "UP" / "DOWN" / "LEFT" / "RIGHT"
@@ -2482,14 +2485,14 @@ static void leave_start_zone_thread_entry(void* parameter) {
             dir_lbl = "RIGHT";
             dir_zh  = "向右";
         } else {
-            // 0 = fallback, 跟老 SWITCH3 路径**字字一致**
+            // 0 = fallback: SWITCH3=HIGH→LEFT区→RIGHT, SWITCH3=LOW→RIGHT区→LEFT
             if (g_auto_run_count == 0) {
                 if (move_left_for_log) {
-                    zone_lbl = "SWITCH3 is HIGH (Zone 1 on Right)";
+                    zone_lbl = "SWITCH3 LOW (Right zone)";
                     dir_lbl = "LEFT";
                     dir_zh  = "向左";
                 } else {
-                    zone_lbl = "SWITCH3 is LOW (Zone 2 on Left)";
+                    zone_lbl = "SWITCH3 HIGH (Left zone)";
                     dir_lbl = "RIGHT";
                     dir_zh  = "向右";
                 }

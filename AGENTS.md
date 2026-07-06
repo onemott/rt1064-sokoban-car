@@ -96,7 +96,7 @@ rt1064-sokoban-car/
   - 跟前面"参数只能用户改"是同一类规则, 工作流默认
 - **commit 4 项 ✓ 核对清单 (2026-06-12 用户强化规则, 起因为 KEY1/3 发车方向 4 次 commit 才稳定)**:
   - 任何"加新功能/加新分支/加新代码路径"的 commit, 顶部**显式**列 4 项核对, **逐项打勾**才 commit:
-    1. **决策块数值**: 新分支算的 d_X / d_Y / 任何中间变量跟老分支**物理意义**对得上 (如 KEY1=UP → d_X=0, d_Y=-d)
+    1. **决策块数值**: 新分支算的 d_X / d_Y / 任何中间变量跟老分支**物理意义**对得上 (如 KEY1=BACK/UP → d_X=0, d_Y=-d)
     2. **helper 选档正确**: 调任何 profile / bucket / direction helper 时, 喂的输入跟文档说的"虚拟车头 -Y / 180° 偏置"一致, 不需要返工 v5 helper
     3. **global 残留**: 写新 global 变量 (g_xxx) 跨线程用时, 决策块**读后清 0**; 残留会不会被下一段 / 下次发车**错误**继承
     4. **流程/结构 5 路对称**: 加新分支 (1/2/3/4) 时**所有**分支 (含老 fallback) 走**同一种结构** (决策 → 设 d → 设字符串中间变量 → 1 个统一日志 → 1 个统一 IPS), 不在 if 块内**新加**"调试日志 / 覆盖 IPS"等**新语句**; 新加的内容用**字符串中间变量**统一在**外层**调, **不**破控制流
@@ -337,6 +337,7 @@ cd D:\Desktop\RTT1064V8\rt1064-sokoban-car\phone-debugger
 - **屏幕正式显示**: `Combo N: <主题>` + `ch1..ch7` 参数名和值; `OK/C/B/P`、`RAW` 只属于历史临时诊断显示, 当前不再显示。
 - **PWA 示波器布局统一入口**: `PWA_OSC_LAYOUT_MODE` 可选 `DEFAULT / ANGLE_PID / SPEED_STEP_SUMMARY / SPEED_STEP_SINGLE`; 角度环布局发 `current_angle/AngleSetpoint/error/gyro_z/SysAnglePID_out/mode/flags`, 速度阶跃布局用于速度环 KEY4 one-shot 响应观察。`KEY_TURN_PID_DEBUG_ENABLED=1` 才让 KEY1 走 `solver_test_turn_angle_only` TURN-only 测试; 调 HOLD 航向保持时使用 `PID_TUNING_SELECTED_MODE=PID_TUNING_MODE_NONE`、`ENABLE_DEPART_DIR_KEYS=1`, KEY1/KEY3 选发车方向后按 KEY5 发车。
 - **速度环阶跃调试**: `PID_TUNING_SELECTED_MODE=PID_TUNING_MODE_WHEEL_SPEED` 时可启用 `PID_TUNING_SPEED_STEP_TEST_ENABLED`; KEY4 空闲触发一次有限时长阶跃、运行中再次按 KEY4 立即归零取消、到时自动归零。阶跃方向匹配用户当前车体语义: KEY3=FWD, KEY1=BACK; 未按 KEY1/KEY3 时, SWITCH3=HIGH 按小车自身 LEFT 平移, SWITCH3=LOW 按小车自身 RIGHT 平移。PWA 汇总布局对 target/4轮 feedback 取绝对值便于宏观对比, 单轮布局保留实际带符号 target/feedback/error。KEY5 在 PID 独占调参中不启动发车, KEY2 始终保留涵道风扇 toggle, 不参与速度阶跃。
+- **实际发车方向语义**: `ENABLE_DEPART_DIR_KEYS=1` 时, KEY1=BACK→`g_depart_direction=1`→全局 -Y→日志 UP; KEY3=FWD→`g_depart_direction=2`→全局 +Y→日志 DOWN。未按 KEY1/KEY3 时, SWITCH3=HIGH 表示左侧发车区, 小车向自身 LEFT/全局 RIGHT 移出; SWITCH3=LOW 表示右侧发车区, 小车向自身 RIGHT/全局 LEFT 移出。
 - **PID 调参模式与 PWA**: `PWA_ENABLED=1` 时, PID 调参独占模式必须保留 WiFi/PWA 线程, 否则 PWA 示波器和 IPS 调参页都会消失; 只有 `PWA_ENABLED=0` 的旧 joystick 链路才在调参模式下关闭 WiFi。
 - **位置环 / 角度环参数已接入 PWA**: combo 21 = `pKp/pKd/kdS/dbN/dbL/dbS`; combo 22 = KP taper `td1/td2/td3/kpS1/kpS2/kpS3`; combo 23 = KD taper `kdS1/kdS2/kdS3`; combo 24 = HOLD 航向保持角度环 `hKp/hKi/hKd/hMI/hMO/hDb`; combo 25 = TURN 转向角度环 `tKp/tKi/tKd/tMI/tMO/tDb`。taper 是**分段绝对倍率,不累乘**; 默认值等于当前 `POS_*` / `SysAngle*PID_*` 运行期初值, PWA 改 RAM 断电丢失。详见 `Project/CODE/parameter_wifi_adjustment_README.txt`。
 - **角度环双模式参数已拆分**: TURN 模式用于旋转到指定角度, 保留角度误差 PID; HOLD 模式用于行进航向保持, 使用角度误差回正 + 陀螺仪实时角速度阻尼快速抑制扰动。`hKd` 在 HOLD 中以 `|hKd|` 作为陀螺角速度阻尼强度; `tKd` 在 TURN 中是角度误差差分 D。

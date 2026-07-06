@@ -1,5 +1,13 @@
 # Changelog
 
+## 实际发车方向语义对齐 — 2026-07-06
+
+### Fixed
+
+- 实际发车 KEY1/KEY3 解释更新为车体语义: KEY1=BACK→`g_depart_direction=1`→全局 -Y→日志 UP; KEY3=FWD→`g_depart_direction=2`→全局 +Y→日志 DOWN。
+- 未按 KEY1/KEY3 的 SWITCH3 fallback 改为: SWITCH3=HIGH 从左侧发车区向全局 RIGHT 移出; SWITCH3=LOW 从右侧发车区向全局 LEFT 移出。
+- 同步更新 main/motion_model/serial_uart 注释、发车区日志与 AGENTS 说明。
+
 ## 速度阶跃方向语义对齐车体方向 — 2026-07-06
 
 ### Fixed

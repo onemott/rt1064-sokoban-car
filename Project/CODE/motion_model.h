@@ -79,13 +79,16 @@ extern "C" {
 #define KEY_TURN_PID_DEBUG_ENABLED              (0)
 // [start-zone-key-control-simple 2026-06-12] main.c KEY1/3 触发块里发车方向预编译开关
 //   0 = 屏蔽. KEY1/3 走老调试逻辑 (solver_test_turn_angle_only / semantic_manual_continue)
-//   1 = 启用. KEY1 → g_depart_direction = 1 (UP, 全局 -Y), KEY3 → 2 (DOWN, 全局 +Y)
+//   1 = 启用. KEY1 → g_depart_direction = 1 (BACK, 全局 -Y, 日志 UP),
+//              KEY3 → 2 (FWD,  全局 +Y, 日志 DOWN)
+//       未按 KEY1/KEY3 时: SWITCH3=HIGH → 左侧发车区向全局 RIGHT 移出;
+//                         SWITCH3=LOW  → 右侧发车区向全局 LEFT 移出.
 //       当前用于 HOLD 航向保持调试: 选方向后按 KEY5 发车, PWA 示波器看 mode=0.
 //       若 PID_TUNING_SELECTED_MODE != PID_TUNING_MODE_NONE, KEY1/KEY3 仍只写方向选择,
 //       但 KEY5 发车被 PID 独占调参屏蔽; 完整 HOLD 发车测试需关闭 PID 调参模式.
 //        serial_uart.c 决策块读 g_depart_direction, 非 0 时覆盖 SWITCH3 (首次) / g_last_return_zone_is_right (二次+)
 //   正常任务模式下 KEY5 / KEY4 / 老发车逻辑不变; PID 调参模式下 KEY4 归 PID step 使用、KEY5 被屏蔽。
-//   volatile int g_depart_direction 声明. 0=none, 1=up, 2=down, 3=left, 4=right. 不用 enum (跨 C/C++ 链接简单)
+//   volatile int g_depart_direction 声明. 0=none, 1=back/up, 2=fwd/down, 3=left, 4=right. 不用 enum (跨 C/C++ 链接简单)
 //   0/1/2/3/4 跟 v1 一样的语义, 只是类型从 enum 简化为 int
 #define ENABLE_DEPART_DIR_KEYS (1)
 // [strict-inner-pd 2026-06-03] 严格独立内层 PD 总开关 (预编译, 替代旧 AXIS_LOCK_INNER_PD_ENABLED)
