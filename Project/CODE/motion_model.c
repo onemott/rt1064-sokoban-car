@@ -9,12 +9,12 @@
 // HOLD: 行进航向保持, 使用角度误差回正 + gyro_z 角速度阻尼.
 // Agent 规则: 本区是调参值, 未经用户明确要求不得擅自改数值.
 // ============================================================
-#define ANGLE_PID_HOLD_KP_DEFAULT        (0.16f)
-#define ANGLE_PID_HOLD_KI_DEFAULT        (0.0f)
-#define ANGLE_PID_HOLD_KD_DEFAULT        (0.10f)
-#define ANGLE_PID_HOLD_MAXI_DEFAULT      (5.0f)
-#define ANGLE_PID_HOLD_MAXO_DEFAULT      (15.0f)
-#define ANGLE_PID_HOLD_DEADZONE_DEFAULT  (0.1f)
+#define ANGLE_PID_HOLD_KP_DEFAULT        (0.16f)  // hKp: 作用在航向角度偏差 error(deg) 上, 负责把车头拉回目标航向.
+#define ANGLE_PID_HOLD_KI_DEFAULT        (0.0f)   // hKi: 作用在角度偏差积分上, 用于消除长期小偏差; 0 表示关闭积分.
+#define ANGLE_PID_HOLD_KD_DEFAULT        (0.10f)  // hKd: 不是角度误差差分, 而是 |hKd| * gyro_z * dt 的角速度阻尼.
+#define ANGLE_PID_HOLD_MAXI_DEFAULT      (0.0f)   // hMI: 角度偏差积分限幅; hKi=0 时通常可保持 0.
+#define ANGLE_PID_HOLD_MAXO_DEFAULT      (3.0f)   // hMO: HOLD 输出限幅, 最终叠加到 final_omega 作为航向修正角速度.
+#define ANGLE_PID_HOLD_DEADZONE_DEFAULT  (0.1f)   // hDb: 角度偏差输入死区(deg), 死区内只保留 gyro_z 角速度阻尼.
 /* HOLD is for heading retention around the current command, not for recovering
  * from arbitrary large manual rotations. Around the ±180 deg shortest-error
  * singularity, taper angle correction to zero and keep only gyro damping. */
