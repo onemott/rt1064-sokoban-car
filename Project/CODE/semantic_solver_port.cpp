@@ -10462,6 +10462,45 @@ void SemanticSolver::solve() {
                g_demo_enabled ? 1 : 0,
                box_count,
                player.x + 1, player.y + 1);
+#if PHASE0_AUTO_MODE_BY_LEVEL
+    // ============================================================
+    // 按关卡号自动设定模式, 跳过 Phase 0 观察识别
+    //   g_auto_run_count == 0 (第一关) → Classic
+    //   g_auto_run_count >  0 (第二关+) → Semantic (炸弹由 bomb_count 数据驱动)
+    // ============================================================
+    game_mode = (g_auto_run_count == 0) ? GAME_MODE_CLASSIC : GAME_MODE_SEMANTIC;
+    SDBG_LOG("[PHASE0-SKIP] auto_run_count=%d => mode=%s\n",
+             g_auto_run_count, game_mode_name(game_mode));
+    solver_log("Phase 0 SKIPPED (by level). Level=%d => %s",
+               g_auto_run_count + 1, game_mode_name(game_mode));
+    PRINT_MSG("Phase 0 SKIPPED. Mode: %s\n", game_mode_name(game_mode));
+    print_grid();
+
+    // --- 保留: manual pause 检查 (跟原 Phase 0 尾部一致) ---
+    if (g_manual_debug_enabled && g_manual_pause_mode == SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE) {
+        g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_STEPWISE;
+        LOG_I("[PHASE0-SKIP] hand over to KEY3 step mode\n");
+        if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE,
+                                        "phase0 skipped, hand over to step mode")) {
+            return;
+        }
+    }
+
+    // --- 保留: PreID 炸弹预处理 (Semantic + bomb_count>0 时生效) ---
+#if ENABLE_PREID_PLANNING
+    if (game_mode != GAME_MODE_CLASSIC) {
+        PRINT_MSG("Pre-ID: planning bomb preprocessing...\n");
+        if (!semantic_preid_run_loop()) {
+            SDBG_LOG("[PREID] abort\n");
+            return;
+        }
+#ifdef CLASSIC_BFS_CACHE
+        s_cached_goal_target = {-1, -1};
+#endif
+    }
+#endif
+
+#else   /* !PHASE0_AUTO_MODE_BY_LEVEL — 原 Phase 0 逻辑, 逐字节不动 */
 #if SOLVER_PROFILE_SEGMENTS
     if (box_count > 0) {
         PROF_OUT_SCOPE(PROF_OUT_OBS);
@@ -11108,6 +11147,7 @@ void SemanticSolver::solve() {
     }
 #endif
 #endif  // SOLVER_PROFILE_SEGMENTS (OBS Phase0 profiling)
+#endif  // PHASE0_AUTO_MODE_BY_LEVEL
     // --- Phase 1:识别 ---
 #if SEM_INCREMENTAL_PAIRDRIVEN
     // ===== 新主循环 (2026-06-17 Pair-Driven): 仅 Semantic 模式接管 7892~8474 整段 =====

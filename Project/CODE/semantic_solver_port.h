@@ -25,6 +25,15 @@
 // 校准开关：设置为 1 启用 Phase 0（首点观察） 视觉校准，0 则跳过校准直接使用里程计位置
 #define ENABLE_PHASE0_CALIBRATION 0
 
+// Phase 0 模式识别跳过开关 (2026-07-06):
+//   0 = 当前行为: Phase 0 找最近可达箱子 → 移动 → REQ:ID → 按返回值判定 Classic/Semantic
+//   1 = 按关卡号自动设定模式, 跳过 Phase 0 观察识别:
+//       g_auto_run_count == 0 (第一关) → Classic
+//       g_auto_run_count >  0 (第二关+) → Semantic (炸弹由 bomb_count 数据驱动)
+//   注意: 开启后 semantic_set_mode / cycle_game_mode 仍改 g_game_mode,
+//         但实例 game_mode 会在 solve() 入口被关卡号覆写, shell 命令对此无效
+#define PHASE0_AUTO_MODE_BY_LEVEL 0
+
 // （运行时被 SWITCH4 拨码开关覆盖）
 //自动执行开关：设置为 1 启用接收地图后自动执行任务，0 则等待手动调试指令
 #define ENABLE_AUTO_SOLVE 1
