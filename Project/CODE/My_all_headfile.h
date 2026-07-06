@@ -19,7 +19,7 @@
 #ifdef IMU2_ENABLED
 #error "IMU2_ENABLED 已在更早位置被定义. 唯一真源是 My_all_headfile.h, 检查 Keil Preprocessor Symbols / 其它头文件不要重复定义."
 #endif
-#define IMU2_ENABLED  (1)
+#define IMU2_ENABLED  (0)
 
 #include "common.h"
 #include "zf_gpio.h"

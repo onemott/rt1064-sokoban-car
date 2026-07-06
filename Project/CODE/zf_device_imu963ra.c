@@ -317,6 +317,9 @@ float imu963ra_gyro_transition(int16 gyro_value) {
     gyro_data = (float)gyro_value / 14.3f;
     break; //  0x5C 角速度计量程为:±2000dps 获取到的角速度计数据除以 14.3即可
            //  转换为实际物理数据，单位为°/s
+  case 0x8C:
+    gyro_data = (float)gyro_value / 14.3f;
+    break; //  0x8C 角速度计量程为:±2000dps, ODR 1.66kHz, 灵敏度同 0x5C
   case 0x51:
     gyro_data = (float)gyro_value / 7.1f;
     break; //  0x51 角速度计量程为:±4000dps 获取到的角速度计数据除以 7.1即可
@@ -383,7 +386,7 @@ uint8 imu963ra_init(void) {
                                      0x03); // 开启数据中断 加速度数据就绪中断
     imu963ra_write_acc_gyro_register(
         IMU963RA_CTRL1_XL,
-        IMU963RA_GYR_SAMPLE); // 设置加速度计量程±8G以及输出数据速率52hz
+        IMU963RA_ACC_SAMPLE); // 设置加速度计量程±8G以及输出数据速率52Hz
                               // 以及加速度信息从第一个滤波器输出
     // IMU963RA_CTRL1_XL 寄存器
     // 设置为:0x30 加速度计量程为:±2G      获取到的加速度计数据
@@ -396,8 +399,8 @@ uint8 imu963ra_init(void) {
     // 转换为实际物理数据，单位为g(m/s^2)
 
     imu963ra_write_acc_gyro_register(
-        IMU963RA_CTRL2_G, IMU963RA_ACC_SAMPLE); // 设置陀螺仪计量程 ±2000dps
-                                                // 以及输出数据速率 208hz
+        IMU963RA_CTRL2_G, IMU963RA_GYR_SAMPLE); // 设置陀螺仪计量程 ±2000dps
+                                                // 以及输出数据速率 1.66kHz
     // IMU963RA_CTRL2_G 寄存器
     // 设置为:0x52 陀螺仪计量程为:±125dps  获取到的陀螺仪计数据除以228.6即可
     // 转换为实际物理数据，单位为°/s 设置为:0x50 陀螺仪计量程为:±250dps
@@ -547,12 +550,12 @@ void imu963ra_pit_handler(void *parm)
 		imu963ra_get_gyro(); 
 //	imu963ra_get_mag();       
 	//===================================原始数据滤波
-		imu963ra_gyro_x /=10;
-		imu963ra_gyro_x *=10;
-		imu963ra_gyro_y /=10;
-		imu963ra_gyro_y *=10;
-		imu963ra_gyro_z /=10;
-		imu963ra_gyro_z *=10;
+//		imu963ra_gyro_x /=10;
+//		imu963ra_gyro_x *=10;
+//		imu963ra_gyro_y /=10;
+//		imu963ra_gyro_y *=10;
+//		imu963ra_gyro_z /=10;
+//		imu963ra_gyro_z *=10;
 		gyro_x_dps = (float)imu963ra_gyro_x / 14.3f;
 		gyro_y_dps = (float)imu963ra_gyro_y / 14.3f;
 		gyro_z_dps = (float)imu963ra_gyro_z / 14.3f;
@@ -565,7 +568,7 @@ void imu963ra_pit_handler(void *parm)
 	if(current_angle_start_flag==1) {
 #if IMU2_ENABLED
         // [imu2-fusion 2026-06-21] IMU1+IMU2 算术平均 (噪声方差 σ² -> σ²/2)
-        //   gyro_z_dps_b 由 imu963ra_b_pit_handler (PIT_CH3, 5ms) 异步写入.
+        //   gyro_z_dps_b 由 imu963ra_b_pit_handler (PIT_CH3, 1ms) 异步写入.
         //   volatile float 4-byte aligned atomic 读 (ARM Cortex-M7), 无撕裂.
         //   两套航向 (current_angle + current_angle_b) 都用 fused, 单点算避免 PIT_CH1/PIT_CH3 双重积分 race.
         // [imu2-alive-guard 2026-06-27] g_imu2_alive=0 时 fallback IMU1 单独积分.
@@ -576,12 +579,12 @@ void imu963ra_pit_handler(void *parm)
             float gyro_z_fused = g_imu2_alive
                                  ? (gyro_z_dps + g_gyro_z_dps_b_shared) * 0.5f
                                  : gyro_z_dps;
-            current_angle  += gyro_z_fused * 0.005f;
-            current_angle_b += gyro_z_fused * 0.005f;
+            current_angle  += gyro_z_fused * 0.001f;
+            current_angle_b += gyro_z_fused * 0.001f;
         }
 #else
         // 1. 高频直接积分：保证控制稳定性（零延迟）
-        current_angle += gyro_z_dps * 0.005f;
+        current_angle += gyro_z_dps * 0.001f;
 #endif
     }
 	else {
@@ -603,7 +606,7 @@ void imu963ra_thread(void)
      * 原版仅 kprintf 完全静默, 用户上电后毫无察觉直到运动出大问题。 */
     buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
   } else
-    pit_interrupt_ms(PIT_CH1, 5);
+    pit_interrupt_ms(PIT_CH1, 1);
 }
 
 MSH_CMD_EXPORT(imu963ra_thread, imu963ra thread example);

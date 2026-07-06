@@ -31,9 +31,9 @@ extern "C" {
 
 #define IMU963RA_B_TIMEOUT_COUNT                      0x00FF
 
-// 与第一套同值 (加速度 ±8G, 陀螺 ±2000dps). 原宏命名对调, 见 imu963ra.c 注释.
-#define IMU963RA_B_ACC_SAMPLE                         (0x5C)
-#define IMU963RA_B_GYR_SAMPLE                         (0x3C)
+// 与第一套同值: acc ODR 52Hz +/-8G, gyro ODR 1.66kHz +/-2000dps.
+#define IMU963RA_B_ACC_SAMPLE                         (0x3C)
+#define IMU963RA_B_GYR_SAMPLE                         (0x8C)
 #define IMU963RA_B_MAG_SAMPLE                         (0x19)
 
 // 寄存器宏复用第一套 (IMU963RA_*), 同一型号芯片寄存器一致.

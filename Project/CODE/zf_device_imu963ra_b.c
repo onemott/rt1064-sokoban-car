@@ -321,6 +321,9 @@ float imu963ra_b_gyro_transition(int16 gyro_value) {
     gyro_data = (float)gyro_value / 14.3f;
     break; //  0x5C 角速度计量程为:±2000dps 获取到的角速度计数据除以 14.3即可
            //  转换为实际物理数据,单位为°/s
+  case 0x8C:
+    gyro_data = (float)gyro_value / 14.3f;
+    break; //  0x8C 角速度计量程为:±2000dps, ODR 1.66kHz, 灵敏度同 0x5C
   case 0x51:
     gyro_data = (float)gyro_value / 7.1f;
     break; //  0x51 角速度计量程为:±4000dps 获取到的角速度计数据除以 7.1即可
@@ -387,7 +390,7 @@ uint8 imu963ra_b_init(void) {
                                      0x03); // 开启数据中断 加速度数据就绪中断
     imu963ra_b_write_acc_gyro_register(
         IMU963RA_CTRL1_XL,
-        IMU963RA_B_GYR_SAMPLE); // 设置加速度计量程±8G以及输出数据速率52hz
+        IMU963RA_B_ACC_SAMPLE); // 设置加速度计量程±8G以及输出数据速率52Hz
                               // 以及加速度信息从第一个滤波器输出
     // IMU963RA_CTRL1_XL 寄存器
     // 设置为:0x30 加速度计量程为:±2G      获取到的加速度计数据
@@ -400,8 +403,8 @@ uint8 imu963ra_b_init(void) {
     // 转换为实际物理数据,单位为g(m/s^2)
 
     imu963ra_b_write_acc_gyro_register(
-        IMU963RA_CTRL2_G, IMU963RA_B_ACC_SAMPLE); // 设置陀螺仪计量程 ±2000dps
-                                                // 以及输出数据速率 208hz
+        IMU963RA_CTRL2_G, IMU963RA_B_GYR_SAMPLE); // 设置陀螺仪计量程 ±2000dps
+                                                // 以及输出数据速率 1.66kHz
     // IMU963RA_CTRL2_G 寄存器
     // 设置为:0x52 陀螺仪计量程为:±125dps  获取到的陀螺仪计数据除以228.6即可
     // 转换为实际物理数据,单位为°/s 设置为:0x50 陀螺仪计量程为:±250dps
@@ -575,7 +578,7 @@ void imu963ra_b_pit_handler(void *parm)
         g_gyro_z_dps_b_shared = gyro_z_dps_b;
 #else
         // 1. 高频直接积分:保证控制稳定性(零延迟)
-        current_angle_b += gyro_z_dps_b * 0.005f;
+        current_angle_b += gyro_z_dps_b * 0.001f;
 #endif
     }
 	else {
@@ -594,7 +597,7 @@ void imu963ra_b_thread(void)
     LOG_I("IMU963RA_B init error.\n"); //
     // alive 保持初值 0, 融合路径自动 fallback 到 IMU1 单独积分, 不会出现 ω/2 退化.
   } else {
-    pit_interrupt_ms(PIT_CH3, 5);
+    pit_interrupt_ms(PIT_CH3, 1);
     // [imu2-alive-guard 2026-06-27] init 通过 + PIT 注册后才置 alive=1.
     //   只有走到这里, PIT_CH3 才真的会跑 imu963ra_b_pit_handler 并写 g_gyro_z_dps_b_shared,
     //   融合 (gyro_z_dps + g_gyro_z_dps_b_shared) * 0.5f 才有意义.

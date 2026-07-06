@@ -148,10 +148,9 @@ extern "C" {
 #define IMU963RA_MAG_FBR                            0x0B
 #define IMU963RA_MAG_CHIP_ID                        0x0D
 
-//#define IMU963RA_ACC_SAMPLE                         (0x3C)                      
-//#define IMU963RA_GYR_SAMPLE                         (0x5C)       
-#define IMU963RA_ACC_SAMPLE                         (0x5C)                      
-#define IMU963RA_GYR_SAMPLE                         (0x3C)     
+// CTRL1_XL: acc ODR 52Hz, +/-8G. CTRL2_G: gyro ODR 1.66kHz, +/-2000dps.
+#define IMU963RA_ACC_SAMPLE                         (0x3C)
+#define IMU963RA_GYR_SAMPLE                         (0x8C)
 
 #define IMU963RA_MAG_SAMPLE                         (0x19)                      
 
