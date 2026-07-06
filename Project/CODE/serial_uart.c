@@ -1,6 +1,6 @@
 #include "My_all_headfile.h"
 #if PWA_ENABLED
-float g_pwa_start_zone_distance_cm_first = 300.0f;
+float g_pwa_start_zone_distance_cm_first = START_ZONE_DISTANCE_CM_FIRST;
 #endif
 #include "WIFI_SPI.h"
 #include "crc8.h" // 使用外部定义的 crc8 算法

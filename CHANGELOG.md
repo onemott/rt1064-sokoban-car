@@ -1,5 +1,13 @@
 # Changelog
 
+## PWA 发车距离初值单一来源 — 2026-07-06
+
+### Fixed
+
+- 修复 `PWA_ENABLED=1` 时第一次发车距离不受 `START_ZONE_DISTANCE_CM_FIRST` 影响的问题。
+- `g_pwa_start_zone_distance_cm_first` 上电初值改为直接取 `START_ZONE_DISTANCE_CM_FIRST`, 避免宏已改成 `100.0f` 但 PWA 运行期变量仍硬编码 `300.0f`。
+- PWA 上位机 `sZ` 仍可实时改 RAM 运行期值, 断电后回到宏定义的上电默认值。
+
 ## 角度环调试宏拆分 — 2026-07-06
 
 ### Changed

@@ -402,8 +402,8 @@
      - 涵道风扇: 写入后 duct_fan_refresh(), 当前档且已武装时立即刷新 PWM; 未武装或非当前档只更新表
      - 位置环 PD/死区/taper: move_to_position_internal 每个 20ms 外环重新读取, 当前运动段下一外环可生效
   4. g_profile_grid 原 const 已去除 (支持在线改), 功能不变
-  5. START_ZONE_DISTANCE_CM_FIRST 原 #define, 现改为运行时变量
-     g_pwa_start_zone_distance_cm_first (初值 300.0f, 等于原宏)
+  5. START_ZONE_DISTANCE_CM_FIRST 仍是第一次发车距离的上电默认值
+     PWA 开启时复制到运行时变量 g_pwa_start_zone_distance_cm_first; 上位机 sZ 改的是 RAM, 断电丢失
   6. 位置环 POS_KP/POS_KD/死区/taper 原宏值保留为默认值, PWA 读取运行时变量 g_pos_*
      taper 已拆成 KP/KD 两组倍率, 且使用分段绝对倍率, 不做累乘.
   7. 使用 seekfree_assistant V1 官方帧格式, 不自创协议; V2 上位机已判定不稳定, 不作为默认链路
