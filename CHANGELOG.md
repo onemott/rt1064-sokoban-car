@@ -1,5 +1,14 @@
 # Changelog
 
+## 运动层车体方向符号修正 — 2026-07-06
+
+### Fixed
+
+- 修正底层麦轮运动学历史反向补偿: `apply_mecanum_kinematics()` 不再把 `vx/vy` 取负, 使 `v_fwd>0` 实际前进、`v_left>0` 实际向自身左侧移动。
+- 同步修正 `update_position()` 的主动轮里程计反解符号, 保持控制路径与反馈路径对称。
+- 速度环 KEY4 one-shot 阶跃矩阵按新运动层符号重算: FWD=`LF+ RF- LB+ RB-`, BACK=`LF- RF+ LB- RB+`, LEFT=`LF- RF- LB+ RB+`, RIGHT=`LF+ RF+ LB- RB-`。
+- 含用户现场配置改动: PWA 示波器布局保留 `SPEED_STEP_SUMMARY`, 速度阶跃目标模式保留 `TARGET_ALL`。
+
 ## 实际发车方向语义对齐 — 2026-07-06
 
 ### Fixed

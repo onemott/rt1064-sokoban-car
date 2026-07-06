@@ -162,6 +162,13 @@ rt1064-sokoban-car/
 - **HOLD 模式**: 最短角误差在 ±180° 有数学奇点, 不能在大偏差时满幅回正。当前实现对 HOLD 的角度回正项在 90°~180° 连续衰减, 到 180° 只保留陀螺仪角速度阻尼并清积分, 避免手动抬车旋转跨边界瞬间反向猛打。
 - **调试提示**: 若要测试大角度旋转到位, 用 TURN; HOLD 只负责行进航向保持和小扰动回正, 不负责从任意翻转角强行找最近方向拉回。
 
+### 5.0e 运动层车体方向符号 (2026-07-06)
+
+- **当前底盘坐标语义**: `v_fwd > 0` = 小车实际前进, `v_fwd < 0` = 小车实际后退; `v_left > 0` = 小车实际向自身左侧移动, `v_left < 0` = 小车实际向自身右侧移动。
+- **修复点**: `motion_model.c::apply_mecanum_kinematics()` 与 `update_position()` 已去掉历史 `vx/vy/fwd/left` 的 `-1` 补偿; `FORWARD_CORRECTION` / `LATERAL_CORRECTION` 只做物理比例修正, 不再承担方向翻转。
+- **速度阶跃旁路**: KEY4 speed-step 调参直接写四轮 PID Target, 不走麦轮运动学, 所以它的方向矩阵必须与 `speed_set()` 后的 PID Target 符号一致: FWD=`LF+ RF- LB+ RB-`, BACK=`LF- RF+ LB- RB+`, LEFT=`LF- RF- LB+ RB+`, RIGHT=`LF+ RF+ LB- RB-`。
+- **排查提示**: 若以后又出现"以为前进实际后退 / 以为左移实际右移", 优先查电机/编码器接线与 `speed_set()` 目标符号, 不要重新在 `apply_mecanum_kinematics()` 外层加全局 `-1`。
+
 ### 5.1 比赛时间表(用户 2026-06-11 确认)
 
 | 阶段 | 时间 | 距今 | 状态 |

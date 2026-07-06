@@ -384,10 +384,10 @@ static int pid_tuning_speed_step_resolve_direction(void)
 static float pid_tuning_speed_step_target_sign_for_dir(int dir, PidTuningWheel wheel)
 {
     static const float signs[SPEED_PID_DIR_COUNT][4] = {
-        /* SPEED_PID_DIR_FORWARD  */ { -1.0f,  1.0f, -1.0f,  1.0f },
-        /* SPEED_PID_DIR_BACKWARD */ {  1.0f, -1.0f,  1.0f, -1.0f },
-        /* SPEED_PID_DIR_LEFT     */ {  1.0f,  1.0f, -1.0f, -1.0f },
-        /* SPEED_PID_DIR_RIGHT    */ { -1.0f, -1.0f,  1.0f,  1.0f },
+        /* SPEED_PID_DIR_FORWARD  */ {  1.0f, -1.0f,  1.0f, -1.0f },
+        /* SPEED_PID_DIR_BACKWARD */ { -1.0f,  1.0f, -1.0f,  1.0f },
+        /* SPEED_PID_DIR_LEFT     */ { -1.0f, -1.0f,  1.0f,  1.0f },
+        /* SPEED_PID_DIR_RIGHT    */ {  1.0f,  1.0f, -1.0f, -1.0f },
     };
 
     if (dir < 0 || dir >= SPEED_PID_DIR_COUNT) {
@@ -566,8 +566,8 @@ void encoder_init(void) {
 extern volatile int temp_angle,temp_speed;
 // regular_to_pulse
 // 麦轮运动学输出的 4 轮角速度 (rad/s) 喂给 PID 的 Target（脉冲/5ms）。
-// 符号约定：底盘坐标系 fwd=+x、left=+y；运动学输出的 w_fl/w_fr/w_rl/w_rr 已经
-// 包含"右半侧反向"的硬件接线补偿（见 apply_mecanum_kinematics 的负号）。
+// 符号约定：底盘坐标系 fwd=+x、left=+y；运动学输出的 w_fl/w_fr/w_rl/w_rr
+// 由麦轮几何决定，右半轮 Target 在 speed_set 内做电机/编码器方向对齐。
 // 编码器读数侧 (2026-06-27 修正, 实测零速扰动响应推得):
 //   * LF/LB (左侧, 已换 AB 编码器): raw 朝前为 +N, motor_pwm 与 encoder 同向,
 //     PID 取 +encoder_get_count 即可形成稳定负反馈.
@@ -576,8 +576,8 @@ extern volatile int temp_angle,temp_speed;
 //     PID 必须取 -encoder_get_count 才能形成稳定负反馈 — 否则零速锁定下
 //     轻微扰动即正反馈失稳 (实测 2026-06-27 疯转症状). 这条负号补偿的是
 //     电机相对编码器反相, 不是编码器自身极性, 与左侧负号(旧约定)起源不同.
-// 右半轮 Target 仍取负号: 抵消 mecanum_wheel_speed_rpm[1]/[3] 的"右半侧反向"
-//   还原为与各自轮反馈对齐的约定.
+// 右半轮 Target 仍取负号: 对齐右侧电机/编码器方向约定,
+//   还原为与各自轮反馈同符号的 PID 目标.
 void speed_set(void) {
   VLeft_F.Target  =  regular_to_pulse((mecanum_wheel_speed_rpm[0])); // 左前轮 PID 目标 =  +w_fl  (脉冲/5ms)
   VRight_F.Target = -regular_to_pulse((mecanum_wheel_speed_rpm[1])); // 右前轮 PID 目标 =  -w_fr  (脉冲/5ms)

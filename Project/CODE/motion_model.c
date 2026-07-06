@@ -2430,7 +2430,6 @@ float custom_angle_trs(int16 degree) {
 // 符号链（与 apply_mecanum_kinematics 对称）：
 //   speed_fl/fr/rl/rr : 4 轮编码器测得角速度，正负号 = 编码器原始读数方向
 //   v_fwd / v_left    : 底盘坐标系速度，fwd=+x 朝前，left=+y 朝左
-//   硬件接线补偿统一为 -1（实验测得 fwd/left 都与运动学预期反向）；
 //   FORWARD_CORRECTION / LATERAL_CORRECTION 是物理参数（轮径、齿比）补偿系数。
 void update_position(float speed_fl, float speed_fr, float speed_rl, float speed_rr, float dt) {
     // 1. Inverse Kinematics for Mecanum (Robot Frame Velocities)
@@ -2438,10 +2437,9 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
     float v_fwd = (speed_fl + speed_fr + speed_rl + speed_rr) / 4.0f;   // 4 轮角速度平均 → 车体纵向速度 (rad/s·r)
     float v_left = (-speed_fl + speed_fr + speed_rl - speed_rr) / 4.0f; // 麦轮反扭: 左/右侧反向求和 → 车体横向速度 (rad/s·r)
 
-    // 硬件接线补偿：编码器反馈的速度方向反转
     // 纵向和横向偏差补偿 (Odometry Path: Multiply)
-    v_fwd = -v_fwd * FORWARD_CORRECTION;   // -1 * 物理参数修正
-    v_left = -v_left * LATERAL_CORRECTION; // -1 * 物理参数修正
+    v_fwd = v_fwd * FORWARD_CORRECTION;    // 物理参数修正
+    v_left = v_left * LATERAL_CORRECTION;  // 物理参数修正
 
     s_encoder_vx_body_cmps = v_fwd * 100.0f;  // m/s → cm/s，喂给位姿观测器/KF
     s_encoder_vy_body_cmps = v_left * 100.0f; // m/s → cm/s，喂给位姿观测器/KF
@@ -2510,14 +2508,12 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
 //   vx / vy    : 底盘坐标系目标速度，fwd=+x、left=+y (m/s)
 //   omega      : 车体自转角速度 (rad/s)，逆时针为正
 //   w_fl/...   : 4 轮角速度 (rad/s)，左/右侧轮子方向在麦轮正逆解里天然反向
-//   硬件接线补偿：与 update_position 一致，fwd/left 都 -1；
 //   Control Path 用除法 (Divide) 还原，与 Odometry Path 的乘法 (Multiply) 对称。
 static void apply_mecanum_kinematics(float vx, float vy, float omega)
 {
-    // 硬件接线补偿：反转线速度 vx 和 vy 方向
     // 纵向和横向偏差补偿 (Control Path: Divide)
-    vx = -vx / FORWARD_CORRECTION;   // -1 / 物理参数修正
-    vy = -vy / LATERAL_CORRECTION;   // -1 / 物理参数修正
+    vx = vx / FORWARD_CORRECTION;    // 物理参数修正
+    vy = vy / LATERAL_CORRECTION;    // 物理参数修正
 
     float sumL = Lx + Ly;            // 车体几何半轴之和 (m)
     // 1. Inverse Kinematics (麦轮正运动学逆解)
