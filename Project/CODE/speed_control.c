@@ -381,13 +381,26 @@ static int pid_tuning_speed_step_resolve_direction(void)
     }
 }
 
+static int pid_tuning_speed_step_consume_direction_for_start(void)
+{
+    extern volatile int g_depart_direction;
+    const int dir = pid_tuning_speed_step_resolve_direction();
+
+    if (g_depart_direction >= 1 && g_depart_direction <= 4) {
+        g_depart_direction = 0;
+    }
+    return dir;
+}
+
 static float pid_tuning_speed_step_target_sign_for_dir(int dir, PidTuningWheel wheel)
 {
+    /* KEY4 速度阶跃直接写 PID Target, 不经过 apply_mecanum_kinematics()/speed_set().
+     * 这张表是速度阶跃直写链路的独立实测方向矩阵, 不从正式发车运动学矩阵推导。 */
     static const float signs[SPEED_PID_DIR_COUNT][4] = {
-        /* SPEED_PID_DIR_FORWARD  */ { -1.0f,  1.0f, -1.0f,  1.0f },
-        /* SPEED_PID_DIR_BACKWARD */ {  1.0f, -1.0f,  1.0f, -1.0f },
-        /* SPEED_PID_DIR_LEFT     */ {  1.0f,  1.0f, -1.0f, -1.0f },
-        /* SPEED_PID_DIR_RIGHT    */ { -1.0f, -1.0f,  1.0f,  1.0f },
+        /* SPEED_PID_DIR_FORWARD  */ {  1.0f, -1.0f,  1.0f, -1.0f },
+        /* SPEED_PID_DIR_BACKWARD */ { -1.0f,  1.0f, -1.0f,  1.0f },
+        /* SPEED_PID_DIR_LEFT     */ { -1.0f, -1.0f,  1.0f,  1.0f },
+        /* SPEED_PID_DIR_RIGHT    */ {  1.0f,  1.0f, -1.0f, -1.0f },
     };
 
     if (dir < 0 || dir >= SPEED_PID_DIR_COUNT) {
@@ -446,7 +459,7 @@ static void pid_tuning_speed_step_stop(void)
 
 static void pid_tuning_speed_step_start(void)
 {
-    s_pid_tuning_speed_step_direction = pid_tuning_speed_step_resolve_direction();
+    s_pid_tuning_speed_step_direction = pid_tuning_speed_step_consume_direction_for_start();
     pid_tuning_speed_step_apply_direction_to_pid();
     s_pid_tuning_speed_target_pulse = PID_TUNING_SPEED_STEP_PULSE;
     s_pid_tuning_speed_step_running = 1u;

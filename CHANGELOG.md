@@ -1,5 +1,14 @@
 # Changelog
 
+## KEY4 速度阶跃方向独立修正 — 2026-07-06
+
+### Fixed
+
+- 按实测确认 KEY4 速度阶跃是独立直写 PID Target 链路, 不与正式发车共用 `apply_mecanum_kinematics()` / `speed_set()` 方向补偿。
+- 将 KEY4 速度阶跃方向矩阵修回独立正确值: FWD=`LF+ RF- LB+ RB-`, BACK=`LF- RF+ LB- RB+`, LEFT=`LF- RF- LB+ RB+`, RIGHT=`LF+ RF+ LB- RB-`。
+- KEY4 启动阶跃时消费一次 KEY1/KEY3 写入的 `g_depart_direction` 并清零, 避免旧方向残留覆盖 SWITCH3 默认 LEFT/RIGHT。
+- 保留正式发车底层方向补偿不变; 当前用户配置保留 `PID_TUNING_SELECTED_MODE=WHEEL_SPEED`。
+
 ## 运动层正式发车方向翻正 — 2026-07-06
 
 ### Fixed

@@ -456,6 +456,8 @@
      KEY1/KEY3 保留给 ENABLE_DEPART_DIR_KEYS 方向选择语义, 不再触发速度阶跃;
      速度阶跃方向: KEY3=FWD, KEY1=BACK; 未按 KEY1/KEY3 时,
      SWITCH3=HIGH 按小车自身 LEFT 平移, SWITCH3=LOW 按小车自身 RIGHT 平移;
+     注: KEY4 速度阶跃直接写四轮 PID Target, 是独立于正式发车运动学的实测方向矩阵;
+     KEY4 启动时会消费一次 KEY1/KEY3 方向选择并清零, 下次不按方向键则回到 SWITCH3 默认方向;
      KEY5 在 PID 独占调参中不启动发车, KEY2 始终保留涵道风扇 toggle.
 
 

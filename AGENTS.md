@@ -166,7 +166,7 @@ rt1064-sokoban-car/
 
 - **当前底盘坐标语义**: `v_fwd > 0` = 小车实际前进, `v_fwd < 0` = 小车实际后退; `v_left > 0` = 小车实际向自身左侧移动, `v_left < 0` = 小车实际向自身右侧移动。
 - **硬件方向补偿**: 2026-07-06 正式发车实测确认, 底层轮速输出相对车体语义 fwd/left 均反向; `motion_model.c::apply_mecanum_kinematics()` 需要对 `vx/vy` 统一乘 `-1` 才能让实车方向与语义一致。`update_position()` 保持同样的反向补偿, 与控制路径对称。
-- **速度阶跃旁路**: KEY4 speed-step 调参直接写四轮 PID Target, 不走麦轮运动学, 所以它的方向矩阵必须与硬件补偿后的实际方向一致: FWD=`LF- RF+ LB- RB+`, BACK=`LF+ RF- LB+ RB-`, LEFT=`LF+ RF+ LB- RB-`, RIGHT=`LF- RF- LB+ RB+`。
+- **速度阶跃旁路**: KEY4 speed-step 调参直接写四轮 PID Target, 不走 `apply_mecanum_kinematics()` / `speed_set()`。它是独立实测链路, 方向矩阵不能从正式发车运动学推导: FWD=`LF+ RF- LB+ RB-`, BACK=`LF- RF+ LB- RB+`, LEFT=`LF- RF- LB+ RB+`, RIGHT=`LF+ RF+ LB- RB-`。KEY4 启动阶跃时会消费一次 KEY1/KEY3 写入的 `g_depart_direction` 并清零, 避免下次“不按 KEY1/KEY3”时被旧方向残留覆盖 SWITCH3 fallback。
 - **排查提示**: 若以后又出现"以为前进实际后退 / 以为左移实际右移", 优先确认 `apply_mecanum_kinematics()` 的 fwd/left 硬件补偿没有被误删, 再查电机/编码器接线与 `speed_set()` 目标符号。
 
 ### 5.1 比赛时间表(用户 2026-06-11 确认)
