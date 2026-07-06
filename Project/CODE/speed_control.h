@@ -46,9 +46,9 @@
 //   KEY1/KEY3: 若 ENABLE_DEPART_DIR_KEYS=1, 保持发车方向选择语义, 并作为速度阶跃 FWD/BACK 方向
 //   未按 KEY1/KEY3: KEY4 按 SWITCH3 默认左右发车方向做 LEFT/RIGHT 平移阶跃
 //   KEY2: 始终保留涵道风扇 toggle, 不参与速度阶跃
-#define PID_TUNING_SPEED_STEP_PULSE         (100.0f)   // 阶跃幅值, 单位 pulse/5ms; 先用 100 观察响应
+#define PID_TUNING_SPEED_STEP_PULSE         (30.0f)   // 阶跃幅值, 单位 pulse/5ms; 先用 100 观察响应
 #define PID_TUNING_SPEED_STEP_TEST_ENABLED  (1)        // 1=启用 KEY4 one-shot; 0=退回 KEY4 手动累加 step
-#define PID_TUNING_SPEED_STEP_HOLD_MS       (3000u)    // 单次阶跃保持时间, 到时自动 target=0
+#define PID_TUNING_SPEED_STEP_HOLD_MS       (1000u)    // 单次阶跃保持时间, 到时自动 target=0
 
 // [speed-step-target-mode] 阶跃目标施加方式
 //   PID_TUNING_SPEED_STEP_TARGET_SELECTED : 只驱动 PID_TUNING_SELECTED_WHEEL, 适合单轮架空微调
