@@ -23,15 +23,37 @@
 #define ENCODER_6 (QTIMER4_ENCODER1)
 #define ENCODER_6_LSB (QTIMER4_ENCODER1_CH1_C9)
 #define ENCODER_6_DIR (QTIMER4_ENCODER1_CH2_C10)
+// [pid-tuning-exclusive] 速度/角度/位置环独占调试模式
+//   PID_TUNING_MODE_NONE           : 关闭调参独占模式, 正常比赛/任务流程
+//   PID_TUNING_MODE_WHEEL_SPEED    : 速度环调试; KEY1 走 one-shot 阶跃, KEY2 仍是涵道 toggle
+//   PID_TUNING_MODE_CHASSIS_ANGLE  : 车身角度调试; KEY1 正向步进
+//   PID_TUNING_MODE_WHEEL_POSITION : 单轮位置调试; KEY1 正向步进
 #define PID_TUNING_SELECTED_MODE            PID_TUNING_MODE_NONE
-#define PID_TUNING_SELECTED_WHEEL           PID_TUNING_WHEEL_RB
-// 速度环 one-shot 阶跃测试: KEY1 触发/取消, KEY2 保留涵道 toggle.
-#define PID_TUNING_SPEED_STEP_PULSE         (100.0f)
-#define PID_TUNING_SPEED_STEP_TEST_ENABLED  (1)
-#define PID_TUNING_SPEED_STEP_HOLD_MS       (3000u)
+
+// [pid-tuning-wheel] 调试对象轮子
+//   PID_TUNING_WHEEL_LF : 左前轮
+//   PID_TUNING_WHEEL_RF : 右前轮
+//   PID_TUNING_WHEEL_LB : 左后轮
+//   PID_TUNING_WHEEL_RB : 右后轮
+#define PID_TUNING_SELECTED_WHEEL           PID_TUNING_WHEEL_LF
+
+// [speed-step-test] 速度环 one-shot 阶跃测试
+//   KEY1: 空闲时触发一次 +step/-step; 运行中再次按下立即归零取消
+//   KEY2: 始终保留涵道风扇 toggle, 不参与速度阶跃
+#define PID_TUNING_SPEED_STEP_PULSE         (100.0f)   // 阶跃幅值, 单位 pulse/5ms; 先用 100 观察响应
+#define PID_TUNING_SPEED_STEP_TEST_ENABLED  (1)        // 1=启用 KEY1 one-shot; 0=退回 KEY1 手动累加 step
+#define PID_TUNING_SPEED_STEP_HOLD_MS       (3000u)    // 单次阶跃保持时间, 到时自动 target=0
+
+// [speed-step-target-mode] 阶跃目标施加方式
+//   PID_TUNING_SPEED_STEP_TARGET_SELECTED : 只驱动 PID_TUNING_SELECTED_WHEEL, 适合单轮架空微调
+//   PID_TUNING_SPEED_STEP_TARGET_ALL      : 四轮按共同逻辑目标同时阶跃, 适合带载宏观看一致性
 #define PID_TUNING_SPEED_STEP_TARGET_SELECTED (0)
 #define PID_TUNING_SPEED_STEP_TARGET_ALL      (1)
-#define PID_TUNING_SPEED_STEP_TARGET_MODE     PID_TUNING_SPEED_STEP_TARGET_SELECTED
+#define PID_TUNING_SPEED_STEP_TARGET_MODE     PID_TUNING_SPEED_STEP_TARGET_ALL
+
+// [speed-step-view-wheel] PWA 单轮速度阶跃布局观察对象
+//   可填 PID_TUNING_WHEEL_LF/RF/LB/RB; 默认跟随 PID_TUNING_SELECTED_WHEEL
+//   仅 PWA_OSC_LAYOUT_MODE=PWA_OSC_LAYOUT_SPEED_STEP_SINGLE 时使用
 #define PID_TUNING_SPEED_STEP_VIEW_WHEEL      PID_TUNING_SELECTED_WHEEL
 #define PID_TUNING_ANGLE_STEP_DEG           (10.0f)
 #define PID_TUNING_POSITION_STEP_COUNT      (800.0f)

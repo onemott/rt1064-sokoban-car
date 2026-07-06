@@ -54,15 +54,22 @@ extern "C" {
 #define MOVE_EXIT_MODE                            MOVE_EXIT_MODE_EXPERIMENTAL_NO_VISUAL_FAIL
 #define VIS_GUIDE_DEBUG_PURE_MODE               (0)
 // [pwa-osc-layout] PWA 示波器 7 通道布局
-//   DEFAULT            : 原速度/距离布局
-//   ANGLE_PID          : 角度环 current_angle / setpoint / error / gyro_z / out / mode / flags
-//   SPEED_STEP_SUMMARY : 速度阶跃总览 common target + 4 轮 signed feedback + state + remaining_ms
-//   SPEED_STEP_SINGLE  : 单轮细看 target / feedback / error / PID out / wheel / state / remaining_ms
+//   PWA_OSC_LAYOUT_DEFAULT:
+//     原速度/距离布局: |target| / |LF| / |RF| / |LB| / |RB| / traveled_cm / total_cm
+//   PWA_OSC_LAYOUT_ANGLE_PID:
+//     角度环布局: current_angle / AngleSetpoint / error / gyro_z / SysAnglePID_out / mode / flags
+//     HOLD/TURN 共用; mode=0 表示 HOLD, mode=1 表示 TURN.
+//   PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY:
+//     速度阶跃总览: common target / LF / RF / LB / RB / running / remaining_ms
+//     用于四轮宏观看响应一致性; 通常搭配 PID_TUNING_SPEED_STEP_TARGET_ALL.
+//   PWA_OSC_LAYOUT_SPEED_STEP_SINGLE:
+//     速度阶跃单轮: target / feedback / error / PID out / wheel / running / remaining_ms
+//     用于单轮细调; 观察轮由 speed_control.h::PID_TUNING_SPEED_STEP_VIEW_WHEEL 选择.
 #define PWA_OSC_LAYOUT_DEFAULT                  (0)
 #define PWA_OSC_LAYOUT_ANGLE_PID                (1)
 #define PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY       (2)
 #define PWA_OSC_LAYOUT_SPEED_STEP_SINGLE        (3)
-#define PWA_OSC_LAYOUT_MODE                     PWA_OSC_LAYOUT_DEFAULT
+#define PWA_OSC_LAYOUT_MODE                     PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY
 // [key-turn-pid-debug] KEY1 TURN-only 调试入口
 //   1 = KEY1 走 solver_test_turn_angle_only 前自动打开角度积分 + TURN 角度环。
 //   0 = KEY1 不触发 TURN-only 调试。调 HOLD 航向保持时保持 0, 改用 ENABLE_DEPART_DIR_KEYS 选发车方向。
