@@ -28,7 +28,7 @@
 //   PID_TUNING_MODE_WHEEL_SPEED    : 速度环调试; KEY1 走 one-shot 阶跃, KEY2 仍是涵道 toggle
 //   PID_TUNING_MODE_CHASSIS_ANGLE  : 车身角度调试; KEY1 正向步进
 //   PID_TUNING_MODE_WHEEL_POSITION : 单轮位置调试; KEY1 正向步进
-#define PID_TUNING_SELECTED_MODE            PID_TUNING_MODE_NONE
+#define PID_TUNING_SELECTED_MODE            PID_TUNING_MODE_WHEEL_SPEED
 
 // [pid-tuning-wheel] 调试对象轮子
 //   PID_TUNING_WHEEL_LF : 左前轮

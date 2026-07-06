@@ -1,5 +1,13 @@
 # Changelog
 
+## PID 调参模式保留 PWA 链路 — 2026-07-06
+
+### Fixed
+
+- 修复 `PID_TUNING_SELECTED_MODE=PID_TUNING_MODE_WHEEL_SPEED` 时主循环强制 `wifi_enabled=false`, 导致 PWA WiFi 线程不创建、IPS 调参页也不刷新的问题。
+- `PWA_ENABLED=1` 时 PID 调参独占模式保留 WiFi/PWA 线程; `PWA_ENABLED=0` 时仍关闭旧 joystick WiFi 链路, 避免调参被遥控输入干扰。
+- PID 调参启动日志新增 `wifi=0/1`, 方便现场确认 PWA 链路是否会启动。
+
 ## 速度环 KEY1 one-shot 阶跃调试 — 2026-07-06
 
 ### Changed

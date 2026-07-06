@@ -625,7 +625,12 @@ void main(void)
   semantic_config_from_switch4(gpio_get(SWITCH4));
 
   if (pid_tuning_mode_is_enabled()) {
+#if PWA_ENABLED
+    // PID 调参需要 PWA 线程负责 WiFi 示波器和 IPS 调参页; 只在非 PWA 旧 joystick 链路下关 WiFi.
+    wifi_enabled = true;
+#else
     wifi_enabled = false;
+#endif
   }
 
   gpio_init(BUZZER_PIN, GPO, 0, GPO_PUSH_PULL);
@@ -659,10 +664,11 @@ void main(void)
   if (!pid_tuning_mode_is_enabled()) {
     serial_uart_init();
   } else {
-    LOG_I("[PID_TUNING] exclusive mode enabled. mode=%s wheel=%s display=%d\r\n",
+    LOG_I("[PID_TUNING] exclusive mode enabled. mode=%s wheel=%s display=%d wifi=%d\r\n",
                pid_tuning_mode_name(),
                pid_tuning_wheel_name(),
-               display_enabled ? 1 : 0);
+               display_enabled ? 1 : 0,
+               wifi_enabled ? 1 : 0);
   }
   
   if (display_enabled) {
