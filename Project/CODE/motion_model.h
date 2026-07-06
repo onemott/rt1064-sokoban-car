@@ -777,6 +777,8 @@ extern float SysAngleHoldPID_InputDeadZoneThr;
 extern float SysAngleTurnPID_kp, SysAngleTurnPID_ki, SysAngleTurnPID_kd;
 extern float SysAngleTurnPID_MaxI, SysAngleTurnPID_MaxO;
 extern float SysAngleTurnPID_InputDeadZoneThr;
+extern float SysAngleTurnFinePID_kp, SysAngleTurnFinePID_ki, SysAngleTurnFinePID_kd;
+extern float SysAngleTurnFinePID_MaxI, SysAngleTurnFinePID_MaxO;
 extern uint8 SysAnglePID_flag;
 extern float AngleSetpoint;
 
@@ -811,7 +813,7 @@ void update_motion_ramp(void); // New periodic ramp function
 //   PWA 的 tMO(SysAngleTurnPID_MaxO) 是 TURN 模式运行期变量;
 //   turn_to_angle / turn_to_physical_angle / 旋转漂移归位会临时用本限幅让原地转向更柔,
 //   退出时恢复 PWA 调出的 tMO。
-#define ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT  (5.0f)
+#define ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT  (7.0f)
 extern volatile int g_motion_angle_pid_mode;
 void motion_angle_pid_set_mode(int mode);
 int motion_angle_pid_get_mode(void);

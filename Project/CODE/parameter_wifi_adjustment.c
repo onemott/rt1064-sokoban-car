@@ -32,7 +32,7 @@ typedef enum
 /* --------------------------------------------------------------------------
  * Globals
  * ------------------------------------------------------------------------ */
-int g_pwa_combo = 0;                     /* current combo 0..25, set by ch8 */
+int g_pwa_combo = 0;                     /* current combo 0..26, set by ch8 */
 
 static seekfree_assistant_oscilloscope_struct g_pwa_osc_cfg;
 static float g_pwa_osc_buf[PWA_OSC_CHANNEL_NUM];
@@ -256,6 +256,18 @@ static void pwa_apply_param(int combo, int ch, float val)
         }
         break;
     }
+    case 26:   /* TURN 小误差段角度环 PID + 输出/积分限幅 */
+    {
+        switch (ch)
+        {
+        case 1: SysAngleTurnFinePID_kp = val; break;
+        case 2: SysAngleTurnFinePID_ki = val; break;
+        case 3: SysAngleTurnFinePID_kd = val; break;
+        case 4: SysAngleTurnFinePID_MaxI = val; break;
+        case 5: SysAngleTurnFinePID_MaxO = val; break;
+        }
+        break;
+    }
     default: break;
     }
 }
@@ -294,6 +306,7 @@ static const char* pwa_get_combo_title(int combo)
     case 23: return "位置环 KD Taper";
     case 24: return "航向保持角度环";
     case 25: return "转向角度环";
+    case 26: return "转向小误差角度环";
     default: return "保留";
     }
 }
@@ -467,13 +480,25 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
         }
         break;
     }
+    case 26:
+    {
+        switch (ch)
+        {
+        case 1: *name = "tfKp"; *value = SysAngleTurnFinePID_kp; break;
+        case 2: *name = "tfKi"; *value = SysAngleTurnFinePID_ki; break;
+        case 3: *name = "tfKd"; *value = SysAngleTurnFinePID_kd; break;
+        case 4: *name = "tfMI"; *value = SysAngleTurnFinePID_MaxI; break;
+        case 5: *name = "tfMO"; *value = SysAngleTurnFinePID_MaxO; break;
+        }
+        break;
+    }
     default: break;
     }
 }
 
 /* --------------------------------------------------------------------------
  * pwa_handle_param: handle one param from official debug_param_analysis.
- *   ch=8: switch combo (0..25). ch=1..7: apply to current combo's parameter.
+ *   ch=8: switch combo (0..26). ch=1..7: apply to current combo's parameter.
  * ------------------------------------------------------------------------ */
 static void pwa_handle_param(uint8 ch, float val)
 {

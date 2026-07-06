@@ -1,5 +1,16 @@
 # Changelog
 
+## TURN 小误差段角度环与 PWA combo 26 — 2026-07-06
+
+### Changed
+
+- TURN 角度环新增 20° 内小误差段参数: `SysAngleTurnFinePID_kp/ki/kd/MaxI/MaxO`。
+- `SysAnglePID_Control()` 在 TURN 模式下按 `|angle error| < 20°` 切换到小误差段; `|angle error| >= 20°` 仍使用原 TURN 参数。
+- TURN 两段共用 `SysAngleTurnPID_InputDeadZoneThr`, 避免到位死区出现两套语义。
+- PWA 新增 combo 26: `tfKp/tfKi/tfKd/tfMI/tfMO`; combo 25 仍负责大误差 TURN 参数与统一 `tDb`。
+- `turn_to_angle()` / `turn_to_physical_angle()` / 旋转漂移归位的运行期 MaxO 限幅同步作用于 TURN 两段。
+- 含用户手动改动: 保留当前 `ANGLE_PID_TURN_KP_DEFAULT=0.15f`、`ANGLE_PID_TURN_DEADZONE_DEFAULT=0.5f`、`ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT=7.0f`、`ANGLE_PID_TURN_FINE_MAXO_DEFAULT=7.0f`, 并一并提交本次 docs 整理。
+
 ## 角度环归一化与 HOLD 边界保护 — 2026-07-05
 
 ### Fixed

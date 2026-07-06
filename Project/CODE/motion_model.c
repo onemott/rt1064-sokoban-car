@@ -21,12 +21,19 @@
 #define ANGLE_PID_HOLD_FULL_CORRECTION_DEG  (90.0f)
 #define ANGLE_PID_HOLD_ZERO_CORRECTION_DEG  (180.0f)
 
-#define ANGLE_PID_TURN_KP_DEFAULT        (0.16f)
+#define ANGLE_PID_TURN_KP_DEFAULT        (0.15f)
 #define ANGLE_PID_TURN_KI_DEFAULT        (0.0f)
 #define ANGLE_PID_TURN_KD_DEFAULT        (0.10f)
-#define ANGLE_PID_TURN_MAXI_DEFAULT      (5.0f)
+#define ANGLE_PID_TURN_MAXI_DEFAULT      (0.0f)
 #define ANGLE_PID_TURN_MAXO_DEFAULT      (15.0f)
-#define ANGLE_PID_TURN_DEADZONE_DEFAULT  (0.1f)
+#define ANGLE_PID_TURN_DEADZONE_DEFAULT  (0.5f)
+#define ANGLE_PID_TURN_FINE_THRESHOLD_DEG       (20.0f)
+
+#define ANGLE_PID_TURN_FINE_KP_DEFAULT          (0.3f)
+#define ANGLE_PID_TURN_FINE_KI_DEFAULT          (0.001f)
+#define ANGLE_PID_TURN_FINE_KD_DEFAULT          (0.125f)
+#define ANGLE_PID_TURN_FINE_MAXI_DEFAULT        (2.0f)
+#define ANGLE_PID_TURN_FINE_MAXO_DEFAULT        (7.0f)
 
 #define ANGLE_PID_DEFAULT_MODE        (MOTION_ANGLE_PID_MODE_HOLD)
 
@@ -240,6 +247,11 @@ float SysAngleTurnPID_kd = ANGLE_PID_TURN_KD_DEFAULT;
 float SysAngleTurnPID_MaxI = ANGLE_PID_TURN_MAXI_DEFAULT;
 float SysAngleTurnPID_MaxO = ANGLE_PID_TURN_MAXO_DEFAULT;
 float SysAngleTurnPID_InputDeadZoneThr = ANGLE_PID_TURN_DEADZONE_DEFAULT;
+float SysAngleTurnFinePID_kp = ANGLE_PID_TURN_FINE_KP_DEFAULT;
+float SysAngleTurnFinePID_ki = ANGLE_PID_TURN_FINE_KI_DEFAULT;
+float SysAngleTurnFinePID_kd = ANGLE_PID_TURN_FINE_KD_DEFAULT;
+float SysAngleTurnFinePID_MaxI = ANGLE_PID_TURN_FINE_MAXI_DEFAULT;
+float SysAngleTurnFinePID_MaxO = ANGLE_PID_TURN_FINE_MAXO_DEFAULT;
 uint8 SysAnglePID_flag = 0;
 volatile int g_motion_angle_pid_mode = ANGLE_PID_DEFAULT_MODE;
 float AngleSetpoint = 0.0f; // Initialized by IMU (zf_device_imu963ra.c)
@@ -2746,14 +2758,15 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
     float error = motion_angle_shortest_error_deg(target_angle, current_angle);
 
     if (g_motion_angle_pid_mode == MOTION_ANGLE_PID_MODE_TURN) {
+        int use_fine = fabsf(error) < ANGLE_PID_TURN_FINE_THRESHOLD_DEG;
         pid = &turn_pid;
-        pid->Kp = SysAngleTurnPID_kp;
-        pid->Ki = SysAngleTurnPID_ki;
-        pid->Kd = SysAngleTurnPID_kd;
-        pid->MaxOut = SysAngleTurnPID_MaxO;
-        pid->MaxIntegral = SysAngleTurnPID_MaxI;
+        pid->Kp = use_fine ? SysAngleTurnFinePID_kp : SysAngleTurnPID_kp;
+        pid->Ki = use_fine ? SysAngleTurnFinePID_ki : SysAngleTurnPID_ki;
+        pid->Kd = use_fine ? SysAngleTurnFinePID_kd : SysAngleTurnPID_kd;
+        pid->MaxOut = use_fine ? SysAngleTurnFinePID_MaxO : SysAngleTurnPID_MaxO;
+        pid->MaxIntegral = use_fine ? SysAngleTurnFinePID_MaxI : SysAngleTurnPID_MaxI;
         pid->DeadZone = SysAngleTurnPID_InputDeadZoneThr;
-        // TURN: rotate to a requested angle; keep the legacy angle-error PID.
+        // TURN: large error uses the normal TURN parameters; inside 20 deg uses the fine TURN segment.
         PID_Calculate_Positional(pid, error, 0);
     } else {
         pid = &hold_pid;
