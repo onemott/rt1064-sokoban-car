@@ -287,8 +287,9 @@
     ch7 = (保留未用)
     注: 初始值来自 motion_model.c 的 ANGLE_PID_TURN_*_DEFAULT; PWA 改的是 RAM, 断电丢失.
         TURN 模式用于旋转到指定绝对航向, 目标角按 360° 归一化 (400° 等价 40°,
-        不表示多圈旋转), 保留角度误差 PID; 转向函数会临时降低 tMO,
-        退出后恢复原 tMO, 不覆盖 PWA 调出的 TURN 限幅.
+        不表示多圈旋转), 保留角度误差 PID; 转向函数会临时把 tMO 压到
+        motion_model.h::ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT, 退出后恢复原 tMO,
+        不覆盖 PWA 调出的 TURN 限幅.
 
 
 八、Profile 网格全览 (g_profile_grid[dist][axis])

@@ -807,6 +807,11 @@ void update_motion_ramp(void); // New periodic ramp function
 // --- PID Control ---
 #define MOTION_ANGLE_PID_MODE_HOLD  (0)
 #define MOTION_ANGLE_PID_MODE_TURN  (1)
+// TURN 动作执行期安全限幅:
+//   PWA 的 tMO(SysAngleTurnPID_MaxO) 是 TURN 模式运行期变量;
+//   turn_to_angle / turn_to_physical_angle / 旋转漂移归位会临时用本限幅让原地转向更柔,
+//   退出时恢复 PWA 调出的 tMO。
+#define ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT  (5.0f)
 extern volatile int g_motion_angle_pid_mode;
 void motion_angle_pid_set_mode(int mode);
 int motion_angle_pid_get_mode(void);
