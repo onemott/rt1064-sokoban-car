@@ -119,17 +119,17 @@
 
   IMU 原始物理量布局 (PWA_OSC_LAYOUT_IMU_RAW):
     ch0: gyro_z_dps (deg/s, 最近一次陀螺仪 Z 轴角速度, 已扣对应 IMU 零偏)
-    ch1: acc_x_g (g, 调试采样时读取加速度计 X 轴, 已扣启动静止 X offset)
-    ch2: acc_y_g (g, 调试采样时读取加速度计 Y 轴, 已扣启动静止 Y offset)
+    ch1: acc_x_g (g, 已扣启动静止 X offset, 1ms 一阶低通滤波后)
+    ch2: acc_y_g (g, 已扣启动静止 Y offset, 1ms 一阶低通滤波后)
     ch3: current_angle (deg, 陀螺仪实时积分角度)
-    ch4: AngleSetpoint (deg, 角度环设定值)
-    ch5: angle_error (deg, wrap 后角度误差)
-    ch6: source (0=none, 1=IMU1, 2=IMU2, 3=fused)
-    ch7: valid (0/1)
+    ch4: current_position.x (cm, 轮子里程/位姿链路得到的全局 X)
+    ch5: current_position.y (cm, 轮子里程/位姿链路得到的全局 Y)
+    ch6: acc_dist_x_cm (cm, filtered acc_x 每 1ms 二次积分距离)
+    ch7: acc_dist_y_cm (cm, filtered acc_y 每 1ms 二次积分距离)
     注: 加速度计 ODR 由 IMU_ACCEL_SAMPLE_RATE_HZ 统一派生, 当前默认 833Hz;
         IMU963RA_ACC_SAMPLE / IMU963RA_B_ACC_SAMPLE 均为 +/-8G, CTRL1_XL=0x7C.
-        该布局启用时, PWA 5ms 采样会调用 imu963ra_get_acc()/imu963ra_b_get_acc()
-        拉取加速度计寄存器; 其他布局不额外读加速度计.
+        该布局启用时, IMU 1ms PIT 会读取加速度计并更新滤波/二次积分状态;
+        PWA 5ms 示波器只读取最新调试状态, 不再额外拉取加速度计寄存器.
 
   默认示波器布局 (5ms 采样, 默认 20ms 一帧发送):
     ch0 Target  ┌──────┐           ← 理论目标速度 (梯形)
@@ -410,7 +410,7 @@
        通道 3/4 调 tfMI/tfMO
     - 看 IMU Z 角速度 + X/Y 加速度: PWA_OSC_LAYOUT_MODE=PWA_OSC_LAYOUT_IMU_RAW,
        ch0=gyro_z, ch1/ch2=扣零漂后的 acc_x/acc_y, ch3=current_angle,
-       ch4=AngleSetpoint, ch5=angle_error, ch6/ch7 确认当前 IMU 来源与有效状态
+       ch4/ch5=轮子里程 current_position.x/y, ch6/ch7=acc_x/acc_y 二次积分距离
 
 
 十一、IPS200PRO 调参页 (display_enabled=1 且 PWA=1 时)

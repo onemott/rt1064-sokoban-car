@@ -69,13 +69,13 @@
  *
  *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_IMU_RAW:
  *   ch0: gyro_z_dps
- *   ch1: acc_x_g (已扣启动静止 X offset)
- *   ch2: acc_y_g (已扣启动静止 Y offset)
+ *   ch1: acc_x_g (已扣启动静止 X offset, 1ms 一阶低通滤波后)
+ *   ch2: acc_y_g (已扣启动静止 Y offset, 1ms 一阶低通滤波后)
  *   ch3: current_angle
- *   ch4: AngleSetpoint
- *   ch5: wrap 后角度误差
- *   ch6: source (0=none, 1=IMU1, 2=IMU2, 3=fused)
- *   ch7: valid (0/1)
+ *   ch4: current_position.x (cm, 轮子里程/位姿链路)
+ *   ch5: current_position.y (cm, 轮子里程/位姿链路)
+ *   ch6: acc_dist_x_cm (filtered acc_x 二次积分距离)
+ *   ch7: acc_dist_y_cm (filtered acc_y 二次积分距离)
  */
 
 /* ---- 示波器环形缓冲区 (5ms PIT_CH0 中断采样, PWA 线程降频发送) ----
@@ -87,6 +87,9 @@
 
 /* 5ms 中断采样入口. 由 PIT_CH0 handler 在 PID_thread_entry_1 之后调用. */
 void pwa_osc_sample(void);
+
+/* IMU_RAW 调试积分入口: IMU 1ms PIT 喂入已扣零漂的 acc_x/acc_y(g). */
+void pwa_imu_acc_debug_update(float acc_x_g, float acc_y_g, float dt_s);
 
 /* ---- 参数组合页 (上位机 ch8 发送 0..26 选择页面) ----
  *   combo 0-3: 4 方向 4 轮同步 PID+bias (快速调参, ch1-3=kp/ki/kd 4轮同步, ch4-7=bias)

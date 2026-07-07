@@ -1,5 +1,13 @@
 # Changelog
 
+## PWA IMU_RAW 加速度积分距离 — 2026-07-07
+
+### Changed
+
+- IMU_RAW 下 IMU 1ms PIT 读取加速度计, 对已扣零漂的 `acc_x_g` / `acc_y_g` 做一阶低通滤波和小死区处理。
+- 新增 PWA 调试专用加速度二次积分距离, `current_angle_start_flag=0` 时清零速度/距离残留。
+- PWA IMU_RAW 通道更新为 `gyro_z / filtered acc_x / filtered acc_y / current_angle / current_position.x / current_position.y / acc_dist_x / acc_dist_y`。
+
 ## PWA IMU_RAW 角度误差编译修复 — 2026-07-07
 
 ### Fixed

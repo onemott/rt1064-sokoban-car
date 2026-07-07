@@ -66,7 +66,7 @@ extern "C" {
 //     速度阶跃单轮: target / feedback / error / PID out / wheel / running / remaining_ms
 //     用于单轮细调; 观察轮由 speed_control.h::PID_TUNING_SPEED_STEP_VIEW_WHEEL 选择.
 //   PWA_OSC_LAYOUT_IMU_RAW:
-//     IMU 原始物理量: gyro_x/y/z(deg/s) / acc_x/y/z(g) / source / valid.
+//     IMU+里程对照: gyro_z / filtered acc_x/y / current_angle / current_position x/y / acc_integral x/y.
 #define PWA_OSC_LAYOUT_DEFAULT                  (0)
 #define PWA_OSC_LAYOUT_ANGLE_PID                (1)
 #define PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY       (2)
