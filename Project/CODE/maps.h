@@ -47,7 +47,7 @@
  *   1 = 始终用 rt_kprintf 输出性能指标, 不受 RTT_LOG 影响
  *       用途: RTT_LOG=0 静音固件下测真实 solve 耗时 (如比赛前性能验证) */
 #ifndef SDBG_PERF_ALWAYS
-#define SDBG_PERF_ALWAYS 0
+#define SDBG_PERF_ALWAYS 1
 #endif
 
 /* 旧名称守门: 检测遗留用法, 防止 Keil Define 里留着旧宏静默失效 */
