@@ -20,7 +20,7 @@
  *     改由 pwa_disp 线程独占 IPS200PRO 显示调参页.
  *
  *   依赖 (其他模块提供, PWA_ENABLED-guarded):
- *     - g_pwa_move_total_dist_cm / g_pwa_move_remain_dist_cm  (motion_model.c)
+ *     - g_pwa_move_delta_x_cm / g_pwa_move_delta_y_cm        (motion_model.c)
  *     - g_pwa_start_zone_distance_cm_first                    (serial_uart.c)
  * ========================================================================== */
 
@@ -36,8 +36,8 @@
  *   ch2: |RF 实际速度|
  *   ch3: |LB 实际速度|
  *   ch4: |RB 实际速度|
- *   ch5: 已走距离 (总距离 - 剩余距离) cm
- *   ch6: 设定总距离 cm
+ *   ch5: 本段全局 X 位移 cm (current_x - start_x, 带符号)
+ *   ch6: 本段全局 Y 位移 cm (current_y - start_y, 带符号)
  *
  *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_ANGLE_PID:
  *   ch0: current_angle (deg)

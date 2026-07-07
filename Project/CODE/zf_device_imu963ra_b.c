@@ -4,7 +4,7 @@
 
 // IMU2 (第二套) 全局变量 / 零偏 / 瞬时角速度.
 // 命名 _b 后缀, 跟第一套 (IMU_offset / gyro_x_dps) 物理独立, 但共用 current_angle_start_flag.
-float IMU_offset_b[3];//陀螺仪零偏值
+float IMU_offset_b[3]={0};//陀螺仪零偏值
 
 int16 imu963ra_b_gyro_x = 0, imu963ra_b_gyro_y = 0, imu963ra_b_gyro_z = 0;
 int16 imu963ra_b_acc_x = 0, imu963ra_b_acc_y = 0, imu963ra_b_acc_z = 0;
@@ -479,12 +479,12 @@ uint8 imu963ra_b_init(void) {
 		imu963ra_b_get_gyro();
 
 		// 在校准/解算时转换:
-		gyro_x_dps_b = (float)imu963ra_b_gyro_x / 14.3f;
-		gyro_y_dps_b = (float)imu963ra_b_gyro_y / 14.3f;
+//		gyro_x_dps_b = (float)imu963ra_b_gyro_x / 14.3f;
+//		gyro_y_dps_b = (float)imu963ra_b_gyro_y / 14.3f;
 		gyro_z_dps_b = (float)imu963ra_b_gyro_z / 14.3f;
 
-    IMU_offset_b[0] += gyro_x_dps_b;
-    IMU_offset_b[1] += gyro_y_dps_b;
+//    IMU_offset_b[0] += gyro_x_dps_b;
+//    IMU_offset_b[1] += gyro_y_dps_b;
     IMU_offset_b[2] += gyro_z_dps_b;
 
     rt_thread_mdelay(IMU963RA_OFFSET_SAMPLE_DELAY_MS);
@@ -557,12 +557,12 @@ void imu963ra_b_pit_handler(void *parm)
 		imu963ra_b_get_gyro();
 //	imu963ra_b_get_mag();
 
-		gyro_x_dps_b = (float)imu963ra_b_gyro_x / 14.3f;
-		gyro_y_dps_b = (float)imu963ra_b_gyro_y / 14.3f;
+//		gyro_x_dps_b = (float)imu963ra_b_gyro_x / 14.3f;
+//		gyro_y_dps_b = (float)imu963ra_b_gyro_y / 14.3f;
 		gyro_z_dps_b = (float)imu963ra_b_gyro_z / 14.3f;
   //==================================加速度去零漂
-		gyro_x_dps_b -= IMU_offset_b[0];
-		gyro_y_dps_b -= IMU_offset_b[1];
+//		gyro_x_dps_b -= IMU_offset_b[0];
+//		gyro_y_dps_b -= IMU_offset_b[1];
 		gyro_z_dps_b -= IMU_offset_b[2];
 
         // 保持共享值始终是最新 IMU2 角速度; PWA/融合 helper 即使在积分关闭时也能看到实时采样.

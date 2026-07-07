@@ -1,6 +1,6 @@
 #include "My_all_headfile.h" 
 
-float IMU_offset[3];//陀螺仪零偏值
+float IMU_offset[3]={0};//陀螺仪零偏值
 
 int16 imu963ra_gyro_x = 0, imu963ra_gyro_y = 0, imu963ra_gyro_z = 0;
 int16 imu963ra_acc_x = 0, imu963ra_acc_y = 0, imu963ra_acc_z = 0;
@@ -475,12 +475,12 @@ uint8 imu963ra_init(void) {
 		imu963ra_get_gyro();
 
 		// 在校准/解算时转换：
-		gyro_x_dps = (float)imu963ra_gyro_x / 14.3f;
-		gyro_y_dps = (float)imu963ra_gyro_y / 14.3f;
+//		gyro_x_dps = (float)imu963ra_gyro_x / 14.3f;
+//		gyro_y_dps = (float)imu963ra_gyro_y / 14.3f;
 		gyro_z_dps = (float)imu963ra_gyro_z / 14.3f;
 
-    IMU_offset[0] += gyro_x_dps;
-    IMU_offset[1] += gyro_y_dps;
+//    IMU_offset[0] += gyro_x_dps;
+//    IMU_offset[1] += gyro_y_dps;
     IMU_offset[2] += gyro_z_dps;
 
     rt_thread_mdelay(IMU963RA_OFFSET_SAMPLE_DELAY_MS);
@@ -551,19 +551,13 @@ void imu963ra_pit_handler(void *parm)
 //	imu963ra_get_acc();            
 		imu963ra_get_gyro(); 
 //	imu963ra_get_mag();       
-	//===================================原始数据滤波
-//		imu963ra_gyro_x /=10;
-//		imu963ra_gyro_x *=10;
-//		imu963ra_gyro_y /=10;
-//		imu963ra_gyro_y *=10;
-//		imu963ra_gyro_z /=10;
-//		imu963ra_gyro_z *=10;
-		gyro_x_dps = (float)imu963ra_gyro_x / 14.3f;
-		gyro_y_dps = (float)imu963ra_gyro_y / 14.3f;
+
+//		gyro_x_dps = (float)imu963ra_gyro_x / 14.3f;
+//		gyro_y_dps = (float)imu963ra_gyro_y / 14.3f;
 		gyro_z_dps = (float)imu963ra_gyro_z / 14.3f;
   //==================================加速度去零漂
-		gyro_x_dps -= IMU_offset[0];
-		gyro_y_dps -= IMU_offset[1];
+//		gyro_x_dps -= IMU_offset[0];
+//		gyro_y_dps -= IMU_offset[1];
 		gyro_z_dps -= IMU_offset[2];
 
 

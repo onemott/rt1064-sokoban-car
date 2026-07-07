@@ -6,7 +6,7 @@
 
 一、系统概述
   本系统通过 WiFi SPI 模块连接逐飞助手上位机, 提供:
-    1. 示波器: 实时上传速度/距离波形 (7 通道, 5ms 采样, 默认 20ms 一帧 50Hz 发送)
+    1. 示波器: 实时上传速度/全局位移波形 (7 通道, 5ms 采样, 默认 20ms 一帧 50Hz 发送)
     2. 参数调节: 上位机下发参数, 在线修改小车 PID / 速度偏置 /
        运动 profile / 位置环 / 角度环 / 发车距离等 (8 通道: 前 7 调参 + 第 8 切换组合)
     3. IPS200PRO 调参页: 屏幕实时显示当前组合的 7 个参数名 + 当前值
@@ -68,14 +68,14 @@
   布局由 motion_model.h::PWA_OSC_LAYOUT_MODE 选择:
     PWA_OSC_LAYOUT_DEFAULT / ANGLE_PID / SPEED_STEP_SUMMARY / SPEED_STEP_SINGLE
 
-  默认速度/距离布局 (PWA_OSC_LAYOUT_DEFAULT):
+  默认速度/全局位移布局 (PWA_OSC_LAYOUT_DEFAULT):
     ch0: |理论目标速度| (4 轮一致, 取绝对值发 1 个, 脉冲/5ms)
     ch1: |左前轮实测速度| (脉冲/5ms)
     ch2: |右前轮实测速度|
     ch3: |左后轮实测速度|
     ch4: |右后轮实测速度|
-    ch5: 已走距离 (cm) = 设定距离 - 剩余距离
-    ch6: 设定距离 (cm, 当前 move 段总距离)
+    ch5: 本段全局 X 位移 (cm) = current_x - start_x, 带符号
+    ch6: 本段全局 Y 位移 (cm) = current_y - start_y, 带符号
 
   角度环示波器布局 (PWA_OSC_LAYOUT_ANGLE_PID):
     ch0: current_angle (deg, 陀螺仪实时积分角度)
@@ -119,8 +119,8 @@
     ch2 RF      ┌──────┐           ← 调 PID 时看跟随度
     ch3 LB      ┌──────┐           ← 调偏置时看 4 轮是否对齐
     ch4 RB      ┌──────┐
-    ch5 已行距离─────────           ← 单调递增
-    ch6 总距离  ─────────           ← 恒定
+    ch5 dX(cm)  ─────────           ← 全局 X 方向本段位移
+    ch6 dY(cm)  ─────────           ← 全局 Y 方向本段位移, 横移时可看前后偏移
 
 
 五、参数调节通道 (8 通道) + 通道映射
@@ -369,7 +369,7 @@
   2. 上电, shell 执行 wifi_spi_demo (创建 pwa 线程, 独占 wifi_spi + IPS200PRO)
   3. IPS200PRO 显示调参页 (当前组合 + 7 通道参数名 + 值)
   4. 打开 V1 逐飞助手, 连接 WiFi SPI, 进入示波器 + 参数调试界面
-  5. 示波器: ch0 (理论) vs ch1-4 (实测) 调 PID; ch5-6 看距离
+  5. 示波器: ch0 (理论) vs ch1-4 (实测) 调 PID; ch5-6 看全局 X/Y 位移
   6. 调参: ch8 切组合 (屏幕同步切换显示), ch1-7 调参 (屏幕数值实时刷新)
   7. 满意后记录参数值, 写回源码永久固化
 

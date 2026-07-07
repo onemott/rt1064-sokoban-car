@@ -11,30 +11,30 @@
 // 2026-07-07: 角度环从 20ms 提到 5ms 后, 默认值按离散周期等效缩放:
 //   Kp/MaxO/DeadZone 不变; Ki *= 0.25; Kd *= 4; MaxI *= 4.
 // ============================================================
-#define ANGLE_PID_HOLD_KP_DEFAULT        (0.2f)  // hKp: 作用在航向角度偏差 error(deg) 上, 负责把车头拉回目标航向.
+#define ANGLE_PID_HOLD_KP_DEFAULT        (1.0f)  // hKp: 作用在航向角度偏差 error(deg) 上, 负责把车头拉回目标航向.
 #define ANGLE_PID_HOLD_KI_DEFAULT        (0.0f)   // hKi: 作用在角度偏差积分上, 用于消除长期小偏差; 0 表示关闭积分.
-#define ANGLE_PID_HOLD_KD_DEFAULT        (0.60f)  // hKd: 不是角度误差差分, 而是 |hKd| * gyro_z * dt 的角速度阻尼.
+#define ANGLE_PID_HOLD_KD_DEFAULT        (1.5f)  // hKd: 不是角度误差差分, 而是 |hKd| * gyro_z * dt 的角速度阻尼.
 #define ANGLE_PID_HOLD_MAXI_DEFAULT      (0.0f)   // hMI: 角度偏差积分限幅; hKi=0 时通常可保持 0.
 #define ANGLE_PID_HOLD_MAXO_DEFAULT      (3.0f)   // hMO: HOLD 输出限幅, 最终叠加到 final_omega 作为航向修正角速度.
-#define ANGLE_PID_HOLD_DEADZONE_DEFAULT  (0.1f)   // hDb: 角度偏差输入死区(deg), 死区内只保留 gyro_z 角速度阻尼.
+#define ANGLE_PID_HOLD_DEADZONE_DEFAULT  (0.0f)   // hDb: 角度偏差输入死区(deg), 死区内只保留 gyro_z 角速度阻尼.
 /* HOLD is for heading retention around the current command, not for recovering
  * from arbitrary large manual rotations. Around the ±180 deg shortest-error
  * singularity, taper angle correction to zero and keep only gyro damping. */
 #define ANGLE_PID_HOLD_FULL_CORRECTION_DEG  (90.0f)
 #define ANGLE_PID_HOLD_ZERO_CORRECTION_DEG  (180.0f)
 
-#define ANGLE_PID_TURN_KP_DEFAULT        (0.15f)
+#define ANGLE_PID_TURN_KP_DEFAULT        (0.205f)
 #define ANGLE_PID_TURN_KI_DEFAULT        (0.0f)
-#define ANGLE_PID_TURN_KD_DEFAULT        (0.40f)
+#define ANGLE_PID_TURN_KD_DEFAULT        (0.20f)
 #define ANGLE_PID_TURN_MAXI_DEFAULT      (0.0f)
 #define ANGLE_PID_TURN_MAXO_DEFAULT      (15.0f)
-#define ANGLE_PID_TURN_DEADZONE_DEFAULT  (0.1f)
+#define ANGLE_PID_TURN_DEADZONE_DEFAULT  (0.20f)
 #define ANGLE_PID_TURN_FINE_THRESHOLD_DEG       (20.0f)
 
-#define ANGLE_PID_TURN_FINE_KP_DEFAULT          (0.3f)
-#define ANGLE_PID_TURN_FINE_KI_DEFAULT          (0.00025f)
-#define ANGLE_PID_TURN_FINE_KD_DEFAULT          (0.50f)
-#define ANGLE_PID_TURN_FINE_MAXI_DEFAULT        (3.0f)
+#define ANGLE_PID_TURN_FINE_KP_DEFAULT          (0.36f)
+#define ANGLE_PID_TURN_FINE_KI_DEFAULT          (0.0025f)
+#define ANGLE_PID_TURN_FINE_KD_DEFAULT          (0.35f)
+#define ANGLE_PID_TURN_FINE_MAXI_DEFAULT        (1.0f)
 #define ANGLE_PID_TURN_FINE_MAXO_DEFAULT        (7.0f)
 
 #define ANGLE_PID_DEFAULT_MODE        (MOTION_ANGLE_PID_MODE_HOLD)
@@ -277,7 +277,7 @@ float last_body_vx = 0.0f, last_body_vy = 0.0f, last_body_omega = 0.0f;
 //         横向调参直接改 grid 横向 cell 即可, grid 是更细粒度调参面).
 MotionProfileConfig g_profile_grid[3][2] = {
     // bucket = MOTION_BUCKET_NORMAL (NORMAL x FWD_BACK / NORMAL x LATERAL)
-    { {2.0f, 4.0f, 1.5f, 8.0f}, {2.0f, 4.0f, 1.5f, 8.0f} },
+    { {2.0f, 4.0f, 1.5f, 8.0f}, {2.0f, 2.5f, 1.5f, 8.0f} },
     // bucket = MOTION_BUCKET_LONG   (LONG x FWD_BACK / LONG x LATERAL)
     { {2.0f, 4.0f, 1.5f, 8.0f}, {2.0f, 4.0f, 1.5f, 8.0f} },
     // bucket = MOTION_BUCKET_SHORT  (SHORT x FWD_BACK / SHORT x LATERAL)
@@ -316,8 +316,8 @@ static float pos_taper_scale_for_dist(float dist, float scale_1, float scale_2, 
 }
 
 #if PWA_ENABLED
-float g_pwa_move_total_dist_cm = 0.0f;
-float g_pwa_move_remain_dist_cm = 0.0f;
+float g_pwa_move_delta_x_cm = 0.0f;
+float g_pwa_move_delta_y_cm = 0.0f;
 #endif
 
 // 2026-06-12 [6档-profile-fix-v5] direction 判定 helper — 数学对的标准反投影 + 虚拟车头 yaw
@@ -3013,6 +3013,10 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     profile_state.remain_dist_cm = profile_state.total_dist_cm;
     profile_state.profile_speed_limit = 0.0f;
     profile_state.valid = 1u;
+#if PWA_ENABLED
+    g_pwa_move_delta_x_cm = 0.0f;
+    g_pwa_move_delta_y_cm = 0.0f;
+#endif
 
     if (enable_visual_track_target) {
         request_visual_tracking_target_if_needed(target_row, target_col);
@@ -3106,8 +3110,8 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
 
             profile_state.remain_dist_cm = dist;
 #if PWA_ENABLED
-            g_pwa_move_remain_dist_cm = dist;
-            g_pwa_move_total_dist_cm = profile_state.total_dist_cm;
+            g_pwa_move_delta_x_cm = pose->x_cm - profile_state.start_x_cm;
+            g_pwa_move_delta_y_cm = pose->y_cm - profile_state.start_y_cm;
 #endif
             profile_state.profile_speed_limit = motion_profile_speed_limit(cfg_now, traveled_cm, dist);
 

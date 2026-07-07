@@ -55,7 +55,7 @@ extern "C" {
 #define VIS_GUIDE_DEBUG_PURE_MODE               (0)
 // [pwa-osc-layout] PWA 示波器 7 通道布局
 //   PWA_OSC_LAYOUT_DEFAULT:
-//     原速度/距离布局: |target| / |LF| / |RF| / |LB| / |RB| / traveled_cm / total_cm
+//     原速度/全局位移布局: |target| / |LF| / |RF| / |LB| / |RB| / move_dx_cm / move_dy_cm
 //   PWA_OSC_LAYOUT_ANGLE_PID:
 //     角度环布局: current_angle / AngleSetpoint / error / gyro_z / SysAnglePID_out / mode / flags
 //     HOLD/TURN 共用; mode=0 表示 HOLD, mode=1 表示 TURN.
@@ -69,14 +69,14 @@ extern "C" {
 #define PWA_OSC_LAYOUT_ANGLE_PID                (1)
 #define PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY       (2)
 #define PWA_OSC_LAYOUT_SPEED_STEP_SINGLE        (3)
-#define PWA_OSC_LAYOUT_MODE                     PWA_OSC_LAYOUT_ANGLE_PID
+#define PWA_OSC_LAYOUT_MODE                     PWA_OSC_LAYOUT_DEFAULT
 // [key-turn-pid-debug] KEY1 TURN-only 调试入口
 //   1 = KEY1 走 solver_test_turn_angle_only 前自动打开角度积分 + TURN 角度环。
 //   0 = KEY1 不触发 TURN-only 调试。调 HOLD 航向保持时保持 0, 改用 ENABLE_DEPART_DIR_KEYS 选发车方向。
 //   注意:
 //     - ENABLE_DEPART_DIR_KEYS=1 时 KEY1/KEY3 优先作为发车方向键, 本入口不会生效。
 //     - PID_TUNING_SELECTED_MODE != PID_TUNING_MODE_NONE 时主循环进入 PID 调参路由, 本入口也不会生效。
-#define KEY_TURN_PID_DEBUG_ENABLED              (1)
+#define KEY_TURN_PID_DEBUG_ENABLED              (0)
 // [start-zone-key-control-simple 2026-06-12] main.c KEY1/3 触发块里发车方向预编译开关
 //   0 = 屏蔽. KEY1/3 走老调试逻辑 (solver_test_turn_angle_only / semantic_manual_continue)
 //   1 = 启用. KEY1 → g_depart_direction = 1 (BACK, 全局 -Y, 日志 UP),
@@ -90,7 +90,7 @@ extern "C" {
 //   正常任务模式下 KEY5 / KEY4 / 老发车逻辑不变; PID 调参模式下 KEY4 归 PID step 使用、KEY5 被屏蔽。
 //   volatile int g_depart_direction 声明. 0=none, 1=back/up, 2=fwd/down, 3=left, 4=right. 不用 enum (跨 C/C++ 链接简单)
 //   0/1/2/3/4 跟 v1 一样的语义, 只是类型从 enum 简化为 int
-#define ENABLE_DEPART_DIR_KEYS (0)
+#define ENABLE_DEPART_DIR_KEYS (1)
 // [strict-inner-pd 2026-06-03] 严格独立内层 PD 总开关 (预编译, 替代旧 AXIS_LOCK_INNER_PD_ENABLED)
 //   1=开启: 丢弃 v_profile (合成方向), 主轴 X/副轴 Y 各跑一套独立 PD, 各有限幅, 副轴不参与 v_mag 合成限幅
 //        主轴 err_x = target_x - current_x, v_x = Kp_x * err + Kd_x * d_err
@@ -683,8 +683,8 @@ extern float g_pos_kd_taper_scale_1;
 extern float g_pos_kd_taper_scale_2;
 extern float g_pos_kd_taper_scale_3;
 #if PWA_ENABLED
-extern float g_pwa_move_total_dist_cm;
-extern float g_pwa_move_remain_dist_cm;
+extern float g_pwa_move_delta_x_cm;
+extern float g_pwa_move_delta_y_cm;
 #endif
 
 typedef struct {

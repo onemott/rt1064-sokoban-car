@@ -640,7 +640,7 @@ static PidTuningWheel pwa_speed_step_view_wheel(void)
  * pwa_osc_sample: 5ms 中断采样入口 (PIT_CH0 调用).
  *   采 7 通道存 ring[head], 满则丢最旧帧保最新数据.
  *   Target/encoder 同属 PIT_CH0 上下文 → 同一拍配对, 无假相位差.
- *   注: ch5/6 距离在 motion_model 更新, float 4 字节对齐读 atomic 无撕裂.
+ *   注: ch5/6 全局位移在 motion_model 更新, float 4 字节对齐读 atomic 无撕裂.
  * ------------------------------------------------------------------------ */
 void pwa_osc_sample(void)
 {
@@ -685,8 +685,8 @@ void pwa_osc_sample(void)
     slot[2] = fabsf((float)encoder_Right_F_speed);   /* RF */
     slot[3] = fabsf((float)encoder_Left_B_speed);    /* LB */
     slot[4] = fabsf((float)encoder_Right_B_speed);   /* RB */
-    slot[5] = g_pwa_move_total_dist_cm - g_pwa_move_remain_dist_cm;
-    slot[6] = g_pwa_move_total_dist_cm;
+    slot[5] = g_pwa_move_delta_x_cm;
+    slot[6] = g_pwa_move_delta_y_cm;
 #endif
     pwa_osc_sanitize_slot(slot);
     g_pwa_osc_ring_head = next;
