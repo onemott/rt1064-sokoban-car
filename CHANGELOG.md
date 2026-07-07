@@ -1,5 +1,14 @@
 # Changelog
 
+## PWA IMU 三轴示波器布局 — 2026-07-07
+
+### Added
+
+- 新增 `PWA_OSC_LAYOUT_IMU_RAW`, 当前已配置为 `PWA_OSC_LAYOUT_MODE`。
+- 新布局 8 路示波器: `gyro_x/y/z(deg/s)`、`acc_x/y/z(g)`、`source`、`valid`。
+- PWA IMU_RAW 模式下 5ms 采样会读取加速度计寄存器; 其他示波器布局不额外读取加速度计。
+- 保留现有 IMU963RA 加速度计初始化配置: `IMU963RA_ACC_SAMPLE=0x3C` / `IMU963RA_B_ACC_SAMPLE=0x3C`。
+
 ## IMU 零漂校准预热与丢弃样本 — 2026-07-07
 
 ### Changed

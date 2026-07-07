@@ -66,7 +66,7 @@
 
 四、示波器通道 (8 通道, 上位机显示波形)
   布局由 motion_model.h::PWA_OSC_LAYOUT_MODE 选择:
-    PWA_OSC_LAYOUT_DEFAULT / ANGLE_PID / SPEED_STEP_SUMMARY / SPEED_STEP_SINGLE
+    PWA_OSC_LAYOUT_DEFAULT / ANGLE_PID / SPEED_STEP_SUMMARY / SPEED_STEP_SINGLE / IMU_RAW
 
   默认速度/全局位移布局 (PWA_OSC_LAYOUT_DEFAULT):
     ch0: |理论目标速度| (4 轮一致, 取绝对值发 1 个, 脉冲/5ms)
@@ -116,6 +116,19 @@
     ch7: reserved (固定 0)
     注: 观察轮由 speed_control.h::PID_TUNING_SPEED_STEP_VIEW_WHEEL 选择,
         可独立于 PID_TUNING_SELECTED_WHEEL.
+
+  IMU 原始物理量布局 (PWA_OSC_LAYOUT_IMU_RAW):
+    ch0: gyro_x_dps (deg/s, 最近一次陀螺仪 X 轴角速度)
+    ch1: gyro_y_dps (deg/s, 最近一次陀螺仪 Y 轴角速度)
+    ch2: gyro_z_dps (deg/s, 最近一次陀螺仪 Z 轴角速度, 已扣对应 IMU 零偏)
+    ch3: acc_x_g (g, 调试采样时读取加速度计 X 轴)
+    ch4: acc_y_g (g, 调试采样时读取加速度计 Y 轴)
+    ch5: acc_z_g (g, 调试采样时读取加速度计 Z 轴)
+    ch6: source (0=none, 1=IMU1, 2=IMU2, 3=fused)
+    ch7: valid (0/1)
+    注: 加速度计初始化仍使用 IMU963RA_ACC_SAMPLE / IMU963RA_B_ACC_SAMPLE,
+        当前默认值 0x3C: +/-8G, 52Hz. 该布局启用时, PWA 5ms 采样会调用
+        imu963ra_get_acc()/imu963ra_b_get_acc() 拉取加速度计寄存器; 其他布局不额外读加速度计.
 
   默认示波器布局 (5ms 采样, 默认 20ms 一帧发送):
     ch0 Target  ┌──────┐           ← 理论目标速度 (梯形)
@@ -394,6 +407,8 @@
        通道 3/4/5 调 tMI/tMO/tDb
     - 调转向小误差角度环: 通道 7 发 26 (选 combo 26) → 通道 0/1/2 调 tfKp/tfKi/tfKd,
        通道 3/4 调 tfMI/tfMO
+    - 看 IMU 三轴: PWA_OSC_LAYOUT_MODE=PWA_OSC_LAYOUT_IMU_RAW,
+       ch0-ch2 看三轴角速度, ch3-ch5 看三轴加速度, ch6/ch7 确认当前 IMU 来源与有效状态
 
 
 十一、IPS200PRO 调参页 (display_enabled=1 且 PWA=1 时)

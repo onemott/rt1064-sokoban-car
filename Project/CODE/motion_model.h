@@ -65,11 +65,14 @@ extern "C" {
 //   PWA_OSC_LAYOUT_SPEED_STEP_SINGLE:
 //     速度阶跃单轮: target / feedback / error / PID out / wheel / running / remaining_ms
 //     用于单轮细调; 观察轮由 speed_control.h::PID_TUNING_SPEED_STEP_VIEW_WHEEL 选择.
+//   PWA_OSC_LAYOUT_IMU_RAW:
+//     IMU 原始物理量: gyro_x/y/z(deg/s) / acc_x/y/z(g) / source / valid.
 #define PWA_OSC_LAYOUT_DEFAULT                  (0)
 #define PWA_OSC_LAYOUT_ANGLE_PID                (1)
 #define PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY       (2)
 #define PWA_OSC_LAYOUT_SPEED_STEP_SINGLE        (3)
-#define PWA_OSC_LAYOUT_MODE                     PWA_OSC_LAYOUT_DEFAULT
+#define PWA_OSC_LAYOUT_IMU_RAW                  (4)
+#define PWA_OSC_LAYOUT_MODE                     PWA_OSC_LAYOUT_IMU_RAW
 // [key-turn-pid-debug] KEY1 TURN-only 调试入口
 //   1 = KEY1 走 solver_test_turn_angle_only 前自动打开角度积分 + TURN 角度环。
 //   0 = KEY1 不触发 TURN-only 调试。调 HOLD 航向保持时保持 0, 改用 ENABLE_DEPART_DIR_KEYS 选发车方向。
