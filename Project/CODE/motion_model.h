@@ -141,12 +141,12 @@ extern "C" {
 #define GRID_Y_UNIT         (20.0f)    // 地图 Y 方向单格尺寸(cm)
 #define FORWARD_CORRECTION  (0.95f) // 纵向校准系数（物理参数修正后重置）
 #define LATERAL_CORRECTION  (0.86f) // 横向校准系数（物理参数修正后重置）
-// 四向全局校准系数：与 U/D/L/R 全局方向同一体系。
-// U/D 对应 current_position.y 负/正；L/R 对应 current_position.x 负/正。
-#define GLOBAL_U_CORRECTION  (FORWARD_CORRECTION) // U: 全局 Y- / row 减小
-#define GLOBAL_D_CORRECTION  (FORWARD_CORRECTION) // D: 全局 Y+ / row 增大
-#define GLOBAL_L_CORRECTION  (LATERAL_CORRECTION) // L: 全局 X- / col 减小
-#define GLOBAL_R_CORRECTION  (LATERAL_CORRECTION) // R: 全局 X+ / col 增大
+// 四向车体校准系数：默认继承旧两轴系数，保持当前行为不变。
+// 需要分方向标定时只改下面四项；旧两轴宏可继续作为前/后、左/右的共同基准。
+#define BODY_FWD_CORRECTION    (FORWARD_CORRECTION) // v_fwd > 0: 小车实际前进
+#define BODY_BACK_CORRECTION   (FORWARD_CORRECTION) // v_fwd < 0: 小车实际后退
+#define BODY_LEFT_CORRECTION   (LATERAL_CORRECTION) // v_left > 0: 小车实际左移
+#define BODY_RIGHT_CORRECTION  (LATERAL_CORRECTION) // v_left < 0: 小车实际右移
 /*
 实车实际走了 100cm，里程计只显示 90cm：对应方向系数调大，约 旧值 * 100 / 90
 实车实际走了 100cm，里程计显示 110cm：对应方向系数调小，约 旧值 * 100 / 110

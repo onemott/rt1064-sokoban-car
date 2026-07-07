@@ -1,12 +1,12 @@
 # Changelog
 
-## 四向全局里程计校准入口 — 2026-07-07
+## 四向车体里程计校准入口 — 2026-07-07
 
 ### Changed
 
-- 将运动学物理校准从旧 `FORWARD_CORRECTION` / `LATERAL_CORRECTION` 两轴入口扩展为 `GLOBAL_U/D/L/R_CORRECTION` 四向全局入口。
-- 四向入口与位置环实验序列同一套 U/D/L/R 全局语义: `U=Y-`, `D=Y+`, `L=X-`, `R=X+`。
-- `apply_mecanum_kinematics()` 控制路径先把车体速度投影到全局 U/D/L/R 后除系数, `update_position()` 里程计路径先恢复语义车体速度、投影到全局 U/D/L/R 后乘系数, 保持控制/里程计互逆对称。
+- 将运动学物理校准从旧 `FORWARD_CORRECTION` / `LATERAL_CORRECTION` 两轴入口扩展为 `BODY_FWD/BACK/LEFT/RIGHT_CORRECTION` 四向入口。
+- 四向入口默认继承旧两轴系数, 当前行为保持兼容; 后续可单独标定前进、后退、左移、右移的距离比例。
+- `apply_mecanum_kinematics()` 控制路径按车体语义速度除以对应方向系数, `update_position()` 里程计路径先恢复语义速度再乘对应方向系数, 保持控制/里程计互逆对称。
 
 ## KEY5 位置闭环动作序列实验入口 — 2026-07-07
 

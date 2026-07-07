@@ -2562,54 +2562,14 @@ float custom_angle_trs(int16 degree) {
     return rad;
 }
 
-static void motion_body_to_global_vel(float v_fwd, float v_left, float theta_deg,
-                                      float *out_x_g, float *out_y_g)
+static inline float motion_body_fwd_correction(float v_fwd)
 {
-    float alpha_rad = theta_deg * DEGREE_TO_RAD;
-    float cos_a = cosf(alpha_rad);
-    float sin_a = sinf(alpha_rad);
-    *out_x_g = v_fwd * sin_a + v_left * cos_a;
-    *out_y_g = v_fwd * cos_a - v_left * sin_a;
+    return (v_fwd >= 0.0f) ? BODY_FWD_CORRECTION : BODY_BACK_CORRECTION;
 }
 
-static void motion_global_to_body_vel(float v_x_g, float v_y_g, float theta_deg,
-                                      float *out_v_fwd, float *out_v_left)
+static inline float motion_body_left_correction(float v_left)
 {
-    float alpha_rad = theta_deg * DEGREE_TO_RAD;
-    float cos_a = cosf(alpha_rad);
-    float sin_a = sinf(alpha_rad);
-    *out_v_fwd = v_x_g * sin_a + v_y_g * cos_a;
-    *out_v_left = v_x_g * cos_a - v_y_g * sin_a;
-}
-
-static inline float motion_global_x_correction(float v_x_g)
-{
-    return (v_x_g >= 0.0f) ? GLOBAL_R_CORRECTION : GLOBAL_L_CORRECTION;
-}
-
-static inline float motion_global_y_correction(float v_y_g)
-{
-    return (v_y_g >= 0.0f) ? GLOBAL_D_CORRECTION : GLOBAL_U_CORRECTION;
-}
-
-static void motion_apply_global_correction_for_control(float *v_fwd, float *v_left)
-{
-    float v_x_g;
-    float v_y_g;
-    motion_body_to_global_vel(*v_fwd, *v_left, current_angle, &v_x_g, &v_y_g);
-    v_x_g /= motion_global_x_correction(v_x_g);
-    v_y_g /= motion_global_y_correction(v_y_g);
-    motion_global_to_body_vel(v_x_g, v_y_g, current_angle, v_fwd, v_left);
-}
-
-static void motion_apply_global_correction_for_odom(float *v_fwd, float *v_left)
-{
-    float v_x_g;
-    float v_y_g;
-    motion_body_to_global_vel(*v_fwd, *v_left, current_angle, &v_x_g, &v_y_g);
-    v_x_g *= motion_global_x_correction(v_x_g);
-    v_y_g *= motion_global_y_correction(v_y_g);
-    motion_global_to_body_vel(v_x_g, v_y_g, current_angle, v_fwd, v_left);
+    return (v_left >= 0.0f) ? BODY_LEFT_CORRECTION : BODY_RIGHT_CORRECTION;
 }
 
 // --- Positioning ---
@@ -2618,7 +2578,7 @@ static void motion_apply_global_correction_for_odom(float *v_fwd, float *v_left)
 //   speed_fl/fr/rl/rr : 4 轮编码器测得角速度，正负号 = 编码器原始读数方向
 //   v_fwd / v_left    : 底盘坐标系速度，fwd=+x 朝前，left=+y 朝左
 //   硬件方向补偿统一为 -1（2026-07-06 正式发车实测: fwd/left 均与底盘语义反向）；
-//   GLOBAL_*_CORRECTION 是 U/D/L/R 全局方向距离补偿系数。
+//   BODY_*_CORRECTION 是四向物理参数（轮径、齿比、方向摩擦）补偿系数。
 void update_position(float speed_fl, float speed_fr, float speed_rl, float speed_rr, float dt) {
     // 1. Inverse Kinematics for Mecanum (Robot Frame Velocities)
     // Robot Frame: Forward (vx), Left (vy)
@@ -2627,10 +2587,9 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
     float body_fwd = -v_fwd;
     float body_left = -v_left;
 
-    // 全局 U/D/L/R 偏差补偿 (Odometry Path: Multiply)
-    motion_apply_global_correction_for_odom(&body_fwd, &body_left);
-    v_fwd = body_fwd;
-    v_left = body_left;
+    // 四向偏差补偿 (Odometry Path: Multiply)
+    v_fwd = body_fwd * motion_body_fwd_correction(body_fwd);     // 硬件方向补偿 * 物理参数修正
+    v_left = body_left * motion_body_left_correction(body_left); // 硬件方向补偿 * 物理参数修正
 
     s_encoder_vx_body_cmps = v_fwd * 100.0f;  // m/s → cm/s，喂给位姿观测器/KF
     s_encoder_vy_body_cmps = v_left * 100.0f; // m/s → cm/s，喂给位姿观测器/KF
@@ -2703,10 +2662,9 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
 //   Control Path 用除法 (Divide) 还原，与 Odometry Path 的乘法 (Multiply) 对称。
 static void apply_mecanum_kinematics(float vx, float vy, float omega)
 {
-    // 全局 U/D/L/R 偏差补偿 (Control Path: Divide)
-    motion_apply_global_correction_for_control(&vx, &vy);
-    vx = -vx; // 硬件方向补偿
-    vy = -vy; // 硬件方向补偿
+    // 四向偏差补偿 (Control Path: Divide)
+    vx = -vx / motion_body_fwd_correction(vx);   // 硬件方向补偿 / 物理参数修正
+    vy = -vy / motion_body_left_correction(vy);  // 硬件方向补偿 / 物理参数修正
 
     float sumL = Lx + Ly;            // 车体几何半轴之和 (m)
     // 1. Inverse Kinematics (麦轮正运动学逆解)
