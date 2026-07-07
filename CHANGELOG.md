@@ -1,5 +1,16 @@
 # Changelog
 
+## IMU 采样率预编译切换 — 2026-07-07
+
+### Changed
+
+- 新增 `IMU_GYRO_SAMPLE_RATE_HZ` 预编译开关, 支持 `1000u` / `2000u` 两档切换。
+- 默认保持 `1000u` 稳定基线: PIT 1ms 拉取 gyro, IMU963RA gyro ODR 1.66kHz。
+- 切到 `2000u` 时自动联动: PIT 500us 拉取 gyro, 积分 `dt=0.0005f`, IMU963RA gyro ODR 提到 3.33kHz, 避免 500us 中断重复读旧样本。
+- IMU1 / IMU2 共用同一采样率宏, 保证双 IMU 融合时 PIT_CH1 / PIT_CH3 时基一致。
+- 保持速度环 5ms、角度环/里程积分 20ms 不变; 本改动只提高陀螺采样与 `current_angle` 积分频率。
+- 含用户手动零漂校准改动: 主 IMU 启动校准改为 500 次、2ms 间隔, 并去掉校准阶段原始 gyro 的 10-count 截断。
+
 ## 角度环调试现场配置 — 2026-07-06
 
 ### Changed

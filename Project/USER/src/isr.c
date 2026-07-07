@@ -16,7 +16,7 @@ void PIT_IRQHandler(void)
 {
     rt_interrupt_enter();
 	
-    if(PIT_FLAG_GET(PIT_CH1))  //1ms
+    if(PIT_FLAG_GET(PIT_CH1))  // IMU1 gyro sampling/integration, see IMU_GYRO_SAMPLE_US
     {
 		imu963ra_pit_handler(NULL);
         PIT_FLAG_CLEAR(PIT_CH1);
@@ -58,7 +58,7 @@ void PIT_IRQHandler(void)
         PIT_FLAG_CLEAR(PIT_CH2);
     }
 
-    if(PIT_FLAG_GET(PIT_CH3)) // 
+    if(PIT_FLAG_GET(PIT_CH3)) // IMU2 gyro sampling, see IMU_GYRO_SAMPLE_US
     { 
 #if IMU2_ENABLED
         imu963ra_b_pit_handler(NULL);

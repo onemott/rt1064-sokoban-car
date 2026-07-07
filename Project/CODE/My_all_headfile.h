@@ -6,7 +6,7 @@
 // ============================================================
 // IMU2 全局开关 — 唯一真源 (single source of truth, 2026-06-27 统一)
 //   0 = 不参与编译 (默认). imu963ra_b.c / main.c / motion_model.c 全部 #if 块剔除.
-//   1 = 启用. imu963ra_b_thread() 接入启动流程, PIT_CH3 5ms 起调度.
+//   1 = 启用. imu963ra_b_thread() 接入启动流程, PIT_CH3 按 IMU_GYRO_SAMPLE_US 起调度.
 //
 //   ⚠ 改本宏前请先看完: 不要在 imu963ra_b.h / Keil Preprocessor Symbols 等任何
 //     其它位置再 #define 同名宏, 否则 "先到先得" 会让此处改动静默失效.

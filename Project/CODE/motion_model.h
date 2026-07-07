@@ -776,7 +776,8 @@ extern uint16 current_angle_start_flag;
 // 共用 current_angle_start_flag 启停积分, 跟 IMU1 同步.
 extern float current_angle_b;
 // [imu2-fusion 2026-06-21] IMU1+IMU2 角速度数据融合 (算术平均)
-//   PIT_CH3 (IMU2 5ms) 写入, PIT_CH1 (IMU1 5ms) 读取. volatile 保证可见性,
+//   PIT_CH3 (IMU2) 写入, PIT_CH1 (IMU1) 读取. 周期见 IMU_GYRO_SAMPLE_US.
+//   volatile 保证可见性,
 //   float 4 字节 ARM Cortex-M7 对齐读 atomic (单指令读, 无撕裂).
 extern volatile float g_gyro_z_dps_b_shared;
 // [imu2-alive-guard 2026-06-27] IMU2 init 成功后才置 1; 融合路径仅在 alive=1 时取

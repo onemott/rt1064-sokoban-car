@@ -218,7 +218,8 @@ float current_angle = 0.0f; // Initialized by IMU (zf_device_imu963ra.c)
 #if IMU2_ENABLED
 // IMU2 (第二套 IMU963RA, 2026-06-21 增) 物理独立航向, 命名 _b 后缀.
 // 定义包 #if, IMU2_ENABLED=0 时**零 RAM 开销** (DCE 完全消除).
-// imu963ra_b.c (PIT_CH3 5ms) 写它, imu963ra.c (PIT_CH1 5ms) 读它 (融合分支).
+// imu963ra_b.c (PIT_CH3) 写它, imu963ra.c (PIT_CH1) 读它 (融合分支).
+// 周期见 IMU_GYRO_SAMPLE_US.
 float current_angle_b = 0.0f; // Initialized by IMU2 (zf_device_imu963ra_b.c)
 // [imu2-fusion 2026-06-21] IMU1+IMU2 角速度融合共享变量.
 //   PIT_CH3 写, PIT_CH1 读. volatile float 4-byte aligned atomic (ARM Cortex-M7).
@@ -4757,7 +4758,7 @@ void angle_integrate(int argc, char** argv)
     }
     LOG_I("angle_integrate set to %s\n", current_angle_start_flag ? "ON" : "OFF");
     if (!current_angle_start_flag) {
-        LOG_I("[warn] 陀螺仪积分已关闭，current_angle 将每 5ms 被钉回默认航向\n");
+        LOG_I("[warn] 陀螺仪积分已关闭，current_angle 将按 IMU 采样周期被钉回默认航向\n");
     }
 }
 MSH_CMD_EXPORT(angle_integrate, get/set gyro angle integration flag: 0=OFF 1=ON);

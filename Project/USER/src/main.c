@@ -690,7 +690,7 @@ void main(void)
   pit_init();
   imu963ra_thread();
 #if IMU2_ENABLED
-  imu963ra_b_thread();  // IMU2 (第二套 IMU963RA, SPI3/B0~B3, PIT_CH3 5ms)
+  imu963ra_b_thread();  // IMU2 (第二套 IMU963RA, SPI3/B0~B3, PIT_CH3 按 IMU_GYRO_SAMPLE_US 调度)
 #endif
   target_board_offset_init(180.0f);  // 目标板安装偏移：0.0=正装, 180.0=反装180°
   pid_timer_thread_example();

@@ -148,9 +148,29 @@ extern "C" {
 #define IMU963RA_MAG_FBR                            0x0B
 #define IMU963RA_MAG_CHIP_ID                        0x0D
 
-// CTRL1_XL: acc ODR 52Hz, +/-8G. CTRL2_G: gyro ODR 1.66kHz, +/-2000dps.
+// Gyro runtime sampling rate. Supported values:
+//   1000u: PIT 1ms, gyro ODR 1.66kHz (stable baseline)
+//   2000u: PIT 500us, gyro ODR 3.33kHz (higher ISR/SPI load)
+// RT-Thread tick is 1ms, so sub-ms sampling must use hardware PIT via
+// pit_interrupt_us(), not rt_timer/rt_thread_mdelay().
+#ifndef IMU_GYRO_SAMPLE_RATE_HZ
+#define IMU_GYRO_SAMPLE_RATE_HZ                    (1000u)
+#endif
+
+#if (IMU_GYRO_SAMPLE_RATE_HZ == 1000u)
+#define IMU_GYRO_SAMPLE_US                         (1000u)
+#define IMU_GYRO_SAMPLE_DT_S                       (0.001f)
+#define IMU963RA_GYR_SAMPLE                        (0x8C)  // ODR 1.66kHz, +/-2000dps
+#elif (IMU_GYRO_SAMPLE_RATE_HZ == 2000u)
+#define IMU_GYRO_SAMPLE_US                         (500u)
+#define IMU_GYRO_SAMPLE_DT_S                       (0.0005f)
+#define IMU963RA_GYR_SAMPLE                        (0x9C)  // ODR 3.33kHz, +/-2000dps
+#else
+#error "IMU_GYRO_SAMPLE_RATE_HZ only supports 1000u or 2000u"
+#endif
+
+// CTRL1_XL: acc ODR 52Hz, +/-8G. CTRL2_G is selected by IMU_GYRO_SAMPLE_RATE_HZ.
 #define IMU963RA_ACC_SAMPLE                         (0x3C)
-#define IMU963RA_GYR_SAMPLE                         (0x8C)
 
 #define IMU963RA_MAG_SAMPLE                         (0x19)                      
 
