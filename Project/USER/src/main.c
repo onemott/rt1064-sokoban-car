@@ -100,6 +100,206 @@ static void pid_tuning_handle_key_steps(void)
     }
 }
 
+#if POSITION_LOOP_EXPERIMENT_ENABLED
+static int position_loop_exp_is_space(char ch)
+{
+    return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n';
+}
+
+static char position_loop_exp_upper(char ch)
+{
+    if (ch >= 'a' && ch <= 'z') {
+        return (char)(ch - 'a' + 'A');
+    }
+    return ch;
+}
+
+static const char *position_loop_exp_parse_number(const char *p, float *out_value)
+{
+    int has_digit = 0;
+    float value = 0.0f;
+    float frac_scale = 0.1f;
+
+    while (position_loop_exp_is_space(*p)) {
+        ++p;
+    }
+    while (*p >= '0' && *p <= '9') {
+        has_digit = 1;
+        value = value * 10.0f + (float)(*p - '0');
+        ++p;
+    }
+    if (*p == '.') {
+        ++p;
+        while (*p >= '0' && *p <= '9') {
+            has_digit = 1;
+            value += (float)(*p - '0') * frac_scale;
+            frac_scale *= 0.1f;
+            ++p;
+        }
+    }
+    if (!has_digit || out_value == RT_NULL) {
+        return RT_NULL;
+    }
+    *out_value = value;
+    return p;
+}
+
+static int position_loop_exp_grid_delta_from_cm(float delta_cm, float grid_unit_cm)
+{
+    if (delta_cm >= 0.0f) {
+        return (int)(delta_cm / grid_unit_cm + 0.5f);
+    }
+    return (int)(delta_cm / grid_unit_cm - 0.5f);
+}
+
+static float position_loop_exp_normalize_heading(float angle_deg)
+{
+    angle_deg = fmodf(angle_deg, 360.0f);
+    if (angle_deg > 180.0f) {
+        angle_deg -= 360.0f;
+    } else if (angle_deg <= -180.0f) {
+        angle_deg += 360.0f;
+    }
+    return angle_deg;
+}
+
+static void position_loop_exp_prepare_move(float delta_x_cm, float delta_y_cm)
+{
+    int dx_grid = position_loop_exp_grid_delta_from_cm(delta_y_cm, GRID_Y_UNIT);
+    int dy_grid = position_loop_exp_grid_delta_from_cm(delta_x_cm, GRID_X_UNIT);
+    int euclid_sq = dx_grid * dx_grid + dy_grid * dy_grid;
+    int inherited_left;
+    int trust_pct;
+
+    g_motion_profile_bucket = (euclid_sq <= SHORT_BUCKET_EUCLID_MAX_GRID_SQ)
+                                ? MOTION_BUCKET_SHORT
+                                : MOTION_BUCKET_NORMAL;
+    g_speed_pid_direction = motion_speed_pid_dir_from_global_dxdy(dx_grid, dy_grid);
+    inherited_left = motion_get_inherited_angle_segments_remaining();
+    trust_pct = motion_trust_pct_for_segment(g_motion_profile_bucket, inherited_left > 0);
+    motion_set_follower_trust_pct(trust_pct);
+    LOG_I("[POS-EXP] prep dx_grid=%d dy_grid=%d bucket=%d speed_dir=%d trust=%d\r\n",
+          dx_grid, dy_grid, g_motion_profile_bucket, g_speed_pid_direction, trust_pct);
+}
+
+static void position_loop_exp_finish_move_segment(void)
+{
+    g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
+    g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+    motion_consume_inherited_angle_protection();
+    move_clear_segment_preview();
+}
+
+static int position_loop_experiment_run_sequence(const char *sequence)
+{
+    const char *p = sequence;
+    int step = 0;
+    MoveResult move_result = MOVE_RESULT_REACHED;
+
+    if (sequence == RT_NULL || sequence[0] == '\0') {
+        LOG_I("[POS-EXP] empty sequence\r\n");
+        return -1;
+    }
+
+    current_angle_start_flag = 0;
+    SysAnglePID_flag = 0;
+    rt_thread_delay(100);
+    current_angle_start_flag = 1;
+    motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
+    SysAnglePID_flag = 1;
+    set_pose_observer_enabled(1);
+    set_visual_target_tracking_enabled(1);
+    motion_cancel_clear();
+
+    LOG_I("[POS-EXP] KEY5 sequence start: %s\r\n", sequence);
+    while (*p != '\0') {
+        char op;
+        float value = 0.0f;
+        const char *next;
+
+        while (position_loop_exp_is_space(*p)) {
+            ++p;
+        }
+        if (*p == '\0') {
+            break;
+        }
+
+        op = position_loop_exp_upper(*p++);
+        next = position_loop_exp_parse_number(p, &value);
+        if (next == RT_NULL) {
+            LOG_I("[POS-EXP] parse error at step=%d op=%c tail=%s\r\n", step + 1, op, p);
+            g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
+            g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+            move_clear_segment_preview();
+            move_stop();
+            return -2;
+        }
+        p = next;
+        ++step;
+
+        if (op == 'U' || op == 'D' || op == 'L' || op == 'R') {
+            float delta_x = 0.0f;
+            float delta_y = 0.0f;
+            float target_x;
+            float target_y;
+
+            if (op == 'U') {
+                delta_y = -value;
+            } else if (op == 'D') {
+                delta_y = value;
+            } else if (op == 'L') {
+                delta_x = -value;
+            } else {
+                delta_x = value;
+            }
+
+            target_x = current_position.x + delta_x;
+            target_y = current_position.y + delta_y;
+            LOG_I("[POS-EXP] step %d move %c%.1f from=(%.1f,%.1f) target=(%.1f,%.1f)\r\n",
+                  step, op, (double)value,
+                  (double)current_position.x, (double)current_position.y,
+                  (double)target_x, (double)target_y);
+            position_loop_exp_prepare_move(delta_x, delta_y);
+            move_result = move_to_position_continuous(target_x, target_y);
+            move_stop();
+            position_loop_exp_finish_move_segment();
+            if (move_result != MOVE_RESULT_REACHED) {
+                LOG_I("[POS-EXP] step %d move failed: %s\r\n", step, move_result_name(move_result));
+                return -3;
+            }
+        } else if (op == 'T' || op == 'F') {
+            float current_virtual = position_loop_exp_normalize_heading(current_angle + g_target_board_offset_deg);
+            float signed_delta = (op == 'T') ? value : -value;
+            float target_virtual = position_loop_exp_normalize_heading(current_virtual + signed_delta);
+
+            LOG_I("[POS-EXP] step %d turn %c%.1f virtual %.1f -> %.1f\r\n",
+                  step, op, (double)value, (double)current_virtual, (double)target_virtual);
+            solver_turn_to_virtual_angle(target_virtual);
+            motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
+            SysAnglePID_flag = 1;
+        } else {
+            LOG_I("[POS-EXP] invalid op=%c at step=%d sequence=%s\r\n", op, step, sequence);
+            g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
+            g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+            move_clear_segment_preview();
+            move_stop();
+            return -4;
+        }
+    }
+
+    g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
+    g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+    move_clear_segment_preview();
+    move_stop();
+    LOG_I("[POS-EXP] sequence done steps=%d pose=(%.1f,%.1f) virtual_heading=%.1f\r\n",
+          step,
+          (double)current_position.x,
+          (double)current_position.y,
+          (double)position_loop_exp_normalize_heading(current_angle + g_target_board_offset_deg));
+    return 0;
+}
+#endif
+
 // paw_dx, paw_dy, paw_x_mm, paw_y_mm 已在 paw3395.c 中定义并初始化
 
 // 外部变量 for display
@@ -899,6 +1099,10 @@ void main(void)
         }
         else if(rt_sem_trytake(key5_sem) == RT_EOK)
         {
+#if POSITION_LOOP_EXPERIMENT_ENABLED
+            int ret = position_loop_experiment_run_sequence(POSITION_LOOP_EXPERIMENT_SEQUENCE);
+            buzzer_try_send(ret == 0 ? 1 : 2);
+#else
             // 单步调试第 1 步：
             // 离开发车区 -> 请求视觉端重新寻图 -> 拿到稳定有效地图后停车等待按键4
 			current_angle_start_flag = 0;
@@ -913,6 +1117,7 @@ void main(void)
 			semantic_manual_on_wait_map();
 			trigger_leave_start_zone();
 			buzzer_try_send(1);
+#endif
         }
 
         uint32_t now_tick = rt_tick_get();

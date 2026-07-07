@@ -1,5 +1,13 @@
 # Changelog
 
+## KEY5 位置闭环动作序列实验入口 — 2026-07-07
+
+### Added
+
+- 新增 `POSITION_LOOP_EXPERIMENT_ENABLED` 结构性开关; 关闭时 KEY5 保持原发车流程, 打开时 KEY5 执行 `POSITION_LOOP_EXPERIMENT_SEQUENCE`。
+- 动作序列支持流式解析 `U/D/L/R + cm` 全局位移与 `T/F + deg` 相对虚拟航向旋转, 例如 `U100R100T90L100F90D100`。
+- 实验平移段复用 `move_to_position_continuous()` 与正式链路同款 bucket / speed PID direction / follower trust 准备逻辑; 转向段复用 solver `turn_to_angle()` 同语义包装。
+
 ## 关闭加速度里程计 — 2026-07-07
 
 ### Changed

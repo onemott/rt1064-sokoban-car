@@ -80,6 +80,16 @@ extern "C" {
 //     - ENABLE_DEPART_DIR_KEYS=1 时 KEY1/KEY3 优先作为发车方向键, 本入口不会生效。
 //     - PID_TUNING_SELECTED_MODE != PID_TUNING_MODE_NONE 时主循环进入 PID 调参路由, 本入口也不会生效。
 #define KEY_TURN_PID_DEBUG_ENABLED              (0)
+// [position-loop-experiment] KEY5 位置闭环动作序列实验入口
+//   0 = 关闭: KEY5 保持原发车流程, 编译后行为与原先一致。
+//   1 = 打开: KEY5 不触发发车, 改为执行 POSITION_LOOP_EXPERIMENT_SEQUENCE。
+//   序列语义:
+//     U/D/L/R + 距离(cm): 全局坐标位移, U=Y-, D=Y+, L=X-, R=X+。
+//     T/F + 角度(deg): 相对当前虚拟航向旋转, T=顺时针, F=逆时针。
+//   执行链路: 平移走 move_to_position_continuous(), 转向走 solver 的 turn_to_angle 同款包装；
+//   每段平移前按正式 execute_plan_step_by_step 同款规则设置 bucket / speed PID direction / trust。
+#define POSITION_LOOP_EXPERIMENT_ENABLED        (0)
+#define POSITION_LOOP_EXPERIMENT_SEQUENCE       "U100R100T90L100F90D100"
 // [start-zone-key-control-simple 2026-06-12] main.c KEY1/3 触发块里发车方向预编译开关
 //   0 = 屏蔽. KEY1/3 走老调试逻辑 (solver_test_turn_angle_only / semantic_manual_continue)
 //   1 = 启用. KEY1 → g_depart_direction = 1 (BACK, 全局 -Y, 日志 UP),
@@ -877,6 +887,9 @@ extern volatile int g_motion_angle_pid_mode;
 void motion_angle_pid_set_mode(int mode);
 int motion_angle_pid_get_mode(void);
 void SysAnglePID_Control(float target_angle, float current_angle, float dt);
+#if POSITION_LOOP_EXPERIMENT_ENABLED
+int solver_turn_to_virtual_angle(float target_angle);
+#endif
 
 // --- High Level Move API ---
 // 手动控制函数 (更新 manual 分量)
