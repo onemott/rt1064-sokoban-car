@@ -1,5 +1,15 @@
 # Changelog
 
+## 角度环 5ms 同拍优化 — 2026-07-07
+
+### Changed
+
+- 保持 IMU 默认 1000Hz, 将角度环从 PIT_CH2 20ms 移到 PIT_CH0 5ms, 与速度环同拍执行。
+- 拆分原 `ANGLE_LOOP_DT`: 新增 `ANGLE_PID_LOOP_DT=0.005f` 用于角度 PID, `ODOM_LOOP_DT=0.020f` 用于里程/位置积分。
+- PIT_CH2 继续保持 20ms 位置积分与 KF 更新, 不提高里程/视觉相关负载。
+- 按 20ms→5ms 离散周期等效缩放 HOLD/TURN 默认角度环参数: `Kp/MaxO/DeadZone` 不变, `Ki *= 0.25`, `Kd *= 4`, `MaxI *= 4`。
+- ❗EXCEPTION❗ 本次按用户明确要求直接调整角度环默认参数, 后续由用户通过 PWA/板上实测继续精调。
+
 ## 陀螺仪源选择三态宏 — 2026-07-07
 
 ### Changed
@@ -18,7 +28,7 @@
 - 默认保持 `1000u` 稳定基线: PIT 1ms 拉取 gyro, IMU963RA gyro ODR 1.66kHz。
 - 切到 `2000u` 时自动联动: PIT 500us 拉取 gyro, 积分 `dt=0.0005f`, IMU963RA gyro ODR 提到 3.33kHz, 避免 500us 中断重复读旧样本。
 - IMU1 / IMU2 共用同一采样率宏, 保证双 IMU 融合时 PIT_CH1 / PIT_CH3 时基一致。
-- 保持速度环 5ms、角度环/里程积分 20ms 不变; 本改动只提高陀螺采样与 `current_angle` 积分频率。
+- 当时保持速度环 5ms、角度环/里程积分 20ms 不变; 本改动只提高陀螺采样与 `current_angle` 积分频率。后续角度环 5ms 化见上方记录。
 - 含用户手动零漂校准改动: 主 IMU 启动校准改为 500 次、2ms 间隔, 并去掉校准阶段原始 gyro 的 10-count 截断。
 
 ## 角度环调试现场配置 — 2026-07-06

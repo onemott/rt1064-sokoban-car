@@ -153,7 +153,8 @@ extern "C" {
 // SECTION 3: Motion (Timing / Accel)
 // ----------------------------------------------------------------------------
 #define CONTROL_LOOP_DT        (0.005f) // 5ms 轮速内环节拍(s)
-#define ANGLE_LOOP_DT          (0.020f) // 20ms 姿态环与里程积分节拍(s)
+#define ANGLE_PID_LOOP_DT      (0.005f) // 5ms 姿态环节拍(s), 与速度环同拍
+#define ODOM_LOOP_DT           (0.020f) // 20ms 里程/位置积分节拍(s)
 #define MOVE_OUTER_LOOP_DT_MS  (20u)    // move_to_position_internal() 线程节拍(ms)
 #define MOVE_OUTER_LOOP_DT_S   (0.020f) // move_to_position_internal() 线程节拍(s)
 #define MAX_ACC_LINEAR      (15.0f)  // 底盘线速度命令斜坡上限(m/s^2)，作用于所有来源的 vx/vy 命令
