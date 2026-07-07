@@ -646,6 +646,7 @@ typedef struct
     float acc_dist_y_cm;
 } PwaImuRawSnapshot;
 
+#if ACCEL_ODOM_ENABLED
 static void pwa_imu_raw_fill_accel_odom(PwaImuRawSnapshot *snap)
 {
     AccelOdomState odom = accel_odom_get();
@@ -654,18 +655,23 @@ static void pwa_imu_raw_fill_accel_odom(PwaImuRawSnapshot *snap)
     snap->acc_dist_x_cm = odom.dist_x_cm;
     snap->acc_dist_y_cm = odom.dist_y_cm;
 }
+#endif /* ACCEL_ODOM_ENABLED */
 
 static void pwa_imu_raw_read_imu1(PwaImuRawSnapshot *snap)
 {
     snap->gyro_z_dps = imu963ra_gyro_transition(imu963ra_gyro_z) - IMU_offset[2];
+#if ACCEL_ODOM_ENABLED
     pwa_imu_raw_fill_accel_odom(snap);
+#endif
 }
 
 #if IMU2_ENABLED
 static void pwa_imu_raw_read_imu2(PwaImuRawSnapshot *snap)
 {
     snap->gyro_z_dps = imu963ra_b_gyro_transition(imu963ra_b_gyro_z) - IMU_offset_b[2];
+#if ACCEL_ODOM_ENABLED
     pwa_imu_raw_fill_accel_odom(snap);
+#endif
 }
 #endif
 
@@ -691,7 +697,9 @@ static PwaImuRawSnapshot pwa_imu_raw_snapshot(void)
         pwa_imu_raw_read_imu2(&imu2);
 #endif
         snap.gyro_z_dps = (imu1.gyro_z_dps + imu2.gyro_z_dps) * 0.5f;
+#if ACCEL_ODOM_ENABLED
         pwa_imu_raw_fill_accel_odom(&snap);
+#endif
     } else if (g_imu1_alive) {
         pwa_imu_raw_read_imu1(&snap);
 #if IMU2_ENABLED

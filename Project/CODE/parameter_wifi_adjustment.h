@@ -74,8 +74,8 @@
  *   ch3: current_angle
  *   ch4: current_position.x (cm, 轮子里程/位姿链路)
  *   ch5: current_position.y (cm, 轮子里程/位姿链路)
- *   ch6: accel_odom.dist_x_cm (cm, 运动层公共加速度里程计)
- *   ch7: accel_odom.dist_y_cm (cm, 运动层公共加速度里程计)
+ *   ch6: ACCEL_ODOM_ENABLED=1 时为 accel_odom.dist_x_cm, 关闭时固定 0
+ *   ch7: ACCEL_ODOM_ENABLED=1 时为 accel_odom.dist_y_cm, 关闭时固定 0
  */
 
 /* ---- 示波器环形缓冲区 (5ms PIT_CH0 中断采样, PWA 线程降频发送) ----

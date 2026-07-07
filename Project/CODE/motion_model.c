@@ -48,7 +48,9 @@ volatile int pp_debug_abort_flag = 0; // pp_stop 置位后请求中止正在运�
 #endif /* PP_ENABLED */
 
 CurrentPosition current_position = {0};
+#if ACCEL_ODOM_ENABLED
 volatile AccelOdomState g_accel_odom = {0};
+#endif
 // 底层位置积分开关：1=持续累积编码器/里程计位移，0=临时暂停积分。
 uint8_t position_integration_enabled = 1;
 float g_target_board_offset_deg = 180.0f;
@@ -243,13 +245,11 @@ uint16 current_angle_start_flag = 0;
 #define ACCEL_ODOM_LPF_ALPHA     (0.10f)
 #define ACCEL_ODOM_DEADBAND_G    (0.020f)
 #define ACCEL_ODOM_G_TO_CMPS2    (980.665f)
-#endif
 
 static uint8_t s_accel_odom_last_angle_start = 0u;
 static float s_accel_odom_prev_acc_x_cmps2 = 0.0f;
 static float s_accel_odom_prev_acc_y_cmps2 = 0.0f;
 
-#if ACCEL_ODOM_ENABLED
 static float accel_odom_deadband_g(float value_g)
 {
     if (fabsf(value_g) < ACCEL_ODOM_DEADBAND_G) {
@@ -257,7 +257,6 @@ static float accel_odom_deadband_g(float value_g)
     }
     return value_g;
 }
-#endif
 
 static void accel_odom_clear_integral(void)
 {
@@ -303,7 +302,6 @@ AccelOdomState accel_odom_get(void)
 
 void accel_odom_update(float acc_x_g, float acc_y_g, uint8_t source, float dt_s)
 {
-#if ACCEL_ODOM_ENABLED
     float filtered_x;
     float filtered_y;
     float acc_x_cmps2;
@@ -368,13 +366,8 @@ void accel_odom_update(float acc_x_g, float acc_y_g, uint8_t source, float dt_s)
     s_accel_odom_prev_acc_x_cmps2 = acc_x_cmps2;
     s_accel_odom_prev_acc_y_cmps2 = acc_y_cmps2;
     g_accel_odom.active = 1u;
-#else
-    (void)acc_x_g;
-    (void)acc_y_g;
-    (void)source;
-    (void)dt_s;
-#endif
 }
+#endif /* ACCEL_ODOM_ENABLED */
 
 
 // Angle PID runtime variables. Initial values are centralized in the angle PID parameter block above.
@@ -4585,7 +4578,9 @@ void set_current_position_from_grid(int row, int col) {
     if (POSE_OBSERVER_ENABLED) {
         pose_observer_reset(current_position.x, current_position.y, current_angle);
     }
+#if ACCEL_ODOM_ENABLED
     accel_odom_reset();
+#endif
 
     // 初始化简化卡尔曼滤波器（关中断防止 ISR 并发访问 KF）
     {
@@ -4627,7 +4622,9 @@ void set_current_position_from_abs_grid(float row_1based, float col_1based) {
     if (POSE_OBSERVER_ENABLED) {
         pose_observer_reset(current_position.x, current_position.y, current_angle);
     }
+#if ACCEL_ODOM_ENABLED
     accel_odom_reset();
+#endif
 
     // 初始化简化卡尔曼滤波器（关中断防止 ISR 并发访问 KF）
     {
@@ -4690,7 +4687,9 @@ void reset_odometry_for_second_departure(void)
     if (POSE_OBSERVER_ENABLED) {
         pose_observer_reset(current_position.x, current_position.y, current_angle);
     }
+#if ACCEL_ODOM_ENABLED
     accel_odom_reset();
+#endif
     {
         rt_base_t level = rt_hw_interrupt_disable();
         simple_kf_init(&g_simple_kf, current_position.x, current_position.y);

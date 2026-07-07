@@ -768,6 +768,8 @@ typedef struct {
     float y;
 } PathPoint;
 
+extern CurrentPosition current_position;
+#if ACCEL_ODOM_ENABLED
 #define ACCEL_ODOM_SOURCE_NONE  (0u)
 #define ACCEL_ODOM_SOURCE_IMU1  (1u)
 #define ACCEL_ODOM_SOURCE_IMU2  (2u)
@@ -785,8 +787,8 @@ typedef struct {
     uint32_t update_count;  /* accepted IMU acceleration samples */
 } AccelOdomState;
 
-extern CurrentPosition current_position;
 extern volatile AccelOdomState g_accel_odom;
+#endif
 extern float current_angle;
 extern float current_angle_xunji;
 extern uint16 current_angle_start_flag;
@@ -853,9 +855,11 @@ extern int g_motion_profile_bucket;
 extern int g_last_effective_bucket;
 
 // --- Core Motion Functions ---
+#if ACCEL_ODOM_ENABLED
 void accel_odom_reset(void);
 void accel_odom_update(float acc_x_g, float acc_y_g, uint8_t source, float dt_s);
 AccelOdomState accel_odom_get(void);
+#endif
 void update_position(float speed_fl, float speed_fr, float speed_rl, float speed_rr, float dt);
 void mecanum_apply_wheel_speed_rpm(const float w[4]);
 void mecanum_update_closed_loop(void);
