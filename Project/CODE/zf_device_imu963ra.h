@@ -19,6 +19,12 @@ extern "C" {
 
 #define IMU963RA_TIMEOUT_COUNT                      0x00FF                      
 
+// IMU1/IMU2 共用启动零漂校准策略.
+#define IMU963RA_OFFSET_WARMUP_MS                   (500u)
+#define IMU963RA_OFFSET_DISCARD_SAMPLES             (50u)
+#define IMU963RA_OFFSET_SAMPLE_COUNT                (500u)
+#define IMU963RA_OFFSET_SAMPLE_DELAY_MS             (2u)
+
 //================================================Internal Register Addresses of IMU963RA================================================
 #define IMU963RA_DEV_ADDR                           0x6B                        
 #define IMU963RA_SPI_W                              0x00

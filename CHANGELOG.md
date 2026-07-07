@@ -6,6 +6,7 @@
 
 - IMU1/IMU2 启动零漂校准前额外等待 500ms, 避开 IMU 刚初始化后的启动瞬态。
 - 正式累计 offset 前先丢弃 50 个 2ms 间隔 gyro 样本, 再进入 500 次 offset 平均。
+- 将零漂校准策略宏合并到 `zf_device_imu963ra.h` 的同一套 `IMU963RA_OFFSET_*`, 方便 IMU1/IMU2 同步维护。
 
 ## IMU 源选择链路审查修复 — 2026-07-07
 

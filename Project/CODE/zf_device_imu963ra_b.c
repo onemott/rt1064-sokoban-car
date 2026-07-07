@@ -14,11 +14,6 @@ float gyro_x_dps_b = 0.0;     // 物理单位: 度/秒
 float gyro_y_dps_b = 0.0;     // 物理单位: 度/秒
 float gyro_z_dps_b = 0.0;     // 物理单位: 度/秒
 
-#define IMU963RA_B_OFFSET_WARMUP_MS          (500u)
-#define IMU963RA_B_OFFSET_DISCARD_SAMPLES    (50u)
-#define IMU963RA_B_OFFSET_SAMPLE_COUNT       (500u)
-#define IMU963RA_B_OFFSET_SAMPLE_DELAY_MS    (2u)
-
 
 //-------------------------------------------------------------------------------------------------------------------
 // 函数简介     IMU2 写寄存器
@@ -474,13 +469,13 @@ uint8 imu963ra_b_init(void) {
     rt_thread_mdelay(20); // 等待传感器获取数据
   } while (0);
 
-  rt_thread_mdelay(IMU963RA_B_OFFSET_WARMUP_MS);
-  for (uint16 i = 0; i < IMU963RA_B_OFFSET_DISCARD_SAMPLES; i++) {
+  rt_thread_mdelay(IMU963RA_OFFSET_WARMUP_MS);
+  for (uint16 i = 0; i < IMU963RA_OFFSET_DISCARD_SAMPLES; i++) {
 		imu963ra_b_get_gyro();
-    rt_thread_mdelay(IMU963RA_B_OFFSET_SAMPLE_DELAY_MS);
+    rt_thread_mdelay(IMU963RA_OFFSET_SAMPLE_DELAY_MS);
   }
 
-  for (uint16 i = 0; i < IMU963RA_B_OFFSET_SAMPLE_COUNT; i++) {
+  for (uint16 i = 0; i < IMU963RA_OFFSET_SAMPLE_COUNT; i++) {
 		imu963ra_b_get_gyro();
 
 		// 在校准/解算时转换:
@@ -492,12 +487,12 @@ uint8 imu963ra_b_init(void) {
     IMU_offset_b[1] += gyro_y_dps_b;
     IMU_offset_b[2] += gyro_z_dps_b;
 
-    rt_thread_mdelay(IMU963RA_B_OFFSET_SAMPLE_DELAY_MS);
+    rt_thread_mdelay(IMU963RA_OFFSET_SAMPLE_DELAY_MS);
   }
 
-  IMU_offset_b[0] /= (float)IMU963RA_B_OFFSET_SAMPLE_COUNT;
-  IMU_offset_b[1] /= (float)IMU963RA_B_OFFSET_SAMPLE_COUNT;
-  IMU_offset_b[2] /= (float)IMU963RA_B_OFFSET_SAMPLE_COUNT;
+  IMU_offset_b[0] /= (float)IMU963RA_OFFSET_SAMPLE_COUNT;
+  IMU_offset_b[1] /= (float)IMU963RA_OFFSET_SAMPLE_COUNT;
+  IMU_offset_b[2] /= (float)IMU963RA_OFFSET_SAMPLE_COUNT;
   LOG_I("IMU963RA_B offset end.\r\n");
   rt_thread_mdelay(500);
   rt_mb_send(buzzer_mailbox, 2);

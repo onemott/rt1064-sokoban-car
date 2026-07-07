@@ -10,11 +10,6 @@ float gyro_x_dps = 0.0;     // 物理单位：度/秒
 float gyro_y_dps = 0.0;     // 物理单位：度/秒
 float gyro_z_dps = 0.0;     // 物理单位：度/秒
 
-#define IMU963RA_OFFSET_WARMUP_MS          (500u)
-#define IMU963RA_OFFSET_DISCARD_SAMPLES    (50u)
-#define IMU963RA_OFFSET_SAMPLE_COUNT       (500u)
-#define IMU963RA_OFFSET_SAMPLE_DELAY_MS    (2u)
-
 
 //-------------------------------------------------------------------------------------------------------------------
 // 函数简介     IMU963RA 写寄存器
