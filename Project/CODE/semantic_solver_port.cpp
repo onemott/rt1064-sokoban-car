@@ -10034,8 +10034,6 @@ static ReturnRecheckState wait_for_return_recheck_result(uint32_t timeout_ms)
 
 static bool wait_return_recheck_settle(void)
 {
-    extern float gyro_z_dps;
-
     const uint32_t settle_sample_ms = 20u;
     const uint32_t settle_stable_required_ms = 400u;
     const uint32_t settle_timeout_ms = 1500u;
@@ -10050,7 +10048,7 @@ static bool wait_return_recheck_settle(void)
     while (waited_ms < settle_timeout_ms) {
         const ObserverPose* pose = motion_pose_get();
         float body_speed_cmps = 9999.0f;
-        float yaw_rate_dps = fabsf(gyro_z_dps);
+        float yaw_rate_dps = fabsf(motion_gyro_z_dps_get());
         int pose_valid = 0;
 
         if (pose && pose->valid) {

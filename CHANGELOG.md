@@ -1,5 +1,13 @@
 # Changelog
 
+## IMU 源选择链路审查修复 — 2026-07-07
+
+### Fixed
+
+- 修复规划层返航复查等待静止时直接读取 IMU1 `gyro_z_dps` 的问题, 改为统一走 `motion_gyro_z_dps_get()`; IMU2-only 下返航复查现在能读取 IMU2 角速度, 与 IMU1-only 行为等价。
+- IMU2-only 模式下若 IMU2 初始化失败, 现在与 IMU1-only 一样触发 `BUZZ_DIGIT_SYSTEM_FAULT`; Fusion 模式仍允许 IMU2 失败后退回 IMU1。
+- 含用户手动改动: IMU2 PIT handler 中移除已注释的 10-count 原始 gyro 截断代码块。
+
 ## 双 IMU 零漂策略统一 — 2026-07-07
 
 ### Changed

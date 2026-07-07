@@ -550,13 +550,7 @@ void imu963ra_b_pit_handler(void *parm)
 //	imu963ra_b_get_acc();
 		imu963ra_b_get_gyro();
 //	imu963ra_b_get_mag();
-	//===================================原始数据滤波
-//		imu963ra_b_gyro_x /=10;
-//		imu963ra_b_gyro_x *=10;
-//		imu963ra_b_gyro_y /=10;
-//		imu963ra_b_gyro_y *=10;
-//		imu963ra_b_gyro_z /=10;
-//		imu963ra_b_gyro_z *=10;
+
 		gyro_x_dps_b = (float)imu963ra_b_gyro_x / 14.3f;
 		gyro_y_dps_b = (float)imu963ra_b_gyro_y / 14.3f;
 		gyro_z_dps_b = (float)imu963ra_b_gyro_z / 14.3f;
@@ -601,6 +595,9 @@ void imu963ra_b_thread(void)
   if (imu963ra_b_init()) {
     LOG_I("IMU963RA_B init error.\n"); //
     // alive 保持初值 0. FUSION 自动 fallback 到 IMU1; IMU2_ONLY 表示无可用角速度源.
+#if IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU2_ONLY
+    buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
+#endif
   } else {
     pit_interrupt_us(PIT_CH3, IMU_GYRO_SAMPLE_US);
     // [imu2-alive-guard 2026-06-27] init 通过 + PIT 注册后才置 alive=1.
