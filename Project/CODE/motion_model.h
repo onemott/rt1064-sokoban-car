@@ -139,14 +139,11 @@ extern "C" {
 #define Ly                  (0.1000f)  // 车体几何参数(m)：横向半轴
 #define GRID_X_UNIT         (20.0f)    // 地图 X 方向单格尺寸(cm)
 #define GRID_Y_UNIT         (20.0f)    // 地图 Y 方向单格尺寸(cm)
-#define FORWARD_CORRECTION  (0.95f) // 纵向校准系数（物理参数修正后重置）
-#define LATERAL_CORRECTION  (0.86f) // 横向校准系数（物理参数修正后重置）
-// 四向车体校准系数：默认继承旧两轴系数，保持当前行为不变。
-// 需要分方向标定时只改下面四项；旧两轴宏可继续作为前/后、左/右的共同基准。
-#define BODY_FWD_CORRECTION    (FORWARD_CORRECTION) // v_fwd > 0: 小车实际前进
-#define BODY_BACK_CORRECTION   (FORWARD_CORRECTION) // v_fwd < 0: 小车实际后退
-#define BODY_LEFT_CORRECTION   (LATERAL_CORRECTION) // v_left > 0: 小车实际左移
-#define BODY_RIGHT_CORRECTION  (LATERAL_CORRECTION) // v_left < 0: 小车实际右移
+// 四向车体校准系数：唯一入口, 分别对应小车自身前/后/左/右移动距离比例。
+#define BODY_FWD_CORRECTION    (0.95f) // v_fwd > 0: 小车实际前进
+#define BODY_BACK_CORRECTION   (0.95f) // v_fwd < 0: 小车实际后退
+#define BODY_LEFT_CORRECTION   (0.86f) // v_left > 0: 小车实际左移
+#define BODY_RIGHT_CORRECTION  (0.86f) // v_left < 0: 小车实际右移
 /*
 实车实际走了 100cm，里程计只显示 90cm：对应方向系数调大，约 旧值 * 100 / 90
 实车实际走了 100cm，里程计显示 110cm：对应方向系数调小，约 旧值 * 100 / 110
