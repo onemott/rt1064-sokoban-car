@@ -1,5 +1,15 @@
 # Changelog
 
+## 陀螺仪源选择三态宏 — 2026-07-07
+
+### Changed
+
+- 将旧 `IMU2_ENABLED=0/1` 二值开关升级为 `project_compile_switches.h` 里的 `IMU_GYRO_SOURCE` 三态源选择: `IMU1_ONLY` / `IMU2_ONLY` / `FUSION`。
+- `IMU1_ENABLED` / `IMU2_ENABLED` 改为派生兼容宏; 旧 `#if IMU2_ENABLED` 继续表示第二套 IMU 是否参与编译, 不再表示融合模式。
+- IMU2-only 模式只初始化第二套 IMU 与 PIT_CH3, 并直接用 IMU2 角速度驱动全局 `current_angle`, solver / 角度环 / 定位仍统一读取 `current_angle`。
+- FUSION 模式正常时保持 IMU1+IMU2 算术平均; IMU2 初始化失败 fallback IMU1, IMU1 初始化失败且 IMU2 可用时由 PIT_CH3 fallback IMU2-only 积分。
+- PWA 角度环示波器 ch3 改为跟随 `IMU_GYRO_SOURCE` 当前选择, 避免 IMU2-only 时仍按旧融合公式显示。
+
 ## IMU 采样率预编译切换 — 2026-07-07
 
 ### Changed

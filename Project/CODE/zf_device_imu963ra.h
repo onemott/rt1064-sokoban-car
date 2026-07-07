@@ -201,6 +201,7 @@ extern float gyro_z_dps ;     // 物理单位：度/秒
 // 上层若需要查询或覆盖默认零点，只应通过这里访问。
 float imu_heading_default_get_deg(void);
 void imu_heading_default_set_deg(float heading_deg);
+void imu_heading_apply_default_now(void);
 void imu963ra_pit_handler(void *parm);
 void imu963ra_thread(void) ;
 

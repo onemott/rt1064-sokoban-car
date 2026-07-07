@@ -215,6 +215,9 @@ int g_last_effective_bucket = MOTION_BUCKET_NORMAL;
 extern char solver_next_dir;
 
 float current_angle = 0.0f; // Initialized by IMU (zf_device_imu963ra.c)
+// IMU1 健康标志. imu963ra_thread() init 成功 + PIT_CH1 注册后置 1.
+// 融合模式下用于判断 IMU1 是否可作为主积分时钟; 若 IMU1 初始化失败, IMU2 PIT 可接管积分.
+volatile int g_imu1_alive = 0;
 #if IMU2_ENABLED
 // IMU2 (第二套 IMU963RA, 2026-06-21 增) 物理独立航向, 命名 _b 后缀.
 // 定义包 #if, IMU2_ENABLED=0 时**零 RAM 开销** (DCE 完全消除).
@@ -2684,12 +2687,25 @@ int motion_angle_pid_get_mode(void)
     return g_motion_angle_pid_mode;
 }
 
-static float motion_angle_pid_gyro_z_dps(void)
+float motion_gyro_z_dps_get(void)
 {
-#if IMU2_ENABLED
-    return g_imu2_alive ? (gyro_z_dps + g_gyro_z_dps_b_shared) * 0.5f : gyro_z_dps;
-#else
+#if IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU1_ONLY
     return gyro_z_dps;
+#elif IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU2_ONLY
+    return g_imu2_alive ? gyro_z_dps_b : 0.0f;
+#elif IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_FUSION
+    if (g_imu1_alive && g_imu2_alive) {
+        return (gyro_z_dps + g_gyro_z_dps_b_shared) * 0.5f;
+    }
+    if (g_imu1_alive) {
+        return gyro_z_dps;
+    }
+    if (g_imu2_alive) {
+        return gyro_z_dps_b;
+    }
+    return 0.0f;
+#else
+    return 0.0f;
 #endif
 }
 
@@ -2802,7 +2818,7 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
             else if (pid->Integral < -pid->MaxIntegral) pid->Integral = -pid->MaxIntegral;
         }
 
-        const float gyro_delta_deg = motion_angle_pid_gyro_z_dps() * dt;
+        const float gyro_delta_deg = motion_gyro_z_dps_get() * dt;
         const float gyro_damping_kd = fabsf(pid->Kd);
         pid->Out = pid->Kp * pid->Error +
                    pid->Ki * pid->Integral -

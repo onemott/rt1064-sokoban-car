@@ -3,23 +3,8 @@
 
 #include "project_compile_switches.h"
 
-// ============================================================
-// IMU2 全局开关 — 唯一真源 (single source of truth, 2026-06-27 统一)
-//   0 = 不参与编译 (默认). imu963ra_b.c / main.c / motion_model.c 全部 #if 块剔除.
-//   1 = 启用. imu963ra_b_thread() 接入启动流程, PIT_CH3 按 IMU_GYRO_SAMPLE_US 起调度.
-//
-//   ⚠ 改本宏前请先看完: 不要在 imu963ra_b.h / Keil Preprocessor Symbols 等任何
-//     其它位置再 #define 同名宏, 否则 "先到先得" 会让此处改动静默失效.
-//     imu963ra_b.h 已用 #error 守住, 任何重复定义会在编译期炸出来.
-//
-//   必须在 motion_model.h / imu963ra*.h 等任何引用 IMU2_ENABLED 的头文件之前定义,
-//   否则它们里面的 `#if IMU2_ENABLED` 块会因宏未定义当成 0, extern 声明被剔除,
-//   后续 .c 文件再 #if IMU2_ENABLED=1 引用就会报 undeclared identifier.
-// ============================================================
-#ifdef IMU2_ENABLED
-#error "IMU2_ENABLED 已在更早位置被定义. 唯一真源是 My_all_headfile.h, 检查 Keil Preprocessor Symbols / 其它头文件不要重复定义."
-#endif
-#define IMU2_ENABLED  (0)
+// IMU_GYRO_SOURCE / IMU1_ENABLED / IMU2_ENABLED 的唯一真源在 project_compile_switches.h.
+// My_all_headfile.h 必须先 include 它, 再 include motion_model.h / imu963ra*.h 等引用这些宏的头文件.
 
 #include "common.h"
 #include "zf_gpio.h"
@@ -132,7 +117,7 @@
 #include "zf_driver_soft_spi.h"
 #include "zf_device_ips200pro.h"
 #include "paw3395.h"
-#include "zf_device_imu963ra_b.h"  // IMU2 (第二套 IMU963RA, 2026-06-21 增), 默认 IMU2_ENABLED=0 不参与编译
+#include "zf_device_imu963ra_b.h"  // IMU2 (第二套 IMU963RA, 2026-06-21 增), 是否参与由 IMU_GYRO_SOURCE 派生
 
 #include "matrix_math.h"
 #include "simple_kf.h"

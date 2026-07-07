@@ -43,7 +43,7 @@
  *   ch0: current_angle (deg)
  *   ch1: AngleSetpoint (deg)
  *   ch2: wrapped angle error (deg)
- *   ch3: gyro_z_dps (deg/s, IMU2 enabled 时使用融合值)
+ *   ch3: gyro_z_dps (deg/s, 跟随 IMU_GYRO_SOURCE 当前选择)
  *   ch4: SysAnglePID_out
  *   ch5: g_motion_angle_pid_mode (0=HOLD, 1=TURN)
  *   ch6: flags bit0=current_angle_start_flag, bit1=SysAnglePID_flag

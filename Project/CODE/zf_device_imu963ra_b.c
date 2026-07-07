@@ -517,8 +517,8 @@ static float imu_heading_b_normalize_deg(float heading_deg)
     return heading_deg;
 }
 
-// 非 static: imu963ra.c (PIT_CH1) 在 IMU2_ENABLED=1 启停分支里跨文件调用本函数,
-// 统一把第二套 current_angle_b 钉回默认航向, 避免在 PIT_CH3 handler 内重复钉造成 race.
+// 非 static: FUSION 正常时由 PIT_CH1 调用; IMU2_ONLY 或 IMU1 不可用时由 PIT_CH3 调用.
+// 统一把第二套 current_angle_b 钉回默认航向, 避免多处散落默认角逻辑.
 void imu_heading_b_apply_default_now(void)
 {
     // 第二套只更新自己的 current_angle_b, 不动 AngleSetpoint (避免覆盖 IMU1 的 PID setpoint).
@@ -572,24 +572,33 @@ void imu963ra_b_pit_handler(void *parm)
 		gyro_y_dps_b -= IMU_offset_b[1];
 		gyro_z_dps_b -= IMU_offset_b[2];
 
+        // 保持共享值始终是最新 IMU2 角速度; PWA/融合 helper 即使在积分关闭时也能看到实时采样.
+        g_gyro_z_dps_b_shared = gyro_z_dps_b;
 
 	if(current_angle_start_flag==1) {
-#if IMU2_ENABLED
-        // [imu2-fusion 2026-06-21] 仅采样 + 共享 gyro_z_dps_b 给 IMU1 (PIT_CH1) 算融合.
-        //   不重复积分 (current_angle_b 已在 PIT_CH1 里用 fused 值更新, 避免双重积分 race).
-        //   ARM Cortex-M7 volatile float 4-byte aligned atomic 写.
-        g_gyro_z_dps_b_shared = gyro_z_dps_b;
-#else
-        // 1. 高频直接积分:保证控制稳定性(零延迟)
+#if IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU2_ONLY
+        // IMU2-only: 业务层仍统一读取 current_angle, 由第二套 IMU 直接驱动.
+        current_angle += gyro_z_dps_b * IMU_GYRO_SAMPLE_DT_S;
         current_angle_b += gyro_z_dps_b * IMU_GYRO_SAMPLE_DT_S;
+#elif IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_FUSION
+        // 正常融合时由 PIT_CH1 单点积分, 避免 PIT_CH1/PIT_CH3 双重积分 race.
+        // 若 IMU1 初始化失败没有 PIT_CH1, 则 PIT_CH3 自动降级为 IMU2-only 积分.
+        if (!g_imu1_alive) {
+            current_angle += gyro_z_dps_b * IMU_GYRO_SAMPLE_DT_S;
+            current_angle_b += gyro_z_dps_b * IMU_GYRO_SAMPLE_DT_S;
+        }
 #endif
     }
 	else {
-#if IMU2_ENABLED
-        // IMU2_ENABLED=1 时钉默认航向由 PIT_CH1 统一调用 imu_heading_b_apply_default_now,
-        // 这里不重复 (避免双写 race + 状态分裂).
-#else
+#if IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU2_ONLY
+        imu_heading_apply_default_now();
         imu_heading_b_apply_default_now();
+#elif IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_FUSION
+        // IMU1 正常时由 PIT_CH1 统一钉默认航向; IMU1 不可用时由 IMU2 接管.
+        if (!g_imu1_alive) {
+            imu_heading_apply_default_now();
+            imu_heading_b_apply_default_now();
+        }
 #endif
     }
 
@@ -598,14 +607,13 @@ void imu963ra_b_thread(void)
 {
   if (imu963ra_b_init()) {
     LOG_I("IMU963RA_B init error.\n"); //
-    // alive 保持初值 0, 融合路径自动 fallback 到 IMU1 单独积分, 不会出现 ω/2 退化.
+    // alive 保持初值 0. FUSION 自动 fallback 到 IMU1; IMU2_ONLY 表示无可用角速度源.
   } else {
     pit_interrupt_us(PIT_CH3, IMU_GYRO_SAMPLE_US);
     // [imu2-alive-guard 2026-06-27] init 通过 + PIT 注册后才置 alive=1.
-    //   只有走到这里, PIT_CH3 才真的会跑 imu963ra_b_pit_handler 并写 g_gyro_z_dps_b_shared,
-    //   融合 (gyro_z_dps + g_gyro_z_dps_b_shared) * 0.5f 才有意义.
-    //   init 失败 / 自检 timeout / SPI 不通 → alive=0, PIT_CH1 fallback IMU1 单独积分,
-    //   行为完全等价 IMU2_ENABLED=0, 90° 还是 90°.
+    //   只有走到这里, PIT_CH3 才真的会跑 imu963ra_b_pit_handler.
+    //   FUSION: alive=1 才参与平均; alive=0 时 fallback IMU1 单独积分.
+    //   IMU2_ONLY: alive=1 表示 current_angle 有可用 IMU2 角速度源.
     g_imu2_alive = 1;
   }
 }

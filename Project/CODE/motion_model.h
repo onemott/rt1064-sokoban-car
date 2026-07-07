@@ -767,26 +767,29 @@ extern CurrentPosition current_position;
 extern float current_angle;
 extern float current_angle_xunji;
 extern uint16 current_angle_start_flag;
+// IMU1 init 成功 + PIT_CH1 注册后置 1. 融合模式下 IMU2 可据此在 IMU1 故障时接管积分.
+extern volatile int g_imu1_alive;
 #if IMU2_ENABLED
 // IMU2 (第二套 IMU963RA, 2026-06-21 增) 物理独立, 命名 _b 后缀.
 // current_angle_b / IMU_offset_b / gyro_*_dps_b 等 IMU2 全局仅在 IMU2_ENABLED=1 时存在.
 //   extern + 定义都包 #if, IMU2_ENABLED=0 时**零 RAM / 零 ROM 开销** (DCE 完全消除).
 // IMU_offset_b / gyro_*_dps_b 等 IMU2 专属全局仅在 imu963ra_b.h extern (跟随 IMU2_ENABLED),
 //   因为 motion_model.c 不引用它们, 不需要在 motion_model.h 重复 extern.
-// 共用 current_angle_start_flag 启停积分, 跟 IMU1 同步.
+// 共用 current_angle_start_flag 启停积分. 业务层姿态角始终是 current_angle;
+// current_angle_b 只保留作 IMU2 自身默认角/监控辅助, solver 不直接读取它.
 extern float current_angle_b;
-// [imu2-fusion 2026-06-21] IMU1+IMU2 角速度数据融合 (算术平均)
-//   PIT_CH3 (IMU2) 写入, PIT_CH1 (IMU1) 读取. 周期见 IMU_GYRO_SAMPLE_US.
+// [imu-source-select 2026-07-07] IMU2 角速度共享值.
+//   PIT_CH3 (IMU2) 写入; FUSION 模式 PIT_CH1 读取求平均, IMU2_ONLY 模式用于调试显示.
 //   volatile 保证可见性,
 //   float 4 字节 ARM Cortex-M7 对齐读 atomic (单指令读, 无撕裂).
 extern volatile float g_gyro_z_dps_b_shared;
-// [imu2-alive-guard 2026-06-27] IMU2 init 成功后才置 1; 融合路径仅在 alive=1 时取
-//   平均, 否则 fallback IMU1 单独积分. 防"打开 IMU2_ENABLED 但 IMU2 静默挂掉"
-//   退化成 ω/2 → 2× 转角的事故.
+// [imu2-alive-guard 2026-06-27] IMU2 init 成功后才置 1; FUSION 路径仅在 alive=1 时取
+//   平均, 否则 fallback IMU1 单独积分. IMU2_ONLY 下 alive=0 表示没有可用角速度源.
 //   写: imu963ra_b_thread, init 成功 + pit_interrupt_ms 返回后置 1.
-//   读: PIT_CH1 (imu963ra.c fusion 分支), volatile int ARM 单指令读 atomic.
+//   读: PIT_CH1/PIT_CH3/调试 helper, volatile int ARM 单指令读 atomic.
 extern volatile int g_imu2_alive;
 #endif
+float motion_gyro_z_dps_get(void);
 extern uint8_t position_integration_enabled;
 extern SimpleKF_t g_simple_kf;
 // POSE_OBSERVER_ENABLED 宏（编译期常量），运行时不可切换。

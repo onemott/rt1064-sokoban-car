@@ -7,15 +7,13 @@ extern "C" {
 #endif
 
 // ============================================================
-// 第二套 IMU 开关引用 (2026-06-21 增, 2026-06-27 统一)
-//   ⚠ 此处不再定义 IMU2_ENABLED. 唯一真源是 My_all_headfile.h.
-//     原来 `#ifndef IMU2_ENABLED #define ... #endif` 兜底块已删除,
-//     原因: My_all_headfile.h 总是先于本头执行 (本文件第 3 行已 #include 它),
-//     兜底永远到不了, 反而被误当总开关时改在这里会静默失效 (踩过坑).
-//   想关掉 IMU2: 改 My_all_headfile.h 里的 #define IMU2_ENABLED.
+// 第二套 IMU 开关引用 (2026-06-21 增, 2026-07-07 改为源选择派生)
+//   ⚠ 此处不再定义 IMU2_ENABLED. 唯一真源是 project_compile_switches.h 的 IMU_GYRO_SOURCE.
+//     IMU2_ENABLED 现在是派生兼容宏: IMU2_ONLY / FUSION 时为 1, IMU1_ONLY 时为 0.
+//   想只用 IMU2: 改 project_compile_switches.h 里的 IMU_GYRO_SOURCE 为 IMU_GYRO_SOURCE_IMU2_ONLY.
 // ============================================================
 #ifndef IMU2_ENABLED
-#error "IMU2_ENABLED 未定义. 唯一真源是 My_all_headfile.h, 请确认包含顺序: 任何 .c 须先 #include \"My_all_headfile.h\"."
+#error "IMU2_ENABLED 未定义. 唯一真源是 project_compile_switches.h, 请确认编译单元先包含 project_compile_switches.h / My_all_headfile.h."
 #endif
 
 // 引脚 / SPI / 量程宏: 永远可见 (宏定义不占内存, 仅文本替换).

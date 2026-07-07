@@ -81,7 +81,7 @@
     ch0: current_angle (deg, 陀螺仪实时积分角度)
     ch1: AngleSetpoint (deg, 角度环设定值)
     ch2: angle error (deg, wrap 到 ±180)
-    ch3: gyro_z_dps (deg/s, IMU2 开启时用融合值)
+    ch3: gyro_z_dps (deg/s, 跟随 IMU_GYRO_SOURCE 当前选择)
     ch4: SysAnglePID_out
     ch5: angle mode (0=HOLD, 1=TURN)
     ch6: flags (bit0=角度积分, bit1=角度 PID)

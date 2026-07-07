@@ -508,7 +508,7 @@ static float normalize_heading_deg(float heading_deg)
     return heading_deg;
 }
 
-static void imu_heading_apply_default_now(void)
+void imu_heading_apply_default_now(void)
 {
     current_angle = g_imu_heading_default_deg;
     AngleSetpoint = g_imu_heading_default_deg;
@@ -562,7 +562,7 @@ void imu963ra_pit_handler(void *parm)
 
 
 	if(current_angle_start_flag==1) {
-#if IMU2_ENABLED
+#if IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_FUSION
         // [imu2-fusion 2026-06-21] IMU1+IMU2 算术平均 (噪声方差 σ² -> σ²/2)
         //   gyro_z_dps_b 由 imu963ra_b_pit_handler (PIT_CH3, IMU_GYRO_SAMPLE_US) 异步写入.
         //   volatile float 4-byte aligned atomic 读 (ARM Cortex-M7), 无撕裂.
@@ -578,7 +578,7 @@ void imu963ra_pit_handler(void *parm)
             current_angle  += gyro_z_fused * IMU_GYRO_SAMPLE_DT_S;
             current_angle_b += gyro_z_fused * IMU_GYRO_SAMPLE_DT_S;
         }
-#else
+#elif IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU1_ONLY
         // 1. 高频直接积分：保证控制稳定性（零延迟）
         current_angle += gyro_z_dps * IMU_GYRO_SAMPLE_DT_S;
 #endif
@@ -596,13 +596,19 @@ void imu963ra_pit_handler(void *parm)
 }
 void imu963ra_thread(void)
 {
+#if IMU1_ENABLED
   if (imu963ra_init()) {
     LOG_I("IMU963RA init error.\n");
     /* 码 8 (SYSTEM_FAULT): IMU 自检失败 → PIT_CH1 不启 → 角度积分死 → 姿态闭环全废。
      * 原版仅 kprintf 完全静默, 用户上电后毫无察觉直到运动出大问题。 */
     buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
-  } else
+  } else {
     pit_interrupt_us(PIT_CH1, IMU_GYRO_SAMPLE_US);
+    g_imu1_alive = 1;
+  }
+#else
+  LOG_I("IMU1 disabled by IMU_GYRO_SOURCE.\n");
+#endif
 }
 
 MSH_CMD_EXPORT(imu963ra_thread, imu963ra thread example);

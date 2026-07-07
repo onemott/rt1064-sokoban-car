@@ -688,7 +688,9 @@ void main(void)
   duct_fan_init();    // 涵道风扇 PWM 初始化 (motor_control_init 后, pit_init 前)
 #endif
   pit_init();
+#if IMU1_ENABLED
   imu963ra_thread();
+#endif
 #if IMU2_ENABLED
   imu963ra_b_thread();  // IMU2 (第二套 IMU963RA, SPI3/B0~B3, PIT_CH3 按 IMU_GYRO_SAMPLE_US 调度)
 #endif

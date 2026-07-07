@@ -621,11 +621,7 @@ static float pwa_angle_debug_wrap_error(float error_deg)
 
 static float pwa_angle_debug_gyro_z_dps(void)
 {
-#if IMU2_ENABLED
-    return g_imu2_alive ? (gyro_z_dps + g_gyro_z_dps_b_shared) * 0.5f : gyro_z_dps;
-#else
-    return gyro_z_dps;
-#endif
+    return motion_gyro_z_dps_get();
 }
 #endif /* PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_ANGLE_PID */
 
