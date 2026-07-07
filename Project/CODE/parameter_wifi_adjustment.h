@@ -4,9 +4,9 @@
 #include "common.h"
 
 /* ============================================================================
- * PWA - Parameter WiFi Adjustment (seekfree_assistant V1 官方协议, WIFI_SPI)
- *   Master switch: PWA_ENABLED in project_compile_switches.h
- *     0 = fully disabled, zero code / zero overhead
+ * PWA - 参数 WiFi 调参 (seekfree_assistant V1 官方协议, WIFI_SPI)
+ *   总开关: project_compile_switches.h 里的 PWA_ENABLED
+ *     0 = 完全关闭, 零代码 / 零运行开销
  *
  *   使用 seekfree_assistant V1 协议 (匹配 V1 逐飞助手上位机):
  *     - 示波器: oscilloscope_send
@@ -28,43 +28,43 @@
 
 #include "seekfree_assistant.h"
 
-/* ---- Oscilloscope channel layout (V1 最大 8 通道) ---- */
+/* ---- 示波器通道布局 (V1 最大 8 通道) ---- */
 #define PWA_OSC_CHANNEL_NUM     (7)
 /*   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_DEFAULT:
  *   ch0: |理论目标速度| (4 轮一致, 取绝对值发 1 个, 脉冲/5ms)
- *   ch1: |LF actual speed| (encoder pulses/5ms)
- *   ch2: |RF actual speed|
- *   ch3: |LB actual speed|
- *   ch4: |RB actual speed|
- *   ch5: traveled distance (total - remain) cm
- *   ch6: total set distance cm
+ *   ch1: |LF 实际速度| (encoder pulses/5ms)
+ *   ch2: |RF 实际速度|
+ *   ch3: |LB 实际速度|
+ *   ch4: |RB 实际速度|
+ *   ch5: 已走距离 (总距离 - 剩余距离) cm
+ *   ch6: 设定总距离 cm
  *
  *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_ANGLE_PID:
  *   ch0: current_angle (deg)
  *   ch1: AngleSetpoint (deg)
- *   ch2: wrapped angle error (deg)
+ *   ch2: wrap 后角度误差 (deg)
  *   ch3: gyro_z_dps (deg/s, 跟随 IMU_GYRO_SOURCE 当前选择)
  *   ch4: SysAnglePID_out
  *   ch5: g_motion_angle_pid_mode (0=HOLD, 1=TURN)
- *   ch6: flags bit0=current_angle_start_flag, bit1=SysAnglePID_flag
+ *   ch6: 标志位 bit0=current_angle_start_flag, bit1=SysAnglePID_flag
  *
  *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY:
- *   ch0: |common speed target| (pulse/5ms)
- *   ch1..ch4: |LF/RF/LB/RB feedback|, 取绝对值便于四轮宏观对比
- *   ch5: step running (0/1)
+ *   ch0: |公共速度目标| (pulse/5ms)
+ *   ch1..ch4: |LF/RF/LB/RB 反馈|, 取绝对值便于四轮宏观对比
+ *   ch5: 阶跃运行中 (0/1)
  *   ch6: remaining_ms
  *
  *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SINGLE:
- *   ch0: selected wheel actual signed target
- *   ch1: selected wheel actual signed feedback
- *   ch2: selected wheel error
- *   ch3: selected wheel PID out
- *   ch4: wheel id (0=LF,1=RF,2=LB,3=RB)
- *   ch5: step running (0/1)
+ *   ch0: 当前选中车轮实际带符号目标
+ *   ch1: 当前选中车轮实际带符号反馈
+ *   ch2: 当前选中车轮误差
+ *   ch3: 当前选中车轮 PID 输出
+ *   ch4: 车轮编号 (0=LF,1=RF,2=LB,3=RB)
+ *   ch5: 阶跃运行中 (0/1)
  *   ch6: remaining_ms
  */
 
-/* ---- Oscilloscope ring buffer (5ms PIT_CH0 中断采样, PWA 线程降频发送) ----
+/* ---- 示波器环形缓冲区 (5ms PIT_CH0 中断采样, PWA 线程降频发送) ----
  *   采样在 5ms 速度环中断里完成 (Target/encoder 同拍配对, 无假相位差);
  *   PWA 线程默认 20ms 从 ring 取一帧发送, 降低 V1 TCP/WiFi-SPI 长跑压力.
  *   满则丢最旧帧并保留最新采样, 避免发送端长期看到旧数据像卡住.
@@ -74,7 +74,7 @@
 /* 5ms 中断采样入口. 由 PIT_CH0 handler 在 PID_thread_entry_1 之后调用. */
 void pwa_osc_sample(void);
 
-/* ---- Param combos (ch8 on upper-computer sends 0..26 to select) ----
+/* ---- 参数组合页 (上位机 ch8 发送 0..26 选择页面) ----
  *   combo 0-3: 4 方向 4 轮同步 PID+bias (快速调参, ch1-3=kp/ki/kd 4轮同步, ch4-7=bias)
  *   combo 4:   max_out 4 向 + start_zone (ch1-4=max_out, ch5=start_zone, ch6-7 保留)
  *   combo 5-7: profile 按距离档分组 (5=NORMAL/6=LONG/7=SHORT, ch1-3=FWD_BACK, ch4-6=LATERAL)
@@ -87,9 +87,9 @@ void pwa_osc_sample(void);
  *   combo 25:   TURN 转向角度环 PID/限幅/死区 (ch1-6)
  *   combo 26:   TURN 小误差段角度环 PID/限幅 (ch1-5, ch6-7 保留) */
 #define PWA_COMBO_COUNT         (27)
-#define PWA_PARAM_CHANNELS      (7)   /* ch1..ch7 tune, ch8 selects combo */
+#define PWA_PARAM_CHANNELS      (7)   /* ch1..ch7 调参, ch8 选择组合页 */
 
-extern int g_pwa_combo;                 /* current combo 0..26, set by ch8 */
+extern int g_pwa_combo;                 /* 当前组合页 0..26，由 ch8 设置 */
 
 /* PWA 线程入口. 由 wifi_spi_demo 在 PWA_ENABLED=1 时创建 (替代 joystick 线程).
  *   独占 wifi_spi, 使用 seekfree_assistant V1 官方协议:

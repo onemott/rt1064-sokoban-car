@@ -755,7 +755,7 @@ extern MotionMode current_motion_mode;
 #if PP_ENABLED
 extern float pure_pursuit_lookahead;
 extern float costmap_inflation_radius;
-extern volatile int pp_debug_abort_flag; // Set by pp_stop to abort running pp_test thread
+extern volatile int pp_debug_abort_flag; // pp_stop 置位后用于中止正在运行的 pp_test 线程
 #endif /* PP_ENABLED */
 
 typedef struct {
@@ -778,12 +778,12 @@ extern volatile int g_imu1_alive;
 // 共用 current_angle_start_flag 启停积分. 业务层姿态角始终是 current_angle;
 // current_angle_b 只保留作 IMU2 自身默认角/监控辅助, solver 不直接读取它.
 extern float current_angle_b;
-// [imu-source-select 2026-07-07] IMU2 角速度共享值.
+// [陀螺源选择 2026-07-07] IMU2 角速度共享值.
 //   PIT_CH3 (IMU2) 写入; FUSION 模式 PIT_CH1 读取求平均, IMU2_ONLY 模式用于调试显示.
 //   volatile 保证可见性,
 //   float 4 字节 ARM Cortex-M7 对齐读 atomic (单指令读, 无撕裂).
 extern volatile float g_gyro_z_dps_b_shared;
-// [imu2-alive-guard 2026-06-27] IMU2 init 成功后才置 1; FUSION 路径仅在 alive=1 时取
+// [IMU2 存活保护 2026-06-27] IMU2 init 成功后才置 1; FUSION 路径仅在 alive=1 时取
 //   平均, 否则 fallback IMU1 单独积分. IMU2_ONLY 下 alive=0 表示没有可用角速度源.
 //   写: imu963ra_b_thread, init 成功 + pit_interrupt_ms 返回后置 1.
 //   读: PIT_CH1/PIT_CH3/调试 helper, volatile int ARM 单指令读 atomic.
@@ -798,7 +798,7 @@ extern VisualTargetTrackingSwitchState g_visual_target_tracking_switch_state;
 extern MoveTargetVisualABSwitchState g_move_target_visual_ab_switch_state;
 extern ObserverPose observer_pose;
 
-// Angle PID Variables
+// 角度 PID 变量
 extern float SysAnglePID_out;
 extern float SysAngleHoldPID_kp, SysAngleHoldPID_ki, SysAngleHoldPID_kd;
 extern float SysAngleHoldPID_MaxI, SysAngleHoldPID_MaxO;
@@ -811,7 +811,7 @@ extern float SysAngleTurnFinePID_MaxI, SysAngleTurnFinePID_MaxO;
 extern uint8 SysAnglePID_flag;
 extern float AngleSetpoint;
 
-// Mecanum State
+// 麦轮状态
 extern float mecanum_wheel_speed_rpm[4];
 extern float last_body_vx, last_body_vy, last_body_omega;
 
@@ -833,7 +833,7 @@ extern int g_last_effective_bucket;
 void update_position(float speed_fl, float speed_fr, float speed_rl, float speed_rr, float dt);
 void mecanum_apply_wheel_speed_rpm(const float w[4]);
 void mecanum_update_closed_loop(void);
-void update_motion_ramp(void); // New periodic ramp function
+void update_motion_ramp(void); // 周期性速度 ramp 更新函数
 
 // --- PID Control ---
 #define MOTION_ANGLE_PID_MODE_HOLD  (0)
@@ -849,15 +849,15 @@ int motion_angle_pid_get_mode(void);
 void SysAnglePID_Control(float target_angle, float current_angle, float dt);
 
 // --- High Level Move API ---
-// Manual Control Functions (Update Manual Component)
+// 手动控制函数 (更新 manual 分量)
 void move_forward_backward(float speed, uint32_t duration_ms);
 void move_sideways(float speed, uint32_t duration_ms);
 void spin(float angular_speed, uint32_t duration_ms);
 void move_arc(float linear_speed, float radius, uint32_t duration_ms);
 void move_manual_omnidirectional(float angle_deg, float speed, float omega, uint32_t duration_ms);
-void move_stop(void); // Stops manual movement only
+void move_stop(void); // 只停止手动运动
 
-// Joystick Control Functions (Update Joystick Component)
+// 摇杆控制函数 (更新 joystick 分量)
 void move_omnidirectional(float angle_deg, float speed, float omega, uint32_t duration_ms);
 void motion_cancel_request(void);
 void motion_cancel_clear(void);

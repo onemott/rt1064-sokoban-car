@@ -148,11 +148,11 @@ extern "C" {
 #define IMU963RA_MAG_FBR                            0x0B
 #define IMU963RA_MAG_CHIP_ID                        0x0D
 
-// Gyro runtime sampling rate. Supported values:
-//   1000u: PIT 1ms, gyro ODR 1.66kHz (stable baseline)
-//   2000u: PIT 500us, gyro ODR 3.33kHz (higher ISR/SPI load)
-// RT-Thread tick is 1ms, so sub-ms sampling must use hardware PIT via
-// pit_interrupt_us(), not rt_timer/rt_thread_mdelay().
+// 陀螺仪运行期采样率。支持值:
+//   1000u: PIT 1ms, gyro ODR 1.66kHz (稳定基线)
+//   2000u: PIT 500us, gyro ODR 3.33kHz (ISR/SPI 负载更高)
+// RT-Thread tick 是 1ms, 因此亚毫秒采样必须通过 pit_interrupt_us()
+// 使用硬件 PIT, 不能用 rt_timer / rt_thread_mdelay().
 #ifndef IMU_GYRO_SAMPLE_RATE_HZ
 #define IMU_GYRO_SAMPLE_RATE_HZ                    (1000u)
 #endif
@@ -166,10 +166,10 @@ extern "C" {
 #define IMU_GYRO_SAMPLE_DT_S                       (0.0005f)
 #define IMU963RA_GYR_SAMPLE                        (0x9C)  // ODR 3.33kHz, +/-2000dps
 #else
-#error "IMU_GYRO_SAMPLE_RATE_HZ only supports 1000u or 2000u"
+#error "IMU_GYRO_SAMPLE_RATE_HZ 只支持 1000u 或 2000u"
 #endif
 
-// CTRL1_XL: acc ODR 52Hz, +/-8G. CTRL2_G is selected by IMU_GYRO_SAMPLE_RATE_HZ.
+// CTRL1_XL: 加速度计 ODR 52Hz, +/-8G。CTRL2_G 由 IMU_GYRO_SAMPLE_RATE_HZ 选择。
 #define IMU963RA_ACC_SAMPLE                         (0x3C)
 
 #define IMU963RA_MAG_SAMPLE                         (0x19)                      

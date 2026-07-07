@@ -2,61 +2,58 @@
 #define _PROJECT_COMPILE_SWITCHES_H_
 
 /* ============================================================================
- * Project compile-time switches.
+ * 项目级编译期开关。
  *
- * Keep master feature switches here when they are used by multiple headers.
- * This avoids hidden fallback definitions that make different translation units
- * see different values depending on include order.
+ * 被多个头文件共同使用的总开关放在这里统一维护。
+ * 这样可以避免隐藏兜底定义导致不同编译单元因为 include 顺序不同而看到不同宏值。
  * ========================================================================== */
 
-/* PWA - Parameter WiFi Adjustment master switch.
- *   0 = remove PWA implementation, ISR sampling, PWA thread, PWA WiFi-SPI
- *       callbacks/diagnostics; WiFi-SPI falls back to the original UDP joystick.
- *   1 = enable PWA V1 seekfree_assistant tuning path.
+/* PWA 参数 WiFi 调参总开关。
+ *   0 = 移除 PWA 主实现、ISR 采样、PWA 线程、PWA WiFi-SPI 回调/诊断；
+ *       WiFi-SPI 回到原始 UDP joystick 链路。
+ *   1 = 启用 PWA V1 逐飞助手调参链路。
  */
 #ifdef PWA_ENABLED
-#error "PWA_ENABLED is defined before project_compile_switches.h. Keep the single source in Project/CODE/project_compile_switches.h."
+#error "PWA_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
 #define PWA_ENABLED  (1)
 
-/* Gyro source selection.
+/* 陀螺仪角速度源选择。
  *
- *   IMU_GYRO_SOURCE_IMU1_ONLY  = init/sample IMU1 only (PIT_CH1), current_angle
- *                                is integrated from IMU1.
- *   IMU_GYRO_SOURCE_IMU2_ONLY  = init/sample IMU2 only (PIT_CH3), current_angle
- *                                is integrated from IMU2.
- *   IMU_GYRO_SOURCE_FUSION     = init/sample both. Normal path averages IMU1+IMU2;
- *                                if either init fails, fall back to the alive IMU.
+ *   IMU_GYRO_SOURCE_IMU1_ONLY  = 只初始化/采样 IMU1 (PIT_CH1)，current_angle 由 IMU1 积分。
+ *   IMU_GYRO_SOURCE_IMU2_ONLY  = 只初始化/采样 IMU2 (PIT_CH3)，current_angle 由 IMU2 积分。
+ *   IMU_GYRO_SOURCE_FUSION     = 两套 IMU 都初始化/采样。正常路径取 IMU1+IMU2 平均；
+ *                                任一套初始化失败时，自动退化为仍可用的 IMU。
  *
- * Default keeps the historical stable baseline: IMU1 only.
- * To use only IMU2, change the single IMU_GYRO_SOURCE line below.
+ * 默认保持历史稳定基线：只用 IMU1。
+ * 如果要只用 IMU2，只改下面 IMU_GYRO_SOURCE 这一行。
  */
 #define IMU_GYRO_SOURCE_IMU1_ONLY   (1)
 #define IMU_GYRO_SOURCE_IMU2_ONLY   (2)
 #define IMU_GYRO_SOURCE_FUSION      (3)
 
 #ifdef IMU_GYRO_SOURCE
-#error "IMU_GYRO_SOURCE is defined before project_compile_switches.h. Keep the single source in Project/CODE/project_compile_switches.h."
+#error "IMU_GYRO_SOURCE 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
 #define IMU_GYRO_SOURCE  IMU_GYRO_SOURCE_IMU1_ONLY
 
 #if (IMU_GYRO_SOURCE != IMU_GYRO_SOURCE_IMU1_ONLY) && \
     (IMU_GYRO_SOURCE != IMU_GYRO_SOURCE_IMU2_ONLY) && \
     (IMU_GYRO_SOURCE != IMU_GYRO_SOURCE_FUSION)
-#error "IMU_GYRO_SOURCE only supports IMU_GYRO_SOURCE_IMU1_ONLY / IMU_GYRO_SOURCE_IMU2_ONLY / IMU_GYRO_SOURCE_FUSION."
+#error "IMU_GYRO_SOURCE 只支持 IMU_GYRO_SOURCE_IMU1_ONLY / IMU_GYRO_SOURCE_IMU2_ONLY / IMU_GYRO_SOURCE_FUSION。"
 #endif
 
 #ifdef IMU1_ENABLED
-#error "IMU1_ENABLED is derived from IMU_GYRO_SOURCE. Do not define it manually."
+#error "IMU1_ENABLED 由 IMU_GYRO_SOURCE 自动派生，不要手动定义。"
 #endif
 #ifdef IMU2_ENABLED
-#error "IMU2_ENABLED is derived from IMU_GYRO_SOURCE. Do not define it manually."
+#error "IMU2_ENABLED 由 IMU_GYRO_SOURCE 自动派生，不要手动定义。"
 #endif
 #define IMU1_ENABLED  ((IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU1_ONLY) || (IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_FUSION))
 #define IMU2_ENABLED  ((IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU2_ONLY) || (IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_FUSION))
 
 #if !IMU1_ENABLED && !IMU2_ENABLED
-#error "At least one IMU must be enabled."
+#error "至少必须启用一套 IMU。"
 #endif
 
 #endif /* _PROJECT_COMPILE_SWITCHES_H_ */

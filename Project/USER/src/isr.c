@@ -16,7 +16,7 @@ void PIT_IRQHandler(void)
 {
     rt_interrupt_enter();
 	
-    if(PIT_FLAG_GET(PIT_CH1))  // IMU1 gyro sampling/integration, see IMU_GYRO_SAMPLE_US
+    if(PIT_FLAG_GET(PIT_CH1))  // IMU1 陀螺仪采样/积分，周期见 IMU_GYRO_SAMPLE_US
     {
 #if IMU1_ENABLED
 		imu963ra_pit_handler(NULL);
@@ -44,9 +44,9 @@ void PIT_IRQHandler(void)
 				SysAnglePID_out = 0;
 			}
 			
-			// Global Positioning (Update 20ms)
-			// Convert encoder pulses to Rad/s then to m/s
-			// Left side raw data is inverted relative to forward direction
+			// 全局位置更新 (20ms)
+			// 编码器脉冲先换算为 rad/s，再换算为 m/s
+			// 左侧原始数据相对前进方向为反向
 			float spd_fl = pulse_to_regular(-encoder_Left_F_speed) * WHEEL_RADIUS;
 			float spd_fr = pulse_to_regular(encoder_Right_F_speed) * WHEEL_RADIUS;
 			float spd_rl = pulse_to_regular(-encoder_Left_B_speed) * WHEEL_RADIUS;
@@ -60,7 +60,7 @@ void PIT_IRQHandler(void)
         PIT_FLAG_CLEAR(PIT_CH2);
     }
 
-    if(PIT_FLAG_GET(PIT_CH3)) // IMU2 gyro sampling, see IMU_GYRO_SAMPLE_US
+    if(PIT_FLAG_GET(PIT_CH3)) // IMU2 陀螺仪采样，周期见 IMU_GYRO_SAMPLE_US
     { 
 #if IMU2_ENABLED
         imu963ra_b_pit_handler(NULL);

@@ -42,7 +42,7 @@ MotionMode current_motion_mode = MOTION_MODE_P2P; // MOTION_MODE_P2P Set to P2P 
 #if PP_ENABLED
 float pure_pursuit_lookahead = 15.0f; // Lookahead distance L_d (cm)
 float costmap_inflation_radius = 12.0f; // Inflation radius (cm), half of diagonal
-volatile int pp_debug_abort_flag = 0; // Set by pp_stop to request abort of running pp_test thread
+volatile int pp_debug_abort_flag = 0; // pp_stop 置位后请求中止正在运行的 pp_test 线程
 #endif /* PP_ENABLED */
 
 CurrentPosition current_position = {0};
@@ -214,7 +214,7 @@ int g_last_effective_bucket = MOTION_BUCKET_NORMAL;
 
 extern char solver_next_dir;
 
-float current_angle = 0.0f; // Initialized by IMU (zf_device_imu963ra.c)
+float current_angle = 0.0f; // 由 IMU 初始化/积分更新 (zf_device_imu963ra.c)
 // IMU1 健康标志. imu963ra_thread() init 成功 + PIT_CH1 注册后置 1.
 // 融合模式下用于判断 IMU1 是否可作为主积分时钟; 若 IMU1 初始化失败, IMU2 PIT 可接管积分.
 volatile int g_imu1_alive = 0;
@@ -223,7 +223,7 @@ volatile int g_imu1_alive = 0;
 // 定义包 #if, IMU2_ENABLED=0 时**零 RAM 开销** (DCE 完全消除).
 // imu963ra_b.c (PIT_CH3) 写它, imu963ra.c (PIT_CH1) 读它 (融合分支).
 // 周期见 IMU_GYRO_SAMPLE_US.
-float current_angle_b = 0.0f; // Initialized by IMU2 (zf_device_imu963ra_b.c)
+float current_angle_b = 0.0f; // 由 IMU2 初始化/辅助更新 (zf_device_imu963ra_b.c)
 // [imu2-fusion 2026-06-21] IMU1+IMU2 角速度融合共享变量.
 //   PIT_CH3 写, PIT_CH1 读. volatile float 4-byte aligned atomic (ARM Cortex-M7).
 volatile float g_gyro_z_dps_b_shared = 0.0f;
@@ -258,7 +258,7 @@ float SysAngleTurnFinePID_MaxI = ANGLE_PID_TURN_FINE_MAXI_DEFAULT;
 float SysAngleTurnFinePID_MaxO = ANGLE_PID_TURN_FINE_MAXO_DEFAULT;
 uint8 SysAnglePID_flag = 0;
 volatile int g_motion_angle_pid_mode = ANGLE_PID_DEFAULT_MODE;
-float AngleSetpoint = 0.0f; // Initialized by IMU (zf_device_imu963ra.c)
+float AngleSetpoint = 0.0f; // 由 IMU 初始化 (zf_device_imu963ra.c)
 
 // Mecanum State
 float mecanum_wheel_speed_rpm[4] = {0};
