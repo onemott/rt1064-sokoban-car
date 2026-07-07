@@ -1,5 +1,12 @@
 # Changelog
 
+## 双 IMU 零漂策略统一 — 2026-07-07
+
+### Changed
+
+- 将 IMU2 启动零漂校准对齐 IMU1: 500 次采样、2ms 间隔、直接换算 dps 后求平均。
+- IMU2 运行时 gyro 读取不再执行 10-count 原始截断, 与 IMU1 一样直接换算 dps 后扣除各自 offset。
+
 ## 角度环 5ms 同拍优化 — 2026-07-07
 
 ### Changed

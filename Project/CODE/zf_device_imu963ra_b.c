@@ -469,15 +469,8 @@ uint8 imu963ra_b_init(void) {
     rt_thread_mdelay(20); // 等待传感器获取数据
   } while (0);
 
-  for (uint16 i = 0; i < 200; i++) {
+  for (uint16 i = 0; i < 500; i++) {
 		imu963ra_b_get_gyro();
-		//===================================原始数据滤波
-		imu963ra_b_gyro_x /=10;
-		imu963ra_b_gyro_x *=10;
-		imu963ra_b_gyro_y /=10;
-		imu963ra_b_gyro_y *=10;
-		imu963ra_b_gyro_z /=10;
-		imu963ra_b_gyro_z *=10;
 
 		// 在校准/解算时转换:
 		gyro_x_dps_b = (float)imu963ra_b_gyro_x / 14.3f;
@@ -488,12 +481,12 @@ uint8 imu963ra_b_init(void) {
     IMU_offset_b[1] += gyro_y_dps_b;
     IMU_offset_b[2] += gyro_z_dps_b;
 
-    rt_thread_mdelay(10);
+    rt_thread_mdelay(2);
   }
 
-  IMU_offset_b[0] /= 200.0;
-  IMU_offset_b[1] /= 200.0;
-  IMU_offset_b[2] /= 200.0;
+  IMU_offset_b[0] /= 500.0;
+  IMU_offset_b[1] /= 500.0;
+  IMU_offset_b[2] /= 500.0;
   LOG_I("IMU963RA_B offset end.\r\n");
   rt_thread_mdelay(500);
   rt_mb_send(buzzer_mailbox, 2);
@@ -558,12 +551,12 @@ void imu963ra_b_pit_handler(void *parm)
 		imu963ra_b_get_gyro();
 //	imu963ra_b_get_mag();
 	//===================================原始数据滤波
-		imu963ra_b_gyro_x /=10;
-		imu963ra_b_gyro_x *=10;
-		imu963ra_b_gyro_y /=10;
-		imu963ra_b_gyro_y *=10;
-		imu963ra_b_gyro_z /=10;
-		imu963ra_b_gyro_z *=10;
+//		imu963ra_b_gyro_x /=10;
+//		imu963ra_b_gyro_x *=10;
+//		imu963ra_b_gyro_y /=10;
+//		imu963ra_b_gyro_y *=10;
+//		imu963ra_b_gyro_z /=10;
+//		imu963ra_b_gyro_z *=10;
 		gyro_x_dps_b = (float)imu963ra_b_gyro_x / 14.3f;
 		gyro_y_dps_b = (float)imu963ra_b_gyro_y / 14.3f;
 		gyro_z_dps_b = (float)imu963ra_b_gyro_z / 14.3f;
