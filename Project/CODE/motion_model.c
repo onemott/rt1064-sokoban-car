@@ -48,6 +48,7 @@ volatile int pp_debug_abort_flag = 0; // pp_stop 置位后请求中止正在运�
 #endif /* PP_ENABLED */
 
 CurrentPosition current_position = {0};
+volatile AccelOdomState g_accel_odom = {0};
 // 底层位置积分开关：1=持续累积编码器/里程计位移，0=临时暂停积分。
 uint8_t position_integration_enabled = 1;
 float g_target_board_offset_deg = 180.0f;
@@ -237,6 +238,139 @@ volatile int g_imu2_alive = 0;
 #endif
 float current_angle_xunji = 0;
 uint16 current_angle_start_flag = 0;
+
+#define ACCEL_ODOM_LPF_ALPHA     (0.10f)
+#define ACCEL_ODOM_DEADBAND_G    (0.020f)
+#define ACCEL_ODOM_G_TO_CMPS2    (980.665f)
+
+static uint8_t s_accel_odom_last_angle_start = 0u;
+static float s_accel_odom_prev_acc_x_cmps2 = 0.0f;
+static float s_accel_odom_prev_acc_y_cmps2 = 0.0f;
+
+static float accel_odom_deadband_g(float value_g)
+{
+    if (fabsf(value_g) < ACCEL_ODOM_DEADBAND_G) {
+        return 0.0f;
+    }
+    return value_g;
+}
+
+static void accel_odom_clear_integral(void)
+{
+    g_accel_odom.vel_x_cmps = 0.0f;
+    g_accel_odom.vel_y_cmps = 0.0f;
+    g_accel_odom.dist_x_cm = 0.0f;
+    g_accel_odom.dist_y_cm = 0.0f;
+    s_accel_odom_prev_acc_x_cmps2 = 0.0f;
+    s_accel_odom_prev_acc_y_cmps2 = 0.0f;
+}
+
+void accel_odom_reset(void)
+{
+    rt_base_t level = rt_hw_interrupt_disable();
+    g_accel_odom.acc_x_g = 0.0f;
+    g_accel_odom.acc_y_g = 0.0f;
+    accel_odom_clear_integral();
+    g_accel_odom.active = 0u;
+    g_accel_odom.initialized = 0u;
+    g_accel_odom.source = ACCEL_ODOM_SOURCE_NONE;
+    g_accel_odom.update_count = 0u;
+    s_accel_odom_last_angle_start = (current_angle_start_flag ? 1u : 0u);
+    rt_hw_interrupt_enable(level);
+}
+
+AccelOdomState accel_odom_get(void)
+{
+    AccelOdomState snapshot;
+    rt_base_t level = rt_hw_interrupt_disable();
+    snapshot.acc_x_g = g_accel_odom.acc_x_g;
+    snapshot.acc_y_g = g_accel_odom.acc_y_g;
+    snapshot.vel_x_cmps = g_accel_odom.vel_x_cmps;
+    snapshot.vel_y_cmps = g_accel_odom.vel_y_cmps;
+    snapshot.dist_x_cm = g_accel_odom.dist_x_cm;
+    snapshot.dist_y_cm = g_accel_odom.dist_y_cm;
+    snapshot.active = g_accel_odom.active;
+    snapshot.initialized = g_accel_odom.initialized;
+    snapshot.source = g_accel_odom.source;
+    snapshot.update_count = g_accel_odom.update_count;
+    rt_hw_interrupt_enable(level);
+    return snapshot;
+}
+
+void accel_odom_update(float acc_x_g, float acc_y_g, uint8_t source, float dt_s)
+{
+#if ACCEL_ODOM_ENABLED
+    float filtered_x;
+    float filtered_y;
+    float acc_x_cmps2;
+    float acc_y_cmps2;
+    float next_vel_x;
+    float next_vel_y;
+    uint8_t angle_started = (current_angle_start_flag ? 1u : 0u);
+    uint8_t active = (uint8_t)(angle_started && position_integration_enabled);
+
+    if (!g_accel_odom.initialized) {
+        g_accel_odom.acc_x_g = acc_x_g;
+        g_accel_odom.acc_y_g = acc_y_g;
+        g_accel_odom.initialized = 1u;
+    }
+
+    filtered_x = g_accel_odom.acc_x_g +
+                 ACCEL_ODOM_LPF_ALPHA * (acc_x_g - g_accel_odom.acc_x_g);
+    filtered_y = g_accel_odom.acc_y_g +
+                 ACCEL_ODOM_LPF_ALPHA * (acc_y_g - g_accel_odom.acc_y_g);
+
+    g_accel_odom.acc_x_g = filtered_x;
+    g_accel_odom.acc_y_g = filtered_y;
+    g_accel_odom.source = source;
+    g_accel_odom.update_count++;
+
+    if (!angle_started) {
+        accel_odom_clear_integral();
+        g_accel_odom.active = 0u;
+        s_accel_odom_last_angle_start = 0u;
+        return;
+    }
+
+    if (!s_accel_odom_last_angle_start) {
+        accel_odom_clear_integral();
+    }
+    s_accel_odom_last_angle_start = 1u;
+
+    if (!active) {
+        g_accel_odom.vel_x_cmps = 0.0f;
+        g_accel_odom.vel_y_cmps = 0.0f;
+        s_accel_odom_prev_acc_x_cmps2 = 0.0f;
+        s_accel_odom_prev_acc_y_cmps2 = 0.0f;
+        g_accel_odom.active = 0u;
+        return;
+    }
+
+    if (dt_s <= 0.0f) {
+        dt_s = IMU_GYRO_SAMPLE_DT_S;
+    }
+
+    acc_x_cmps2 = accel_odom_deadband_g(filtered_x) * ACCEL_ODOM_G_TO_CMPS2;
+    acc_y_cmps2 = accel_odom_deadband_g(filtered_y) * ACCEL_ODOM_G_TO_CMPS2;
+    next_vel_x = g_accel_odom.vel_x_cmps +
+                 0.5f * (s_accel_odom_prev_acc_x_cmps2 + acc_x_cmps2) * dt_s;
+    next_vel_y = g_accel_odom.vel_y_cmps +
+                 0.5f * (s_accel_odom_prev_acc_y_cmps2 + acc_y_cmps2) * dt_s;
+
+    g_accel_odom.dist_x_cm += 0.5f * (g_accel_odom.vel_x_cmps + next_vel_x) * dt_s;
+    g_accel_odom.dist_y_cm += 0.5f * (g_accel_odom.vel_y_cmps + next_vel_y) * dt_s;
+    g_accel_odom.vel_x_cmps = next_vel_x;
+    g_accel_odom.vel_y_cmps = next_vel_y;
+    s_accel_odom_prev_acc_x_cmps2 = acc_x_cmps2;
+    s_accel_odom_prev_acc_y_cmps2 = acc_y_cmps2;
+    g_accel_odom.active = 1u;
+#else
+    (void)acc_x_g;
+    (void)acc_y_g;
+    (void)source;
+    (void)dt_s;
+#endif
+}
 
 
 // Angle PID runtime variables. Initial values are centralized in the angle PID parameter block above.
@@ -4447,6 +4581,7 @@ void set_current_position_from_grid(int row, int col) {
     if (POSE_OBSERVER_ENABLED) {
         pose_observer_reset(current_position.x, current_position.y, current_angle);
     }
+    accel_odom_reset();
 
     // 初始化简化卡尔曼滤波器（关中断防止 ISR 并发访问 KF）
     {
@@ -4488,6 +4623,7 @@ void set_current_position_from_abs_grid(float row_1based, float col_1based) {
     if (POSE_OBSERVER_ENABLED) {
         pose_observer_reset(current_position.x, current_position.y, current_angle);
     }
+    accel_odom_reset();
 
     // 初始化简化卡尔曼滤波器（关中断防止 ISR 并发访问 KF）
     {
@@ -4550,6 +4686,7 @@ void reset_odometry_for_second_departure(void)
     if (POSE_OBSERVER_ENABLED) {
         pose_observer_reset(current_position.x, current_position.y, current_angle);
     }
+    accel_odom_reset();
     {
         rt_base_t level = rt_hw_interrupt_disable();
         simple_kf_init(&g_simple_kf, current_position.x, current_position.y);

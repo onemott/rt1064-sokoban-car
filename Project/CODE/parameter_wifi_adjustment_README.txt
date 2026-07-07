@@ -124,12 +124,13 @@
     ch3: current_angle (deg, 陀螺仪实时积分角度)
     ch4: current_position.x (cm, 轮子里程/位姿链路得到的全局 X)
     ch5: current_position.y (cm, 轮子里程/位姿链路得到的全局 Y)
-    ch6: acc_dist_x_cm (cm, filtered acc_x 每 1ms 二次积分距离)
-    ch7: acc_dist_y_cm (cm, filtered acc_y 每 1ms 二次积分距离)
+    ch6: accel_odom.dist_x_cm (cm, 运动层公共加速度里程计 X 距离)
+    ch7: accel_odom.dist_y_cm (cm, 运动层公共加速度里程计 Y 距离)
     注: 加速度计 ODR 由 IMU_ACCEL_SAMPLE_RATE_HZ 统一派生, 当前默认 833Hz;
         IMU963RA_ACC_SAMPLE / IMU963RA_B_ACC_SAMPLE 均为 +/-8G, CTRL1_XL=0x7C.
-        该布局启用时, IMU 1ms PIT 会读取加速度计并更新滤波/二次积分状态;
-        PWA 5ms 示波器只读取最新调试状态, 不再额外拉取加速度计寄存器.
+        ACCEL_ODOM_ENABLED=1 时, 当前有效 IMU 源的 1ms PIT 会读取加速度计并更新
+        motion_model 公共 accel_odom 状态; PWA 5ms 示波器只读取该公共状态,
+        不再拥有私有积分逻辑, 也不额外拉取加速度计寄存器.
 
   默认示波器布局 (5ms 采样, 默认 20ms 一帧发送):
     ch0 Target  ┌──────┐           ← 理论目标速度 (梯形)

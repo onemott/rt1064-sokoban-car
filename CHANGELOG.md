@@ -1,5 +1,14 @@
 # Changelog
 
+## 通用加速度里程计链路 — 2026-07-07
+
+### Changed
+
+- 将加速度二次积分从 PWA 私有调试状态迁移到 `motion_model` 公共 `AccelOdomState`, 上层可通过 `accel_odom_get()` 读取。
+- 新增结构性开关 `ACCEL_ODOM_ENABLED`, 当前有效 IMU 源每 1ms 更新一次公共加速度里程计; IMU2_ONLY 下由 IMU2 写入, FUSION 下避免双 IMU 重复积分。
+- PWA IMU_RAW 继续显示 `gyro_z / filtered acc_x / filtered acc_y / current_angle / current_position.x / current_position.y / accel_odom.x / accel_odom.y`, 其中 ch4/ch5 为原轮子里程, ch6/ch7 为新加速度里程。
+- 加速度里程计跟随已有里程计启停语义: `current_angle_start_flag=0` 清零整段加速度距离, `position_integration_enabled=0` 暂停距离累积并清速度。
+
 ## PWA IMU_RAW 加速度积分距离 — 2026-07-07
 
 ### Changed

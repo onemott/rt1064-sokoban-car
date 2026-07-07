@@ -18,6 +18,17 @@
 #endif
 #define PWA_ENABLED  (1)
 
+/* 加速度里程计总开关。
+ *   0 = 不在 IMU PIT 中读取加速度计, 运动层加速度里程计保持 0。
+ *   1 = 当前有效 IMU 源每 1ms 读取 acc_x/acc_y, 更新 motion_model 公共加速度里程计。
+ *
+ * 这是结构性代码路径开关, 不是调参入口。PWA 仅显示该公共状态, 不拥有积分逻辑。
+ */
+#ifdef ACCEL_ODOM_ENABLED
+#error "ACCEL_ODOM_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define ACCEL_ODOM_ENABLED  (1)
+
 /* 陀螺仪角速度源选择。
  *
  *   IMU_GYRO_SOURCE_IMU1_ONLY  = 只初始化/采样 IMU1 (PIT_CH1)，current_angle 由 IMU1 积分。

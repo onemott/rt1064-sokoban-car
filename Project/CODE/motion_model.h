@@ -66,7 +66,7 @@ extern "C" {
 //     速度阶跃单轮: target / feedback / error / PID out / wheel / running / remaining_ms
 //     用于单轮细调; 观察轮由 speed_control.h::PID_TUNING_SPEED_STEP_VIEW_WHEEL 选择.
 //   PWA_OSC_LAYOUT_IMU_RAW:
-//     IMU+里程对照: gyro_z / filtered acc_x/y / current_angle / current_position x/y / acc_integral x/y.
+//     IMU+里程对照: gyro_z / filtered acc_x/y / current_angle / current_position x/y / accel_odom x/y.
 #define PWA_OSC_LAYOUT_DEFAULT                  (0)
 #define PWA_OSC_LAYOUT_ANGLE_PID                (1)
 #define PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY       (2)
@@ -768,7 +768,25 @@ typedef struct {
     float y;
 } PathPoint;
 
+#define ACCEL_ODOM_SOURCE_NONE  (0u)
+#define ACCEL_ODOM_SOURCE_IMU1  (1u)
+#define ACCEL_ODOM_SOURCE_IMU2  (2u)
+
+typedef struct {
+    float acc_x_g;          /* filtered, offset-removed body X acceleration */
+    float acc_y_g;          /* filtered, offset-removed body Y acceleration */
+    float vel_x_cmps;       /* acceleration-integrated X velocity */
+    float vel_y_cmps;       /* acceleration-integrated Y velocity */
+    float dist_x_cm;        /* acceleration-integrated X distance for current active run */
+    float dist_y_cm;        /* acceleration-integrated Y distance for current active run */
+    uint8_t active;         /* current_angle_start_flag && position_integration_enabled */
+    uint8_t initialized;    /* filter has received at least one sample */
+    uint8_t source;         /* ACCEL_ODOM_SOURCE_* */
+    uint32_t update_count;  /* accepted IMU acceleration samples */
+} AccelOdomState;
+
 extern CurrentPosition current_position;
+extern volatile AccelOdomState g_accel_odom;
 extern float current_angle;
 extern float current_angle_xunji;
 extern uint16 current_angle_start_flag;
@@ -835,6 +853,9 @@ extern int g_motion_profile_bucket;
 extern int g_last_effective_bucket;
 
 // --- Core Motion Functions ---
+void accel_odom_reset(void);
+void accel_odom_update(float acc_x_g, float acc_y_g, uint8_t source, float dt_s);
+AccelOdomState accel_odom_get(void);
 void update_position(float speed_fl, float speed_fr, float speed_rl, float speed_rr, float dt);
 void mecanum_apply_wheel_speed_rpm(const float w[4]);
 void mecanum_update_closed_loop(void);

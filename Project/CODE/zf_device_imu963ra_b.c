@@ -565,7 +565,7 @@ MSH_CMD_EXPORT(set_boot_angle_b, Set initial IMU2 robot angle before start);
 
 void imu963ra_b_pit_handler(void *parm)
 {
-#if PWA_ENABLED && (PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_IMU_RAW)
+#if ACCEL_ODOM_ENABLED
 		imu963ra_b_get_acc();
 #endif
 		imu963ra_b_get_gyro();
@@ -574,15 +574,15 @@ void imu963ra_b_pit_handler(void *parm)
 //		gyro_x_dps_b = (float)imu963ra_b_gyro_x / 14.3f;
 //		gyro_y_dps_b = (float)imu963ra_b_gyro_y / 14.3f;
 		gyro_z_dps_b = (float)imu963ra_b_gyro_z / 14.3f;
-#if PWA_ENABLED && (PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_IMU_RAW)
+#if ACCEL_ODOM_ENABLED
         {
             float acc_x_g = imu963ra_b_acc_transition(imu963ra_b_acc_x) - IMU_acc_offset_b[0];
             float acc_y_g = imu963ra_b_acc_transition(imu963ra_b_acc_y) - IMU_acc_offset_b[1];
 #if IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU2_ONLY
-            pwa_imu_acc_debug_update(acc_x_g, acc_y_g, IMU_GYRO_SAMPLE_DT_S);
+            accel_odom_update(acc_x_g, acc_y_g, ACCEL_ODOM_SOURCE_IMU2, IMU_GYRO_SAMPLE_DT_S);
 #elif IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_FUSION
             if (!g_imu1_alive) {
-                pwa_imu_acc_debug_update(acc_x_g, acc_y_g, IMU_GYRO_SAMPLE_DT_S);
+                accel_odom_update(acc_x_g, acc_y_g, ACCEL_ODOM_SOURCE_IMU2, IMU_GYRO_SAMPLE_DT_S);
             }
 #endif
         }

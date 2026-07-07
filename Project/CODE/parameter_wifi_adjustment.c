@@ -618,93 +618,6 @@ static float pwa_angle_debug_wrap_error(float error_deg)
     return error_deg;
 }
 
-#if PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_IMU_RAW
-#define PWA_IMU_ACC_LPF_ALPHA        (0.10f)
-#define PWA_IMU_ACC_DEADBAND_G       (0.020f)
-#define PWA_IMU_ACC_G_TO_CMPS2       (980.665f)
-
-typedef struct
-{
-    float acc_x_g;
-    float acc_y_g;
-    float vel_x_cmps;
-    float vel_y_cmps;
-    float dist_x_cm;
-    float dist_y_cm;
-    float prev_acc_x_cmps2;
-    float prev_acc_y_cmps2;
-    uint8 initialized;
-} PwaImuAccDebugState;
-
-static volatile PwaImuAccDebugState s_pwa_imu_acc_debug;
-
-static float pwa_imu_acc_deadband(float value_g)
-{
-    if (fabsf(value_g) < PWA_IMU_ACC_DEADBAND_G)
-    {
-        return 0.0f;
-    }
-    return value_g;
-}
-
-void pwa_imu_acc_debug_update(float acc_x_g, float acc_y_g, float dt_s)
-{
-    float filtered_x;
-    float filtered_y;
-    float acc_x_cmps2;
-    float acc_y_cmps2;
-    float next_vel_x;
-    float next_vel_y;
-
-    if (!s_pwa_imu_acc_debug.initialized)
-    {
-        s_pwa_imu_acc_debug.acc_x_g = acc_x_g;
-        s_pwa_imu_acc_debug.acc_y_g = acc_y_g;
-        s_pwa_imu_acc_debug.initialized = 1u;
-    }
-
-    filtered_x = s_pwa_imu_acc_debug.acc_x_g +
-                 PWA_IMU_ACC_LPF_ALPHA * (acc_x_g - s_pwa_imu_acc_debug.acc_x_g);
-    filtered_y = s_pwa_imu_acc_debug.acc_y_g +
-                 PWA_IMU_ACC_LPF_ALPHA * (acc_y_g - s_pwa_imu_acc_debug.acc_y_g);
-
-    s_pwa_imu_acc_debug.acc_x_g = filtered_x;
-    s_pwa_imu_acc_debug.acc_y_g = filtered_y;
-
-    if (current_angle_start_flag == 0)
-    {
-        s_pwa_imu_acc_debug.vel_x_cmps = 0.0f;
-        s_pwa_imu_acc_debug.vel_y_cmps = 0.0f;
-        s_pwa_imu_acc_debug.dist_x_cm = 0.0f;
-        s_pwa_imu_acc_debug.dist_y_cm = 0.0f;
-        s_pwa_imu_acc_debug.prev_acc_x_cmps2 = 0.0f;
-        s_pwa_imu_acc_debug.prev_acc_y_cmps2 = 0.0f;
-        return;
-    }
-
-    if (dt_s <= 0.0f)
-    {
-        dt_s = IMU_GYRO_SAMPLE_DT_S;
-    }
-
-    acc_x_cmps2 = pwa_imu_acc_deadband(filtered_x) * PWA_IMU_ACC_G_TO_CMPS2;
-    acc_y_cmps2 = pwa_imu_acc_deadband(filtered_y) * PWA_IMU_ACC_G_TO_CMPS2;
-    next_vel_x = s_pwa_imu_acc_debug.vel_x_cmps +
-                 0.5f * (s_pwa_imu_acc_debug.prev_acc_x_cmps2 + acc_x_cmps2) * dt_s;
-    next_vel_y = s_pwa_imu_acc_debug.vel_y_cmps +
-                 0.5f * (s_pwa_imu_acc_debug.prev_acc_y_cmps2 + acc_y_cmps2) * dt_s;
-
-    s_pwa_imu_acc_debug.dist_x_cm +=
-        0.5f * (s_pwa_imu_acc_debug.vel_x_cmps + next_vel_x) * dt_s;
-    s_pwa_imu_acc_debug.dist_y_cm +=
-        0.5f * (s_pwa_imu_acc_debug.vel_y_cmps + next_vel_y) * dt_s;
-    s_pwa_imu_acc_debug.vel_x_cmps = next_vel_x;
-    s_pwa_imu_acc_debug.vel_y_cmps = next_vel_y;
-    s_pwa_imu_acc_debug.prev_acc_x_cmps2 = acc_x_cmps2;
-    s_pwa_imu_acc_debug.prev_acc_y_cmps2 = acc_y_cmps2;
-}
-#endif /* PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_IMU_RAW */
-
 #if PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_ANGLE_PID
 static float pwa_angle_debug_gyro_z_dps(void)
 {
@@ -733,23 +646,26 @@ typedef struct
     float acc_dist_y_cm;
 } PwaImuRawSnapshot;
 
+static void pwa_imu_raw_fill_accel_odom(PwaImuRawSnapshot *snap)
+{
+    AccelOdomState odom = accel_odom_get();
+    snap->acc_x_g = odom.acc_x_g;
+    snap->acc_y_g = odom.acc_y_g;
+    snap->acc_dist_x_cm = odom.dist_x_cm;
+    snap->acc_dist_y_cm = odom.dist_y_cm;
+}
+
 static void pwa_imu_raw_read_imu1(PwaImuRawSnapshot *snap)
 {
     snap->gyro_z_dps = imu963ra_gyro_transition(imu963ra_gyro_z) - IMU_offset[2];
-    snap->acc_x_g = s_pwa_imu_acc_debug.acc_x_g;
-    snap->acc_y_g = s_pwa_imu_acc_debug.acc_y_g;
-    snap->acc_dist_x_cm = s_pwa_imu_acc_debug.dist_x_cm;
-    snap->acc_dist_y_cm = s_pwa_imu_acc_debug.dist_y_cm;
+    pwa_imu_raw_fill_accel_odom(snap);
 }
 
 #if IMU2_ENABLED
 static void pwa_imu_raw_read_imu2(PwaImuRawSnapshot *snap)
 {
     snap->gyro_z_dps = imu963ra_b_gyro_transition(imu963ra_b_gyro_z) - IMU_offset_b[2];
-    snap->acc_x_g = s_pwa_imu_acc_debug.acc_x_g;
-    snap->acc_y_g = s_pwa_imu_acc_debug.acc_y_g;
-    snap->acc_dist_x_cm = s_pwa_imu_acc_debug.dist_x_cm;
-    snap->acc_dist_y_cm = s_pwa_imu_acc_debug.dist_y_cm;
+    pwa_imu_raw_fill_accel_odom(snap);
 }
 #endif
 
@@ -775,10 +691,7 @@ static PwaImuRawSnapshot pwa_imu_raw_snapshot(void)
         pwa_imu_raw_read_imu2(&imu2);
 #endif
         snap.gyro_z_dps = (imu1.gyro_z_dps + imu2.gyro_z_dps) * 0.5f;
-        snap.acc_x_g = s_pwa_imu_acc_debug.acc_x_g;
-        snap.acc_y_g = s_pwa_imu_acc_debug.acc_y_g;
-        snap.acc_dist_x_cm = s_pwa_imu_acc_debug.dist_x_cm;
-        snap.acc_dist_y_cm = s_pwa_imu_acc_debug.dist_y_cm;
+        pwa_imu_raw_fill_accel_odom(&snap);
     } else if (g_imu1_alive) {
         pwa_imu_raw_read_imu1(&snap);
 #if IMU2_ENABLED

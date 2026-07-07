@@ -74,8 +74,8 @@
  *   ch3: current_angle
  *   ch4: current_position.x (cm, 轮子里程/位姿链路)
  *   ch5: current_position.y (cm, 轮子里程/位姿链路)
- *   ch6: acc_dist_x_cm (filtered acc_x 二次积分距离)
- *   ch7: acc_dist_y_cm (filtered acc_y 二次积分距离)
+ *   ch6: accel_odom.dist_x_cm (cm, 运动层公共加速度里程计)
+ *   ch7: accel_odom.dist_y_cm (cm, 运动层公共加速度里程计)
  */
 
 /* ---- 示波器环形缓冲区 (5ms PIT_CH0 中断采样, PWA 线程降频发送) ----
@@ -87,9 +87,6 @@
 
 /* 5ms 中断采样入口. 由 PIT_CH0 handler 在 PID_thread_entry_1 之后调用. */
 void pwa_osc_sample(void);
-
-/* IMU_RAW 调试积分入口: IMU 1ms PIT 喂入已扣零漂的 acc_x/acc_y(g). */
-void pwa_imu_acc_debug_update(float acc_x_g, float acc_y_g, float dt_s);
 
 /* ---- 参数组合页 (上位机 ch8 发送 0..26 选择页面) ----
  *   combo 0-3: 4 方向 4 轮同步 PID+bias (快速调参, ch1-3=kp/ki/kd 4轮同步, ch4-7=bias)
