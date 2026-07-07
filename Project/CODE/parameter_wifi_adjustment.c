@@ -611,7 +611,6 @@ static uint8 pwa_oscilloscope_send(void)
     return 0u;
 }
 
-#if PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_ANGLE_PID
 static float pwa_angle_debug_wrap_error(float error_deg)
 {
     while (error_deg > 180.0f) error_deg -= 360.0f;
@@ -619,6 +618,7 @@ static float pwa_angle_debug_wrap_error(float error_deg)
     return error_deg;
 }
 
+#if PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_ANGLE_PID
 static float pwa_angle_debug_gyro_z_dps(void)
 {
     return motion_gyro_z_dps_get();

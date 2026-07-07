@@ -1,5 +1,12 @@
 # Changelog
 
+## PWA IMU_RAW 角度误差编译修复 — 2026-07-07
+
+### Fixed
+
+- 修复 `PWA_OSC_LAYOUT_IMU_RAW` 下调用 `pwa_angle_debug_wrap_error()` 时函数被 `PWA_OSC_LAYOUT_ANGLE_PID` 条件编译隐藏导致的 C99 编译错误。
+- 核查 PWA 示波器仍按 V1 8 通道 float 帧发送: `0xAA | (0x10|8) | checksum | 36 | 8*float`。
+
 ## PWA IMU_RAW 角度通道替换 — 2026-07-07
 
 ### Changed
