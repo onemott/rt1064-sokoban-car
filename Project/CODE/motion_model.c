@@ -9,11 +9,10 @@
 // HOLD: 行进航向保持, 使用角度误差回正 + gyro_z 角速度阻尼.
 // Agent 规则: 本区是调参值, 未经用户明确要求不得擅自改数值.
 // 2026-07-07: 角度环从 20ms 提到 5ms 后, 默认值按离散周期等效缩放:
-//   Kp/MaxO/DeadZone 不变; Ki *= 0.25; Kd *= 4; MaxI *= 4.
 // ============================================================
-#define ANGLE_PID_HOLD_KP_DEFAULT        (1.0f)  // hKp: 作用在航向角度偏差 error(deg) 上, 负责把车头拉回目标航向.
+#define ANGLE_PID_HOLD_KP_DEFAULT        (0.875f)  // hKp: 作用在航向角度偏差 error(deg) 上, 负责把车头拉回目标航向.
 #define ANGLE_PID_HOLD_KI_DEFAULT        (0.0f)   // hKi: 作用在角度偏差积分上, 用于消除长期小偏差; 0 表示关闭积分.
-#define ANGLE_PID_HOLD_KD_DEFAULT        (1.5f)  // hKd: 不是角度误差差分, 而是 |hKd| * gyro_z * dt 的角速度阻尼.
+#define ANGLE_PID_HOLD_KD_DEFAULT        (1.45f)  // hKd: 不是角度误差差分, 而是 |hKd| * gyro_z * dt 的角速度阻尼.
 #define ANGLE_PID_HOLD_MAXI_DEFAULT      (0.0f)   // hMI: 角度偏差积分限幅; hKi=0 时通常可保持 0.
 #define ANGLE_PID_HOLD_MAXO_DEFAULT      (3.0f)   // hMO: HOLD 输出限幅, 最终叠加到 final_omega 作为航向修正角速度.
 #define ANGLE_PID_HOLD_DEADZONE_DEFAULT  (0.0f)   // hDb: 角度偏差输入死区(deg), 死区内只保留 gyro_z 角速度阻尼.
@@ -412,7 +411,7 @@ MotionProfileConfig g_profile_grid[3][2] = {
     // bucket = MOTION_BUCKET_LONG   (LONG x FWD_BACK / LONG x LATERAL)
     { {2.0f, 4.0f, 1.5f, 8.0f}, {2.0f, 4.0f, 1.5f, 8.0f} },
     // bucket = MOTION_BUCKET_SHORT  (SHORT x FWD_BACK / SHORT x LATERAL)
-    { {2.0f, 3.0f, 1.5f, 0.0f}, {2.0f, 3.0f, 1.5f, 0.0f} },
+    { {2.0f, 3.0f, 1.5f, 0.0f}, {2.0f, 1.5f, 1.5f, 0.0f} },
 
 };
 
@@ -2563,22 +2562,34 @@ float custom_angle_trs(int16 degree) {
     return rad;
 }
 
+static inline float motion_body_fwd_correction(float v_fwd)
+{
+    return (v_fwd >= 0.0f) ? BODY_FWD_CORRECTION : BODY_BACK_CORRECTION;
+}
+
+static inline float motion_body_left_correction(float v_left)
+{
+    return (v_left >= 0.0f) ? BODY_LEFT_CORRECTION : BODY_RIGHT_CORRECTION;
+}
+
 // --- Positioning ---
 // 把 4 轮角速度 (rad/s) → 底盘坐标系 vx_fwd / vy_left (m/s) → 全局 x/y 积分。
 // 符号链（与 apply_mecanum_kinematics 对称）：
 //   speed_fl/fr/rl/rr : 4 轮编码器测得角速度，正负号 = 编码器原始读数方向
 //   v_fwd / v_left    : 底盘坐标系速度，fwd=+x 朝前，left=+y 朝左
 //   硬件方向补偿统一为 -1（2026-07-06 正式发车实测: fwd/left 均与底盘语义反向）；
-//   FORWARD_CORRECTION / LATERAL_CORRECTION 是物理参数（轮径、齿比）补偿系数。
+//   BODY_*_CORRECTION 是四向物理参数（轮径、齿比、方向摩擦）补偿系数。
 void update_position(float speed_fl, float speed_fr, float speed_rl, float speed_rr, float dt) {
     // 1. Inverse Kinematics for Mecanum (Robot Frame Velocities)
     // Robot Frame: Forward (vx), Left (vy)
     float v_fwd = (speed_fl + speed_fr + speed_rl + speed_rr) / 4.0f;   // 4 轮角速度平均 → 车体纵向速度 (rad/s·r)
     float v_left = (-speed_fl + speed_fr + speed_rl - speed_rr) / 4.0f; // 麦轮反扭: 左/右侧反向求和 → 车体横向速度 (rad/s·r)
+    float body_fwd = -v_fwd;
+    float body_left = -v_left;
 
-    // 纵向和横向偏差补偿 (Odometry Path: Multiply)
-    v_fwd = -v_fwd * FORWARD_CORRECTION;   // 硬件方向补偿 * 物理参数修正
-    v_left = -v_left * LATERAL_CORRECTION; // 硬件方向补偿 * 物理参数修正
+    // 四向偏差补偿 (Odometry Path: Multiply)
+    v_fwd = body_fwd * motion_body_fwd_correction(body_fwd);     // 硬件方向补偿 * 物理参数修正
+    v_left = body_left * motion_body_left_correction(body_left); // 硬件方向补偿 * 物理参数修正
 
     s_encoder_vx_body_cmps = v_fwd * 100.0f;  // m/s → cm/s，喂给位姿观测器/KF
     s_encoder_vy_body_cmps = v_left * 100.0f; // m/s → cm/s，喂给位姿观测器/KF
@@ -2651,9 +2662,9 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
 //   Control Path 用除法 (Divide) 还原，与 Odometry Path 的乘法 (Multiply) 对称。
 static void apply_mecanum_kinematics(float vx, float vy, float omega)
 {
-    // 纵向和横向偏差补偿 (Control Path: Divide)
-    vx = -vx / FORWARD_CORRECTION;   // 硬件方向补偿 / 物理参数修正
-    vy = -vy / LATERAL_CORRECTION;   // 硬件方向补偿 / 物理参数修正
+    // 四向偏差补偿 (Control Path: Divide)
+    vx = -vx / motion_body_fwd_correction(vx);   // 硬件方向补偿 / 物理参数修正
+    vy = -vy / motion_body_left_correction(vy);  // 硬件方向补偿 / 物理参数修正
 
     float sumL = Lx + Ly;            // 车体几何半轴之和 (m)
     // 1. Inverse Kinematics (麦轮正运动学逆解)

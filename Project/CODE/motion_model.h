@@ -72,7 +72,7 @@ extern "C" {
 #define PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY       (2)
 #define PWA_OSC_LAYOUT_SPEED_STEP_SINGLE        (3)
 #define PWA_OSC_LAYOUT_IMU_RAW                  (4)
-#define PWA_OSC_LAYOUT_MODE                     PWA_OSC_LAYOUT_IMU_RAW
+#define PWA_OSC_LAYOUT_MODE                     PWA_OSC_LAYOUT_DEFAULT
 // [key-turn-pid-debug] KEY1 TURN-only 调试入口
 //   1 = KEY1 走 solver_test_turn_angle_only 前自动打开角度积分 + TURN 角度环。
 //   0 = KEY1 不触发 TURN-only 调试。调 HOLD 航向保持时保持 0, 改用 ENABLE_DEPART_DIR_KEYS 选发车方向。
@@ -89,7 +89,7 @@ extern "C" {
 //   执行链路: 平移走 move_to_position_continuous(), 转向走 solver 的 turn_to_angle 同款包装；
 //   每段平移前按正式 execute_plan_step_by_step 同款规则设置 bucket / speed PID direction / trust。
 #define POSITION_LOOP_EXPERIMENT_ENABLED        (0)
-#define POSITION_LOOP_EXPERIMENT_SEQUENCE       "U100R100T90L100F90D100"
+#define POSITION_LOOP_EXPERIMENT_SEQUENCE       "R100"
 // [start-zone-key-control-simple 2026-06-12] main.c KEY1/3 触发块里发车方向预编译开关
 //   0 = 屏蔽. KEY1/3 走老调试逻辑 (solver_test_turn_angle_only / semantic_manual_continue)
 //   1 = 启用. KEY1 → g_depart_direction = 1 (BACK, 全局 -Y, 日志 UP),
@@ -139,8 +139,18 @@ extern "C" {
 #define Ly                  (0.1000f)  // 车体几何参数(m)：横向半轴
 #define GRID_X_UNIT         (20.0f)    // 地图 X 方向单格尺寸(cm)
 #define GRID_Y_UNIT         (20.0f)    // 地图 Y 方向单格尺寸(cm)
-#define FORWARD_CORRECTION  (1.0f) // 纵向校准系数（物理参数修正后重置）
-#define LATERAL_CORRECTION  (1.0f) // 横向校准系数（物理参数修正后重置）
+#define FORWARD_CORRECTION  (0.95f) // 纵向校准系数（物理参数修正后重置）
+#define LATERAL_CORRECTION  (0.86f) // 横向校准系数（物理参数修正后重置）
+// 四向车体校准系数：默认继承旧两轴系数，保持当前行为不变。
+// 需要分方向标定时只改下面四项；旧两轴宏可继续作为前/后、左/右的共同基准。
+#define BODY_FWD_CORRECTION    (FORWARD_CORRECTION) // v_fwd > 0: 小车实际前进
+#define BODY_BACK_CORRECTION   (FORWARD_CORRECTION) // v_fwd < 0: 小车实际后退
+#define BODY_LEFT_CORRECTION   (LATERAL_CORRECTION) // v_left > 0: 小车实际左移
+#define BODY_RIGHT_CORRECTION  (LATERAL_CORRECTION) // v_left < 0: 小车实际右移
+/*
+实车实际走了 100cm，里程计只显示 90cm：对应方向系数调大，约 旧值 * 100 / 90
+实车实际走了 100cm，里程计显示 110cm：对应方向系数调小，约 旧值 * 100 / 110
+*/
 // ENCODER_LINES 按 ENCODER_MODE_QUAD 切换 (2026-06-27 增):
 //   0 = 1024 (原值, 方向编码器下 IP 只数 PULSE 上升沿, 1 物理线 = 1 计数)
 //   1 = 4096 (真正交 mode 下 IP 4x 解码, 1 物理线 = 4 计数)
