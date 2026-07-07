@@ -71,9 +71,9 @@
  *   ch0: gyro_z_dps
  *   ch1: acc_x_g (已扣启动静止 X offset)
  *   ch2: acc_y_g (已扣启动静止 Y offset)
- *   ch3: acc_x_offset_g
- *   ch4: acc_y_offset_g
- *   ch5: acc_odr_hz
+ *   ch3: current_angle
+ *   ch4: AngleSetpoint
+ *   ch5: wrap 后角度误差
  *   ch6: source (0=none, 1=IMU1, 2=IMU2, 3=fused)
  *   ch7: valid (0/1)
  */

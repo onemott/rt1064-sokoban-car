@@ -1,5 +1,12 @@
 # Changelog
 
+## PWA IMU_RAW 角度通道替换 — 2026-07-07
+
+### Changed
+
+- PWA IMU_RAW 不再显示 `acc_x_offset_g`、`acc_y_offset_g`、`acc_odr_hz`。
+- `ch3/ch4/ch5` 改为 `current_angle`、`AngleSetpoint`、wrap 后 `angle_error`, 便于同屏观察 Z 轴角速度、X/Y 加速度与角度状态。
+
 ## IMU 加速度 833Hz 与 X/Y 零漂 — 2026-07-07
 
 ### Changed
