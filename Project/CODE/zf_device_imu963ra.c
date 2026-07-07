@@ -1,6 +1,7 @@
 #include "My_all_headfile.h" 
 
 float IMU_offset[3]={0};//陀螺仪零偏值
+float IMU_acc_offset[2]={0};//加速度计 X/Y 静止零偏值, 单位 g
 
 int16 imu963ra_gyro_x = 0, imu963ra_gyro_y = 0, imu963ra_gyro_z = 0;
 int16 imu963ra_acc_x = 0, imu963ra_acc_y = 0, imu963ra_acc_z = 0;
@@ -264,22 +265,22 @@ void imu963ra_get_mag(void) {
 //-------------------------------------------------------------------------------------------------------------------
 float imu963ra_acc_transition(int16 acc_value) {
   float acc_data = 0;
-  switch (IMU963RA_ACC_SAMPLE) {
-  case 0x30:
+  switch (IMU963RA_ACC_SAMPLE & 0x0C) {
+  case 0x00:
     acc_data = (float)acc_value / 16393;
-    break; // 0x30 加速度计量程为:±2G      获取到的加速度计数据 除以 16393
+    break; // 加速度计量程为:±2G      获取到的加速度计数据 除以 16393
            // 即可转换为实际物理数据，单位为g(m/s^2)
-  case 0x38:
+  case 0x08:
     acc_data = (float)acc_value / 8197;
-    break; // 0x38 加速度计量程为:±4G      获取到的加速度计数据 除以 8197 即可
+    break; // 加速度计量程为:±4G      获取到的加速度计数据 除以 8197 即可
            // 转换为实际物理数据，单位为g(m/s^2)
-  case 0x3C:
+  case 0x0C:
     acc_data = (float)acc_value / 4098;
-    break; // 0x3C 加速度计量程为:±8G      获取到的加速度计数据 除以 4098 即可
+    break; // 加速度计量程为:±8G      获取到的加速度计数据 除以 4098 即可
            // 转换为实际物理数据，单位为g(m/s^2)
-  case 0x34:
+  case 0x04:
     acc_data = (float)acc_value / 2049;
-    break; // 0x34 加速度计量程为:±16G     获取到的加速度计数据 除以 2049 即可
+    break; // 加速度计量程为:±16G     获取到的加速度计数据 除以 2049 即可
            // 转换为实际物理数据，单位为g(m/s^2)
   default:
     break;
@@ -389,7 +390,7 @@ uint8 imu963ra_init(void) {
                                      0x03); // 开启数据中断 加速度数据就绪中断
     imu963ra_write_acc_gyro_register(
         IMU963RA_CTRL1_XL,
-        IMU963RA_ACC_SAMPLE); // 设置加速度计量程±8G以及输出数据速率52Hz
+        IMU963RA_ACC_SAMPLE); // 设置加速度计量程±8G以及输出数据速率 IMU_ACCEL_SAMPLE_RATE_HZ
                               // 以及加速度信息从第一个滤波器输出
     // IMU963RA_CTRL1_XL 寄存器
     // 设置为:0x30 加速度计量程为:±2G      获取到的加速度计数据
@@ -422,7 +423,7 @@ uint8 imu963ra_init(void) {
     imu963ra_write_acc_gyro_register(IMU963RA_CTRL5_C,
                                      0x00); // 加速度计高通滤波器配置
     imu963ra_write_acc_gyro_register(
-        IMU963RA_CTRL6_C, 0x00); // 设置陀螺计量程为正常模式 角速度低通滤波 133hz
+        IMU963RA_CTRL6_C, 0x00); // 保持加速度计/陀螺仪 high-performance 模式
     imu963ra_write_acc_gyro_register(IMU963RA_CTRL7_G,
                                      0x00); // 设置陀螺仪测量模式 关闭高通滤波
     imu963ra_write_acc_gyro_register(IMU963RA_CTRL9_XL, 0x01); // 关闭I3C接口
@@ -466,13 +467,20 @@ uint8 imu963ra_init(void) {
   } while (0);
 
   rt_thread_mdelay(IMU963RA_OFFSET_WARMUP_MS);
+  IMU_offset[0] = 0.0f;
+  IMU_offset[1] = 0.0f;
+  IMU_offset[2] = 0.0f;
+  IMU_acc_offset[0] = 0.0f;
+  IMU_acc_offset[1] = 0.0f;
   for (uint16 i = 0; i < IMU963RA_OFFSET_DISCARD_SAMPLES; i++) {
 		imu963ra_get_gyro();
+		imu963ra_get_acc();
     rt_thread_mdelay(IMU963RA_OFFSET_SAMPLE_DELAY_MS);
   }
 
   for (uint16 i = 0; i < IMU963RA_OFFSET_SAMPLE_COUNT; i++) {
 		imu963ra_get_gyro();
+		imu963ra_get_acc();
 
 		// 在校准/解算时转换：
 //		gyro_x_dps = (float)imu963ra_gyro_x / 14.3f;
@@ -482,6 +490,8 @@ uint8 imu963ra_init(void) {
 //    IMU_offset[0] += gyro_x_dps;
 //    IMU_offset[1] += gyro_y_dps;
     IMU_offset[2] += gyro_z_dps;
+    IMU_acc_offset[0] += imu963ra_acc_transition(imu963ra_acc_x);
+    IMU_acc_offset[1] += imu963ra_acc_transition(imu963ra_acc_y);
 
     rt_thread_mdelay(IMU963RA_OFFSET_SAMPLE_DELAY_MS);
   }
@@ -489,6 +499,8 @@ uint8 imu963ra_init(void) {
   IMU_offset[0] /= (float)IMU963RA_OFFSET_SAMPLE_COUNT;
   IMU_offset[1] /= (float)IMU963RA_OFFSET_SAMPLE_COUNT;
   IMU_offset[2] /= (float)IMU963RA_OFFSET_SAMPLE_COUNT;
+  IMU_acc_offset[0] /= (float)IMU963RA_OFFSET_SAMPLE_COUNT;
+  IMU_acc_offset[1] /= (float)IMU963RA_OFFSET_SAMPLE_COUNT;
   LOG_I("IMU963RA offset end.\r\n");
   rt_thread_mdelay(500);
   rt_mb_send(buzzer_mailbox, 2);

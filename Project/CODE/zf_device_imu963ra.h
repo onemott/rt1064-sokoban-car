@@ -25,6 +25,23 @@ extern "C" {
 #define IMU963RA_OFFSET_SAMPLE_COUNT                (200u)
 #define IMU963RA_OFFSET_SAMPLE_DELAY_MS             (10u)
 
+// IMU1/IMU2 共用加速度计 ODR。CTRL1_XL 保持 +/-8G, 只由这里选择 ODR.
+#ifndef IMU_ACCEL_SAMPLE_RATE_HZ
+#define IMU_ACCEL_SAMPLE_RATE_HZ                    (833u)
+#endif
+
+#define IMU963RA_ACC_RANGE_8G_BITS                  (0x0C)
+
+#if (IMU_ACCEL_SAMPLE_RATE_HZ == 52u)
+#define IMU963RA_ACC_ODR_BITS                       (0x30)
+#elif (IMU_ACCEL_SAMPLE_RATE_HZ == 833u)
+#define IMU963RA_ACC_ODR_BITS                       (0x70)
+#else
+#error "IMU_ACCEL_SAMPLE_RATE_HZ 只支持 52u 或 833u"
+#endif
+
+#define IMU963RA_ACC_SAMPLE                         (IMU963RA_ACC_ODR_BITS | IMU963RA_ACC_RANGE_8G_BITS)
+
 //================================================Internal Register Addresses of IMU963RA================================================
 #define IMU963RA_DEV_ADDR                           0x6B                        
 #define IMU963RA_SPI_W                              0x00
@@ -175,9 +192,6 @@ extern "C" {
 #error "IMU_GYRO_SAMPLE_RATE_HZ 只支持 1000u 或 2000u"
 #endif
 
-// CTRL1_XL: 加速度计 ODR 52Hz, +/-8G。CTRL2_G 由 IMU_GYRO_SAMPLE_RATE_HZ 选择。
-#define IMU963RA_ACC_SAMPLE                         (0x3C)
-
 #define IMU963RA_MAG_SAMPLE                         (0x19)                      
 
 //================================================Internal Register Addresses of IMU963RA================================================
@@ -197,6 +211,7 @@ float imu963ra_gyro_transition(int16 gyro_value) ;
 float imu963ra_mag_transition(int16 mag_value) ;
 
 extern float IMU_offset[3];
+extern float IMU_acc_offset[2];
 
 extern float gyro_x_dps ;     // 物理单位：度/秒
 extern float gyro_y_dps ;     // 物理单位：度/秒

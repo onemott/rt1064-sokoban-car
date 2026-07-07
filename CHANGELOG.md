@@ -1,5 +1,14 @@
 # Changelog
 
+## IMU 加速度 833Hz 与 X/Y 零漂 — 2026-07-07
+
+### Changed
+
+- 新增结构性宏 `IMU_ACCEL_SAMPLE_RATE_HZ`, 当前设为 `833u`; `IMU963RA_ACC_SAMPLE` / `IMU963RA_B_ACC_SAMPLE` 由它派生为 `CTRL1_XL=0x7C` (`+/-8G`, 833Hz)。
+- 加速度换算改为按量程位判断, ODR 从 52Hz 提高到 833Hz 后仍沿用 `+/-8G` 灵敏度。
+- IMU1/IMU2 启动零漂校准同时采集加速度计 X/Y 静止 offset, PWA IMU_RAW 显示的 `acc_x_g` / `acc_y_g` 已扣除对应 offset。
+- PWA IMU_RAW 布局聚焦 `gyro_z`、`acc_x`、`acc_y`, 并补充 `acc_x_offset`、`acc_y_offset`、`acc_odr_hz`、`source`、`valid`。
+
 ## PWA IMU 三轴示波器布局 — 2026-07-07
 
 ### Added

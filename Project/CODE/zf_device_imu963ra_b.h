@@ -29,8 +29,8 @@ extern "C" {
 
 #define IMU963RA_B_TIMEOUT_COUNT                      0x00FF
 
-// 与第一套同值: acc ODR 52Hz +/-8G, gyro ODR 跟随 IMU_GYRO_SAMPLE_RATE_HZ.
-#define IMU963RA_B_ACC_SAMPLE                         (0x3C)
+// 与第一套同值: acc ODR/量程跟随 IMU_ACCEL_SAMPLE_RATE_HZ, gyro ODR 跟随 IMU_GYRO_SAMPLE_RATE_HZ.
+#define IMU963RA_B_ACC_SAMPLE                         (IMU963RA_ACC_SAMPLE)
 #define IMU963RA_B_GYR_SAMPLE                         (IMU963RA_GYR_SAMPLE)
 #define IMU963RA_B_MAG_SAMPLE                         (0x19)
 
@@ -54,6 +54,7 @@ float imu963ra_b_gyro_transition(int16 gyro_value);
 float imu963ra_b_mag_transition(int16 mag_value);
 
 extern float IMU_offset_b[3];
+extern float IMU_acc_offset_b[2];
 extern float gyro_x_dps_b;     // 物理单位: 度/秒
 extern float gyro_y_dps_b;     // 物理单位: 度/秒
 extern float gyro_z_dps_b;     // 物理单位: 度/秒

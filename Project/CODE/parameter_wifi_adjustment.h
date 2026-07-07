@@ -68,12 +68,12 @@
  *   ch7: 保留, 固定 0
  *
  *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_IMU_RAW:
- *   ch0: gyro_x_dps
- *   ch1: gyro_y_dps
- *   ch2: gyro_z_dps
- *   ch3: acc_x_g
- *   ch4: acc_y_g
- *   ch5: acc_z_g
+ *   ch0: gyro_z_dps
+ *   ch1: acc_x_g (已扣启动静止 X offset)
+ *   ch2: acc_y_g (已扣启动静止 Y offset)
+ *   ch3: acc_x_offset_g
+ *   ch4: acc_y_offset_g
+ *   ch5: acc_odr_hz
  *   ch6: source (0=none, 1=IMU1, 2=IMU2, 3=fused)
  *   ch7: valid (0/1)
  */

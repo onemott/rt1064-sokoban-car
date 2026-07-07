@@ -639,12 +639,12 @@ static PidTuningWheel pwa_speed_step_view_wheel(void)
 #if PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_IMU_RAW
 typedef struct
 {
-    float gyro_x_dps;
-    float gyro_y_dps;
     float gyro_z_dps;
     float acc_x_g;
     float acc_y_g;
-    float acc_z_g;
+    float acc_x_offset_g;
+    float acc_y_offset_g;
+    float acc_odr_hz;
     float source;
     float valid;
 } PwaImuRawSnapshot;
@@ -652,12 +652,12 @@ typedef struct
 static void pwa_imu_raw_read_imu1(PwaImuRawSnapshot *snap)
 {
     imu963ra_get_acc();
-    snap->gyro_x_dps = imu963ra_gyro_transition(imu963ra_gyro_x) - IMU_offset[0];
-    snap->gyro_y_dps = imu963ra_gyro_transition(imu963ra_gyro_y) - IMU_offset[1];
     snap->gyro_z_dps = imu963ra_gyro_transition(imu963ra_gyro_z) - IMU_offset[2];
-    snap->acc_x_g = imu963ra_acc_transition(imu963ra_acc_x);
-    snap->acc_y_g = imu963ra_acc_transition(imu963ra_acc_y);
-    snap->acc_z_g = imu963ra_acc_transition(imu963ra_acc_z);
+    snap->acc_x_offset_g = IMU_acc_offset[0];
+    snap->acc_y_offset_g = IMU_acc_offset[1];
+    snap->acc_x_g = imu963ra_acc_transition(imu963ra_acc_x) - snap->acc_x_offset_g;
+    snap->acc_y_g = imu963ra_acc_transition(imu963ra_acc_y) - snap->acc_y_offset_g;
+    snap->acc_odr_hz = (float)IMU_ACCEL_SAMPLE_RATE_HZ;
     snap->source = 1.0f;
     snap->valid = 1.0f;
 }
@@ -666,12 +666,12 @@ static void pwa_imu_raw_read_imu1(PwaImuRawSnapshot *snap)
 static void pwa_imu_raw_read_imu2(PwaImuRawSnapshot *snap)
 {
     imu963ra_b_get_acc();
-    snap->gyro_x_dps = imu963ra_b_gyro_transition(imu963ra_b_gyro_x) - IMU_offset_b[0];
-    snap->gyro_y_dps = imu963ra_b_gyro_transition(imu963ra_b_gyro_y) - IMU_offset_b[1];
     snap->gyro_z_dps = imu963ra_b_gyro_transition(imu963ra_b_gyro_z) - IMU_offset_b[2];
-    snap->acc_x_g = imu963ra_b_acc_transition(imu963ra_b_acc_x);
-    snap->acc_y_g = imu963ra_b_acc_transition(imu963ra_b_acc_y);
-    snap->acc_z_g = imu963ra_b_acc_transition(imu963ra_b_acc_z);
+    snap->acc_x_offset_g = IMU_acc_offset_b[0];
+    snap->acc_y_offset_g = IMU_acc_offset_b[1];
+    snap->acc_x_g = imu963ra_b_acc_transition(imu963ra_b_acc_x) - snap->acc_x_offset_g;
+    snap->acc_y_g = imu963ra_b_acc_transition(imu963ra_b_acc_y) - snap->acc_y_offset_g;
+    snap->acc_odr_hz = (float)IMU_ACCEL_SAMPLE_RATE_HZ;
     snap->source = 2.0f;
     snap->valid = 1.0f;
 }
@@ -698,12 +698,12 @@ static PwaImuRawSnapshot pwa_imu_raw_snapshot(void)
 #if IMU2_ENABLED
         pwa_imu_raw_read_imu2(&imu2);
 #endif
-        snap.gyro_x_dps = (imu1.gyro_x_dps + imu2.gyro_x_dps) * 0.5f;
-        snap.gyro_y_dps = (imu1.gyro_y_dps + imu2.gyro_y_dps) * 0.5f;
         snap.gyro_z_dps = (imu1.gyro_z_dps + imu2.gyro_z_dps) * 0.5f;
         snap.acc_x_g = (imu1.acc_x_g + imu2.acc_x_g) * 0.5f;
         snap.acc_y_g = (imu1.acc_y_g + imu2.acc_y_g) * 0.5f;
-        snap.acc_z_g = (imu1.acc_z_g + imu2.acc_z_g) * 0.5f;
+        snap.acc_x_offset_g = (imu1.acc_x_offset_g + imu2.acc_x_offset_g) * 0.5f;
+        snap.acc_y_offset_g = (imu1.acc_y_offset_g + imu2.acc_y_offset_g) * 0.5f;
+        snap.acc_odr_hz = (float)IMU_ACCEL_SAMPLE_RATE_HZ;
         snap.source = 3.0f;
         snap.valid = 1.0f;
     } else if (g_imu1_alive) {
@@ -767,12 +767,12 @@ void pwa_osc_sample(void)
 #elif PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_IMU_RAW
     {
         PwaImuRawSnapshot imu = pwa_imu_raw_snapshot();
-        slot[0] = imu.gyro_x_dps;
-        slot[1] = imu.gyro_y_dps;
-        slot[2] = imu.gyro_z_dps;
-        slot[3] = imu.acc_x_g;
-        slot[4] = imu.acc_y_g;
-        slot[5] = imu.acc_z_g;
+        slot[0] = imu.gyro_z_dps;
+        slot[1] = imu.acc_x_g;
+        slot[2] = imu.acc_y_g;
+        slot[3] = imu.acc_x_offset_g;
+        slot[4] = imu.acc_y_offset_g;
+        slot[5] = imu.acc_odr_hz;
         slot[6] = imu.source;
         slot[7] = imu.valid;
     }
