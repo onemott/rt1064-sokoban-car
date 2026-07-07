@@ -318,6 +318,7 @@ static float pos_taper_scale_for_dist(float dist, float scale_1, float scale_2, 
 #if PWA_ENABLED
 float g_pwa_move_delta_x_cm = 0.0f;
 float g_pwa_move_delta_y_cm = 0.0f;
+float g_pwa_move_target_dist_cm = 0.0f;
 #endif
 
 // 2026-06-12 [6档-profile-fix-v5] direction 判定 helper — 数学对的标准反投影 + 虚拟车头 yaw
@@ -3016,6 +3017,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
 #if PWA_ENABLED
     g_pwa_move_delta_x_cm = 0.0f;
     g_pwa_move_delta_y_cm = 0.0f;
+    g_pwa_move_target_dist_cm = profile_state.total_dist_cm;
 #endif
 
     if (enable_visual_track_target) {

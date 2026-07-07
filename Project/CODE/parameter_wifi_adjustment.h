@@ -20,7 +20,7 @@
  *     改由 pwa_disp 线程独占 IPS200PRO 显示调参页.
  *
  *   依赖 (其他模块提供, PWA_ENABLED-guarded):
- *     - g_pwa_move_delta_x_cm / g_pwa_move_delta_y_cm        (motion_model.c)
+ *     - g_pwa_move_delta_x_cm / g_pwa_move_delta_y_cm / target_dist (motion_model.c)
  *     - g_pwa_start_zone_distance_cm_first                    (serial_uart.c)
  * ========================================================================== */
 
@@ -29,7 +29,7 @@
 #include "seekfree_assistant.h"
 
 /* ---- 示波器通道布局 (V1 最大 8 通道) ---- */
-#define PWA_OSC_CHANNEL_NUM     (7)
+#define PWA_OSC_CHANNEL_NUM     (8)
 /*   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_DEFAULT:
  *   ch0: |理论目标速度| (4 轮一致, 取绝对值发 1 个, 脉冲/5ms)
  *   ch1: |LF 实际速度| (encoder pulses/5ms)
@@ -38,6 +38,7 @@
  *   ch4: |RB 实际速度|
  *   ch5: 本段全局 X 位移 cm (current_x - start_x, 带符号)
  *   ch6: 本段全局 Y 位移 cm (current_y - start_y, 带符号)
+ *   ch7: 本段目标设定位移 cm (sqrt(dx^2 + dy^2))
  *
  *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_ANGLE_PID:
  *   ch0: current_angle (deg)
@@ -47,12 +48,14 @@
  *   ch4: SysAnglePID_out
  *   ch5: g_motion_angle_pid_mode (0=HOLD, 1=TURN)
  *   ch6: 标志位 bit0=current_angle_start_flag, bit1=SysAnglePID_flag
+ *   ch7: 保留, 固定 0
  *
  *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY:
  *   ch0: |公共速度目标| (pulse/5ms)
  *   ch1..ch4: |LF/RF/LB/RB 反馈|, 取绝对值便于四轮宏观对比
  *   ch5: 阶跃运行中 (0/1)
  *   ch6: remaining_ms
+ *   ch7: 保留, 固定 0
  *
  *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SINGLE:
  *   ch0: 当前选中车轮实际带符号目标
@@ -62,6 +65,7 @@
  *   ch4: 车轮编号 (0=LF,1=RF,2=LB,3=RB)
  *   ch5: 阶跃运行中 (0/1)
  *   ch6: remaining_ms
+ *   ch7: 保留, 固定 0
  */
 
 /* ---- 示波器环形缓冲区 (5ms PIT_CH0 中断采样, PWA 线程降频发送) ----

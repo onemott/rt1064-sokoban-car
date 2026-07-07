@@ -6,7 +6,7 @@
 
 一、系统概述
   本系统通过 WiFi SPI 模块连接逐飞助手上位机, 提供:
-    1. 示波器: 实时上传速度/全局位移波形 (7 通道, 5ms 采样, 默认 20ms 一帧 50Hz 发送)
+    1. 示波器: 实时上传速度/全局位移波形 (8 通道, 5ms 采样, 默认 20ms 一帧 50Hz 发送)
     2. 参数调节: 上位机下发参数, 在线修改小车 PID / 速度偏置 /
        运动 profile / 位置环 / 角度环 / 发车距离等 (8 通道: 前 7 调参 + 第 8 切换组合)
     3. IPS200PRO 调参页: 屏幕实时显示当前组合的 7 个参数名 + 当前值
@@ -46,7 +46,7 @@
 
 
 三、架构 (5ms 中断采样 + 独立显示线程)
-  采样: PIT_CH0 5ms 中断里 pwa_osc_sample() 采 7 通道存 ring buffer[8]
+  采样: PIT_CH0 5ms 中断里 pwa_osc_sample() 采 8 通道存 ring buffer[8]
     - Target/encoder 同属 PIT_CH0 上下文, 同拍配对, 无假相位差
     - 满则丢最旧帧、保留最新采样, 避免发送慢于采样时上位机长期显示旧帧
     - 所有通道发出前过滤 NaN/Inf/极端值, 避免速度 PID 异常值卡住上位机解析
@@ -64,7 +64,7 @@
     - 独立线程避免 label_printf 软 SPI 阻塞参数解析 polling
 
 
-四、示波器通道 (7 通道, 上位机显示波形)
+四、示波器通道 (8 通道, 上位机显示波形)
   布局由 motion_model.h::PWA_OSC_LAYOUT_MODE 选择:
     PWA_OSC_LAYOUT_DEFAULT / ANGLE_PID / SPEED_STEP_SUMMARY / SPEED_STEP_SINGLE
 
@@ -76,6 +76,7 @@
     ch4: |右后轮实测速度|
     ch5: 本段全局 X 位移 (cm) = current_x - start_x, 带符号
     ch6: 本段全局 Y 位移 (cm) = current_y - start_y, 带符号
+    ch7: 本段目标设定位移 (cm) = sqrt((target_x-start_x)^2 + (target_y-start_y)^2)
 
   角度环示波器布局 (PWA_OSC_LAYOUT_ANGLE_PID):
     ch0: current_angle (deg, 陀螺仪实时积分角度)
@@ -85,6 +86,7 @@
     ch4: SysAnglePID_out
     ch5: angle mode (0=HOLD, 1=TURN)
     ch6: flags (bit0=角度积分, bit1=角度 PID)
+    ch7: reserved (固定 0)
     注: 这只是示波器布局, HOLD/TURN 共用. KEY1 TURN-only 测试入口由
         KEY_TURN_PID_DEBUG_ENABLED 单独控制; HOLD 调试建议打开 ENABLE_DEPART_DIR_KEYS,
         并将 PID_TUNING_SELECTED_MODE 设为 PID_TUNING_MODE_NONE,
@@ -98,6 +100,7 @@
     ch4: |RB feedback|
     ch5: step running (0/1)
     ch6: remaining_ms
+    ch7: reserved (固定 0)
     注: 适合宏观看四轮响应是否一致. 阶跃驱动单轮/四轮由
         speed_control.h::PID_TUNING_SPEED_STEP_TARGET_MODE 选择. 汇总布局统一取绝对值,
         避免前后/左右平移时四轮目标符号不同影响宏观对比.
@@ -110,6 +113,7 @@
     ch4: wheel id (0=LF, 1=RF, 2=LB, 3=RB)
     ch5: step running (0/1)
     ch6: remaining_ms
+    ch7: reserved (固定 0)
     注: 观察轮由 speed_control.h::PID_TUNING_SPEED_STEP_VIEW_WHEEL 选择,
         可独立于 PID_TUNING_SELECTED_WHEEL.
 
@@ -121,6 +125,7 @@
     ch4 RB      ┌──────┐
     ch5 dX(cm)  ─────────           ← 全局 X 方向本段位移
     ch6 dY(cm)  ─────────           ← 全局 Y 方向本段位移, 横移时可看前后偏移
+    ch7 target  ─────────           ← 本段目标设定位移
 
 
 五、参数调节通道 (8 通道) + 通道映射
@@ -369,7 +374,7 @@
   2. 上电, shell 执行 wifi_spi_demo (创建 pwa 线程, 独占 wifi_spi + IPS200PRO)
   3. IPS200PRO 显示调参页 (当前组合 + 7 通道参数名 + 值)
   4. 打开 V1 逐飞助手, 连接 WiFi SPI, 进入示波器 + 参数调试界面
-  5. 示波器: ch0 (理论) vs ch1-4 (实测) 调 PID; ch5-6 看全局 X/Y 位移
+  5. 示波器: ch0 (理论) vs ch1-4 (实测) 调 PID; ch5-6 看全局 X/Y 位移; ch7 看目标设定位移
   6. 调参: ch8 切组合 (屏幕同步切换显示), ch1-7 调参 (屏幕数值实时刷新)
   7. 满意后记录参数值, 写回源码永久固化
 

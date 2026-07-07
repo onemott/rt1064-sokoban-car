@@ -638,9 +638,9 @@ static PidTuningWheel pwa_speed_step_view_wheel(void)
 
 /* --------------------------------------------------------------------------
  * pwa_osc_sample: 5ms 中断采样入口 (PIT_CH0 调用).
- *   采 7 通道存 ring[head], 满则丢最旧帧保最新数据.
+ *   采 8 通道存 ring[head], 满则丢最旧帧保最新数据.
  *   Target/encoder 同属 PIT_CH0 上下文 → 同一拍配对, 无假相位差.
- *   注: ch5/6 全局位移在 motion_model 更新, float 4 字节对齐读 atomic 无撕裂.
+ *   注: ch5/6/7 全局位移在 motion_model 更新, float 4 字节对齐读 atomic 无撕裂.
  * ------------------------------------------------------------------------ */
 void pwa_osc_sample(void)
 {
@@ -660,6 +660,7 @@ void pwa_osc_sample(void)
     slot[5] = (float)g_motion_angle_pid_mode;
     slot[6] = (float)((current_angle_start_flag ? 1u : 0u) |
                       (SysAnglePID_flag ? 2u : 0u));
+    slot[7] = 0.0f;
 #elif PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY
     slot[0] = fabsf(pid_tuning_get_common_speed_target());
     slot[1] = fabsf(pid_tuning_get_wheel_feedback(PID_TUNING_WHEEL_LF));
@@ -668,6 +669,7 @@ void pwa_osc_sample(void)
     slot[4] = fabsf(pid_tuning_get_wheel_feedback(PID_TUNING_WHEEL_RB));
     slot[5] = (float)pid_tuning_speed_step_is_running();
     slot[6] = (float)pid_tuning_speed_step_remaining_ms();
+    slot[7] = 0.0f;
 #elif PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SINGLE
     {
         PidTuningWheel wheel = pwa_speed_step_view_wheel();
@@ -678,6 +680,7 @@ void pwa_osc_sample(void)
         slot[4] = (float)wheel;
         slot[5] = (float)pid_tuning_speed_step_is_running();
         slot[6] = (float)pid_tuning_speed_step_remaining_ms();
+        slot[7] = 0.0f;
     }
 #else
     slot[0] = fabsf(VLeft_F.Target);
@@ -687,6 +690,7 @@ void pwa_osc_sample(void)
     slot[4] = fabsf((float)encoder_Right_B_speed);   /* RB */
     slot[5] = g_pwa_move_delta_x_cm;
     slot[6] = g_pwa_move_delta_y_cm;
+    slot[7] = g_pwa_move_target_dist_cm;
 #endif
     pwa_osc_sanitize_slot(slot);
     g_pwa_osc_ring_head = next;

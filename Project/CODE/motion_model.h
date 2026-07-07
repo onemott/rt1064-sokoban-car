@@ -53,9 +53,9 @@ extern "C" {
 #define PP_ENABLED (0)
 #define MOVE_EXIT_MODE                            MOVE_EXIT_MODE_EXPERIMENTAL_NO_VISUAL_FAIL
 #define VIS_GUIDE_DEBUG_PURE_MODE               (0)
-// [pwa-osc-layout] PWA 示波器 7 通道布局
+// [pwa-osc-layout] PWA 示波器 8 通道布局
 //   PWA_OSC_LAYOUT_DEFAULT:
-//     原速度/全局位移布局: |target| / |LF| / |RF| / |LB| / |RB| / move_dx_cm / move_dy_cm
+//     原速度/全局位移布局: |target| / |LF| / |RF| / |LB| / |RB| / move_dx_cm / move_dy_cm / target_dist_cm
 //   PWA_OSC_LAYOUT_ANGLE_PID:
 //     角度环布局: current_angle / AngleSetpoint / error / gyro_z / SysAnglePID_out / mode / flags
 //     HOLD/TURN 共用; mode=0 表示 HOLD, mode=1 表示 TURN.
@@ -685,6 +685,7 @@ extern float g_pos_kd_taper_scale_3;
 #if PWA_ENABLED
 extern float g_pwa_move_delta_x_cm;
 extern float g_pwa_move_delta_y_cm;
+extern float g_pwa_move_target_dist_cm;
 #endif
 
 typedef struct {
