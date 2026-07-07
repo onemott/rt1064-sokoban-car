@@ -2564,11 +2564,21 @@ float custom_angle_trs(int16 degree) {
 
 static inline float motion_body_fwd_correction(float v_fwd)
 {
+#if DUCT_FAN_ENABLED
+    if (duct_fan_is_armed()) {
+        return (v_fwd >= 0.0f) ? DUCT_BODY_FWD_CORRECTION : DUCT_BODY_BACK_CORRECTION;
+    }
+#endif
     return (v_fwd >= 0.0f) ? BODY_FWD_CORRECTION : BODY_BACK_CORRECTION;
 }
 
 static inline float motion_body_left_correction(float v_left)
 {
+#if DUCT_FAN_ENABLED
+    if (duct_fan_is_armed()) {
+        return (v_left >= 0.0f) ? DUCT_BODY_LEFT_CORRECTION : DUCT_BODY_RIGHT_CORRECTION;
+    }
+#endif
     return (v_left >= 0.0f) ? BODY_LEFT_CORRECTION : BODY_RIGHT_CORRECTION;
 }
 
@@ -2578,7 +2588,7 @@ static inline float motion_body_left_correction(float v_left)
 //   speed_fl/fr/rl/rr : 4 轮编码器测得角速度，正负号 = 编码器原始读数方向
 //   v_fwd / v_left    : 底盘坐标系速度，fwd=+x 朝前，left=+y 朝左
 //   硬件方向补偿统一为 -1（2026-07-06 正式发车实测: fwd/left 均与底盘语义反向）；
-//   BODY_*_CORRECTION 是四向物理参数（轮径、齿比、方向摩擦）补偿系数。
+//   BODY_*_CORRECTION / DUCT_BODY_*_CORRECTION 是四向物理参数（轮径、齿比、方向摩擦）补偿系数。
 void update_position(float speed_fl, float speed_fr, float speed_rl, float speed_rr, float dt) {
     // 1. Inverse Kinematics for Mecanum (Robot Frame Velocities)
     // Robot Frame: Forward (vx), Left (vy)

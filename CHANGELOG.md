@@ -1,5 +1,13 @@
 # Changelog
 
+## 涵道风扇四向车体校准系数 — 2026-07-07
+
+### Added
+
+- 新增 `DUCT_BODY_FWD/BACK/LEFT/RIGHT_CORRECTION` 四向车体校准入口, 用于涵道风扇武装后的独立距离比例标定。
+- `motion_body_fwd_correction()` / `motion_body_left_correction()` 直接读取 `duct_fan_is_armed()`; KEY2 开启涵道后, 控制路径与里程计路径自动切换到涵道系数。
+- 涵道系数初始值等于当前无涵道实测基线, 保持现有行为兼容; 后续开涵道实测只需改 `DUCT_BODY_*` 四项。
+
 ## 四向车体里程计校准入口 — 2026-07-07
 
 ### Changed
