@@ -22,12 +22,14 @@
  *   0 = 不在 IMU PIT 中读取加速度计, 运动层加速度里程计保持 0。
  *   1 = 当前有效 IMU 源每 1ms 读取 acc_x/acc_y, 更新 motion_model 公共加速度里程计。
  *
+ * 当前默认关闭: 保留代码与上层读取 API, 但不读取加速度计、不积分距离。
+ *
  * 这是结构性代码路径开关, 不是调参入口。PWA 仅显示该公共状态, 不拥有积分逻辑。
  */
 #ifdef ACCEL_ODOM_ENABLED
 #error "ACCEL_ODOM_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define ACCEL_ODOM_ENABLED  (1)
+#define ACCEL_ODOM_ENABLED  (0)
 
 /* 陀螺仪角速度源选择。
  *

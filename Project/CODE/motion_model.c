@@ -239,14 +239,17 @@ volatile int g_imu2_alive = 0;
 float current_angle_xunji = 0;
 uint16 current_angle_start_flag = 0;
 
+#if ACCEL_ODOM_ENABLED
 #define ACCEL_ODOM_LPF_ALPHA     (0.10f)
 #define ACCEL_ODOM_DEADBAND_G    (0.020f)
 #define ACCEL_ODOM_G_TO_CMPS2    (980.665f)
+#endif
 
 static uint8_t s_accel_odom_last_angle_start = 0u;
 static float s_accel_odom_prev_acc_x_cmps2 = 0.0f;
 static float s_accel_odom_prev_acc_y_cmps2 = 0.0f;
 
+#if ACCEL_ODOM_ENABLED
 static float accel_odom_deadband_g(float value_g)
 {
     if (fabsf(value_g) < ACCEL_ODOM_DEADBAND_G) {
@@ -254,6 +257,7 @@ static float accel_odom_deadband_g(float value_g)
     }
     return value_g;
 }
+#endif
 
 static void accel_odom_clear_integral(void)
 {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 关闭加速度里程计 — 2026-07-07
+
+### Changed
+
+- 将结构性开关 `ACCEL_ODOM_ENABLED` 置为 `0`, 保留 `AccelOdomState` / `accel_odom_get()` API, 但默认不再读取加速度计、不更新加速度积分距离。
+- PWA IMU_RAW 布局保持 8 通道格式不变; `ch4/ch5` 仍为原轮子里程 `current_position.x/y`, `ch6/ch7` 为已关闭的公共加速度里程计状态。
+
 ## 通用加速度里程计链路 — 2026-07-07
 
 ### Changed
