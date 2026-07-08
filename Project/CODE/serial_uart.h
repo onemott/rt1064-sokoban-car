@@ -4,11 +4,11 @@
 #include "common.h"
 
 // --- 发车区配置 ---
-#define START_ZONE_DISTANCE_CM_FIRST  (30.0f)  // 第一次发车移出距离(cm)
+#define START_ZONE_DISTANCE_CM_FIRST  (40.0f)  // 第一次发车移出距离(cm)
 #if PWA_ENABLED
 extern float g_pwa_start_zone_distance_cm_first;
 #endif
-#define START_ZONE_DISTANCE_CM_SECOND (30.0f)  // 第二次及以后发车移出距离(cm)
+#define START_ZONE_DISTANCE_CM_SECOND (40.0f)  // 第二次及以后发车移出距离(cm)
 
 typedef enum {
     START_ZONE_HANDOFF_MODE_OFF = 0,
