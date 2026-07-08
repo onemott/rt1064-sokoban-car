@@ -3571,6 +3571,44 @@ MoveResult move_to_grid(int row, int col) {
     return move_to_position(target_x, target_y);
 }
 
+#if ODOM_ONLY_MOTION_ENABLED
+MoveResult move_to_grid_odom_only_float(float target_row_1based, float target_col_1based)
+{
+    if (target_row_1based <= 0.0f || target_col_1based <= 0.0f ||
+        isnan(target_row_1based) || isinf(target_row_1based) ||
+        isnan(target_col_1based) || isinf(target_col_1based)) {
+        char target_row_buf[12];
+        char target_col_buf[12];
+        motion_debug_format_float_x100(target_row_buf, sizeof(target_row_buf), target_row_1based);
+        motion_debug_format_float_x100(target_col_buf, sizeof(target_col_buf), target_col_1based);
+        LOG_I("[ODOM_ONLY] invalid target row=%s col=%s\n", target_row_buf, target_col_buf);
+        s_last_move_result = MOVE_RESULT_INVALID_TARGET;
+        return MOVE_RESULT_INVALID_TARGET;
+    }
+
+    {
+        float target_x = target_col_1based * GRID_X_UNIT;
+        float target_y = target_row_1based * GRID_Y_UNIT;
+        char target_row_buf[12];
+        char target_col_buf[12];
+        char target_x_buf[12];
+        char target_y_buf[12];
+
+        motion_debug_format_float_x100(target_row_buf, sizeof(target_row_buf), target_row_1based);
+        motion_debug_format_float_x100(target_col_buf, sizeof(target_col_buf), target_col_1based);
+        motion_debug_format_float_x100(target_x_buf, sizeof(target_x_buf), target_x);
+        motion_debug_format_float_x100(target_y_buf, sizeof(target_y_buf), target_y);
+        LOG_I("[ODOM_ONLY] target grid=(%s,%s) cm=(%s,%s)\n",
+              target_row_buf, target_col_buf, target_x_buf, target_y_buf);
+
+        return move_to_position_internal(target_x, target_y,
+                                         -1, -1,
+                                         0u, 0u,
+                                         "odom_only_grid");
+    }
+}
+#endif
+
 void visual_guide_set_axis_lock_enabled(uint8_t enable)
 {
 #if STRICT_INNER_PD_ENABLED

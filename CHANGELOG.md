@@ -1,5 +1,13 @@
 # Changelog
 
+## 纯里程计任务执行入口 — 2026-07-08
+
+### Added
+
+- 新增结构性开关 `ODOM_ONLY_MOTION_ENABLED`; 默认 `0` 保持现有“视觉引导 + 里程计位置环”行为且不编译纯里程计执行分支。
+- 开关打开后, solver 已有浮点格点目标执行入口改走 `move_to_grid_odom_only_float()`, 点位目标直接转换为 cm 坐标并复用 `move_to_position_internal()` 位置环。
+- 上层 `push_target_margin`、`move_reposition`、`final_offset`、返航 dock 浮点目标等补偿仍由原逻辑计算, 仅替换底层“视觉分段引导”为“纯里程计位置环”。
+
 ## 涵道风扇四向车体校准系数 — 2026-07-07
 
 ### Added

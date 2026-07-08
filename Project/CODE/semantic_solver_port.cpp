@@ -855,6 +855,12 @@ static int semantic_move_result_allows_progress(MoveResult result)
             result == MOVE_RESULT_VISUAL_SEGMENT_FORCED_PASS) ? 1 : 0;
 }
 
+#if ODOM_ONLY_MOTION_ENABLED
+#define semantic_target_float_motion_enabled() (1)
+#else
+#define semantic_target_float_motion_enabled() is_move_target_visual_ab_enabled()
+#endif
+
 static bool semantic_axis_log_enabled(void);
 static bool semantic_manual_consume_visual_segment_limits(int target_row, int target_col, MoveResult *result);
 static bool semantic_manual_consume_visual_segment_limits_float(float target_row_1based,
@@ -869,6 +875,23 @@ static bool semantic_execute_visual_guided_float(float target_row_1based,
     if (result == RT_NULL) {
         return false;
     }
+#if ODOM_ONLY_MOTION_ENABLED
+    (void)axis_lock_enable;
+    if (semantic_axis_log_enabled()) {
+        SDBG_LOG("[ODOM_ONLY] target=(%.2f,%.2f)\n",
+                   (double)target_row_1based,
+                   (double)target_col_1based);
+    }
+    visual_guide_set_axis_lock_enabled(0u);
+    *result = move_to_grid_odom_only_float(target_row_1based, target_col_1based);
+    if (semantic_axis_log_enabled()) {
+        SDBG_LOG("[ODOM_ONLY] done target=(%.2f,%.2f) result=%s\n",
+                   (double)target_row_1based,
+                   (double)target_col_1based,
+                   move_result_name(*result));
+    }
+    return true;
+#else
     if (semantic_axis_log_enabled()) {
         SDBG_LOG("[VIS_GUIDE-AXIS] target=(%.2f,%.2f) axis_lock=%s\n",
                    (double)target_row_1based,
@@ -898,6 +921,7 @@ static bool semantic_execute_visual_guided_float(float target_row_1based,
     }
     visual_guide_set_axis_lock_enabled(0u);
     return true;
+#endif
 }
 
 static bool semantic_manual_consume_visual_segment_limits(int target_row, int target_col, MoveResult *result)
@@ -8596,7 +8620,7 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 }
                 
                 MoveResult move_result;
-                if (is_move_target_visual_ab_enabled()) {
+                if (semantic_target_float_motion_enabled()) {
                     float vis_target_row = (float)(target_pos.x + 1);
                     float vis_target_col = (float)(target_pos.y + 1);
                     if (push_target_margin_applied) {
@@ -9060,7 +9084,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             // 调用物理移动
             if (!dry_run) {
             if (action.type == ActionType::MOVE &&
-                !is_move_target_visual_ab_enabled() &&
+                !semantic_target_float_motion_enabled() &&
                 (move_reposition_applied ||
                  (i == plan.size - 1 && (final_offset_x != 0.0f || final_offset_y != 0.0f)))) {
                 float target_physical_x = (float)(target_pos.y + 1) * GRID_X_UNIT +
@@ -9096,7 +9120,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                 }
             } else {
                 MoveResult move_result;
-                if (is_move_target_visual_ab_enabled()) {
+                if (semantic_target_float_motion_enabled()) {
                     float vis_target_row = (float)(target_pos.x + 1);
                     float vis_target_col = (float)(target_pos.y + 1);
                     if (push_target_margin_applied) {

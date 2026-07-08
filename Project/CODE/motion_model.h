@@ -51,6 +51,7 @@ extern "C" {
 #define POSE_OBSERVER_ENABLED (1)
 #define VISUAL_TRACK_CORRECTION_ENABLED (0)
 #define PP_ENABLED (0)
+#define ODOM_ONLY_MOTION_ENABLED (0)   // 1=任务点位执行走纯里程计位置环；0=保持视觉引导+里程计位置环现状
 #define MOVE_EXIT_MODE                            MOVE_EXIT_MODE_EXPERIMENTAL_NO_VISUAL_FAIL
 #define VIS_GUIDE_DEBUG_PURE_MODE               (0)
 // [pwa-osc-layout] PWA 示波器 8 通道布局
@@ -89,7 +90,7 @@ extern "C" {
 //   执行链路: 平移走 move_to_position_continuous(), 转向走 solver 的 turn_to_angle 同款包装；
 //   每段平移前按正式 execute_plan_step_by_step 同款规则设置 bucket / speed PID direction / trust。
 #define POSITION_LOOP_EXPERIMENT_ENABLED        (0)
-#define POSITION_LOOP_EXPERIMENT_SEQUENCE       "R100"
+#define POSITION_LOOP_EXPERIMENT_SEQUENCE       "U100R100D100L100"
 // [start-zone-key-control-simple 2026-06-12] main.c KEY1/3 触发块里发车方向预编译开关
 //   0 = 屏蔽. KEY1/3 走老调试逻辑 (solver_test_turn_angle_only / semantic_manual_continue)
 //   1 = 启用. KEY1 → g_depart_direction = 1 (BACK, 全局 -Y, 日志 UP),
@@ -930,6 +931,10 @@ MoveResult move_to_grid(int row, int col);
 MoveResult move_to_grid_visual_guided(int target_row_1based, int target_col_1based);
 // 浮点网格版视觉引导：用于返航等需要直接对偏移后终点闭环的场景。
 MoveResult move_to_grid_visual_guided_float(float target_row_1based, float target_col_1based);
+#if ODOM_ONLY_MOTION_ENABLED
+// 纯里程计浮点格点闭环：不读取/请求视觉，只复用当前位姿估计和位置环。
+MoveResult move_to_grid_odom_only_float(float target_row_1based, float target_col_1based);
+#endif
 // 单轴锁定仅建议在真实推箱段启用；非推箱动作应关闭以允许双轴共同收敛。
 void visual_guide_set_axis_lock_enabled(uint8_t enable);
 uint8_t visual_guide_is_axis_lock_enabled(void);

@@ -32,7 +32,7 @@
 //       g_auto_run_count >  0 (第二关+) → Semantic (炸弹由 bomb_count 数据驱动)
 //   注意: 开启后真车 solve 会在入口按关卡号覆写实例 game_mode;
 //         dry_run/sdbg 没有关卡递增语义, 仍按地图真值判定模式。
-#define PHASE0_AUTO_MODE_BY_LEVEL 0
+#define PHASE0_AUTO_MODE_BY_LEVEL 1
 
 // （运行时被 SWITCH4 拨码开关覆盖）
 //自动执行开关：设置为 1 启用接收地图后自动执行任务，0 则等待手动调试指令
