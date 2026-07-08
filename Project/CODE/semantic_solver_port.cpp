@@ -870,6 +870,7 @@ static bool semantic_manual_consume_visual_segment_limits_float(float target_row
 static bool semantic_execute_visual_guided_float(float target_row_1based,
                                                  float target_col_1based,
                                                  uint8_t axis_lock_enable,
+                                                 uint8_t odom_polyline_enable,
                                                  MoveResult *result)
 {
     if (result == RT_NULL) {
@@ -878,20 +879,25 @@ static bool semantic_execute_visual_guided_float(float target_row_1based,
 #if ODOM_ONLY_MOTION_ENABLED
     (void)axis_lock_enable;
     if (semantic_axis_log_enabled()) {
-        SDBG_LOG("[ODOM_ONLY] target=(%.2f,%.2f)\n",
-                   (double)target_row_1based,
-                   (double)target_col_1based);
-    }
-    visual_guide_set_axis_lock_enabled(0u);
-    *result = move_to_grid_odom_only_float(target_row_1based, target_col_1based);
-    if (semantic_axis_log_enabled()) {
-        SDBG_LOG("[ODOM_ONLY] done target=(%.2f,%.2f) result=%s\n",
+        SDBG_LOG("[ODOM_ONLY] target=(%.2f,%.2f) mode=%s\n",
                    (double)target_row_1based,
                    (double)target_col_1based,
+                   odom_polyline_enable ? "polyline" : "direct");
+    }
+    visual_guide_set_axis_lock_enabled(0u);
+    *result = odom_polyline_enable
+        ? move_to_grid_odom_only_polyline_float(target_row_1based, target_col_1based)
+        : move_to_grid_odom_only_float(target_row_1based, target_col_1based);
+    if (semantic_axis_log_enabled()) {
+        SDBG_LOG("[ODOM_ONLY] done target=(%.2f,%.2f) mode=%s result=%s\n",
+                   (double)target_row_1based,
+                   (double)target_col_1based,
+                   odom_polyline_enable ? "polyline" : "direct",
                    move_result_name(*result));
     }
     return true;
 #else
+    (void)odom_polyline_enable;
     if (semantic_axis_log_enabled()) {
         SDBG_LOG("[VIS_GUIDE-AXIS] target=(%.2f,%.2f) axis_lock=%s\n",
                    (double)target_row_1based,
@@ -8644,6 +8650,7 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                     if (!semantic_execute_visual_guided_float(vis_target_row,
                                                               vis_target_col,
                                                               action.type == ActionType::PUSH ? 1u : 0u,
+                                                              1u,
                                                               &move_result)) {
                         motion_consume_inherited_angle_protection();
                         return false;
@@ -9151,6 +9158,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     if (!semantic_execute_visual_guided_float(vis_target_row,
                                                               vis_target_col,
                                                               (action.type == ActionType::PUSH || merged_with_push) ? 1u : 0u,
+                                                              1u,
                                                               &move_result)) {
                         g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                         g_is_long_push = 0;
@@ -10033,6 +10041,7 @@ static MoveResult execute_return_target_visual_guided_float(float target_row_1ba
     motion_set_follower_trust_pct(100);
     if (!semantic_execute_visual_guided_float(target_row_1based,
                                               target_col_1based,
+                                              0u,
                                               0u,
                                               &move_ret)) {
         char target_row_buf[12];

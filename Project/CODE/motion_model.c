@@ -3572,6 +3572,46 @@ MoveResult move_to_grid(int row, int col) {
 }
 
 #if ODOM_ONLY_MOTION_ENABLED
+static void odom_only_set_leg_direction(float dx_cm, float dy_cm)
+{
+    int grid_dx = 0;
+    int grid_dy = 0;
+
+    if (fabsf(dy_cm) >= fabsf(dx_cm)) {
+        grid_dx = (dy_cm >= 0.0f) ? 1 : -1;
+    } else {
+        grid_dy = (dx_cm >= 0.0f) ? 1 : -1;
+    }
+
+    g_speed_pid_direction = motion_speed_pid_dir_from_global_dxdy(grid_dx, grid_dy);
+}
+
+static MoveResult move_to_odom_only_leg(float target_x, float target_y,
+                                        const char *leg_name)
+{
+    const ObserverPose *pose = motion_pose_get();
+    float dx_cm;
+    float dy_cm;
+
+    if (!pose || !pose->valid) {
+        s_last_move_result = MOVE_RESULT_ABORTED;
+        return MOVE_RESULT_ABORTED;
+    }
+
+    dx_cm = target_x - pose->x_cm;
+    dy_cm = target_y - pose->y_cm;
+    if (fabsf(dx_cm) < g_pos_deadband_cm_normal &&
+        fabsf(dy_cm) < g_pos_deadband_cm_normal) {
+        return MOVE_RESULT_REACHED;
+    }
+
+    odom_only_set_leg_direction(dx_cm, dy_cm);
+    return move_to_position_internal(target_x, target_y,
+                                     -1, -1,
+                                     0u, 0u,
+                                     leg_name);
+}
+
 MoveResult move_to_grid_odom_only_float(float target_row_1based, float target_col_1based)
 {
     if (target_row_1based <= 0.0f || target_col_1based <= 0.0f ||
@@ -3605,6 +3645,65 @@ MoveResult move_to_grid_odom_only_float(float target_row_1based, float target_co
                                          -1, -1,
                                          0u, 0u,
                                          "odom_only_grid");
+    }
+}
+
+MoveResult move_to_grid_odom_only_polyline_float(float target_row_1based, float target_col_1based)
+{
+    if (target_row_1based <= 0.0f || target_col_1based <= 0.0f ||
+        isnan(target_row_1based) || isinf(target_row_1based) ||
+        isnan(target_col_1based) || isinf(target_col_1based)) {
+        char target_row_buf[12];
+        char target_col_buf[12];
+        motion_debug_format_float_x100(target_row_buf, sizeof(target_row_buf), target_row_1based);
+        motion_debug_format_float_x100(target_col_buf, sizeof(target_col_buf), target_col_1based);
+        LOG_I("[ODOM_ONLY] invalid polyline target row=%s col=%s\n",
+              target_row_buf, target_col_buf);
+        s_last_move_result = MOVE_RESULT_INVALID_TARGET;
+        return MOVE_RESULT_INVALID_TARGET;
+    }
+
+    {
+        const ObserverPose *pose = motion_pose_get();
+        float target_x = target_col_1based * GRID_X_UNIT;
+        float target_y = target_row_1based * GRID_Y_UNIT;
+        float dx_cm;
+        float dy_cm;
+        const char *path_name;
+        MoveResult result = MOVE_RESULT_REACHED;
+        char target_row_buf[12];
+        char target_col_buf[12];
+
+        if (!pose || !pose->valid) {
+            LOG_I("[ODOM_ONLY] invalid pose before polyline grid move\n");
+            s_last_move_result = MOVE_RESULT_ABORTED;
+            return MOVE_RESULT_ABORTED;
+        }
+
+        dx_cm = target_x - pose->x_cm;
+        dy_cm = target_y - pose->y_cm;
+        path_name = (fabsf(dx_cm) >= fabsf(dy_cm)) ? "X->Y" : "Y->X";
+        motion_debug_format_float_x100(target_row_buf, sizeof(target_row_buf), target_row_1based);
+        motion_debug_format_float_x100(target_col_buf, sizeof(target_col_buf), target_col_1based);
+        LOG_I("[ODOM_ONLY] polyline target grid=(%s,%s) path=%s\n",
+              target_row_buf, target_col_buf,
+              path_name);
+
+        if (fabsf(dx_cm) >= fabsf(dy_cm)) {
+            result = move_to_odom_only_leg(target_x, pose->y_cm, "odom_task_x");
+            if (result != MOVE_RESULT_REACHED) {
+                return result;
+            }
+            result = move_to_odom_only_leg(target_x, target_y, "odom_task_y");
+        } else {
+            result = move_to_odom_only_leg(pose->x_cm, target_y, "odom_task_y");
+            if (result != MOVE_RESULT_REACHED) {
+                return result;
+            }
+            result = move_to_odom_only_leg(target_x, target_y, "odom_task_x");
+        }
+
+        return result;
     }
 }
 #endif

@@ -1,5 +1,13 @@
 # Changelog
 
+## 推箱任务纯里程计折线化 — 2026-07-09
+
+### Changed
+
+- `ODOM_ONLY_MOTION_ENABLED=1` 时, `execute_plan_step_by_step()` 内的推箱/移动任务目标走纯里程计折线入口, 二维目标拆成 `X->Y` 或 `Y->X` 两段。
+- 最后回发车区的 `execute_return_target_visual_guided_float()` 保持原纯里程计直达入口, 不做折线拆分。
+- 折线 leg 前按该 leg 实际轴向刷新 `g_speed_pid_direction`, 保持四向速度 PID / profile direction 与当前运动轴一致。
+
 ## 纯里程计任务执行入口 — 2026-07-08
 
 ### Added

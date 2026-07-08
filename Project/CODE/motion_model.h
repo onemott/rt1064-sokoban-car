@@ -934,6 +934,8 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 #if ODOM_ONLY_MOTION_ENABLED
 // 纯里程计浮点格点闭环：不读取/请求视觉，只复用当前位姿估计和位置环。
 MoveResult move_to_grid_odom_only_float(float target_row_1based, float target_col_1based);
+// 推箱任务用纯里程计折线闭环：把二维目标拆成 X/Y 两段，返航不走此入口。
+MoveResult move_to_grid_odom_only_polyline_float(float target_row_1based, float target_col_1based);
 #endif
 // 单轴锁定仅建议在真实推箱段启用；非推箱动作应关闭以允许双轴共同收敛。
 void visual_guide_set_axis_lock_enabled(uint8_t enable);
