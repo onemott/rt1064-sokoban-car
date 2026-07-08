@@ -51,7 +51,7 @@ extern "C" {
 #define POSE_OBSERVER_ENABLED (1)
 #define VISUAL_TRACK_CORRECTION_ENABLED (0)
 #define PP_ENABLED (0)
-#define ODOM_ONLY_MOTION_ENABLED (0)   // 1=任务点位执行走纯里程计位置环；0=保持视觉引导+里程计位置环现状
+#define ODOM_ONLY_MOTION_ENABLED (1)   // 1=任务点位执行走纯里程计位置环；0=保持视觉引导+里程计位置环现状
 #define MOVE_EXIT_MODE                            MOVE_EXIT_MODE_EXPERIMENTAL_NO_VISUAL_FAIL
 #define VIS_GUIDE_DEBUG_PURE_MODE               (0)
 // [pwa-osc-layout] PWA 示波器 8 通道布局

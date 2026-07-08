@@ -1,5 +1,12 @@
 # Changelog
 
+## 纯里程计折线运行 — 2026-07-09
+
+### Changed
+
+- `ODOM_ONLY_MOTION_ENABLED=1` 时, 浮点格点目标不再一次性二维直达, 而是按当前误差拆成 `X->Y` 或 `Y->X` 两段纯折线位置环。
+- 每个纯里程计 leg 前按该 leg 的实际轴向刷新 `g_speed_pid_direction`, 保持四向速度 PID / profile direction 与当前运动轴一致。
+
 ## 纯里程计任务执行入口 — 2026-07-08
 
 ### Added
