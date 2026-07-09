@@ -28,7 +28,7 @@ ALIGN(RT_ALIGN_SIZE)
  * 调参模式 (PID_TUNING_EXCLUSIVE_ENABLED) 下所有增强自动绕开,避免干扰单轮辨识。
  * ================================================================== */
 #define SPEED_FF_ENABLED        (0)         /* 方案1 总开关：1=启用，0=禁用 */
-#define SPEED_CC_ENABLED        (1)         /* 方案3 总开关：1=启用，0=禁用 */
+#define SPEED_CC_ENABLED        (0)         /* 方案3 总开关：1=启用，0=禁用 */
 #define SPEED_LOOP_DT_SEC       (0.005f)    /* 5ms 控制周期(PIT_CH0) */
 #define SPEED_REF_ACCEL_CAP     (50.0f)     /* ref_accel 物理上限(脉冲/cycle²)
                                               *   麦轮 + 5:1 齿比典型值:
@@ -127,15 +127,15 @@ SpeedPidParams g_speed_pid_params_dir[SPEED_PID_DIR_COUNT][4] = {
        {69.71f, 11.97f, 0.11f, 8000.0f}, {68.20f, 11.83f, 0.12f, 8000.0f} },
     /* SPEED_PID_DIR_LEFT — 左平移 */
     { {68.30f, 11.71f, 0.15f, 8000.0f},  {68.60f, 11.76f, 0.13f, 8000.0f},
-       {69.60f, 11.91f, 0.12f, 8000.0f}, {68.10f, 11.68f, 0.11f, 8000.0f} },
+       {69.60f, 11.90f, 0.12f, 8000.0f}, {68.10f, 11.66f, 0.12f, 8000.0f} },
     /* SPEED_PID_DIR_RIGHT — 右平移 */
     { {68.30f, 11.71f, 0.15f, 8000.0f},  {68.60f, 11.76f, 0.13f, 8000.0f},
-       {69.60f, 11.91f, 0.12f, 8000.0f}, {68.10f, 11.68f, 0.11f, 8000.0f} }
+       {69.60f, 11.90f, 0.12f, 8000.0f}, {68.10f, 11.66f, 0.12f, 8000.0f} }
 };
 
 
-float g_speed_ff_gain = 0.2f;        /* 前馈增益 PWM/(脉冲/cycle²) */
-float g_speed_cc_gain = 0.00f;       /* 交叉耦合 */
+float g_speed_ff_gain = 0.5f;        /* 前馈增益 PWM/(脉冲/cycle²) */
+float g_speed_cc_gain = 0.0f;       /* 交叉耦合 */
 
 /* 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置表 [direction][wheel].
  *   wheel 顺序: LF/RF/LB/RB. direction 用 SPEED_PID_DIR_* (motion_model.h).

@@ -51,11 +51,12 @@ extern "C" {
 #define POSE_OBSERVER_ENABLED (1)
 #define VISUAL_TRACK_CORRECTION_ENABLED (0)
 #define PP_ENABLED (0)
+#define ODOM_ONLY_MOTION_ENABLED (1)   // 1=任务点位执行走纯里程计位置环；0=保持视觉引导+里程计位置环现状
 #define MOVE_EXIT_MODE                            MOVE_EXIT_MODE_EXPERIMENTAL_NO_VISUAL_FAIL
 #define VIS_GUIDE_DEBUG_PURE_MODE               (0)
 // [pwa-osc-layout] PWA 示波器 8 通道布局
 //   PWA_OSC_LAYOUT_DEFAULT:
-//     原速度/全局位移布局: |target| / |LF| / |RF| / |LB| / |RB| / move_dx_cm / move_dy_cm / target_dist_cm
+//     原速度/全局位移布局: |planner_target| / |LF| / |RF| / |LB| / |RB| / move_dx_cm / |LF_target| / target_dist_cm
 //   PWA_OSC_LAYOUT_ANGLE_PID:
 //     角度环布局: current_angle / AngleSetpoint / error / gyro_z / SysAnglePID_out / mode / flags
 //     HOLD/TURN 共用; mode=0 表示 HOLD, mode=1 表示 TURN.
@@ -146,7 +147,7 @@ extern "C" {
 #define BODY_RIGHT_CORRECTION  (0.85398f) // v_left < 0: 小车实际右移
 // 涵道风扇武装后的四向车体校准系数：KEY2 开启涵道后自动使用。
 // 初始值等于无涵道基线, 后续开涵道实测后只改这四项。
-#define DUCT_BODY_FWD_CORRECTION    (0.9443f) // duct on, v_fwd > 0
+#define DUCT_BODY_FWD_CORRECTION    (0.9443f*201/200) // duct on, v_fwd > 0
 #define DUCT_BODY_BACK_CORRECTION   (0.95f) // duct on, v_fwd < 0
 #define DUCT_BODY_LEFT_CORRECTION   (0.84194f) // duct on, v_left > 0
 #define DUCT_BODY_RIGHT_CORRECTION  (0.85398f) // duct on, v_left < 0
@@ -712,15 +713,39 @@ extern float g_pos_kd_taper_scale_3;
 extern float g_pwa_move_delta_x_cm;
 extern float g_pwa_move_delta_y_cm;
 extern float g_pwa_move_target_dist_cm;
+extern float g_pwa_move_speed_target_pulse;
 #endif
+
+typedef struct {
+    float pos_DeadZoneThr;
+    float vel_DeadZoneThr;
+    float current_pos;
+    float current_vel;
+    float current_acc;
+    float target_pos;
+    float max_vel;
+    float acc;
+    float dec;
+    float elapsed_s;
+    float t_acc_s;
+    float t_cruise_s;
+    float t_dec_s;
+    float t_total_s;
+    float v_peak;
+} MotionSpeedPlanner;
 
 typedef struct {
     float start_x_cm;
     float start_y_cm;
     float total_dist_cm;
+    float planned_dist_cm;
     float remain_dist_cm;
     float profile_speed_limit;
+    MotionSpeedPlanner planner;
+    int active_bucket;
+    int active_direction;
     uint8_t valid;
+    uint8_t speed_profile_valid;
 } MotionProfileState;
 
 
@@ -930,6 +955,12 @@ MoveResult move_to_grid(int row, int col);
 MoveResult move_to_grid_visual_guided(int target_row_1based, int target_col_1based);
 // 浮点网格版视觉引导：用于返航等需要直接对偏移后终点闭环的场景。
 MoveResult move_to_grid_visual_guided_float(float target_row_1based, float target_col_1based);
+#if ODOM_ONLY_MOTION_ENABLED
+// 纯里程计浮点格点闭环：不读取/请求视觉，只复用当前位姿估计和位置环。
+MoveResult move_to_grid_odom_only_float(float target_row_1based, float target_col_1based);
+// 推箱任务用纯里程计折线闭环：把二维目标拆成 X/Y 两段，返航不走此入口。
+MoveResult move_to_grid_odom_only_polyline_float(float target_row_1based, float target_col_1based);
+#endif
 // 单轴锁定仅建议在真实推箱段启用；非推箱动作应关闭以允许双轴共同收敛。
 void visual_guide_set_axis_lock_enabled(uint8_t enable);
 uint8_t visual_guide_is_axis_lock_enabled(void);

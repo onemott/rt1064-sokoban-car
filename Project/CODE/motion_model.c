@@ -10,9 +10,9 @@
 // Agent 规则: 本区是调参值, 未经用户明确要求不得擅自改数值.
 // 2026-07-07: 角度环从 20ms 提到 5ms 后, 默认值按离散周期等效缩放:
 // ============================================================
-#define ANGLE_PID_HOLD_KP_DEFAULT        (0.875f)  // hKp: 作用在航向角度偏差 error(deg) 上, 负责把车头拉回目标航向.
+#define ANGLE_PID_HOLD_KP_DEFAULT        (0.875f)  //0.875f hKp: 作用在航向角度偏差 error(deg) 上, 负责把车头拉回目标航向.
 #define ANGLE_PID_HOLD_KI_DEFAULT        (0.0f)   // hKi: 作用在角度偏差积分上, 用于消除长期小偏差; 0 表示关闭积分.
-#define ANGLE_PID_HOLD_KD_DEFAULT        (1.45f)  // hKd: 不是角度误差差分, 而是 |hKd| * gyro_z * dt 的角速度阻尼.
+#define ANGLE_PID_HOLD_KD_DEFAULT        (1.45f)  //1.45f hKd: 不是角度误差差分, 而是 |hKd| * gyro_z * dt 的角速度阻尼.
 #define ANGLE_PID_HOLD_MAXI_DEFAULT      (0.0f)   // hMI: 角度偏差积分限幅; hKi=0 时通常可保持 0.
 #define ANGLE_PID_HOLD_MAXO_DEFAULT      (3.0f)   // hMO: HOLD 输出限幅, 最终叠加到 final_omega 作为航向修正角速度.
 #define ANGLE_PID_HOLD_DEADZONE_DEFAULT  (0.0f)   // hDb: 角度偏差输入死区(deg), 死区内只保留 gyro_z 角速度阻尼.
@@ -407,11 +407,11 @@ float last_body_vx = 0.0f, last_body_vy = 0.0f, last_body_omega = 0.0f;
 //         横向调参直接改 grid 横向 cell 即可, grid 是更细粒度调参面).
 MotionProfileConfig g_profile_grid[3][2] = {
     // bucket = MOTION_BUCKET_NORMAL (NORMAL x FWD_BACK / NORMAL x LATERAL)
-    { {2.0f, 4.0f, 1.5f, 8.0f}, {2.0f, 2.5f, 1.5f, 8.0f} },
+    { {1.5f, 4.5f, 1.5f, 8.0f}, {2.0f, 4.5f, 1.5f, 8.0f} },
     // bucket = MOTION_BUCKET_LONG   (LONG x FWD_BACK / LONG x LATERAL)
-    { {2.0f, 4.0f, 1.5f, 8.0f}, {2.0f, 4.0f, 1.5f, 8.0f} },
+    { {1.5f, 1.5f, 1.5f, 8.0f}, {1.5f, 1.5f, 1.5f, 8.0f} },
     // bucket = MOTION_BUCKET_SHORT  (SHORT x FWD_BACK / SHORT x LATERAL)
-    { {2.0f, 3.0f, 1.5f, 0.0f}, {2.0f, 1.5f, 1.5f, 0.0f} },
+    { {1.5f, 1.5f, 1.5f, 0.0f}, {1.5f, 1.5f, 1.5f, 0.0f} },
 
 };
 
@@ -449,6 +449,7 @@ static float pos_taper_scale_for_dist(float dist, float scale_1, float scale_2, 
 float g_pwa_move_delta_x_cm = 0.0f;
 float g_pwa_move_delta_y_cm = 0.0f;
 float g_pwa_move_target_dist_cm = 0.0f;
+float g_pwa_move_speed_target_pulse = 0.0f;
 #endif
 
 // 2026-06-12 [6档-profile-fix-v5] direction 判定 helper — 数学对的标准反投影 + 虚拟车头 yaw
@@ -2695,6 +2696,18 @@ static void apply_mecanum_kinematics(float vx, float vy, float omega)
     speed_set();
 }
 
+#if PWA_ENABLED
+static float pwa_planner_lf_target_pulse_from_body(float vx, float vy, float omega)
+{
+    vx = -vx / motion_body_fwd_correction(vx);
+    vy = -vy / motion_body_left_correction(vy);
+
+    const float sumL = Lx + Ly;
+    const float w_fl = (vx - vy - sumL * omega) / WHEEL_RADIUS;
+    return regular_to_pulse(clamp_rpm(w_fl * GEAR_RATIO));
+}
+#endif
+
 // --- Acceleration Limiting Helper ---
 // 一阶加速度限幅：每个控制周期最多把 current 朝 target 改 max_acc*dt。
 // 用于底层 update_motion_ramp() 把 joystick_vel + manual_vel 的瞬时阶跃
@@ -2716,55 +2729,115 @@ static float apply_ramp(float target, float current, float max_acc, float dt) {
     }
 }
 
-// 段间桶 → 速度档 (2026-06-01 三元桶, 2026-06-11 升级成 3x2 网格含 direction)
-// 单一权威入口, 所有读 g_is_long_push / g_motion_profile_bucket 的代码都走这里.
-static float motion_profile_speed_limit(const MotionProfileConfig *cfg,
-                                        float traveled_cm,
-                                        float remain_cm)
+static void motion_speed_planner_init(MotionSpeedPlanner *p,
+                                      const MotionProfileConfig *cfg,
+                                      float total_dist_cm)
 {
-    float total_dist_cm;
-    float limit;
-    float accel_limit;
-    float decel_limit;
-    float traveled_m;
-    float remain_m;
-    float virtual_start_dist_m;
+    float s_acc;
+    float s_dec;
 
-    if (!cfg || remain_cm <= 0.0f) {
-        return 0.0f;
+    if (!p) {
+        return;
     }
-
-    total_dist_cm = traveled_cm + remain_cm;
-    limit = cfg->v_max;
-    traveled_m = traveled_cm / 100.0f;
-    remain_m = remain_cm / 100.0f;
-    virtual_start_dist_m = 0.5f * cfg->a_acc * MOVE_OUTER_LOOP_DT_S * MOVE_OUTER_LOOP_DT_S;
-
-    if (cfg->a_acc > 0.0f) {
-        if (traveled_m < virtual_start_dist_m) {
-            traveled_m = virtual_start_dist_m;
-        }
-        accel_limit = sqrtf(2.0f * cfg->a_acc * traveled_m);
-        if (total_dist_cm >= cfg->min_profile_distance && accel_limit < limit) {
-            limit = accel_limit;
+    memset(p, 0, sizeof(*p));
+    p->target_pos = (total_dist_cm > 0.0f) ? total_dist_cm : 0.0f;
+    if (cfg) {
+        p->max_vel = (cfg->v_max > 0.0f) ? (cfg->v_max * 100.0f) : 0.0f;
+        p->acc = (cfg->a_acc > 0.0f) ? (cfg->a_acc * 100.0f) : 0.0f;
+        p->dec = (cfg->a_dec > 0.0f) ? (cfg->a_dec * 100.0f) : p->acc;
+        if (cfg->min_profile_distance > 0.0f &&
+            total_dist_cm < cfg->min_profile_distance) {
+            p->acc = 0.0f;
+            p->dec = 0.0f;
         }
     }
+    p->pos_DeadZoneThr = 0.05f;
+    p->vel_DeadZoneThr = 0.5f;
 
-    if (cfg->a_dec > 0.0f) {
-        decel_limit = sqrtf(2.0f * cfg->a_dec * remain_m);
-        if (decel_limit < limit) {
-            limit = decel_limit;
+    if (p->target_pos <= 0.0f || p->max_vel <= 0.0f) {
+        return;
+    }
+
+    if (p->acc <= 0.0f || p->dec <= 0.0f) {
+        p->v_peak = p->max_vel;
+        p->t_acc_s = 0.0f;
+        p->t_cruise_s = p->target_pos / p->max_vel;
+        p->t_dec_s = 0.0f;
+        p->t_total_s = p->t_cruise_s;
+        return;
+    }
+
+    s_acc = (p->max_vel * p->max_vel) / (2.0f * p->acc);
+    s_dec = (p->max_vel * p->max_vel) / (2.0f * p->dec);
+    if ((s_acc + s_dec) <= p->target_pos) {
+        p->v_peak = p->max_vel;
+        p->t_acc_s = p->v_peak / p->acc;
+        p->t_dec_s = p->v_peak / p->dec;
+        p->t_cruise_s = (p->target_pos - s_acc - s_dec) / p->v_peak;
+    } else {
+        p->v_peak = sqrtf((2.0f * p->target_pos * p->acc * p->dec) /
+                          (p->acc + p->dec));
+        p->t_acc_s = p->v_peak / p->acc;
+        p->t_cruise_s = 0.0f;
+        p->t_dec_s = p->v_peak / p->dec;
+    }
+    p->t_total_s = p->t_acc_s + p->t_cruise_s + p->t_dec_s;
+}
+
+static void motion_speed_planner_update(MotionSpeedPlanner *p, float dt)
+{
+    float t;
+    float t_dec_elapsed;
+    float s_acc;
+    float s_cruise;
+
+    if (!p || dt <= 0.0f || p->target_pos <= 0.0f ||
+        p->max_vel <= 0.0f || p->t_total_s <= 0.0f) {
+        if (p) {
+            p->current_vel = 0.0f;
+            p->current_acc = 0.0f;
         }
+        return;
     }
 
-    if (limit < 0.0f) {
-        limit = 0.0f;
-    }
-    if (limit > cfg->v_max) {
-        limit = cfg->v_max;
+    p->elapsed_s += dt;
+    t = p->elapsed_s;
+
+    if (t >= p->t_total_s) {
+        p->current_pos = p->target_pos;
+        p->current_vel = 0.0f;
+        p->current_acc = 0.0f;
+        return;
     }
 
-    return limit;
+    if (p->acc <= 0.0f || p->dec <= 0.0f) {
+        p->current_vel = p->max_vel;
+        p->current_acc = 0.0f;
+        p->current_pos = p->current_vel * t;
+        return;
+    }
+
+    s_acc = 0.5f * p->acc * p->t_acc_s * p->t_acc_s;
+    s_cruise = p->v_peak * p->t_cruise_s;
+    if (t < p->t_acc_s) {
+        p->current_acc = p->acc;
+        p->current_vel = p->acc * t;
+        p->current_pos = 0.5f * p->acc * t * t;
+    } else if (t < (p->t_acc_s + p->t_cruise_s)) {
+        p->current_acc = 0.0f;
+        p->current_vel = p->v_peak;
+        p->current_pos = s_acc + p->v_peak * (t - p->t_acc_s);
+    } else {
+        t_dec_elapsed = t - p->t_acc_s - p->t_cruise_s;
+        p->current_acc = -p->dec;
+        p->current_vel = p->v_peak - p->dec * t_dec_elapsed;
+        if (p->current_vel < 0.0f) {
+            p->current_vel = 0.0f;
+        }
+        p->current_pos = s_acc + s_cruise +
+                         p->v_peak * t_dec_elapsed -
+                         0.5f * p->dec * t_dec_elapsed * t_dec_elapsed;
+    }
 }
 
 // --- Public API: Direct Wheel Control (Used by WiFi Remote) ---
@@ -3113,8 +3186,8 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     const ObserverPose *pose = motion_pose_get();
     // 同步 g_is_long_push 别名 (backward-compat for any reader that still uses it)
     g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
-    // 2026-06-13 [visual-guide-dynamic-bucket] 主循环里按 dist 动态选 cfg (effective_bucket
-    //   → cfg_now), 入口处不再预算 profile_cfg (历史死读, 已删).
+    // 2026-06-13 [visual-guide-dynamic-bucket] 主循环里按 dist 动态选 effective_bucket,
+    //   但速度 profile 自 2026-07-09 起按段初档位固定, 不再随末端 SHORT 重新开曲线.
     MoveResult result = MOVE_RESULT_ABORTED;
     MotionProfileState profile_state = {0};
     float last_err_x = 0.0f;
@@ -3163,13 +3236,18 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     profile_state.start_y_cm = pose->y_cm;
     profile_state.total_dist_cm = sqrtf((target_x - pose->x_cm) * (target_x - pose->x_cm) +
                                         (target_y - pose->y_cm) * (target_y - pose->y_cm));
+    profile_state.planned_dist_cm = profile_state.total_dist_cm;
     profile_state.remain_dist_cm = profile_state.total_dist_cm;
     profile_state.profile_speed_limit = 0.0f;
+    profile_state.active_bucket = -1;
+    profile_state.active_direction = -1;
     profile_state.valid = 1u;
+    profile_state.speed_profile_valid = 0u;
 #if PWA_ENABLED
     g_pwa_move_delta_x_cm = 0.0f;
     g_pwa_move_delta_y_cm = 0.0f;
     g_pwa_move_target_dist_cm = profile_state.total_dist_cm;
+    g_pwa_move_speed_target_pulse = 0.0f;
 #endif
 
     if (enable_visual_track_target) {
@@ -3240,17 +3318,13 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             float err_y = target_y - pose->y_cm;
             float dist_sq = err_x * err_x + err_y * err_y;
             float dist = sqrtf(dist_sq);
-            float traveled_cm = sqrtf((pose->x_cm - profile_state.start_x_cm) * (pose->x_cm - profile_state.start_x_cm) +
-                                      (pose->y_cm - profile_state.start_y_cm) * (pose->y_cm - profile_state.start_y_cm));
-            float pose_speed_mag = sqrtf(pose->vx_body_cmps * pose->vx_body_cmps +
-                                         pose->vy_body_cmps * pose->vy_body_cmps) / 100.0f;
 
             // 2026-06-13 [visual-guide-dynamic-bucket] 视觉引导段式闭环 (move_to_position_internal
             //   主循环, 20ms tick) 按 dist 动态切桶: dist² ≤ SHORT_BUCKET_EUCLID_MAX_GRID_SQ * GRID_X_UNIT²
             //   (即 dist ≤ √800 ≈ 28.28cm = 1 格斜对角 20√2 cm) → effective_bucket = SHORT, 否则沿用
             //   g_motion_profile_bucket. 不重写 g_motion_profile_bucket 也不触发 trust 重写
-            //   (避免 KF R 抖动, 视觉引导段闭环要的就是稳定). 死区 / KD 选择 (line 2938 / 3064 / 3073
-            //   / 3122) 一律改读 effective_bucket, 跟 cfg_now 保持一致.
+            //   (避免 KF R 抖动, 视觉引导段闭环要的就是稳定). 死区 / KD 选择继续读
+            //   effective_bucket; 速度曲线则使用段初固定 profile_cfg.
             const float vis_guide_threshold_sq = (float)SHORT_BUCKET_EUCLID_MAX_GRID_SQ *
                                                  GRID_X_UNIT * GRID_X_UNIT;
             const int effective_bucket = (dist_sq <= vis_guide_threshold_sq)
@@ -3259,15 +3333,14 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             // 回写全局, 主函数 (move_to_grid_visual_guided_float) 在段 REACHED 时读 (P0-fix-3 odom 复位)
             g_last_effective_bucket = effective_bucket;
             // 2026-07-01 [step3] 2 向 direction 改派生自 4 向 g_speed_pid_direction (删并行全局链)
-            const MotionProfileConfig *cfg_now = apply_direction_scale(
-                effective_bucket, motion_profile_direction_from_speed_pid());
+            const int profile_direction = motion_profile_direction_from_speed_pid();
+            const MotionProfileConfig *profile_cfg;
 
             profile_state.remain_dist_cm = dist;
 #if PWA_ENABLED
             g_pwa_move_delta_x_cm = pose->x_cm - profile_state.start_x_cm;
             g_pwa_move_delta_y_cm = pose->y_cm - profile_state.start_y_cm;
 #endif
-            profile_state.profile_speed_limit = motion_profile_speed_limit(cfg_now, traveled_cm, dist);
 
             // [P0-fix-1 2026-06-02 第七版] REACHED 只用 deadband 判定, 删掉速度条件
             //   之前两条 OR 速度条件都不稳:
@@ -3376,6 +3449,42 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                     dt = MOVE_OUTER_LOOP_DT_S;
                 }
                 last_tick = current_tick;
+                // 速度 planner 只按段初计划长度推进; actual pose 不反馈进 planner 位置。
+                // effective_bucket 后续可能动态切 SHORT, 但只服务死区/KD, 不重开速度曲线。
+                if (!profile_state.speed_profile_valid) {
+                    profile_state.planned_dist_cm = profile_state.total_dist_cm;
+                    profile_state.active_bucket = effective_bucket;
+                    profile_state.active_direction = profile_direction;
+                    profile_cfg = apply_direction_scale(profile_state.active_bucket,
+                                                        profile_state.active_direction);
+                    motion_speed_planner_init(&profile_state.planner,
+                                              profile_cfg,
+                                              profile_state.planned_dist_cm);
+                    profile_state.speed_profile_valid = 1u;
+                }
+                motion_speed_planner_update(&profile_state.planner, dt);
+                profile_state.profile_speed_limit = profile_state.planner.current_vel / 100.0f;
+#if PWA_ENABLED
+                {
+                    float plan_vx_g = 0.0f;
+                    float plan_vy_g = 0.0f;
+                    float plan_v_fwd = 0.0f;
+                    float plan_v_left = 0.0f;
+                    if (profile_state.planned_dist_cm > 0.1f &&
+                        profile_state.profile_speed_limit > 0.0f) {
+                        plan_vx_g = -((target_x - profile_state.start_x_cm) /
+                                      profile_state.planned_dist_cm) *
+                                    profile_state.profile_speed_limit;
+                        plan_vy_g = -((target_y - profile_state.start_y_cm) /
+                                      profile_state.planned_dist_cm) *
+                                    profile_state.profile_speed_limit;
+                        global_to_robot_vel(plan_vx_g, plan_vy_g, pose->theta_deg,
+                                            &plan_v_fwd, &plan_v_left);
+                    }
+                    g_pwa_move_speed_target_pulse = fabsf(
+                        pwa_planner_lf_target_pulse_from_body(plan_v_fwd, plan_v_left, 0.0f));
+                }
+#endif
 
                 {
                     float d_err_x = first_run ? 0.0f : (err_x - last_err_x) / dt;
@@ -3500,8 +3609,11 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                     v_mag = 0.0f;
 #else
                     v_mag = sqrtf(v_x_g * v_x_g + v_y_g * v_y_g);
-                    if (v_mag > profile_state.profile_speed_limit &&
-                        profile_state.profile_speed_limit > 0.0f) {
+                    if (profile_state.profile_speed_limit <= 0.0f) {
+                        v_x_g = 0.0f;
+                        v_y_g = 0.0f;
+                        v_mag = 0.0f;
+                    } else if (v_mag > 0.001f) {
                         v_x_g = (v_x_g / v_mag) * profile_state.profile_speed_limit;
                         v_y_g = (v_y_g / v_mag) * profile_state.profile_speed_limit;
                         v_mag = profile_state.profile_speed_limit;
@@ -3538,6 +3650,9 @@ exit_move_to_position:
     joystick_vel.vx = 0.0f;
     joystick_vel.vy = 0.0f;
     joystick_vel.omega = 0.0f;
+#if PWA_ENABLED
+    g_pwa_move_speed_target_pulse = 0.0f;
+#endif
     update_motion_state();
     s_visual_hold_mode = 1;
     s_last_move_result = result;
@@ -3570,6 +3685,143 @@ MoveResult move_to_grid(int row, int col) {
     }
     return move_to_position(target_x, target_y);
 }
+
+#if ODOM_ONLY_MOTION_ENABLED
+static void odom_only_set_leg_direction(float dx_cm, float dy_cm)
+{
+    int grid_dx = 0;
+    int grid_dy = 0;
+
+    if (fabsf(dy_cm) >= fabsf(dx_cm)) {
+        grid_dx = (dy_cm >= 0.0f) ? 1 : -1;
+    } else {
+        grid_dy = (dx_cm >= 0.0f) ? 1 : -1;
+    }
+
+    g_speed_pid_direction = motion_speed_pid_dir_from_global_dxdy(grid_dx, grid_dy);
+}
+
+static MoveResult move_to_odom_only_leg(float target_x, float target_y,
+                                        const char *leg_name)
+{
+    const ObserverPose *pose = motion_pose_get();
+    float dx_cm;
+    float dy_cm;
+
+    if (!pose || !pose->valid) {
+        s_last_move_result = MOVE_RESULT_ABORTED;
+        return MOVE_RESULT_ABORTED;
+    }
+
+    dx_cm = target_x - pose->x_cm;
+    dy_cm = target_y - pose->y_cm;
+    if (fabsf(dx_cm) < g_pos_deadband_cm_normal &&
+        fabsf(dy_cm) < g_pos_deadband_cm_normal) {
+        return MOVE_RESULT_REACHED;
+    }
+
+    odom_only_set_leg_direction(dx_cm, dy_cm);
+    return move_to_position_internal(target_x, target_y,
+                                     -1, -1,
+                                     0u, 0u,
+                                     leg_name);
+}
+
+MoveResult move_to_grid_odom_only_float(float target_row_1based, float target_col_1based)
+{
+    if (target_row_1based <= 0.0f || target_col_1based <= 0.0f ||
+        isnan(target_row_1based) || isinf(target_row_1based) ||
+        isnan(target_col_1based) || isinf(target_col_1based)) {
+        char target_row_buf[12];
+        char target_col_buf[12];
+        motion_debug_format_float_x100(target_row_buf, sizeof(target_row_buf), target_row_1based);
+        motion_debug_format_float_x100(target_col_buf, sizeof(target_col_buf), target_col_1based);
+        LOG_I("[ODOM_ONLY] invalid target row=%s col=%s\n", target_row_buf, target_col_buf);
+        s_last_move_result = MOVE_RESULT_INVALID_TARGET;
+        return MOVE_RESULT_INVALID_TARGET;
+    }
+
+    {
+        float target_x = target_col_1based * GRID_X_UNIT;
+        float target_y = target_row_1based * GRID_Y_UNIT;
+        char target_row_buf[12];
+        char target_col_buf[12];
+        char target_x_buf[12];
+        char target_y_buf[12];
+
+        motion_debug_format_float_x100(target_row_buf, sizeof(target_row_buf), target_row_1based);
+        motion_debug_format_float_x100(target_col_buf, sizeof(target_col_buf), target_col_1based);
+        motion_debug_format_float_x100(target_x_buf, sizeof(target_x_buf), target_x);
+        motion_debug_format_float_x100(target_y_buf, sizeof(target_y_buf), target_y);
+        LOG_I("[ODOM_ONLY] target grid=(%s,%s) cm=(%s,%s)\n",
+              target_row_buf, target_col_buf, target_x_buf, target_y_buf);
+
+        return move_to_position_internal(target_x, target_y,
+                                         -1, -1,
+                                         0u, 0u,
+                                         "odom_only_grid");
+    }
+}
+
+MoveResult move_to_grid_odom_only_polyline_float(float target_row_1based, float target_col_1based)
+{
+    if (target_row_1based <= 0.0f || target_col_1based <= 0.0f ||
+        isnan(target_row_1based) || isinf(target_row_1based) ||
+        isnan(target_col_1based) || isinf(target_col_1based)) {
+        char target_row_buf[12];
+        char target_col_buf[12];
+        motion_debug_format_float_x100(target_row_buf, sizeof(target_row_buf), target_row_1based);
+        motion_debug_format_float_x100(target_col_buf, sizeof(target_col_buf), target_col_1based);
+        LOG_I("[ODOM_ONLY] invalid polyline target row=%s col=%s\n",
+              target_row_buf, target_col_buf);
+        s_last_move_result = MOVE_RESULT_INVALID_TARGET;
+        return MOVE_RESULT_INVALID_TARGET;
+    }
+
+    {
+        const ObserverPose *pose = motion_pose_get();
+        float target_x = target_col_1based * GRID_X_UNIT;
+        float target_y = target_row_1based * GRID_Y_UNIT;
+        float dx_cm;
+        float dy_cm;
+        const char *path_name;
+        MoveResult result = MOVE_RESULT_REACHED;
+        char target_row_buf[12];
+        char target_col_buf[12];
+
+        if (!pose || !pose->valid) {
+            LOG_I("[ODOM_ONLY] invalid pose before polyline grid move\n");
+            s_last_move_result = MOVE_RESULT_ABORTED;
+            return MOVE_RESULT_ABORTED;
+        }
+
+        dx_cm = target_x - pose->x_cm;
+        dy_cm = target_y - pose->y_cm;
+        path_name = (fabsf(dx_cm) >= fabsf(dy_cm)) ? "X->Y" : "Y->X";
+        motion_debug_format_float_x100(target_row_buf, sizeof(target_row_buf), target_row_1based);
+        motion_debug_format_float_x100(target_col_buf, sizeof(target_col_buf), target_col_1based);
+        LOG_I("[ODOM_ONLY] polyline target grid=(%s,%s) path=%s\n",
+              target_row_buf, target_col_buf,
+              path_name);
+
+        if (fabsf(dx_cm) >= fabsf(dy_cm)) {
+            result = move_to_odom_only_leg(target_x, pose->y_cm, "odom_task_x");
+            if (result != MOVE_RESULT_REACHED) {
+                return result;
+            }
+            result = move_to_odom_only_leg(target_x, target_y, "odom_task_y");
+        } else {
+            result = move_to_odom_only_leg(pose->x_cm, target_y, "odom_task_y");
+            if (result != MOVE_RESULT_REACHED) {
+                return result;
+            }
+            result = move_to_odom_only_leg(target_x, target_y, "odom_task_x");
+        }
+
+        return result;
+    }
+}
+#endif
 
 void visual_guide_set_axis_lock_enabled(uint8_t enable)
 {

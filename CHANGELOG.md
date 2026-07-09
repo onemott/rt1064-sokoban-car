@@ -1,5 +1,22 @@
 # Changelog
 
+## 推箱任务纯里程计折线化 — 2026-07-09
+
+### Changed
+
+- `ODOM_ONLY_MOTION_ENABLED=1` 时, 每次关卡 `solve()` 开始后的第一条真实 `MOVE` 强制走原视觉引导 + 里程计位置环入口, 用于发车区出来后的首段定位衔接。
+- 第一条 `MOVE` 之后, `execute_plan_step_by_step()` 内的推箱/移动任务目标继续走纯里程计折线入口, 二维目标拆成 `X->Y` 或 `Y->X` 两段。
+- 最后回发车区的 `execute_return_target_visual_guided_float()` 强制保持原视觉引导 + 里程计位置环入口, 仍为直达目标, 不做纯里程计折线拆分。
+- 折线 leg 前按该 leg 实际轴向刷新 `g_speed_pid_direction`, 保持四向速度 PID / profile direction 与当前运动轴一致。
+
+## 纯里程计任务执行入口 — 2026-07-08
+
+### Added
+
+- 新增结构性开关 `ODOM_ONLY_MOTION_ENABLED`; 默认 `0` 保持现有“视觉引导 + 里程计位置环”行为且不编译纯里程计执行分支。
+- 开关打开后, solver 已有浮点格点目标执行入口改走 `move_to_grid_odom_only_float()`, 点位目标直接转换为 cm 坐标并复用 `move_to_position_internal()` 位置环。
+- 上层 `push_target_margin`、`move_reposition`、`final_offset`、返航 dock 浮点目标等补偿仍由原逻辑计算, 仅替换底层“视觉分段引导”为“纯里程计位置环”。
+
 ## 涵道风扇四向车体校准系数 — 2026-07-07
 
 ### Added
