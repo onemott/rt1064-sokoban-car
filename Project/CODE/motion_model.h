@@ -90,7 +90,7 @@ extern "C" {
 //   执行链路: 平移走 move_to_position_continuous(), 转向走 solver 的 turn_to_angle 同款包装；
 //   每段平移前按正式 execute_plan_step_by_step 同款规则设置 bucket / speed PID direction / trust。
 #define POSITION_LOOP_EXPERIMENT_ENABLED        (0)
-#define POSITION_LOOP_EXPERIMENT_SEQUENCE       "U100R100D100L100"
+#define POSITION_LOOP_EXPERIMENT_SEQUENCE       "U100R100D100L100"//U100R100D100L100
 // [start-zone-key-control-simple 2026-06-12] main.c KEY1/3 触发块里发车方向预编译开关
 //   0 = 屏蔽. KEY1/3 走老调试逻辑 (solver_test_turn_angle_only / semantic_manual_continue)
 //   1 = 启用. KEY1 → g_depart_direction = 1 (BACK, 全局 -Y, 日志 UP),
@@ -147,7 +147,7 @@ extern "C" {
 #define BODY_RIGHT_CORRECTION  (0.85398f) // v_left < 0: 小车实际右移
 // 涵道风扇武装后的四向车体校准系数：KEY2 开启涵道后自动使用。
 // 初始值等于无涵道基线, 后续开涵道实测后只改这四项。
-#define DUCT_BODY_FWD_CORRECTION    (0.9443f) // duct on, v_fwd > 0
+#define DUCT_BODY_FWD_CORRECTION    (0.9443f*201/200) // duct on, v_fwd > 0
 #define DUCT_BODY_BACK_CORRECTION   (0.95f) // duct on, v_fwd < 0
 #define DUCT_BODY_LEFT_CORRECTION   (0.84194f) // duct on, v_left > 0
 #define DUCT_BODY_RIGHT_CORRECTION  (0.85398f) // duct on, v_left < 0
@@ -719,9 +719,14 @@ typedef struct {
     float start_x_cm;
     float start_y_cm;
     float total_dist_cm;
+    float planned_dist_cm;
     float remain_dist_cm;
     float profile_speed_limit;
+    uint32_t profile_start_tick_ms;
+    int active_bucket;
+    int active_direction;
     uint8_t valid;
+    uint8_t speed_profile_valid;
 } MotionProfileState;
 
 
