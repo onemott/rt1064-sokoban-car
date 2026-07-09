@@ -129,7 +129,7 @@
 // Type B: 推箱到位前(未送达) — 自然推箱，无额外补偿，保持标准 1 格(20cm)中心距
 #define PUSH_NORMAL_COLLISION_MARGIN_GRID          (0.0f)
 // Type C Segment 1: 绕箱离开段 — 侧向绕行段多退 ，确保逼近箱子时保持安全距离
-#define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.75f)
+#define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.5f)
 // Type D: 推箱送达目的地 — 反向压入 ， 确保箱子完全推入目标
 #define PUSH_DELIVER_COLLISION_MARGIN_GRID         (-0.5f)
 

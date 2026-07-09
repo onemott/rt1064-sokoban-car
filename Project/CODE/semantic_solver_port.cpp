@@ -857,8 +857,31 @@ static int semantic_move_result_allows_progress(MoveResult result)
 
 #if ODOM_ONLY_MOTION_ENABLED
 #define semantic_target_float_motion_enabled() (1)
+static uint8_t s_odom_first_move_visual_guided_pending = 0u;
+
+static void semantic_first_move_visual_guided_arm(void)
+{
+    s_odom_first_move_visual_guided_pending = 1u;
+}
+
+static void semantic_first_move_visual_guided_disarm(void)
+{
+    s_odom_first_move_visual_guided_pending = 0u;
+}
+
+static uint8_t semantic_first_move_visual_guided_consume(uint8_t is_move_action)
+{
+    if (!is_move_action || !s_odom_first_move_visual_guided_pending) {
+        return 0u;
+    }
+    s_odom_first_move_visual_guided_pending = 0u;
+    return 1u;
+}
 #else
 #define semantic_target_float_motion_enabled() is_move_target_visual_ab_enabled()
+#define semantic_first_move_visual_guided_arm() ((void)0)
+#define semantic_first_move_visual_guided_disarm() ((void)0)
+#define semantic_first_move_visual_guided_consume(is_move_action) (0u)
 #endif
 
 static bool semantic_axis_log_enabled(void);
@@ -9168,11 +9191,18 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     }
                     solver_next_target_row = (int)(vis_target_row + 0.5f);
                     solver_next_target_col = (int)(vis_target_col + 0.5f);
+                    uint8_t first_move_force_visual = semantic_first_move_visual_guided_consume(
+                        action.type == ActionType::MOVE ? 1u : 0u);
+                    if (first_move_force_visual && semantic_axis_log_enabled()) {
+                        SDBG_LOG("[ODOM_ONLY] first MOVE after departure uses visual guide target=(%.2f,%.2f)\n",
+                                   (double)vis_target_row,
+                                   (double)vis_target_col);
+                    }
                     if (!semantic_execute_target_float(vis_target_row,
                                                        vis_target_col,
                                                        (action.type == ActionType::PUSH || merged_with_push) ? 1u : 0u,
-                                                       0u,
-                                                       1u,
+                                                       first_move_force_visual,
+                                                       first_move_force_visual ? 0u : 1u,
                                                        &move_result)) {
                         g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                         g_is_long_push = 0;
@@ -10473,6 +10503,11 @@ void SemanticSolver::solve() {
     s_classic_core_status = "N/A";
 
     reset_pose_sync_state();
+    if (!dry_run) {
+        semantic_first_move_visual_guided_arm();
+    } else {
+        semantic_first_move_visual_guided_disarm();
+    }
     if (debug_stats) SDBG_LOG("[SOLVER] solve entered before print_grid. rows=%d cols=%d boxes=%d targets=%d bombs=%d pos=(%d,%d)\n",
                rows, cols, box_count, target_count, bomb_count,
                player.x + 1, player.y + 1);
@@ -12312,6 +12347,7 @@ void SemanticSolver::solve() {
     } // end of else (Semantic Phase 2)
 #endif  // SEM_INCREMENTAL_PAIRDRIVEN
     // --- Phase 3:返回起点(可选) ---
+    semantic_first_move_visual_guided_disarm();
     if (dry_run) {
         if (debug_stats) SDBG_LOG("[SOLVER] dry_run: skip Phase 3 return\n");
         print_dry_run_timing("dry_run end");
