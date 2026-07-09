@@ -56,7 +56,7 @@ extern "C" {
 #define VIS_GUIDE_DEBUG_PURE_MODE               (0)
 // [pwa-osc-layout] PWA 示波器 8 通道布局
 //   PWA_OSC_LAYOUT_DEFAULT:
-//     原速度/全局位移布局: |target| / |LF| / |RF| / |LB| / |RB| / move_dx_cm / move_dy_cm / target_dist_cm
+//     原速度/全局位移布局: |planner_target| / |LF| / |RF| / |LB| / |RB| / move_dx_cm / |LF_target| / target_dist_cm
 //   PWA_OSC_LAYOUT_ANGLE_PID:
 //     角度环布局: current_angle / AngleSetpoint / error / gyro_z / SysAnglePID_out / mode / flags
 //     HOLD/TURN 共用; mode=0 表示 HOLD, mode=1 表示 TURN.
@@ -713,7 +713,20 @@ extern float g_pos_kd_taper_scale_3;
 extern float g_pwa_move_delta_x_cm;
 extern float g_pwa_move_delta_y_cm;
 extern float g_pwa_move_target_dist_cm;
+extern float g_pwa_move_speed_target_pulse;
 #endif
+
+typedef struct {
+    float pos_DeadZoneThr;
+    float vel_DeadZoneThr;
+    float current_pos;
+    float current_vel;
+    float current_acc;
+    float target_pos;
+    float max_vel;
+    float acc;
+    float dec;
+} MotionSpeedPlanner;
 
 typedef struct {
     float start_x_cm;
@@ -722,7 +735,7 @@ typedef struct {
     float planned_dist_cm;
     float remain_dist_cm;
     float profile_speed_limit;
-    uint32_t profile_start_tick_ms;
+    MotionSpeedPlanner planner;
     int active_bucket;
     int active_direction;
     uint8_t valid;

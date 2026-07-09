@@ -449,6 +449,7 @@ static float pos_taper_scale_for_dist(float dist, float scale_1, float scale_2, 
 float g_pwa_move_delta_x_cm = 0.0f;
 float g_pwa_move_delta_y_cm = 0.0f;
 float g_pwa_move_target_dist_cm = 0.0f;
+float g_pwa_move_speed_target_pulse = 0.0f;
 #endif
 
 // 2026-06-12 [6档-profile-fix-v5] direction 判定 helper — 数学对的标准反投影 + 虚拟车头 yaw
@@ -2716,85 +2717,84 @@ static float apply_ramp(float target, float current, float max_acc, float dt) {
     }
 }
 
-// 段间桶 → 速度档 (2026-06-01 三元桶, 2026-06-11 升级成 3x2 网格含 direction)
-// 单一权威入口, 所有读 g_is_long_push / g_motion_profile_bucket 的代码都走这里.
-static float motion_profile_speed_limit(const MotionProfileConfig *cfg,
-                                        float planned_dist_cm,
-                                        float elapsed_s)
+static void motion_speed_planner_init(MotionSpeedPlanner *p,
+                                      const MotionProfileConfig *cfg,
+                                      float total_dist_cm)
 {
-    float total_m;
-    float limit = 0.0f;
-    float s_acc;
-    float s_dec;
-    float t_acc;
-    float t_cruise;
-    float t_dec;
-    float v_peak;
-
-    if (!cfg || planned_dist_cm <= 0.0f || cfg->v_max <= 0.0f) {
-        return 0.0f;
+    if (!p) {
+        return;
     }
-
-    if (elapsed_s < MOVE_OUTER_LOOP_DT_S) {
-        elapsed_s = MOVE_OUTER_LOOP_DT_S;
-    }
-
-    if (cfg->min_profile_distance > 0.0f &&
-        planned_dist_cm < cfg->min_profile_distance) {
-        return cfg->v_max;
-    }
-
-    total_m = planned_dist_cm / 100.0f;
-    if (cfg->a_acc <= 0.0f && cfg->a_dec <= 0.0f) {
-        return cfg->v_max;
-    }
-
-    if (cfg->a_acc <= 0.0f) {
-        if (cfg->a_dec <= 0.0f) {
-            return cfg->v_max;
+    memset(p, 0, sizeof(*p));
+    p->target_pos = (total_dist_cm > 0.0f) ? total_dist_cm : 0.0f;
+    if (cfg) {
+        p->max_vel = (cfg->v_max > 0.0f) ? (cfg->v_max * 100.0f) : 0.0f;
+        p->acc = (cfg->a_acc > 0.0f) ? (cfg->a_acc * 100.0f) : 0.0f;
+        p->dec = (cfg->a_dec > 0.0f) ? (cfg->a_dec * 100.0f) : p->acc;
+        if (cfg->min_profile_distance > 0.0f &&
+            total_dist_cm < cfg->min_profile_distance) {
+            p->acc = 0.0f;
+            p->dec = 0.0f;
         }
-        s_dec = (cfg->v_max * cfg->v_max) / (2.0f * cfg->a_dec);
-        t_cruise = (total_m > s_dec) ? ((total_m - s_dec) / cfg->v_max) : 0.0f;
-        t_dec = elapsed_s - t_cruise;
-        limit = (t_dec <= 0.0f) ? cfg->v_max : (cfg->v_max - cfg->a_dec * t_dec);
-    } else if (cfg->a_dec <= 0.0f) {
-        limit = cfg->a_acc * elapsed_s;
-    } else {
-        s_acc = (cfg->v_max * cfg->v_max) / (2.0f * cfg->a_acc);
-        s_dec = (cfg->v_max * cfg->v_max) / (2.0f * cfg->a_dec);
+    }
+    p->pos_DeadZoneThr = 0.05f;
+    p->vel_DeadZoneThr = 0.5f;
+}
 
-        if ((s_acc + s_dec) <= total_m) {
-            t_acc = cfg->v_max / cfg->a_acc;
-            t_cruise = (total_m - s_acc - s_dec) / cfg->v_max;
-            t_dec = elapsed_s - t_acc - t_cruise;
-            if (elapsed_s < t_acc) {
-                limit = cfg->a_acc * elapsed_s;
-            } else if (t_dec <= 0.0f) {
-                limit = cfg->v_max;
-            } else {
-                limit = cfg->v_max - cfg->a_dec * t_dec;
+static void motion_speed_planner_update(MotionSpeedPlanner *p, float dt)
+{
+    float distance;
+    float brake_distance;
+
+    if (!p || dt <= 0.0f || p->target_pos <= 0.0f || p->max_vel <= 0.0f) {
+        if (p) {
+            p->current_vel = 0.0f;
+            p->current_acc = 0.0f;
+        }
+        return;
+    }
+
+    if (p->acc <= 0.0f || p->dec <= 0.0f) {
+        p->current_acc = 0.0f;
+        p->current_vel = p->max_vel;
+        p->current_pos += p->current_vel * dt;
+        if (p->current_pos >= p->target_pos) {
+            p->current_pos = p->target_pos;
+            p->current_vel = 0.0f;
+        }
+        return;
+    }
+
+    distance = p->target_pos - p->current_pos;
+    brake_distance = (p->current_vel * p->current_vel) / (2.0f * p->dec);
+
+    if (distance <= p->pos_DeadZoneThr && func_abs(p->current_vel) <= p->vel_DeadZoneThr) {
+        p->current_pos = p->target_pos;
+        p->current_vel = 0.0f;
+        p->current_acc = 0.0f;
+    } else if (distance <= brake_distance) {
+        p->current_acc = -p->dec;
+        p->current_vel -= p->dec * dt;
+        if (p->current_vel < 0.0f) {
+            p->current_vel = 0.0f;
+        }
+    } else {
+        if (p->current_vel < p->max_vel) {
+            p->current_acc = p->acc;
+            p->current_vel += p->acc * dt;
+            if (p->current_vel > p->max_vel) {
+                p->current_vel = p->max_vel;
             }
         } else {
-            v_peak = sqrtf((2.0f * total_m * cfg->a_acc * cfg->a_dec) /
-                           (cfg->a_acc + cfg->a_dec));
-            t_acc = v_peak / cfg->a_acc;
-            t_dec = elapsed_s - t_acc;
-            if (elapsed_s < t_acc) {
-                limit = cfg->a_acc * elapsed_s;
-            } else {
-                limit = v_peak - cfg->a_dec * t_dec;
-            }
+            p->current_acc = 0.0f;
         }
     }
 
-    if (limit < 0.0f) {
-        limit = 0.0f;
+    p->current_pos += p->current_vel * dt;
+    if (p->current_pos > p->target_pos) {
+        p->current_pos = p->target_pos;
+        p->current_vel = 0.0f;
+        p->current_acc = 0.0f;
     }
-    if (limit > cfg->v_max) {
-        limit = cfg->v_max;
-    }
-
-    return limit;
 }
 
 // --- Public API: Direct Wheel Control (Used by WiFi Remote) ---
@@ -3143,8 +3143,8 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     const ObserverPose *pose = motion_pose_get();
     // 同步 g_is_long_push 别名 (backward-compat for any reader that still uses it)
     g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
-    // 2026-06-13 [visual-guide-dynamic-bucket] 主循环里按 dist 动态选 cfg (effective_bucket
-    //   → cfg_now), 入口处不再预算 profile_cfg (历史死读, 已删).
+    // 2026-06-13 [visual-guide-dynamic-bucket] 主循环里按 dist 动态选 effective_bucket,
+    //   但速度 profile 自 2026-07-09 起按段初档位固定, 不再随末端 SHORT 重新开曲线.
     MoveResult result = MOVE_RESULT_ABORTED;
     MotionProfileState profile_state = {0};
     float last_err_x = 0.0f;
@@ -3196,7 +3196,6 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     profile_state.planned_dist_cm = profile_state.total_dist_cm;
     profile_state.remain_dist_cm = profile_state.total_dist_cm;
     profile_state.profile_speed_limit = 0.0f;
-    profile_state.profile_start_tick_ms = start_tick;
     profile_state.active_bucket = -1;
     profile_state.active_direction = -1;
     profile_state.valid = 1u;
@@ -3205,6 +3204,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     g_pwa_move_delta_x_cm = 0.0f;
     g_pwa_move_delta_y_cm = 0.0f;
     g_pwa_move_target_dist_cm = profile_state.total_dist_cm;
+    g_pwa_move_speed_target_pulse = 0.0f;
 #endif
 
     if (enable_visual_track_target) {
@@ -3280,8 +3280,8 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             //   主循环, 20ms tick) 按 dist 动态切桶: dist² ≤ SHORT_BUCKET_EUCLID_MAX_GRID_SQ * GRID_X_UNIT²
             //   (即 dist ≤ √800 ≈ 28.28cm = 1 格斜对角 20√2 cm) → effective_bucket = SHORT, 否则沿用
             //   g_motion_profile_bucket. 不重写 g_motion_profile_bucket 也不触发 trust 重写
-            //   (避免 KF R 抖动, 视觉引导段闭环要的就是稳定). 死区 / KD 选择 (line 2938 / 3064 / 3073
-            //   / 3122) 一律改读 effective_bucket, 跟 cfg_now 保持一致.
+            //   (避免 KF R 抖动, 视觉引导段闭环要的就是稳定). 死区 / KD 选择继续读
+            //   effective_bucket; 速度曲线则使用段初固定 profile_cfg.
             const float vis_guide_threshold_sq = (float)SHORT_BUCKET_EUCLID_MAX_GRID_SQ *
                                                  GRID_X_UNIT * GRID_X_UNIT;
             const int effective_bucket = (dist_sq <= vis_guide_threshold_sq)
@@ -3291,30 +3291,13 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             g_last_effective_bucket = effective_bucket;
             // 2026-07-01 [step3] 2 向 direction 改派生自 4 向 g_speed_pid_direction (删并行全局链)
             const int profile_direction = motion_profile_direction_from_speed_pid();
-            const MotionProfileConfig *cfg_now = apply_direction_scale(
-                effective_bucket, profile_direction);
-
-            // 速度曲线只按计划段长 + 段内时间生成, 不再把已走距离反馈进 sqrt(2*a*s)。
-            // 动态切 SHORT 桶或方向档变化时, 重新开一段干净的梯形/三角形曲线。
-            if (!profile_state.speed_profile_valid ||
-                profile_state.active_bucket != effective_bucket ||
-                profile_state.active_direction != profile_direction) {
-                profile_state.planned_dist_cm = dist;
-                profile_state.profile_start_tick_ms = current_tick;
-                profile_state.active_bucket = effective_bucket;
-                profile_state.active_direction = profile_direction;
-                profile_state.speed_profile_valid = 1u;
-            }
+            const MotionProfileConfig *profile_cfg;
 
             profile_state.remain_dist_cm = dist;
 #if PWA_ENABLED
             g_pwa_move_delta_x_cm = pose->x_cm - profile_state.start_x_cm;
             g_pwa_move_delta_y_cm = pose->y_cm - profile_state.start_y_cm;
 #endif
-            profile_state.profile_speed_limit = motion_profile_speed_limit(
-                cfg_now,
-                profile_state.planned_dist_cm,
-                (float)(current_tick - profile_state.profile_start_tick_ms) / 1000.0f);
 
             // [P0-fix-1 2026-06-02 第七版] REACHED 只用 deadband 判定, 删掉速度条件
             //   之前两条 OR 速度条件都不稳:
@@ -3423,6 +3406,25 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                     dt = MOVE_OUTER_LOOP_DT_S;
                 }
                 last_tick = current_tick;
+                // 速度 planner 只按段初计划长度推进; actual pose 不反馈进 planner 位置。
+                // effective_bucket 后续可能动态切 SHORT, 但只服务死区/KD, 不重开速度曲线。
+                if (!profile_state.speed_profile_valid) {
+                    profile_state.planned_dist_cm = profile_state.total_dist_cm;
+                    profile_state.active_bucket = effective_bucket;
+                    profile_state.active_direction = profile_direction;
+                    profile_cfg = apply_direction_scale(profile_state.active_bucket,
+                                                        profile_state.active_direction);
+                    motion_speed_planner_init(&profile_state.planner,
+                                              profile_cfg,
+                                              profile_state.planned_dist_cm);
+                    profile_state.speed_profile_valid = 1u;
+                }
+                motion_speed_planner_update(&profile_state.planner, dt);
+                profile_state.profile_speed_limit = profile_state.planner.current_vel / 100.0f;
+#if PWA_ENABLED
+                g_pwa_move_speed_target_pulse = fabsf(regular_to_pulse(
+                    (profile_state.profile_speed_limit / WHEEL_RADIUS) * GEAR_RATIO));
+#endif
 
                 {
                     float d_err_x = first_run ? 0.0f : (err_x - last_err_x) / dt;
@@ -3551,7 +3553,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                         v_x_g = 0.0f;
                         v_y_g = 0.0f;
                         v_mag = 0.0f;
-                    } else if (v_mag > profile_state.profile_speed_limit) {
+                    } else if (v_mag > 0.001f) {
                         v_x_g = (v_x_g / v_mag) * profile_state.profile_speed_limit;
                         v_y_g = (v_y_g / v_mag) * profile_state.profile_speed_limit;
                         v_mag = profile_state.profile_speed_limit;
@@ -3588,6 +3590,9 @@ exit_move_to_position:
     joystick_vel.vx = 0.0f;
     joystick_vel.vy = 0.0f;
     joystick_vel.omega = 0.0f;
+#if PWA_ENABLED
+    g_pwa_move_speed_target_pulse = 0.0f;
+#endif
     update_motion_state();
     s_visual_hold_mode = 1;
     s_last_move_result = result;

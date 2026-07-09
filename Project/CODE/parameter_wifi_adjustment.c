@@ -771,13 +771,13 @@ void pwa_osc_sample(void)
         slot[7] = imu.acc_dist_y_cm;
     }
 #else
-    slot[0] = fabsf(VLeft_F.Target);
+    slot[0] = fabsf(g_pwa_move_speed_target_pulse);
     slot[1] = fabsf((float)encoder_Left_F_speed);    /* LF */
     slot[2] = fabsf((float)encoder_Right_F_speed);   /* RF */
     slot[3] = fabsf((float)encoder_Left_B_speed);    /* LB */
     slot[4] = fabsf((float)encoder_Right_B_speed);   /* RB */
     slot[5] = g_pwa_move_delta_x_cm;
-    slot[6] = g_pwa_move_delta_y_cm;
+    slot[6] = fabsf(VLeft_F.Target);
     slot[7] = g_pwa_move_target_dist_cm;
 #endif
     pwa_osc_sanitize_slot(slot);

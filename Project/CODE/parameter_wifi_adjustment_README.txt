@@ -69,13 +69,13 @@
     PWA_OSC_LAYOUT_DEFAULT / ANGLE_PID / SPEED_STEP_SUMMARY / SPEED_STEP_SINGLE / IMU_RAW
 
   默认速度/全局位移布局 (PWA_OSC_LAYOUT_DEFAULT):
-    ch0: |理论目标速度| (4 轮一致, 取绝对值发 1 个, 脉冲/5ms)
+    ch0: |planner 理论目标速度| (不含单轮反解/纠偏, 脉冲/5ms)
     ch1: |左前轮实测速度| (脉冲/5ms)
     ch2: |右前轮实测速度|
     ch3: |左后轮实测速度|
     ch4: |右后轮实测速度|
     ch5: 本段全局 X 位移 (cm) = current_x - start_x, 带符号
-    ch6: 本段全局 Y 位移 (cm) = current_y - start_y, 带符号
+    ch6: |左前轮单轮 target| (VLeft_F.Target, 脉冲/5ms)
     ch7: 本段目标设定位移 (cm) = sqrt((target_x-start_x)^2 + (target_y-start_y)^2)
 
   角度环示波器布局 (PWA_OSC_LAYOUT_ANGLE_PID):
