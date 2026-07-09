@@ -32,7 +32,7 @@
 //       g_auto_run_count >  0 (第二关+) → Semantic (炸弹由 bomb_count 数据驱动)
 //   注意: 开启后真车 solve 会在入口按关卡号覆写实例 game_mode;
 //         dry_run/sdbg 没有关卡递增语义, 仍按地图真值判定模式。
-#define PHASE0_AUTO_MODE_BY_LEVEL 0
+#define PHASE0_AUTO_MODE_BY_LEVEL 1
 
 // （运行时被 SWITCH4 拨码开关覆盖）
 //自动执行开关：设置为 1 启用接收地图后自动执行任务，0 则等待手动调试指令
@@ -129,7 +129,7 @@
 // Type B: 推箱到位前(未送达) — 自然推箱，无额外补偿，保持标准 1 格(20cm)中心距
 #define PUSH_NORMAL_COLLISION_MARGIN_GRID          (0.0f)
 // Type C Segment 1: 绕箱离开段 — 侧向绕行段多退 ，确保逼近箱子时保持安全距离
-#define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.75f)
+#define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.5f)
 // Type D: 推箱送达目的地 — 反向压入 ， 确保箱子完全推入目标
 #define PUSH_DELIVER_COLLISION_MARGIN_GRID         (-0.5f)
 
