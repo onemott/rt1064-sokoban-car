@@ -30,7 +30,7 @@ extern "C" {
 #if PHOTO_RELAY_ENABLED
 	#define WIFI_SPI_TARGET_IP          "192.168.240.21"
 #else
-	#define WIFI_SPI_TARGET_IP          "192.168.137.1"
+	#define WIFI_SPI_TARGET_IP          "192.168.231.211"
 #endif
 
 #define WIFI_SPI_TARGET_PORT        "8087"//非vivo流量则8087 192.168.137.44，不然6666 192.168.137.1

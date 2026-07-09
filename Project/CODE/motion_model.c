@@ -407,11 +407,11 @@ float last_body_vx = 0.0f, last_body_vy = 0.0f, last_body_omega = 0.0f;
 //         横向调参直接改 grid 横向 cell 即可, grid 是更细粒度调参面).
 MotionProfileConfig g_profile_grid[3][2] = {
     // bucket = MOTION_BUCKET_NORMAL (NORMAL x FWD_BACK / NORMAL x LATERAL)
-    { {1.5f, 4.5f, 1.5f, 8.0f}, {2.0f, 4.5f, 1.5f, 8.0f} },
+    { {2.0f, 4.5f, 2.5f, 8.0}, {2.0f, 4.5f, 2.5f, 8.0f} },
     // bucket = MOTION_BUCKET_LONG   (LONG x FWD_BACK / LONG x LATERAL)
-    { {1.5f, 1.5f, 1.5f, 8.0f}, {1.5f, 1.5f, 1.5f, 8.0f} },
+    { {2.5f, 4.5f, 3.5f, 8.0f}, {2.5f, 4.5f, 3.5f, 8.0f} },
     // bucket = MOTION_BUCKET_SHORT  (SHORT x FWD_BACK / SHORT x LATERAL)
-    { {1.5f, 1.5f, 1.5f, 0.0f}, {1.5f, 1.5f, 1.5f, 0.0f} },
+    { {1.0f, 1.5f, 1.5f, 0.0f}, {1.0f, 1.5f, 1.5f, 0.0f} },
 
 };
 

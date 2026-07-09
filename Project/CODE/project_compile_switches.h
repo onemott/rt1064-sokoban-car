@@ -16,7 +16,7 @@
 #ifdef PWA_ENABLED
 #error "PWA_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define PWA_ENABLED  (1)
+#define PWA_ENABLED  (0)
 
 /* 加速度里程计总开关。
  *   0 = 不在 IMU PIT 中读取加速度计, 运动层加速度里程计保持 0。

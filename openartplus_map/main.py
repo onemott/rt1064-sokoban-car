@@ -6,9 +6,9 @@ import sensor, image, time, math
 from machine import UART
 
 # --- sensor 曝光参数 (分阶段独立调试; 放此处因启动即用, 无法集中到顶部配置区) ---
-EXPOSURE_US_INIT = 1500              # 启动初始曝光 (sensor 初始化处)
-EXPOSURE_US_TRACKING = 1500          # TRACKING 阶段曝光 (进 TRACKING 时切)
-EXPOSURE_US_FINDMAP = 1500            # FIND_MAP 阶段曝光 (REMAP 退回 FIND_MAP 时切)
+EXPOSURE_US_INIT = 900              # 启动初始曝光 (sensor 初始化处)
+EXPOSURE_US_TRACKING = 900          # TRACKING 阶段曝光 (进 TRACKING 时切)
+EXPOSURE_US_FINDMAP = 900            # FIND_MAP 阶段曝光 (REMAP 退回 FIND_MAP 时切)
 
 sensor.reset()  # 重置摄像头，恢复默认配置
 sensor.set_pixformat(sensor.RGB565)  # 可改为 sensor.GRAYSCALE / sensor.BAYER / sensor.YUV422
@@ -44,7 +44,7 @@ MAP_CORNER_SCHEME = "auto"             # 方案: "auto"(自动仲裁)/"gray"(强
                                         # 调试: 怀疑某方案拖累识别时强制另一方案验证; 默认 auto 零回归
 
 # --- 方案 1: 灰度边框检测 (亮度二值化找墙体) ---
-GRAY_BIN_THRESHOLD = (75, 255)        # 二值化亮度范围 (L 通道), 墙体浅色亮。调试: 墙体漏检(底部缺失)时降下限; 噪点多时升下限
+GRAY_BIN_THRESHOLD = (65, 255)        # 100对应 1500曝光 二值化亮度范围 (L 通道), 墙体浅色亮。调试: 墙体漏检(底部缺失)时降下限; 噪点多时升下限
 GRAY_CLOSE_RADIUS = 2                  # 闭运算半径 (连接间隙)。调试: 墙体断裂成多块时增大; 边缘发糊时减小
 GRAY_BLOB_PIXELS_THRESHOLD = 2000      # 灰度 blob 最小像素数。调试: 噪点误判为墙时增大; 真墙漏检时减小
 GRAY_BLOB_AREA_THRESHOLD = 2000        # 灰度 blob 最小外接矩形面积。调试: 同上
@@ -75,8 +75,8 @@ BORDER_RESCUE_WALL_RATIO_NUM = 2       # 救回为墙: 墙体票占比分子 (2/
 BORDER_RESCUE_WALL_RATIO_DEN = 3       # 救回为墙: 占比分母。调试: 同上
 
 # --- 小车色块 find_blobs 阈值 (detect_car_blob / analyze_car_detection_failure) ---
-CAR_BLOB_PIXELS_THRESHOLD = 10         # 小车蓝/绿色块最小像素数。调试: 小车漏检时减小; 噪点误判车时增大
-CAR_BLOB_AREA_THRESHOLD = 10           # 小车蓝/绿色块最小面积。调试: 同上
+CAR_BLOB_PIXELS_THRESHOLD = 50         # 小车蓝/绿色块最小像素数。调试: 小车漏检时减小; 噪点误判车时增大
+CAR_BLOB_AREA_THRESHOLD = 50           # 小车蓝/绿色块最小面积。调试: 同上
 
 # --- 蓝绿配对 (find_best_virtual_car_blob / detect_car_blob) ---
 CAR_PAIRING_MULT_DEFAULT = 1.5         # 默认配对距离乘数 (蓝绿中心距 <= max(w,h)*mult)。调试: 配对不上时增大
@@ -88,8 +88,9 @@ CAR_PAIRING_SCORE_SCALE = 1000         # 配对评分放大系数 (保整数精�
 CAR_STABLE_BIAS_RATIO = 0.6            # 上一稳定格距离折扣。调试: 越小越偏好稳定格(防跳格); 过小易锁死旧位置
 CAR_GRID_MATCH_RADIUS = 0.6            # 网格匹配半径 (相对格子尺寸)。调试: 越小越严(易丢); 越大越宽(易误配)
 
-# --- 中心采样 ROI (get_center_sample_roi / diagnose_car_neighbor_cell) ---
-CENTER_SAMPLE_SCALE = 0.5              # 中心采样 ROI 边长 (相对格子尺寸)。调试: 影响地面/墙体判定范围
+# --- 中心采样 ROI (get_center_sample_roi / diagnose_car_neighbor_cell / Phase 3 背景排除法) ---
+CENTER_SAMPLE_SCALE = 0.30             # 中心采样 ROI 边长 (相对格子尺寸)。调试: 空地误判墙时减小(防邻格色块溢出污染);
+                                        #   0.5 已被证实会导致"黄箱旁蓝空地→墙", 降至 0.30
 CENTER_SAMPLE_MIN_PX = 2               # 中心采样 ROI 最小像素。调试: 防极小格退化, 一般不动
 
 # --- 滑动窗口 (process_abs_tracking_frame, TRACKING) ---
@@ -103,11 +104,22 @@ BLUE_INNER_QUAD_OUTLINE_COLOR = (0, 255, 0)
 ENABLE_BLUE_OUTER_QUAD_OUTLINE = False # 绘制蓝色外推外框 (青)。调试: 看青线是否越界, 验证蓝色外推
 BLUE_OUTER_QUAD_OUTLINE_COLOR = (0, 255, 255)
 ENABLE_CAR_BLOB_OUTLINE = True        # 绘制小车色块外接矩形 (白)。调试: 看白框验证小车定位
-CAR_BLOB_OUTLINE_COLOR = (255, 255, 255)
+CAR_BLOB_OUTLINE_COLOR = (255, 0, 0)
+ENABLE_CAR_RAW_BLOB_OUTLINE = False   # 单独绘制小车蓝/绿原始色块轮廓 (蓝框/绿框)。调试: 诊断配对失败/色块漏检
+CAR_GREEN_BLOB_COLOR = (255, 255, 0)    # 绿色色块轮廓颜色 (绿)
+CAR_BLUE_BLOB_COLOR = (0, 0, 0)     # 蓝色色块轮廓颜色 (蓝)
+CAR_RAW_BLOB_THICKNESS = 1            # 原始色块轮廓线宽
+ENABLE_GRID_DRAW = False               # 绘制 12×16 网格线+行号列标 (白)。调试: 验证角点透视映射; 关掉减视觉杂乱
+
+# --- 调试绘制线宽 (配合上方开关; 仅调试模式生效) ---
+DRAW_QUAD_OUTLINE_THICKNESS = 1       # 地图四边形边框线宽。调试: 线太细看不清时增大
+DRAW_GRID_LINE_THICKNESS = 1          # draw_grid 网格线线宽。调试: 同上
+DRAW_CAR_BLOB_THICKNESS = 1           # 小车色块外接矩形线宽。调试: 同上
 
 # ----- FPS UART 发送配置 -----
 ENABLE_FPS_UART = False       # 是否通过 UART 向小车发送地图端帧率
 FPS_SEND_EVERY  = 15         # 每 N 帧发送一次帧率
+
 
 # ----- Heartbeat UART 发送配置 -----
 # 2026-06-02 增加: 配合 "debug2.log 显示 9958ms 完全无任何 UART 输出" 的故障定位。
@@ -147,6 +159,16 @@ WINDOW_SIZE_GRID = 3     # 窗口尺寸 (网格数), 建议 3~5; 太小易丢车
 # 滑动窗口状态 (TRACKING 帧间复用上一帧小车像素中心)
 last_car_px = None       # (cx, cy) 上一帧小车中心像素坐标
 last_car_valid = False   # 是否有有效的上一帧位置
+
+# 颜色阈值配置 (Updated from 寻找色块 调试版.py)
+# 1=TNT, 2=Box, 4=Dest, 8=Car
+RED_THRESHOLD =  (21, 100, 39, 92, -43, 37)     # 红色(TNT)1500曝光(0, 100, 35, 127, -75, 61)
+YELLOW_THRESHOLD = (47, 100, -53, 6, 52, 127)   # 黄色(箱子)准确的(47, 100, -53, 6, 52, 127)
+LA_PINK_THRESHOLD = (0, 100, 81, 127, -92, -41)   #目的地
+CAR_THRESHOLD = (70, 100, -128, -33, -128, 127)    # 小车(淡蓝/淡绿)和黄色箱子
+CAR_THRESHOLD_PART1_GREEN = (40, 100, -128, -41, 5, 85)#(0, 100, -128, -51, 5, 85)
+CAR_THRESHOLD_PART2_BLUE =(40, 100, -128, -10, -128, -10)#(40, 100, -128, -14, -128, -10))
+ground_threshold = (15, 54, 29, 78, -107, -73) # 地面阈值 (原有)
 
 def log_event(tag, message):
     if not ENABLE_DEBUG_LOG:
@@ -327,15 +349,7 @@ def report_abs_failure(car_status_diag, last_car_status_flags, last_car_status_t
         break_reason_out[0] = break_reason_code
     return last_car_status_flags, last_car_status_tick_ms
 
-# 颜色阈值配置 (Updated from 寻找色块 调试版.py)
-# 1=TNT, 2=Box, 4=Dest, 8=Car
-RED_THRESHOLD =  (0, 100, 45, 127, -33, 127)      # 红色(TNT)
-YELLOW_THRESHOLD = (65, 99, -36, 1, 41, 127)   # 黄色(箱子)准确的
-LA_PINK_THRESHOLD = (0, 100, 81, 127, -92, -41)   #目的地
-CAR_THRESHOLD = (70, 100, -128, -33, -128, 127)    # 小车(淡蓝/淡绿)和黄色箱子
-CAR_THRESHOLD_PART1_GREEN = (65, 100, -128, -57, -128, 127)
-CAR_THRESHOLD_PART2_BLUE = (65, 100, -128, -25, -59, 0)
-ground_threshold = (15, 54, 29, 78, -107, -73) # 地面阈值 (原有)
+
 
 # ----- 小车备用阈值 (2026-06-02 现场实测, 不同地图区域下的 8 组蓝/绿) -----
 # 现场问题: 主阈值 (65,100,...) 在小车移到地图边缘/角落时, 因曝光和色温变化,
@@ -612,7 +626,7 @@ def estimate_global_measurement_confidence(car_blob_rect, map_corners, car_cente
 def maybe_log_abs_measurement(last_abs_log_msg, last_abs_log_tick_ms,
                               car_center_row, car_center_col,
                               car_final_row, car_final_col, abs_conf):
-    if not ENABLE_DEBUG_LOG:
+    if not ENABLE_ABS_LOG:
         return last_abs_log_msg, last_abs_log_tick_ms
     abs_log_msg = "row=%.2f col=%.2f conf=%.2f car=(%d,%d)" % (
         car_center_row, car_center_col, abs_conf, car_final_row, car_final_col
@@ -620,7 +634,9 @@ def maybe_log_abs_measurement(last_abs_log_msg, last_abs_log_tick_ms,
     now_tick_ms = time.ticks_ms()
     if (abs_log_msg != last_abs_log_msg or
             time.ticks_diff(now_tick_ms, last_abs_log_tick_ms) >= 500):
-        log_event("ABS", abs_log_msg)
+        # 用 print() 直出而非 log_event(), 因 log_event() 被 ENABLE_DEBUG_LOG 二次拦截,
+        # 导致 ENABLE_ABS_LOG=True 时 ABS 日志仍被静默吞掉。
+        print("[ABS] %s" % abs_log_msg)
         return abs_log_msg, now_tick_ms
     return last_abs_log_msg, last_abs_log_tick_ms
 
@@ -736,7 +752,7 @@ def average_quads(quad_a, quad_b):
         for i in range(4)
     ]
 
-def draw_quad_outline(img, quad, color, thickness=1):
+def draw_quad_outline(img, quad, color, thickness=DRAW_QUAD_OUTLINE_THICKNESS):
     """按顺序连接四边形角点，绘制细线轮廓。"""
     if not quad or len(quad) != 4:
         return
@@ -750,12 +766,12 @@ def draw_map_debug_overlays(img, gray_quad, inner_quad, blue_outer_quad, final_q
     if not ENABLE_DEBUG_DRAW:
         return
     if ENABLE_GRAY_QUAD_OUTLINE:
-        draw_quad_outline(img, gray_quad, color=GRAY_QUAD_OUTLINE_COLOR, thickness=1)
+        draw_quad_outline(img, gray_quad, color=GRAY_QUAD_OUTLINE_COLOR, thickness=DRAW_QUAD_OUTLINE_THICKNESS)
     if ENABLE_BLUE_INNER_QUAD_OUTLINE:
-        draw_quad_outline(img, inner_quad, color=BLUE_INNER_QUAD_OUTLINE_COLOR, thickness=1)
+        draw_quad_outline(img, inner_quad, color=BLUE_INNER_QUAD_OUTLINE_COLOR, thickness=DRAW_QUAD_OUTLINE_THICKNESS)
     if ENABLE_BLUE_OUTER_QUAD_OUTLINE:
-        draw_quad_outline(img, blue_outer_quad, color=BLUE_OUTER_QUAD_OUTLINE_COLOR, thickness=1)
-    draw_quad_outline(img, final_quad, color=(255, 255, 255), thickness=1)
+        draw_quad_outline(img, blue_outer_quad, color=BLUE_OUTER_QUAD_OUTLINE_COLOR, thickness=DRAW_QUAD_OUTLINE_THICKNESS)
+    draw_quad_outline(img, final_quad, color=(255, 255, 255), thickness=DRAW_QUAD_OUTLINE_THICKNESS)
 
 class VirtualCarBlob:
     """唯一小车候选的轻量包装，兼容 blob 接口。"""
@@ -916,16 +932,26 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
                                allow_check_reply,
                                abs_sent_out=None,
                                break_reason_out=None,
+                               car_blob_rect_out=None,
+                               car_green_blobs_out=None,
+                               car_blue_blobs_out=None,
                                frame_count=0):
     """
     复用同一套小车检测 + ABS/VEC 输出逻辑。
     - 正常 TRACKING 模式：allow_check_reply=True
     - FIND_MAP 下的临时发车区定位：allow_check_reply=False
     """
+    global last_car_px, last_car_valid  # 函数内对这两个全局变量有读写, 必须声明 global
     if abs_sent_out is not None:
         abs_sent_out[0] = False
     if break_reason_out is not None:
         break_reason_out[0] = -1
+    if car_blob_rect_out is not None:
+        car_blob_rect_out[0] = None
+    if car_green_blobs_out is not None:
+        car_green_blobs_out.clear()
+    if car_blue_blobs_out is not None:
+        car_blue_blobs_out.clear()
 
     if not map_corners:
         log_event("WARN", "Map corners missing.")
@@ -992,6 +1018,12 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
         log_event("WARN", "sliding window miss, retry full roi")
         best_car_blob, green_blobs, blue_blobs = detect_car_blob(img, roi, pairing_mult)
 
+    # 将最终使用的蓝/绿色块列表写入出参 (供外部绘制双色原始色块)
+    if car_green_blobs_out is not None:
+        car_green_blobs_out.extend(green_blobs)
+    if car_blue_blobs_out is not None:
+        car_blue_blobs_out.extend(blue_blobs)
+
     if best_car_blob:
         detected_blobs.append(best_car_blob)
         # Bug1 修复: 所有成功路径 (主阈值 + union fallback + 回退全图) 都更新上一帧位置,
@@ -1020,6 +1052,8 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
     best_blob_cx = best_blob.cx()
     best_blob_cy = best_blob.cy()
     best_blob_rect = best_blob.rect()
+    if car_blob_rect_out is not None:
+        car_blob_rect_out[0] = best_blob_rect
 
     measured_center = measure_car_global_center(best_blob_cx, best_blob_cy, map_corners)
     if not measured_center:
@@ -1717,14 +1751,14 @@ def draw_grid(img, corners, rows=RawGrid_rows, cols=RawGrid_cols):
         v = i / rows
         p1 = transform(0, v)
         p2 = transform(1, v)
-        img.draw_line(p1[0], p1[1], p2[0], p2[1], color=(255, 255, 255), thickness=1)
+        img.draw_line(p1[0], p1[1], p2[0], p2[1], color=(255, 255, 255), thickness=DRAW_GRID_LINE_THICKNESS)
 
     # 画竖线
     for j in range(cols + 1):
         u = j / cols
         p1 = transform(u, 0)
         p2 = transform(u, 1)
-        img.draw_line(p1[0], p1[1], p2[0], p2[1], color=(255, 255, 255), thickness=1)
+        img.draw_line(p1[0], p1[1], p2[0], p2[1], color=(255, 255, 255), thickness=DRAW_GRID_LINE_THICKNESS)
 
     for r in range(rows):
         v = (r + 0.5) / rows
@@ -2030,6 +2064,11 @@ if __name__ == "__main__":
                                       "Auto detection failed %d frames; fall back to cached corners %s"
                                       % (auto_detect_fail_streak, str(corners)))
 
+                # 每帧重置小车色块变量 (if corners: 内更新; 绘制时在外部安全引用)
+                car_blob_rect = None
+                car_green_blobs = []
+                car_blue_blobs = []
+
                 if corners:
                     map_corners = corners # 保存边框供后续使用
                     map_gray_corners = corners_debug.get("gray_quad")
@@ -2065,7 +2104,7 @@ if __name__ == "__main__":
                         detected_blobs.append(blob)
 
                     # --- 单独查找小车色块 (双色距离组合) ---
-                    best_car_blob, _green_blobs, _blue_blobs = detect_car_blob(img, search_roi)
+                    best_car_blob, car_green_blobs, car_blue_blobs = detect_car_blob(img, search_roi)
                     if best_car_blob:
                         detected_blobs.append(best_car_blob)
 
@@ -2196,11 +2235,14 @@ if __name__ == "__main__":
                         for idx, (cx, cy) in enumerate(centers):
                             if grid_map[idx] is None:
                                 # 对未锚定的格子进行中心区域颜色采样
-                                safe_w = int(est_cell_w * 0.5)
-                                safe_h = int(est_cell_h * 0.5)
+                                # 使用 CENTER_SAMPLE_SCALE 而非硬编码 0.5:
+                                #   Phase 2 大色块二次校验用 0.4, 此处若用 0.5 比 Phase 2 还大,
+                                #   邻格色块溢出像素会污染 l_mode() 致空地误判墙 (#).
+                                safe_w = int(est_cell_w * CENTER_SAMPLE_SCALE)
+                                safe_h = int(est_cell_h * CENTER_SAMPLE_SCALE)
                                 # 保证最小采样区域
-                                safe_w = max(safe_w, 2)
-                                safe_h = max(safe_h, 2)
+                                safe_w = max(safe_w, CENTER_SAMPLE_MIN_PX)
+                                safe_h = max(safe_h, CENTER_SAMPLE_MIN_PX)
 
                                 safe_x = max(0, int(cx - safe_w // 2))
                                 safe_y = max(0, int(cy - safe_h // 2))
@@ -2256,11 +2298,6 @@ if __name__ == "__main__":
                                     grid_map[nidx] = '-'
                                     rescued_car_neighbors.append((direction_name, nr, nc, zone_type, info["reason"]))
 
-                        # 小车色块边框 (独立开关, 白色): 画车体外接矩形, 直观确认小车定位。
-                        # 独立于下方 DEBUG_CAR_NEIGHBOR_DIAG 邻居诊断块, 默认关闭零开销。
-                        if ENABLE_CAR_BLOB_OUTLINE and car_blob_rect:
-                            img.draw_rectangle(car_blob_rect[0], car_blob_rect[1], car_blob_rect[2], car_blob_rect[3],
-                                               color=CAR_BLOB_OUTLINE_COLOR, thickness=2)
 
                         if ENABLE_DEBUG_DIAG and DEBUG_CAR_NEIGHBOR_DIAG and car_raw_r >= 0 and car_raw_c >= 0:
                             car_idx = car_raw_r * cols_count + car_raw_c
@@ -2569,6 +2606,13 @@ if __name__ == "__main__":
                                                                 best_map_score, nomap_current_score, nomap_best_score))
                                     log_block("COMMIT", "Stable 12x16 Map", map_string)
 
+                # 小车色块边框 (独立开关, 白色): 画车体外接矩形, 直观确认小车定位。
+                # 放在所有识别(色块检测+网格映射+border校验+NOMAP ABS)完成之后,
+                # 确保 draw_rectangle 不会污染后续 img.get_statistics / find_blobs 的像素数据。
+                if ENABLE_CAR_BLOB_OUTLINE and car_blob_rect:
+                    img.draw_rectangle(car_blob_rect[0], car_blob_rect[1], car_blob_rect[2], car_blob_rect[3],
+                                       color=CAR_BLOB_OUTLINE_COLOR, thickness=DRAW_CAR_BLOB_THICKNESS)
+
                 # 在没有有效 corners 或者处理完 corners 之后，如果有请求，则发送地图
                 if req_map:
                     if committed_result_kind == "nomap":
@@ -2604,8 +2648,18 @@ if __name__ == "__main__":
                         map_blue_outer_corners,
                         map_corners
                     )
+                    # 单独绘制小车蓝/绿原始色块轮廓 (诊断配对失败/色块漏检)
+                    if ENABLE_CAR_RAW_BLOB_OUTLINE:
+                        for b in car_green_blobs:
+                            img.draw_rectangle(b.rect(), color=CAR_GREEN_BLOB_COLOR, thickness=CAR_RAW_BLOB_THICKNESS)
+                        for b in car_blue_blobs:
+                            img.draw_rectangle(b.rect(), color=CAR_BLUE_BLOB_COLOR, thickness=CAR_RAW_BLOB_THICKNESS)
 
-                #draw_grid(img, map_corners, RawGrid_rows, RawGrid_cols)
+                if ENABLE_GRID_DRAW and map_corners and len(map_corners) == 4:
+                    try:
+                        draw_grid(img, map_corners, RawGrid_rows, RawGrid_cols)
+                    except Exception:
+                        pass
 
             elif current_state == STATE_TRACKING:
                 # 检查是否有重置指令
@@ -2744,6 +2798,9 @@ if __name__ == "__main__":
 
                 abs_sent = [False]
                 break_reason = [-1]
+                car_blob_rect = [None]
+                car_green_blobs = []
+                car_blue_blobs = []
                 tracking_pos_history, pending_check_target, \
                 last_abs_log_msg, last_abs_log_tick_ms, \
                 last_car_status_flags, last_car_status_tick_ms = process_abs_tracking_frame(
@@ -2753,6 +2810,9 @@ if __name__ == "__main__":
                     last_car_status_flags, last_car_status_tick_ms,
                     car_status_diag, abs_diag, frame_capture_ms,
                     True, abs_sent, break_reason,
+                    car_blob_rect_out=car_blob_rect,
+                    car_green_blobs_out=car_green_blobs,
+                    car_blue_blobs_out=car_blue_blobs,
                     frame_count=frame_count)
 
                 if abs_sent[0]:
@@ -2771,6 +2831,12 @@ if __name__ == "__main__":
                         uart.write("$ABSBREAK$:%d\n" % abs_break_reason)
 
                 if ENABLE_DEBUG_DRAW:
+                    if ENABLE_GRID_DRAW and map_corners and len(map_corners) == 4:
+                        # draw_grid 绘制网格+行号列标; 封装 try 避免负坐标 draw_string 抛异常
+                        try:
+                            draw_grid(img, map_corners, RawGrid_rows, RawGrid_cols)
+                        except Exception:
+                            pass
                     draw_map_debug_overlays(
                         img,
                         map_gray_corners,
@@ -2778,6 +2844,16 @@ if __name__ == "__main__":
                         map_blue_outer_corners,
                         map_corners
                     )
+                    if ENABLE_CAR_BLOB_OUTLINE and car_blob_rect[0]:
+                        rect = car_blob_rect[0]
+                        img.draw_rectangle(rect[0], rect[1], rect[2], rect[3],
+                                           color=CAR_BLOB_OUTLINE_COLOR, thickness=DRAW_CAR_BLOB_THICKNESS)
+                    # 单独绘制小车蓝/绿原始色块轮廓 (诊断配对失败/色块漏检)
+                    if ENABLE_CAR_RAW_BLOB_OUTLINE:
+                        for b in car_green_blobs:
+                            img.draw_rectangle(b.rect(), color=CAR_GREEN_BLOB_COLOR, thickness=CAR_RAW_BLOB_THICKNESS)
+                        for b in car_blue_blobs:
+                            img.draw_rectangle(b.rect(), color=CAR_BLUE_BLOB_COLOR, thickness=CAR_RAW_BLOB_THICKNESS)
 
                 if ENABLE_FPS_UART and FPS_SEND_EVERY > 0 and frame_count % FPS_SEND_EVERY == 0:
                     uart.write("FPS:%.1f\n" % clock.fps())
@@ -2790,5 +2866,7 @@ if __name__ == "__main__":
                 uart.write("ALIVE:%d;FPS:%.1f\n" % (frame_count, clock.fps()))
 
         except Exception as e:
-            uart.write("ERR:%.40s\n" % str(e))
+            err_msg = "ERR:%.80s" % str(e)
+            uart.write(err_msg + "\n")
+            print(err_msg)  # IDE 串口也可见, 方便定位 TRACKING 静默异常
             time.sleep_ms(100)
