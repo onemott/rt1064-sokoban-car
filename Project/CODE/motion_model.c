@@ -10,9 +10,9 @@
 // Agent 规则: 本区是调参值, 未经用户明确要求不得擅自改数值.
 // 2026-07-07: 角度环从 20ms 提到 5ms 后, 默认值按离散周期等效缩放:
 // ============================================================
-#define ANGLE_PID_HOLD_KP_DEFAULT        (0.875f)  // hKp: 作用在航向角度偏差 error(deg) 上, 负责把车头拉回目标航向.
+#define ANGLE_PID_HOLD_KP_DEFAULT        (0.875f)  //0.875f hKp: 作用在航向角度偏差 error(deg) 上, 负责把车头拉回目标航向.
 #define ANGLE_PID_HOLD_KI_DEFAULT        (0.0f)   // hKi: 作用在角度偏差积分上, 用于消除长期小偏差; 0 表示关闭积分.
-#define ANGLE_PID_HOLD_KD_DEFAULT        (1.45f)  // hKd: 不是角度误差差分, 而是 |hKd| * gyro_z * dt 的角速度阻尼.
+#define ANGLE_PID_HOLD_KD_DEFAULT        (1.45f)  //1.45f hKd: 不是角度误差差分, 而是 |hKd| * gyro_z * dt 的角速度阻尼.
 #define ANGLE_PID_HOLD_MAXI_DEFAULT      (0.0f)   // hMI: 角度偏差积分限幅; hKi=0 时通常可保持 0.
 #define ANGLE_PID_HOLD_MAXO_DEFAULT      (3.0f)   // hMO: HOLD 输出限幅, 最终叠加到 final_omega 作为航向修正角速度.
 #define ANGLE_PID_HOLD_DEADZONE_DEFAULT  (0.0f)   // hDb: 角度偏差输入死区(deg), 死区内只保留 gyro_z 角速度阻尼.
@@ -407,11 +407,11 @@ float last_body_vx = 0.0f, last_body_vy = 0.0f, last_body_omega = 0.0f;
 //         横向调参直接改 grid 横向 cell 即可, grid 是更细粒度调参面).
 MotionProfileConfig g_profile_grid[3][2] = {
     // bucket = MOTION_BUCKET_NORMAL (NORMAL x FWD_BACK / NORMAL x LATERAL)
-    { {2.0f, 4.0f, 1.5f, 8.0f}, {2.0f, 2.5f, 1.5f, 8.0f} },
+    { {1.5f, 4.5f, 1.5f, 8.0f}, {2.0f, 4.5f, 1.5f, 8.0f} },
     // bucket = MOTION_BUCKET_LONG   (LONG x FWD_BACK / LONG x LATERAL)
-    { {2.0f, 4.0f, 1.5f, 8.0f}, {2.0f, 4.0f, 1.5f, 8.0f} },
+    { {1.5f, 1.5f, 1.5f, 8.0f}, {1.5f, 1.5f, 1.5f, 8.0f} },
     // bucket = MOTION_BUCKET_SHORT  (SHORT x FWD_BACK / SHORT x LATERAL)
-    { {2.0f, 3.0f, 1.5f, 0.0f}, {2.0f, 1.5f, 1.5f, 0.0f} },
+    { {1.5f, 1.5f, 1.5f, 0.0f}, {1.5f, 1.5f, 1.5f, 0.0f} },
 
 };
 
@@ -2696,6 +2696,18 @@ static void apply_mecanum_kinematics(float vx, float vy, float omega)
     speed_set();
 }
 
+#if PWA_ENABLED
+static float pwa_planner_lf_target_pulse_from_body(float vx, float vy, float omega)
+{
+    vx = -vx / motion_body_fwd_correction(vx);
+    vy = -vy / motion_body_left_correction(vy);
+
+    const float sumL = Lx + Ly;
+    const float w_fl = (vx - vy - sumL * omega) / WHEEL_RADIUS;
+    return regular_to_pulse(clamp_rpm(w_fl * GEAR_RATIO));
+}
+#endif
+
 // --- Acceleration Limiting Helper ---
 // 一阶加速度限幅：每个控制周期最多把 current 朝 target 改 max_acc*dt。
 // 用于底层 update_motion_ramp() 把 joystick_vel + manual_vel 的瞬时阶跃
@@ -2721,6 +2733,9 @@ static void motion_speed_planner_init(MotionSpeedPlanner *p,
                                       const MotionProfileConfig *cfg,
                                       float total_dist_cm)
 {
+    float s_acc;
+    float s_dec;
+
     if (!p) {
         return;
     }
@@ -2738,14 +2753,46 @@ static void motion_speed_planner_init(MotionSpeedPlanner *p,
     }
     p->pos_DeadZoneThr = 0.05f;
     p->vel_DeadZoneThr = 0.5f;
+
+    if (p->target_pos <= 0.0f || p->max_vel <= 0.0f) {
+        return;
+    }
+
+    if (p->acc <= 0.0f || p->dec <= 0.0f) {
+        p->v_peak = p->max_vel;
+        p->t_acc_s = 0.0f;
+        p->t_cruise_s = p->target_pos / p->max_vel;
+        p->t_dec_s = 0.0f;
+        p->t_total_s = p->t_cruise_s;
+        return;
+    }
+
+    s_acc = (p->max_vel * p->max_vel) / (2.0f * p->acc);
+    s_dec = (p->max_vel * p->max_vel) / (2.0f * p->dec);
+    if ((s_acc + s_dec) <= p->target_pos) {
+        p->v_peak = p->max_vel;
+        p->t_acc_s = p->v_peak / p->acc;
+        p->t_dec_s = p->v_peak / p->dec;
+        p->t_cruise_s = (p->target_pos - s_acc - s_dec) / p->v_peak;
+    } else {
+        p->v_peak = sqrtf((2.0f * p->target_pos * p->acc * p->dec) /
+                          (p->acc + p->dec));
+        p->t_acc_s = p->v_peak / p->acc;
+        p->t_cruise_s = 0.0f;
+        p->t_dec_s = p->v_peak / p->dec;
+    }
+    p->t_total_s = p->t_acc_s + p->t_cruise_s + p->t_dec_s;
 }
 
 static void motion_speed_planner_update(MotionSpeedPlanner *p, float dt)
 {
-    float distance;
-    float brake_distance;
+    float t;
+    float t_dec_elapsed;
+    float s_acc;
+    float s_cruise;
 
-    if (!p || dt <= 0.0f || p->target_pos <= 0.0f || p->max_vel <= 0.0f) {
+    if (!p || dt <= 0.0f || p->target_pos <= 0.0f ||
+        p->max_vel <= 0.0f || p->t_total_s <= 0.0f) {
         if (p) {
             p->current_vel = 0.0f;
             p->current_acc = 0.0f;
@@ -2753,47 +2800,43 @@ static void motion_speed_planner_update(MotionSpeedPlanner *p, float dt)
         return;
     }
 
-    if (p->acc <= 0.0f || p->dec <= 0.0f) {
+    p->elapsed_s += dt;
+    t = p->elapsed_s;
+
+    if (t >= p->t_total_s) {
+        p->current_pos = p->target_pos;
+        p->current_vel = 0.0f;
         p->current_acc = 0.0f;
-        p->current_vel = p->max_vel;
-        p->current_pos += p->current_vel * dt;
-        if (p->current_pos >= p->target_pos) {
-            p->current_pos = p->target_pos;
-            p->current_vel = 0.0f;
-        }
         return;
     }
 
-    distance = p->target_pos - p->current_pos;
-    brake_distance = (p->current_vel * p->current_vel) / (2.0f * p->dec);
-
-    if (distance <= p->pos_DeadZoneThr && func_abs(p->current_vel) <= p->vel_DeadZoneThr) {
-        p->current_pos = p->target_pos;
-        p->current_vel = 0.0f;
+    if (p->acc <= 0.0f || p->dec <= 0.0f) {
+        p->current_vel = p->max_vel;
         p->current_acc = 0.0f;
-    } else if (distance <= brake_distance) {
+        p->current_pos = p->current_vel * t;
+        return;
+    }
+
+    s_acc = 0.5f * p->acc * p->t_acc_s * p->t_acc_s;
+    s_cruise = p->v_peak * p->t_cruise_s;
+    if (t < p->t_acc_s) {
+        p->current_acc = p->acc;
+        p->current_vel = p->acc * t;
+        p->current_pos = 0.5f * p->acc * t * t;
+    } else if (t < (p->t_acc_s + p->t_cruise_s)) {
+        p->current_acc = 0.0f;
+        p->current_vel = p->v_peak;
+        p->current_pos = s_acc + p->v_peak * (t - p->t_acc_s);
+    } else {
+        t_dec_elapsed = t - p->t_acc_s - p->t_cruise_s;
         p->current_acc = -p->dec;
-        p->current_vel -= p->dec * dt;
+        p->current_vel = p->v_peak - p->dec * t_dec_elapsed;
         if (p->current_vel < 0.0f) {
             p->current_vel = 0.0f;
         }
-    } else {
-        if (p->current_vel < p->max_vel) {
-            p->current_acc = p->acc;
-            p->current_vel += p->acc * dt;
-            if (p->current_vel > p->max_vel) {
-                p->current_vel = p->max_vel;
-            }
-        } else {
-            p->current_acc = 0.0f;
-        }
-    }
-
-    p->current_pos += p->current_vel * dt;
-    if (p->current_pos > p->target_pos) {
-        p->current_pos = p->target_pos;
-        p->current_vel = 0.0f;
-        p->current_acc = 0.0f;
+        p->current_pos = s_acc + s_cruise +
+                         p->v_peak * t_dec_elapsed -
+                         0.5f * p->dec * t_dec_elapsed * t_dec_elapsed;
     }
 }
 
@@ -3422,8 +3465,25 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                 motion_speed_planner_update(&profile_state.planner, dt);
                 profile_state.profile_speed_limit = profile_state.planner.current_vel / 100.0f;
 #if PWA_ENABLED
-                g_pwa_move_speed_target_pulse = fabsf(regular_to_pulse(
-                    (profile_state.profile_speed_limit / WHEEL_RADIUS) * GEAR_RATIO));
+                {
+                    float plan_vx_g = 0.0f;
+                    float plan_vy_g = 0.0f;
+                    float plan_v_fwd = 0.0f;
+                    float plan_v_left = 0.0f;
+                    if (profile_state.planned_dist_cm > 0.1f &&
+                        profile_state.profile_speed_limit > 0.0f) {
+                        plan_vx_g = -((target_x - profile_state.start_x_cm) /
+                                      profile_state.planned_dist_cm) *
+                                    profile_state.profile_speed_limit;
+                        plan_vy_g = -((target_y - profile_state.start_y_cm) /
+                                      profile_state.planned_dist_cm) *
+                                    profile_state.profile_speed_limit;
+                        global_to_robot_vel(plan_vx_g, plan_vy_g, pose->theta_deg,
+                                            &plan_v_fwd, &plan_v_left);
+                    }
+                    g_pwa_move_speed_target_pulse = fabsf(
+                        pwa_planner_lf_target_pulse_from_body(plan_v_fwd, plan_v_left, 0.0f));
+                }
 #endif
 
                 {

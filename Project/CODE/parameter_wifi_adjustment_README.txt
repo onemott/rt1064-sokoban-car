@@ -69,7 +69,7 @@
     PWA_OSC_LAYOUT_DEFAULT / ANGLE_PID / SPEED_STEP_SUMMARY / SPEED_STEP_SINGLE / IMU_RAW
 
   默认速度/全局位移布局 (PWA_OSC_LAYOUT_DEFAULT):
-    ch0: |planner 理论目标速度| (不含单轮反解/纠偏, 脉冲/5ms)
+    ch0: |planner 等效 LF target| (按当前段方向经单轮反解/四向补偿, 脉冲/5ms)
     ch1: |左前轮实测速度| (脉冲/5ms)
     ch2: |右前轮实测速度|
     ch3: |左后轮实测速度|

@@ -726,6 +726,12 @@ typedef struct {
     float max_vel;
     float acc;
     float dec;
+    float elapsed_s;
+    float t_acc_s;
+    float t_cruise_s;
+    float t_dec_s;
+    float t_total_s;
+    float v_peak;
 } MotionSpeedPlanner;
 
 typedef struct {
