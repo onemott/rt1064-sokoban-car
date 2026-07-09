@@ -776,8 +776,8 @@ void pwa_osc_sample(void)
     slot[2] = fabsf((float)encoder_Right_F_speed);   /* RF */
     slot[3] = fabsf((float)encoder_Left_B_speed);    /* LB */
     slot[4] = fabsf((float)encoder_Right_B_speed);   /* RB */
-    slot[5] = g_pwa_move_delta_x_cm;
-    slot[6] = fabsf(VLeft_F.Target);
+    slot[5] = fabsf(g_pwa_move_delta_x_cm);
+    slot[6] = fabsf(g_pwa_move_delta_y_cm);
     slot[7] = g_pwa_move_target_dist_cm;
 #endif
     pwa_osc_sanitize_slot(slot);

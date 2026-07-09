@@ -89,9 +89,9 @@ extern "C" {
 //     T/F + 角度(deg): 相对当前虚拟航向旋转, T=顺时针, F=逆时针。
 //   执行链路: 平移走 move_to_position_continuous(), 转向走 solver 的 turn_to_angle 同款包装；
 //   每段平移前按正式 execute_plan_step_by_step 同款规则设置 bucket / speed PID direction / trust。
-#define POSITION_LOOP_EXPERIMENT_ENABLED        (0)
+#define POSITION_LOOP_EXPERIMENT_ENABLED        (1)
 #define POSITION_LOOP_EXPERIMENT_SEQUENCE       "U100R100D100L100"
-// [start-zone-key-control-simple 2026-06-12] main.c KEY1/3 触发块里发车方向预编译开关
+// [start-zone-key-control-simple 2026-06-12] main.c KEY1/3 触发块里发车方向预编译开关U100R100D100L100U100R100D100T90L100
 //   0 = 屏蔽. KEY1/3 走老调试逻辑 (solver_test_turn_angle_only / semantic_manual_continue)
 //   1 = 启用. KEY1 → g_depart_direction = 1 (BACK, 全局 -Y, 日志 UP),
 //              KEY3 → 2 (FWD,  全局 +Y, 日志 DOWN)
@@ -202,11 +202,11 @@ extern "C" {
 // SECTION 4: Position Loop
 // ----------------------------------------------------------------------------
 #define INHERITED_ANGLE_PROTECTION_SEGMENTS  (2)     // 二次发车后强制 INHERITED_ANGLE 的段数, 0=关闭
-#define POS_KP      (-0.35f)   // 将位置误差(cm)映射为平移速度修正的比例增益
-#define POS_KD      (-0.01f)  // 将误差变化率映射为平移速度修正的微分增益
+#define POS_KP      (-0.30f)   // 将位置误差(cm)映射为平移速度修正的比例增益
+#define POS_KD      (-0.05f)  // 将误差变化率映射为平移速度修正的微分增益
 #define POS_TOLERANCE (0.707f)  // 到位容差(cm)：约合半格对角线
 #define POS_DEADBAND_CM_NORMAL  (0.707f)
-#define POS_DEADBAND_CM_LONG    (0.707f)   // 长推箱: a_acc=6 起步软, 跟 NORMAL 共享 deadband
+#define POS_DEADBAND_CM_LONG    (0.707f)
 #define POS_DEADBAND_CM_SHORT   (0.707f)
 #define POS_KP_TAPER_DIST_1     (6.0F)//(6.0f)
 #define POS_KP_TAPER_DIST_2     (3.0F)//(3.0f)

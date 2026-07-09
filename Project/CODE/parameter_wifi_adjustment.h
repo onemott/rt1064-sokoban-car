@@ -36,8 +36,8 @@
  *   ch2: |RF 实际速度|
  *   ch3: |LB 实际速度|
  *   ch4: |RB 实际速度|
- *   ch5: 本段全局 X 位移 cm (current_x - start_x, 带符号)
- *   ch6: |左前轮单轮 target| (VLeft_F.Target, 脉冲/5ms)
+ *   ch5: |本段全局 X 位移| cm
+ *   ch6: |本段全局 Y 位移| cm
  *   ch7: 本段目标设定位移 cm (sqrt(dx^2 + dy^2))
  *
  *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_ANGLE_PID:

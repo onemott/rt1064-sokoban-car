@@ -74,8 +74,8 @@
     ch2: |右前轮实测速度|
     ch3: |左后轮实测速度|
     ch4: |右后轮实测速度|
-    ch5: 本段全局 X 位移 (cm) = current_x - start_x, 带符号
-    ch6: |左前轮单轮 target| (VLeft_F.Target, 脉冲/5ms)
+    ch5: |本段全局 X 位移| (cm) = |current_x - start_x|
+    ch6: |本段全局 Y 位移| (cm) = |current_y - start_y|
     ch7: 本段目标设定位移 (cm) = sqrt((target_x-start_x)^2 + (target_y-start_y)^2)
 
   角度环示波器布局 (PWA_OSC_LAYOUT_ANGLE_PID):
