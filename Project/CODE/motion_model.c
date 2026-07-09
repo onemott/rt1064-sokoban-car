@@ -2729,115 +2729,54 @@ static float apply_ramp(float target, float current, float max_acc, float dt) {
     }
 }
 
-static void motion_speed_planner_init(MotionSpeedPlanner *p,
-                                      const MotionProfileConfig *cfg,
-                                      float total_dist_cm)
+// 段间桶 -> 速度档: 距离型旧 planner。每个 20ms tick 用实际已走距离和剩余距离重新计算限速。
+static float motion_profile_speed_limit(const MotionProfileConfig *cfg,
+                                        float traveled_cm,
+                                        float remain_cm)
 {
-    float s_acc;
-    float s_dec;
+    float total_dist_cm;
+    float limit;
+    float accel_limit;
+    float decel_limit;
+    float traveled_m;
+    float remain_m;
+    float virtual_start_dist_m;
 
-    if (!p) {
-        return;
+    if (!cfg || remain_cm <= 0.0f) {
+        return 0.0f;
     }
-    memset(p, 0, sizeof(*p));
-    p->target_pos = (total_dist_cm > 0.0f) ? total_dist_cm : 0.0f;
-    if (cfg) {
-        p->max_vel = (cfg->v_max > 0.0f) ? (cfg->v_max * 100.0f) : 0.0f;
-        p->acc = (cfg->a_acc > 0.0f) ? (cfg->a_acc * 100.0f) : 0.0f;
-        p->dec = (cfg->a_dec > 0.0f) ? (cfg->a_dec * 100.0f) : p->acc;
-        if (cfg->min_profile_distance > 0.0f &&
-            total_dist_cm < cfg->min_profile_distance) {
-            p->acc = 0.0f;
-            p->dec = 0.0f;
+
+    total_dist_cm = traveled_cm + remain_cm;
+    limit = cfg->v_max;
+    traveled_m = traveled_cm / 100.0f;
+    remain_m = remain_cm / 100.0f;
+    virtual_start_dist_m = 0.5f * cfg->a_acc * MOVE_OUTER_LOOP_DT_S * MOVE_OUTER_LOOP_DT_S;
+
+    if (cfg->a_acc > 0.0f) {
+        if (traveled_m < virtual_start_dist_m) {
+            traveled_m = virtual_start_dist_m;
+        }
+        accel_limit = sqrtf(2.0f * cfg->a_acc * traveled_m);
+        if (total_dist_cm >= cfg->min_profile_distance && accel_limit < limit) {
+            limit = accel_limit;
         }
     }
-    p->pos_DeadZoneThr = 0.05f;
-    p->vel_DeadZoneThr = 0.5f;
 
-    if (p->target_pos <= 0.0f || p->max_vel <= 0.0f) {
-        return;
-    }
-
-    if (p->acc <= 0.0f || p->dec <= 0.0f) {
-        p->v_peak = p->max_vel;
-        p->t_acc_s = 0.0f;
-        p->t_cruise_s = p->target_pos / p->max_vel;
-        p->t_dec_s = 0.0f;
-        p->t_total_s = p->t_cruise_s;
-        return;
-    }
-
-    s_acc = (p->max_vel * p->max_vel) / (2.0f * p->acc);
-    s_dec = (p->max_vel * p->max_vel) / (2.0f * p->dec);
-    if ((s_acc + s_dec) <= p->target_pos) {
-        p->v_peak = p->max_vel;
-        p->t_acc_s = p->v_peak / p->acc;
-        p->t_dec_s = p->v_peak / p->dec;
-        p->t_cruise_s = (p->target_pos - s_acc - s_dec) / p->v_peak;
-    } else {
-        p->v_peak = sqrtf((2.0f * p->target_pos * p->acc * p->dec) /
-                          (p->acc + p->dec));
-        p->t_acc_s = p->v_peak / p->acc;
-        p->t_cruise_s = 0.0f;
-        p->t_dec_s = p->v_peak / p->dec;
-    }
-    p->t_total_s = p->t_acc_s + p->t_cruise_s + p->t_dec_s;
-}
-
-static void motion_speed_planner_update(MotionSpeedPlanner *p, float dt)
-{
-    float t;
-    float t_dec_elapsed;
-    float s_acc;
-    float s_cruise;
-
-    if (!p || dt <= 0.0f || p->target_pos <= 0.0f ||
-        p->max_vel <= 0.0f || p->t_total_s <= 0.0f) {
-        if (p) {
-            p->current_vel = 0.0f;
-            p->current_acc = 0.0f;
+    if (cfg->a_dec > 0.0f) {
+        decel_limit = sqrtf(2.0f * cfg->a_dec * remain_m);
+        if (decel_limit < limit) {
+            limit = decel_limit;
         }
-        return;
     }
 
-    p->elapsed_s += dt;
-    t = p->elapsed_s;
-
-    if (t >= p->t_total_s) {
-        p->current_pos = p->target_pos;
-        p->current_vel = 0.0f;
-        p->current_acc = 0.0f;
-        return;
+    if (limit < 0.0f) {
+        limit = 0.0f;
+    }
+    if (limit > cfg->v_max) {
+        limit = cfg->v_max;
     }
 
-    if (p->acc <= 0.0f || p->dec <= 0.0f) {
-        p->current_vel = p->max_vel;
-        p->current_acc = 0.0f;
-        p->current_pos = p->current_vel * t;
-        return;
-    }
-
-    s_acc = 0.5f * p->acc * p->t_acc_s * p->t_acc_s;
-    s_cruise = p->v_peak * p->t_cruise_s;
-    if (t < p->t_acc_s) {
-        p->current_acc = p->acc;
-        p->current_vel = p->acc * t;
-        p->current_pos = 0.5f * p->acc * t * t;
-    } else if (t < (p->t_acc_s + p->t_cruise_s)) {
-        p->current_acc = 0.0f;
-        p->current_vel = p->v_peak;
-        p->current_pos = s_acc + p->v_peak * (t - p->t_acc_s);
-    } else {
-        t_dec_elapsed = t - p->t_acc_s - p->t_cruise_s;
-        p->current_acc = -p->dec;
-        p->current_vel = p->v_peak - p->dec * t_dec_elapsed;
-        if (p->current_vel < 0.0f) {
-            p->current_vel = 0.0f;
-        }
-        p->current_pos = s_acc + s_cruise +
-                         p->v_peak * t_dec_elapsed -
-                         0.5f * p->dec * t_dec_elapsed * t_dec_elapsed;
-    }
+    return limit;
 }
 
 // --- Public API: Direct Wheel Control (Used by WiFi Remote) ---
@@ -3236,13 +3175,9 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     profile_state.start_y_cm = pose->y_cm;
     profile_state.total_dist_cm = sqrtf((target_x - pose->x_cm) * (target_x - pose->x_cm) +
                                         (target_y - pose->y_cm) * (target_y - pose->y_cm));
-    profile_state.planned_dist_cm = profile_state.total_dist_cm;
     profile_state.remain_dist_cm = profile_state.total_dist_cm;
     profile_state.profile_speed_limit = 0.0f;
-    profile_state.active_bucket = -1;
-    profile_state.active_direction = -1;
     profile_state.valid = 1u;
-    profile_state.speed_profile_valid = 0u;
 #if PWA_ENABLED
     g_pwa_move_delta_x_cm = 0.0f;
     g_pwa_move_delta_y_cm = 0.0f;
@@ -3318,6 +3253,8 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             float err_y = target_y - pose->y_cm;
             float dist_sq = err_x * err_x + err_y * err_y;
             float dist = sqrtf(dist_sq);
+            float traveled_cm = sqrtf((pose->x_cm - profile_state.start_x_cm) * (pose->x_cm - profile_state.start_x_cm) +
+                                      (pose->y_cm - profile_state.start_y_cm) * (pose->y_cm - profile_state.start_y_cm));
 
             // 2026-06-13 [visual-guide-dynamic-bucket] 视觉引导段式闭环 (move_to_position_internal
             //   主循环, 20ms tick) 按 dist 动态切桶: dist² ≤ SHORT_BUCKET_EUCLID_MAX_GRID_SQ * GRID_X_UNIT²
@@ -3333,14 +3270,15 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             // 回写全局, 主函数 (move_to_grid_visual_guided_float) 在段 REACHED 时读 (P0-fix-3 odom 复位)
             g_last_effective_bucket = effective_bucket;
             // 2026-07-01 [step3] 2 向 direction 改派生自 4 向 g_speed_pid_direction (删并行全局链)
-            const int profile_direction = motion_profile_direction_from_speed_pid();
-            const MotionProfileConfig *profile_cfg;
+            const MotionProfileConfig *profile_cfg = apply_direction_scale(
+                effective_bucket, motion_profile_direction_from_speed_pid());
 
             profile_state.remain_dist_cm = dist;
 #if PWA_ENABLED
             g_pwa_move_delta_x_cm = pose->x_cm - profile_state.start_x_cm;
             g_pwa_move_delta_y_cm = pose->y_cm - profile_state.start_y_cm;
 #endif
+            profile_state.profile_speed_limit = motion_profile_speed_limit(profile_cfg, traveled_cm, dist);
 
             // [P0-fix-1 2026-06-02 第七版] REACHED 只用 deadband 判定, 删掉速度条件
             //   之前两条 OR 速度条件都不稳:
@@ -3449,34 +3387,19 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                     dt = MOVE_OUTER_LOOP_DT_S;
                 }
                 last_tick = current_tick;
-                // 速度 planner 只按段初计划长度推进; actual pose 不反馈进 planner 位置。
-                // effective_bucket 后续可能动态切 SHORT, 但只服务死区/KD, 不重开速度曲线。
-                if (!profile_state.speed_profile_valid) {
-                    profile_state.planned_dist_cm = profile_state.total_dist_cm;
-                    profile_state.active_bucket = effective_bucket;
-                    profile_state.active_direction = profile_direction;
-                    profile_cfg = apply_direction_scale(profile_state.active_bucket,
-                                                        profile_state.active_direction);
-                    motion_speed_planner_init(&profile_state.planner,
-                                              profile_cfg,
-                                              profile_state.planned_dist_cm);
-                    profile_state.speed_profile_valid = 1u;
-                }
-                motion_speed_planner_update(&profile_state.planner, dt);
-                profile_state.profile_speed_limit = profile_state.planner.current_vel / 100.0f;
 #if PWA_ENABLED
                 {
                     float plan_vx_g = 0.0f;
                     float plan_vy_g = 0.0f;
                     float plan_v_fwd = 0.0f;
                     float plan_v_left = 0.0f;
-                    if (profile_state.planned_dist_cm > 0.1f &&
+                    if (profile_state.total_dist_cm > 0.1f &&
                         profile_state.profile_speed_limit > 0.0f) {
                         plan_vx_g = -((target_x - profile_state.start_x_cm) /
-                                      profile_state.planned_dist_cm) *
+                                      profile_state.total_dist_cm) *
                                     profile_state.profile_speed_limit;
                         plan_vy_g = -((target_y - profile_state.start_y_cm) /
-                                      profile_state.planned_dist_cm) *
+                                      profile_state.total_dist_cm) *
                                     profile_state.profile_speed_limit;
                         global_to_robot_vel(plan_vx_g, plan_vy_g, pose->theta_deg,
                                             &plan_v_fwd, &plan_v_left);
@@ -3609,11 +3532,8 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                     v_mag = 0.0f;
 #else
                     v_mag = sqrtf(v_x_g * v_x_g + v_y_g * v_y_g);
-                    if (profile_state.profile_speed_limit <= 0.0f) {
-                        v_x_g = 0.0f;
-                        v_y_g = 0.0f;
-                        v_mag = 0.0f;
-                    } else if (v_mag > 0.001f) {
+                    if (v_mag > profile_state.profile_speed_limit &&
+                        profile_state.profile_speed_limit > 0.0f) {
                         v_x_g = (v_x_g / v_mag) * profile_state.profile_speed_limit;
                         v_y_g = (v_y_g / v_mag) * profile_state.profile_speed_limit;
                         v_mag = profile_state.profile_speed_limit;

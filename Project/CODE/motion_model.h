@@ -717,35 +717,12 @@ extern float g_pwa_move_speed_target_pulse;
 #endif
 
 typedef struct {
-    float pos_DeadZoneThr;
-    float vel_DeadZoneThr;
-    float current_pos;
-    float current_vel;
-    float current_acc;
-    float target_pos;
-    float max_vel;
-    float acc;
-    float dec;
-    float elapsed_s;
-    float t_acc_s;
-    float t_cruise_s;
-    float t_dec_s;
-    float t_total_s;
-    float v_peak;
-} MotionSpeedPlanner;
-
-typedef struct {
     float start_x_cm;
     float start_y_cm;
     float total_dist_cm;
-    float planned_dist_cm;
     float remain_dist_cm;
     float profile_speed_limit;
-    MotionSpeedPlanner planner;
-    int active_bucket;
-    int active_direction;
     uint8_t valid;
-    uint8_t speed_profile_valid;
 } MotionProfileState;
 
 

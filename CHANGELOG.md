@@ -1,5 +1,13 @@
 # Changelog
 
+## 恢复位置环距离型速度规划 — 2026-07-09
+
+### Fixed
+
+- 将 `move_to_position_internal()` 的速度上限恢复为旧版距离型 `motion_profile_speed_limit()` 算法: 每个 20ms tick 根据实际已走距离和剩余距离重新计算加速/减速限速。
+- 移除 2026-07-09 引入的时间型 `MotionSpeedPlanner` 状态, 避免段内时间曲线结束后 `profile_speed_limit` 归零而位置尚未进死区时原地等待软超时。
+- 保留现有 PWA 速度目标显示通道, 但其数据源改为恢复后的距离型限速结果, 不影响控制路径。
+
 ## 推箱任务纯里程计折线化 — 2026-07-09
 
 ### Changed
