@@ -237,7 +237,65 @@ def scan_for_car():
             
     scanner.close()
 
-def recv_loop(sock_obj, source_name, local_ips):
+def is_loopback_ip(ip):
+    return ip.startswith("127.") or ip == "::1"
+
+def should_learn_car_ip(src_ip, local_ips):
+    """只从真实热点来源学习小车 IP，避免把 Windows/NAT 显示的本机地址学成小车。"""
+    return src_ip.startswith(HOTSPOT_PREFIX) and src_ip not in local_ips and not is_loopback_ip(src_ip)
+
+def is_bridge_self_target(ip, port, local_ips):
+    return ip in local_ips and port in (APP_LISTEN_PORT, CAR_LISTEN_PORT)
+
+def forward_car_to_phone(data, source_name, src_ip, src_port, local_ips):
+    global car_ip, phone_ip, phone_ports
+
+    if should_learn_car_ip(src_ip, local_ips):
+        if car_ip != src_ip:
+            car_ip = src_ip
+            log(f"\n[+] 收到小车数据，更新小车 IP: {car_ip}:{src_port}")
+    elif src_ip in local_ips:
+        log(f"[i] {source_name} 收到小车回传，本机/NAT 显示来源为 {src_ip}:{src_port}，继续转发", dedup=True)
+
+    if phone_ip:
+        targets = set(phone_ports)
+        targets.add(APP_TARGET_PORT)
+        forwarded_ports = []
+        for port in sorted(targets):
+            if is_bridge_self_target(phone_ip, port, local_ips):
+                log(f"[i] 跳过本机回环目标 {phone_ip}:{port}，避免小车回传打回本脚本", dedup=True)
+                continue
+            app_sock.sendto(data, (phone_ip, port))
+            forwarded_ports.append(port)
+        if forwarded_ports:
+            log(f"[CAR->{phone_ip}:{forwarded_ports}] {len(data)} bytes via {source_name}", dedup=True)
+        else:
+            log("[!] 收到小车数据，但所有手机目标都指向本机监听口，已跳过以避免回环。请检查 App/--phone-ip。", dedup=True)
+    else:
+        log("[!] 收到小车数据，但未知手机 IP。请先用 App 发送指令。", dedup=True)
+
+def forward_phone_to_car(data, source_name, src_ip, src_port):
+    global car_ip, phone_ip, phone_ports
+
+    if is_loopback_ip(src_ip):
+        log(f"[i] 忽略本机回环测试数据: {src_ip}:{src_port}", dedup=True)
+        return
+
+    if phone_ip != src_ip:
+        phone_ip = src_ip
+        log(f"\n[+] 收到手机数据，更新手机 IP: {phone_ip}:{src_port}")
+        phone_ports.clear()
+    phone_ports.add(src_port)
+    if len(phone_ports) > MAX_PHONE_PORTS:
+        phone_ports = set(sorted(phone_ports)[-MAX_PHONE_PORTS:])
+
+    if car_ip:
+        car_sock.sendto(data, (car_ip, CAR_PORT))
+        log(f"[PHONE->{car_ip}:{CAR_PORT}] {len(data)} bytes via {source_name}", dedup=True)
+    else:
+        log("[!] 收到手机数据，但尚未找到小车 IP...", dedup=True)
+
+def recv_loop(sock_obj, source_name, role, local_ips):
     global car_ip, phone_ip, phone_ports
 
     while not stop_event.is_set():
@@ -246,40 +304,14 @@ def recv_loop(sock_obj, source_name, local_ips):
             src_ip = addr[0]
             src_port = addr[1]
 
-            # 小车在电脑热点网段，回传会到电脑 CAR_LISTEN_PORT。
-            if src_ip.startswith(HOTSPOT_PREFIX):
-                if car_ip != src_ip:
-                    car_ip = src_ip
-                    log(f"\n[+] 收到小车数据，更新小车 IP: {car_ip}:{src_port}")
-
-                if phone_ip:
-                    targets = set(phone_ports)
-                    targets.add(APP_TARGET_PORT)
-                    for port in targets:
-                        app_sock.sendto(data, (phone_ip, port))
-                    log(f"[CAR->{phone_ip}:{sorted(targets)}] {len(data)} bytes via {source_name}", dedup=True)
-                else:
-                    log("[!] 收到小车数据，但未知手机 IP。请先用 App 发送指令。", dedup=True)
-                continue
-
-            # 其余非本机来源按手机处理。手机发到电脑 APP_LISTEN_PORT，转发到小车 CAR_PORT。
-            if src_ip in local_ips or src_ip == "127.0.0.1":
-                log(f"[i] 忽略本机回环/本机地址数据: {src_ip}:{src_port}", dedup=True)
-                continue
-
-            if phone_ip != src_ip:
-                phone_ip = src_ip
-                log(f"\n[+] 收到手机数据，更新手机 IP: {phone_ip}:{src_port}")
-                phone_ports.clear()
-            phone_ports.add(src_port)
-            if len(phone_ports) > MAX_PHONE_PORTS:
-                phone_ports = set(sorted(phone_ports)[-MAX_PHONE_PORTS:])
-
-            if car_ip:
-                car_sock.sendto(data, (car_ip, CAR_PORT))
-                log(f"[PHONE->{car_ip}:{CAR_PORT}] {len(data)} bytes via {source_name}", dedup=True)
+            # 不再按来源 IP 猜方向：多网卡/NAT 情况下小车回传可能显示成本机 IP。
+            # 6666 监听口只收手机命令，8087 监听口只收小车回传。
+            if role == "car":
+                forward_car_to_phone(data, source_name, src_ip, src_port, local_ips)
+            elif role == "app":
+                forward_phone_to_car(data, source_name, src_ip, src_port)
             else:
-                log("[!] 收到手机数据，但尚未找到小车 IP...", dedup=True)
+                log(f"[ERROR] 未知接收角色: {role}")
 
         except OSError:
             if not stop_event.is_set():
@@ -328,8 +360,8 @@ def bridge_logic():
     scan_thread.start()
 
     threads = [
-        threading.Thread(target=recv_loop, args=(app_sock, "APP:6666", local_ips), daemon=True),
-        threading.Thread(target=recv_loop, args=(car_sock, "CAR:8087", local_ips), daemon=True),
+        threading.Thread(target=recv_loop, args=(app_sock, f"APP:{APP_LISTEN_PORT}", "app", local_ips), daemon=True),
+        threading.Thread(target=recv_loop, args=(car_sock, f"CAR:{CAR_LISTEN_PORT}", "car", local_ips), daemon=True),
     ]
     for thread in threads:
         thread.start()

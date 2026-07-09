@@ -2,7 +2,7 @@
 
 
 a = Analysis(
-    ['D:\\Desktop\\RTT1064V8\\rt1064-sokoban-car\\udp_bridge.py'],
+    ['udp_bridge.py'],
     pathex=[],
     binaries=[],
     datas=[],
