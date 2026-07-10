@@ -18,6 +18,15 @@
 #endif
 #define PWA_ENABLED  (0)
 
+/* Classic 执行失败 IPS_phone 诊断总开关。
+ *   0 = 移除诊断快照、失败点写入和 LINE14 详细原因显示，恢复原 ClsErr 数字显示；
+ *   1 = ClsErr:5 时锁存并显示执行阶段、运动结果和关键坐标。
+ */
+#ifdef CLASSIC_EXEC_IPS_DIAG_ENABLED
+#error "CLASSIC_EXEC_IPS_DIAG_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define CLASSIC_EXEC_IPS_DIAG_ENABLED  (1)
+
 /* 加速度里程计总开关。
  *   0 = 不在 IMU PIT 中读取加速度计, 运动层加速度里程计保持 0。
  *   1 = 当前有效 IMU 源每 1ms 读取 acc_x/acc_y, 更新 motion_model 公共加速度里程计。

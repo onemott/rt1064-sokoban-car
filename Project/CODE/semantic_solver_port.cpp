@@ -1,4 +1,5 @@
 #include "semantic_solver_port.h"
+#include "semantic_manual_bridge.h"
 #include "buzzer.h"
 #include "fault_monitor.h"
 #include "serial_uart.h"
@@ -250,6 +251,113 @@ static void openmv_show_path_on_lcd(const SimpleVector<point>& path);
 static volatile int g_demo_enabled = 1;
 static int g_game_mode = 1; // 0=Classic, 1=Semantic, 2=Bomb(基于 Semantic，炸弹数据额外驱动)。默认 Semantic，Phase 0 观察全覆盖
 extern "C" int g_classic_error_code = 0;  // Classic 模式错误码（CLS_ERR_*），main.c LINE14 显示
+
+#if CLASSIC_EXEC_IPS_DIAG_ENABLED
+static volatile ClassicExecDiagSnapshot g_classic_exec_diag = {0, 0, -1, -1, -1, -1, -1};
+
+static void classic_exec_diag_reset(void)
+{
+    rt_base_t level = rt_hw_interrupt_disable();
+    g_classic_exec_diag.valid = 0;
+    g_classic_exec_diag.stage = CLASSIC_EXEC_DIAG_NONE;
+    g_classic_exec_diag.move_result = -1;
+    g_classic_exec_diag.target_row = -1;
+    g_classic_exec_diag.target_col = -1;
+    g_classic_exec_diag.observed_row = -1;
+    g_classic_exec_diag.observed_col = -1;
+    rt_hw_interrupt_enable(level);
+}
+
+static void classic_exec_diag_latch(ClassicExecDiagStage stage,
+                                    int move_result,
+                                    point target,
+                                    point observed)
+{
+    int target_row = (target.x >= 0) ? target.x + 1 : -1;
+    int target_col = (target.y >= 0) ? target.y + 1 : -1;
+    int observed_row = (observed.x >= 0) ? observed.x + 1 : -1;
+    int observed_col = (observed.y >= 0) ? observed.y + 1 : -1;
+    rt_base_t level = rt_hw_interrupt_disable();
+    g_classic_exec_diag.stage = stage;
+    g_classic_exec_diag.move_result = move_result;
+    g_classic_exec_diag.target_row = target_row;
+    g_classic_exec_diag.target_col = target_col;
+    g_classic_exec_diag.observed_row = observed_row;
+    g_classic_exec_diag.observed_col = observed_col;
+    g_classic_exec_diag.valid = 1;
+    rt_hw_interrupt_enable(level);
+}
+
+static void classic_exec_diag_latch_if_empty(ClassicExecDiagStage stage,
+                                             int move_result,
+                                             point target)
+{
+    rt_base_t level = rt_hw_interrupt_disable();
+    int already_valid = g_classic_exec_diag.valid;
+    rt_hw_interrupt_enable(level);
+    if (!already_valid) {
+        classic_exec_diag_latch(stage, move_result, target, point(-1, -1));
+    }
+}
+
+extern "C" int classic_exec_diag_snapshot_read(ClassicExecDiagSnapshot* out)
+{
+    int valid;
+    rt_base_t level;
+    if (out == RT_NULL) {
+        return 0;
+    }
+
+    level = rt_hw_interrupt_disable();
+    out->valid = g_classic_exec_diag.valid;
+    out->stage = g_classic_exec_diag.stage;
+    out->move_result = g_classic_exec_diag.move_result;
+    out->target_row = g_classic_exec_diag.target_row;
+    out->target_col = g_classic_exec_diag.target_col;
+    out->observed_row = g_classic_exec_diag.observed_row;
+    out->observed_col = g_classic_exec_diag.observed_col;
+    valid = out->valid;
+    rt_hw_interrupt_enable(level);
+    return valid;
+}
+
+extern "C" const char* classic_exec_diag_stage_label(int stage)
+{
+    switch (stage) {
+    case CLASSIC_EXEC_DIAG_RECENTER:       return "RC";
+    case CLASSIC_EXEC_DIAG_MOVE_CALL:      return "CALL";
+    case CLASSIC_EXEC_DIAG_MOVE_RESULT:    return "MOVE";
+    case CLASSIC_EXEC_DIAG_RECENTER_QUEUE: return "RCQ";
+    case CLASSIC_EXEC_DIAG_POSE_SYNC:      return "POSE";
+    case CLASSIC_EXEC_DIAG_MANUAL_PAUSE:   return "STEP";
+    case CLASSIC_EXEC_DIAG_PLAN_FALLBACK:  return "PLAN";
+    default:                               return "--";
+    }
+}
+
+extern "C" const char* classic_exec_diag_result_label(int move_result)
+{
+    switch ((MoveResult)move_result) {
+    case MOVE_RESULT_REACHED:                    return "OK";
+    case MOVE_RESULT_VISUAL_LOCKED_NOT_REACHED:  return "VLF";
+    case MOVE_RESULT_TIMEOUT:                    return "TMO";
+    case MOVE_RESULT_STUCK:                      return "STK";
+    case MOVE_RESULT_ABORTED:                    return "ABT";
+    case MOVE_RESULT_CANCELED:                   return "CAN";
+    case MOVE_RESULT_INVALID_TARGET:             return "INV";
+    case MOVE_RESULT_VISUAL_GUIDE_TIMEOUT:       return "VTO";
+    case MOVE_RESULT_VISUAL_SEGMENT_LIMIT:       return "VLM";
+    case MOVE_RESULT_VISUAL_SEGMENT_STALE_ABS:   return "VST";
+    case MOVE_RESULT_VISUAL_SEGMENT_DENIED:      return "VDN";
+    case MOVE_RESULT_VISUAL_SEGMENT_FORCED_PASS: return "VFP";
+    default:                                     return "--";
+    }
+}
+#else
+#define classic_exec_diag_reset() ((void)0)
+#define classic_exec_diag_latch(stage, move_result, target, observed) ((void)0)
+#define classic_exec_diag_latch_if_empty(stage, move_result, target) ((void)0)
+#endif
 
 
 static void set_move_failure_status(char *status_buf, size_t status_buf_size, MoveResult result)
@@ -9543,6 +9651,14 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                                                             final_offset_x,
                                                             final_offset_y,
                                                             "step_plan")) {
+#if CLASSIC_EXEC_IPS_DIAG_ENABLED
+        if (game_mode == GAME_MODE_CLASSIC) {
+            classic_exec_diag_latch(CLASSIC_EXEC_DIAG_RECENTER,
+                                    move_debug_get_last_result(),
+                                    pending_margin_recenter_valid ? pending_margin_recenter_center : player,
+                                    point(-1, -1));
+        }
+#endif
         return false;
     }
 
@@ -9552,6 +9668,14 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                                                                 final_offset_x,
                                                                 final_offset_y,
                                                                 "step_action")) {
+#if CLASSIC_EXEC_IPS_DIAG_ENABLED
+            if (game_mode == GAME_MODE_CLASSIC) {
+                classic_exec_diag_latch(CLASSIC_EXEC_DIAG_RECENTER,
+                                        move_debug_get_last_result(),
+                                        pending_margin_recenter_valid ? pending_margin_recenter_center : player,
+                                        point(-1, -1));
+            }
+#endif
             return false;
         }
         Action action = plan[i];
@@ -9886,6 +10010,14 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
                     motion_consume_inherited_angle_protection();
                     move_clear_segment_preview();
+#if CLASSIC_EXEC_IPS_DIAG_ENABLED
+                    if (game_mode == GAME_MODE_CLASSIC) {
+                        classic_exec_diag_latch(CLASSIC_EXEC_DIAG_MOVE_CALL,
+                                                move_result,
+                                                target_pos,
+                                                point(-1, -1));
+                    }
+#endif
                     buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL); g_omv_solver_exec_failed = true;
                     return false;
                 }
@@ -9901,6 +10033,14 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
                     motion_consume_inherited_angle_protection();
                     move_clear_segment_preview();
+#if CLASSIC_EXEC_IPS_DIAG_ENABLED
+                    if (game_mode == GAME_MODE_CLASSIC) {
+                        classic_exec_diag_latch(CLASSIC_EXEC_DIAG_MOVE_RESULT,
+                                                move_result,
+                                                target_pos,
+                                                point(-1, -1));
+                    }
+#endif
                     buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL); g_omv_solver_exec_failed = true;
                     return false;
                 }
@@ -9923,6 +10063,14 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                         g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
                         motion_consume_inherited_angle_protection();
                         move_clear_segment_preview();
+#if CLASSIC_EXEC_IPS_DIAG_ENABLED
+                        if (game_mode == GAME_MODE_CLASSIC) {
+                            classic_exec_diag_latch(CLASSIC_EXEC_DIAG_RECENTER_QUEUE,
+                                                    move_debug_get_last_result(),
+                                                    target_pos,
+                                                    point(-1, -1));
+                        }
+#endif
                         buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL); g_omv_solver_exec_failed = true;
                         return false;
                     }
@@ -9944,6 +10092,14 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         {
             if (!handle_pose_sync_after_motion(player, target_pos, "after push/boom",
                                                action_sync_offset_x, action_sync_offset_y)) {
+#if CLASSIC_EXEC_IPS_DIAG_ENABLED
+                if (game_mode == GAME_MODE_CLASSIC) {
+                    classic_exec_diag_latch(CLASSIC_EXEC_DIAG_POSE_SYNC,
+                                            -1,
+                                            pose_sync_last_expected,
+                                            pose_sync_last_observed);
+                }
+#endif
                 buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL); g_omv_solver_exec_failed = true;
                 return false;
             }
@@ -10082,6 +10238,14 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         if (!dry_run && !semantic_manual_pause_if_stepwise(SEMANTIC_MANUAL_STATE_PAUSED_STEP, last_action_status)) {
             /* 码 41: stepwise 暂停等待外部命令失败 (g_manual_solver_sem ERROR 等),
              * 走的也是 execute_plan_step_by_step 中止路径 */
+#if CLASSIC_EXEC_IPS_DIAG_ENABLED
+            if (game_mode == GAME_MODE_CLASSIC) {
+                classic_exec_diag_latch(CLASSIC_EXEC_DIAG_MANUAL_PAUSE,
+                                        -1,
+                                        player,
+                                        point(-1, -1));
+            }
+#endif
             buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL); g_omv_solver_exec_failed = true;
             return false;
         }
@@ -14561,6 +14725,7 @@ bool SemanticSolver::classic_solve_greedy() {
     memset(classic_target_occupied, 0, sizeof(classic_target_occupied));
     
     solver_log("Classic Greedy: start");
+    classic_exec_diag_reset();
     g_classic_error_code = CLS_ERR_NONE;
 
     while (true) {
@@ -15101,6 +15266,9 @@ bool SemanticSolver::classic_solve_greedy() {
             PROF_OUT_SCOPE(PROF_OUT_REPLAY);
             if (!execute_plan_step_by_step(res.path)) {
                 solver_log("Classic: exec failed: %s", last_action_status);
+                classic_exec_diag_latch_if_empty(CLASSIC_EXEC_DIAG_PLAN_FALLBACK,
+                                                 move_debug_get_last_result(),
+                                                 player);
                 g_classic_error_code = CLS_ERR_EXEC_FAIL;
                 return false;
             }

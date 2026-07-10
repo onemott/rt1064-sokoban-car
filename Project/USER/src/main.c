@@ -1315,8 +1315,37 @@ void main(void)
         {
             /* Classic mode error code (CLS_ERR_*), 0=normal */
             if (g_classic_error_code != 0) {
-                ipsPhone_show(IPS_X_LEFT, IPS_LINE14, RED,
-                              "ClsErr:%d", g_classic_error_code);
+#if CLASSIC_EXEC_IPS_DIAG_ENABLED
+                ClassicExecDiagSnapshot classic_diag = {0};
+                if (classic_exec_diag_snapshot_read(&classic_diag)) {
+                    if (classic_diag.stage == CLASSIC_EXEC_DIAG_POSE_SYNC &&
+                        classic_diag.target_row > 0 && classic_diag.target_col > 0 &&
+                        classic_diag.observed_row > 0 && classic_diag.observed_col > 0) {
+                        ipsPhone_show(IPS_X_LEFT, IPS_LINE14, RED,
+                                      "C%d:POSE E%d,%d A%d,%d",
+                                      g_classic_error_code,
+                                      classic_diag.target_row, classic_diag.target_col,
+                                      classic_diag.observed_row, classic_diag.observed_col);
+                    } else if (classic_diag.target_row > 0 && classic_diag.target_col > 0) {
+                        ipsPhone_show(IPS_X_LEFT, IPS_LINE14, RED,
+                                      "C%d:%s/%s T%d,%d",
+                                      g_classic_error_code,
+                                      classic_exec_diag_stage_label(classic_diag.stage),
+                                      classic_exec_diag_result_label(classic_diag.move_result),
+                                      classic_diag.target_row, classic_diag.target_col);
+                    } else {
+                        ipsPhone_show(IPS_X_LEFT, IPS_LINE14, RED,
+                                      "C%d:%s/%s",
+                                      g_classic_error_code,
+                                      classic_exec_diag_stage_label(classic_diag.stage),
+                                      classic_exec_diag_result_label(classic_diag.move_result));
+                    }
+                } else
+#endif
+                {
+                    ipsPhone_show(IPS_X_LEFT, IPS_LINE14, RED,
+                                  "ClsErr:%d", g_classic_error_code);
+                }
             } else {
                 ipsPhone_show(IPS_X_LEFT, IPS_LINE14, CYAN,
                               "ClsErr:0");
