@@ -1,5 +1,19 @@
 # Changelog
 
+## 碰撞补偿退化分支物理删除 — 2026-07-10
+
+### Changed
+
+- 比赛求解器固定使用绝对浮点目标执行 A/B/C/D 碰撞距离补偿,不再由运行时 `MOVE_TARGET_VISUAL_AB` 状态退回整数格 `move_by_string()`;通用运动与 shell 调试 API 保留不变。
+- 删除 `COLLISION_MARGIN_RECENTER_MERGE_ENABLED` 及立即回中心分支,A/B/D 固定使用事务式 pending recenter:同向首步合并,否则先回整数格中心。
+- 删除 step-by-step 与休眠 Pure Pursuit 执行器中的对应 fallback,消除 Type C 半格取整到错误格、Type A 识别前立即回中心及 AB-off recenter 仍依赖视觉入口的无效组合。
+- 四个补偿数值保持不变:A=`0.25`、B=`0.0`、C=`0.5`、D=`-0.5`。
+
+### Verification
+
+- 已核对 Classic/Semantic/Bomb 共用执行入口、Type C 转折补偿、Type D 零格 PUSH 与 pending 替换/失败保留路径;旧运行时 fallback 和立即回中心宏引用均已删除。
+- 本机无 ARMCC/ARMCLANG,按项目约定不生成或运行车上仿真;仍需 Keil 编译并板测连续观察、邻墙 Type C 和 Type D 后正交转向。
+
 ## 碰撞距离补偿连续位姿闭环 — 2026-07-10
 
 ### Fixed
