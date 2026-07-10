@@ -36,6 +36,27 @@ static volatile uint8  wifi_spi_diag_last_reply_cmd;
 static volatile uint16 wifi_spi_diag_last_reply_len;
 static volatile uint8  wifi_spi_diag_last_bytes[8];
 
+static uint8 wifi_spi_mutex_try_lock(void)
+{
+    rt_base_t level = rt_hw_interrupt_disable();
+    uint8 locked = 0u;
+
+    if(WIFI_SPI_IDLE == wifi_spi_mutex)
+    {
+        wifi_spi_mutex = WIFI_SPI_BUSY;
+        locked = 1u;
+    }
+    rt_hw_interrupt_enable(level);
+    return locked;
+}
+
+static void wifi_spi_mutex_unlock(void)
+{
+    rt_base_t level = rt_hw_interrupt_disable();
+    wifi_spi_mutex = WIFI_SPI_IDLE;
+    rt_hw_interrupt_enable(level);
+}
+
 static void wifi_spi_diag_record_read_bytes(const uint8 *data, uint32 length)
 {
     uint32 copy_len = (length < sizeof(wifi_spi_diag_last_bytes)) ? length : sizeof(wifi_spi_diag_last_bytes);
@@ -395,61 +416,67 @@ uint8 wifi_spi_reset (void)
 // 使用示例     
 // 备注信息     在UDP模式下模块收到数据后会等待2毫秒，2毫秒后未收到数据则将数据通过socket发送到网络，如果希望立即发送则在数据传输完毕后调用此函数
 //-------------------------------------------------------------------------------------------------------------------
+#if !PWA_ENABLED
+static uint8 wifi_spi_udp_send_now_locked (void)
+{
+    uint8 return_state = 1;
+    wifi_spi_packets_struct temp_packets;
+
+    do
+    {
+        if(wifi_spi_wait_idle(OTHER_TIME_OUT))
+        {
+            break;
+        }
+
+        // 立即开始socket发送
+        temp_packets.head.command = WIFI_SPI_UDP_SEND;
+        temp_packets.head.length = 0;
+        wifi_spi_transfer_command(&temp_packets, WIFI_SPI_RECVIVE_SIZE);
+
+        // 检查收到的包中是否有数据
+        if((WIFI_SPI_REPLY_DATA_START == temp_packets.head.command) || (WIFI_SPI_REPLY_DATA_END == temp_packets.head.command))
+        {
+            // 保存收到的数据
+            if(temp_packets.head.length)
+            {
+                fifo_write_buffer(&wifi_spi_fifo, temp_packets.buffer, temp_packets.head.length);
+            }
+        }
+
+        // 等待应答信号
+        if(wifi_spi_wait_idle(OTHER_TIME_OUT))
+        {
+            break;
+        }
+
+        // 接收应答信号
+        temp_packets.head.command = WIFI_SPI_DATA;
+        temp_packets.head.length = 0;
+        wifi_spi_transfer_command(&temp_packets, temp_packets.head.length);
+
+        if(WIFI_SPI_REPLY_OK == temp_packets.head.command)
+        {
+            return_state = 0;
+        }
+    }while(0);
+
+    return return_state;
+}
+#endif
+
 uint8 wifi_spi_udp_send_now (void)
 {
 #if PWA_ENABLED
     return 0;
 #else
     uint8 return_state = 1;
-    wifi_spi_packets_struct temp_packets;
-    
-    if(WIFI_SPI_IDLE == wifi_spi_mutex)
-    {
-        // 将通讯状态设置为忙
-        wifi_spi_mutex = WIFI_SPI_BUSY;
-        do
-        {
-            if(wifi_spi_wait_idle(OTHER_TIME_OUT))
-            {
-                break;
-            }
 
-            // 立即开始socket发送
-            temp_packets.head.command = WIFI_SPI_UDP_SEND;
-            temp_packets.head.length = 0;
-            wifi_spi_transfer_command(&temp_packets, WIFI_SPI_RECVIVE_SIZE);
-            
-            // 检查收到的包中是否有数据
-            if((WIFI_SPI_REPLY_DATA_START == temp_packets.head.command) || (WIFI_SPI_REPLY_DATA_END == temp_packets.head.command))
-            {
-                // 保存接收到的数据
-                if(temp_packets.head.length)
-                {
-                    fifo_write_buffer(&wifi_spi_fifo, temp_packets.buffer, temp_packets.head.length);
-                }
-            }
-            
-            // 等待应答信号
-            if(wifi_spi_wait_idle(OTHER_TIME_OUT))
-            {
-                break;
-            }
-            
-            // 接收应答信号
-            temp_packets.head.command = WIFI_SPI_DATA;
-            temp_packets.head.length = 0;
-            wifi_spi_transfer_command(&temp_packets, temp_packets.head.length);
-            
-            if(WIFI_SPI_REPLY_OK == temp_packets.head.command)
-            {
-                return_state = 0;
-            }
-            
-        }while(0);
-        
-        // 将通讯状态设置为空闲
-        wifi_spi_mutex = WIFI_SPI_IDLE;
-    } 
+    if(wifi_spi_mutex_try_lock())
+    {
+        return_state = wifi_spi_udp_send_now_locked();
+        wifi_spi_mutex_unlock();
+    }
 
     return return_state;
 #endif
@@ -463,68 +490,105 @@ uint8 wifi_spi_udp_send_now (void)
 // 使用示例     wifi_spi_send_buffer(buffer, 100);
 // 备注信息     
 //-------------------------------------------------------------------------------------------------------------------
-uint32 wifi_spi_send_buffer (const uint8 *buffer, uint32 length)
+static uint32 wifi_spi_send_buffer_locked (const uint8 *buffer, uint32 length)
 {
     uint16 send_length;
     wifi_spi_packets_struct temp_packets;
     temp_packets.head.command = WIFI_SPI_REPLY_DATA_END;
 
-    // 检查WIFI SPI状态，如果在其他中断或者线程中已经发起了通讯，则本次不能发送数据
-    if(WIFI_SPI_IDLE == wifi_spi_mutex)
+    while(length)
     {
-        // 将通讯状态设置为忙
-        wifi_spi_mutex = WIFI_SPI_BUSY;
-        
-        while(length)
+        send_length = length > WIFI_SPI_TRANSFER_SIZE ? WIFI_SPI_TRANSFER_SIZE : length;
+
+        if(wifi_spi_wait_idle(OTHER_TIME_OUT))
         {
-            send_length = length > WIFI_SPI_TRANSFER_SIZE ? WIFI_SPI_TRANSFER_SIZE : length;
-            
-            if(wifi_spi_wait_idle(OTHER_TIME_OUT))
-            {
-                break;
-            }
-            
-            wifi_spi_transfer_data(buffer, &temp_packets, send_length);
-            
-            // 检查收到的包中是否有数据
-            if((WIFI_SPI_REPLY_DATA_START == temp_packets.head.command) || (WIFI_SPI_REPLY_DATA_END == temp_packets.head.command))
-            {
-                // 保存接收到的数据
-                if(temp_packets.head.length)
-                {
-                    fifo_write_buffer(&wifi_spi_fifo, temp_packets.buffer, temp_packets.head.length);
-                }
-            }
-            
-            length -= send_length;
-            buffer += send_length;
+            break;
         }
-        
-        // 检查最后一次的接收是否将所有的数据都接收完毕
-        while(WIFI_SPI_REPLY_DATA_START == temp_packets.head.command)
+
+        wifi_spi_transfer_data(buffer, &temp_packets, send_length);
+
+        // 检查收到的包中是否有数据
+        if((WIFI_SPI_REPLY_DATA_START == temp_packets.head.command) || (WIFI_SPI_REPLY_DATA_END == temp_packets.head.command))
         {
-            if(wifi_spi_wait_idle(OTHER_TIME_OUT))
+            // 保存收到的数据
+            if(temp_packets.head.length)
             {
-                break;
-            }
-            
-            // 继续读取模块剩余数据
-            temp_packets.head.command = WIFI_SPI_DATA;
-            temp_packets.head.length  = 0;
-            wifi_spi_transfer_command(&temp_packets, WIFI_SPI_RECVIVE_SIZE);
-            // 检查收到的包中是否有数据
-            if((WIFI_SPI_REPLY_DATA_START == temp_packets.head.command) || (WIFI_SPI_REPLY_DATA_END == temp_packets.head.command))
-            {
-                // 保存接收到的数据
-                if(temp_packets.head.length)
-                {
-                    fifo_write_buffer(&wifi_spi_fifo, temp_packets.buffer, temp_packets.head.length);
-                }
+                fifo_write_buffer(&wifi_spi_fifo, temp_packets.buffer, temp_packets.head.length);
             }
         }
-        wifi_spi_mutex = WIFI_SPI_IDLE;
+
+        length -= send_length;
+        buffer += send_length;
+    }
+
+    // 检查最后一次的接收是否将所有的数据都接收完毕
+    while(WIFI_SPI_REPLY_DATA_START == temp_packets.head.command)
+    {
+        if(wifi_spi_wait_idle(OTHER_TIME_OUT))
+        {
+            break;
+        }
+
+        // 继续读取模块剩余数据
+        temp_packets.head.command = WIFI_SPI_DATA;
+        temp_packets.head.length  = 0;
+        wifi_spi_transfer_command(&temp_packets, WIFI_SPI_RECVIVE_SIZE);
+        // 检查收到的包中是否有数据
+        if((WIFI_SPI_REPLY_DATA_START == temp_packets.head.command) || (WIFI_SPI_REPLY_DATA_END == temp_packets.head.command))
+        {
+            // 保存收到的数据
+            if(temp_packets.head.length)
+            {
+                fifo_write_buffer(&wifi_spi_fifo, temp_packets.buffer, temp_packets.head.length);
+            }
+        }
+    }
+
+    return length;
+}
+
+uint32 wifi_spi_send_buffer (const uint8 *buffer, uint32 length)
+{
+    if(wifi_spi_mutex_try_lock())
+    {
+        length = wifi_spi_send_buffer_locked(buffer, length);
+        wifi_spi_mutex_unlock();
     }
     return length;
+}
+
+//-------------------------------------------------------------------------------------------------------------------
+// 函数简介     WIFI SPI 单个 UDP 数据报发送函数
+// 参数说明     *buffer         完整协议帧地址
+// 参数说明     length          完整协议帧长度
+// 返回参数     uint8           0-数据写入且 SEND_NOW 成功 1-忙或发送失败
+// 备注信息     数据写入与 SEND_NOW 共用一次互斥占用，禁止其他线程在包边界中间插入数据
+//-------------------------------------------------------------------------------------------------------------------
+uint8 wifi_spi_send_datagram (const uint8 *buffer, uint32 length)
+{
+#if PWA_ENABLED
+    (void)buffer;
+    (void)length;
+    return 0;
+#else
+    uint8 return_state = 1;
+
+    if(NULL == buffer || 0 == length)
+    {
+        return return_state;
+    }
+
+    if(!wifi_spi_mutex_try_lock())
+    {
+        return return_state;
+    }
+    if(0 == wifi_spi_send_buffer_locked(buffer, length))
+    {
+        return_state = wifi_spi_udp_send_now_locked();
+    }
+    wifi_spi_mutex_unlock();
+    return return_state;
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------------------------
@@ -542,15 +606,14 @@ uint32 wifi_spi_try_send_buffer (const uint8 *buffer, uint32 length)
     {
         return length;
     }
-    if(length > WIFI_SPI_TRANSFER_SIZE || WIFI_SPI_IDLE != wifi_spi_mutex)
+    if(length > WIFI_SPI_TRANSFER_SIZE || !wifi_spi_mutex_try_lock())
     {
         return length;
     }
 
-    wifi_spi_mutex = WIFI_SPI_BUSY;
     if(0 == gpio_get(WIFI_SPI_INT_PIN))
     {
-        wifi_spi_mutex = WIFI_SPI_IDLE;
+        wifi_spi_mutex_unlock();
         return length;
     }
 
@@ -563,7 +626,7 @@ uint32 wifi_spi_try_send_buffer (const uint8 *buffer, uint32 length)
         fifo_write_buffer(&wifi_spi_fifo, temp_packets.buffer, temp_packets.head.length);
     }
 
-    wifi_spi_mutex = WIFI_SPI_IDLE;
+    wifi_spi_mutex_unlock();
     return 0;
 }
 
@@ -584,13 +647,12 @@ uint32 wifi_spi_pwa_send_buffer (const uint8 *buffer, uint32 length)
     temp_packets.head.command = WIFI_SPI_REPLY_DATA_END;
     wifi_spi_diag_pwa_send_calls++;
 
-    if(WIFI_SPI_IDLE != wifi_spi_mutex)
+    if(!wifi_spi_mutex_try_lock())
     {
         wifi_spi_diag_pwa_send_busy_skips++;
         return length;
     }
 
-    wifi_spi_mutex = WIFI_SPI_BUSY;
     while(length)
     {
         send_length = length > WIFI_SPI_TRANSFER_SIZE ? WIFI_SPI_TRANSFER_SIZE : length;
@@ -634,7 +696,7 @@ uint32 wifi_spi_pwa_send_buffer (const uint8 *buffer, uint32 length)
         }
     }
 
-    wifi_spi_mutex = WIFI_SPI_IDLE;
+    wifi_spi_mutex_unlock();
     return length;
 }
 #endif /* PWA_ENABLED */
@@ -686,11 +748,8 @@ uint32 wifi_spi_read_buffer (uint8 *buffer, uint32 length)
 #if(1 == WIFI_SPI_READ_TRANSFER)
 
     // 检查WIFI SPI状态，如果在其他中断或者线程中已经发起了通讯，则本次不能发送数据
-    if(WIFI_SPI_IDLE == wifi_spi_mutex)
+    if(wifi_spi_mutex_try_lock())
     {
-        // 将通讯状态设置为忙
-        wifi_spi_mutex = WIFI_SPI_BUSY;
-        
         // 发起通讯查看模块内是否有数据未读取
         do
         {
@@ -733,7 +792,7 @@ uint32 wifi_spi_read_buffer (uint8 *buffer, uint32 length)
                 }
             }
         }while(WIFI_SPI_REPLY_DATA_START == temp_packets.head.command);
-        wifi_spi_mutex = WIFI_SPI_IDLE;
+        wifi_spi_mutex_unlock();
     }
 #endif
 
@@ -772,9 +831,8 @@ uint32 wifi_spi_pwa_read_buffer (uint8 *buffer, uint32 length)
     }
 
 #if(1 == WIFI_SPI_READ_TRANSFER)
-    if((length != 0) && (WIFI_SPI_IDLE == wifi_spi_mutex))
+    if((length != 0) && wifi_spi_mutex_try_lock())
     {
-        wifi_spi_mutex = WIFI_SPI_BUSY;
         do
         {
             if(WIFI_SPI_RECVIVE_SIZE > wifi_spi_fifo.size)
@@ -816,7 +874,7 @@ uint32 wifi_spi_pwa_read_buffer (uint8 *buffer, uint32 length)
             }
             drain_count++;
         }while((WIFI_SPI_REPLY_DATA_START == temp_packets.head.command) && (drain_count < PWA_DRAIN_PACKET_MAX));
-        wifi_spi_mutex = WIFI_SPI_IDLE;
+        wifi_spi_mutex_unlock();
     }
     else if((length != 0) && (WIFI_SPI_IDLE != wifi_spi_mutex))
     {

@@ -12456,8 +12456,7 @@ void SemanticSolver::solve() {
             if (!dry_run) {
                 char err[64];
                 rt_snprintf(err, sizeof(err), "#FATAL#%d boxes not identified", box_count - mapping_count);
-                wifi_spi_send_string(err);
-                wifi_spi_udp_send_now();
+                wifi_spi_send_datagram((const uint8 *)err, strlen(err));
                 buzzer_try_send(3);
             }
             return;
@@ -12740,8 +12739,8 @@ void SemanticSolver::solve() {
                                     "P2 stuck: %d pending", pending_tasks.size);
                         PRINT_MSG("Stuck! Check obstacles.\n");
                         if (!dry_run) {
-                        wifi_spi_send_string("#STUCK#Path blocked by obstacles");
-                        wifi_spi_udp_send_now();
+                        const char *stuck_msg = "#STUCK#Path blocked by obstacles";
+                        wifi_spi_send_datagram((const uint8 *)stuck_msg, strlen(stuck_msg));
                         /* 码 9 (SOLVE_DEADEND): Phase 2 增量求解判定无解, pending 任务无法完成 */
                         buzzer_set_persistent_error(BUZZ_DIGIT_SOLVE_DEADEND);
                         }
@@ -13014,8 +13013,8 @@ void SemanticSolver::solve() {
                                     "P2 stuck: %d pending", pending_tasks.size);
                         PRINT_MSG("Stuck! Check obstacles.\n");
                         if (!dry_run) {
-                        wifi_spi_send_string("#STUCK#Path blocked by obstacles");
-                        wifi_spi_udp_send_now();
+                        const char *stuck_msg = "#STUCK#Path blocked by obstacles";
+                        wifi_spi_send_datagram((const uint8 *)stuck_msg, strlen(stuck_msg));
                         /* 码 9 (SOLVE_DEADEND): Phase 2 增量求解判定无解, pending 任务无法完成 */
                         buzzer_set_persistent_error(BUZZ_DIGIT_SOLVE_DEADEND);
                         }
@@ -13348,8 +13347,7 @@ static void wifi_send_path(const SimpleVector<point>& path) {
     if (len < capacity - 4) {
         rt_snprintf(buf + len, capacity - len, "END");
     }
-    wifi_spi_send_string(buf);
-    wifi_spi_udp_send_now();
+    wifi_spi_send_datagram((const uint8 *)buf, strlen(buf));
     solver_free(buf);
 }
 
@@ -15346,8 +15344,8 @@ void SemanticSolver::classic_solve_phase2() {
         PRINT_MSG("Classic: STUCK! Check obstacles.\n");
         solver_log("Classic: solver STUCK");
         if (!dry_run) {
-            wifi_spi_send_string("#STUCK#Classic solver stuck");
-            wifi_spi_udp_send_now();
+            const char *stuck_msg = "#STUCK#Classic solver stuck";
+            wifi_spi_send_datagram((const uint8 *)stuck_msg, strlen(stuck_msg));
             /* 码 9 (SOLVE_DEADEND): Classic 求解器卡死, 走 greedy 全失败, 算法判定无解 */
             buzzer_set_persistent_error(BUZZ_DIGIT_SOLVE_DEADEND);
         }

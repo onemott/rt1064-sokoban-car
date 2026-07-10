@@ -662,8 +662,8 @@ static void openmv_handle_uart4_line(const char *uart4_line)
 
 #if PHOTO_RELAY_ENABLED
    if (strncmp(uart4_line, "photo_ok", 8) == 0) {
-       wifi_spi_send_string("photo_ok\r\n");
-       wifi_spi_udp_send_now();
+       const char *photo_ok = "photo_ok\r\n";
+       wifi_spi_send_datagram((const uint8 *)photo_ok, strlen(photo_ok));
        return;
    }
 #endif
@@ -1216,6 +1216,48 @@ int position_check_real_col = 0;
 static char rx8_line_buf[512];
 static uint16_t rx8_line_pos = 0;
 static uint8_t rx8_line_discard = 0u;
+
+typedef enum {
+   UART8_POP_EMPTY = 0,
+   UART8_POP_BYTE,
+   UART8_POP_OVERFLOW_RECOVERED
+} Uart8PopResult;
+
+static Uart8PopResult uart8_pop_byte_or_recover(uint8 *byte_out)
+{
+   rt_base_t level;
+
+   if (byte_out == RT_NULL) {
+       return UART8_POP_EMPTY;
+   }
+
+   level = rt_hw_interrupt_disable();
+   if (g_uart8_ring_overflow_flag != 0u) {
+       g_uart8_ring_overflow_flag = 0u;
+       uart8_rx_read_index = uart8_rx_index;
+       s_uart8_drop_until_newline = 1u;
+       rt_hw_interrupt_enable(level);
+
+       rx8_line_pos = 0u;
+       rx8_line_discard = 0u;
+       buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
+       LOG_I("[UART8] ring overflow recovered: backlog flushed, waiting next full line, code 8\r\n");
+       return UART8_POP_OVERFLOW_RECOVERED;
+   }
+
+   if (uart8_rx_read_index == uart8_rx_index) {
+       rt_hw_interrupt_enable(level);
+       return UART8_POP_EMPTY;
+   }
+
+   *byte_out = uart8_rx_buf[uart8_rx_read_index];
+   uart8_rx_read_index++;
+   if (uart8_rx_read_index >= UART8_RX_BUF_SIZE) {
+       uart8_rx_read_index = 0u;
+   }
+   rt_hw_interrupt_enable(level);
+   return UART8_POP_BYTE;
+}
 
 static void openmv_abs_debug_store_line(const char *line,
                                        uint8_t parse_ok,
@@ -2058,7 +2100,7 @@ static void start_zone_handoff_accept_valid_map_payload(const char* map_payload)
    uart_putstr(USART_8, (const int8*)"OK:MAP\n");
    g_first_map_request = 0;   // 第一关成功拿到地图, 后续关发车走 REMAP 重新识别
    req_map_target = 0;
-   wifi_spi_send_map(map_payload);
+   wifi_spi_queue_map(map_payload, 1u);
    semantic_update_map_cache(map_payload);
    semantic_init_pos_from_map(map_payload);
    start_diag_dump_context("accept_valid_map",
@@ -2066,7 +2108,6 @@ static void start_zone_handoff_accept_valid_map_payload(const char* map_payload)
                            map_payload,
                            (int)start_zone_handoff_get_state(),
                            (int)start_zone_offset_time_ms);
-   ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK, "已收到地图");
 }
 
 static int start_zone_handoff_conservative_gate_allow(float *body_speed_cmps_out,
@@ -2722,26 +2763,26 @@ static void openmv_map_thread_entry(void* parameter) {
            }
        }
 
-       /* 码 8 (SYSTEM_FAULT) UART8 环形缓冲溢出消费: ISR 置 flag, 这里转 buzzer 调用 */
-       if (g_uart8_ring_overflow_flag != 0u) {
-           rt_base_t level = rt_hw_interrupt_disable();
-           g_uart8_ring_overflow_flag = 0u;  /* 清 flag 后下次再溢出可再触发 */
-           uart8_rx_read_index = uart8_rx_index;
-           rt_hw_interrupt_enable(level);
-           rx8_line_pos = 0u;
-           rx8_line_discard = 0u;
-           buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
-           LOG_I("[UART8] ring overflow recovered: backlog flushed, waiting next full line, code 8\r\n");
-       }
+       // 每次取字节前原子检查溢出；恢复发生时立即终止本轮，禁止解析不可信积压。
+       {
+           uint8 uart8_drain_aborted = 0u;
+           while (1) {
+               uint8 b = 0u;
+               Uart8PopResult pop_result = uart8_pop_byte_or_recover(&b);
 
-       // 从软件环形缓冲区读取数据并解析
-       while (uart8_rx_read_index != uart8_rx_index) {
-           uint8 b = uart8_rx_buf[uart8_rx_read_index];
-           uart8_rx_read_index++;
-           if (uart8_rx_read_index >= UART8_RX_BUF_SIZE) {
-               uart8_rx_read_index = 0;
+               if (pop_result == UART8_POP_EMPTY) {
+                   break;
+               }
+               if (pop_result == UART8_POP_OVERFLOW_RECOVERED) {
+                   uart8_drain_aborted = 1u;
+                   break;
+               }
+               openmv_feed_byte(b);
            }
-           openmv_feed_byte(b);
+           if (uart8_drain_aborted) {
+               rt_thread_mdelay(20);
+               continue;
+           }
        }
 
        // UART5 物体识别通道
@@ -2858,7 +2899,7 @@ static void openmv_map_thread_entry(void* parameter) {
                                empty_map[idx++] = '\n';
                            }
                            empty_map[idx] = '\0';
-                           wifi_spi_send_map(empty_map);
+                           wifi_spi_queue_map(empty_map, 0u);
                            semantic_update_map_cache(empty_map);
                            semantic_init_pos_from_map(empty_map);
                            start_zone_sync_pose_from_live_abs("stable_nomap_before_depart");
