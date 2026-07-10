@@ -1,5 +1,18 @@
 # Changelog
 
+## 关卡完成与返航切换硬门禁 — 2026-07-10
+
+### Fixed
+
+- `classic_solve_phase2()` 改为向 `solve()` 返回真实完成状态；Pair-Driven 与旧 Phase 1 两个编译路径都在 Classic 卡死、执行失败或未完成时立即终止本关，不再继续进入 Phase 3。
+- 一段式返航配置下，只有 dock 视觉运动明确返回 `MOVE_RESULT_REACHED` 才允许递增 `g_auto_run_count` 并触发下一次发车；返航失败保持当前关卡计数不变。
+- `PHASE0_AUTO_MODE_BY_LEVEL`、`MAX_AUTO_RUN_LIMIT`、返航复检及所有运动参数数值均保持不变；启用旧返航复检时仍保留原补偿循环。
+
+### Verification
+
+- 静态核对 Classic/Semantic、Pair-Driven/旧 Phase 1、返航复检开/关分支；Classic 失败和一段式返航未到达路径均无法到达关卡计数递增点。
+- Keil `RT106X.uvprojx` 完整编译并链接通过，结果为 `0 Error(s), 0 Warning(s)`；按项目约定不运行车上仿真，仍需板测 Classic 卡死、返航运动失败、三关正常连跑。
+
 ## 串口、WiFi与线程活性加固 — 2026-07-10
 
 ### Fixed

@@ -12106,7 +12106,10 @@ void SemanticSolver::solve() {
         SDBG_LOG("[SEM-PD] main loop exited cleanly, entering Phase 3\n");
     } else {
         PRINT_MSG("Phase 1: Skipped (Classic Mode)\n");
-        classic_solve_phase2();
+        if (!classic_solve_phase2()) {
+            print_dry_run_timing("dry_run abort (classic)");
+            return;
+        }
     }
 #else
 #if SOLVER_PROFILE_SEGMENTS
@@ -12549,7 +12552,10 @@ void SemanticSolver::solve() {
     // --- Phase 2:推箱子 ---
     if (game_mode == 0) {
         // Classic 模式:独立求解路径
-        classic_solve_phase2();
+        if (!classic_solve_phase2()) {
+            print_dry_run_timing("dry_run abort (classic)");
+            return;
+        }
     } else {
     SDBG_LOG("[PHASE2] enter: game_mode=%d box_count=%d\n", game_mode, box_count);
     PRINT_MSG("Phase 2: Pushing...\n");
@@ -13287,10 +13293,21 @@ void SemanticSolver::solve() {
         }
 
         if (!return_reached) {
+#if ENABLE_RETURN_RECHECK_COMPENSATION
             LOG_I("[P3-HANDOFF] dock visual target not reached, switch to return recheck loop\n");
             PRINT_MSG("Return dock target not reached. Switch to return recheck loop.\n");
+#else
+            LOG_I("[P3-HANDOFF] dock visual target not reached, abort level completion\n");
+            PRINT_MSG("Return dock target not reached. Keep current level active.\n");
+            return_recheck_reset();
+            return;
+#endif
         } else {
+#if ENABLE_RETURN_RECHECK_COMPENSATION
             LOG_I("[P3-HANDOFF] dock visual target reached, still require NOMAP recheck\n");
+#else
+            LOG_I("[P3-HANDOFF] dock visual target reached, allow level completion\n");
+#endif
         }
 
 #if ENABLE_RETURN_RECHECK_COMPENSATION
@@ -15308,7 +15325,7 @@ bool SemanticSolver::classic_solve_greedy() {
 // =========================================================================
 // Classic Phase 2 Dispatcher (阶梯3 hybrid strategy)
 // =========================================================================
-void SemanticSolver::classic_solve_phase2() {
+bool SemanticSolver::classic_solve_phase2() {
     PRINT_MSG("Phase 2: Classic Pushing...\n");
     solver_log("Classic Phase 2 enter");
     
@@ -15365,7 +15382,7 @@ void SemanticSolver::classic_solve_phase2() {
     
     if (active_count == 0) {
         solver_log("Classic: no boxes to push");
-        return;
+        return true;
     }
     
     bool solved = false;
@@ -15391,4 +15408,5 @@ void SemanticSolver::classic_solve_phase2() {
             buzzer_set_persistent_error(BUZZ_DIGIT_SOLVE_DEADEND);
         }
     }
+    return solved;
 }
