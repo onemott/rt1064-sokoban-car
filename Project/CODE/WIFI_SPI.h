@@ -83,6 +83,7 @@ extern JoystickData joystick_data;
 int parse_joystick_command(const char *command, JoystickData *data);
 
 void ipsPhone_show(uint16 x, uint16 y, uint16 color, const char *fmt, ...);
+void ipsPhone_try_show(uint16 x, uint16 y, uint16 color, const char *fmt, ...);
 void wifi_spi_send_map(const char* map_data);
 void wifi_spi_send_car(int r, int c, float dr, float dc);
 void wifi_spi_send_pos(float x, float y);

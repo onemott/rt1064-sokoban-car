@@ -528,6 +528,46 @@ uint32 wifi_spi_send_buffer (const uint8 *buffer, uint32 length)
 }
 
 //-------------------------------------------------------------------------------------------------------------------
+// 函数简介     WIFI SPI 高频遥测尽力发送函数
+// 参数说明     *buffer         需要发送的数据地址
+// 参数说明     length          发送长度
+// 返回参数     uint32          0-已发送 非0-本帧未发送的长度
+// 备注信息     不等待 mutex/INT，不发送分片；用于允许丢帧但不允许阻塞接收线程的遥测数据
+//-------------------------------------------------------------------------------------------------------------------
+uint32 wifi_spi_try_send_buffer (const uint8 *buffer, uint32 length)
+{
+    wifi_spi_packets_struct temp_packets;
+
+    if(NULL == buffer || 0 == length)
+    {
+        return length;
+    }
+    if(length > WIFI_SPI_TRANSFER_SIZE || WIFI_SPI_IDLE != wifi_spi_mutex)
+    {
+        return length;
+    }
+
+    wifi_spi_mutex = WIFI_SPI_BUSY;
+    if(0 == gpio_get(WIFI_SPI_INT_PIN))
+    {
+        wifi_spi_mutex = WIFI_SPI_IDLE;
+        return length;
+    }
+
+    temp_packets.head.command = WIFI_SPI_REPLY_DATA_END;
+    wifi_spi_transfer_data(buffer, &temp_packets, (uint16)length);
+    if(((WIFI_SPI_REPLY_DATA_START == temp_packets.head.command) ||
+        (WIFI_SPI_REPLY_DATA_END == temp_packets.head.command)) &&
+       temp_packets.head.length)
+    {
+        fifo_write_buffer(&wifi_spi_fifo, temp_packets.buffer, temp_packets.head.length);
+    }
+
+    wifi_spi_mutex = WIFI_SPI_IDLE;
+    return 0;
+}
+
+//-------------------------------------------------------------------------------------------------------------------
 // 函数简介     PWA 专用 WIFI SPI 数据块发送函数
 // 参数说明     *buff           需要发送的数据地址
 // 参数说明     length          发送长度

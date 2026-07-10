@@ -352,16 +352,16 @@ static void openmv_car_status_show_diag(uint8_t flags)
    uint16_t color = openmv_car_status_color(flags);
 
    if ((flags & OPENMV_CAR_STATUS_FOUND) != 0u) {
-       ipsPhone_show(IPS_X_LEFT, IPS_LINE22, color,
-                     "NF:%u OK", openmv_car_status_failure_total);
+       ipsPhone_try_show(IPS_X_LEFT, IPS_LINE22, color,
+                         "NF:%u OK", openmv_car_status_failure_total);
        return;
    }
 
-   ipsPhone_show(IPS_X_LEFT, IPS_LINE22, color,
-                 "NF:%u SE:%u ST:%u",
-                 openmv_car_status_failure_total,
-                 openmv_car_status_reason_count,
-                 openmv_car_status_streak);
+   ipsPhone_try_show(IPS_X_LEFT, IPS_LINE22, color,
+                     "NF:%u SE:%u ST:%u",
+                     openmv_car_status_failure_total,
+                     openmv_car_status_reason_count,
+                     openmv_car_status_streak);
 }
 
 static const char* openmv_abs_diag_label(uint8_t reason)
@@ -396,18 +396,18 @@ static uint16_t openmv_abs_diag_color(uint8_t reason)
 static void openmv_abs_diag_show(uint8_t reason)
 {
    uint16_t color = openmv_abs_diag_color(reason);
-   ipsPhone_show(IPS_X_LEFT, IPS_LINE21, color,
-                 "ADIAG:%s", openmv_abs_diag_label(reason));
+   ipsPhone_try_show(IPS_X_LEFT, IPS_LINE21, color,
+                     "ADIAG:%s", openmv_abs_diag_label(reason));
    if (reason == OPENMV_ABS_DIAG_NONE) {
-       ipsPhone_show(IPS_X_LEFT, IPS_LINE20, color,
-                     "ANF:%u OK", openmv_abs_diag_failure_total);
+       ipsPhone_try_show(IPS_X_LEFT, IPS_LINE20, color,
+                         "ANF:%u OK", openmv_abs_diag_failure_total);
        return;
    }
-   ipsPhone_show(IPS_X_LEFT, IPS_LINE20, color,
-                 "ANF:%u SE:%u ST:%u",
-                 openmv_abs_diag_failure_total,
-                 openmv_abs_diag_reason_count,
-                 openmv_abs_diag_streak);
+   ipsPhone_try_show(IPS_X_LEFT, IPS_LINE20, color,
+                     "ANF:%u SE:%u ST:%u",
+                     openmv_abs_diag_failure_total,
+                     openmv_abs_diag_reason_count,
+                     openmv_abs_diag_streak);
 }
 
 //================================================= OpenART 双摄识别指令发送函数
@@ -901,6 +901,7 @@ uint8 uart8_rx_buf[UART8_RX_BUF_SIZE];  // 接收缓冲区
 volatile uint16_t uart8_rx_index = 0;          // 写入位置索引（Write Index）
 volatile uint16_t uart8_rx_read_index = 0;     // 读取位置索引（Read Index）
 volatile uint8_t  g_uart8_ring_overflow_flag = 0u;  /* 码 8: ISR 检测到环形溢出时置位, omvmap 消费 */
+static volatile uint8_t s_uart8_drop_until_newline = 0u;
 volatile bool data8_ready = false;     // 接收完成标志
 uint8 rx8_byte;
 
@@ -1214,6 +1215,7 @@ int position_check_real_col = 0;
 // 接收行缓冲区
 static char rx8_line_buf[512];
 static uint16_t rx8_line_pos = 0;
+static uint8_t rx8_line_discard = 0u;
 
 static void openmv_abs_debug_store_line(const char *line,
                                        uint8_t parse_ok,
@@ -1477,9 +1479,19 @@ int8_t openmv_abs_break_last_reason_get(void)
 }
 
 static void openmv_feed_byte(uint8 b) {
-   // 简单的行缓冲处理
+   if (rx8_line_discard) {
+       if (b == '\n' || b == '\r') {
+           rx8_line_discard = 0u;
+           rx8_line_pos = 0u;
+       }
+       return;
+   }
+
    if (rx8_line_pos >= sizeof(rx8_line_buf) - 1) {
-       rx8_line_pos = 0; // 溢出重置
+       // 当前行已经不完整，必须丢到换行，不能把截断后缀误当成新报文。
+       rx8_line_pos = 0u;
+       rx8_line_discard = 1u;
+       return;
    }
 
    if (b == '\n' || b == '\r') {
@@ -1545,9 +1557,9 @@ static void openmv_feed_byte(uint8 b) {
                    if (reason_count >= 0) {
                        openmv_car_status_reason_count = (uint16_t)reason_count;
                    }
-                   ipsPhone_show(IPS_X_LEFT, IPS_LINE19,
-                                 openmv_car_status_color(safe_flags),
-                                 "CSTAT:%s", openmv_car_status_label(safe_flags));
+                   ipsPhone_try_show(IPS_X_LEFT, IPS_LINE19,
+                                     openmv_car_status_color(safe_flags),
+                                     "CSTAT:%s", openmv_car_status_label(safe_flags));
                    openmv_car_status_show_diag(safe_flags);
                }
            }
@@ -1623,8 +1635,8 @@ static void openmv_feed_byte(uint8 b) {
                if (sscanf(rx8_line_buf + 4, "%f,%f", &r, &c) == 2) {
                    openmv_vec_row = r;
                    openmv_vec_col = c;
-                   // 使用 ipsPhone_show 显示接收到的偏差
-                   ipsPhone_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "VEC:%.2f,%.2f", r, c);
+                   // 尽力转发偏差，WiFi 忙时不能阻塞 UART8 接收。
+                   ipsPhone_try_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "VEC:%.2f,%.2f", r, c);
                }
            }
            // 5. 处理小车坐标与偏差 CAR: / VEC:
@@ -1667,8 +1679,8 @@ static void openmv_feed_byte(uint8 b) {
                    wifi_spi_send_car(r, c, dr, dc);
                    // 顶部不再显示视觉位姿摘要，统一由 main.c 的正式区显示。
                    // LINE3 留给 main.c 的 FLW 从动轮编码器，不在此清空。
-                   ipsPhone_show(IPS_X_LEFT, IPS_LINE1, BLACK, " ");
-                   ipsPhone_show(IPS_X_LEFT, IPS_LINE2, BLACK, " ");
+                   ipsPhone_try_show(IPS_X_LEFT, IPS_LINE1, BLACK, " ");
+                   ipsPhone_try_show(IPS_X_LEFT, IPS_LINE2, BLACK, " ");
                }
            }
            // 6. 处理位置匹配响应 $MATCH$
@@ -1676,7 +1688,7 @@ static void openmv_feed_byte(uint8 b) {
                if (VISUAL_CHECK_PROTOCOL_ENABLED) {
                    position_check_response_type = 1;
                    position_check_response_ready = true;
-                   ipsPhone_show(IPS_X_LEFT, IPS_LINE0, GREEN, "CHECK MATCH");
+                   ipsPhone_try_show(IPS_X_LEFT, IPS_LINE0, GREEN, "CHECK MATCH");
                }
            }
            // 7. 处理位置不匹配响应 $MISMATCH$r,c
@@ -1688,7 +1700,7 @@ static void openmv_feed_byte(uint8 b) {
                        position_check_real_col = c;
                        position_check_response_type = 2;
                        position_check_response_ready = true;
-                       ipsPhone_show(IPS_X_LEFT, IPS_LINE0, RED, "CHECK MIS:%d,%d", r, c);
+                       ipsPhone_try_show(IPS_X_LEFT, IPS_LINE0, RED, "CHECK MIS:%d,%d", r, c);
                    }
                }
            }
@@ -2712,9 +2724,14 @@ static void openmv_map_thread_entry(void* parameter) {
 
        /* 码 8 (SYSTEM_FAULT) UART8 环形缓冲溢出消费: ISR 置 flag, 这里转 buzzer 调用 */
        if (g_uart8_ring_overflow_flag != 0u) {
+           rt_base_t level = rt_hw_interrupt_disable();
            g_uart8_ring_overflow_flag = 0u;  /* 清 flag 后下次再溢出可再触发 */
+           uart8_rx_read_index = uart8_rx_index;
+           rt_hw_interrupt_enable(level);
+           rx8_line_pos = 0u;
+           rx8_line_discard = 0u;
            buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
-           LOG_I("[UART8] ring buffer overflow detected (writer overtook reader), code 8\r\n");
+           LOG_I("[UART8] ring overflow recovered: backlog flushed, waiting next full line, code 8\r\n");
        }
 
        // 从软件环形缓冲区读取数据并解析
@@ -3109,14 +3126,22 @@ void openart_uart8_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t
         * 一旦溢出, 视觉数据丢字节, 后续 ABS/MAP 帧解析会乱码。 */
        uint16_t next_write = uart8_rx_index + 1u;
        if (next_write >= UART8_RX_BUF_SIZE) next_write = 0u;
-       if (next_write == uart8_rx_read_index) {
+
+       if (s_uart8_drop_until_newline) {
+           if (rx8_byte == '\n' || rx8_byte == '\r') {
+               // 只有成功写入分隔符后才恢复，保证残缺前缀不会和下一行拼接。
+               if (next_write != uart8_rx_read_index) {
+                   uart8_rx_buf[uart8_rx_index] = rx8_byte;
+                   uart8_rx_index = next_write;
+                   s_uart8_drop_until_newline = 0u;
+               }
+           }
+       } else if (next_write == uart8_rx_read_index) {
            g_uart8_ring_overflow_flag = 1u;
-       }
-       // 存入软件环形缓冲区
-       uart8_rx_buf[uart8_rx_index] = rx8_byte;
-       uart8_rx_index++;
-       if (uart8_rx_index >= UART8_RX_BUF_SIZE) {
-           uart8_rx_index = 0;
+           s_uart8_drop_until_newline = 1u;
+       } else {
+           uart8_rx_buf[uart8_rx_index] = rx8_byte;
+           uart8_rx_index = next_write;
        }
    }
    // 重新提交接收请求

@@ -287,7 +287,8 @@ def create_abs_diag():
         "last_reason": ABS_DIAG_NONE,
         "reason_streak": 0,
         "failure_total": 0,
-        "failure_by_reason": {}
+        "failure_by_reason": {},
+        "last_packet": ""
     }
 
 def update_abs_diag(diag, reason_code):
@@ -325,7 +326,12 @@ def build_abs_diag_packet(diag):
 
 def push_abs_diag(reason_code, diag):
     update_abs_diag(diag, reason_code)
-    uart.write(build_abs_diag_packet(diag))
+    packet = build_abs_diag_packet(diag)
+    if diag is not None and packet == diag["last_packet"]:
+        return
+    uart.write(packet)
+    if diag is not None:
+        diag["last_packet"] = packet
 
 def maybe_send_car_status(last_status_flags, last_status_tick_ms, status_flags, diag=None, period_ms=500):
     now_tick_ms = time.ticks_ms()
@@ -1914,7 +1920,7 @@ if __name__ == "__main__":
                         abs_was_flowing = False
                         abs_break_frame = 0
                         uart.write("CSTAT:0;NF:0;ST:0;SE:0\n")
-                        uart.write("ADIAG:0;NF:0;ST:0;SE:0\n")
+                        push_abs_diag(ABS_DIAG_NONE, abs_diag)
                         # 解除粘性锁定并重置回退计数（保留缓存文件）
                         corners_locked = False
                         auto_locked_corners = None
@@ -2698,7 +2704,7 @@ if __name__ == "__main__":
                         abs_was_flowing = False
                         abs_break_frame = 0
                         uart.write("CSTAT:0;NF:0;ST:0;SE:0\n")
-                        uart.write("ADIAG:0;NF:0;ST:0;SE:0\n")
+                        push_abs_diag(ABS_DIAG_NONE, abs_diag)
                         # 解除粘性锁定并重置回退计数（保留缓存文件）
                         corners_locked = False
                         auto_locked_corners = None

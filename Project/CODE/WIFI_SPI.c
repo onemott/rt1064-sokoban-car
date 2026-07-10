@@ -252,6 +252,29 @@ static void ips_text_sanitize_inplace(char *text)
     }
 }
 
+#if !PWA_ENABLED
+static void ips_phone_vshow(uint16 x, uint16 y, uint16 color,
+                            uint8 try_only, const char *fmt, va_list args)
+{
+    char buffer[512];
+    char text_buffer[256];
+
+    if (!wifi_enabled) return;
+
+    mini_vsnprintf(text_buffer, sizeof(text_buffer), fmt, args);
+    ips_text_sanitize_inplace(text_buffer);
+    rt_snprintf(buffer, sizeof(buffer), "#IPS#%d,%d,%d,%s", x, y, color, text_buffer);
+
+    if (try_only) {
+        // UDP 模块会在 2ms 无新数据后自动发包；这里省去同步 SEND_NOW 应答等待。
+        wifi_spi_try_send_buffer((const uint8 *)buffer, strlen(buffer));
+    } else {
+        wifi_spi_send_string(buffer);
+        wifi_spi_udp_send_now();
+    }
+}
+#endif
+
 void ipsPhone_show(uint16 x, uint16 y, uint16 color, const char *fmt, ...) {
 #if PWA_ENABLED
     (void)x;
@@ -260,21 +283,27 @@ void ipsPhone_show(uint16 x, uint16 y, uint16 color, const char *fmt, ...) {
     (void)fmt;
     return;
 #else
-    if (!wifi_enabled) return;
-    char buffer[512];      // Increased
-    char text_buffer[256]; // Increased
     va_list args;
 
     va_start(args, fmt);
-    mini_vsnprintf(text_buffer, sizeof(text_buffer), fmt, args);
+    ips_phone_vshow(x, y, color, 0u, fmt, args);
     va_end(args);
-    ips_text_sanitize_inplace(text_buffer);
+#endif
+}
 
-    // Protocol: #IPS#x,y,color,text
-    rt_snprintf(buffer, sizeof(buffer), "#IPS#%d,%d,%d,%s", x, y, color, text_buffer);
+void ipsPhone_try_show(uint16 x, uint16 y, uint16 color, const char *fmt, ...) {
+#if PWA_ENABLED
+    (void)x;
+    (void)y;
+    (void)color;
+    (void)fmt;
+    return;
+#else
+    va_list args;
 
-    wifi_spi_send_string(buffer);
-    wifi_spi_udp_send_now();
+    va_start(args, fmt);
+    ips_phone_vshow(x, y, color, 1u, fmt, args);
+    va_end(args);
 #endif
 }
 
@@ -302,8 +331,7 @@ void wifi_spi_send_car(int r, int c, float dr, float dc) {
     if (!wifi_enabled) return;
     char buffer[64];
     mini_snprintf(buffer, sizeof(buffer), "#CAR#%d,%d;%.2f,%.2f", r, c, dr, dc);
-    wifi_spi_send_string(buffer);
-    wifi_spi_udp_send_now();
+    wifi_spi_try_send_buffer((const uint8 *)buffer, strlen(buffer));
 #endif
 }
 
@@ -316,8 +344,7 @@ void wifi_spi_send_pos(float x, float y) {
     if (!wifi_enabled) return;
     char buffer[64];
     mini_snprintf(buffer, sizeof(buffer), "#POS#%.2f,%.2f", x, y);
-    wifi_spi_send_string(buffer);
-    wifi_spi_udp_send_now();
+    wifi_spi_try_send_buffer((const uint8 *)buffer, strlen(buffer));
 #endif
 }
 
