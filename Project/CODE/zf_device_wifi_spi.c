@@ -1,4 +1,5 @@
 #include "zf_device_wifi_spi.h"
+#include "rthw.h"
 #include "zf_spi.h"
 #include "zf_gpio.h"
 #include "zf_systick.h"
