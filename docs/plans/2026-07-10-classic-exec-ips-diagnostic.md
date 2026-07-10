@@ -64,3 +64,22 @@
 **Step 4:** Do not run vehicle scripts or simulation; report that Keil/board verification remains with the user.
 
 **Step 5:** Complete the project four-item checklist, stage the feature plus any user changes still present, and explicitly note user manual changes in the commit message only when they are actually included.
+
+### Task 5: Enforce LINE14 single ownership
+
+**Files:**
+- Modify: `Project/CODE/WIFI_SPI.h`
+- Modify: `Project/USER/src/main.c`
+- Modify: `Project/CODE/serial_uart.c`
+- Modify: `Project/CODE/speed_control.c`
+- Modify: `Project/CODE/speed_control.h`
+
+**Step 1:** Mark `IPS_LINE14` as reserved for the `main.c` Classic error block.
+
+**Step 2:** Remove LINE14 from identification history and reduce the history capacity to the five remaining slots.
+
+**Step 3:** Make generic overlay clearing skip LINE14 so race-mode refresh cannot blank the diagnostic.
+
+**Step 4:** Remove the dormant speed-loop LINE14 RPM writer and stale commented writers.
+
+**Step 5:** Search the full active source tree and verify that every remaining LINE14 write belongs to the Classic error block.

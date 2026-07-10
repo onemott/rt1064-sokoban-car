@@ -282,11 +282,11 @@ static volatile char openmv_digit_ident_id = '\0';
 // 数字识别 FPS（UART4 通道，由 OpenART 周期性上报，约每秒 1 次）
 static volatile float openmv_digit_fps = 0.0f;
 
-#define OPENMV_IDENT_IPS_HISTORY_COUNT 6
+#define OPENMV_IDENT_IPS_HISTORY_COUNT 5
 #define OPENMV_IDENT_IPS_HEADER_LINE   IPS_LINE9
 
 static const uint16_t openmv_ident_ips_history_lines[OPENMV_IDENT_IPS_HISTORY_COUNT] = {
-   IPS_LINE10, IPS_LINE11, IPS_LINE12, IPS_LINE13, IPS_LINE14, IPS_LINE15
+   IPS_LINE10, IPS_LINE11, IPS_LINE12, IPS_LINE13, IPS_LINE15
 };
 static char openmv_ident_ips_history_text[OPENMV_IDENT_IPS_HISTORY_COUNT][24];
 static uint16_t openmv_ident_ips_history_color[OPENMV_IDENT_IPS_HISTORY_COUNT];

@@ -1108,14 +1108,14 @@ MSH_CMD_EXPORT(pid_timer_thread_example, pid_timer thread example);
 /* ==================================================================
  * 速度环 WiFi 屏幕调试显示
  *
- * 布局（IPS_LINE0 ~ IPS_LINE14，共 15 行，均在用户允许的前 20 行内）:
+ * 布局（IPS_LINE0 ~ IPS_LINE13，共 14 行，均在用户允许的前 20 行内）:
  *   LINE0  : 标题
  *   LINE1-3: 左前轮 LF （黄色） - 目标/编码器 | 误差/输出/PWM | Kp/Ki/Kd
  *   LINE4-6: 右前轮 RF （绿色） - 同上
  *   LINE7-9: 左后轮 LB （青色） - 同上
  *   LINE10-12: 右后轮 RB （洋红） - 同上
  *   LINE13 : 编码器累计脉冲 POS (白色)
- *   LINE14 : 四轮目标 RPM (橙色)
+ *   LINE14 : Classic 错误诊断独占，本调试页不得写入
  *
  * 说明:
  *   - t   : VLeft_F.Target      脉冲/5ms  (速度环的目标值，由 RPM 换算而来)
@@ -1182,13 +1182,9 @@ void wifi_display_speed_loop_debug(void)
                   "   Kp:%.2f Ki:%.2f Kd:%.2f",
                   VRight_B.Kp, VRight_B.Ki, VRight_B.Kd);
 
-    /* ---------- 辅助信息：累计脉冲 + 轮速目标 RPM ---------- */
+    /* ---------- 辅助信息：累计脉冲 ---------- */
     ipsPhone_show(IPS_X_LEFT, IPS_LINE13, WHITE,
                   "POS %d %d %d %d",
                   (int)encoder_data1_position, (int)encoder_data2_position,
                   (int)encoder_data3_position, (int)encoder_data4_position);
-    ipsPhone_show(IPS_X_LEFT, IPS_LINE14, ORANGE,
-                  "RPM %.0f %.0f %.0f %.0f",
-                  mecanum_wheel_speed_rpm[0], mecanum_wheel_speed_rpm[1],
-                  mecanum_wheel_speed_rpm[2], mecanum_wheel_speed_rpm[3]);
 }

@@ -669,6 +669,10 @@ static void display_clear_overlay_lines(int start_index, int end_index)
     }
 
     for (i = start_index; i <= end_index; ++i) {
+        /* LINE14 由下方 Classic 错误诊断块独占，通用清屏不得覆盖。 */
+        if (line_y_table[i] == IPS_LINE14) {
+            continue;
+        }
         ipsPhone_show(IPS_X_LEFT, line_y_table[i], BLACK, " ");
     }
 }
@@ -1288,11 +1292,6 @@ void main(void)
 //                          current_position.x, current_position.y);
 //            ipsPhone_show(IPS_X_LEFT, IPS_LINE13, GREEN, "视觉cm:%.1f,%.1f",
 //                          abs_debug.abs_col * GRID_X_UNIT, abs_debug.abs_row * GRID_Y_UNIT);
-//            ipsPhone_show(IPS_X_LEFT, IPS_LINE14, YELLOW, "手动:%s O%dV%dH%d",
-//                          manual_state,
-//                          is_pose_observer_enabled(),
-//                          is_visual_target_tracking_enabled(),
-//                          visual_debug_is_hold_mode());
 //            ipsPhone_show(IPS_X_LEFT, IPS_LINE15, CYAN, "提示:%s",
 //                          hint_line);
 //            display_clear_overlay_lines(18, 18);

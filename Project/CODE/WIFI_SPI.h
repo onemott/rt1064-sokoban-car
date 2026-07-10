@@ -51,7 +51,7 @@
 #define IPS_LINE11       (IPS_Y_OFFSET + 11 * IPS_LINE_H)
 #define IPS_LINE12       (IPS_Y_OFFSET + 12 * IPS_LINE_H)
 #define IPS_LINE13       (IPS_Y_OFFSET + 13 * IPS_LINE_H)
-#define IPS_LINE14       (IPS_Y_OFFSET + 14 * IPS_LINE_H)
+#define IPS_LINE14       (IPS_Y_OFFSET + 14 * IPS_LINE_H) // main.c Classic 错误诊断独占
 #define IPS_LINE15       (IPS_Y_OFFSET + 15 * IPS_LINE_H)
 #define IPS_LINE16       (IPS_Y_OFFSET + 16 * IPS_LINE_H)
 #define IPS_LINE17       (IPS_Y_OFFSET + 17 * IPS_LINE_H)
