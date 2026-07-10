@@ -128,7 +128,7 @@
 #define OBSERVE_COLLISION_MARGIN_GRID              (0.25f)//(0.25f)
 // Type B: 推箱到位前(未送达) — 自然推箱，无额外补偿，保持标准 1 格(20cm)中心距
 #define PUSH_NORMAL_COLLISION_MARGIN_GRID          (0.0f)
-// Type C Segment 1: 绕箱离开段 — 侧向绕行段多退 ，确保逼近箱子时保持安全距离
+// Type C: 绕箱转折点 — 只在最终逼近段前的最后一个正交转折点多退
 #define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.5f)//(0.5f)
 // Type D: 推箱送达目的地 — 反向压入 ， 确保箱子完全推入目标
 #define PUSH_DELIVER_COLLISION_MARGIN_GRID        (-0.5f)//(-0.5f)
@@ -147,20 +147,31 @@
 // 注意: B/C/D 三类 margin 不动; 只针对 Type A 观察阶段
 #define OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED  1
 
-// 观察后退重校 (2026-06-04 加, 2026-06-04 修订后退量):
-//   1 = target(目的地) 观察完后, 车主动前进 2×applied_margin 量 (worst case
-//       同 cell 反向), 走到 (observe + margin × dir) 物理 = "自然观察位",
-//       防 empty path 残留(下一轮 BFS 选同侧 cell 时 cost=0+path 空,
-//       margin 偏移被吞, 车在错误物理位置, 离下个 target < 1 grid,
-//       车体覆盖 target 数字 → 识别失败)
-//   0 = 关闭(默认,行为与历史一致 — 省赛 4 天, 等用户拍板翻 1)
-// 只对 target 生效 — box/wall 由 BFS 路径 + OBSERVE_MARGIN_OBSTACLE_GUARD 处理
-// 后退量 = 2 × safe_margin (worst case: 上一轮和本轮同 cell 反向):
-//   例 box(5,5) from (4,5) margin -X → (3.75, 5) 物理
-//   例 target(3,5) from (4,5) margin +X → (4.25, 5) 物理
-//   后退 = 0.5 grid = 2 × margin
-// GUARD 拦了 safe_margin=0, 后退量=0, 车不白动
-#define OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED  1
+// 观察完成后回观察格中心:
+//   1 = Type A 观察 offset 只用于保持识别距离; ID 完成后退回 observe_pos 整数格中心,
+//       避免下一轮 BFS 仍按整数格规划、实车却残留在半格点。
+#define OBSERVE_MARGIN_RECENTER_AFTER_ID_ENABLED  1
+
+// 碰撞 margin 安全护栏 (2026-07-09/10):
+//   margin 是执行层半格浮点偏移,规划层仍按整数格中心 BFS。
+//   1 = 按 offset 实际长度检查方向上全部跨入格、进入 offset 时的斜侧格、
+//       offset 后转向的斜前格是否有墙/箱/bomb；Type C 只允许单个转折点补偿。
+//       不安全则本步临时降为 0,避免"整数格可达,半格偏移撞墙/卡墙"。
+//   只改变是否应用补偿,不改变上面的补偿数值。
+#define COLLISION_MARGIN_PATH_GUARD_ENABLED  1
+
+// 非零 PUSH 补偿后回中心:
+//   1 = Type B 或 Type D 补偿生效后,登记退回 action.player_to 整数格中心,
+//       让下一段规划起点与物理起点重新一致。
+//   0 = 保持历史半格残留行为。
+#define PUSH_COLLISION_MARGIN_RECENTER_ENABLED  1
+
+// A/B/D 回中心合并:
+//   1 = A 观察完成 / B、D 推动补偿后,先记录"待回中心"状态;
+//       下一段首步若与回中心方向同向,直接合并成一条连续移动;
+//       若不同向或没有下一段,再独立回中心。
+//   0 = 保持立即回中心。
+#define COLLISION_MARGIN_RECENTER_MERGE_ENABLED  1
 
 // ============================================================================
 // 2026-06-18 [pairdriven-physical-removal] PD 链路已物理删除 (commit 353685e + 本 commit).
@@ -234,7 +245,7 @@
 //     dr9/dc9 (14863a8 漏改) 一并走 collect_blast_tiles.
 
 // 爆炸半径: 0=1×1, 1=3×3, 2=5×5
-#define BOMB_BLAST_RADIUS              1
+#define BOMB_BLAST_RADIUS              0
 
 #if BOMB_BLAST_RADIUS == 0
     // ---- 1×1 模式默认值 (跟当前测试基线一字不差, 改这里会破坏 map_2/3/4 baseline) ----
@@ -858,16 +869,47 @@ private:
     float clamp_observe_margin_for_obstacles(point observe_pos,
                                              point target_pos,
                                              float proposed_margin_grid) const;
+    float clamp_observe_margin_for_motion(point observe_pos,
+                                          point target_pos,
+                                          float proposed_margin_grid,
+                                          point approach_dir,
+                                          const char* tag) const;
 
-    // target 观察后退重校: 物理位置从上一轮 margin 残留退到本轮"自然观察位"
-    // 走 1-element path + 正向 2×margin offset, 借 execute_plan_step_by_step 实际移动
-    // 后退量 = 2 × applied_margin (worst case: 上一轮和本轮同 cell 反向)
-    // GUARD 拦了 safe_margin=0, 后退量=0, 车不白动
-    // 只对 target 生效 — caller 用 is_box flag 决定是否调用
-    // OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED = 0 时直接返回 true
-    bool execute_observe_back_up(point observe_pos,
-                                point target_pos,
-                                float applied_margin_grid);
+    bool get_push_collision_margin_offset(const SimpleVector<Action>& plan,
+                                          point initial_player,
+                                          int action_index,
+                                          float* row_offset_grid,
+                                          float* col_offset_grid,
+                                          const char** margin_tag) const;
+    bool execute_observe_margin_recenter(point observe_pos,
+                                         point target_pos,
+                                         float applied_margin_grid);
+    bool collision_margin_cell_blocked(point cell, point allowed_occupied) const;
+    bool collision_margin_offset_is_safe(point base_pos,
+                                         point offset_dir,
+                                         float offset_distance_grid,
+                                         point next_dir,
+                                         point allowed_occupied,
+                                         const char* tag) const;
+    bool collision_margin_entry_is_safe(point base_pos,
+                                        point offset_dir,
+                                        float offset_distance_grid,
+                                        point approach_dir,
+                                        point allowed_occupied,
+                                        const char* tag) const;
+    bool execute_collision_margin_recenter(point center_pos,
+                                           point recenter_dir,
+                                           const char* tag);
+    void clear_pending_collision_margin_recenter();
+    bool defer_collision_margin_recenter(point center_pos,
+                                         point recenter_dir,
+                                         const char* tag);
+    bool flush_pending_collision_margin_recenter(const char* reason);
+    bool prepare_pending_collision_margin_recenter_for_plan(const SimpleVector<Action>& plan,
+                                                            int start_index,
+                                                            float final_offset_x,
+                                                            float final_offset_y,
+                                                            const char* reason);
 
     // Mapping-index-based accessors for duplicate-ID safety.
     int  get_box_index_by_map_idx(int map_idx) const;
@@ -1070,6 +1112,10 @@ private:
     PoseSyncState pose_sync_state;
     point pose_sync_last_expected;
     point pose_sync_last_observed;
+    bool pending_margin_recenter_valid;
+    point pending_margin_recenter_center;
+    point pending_margin_recenter_dir;
+    const char* pending_margin_recenter_tag;
     void reset_pose_sync_state();
     bool handle_pose_sync_after_motion(point& player_pos, point expected_pos, const char* stage_tag,
                                           float sync_offset_x = 0.0f, float sync_offset_y = 0.0f);

@@ -1,5 +1,22 @@
 # Changelog
 
+## 碰撞距离补偿连续位姿闭环 — 2026-07-10
+
+### Fixed
+
+- Type D 不再按“PUSH 终点位于任意 target”粗判；现在只有活动普通箱子的最后一推且到达有效匹配目标时才使用送达压入补偿，错误目标暂存、推过已完成目标和 TNT 经过目标均回到 Type B 语义。
+- Type B 正式接入普通 PUSH 执行入口；当前 `PUSH_NORMAL_COLLISION_MARGIN_GRID=0.0f` 保持自然推箱行为，后续非零值也会走统一安全检查和回中心状态。
+- Type C 从“最终逼近前全部多转弯前缀”收敛为“最终逼近段前唯一正交转折点”，避免补偿扩散到远端窄通道；安全护栏改按补偿实际长度检查全部跨入格及入弯侧格，不再只检查方向上的第一个格。
+- 删除 target 观察阶段错误的 `observe + 2×margin` 二次后退；Type A 只执行一次 `observe + margin` 绝对目标，并在观察动作开始后立即登记待回中心状态。
+- pending recenter 改为事务式：物理回中心成功后才清状态，不同 pending 替换前先完成旧回中心，且只有 pending 中心与逻辑 `player` 一致时才能同向合并。
+- 修复 `C 段2 + PUSH` 合并后下一条 PUSH 离散位移为 0 时跳过 Type D 的问题；视觉浮点开启和关闭两条执行入口现在都能执行非零 PUSH 补偿。
+- 四个用户补偿值保持不变：A=`0.25`、B=`0.0`、C=`0.5`、D=`-0.5`。
+
+### Verification
+
+- 已完成调用点、宏边界、Classic/Semantic/Bomb 送达判定和 step/pure 两执行器结构核查；`git diff --check` 通过。
+- 本机无 ARMCC/ARMCLANG，MinGW 主机语法检查被 RT-Thread/CMSIS 的 ARM 专用头文件阻断；按项目约定不生成或运行车上仿真，最终行为需 Keil 编译并在板上覆盖邻墙转弯、错误目标/TNT 经过和连续观察场景。
+
 ## 恢复位置环距离型速度规划 — 2026-07-09
 
 ### Fixed
