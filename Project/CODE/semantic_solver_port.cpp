@@ -2110,7 +2110,6 @@ SemanticSolver::SemanticSolver(const char* map_str) {
     grid = NULL;
     rows = 0;
     cols = 0;
-    path_capture = NULL;
     replay_capture_fn = NULL;
     replay_capture_ctx = NULL;
 #if ENABLE_DECISION_GRAPH
@@ -2187,14 +2186,6 @@ void SemanticSolver::notify_id(char id) {
         SDBG_LOG("[OBS-ID] ignored invalid '%c' (%d), keep waiting\n",
                    (id >= 32 && id < 127) ? id : '?', (int)id);
         // 不要清 waiting_for_id，让它超时或等待正确 ID
-    }
-}
-
-void SemanticSolver::set_path_capture(SimpleVector<point>* capture) {
-    path_capture = capture;
-    if (path_capture) {
-        path_capture->clear();
-        path_capture->push_back(player);
     }
 }
 
@@ -10081,12 +10072,6 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             player = action.player_to;
         }
 
-        // 可视化
-        if (path_capture) {
-            if (path_capture->empty() || (*path_capture)[path_capture->size - 1] != player) {
-                path_capture->push_back(player);
-            }
-        }
         capture_replay_frame();
 
         if (g_demo_enabled) {
@@ -10102,14 +10087,6 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         }
     }
     
-    // 更新 path_capture 最终位置(此处不抓帧;
-    // 调用方负责在任何 post-step 状态变更之后抓帧,
-    // 比如设置 boxes[k].active = false 表示 "任务完成"。
-    if (path_capture) {
-        if (path_capture->empty() || (*path_capture)[path_capture->size - 1] != player) {
-            path_capture->push_back(player);
-        }
-    }
     print_grid();
     // dry_run 跳过 100ms demo 节奏阻塞: 该 sleep 仅服务真车 demo 节奏感, sdbg/
     // 仿真路径不需要节奏停顿; 真车 (dry_run==false) 行为字节级不变。
@@ -13318,93 +13295,6 @@ static void openmv_fill_map_buffer(const char* map_12x16) {
     map_buffer[idx] = '\0';
 }
 
-static void openmv_send_path(const SimpleVector<point>& path, int solver_rows) {
-    int capacity = 32 + path.size * 12;
-    char* frame = (char*)solver_malloc(capacity);
-    int len;
-
-    if (!frame) {
-        LOG_I("[UART8] PATH send skipped: allocation failed\n");
-        return;
-    }
-
-    int count = path.size;
-    len = rt_snprintf(frame, capacity, "PATH:N=%d;", count);
-    for (int i = 0; i < path.size; ++i) {
-        int r = path[i].y;
-        int c = solver_rows - 1 - path[i].x;
-        if (r < 0 || c < 0) continue;
-        if (len >= capacity - 8) break;
-        len += rt_snprintf(frame + len, capacity - len, "%d,%d;", r, c);
-    }
-    if (len < capacity - 5) {
-        rt_snprintf(frame + len, capacity - len, "END\n");
-        (void)openmv_uart8_send(frame);
-    } else {
-        LOG_I("[UART8] PATH send skipped: frame capacity exhausted\n");
-    }
-    solver_free(frame);
-}
-
-static void wifi_send_path(const SimpleVector<point>& path) {
-    int capacity = 32 + path.size * 12;
-    char* buf = (char*)solver_malloc(capacity);
-    if (!buf) return;
-    int len = rt_snprintf(buf, capacity, "#PATH#PATH:N=%d;", path.size);
-    for (int i = 0; i < path.size; ++i) {
-        if (len >= capacity - 8) break;
-        len += rt_snprintf(buf + len, capacity - len, "%d,%d;", path[i].x, path[i].y);
-    }
-    if (len < capacity - 4) {
-        rt_snprintf(buf + len, capacity - len, "END");
-    }
-    wifi_spi_send_datagram((const uint8 *)buf, strlen(buf));
-    solver_free(buf);
-}
-
-static void openmv_show_path_on_lcd(const SimpleVector<point>& path) {
-    ips200_set_color(COL_WHITE, COL_BLACK);
-    ips200_fill_rect(0, 240, 240, 80, COL_BLACK);
-    char line[32];
-    rt_snprintf(line, sizeof(line), "Path N=%d", path.size);
-    ips200_show_string(0, 240, line);
-    int capacity = 8;
-    int start = path.size - capacity;
-    if (start < 0) start = 0;
-    for (int col = 0; col < 2; ++col) {
-        for (int row = 0; row < 4; ++row) {
-            int idx = start + col * 4 + row;
-            if (idx >= path.size) continue;
-            rt_snprintf(line, sizeof(line), "%d:(%d,%d)", idx, path[idx].x, path[idx].y);
-            ips200_show_string(col * 120, 256 + row * 16, line);
-        }
-    }
-}
-
-static void openmv_path_wifi_thread_entry(void* parameter) {
-    openmv_fill_map_buffer(openmv_map_cache);
-    if (!map_buffer) {
-        rt_mutex_take(openmv_path_mutex, RT_WAITING_FOREVER);
-        openmv_path_busy = false;
-        rt_mutex_release(openmv_path_mutex);
-        return;
-    }
-    wifi_spi_send_map(openmv_map_cache);
-    void* mem = solver_malloc(sizeof(SemanticSolver));
-    if (mem) {
-        SemanticSolver* solver = new (mem) SemanticSolver(map_buffer);
-        SimpleVector<point> path(256);
-        solver->set_path_capture(&path);
-        solver->solve();
-        wifi_send_path(path);
-        solver->~SemanticSolver();
-        solver_free(solver);
-    }
-    rt_mutex_take(openmv_path_mutex, RT_WAITING_FOREVER);
-    openmv_path_busy = false;
-    rt_mutex_release(openmv_path_mutex);
-}
-
 static void openmv_path_thread_entry(void* parameter) {
     fault_monitor_mark(FAULT_BC_OMVPATH_ENTRY, "omvpath_entry");
     g_omv_solver_exec_failed = false;  /* 进新一关清零, 末尾据此决定 41 / 33 / 成功双响 */
@@ -13429,15 +13319,9 @@ static void openmv_path_thread_entry(void* parameter) {
         fault_monitor_mark(FAULT_BC_OMVPATH_CTOR_BEGIN, "omvpath_ctor_begin");
         SemanticSolver* solver = new (mem) SemanticSolver(map_buffer);
         fault_monitor_mark(FAULT_BC_OMVPATH_CTOR_OK, "omvpath_ctor_ok");
-        SimpleVector<point> path(256);
-        solver->set_path_capture(&path);
         fault_monitor_mark(FAULT_BC_OMVPATH_SOLVE_BEGIN, "omvpath_solve_begin");
         solver->solve();
         fault_monitor_mark(FAULT_BC_OMVPATH_SOLVE_RETURN, "omvpath_solve_return");
-        // 注：原此处调用 openmv_show_path_on_lcd(path) 与 main 线程 ipsPhone_show
-        // 共享 SPI 总线产生并发，触发 HardFault；已永久移除，由主线程统一刷屏。
-        fault_monitor_mark(FAULT_BC_OMVPATH_SEND_PATH, "omvpath_send_path");
-        openmv_send_path(path, solver->rows);
         solver->~SemanticSolver();
         solver_free(solver);
         /* 码 3 (OMV_ENTRY_FAIL) / 0 (OK) / 4 (EXEC_FAIL): solve() 已返回, 三档分流。
@@ -13524,28 +13408,6 @@ extern "C" void semantic_solve_openmv_path(const char* map_16x12) {
     // 
     // 
     rt_thread_t tid = rt_thread_create("omvpath", openmv_path_thread_entry, RT_NULL, 64 * 1024, 18, 20);
-    if (tid != RT_NULL) {
-        rt_thread_startup(tid);
-    } else {
-        rt_mutex_take(openmv_path_mutex, RT_WAITING_FOREVER);
-        openmv_path_busy = false;
-        rt_mutex_release(openmv_path_mutex);
-    }
-}
-
-extern "C" void semantic_solve_openmv_path_wifi(const char* map_16x12) {
-    if (!map_16x12) return;
-    rt_mutex_take(openmv_path_mutex, RT_WAITING_FOREVER);
-    if (openmv_path_busy) {
-        rt_mutex_release(openmv_path_mutex);
-        return;
-    }
-    openmv_path_busy = true;
-    rt_mutex_release(openmv_path_mutex);
-    strncpy(openmv_map_cache, map_16x12, sizeof(openmv_map_cache) - 1);
-    openmv_map_cache[sizeof(openmv_map_cache) - 1] = '\0';
-    // 线程栈 64KB:原 32KB,同 omvpath,大地图下递归调用存在栈溢出风险,扩大至 64KB。
-    rt_thread_t tid = rt_thread_create("omvpathw", openmv_path_wifi_thread_entry, RT_NULL, 64 * 1024, 18, 20);
     if (tid != RT_NULL) {
         rt_thread_startup(tid);
     } else {

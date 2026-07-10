@@ -611,7 +611,6 @@ void openmv_send_digit_id_ack(void) {
 extern void semantic_preview_map_openmv(const char* map_16x12);
 extern void semantic_solve_openmv_path(const char* map_16x12);
 extern void semantic_preview_map_openmv_wifi(const char* map_16x12);
-extern void semantic_solve_openmv_path_wifi(const char* map_16x12);
 extern void semantic_update_map_cache(const char* map_data);
 extern void semantic_init_pos_from_map(const char* map_data);
 extern int semantic_auto_solve_is_enabled(void);

@@ -541,7 +541,6 @@ extern "C" {
 extern "C" void semantic_preview_map_openmv(const char* map_16x12);
 extern "C" void semantic_solve_openmv_path(const char* map_16x12);
 extern "C" void semantic_preview_map_openmv_wifi(const char* map_16x12);
-extern "C" void semantic_solve_openmv_path_wifi(const char* map_16x12);
 extern "C" void semantic_update_map_cache(const char* map_data);
 extern "C" void semantic_init_pos_from_map(const char* map_data);
 extern "C" int semantic_auto_solve_is_enabled(void);
@@ -811,7 +810,6 @@ public:
     void print_grid() const;
     void draw_grid_lcd() const; // LCD drawing
     void solve();
-    void set_path_capture(SimpleVector<point>* capture);
     void set_replay_capture(SolverReplayCaptureFn capture_fn, void* user_ctx);
     void notify_id(char id); // Callback for WiFi/UART
     void prepare_dry_run_identification(); // sdbg dry-run: simulate Phase 1 ID results
@@ -941,7 +939,6 @@ private:
 
     SimpleVector<Task> evaluate_tasks(const SimpleVector<int>& pending_tasks);
     int calculate_bomb_benefit(point wall_pos, point box_pos, point box_target);
-    SimpleVector<point>* path_capture;
     SolverReplayCaptureFn replay_capture_fn;
     void* replay_capture_ctx;
 
