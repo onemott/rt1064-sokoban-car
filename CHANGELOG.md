@@ -1,5 +1,18 @@
 # Changelog
 
+## ABS CRC 与 UART8 overrun 完整性加固 — 2026-07-10
+
+### Fixed
+
+- ABS 报文只要包含 `;CRC:`，CRC 字段非法或校验不一致就拒绝整帧，不再降级为无 CRC 报文；完全不含 CRC 的旧格式继续保留兼容解析。
+- UART8 硬件 overrun 和软件 ring overflow 在 ISR 检测及线程恢复两处都立即将旧 ABS 标记为 stale，下一帧完整合法 ABS 到达后才恢复有效。
+- 实时全局 ABS 观测改为复用 committed snapshot 有效性门控，不再绕过 overrun stale 状态；正常 ABS、`SQ`、MAP、CAR/VEC、序号和全部运动参数保持不变。
+
+### Verification
+
+- 静态核对正常带 CRC、带 `SQ`、旧无 CRC、非法 CRC、CRC mismatch，以及硬件/软件两条 overrun 路径；`git diff --check` 通过。
+- Keil ARMCLANG V6.24 完整编译并链接通过，结果为 `0 Error(s), 0 Warning(s)`；按项目约定不运行车载脚本或仿真，仍需板测正常 tracking、注入坏 CRC 和 UART8 overrun 恢复。
+
 ## 关卡完成与返航切换硬门禁 — 2026-07-10
 
 ### Fixed

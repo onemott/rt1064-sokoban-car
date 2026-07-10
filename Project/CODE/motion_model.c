@@ -1762,33 +1762,24 @@ static int read_live_track_snapshot(LiveTrackSnapshot *snapshot)
 
 static int read_live_global_snapshot(LiveGlobalSnapshot *snapshot)
 {
-    uint32_t seq_begin = 0u;
-    uint32_t seq_end = 0u;
+    OpenmvAbsCommittedSnapshot committed;
 
     if (!snapshot) {
         return 0;
     }
 
-    seq_begin = openmv_abs_update_seq;
-    if (seq_begin == 0u || (seq_begin & 0x1u) != 0u) {
+    if (!openmv_abs_committed_snapshot_read(&committed) || !committed.valid) {
         return 0;
     }
 
-    snapshot->seq = seq_begin;
-    snapshot->tick_ms = openmv_abs_update_tick_ms;
-    snapshot->row = openmv_abs_row;
-    snapshot->col = openmv_abs_col;
-    snapshot->car_row = openmv_abs_car_row;
-    snapshot->car_col = openmv_abs_car_col;
-    snapshot->dt_ms = openmv_abs_dt_ms;
-    snapshot->conf = openmv_abs_conf;
-
-    seq_end = openmv_abs_update_seq;
-    if (seq_begin != seq_end || (seq_end & 0x1u) != 0u) {
-        return 0;
-    }
-
-    snapshot->seq = seq_end;
+    snapshot->seq = committed.seq;
+    snapshot->tick_ms = committed.tick_ms;
+    snapshot->row = committed.abs_row;
+    snapshot->col = committed.abs_col;
+    snapshot->car_row = committed.car_row;
+    snapshot->car_col = committed.car_col;
+    snapshot->dt_ms = committed.dt_ms;
+    snapshot->conf = committed.conf;
     return 1;
 }
 

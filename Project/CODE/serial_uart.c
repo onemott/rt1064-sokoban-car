@@ -1084,6 +1084,11 @@ static int openmv_parse_crc8_hex_byte(const char *text, uint8_t *out_crc)
    if (text == RT_NULL || out_crc == RT_NULL || text[0] == '\0' || text[1] == '\0') {
        return 0;
    }
+   if (!isxdigit((unsigned char)text[0]) ||
+       !isxdigit((unsigned char)text[1]) ||
+       (text[2] != '\0' && text[2] != ';')) {
+       return 0;
+   }
 
    if (sscanf(text, "%2x", &value) != 1) {
        return 0;
@@ -1154,18 +1159,21 @@ static int openmv_parse_abs_packet(const char *line,
 
    crc_tag = strstr(line, ";CRC:");
    if (crc_tag != RT_NULL) {
-       if (openmv_parse_crc8_hex_byte(crc_tag + 5, &expect_crc)) {
-           body_len = (size_t)(crc_tag - line);
-           calc_crc = crc8((const uint8_t *)line, (uint16_t)body_len);
-           if (calc_crc == expect_crc) {
-               packet->has_crc = 1u;
+       if (!openmv_parse_crc8_hex_byte(crc_tag + 5, &expect_crc)) {
+           if (fail_reason != RT_NULL) {
+               *fail_reason = "bad_crc";
            }
-           // CRC mismatch: fall through, treat as no-CRC (ABS coords still usable)
+           return 0;
        }
-       // bad CRC field or mismatch: ignore CRC, parse full line
-       if (!packet->has_crc) {
-           body_len = strlen(line);
+       body_len = (size_t)(crc_tag - line);
+       calc_crc = crc8((const uint8_t *)line, (uint16_t)body_len);
+       if (calc_crc != expect_crc) {
+           if (fail_reason != RT_NULL) {
+               *fail_reason = "crc_mismatch";
+           }
+           return 0;
        }
+       packet->has_crc = 1u;
    } else {
        body_len = strlen(line);
    }
@@ -1295,6 +1303,7 @@ static Uart8PopResult uart8_pop_byte_or_recover(uint8 *byte_out)
 
        rx8_line_pos = 0u;
        rx8_line_discard = 0u;
+       openmv_abs_gone_stale = 1u;
        buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
        LOG_I("[UART8] %s overrun recovered: backlog flushed, boundary_resync=%u, code 8\r\n",
                   had_hw_overrun ? "hardware" : "ring",
@@ -1703,7 +1712,6 @@ static void openmv_feed_byte(uint8 b) {
                    openmv_abs_conf = packet.conf;
                    openmv_abs_update_tick_ms = rt_tick_get();
                    openmv_abs_update_seq++;
-                   openmv_abs_gone_stale = 0u;
 
                    if (!packet.has_crc) {
                        notice_mask |= OPENMV_ABS_PARSE_NOTICE_NO_CRC;
@@ -1722,6 +1730,14 @@ static void openmv_feed_byte(uint8 b) {
                                                packet.abs_row, packet.abs_col,
                                                packet.car_row, packet.car_col,
                                                packet.dt_ms, packet.conf);
+                   {
+                       rt_base_t level = rt_hw_interrupt_disable();
+                       if (g_uart8_ring_overflow_flag == 0u &&
+                           s_uart8_hw_overrun_flag == 0u) {
+                           openmv_abs_gone_stale = 0u;
+                       }
+                       rt_hw_interrupt_enable(level);
+                   }
                    openmv_abs_log_parse_notice(notice_mask, rx8_line_buf);
                } else {
                    openmv_abs_debug_store_line(rx8_line_buf, 0u, 0.0f, 0.0f, -1, -1, 0, 0.0f);
@@ -3276,6 +3292,7 @@ void openart_uart8_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t
        s_uart8_hw_overrun_count++;
        s_uart8_hw_overrun_flag = 1u;
        s_uart8_drop_until_newline = 1u;
+       openmv_abs_gone_stale = 1u;
    } else if (kStatus_LPUART_RxIdle == status) {
        /* 码 8 (SYSTEM_FAULT) ring overflow 检测: 写指针即将追上读指针 (差 1 槽即满)。
         * ISR 上下文不能调 buzzer (用 mailbox 走 RTOS), 仅置 flag, omvmap 线程消费置 buzzer。
@@ -3296,6 +3313,7 @@ void openart_uart8_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t
            s_uart8_ring_overflow_count++;
            g_uart8_ring_overflow_flag = 1u;
            s_uart8_drop_until_newline = 1u;
+           openmv_abs_gone_stale = 1u;
        } else {
            uart8_rx_buf[uart8_rx_index] = rx8_byte;
            uart8_rx_index = next_write;
