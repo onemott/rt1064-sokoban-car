@@ -31,7 +31,8 @@ IS_RELEASE_MODE = (SCRIPT_NAME == "main.py")
 ENABLE_DEBUG_LOG = not IS_RELEASE_MODE
 ENABLE_DEBUG_DRAW = not IS_RELEASE_MODE
 ENABLE_DEBUG_DIAG = not IS_RELEASE_MODE
-ENABLE_ABS_LOG = True          # 是否在 OpenMV IDE 打印 [ABS] 逐帧定位日志
+ENABLE_ABS_LOG = False
+# 是否在 OpenMV IDE 打印 [ABS] 逐帧定位日志
 
 # ============================================================================================
 # 调参配置区 (集中放置, 调试改这里)
@@ -103,9 +104,9 @@ ENABLE_BLUE_INNER_QUAD_OUTLINE = False # 绘制蓝色内框 (绿)。调试: 看�
 BLUE_INNER_QUAD_OUTLINE_COLOR = (0, 255, 0)
 ENABLE_BLUE_OUTER_QUAD_OUTLINE = False # 绘制蓝色外推外框 (青)。调试: 看青线是否越界, 验证蓝色外推
 BLUE_OUTER_QUAD_OUTLINE_COLOR = (0, 255, 255)
-ENABLE_CAR_BLOB_OUTLINE = True        # 绘制小车色块外接矩形 (白)。调试: 看白框验证小车定位
+ENABLE_CAR_BLOB_OUTLINE = False    # 绘制小车色块外接矩形 (白)。调试: 看白框验证小车定位
 CAR_BLOB_OUTLINE_COLOR = (255, 0, 0)
-ENABLE_CAR_RAW_BLOB_OUTLINE = False   # 单独绘制小车蓝/绿原始色块轮廓 (蓝框/绿框)。调试: 诊断配对失败/色块漏检
+ENABLE_CAR_RAW_BLOB_OUTLINE = True   # 单独绘制小车蓝/绿原始色块轮廓 (蓝框/绿框)。调试: 诊断配对失败/色块漏检
 CAR_GREEN_BLOB_COLOR = (255, 255, 0)    # 绿色色块轮廓颜色 (绿)
 CAR_BLUE_BLOB_COLOR = (0, 0, 0)     # 蓝色色块轮廓颜色 (蓝)
 CAR_RAW_BLOB_THICKNESS = 1            # 原始色块轮廓线宽

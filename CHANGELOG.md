@@ -1,5 +1,18 @@
 # Changelog
 
+## Pending recenter 异常退出事务闭环 — 2026-07-10
+
+### Fixed
+
+- A/B/D 同向回中心合并改为二阶段提交：计划阶段只登记 `merge_armed`，承接的绝对目标运动确认允许继续后才清除 pending；运动调用失败或结果拒绝时不再提前丢失回中心责任。
+- 原求解主体由 `solve()` 外层统一收口，转向失败、识别中止、移动失败和手动暂停失败等提前返回都会尝试清算尚未提交的 pending；已经失败过的 flush 不重复发起运动，并明确上报执行失败。
+- 明确 Type D 送达后虚拟箱子消失，recenter 只恢复车体中心；A/B/C/D 数值和既有成功路径运动目标保持不变。
+
+### Verification
+
+- 静态核对 step-by-step 与休眠 Pure Pursuit 的 MOVE/PUSH 提交点、solve 全出口清算和 flush 失败防重入；Keil ARMCLANG V6.24 完整编译链接通过，结果为 `0 Error(s), 0 Warning(s)`。
+- 按项目约定不运行车载脚本或仿真，仍需板测同向合并失败、观察转向/识别中止和异向显式回中心。
+
 ## ABS CRC 与 UART8 overrun 完整性加固 — 2026-07-10
 
 ### Fixed

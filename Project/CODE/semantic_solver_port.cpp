@@ -1377,6 +1377,8 @@ bool SemanticSolver::execute_collision_margin_recenter(point center_pos,
 void SemanticSolver::clear_pending_collision_margin_recenter()
 {
     pending_margin_recenter_valid = false;
+    pending_margin_recenter_merge_armed = false;
+    pending_margin_recenter_flush_failed = false;
     pending_margin_recenter_center = point(-1, -1);
     pending_margin_recenter_dir = point(0, 0);
     pending_margin_recenter_tag = 0;
@@ -1413,6 +1415,8 @@ bool SemanticSolver::defer_collision_margin_recenter(point center_pos,
         }
     }
     pending_margin_recenter_valid = true;
+    pending_margin_recenter_merge_armed = false;
+    pending_margin_recenter_flush_failed = false;
     pending_margin_recenter_center = center_pos;
     pending_margin_recenter_dir = recenter_dir;
     pending_margin_recenter_tag = tag;
@@ -1428,8 +1432,11 @@ bool SemanticSolver::defer_collision_margin_recenter(point center_pos,
 bool SemanticSolver::flush_pending_collision_margin_recenter(const char* reason)
 {
     if (!pending_margin_recenter_valid) {
+        pending_margin_recenter_merge_armed = false;
         return true;
     }
+
+    pending_margin_recenter_merge_armed = false;
 
     point center = pending_margin_recenter_center;
     point dir = pending_margin_recenter_dir;
@@ -1443,6 +1450,7 @@ bool SemanticSolver::flush_pending_collision_margin_recenter(const char* reason)
              dir.x,
              dir.y);
     if (!execute_collision_margin_recenter(center, dir, tag)) {
+        pending_margin_recenter_flush_failed = true;
         SDBG_LOG("[MARGIN-RECENTER] retain pending after failed flush %s center=(%d,%d)\n",
                  tag ? tag : "?",
                  center.x + 1,
@@ -1460,6 +1468,7 @@ bool SemanticSolver::prepare_pending_collision_margin_recenter_for_plan(const Si
                                                                         const char* reason)
 {
     if (!pending_margin_recenter_valid) {
+        pending_margin_recenter_merge_armed = false;
         return true;
     }
 
@@ -1472,18 +1481,35 @@ bool SemanticSolver::prepare_pending_collision_margin_recenter_for_plan(const Si
         point_manhattan_len(next_dir) == 1 &&
         next_dir.x == pending_margin_recenter_dir.x &&
         next_dir.y == pending_margin_recenter_dir.y) {
-        SDBG_LOG("[MARGIN-RECENTER] merge %s reason=%s center=(%d,%d) dir=(%d,%d)\n",
+        pending_margin_recenter_merge_armed = true;
+        SDBG_LOG("[MARGIN-RECENTER] arm-merge %s reason=%s center=(%d,%d) dir=(%d,%d)\n",
                  pending_margin_recenter_tag ? pending_margin_recenter_tag : "?",
                  reason ? reason : "?",
                  pending_margin_recenter_center.x + 1,
                  pending_margin_recenter_center.y + 1,
                  pending_margin_recenter_dir.x,
                  pending_margin_recenter_dir.y);
-        clear_pending_collision_margin_recenter();
         return true;
     }
 
+    pending_margin_recenter_merge_armed = false;
     return flush_pending_collision_margin_recenter(reason);
+}
+
+void SemanticSolver::commit_pending_collision_margin_recenter_merge(const char* reason)
+{
+    if (!pending_margin_recenter_valid || !pending_margin_recenter_merge_armed) {
+        return;
+    }
+
+    SDBG_LOG("[MARGIN-RECENTER] commit-merge %s reason=%s center=(%d,%d) dir=(%d,%d)\n",
+             pending_margin_recenter_tag ? pending_margin_recenter_tag : "?",
+             reason ? reason : "?",
+             pending_margin_recenter_center.x + 1,
+             pending_margin_recenter_center.y + 1,
+             pending_margin_recenter_dir.x,
+             pending_margin_recenter_dir.y);
+    clear_pending_collision_margin_recenter();
 }
 
 bool SemanticSolver::execute_observe_margin_recenter(point observe_pos,
@@ -9188,6 +9214,7 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                 }
                 
                 move_pure_pursuit(smooth_path.data, smooth_path.size);
+                commit_pending_collision_margin_recenter_merge("pure_move");
                 
                 player = final_pos;
                 capture_replay_frame();
@@ -9368,6 +9395,7 @@ bool SemanticSolver::execute_pure_pursuit_plan(const SimpleVector<Action>& raw_p
                     set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
                     return false;
                 }
+                commit_pending_collision_margin_recenter_merge("pure_action");
                 if (push_target_margin_executed && debug_stats) {
                     SDBG_LOG("[PUSH-MARGIN] exec=pure kind=%s box=(%d,%d) to=(%d,%d)\n",
                              push_margin_tag,
@@ -10044,6 +10072,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL); g_omv_solver_exec_failed = true;
                     return false;
                 }
+                commit_pending_collision_margin_recenter_merge("step_action");
                 if (push_target_margin_executed && debug_stats) {
                     SDBG_LOG("[PUSH-MARGIN] exec=step kind=%s box=(%d,%d) to=(%d,%d)\n",
                              push_margin_tag,
@@ -11310,6 +11339,29 @@ void SemanticSolver::prepare_dry_run_identification() {
 }
 
 void SemanticSolver::solve() {
+    solve_impl();
+
+    if (!pending_margin_recenter_valid) {
+        return;
+    }
+    if (pending_margin_recenter_flush_failed) {
+        solver_log("Margin recenter exit cleanup already failed; pending retained at (%d,%d)",
+                   pending_margin_recenter_center.x + 1,
+                   pending_margin_recenter_center.y + 1);
+        buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL);
+        g_omv_solver_exec_failed = true;
+        return;
+    }
+    if (!flush_pending_collision_margin_recenter("solve_exit")) {
+        solver_log("Margin recenter exit cleanup failed; pending retained at (%d,%d)",
+                   pending_margin_recenter_center.x + 1,
+                   pending_margin_recenter_center.y + 1);
+        buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL);
+        g_omv_solver_exec_failed = true;
+    }
+}
+
+void SemanticSolver::solve_impl() {
     if (!grid) {
         PRINT_MSG("Error: Grid not allocated, cannot solve.\n");
         return;

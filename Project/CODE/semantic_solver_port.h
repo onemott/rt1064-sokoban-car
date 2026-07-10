@@ -131,7 +131,7 @@
 // Type C: 绕箱转折点 — 只在最终逼近段前的最后一个正交转折点多退
 #define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.5f)//(0.5f)
 // Type D: 推箱送达目的地 — 反向压入 ， 确保箱子完全推入目标
-#define PUSH_DELIVER_COLLISION_MARGIN_GRID        (-0.0f)//(-0.5f)
+#define PUSH_DELIVER_COLLISION_MARGIN_GRID        (-0.25f)//(-0.5f)
 
 // 观察 margin 障碍物夹紧 (2026-06-03 加, 2026-06-04 修订):
 //   1 = 当 observe_pos 之外、margin 方向上 1 grid 内有 box / 墙时,
@@ -168,8 +168,9 @@
 
 // A/B/D 回中心固定使用事务式 pending:
 //   A 观察完成 / B、D 推动补偿后先记录"待回中心"状态;
-//   下一段首步若与回中心方向同向,直接合并成一条连续移动;
+//   下一段首步若与回中心方向同向,先 arm,承接运动成功后才提交清除;
 //   若不同向或没有下一段,再独立回中心。
+//   solve 任意提前退出都会统一清算仍有效的 pending。
 // 不再提供立即回中心分支,避免 Type A 在识别前丢失观察距离。
 
 // ============================================================================
@@ -907,6 +908,8 @@ private:
                                                             float final_offset_x,
                                                             float final_offset_y,
                                                             const char* reason);
+    void commit_pending_collision_margin_recenter_merge(const char* reason);
+    void solve_impl();
 
     // Mapping-index-based accessors for duplicate-ID safety.
     int  get_box_index_by_map_idx(int map_idx) const;
@@ -1109,6 +1112,8 @@ private:
     point pose_sync_last_expected;
     point pose_sync_last_observed;
     bool pending_margin_recenter_valid;
+    bool pending_margin_recenter_merge_armed;
+    bool pending_margin_recenter_flush_failed;
     point pending_margin_recenter_center;
     point pending_margin_recenter_dir;
     const char* pending_margin_recenter_tag;
