@@ -131,7 +131,7 @@
 // Type C: 绕箱转折点 — 只在最终逼近段前的最后一个正交转折点多退
 #define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.5f)//(0.5f)
 // Type D: 推箱送达目的地 — 反向压入 ， 确保箱子完全推入目标
-#define PUSH_DELIVER_COLLISION_MARGIN_GRID        (-0.5f)//(-0.5f)
+#define PUSH_DELIVER_COLLISION_MARGIN_GRID        (-0.0f)//(-0.5f)
 
 // 观察 margin 障碍物夹紧 (2026-06-03 加, 2026-06-04 修订):
 //   1 = 当 observe_pos 之外、margin 方向上 1 grid 内有 box / 墙时,
