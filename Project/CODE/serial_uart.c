@@ -3168,7 +3168,7 @@ void serial_uart_init(void)
    openart8_receivexfer.data = &rx8_byte;
    openart8_receivexfer.dataSize = 1;
    uart_set_handle(USART_8, &openart8_g_lpuartHandle, openart_uart8_callback, NULL, 0, &rx8_byte, 1);
-   NVIC_SetPriority(LPUART8_IRQn, 15);
+   NVIC_SetPriority(LPUART8_IRQn, 9);
    uart_rx_irq(USART_8, 1);
    
    // 初始化UART4用于数字识别（TX=C16, RX=C17, 115200）
