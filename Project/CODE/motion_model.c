@@ -1570,8 +1570,7 @@ static int visual_send_target_command(const char* prefix, int target_row, int ta
     }
 
     snprintf(cmd, sizeof(cmd), "%s:%d,%d\n", prefix, target_row, target_col);
-    uart_putstr(USART_8, (const int8*)cmd);
-    return 0;
+    return openmv_uart8_send(cmd);
 }
 
 int visual_track_target_start(int target_row, int target_col)
@@ -1610,7 +1609,7 @@ void visual_clear_target(void)
         return;
     }
 
-    uart_putstr(USART_8, (const int8*)"CLEAR_TARGET\n");
+    (void)openmv_uart8_send("CLEAR_TARGET\n");
     reset_visual_tracking_session_locked();
 }
 
@@ -2050,7 +2049,7 @@ void set_visual_target_tracking_enabled(uint8_t enable)
     rt_hw_interrupt_enable(level);
 
     if (need_clear) {
-        uart_putstr(USART_8, (const int8*)"CLEAR_TARGET\n");
+        (void)openmv_uart8_send("CLEAR_TARGET\n");
     }
 }
 

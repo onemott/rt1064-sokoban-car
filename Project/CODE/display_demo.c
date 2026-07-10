@@ -985,6 +985,10 @@ void display_thread_entry(void *arg)
 void display_demo(void) 
 {
     rt_thread_t display_thread = RT_NULL;
+
+    if (rt_thread_find("display") != RT_NULL) {
+        return;
+    }
     display_thread = rt_thread_create("display", display_thread_entry, RT_NULL, 4096, 19, 20);
     if (display_thread != RT_NULL) {
         rt_thread_startup(display_thread);

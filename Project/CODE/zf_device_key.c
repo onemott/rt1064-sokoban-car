@@ -105,6 +105,10 @@ void key_thread_entry(void *parameter) {
 
 void key_scan_timer_init(void) {
   rt_thread_t thread_key = RT_NULL;
+
+  if (rt_thread_find("key_scan") != RT_NULL) {
+    return;
+  }
   key_init(10);
   thread_key =
       rt_thread_create("key_scan", key_thread_entry, RT_NULL, 1024, 15, 10);

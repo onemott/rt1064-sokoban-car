@@ -11,6 +11,8 @@
 #define OTHER_TIME_OUT              1000        // 单位毫秒
 #define PWA_TIME_OUT                1           // 单位毫秒: PWA 回调短超时, 防止调参线程被 WiFi-SPI 长时间卡住
 #define PWA_DRAIN_PACKET_MAX        2           // PWA 单次收发最多顺手清理的 DATA_START 包数量
+#define WIFI_SPI_DRAIN_PACKET_MAX   8           // 普通收发单轮最多清理包数，防止持续 DATA_START 形成无界循环
+#define WIFI_SPI_ASYNC_TIME_OUT     2           // 异步遥测单阶段短超时，失败交给上层重试/丢弃
 
 char wifi_spi_version[12];                      // 保存模块固件版本信息
 char wifi_spi_mac_addr[20];                     // 保存模块MAC地址信息
@@ -418,14 +420,14 @@ uint8 wifi_spi_reset (void)
 // 备注信息     在UDP模式下模块收到数据后会等待2毫秒，2毫秒后未收到数据则将数据通过socket发送到网络，如果希望立即发送则在数据传输完毕后调用此函数
 //-------------------------------------------------------------------------------------------------------------------
 #if !PWA_ENABLED
-static uint8 wifi_spi_udp_send_now_locked (void)
+static uint8 wifi_spi_udp_send_now_timeout_locked (uint32 wait_time)
 {
     uint8 return_state = 1;
     wifi_spi_packets_struct temp_packets;
 
     do
     {
-        if(wifi_spi_wait_idle(OTHER_TIME_OUT))
+        if(wifi_spi_wait_idle(wait_time))
         {
             break;
         }
@@ -446,7 +448,7 @@ static uint8 wifi_spi_udp_send_now_locked (void)
         }
 
         // 等待应答信号
-        if(wifi_spi_wait_idle(OTHER_TIME_OUT))
+        if(wifi_spi_wait_idle(wait_time))
         {
             break;
         }
@@ -463,6 +465,11 @@ static uint8 wifi_spi_udp_send_now_locked (void)
     }while(0);
 
     return return_state;
+}
+
+static uint8 wifi_spi_udp_send_now_locked (void)
+{
+    return wifi_spi_udp_send_now_timeout_locked(OTHER_TIME_OUT);
 }
 #endif
 
@@ -494,6 +501,7 @@ uint8 wifi_spi_udp_send_now (void)
 static uint32 wifi_spi_send_buffer_locked (const uint8 *buffer, uint32 length)
 {
     uint16 send_length;
+    uint8 drain_count = 0u;
     wifi_spi_packets_struct temp_packets;
     temp_packets.head.command = WIFI_SPI_REPLY_DATA_END;
 
@@ -523,8 +531,10 @@ static uint32 wifi_spi_send_buffer_locked (const uint8 *buffer, uint32 length)
     }
 
     // 检查最后一次的接收是否将所有的数据都接收完毕
-    while(WIFI_SPI_REPLY_DATA_START == temp_packets.head.command)
+    while((WIFI_SPI_REPLY_DATA_START == temp_packets.head.command) &&
+          (drain_count < WIFI_SPI_DRAIN_PACKET_MAX))
     {
+        drain_count++;
         if(wifi_spi_wait_idle(OTHER_TIME_OUT))
         {
             break;
@@ -547,6 +557,33 @@ static uint32 wifi_spi_send_buffer_locked (const uint8 *buffer, uint32 length)
 
     return length;
 }
+
+#if !PWA_ENABLED
+static uint32 wifi_spi_send_buffer_timeout_locked (const uint8 *buffer, uint32 length,
+                                                   uint32 wait_time)
+{
+    wifi_spi_packets_struct temp_packets;
+
+    if(length > WIFI_SPI_TRANSFER_SIZE)
+    {
+        return length;
+    }
+    if(wifi_spi_wait_idle(wait_time))
+    {
+        return length;
+    }
+
+    temp_packets.head.command = WIFI_SPI_REPLY_DATA_END;
+    wifi_spi_transfer_data(buffer, &temp_packets, (uint16)length);
+    if(((WIFI_SPI_REPLY_DATA_START == temp_packets.head.command) ||
+        (WIFI_SPI_REPLY_DATA_END == temp_packets.head.command)) &&
+       temp_packets.head.length)
+    {
+        fifo_write_buffer(&wifi_spi_fifo, temp_packets.buffer, temp_packets.head.length);
+    }
+    return 0u;
+}
+#endif
 
 uint32 wifi_spi_send_buffer (const uint8 *buffer, uint32 length)
 {
@@ -586,6 +623,33 @@ uint8 wifi_spi_send_datagram (const uint8 *buffer, uint32 length)
     if(0 == wifi_spi_send_buffer_locked(buffer, length))
     {
         return_state = wifi_spi_udp_send_now_locked();
+    }
+    wifi_spi_mutex_unlock();
+    return return_state;
+#endif
+}
+
+uint8 wifi_spi_try_send_datagram (const uint8 *buffer, uint32 length)
+{
+#if PWA_ENABLED
+    (void)buffer;
+    (void)length;
+    return 0u;
+#else
+    uint8 return_state = 1u;
+
+    if(NULL == buffer || 0u == length || length > WIFI_SPI_TRANSFER_SIZE)
+    {
+        return return_state;
+    }
+    if(!wifi_spi_mutex_try_lock())
+    {
+        return return_state;
+    }
+
+    if(0u == wifi_spi_send_buffer_timeout_locked(buffer, length, WIFI_SPI_ASYNC_TIME_OUT))
+    {
+        return_state = wifi_spi_udp_send_now_timeout_locked(WIFI_SPI_ASYNC_TIME_OUT);
     }
     wifi_spi_mutex_unlock();
     return return_state;
@@ -731,6 +795,7 @@ uint32 wifi_spi_read_buffer (uint8 *buffer, uint32 length)
     assert(NULL != buffer);
     uint32 fifo_read_length;
     uint32 write_length = 0;
+    uint8 drain_count = 0u;
     wifi_spi_packets_struct temp_packets;
     wifi_spi_diag_read_calls++;
 
@@ -758,7 +823,9 @@ uint32 wifi_spi_read_buffer (uint8 *buffer, uint32 length)
             {
                 break;
             }
-            if(wifi_spi_wait_idle(OTHER_TIME_OUT))
+            /* Normal phone worker is best-effort; a stuck INT must not occupy
+             * priority 15 for one second. Poll again on the next 20ms pass. */
+            if(wifi_spi_wait_idle(WIFI_SPI_ASYNC_TIME_OUT))
             {
                 wifi_spi_diag_wait_timeouts++;
                 break;
@@ -792,7 +859,9 @@ uint32 wifi_spi_read_buffer (uint8 *buffer, uint32 length)
                     fifo_write_buffer(&wifi_spi_fifo, temp_packets.buffer, temp_packets.head.length);
                 }
             }
-        }while(WIFI_SPI_REPLY_DATA_START == temp_packets.head.command);
+            drain_count++;
+        }while((WIFI_SPI_REPLY_DATA_START == temp_packets.head.command) &&
+               (drain_count < WIFI_SPI_DRAIN_PACKET_MAX));
         wifi_spi_mutex_unlock();
     }
 #endif

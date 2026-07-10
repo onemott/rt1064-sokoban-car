@@ -100,6 +100,7 @@ uint8   wifi_spi_socket_disconnect  (void);
 uint8   wifi_spi_udp_send_now       (void);
 uint32  wifi_spi_send_buffer        (const uint8 *buff, uint32 length);
 uint8   wifi_spi_send_datagram      (const uint8 *buff, uint32 length);
+uint8   wifi_spi_try_send_datagram  (const uint8 *buff, uint32 length);
 uint32  wifi_spi_try_send_buffer    (const uint8 *buff, uint32 length);
 #if PWA_ENABLED
 uint32  wifi_spi_pwa_send_buffer    (const uint8 *buff, uint32 length);

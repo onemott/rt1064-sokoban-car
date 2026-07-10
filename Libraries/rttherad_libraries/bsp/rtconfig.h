@@ -58,7 +58,7 @@
 #define RT_USING_COMPONENTS_INIT
 #define RT_USING_USER_MAIN
 #define RT_MAIN_THREAD_STACK_SIZE 98304 // v30.1-link-fix-retry: 16K 不够 v30_search_state_plan 7 步递归 (5 箱决赛 5 推 + 2 炸 = 7 步 * 10KB/层 = 70KB > 16K 栈溢出 HardFault); 16K -> 96K 装下 70KB 留 26KB 余量, scf Stack_Size 同步 0x4000 -> 0x18000
-#define RT_MAIN_THREAD_PRIORITY 10
+#define RT_MAIN_THREAD_PRIORITY 14
 
 /* C++ features */
 
@@ -70,7 +70,7 @@
 #define FINSH_HISTORY_LINES 5
 #define FINSH_USING_SYMTAB
 #define FINSH_USING_DESCRIPTION
-#define FINSH_THREAD_PRIORITY 5	//9
+#define FINSH_THREAD_PRIORITY 21
 #define FINSH_THREAD_STACK_SIZE 49152 // v30-tshell-stack-fix: 4K 不够 v30_search_state_plan 7 步真递归 (tshell 线程跑 sdbg_v30_*, 不在 main 线程), 4K -> 48K 装 7 步 49-56K 紧, push_candidates[10] 改 static 同步省 2.7K/层; B-紧 (.bss 余 ~5K)
 #define FINSH_CMD_SIZE 80
 #define FINSH_USING_MSH

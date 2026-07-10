@@ -10,46 +10,63 @@ uint16 data_length;
 static uint32_t s_wifi_key4_last_tick_ms = 0u;
 
 #define WIFI_KEY4_DEDUP_MS 300u
+#define WIFI_INIT_MAX_RETRY 3u
+#define WIFI_INIT_THREAD_PRIORITY 20u
 
 JoystickData joystick_data;
+static volatile uint8 s_wifi_init_state = 0u; /* 0=idle 1=running 2=ready 3=failed */
 
 #if !PWA_ENABLED
 #define WIFI_PENDING_MAP_MAX_LEN       256u
 #define WIFI_TELEMETRY_FRAME_MAX_LEN  320u
 #define WIFI_TELEMETRY_QUEUE_DEPTH       4u
+#define WIFI_IPS_SLOT_COUNT              32u
+#define WIFI_TX_BUDGET_PER_PASS           4u
 
 typedef struct {
     uint16 length;
     char data[WIFI_TELEMETRY_FRAME_MAX_LEN];
 } WifiTelemetryFrame;
 
+typedef struct {
+    uint16 x;
+    uint16 y;
+    uint16 length;
+    uint32 generation;
+    uint8 dirty;
+    char data[WIFI_TELEMETRY_FRAME_MAX_LEN];
+} WifiIpsSlot;
+
 static char s_wifi_pending_map[WIFI_PENDING_MAP_MAX_LEN];
 static volatile uint8 s_wifi_pending_map_valid = 0u;
 static volatile uint8 s_wifi_pending_map_notify = 0u;
 static WifiTelemetryFrame s_wifi_telemetry_queue[WIFI_TELEMETRY_QUEUE_DEPTH];
+static WifiIpsSlot s_wifi_ips_slots[WIFI_IPS_SLOT_COUNT];
 static volatile uint8 s_wifi_telemetry_read = 0u;
 static volatile uint8 s_wifi_telemetry_write = 0u;
 static volatile uint8 s_wifi_telemetry_count = 0u;
+static volatile uint8 s_wifi_ips_scan_start = 0u;
+static volatile uint8 s_wifi_ips_replace_next = 0u;
 static volatile uint8 s_wifi_transport_ready = 0u;
 static volatile uint8 s_wifi_worker_ready = 0u;
+static volatile uint32 s_wifi_telemetry_drop_count = 0u;
+static volatile uint32 s_wifi_ips_replace_count = 0u;
 
-static uint8 wifi_phone_try_queue_frame(const char *frame)
+static uint8 wifi_phone_try_queue_data(const uint8 *data, uint16 length)
 {
-    size_t length;
     rt_base_t level;
     WifiTelemetryFrame *slot;
 
-    if (!wifi_enabled || !s_wifi_worker_ready || frame == RT_NULL) {
+    if (!wifi_enabled || data == RT_NULL) {
         return 1u;
     }
-
-    length = strlen(frame);
     if (length == 0u || length >= WIFI_TELEMETRY_FRAME_MAX_LEN) {
         return 1u;
     }
 
     level = rt_hw_interrupt_disable();
     if (s_wifi_telemetry_count >= WIFI_TELEMETRY_QUEUE_DEPTH) {
+        s_wifi_telemetry_drop_count++;
         s_wifi_telemetry_read++;
         if (s_wifi_telemetry_read >= WIFI_TELEMETRY_QUEUE_DEPTH) {
             s_wifi_telemetry_read = 0u;
@@ -58,8 +75,9 @@ static uint8 wifi_phone_try_queue_frame(const char *frame)
     }
 
     slot = &s_wifi_telemetry_queue[s_wifi_telemetry_write];
-    memcpy(slot->data, frame, length + 1u);
-    slot->length = (uint16)length;
+    memcpy(slot->data, data, length);
+    slot->data[length] = '\0';
+    slot->length = length;
     s_wifi_telemetry_write++;
     if (s_wifi_telemetry_write >= WIFI_TELEMETRY_QUEUE_DEPTH) {
         s_wifi_telemetry_write = 0u;
@@ -67,6 +85,111 @@ static uint8 wifi_phone_try_queue_frame(const char *frame)
     s_wifi_telemetry_count++;
     rt_hw_interrupt_enable(level);
     return 0u;
+}
+
+static uint8 wifi_phone_try_queue_frame(const char *frame)
+{
+    size_t length;
+
+    if (frame == RT_NULL) {
+        return 1u;
+    }
+    length = strlen(frame);
+    if (length > 0xFFFFu) {
+        return 1u;
+    }
+    return wifi_phone_try_queue_data((const uint8 *)frame, (uint16)length);
+}
+
+static uint8 wifi_phone_queue_ips_slot(uint16 x, uint16 y, const char *frame)
+{
+    size_t length;
+    int selected = -1;
+    int free_slot = -1;
+    rt_base_t level;
+
+    if (!wifi_enabled || frame == RT_NULL) {
+        return 1u;
+    }
+    length = strlen(frame);
+    if (length == 0u || length >= WIFI_TELEMETRY_FRAME_MAX_LEN) {
+        return 1u;
+    }
+
+    level = rt_hw_interrupt_disable();
+    for (uint8 i = 0u; i < WIFI_IPS_SLOT_COUNT; i++) {
+        if (s_wifi_ips_slots[i].dirty &&
+            s_wifi_ips_slots[i].x == x && s_wifi_ips_slots[i].y == y) {
+            selected = (int)i;
+            break;
+        }
+        if (!s_wifi_ips_slots[i].dirty && free_slot < 0) {
+            free_slot = (int)i;
+        }
+    }
+    if (selected < 0) {
+        selected = (free_slot >= 0) ? free_slot : (int)s_wifi_ips_replace_next;
+        if (free_slot < 0) {
+            s_wifi_ips_replace_count++;
+            s_wifi_ips_replace_next++;
+            if (s_wifi_ips_replace_next >= WIFI_IPS_SLOT_COUNT) {
+                s_wifi_ips_replace_next = 0u;
+            }
+        }
+    }
+
+    s_wifi_ips_slots[selected].x = x;
+    s_wifi_ips_slots[selected].y = y;
+    memcpy(s_wifi_ips_slots[selected].data, frame, length + 1u);
+    s_wifi_ips_slots[selected].length = (uint16)length;
+    s_wifi_ips_slots[selected].generation++;
+    s_wifi_ips_slots[selected].dirty = 1u;
+    rt_hw_interrupt_enable(level);
+    return 0u;
+}
+
+static uint8 wifi_phone_peek_ips_slot(WifiTelemetryFrame *frame,
+                                      uint8 *slot_index,
+                                      uint32 *generation)
+{
+    rt_base_t level;
+
+    if (frame == RT_NULL || slot_index == RT_NULL || generation == RT_NULL) {
+        return 0u;
+    }
+    level = rt_hw_interrupt_disable();
+    for (uint8 offset = 0u; offset < WIFI_IPS_SLOT_COUNT; offset++) {
+        uint8 index = (uint8)(s_wifi_ips_scan_start + offset);
+        if (index >= WIFI_IPS_SLOT_COUNT) {
+            index = (uint8)(index - WIFI_IPS_SLOT_COUNT);
+        }
+        if (s_wifi_ips_slots[index].dirty) {
+            frame->length = s_wifi_ips_slots[index].length;
+            memcpy(frame->data, s_wifi_ips_slots[index].data,
+                   (size_t)frame->length + 1u);
+            *slot_index = index;
+            *generation = s_wifi_ips_slots[index].generation;
+            s_wifi_ips_scan_start = (uint8)(index + 1u);
+            if (s_wifi_ips_scan_start >= WIFI_IPS_SLOT_COUNT) {
+                s_wifi_ips_scan_start = 0u;
+            }
+            rt_hw_interrupt_enable(level);
+            return 1u;
+        }
+    }
+    rt_hw_interrupt_enable(level);
+    return 0u;
+}
+
+static void wifi_phone_complete_ips_slot(uint8 slot_index, uint32 generation)
+{
+    rt_base_t level = rt_hw_interrupt_disable();
+
+    if (slot_index < WIFI_IPS_SLOT_COUNT &&
+        s_wifi_ips_slots[slot_index].generation == generation) {
+        s_wifi_ips_slots[slot_index].dirty = 0u;
+    }
+    rt_hw_interrupt_enable(level);
 }
 
 static uint8 wifi_phone_try_pop_frame(WifiTelemetryFrame *frame)
@@ -128,6 +251,24 @@ static void wifi_phone_restore_map_if_empty(const char *map_data, uint8 notify_r
     rt_hw_interrupt_enable(level);
 }
 #endif
+
+uint32 wifi_spi_get_queue_drop_count(void)
+{
+#if !PWA_ENABLED
+    return s_wifi_telemetry_drop_count;
+#else
+    return 0u;
+#endif
+}
+
+uint32 wifi_spi_get_ips_replace_count(void)
+{
+#if !PWA_ENABLED
+    return s_wifi_ips_replace_count;
+#else
+    return 0u;
+#endif
+}
 
 static void mini_append_repeat(char **str, char *end, char ch, int count)
 {
@@ -375,17 +516,14 @@ static void ips_phone_vshow(uint16 x, uint16 y, uint16 color,
     char buffer[512];
     char text_buffer[256];
 
-    if (!wifi_enabled || !s_wifi_transport_ready) return;
+    if (!wifi_enabled) return;
 
     mini_vsnprintf(text_buffer, sizeof(text_buffer), fmt, args);
     ips_text_sanitize_inplace(text_buffer);
     rt_snprintf(buffer, sizeof(buffer), "#IPS#%d,%d,%d,%s", x, y, color, text_buffer);
 
-    if (try_only) {
-        wifi_phone_try_queue_frame(buffer);
-    } else {
-        wifi_spi_send_datagram((const uint8 *)buffer, strlen(buffer));
-    }
+    (void)try_only;
+    (void)wifi_phone_queue_ips_slot(x, y, buffer);
 }
 #endif
 
@@ -430,7 +568,7 @@ static uint8 wifi_spi_send_map_now(const char* map_data) {
 
     if (!wifi_enabled || !s_wifi_transport_ready || !map_data) return 1u;
     rt_snprintf(buffer, sizeof(buffer), "#MAP#%s", map_data);
-    return wifi_spi_send_datagram((const uint8 *)buffer, strlen(buffer));
+    return wifi_spi_try_send_datagram((const uint8 *)buffer, strlen(buffer));
 #endif
 }
 
@@ -439,7 +577,7 @@ void wifi_spi_send_map(const char* map_data) {
     (void)map_data;
     return;
 #else
-    (void)wifi_spi_send_map_now(map_data);
+    wifi_spi_queue_map(map_data, 0u);
 #endif
 }
 
@@ -452,7 +590,7 @@ void wifi_spi_queue_map(const char* map_data, uint8 notify_received) {
     size_t length;
     rt_base_t level;
 
-    if (!wifi_enabled || !s_wifi_worker_ready || map_data == RT_NULL) return;
+    if (!wifi_enabled || map_data == RT_NULL) return;
     length = strlen(map_data);
     if (length == 0u || length >= WIFI_PENDING_MAP_MAX_LEN) return;
 
@@ -465,6 +603,17 @@ void wifi_spi_queue_map(const char* map_data, uint8 notify_received) {
     s_wifi_pending_map_notify = notify_received ? 1u : 0u;
     s_wifi_pending_map_valid = 1u;
     rt_hw_interrupt_enable(level);
+#endif
+}
+
+uint8 wifi_spi_queue_datagram(const uint8 *data, uint16 length)
+{
+#if PWA_ENABLED
+    (void)data;
+    (void)length;
+    return 0u;
+#else
+    return wifi_phone_try_queue_data(data, length);
 #endif
 }
 
@@ -514,8 +663,22 @@ static void wifi_phone_service_pending_tx(void)
         }
     }
 
-    while (sent_count < WIFI_TELEMETRY_QUEUE_DEPTH && wifi_phone_try_pop_frame(&frame)) {
-        (void)wifi_spi_send_datagram((const uint8 *)frame.data, frame.length);
+    while (sent_count < WIFI_TX_BUDGET_PER_PASS) {
+        uint8 slot_index = 0u;
+        uint32 generation = 0u;
+
+        if (!wifi_phone_peek_ips_slot(&frame, &slot_index, &generation)) {
+            break;
+        }
+        if (wifi_spi_try_send_datagram((const uint8 *)frame.data, frame.length) != 0u) {
+            return;
+        }
+        wifi_phone_complete_ips_slot(slot_index, generation);
+        sent_count++;
+    }
+
+    while (sent_count < WIFI_TX_BUDGET_PER_PASS && wifi_phone_try_pop_frame(&frame)) {
+        (void)wifi_spi_try_send_datagram((const uint8 *)frame.data, frame.length);
         sent_count++;
     }
 }
@@ -532,7 +695,7 @@ void wifi_spi_assistant_thread_entry(void *parameter) {
             if (strstr((const char *)wifi_spi_get_data_buffer, "PING")) {
                 // Reply with PONG multiple times to ensure reception
                 for (int i = 0; i < 3; i++) {
-                    wifi_spi_send_datagram((const uint8 *)"PONG", 4u);
+                    (void)wifi_spi_try_send_datagram((const uint8 *)"PONG", 4u);
                     // Small delay to prevent packet merging
                     rt_thread_mdelay(10);
                 }
@@ -676,52 +839,104 @@ void wifi_spi_assistant_thread_entry(void *parameter) {
     }
 }
 
-void wifi_spi_demo(void) 
+static void wifi_spi_mark_init_failed(void)
 {
-  uint8_t wifi_retry_count = 0;
-  const uint8_t WIFI_MAX_RETRY = 3;
+    rt_base_t level = rt_hw_interrupt_disable();
 
 #if !PWA_ENABLED
-  s_wifi_transport_ready = 0u;
-  s_wifi_worker_ready = 0u;
+    s_wifi_transport_ready = 0u;
+    s_wifi_worker_ready = 0u;
 #endif
+    s_wifi_init_state = 3u;
+    wifi_enabled = false;
+    rt_hw_interrupt_enable(level);
+}
+
+static void wifi_spi_init_thread_entry(void *parameter)
+{
+  uint8 wifi_retry_count = 0u;
+  uint8 socket_retry_count = 0u;
+  rt_thread_t tid = RT_NULL;
+
+  (void)parameter;
 
   while (wifi_spi_init(WIFI_SSID, WIFI_PASSWORD)) {
     wifi_retry_count++;
-    if (wifi_retry_count >= WIFI_MAX_RETRY) {
-      LOG_I("\n WiFi init failed after %d attempts, continue without WiFi\n", WIFI_MAX_RETRY);
+    if (wifi_retry_count >= WIFI_INIT_MAX_RETRY) {
+      LOG_I("\n WiFi init failed after %d attempts, continue without WiFi\n", WIFI_INIT_MAX_RETRY);
+      wifi_spi_mark_init_failed();
       return;
     }
-    LOG_I("\n connect wifi failed. retry %d/%d\n", wifi_retry_count, WIFI_MAX_RETRY);
-    rt_thread_mdelay(1000); 
+    LOG_I("\n connect wifi failed. retry %d/%d\n", wifi_retry_count, WIFI_INIT_MAX_RETRY);
+    rt_thread_mdelay(1000);
   }
-  LOG_I(" module version:%s\n", wifi_spi_version);  
-  LOG_I(" module mac    :%s\n", wifi_spi_mac_addr); 
+  LOG_I(" module version:%s\n", wifi_spi_version);
+  LOG_I(" module mac    :%s\n", wifi_spi_mac_addr);
   LOG_I(" module ip     :%s\n", wifi_spi_ip_addr_port);
   buzzer_try_send(2);
-	
+
 #if PWA_ENABLED
   /* PWA: TCP 连接 (与 seekfree_assistant 上位机一致, 参考 E6_08 例程) */
   while (wifi_spi_socket_connect("TCP", WIFI_SPI_TARGET_IP, WIFI_SPI_TARGET_PORT, WIFI_SPI_LOCAL_PORT)) {
+    socket_retry_count++;
+    if (socket_retry_count >= WIFI_INIT_MAX_RETRY) {
+      wifi_spi_mark_init_failed();
+      return;
+    }
     LOG_I("PWA TCP connect failed, retry\n");
     rt_thread_mdelay(100);
   }
-  rt_thread_t tid = rt_thread_create("pwa", pwa_thread_entry,
-                                     RT_NULL, 4096, 15, 10);
+  tid = rt_thread_create("pwa", pwa_thread_entry, RT_NULL, 4096, 15, 10);
 #else
   /* joystick: UDP 连接 (AUTO=0 改手动, 行为同原 AUTO=2) */
   while (wifi_spi_socket_connect("UDP", WIFI_SPI_TARGET_IP, WIFI_SPI_TARGET_PORT, WIFI_SPI_LOCAL_PORT)) {
+    socket_retry_count++;
+    if (socket_retry_count >= WIFI_INIT_MAX_RETRY) {
+      wifi_spi_mark_init_failed();
+      return;
+    }
     rt_thread_mdelay(100);
   }
   s_wifi_transport_ready = 1u;
-  rt_thread_t tid = rt_thread_create("wifi_spi", wifi_spi_assistant_thread_entry,
-                                     RT_NULL, 4096, 15, 10);
+  tid = rt_thread_create("wifi_spi", wifi_spi_assistant_thread_entry,
+                         RT_NULL, 4096, 15, 10);
 #endif
   if (tid != RT_NULL) {
 #if !PWA_ENABLED
     s_wifi_worker_ready = 1u;
 #endif
+    s_wifi_init_state = 2u;
     rt_thread_startup(tid);
+  } else {
+    wifi_spi_mark_init_failed();
+  }
+}
+
+void wifi_spi_demo(void)
+{
+  rt_base_t level;
+  rt_thread_t tid;
+
+  level = rt_hw_interrupt_disable();
+  if (s_wifi_init_state == 1u || s_wifi_init_state == 2u) {
+    rt_hw_interrupt_enable(level);
+    return;
+  }
+  s_wifi_init_state = 1u;
+  wifi_enabled = true;
+#if !PWA_ENABLED
+  s_wifi_transport_ready = 0u;
+  s_wifi_worker_ready = 0u;
+#endif
+  rt_hw_interrupt_enable(level);
+
+  tid = rt_thread_create("wifiinit", wifi_spi_init_thread_entry,
+                         RT_NULL, 4096, WIFI_INIT_THREAD_PRIORITY, 10);
+  if (tid != RT_NULL) {
+    rt_thread_startup(tid);
+  } else {
+    wifi_spi_mark_init_failed();
+    buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
   }
 }
 

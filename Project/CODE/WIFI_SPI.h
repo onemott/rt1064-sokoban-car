@@ -86,6 +86,9 @@ void ipsPhone_show(uint16 x, uint16 y, uint16 color, const char *fmt, ...);
 void ipsPhone_try_show(uint16 x, uint16 y, uint16 color, const char *fmt, ...);
 void wifi_spi_send_map(const char* map_data);
 void wifi_spi_queue_map(const char* map_data, uint8 notify_received);
+uint8 wifi_spi_queue_datagram(const uint8 *data, uint16 length);
+uint32 wifi_spi_get_queue_drop_count(void);
+uint32 wifi_spi_get_ips_replace_count(void);
 void wifi_spi_send_car(int r, int c, float dr, float dc);
 void wifi_spi_send_pos(float x, float y);
 

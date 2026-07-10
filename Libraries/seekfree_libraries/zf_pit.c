@@ -29,13 +29,20 @@
 //-------------------------------------------------------------------------------------------------------------------
 void pit_init(void)
 {
+    static uint8 pit_initialized = 0u;
     pit_config_t pitConfig;
+
+    if (pit_initialized) {
+        return;
+    }
     
     PIT_GetDefaultConfig(&pitConfig);   //默认配置为false
               
     PIT_Init(PIT, &pitConfig);          //第一次初始化便于打开时钟
     PIT_Deinit(PIT);                    //复位外设
     PIT_Init(PIT, &pitConfig);          //重新初始化设置正确的参数
+    NVIC_SetPriority(PIT_IRQn, 8);
+    pit_initialized = 1u;
 }
 
 //-------------------------------------------------------------------------------------------------------------------
@@ -52,8 +59,6 @@ void pit_interrupt(PIT_enum pit_ch, uint32 count)
 	PIT_SetTimerChainMode(PIT, (pit_chnl_t)pit_ch,false);
     PIT_StartTimer(PIT, (pit_chnl_t)pit_ch);
     EnableIRQ(PIT_IRQn);
-    
-    //NVIC_SetPriority(PIT_IRQn,0);//优先级设置 范围0-15 越小优先级越高
     
 }
 

@@ -12456,7 +12456,7 @@ void SemanticSolver::solve() {
             if (!dry_run) {
                 char err[64];
                 rt_snprintf(err, sizeof(err), "#FATAL#%d boxes not identified", box_count - mapping_count);
-                wifi_spi_send_datagram((const uint8 *)err, strlen(err));
+                wifi_spi_queue_datagram((const uint8 *)err, (uint16)strlen(err));
                 buzzer_try_send(3);
             }
             return;
@@ -12740,7 +12740,7 @@ void SemanticSolver::solve() {
                         PRINT_MSG("Stuck! Check obstacles.\n");
                         if (!dry_run) {
                         const char *stuck_msg = "#STUCK#Path blocked by obstacles";
-                        wifi_spi_send_datagram((const uint8 *)stuck_msg, strlen(stuck_msg));
+                        wifi_spi_queue_datagram((const uint8 *)stuck_msg, (uint16)strlen(stuck_msg));
                         /* 码 9 (SOLVE_DEADEND): Phase 2 增量求解判定无解, pending 任务无法完成 */
                         buzzer_set_persistent_error(BUZZ_DIGIT_SOLVE_DEADEND);
                         }
@@ -13014,7 +13014,7 @@ void SemanticSolver::solve() {
                         PRINT_MSG("Stuck! Check obstacles.\n");
                         if (!dry_run) {
                         const char *stuck_msg = "#STUCK#Path blocked by obstacles";
-                        wifi_spi_send_datagram((const uint8 *)stuck_msg, strlen(stuck_msg));
+                        wifi_spi_queue_datagram((const uint8 *)stuck_msg, (uint16)strlen(stuck_msg));
                         /* 码 9 (SOLVE_DEADEND): Phase 2 增量求解判定无解, pending 任务无法完成 */
                         buzzer_set_persistent_error(BUZZ_DIGIT_SOLVE_DEADEND);
                         }
@@ -13266,10 +13266,8 @@ static void semantic_solve_entry(void* parameter) {
 extern "C" void semantic_solve(void) {
     rt_thread_t existing_tid = rt_thread_find((char*)"solver");
     if (existing_tid != RT_NULL) {
-        LOG_I("Warning: Old solver thread found, trying to delete...\n");
-        // 而不是 rt_thread_detach (会触发 assertion failed 报错死机)
-        rt_thread_delete(existing_tid);
-        rt_thread_mdelay(50); // 短暂延时让系统喘口气
+        LOG_I("Warning: solver thread is already running; duplicate start rejected.\n");
+        return;
     }
 
     // 创建大栈线程(64KB)防止栈溢出
@@ -13321,18 +13319,31 @@ static void openmv_fill_map_buffer(const char* map_12x16) {
 }
 
 static void openmv_send_path(const SimpleVector<point>& path, int solver_rows) {
-    char buf[64];
+    int capacity = 32 + path.size * 12;
+    char* frame = (char*)solver_malloc(capacity);
+    int len;
+
+    if (!frame) {
+        LOG_I("[UART8] PATH send skipped: allocation failed\n");
+        return;
+    }
+
     int count = path.size;
-    rt_snprintf(buf, sizeof(buf), "PATH:N=%d;", count);
-    uart_putstr(USART_8, (const int8*)buf);
+    len = rt_snprintf(frame, capacity, "PATH:N=%d;", count);
     for (int i = 0; i < path.size; ++i) {
         int r = path[i].y;
         int c = solver_rows - 1 - path[i].x;
         if (r < 0 || c < 0) continue;
-        rt_snprintf(buf, sizeof(buf), "%d,%d;", r, c);
-        uart_putstr(USART_8, (const int8*)buf);
+        if (len >= capacity - 8) break;
+        len += rt_snprintf(frame + len, capacity - len, "%d,%d;", r, c);
     }
-    uart_putstr(USART_8, (const int8*)"END\n");
+    if (len < capacity - 5) {
+        rt_snprintf(frame + len, capacity - len, "END\n");
+        (void)openmv_uart8_send(frame);
+    } else {
+        LOG_I("[UART8] PATH send skipped: frame capacity exhausted\n");
+    }
+    solver_free(frame);
 }
 
 static void wifi_send_path(const SimpleVector<point>& path) {
@@ -15345,7 +15356,7 @@ void SemanticSolver::classic_solve_phase2() {
         solver_log("Classic: solver STUCK");
         if (!dry_run) {
             const char *stuck_msg = "#STUCK#Classic solver stuck";
-            wifi_spi_send_datagram((const uint8 *)stuck_msg, strlen(stuck_msg));
+            wifi_spi_queue_datagram((const uint8 *)stuck_msg, (uint16)strlen(stuck_msg));
             /* 码 9 (SOLVE_DEADEND): Classic 求解器卡死, 走 greedy 全失败, 算法判定无解 */
             buzzer_set_persistent_error(BUZZ_DIGIT_SOLVE_DEADEND);
         }

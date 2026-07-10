@@ -198,8 +198,18 @@ void buzzer_entry(void *parameter) {
 void buzzer_init(void) {
     rt_thread_t tid = RT_NULL;
 
+    if (rt_thread_find("buzzer") != RT_NULL) {
+        return;
+    }
+
     /* 邮箱容量 20: 持续循环模式下消息低频, 20 够用 */
-    buzzer_mailbox = rt_mb_create("buzzer", 20, RT_IPC_FLAG_FIFO);
+    if (buzzer_mailbox == RT_NULL) {
+        buzzer_mailbox = rt_mb_create("buzzer", 20, RT_IPC_FLAG_FIFO);
+    }
+    if (buzzer_mailbox == RT_NULL) {
+        rt_kprintf("create buzzer mailbox failed!\n");
+        return;
+    }
 
     /* stack 2048 -> 3072: 持续循环 + 多分支播放需更多栈余量 */
     tid = rt_thread_create("buzzer", buzzer_entry, RT_NULL, 3072, 12, 2);

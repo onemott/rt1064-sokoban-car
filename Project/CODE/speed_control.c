@@ -806,8 +806,14 @@ void PID_thread_entry_1(void *arg) {
 
 void pid_timer_thread_example(void)
 {
+  static uint8_t s_pid_timers_started = 0u;
+
+  if (s_pid_timers_started) {
+    return;
+  }
   pit_interrupt_ms(PIT_CH0, 5);
   pit_interrupt_ms(PIT_CH2, 20);
+  s_pid_timers_started = 1u;
   //pit_interrupt_ms(PIT_CH3, 50);
 }
 

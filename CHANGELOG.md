@@ -1,5 +1,21 @@
 # Changelog
 
+## 串口、WiFi与线程活性加固 — 2026-07-10
+
+### Fixed
+
+- `OK:MAP` 后的手机地图转发、IPS坐标刷新、CAR/POS与短诊断帧改由WiFi线程异步发送；地图保留可靠单槽重试，IPS按坐标合并最新值，普通遥测使用有界尽力队列，避免UART8地图线程被SPI长等待拖死。
+- WiFi UDP发送显式保持单个数据报边界，普通收发排空循环增加包数上限，后台初始化和socket连接使用有限重试；WiFi故障不再阻塞串口、PIT和运动链启动。
+- UART4/5/8发送统一使用优先级继承互斥量，完整协议帧不再跨线程交织；UART8硬件/软件overrun立即清空不可信积压并按换行重新对齐，UART4/5丢弃残缺行。
+- 串口初始化改为幂等且先完成硬件与IRQ配置再启动 `omvmap`；重复发车/调试求解不再强删运行线程，PIT、IMU、显示、按键、蜂鸣器和演示入口增加重复初始化保护。
+- 恢复正式视觉引导路径的总超时、数据重试、最大迭代、stale、denied和位姿失配退出保护；显式纯视觉调试模式仍保留原旁路。
+- 调整调度层级：UART8 IRQ=6、PIT IRQ=8、UART4/5 IRQ=12，`omvmap`线程=11、main=14、WiFi=15、Shell=21；新增 `uart_status` 查看三路UART overrun、行队列丢弃和WiFi队列替换计数。
+
+### Verification
+
+- Keil ARMCLANG V6.24分别以 `PWA_ENABLED=0` 和临时 `PWA_ENABLED=1` 完整构建，均为 `0 Error(s), 0 Warning(s)`；最终工作区已恢复默认 `PWA_ENABLED=0` 并再次构建通过。
+- 静态核对确认无剩余UART8直接写、无运行线程强制删除、普通/PWA WiFi排空循环均有上限，IPS显示路径不再直接执行同步SPI发送。
+
 ## 碰撞补偿退化分支物理删除 — 2026-07-10
 
 ### Changed

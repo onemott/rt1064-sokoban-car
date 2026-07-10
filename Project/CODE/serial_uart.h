@@ -52,6 +52,7 @@ extern "C" {
 #endif
 
 void serial_uart_init(void);
+int openmv_uart8_send(const char *data);
 
 //================================================= OpenART 双摄识别指令发送函数
 // 架构：双摄像头独立串口通信

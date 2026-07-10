@@ -625,6 +625,10 @@ void imu963ra_b_pit_handler(void *parm)
 }
 void imu963ra_b_thread(void)
 {
+  if (g_imu2_alive) {
+    LOG_I("IMU963RA_B already running, init skipped.\n");
+    return;
+  }
   if (imu963ra_b_init()) {
     LOG_I("IMU963RA_B init error.\n"); //
     // alive 保持初值 0. FUSION 自动 fallback 到 IMU1; IMU2_ONLY 表示无可用角速度源.

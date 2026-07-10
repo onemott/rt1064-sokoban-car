@@ -85,6 +85,9 @@ void motor_control_thread_entry(void *parameter) {
 }
 int motor_demo_control(void) 
 {
+  if (rt_thread_find("motor_control") != RT_NULL) {
+    return -RT_EBUSY;
+  }
   motor_control_thread = rt_thread_create(
       "motor_control", motor_control_thread_entry, RT_NULL, 1024, 18, 10);
   if (motor_control_thread != RT_NULL) {

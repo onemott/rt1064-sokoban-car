@@ -7,6 +7,56 @@ float g_pwa_start_zone_distance_cm_first = START_ZONE_DISTANCE_CM_FIRST;
 #include <ctype.h>
 #include <stdio.h>
 
+static rt_mutex_t s_uart4_tx_mutex = RT_NULL;
+static rt_mutex_t s_uart5_tx_mutex = RT_NULL;
+static rt_mutex_t s_uart8_tx_mutex = RT_NULL;
+static volatile uint8_t s_serial_uart_init_state = 0u; /* 0=idle 1=initializing 2=ready */
+static volatile uint8_t s_omvmap_thread_starting = 0u;
+
+static void serial_uart_tx_mutexes_delete(void)
+{
+   if (s_uart4_tx_mutex != RT_NULL) {
+       rt_mutex_delete(s_uart4_tx_mutex);
+       s_uart4_tx_mutex = RT_NULL;
+   }
+   if (s_uart5_tx_mutex != RT_NULL) {
+       rt_mutex_delete(s_uart5_tx_mutex);
+       s_uart5_tx_mutex = RT_NULL;
+   }
+   if (s_uart8_tx_mutex != RT_NULL) {
+       rt_mutex_delete(s_uart8_tx_mutex);
+       s_uart8_tx_mutex = RT_NULL;
+   }
+}
+
+static int uart_send_serialized(rt_mutex_t mutex, UARTN_enum uart, const char *data)
+{
+   rt_err_t result;
+
+   if (data == RT_NULL || data[0] == '\0') {
+       return -RT_EINVAL;
+   }
+   if (mutex == RT_NULL) {
+       return -RT_ERROR;
+   }
+
+   result = rt_mutex_take(mutex, RT_WAITING_FOREVER);
+   if (result != RT_EOK) {
+       return result;
+   }
+   uart_putstr(uart, (const int8 *)data);
+   rt_mutex_release(mutex);
+   return RT_EOK;
+}
+
+int openmv_uart8_send(const char *data)
+{
+   if (s_serial_uart_init_state != 2u) {
+       return -RT_ERROR;
+   }
+   return uart_send_serialized(s_uart8_tx_mutex, USART_8, data);
+}
+
 // 双摄架构：物体/数字模型独立推理，ACK 握手已无必要。
 // seq 号过滤 + 超时重发已足够保证可靠传输。
 #define OPENART_ACK_ENABLED 0
@@ -455,15 +505,14 @@ static void openmv_format_ack_cmd(char *buf, size_t buf_size, uint32_t req_seq)
 */
 static void uart4_send_cmd(const char *cmd)
 {
+   char frame[64];
    uint8_t crc = crc8((const uint8_t *)cmd, (uint16_t)strlen(cmd));
-   uart_putstr(USART_4, (const int8 *)cmd);
-   uart_putstr(USART_4, (const int8 *)":");
    char hex[3];
    hex[0] = "0123456789ABCDEF"[crc >> 4];
    hex[1] = "0123456789ABCDEF"[crc & 0x0F];
    hex[2] = '\0';
-   uart_putstr(USART_4, (const int8 *)hex);
-   uart_putstr(USART_4, (const int8 *)"\r\n");
+   rt_snprintf(frame, sizeof(frame), "%s:%s\r\n", cmd, hex);
+   (void)uart_send_serialized(s_uart4_tx_mutex, USART_4, frame);
    LOG_I("[UART4] -> %s:%s\r\n", cmd, hex);
 }
 
@@ -472,15 +521,14 @@ static void uart4_send_cmd(const char *cmd)
 */
 static void uart5_send_cmd(const char *cmd)
 {
+   char frame[64];
    uint8_t crc = crc8((const uint8_t *)cmd, (uint16_t)strlen(cmd));
-   uart_putstr(USART_5, (const int8 *)cmd);
-   uart_putstr(USART_5, (const int8 *)":");
    char hex[3];
    hex[0] = "0123456789ABCDEF"[crc >> 4];
    hex[1] = "0123456789ABCDEF"[crc & 0x0F];
    hex[2] = '\0';
-   uart_putstr(USART_5, (const int8 *)hex);
-   uart_putstr(USART_5, (const int8 *)"\r\n");
+   rt_snprintf(frame, sizeof(frame), "%s:%s\r\n", cmd, hex);
+   (void)uart_send_serialized(s_uart5_tx_mutex, USART_5, frame);
    LOG_I("[UART5] -> %s:%s\r\n", cmd, hex);
 }
 
@@ -580,6 +628,7 @@ lpuart_handle_t openart4_g_lpuartHandle;
 static char uart4_rx_line_buf[UART4_RX_BUF_SIZE];
 static volatile uint16_t uart4_rx_line_len = 0;
 static volatile uint8_t uart4_rx_line_overflow = 0;
+static volatile uint32_t uart4_hw_overrun_count = 0u;
 static char uart4_msg_queue[UART4_RX_MSG_QUEUE_SIZE][UART4_RX_BUF_SIZE];
 static volatile uint8_t uart4_msg_queue_write_index = 0;
 static volatile uint8_t uart4_msg_queue_read_index = 0;
@@ -663,7 +712,7 @@ static void openmv_handle_uart4_line(const char *uart4_line)
 #if PHOTO_RELAY_ENABLED
    if (strncmp(uart4_line, "photo_ok", 8) == 0) {
        const char *photo_ok = "photo_ok\r\n";
-       wifi_spi_send_datagram((const uint8 *)photo_ok, strlen(photo_ok));
+       wifi_spi_queue_datagram((const uint8 *)photo_ok, (uint16)strlen(photo_ok));
        return;
    }
 #endif
@@ -740,6 +789,7 @@ lpuart_handle_t openart5_g_lpuartHandle;
 static char uart5_rx_line_buf[UART5_RX_BUF_SIZE];
 static volatile uint16_t uart5_rx_line_len = 0;
 static volatile uint8_t uart5_rx_line_overflow = 0;
+static volatile uint32_t uart5_hw_overrun_count = 0u;
 static char uart5_msg_queue[UART5_RX_MSG_QUEUE_SIZE][UART5_RX_BUF_SIZE];
 static volatile uint8_t uart5_msg_queue_write_index = 0;
 static volatile uint8_t uart5_msg_queue_read_index = 0;
@@ -901,6 +951,9 @@ uint8 uart8_rx_buf[UART8_RX_BUF_SIZE];  // 接收缓冲区
 volatile uint16_t uart8_rx_index = 0;          // 写入位置索引（Write Index）
 volatile uint16_t uart8_rx_read_index = 0;     // 读取位置索引（Read Index）
 volatile uint8_t  g_uart8_ring_overflow_flag = 0u;  /* 码 8: ISR 检测到环形溢出时置位, omvmap 消费 */
+static volatile uint8_t s_uart8_hw_overrun_flag = 0u;
+static volatile uint32_t s_uart8_hw_overrun_count = 0u;
+static volatile uint32_t s_uart8_ring_overflow_count = 0u;
 static volatile uint8_t s_uart8_drop_until_newline = 0u;
 volatile bool data8_ready = false;     // 接收完成标志
 uint8 rx8_byte;
@@ -938,7 +991,7 @@ void openmv_send_remap(void) {
    }
    int i;
    for (i = 0; i < 3; i++) {
-       uart_putstr(USART_8, (const int8*)"$REMAP$\n");
+       (void)openmv_uart8_send("$REMAP$\n");
        rt_thread_mdelay(10);
    }
    LOG_I("[UART8] -> $REMAP$ (x3)\n");
@@ -946,12 +999,13 @@ void openmv_send_remap(void) {
 
 static void openmv_send_find_map_mode_command(const char* mode_name)
 {
+   char command[48];
+
    if (mode_name == RT_NULL || mode_name[0] == '\0') {
        return;
    }
-   uart_putstr(USART_8, (const int8*)"MODE:");
-   uart_putstr(USART_8, (const int8*)mode_name);
-   uart_putstr(USART_8, (const int8*)"\n");
+   rt_snprintf(command, sizeof(command), "MODE:%s\n", mode_name);
+   (void)openmv_uart8_send(command);
    LOG_I("[UART8] -> MODE:%s\n", mode_name);
 }
 
@@ -1232,16 +1286,20 @@ static Uart8PopResult uart8_pop_byte_or_recover(uint8 *byte_out)
    }
 
    level = rt_hw_interrupt_disable();
-   if (g_uart8_ring_overflow_flag != 0u) {
+   if (g_uart8_ring_overflow_flag != 0u || s_uart8_hw_overrun_flag != 0u) {
+       uint8_t had_hw_overrun = s_uart8_hw_overrun_flag;
+
        g_uart8_ring_overflow_flag = 0u;
+       s_uart8_hw_overrun_flag = 0u;
        uart8_rx_read_index = uart8_rx_index;
-       s_uart8_drop_until_newline = 1u;
        rt_hw_interrupt_enable(level);
 
        rx8_line_pos = 0u;
        rx8_line_discard = 0u;
        buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
-       LOG_I("[UART8] ring overflow recovered: backlog flushed, waiting next full line, code 8\r\n");
+       LOG_I("[UART8] %s overrun recovered: backlog flushed, boundary_resync=%u, code 8\r\n",
+                  had_hw_overrun ? "hardware" : "ring",
+                  (unsigned int)s_uart8_drop_until_newline);
        return UART8_POP_OVERFLOW_RECOVERED;
    }
 
@@ -2097,7 +2155,7 @@ void start_zone_handoff_debug_pause(uint8_t pause)
 
 static void start_zone_handoff_accept_valid_map_payload(const char* map_payload)
 {
-   uart_putstr(USART_8, (const int8*)"OK:MAP\n");
+   (void)openmv_uart8_send("OK:MAP\n");
    g_first_map_request = 0;   // 第一关成功拿到地图, 后续关发车走 REMAP 重新识别
    req_map_target = 0;
    wifi_spi_queue_map(map_payload, 1u);
@@ -2676,11 +2734,23 @@ static void leave_start_zone_thread_entry(void* parameter) {
 }
 
 void trigger_leave_start_zone(void) {
-   rt_thread_t existing_tid = rt_thread_find("leave_start");
+   rt_thread_t existing_tid = rt_thread_find("leave_st");
    if (existing_tid != RT_NULL) {
-       LOG_I("Warning: Old leave_start thread found, deleting...\n");
-       rt_thread_delete(existing_tid);
-       rt_thread_mdelay(50);
+       int wait_pass;
+
+       LOG_I("Warning: leave_start is already running; requesting cooperative stop.\n");
+       motion_cancel_request();
+       for (wait_pass = 0; wait_pass < 4; wait_pass++) {
+           rt_thread_mdelay(5);
+           existing_tid = rt_thread_find("leave_st");
+           if (existing_tid == RT_NULL) {
+               break;
+           }
+       }
+       if (existing_tid != RT_NULL) {
+           LOG_I("Warning: leave_start did not exit within 20ms; duplicate start rejected.\n");
+           return;
+       }
    }
 
    second_departure_error_clear();
@@ -2690,7 +2760,7 @@ void trigger_leave_start_zone(void) {
                                 "无地图 准备发车");
    openmv_set_find_map_mode_startzone();
 
-   rt_thread_t tid = rt_thread_create("leave_start", leave_start_zone_thread_entry, RT_NULL, 2048, 17, 10);
+   rt_thread_t tid = rt_thread_create("leave_st", leave_start_zone_thread_entry, RT_NULL, 2048, 17, 10);
    if (tid != RT_NULL) {
        rt_thread_startup(tid);
    } else {
@@ -2836,7 +2906,7 @@ static void openmv_map_thread_entry(void* parameter) {
            uint32_t current_time = rt_tick_get();
            // 每隔 100ms 尝试请求一次，直到 OpenART 发回稳定真实地图并完成 OK:MAP 握手
            if (current_time - last_req_map_send_time > 100) {
-               uart_putstr(USART_8, (const int8*)"REQ:MAP\n");
+               (void)openmv_uart8_send("REQ:MAP\n");
                // LOG_I("[UART8] (Retry) -> REQ:MAP\n");
                last_req_map_send_time = current_time;
            }
@@ -2868,14 +2938,14 @@ static void openmv_map_thread_entry(void* parameter) {
            if (openmv_last_valid && strcmp(local_buf, openmv_last_map) == 0) {
                if (return_recheck_is_active()) {
                    if (strcmp(local_buf, "NOMAP") == 0) {
-                       uart_putstr(USART_8, (const int8*)"ACK:NOMAP\n");
+                       (void)openmv_uart8_send("ACK:NOMAP\n");
                        req_map_target = 0;
                        return_recheck_set_state(RETURN_RECHECK_GOT_NOMAP,
                                                 "stable NOMAP confirmed during return recheck");
                    } else if (strcmp(local_buf, "NONE") == 0) {
                        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "返航复检 等稳定结果");
                    } else {
-                       uart_putstr(USART_8, (const int8*)"ACK\n");
+                       (void)openmv_uart8_send("ACK\n");
                        req_map_target = 0;
                        return_recheck_set_state(RETURN_RECHECK_GOT_VALID_MAP,
                                                 "stable valid map confirmed during return recheck");
@@ -2883,7 +2953,7 @@ static void openmv_map_thread_entry(void* parameter) {
                    openmv_last_valid = false;
                } else if (strcmp(local_buf, "NOMAP") == 0) {
                    StartZoneHandoffState handoff_state = start_zone_handoff_get_state();
-                   uart_putstr(USART_8, (const int8*)"ACK:NOMAP\n");
+                   (void)openmv_uart8_send("ACK:NOMAP\n");
 
                    if (start_zone_handoff_can_trigger_departure(handoff_state)) {
                        req_map_target = 0;
@@ -2954,7 +3024,7 @@ static void openmv_map_thread_entry(void* parameter) {
                         //   OpenART 一直送 valid map (车在 dock 中心, 摄像头能看见 AprilTag),
                         //   永远不会送 NOMAP, 触发不了发车线程, 永远卡死
                         //   把 valid map 当 "发车" 信号, 跟 NOMAP 一样走 trigger_leave_start_zone
-                        uart_putstr(USART_8, (const int8*)"ACK\n");
+                         (void)openmv_uart8_send("ACK\n");
                         req_map_target = 0;
                         start_zone_sync_pose_from_live_abs("stable_validmap_before_depart");
                         trigger_leave_start_zone();
@@ -2989,7 +3059,7 @@ static void openmv_map_thread_entry(void* parameter) {
                                            pose_thr_scaled / 100,
                                            pose_thr_scaled % 100);
                                 if (!gate_allow) {
-                                    uart_putstr(USART_8, (const int8*)"ACK\n");
+                                     (void)openmv_uart8_send("ACK\n");
                                     req_map_target = 0;
                                     start_zone_handoff_set_state(START_ZONE_HANDOFF_DEPARTING_LEGACY,
                                                                  "conservative gate rejected seamless handoff, continue full departure",
@@ -3008,7 +3078,7 @@ static void openmv_map_thread_entry(void* parameter) {
                                                          "已拿图 收口中");
                             motion_cancel_request();
                         } else if (handoff_state == START_ZONE_HANDOFF_DEPARTING_LEGACY) {
-                            uart_putstr(USART_8, (const int8*)"ACK\n");
+                             (void)openmv_uart8_send("ACK\n");
                             LOG_I("[START-HANDOFF][%s] Ignore departure map and keep legacy flow until stop.\n",
                                        start_zone_handoff_mode_name(start_zone_handoff_get_mode()));
                         } else {
@@ -3026,7 +3096,7 @@ static void openmv_map_thread_entry(void* parameter) {
                strncpy(openmv_last_map, local_buf, sizeof(openmv_last_map) - 1);
                openmv_last_map[sizeof(openmv_last_map) - 1] = '\0';
                openmv_last_valid = true;
-               uart_putstr(USART_8, (const int8*)"ACK\n");
+               (void)openmv_uart8_send("ACK\n");
            }
        }
        if (openmv_car_ready) {
@@ -3067,6 +3137,35 @@ static void openmv_map_thread_entry(void* parameter) {
        rt_thread_mdelay(20);
    }
 }
+
+static void serial_uart_start_omvmap_if_needed(void)
+{
+   rt_base_t level;
+   rt_thread_t tid;
+
+   level = rt_hw_interrupt_disable();
+   if (s_omvmap_thread_starting != 0u) {
+       rt_hw_interrupt_enable(level);
+       return;
+   }
+   s_omvmap_thread_starting = 1u;
+   rt_hw_interrupt_enable(level);
+
+   if (rt_thread_find("omvmap") == RT_NULL) {
+       tid = rt_thread_create("omvmap", openmv_map_thread_entry,
+                              RT_NULL, 8192, 11, 10);
+       if (tid != RT_NULL) {
+           rt_thread_startup(tid);
+       } else {
+           buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
+           LOG_I("[BOOT] omvmap thread create FAILED, vision link dead, code 8\r\n");
+       }
+   }
+
+   level = rt_hw_interrupt_disable();
+   s_omvmap_thread_starting = 0u;
+   rt_hw_interrupt_enable(level);
+}
 /**
 * @brief UART4 接收中断回调
 * @param base    LPUART 基地址
@@ -3079,7 +3178,13 @@ static void openmv_map_thread_entry(void* parameter) {
 *   - 工作线程逐行出队解析，避免连续多帧到达时互相覆盖。
 */
 void openmv_uart4_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t status, void *userData) {
- if (kStatus_LPUART_RxIdle == status) {
+ if (kStatus_LPUART_RxHardwareOverrun == status ||
+     kStatus_LPUART_RxRingBufferOverrun == status) {
+   uart4_hw_overrun_count++;
+   uart4_rx_line_len = 0u;
+   uart4_rx_line_buf[0] = '\0';
+   uart4_rx_line_overflow = 1u;
+ } else if (kStatus_LPUART_RxIdle == status) {
    if (rx4_byte == '\r') {
      // 统一以 '\n' 作为行结束符，丢弃 CR。
    } else if (rx4_byte == '\n') {
@@ -3120,7 +3225,13 @@ void openmv_uart4_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t 
 
 //======= UART5 物体识别通道接收中断回调
 void openmv_uart5_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t status, void *userData) {
- if (kStatus_LPUART_RxIdle == status) {
+ if (kStatus_LPUART_RxHardwareOverrun == status ||
+     kStatus_LPUART_RxRingBufferOverrun == status) {
+   uart5_hw_overrun_count++;
+   uart5_rx_line_len = 0u;
+   uart5_rx_line_buf[0] = '\0';
+   uart5_rx_line_overflow = 1u;
+ } else if (kStatus_LPUART_RxIdle == status) {
    if (rx5_byte == '\r') {
    } else if (rx5_byte == '\n') {
      if (!uart5_rx_line_overflow && uart5_rx_line_len > 0u) {
@@ -3161,7 +3272,12 @@ void openmv_uart5_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t 
 //======= UART8地图接收中断回调
 void openart_uart8_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t status, void *userData) {
    // 收到一个字节
-   if (kStatus_LPUART_RxIdle == status) {
+   if (kStatus_LPUART_RxHardwareOverrun == status ||
+       kStatus_LPUART_RxRingBufferOverrun == status) {
+       s_uart8_hw_overrun_count++;
+       s_uart8_hw_overrun_flag = 1u;
+       s_uart8_drop_until_newline = 1u;
+   } else if (kStatus_LPUART_RxIdle == status) {
        /* 码 8 (SYSTEM_FAULT) ring overflow 检测: 写指针即将追上读指针 (差 1 槽即满)。
         * ISR 上下文不能调 buzzer (用 mailbox 走 RTOS), 仅置 flag, omvmap 线程消费置 buzzer。
         * 一旦溢出, 视觉数据丢字节, 后续 ABS/MAP 帧解析会乱码。 */
@@ -3178,6 +3294,7 @@ void openart_uart8_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t
                }
            }
        } else if (next_write == uart8_rx_read_index) {
+           s_uart8_ring_overflow_count++;
            g_uart8_ring_overflow_flag = 1u;
            s_uart8_drop_until_newline = 1u;
        } else {
@@ -3195,21 +3312,43 @@ void openart_uart8_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t
 */
 void serial_uart_init(void) 
 {
-   if (rt_thread_find("omvmap") == RT_NULL) {
-       rt_thread_t tid = rt_thread_create("omvmap", openmv_map_thread_entry, RT_NULL, 8192, 15, 10);
-       if (tid != RT_NULL) {
-           rt_thread_startup(tid);
-       } else {
-           /* 码 8: omvmap 线程创建失败 (heap 不足 / 名字冲突), 视觉链彻底瘫 */
-           buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
-           LOG_I("[BOOT] omvmap thread create FAILED, vision link dead, code 8\r\n");
-       }
-   }
+	 rt_base_t level;
+
+	 level = rt_hw_interrupt_disable();
+	 if (s_serial_uart_init_state != 0u) {
+	    uint8_t current_state = s_serial_uart_init_state;
+
+	    rt_hw_interrupt_enable(level);
+	    LOG_I("[BOOT] serial UART init skipped, state=%u\r\n",
+	               (unsigned int)current_state);
+	    if (current_state == 2u) {
+	       serial_uart_start_omvmap_if_needed();
+	    }
+	    return;
+	 }
+	 s_serial_uart_init_state = 1u;
+	 rt_hw_interrupt_enable(level);
+
+	 s_uart4_tx_mutex = rt_mutex_create("u4tx", RT_IPC_FLAG_PRIO);
+	 s_uart5_tx_mutex = rt_mutex_create("u5tx", RT_IPC_FLAG_PRIO);
+	 s_uart8_tx_mutex = rt_mutex_create("u8tx", RT_IPC_FLAG_PRIO);
+	 if (s_uart4_tx_mutex == RT_NULL ||
+	     s_uart5_tx_mutex == RT_NULL ||
+	     s_uart8_tx_mutex == RT_NULL) {
+	    serial_uart_tx_mutexes_delete();
+	    level = rt_hw_interrupt_disable();
+	    s_serial_uart_init_state = 0u;
+	    rt_hw_interrupt_enable(level);
+	    buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
+	    LOG_I("[BOOT] serial UART TX mutex create FAILED, code 8\r\n");
+	    return;
+	 }
+
 	uart_init(USART_8, 115200, UART8_TX_D16, UART8_RX_D17);
    openart8_receivexfer.data = &rx8_byte;
    openart8_receivexfer.dataSize = 1;
    uart_set_handle(USART_8, &openart8_g_lpuartHandle, openart_uart8_callback, NULL, 0, &rx8_byte, 1);
-   NVIC_SetPriority(LPUART8_IRQn, 9);
+   NVIC_SetPriority(LPUART8_IRQn, 6);
    uart_rx_irq(USART_8, 1);
    
    // 初始化UART4用于数字识别（TX=C16, RX=C17, 115200）
@@ -3217,7 +3356,7 @@ void serial_uart_init(void)
    openart4_receivexfer.data = &rx4_byte;
    openart4_receivexfer.dataSize = 1;
    uart_set_handle(USART_4, &openart4_g_lpuartHandle, openmv_uart4_callback, NULL, 0, &rx4_byte, 1);
-   NVIC_SetPriority(LPUART4_IRQn, 14); // 优先级略高于UART8
+   NVIC_SetPriority(LPUART4_IRQn, 12);
    uart_rx_irq(USART_4, 1);
 
    // 初始化UART5用于物体识别（TX=C28, RX=C29, 115200）
@@ -3225,12 +3364,53 @@ void serial_uart_init(void)
    openart5_receivexfer.data = &rx5_byte;
    openart5_receivexfer.dataSize = 1;
    uart_set_handle(USART_5, &openart5_g_lpuartHandle, openmv_uart5_callback, NULL, 0, &rx5_byte, 1);
-   NVIC_SetPriority(LPUART5_IRQn, 14);
+   NVIC_SetPriority(LPUART5_IRQn, 12);
    uart_rx_irq(USART_5, 1);
-   
-   
+
+	 level = rt_hw_interrupt_disable();
+	 s_serial_uart_init_state = 2u;
+	 rt_hw_interrupt_enable(level);
+
 	ipsPhone_show(IPS_X_LEFT, IPS_LINE0, PINK,"Waiting OpenMV...");
 	openmv_set_find_map_mode_startzone();
+
+	 /* Start the consumer only after all UART handles and IRQ priorities are ready. */
+	 serial_uart_start_omvmap_if_needed();
    buzzer_try_send(3);
 }
 MSH_CMD_EXPORT(serial_uart_init, serial_uart_init);
+
+static void uart_status(void)
+{
+   rt_base_t level;
+   uint8_t init_state;
+   uint32_t uart4_hw;
+   uint32_t uart5_hw;
+   uint32_t uart8_hw;
+   uint32_t uart8_ring;
+   uint32_t uart4_drop;
+   uint32_t uart5_drop;
+
+   level = rt_hw_interrupt_disable();
+   init_state = s_serial_uart_init_state;
+   uart4_hw = uart4_hw_overrun_count;
+   uart5_hw = uart5_hw_overrun_count;
+   uart8_hw = s_uart8_hw_overrun_count;
+   uart8_ring = s_uart8_ring_overflow_count;
+   uart4_drop = uart4_msg_queue_drop_count;
+   uart5_drop = uart5_msg_queue_drop_count;
+   rt_hw_interrupt_enable(level);
+
+   LOG_I("UART state=%u U4(hw=%lu,qdrop=%lu) U5(hw=%lu,qdrop=%lu) "
+              "U8(hw=%lu,ring=%lu) WIFI(qdrop=%lu,ips_replace=%lu)\r\n",
+              (unsigned int)init_state,
+              (unsigned long)uart4_hw,
+              (unsigned long)uart4_drop,
+              (unsigned long)uart5_hw,
+              (unsigned long)uart5_drop,
+              (unsigned long)uart8_hw,
+              (unsigned long)uart8_ring,
+              (unsigned long)wifi_spi_get_queue_drop_count(),
+              (unsigned long)wifi_spi_get_ips_replace_count());
+}
+MSH_CMD_EXPORT(uart_status, show UART and WiFi queue liveness counters);

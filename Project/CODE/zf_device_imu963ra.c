@@ -622,6 +622,10 @@ void imu963ra_pit_handler(void *parm)
 void imu963ra_thread(void)
 {
 #if IMU1_ENABLED
+  if (g_imu1_alive) {
+    LOG_I("IMU963RA already running, init skipped.\n");
+    return;
+  }
   if (imu963ra_init()) {
     LOG_I("IMU963RA init error.\n");
     /* 码 8 (SYSTEM_FAULT): IMU 自检失败 → PIT_CH1 不启 → 角度积分死 → 姿态闭环全废。
