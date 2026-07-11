@@ -97,9 +97,39 @@
 
 | 状态 | 快照符号 | 目标处理 | 证据 |
 |---|---|---|---|
-| pending | Phase 0/1/2 新调用图 | 融合进当前 `solve_impl()` | source cpp:14799 |
-| pending | Classic Phase 2 新调用图 | 融合进当前 bool dispatcher | source cpp:19061 |
-| pending | 所有快照新增定义/声明/调用点 | 反向审计 | Task 8 |
+| ported | Phase 0 途中观察调用图 | profiling 开/关两支均接入途中箱观察；当前点观察继续由统一观察规划入口承担 | cpp:`semantic_find_enroute_box_observation`, `plan_next_semantic_observation` |
+| ported | Phase 1 观察/推箱/炸墙交织调用图 | 两支均接入闭包、当前点观察、观察降本炸墙、途中观察、安全公共前缀、单动作 PreID 和 residual TNT | cpp:`solve_impl`, `semantic_try_interleaved_progress` |
+| ported | Semantic Phase 2 新调用图 | 两支均先评估 residual TNT，再通过 sequence selector 选择任务，动作统一进入 step executor | cpp:`semantic_try_residual_bomb_gain`, `select_phase2_box_task` |
+| current-replacement | Classic Phase 2 新调用图 | 保留当前 bool dispatcher、诊断和错误出口；pair/delta/initial/post-push gain 在内部统一接入 | cpp:`classic_solve_phase2`, `classic_solve_greedy` |
+| ported | 所有快照新增定义/声明/调用点 | 反向扫描后仅剩 4 个明确替代/排除的方法和 5 个明确替代/排除的宏，无未解释项 | 本文“反向完整性审计” |
+
+## 反向完整性审计
+
+### 来源 cpp 方法差集
+
+| 状态 | 来源方法 | 处理与证据 |
+|---|---|---|
+| current-replacement | `execute_observe_back_up` | 当前 `execute_observe_margin_recenter` + pending 事务负责观察余量回正，不回灌快照执行体 |
+| excluded | `execute_pure_pursuit_plan` | Pure Pursuit 物理删除，比赛动作唯一进入 `execute_plan_step_by_step` |
+| excluded | `generate_smoothed_path` | 仅服务 Pure Pursuit，随 PP 链排除 |
+| current-replacement | `set_path_capture` | 当前 `set_replay_capture`/`capture_replay_frame` 为权威验证链 |
+
+### 来源头文件宏差集
+
+| 状态 | 来源宏 | 处理与证据 |
+|---|---|---|
+| excluded | `ENABLE_RETURN_OBSTACLE_AVOID` | 当前 Phase 3 绝对 dock 返航为权威 |
+| current-replacement | `ENABLE_SEMANTIC_OBSERVE_SKIP` | 当前闭包在统一观察规划入口和真实观察成功后立即收敛，不生成 synthetic skip plan |
+| current-replacement | `OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED` | 当前 collision-margin recenter/pending 事务为权威 |
+| excluded | `SDBG_DIR_SCORE_VERBOSE` | 快照临时方向评分调试开关不进入正式固件 |
+| excluded | `SDBG_MINIMAL_OUTPUT` | 当前 `solver_debug` 与既有 SDBG 输出为权威 |
+
+### 调用点与保护边界结论
+
+- profiling 开/关两支的 Phase 0/1/2 关键调用计数一致；Classic 共用同一 bool dispatcher。
+- `decision_delta_bridges`、`semantic_find_enroute_box_observation`、`semantic_try_phase1_enroute_observation_prefix` 均已有实际调用，不再存在“有定义无接入”的规划 helper。
+- `semantic_preid_run_loop` 每次最多提交一个不可逆炸墙动作；动作返回后上层 `continue`/`return` 回到规划入口，不消费旧 suffix。
+- 相对 `6e399ae`，`classic_exec_diag_*`、collision/pending helper、`execute_plan_step_by_step`、`handle_pose_sync_after_motion` 无函数级差异；Phase 3 dock 与 `g_auto_run_count` 成功门禁逐段一致。
 
 ## 当前已有等价或更优基础
 
@@ -178,5 +208,5 @@
 | 4 Phase 2 | 本提交 | step | 378020 | 31140 | 1060 | 2621404 | 0E/0W |
 | 5 Semantic TNT | 本提交 | step | 389420 | 31176 | 1060 | 2621404 | 0E/0W |
 | 6 Classic | 本提交 | step | 396060 | 31228 | 1060 | 2621404 | 0E/0W |
-| 7 总流程 | - | step | - | - | - | - | pending |
+| 7 总流程 | 本提交 | step | 399492 | 31228 | 1060 | 2621404 | 0E/0W |
 | Final | - | step | - | - | - | - | pending |

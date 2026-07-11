@@ -9202,6 +9202,7 @@ bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
                                                        bool allow_box_push) {
     if (game_mode == GAME_MODE_CLASSIC) return false;
 
+    bool skip_bomb_interleave = false;
     int old_mapping_count = mapping_count;
     char old_mapping_box[MAX_BOXES];
     char old_mapping_target[MAX_BOXES];
@@ -9210,7 +9211,8 @@ bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
         old_mapping_target[i] = mapping[i].target;
     }
 
-    if (rebuild_verified_semantic_mapping(false) <= 0) {
+    int known_pairs = rebuild_verified_semantic_mapping(false);
+    if (known_pairs <= 0) {
         mapping_count = old_mapping_count;
         for (int i = 0; i < mapping_count && i < MAX_BOXES; ++i) {
             mapping[i].box = old_mapping_box[i];
@@ -9240,24 +9242,127 @@ bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
         bool prefer_next_observation = false;
         if (allow_box_push && has_unverified_object) {
             ObservationPlan next_obs;
-            if (plan_next_semantic_observation(&next_obs) && next_obs.exists &&
-                next_obs.reachable && next_obs.path_cost <= SEMANTIC_PREFIX_MAX_ACTIONS) {
-                prefer_next_observation = true;
+            if (plan_next_semantic_observation(&next_obs) && next_obs.exists) {
+                has_unverified_object = semantic_has_unverified_objects();
+                if (next_obs.reachable &&
+                    next_obs.path_cost <= SEMANTIC_PREFIX_MAX_ACTIONS) {
+                    prefer_next_observation = true;
+                    SDBG_LOG("[INTERLEAVE] reason=%s skip=progress observe-first type=%s idx=%d obs_cost=%d\n",
+                             reason ? reason : "unknown",
+                             next_obs.type == ObservationTargetType::BOX ? "box" : "target",
+                             next_obs.index,
+                             next_obs.path_cost);
+                }
+            } else {
+                has_unverified_object = semantic_has_unverified_objects();
             }
         }
 
-        if (!prefer_next_observation && bomb_count > 0) {
-            bool preid_action = false;
-            if (!semantic_preid_run_loop(&preid_action,
-                                         SEMANTIC_ROLL_PREID_INTERLEAVE_MAX_COST)) {
-                mapping_count = old_mapping_count;
-                for (int i = 0; i < mapping_count && i < MAX_BOXES; ++i) {
-                    mapping[i].box = old_mapping_box[i];
-                    mapping[i].target = old_mapping_target[i];
-                }
-                return false;
+        SimpleVector<Task> tasks;
+        bool tasks_ready = false;
+        auto ensure_tasks = [&]() -> SimpleVector<Task>& {
+            if (!tasks_ready) {
+                tasks = evaluate_tasks(pending_tasks);
+                tasks_ready = true;
             }
-            action_taken = preid_action;
+            return tasks;
+        };
+
+        if (!action_taken && allow_box_push && !has_unverified_object &&
+            focus_box_index >= 0) {
+            Task selected;
+            SubtaskResult selected_res =
+                {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+            SimpleVector<Task>& focus_tasks = ensure_tasks();
+            if (select_phase2_box_task(pending_tasks, focus_tasks,
+                                       &selected, &selected_res)) {
+                SDBG_LOG("[INTERLEAVE] reason=%s action=focused-box box=%c map=%d actions=%d target1=(%d,%d)\n",
+                         reason ? reason : "unknown",
+                         selected.id,
+                         selected.map_idx,
+                         selected_res.path.size,
+                         selected.target.x + 1,
+                         selected.target.y + 1);
+                if (execute_plan_step_by_step(selected_res.path)) {
+                    set_box_pos_by_map_idx(selected.map_idx, selected_res.new_box_pos);
+                    int bi = get_box_index_by_map_idx(selected.map_idx);
+                    if (bi >= 0 && bi < box_count &&
+                        box_reached_completion_target(bi, selected_res.new_box_pos)) {
+                        deactivate_box_by_map_idx(selected.map_idx);
+                    }
+                    player = selected_res.new_player_pos;
+                    capture_replay_frame();
+                    print_grid();
+                    action_taken = true;
+                }
+            }
+        }
+
+        if (!action_taken && bomb_count > 0 && !skip_bomb_interleave) {
+            if (prefer_next_observation && focus_target_index >= 0) {
+                SDBG_LOG("[INTERLEAVE] reason=%s skip=bomb reason=next_observation_near target_idx=%d\n",
+                         reason ? reason : "unknown",
+                         focus_target_index);
+            } else {
+                PreIdReachabilityReport physical_ready =
+                    semantic_preid_evaluate_physical_reachability();
+                if (physical_ready.perfect_matching) {
+                    SDBG_LOG("[INTERLEAVE] reason=%s skip=bomb reason=physical_perfect phys_reach=%d\n",
+                             reason ? reason : "unknown",
+                             physical_ready.reachable_count);
+                    skip_bomb_interleave = true;
+                }
+            }
+        }
+
+        if (!action_taken && bomb_count > 0 && !skip_bomb_interleave) {
+            if (!(prefer_next_observation && focus_target_index >= 0)) {
+                bool global_preid_action = false;
+                if (!semantic_preid_run_loop(&global_preid_action,
+                                             SEMANTIC_ROLL_PREID_INTERLEAVE_MAX_COST)) {
+                    mapping_count = old_mapping_count;
+                    for (int i = 0; i < mapping_count && i < MAX_BOXES; ++i) {
+                        mapping[i].box = old_mapping_box[i];
+                        mapping[i].target = old_mapping_target[i];
+                    }
+                    return false;
+                }
+                if (global_preid_action) {
+                    mapping_count = old_mapping_count;
+                    for (int i = 0; i < mapping_count && i < MAX_BOXES; ++i) {
+                        mapping[i].box = old_mapping_box[i];
+                        mapping[i].target = old_mapping_target[i];
+                    }
+                    return true;
+                }
+            }
+        }
+
+        SimpleVector<Task>* task_list = RT_NULL;
+        if ((!prefer_next_observation || focus_target_index < 0) &&
+            !action_taken) {
+            task_list = &ensure_tasks();
+        }
+        for (int i = 0; task_list && i < task_list->size && !action_taken; ++i) {
+            Task t = (*task_list)[i];
+            if (t.type != TaskType::TASK_BOMB || skip_bomb_interleave) continue;
+            if (prefer_next_observation && focus_target_index >= 0) continue;
+            int unlock_score = CLASSIC_INF_COST;
+            if (!phase2_bomb_unlocks_pending(t.target, pending_tasks,
+                                             &unlock_score)) {
+                continue;
+            }
+            SDBG_LOG("[INTERLEAVE] reason=%s action=bomb wall0=(%d,%d) wall1=(%d,%d) priority=%d unlock=%d\n",
+                     reason ? reason : "unknown",
+                     t.target.x, t.target.y,
+                     t.target.x + 1, t.target.y + 1,
+                     t.priority,
+                     unlock_score);
+            if (execute_bomb_task(t.target, true)) {
+                capture_replay_frame();
+                print_grid();
+                action_taken = true;
+            }
         }
 
         if (!action_taken && allow_box_push && !prefer_next_observation &&
@@ -9268,11 +9373,12 @@ bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
 
         if (!action_taken && allow_box_push && has_unverified_object &&
             !prefer_next_observation) {
-            SimpleVector<Task> tasks = evaluate_tasks(pending_tasks);
             Task selected;
             SubtaskResult selected_res =
                 {false, 0, -1, point(), SimpleVector<Action>(0), point()};
-            if (select_phase2_box_task(pending_tasks, tasks, &selected, &selected_res)) {
+            SimpleVector<Task>& box_tasks = ensure_tasks();
+            if (select_phase2_box_task(pending_tasks, box_tasks,
+                                       &selected, &selected_res)) {
                 SimpleVector<Action> partial;
                 point partial_box(-1, -1);
                 point partial_player(-1, -1);
@@ -9280,20 +9386,37 @@ bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
                                                    &partial_box, &partial_player)) {
                     if (semantic_try_enroute_observation_prefix(partial, "box-enroute")) {
                         action_taken = true;
-                    } else if (semantic_box_prefix_preserves_known_reachability(
-                                   pending_tasks, selected.map_idx,
-                                   partial_box, partial_player) &&
-                               execute_plan_step_by_step(partial)) {
-                        set_box_pos_by_map_idx(selected.map_idx, partial_box);
-                        int bi = get_box_index_by_map_idx(selected.map_idx);
-                        if (bi >= 0 && bi < box_count &&
-                            box_reached_completion_target(bi, partial_box)) {
-                            deactivate_box_by_map_idx(selected.map_idx);
+                    } else if (!semantic_box_prefix_preserves_known_reachability(
+                                   pending_tasks,
+                                   selected.map_idx,
+                                   partial_box,
+                                   partial_player)) {
+                        SDBG_LOG("[INTERLEAVE] reason=%s skip=box-prefix-unsafe box=%c map=%d final=(%d,%d)\n",
+                                 reason ? reason : "unknown",
+                                 selected.id,
+                                 selected.map_idx,
+                                 partial_box.x + 1,
+                                 partial_box.y + 1);
+                    } else {
+                        SDBG_LOG("[INTERLEAVE] reason=%s action=box box=%c map=%d partial_actions=%d target1=(%d,%d)\n",
+                                 reason ? reason : "unknown",
+                                 selected.id,
+                                 selected.map_idx,
+                                 partial.size,
+                                 selected.target.x + 1,
+                                 selected.target.y + 1);
+                        if (execute_plan_step_by_step(partial)) {
+                            set_box_pos_by_map_idx(selected.map_idx, partial_box);
+                            int bi = get_box_index_by_map_idx(selected.map_idx);
+                            if (bi >= 0 && bi < box_count &&
+                                box_reached_completion_target(bi, partial_box)) {
+                                deactivate_box_by_map_idx(selected.map_idx);
+                            }
+                            player = partial_player;
+                            capture_replay_frame();
+                            print_grid();
+                            action_taken = true;
                         }
-                        player = partial_player;
-                        capture_replay_frame();
-                        print_grid();
-                        action_taken = true;
                     }
                 }
             }
@@ -11424,6 +11547,28 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
                         int eval_box_reach_count = box_reach_count[box_slot];
                         const int* eval_target_reach = target_reach[target_slot];
                         int eval_target_reach_count = target_reach_count[target_slot];
+
+                        if (eval_applied_count == 0) {
+                            int cheap_added_box = 0;
+                            int cheap_added_target = 0;
+                            bool cheap_bridge =
+                                decision_delta_bridges(*eval_graph,
+                                                       *eval_delta,
+                                                       eval_box_reach,
+                                                       eval_box_reach_count,
+                                                       eval_target_reach,
+                                                       eval_target_reach_count,
+                                                       &cheap_added_box,
+                                                       &cheap_added_target);
+                            if (!cheap_bridge) {
+                                if (!overlaps_applied) {
+                                    wall_scored[di] = 1;
+                                    wall_score_cache[di] = 0;
+                                    wall_accepted[di] = 0;
+                                }
+                                continue;
+                            }
+                        }
 
                         bool direct_bridge = false;
                         int expansion_score =
@@ -13853,6 +13998,43 @@ void SemanticSolver::solve_impl() {
         }
 
         if (nearest_box.x != -1) {
+            if (target_idx >= 0) {
+                ObservationPlan phase0_plan;
+                phase0_plan.exists = true;
+                phase0_plan.reachable = true;
+                phase0_plan.type = ObservationTargetType::BOX;
+                phase0_plan.index = target_idx;
+                phase0_plan.target_pos = nearest_box;
+                phase0_plan.observe_pos = best_neighbor;
+                phase0_plan.path = best_path;
+                phase0_plan.path_cost = best_path.size > 0 ? best_path.size - 1 : 0;
+
+                ObservationPlan enroute_box_plan;
+                int enroute_path_index = -1;
+                int enroute_near_dist = -1;
+                if (semantic_find_enroute_box_observation(phase0_plan,
+                                                          &enroute_box_plan,
+                                                          &enroute_path_index,
+                                                          &enroute_near_dist) &&
+                    enroute_box_plan.path_cost < phase0_plan.path_cost) {
+                    SDBG_LOG("[PHASE0] enroute-box override idx=%d box=(%d,%d) observe=(%d,%d) original_idx=%d path_idx=%d near=%d\n",
+                             enroute_box_plan.index,
+                             enroute_box_plan.target_pos.x + 1,
+                             enroute_box_plan.target_pos.y + 1,
+                             enroute_box_plan.observe_pos.x + 1,
+                             enroute_box_plan.observe_pos.y + 1,
+                             target_idx,
+                             enroute_path_index,
+                             enroute_near_dist);
+                    target_idx = enroute_box_plan.index;
+                    nearest_box = enroute_box_plan.target_pos;
+                    best_neighbor = enroute_box_plan.observe_pos;
+                    best_path = enroute_box_plan.path;
+                    best_path_len = best_path.size;
+                    best_box_dist = heuristic(player, nearest_box);
+                    best_alignment = 0;
+                }
+            }
             solver_log("Detect Mode at Box (%d,%d)", nearest_box.x+1, nearest_box.y+1);
             SDBG_LOG("[PHASE0] selected box=(%d,%d) observe=(%d,%d) best_path.size=%d alignment=%d\n",
                        nearest_box.x + 1, nearest_box.y + 1,
@@ -14181,6 +14363,43 @@ void SemanticSolver::solve_impl() {
         }
 
         if (nearest_box.x != -1) {
+            if (target_idx >= 0) {
+                ObservationPlan phase0_plan;
+                phase0_plan.exists = true;
+                phase0_plan.reachable = true;
+                phase0_plan.type = ObservationTargetType::BOX;
+                phase0_plan.index = target_idx;
+                phase0_plan.target_pos = nearest_box;
+                phase0_plan.observe_pos = best_neighbor;
+                phase0_plan.path = best_path;
+                phase0_plan.path_cost = best_path.size > 0 ? best_path.size - 1 : 0;
+
+                ObservationPlan enroute_box_plan;
+                int enroute_path_index = -1;
+                int enroute_near_dist = -1;
+                if (semantic_find_enroute_box_observation(phase0_plan,
+                                                          &enroute_box_plan,
+                                                          &enroute_path_index,
+                                                          &enroute_near_dist) &&
+                    enroute_box_plan.path_cost < phase0_plan.path_cost) {
+                    SDBG_LOG("[PHASE0] enroute-box override idx=%d box=(%d,%d) observe=(%d,%d) original_idx=%d path_idx=%d near=%d\n",
+                             enroute_box_plan.index,
+                             enroute_box_plan.target_pos.x + 1,
+                             enroute_box_plan.target_pos.y + 1,
+                             enroute_box_plan.observe_pos.x + 1,
+                             enroute_box_plan.observe_pos.y + 1,
+                             target_idx,
+                             enroute_path_index,
+                             enroute_near_dist);
+                    target_idx = enroute_box_plan.index;
+                    nearest_box = enroute_box_plan.target_pos;
+                    best_neighbor = enroute_box_plan.observe_pos;
+                    best_path = enroute_box_plan.path;
+                    best_path_len = best_path.size;
+                    best_box_dist = heuristic(player, nearest_box);
+                    best_alignment = 0;
+                }
+            }
             solver_log("Detect Mode at Box (%d,%d)", nearest_box.x+1, nearest_box.y+1);
             SDBG_LOG("[PHASE0] selected box=(%d,%d) observe=(%d,%d) best_path.size=%d alignment=%d\n",
                        nearest_box.x + 1, nearest_box.y + 1,
@@ -14527,6 +14746,25 @@ void SemanticSolver::solve_impl() {
                 return;
             }
 
+            int plan_walk_cost = plan.path_cost;
+            if (plan.path.size > 0) {
+                plan_walk_cost = 0;
+                for (int pi = 1; pi < plan.path.size; ++pi) {
+                    plan_walk_cost += abs(plan.path[pi].x - plan.path[pi - 1].x) +
+                                      abs(plan.path[pi].y - plan.path[pi - 1].y);
+                }
+            }
+            if (plan_walk_cost >= SEMANTIC_ROLL_PREID_MIN_OBS_COST &&
+                !semantic_should_defer_bomb_for_observation(plan_walk_cost) &&
+                try_observation_bomb_unblock(plan)) {
+                SDBG_LOG("[OBS-P1] bomb cost-reduction applied, replanning observation\n");
+                continue;
+            }
+
+            if (semantic_try_phase1_enroute_observation_prefix(plan)) {
+                continue;
+            }
+
             if (!dry_run) {
                 solver_log("Pre-switch to %s Model before move...", observation_plan_model_name(is_box));
                 rt_snprintf(last_action_status, sizeof(last_action_status), "P1 pre-switch %s",
@@ -14787,6 +15025,25 @@ void SemanticSolver::solve_impl() {
                            target_pos.x + 1, target_pos.y + 1);
                 if (!dry_run) buzzer_try_send(3);
                 return;
+            }
+
+            int plan_walk_cost = plan.path_cost;
+            if (plan.path.size > 0) {
+                plan_walk_cost = 0;
+                for (int pi = 1; pi < plan.path.size; ++pi) {
+                    plan_walk_cost += abs(plan.path[pi].x - plan.path[pi - 1].x) +
+                                      abs(plan.path[pi].y - plan.path[pi - 1].y);
+                }
+            }
+            if (plan_walk_cost >= SEMANTIC_ROLL_PREID_MIN_OBS_COST &&
+                !semantic_should_defer_bomb_for_observation(plan_walk_cost) &&
+                try_observation_bomb_unblock(plan)) {
+                SDBG_LOG("[OBS-P1] bomb cost-reduction applied, replanning observation\n");
+                continue;
+            }
+
+            if (semantic_try_phase1_enroute_observation_prefix(plan)) {
+                continue;
             }
 
             if (!dry_run) {
