@@ -93,6 +93,8 @@
 #define SEMANTIC_PREID_MAX_BOMBS_USED      16
 #define SEMANTIC_PREID_MIN_REMAINING_BOMBS 0
 #define SEMANTIC_PREID_MAX_BOMB_COST       120
+#define SEMANTIC_PREID_NEAR_BOMB_WALL_RADIUS   7
+#define SEMANTIC_PREID_NEAR_BOMB_WALL_LIMIT    8
 #define SEMANTIC_PREID_GRAPH_PERFECT_VERIFY_LIMIT 4
 #define SEMANTIC_ROLL_PREID_MIN_OBS_COST       8
 #define SEMANTIC_ROLL_PREID_INTERLEAVE_MAX_COST 64
@@ -339,6 +341,12 @@
 #define PHASE2_BEAM_TOPK                3
 #define PHASE2_LOOKAHEAD_REMAIN_WEIGHT  1
 #define PHASE2_SEQUENCE_LOOKAHEAD_DEPTH 2
+
+#define SEMANTIC_RESIDUAL_BOMB_MIN_GAIN        6
+#define SEMANTIC_RESIDUAL_NEAR_BOMB_MIN_GAIN   24
+#define SEMANTIC_RESIDUAL_NEAR_BOMB_SAVE_RATIO 2
+#define ENABLE_SEMANTIC_RESIDUAL_BOMB_GAIN     1
+#define SEMANTIC_RESIDUAL_BOMB_EVAL_LIMIT      4
 
 // 转向惩罚：A* 每次变换推箱方向，g-cost 加此值。
 //   让 A* 代价函数本身偏好 L 型直行路径，而非仅依赖搜索顺序的弱 tiebreaker。
@@ -1017,6 +1025,8 @@ private:
                                         int* best_next_map_idx);
     int semantic_estimate_pending_total_cost(const SimpleVector<int>& pending_tasks,
                                              bool* all_solvable);
+    bool semantic_try_residual_bomb_gain(const SimpleVector<int>& pending_tasks);
+    bool semantic_try_phase1_residual_bomb_gain(int next_observation_cost);
     bool select_phase2_box_task(const SimpleVector<int>& pending_tasks,
                                 const SimpleVector<Task>& tasks,
                                 Task* selected,
@@ -1098,7 +1108,9 @@ private:
               path(0) {}
     };
 
-    bool execute_bomb_task(point target_wall);
+    bool execute_bomb_task(point target_wall,
+                           bool allow_observation_prefix = false,
+                           bool* interrupted_for_observation = RT_NULL);
     bool phase2_bomb_unlocks_pending(point target_wall,
                                      const SimpleVector<int>& pending_tasks,
                                      int* unlock_score);
@@ -1137,6 +1149,7 @@ private:
     bool semantic_find_current_observation(ObservationPlan* out_plan);
     bool semantic_box_verified_at(point pos) const;
     bool semantic_target_verified_at(point pos) const;
+    bool semantic_should_defer_bomb_for_observation(int next_observation_cost) const;
     bool semantic_find_enroute_box_observation(const ObservationPlan& plan,
                                                ObservationPlan* out_plan,
                                                int* out_path_index,

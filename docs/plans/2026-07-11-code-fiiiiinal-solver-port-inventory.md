@@ -72,12 +72,12 @@
 
 | 状态 | 快照符号 | 目标处理 | 证据 |
 |---|---|---|---|
-| pending | `semantic_should_defer_bomb_for_observation` | 迁移 | source cpp:6032 |
-| pending | `semantic_try_residual_bomb_gain` | 迁移 | source cpp:7457 |
-| pending | `semantic_try_phase1_residual_bomb_gain` | 迁移 | source cpp:7728 |
-| pending | `execute_bomb_task` 观察中断接口 | 只适配规划外壳，保留当前物理执行体 | source cpp:8960 |
-| pending | `SEMANTIC_RESIDUAL_*` | 迁移纯规划常量 | source h:239 |
-| pending | `SEMANTIC_PREID_NEAR_BOMB_*` | 迁移纯规划常量 | source h:85 |
+| ported | `semantic_should_defer_bomb_for_observation` | 已迁移邻近/低成本观察优先门禁 | cpp:`semantic_should_defer_bomb_for_observation` |
+| ported | `semantic_try_residual_bomb_gain` | 已迁移路径墙与近炸弹墙残余收益，候选池和实际评估均有界 | cpp:`semantic_try_residual_bomb_gain` |
+| ported | `semantic_try_phase1_residual_bomb_gain` | 已迁移 64 项完整状态 skip memo 与 Phase 1 接入 | cpp:`semantic_try_phase1_residual_bomb_gain` |
+| ported | `execute_bomb_task` 观察中断接口 | 规划阶段可在安全 checkpoint 截断，物理爆炸仍走当前 step 执行体 | cpp:`execute_bomb_task` |
+| ported | `SEMANTIC_RESIDUAL_*` | 已迁移残余收益、近炸弹强门槛与评估上限 | h:`SEMANTIC_RESIDUAL_*` |
+| ported | `SEMANTIC_PREID_NEAR_BOMB_*` | 已迁移半径 7、最多 8 个近炸弹墙 fallback 候选 | h:`SEMANTIC_PREID_NEAR_BOMB_*`; cpp:`semantic_preid_pick_bomb_candidate` |
 
 ### 能力簇 6：Classic 决策
 
@@ -176,7 +176,7 @@
 | PP 链删除 | 本提交 | step-only | 365436 | 31108 | 1060 | 2621404 | 0E/0W |
 | 3 语义交织 | 本提交 | step | 373100 | 31140 | 1060 | 2621404 | 0E/0W |
 | 4 Phase 2 | 本提交 | step | 378020 | 31140 | 1060 | 2621404 | 0E/0W |
-| 5 Semantic TNT | - | step | - | - | - | - | pending |
+| 5 Semantic TNT | 本提交 | step | 389420 | 31176 | 1060 | 2621404 | 0E/0W |
 | 6 Classic | - | step | - | - | - | - | pending |
 | 7 总流程 | - | step | - | - | - | - | pending |
 | Final | - | step | - | - | - | - | pending |
