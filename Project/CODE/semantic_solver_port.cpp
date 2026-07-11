@@ -8,7 +8,7 @@
 // 也用于判定"初始误差 < 此值则跳过旋转"。
 // 原值 2.0f 字面量, 2026-06-03 改为宏便于统一调参。
 // 与漂移补偿的 TURN_DRIFT_RETURN_THRESHOLD_DEG (语义不同) 各自独立。
-#define TURN_ARRIVAL_THRESHOLD_DEG  (0.5f)
+#define TURN_ARRIVAL_THRESHOLD_DEG  (0.2f)
 
 // 二次发车前 current_angle 漂移补偿(度): 第一关推完后陀螺仪会有累计漂移,
 // 二次发车前在 current_angle 上手动加一个 bias, 让新航向更接近"物理真值"。
@@ -28,10 +28,10 @@
 //   只在任务执行链路生效 (turn_to_face_static 路径);
 //   不影响 solver_test_turn_angle_only 测试入口, 后者直接调 turn_to_angle.
 //   不转 (|delta| < 0.5°): 不补偿.
-#define TURN_FACE_BIAS_90_CW_DEG     (0.75f)  // 顺时针 90° 旋转前, current_angle -= 此值
-#define TURN_FACE_BIAS_90_CCW_DEG    (0.8f)   // 逆时针 90° 旋转前, current_angle += 此值
-#define TURN_FACE_BIAS_180_CW_DEG    (1.0f)   // 顺时针 180° 旋转前, current_angle -= 此值
-#define TURN_FACE_BIAS_180_CCW_DEG   (1.0f)   // 逆时针 180° 旋转前, current_angle += 此值
+#define TURN_FACE_BIAS_90_CW_DEG     (0.0f)  // 顺时针 90° 旋转前, current_angle -= 此值
+#define TURN_FACE_BIAS_90_CCW_DEG    (0.0f)   // 逆时针 90° 旋转前, current_angle += 此值
+#define TURN_FACE_BIAS_180_CW_DEG    (0.0f)   // 顺时针 180° 旋转前, current_angle -= 此值
+#define TURN_FACE_BIAS_180_CCW_DEG   (0.0f)   // 逆时针 180° 旋转前, current_angle += 此值
 //------------------------------------------------
 
 extern "C" {
