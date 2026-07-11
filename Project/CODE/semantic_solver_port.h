@@ -68,6 +68,14 @@
 // Phase 1 观察点不可达时的炸弹开路候选限制。
 // 只评估目标周边观察位的穿墙路径前若干个墙，保持 RT1064 上计算有界。
 #define SEMANTIC_OBSERVE_BOMB_CAND_LIMIT       64
+
+// 未完全识别阶段只执行所有候选目标都同意的短推箱公共前缀。
+// 每次物理提交后立即回到 Phase 1 规划入口，禁止消费旧计划尾部。
+#define ENABLE_SEMANTIC_UNCERTAIN_BOX_PREFIX   1
+#define SEMANTIC_PREFIX_BOX_CAND_LIMIT         3
+#define SEMANTIC_PREFIX_TARGET_CAND_LIMIT      4
+#define SEMANTIC_PREFIX_MIN_PUSHES             1
+#define SEMANTIC_PREFIX_MAX_ACTIONS            24
 // ========================================================================
 // frommao decision-graph + PreID 移植 (Phase 1, 2026-06-23)
 // 默认 3 个总开关全 1 (生产配置, 2026-06-23 烧板 #2 验证 C 档 map_2/3/4 全 PASS).
@@ -86,6 +94,8 @@
 #define SEMANTIC_PREID_MIN_REMAINING_BOMBS 0
 #define SEMANTIC_PREID_MAX_BOMB_COST       120
 #define SEMANTIC_PREID_GRAPH_PERFECT_VERIFY_LIMIT 4
+#define SEMANTIC_ROLL_PREID_MIN_OBS_COST       8
+#define SEMANTIC_ROLL_PREID_INTERLEAVE_MAX_COST 64
 
 // 观察路径优化: 1=尝试 L 形路径 (行列/列行优先) 替代 BFS, 0=原 BFS 路径
 // L 形路径保证最少转弯 (≤1 次) 且步数不变, 对开放地图可减少路径抖动
@@ -810,6 +820,7 @@ public:
     // Classic 贪心求解时优先推该箱，避免"下方观察→绕到上方推"的浪费。
     int phase0_observed_box_idx;
     point phase0_observe_pos;
+    int phase1_recent_box_idx;
 
     bool dry_run;    // dry-run mode: skip all hardware interaction, keep planning logic
     bool debug_stats; // sdbg 专用：打印 subtask iters/max_open 统计到串口；默认 false 不加负担
@@ -1000,6 +1011,28 @@ private:
                                 const SimpleVector<Task>& tasks,
                                 Task* selected,
                                 SubtaskResult* selected_result);
+    int rebuild_verified_semantic_mapping(bool require_all);
+    bool truncate_to_first_push_segment(const SimpleVector<Action>& full_path,
+                                        SimpleVector<Action>* truncated,
+                                        point* final_box_pos,
+                                        point* final_player_pos) const;
+    bool truncate_to_common_push_prefix(const SimpleVector<Action>& reference,
+                                        const SimpleVector<Action>& candidate,
+                                        int* common_push_count,
+                                        int* common_action_count) const;
+    bool semantic_try_uncertain_box_prefix(const char* reason,
+                                           int focus_box_index = -1,
+                                           int focus_target_index = -1);
+    bool semantic_try_enroute_observation_prefix(const SimpleVector<Action>& plan,
+                                                 const char* reason);
+    bool semantic_box_prefix_preserves_known_reachability(const SimpleVector<int>& pending_tasks,
+                                                          int changed_map_idx,
+                                                          point changed_box_pos,
+                                                          point changed_player);
+    bool semantic_try_interleaved_progress(const char* reason,
+                                           int focus_box_index = -1,
+                                           int focus_target_index = -1,
+                                           bool allow_box_push = true);
 
     struct BufferResult {
         bool success;
@@ -1321,7 +1354,8 @@ private:
     mutable uint32_t decision_cache_hash;
     mutable bool decision_cache_valid;
 
-    bool semantic_preid_run_loop();
+    bool semantic_preid_run_loop(bool* action_taken = RT_NULL,
+                                 int max_candidate_cost = 100000000);
     PreIdReachabilityReport semantic_preid_evaluate_reachability();
     PreIdReachabilityReport semantic_preid_evaluate_physical_reachability();
     bool semantic_preid_augment_match(int box_slot,

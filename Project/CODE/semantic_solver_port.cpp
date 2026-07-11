@@ -2294,6 +2294,7 @@ SemanticSolver::SemanticSolver(const char* map_str) {
     game_mode = g_game_mode;
     phase0_observed_box_idx = -1;
     phase0_observe_pos = point(-1, -1);
+    phase1_recent_box_idx = -1;
     dry_run = false;
     debug_stats = false;
     last_subtask_deadlock_prunes = 0;
@@ -8104,6 +8105,577 @@ bool SemanticSolver::select_phase2_box_task(const SimpleVector<int>& pending_tas
     return true;
 }
 
+int SemanticSolver::rebuild_verified_semantic_mapping(bool require_all) {
+    mapping_count = 0;
+    bool target_used[MAX_TARGETS] = {0};
+    int active_count = 0;
+
+    for (int b = 0; b < box_count; ++b) {
+        if (!boxes[b].active) continue;
+        ++active_count;
+        if (!boxes[b].verified || boxes[b].real_id < 'A' || boxes[b].real_id > 'J') {
+            continue;
+        }
+
+        char target_real_id = (char)('0' + (boxes[b].real_id - 'A'));
+        for (int t = 0; t < target_count; ++t) {
+            if (target_used[t]) continue;
+            if (!targets[t].verified || targets[t].real_id != target_real_id) continue;
+            if (mapping_count >= MAX_BOXES) break;
+            mapping[mapping_count].box = boxes[b].id;
+            mapping[mapping_count].target = targets[t].id;
+            ++mapping_count;
+            target_used[t] = true;
+            break;
+        }
+    }
+
+    if (require_all && mapping_count < active_count) return mapping_count;
+    return mapping_count;
+}
+
+bool SemanticSolver::truncate_to_first_push_segment(
+    const SimpleVector<Action>& full_path,
+    SimpleVector<Action>* truncated,
+    point* final_box_pos,
+    point* final_player_pos) const {
+    if (!truncated) return false;
+    truncated->clear();
+
+    bool seen_push = false;
+    char push_box = 0;
+    point last_box(-1, -1);
+    point last_player = player;
+
+    for (int i = 0; i < full_path.size; ++i) {
+        Action a = full_path[i];
+        if (!seen_push) {
+            truncated->push_back(a);
+            if (a.type == ActionType::MOVE) {
+                last_player = a.pos;
+                continue;
+            }
+            if (a.type == ActionType::PUSH) {
+                seen_push = true;
+                push_box = a.box_char;
+                last_box = a.pos;
+                last_player = a.player_to;
+                continue;
+            }
+            if (a.type == ActionType::EXPLODE) {
+                last_player = a.player_to;
+                break;
+            }
+            continue;
+        }
+
+        if (a.type != ActionType::PUSH || a.box_char != push_box) break;
+        truncated->push_back(a);
+        last_box = a.pos;
+        last_player = a.player_to;
+    }
+
+    if (!seen_push) {
+        truncated->clear();
+        return false;
+    }
+    if (final_box_pos) *final_box_pos = last_box;
+    if (final_player_pos) *final_player_pos = last_player;
+    return truncated->size > 0;
+}
+
+bool SemanticSolver::truncate_to_common_push_prefix(
+    const SimpleVector<Action>& reference,
+    const SimpleVector<Action>& candidate,
+    int* common_push_count,
+    int* common_action_count) const {
+    if (common_push_count) *common_push_count = 0;
+    if (common_action_count) *common_action_count = 0;
+
+    int ref_first = -1;
+    int cand_first = -1;
+    for (int i = 0; i < reference.size; ++i) {
+        if (reference[i].type == ActionType::PUSH) {
+            ref_first = i;
+            break;
+        }
+    }
+    for (int i = 0; i < candidate.size; ++i) {
+        if (candidate[i].type == ActionType::PUSH) {
+            cand_first = i;
+            break;
+        }
+    }
+    if (ref_first < 0 || cand_first < 0) return false;
+
+    int common = 0;
+    while (ref_first + common < reference.size &&
+           cand_first + common < candidate.size) {
+        const Action& ra = reference[ref_first + common];
+        const Action& ca = candidate[cand_first + common];
+        if (ra.type != ActionType::PUSH || ca.type != ActionType::PUSH) break;
+        if (!(ra.pos == ca.pos) || !(ra.player_to == ca.player_to)) break;
+        ++common;
+    }
+
+    if (common <= 0) return false;
+    if (common_push_count) *common_push_count = common;
+    if (common_action_count) *common_action_count = ref_first + common;
+    return true;
+}
+
+bool SemanticSolver::semantic_try_uncertain_box_prefix(const char* reason,
+                                                       int focus_box_index,
+                                                       int focus_target_index) {
+#if !ENABLE_SEMANTIC_UNCERTAIN_BOX_PREFIX
+    return false;
+#else
+    if (game_mode == GAME_MODE_CLASSIC) return false;
+
+    bool has_unverified_target = false;
+    for (int t = 0; t < target_count; ++t) {
+        if (!targets[t].verified) {
+            has_unverified_target = true;
+            break;
+        }
+    }
+    if (!has_unverified_target) return false;
+
+    int box_order[MAX_BOXES];
+    int box_order_count = 0;
+    for (int b = 0; b < box_count; ++b) {
+        if (!boxes[b].active) continue;
+        if (!boxes[b].verified || boxes[b].real_id < 'A' || boxes[b].real_id > 'J') continue;
+        if (focus_box_index >= 0 && b != focus_box_index) continue;
+        if (box_order_count < MAX_BOXES) box_order[box_order_count++] = b;
+    }
+    if (box_order_count <= 0) return false;
+
+    for (int i = 0; i < box_order_count - 1; ++i) {
+        for (int j = i + 1; j < box_order_count; ++j) {
+            int bi = box_order[i];
+            int bj = box_order[j];
+            int si = heuristic(player, boxes[bi].pos);
+            int sj = heuristic(player, boxes[bj].pos);
+            if (focus_box_index >= 0) {
+                if (bi == focus_box_index) si -= 1000;
+                if (bj == focus_box_index) sj -= 1000;
+            }
+            if (focus_target_index >= 0 && focus_target_index < target_count &&
+                targets[focus_target_index].verified) {
+                char tr = targets[focus_target_index].real_id;
+                if (tr >= '0' && tr <= '9') {
+                    char bi_expected = (char)('0' + (boxes[bi].real_id - 'A'));
+                    char bj_expected = (char)('0' + (boxes[bj].real_id - 'A'));
+                    if (bi_expected == tr) si -= 500;
+                    if (bj_expected == tr) sj -= 500;
+                }
+            }
+            if (sj < si) {
+                int tmp = box_order[i];
+                box_order[i] = box_order[j];
+                box_order[j] = tmp;
+            }
+        }
+    }
+
+    SimpleVector<Action> best_partial(0);
+    int best_box = -1;
+    point best_final_box(-1, -1);
+    point best_final_player(-1, -1);
+    int best_score = CLASSIC_INF_COST;
+    int best_pushes = 0;
+    int evaluated_boxes = 0;
+
+    for (int oi = 0; oi < box_order_count; ++oi) {
+        if (evaluated_boxes >= SEMANTIC_PREFIX_BOX_CAND_LIMIT) break;
+        int b = box_order[oi];
+        ++evaluated_boxes;
+
+        point box_pos = boxes[b].pos;
+        if (box_reached_completion_target(b, box_pos)) continue;
+
+        char expected_target_real = (char)('0' + (boxes[b].real_id - 'A'));
+        bool expected_target_verified = false;
+        for (int t = 0; t < target_count; ++t) {
+            if (targets[t].verified && targets[t].real_id == expected_target_real) {
+                expected_target_verified = true;
+                break;
+            }
+        }
+        if (expected_target_verified) continue;
+
+        int target_order[MAX_TARGETS];
+        int target_order_count = 0;
+        for (int t = 0; t < target_count; ++t) {
+            if (targets[t].verified) continue;
+            if (target_order_count < MAX_TARGETS) target_order[target_order_count++] = t;
+        }
+        if (target_order_count < 2) continue;
+
+        for (int i = 0; i < target_order_count - 1; ++i) {
+            for (int j = i + 1; j < target_order_count; ++j) {
+                int ti = target_order[i];
+                int tj = target_order[j];
+                int si = heuristic(box_pos, targets[ti].pos);
+                int sj = heuristic(box_pos, targets[tj].pos);
+                if (focus_target_index >= 0) {
+                    if (ti == focus_target_index) si -= 1000;
+                    if (tj == focus_target_index) sj -= 1000;
+                }
+                if (sj < si) {
+                    int tmp = target_order[i];
+                    target_order[i] = target_order[j];
+                    target_order[j] = tmp;
+                }
+            }
+        }
+        if (target_order_count > SEMANTIC_PREFIX_TARGET_CAND_LIMIT) {
+            target_order_count = SEMANTIC_PREFIX_TARGET_CAND_LIMIT;
+        }
+
+        SimpleVector<Action> reference_path(0);
+        bool have_reference = false;
+        int common_pushes = 0;
+        int common_actions = 0;
+        int success_count = 0;
+        int fail_count = 0;
+
+        for (int ti = 0; ti < target_order_count; ++ti) {
+            SubtaskResult res = solve_subtask_by_pos(box_pos, targets[target_order[ti]].pos);
+            if (!res.success) {
+                ++fail_count;
+                continue;
+            }
+
+            int cand_pushes = 0;
+            int cand_actions = 0;
+            if (!truncate_to_common_push_prefix(res.path, res.path,
+                                                &cand_pushes, &cand_actions)) {
+                ++fail_count;
+                continue;
+            }
+
+            if (!have_reference) {
+                reference_path = res.path;
+                common_pushes = cand_pushes;
+                common_actions = cand_actions;
+                have_reference = true;
+            } else {
+                int next_pushes = 0;
+                int next_actions = 0;
+                if (!truncate_to_common_push_prefix(reference_path, res.path,
+                                                    &next_pushes, &next_actions)) {
+                    common_pushes = 0;
+                    common_actions = 0;
+                    break;
+                }
+                if (next_pushes < common_pushes) {
+                    common_pushes = next_pushes;
+                    common_actions = next_actions;
+                }
+            }
+            ++success_count;
+        }
+
+        if (!have_reference || success_count < 2 ||
+            common_pushes < SEMANTIC_PREFIX_MIN_PUSHES) continue;
+        if (common_actions <= 0 || common_actions > SEMANTIC_PREFIX_MAX_ACTIONS) continue;
+
+        SimpleVector<Action> partial(0);
+        point final_box = box_pos;
+        point final_player = player;
+        for (int ai = 0; ai < common_actions && ai < reference_path.size; ++ai) {
+            Action a = reference_path[ai];
+            partial.push_back(a);
+            if (a.type == ActionType::MOVE) {
+                final_player = a.pos;
+            } else if (a.type == ActionType::PUSH) {
+                final_box = a.pos;
+                final_player = a.player_to;
+            }
+        }
+        if (partial.empty()) continue;
+
+        bool lands_on_target = false;
+        for (int t = 0; t < target_count; ++t) {
+            if (targets[t].pos == final_box) {
+                lands_on_target = true;
+                break;
+            }
+        }
+        if (lands_on_target) continue;
+
+        bool dead_for_any_candidate = false;
+        for (int ti = 0; ti < target_order_count; ++ti) {
+            if (is_box_deadlocked_for_target(final_box,
+                                             targets[target_order[ti]].pos)) {
+                dead_for_any_candidate = true;
+                break;
+            }
+        }
+        if (dead_for_any_candidate) continue;
+
+        int score = score_plan_actions(partial)
+                  + heuristic(player, box_pos) * PLAN_COST_MOVE_STEP
+                  + fail_count * 20;
+        if (score < best_score) {
+            best_score = score;
+            best_box = b;
+            best_final_box = final_box;
+            best_final_player = final_player;
+            best_pushes = common_pushes;
+            best_partial = partial;
+        }
+    }
+
+    if (best_box < 0 || best_partial.empty()) return false;
+
+    SDBG_LOG("[ROLL-PREFIX] reason=%s box=%c real=%c actions=%d pushes=%d final=(%d,%d) score=%d\n",
+             reason ? reason : "unknown", boxes[best_box].id,
+             boxes[best_box].real_id, best_partial.size, best_pushes,
+             best_final_box.x + 1, best_final_box.y + 1, best_score);
+
+    if (!execute_plan_step_by_step(best_partial)) return false;
+    if (best_box < box_count && boxes[best_box].active) {
+        boxes[best_box].pos = best_final_box;
+    }
+    player = best_final_player;
+    decision_invalidate_cache();
+    s_cached_goal_target = {-1, -1};
+    capture_replay_frame();
+    print_grid();
+    return true;
+#endif
+}
+
+bool SemanticSolver::semantic_try_enroute_observation_prefix(
+    const SimpleVector<Action>& plan,
+    const char* reason) {
+    if (game_mode == GAME_MODE_CLASSIC || plan.empty()) return false;
+
+    int best_action_index = -1;
+    bool best_is_box = false;
+    int best_obj_index = -1;
+    point best_observe(-1, -1);
+    int best_rank = 999999999;
+    point sim_player = player;
+    bool allow_target_interrupt = !(reason && strcmp(reason, "bomb-enroute") == 0);
+
+    auto consider_observe_position = [&](int action_index) -> bool {
+        bool found = false;
+        for (int b = 0; b < box_count; ++b) {
+            if (!boxes[b].active || boxes[b].verified) continue;
+            if (heuristic(sim_player, boxes[b].pos) != 1) continue;
+            int rank = action_index * 100 + (boxes[b].id >= 'A' ? boxes[b].id - 'A' : b);
+            if (rank >= best_rank) continue;
+            best_action_index = action_index;
+            best_is_box = true;
+            best_obj_index = b;
+            best_observe = sim_player;
+            best_rank = rank;
+            found = true;
+        }
+        for (int t = 0; t < target_count; ++t) {
+            if (!allow_target_interrupt) break;
+            if (targets[t].verified || heuristic(sim_player, targets[t].pos) != 1) continue;
+            int rank = action_index * 100 + 50 +
+                       (targets[t].id >= '0' ? targets[t].id - '0' : t);
+            if (rank >= best_rank) continue;
+            best_action_index = action_index;
+            best_is_box = false;
+            best_obj_index = t;
+            best_observe = sim_player;
+            best_rank = rank;
+            found = true;
+        }
+        return found;
+    };
+
+    consider_observe_position(-1);
+    for (int ai = 0; ai < plan.size; ++ai) {
+        const Action& a = plan[ai];
+        bool safe_checkpoint = false;
+        if (a.type == ActionType::MOVE) {
+            sim_player = a.pos;
+            safe_checkpoint = true;
+        } else if (a.type == ActionType::PUSH) {
+            sim_player = a.player_to;
+            bool next_same_push =
+                ai + 1 < plan.size && plan[ai + 1].type == ActionType::PUSH &&
+                plan[ai + 1].box_char == a.box_char;
+            bool next_is_bomb_explode =
+                a.box_char == '*' && ai + 1 < plan.size &&
+                plan[ai + 1].type == ActionType::EXPLODE;
+            safe_checkpoint = !next_same_push && !next_is_bomb_explode;
+        } else if (a.type == ActionType::EXPLODE) {
+            sim_player = a.player_to;
+            safe_checkpoint = true;
+        }
+        if (safe_checkpoint && consider_observe_position(ai)) break;
+    }
+    if (best_action_index < 0) return false;
+
+    SimpleVector<Action> prefix(0);
+    for (int i = 0; i <= best_action_index && i < plan.size; ++i) {
+        prefix.push_back(plan[i]);
+    }
+    if (prefix.empty() && !(player == best_observe)) return false;
+
+    SDBG_LOG("[ROLL-OBS] reason=%s type=%s idx=%d observe=(%d,%d) prefix_actions=%d\n",
+             reason ? reason : "unknown", best_is_box ? "box" : "target",
+             best_obj_index, best_observe.x + 1, best_observe.y + 1, prefix.size);
+    if (!prefix.empty() && !execute_plan_step_by_step(prefix)) return false;
+    player = best_observe;
+    capture_replay_frame();
+    print_grid();
+    return true;
+}
+
+bool SemanticSolver::semantic_box_prefix_preserves_known_reachability(
+    const SimpleVector<int>& pending_tasks,
+    int changed_map_idx,
+    point changed_box_pos,
+    point changed_player) {
+    if (changed_map_idx < 0 || changed_map_idx >= mapping_count) return false;
+    int changed_box_idx = get_box_index_by_map_idx(changed_map_idx);
+    if (changed_box_idx < 0 || changed_box_idx >= box_count) return false;
+
+    point saved_player = player;
+    point saved_box_pos = boxes[changed_box_idx].pos;
+    player = changed_player;
+    boxes[changed_box_idx].pos = changed_box_pos;
+
+    bool ok = true;
+    for (int i = 0; i < pending_tasks.size && ok; ++i) {
+        int m = pending_tasks[i];
+        if (m < 0 || m >= mapping_count) continue;
+        int bi = get_box_index_by_map_idx(m);
+        if (bi < 0 || bi >= box_count || !boxes[bi].active) continue;
+        if (m == changed_map_idx && box_reached_completion_target(bi, changed_box_pos)) continue;
+        if (!solve_subtask(mapping[m].box, m).success) ok = false;
+    }
+
+    boxes[changed_box_idx].pos = saved_box_pos;
+    player = saved_player;
+    s_cached_goal_target = {-1, -1};
+    return ok;
+}
+
+bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
+                                                       int focus_box_index,
+                                                       int focus_target_index,
+                                                       bool allow_box_push) {
+    if (game_mode == GAME_MODE_CLASSIC) return false;
+
+    int old_mapping_count = mapping_count;
+    char old_mapping_box[MAX_BOXES];
+    char old_mapping_target[MAX_BOXES];
+    for (int i = 0; i < mapping_count && i < MAX_BOXES; ++i) {
+        old_mapping_box[i] = mapping[i].box;
+        old_mapping_target[i] = mapping[i].target;
+    }
+
+    if (rebuild_verified_semantic_mapping(false) <= 0) {
+        mapping_count = old_mapping_count;
+        for (int i = 0; i < mapping_count && i < MAX_BOXES; ++i) {
+            mapping[i].box = old_mapping_box[i];
+            mapping[i].target = old_mapping_target[i];
+        }
+        return false;
+    }
+
+    SimpleVector<int> pending_tasks;
+    for (int m = 0; m < mapping_count; ++m) {
+        int bi = get_box_index_by_map_idx(m);
+        bool focus_match = focus_box_index >= 0
+            ? bi == focus_box_index
+            : (focus_target_index >= 0 && focus_target_index < target_count &&
+               get_target_pos_by_map_idx(m) == targets[focus_target_index].pos);
+        if (!focus_match) continue;
+        point bp = get_box_pos_by_map_idx(m);
+        point tp = get_target_pos_by_map_idx(m);
+        if (bp.x < 0 || tp.x < 0) continue;
+        if (bi >= 0 && bi < box_count && box_reached_completion_target(bi, bp)) continue;
+        pending_tasks.push_back(m);
+    }
+
+    bool action_taken = false;
+    if (!pending_tasks.empty()) {
+        bool has_unverified_object = semantic_has_unverified_objects();
+        bool prefer_next_observation = false;
+        if (allow_box_push && has_unverified_object) {
+            ObservationPlan next_obs;
+            if (plan_next_semantic_observation(&next_obs) && next_obs.exists &&
+                next_obs.reachable && next_obs.path_cost <= SEMANTIC_PREFIX_MAX_ACTIONS) {
+                prefer_next_observation = true;
+            }
+        }
+
+        if (!prefer_next_observation && bomb_count > 0) {
+            bool preid_action = false;
+            if (!semantic_preid_run_loop(&preid_action,
+                                         SEMANTIC_ROLL_PREID_INTERLEAVE_MAX_COST)) {
+                mapping_count = old_mapping_count;
+                for (int i = 0; i < mapping_count && i < MAX_BOXES; ++i) {
+                    mapping[i].box = old_mapping_box[i];
+                    mapping[i].target = old_mapping_target[i];
+                }
+                return false;
+            }
+            action_taken = preid_action;
+        }
+
+        if (!action_taken && allow_box_push && !prefer_next_observation &&
+            semantic_try_uncertain_box_prefix(reason, focus_box_index,
+                                              focus_target_index)) {
+            action_taken = true;
+        }
+
+        if (!action_taken && allow_box_push && has_unverified_object &&
+            !prefer_next_observation) {
+            SimpleVector<Task> tasks = evaluate_tasks(pending_tasks);
+            Task selected;
+            SubtaskResult selected_res =
+                {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+            if (select_phase2_box_task(pending_tasks, tasks, &selected, &selected_res)) {
+                SimpleVector<Action> partial;
+                point partial_box(-1, -1);
+                point partial_player(-1, -1);
+                if (truncate_to_first_push_segment(selected_res.path, &partial,
+                                                   &partial_box, &partial_player)) {
+                    if (semantic_try_enroute_observation_prefix(partial, "box-enroute")) {
+                        action_taken = true;
+                    } else if (semantic_box_prefix_preserves_known_reachability(
+                                   pending_tasks, selected.map_idx,
+                                   partial_box, partial_player) &&
+                               execute_plan_step_by_step(partial)) {
+                        set_box_pos_by_map_idx(selected.map_idx, partial_box);
+                        int bi = get_box_index_by_map_idx(selected.map_idx);
+                        if (bi >= 0 && bi < box_count &&
+                            box_reached_completion_target(bi, partial_box)) {
+                            deactivate_box_by_map_idx(selected.map_idx);
+                        }
+                        player = partial_player;
+                        decision_invalidate_cache();
+                        s_cached_goal_target = {-1, -1};
+                        capture_replay_frame();
+                        print_grid();
+                        action_taken = true;
+                    }
+                }
+            }
+        }
+    }
+
+    mapping_count = old_mapping_count;
+    for (int i = 0; i < mapping_count && i < MAX_BOXES; ++i) {
+        mapping[i].box = old_mapping_box[i];
+        mapping[i].target = old_mapping_target[i];
+    }
+    return action_taken;
+}
+
 bool SemanticSolver::is_occupied(point p) const {
     if (is_wall(p.x, p.y)) return true;
     for(int i=0; i<box_count; ++i) {
@@ -10271,10 +10843,13 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
     return true;
 }
 
-bool SemanticSolver::semantic_preid_run_loop() {
+bool SemanticSolver::semantic_preid_run_loop(bool* action_taken,
+                                             int max_candidate_cost) {
 #if !ENABLE_SEMANTIC_PREID_PLANNING
+    if (action_taken) *action_taken = false;
     return true;
 #else
+    if (action_taken) *action_taken = false;
     if (game_mode == GAME_MODE_CLASSIC) return true;
     if (bomb_count <= 0) return true;
     if (box_count <= 0 || target_count <= 0) return true;
@@ -10396,6 +10971,13 @@ bool SemanticSolver::semantic_preid_run_loop() {
                    candidate.gain_box_any,
                    candidate.gain_target_any,
                    candidate.gain_reach);
+        if (candidate.bomb_cost > max_candidate_cost) {
+            SDBG_LOG("[PREID] yield reason=cost_gate iter=%d wall1=(%d,%d) cost=%d max=%d\n",
+                     iter + 1, candidate.wall.x + 1, candidate.wall.y + 1,
+                     candidate.bomb_cost, max_candidate_cost);
+            solver_free(applied_deltas);
+            return true;
+        }
 
         DecisionBombDelta executed_delta;
         memset(&executed_delta, 0, sizeof(executed_delta));
@@ -10444,6 +11026,7 @@ bool SemanticSolver::semantic_preid_run_loop() {
                    candidate.score,
                    candidate.bomb_cost);
         if (execute_bomb_task(candidate.wall)) {
+            if (action_taken) *action_taken = true;
             ++preid_bombs_used;
             if (executed_delta.valid && applied_delta_count < MAX_BOXES) {
                 applied_deltas[applied_delta_count++] = executed_delta;
@@ -10452,7 +11035,12 @@ bool SemanticSolver::semantic_preid_run_loop() {
             print_grid();
             PreIdReachabilityReport after_exec = semantic_preid_evaluate_reachability();
             semantic_preid_log_report(after_exec, "after-exec");
-            continue;
+            decision_invalidate_cache();
+            s_cached_goal_target = {-1, -1};
+            SDBG_LOG("[PREID] yield reason=one_step iter=%d used=%d left=%d\n",
+                     iter + 1, preid_bombs_used, bomb_count);
+            solver_free(applied_deltas);
+            return true;
         }
 
         if (strncmp(last_action_status, "Pose desync", 11) == 0 ||
@@ -13107,6 +13695,7 @@ void SemanticSolver::solve_impl() {
     if (game_mode != 0) {  // Semantic 妯″紡闇€瑕?Phase 1 閫愮偣 ID 璇嗗埆锛孋lassic 璺宠繃
         PROF_OUT_SCOPE(PROF_OUT_OBS);
         PRINT_MSG("Phase 1: Identification...\n");
+        phase1_recent_box_idx = -1;
         
         while(true) {
             if (!dry_run && !g_demo_enabled) { SDBG_LOG("[OBS-P1] demo disabled, abort Phase 1\n"); return; }
@@ -13116,6 +13705,29 @@ void SemanticSolver::solve_impl() {
                 PRINT_MSG("All verified!\n");
                 SDBG_LOG("[OBS-P1] all verified, exiting Phase 1 loop\n");
                 break;
+            }
+
+            if (plan.reachable && bomb_count > 0 &&
+                plan.path_cost >= SEMANTIC_ROLL_PREID_MIN_OBS_COST) {
+                PreIdReachabilityReport physical =
+                    semantic_preid_evaluate_physical_reachability();
+                if (!physical.perfect_matching) {
+                    int preid_cost_gate = plan.path_cost + 18;
+                    if (preid_cost_gate < 18) preid_cost_gate = 18;
+                    if (preid_cost_gate > SEMANTIC_ROLL_PREID_INTERLEAVE_MAX_COST) {
+                        preid_cost_gate = SEMANTIC_ROLL_PREID_INTERLEAVE_MAX_COST;
+                    }
+                    bool preid_action_taken = false;
+                    if (!semantic_preid_run_loop(&preid_action_taken, preid_cost_gate)) {
+                        SDBG_LOG("[ROLL] abort=preid-before-observe\n");
+                        return;
+                    }
+                    if (preid_action_taken) {
+                        SDBG_LOG("[ROLL] action=preid-before-observe obs_cost=%d gate=%d\n",
+                                 plan.path_cost, preid_cost_gate);
+                        continue;
+                    }
+                }
             }
 
             // [优化⑤] 原 plan.skip_inference 消费分支已删除.
@@ -13297,6 +13909,7 @@ void SemanticSolver::solve_impl() {
                 mark_semantic_observation_failure(is_box, target_idx);
             } else {
                 mark_semantic_observation_success(is_box, target_idx, incoming_id);
+                if (is_box) phase1_recent_box_idx = target_idx;
                 solver_log("ID: %c", incoming_id);
                 rt_snprintf(last_action_status, sizeof(last_action_status), "P1 ID: %c", incoming_id);
                 SDBG_LOG("[OBS-P1] accepted id='%c' for %s at (%d,%d)\n",
@@ -13316,6 +13929,10 @@ void SemanticSolver::solve_impl() {
                     SDBG_LOG("[OBS-P1] closure inference applied after %s observation\n",
                                observation_plan_type_name(is_box));
                 }
+                semantic_try_interleaved_progress("phase1-id",
+                                                  is_box ? target_idx : -1,
+                                                  is_box ? -1 : target_idx,
+                                                  true);
             }
             capture_replay_frame();
             print_grid();
@@ -13329,6 +13946,7 @@ void SemanticSolver::solve_impl() {
     if (game_mode != 0) {  // Semantic 妯″紡闇€瑕?Phase 1 閫愮偣 ID 璇嗗埆锛孋lassic 璺宠繃
         PROF_OUT_SCOPE(PROF_OUT_OBS);
         PRINT_MSG("Phase 1: Identification...\n");
+        phase1_recent_box_idx = -1;
         
         while(true) {
             if (!dry_run && !g_demo_enabled) { SDBG_LOG("[OBS-P1] demo disabled, abort Phase 1\n"); return; }
@@ -13338,6 +13956,29 @@ void SemanticSolver::solve_impl() {
                 PRINT_MSG("All verified!\n");
                 SDBG_LOG("[OBS-P1] all verified, exiting Phase 1 loop\n");
                 break;
+            }
+
+            if (plan.reachable && bomb_count > 0 &&
+                plan.path_cost >= SEMANTIC_ROLL_PREID_MIN_OBS_COST) {
+                PreIdReachabilityReport physical =
+                    semantic_preid_evaluate_physical_reachability();
+                if (!physical.perfect_matching) {
+                    int preid_cost_gate = plan.path_cost + 18;
+                    if (preid_cost_gate < 18) preid_cost_gate = 18;
+                    if (preid_cost_gate > SEMANTIC_ROLL_PREID_INTERLEAVE_MAX_COST) {
+                        preid_cost_gate = SEMANTIC_ROLL_PREID_INTERLEAVE_MAX_COST;
+                    }
+                    bool preid_action_taken = false;
+                    if (!semantic_preid_run_loop(&preid_action_taken, preid_cost_gate)) {
+                        SDBG_LOG("[ROLL] abort=preid-before-observe\n");
+                        return;
+                    }
+                    if (preid_action_taken) {
+                        SDBG_LOG("[ROLL] action=preid-before-observe obs_cost=%d gate=%d\n",
+                                 plan.path_cost, preid_cost_gate);
+                        continue;
+                    }
+                }
             }
 
             // [优化⑤] 原 plan.skip_inference 消费分支已删除.
@@ -13512,6 +14153,7 @@ void SemanticSolver::solve_impl() {
                 mark_semantic_observation_failure(is_box, target_idx);
             } else {
                 mark_semantic_observation_success(is_box, target_idx, incoming_id);
+                if (is_box) phase1_recent_box_idx = target_idx;
                 solver_log("ID: %c", incoming_id);
                 rt_snprintf(last_action_status, sizeof(last_action_status), "P1 ID: %c", incoming_id);
                 SDBG_LOG("[OBS-P1] accepted id='%c' for %s at (%d,%d)\n",
@@ -13531,6 +14173,10 @@ void SemanticSolver::solve_impl() {
                     SDBG_LOG("[OBS-P1] closure inference applied after %s observation\n",
                                observation_plan_type_name(is_box));
                 }
+                semantic_try_interleaved_progress("phase1-id",
+                                                  is_box ? target_idx : -1,
+                                                  is_box ? -1 : target_idx,
+                                                  true);
             }
             capture_replay_frame();
             print_grid(); 

@@ -47,16 +47,16 @@
 
 | 状态 | 快照符号 | 目标处理 | 证据 |
 |---|---|---|---|
-| pending | `truncate_to_first_push_segment` | 迁移 | source cpp:8008 |
-| pending | `truncate_to_common_push_prefix` | 迁移 | source cpp:8060 |
-| pending | `semantic_try_uncertain_box_prefix` | 迁移 | source cpp:8104 |
-| pending | `semantic_try_enroute_observation_prefix` | 迁移 | source cpp:8372 |
-| pending | `semantic_box_prefix_preserves_known_reachability` | 迁移 | source cpp:8469 |
-| pending | `semantic_try_interleaved_progress` | 迁移 | source cpp:8509 |
-| pending | `semantic_preid_run_loop` 扩展契约 | 适配当前 PreID 主体 | source cpp:12219 |
-| pending | `phase1_recent_box_idx` | 迁移为实例状态并完整初始化 | source h:615 |
-| pending | `SEMANTIC_PREFIX_*` | 迁移有界规划常量 | source h:72 |
-| pending | `SEMANTIC_ROLL_PREID_*` | 迁移有界规划常量 | source h:88 |
+| ported | `truncate_to_first_push_segment` | 已迁移首个连续 PUSH 段截断 | cpp:`truncate_to_first_push_segment` |
+| ported | `truncate_to_common_push_prefix` | 已迁移候选目标公共 PUSH 前缀求交 | cpp:`truncate_to_common_push_prefix` |
+| ported | `semantic_try_uncertain_box_prefix` | 已迁移有界箱/目标候选与公共前缀执行 | cpp:`semantic_try_uncertain_box_prefix` |
+| ported | `semantic_try_enroute_observation_prefix` | 已迁移安全 checkpoint 观察前缀 | cpp:`semantic_try_enroute_observation_prefix` |
+| ported | `semantic_box_prefix_preserves_known_reachability` | 已迁移已知任务可达性保护探测 | cpp:`semantic_box_prefix_preserves_known_reachability` |
+| ported | `semantic_try_interleaved_progress` | 已接入 Phase 1 识别后滚动交织 | cpp:`semantic_try_interleaved_progress` |
+| ported | `semantic_preid_run_loop` 扩展契约 | 返回 `action_taken`，受候选成本门限约束且每次最多提交一个炸墙动作 | cpp:`semantic_preid_run_loop` |
+| ported | `phase1_recent_box_idx` | 实例状态在构造和 Phase 1 入口清理，识别成功后更新 | h:`phase1_recent_box_idx`; cpp:`solve_impl` |
+| ported | `SEMANTIC_PREFIX_*` | 已迁移箱/目标/动作有界规划常量 | h:`SEMANTIC_PREFIX_*` |
+| ported | `SEMANTIC_ROLL_PREID_*` | 已迁移观察成本与交织成本上限 | h:`SEMANTIC_ROLL_PREID_*` |
 
 ### 能力簇 4：Phase 2 序列前瞻
 
@@ -174,7 +174,7 @@
 | 1 规划基础 | 本提交 | step | 362956 | 31176 | 1060 | 2621404 | 0E/0W |
 | 2 语义观察 | 本提交 | step | 365492 | 31176 | 1060 | 2621404 | 0E/0W |
 | PP 链删除 | 本提交 | step-only | 365436 | 31108 | 1060 | 2621404 | 0E/0W |
-| 3 语义交织 | - | step | - | - | - | - | pending |
+| 3 语义交织 | 本提交 | step | 373100 | 31140 | 1060 | 2621404 | 0E/0W |
 | 4 Phase 2 | - | step | - | - | - | - | pending |
 | 5 Semantic TNT | - | step | - | - | - | - | pending |
 | 6 Classic | - | step | - | - | - | - | pending |
