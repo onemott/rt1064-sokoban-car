@@ -88,7 +88,6 @@ Expected: 分别为 `7dacec...` 和 `fb7dd3...`。
 - `*_pending_collision_margin_recenter*`
 - `handle_pose_sync_after_motion`
 - `execute_plan_step_by_step`
-- `execute_pure_pursuit_plan`
 - `solve` 外层与 `solve_impl` 收口
 - `classic_exec_diag_*`
 - Phase 3 dock 和 `g_auto_run_count` 门禁
@@ -455,35 +454,34 @@ Commit: `refactor(solver): 完成规划总流程接入审计`
 
 ---
 
-### Task 9: 双 PP 编译边界、文档和板测交付
+### Task 9: 单执行器构建边界、文档和板测交付
 
 **Files:**
 - Modify: `CHANGELOG.md`
 - Create: `docs/plans/2026-07-11-code-fiiiiinal-solver-board-test.md`
 - Modify: `docs/plans/2026-07-11-code-fiiiiinal-solver-port-inventory.md`
-- Temporarily modify and restore: `Project/CODE/motion_model.h`
 
-**Step 1: 默认 PP=0 完整构建**
+**Step 1: 默认配置完整构建**
 
 Run default Keil command and record `Program Size` plus `0 Error(s), 0 Warning(s)`。
 
-**Step 2: 临时 PP=1 构建并恢复**
+**Step 2: 单执行器边界扫描**
 
-用 `apply_patch` 临时把 `PP_ENABLED` 改为 `1`，完整构建；随后用 `apply_patch` 恢复原值 `0`，再执行：
+确认 Pure Pursuit 活跃链没有重新进入当前仓：
 
 ```powershell
-git diff -- Project/CODE/motion_model.h
+rg -n 'PP_ENABLED|MOTION_MODE_PURE_PURSUIT|execute_pure_pursuit_plan|move_pure_pursuit' Project/CODE
 ```
 
-Expected: 无差异。
+Expected: 无匹配。
 
-**Step 3: 写六组合板测清单**
+**Step 3: 写三组合板测清单**
 
 覆盖：
 
-- Classic x step-by-step / Pure Pursuit
-- Semantic x step-by-step / Pure Pursuit
-- Bomb x step-by-step / Pure Pursuit
+- Classic x step-by-step
+- Semantic x step-by-step
+- Bomb x step-by-step
 - map 1/2/8 与快照轨迹关键决策点
 - 基线 map 2/3/4
 - 新问题 map 6/7/8

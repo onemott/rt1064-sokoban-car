@@ -52,7 +52,8 @@ rt1064-sokoban-car/
 | **闯关** | 一关结束回发车区自动开下一关 | — |
 | **对抗**(决赛) | 我们**不重点准备**;但路径规划要支持斜向、车头自识别 | — |
 
-**3 modes × 2 paths = 6 组合**,改 solver 时这 6 组合都要测。
+**3 modes × 1 executor = 3 组合**。Pure Pursuit 链已于 2026-07-11 物理删除，
+Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solver 时测这 3 组合。
 
 ---
 
@@ -86,7 +87,7 @@ rt1064-sokoban-car/
   - agent 可以做的事:写代码、加新函数、改架构、加结构性预编译开关、修编译错、清死代码、写文档、写测试、加日志、做排查与解释 — 这些**都不是参数**,不在限制范围内
   - agent **不**做的事:直接修改 `*_PCT` / `*_CORRECTION` / `*_DEC` / `POS_KP` / `POS_KD` / `MAX_*` / `KF_MIN_P` / 任何 f 系数 / 任何 `1 → 0` 翻转系数 的数值
   - **唯一例外**:用户当场明确说"帮我改 + 给我值" 才动手,改完立刻 commit + 在 commit message 标 `❗EXCEPTION❗`。不再有"应急窗口""倒计时"之类的自动豁免
-  - 结构性预编译开关 (如 `FOLLOWER_DISABLED`, `PP_ENABLED`, `KF_ENABLED` 这种 0/1 总开关) 仍可加 — 因为是控制代码路径, 不是调参
+  - 结构性预编译开关 (如 `FOLLOWER_DISABLED`, `KF_ENABLED` 这种 0/1 总开关) 仍可加 — 因为是控制代码路径, 不是调参
   - **特别注意 `MAX_ACC_LINEAR`**(motion_model.h:96):它是全局 ramp,所有动作共用,改它会影响整车的"起步冲不冲"。比单点 PID 旋钮影响面大 5-10 倍。
 - **用户 uncommitted 改动一并提交 (2026-06-12 用户明确规则)**:
   - 工作区里跟 agent 改动**无关**的 uncommitted diff, 一般是用户**手动改**的
@@ -126,7 +127,7 @@ rt1064-sokoban-car/
 - **`g_profile_normal_move` 和 `g_profile_long_push` 是同一组数**(motion_model.c:263 vs 270)。头文件 motion_model.h:635 注释的 `(a_acc=6)` 是**过时注释**,实测 `a_acc=8.0`。
 - **bucket 实际只有两档有效**:NORMAL/LONG 两者等价,SHORT(v_max=0.7) 是唯一真差异档。
 - **真正控制"起步冲不冲"的旋钮是 `MAX_ACC_LINEAR` (motion_model.h:96,当前=15.0)**,不是 profile 的 `a_acc`。profile 的 `a_acc` 只影响 `motion_profile_speed_limit` 算出来的曲线斜率;最终喂给电机的 `last_body_vx/vy` 是被 `apply_ramp(target, current, MAX_ACC_LINEAR, 5ms)` 二次平滑。
-- **`PP_ENABLED=0`**(motion_model.h:39) → pure_pursuit 整段代码不编译,motion_model.c:3722 那个 `max_speed=1.0f/0.4f` 路径无效。
+- **Pure Pursuit 链已删除**：不再存在 `PP_ENABLED`、PP 运动模式、PP shell 命令或求解器分派；比赛动作唯一进入 `execute_plan_step_by_step()`。
 - **`SPEED_CC_DISABLE_STRAIGHT_THRESH=0.10f`**(speed_control.c:61/457):直行时(`|body_vy|<0.1`) CC=0,平移时 CC=0.25,4轮被对角线对强制同步。**这只是为了稳定, 不会让平移比直行快**。
 
 > 上述 4 条都是"用户以为是一回事,代码里其实是另一回事"的坑,改调参 / 解释现场现象前先回到这里核对。

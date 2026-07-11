@@ -1108,19 +1108,6 @@ private:
     bool try_observation_bomb_unblock(const ObservationPlan& blocked_plan);
     bool execute_observation_turn(point target_pos, const char* pause_reason);
 
-    // Pure Pursuit & Smoothing
-    struct PathOffset {
-        int waypoint_index;
-        float offset_x_cm;
-        float offset_y_cm;
-    };
-#if PP_ENABLED
-    SimpleVector<PathPoint> generate_smoothed_path(const SimpleVector<point>& grid_path,
-                                                   const PathOffset* offsets = RT_NULL,
-                                                   int offset_count = 0);
-    bool execute_pure_pursuit_plan(const SimpleVector<Action>& raw_plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
-#endif /* PP_ENABLED */
-
     // Mobility Analysis
     void compute_reachable(point start, bool visited[32][32]);
     int count_pushable_moves_for_box(char box_id, int map_idx = -1);

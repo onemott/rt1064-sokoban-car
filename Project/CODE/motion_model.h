@@ -37,8 +37,8 @@ extern "C" {
 // Note 1: Sec 5 (MOVE_*_TIMEOUT_MS) stays in the mid-file #if MOVE_EXIT_MODE
 //         block (depends on Sec 1 MOVE_EXIT_MODE macro + #if nesting).
 //
-// Note 2: PP_ENABLED / VIS_GUIDE_DEBUG_PURE_MODE / MOVE_EXIT_MODE macros
-//         are individually lifted to Sec 1. Their #if conditional blocks
+// Note 2: VIS_GUIDE_DEBUG_PURE_MODE / MOVE_EXIT_MODE macros are individually
+//         lifted to Sec 1. Their #if conditional blocks
 //         stay in place (C preprocessor sees them globally, order-independent).
 //
 // Note 3: #if FOLLOWER_DISABLED block (POSITION_SOURCE_KF_ENABLED /
@@ -46,10 +46,9 @@ extern "C" {
 //         is already at the top of this file).
 
 // ----------------------------------------------------------------------------
-// SECTION 1: Mode Switches (POSE_OBSERVER / PP / MOVE_EXIT / VIS_GUIDE_DEBUG)
+// SECTION 1: Mode Switches (POSE_OBSERVER / MOVE_EXIT / VIS_GUIDE_DEBUG)
 // ----------------------------------------------------------------------------
 #define POSE_OBSERVER_ENABLED (1)
-#define PP_ENABLED (0)
 #define ODOM_ONLY_MOTION_ENABLED (0)   // 1=任务点位执行走纯里程计位置环；0=保持视觉引导+里程计位置环现状
 #define MOVE_EXIT_MODE                            MOVE_EXIT_MODE_EXPERIMENTAL_NO_VISUAL_FAIL
 #define VIS_GUIDE_DEBUG_PURE_MODE               (0)
@@ -625,13 +624,6 @@ typedef struct {
 
 // --- Global Variables ---
 typedef enum {
-    MOTION_MODE_P2P = 0,
-    MOTION_MODE_PURE_PURSUIT
-} MotionMode;
-
-// Pure Pursuit 预编译开关：置 0 从固件中完全移除 PP 代码
-
-typedef enum {
     MOVE_RESULT_REACHED = 0,
     MOVE_RESULT_TIMEOUT = 2, // 保留已删除相对视觉失败结果占用过的数值 1
     MOVE_RESULT_STUCK,
@@ -726,18 +718,6 @@ typedef struct {
 // (1)=ON : 死推算 + pose_observer_reset ABS 锚定 + motion_pose_get 位姿读取
 // (0)=OFF: 观测器完全关闭，纯编码器直通（停车精校准、视觉引导 ABS 锚定等失效）
 
-
-extern MotionMode current_motion_mode;
-#if PP_ENABLED
-extern float pure_pursuit_lookahead;
-extern float costmap_inflation_radius;
-extern volatile int pp_debug_abort_flag; // pp_stop 置位后用于中止正在运行的 pp_test 线程
-#endif /* PP_ENABLED */
-
-typedef struct {
-    float x;
-    float y;
-} PathPoint;
 
 extern CurrentPosition current_position;
 #if ACCEL_ODOM_ENABLED
@@ -886,9 +866,6 @@ MoveResult move_to_grid_odom_only_polyline_float(float target_row_1based, float 
 void visual_guide_set_axis_lock_enabled(uint8_t enable);
 uint8_t visual_guide_is_axis_lock_enabled(void);
 MoveResult move_by_string(const char* cmd_str);
-#if PP_ENABLED
-void move_pure_pursuit(PathPoint* path, int num_points);
-#endif /* PP_ENABLED */
 void set_current_position_from_grid(int row, int col);
 void set_current_position_from_abs_grid(float row_1based, float col_1based);
 int verify_position_with_openmv(int target_row, int target_col);

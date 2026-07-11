@@ -1,5 +1,18 @@
 # Changelog
 
+## Pure Pursuit 活跃链物理删除 — 2026-07-11
+
+### Changed
+
+- 删除 `PP_ENABLED`、PP 运动模式和状态、PathPoint/跟踪器、`pp_*` shell 命令以及求解器平滑/PP 执行器与运行时分派。
+- `MOVE/PUSH/EXPLODE` 现在只有 `execute_plan_step_by_step()` 一个执行入口；ABS、碰撞补偿、pending、位姿同步、失败诊断和 Phase 3 路径保持当前实现。
+- 求解器迁移构建与板测边界改为 Classic、Semantic、Bomb 三组合，不再保留 PP 双编译或双执行器验证。
+
+### Verification
+
+- `Project/CODE` 活跃符号扫描确认 PP 宏、类型、函数、命令和分派为零；`git diff --check` 通过。
+- Keil ARMCLANG V6.24 全量编译链接通过：`Code=365436, RO=31108, RW=1060, ZI=2621404`，`0 Error(s), 0 Warning(s)`；相对任务三默认构建 Code 减少 56、RO 减少 68，RW/ZI 不变。
+
 ## ABS 单定位链与 Phase 3 绝对返航 — 2026-07-11
 
 ### Changed

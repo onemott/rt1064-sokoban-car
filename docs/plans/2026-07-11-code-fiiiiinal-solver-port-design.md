@@ -91,7 +91,7 @@ Action 计划与任务选择结果
 ### 当前仓拥有
 
 - MAP、ABS、分类 ID 和其他输入链。
-- `execute_plan_step_by_step()`、Pure Pursuit 及底层运动调用。
+- 唯一动作入口 `execute_plan_step_by_step()` 及底层运动调用。
 - 碰撞 margin 计算、pending recenter 事务和位姿同步。
 - Classic 失败诊断、IPS 显示和 `solve_impl()` 全出口收口。
 - Phase 3 绝对 dock 返航、关卡计数和关卡切换。
@@ -176,8 +176,8 @@ Action 计划与任务选择结果
 - 来源哈希复核
 - 禁止符号和旧接口扫描
 - Keil ARMCLANG 完整编译链接，要求 `0 Error(s), 0 Warning(s)`
-- 默认 `PP_ENABLED=0` 构建
-- 临时 `PP_ENABLED=1` 构建后恢复，开关变化不提交
+- Keil 默认配置完整编译链接
+- 扫描确认 `PP_ENABLED`、Pure Pursuit 类型、函数和运行时分派不再存在
 - 记录 Program Size、Code/RO/RW/ZI 或构建输出中的等价内存指标
 
 ### 4. 规划与板测
@@ -185,7 +185,7 @@ Action 计划与任务选择结果
 - 使用当前 `sdbg` replay，对照快照已有 map 1/2/8 成功轨迹。
 - 覆盖项目回归基线 map 2/3/4。
 - 覆盖新问题 map 6/7/8。
-- 最终板测矩阵：Classic、Semantic、Bomb x step-by-step、Pure Pursuit。
+- 最终板测矩阵：Classic、Semantic、Bomb 三种模式，统一使用 step-by-step 闭环执行器。
 - Agent 准备 shell 命令、关键决策点和预期结果；用户执行板测并回传日志。
 
 ## 每个代码提交的四项核对
@@ -232,8 +232,8 @@ Action 计划与任务选择结果
 - 七个能力簇全部接入当前 Phase 0/1/2。
 - 迁移清单无未解释遗漏。
 - 每个阶段默认构建通过且可独立回退。
-- 最终 PP 开/关两种编译边界通过。
+- 唯一 step-by-step 执行链完整构建通过，Pure Pursuit 活跃符号扫描为零。
 - 保护边界和参数复核通过。
 - `CHANGELOG.md` 顶插迁移里程碑。
-- 留下可直接执行的六组合板测清单。
+- 留下可直接执行的 Classic、Semantic、Bomb 三组合板测清单。
 - 工作树干净。

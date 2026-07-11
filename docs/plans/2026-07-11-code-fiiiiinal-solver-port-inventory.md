@@ -119,7 +119,6 @@
 |---|---|---|---|
 | current-replacement | `SimpleVector<point> get_neighbors(point)` | `void get_neighbors(point, point*, int&)` | h:923; cpp:5237 |
 | current-replacement | 快照 `execute_plan_step_by_step` | 当前含 ABS/pending/诊断的执行体 | cpp:9635 |
-| current-replacement | 快照 `execute_pure_pursuit_plan` | 当前受 `PP_ENABLED` 保护的执行体 | cpp:9085 |
 | current-replacement | 快照内联 `solve()` 主体 | 当前 `solve()` + `solve_impl()` 异常收口 | cpp:11357,11380 |
 | current-replacement | `void classic_solve_phase2()` | 当前 `bool classic_solve_phase2()` 门禁 | h:1137; cpp:15331 |
 | current-replacement | 快照爆炸执行 | 当前 `collect_blast_tiles` + `simulate_blast_inplace` | cpp:2568,2617 |
@@ -138,6 +137,7 @@
 | excluded | 快照 collision margin 数值 | 当前用户参数为权威 |
 | excluded | 快照 `BOMB_BLAST_RADIUS=1` | 当前领域规则 `0` 为权威，规划必须跟随当前 helper |
 | excluded | 快照返回容器版 `get_neighbors` | 当前 out-param 实现更优 |
+| excluded | 快照及旧当前仓 Pure Pursuit 执行链 | 用户于 2026-07-11 明确永久停用；`PP_ENABLED`、PP 跟踪器、shell 命令和求解器分派已物理删除 |
 
 ## 保护边界
 
@@ -148,7 +148,7 @@
 | Classic 诊断 | `classic_exec_diag_*` | cpp:258-358 |
 | 碰撞安全 | `collision_margin_cell_blocked`、`collision_margin_offset_is_safe`、`collision_margin_entry_is_safe` | cpp:670-791 |
 | pending 事务 | `execute/clear/defer/flush/consume/prepare/commit_pending_collision_margin_recenter*` | cpp:1313-1536 |
-| 动作执行 | `execute_pure_pursuit_plan`、`execute_plan_step_by_step` | cpp:9085,9635 |
+| 动作执行 | 唯一 `execute_plan_step_by_step` 入口 | cpp:`execute_plan_step_by_step` |
 | 位姿同步 | `handle_pose_sync_after_motion` | cpp:10419 |
 | 异常收口 | `solve`、`solve_impl` | cpp:11357,11380 |
 | Phase 3 | dock 绝对目标和 return result 门禁 | cpp:13252-13335 |
@@ -168,14 +168,15 @@
 
 ## 阶段构建记录
 
-| 阶段 | Commit | PP | Code | RO | RW | ZI | 结果 |
-|---|---|---:|---:|---:|---:|---:|---|
-| Baseline | `6e399ae` | 0 | 348868 | 31176 | 1052 | 2621412 | 0E/0W |
-| 1 规划基础 | 本提交 | 0 | 362956 | 31176 | 1060 | 2621404 | 0E/0W |
-| 2 语义观察 | 本提交 | 0 | 365492 | 31176 | 1060 | 2621404 | 0E/0W |
-| 3 语义交织 | - | 0 | - | - | - | - | pending |
-| 4 Phase 2 | - | 0 | - | - | - | - | pending |
-| 5 Semantic TNT | - | 0 | - | - | - | - | pending |
-| 6 Classic | - | 0 | - | - | - | - | pending |
-| 7 总流程 | - | 0 | - | - | - | - | pending |
-| Final | - | 1 | - | - | - | - | pending |
+| 阶段 | Commit | 执行器 | Code | RO | RW | ZI | 结果 |
+|---|---|---|---:|---:|---:|---:|---|
+| Baseline | `6e399ae` | step | 348868 | 31176 | 1052 | 2621412 | 0E/0W |
+| 1 规划基础 | 本提交 | step | 362956 | 31176 | 1060 | 2621404 | 0E/0W |
+| 2 语义观察 | 本提交 | step | 365492 | 31176 | 1060 | 2621404 | 0E/0W |
+| PP 链删除 | 本提交 | step-only | 365436 | 31108 | 1060 | 2621404 | 0E/0W |
+| 3 语义交织 | - | step | - | - | - | - | pending |
+| 4 Phase 2 | - | step | - | - | - | - | pending |
+| 5 Semantic TNT | - | step | - | - | - | - | pending |
+| 6 Classic | - | step | - | - | - | - | pending |
+| 7 总流程 | - | step | - | - | - | - | pending |
+| Final | - | step | - | - | - | - | pending |
