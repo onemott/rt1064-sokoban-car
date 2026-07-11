@@ -241,10 +241,22 @@
 // Classic 炸弹收益前瞻：只做一阶评估，限制候选数量，避免 RT1064 上爆算力。
 #define CLASSIC_BOMB_GAIN_CAND_POOL_LIMIT 40
 #define CLASSIC_BOMB_GAIN_EVAL_LIMIT      16
+#define CLASSIC_BOMB_DEADLOCK_GAIN_EVAL_LIMIT 8
 #define CLASSIC_BOMB_GAIN_MIN_SCORE       8
+#define CLASSIC_POST_PUSH_BOMB_MIN_GAIN   CLASSIC_BOMB_GAIN_MIN_SCORE
+#define CLASSIC_POST_PUSH_BOMB_GAIN_NUM   1
+#define CLASSIC_POST_PUSH_BOMB_GAIN_DEN   2
+#define CLASSIC_POST_PUSH_BOMB_PAIR_LIMIT 2
+#define CLASSIC_POST_PUSH_BOMB_EVAL_LIMIT 3
+#define CLASSIC_POST_PUSH_BOMB_NEAR_PRI   980
+#define CLASSIC_INITIAL_ROUTE_BOMB_GAIN_NUM 3
+#define CLASSIC_INITIAL_ROUTE_BOMB_GAIN_DEN 1
+#define CLASSIC_BOMB_GAIN_MIN_BASE_TOTAL  200
 #define CLASSIC_BOMB_PUSH_COST_NUM        6
 #define CLASSIC_BOMB_PUSH_COST_DEN        5
 #define CLASSIC_BOMB_FEASIBILITY_BONUS    200000
+#define ENABLE_CLASSIC_OPTIONAL_BOMB_GAIN 1
+#define CLASSIC_BOMB_UNBLOCK_EVAL_LIMIT   4
 
 // ===== 炸弹参数集中区 (用户手动调参, 比赛时可快速切换 1×1 / 3×3) =====
 //
@@ -1247,6 +1259,17 @@ private:
     bool classic_solve_greedy();
 
     // Cost computation
+#if ENABLE_DECISION_GRAPH
+    struct DecisionGraph;
+    struct DecisionBombDelta;
+    bool classic_decision_pair_allowed(int box_idx,
+                                       int target_idx,
+                                       const DecisionGraph* graph = RT_NULL) const;
+    bool classic_decision_pair_allowed_with_delta(int box_idx,
+                                                  int target_idx,
+                                                  const DecisionGraph& graph,
+                                                  const DecisionBombDelta& delta) const;
+#endif
     int classic_compute_real_cost(int box_idx, int target_idx);
     int classic_compute_raw_cost(int box_idx, int target_idx);
     int classic_try_fast_cost(int box_idx, int target_idx);  // 开放地图快检，失败返回-1
@@ -1254,6 +1277,14 @@ private:
     bool classic_assignment_has_finite_solution(const int* box_indices, int nb,
                                                 const int* target_indices, int nt,
                                                 int* total_cost);
+#if ENABLE_DECISION_GRAPH
+    bool classic_assignment_has_finite_solution_with_delta(
+        const int* box_indices, int nb,
+        const int* target_indices, int nt,
+        const DecisionGraph& graph,
+        const DecisionBombDelta& delta,
+        int* total_cost);
+#endif
     bool classic_try_path_bomb_unblock(const int* box_indices, int nb,
                                        const int* target_indices, int nt,
                                        const char* reason);

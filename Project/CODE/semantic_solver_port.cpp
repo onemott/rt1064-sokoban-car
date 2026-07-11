@@ -2685,7 +2685,10 @@ point SemanticSolver::get_box_pos(char id) const {
 void SemanticSolver::set_box_pos(char id, point p) {
     for(int i=0; i<box_count; ++i) {
         if (boxes[i].id == id) {
-            boxes[i].pos = p;
+            if (!(boxes[i].pos == p)) {
+                boxes[i].pos = p;
+                invalidate_planning_caches_after_state_change();
+            }
             return;
         }
     }
@@ -16168,8 +16171,65 @@ int SemanticSolver::classic_try_fast_cost(int box_idx, int target_idx) {
     return cost;
 }
 
+#if ENABLE_DECISION_GRAPH
+bool SemanticSolver::classic_decision_pair_allowed(
+    int box_idx,
+    int target_idx,
+    const DecisionGraph* graph) const {
+    if (box_idx < 0 || box_idx >= box_count ||
+        target_idx < 0 || target_idx >= target_count ||
+        !boxes[box_idx].active) return false;
+
+    DecisionGraph* cached_graph = RT_NULL;
+    if (!graph) {
+        if (!decision_ensure_cache(&cached_graph, RT_NULL, false)) return true;
+        graph = cached_graph;
+    }
+    if (!graph) return true;
+
+    int box_node = decision_node_for_cell(*graph, boxes[box_idx].pos);
+    int target_node = decision_node_for_cell(*graph, targets[target_idx].pos);
+    if (box_node < 0 || target_node < 0 || box_node == target_node) return true;
+    for (int b = 0; b < box_count; ++b) {
+        if (b == box_idx || !boxes[b].active) continue;
+        if (decision_node_for_cell(*graph, boxes[b].pos) == target_node) return false;
+    }
+    return decision_graph_distance(*graph, box_node, target_node) < CLASSIC_INF_COST;
+}
+
+bool SemanticSolver::classic_decision_pair_allowed_with_delta(
+    int box_idx,
+    int target_idx,
+    const DecisionGraph& graph,
+    const DecisionBombDelta& delta) const {
+    if (box_idx < 0 || box_idx >= box_count ||
+        target_idx < 0 || target_idx >= target_count ||
+        !boxes[box_idx].active) return false;
+
+    int box_node = decision_node_for_cell(graph, boxes[box_idx].pos);
+    int target_node = decision_node_for_cell(graph, targets[target_idx].pos);
+    if (box_node < 0 || target_node < 0 || box_node == target_node) return true;
+    for (int b = 0; b < box_count; ++b) {
+        if (b == box_idx || !boxes[b].active) continue;
+        if (decision_node_for_cell(graph, boxes[b].pos) == target_node) return false;
+    }
+    if (decision_graph_distance(graph, box_node, target_node) < CLASSIC_INF_COST) return true;
+
+    int reachable[DECISION_MAX_REACH_NODES];
+    int reachable_count = 0;
+    decision_collect_reachable_with_deltas(graph, &box_node, 1,
+                                           RT_NULL, 0, true,
+                                           reachable, &reachable_count,
+                                           DECISION_MAX_REACH_NODES, &delta);
+    return decision_node_in_set(reachable, reachable_count, target_node);
+}
+#endif
+
 int SemanticSolver::classic_compute_real_cost(int box_idx, int target_idx) {
     if (!boxes[box_idx].active) return CLASSIC_INF_COST;
+#if ENABLE_DECISION_GRAPH
+    if (!classic_decision_pair_allowed(box_idx, target_idx)) return CLASSIC_INF_COST;
+#endif
 
     point box_pos = boxes[box_idx].pos;
     point tgt_pos = targets[target_idx].pos;
@@ -16189,12 +16249,15 @@ int SemanticSolver::classic_compute_real_cost(int box_idx, int target_idx) {
 
     if (!res.success) return CLASSIC_INF_COST;
 
-    int cost = score_subtask_result(res);
+    int cost = score_box_subtask_result(res, box_pos, tgt_pos);
     return cost;
 }
 
 int SemanticSolver::classic_compute_raw_cost(int box_idx, int target_idx) {
     if (!boxes[box_idx].active) return CLASSIC_INF_COST;
+#if ENABLE_DECISION_GRAPH
+    if (!classic_decision_pair_allowed(box_idx, target_idx)) return CLASSIC_INF_COST;
+#endif
 
     point box_pos = boxes[box_idx].pos;
     point tgt_pos = targets[target_idx].pos;
@@ -16205,7 +16268,7 @@ int SemanticSolver::classic_compute_raw_cost(int box_idx, int target_idx) {
 
     if (!res.success) return CLASSIC_INF_COST;
 
-    return score_subtask_result(res);
+    return score_box_subtask_result(res, box_pos, tgt_pos);
 }
 
 void SemanticSolver::classic_build_cost_matrix(int* cost, int* box_indices, int nb, int* target_indices, int nt) {
@@ -16263,6 +16326,55 @@ bool SemanticSolver::classic_assignment_has_finite_solution(const int* box_indic
     if (total_cost) *total_cost = sum;
     return true;
 }
+
+#if ENABLE_DECISION_GRAPH
+bool SemanticSolver::classic_assignment_has_finite_solution_with_delta(
+    const int* box_indices, int nb,
+    const int* target_indices, int nt,
+    const DecisionGraph& graph,
+    const DecisionBombDelta& delta,
+    int* total_cost) {
+    if (total_cost) *total_cost = CLASSIC_INF_COST;
+    if (nb <= 0) {
+        if (total_cost) *total_cost = 0;
+        return true;
+    }
+    if (nt < nb) return false;
+
+    int n = nb > nt ? nb : nt;
+    int cost[MAX_BOXES * MAX_TARGETS];
+    for (int i = 0; i < n * n; ++i) cost[i] = CLASSIC_INF_COST;
+    for (int b = 0; b < nb; ++b) {
+        for (int t = 0; t < nt; ++t) {
+            int bi = box_indices[b];
+            int ti = target_indices[t];
+            if (!classic_decision_pair_allowed_with_delta(bi, ti, graph, delta)) continue;
+            point box_pos = boxes[bi].pos;
+            point target_pos = targets[ti].pos;
+            if (box_pos == target_pos) {
+                cost[b * n + t] = 0;
+                continue;
+            }
+            SubtaskResult res = solve_subtask_by_pos(box_pos, target_pos);
+            if (res.success) {
+                cost[b * n + t] = score_box_subtask_result(res, box_pos, target_pos);
+            }
+        }
+    }
+
+    int assignment[MAX_BOXES];
+    for (int i = 0; i < n; ++i) assignment[i] = -1;
+    classic_hungarian(cost, n, assignment);
+    int sum = 0;
+    for (int b = 0; b < nb; ++b) {
+        int t = assignment[b];
+        if (t < 0 || t >= nt || cost[b * n + t] >= CLASSIC_INF_COST) return false;
+        sum += cost[b * n + t];
+    }
+    if (total_cost) *total_cost = sum;
+    return true;
+}
+#endif
 
 bool SemanticSolver::classic_try_path_bomb_unblock(const int* box_indices, int nb,
                                                    const int* target_indices, int nt,
@@ -16384,6 +16496,9 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
         }
         base_total += c;
     }
+    bool is_plain_gain = reason && strcmp(reason, "gain") == 0;
+    if (is_plain_gain && base_feasible &&
+        base_total < CLASSIC_BOMB_GAIN_MIN_BASE_TOTAL) return false;
 
     struct BombWallCandidate {
         point wall;
@@ -16472,8 +16587,12 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
     //   collect_blast_tiles + apply_blast_to_grid (跟 5 处统一入口一致),
     //   自动跟随 BOMB_BLAST_RADIUS. 原硬编码 3×3 dr9/dc9 (14863a8 漏改) 删除.
 
-    int eval_limit = cand_count < CLASSIC_BOMB_GAIN_EVAL_LIMIT
-                   ? cand_count : CLASSIC_BOMB_GAIN_EVAL_LIMIT;
+    bool is_deadlock_gain = reason && strcmp(reason, "deadlock-gain") == 0;
+    int configured_eval_limit = is_deadlock_gain
+        ? CLASSIC_BOMB_DEADLOCK_GAIN_EVAL_LIMIT
+        : CLASSIC_BOMB_GAIN_EVAL_LIMIT;
+    int eval_limit = cand_count < configured_eval_limit
+                   ? cand_count : configured_eval_limit;
     int best_score = 0;
     point best_wall(-1, -1);
     int best_after_total = CLASSIC_INF_COST;
@@ -16481,6 +16600,13 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
     int best_removed_count = 0;
     point saved_bombs[MAX_BOXES];
     bool best_after_feasible = false;
+#if ENABLE_DECISION_GRAPH
+    DecisionGraph* base_graph = RT_NULL;
+    DecisionBombTable* base_table = RT_NULL;
+    bool have_decision_delta =
+        decision_ensure_cache(&base_graph, &base_table, false) &&
+        base_graph && base_table;
+#endif
 
     for (int ci = 0; ci < eval_limit; ++ci) {
         point wall = cand[ci].wall;
@@ -16489,9 +16615,12 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
         int best_bomb_idx = -1;
         point best_bomb_player(-1, -1);
         for (int bi = 0; bi < bomb_count; ++bi) {
-            SubtaskResult br = solve_subtask_by_pos(bombs[bi], wall);
+            SubtaskResult direct =
+                {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+            bool used_direct = build_direct_bomb_push_plan(bombs[bi], wall, &direct);
+            SubtaskResult br = used_direct ? direct : solve_subtask_by_pos(bombs[bi], wall);
             if (!br.success) continue;
-            int c = score_subtask_result(br);
+            int c = score_bomb_subtask_result(br, bombs[bi], wall);
             if (c < bomb_cost) {
                 bomb_cost = c;
                 best_bomb_idx = bi;
@@ -16504,6 +16633,26 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
         //   (返回实际被炸的墙, restore 不会误设非墙格为墙)
         SimpleVector<point> removed = simulate_blast_inplace(wall);
         if (removed.size == 0) continue;
+
+#if ENABLE_DECISION_GRAPH
+        DecisionBombDelta local_delta;
+        const DecisionBombDelta* eval_delta = RT_NULL;
+        if (have_decision_delta) {
+            eval_delta = decision_find_bomb_delta(*base_table, wall);
+            if (!eval_delta) {
+                memset(&local_delta, 0, sizeof(local_delta));
+                if (decision_build_bomb_delta(*base_graph, wall, &local_delta)) {
+                    eval_delta = &local_delta;
+                }
+            }
+            if (!eval_delta || !eval_delta->valid || eval_delta->edge_count <= 0) {
+                for (int k = 0; k < removed.size; ++k) {
+                    grid[removed[k].x][removed[k].y] = '#';
+                }
+                continue;
+            }
+        }
+#endif
 
         int saved_bomb_count = bomb_count;
         point saved_player = player;
@@ -16522,9 +16671,18 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
         s_cached_goal_target = {-1, -1};
 #endif
         int after_total = CLASSIC_INF_COST;
-        bool after_feasible = classic_assignment_has_finite_solution(box_indices, nb,
-                                                                     target_indices, nt,
-                                                                     &after_total);
+        bool after_feasible = false;
+#if ENABLE_DECISION_GRAPH
+        if (have_decision_delta && eval_delta) {
+            after_feasible = classic_assignment_has_finite_solution_with_delta(
+                box_indices, nb, target_indices, nt,
+                *base_graph, *eval_delta, &after_total);
+        } else
+#endif
+        {
+            after_feasible = classic_assignment_has_finite_solution(
+                box_indices, nb, target_indices, nt, &after_total);
+        }
 
         player = saved_player;
         bomb_count = saved_bomb_count;
@@ -16606,7 +16764,7 @@ bool SemanticSolver::classic_estimate_bomb_unblock_cost(const int* box_indices, 
         for (int i = 0; i < cand_walls.size; ++i) {
             if (cand_walls[i] == w) return;
         }
-        if (cand_walls.size < CLASSIC_BOMB_GAIN_EVAL_LIMIT) {
+        if (cand_walls.size < CLASSIC_BOMB_UNBLOCK_EVAL_LIMIT) {
             cand_walls.push_back(w);
         }
     };
@@ -16649,7 +16807,7 @@ bool SemanticSolver::classic_estimate_bomb_unblock_cost(const int* box_indices, 
         for (int bi = 0; bi < bomb_count; ++bi) {
             SubtaskResult br = solve_subtask_by_pos(bombs[bi], wall);
             if (!br.success) continue;
-            int c = score_subtask_result(br);
+            int c = score_bomb_subtask_result(br, bombs[bi], wall);
             if (c < best_bomb_cost) {
                 best_bomb_cost = c;
                 best_bomb_idx = bi;
@@ -16864,7 +17022,9 @@ bool SemanticSolver::classic_try_bomb_unblock_assignment(const int* box_indices,
         for (int i = 0; i < cand_walls.size; ++i) {
             if (cand_walls[i] == w) return;
         }
-        cand_walls.push_back(w);
+        if (cand_walls.size < CLASSIC_BOMB_UNBLOCK_EVAL_LIMIT) {
+            cand_walls.push_back(w);
+        }
     };
 
     for (int b = 0; b < nb; ++b) {
@@ -16909,7 +17069,7 @@ bool SemanticSolver::classic_try_bomb_unblock_assignment(const int* box_indices,
         for (int bi = 0; bi < bomb_count; ++bi) {
             SubtaskResult br = solve_subtask_by_pos(bombs[bi], wall);
             if (!br.success) continue;
-            int c = score_subtask_result(br);
+            int c = score_bomb_subtask_result(br, bombs[bi], wall);
             if (c < best_bomb_cost) {
                 best_bomb_cost = c;
                 best_bomb_idx = bi;
@@ -17082,6 +17242,202 @@ bool SemanticSolver::classic_solve_greedy() {
     solver_log("Classic Greedy: start");
     classic_exec_diag_reset();
     g_classic_error_code = CLS_ERR_NONE;
+    bool plain_gain_cooldown = false;
+    bool post_push_gain_pending = false;
+    bool initial_route_gain_checked = false;
+
+    auto try_post_push_route_bomb_gain =
+        [&](const int* cur_box_indices, int cur_nb,
+            const int* cur_tgt_indices, int cur_nt,
+            const int* cur_cost, int cur_n,
+            const char* reason_tag,
+            bool initial_route) -> bool {
+        if (bomb_count <= 0 || cur_nb <= 0 || cur_nt <= 0 ||
+            !cur_cost || cur_n <= 0) return false;
+
+        struct RoutePair { int bi; int ti; int before_score; };
+        RoutePair pairs[MAX_BOXES];
+        int pair_count = 0;
+        int assignment[MAX_BOXES];
+        for (int i = 0; i < cur_n; ++i) assignment[i] = -1;
+        classic_hungarian(cur_cost, cur_n, assignment);
+        for (int b = 0; b < cur_nb; ++b) {
+            int t = assignment[b];
+            if (t < 0 || t >= cur_nt) continue;
+            int base = cur_cost[b * cur_n + t];
+            if (base >= CLASSIC_INF_COST || pair_count >= MAX_BOXES) continue;
+            int pos = pair_count;
+            while (pos > 0 && pairs[pos - 1].before_score < base) {
+                pairs[pos] = pairs[pos - 1];
+                --pos;
+            }
+            pairs[pos] = {cur_box_indices[b], cur_tgt_indices[t], base};
+            ++pair_count;
+        }
+        if (pair_count <= 0) return false;
+        if (pair_count > CLASSIC_POST_PUSH_BOMB_PAIR_LIMIT) {
+            pair_count = CLASSIC_POST_PUSH_BOMB_PAIR_LIMIT;
+        }
+
+        struct BombWallCandidate { point wall; int priority; int pair_hint; };
+        BombWallCandidate candidates[16];
+        int candidate_count = 0;
+        auto add_candidate = [&](point wall, int priority, int pair_hint) {
+            if (wall.x <= 0 || wall.x >= rows - 1 ||
+                wall.y <= 0 || wall.y >= cols - 1 || !is_wall(wall.x, wall.y)) return;
+            int best_dist = CLASSIC_INF_COST;
+            for (int bi = 0; bi < bomb_count; ++bi) {
+                int distance = heuristic(bombs[bi], wall);
+                if (distance < best_dist) best_dist = distance;
+            }
+            if (best_dist > 4) return;
+            priority -= best_dist * 20;
+            for (int i = 0; i < candidate_count; ++i) {
+                if (candidates[i].wall == wall) {
+                    if (priority > candidates[i].priority) {
+                        candidates[i].priority = priority;
+                        candidates[i].pair_hint = pair_hint;
+                    }
+                    return;
+                }
+            }
+            if (candidate_count < 16) {
+                candidates[candidate_count++] = {wall, priority, pair_hint};
+                return;
+            }
+            int worst = 0;
+            for (int i = 1; i < candidate_count; ++i) {
+                if (candidates[i].priority < candidates[worst].priority) worst = i;
+            }
+            if (priority > candidates[worst].priority) {
+                candidates[worst] = {wall, priority, pair_hint};
+            }
+        };
+
+        for (int pi = 0; pi < pair_count; ++pi) {
+            SimpleVector<point> walls = get_walls_in_path(
+                astar_path_through_walls(boxes[pairs[pi].bi].pos,
+                                         targets[pairs[pi].ti].pos));
+            for (int wi = 0; wi < walls.size; ++wi) {
+                add_candidate(walls[wi], 1100 - pi * 180 - wi * 10, pi);
+            }
+        }
+        for (int bi = 0; bi < bomb_count; ++bi) {
+            point bp = bombs[bi];
+            for (int r = bp.x - 2; r <= bp.x + 2; ++r) {
+                for (int c = bp.y - 2; c <= bp.y + 2; ++c) {
+                    add_candidate(point(r, c),
+                                  CLASSIC_POST_PUSH_BOMB_NEAR_PRI -
+                                      heuristic(bp, point(r, c)) * 20,
+                                  -1);
+                }
+            }
+        }
+        for (int a = 0; a < candidate_count - 1; ++a) {
+            for (int b = a + 1; b < candidate_count; ++b) {
+                if (candidates[b].priority > candidates[a].priority) {
+                    BombWallCandidate tmp = candidates[a];
+                    candidates[a] = candidates[b];
+                    candidates[b] = tmp;
+                }
+            }
+        }
+
+        int best_gain = 0;
+        point best_wall(-1, -1);
+        int best_before = CLASSIC_INF_COST;
+        int best_after = CLASSIC_INF_COST;
+        int best_bomb_cost = CLASSIC_INF_COST;
+        int eval_limit = candidate_count < CLASSIC_POST_PUSH_BOMB_EVAL_LIMIT
+            ? candidate_count : CLASSIC_POST_PUSH_BOMB_EVAL_LIMIT;
+        for (int ci = 0; ci < eval_limit; ++ci) {
+            point wall = candidates[ci].wall;
+            int bomb_cost = CLASSIC_INF_COST;
+            int best_bomb_idx = -1;
+            point best_bomb_player(-1, -1);
+            for (int bi = 0; bi < bomb_count; ++bi) {
+                SubtaskResult direct =
+                    {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+                bool used_direct = build_direct_bomb_push_plan(bombs[bi], wall, &direct);
+                SubtaskResult route = used_direct ? direct : solve_subtask_by_pos(bombs[bi], wall);
+                if (!route.success) continue;
+                int cost = score_bomb_subtask_result(route, bombs[bi], wall);
+                if (cost < bomb_cost) {
+                    bomb_cost = cost;
+                    best_bomb_idx = bi;
+                    best_bomb_player = route.new_player_pos;
+                }
+            }
+            if (best_bomb_idx < 0) continue;
+
+            SimpleVector<point> removed;
+            collect_blast_tiles(wall, &removed, true, true);
+            if (removed.empty()) continue;
+            point saved_bombs[MAX_BOXES];
+            int saved_bomb_count = bomb_count;
+            point saved_player = player;
+            for (int bi = 0; bi < saved_bomb_count; ++bi) saved_bombs[bi] = bombs[bi];
+            bombs[best_bomb_idx] = bombs[bomb_count - 1];
+            --bomb_count;
+            player = best_bomb_player;
+            apply_blast_to_grid(grid, rows, cols, removed);
+            s_cached_goal_target = {-1, -1};
+
+            int first_pair = candidates[ci].pair_hint;
+            int last_pair = first_pair;
+            if (first_pair < 0 || first_pair >= pair_count) {
+                first_pair = 0;
+                last_pair = pair_count - 1;
+            }
+            for (int pi = first_pair; pi <= last_pair; ++pi) {
+                SubtaskResult after = solve_subtask_by_pos(
+                    boxes[pairs[pi].bi].pos, targets[pairs[pi].ti].pos);
+                if (!after.success) continue;
+                classic_apply_enroute_target_truncate(&after);
+                int after_score = score_box_subtask_result(
+                    after, boxes[pairs[pi].bi].pos, targets[pairs[pi].ti].pos);
+                int gain = pairs[pi].before_score - (bomb_cost + after_score) +
+                           removed.size * 2;
+                if (gain > best_gain) {
+                    best_gain = gain;
+                    best_wall = wall;
+                    best_before = pairs[pi].before_score;
+                    best_after = after_score;
+                    best_bomb_cost = bomb_cost;
+                }
+            }
+
+            player = saved_player;
+            bomb_count = saved_bomb_count;
+            for (int bi = 0; bi < saved_bomb_count; ++bi) bombs[bi] = saved_bombs[bi];
+            for (int ri = 0; ri < removed.size; ++ri) {
+                grid[removed[ri].x][removed[ri].y] = '#';
+            }
+            s_cached_goal_target = {-1, -1};
+        }
+
+        int required_gain = CLASSIC_POST_PUSH_BOMB_MIN_GAIN;
+        if (best_bomb_cost < CLASSIC_INF_COST) {
+            int gain_num = initial_route
+                ? CLASSIC_INITIAL_ROUTE_BOMB_GAIN_NUM
+                : CLASSIC_POST_PUSH_BOMB_GAIN_NUM;
+            int gain_den = initial_route
+                ? CLASSIC_INITIAL_ROUTE_BOMB_GAIN_DEN
+                : CLASSIC_POST_PUSH_BOMB_GAIN_DEN;
+            int cost_gate = (best_bomb_cost * gain_num + gain_den - 1) / gain_den;
+            if (cost_gate > required_gain) required_gain = cost_gate;
+        }
+        if (best_wall.x < 0 || best_gain < required_gain) return false;
+
+        SDBG_LOG("[BOMBEXEC] source=%s wall0=(%d,%d) wall1=(%d,%d) gain=%d before=%d after=%d bomb=%d\n",
+                 reason_tag ? reason_tag : "classic-route-gain",
+                 best_wall.x, best_wall.y, best_wall.x + 1, best_wall.y + 1,
+                 best_gain, best_before, best_after, best_bomb_cost);
+        if (!execute_bomb_task(best_wall)) return false;
+        capture_replay_frame();
+        print_grid();
+        return true;
+    };
 
     while (true) {
         // 失效 BFS 距离表缓存 —— 地图可能新增墙或墙变化
@@ -17148,6 +17504,28 @@ bool SemanticSolver::classic_solve_greedy() {
             }
         }
 
+        if (bomb_count > 0 && !initial_route_gain_checked &&
+            !post_push_gain_pending && !plain_gain_cooldown) {
+            initial_route_gain_checked = true;
+            if (try_post_push_route_bomb_gain(box_indices, nb, tgt_indices, nt,
+                                              cost, n,
+                                              "classic-initial-route-gain", true)) {
+                plain_gain_cooldown = true;
+                continue;
+            }
+        }
+        if (bomb_count > 0 && post_push_gain_pending && !plain_gain_cooldown) {
+            post_push_gain_pending = false;
+            if (try_post_push_route_bomb_gain(box_indices, nb, tgt_indices, nt,
+                                              cost, n,
+                                              "classic-post-push-gain", false)) {
+                plain_gain_cooldown = true;
+                continue;
+            }
+        } else {
+            post_push_gain_pending = false;
+        }
+
         // bomb 辅助解堵:若墙让任何箱子不可达,
         // 在 Hungarian 分配前用 bomb 清墙。
         // 这必须在步骤 3 之前运行,避免贪婪求解器做出糟糕的中间选择
@@ -17210,13 +17588,17 @@ bool SemanticSolver::classic_solve_greedy() {
                 // 无 bomb 可用;落到 Hungarian/lookahead。
             } else if (deadlock_pair_count > 0) {
                 solver_log("Classic: deadlock-pruned alternatives detected, defer bomb to lookahead");
-                if (classic_try_bomb_gain_unblock(box_indices, nb, tgt_indices, nt,
+                if (!plain_gain_cooldown &&
+                    classic_try_bomb_gain_unblock(box_indices, nb, tgt_indices, nt,
                                                   cost, n, "deadlock-gain")) {
+                    plain_gain_cooldown = true;
                     continue;
                 }
             } else {
-                if (classic_try_bomb_gain_unblock(box_indices, nb, tgt_indices, nt,
+                if (!plain_gain_cooldown &&
+                    classic_try_bomb_gain_unblock(box_indices, nb, tgt_indices, nt,
                                                   cost, n, "gain")) {
+                    plain_gain_cooldown = true;
                     continue;
                 }
             }
@@ -17641,6 +18023,7 @@ bool SemanticSolver::classic_solve_greedy() {
             bool any_changed = false;
             if (boxes[bi].active) {
                 boxes[bi].active = false;
+                invalidate_planning_caches_after_state_change();
                 any_changed = true;
             }
             classic_target_occupied[matched_target] = true;
@@ -17654,6 +18037,8 @@ bool SemanticSolver::classic_solve_greedy() {
         }
         
         player = res.new_player_pos;
+        post_push_gain_pending = bomb_count > 0;
+        plain_gain_cooldown = false;
         
         // 回到循环头重建 cost 矩阵和重规划
     }

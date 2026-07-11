@@ -83,15 +83,15 @@
 
 | 状态 | 快照符号 | 目标处理 | 证据 |
 |---|---|---|---|
-| pending | `classic_decision_pair_allowed` | 迁移 | source cpp:16928 |
-| pending | `classic_decision_pair_allowed_with_delta` | 迁移 | source cpp:16962 |
-| pending | `classic_assignment_has_finite_solution_with_delta` | 迁移 | source cpp:17093 |
-| pending | `classic_try_bomb_gain_unblock` delta/收益强化 | 融合进当前实现 | source cpp:17182 |
-| pending | `classic_solve_greedy` initial/post-push gain | 融合并保留当前诊断 | source cpp:17979 |
-| pending | `CLASSIC_POST_PUSH_BOMB_*` | 迁移纯规划常量 | source h:225 |
-| pending | `CLASSIC_INITIAL_ROUTE_BOMB_GAIN_*` | 迁移纯规划常量 | source h:231 |
-| pending | `CLASSIC_BOMB_DEADLOCK_GAIN_EVAL_LIMIT` | 迁移纯规划常量 | source h:223 |
-| pending | `CLASSIC_BOMB_UNBLOCK_EVAL_LIMIT` | 迁移纯规划常量 | source h:238 |
+| ported | `classic_decision_pair_allowed` | 已在昂贵 A* 前接入 decision graph 配对过滤 | cpp:`classic_decision_pair_allowed`, `classic_compute_real_cost` |
+| ported | `classic_decision_pair_allowed_with_delta` | 已迁移炸墙 delta 后配对可行性 | cpp:`classic_decision_pair_allowed_with_delta` |
+| ported | `classic_assignment_has_finite_solution_with_delta` | 已迁移 delta 过滤后的 Hungarian 可行性 | cpp:`classic_assignment_has_finite_solution_with_delta` |
+| ported | `classic_try_bomb_gain_unblock` delta/收益强化 | 已接入 plain 最小基线、deadlock 评估上限、delta assignment 与 TNT 路线评分 | cpp:`classic_try_bomb_gain_unblock` |
+| ported | `classic_solve_greedy` initial/post-push gain | 已融合 initial/post-push route gain、pending 与 cooldown，保留当前诊断 | cpp:`classic_solve_greedy` |
+| ported | `CLASSIC_POST_PUSH_BOMB_*` | 已迁移 pair/candidate/gain 有界常量 | h:`CLASSIC_POST_PUSH_BOMB_*` |
+| ported | `CLASSIC_INITIAL_ROUTE_BOMB_GAIN_*` | 已迁移初始路线强收益门槛 | h:`CLASSIC_INITIAL_ROUTE_BOMB_GAIN_*` |
+| ported | `CLASSIC_BOMB_DEADLOCK_GAIN_EVAL_LIMIT` | 已迁移 deadlock gain 评估上限 `8` | h:`CLASSIC_BOMB_DEADLOCK_GAIN_EVAL_LIMIT` |
+| ported | `CLASSIC_BOMB_UNBLOCK_EVAL_LIMIT` | 已迁移 unblock 评估上限 `4` | h:`CLASSIC_BOMB_UNBLOCK_EVAL_LIMIT` |
 
 ### 能力簇 7：总流程接入
 
@@ -177,6 +177,6 @@
 | 3 语义交织 | 本提交 | step | 373100 | 31140 | 1060 | 2621404 | 0E/0W |
 | 4 Phase 2 | 本提交 | step | 378020 | 31140 | 1060 | 2621404 | 0E/0W |
 | 5 Semantic TNT | 本提交 | step | 389420 | 31176 | 1060 | 2621404 | 0E/0W |
-| 6 Classic | - | step | - | - | - | - | pending |
+| 6 Classic | 本提交 | step | 396060 | 31228 | 1060 | 2621404 | 0E/0W |
 | 7 总流程 | - | step | - | - | - | - | pending |
 | Final | - | step | - | - | - | - | pending |
