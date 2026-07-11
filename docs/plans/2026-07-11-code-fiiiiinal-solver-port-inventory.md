@@ -1,0 +1,180 @@
+# code_fiiiiinal 求解器迁移审计清单
+
+## 使用规则
+
+- 来源固定为 `D:\Desktop\RTT1064V8\code_fiiiiinal`。
+- 来源 cpp: `7dacec68b93db00a7ce698068334f7d49814abdc`。
+- 来源 h: `fb7dd338116eb641dfeb562be0df1804c234f4b9`。
+- 状态仅允许：`pending`、`ported`、`current-replacement`、`excluded`。
+- 每个能力簇提交前更新本表；最终不允许存在 `pending`。
+- 行号以迁移当时文件为准，后续允许漂移；函数名和提交号是最终证据。
+
+## 快照新增或强化的规划能力
+
+### 能力簇 1：规划基础
+
+| 状态 | 快照符号 | 目标处理 | 证据 |
+|---|---|---|---|
+| pending | `bfs_path(..., initial_dir)` | 在当前 out-param 邻居实现上迁移方向感知最短路 | source cpp:4929 |
+| pending | `score_box_subtask_result` | 迁移 | source cpp:6769 |
+| pending | `score_bomb_subtask_result` | 迁移 | source cpp:6812 |
+| pending | `build_direct_bomb_push_plan` | 迁移，仅生成 `Action` | source cpp:6881 |
+| pending | `solve_subtask` 方向排序 | 融合进当前优化版 A*，不覆盖 parent/action-pool | source cpp:3338 |
+| pending | `solve_subtask_by_pos` 单调候选与方向代价 | 融合进当前优化版实现 | source cpp:3379 |
+| pending | `PLAN_COST_OBJECT_TURN_SEARCH_BIAS` | 迁移纯规划常量 | source h:204 |
+| pending | `SUBTASK_DIR_*` | 迁移纯规划常量 | source h:264 |
+| pending | `BOMB_ROUTE_*` | 迁移纯规划常量 | source h:272 |
+| pending | `BOX_ROUTE_*` | 迁移纯规划常量 | source h:277 |
+
+### 能力簇 2：语义观察与闭包
+
+| 状态 | 快照符号 | 目标处理 | 证据 |
+|---|---|---|---|
+| pending | `find_best_observation_plan_for_target` | 迁移 | source cpp:5411 |
+| pending | `semantic_has_unverified_objects` | 迁移 | source cpp:5550 |
+| pending | `infer_closure_unique_semantic_slots` | 合并进当前提前闭包路径 | source cpp:5714 |
+| pending | `semantic_find_current_observation` | 迁移 | source cpp:5945 |
+| pending | `semantic_box_verified_at` | 迁移 | source cpp:6017 |
+| pending | `semantic_target_verified_at` | 迁移 | source cpp:6025 |
+| pending | `semantic_find_enroute_box_observation` | 迁移 | source cpp:6058 |
+| pending | `semantic_find_enroute_observation` | 迁移 | source cpp:6069 |
+| pending | `semantic_try_phase1_enroute_observation_prefix` | 迁移并走当前执行器 | source cpp:6234 |
+| pending | `SEMANTIC_OBSERVE_GEOMETRIC_RANK_SCALE` | 迁移纯规划常量 | source h:61 |
+| pending | `SEMANTIC_PREID_GRAPH_PERFECT_VERIFY_LIMIT` | 迁移纯规划常量 | source h:87 |
+
+### 能力簇 3：语义滚动交织
+
+| 状态 | 快照符号 | 目标处理 | 证据 |
+|---|---|---|---|
+| pending | `truncate_to_first_push_segment` | 迁移 | source cpp:8008 |
+| pending | `truncate_to_common_push_prefix` | 迁移 | source cpp:8060 |
+| pending | `semantic_try_uncertain_box_prefix` | 迁移 | source cpp:8104 |
+| pending | `semantic_try_enroute_observation_prefix` | 迁移 | source cpp:8372 |
+| pending | `semantic_box_prefix_preserves_known_reachability` | 迁移 | source cpp:8469 |
+| pending | `semantic_try_interleaved_progress` | 迁移 | source cpp:8509 |
+| pending | `semantic_preid_run_loop` 扩展契约 | 适配当前 PreID 主体 | source cpp:12219 |
+| pending | `phase1_recent_box_idx` | 迁移为实例状态并完整初始化 | source h:615 |
+| pending | `SEMANTIC_PREFIX_*` | 迁移有界规划常量 | source h:72 |
+| pending | `SEMANTIC_ROLL_PREID_*` | 迁移有界规划常量 | source h:88 |
+
+### 能力簇 4：Phase 2 序列前瞻
+
+| 状态 | 快照符号 | 目标处理 | 证据 |
+|---|---|---|---|
+| pending | `estimate_phase2_sequence_cost` | 迁移 | source cpp:7141 |
+| pending | `estimate_phase2_after_task_cost` | 迁移 | source cpp:7369 |
+| pending | `semantic_estimate_pending_total_cost` | 迁移 | source cpp:7428 |
+| pending | `select_phase2_box_task` 序列可行性 | 融合进当前 selector | source cpp:7858 |
+| pending | `PHASE2_SEQUENCE_LOOKAHEAD_DEPTH` | 迁移纯规划常量 | source h:256 |
+
+### 能力簇 5：Semantic TNT
+
+| 状态 | 快照符号 | 目标处理 | 证据 |
+|---|---|---|---|
+| pending | `semantic_should_defer_bomb_for_observation` | 迁移 | source cpp:6032 |
+| pending | `semantic_try_residual_bomb_gain` | 迁移 | source cpp:7457 |
+| pending | `semantic_try_phase1_residual_bomb_gain` | 迁移 | source cpp:7728 |
+| pending | `execute_bomb_task` 观察中断接口 | 只适配规划外壳，保留当前物理执行体 | source cpp:8960 |
+| pending | `SEMANTIC_RESIDUAL_*` | 迁移纯规划常量 | source h:239 |
+| pending | `SEMANTIC_PREID_NEAR_BOMB_*` | 迁移纯规划常量 | source h:85 |
+
+### 能力簇 6：Classic 决策
+
+| 状态 | 快照符号 | 目标处理 | 证据 |
+|---|---|---|---|
+| pending | `classic_decision_pair_allowed` | 迁移 | source cpp:16928 |
+| pending | `classic_decision_pair_allowed_with_delta` | 迁移 | source cpp:16962 |
+| pending | `classic_assignment_has_finite_solution_with_delta` | 迁移 | source cpp:17093 |
+| pending | `classic_try_bomb_gain_unblock` delta/收益强化 | 融合进当前实现 | source cpp:17182 |
+| pending | `classic_solve_greedy` initial/post-push gain | 融合并保留当前诊断 | source cpp:17979 |
+| pending | `CLASSIC_POST_PUSH_BOMB_*` | 迁移纯规划常量 | source h:225 |
+| pending | `CLASSIC_INITIAL_ROUTE_BOMB_GAIN_*` | 迁移纯规划常量 | source h:231 |
+| pending | `CLASSIC_BOMB_DEADLOCK_GAIN_EVAL_LIMIT` | 迁移纯规划常量 | source h:223 |
+| pending | `CLASSIC_BOMB_UNBLOCK_EVAL_LIMIT` | 迁移纯规划常量 | source h:238 |
+
+### 能力簇 7：总流程接入
+
+| 状态 | 快照符号 | 目标处理 | 证据 |
+|---|---|---|---|
+| pending | Phase 0/1/2 新调用图 | 融合进当前 `solve_impl()` | source cpp:14799 |
+| pending | Classic Phase 2 新调用图 | 融合进当前 bool dispatcher | source cpp:19061 |
+| pending | 所有快照新增定义/声明/调用点 | 反向审计 | Task 8 |
+
+## 当前已有等价或更优基础
+
+| 状态 | 当前能力 | 处理 | 当前证据 |
+|---|---|---|---|
+| current-replacement | `decision_*` graph/delta/cache | 保留当前实现，只融合快照增量调用 | cpp:7126-7971 |
+| current-replacement | 原 `semantic_preid_*` 主体 | 保留 SDRAM/cache/失败语义 | cpp:6875-8968 |
+| current-replacement | A* parent/action-pool | 保留当前无 path 深拷贝实现 | cpp:4092-5236 |
+| current-replacement | BFS early exit / fixed buffers | 保留当前性能路径 | h:`SOLVER_BFS_EARLY_EXIT` |
+| current-replacement | replay capture | 继续使用当前 `set_replay_capture` | cpp:2350 |
+| current-replacement | `simulate_blast_inplace` | 继续作为当前统一爆炸提交 helper | cpp:2617 |
+| current-replacement | profiling scopes | 保留当前 `PROF_*` 包装 | h:388-425 |
+
+## 当前替代接口
+
+| 状态 | 快照接口 | 当前替代 | 当前证据 |
+|---|---|---|---|
+| current-replacement | `SimpleVector<point> get_neighbors(point)` | `void get_neighbors(point, point*, int&)` | h:923; cpp:5237 |
+| current-replacement | 快照 `execute_plan_step_by_step` | 当前含 ABS/pending/诊断的执行体 | cpp:9635 |
+| current-replacement | 快照 `execute_pure_pursuit_plan` | 当前受 `PP_ENABLED` 保护的执行体 | cpp:9085 |
+| current-replacement | 快照内联 `solve()` 主体 | 当前 `solve()` + `solve_impl()` 异常收口 | cpp:11357,11380 |
+| current-replacement | `void classic_solve_phase2()` | 当前 `bool classic_solve_phase2()` 门禁 | h:1137; cpp:15331 |
+| current-replacement | 快照爆炸执行 | 当前 `collect_blast_tiles` + `simulate_blast_inplace` | cpp:2568,2617 |
+
+## 明确排除
+
+| 状态 | 快照内容 | 排除理由 |
+|---|---|---|
+| excluded | 整文件覆盖 `semantic_solver_port.cpp/.h` | 会丢失当前安全链 |
+| excluded | `set_path_capture` | 当前 replay 已覆盖验证需求 |
+| excluded | 快照 `maps.h` | 测试地图不覆盖当前注册表 |
+| excluded | 快照 `solver_debug` 旧流程 | 当前 `sdbg` 为权威 |
+| excluded | 快照 motion/vision/WiFi/UART 文件 | 不属于规划迁移范围 |
+| excluded | `ENABLE_RETURN_OBSTACLE_AVOID` 和快照 Phase 3 | 当前绝对 dock 返航为权威 |
+| excluded | `OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED` | 当前 pending recenter 事务替代 |
+| excluded | 快照 collision margin 数值 | 当前用户参数为权威 |
+| excluded | 快照 `BOMB_BLAST_RADIUS=1` | 当前领域规则 `0` 为权威，规划必须跟随当前 helper |
+| excluded | 快照返回容器版 `get_neighbors` | 当前 out-param 实现更优 |
+
+## 保护边界
+
+后续不得被快照函数体覆盖：
+
+| 保护面 | 当前符号 | 初始证据 |
+|---|---|---|
+| Classic 诊断 | `classic_exec_diag_*` | cpp:258-358 |
+| 碰撞安全 | `collision_margin_cell_blocked`、`collision_margin_offset_is_safe`、`collision_margin_entry_is_safe` | cpp:670-791 |
+| pending 事务 | `execute/clear/defer/flush/consume/prepare/commit_pending_collision_margin_recenter*` | cpp:1313-1536 |
+| 动作执行 | `execute_pure_pursuit_plan`、`execute_plan_step_by_step` | cpp:9085,9635 |
+| 位姿同步 | `handle_pose_sync_after_motion` | cpp:10419 |
+| 异常收口 | `solve`、`solve_impl` | cpp:11357,11380 |
+| Phase 3 | dock 绝对目标和 return result 门禁 | cpp:13252-13335 |
+| 关卡切换 | `g_auto_run_count` 仅在返航成功后递增 | cpp:13335 |
+
+## 领域参数基线
+
+最终每阶段重新读取，不从注释推断：
+
+| 宏 | 当前基线 |
+|---|---|
+| `BOMB_BLAST_RADIUS` | `0` |
+| `OBSERVE_COLLISION_MARGIN_GRID` | `(0.0f)` |
+| `PUSH_NORMAL_COLLISION_MARGIN_GRID` | `(0.0f)` |
+| `REPOSITION_LEAVE_COLLISION_MARGIN_GRID` | `(0.0f)` |
+| `PUSH_DELIVER_COLLISION_MARGIN_GRID` | `(-0.0f)` |
+
+## 阶段构建记录
+
+| 阶段 | Commit | PP | Code | RO | RW | ZI | 结果 |
+|---|---|---:|---:|---:|---:|---:|---|
+| Baseline | `6e399ae` | 0 | 待首次构建记录 | - | - | - | pending |
+| 1 规划基础 | - | 0 | - | - | - | - | pending |
+| 2 语义观察 | - | 0 | - | - | - | - | pending |
+| 3 语义交织 | - | 0 | - | - | - | - | pending |
+| 4 Phase 2 | - | 0 | - | - | - | - | pending |
+| 5 Semantic TNT | - | 0 | - | - | - | - | pending |
+| 6 Classic | - | 0 | - | - | - | - | pending |
+| 7 总流程 | - | 0 | - | - | - | - | pending |
+| Final | - | 1 | - | - | - | - | pending |
