@@ -1,5 +1,16 @@
 # Changelog
 
+## 算法大改后 20 图 sdbg 与 O 档回归实验 — 2026-07-11
+
+### Test
+
+- 基于 `9db482f` 在独立 worktree 使用 `RTT_LOG=0`、`SDBG=1`、`SDBG_PERF_ALWAYS=1` 完成 20 图逐图板测；20/20 均已发起并归档，严格结果为 16 PASS、1 ABORT、1 硬卡死、2 无计时早退。
+- 相比 O 档 X1 基线 `1cfbc00`，按失败计负且以 replay frame 后处理 moves 为严格口径：全图 8胜0平12负；最大解长改进 map_2 `-25 moves`，最大退化 map_13 `+37 moves`，map_5 为最严重稳定性回归。
+- O 档 commit/tag、N=1、原始日志和配置均已复核；跨构建 dry-run 受可缓存 SDRAM 链接布局影响，只作辅助，不直接判定算法性能。
+- 静默固件 ARMCLANG V6.24 全量构建为 `Code=408580, RO=38732, RW=1068, ZI=2621396`、`0E0W`、`RTT_HEAP=170300 B`；烧录、COM8、FinSH 优先级21/48KB栈、SDRAM heap 和 20 图清单均验证通过。
+- 实验后恢复并重新烧录 `RTT_LOG=1` 最终固件，构建为 `Code=417164, RO=51100, RW=1072, ZI=2621392`、`0E0W`、`RTT_HEAP=170280 B`；临时性能宏无源码残留。
+- 报告入口：`docs/实验日志/20260711/算法大改后 20 图 sdbg 与 O 档对比/综合报告.md`；同目录保留 1～20 原始日志、重复/失败证据、CSV/JSON 结构化结果，新增 `scripts/analyze_sdbg_comparison.py` 供复算。
+
 ## FinSH 串口恢复与 RTT_HEAP 预算修复 — 2026-07-11
 
 ### Fixed

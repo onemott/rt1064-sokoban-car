@@ -1,0 +1,41 @@
+sdbg_load 6
+[SDBG] Loading map 6: map_7 ...
+--- Raw Map ---
+################
+
+#------#-------#
+
+#------#-------#
+
+#---B-----B----#
+
+#------#-------#
+
+#@-----#-------#
+
+#--------------#
+
+--- End Raw Map ---
+[2J[1;1H=== Solver Debug | Map: map_7 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(5,1) g1=(6,2)
+################
+#------#-------#
+#------#-------#
+#---B-----B----#
+#------#-------#
+#@-----#-------#
+#--------------#
+#----0---DC----#
+####-11#-A--####
+#--#--------#--#
+#3-#*------*#-2#
+################
+---
+[SDBG] Map map_7 loaded, auto-detected mode: Semantic
+[SDBG] Use 'sdbg_solve' to compute path.
+msh >sdbg_solve
+[SDBG] Solving map 6 in dry_run mode ...
+[SDBG] Reusing shared semantic observation planner in dry_run solve ...
+[SDBG] Solve ended. Replay frames: 47, moves: 46
+[SDBG] Use 'sdbg_step' to step, 'sdbg_auto' to auto-play
+msh >

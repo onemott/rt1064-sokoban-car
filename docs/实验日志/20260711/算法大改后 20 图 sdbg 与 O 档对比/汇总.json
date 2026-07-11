@@ -1,0 +1,276 @@
+{
+  "comparison_policy": {
+    "baseline_repeats": 1,
+    "strict_metrics": [
+      "status",
+      "frames",
+      "moves"
+    ],
+    "auxiliary_only": [
+      "elapsed_ms",
+      "build_ms",
+      "core_ms"
+    ],
+    "reason": "Different commits and link layouts execute solver code from cacheable SDRAM."
+  },
+  "all_20": {
+    "attempted": 20,
+    "passed": 16,
+    "quality_wins": 8,
+    "quality_ties": 0,
+    "quality_losses": 12,
+    "elapsed_aux_wins": 8,
+    "elapsed_aux_ties": 0,
+    "elapsed_aux_losses": 12,
+    "baseline_elapsed_all": {
+      "n": 20,
+      "sum": 15949,
+      "mean": 797.45,
+      "median": 551.5,
+      "p95": 2651.0,
+      "max": 2666
+    },
+    "baseline_elapsed_pass_subset": {
+      "n": 16,
+      "sum": 11152,
+      "mean": 697.0,
+      "median": 438.0,
+      "p95": 2666.0,
+      "max": 2666
+    },
+    "current_elapsed_pass_subset": {
+      "n": 16,
+      "sum": 25502,
+      "mean": 1593.875,
+      "median": 1338.0,
+      "p95": 7702.0,
+      "max": 7702
+    },
+    "baseline_moves_pass_subset": {
+      "n": 16,
+      "sum": 910,
+      "mean": 56.875,
+      "median": 52.0,
+      "p95": 102.0,
+      "max": 102
+    },
+    "current_moves_pass_subset": {
+      "n": 16,
+      "sum": 955,
+      "mean": 59.688,
+      "median": 58.0,
+      "p95": 101.0,
+      "max": 101
+    },
+    "max_elapsed_regression_aux": {
+      "map": 8,
+      "delta": 6800
+    },
+    "max_elapsed_improvement_aux": {
+      "map": 16,
+      "delta": -2170
+    },
+    "max_move_regression": {
+      "map": 13,
+      "delta": 37
+    },
+    "max_move_improvement": {
+      "map": 2,
+      "delta": -25
+    }
+  },
+  "semantic_13": {
+    "attempted": 13,
+    "passed": 9,
+    "quality_wins": 3,
+    "quality_ties": 0,
+    "quality_losses": 10,
+    "elapsed_aux_wins": 1,
+    "elapsed_aux_ties": 0,
+    "elapsed_aux_losses": 12,
+    "baseline_elapsed_all": {
+      "n": 13,
+      "sum": 9860,
+      "mean": 758.462,
+      "median": 646.0,
+      "p95": 2101.0,
+      "max": 2101
+    },
+    "baseline_elapsed_pass_subset": {
+      "n": 9,
+      "sum": 5063,
+      "mean": 562.556,
+      "median": 527.0,
+      "p95": 902.0,
+      "max": 902
+    },
+    "current_elapsed_pass_subset": {
+      "n": 9,
+      "sum": 22848,
+      "mean": 2538.667,
+      "median": 1817.0,
+      "p95": 7702.0,
+      "max": 7702
+    },
+    "baseline_moves_pass_subset": {
+      "n": 9,
+      "sum": 632,
+      "mean": 70.222,
+      "median": 77.0,
+      "p95": 102.0,
+      "max": 102
+    },
+    "current_moves_pass_subset": {
+      "n": 9,
+      "sum": 681,
+      "mean": 75.667,
+      "median": 77.0,
+      "p95": 101.0,
+      "max": 101
+    },
+    "max_elapsed_regression_aux": {
+      "map": 8,
+      "delta": 6800
+    },
+    "max_elapsed_improvement_aux": {
+      "map": 4,
+      "delta": -165
+    },
+    "max_move_regression": {
+      "map": 13,
+      "delta": 37
+    },
+    "max_move_improvement": {
+      "map": 2,
+      "delta": -25
+    }
+  },
+  "classic_7": {
+    "attempted": 7,
+    "passed": 7,
+    "quality_wins": 5,
+    "quality_ties": 0,
+    "quality_losses": 2,
+    "elapsed_aux_wins": 7,
+    "elapsed_aux_ties": 0,
+    "elapsed_aux_losses": 0,
+    "baseline_elapsed_all": {
+      "n": 7,
+      "sum": 6089,
+      "mean": 869.857,
+      "median": 224.0,
+      "p95": 2666.0,
+      "max": 2666
+    },
+    "baseline_elapsed_pass_subset": {
+      "n": 7,
+      "sum": 6089,
+      "mean": 869.857,
+      "median": 224.0,
+      "p95": 2666.0,
+      "max": 2666
+    },
+    "current_elapsed_pass_subset": {
+      "n": 7,
+      "sum": 2654,
+      "mean": 379.143,
+      "median": 126.0,
+      "p95": 1633.0,
+      "max": 1633
+    },
+    "baseline_moves_pass_subset": {
+      "n": 7,
+      "sum": 278,
+      "mean": 39.714,
+      "median": 43.0,
+      "p95": 57.0,
+      "max": 57
+    },
+    "current_moves_pass_subset": {
+      "n": 7,
+      "sum": 274,
+      "mean": 39.143,
+      "median": 40.0,
+      "p95": 60.0,
+      "max": 60
+    },
+    "max_elapsed_regression_aux": {
+      "map": 15,
+      "delta": -21
+    },
+    "max_elapsed_improvement_aux": {
+      "map": 16,
+      "delta": -2170
+    },
+    "max_move_regression": {
+      "map": 19,
+      "delta": 6
+    },
+    "max_move_improvement": {
+      "map": 15,
+      "delta": -5
+    }
+  },
+  "same_firmware_repeats": [
+    {
+      "map": 1,
+      "mode": "Semantic",
+      "statuses": "ABORT;ABORT;ABORT",
+      "elapsed_values_ms": "2428;2422;2322",
+      "min_ms": 2322,
+      "max_ms": 2428,
+      "range_ms": 106,
+      "range_pct_of_mean": 4.434
+    },
+    {
+      "map": 8,
+      "mode": "Semantic",
+      "statuses": "PASS;PASS;PASS",
+      "elapsed_values_ms": "7702;7647;7650",
+      "min_ms": 7647,
+      "max_ms": 7702,
+      "range_ms": 55,
+      "range_pct_of_mean": 0.717
+    },
+    {
+      "map": 13,
+      "mode": "Semantic",
+      "statuses": "PASS;PASS;PASS",
+      "elapsed_values_ms": "3317;3240;3239",
+      "min_ms": 3239,
+      "max_ms": 3317,
+      "range_ms": 78,
+      "range_pct_of_mean": 2.389
+    },
+    {
+      "map": 16,
+      "mode": "Classic",
+      "statuses": "PASS;PASS;PASS",
+      "elapsed_values_ms": "481;481;482",
+      "min_ms": 481,
+      "max_ms": 482,
+      "range_ms": 1,
+      "range_pct_of_mean": 0.208
+    },
+    {
+      "map": 17,
+      "mode": "Classic",
+      "statuses": "PASS;PASS;PASS",
+      "elapsed_values_ms": "1633;1631;1632",
+      "min_ms": 1631,
+      "max_ms": 1633,
+      "range_ms": 2,
+      "range_pct_of_mean": 0.123
+    },
+    {
+      "map": 20,
+      "mode": "Classic",
+      "statuses": "PASS;PASS;PASS",
+      "elapsed_values_ms": "126;126;126",
+      "min_ms": 126,
+      "max_ms": 126,
+      "range_ms": 0,
+      "range_pct_of_mean": 0.0
+    }
+  ]
+}

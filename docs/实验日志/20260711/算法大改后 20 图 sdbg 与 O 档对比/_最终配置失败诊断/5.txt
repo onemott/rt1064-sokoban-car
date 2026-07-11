@@ -1,0 +1,41 @@
+sdbg_load 4
+[SDBG] Loading map 4: map_5 ...
+Game Mode set to: Semantic (1)
+Position synced to Grid(6, 14), Angle: 0
+--- Raw Map ---
+################
+
+#--------#---###
+
+#-B---#--#-#---#
+
+#-----#----##--#
+
+#-#---#-1*-###-#
+
+#--####-2--#---#
+
+#--#----0###--@#
+
+--- End Raw Map ---
+[2J[1;1H=== Solver Debug | Map: map_5 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(6,14) g1=(7,15)
+################
+#--------#---###
+#-B---#--#-#---#
+#-----#----##--#
+#-#---#-1*-###-#
+#--####-2--#---#
+#--#----0###--@#
+#--#----C#-----#
+#--#######-*---#
+#--A----------##
+#--------------#
+################
+---
+[SDBG] Map map_5 loaded, auto-detected mode: Semantic
+[SDBG] Use 'sdbg_solve' to compute path.
+msh >sdbg_solve
+Position synced to Grid(6, 14), Angle: 0
+[SDBG] Solving map 4 in dry_run mode ...
+[SDBG] Reusing shared semantic observation planner in dry_run solve ...
