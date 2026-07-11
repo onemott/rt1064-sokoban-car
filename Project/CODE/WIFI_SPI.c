@@ -617,21 +617,6 @@ uint8 wifi_spi_queue_datagram(const uint8 *data, uint16 length)
 #endif
 }
 
-void wifi_spi_send_car(int r, int c, float dr, float dc) {
-#if PWA_ENABLED
-    (void)r;
-    (void)c;
-    (void)dr;
-    (void)dc;
-    return;
-#else
-    if (!wifi_enabled || !s_wifi_worker_ready) return;
-    char buffer[64];
-    mini_snprintf(buffer, sizeof(buffer), "#CAR#%d,%d;%.2f,%.2f", r, c, dr, dc);
-    wifi_phone_try_queue_frame(buffer);
-#endif
-}
-
 void wifi_spi_send_pos(float x, float y) {
 #if PWA_ENABLED
     (void)x;

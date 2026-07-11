@@ -208,7 +208,6 @@ static int position_loop_experiment_run_sequence(const char *sequence)
     motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
     SysAnglePID_flag = 1;
     set_pose_observer_enabled(1);
-    set_visual_target_tracking_enabled(1);
     motion_cancel_clear();
 
     LOG_I("[POS-EXP] KEY5 sequence start: %s\r\n", sequence);
@@ -305,14 +304,6 @@ static int position_loop_experiment_run_sequence(const char *sequence)
 // 外部变量 for display
 extern int initial_car_row;
 extern int initial_car_col;
-extern int openmv_car_row;
-extern int openmv_car_col;
-extern float openmv_car_dr;
-extern float openmv_car_dc;
-extern int openmv_car_target_row;
-extern int openmv_car_target_col;
-extern int openmv_frame_dt_ms;
-extern volatile uint32_t openmv_car_update_seq;
 extern float openmv_digit_fps_get(void);
 extern float openmv_object_fps_get(void);
 extern float openmv_map_fps_get(void);
@@ -337,15 +328,7 @@ extern const char* semantic_manual_get_hint(void);
 extern int semantic_manual_is_waiting_visual_segment(void);
 extern void semantic_debug_cycle_game_mode(void);
 extern void openmv_request_first_observation(uint8_t is_target);
-extern int visual_debug_get_target_row(void);
-extern int visual_debug_get_target_col(void);
-extern const char* visual_debug_get_protocol_name(void);
-extern uint32_t visual_debug_get_last_applied_seq(void);
-extern uint8_t visual_debug_is_hold_mode(void);
-extern void set_visual_target_tracking_enabled(uint8_t enable);
 extern uint8_t is_pose_observer_enabled(void);
-extern uint8_t is_visual_target_tracking_enabled(void);
-extern void visual_clear_target(void);
 
 static int display_grid_g1_from_g0(int g0_value)
 {
@@ -1008,30 +991,17 @@ void main(void)
             depart_direction_select(2, "KEY3", "FWD");  // 2=FWD/DOWN
 #else
             // 单步调试：继续推进到下一个自然动作断点
-            if (visual_debug_is_hold_mode()) {
-                visual_clear_target();
-                LOG_I("[MANUAL] KEY3 cleared held visual target before continue.\r\n");
-            }
             int ret = semantic_manual_continue();
             if (ret == 0) {
-                LOG_I("[MANUAL] KEY3 continue natural step. state=%s solver=%d,%d->%d,%d vis=%s req=%d,%d cam=%d,%d\r\n",
-                           semantic_manual_get_state_name(),
-                           solver_current_row, solver_current_col,
-                           solver_next_target_row, solver_next_target_col,
-                           visual_debug_get_protocol_name(),
-                           visual_debug_get_target_row(), visual_debug_get_target_col(),
-                           openmv_car_target_row, openmv_car_target_col);
-                LOG_I("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
-                           is_pose_observer_enabled(), is_visual_target_tracking_enabled());
+                LOG_I("[MANUAL] KEY3 continue natural step. state=%s solver=%d,%d->%d,%d obs=%d\r\n",
+                      semantic_manual_get_state_name(),
+                      solver_current_row, solver_current_col,
+                      solver_next_target_row, solver_next_target_col,
+                      is_pose_observer_enabled());
                 buzzer_try_send(1);
             } else {
-                LOG_I("[MANUAL] KEY3 ignored. ret=%d state=%s vis=%s req=%d,%d cam=%d,%d\r\n",
-                           ret, semantic_manual_get_state_name(),
-                           visual_debug_get_protocol_name(),
-                           visual_debug_get_target_row(), visual_debug_get_target_col(),
-                           openmv_car_target_row, openmv_car_target_col);
-                LOG_I("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
-                           is_pose_observer_enabled(), is_visual_target_tracking_enabled());
+                LOG_I("[MANUAL] KEY3 ignored. ret=%d state=%s obs=%d\r\n",
+                      ret, semantic_manual_get_state_name(), is_pose_observer_enabled());
                 buzzer_try_send(2);
             }
 #endif
@@ -1039,30 +1009,17 @@ void main(void)
         else if(rt_sem_trytake(key4_sem) == RT_EOK)
         {
             if (semantic_manual_is_waiting_visual_segment()) {
-                if (visual_debug_is_hold_mode()) {
-                    visual_clear_target();
-                    LOG_I("[MANUAL] KEY4 cleared held visual target before segment continue.\r\n");
-                }
                 int ret = semantic_manual_continue();
                 if (ret == 0) {
-                    LOG_I("[MANUAL] KEY4 continue visual segment. state=%s solver=%d,%d->%d,%d vis=%s req=%d,%d cam=%d,%d\r\n",
-                               semantic_manual_get_state_name(),
-                               solver_current_row, solver_current_col,
-                               solver_next_target_row, solver_next_target_col,
-                               visual_debug_get_protocol_name(),
-                               visual_debug_get_target_row(), visual_debug_get_target_col(),
-                               openmv_car_target_row, openmv_car_target_col);
-                    LOG_I("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
-                               is_pose_observer_enabled(), is_visual_target_tracking_enabled());
+                    LOG_I("[MANUAL] KEY4 continue visual segment. state=%s solver=%d,%d->%d,%d obs=%d\r\n",
+                          semantic_manual_get_state_name(),
+                          solver_current_row, solver_current_col,
+                          solver_next_target_row, solver_next_target_col,
+                          is_pose_observer_enabled());
                     buzzer_try_send(1);
                 } else {
-                    LOG_I("[MANUAL] KEY4 segment continue ignored. ret=%d state=%s vis=%s req=%d,%d cam=%d,%d\r\n",
-                               ret, semantic_manual_get_state_name(),
-                               visual_debug_get_protocol_name(),
-                               visual_debug_get_target_row(), visual_debug_get_target_col(),
-                               openmv_car_target_row, openmv_car_target_col);
-                    LOG_I("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
-                               is_pose_observer_enabled(), is_visual_target_tracking_enabled());
+                    LOG_I("[MANUAL] KEY4 segment continue ignored. ret=%d state=%s obs=%d\r\n",
+                          ret, semantic_manual_get_state_name(), is_pose_observer_enabled());
                     buzzer_try_send(2);
                 }
             } else {
@@ -1071,32 +1028,22 @@ void main(void)
                 uint32_t key4_now_tick = rt_tick_get();
                 OpenmvAbsDebugSnapshot key4_abs_debug = {0};
                 int key4_abs_ok = openmv_abs_debug_snapshot_read(&key4_abs_debug);
-                LOG_I("[KEY4 MAIN] src=phy/manual state=%s abs_rx=%d abs_ok=%d abs_seq=%d car_seq=%d\r\n",
+                LOG_I("[KEY4 MAIN] src=phy/manual state=%s abs_rx=%d abs_ok=%d abs_seq=%d\r\n",
                            semantic_manual_get_state_name(),
                            key4_abs_ok ? key4_abs_debug.valid : 0,
                            key4_abs_ok ? key4_abs_debug.parse_ok : 0,
-                           key4_abs_ok ? (int)key4_abs_debug.seq : 0,
-                           (int)openmv_car_update_seq);
+                           key4_abs_ok ? (int)key4_abs_debug.seq : 0);
                 int ret = semantic_manual_request_phase0_start_from_source("phy/manual", key4_now_tick);
                 if (ret == 0) {
-                    LOG_I("[MANUAL] KEY4 phase0 start. state=%s solver=%d,%d->%d,%d vis=%s req=%d,%d cam=%d,%d\r\n",
-                               semantic_manual_get_state_name(),
-                               solver_current_row, solver_current_col,
-                               solver_next_target_row, solver_next_target_col,
-                               visual_debug_get_protocol_name(),
-                               visual_debug_get_target_row(), visual_debug_get_target_col(),
-                               openmv_car_target_row, openmv_car_target_col);
-                    LOG_I("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
-                               is_pose_observer_enabled(), is_visual_target_tracking_enabled());
+                    LOG_I("[MANUAL] KEY4 phase0 start. state=%s solver=%d,%d->%d,%d obs=%d\r\n",
+                          semantic_manual_get_state_name(),
+                          solver_current_row, solver_current_col,
+                          solver_next_target_row, solver_next_target_col,
+                          is_pose_observer_enabled());
                     buzzer_try_send(1);
                 } else {
-                    LOG_I("[MANUAL] KEY4 ignored. ret=%d state=%s vis=%s req=%d,%d cam=%d,%d\r\n",
-                               ret, semantic_manual_get_state_name(),
-                               visual_debug_get_protocol_name(),
-                               visual_debug_get_target_row(), visual_debug_get_target_col(),
-                               openmv_car_target_row, openmv_car_target_col);
-                    LOG_I("[MANUAL] SWITCH obs=%d vis_track=%d\r\n",
-                               is_pose_observer_enabled(), is_visual_target_tracking_enabled());
+                    LOG_I("[MANUAL] KEY4 ignored. ret=%d state=%s obs=%d\r\n",
+                          ret, semantic_manual_get_state_name(), is_pose_observer_enabled());
                     buzzer_try_send(2);
                 }
             }
@@ -1116,7 +1063,6 @@ void main(void)
 			motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
 			SysAnglePID_flag = 1;
 			set_pose_observer_enabled(1);//启动位姿观测器
-			set_visual_target_tracking_enabled(1);
 			extern void trigger_leave_start_zone(void);
 			semantic_manual_on_wait_map();
 			trigger_leave_start_zone();
@@ -1134,15 +1080,12 @@ void main(void)
         int abs_car_col_g0 = -1;
         char pose_g1[16] = {0};
         char abs_g1[16] = {0};
-        char req_g1[16] = {0};
-        char cam_g1[16] = {0};
         char hint_text[128] = {0};
         char hint_line[128] = {0};
         char vis_banner[96] = {0};
         char ident_line[64] = {0};
         char move_text[32] = {0};
         char manual_state[32] = {0};
-        char vis_text[24] = {0};
         VisualGuideSegmentStatus vis_status = {0};
         OpenmvIdentificationSnapshot object_ident_snap = {0};
         OpenmvIdentificationSnapshot digit_ident_snap = {0};
@@ -1165,10 +1108,7 @@ void main(void)
             total_visual_delay_ms = abs_debug_age_ms + abs_debug.dt_ms;
         }
 
-        if (openmv_car_update_seq > 0u) {
-            pose_row_g0 = openmv_car_row;
-            pose_col_g0 = openmv_car_col;
-        }
+        motion_pose_project_grid(&pose_row_g0, &pose_col_g0);
         if (abs_debug.valid && abs_debug.parse_ok) {
             abs_car_row_g0 = abs_debug.car_row;
             abs_car_col_g0 = abs_debug.car_col;
@@ -1176,10 +1116,6 @@ void main(void)
 
         display_format_grid_pair_g1_from_g0(pose_g1, sizeof(pose_g1), pose_row_g0, pose_col_g0);
         display_format_grid_pair_g1_from_g0(abs_g1, sizeof(abs_g1), abs_car_row_g0, abs_car_col_g0);
-        display_format_grid_pair_g1_from_g0(req_g1, sizeof(req_g1),
-                                            visual_debug_get_target_row(), visual_debug_get_target_col());
-        display_format_grid_pair_g1_from_g0(cam_g1, sizeof(cam_g1),
-                                            openmv_car_target_row, openmv_car_target_col);
         if (openmv_object_identification_snapshot_read(&object_ident_snap)) {
             object_ident_age_ms = (int)(now_tick - object_ident_snap.tick_ms);
         }
@@ -1251,12 +1187,10 @@ void main(void)
             ipsPhone_show(IPS_X_LEFT, IPS_LINE7, YELLOW, "目标:%d,%d->%d,%d %c",
                           solver_current_row, solver_current_col,
                           solver_next_target_row, solver_next_target_col, solver_next_dir);
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE8, CYAN, "协议:%s 请求:%s",
-                          vis_text, req_g1);
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE9, YELLOW, "时延:%dms RX:%d AP:%d",
-                          total_visual_delay_ms,
-                          (int)openmv_car_update_seq,
-                          (int)visual_debug_get_last_applied_seq());
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE8, CYAN, "协议:ABS 置信:%.2f",
+                          abs_debug.conf);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE9, YELLOW, "时延:%dms ABS序号:%d",
+                          total_visual_delay_ms, (int)abs_debug.seq);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE10, GREEN, "车体cm:%.1f,%.1f",
                           current_position.x, current_position.y);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE11, GREEN, "视觉cm:%.1f,%.1f",
@@ -1280,12 +1214,6 @@ void main(void)
             ipsPhone_show(IPS_X_LEFT, IPS_LINE8, YELLOW, "解算:%d,%d->%d,%d %c",
                           solver_current_row, solver_current_col,
                           solver_next_target_row, solver_next_target_col, solver_next_dir);
-//            ipsPhone_show(IPS_X_LEFT, IPS_LINE9, CYAN, "视觉:%s RX:%d AP:%d",
-//                          vis_text,
-//                          (int)openmv_car_update_seq,
-//                          (int)visual_debug_get_last_applied_seq());
-//            ipsPhone_show(IPS_X_LEFT, IPS_LINE10, CYAN, "请求:%s 相机:%s",
-//                          req_g1, cam_g1);
 //            ipsPhone_show(IPS_X_LEFT, IPS_LINE11, YELLOW, "运动:%s",
 //                          move_text);
 //            ipsPhone_show(IPS_X_LEFT, IPS_LINE12, GREEN, "车体cm:%.1f,%.1f",

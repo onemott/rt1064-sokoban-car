@@ -18,7 +18,7 @@
 
   独占 WiFi-SPI 与 IPS200PRO:
     - PWA=1 时不创建 joystick 线程, PWA 线程独占 wifi_spi (单模块二选一)
-    - PWA=1 时旧手机 APP 文本协议 (#IPS#/#MAP#/#CAR#/#POS#/#STUCK#) 不再走 WiFi-SPI,
+    - PWA=1 时手机 APP 文本协议 (#IPS#/#MAP#/#POS#/#STUCK#) 不再走 WiFi-SPI,
       避免污染 V1 逐飞助手的 TCP 字节流
     - PWA=1 且 display_enabled 时 PWA 显示线程独占 IPS200PRO
       (独立线程 pwa_disp 优先级 20, 避免 soft SPI 阻塞参数解析)

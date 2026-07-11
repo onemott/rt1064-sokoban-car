@@ -30,7 +30,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -399,21 +398,8 @@ fun CarControllerScreen(onDisconnect: () -> Unit) {
     var connectionInfo by remember { mutableStateOf(UdpCarController.getConnectionInfo()) }
     var mapLines by remember { mutableStateOf<List<String>>(emptyList()) }
     var showLogPage by remember { mutableStateOf(false) }
-    var carPoint by remember { mutableStateOf<FloatPoint?>(null) }
-    var carVec by remember { mutableStateOf<Pair<Float, Float>?>(null) }
-    var lastCarRaw by remember { mutableStateOf("") } // Debug info
-    
-    // Global Position Mode State
-    var useGlobalPosition by remember { mutableStateOf(false) }
-    // Initialize car at Grid(5, 1) by default for testing positioning without map data
+    // #POS# 是唯一定位来源；初始值只用于尚未收到首帧时占位。
     var globalCarPoint by remember { mutableStateOf(FloatPoint(5f, 1f)) } 
-    var globalCarVec by remember { mutableStateOf(0f to 0f) } // Default vec
-    
-    // State for Relative Positioning
-    var startMcuPos by remember { mutableStateOf<Pair<Float, Float>?>(null) }
-    // Initialize start grid at (5, 1) as well
-    var startCarGrid by remember { mutableStateOf<GridPoint?>(GridPoint(5, 1)) }
-    var lastMcuPos by remember { mutableStateOf(0f to 0f) } // Track latest MCU pos regardless of mode
 
     
     // PID State
@@ -486,36 +472,13 @@ fun CarControllerScreen(onDisconnect: () -> Unit) {
                     val x = event.x
                     val y = event.y
 
-                    lastMcuPos = x to y
-
-                    if (useGlobalPosition) {
-                        // Absolute position mode
-                        // MCU sends absolute coordinates (cm) based on 0-based grid index
-                        // x = col * 20, y = row * 20
-                        val unitsPerGrid = 20.0f
-
-                        // x corresponds to Column (horizontal), y to Row (vertical)
-                        // Note: MCU uses (grid_index + 1) * 20 for absolute position
-                        val newC = (x / unitsPerGrid) - 1.0f
-                        val newR = (y / unitsPerGrid) - 1.0f
-
-                        // Clamp to map bounds (12x16)
-                        val clampedR = newR.coerceIn(0f, 11.99f)
-                        val clampedC = newC.coerceIn(0f, 15.99f)
-
-                        globalCarPoint = FloatPoint(clampedR, clampedC)
-                    }
-                }
-                is WifiProtocolParser.CarEvent.Car -> {
-                    val r = event.r
-                    val c = event.c
-                    val dr = event.dr
-                    val dc = event.dc
-                    if (r != null && c != null && dr != null && dc != null) {
-                        carPoint = FloatPoint(r, c)
-                        carVec = dr to dc
-                    }
-                    lastCarRaw = event.raw // Update debug info (原 L948: 无条件设)
+                    val unitsPerGrid = 20.0f
+                    val newC = (x / unitsPerGrid) - 1.0f
+                    val newR = (y / unitsPerGrid) - 1.0f
+                    globalCarPoint = FloatPoint(
+                        newR.coerceIn(0f, 11.99f),
+                        newC.coerceIn(0f, 15.99f)
+                    )
                 }
                 is WifiProtocolParser.CarEvent.Unknown -> {
                     messages.add("小车: ${event.raw}")
@@ -627,7 +590,6 @@ fun CarControllerScreen(onDisconnect: () -> Unit) {
                             .background(Color.Black)
                             .padding(4.dp)
                     ) {
-                        // Determine which map/car to show
                         val displayMapLines = if (mapLines.isNotEmpty()) {
                             mapLines
                         } else {
@@ -638,14 +600,10 @@ fun CarControllerScreen(onDisconnect: () -> Unit) {
                             }
                         }
                         
-                        val displayCarPoint = if (useGlobalPosition) globalCarPoint else carPoint
-                        val displayCarVec = if (useGlobalPosition) globalCarVec else carVec
-                        
                         SemanticMapView(
                             mapLines = displayMapLines,
                             path = emptyList(),
-                            carPoint = displayCarPoint,
-                            carVec = displayCarVec,
+                            carPoint = globalCarPoint,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -696,67 +654,10 @@ fun CarControllerScreen(onDisconnect: () -> Unit) {
                     Box(
                         modifier = Modifier.fillMaxWidth().weight(1f)
                     ) {
-                        // Toggle Button for Global Position Mode (Floating Top-Left)
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(start = 2.dp, top = 2.dp)
-                                .zIndex(1f) // Ensure it's above other elements
-                        ) {
-                           FilledTonalButton(
-                               onClick = { 
-                                   useGlobalPosition = !useGlobalPosition
-                                   if (useGlobalPosition) {
-                                        // Capture start state when toggling ON
-                                        startMcuPos = lastMcuPos
-                                        
-                                        var initialGrid: GridPoint? = null
-                                        if (carPoint != null) {
-                                            initialGrid = GridPoint(carPoint!!.row.toInt(), carPoint!!.col.toInt())
-                                        }
-
-                                        if (initialGrid == null && mapLines.isNotEmpty()) {
-                                            // Search for @ in mapLines to find initial position
-                                            for (r in mapLines.indices) {
-                                                val c = mapLines[r].indexOf('@')
-                                                if (c != -1) {
-                                                    initialGrid = GridPoint(r, c)
-                                                    break
-                                                }
-                                            }
-                                        }
-                                        
-                                        // Use found grid or default (5, 1)
-                                        startCarGrid = initialGrid ?: GridPoint(5, 1)
-                                        globalCarPoint = FloatPoint(startCarGrid!!.row.toFloat(), startCarGrid!!.col.toFloat())
-                                        globalCarVec = carVec ?: (0f to 0f)
-                                    }
-                               },
-                               colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = if (useGlobalPosition) Color(0xFF2962FF) else Color(0xFFE0E0E0),
-                                contentColor = if (useGlobalPosition) Color.White else Color.Black
-                            ),
-                               contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                               modifier = Modifier.height(28.dp)
-                           ) {
-                               Text(if (useGlobalPosition) "定位:ON" else "定位:OFF", fontSize = 10.sp)
-                           }
-                        }
-
                         Column(
                             modifier = Modifier.fillMaxSize(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            // Debug Info Display
-                        if (lastCarRaw.isNotEmpty()) {
-                            Text(
-                                text = "Car: ${carPoint?.row ?: "?"},${carPoint?.col ?: "?"} Raw: $lastCarRaw",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.Gray,
-                                modifier = Modifier.padding(bottom = 4.dp)
-                            )
-                        }
-                        
                         Box(modifier = Modifier.size(120.dp)) {
                             Button(
                                 onClick = { UdpCarController.sendCommand("BTN_UP") },
@@ -1135,7 +1036,6 @@ fun SemanticMapView(
     mapLines: List<String>,
     path: List<GridPoint>,
     carPoint: FloatPoint?,
-    carVec: Pair<Float, Float>?,
     modifier: Modifier = Modifier
 ) {
     val rows = 12
@@ -1196,53 +1096,6 @@ fun SemanticMapView(
                 topLeft = Offset(center.x - squareSize / 2f, center.y - squareSize / 2f),
                 size = androidx.compose.ui.geometry.Size(squareSize, squareSize)
             )
-            val vec = carVec
-            if (vec != null) {
-                // Draw vector arrow
-                // vec.first is dr (row change, y), vec.second is dc (col change, x)
-                val vecX = vec.second * cellSize * 0.7f
-                val vecY = vec.first * cellSize * 0.7f
-                
-                val end = Offset(
-                    center.x + vecX,
-                    center.y + vecY
-                )
-                
-                // Main shaft
-                drawLine(
-                    color = Color(0xFFFFF176),
-                    start = center,
-                    end = end,
-                    strokeWidth = 3f
-                )
-                
-                // Arrow head
-                val angle = atan2(vecY.toDouble(), vecX.toDouble())
-                val arrowLen = cellSize * 0.25f
-                val arrowAngle = Math.PI / 6.0 // 30 degrees
-                
-                // Wing 1
-                drawLine(
-                    color = Color(0xFFFFF176),
-                    start = end,
-                    end = Offset(
-                        (end.x - arrowLen * cos(angle - arrowAngle)).toFloat(),
-                        (end.y - arrowLen * sin(angle - arrowAngle)).toFloat()
-                    ),
-                    strokeWidth = 3f
-                )
-                
-                // Wing 2
-                drawLine(
-                    color = Color(0xFFFFF176),
-                    start = end,
-                    end = Offset(
-                        (end.x - arrowLen * cos(angle + arrowAngle)).toFloat(),
-                        (end.y - arrowLen * sin(angle + arrowAngle)).toFloat()
-                    ),
-                    strokeWidth = 3f
-                )
-            }
         }
     }
 }

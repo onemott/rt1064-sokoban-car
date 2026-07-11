@@ -49,7 +49,6 @@ extern "C" {
 // SECTION 1: Mode Switches (POSE_OBSERVER / PP / MOVE_EXIT / VIS_GUIDE_DEBUG)
 // ----------------------------------------------------------------------------
 #define POSE_OBSERVER_ENABLED (1)
-#define VISUAL_TRACK_CORRECTION_ENABLED (0)
 #define PP_ENABLED (0)
 #define ODOM_ONLY_MOTION_ENABLED (0)   // 1=任务点位执行走纯里程计位置环；0=保持视觉引导+里程计位置环现状
 #define MOVE_EXIT_MODE                            MOVE_EXIT_MODE_EXPERIMENTAL_NO_VISUAL_FAIL
@@ -226,16 +225,8 @@ extern "C" {
 #define VISUAL_DELAY_BIAS_MS_DEFAULT  (20)
 #define VISUAL_DELAY_MIN_MS           (20)
 #define VISUAL_DELAY_MAX_MS           (100)
-#define VISUAL_VEC_FILTER_ENABLED      (1)   // 视觉向量滤波开关：1=启用，0=禁用
-#define VISUAL_CHECK_PROTOCOL_ENABLED  (0)   // 视觉协议检查开关：1=启用，0=禁用
-#define VISUAL_VEC_FILTER_ALPHA        (0.40f) // EMA滤波系数，越小越平滑但延迟越大
-#define VISUAL_VEC_RAW_DT_MAX_MS       (500)   // 允许的最大原始帧龄，超时报错
-#define VISUAL_VEC_JUMP_REJECT_GRID    (1.50f) // 跳变门限：超过1.5格即拒绝该帧
-#define VISUAL_TRACK_MEAS_CONFIDENCE   (0.70f) // 目标相关视觉观测默认置信度
-#define VISUAL_GLOBAL_MEAS_CONFIDENCE  (0.95f) // 全局网格视觉观测默认置信度
 #define VISUAL_GLOBAL_LIVE_MIN_CONFIDENCE (0.30f) // 串口 ABS 实时接入的最低置信度
 #define VISUAL_GLOBAL_LIVE_MAX_AGE_MS  (500u)  // 串口 ABS 包在 MCU 侧允许的最大滞留时间
-#define VISUAL_TRACK_MAX_CORRECTION_CM (30.0f) // 目标相关观测单次最大修正
 #define VISUAL_GLOBAL_MAX_CORRECTION_CM (50.0f) // 全局观测单次最大修正
 #define VISUAL_MEAS_MIN_CONFIDENCE     (0.05f)
 #define VISUAL_MEAS_MAX_CONFIDENCE     (1.00f)
@@ -461,25 +452,17 @@ extern int motion_speed_pid_dir_from_global_dxdy(int dx, int dy);
 //         默认段不增强, 避免长段 over-damp 起步慢.
 
 // 移动退出策略模式：
-// 1. SAFE_CLASSIC：保留传统总超时 + 卡死保护，不启用视觉锁定失败。
-// 2. VISUAL_LOCK_FAIL：关闭传统超时/卡死，启用视觉锁定失败。适合你当前“视觉判真值”的主工作模式。
-// 3. EXPERIMENTAL_NO_VISUAL_FAIL：关闭传统超时/卡死，也关闭视觉锁定失败。适合观察“持续对抗收敛”。
+// 1. SAFE_CLASSIC：保留传统总超时 + 卡死保护。
+// 2. EXPERIMENTAL_NO_VISUAL_FAIL：关闭传统超时/卡死，适合观察“持续对抗收敛”。
 #define MOVE_EXIT_MODE_SAFE_CLASSIC               (0)
-#define MOVE_EXIT_MODE_VISUAL_LOCK_FAIL           (1)
 #define MOVE_EXIT_MODE_EXPERIMENTAL_NO_VISUAL_FAIL (2)
 
 #if MOVE_EXIT_MODE == MOVE_EXIT_MODE_SAFE_CLASSIC
 #define MOVE_TOTAL_TIMEOUT_ENABLED          (1)     // 总超时保护开关：1=开启
 #define MOVE_STUCK_EXIT_ENABLED             (1)     // 卡死退出开关：1=开启
-#define MOVE_VISUAL_LOCK_FAIL_ENABLED       (0)     // 视觉锁定失败检测开关：0=关闭
-#elif MOVE_EXIT_MODE == MOVE_EXIT_MODE_VISUAL_LOCK_FAIL
-#define MOVE_TOTAL_TIMEOUT_ENABLED          (0)     // 总超时保护开关：0=关闭
-#define MOVE_STUCK_EXIT_ENABLED             (0)     // 卡死退出开关：0=关闭
-#define MOVE_VISUAL_LOCK_FAIL_ENABLED       (1)     // 视觉锁定失败检测开关：1=开启
 #elif MOVE_EXIT_MODE == MOVE_EXIT_MODE_EXPERIMENTAL_NO_VISUAL_FAIL
 #define MOVE_TOTAL_TIMEOUT_ENABLED          (0)     // 总超时保护开关：0=关闭
 #define MOVE_STUCK_EXIT_ENABLED             (0)     // 卡死退出开关：0=关闭
-#define MOVE_VISUAL_LOCK_FAIL_ENABLED       (0)     // 视觉锁定失败检测开关：0=关闭
 #else
 #error "Invalid MOVE_EXIT_MODE"
 #endif
@@ -493,10 +476,6 @@ extern int motion_speed_pid_dir_from_global_dxdy(int dx, int dy);
  * 阈值 > MOVE_TOTAL_TIMEOUT_MS (15s), 老模式下永远先走 buzzer_try_send(3),
  * 该兜底只在实验模式下兜出沉默死循环. */
 #define MOVE_SOFT_TIMEOUT_MS                (20000u) // 软超时硬兜底：20 秒
-#define MOVE_VISUAL_LOCK_WINDOW_MS          (1200u)  // 视觉锁定判定窗口：1.2 秒
-#define MOVE_VISUAL_LOCK_MIN_VISUAL_FRAMES  (4u)     // 最小有效视觉帧数：4 帧
-#define MOVE_VISUAL_LOCK_MIN_POS_DELTA_CM   (0.5f)   // 最小位置变化：0.5 cm
-#define MOVE_VISUAL_LOCK_MIN_ERROR_CM       (3.0f)   // 视觉误差门限：3 cm
 
 // 视觉校准微调专用 P 增益
 
@@ -564,12 +543,8 @@ void target_board_offset_init(float offset_deg);
 // 运动补偿系数（基于实验数据）
 
 // --- 位姿观测器开关说明 ---
-// POSE_OBSERVER_ENABLED: 观测器基础设施（死推算 + pose_observer_reset ABS 段间锚定
+// POSE_OBSERVER_ENABLED: 观测器基础设施（死推算 + ABS 延迟回放修正
 //   + motion_pose_get 位姿读取）。关停后停车精校准跳过、observer_pose 不从观测器同步。
-// VISUAL_TRACK_CORRECTION_ENABLED: CAR rewind-replay 修正注入 + 160 帧历史写入。
-//   仅当 POSE_OBSERVER_ENABLED=1 时生效。关停后观测器退化为「从 ABS 锚定点出发纯靠
-//   编码器往前推」的里程计，视觉引导模式不受影响。
-// 两个宏独立控制，运行时不可切换，改后重新编译。
 
 // Control Loop Timing
 
@@ -620,8 +595,6 @@ typedef struct {
 typedef struct {
     float meas_x_cm;
     float meas_y_cm;
-    float err_x_cm;
-    float err_y_cm;
     uint32_t arrival_tick_ms;
     uint16_t delay_ms;
     uint8_t measurement_type;
@@ -632,22 +605,13 @@ typedef struct {
 
 typedef enum {
     VISION_MEAS_TYPE_NONE = 0,
-    VISION_MEAS_TYPE_GLOBAL_GRID = 1,
-    VISION_MEAS_TYPE_TRACK_TARGET_VEC = 2
+    VISION_MEAS_TYPE_GLOBAL_GRID = 1
 } VisionMeasurementType;
 
 typedef enum {
     VISION_MEAS_SOURCE_NONE = 0,
-    VISION_MEAS_SOURCE_VISUAL_REL_TARGET = 1,
-    VISION_MEAS_SOURCE_VISUAL_ABS_GRID = 2,
-    VISION_MEAS_SOURCE_MANUAL_RESET = 3
+    VISION_MEAS_SOURCE_VISUAL_ABS_GRID = 2 // 保留已删除相对视觉来源占用过的数值 1
 } VisionMeasurementSourceType;
-
-typedef enum {
-    VISUAL_TARGET_PROTOCOL_IDLE = 0,
-    VISUAL_TARGET_PROTOCOL_TRACK,
-    VISUAL_TARGET_PROTOCOL_CHECK
-} VisualTargetProtocolMode;
 
 typedef struct {
     ObserverPose pose_now;
@@ -669,8 +633,7 @@ typedef enum {
 
 typedef enum {
     MOVE_RESULT_REACHED = 0,
-    MOVE_RESULT_VISUAL_LOCKED_NOT_REACHED,
-    MOVE_RESULT_TIMEOUT,
+    MOVE_RESULT_TIMEOUT = 2, // 保留已删除相对视觉失败结果占用过的数值 1
     MOVE_RESULT_STUCK,
     MOVE_RESULT_ABORTED,
     MOVE_RESULT_CANCELED,
@@ -763,19 +726,6 @@ typedef struct {
 // (1)=ON : 死推算 + pose_observer_reset ABS 锚定 + motion_pose_get 位姿读取
 // (0)=OFF: 观测器完全关闭，纯编码器直通（停车精校准、视觉引导 ABS 锚定等失效）
 
-// 视觉跟踪 CAR 修正注入开关（依赖 POSE_OBSERVER_ENABLED=1）：
-// (1)=ON : move 循环中每 20ms 注入 OpenMV CAR rewind-replay 修正 + 160 帧历史写入
-// (0)=OFF: 仅跳过 CAR 修正和 160 帧历史，观测器退化为纯编码器里程计（当前状态）
-
-typedef enum {
-    VISUAL_TARGET_TRACKING_DISABLED = 0,
-    VISUAL_TARGET_TRACKING_ENABLED = 1
-} VisualTargetTrackingSwitchState;
-
-typedef enum {
-    MOVE_TARGET_VISUAL_AB_DISABLED = 0,
-    MOVE_TARGET_VISUAL_AB_ENABLED = 1
-} MoveTargetVisualABSwitchState;
 
 extern MotionMode current_motion_mode;
 #if PP_ENABLED
@@ -840,8 +790,6 @@ extern uint8_t position_integration_enabled;
 extern SimpleKF_t g_simple_kf;
 // POSE_OBSERVER_ENABLED 宏（编译期常量），运行时不可切换。
 // g_pose_observer_switch_state 已移除，改为 POSE_OBSERVER_ENABLED 宏。
-extern VisualTargetTrackingSwitchState g_visual_target_tracking_switch_state;
-extern MoveTargetVisualABSwitchState g_move_target_visual_ab_switch_state;
 extern ObserverPose observer_pose;
 
 // 角度 PID 变量
@@ -960,8 +908,7 @@ MoveResult move_debug_get_last_result(void);
 void reset_odometry_for_second_departure(void);
 
 // --- Pose Observer ---
-// 编译期开关: POSE_OBSERVER_ENABLED（观测器基础设施）和 VISUAL_TRACK_CORRECTION_ENABLED（CAR 修正注入）
-// 当前: 观测器运行（死推算 + 视觉引导 ABS 锚定），CAR rewind-replay 修正关闭。
+// 编译期开关: POSE_OBSERVER_ENABLED（死推算 + ABS 延迟回放修正）。
 void set_pose_observer_enabled(uint8_t enable);  // 已退化 no-op（编译期 POSE_OBSERVER_ENABLED）
 uint8_t is_pose_observer_enabled(void);          // 返回 POSE_OBSERVER_ENABLED 宏值
 // 读取”当前生效位姿”: motion_pose_get() / motion_pose_project_grid()
@@ -976,22 +923,7 @@ const ObserverPose* pose_observer_get(void);
 void pose_observer_predict(float vx_body_cmps, float vy_body_cmps, float theta_deg, uint32_t tick_ms);
 int pose_observer_apply_vision(const VisionPoseMeasurement *meas);
 int pose_observer_project_grid(int *row, int *col);
-int build_vision_measurement_from_grid(VisionPoseMeasurement *meas, int row, int col, uint32_t now_tick_ms);
 int build_vision_measurement_from_abs(VisionPoseMeasurement *meas, float abs_row, float abs_col, int dt_ms, float conf, uint32_t now_tick_ms);
-int build_vision_measurement_from_vec(VisionPoseMeasurement *meas, float err_row, float err_col, int target_row, int target_col, uint32_t now_tick_ms);
-void set_visual_target_tracking_enabled(uint8_t enable);
-uint8_t is_visual_target_tracking_enabled(void);
-void set_move_target_visual_ab_enabled(uint8_t enable);
-uint8_t is_move_target_visual_ab_enabled(void);
-int visual_track_target_start(int target_row, int target_col);
-void visual_clear_target(void);
-int visual_check_target_once(int target_row, int target_col);
-uint8_t visual_debug_is_hold_mode(void);
-int visual_debug_get_target_row(void);
-int visual_debug_get_target_col(void);
-const char* visual_debug_get_protocol_name(void);
-uint32_t visual_debug_get_accept_seq_floor(void);
-uint32_t visual_debug_get_last_applied_seq(void);
 uint8_t visual_global_debug_get_status(uint32_t *rx_seq, uint32_t *applied_seq, uint32_t *age_ms, float *conf);
 
 // --- Simple KF ---

@@ -137,8 +137,6 @@ extern uint8 confer_push_tip;
 extern uint16 y_coord_counter;
 extern uint8 y_coord_counter_once;
 
-extern float openmv_vec_row;
-extern float openmv_vec_col;
 extern float openmv_abs_row;
 extern float openmv_abs_col;
 extern int openmv_abs_car_row;
@@ -208,12 +206,6 @@ float openmv_map_fps_get(void);
 uint32_t openmv_abs_break_count_get(void);
 int8_t openmv_abs_break_last_reason_get(void);
 const char* openmv_abs_break_reason_label(int8_t code);
-
-// 位置校验协议相关变量
-extern volatile bool position_check_response_ready;
-extern int position_check_response_type;
-extern int position_check_real_row;
-extern int position_check_real_col;
 
 #ifdef __cplusplus
 }

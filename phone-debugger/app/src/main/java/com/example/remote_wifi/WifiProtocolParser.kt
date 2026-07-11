@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.Color
  *
  * 历史:
  *   2026-07-01 从 MainActivity.kt 协议 if/else 链 (855-969) 拆出
- *   原 5 路 (IPS / MAP / POS / CAR / else) 改为 sealed class CarEvent 派发
+ *   原协议链改为 sealed class CarEvent 派发
  *
  * 设计:
  *   - parse() 是纯函数,无副作用,不持任何状态
@@ -43,21 +43,6 @@ object WifiProtocolParser {
             val y: Float
         ) : CarEvent()
 
-        /**
-         * #CAR#r,c;dr,dc
-         * r / c / dr / dc 任一为 null = regex 解析失败
-         * (原 MainActivity L946-962 行为: regex 失败时不更新 carPoint/carVec,
-         *  但 lastCarRaw 仍设 — 由 caller 根据 null 决定)
-         * raw = data.removePrefix("#CAR#") 后的 payload
-         */
-        data class Car(
-            val r: Float?,
-            val c: Float?,
-            val dr: Float?,
-            val dc: Float?,
-            val raw: String
-        ) : CarEvent()
-
         /** 未匹配任何已知协议 -> 走 messages 列表 */
         data class Unknown(
             val raw: String
@@ -75,7 +60,6 @@ object WifiProtocolParser {
             data.startsWith("#IPS#") -> parseIps(data)
             data.startsWith("#MAP#") -> parseMap(data)
             data.startsWith("#POS#") -> parsePos(data)
-            data.startsWith("#CAR#") -> parseCar(data)
             else -> CarEvent.Unknown(data)
         }
     }
@@ -130,29 +114,6 @@ object WifiProtocolParser {
         } catch (e: Exception) {
             Log.e(TAG, "Error parsing POS: $data", e)
             CarEvent.Unknown(data)
-        }
-    }
-
-    private fun parseCar(data: String): CarEvent {
-        val payload = data.removePrefix("#CAR#")
-        // Support negative coordinates and spaces: "r,c;dr,dc"
-        // e.g. "10,5;0.5,-0.5" or "10, 5; 0.5, -0.5"
-        val regex = Regex("""(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*;\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)""")
-        val match = regex.find(payload)
-        if (match == null) {
-            // 原 L961 行为: Log.w 然后不更新 carPoint/carVec, 但 lastCarRaw 由 caller 仍设
-            Log.w(TAG, "Failed to parse CAR: $payload")
-            return CarEvent.Car(null, null, null, null, payload)
-        }
-        return try {
-            val r = match.groupValues[1].toFloat()
-            val c = match.groupValues[2].toFloat()
-            val dr = match.groupValues[3].toFloat()
-            val dc = match.groupValues[4].toFloat()
-            CarEvent.Car(r, c, dr, dc, payload)
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to parse CAR values: $payload", e)
-            CarEvent.Car(null, null, null, null, payload)
         }
     }
 }

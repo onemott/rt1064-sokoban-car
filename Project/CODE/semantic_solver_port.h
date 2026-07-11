@@ -88,7 +88,6 @@
 #define SEMANTIC_OBSERVE_PATH_OPT      1
 
 // --- 返回发车区配置 ---
-#define ENABLE_RETURN_OBSTACLE_AVOID  0   // 0=不考虑障碍直接返回(默认), 1=BFS路径规划绕障返回
 
 // 返航复检补偿开关：
 // 0 = 一段式返航：视觉引导直达 dock 目标后直接进入 handoff，不再发 REMAP 做 NOMAP 复检，
@@ -903,6 +902,7 @@ private:
                                          point recenter_dir,
                                          const char* tag);
     bool flush_pending_collision_margin_recenter(const char* reason);
+    bool consume_pending_collision_margin_recenter_for_absolute_return(const char* reason);
     bool prepare_pending_collision_margin_recenter_for_plan(const SimpleVector<Action>& plan,
                                                             int start_index,
                                                             float final_offset_x,

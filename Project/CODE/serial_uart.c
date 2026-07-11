@@ -963,8 +963,6 @@ static volatile bool openmv_map_busy = false;
 char openmv_map_buf[256];
 char openmv_last_map[256];
 volatile bool openmv_last_valid = false;
-static volatile bool openmv_car_ready = false;
-static char openmv_car_buf[64];
 
 volatile uint8_t req_map_target = 0;          // 是否处于请求地图结果状态
 volatile uint32_t last_req_map_send_time = 0;   // 上次发送 REQ:MAP 的时间
@@ -1018,19 +1016,6 @@ static void openmv_set_find_map_mode_normal(void)
    openmv_send_find_map_mode_command("NORMAL_FINDMAP");
 }
 
-// 向量偏差
-float openmv_vec_row = 0.0f;
-float openmv_vec_col = 0.0f;
-// OpenMV 反馈的小车坐标
-int openmv_car_row = 0;
-int openmv_car_col = 0;
-float openmv_car_dr = 0.0f;
-float openmv_car_dc = 0.0f;
-int openmv_car_target_row = -1;
-int openmv_car_target_col = -1;
-int openmv_frame_dt_ms = 0; // 视觉端上报的原始逐帧帧龄(ms)，MCU 侧会再叠加 bias
-volatile uint32_t openmv_car_update_tick_ms = 0;
-volatile uint32_t openmv_car_update_seq = 0;
 float openmv_abs_row = 0.0f;
 float openmv_abs_col = 0.0f;
 int openmv_abs_car_row = -1;
@@ -1266,12 +1251,6 @@ static int openmv_parse_abs_packet(const char *line,
    return 1;
 }
 
-
-// 位置校验协议相关变量
-volatile bool position_check_response_ready = false;
-int position_check_response_type = 0;  // 0=无, 1=MATCH, 2=MISMATCH
-int position_check_real_row = 0;
-int position_check_real_col = 0;
 
 // 接收行缓冲区
 static char rx8_line_buf[512];
@@ -1744,82 +1723,7 @@ static void openmv_feed_byte(uint8 b) {
                    LOG_I("[UART8] ABS parse failed(%s): %s\r\n", fail_reason, rx8_line_buf);
                }
            }
-           // 4. 处理偏差向量 VEC:
-           else if (strncmp(rx8_line_buf, "VEC:", 4) == 0) {
-               float r, c;
-               if (sscanf(rx8_line_buf + 4, "%f,%f", &r, &c) == 2) {
-                   openmv_vec_row = r;
-                   openmv_vec_col = c;
-                   // 尽力转发偏差，WiFi 忙时不能阻塞 UART8 接收。
-                   ipsPhone_try_show(IPS_X_LEFT, IPS_LINE1, YELLOW, "VEC:%.2f,%.2f", r, c);
-               }
-           }
-           // 5. 处理小车坐标与偏差 CAR: / VEC:
-           else if (strncmp(rx8_line_buf, "CAR:", 4) == 0) {
-               int r = 0, c = 0;
-               int dt_ms = 0;
-               int tgt_r = -1, tgt_c = -1;
-               float dr = 0.0f, dc = 0.0f;
-               int parsed = sscanf(rx8_line_buf,
-                                   "CAR:%d,%d;VEC:%f,%f;TGT:%d,%d;DT:%d",
-                                   &r, &c, &dr, &dc, &tgt_r, &tgt_c, &dt_ms);
-               if (parsed < 6) {
-                   // 兼容旧协议：没有显式 TGT，表示这帧 VEC 只相对当前格中心。
-                   parsed = sscanf(rx8_line_buf, "CAR:%d,%d;VEC:%f,%f;DT:%d", &r, &c, &dr, &dc, &dt_ms);
-                   tgt_r = -1;
-                   tgt_c = -1;
-               }
-
-               if (parsed >= 4) {
-                   // 协议已统一为 0 基网格坐标，直接按视觉端输出使用
-
-                   // 更新全局变量
-                   openmv_car_update_seq++;
-                   openmv_car_row = r;
-                   openmv_car_col = c;
-                   openmv_car_dr = dr;
-                   openmv_car_dc = dc;
-                   openmv_car_target_row = tgt_r;
-                   openmv_car_target_col = tgt_c;
-                   if (dt_ms >= 0) {
-                       openmv_frame_dt_ms = dt_ms;
-                   } else {
-                       // 兼容旧协议：当前帧未携带 DT 时，回退到默认总延迟。
-                       openmv_frame_dt_ms = 0;
-                   }
-                   openmv_car_update_tick_ms = rt_tick_get();
-                   openmv_car_update_seq++;
-                   
-                   // 实时转发给APP更新地图
-                   wifi_spi_send_car(r, c, dr, dc);
-                   // 顶部不再显示视觉位姿摘要，统一由 main.c 的正式区显示。
-                   // LINE3 留给 main.c 的 FLW 从动轮编码器，不在此清空。
-                   ipsPhone_try_show(IPS_X_LEFT, IPS_LINE1, BLACK, " ");
-                   ipsPhone_try_show(IPS_X_LEFT, IPS_LINE2, BLACK, " ");
-               }
-           }
-           // 6. 处理位置匹配响应 $MATCH$
-           else if (strncmp(rx8_line_buf, "$MATCH$", 7) == 0) {
-               if (VISUAL_CHECK_PROTOCOL_ENABLED) {
-                   position_check_response_type = 1;
-                   position_check_response_ready = true;
-                   ipsPhone_try_show(IPS_X_LEFT, IPS_LINE0, GREEN, "CHECK MATCH");
-               }
-           }
-           // 7. 处理位置不匹配响应 $MISMATCH$r,c
-           else if (strncmp(rx8_line_buf, "$MISMATCH$", 10) == 0) {
-               if (VISUAL_CHECK_PROTOCOL_ENABLED) {
-                   int r = 0, c = 0;
-                   if (sscanf(rx8_line_buf + 10, "%d,%d", &r, &c) == 2) {
-                       position_check_real_row = r;
-                       position_check_real_col = c;
-                       position_check_response_type = 2;
-                       position_check_response_ready = true;
-                       ipsPhone_try_show(IPS_X_LEFT, IPS_LINE0, RED, "CHECK MIS:%d,%d", r, c);
-                   }
-               }
-           }
-           // 8. ABS 断流信号（重复发送仅标记 stale，不重复计数）
+           // 4. ABS 断流信号（重复发送仅标记 stale，不重复计数）
            //    格式：$ABSBREAK$ 或 $ABSBREAK$:N（N=0..5 错误码）
            else if (strncmp(rx8_line_buf, "$ABSBREAK$", 10) == 0) {
                int break_code = -1;
@@ -1834,7 +1738,7 @@ static void openmv_feed_byte(uint8 b) {
                }
                openmv_abs_gone_stale = 1u;
            }
-           // 9. 地图端帧率上报
+           // 5. 地图端帧率上报
            else if (strncmp(rx8_line_buf, "FPS:", 4) == 0) {
                float fps = 0.0f;
                if (sscanf(rx8_line_buf + 4, "%f", &fps) == 1) {
@@ -3114,11 +3018,6 @@ static void openmv_map_thread_entry(void* parameter) {
                (void)openmv_uart8_send("ACK\n");
            }
        }
-       if (openmv_car_ready) {
-           // Deprecated: Real-time sending moved to openmv_feed_byte
-           openmv_car_ready = false;
-       }
-
        // ---- 二次发车超时检测 ----
        {
            static uint32_t sd_armed_enter_tick = 0;

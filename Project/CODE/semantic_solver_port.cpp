@@ -339,7 +339,6 @@ extern "C" const char* classic_exec_diag_result_label(int move_result)
 {
     switch ((MoveResult)move_result) {
     case MOVE_RESULT_REACHED:                    return "OK";
-    case MOVE_RESULT_VISUAL_LOCKED_NOT_REACHED:  return "VLF";
     case MOVE_RESULT_TIMEOUT:                    return "TMO";
     case MOVE_RESULT_STUCK:                      return "STK";
     case MOVE_RESULT_ABORTED:                    return "ABT";
@@ -1228,8 +1227,7 @@ static uint8_t semantic_first_move_visual_guided_consume(uint8_t is_move_action)
 #define semantic_first_move_visual_guided_consume(is_move_action) (0u)
 #endif
 
-// 比赛求解器固定使用浮点绝对目标。运行时 MOVE_TARGET_VISUAL_AB 开关只保留给
-// 通用运动/调试链路,不再让碰撞补偿退回基于整数格取整的 move_by_string()。
+// 比赛求解器固定使用 1 基浮点绝对目标，不再保留相对目标跟踪旁路。
 
 static bool semantic_axis_log_enabled(void);
 static bool semantic_manual_consume_visual_segment_limits(int target_row, int target_col, MoveResult *result);
@@ -1457,6 +1455,32 @@ bool SemanticSolver::flush_pending_collision_margin_recenter(const char* reason)
                  center.y + 1);
         return false;
     }
+    clear_pending_collision_margin_recenter();
+    return true;
+}
+
+bool SemanticSolver::consume_pending_collision_margin_recenter_for_absolute_return(const char* reason)
+{
+    if (!pending_margin_recenter_valid) {
+        pending_margin_recenter_merge_armed = false;
+        return true;
+    }
+    if (pending_margin_recenter_flush_failed) {
+        SDBG_LOG("[MARGIN-RECENTER] refuse absorb after failed flush %s reason=%s center=(%d,%d)\n",
+                 pending_margin_recenter_tag ? pending_margin_recenter_tag : "?",
+                 reason ? reason : "?",
+                 pending_margin_recenter_center.x + 1,
+                 pending_margin_recenter_center.y + 1);
+        return false;
+    }
+
+    SDBG_LOG("[MARGIN-RECENTER] absorb into absolute return %s reason=%s center=(%d,%d) dir=(%d,%d)\n",
+             pending_margin_recenter_tag ? pending_margin_recenter_tag : "?",
+             reason ? reason : "?",
+             pending_margin_recenter_center.x + 1,
+             pending_margin_recenter_center.y + 1,
+             pending_margin_recenter_dir.x,
+             pending_margin_recenter_dir.y);
     clear_pending_collision_margin_recenter();
     return true;
 }
@@ -10786,11 +10810,9 @@ extern "C" void solver_test_turn_angle_only(float target_angle)
 // select_nearest_return_target
 // 从左右两个发车区中心目标中选择距离当前位置最近的一个
 // cur_x, cur_y    输入: 当前物理坐标(cm)
-// target_row/col  输出: 最近目标点网格坐标(G0)
+// target          输出: 最近发车区的 dock 浮点坐标(G0)
 // ----------------------------------------------------------------------------
 struct ReturnTargetSelection {
-    int anchor_row_g0;
-    int anchor_col_g0;
     float dock_row_g0;
     float dock_col_g0;
     float row_offset_g0;
@@ -10849,8 +10871,6 @@ static void select_nearest_return_target(
         // g_depart_start_zone_is_right=0 → 从 LEFT 出发  → 选 LEFT  (idx=1)
         int sw_idx = (g_depart_start_zone_is_right == 1) ? 0 : 1;
 
-        target->anchor_row_g0 = sw_candidates[sw_idx].row;
-        target->anchor_col_g0 = sw_candidates[sw_idx].col;
         target->row_offset_g0 = sw_candidates[sw_idx].row_offset;
         target->col_offset_g0 = sw_candidates[sw_idx].col_offset;
         target->dock_row_g0   = (float)sw_candidates[sw_idx].row + sw_candidates[sw_idx].row_offset;
@@ -10908,8 +10928,6 @@ static void select_nearest_return_target(
         }
     }
 
-    target->anchor_row_g0 = candidates[best_idx].row;
-    target->anchor_col_g0 = candidates[best_idx].col;
     target->row_offset_g0 = candidates[best_idx].row_offset;
     target->col_offset_g0 = candidates[best_idx].col_offset;
     target->dock_row_g0 = (float)candidates[best_idx].row + candidates[best_idx].row_offset;
@@ -10926,11 +10944,9 @@ static void select_nearest_return_target(
         format_return_grid_x100(dock_col_buf, sizeof(dock_col_buf), target->dock_col_g0);
         format_return_grid_x100(row_offset_buf, sizeof(row_offset_buf), target->row_offset_g0);
         format_return_grid_x100(col_offset_buf, sizeof(col_offset_buf), target->col_offset_g0);
-        SDBG_LOG("[P3-RETURN] target selected zone=%s cur_cm=(%d,%d) anchor_g0=(%d,%d) anchor_g1=(%d,%d) offset_g0=(%s,%s) dock_g0=(%s,%s)\n",
+        SDBG_LOG("[P3-RETURN] target selected zone=%s cur_cm=(%d,%d) offset_g0=(%s,%s) dock_g0=(%s,%s)\n",
                target->zone_tag,
                (int)cur_x, (int)cur_y,
-               target->anchor_row_g0, target->anchor_col_g0,
-               target->anchor_row_g0 + 1, target->anchor_col_g0 + 1,
                row_offset_buf, col_offset_buf,
                dock_row_buf, dock_col_buf);
     }
@@ -13236,8 +13252,8 @@ void SemanticSolver::solve_impl() {
     SDBG_LOG("[PHASE2] while loop exited, entering Phase 3\n");
     } // end of else (Semantic Phase 2)
 #endif  // SEM_INCREMENTAL_PAIRDRIVEN
-    // --- Phase 3:返回起点(可选) ---
-    if (!flush_pending_collision_margin_recenter("phase3")) {
+    // --- Phase 3: pending 偏移由 dock 绝对目标吸收，不单独回整数格中心 ---
+    if (!consume_pending_collision_margin_recenter_for_absolute_return("phase3_dock")) {
         return;
     }
     semantic_first_move_visual_guided_disarm();
@@ -13261,51 +13277,8 @@ void SemanticSolver::solve_impl() {
         bool return_reached = false;
         select_nearest_return_target(cur_x, cur_y, &return_target);
 
-        // 3. 鏍规嵁寮€鍏冲喅瀹氳繑鍥炴柟寮?
-#if ENABLE_RETURN_OBSTACLE_AVOID
-        // BFS 路径规划方式(选择性)
-        SDBG_LOG("[P3-RETURN] exec BFS visual mode anchor_g0=(%d,%d) anchor_g1=(%d,%d)\n",
-                   return_target.anchor_row_g0, return_target.anchor_col_g0,
-                   return_target.anchor_row_g0 + 1, return_target.anchor_col_g0 + 1);
-        {
-            point bfs_target(return_target.anchor_row_g0, return_target.anchor_col_g0);
-            SimpleVector<point> obstacles;
-            for(int k = 0; k < box_count; ++k)
-                if (boxes[k].active) obstacles.push_back(boxes[k].pos);
-            for(int k = 0; k < bomb_count; ++k)
-                obstacles.push_back(bombs[k]);
-
-            SimpleVector<point> return_path = bfs_path(player, bfs_target, obstacles);
-            SDBG_LOG("[P3-RETURN] BFS path len=%d\n", return_path.size);
-            if (player == bfs_target) {
-                SDBG_LOG("[P3-RETURN] anchor already reached zone=%s, close directly on dock target\n",
-                           return_target.zone_tag);
-            } else if (!return_path.empty()) {
-                SimpleVector<Action> move_actions;
-                for(int k = 1; k < return_path.size; ++k) {
-                    Action act; act.type = ActionType::MOVE; act.pos = return_path[k];
-                    move_actions.push_back(act);
-                }
-                bool exec_ret = execute_plan_step_by_step(move_actions);
-                if (!exec_ret) {
-                    LOG_I("[P3-RETURN] WARN: BFS exec failed status=%s\n", last_action_status);
-                } else {
-                    char dock_row_buf[12];
-                    char dock_col_buf[12];
-                    format_return_grid_x100(dock_row_buf, sizeof(dock_row_buf), return_target.dock_row_g0 + 1.0f);
-                    format_return_grid_x100(dock_col_buf, sizeof(dock_col_buf), return_target.dock_col_g0 + 1.0f);
-                    SDBG_LOG("[P3-RETURN] BFS anchor path done zone=%s, close on dock target_g1=(%s,%s)\n",
-                               return_target.zone_tag, dock_row_buf, dock_col_buf);
-                }
-            } else {
-                LOG_I("[P3-RETURN] WARN: BFS path empty, keep handoff blocked\n");
-            }
-        }
-#else
-        // 鐩磋揪妯″紡锛堥粯璁わ級
-        SDBG_LOG("[P3-RETURN] exec direct visual mode anchor_g0=(%d,%d) anchor_g1=(%d,%d)\n",
-                   return_target.anchor_row_g0, return_target.anchor_col_g0,
-                   return_target.anchor_row_g0 + 1, return_target.anchor_col_g0 + 1);
+        // 每关任务完成后地图内墙体消失，dock 是 Phase 3 唯一高层运动目标。
+        SDBG_LOG("[P3-RETURN] exec direct ABS dock target zone=%s\n", return_target.zone_tag);
         {
             solver_current_row = player.x + 1;
             solver_current_col = player.y + 1;
@@ -13320,28 +13293,6 @@ void SemanticSolver::solve_impl() {
             if (return_reached) {
                 SDBG_LOG("[P3-RETURN] dock target reached via direct visual zone=%s\n", return_target.zone_tag);
             }
-        }
-#endif
-        if (!return_reached) {
-#if ENABLE_RETURN_OBSTACLE_AVOID
-            char dock_row_buf[12];
-            char dock_col_buf[12];
-            format_return_grid_x100(dock_row_buf, sizeof(dock_row_buf), return_target.dock_row_g0 + 1.0f);
-            format_return_grid_x100(dock_col_buf, sizeof(dock_col_buf), return_target.dock_col_g0 + 1.0f);
-            solver_current_row = player.x + 1;
-            solver_current_col = player.y + 1;
-            solver_next_target_row = (int)(return_target.dock_row_g0 + 1.0f + 0.5f);
-            solver_next_target_col = (int)(return_target.dock_col_g0 + 1.0f + 0.5f);
-            solver_next_dir = ' ';
-            SDBG_LOG("[P3-RETURN] final close after BFS zone=%s dock_g1=(%s,%s)\n",
-                       return_target.zone_tag, dock_row_buf, dock_col_buf);
-            {
-                MoveResult move_ret = execute_return_target_visual_guided_float(return_target.dock_row_g0 + 1.0f,
-                                                                                return_target.dock_col_g0 + 1.0f);
-                SDBG_LOG("[P3-RETURN] final dock visual result=%s\n", move_result_name(move_ret));
-                return_reached = (move_ret == MOVE_RESULT_REACHED);
-            }
-#endif
         }
 
         if (!return_reached) {

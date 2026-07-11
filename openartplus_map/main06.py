@@ -925,7 +925,6 @@ def analyze_car_detection_failure(img, roi, roi_green_blobs, roi_blue_blobs):
                 roi_green_count, full_green_count, full_blue_count))
 
 def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
-                               active_track_target, pending_check_target,
                                last_abs_log_msg, last_abs_log_tick_ms,
                                last_car_status_flags, last_car_status_tick_ms,
                                car_status_diag, abs_diag, frame_capture_ms,
@@ -962,7 +961,7 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
         last_car_status_flags, last_car_status_tick_ms = report_abs_failure(
             car_status_diag, last_car_status_flags, last_car_status_tick_ms,
             break_reason_out, ABSBREAK_MAP_MISSING)
-        return (tracking_pos_history, pending_check_target,
+        return (tracking_pos_history,
                 last_abs_log_msg, last_abs_log_tick_ms,
                 last_car_status_flags, last_car_status_tick_ms)
 
@@ -980,7 +979,7 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
         last_car_status_flags, last_car_status_tick_ms = report_abs_failure(
             car_status_diag, last_car_status_flags, last_car_status_tick_ms,
             break_reason_out, ABSBREAK_DIM_INVALID)
-        return (tracking_pos_history, pending_check_target,
+        return (tracking_pos_history,
                 last_abs_log_msg, last_abs_log_tick_ms,
                 last_car_status_flags, last_car_status_tick_ms)
 
@@ -1044,7 +1043,7 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
         if ENABLE_DEBUG_DIAG:
             log_event("WARN", car_status_msg)
         tracking_pos_history = []
-        return (tracking_pos_history, pending_check_target,
+        return (tracking_pos_history,
                 last_abs_log_msg, last_abs_log_tick_ms,
                 last_car_status_flags, last_car_status_tick_ms)
 
@@ -1063,7 +1062,7 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
             car_status_diag, last_car_status_flags, last_car_status_tick_ms,
             break_reason_out, ABSBREAK_UV_FAIL)
         tracking_pos_history = []
-        return (tracking_pos_history, pending_check_target,
+        return (tracking_pos_history,
                 last_abs_log_msg, last_abs_log_tick_ms,
                 last_car_status_flags, last_car_status_tick_ms)
 
@@ -1081,7 +1080,7 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
             last_car_status_flags, last_car_status_tick_ms = report_abs_failure(
                 car_status_diag, last_car_status_flags, last_car_status_tick_ms,
                 break_reason_out, ABSBREAK_CENTERS_FAIL)
-            return (tracking_pos_history, pending_check_target,
+            return (tracking_pos_history,
                     last_abs_log_msg, last_abs_log_tick_ms,
                     last_car_status_flags, last_car_status_tick_ms)
 
@@ -1112,7 +1111,7 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
                 car_status_diag, last_car_status_flags, last_car_status_tick_ms,
                 break_reason_out, ABSBREAK_OUT_OF_ROI, period_ms=500)
             tracking_pos_history = []
-            return (tracking_pos_history, pending_check_target,
+            return (tracking_pos_history,
                     last_abs_log_msg, last_abs_log_tick_ms,
                     last_car_status_flags, last_car_status_tick_ms)
 
@@ -1128,32 +1127,10 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
             car_center_row, car_center_col,
             car_final_row, car_final_col, abs_conf)
 
-    target_tag_row = -1
-    target_tag_col = -1
-    if active_track_target is not None:
-        target_row, target_col = active_track_target
-        target_tag_row = target_row
-        target_tag_col = target_col
-    elif pending_check_target is not None:
-        target_row, target_col = pending_check_target
-        target_tag_row = target_row
-        target_tag_col = target_col
-    else:
-        target_row, target_col = car_final_row, car_final_col
-
-    target_center_row = target_row + 1.0
-    target_center_col = target_col + 1.0
-    err_row = target_center_row - car_center_row
-    err_col = target_center_col - car_center_col
-
     frame_dt_raw_ms = time.ticks_diff(time.ticks_ms(), frame_capture_ms)
     if frame_dt_raw_ms < 0:
         frame_dt_raw_ms = 0
 
-    track_output_str = "CAR:%d,%d;VEC:%.2f,%.2f;TGT:%d,%d;DT:%d\n" % (
-        car_final_row, car_final_col, err_row, err_col,
-        target_tag_row, target_tag_col, frame_dt_raw_ms)
-    uart_output_str = track_output_str
     if ENABLE_ABS_MEASUREMENT:
         abs_output_str = build_abs_output(
             car_center_row, car_center_col,
@@ -1166,16 +1143,18 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
         # ⚠️ 如果 MCU 端用 split(";") + parts[N] 按索引取 CRC, 会误读到 SQ 字段,
         # 这种情况需要同步改 MCU 解析。
         abs_output_str = abs_output_str[:-1] + (";SQ:%d\n" % frame_count)
-        uart_output_str = abs_output_str + track_output_str
+        uart_output_str = abs_output_str
         if abs_conf >= ABS_MEASUREMENT_MIN_CONFIDENCE:
             push_abs_diag(ABS_DIAG_NONE, abs_diag)
         else:
             push_abs_diag(ABS_DIAG_CONF_LOW, abs_diag)
     else:
         push_abs_diag(ABS_DIAG_NONE, abs_diag)
-    uart.write(uart_output_str)
-    if abs_sent_out is not None:
-        abs_sent_out[0] = True
+        uart_output_str = None
+    if uart_output_str is not None:
+        uart.write(uart_output_str)
+        if abs_sent_out is not None:
+            abs_sent_out[0] = True
 
     current_pos = (car_final_row, car_final_col)
     if len(tracking_pos_history) > 0 and tracking_pos_history[-1] == current_pos:
@@ -1185,18 +1164,7 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
     else:
         tracking_pos_history = [current_pos]
 
-    if allow_check_reply and len(tracking_pos_history) >= 3 and pending_check_target is not None:
-        expected_r, expected_c = pending_check_target
-        if car_final_row == expected_r and car_final_col == expected_c:
-            uart.write("$MATCH$\n")
-            log_event("CHECK", "Position MATCH: (%d,%d)" % (expected_r, expected_c))
-        else:
-            uart.write("$MISMATCH$%d,%d\n" % (car_final_row, car_final_col))
-            log_event("CHECK", "Position MISMATCH: expected(%d,%d) stable(%d,%d)" %
-                      (expected_r, expected_c, car_final_row, car_final_col))
-        pending_check_target = None
-
-    return (tracking_pos_history, pending_check_target,
+    return (tracking_pos_history,
             last_abs_log_msg, last_abs_log_tick_ms,
             last_car_status_flags, last_car_status_tick_ms)
 
@@ -1797,8 +1765,6 @@ if __name__ == "__main__":
     map_gray_corners = None
     map_blue_outer_corners = None
     rx_buf = ""
-    pending_check_target = None
-    active_track_target = None
     tracking_pos_history = []
     last_car_neighbor_diag = ""
     last_abs_log_msg = ""
@@ -1902,8 +1868,6 @@ if __name__ == "__main__":
                         committed_result_kind = ""
                         committed_map_payload = ""
                         last_car_neighbor_diag = ""
-                        pending_check_target = None
-                        active_track_target = None
                         tracking_pos_history = []
                         last_abs_log_msg = ""
                         last_abs_log_tick_ms = 0
@@ -2476,11 +2440,10 @@ if __name__ == "__main__":
                                 if nomap_ready and map_corners is not None:
                                     abs_sent = [False]
                                     break_reason_nomap = [-1]
-                                    tracking_pos_history, pending_check_target, \
+                                    tracking_pos_history, \
                                     last_abs_log_msg, last_abs_log_tick_ms, \
                                     last_car_status_flags, last_car_status_tick_ms = process_abs_tracking_frame(
                                         img, map_corners, tracking_pos_history,
-                                        None, None,
                                         last_abs_log_msg, last_abs_log_tick_ms,
                                         last_car_status_flags, last_car_status_tick_ms,
                                         car_status_diag, abs_diag, frame_capture_ms,
@@ -2686,8 +2649,6 @@ if __name__ == "__main__":
                         committed_result_kind = ""
                         committed_map_payload = ""
                         last_car_neighbor_diag = ""
-                        pending_check_target = None
-                        active_track_target = None
                         tracking_pos_history = []
                         last_abs_log_msg = ""
                         last_abs_log_tick_ms = 0
@@ -2713,79 +2674,6 @@ if __name__ == "__main__":
                         rx_buf = rx_buf[end_idx+1:]
                         continue
 
-                while "TRACK:" in rx_buf:
-                    idx = rx_buf.find("TRACK:")
-                    end_idx = rx_buf.find("\n", idx)
-                    if end_idx == -1:
-                        break
-                    payload = rx_buf[idx+6:end_idx]
-                    try:
-                        parts = payload.split(",")
-                        track_r = int(parts[0])
-                        track_c = int(parts[1])
-                        active_track_target = (track_r, track_c)
-                        tracking_pos_history = []
-                        log_event("TRACK", "Start: (%d,%d)" % (track_r, track_c))
-                    except Exception as e:
-                        log_event("ERROR", "Parsing TRACK failed: %s" % str(e))
-                    rx_buf = rx_buf[end_idx+1:]  # 2026-06-02 优化: 直接截到 end_idx 之后, 节省一次字符串拼接
-
-                while "CHECK:" in rx_buf:
-                    idx = rx_buf.find("CHECK:")
-                    end_idx = rx_buf.find("\n", idx)
-                    if end_idx == -1:
-                        break
-                    payload = rx_buf[idx+6:end_idx]
-                    try:
-                        parts = payload.split(",")
-                        check_r = int(parts[0])
-                        check_c = int(parts[1])
-                        pending_check_target = (check_r, check_c)
-                        tracking_pos_history = []
-                        log_event("CHECK", "Request: (%d,%d)" % (check_r, check_c))
-                    except Exception as e:
-                        log_event("ERROR", "Parsing CHECK failed: %s" % str(e))
-                    rx_buf = rx_buf[end_idx+1:]  # 2026-06-02 优化: 直接截到 end_idx 之后, 节省一次字符串拼接
-
-                while "$CHECK$" in rx_buf:
-                    idx = rx_buf.find("$CHECK$")
-                    end_idx = rx_buf.find("\n", idx)
-                    if end_idx == -1:
-                        break
-                    payload = rx_buf[idx+7:end_idx]
-                    try:
-                        parts = payload.split(",")
-                        check_r = int(parts[0])
-                        check_c = int(parts[1])
-                        pending_check_target = (check_r, check_c)
-                        tracking_pos_history = []
-                        log_event("CHECK", "Legacy Request: (%d,%d)" % (check_r, check_c))
-                    except Exception as e:
-                        log_event("ERROR", "Parsing legacy CHECK failed: %s" % str(e))
-                    rx_buf = rx_buf[end_idx+1:]  # 2026-06-02 优化: 直接截到 end_idx 之后, 节省一次字符串拼接
-
-                while "CLEAR_TARGET" in rx_buf:
-                    idx = rx_buf.find("CLEAR_TARGET")
-                    end_idx = rx_buf.find("\n", idx)
-                    if end_idx == -1:
-                        break
-                    active_track_target = None
-                    tracking_pos_history = []
-                    log_event("TRACK", "Clear active target.")
-                    rx_buf = rx_buf[end_idx+1:]  # 2026-06-02 优化: 直接截到 end_idx 之后, 节省一次字符串拼接
-
-                while "$DONE$" in rx_buf:
-                    idx = rx_buf.find("$DONE$")
-                    end_idx = rx_buf.find("\n", idx)
-                    if end_idx != -1:
-                        pending_check_target = None
-                        active_track_target = None
-                        tracking_pos_history = []
-                        log_event("CHECK", "Legacy Done. Waiting next request.")
-                        rx_buf = rx_buf[end_idx+1:]  # 2026-06-02 优化: 直接截到 end_idx 之后, 节省一次字符串拼接
-                    else:
-                        break
-
                 if len(rx_buf) > 256:
                     last_newline = rx_buf.rfind("\n")
                     if last_newline != -1:
@@ -2793,19 +2681,15 @@ if __name__ == "__main__":
                     else:
                         rx_buf = rx_buf[-128:]
 
-                # --- 移除 pending_check_target is None 时的 continue 拦截 ---
-                # 让视觉端持续寻找小车，时刻维护 tracking_pos_history
-
                 abs_sent = [False]
                 break_reason = [-1]
                 car_blob_rect = [None]
                 car_green_blobs = []
                 car_blue_blobs = []
-                tracking_pos_history, pending_check_target, \
+                tracking_pos_history, \
                 last_abs_log_msg, last_abs_log_tick_ms, \
                 last_car_status_flags, last_car_status_tick_ms = process_abs_tracking_frame(
                     img, map_corners, tracking_pos_history,
-                    active_track_target, pending_check_target,
                     last_abs_log_msg, last_abs_log_tick_ms,
                     last_car_status_flags, last_car_status_tick_ms,
                     car_status_diag, abs_diag, frame_capture_ms,

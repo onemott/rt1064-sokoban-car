@@ -1,5 +1,19 @@
 # Changelog
 
+## ABS 单定位链与 Phase 3 绝对返航 — 2026-07-11
+
+### Changed
+
+- 物理删除 OpenART、MCU 和手机 APP 的相对 `TRACK/CHECK/CAR-VEC` 全链；全局 ABS 成为唯一正式视觉位姿通道，保留 `ABS:row,col;CAR:r,c;...` 中 0 基离散 `CAR` 兼容字段。
+- 位姿观测器的历史队列改由 ABS 延迟回放独占，不再受已删除的相对 CAR 修正开关控制。
+- 手机定位统一使用 `#POS#x,y`，删除 `#CAR#` parser、双定位切换状态和相对向量箭头。
+- Phase 3 不再先执行 pending 回中心；正常 pending 由 dock 的 1 基浮点绝对目标吸收，已有 flush 失败标记的 pending 仍拒绝吸收并阻止关卡交接。
+- 每关任务完成后地图内墙体全部消失，因此删除返航 BFS/anchor 分支，dock 成为 Phase 3 唯一高层运动目标。
+
+### Verification
+
+- OpenART `py_compile`、Android debug APK 构建、旧相对协议符号扫描和 `git diff --check`；按项目约定不运行车载脚本或仿真，固件仍需 Keil 编译及板测关卡结束返航。
+
 ## Pending recenter 异常退出事务闭环 — 2026-07-10
 
 ### Fixed
