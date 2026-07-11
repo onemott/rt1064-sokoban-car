@@ -96,10 +96,9 @@
 #if (defined(__stack_size__))
   #define Stack_Size                   __stack_size__
 #else
-  /* main 线程栈 0x18000(96K), 匹配 rtconfig.h 中 RT_MAIN_THREAD_STACK_SIZE 98304.
-   * 历史: 原 0x4000(16K) 不够旧 v30_search_state_plan 递归 (v30 已于 fb3fdc0 废弃),
-   *       96K 现仍保留作 RT-Thread main 线程预算; solver 求解器另用 64KB 独立线程. */
-  #define Stack_Size                   0x18000
+  /* ARM/MSP stack for startup and interrupt context. RT-Thread main has its own
+   * 96K heap-allocated stack; keep 32K here without duplicating that budget. */
+  #define Stack_Size                   0x8000
 #endif
 
 #if (defined(__heap_size__))

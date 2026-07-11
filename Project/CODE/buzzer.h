@@ -21,7 +21,7 @@ extern rt_mailbox_t buzzer_mailbox;
  *   - buzzer_clear/get_persistent_error (状态查询/清理, 静音时 get 恒返回 -1)
  * 门控在 buzzer.c 两函数入口, 开启时常量 false 分支被编译器消除, 行为字节级一致。
  */
-#define BUZZER_MORSE_ENABLE              1
+#define BUZZER_MORSE_ENABLE              0
 
 void buzzer_init(void);
 void buzzer_try_send(int beep_count);

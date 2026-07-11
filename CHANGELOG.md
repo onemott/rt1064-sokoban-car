@@ -1,5 +1,23 @@
 # Changelog
 
+## FinSH 串口恢复与 RTT_HEAP 预算修复 — 2026-07-11
+
+### Fixed
+
+- 将活动 v6 scatter 的 `ARM_LIB_STACK` 从 96KB 恢复为独立的 32KB 启动/MSP/中断栈预算，向 DTCM `RTT_HEAP` 归还 64KB，修复大算法迁移后 96KB main 动态栈耗尽 heap、导致 48KB tshell 创建失败和串口无法交互的问题。
+- 保持 `RT_MAIN_THREAD_STACK_SIZE=98304`、`FINSH_THREAD_STACK_SIZE=49152`、`FINSH_THREAD_PRIORITY=21` 不变；不改算法代码、静态缓存、DTCM/OCRAM/SDRAM 归属、固定 SDRAM solver heap 边界或初始化顺序。
+- 明确 FinSH 失效是分配失败而非调度问题；以后 sdbg 实验不再通过提高 FinSH 优先级规避，正式链路继续使用优先级 21。
+- 新增 `docs/plans/2026-07-11-finsh-rtt-heap-recovery.md`，记录根因、零影响边界、构建/布局/板测验收、sdbg 复用经验和单行回滚方法。
+
+### Verification
+
+- 同源码、同宏仅切换 scatter 栈大小的两次 ARMCLANG V6.24 全量构建均为 `Code=399492, RO=31228, RW=1060, ZI=2621404`、`0 Error(s), 0 Warning(s)`；两份 map 仅 14 行差异，全部属于 `RW_m_data` 可用上限、`ARM_LIB_STACK` 或 `RTT_HEAP`。
+- 默认配置 `RTT_HEAP` 从 `0x19c58`（105,560 B）精确增至 `0x29c58`（171,096 B）；`sdram_heap` 对象地址仍为 `0x2003cfa8`，OCRAM 与 SDRAM 执行区域的基址和大小不变。
+- 静音 sdbg 配置全量构建为 `Code=408580, RO=38732, RW=1068, ZI=2621396`、`0E0W`、`RTT_HEAP=170300 B`；烧录出现 `Programming Done` 与 `Application running`，其后的 `RDDI-DAP Error` 非致命。
+- COM8 实测 `main` 保持 96KB 栈，`tshell` 以优先级 21、48KB 栈正常 running；系统 heap 建线程后仍余 9,100 B，23,068,672 B SDRAM memheap 正常注册。
+- `sdbg_list` 返回 20 图，`sdbg_load 19` + `sdbg_solve` 到达 `Solve ended`，map 20 为 61 帧/60 步且无 OOM/正确性错误；SDRAM heap 峰值使用 379,188 B，求解工作内存路径未改变。
+- 最终主工作区用户配置（`RTT_LOG=1`、`SDBG=1`、`SDBG_PERF_ALWAYS=1`、摩斯蜂鸣关闭）全量构建为 `Code=417164, RO=51100, RW=1072, ZI=2621392`、`0E0W`、`RTT_HEAP=170280 B`；重新烧录后 COM8 再次确认 tshell 正常且 20 图清单可交互。
+
 ## code_fiiiiinal 求解决策与规划迁移 — 2026-07-11
 
 ### Changed

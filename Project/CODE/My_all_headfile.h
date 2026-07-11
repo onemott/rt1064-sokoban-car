@@ -74,7 +74,7 @@
 // 日志总开关: 1=调试全开(默认), 0=比赛静默(LOG_I 编译期消失, 零开销)
 // 用 LOG_I(...) 替代 rt_kprintf(...) 后由本开关统一门控
 #ifndef RTT_LOG_ENABLED
-#define RTT_LOG_ENABLED 0
+#define RTT_LOG_ENABLED 1
 #endif
 #if RTT_LOG_ENABLED
 #define LOG_I(...) rt_kprintf(__VA_ARGS__)
