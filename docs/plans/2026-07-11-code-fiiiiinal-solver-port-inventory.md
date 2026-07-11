@@ -15,16 +15,16 @@
 
 | 状态 | 快照符号 | 目标处理 | 证据 |
 |---|---|---|---|
-| pending | `bfs_path(..., initial_dir)` | 在当前 out-param 邻居实现上迁移方向感知最短路 | source cpp:4929 |
-| pending | `score_box_subtask_result` | 迁移 | source cpp:6769 |
-| pending | `score_bomb_subtask_result` | 迁移 | source cpp:6812 |
-| pending | `build_direct_bomb_push_plan` | 迁移，仅生成 `Action` | source cpp:6881 |
-| pending | `solve_subtask` 方向排序 | 融合进当前优化版 A*，不覆盖 parent/action-pool | source cpp:3338 |
-| pending | `solve_subtask_by_pos` 单调候选与方向代价 | 融合进当前优化版实现 | source cpp:3379 |
-| pending | `PLAN_COST_OBJECT_TURN_SEARCH_BIAS` | 迁移纯规划常量 | source h:204 |
-| pending | `SUBTASK_DIR_*` | 迁移纯规划常量 | source h:264 |
-| pending | `BOMB_ROUTE_*` | 迁移纯规划常量 | source h:272 |
-| pending | `BOX_ROUTE_*` | 迁移纯规划常量 | source h:277 |
+| ported | `bfs_path(..., initial_dir)` | 在当前 out-param 邻居实现上迁移方向感知加权路径 | cpp:`bfs_path` |
+| ported | `score_box_subtask_result` | 已迁移 | cpp:`score_box_subtask_result` |
+| ported | `score_bomb_subtask_result` | 已迁移 | cpp:`score_bomb_subtask_result` |
+| ported | `build_direct_bomb_push_plan` | 已迁移，仅生成 `Action` | cpp:`build_direct_bomb_push_plan` |
+| ported | `solve_subtask` 方向排序 | 当前原有扩展排序保留，接入快照专用评分 | cpp:`solve_subtask` |
+| ported | `solve_subtask_by_pos` 单调候选与方向代价 | 已融合，保留 parent/action-pool 和 best-g | cpp:`solve_subtask_by_pos` |
+| ported | `PLAN_COST_OBJECT_TURN_SEARCH_BIAS` | 已迁移纯规划常量 | h:`PLAN_COST_OBJECT_TURN_SEARCH_BIAS` |
+| current-replacement | `SUBTASK_DIR_*` | 当前已有相同常量与排序实现 | h:`SUBTASK_DIR_*` |
+| ported | `BOMB_ROUTE_*` | 已迁移纯规划常量 | h:`BOMB_ROUTE_*` |
+| ported | `BOX_ROUTE_*` | 已迁移纯规划常量并接入 A* step cost | h:`BOX_ROUTE_*` |
 
 ### 能力簇 2：语义观察与闭包
 
@@ -169,8 +169,8 @@
 
 | 阶段 | Commit | PP | Code | RO | RW | ZI | 结果 |
 |---|---|---:|---:|---:|---:|---:|---|
-| Baseline | `6e399ae` | 0 | 待首次构建记录 | - | - | - | pending |
-| 1 规划基础 | - | 0 | - | - | - | - | pending |
+| Baseline | `6e399ae` | 0 | 348868 | 31176 | 1052 | 2621412 | 0E/0W |
+| 1 规划基础 | 本提交 | 0 | 362956 | 31176 | 1060 | 2621404 | 0E/0W |
 | 2 语义观察 | - | 0 | - | - | - | - | pending |
 | 3 语义交织 | - | 0 | - | - | - | - | pending |
 | 4 Phase 2 | - | 0 | - | - | - | - | pending |

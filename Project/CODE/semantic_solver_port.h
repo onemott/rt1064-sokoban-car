@@ -204,8 +204,9 @@
 // P2P 实际执行中普通移动、推箱、推箱换向的耗时/距离不同，不能只用 path.size。
 #define PLAN_COST_MOVE_STEP             1
 #define PLAN_COST_PUSH_STEP             3
-#define PLAN_COST_PUSH_DIR_CHANGE       2
+#define PLAN_COST_PUSH_DIR_CHANGE       CLASSIC_TURN_PENALTY
 #define PLAN_COST_INITIAL_WALK_FACTOR   1
+#define PLAN_COST_OBJECT_TURN_SEARCH_BIAS 12
 
 // 2026-06-15: 推 box 后 m1==0 表示该方向推到死区 (后续无法继续推),
 // A* 仍会迭代但会反复回退 (来回振荡, 如 box B idx 6 L+RR 净位移 0).
@@ -338,6 +339,16 @@
 #define SUBTASK_DIR_H_WEIGHT          2  // h_after 里 GOAL_H 的权重
 #define SUBTASK_DIR_CONTINUITY_BONUS  8  // 保持上次推向的连续性奖励
 #define SUBTASK_DIR_H_AFTER_WEIGHT    4  // 排序打分里 h_after 的权重
+
+// 箱子/TNT 路线评分。只影响规划候选排序，不改变运动层参数。
+#define BOMB_ROUTE_REVERSE_PENALTY    14
+#define BOMB_ROUTE_AWAY_PENALTY        8
+#define BOMB_ROUTE_SIDEWAYS_PENALTY    2
+#define BOMB_ROUTE_OFF_AXIS_PENALTY   10
+
+#define BOX_ROUTE_AWAY_PENALTY         9
+#define BOX_ROUTE_REVERSE_PENALTY     16
+#define BOX_ROUTE_DIR_CHANGE_PENALTY   3
 
 // ── 子任务 A* 三个核心容器静态化容量上限 (2026-06-25 P2 优化) ──────────────
 //   原实现: solve_subtask_by_pos 入口 SimpleVector(1024)/(1024)/(4096) 三个
@@ -921,7 +932,9 @@ private:
 
     // Search
     void get_neighbors(point p, point* out, int& out_count);
-    SimpleVector<point> bfs_path(point start, point end, const SimpleVector<point>& obstacles);
+    SimpleVector<point> bfs_path(point start, point end,
+                                 const SimpleVector<point>& obstacles,
+                                 int initial_dir = -1);
     SimpleVector<point> reduce_path_turns(const SimpleVector<point>& path, const SimpleVector<point>& obstacles);
     bool validate_L_path(point from, point to, bool row_first, const SimpleVector<point>& obstacles);
     int heuristic(point a, point b);
@@ -965,6 +978,15 @@ private:
     SubtaskResult solve_subtask_by_pos(point start_pos, point target_pos);
     int score_plan_actions(const SimpleVector<Action>& path) const;
     int score_subtask_result(const SubtaskResult& res) const;
+    int score_box_subtask_result(const SubtaskResult& res,
+                                 point box_start,
+                                 point target_pos) const;
+    int score_bomb_subtask_result(const SubtaskResult& res,
+                                  point bomb_start,
+                                  point target_wall) const;
+    bool build_direct_bomb_push_plan(point bomb_start,
+                                     point target_wall,
+                                     SubtaskResult* out);
     void classic_apply_enroute_target_truncate(SubtaskResult* res) const;
     int estimate_remaining_assignment_cost(const SimpleVector<int>& pending_tasks,
                                            int skip_map_idx,

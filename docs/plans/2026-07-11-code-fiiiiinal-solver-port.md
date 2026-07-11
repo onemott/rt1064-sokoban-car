@@ -138,7 +138,7 @@ SimpleVector<point> bfs_path(point start,
 
 适配快照的最短步数、同步最少转向和 `initial_dir` cache key。保留当前越界检查、固定缓冲和 out-param 邻居遍历。
 
-验证：不传 `initial_dir` 的调用仍得到最短路径；传入方向时只在等步数路径中优化首段和转向。
+验证：不传 `initial_dir` 时按快照的 `步数 * MOVE_COST + 转向数 * TURN_COST` 选择路径；传入方向时首段也计入同一转向代价。该代价允许用少量额外步数换取更少转向，与快照行为一致。
 
 **Step 4: 移植子任务方向策略**
 

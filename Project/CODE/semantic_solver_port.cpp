@@ -4046,6 +4046,7 @@ AT_SDRAM_SECTION(static Action    g_subtask_action_pool[SUBTASK_ACTION_POOL_CAP]
 static int g_subtask_node_pool_size = 0;
 static int g_subtask_open_list_size = 0;
 static int g_subtask_action_pool_size = 0;
+static bool s_enable_subtask_direct_l_rewrite = false;
 
 /* ── E1: EXPAND di-loop 内 p_path / reversed 静态化 (2026-06-26) ─────────────
  *   原 SimpleVector<point> p_path / reversed 每 di-iteration ctor + 至少 1
@@ -4262,6 +4263,123 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
 
     bool is_bomb_task = wall_grid[target_pos.x][target_pos.y];
 
+    struct SubtaskCacheEntry {
+        bool valid;
+        uint32_t env_hash;
+        point start_pos;
+        point target_pos;
+        point player_pos;
+        bool is_bomb_task;
+        bool direct_l_rewrite;
+        bool success;
+        char box_char;
+        int map_idx;
+        point new_box_pos;
+        point new_player_pos;
+        SimpleVector<Action> path;
+        int deadlock_prunes;
+        point deadlock_box;
+        point deadlock_target;
+
+        SubtaskCacheEntry()
+            : valid(false),
+              env_hash(0),
+              start_pos(-1, -1),
+              target_pos(-1, -1),
+              player_pos(-1, -1),
+              is_bomb_task(false),
+              direct_l_rewrite(false),
+              success(false),
+              box_char(0),
+              map_idx(-1),
+              new_box_pos(-1, -1),
+              new_player_pos(-1, -1),
+              path(0),
+              deadlock_prunes(0),
+              deadlock_box(-1, -1),
+              deadlock_target(-1, -1) {}
+    };
+
+    static SubtaskCacheEntry s_subtask_cache[512];
+    static int s_subtask_cache_next = 0;
+
+    uint32_t env_hash = 2166136261u;
+    auto mix_u32 = [&](uint32_t v) {
+        env_hash ^= v;
+        env_hash *= 16777619u;
+    };
+    auto mix_point = [&](point p) {
+        mix_u32((uint32_t)((uint8_t)p.x));
+        mix_u32((uint32_t)((uint8_t)p.y));
+    };
+
+    mix_u32((uint32_t)rows);
+    mix_u32((uint32_t)cols);
+    mix_point(start_pos);
+    mix_point(target_pos);
+    mix_point(player);
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            mix_u32((uint32_t)(uint8_t)grid[r][c]);
+        }
+    }
+    mix_u32((uint32_t)box_count);
+    for (int i = 0; i < box_count; ++i) {
+        mix_u32((uint32_t)(uint8_t)boxes[i].id);
+        mix_u32(boxes[i].active ? 1u : 0u);
+        mix_point(boxes[i].pos);
+    }
+    mix_u32((uint32_t)bomb_count);
+    for (int i = 0; i < bomb_count; ++i) {
+        mix_point(bombs[i]);
+    }
+
+    for (int i = 0; i < (int)(sizeof(s_subtask_cache) / sizeof(s_subtask_cache[0])); ++i) {
+        SubtaskCacheEntry& e = s_subtask_cache[i];
+        if (!e.valid) continue;
+        if (e.env_hash == env_hash &&
+            e.start_pos == start_pos &&
+            e.target_pos == target_pos &&
+            e.player_pos == player &&
+            e.is_bomb_task == is_bomb_task &&
+            e.direct_l_rewrite == s_enable_subtask_direct_l_rewrite) {
+            last_subtask_deadlock_prunes = e.deadlock_prunes;
+            last_subtask_deadlock_box = e.deadlock_box;
+            last_subtask_deadlock_target = e.deadlock_target;
+            if (debug_stats) {
+                SDBG_LOG("[SDBG] Subtask cache hit start=(%d,%d) target=(%d,%d) ok=%d path=%d\n",
+                         start_pos.x + 1, start_pos.y + 1,
+                         target_pos.x + 1, target_pos.y + 1,
+                         e.success ? 1 : 0,
+                         e.path.size);
+            }
+            return {e.success, e.box_char, e.map_idx, e.new_box_pos, e.path, e.new_player_pos};
+        }
+    }
+
+    auto store_subtask_cache = [&](const SubtaskResult& result) {
+        SubtaskCacheEntry& e = s_subtask_cache[s_subtask_cache_next];
+        s_subtask_cache_next =
+            (s_subtask_cache_next + 1) %
+            (int)(sizeof(s_subtask_cache) / sizeof(s_subtask_cache[0]));
+        e.valid = true;
+        e.env_hash = env_hash;
+        e.start_pos = start_pos;
+        e.target_pos = target_pos;
+        e.player_pos = player;
+        e.is_bomb_task = is_bomb_task;
+        e.direct_l_rewrite = s_enable_subtask_direct_l_rewrite;
+        e.success = result.success;
+        e.box_char = result.box_char;
+        e.map_idx = result.map_idx;
+        e.new_box_pos = result.new_box_pos;
+        e.new_player_pos = result.new_player_pos;
+        e.path = result.path;
+        e.deadlock_prunes = last_subtask_deadlock_prunes;
+        e.deadlock_box = last_subtask_deadlock_box;
+        e.deadlock_target = last_subtask_deadlock_target;
+    };
+
     /* E8 (2026-06-26) dl_for_target LUT: 入口一次性烙制 192-cell deadlock 表,
      * 替代 EXPAND 段 hot path (cpp:4235) 上的 is_box_deadlocked_for_target 函数调用。
      *
@@ -4455,6 +4573,256 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
      *   优化: 按 target_pos 缓存裸 BFS 表,Hungarian 阶段同一目标标记重用;
      *         BFS N 次,缓存后仅首次 BFS,后续 O(rows×cols) 拷贝。
      * ------------------------------------------------------------------ */
+    auto count_grid_path_turns = [&](const point* path_buf, int path_size) -> int {
+        int turns = 0;
+        int last_dir = -1;
+        for (int pi = 1; pi < path_size; ++pi) {
+            int step_r = path_buf[pi].x - path_buf[pi - 1].x;
+            int step_c = path_buf[pi].y - path_buf[pi - 1].y;
+            int dir = -1;
+            if (step_r < 0) dir = 0;
+            else if (step_r > 0) dir = 1;
+            else if (step_c < 0) dir = 2;
+            else if (step_c > 0) dir = 3;
+            if (last_dir >= 0 && dir >= 0 && dir != last_dir) {
+                ++turns;
+            }
+            if (dir >= 0) last_dir = dir;
+        }
+        return turns;
+    };
+
+    auto count_action_push_turns = [&](const SimpleVector<Action>& actions) -> int {
+        int turns = 0;
+        int last_dir = -1;
+        for (int ai = 0; ai < actions.size; ++ai) {
+            const Action& a = actions[ai];
+            if (a.type != ActionType::PUSH) continue;
+            point push_dir = normalize_axis_step(a.player_to, a.pos);
+            int dir = -1;
+            if (push_dir.x < 0) dir = 0;
+            else if (push_dir.x > 0) dir = 1;
+            else if (push_dir.y < 0) dir = 2;
+            else if (push_dir.y > 0) dir = 3;
+            if (last_dir >= 0 && dir >= 0 && dir != last_dir) {
+                ++turns;
+            }
+            if (dir >= 0) last_dir = dir;
+        }
+        return turns;
+    };
+
+    // 规划候选和 A* 方向评分共用的箱/TNT 障碍位图。
+    static bool box_bomb_obs_grid[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+    for (int ri = 0; ri < SOLVER_REPLAY_MAX_ROWS; ++ri)
+        for (int ci = 0; ci < SOLVER_REPLAY_MAX_COLS; ++ci)
+            box_bomb_obs_grid[ri][ci] = false;
+    for (int i = 0; i < box_count; ++i) {
+        if (boxes[i].active &&
+            boxes[i].pos.x >= 0 && boxes[i].pos.x < SOLVER_REPLAY_MAX_ROWS &&
+            boxes[i].pos.y >= 0 && boxes[i].pos.y < SOLVER_REPLAY_MAX_COLS) {
+            box_bomb_obs_grid[boxes[i].pos.x][boxes[i].pos.y] = true;
+        }
+    }
+    for (int i = 0; i < bomb_count; ++i) {
+        if (bombs[i].x >= 0 && bombs[i].x < SOLVER_REPLAY_MAX_ROWS &&
+            bombs[i].y >= 0 && bombs[i].y < SOLVER_REPLAY_MAX_COLS) {
+            box_bomb_obs_grid[bombs[i].x][bombs[i].y] = true;
+        }
+    }
+
+    auto build_direct_axis_candidate = [&](SubtaskResult* out) -> bool {
+        if (!out || is_bomb_task) return false;
+        if (start_pos == target_pos) return false;
+
+        int dir = -1;
+        int steps = 0;
+        if (start_pos.x == target_pos.x) {
+            dir = (target_pos.y < start_pos.y) ? 2 : 3;
+            steps = abs(target_pos.y - start_pos.y);
+        } else if (start_pos.y == target_pos.y) {
+            dir = (target_pos.x < start_pos.x) ? 0 : 1;
+            steps = abs(target_pos.x - start_pos.x);
+        } else {
+            return false;
+        }
+        if (steps <= 0) return false;
+
+        point sim_box = start_pos;
+        point sim_player = player;
+        SimpleVector<Action> actions;
+        const int dr_local[4] = {-1, 1, 0, 0};
+        const int dc_local[4] = {0, 0, -1, 1};
+
+        for (int si = 0; si < steps; ++si) {
+            point next_box(sim_box.x + dr_local[dir], sim_box.y + dc_local[dir]);
+            point push_pos(sim_box.x - dr_local[dir], sim_box.y - dc_local[dir]);
+
+            if (next_box.x < 0 || next_box.x >= rows ||
+                next_box.y < 0 || next_box.y >= cols ||
+                push_pos.x < 0 || push_pos.x >= rows ||
+                push_pos.y < 0 || push_pos.y >= cols) {
+                return false;
+            }
+            if (wall_grid[next_box.x][next_box.y] ||
+                wall_grid[push_pos.x][push_pos.y]) {
+                return false;
+            }
+            if (box_bomb_obs_grid[next_box.x][next_box.y] ||
+                box_bomb_obs_grid[push_pos.x][push_pos.y]) {
+                return false;
+            }
+            if (dl_for_target[next_box.x][next_box.y]) {
+                return false;
+            }
+
+            SimpleVector<point> walk_obstacles;
+            for (int oi = 0; oi < other_boxes.size; ++oi) {
+                walk_obstacles.push_back(other_boxes[oi]);
+            }
+            walk_obstacles.push_back(sim_box);
+            SimpleVector<point> walk = bfs_path(sim_player, push_pos, walk_obstacles);
+            if (walk.empty()) return false;
+
+            for (int wi = 1; wi < walk.size; ++wi) {
+                Action mv;
+                mv.type = ActionType::MOVE;
+                mv.pos = walk[wi];
+                mv.box_char = 0;
+                mv.player_to = point();
+                actions.push_back(mv);
+            }
+
+            Action push;
+            push.type = ActionType::PUSH;
+            push.pos = next_box;
+            push.box_char = box_char;
+            push.player_to = sim_box;
+            actions.push_back(push);
+
+            sim_player = sim_box;
+            sim_box = next_box;
+        }
+
+        if (!(sim_box == target_pos)) return false;
+        *out = {true, box_char, -1, sim_box, actions, sim_player};
+        return true;
+    };
+
+    auto build_direct_l_candidate = [&](bool row_first, SubtaskResult* out) -> bool {
+        if (!out || is_bomb_task) return false;
+        if (start_pos == target_pos) return false;
+
+        point sim_box = start_pos;
+        point sim_player = player;
+        SimpleVector<Action> actions;
+
+        const int dr_local[4] = {-1, 1, 0, 0};
+        const int dc_local[4] = {0, 0, -1, 1};
+        int dirs[64];
+        int dir_count = 0;
+
+        auto append_axis = [&](bool row_axis) {
+            if (row_axis) {
+                int dx = target_pos.x - sim_box.x;
+                int d = (dx < 0) ? 0 : 1;
+                for (int k = 0; k < abs(dx) && dir_count < (int)(sizeof(dirs) / sizeof(dirs[0])); ++k) {
+                    dirs[dir_count++] = d;
+                }
+                sim_box.x = target_pos.x;
+            } else {
+                int dy = target_pos.y - sim_box.y;
+                int d = (dy < 0) ? 2 : 3;
+                for (int k = 0; k < abs(dy) && dir_count < (int)(sizeof(dirs) / sizeof(dirs[0])); ++k) {
+                    dirs[dir_count++] = d;
+                }
+                sim_box.y = target_pos.y;
+            }
+        };
+
+        sim_box = start_pos;
+        append_axis(row_first);
+        append_axis(!row_first);
+        sim_box = start_pos;
+
+        for (int si = 0; si < dir_count; ++si) {
+            int d = dirs[si];
+            point next_box(sim_box.x + dr_local[d], sim_box.y + dc_local[d]);
+            point push_pos(sim_box.x - dr_local[d], sim_box.y - dc_local[d]);
+
+            if (next_box.x < 0 || next_box.x >= rows ||
+                next_box.y < 0 || next_box.y >= cols ||
+                push_pos.x < 0 || push_pos.x >= rows ||
+                push_pos.y < 0 || push_pos.y >= cols) {
+                return false;
+            }
+            if (wall_grid[next_box.x][next_box.y] ||
+                wall_grid[push_pos.x][push_pos.y]) {
+                return false;
+            }
+            if (box_bomb_obs_grid[next_box.x][next_box.y] ||
+                box_bomb_obs_grid[push_pos.x][push_pos.y]) {
+                return false;
+            }
+            if (!dl_for_target[next_box.x][next_box.y]) {
+                // ok
+            } else {
+                return false;
+            }
+
+            SimpleVector<point> walk_obstacles;
+            for (int oi = 0; oi < other_boxes.size; ++oi) {
+                walk_obstacles.push_back(other_boxes[oi]);
+            }
+            walk_obstacles.push_back(sim_box);
+            SimpleVector<point> walk = bfs_path(sim_player, push_pos, walk_obstacles);
+            if (walk.empty()) return false;
+
+            for (int wi = 1; wi < walk.size; ++wi) {
+                Action mv;
+                mv.type = ActionType::MOVE;
+                mv.pos = walk[wi];
+                mv.box_char = 0;
+                mv.player_to = point();
+                actions.push_back(mv);
+            }
+
+            Action push;
+            push.type = ActionType::PUSH;
+            push.pos = next_box;
+            push.box_char = box_char;
+            push.player_to = sim_box;
+            actions.push_back(push);
+
+            sim_player = sim_box;
+            sim_box = next_box;
+        }
+
+        if (!(sim_box == target_pos)) return false;
+        *out = {true, box_char, -1, sim_box, actions, sim_player};
+        return true;
+    };
+
+    auto choose_direct_l_candidate = [&]() -> SubtaskResult {
+        SubtaskResult fail = {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+        SubtaskResult cand_a = fail;
+        SubtaskResult cand_b = fail;
+        bool ok_a = build_direct_l_candidate(true, &cand_a);
+        bool ok_b = build_direct_l_candidate(false, &cand_b);
+        if (!ok_a && !ok_b) return fail;
+        if (ok_a && !ok_b) return cand_a;
+        if (!ok_a && ok_b) return cand_b;
+
+        int score_a = score_subtask_result(cand_a);
+        int score_b = score_subtask_result(cand_b);
+        int turns_a = count_action_push_turns(cand_a.path);
+        int turns_b = count_action_push_turns(cand_b.path);
+        if (score_b < score_a || (score_b == score_a && turns_b < turns_a)) {
+            return cand_b;
+        }
+        return cand_a;
+    };
+
     static int16_t goal_dist_tbl[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
 
     { PROF_SCOPE(PROF_GOAL);   /* 计 goal-dist BFS(每子任务一次, while 之前) */
@@ -4572,6 +4940,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                          (int16_t)h_cost, 0};
 
     int max_open_size = open_list_size;
+    int best_goal_idx = -1;
+    int best_goal_g = CLASSIC_INF_COST;
+    int16_t best_goal_turns = 32767;
 
     /* ------------------------------------------------------------------
      * A* 子任务 best-g 去重表 —— 2026-05(A-1+A-2), 2026-06-21 重新键控 + 存储区开关
@@ -4686,31 +5057,270 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             player_obs_grid[ob.x][ob.y] = true;
     }
 
-    /* DIR 段 mob_at 障碍网格: 严格复刻 is_occupied 的语义 ——
-     * 扫 boxes[] 全集 (含被推那个箱的原始位置, 与现有 mob_at 行为一致)
-     * + bombs[]。墙由调用点 is_wall 早判已剥离, 此表不含墙。
-     * subtask 期内 boxes/bombs 不变 (入口烙一次), 替代 mob_at 内每次
-     * O(N+M) 线扫 is_occupied。curr.b_pos 不进表 —— is_occupied 本身
-     * 也不把它当障碍 (boxes[curr.b_idx].pos 是原始位置), 故无须补丁。 */
-    static bool box_bomb_obs_grid[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
-    for (int ri = 0; ri < SOLVER_REPLAY_MAX_ROWS; ++ri)
-        for (int ci = 0; ci < SOLVER_REPLAY_MAX_COLS; ++ci)
-            box_bomb_obs_grid[ri][ci] = false;
-    for (int i = 0; i < box_count; ++i) {
-        if (boxes[i].active &&
-            boxes[i].pos.x >= 0 && boxes[i].pos.x < SOLVER_REPLAY_MAX_ROWS &&
-            boxes[i].pos.y >= 0 && boxes[i].pos.y < SOLVER_REPLAY_MAX_COLS) {
-            box_bomb_obs_grid[boxes[i].pos.x][boxes[i].pos.y] = true;
+    auto build_segment_push_candidate = [&](const int* seg_dirs,
+                                            const int* seg_lens,
+                                            int seg_count,
+                                            SubtaskResult* out) -> bool {
+        if (!out || is_bomb_task || seg_count <= 0) return false;
+
+        point sim_box = start_pos;
+        point sim_player = player;
+        SimpleVector<Action> actions;
+        const int dr_local[4] = {-1, 1, 0, 0};
+        const int dc_local[4] = {0, 0, -1, 1};
+
+        for (int si = 0; si < seg_count; ++si) {
+            int d = seg_dirs[si];
+            if (d < 0 || d >= 4 || seg_lens[si] <= 0) return false;
+            for (int step = 0; step < seg_lens[si]; ++step) {
+                point next_box(sim_box.x + dr_local[d], sim_box.y + dc_local[d]);
+                point push_pos(sim_box.x - dr_local[d], sim_box.y - dc_local[d]);
+                if (next_box.x < 0 || next_box.x >= rows ||
+                    next_box.y < 0 || next_box.y >= cols ||
+                    push_pos.x < 0 || push_pos.x >= rows ||
+                    push_pos.y < 0 || push_pos.y >= cols) {
+                    return false;
+                }
+                if (wall_grid[next_box.x][next_box.y] ||
+                    wall_grid[push_pos.x][push_pos.y]) {
+                    return false;
+                }
+                if (box_bomb_obs_grid[next_box.x][next_box.y] ||
+                    box_bomb_obs_grid[push_pos.x][push_pos.y]) {
+                    return false;
+                }
+                if (dl_for_target[next_box.x][next_box.y]) return false;
+
+                SimpleVector<point> walk_obstacles;
+                for (int oi = 0; oi < other_boxes.size; ++oi) {
+                    walk_obstacles.push_back(other_boxes[oi]);
+                }
+                walk_obstacles.push_back(sim_box);
+                SimpleVector<point> walk = bfs_path(sim_player, push_pos, walk_obstacles);
+                if (walk.empty()) return false;
+                for (int wi = 1; wi < walk.size; ++wi) {
+                    Action mv;
+                    mv.type = ActionType::MOVE;
+                    mv.pos = walk[wi];
+                    mv.box_char = 0;
+                    mv.player_to = point();
+                    actions.push_back(mv);
+                }
+
+                Action push;
+                push.type = ActionType::PUSH;
+                push.pos = next_box;
+                push.box_char = box_char;
+                push.player_to = sim_box;
+                actions.push_back(push);
+
+                sim_player = sim_box;
+                sim_box = next_box;
+            }
         }
-    }
-    for (int i = 0; i < bomb_count; ++i) {
-        if (bombs[i].x >= 0 && bombs[i].x < SOLVER_REPLAY_MAX_ROWS &&
-            bombs[i].y >= 0 && bombs[i].y < SOLVER_REPLAY_MAX_COLS) {
-            box_bomb_obs_grid[bombs[i].x][bombs[i].y] = true;
+
+        if (!(sim_box == target_pos)) return false;
+        *out = {true, box_char, -1, sim_box, actions, sim_player};
+        return true;
+    };
+
+    auto choose_monotone_three_segment_candidate = [&]() -> SubtaskResult {
+        SubtaskResult best = {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+        int best_score = CLASSIC_INF_COST;
+        int best_turns = CLASSIC_INF_COST;
+
+        auto dir_from_delta = [](int delta, bool row_axis) -> int {
+            if (row_axis) return (delta < 0) ? 0 : 1;
+            return (delta < 0) ? 2 : 3;
+        };
+
+        auto try_segments = [&](const int* dirs_in, const int* lens_in, int in_count) {
+            int dirs[3];
+            int lens[3];
+            int count = 0;
+            for (int si = 0; si < in_count; ++si) {
+                if (lens_in[si] <= 0) continue;
+                if (count > 0 && dirs[count - 1] == dirs_in[si]) {
+                    lens[count - 1] += lens_in[si];
+                } else {
+                    if (count >= 3) return;
+                    dirs[count] = dirs_in[si];
+                    lens[count] = lens_in[si];
+                    ++count;
+                }
+            }
+            if (count <= 0 || count > 3) return;
+
+            SubtaskResult cand =
+                {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+            if (!build_segment_push_candidate(dirs, lens, count, &cand)) return;
+
+            int cand_score = score_box_subtask_result(cand, start_pos, target_pos);
+            int cand_turns = count_action_push_turns(cand.path);
+            if (cand_score < best_score ||
+                (cand_score == best_score && cand_turns < best_turns)) {
+                best = cand;
+                best_score = cand_score;
+                best_turns = cand_turns;
+            }
+        };
+
+        for (int pivot_row = 0; pivot_row < rows; ++pivot_row) {
+            int d0 = pivot_row - start_pos.x;
+            int d1 = target_pos.y - start_pos.y;
+            int d2 = target_pos.x - pivot_row;
+            int dirs[3] = {
+                dir_from_delta(d0, true),
+                dir_from_delta(d1, false),
+                dir_from_delta(d2, true)
+            };
+            int lens[3] = {abs(d0), abs(d1), abs(d2)};
+            try_segments(dirs, lens, 3);
         }
-    }
+
+        for (int pivot_col = 0; pivot_col < cols; ++pivot_col) {
+            int d0 = pivot_col - start_pos.y;
+            int d1 = target_pos.x - start_pos.x;
+            int d2 = target_pos.y - pivot_col;
+            int dirs[3] = {
+                dir_from_delta(d0, false),
+                dir_from_delta(d1, true),
+                dir_from_delta(d2, false)
+            };
+            int lens[3] = {abs(d0), abs(d1), abs(d2)};
+            try_segments(dirs, lens, 3);
+        }
+
+        return best;
+    };
+
+    auto try_alternating_tail_rewrite = [&](const SubtaskResult& original,
+                                            SubtaskResult* out) -> bool {
+        if (!out || is_bomb_task || !original.success) return false;
+
+        int seg_dirs[16];
+        int seg_lens[16];
+        int seg_count = 0;
+        int last_dir = -1;
+        int push_count = 0;
+
+        for (int ai = 0; ai < original.path.size; ++ai) {
+            const Action& a = original.path[ai];
+            if (a.type != ActionType::PUSH) continue;
+            point push_dir = normalize_axis_step(a.player_to, a.pos);
+            int d = -1;
+            if (push_dir.x < 0) d = 0;
+            else if (push_dir.x > 0) d = 1;
+            else if (push_dir.y < 0) d = 2;
+            else if (push_dir.y > 0) d = 3;
+            if (d < 0) return false;
+
+            ++push_count;
+            if (d == last_dir && seg_count > 0) {
+                ++seg_lens[seg_count - 1];
+            } else {
+                if (seg_count >= (int)(sizeof(seg_dirs) / sizeof(seg_dirs[0]))) return false;
+                seg_dirs[seg_count] = d;
+                seg_lens[seg_count] = 1;
+                ++seg_count;
+                last_dir = d;
+            }
+        }
+
+        if (seg_count != 4 || push_count <= 0) return false;
+        if (seg_dirs[0] != seg_dirs[2] || seg_dirs[1] != seg_dirs[3]) return false;
+
+        int new_dirs[3] = {seg_dirs[0], seg_dirs[1], seg_dirs[2]};
+        int new_lens[3] = {
+            seg_lens[0],
+            seg_lens[1] + seg_lens[3],
+            seg_lens[2]
+        };
+
+        SubtaskResult candidate = {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+        if (!build_segment_push_candidate(new_dirs, new_lens, 3, &candidate)) return false;
+
+        int original_turns = count_action_push_turns(original.path);
+        int candidate_turns = count_action_push_turns(candidate.path);
+        int original_score = score_subtask_result(original);
+        int candidate_score = score_subtask_result(candidate);
+        if (candidate_turns >= original_turns) return false;
+        if (candidate_score >= original_score) return false;
+
+        *out = candidate;
+        return true;
+    };
 
     int iterations = 0;
+    auto make_subtask_success = [&](int leaf_idx) -> SubtaskResult {
+        if (debug_stats) SDBG_LOG("[SDBG] Subtask OK: iters=%d, max_open=%d\n", iterations, max_open_size);
+        const StateNode& leaf = node_pool[leaf_idx];
+        SimpleVector<Action> full = reconstruct_path(node_pool, action_pool, leaf_idx);
+        SubtaskResult result = {true, box_char, -1, leaf.b_pos, full, leaf.p_pos};
+
+        int result_turns = count_action_push_turns(result.path);
+        if (!is_bomb_task &&
+            s_enable_subtask_direct_l_rewrite &&
+            (start_pos.x == target_pos.x || start_pos.y == target_pos.y)) {
+            SubtaskResult direct_axis =
+                {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+            if (build_direct_axis_candidate(&direct_axis)) {
+                int direct_score = score_subtask_result(direct_axis);
+                int result_score = score_subtask_result(result);
+                int direct_turns = count_action_push_turns(direct_axis.path);
+                if (direct_score < result_score ||
+                    (direct_score == result_score && direct_turns < result_turns)) {
+                    result = direct_axis;
+                    result_turns = direct_turns;
+                }
+            }
+        }
+        if (!is_bomb_task &&
+            s_enable_subtask_direct_l_rewrite &&
+            start_pos.x != target_pos.x &&
+            start_pos.y != target_pos.y) {
+            SubtaskResult direct_l = choose_direct_l_candidate();
+            if (direct_l.success) {
+                int direct_score = score_subtask_result(direct_l);
+                int result_score = score_subtask_result(result);
+                int direct_turns = count_action_push_turns(direct_l.path);
+                if (direct_score < result_score ||
+                    (direct_score == result_score && direct_turns < result_turns)) {
+                    result = direct_l;
+                    result_turns = direct_turns;
+                }
+            }
+        }
+        if (!is_bomb_task &&
+            s_enable_subtask_direct_l_rewrite &&
+            start_pos.x != target_pos.x &&
+            start_pos.y != target_pos.y &&
+            result_turns > 1) {
+            SubtaskResult monotone3 = choose_monotone_three_segment_candidate();
+            if (monotone3.success) {
+                int monotone_score = score_box_subtask_result(monotone3, start_pos, target_pos);
+                int result_score = score_box_subtask_result(result, start_pos, target_pos);
+                int monotone_turns = count_action_push_turns(monotone3.path);
+                if (monotone_score < result_score ||
+                    (monotone_score == result_score && monotone_turns < result_turns)) {
+                    result = monotone3;
+                    result_turns = monotone_turns;
+                }
+            }
+        }
+        if (!is_bomb_task &&
+            s_enable_subtask_direct_l_rewrite &&
+            result_turns > 1) {
+            SubtaskResult rewritten =
+                {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+            if (try_alternating_tail_rewrite(result, &rewritten)) {
+                result = rewritten;
+            }
+        }
+
+        store_subtask_cache(result);
+        return result;
+    };
 
     while (open_list_size > 0) {
         iterations++;
@@ -4751,22 +5361,21 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         open_list[min_idx] = open_list[open_list_size - 1];
         --open_list_size;
 
+        if (best_goal_idx >= 0 &&
+            (curr.f > best_goal_g ||
+             (curr.f == best_goal_g && curr.push_turns >= best_goal_turns))) {
+            return make_subtask_success(best_goal_idx);
+        }
+
         // 检查是否到达目标
         if (curr.b_pos == target_pos) {
-            // 找到解!
-            if (debug_stats) {
-#ifdef SUBTASK_G_ALIGN_SCORE
-                SDBG_LOG("[SDBG] Subtask OK: iters=%d, max_open=%d, dir_changes=%d, push_segments=%d, f=%d\n",
-                         iterations, max_open_size,
-                         (int)curr.push_turns, (int)curr.push_segments, curr.f);
-#else
-                SDBG_LOG("[SDBG] Subtask OK: iters=%d, max_open=%d, dir_changes=%d, f=%d\n",
-                         iterations, max_open_size,
-                         (int)curr.push_turns, curr.f);
-#endif
+            if (curr.g < best_goal_g ||
+                (curr.g == best_goal_g && curr.push_turns < best_goal_turns)) {
+                best_goal_idx = curr_idx;
+                best_goal_g = curr.g;
+                best_goal_turns = curr.push_turns;
             }
-            SimpleVector<Action> full = reconstruct_path(node_pool, action_pool, curr_idx);
-            return {true, box_char, -1, curr.b_pos, full, curr.p_pos};
+            continue;
         }
 
         /* ------------------------------------------------------------------
@@ -5086,6 +5695,21 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             if (mobility[i] == 0 && h_after[i] != 0) {
                 step_cost_pre += PLAN_COST_DOOMED_PUSH_PENALTY;
             }
+            if (!is_bomb_task) {
+                int before_dist = abs(curr.b_pos.x - target_pos.x) +
+                                  abs(curr.b_pos.y - target_pos.y);
+                int after_dist = abs(next_box.x - target_pos.x) +
+                                 abs(next_box.y - target_pos.y);
+                if (after_dist > before_dist) {
+                    step_cost_pre += BOX_ROUTE_AWAY_PENALTY;
+                }
+                if (curr.last_push_dir >= 0 && curr.last_push_dir != i) {
+                    step_cost_pre += BOX_ROUTE_DIR_CHANGE_PENALTY;
+                    if (i == (curr.last_push_dir ^ 1)) {
+                        step_cost_pre += BOX_ROUTE_REVERSE_PENALTY;
+                    }
+                }
+            }
 
             int g_pre = curr.g + step_cost_pre;
 
@@ -5214,10 +5838,16 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             if (exploded) {
                  if (debug_stats) SDBG_LOG("[SDBG] Subtask OK(bomb): iters=%d, max_open=%d\n", iterations, max_open_size);
                  SimpleVector<Action> full = reconstruct_path(node_pool, action_pool, next_idx);
-                 return {true, box_char, -1, next_box, full, next_node.p_pos};
+                 SubtaskResult result = {true, box_char, -1, next_box, full, next_node.p_pos};
+                 store_subtask_cache(result);
+                 return result;
             }
         }
         PROF_END(PROF_EXPAND, _pt);
+    }
+
+    if (best_goal_idx >= 0) {
+        return make_subtask_success(best_goal_idx);
     }
 
     if (debug_stats) SDBG_LOG("[SDBG] Subtask FAIL: iters=%d, max_open=%d\n", iterations, max_open_size);
@@ -5231,7 +5861,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     #undef GOAL_H
     #undef GOAL_H_COST
     #undef SUBTASK_H_TURN_PENALTY
-    return {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+    SubtaskResult result = {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+    store_subtask_cache(result);
+    return result;
 }
 
 void SemanticSolver::get_neighbors(point p, point* out, int& out_count) {
@@ -5247,58 +5879,257 @@ void SemanticSolver::get_neighbors(point p, point* out, int& out_count) {
     }
 }
 
-SimpleVector<point> SemanticSolver::bfs_path(point start, point end, const SimpleVector<point>& obstacles) {
-    // 自定义 BFS 实现
-    // 用简单定长 visited 数组避免 Set 开销
-    // 假设最大地图 32x32
-    static bool visited[32][32];
-    static point parent[32][32];
-    
-    for(int i=0; i<rows && i<32; ++i)
-        for(int j=0; j<cols && j<32; ++j) visited[i][j] = false;
-        
-    SimpleQueue<point> q;
-    q.push(start);
-    visited[start.x][start.y] = true;
-    
-    while (!q.empty()) {
-        point curr = q.front();
-        q.pop();
-        
-        if (curr == end) {
-            SimpleVector<point> path;
-            point p = end;
-            while (p != start) {
-                path.push_back(p);
-                p = parent[p.x][p.y];
-            }
-            path.push_back(start);
-            // 反转
-            SimpleVector<point> reversed_path;
-            for(int i=path.size-1; i>=0; --i) reversed_path.push_back(path[i]);
-            return reduce_path_turns(reversed_path, obstacles);
-        }
-        
-        point neighbors[4];
-        int neighbors_count;
-        get_neighbors(curr, neighbors, neighbors_count);
-        for(int i=0; i<neighbors_count; ++i) {
-            point next = neighbors[i];
+SimpleVector<point> SemanticSolver::bfs_path(point start, point end,
+                                             const SimpleVector<point>& obstacles,
+                                             int initial_dir) {
+    if (start.x < 0 || start.y < 0 || end.x < 0 || end.y < 0) {
+        return SimpleVector<point>(0);
+    }
+    if (start.x >= rows || start.y >= cols || end.x >= rows || end.y >= cols ||
+        start.x >= 32 || start.y >= 32 || end.x >= 32 || end.y >= 32) {
+        return SimpleVector<point>(0);
+    }
+    if (start == end) {
+        SimpleVector<point> path;
+        path.push_back(start);
+        return path;
+    }
 
-            // 检查动态障碍
-            bool is_obstacle = false;
-            for(int k=0; k<obstacles.size; ++k) {
-                if (obstacles[k] == next) { is_obstacle = true; break; }
+    struct BfsPathCacheEntry {
+        bool valid;
+        uint32_t hash;
+        point start;
+        point end;
+        int8_t initial_dir;
+        int obstacle_count;
+        point obstacles[MAX_BOXES * 2];
+        SimpleVector<point> path;
+
+        BfsPathCacheEntry()
+            : valid(false),
+              hash(0),
+              start(-1, -1),
+              end(-1, -1),
+              initial_dir(-1),
+              obstacle_count(0),
+              path(0) {
+            for (int i = 0; i < MAX_BOXES * 2; ++i) {
+                obstacles[i] = point(-1, -1);
             }
-            
-            if (!is_obstacle && !visited[next.x][next.y]) {
-                visited[next.x][next.y] = true;
-                parent[next.x][next.y] = curr;
-                q.push(next);
+        }
+    };
+
+    static BfsPathCacheEntry s_bfs_path_cache[256];
+    static int s_bfs_path_cache_next = 0;
+
+    uint32_t path_hash = 2166136261u;
+    auto mix_u32 = [&](uint32_t v) {
+        path_hash ^= v;
+        path_hash *= 16777619u;
+    };
+    auto mix_point = [&](point p) {
+        mix_u32((uint32_t)(uint8_t)p.x);
+        mix_u32((uint32_t)(uint8_t)p.y);
+    };
+    int normalized_initial_dir = (initial_dir >= 0 && initial_dir < 4) ? initial_dir : -1;
+    mix_u32((uint32_t)rows);
+    mix_u32((uint32_t)cols);
+    mix_point(start);
+    mix_point(end);
+    mix_u32((uint32_t)(normalized_initial_dir + 1));
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            mix_u32((uint32_t)(uint8_t)grid[r][c]);
+        }
+    }
+    mix_u32((uint32_t)obstacles.size);
+    for (int i = 0; i < obstacles.size; ++i) {
+        mix_point(obstacles[i]);
+    }
+
+    auto bfs_path_cache_matches = [&](const BfsPathCacheEntry& e) -> bool {
+        if (!e.valid || e.hash != path_hash) return false;
+        if (!(e.start == start) || !(e.end == end)) return false;
+        if (e.initial_dir != normalized_initial_dir) return false;
+        if (e.obstacle_count != obstacles.size) return false;
+        for (int i = 0; i < obstacles.size && i < MAX_BOXES * 2; ++i) {
+            if (!(e.obstacles[i] == obstacles[i])) return false;
+        }
+        return true;
+    };
+
+    for (int ci = 0;
+         ci < (int)(sizeof(s_bfs_path_cache) / sizeof(s_bfs_path_cache[0]));
+         ++ci) {
+        const BfsPathCacheEntry& e = s_bfs_path_cache[ci];
+        if (bfs_path_cache_matches(e)) {
+            return e.path;
+        }
+    }
+
+    auto store_bfs_path_cache = [&](const SimpleVector<point>& path) {
+        BfsPathCacheEntry& e = s_bfs_path_cache[s_bfs_path_cache_next];
+        s_bfs_path_cache_next =
+            (s_bfs_path_cache_next + 1) %
+            (int)(sizeof(s_bfs_path_cache) / sizeof(s_bfs_path_cache[0]));
+        e.valid = true;
+        e.hash = path_hash;
+        e.start = start;
+        e.end = end;
+        e.initial_dir = (int8_t)normalized_initial_dir;
+        e.obstacle_count = obstacles.size;
+        for (int i = 0; i < MAX_BOXES * 2; ++i) {
+            e.obstacles[i] = (i < obstacles.size) ? obstacles[i] : point(-1, -1);
+        }
+        e.path = path;
+    };
+
+    const int DIR_START = 4;
+    const int INF = 999999;
+    static int best_steps[32][32][5];
+    static int best_turns[32][32][5];
+    static bool closed[32][32][5];
+    static point parent[32][32][5];
+    static int8_t parent_dir[32][32][5];
+
+    for (int r = 0; r < rows && r < 32; ++r) {
+        for (int c = 0; c < cols && c < 32; ++c) {
+            for (int d = 0; d < 5; ++d) {
+                best_steps[r][c][d] = INF;
+                best_turns[r][c][d] = INF;
+                closed[r][c][d] = false;
+                parent[r][c][d] = point(-1, -1);
+                parent_dir[r][c][d] = -1;
             }
         }
     }
-    return SimpleVector<point>(0);
+
+    auto blocked = [&](point p) -> bool {
+        if (p.x < 0 || p.x >= rows || p.y < 0 || p.y >= cols) return true;
+        if (is_wall(p.x, p.y)) return true;
+        for (int k = 0; k < obstacles.size; ++k) {
+            if (obstacles[k] == p) return true;
+        }
+        return false;
+    };
+
+    if (blocked(start) || blocked(end)) {
+        SimpleVector<point> empty;
+        store_bfs_path_cache(empty);
+        return empty;
+    }
+
+    int start_dir = (normalized_initial_dir >= 0) ? normalized_initial_dir : DIR_START;
+    best_steps[start.x][start.y][start_dir] = 0;
+    best_turns[start.x][start.y][start_dir] = 0;
+    int end_dir = -1;
+    const int dr[4] = {-1, 1, 0, 0};
+    const int dc[4] = {0, 0, -1, 1};
+
+    struct BfsOpenState {
+        point p;
+        int8_t dir;
+    };
+    static BfsOpenState open_states[32 * 32 * 5 * 2];
+    int open_count = 0;
+    open_states[open_count++] = {start, (int8_t)start_dir};
+
+    auto walk_metric_cost = [&](int steps, int turns) -> int {
+        return steps * PLAN_COST_MOVE_STEP + turns * CLASSIC_TURN_PENALTY;
+    };
+
+    auto open_state_better = [&](const BfsOpenState& a,
+                                 const BfsOpenState& b) -> bool {
+        int sa = best_steps[a.p.x][a.p.y][a.dir];
+        int sb = best_steps[b.p.x][b.p.y][b.dir];
+        int ta = best_turns[a.p.x][a.p.y][a.dir];
+        int tb = best_turns[b.p.x][b.p.y][b.dir];
+        int ca = walk_metric_cost(sa, ta);
+        int cb = walk_metric_cost(sb, tb);
+        if (ca != cb) return ca < cb;
+        if (ta != tb) return ta < tb;
+        if (sa != sb) return sa < sb;
+        if (a.p.x != b.p.x) return a.p.x < b.p.x;
+        if (a.p.y != b.p.y) return a.p.y < b.p.y;
+        return a.dir < b.dir;
+    };
+
+    while (true) {
+        point curr(-1, -1);
+        int curr_dir = -1;
+        int best_open_index = -1;
+        for (int i = 0; i < open_count; ++i) {
+            BfsOpenState st = open_states[i];
+            if (closed[st.p.x][st.p.y][st.dir]) continue;
+            if (best_steps[st.p.x][st.p.y][st.dir] >= INF) continue;
+            if (best_open_index < 0 ||
+                open_state_better(st, open_states[best_open_index])) {
+                best_open_index = i;
+            }
+        }
+
+        if (best_open_index < 0) break;
+        curr = open_states[best_open_index].p;
+        curr_dir = open_states[best_open_index].dir;
+        int curr_steps = best_steps[curr.x][curr.y][curr_dir];
+        int curr_turns = best_turns[curr.x][curr.y][curr_dir];
+        closed[curr.x][curr.y][curr_dir] = true;
+        if (curr == end) {
+            end_dir = curr_dir;
+            break;
+        }
+
+        for (int d = 0; d < 4; ++d) {
+            point next(curr.x + dr[d], curr.y + dc[d]);
+            if (next.x < 0 || next.x >= 32 || next.y < 0 || next.y >= 32) continue;
+            if (blocked(next)) continue;
+            int next_steps = curr_steps + 1;
+            int next_turns = curr_turns + ((curr_dir != DIR_START && curr_dir != d) ? 1 : 0);
+            int next_cost = walk_metric_cost(next_steps, next_turns);
+            int prev_cost = walk_metric_cost(best_steps[next.x][next.y][d],
+                                             best_turns[next.x][next.y][d]);
+            if (next_cost > prev_cost ||
+                (next_cost == prev_cost &&
+                 (next_turns > best_turns[next.x][next.y][d] ||
+                  (next_turns == best_turns[next.x][next.y][d] &&
+                   next_steps >= best_steps[next.x][next.y][d])))) {
+                continue;
+            }
+            best_steps[next.x][next.y][d] = next_steps;
+            best_turns[next.x][next.y][d] = next_turns;
+            parent[next.x][next.y][d] = curr;
+            parent_dir[next.x][next.y][d] = (int8_t)curr_dir;
+            if (open_count < (int)(sizeof(open_states) / sizeof(open_states[0]))) {
+                open_states[open_count++] = {next, (int8_t)d};
+            }
+        }
+    }
+
+    if (end_dir >= 0) {
+        SimpleVector<point> path;
+        point p = end;
+        int dir = end_dir;
+        int guard = rows * cols * 5 + 8;
+        while (!(p == start) && dir >= 0 && guard-- > 0) {
+            path.push_back(p);
+            point pp = parent[p.x][p.y][dir];
+            int pd = parent_dir[p.x][p.y][dir];
+            p = pp;
+            dir = pd;
+        }
+        if (p == start) {
+            path.push_back(start);
+            SimpleVector<point> reversed_path;
+            for (int i = path.size - 1; i >= 0; --i) reversed_path.push_back(path[i]);
+            SimpleVector<point> reduced_path = reduce_path_turns(reversed_path, obstacles);
+            store_bfs_path_cache(reduced_path);
+            return reduced_path;
+        }
+    }
+
+    SimpleVector<point> empty;
+    store_bfs_path_cache(empty);
+    return empty;
 }
 
 void SemanticSolver::build_identification_obstacles(SimpleVector<point>& obstacles) {
@@ -6418,6 +7249,304 @@ int SemanticSolver::score_plan_actions(const SimpleVector<Action>& path) const {
 int SemanticSolver::score_subtask_result(const SubtaskResult& res) const {
     if (!res.success) return CLASSIC_INF_COST;
     return score_plan_actions(res.path);
+}
+
+int SemanticSolver::score_box_subtask_result(const SubtaskResult& res,
+                                             point box_start,
+                                             point target_pos) const {
+    if (!res.success) return CLASSIC_INF_COST;
+
+    int cost = score_plan_actions(res.path);
+    point box_pos = box_start;
+    int last_push_dir = -1;
+    auto manhattan = [](point a, point b) -> int {
+        return abs(a.x - b.x) + abs(a.y - b.y);
+    };
+
+    for (int i = 0; i < res.path.size; ++i) {
+        const Action& a = res.path.data[i];
+        if (a.type != ActionType::PUSH) continue;
+
+        int push_dir = -1;
+        int dr = a.pos.x - a.player_to.x;
+        int dc = a.pos.y - a.player_to.y;
+        if (dr < 0) push_dir = 0;
+        else if (dr > 0) push_dir = 1;
+        else if (dc < 0) push_dir = 2;
+        else if (dc > 0) push_dir = 3;
+
+        int before_dist = manhattan(box_pos, target_pos);
+        int after_dist = manhattan(a.pos, target_pos);
+        if (after_dist > before_dist) {
+            cost += BOX_ROUTE_AWAY_PENALTY;
+        }
+        if (last_push_dir >= 0 && push_dir >= 0 && push_dir != last_push_dir) {
+            cost += BOX_ROUTE_DIR_CHANGE_PENALTY;
+        }
+        if (last_push_dir >= 0 && push_dir >= 0 && push_dir == (last_push_dir ^ 1)) {
+            cost += BOX_ROUTE_REVERSE_PENALTY;
+        }
+
+        box_pos = a.pos;
+        if (push_dir >= 0) last_push_dir = push_dir;
+    }
+
+    return cost;
+}
+
+int SemanticSolver::score_bomb_subtask_result(const SubtaskResult& res,
+                                              point bomb_start,
+                                              point target_wall) const {
+    if (!res.success) return CLASSIC_INF_COST;
+
+    int cost = score_plan_actions(res.path);
+    point bomb_pos = bomb_start;
+    int last_push_dir = -1;
+    int push_segment_count = 0;
+    auto manhattan = [](point a, point b) -> int {
+        return abs(a.x - b.x) + abs(a.y - b.y);
+    };
+
+    for (int i = 0; i < res.path.size; ++i) {
+        const Action& a = res.path.data[i];
+        if (a.type != ActionType::PUSH) continue;
+
+        bool new_segment = (i == 0) || (res.path.data[i - 1].type != ActionType::PUSH);
+        if (new_segment) ++push_segment_count;
+
+        int push_dir = -1;
+        int dr = a.pos.x - a.player_to.x;
+        int dc = a.pos.y - a.player_to.y;
+        if (dr < 0) push_dir = 0;
+        else if (dr > 0) push_dir = 1;
+        else if (dc < 0) push_dir = 2;
+        else if (dc > 0) push_dir = 3;
+
+        int before_dist = manhattan(bomb_pos, target_wall);
+        int after_dist = manhattan(a.pos, target_wall);
+        if (after_dist > before_dist) {
+            cost += BOMB_ROUTE_AWAY_PENALTY;
+        } else if (after_dist == before_dist && before_dist > 0) {
+            cost += BOMB_ROUTE_SIDEWAYS_PENALTY;
+        }
+
+        if (last_push_dir >= 0 && push_dir >= 0 && push_dir == (last_push_dir ^ 1)) {
+            cost += BOMB_ROUTE_REVERSE_PENALTY;
+        }
+
+        bomb_pos = a.pos;
+        if (push_dir >= 0) last_push_dir = push_dir;
+    }
+
+    if (push_segment_count > 1) {
+        cost += (push_segment_count - 1) * PLAN_COST_COMPOUND_PUSH_PENALTY;
+    }
+
+    if (bomb_start.x == target_wall.x) {
+        for (int i = 0; i < res.path.size; ++i) {
+            const Action& a = res.path.data[i];
+            if (a.type == ActionType::PUSH && a.pos.x != target_wall.x) {
+                cost += BOMB_ROUTE_OFF_AXIS_PENALTY;
+                break;
+            }
+        }
+    } else if (bomb_start.y == target_wall.y) {
+        for (int i = 0; i < res.path.size; ++i) {
+            const Action& a = res.path.data[i];
+            if (a.type == ActionType::PUSH && a.pos.y != target_wall.y) {
+                cost += BOMB_ROUTE_OFF_AXIS_PENALTY;
+                break;
+            }
+        }
+    }
+
+    return cost;
+}
+
+bool SemanticSolver::build_direct_bomb_push_plan(point bomb_start,
+                                                 point target_wall,
+                                                 SubtaskResult* out) {
+    if (!out) return false;
+    *out = {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+    if (bomb_start.x != target_wall.x && bomb_start.y != target_wall.y) {
+        return false;
+    }
+
+    int dr = 0;
+    int dc = 0;
+    if (bomb_start.x == target_wall.x) {
+        dc = (target_wall.y > bomb_start.y) ? 1 : -1;
+    } else {
+        dr = (target_wall.x > bomb_start.x) ? 1 : -1;
+    }
+
+    point push_from(bomb_start.x - dr, bomb_start.y - dc);
+    if (push_from.x < 0 || push_from.x >= rows ||
+        push_from.y < 0 || push_from.y >= cols) {
+        return false;
+    }
+    if (is_wall(push_from.x, push_from.y)) return false;
+    for (int i = 0; i < box_count; ++i) {
+        if (boxes[i].active && boxes[i].pos == push_from) return false;
+    }
+    for (int i = 0; i < bomb_count; ++i) {
+        if (bombs[i] == push_from) return false;
+    }
+
+    point p(bomb_start.x + dr, bomb_start.y + dc);
+    while (!(p == target_wall)) {
+        if (p.x < 0 || p.x >= rows || p.y < 0 || p.y >= cols) return false;
+        if (is_wall(p.x, p.y)) return false;
+        for (int i = 0; i < box_count; ++i) {
+            if (boxes[i].active && boxes[i].pos == p) return false;
+        }
+        for (int i = 0; i < bomb_count; ++i) {
+            if (bombs[i] == p) return false;
+        }
+        p.x += dr;
+        p.y += dc;
+    }
+    if (!is_wall(target_wall.x, target_wall.y)) return false;
+
+    SimpleVector<point> obstacles;
+    for (int i = 0; i < box_count; ++i) {
+        if (boxes[i].pos.x >= 0 && boxes[i].pos.y >= 0) {
+            obstacles.push_back(boxes[i].pos);
+        }
+    }
+    for (int i = 0; i < bomb_count; ++i) {
+        obstacles.push_back(bombs[i]);
+    }
+    SimpleVector<point> walk_path;
+    if (player == push_from) {
+        walk_path.push_back(player);
+    } else {
+        walk_path = bfs_path(player, push_from, obstacles);
+        if (walk_path.empty()) return false;
+    }
+
+    auto path_dir = [&](point a, point b) -> int {
+        int dr0 = b.x - a.x;
+        int dc0 = b.y - a.y;
+        if (dr0 < 0) return 0;
+        if (dr0 > 0) return 1;
+        if (dc0 < 0) return 2;
+        if (dc0 > 0) return 3;
+        return -1;
+    };
+    auto turn_score = [&](const point* pts, int n) -> int {
+        int turns = 0;
+        int last_dir = -1;
+        for (int i = 1; i < n; ++i) {
+            int d = path_dir(pts[i - 1], pts[i]);
+            if (last_dir >= 0 && d >= 0 && d != last_dir) ++turns;
+            if (d >= 0) last_dir = d;
+        }
+        return turns;
+    };
+    auto emit_l = [&](point from, point to, bool row_first, point* out_pts) -> int {
+        int dr0 = to.x - from.x;
+        int dc0 = to.y - from.y;
+        int sr = (dr0 > 0) ? 1 : ((dr0 < 0) ? -1 : 0);
+        int sc = (dc0 > 0) ? 1 : ((dc0 < 0) ? -1 : 0);
+        int n = 0;
+        point pos = from;
+        out_pts[n++] = pos;
+        if (row_first) {
+            for (int r = 0; r < abs(dr0); ++r) {
+                pos.x += sr;
+                out_pts[n++] = pos;
+            }
+            for (int c = 0; c < abs(dc0); ++c) {
+                pos.y += sc;
+                out_pts[n++] = pos;
+            }
+        } else {
+            for (int c = 0; c < abs(dc0); ++c) {
+                pos.y += sc;
+                out_pts[n++] = pos;
+            }
+            for (int r = 0; r < abs(dr0); ++r) {
+                pos.x += sr;
+                out_pts[n++] = pos;
+            }
+        }
+        return n;
+    };
+    for (int w = 0; w + 3 < walk_path.size; ++w) {
+        point from = walk_path[w];
+        point to = walk_path[w + 3];
+        int ar = abs(to.x - from.x);
+        int ac = abs(to.y - from.y);
+        if (ar == 0 || ac == 0 || ar + ac != 3) continue;
+
+        point current_pts[6];
+        int current_n = 0;
+        if (w > 0) current_pts[current_n++] = walk_path[w - 1];
+        for (int k = 0; k <= 3; ++k) current_pts[current_n++] = walk_path[w + k];
+        if (w + 4 < walk_path.size) current_pts[current_n++] = walk_path[w + 4];
+        int best_score = turn_score(current_pts, current_n);
+
+        point best_l[4];
+        int best_n = 0;
+        for (int rf = 0; rf < 2; ++rf) {
+            bool row_first = (rf == 0);
+            if (!validate_L_path(from, to, row_first, obstacles)) continue;
+            point cand_l[4];
+            int cand_l_n = emit_l(from, to, row_first, cand_l);
+            if (cand_l_n != 4) continue;
+            point cand_pts[6];
+            int cand_n = 0;
+            if (w > 0) cand_pts[cand_n++] = walk_path[w - 1];
+            for (int k = 0; k < cand_l_n; ++k) cand_pts[cand_n++] = cand_l[k];
+            if (w + 4 < walk_path.size) cand_pts[cand_n++] = walk_path[w + 4];
+            int cand_score = turn_score(cand_pts, cand_n);
+            if (cand_score < best_score) {
+                best_score = cand_score;
+                best_n = cand_l_n;
+                for (int k = 0; k < cand_l_n; ++k) best_l[k] = cand_l[k];
+            }
+        }
+        if (best_n == 4) {
+            for (int k = 1; k < best_n; ++k) {
+                walk_path[w + k] = best_l[k];
+            }
+        }
+    }
+
+    SimpleVector<Action> actions;
+    for (int i = 1; i < walk_path.size; ++i) {
+        Action move;
+        move.type = ActionType::MOVE;
+        move.pos = walk_path[i];
+        move.box_char = 0;
+        move.player_to = point();
+        actions.push_back(move);
+    }
+
+    point bomb_pos = bomb_start;
+    point player_pos = push_from;
+    while (!(bomb_pos == target_wall)) {
+        point next_bomb(bomb_pos.x + dr, bomb_pos.y + dc);
+        Action push;
+        push.type = ActionType::PUSH;
+        push.pos = next_bomb;
+        push.box_char = '*';
+        push.player_to = bomb_pos;
+        actions.push_back(push);
+        player_pos = bomb_pos;
+        bomb_pos = next_bomb;
+    }
+
+    Action boom;
+    boom.type = ActionType::EXPLODE;
+    boom.pos = target_wall;
+    boom.box_char = '*';
+    boom.player_to = player_pos;
+    actions.push_back(boom);
+
+    *out = {true, '*', -1, target_wall, actions, player_pos};
+    return true;
 }
 
 void SemanticSolver::classic_apply_enroute_target_truncate(SubtaskResult* res) const {
