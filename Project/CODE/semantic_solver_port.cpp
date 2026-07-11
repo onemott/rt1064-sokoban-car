@@ -6153,13 +6153,45 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
     *best_cost = 999999;
     best_path->clear();
     int best_turns = 999999;
+    int best_push_station_penalty = 999999;
+    int best_push_corridor = -1;
     int best_side_penalty = 999999;
     int best_axis_penalty = 999999;
 
+    bool target_is_pushable = false;
+    for (int b = 0; b < box_count; ++b) {
+        if (boxes[b].active && boxes[b].pos == target_pos) {
+            target_is_pushable = true;
+            break;
+        }
+    }
+    if (!target_is_pushable) {
+        for (int b = 0; b < bomb_count; ++b) {
+            if (bombs[b] == target_pos) {
+                target_is_pushable = true;
+                break;
+            }
+        }
+    }
+
+    auto observation_obstacle_at = [&](point p) -> bool {
+        for (int k = 0; k < obstacles.size; ++k) {
+            if (obstacles[k] == p && !(p == target_pos)) return true;
+        }
+        return false;
+    };
+
+    auto observation_cell_free = [&](point p) -> bool {
+        if (p.x < 0 || p.x >= rows || p.y < 0 || p.y >= cols) return false;
+        if (is_wall(p.x, p.y)) return false;
+        if (observation_obstacle_at(p)) return false;
+        return true;
+    };
+
     point neighbors[4];
-    int neighbors_count;
-    get_neighbors(target_pos, neighbors, neighbors_count);
-    for (int n = 0; n < neighbors_count; ++n) {
+    int neighbor_count = 0;
+    get_neighbors(target_pos, neighbors, neighbor_count);
+    for (int n = 0; n < neighbor_count; ++n) {
         point nb = neighbors[n];
         bool blocked = false;
         for (int k = 0; k < obstacles.size; ++k) {
@@ -6272,6 +6304,21 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
             axis_penalty = (nb.y == target_pos.y) ? 1 : 0;
         }
 
+        int push_station_penalty = 1;
+        int push_corridor = 0;
+        if (target_is_pushable) {
+            point push_dir(target_pos.x - nb.x, target_pos.y - nb.y);
+            if (point_manhattan_len(push_dir) == 1) {
+                point p(target_pos.x + push_dir.x, target_pos.y + push_dir.y);
+                while (observation_cell_free(p)) {
+                    push_station_penalty = 0;
+                    ++push_corridor;
+                    p.x += push_dir.x;
+                    p.y += push_dir.y;
+                }
+            }
+        }
+
         bool better = false;
         if (candidate_cost < *best_cost) {
             better = true;
@@ -6279,15 +6326,23 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
             if (candidate_turns < best_turns) {
                 better = true;
             } else if (candidate_turns == best_turns) {
-                if (side_penalty < best_side_penalty) {
+                if (push_station_penalty < best_push_station_penalty) {
                     better = true;
-                } else if (side_penalty == best_side_penalty) {
-                    if (axis_penalty < best_axis_penalty) {
+                } else if (push_station_penalty == best_push_station_penalty) {
+                    if (push_corridor > best_push_corridor) {
                         better = true;
-                    } else if (axis_penalty == best_axis_penalty &&
-                               (best_neighbor->x == -1 ||
-                                heuristic(nb, current_pos) < heuristic(*best_neighbor, current_pos))) {
-                        better = true;
+                    } else if (push_corridor == best_push_corridor) {
+                        if (side_penalty < best_side_penalty) {
+                            better = true;
+                        } else if (side_penalty == best_side_penalty) {
+                            if (axis_penalty < best_axis_penalty) {
+                                better = true;
+                            } else if (axis_penalty == best_axis_penalty &&
+                                       (best_neighbor->x == -1 ||
+                                        heuristic(nb, current_pos) < heuristic(*best_neighbor, current_pos))) {
+                                better = true;
+                            }
+                        }
                     }
                 }
             }
@@ -6296,6 +6351,8 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
         if (better) {
             *best_cost = candidate_cost;
             best_turns = candidate_turns;
+            best_push_station_penalty = push_station_penalty;
+            best_push_corridor = push_corridor;
             best_side_penalty = side_penalty;
             best_axis_penalty = axis_penalty;
             *best_neighbor = nb;
@@ -6304,6 +6361,56 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
     }
 
     return best_neighbor->x != -1;
+}
+
+bool SemanticSolver::find_best_observation_plan_for_target(
+    point current_pos,
+    point target_pos,
+    const SimpleVector<point>& obstacles,
+    ObservationPlan* candidate) {
+    if (!candidate) return false;
+
+    point best_neighbor(-1, -1);
+    SimpleVector<point> best_path(0);
+    int best_cost = 999999;
+    if (!find_best_observation_path(current_pos,
+                                    target_pos,
+                                    obstacles,
+                                    &best_neighbor,
+                                    &best_path,
+                                    &best_cost)) {
+        return false;
+    }
+
+    candidate->reachable = true;
+    candidate->target_pos = target_pos;
+    candidate->observe_pos = best_neighbor;
+    candidate->path = best_path;
+    candidate->path_cost = best_cost;
+
+    SimpleVector<point> object_obstacles;
+    for (int k = 0; k < obstacles.size; ++k) {
+        if (obstacles[k] == target_pos) continue;
+        object_obstacles.push_back(obstacles[k]);
+    }
+
+    int object_cost = best_cost + 1;
+    if (current_pos == target_pos) {
+        object_cost = 0;
+    } else {
+        SimpleVector<point> object_path = bfs_path(current_pos,
+                                                   target_pos,
+                                                   object_obstacles);
+        if (!object_path.empty()) {
+            object_cost = 0;
+            for (int i = 1; i < object_path.size; ++i) {
+                object_cost += abs(object_path[i].x - object_path[i - 1].x) +
+                               abs(object_path[i].y - object_path[i - 1].y);
+            }
+        }
+    }
+    candidate->object_path_cost = object_cost;
+    return true;
 }
 
 bool SemanticSolver::collect_verified_semantic_slot_counts(int box_slot_count[10],
@@ -6395,17 +6502,16 @@ void SemanticSolver::mark_semantic_observation_failure(bool is_box, int index) {
     if (targets[index].obs_attempts < 255) ++targets[index].obs_attempts;
 }
 
-// [优化⑤] 唯一闭包推断入口 (合并自原 infer_closure_unique_semantic_slots).
-//   触发点:
-//     1. plan_next_semantic_observation 入口 (A* 前置剪枝, 省 N 次 BFS+A*)
-//     2. 一次真实观察成功后 (主循环 8308 行, 增量收敛剩余物)
-//   数学保证 (引理 1/2):
-//     - 严格分支 (4448 行): observed_counts_closed + unv_box==1 && unv_tgt==1 -> 取
-//       一个未用 synth_slot 同时标 box/target.
-//     - 批量分支 (4502 行): total_confirmed == N (sum max(B[k],T[k]) == active_box)
-//       -> 每侧若只缺 1 个 slot 且 missing_total == unverified_side, 排除法填.
-//   推断只标 verified + 写 real_id, 不改 id/pos. 失败 (条件未满足) 返 false, 无副作用.
-//   原 ENABLE_SEMANTIC_OBSERVE_SKIP 机制已删除: 它的"单侧 1 个推断"被批量分支 cover.
+bool SemanticSolver::semantic_has_unverified_objects() const {
+    for (int i = 0; i < box_count; ++i) {
+        if (boxes[i].active && !boxes[i].verified) return true;
+    }
+    for (int i = 0; i < target_count; ++i) {
+        if (!targets[i].verified) return true;
+    }
+    return false;
+}
+
 bool SemanticSolver::apply_semantic_closure_inference() {
     int active_box_count = 0;
     for (int i = 0; i < box_count; ++i) {
@@ -6433,6 +6539,14 @@ bool SemanticSolver::apply_semantic_closure_inference() {
         if (!targets[i].verified) {
             ++unverified_targets;
         }
+    }
+
+    int observed_total =
+        (active_box_count - unverified_boxes) +
+        (target_count - unverified_targets);
+    int required_observed = active_box_count + target_count - 1;
+    if (observed_total < required_observed) {
+        return false;
     }
 
     bool observed_counts_closed = true;
@@ -6497,8 +6611,8 @@ bool SemanticSolver::apply_semantic_closure_inference() {
         confirmed_total += pair_count[k];
     }
 
-    // 如果观察计数闭包还没覆盖所有配对,可能还有
-    // 未知配对类型。此时推断相当于"凭缺失猜",不安全。
+    // If the observed count closure has not covered all pairs yet, there may be
+    // unseen pair types. Inferring now would guess from absence, which is unsafe.
     if (confirmed_total != active_box_count) {
         return false;
     }
@@ -6552,18 +6666,87 @@ bool SemanticSolver::apply_semantic_closure_inference() {
     return changed;
 }
 
+bool SemanticSolver::infer_closure_unique_semantic_slots(bool infer_box_slot,
+                                                         bool infer_target_slot,
+                                                         int* inferred_box_idx,
+                                                         int* inferred_target_idx) const {
+    // Phase 1 must observe the remaining IDs instead of assuming that the last
+    // unobserved box and target are a pair.
+    (void)infer_box_slot;
+    (void)infer_target_slot;
+    if (inferred_box_idx) *inferred_box_idx = -1;
+    if (inferred_target_idx) *inferred_target_idx = -1;
+    return false;
+
+#if 0
+    if (!infer_box_slot && !infer_target_slot) return false;
+    if (infer_box_slot && !inferred_box_idx) return false;
+    if (infer_target_slot && !inferred_target_idx) return false;
+    if (inferred_box_idx) *inferred_box_idx = -1;
+    if (inferred_target_idx) *inferred_target_idx = -1;
+
+    int active_box_count = 0;
+    for (int i = 0; i < box_count; ++i) {
+        if (boxes[i].active) ++active_box_count;
+    }
+    if (active_box_count <= 0 || active_box_count != target_count || active_box_count > 10) {
+        return false;
+    }
+
+    int box_slot_count[10];
+    int target_slot_count[10];
+    if (!collect_verified_semantic_slot_counts(box_slot_count, target_slot_count)) {
+        return false;
+    }
+
+    bool closure_slot[10] = {0};
+    int closure_count = 0;
+    for (int k = 0; k < 10; ++k) {
+        if (box_slot_count[k] > 0 || target_slot_count[k] > 0) {
+            closure_slot[k] = true;
+            ++closure_count;
+        }
+    }
+    // 闁糕晞妗ㄧ花顒勬儎閸涘﹥绨氶悷娆忓€搁惂鍌炴儍閸曨垱锛旈柛鏍ф噹閸ㄧ晫鈧鐔槐浼存煀瀹ュ拋鍤犻悷娆忓???letter闁愁偅濡縤git 闁搞儱鎼悾楣冩晬?
+    // 閻熸瑥鍊搁惂鍌炲礆妫颁胶顏???slot 闁汇劌瀚鍫⑩偓娑欏姇濮樸劑寮冲Δ鍐︿粵閻庣數鎳撶花鏌ユ儎椤旂晫鍨奸悗娑櫭﹢顏堟晬閸繂鍐€濞戞柨顑勭€规娊鎮炵拋鍦???
+    // confirmed[k] = max(缂佺姾绮鹃～鍥┾偓鐢靛枑??? 闁烩晩鍠楅悥锝囨喆閸屾氨妾???
+    // ???sum(confirmed[k]) == active_box_count 闁哄啳顔愮槐婵嬪箥閳ь剟寮?real_id ???
+    // 闁轰椒鍗抽崳娲礆閸℃顏寸€瑰憡褰冮悾顒勫礂閵娧€鈧鈧鐔槐婵嬪礈閳衡偓缂嶆垿寮甸鍥舵綆閻庣數鍠撴晶鍧楀传娴ｇ璁查梺顐ｄ亢缁诲啴骞掗幒妤佺彑婵炲娲樼敮褰掑棘椤撴壕鍋?
+    int total_confirmed = 0;
+    for (int k = 0; k < 10; ++k) {
+        int conf = (box_slot_count[k] > target_slot_count[k])
+                   ? box_slot_count[k] : target_slot_count[k];
+        total_confirmed += conf;
+    }
+    if (total_confirmed < active_box_count) return false;
+
+    int box_candidate = -1;
+    int target_candidate = -1;
+    for (int k = 0; k < 10; ++k) {
+        if (!closure_slot[k]) continue;
+        int confirmed = (box_slot_count[k] > target_slot_count[k])
+                        ? box_slot_count[k] : target_slot_count[k];
+        if (infer_box_slot && box_slot_count[k] < confirmed) {
+            if (box_candidate >= 0) return false;
+            box_candidate = k;
+        }
+        if (infer_target_slot && target_slot_count[k] < confirmed) {
+            if (target_candidate >= 0) return false;
+            target_candidate = k;
+        }
+    }
+
+    if (infer_box_slot && box_candidate < 0) return false;
+    if (infer_target_slot && target_candidate < 0) return false;
+    if (inferred_box_idx) *inferred_box_idx = box_candidate;
+    if (inferred_target_idx) *inferred_target_idx = target_candidate;
+    return true;
+#endif
+}
+
 bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
     if (!plan) return false;
 
-    // [优化⑤+①] 函数入口预跑闭包推断 + has_pending 前置剪枝:
-    //   - 把原 4852 行 1v1 闭包检查 + 原 #if ENABLE_SEMANTIC_OBSERVE_SKIP 块的功能
-    //     合并到这里, 它们的数学条件都被 apply_semantic_closure_inference 包含
-    //     (见 引理 1/2: total_confirmed >= N + observed_counts_closed 双阈值).
-    //   - 推断完后立即重算 has_pending, 若全部 verified 就在 A* 循环之前退出,
-    //     省下原代码 4751-4838 对每个 unverified 物的 find_best_observation_path
-    //     (含 BFS + A*, 与 [[solver-perf-profiling-findings]] 列的热点重叠).
-    //   - 推断不改变 box/target 的 id 和 pos, 只标 verified + 写 real_id,
-    //     phase 2 输入完全等价于"全部走真实观察后的状态" -> 路径质量不降.
     apply_semantic_closure_inference();
 
     ObservationPlan best_plan;
@@ -6571,18 +6754,19 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
     bool has_reachable = false;
     bool has_fallback = false;
     bool has_pending = false;
-    int unv_box = 0;
-    int unv_tgt = 0;
-    int last_unv_box_idx = -1;
-    int last_unv_tgt_idx = -1;
 
-    // 早查 has_pending: 推断收敛后若无 unverified 物, 直接返回, 跳过 obstacles 构建和 A* 循环
     for (int i = 0; i < box_count; ++i) {
-        if (boxes[i].active && !boxes[i].verified) { has_pending = true; break; }
+        if (boxes[i].active && !boxes[i].verified) {
+            has_pending = true;
+            break;
+        }
     }
     if (!has_pending) {
         for (int i = 0; i < target_count; ++i) {
-            if (!targets[i].verified) { has_pending = true; break; }
+            if (!targets[i].verified) {
+                has_pending = true;
+                break;
+            }
         }
     }
     if (!has_pending) {
@@ -6593,114 +6777,28 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
     SimpleVector<point> obstacles;
     build_identification_obstacles(obstacles);
 
-    // 预先统计当前已观察到的各 slot 数量,用于停筛削减的依据
-    int box_slot_count[10];
-    int target_slot_count[10];
-    collect_verified_semantic_slot_counts(box_slot_count, target_slot_count);
-
-    int active_box_count = 0;
-    for (int i = 0; i < box_count; ++i) {
-        if (boxes[i].active) ++active_box_count;
+    if (semantic_find_current_observation(plan)) {
+        return true;
     }
-    for (int i = 0; i < box_count; ++i) {
-        if (boxes[i].active && !boxes[i].verified) {
-            ++unv_box;
-            last_unv_box_idx = i;
-        }
-    }
-    for (int i = 0; i < target_count; ++i) {
-        if (!targets[i].verified) {
-            ++unv_tgt;
-            last_unv_tgt_idx = i;
-        }
-    }
-
-    int confirmed_total = 0;
-    int box_lag_total = 0;
-    int target_lag_total = 0;
-    int known_slot_count = 0;
-    for (int k = 0; k < 10; ++k) {
-        int confirmed = (box_slot_count[k] > target_slot_count[k])
-                        ? box_slot_count[k] : target_slot_count[k];
-        confirmed_total += confirmed;
-        if (confirmed > 0) ++known_slot_count;
-        if (box_slot_count[k] < target_slot_count[k]) {
-            box_lag_total += target_slot_count[k] - box_slot_count[k];
-        }
-        if (target_slot_count[k] < box_slot_count[k]) {
-            target_lag_total += box_slot_count[k] - target_slot_count[k];
-        }
-    }
-    bool still_discovering_pair_types = (confirmed_total < active_box_count);
-
-    auto observation_priority_bonus = [&](bool is_box) -> int {
-        int bonus = 0;
-        int side_unverified = is_box ? unv_box : unv_tgt;
-        int side_observed_total = is_box
-                                  ? (active_box_count - unv_box)
-                                  : (target_count - unv_tgt);
-        int side_lag = is_box ? box_lag_total : target_lag_total;
-        int max_new_pair_types = active_box_count - confirmed_total;
-        int side_new_type_capacity = side_unverified - side_lag;
-        if (side_new_type_capacity < 0) side_new_type_capacity = 0;
-        if (side_new_type_capacity > max_new_pair_types) {
-            side_new_type_capacity = max_new_pair_types;
-        }
-
-        if (still_discovering_pair_types) {
-            // 优先选"已知缺口之外仍有观察"的一侧;
-            // 这些观察能增加 confirmed_total,缩短 Phase1。
-            if (side_new_type_capacity > 0) {
-                bonus += SEMANTIC_OBSERVE_INFO_WEIGHT;
-                if (side_observed_total == 0) {
-                    bonus += SEMANTIC_OBSERVE_SIDE_GAP_WEIGHT;
-                }
-            } else if (side_lag > 0) {
-                bonus += SEMANTIC_OBSERVE_SIDE_GAP_WEIGHT;
-            }
-        } else {
-            // 配对类型分布已知;现在关闭落后的那一侧。
-            bonus += side_lag * SEMANTIC_OBSERVE_SIDE_GAP_WEIGHT;
-        }
-
-        if (is_box) {
-            bonus += SEMANTIC_OBSERVE_BOX_ANCHOR_BONUS;
-        }
-        if (known_slot_count == 0 && is_box) {
-            bonus += SEMANTIC_OBSERVE_BOX_ANCHOR_BONUS;
-        }
-        // 2026-06-16 [map_3-revise-planrank-boxfirst] 还在确认 pair 类型时, box 优先 +1
-        //   物理意义: 还没建立 box↔target 配对, 先把 box 全验证 (3 box: A/B/C),
-        //   剩 1 个 unv_tgt 触发 closure inference 推断 (semantic_solver_port.cpp:4644-4678)
-        //   skip observation, **不**实际观察物理上不可达的目标 (如 map_3 target 2 @ (1,11)
-        //   4 邻全墙 + (1,12) 物理阻 player 走 r=1 西段, 撞 (1,10) 物理不可达).
-        //   Phase 2 chain-bomb 撞 (6,10)→(4,2)→(1,10)→(10,6) **依赖** box C 推 R 后
-        //   player @ (4,3) 0-based 才能走 c=3 列 r=1 横带绕 (1,6) bomb 到 (1,5) 推 bomb.
-        //   详见 docs/map_3_solution_proof_REVISE.md.
-        //   零退化: still_discovering_pair_types=true 只在已确认对数 < active box 时,
-        //   跟 known_slot_count=0 类似, 但更精确. 已有 box anchor bonus 之上累计 2 个 bonus.
-        if (still_discovering_pair_types && is_box) {
-            bonus += SEMANTIC_OBSERVE_BOX_ANCHOR_BONUS;
-        }
-        return bonus;
-    };
 
     auto plan_rank = [&](const ObservationPlan& candidate, bool reachable) -> int {
         bool is_box = (candidate.type == ObservationTargetType::BOX);
-        int base_cost = reachable ? candidate.path_cost : heuristic(player, candidate.target_pos);
         int retry_penalty = semantic_observation_retry_penalty(is_box, candidate.index);
-        int priority_bonus = observation_priority_bonus(is_box);
-        point end_pos = (candidate.observe_pos.x >= 0) ? candidate.observe_pos : candidate.target_pos;
-        int nearest_box_dist = 999999;
-        for (int b = 0; b < box_count; ++b) {
-            if (!boxes[b].active) continue;
-            int d = heuristic(end_pos, boxes[b].pos);
-            if (d < nearest_box_dist) nearest_box_dist = d;
+        if (reachable) {
+            if (candidate.path_cost == 0) {
+                return retry_penalty + (is_box ? 0 : 1);
+            }
+            int object_cost = candidate.object_path_cost;
+            if (object_cost >= 999999) object_cost = candidate.path_cost + 1;
+            return object_cost * 1000000
+                 + candidate.path_cost * 1000
+                 + retry_penalty
+                 + (is_box ? 0 : 1);
         }
-        int phase2_anchor_cost = (nearest_box_dist == 999999)
-                                 ? 0
-                                 : (nearest_box_dist / SEMANTIC_OBSERVE_PHASE2_ANCHOR_DIVISOR);
-        return base_cost + retry_penalty + phase2_anchor_cost - priority_bonus;
+
+        return heuristic(player, candidate.target_pos) * 10000
+             + retry_penalty
+             + (is_box ? 0 : 1);
     };
 
     for (int i = 0; i < box_count; ++i) {
@@ -6715,31 +6813,18 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
         candidate.index = i;
         candidate.target_pos = boxes[i].pos;
 
-        point best_neighbor(-1, -1);
-        int best_cost = 999999;
-        if (find_best_observation_path(player, boxes[i].pos, obstacles,
-                                       &best_neighbor, &candidate.path, &best_cost)) {
-            candidate.reachable = true;
-            candidate.observe_pos = best_neighbor;
-            candidate.path_cost = best_cost;
+        if (find_best_observation_plan_for_target(player,
+                                                  boxes[i].pos,
+                                                  obstacles,
+                                                  &candidate)) {
             int candidate_rank = plan_rank(candidate, true);
             int best_rank = has_reachable ? plan_rank(best_plan, true) : 999999999;
-            int target_dist = heuristic(player, boxes[i].pos);
-            int best_target_dist = (best_plan.target_pos.x == -1)
-                                   ? 999999
-                                   : heuristic(player, best_plan.target_pos);
-            if (!has_reachable ||
-                candidate_rank < best_rank ||
-                (candidate_rank == best_rank && target_dist < best_target_dist)) {
+            if (!has_reachable || candidate_rank < best_rank) {
                 best_plan = candidate;
                 has_reachable = true;
             }
         } else {
-            int target_dist = heuristic(player, boxes[i].pos);
             int candidate_rank = plan_rank(candidate, false);
-            int fallback_dist = (fallback_plan.target_pos.x == -1)
-                                ? 999999
-                                : heuristic(player, fallback_plan.target_pos);
             int fallback_rank = has_fallback ? plan_rank(fallback_plan, false) : 999999999;
             if (!has_fallback || candidate_rank < fallback_rank) {
                 fallback_plan = candidate;
@@ -6759,31 +6844,18 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
         candidate.index = i;
         candidate.target_pos = targets[i].pos;
 
-        point best_neighbor(-1, -1);
-        int best_cost = 999999;
-        if (find_best_observation_path(player, targets[i].pos, obstacles,
-                                       &best_neighbor, &candidate.path, &best_cost)) {
-            candidate.reachable = true;
-            candidate.observe_pos = best_neighbor;
-            candidate.path_cost = best_cost;
+        if (find_best_observation_plan_for_target(player,
+                                                  targets[i].pos,
+                                                  obstacles,
+                                                  &candidate)) {
             int candidate_rank = plan_rank(candidate, true);
             int best_rank = has_reachable ? plan_rank(best_plan, true) : 999999999;
-            int target_dist = heuristic(player, targets[i].pos);
-            int best_target_dist = (best_plan.target_pos.x == -1)
-                                   ? 999999
-                                   : heuristic(player, best_plan.target_pos);
-            if (!has_reachable ||
-                candidate_rank < best_rank ||
-                (candidate_rank == best_rank && target_dist < best_target_dist)) {
+            if (!has_reachable || candidate_rank < best_rank) {
                 best_plan = candidate;
                 has_reachable = true;
             }
         } else {
-            int target_dist = heuristic(player, targets[i].pos);
             int candidate_rank = plan_rank(candidate, false);
-            int fallback_dist = (fallback_plan.target_pos.x == -1)
-                                ? 999999
-                                : heuristic(player, fallback_plan.target_pos);
             int fallback_rank = has_fallback ? plan_rank(fallback_plan, false) : 999999999;
             if (!has_fallback || candidate_rank < fallback_rank) {
                 fallback_plan = candidate;
@@ -6792,20 +6864,27 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
         }
     }
 
-    if (!has_pending) {
-        *plan = ObservationPlan();
-        return false;
-    }
-
-    // [优化⑤备注] 原 4852 行 unv_box==1 && unv_tgt==1 的 1v1 闭包检查 +
-    //   原 #if ENABLE_SEMANTIC_OBSERVE_SKIP 块的 infer_closure_unique_semantic_slots
-    //   skip plan 构造, 已合并到函数入口处一次性调 apply_semantic_closure_inference.
-    //   数学等价性: 引理 1 证 total_confirmed >= N 等价于 sum confirmed == N;
-    //              引理 2 证 unv_box==1 时 box_candidate 唯一 = unverified 物的真值 real_id.
-    //   推断后立即重算 has_pending, 全部 verified -> 函数前部已 return false.
-    //   仍有 unverified -> 落到下面 has_reachable/has_fallback 分支走真实观察.
-
     if (has_reachable) {
+        ObservationPlan enroute_plan;
+        int enroute_path_index = -1;
+        int enroute_near_dist = -1;
+        if (semantic_find_enroute_observation(best_plan,
+                                              true,
+                                              &enroute_plan,
+                                              &enroute_path_index,
+                                              &enroute_near_dist)) {
+            SDBG_LOG("[OBS-P1] select enroute type=%s idx=%d observe=(%d,%d) planned_type=%s planned_idx=%d path_idx=%d near=%d\n",
+                       enroute_plan.type == ObservationTargetType::BOX ? "box" : "target",
+                       enroute_plan.index,
+                       enroute_plan.observe_pos.x + 1,
+                       enroute_plan.observe_pos.y + 1,
+                       best_plan.type == ObservationTargetType::BOX ? "box" : "target",
+                       best_plan.index,
+                       enroute_path_index,
+                       enroute_near_dist);
+            *plan = enroute_plan;
+            return true;
+        }
         *plan = best_plan;
         return true;
     }
@@ -6816,6 +6895,313 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
 
     *plan = ObservationPlan();
     return false;
+}
+
+bool SemanticSolver::semantic_find_current_observation(ObservationPlan* out_plan) {
+    if (!out_plan) return false;
+
+    SimpleVector<point> obstacles;
+    build_identification_obstacles(obstacles);
+
+    ObservationPlan best_plan;
+    bool has_best = false;
+    int best_rank = 999999999;
+
+    for (int b = 0; b < box_count; ++b) {
+        if (!boxes[b].active || boxes[b].verified) continue;
+
+        ObservationPlan candidate;
+        candidate.exists = true;
+        candidate.type = ObservationTargetType::BOX;
+        candidate.index = b;
+        candidate.target_pos = boxes[b].pos;
+        if (!find_best_observation_plan_for_target(player,
+                                                   boxes[b].pos,
+                                                   obstacles,
+                                                   &candidate)) {
+            continue;
+        }
+        if (candidate.path_cost != 0 || !(candidate.observe_pos == player)) continue;
+
+        int rank = semantic_observation_retry_penalty(true, b) * 100
+                 + (boxes[b].id >= 'A' && boxes[b].id <= 'J' ? boxes[b].id - 'A' : b);
+        if (!has_best || rank < best_rank) {
+            best_plan = candidate;
+            best_rank = rank;
+            has_best = true;
+        }
+    }
+
+    for (int t = 0; t < target_count; ++t) {
+        if (targets[t].verified) continue;
+
+        ObservationPlan candidate;
+        candidate.exists = true;
+        candidate.type = ObservationTargetType::TARGET;
+        candidate.index = t;
+        candidate.target_pos = targets[t].pos;
+        if (!find_best_observation_plan_for_target(player,
+                                                   targets[t].pos,
+                                                   obstacles,
+                                                   &candidate)) {
+            continue;
+        }
+        if (candidate.path_cost != 0 || !(candidate.observe_pos == player)) continue;
+
+        int rank = 50000
+                 + semantic_observation_retry_penalty(false, t) * 100
+                 + (targets[t].id >= '0' && targets[t].id <= '9' ? targets[t].id - '0' : t);
+        if (!has_best || rank < best_rank) {
+            best_plan = candidate;
+            best_rank = rank;
+            has_best = true;
+        }
+    }
+
+    if (!has_best) return false;
+
+    SDBG_LOG("[OBS-P1] current-observable select type=%s idx=%d observe=(%d,%d)\n",
+               best_plan.type == ObservationTargetType::BOX ? "box" : "target",
+               best_plan.index,
+               best_plan.observe_pos.x + 1,
+               best_plan.observe_pos.y + 1);
+    *out_plan = best_plan;
+    return true;
+}
+
+bool SemanticSolver::semantic_box_verified_at(point pos) const {
+    for (int i = 0; i < box_count; ++i) {
+        if (!boxes[i].active) continue;
+        if (boxes[i].pos == pos) return boxes[i].verified;
+    }
+    return false;
+}
+
+bool SemanticSolver::semantic_target_verified_at(point pos) const {
+    for (int i = 0; i < target_count; ++i) {
+        if (targets[i].pos == pos) return targets[i].verified;
+    }
+    return false;
+}
+
+bool SemanticSolver::semantic_find_enroute_box_observation(const ObservationPlan& plan,
+                                                           ObservationPlan* out_plan,
+                                                           int* out_path_index,
+                                                           int* out_near_dist) {
+    return semantic_find_enroute_observation(plan,
+                                             false,
+                                             out_plan,
+                                             out_path_index,
+                                             out_near_dist);
+}
+
+bool SemanticSolver::semantic_find_enroute_observation(const ObservationPlan& plan,
+                                                       bool include_targets,
+                                                       ObservationPlan* out_plan,
+                                                       int* out_path_index,
+                                                       int* out_near_dist) {
+    if (!out_plan) return false;
+    if (!plan.exists || !plan.reachable || plan.skip_inference) return false;
+    if (plan.path.size <= 1) return false;
+
+    ObservationPlan best_obj_plan;
+    int best_path_index = -1;
+    int best_near_dist = 999999;
+    int best_rank = 999999999;
+
+    SimpleVector<point> obstacles;
+    build_identification_obstacles(obstacles);
+
+    auto prefix_path_to_index = [&](const SimpleVector<point>& src,
+                                    int end_index,
+                                    SimpleVector<point>* out_path,
+                                    int* out_cost) -> bool {
+        if (!out_path || end_index < 0 || end_index >= src.size) return false;
+        out_path->clear();
+        int cost = 0;
+        for (int i = 0; i <= end_index; ++i) {
+            out_path->push_back(src[i]);
+            if (i > 0) {
+                cost += heuristic(src[i - 1], src[i]);
+            }
+        }
+        if (out_cost) *out_cost = cost;
+        return true;
+    };
+
+    for (int b = 0; b < box_count; ++b) {
+        if (!boxes[b].active || boxes[b].verified) continue;
+        if (plan.type == ObservationTargetType::BOX && plan.index == b) continue;
+
+        ObservationPlan candidate;
+        candidate.exists = true;
+        candidate.type = ObservationTargetType::BOX;
+        candidate.index = b;
+        candidate.target_pos = boxes[b].pos;
+        if (!find_best_observation_plan_for_target(player,
+                                                   boxes[b].pos,
+                                                   obstacles,
+                                                   &candidate)) {
+            continue;
+        }
+
+        int near_index = -1;
+        int near_dist = 999999;
+        int near_cost = -1;
+        for (int pi = 1; pi < plan.path.size; ++pi) {
+            int target_dist = heuristic(plan.path[pi], boxes[b].pos);
+            if (target_dist == 1) {
+                near_index = pi;
+                near_dist = 0;
+                candidate.observe_pos = plan.path[pi];
+                prefix_path_to_index(plan.path,
+                                     near_index,
+                                     &candidate.path,
+                                     &candidate.path_cost);
+                near_cost = candidate.path_cost;
+                break;
+            }
+            int dist = heuristic(plan.path[pi], candidate.observe_pos);
+            if (dist > 1) continue;
+            near_index = pi;
+            near_dist = dist;
+            break;
+        }
+        if (near_index < 0) continue;
+        if (near_cost < 0) {
+            near_cost = 0;
+            for (int pi = 1; pi <= near_index; ++pi) {
+                near_cost += heuristic(plan.path[pi - 1], plan.path[pi]);
+            }
+        }
+        if (candidate.path_cost > near_cost + near_dist + 2) continue;
+
+        int rank = near_cost * 10000
+                 + near_dist * 1000
+                 + candidate.path_cost * 10
+                 + (boxes[b].id >= 'A' ? boxes[b].id - 'A' : b);
+        if (rank >= best_rank) continue;
+
+        best_obj_plan = candidate;
+        best_path_index = near_index;
+        best_near_dist = near_dist;
+        best_rank = rank;
+    }
+
+    if (include_targets) {
+        for (int t = 0; t < target_count; ++t) {
+            if (targets[t].verified) continue;
+            if (plan.type == ObservationTargetType::TARGET && plan.index == t) continue;
+
+            ObservationPlan candidate;
+            candidate.exists = true;
+            candidate.type = ObservationTargetType::TARGET;
+            candidate.index = t;
+            candidate.target_pos = targets[t].pos;
+            if (!find_best_observation_plan_for_target(player,
+                                                       targets[t].pos,
+                                                       obstacles,
+                                                       &candidate)) {
+                continue;
+            }
+
+            int near_index = -1;
+            int near_dist = 999999;
+            int near_cost = -1;
+            for (int pi = 1; pi < plan.path.size; ++pi) {
+                int target_dist = heuristic(plan.path[pi], targets[t].pos);
+                if (target_dist == 1) {
+                    near_index = pi;
+                    near_dist = 0;
+                    candidate.observe_pos = plan.path[pi];
+                    prefix_path_to_index(plan.path,
+                                         near_index,
+                                         &candidate.path,
+                                         &candidate.path_cost);
+                    near_cost = candidate.path_cost;
+                    break;
+                }
+                int dist = heuristic(plan.path[pi], candidate.observe_pos);
+                if (dist > 1) continue;
+                near_index = pi;
+                near_dist = dist;
+                break;
+            }
+            if (near_index < 0) continue;
+            if (near_cost < 0) {
+                near_cost = 0;
+                for (int pi = 1; pi <= near_index; ++pi) {
+                    near_cost += heuristic(plan.path[pi - 1], plan.path[pi]);
+                }
+            }
+            if (candidate.path_cost > near_cost + near_dist + 2) continue;
+
+            int rank = near_cost * 10000
+                     + near_dist * 1000
+                     + candidate.path_cost * 10
+                     + 500
+                     + (targets[t].id >= '0' && targets[t].id <= '9'
+                            ? targets[t].id - '0'
+                            : t);
+            if (rank >= best_rank) continue;
+
+            best_obj_plan = candidate;
+            best_path_index = near_index;
+            best_near_dist = near_dist;
+            best_rank = rank;
+        }
+    }
+
+    if (best_path_index <= 0 || !best_obj_plan.exists) return false;
+
+    *out_plan = best_obj_plan;
+    if (out_path_index) *out_path_index = best_path_index;
+    if (out_near_dist) *out_near_dist = best_near_dist;
+    return true;
+}
+
+bool SemanticSolver::semantic_try_phase1_enroute_observation_prefix(const ObservationPlan& plan) {
+    if (game_mode == GAME_MODE_CLASSIC) return false;
+
+    ObservationPlan best_plan;
+    int best_path_index = -1;
+    int best_near_dist = -1;
+    if (!semantic_find_enroute_observation(plan,
+                                           true,
+                                           &best_plan,
+                                           &best_path_index,
+                                           &best_near_dist)) {
+        return false;
+    }
+
+    SimpleVector<Action> prefix(0);
+    for (int k = 1; k < best_plan.path.size; ++k) {
+        Action act;
+        act.type = ActionType::MOVE;
+        act.pos = best_plan.path[k];
+        prefix.push_back(act);
+    }
+    if (prefix.empty()) return false;
+
+    point observe_pos = best_plan.observe_pos;
+    SDBG_LOG("[OBS-P1] enroute observe-first type=%s idx=%d observe=(%d,%d) prefix_actions=%d planned_type=%s planned_idx=%d path_idx=%d near=%d\n",
+               best_plan.type == ObservationTargetType::BOX ? "box" : "target",
+               best_plan.index,
+               observe_pos.x + 1,
+               observe_pos.y + 1,
+               prefix.size,
+               plan.type == ObservationTargetType::BOX ? "box" : "target",
+               plan.index,
+               best_path_index,
+               best_near_dist);
+
+    if (!execute_plan_step_by_step(prefix)) {
+        return false;
+    }
+    player = observe_pos;
+    capture_replay_frame();
+    print_grid();
+    return true;
 }
 
 char SemanticSolver::get_dry_run_observed_id(const ObservationPlan& plan) const {

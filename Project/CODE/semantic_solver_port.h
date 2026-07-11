@@ -51,6 +51,9 @@
 // 则明确报错退出，避免无限重试或把失败目标伪装成 verified。
 #define SEMANTIC_OBSERVE_MAX_RETRIES   3
 
+// 观察候选先按信息/几何等级排序，再以路径代价打破同等级并列。
+#define SEMANTIC_OBSERVE_GEOMETRIC_RANK_SCALE  100
+
 // Phase 1 观察排序启发式:
 // - 优先观察能增加 confirmed[k]=max(box_obs[k], target_obs[k]) 的一侧；
 // - 已知 slot 已经一侧领先时，观察另一侧只是在补平，不会发现新 pair 类型，
@@ -64,7 +67,7 @@
 
 // Phase 1 观察点不可达时的炸弹开路候选限制。
 // 只评估目标周边观察位的穿墙路径前若干个墙，保持 RT1064 上计算有界。
-#define SEMANTIC_OBSERVE_BOMB_CAND_LIMIT       12
+#define SEMANTIC_OBSERVE_BOMB_CAND_LIMIT       64
 // ========================================================================
 // frommao decision-graph + PreID 移植 (Phase 1, 2026-06-23)
 // 默认 3 个总开关全 1 (生产配置, 2026-06-23 烧板 #2 验证 C 档 map_2/3/4 全 PASS).
@@ -82,6 +85,7 @@
 #define SEMANTIC_PREID_MAX_BOMBS_USED      16
 #define SEMANTIC_PREID_MIN_REMAINING_BOMBS 0
 #define SEMANTIC_PREID_MAX_BOMB_COST       120
+#define SEMANTIC_PREID_GRAPH_PERFECT_VERIFY_LIMIT 4
 
 // 观察路径优化: 1=尝试 L 形路径 (行列/列行优先) 替代 BFS, 0=原 BFS 路径
 // L 形路径保证最少转弯 (≤1 次) 且步数不变, 对开放地图可减少路径抖动
@@ -1014,24 +1018,40 @@ private:
 
     struct ObservationPlan {
         bool exists;
+        bool skip_inference;
         bool reachable;
+        bool synth_box;
+        bool synth_target;
         ObservationTargetType type;
         int index;
         int peer_index;
+        int box_index;
+        int target_index;
         point target_pos;
         point observe_pos;
         int path_cost;
+        int object_path_cost;
+        char synthetic_box_real_id;
+        char synthetic_target_real_id;
         SimpleVector<point> path;
 
         ObservationPlan()
             : exists(false),
+              skip_inference(false),
               reachable(false),
+              synth_box(false),
+              synth_target(false),
               type(ObservationTargetType::BOX),
               index(-1),
               peer_index(-1),
+              box_index(-1),
+              target_index(-1),
               target_pos(-1, -1),
               observe_pos(-1, -1),
               path_cost(999999),
+              object_path_cost(999999),
+              synthetic_box_real_id(0),
+              synthetic_target_real_id(0),
               path(0) {}
     };
 
@@ -1054,14 +1074,36 @@ private:
                                     point* best_neighbor,
                                     SimpleVector<point>* best_path,
                                     int* best_cost);
+    bool find_best_observation_plan_for_target(point current_pos,
+                                               point target_pos,
+                                               const SimpleVector<point>& obstacles,
+                                               ObservationPlan* candidate);
+    bool semantic_has_unverified_objects() const;
     bool collect_verified_semantic_slot_counts(int box_slot_count[10],
                                                int target_slot_count[10]) const;
     bool apply_semantic_closure_inference();
+    bool infer_closure_unique_semantic_slots(bool infer_box_slot,
+                                             bool infer_target_slot,
+                                             int* inferred_box_idx,
+                                             int* inferred_target_idx) const;
     int semantic_observation_retry_penalty(bool is_box, int index) const;
     bool semantic_observation_retry_exhausted(bool is_box, int index) const;
     void mark_semantic_observation_success(bool is_box, int index, char real_id);
     void mark_semantic_observation_failure(bool is_box, int index);
     bool plan_next_semantic_observation(ObservationPlan* plan);
+    bool semantic_find_current_observation(ObservationPlan* out_plan);
+    bool semantic_box_verified_at(point pos) const;
+    bool semantic_target_verified_at(point pos) const;
+    bool semantic_find_enroute_box_observation(const ObservationPlan& plan,
+                                               ObservationPlan* out_plan,
+                                               int* out_path_index,
+                                               int* out_near_dist);
+    bool semantic_find_enroute_observation(const ObservationPlan& plan,
+                                           bool include_targets,
+                                           ObservationPlan* out_plan,
+                                           int* out_path_index,
+                                           int* out_near_dist);
+    bool semantic_try_phase1_enroute_observation_prefix(const ObservationPlan& plan);
     char get_dry_run_observed_id(const ObservationPlan& plan) const;
     bool try_observation_bomb_unblock(const ObservationPlan& blocked_plan);
     bool execute_observation_turn(point target_pos, const char* pause_reason);

@@ -30,17 +30,18 @@
 
 | 状态 | 快照符号 | 目标处理 | 证据 |
 |---|---|---|---|
-| pending | `find_best_observation_plan_for_target` | 迁移 | source cpp:5411 |
-| pending | `semantic_has_unverified_objects` | 迁移 | source cpp:5550 |
-| pending | `infer_closure_unique_semantic_slots` | 合并进当前提前闭包路径 | source cpp:5714 |
-| pending | `semantic_find_current_observation` | 迁移 | source cpp:5945 |
-| pending | `semantic_box_verified_at` | 迁移 | source cpp:6017 |
-| pending | `semantic_target_verified_at` | 迁移 | source cpp:6025 |
-| pending | `semantic_find_enroute_box_observation` | 迁移 | source cpp:6058 |
-| pending | `semantic_find_enroute_observation` | 迁移 | source cpp:6069 |
-| pending | `semantic_try_phase1_enroute_observation_prefix` | 迁移并走当前执行器 | source cpp:6234 |
-| pending | `SEMANTIC_OBSERVE_GEOMETRIC_RANK_SCALE` | 迁移纯规划常量 | source h:61 |
-| pending | `SEMANTIC_PREID_GRAPH_PERFECT_VERIFY_LIMIT` | 迁移纯规划常量 | source h:87 |
+| ported | `find_best_observation_plan_for_target` | 已迁移最优观察位与对象路径代价 | cpp:`find_best_observation_plan_for_target` |
+| ported | `semantic_has_unverified_objects` | 已迁移统一未识别状态查询 | cpp:`semantic_has_unverified_objects` |
+| ported | `infer_closure_unique_semantic_slots` | 按快照保留安全禁用语义；有效闭包统一由当前 `apply_semantic_closure_inference` 承担 | cpp:`infer_closure_unique_semantic_slots`, `apply_semantic_closure_inference` |
+| ported | `semantic_find_current_observation` | 已迁移当前点直接观察选择 | cpp:`semantic_find_current_observation` |
+| ported | `semantic_box_verified_at` | 已迁移 | cpp:`semantic_box_verified_at` |
+| ported | `semantic_target_verified_at` | 已迁移 | cpp:`semantic_target_verified_at` |
+| ported | `semantic_find_enroute_box_observation` | 已迁移 | cpp:`semantic_find_enroute_box_observation` |
+| ported | `semantic_find_enroute_observation` | 已迁移箱/目标途中观察选择 | cpp:`semantic_find_enroute_observation` |
+| ported | `semantic_try_phase1_enroute_observation_prefix` | 已迁移，MOVE 前缀只走当前 `execute_plan_step_by_step` | cpp:`semantic_try_phase1_enroute_observation_prefix` |
+| ported | `SEMANTIC_OBSERVE_GEOMETRIC_RANK_SCALE` | 已迁移纯规划常量 | h:`SEMANTIC_OBSERVE_GEOMETRIC_RANK_SCALE` |
+| ported | `SEMANTIC_OBSERVE_BOMB_CAND_LIMIT` | 已按快照迁移有界观察炸墙候选上限 | h:`SEMANTIC_OBSERVE_BOMB_CAND_LIMIT`; cpp:`try_observation_bomb_unblock` |
+| ported | `SEMANTIC_PREID_GRAPH_PERFECT_VERIFY_LIMIT` | 已迁移纯规划常量，供后续 PreID 调用点接入 | h:`SEMANTIC_PREID_GRAPH_PERFECT_VERIFY_LIMIT` |
 
 ### 能力簇 3：语义滚动交织
 
@@ -171,7 +172,7 @@
 |---|---|---:|---:|---:|---:|---:|---|
 | Baseline | `6e399ae` | 0 | 348868 | 31176 | 1052 | 2621412 | 0E/0W |
 | 1 规划基础 | 本提交 | 0 | 362956 | 31176 | 1060 | 2621404 | 0E/0W |
-| 2 语义观察 | - | 0 | - | - | - | - | pending |
+| 2 语义观察 | 本提交 | 0 | 365492 | 31176 | 1060 | 2621404 | 0E/0W |
 | 3 语义交织 | - | 0 | - | - | - | - | pending |
 | 4 Phase 2 | - | 0 | - | - | - | - | pending |
 | 5 Semantic TNT | - | 0 | - | - | - | - | pending |
