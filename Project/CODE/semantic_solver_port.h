@@ -338,6 +338,7 @@
 // 3-5 箱目标场景：启用轻量 beam/一阶后续代价评估来改善任务顺序。
 #define PHASE2_BEAM_TOPK                3
 #define PHASE2_LOOKAHEAD_REMAIN_WEIGHT  1
+#define PHASE2_SEQUENCE_LOOKAHEAD_DEPTH 2
 
 // 转向惩罚：A* 每次变换推箱方向，g-cost 加此值。
 //   让 A* 代价函数本身偏好 L 型直行路径，而非仅依赖搜索顺序的弱 tiebreaker。
@@ -1007,6 +1008,15 @@ private:
                                            int skip_map_idx,
                                            point simulated_player,
                                            int* best_next_map_idx);
+    int estimate_phase2_sequence_cost(const SimpleVector<int>& pending_tasks,
+                                      int depth_limit,
+                                      int* best_next_map_idx);
+    int estimate_phase2_after_task_cost(const SimpleVector<int>& pending_tasks,
+                                        int completed_map_idx,
+                                        const SubtaskResult& completed_res,
+                                        int* best_next_map_idx);
+    int semantic_estimate_pending_total_cost(const SimpleVector<int>& pending_tasks,
+                                             bool* all_solvable);
     bool select_phase2_box_task(const SimpleVector<int>& pending_tasks,
                                 const SimpleVector<Task>& tasks,
                                 Task* selected,
@@ -1353,6 +1363,7 @@ private:
     mutable DecisionBombTable* decision_bomb_table_cache;
     mutable uint32_t decision_cache_hash;
     mutable bool decision_cache_valid;
+    uint32_t planning_state_epoch;
 
     bool semantic_preid_run_loop(bool* action_taken = RT_NULL,
                                  int max_candidate_cost = 100000000);
@@ -1374,6 +1385,7 @@ private:
 
     uint32_t decision_compute_cache_hash() const;
     void decision_invalidate_cache() const;
+    void invalidate_planning_caches_after_state_change();
     bool decision_ensure_cache(DecisionGraph** graph,
                                DecisionBombTable** table,
                                bool allow_stale = false) const;

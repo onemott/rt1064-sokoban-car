@@ -62,11 +62,11 @@
 
 | 状态 | 快照符号 | 目标处理 | 证据 |
 |---|---|---|---|
-| pending | `estimate_phase2_sequence_cost` | 迁移 | source cpp:7141 |
-| pending | `estimate_phase2_after_task_cost` | 迁移 | source cpp:7369 |
-| pending | `semantic_estimate_pending_total_cost` | 迁移 | source cpp:7428 |
-| pending | `select_phase2_box_task` 序列可行性 | 融合进当前 selector | source cpp:7858 |
-| pending | `PHASE2_SEQUENCE_LOOKAHEAD_DEPTH` | 迁移纯规划常量 | source h:256 |
+| ported | `estimate_phase2_sequence_cost` | 已迁移两层有界递归与 256 项完整状态 memo | cpp:`estimate_phase2_sequence_cost` |
+| ported | `estimate_phase2_after_task_cost` | 已迁移子任务后状态模拟与序列估价 | cpp:`estimate_phase2_after_task_cost` |
+| ported | `semantic_estimate_pending_total_cost` | 已迁移剩余任务总代价与不可解收口 | cpp:`semantic_estimate_pending_total_cost` |
+| ported | `select_phase2_box_task` 序列可行性 | decision graph 排序后执行 beam、recent-box 与 sequence feasible 比较 | cpp:`select_phase2_box_task` |
+| ported | `PHASE2_SEQUENCE_LOOKAHEAD_DEPTH` | 已迁移纯规划深度上限 `2` | h:`PHASE2_SEQUENCE_LOOKAHEAD_DEPTH` |
 
 ### 能力簇 5：Semantic TNT
 
@@ -175,7 +175,7 @@
 | 2 语义观察 | 本提交 | step | 365492 | 31176 | 1060 | 2621404 | 0E/0W |
 | PP 链删除 | 本提交 | step-only | 365436 | 31108 | 1060 | 2621404 | 0E/0W |
 | 3 语义交织 | 本提交 | step | 373100 | 31140 | 1060 | 2621404 | 0E/0W |
-| 4 Phase 2 | - | step | - | - | - | - | pending |
+| 4 Phase 2 | 本提交 | step | 378020 | 31140 | 1060 | 2621404 | 0E/0W |
 | 5 Semantic TNT | - | step | - | - | - | - | pending |
 | 6 Classic | - | step | - | - | - | - | pending |
 | 7 总流程 | - | step | - | - | - | - | pending |

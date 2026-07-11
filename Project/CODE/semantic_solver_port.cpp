@@ -2276,6 +2276,7 @@ SemanticSolver::SemanticSolver(const char* map_str) {
     decision_cache_hash = 0;
     decision_cache_valid = false;
 #endif
+    planning_state_epoch = 1;
     grid_drawn = false;
 
     // 日志系统必须先初始化：infer_mapping() 会通过 PRINT_MSG -> solver_log() 写日志
@@ -2721,7 +2722,10 @@ point SemanticSolver::get_box_pos_by_map_idx(int map_idx) const {
 
 void SemanticSolver::set_box_pos_by_map_idx(int map_idx, point p) {
     int bi = get_box_index_by_map_idx(map_idx);
-    if (bi >= 0 && bi < box_count && boxes[bi].active) boxes[bi].pos = p;
+    if (bi >= 0 && bi < box_count && boxes[bi].active && !(boxes[bi].pos == p)) {
+        boxes[bi].pos = p;
+        invalidate_planning_caches_after_state_change();
+    }
 }
 
 point SemanticSolver::get_target_pos_by_map_idx(int map_idx) const {
@@ -2746,6 +2750,7 @@ bool SemanticSolver::deactivate_box_by_map_idx(int map_idx) {
     if (bi < 0 || bi >= box_count) return false;
     if (!boxes[bi].active) return false;
     boxes[bi].active = false;
+    invalidate_planning_caches_after_state_change();
     return true;
 }
 
@@ -8006,67 +8011,370 @@ int SemanticSolver::estimate_remaining_assignment_cost(const SimpleVector<int>& 
     return total;
 }
 
+int SemanticSolver::estimate_phase2_sequence_cost(const SimpleVector<int>& pending_tasks,
+                                                  int depth_limit,
+                                                  int* best_next_map_idx) {
+    if (best_next_map_idx) *best_next_map_idx = -1;
+    if (pending_tasks.empty()) return 0;
+    if (pending_tasks.size > MAX_BOXES) return CLASSIC_INF_COST;
+    if (depth_limit > PHASE2_SEQUENCE_LOOKAHEAD_DEPTH) {
+        depth_limit = PHASE2_SEQUENCE_LOOKAHEAD_DEPTH;
+    }
+    if (depth_limit <= 0) {
+        return estimate_remaining_assignment_cost(pending_tasks, -1, player,
+                                                  best_next_map_idx);
+    }
+
+    struct Phase2SequenceMemoEntry {
+        bool valid;
+        uint32_t hash;
+        uint32_t environment_hash;
+        uint32_t state_epoch;
+        int depth_limit;
+        int pending_count;
+        int pending[MAX_BOXES];
+        point player_pos;
+        int box_count;
+        point box_pos[MAX_BOXES];
+        bool box_active[MAX_BOXES];
+        int target_count;
+        point target_pos[MAX_TARGETS];
+        int mapping_count;
+        char mapping_box[MAX_BOXES];
+        char mapping_target[MAX_BOXES];
+        int bomb_count;
+        point bomb_pos[MAX_BOXES];
+        int cost;
+        int best_next;
+
+        Phase2SequenceMemoEntry()
+            : valid(false), hash(0), environment_hash(0), state_epoch(0),
+              depth_limit(0), pending_count(0), player_pos(-1, -1),
+              box_count(0), target_count(0), mapping_count(0), bomb_count(0),
+              cost(CLASSIC_INF_COST), best_next(-1) {
+            for (int i = 0; i < MAX_BOXES; ++i) {
+                pending[i] = -1;
+                box_pos[i] = point(-1, -1);
+                box_active[i] = false;
+                mapping_box[i] = 0;
+                mapping_target[i] = 0;
+                bomb_pos[i] = point(-1, -1);
+            }
+            for (int i = 0; i < MAX_TARGETS; ++i) target_pos[i] = point(-1, -1);
+        }
+    };
+
+    static Phase2SequenceMemoEntry s_phase2_sequence_memo[256];
+    static int s_phase2_sequence_memo_next = 0;
+
+    uint32_t environment_hash = 2166136261u;
+    auto mix_environment = [&](uint32_t v) {
+        environment_hash ^= v;
+        environment_hash *= 16777619u;
+    };
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            mix_environment((uint32_t)(uint8_t)grid[r][c]);
+        }
+    }
+    mix_environment((uint32_t)bomb_count);
+    for (int i = 0; i < bomb_count && i < MAX_BOXES; ++i) {
+        mix_environment((uint32_t)(uint8_t)bombs[i].x);
+        mix_environment((uint32_t)(uint8_t)bombs[i].y);
+    }
+
+    uint32_t seq_hash = 2166136261u;
+    auto mix_u32 = [&](uint32_t v) {
+        seq_hash ^= v;
+        seq_hash *= 16777619u;
+    };
+    auto mix_point = [&](point p) {
+        mix_u32((uint32_t)(uint8_t)p.x);
+        mix_u32((uint32_t)(uint8_t)p.y);
+    };
+    mix_u32(planning_state_epoch);
+    mix_u32(environment_hash);
+    mix_u32((uint32_t)depth_limit);
+    mix_u32((uint32_t)pending_tasks.size);
+    for (int i = 0; i < pending_tasks.size; ++i) mix_u32((uint32_t)pending_tasks[i]);
+    mix_point(player);
+    mix_u32((uint32_t)box_count);
+    for (int b = 0; b < box_count && b < MAX_BOXES; ++b) {
+        mix_u32(boxes[b].active ? 1u : 0u);
+        mix_point(boxes[b].pos);
+    }
+    mix_u32((uint32_t)target_count);
+    for (int t = 0; t < target_count && t < MAX_TARGETS; ++t) mix_point(targets[t].pos);
+    mix_u32((uint32_t)mapping_count);
+    for (int m = 0; m < mapping_count && m < MAX_BOXES; ++m) {
+        mix_u32((uint32_t)(uint8_t)mapping[m].box);
+        mix_u32((uint32_t)(uint8_t)mapping[m].target);
+    }
+
+    auto memo_matches = [&](const Phase2SequenceMemoEntry& e) -> bool {
+        if (!e.valid || e.hash != seq_hash || e.environment_hash != environment_hash ||
+            e.state_epoch != planning_state_epoch || e.depth_limit != depth_limit) return false;
+        if (e.pending_count != pending_tasks.size || !(e.player_pos == player) ||
+            e.box_count != box_count || e.target_count != target_count ||
+            e.mapping_count != mapping_count || e.bomb_count != bomb_count) return false;
+        for (int i = 0; i < pending_tasks.size; ++i) {
+            if (e.pending[i] != pending_tasks[i]) return false;
+        }
+        for (int b = 0; b < box_count && b < MAX_BOXES; ++b) {
+            if (e.box_active[b] != boxes[b].active || !(e.box_pos[b] == boxes[b].pos)) return false;
+        }
+        for (int t = 0; t < target_count && t < MAX_TARGETS; ++t) {
+            if (!(e.target_pos[t] == targets[t].pos)) return false;
+        }
+        for (int m = 0; m < mapping_count && m < MAX_BOXES; ++m) {
+            if (e.mapping_box[m] != mapping[m].box ||
+                e.mapping_target[m] != mapping[m].target) return false;
+        }
+        for (int i = 0; i < bomb_count && i < MAX_BOXES; ++i) {
+            if (!(e.bomb_pos[i] == bombs[i])) return false;
+        }
+        return true;
+    };
+
+    for (int i = 0; i < 256; ++i) {
+        const Phase2SequenceMemoEntry& e = s_phase2_sequence_memo[i];
+        if (memo_matches(e)) {
+            if (best_next_map_idx) *best_next_map_idx = e.best_next;
+            return e.cost;
+        }
+    }
+
+    auto store_memo = [&](int cost, int best_next) {
+        Phase2SequenceMemoEntry& e = s_phase2_sequence_memo[s_phase2_sequence_memo_next];
+        s_phase2_sequence_memo_next = (s_phase2_sequence_memo_next + 1) % 256;
+        e.valid = true;
+        e.hash = seq_hash;
+        e.environment_hash = environment_hash;
+        e.state_epoch = planning_state_epoch;
+        e.depth_limit = depth_limit;
+        e.pending_count = pending_tasks.size;
+        e.player_pos = player;
+        e.box_count = box_count;
+        e.target_count = target_count;
+        e.mapping_count = mapping_count;
+        e.bomb_count = bomb_count;
+        for (int i = 0; i < MAX_BOXES; ++i) {
+            e.pending[i] = i < pending_tasks.size ? pending_tasks[i] : -1;
+            e.box_pos[i] = i < box_count ? boxes[i].pos : point(-1, -1);
+            e.box_active[i] = i < box_count ? boxes[i].active : false;
+            e.mapping_box[i] = i < mapping_count ? mapping[i].box : 0;
+            e.mapping_target[i] = i < mapping_count ? mapping[i].target : 0;
+            e.bomb_pos[i] = i < bomb_count ? bombs[i] : point(-1, -1);
+        }
+        for (int i = 0; i < MAX_TARGETS; ++i) {
+            e.target_pos[i] = i < target_count ? targets[i].pos : point(-1, -1);
+        }
+        e.cost = cost;
+        e.best_next = best_next;
+    };
+
+    int best_score = CLASSIC_INF_COST;
+    int best_next = -1;
+    for (int i = 0; i < pending_tasks.size; ++i) {
+        int m = pending_tasks[i];
+        if (m < 0 || m >= mapping_count) continue;
+        int bi = get_box_index_by_map_idx(m);
+        if (bi < 0 || bi >= box_count || !boxes[bi].active) continue;
+        point box_pos = get_box_pos_by_map_idx(m);
+        point target_pos = get_target_pos_by_map_idx(m);
+        if (box_pos.x < 0 || target_pos.x < 0 ||
+            box_reached_completion_target(bi, box_pos)) continue;
+
+        SubtaskResult res = solve_subtask(mapping[m].box, m);
+        if (!res.success) continue;
+        int immediate = score_box_subtask_result(res, box_pos, target_pos);
+        if (immediate >= CLASSIC_INF_COST) continue;
+
+        point saved_player = player;
+        point saved_box_pos[MAX_BOXES];
+        bool saved_box_active[MAX_BOXES];
+        for (int b = 0; b < box_count && b < MAX_BOXES; ++b) {
+            saved_box_pos[b] = boxes[b].pos;
+            saved_box_active[b] = boxes[b].active;
+        }
+        boxes[bi].pos = res.new_box_pos;
+        if (box_reached_completion_target(bi, res.new_box_pos) ||
+            res.new_box_pos == target_pos) boxes[bi].active = false;
+        player = res.new_player_pos;
+        s_cached_goal_target = {-1, -1};
+
+        SimpleVector<int> next_pending;
+        for (int k = 0; k < pending_tasks.size; ++k) {
+            if (pending_tasks[k] != m) next_pending.push_back(pending_tasks[k]);
+        }
+        int tail = next_pending.empty()
+            ? 0
+            : estimate_phase2_sequence_cost(next_pending, depth_limit - 1, RT_NULL);
+        int score = tail >= CLASSIC_INF_COST ? CLASSIC_INF_COST : immediate + tail;
+
+        player = saved_player;
+        for (int b = 0; b < box_count && b < MAX_BOXES; ++b) {
+            boxes[b].pos = saved_box_pos[b];
+            boxes[b].active = saved_box_active[b];
+        }
+        s_cached_goal_target = {-1, -1};
+        if (score < best_score) {
+            best_score = score;
+            best_next = m;
+        }
+    }
+
+    if (best_next_map_idx) *best_next_map_idx = best_next;
+    store_memo(best_score, best_next);
+    return best_score;
+}
+
+int SemanticSolver::estimate_phase2_after_task_cost(
+    const SimpleVector<int>& pending_tasks,
+    int completed_map_idx,
+    const SubtaskResult& completed_res,
+    int* best_next_map_idx) {
+    if (best_next_map_idx) *best_next_map_idx = -1;
+    int bi = get_box_index_by_map_idx(completed_map_idx);
+    if (bi < 0 || bi >= box_count) {
+        return estimate_remaining_assignment_cost(pending_tasks, completed_map_idx,
+                                                  completed_res.new_player_pos,
+                                                  best_next_map_idx);
+    }
+
+    point target_pos = get_target_pos_by_map_idx(completed_map_idx);
+    point saved_player = player;
+    point saved_box_pos[MAX_BOXES];
+    bool saved_box_active[MAX_BOXES];
+    for (int b = 0; b < box_count && b < MAX_BOXES; ++b) {
+        saved_box_pos[b] = boxes[b].pos;
+        saved_box_active[b] = boxes[b].active;
+    }
+
+    boxes[bi].pos = completed_res.new_box_pos;
+    if (box_reached_completion_target(bi, completed_res.new_box_pos) ||
+        completed_res.new_box_pos == target_pos) boxes[bi].active = false;
+    player = completed_res.new_player_pos;
+    s_cached_goal_target = {-1, -1};
+
+    SimpleVector<int> next_pending;
+    for (int k = 0; k < pending_tasks.size; ++k) {
+        if (pending_tasks[k] != completed_map_idx) next_pending.push_back(pending_tasks[k]);
+    }
+    int total = next_pending.empty()
+        ? 0
+        : estimate_phase2_sequence_cost(next_pending,
+                                        PHASE2_SEQUENCE_LOOKAHEAD_DEPTH,
+                                        best_next_map_idx);
+
+    player = saved_player;
+    for (int b = 0; b < box_count && b < MAX_BOXES; ++b) {
+        boxes[b].pos = saved_box_pos[b];
+        boxes[b].active = saved_box_active[b];
+    }
+    s_cached_goal_target = {-1, -1};
+    return total;
+}
+
+int SemanticSolver::semantic_estimate_pending_total_cost(
+    const SimpleVector<int>& pending_tasks,
+    bool* all_solvable) {
+    if (all_solvable) *all_solvable = true;
+    int total = 0;
+    for (int i = 0; i < pending_tasks.size; ++i) {
+        int m = pending_tasks[i];
+        if (m < 0 || m >= mapping_count) continue;
+        point box_pos = get_box_pos_by_map_idx(m);
+        point target_pos = get_target_pos_by_map_idx(m);
+        if (box_pos.x < 0 || target_pos.x < 0) continue;
+        SubtaskResult res = solve_subtask(mapping[m].box, m);
+        if (!res.success) {
+            if (all_solvable) *all_solvable = false;
+            return CLASSIC_INF_COST;
+        }
+        int cost = score_box_subtask_result(res, box_pos, target_pos);
+        if (cost >= CLASSIC_INF_COST || total >= CLASSIC_INF_COST - cost) {
+            if (all_solvable) *all_solvable = false;
+            return CLASSIC_INF_COST;
+        }
+        total += cost;
+    }
+    return total;
+}
+
 bool SemanticSolver::select_phase2_box_task(const SimpleVector<int>& pending_tasks,
                                             const SimpleVector<Task>& tasks,
                                             Task* selected,
                                             SubtaskResult* selected_result) {
     if (!selected || !selected_result) return false;
 
-#if ENABLE_PHASE2_GRAPH_RERANK
     int decision_order[MAX_BOXES];
     int decision_order_count = 0;
-    if (decision_rank_phase2_tasks(pending_tasks,
-                                   decision_order,
-                                   &decision_order_count)) {
+    bool has_decision_order = false;
+#if ENABLE_PHASE2_GRAPH_RERANK
+    has_decision_order = decision_rank_phase2_tasks(pending_tasks,
+                                                    decision_order,
+                                                    &decision_order_count);
+#endif
+
+    int ordered_task_indices[MAX_BOXES];
+    int ordered_task_count = 0;
+    auto add_ordered_task = [&](int task_index) {
+        if (task_index < 0 || task_index >= tasks.size ||
+            ordered_task_count >= MAX_BOXES) return;
+        for (int i = 0; i < ordered_task_count; ++i) {
+            if (ordered_task_indices[i] == task_index) return;
+        }
+        ordered_task_indices[ordered_task_count++] = task_index;
+    };
+
+    if (has_decision_order) {
         for (int oi = 0; oi < decision_order_count; ++oi) {
             int m = decision_order[oi];
             for (int ti = 0; ti < tasks.size; ++ti) {
                 Task t = tasks[ti];
                 if (t.type != TaskType::TASK_BOX || t.map_idx != m) continue;
-                SubtaskResult res = solve_subtask(t.id, t.map_idx);
-                if (!res.success) {
-                    if (debug_stats) {
-                        SDBG_LOG("[DECISION-P2] reject map=%d box=%c by executor\n",
-                                 t.map_idx, t.id);
-                    }
-                    break;
-                }
-                *selected = t;
-                *selected_result = res;
-                if (debug_stats) {
-                    SDBG_LOG("[DECISION-P2] select map=%d box=%c order=%d\n",
-                             t.map_idx, t.id, oi);
-                }
-                return true;
+                add_ordered_task(ti);
+                break;
             }
         }
     }
-#endif
+    for (int ti = 0; ti < tasks.size; ++ti) {
+        if (tasks[ti].type == TaskType::TASK_BOX) add_ordered_task(ti);
+    }
 
     Task best_task;
     SubtaskResult best_result = {false, 0, -1, point(), SimpleVector<Action>(0), point()};
     int best_score = CLASSIC_INF_COST;
     int best_immediate_cost = CLASSIC_INF_COST;
     int best_remain_cost = 0;
+    bool best_sequence_feasible = false;
     bool has_best = false;
-
     int evaluated = 0;
 
-    for (int i = 0; i < tasks.size; ++i) {
+    for (int oi = 0; oi < ordered_task_count; ++oi) {
+        int i = ordered_task_indices[oi];
         Task t = tasks[i];
         if (t.type != TaskType::TASK_BOX) continue;
-        if (evaluated >= PHASE2_BEAM_TOPK) break;
+        int task_box_idx = get_box_index_by_map_idx(t.map_idx);
+        bool is_recent_phase1_box = phase1_recent_box_idx >= 0 &&
+                                    task_box_idx == phase1_recent_box_idx;
+        if (evaluated >= PHASE2_BEAM_TOPK && !is_recent_phase1_box) continue;
         ++evaluated;
 
         SubtaskResult res = solve_subtask(t.id, t.map_idx);
         if (!res.success) continue;
 
-        int immediate = score_subtask_result(res);
+        point box_pos = get_box_pos_by_map_idx(t.map_idx);
+        int immediate = score_box_subtask_result(res, box_pos, t.target);
         int best_next = -1;
-        int remain = estimate_remaining_assignment_cost(pending_tasks,
-                                                        t.map_idx,
-                                                        res.new_player_pos,
-                                                        &best_next);
+        int remain = estimate_phase2_after_task_cost(pending_tasks, t.map_idx,
+                                                     res, &best_next);
+        bool sequence_feasible = remain < CLASSIC_INF_COST;
+        if (!sequence_feasible) {
+            remain = estimate_remaining_assignment_cost(pending_tasks, t.map_idx,
+                                                        res.new_player_pos, &best_next);
+        }
         int score = immediate + remain * PHASE2_LOOKAHEAD_REMAIN_WEIGHT;
 
         if (t.map_idx == phase0_observed_box_idx && phase0_observed_box_idx >= 0) {
@@ -8075,18 +8383,21 @@ bool SemanticSolver::select_phase2_box_task(const SimpleVector<int>& pending_tas
         }
 
         if (debug_stats) {
-            SDBG_LOG("[PHASE2-BEAM] cand map=%d box=%c imm=%d remain=%d next=%d score=%d\n",
+            SDBG_LOG("[PHASE2-BEAM] cand map=%d box=%c imm=%d seq=%d next=%d score=%d\n",
                      t.map_idx, t.id, immediate, remain, best_next, score);
         }
 
         if (!has_best ||
-            score < best_score ||
-            (score == best_score && immediate < best_immediate_cost)) {
+            (sequence_feasible && !best_sequence_feasible) ||
+            (sequence_feasible == best_sequence_feasible &&
+             (score < best_score ||
+              (score == best_score && immediate < best_immediate_cost)))) {
             best_task = t;
             best_result = res;
             best_score = score;
             best_immediate_cost = immediate;
             best_remain_cost = remain;
+            best_sequence_feasible = sequence_feasible;
             has_best = true;
         }
     }
@@ -8095,7 +8406,7 @@ bool SemanticSolver::select_phase2_box_task(const SimpleVector<int>& pending_tas
     *selected = best_task;
     *selected_result = best_result;
     if (debug_stats) {
-        SDBG_LOG("[PHASE2-BEAM] select map=%d box=%c imm=%d remain=%d score=%d\n",
+        SDBG_LOG("[PHASE2-SELECT] map=%d box=%c imm=%d seq=%d score=%d\n",
                  selected->map_idx,
                  selected->id,
                  best_immediate_cost,
@@ -8441,8 +8752,7 @@ bool SemanticSolver::semantic_try_uncertain_box_prefix(const char* reason,
         boxes[best_box].pos = best_final_box;
     }
     player = best_final_player;
-    decision_invalidate_cache();
-    s_cached_goal_target = {-1, -1};
+    invalidate_planning_caches_after_state_change();
     capture_replay_frame();
     print_grid();
     return true;
@@ -8657,8 +8967,6 @@ bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
                             deactivate_box_by_map_idx(selected.map_idx);
                         }
                         player = partial_player;
-                        decision_invalidate_cache();
-                        s_cached_goal_target = {-1, -1};
                         capture_replay_frame();
                         print_grid();
                         action_taken = true;
@@ -8951,6 +9259,7 @@ bool SemanticSolver::execute_bomb_task(point target_wall_in) {
              
              // 只更新玩家位置
              player = res.new_player_pos;
+             invalidate_planning_caches_after_state_change();
              
              return true;
          }
@@ -9230,6 +9539,13 @@ uint32_t SemanticSolver::decision_compute_cache_hash() const {
 void SemanticSolver::decision_invalidate_cache() const {
     decision_cache_valid = false;
     decision_cache_hash = 0;
+}
+
+void SemanticSolver::invalidate_planning_caches_after_state_change() {
+    ++planning_state_epoch;
+    if (planning_state_epoch == 0) planning_state_epoch = 1;
+    decision_invalidate_cache();
+    s_cached_goal_target = {-1, -1};
 }
 
 bool SemanticSolver::decision_ensure_cache(DecisionGraph** graph,
@@ -11035,8 +11351,6 @@ bool SemanticSolver::semantic_preid_run_loop(bool* action_taken,
             print_grid();
             PreIdReachabilityReport after_exec = semantic_preid_evaluate_reachability();
             semantic_preid_log_report(after_exec, "after-exec");
-            decision_invalidate_cache();
-            s_cached_goal_target = {-1, -1};
             SDBG_LOG("[PREID] yield reason=one_step iter=%d used=%d left=%d\n",
                      iter + 1, preid_bombs_used, bomb_count);
             solver_free(applied_deltas);
