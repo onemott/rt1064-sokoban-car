@@ -113,6 +113,9 @@
 | excluded | `execute_pure_pursuit_plan` | Pure Pursuit 物理删除，比赛动作唯一进入 `execute_plan_step_by_step` |
 | excluded | `generate_smoothed_path` | 仅服务 Pure Pursuit，随 PP 链排除 |
 | current-replacement | `set_path_capture` | 当前 `set_replay_capture`/`capture_replay_frame` 为权威验证链 |
+| excluded | `PathOffset` | 来源头文件唯一专有类型差集，仅服务 PP 平滑路径；随 PP 链排除 |
+
+来源头文件的方法声明差集与上述 4 个方法一致；除 `PathOffset` 外无额外来源专有类型。
 
 ### 来源头文件宏差集
 
@@ -208,5 +211,5 @@
 | 4 Phase 2 | 本提交 | step | 378020 | 31140 | 1060 | 2621404 | 0E/0W |
 | 5 Semantic TNT | 本提交 | step | 389420 | 31176 | 1060 | 2621404 | 0E/0W |
 | 6 Classic | 本提交 | step | 396060 | 31228 | 1060 | 2621404 | 0E/0W |
-| 7 总流程 | 本提交 | step | 399492 | 31228 | 1060 | 2621404 | 0E/0W |
-| Final | - | step | - | - | - | - | pending |
+| 7 总流程 | `2804f10` | step | 399492 | 31228 | 1060 | 2621404 | 0E/0W |
+| Final | 本提交 | step | 399492 | 31228 | 1060 | 2621404 | 0E/0W；PP=0；板测矩阵已记录 |

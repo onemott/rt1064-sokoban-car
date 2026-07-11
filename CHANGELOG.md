@@ -1,5 +1,22 @@
 # Changelog
 
+## code_fiiiiinal 求解决策与规划迁移 — 2026-07-11
+
+### Changed
+
+- 按固定哈希快照完成方向感知 BFS 与路线评分、语义观察闭包、途中观察、安全公共推箱前缀、单动作 PreID、Phase 2 两层序列前瞻、Semantic residual TNT，以及 Classic pair/delta/initial/post-push gain 的函数级迁移和总流程接入。
+- Classic、Semantic、Bomb 继续采用“任务级滚动规划 + 动作级闭环执行”，所有 MOVE/PUSH/EXPLODE 只进入 `execute_plan_step_by_step()`；爆炸、墙、箱和 TNT 状态变化后通过 `planning_state_epoch` 失效规划缓存。
+- 保留当前 ABS、collision-margin/pending 事务、位姿同步、`classic_exec_diag_*`、`solve()`/`solve_impl()` 失败收口、Phase 3 绝对 dock 和 `g_auto_run_count` 成功门禁；未回灌快照运动、视觉、通信、返航、地图或 Pure Pursuit 链。
+- 新增 `docs/plans/2026-07-11-code-fiiiiinal-solver-board-test.md`，只保留 Classic/Semantic/Bomb x step-by-step 三组合，覆盖 map 1/2/8 快照锚点、map 2/3/4 基线、map 6/7/8 新问题及执行/pending/返航失败门禁。
+
+### Verification
+
+- 来源哈希复核通过：cpp=`7dacec68b93db00a7ce698068334f7d49814abdc`，h=`fb7dd338116eb641dfeb562be0df1804c234f4b9`；反向方法、宏、声明和调用点审计无未解释项，profiling 开/关两支 Phase 0/1/2 关键调用对称。
+- `git diff --check`、领域参数扫描和 `Project/CODE` PP 活跃符号零匹配通过；未新增底层运动旁路。
+- Keil ARMCLANG V6.24 默认配置强制 Rebuild：`Code=399492, RO=31228, RW=1060, ZI=2621404`，`0 Error(s), 0 Warning(s)`。
+- 相对迁移基线 `6e399ae`：Code `+50624`、RO `+52`、RW `+8`、ZI `-8`；相对任务 7：Code `+3432`，RO/RW/ZI 不变。
+- 尚需用户按板测文档执行 dry-run replay 与实车 Classic/Semantic/Bomb、执行失败、pending flush 失败和 Phase 3 返航门禁测试；本次未生成或运行车载脚本/仿真。
+
 ## Pure Pursuit 活跃链物理删除 — 2026-07-11
 
 ### Changed
