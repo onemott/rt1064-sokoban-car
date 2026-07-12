@@ -8,12 +8,12 @@
 - 新增长鸣状态和 `buzzer_alarm_clear`：故障未恢复时手动清除会在下一监控周期重新锁存；心跳恢复后仍保留长鸣，必须显式确认清除，避免瞬时恢复掩盖现场故障。
 - 码 6 保留原 `-....` 声音，内部细分为 `runtime_abs_stale`、`handoff_fresh_abs_timeout`、`guide_total_timeout`、`guide_invalid_snapshot`、`guide_stale_retry` 五个来源；每次真实触发累计一次，持久莫斯循环重播不重复计数。
 - `buzzer_status` 显示当前莫斯码、长鸣状态、最后码 6 来源及逐源计数；`visual_fault_status` 保存并显示触发瞬间的 ABS age/seq、UART8 收字节进度/age、parse fail、硬件/ring overrun、最近 `$ABSBREAK$`、`CSTAT`、`ADIAG` 及各自 age/streak；`uart_status` 增加 `omvmap` 心跳 age/stage。
-- 按仓库规则一并纳入用户在实施期间手动完成的 `ABS_FRESHNESS_MAX_MS: 3000u → 10000u`；该值由用户选择，Agent 仅原样保留并重新构建，未代替用户调参。
+- 按仓库规则一并纳入用户在实施期间手动完成的 7 项视觉参数调整：`VISUAL_GLOBAL_LIVE_MAX_AGE_MS 500u → 300u`、`VISUAL_GUIDE_MAX_ITERATIONS 5 → 50`、`ABS_FRESHNESS_MAX_MS 3000u → 10000u`、`VIS_GUIDE_CONTINUE_MAX_ERROR_GRID 1.2f → 5.0f`、`VIS_GUIDE_POSTCHECK_WAIT_NEW_FRAME_MS 5000u → 10000u`、`VIS_GUIDE_POSTCHECK_CLUSTER_MAX_GRID 1.5f → 5.0f`、`VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID 4.80f → 5.0f`；数值均由用户选择，Agent 仅原样保留并重新构建，未代替用户调参。
 
 ### Verification
 
 - 静态扫描确认五个业务触发点全部经过 `openmv_report_visual_data_fail()`，业务代码中不再直接设置码 6；运行期 ABS stale 使用恢复后再布防，一次连续断流只形成一个来源事件。
-- 含上述用户当前值的 ARMCLANG V6.24 强制全量 Rebuild：`Code=455148, RO=59592, RW=1044, ZI=2896876`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`53FC2B199FCFEF474AB13318DA9DCD6782919902A2C709B250A876459697BA8E`；相对 `main@c007968` 基线 Code `+2928 B`、RO `+1372 B`，RW/ZI 不变。
+- 含上述用户当前值的 ARMCLANG V6.24 强制全量 Rebuild：`Code=455140, RO=59592, RW=1044, ZI=2896876`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`5118F6995C468B2308B8FF966B2F643C82E27422C3D5FDE7F74EC853265829DE`；相对 `main@c007968` 基线 Code `+2920 B`、RO `+1372 B`，RW/ZI 不变。
 - `git diff --check` 通过；未修改 OpenART 脚本、运动参数/系数、现有线程入口、`omvmap` 优先级/栈/周期或 Classic/Semantic/Bomb 执行链。按项目测试边界未烧录或运行车上脚本/仿真，长鸣与三个 shell 命令留待 COM8 板测。
 
 ## main / buzzer / omvpath 线程优先级收口 - 2026-07-12
