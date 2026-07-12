@@ -1,0 +1,7 @@
+map,name,mode,result,solve_ended,elapsed_ms,elapsed_kind,build_ms,core_ms,core_status,frames,moves,failure_reason,raw_log
+4,map_4,Classic,PASS,True,586,dry_run end,0,514,GREEDY_OK,32,31,,5.txt
+8,map_8,Semantic,PASS,True,392,dry_run end,0,0,N/A,40,39,,9.txt
+20,map_20,Classic,PASS,True,671,dry_run end,0,598,GREEDY_OK,69,68,,21.txt
+32,map_32,Classic,FAIL,True,320,dry_run end,0,237,GREEDY_STUCK,17,16,GREEDY_STUCK,33.txt
+35,map_35,Classic,PASS,True,68,dry_run end,0,18,GREEDY_OK,8,7,,36.txt
+41,map_41,Semantic,FAIL,True,,,,,,20,19,"P1 unreachable: box(9,10)",42.txt

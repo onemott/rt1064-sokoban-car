@@ -1,0 +1,32 @@
+sdbg_load 3
+[SDBG] Loading map 3: map_3 ...
+Game Mode set to: Semantic (1)
+Position synced to Grid(5, 14), Angle: 0
+[2J[1;1H=== Solver Debug | Map: map_3 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(5,14) g1=(6,15)
+################
+#-----*----2#-0#
+#--#-##-----#--#
+#-#---##--###--#
+#-#C---##-#-#--#
+#-*#------#-#-@#
+#---------#*---#
+#--##-###-#----#
+#-##--#---#----#
+#----*#--###--A#
+#--#---B---1#--#
+################
+---
+[SDBG] Map map_3 loaded, auto-detected mode: Semantic
+msh >sdbg_solve
+msh >Position synced to Grid(5, 14), Angle: 0
+[SDBG] Solving map 3 in dry_run mode ...
+[STAGE] init done dt_ms=0 total_ms=0 mode=1 status=Ready
+[STAGE] phase0 done dt_ms=14 total_ms=14 mode=1 status=Phase0 mode: Semantic (dry_run)
+[STAGE] preid done dt_ms=707 total_ms=721 mode=1 status=EXPLODE at (7,11)
+[STAGE] phase1 done dt_ms=2796 total_ms=3517 mode=1 status=PUSH C to (2,12)
+[STAGE] phase2 done dt_ms=154 total_ms=3671 mode=1 status=PUSH A to (2,15)
+[STAGE] phase3_skip done dt_ms=7 total_ms=3678 mode=1 status=PUSH A to (2,15)
+[SDBG] TOTAL elapsed_ms=3685 (dry_run end)
+[SDBG]   build_ms=0 core_ms=0 (N/A)
+[SDBG] Solve ended. Replay frames: 58, moves: 57

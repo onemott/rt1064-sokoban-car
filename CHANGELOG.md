@@ -1,5 +1,15 @@
 # Changelog
 
+## code_fiiiiinal3 原始工程 SDBG 全量 47 图实验 — 2026-07-12
+
+### Test
+
+- 对 `D:\Desktop\RTT1064V8\code_fiiiiinal3\Project` 的活动 target `nor_sdram_zf_dtcm_v6` 使用 ARMCLANG V6.24 强制全量构建并烧录；构建为 `Code=443500, RO=56896, RW=676, ZI=2732380`、`0 Error(s), 0 Warning(s)`，烧录确认 `Programming Done` 与 `Application running`。
+- COM8 实测 `msh>`、`list_memheap`、`list_thread`、`sdbg_list` 正常；完成固件实际提供的 47/47 图捕获，严格结果为 45 PASS / 2 FAIL，残留 map 32 `GREEDY_STUCK` 与 map 41 `P1 unreachable`。
+- 相比上一份 `code_fiiiiinal`，46 张相同地图上 map 8/20 从 FAIL 恢复为 PASS、无新增失败；共同成功图 moves 为 5 改进/35 不变/2 退化，最大改进 map 19 `-6`，最大退化 map 4 `+6`。
+- map 35 地图内容已替换，排除直接对比；两份旧工程均无 `RTT_LOG_ENABLED/SDBG_PERF_ALWAYS` 静默口径，跨构建 elapsed 仅作辅助现象。
+- 报告入口：`docs/实验日志/20260712/code_fiiiiinal3 原始工程 SDBG 全量47图/综合报告.md`；同目录保留 1～47 原始日志、重点图复测、CSV/JSON 与逐图对照。
+
 ## code_fiiiiinal 原始工程 SDBG 全量 47 图实验 — 2026-07-12
 
 ### Test
