@@ -81,5 +81,5 @@
 - [x] Dynamic DTCM heap restored; final map reports `RTT_HEAP=182172 B`.
 - [x] PreID memo arrays moved to cached OCRAM at `0x2023F000` and `0x20252D00`; OCRAM retains `101376 B` free.
 - [x] ARMCLANG V6.24 forced rebuild: `Code=452212, RO=58220, RW=1044, ZI=2896876`, `0 Error(s), 0 Warning(s)`.
-- [x] AXF SHA-256: `BE4FED2CB27FA5C809B11FCF24041A1BD89DE06F6268AF5A14E1ED49A1595D95`.
+- [x] Final AXF SHA-256 including the separately committed user duct-fan value: `6A886F2ABA34445A6F953EA70A911595E4BED7AFAC0EA8767C90D46AF24670F7`.
 - [ ] Board flash, FinSH/COM8 and real-car Classic/Semantic/Bomb regression are intentionally left to the user under the project test boundary.
