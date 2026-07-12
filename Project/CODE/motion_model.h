@@ -225,17 +225,17 @@ extern "C" {
 #define VISUAL_DELAY_MIN_MS           (20)
 #define VISUAL_DELAY_MAX_MS           (100)
 #define VISUAL_GLOBAL_LIVE_MIN_CONFIDENCE (0.30f) // 串口 ABS 实时接入的最低置信度
-#define VISUAL_GLOBAL_LIVE_MAX_AGE_MS  (300u)  // 串口 ABS 包在 MCU 侧允许的最大滞留时间
+#define VISUAL_GLOBAL_LIVE_MAX_AGE_MS  (500u)  // 串口 ABS 包在 MCU 侧允许的最大滞留时间
 #define VISUAL_GLOBAL_MAX_CORRECTION_CM (50.0f) // 全局观测单次最大修正
 #define VISUAL_MEAS_MIN_CONFIDENCE     (0.05f)
 #define VISUAL_MEAS_MAX_CONFIDENCE     (1.00f)
 #define VISUAL_GRID_ARRIVAL_THRESHOLD   (0.30f)  // 到位阈值(格)：abs 与目标网格差 < 此值视为到达
-#define VISUAL_GUIDE_MAX_ITERATIONS     (50)      // 最大视觉引导段数
+#define VISUAL_GUIDE_MAX_ITERATIONS     (5)      // 最大视觉引导段数
 #define VISUAL_GUIDE_SEGMENT_TIMEOUT_MS (10000u)  // 单段内层闭环超时(ms)
 #define VISUAL_GUIDE_TOTAL_TIMEOUT_MS   (15000u) // 外层总超时(ms)
-#define ABS_FRESHNESS_MAX_MS            (10000u)   // abs 快照最大允许年龄(ms)
+#define ABS_FRESHNESS_MAX_MS            (3000u)   // abs 快照最大允许年龄(ms)
 #define VIS_GUIDE_SEGMENTS_PER_ACTION   (2)      // 单次高层动作内，视觉引导最多允许执行的段数
-#define VIS_GUIDE_CONTINUE_MAX_ERROR_GRID (5.0f) // 允许续跑下一段的最大剩余网格误差(每轴)
+#define VIS_GUIDE_CONTINUE_MAX_ERROR_GRID (1.2f) // 允许续跑下一段的最大剩余网格误差(每轴)
 
 #define VIS_GUIDE_SEGMENT_SCALE_1       (1.005f)  // 第1段：近满比例吃掉当前网格误差
 #define VIS_GUIDE_SEGMENT_SCALE_2       (1.0f)  // 第2段：默认吃掉一半剩余网格误差
@@ -243,13 +243,13 @@ extern "C" {
 #define VIS_GUIDE_SEGMENT_ARRIVAL_1    (0.30f) // 第1段到位+轴锁释放阈值(格)
 #define VIS_GUIDE_SEGMENT_ARRIVAL_2    (0.30f) // 第2段到位+轴锁释放阈值(格)
 #define VIS_GUIDE_SEGMENT_ARRIVAL_3    (0.20f) // 第3段及兜底到位+轴锁释放阈值(格)
-#define VIS_GUIDE_POSTCHECK_WAIT_NEW_FRAME_MS (10000u) // 段结束后等待新 ABS 帧的最长时长
+#define VIS_GUIDE_POSTCHECK_WAIT_NEW_FRAME_MS (5000u) // 段结束后等待新 ABS 帧的最长时长
 #define VIS_GUIDE_POSTCHECK_STABLE_WINDOW_MS  (400u) // 停稳复检窗口时长
 #define VIS_GUIDE_POSTCHECK_REQUIRED_HITS     (1u)   // 判定“到位”所需的连续命中帧数
 #define VIS_GUIDE_POSTCHECK_MAX_SAMPLES       (10u)   // 稳定窗口内最多采样的新帧数
 #define VIS_GUIDE_POSTCHECK_JUMP_MAX_GRID     (3.50f) // 仅用于拦截明显离群样本的单轴大跳变
-#define VIS_GUIDE_POSTCHECK_CLUSTER_MAX_GRID  (5.0f) // 连续接受样本之间单轴允许的最大离散
-#define VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID (5.0f) // [P0-fix-5 2026-06-02 第三次放宽] 1.80 -> 2.40 -> 3.20 -> 4.80
+#define VIS_GUIDE_POSTCHECK_CLUSTER_MAX_GRID  (1.5f) // 连续接受样本之间单轴允许的最大离散
+#define VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID (4.80f) // [P0-fix-5 2026-06-02 第三次放宽] 1.80 -> 2.40 -> 3.20 -> 4.80
 
 
 // ----------------------------------------------------------------------------
