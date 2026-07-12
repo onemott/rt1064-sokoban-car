@@ -3195,25 +3195,30 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
     }
 
     {
+        uint8_t new_action_started = 0u;
         rt_base_t level = rt_hw_interrupt_disable();
         if (!s_visual_guide_action_state.active ||
             !visual_guide_target_match(s_visual_guide_action_state.target_row_grid, target_row_1based) ||
             !visual_guide_target_match(s_visual_guide_action_state.target_col_grid, target_col_1based)) {
-            char target_row_buf[12];
-            char target_col_buf[12];
             visual_guide_no_new_abs_relax_reset_streak_locked();
             visual_guide_action_begin_locked(target_row_1based,
                                              target_col_1based,
                                              call_start);
             visual_guide_debug_clear_status_locked();
+            new_action_started = 1u;
+        }
+        current_segment_index = (int)s_visual_guide_action_state.used_segments + 1;
+        action_start = s_visual_guide_action_state.start_tick_ms;
+        rt_hw_interrupt_enable(level);
+
+        if (new_action_started) {
+            char target_row_buf[12];
+            char target_col_buf[12];
             motion_debug_format_float_x100(target_row_buf, sizeof(target_row_buf), target_row_1based);
             motion_debug_format_float_x100(target_col_buf, sizeof(target_col_buf), target_col_1based);
             LOG_I("[VIS_GUIDE] new action → target grid (%s,%s)\n",
                        target_row_buf, target_col_buf);
         }
-        current_segment_index = (int)s_visual_guide_action_state.used_segments + 1;
-        action_start = s_visual_guide_action_state.start_tick_ms;
-        rt_hw_interrupt_enable(level);
     }
 
 #if !VIS_GUIDE_DEBUG_DISABLE_MAX_ITERATIONS
