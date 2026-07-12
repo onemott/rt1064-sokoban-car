@@ -1,12 +1,20 @@
 # Changelog
 
+## SDBG map 32 / map 41 根因分类修正 — 2026-07-12
+
+### Changed
+
+- 经用户确认，map 32 的 `GREEDY_STUCK` 与 map 41 的 `P1 unreachable: box(9,10)` 根因均为地图数据问题，不属于算法失败或算法回归。
+- 原始串口日志及 CSV/JSON 中的固件返回值保持不变；综合报告将两图分析分类改为 `MAP_INVALID`，算法正确率只对有效地图统计。
+- 修正后 `code_fiiiiinal` 为有效地图 43/45 通过，算法失败仅 map 8/20；`code_fiiiiinal3` 为有效地图 45/45 全部通过，没有算法失败。
+
 ## code_fiiiiinal3 原始工程 SDBG 全量 47 图实验 — 2026-07-12
 
 ### Test
 
 - 对 `D:\Desktop\RTT1064V8\code_fiiiiinal3\Project` 的活动 target `nor_sdram_zf_dtcm_v6` 使用 ARMCLANG V6.24 强制全量构建并烧录；构建为 `Code=443500, RO=56896, RW=676, ZI=2732380`、`0 Error(s), 0 Warning(s)`，烧录确认 `Programming Done` 与 `Application running`。
-- COM8 实测 `msh>`、`list_memheap`、`list_thread`、`sdbg_list` 正常；完成固件实际提供的 47/47 图捕获，严格结果为 45 PASS / 2 FAIL，残留 map 32 `GREEDY_STUCK` 与 map 41 `P1 unreachable`。
-- 相比上一份 `code_fiiiiinal`，46 张相同地图上 map 8/20 从 FAIL 恢复为 PASS、无新增失败；共同成功图 moves 为 5 改进/35 不变/2 退化，最大改进 map 19 `-6`，最大退化 map 4 `+6`。
+- COM8 实测 `msh>`、`list_memheap`、`list_thread`、`sdbg_list` 正常；完成固件实际提供的 47/47 图捕获，有效地图 45/45 全部通过；map 32/41 为用户确认的地图数据问题，不计为算法失败。
+- 相比上一份 `code_fiiiiinal`，44 张内容相同的有效地图上 map 8/20 从算法失败恢复为 PASS、无新增算法失败；共同成功图 moves 为 5 改进/35 不变/2 退化，最大改进 map 19 `-6`，最大退化 map 4 `+6`。
 - map 35 地图内容已替换，排除直接对比；两份旧工程均无 `RTT_LOG_ENABLED/SDBG_PERF_ALWAYS` 静默口径，跨构建 elapsed 仅作辅助现象。
 - 报告入口：`docs/实验日志/20260712/code_fiiiiinal3 原始工程 SDBG 全量47图/综合报告.md`；同目录保留 1～47 原始日志、重点图复测、CSV/JSON 与逐图对照。
 
@@ -16,7 +24,7 @@
 
 - 对 `D:\Desktop\RTT1064V8\code_fiiiiinal\Project` 的活动 target `nor_sdram_zf_dtcm_v6` 使用 ARMCLANG V6.24 强制全量构建并烧录；构建为 `Code=436812, RO=56820, RW=676, ZI=2732380`、`0 Error(s), 0 Warning(s)`，烧录确认 `Programming Done` 与 `Application running`。
 - COM8 实测 `msh>`、`list_memheap`、`list_thread`、`sdbg_list` 正常；该原始工程保持自身 tshell 优先级 5/4KB 栈、main 优先级 10/16KB 栈，未修改线程、算法或内存布局。
-- 固件实际暴露 47 图，完成 47/47 原始捕获；严格结果为 43 PASS / 4 FAIL，失败为 map 8 `P2 stuck`、map 20/32 `GREEDY_STUCK`、map 41 `P1 unreachable`，四图单独复测均稳定复现。
+- 固件实际暴露 47 图，完成 47/47 原始捕获；有效地图 43/45 通过，算法失败仅 map 8 `P2 stuck` 与 map 20 `GREEDY_STUCK`；map 32/41 经用户确认属于地图数据问题，不计为算法失败。
 - 该快照没有 `RTT_LOG_ENABLED` / `SDBG_PERF_ALWAYS` 静默口径，elapsed 只用于同一 AXF 内部观察，不与主仓正式静默实验直接比速。
 - 报告入口：`docs/实验日志/20260712/code_fiiiiinal 原始工程 SDBG 全量47图/综合报告.md`；同目录保留 1～47 原始日志、失败复测、CSV/JSON 与解析脚本。
 
