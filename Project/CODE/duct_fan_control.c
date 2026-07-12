@@ -20,9 +20,9 @@
 
 /* 档位脉宽表 [bucket][side], side: 0=LEFT, 1=RIGHT. 单位 us (900-2100). */
 float g_duct_fan_pulse_us[3][2] = {
-    { 1300.0f, 1300.0f },   /* NORMAL*/
-    { 1300.0f, 1300.0f },   /* LONG */
-    { 1300.0f, 1300.0f },   /* SHORT */
+    { 1500.0f, 1500.0f },   /* NORMAL*/
+    { 1500.0f, 1500.0f },   /* LONG */
+    { 1500.0f, 1500.0f },   /* SHORT */
 };
 
 static int s_duct_fan_current_bucket = MOTION_BUCKET_NORMAL;
