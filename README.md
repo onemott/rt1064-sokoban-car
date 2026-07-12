@@ -64,6 +64,7 @@ cd phone-debugger
 ## 项目文档
 
 - [比赛说明](./docs/competition-brief.md)
+- [蜂鸣器报警速查表](./docs/buzzer-alarm-reference.md)
 - [版本变更记录](./CHANGELOG.md)
 - [历史设计与实施计划](./docs/plans/)
 - [实验记录](./docs/实验日志/)

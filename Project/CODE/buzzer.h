@@ -44,7 +44,8 @@ void buzzer_play_morse_code(int code);
  * 新错误覆盖旧错误 (last-set wins, 最后停下时的最近故障 = 通常的 root cause)。
  * 一次性 buzzer_play_morse_digit(N) 可临时打断循环 1 轮 (播完继续循环)。
  *
- * 调用 buzzer_clear_persistent_error() 退出循环模式 (omvpath 新关入口/成功路径会自动 clear)。
+ * 调用 buzzer_clear_persistent_error() 退出循环模式。当前业务链没有主动调用 clear，
+ * 因此持续错误会一直循环到被新错误覆盖或设备重启。
  *
  * 用途: 任务执行中途车停下时, 用户期望持续听到错误码以分辨故障类型;
  *      停下时车不动, 循环播报不影响运行。
