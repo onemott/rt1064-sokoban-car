@@ -24,15 +24,16 @@ rt1064-sokoban-car/
 │   │   ├── semantic_solver_port.{cpp,h}     ← 主求解器入口
 │   │   ├── solver_debug.{cpp,h}              ← sdbg_* shell 调试命令
 │   │   └── ...
-│   └── MDK/RT106X.uvoptx                     ← Keil 工程
+│   └── MDK/RT106X.uvprojx                    ← Keil 工程
 ├── docs/
 │   ├── competition-brief.md                  ← ★ 比赛说明(必读)
-│   ├── EKF_Risks_and_Optimizations.md
-│   ├── visual-col-bias-2026-06-01.md
+│   ├── rt1064-high-speed-memory.md            ← RT1064 高速内存说明
 │   ├── plans/                                ← 历史方案/计划
-│   └── 智**/*.txt                              ← 串口日志/调试笔记
-├── openart_map_recognize_main_abs_{always,gated}.py   ← 上位机全局定位
-├── openart_class_recognize_main.py           ← 车载分类识别
+│   └── 实验日志/                              ← 板测、构建与串口归档
+├── openartplus_map/main.py                   ← 全场地图识别与绝对定位正式入口
+├── openartplus_class/main.py                 ← 图片分类正式入口
+├── openartmini_number/main.py                ← 数字识别正式入口
+├── udp_bridge.py                             ← 手机/电脑/小车 UDP 中继
 ├── phone-debugger/                           ← 手机端 WiFi 调试遥控 APP (同仓子项目,见 §5.5)
 ├── CHANGELOG.md                              ← 重要里程碑(顶插,Keep a Changelog)
 └── README.md
@@ -95,6 +96,9 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
   - agent commit 时**一并带上**这批用户改动 (用 `git add <file>`), commit message 写明"含用户手动改动"
   - 内容以**最新读取的实际文件**为准, 不要拿 git HEAD 当"原值" 跟用户争"原值是多少"
   - 跟前面"参数只能用户改"是同一类规则, 工作流默认
+- **OpenART 目录保留规则 (2026-07-12 用户明确)**:
+  - `openartplus_map/`、`openartplus_class/`、`openartmini_number/` 内的 `main(FYH).py`、旧测试脚本和备用模型**全部保留**
+  - 当前正式入口仍是各目录的 `main.py`;“非正式入口”不等于“可清理”,agent 不得删除、移动或合并上述备用资产
 - **commit 4 项 ✓ 核对清单 (2026-06-12 用户强化规则, 起因为 KEY1/3 发车方向 4 次 commit 才稳定)**:
   - 任何"加新功能/加新分支/加新代码路径"的 commit, 顶部**显式**列 4 项核对, **逐项打勾**才 commit:
     1. **决策块数值**: 新分支算的 d_X / d_Y / 任何中间变量跟老分支**物理意义**对得上 (如 KEY1=BACK/UP → d_X=0, d_Y=-d)
@@ -112,15 +116,15 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 
 ---
 
-## 5. 当前状态(2026-06-11)
+## 5. 当前状态(2026-07-12)
 
-- ✅ **区赛 2026-07-19 是下一个节点** (用户 2026-06-11 确认);距今 ~5 周
-- ✅ Classic / Semantic 模式基本稳定
-- ✅ `classic_try_buffer_unblock` caged box 兜底上线
-- ⚠️ Bomb 元素地图"基本恢复" — **未彻底**(map_4 推完第 2 个炸弹后不会主动为剩余推箱子铺路)
-- ⚠️ map_3 推箱顺序"不是最优解"(等用户后续)
-- ⚠️ 麦轮平移比直行慢,目前未分离方向系数(物理摩擦导致,非代码 bug;详见 §5.4)
-- 硬件层(电机/IMU/视觉)基本稳定,问题集中在**求解器层**
+- ✅ **区赛 2026-07-19 是下一个节点**,距今约 1 周
+- ✅ `code_fiiiiinal3` 求解算法阶段移植已集成到 `main`;Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`
+- ✅ 3x3 爆炸半径静默全量实验 47/47 收到 `Solve ended`;排除 map 32/41 地图数据问题后,有效地图 45/45 通过
+- ✅ 最终默认固件 ARMCLANG V6.24 全量构建、烧录、FinSH/MSH 与 SDBG 前置链路均已验证
+- ⚠️ 1x1 爆炸半径有效地图 41/42 通过;map 5 仍有 2 个 active box,是当前已知求解回归
+- ⚠️ 麦轮平移与直行仍有物理不对称,方向 profile 结构已存在,具体系数继续由用户板上调整
+- 详细迁移矩阵、构建哈希和逐图结果见 `CHANGELOG.md` 顶部及 `docs/实验日志/20260712/`
 
 ### 5.0 排查结论备忘(2026-06-11)
 
@@ -170,14 +174,15 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 - **速度阶跃旁路**: KEY4 speed-step 调参直接写四轮 PID Target, 不走 `apply_mecanum_kinematics()` / `speed_set()`。它是独立实测链路, 方向矩阵不能从正式发车运动学推导: FWD=`LF+ RF- LB+ RB-`, BACK=`LF- RF+ LB- RB+`, LEFT=`LF- RF- LB+ RB+`, RIGHT=`LF+ RF+ LB- RB-`。KEY4 启动阶跃时会消费一次 KEY1/KEY3 写入的 `g_depart_direction` 并清零, 避免下次“不按 KEY1/KEY3”时被旧方向残留覆盖 SWITCH3 fallback。
 - **排查提示**: 若以后又出现"以为前进实际后退 / 以为左移实际右移", 优先确认 `apply_mecanum_kinematics()` 的 fwd/left 硬件补偿没有被误删, 再查电机/编码器接线与 `speed_set()` 目标符号。
 
-### 5.1 比赛时间表(用户 2026-06-11 确认)
+### 5.1 比赛时间表(更新于 2026-07-12)
 
 | 阶段 | 时间 | 距今 | 状态 |
 |------|------|------|------|
-| **区赛 / 分赛区** | **2026-07-19** | **~5 周** | ⏳ 下一个节点 |
-| **国赛** | **2026-08** | ~2 个月 | 视区赛晋级 |
+| **省赛** | **2026-06-05** | 已结束 | 历史规则与版本已归档 |
+| **区赛 / 分赛区** | **2026-07-19** | **约 1 周** | ⏳ 下一个节点 |
+| **国赛** | **2026-08** | 待定 | 视区赛晋级 |
 
-> 区赛前可动求解器主路径, 但**避免一次性大改**, 建议按 issue 列表逐项推进并保留可回滚 commit。
+> 当前进入区赛前收口阶段:优先做板上回归、已知问题定向修复和部署核对;避免一次性大改,逐项提交并保留可回滚 commit。
 
 ### 5.2 比赛关键决策(沿用)
 
@@ -235,9 +240,10 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 - **默认端口**:小车 6666,手机 8087(对应 `zf_device_wifi_spi.h:35-36`)
 - **app_name**:"智能视觉SCD",versionName `4.0`,package `com.example.remote_wifi`
 - **技术栈**:Kotlin 2.0.21 + Jetpack Compose (BOM 2024.09.00) + AGP 8.13.1,minSdk 24 / targetSdk 36
-- **当前痛点**:
-  - `MainActivity.kt` 1584 行(已拆 `WifiProtocolParser.kt` -111,协议解析链已解耦)
-  - 协议处理已拆出 `WifiProtocolParser.kt`(158 行 object + sealed `CarEvent`),`MainActivity` listener 走 5 路 `when` 派发(`Ips/Map/Pos/Car/Unknown`);新加协议 = parser 加 `case` + listener 加 `case`,两层解耦
+- **当前结构**:
+  - `MainActivity.kt` 仍承载主要 Compose UI 与交互状态;协议解析已拆到 `WifiProtocolParser.kt`
+  - `WifiProtocolParser.kt` 当前通过 sealed `CarEvent` 分派 `Ips/Map/Pos/Unknown`;`#REQ_ID#` 仍由 caller 单独处理
+  - 新增车上→APP 协议时必须同时更新 parser case、`MainActivity` listener 分派和协议文档
   - `scannedDevices` 字段 + `mutableStateOf` 双状态,只 `mutableStateOf` 实际喂给 Compose
   - `calculateDirectionCommand` dead code 已删 (commit `c7913f4`)
 - **AGENTS 规则**(给本仓 agent 看,改 phone-debugger 时遵守):
@@ -362,9 +368,9 @@ cd D:\Desktop\RTT1064V8\rt1064-sokoban-car\phone-debugger
 
 1. [`docs/competition-brief.md`](docs/competition-brief.md) — **比赛说明**(必读)
 2. [`CHANGELOG.md`](CHANGELOG.md) — 重要里程碑
-3. [`docs/EKF_Risks_and_Optimizations.md`](docs/EKF_Risks_and_Optimizations.md) — EKF 风险/优化
-4. [`docs/visual-col-bias-2026-06-01.md`](docs/visual-col-bias-2026-06-01.md) — 视觉列偏移修复
-5. [`docs/plans/`](docs/plans/) — 历史方案/计划
+3. [`docs/rt1064-high-speed-memory.md`](docs/rt1064-high-speed-memory.md) — RT1064 高速内存说明
+4. [`docs/plans/`](docs/plans/) — 历史方案/计划
+5. [`docs/实验日志/`](docs/实验日志/) — 构建、烧录、串口与批量实验归档
 
 ---
 

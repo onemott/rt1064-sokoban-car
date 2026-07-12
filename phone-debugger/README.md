@@ -60,7 +60,7 @@
 - `.gitignore` 已覆盖:`.gradle/`、`build/`、`local.properties`、`.idea/`、`*.iml`、`/.kotlin/`
 - `local.properties` 含本机 SDK 路径, **不入仓** — 提交前确认没误 add
 - 不引第三方网络库,UDP 走 `java.net.DatagramSocket`,异步走 Kotlin Coroutines
-- `MainActivity.kt` 1584 行(已拆 `WifiProtocolParser.kt` -111 行,协议解析已解耦);后续重构目标:再拆 `VirtualJoystick.kt` / `SemanticMapView.kt` 等独立 Composable
+- `MainActivity.kt` 仍承载主要 Compose UI 与交互状态,协议解析已拆到 `WifiProtocolParser.kt`;后续重构目标是继续拆分 `VirtualJoystick.kt` / `SemanticMapView.kt` 等独立 Composable
 
 ## 相关项目
 
