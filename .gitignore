@@ -37,6 +37,7 @@ debug3.log
 debug4.log
 debug5.log
 debug6.log
+/一次完整的运行debug.log
 
 # 涓插彛瀹炴椂鏃ュ織 (杩愯鏃?append)
 docs/plans/COM*_*.txt
