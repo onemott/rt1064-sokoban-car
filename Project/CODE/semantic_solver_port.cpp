@@ -1294,7 +1294,6 @@ static void semantic_diag_dump_start_context(const char *tag, const char *map_da
     uint32_t abs_rx_seq = 0u;
     uint32_t abs_applied_seq = 0u;
     uint32_t abs_age_ms = 0u;
-    float abs_conf = 0.0f;
     uint8_t global_valid = 0u;
     int pose_g0_row = -1;
     int pose_g0_col = -1;
@@ -1309,12 +1308,12 @@ static void semantic_diag_dump_start_context(const char *tag, const char *map_da
         pose_g1_col = pose_g0_col + 1;
     }
     map_ok = semantic_diag_extract_map_player_g1(map_data, &map_g1_row, &map_g1_col);
-    global_valid = visual_global_debug_get_status(&abs_rx_seq, &abs_applied_seq, &abs_age_ms, &abs_conf);
+    global_valid = visual_global_debug_get_status(&abs_rx_seq, &abs_applied_seq, &abs_age_ms);
 
     SDBG_LOG("[SOLVER-START-DIAG] tag=%s mode=%s map@_g1=(%d,%d) solver_cur_g1=(%d,%d) "
                "cur_cm=(%.1f,%.1f) angle=%.1f pose_valid=%d pose_cm=(%.1f,%.1f,%.1f) pose_g1=(%d,%d) "
-               "abs_raw=(%.2f,%.2f) derived_grid_g1=(%d,%d) fallback_dt=%d weight=%.2f raw_seq=%u raw_age=%u "
-               "global_valid=%d rx=%u ap=%u g_age=%u g_conf=%.2f\n",
+               "abs_raw=(%.2f,%.2f) derived_grid_g1=(%d,%d) raw_seq=%u raw_age=%u "
+               "global_valid=%d rx=%u ap=%u g_age=%u replay=%dms gain_x100=%d\n",
                (tag && tag[0] != '\0') ? tag : "-",
                semantic_auto_solve_is_enabled() ? "auto" : "manual",
                map_ok ? map_g1_row : -1,
@@ -1330,8 +1329,6 @@ static void semantic_diag_dump_start_context(const char *tag, const char *map_da
                openmv_abs_row, openmv_abs_col,
                (openmv_abs_car_row >= 0) ? (openmv_abs_car_row + 1) : -1,
                (openmv_abs_car_col >= 0) ? (openmv_abs_car_col + 1) : -1,
-               openmv_abs_dt_ms,
-               openmv_abs_conf,
                (unsigned int)openmv_abs_update_seq,
                (openmv_abs_update_tick_ms > 0u && rt_tick_get() >= openmv_abs_update_tick_ms)
                    ? (unsigned int)(rt_tick_get() - openmv_abs_update_tick_ms)
@@ -1340,7 +1337,8 @@ static void semantic_diag_dump_start_context(const char *tag, const char *map_da
                (unsigned int)abs_rx_seq,
                (unsigned int)abs_applied_seq,
                (unsigned int)abs_age_ms,
-               abs_conf);
+               ABS_FIXED_REPLAY_DELAY_MS,
+               (int)(ABS_FIXED_CORRECTION_GAIN * 100.0f));
 }
 
 extern "C" int semantic_manual_is_enabled(void) {
@@ -13679,17 +13677,15 @@ static void append_global_measurement_status(char *buf, size_t buf_size)
     uint32_t rx_seq = 0u;
     uint32_t applied_seq = 0u;
     uint32_t age_ms = 0u;
-    float conf = 0.0f;
-    uint8_t valid = visual_global_debug_get_status(&rx_seq, &applied_seq, &age_ms, &conf);
+    uint8_t valid = visual_global_debug_get_status(&rx_seq, &applied_seq, &age_ms);
 
     if (!buf || buf_size == 0u) {
         return;
     }
 
-    rt_snprintf(buf, buf_size, "abs=%s age=%u conf=%.2f rx=%u ap=%u",
+    rt_snprintf(buf, buf_size, "abs=%s age=%u rx=%u ap=%u",
                 valid ? "valid" : "stale",
                 (unsigned int)age_ms,
-                conf,
                 (unsigned int)rx_seq,
                 (unsigned int)applied_seq);
 }
@@ -13699,8 +13695,7 @@ static uint8_t solver_has_fresh_global_measurement(void)
     uint32_t rx_seq = 0u;
     uint32_t applied_seq = 0u;
     uint32_t age_ms = 0u;
-    float conf = 0.0f;
-    return visual_global_debug_get_status(&rx_seq, &applied_seq, &age_ms, &conf);
+    return visual_global_debug_get_status(&rx_seq, &applied_seq, &age_ms);
 }
 
 static int project_solver_pose_to_grid(point *projected, int max_rows, int max_cols)

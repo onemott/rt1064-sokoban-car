@@ -210,7 +210,7 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 **关卡完成后的返航事实 (2026-07-11 用户确认)**:
 - 每关任务完成后，虚拟地图内墙体会全部消失；Phase 3 无需为原地图墙体规划绕障路径。
 - Phase 3 直接以发车区 dock 的 1 基浮点绝对坐标作为唯一高层目标；碰撞距离留下的正常 pending 偏移由该绝对目标吸收，不先单独回整数格中心。
-- 正式位姿帧精简为 `ABS:row,col;CRC:XX`：ABS 是 1 基连续浮点格心，CRC-8 覆盖 `ABS:row,col` 主体；离散格、默认时延和默认权重由 MCU 本地派生，线上不再发送 `CAR/DT/CONF/SQ`，独立相对 `CAR/VEC/TRACK/CHECK` 链也已删除。
+- 正式位姿帧精简为 `ABS:row,col;CRC:XX`：ABS 是 1 基连续浮点格心，CRC-8 覆盖 `ABS:row,col` 主体；离散格由 MCU 从 ABS 确定性派生，固定 50ms 历史回放与 0.95 残差修正只作为观测器内部策略直接应用，不再伪装成逐帧 `DT/CONF` 数据；线上不再发送 `CAR/DT/CONF/SQ`，独立相对 `CAR/VEC/TRACK/CHECK` 链也已删除。
 
 **预赛时长 25 分钟/队,3 次有效成绩取最佳;前 30% 晋级决赛;决赛箱子变 5 个、赛道变。**
 **零裁判模式:必须全程录视频(1080P,场地+大屏同框),5 分钟内现场上传。**

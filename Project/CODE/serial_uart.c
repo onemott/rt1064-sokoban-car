@@ -214,7 +214,7 @@ static void start_diag_dump_context(const char *tag,
 
    LOG_I("[START-DIAG] tag=%s mode=%s map@_g1=(%d,%d) cur_cm=(%.1f,%.1f) "
               "pose_valid=%d pose_cm=(%.1f,%.1f,%.1f) pose_g1=(%d,%d) "
-              "abs_ok=%d abs=(%.2f,%.2f) derived_grid_g1=(%d,%d) age=%u weight=%.2f seq=%u "
+              "abs_ok=%d abs=(%.2f,%.2f) derived_grid_g1=(%d,%d) age=%u seq=%u "
               "rec_valid=%d rec_abs_g0=(%.2f,%.2f) handoff=%d start_zone=%d\n",
               (tag != RT_NULL) ? tag : "-",
               (mode_tag != RT_NULL) ? mode_tag : "-",
@@ -232,7 +232,6 @@ static void start_diag_dump_context(const char *tag,
               abs_ok ? display_grid_g1_from_g0(snapshot.car_row) : -1,
               abs_ok ? display_grid_g1_from_g0(snapshot.car_col) : -1,
               (unsigned int)age_ms,
-              abs_ok ? snapshot.conf : 0.0f,
               abs_ok ? (unsigned int)snapshot.seq : 0u,
               g_start_zone_recorded_valid ? 1 : 0,
               g_start_zone_recorded_abs_row_g0,
@@ -1080,8 +1079,6 @@ float openmv_abs_row = 0.0f;
 float openmv_abs_col = 0.0f;
 int openmv_abs_car_row = -1;
 int openmv_abs_car_col = -1;
-int openmv_abs_dt_ms = 0;
-float openmv_abs_conf = 0.0f;
 volatile uint32_t openmv_abs_update_seq = 0;
 volatile uint32_t openmv_abs_update_tick_ms = 0;
 volatile uint8_t openmv_car_status_flags = 0;
@@ -1095,8 +1092,6 @@ static float openmv_abs_debug_row = 0.0f;
 static float openmv_abs_debug_col = 0.0f;
 static int openmv_abs_debug_car_row = -1;
 static int openmv_abs_debug_car_col = -1;
-static int openmv_abs_debug_dt_ms = 0;
-static float openmv_abs_debug_conf = 0.0f;
 static char openmv_abs_debug_raw_line[OPENMV_ABS_DEBUG_RAW_LEN];
 
 // 地图端 FPS（UART8 通道，由 OpenART 周期性上报）
@@ -1128,7 +1123,6 @@ typedef struct
 
 static volatile OpenmvVisualFaultContext s_visual_fault_context = {0};
 
-#define OPENMV_ABS_CONF_FALLBACK_DEFAULT (0.95f)
 #define OPENMV_MAP_ROWS                  (12)
 #define OPENMV_MAP_COLS                  (16)
 
@@ -1307,9 +1301,7 @@ static void openmv_abs_debug_store_line(const char *line,
                                        float abs_row,
                                        float abs_col,
                                        int car_r,
-                                       int car_c,
-                                       int dt_ms,
-                                       float conf)
+                                       int car_c)
 {
    size_t i = 0;
 
@@ -1331,8 +1323,6 @@ static void openmv_abs_debug_store_line(const char *line,
        openmv_abs_debug_col = abs_col;
        openmv_abs_debug_car_row = car_r;
        openmv_abs_debug_car_col = car_c;
-       openmv_abs_debug_dt_ms = dt_ms;
-       openmv_abs_debug_conf = conf;
    }
 
    openmv_abs_debug_seq++;
@@ -1363,8 +1353,6 @@ int openmv_abs_committed_snapshot_read(OpenmvAbsCommittedSnapshot *snapshot)
    snapshot->abs_col = openmv_abs_col;
    snapshot->car_row = openmv_abs_car_row;
    snapshot->car_col = openmv_abs_car_col;
-   snapshot->dt_ms = openmv_abs_dt_ms;
-   snapshot->conf = openmv_abs_conf;
 
    seq_end = openmv_abs_update_seq;
    if (seq_begin != seq_end || (seq_end & 0x1u) != 0u) {
@@ -1402,8 +1390,6 @@ int openmv_abs_debug_snapshot_read(OpenmvAbsDebugSnapshot *snapshot)
    snapshot->abs_col = openmv_abs_debug_col;
    snapshot->car_row = openmv_abs_debug_car_row;
    snapshot->car_col = openmv_abs_debug_car_col;
-   snapshot->dt_ms = openmv_abs_debug_dt_ms;
-   snapshot->conf = openmv_abs_debug_conf;
    strncpy(snapshot->raw_line, openmv_abs_debug_raw_line, OPENMV_ABS_DEBUG_RAW_LEN - 1);
    snapshot->raw_line[OPENMV_ABS_DEBUG_RAW_LEN - 1] = '\0';
 
@@ -1770,15 +1756,12 @@ static void openmv_feed_byte(uint8 b) {
                        openmv_abs_col = packet.abs_col;
                        openmv_abs_car_row = derived_car_row;
                        openmv_abs_car_col = derived_car_col;
-                       openmv_abs_dt_ms = 0;
-                       openmv_abs_conf = OPENMV_ABS_CONF_FALLBACK_DEFAULT;
                        openmv_abs_update_tick_ms = rt_tick_get();
                        openmv_abs_update_seq++;
 
                        openmv_abs_debug_store_line(rx8_line_buf, 1u,
                                                    packet.abs_row, packet.abs_col,
-                                                   derived_car_row, derived_car_col,
-                                                   0, OPENMV_ABS_CONF_FALLBACK_DEFAULT);
+                                                   derived_car_row, derived_car_col);
                        {
                            rt_base_t level = rt_hw_interrupt_disable();
                            if (g_uart8_ring_overflow_flag == 0u &&
@@ -1789,7 +1772,7 @@ static void openmv_feed_byte(uint8 b) {
                        }
                    }
                } else {
-                   openmv_abs_debug_store_line(rx8_line_buf, 0u, 0.0f, 0.0f, -1, -1, 0, 0.0f);
+                   openmv_abs_debug_store_line(rx8_line_buf, 0u, 0.0f, 0.0f, -1, -1);
                    LOG_I("[UART8] ABS parse failed(%s): %s\r\n", fail_reason, rx8_line_buf);
                }
            }
@@ -2231,9 +2214,6 @@ static int start_zone_is_fresh_abs_snapshot(const OpenmvAbsCommittedSnapshot *sn
    if (snapshot->abs_row <= 0.0f || snapshot->abs_col <= 0.0f) {
        return 0;
    }
-   if (snapshot->conf < VISUAL_GLOBAL_LIVE_MIN_CONFIDENCE) {
-       return 0;
-   }
    if (now_tick_ms >= snapshot->tick_ms) {
        age_ms = now_tick_ms - snapshot->tick_ms;
    }
@@ -2260,13 +2240,13 @@ static int start_zone_sync_pose_from_abs_snapshot(const OpenmvAbsCommittedSnapsh
    g_start_zone_recorded_abs_row_g0 = snapshot->abs_row;
    g_start_zone_recorded_abs_col_g0 = snapshot->abs_col;
    g_start_zone_recorded_valid = 1;
-   LOG_I("[START-HANDOFF] pose synced from fresh ABS tag=%s abs=(%.2f,%.2f) car_g0=(%d,%d) seq=%u age=%u conf=%.2f\n"
+   LOG_I("[START-HANDOFF] pose synced from fresh ABS tag=%s abs=(%.2f,%.2f) car_g0=(%d,%d) seq=%u age=%u\n"
               "              start position recorded g0=(%.2f,%.2f)\n",
               (reason_tag != RT_NULL) ? reason_tag : "-",
               snapshot->abs_row, snapshot->abs_col,
               snapshot->car_row, snapshot->car_col,
               (unsigned int)snapshot->seq,
-              (unsigned int)age_ms, snapshot->conf,
+              (unsigned int)age_ms,
               g_start_zone_recorded_abs_row_g0, g_start_zone_recorded_abs_col_g0);
    return 1;
 }
@@ -2389,11 +2369,10 @@ static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter)
 
        if (openmv_abs_committed_snapshot_read(&snapshot) &&
            start_zone_is_fresh_abs_snapshot(&snapshot, seq_floor, now_tick_ms, &age_ms)) {
-           LOG_I("[START-HANDOFF] fresh ABS accepted before solver seq=%u floor=%u age=%u weight=%.2f derived_grid_g0=(%d,%d)\n",
+           LOG_I("[START-HANDOFF] fresh ABS accepted before solver seq=%u floor=%u age=%u derived_grid_g0=(%d,%d)\n",
                       (unsigned int)snapshot.seq,
                       (unsigned int)seq_floor,
                       (unsigned int)age_ms,
-                      snapshot.conf,
                       snapshot.car_row,
                       snapshot.car_col);
            start_zone_sync_pose_from_abs_snapshot(&snapshot, "valid_map_before_solver");

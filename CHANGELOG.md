@@ -1,5 +1,20 @@
 # Changelog
 
+## ABS 内部策略行为保持型收敛 - 2026-07-13
+
+### Changed
+
+- 删除 UART8 全局量、提交/调试快照、运动层快照和 `VisionPoseMeasurement` 中恒为 `0/0.95` 的 `dt_ms/conf` 字段；正式 ABS 快照现在只保存连续坐标、MCU 派生离散格、接收时刻、有效位和奇偶序列号。
+- 删除从未在当前 `raw DT=0` 正式链路生效的动态 delay bias、min/max 夹紧、`visual_delay_bias` shell 命令，以及恒真的数值置信门和上下限策略；低置信仍由 OpenART `ADIAG:CONF_LOW` 在 ABS 提交前拦截。
+- 固定历史回放和残差修正改为唯一内部策略 `ABS_FIXED_REPLAY_DELAY_MS=50`、`ABS_FIXED_CORRECTION_GAIN=0.95f`；观测器仍选择同一历史时刻、先做同一 50cm 最大修正限制、再乘同一 0.95 并按原顺序回放，数学行为不变。
+- IPS/串口/SDBG 诊断删除伪逐帧时延和权重字段，改为显示 ABS 接收年龄、固定回放、序号及协议安全门；Classic/Semantic/Bomb、图片观察精校准、Phase 3 返航、OpenART 输出和手机协议均未增加新分支。
+
+### Verification
+
+- 正式源码扫描确认 `openmv_abs_dt_ms/openmv_abs_conf/visual_delay_bias/VISUAL_DELAY_*`、数值 confidence policy 及旧日志字段零残留；CRC、ADIAG、有限数/边界检查、stale、500ms 新鲜度、奇偶序列快照和 50cm 单次最大修正保护均保留，`git diff --check` 通过。
+- Keil ARMCLANG V6.24 强制全量 Rebuild：`Code=458628, RO=60752, RW=1052, ZI=2896868`、`0 Error(s), 0 Warning(s)`，AXF SHA-256=`BCE8B17BE49F4FBF94A68392E4405B2167AE222B807E1864087D472BBCE98C2D`。相对上一提交归档构建减少 `984 B Code / 268 B RO / 4 B RW`，ZI 增加 4 B，未增加控制周期工作量。
+- 按项目测试边界未烧录、未运行车上脚本或仿真；需在 COM8/实板回归正常地图握手、开局 ABS 校正、图片观察点精校准、map_2/3/4 和 Phase 3 dock 返航。真正取消 0.95 固定增益属于独立算法变化，不纳入本次行为保持型提交。
+
 ## OpenART 地图端精简协议全链对齐 - 2026-07-12
 
 ### Changed

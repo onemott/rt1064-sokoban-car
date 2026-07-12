@@ -577,9 +577,7 @@ static const MotionProfileConfig *pick_profile_cfg_grid(int bucket, int directio
     }
     return apply_direction_scale(bucket, direction);
 }
-extern int openmv_abs_dt_ms;
 extern volatile uint32_t openmv_abs_update_seq;
-static int s_visual_delay_bias_ms = VISUAL_DELAY_BIAS_MS_DEFAULT;
 
 // --- Velocity Components (Superposition) ---
 static struct {
@@ -598,8 +596,6 @@ typedef struct {
     float col;
     int car_row;
     int car_col;
-    int dt_ms;
-    float conf;
 } LiveGlobalSnapshot;
 static int read_live_global_snapshot(LiveGlobalSnapshot *snapshot);
 static volatile MoveResult s_last_move_result = MOVE_RESULT_ABORTED;
@@ -630,23 +626,6 @@ static float wrap_angle_deg(float angle_deg)
     while (angle_deg > 180.0f) angle_deg -= 360.0f;
     while (angle_deg < -180.0f) angle_deg += 360.0f;
     return angle_deg;
-}
-
-static uint16_t resolve_visual_delay_ms(int raw_delay_ms)
-{
-    int delay_ms = VISUAL_DELAY_MS;
-
-    if (raw_delay_ms > 0) {
-        delay_ms = raw_delay_ms + s_visual_delay_bias_ms;
-    }
-
-    if (delay_ms < VISUAL_DELAY_MIN_MS) {
-        delay_ms = VISUAL_DELAY_MIN_MS;
-    } else if (delay_ms > VISUAL_DELAY_MAX_MS) {
-        delay_ms = VISUAL_DELAY_MAX_MS;
-    }
-
-    return (uint16_t)delay_ms;
 }
 
 static void observer_integrate_xy(float *x_cm, float *y_cm, float vx_body_cmps, float vy_body_cmps, float theta_deg, float dt_s)
@@ -1406,7 +1385,7 @@ void move_clear_segment_preview(void)
 }
 
 
-uint8_t visual_global_debug_get_status(uint32_t *rx_seq, uint32_t *applied_seq, uint32_t *age_ms, float *conf)
+uint8_t visual_global_debug_get_status(uint32_t *rx_seq, uint32_t *applied_seq, uint32_t *age_ms)
 {
     LiveGlobalSnapshot snapshot;
     uint32_t now_tick_ms = rt_tick_get();
@@ -1414,7 +1393,6 @@ uint8_t visual_global_debug_get_status(uint32_t *rx_seq, uint32_t *applied_seq, 
     uint32_t local_applied_seq = s_last_live_global_seq;
     uint32_t local_tick_ms = 0u;
     uint32_t local_age_ms = 0u;
-    float local_conf = 0.0f;
     uint8_t valid = 0u;
     uint8_t has_snapshot = 0u;
 
@@ -1424,7 +1402,6 @@ uint8_t visual_global_debug_get_status(uint32_t *rx_seq, uint32_t *applied_seq, 
         has_snapshot = 1u;
         local_rx_seq = snapshot.seq;
         local_tick_ms = snapshot.tick_ms;
-        local_conf = snapshot.conf;
     }
 
     if (now_tick_ms >= local_tick_ms) {
@@ -1440,15 +1417,10 @@ uint8_t visual_global_debug_get_status(uint32_t *rx_seq, uint32_t *applied_seq, 
     if (age_ms) {
         *age_ms = local_age_ms;
     }
-    if (conf) {
-        *conf = local_conf;
-    }
-
     if (has_snapshot &&
         local_rx_seq != 0u &&
         snapshot.row > 0.0f &&
         snapshot.col > 0.0f &&
-        local_conf >= VISUAL_GLOBAL_LIVE_MIN_CONFIDENCE &&
         local_age_ms <= VISUAL_GLOBAL_LIVE_MAX_AGE_MS) {
         valid = 1u;
     }
@@ -1474,8 +1446,6 @@ static int read_live_global_snapshot(LiveGlobalSnapshot *snapshot)
     snapshot->col = committed.abs_col;
     snapshot->car_row = committed.car_row;
     snapshot->car_col = committed.car_col;
-    snapshot->dt_ms = committed.dt_ms;
-    snapshot->conf = committed.conf;
     return 1;
 }
 
@@ -1502,33 +1472,17 @@ static void pose_observer_publish_locked(void)
     }
 }
 
-static float clamp_visual_measurement_confidence(float confidence)
+static int visual_measurement_is_supported(const VisionPoseMeasurement *meas)
 {
-    return func_limit_ab(confidence, VISUAL_MEAS_MIN_CONFIDENCE, VISUAL_MEAS_MAX_CONFIDENCE);
-}
-
-typedef struct {
-    uint16_t effective_delay_ms;
-    float effective_confidence;
-    float max_correction_cm;
-} VisualMeasurementPolicy;
-
-static int resolve_visual_measurement_policy(const VisionPoseMeasurement *meas, VisualMeasurementPolicy *policy)
-{
-    if (!meas || !policy) {
+    if (!meas) {
         return 0;
     }
-
-    memset(policy, 0, sizeof(*policy));
-    policy->effective_delay_ms = meas->delay_ms;
-    policy->effective_confidence = clamp_visual_measurement_confidence(meas->confidence);
 
     switch ((VisionMeasurementType)meas->measurement_type) {
     case VISION_MEAS_TYPE_GLOBAL_GRID:
         if (meas->source_type != VISION_MEAS_SOURCE_VISUAL_ABS_GRID) {
             return 0;
         }
-        policy->max_correction_cm = VISUAL_GLOBAL_MAX_CORRECTION_CM;
         return 1;
 
     case VISION_MEAS_TYPE_NONE:
@@ -1537,20 +1491,18 @@ static int resolve_visual_measurement_policy(const VisionPoseMeasurement *meas, 
     }
 }
 
-static int apply_visual_measurement(VisionPoseMeasurement *meas)
+static int apply_visual_measurement(const VisionPoseMeasurement *meas)
 {
     if (!meas || !meas->valid) {
         return 0;
     }
 
-    meas->confidence = clamp_visual_measurement_confidence(meas->confidence);
     return pose_observer_apply_vision(meas);
 }
 
 static void pose_observer_seed_locked(float x_cm, float y_cm, float theta_deg, uint32_t tick_ms)
 {
     memset(&g_pose_observer, 0, sizeof(g_pose_observer));
-    g_pose_observer.visual_delay_ms_default = VISUAL_DELAY_MS;
     g_pose_observer.history_dt_ms = (uint16_t)(CONTROL_LOOP_DT * 1000.0f);
     if (g_pose_observer.history_dt_ms == 0) {
         g_pose_observer.history_dt_ms = 5;
@@ -1737,8 +1689,6 @@ void pose_observer_predict(float vx_body_cmps, float vy_body_cmps, float theta_d
 
 int pose_observer_apply_vision(const VisionPoseMeasurement *meas)
 {
-    VisualMeasurementPolicy policy;
-
     if (!POSE_OBSERVER_ENABLED) {
         return 0;
     }
@@ -1747,7 +1697,7 @@ int pose_observer_apply_vision(const VisionPoseMeasurement *meas)
         return 0;
     }
 
-    if (!resolve_visual_measurement_policy(meas, &policy)) {
+    if (!visual_measurement_is_supported(meas)) {
         return 0;
     }
 
@@ -1756,8 +1706,8 @@ int pose_observer_apply_vision(const VisionPoseMeasurement *meas)
         pose_observer_seed_locked(current_position.x, current_position.y, current_angle, meas->arrival_tick_ms);
     }
 
-    uint32_t target_tick_ms = (meas->arrival_tick_ms > policy.effective_delay_ms) ?
-                                (meas->arrival_tick_ms - policy.effective_delay_ms) : 0;
+    uint32_t target_tick_ms = (meas->arrival_tick_ms > ABS_FIXED_REPLAY_DELAY_MS) ?
+                                (meas->arrival_tick_ms - ABS_FIXED_REPLAY_DELAY_MS) : 0;
     int history_index = pose_observer_find_history_index_locked(&g_pose_observer, target_tick_ms);
     if (history_index < 0) {
         rt_hw_interrupt_enable(level);
@@ -1768,13 +1718,11 @@ int pose_observer_apply_vision(const VisionPoseMeasurement *meas)
     float prev_y = g_pose_observer.history[history_index].y_cm;
     float residual_x = meas->meas_x_cm - prev_x;
     float residual_y = meas->meas_y_cm - prev_y;
-    float confidence = policy.effective_confidence;
-    float max_correction_cm = policy.max_correction_cm;
 
-    residual_x = func_limit_ab(residual_x, -max_correction_cm, max_correction_cm);
-    residual_y = func_limit_ab(residual_y, -max_correction_cm, max_correction_cm);
-    residual_x *= confidence;
-    residual_y *= confidence;
+    residual_x = func_limit_ab(residual_x, -VISUAL_GLOBAL_MAX_CORRECTION_CM, VISUAL_GLOBAL_MAX_CORRECTION_CM);
+    residual_y = func_limit_ab(residual_y, -VISUAL_GLOBAL_MAX_CORRECTION_CM, VISUAL_GLOBAL_MAX_CORRECTION_CM);
+    residual_x *= ABS_FIXED_CORRECTION_GAIN;
+    residual_y *= ABS_FIXED_CORRECTION_GAIN;
 
     g_pose_observer.history[history_index].x_cm = prev_x + residual_x;
     g_pose_observer.history[history_index].y_cm = prev_y + residual_y;
@@ -1805,7 +1753,7 @@ int pose_observer_project_grid(int *row, int *col)
 }
 
 int build_vision_measurement_from_abs(VisionPoseMeasurement *meas, float abs_row, float abs_col,
-                                      int dt_ms, float conf, uint32_t now_tick_ms)
+                                      uint32_t now_tick_ms)
 {
     if (!meas || abs_row <= 0.0f || abs_col <= 0.0f) {
         return 0;
@@ -1815,10 +1763,8 @@ int build_vision_measurement_from_abs(VisionPoseMeasurement *meas, float abs_row
     meas->meas_x_cm = abs_col * GRID_X_UNIT;
     meas->meas_y_cm = abs_row * GRID_Y_UNIT;
     meas->arrival_tick_ms = now_tick_ms;
-    meas->delay_ms = resolve_visual_delay_ms(dt_ms);
     meas->measurement_type = VISION_MEAS_TYPE_GLOBAL_GRID;
     meas->source_type = VISION_MEAS_SOURCE_VISUAL_ABS_GRID;
-    meas->confidence = conf;
     meas->valid = 1;
     return 1;
 }
@@ -1844,10 +1790,8 @@ static void abs_apply_log_event(const char *stage, const char *reason,
     uint32_t seq = 0u;
     int car_row = -1;
     int car_col = -1;
-    int dt_ms = -1;
     float row = 0.0f;
     float col = 0.0f;
-    float conf = 0.0f;
 
     if (!stage || !reason) {
         return;
@@ -1860,10 +1804,8 @@ static void abs_apply_log_event(const char *stage, const char *reason,
         seq = snapshot->seq;
         car_row = snapshot->car_row;
         car_col = snapshot->car_col;
-        dt_ms = snapshot->dt_ms;
         row = snapshot->row;
         col = snapshot->col;
-        conf = snapshot->conf;
     }
 
     if (s_last_reason == reason &&
@@ -1876,17 +1818,15 @@ static void abs_apply_log_event(const char *stage, const char *reason,
     s_last_reason = reason;
     s_last_stage = stage;
     s_last_tick_ms = now_tick_ms;
-    LOG_I("[ABS APPLY] stage=%s reason=%s seq=%u age=%u conf=%d row_x100=%d col_x100=%d car=(%d,%d) dt=%d\n",
+    LOG_I("[ABS APPLY] stage=%s reason=%s seq=%u age=%u row_x100=%d col_x100=%d car=(%d,%d)\n",
                stage,
                reason,
                (unsigned int)seq,
                (unsigned int)age_ms,
-               (int)(conf * 100.0f),
                (int)(row * 100.0f),
                (int)(col * 100.0f),
                car_row,
-               car_col,
-               dt_ms);
+               car_col);
 }
 
 static int try_build_live_global_measurement(VisionPoseMeasurement *meas,
@@ -1910,18 +1850,13 @@ static int try_build_live_global_measurement(VisionPoseMeasurement *meas,
         return 0;
     }
 
-    if (snapshot.conf < VISUAL_GLOBAL_LIVE_MIN_CONFIDENCE) {
-        abs_apply_log_event("build", "low_conf", &snapshot, now_tick_ms);
-        return 0;
-    }
-
     if (now_tick_ms < snapshot.tick_ms || (now_tick_ms - snapshot.tick_ms) > VISUAL_GLOBAL_LIVE_MAX_AGE_MS) {
         abs_apply_log_event("build", "stale", &snapshot, now_tick_ms);
         return 0;
     }
 
     if (!build_vision_measurement_from_abs(meas, snapshot.row, snapshot.col,
-                                           snapshot.dt_ms, snapshot.conf, snapshot.tick_ms)) {
+                                           snapshot.tick_ms)) {
         abs_apply_log_event("build", "invalid_abs", &snapshot, now_tick_ms);
         return 0;
     }
@@ -3840,9 +3775,10 @@ int verify_position_with_openmv(int target_row, int target_col) {
                 project_global_measurement_to_grid(global_meas.meas_x_cm, global_meas.meas_y_cm,
                                                    &real_row, &real_col);
             }
-            LOG_I("[VERIFY] ABS target=(%d,%d) actual=(%d,%d) conf_x100=%d delay=%dms\n",
+            LOG_I("[VERIFY] ABS target=(%d,%d) actual=(%d,%d) replay=%dms gain_x100=%d\n",
                        target_row, target_col, real_row, real_col,
-                       (int)(global_meas.confidence * 100.0f), global_meas.delay_ms);
+                       ABS_FIXED_REPLAY_DELAY_MS,
+                       (int)(ABS_FIXED_CORRECTION_GAIN * 100.0f));
             return (real_row == target_row && real_col == target_col) ? 1 : 0;
         }
     }
@@ -4249,7 +4185,6 @@ void pos_status(void) {
     const ObserverPose *pose = motion_pose_get();
     int obs_row = -1;
     int obs_col = -1;
-    int visual_delay_use_ms = resolve_visual_delay_ms(openmv_abs_dt_ms);
     motion_pose_project_grid(&obs_row, &obs_col);
     LOG_I("Current Position: X=%d, Y=%d (cm)\n", (int)current_position.x, (int)current_position.y);
     LOG_I("Estimated Grid: Row=%d, Col=%d\n",
@@ -4263,7 +4198,9 @@ void pos_status(void) {
     LOG_I("Gyro Integrate: %s (current_angle_start_flag=%d)\n",
                current_angle_start_flag ? "ON" : "OFF",
                (int)current_angle_start_flag);
-    LOG_I("Visual Delay: raw=%d bias=%d use=%d (ms)\n", openmv_abs_dt_ms, s_visual_delay_bias_ms, visual_delay_use_ms);
+    LOG_I("ABS Policy: replay=%d ms, correction_gain_x100=%d\n",
+               ABS_FIXED_REPLAY_DELAY_MS,
+               (int)(ABS_FIXED_CORRECTION_GAIN * 100.0f));
     if (simple_kf_is_initialized(&g_simple_kf)) {
         LOG_I("SimpleKF: X=%d, Y=%d (cm)\n",
                    (int)g_simple_kf.x, (int)g_simple_kf.y);
@@ -4272,31 +4209,6 @@ void pos_status(void) {
     }
 }
 MSH_CMD_EXPORT(pos_status, get current position status);
-
-void visual_delay_bias(int argc, char** argv)
-{
-    if (argc < 2) {
-        LOG_I("visual_delay_bias: raw=%d bias=%d use=%d fallback=%d (ms)\n",
-                   openmv_abs_dt_ms,
-                   s_visual_delay_bias_ms,
-                   resolve_visual_delay_ms(openmv_abs_dt_ms),
-                   VISUAL_DELAY_MS);
-        return;
-    }
-
-    int bias_ms = atoi(argv[1]);
-    if (bias_ms < 0 || bias_ms > VISUAL_DELAY_MAX_MS) {
-        LOG_I("Usage: visual_delay_bias <0-%d>\n", VISUAL_DELAY_MAX_MS);
-        return;
-    }
-
-    s_visual_delay_bias_ms = bias_ms;
-    LOG_I("visual_delay_bias set: raw=%d bias=%d use=%d (ms)\n",
-               openmv_abs_dt_ms,
-               s_visual_delay_bias_ms,
-               resolve_visual_delay_ms(openmv_abs_dt_ms));
-}
-MSH_CMD_EXPORT(visual_delay_bias, get/set visual delay bias ms);
 
 void pos_reset(int argc, char** argv) {
     if (argc < 3) {

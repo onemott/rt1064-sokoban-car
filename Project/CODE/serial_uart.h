@@ -140,11 +140,9 @@ extern uint8 y_coord_counter_once;
 
 extern float openmv_abs_row;
 extern float openmv_abs_col;
-/* CAR/DT/CONF 已退出 UART8 线协议；以下值由 MCU 从 ABS 派生或采用现有默认策略。 */
+/* CAR 已退出 UART8 线协议；以下离散格由 MCU 从 ABS 确定性派生。 */
 extern int openmv_abs_car_row;
 extern int openmv_abs_car_col;
-extern int openmv_abs_dt_ms;
-extern float openmv_abs_conf;
 extern volatile uint32_t openmv_abs_update_seq;
 extern volatile uint32_t openmv_abs_update_tick_ms;
 
@@ -157,8 +155,6 @@ typedef struct
     float abs_col;
     int car_row;
     int car_col;
-    int dt_ms;
-    float conf;
 } OpenmvAbsCommittedSnapshot;
 
 #define OPENMV_ABS_DEBUG_RAW_LEN 64
@@ -174,8 +170,6 @@ typedef struct
     float abs_col;
     int car_row;
     int car_col;
-    int dt_ms;
-    float conf;
     char raw_line[OPENMV_ABS_DEBUG_RAW_LEN];
 } OpenmvAbsDebugSnapshot;
 

@@ -695,9 +695,6 @@ typedef struct
     int age_min;
     int age_max;
     int age_sum;
-    int dt_min;
-    int dt_max;
-    int dt_sum;
     uint32_t interval_count;
     int frame_adv_min;
     int frame_adv_max;
@@ -723,23 +720,20 @@ static void abs_timing_stats_reset(AbsTimingStats *stats)
 
     memset(stats, 0, sizeof(*stats));
     stats->age_min = 0x7fffffff;
-    stats->dt_min = 0x7fffffff;
     stats->frame_adv_min = 0x7fffffff;
     stats->period_est_min = 0x7fffffff;
 }
 
 static void abs_timing_stats_update_and_maybe_print(AbsTimingStats *stats,
                                                     int age_ms,
-                                                    int dt_ms,
                                                     uint32_t abs_seq,
                                                     uint32_t snapshot_tick_ms)
 {
     int age_avg;
-    int dt_avg;
     int frame_adv_avg = 0;
     int period_est_avg = 0;
 
-    if (stats == RT_NULL || age_ms < 0 || dt_ms < 0) {
+    if (stats == RT_NULL || age_ms < 0) {
         return;
     }
 
@@ -750,7 +744,6 @@ static void abs_timing_stats_update_and_maybe_print(AbsTimingStats *stats,
     stats->sample_count++;
     stats->last_seq = abs_seq;
     stats->age_sum += age_ms;
-    stats->dt_sum += dt_ms;
 
     if (age_ms < stats->age_min) {
         stats->age_min = age_ms;
@@ -758,13 +751,6 @@ static void abs_timing_stats_update_and_maybe_print(AbsTimingStats *stats,
     if (age_ms > stats->age_max) {
         stats->age_max = age_ms;
     }
-    if (dt_ms < stats->dt_min) {
-        stats->dt_min = dt_ms;
-    }
-    if (dt_ms > stats->dt_max) {
-        stats->dt_max = dt_ms;
-    }
-
     if (stats->has_prev_seq) {
         uint32_t seq_delta = abs_seq - stats->prev_seq;
         uint32_t tick_delta = snapshot_tick_ms - stats->prev_tick_ms;
@@ -811,16 +797,14 @@ static void abs_timing_stats_update_and_maybe_print(AbsTimingStats *stats,
     }
 
     age_avg = stats->age_sum / (int)stats->sample_count;
-    dt_avg = stats->dt_sum / (int)stats->sample_count;
     if (stats->interval_count > 0u) {
         frame_adv_avg = stats->frame_adv_sum / (int)stats->interval_count;
         period_est_avg = stats->period_est_sum / (int)stats->interval_count;
     }
 
-    LOG_I("[ABS STAT] n=%d age=%d/%d/%d dt=%d/%d/%d frame=%d/%d/%d per=%d/%d/%d seq=%d->%d stall=%d odd=%d small=%d\r\n",
+    LOG_I("[ABS STAT] n=%d age=%d/%d/%d frame=%d/%d/%d per=%d/%d/%d seq=%d->%d stall=%d odd=%d small=%d\r\n",
                (int)stats->sample_count,
                stats->age_min, age_avg, stats->age_max,
-               stats->dt_min, dt_avg, stats->dt_max,
                (stats->interval_count > 0u) ? stats->frame_adv_min : 0,
                frame_adv_avg,
                (stats->interval_count > 0u) ? stats->frame_adv_max : 0,
@@ -1073,7 +1057,7 @@ void main(void)
         uint32_t now_tick = rt_tick_get();
         OpenmvAbsDebugSnapshot abs_debug = {0};
         int abs_debug_age_ms = -1;
-        int total_visual_delay_ms = -1;
+        int abs_effective_age_ms = -1;
         int pose_row_g0 = -1;
         int pose_col_g0 = -1;
         int abs_car_row_g0 = -1;
@@ -1097,7 +1081,6 @@ void main(void)
             if (ABS_STAT_LOG_ENABLED && abs_debug.valid && abs_debug.parse_ok) {
                 abs_timing_stats_update_and_maybe_print(&abs_timing_stats,
                                                         abs_debug_age_ms,
-                                                        abs_debug.dt_ms,
                                                         abs_debug.seq,
                                                         abs_debug.tick_ms);
             } else if (!ABS_STAT_LOG_ENABLED) {
@@ -1105,8 +1088,7 @@ void main(void)
             }
         }
         if (abs_debug_age_ms >= 0) {
-            int measurement_delay_ms = (abs_debug.dt_ms > 0) ? abs_debug.dt_ms : VISUAL_DELAY_MS;
-            total_visual_delay_ms = abs_debug_age_ms + measurement_delay_ms;
+            abs_effective_age_ms = abs_debug_age_ms + ABS_FIXED_REPLAY_DELAY_MS;
         }
 
         motion_pose_project_grid(&pose_row_g0, &pose_col_g0);
@@ -1188,10 +1170,9 @@ void main(void)
             ipsPhone_show(IPS_X_LEFT, IPS_LINE7, YELLOW, "目标:%d,%d->%d,%d %c",
                           solver_current_row, solver_current_col,
                           solver_next_target_row, solver_next_target_col, solver_next_dir);
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE8, CYAN, "协议:ABS+CRC 权重:%.2f",
-                          abs_debug.conf);
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE9, YELLOW, "时延:%dms ABS序号:%d",
-                          total_visual_delay_ms, (int)abs_debug.seq);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE8, CYAN, "协议:ABS+CRC+ADIAG");
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE9, YELLOW, "总龄:%dms 回放:%dms Q:%d",
+                          abs_effective_age_ms, ABS_FIXED_REPLAY_DELAY_MS, (int)abs_debug.seq);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE10, GREEN, "车体cm:%.1f,%.1f",
                           current_position.x, current_position.y);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE11, GREEN, "视觉cm:%.1f,%.1f",
@@ -1201,8 +1182,8 @@ void main(void)
             display_clear_overlay_lines(13, 15);
             display_clear_overlay_lines(18, 18);
         } else {
-//            ipsPhone_show(IPS_X_LEFT, IPS_LINE4, YELLOW, "模式:诊断 ABS:%d/%d F:%d C:%.2f",
-//                          abs_debug.valid, abs_debug.parse_ok, abs_debug.parse_fail_count, abs_debug.conf);
+//            ipsPhone_show(IPS_X_LEFT, IPS_LINE4, YELLOW, "模式:诊断 ABS:%d/%d F:%d",
+//                          abs_debug.valid, abs_debug.parse_ok, abs_debug.parse_fail_count);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE5, GREEN, "ABS:%s 浮:%.2f,%.2f",
                           abs_g1, abs_debug.abs_row, abs_debug.abs_col);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE6, YELLOW, "位姿:%s 角:%.1f",

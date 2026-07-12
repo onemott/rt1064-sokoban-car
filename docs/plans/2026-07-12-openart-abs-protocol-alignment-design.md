@@ -43,3 +43,9 @@ MCU 提交后本地生成：
 - `git diff --check`
 - Keil ARMCLANG V6.24 全量 Rebuild，要求 `0 Error(s), 0 Warning(s)`
 - 板端留测：正常地图握手、连续 ABS、坏 CRC 拒绝、断流 CSTAT/ADIAG/ABSBREAK、正常动作与返航
+
+## 2026-07-13 后续收敛
+
+上一阶段为控制协议切换回归面，暂时保留了运动层原有 `dt_ms/conf` 数据模型。当前正式协议已经稳定为 `ABS+CRC`，且 MCU 内部的 `dt_ms` 永远为 0、`conf` 永远为 0.95，因此后续提交进一步删除这些逐帧字段、动态时延 bias、数值置信门和对应诊断壳。
+
+固定 50 ms 历史回放和 0.95 残差修正仍按原顺序、原数值直接应用，数学行为不变；CRC、ADIAG、stale、边界检查、奇偶序列快照及单次最大修正限制继续保留。详细边界见 `docs/plans/2026-07-13-abs-internal-policy-cleanup-design.md`。
