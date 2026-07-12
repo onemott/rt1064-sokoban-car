@@ -15,6 +15,7 @@ int sdbg_auto(int argc, char** argv);
 int sdbg_stop(int argc, char** argv);
 int sdbg_reset(int argc, char** argv);
 int sdbg_info(int argc, char** argv);
+int sdbg_ai(int argc, char** argv);
 
 #ifdef __cplusplus
 }

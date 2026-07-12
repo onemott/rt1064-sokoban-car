@@ -2,7 +2,7 @@
  * solver_debug.cpp
  * Solver debug module — interactive path-planning visualization via FinSH.
  * Commands: sdbg_list / sdbg_load / sdbg_solve / sdbg_step / sdbg_back
- *           sdbg_auto / sdbg_stop / sdbg_reset / sdbg_info
+ *           sdbg_auto / sdbg_stop / sdbg_reset / sdbg_info / sdbg_ai
  */
 
 #include "solver_debug.h"
@@ -181,12 +181,117 @@ static bool dbg_reserve_frames(int required)
     return true;
 }
 
+static int dbg_abs_int(int v)
+{
+    return (v < 0) ? -v : v;
+}
+
+static int dbg_manhattan(point a, point b)
+{
+    return dbg_abs_int((int)a.x - (int)b.x) + dbg_abs_int((int)a.y - (int)b.y);
+}
+
+static char dbg_box_snap_char(const DbgBoxSnap& box)
+{
+    if (box.verified && box.real_id != 0) {
+        return box.real_id;
+    }
+    return box.show_id ? box.id : '$';
+}
+
+static char dbg_target_snap_char(const DbgTargetSnap& target)
+{
+    if (target.verified && target.real_id != 0) {
+        return target.real_id;
+    }
+    return target.show_id ? target.id : '.';
+}
+
+static bool dbg_same_box_snap(const DbgBoxSnap& a, const DbgBoxSnap& b)
+{
+    return a.pos == b.pos &&
+           a.active == b.active &&
+           dbg_box_snap_char(a) == dbg_box_snap_char(b);
+}
+
+static bool dbg_same_target_snap(const DbgTargetSnap& a, const DbgTargetSnap& b)
+{
+    return a.pos == b.pos &&
+           dbg_target_snap_char(a) == dbg_target_snap_char(b);
+}
+
+static bool dbg_same_replay_world(const SolverReplayFrame& a, const SolverReplayFrame& b)
+{
+    if (a.rows != b.rows || a.cols != b.cols ||
+        a.box_count != b.box_count ||
+        a.target_count != b.target_count ||
+        a.bomb_count != b.bomb_count) {
+        return false;
+    }
+
+    for (int r = 0; r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+        for (int c = 0; c < SOLVER_REPLAY_MAX_COLS; ++c) {
+            if (a.grid[r][c] != b.grid[r][c]) {
+                return false;
+            }
+        }
+    }
+
+    for (int i = 0; i < a.box_count; ++i) {
+        if (!dbg_same_box_snap(a.boxes[i], b.boxes[i])) {
+            return false;
+        }
+    }
+
+    for (int i = 0; i < a.target_count; ++i) {
+        if (!dbg_same_target_snap(a.targets[i], b.targets[i])) {
+            return false;
+        }
+    }
+
+    for (int i = 0; i < a.bomb_count; ++i) {
+        if (!(a.bombs[i] == b.bombs[i])) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static bool dbg_is_player_overshoot_frame(const SolverReplayFrame& before,
+                                          const SolverReplayFrame& mid,
+                                          const SolverReplayFrame& after)
+{
+    if (before.player == mid.player || mid.player == after.player) {
+        return false;
+    }
+
+    int direct = dbg_manhattan(before.player, after.player);
+    int via_mid = dbg_manhattan(before.player, mid.player) +
+                  dbg_manhattan(mid.player, after.player);
+
+    return direct <= 1 && via_mid > direct;
+}
+
 static void dbg_capture_frame(const SolverReplayFrame* frame, void* user_ctx)
 {
     (void)user_ctx;
     if (frame == RT_NULL) {
         return;
     }
+
+    if (dbg_frame_count >= 2) {
+        SolverReplayFrame& before = dbg_frames[dbg_frame_count - 2];
+        SolverReplayFrame& mid = dbg_frames[dbg_frame_count - 1];
+        const SolverReplayFrame& after = *frame;
+        if (dbg_same_replay_world(before, mid) &&
+            dbg_same_replay_world(mid, after) &&
+            dbg_is_player_overshoot_frame(before, mid, after)) {
+            mid = after;
+            return;
+        }
+    }
+
     if (dbg_frame_count >= DBG_MAX_REPLAY_FRAMES) {
         dbg_frames_truncated = true;
         return;
@@ -226,6 +331,347 @@ static char dbg_target_char(const DbgTargetSnap& target)
     return target.show_id ? target.id : '.';
 }
 
+static int dbg_parse_nonnegative_int(const char* s, int fallback)
+{
+    if (s == RT_NULL || *s == '\0') {
+        return fallback;
+    }
+
+    int value = 0;
+    bool saw_digit = false;
+    while (*s >= '0' && *s <= '9') {
+        saw_digit = true;
+        value = value * 10 + (*s - '0');
+        ++s;
+    }
+
+    return (saw_digit && *s == '\0') ? value : fallback;
+}
+
+static void dbg_ai_print_boxes(const SolverReplayFrame& frame)
+{
+    if (frame.box_count <= 0) {
+        rt_kprintf("none");
+        return;
+    }
+
+    for (int i = 0; i < frame.box_count; ++i) {
+        if (i > 0) {
+            rt_kprintf(",");
+        }
+        rt_kprintf("%c@(%d,%d):%s:v%d:r%c",
+                   dbg_box_char(frame.boxes[i]),
+                   (int)frame.boxes[i].pos.x,
+                   (int)frame.boxes[i].pos.y,
+                   frame.boxes[i].active ? "on" : "done",
+                   frame.boxes[i].verified ? 1 : 0,
+                   frame.boxes[i].real_id ? frame.boxes[i].real_id : '-');
+    }
+}
+
+static void dbg_ai_print_bombs(const SolverReplayFrame& frame)
+{
+    if (frame.bomb_count <= 0) {
+        rt_kprintf("none");
+        return;
+    }
+
+    for (int i = 0; i < frame.bomb_count; ++i) {
+        if (i > 0) {
+            rt_kprintf(",");
+        }
+        rt_kprintf("*@(%d,%d)",
+                   (int)frame.bombs[i].x,
+                   (int)frame.bombs[i].y);
+    }
+}
+
+static void dbg_ai_print_targets(const SolverReplayFrame& frame)
+{
+    if (frame.target_count <= 0) {
+        rt_kprintf("none");
+        return;
+    }
+
+    for (int i = 0; i < frame.target_count; ++i) {
+        if (i > 0) {
+            rt_kprintf(",");
+        }
+        rt_kprintf("%c@(%d,%d):v%d:r%c",
+                   dbg_target_char(frame.targets[i]),
+                   (int)frame.targets[i].pos.x,
+                   (int)frame.targets[i].pos.y,
+                   frame.targets[i].verified ? 1 : 0,
+                   frame.targets[i].real_id ? frame.targets[i].real_id : '-');
+    }
+}
+
+static bool dbg_ai_is_target_pos(const SolverReplayFrame& frame, point pos)
+{
+    for (int i = 0; i < frame.target_count; ++i) {
+        if (frame.targets[i].pos == pos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static char dbg_ai_move_dir(point from, point to)
+{
+    int dx = (int)to.x - (int)from.x;
+    int dy = (int)to.y - (int)from.y;
+
+    if (dx == 0 && dy == 0) {
+        return 'S';
+    }
+    if (dx < 0 && dy == 0) {
+        return 'U';
+    }
+    if (dx > 0 && dy == 0) {
+        return 'D';
+    }
+    if (dx == 0 && dy < 0) {
+        return 'L';
+    }
+    if (dx == 0 && dy > 0) {
+        return 'R';
+    }
+    return 'X';
+}
+
+static void dbg_ai_print_object_move(const SolverReplayFrame* prev,
+                                     const SolverReplayFrame& frame)
+{
+    if (prev == RT_NULL) {
+        rt_kprintf("none delivered=0");
+        return;
+    }
+
+    int common_boxes = (prev->box_count < frame.box_count) ? prev->box_count : frame.box_count;
+    for (int i = 0; i < common_boxes; ++i) {
+        if (!(prev->boxes[i].pos == frame.boxes[i].pos) ||
+            prev->boxes[i].active != frame.boxes[i].active) {
+            rt_kprintf("%c:(%d,%d)->(%d,%d) delivered=%d",
+                       dbg_box_char(frame.boxes[i]),
+                       (int)prev->boxes[i].pos.x,
+                       (int)prev->boxes[i].pos.y,
+                       (int)frame.boxes[i].pos.x,
+                       (int)frame.boxes[i].pos.y,
+                       (!frame.boxes[i].active || dbg_ai_is_target_pos(frame, frame.boxes[i].pos)) ? 1 : 0);
+            return;
+        }
+    }
+
+    int common_bombs = (prev->bomb_count < frame.bomb_count) ? prev->bomb_count : frame.bomb_count;
+    for (int i = 0; i < common_bombs; ++i) {
+        if (!(prev->bombs[i] == frame.bombs[i])) {
+            rt_kprintf("*:(%d,%d)->(%d,%d) delivered=0",
+                       (int)prev->bombs[i].x,
+                       (int)prev->bombs[i].y,
+                       (int)frame.bombs[i].x,
+                       (int)frame.bombs[i].y);
+            return;
+        }
+    }
+
+    if (prev->bomb_count != frame.bomb_count) {
+        rt_kprintf("*:removed delivered=1");
+        return;
+    }
+
+    rt_kprintf("none delivered=0");
+}
+
+static void dbg_ai_print_deltas(const SolverReplayFrame* prev,
+                                const SolverReplayFrame& frame)
+{
+    bool printed = false;
+
+    if (prev == RT_NULL) {
+        rt_kprintf("none");
+        return;
+    }
+
+    int common_boxes = (prev->box_count < frame.box_count) ? prev->box_count : frame.box_count;
+    for (int i = 0; i < common_boxes; ++i) {
+        if (!(prev->boxes[i].pos == frame.boxes[i].pos) ||
+            prev->boxes[i].active != frame.boxes[i].active) {
+            if (printed) {
+                rt_kprintf(";");
+            }
+            rt_kprintf("box:%c:(%d,%d)->(%d,%d):%s->%s",
+                       dbg_box_char(frame.boxes[i]),
+                       (int)prev->boxes[i].pos.x,
+                       (int)prev->boxes[i].pos.y,
+                       (int)frame.boxes[i].pos.x,
+                       (int)frame.boxes[i].pos.y,
+                       prev->boxes[i].active ? "on" : "done",
+                       frame.boxes[i].active ? "on" : "done");
+            printed = true;
+        }
+    }
+
+    int common_bombs = (prev->bomb_count < frame.bomb_count) ? prev->bomb_count : frame.bomb_count;
+    for (int i = 0; i < common_bombs; ++i) {
+        if (!(prev->bombs[i] == frame.bombs[i])) {
+            if (printed) {
+                rt_kprintf(";");
+            }
+            rt_kprintf("bomb:(%d,%d)->(%d,%d)",
+                       (int)prev->bombs[i].x,
+                       (int)prev->bombs[i].y,
+                       (int)frame.bombs[i].x,
+                       (int)frame.bombs[i].y);
+            printed = true;
+        }
+    }
+
+    if (prev->bomb_count != frame.bomb_count) {
+        if (printed) {
+            rt_kprintf(";");
+        }
+        rt_kprintf("bomb_count:%d->%d", prev->bomb_count, frame.bomb_count);
+        printed = true;
+    }
+
+    bool grid_delta_printed = false;
+    int rows = (prev->rows < frame.rows) ? prev->rows : frame.rows;
+    int cols = (prev->cols < frame.cols) ? prev->cols : frame.cols;
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            if (prev->grid[r][c] != frame.grid[r][c]) {
+                if (!grid_delta_printed) {
+                    if (printed) {
+                        rt_kprintf(";");
+                    }
+                    rt_kprintf("grid:");
+                    printed = true;
+                    grid_delta_printed = true;
+                } else {
+                    rt_kprintf(",");
+                }
+                rt_kprintf("(%d,%d)%c>%c", r, c, prev->grid[r][c], frame.grid[r][c]);
+            }
+        }
+    }
+
+    if (!printed) {
+        rt_kprintf("none");
+    }
+}
+
+static const char* dbg_ai_action_name(const SolverReplayFrame* prev,
+                                      const SolverReplayFrame& frame,
+                                      char* object_out)
+{
+    if (object_out != RT_NULL) {
+        *object_out = '-';
+    }
+
+    if (prev == RT_NULL) {
+        return "INIT";
+    }
+
+    int common_boxes = (prev->box_count < frame.box_count) ? prev->box_count : frame.box_count;
+    for (int i = 0; i < common_boxes; ++i) {
+        if (!(prev->boxes[i].pos == frame.boxes[i].pos) ||
+            prev->boxes[i].active != frame.boxes[i].active) {
+            if (object_out != RT_NULL) {
+                *object_out = dbg_box_char(frame.boxes[i]);
+            }
+            return "PUSH_BOX";
+        }
+    }
+
+    int common_bombs = (prev->bomb_count < frame.bomb_count) ? prev->bomb_count : frame.bomb_count;
+    for (int i = 0; i < common_bombs; ++i) {
+        if (!(prev->bombs[i] == frame.bombs[i])) {
+            if (object_out != RT_NULL) {
+                *object_out = '*';
+            }
+            return "PUSH_BOMB";
+        }
+    }
+
+    if (prev->bomb_count != frame.bomb_count) {
+        if (object_out != RT_NULL) {
+            *object_out = '*';
+        }
+        return "EXPLODE";
+    }
+
+    int rows = (prev->rows < frame.rows) ? prev->rows : frame.rows;
+    int cols = (prev->cols < frame.cols) ? prev->cols : frame.cols;
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            if (prev->grid[r][c] != frame.grid[r][c]) {
+                return "EXPLODE";
+            }
+        }
+    }
+
+    if (!(prev->player == frame.player)) {
+        return "MOVE";
+    }
+
+    return "WAIT";
+}
+
+static void dbg_ai_print_frame_line(int frame_idx)
+{
+    if (frame_idx < 0 || frame_idx >= dbg_frame_count) {
+        rt_kprintf("[SDBG_AI] invalid_frame=%d range=0-%d\n",
+                   frame_idx,
+                   (dbg_frame_count > 0) ? (dbg_frame_count - 1) : 0);
+        return;
+    }
+
+    const SolverReplayFrame* prev = (frame_idx > 0) ? &dbg_frames[frame_idx - 1] : RT_NULL;
+    const SolverReplayFrame& frame = dbg_frames[frame_idx];
+    point from = (prev != RT_NULL) ? prev->player : frame.player;
+    char object = '-';
+    const char* action = dbg_ai_action_name(prev, frame, &object);
+    int total_moves = (dbg_frame_count > 0) ? (dbg_frame_count - 1) : 0;
+    int move_dist = dbg_manhattan(from, frame.player);
+    char move_dir = dbg_ai_move_dir(from, frame.player);
+
+    rt_kprintf("[SDBG_AI] step=%d/%d action=%s obj=%c move=%c%d car=(%d,%d)->(%d,%d) obj_move=",
+               frame_idx,
+               total_moves,
+               action,
+               object,
+               move_dir,
+               move_dist,
+               (int)from.x,
+               (int)from.y,
+               (int)frame.player.x,
+               (int)frame.player.y);
+    dbg_ai_print_object_move(prev, frame);
+    rt_kprintf(" delta=");
+    dbg_ai_print_deltas(prev, frame);
+    rt_kprintf(" boxes=");
+    dbg_ai_print_boxes(frame);
+    rt_kprintf(" bombs=");
+    dbg_ai_print_bombs(frame);
+    rt_kprintf(" targets=");
+    dbg_ai_print_targets(frame);
+    rt_kprintf(" status=\"\"");
+    rt_kprintf("\n");
+}
+
+static void dbg_ai_print_header(void)
+{
+    rt_kprintf("[SDBG_AI] schema=v1 coords=g0(row,col) map=%d:%s solved=%d solving=%d frames=%d moves=%d idx=%d truncated=%d\n",
+               dbg_loaded_map,
+               (dbg_loaded_map >= 0) ? map_table[dbg_loaded_map].name : "none",
+               dbg_solved ? 1 : 0,
+               dbg_solving ? 1 : 0,
+               dbg_frame_count,
+               (dbg_frame_count > 0) ? (dbg_frame_count - 1) : 0,
+               dbg_frame_idx,
+               dbg_frames_truncated ? 1 : 0);
+}
+
 static void dbg_build_snapshot_frame(SolverReplayFrame* frame)
 {
     if (frame == RT_NULL) {
@@ -263,7 +709,6 @@ static void dbg_build_snapshot_frame(SolverReplayFrame* frame)
     for (i = 0; i < dbg_cur_bomb_count && i < MAX_BOXES; ++i) {
         local.bombs[i] = dbg_cur_bombs[i];
     }
-
     *frame = local;
 }
 
@@ -413,7 +858,7 @@ static void dbg_solve_thread_entry(void* param)
 
     rt_kprintf("[SDBG] Solving map %d in dry_run mode ...\n", dbg_loaded_map);
 
-#if 1
+#if SDBG_VERBOSE
     rt_kprintf("[SDBG] Reusing shared semantic observation planner in dry_run solve ...\n");
 #endif
     solver->solve();
@@ -429,7 +874,7 @@ static void dbg_solve_thread_entry(void* param)
     rt_kprintf("[SDBG] Solve ended. Replay frames: %d, moves: %d\n",
                dbg_frame_count,
                (dbg_frame_count > 0) ? (dbg_frame_count - 1) : 0);
-#if 1
+#if SDBG_VERBOSE
     if (dbg_frames_truncated) {
         rt_kprintf("[SDBG] WARNING: replay capture truncated at %d frames.\n",
                    DBG_MAX_REPLAY_FRAMES);
@@ -532,7 +977,7 @@ int sdbg_load(int argc, char** argv)
     dbg_reset_to_init();
 
     /* --- Step 4: print raw map text verbatim --- */
-#if 1
+#if SDBG_VERBOSE
     rt_kprintf("--- Raw Map ---\n");
     rt_kprintf("%s", raw_map);
     rt_kprintf("--- End Raw Map ---\n");
@@ -543,7 +988,7 @@ int sdbg_load(int argc, char** argv)
 
     rt_kprintf("[SDBG] Map %s loaded, auto-detected mode: %s\n",
                map_table[idx].name, detected_mode ? "Semantic" : "Classic");
-#if 1
+#if SDBG_VERBOSE
     rt_kprintf("[SDBG] Use 'sdbg_solve' to compute path.\n");
 #endif
     return 0;
@@ -625,21 +1070,6 @@ int sdbg_back(int argc, char** argv)
 
     --dbg_frame_idx;
     dbg_render_grid();
-    return 0;
-}
-
-int sdbg_last(int argc, char** argv)
-{
-    (void)argc;
-    (void)argv;
-    if (dbg_loaded_map < 0 || !dbg_solved || dbg_frame_count <= 0) {
-        rt_kprintf("[SDBG] No solved replay available.\n");
-        return -1;
-    }
-    dbg_auto_playing = false;
-    dbg_frame_idx = dbg_frame_count - 1;
-    dbg_render_grid();
-    rt_kprintf("[SDBG] Jumped to final replay frame.\n");
     return 0;
 }
 
@@ -794,280 +1224,90 @@ int sdbg_info(int argc, char** argv)
     }
 
     rt_kprintf("  Auto-play: %s\n", dbg_auto_playing ? "RUNNING" : "stopped");
-
-    // ----- Algorithm Metrics (基于 replay frames 后处理, 求解链路 0 开销) -----
-    // 设计: 不在 solve() 中插桩, 而在 sdbg_info 调用时遍历已捕获的 dbg_frames
-    //       做 frame-diff 反推路径指标. 真实物理事件 (player 走/箱推/炸墙) 都已
-    //       存在 frames 里. estimated_ms 用经验权重做比赛时间估算, 标定后可调.
-    if (dbg_solved && dbg_frame_count >= 2) {
-        uint32_t moves = 0;          // 玩家走过的格子数
-        uint32_t pushes = 0;          // 推箱次数 (任一 box.pos 变化的帧)
-        uint32_t turns_total = 0;     // 玩家方向改变次数 (含 90° 和 180°)
-        uint32_t bombs = 0;           // 实际触发的爆炸数 (grid '#' 消失的帧)
-        uint32_t push_segments = 0;   // 连续推段数 (用于估算复合推罚)
-        uint32_t push_dir_changes = 0;// 推箱方向变化次数 (上一次推 vs 本次推, 跨 MOVE)
-        int prev_dx = 0, prev_dy = 0;
-        bool in_push_run = false;
-        int last_push_dx = 0, last_push_dy = 0;
-        bool seen_push = false;
-
-        for (int fi = 1; fi < dbg_frame_count; ++fi) {
-            const SolverReplayFrame& a = dbg_frames[fi - 1];
-            const SolverReplayFrame& b = dbg_frames[fi];
-
-            // 玩家位移 (曼哈顿)
-            int dx = b.player.x - a.player.x;
-            int dy = b.player.y - a.player.y;
-            int dist = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
-            moves += dist;
-
-            // 方向变化 (only count if moved this frame)
-            if (dx != 0 || dy != 0) {
-                if ((prev_dx != 0 || prev_dy != 0) &&
-                    (prev_dx != dx || prev_dy != dy)) {
-                    ++turns_total;
-                }
-                prev_dx = dx; prev_dy = dy;
-            }
-
-            // 推箱: 任一 active box 的位置变化
-            bool is_push_this_frame = false;
-            int push_dx = 0, push_dy = 0;
-            for (int k = 0; k < a.box_count && k < b.box_count; ++k) {
-                if (a.boxes[k].active && b.boxes[k].active &&
-                    (a.boxes[k].pos.x != b.boxes[k].pos.x ||
-                     a.boxes[k].pos.y != b.boxes[k].pos.y)) {
-                    is_push_this_frame = true;
-                    push_dx = b.boxes[k].pos.x - a.boxes[k].pos.x;
-                    push_dy = b.boxes[k].pos.y - a.boxes[k].pos.y;
-                    ++pushes;
-                    break;  // 一帧最多一次推 (sokoban 物理)
-                }
-            }
-
-            // 推段/推方向统计 (帧后处理, 求解链路 0 开销)
-            if (is_push_this_frame) {
-                if (!in_push_run) ++push_segments;
-                if (seen_push && (push_dx != last_push_dx || push_dy != last_push_dy)) {
-                    ++push_dir_changes;
-                }
-                last_push_dx = push_dx; last_push_dy = push_dy;
-                seen_push = true;
-                in_push_run = true;
-            } else {
-                in_push_run = false;
-            }
-
-            // 炸墙: grid 中 '#' 变非 '#' 的帧
-            bool wall_removed = false;
-            for (int r = 0; r < a.rows && r < SOLVER_REPLAY_MAX_ROWS && !wall_removed; ++r) {
-                for (int c = 0; c < a.cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
-                    if (a.grid[r][c] == '#' && b.grid[r][c] != '#') {
-                        wall_removed = true;
-                        break;
-                    }
-                }
-            }
-            if (wall_removed) ++bombs;
-        }
-
-        // 推算估 g/score 端的可调代价分量 (与 PLAN_COST_* 对齐)
-        uint32_t compound_cost   = (push_segments > 1) ?
-            (push_segments - 1) * PLAN_COST_COMPOUND_PUSH_PENALTY : 0;
-        uint32_t dir_change_cost = push_dir_changes * PLAN_COST_PUSH_DIR_CHANGE;
-
-        rt_kprintf("  --- Path Quality ---\n");
-        rt_kprintf("  Moves: %u  Pushes: %u  Turns: %u  Bombs: %u\n",
-                   (unsigned)moves, (unsigned)pushes,
-                   (unsigned)turns_total, (unsigned)bombs);
-        rt_kprintf("  PushSeg: %u  PushDirChg: %u  CompoundCost: %u  DirChgCost: %u\n",
-                   (unsigned)push_segments, (unsigned)push_dir_changes,
-                   (unsigned)compound_cost, (unsigned)dir_change_cost);
-    }
-
     rt_kprintf("===============================\n");
     return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/*  sdbg_prof: 子任务 A* 分段计时 (需 SOLVER_PROFILE_SEGMENTS=1)        */
-/* ------------------------------------------------------------------ */
-#if SOLVER_PROFILE_SEGMENTS
-static void dbg_prof_thread_entry(void* param)
+int sdbg_ai(int argc, char** argv)
 {
-    (void)param;
-    const char* map_str = map_table[dbg_loaded_map].data;
-
-    void* mem = solver_malloc(sizeof(SemanticSolver));
-    if (!mem) {
-        rt_kprintf("[PROF] ERROR: solver_malloc failed\n");
-        dbg_solving = false;
-        return;
-    }
-
-    /* 完整镜像 dbg_solve_thread_entry 的已验证 setup, 只把 debug_stats 关掉
-     * (避免串口打印挤进计时), 并在 solve 前后做 prof reset / 打印。 */
-    start_zone_handoff_debug_pause(1u);
-
-    SemanticSolver* solver = new (mem) SemanticSolver(map_str);
-    solver->dry_run = true;
-    solver->debug_stats = false;          /* 不打印, 防止污染计时占比 */
-
-    dbg_save_snapshot(solver);
-    dbg_release_frames();
-    solver->set_replay_capture(dbg_capture_frame, RT_NULL);
-
-    rt_kprintf("[PROF] solving map %d (%s) ... (debug_stats off)\n",
-               dbg_loaded_map, map_table[dbg_loaded_map].name);
-
-    solver_prof_reset();                  /* 使能 DWT + 清零累加器 */
-    uint32_t t0 = solver_prof_now();
-    solver->solve();
-    uint32_t total = solver_prof_now() - t0;
-
-    solver->~SemanticSolver();
-    solver_free(mem);
-    start_zone_handoff_debug_pause(0u);
-
-    dbg_solved  = true;
-
-    static const char* const names[PROF_N] = {
-        "SCAN  (open_list 找最小)",
-        "BFS   (玩家可达)",
-        "DIR   (方向评分)",
-        "EXPAND(扩展, 含 REDUCE)",
-        "  +-> REDUCE(reduce_path_turns)",
-        "GOAL  (goal-dist BFS/子任务)",
-        "SCORE (score_plan_actions)",
-        "[SUBTASK 函数体合计/聚合]",
-        "OUT_MATRIX (外层矩阵, excl subtask)",
-        "OUT_HUNGARIAN (分配)",
-        "OUT_LOOKAHEAD (前瞻, excl subtask)",
-        "OUT_BOMB (bomb/unblock)",
-        "OUT_REPLAY (执行/抓帧)",
-        "OUT_OBS (观察/Phase0/P1)",
-        "OUT_REST (保留/未直接计时)",
-        "SEM_EVAL_TASKS (evaluate_tasks)",
-        "SEM_SELECT_TASK (select_phase2)",
-        "SEM_TASK_LOOP (任务调度外壳)",
-        "SEM_BOMB (Phase2 bomb/chain)",
-        "SEM_EXEC (Phase2 执行)",
-        "SEM_REPLAY (Phase2 抓帧/打印)",
-        "SEM_BUFFER (buffer move)",
-        "OBS_PHASE0 (Phase0/PreID)",
-        "OBS_P1_PLAN (plan observation)",
-        "OBS_P1_MOVE (move/backoff)",
-        "OBS_P1_TURN (turn to observe)",
-        "OBS_P1_ID (ID/dry_run)",
-        "OBS_P1_APPLY (apply/capture)"
-    };
-    /* leaf 合计: 互不重叠的叶子段, 累加趋近 total。
-     *   排除 REDUCE(EXPAND 子集) 与 SUBTASK(聚合, 含 SCAN/BFS/DIR/EXPAND/GOAL)。 */
-    uint32_t leaf_inside = g_solver_prof_cyc[PROF_SCAN] + g_solver_prof_cyc[PROF_BFS]
-                         + g_solver_prof_cyc[PROF_DIR]  + g_solver_prof_cyc[PROF_EXPAND]
-                         + g_solver_prof_cyc[PROF_GOAL];           /* 子任务内已细分 */
-    uint32_t sub_total  = g_solver_prof_cyc[PROF_SUBTASK];        /* 子任务函数体合计 */
-    /* OTHER 拆两半:
-     *   inside_unmeasured = 子任务内未细分(setup + reconstruct_path + node_pool/open_list 增长)
-     *   outside_subtask   = solve 内、子任务外(矩阵构建循环 + Hungarian + 观察模拟 + replay 抓帧 + score) */
-    uint32_t inside_unmeasured = (sub_total > leaf_inside) ? (sub_total - leaf_inside) : 0;
-    uint32_t outside_subtask   = (total > sub_total) ? (total - sub_total) : 0;
-    rt_kprintf("\n[PROF] map %d (%s)  total=%u cyc  (~%u us @600MHz)\n",
-               dbg_loaded_map, map_table[dbg_loaded_map].name, total, total / 600);
-    for (int i = 0; i < PROF_N; ++i) {
-        uint32_t pct = total ? (uint32_t)((uint64_t)g_solver_prof_cyc[i] * 100 / total) : 0;
-        rt_kprintf("  %-32s %10u cyc  %3u%%  (n=%u)\n",
-                   names[i], g_solver_prof_cyc[i], pct, g_solver_prof_cnt[i]);
-    }
-    /* 把旧的 OTHER 拆成两半, 钉死它的来源(SUBTASK 聚合与叶子段不重复计数): */
-    rt_kprintf("  -- OTHER 拆分 (SCAN/BFS/DIR/EXPAND/GOAL 之外的全部) --\n");
-    rt_kprintf("  %-32s %10u cyc  %3u%%   (setup + reconstruct_path + 容器增长)\n",
-               "OTHER-子任务内(未细分)", inside_unmeasured,
-               total ? (uint32_t)((uint64_t)inside_unmeasured * 100 / total) : 0);
-    rt_kprintf("  %-32s %10u cyc  %3u%%   (矩阵/Hungarian/观察/replay; 含上面 SCORE)\n",
-               "OTHER-子任务外(solve 层)", outside_subtask,
-               total ? (uint32_t)((uint64_t)outside_subtask * 100 / total) : 0);
-
-    uint32_t out_named = g_solver_prof_cyc[PROF_OUT_MATRIX]
-                       + g_solver_prof_cyc[PROF_OUT_HUNGARIAN]
-                       + g_solver_prof_cyc[PROF_OUT_LOOKAHEAD]
-                       + g_solver_prof_cyc[PROF_OUT_BOMB]
-                       + g_solver_prof_cyc[PROF_OUT_REPLAY]
-                       + g_solver_prof_cyc[PROF_OUT_OBS]
-                       + g_solver_prof_cyc[PROF_SEM_EVAL_TASKS]
-                       + g_solver_prof_cyc[PROF_SEM_SELECT_TASK]
-                       + g_solver_prof_cyc[PROF_SEM_TASK_LOOP]
-                       + g_solver_prof_cyc[PROF_SEM_BOMB]
-                       + g_solver_prof_cyc[PROF_SEM_EXEC]
-                       + g_solver_prof_cyc[PROF_SEM_REPLAY]
-                       + g_solver_prof_cyc[PROF_SEM_BUFFER]
-                       + g_solver_prof_cyc[PROF_OBS_PHASE0]
-                       + g_solver_prof_cyc[PROF_OBS_P1_PLAN]
-                       + g_solver_prof_cyc[PROF_OBS_P1_MOVE]
-                       + g_solver_prof_cyc[PROF_OBS_P1_TURN]
-                       + g_solver_prof_cyc[PROF_OBS_P1_ID]
-                       + g_solver_prof_cyc[PROF_OBS_P1_APPLY];
-    uint32_t out_rest = (outside_subtask > out_named) ? (outside_subtask - out_named) : 0;
-    rt_kprintf("  -- OTHER-外细分 (exclusive; solve_subtask_by_pos 自动暂停外层计时) --\n");
-    rt_kprintf("  %-32s %10u cyc  %3u%%\n", "OUT_SUM(命名段合计)", out_named,
-               total ? (uint32_t)((uint64_t)out_named * 100 / total) : 0);
-    rt_kprintf("  %-32s %10u cyc  %3u%%\n", "OUT_REST(未命名残差)", out_rest,
-               total ? (uint32_t)((uint64_t)out_rest * 100 / total) : 0);
-    rt_kprintf("  %-32s %10u cyc  %3u%%\n", "OUT_UNACCOUNTED(负值截0)",
-               (out_named > outside_subtask) ? (out_named - outside_subtask) : 0,
-               total ? (uint32_t)((uint64_t)((out_named > outside_subtask) ? (out_named - outside_subtask) : 0) * 100 / total) : 0);
-    if (g_solver_prof_cnt[PROF_SCAN] == 0) {
-        rt_kprintf("[PROF] 警告: 各段计数为 0 -> 本次 solve 没走到 solve_subtask_by_pos "
-                   "(可能 map 由其它路径求解, 或 solve 提前返回)。\n");
-    }
-
-    dbg_reset_to_init();
-    dbg_solving = false;
-}
-
-int sdbg_prof(int argc, char** argv)
-{
-    (void)argc; (void)argv;
-    rt_kprintf("[PROF] cmd entered (SOLVER_PROFILE_SEGMENTS=1)\n");
     if (dbg_loaded_map < 0) {
-        rt_kprintf("[PROF] No map loaded. Use 'sdbg_load <N>' first.\n");
+        rt_kprintf("[SDBG_AI] No map loaded. Use 'sdbg_load <N>' first.\n");
         return -1;
     }
-    if (dbg_solving) {
-        rt_kprintf("[PROF] Busy.\n");
+    if (!dbg_solved) {
+        rt_kprintf("[SDBG_AI] Not solved yet. Run 'sdbg_solve' first and wait for completion.\n");
         return -1;
     }
-    dbg_solved   = false;
-    dbg_solving  = true;
-    dbg_release_frames();
-    rt_thread_t tid = rt_thread_create("sdbgprof", dbg_prof_thread_entry,
-                                       RT_NULL, 65536, 20, 10);
-    if (tid != RT_NULL) {
-        rt_thread_startup(tid);
-    } else {
-        rt_kprintf("[PROF] ERROR: failed to create prof thread\n");
-        dbg_solving = false;
+    if (dbg_frame_count <= 0 || dbg_frames == RT_NULL) {
+        rt_kprintf("[SDBG_AI] No replay frames captured.\n");
         return -1;
     }
-    return 0;
+
+    if (argc < 2 || strcmp(argv[1], "cur") == 0) {
+        dbg_ai_print_header();
+        dbg_ai_print_frame_line(dbg_frame_idx);
+        return 0;
+    }
+
+    if (strcmp(argv[1], "next") == 0) {
+        if (dbg_frame_idx < dbg_frame_count - 1) {
+            ++dbg_frame_idx;
+        }
+        dbg_ai_print_header();
+        dbg_ai_print_frame_line(dbg_frame_idx);
+        return 0;
+    }
+
+    if (strcmp(argv[1], "all") == 0) {
+        dbg_ai_print_header();
+        for (int i = 0; i < dbg_frame_count; ++i) {
+            dbg_ai_print_frame_line(i);
+        }
+        return 0;
+    }
+
+    if (strcmp(argv[1], "range") == 0) {
+        if (argc < 4) {
+            rt_kprintf("Usage: sdbg_ai range <start> <end>\n");
+            return -1;
+        }
+        int start = dbg_parse_nonnegative_int(argv[2], -1);
+        int end = dbg_parse_nonnegative_int(argv[3], -1);
+        if (start < 0 || end < 0 || start >= dbg_frame_count || end >= dbg_frame_count || start > end) {
+            rt_kprintf("[SDBG_AI] Invalid range %d-%d (valid 0-%d)\n",
+                       start, end, dbg_frame_count - 1);
+            return -1;
+        }
+        dbg_ai_print_header();
+        for (int i = start; i <= end; ++i) {
+            dbg_ai_print_frame_line(i);
+        }
+        return 0;
+    }
+
+    int frame_idx = dbg_parse_nonnegative_int(argv[1], -1);
+    if (frame_idx >= 0 && frame_idx < dbg_frame_count) {
+        dbg_ai_print_header();
+        dbg_ai_print_frame_line(frame_idx);
+        return 0;
+    }
+
+    rt_kprintf("Usage: sdbg_ai [cur|next|all|range <start> <end>|<frame_idx>]\n");
+    return -1;
 }
-#endif /* SOLVER_PROFILE_SEGMENTS */
 
 /* ------------------------------------------------------------------ */
 /*  MSH Command Export                                                 */
 /* ------------------------------------------------------------------ */
 MSH_CMD_EXPORT(sdbg_list,  List available maps for solver debug);
-MSH_CMD_EXPORT(sdbg_load,  Load map N for debug: sdbg_load <0-15>);
+MSH_CMD_EXPORT(sdbg_load,  Load map N for debug: sdbg_load <0-N-1>);
 MSH_CMD_EXPORT(sdbg_solve, Solve loaded map in dry_run mode);
 MSH_CMD_EXPORT(sdbg_step,  Step forward one captured replay frame);
 MSH_CMD_EXPORT(sdbg_back,  Step backward one captured replay frame);
-MSH_CMD_EXPORT(sdbg_last,  Jump directly to the final captured replay frame);
 MSH_CMD_EXPORT(sdbg_auto,  Auto-play captured replay frames: sdbg_auto [interval_ms]);
 MSH_CMD_EXPORT(sdbg_stop,  Stop auto-play);
 MSH_CMD_EXPORT(sdbg_reset, Reset replay to initial state);
 MSH_CMD_EXPORT(sdbg_info,  Show current debug session info);
-#if SOLVER_PROFILE_SEGMENTS
-MSH_CMD_EXPORT(sdbg_prof,  Profile solve segments: sdbg_load <N> then sdbg_prof);
-#endif
+MSH_CMD_EXPORT(sdbg_ai,    Print AI-readable replay state: sdbg_ai [cur|next|all|range a b|idx]);
 
 #endif /* SDBG_ENABLED — 整个 solver_debug 模块门控收尾 */

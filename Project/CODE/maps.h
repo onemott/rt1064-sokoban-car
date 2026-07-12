@@ -21,21 +21,6 @@
 #define SDBG_ENABLED 1
 #endif
 
-/* SDBG_VERBOSE controls high-frequency solver traces independently from the
- * project-wide RTT log switch. Formal elapsed captures use RTT_LOG_ENABLED=0,
- * SDBG_VERBOSE=0 and SDBG_PERF_ALWAYS=1. */
-#ifndef SDBG_VERBOSE
-#define SDBG_VERBOSE 0
-#endif
-
-#ifndef SDBG_PERF_ALWAYS
-#define SDBG_PERF_ALWAYS 1
-#endif
-
-#ifdef SDBG_MINIMAL_OUTPUT
-#error "SDBG_MINIMAL_OUTPUT is obsolete; use SDBG_VERBOSE with inverse semantics"
-#endif
-
 /* SDBG_SINGLE_MAP — 验证开关 (默认 0, 关闭)。
  *   =1: 启用"单张固定内联图"验证模式, 自动停用重构后的多图 + ncache 隔离机制
  *       (下方 #else 分支整段不编译)。用于实验: 同一副图 solve 耗时能否随地图数据量
@@ -93,21 +78,22 @@ static const SdbgMap sdbg_maps[] = {
 #pragma clang section rodata="SDRAM_NonCacheable"
 #endif
 static const SdbgMap sdbg_maps[] = {
-
-	{ "map_0",
-		"################\r\n"
-		"#-------#--#####\r\n"
-		"#-----B---#-####\r\n"
-		"#-*#--C---#-#--#\r\n"
-		"#-###1####-----#\r\n"
-		"#@---#--*------#\r\n"
-		"#---#----------#\r\n"
-		"##------A------#\r\n"
-		"#--2-##---#0---#\r\n"
-		"#------#-#-----#\r\n"
-		"#-----------#--#\r\n"
-		"################\r\n"
-	},
+    /* map_1 .. map_8: 沿用当前手动调好的内容 (map_1=原 map_box 的 D 版)。
+     * map_9 .. map_20: 取自 old_code(chucuo) sdbg_maps, 仅补齐到 20 张。 */
+		{ "map_0",
+				"################\r\n"
+				"#-------#--#####\r\n"
+				"#-----B---#-####\r\n"
+				"#-*#--C---#-#--#\r\n"
+				"#-###1####-----#\r\n"
+				"#@---#--*------#\r\n"
+				"#---#----------#\r\n"
+				"##------A------#\r\n"
+				"#--2-##---#0---#\r\n"
+				"#------#-#-----#\r\n"
+				"#-----------#--#\r\n"
+				"################\r\n"
+		},
     { "map_1",
         "################\r\n"
         "#----#-2-----###\r\n"
@@ -514,7 +500,7 @@ static const SdbgMap sdbg_maps[] = {
         "#--------#-----#\r\n"
         "################\r\n"
     },
-	{ "map_30",
+		{ "map_30",
         "################\r\n"
         "#-----------...#\r\n"
         "#--$$---########\r\n"
@@ -528,7 +514,7 @@ static const SdbgMap sdbg_maps[] = {
         "#----#####-----#\r\n"
         "################\r\n"
     },
-	{ "map_31",
+		{ "map_31",
         "################\r\n"
         "#----.###--#####\r\n"
         "#-----.#*-#$#*-#\r\n"
@@ -543,18 +529,18 @@ static const SdbgMap sdbg_maps[] = {
         "################\r\n"
     },
 		{ "map_32",
-		"################\r\n"
-		"#--------------#\r\n"
-		"#---####-----#-#\r\n"
-		"#-------$###..-#\r\n"
-		"#------##*-#---#\r\n"
-		"#@###--#---#---#\r\n"
-		"#---------#----#\r\n"
-		"#------.-----#-#\r\n"
-		"#--$-####------#\r\n"
-		"#----------#$--#\r\n"
-		"#----#-----*#--#\r\n"
-		"################\r\n"
+				"################\r\n"
+				"#--------------#\r\n"
+				"#---####-----#-#\r\n"
+				"#-------$###..-#\r\n"
+				"#------##*-#---#\r\n"
+				"#@###--#---#---#\r\n"
+				"#---------#----#\r\n"
+				"#------.-----#-#\r\n"
+				"#--$-####------#\r\n"
+				"#----------#$--#\r\n"
+				"#----#-----*#--#\r\n"
+				"################\r\n"
 		},
 		{ "map_33",
 				"################\r\n"
@@ -674,11 +660,11 @@ static const SdbgMap sdbg_maps[] = {
 				"#-------#------#\r\n"
 				"#-------#-*----#\r\n"
 				"#-------A------#\r\n"
-				"#@--------##--#\r\n"
-				"#---C--1-0-----#\r\n"
+				"#@---#######--#\r\n"
+				"#---C--1#0-----#\r\n"
 				"#-------#-*----#\r\n"
-				"#--##*--#B###--#\r\n"
-				"#-------#------#\r\n"
+				"#--##*###B###--#\r\n"
+				"#----#--#------#\r\n"
 				"#----#2-#------#\r\n"
 				"################\r\n"
 		},
@@ -765,7 +751,7 @@ static const SdbgMap sdbg_maps[] = {
 #if SDBG_SINGLE_MAP
 #define SDBG_DEFAULT_MAP_IDX 0
 #else
-#define SDBG_DEFAULT_MAP_IDX 0
+#define SDBG_DEFAULT_MAP_IDX 3
 #endif
 
 /* 编译期护栏: 数字 alias 按两位数设计, 地图数不得超过 99 */
