@@ -9,7 +9,7 @@
 
 ### Verification
 
-- ARMCLANG V6.24 全量 Rebuild：`Code=452212, RO=58220, RW=1044, ZI=2896876`，`0 Error(s), 0 Warning(s)`；静态回查确认 `main=19`、`buzzer=12`、`omvpath=18`，`git diff --check` 通过。
+- 纳入当前工作区用户修改后的 ARMCLANG V6.24 全量 Rebuild：`Code=452220, RO=58220, RW=1044, ZI=2896876`，`0 Error(s), 0 Warning(s)`；静态回查确认 `main=19`、`buzzer=12`、`omvpath=18`，`git diff --check` 通过。
 - 遵守项目测试边界，本次不烧录、不运行车上脚本或仿真；实际抢占顺序和按键/UI 响应留待板端 `list_thread` 与比赛流程回归确认。
 
 ## yizhi 覆盖态四项安全恢复 - 2026-07-12
