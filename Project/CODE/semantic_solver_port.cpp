@@ -3,34 +3,19 @@
 #include "fault_monitor.h"
 #include "serial_uart.h"
 #include "semantic_manual_bridge.h"
-// 鐟欐帒瀹抽悳顖氭皑娴ｅ秹妲??????: 閺冨娴嗙€瑰本鍨??? 鐟欐帒瀹崇拠顖氭▕ < 濮濄倕鈧厧姘???閸掗缍?;
-// 娑旂喓鏁ゆ禍搴″灲???閸掓繂顫愮拠顖氭▕ < 濮濄倕鈧厧鍨捄瀹犵箖閺冨娴????
-// 閸???2.0f 鐎涙娼??? 2026-06-03 閺€閫涜礋鐎瑰繋绌舵禍搴ｇ埠娑撯偓鐠嬪啫寮???
-// 娑撳孩绱撶粔鏄徦夐崑璺ㄦ畱 TURN_DRIFT_RETURN_THRESHOLD_DEG (鐠囶厺绠熸稉宥呮倱) 閸氬嫯鍤滈悪顒傜彌???
-#define TURN_ARRIVAL_THRESHOLD_DEG  (0.5f)
 
-// 娴滃本顐奸崣鎴ｆ簠???current_angle 濠曞倻些鐞涖儱浼????: 缁楊兛绔撮崗铏腹鐎瑰苯鎮楅梽鈧摶杞板崕娴兼碍婀佺槐顖濐吀濠曞倻些,
-// 娴滃本顐奸崣鎴ｆ簠閸撳秴婀?current_angle 娑撳﹥澧滈崝銊ュ娑撯偓???bias, 鐠佲晜鏌婇懜顏勬倻閺囧瓨甯???閻椻晝鎮婇惇??????
-// 濮???= 瀵扳偓 - 閺傜懓鎮?妞ょ儤妞?????? 鐠???= 瀵扳偓+ 閺傜懓鎮?闁棙妞???鐞???
-// 2026-06-03 閺嗗倸鐣?+3.0鎺?(閸忓厖绔撮幒銊ョ暚閸氬海娲板ù瀣簠婢舵潙浜稿锔惧 3鎺? 閻滄澘婧€闂呭繑妞??????
-// 閼煎啫娲垮楦款唴 [-5.0, +5.0], 鐡掑懓绻?鍗?鎺?妞嬪酣娅撴潏鍐ㄣ亣; 鐠佸彞璐?0.0f 閸楀啿鍙ч梻顓∷夐崑???
+#define TURN_ARRIVAL_THRESHOLD_DEG  (0.2f)
+
+
 //#define SECOND_DEPARTURE_ANGLE_BIAS_DEG  (3.2f)
 //------------------------------------------------
 #define SECOND_DEPARTURE_ANGLE_BIAS_DEG  (0.0f)
 
-// 2026-06-05: turn_to_face_static 闁氨鏁ら崑蹇曠枂 (???鐎圭偤妾弮瀣祮閺傜懓鎮?+ 鐟欐帒瀹?閸掑棛琚?.
-//   閻╊喚娈? 閸︺劏鐨?turn_to_angle 娑斿澧? ???current_angle 閹靛濮╅崑蹇曠枂, 鐞涖儱浼╅梽鈧摶杞板崕缁夘垰鍨庡鍌溞?
-//         鐎佃壈鍤???閻╊喗鐖???N鎺?鐎圭偤妾???N鎺?鍗?drift"闂傤噣顣?
-//   鐟欙箑褰? turn_to_face_static 缁犳鍤?physical_target ??? 鐠侊紕鐣?delta 楠炶埖瀵滈弬鐟版倻+鐟欐帒瀹抽崚鍡欒.
-//   鐟曞棛娲? 娴犵粯鍓?current_angle 鐠ч鍋?+ 娴犵粯鍓?4 娑擃亜鐔€???target (0, 鍗?0, 180) 缂佸嫬鎮?
-//   閼煎啫娲垮楦款唴 [-5.0, +5.0]; 鐠佸彞璐?0.0f 閸楀啿鍙ч梻顓☆嚉 case 鐞涖儱浼?
-//   閸欘亜婀禒璇插閹笛嗩攽闁炬崘鐭鹃悽鐔告櫏 (turn_to_face_static 鐠侯垰绶?;
-//   娑撳秴濂???solver_test_turn_angle_only 濞村鐦崗銉ュ經, 閸氬氦鈧懐娲块幒銉ㄧ殶 turn_to_angle.
-//   娑撳秷娴?(|delta| < 0.5鎺?: 娑撳秷藟???
-#define TURN_FACE_BIAS_90_CW_DEG     (0.75f)  // 妞ょ儤妞???90鎺?閺冨娴??? current_angle -= 濮???
-#define TURN_FACE_BIAS_90_CCW_DEG    (0.8f)   // 闁棙妞???90鎺?閺冨娴??? current_angle += 濮???
-#define TURN_FACE_BIAS_180_CW_DEG    (1.0f)   // 妞ょ儤妞???180鎺?閺冨娴??? current_angle -= 濮???
-#define TURN_FACE_BIAS_180_CCW_DEG   (1.0f)   // 闁棙妞???180鎺?閺冨娴??? current_angle += 濮???
+
+#define TURN_FACE_BIAS_90_CW_DEG     (0.0f)
+#define TURN_FACE_BIAS_90_CCW_DEG    (0.0f)   // 闁棙妞???90鎺?閺冨娴??? current_angle += 濮???
+#define TURN_FACE_BIAS_180_CW_DEG    (0.0f)   // 妞ょ儤妞???180鎺?閺冨娴??? current_angle -= 濮???
+#define TURN_FACE_BIAS_180_CCW_DEG   (0.0f)   // 闁棙妞???180鎺?閺冨娴??? current_angle += 濮???
 //------------------------------------------------
 
 extern "C" {
@@ -19225,7 +19210,6 @@ void SemanticSolver::classic_solve_phase2() {
     
     bool solved = false;
     
-    // 缂備胶鍠嶇粩瀛樻媴鐠恒劍鏆忛悹鎰典簻缁洪箖宕氶崱妯荤儲 + 闂佹彃绉烽～澶愬礆?
     solver_log("Classic: using greedy assignment (N=%d)", active_count);
     uint32_t t_core_start = debug_stats ? rt_tick_get() : 0;
     solved = classic_solve_greedy();

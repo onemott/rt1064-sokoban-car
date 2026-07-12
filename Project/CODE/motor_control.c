@@ -42,23 +42,25 @@ void motor_1_pwm(int16 pwm) {
 
 void motor_2_pwm(int16 pwm) {
   pwm = func_limit(pwm, 8000);
-	  if (pwm > 0) {
-    gpio_set(C7, 0);//左后轮逆时针转动
-    pwm_duty(PWM2_MODULE0_CHA_C6, pwm);
+
+  if (pwm > 0) {
+    gpio_set(C8, 0);//左后轮逆时针转动
+    pwm_duty(PWM2_MODULE2_CHB_C11, pwm);
   } else {
-    gpio_set(C7, 1);
-    pwm_duty(PWM2_MODULE0_CHA_C6, -pwm);
+    gpio_set(C8, 1);
+    pwm_duty(PWM2_MODULE2_CHB_C11, -pwm);
   }
 }
 
 void motor_3_pwm(int16 pwm) {
   pwm = func_limit(pwm, 8000);
-	  if (pwm > 0) {
-    gpio_set(C8, 1);//右后轮逆时针转动
-    pwm_duty(PWM2_MODULE2_CHB_C11, pwm);
+
+  if (pwm > 0) {
+    gpio_set(C7, 0);//右后轮逆时针转动
+    pwm_duty(PWM2_MODULE0_CHA_C6, pwm);
   } else {
-    gpio_set(C8, 0);
-    pwm_duty(PWM2_MODULE2_CHB_C11, -pwm);
+    gpio_set(C7, 1);
+    pwm_duty(PWM2_MODULE0_CHA_C6, -pwm);
   }
 }
 // 演示线程：三路电机先正转，再反转，再低速，最后停止
