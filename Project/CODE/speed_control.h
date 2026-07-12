@@ -179,6 +179,11 @@ void speed_pid_apply_direction(int dir);
 //   [4] 用字面量同 g_speed_pid_params_dir, 避免本头被未含 motion_model.h 的 TU 直接包含时编译失败.
 extern float g_speed_setpoint_bias_dir[4][4];
 
+// 2026-07-13 [speed-static-ff] 逐方向、逐轮静摩擦 PWM 前馈表 [direction][wheel].
+//   行顺序 FORWARD/BACKWARD/LEFT/RIGHT，列顺序 LF/RF/LB/RB，单位 PWM。
+//   参数填非负幅值，实际符号跟随该轮 Target；默认全 0，不改变当前行为。
+extern float g_speed_static_ff_pwm[4][4];
+
 /* 速度环增强：前馈增益 + 交叉耦合增益 (2026-06-02)
  * 调参起步：g_speed_ff_gain=10.0f, g_speed_cc_gain=0.15f
  * 详见 speed_control.c 顶部注释 */
@@ -200,6 +205,7 @@ float pid_tuning_get_wheel_target(PidTuningWheel wheel);
 float pid_tuning_get_wheel_feedback(PidTuningWheel wheel);
 float pid_tuning_get_wheel_error(PidTuningWheel wheel);
 float pid_tuning_get_wheel_output(PidTuningWheel wheel);
+int16 speed_control_get_applied_pwm(PidTuningWheel wheel);
 float pid_tuning_get_common_speed_target(void);
 int pid_tuning_speed_step_direction(void);
 const char *pid_tuning_speed_step_direction_name(void);

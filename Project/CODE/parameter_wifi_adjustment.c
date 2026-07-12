@@ -756,7 +756,7 @@ void pwa_osc_sample(void)
         slot[4] = (float)wheel;
         slot[5] = (float)pid_tuning_speed_step_is_running();
         slot[6] = (float)pid_tuning_speed_step_remaining_ms();
-        slot[7] = 0.0f;
+        slot[7] = (float)speed_control_get_applied_pwm(wheel);
     }
 #elif PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_IMU_RAW
     {

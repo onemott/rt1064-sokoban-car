@@ -113,7 +113,7 @@
     ch4: wheel id (0=LF, 1=RF, 2=LB, 3=RB)
     ch5: step running (0/1)
     ch6: remaining_ms
-    ch7: reserved (固定 0)
+    ch7: applied PWM (PID + 动态前馈 + 静摩擦前馈后的实际电机输出)
     注: 观察轮由 speed_control.h::PID_TUNING_SPEED_STEP_VIEW_WHEEL 选择,
         可独立于 PID_TUNING_SELECTED_WHEEL.
 
@@ -496,5 +496,39 @@
   - zf_device_ips200pro.c        : IPS200PRO 屏幕 (label_printf/page_create/set_direction)
   - isr.c                        : PIT_CH0 5ms 中断 (pwa_osc_sample)
   - WIFI_SPI.c                   : wifi_spi_demo (PWA=1 创建 pwa 线程 + TCP 连接)
+
+十五、平移起步静摩擦 PWM 前馈 (speed-static-ff)
+  1. 参数接口位置:
+     - Project/CODE/speed_control.c::g_speed_static_ff_pwm[4][4]
+     - 行顺序: FORWARD / BACKWARD / LEFT / RIGHT
+     - 列顺序: LF / RF / LB / RB
+     - 单位: PWM 幅值；只填非负数，代码按该轮 ref_target 自动添加正负号
+     - 当前默认 4x4 全 0，等价于未启用补偿；平移问题先只填写 LEFT / RIGHT 两行
+  2. 结构开关:
+     - SPEED_STATIC_FF_ENABLED=1: 编译静摩擦前馈结构；全零参数仍无行为变化
+     - SPEED_STATIC_FF_TUNING_ENABLED=0: PID 独占调参时绕开补偿，先测纯 PID 基线
+     - 测 kS 对比时临时设 SPEED_STATIC_FF_TUNING_ENABLED=1；完成后恢复 0，正式
+       PID_TUNING_MODE_NONE 运行仍会使用参数表
+  3. 输出公式:
+       applied_pwm = PID_out + accel_ff + sign(ref_target) * static_ff_pwm
+     补偿不写回增量式 PID 的 Out；ref_target=0 时 static_ff_pwm 自动为 0。
+     wifi_display_speed_loop_debug 中 out 是 PID 内部输出，pwm 是实际送给电机的输出；
+     默认 SPEED_FF_ENABLED=0 时，两者差值就是静摩擦前馈（未触发限幅时）。
+  4. 基线测量 (LEFT 和 RIGHT 必须分开):
+     a) g_speed_static_ff_pwm 保持全 0，SPEED_STATIC_FF_TUNING_ENABLED=0；
+     b) PID_TUNING_SELECTED_MODE 设 WHEEL_SPEED，TARGET_MODE 设 ALL；
+     c) 用 SWITCH3 选择 LEFT/RIGHT，KEY4 触发四轮同向阶跃；
+     d) 对每轮记录反馈连续两拍非零时的 |pwm|，重复多次取中位数，得到该方向
+        LF/RF/LB/RB 的起转阈值 T_i；不要用单拍编码器毛刺作为起转点。
+  5. 生成初始补偿:
+     - 取该方向四轮起转阈值的最小值 T_min；
+     - 每轮初值 kS_i = T_i - T_min；最早起转轮为 0，越晚起转的轮补偿越大；
+     - 把四个非负 kS_i 写入对应 LEFT 或 RIGHT 行，不改 PID、setpoint bias、CC；
+     - 临时设 SPEED_STATIC_FF_TUNING_ENABLED=1，重复 KEY4 阶跃比较四轮首次非零反馈时刻。
+  6. 收敛与安全检查:
+     - 每次只改一轮，目标是缩小首次有效反馈的拍数差，不追求四轮 PWM 数字相等；
+     - 起步同步后检查目标归零无爬行、左右反向切换无反冲、持续平移不新增跑偏；
+     - 若稳态开始跑偏，优先减小对应 kS，不要再叠加 g_speed_setpoint_bias_dir 掩盖；
+     - 紧急回退: 对应行恢复全 0，或将 SPEED_STATIC_FF_ENABLED 置 0。
 
 ==============================================================

@@ -1,5 +1,24 @@
 # Changelog
 
+## 速度环逐轮静摩擦 PWM 前馈 - 2026-07-13
+
+### Added
+
+- 在 5ms 轮速内环的 PID 输出后、电机驱动前新增 `g_speed_static_ff_pwm[4][4]`，按 `FORWARD/BACKWARD/LEFT/RIGHT x LF/RF/LB/RB` 提供逐方向逐轮的静摩擦 PWM 前馈；实际符号跟随轮速目标，目标为零时不注入，默认 16 项全为 `0.0f`，未替用户填写任何补偿系数。
+- 新增 `SPEED_STATIC_FF_ENABLED` 结构总开关和 `SPEED_STATIC_FF_TUNING_ENABLED` 调参门；默认 PID 独占调参绕开补偿，可临时打开后用 KEY4 四轮阶跃比较 LEFT/RIGHT 起步同步。
+- 新增 `speed_control_get_applied_pwm()`，WiFi 速度环调试页的 `pwm` 改为实际电机输出；PWA 单轮速度阶跃布局保留 `ch3=PID Out`，并用 `ch7` 输出补偿后的 applied PWM。
+
+### Changed
+
+- 动态加速度前馈改为局部输出合成项，不再逐拍写回增量式 PID 的 `Out`；加速/刹车判定改为比较目标幅值，避免负轮速目标起步被误判为刹车。当前 `SPEED_FF_ENABLED=0`，默认固件不启用该动态前馈。
+- 参数说明补充起转阈值法：LEFT/RIGHT 分开测四轮连续有效反馈时的 `|pwm|`，以 `kS_i = T_i - min(T)` 生成初值，每次只由用户调整一轮，并检查归零爬行、反向反冲和持续平移跑偏。
+
+### Verification
+
+- 默认配置 (`PWA_ENABLED=0`, `IPS200PRO_ALARM_ONLY_ENABLED=1`) ARMCLANG V6.24 全量 Rebuild：`Code=447012, RO=59792, RW=1028, ZI=2896892`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`B560B6089B1FFABC7F73154EF8953BDD070CE2C07F9DC509C9004845D679D695`。
+- 临时兼容配置 (`PWA_ENABLED=1`, `IPS200PRO_ALARM_ONLY_ENABLED=0`) 全量 Rebuild：`Code=460932, RO=61760, RW=1160, ZI=2896760`，`0 Error(s), 0 Warning(s)`；验证新增 PWA `ch7` 分支参与编译后，最终源码已恢复默认开关并重新构建。
+- `git diff --check` 通过；未修改 PID、`MAX_*`、profile、setpoint bias、CC 或任何现有系数。按项目测试边界未烧录、未运行车上脚本或仿真，LEFT/RIGHT 四轮起转阈值及最终 `kS` 留待用户实板测定。
+
 ## IPS200PRO 报警专用单页显示 - 2026-07-13
 
 ### Fixed

@@ -15,7 +15,7 @@ ALIGN(RT_ALIGN_SIZE)
  *         修正量被放大 200x (2) 跟角度环冲突: 角度 PID 激活时 v4 几乎一直触发。
  *         3 个 bug 叠加 + 省赛 3 天倒计时,省赛期间彻底不上 v4。
  *
- * 方案1 (FF)：PWM_out += g_speed_ff_gain * dTarget/dt
+ * 方案1 (FF)：applied_pwm = PID_out + g_speed_ff_gain * dTarget/dt
  *        —— 把目标值变化率作为前馈,让所有轮子在加速段拿到"等量基础推力"
  * 方案3 (CC, v0 写法)：PID_err += g_speed_cc_gain * (avg_feedback - this_feedback)
  *        —— 全 4 轮均值作为同步锚。横向平移会有 1-2cm 漂移,已知接受,
@@ -86,6 +86,15 @@ ALIGN(RT_ALIGN_SIZE)
  *   调参靠观察: 直线跑偏方向 → 给偏慢/欠力轮加正 bias, 或给偏快/过力轮加负 bias. */
 #define SPEED_SETPOINT_BIAS_ENABLED  (1)       /* 总开关：1=启用，0=禁用 (默认开, 表全0=无作用) */
 #define SPEED_BIAS_GATE_THRESH       (0.05f)   /* 车身平移速度 L1 范数门限 (m/s), 低于此视为停车/纯旋转 */
+
+/* 2026-07-13 [speed-static-ff] 逐方向、逐轮静摩擦 PWM 前馈.
+ *   注入点位于增量式速度 PID 之后、电机 PWM 之前，不改变轮速 Target:
+ *     applied_pwm = PID_out + accel_ff + sign(ref_target) * static_ff_pwm.
+ *   参数是非负 PWM 幅值，目标为 0 时不注入。默认 4x4 全 0，运行行为不变。
+ *   PID 独占调参默认绕开；测完纯 PID 后，可临时打开 TUNING_ENABLED 对比起步同步。 */
+#define SPEED_STATIC_FF_ENABLED         (1)  /* 结构总开关；表全 0 时无行为变化 */
+#define SPEED_STATIC_FF_TUNING_ENABLED  (0)  /* 1=KEY4 速度阶跃也注入；0=调参模式保持纯 PID */
+
 // --- Wheel PID auto-zero (停车归零) ---
 // 增量式 PID 没有"停车归零"路径：Out 会按 Kp*Δe + Ki*e 累加，停稳后靠
 // 编码器反馈慢慢收敛，但 Ki 的小残量 + 编码器零点漂移会让 Out 卡在一个
@@ -153,7 +162,24 @@ float g_speed_setpoint_bias_dir[SPEED_PID_DIR_COUNT][4] = {
     /* SPEED_PID_DIR_RIGHT — 右平移 */
     { 0.0f, 0.0f, 0.0f, 0.0f },
 };
+
+/* 2026-07-13 [speed-static-ff] 静摩擦 PWM 前馈表 [direction][wheel].
+ *   行: FORWARD/BACKWARD/LEFT/RIGHT；列: LF/RF/LB/RB；单位: PWM。
+ *   每项填写非负幅值，实际正负由该轮 ref_target 决定。当前先调 LEFT/RIGHT 两行。
+ *   参数仅由用户根据实车起步阈值填写；全 0 表示严格关闭补偿。 */
+float g_speed_static_ff_pwm[SPEED_PID_DIR_COUNT][4] = {
+    /* SPEED_PID_DIR_FORWARD */
+    { 0.0f, 0.0f, 0.0f, 0.0f },
+    /* SPEED_PID_DIR_BACKWARD */
+    { 0.0f, 0.0f, 0.0f, 0.0f },
+    /* SPEED_PID_DIR_LEFT */
+    { 0.0f, 0.0f, 0.0f, 0.0f },
+    /* SPEED_PID_DIR_RIGHT */
+    { 0.0f, 0.0f, 0.0f, 0.0f },
+};
+
 static float s_prev_speed_target[4] = {0.0f, 0.0f, 0.0f, 0.0f};  /* 上一拍 4 轮 Target, 顺序 LF/RF/LB/RB */
+static volatile int16 s_speed_applied_pwm[4] = {0, 0, 0, 0};      /* 实际送入 motor_X_pwm 的值 */
 
 /* v4 整个功能已在本次提交彻底删除 (单位换算 bug + 跟角度环冲突)。
  * 历史代码见 git log 871197f 之前的 commit (bee0f5a / 31d2355 / be79ee7) */
@@ -219,6 +245,29 @@ static PID_Incremental_t *speed_pid_handle_by_wheel(PidTuningWheel wheel)
 /* 2026-07-01 [speed-pid-4way] 当前已应用到 4 个 PID 结构体的方向档 (懒加载哨兵).
  *   -1 = 未装过 (Pid_Init 前), speed_pid_get_params 守卫回退 FORWARD. */
 static int s_speed_pid_dir_applied = -1;
+
+static float speed_static_ff_for_target(int dir, int wheel, float ref_target,
+                                        int tuning_active)
+{
+#if SPEED_STATIC_FF_ENABLED
+    float magnitude;
+
+    if ((tuning_active && !SPEED_STATIC_FF_TUNING_ENABLED) ||
+        (unsigned)dir >= (unsigned)SPEED_PID_DIR_COUNT ||
+        (unsigned)wheel >= 4u || ref_target == 0.0f) {
+        return 0.0f;
+    }
+
+    magnitude = fabsf(g_speed_static_ff_pwm[dir][wheel]);
+    return (ref_target > 0.0f) ? magnitude : -magnitude;
+#else
+    (void)dir;
+    (void)wheel;
+    (void)ref_target;
+    (void)tuning_active;
+    return 0.0f;
+#endif
+}
 
 const SpeedPidParams *speed_pid_get_params(PidTuningWheel wheel)
 {
@@ -690,7 +739,7 @@ void PID_thread_entry_1(void *arg) {
 
     // Speed Loop (Incremental) + Feedforward + Cross-coupling
     // 顺序：保存原始 Target → 算 diag_pair_avg / ref_accel → 注入 err_offset 调 PID
-    //      → 叠加前馈 + 限幅 → 恢复 Target 字段(保留原始指令值给 debug 显示)
+    //      → 独立合成 applied PWM + 限幅 → 恢复 Target 字段(保留原始指令值给 debug 显示)
     {
         PID_Incremental_t *const wheels[4] = {&VLeft_F, &VRight_F, &VLeft_B, &VRight_B};
         const int   feedbacks[4] = {encoder_Left_F_speed, encoder_Right_F_speed,
@@ -734,13 +783,16 @@ void PID_thread_entry_1(void *arg) {
          *   w=2 LB → diag2   w=3 RB → diag1 */
         const float diag_avg[4] = {diag1_avg, diag2_avg, diag2_avg, diag1_avg};
 
-        /* 2. 逐轮：算 effective_target → 调 PID → 加前馈 → 限幅 → 恢复 Target 字段 */
+        /* 2. 逐轮：算 effective_target → 调 PID → 合成前馈 PWM → 限幅 → 恢复 Target 字段 */
         for (int w = 0; w < 4; w++) {
             /* 目标加速度前馈量 = (本拍 Target - 上拍 Target) / 控制周期
              * 【v1 崩溃修复】首拍 s_prev=0 时 dTarget/dt 会算出"天问数字"，
              * 必须用 SPEED_REF_ACCEL_CAP 把它钳到物理可达上限，
              * 否则前馈直接打满 MaxOut → 积分卷死 → 速度环崩。 */
-            float ref_accel = (ref_target[w] - s_prev_speed_target[w]) / SPEED_LOOP_DT_SEC;
+            const float prev_target = s_prev_speed_target[w];
+            float ref_accel = (ref_target[w] - prev_target) / SPEED_LOOP_DT_SEC;
+            float accel_ff_pwm = 0.0f;
+            float applied_pwm;
             if (ref_accel >  SPEED_REF_ACCEL_CAP) ref_accel =  SPEED_REF_ACCEL_CAP;
             if (ref_accel < -SPEED_REF_ACCEL_CAP) ref_accel = -SPEED_REF_ACCEL_CAP;
             /* 对角线 CC 项 (v3):本轮"我"与所属对角线对均值的差,乘以耦合系数注入误差 */
@@ -755,18 +807,20 @@ void PID_thread_entry_1(void *arg) {
             const float effective_target = ref_target[w] + err_offset + mag_bias;
             /* 调 PID（pid->Target 会被内部覆写成 effective_target，稍后恢复） */
             PID_Calculate_Incremental(wheels[w], effective_target, (float)feedbacks[w]);
-            /* 前馈叠加（开环通路，不参与反馈稳定）
-             * 【v2 崩溃修复】刹车方向 (ref_accel < 0) 用 BRAKE_FF_SCALE 缩放,
-             * 默认 0 = 刹车方向彻底关 FF,避免 Out 在 ±MaxOut 之间反复跳。
-             * 加速方向正常用 ff_gain_eff。 */
+            /* 动态前馈作为独立输出项，不写回增量式 PID 的 Out 状态。
+             * 以 |Target| 是否减小判断刹车，避免负目标起步被误判成刹车。 */
             if (ff_gain_eff != 0.0f) {
-                const float ff_gain_signed = (ref_accel >= 0.0f) ? ff_gain_eff
-                                                                 : ff_gain_eff * SPEED_BRAKE_FF_SCALE;
-                wheels[w]->Out += ff_gain_signed * ref_accel;
-                /* 总输出限幅：避免前馈把 Out 推过 MaxOut */
-                if (wheels[w]->Out >  wheels[w]->MaxOut) wheels[w]->Out =  wheels[w]->MaxOut;
-                if (wheels[w]->Out < -wheels[w]->MaxOut) wheels[w]->Out = -wheels[w]->MaxOut;
+                const int braking = fabsf(ref_target[w]) < fabsf(prev_target);
+                const float ff_scale = braking ? SPEED_BRAKE_FF_SCALE : 1.0f;
+                accel_ff_pwm = ff_gain_eff * ff_scale * ref_accel;
             }
+            applied_pwm = wheels[w]->Out + accel_ff_pwm +
+                          speed_static_ff_for_target(bias_dir, w, ref_target[w], tuning_active);
+            if (wheels[w]->MaxOut > 0.0f) {
+                if (applied_pwm >  wheels[w]->MaxOut) applied_pwm =  wheels[w]->MaxOut;
+                if (applied_pwm < -wheels[w]->MaxOut) applied_pwm = -wheels[w]->MaxOut;
+            }
+            s_speed_applied_pwm[w] = (int16)applied_pwm;
             /* 恢复 Target 字段：让 wifi_display_speed_loop_debug / 后续 autzero 看到的
              * 都是"原始指令值"，不被耦合项污染。Error 字段保留 PID 实际用的耦合后值。 */
             wheels[w]->Target = ref_target[w];
@@ -790,6 +844,7 @@ void PID_thread_entry_1(void *arg) {
                 }
                 if (s_wheel_autozero_dwell[w] >= WHEEL_PID_AUTOZERO_DWELL_TICKS) {
                     wheels[w]->Out = 0.0f;
+                    s_speed_applied_pwm[w] = 0;
                 }
             } else {
                 s_wheel_autozero_dwell[w] = 0u;
@@ -798,10 +853,10 @@ void PID_thread_entry_1(void *arg) {
     }
 #endif
 
-    motor_0_pwm((int16)VLeft_F.Out);
-    motor_1_pwm((int16)VRight_F.Out);
-    motor_2_pwm((int16)VLeft_B.Out);
-    motor_3_pwm((int16)VRight_B.Out);
+    motor_0_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_LF]);
+    motor_1_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_RF]);
+    motor_2_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_LB]);
+    motor_3_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_RB]);
 }
 
 void pid_timer_thread_example(void)
@@ -1022,6 +1077,16 @@ float pid_tuning_get_wheel_output(PidTuningWheel wheel)
     return speed_pid_handle_by_wheel(wheel)->Out;
 }
 
+int16 speed_control_get_applied_pwm(PidTuningWheel wheel)
+{
+    uint8_t index = (uint8_t)wheel;
+
+    if (index >= 4u) {
+        index = (uint8_t)PID_TUNING_WHEEL_RB;
+    }
+    return s_speed_applied_pwm[index];
+}
+
 float pid_tuning_get_common_speed_target(void)
 {
     return s_pid_tuning_speed_target_pulse;
@@ -1122,7 +1187,7 @@ MSH_CMD_EXPORT(pid_timer_thread_example, pid_timer thread example);
  *   - e   : encoder_Left_F_speed 脉冲/5ms  (当前速度反馈)
  *   - err : VLeft_F.Error        脉冲/5ms  (PID 输入误差, = t - e_measured)
  *   - out : VLeft_F.Out          浮点        (PID 运算累加输出, 已经 MaxOut 限幅)
- *   - pwm : (int16)VLeft_F.Out               (实际写入 motor_X_pwm 的整数 PWM 值)
+ *   - pwm : s_speed_applied_pwm              (PID + 动态前馈 + 静摩擦前馈后的实际 PWM)
  *   - Kp/Ki/Kd : PID 三参数
  *
  * 注意:
@@ -1144,7 +1209,8 @@ void wifi_display_speed_loop_debug(void)
                   (int)VLeft_F.Target, encoder_Left_F_speed);
     ipsPhone_show(IPS_X_LEFT, IPS_LINE2,  YELLOW,
                   "   err:%d out:%d pwm:%d",
-                  (int)VLeft_F.Error, (int)VLeft_F.Out, (int)(int16)VLeft_F.Out);
+                  (int)VLeft_F.Error, (int)VLeft_F.Out,
+                  (int)speed_control_get_applied_pwm(PID_TUNING_WHEEL_LF));
     ipsPhone_show(IPS_X_LEFT, IPS_LINE3,  YELLOW,
                   "   Kp:%.2f Ki:%.2f Kd:%.2f",
                   VLeft_F.Kp, VLeft_F.Ki, VLeft_F.Kd);
@@ -1155,7 +1221,8 @@ void wifi_display_speed_loop_debug(void)
                   (int)VRight_F.Target, encoder_Right_F_speed);
     ipsPhone_show(IPS_X_LEFT, IPS_LINE5,  GREEN,
                   "   err:%d out:%d pwm:%d",
-                  (int)VRight_F.Error, (int)VRight_F.Out, (int)(int16)VRight_F.Out);
+                  (int)VRight_F.Error, (int)VRight_F.Out,
+                  (int)speed_control_get_applied_pwm(PID_TUNING_WHEEL_RF));
     ipsPhone_show(IPS_X_LEFT, IPS_LINE6,  GREEN,
                   "   Kp:%.2f Ki:%.2f Kd:%.2f",
                   VRight_F.Kp, VRight_F.Ki, VRight_F.Kd);
@@ -1166,7 +1233,8 @@ void wifi_display_speed_loop_debug(void)
                   (int)VLeft_B.Target, encoder_Left_B_speed);
     ipsPhone_show(IPS_X_LEFT, IPS_LINE8,  CYAN,
                   "   err:%d out:%d pwm:%d",
-                  (int)VLeft_B.Error, (int)VLeft_B.Out, (int)(int16)VLeft_B.Out);
+                  (int)VLeft_B.Error, (int)VLeft_B.Out,
+                  (int)speed_control_get_applied_pwm(PID_TUNING_WHEEL_LB));
     ipsPhone_show(IPS_X_LEFT, IPS_LINE9,  CYAN,
                   "   Kp:%.2f Ki:%.2f Kd:%.2f",
                   VLeft_B.Kp, VLeft_B.Ki, VLeft_B.Kd);
@@ -1177,7 +1245,8 @@ void wifi_display_speed_loop_debug(void)
                   (int)VRight_B.Target, encoder_Right_B_speed);
     ipsPhone_show(IPS_X_LEFT, IPS_LINE11, MAGENTA,
                   "   err:%d out:%d pwm:%d",
-                  (int)VRight_B.Error, (int)VRight_B.Out, (int)(int16)VRight_B.Out);
+                  (int)VRight_B.Error, (int)VRight_B.Out,
+                  (int)speed_control_get_applied_pwm(PID_TUNING_WHEEL_RB));
     ipsPhone_show(IPS_X_LEFT, IPS_LINE12, MAGENTA,
                   "   Kp:%.2f Ki:%.2f Kd:%.2f",
                   VRight_B.Kp, VRight_B.Ki, VRight_B.Kd);

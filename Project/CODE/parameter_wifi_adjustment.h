@@ -55,7 +55,7 @@
  *   ch1..ch4: |LF/RF/LB/RB 反馈|, 取绝对值便于四轮宏观对比
  *   ch5: 阶跃运行中 (0/1)
  *   ch6: remaining_ms
- *   ch7: 保留, 固定 0
+ *   ch7: 实际下发 PWM (PID + 动态前馈 + 静摩擦前馈)
  *
  *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SINGLE:
  *   ch0: 当前选中车轮实际带符号目标
