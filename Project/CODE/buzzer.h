@@ -10,18 +10,20 @@ extern "C" {
 #define BUZZER_PIN B11
 extern rt_mailbox_t buzzer_mailbox;
 
-/* ===================== 摩斯码哨兵总开关 =====================
- * BUZZER_MORSE_ENABLE = 1 (默认, 开): 摩斯码哨兵系统全开, 行为与设计完全一致
- *   - buzzer_set_persistent_error (码 1-9 持续循环) 正常工作
- *   - buzzer_play_morse_digit (一次性莫斯, 含码 0 关卡完成) 正常工作
- * BUZZER_MORSE_ENABLE = 0 (关): 上述两条摩斯输出静音, 用于临时调试运动参数时
- *   免受蜂鸣器噪音干扰。不影响:
- *   - buzzer_try_send (按键反馈 50ms*N 短促 beep, 非莫斯)
- *   - buzzer_hardfault_bitbang (HardFault 直 GPIO 告警, CPU 崩溃仍响)
- *   - buzzer_clear/get_persistent_error (状态查询/清理, 静音时 get 恒返回 -1)
- * 门控在 buzzer.c 两函数入口, 开启时常量 false 分支被编译器消除, 行为字节级一致。
+/* ===================== 蜂鸣器物理输出总开关 =====================
+ * BUZZER_MORSE_ENABLE = 1 (默认, 开): 短鸣、一次性/持续莫斯码、watchdog 长鸣和
+ *   HardFault GPIO 告警全部正常工作。
+ * BUZZER_MORSE_ENABLE = 0 (关): 所有蜂鸣器物理输出完全静音，并且不创建 buzzer
+ *   播放线程。故障计数、状态快照、日志、IPS_PHONE 显示和 clear/get 查询仍保留。
+ *
+ * 本宏只控制声音，不控制 omvmap watchdog 是否运行；若还要编译删除 watchdog
+ * 线程和心跳开销，使用 project_compile_switches.h 的 OMVMAP_WATCHDOG_ENABLED。
  */
 #define BUZZER_MORSE_ENABLE              1
+
+#if (BUZZER_MORSE_ENABLE != 0) && (BUZZER_MORSE_ENABLE != 1)
+#error "BUZZER_MORSE_ENABLE 只支持 0 或 1。"
+#endif
 
 void buzzer_init(void);
 void buzzer_try_send(int beep_count);
@@ -75,8 +77,9 @@ void buzzer_set_visual_data_fail(buzzer_visual_fail_source_t source);
 const char *buzzer_visual_fail_source_name(buzzer_visual_fail_source_t source);
 void buzzer_get_visual_fail_snapshot(buzzer_visual_fail_snapshot_t *snapshot);
 
-/* 长鸣锁存独立于莫斯码总开关，且优先级高于所有短鸣/莫斯码。
- * omvmap watchdog 触发后立即拉高 GPIO；只能显式 clear 或重启解除。 */
+/* 开启声音时，长鸣锁存优先级高于所有短鸣/莫斯码。
+ * omvmap watchdog 触发后立即拉高 GPIO；只能显式 clear 或重启解除。
+ * BUZZER_MORSE_ENABLE=0 时接口保留但不锁存、不拉高 GPIO。 */
 typedef enum
 {
     BUZZ_CONTINUOUS_ALARM_NONE = 0,
@@ -88,8 +91,8 @@ void buzzer_clear_continuous_alarm(void);
 buzzer_continuous_alarm_t buzzer_get_continuous_alarm(void);
 
 /* HardFault 直 GPIO 兜底 (绕过 RTOS, 因为 buzzer 线程可能已死):
- * fault_monitor_exception_hook 内调用, 长鸣 1s + 短停 0.2s + 重复, 跟所有错误码区分。
- * 进入 while(1) 不返回, 配合 fault_monitor_halt() 使用。
+ * 声音开启时长鸣 1s + 短停 0.2s + 重复并不返回；完全静音时确保 GPIO 为低后返回，
+ * 由 fault_monitor 的原有 default handler / halt 循环继续停机。
  */
 void buzzer_hardfault_bitbang(void);
 

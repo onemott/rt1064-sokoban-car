@@ -27,6 +27,20 @@
 #endif
 #define CLASSIC_EXEC_IPS_DIAG_ENABLED  (1)
 
+/* omvmap 卡死 watchdog 结构总开关。
+ *   0 = 编译删除 omvwd 线程、心跳发布、watchdog 状态和 uart_status 对应输出；
+ *       码 6 五来源诊断、IPS_PHONE 显示和 omvmap 正常收包逻辑仍保留。
+ *   1 = 启用 omvmap 分阶段心跳与 2s 卡死长鸣监控。
+ */
+#ifdef OMVMAP_WATCHDOG_ENABLED
+#error "OMVMAP_WATCHDOG_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define OMVMAP_WATCHDOG_ENABLED  (1)
+
+#if (OMVMAP_WATCHDOG_ENABLED != 0) && (OMVMAP_WATCHDOG_ENABLED != 1)
+#error "OMVMAP_WATCHDOG_ENABLED 只支持 0 或 1。"
+#endif
+
 /* 加速度里程计总开关。
  *   0 = 不在 IMU PIT 中读取加速度计, 运动层加速度里程计保持 0。
  *   1 = 当前有效 IMU 源每 1ms 读取 acc_x/acc_y, 更新 motion_model 公共加速度里程计。
