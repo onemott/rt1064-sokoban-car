@@ -488,59 +488,6 @@ uint16 ips200pro_page_create(char *str)
     return return_state == 1 ? 0 : (ips200pro_page_num | (IPS200PRO_WIDGETS_PAGE << 8));
 }
 
-#if BUZZER_IPS200PRO_DETAIL_ENABLED
-/* 通用 demo 页已占满本地上限后，为报警系统追加唯一的保留诊断页。
- * 不改变 MAX_ID_PAGE；详情链路关闭时本函数及其字符串/分支不进入目标文件。 */
-uint16 ips200pro_diagnostic_page_create(char *str)
-{
-    uint8 return_state;
-    uint8 diagnostic_page_num;
-
-    diagnostic_page_num = (uint8)(MAX_ID_PAGE + 1u);
-    if (ips200pro_page_num == 0u || ips200pro_page_num >= diagnostic_page_num) {
-        return 0;
-    }
-
-    return_state = ips200pro_create_widgets(diagnostic_page_num |
-                                             (IPS200PRO_WIDGETS_PAGE << 8),
-                                             0, 0, 0, 0);
-    if (return_state == 1) {
-        return 0;
-    }
-
-    ips200pro_page_num = diagnostic_page_num;
-    if (str != NULL) {
-        return_state = ips200pro_page_set_title_name(ips200pro_page_num, str);
-        if (return_state == 1) {
-            return 0;
-        }
-    }
-    ips200pro_page_switch(ips200pro_page_num, PAGE_ANIM_ON);
-    return ips200pro_page_num | (IPS200PRO_WIDGETS_PAGE << 8);
-}
-
-uint16 ips200pro_diagnostic_label_create(uint8 diagnostic_index,
-                                         int16 x,
-                                         int16 y,
-                                         uint16 width,
-                                         uint16 height)
-{
-    uint8 label_num;
-    uint8 return_state;
-
-    if (diagnostic_index >= BUZZER_ALARM_DISPLAY_ROWS) {
-        return 0;
-    }
-
-    label_num = (uint8)(MAX_ID_LABEL + 1u + diagnostic_index);
-    return_state = ips200pro_create_widgets(label_num |
-                                             (IPS200PRO_WIDGETS_LABEL << 8),
-                                             x, y, width, height);
-    return return_state == 1 ? 0 :
-           (label_num | (IPS200PRO_WIDGETS_LABEL << 8));
-}
-#endif
-
 uint8 ips200pro_page_switch(uint16 page_id, ips200pro_page_animations_enum anim_en)
 {
     uint8 return_state;

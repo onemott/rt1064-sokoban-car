@@ -15,6 +15,7 @@ extern volatile float   paw_y_mm;
 #endif
 #define PID_TUNING_PAGE_INDEX 1
 #define PID_TUNING_PAGE2_INDEX 2
+#define ALARM_DISPLAY_HOST_PAGE_INDEX 9
 #define ENCODER_MONITOR_PAGE_INDEX 13   // 2026-06-27: 开机默认页 (硬件验证用)
 #define PID_TUNING_PARAM_LABEL_COUNT 10
 #define PID_TUNING_PAGE2_LABEL_COUNT 1
@@ -63,7 +64,7 @@ static ips200pro_image_line_uint16_struct pid_tuning_image_baseline_points[2];
 static ips200pro_image_line_uint16_struct pid_tuning_image_step_marker_points[2];
 
 #if BUZZER_IPS200PRO_DETAIL_ENABLED
-static uint16 alarm_display_label_id[BUZZER_ALARM_DISPLAY_ROWS];
+static uint16 alarm_display_table_id = 0u;
 static volatile uint8_t alarm_display_page_latched = 0u;
 static volatile int alarm_display_return_page = ENCODER_MONITOR_PAGE_INDEX;
 static uint32_t alarm_display_rendered_generation = 0xFFFFFFFFu;
@@ -397,33 +398,48 @@ static void pid_tuning_drain_key3_sem(void);
 static void init_alarm_display_page(void)
 {
     uint16 width = pid_tuning_mode_is_enabled() ? 320u : 220u;
-    uint16 row_height = pid_tuning_mode_is_enabled() ? 15u : 20u;
     ips200pro_font_size_enum font = pid_tuning_mode_is_enabled() ? FONT_SIZE_14 : FONT_SIZE_16;
+    int host_page = pid_tuning_mode_is_enabled() ?
+        PID_TUNING_PAGE2_INDEX : ALARM_DISPLAY_HOST_PAGE_INDEX;
     uint8_t row;
 
-    page_id[ALARM_DISPLAY_PAGE_INDEX] = pid_tuning_mode_is_enabled() ?
-        ips200pro_page_create("报警详情") :
-        ips200pro_diagnostic_page_create("报警详情");
+    page_id[ALARM_DISPLAY_PAGE_INDEX] = page_id[host_page];
     if (page_id[ALARM_DISPLAY_PAGE_INDEX] == 0u) {
         return;
     }
-    for (row = 0u; row < BUZZER_ALARM_DISPLAY_ROWS; row++) {
-        alarm_display_label_id[row] = pid_tuning_mode_is_enabled() ?
-            ips200pro_label_create(0, (int16)(row * row_height), width, row_height) :
-            ips200pro_diagnostic_label_create(row,
-                                               0,
-                                               (int16)(row * row_height),
-                                               width,
-                                               row_height);
-        if (alarm_display_label_id[row] == 0u) {
-            return;
-        }
-        ips200pro_label_printf(alarm_display_label_id[row], "");
-        ips200pro_set_color(alarm_display_label_id[row], COLOR_FOREGROUND, RGB565_WHITE);
-        ips200pro_set_color(alarm_display_label_id[row], COLOR_BACKGROUND, COLOR_FOREGROUND);
-        ips200pro_set_font(alarm_display_label_id[row], font);
+
+    /* IPS200PRO 只支持 10 个物理页和 50 个标签。复用合法宿主页，并用最后创建的
+     * 不透明表格覆盖内容区，避免越界 page 11 / label 51..64 被屏幕静默丢弃。 */
+    ips200pro_page_switch(page_id[host_page], PAGE_ANIM_OFF);
+    alarm_display_table_id = ips200pro_table_create(0,
+                                                     0,
+                                                     BUZZER_ALARM_DISPLAY_ROWS,
+                                                     1u);
+    if (alarm_display_table_id == 0u) {
+        return;
     }
+    ips200pro_table_set_col_width(alarm_display_table_id, 1u, width);
+    ips200pro_set_color(alarm_display_table_id, COLOR_FOREGROUND, RGB565_WHITE);
+    ips200pro_set_color(alarm_display_table_id, COLOR_BACKGROUND, COLOR_FOREGROUND);
+    ips200pro_set_font(alarm_display_table_id, font);
+    for (row = 0u; row < BUZZER_ALARM_DISPLAY_ROWS; row++) {
+        ips200pro_table_cell_printf(alarm_display_table_id, row + 1u, 1u, "");
+    }
+    ips200pro_set_hidden(alarm_display_table_id, 1u);
     alarm_display_page_ready = 1u;
+}
+
+static void alarm_display_set_visible(uint8_t visible)
+{
+    if (visible) {
+        ips200pro_page_set_title_name(page_id[ALARM_DISPLAY_PAGE_INDEX], "报警详情");
+        ips200pro_set_hidden(alarm_display_table_id, 0u);
+    } else {
+        ips200pro_set_hidden(alarm_display_table_id, 1u);
+        ips200pro_page_set_title_name(page_id[ALARM_DISPLAY_PAGE_INDEX],
+                                      pid_tuning_mode_is_enabled() ?
+                                      "PID波形" : "显示信息");
+    }
 }
 
 static void alarm_display_render(const buzzer_alarm_display_snapshot_t *snapshot)
@@ -438,9 +454,9 @@ static void alarm_display_render(const buzzer_alarm_display_snapshot_t *snapshot
     for (row = 0u; row < BUZZER_ALARM_DISPLAY_ROWS; row++) {
         if (row < snapshot->count) {
             buzzer_alarm_display_format_line(&snapshot->events[row], line, sizeof(line));
-            ips200pro_label_printf(alarm_display_label_id[row], "%s", line);
+            ips200pro_table_cell_printf(alarm_display_table_id, row + 1u, 1u, "%s", line);
         } else {
-            ips200pro_label_printf(alarm_display_label_id[row], "");
+            ips200pro_table_cell_printf(alarm_display_table_id, row + 1u, 1u, "");
         }
     }
     alarm_display_rendered_generation = snapshot->generation;
@@ -461,6 +477,7 @@ static uint8_t alarm_display_service(void)
                 alarm_display_return_page = current_page;
             }
             alarm_display_page_latched = 1u;
+            alarm_display_set_visible(1u);
         } else if (current_page != ALARM_DISPLAY_PAGE_INDEX &&
                    current_page >= 0 && current_page < NORMAL_PAGE_COUNT) {
             /* menu 等旧调用方仍可直接写 current_page；只记为清除后的返回页。 */
@@ -475,6 +492,7 @@ static uint8_t alarm_display_service(void)
 
     if (alarm_display_page_latched) {
         alarm_display_page_latched = 0u;
+        alarm_display_set_visible(0u);
         current_page = alarm_display_return_page;
         alarm_display_rendered_generation = 0xFFFFFFFFu;
     }

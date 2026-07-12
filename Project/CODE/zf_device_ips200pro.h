@@ -412,14 +412,6 @@ uint8   ips200pro_set_hidden          	(uint16 widgets_id, uint8 state);
 // ʹ��ʾ��     uint16 page1_id = ips200pro_page_create("Test");  // ����һ������ΪTest��ҳ��
 //-------------------------------------------------------------------------------------------------------------------
 uint16	ips200pro_page_create         	(char *str);
-#if BUZZER_IPS200PRO_DETAIL_ENABLED
-uint16  ips200pro_diagnostic_page_create(char *str);
-uint16  ips200pro_diagnostic_label_create(uint8 diagnostic_index,
-                                          int16 x,
-                                          int16 y,
-                                          uint16 width,
-                                          uint16 height);
-#endif
 
 //-------------------------------------------------------------------------------------------------------------------
 // �������     �л�ҳ��

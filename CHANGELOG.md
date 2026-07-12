@@ -1,5 +1,19 @@
 # Changelog
 
+## IPS200PRO 报警详情页资源越界修复 - 2026-07-13
+
+### Fixed
+
+- 修复蜂鸣器已播放码 8（`---..`）但 IPS200PRO 不显示 S1-S8 来源：原实现创建了超出驱动上限的 page 11 和 label 51-64，SPI 写入返回不代表屏幕接受了越界控件，导致 MCU 误判报警页已就绪。
+- 报警详情改为复用逻辑页 9 对应的合法物理页，并使用一个合法的 14 行单列表格覆盖内容区；表格默认隐藏，首次报警时显示、改标题并锁存，`alarm_display_clear` 后隐藏表格、恢复原标题并返回原页。
+- 删除 IPS200PRO 驱动中的越界诊断 page/label 专用接口；码 8 S1-S8、码 6 S1-S5、其他莫斯码和 watchdog 长鸣的事件采集、滚动及锁存语义保持不变。
+
+### Verification
+
+- 含用户手动 `OBSERVE_COLLISION_MARGIN_GRID=0.5f` 当前值的最终 ARMCLANG V6.24 全量 Rebuild：`Code=459500, RO=61020, RW=1056, ZI=2896864`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`07188D7BE6F3F9B78CCEBADB24529B1F7AD83595C597EDE3DC80C9EC460101EE`；map/AXF 确认表格服务与码 6/8 全部来源文本已链接，旧越界 API 不存在。该参数值由用户手动调整，Agent 仅按工作区规则原样纳入提交。
+- 临时切换 `BUZZER_IPS200PRO_DETAIL_ENABLED=0` 全量 Rebuild：`Code=456988, RO=60368, RW=1044, ZI=2896876`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`404B407E3DF5639249CEBFCC25E2A3E4264CED61A73B71373790DFF274E263DF`；AXF/map 均不存在报警 FIFO、表格状态、显示轮询、`alarm_display_clear`、S1 详情文本或“报警详情”字符串。最终提交配置已恢复 ON 并再次全量构建。
+- 静态核对确认码 8 八个业务触发点仍使用原 typed 来源 API，码 6/其他莫斯码/watchdog 的事件生产路径未改；未修改求解器、运动控制、5 ms ISR、线程优先级/栈/周期、驱动 `MAX_ID_*` 或任何参数系数。按项目测试边界未烧录、未运行车上脚本或仿真，需在实板触发码 8 后确认 14 行布局和 `alarm_display_clear` 返回行为。
+
 ## OpenART 地图端精简协议全链对齐 - 2026-07-12
 
 ### Changed
