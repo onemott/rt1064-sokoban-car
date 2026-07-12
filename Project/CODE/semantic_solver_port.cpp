@@ -9784,7 +9784,9 @@ SemanticSolver::semantic_preid_evaluate_reachability() {
         }
     };
 
-    static GraphReachMemoEntry s_graph_reach_memo[64];
+    // Large solver caches live in cached OCRAM so DTCM remains available to the
+    // RT-Thread system heap and its main/FinSH thread stack allocations.
+    AT_OCRAM_SECTION(static GraphReachMemoEntry s_graph_reach_memo[64]);
     static int s_graph_reach_memo_next = 0;
 
     uint32_t reach_hash = 2166136261u;
@@ -9968,7 +9970,7 @@ SemanticSolver::semantic_preid_evaluate_physical_reachability() {
         }
     };
 
-    static PhysicalReachMemoEntry s_physical_reach_memo[64];
+    AT_OCRAM_SECTION(static PhysicalReachMemoEntry s_physical_reach_memo[64]);
     static int s_physical_reach_memo_next = 0;
 
     uint32_t reach_hash = 2166136261u;
