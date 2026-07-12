@@ -1,5 +1,21 @@
 # Changelog
 
+## yizhi 覆盖态四项安全恢复 - 2026-07-12
+
+### Changed
+
+- 以 `88c7d50` 固化的 yizhi 覆盖态为唯一基线，恢复 `PHASE0_AUTO_MODE_BY_LEVEL=1`：真车首关按 Classic、后续关按 Semantic，dry-run/SDBG 仍按地图 truth 选模；原 Phase 0 识别链完整保留在关闭分支。
+- 物理删除 yizhi 重新带回的求解器 Pure Pursuit 平滑、执行器、声明和运行时分派；Classic、Semantic、Bomb 继续只走 `execute_plan_step_by_step()`。
+- 恢复 `SDBG_VERBOSE=0`、`SDBG_PERF_ALWAYS=1`、废弃宏护栏和 `PERF_LOG`，默认保持 trace 关闭、最终性能标记恒输出的现有行为。
+- 恢复 32KB ARM/MSP 栈后的 DTCM 动态 `RTT_HEAP`，OCRAM 恢复完整 512KB；将 yizhi 新增的两张 PreID 可达性 memo 缓存等价放入 cached OCRAM，数组类型、容量、构造、索引和命中逻辑均不变。
+
+### Verification
+
+- `Project/CODE` 的 `PP_ENABLED/PathOffset/pure_pursuit/move_pure_pursuit` 等边界扫描为零；宏、关卡分支、统一执行器调用点和原 Phase 0 `#else` 边界已复核，`git diff --check` 通过；另以自动选模关闭、verbose 打开、perf-always 关闭的交叉配置全量构建通过（`0E0W`）。
+- ARMCLANG V6.24 强制全量 Rebuild：`Code=452212, RO=58220, RW=1044, ZI=2896876`，`0 Error(s), 0 Warning(s)`；AXF SHA-256=`BE4FED2CB27FA5C809B11FCF24041A1BD89DE06F6268AF5A14E1ED49A1595D95`。
+- 链接图确认 `RTT_HEAP=182172 B`，两张 memo 表分别位于 `0x2023F000` 和 `0x20252D00`；OCRAM 使用 `422912/524288 B`、仍余 `101376 B`，SDRAM cache 与 `0x81E00000` non-cache 边界不变。
+- 本次遵守项目测试边界，未烧录、未运行车上脚本或仿真；FinSH/COM8 与 Classic/Semantic/Bomb 实车回归留待板端确认。
+
 ## main 当前态 3x3 SDBG 性能基线（N=1）— 2026-07-12
 
 ### Test

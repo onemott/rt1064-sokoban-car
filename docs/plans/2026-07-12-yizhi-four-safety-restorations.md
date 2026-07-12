@@ -51,12 +51,14 @@
 
 **Files:**
 - Modify: `Project/MDK/scf/MIMXRT1064xxxxx_flexspi_nor.scf`
+- Modify: `Project/CODE/semantic_solver_port.cpp`
 
 **Steps:**
 1. Compute `RTT_HEAP_SIZE` from remaining DTCM after RW data, ARM heap and 32KB ARM stack.
 2. Place `RTT_HEAP` immediately after `ARM_LIB_STACK`.
 3. Restore full OCRAM cache region and remove the fixed OCRAM-tail heap.
-4. Compare linker maps to prove only RW/stack/RTT-heap placement changes; preserve OCRAM/SDRAM bases.
+4. Move only yizhi's two new PreID reachability memo arrays from DTCM to cached OCRAM; preserve their types, capacities, constructors and access logic.
+5. Compare linker maps to prove DTCM usage moves into OCRAM without changing the OCRAM/SDRAM bases or fixed solver-heap boundary.
 
 ### Task 5: Verification and integration
 
@@ -69,3 +71,15 @@
 3. Run a forced ARMCLANG V6.24 Keil rebuild and require `0 Error(s), 0 Warning(s)`.
 4. Record code/RO/RW/ZI sizes, AXF hash and map evidence.
 5. Commit each logical restoration, fast-forward merge into `main`, and require both worktrees clean.
+
+### Completion evidence
+
+- [x] Level selection restored with the original Phase 0 flow retained under `#else`.
+- [x] Pure Pursuit solver symbols and dispatch removed; `Project/CODE` scan reports zero matches.
+- [x] `SDBG_VERBOSE=0` and `SDBG_PERF_ALWAYS=1` restored with final performance output routed through `PERF_LOG`.
+- [x] Alternate compile gate (`PHASE0_AUTO_MODE_BY_LEVEL=0`, `SDBG_VERBOSE=1`, `SDBG_PERF_ALWAYS=0`) also rebuilds with `0 Error(s), 0 Warning(s)`.
+- [x] Dynamic DTCM heap restored; final map reports `RTT_HEAP=182172 B`.
+- [x] PreID memo arrays moved to cached OCRAM at `0x2023F000` and `0x20252D00`; OCRAM retains `101376 B` free.
+- [x] ARMCLANG V6.24 forced rebuild: `Code=452212, RO=58220, RW=1044, ZI=2896876`, `0 Error(s), 0 Warning(s)`.
+- [x] AXF SHA-256: `BE4FED2CB27FA5C809B11FCF24041A1BD89DE06F6268AF5A14E1ED49A1595D95`.
+- [ ] Board flash, FinSH/COM8 and real-car Classic/Semantic/Bomb regression are intentionally left to the user under the project test boundary.
