@@ -1,0 +1,21 @@
+{
+  "port": "COM8",
+  "baud": 115200,
+  "started_at": "2026-07-12T14:37:49+0800",
+  "maps": [
+    {
+      "index": 1,
+      "load_ok": true,
+      "solve_ended": true,
+      "info_ok": true,
+      "solved": "YES",
+      "active_boxes_final": 1,
+      "wall_seconds": 4.88,
+      "elapsed_ms": 2672,
+      "frames": 60,
+      "moves": 59
+    }
+  ],
+  "preflight_ok": true,
+  "finished_at": "2026-07-12T14:37:58+0800"
+}

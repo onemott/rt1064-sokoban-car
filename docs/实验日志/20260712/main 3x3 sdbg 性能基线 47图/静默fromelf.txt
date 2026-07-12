@@ -1,0 +1,141 @@
+
+========================================================================
+
+** ELF Header Information
+
+    File Name: Objects\RT106X.axf
+
+    Machine class: ELFCLASS32 (32-bit)
+    Data encoding: ELFDATA2LSB (Little endian)
+    Header version: EV_CURRENT (Current version)
+    Operating System ABI: none
+    ABI Version: 0
+    File Type: ET_EXEC (Executable) (2)
+    Machine: EM_ARM (ARM)
+
+    Image Entry point: 0x70002401
+    Flags: EF_ARM_HASENTRY (0x05000002)
+
+    ARM ELF revision: 5 (ABI version 2)
+
+    Conforms to Base float procedure-call standard
+
+    Built with
+    Component: Arm Compiler for Embedded 6.24 Tool: armasm [5f371400]
+    Component: Arm Compiler for Embedded 6.24 Tool: armlink [5f371500]
+
+    Header size: 52 bytes (0x34)
+    Program header entry size: 32 bytes (0x20)
+    Section header entry size: 40 bytes (0x28)
+
+    Program header entries: 3
+    Section header entries: 18
+
+    Program header offset: 468324 (0x00072564)
+    Section header offset: 468420 (0x000725c4)
+
+    Section header string table index: 17
+
+========================================================================
+
+** Program header #0 (PT_LOAD) [PF_R]
+    Size : 512 bytes
+    Virtual address: 0x70000000 (Alignment 4)
+
+
+====================================
+
+** Program header #1 (PT_LOAD) [PF_R]
+    Size : 1120 bytes
+    Virtual address: 0x70001000 (Alignment 4)
+
+
+====================================
+
+** Program header #2 (PT_LOAD) [PF_X + PF_W + PF_R + PF_ARM_ENTRY]
+    Size : 3084076 bytes (462148 bytes in file)
+    Virtual address: 0x70002000 (Alignment 8)
+
+
+========================================================================
+
+** Section #1 'RW_m_config_text' (SHT_PROGBITS) [SHF_ALLOC]
+    Size   : 512 bytes (alignment 4)
+    Address: 0x70000000
+
+
+** Section #2 'RW_m_ivt_text' (SHT_PROGBITS) [SHF_ALLOC]
+    Size   : 1120 bytes (alignment 4)
+    Address: 0x70001000
+
+
+** Section #3 'VECTOR_ROM' (SHT_PROGBITS) [SHF_ALLOC]
+    Size   : 1024 bytes (alignment 4)
+    Address: 0x70002000
+
+
+** Section #4 'ER_m_text' (SHT_PROGBITS) [SHF_ALLOC + SHF_EXECINSTR]
+    Size   : 1500 bytes (alignment 8)
+    Address: 0x70002400
+
+
+** Section #5 'VECTOR_RAM' (SHT_NOBITS) [SHF_ALLOC + SHF_WRITE]
+    Size   : 1024 bytes
+    Address: 0x80000000
+
+
+** Section #6 'ER_m_ram_text' (SHT_PROGBITS) [SHF_ALLOC + SHF_EXECINSTR]
+    Size   : 458708 bytes (alignment 8)
+    Address: 0x80000400
+
+
+** Section #7 'ER_m_ram_text' (SHT_NOBITS) [SHF_ALLOC + SHF_WRITE]
+    Size   : 2015232 bytes (alignment 4)
+    Address: 0x800703d4
+
+
+** Section #8 'RW_m_data' (SHT_PROGBITS) [SHF_ALLOC + SHF_WRITE]
+    Size   : 536 bytes (alignment 4)
+    Address: 0x20000000
+
+
+** Section #9 'RW_m_data' (SHT_NOBITS) [SHF_ALLOC + SHF_WRITE]
+    Size   : 253596 bytes (alignment 4)
+    Address: 0x20000430
+
+
+** Section #10 'ARM_LIB_HEAP' (SHT_NOBITS) [SHF_ALLOC + SHF_WRITE]
+    Size   : 1024 bytes
+    Address: 0x2003e2cc
+
+
+** Section #11 'ARM_LIB_STACK' (SHT_NOBITS) [SHF_ALLOC + SHF_WRITE]
+    Size   : 32768 bytes
+    Address: 0x2003e6cc
+
+
+** Section #12 'RTT_HEAP' (SHT_NOBITS) [SHF_ALLOC + SHF_WRITE]
+    Size   : 170292 bytes
+    Address: 0x200466cc
+
+
+** Section #13 'OCRAM_cache' (SHT_NOBITS) [SHF_ALLOC + SHF_WRITE]
+    Size   : 147456 bytes (alignment 2)
+    Address: 0x20200000
+
+
+** Section #14 'SDRAM_ncache' (SHT_PROGBITS) [SHF_ALLOC]
+    Size   : 376 bytes (alignment 4)
+    Address: 0x81e00000
+
+
+** Section #15 '.note' (SHT_NOTE)
+    Size   : 72 bytes (alignment 4)
+
+
+** Section #16 '.comment' (SHT_PROGBITS)
+    Size   : 4228 bytes
+
+
+** Section #17 '.shstrtab' (SHT_STRTAB)
+    Size   : 188 bytes

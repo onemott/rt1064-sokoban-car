@@ -93,8 +93,7 @@ static const SdbgMap sdbg_maps[] = {
 #pragma clang section rodata="SDRAM_NonCacheable"
 #endif
 static const SdbgMap sdbg_maps[] = {
-    /* map_1 .. map_8: 沿用当前手动调好的内容 (map_1=原 map_box 的 D 版)。
-     * map_9 .. map_20: 取自 old_code(chucuo) sdbg_maps, 仅补齐到 20 张。 */
+
 	{ "map_0",
 		"################\r\n"
 		"#-------#--#####\r\n"

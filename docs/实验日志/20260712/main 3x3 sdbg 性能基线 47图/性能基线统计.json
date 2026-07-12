@@ -1,0 +1,164 @@
+{
+  "experiment": "main 3x3 sdbg 性能基线 47图",
+  "source_commit": "3d2d39a873240bf55836e0b0bec4191d4b197a9d",
+  "source_branch": "main",
+  "worktree_branch": "codex/sdbg-performance-baseline-20260712",
+  "rules": {
+    "bomb_blast_radius": 1,
+    "blast_area": "3x3",
+    "map_count": 47,
+    "invalid_map_indices": [
+      32,
+      41
+    ]
+  },
+  "macros": {
+    "RTT_LOG_ENABLED": 0,
+    "SDBG_ENABLED": 1,
+    "SDBG_VERBOSE": 0,
+    "SDBG_PERF_ALWAYS": 1
+  },
+  "toolchain": "Keil MDK ARMCLANG V6.24",
+  "build": {
+    "code": 418052,
+    "ro_data": 45188,
+    "rw_data": 1072,
+    "zi_data": 2621392,
+    "errors": 0,
+    "warnings": 0,
+    "axf_sha256": "6DB02D9FEAB5BE7507B7914B756FA505738B4BDCDCC0095961C1C080092C9210"
+  },
+  "capture": {
+    "port": "COM8",
+    "baud": 115200,
+    "started_at": "2026-07-12T14:34:02+08:00",
+    "finished_at": "2026-07-12T14:36:52+08:00",
+    "preflight_ok": true,
+    "attempted": 47,
+    "solve_ended": 47,
+    "pass": 44,
+    "fail": 1,
+    "map_invalid": 2,
+    "repeat_map_1": "map_1定向复测/捕获汇总.json"
+  },
+  "elapsed_statistics": {
+    "all_attempted": {
+      "count": 47,
+      "sum_ms": 61603,
+      "mean_ms": 1310.7,
+      "median_ms": 1152,
+      "p95_ms": 3448,
+      "max_ms": 5058
+    },
+    "strict_pass": {
+      "count": 44,
+      "sum_ms": 57672,
+      "mean_ms": 1310.73,
+      "median_ms": 1152,
+      "p95_ms": 3448,
+      "max_ms": 5058
+    },
+    "classic_strict_pass": {
+      "count": 22,
+      "sum_ms": 17089,
+      "mean_ms": 776.77,
+      "median_ms": 318,
+      "p95_ms": 2183,
+      "max_ms": 5058
+    },
+    "semantic_strict_pass": {
+      "count": 22,
+      "sum_ms": 40583,
+      "mean_ms": 1844.68,
+      "median_ms": 1698,
+      "p95_ms": 3448,
+      "max_ms": 3825
+    }
+  },
+  "slowest_strict_pass": [
+    {
+      "index": 24,
+      "map": "map_24",
+      "mode": "Classic",
+      "elapsed_ms": 5058,
+      "moves": 51
+    },
+    {
+      "index": 39,
+      "map": "map_39",
+      "mode": "Semantic",
+      "elapsed_ms": 3825,
+      "moves": 64
+    },
+    {
+      "index": 13,
+      "map": "map_13",
+      "mode": "Semantic",
+      "elapsed_ms": 3448,
+      "moves": 63
+    },
+    {
+      "index": 2,
+      "map": "map_2",
+      "mode": "Semantic",
+      "elapsed_ms": 3162,
+      "moves": 67
+    },
+    {
+      "index": 9,
+      "map": "map_9",
+      "mode": "Semantic",
+      "elapsed_ms": 3097,
+      "moves": 101
+    },
+    {
+      "index": 40,
+      "map": "map_40",
+      "mode": "Semantic",
+      "elapsed_ms": 2391,
+      "moves": 70
+    },
+    {
+      "index": 5,
+      "map": "map_5",
+      "mode": "Semantic",
+      "elapsed_ms": 2350,
+      "moves": 54
+    },
+    {
+      "index": 36,
+      "map": "map_36",
+      "mode": "Semantic",
+      "elapsed_ms": 2252,
+      "moves": 75
+    },
+    {
+      "index": 25,
+      "map": "map_25",
+      "mode": "Classic",
+      "elapsed_ms": 2183,
+      "moves": 56
+    },
+    {
+      "index": 38,
+      "map": "map_38",
+      "mode": "Semantic",
+      "elapsed_ms": 1930,
+      "moves": 58
+    }
+  ],
+  "known_failure": [
+    {
+      "index": 1,
+      "map": "map_1",
+      "mode": "Semantic",
+      "elapsed_ms": 2671,
+      "moves": 59,
+      "active_boxes_final": 1,
+      "repeat_elapsed_ms": 2672,
+      "repeat_moves": 59,
+      "repeat_active_boxes_final": 1,
+      "reason": "dry_run abort; B box remains active"
+    }
+  ]
+}

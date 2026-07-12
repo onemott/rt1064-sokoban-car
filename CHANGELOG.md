@@ -1,5 +1,16 @@
 # Changelog
 
+## main 当前态 3x3 SDBG 性能基线（N=1）— 2026-07-12
+
+### Test
+
+- 基于 `main@3d2d39a` 使用 `BOMB_BLAST_RADIUS=1`、`RTT_LOG_ENABLED=0`、`SDBG_ENABLED=1`、`SDBG_VERBOSE=0`、`SDBG_PERF_ALWAYS=1` 完成 47 图静默板端采集；47/47 均完成 load/solve/info，无串口超时。
+- 排除已确认的 map 32/41 `MAP_INVALID` 后，有效地图 44/45 通过；Semantic map 1 稳定 `dry_run abort`，B 箱仍 active，同一 AXF 定向复测以 `2671/2672 ms、59 moves、1 active` 完全复现。
+- 44 张严格 PASS 图总耗时 57672ms、均值 1310.73ms、中位数 1152ms、P95 3448ms、最大值 map 24 为 5058ms；失败图早退耗时不纳入成功性能比较。
+- ARMCLANG V6.24 全量构建为 `Code=418052, RO=45188, RW=1072, ZI=2621392`、0E0W，AXF SHA-256=`6DB02D9FEAB5BE7507B7914B756FA505738B4BDCDCC0095961C1C080092C9210`；烧录和 COM8 前后门禁通过。
+- 实验后恢复 `RTT_LOG_ENABLED=1`，默认固件重建/烧录为 `Code=426628, RO=57556, RW=1076, ZI=2621388`、0E0W，恢复后的 COM8 门禁通过，临时性能宏无源码残留。
+- 报告入口：`docs/实验日志/20260712/main 3x3 sdbg 性能基线 47图/综合报告.md`；同目录保留 47 张原始日志、逐图 CSV、统计 JSON、map 1 复测及构建/烧录/内存布局证据。
+
 ## code_fiiiiinal3 求解算法移植阶段集成 - 2026-07-12
 
 ### Changed
