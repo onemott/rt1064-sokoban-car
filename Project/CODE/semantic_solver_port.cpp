@@ -13965,6 +13965,13 @@ static bool turn_to_angle(float target_angle) {
     return rotated;
 }
 
+#if POSITION_LOOP_EXPERIMENT_ENABLED
+extern "C" int solver_turn_to_virtual_angle(float target_angle)
+{
+    return turn_to_angle(target_angle) ? 1 : 0;
+}
+#endif
+
 static bool turn_to_face_static(point player_pos, point target_pos) {
     int dx = target_pos.x - player_pos.x; // row diff (Down+)
     int dy = target_pos.y - player_pos.y; // col diff (Right+)

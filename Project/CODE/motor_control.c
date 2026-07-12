@@ -43,10 +43,10 @@ void motor_1_pwm(int16 pwm) {
 void motor_2_pwm(int16 pwm) {
   pwm = func_limit(pwm, 8000);
 	  if (pwm > 0) {
-    gpio_set(C7, 1);//左后轮逆时针转动
+    gpio_set(C7, 0);//左后轮逆时针转动
     pwm_duty(PWM2_MODULE0_CHA_C6, pwm);
   } else {
-    gpio_set(C7, 0);
+    gpio_set(C7, 1);
     pwm_duty(PWM2_MODULE0_CHA_C6, -pwm);
   }
 }
