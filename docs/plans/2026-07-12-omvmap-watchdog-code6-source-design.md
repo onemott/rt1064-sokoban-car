@@ -10,6 +10,8 @@
 
 码 6 新增五个稳定来源：运行期 ABS stale、handoff 等待 fresh ABS 超时、VIS_GUIDE 总超时、VIS_GUIDE snapshot 反复无效、VIS_GUIDE ABS stale 重试耗尽。统一入口负责累计每个来源的次数、记录最近来源与 tick，并只在真正调用时打印一条 `[BUZZ6] source=...` 文本。`buzzer_status` 输出当前莫斯码、长鸣状态、最后码 6 来源和全部来源计数，从而区分“同一次持久码 6 周期重播”与“新的码 6 触发事件”。
 
+每次码 6 还会原子保存触发瞬间的视觉链路快照：ABS seq/age、UART8 累计收字节数和最后字节 age、ABS 解析失败次数、硬件/ring overrun、最近 `$ABSBREAK$` 原因和 age，以及 `CSTAT/ADIAG` 状态、age、streak。`visual_fault_status` 即使在日志关闭或故障已经过去后仍可读取最后一次快照；age 为 `4294967295` 表示该类事件从未收到。
+
 ## 验证边界
 
 静态检查所有旧的 `BUZZ_DIGIT_VISUAL_DATA_FAIL` 直接调用均被来源化入口替换；ARMCLANG 全量构建验证声明、C/C++ 链接和 RAM 占用。按项目约定不生成或运行车上脚本/仿真；长鸣、watchdog 超时与 shell 状态输出由用户刷板后通过 COM8 验证。

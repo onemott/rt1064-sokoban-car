@@ -12,6 +12,57 @@ static rt_mutex_t s_uart5_tx_mutex = RT_NULL;
 static rt_mutex_t s_uart8_tx_mutex = RT_NULL;
 static volatile uint8_t s_serial_uart_init_state = 0u; /* 0=idle 1=initializing 2=ready */
 static volatile uint8_t s_omvmap_thread_starting = 0u;
+static volatile uint8_t s_omvmap_watchdog_starting = 0u;
+static volatile uint8_t s_omvmap_expected = 0u;
+static volatile uint8_t s_omvmap_watchdog_stale = 0u;
+static volatile uint8_t s_omvmap_stage = 0u;
+static volatile uint32_t s_omvmap_start_tick = 0u;
+static volatile uint32_t s_omvmap_heartbeat_tick = 0u;
+static volatile uint32_t s_omvmap_heartbeat_seq = 0u;
+
+typedef enum
+{
+   OMVMAP_STAGE_NOT_STARTED = 0,
+   OMVMAP_STAGE_LOOP_ENTRY,
+   OMVMAP_STAGE_UART8_DRAIN,
+   OMVMAP_STAGE_UART5_DRAIN,
+   OMVMAP_STAGE_UART4_DRAIN,
+   OMVMAP_STAGE_BACKGROUND,
+   OMVMAP_STAGE_SLEEP
+} OmvmapStage;
+
+#define OMVMAP_WATCHDOG_TIMEOUT_MS   (2000u)
+#define OMVMAP_WATCHDOG_PERIOD_MS    (200u)
+
+static void omvmap_heartbeat_mark(OmvmapStage stage)
+{
+   uint32_t now_tick = (uint32_t)rt_tick_get();
+   rt_base_t level = rt_hw_interrupt_disable();
+   s_omvmap_stage = (uint8_t)stage;
+   s_omvmap_heartbeat_tick = now_tick;
+   s_omvmap_heartbeat_seq++;
+   rt_hw_interrupt_enable(level);
+}
+
+static const char *omvmap_stage_name(uint8_t stage)
+{
+   switch ((OmvmapStage)stage) {
+       case OMVMAP_STAGE_LOOP_ENTRY: return "loop";
+       case OMVMAP_STAGE_UART8_DRAIN: return "uart8";
+       case OMVMAP_STAGE_UART5_DRAIN: return "uart5";
+       case OMVMAP_STAGE_UART4_DRAIN: return "uart4";
+       case OMVMAP_STAGE_BACKGROUND: return "background";
+       case OMVMAP_STAGE_SLEEP: return "sleep";
+       case OMVMAP_STAGE_NOT_STARTED: return "not_started";
+       default: return "invalid";
+   }
+}
+
+static uint32_t omvmap_tick_age_ms(uint32_t now_tick, uint32_t last_tick)
+{
+   rt_tick_t age_ticks = (rt_tick_t)(now_tick - last_tick);
+   return (uint32_t)(((uint64_t)age_ticks * 1000u) / RT_TICK_PER_SECOND);
+}
 
 static void serial_uart_tx_mutexes_delete(void)
 {
@@ -953,6 +1004,8 @@ volatile uint8_t  g_uart8_ring_overflow_flag = 0u;  /* 码 8: ISR 检测到环�
 static volatile uint8_t s_uart8_hw_overrun_flag = 0u;
 static volatile uint32_t s_uart8_hw_overrun_count = 0u;
 static volatile uint32_t s_uart8_ring_overflow_count = 0u;
+static volatile uint32_t s_uart8_rx_byte_count = 0u;
+static volatile uint32_t s_uart8_last_rx_tick = 0u;
 static volatile uint8_t s_uart8_drop_until_newline = 0u;
 volatile bool data8_ready = false;     // 接收完成标志
 uint8 rx8_byte;
@@ -1041,6 +1094,32 @@ static char openmv_abs_debug_raw_line[OPENMV_ABS_DEBUG_RAW_LEN];
 
 // 地图端 FPS（UART8 通道，由 OpenART 周期性上报）
 static volatile float openmv_map_fps = 0.0f;
+static volatile uint32_t openmv_abs_diag_update_tick_ms = 0u;
+static volatile uint32_t openmv_abs_break_last_tick_ms = 0u;
+
+typedef struct
+{
+   buzzer_visual_fail_source_t source;
+   uint32_t trigger_tick_ms;
+   uint32_t abs_seq;
+   uint32_t abs_age_ms;
+   uint32_t uart8_rx_bytes;
+   uint32_t uart8_byte_age_ms;
+   uint32_t uart8_hw_overrun_count;
+   uint32_t uart8_ring_overflow_count;
+   uint32_t abs_break_count;
+   uint32_t abs_break_age_ms;
+   uint32_t cstat_age_ms;
+   uint32_t adiag_age_ms;
+   uint16_t parse_fail_count;
+   uint16_t cstat_streak;
+   uint16_t adiag_streak;
+   uint8_t cstat_flags;
+   uint8_t adiag_reason;
+   int8_t abs_break_reason;
+} OpenmvVisualFaultContext;
+
+static volatile OpenmvVisualFaultContext s_visual_fault_context = {0};
 
 #define OPENMV_ABS_CONF_FALLBACK_DEFAULT (0.95f)
 #define OPENMV_ABS_PARSE_NOTICE_NO_CRC   (1u << 0)
@@ -1565,6 +1644,85 @@ int8_t openmv_abs_break_last_reason_get(void)
    return reason;
 }
 
+static uint32_t openmv_event_age_ms(uint32_t now_tick, uint32_t event_tick)
+{
+   return (event_tick != 0u) ? omvmap_tick_age_ms(now_tick, event_tick) : 0xFFFFFFFFu;
+}
+
+void openmv_report_visual_data_fail(int source)
+{
+   buzzer_visual_fail_source_t typed_source = (buzzer_visual_fail_source_t)source;
+   OpenmvVisualFaultContext snapshot = {0};
+   uint32_t now_tick = (uint32_t)rt_tick_get();
+   uint32_t abs_tick;
+   uint32_t uart8_tick;
+   uint32_t break_tick;
+   uint32_t cstat_tick;
+   uint32_t adiag_tick;
+   rt_base_t level;
+
+   if (typed_source <= BUZZ_VISUAL_FAIL_NONE ||
+       typed_source >= BUZZ_VISUAL_FAIL_SOURCE_COUNT) {
+       return;
+   }
+
+   level = rt_hw_interrupt_disable();
+   snapshot.source = typed_source;
+   snapshot.trigger_tick_ms = now_tick;
+   snapshot.abs_seq = openmv_abs_update_seq;
+   snapshot.uart8_rx_bytes = s_uart8_rx_byte_count;
+   snapshot.uart8_hw_overrun_count = s_uart8_hw_overrun_count;
+   snapshot.uart8_ring_overflow_count = s_uart8_ring_overflow_count;
+   snapshot.abs_break_count = openmv_abs_break_count;
+   snapshot.parse_fail_count = openmv_abs_debug_parse_fail_count;
+   snapshot.cstat_streak = openmv_car_status_streak;
+   snapshot.adiag_streak = openmv_abs_diag_streak;
+   snapshot.cstat_flags = openmv_car_status_flags;
+   snapshot.adiag_reason = openmv_abs_diag_reason;
+   snapshot.abs_break_reason = openmv_abs_break_last_reason;
+   abs_tick = openmv_abs_update_tick_ms;
+   uart8_tick = s_uart8_last_rx_tick;
+   break_tick = openmv_abs_break_last_tick_ms;
+   cstat_tick = openmv_car_status_update_tick_ms;
+   adiag_tick = openmv_abs_diag_update_tick_ms;
+   rt_hw_interrupt_enable(level);
+
+   snapshot.abs_age_ms = openmv_event_age_ms(now_tick, abs_tick);
+   snapshot.uart8_byte_age_ms = openmv_event_age_ms(now_tick, uart8_tick);
+   snapshot.abs_break_age_ms = openmv_event_age_ms(now_tick, break_tick);
+   snapshot.cstat_age_ms = openmv_event_age_ms(now_tick, cstat_tick);
+   snapshot.adiag_age_ms = openmv_event_age_ms(now_tick, adiag_tick);
+
+   level = rt_hw_interrupt_disable();
+   s_visual_fault_context = snapshot;
+   rt_hw_interrupt_enable(level);
+
+   /* 快照和声音先落地，日志只作为附加证据，不能成为报警前置条件。 */
+   buzzer_set_visual_data_fail(typed_source);
+   rt_kprintf("[VISFAULT] source=%u(%s) abs_seq=%lu abs_age=%lu uart8_bytes=%lu "
+              "byte_age=%lu parse_fail=%u overrun=%lu/%lu break=%lu/%d(%s) break_age=%lu\r\n",
+              (unsigned int)snapshot.source,
+              buzzer_visual_fail_source_name(snapshot.source),
+              (unsigned long)snapshot.abs_seq,
+              (unsigned long)snapshot.abs_age_ms,
+              (unsigned long)snapshot.uart8_rx_bytes,
+              (unsigned long)snapshot.uart8_byte_age_ms,
+              (unsigned int)snapshot.parse_fail_count,
+              (unsigned long)snapshot.uart8_hw_overrun_count,
+              (unsigned long)snapshot.uart8_ring_overflow_count,
+              (unsigned long)snapshot.abs_break_count,
+              (int)snapshot.abs_break_reason,
+              openmv_abs_break_reason_label(snapshot.abs_break_reason),
+              (unsigned long)snapshot.abs_break_age_ms);
+   rt_kprintf("[VISFAULT] cstat=0x%02X age=%lu streak=%u adiag=%u age=%lu streak=%u\r\n",
+              (unsigned int)snapshot.cstat_flags,
+              (unsigned long)snapshot.cstat_age_ms,
+              (unsigned int)snapshot.cstat_streak,
+              (unsigned int)snapshot.adiag_reason,
+              (unsigned long)snapshot.adiag_age_ms,
+              (unsigned int)snapshot.adiag_streak);
+}
+
 static void openmv_feed_byte(uint8 b) {
    if (rx8_line_discard) {
        if (b == '\n' || b == '\r') {
@@ -1663,6 +1821,7 @@ static void openmv_feed_byte(uint8 b) {
                                    &reason_count);
                if (parsed >= 1) {
                    openmv_abs_diag_reason = (uint8_t)reason;
+                   openmv_abs_diag_update_tick_ms = rt_tick_get();
                    if (failure_total >= 0) {
                        openmv_abs_diag_failure_total = (uint16_t)failure_total;
                    }
@@ -1733,6 +1892,7 @@ static void openmv_feed_byte(uint8 b) {
                if (openmv_abs_gone_stale == 0u) {
                    openmv_abs_break_count++;
                    openmv_abs_break_last_reason = (uint8_t)break_code;
+                   openmv_abs_break_last_tick_ms = rt_tick_get();
                    LOG_I("[UART8] ABS break signal received, count=%lu code=%d\r\n",
                               (unsigned long)openmv_abs_break_count, break_code);
                }
@@ -2311,7 +2471,7 @@ static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter)
        }
        /* 30s 兜底: ABS 一直不来导致该线程永等 -> 码 6 + 退出, 让外层 handoff 走 NOMAP 超时路径 */
        if ((now_tick_ms - wait_start_tick_ms) > WAIT_FRESH_ABS_TIMEOUT_MS) {
-           buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_DATA_FAIL);
+           openmv_report_visual_data_fail(BUZZ_VISUAL_FAIL_HANDOFF_FRESH_ABS_TIMEOUT);
            LOG_I("[START-HANDOFF] fresh-ABS wait 30s timeout, ABS link dead, code 6\n");
            break;
        }
@@ -2717,10 +2877,13 @@ static void openmv_map_thread_entry(void* parameter) {
    rt_tick_t last_boot_mode_send_tick = rt_tick_get();  /* serial_uart_init 末尾刚发过一次, 这里作为基准 */
    /* 码 6 第三处 (VISUAL_DATA_FAIL): 运行期 ABS 断流监测。曾收过 ABS 后, 距上次 > 3s 即触发。
     * 不依赖 omvpath_busy (跨模块 static 不暴露), 以"曾收过 ABS"作为车在工作的隐含前提;
-    * 静止段未识别地图也算 ABS 链路问题, 码 6 合理。set_persistent_error 内部对同 digit 重复设置
-    * 直接 no-op, 所以 20ms 高频调用零成本。 */
+    * 静止段未识别地图也算 ABS 链路问题, 码 6 合理。abs_stale_reported 保证一次连续
+    * 断流只累计一个来源事件；收到新 ABS 恢复后才重新布防。 */
    const rt_tick_t abs_stale_threshold_ticks = (rt_tick_t)((3000u * RT_TICK_PER_SECOND) / 1000u);
+   bool abs_stale_reported = false;
+   omvmap_heartbeat_mark(OMVMAP_STAGE_LOOP_ENTRY);
    while (1) {
+       omvmap_heartbeat_mark(OMVMAP_STAGE_LOOP_ENTRY);
        /* 启动哨兵: 见到字节 -> 拆除; 5s 到期仍 0 字节 -> 码 1。
         * deadline 减法的最高位 = 0 表示 now >= deadline (无符号回绕安全, 32-bit tick) */
        if (boot_silence_check_armed) {
@@ -2742,19 +2905,25 @@ static void openmv_map_thread_entry(void* parameter) {
        }
 
        /* 码 6 (VISUAL_DATA_FAIL) 运行期 ABS 断流监测: 曾收过 ABS 但距上次 > 3s。
-        * set_persistent_error 同 digit 重复设置内部 no-op, 高频调用零开销。
-        * 新关启动时 omvpath_thread_entry 会 clear, 避免错误循环跨关。 */
+        * 每次连续断流只记录一次来源；新关启动时 omvpath_thread_entry 会 clear 声音，
+        * 来源累计保留用于赛后定位。 */
        {
            uint32_t abs_last = openmv_abs_update_tick_ms;
            if (abs_last != 0u &&
                (rt_tick_t)(rt_tick_get() - abs_last) > abs_stale_threshold_ticks) {
-               buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_DATA_FAIL);
+               if (!abs_stale_reported) {
+                   abs_stale_reported = true;
+                   openmv_report_visual_data_fail(BUZZ_VISUAL_FAIL_RUNTIME_ABS_STALE);
+               }
+           } else {
+               abs_stale_reported = false;
            }
        }
 
        // 每次取字节前原子检查溢出；恢复发生时立即终止本轮，禁止解析不可信积压。
        {
            uint8 uart8_drain_aborted = 0u;
+           omvmap_heartbeat_mark(OMVMAP_STAGE_UART8_DRAIN);
            while (1) {
                uint8 b = 0u;
                Uart8PopResult pop_result = uart8_pop_byte_or_recover(&b);
@@ -2775,6 +2944,7 @@ static void openmv_map_thread_entry(void* parameter) {
        }
 
        // UART5 物体识别通道
+       omvmap_heartbeat_mark(OMVMAP_STAGE_UART5_DRAIN);
        while (uart5_pop_line(uart5_line, sizeof(uart5_line))) {
            openmv_handle_uart5_line(uart5_line);
        }
@@ -2786,6 +2956,7 @@ static void openmv_map_thread_entry(void* parameter) {
        }
 
        // UART4 数字识别通道
+       omvmap_heartbeat_mark(OMVMAP_STAGE_UART4_DRAIN);
        while (uart4_pop_line(uart4_line, sizeof(uart4_line))) {
            openmv_handle_uart4_line(uart4_line);
        }
@@ -2795,6 +2966,8 @@ static void openmv_map_thread_entry(void* parameter) {
                       (unsigned int)uart4_msg_queue_drop_count);
            last_uart4_drop_report = uart4_msg_queue_drop_count;
        }
+
+       omvmap_heartbeat_mark(OMVMAP_STAGE_BACKGROUND);
 
        // --- 周期性请求物体识别结果直到获取成功（UART5） ---
        if (object_req_id_target != 0) {
@@ -3048,8 +3221,80 @@ static void openmv_map_thread_entry(void* parameter) {
            }
        }
 
+       omvmap_heartbeat_mark(OMVMAP_STAGE_SLEEP);
        rt_thread_mdelay(20);
    }
+}
+
+static void omvmap_watchdog_thread_entry(void *parameter)
+{
+   const rt_tick_t timeout_ticks = rt_tick_from_millisecond(OMVMAP_WATCHDOG_TIMEOUT_MS);
+
+   (void)parameter;
+   while (1) {
+       uint32_t now_tick = (uint32_t)rt_tick_get();
+       uint32_t heartbeat_tick = s_omvmap_heartbeat_tick;
+       uint32_t reference_tick = (s_omvmap_heartbeat_seq != 0u)
+           ? heartbeat_tick
+           : s_omvmap_start_tick;
+       rt_tick_t age_ticks = (rt_tick_t)(now_tick - reference_tick);
+
+       if (s_omvmap_expected != 0u && age_ticks > timeout_ticks) {
+           if (s_omvmap_watchdog_stale == 0u) {
+               rt_thread_t tid = rt_thread_find("omvmap");
+               s_omvmap_watchdog_stale = 1u;
+               buzzer_latch_continuous_alarm(BUZZ_CONTINUOUS_ALARM_OMVMAP_STALL);
+               LOG_I("[OMVWD] omvmap heartbeat timeout age=%lums seq=%lu stage=%u(%s) thread=%p; continuous alarm latched\r\n",
+                     (unsigned long)omvmap_tick_age_ms(now_tick, reference_tick),
+                     (unsigned long)s_omvmap_heartbeat_seq,
+                     (unsigned int)s_omvmap_stage,
+                     omvmap_stage_name(s_omvmap_stage),
+                     tid);
+           }
+           /* 若故障尚未恢复，shell 手动 clear 后下一监控周期会重新锁存。 */
+           if (buzzer_get_continuous_alarm() == BUZZ_CONTINUOUS_ALARM_NONE) {
+               buzzer_latch_continuous_alarm(BUZZ_CONTINUOUS_ALARM_OMVMAP_STALL);
+           }
+       } else if (s_omvmap_watchdog_stale != 0u) {
+           s_omvmap_watchdog_stale = 0u;
+           LOG_I("[OMVWD] omvmap heartbeat resumed seq=%lu stage=%u(%s); alarm remains latched until clear\r\n",
+                 (unsigned long)s_omvmap_heartbeat_seq,
+                 (unsigned int)s_omvmap_stage,
+                 omvmap_stage_name(s_omvmap_stage));
+       }
+
+       rt_thread_mdelay(OMVMAP_WATCHDOG_PERIOD_MS);
+   }
+}
+
+static void serial_uart_start_omvmap_watchdog_if_needed(void)
+{
+   rt_base_t level;
+   rt_thread_t tid;
+
+   level = rt_hw_interrupt_disable();
+   if (s_omvmap_watchdog_starting != 0u) {
+       rt_hw_interrupt_enable(level);
+       return;
+   }
+   s_omvmap_watchdog_starting = 1u;
+   rt_hw_interrupt_enable(level);
+
+   if (rt_thread_find("omvwd") == RT_NULL) {
+       /* 优先级 10 高于 omvmap(11)，确保 omvmap 忙循环时 watchdog 仍能抢占并拉高 GPIO。 */
+       tid = rt_thread_create("omvwd", omvmap_watchdog_thread_entry,
+                              RT_NULL, 2048, 10, 10);
+       if (tid != RT_NULL) {
+           rt_thread_startup(tid);
+       } else {
+           buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
+           LOG_I("[BOOT] omvmap watchdog create FAILED, code 8\r\n");
+       }
+   }
+
+   level = rt_hw_interrupt_disable();
+   s_omvmap_watchdog_starting = 0u;
+   rt_hw_interrupt_enable(level);
 }
 
 static void serial_uart_start_omvmap_if_needed(void)
@@ -3066,15 +3311,24 @@ static void serial_uart_start_omvmap_if_needed(void)
    rt_hw_interrupt_enable(level);
 
    if (rt_thread_find("omvmap") == RT_NULL) {
+       s_omvmap_start_tick = (uint32_t)rt_tick_get();
+       s_omvmap_heartbeat_tick = 0u;
+       s_omvmap_heartbeat_seq = 0u;
+       s_omvmap_stage = (uint8_t)OMVMAP_STAGE_NOT_STARTED;
        tid = rt_thread_create("omvmap", openmv_map_thread_entry,
                               RT_NULL, 8192, 11, 10);
        if (tid != RT_NULL) {
+           s_omvmap_expected = 1u;
            rt_thread_startup(tid);
        } else {
            buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
            LOG_I("[BOOT] omvmap thread create FAILED, vision link dead, code 8\r\n");
        }
+   } else {
+       s_omvmap_expected = 1u;
    }
+
+   serial_uart_start_omvmap_watchdog_if_needed();
 
    level = rt_hw_interrupt_disable();
    s_omvmap_thread_starting = 0u;
@@ -3193,6 +3447,8 @@ void openart_uart8_callback(LPUART_Type *base, lpuart_handle_t *handle, status_t
        s_uart8_drop_until_newline = 1u;
        openmv_abs_gone_stale = 1u;
    } else if (kStatus_LPUART_RxIdle == status) {
+       s_uart8_rx_byte_count++;
+       s_uart8_last_rx_tick = (uint32_t)rt_tick_get();
        /* 码 8 (SYSTEM_FAULT) ring overflow 检测: 写指针即将追上读指针 (差 1 槽即满)。
         * ISR 上下文不能调 buzzer (用 mailbox 走 RTOS), 仅置 flag, omvmap 线程消费置 buzzer。
         * 一旦溢出, 视觉数据丢字节, 后续 ABS/MAP 帧解析会乱码。 */
@@ -3306,6 +3562,11 @@ static void uart_status(void)
    uint32_t uart8_ring;
    uint32_t uart4_drop;
    uint32_t uart5_drop;
+   uint32_t omvmap_heartbeat_tick;
+   uint32_t omvmap_heartbeat_seq;
+   uint32_t omvmap_age_ms;
+   uint8_t omvmap_stage;
+   uint8_t omvmap_watchdog_stale;
 
    level = rt_hw_interrupt_disable();
    init_state = s_serial_uart_init_state;
@@ -3315,7 +3576,15 @@ static void uart_status(void)
    uart8_ring = s_uart8_ring_overflow_count;
    uart4_drop = uart4_msg_queue_drop_count;
    uart5_drop = uart5_msg_queue_drop_count;
+   omvmap_heartbeat_tick = s_omvmap_heartbeat_tick;
+   omvmap_heartbeat_seq = s_omvmap_heartbeat_seq;
+   omvmap_stage = s_omvmap_stage;
+   omvmap_watchdog_stale = s_omvmap_watchdog_stale;
    rt_hw_interrupt_enable(level);
+
+   omvmap_age_ms = (omvmap_heartbeat_seq != 0u)
+       ? omvmap_tick_age_ms((uint32_t)rt_tick_get(), omvmap_heartbeat_tick)
+       : 0u;
 
    LOG_I("UART state=%u U4(hw=%lu,qdrop=%lu) U5(hw=%lu,qdrop=%lu) "
               "U8(hw=%lu,ring=%lu) WIFI(qdrop=%lu,ips_replace=%lu)\r\n",
@@ -3328,5 +3597,47 @@ static void uart_status(void)
               (unsigned long)uart8_ring,
               (unsigned long)wifi_spi_get_queue_drop_count(),
               (unsigned long)wifi_spi_get_ips_replace_count());
+   LOG_I("OMVWD expected=%u stale=%u hb_seq=%lu age=%lums stage=%u(%s) alarm=%u\r\n",
+         (unsigned int)s_omvmap_expected,
+         (unsigned int)omvmap_watchdog_stale,
+         (unsigned long)omvmap_heartbeat_seq,
+         (unsigned long)omvmap_age_ms,
+         (unsigned int)omvmap_stage,
+         omvmap_stage_name(omvmap_stage),
+         (unsigned int)buzzer_get_continuous_alarm());
 }
 MSH_CMD_EXPORT(uart_status, show UART and WiFi queue liveness counters);
+
+static void visual_fault_status(void)
+{
+   OpenmvVisualFaultContext snapshot;
+   rt_base_t level = rt_hw_interrupt_disable();
+   snapshot = s_visual_fault_context;
+   rt_hw_interrupt_enable(level);
+
+   rt_kprintf("VISFAULT source=%u(%s) tick=%lu abs_seq=%lu abs_age=%lu "
+              "uart8_bytes=%lu byte_age=%lu parse_fail=%u overrun=%lu/%lu\r\n",
+              (unsigned int)snapshot.source,
+              buzzer_visual_fail_source_name(snapshot.source),
+              (unsigned long)snapshot.trigger_tick_ms,
+              (unsigned long)snapshot.abs_seq,
+              (unsigned long)snapshot.abs_age_ms,
+              (unsigned long)snapshot.uart8_rx_bytes,
+              (unsigned long)snapshot.uart8_byte_age_ms,
+              (unsigned int)snapshot.parse_fail_count,
+              (unsigned long)snapshot.uart8_hw_overrun_count,
+              (unsigned long)snapshot.uart8_ring_overflow_count);
+   rt_kprintf("VISFAULT break=%lu/%d(%s) age=%lu cstat=0x%02X age=%lu streak=%u "
+              "adiag=%u age=%lu streak=%u\r\n",
+              (unsigned long)snapshot.abs_break_count,
+              (int)snapshot.abs_break_reason,
+              openmv_abs_break_reason_label(snapshot.abs_break_reason),
+              (unsigned long)snapshot.abs_break_age_ms,
+              (unsigned int)snapshot.cstat_flags,
+              (unsigned long)snapshot.cstat_age_ms,
+              (unsigned int)snapshot.cstat_streak,
+              (unsigned int)snapshot.adiag_reason,
+              (unsigned long)snapshot.adiag_age_ms,
+              (unsigned int)snapshot.adiag_streak);
+}
+MSH_CMD_EXPORT(visual_fault_status, show last code6 visual link snapshot);

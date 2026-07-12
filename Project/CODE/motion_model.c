@@ -3225,7 +3225,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             rt_hw_interrupt_enable(level);
             s_last_move_result = MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
             /* 码 6: 视觉数据流故障 (外层 15s 总超时, 多为 ABS 链路 / 帧识别长期失败) */
-            buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_DATA_FAIL);
+            openmv_report_visual_data_fail(BUZZ_VISUAL_FAIL_GUIDE_TOTAL_TIMEOUT);
             LOG_I("[VIS_GUIDE] total timeout before segment %d, retries=%d\n",
                        current_segment_index, data_retry);
             return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
@@ -3244,7 +3244,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 rt_hw_interrupt_enable(level);
                 s_last_move_result = MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
                 /* 码 6: ABS snapshot 反复无效 (parse fail / CRC fail), 视觉数据流问题 */
-                buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_DATA_FAIL);
+                openmv_report_visual_data_fail(BUZZ_VISUAL_FAIL_GUIDE_INVALID_SNAPSHOT);
                 LOG_I("[VIS_GUIDE] abs data invalid %d times before segment %d, abort\n",
                            data_retry, current_segment_index);
                 return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
@@ -3265,7 +3265,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 rt_hw_interrupt_enable(level);
                 s_last_move_result = MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
                 /* 码 6: ABS 长期 stale (>ABS_FRESHNESS_MAX_MS) 反复重试失败, 视觉数据流断 */
-                buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_DATA_FAIL);
+                openmv_report_visual_data_fail(BUZZ_VISUAL_FAIL_GUIDE_STALE_RETRY);
                 LOG_I("[VIS_GUIDE] abs stale %d times before segment %d, abort\n",
                            data_retry, current_segment_index);
                 return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;

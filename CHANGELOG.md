@@ -1,5 +1,20 @@
 # Changelog
 
+## omvmap 卡死长鸣与码 6 来源细分 - 2026-07-12
+
+### Added
+
+- `omvmap` 主循环新增分阶段心跳，独立 `omvwd` 线程以优先级 10 监测 2 秒失活；确认线程未继续调度时立即锁存蜂鸣器 GPIO 长鸣，优先级高于短鸣和所有莫斯码。UART8/ABS 静默但线程仍正常轮询时不会误触发长鸣。
+- 新增长鸣状态和 `buzzer_alarm_clear`：故障未恢复时手动清除会在下一监控周期重新锁存；心跳恢复后仍保留长鸣，必须显式确认清除，避免瞬时恢复掩盖现场故障。
+- 码 6 保留原 `-....` 声音，内部细分为 `runtime_abs_stale`、`handoff_fresh_abs_timeout`、`guide_total_timeout`、`guide_invalid_snapshot`、`guide_stale_retry` 五个来源；每次真实触发累计一次，持久莫斯循环重播不重复计数。
+- `buzzer_status` 显示当前莫斯码、长鸣状态、最后码 6 来源及逐源计数；`visual_fault_status` 保存并显示触发瞬间的 ABS age/seq、UART8 收字节进度/age、parse fail、硬件/ring overrun、最近 `$ABSBREAK$`、`CSTAT`、`ADIAG` 及各自 age/streak；`uart_status` 增加 `omvmap` 心跳 age/stage。
+
+### Verification
+
+- 静态扫描确认五个业务触发点全部经过 `openmv_report_visual_data_fail()`，业务代码中不再直接设置码 6；运行期 ABS stale 使用恢复后再布防，一次连续断流只形成一个来源事件。
+- ARMCLANG V6.24 强制全量 Rebuild：`Code=455148, RO=59592, RW=1044, ZI=2896876`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`DA7C2C60F5C09C72A9B2E0B0B169FA1C63DF76C4D6CC452C09F4CA8886A3375C`；相对 `main@c007968` 基线 Code `+2928 B`、RO `+1372 B`，RW/ZI 不变。
+- `git diff --check` 通过；未修改 OpenART 脚本、运动参数/系数、现有线程入口、`omvmap` 优先级/栈/周期或 Classic/Semantic/Bomb 执行链。按项目测试边界未烧录或运行车上脚本/仿真，长鸣与三个 shell 命令留待 COM8 板测。
+
 ## main / buzzer / omvpath 线程优先级收口 - 2026-07-12
 
 ### Changed
