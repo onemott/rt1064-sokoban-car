@@ -233,7 +233,7 @@ extern "C" {
 #define VISUAL_GUIDE_MAX_ITERATIONS     (5)      // 最大视觉引导段数
 #define VISUAL_GUIDE_SEGMENT_TIMEOUT_MS (10000u)  // 单段内层闭环超时(ms)
 #define VISUAL_GUIDE_TOTAL_TIMEOUT_MS   (15000u) // 外层总超时(ms)
-#define ABS_FRESHNESS_MAX_MS            (3000u)   // abs 快照最大允许年龄(ms)
+#define ABS_FRESHNESS_MAX_MS            (10000u)   // abs 快照最大允许年龄(ms)
 #define VIS_GUIDE_SEGMENTS_PER_ACTION   (2)      // 单次高层动作内，视觉引导最多允许执行的段数
 #define VIS_GUIDE_CONTINUE_MAX_ERROR_GRID (1.2f) // 允许续跑下一段的最大剩余网格误差(每轴)
 
