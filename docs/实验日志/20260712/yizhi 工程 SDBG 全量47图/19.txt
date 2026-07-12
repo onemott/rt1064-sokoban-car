@@ -1,0 +1,32 @@
+sdbg_load 18
+[SDBG] Loading map 18: map_18 ...
+Game Mode set to: Classic (0)
+Position synced to Grid(6, 14), Angle: 0
+[2J[1;1H=== Solver Debug | Map: map_18 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(6,14) g1=(7,15)
+################
+#-###---#.---###
+#--#--#--------#
+#-$--------$---#
+#--------------#
+#--##-------#--#
+#--#-.#-------@#
+#--#--#--.-.---#
+#--$--#--------#
+#---##-----$--##
+#-#----------###
+################
+---
+[SDBG] Map map_18 loaded, auto-detected mode: Classic
+msh >sdbg_solve
+msh >Position synced to Grid(6, 14), Angle: 0
+[SDBG] Solving map 18 in dry_run mode ...
+[STAGE] init done dt_ms=0 total_ms=0 mode=0 status=Ready
+[STAGE] phase0 done dt_ms=134 total_ms=134 mode=0 status=Phase0 mode: Classic (dry_run)
+[STAGE] preid_skip done dt_ms=7 total_ms=141 mode=0 status=Phase0 mode: Classic (dry_run)
+[STAGE] phase1_skip done dt_ms=8 total_ms=149 mode=0 status=Phase0 mode: Classic (dry_run)
+[STAGE] phase2_classic done dt_ms=309 total_ms=458 mode=0 status=PUSH A to (2,10)
+[STAGE] phase3_skip done dt_ms=7 total_ms=465 mode=0 status=PUSH A to (2,10)
+[SDBG] TOTAL elapsed_ms=472 (dry_run end)
+[SDBG]   build_ms=0 core_ms=301 (GREEDY_OK)
+[SDBG] Solve ended. Replay frames: 33, moves: 32
