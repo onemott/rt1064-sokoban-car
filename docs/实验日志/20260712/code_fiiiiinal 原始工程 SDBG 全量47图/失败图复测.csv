@@ -1,0 +1,5 @@
+map,name,mode,result,solve_ended,elapsed_ms,elapsed_kind,build_ms,core_ms,core_status,frames,moves,failure_reason,raw_log
+8,map_8,Semantic,FAIL,True,423,dry_run abort,0,0,N/A,29,28,P2 stuck: 1 pending,9.txt
+20,map_20,Classic,FAIL,True,321,dry_run end,0,248,GREEDY_STUCK,14,13,GREEDY_STUCK,21.txt
+32,map_32,Classic,FAIL,True,368,dry_run end,0,284,GREEDY_STUCK,20,19,GREEDY_STUCK,33.txt
+41,map_41,Semantic,FAIL,True,,,,,,20,19,"P1 unreachable: box(9,10)",42.txt

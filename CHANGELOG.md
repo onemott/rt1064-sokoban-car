@@ -1,5 +1,15 @@
 # Changelog
 
+## code_fiiiiinal 原始工程 SDBG 全量 47 图实验 — 2026-07-12
+
+### Test
+
+- 对 `D:\Desktop\RTT1064V8\code_fiiiiinal\Project` 的活动 target `nor_sdram_zf_dtcm_v6` 使用 ARMCLANG V6.24 强制全量构建并烧录；构建为 `Code=436812, RO=56820, RW=676, ZI=2732380`、`0 Error(s), 0 Warning(s)`，烧录确认 `Programming Done` 与 `Application running`。
+- COM8 实测 `msh>`、`list_memheap`、`list_thread`、`sdbg_list` 正常；该原始工程保持自身 tshell 优先级 5/4KB 栈、main 优先级 10/16KB 栈，未修改线程、算法或内存布局。
+- 固件实际暴露 47 图，完成 47/47 原始捕获；严格结果为 43 PASS / 4 FAIL，失败为 map 8 `P2 stuck`、map 20/32 `GREEDY_STUCK`、map 41 `P1 unreachable`，四图单独复测均稳定复现。
+- 该快照没有 `RTT_LOG_ENABLED` / `SDBG_PERF_ALWAYS` 静默口径，elapsed 只用于同一 AXF 内部观察，不与主仓正式静默实验直接比速。
+- 报告入口：`docs/实验日志/20260712/code_fiiiiinal 原始工程 SDBG 全量47图/综合报告.md`；同目录保留 1～47 原始日志、失败复测、CSV/JSON 与解析脚本。
+
 ## 算法大改后 20 图 sdbg 与 O 档回归实验 — 2026-07-11
 
 ### Test
