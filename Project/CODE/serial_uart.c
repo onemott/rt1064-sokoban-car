@@ -37,11 +37,12 @@ typedef enum
 static void omvmap_heartbeat_mark(OmvmapStage stage)
 {
    uint32_t now_tick = (uint32_t)rt_tick_get();
-   rt_base_t level = rt_hw_interrupt_disable();
+
+   /* 单写者 + Cortex-M7 对齐标量原子写；watchdog 容忍跨字段瞬时不一致。
+    * 不关中断，避免心跳诊断给 PIT 运动控制引入额外中断延迟。 */
    s_omvmap_stage = (uint8_t)stage;
    s_omvmap_heartbeat_tick = now_tick;
    s_omvmap_heartbeat_seq++;
-   rt_hw_interrupt_enable(level);
 }
 
 static const char *omvmap_stage_name(uint8_t stage)
@@ -2928,6 +2929,10 @@ static void openmv_map_thread_entry(void* parameter) {
                if (!abs_stale_reported) {
                    abs_stale_reported = true;
                    openmv_report_visual_data_fail(BUZZ_VISUAL_FAIL_RUNTIME_ABS_STALE);
+               } else {
+                   /* 保持旧语义：连续断流不重复计数，但若其他莫斯码覆盖码 6，
+                    * 下一轮仍重新置回视觉故障，直到 ABS 恢复后解除布防。 */
+                   buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_DATA_FAIL);
                }
            } else {
                abs_stale_reported = false;
