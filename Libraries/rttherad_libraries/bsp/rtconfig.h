@@ -58,7 +58,7 @@
 #define RT_USING_COMPONENTS_INIT
 #define RT_USING_USER_MAIN
 #define RT_MAIN_THREAD_STACK_SIZE 98304 // v30.1-link-fix-retry: 16K 不够 v30_search_state_plan 7 步递归 (5 箱决赛 5 推 + 2 炸 = 7 步 * 10KB/层 = 70KB > 16K 栈溢出 HardFault); 16K -> 96K 装下 70KB 留 26KB 余量, scf Stack_Size 同步 0x4000 -> 0x18000
-#define RT_MAIN_THREAD_PRIORITY 14
+#define RT_MAIN_THREAD_PRIORITY 19
 
 /* C++ features */
 
