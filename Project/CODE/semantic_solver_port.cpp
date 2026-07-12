@@ -15297,6 +15297,40 @@ void SemanticSolver::solve() {
     stage_done("init");
     // ------------------------------
     
+#if PHASE0_AUTO_MODE_BY_LEVEL
+    // dry_run/SDBG has no round-transition semantics, so preserve map-truth
+    // mode selection there and use the round counter only for real runs.
+    if (dry_run) {
+        bool has_semantic_id = dry_run_map_has_semantic_truth();
+        game_mode = has_semantic_id ? GAME_MODE_SEMANTIC : GAME_MODE_CLASSIC;
+        SDBG_LOG("[PHASE0-SKIP] dry_run map truth => mode=%s\n",
+                 game_mode_name(game_mode));
+        solver_log("Phase 0 SKIPPED (dry_run map truth). Mode=%s",
+                   game_mode_name(game_mode));
+    } else {
+        game_mode = (g_auto_run_count == 0) ? GAME_MODE_CLASSIC : GAME_MODE_SEMANTIC;
+        SDBG_LOG("[PHASE0-SKIP] auto_run_count=%d => mode=%s\n",
+                 g_auto_run_count, game_mode_name(game_mode));
+        solver_log("Phase 0 SKIPPED (by level). Level=%d => %s",
+                   g_auto_run_count + 1, game_mode_name(game_mode));
+    }
+    rt_snprintf(last_action_status, sizeof(last_action_status),
+                "Phase0 skip: %s", game_mode_name(game_mode));
+    PRINT_MSG("Phase 0 SKIPPED. Mode: %s\n", game_mode_name(game_mode));
+    print_grid();
+
+    if (g_manual_debug_enabled &&
+        g_manual_pause_mode == SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE) {
+        g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_STEPWISE;
+        SDBG_LOG("[PHASE0-SKIP] hand over to KEY3 step mode\n");
+        if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE,
+                                        "phase0 skipped, hand over to step mode")) {
+            stage_abort("phase0");
+            return;
+        }
+    }
+    stage_done("phase0_skip");
+#else
     // --- Phase 0: Game Mode Detection ---
     // Classic / Semantic 闁汇垽浜堕々濠氭倷?ID 閻熸瑥鍊搁惂鍌滅磼閹惧浜柛鎰暱閻ｉ箖鏁???J ???Semantic闁挎稑顒????Classic闁挎稑顧€缁辨繈鎮欑粙鑳墾???bomb_count>0 闁轰胶澧楀畵浣广仚閸楃偛袟???
     SDBG_LOG("[DIAG-02] entering game mode detection\n");
@@ -15655,6 +15689,7 @@ void SemanticSolver::solve() {
         }
     }
     stage_done("phase0");
+#endif // PHASE0_AUTO_MODE_BY_LEVEL
     bool phase1_preid_skip_valid = false;
     int phase1_preid_skip_sig = 0;
 

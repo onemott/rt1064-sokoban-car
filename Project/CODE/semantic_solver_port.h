@@ -25,6 +25,12 @@
 // 校准开关：设置为 1 启用 Phase 0（首点观察） 视觉校准，0 则跳过校准直接使用里程计位置
 #define ENABLE_PHASE0_CALIBRATION 0
 
+// Phase 0 mode-selection gate:
+//   0 = keep the current observation + REQ:ID detection flow.
+//   1 = real runs use the round counter (first Classic, later Semantic), while
+//       dry_run/SDBG continues to use map truth.
+#define PHASE0_AUTO_MODE_BY_LEVEL 1
+
 // （运行时被 SWITCH4 拨码开关覆盖）
 //自动执行开关：设置为 1 启用接收地图后自动执行任务，0 则等待手动调试指令
 #define ENABLE_AUTO_SOLVE 1
