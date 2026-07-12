@@ -630,7 +630,7 @@ void imu963ra_thread(void)
     LOG_I("IMU963RA init error.\n");
     /* 码 8 (SYSTEM_FAULT): IMU 自检失败 → PIT_CH1 不启 → 角度积分死 → 姿态闭环全废。
      * 原版仅 kprintf 完全静默, 用户上电后毫无察觉直到运动出大问题。 */
-    buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
+    buzzer_set_system_fault(BUZZ_SYSTEM_FAULT_IMU1_INIT);
   } else {
     pit_interrupt_us(PIT_CH1, IMU_GYRO_SAMPLE_US);
     g_imu1_alive = 1;

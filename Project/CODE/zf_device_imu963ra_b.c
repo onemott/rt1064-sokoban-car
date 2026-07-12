@@ -633,7 +633,7 @@ void imu963ra_b_thread(void)
     LOG_I("IMU963RA_B init error.\n"); //
     // alive 保持初值 0. FUSION 自动 fallback 到 IMU1; IMU2_ONLY 表示无可用角速度源.
 #if IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU2_ONLY
-    buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
+    buzzer_set_system_fault(BUZZ_SYSTEM_FAULT_IMU2_INIT);
 #endif
   } else {
     pit_interrupt_us(PIT_CH3, IMU_GYRO_SAMPLE_US);

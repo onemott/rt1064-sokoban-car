@@ -1,5 +1,22 @@
 # Changelog
 
+## IPS200PRO 锁存报警页与码 8 来源细分 - 2026-07-12
+
+### Added
+
+- 新增独立 IPS200PRO“报警详情”页：首次报警在显示线程下一个 50ms 周期切入并锁存，后续报警使用 14 个固定标签逐行追加；满页后整体上滚保留最新 14 条，执行 `alarm_display_clear` 或重启才清空。锁存期间普通翻页只更新清除后的返回页，报警生产者不直接访问屏幕。
+- 码 8 的八个活动触发点细分为 `UART8 overrun`、`handoff_abs`、`omvwd`、`omvmap`、UART TX mutex、WiFi 初始化线程、IMU1 和 IMU2-only 初始化失败，页面显示 S1-S8；原错误恢复、日志和控制流保持不变。
+- 码 6 的 S1-S5 改由同一报警页显示并删除 IPS_PHONE 专用输出；其他数字莫斯码和 omvmap watchdog 长鸣也写入报警页，按键 50ms 短鸣与 HardFault 不进入该链路。
+- 新增结构总开关 `BUZZER_IPS200PRO_DETAIL_ENABLED`。设为 `0` 时从编译边界删除事件状态、来源格式化、报警页、50ms 轮询和 shell 命令；码 8 typed 调用在预处理期直接退化为原持续码 8 setter。
+
+### Verification
+
+- IPS200PRO 驱动不修改受保护的 `MAX_ID_PAGE/MAX_ID_LABEL` 数值；详情 ON 时通过宏内保留 page ID 与 14 个保留 label ID 创建干净页面，不重排、不复用也不删除原 0-13 页及控件。
+- ARMCLANG V6.24 详情 ON 最终全量 Rebuild：`Code=460188, RO=61120, RW=1056, ZI=2896864`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`50D89EA91652A5EC44F3F7FDD90E7F32681624EBB88628FB7E140DCC8E112727`。
+- 详情 OFF 全量 Rebuild：`Code=457564, RO=60468, RW=1044, ZI=2896876`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`347313346675449EAF5DD89481818B7FEA38FB7EA741A0F0D26097933F03F022`；AXF/map 均不存在 `alarm_display_clear`、`buzzer_alarm_display*`、报警页标题或码 6/8 详情文本。最终提交配置已恢复 ON 并重建。
+- 静态扫描确认八个码 8 业务触发点均使用 typed API，码 6 的 IPS_PHONE 专用 formatter/call 已删除；未修改求解器、运动控制、5ms ISR、线程优先级/栈/周期或任何参数系数。`git diff --check` 通过。
+- 遵守项目测试边界，本次未烧录、未运行车上脚本或仿真；页面切换、14 行布局、滚动、清除返回和现场报码留待 COM8/实板验证。
+
 ## 视觉引导有限降级与复检防卡死 - 2026-07-12
 
 ### Added

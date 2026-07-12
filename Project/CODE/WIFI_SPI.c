@@ -921,7 +921,7 @@ void wifi_spi_demo(void)
     rt_thread_startup(tid);
   } else {
     wifi_spi_mark_init_failed();
-    buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
+    buzzer_set_system_fault(BUZZ_SYSTEM_FAULT_WIFI_INIT_THREAD);
   }
 }
 

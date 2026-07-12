@@ -29,7 +29,7 @@
 
 /* omvmap 卡死 watchdog 结构总开关。
  *   0 = 编译删除 omvwd 线程、心跳发布、watchdog 状态和 uart_status 对应输出；
- *       码 6 五来源诊断、IPS_PHONE 显示和 omvmap 正常收包逻辑仍保留。
+ *       码 6 五来源诊断、IPS200PRO 报警详情和 omvmap 正常收包逻辑仍保留。
  *   1 = 启用 omvmap 分阶段心跳与 2s 卡死长鸣监控。
  */
 #ifdef OMVMAP_WATCHDOG_ENABLED
@@ -39,6 +39,24 @@
 
 #if (OMVMAP_WATCHDOG_ENABLED != 0) && (OMVMAP_WATCHDOG_ENABLED != 1)
 #error "OMVMAP_WATCHDOG_ENABLED 只支持 0 或 1。"
+#endif
+
+/* IPS200PRO 报警详情显示链路总开关。
+ *   0 = 编译删除报警事件 FIFO、来源文本格式化、独立报警页、显示线程轮询和
+ *       alarm_display_clear 命令；蜂鸣器报码行为保持原样。
+ *   1 = 首次报警切入锁存页，后续报警逐行追加，直到命令清除或重启。
+ *
+ * 这是结构性代码路径开关。正式比赛不需要屏幕诊断时可设为 0，关闭后不产生
+ * 任何报警详情运行开销；watchdog 本体仍由
+ * OMVMAP_WATCHDOG_ENABLED 独立控制。
+ */
+#ifdef BUZZER_IPS200PRO_DETAIL_ENABLED
+#error "BUZZER_IPS200PRO_DETAIL_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define BUZZER_IPS200PRO_DETAIL_ENABLED  (1)
+
+#if (BUZZER_IPS200PRO_DETAIL_ENABLED != 0) && (BUZZER_IPS200PRO_DETAIL_ENABLED != 1)
+#error "BUZZER_IPS200PRO_DETAIL_ENABLED 只支持 0 或 1。"
 #endif
 
 /* 加速度里程计总开关。

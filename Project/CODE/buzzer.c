@@ -37,6 +37,187 @@ static volatile int g_active_error_digit = -1;
 static volatile buzzer_continuous_alarm_t g_continuous_alarm = BUZZ_CONTINUOUS_ALARM_NONE;
 static volatile buzzer_visual_fail_snapshot_t g_visual_fail_snapshot = {0};
 
+#if BUZZER_IPS200PRO_DETAIL_ENABLED
+static volatile buzzer_alarm_display_snapshot_t g_alarm_display_snapshot = {0};
+static volatile int g_alarm_display_last_persistent_digit = -1;
+static volatile uint8_t g_alarm_display_continuous_latched = 0u;
+
+static void buzzer_alarm_display_record(buzzer_alarm_display_event_kind_t kind,
+                                        uint16_t code,
+                                        uint8_t source)
+{
+    buzzer_alarm_display_event_t event;
+    rt_base_t level;
+    uint8_t index;
+
+    event.tick_ms = (uint32_t)rt_tick_get();
+    event.code = code;
+    event.kind = (uint8_t)kind;
+    event.source = source;
+
+    level = rt_hw_interrupt_disable();
+    if (g_alarm_display_snapshot.count < BUZZER_ALARM_DISPLAY_ROWS) {
+        index = g_alarm_display_snapshot.count;
+        g_alarm_display_snapshot.count++;
+    } else {
+        for (index = 1u; index < BUZZER_ALARM_DISPLAY_ROWS; index++) {
+            g_alarm_display_snapshot.events[index - 1u] =
+                g_alarm_display_snapshot.events[index];
+        }
+        index = BUZZER_ALARM_DISPLAY_ROWS - 1u;
+    }
+    g_alarm_display_snapshot.events[index] = event;
+    g_alarm_display_snapshot.generation++;
+    rt_hw_interrupt_enable(level);
+}
+
+static void buzzer_alarm_display_record_persistent_digit(int digit)
+{
+    rt_base_t level;
+    int should_record = 0;
+
+    level = rt_hw_interrupt_disable();
+    if (g_alarm_display_last_persistent_digit != digit) {
+        g_alarm_display_last_persistent_digit = digit;
+        should_record = (digit != BUZZ_DIGIT_VISUAL_DATA_FAIL &&
+                         digit != BUZZ_DIGIT_SYSTEM_FAULT);
+    }
+    rt_hw_interrupt_enable(level);
+
+    if (should_record) {
+        buzzer_alarm_display_record(BUZZ_ALARM_DISPLAY_EVENT_DIGIT,
+                                    (uint16_t)digit,
+                                    0u);
+    }
+}
+
+uint8_t buzzer_alarm_display_has_entries(void)
+{
+    return g_alarm_display_snapshot.count != 0u;
+}
+
+void buzzer_alarm_display_snapshot_read(buzzer_alarm_display_snapshot_t *snapshot)
+{
+    rt_base_t level;
+    uint8_t index;
+
+    if (snapshot == RT_NULL) {
+        return;
+    }
+
+    level = rt_hw_interrupt_disable();
+    snapshot->generation = g_alarm_display_snapshot.generation;
+    snapshot->count = g_alarm_display_snapshot.count;
+    for (index = 0u; index < g_alarm_display_snapshot.count; index++) {
+        snapshot->events[index] = g_alarm_display_snapshot.events[index];
+    }
+    rt_hw_interrupt_enable(level);
+}
+
+static const char *buzzer_alarm_digit_text(uint16_t digit)
+{
+    switch (digit) {
+        case BUZZ_DIGIT_OK: return "关卡完成";
+        case BUZZ_DIGIT_UART8_SILENT_BOOT: return "UART8启动静默";
+        case BUZZ_DIGIT_ARMED_NOMAP_TIMEOUT: return "等NOMAP超时";
+        case BUZZ_DIGIT_OMV_ENTRY_FAIL: return "求解器失败";
+        case BUZZ_DIGIT_EXEC_FAIL: return "执行失败";
+        case 5u: return "预留报警";
+        case BUZZ_DIGIT_VISUAL_DATA_FAIL: return "视觉数据故障";
+        case BUZZ_DIGIT_VISUAL_RETRY_LOOP: return "视觉重试过多";
+        case BUZZ_DIGIT_SYSTEM_FAULT: return "系统故障";
+        case BUZZ_DIGIT_SOLVE_DEADEND: return "求解死路";
+        default: return "未知报码";
+    }
+}
+
+static const char *buzzer_alarm_visual_text(uint8_t source)
+{
+    switch ((buzzer_visual_fail_source_t)source) {
+        case BUZZ_VISUAL_FAIL_RUNTIME_ABS_STALE: return "6:S1 ABS断流";
+        case BUZZ_VISUAL_FAIL_HANDOFF_FRESH_ABS_TIMEOUT: return "6:S2 等新ABS超时";
+        case BUZZ_VISUAL_FAIL_GUIDE_TOTAL_TIMEOUT: return "6:S3 引导总超时";
+        case BUZZ_VISUAL_FAIL_GUIDE_INVALID_SNAPSHOT: return "6:S4 ABS快照无效";
+        case BUZZ_VISUAL_FAIL_GUIDE_STALE_RETRY: return "6:S5 ABS陈旧重试";
+        default: return "6:S? 未知视觉故障";
+    }
+}
+
+static const char *buzzer_alarm_system_text(uint8_t source)
+{
+    switch ((buzzer_system_fault_source_t)source) {
+        case BUZZ_SYSTEM_FAULT_UART8_OVERRUN: return "8:S1 UART8溢出";
+        case BUZZ_SYSTEM_FAULT_HANDOFF_ABS_THREAD: return "8:S2 等ABS线程失败";
+        case BUZZ_SYSTEM_FAULT_OMVWD_THREAD: return "8:S3 OMVWD线程失败";
+        case BUZZ_SYSTEM_FAULT_OMVMAP_THREAD: return "8:S4 OMVMAP线程失败";
+        case BUZZ_SYSTEM_FAULT_UART_TX_MUTEX: return "8:S5 UART互斥量失败";
+        case BUZZ_SYSTEM_FAULT_WIFI_INIT_THREAD: return "8:S6 WiFi线程失败";
+        case BUZZ_SYSTEM_FAULT_IMU1_INIT: return "8:S7 IMU1自检失败";
+        case BUZZ_SYSTEM_FAULT_IMU2_INIT: return "8:S8 IMU2自检失败";
+        default: return "8:S? 未知系统故障";
+    }
+}
+
+void buzzer_alarm_display_format_line(const buzzer_alarm_display_event_t *event,
+                                      char *buffer,
+                                      uint32_t buffer_size)
+{
+    if (event == RT_NULL || buffer == RT_NULL || buffer_size == 0u) {
+        return;
+    }
+
+    switch ((buzzer_alarm_display_event_kind_t)event->kind) {
+        case BUZZ_ALARM_DISPLAY_EVENT_DIGIT:
+            rt_snprintf(buffer, buffer_size, "%u %s",
+                        (unsigned int)event->code,
+                        buzzer_alarm_digit_text(event->code));
+            break;
+        case BUZZ_ALARM_DISPLAY_EVENT_CODE:
+            rt_snprintf(buffer, buffer_size, "MORSE:%u",
+                        (unsigned int)event->code);
+            break;
+        case BUZZ_ALARM_DISPLAY_EVENT_VISUAL_SOURCE:
+            rt_snprintf(buffer, buffer_size, "%s",
+                        buzzer_alarm_visual_text(event->source));
+            break;
+        case BUZZ_ALARM_DISPLAY_EVENT_SYSTEM_SOURCE:
+            rt_snprintf(buffer, buffer_size, "%s",
+                        buzzer_alarm_system_text(event->source));
+            break;
+        case BUZZ_ALARM_DISPLAY_EVENT_CONTINUOUS:
+            rt_snprintf(buffer, buffer_size, "LONG OMVMAP卡死");
+            break;
+        default:
+            rt_snprintf(buffer, buffer_size, "未知报警");
+            break;
+    }
+}
+
+void alarm_display_clear(void)
+{
+    rt_base_t level = rt_hw_interrupt_disable();
+
+    g_alarm_display_snapshot.count = 0u;
+    g_alarm_display_snapshot.generation++;
+    g_alarm_display_last_persistent_digit = -1;
+    rt_hw_interrupt_enable(level);
+    rt_kprintf("IPS200PRO alarm display cleared\r\n");
+}
+
+void buzzer_set_system_fault(buzzer_system_fault_source_t source)
+{
+    if (source <= BUZZ_SYSTEM_FAULT_NONE || source >= BUZZ_SYSTEM_FAULT_SOURCE_COUNT) {
+        return;
+    }
+
+    buzzer_alarm_display_record(BUZZ_ALARM_DISPLAY_EVENT_SYSTEM_SOURCE,
+                                BUZZ_DIGIT_SYSTEM_FAULT,
+                                (uint8_t)source);
+    buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
+    rt_kprintf("[BUZZ8] source=%u\r\n", (unsigned int)source);
+}
+#endif
+
 static void buzzer_wakeup(void)
 {
     if (buzzer_mailbox != RT_NULL) {
@@ -56,8 +237,10 @@ void buzzer_try_send(int beep_count) {
 }
 
 void buzzer_play_morse_digit(int digit) {
-    if (!BUZZER_MORSE_ENABLE) return;  /* 摩斯哨兵总开关关闭: 静音一次性莫斯 (含码 0) */
+#if !BUZZER_IPS200PRO_DETAIL_ENABLED
+    if (!BUZZER_MORSE_ENABLE) return;
     if (buzzer_mailbox == RT_NULL) return;
+#endif
     if (digit < 0 || digit > 9) return;
 
     /* 同一 digit 5s 全局限频 (一次性播放路径)。持续循环不走这里, 不受限。 */
@@ -70,6 +253,14 @@ void buzzer_play_morse_digit(int digit) {
     }
     s_last_play_tick[digit] = (now == 0) ? 1 : now;
 
+#if BUZZER_IPS200PRO_DETAIL_ENABLED
+    buzzer_alarm_display_record(BUZZ_ALARM_DISPLAY_EVENT_DIGIT,
+                                (uint16_t)digit,
+                                0u);
+    if (!BUZZER_MORSE_ENABLE) return;  /* 物理静音不关闭独立报警详情。 */
+    if (buzzer_mailbox == RT_NULL) return;
+#endif
+
     rt_ubase_t msg = ((rt_ubase_t)BUZZER_CMD_MORSE_DIGIT << BUZZER_CMD_SHIFT) |
                      (rt_ubase_t)digit;
     rt_mb_send(buzzer_mailbox, msg);
@@ -77,17 +268,32 @@ void buzzer_play_morse_digit(int digit) {
 
 void buzzer_play_morse_code(int code) {
     /* 保留接口给未来 2 位+ 扩展用。当前 debug 系统不调用此函数。 */
+#if !BUZZER_IPS200PRO_DETAIL_ENABLED
     if (!BUZZER_MORSE_ENABLE) return;
     if (buzzer_mailbox == RT_NULL) return;
+#endif
     if (code < 0 || code > 9999) return;
+#if BUZZER_IPS200PRO_DETAIL_ENABLED
+    buzzer_alarm_display_record(BUZZ_ALARM_DISPLAY_EVENT_CODE,
+                                (uint16_t)code,
+                                0u);
+    if (!BUZZER_MORSE_ENABLE) return;
+    if (buzzer_mailbox == RT_NULL) return;
+#endif
     rt_ubase_t msg = ((rt_ubase_t)BUZZER_CMD_MORSE_CODE << BUZZER_CMD_SHIFT) |
                      ((rt_ubase_t)code & BUZZER_CMD_MASK);
     rt_mb_send(buzzer_mailbox, msg);
 }
 
 void buzzer_set_persistent_error(int digit) {
-    if (!BUZZER_MORSE_ENABLE) return;  /* 摩斯哨兵总开关关闭: 静音码 1-9 持续循环, 不置 active error */
+#if !BUZZER_IPS200PRO_DETAIL_ENABLED
+    if (!BUZZER_MORSE_ENABLE) return;
+#endif
     if (digit < 0 || digit > 9) return;
+#if BUZZER_IPS200PRO_DETAIL_ENABLED
+    buzzer_alarm_display_record_persistent_digit(digit);
+    if (!BUZZER_MORSE_ENABLE) return;  /* 物理静音不关闭独立报警详情。 */
+#endif
     if (g_active_error_digit == digit) return;  /* 同 digit 无需重设, 避免唤醒打断当前循环节奏 */
     g_active_error_digit = digit;
     /* 唤醒 buzzer 线程, 让它从 mb_recv 阻塞中醒来开始循环。
@@ -97,6 +303,9 @@ void buzzer_set_persistent_error(int digit) {
 
 void buzzer_clear_persistent_error(void) {
     g_active_error_digit = -1;
+#if BUZZER_IPS200PRO_DETAIL_ENABLED
+    g_alarm_display_last_persistent_digit = -1;
+#endif
     /* 不唤醒线程 — 下一轮 mb_recv 超时或新消息到来时自然不会再播 */
 }
 
@@ -138,6 +347,11 @@ void buzzer_set_visual_data_fail(buzzer_visual_fail_source_t source)
     total_count = g_visual_fail_snapshot.total_count;
     rt_hw_interrupt_enable(level);
 
+#if BUZZER_IPS200PRO_DETAIL_ENABLED
+    buzzer_alarm_display_record(BUZZ_ALARM_DISPLAY_EVENT_VISUAL_SOURCE,
+                                BUZZ_DIGIT_VISUAL_DATA_FAIL,
+                                (uint8_t)source);
+#endif
     /* 先置声音状态再打印；即使 console 堵塞，码 6 也已经唤醒。 */
     buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_DATA_FAIL);
     rt_kprintf("[BUZZ6] source=%u(%s) source_count=%lu total=%lu tick=%lu\r\n",
@@ -168,13 +382,29 @@ void buzzer_get_visual_fail_snapshot(buzzer_visual_fail_snapshot_t *snapshot)
 
 void buzzer_latch_continuous_alarm(buzzer_continuous_alarm_t alarm)
 {
+#if !BUZZER_IPS200PRO_DETAIL_ENABLED
     if (!BUZZER_MORSE_ENABLE) {
         (void)alarm;
         return;
     }
+#endif
     if (alarm <= BUZZ_CONTINUOUS_ALARM_NONE || alarm > BUZZ_CONTINUOUS_ALARM_OMVMAP_STALL) {
         return;
     }
+#if BUZZER_IPS200PRO_DETAIL_ENABLED
+    if (!g_alarm_display_continuous_latched) {
+        g_alarm_display_continuous_latched = 1u;
+        buzzer_alarm_display_record(BUZZ_ALARM_DISPLAY_EVENT_CONTINUOUS,
+                                    0u,
+                                    (uint8_t)alarm);
+    }
+#endif
+#if BUZZER_IPS200PRO_DETAIL_ENABLED
+    if (!BUZZER_MORSE_ENABLE) {
+        (void)alarm;
+        return;
+    }
+#endif
     if (g_continuous_alarm != BUZZ_CONTINUOUS_ALARM_NONE) {
         return;
     }
@@ -188,6 +418,9 @@ void buzzer_latch_continuous_alarm(buzzer_continuous_alarm_t alarm)
 void buzzer_clear_continuous_alarm(void)
 {
     g_continuous_alarm = BUZZ_CONTINUOUS_ALARM_NONE;
+#if BUZZER_IPS200PRO_DETAIL_ENABLED
+    g_alarm_display_continuous_latched = 0u;
+#endif
     gpio_set(BUZZER_PIN, 0);
     buzzer_wakeup();
 }
@@ -379,4 +612,7 @@ static void buzzer_alarm_clear(void)
     rt_kprintf("BUZZ continuous alarm cleared\r\n");
 }
 MSH_CMD_EXPORT(buzzer_alarm_clear, clear latched continuous buzzer alarm);
+#if BUZZER_IPS200PRO_DETAIL_ENABLED
+MSH_CMD_EXPORT(alarm_display_clear, clear latched IPS200PRO alarm page);
+#endif
 MSH_CMD_EXPORT(buzzer_init, buzzer_init);

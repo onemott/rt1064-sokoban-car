@@ -20,28 +20,49 @@
 | 3 | `...--` | 已定义，无活动调用 | 保留的“求解器入口/内部失败”定义；当前没有活动触发点。 |
 | 4 | `....-` | 已定义，无活动调用 | 保留的 `execute_plan_step_by_step()` 中途终止定义；当前没有活动触发点。 |
 | 5 | `.....` | **预留** | 原运动卡死报码已下线；运动软超时当前不鸣码 5。 |
-| 6 | `-....` | **活动，持续循环** | 视觉数据流故障。声音只能表示“码 6”，具体来源看 IPS_PHONE 的 S1-S5，或执行 `buzzer_status` / `visual_fault_status`。 |
+| 6 | `-....` | **活动，持续循环** | 视觉数据流故障。声音只能表示“码 6”，具体来源看 IPS200PRO 报警页的 S1-S5，或执行 `buzzer_status` / `visual_fault_status`。 |
 | 7 | `--...` | **活动，持续循环** | 视觉引导段数超过 `VISUAL_GUIDE_MAX_ITERATIONS`；当前有限降级模式下报码后转入里程计兜底。 |
-| 8 | `---..` | **活动，持续循环** | 系统/传感器故障：IMU 必需源初始化失败、UART8 硬件或 ring overrun、关键线程/互斥量创建失败、WiFi 初始化线程创建失败等。 |
+| 8 | `---..` | **活动，持续循环** | 系统/传感器故障。IPS200PRO 报警页按 S1-S8 显示 UART8、关键线程/互斥量、WiFi 或 IMU 的具体来源。 |
 | 9 | `----.` | 已定义，无活动调用 | 保留的“求解死路/REMAP 超限”定义；当前没有活动触发点。 |
 
 ## 码 6 来源
 
-| IPS_PHONE | 内部来源 | 触发条件 | 首查方向 |
+| IPS200PRO | 内部来源 | 触发条件 | 首查方向 |
 |---|---|---|---|
-| `码6:S1 ABS断流` | `runtime_abs_stale` | 曾收到有效 ABS，之后连续超过 3 s 没有新 ABS；一次连续断流只累计一次来源事件。 | OpenART 是否仍输出 ABS、UART8 字节是否继续增长、地图/定位是否失效。 |
-| `码6:S2 等新ABS超时` | `handoff_fresh_abs_timeout` | handoff 已拿到地图，但等待新 ABS 超过 30 s。 | `NOMAP/MAP_READY` 交接、ABS 序号是否推进、定位脚本是否卡在非 ABS 分支。 |
-| `码6:S3 引导总超时` | `guide_total_timeout` | 单次视觉引导超过 15 s，或同一目标跨重入重试超过 25 s。 | 目标附近定位质量、视觉引导是否反复失败、ABS 是否能及时更新。 |
-| `码6:S4 ABS快照无效` | `guide_invalid_snapshot` | ABS 快照读取失败、`valid/parse_ok` 无效并超过重试上限。 | CRC/字段解析、坏行、UART8 overrun、`parse_fail` 计数。 |
-| `码6:S5 ABS陈旧重试` | `guide_stale_retry` | ABS 快照年龄超过 3 s，并连续重试超过上限。 | 摄像头仍存活但未产出可用 ABS、帧序号停滞、定位识别失败。 |
+| `6:S1 ABS断流` | `runtime_abs_stale` | 曾收到有效 ABS，之后连续超过 3 s 没有新 ABS；一次连续断流只累计一次来源事件。 | OpenART 是否仍输出 ABS、UART8 字节是否继续增长、地图/定位是否失效。 |
+| `6:S2 等新ABS超时` | `handoff_fresh_abs_timeout` | handoff 已拿到地图，但等待新 ABS 超过 30 s。 | `NOMAP/MAP_READY` 交接、ABS 序号是否推进、定位脚本是否卡在非 ABS 分支。 |
+| `6:S3 引导总超时` | `guide_total_timeout` | 单次视觉引导超过 15 s，或同一目标跨重入重试超过 25 s。 | 目标附近定位质量、视觉引导是否反复失败、ABS 是否能及时更新。 |
+| `6:S4 ABS快照无效` | `guide_invalid_snapshot` | ABS 快照读取失败、`valid/parse_ok` 无效并超过重试上限。 | CRC/字段解析、坏行、UART8 overrun、`parse_fail` 计数。 |
+| `6:S5 ABS陈旧重试` | `guide_stale_retry` | ABS 快照年龄超过 3 s，并连续重试超过上限。 | 摄像头仍存活但未产出可用 ABS、帧序号停滞、定位识别失败。 |
 
 `visual_fault_status` 会保留最近一次码 6 的 ABS 序号/年龄、UART8 字节数/年龄、解析失败、overrun、`$ABSBREAK$`、`CSTAT` 和 `ADIAG` 快照。`buzzer_status` 显示最后来源及 S1-S5 累计次数。
+
+## 码 8 来源
+
+| IPS200PRO | 内部来源 | 触发条件 | 首查方向 |
+|---|---|---|---|
+| `8:S1 UART8溢出` | `UART8_OVERRUN` | UART8 硬件 overrun 或接收 ring overflow；接收端丢弃积压并重新对齐行边界。 | OpenART 输出突发、UART8 消费是否停滞、硬件/ring overrun 计数。 |
+| `8:S2 等ABS线程失败` | `HANDOFF_ABS_THREAD` | `handoff_abs` 等待新 ABS 的线程创建失败。 | RT-Thread heap、线程栈余量、`list_thread` / `list_memheap`。 |
+| `8:S3 OMVWD线程失败` | `OMVWD_THREAD` | `OMVMAP_WATCHDOG_ENABLED=1` 时 `omvwd` watchdog 线程创建失败。 | RT-Thread heap、线程对象和 watchdog 编译配置。 |
+| `8:S4 OMVMAP线程失败` | `OMVMAP_THREAD` | UART 初始化完成后 `omvmap` 消费线程创建失败。 | RT-Thread heap、8192 B 线程栈申请、已有同名线程。 |
+| `8:S5 UART互斥量失败` | `UART_TX_MUTEX` | UART4/5/8 任一 TX mutex 创建失败；初始化回滚。 | RT-Thread IPC 对象/heap、重复初始化状态。 |
+| `8:S6 WiFi线程失败` | `WIFI_INIT_THREAD` | `wifiinit` 线程创建失败。 | RT-Thread heap、WiFi 初始化线程状态。 |
+| `8:S7 IMU1自检失败` | `IMU1_INIT` | 启用 IMU1 时初始化/自检失败。 | IMU1 SPI、供电、器件 ID 和接线。 |
+| `8:S8 IMU2自检失败` | `IMU2_INIT` | `IMU_GYRO_SOURCE=IMU2_ONLY` 时 IMU2 初始化/自检失败；融合模式仍允许回退 IMU1。 | IMU2 SPI、供电、器件 ID 和当前 IMU 源配置。 |
+
+## IPS200PRO 锁存报警页
+
+- `BUZZER_IPS200PRO_DETAIL_ENABLED=1` 时，首次数字莫斯报警、码 6/8 来源报警或 omvmap watchdog 长鸣会在显示线程下一个 50 ms 周期切入独立的“报警详情”页。
+- 页面固定 14 行，每条报警独占一行；第 15 条起整体上滚，始终保留最新 14 条。按键 50 ms 短鸣不进入报警页，HardFault 不从异常上下文操作屏幕。
+- 报警页不会自动退出。锁存期间普通翻页只更新待返回页；执行 `alarm_display_clear` 后清空历史并返回报警前或最后请求的正常页，重启也会清空。
+- 码 6 不再写 IPS_PHONE；报警生产者只记录事件，IPS200PRO 只由 `display` 线程更新，不在 UART、watchdog、IMU 或 WiFi 故障路径直接访问屏幕。
+- `PWA_ENABLED=1` 时 PWA 调参线程独占 IPS200PRO，普通 `display` 线程不会创建；该调试组合应将 `BUZZER_IPS200PRO_DETAIL_ENABLED=0`，避免保留不会渲染的详情记录链路。正式比赛默认 `PWA_ENABLED=0`。
 
 ## 非数字报警
 
 | 声音 | 条件 | 状态与处理 |
 |---|---|---|
-| 持续高电平长鸣 | `OMVMAP_WATCHDOG_ENABLED=1` 且 `omvmap` 心跳超过 2 s 未更新 | 优先级高于所有短鸣和莫斯码。故障恢复后仍保持锁存；确认现场后执行 `buzzer_alarm_clear`。若线程仍卡死，下一个 200 ms 监控周期会重新锁存。 |
+| 持续高电平长鸣 | `OMVMAP_WATCHDOG_ENABLED=1` 且 `omvmap` 心跳超过 2 s 未更新 | 优先级高于所有短鸣和莫斯码；报警页追加 `LONG OMVMAP卡死`。故障恢复后仍保持锁存；确认现场后执行 `buzzer_alarm_clear`。若线程仍卡死，下一个 200 ms 监控周期会重新锁存。 |
 | 约 1 s 长鸣 + 0.2 s 停顿，循环 | HardFault / `fault_monitor_halt()` | 绕过 RTOS 的 GPIO 兜底；只能通过复位退出。 |
 | 50 ms 短鸣 1-3 声 | 按键、调试动作、普通成功/警告反馈 | 不是莫斯错误码，必须结合当时操作判断。 |
 
@@ -49,7 +70,8 @@
 
 | 开关 | `0` 时行为 |
 |---|---|
-| `BUZZER_MORSE_ENABLE` | 所有物理蜂鸣完全静音：短鸣、数字莫斯码、watchdog 长鸣、HardFault 告警均关闭，并且不创建 `buzzer` 播放线程。码 6 计数、日志和 IPS_PHONE 诊断仍保留。 |
+| `BUZZER_MORSE_ENABLE` | 所有物理蜂鸣完全静音：短鸣、数字莫斯码、watchdog 长鸣、HardFault 告警均关闭，并且不创建 `buzzer` 播放线程。来源计数、日志和 IPS200PRO 详情由各自开关独立控制。 |
 | `OMVMAP_WATCHDOG_ENABLED` | 编译删除 `omvwd` 线程、心跳写入、状态和相关 `uart_status` 输出；不影响码 6 五来源诊断。 |
+| `BUZZER_IPS200PRO_DETAIL_ENABLED` | 编译删除事件 FIFO、来源文本、报警页、显示线程轮询和 `alarm_display_clear`；码 8 typed 调用直接预处理为原码 8 setter，蜂鸣行为不变。 |
 
-两个开关相互独立。需要“完全静音且删除 watchdog 心跳开销”时，两者都设为 `0`。
+三个开关相互独立。正式比赛若要求完全静音、删除 watchdog 心跳和删除报警详情开销，将三者都设为 `0`；仅关闭屏幕详情时只需关闭 `BUZZER_IPS200PRO_DETAIL_ENABLED`。

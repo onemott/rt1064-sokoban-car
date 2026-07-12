@@ -1,6 +1,7 @@
 #ifndef _buzzer_h
 #define _buzzer_h
 
+#include "project_compile_switches.h"
 #include "headfile.h"
 
 #ifdef __cplusplus
@@ -14,7 +15,7 @@ extern rt_mailbox_t buzzer_mailbox;
  * BUZZER_MORSE_ENABLE = 1 (默认, 开): 短鸣、一次性/持续莫斯码、watchdog 长鸣和
  *   HardFault GPIO 告警全部正常工作。
  * BUZZER_MORSE_ENABLE = 0 (关): 所有蜂鸣器物理输出完全静音，并且不创建 buzzer
- *   播放线程。故障计数、状态快照、日志、IPS_PHONE 显示和 clear/get 查询仍保留。
+ *   播放线程。故障计数、状态快照、日志、IPS200PRO 报警详情和 clear/get 查询仍保留。
  *
  * 本宏只控制声音，不控制 omvmap watchdog 是否运行；若还要编译删除 watchdog
  * 线程和心跳开销，使用 project_compile_switches.h 的 OMVMAP_WATCHDOG_ENABLED。
@@ -54,7 +55,8 @@ void buzzer_set_persistent_error(int digit);
 void buzzer_clear_persistent_error(void);
 int  buzzer_get_persistent_error(void);  /* 查询当前 active error, -1 表示无 */
 
-/* 码 6 来源细分。声音仍统一播放莫斯码 6，来源通过日志和 buzzer_status 定位。 */
+/* 码 6 来源细分。声音仍统一播放莫斯码 6，来源通过 IPS200PRO、日志和
+ * buzzer_status 定位。 */
 typedef enum
 {
     BUZZ_VISUAL_FAIL_NONE = 0,
@@ -77,6 +79,62 @@ typedef struct
 void buzzer_set_visual_data_fail(buzzer_visual_fail_source_t source);
 const char *buzzer_visual_fail_source_name(buzzer_visual_fail_source_t source);
 void buzzer_get_visual_fail_snapshot(buzzer_visual_fail_snapshot_t *snapshot);
+
+/* IPS200PRO 报警详情事件。关闭总开关后整组类型、状态和函数均不进入目标文件。 */
+#if BUZZER_IPS200PRO_DETAIL_ENABLED
+#define BUZZER_ALARM_DISPLAY_ROWS 14u
+#define BUZZER_ALARM_DISPLAY_LINE_SIZE 48u
+
+typedef enum
+{
+    BUZZ_SYSTEM_FAULT_NONE = 0,
+    BUZZ_SYSTEM_FAULT_UART8_OVERRUN,
+    BUZZ_SYSTEM_FAULT_HANDOFF_ABS_THREAD,
+    BUZZ_SYSTEM_FAULT_OMVWD_THREAD,
+    BUZZ_SYSTEM_FAULT_OMVMAP_THREAD,
+    BUZZ_SYSTEM_FAULT_UART_TX_MUTEX,
+    BUZZ_SYSTEM_FAULT_WIFI_INIT_THREAD,
+    BUZZ_SYSTEM_FAULT_IMU1_INIT,
+    BUZZ_SYSTEM_FAULT_IMU2_INIT,
+    BUZZ_SYSTEM_FAULT_SOURCE_COUNT
+} buzzer_system_fault_source_t;
+
+typedef enum
+{
+    BUZZ_ALARM_DISPLAY_EVENT_DIGIT = 0,
+    BUZZ_ALARM_DISPLAY_EVENT_CODE,
+    BUZZ_ALARM_DISPLAY_EVENT_VISUAL_SOURCE,
+    BUZZ_ALARM_DISPLAY_EVENT_SYSTEM_SOURCE,
+    BUZZ_ALARM_DISPLAY_EVENT_CONTINUOUS
+} buzzer_alarm_display_event_kind_t;
+
+typedef struct
+{
+    uint32_t tick_ms;
+    uint16_t code;
+    uint8_t kind;
+    uint8_t source;
+} buzzer_alarm_display_event_t;
+
+typedef struct
+{
+    uint32_t generation;
+    uint8_t count;
+    buzzer_alarm_display_event_t events[BUZZER_ALARM_DISPLAY_ROWS];
+} buzzer_alarm_display_snapshot_t;
+
+void buzzer_set_system_fault(buzzer_system_fault_source_t source);
+uint8_t buzzer_alarm_display_has_entries(void);
+void buzzer_alarm_display_snapshot_read(buzzer_alarm_display_snapshot_t *snapshot);
+void buzzer_alarm_display_format_line(const buzzer_alarm_display_event_t *event,
+                                      char *buffer,
+                                      uint32_t buffer_size);
+void alarm_display_clear(void);
+#else
+/* source 参数在替换结果中消失，来源枚举和包装函数也不会生成。 */
+#define buzzer_set_system_fault(source) \
+    buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT)
+#endif
 
 /* 开启声音时，长鸣锁存优先级高于所有短鸣/莫斯码。
  * omvmap watchdog 触发后立即拉高 GPIO；只能显式 clear 或重启解除。
@@ -113,7 +171,7 @@ void buzzer_hardfault_bitbang(void);
 #define BUZZ_DIGIT_EXEC_FAIL            4  /* ....▬ execute_plan_step_by_step 中途 abort */
 /* 码 5 预留: 原 BUZZ_DIGIT_MOVE_STUCK (运动卡死) 报警已下线, move_to_position_internal
  * 20s 软超时仍保留静默 MOVE_RESULT_TIMEOUT 兜底, 不再鸣码。 */
-#define BUZZ_DIGIT_VISUAL_DATA_FAIL     6  /* ▬.... 视觉数据流故障; 具体来源用 buzzer_status 查询 */
+#define BUZZ_DIGIT_VISUAL_DATA_FAIL     6  /* ▬.... 视觉数据流故障; 具体来源看 IPS200PRO 或 buzzer_status */
 #define BUZZ_DIGIT_VISUAL_RETRY_LOOP    7  /* ▬▬... 视觉段限重试套娃 (consume_visual_segment_limits >8 次) */
 #define BUZZ_DIGIT_SYSTEM_FAULT         8  /* ▬▬▬.. 系统/传感器故障 (IMU 自检 / 线程创建 NULL / 地图串口(UART8) ring overflow) */
 #define BUZZ_DIGIT_SOLVE_DEADEND        9  /* ▬▬▬▬. 求解死路 (auto_run_count 用完 / unsolvable / REMAP 超限) */

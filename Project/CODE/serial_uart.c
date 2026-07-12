@@ -1369,7 +1369,7 @@ static Uart8PopResult uart8_pop_byte_or_recover(uint8 *byte_out)
        rx8_line_pos = 0u;
        rx8_line_discard = 0u;
        openmv_abs_gone_stale = 1u;
-       buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
+       buzzer_set_system_fault(BUZZ_SYSTEM_FAULT_UART8_OVERRUN);
        LOG_I("[UART8] %s overrun recovered: backlog flushed, boundary_resync=%u, code 8\r\n",
                   had_hw_overrun ? "hardware" : "ring",
                   (unsigned int)s_uart8_drop_until_newline);
@@ -1656,18 +1656,6 @@ static uint32_t openmv_event_age_ms(uint32_t now_tick, uint32_t event_tick)
    return (event_tick != 0u) ? omvmap_tick_age_ms(now_tick, event_tick) : 0xFFFFFFFFu;
 }
 
-static const char *openmv_visual_fail_ips_text(buzzer_visual_fail_source_t source)
-{
-   switch (source) {
-       case BUZZ_VISUAL_FAIL_RUNTIME_ABS_STALE: return "码6:S1 ABS断流";
-       case BUZZ_VISUAL_FAIL_HANDOFF_FRESH_ABS_TIMEOUT: return "码6:S2 等新ABS超时";
-       case BUZZ_VISUAL_FAIL_GUIDE_TOTAL_TIMEOUT: return "码6:S3 引导总超时";
-       case BUZZ_VISUAL_FAIL_GUIDE_INVALID_SNAPSHOT: return "码6:S4 ABS快照无效";
-       case BUZZ_VISUAL_FAIL_GUIDE_STALE_RETRY: return "码6:S5 ABS陈旧重试";
-       default: return "码6:来源无效";
-   }
-}
-
 void openmv_report_visual_data_fail(int source)
 {
    buzzer_visual_fail_source_t typed_source = (buzzer_visual_fail_source_t)source;
@@ -1716,10 +1704,8 @@ void openmv_report_visual_data_fail(int source)
    s_visual_fault_context = snapshot;
    rt_hw_interrupt_enable(level);
 
-   /* 快照和声音先落地，IPS/日志只作为附加证据，不能成为报警前置条件。 */
+   /* 快照和报警先落地，日志只作为附加证据，不能成为报警前置条件。 */
    buzzer_set_visual_data_fail(typed_source);
-   ipsPhone_try_show(IPS_X_LEFT, IPS_LINE0, RED,
-                     "%s", openmv_visual_fail_ips_text(typed_source));
    rt_kprintf("[VISFAULT] source=%u(%s) abs_seq=%lu abs_age=%lu uart8_bytes=%lu "
               "byte_age=%lu parse_fail=%u overrun=%lu/%lu break=%lu/%d(%s) break_age=%lu\r\n",
               (unsigned int)snapshot.source,
@@ -2441,7 +2427,7 @@ static void start_zone_handoff_complete_with_valid_map(void)
            g_start_zone_solver_wait_active = 0u;
            g_start_zone_solver_wait_generation++;
            /* 码 8: handoff_abs 线程创建失败 → handoff 流程死, leave_start 无法启动 */
-           buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
+           buzzer_set_system_fault(BUZZ_SYSTEM_FAULT_HANDOFF_ABS_THREAD);
            LOG_I("[START-HANDOFF] Failed to create fresh-ABS wait thread. Reset handoff for safe retry.\n");
            start_diag_dump_context("handoff_wait_fresh_abs_thread_fail",
                                    "auto",
@@ -3313,7 +3299,7 @@ static void serial_uart_start_omvmap_watchdog_if_needed(void)
        if (tid != RT_NULL) {
            rt_thread_startup(tid);
        } else {
-           buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
+           buzzer_set_system_fault(BUZZ_SYSTEM_FAULT_OMVWD_THREAD);
            LOG_I("[BOOT] omvmap watchdog create FAILED, code 8\r\n");
        }
    }
@@ -3352,7 +3338,7 @@ static void serial_uart_start_omvmap_if_needed(void)
 #endif
            rt_thread_startup(tid);
        } else {
-           buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
+           buzzer_set_system_fault(BUZZ_SYSTEM_FAULT_OMVMAP_THREAD);
            LOG_I("[BOOT] omvmap thread create FAILED, vision link dead, code 8\r\n");
        }
    } else {
@@ -3546,7 +3532,7 @@ void serial_uart_init(void)
 	    level = rt_hw_interrupt_disable();
 	    s_serial_uart_init_state = 0u;
 	    rt_hw_interrupt_enable(level);
-	    buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
+	    buzzer_set_system_fault(BUZZ_SYSTEM_FAULT_UART_TX_MUTEX);
 	    LOG_I("[BOOT] serial UART TX mutex create FAILED, code 8\r\n");
 	    return;
 	 }
