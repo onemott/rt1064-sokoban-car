@@ -59,6 +59,30 @@
 #error "BUZZER_IPS200PRO_DETAIL_ENABLED 只支持 0 或 1。"
 #endif
 
+/* IPS200PRO 报警专用显示模式。
+ *   0 = 保留原多页面显示，并由 SWITCH2 决定是否启动 display 线程；
+ *   1 = 只创建一个报警页和 14 个报警标签，display 线程不受 SWITCH2 阻断。
+ *
+ * 该模式依赖报警详情链路，并与 PWA 独占显示互斥。正式关闭报警详情时，需要
+ * 同时把本开关和 BUZZER_IPS200PRO_DETAIL_ENABLED 设为 0。
+ */
+#ifdef IPS200PRO_ALARM_ONLY_ENABLED
+#error "IPS200PRO_ALARM_ONLY_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define IPS200PRO_ALARM_ONLY_ENABLED  (1)
+
+#if (IPS200PRO_ALARM_ONLY_ENABLED != 0) && (IPS200PRO_ALARM_ONLY_ENABLED != 1)
+#error "IPS200PRO_ALARM_ONLY_ENABLED 只支持 0 或 1。"
+#endif
+
+#if IPS200PRO_ALARM_ONLY_ENABLED && !BUZZER_IPS200PRO_DETAIL_ENABLED
+#error "IPS200PRO_ALARM_ONLY_ENABLED=1 需要 BUZZER_IPS200PRO_DETAIL_ENABLED=1。"
+#endif
+
+#if IPS200PRO_ALARM_ONLY_ENABLED && PWA_ENABLED
+#error "IPS200PRO_ALARM_ONLY_ENABLED 与 PWA_ENABLED 不能同时为 1。"
+#endif
+
 /* 加速度里程计总开关。
  *   0 = 不在 IMU PIT 中读取加速度计, 运动层加速度里程计保持 0。
  *   1 = 当前有效 IMU 源每 1ms 读取 acc_x/acc_y, 更新 motion_model 公共加速度里程计。

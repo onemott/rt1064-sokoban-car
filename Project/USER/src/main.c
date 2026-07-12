@@ -884,6 +884,10 @@ void main(void)
     LOG_I("[PID_TUNING] keys: KEY4=dir-step KEY2=duct KEY3=FWD KEY1=BACK SWITCH3(H/L)=LEFT/RIGHT default KEY5=ignored\r\n");
   }
   
+#if BUZZER_IPS200PRO_DETAIL_ENABLED && IPS200PRO_ALARM_ONLY_ENABLED
+  // 报警专用页必须始终创建，避免 SWITCH2 关闭时蜂鸣器报码但屏幕无线程消费详情。
+  display_demo();
+#else
   if (display_enabled) {
 #if PWA_ENABLED
     // PWA 模式: PWA 线程负责 IPS200PRO 显示调参页 (不创建 display 线程, 避免并发冲突)
@@ -891,6 +895,7 @@ void main(void)
     display_demo();
 #endif
   }
+#endif
 
     AbsTimingStats abs_timing_stats;
 

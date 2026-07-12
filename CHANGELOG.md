@@ -1,5 +1,20 @@
 # Changelog
 
+## IPS200PRO 报警专用单页显示 - 2026-07-13
+
+### Fixed
+
+- 针对码 8 已鸣 `---..` 但屏幕仍无 S1-S8 的现场问题，取消当前默认配置中的多页面初始化、宿主页和表格覆盖：IPS200PRO 上电只创建物理 page 1 与合法 label 1-14，报警事件直接逐行写入普通标签。
+- 新增结构开关 `IPS200PRO_ALARM_ONLY_ENABLED=1`。当前模式不创建或刷新系统信息、PID、表格、仪表、编码器等任何普通内容；报警前页面为空，`alarm_display_clear` 清空后仍停留在空白报警页，普通翻页请求被忽略。
+- 报警专用模式下无条件创建 `display` 线程，不再受上电 `SWITCH2` 阻断；关闭该模式后，旧多页面、SWITCH2 和 PWA 分支保持原样。报警专用模式与 PWA 独占显示通过预编译错误明确互斥。
+
+### Verification
+
+- 默认报警专用配置 ARMCLANG V6.24 全量 Rebuild：`Code=446692, RO=59792, RW=1028, ZI=2896892`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`4677CE0C827DFFAE3ADE55279A8FC4F063AE4D5D03A2C195FC0101500DB07394`。map 确认 `display_thread_entry` 只调用报警初始化、报警服务和 50 ms 延时；`ips200pro_init` 创建的 page 1 被直接用作报警页，普通页面函数被链接器移除，AXF 不含普通页面标题/内容字符串。
+- `IPS200PRO_ALARM_ONLY_ENABLED=0` 的旧显示分支全量 Rebuild：`Code=458516, RO=60752, RW=1052, ZI=2896868`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`DA6BFE9454CB1FD77FFC26E2571F9518C638294534FBB5AFA11A3AE653AAE5A8`。
+- 详情与报警专用双 OFF 全量 Rebuild：`Code=456004, RO=60100, RW=1040, ZI=2896880`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`35DB1E2350D599C64D2C9EA42B89783D7348BD782BD0C23E369AA92028D84B69`；AXF/map 不存在报警 FIFO、显示服务、S1-S8 文本、“报警详情”或 `alarm_display_clear`。最终配置恢复双 ON 后再次构建。
+- 未修改报警生产者、蜂鸣节奏、求解器、运动控制、5 ms ISR、线程优先级/栈/周期、驱动 `MAX_ID_*` 或任何参数系数。按项目边界未烧录；需实板确认启动日志 `[ALARM_DISPLAY] ready page=1 labels=1-14`，并在码 8 出现时读取对应 `8:Sx`。
+
 ## ABS 内部策略行为保持型收敛 - 2026-07-13
 
 ### Changed
