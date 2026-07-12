@@ -1649,6 +1649,18 @@ static uint32_t openmv_event_age_ms(uint32_t now_tick, uint32_t event_tick)
    return (event_tick != 0u) ? omvmap_tick_age_ms(now_tick, event_tick) : 0xFFFFFFFFu;
 }
 
+static const char *openmv_visual_fail_ips_text(buzzer_visual_fail_source_t source)
+{
+   switch (source) {
+       case BUZZ_VISUAL_FAIL_RUNTIME_ABS_STALE: return "码6:S1 ABS断流";
+       case BUZZ_VISUAL_FAIL_HANDOFF_FRESH_ABS_TIMEOUT: return "码6:S2 等新ABS超时";
+       case BUZZ_VISUAL_FAIL_GUIDE_TOTAL_TIMEOUT: return "码6:S3 引导总超时";
+       case BUZZ_VISUAL_FAIL_GUIDE_INVALID_SNAPSHOT: return "码6:S4 ABS快照无效";
+       case BUZZ_VISUAL_FAIL_GUIDE_STALE_RETRY: return "码6:S5 ABS陈旧重试";
+       default: return "码6:来源无效";
+   }
+}
+
 void openmv_report_visual_data_fail(int source)
 {
    buzzer_visual_fail_source_t typed_source = (buzzer_visual_fail_source_t)source;
@@ -1697,8 +1709,10 @@ void openmv_report_visual_data_fail(int source)
    s_visual_fault_context = snapshot;
    rt_hw_interrupt_enable(level);
 
-   /* 快照和声音先落地，日志只作为附加证据，不能成为报警前置条件。 */
+   /* 快照和声音先落地，IPS/日志只作为附加证据，不能成为报警前置条件。 */
    buzzer_set_visual_data_fail(typed_source);
+   ipsPhone_try_show(IPS_X_LEFT, IPS_LINE0, RED,
+                     "%s", openmv_visual_fail_ips_text(typed_source));
    rt_kprintf("[VISFAULT] source=%u(%s) abs_seq=%lu abs_age=%lu uart8_bytes=%lu "
               "byte_age=%lu parse_fail=%u overrun=%lu/%lu break=%lu/%d(%s) break_age=%lu\r\n",
               (unsigned int)snapshot.source,

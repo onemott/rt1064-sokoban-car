@@ -7,13 +7,14 @@
 - `omvmap` 主循环新增分阶段心跳，独立 `omvwd` 线程以优先级 10 监测 2 秒失活；确认线程未继续调度时立即锁存蜂鸣器 GPIO 长鸣，优先级高于短鸣和所有莫斯码。UART8/ABS 静默但线程仍正常轮询时不会误触发长鸣。
 - 新增长鸣状态和 `buzzer_alarm_clear`：故障未恢复时手动清除会在下一监控周期重新锁存；心跳恢复后仍保留长鸣，必须显式确认清除，避免瞬时恢复掩盖现场故障。
 - 码 6 保留原 `-....` 声音，内部细分为 `runtime_abs_stale`、`handoff_fresh_abs_timeout`、`guide_total_timeout`、`guide_invalid_snapshot`、`guide_stale_retry` 五个来源；每次真实触发累计一次，持久莫斯循环重播不重复计数。
+- 每次码 6 真实触发时，在声音状态落地后通过非阻塞 `ipsPhone_try_show()` 同步向 IPS_PHONE 第 0 行红色显示 S1～S5 中文来源；复用现有 `#IPS#` 通道，不改变手机端协议，也不让 WiFi/SPI 队列成为蜂鸣报警的前置条件。
 - `buzzer_status` 显示当前莫斯码、长鸣状态、最后码 6 来源及逐源计数；`visual_fault_status` 保存并显示触发瞬间的 ABS age/seq、UART8 收字节进度/age、parse fail、硬件/ring overrun、最近 `$ABSBREAK$`、`CSTAT`、`ADIAG` 及各自 age/streak；`uart_status` 增加 `omvmap` 心跳 age/stage。
 - 按仓库规则一并纳入用户在实施期间手动完成的 7 项视觉参数调整：`VISUAL_GLOBAL_LIVE_MAX_AGE_MS 500u → 300u`、`VISUAL_GUIDE_MAX_ITERATIONS 5 → 50`、`ABS_FRESHNESS_MAX_MS 3000u → 10000u`、`VIS_GUIDE_CONTINUE_MAX_ERROR_GRID 1.2f → 5.0f`、`VIS_GUIDE_POSTCHECK_WAIT_NEW_FRAME_MS 5000u → 10000u`、`VIS_GUIDE_POSTCHECK_CLUSTER_MAX_GRID 1.5f → 5.0f`、`VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID 4.80f → 5.0f`；数值均由用户选择，Agent 仅原样保留并重新构建，未代替用户调参。
 
 ### Verification
 
 - 静态扫描确认五个业务触发点全部经过 `openmv_report_visual_data_fail()`，业务代码中不再直接设置码 6；运行期 ABS stale 使用恢复后再布防，一次连续断流只形成一个来源事件。
-- 含上述用户当前值的 ARMCLANG V6.24 强制全量 Rebuild：`Code=455140, RO=59592, RW=1044, ZI=2896876`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`5118F6995C468B2308B8FF966B2F643C82E27422C3D5FDE7F74EC853265829DE`；相对 `main@c007968` 基线 Code `+2920 B`、RO `+1372 B`，RW/ZI 不变。
+- 含上述用户当前值及 IPS_PHONE 来源显示的 ARMCLANG V6.24 强制全量 Rebuild：`Code=455284, RO=59724, RW=1044, ZI=2896876`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`EF67A26FF600E184BED4D5B6E408CEF5C1ACDD3B4CCDC4B8C555143E26565D94`；相对此条目前一版 watchdog 固件 Code `+144 B`、RO `+132 B`，RW/ZI 不变。
 - `git diff --check` 通过；未修改 OpenART 脚本、运动参数/系数、现有线程入口、`omvmap` 优先级/栈/周期或 Classic/Semantic/Bomb 执行链。按项目测试边界未烧录或运行车上脚本/仿真，长鸣与三个 shell 命令留待 COM8 板测。
 
 ## main / buzzer / omvpath 线程优先级收口 - 2026-07-12
