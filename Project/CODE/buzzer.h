@@ -51,6 +51,42 @@ void buzzer_set_persistent_error(int digit);
 void buzzer_clear_persistent_error(void);
 int  buzzer_get_persistent_error(void);  /* 查询当前 active error, -1 表示无 */
 
+/* 码 6 来源细分。声音仍统一播放莫斯码 6，来源通过日志和 buzzer_status 定位。 */
+typedef enum
+{
+    BUZZ_VISUAL_FAIL_NONE = 0,
+    BUZZ_VISUAL_FAIL_RUNTIME_ABS_STALE,
+    BUZZ_VISUAL_FAIL_HANDOFF_FRESH_ABS_TIMEOUT,
+    BUZZ_VISUAL_FAIL_GUIDE_TOTAL_TIMEOUT,
+    BUZZ_VISUAL_FAIL_GUIDE_INVALID_SNAPSHOT,
+    BUZZ_VISUAL_FAIL_GUIDE_STALE_RETRY,
+    BUZZ_VISUAL_FAIL_SOURCE_COUNT
+} buzzer_visual_fail_source_t;
+
+typedef struct
+{
+    buzzer_visual_fail_source_t last_source;
+    uint32_t last_tick_ms;
+    uint32_t total_count;
+    uint32_t source_count[BUZZ_VISUAL_FAIL_SOURCE_COUNT];
+} buzzer_visual_fail_snapshot_t;
+
+void buzzer_set_visual_data_fail(buzzer_visual_fail_source_t source);
+const char *buzzer_visual_fail_source_name(buzzer_visual_fail_source_t source);
+void buzzer_get_visual_fail_snapshot(buzzer_visual_fail_snapshot_t *snapshot);
+
+/* 长鸣锁存独立于莫斯码总开关，且优先级高于所有短鸣/莫斯码。
+ * omvmap watchdog 触发后立即拉高 GPIO；只能显式 clear 或重启解除。 */
+typedef enum
+{
+    BUZZ_CONTINUOUS_ALARM_NONE = 0,
+    BUZZ_CONTINUOUS_ALARM_OMVMAP_STALL = 1
+} buzzer_continuous_alarm_t;
+
+void buzzer_latch_continuous_alarm(buzzer_continuous_alarm_t alarm);
+void buzzer_clear_continuous_alarm(void);
+buzzer_continuous_alarm_t buzzer_get_continuous_alarm(void);
+
 /* HardFault 直 GPIO 兜底 (绕过 RTOS, 因为 buzzer 线程可能已死):
  * fault_monitor_exception_hook 内调用, 长鸣 1s + 短停 0.2s + 重复, 跟所有错误码区分。
  * 进入 while(1) 不返回, 配合 fault_monitor_halt() 使用。
@@ -73,7 +109,7 @@ void buzzer_hardfault_bitbang(void);
 #define BUZZ_DIGIT_EXEC_FAIL            4  /* ....▬ execute_plan_step_by_step 中途 abort */
 /* 码 5 预留: 原 BUZZ_DIGIT_MOVE_STUCK (运动卡死) 报警已下线, move_to_position_internal
  * 20s 软超时仍保留静默 MOVE_RESULT_TIMEOUT 兜底, 不再鸣码。 */
-#define BUZZ_DIGIT_VISUAL_DATA_FAIL     6  /* ▬.... 视觉数据流故障 (ABS 运行期断流 / handoff 永等 / VISUAL_GUIDE_TIMEOUT) */
+#define BUZZ_DIGIT_VISUAL_DATA_FAIL     6  /* ▬.... 视觉数据流故障; 具体来源用 buzzer_status 查询 */
 #define BUZZ_DIGIT_VISUAL_RETRY_LOOP    7  /* ▬▬... 视觉段限重试套娃 (consume_visual_segment_limits >8 次) */
 #define BUZZ_DIGIT_SYSTEM_FAULT         8  /* ▬▬▬.. 系统/传感器故障 (IMU 自检 / 线程创建 NULL / 地图串口(UART8) ring overflow) */
 #define BUZZ_DIGIT_SOLVE_DEADEND        9  /* ▬▬▬▬. 求解死路 (auto_run_count 用完 / unsolvable / REMAP 超限) */

@@ -1,5 +1,6 @@
 #include "buzzer.h"
 #include "rtthread.h"
+#include "rthw.h"
 
 /* mailbox 命令编码 (rt_ubase_t = 32-bit on this platform)
  *   高 16 bit: 命令 (0=legacy beep, 1=morse digit, 2=morse code, 3=wakeup)
@@ -33,6 +34,16 @@ rt_mailbox_t buzzer_mailbox = RT_NULL;
  * last-set-wins: 多源并发时, 最后一次 set 胜出 (最近故障 = 通常的 root cause)。
  */
 static volatile int g_active_error_digit = -1;
+static volatile buzzer_continuous_alarm_t g_continuous_alarm = BUZZ_CONTINUOUS_ALARM_NONE;
+static volatile buzzer_visual_fail_snapshot_t g_visual_fail_snapshot = {0};
+
+static void buzzer_wakeup(void)
+{
+    if (buzzer_mailbox != RT_NULL) {
+        rt_ubase_t msg = (rt_ubase_t)BUZZER_CMD_WAKEUP << BUZZER_CMD_SHIFT;
+        rt_mb_send(buzzer_mailbox, msg);
+    }
+}
 
 void buzzer_try_send(int beep_count) {
     if (buzzer_mailbox != RT_NULL) {
@@ -76,10 +87,7 @@ void buzzer_set_persistent_error(int digit) {
     g_active_error_digit = digit;
     /* 唤醒 buzzer 线程, 让它从 mb_recv 阻塞中醒来开始循环。
      * 用 WAKEUP cmd (cmd=3), buzzer_entry 处理时不实际发声, 仅作为唤醒信号。 */
-    if (buzzer_mailbox != RT_NULL) {
-        rt_ubase_t msg = (rt_ubase_t)BUZZER_CMD_WAKEUP << BUZZER_CMD_SHIFT;
-        rt_mb_send(buzzer_mailbox, msg);
-    }
+    buzzer_wakeup();
 }
 
 void buzzer_clear_persistent_error(void) {
@@ -91,21 +99,114 @@ int buzzer_get_persistent_error(void) {
     return g_active_error_digit;
 }
 
+const char *buzzer_visual_fail_source_name(buzzer_visual_fail_source_t source)
+{
+    switch (source) {
+        case BUZZ_VISUAL_FAIL_RUNTIME_ABS_STALE: return "runtime_abs_stale";
+        case BUZZ_VISUAL_FAIL_HANDOFF_FRESH_ABS_TIMEOUT: return "handoff_fresh_abs_timeout";
+        case BUZZ_VISUAL_FAIL_GUIDE_TOTAL_TIMEOUT: return "guide_total_timeout";
+        case BUZZ_VISUAL_FAIL_GUIDE_INVALID_SNAPSHOT: return "guide_invalid_snapshot";
+        case BUZZ_VISUAL_FAIL_GUIDE_STALE_RETRY: return "guide_stale_retry";
+        case BUZZ_VISUAL_FAIL_NONE: return "none";
+        default: return "invalid";
+    }
+}
+
+void buzzer_set_visual_data_fail(buzzer_visual_fail_source_t source)
+{
+    rt_base_t level;
+    uint32_t source_count;
+    uint32_t total_count;
+    uint32_t now_tick_ms;
+
+    if (source <= BUZZ_VISUAL_FAIL_NONE || source >= BUZZ_VISUAL_FAIL_SOURCE_COUNT) {
+        return;
+    }
+
+    now_tick_ms = (uint32_t)rt_tick_get();
+    level = rt_hw_interrupt_disable();
+    g_visual_fail_snapshot.last_source = source;
+    g_visual_fail_snapshot.last_tick_ms = now_tick_ms;
+    g_visual_fail_snapshot.total_count++;
+    g_visual_fail_snapshot.source_count[source]++;
+    source_count = g_visual_fail_snapshot.source_count[source];
+    total_count = g_visual_fail_snapshot.total_count;
+    rt_hw_interrupt_enable(level);
+
+    /* 先置声音状态再打印；即使 console 堵塞，码 6 也已经唤醒。 */
+    buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_DATA_FAIL);
+    rt_kprintf("[BUZZ6] source=%u(%s) source_count=%lu total=%lu tick=%lu\r\n",
+               (unsigned int)source,
+               buzzer_visual_fail_source_name(source),
+               (unsigned long)source_count,
+               (unsigned long)total_count,
+               (unsigned long)now_tick_ms);
+}
+
+void buzzer_get_visual_fail_snapshot(buzzer_visual_fail_snapshot_t *snapshot)
+{
+    rt_base_t level;
+    int source;
+
+    if (snapshot == RT_NULL) {
+        return;
+    }
+    level = rt_hw_interrupt_disable();
+    snapshot->last_source = g_visual_fail_snapshot.last_source;
+    snapshot->last_tick_ms = g_visual_fail_snapshot.last_tick_ms;
+    snapshot->total_count = g_visual_fail_snapshot.total_count;
+    for (source = 0; source < BUZZ_VISUAL_FAIL_SOURCE_COUNT; source++) {
+        snapshot->source_count[source] = g_visual_fail_snapshot.source_count[source];
+    }
+    rt_hw_interrupt_enable(level);
+}
+
+void buzzer_latch_continuous_alarm(buzzer_continuous_alarm_t alarm)
+{
+    if (alarm <= BUZZ_CONTINUOUS_ALARM_NONE || alarm > BUZZ_CONTINUOUS_ALARM_OMVMAP_STALL) {
+        return;
+    }
+    if (g_continuous_alarm != BUZZ_CONTINUOUS_ALARM_NONE) {
+        return;
+    }
+
+    g_continuous_alarm = alarm;
+    /* watchdog 优先级高于 omvmap，直接拉高可避免 omvmap 忙循环饿死 buzzer 线程。 */
+    gpio_set(BUZZER_PIN, 1);
+    buzzer_wakeup();
+}
+
+void buzzer_clear_continuous_alarm(void)
+{
+    g_continuous_alarm = BUZZ_CONTINUOUS_ALARM_NONE;
+    gpio_set(BUZZER_PIN, 0);
+    buzzer_wakeup();
+}
+
+buzzer_continuous_alarm_t buzzer_get_continuous_alarm(void)
+{
+    return g_continuous_alarm;
+}
+
 /* 内部辅助: 播一个莫斯码 element */
-static void buzzer_play_element(int is_dash) {
+static int buzzer_play_element(int is_dash) {
     int on_units = is_dash ? 3 : 1;
+    if (g_continuous_alarm != BUZZ_CONTINUOUS_ALARM_NONE) return 0;
     gpio_set(BUZZER_PIN, 1);
     rt_thread_mdelay(on_units * MORSE_UNIT_MS);
+    if (g_continuous_alarm != BUZZ_CONTINUOUS_ALARM_NONE) return 0;
     gpio_set(BUZZER_PIN, 0);
     rt_thread_mdelay(MORSE_UNIT_MS);
+    return g_continuous_alarm == BUZZ_CONTINUOUS_ALARM_NONE;
 }
 
 /* 内部辅助: 播一个数字的 5 个 element, 末尾仅含 1u intra-gap */
-static void buzzer_play_digit_pattern(int digit) {
+static int buzzer_play_digit_pattern(int digit) {
     rt_uint8_t pattern = morse_digit_table[digit];
     for (int bit = 4; bit >= 0; bit--) {
-        buzzer_play_element((pattern >> bit) & 0x1);
+        if (!buzzer_play_element((pattern >> bit) & 0x1)) return 0;
     }
+    return 1;
 }
 
 /* HardFault 直 GPIO bitbang (绕过 RTOS)。
@@ -132,6 +233,13 @@ void buzzer_entry(void *parameter) {
      *   recv 检测新消息打断
      */
     while (1) {
+        if (g_continuous_alarm != BUZZ_CONTINUOUS_ALARM_NONE) {
+            gpio_set(BUZZER_PIN, 1);
+            rt_mb_recv(buzzer_mailbox, &mb_data,
+                       rt_tick_from_millisecond(100u));
+            continue;
+        }
+
         int active = g_active_error_digit;
         if (active < 0) {
             /* 无 active error: 阻塞等消息 */
@@ -141,7 +249,7 @@ void buzzer_entry(void *parameter) {
             rt_err_t err = rt_mb_recv(buzzer_mailbox, &mb_data, RT_WAITING_NO);
             if (err != RT_EOK) {
                 /* 无新消息, 播一轮循环错误码 */
-                buzzer_play_digit_pattern(active);
+                if (!buzzer_play_digit_pattern(active)) continue;
                 rt_thread_mdelay(6 * MORSE_UNIT_MS);  /* word gap = 6u */
                 rt_thread_mdelay(BUZZ_PERSISTENT_LOOP_GAP_MS);  /* 循环间隔 1.5s */
                 continue;  /* 回循环头重新检查 g_active_error_digit (可能被 clear 或换值) */
@@ -158,15 +266,17 @@ void buzzer_entry(void *parameter) {
             if (beep_count <= 0) continue;
             if (beep_count > 10) beep_count = 10;
             while (beep_count > 0) {
+                if (g_continuous_alarm != BUZZ_CONTINUOUS_ALARM_NONE) break;
                 beep_count--;
                 gpio_set(BUZZER_PIN, 1);
                 rt_thread_mdelay(50);
+                if (g_continuous_alarm != BUZZ_CONTINUOUS_ALARM_NONE) break;
                 gpio_set(BUZZER_PIN, 0);
                 rt_thread_mdelay(50);
             }
         } else if (cmd == BUZZER_CMD_MORSE_DIGIT) {
             if (payload > 9) continue;
-            buzzer_play_digit_pattern((int)payload);
+            if (!buzzer_play_digit_pattern((int)payload)) continue;
             rt_thread_mdelay(6 * MORSE_UNIT_MS);  /* word gap */
         } else if (cmd == BUZZER_CMD_MORSE_CODE) {
             rt_uint32_t v = payload;
@@ -181,7 +291,7 @@ void buzzer_entry(void *parameter) {
                 }
             }
             for (int i = n - 1; i >= 0; i--) {
-                buzzer_play_digit_pattern(digits[i]);
+                if (!buzzer_play_digit_pattern(digits[i])) break;
                 if (i > 0) {
                     rt_thread_mdelay(2 * MORSE_UNIT_MS);  /* letter gap */
                 } else {
@@ -218,4 +328,33 @@ void buzzer_init(void) {
         rt_thread_startup(tid);
     }
 }
+
+static void buzzer_status(void)
+{
+    buzzer_visual_fail_snapshot_t snapshot;
+
+    buzzer_get_visual_fail_snapshot(&snapshot);
+    rt_kprintf("BUZZ active=%d continuous=%u code6_last=%u(%s) tick=%lu total=%lu\r\n",
+               buzzer_get_persistent_error(),
+               (unsigned int)buzzer_get_continuous_alarm(),
+               (unsigned int)snapshot.last_source,
+               buzzer_visual_fail_source_name(snapshot.last_source),
+               (unsigned long)snapshot.last_tick_ms,
+               (unsigned long)snapshot.total_count);
+    rt_kprintf("BUZZ6 runtime_stale=%lu handoff_timeout=%lu guide_total=%lu "
+               "guide_invalid=%lu guide_stale=%lu\r\n",
+               (unsigned long)snapshot.source_count[BUZZ_VISUAL_FAIL_RUNTIME_ABS_STALE],
+               (unsigned long)snapshot.source_count[BUZZ_VISUAL_FAIL_HANDOFF_FRESH_ABS_TIMEOUT],
+               (unsigned long)snapshot.source_count[BUZZ_VISUAL_FAIL_GUIDE_TOTAL_TIMEOUT],
+               (unsigned long)snapshot.source_count[BUZZ_VISUAL_FAIL_GUIDE_INVALID_SNAPSHOT],
+               (unsigned long)snapshot.source_count[BUZZ_VISUAL_FAIL_GUIDE_STALE_RETRY]);
+}
+MSH_CMD_EXPORT(buzzer_status, show buzzer alarm and code6 source counters);
+
+static void buzzer_alarm_clear(void)
+{
+    buzzer_clear_continuous_alarm();
+    rt_kprintf("BUZZ continuous alarm cleared\r\n");
+}
+MSH_CMD_EXPORT(buzzer_alarm_clear, clear latched continuous buzzer alarm);
 MSH_CMD_EXPORT(buzzer_init, buzzer_init);
