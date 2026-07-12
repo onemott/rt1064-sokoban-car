@@ -245,9 +245,7 @@
 // 炸弹爆炸半径（Chebyshev 距离，单位 = 1 grid）。
 //  0 = 1x1（只炸中心格）  1 = 3x3  2 = 5x5 ...
 // 2026-06-14 [bomb-radius] 改为 0（1x1），统一 5 处 3x3 dr/dc 数组入口。
-// 改 1 个数字 → 评估 (calculate_bomb_benefit / evaluate_tasks / phase2_bomb_unlocks_pending)
-//               和执行 (2 个 execute_pure_pursuit_plan EXPLODE handler)
-//               同步切换。
+// 改 1 个数字后，评估与逐步执行器的 EXPLODE 处理同步切换。
 #define BOMB_BLAST_RADIUS  1
 
 // 3-5 箱目标场景：启用轻量 beam/一阶后续代价评估来改善任务顺序。
@@ -1083,19 +1081,6 @@ private:
     char get_dry_run_observed_id(const ObservationPlan& plan) const;
     bool try_observation_bomb_unblock(const ObservationPlan& blocked_plan);
     bool execute_observation_turn(point target_pos, const char* pause_reason);
-
-    // Pure Pursuit & Smoothing
-    struct PathOffset {
-        int waypoint_index;
-        float offset_x_cm;
-        float offset_y_cm;
-    };
-#if PP_ENABLED
-    SimpleVector<PathPoint> generate_smoothed_path(const SimpleVector<point>& grid_path,
-                                                   const PathOffset* offsets = RT_NULL,
-                                                   int offset_count = 0);
-    bool execute_pure_pursuit_plan(const SimpleVector<Action>& raw_plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
-#endif /* PP_ENABLED */
 
     // Mobility Analysis
     void compute_reachable(point start, bool visited[32][32]);
