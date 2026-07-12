@@ -270,7 +270,7 @@
 //   - 2026-06-14 [bomb-radius] 1×1 切换, 5 处走 collect_blast_tiles 统一入口.
 //   - 2026-06-18 [bomb-params-centralize] 7 个 bomb 评估/优先级系数集中到 .h,
 //     #if 自动跟随半径 + BOMB_*_FIXED 用户覆盖. 6 处常量 + 3 处 chain-bomb
-//     dr9/dc9 (14863a8 漏改) 一并走 collect_blast_tiles.
+//     所有执行和模拟统一走 collect_blast_tiles/apply_blast_to_grid.
 
 // 爆炸半径: 0=1×1, 1=3×3, 2=5×5
 #define BOMB_BLAST_RADIUS              1
@@ -869,10 +869,9 @@ private:
     bool is_wall(int r, int c) const;
     bool is_bomb(point p) const;
 
-    // 收集 centre 周围 BOMB_BLAST_RADIUS Chebyshev 距离内的"应被炸"
-    // 格子（已剔除越界 / 外圈边界墙 / player 站立 / 有 active box 占的格）。
-    // 返回 tiles 列表。调用方根据 needs_save_restore 决定是否要
-    // apply_blast_to_grid() 后回填墙。
+    // 收集 centre 周围 BOMB_BLAST_RADIUS Chebyshev 距离内实际会被炸掉的
+    // 内墙（已剔除越界 / 外圈边界墙 / player / active box / 非墙格）。
+    // 返回值只含原本为 '#' 的格，模拟调用方可安全逐项恢复为墙。
     //   2026-06-14 [bomb-radius] 1x1 改后 0-radius 列表通常 = 1 项 (centre 本身)，
     //   但仍保留半径/边界/player/box 过滤的统一入口，避免 4 处重复写。
     void collect_blast_tiles(point centre,
@@ -891,12 +890,8 @@ private:
 
     // 模拟炸 wall (BOMB_BLAST_RADIUS 半径), 返回"实际被炸的墙"列表 (供 restore 用).
     //   2026-06-18 [bomb-restore-fix] 修复 3×3 模式 "墙体莫名出现" bug.
-    //   旧 collect_blast_tiles 返回的 tiles 包含非墙格 (空地/box/bomb),
-    //   restore 循环 grid[removed[k]]='#' 会把这些非墙格设回 '#' = "墙体莫名出现".
-    //   本函数: 1) 收集 BOMB_BLAST_RADIUS 半径内候选 (skip_player/skip_boxes 同 collect_blast_tiles),
-    //          2) 过滤出"原本是墙的格子" (跟旧 dr9/dc9 语义一致),
-    //          3) apply_blast_to_grid 翻墙,
-    //          4) 返回实际被炸的墙列表 (restore 只回填这些, 不会误设非墙格).
+    //   collect_blast_tiles 已只返回实际内墙；本函数统一执行 collect -> apply
+    //   -> cache invalidation，并返回同一墙列表供模拟调用方恢复。
     //   调用方负责在评估后用返回列表回填墙: grid[walls[i]] = '#'.
     //   1×1 模式: 返回 1 项 (centre 本身, 必是墙).
     //   3×3 模式: 返回 0-5 项 (实际 3×3 内的墙数).
@@ -1011,7 +1006,14 @@ private:
     };
 
     SubtaskResult solve_subtask(char box_char, int map_idx = -1, point target_pos_override = point(-1, -1));
+    SubtaskResult solve_subtask_ignoring_inactive_boxes(char box_char,
+                                                        int map_idx = -1,
+                                                        point target_pos_override = point(-1, -1));
     SubtaskResult solve_subtask_by_pos(point start_pos, point target_pos);
+    SubtaskResult solve_subtask_by_pos_with_inactive_retry(point start_pos,
+                                                           point target_pos);
+    int score_vehicle_grid_distance(const SimpleVector<Action>& path) const;
+    int score_vehicle_turns(const SimpleVector<Action>& path) const;
     int score_plan_actions(const SimpleVector<Action>& path) const;
     int score_subtask_result(const SubtaskResult& res) const;
     int score_box_subtask_result(const SubtaskResult& res,

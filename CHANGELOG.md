@@ -1,5 +1,21 @@
 # Changelog
 
+## code_fiiiiinal3 求解算法移植阶段集成 - 2026-07-12
+
+### Changed
+
+- 以固定 SHA-256 的 `code_fiiiiinal3` 和已板测 `yizhi` 工程为依据，移植 inactive-box retry、车体网格距离/转向评分、Semantic 安全前缀、Classic self-buffer 及炸弹 assignment/path/chain/gain 调用点；保留主仓 ABS、collision-margin/pending、step-by-step 执行器、失败收口和 Phase 3 dock。
+- 爆炸执行与候选模拟统一走 `collect_blast_tiles -> apply_blast_to_grid -> 状态/缓存更新`，移除独立 3x3/固定 9 格旁路；默认配置保持 `BOMB_BLAST_RADIUS=1`、`RTT_LOG_ENABLED=1`、FinSH 优先级 21/48KB 栈。
+- Classic buffer 新增 TNT 防夹死门禁：buffer 若会形成 `内墙-TNT-箱子`，先执行统一炸墙任务再重规划；1x1 map 25 从 `GREEDY_STUCK` 恢复为 `GREEDY_OK`。
+- SDBG 地图扩展到 map 0..46，map 35 使用 `code_fiiiiinal3` 新内容；新增批量捕获工具和函数级迁移矩阵。
+
+### Verification
+
+- 3x3 静默全量实验 47/47 收到 `Solve ended`，排除用户确认的 map 32/41 `MAP_INVALID` 后有效地图 45/45 通过；该全量早于最后一项 Classic buffer 门禁，最终默认固件仅完成构建、烧录和 FinSH/SDBG 前置复核。
+- 1x1 静默全量 47/47 收口；按当前半径规则清单，map 1/40/42 为 3x3 专用图，map 32/41 为 `MAP_INVALID`，其余有效地图 41/42 通过。map 5 仍有 2 个 active box，是已知未解决回归；map 25 最终定向复测为 0 active、81 moves。
+- 最终默认配置 ARMCLANG V6.24 全量构建为 `Code=426628, RO=57556, RW=1076, ZI=2621388`、`0 Error(s), 0 Warning(s)`，AXF SHA-256=`3552E7BE622D32F6C8E5F335B854908A2AF445E6331CD6F4EF4E7E80836F2221`；烧录确认 `Programming Done`、`Application running`，COM8 的 `msh/list_memheap/list_thread/sdbg_list` 正常。
+- 阶段报告：`docs/实验日志/20260712/code_fiiiiinal3 求解算法完整移植与 1x1-3x3 双爆炸半径验证/综合报告.md`。
+
 ## SDBG map 32 / map 41 根因分类修正 — 2026-07-12
 
 ### Changed

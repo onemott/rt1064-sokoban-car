@@ -1,0 +1,68 @@
+sdbg_load 10
+[SDBG] Loading map 10: map_10 ...
+--- Raw Map ---
+################
+#----#---------#
+#----#--C-B----#
+#----#-A--##102#
+#----#---------#
+#@--*#-----#---#
+#---##----3#---#
+--- End Raw Map ---
+=== Solver Debug | Map: map_10 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(5,1) g1=(6,2)
+################
+#----#---------#
+#----#--C-B----#
+#----#-A--##102#
+#----#---------#
+#@--*#-----#---#
+#---##----3#---#
+#--###--*------#
+#--#--#######-##
+#--#-----D-E---#
+#--#--4--------#
+################
+---
+[SDBG] Map map_10 loaded, auto-detected mode: Semantic
+[SDBG] Use 'sdbg_solve' to compute path.
+msh >
+msh >sdbg_solve
+[SDBG] Solving map 10 in dry_run mode ...
+[SDBG] Reusing shared semantic observation planner in dry_run solve ...
+[SDBG] TOTAL elapsed_ms=1566 (dry_run end)
+[SDBG]   build_ms=0 core_ms=0 (N/A)
+[SDBG] Solve ended. Replay frames: 96, moves: 95
+[SDBG] Use 'sdbg_step' to step, 'sdbg_auto' to auto-play
+msh >
+msh >sdbg_info
+====== Solver Debug Info ======
+  Map     : 10 - map_10
+  Size    : 12 x 16
+  Solved  : YES
+  Frames  : 96
+  Move    : 95 / 95
+  Player  : g0=(2,14) g1=(3,15)
+  --- Last Plan Metrics ---
+  Player path : 19 moves, 8 turns
+  Box pushes  : 7 pushes, 1 dir-changes
+  Boxes   : 5
+    [C] (3,14) INACTIVE
+    [B] (3,12) INACTIVE
+    [A] (3,13) INACTIVE
+    [D] (6,10) INACTIVE
+    [E] (10,6) INACTIVE
+  Targets : 5
+    [1] (3,12)
+    [0] (3,13)
+    [2] (3,14)
+    [3] (6,10)
+    [4] (10,6)
+  Bombs   : 0
+  Auto-play: stopped
+  --- Path Quality ---
+  Moves: 140  Pushes: 10  Turns: 69  Bombs: 2
+  PushSeg: 10  PushDirChg: 9  CompoundCost: 45  DirChgCost: 9
+===============================
+msh >
+msh >

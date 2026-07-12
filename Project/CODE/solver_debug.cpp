@@ -628,6 +628,21 @@ int sdbg_back(int argc, char** argv)
     return 0;
 }
 
+int sdbg_last(int argc, char** argv)
+{
+    (void)argc;
+    (void)argv;
+    if (dbg_loaded_map < 0 || !dbg_solved || dbg_frame_count <= 0) {
+        rt_kprintf("[SDBG] No solved replay available.\n");
+        return -1;
+    }
+    dbg_auto_playing = false;
+    dbg_frame_idx = dbg_frame_count - 1;
+    dbg_render_grid();
+    rt_kprintf("[SDBG] Jumped to final replay frame.\n");
+    return 0;
+}
+
 int sdbg_auto(int argc, char** argv)
 {
     if (dbg_loaded_map < 0) {
@@ -1046,6 +1061,7 @@ MSH_CMD_EXPORT(sdbg_load,  Load map N for debug: sdbg_load <0-15>);
 MSH_CMD_EXPORT(sdbg_solve, Solve loaded map in dry_run mode);
 MSH_CMD_EXPORT(sdbg_step,  Step forward one captured replay frame);
 MSH_CMD_EXPORT(sdbg_back,  Step backward one captured replay frame);
+MSH_CMD_EXPORT(sdbg_last,  Jump directly to the final captured replay frame);
 MSH_CMD_EXPORT(sdbg_auto,  Auto-play captured replay frames: sdbg_auto [interval_ms]);
 MSH_CMD_EXPORT(sdbg_stop,  Stop auto-play);
 MSH_CMD_EXPORT(sdbg_reset, Reset replay to initial state);

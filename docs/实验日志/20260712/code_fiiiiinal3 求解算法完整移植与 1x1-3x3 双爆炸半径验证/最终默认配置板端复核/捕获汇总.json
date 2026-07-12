@@ -1,0 +1,8 @@
+{
+  "port": "COM8",
+  "baud": 115200,
+  "started_at": "2026-07-12T12:47:01+0800",
+  "maps": [],
+  "preflight_ok": true,
+  "finished_at": "2026-07-12T12:47:06+0800"
+}

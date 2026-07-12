@@ -1,0 +1,69 @@
+{
+  "port": "COM8",
+  "baud": 115200,
+  "started_at": "2026-07-12T12:41:37+0800",
+  "maps": [
+    {
+      "index": 1,
+      "load_ok": true,
+      "solve_ended": true,
+      "info_ok": true,
+      "solved": "YES",
+      "active_boxes_final": 1,
+      "wall_seconds": 4.833,
+      "elapsed_ms": 2640,
+      "frames": 65,
+      "moves": 64
+    },
+    {
+      "index": 5,
+      "load_ok": true,
+      "solve_ended": true,
+      "info_ok": true,
+      "solved": "YES",
+      "active_boxes_final": 2,
+      "wall_seconds": 4.329,
+      "elapsed_ms": 2138,
+      "frames": 63,
+      "moves": 62
+    },
+    {
+      "index": 25,
+      "load_ok": true,
+      "solve_ended": true,
+      "info_ok": true,
+      "solved": "YES",
+      "active_boxes_final": 0,
+      "wall_seconds": 5.266,
+      "elapsed_ms": 2969,
+      "frames": 82,
+      "moves": 81
+    },
+    {
+      "index": 40,
+      "load_ok": true,
+      "solve_ended": true,
+      "info_ok": true,
+      "solved": "YES",
+      "active_boxes_final": 1,
+      "wall_seconds": 4.258,
+      "elapsed_ms": 2041,
+      "frames": 79,
+      "moves": 78
+    },
+    {
+      "index": 42,
+      "load_ok": true,
+      "solve_ended": true,
+      "info_ok": true,
+      "solved": "YES",
+      "active_boxes_final": 1,
+      "wall_seconds": 3.119,
+      "elapsed_ms": 921,
+      "frames": 54,
+      "moves": 53
+    }
+  ],
+  "preflight_ok": true,
+  "finished_at": "2026-07-12T12:42:03+0800"
+}
