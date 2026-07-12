@@ -12,6 +12,7 @@ static rt_mutex_t s_uart5_tx_mutex = RT_NULL;
 static rt_mutex_t s_uart8_tx_mutex = RT_NULL;
 static volatile uint8_t s_serial_uart_init_state = 0u; /* 0=idle 1=initializing 2=ready */
 static volatile uint8_t s_omvmap_thread_starting = 0u;
+#if OMVMAP_WATCHDOG_ENABLED
 static volatile uint8_t s_omvmap_watchdog_starting = 0u;
 static volatile uint8_t s_omvmap_expected = 0u;
 static volatile uint8_t s_omvmap_watchdog_stale = 0u;
@@ -19,6 +20,7 @@ static volatile uint8_t s_omvmap_stage = 0u;
 static volatile uint32_t s_omvmap_start_tick = 0u;
 static volatile uint32_t s_omvmap_heartbeat_tick = 0u;
 static volatile uint32_t s_omvmap_heartbeat_seq = 0u;
+#endif
 
 typedef enum
 {
@@ -31,6 +33,7 @@ typedef enum
    OMVMAP_STAGE_SLEEP
 } OmvmapStage;
 
+#if OMVMAP_WATCHDOG_ENABLED
 #define OMVMAP_WATCHDOG_TIMEOUT_MS   (2000u)
 #define OMVMAP_WATCHDOG_PERIOD_MS    (200u)
 
@@ -58,6 +61,9 @@ static const char *omvmap_stage_name(uint8_t stage)
        default: return "invalid";
    }
 }
+#else
+#define omvmap_heartbeat_mark(stage) ((void)0)
+#endif
 
 static uint32_t omvmap_tick_age_ms(uint32_t now_tick, uint32_t last_tick)
 {
@@ -3245,6 +3251,7 @@ static void openmv_map_thread_entry(void* parameter) {
    }
 }
 
+#if OMVMAP_WATCHDOG_ENABLED
 static void omvmap_watchdog_thread_entry(void *parameter)
 {
    const rt_tick_t timeout_ticks = rt_tick_from_millisecond(OMVMAP_WATCHDOG_TIMEOUT_MS);
@@ -3315,6 +3322,7 @@ static void serial_uart_start_omvmap_watchdog_if_needed(void)
    s_omvmap_watchdog_starting = 0u;
    rt_hw_interrupt_enable(level);
 }
+#endif
 
 static void serial_uart_start_omvmap_if_needed(void)
 {
@@ -3330,24 +3338,32 @@ static void serial_uart_start_omvmap_if_needed(void)
    rt_hw_interrupt_enable(level);
 
    if (rt_thread_find("omvmap") == RT_NULL) {
+#if OMVMAP_WATCHDOG_ENABLED
        s_omvmap_start_tick = (uint32_t)rt_tick_get();
        s_omvmap_heartbeat_tick = 0u;
        s_omvmap_heartbeat_seq = 0u;
        s_omvmap_stage = (uint8_t)OMVMAP_STAGE_NOT_STARTED;
+#endif
        tid = rt_thread_create("omvmap", openmv_map_thread_entry,
                               RT_NULL, 8192, 11, 10);
        if (tid != RT_NULL) {
+#if OMVMAP_WATCHDOG_ENABLED
            s_omvmap_expected = 1u;
+#endif
            rt_thread_startup(tid);
        } else {
            buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
            LOG_I("[BOOT] omvmap thread create FAILED, vision link dead, code 8\r\n");
        }
    } else {
+#if OMVMAP_WATCHDOG_ENABLED
        s_omvmap_expected = 1u;
+#endif
    }
 
+#if OMVMAP_WATCHDOG_ENABLED
    serial_uart_start_omvmap_watchdog_if_needed();
+#endif
 
    level = rt_hw_interrupt_disable();
    s_omvmap_thread_starting = 0u;
@@ -3581,11 +3597,13 @@ static void uart_status(void)
    uint32_t uart8_ring;
    uint32_t uart4_drop;
    uint32_t uart5_drop;
+#if OMVMAP_WATCHDOG_ENABLED
    uint32_t omvmap_heartbeat_tick;
    uint32_t omvmap_heartbeat_seq;
    uint32_t omvmap_age_ms;
    uint8_t omvmap_stage;
    uint8_t omvmap_watchdog_stale;
+#endif
 
    level = rt_hw_interrupt_disable();
    init_state = s_serial_uart_init_state;
@@ -3595,15 +3613,19 @@ static void uart_status(void)
    uart8_ring = s_uart8_ring_overflow_count;
    uart4_drop = uart4_msg_queue_drop_count;
    uart5_drop = uart5_msg_queue_drop_count;
+#if OMVMAP_WATCHDOG_ENABLED
    omvmap_heartbeat_tick = s_omvmap_heartbeat_tick;
    omvmap_heartbeat_seq = s_omvmap_heartbeat_seq;
    omvmap_stage = s_omvmap_stage;
    omvmap_watchdog_stale = s_omvmap_watchdog_stale;
+#endif
    rt_hw_interrupt_enable(level);
 
+#if OMVMAP_WATCHDOG_ENABLED
    omvmap_age_ms = (omvmap_heartbeat_seq != 0u)
        ? omvmap_tick_age_ms((uint32_t)rt_tick_get(), omvmap_heartbeat_tick)
        : 0u;
+#endif
 
    LOG_I("UART state=%u U4(hw=%lu,qdrop=%lu) U5(hw=%lu,qdrop=%lu) "
               "U8(hw=%lu,ring=%lu) WIFI(qdrop=%lu,ips_replace=%lu)\r\n",
@@ -3616,6 +3638,7 @@ static void uart_status(void)
               (unsigned long)uart8_ring,
               (unsigned long)wifi_spi_get_queue_drop_count(),
               (unsigned long)wifi_spi_get_ips_replace_count());
+#if OMVMAP_WATCHDOG_ENABLED
    LOG_I("OMVWD expected=%u stale=%u hb_seq=%lu age=%lums stage=%u(%s) alarm=%u\r\n",
          (unsigned int)s_omvmap_expected,
          (unsigned int)omvmap_watchdog_stale,
@@ -3624,6 +3647,7 @@ static void uart_status(void)
          (unsigned int)omvmap_stage,
          omvmap_stage_name(omvmap_stage),
          (unsigned int)buzzer_get_continuous_alarm());
+#endif
 }
 MSH_CMD_EXPORT(uart_status, show UART and WiFi queue liveness counters);
 

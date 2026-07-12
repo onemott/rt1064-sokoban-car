@@ -46,9 +46,13 @@ static void buzzer_wakeup(void)
 }
 
 void buzzer_try_send(int beep_count) {
+#if BUZZER_MORSE_ENABLE
     if (buzzer_mailbox != RT_NULL) {
         rt_mb_send(buzzer_mailbox, beep_count);
     }
+#else
+    (void)beep_count;
+#endif
 }
 
 void buzzer_play_morse_digit(int digit) {
@@ -73,6 +77,7 @@ void buzzer_play_morse_digit(int digit) {
 
 void buzzer_play_morse_code(int code) {
     /* 保留接口给未来 2 位+ 扩展用。当前 debug 系统不调用此函数。 */
+    if (!BUZZER_MORSE_ENABLE) return;
     if (buzzer_mailbox == RT_NULL) return;
     if (code < 0 || code > 9999) return;
     rt_ubase_t msg = ((rt_ubase_t)BUZZER_CMD_MORSE_CODE << BUZZER_CMD_SHIFT) |
@@ -163,6 +168,10 @@ void buzzer_get_visual_fail_snapshot(buzzer_visual_fail_snapshot_t *snapshot)
 
 void buzzer_latch_continuous_alarm(buzzer_continuous_alarm_t alarm)
 {
+    if (!BUZZER_MORSE_ENABLE) {
+        (void)alarm;
+        return;
+    }
     if (alarm <= BUZZ_CONTINUOUS_ALARM_NONE || alarm > BUZZ_CONTINUOUS_ALARM_OMVMAP_STALL) {
         return;
     }
@@ -212,8 +221,9 @@ static int buzzer_play_digit_pattern(int digit) {
 /* HardFault 直 GPIO bitbang (绕过 RTOS)。
  * 调用前提: 已在异常上下文, buzzer 线程可能已死。
  * 节奏: 长鸣 1s + 静音 0.2s + 重复, 跟所有莫斯码 (3.9s 长划) 风格区别 — 明显的紧促警报感。
- * 不返回 (进入 while(1))。 */
+ * 声音开启时不返回；完全静音模式下确保 GPIO 为低后返回给 fault halt/default handler。 */
 void buzzer_hardfault_bitbang(void) {
+#if BUZZER_MORSE_ENABLE
     while (1) {
         gpio_set(BUZZER_PIN, 1);
         /* 不能用 rt_thread_mdelay (RTOS 可能已坏), 用 CPU 空转。
@@ -223,6 +233,9 @@ void buzzer_hardfault_bitbang(void) {
         gpio_set(BUZZER_PIN, 0);
         for (volatile uint32_t i = 0; i < 12000000u; i++) { __asm volatile("nop"); }
     }
+#else
+    gpio_set(BUZZER_PIN, 0);
+#endif
 }
 
 void buzzer_entry(void *parameter) {
@@ -306,11 +319,15 @@ void buzzer_entry(void *parameter) {
 }
 
 void buzzer_init(void) {
+#if BUZZER_MORSE_ENABLE
     rt_thread_t tid = RT_NULL;
+#endif
 
+#if BUZZER_MORSE_ENABLE
     if (rt_thread_find("buzzer") != RT_NULL) {
         return;
     }
+#endif
 
     /* 邮箱容量 20: 持续循环模式下消息低频, 20 够用 */
     if (buzzer_mailbox == RT_NULL) {
@@ -321,12 +338,17 @@ void buzzer_init(void) {
         return;
     }
 
+#if BUZZER_MORSE_ENABLE
     /* stack 2048 -> 3072: 持续循环 + 多分支播放需更多栈余量 */
     tid = rt_thread_create("buzzer", buzzer_entry, RT_NULL, 3072, 12, 2);
 
     if (RT_NULL != tid) {
         rt_thread_startup(tid);
     }
+#else
+    /* 保留 mailbox 兼容历史直接 rt_mb_send 调用，但不创建播放线程。 */
+    gpio_set(BUZZER_PIN, 0);
+#endif
 }
 
 static void buzzer_status(void)

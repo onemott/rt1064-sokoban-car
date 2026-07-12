@@ -8,6 +8,8 @@
 - 新增长鸣状态和 `buzzer_alarm_clear`：故障未恢复时手动清除会在下一监控周期重新锁存；心跳恢复后仍保留长鸣，必须显式确认清除，避免瞬时恢复掩盖现场故障。
 - 码 6 保留原 `-....` 声音，内部细分为 `runtime_abs_stale`、`handoff_fresh_abs_timeout`、`guide_total_timeout`、`guide_invalid_snapshot`、`guide_stale_retry` 五个来源；每次真实触发累计一次，持久莫斯循环重播不重复计数。持续 ABS 断流期间若被其他错误码覆盖，下一轮仍按旧版行为重新置回码 6，但不重复累计来源。
 - 每次码 6 真实触发时，在声音状态落地后通过非阻塞 `ipsPhone_try_show()` 同步向 IPS_PHONE 第 0 行红色显示 S1～S5 中文来源；复用现有 `#IPS#` 通道，不改变手机端协议，也不让 WiFi/SPI 队列成为蜂鸣报警的前置条件。
+- `BUZZER_MORSE_ENABLE=0` 现在表示蜂鸣器完全静音：短鸣、一次性/持续莫斯码、omvmap 卡死长鸣和 HardFault GPIO 告警全部关闭，且不创建 buzzer 播放线程；码 6 来源计数、日志、IPS_PHONE 和状态查询仍保留。
+- 新增结构开关 `OMVMAP_WATCHDOG_ENABLED`：设为 `0` 时从编译边界删除 `omvwd` 线程、心跳状态/写入、启动逻辑和 `uart_status` watchdog 输出；码 6 五来源诊断不受影响。默认保持 `1`。
 - `buzzer_status` 显示当前莫斯码、长鸣状态、最后码 6 来源及逐源计数；`visual_fault_status` 保存并显示触发瞬间的 ABS age/seq、UART8 收字节进度/age、parse fail、硬件/ring overrun、最近 `$ABSBREAK$`、`CSTAT`、`ADIAG` 及各自 age/streak；`uart_status` 增加 `omvmap` 心跳 age/stage。
 - 按仓库规则一并纳入用户在实施期间手动完成的 7 项视觉参数调整：`VISUAL_GLOBAL_LIVE_MAX_AGE_MS 500u → 300u`、`VISUAL_GUIDE_MAX_ITERATIONS 5 → 50`、`ABS_FRESHNESS_MAX_MS 3000u → 10000u`、`VIS_GUIDE_CONTINUE_MAX_ERROR_GRID 1.2f → 5.0f`、`VIS_GUIDE_POSTCHECK_WAIT_NEW_FRAME_MS 5000u → 10000u`、`VIS_GUIDE_POSTCHECK_CLUSTER_MAX_GRID 1.5f → 5.0f`、`VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID 4.80f → 5.0f`；数值均由用户选择，Agent 仅原样保留并重新构建，未代替用户调参。
 
@@ -16,6 +18,7 @@
 - 静态扫描确认五个首次业务触发点全部经过 `openmv_report_visual_data_fail()`；唯一额外的直接码 6 设置仅用于持续 ABS 断流期间恢复旧版莫斯码仲裁，不生成新来源事件。运行期 ABS stale 使用恢复后再布防，一次连续断流只形成一个来源事件。
 - 合并前边界审查确认 `semantic_solver_port.*`、`speed_control.*`、`isr.c`、`motor_control.c` 与 `main` 逐文件一致；`motion_model.c` 仅在三个既有视觉失败返回点改为带来源报警，成功执行路径、Classic/Semantic/Bomb 决策和 PIT 运动控制均未改动。心跳发布不关中断，watchdog 仅以 200ms 周期短时运行，IPS 显示只在码 6 故障路径进入有界替换槽。
 - 含上述用户当前值及 IPS_PHONE 来源显示的 ARMCLANG V6.24 强制全量 Rebuild：`Code=455284, RO=59724, RW=1044, ZI=2896876`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`1E8BBCFD155F7139A85F3F1B9736575B245BB9D0ECBEB3C60D70D95B46620470`；相对此条目前一版 watchdog 固件 Code `+144 B`、RO `+132 B`，RW/ZI 不变。
+- 开关边界采用四种配置、六次 ARMCLANG V6.24 强制全量 Rebuild 验证，全部 `0 Error(s), 0 Warning(s)`：默认 `1/1` 三次均为上述尺寸与哈希；双 OFF `0/0` 为 `Code=453212, RO=59348, RW=1044, ZI=2896876`、SHA-256=`3947AA33F49745900886537E8EB6FD3AECC89C325E230FD21010D21A7187AEC2`；`声音 OFF/watchdog ON` 的 `0/1` 为 `Code=454220, RO=59712, RW=1044, ZI=2896876`、SHA-256=`8FF99B8E1E4379FB022CF532020A283CBBC88529B50B6E2F98539F71C374BB6C`；`声音 ON/watchdog OFF` 的 `1/0` 为 `Code=454212, RO=59360, RW=1044, ZI=2896876`、SHA-256=`3EC320ADA54B960FAC64FF1B73C7B767F4B9A6387D498DB405526045BC69DFEE`。双 OFF 最终镜像及链接 map 均不存在 `omvmap_watchdog_thread_entry`、`omvmap_heartbeat_mark`、`omvwd`、`[OMVWD]` 和 `buzzer_entry`；map 明确记录移除 `buzzer_entry` 的 542 B code + 8 B exidx。两组交叉配置分别证明 watchdog 保留时蜂鸣线程仍可删除、蜂鸣线程保留时 watchdog 仍可完全删除。提交配置已恢复双 ON。
 - `git diff --check` 通过；未修改 OpenART 脚本、运动参数/系数、现有线程入口、`omvmap` 优先级/栈/周期或 Classic/Semantic/Bomb 执行链。按项目测试边界未烧录或运行车上脚本/仿真，长鸣与三个 shell 命令留待 COM8 板测。
 
 ## main / buzzer / omvpath 线程优先级收口 - 2026-07-12
