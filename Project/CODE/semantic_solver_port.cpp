@@ -1313,7 +1313,7 @@ static void semantic_diag_dump_start_context(const char *tag, const char *map_da
 
     SDBG_LOG("[SOLVER-START-DIAG] tag=%s mode=%s map@_g1=(%d,%d) solver_cur_g1=(%d,%d) "
                "cur_cm=(%.1f,%.1f) angle=%.1f pose_valid=%d pose_cm=(%.1f,%.1f,%.1f) pose_g1=(%d,%d) "
-               "abs_raw=(%.2f,%.2f) abs_car_g1=(%d,%d) abs_dt=%d raw_conf=%.2f raw_seq=%u raw_age=%u "
+               "abs_raw=(%.2f,%.2f) derived_grid_g1=(%d,%d) fallback_dt=%d weight=%.2f raw_seq=%u raw_age=%u "
                "global_valid=%d rx=%u ap=%u g_age=%u g_conf=%.2f\n",
                (tag && tag[0] != '\0') ? tag : "-",
                semantic_auto_solve_is_enabled() ? "auto" : "manual",
@@ -16657,14 +16657,14 @@ extern "C" int semantic_send_check_now(void) {
     }
 
     if (check_row < 0 || check_col < 0) {
-        SDBG_LOG("Manual CHECK skipped: invalid grid (%d,%d)\n", check_row, check_col);
+        SDBG_LOG("Local ABS verify skipped: invalid grid (%d,%d)\n", check_row, check_col);
         return -2;
     }
 
-    SDBG_LOG("Manual CHECK request: (%d,%d)\n", check_row, check_col);
+    SDBG_LOG("Local ABS verify request: (%d,%d)\n", check_row, check_col);
     return verify_position_with_openmv(check_row, check_col);
 }
-MSH_CMD_EXPORT(semantic_send_check_now, Send one manual $CHECK$ request to OpenMV);
+MSH_CMD_EXPORT(semantic_send_check_now, Verify current grid from local ABS snapshot);
 
 extern "C" void solve_now(void) {
     if (strlen(openmv_map_cache) > 0) {

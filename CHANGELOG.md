@@ -1,5 +1,20 @@
 # Changelog
 
+## OpenART 地图端精简协议全链对齐 - 2026-07-12
+
+### Changed
+
+- 正式 UART8 位姿帧由 `ABS;CAR;DT;CONF;CRC;SQ` 收敛为 `ABS:row,col;CRC:XX`，MCU 改为严格校验唯一字段顺序、两位十六进制 CRC、完整行尾和 12x16 可观测边界；缺 CRC、旧字段夹带、尾随内容、非有限值及越界坐标均拒绝提交快照。
+- 删除 `openartplus_map/main.py` 中无发送方、无消费者的 `TRACK/CHECK/$CHECK$/CLEAR_TARGET/$DONE$` 解析、目标状态、稳定回复和误差计算；正式位姿链只保留连续 ABS，历史/备用 OpenART 脚本按仓库规则原样保留。
+- 删除 OpenART 异常分支中 MCU 从未消费的 `ERR:` 上报和 MCU 向正式脚本发送但无人接收的通用 `ACK`；异常仍由 IDE `print`、`CSTAT/ADIAG/ABSBREAK` 与 MCU ABS stale 统一诊断，实际握手 `ACK:NOMAP/OK:MAP/$REMAP_ACK$` 保持不变。
+- MCU 从 ABS 本地派生 0 基离散格，运动层继续使用既有默认视觉时延和 `0.95` 默认权重；摄像头在 ABS 前发送的 `ADIAG:CONF_LOW/NONE` 继续作为低置信提交门，低可信期间保持最后可信快照并自然进入 stale 安全路径。地图握手、CSTAT/ADIAG/ABSBREAK、UART8 overrun 恢复、运行期 stale 报警、手机 IPS 与求解器执行链保持不变。
+- 一并纳入用户手动完成的地图角点缓存优先、ABS 相邻两帧均值、一位小数输出，以及未跟踪备份 `openartplus_map/main06 (2).py`；Agent 未修改任何运动、视觉阈值、PID 或 profile 参数。
+
+### Verification
+
+- OpenART `main.py` 语法检查和协议字段静态扫描通过；正式改动文件通过 `git diff --check`，整批暂存内容按 `core.whitespace=cr-at-eol` 复核通过，以原字节保留用户 CRLF 备份。加入 ADIAG 低置信提交门后的 ARMCLANG V6.24 最终强制全量 Rebuild 为 `Code=459612, RO=61020, RW=1056, ZI=2896864`、`0 Error(s), 0 Warning(s)`，AXF SHA-256=`9E4DDD8CE272B5ED2A8402933BDDAEE4001CFD2A987863EDB48A528C4D7660DE`。
+- 按项目测试边界未烧录、未运行车上脚本或仿真；需在 COM8/实板验证地图握手、连续 ABS、坏 CRC 拒绝、断流诊断和正常比赛动作。
+
 ## IPS200PRO 锁存报警页与码 8 来源细分 - 2026-07-12
 
 ### Added

@@ -140,6 +140,7 @@ extern uint8 y_coord_counter_once;
 
 extern float openmv_abs_row;
 extern float openmv_abs_col;
+/* CAR/DT/CONF 已退出 UART8 线协议；以下值由 MCU 从 ABS 派生或采用现有默认策略。 */
 extern int openmv_abs_car_row;
 extern int openmv_abs_car_col;
 extern int openmv_abs_dt_ms;

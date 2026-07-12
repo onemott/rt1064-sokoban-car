@@ -106,7 +106,7 @@ ENABLE_BLUE_OUTER_QUAD_OUTLINE = False # 绘制蓝色外推外框 (青)。调试
 BLUE_OUTER_QUAD_OUTLINE_COLOR = (0, 255, 255)
 ENABLE_CAR_BLOB_OUTLINE = False    # 绘制小车色块外接矩形 (白)。调试: 看白框验证小车定位
 CAR_BLOB_OUTLINE_COLOR = (255, 0, 0)
-ENABLE_CAR_RAW_BLOB_OUTLINE = True   # 单独绘制小车蓝/绿原始色块轮廓 (蓝框/绿框)。调试: 诊断配对失败/色块漏检
+ENABLE_CAR_RAW_BLOB_OUTLINE = True  # 单独绘制小车蓝/绿原始色块轮廓 (蓝框/绿框)。调试: 诊断配对失败/色块漏检
 CAR_GREEN_BLOB_COLOR = (255, 255, 0)    # 绿色色块轮廓颜色 (绿)
 CAR_BLUE_BLOB_COLOR = (0, 0, 0)     # 蓝色色块轮廓颜色 (蓝)
 CAR_RAW_BLOB_THICKNESS = 1            # 原始色块轮廓线宽
@@ -136,10 +136,13 @@ CAR_STATUS_NO_PAIR = 0x08
 CAR_STATUS_OUT_OF_ROI = 0x10
 
 # ===================== 地图角点缓存配置（仿 E:/takephotos.py 的独立配置文件机制）=====================
-# 首次自动检测成功并通过边框校验后，把四个角点写入该文件；
-# 当后续自动检测持续找不到角点时，回退使用该文件保存的角点继续完成第一阶段地图识别。
+# 有效缓存存在时优先固定使用；缓存不存在时，首次自动检测并通过边框校验后写入该文件。
 MAP_CORNERS_CACHE_FILE = "/sd/last_map_corners.txt"
-MAP_CORNERS_FALLBACK_THRESHOLD = 3  # 连续多少帧自动检测失败后启用缓存角点（数值越小越激进：5 快切、10 稳健、更大保守）
+MAP_CORNERS_FALLBACK_THRESHOLD = 3  # PREFER_CACHED_MAP_CORNERS=False 时，连续失败多少帧后回退缓存
+# 摄像头与屏幕固定时，缓存角点比逐帧重识别更稳定。开启后，只要缓存有效，
+# FIND_MAP 的地图边框、普通色块和小车蓝绿色块都使用同一组缓存角点/ROI；
+# 仅在缓存不存在或格式无效时才自动识别边框并生成新缓存。
+PREFER_CACHED_MAP_CORNERS = True
 
 # P0 角点粘性锁定 (自动检测成功后跳过 find_map_corners):
 # FIND_MAP/NOMAP 稳态每帧省一次全量角点检测 (灰度copy+形态学+多路find_blobs+双方案仲裁)。
@@ -160,6 +163,10 @@ WINDOW_SIZE_GRID = 3     # 窗口尺寸 (网格数), 建议 3~5; 太小易丢车
 # 滑动窗口状态 (TRACKING 帧间复用上一帧小车像素中心)
 last_car_px = None       # (cx, cy) 上一帧小车中心像素坐标
 last_car_valid = False   # 是否有有效的上一帧位置
+
+# ABS 两帧滑动平均状态。保存上一帧原始坐标，不保存滤波后的坐标。
+last_abs_raw_row = None
+last_abs_raw_col = None
 
 # 颜色阈值配置 (Updated from 寻找色块 调试版.py)
 # 1=TNT, 2=Box, 4=Dest, 8=Car
@@ -635,7 +642,7 @@ def maybe_log_abs_measurement(last_abs_log_msg, last_abs_log_tick_ms,
                               car_final_row, car_final_col, abs_conf):
     if not ENABLE_ABS_LOG:
         return last_abs_log_msg, last_abs_log_tick_ms
-    abs_log_msg = "row=%.2f col=%.2f conf=%.2f car=(%d,%d)" % (
+    abs_log_msg = "row=%.1f col=%.1f conf=%.2f car=(%d,%d)" % (
         car_center_row, car_center_col, abs_conf, car_final_row, car_final_col
     )
     now_tick_ms = time.ticks_ms()
@@ -659,17 +666,37 @@ def calc_crc8(data_str):
             crc &= 0xFF
     return crc
 
-def build_abs_output(car_center_row, car_center_col, car_final_row, car_final_col, frame_dt_raw_ms, conf):
-    body = "ABS:%.2f,%.2f;CAR:%d,%d;DT:%d;CONF:%.2f" % (
-        car_center_row, car_center_col,
-        car_final_row, car_final_col,
-        frame_dt_raw_ms, conf)
+def build_abs_output(car_center_row, car_center_col):
+    body = "ABS:%.1f,%.1f" % (car_center_row, car_center_col)
     return "%s;CRC:%02X\n" % (body, calc_crc8(body))
+
+def reset_abs_coordinate_filter():
+    global last_abs_raw_row, last_abs_raw_col
+    last_abs_raw_row = None
+    last_abs_raw_col = None
+
+def filter_abs_coordinates(current_row, current_col):
+    """相邻两帧原始坐标取平均；首帧只采样，返回 None。"""
+    global last_abs_raw_row, last_abs_raw_col
+    if last_abs_raw_row is None or last_abs_raw_col is None:
+        last_abs_raw_row = current_row
+        last_abs_raw_col = current_col
+        return None
+
+    filtered_row = (last_abs_raw_row + current_row) / 2.0
+    filtered_col = (last_abs_raw_col + current_col) / 2.0
+    last_abs_raw_row = current_row
+    last_abs_raw_col = current_col
+
+    # 坐标恒为非负值，使用传统四舍五入并保留一位小数。
+    filtered_row = math.floor(filtered_row * 10.0 + 0.5) / 10.0
+    filtered_col = math.floor(filtered_col * 10.0 + 0.5) / 10.0
+    return (filtered_row, filtered_col)
 
 def center_coords_to_grid_index(center_row, center_col, rows=RawGrid_rows, cols=RawGrid_cols):
     """
     将连续格心坐标回退为最近的 0-based 离散格坐标。
-    TRACKING 下优先保证 ABS 连续输出，CAR 仅作为兼容字段兜底。
+    TRACKING 下优先保证 ABS 连续输出；MCU 需要离散格时由 ABS 本地推导。
     """
     row = int(math.floor(center_row - 0.5))
     col = int(math.floor(center_col - 0.5))
@@ -934,14 +961,12 @@ def analyze_car_detection_failure(img, roi, roi_green_blobs, roi_blue_blobs):
 def process_abs_tracking_frame(img, map_corners, car_pos_history,
                                last_abs_log_msg, last_abs_log_tick_ms,
                                last_car_status_flags, last_car_status_tick_ms,
-                               car_status_diag, abs_diag, frame_capture_ms,
-                               tracking_mode,
+                               car_status_diag, abs_diag, tracking_mode,
                                abs_sent_out=None,
                                break_reason_out=None,
                                car_blob_rect_out=None,
                                car_green_blobs_out=None,
-                               car_blue_blobs_out=None,
-                               frame_count=0):
+                               car_blue_blobs_out=None):
     """
     复用同一套小车检测 + ABS 输出逻辑。
     - 正常 TRACKING 模式：tracking_mode=True
@@ -960,6 +985,7 @@ def process_abs_tracking_frame(img, map_corners, car_pos_history,
         car_blue_blobs_out.clear()
 
     if not map_corners:
+        reset_abs_coordinate_filter()
         log_event("WARN", "Map corners missing.")
         push_abs_diag(ABS_DIAG_MAP_MISSING, abs_diag)
         # 2026-06-02 补: 失败路径也发 CSTAT, 让 MCU 知道"OpenART 在工作但无 ABS"。
@@ -980,6 +1006,7 @@ def process_abs_tracking_frame(img, map_corners, car_pos_history,
     h = int(y_max - y_min)
 
     if w <= 0 or h <= 0:
+        reset_abs_coordinate_filter()
         log_event("WARN", "Invalid map dimensions.")
         push_abs_diag(ABS_DIAG_DIM_INVALID, abs_diag)
         # 2026-06-02 补: 失败路径也发 CSTAT, period_ms=100 (同 map_corners missing 注释)。
@@ -1042,6 +1069,7 @@ def process_abs_tracking_frame(img, map_corners, car_pos_history,
         last_car_valid = False
 
     if not detected_blobs:
+        reset_abs_coordinate_filter()
         car_status_flags, car_status_msg = analyze_car_detection_failure(img, roi, green_blobs, blue_blobs)
         last_car_status_flags, last_car_status_tick_ms = report_abs_failure(
             car_status_diag, last_car_status_flags, last_car_status_tick_ms,
@@ -1063,6 +1091,7 @@ def process_abs_tracking_frame(img, map_corners, car_pos_history,
 
     measured_center = measure_car_global_center(best_blob_cx, best_blob_cy, map_corners)
     if not measured_center:
+        reset_abs_coordinate_filter()
         push_abs_diag(ABS_DIAG_UV_FAIL, abs_diag)
         # 2026-06-02 补: 失败路径也发 CSTAT, period_ms=100。
         last_car_status_flags, last_car_status_tick_ms = report_abs_failure(
@@ -1081,6 +1110,7 @@ def process_abs_tracking_frame(img, map_corners, car_pos_history,
     else:
         centers = get_grid_centers(map_corners)
         if not centers:
+            reset_abs_coordinate_filter()
             log_event("WARN", "Grid centers calculation failed.")
             push_abs_diag(ABS_DIAG_CENTERS_FAIL, abs_diag)
             # 2026-06-02 补: 失败路径也发 CSTAT, period_ms=100。
@@ -1114,6 +1144,7 @@ def process_abs_tracking_frame(img, map_corners, car_pos_history,
                 car_final_col = idx % RawGrid_cols
 
         if car_final_row < 0 or car_final_col < 0:
+            reset_abs_coordinate_filter()
             last_car_status_flags, last_car_status_tick_ms = report_abs_failure(
                 car_status_diag, last_car_status_flags, last_car_status_tick_ms,
                 break_reason_out, ABSBREAK_OUT_OF_ROI, period_ms=500)
@@ -1128,48 +1159,38 @@ def process_abs_tracking_frame(img, map_corners, car_pos_history,
 
     abs_conf = estimate_global_measurement_confidence(
         best_blob_rect, map_corners, car_center_row, car_center_col)
-    if ENABLE_ABS_LOG and abs_conf > 0.0:
-        last_abs_log_msg, last_abs_log_tick_ms = maybe_log_abs_measurement(
-            last_abs_log_msg, last_abs_log_tick_ms,
-            car_center_row, car_center_col,
-            car_final_row, car_final_col, abs_conf)
+    filtered_center = filter_abs_coordinates(car_center_row, car_center_col)
+    uart_output_str = ""
+    if filtered_center is not None:
+        output_row, output_col = filtered_center
+        if ENABLE_ABS_LOG and abs_conf > 0.0:
+            last_abs_log_msg, last_abs_log_tick_ms = maybe_log_abs_measurement(
+                last_abs_log_msg, last_abs_log_tick_ms,
+                output_row, output_col,
+                car_final_row, car_final_col, abs_conf)
 
-    frame_dt_raw_ms = time.ticks_diff(time.ticks_ms(), frame_capture_ms)
-    if frame_dt_raw_ms < 0:
-        frame_dt_raw_ms = 0
-
-    if ENABLE_ABS_MEASUREMENT:
-        abs_output_str = build_abs_output(
-            car_center_row, car_center_col,
-            car_final_row, car_final_col,
-            frame_dt_raw_ms, abs_conf)
-        # 2026-06-02 加: 在 CRC 之后追加 ;SQ:%d 帧号信标。
-        # CRC 范围不变, 原有 CRC 校验逻辑不受影响。
-        # 字段顺序: ABS → CAR → DT → CONF → CRC → SQ
-        # MCU 端识别方式: 按 split(";") + 按字段名 ("CRC:" / "SQ:") 匹配, 完全兼容。
-        # ⚠️ 如果 MCU 端用 split(";") + parts[N] 按索引取 CRC, 会误读到 SQ 字段,
-        # 这种情况需要同步改 MCU 解析。
-        abs_output_str = abs_output_str[:-1] + (";SQ:%d\n" % frame_count)
-        uart_output_str = abs_output_str
+    if ENABLE_ABS_MEASUREMENT and filtered_center is not None:
+        uart_output_str = build_abs_output(output_row, output_col)
         if abs_conf >= ABS_MEASUREMENT_MIN_CONFIDENCE:
             push_abs_diag(ABS_DIAG_NONE, abs_diag)
         else:
             push_abs_diag(ABS_DIAG_CONF_LOW, abs_diag)
     else:
         push_abs_diag(ABS_DIAG_NONE, abs_diag)
-        uart_output_str = None
-    if uart_output_str is not None:
+    if uart_output_str:
         uart.write(uart_output_str)
+        # print(uart_output_str)
         if abs_sent_out is not None:
             abs_sent_out[0] = True
 
-    current_pos = (car_final_row, car_final_col)
-    if len(car_pos_history) > 0 and car_pos_history[-1] == current_pos:
-        car_pos_history.append(current_pos)
-        if len(car_pos_history) > 10:
-            car_pos_history = car_pos_history[-10:]
-    else:
-        car_pos_history = [current_pos]
+    if not tracking_mode:
+        current_pos = (car_final_row, car_final_col)
+        if len(car_pos_history) > 0 and car_pos_history[-1] == current_pos:
+            car_pos_history.append(current_pos)
+            if len(car_pos_history) > 10:
+                car_pos_history = car_pos_history[-10:]
+        else:
+            car_pos_history = [current_pos]
 
     return (car_pos_history,
             last_abs_log_msg, last_abs_log_tick_ms,
@@ -1797,15 +1818,14 @@ if __name__ == "__main__":
     committed_map_payload = ""
 
     # 角点缓存（仿 E:/takephotos.py 的独立配置文件机制）：
-    # 首次自动检测成功且通过边框校验后，把角点写入 MAP_CORNERS_CACHE_FILE；
-    # 当自动检测持续失败达到阈值时，回退使用缓存角点继续完成第一阶段地图识别。
+    # 摄像头与屏幕固定时优先使用缓存角点；缓存缺失/无效时才自动检测，
+    # 首次自动检测成功且通过边框校验后写入 MAP_CORNERS_CACHE_FILE。
     cached_corners_fallback = load_map_corners_from_file()
     first_auto_corners_saved = False
     auto_detect_fail_streak = 0
     using_fallback_corners = False
-    # 粘性锁定：一旦缓存角点被证实可用（border_valid 或 NOMAP），即锁定到缓存角点，
-    # 后续帧直接复用缓存值并跳过 find_map_corners（符合“环境物理固定”的先验，避免重复无效尝试）；
-    # 只有收到 $REMAP$ 时才解锁。
+    # 粘性锁定：自动识别出的角点通过校验后也可锁定；缓存优先开关开启时，
+    # 有效缓存本身就是固定角点来源，$REMAP$ 只重置地图状态，不会触发重新识别角点。
     corners_locked = False
     auto_locked_corners = None       # P0: 自动检测成功后粘性锁定的角点 (无需缓存文件)
     locked_border_fail_streak = 0    # P0: 锁定态 border 连续失败计数 (漂移兜底)
@@ -1815,7 +1835,6 @@ if __name__ == "__main__":
         try:
             clock.tick()
             img = sensor.snapshot()#.lens_corr(strength = 1.3) # 获取当前图像
-            frame_capture_ms = time.ticks_ms()
             frame_count += 1
 
             # ==========================================================
@@ -1895,6 +1914,7 @@ if __name__ == "__main__":
                         # 清滑动窗口状态 (FIND_MAP 不用, 但避免残留到下次 TRACKING)
                         last_car_px = None
                         last_car_valid = False
+                        reset_abs_coordinate_filter()
                         uart.write("$REMAP_ACK$\n")
                         rx_buf = rx_buf[end_idx+1:]
                         log_event("RESET", "REMAP requested by MCU. Resetting Find Map Mode.")
@@ -1937,6 +1957,7 @@ if __name__ == "__main__":
                                 # 切入 TRACKING: 清滑动窗口状态, 首帧用全图锁定小车
                                 last_car_px = None
                                 last_car_valid = False
+                                reset_abs_coordinate_filter()
                                 log_event("STATE", "Map confirmed by MCU via OK:MAP. Switching to Tracking Mode.")
                             else:
                                 log_event("WARN", "Received OK:MAP without committed map. Ignored.")
@@ -1955,14 +1976,15 @@ if __name__ == "__main__":
                 # 1. 寻找地图边框
                 using_fallback_corners = False
                 using_locked_corners = False  # P0: 本帧是否复用自动检测锁定角点
-                force_cached_corners_in_find_map = (
-                    find_map_mode == FIND_MAP_MODE_STARTZONE and
+                use_cached_corners_first = (
+                    PREFER_CACHED_MAP_CORNERS and
                     cached_corners_fallback is not None
                 )
 
-                if force_cached_corners_in_find_map:
-                    # 发车区模式严禁参与自动角点。
-                    # 原因：发车区内根本没有可靠角点，若自动检测误命中，ABS 起点会被严重带偏。
+                if use_cached_corners_first:
+                    # 摄像头和屏幕固定：缓存角点是地图边框与所有色块识别的首选坐标系。
+                    # 后面的 search_roi、网格中心和小车蓝绿配对都由 corners 统一派生，
+                    # 因而不会因逐帧重识别边框产生脚点/格点漂移。
                     corners = list(cached_corners_fallback)
                     corners_debug = {
                         "gray_rect": None,
@@ -1972,7 +1994,7 @@ if __name__ == "__main__":
                         "blue_quad": None,
                         "final_rect": quad_bounds(corners),
                         "final_quad": corners,
-                        "source": "cached_forced_findmap"
+                        "source": "cached_primary"
                     }
                     using_fallback_corners = True
                 elif corners_locked and auto_locked_corners is not None:
@@ -2453,9 +2475,8 @@ if __name__ == "__main__":
                                         img, map_corners, car_pos_history,
                                         last_abs_log_msg, last_abs_log_tick_ms,
                                         last_car_status_flags, last_car_status_tick_ms,
-                                        car_status_diag, abs_diag, frame_capture_ms,
-                                        False, abs_sent, break_reason_nomap,
-                                        frame_count=frame_count)
+                                        car_status_diag, abs_diag, False,
+                                        abs_sent, break_reason_nomap)
 
                                     if abs_sent[0]:
                                         abs_was_flowing = True
@@ -2676,6 +2697,7 @@ if __name__ == "__main__":
                         # 清滑动窗口状态 (退回 FIND_MAP, 下次进 TRACKING 重新锁定)
                         last_car_px = None
                         last_car_valid = False
+                        reset_abs_coordinate_filter()
                         uart.write("$REMAP_ACK$\n")
                         log_event("RESET", "REMAP requested by MCU. Switching to Find Map Mode.")
                         rx_buf = rx_buf[end_idx+1:]
@@ -2699,12 +2721,11 @@ if __name__ == "__main__":
                     img, map_corners, car_pos_history,
                     last_abs_log_msg, last_abs_log_tick_ms,
                     last_car_status_flags, last_car_status_tick_ms,
-                    car_status_diag, abs_diag, frame_capture_ms,
-                    True, abs_sent, break_reason,
+                    car_status_diag, abs_diag, True,
+                    abs_sent, break_reason,
                     car_blob_rect_out=car_blob_rect,
                     car_green_blobs_out=car_green_blobs,
-                    car_blue_blobs_out=car_blue_blobs,
-                    frame_count=frame_count)
+                    car_blue_blobs_out=car_blue_blobs)
 
                 if abs_sent[0]:
                     abs_was_flowing = True
@@ -2758,6 +2779,5 @@ if __name__ == "__main__":
 
         except Exception as e:
             err_msg = "ERR:%.80s" % str(e)
-            uart.write(err_msg + "\n")
-            print(err_msg)  # IDE 串口也可见, 方便定位 TRACKING 静默异常
+            print(err_msg)  # IDE 串口可见；MCU 以 ABS stale/ABSBREAK 统一判断链路故障。
             time.sleep_ms(100)

@@ -1104,8 +1104,9 @@ void main(void)
                 abs_timing_stats_reset(&abs_timing_stats);
             }
         }
-        if (abs_debug_age_ms >= 0 && abs_debug.dt_ms >= 0) {
-            total_visual_delay_ms = abs_debug_age_ms + abs_debug.dt_ms;
+        if (abs_debug_age_ms >= 0) {
+            int measurement_delay_ms = (abs_debug.dt_ms > 0) ? abs_debug.dt_ms : VISUAL_DELAY_MS;
+            total_visual_delay_ms = abs_debug_age_ms + measurement_delay_ms;
         }
 
         motion_pose_project_grid(&pose_row_g0, &pose_col_g0);
@@ -1187,7 +1188,7 @@ void main(void)
             ipsPhone_show(IPS_X_LEFT, IPS_LINE7, YELLOW, "目标:%d,%d->%d,%d %c",
                           solver_current_row, solver_current_col,
                           solver_next_target_row, solver_next_target_col, solver_next_dir);
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE8, CYAN, "协议:ABS 置信:%.2f",
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE8, CYAN, "协议:ABS+CRC 权重:%.2f",
                           abs_debug.conf);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE9, YELLOW, "时延:%dms ABS序号:%d",
                           total_visual_delay_ms, (int)abs_debug.seq);
