@@ -212,6 +212,11 @@ INIT_APP_EXPORT(openmv_path_mutex_init);
 #else
 #define SDBG_LOG(...) ((void)0)
 #endif
+#if SDBG_PERF_ALWAYS
+#define PERF_LOG(...) rt_kprintf(__VA_ARGS__)
+#else
+#define PERF_LOG(...) LOG_I(__VA_ARGS__)
+#endif
 
 
 
@@ -14776,10 +14781,10 @@ void SemanticSolver::solve() {
     auto print_dry_run_timing = [&](const char* reason) {
         if (!dry_run || !debug_stats) return;
         uint32_t total_ms = (uint32_t)(rt_tick_get() - t_solve_start);
-        rt_kprintf("[SDBG] TOTAL elapsed_ms=%u (%s)\n",
+        PERF_LOG("[SDBG] TOTAL elapsed_ms=%u (%s)\n",
                    (unsigned)total_ms,
                    reason ? reason : "dry_run");
-        rt_kprintf("[SDBG]   build_ms=%u core_ms=%u (%s)\n",
+        PERF_LOG("[SDBG]   build_ms=%u core_ms=%u (%s)\n",
                    (unsigned)s_classic_build_ms,
                    (unsigned)s_classic_core_ms,
                    s_classic_core_status);

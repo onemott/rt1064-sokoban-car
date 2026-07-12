@@ -21,6 +21,22 @@
 #define SDBG_ENABLED 1
 #endif
 
+/* High-frequency solver trace gate. 0 keeps the current concise output; 1
+ * enables SDBG_LOG through the project-wide RTT log gate. */
+#ifndef SDBG_VERBOSE
+#define SDBG_VERBOSE 0
+#endif
+
+/* Keep final timing markers visible even when RTT_LOG_ENABLED=0. This is 1 to
+ * preserve the current yizhi behavior, where those markers use rt_kprintf. */
+#ifndef SDBG_PERF_ALWAYS
+#define SDBG_PERF_ALWAYS 1
+#endif
+
+#ifdef SDBG_MINIMAL_OUTPUT
+#error "SDBG_MINIMAL_OUTPUT is obsolete; use SDBG_VERBOSE with inverse semantics"
+#endif
+
 /* SDBG_SINGLE_MAP — 验证开关 (默认 0, 关闭)。
  *   =1: 启用"单张固定内联图"验证模式, 自动停用重构后的多图 + ncache 隔离机制
  *       (下方 #else 分支整段不编译)。用于实验: 同一副图 solve 耗时能否随地图数据量
