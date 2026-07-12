@@ -1,5 +1,26 @@
 # Changelog
 
+## 视觉引导有限降级与复检防卡死 - 2026-07-12
+
+### Added
+
+- 新增临时总开关 `VIS_GUIDE_TEMP_FAIL_OPEN_MODE` 和独立结果 `MOVE_RESULT_VISUAL_DEGRADED_PASS`：保留“视觉段前锚定、编码器段内闭环、视觉段后复检”的正常路径，仅在视觉无法形成可靠结论时允许任务继续；日志和上层状态不会把降级放行伪装成正常 `REACHED`。
+- 段后复检新增 1500ms 无条件硬截止和 32 帧检查上限，拒绝帧同样计数；检查位于循环顶部，stale/freshness/observer/jump/cluster 的所有 `continue` 都无法绕过。
+- 同一视觉目标新增跨函数重入的 25s 新段/重试截止；段前 ABS 长期无效、过旧或视觉重试超时后，普通动作复用现有里程计浮点闭环，轴锁动作复用现有里程计折线闭环。已进入的段内位置环仍由原有运动层硬超时约束，不伪称 25s 能异步中断内层运动。
+
+### Changed
+
+- `STALE_ABS` 最多追加一次不动车复检，之后按已完成的编码器位置环结果降级放行，不再由 `semantic_solver_port.cpp` 重新执行同一物理段；可靠新 ABS 的正常到位、补段和段数预算逻辑保持不变。
+- 段内 `move_to_position_internal()` 的所有非 `REACHED` 结果统一原样传播，`CANCELED`、`INVALID_TARGET`、`TIMEOUT`、`STUCK`、`ABORTED` 不会被视觉复检吞掉或伪造成功。主任务和 Phase 3 dock 仅新增接受 `VISUAL_DEGRADED_PASS`，原 `FORCED_PASS` 语义不变。
+- 删除从未被正式代码读取的 `VISUAL_GUIDE_SEGMENT_TIMEOUT_MS`，避免把 10s 死配置误认为有效保护；段内运动继续由既有 `MOVE_TOTAL_TIMEOUT_MS` / `MOVE_SOFT_TIMEOUT_MS` 有界退出，运行行为不变。
+- `ODOM_ONLY_MOTION_ENABLED` 保持 `0`，未切换为纯里程计任务模式；未修改 PID、运动 profile、到位阈值、视觉门控系数、5ms ISR 或 Classic/Semantic/Bomb 统一执行器。
+
+### Verification
+
+- ARMCLANG V6.24 强制全量交叉构建：`VIS_GUIDE_TEMP_FAIL_OPEN_MODE=0` 为 `Code=455508, RO=59740, RW=1044, ZI=2896876`；最终提交配置 `=1` 为 `Code=457708, RO=60600, RW=1044, ZI=2896876`，两者均 `0 Error(s), 0 Warning(s)`。最终 AXF SHA-256=`7675C3321653190FDE7976308806129625DA341E7926D8211BD78832822BDE7F`。
+- 静态核对确认复检硬界限位于所有拒绝分支之前；默认临时模式不再向上返回纯视觉 `VISUAL_GUIDE_TIMEOUT/STALE_ABS/DENIED`，而真实运动失败仍原样返回。`git diff --check` 通过。
+- 遵守项目测试边界，本次未烧录、未运行车上脚本或仿真；需在 COM8 板测正常 ABS、持续 stale、连续离群帧、完全断流及 Phase 3 dock 五种场景。
+
 ## omvmap 卡死长鸣与码 6 来源细分 - 2026-07-12
 
 ### Added

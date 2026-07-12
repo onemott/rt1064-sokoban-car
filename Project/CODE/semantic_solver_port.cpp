@@ -884,7 +884,8 @@ static int semantic_manual_is_denied_state(void)
 static int semantic_move_result_allows_progress(MoveResult result)
 {
     return (result == MOVE_RESULT_REACHED ||
-            result == MOVE_RESULT_VISUAL_SEGMENT_FORCED_PASS) ? 1 : 0;
+            result == MOVE_RESULT_VISUAL_SEGMENT_FORCED_PASS ||
+            result == MOVE_RESULT_VISUAL_DEGRADED_PASS) ? 1 : 0;
 }
 
 static bool semantic_axis_log_enabled(void);
@@ -16088,9 +16089,13 @@ void SemanticSolver::solve() {
             MoveResult move_ret = execute_return_target_visual_guided_float(return_target.dock_row_g0 + 1.0f,
                                                                             return_target.dock_col_g0 + 1.0f);
             SDBG_LOG("[P3-RETURN] direct visual result=%s\n", move_result_name(move_ret));
-            return_reached = (move_ret == MOVE_RESULT_REACHED);
-            if (return_reached) {
+            return_reached = (move_ret == MOVE_RESULT_REACHED ||
+                              move_ret == MOVE_RESULT_VISUAL_DEGRADED_PASS);
+            if (move_ret == MOVE_RESULT_REACHED) {
                 SDBG_LOG("[P3-RETURN] dock target reached via direct visual zone=%s\n", return_target.zone_tag);
+            } else if (move_ret == MOVE_RESULT_VISUAL_DEGRADED_PASS) {
+                SDBG_LOG("[P3-RETURN] dock target accepted without visual confirmation zone=%s\n",
+                           return_target.zone_tag);
             }
         }
 #endif
@@ -16111,7 +16116,8 @@ void SemanticSolver::solve() {
                 MoveResult move_ret = execute_return_target_visual_guided_float(return_target.dock_row_g0 + 1.0f,
                                                                                 return_target.dock_col_g0 + 1.0f);
                 SDBG_LOG("[P3-RETURN] final dock visual result=%s\n", move_result_name(move_ret));
-                return_reached = (move_ret == MOVE_RESULT_REACHED);
+                return_reached = (move_ret == MOVE_RESULT_REACHED ||
+                                  move_ret == MOVE_RESULT_VISUAL_DEGRADED_PASS);
             }
 #endif
         }

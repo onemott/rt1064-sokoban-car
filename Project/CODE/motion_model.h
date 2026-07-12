@@ -52,6 +52,9 @@ extern "C" {
 #define ODOM_ONLY_MOTION_ENABLED (0)   // 1=任务点位执行走纯里程计位置环；0=保持视觉引导+里程计位置环现状
 #define MOVE_EXIT_MODE                            MOVE_EXIT_MODE_EXPERIMENTAL_NO_VISUAL_FAIL
 #define VIS_GUIDE_DEBUG_PURE_MODE               (0)
+// 临时视觉故障开放模式：保持“视觉锚定 + 段内里程计”正常路径不变，仅在视觉无法
+// 给出结论时有限降级。真实运动失败（取消/非法目标/超时/卡死）仍原样向上传播。
+#define VIS_GUIDE_TEMP_FAIL_OPEN_MODE            (1)
 // [pwa-osc-layout] PWA 示波器 8 通道布局
 //   PWA_OSC_LAYOUT_DEFAULT:
 //     原速度/全局位移布局: |planner_target| / |LF| / |RF| / |LB| / |RB| / move_dx_cm / |LF_target| / target_dist_cm
@@ -231,7 +234,6 @@ extern "C" {
 #define VISUAL_MEAS_MAX_CONFIDENCE     (1.00f)
 #define VISUAL_GRID_ARRIVAL_THRESHOLD   (0.30f)  // 到位阈值(格)：abs 与目标网格差 < 此值视为到达
 #define VISUAL_GUIDE_MAX_ITERATIONS     (5)      // 最大视觉引导段数
-#define VISUAL_GUIDE_SEGMENT_TIMEOUT_MS (10000u)  // 单段内层闭环超时(ms)
 #define VISUAL_GUIDE_TOTAL_TIMEOUT_MS   (15000u) // 外层总超时(ms)
 #define ABS_FRESHNESS_MAX_MS            (3000u)   // abs 快照最大允许年龄(ms)
 #define VIS_GUIDE_SEGMENTS_PER_ACTION   (2)      // 单次高层动作内，视觉引导最多允许执行的段数
@@ -250,6 +252,10 @@ extern "C" {
 #define VIS_GUIDE_POSTCHECK_JUMP_MAX_GRID     (3.50f) // 仅用于拦截明显离群样本的单轴大跳变
 #define VIS_GUIDE_POSTCHECK_CLUSTER_MAX_GRID  (1.5f) // 连续接受样本之间单轴允许的最大离散
 #define VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID (4.80f) // [P0-fix-5 2026-06-02 第三次放宽] 1.80 -> 2.40 -> 3.20 -> 4.80
+#define VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS    (1500u) // 临时开放模式下，任意拒绝分支也不能绕过的复检硬截止
+#define VIS_GUIDE_POSTCHECK_MAX_EXAMINED_FRAMES (32u) // 包含拒绝帧在内的单次复检最大检查帧数
+#define VIS_GUIDE_STALE_RECHECK_MAX            (1u)   // STALE 后最多追加一次不动车复检，禁止重跑物理段
+#define VIS_GUIDE_ACTION_RETRY_DEADLINE_MS     (25000u) // 同一目标跨重入启动新视觉段/降级段的截止；段内仍走运动层硬兜底
 
 
 // ----------------------------------------------------------------------------
@@ -634,7 +640,8 @@ typedef enum {
     MOVE_RESULT_VISUAL_SEGMENT_LIMIT,
     MOVE_RESULT_VISUAL_SEGMENT_STALE_ABS,
     MOVE_RESULT_VISUAL_SEGMENT_DENIED,
-    MOVE_RESULT_VISUAL_SEGMENT_FORCED_PASS
+    MOVE_RESULT_VISUAL_SEGMENT_FORCED_PASS,
+    MOVE_RESULT_VISUAL_DEGRADED_PASS
 } MoveResult;
 
 typedef struct {
@@ -684,7 +691,8 @@ typedef enum {
     VISUAL_GUIDE_REVIEW_CAN_CONTINUE,
     VISUAL_GUIDE_REVIEW_STALE_ABS,
     VISUAL_GUIDE_REVIEW_DENIED,
-    VISUAL_GUIDE_REVIEW_REACHED
+    VISUAL_GUIDE_REVIEW_REACHED,
+    VISUAL_GUIDE_REVIEW_DEGRADED_PASS
 } VisualGuideReviewState;
 
 typedef struct {
@@ -856,7 +864,7 @@ MoveResult move_to_grid(int row, int col);
 MoveResult move_to_grid_visual_guided(int target_row_1based, int target_col_1based);
 // 浮点网格版视觉引导：用于返航等需要直接对偏移后终点闭环的场景。
 MoveResult move_to_grid_visual_guided_float(float target_row_1based, float target_col_1based);
-#if ODOM_ONLY_MOTION_ENABLED
+#if ODOM_ONLY_MOTION_ENABLED || VIS_GUIDE_TEMP_FAIL_OPEN_MODE
 // 纯里程计浮点格点闭环：不读取/请求视觉，只复用当前位姿估计和位置环。
 MoveResult move_to_grid_odom_only_float(float target_row_1based, float target_col_1based);
 // 推箱任务用纯里程计折线闭环：把二维目标拆成 X/Y 两段，返航不走此入口。

@@ -613,8 +613,10 @@ volatile bool g_is_calibrating = false;
 typedef struct {
     float target_row_grid;
     float target_col_grid;
+    uint32_t start_tick_ms;
     uint8_t active;
     uint8_t used_segments;
+    uint8_t stale_rechecks;
 } VisualGuideActionState;
 
 static VisualGuideActionState s_visual_guide_action_state = {0};
@@ -711,6 +713,8 @@ const char* move_result_name(MoveResult result)
         return "VIS_SEG_DENIED";
     case MOVE_RESULT_VISUAL_SEGMENT_FORCED_PASS:
         return "VIS_SEG_FORCE_PASS";
+    case MOVE_RESULT_VISUAL_DEGRADED_PASS:
+        return "VIS_DEGRADED_PASS";
     default:
         return "UNKNOWN";
     }
@@ -837,16 +841,22 @@ static void visual_guide_action_reset_locked(void)
 {
     s_visual_guide_action_state.target_row_grid = 0.0f;
     s_visual_guide_action_state.target_col_grid = 0.0f;
+    s_visual_guide_action_state.start_tick_ms = 0u;
     s_visual_guide_action_state.active = 0u;
     s_visual_guide_action_state.used_segments = 0u;
+    s_visual_guide_action_state.stale_rechecks = 0u;
 }
 
-static void visual_guide_action_begin_locked(float target_row_grid, float target_col_grid)
+static void visual_guide_action_begin_locked(float target_row_grid,
+                                             float target_col_grid,
+                                             uint32_t start_tick_ms)
 {
     s_visual_guide_action_state.target_row_grid = target_row_grid;
     s_visual_guide_action_state.target_col_grid = target_col_grid;
+    s_visual_guide_action_state.start_tick_ms = start_tick_ms;
     s_visual_guide_action_state.active = 1u;
     s_visual_guide_action_state.used_segments = 0u;
+    s_visual_guide_action_state.stale_rechecks = 0u;
 }
 
 static float visual_guide_get_segment_scale(int segment_index_1based)
@@ -919,6 +929,7 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
     uint8_t freshness_stale_reject_count = 0u;
     uint8_t observer_reject_count = 0u;
     uint8_t total_samples = 0u;
+    uint16_t examined_frames = 0u;
     uint8_t consecutive_hits = 0u;
     uint8_t reached = 0u;
     uint8_t last_stale_due_to_freshness = 0u;
@@ -988,6 +999,19 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
         int post_debug_read_ok = openmv_abs_debug_snapshot_read(&post_debug_snap);
         uint8_t snapshot_ready = 0u;
 
+#if VIS_GUIDE_TEMP_FAIL_OPEN_MODE
+        if ((now_ms - wait_start_ms) >= VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS ||
+            examined_frames >= VIS_GUIDE_POSTCHECK_MAX_EXAMINED_FRAMES) {
+            LOG_I("[VIS_GUIDE] seg%d post-check hard bound elapsed=%ums examined=%u/%u ref=%u\n",
+                       current_segment_index,
+                       (unsigned int)(now_ms - wait_start_ms),
+                       (unsigned int)examined_frames,
+                       (unsigned int)VIS_GUIDE_POSTCHECK_MAX_EXAMINED_FRAMES,
+                       (unsigned int)ref_seq);
+            break;
+        }
+#endif
+
         if (post_debug_read_ok && post_debug_snap.valid) {
             final_debug_snap = post_debug_snap;
             final_debug_ready = 1u;
@@ -1005,6 +1029,9 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
         if (post_read_ok && post_snap.valid &&
             post_snap.seq > ref_seq &&
             post_snap.seq != last_sample_seq) {
+#if VIS_GUIDE_TEMP_FAIL_OPEN_MODE
+            examined_frames++;
+#endif
             if (now_ms < post_snap.tick_ms ||
                 (now_ms - post_snap.tick_ms) > ABS_FRESHNESS_MAX_MS) {
                 stale_reject_count++;
@@ -2982,7 +3009,7 @@ MoveResult move_to_grid(int row, int col) {
     return move_to_position(target_x, target_y);
 }
 
-#if ODOM_ONLY_MOTION_ENABLED
+#if ODOM_ONLY_MOTION_ENABLED || VIS_GUIDE_TEMP_FAIL_OPEN_MODE
 static void odom_only_set_leg_direction(float dx_cm, float dy_cm)
 {
     int grid_dx = 0;
@@ -3142,13 +3169,66 @@ uint8_t visual_guide_is_axis_lock_enabled(void)
     return s_visual_guide_axis_lock_enabled;
 }
 
+#if VIS_GUIDE_TEMP_FAIL_OPEN_MODE
+static MoveResult visual_guide_finish_degraded_pass(const char *reason,
+                                                    int current_segment_index)
+{
+    rt_base_t level = rt_hw_interrupt_disable();
+    visual_guide_no_new_abs_relax_reset_streak_locked();
+    visual_guide_action_reset_locked();
+    s_visual_guide_segment_status.can_continue = 0u;
+    s_visual_guide_segment_status.completed_segments = (uint8_t)current_segment_index;
+    s_visual_guide_segment_status.review_state = VISUAL_GUIDE_REVIEW_DEGRADED_PASS;
+    rt_hw_interrupt_enable(level);
+
+    s_last_move_result = MOVE_RESULT_VISUAL_DEGRADED_PASS;
+    LOG_I("[VIS_GUIDE] seg%d degraded pass reason=%s\n",
+               current_segment_index, reason ? reason : "unknown");
+    return MOVE_RESULT_VISUAL_DEGRADED_PASS;
+}
+
+static MoveResult visual_guide_fail_open_to_odom(float target_row_1based,
+                                                 float target_col_1based,
+                                                 int current_segment_index,
+                                                 const char *reason)
+{
+    MoveResult odom_result;
+
+    LOG_I("[VIS_GUIDE] seg%d fail-open to odom reason=%s axis_lock=%u\n",
+               current_segment_index, reason ? reason : "unknown",
+               (unsigned int)visual_guide_is_axis_lock_enabled());
+
+    odom_result = visual_guide_is_axis_lock_enabled()
+        ? move_to_grid_odom_only_polyline_float(target_row_1based, target_col_1based)
+        : move_to_grid_odom_only_float(target_row_1based, target_col_1based);
+
+    if (odom_result == MOVE_RESULT_REACHED) {
+        return visual_guide_finish_degraded_pass(reason, current_segment_index);
+    }
+
+    {
+        rt_base_t level = rt_hw_interrupt_disable();
+        visual_guide_no_new_abs_relax_reset_streak_locked();
+        visual_guide_action_reset_locked();
+        s_visual_guide_segment_status.can_continue = 0u;
+        rt_hw_interrupt_enable(level);
+    }
+    s_last_move_result = odom_result;
+    LOG_I("[VIS_GUIDE] seg%d odom fallback failed result=%s reason=%s\n",
+               current_segment_index, move_result_name(odom_result),
+               reason ? reason : "unknown");
+    return odom_result;
+}
+#endif
+
 MoveResult move_to_grid_visual_guided_float(float target_row_1based, float target_col_1based)
 {
     const float tgt_row_f = (float)target_row_1based;
     const float tgt_col_f = (float)target_col_1based;
     const int target_row_display = visual_guide_target_to_display_1based(target_row_1based);
     const int target_col_display = visual_guide_target_to_display_1based(target_col_1based);
-    const uint32_t total_start = rt_tick_get();
+    const uint32_t call_start = rt_tick_get();
+    uint32_t action_start = call_start;
     int data_retry = 0;
     int current_segment_index = 1;
     float post_diff_row = 0.0f;
@@ -3162,11 +3242,14 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
     uint8_t lock_is_horizontal = 0u;
     #define VIS_GUIDE_DATA_RETRY_MAX  (20)
 
-    if (target_row_1based <= 0.0f || target_col_1based <= 0.0f) {
+    if (target_row_1based <= 0.0f || target_col_1based <= 0.0f ||
+        isnan(target_row_1based) || isinf(target_row_1based) ||
+        isnan(target_col_1based) || isinf(target_col_1based)) {
         char target_row_buf[12];
         char target_col_buf[12];
         rt_base_t level = rt_hw_interrupt_disable();
         visual_guide_no_new_abs_relax_reset_streak_locked();
+        visual_guide_action_reset_locked();
         rt_hw_interrupt_enable(level);
         visual_guide_debug_clear_status();
         s_last_move_result = MOVE_RESULT_INVALID_TARGET;
@@ -3184,7 +3267,9 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             char target_row_buf[12];
             char target_col_buf[12];
             visual_guide_no_new_abs_relax_reset_streak_locked();
-            visual_guide_action_begin_locked(target_row_1based, target_col_1based);
+            visual_guide_action_begin_locked(target_row_1based,
+                                             target_col_1based,
+                                             call_start);
             visual_guide_debug_clear_status_locked();
             motion_debug_format_float_x100(target_row_buf, sizeof(target_row_buf), target_row_1based);
             motion_debug_format_float_x100(target_col_buf, sizeof(target_col_buf), target_col_1based);
@@ -3192,11 +3277,21 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                        target_row_buf, target_col_buf);
         }
         current_segment_index = (int)s_visual_guide_action_state.used_segments + 1;
+        action_start = s_visual_guide_action_state.start_tick_ms;
         rt_hw_interrupt_enable(level);
     }
 
 #if !VIS_GUIDE_DEBUG_DISABLE_MAX_ITERATIONS
     if (current_segment_index > VISUAL_GUIDE_MAX_ITERATIONS) {
+#if VIS_GUIDE_TEMP_FAIL_OPEN_MODE
+        buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_RETRY_LOOP);
+        LOG_I("[VIS_GUIDE] max iterations (%d) exhausted before segment %d, degrade to odom\n",
+                   VISUAL_GUIDE_MAX_ITERATIONS, current_segment_index);
+        return visual_guide_fail_open_to_odom(target_row_1based,
+                                              target_col_1based,
+                                              current_segment_index,
+                                              "max_iterations");
+#else
         rt_base_t level = rt_hw_interrupt_disable();
         visual_guide_no_new_abs_relax_reset_streak_locked();
         visual_guide_action_reset_locked();
@@ -3208,6 +3303,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
         LOG_I("[VIS_GUIDE] max iterations (%d) exhausted before segment %d\n",
                    VISUAL_GUIDE_MAX_ITERATIONS, current_segment_index);
         return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
+#endif
     }
 #endif
 
@@ -3216,8 +3312,30 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
         uint32_t now = rt_tick_get();
         int read_ok;
 
+#if VIS_GUIDE_TEMP_FAIL_OPEN_MODE
+        if ((now - action_start) > VIS_GUIDE_ACTION_RETRY_DEADLINE_MS) {
+            openmv_report_visual_data_fail(BUZZ_VISUAL_FAIL_GUIDE_TOTAL_TIMEOUT);
+            LOG_I("[VIS_GUIDE] action retry deadline before segment %d, retries=%d elapsed=%ums\n",
+                       current_segment_index, data_retry,
+                       (unsigned int)(now - action_start));
+            return visual_guide_fail_open_to_odom(target_row_1based,
+                                                  target_col_1based,
+                                                  current_segment_index,
+                                                  "action_timeout");
+        }
+#endif
+
 #if !VIS_GUIDE_DEBUG_DISABLE_OUTER_TIMEOUT
-        if ((now - total_start) > VISUAL_GUIDE_TOTAL_TIMEOUT_MS) {
+        if ((now - call_start) > VISUAL_GUIDE_TOTAL_TIMEOUT_MS) {
+#if VIS_GUIDE_TEMP_FAIL_OPEN_MODE
+            openmv_report_visual_data_fail(BUZZ_VISUAL_FAIL_GUIDE_TOTAL_TIMEOUT);
+            LOG_I("[VIS_GUIDE] call timeout before segment %d, retries=%d; degrade to odom\n",
+                       current_segment_index, data_retry);
+            return visual_guide_fail_open_to_odom(target_row_1based,
+                                                  target_col_1based,
+                                                  current_segment_index,
+                                                  "call_timeout");
+#else
             rt_base_t level = rt_hw_interrupt_disable();
             visual_guide_no_new_abs_relax_reset_streak_locked();
             visual_guide_action_reset_locked();
@@ -3229,6 +3347,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             LOG_I("[VIS_GUIDE] total timeout before segment %d, retries=%d\n",
                        current_segment_index, data_retry);
             return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
+#endif
         }
 #endif
 
@@ -3237,6 +3356,15 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             data_retry++;
 #if !VIS_GUIDE_DEBUG_DISABLE_DATA_RETRY
             if (data_retry > VIS_GUIDE_DATA_RETRY_MAX) {
+#if VIS_GUIDE_TEMP_FAIL_OPEN_MODE
+                openmv_report_visual_data_fail(BUZZ_VISUAL_FAIL_GUIDE_INVALID_SNAPSHOT);
+                LOG_I("[VIS_GUIDE] abs data invalid %d times before segment %d, degrade to odom\n",
+                           data_retry, current_segment_index);
+                return visual_guide_fail_open_to_odom(target_row_1based,
+                                                      target_col_1based,
+                                                      current_segment_index,
+                                                      "invalid_abs");
+#else
                 rt_base_t level = rt_hw_interrupt_disable();
                 visual_guide_no_new_abs_relax_reset_streak_locked();
                 visual_guide_action_reset_locked();
@@ -3248,6 +3376,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 LOG_I("[VIS_GUIDE] abs data invalid %d times before segment %d, abort\n",
                            data_retry, current_segment_index);
                 return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
+#endif
             }
 #endif
             LOG_I("[VIS_GUIDE] abs snapshot invalid (retry %d), retrying...\n", data_retry);
@@ -3258,6 +3387,15 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             data_retry++;
 #if !VIS_GUIDE_DEBUG_DISABLE_DATA_RETRY
             if (data_retry > VIS_GUIDE_DATA_RETRY_MAX) {
+#if VIS_GUIDE_TEMP_FAIL_OPEN_MODE
+                openmv_report_visual_data_fail(BUZZ_VISUAL_FAIL_GUIDE_STALE_RETRY);
+                LOG_I("[VIS_GUIDE] abs stale %d times before segment %d, degrade to odom\n",
+                           data_retry, current_segment_index);
+                return visual_guide_fail_open_to_odom(target_row_1based,
+                                                      target_col_1based,
+                                                      current_segment_index,
+                                                      "stale_abs");
+#else
                 rt_base_t level = rt_hw_interrupt_disable();
                 visual_guide_no_new_abs_relax_reset_streak_locked();
                 visual_guide_action_reset_locked();
@@ -3269,6 +3407,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 LOG_I("[VIS_GUIDE] abs stale %d times before segment %d, abort\n",
                            data_retry, current_segment_index);
                 return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
+#endif
             }
 #endif
             LOG_I("[VIS_GUIDE] abs stale age=%ums (retry %d), retrying...\n",
@@ -3438,7 +3577,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             LOG_I("[VIS_GUIDE] seg%d: seg_result=%s\n",
                        current_segment_index, move_result_name(seg_result));
 
-            if (seg_result == MOVE_RESULT_ABORTED || seg_result == MOVE_RESULT_INVALID_TARGET) {
+            if (seg_result != MOVE_RESULT_REACHED) {
                 rt_base_t level = rt_hw_interrupt_disable();
                 visual_guide_action_reset_locked();
                 visual_guide_debug_clear_status_locked();
@@ -3466,6 +3605,37 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                                                    &post_diff_row,
                                                    &post_diff_col,
                                                    &post_valid);
+
+#if VIS_GUIDE_TEMP_FAIL_OPEN_MODE
+        while (review_state == VISUAL_GUIDE_REVIEW_STALE_ABS) {
+            uint8_t retry_post_check = 0u;
+            rt_base_t level = rt_hw_interrupt_disable();
+            if (s_visual_guide_action_state.stale_rechecks < VIS_GUIDE_STALE_RECHECK_MAX) {
+                s_visual_guide_action_state.stale_rechecks++;
+                retry_post_check = 1u;
+            }
+            rt_hw_interrupt_enable(level);
+
+            if (!retry_post_check) {
+                break;
+            }
+
+            if (openmv_abs_committed_snapshot_read(&post_ref_snap) && post_ref_snap.valid) {
+                post_ref_seq = post_ref_snap.seq;
+            } else {
+                post_ref_seq = openmv_abs_update_seq;
+            }
+            LOG_I("[VIS_GUIDE] seg%d stale review-only retry ref=%u (physical segment will not rerun)\n",
+                       current_segment_index, (unsigned int)post_ref_seq);
+            review_state = visual_guide_run_post_check(target_row_1based,
+                                                       target_col_1based,
+                                                       current_segment_index,
+                                                       post_ref_seq,
+                                                       &post_diff_row,
+                                                       &post_diff_col,
+                                                       &post_valid);
+        }
+#endif
 
         if (review_state == VISUAL_GUIDE_REVIEW_REACHED) {
             // [P0-fix-3 2026-06-02] 短段完成后 odom / EKF 校正
@@ -3515,6 +3685,17 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                        current_segment_index, target_row_display, target_col_display);
             return MOVE_RESULT_REACHED;
         }
+
+#if VIS_GUIDE_TEMP_FAIL_OPEN_MODE
+        if (review_state == VISUAL_GUIDE_REVIEW_STALE_ABS) {
+            return visual_guide_finish_degraded_pass("postcheck_stale",
+                                                     current_segment_index);
+        }
+        if (review_state == VISUAL_GUIDE_REVIEW_WAIT_NEW_FRAME) {
+            return visual_guide_finish_degraded_pass("postcheck_no_new_frame",
+                                                     current_segment_index);
+        }
+#endif
 
 #if !VIS_GUIDE_DEBUG_DISABLE_STALE_ABORT
         if (review_state == VISUAL_GUIDE_REVIEW_STALE_ABS) {
@@ -3586,6 +3767,15 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
         }
         return MOVE_RESULT_VISUAL_SEGMENT_LIMIT;
     }
+
+#if VIS_GUIDE_TEMP_FAIL_OPEN_MODE
+    if (review_state == VISUAL_GUIDE_REVIEW_DENIED &&
+        current_segment_index < VIS_GUIDE_SEGMENTS_PER_ACTION &&
+        current_segment_index < VISUAL_GUIDE_MAX_ITERATIONS) {
+        return visual_guide_finish_degraded_pass("postcheck_large_residual",
+                                                 current_segment_index);
+    }
+#endif
 
     {
         rt_base_t level = rt_hw_interrupt_disable();
