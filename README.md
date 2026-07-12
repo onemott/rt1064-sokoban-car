@@ -1,59 +1,75 @@
 # 推箱子智能视觉小车
 
-- 赛事:第二十一届全国大学生智能汽车竞赛
-- 组别:智能视觉
-- 队名:西科视觉九队
+第二十一届全国大学生智能汽车竞赛智能视觉组项目，参赛队伍为西科视觉九队。
 
-## 简介
+## 项目简介
 
-本仓库为比赛项目代码,基于 RT1064 + RT-Thread,实现推箱子智能视觉组别
-三种赛题(Classic / Semantic / Bomb)的自动求解。
+本项目以 NXP i.MX RT1064 和 RT-Thread 为主控平台，结合 OpenART 视觉模块、全场定位、手机调试端与 UDP 中继，实现虚实结合的自主推箱子小车。
 
-## 比赛版本快照
+当前求解器支持以下任务：
 
-省赛 (2026-06-04 ~ 2026-06-05) 三个比赛版本已打 tag 保留在本仓库,
-方便后续对照、调参复现、赛后复盘。
+- **Classic**：传统推箱子规划；
+- **Semantic**：基于图片与数字识别结果完成语义匹配和推箱；
+- **Bomb**：在 Classic 或 Semantic 任务中规划 TNT 炸墙与后续推箱。
 
-- 基底: `73774ee` (4-move-vision 比赛前最后冻结点)
-- 对应桌面文件夹: `D:\Desktop\yusai`, `juesai`, `juesai2` (保留未动)
-- 当前 `main` 分支对齐 `yusai` (v0.2.0-prelim, 2026-06-07 决定)
-- 旧 main 已存档在 `archive/main-pre-yusai-2026-06-07` 分支 (含 6 个 post-race 实验 commit)
+三类任务统一通过逐步执行器完成运动控制，当前主分支不再包含 Pure Pursuit 执行链。
 
-| Tag | 比赛轮次 | 日期 | 分支 | 现场微调重点 |
-|---|---|---|---|---|
-| `v0.2.0-prelim` | 预赛 | 2026-06-04 | `comp/yusai-2026-06-04` | 基础调参 (solver / serial / speed_control) |
-| `v0.2.0-final1` | 决赛第一轮 | 2026-06-05 | `comp/juesai-2026-06-05` | 加 motion_model.c 物理参数调整 |
-| `v0.2.0-final2` | 决赛第二轮 | 2026-06-05 | `comp/juesai2-2026-06-05` | solver 二次调整 + CHANGELOG 现场手记 |
+## 系统组成
 
-### 查看历史版本
+| 模块 | 入口 | 说明 |
+|---|---|---|
+| RT1064 固件 | [`Project/`](./Project/) | RT-Thread、运动控制、通信、求解器与板端调试命令 |
+| 求解器 | [`semantic_solver_port.cpp`](./Project/CODE/semantic_solver_port.cpp) | Classic、Semantic、Bomb 规划与统一执行入口 |
+| 全场定位 | [`openartplus_map/main.py`](./openartplus_map/main.py) | 地图识别、AprilTag 定位与绝对位姿上报 |
+| 图片分类 | [`openartplus_class/main.py`](./openartplus_class/main.py) | 箱体图片分类识别 |
+| 数字识别 | [`openartmini_number/main.py`](./openartmini_number/main.py) | 目标点数字识别 |
+| UDP 中继 | [`udp_bridge.py`](./udp_bridge.py) | 手机、电脑与小车之间的双端口 UDP 转发 |
+| 手机调试端 | [`phone-debugger/`](./phone-debugger/) | Android 调试遥控、地图显示、虚拟 IPS 与参数下发 |
 
-```bash
-# 切到预赛版 (切到 tag 后会进入 detached HEAD, 看代码不修改)
-git checkout v0.2.0-prelim
-git checkout v0.2.0-final1
-git checkout v0.2.0-final2
+## 构建与运行
 
-# 回到主分支
-git checkout main
+### RT1064 固件
 
-# 看旧 main (含 post-race 实验, 2026-06-07 之前的状态)
-git checkout archive/main-pre-yusai-2026-06-07
+1. 使用 Keil MDK 打开 [`Project/MDK/RT106X.uvprojx`](./Project/MDK/RT106X.uvprojx)。
+2. 选择 `nor_sdram_zf_dtcm_v6` 目标。
+3. 使用 ARMCLANG V6 工具链完成编译并烧录至 RT1064。
+
+板端调试以 RT-Thread FinSH/MSH 和 `sdbg_*` 命令为主，串口默认为 `COM8`。涉及实车行为的改动必须在目标硬件上验证。
+
+### UDP 中继
+
+```powershell
+python .\udp_bridge.py
 ```
 
-### 两两源码差异
+仓库同时提供已打包版本 [`dist/udp_bridge.exe`](./dist/udp_bridge.exe)。默认链路为手机端口 `8087`、小车端口 `6666`。
 
-`__sdbg_repro/competition_versions/diff_reports/` 下有 4 份
-精确到每一行的源码 (`.c` / `.cpp` / `.h`) diff 报告:
+### Android 调试端
 
-- `yusai_vs_juesai.md` — 预赛 ↔ 决赛第一轮
-- `yusai_vs_juesai2.md` — 预赛 ↔ 决赛第二轮
-- `juesai_vs_juesai2.md` — 决赛第一轮 ↔ 决赛第二轮
-- `main_vs_yusai.md` — 当前 main ↔ 预赛 (基本为空, 因为 main = yusai)
+```powershell
+cd phone-debugger
+.\gradlew.bat :app:assembleDebug
+```
 
-## 构建
+调试 APK 输出到 `phone-debugger/app/build/outputs/apk/debug/app-debug.apk`。详细协议与配置见 [`phone-debugger/README.md`](./phone-debugger/README.md)。
 
-使用 Keil MDK 打开 `Project/MDK/RT106X.uvoptx`,编译后烧录到 RT1064 开发板。
+## 协作约定
+
+- 开始修改前先阅读 [`AGENTS.md`](./AGENTS.md)，其中包含项目边界、参数修改限制和提交要求。
+- 功能开发使用独立分支；稳定内容合并至 `main`。
+- 固件与手机端协议变更必须同步修改、同步验证并在同一提交中交付。
+- `local.properties`、构建缓存和本机配置不得提交到仓库。
+- 实验记录应归档到 [`docs/实验日志/`](./docs/实验日志/)，避免继续在仓库根目录新增临时日志。
+
+## 项目文档
+
+- [比赛说明](./docs/competition-brief.md)
+- [版本变更记录](./CHANGELOG.md)
+- [历史设计与实施计划](./docs/plans/)
+- [实验记录](./docs/实验日志/)
+
+历史比赛版本通过 Git 标签和归档分支保留；当前开发状态以 `main`、`CHANGELOG.md` 与最新实验记录为准。
 
 ## 许可证
 
-[Apache License 2.0](./LICENSE)
+本项目采用 [Apache License 2.0](./LICENSE) 许可证。
