@@ -148,7 +148,7 @@ LR_m_text m_interrupts_start m_text_start+m_text_size-m_interrupts_size {   ; lo
 
   }
 	
-#define RTT_HEAP_SIZE                  0x00040000
+#define RTT_HEAP_SIZE (m_data_size-ImageLength(RW_m_data)-ImageLength(ARM_LIB_HEAP)-ImageLength(ARM_LIB_STACK))
 	
   ;�����������SDRAM�ռ䣬��__main������FLASH�м���
   ER_m_ram_text m_ram_text_start m_ram_text_size { ;execution address
@@ -171,7 +171,8 @@ LR_m_text m_interrupts_start m_text_start+m_text_size-m_interrupts_size {   ; lo
   ;ARM_LIB_STACK m_data_start+m_data_size EMPTY -Stack_Size { ; Stack region growing down
   ;}
   ARM_LIB_STACK +0 EMPTY Stack_Size{} ; Stack region growing down
-  
+  RTT_HEAP +0 EMPTY RTT_HEAP_SIZE{}
+
   
   ;ITCM
   ITCM_ncache m_data3_start m_data3_size { ; 
@@ -180,12 +181,11 @@ LR_m_text m_interrupts_start m_text_start+m_text_size-m_interrupts_size {   ; lo
   }
   
   ;OCRAM
-  OCRAM_cache m_data2_start m_data2_size-RTT_HEAP_SIZE { ;
+  OCRAM_cache m_data2_start m_data2_size { ;
     * (OCRAM_CACHE.init)
     * (*OCRAM_CACHE)
   }
-  RTT_HEAP +0 EMPTY RTT_HEAP_SIZE{}
-  
+
   ;SDRAM NONCACHE
   SDRAM_ncache m_ncache_start m_ncache_size { ; 
     * (SDRAM_NonCacheable.init)
