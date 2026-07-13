@@ -885,6 +885,16 @@ static bool get_move_reposition_margin_offset(const SimpleVector<Action>& plan,
     return true;
 }
 
+// Forward decls: try_execute_box_repos_90 is defined above the helpers it calls.
+// Definitions live later in this TU (visual-guide path + display globals).
+static int semantic_move_result_allows_progress(MoveResult result);
+static bool semantic_execute_visual_guided_float(float target_row_1based,
+                                                 float target_col_1based,
+                                                 uint8_t axis_lock_enable,
+                                                 MoveResult *result);
+extern "C" int solver_next_target_row;
+extern "C" int solver_next_target_col;
+
 // Case B geometry: float waypoints relative to box, in 1-based grid units
 // (same frame as visual-guide targets: row/col + 1).
 typedef struct {
