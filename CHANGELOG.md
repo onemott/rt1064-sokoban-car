@@ -1,5 +1,27 @@
 # Changelog
 
+## 语义 MCC 闭包完善与目标布局自适应 - 2026-07-13
+
+### Fixed
+
+- 修复 Phase1 residual-pair 死分支:旧条件 `observed_total >= 2n-1` 与「未验 1 箱 + 1 目标」互斥导致永不触发;现改为两侧已观察 slot 计数平衡即可合成最后一对(R2)。
+
+### Added
+
+- `apply_semantic_closure_inference` 升级为轻量 MCC(多重集合基数闭包):保留 R1 pair-count;新增 R3 单侧全集钉死 M(目标全验则补箱,箱全验则补目标),仍要求缺口只在唯一 slot。
+- `ENABLE_SEMANTIC_OBSERVE_SKIP=0` 时闭包函数直接返回 false,恢复「必须逐点观察、不合成 ID」;默认 1 启用 MCC。
+- 收图后一次检测 `targets[]` 布局(TRIVIAL/ROW/COL/RANDOM),串口 `[OBS-LAYOUT]`;ROW/COL 且仍有未验目标时,`plan_rank` 仅 side_bias 轻微偏目标,主键仍是 path/object cost,随机图行为与改前一致。
+
+### Notes
+
+- 不改 Classic / Bomb 阈值、`execute_plan_step_by_step` 控制流、interleave 闭包硬闸、任何运动/PID 参数。
+- 设计说明: `docs/plans/2026-07-13-semantic-mcc-closure.md`。
+- 按项目测试边界未烧录;需 sdbg/实板看 `[OBS-CLOSURE] R2/R3/R1` 与 `[OBS-LAYOUT]`。
+
+### Verification
+
+- 静态核对: residual `2n-1` 门槛已删除;R1 安全条件 `missing_slots==1` 保留;布局偏置量级为 0/1,不压过 `path_cost*1000`。
+- 未跑 Keil 全量构建(本轮仅语义闭包与文档);合入前建议 ARMCLANG 全量 Rebuild + 语义图 sdbg 抽样。
 ## 语义闭包与目标消费状态修复 - 2026-07-13
 
 ### Fixed

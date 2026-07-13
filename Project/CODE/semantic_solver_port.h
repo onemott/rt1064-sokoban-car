@@ -43,14 +43,16 @@
 // 0 = 关闭按键单步调试，求解器不在断点处暂停
 #define ENABLE_BUTTON_STEP_DEBUG 1
 
-// Phase 1 观察提前跳过：
-// 1. 不再依赖连续 ID/最小未使用槽位；允许本局实际参与的 ID 集合是稀疏的。
-// 2. 仅当“已观测箱/目的地槽位集合做闭包后”已唯一覆盖本局总配对数时，
-//    才允许为最后 1 个未观测箱子/目的地合成 real_id，或同时补最后 1 对。
-// 3. 若闭包仍不能唯一确定本局参与槽位集合，则继续逐点观察，不做自动补全。
-// 前提：box_count == target_count 且固定槽位一一配对（A<->0, B<->1, ...）
-// 0 = 原行为（逐点观察至全部 verified）
-// 1 = 启用提前跳过（默认，可节省最后 1~2 个观察点）
+// Phase 1 语义 MCC 闭包（多重集合基数闭包，非独立 skip_inference 规划器）：
+// 0 = 关闭合成 ID：apply_semantic_closure_inference 直接 return false，
+//     必须逐点观察至全部 verified。
+// 1 = 启用（默认）。仅在观测相容世界中唯一确定时合成 real_id：
+//   R1 pair-count: sum(max(box_obs,tgt_obs))==n 且缺口只在唯一 slot → 批量补该侧
+//   R2 residual:   未验 1 箱 + 1 目标且两侧已观察 slot 计数平衡 → 互配合成
+//   R3 one-side:   目标侧（或箱侧）已全部 verified → 钉死 M，缺口唯一则补另一侧
+// 前提：active boxes == available targets；固定配对 A<->0 ... J<->9；本局 ID 可稀疏。
+// 冲突仍走 reopen_semantic_closure_conflicts；Phase2 / interleave 硬闸不变。
+// 详见 docs/plans/2026-07-13-semantic-mcc-closure.md
 #define ENABLE_SEMANTIC_OBSERVE_SKIP   1
 
 // Phase 1 单目标识别失败（超时/坏 ID）后允许的最大重试次数。
@@ -59,11 +61,11 @@
 #define SEMANTIC_OBSERVE_MAX_RETRIES   3
 
 // Phase 1 观察排序启发式:
-// - 优先观察能增加 confirmed[k]=max(box_obs[k], target_obs[k]) 的一侧；
-// - 已知 slot 已经一侧领先时，观察另一侧只是在补平，不会发现新 pair 类型，
-//   仅在闭包所需时保留较低优先级；
-// - 小权重偏向箱子侧，因为观察箱子后车辆通常更接近 Phase2 推箱起点。
-// 这些分数只使用已观察计数和几何位置，不读取 sdbg 地图里的原始 ID。
+// - 主键仍是 object_path_cost / path_cost / retry_penalty（几何可达优先）。
+// - 默认小权重偏向箱子侧（观察后更接近 Phase2 推箱起点）。
+// - 若地图检测为目的地横/竖并列（ROW/COL）且仍有未验目标，则 side_bias 临时偏目标，
+//   便于一次扫完目标行/列；目标全 verified 后恢复默认偏箱。
+// - 随机摆放（RANDOM）与 TRIVIAL 保持默认偏箱。不读取 sdbg 地图原始 ID 字符。
 #define SEMANTIC_OBSERVE_GEOMETRIC_RANK_SCALE  100
 
 // Phase 1 观察炸弹候选限制。
@@ -614,6 +616,16 @@ public:
     point phase0_observe_pos;
     int phase1_recent_box_idx;
 
+    // 从地图 targets[] 几何一次检测：区赛科目二可能并列一排，也可能随机摆。
+    // 仅影响 Phase1 plan_rank 的 side_bias，不改变可达性/路径结构。
+    enum SemanticTargetLayout {
+        SEMANTIC_TARGET_LAYOUT_TRIVIAL = 0, // target_count <= 1
+        SEMANTIC_TARGET_LAYOUT_ROW     = 1, // 全部同 row (pos.x)
+        SEMANTIC_TARGET_LAYOUT_COL     = 2, // 全部同 col (pos.y)
+        SEMANTIC_TARGET_LAYOUT_RANDOM  = 3  // 否则
+    };
+    SemanticTargetLayout target_layout;
+
     bool dry_run;    // dry-run mode: skip all hardware interaction, keep planning logic
     bool debug_stats; // sdbg 专用：打印 subtask iters/max_open 统计到串口；默认 false 不加负担
     int last_subtask_deadlock_prunes; // 最近一次 subtask 中被死锁剪枝的扩展数
@@ -1061,6 +1073,8 @@ private:
     bool semantic_verified_counts_closed() const;
     bool reopen_semantic_closure_conflicts();
     bool apply_semantic_closure_inference();
+    void detect_semantic_target_layout();
+    static const char* semantic_target_layout_name(SemanticTargetLayout layout);
     bool infer_closure_unique_semantic_slots(bool infer_box_slot,
                                              bool infer_target_slot,
                                              int* inferred_box_idx,

@@ -1624,14 +1624,17 @@ SemanticSolver::SemanticSolver(const char* map_str) {
     phase0_observed_box_idx = -1;
     phase0_observe_pos = point(-1, -1);
     phase1_recent_box_idx = -1;
+    target_layout = SEMANTIC_TARGET_LAYOUT_TRIVIAL;
     dry_run = false;
     debug_stats = false;
     last_subtask_deadlock_prunes = 0;
     last_subtask_deadlock_box = point(-1, -1);
     last_subtask_deadlock_target = point(-1, -1);
     memset(classic_target_occupied, 0, sizeof(classic_target_occupied));
-    if (debug_stats) SDBG_LOG("[SOLVER] constructor done. rows=%d cols=%d boxes=%d targets=%d bombs=%d mode=%d\n",
-               rows, cols, box_count, target_count, bomb_count, game_mode);
+    detect_semantic_target_layout();
+    if (debug_stats) SDBG_LOG("[SOLVER] constructor done. rows=%d cols=%d boxes=%d targets=%d bombs=%d mode=%d layout=%s\n",
+               rows, cols, box_count, target_count, bomb_count, game_mode,
+               semantic_target_layout_name(target_layout));
 }
 
 #define MAX_MAP_DIM 45
@@ -5910,7 +5913,52 @@ bool SemanticSolver::semantic_has_unverified_objects() const {
     return false;
 }
 
+const char* SemanticSolver::semantic_target_layout_name(SemanticTargetLayout layout) {
+    switch (layout) {
+        case SEMANTIC_TARGET_LAYOUT_TRIVIAL: return "trivial";
+        case SEMANTIC_TARGET_LAYOUT_ROW:     return "row";
+        case SEMANTIC_TARGET_LAYOUT_COL:     return "col";
+        case SEMANTIC_TARGET_LAYOUT_RANDOM:  return "random";
+        default: return "unknown";
+    }
+}
+
+void SemanticSolver::detect_semantic_target_layout() {
+    target_layout = SEMANTIC_TARGET_LAYOUT_TRIVIAL;
+    if (target_count <= 1) {
+        SDBG_LOG("[OBS-LAYOUT] targets=%d layout=trivial\n", target_count);
+        return;
+    }
+
+    bool same_row = true;
+    bool same_col = true;
+    int row0 = targets[0].pos.x;
+    int col0 = targets[0].pos.y;
+    for (int i = 1; i < target_count; ++i) {
+        if (targets[i].pos.x != row0) same_row = false;
+        if (targets[i].pos.y != col0) same_col = false;
+    }
+
+    if (same_row) {
+        target_layout = SEMANTIC_TARGET_LAYOUT_ROW;
+    } else if (same_col) {
+        target_layout = SEMANTIC_TARGET_LAYOUT_COL;
+    } else {
+        target_layout = SEMANTIC_TARGET_LAYOUT_RANDOM;
+    }
+
+    SDBG_LOG("[OBS-LAYOUT] targets=%d layout=%s row0=%d col0=%d\n",
+             target_count,
+             semantic_target_layout_name(target_layout),
+             row0 + 1,
+             col0 + 1);
+}
+
 bool SemanticSolver::apply_semantic_closure_inference() {
+#if !ENABLE_SEMANTIC_OBSERVE_SKIP
+    // SKIP=0: never synthesize IDs; observe every object.
+    return false;
+#else
     int active_box_count = 0;
     int available_target_count = 0;
     for (int i = 0; i < box_count; ++i) {
@@ -5943,11 +5991,8 @@ bool SemanticSolver::apply_semantic_closure_inference() {
         }
     }
 
-    int observed_total =
-        (active_box_count - unverified_boxes) +
-        (available_target_count - unverified_targets);
-    int required_observed = active_box_count + available_target_count - 1;
-    if (observed_total < required_observed) {
+    // Already fully verified: nothing to synthesize.
+    if (unverified_boxes == 0 && unverified_targets == 0) {
         return false;
     }
 
@@ -5959,6 +6004,8 @@ bool SemanticSolver::apply_semantic_closure_inference() {
         }
     }
 
+    // R2 residual pair: last 1 box + 1 target with balanced observed slot counts.
+    // (Old 2n-1 observed_total gate was unreachable when u_b=u_t=1.)
     if (observed_counts_closed &&
         unverified_boxes == 1 &&
         unverified_targets == 1) {
@@ -5997,7 +6044,7 @@ bool SemanticSolver::apply_semantic_closure_inference() {
 
         mark_semantic_observation_success(true, residual_box, (char)('A' + synth_slot));
         mark_semantic_observation_success(false, residual_target, (char)('0' + synth_slot));
-        SDBG_LOG("[OBS-CLOSURE] infer final residual pair box[%d]<->target[%d] as %c/%c\n",
+        SDBG_LOG("[OBS-CLOSURE] R2 residual pair box[%d]<->target[%d] as %c/%c\n",
                  residual_box,
                  residual_target,
                  (char)('A' + synth_slot),
@@ -6005,6 +6052,67 @@ bool SemanticSolver::apply_semantic_closure_inference() {
         return true;
     }
 
+    // R3 one-side multiset pin: a fully-observed side uniquely determines M.
+    // Only force the other side when the remaining mass sits on exactly one slot.
+    auto force_unverified_boxes_to_slot = [&](int slot) -> bool {
+        if (slot < 0 || slot >= 10 || unverified_boxes <= 0) return false;
+        bool changed = false;
+        for (int i = 0; i < box_count; ++i) {
+            if (!boxes[i].active || boxes[i].verified) continue;
+            mark_semantic_observation_success(true, i, (char)('A' + slot));
+            SDBG_LOG("[OBS-CLOSURE] R3 pin box[%d] as %c (targets fully observed)\n",
+                     i, (char)('A' + slot));
+            changed = true;
+        }
+        return changed;
+    };
+    auto force_unverified_targets_to_slot = [&](int slot) -> bool {
+        if (slot < 0 || slot >= 10 || unverified_targets <= 0) return false;
+        bool changed = false;
+        for (int i = 0; i < target_count; ++i) {
+            if (targets[i].consumed || targets[i].verified) continue;
+            mark_semantic_observation_success(false, i, (char)('0' + slot));
+            SDBG_LOG("[OBS-CLOSURE] R3 pin target[%d] as %c (boxes fully observed)\n",
+                     i, (char)('0' + slot));
+            changed = true;
+        }
+        return changed;
+    };
+
+    if (unverified_targets == 0 && unverified_boxes > 0) {
+        // M[k] = target_slot_count[k] exactly.
+        int missing_slots = 0;
+        int missing_slot = -1;
+        int missing_total = 0;
+        for (int k = 0; k < 10; ++k) {
+            int missing = target_slot_count[k] - box_slot_count[k];
+            if (missing <= 0) continue;
+            ++missing_slots;
+            missing_slot = k;
+            missing_total += missing;
+        }
+        if (missing_total == unverified_boxes && missing_slots == 1) {
+            return force_unverified_boxes_to_slot(missing_slot);
+        }
+    }
+
+    if (unverified_boxes == 0 && unverified_targets > 0) {
+        int missing_slots = 0;
+        int missing_slot = -1;
+        int missing_total = 0;
+        for (int k = 0; k < 10; ++k) {
+            int missing = box_slot_count[k] - target_slot_count[k];
+            if (missing <= 0) continue;
+            ++missing_slots;
+            missing_slot = k;
+            missing_total += missing;
+        }
+        if (missing_total == unverified_targets && missing_slots == 1) {
+            return force_unverified_targets_to_slot(missing_slot);
+        }
+    }
+
+    // R1 pair-count: sum(max(b,t)) == n pins the full multiset.
     int pair_count[10];
     int confirmed_total = 0;
     for (int k = 0; k < 10; ++k) {
@@ -6036,7 +6144,7 @@ bool SemanticSolver::apply_semantic_closure_inference() {
             for (int i = 0; i < box_count; ++i) {
                 if (!boxes[i].active || boxes[i].verified) continue;
                 mark_semantic_observation_success(true, i, (char)('A' + missing_slot));
-                SDBG_LOG("[OBS-CLOSURE] infer box[%d] as %c by pair-count closure\n",
+                SDBG_LOG("[OBS-CLOSURE] R1 pair-count box[%d] as %c\n",
                          i, (char)('A' + missing_slot));
                 changed = true;
             }
@@ -6058,7 +6166,7 @@ bool SemanticSolver::apply_semantic_closure_inference() {
             for (int i = 0; i < target_count; ++i) {
                 if (targets[i].consumed || targets[i].verified) continue;
                 mark_semantic_observation_success(false, i, (char)('0' + missing_slot));
-                SDBG_LOG("[OBS-CLOSURE] infer target[%d] as %c by pair-count closure\n",
+                SDBG_LOG("[OBS-CLOSURE] R1 pair-count target[%d] as %c\n",
                          i, (char)('0' + missing_slot));
                 changed = true;
             }
@@ -6066,6 +6174,7 @@ bool SemanticSolver::apply_semantic_closure_inference() {
     }
 
     return changed;
+#endif /* ENABLE_SEMANTIC_OBSERVE_SKIP */
 }
 
 bool SemanticSolver::infer_closure_unique_semantic_slots(bool infer_box_slot,
@@ -6183,24 +6292,40 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
         return true;
     }
 
+    // Layout-aware side bias (tiny, never overrides path/object costs):
+    // ROW/COL + still-unverified targets → prefer targets slightly;
+    // otherwise keep legacy slight box preference (Phase2 start closer).
+    bool prefer_targets_for_layout = false;
+    if (target_layout == SEMANTIC_TARGET_LAYOUT_ROW ||
+        target_layout == SEMANTIC_TARGET_LAYOUT_COL) {
+        for (int ti = 0; ti < target_count; ++ti) {
+            if (!targets[ti].consumed && !targets[ti].verified) {
+                prefer_targets_for_layout = true;
+                break;
+            }
+        }
+    }
+
     auto plan_rank = [&](const ObservationPlan& candidate, bool reachable) -> int {
         bool is_box = (candidate.type == ObservationTargetType::BOX);
         int retry_penalty = semantic_observation_retry_penalty(is_box, candidate.index);
+        // side_bias: lower is better. Prefer-target: box=1 target=0; default: box=0 target=1.
+        int side_bias = prefer_targets_for_layout ? (is_box ? 1 : 0) : (is_box ? 0 : 1);
         if (reachable) {
             if (candidate.path_cost == 0) {
-                return retry_penalty + (is_box ? 0 : 1);
+                return retry_penalty + side_bias;
             }
             int object_cost = candidate.object_path_cost;
             if (object_cost >= 999999) object_cost = candidate.path_cost + 1;
             return object_cost * 1000000
                  + candidate.path_cost * 1000
                  + retry_penalty
-                 + (is_box ? 0 : 1);
+                 + side_bias;
         }
 
         return heuristic(player, candidate.target_pos) * 10000
              + retry_penalty
-             + (is_box ? 0 : 1);
+             + side_bias;
     };
 
     for (int i = 0; i < box_count; ++i) {
