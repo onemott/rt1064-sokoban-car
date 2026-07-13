@@ -136,7 +136,7 @@
 // 返回发车区浮点视觉终点偏移（相对所选整数锚点，单位：G0 网格）
 // 规划层仍使用上面的整数锚点；执行层最终目标 = anchor + offset。
 #define RETURN_DOCK_RIGHT_ROW_OFFSET_G0  (0.5f)
-#define RETURN_DOCK_RIGHT_COL_OFFSET_G0  (0.5f)
+#define RETURN_DOCK_RIGHT_COL_OFFSET_G0  (0.0f)
 #define RETURN_DOCK_LEFT_ROW_OFFSET_G0   (0.5f)
 #define RETURN_DOCK_LEFT_COL_OFFSET_G0   (-0.0f)
 
@@ -146,9 +146,23 @@
 // Type B: 推箱到位前(未送达) — 自然推箱，无额外补偿，保持标准 1 格(20cm)中心距
 #define PUSH_NORMAL_COLLISION_MARGIN_GRID          (0.0f)
 // Type C Segment 1: 绕箱离开段 — 侧向绕行段多退 ，确保逼近箱子时保持安全距离
+// 注: 90° 箱旁换向已由 Case B (BOX_REPOS_90_*) Leave-Slide-Approach 接管;
+//     本宏仅服务旧 Type C 单点 leave 补偿路径 (Case B 关闭/失败时的 fallback)。
 #define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.0f)//(0.5f)
 // Type D: 推箱送达目的地 — 反向压入 ， 确保箱子完全推入目标
 #define PUSH_DELIVER_COLLISION_MARGIN_GRID         (0.0f)//(-0.5f)
+
+// --- Case B: 90° 箱旁换向 (Leave → Slide → Approach) ---
+// 场景: 小车已在箱子四邻之一, 要换到正交邻格再推 (典型蹭角路径)。
+// 直接走格心 L 的弦线会以 ~0.707 格距离切过箱角; 本宏把路径抬到
+// 安全半径外角折线, 再径向贴入推位。仅 90°; 180° 仍走普通 MOVE。
+// 1 = 启用; 0 = 关闭 (回退到整数格 MOVE + 旧 Type C leave margin)
+#define BOX_REPOS_90_ENABLED                       1
+// 相对箱心的安全半径 (格)。1.0 = 贴邻格外角; >1 先径向离开再切向滑动。
+// 车体半宽约 0.4~0.5 格时, 1.5 ≈ 邻格中心 + 0.5 离开量。
+#define BOX_REPOS_SAFE_RADIUS_GRID                 (1.5f)
+// 外角被墙/他箱挡住时尝试的降级半径; 仍不安全则 fallback 普通 MOVE
+#define BOX_REPOS_SAFE_RADIUS_FALLBACK_GRID        (1.0f)
 
 // 观察 margin 障碍物夹紧 (2026-06-03 加, 2026-06-04 修订):
 //   1 = 当 observe_pos 之外、margin 方向上 1 grid 内有 box / 墙时,
@@ -707,6 +721,16 @@ private:
                                           float* row_offset_grid,
                                           float* col_offset_grid,
                                           const char** margin_tag) const;
+
+    // Case B: 90° 箱旁换向 Leave-Slide-Approach。
+    // 返回值:
+    //   0  = 未触发 (条件不满足 / 几何不安全), 调用方走普通 MOVE, 车未动
+    //   1  = 成功, player 已到 push_pos, 调用方应跳过中间 MOVE 直接执行 PUSH
+    //  -1  = 执行中失败, 车可能已离开起点, 调用方必须 abort 整段 plan
+    int try_execute_box_repos_90(const SimpleVector<Action>& plan,
+                                 point initial_player,
+                                 int push_index,
+                                 point& player_pos);
 
     // Legacy compatibility shell. Observation residuals are now handled by
     // the pending recenter transaction and never by a 2x-margin move.

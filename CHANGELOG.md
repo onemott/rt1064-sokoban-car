@@ -1,5 +1,30 @@
 # Changelog
 
+## Case B: 90° 箱旁换向 Leave-Slide-Approach - 2026-07-13
+
+### Added
+
+- 90° 箱旁换向（小车已在箱子四邻、要换到正交邻格再推）不再走贴箱格心 L 弦线，改为 **Leave → Slide → Approach** 三段浮点路径，避免弦切箱角。
+- 新开关 BOX_REPOS_90_ENABLED（默认 1）与安全半径 BOX_REPOS_SAFE_RADIUS_GRID（默认 1.5，失败降级 1.0）；外角走廊被墙/他箱挡住时自动 fallback 普通 MOVE。
+- 串口日志前缀 [BOX-REPOS90]：begin / seg=leave|slide|approach / done / skip。
+
+### Changed
+
+- execute_plan_step_by_step：在 pre-push MOVE run 起点检测到 lateral_detour 时优先调用 try_execute_box_repos_90；成功则跳过中间 MOVE 直达 PUSH。
+- final_move_push_merge：对 lateral_detour 禁止 MOVE→PUSH 合并，防止外折与推箱并成一条切角弦。
+- 宏执行中失败返回 -1 并 abort 整段 plan，不回退普通 MOVE（车可能已离开起点）。
+
+### Safety
+
+- 仅 90° 且 manhattan(player,box)==1 触发；远处接近、同轴贴推、180° 换向仍走原路径。
+- 三段强制 SHORT 桶；axis_lock=0；外角象限 ceil(r) 格走廊清障后才执行。
+- 未修改任何 *_PCT / POS_* / MAX_* / profile 系数数值。
+
+### Verification
+
+- 静态核对：触发条件、三态返回值、merge 禁止、成功后 i=push_index-1 跳转、push 仍从 push_pos 推进。
+- 按项目测试边界不烧录、不跑车上脚本；需用户板上观察 [BOX-REPOS90] 与 90° 换推蹭角是否消失。
+
 ## IPS200PRO 报警页顺序显示模型识别结果 - 2026-07-13
 
 ### Added
