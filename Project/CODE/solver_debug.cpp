@@ -388,13 +388,10 @@ static void dbg_ai_print_bombs(const SolverReplayFrame& frame)
 
 static void dbg_ai_print_targets(const SolverReplayFrame& frame)
 {
-    if (frame.target_count <= 0) {
-        rt_kprintf("none");
-        return;
-    }
-
+    bool printed = false;
     for (int i = 0; i < frame.target_count; ++i) {
-        if (i > 0) {
+        if (frame.targets[i].consumed) continue;
+        if (printed) {
             rt_kprintf(",");
         }
         rt_kprintf("%c@(%d,%d):v%d:r%c",
@@ -403,13 +400,15 @@ static void dbg_ai_print_targets(const SolverReplayFrame& frame)
                    (int)frame.targets[i].pos.y,
                    frame.targets[i].verified ? 1 : 0,
                    frame.targets[i].real_id ? frame.targets[i].real_id : '-');
+        printed = true;
     }
+    if (!printed) rt_kprintf("none");
 }
 
 static bool dbg_ai_is_target_pos(const SolverReplayFrame& frame, point pos)
 {
     for (int i = 0; i < frame.target_count; ++i) {
-        if (frame.targets[i].pos == pos) {
+        if (!frame.targets[i].consumed && frame.targets[i].pos == pos) {
             return true;
         }
     }

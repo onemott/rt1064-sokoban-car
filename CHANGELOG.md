@@ -1,5 +1,20 @@
 # Changelog
 
+## 语义闭包与目标消费状态修复 - 2026-07-13
+
+### Fixed
+
+- Phase 1 新增语义闭包硬门禁：所有 active 箱子和未消费目标必须全部 verified、总数相等且 `A<->0 ... J<->9` 十类逐槽计数完全一致，才允许交错推箱或退出；类别冲突时保留已闭合类别，只重开冲突类别对应的物体和数字并自动复识别，沿用现有 3 轮重试上限，失败只在 Phase 1 安全中止。
+- 保留闭包成立后 `semantic_try_interleaved_progress("phase1-id", ..., true)` 原有完整首箱推送；未改变任务选择、路径规划、`execute_plan_step_by_step()` 运动结构和任何识别/运动参数。
+- 为语义目标增加 consumed 生命周期。真实 PUSH 将匹配箱子失活与目标消费原子提交；映射重建、闭包计数、观察规划、目标碰撞余量、LCD/串口网格及 SDBG 回放均忽略已消费目标，规划前瞻的临时 `active=false` 不污染真实消费状态。
+- 交错动作成功后立即按 active 箱子与未消费目标重建 mapping，避免首箱完成后恢复动作前旧映射；Phase 2 入口增加闭包二次防线，闭包未成立时禁止进入。
+
+### Verification
+
+- ARMCLANG V6.24 全量 Rebuild：`Code=449556, RO=59976, RW=1092, ZI=2896828`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`2A687D790BAA6CA5F0EE465A131783A669887F4F5D2535D765857A9C75B4732C`。
+- `git diff --check` 通过；静态审计确认 Phase 1 原完整首箱调用仍在，所有真实语义完成统一进入 `complete_box_at_target()`，前瞻模拟仍只临时改写并恢复 `boxes[].active`。
+- 按项目测试边界未烧录、未运行车上脚本或仿真；需实板复现冲突类别复识别、闭包后完整首推、首箱消费后 `mapping_count == active_box_count`，并回归第二关全部箱子及 Phase 3。
+
 ## 速度环逐轮静摩擦 PWM 前馈 - 2026-07-13
 
 ### Added

@@ -535,6 +535,7 @@ struct SolverReplayTargetSnap {
     bool show_id;
     bool verified;
     char real_id;
+    bool consumed;
 };
 
 struct SolverReplayFrame {
@@ -573,6 +574,7 @@ struct TargetEntry {
     bool show_id;
     bool verified;     // New: Has been identified by camera
     char real_id;      // New: The actual ID ('0'-'9')
+    bool consumed;     // Semantic completion consumes the matching target
     bool obs_failed;   // 最近一次观察失败，允许后续降权重试
     uint8_t obs_attempts; // 已发生的失败次数
 };
@@ -686,6 +688,8 @@ private:
     point get_box_pos_by_map_idx(int map_idx) const;
     void set_box_pos_by_map_idx(int map_idx, point p);
     point get_target_pos_by_map_idx(int map_idx) const;
+    int  find_completion_target_index(int box_idx, point pos) const;
+    bool complete_box_at_target(int box_idx, point pos);
     bool deactivate_box_by_map_idx(int map_idx);
     int  get_map_idx_for_box_index(int box_idx) const;
 
@@ -1054,6 +1058,8 @@ private:
     bool semantic_has_unverified_objects() const;
     bool collect_verified_semantic_slot_counts(int box_slot_count[10],
                                                int target_slot_count[10]) const;
+    bool semantic_verified_counts_closed() const;
+    bool reopen_semantic_closure_conflicts();
     bool apply_semantic_closure_inference();
     bool infer_closure_unique_semantic_slots(bool infer_box_slot,
                                              bool infer_target_slot,
