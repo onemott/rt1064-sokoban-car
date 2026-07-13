@@ -646,6 +646,7 @@ void encoder_init(void) {
   encoder_dir_init(ENCODER_3, ENCODER_3_LSB, ENCODER_3_DIR);
   encoder_dir_init(ENCODER_4, ENCODER_4_LSB, ENCODER_4_DIR);
 #endif
+  wheel_speed_mt_init();
 }
 extern volatile int temp_angle,temp_speed;
 // regular_to_pulse
@@ -672,6 +673,8 @@ void speed_set(void) {
 static uint16_t s_wheel_autozero_dwell[4] = {0u, 0u, 0u, 0u}; // 4 轮独立计数，顺序 LF/RF/LB/RB
 
 void PID_thread_entry_1(void *arg) {
+    int16 m_pulse_5ms[WHEEL_SPEED_MT_WHEEL_COUNT];
+
     /* 2026-07-01 [speed-pid-4way] 方向档懒加载: 主线程在切段时写 g_speed_pid_direction,
      *   ISR 每拍检测变化, 变了才软切 4 组 PID (bumpless). 稳态零开销 (一次 int 比较).
      *   g_speed_pid_direction 是 32-bit int, ARM 上读写原子, ISR 取本地快照避免与主线程写竞争. */
@@ -681,20 +684,17 @@ void PID_thread_entry_1(void *arg) {
             speed_pid_apply_direction(req_dir);
         }
     }
-    // 2026-06-27: 左侧 +, 右侧 - (左右起源不同, 详见 speed_set 上方注释).
-    encoder_Left_F_speed  = -encoder_get_count(ENCODER_2);
-    encoder_Right_F_speed = -encoder_get_count(ENCODER_1);
-    encoder_Left_B_speed  = -encoder_get_count(ENCODER_4);
-    encoder_Right_B_speed = -encoder_get_count(ENCODER_3);
+    // 连续 16-bit 计数按模差分，返回值保持原四轮 M 法 pulse/5ms 符号与单位。
+    // M/T 结果在 wheel_speed_mt 接口并行更新，当前 PID/里程计仍只消费本数组。
+    wheel_speed_mt_sample(m_pulse_5ms);
+    encoder_Left_F_speed  = m_pulse_5ms[WHEEL_SPEED_MT_LF];
+    encoder_Right_F_speed = m_pulse_5ms[WHEEL_SPEED_MT_RF];
+    encoder_Left_B_speed  = m_pulse_5ms[WHEEL_SPEED_MT_LB];
+    encoder_Right_B_speed = m_pulse_5ms[WHEEL_SPEED_MT_RB];
     encoder_data1_position += encoder_Left_F_speed;
     encoder_data2_position += encoder_Right_F_speed;
     encoder_data3_position += encoder_Left_B_speed;
     encoder_data4_position += encoder_Right_B_speed;
-
-    encoder_clear_count(ENCODER_1);
-    encoder_clear_count(ENCODER_2);
-    encoder_clear_count(ENCODER_3);
-    encoder_clear_count(ENCODER_4);
 
     pid_tuning_control_pre_update();
 	
@@ -843,6 +843,7 @@ void pid_timer_thread_example(void)
   if (s_pid_timers_started) {
     return;
   }
+  wheel_speed_mt_reset();
   pit_interrupt_ms(PIT_CH0, 5);
   s_pid_timers_started = 1u;
   //pit_interrupt_ms(PIT_CH3, 50);

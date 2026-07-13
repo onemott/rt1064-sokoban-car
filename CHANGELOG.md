@@ -1,5 +1,27 @@
 # Changelog
 
+## 四主动轮 M/T 轮速测量接口 - 2026-07-14
+
+### Added
+
+- 新增 `wheel_speed_mt` 模块：四轮各使用原 QTIMER 计数通道旁未运行的配对通道，以 `IPG/128` 自由计时并由编码器边沿硬件锁存时间；通过同步脉冲位移/计时 tick 计算 M/T 轮速。
+- `wheel_speed_mt_get()` 提供 LF/RF/LB/RB 的本拍 M 法脉冲、M/T 窗脉冲数与 tick、等效 pulse/5ms、轮角速度 rad/s、轮缘线速度 m/s、有效/过期状态；`wheel_speed_mt_status` 可在 FinSH 中只读对比四轮结果。
+- Count+Direction 模式捕获 PULSE 上升沿；`ENCODER_MODE_QUAD=1` 时同时捕获 B 相双边沿的计数位置与时间，接口保留两种现有硬件模式的编译能力。
+
+### Changed
+
+- 四主动轮 QTIMER 由每 5ms “读取后清零”改为连续 16 位计数和软件模差分，PID/里程计收到的仍是原符号、原单位的 M 法 pulse/5ms，同时消除读数与清零之间脉冲丢失窗口。
+
+### Safety
+
+- 当前 PID、200Hz `update_position()` 和编码器航向仍只消费 M 法 5ms 差分；M/T 结果仅通过新接口和 shell 状态命令提供，未直接切换正式控制链。
+- M/T 单位换算直接复用现有 `pulse_to_regular()`、`ENCODER_LINES`、`ENCODER_GEAR_TEETH`、`DRIVEN_GEAR_TEETH`、`PID_dT` 与 `WHEEL_RADIUS`；未复制或修改轮径、齿数、PID、profile、MAX、四向补偿及方向系数数值。
+
+### Verification
+
+- `git diff --check` 与 Keil 工程 XML/双 target 条目检查通过；默认 Count+Direction 配置 ARMCLANG V6.24 全量 Rebuild：`Code=453284, RO=48908, RW=1100, ZI=2896820`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`28705ADB9F8A840EC12B2C34D6B67EB5FB276767A020DAC7D03A8A1FE522F029`。
+- 仅编译临时覆盖 `ENCODER_MODE_QUAD=1` 的正交分支同样全量 Rebuild 为 `0 Error(s), 0 Warning(s)`，随后删除覆盖并重建上述默认固件；按项目边界未烧录、未运行车上脚本或仿真。
+
 ## 四主动轮编码器航向与报警优先布局 - 2026-07-13
 
 ### Added

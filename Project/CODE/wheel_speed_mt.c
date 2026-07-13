@@ -1,0 +1,415 @@
+#include "wheel_speed_mt.h"
+
+#include "fsl_clock.h"
+#include "fsl_qtmr.h"
+#include "motion_model.h"
+#include "rthw.h"
+#include "rtthread.h"
+#include "zf_qtimer.h"
+
+typedef struct {
+    TMR_Type *base;
+    qtmr_channel_selection_t count_channel;
+    qtmr_channel_selection_t time_channel;
+    qtmr_input_source_t capture_input;
+    int8 logical_sign;
+} wheel_speed_mt_hw_t;
+
+typedef struct {
+    uint16 last_raw_count;
+    uint16 last_time_count;
+    uint32 time_count;
+    uint32 position_count;
+    uint32 capture_position;
+    uint32 capture_time;
+    uint16 capture_low;
+    int8 last_direction;
+    uint8 capture_seen;
+    uint8 have_baseline;
+} wheel_speed_mt_runtime_t;
+
+/* Logical order must remain LF/RF/LB/RB, matching the speed-loop globals. */
+static const wheel_speed_mt_hw_t s_wheel_hw[WHEEL_SPEED_MT_WHEEL_COUNT] = {
+    {TMR2, kQTMR_Channel_2, kQTMR_Channel_3,
+#if ENCODER_MODE_QUAD
+     kQTMR_Counter3InputPin,
+#else
+     kQTMR_Counter2InputPin,
+#endif
+     -1},
+    {TMR2, kQTMR_Channel_0, kQTMR_Channel_1,
+#if ENCODER_MODE_QUAD
+     kQTMR_Counter1InputPin,
+#else
+     kQTMR_Counter0InputPin,
+#endif
+     -1},
+    {TMR1, kQTMR_Channel_2, kQTMR_Channel_3,
+#if ENCODER_MODE_QUAD
+     kQTMR_Counter3InputPin,
+#else
+     kQTMR_Counter2InputPin,
+#endif
+     -1},
+    {TMR1, kQTMR_Channel_0, kQTMR_Channel_1,
+#if ENCODER_MODE_QUAD
+     kQTMR_Counter1InputPin,
+#else
+     kQTMR_Counter0InputPin,
+#endif
+     -1}
+};
+
+static wheel_speed_mt_runtime_t s_wheel_runtime[WHEEL_SPEED_MT_WHEEL_COUNT];
+static wheel_speed_mt_snapshot_t s_wheel_snapshot[WHEEL_SPEED_MT_WHEEL_COUNT];
+static uint32 s_timer_hz;
+static uint32 s_stale_ticks;
+static uint8 s_initialized;
+
+static int8 wheel_speed_mt_sign(int32 value)
+{
+    if (value > 0) {
+        return 1;
+    }
+    if (value < 0) {
+        return -1;
+    }
+    return 0;
+}
+
+static void wheel_speed_mt_zero_estimate(wheel_speed_mt_snapshot_t *snapshot,
+                                         wheel_speed_mt_state_t state,
+                                         uint8 stale)
+{
+    snapshot->mt_pulse_count = 0;
+    snapshot->elapsed_ticks = 0u;
+    snapshot->equivalent_pulse_5ms = 0.0f;
+    snapshot->wheel_angular_rad_s = 0.0f;
+    snapshot->wheel_linear_m_s = 0.0f;
+    snapshot->valid = 0u;
+    snapshot->stale = stale;
+    snapshot->state = state;
+}
+
+static void wheel_speed_mt_init_timer(const wheel_speed_mt_hw_t *hw)
+{
+    qtmr_config_t config;
+
+    QTMR_GetDefaultConfig(&config);
+    config.primarySource = kQTMR_ClockDivide_128;
+    config.secondarySource = hw->capture_input;
+    QTMR_Init(hw->base, hw->time_channel, &config);
+    hw->base->CHANNEL[hw->time_channel].CNTR = 0u;
+
+    QTMR_SetupInputCapture(hw->base,
+                           hw->time_channel,
+                           hw->capture_input,
+                           false,
+                           false,
+#if ENCODER_MODE_QUAD
+                           kQTMR_RisingAndFallingEdge);
+
+    /* The count-channel capture supplies the encoder position at the same B edge. */
+    QTMR_SetupInputCapture(hw->base,
+                           hw->count_channel,
+                           hw->capture_input,
+                           false,
+                           false,
+                           kQTMR_RisingAndFallingEdge);
+#else
+                           kQTMR_RisingEdge);
+#endif
+
+    QTMR_ClearStatusFlags(hw->base, hw->time_channel,
+                          (uint32)kQTMR_EdgeFlag | (uint32)kQTMR_OverflowFlag);
+    QTMR_StartTimer(hw->base, hw->time_channel, kQTMR_PriSrcRiseEdge);
+}
+
+void wheel_speed_mt_init(void)
+{
+    uint8 wheel;
+
+    s_timer_hz = CLOCK_GetFreq(kCLOCK_IpgClk) / 128u;
+    s_stale_ticks = (uint32)(((uint64)s_timer_hz * WHEEL_SPEED_MT_STALE_MS) / 1000u);
+
+    for (wheel = 0u; wheel < WHEEL_SPEED_MT_WHEEL_COUNT; ++wheel) {
+        wheel_speed_mt_init_timer(&s_wheel_hw[wheel]);
+    }
+
+    s_initialized = 1u;
+    wheel_speed_mt_reset();
+}
+
+void wheel_speed_mt_reset(void)
+{
+    rt_base_t level;
+    uint8 wheel;
+
+    if (!s_initialized) {
+        return;
+    }
+
+    level = rt_hw_interrupt_disable();
+    for (wheel = 0u; wheel < WHEEL_SPEED_MT_WHEEL_COUNT; ++wheel) {
+        const wheel_speed_mt_hw_t *hw = &s_wheel_hw[wheel];
+        wheel_speed_mt_runtime_t *runtime = &s_wheel_runtime[wheel];
+        wheel_speed_mt_snapshot_t *snapshot = &s_wheel_snapshot[wheel];
+
+        runtime->last_raw_count = hw->base->CHANNEL[hw->count_channel].CNTR;
+        runtime->last_time_count = hw->base->CHANNEL[hw->time_channel].CNTR;
+        runtime->time_count = 0u;
+        runtime->position_count = 0u;
+        runtime->capture_position = 0u;
+        runtime->capture_time = 0u;
+        runtime->capture_low = 0u;
+        runtime->last_direction = 0;
+        runtime->capture_seen = 0u;
+        runtime->have_baseline = 0u;
+
+        snapshot->m_pulse_5ms = 0;
+        snapshot->age_ticks = 0u;
+        wheel_speed_mt_zero_estimate(snapshot, WHEEL_SPEED_MT_WAIT_EDGE, 0u);
+
+        QTMR_ClearStatusFlags(hw->base, hw->time_channel,
+                              (uint32)kQTMR_EdgeFlag | (uint32)kQTMR_OverflowFlag);
+#if ENCODER_MODE_QUAD
+        QTMR_ClearStatusFlags(hw->base, hw->count_channel, (uint32)kQTMR_EdgeFlag);
+#endif
+    }
+    rt_hw_interrupt_enable(level);
+}
+
+static uint16 wheel_speed_mt_read_capture(const wheel_speed_mt_hw_t *hw,
+                                          uint16 *raw_count,
+                                          uint16 *captured_count)
+{
+    uint16 capture_before;
+    uint16 capture_after;
+    uint8 attempt;
+
+    capture_after = hw->base->CHANNEL[hw->time_channel].CAPT;
+    *captured_count = 0u;
+
+    for (attempt = 0u; attempt < 3u; ++attempt) {
+        capture_before = capture_after;
+#if ENCODER_MODE_QUAD
+        *captured_count = hw->base->CHANNEL[hw->count_channel].CAPT;
+#endif
+        *raw_count = hw->base->CHANNEL[hw->count_channel].CNTR;
+        capture_after = hw->base->CHANNEL[hw->time_channel].CAPT;
+        if (capture_before == capture_after) {
+            break;
+        }
+    }
+
+    return capture_after;
+}
+
+static void wheel_speed_mt_process_capture(uint8 wheel,
+                                           uint32 capture_position,
+                                           uint32 capture_time)
+{
+    wheel_speed_mt_runtime_t *runtime = &s_wheel_runtime[wheel];
+    wheel_speed_mt_snapshot_t *snapshot = &s_wheel_snapshot[wheel];
+    int32 pulse_count;
+    uint32 elapsed_ticks;
+    int8 direction;
+
+    if (!runtime->have_baseline) {
+        runtime->capture_position = capture_position;
+        runtime->capture_time = capture_time;
+        runtime->have_baseline = 1u;
+        runtime->last_direction = 0;
+        snapshot->age_ticks = 0u;
+        wheel_speed_mt_zero_estimate(snapshot, WHEEL_SPEED_MT_TRACKING, 0u);
+        return;
+    }
+
+    pulse_count = (int32)(capture_position - runtime->capture_position);
+    elapsed_ticks = capture_time - runtime->capture_time;
+    direction = wheel_speed_mt_sign(pulse_count);
+
+    runtime->capture_position = capture_position;
+    runtime->capture_time = capture_time;
+    snapshot->age_ticks = 0u;
+
+    if ((pulse_count == 0) || (elapsed_ticks == 0u) ||
+        ((runtime->last_direction != 0) && (direction != runtime->last_direction))) {
+        runtime->last_direction = direction;
+        wheel_speed_mt_zero_estimate(snapshot, WHEEL_SPEED_MT_TRACKING, 0u);
+        return;
+    }
+
+    snapshot->mt_pulse_count = pulse_count;
+    snapshot->elapsed_ticks = elapsed_ticks;
+    snapshot->equivalent_pulse_5ms =
+        ((float)pulse_count * (float)s_timer_hz * PID_dT) / (float)elapsed_ticks;
+    snapshot->wheel_angular_rad_s = pulse_to_regular(snapshot->equivalent_pulse_5ms);
+    snapshot->wheel_linear_m_s = snapshot->wheel_angular_rad_s * WHEEL_RADIUS;
+    snapshot->valid = 1u;
+    snapshot->stale = 0u;
+    snapshot->state = WHEEL_SPEED_MT_VALID;
+    runtime->last_direction = direction;
+}
+
+static void wheel_speed_mt_sample_one(uint8 wheel, int16 *m_pulse_5ms)
+{
+    const wheel_speed_mt_hw_t *hw = &s_wheel_hw[wheel];
+    wheel_speed_mt_runtime_t *runtime = &s_wheel_runtime[wheel];
+    wheel_speed_mt_snapshot_t *snapshot = &s_wheel_snapshot[wheel];
+    uint16 raw_count;
+    uint16 captured_count;
+    uint16 capture_low;
+    uint16 time_low;
+    int16 raw_delta;
+    int16 logical_delta;
+    uint32 capture_position;
+    uint32 capture_time;
+    uint32 capture_status;
+    uint8 capture_changed;
+
+    capture_status = QTMR_GetStatus(hw->base, hw->time_channel);
+    capture_low = wheel_speed_mt_read_capture(hw, &raw_count, &captured_count);
+    raw_delta = (int16)(uint16)(raw_count - runtime->last_raw_count);
+    logical_delta = (int16)((int32)raw_delta * (int32)hw->logical_sign);
+    runtime->last_raw_count = raw_count;
+    runtime->position_count += (uint32)(int32)logical_delta;
+
+    time_low = hw->base->CHANNEL[hw->time_channel].CNTR;
+    runtime->time_count += (uint16)(time_low - runtime->last_time_count);
+    runtime->last_time_count = time_low;
+
+    *m_pulse_5ms = logical_delta;
+    snapshot->m_pulse_5ms = logical_delta;
+
+#if ENCODER_MODE_QUAD
+    {
+        int16 raw_after_capture = (int16)(uint16)(raw_count - captured_count);
+        int32 logical_after_capture = (int32)raw_after_capture * (int32)hw->logical_sign;
+        capture_position = runtime->position_count - (uint32)logical_after_capture;
+    }
+#else
+    capture_position = runtime->position_count;
+#endif
+    capture_time = runtime->time_count - (uint16)(time_low - capture_low);
+
+    capture_changed = (uint8)(!runtime->capture_seen ||
+                              (capture_low != runtime->capture_low) ||
+                              (capture_position != runtime->capture_position));
+
+    if (!runtime->capture_seen) {
+        if ((capture_status & (uint32)kQTMR_EdgeFlag) == 0u) {
+            snapshot->age_ticks = 0u;
+            return;
+        }
+        runtime->capture_seen = 1u;
+    }
+
+    if ((logical_delta != 0) && (runtime->last_direction != 0) &&
+        (wheel_speed_mt_sign(logical_delta) != runtime->last_direction)) {
+        runtime->have_baseline = 0u;
+        runtime->last_direction = 0;
+        wheel_speed_mt_zero_estimate(snapshot, WHEEL_SPEED_MT_TRACKING, 0u);
+    }
+
+    if (capture_changed) {
+        runtime->capture_low = capture_low;
+        wheel_speed_mt_process_capture(wheel, capture_position, capture_time);
+        return;
+    }
+
+    if (runtime->have_baseline) {
+        snapshot->age_ticks = runtime->time_count - runtime->capture_time;
+        if (snapshot->age_ticks >= s_stale_ticks) {
+            runtime->have_baseline = 0u;
+            runtime->last_direction = 0;
+            wheel_speed_mt_zero_estimate(snapshot, WHEEL_SPEED_MT_STALE, 1u);
+        }
+    }
+}
+
+void wheel_speed_mt_sample(int16 m_pulse_5ms[WHEEL_SPEED_MT_WHEEL_COUNT])
+{
+    uint8 wheel;
+
+    if (m_pulse_5ms == RT_NULL) {
+        return;
+    }
+
+    if (!s_initialized) {
+        for (wheel = 0u; wheel < WHEEL_SPEED_MT_WHEEL_COUNT; ++wheel) {
+            m_pulse_5ms[wheel] = 0;
+        }
+        return;
+    }
+
+    for (wheel = 0u; wheel < WHEEL_SPEED_MT_WHEEL_COUNT; ++wheel) {
+        wheel_speed_mt_sample_one(wheel, &m_pulse_5ms[wheel]);
+    }
+}
+
+uint8 wheel_speed_mt_get(wheel_speed_mt_wheel_t wheel, wheel_speed_mt_snapshot_t *snapshot)
+{
+    rt_base_t level;
+
+    if ((!s_initialized) || (snapshot == RT_NULL) ||
+        ((int)wheel < 0) || (wheel >= WHEEL_SPEED_MT_WHEEL_COUNT)) {
+        return 0u;
+    }
+
+    level = rt_hw_interrupt_disable();
+    *snapshot = s_wheel_snapshot[wheel];
+    rt_hw_interrupt_enable(level);
+    return 1u;
+}
+
+uint32 wheel_speed_mt_timer_hz(void)
+{
+    return s_timer_hz;
+}
+
+static const char *wheel_speed_mt_state_name(wheel_speed_mt_state_t state)
+{
+    switch (state) {
+    case WHEEL_SPEED_MT_WAIT_EDGE:
+        return "WAIT";
+    case WHEEL_SPEED_MT_TRACKING:
+        return "TRACK";
+    case WHEEL_SPEED_MT_VALID:
+        return "VALID";
+    case WHEEL_SPEED_MT_STALE:
+        return "STALE";
+    default:
+        return "UNKNOWN";
+    }
+}
+
+static void wheel_speed_mt_status(void)
+{
+    static const char *const names[WHEEL_SPEED_MT_WHEEL_COUNT] = {"LF", "RF", "LB", "RB"};
+    wheel_speed_mt_snapshot_t snapshot;
+    uint8 wheel;
+
+    rt_kprintf("[WHEEL_MT] encoder=%s timer=%luHz stale=%ums pid_source=M\n",
+#if ENCODER_MODE_QUAD
+               "QUAD",
+#else
+               "DIR",
+#endif
+               (unsigned long)s_timer_hz, (unsigned int)WHEEL_SPEED_MT_STALE_MS);
+
+    for (wheel = 0u; wheel < WHEEL_SPEED_MT_WHEEL_COUNT; ++wheel) {
+        if (wheel_speed_mt_get((wheel_speed_mt_wheel_t)wheel, &snapshot)) {
+            rt_kprintf("[WHEEL_MT] %s %-5s M=%d MT=%ld/%lu p5=%.3f w=%.3f v=%.4f age=%lu\n",
+                       names[wheel], wheel_speed_mt_state_name(snapshot.state),
+                       (int)snapshot.m_pulse_5ms,
+                       (long)snapshot.mt_pulse_count,
+                       (unsigned long)snapshot.elapsed_ticks,
+                       snapshot.equivalent_pulse_5ms,
+                       snapshot.wheel_angular_rad_s,
+                       snapshot.wheel_linear_m_s,
+                       (unsigned long)snapshot.age_ticks);
+        }
+    }
+}
+MSH_CMD_EXPORT(wheel_speed_mt_status, show four-wheel M/T speed measurements);

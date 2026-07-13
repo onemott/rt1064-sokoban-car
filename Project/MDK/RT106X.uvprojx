@@ -2246,6 +2246,16 @@
               <FilePath>..\CODE\speed_control.h</FilePath>
             </File>
             <File>
+              <FileName>wheel_speed_mt.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\CODE\wheel_speed_mt.c</FilePath>
+            </File>
+            <File>
+              <FileName>wheel_speed_mt.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\wheel_speed_mt.h</FilePath>
+            </File>
+            <File>
               <FileName>motion_model.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\CODE\motion_model.c</FilePath>
@@ -4696,6 +4706,16 @@
               <FileName>speed_control.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\speed_control.h</FilePath>
+            </File>
+            <File>
+              <FileName>wheel_speed_mt.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\CODE\wheel_speed_mt.c</FilePath>
+            </File>
+            <File>
+              <FileName>wheel_speed_mt.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\wheel_speed_mt.h</FilePath>
             </File>
             <File>
               <FileName>motion_model.c</FileName>

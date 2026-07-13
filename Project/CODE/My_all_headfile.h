@@ -14,6 +14,7 @@
 #include "motion_model.h"
 #include "rtthread.h"
 #include "speed_control.h"
+#include "wheel_speed_mt.h"
 #include "zf_device_ips200.h"
 #include "display_demo.h"
 #include "button.h"
