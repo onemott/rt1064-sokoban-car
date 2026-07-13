@@ -4,18 +4,16 @@
 #include "serial_uart.h"
 #include "semantic_manual_bridge.h"
 
-#define TURN_ARRIVAL_THRESHOLD_DEG  (0.2f)
+#define TURN_ARRIVAL_THRESHOLD_DEG  (0.1f)
 
 
-//#define SECOND_DEPARTURE_ANGLE_BIAS_DEG  (3.2f)
 //------------------------------------------------
 #define SECOND_DEPARTURE_ANGLE_BIAS_DEG  (0.0f)
 
-
 #define TURN_FACE_BIAS_90_CW_DEG     (0.0f)
-#define TURN_FACE_BIAS_90_CCW_DEG    (0.0f)   // 闁棙妞???90鎺?閺冨娴??? current_angle += 濮???
-#define TURN_FACE_BIAS_180_CW_DEG    (0.0f)   // 妞ょ儤妞???180鎺?閺冨娴??? current_angle -= 濮???
-#define TURN_FACE_BIAS_180_CCW_DEG   (0.0f)   // 闁棙妞???180鎺?閺冨娴??? current_angle += 濮???
+#define TURN_FACE_BIAS_90_CCW_DEG    (0.0f)
+#define TURN_FACE_BIAS_180_CW_DEG    (0.0f)
+#define TURN_FACE_BIAS_180_CCW_DEG   (0.0f)
 //------------------------------------------------
 
 extern "C" {
@@ -38,11 +36,6 @@ extern "C" {
     extern volatile float g_start_zone_recorded_heading_deg;
 	extern volatile uint8_t g_start_zone_recorded_heading_valid;
 	extern volatile int   start_zone_offset_direction;  // [fix-2026-06-05] SWITCH3 濞插墽鏁? 闁绻戦懜顏勫隘
-	// 2026-06-12 [fix-return-zone-original-up-down] 閸欐垼婧???LEFT/RIGHT 閺嶅洤绻?(鐠虹喓些閸戠儤鏌熼崥鎴Ｐ???
-	//   ???start_zone_offset_direction 閸栧搫鍩?
-	//     start_zone_offset_direction: 缁夎鍤弬鐟版倻 (1=LEFT, 2=RIGHT, 3=UP, 4=DOWN), 娴犲懏妫╄箛妤冩暏
-	//     g_depart_start_zone_is_right: 閸欐垼婧呴崠鍝勬躬閸濐亣绔?(0=LEFT, 1=RIGHT), 鏉╂棁鍩呴柅澶婂隘???
-	//   KEY1/3 鐠侯垰绶? start_zone_offset_direction=3/4 娑撳秴婀潻鏃囧焻閸掋倖鏌囬懠鍐ㄦ纯, 韫囧懘銆忛悽銊ㄧ箹娑擃亝鏌婇崣姗€鍣?
 	extern volatile int   g_depart_start_zone_is_right;
 	
     extern volatile uint8_t g_start_zone_recorded_heading_valid;
