@@ -1,5 +1,24 @@
 # Changelog
 
+## 物理删除从动轮里程计与专用 KF 融合链 - 2026-07-13
+
+### Removed
+
+- 物理删除 `FOLLOWER_DISABLED` / `FOLLOWER_AS_ODOM_CURRENT` 及从动轮采样、位移累计、pulse-to-cm、量测基线、运行期 trust、继承航向 trust、shell/PWA/IPS 状态消费者，不再保留恢复分支或兼容 API。
+- 删除只接受从动轮量测的 `simple_kf.c/.h`、重复纯预测/复位/调试状态及两个 Keil target 和 `.uvoptx` 工程条目；`motion_pose_get()` 在 observer 关闭时直接读取 `current_position`。
+- 删除直接读取同一右从动轮硬件的 `ENABLE_TURN_DRIFT_CORRECTION` 累加/锚点/归位/测试旁路。`B18/B19` 保留给四路驱动电流 ADC，`C9/C10` 保留给涵道 QTIMER PWM，不再被 ENCODER_5/6 初始化或清零。
+
+### Preserved
+
+- 正式位姿收敛为四主动轮编码器 `update_position()` + IMU `current_angle` + PoseObserver + ABS 锚定/固定回放/残差修正；20ms 位置外环和 Classic / Semantic / Bomb 统一 `execute_plan_step_by_step()` 不变。
+- 四轮正逆运动学、四向方向补偿、bucket/profile helper 和所有非从动轮参数数值未修改；提交包含用户在 `motion_model.c` 中手动启用当前 `g_profile_grid` 的未提交改动。
+
+### Verification
+
+- 活跃源码/Keil 工程定向 `rg` 对 `FOLLOWER_*`、ENCODER_5/6、无效 KF/漂移/trust 接口零匹配；`RT106X.uvprojx` / `.uvoptx` XML 解析通过，`git diff --check` 通过。
+- ARMCLANG V6.24 target `nor_sdram_zf_dtcm_v6` 全量 Rebuild：`Code=449420, RO=48588, RW=1100, ZI=2896820`，`0 Error(s), 0 Warning(s)`；AXF SHA-256=`A2EE50E289A4B9D7A7952976EF57BB4B3835C126258FDC45F65628B3EF6497BD`。
+- 完整审计、构建日志、四项核对和实板回归清单归档于 `docs/实验日志/20260713/remove-follower-chain/`；按项目边界未烧录、未运行车上脚本或仿真。
+
 ## 四路驱动电流 ADC 初始化与报警页监视 - 2026-07-13
 
 ### Added

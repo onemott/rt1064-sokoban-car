@@ -282,8 +282,7 @@
         引脚 (DUCT_FAN_PIN_GROUP 宏切换, 默认 0):
           组0: C10=左 (QTIMER4 ch1) C9=右 (QTIMER4 ch0) — C10 实测控制左涵道
           组1: B18=左 (QTIMER3 ch2) B19=右 (QTIMER3 ch3) — 备用 (B18/B19 无 FLEXPWM 用 QTIMER3)
-          都用 QTIMER 硬件 PWM, 不跟电机冲突;
-          encoder_clear_count(ENCODER_5/6) 已加 FOLLOWER_DISABLED 保护防干扰 PWM.
+          都用 QTIMER 硬件 PWM, 不跟电机冲突; speed_control 不操作这些 QTIMER channel.
         用途: 涵道风扇产生下压力增大抓地力, 高速档(LONG)大脉宽, 精修档(SHORT)小脉宽.
 
   ---- Combo 21: 位置环 PD + 三档死区 ----

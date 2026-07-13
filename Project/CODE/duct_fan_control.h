@@ -16,9 +16,8 @@
  *     组 1 (备用): B18=左涵道 (QTIMER3 ch2), B19=右涵道 (QTIMER3 ch3)
  *                  B18/B19 无 FLEXPWM 复用, 但有 QTIMER3 复用 (ALT1).
  *     两组都用 QTIMER 硬件 PWM, 独立于 FLEXPWM2 不跟电机冲突.
- *     从动轮已拆 (FOLLOWER_DISABLED=1), QTIMER3/4 对应 channel 空闲.
- *     ⚠ encoder_clear_count(ENCODER_5/6) 已加 FOLLOWER_DISABLED 保护
- *       (speed_control.c:557), 否则清 CNTR 会干扰 QTIMER PWM (C9/B18 不转的根因).
+ *     speed_control 只管理四主动轮，不初始化或清零 QTIMER3/4 的上述 channel，
+ *     避免编码器计数操作干扰涵道 PWM。
  *
  *   QTIMER PWM 配置:
  *     IPG 150MHz / 64 分频 = 2.34375MHz, 50Hz period = 46875 count, 精度 0.427us.

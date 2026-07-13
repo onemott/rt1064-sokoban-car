@@ -120,7 +120,6 @@
 #include "zf_device_imu963ra_b.h"  // IMU2 (第二套 IMU963RA, 2026-06-21 增), 是否参与由 IMU_GYRO_SOURCE 派生
 
 #include "matrix_math.h"
-#include "simple_kf.h"
 
 #include "i_loop_ctrl.h"
 

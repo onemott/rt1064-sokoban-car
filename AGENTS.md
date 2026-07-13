@@ -88,7 +88,7 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
   - agent 可以做的事:写代码、加新函数、改架构、加结构性预编译开关、修编译错、清死代码、写文档、写测试、加日志、做排查与解释 — 这些**都不是参数**,不在限制范围内
   - agent **不**做的事:直接修改 `*_PCT` / `*_CORRECTION` / `*_DEC` / `POS_KP` / `POS_KD` / `MAX_*` / `KF_MIN_P` / 任何 f 系数 / 任何 `1 → 0` 翻转系数 的数值
   - **唯一例外**:用户当场明确说"帮我改 + 给我值" 才动手,改完立刻 commit + 在 commit message 标 `❗EXCEPTION❗`。不再有"应急窗口""倒计时"之类的自动豁免
-  - 结构性预编译开关 (如 `FOLLOWER_DISABLED`, `KF_ENABLED` 这种 0/1 总开关) 仍可加 — 因为是控制代码路径, 不是调参
+  - 结构性预编译开关 (如 `PROTOCOL_DEBUG`, `FEATURE_ENABLED` 这种 0/1 总开关) 仍可加 — 因为是控制代码路径, 不是调参
   - **特别注意 `MAX_ACC_LINEAR`**(motion_model.h:96):它是全局 ramp,所有动作共用,改它会影响整车的"起步冲不冲"。比单点 PID 旋钮影响面大 5-10 倍。
 - **用户 uncommitted 改动一并提交 (2026-06-12 用户明确规则)**:
   - 工作区里跟 agent 改动**无关**的 uncommitted diff, 一般是用户**手动改**的
@@ -120,6 +120,7 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 
 - ✅ **区赛 2026-07-19 是下一个节点**,距今约 1 周
 - ✅ `code_fiiiiinal3` 求解算法阶段移植已集成到 `main`;Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`
+- ✅ 从动轮里程计及其专用 KF 融合链已物理删除；正式位姿唯一链路为四主动轮编码器 + IMU 航向 + PoseObserver + ABS 锚定/固定回放/残差修正
 - ✅ 3x3 爆炸半径静默全量实验 47/47 收到 `Solve ended`;排除 map 32/41 地图数据问题后,有效地图 45/45 通过
 - ✅ 最终默认固件 ARMCLANG V6.24 全量构建、烧录、FinSH/MSH 与 SDBG 前置链路均已验证
 - ⚠️ 1x1 爆炸半径有效地图 41/42 通过;map 5 仍有 2 个 active box,是当前已知求解回归
@@ -140,7 +141,7 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 
 踩坑教训:**注释里的"历史值"标记 ≠ 当前宏值**。本项目宏定义后习惯留 `//-0.05` / `//(0.5f)` 等历史值标记作记忆, 但 agent 容易**信注释不信宏**。
 
-**当前 PD 控制律**(FOLLOWER_DISABLED=1 模式):
+**当前 PD 控制律**(正式四主动轮位姿链):
 - `POS_KP = -0.155` (motion_model.h:113)
 - `POS_KD = -0.01` (motion_model.h:114)
 - `POS_KD_SHORT = -0.01` (motion_model.h:125, 注释里 `//-0.05` 是历史值, **当前 = -0.01**)
@@ -297,7 +298,7 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 - 改 `LATERAL_V_SCALE` / `LATERAL_A_SCALE` 等 6 档 profile 系数
 - 改 `MAX_ACC_LINEAR` (motion_model.h:96, 全局 ramp, 影响面比单点 PID 旋钮大 5-10x)
 
-**结构性预编译总开关** (e.g. `PROTOCOL_DEBUG=0/1`, `FOLLOWER_DISABLED=0/1`): **可加** — 控制代码路径, 不是参数.
+**结构性预编译总开关** (e.g. `PROTOCOL_DEBUG=0/1`, `FEATURE_ENABLED=0/1`): **可加** — 控制代码路径, 不是参数.
 
 **协议变更**: 必须先改 `WIFI_SPI.c` 再改 `WifiProtocolParser.kt`, 1 个 commit. 反向 (先 APP 后 C) 禁止.
 

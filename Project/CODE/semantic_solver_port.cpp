@@ -47,13 +47,6 @@ extern "C" {
     #define MOTION_BUCKET_LONG   (1)
     #define MOTION_BUCKET_SHORT  (2)
     #endif
-    // 娣団€叉崲鎼达箒鐨???(鏉╂劘顢???API)
-    extern void  motion_set_follower_trust_pct(int pct);
-    extern int   motion_get_follower_trust_pct(void);
-    extern const char* motion_trust_pct_name(int pct);
-    extern int   motion_trust_pct_for_segment(int bucket, int is_inherited_angle_segment);
-    extern int   motion_get_inherited_angle_segments_remaining(void);
-    extern void  motion_consume_inherited_angle_protection(void);
     extern void calibrate_position_with_openart(int target_row, int target_col);
     extern void imu_heading_default_set_deg(float heading_deg);
     
@@ -1176,7 +1169,6 @@ bool SemanticSolver::execute_collision_margin_recenter(point center_pos,
         g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
         g_is_long_push = 0;
         g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
-        motion_consume_inherited_angle_protection();
         move_clear_segment_preview();
         return false;
     }
@@ -1189,7 +1181,6 @@ bool SemanticSolver::execute_collision_margin_recenter(point center_pos,
         g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
         g_is_long_push = 0;
         g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
-        motion_consume_inherited_angle_protection();
         move_clear_segment_preview();
         return false;
     }
@@ -1197,7 +1188,6 @@ bool SemanticSolver::execute_collision_margin_recenter(point center_pos,
     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
     g_is_long_push = 0;
     g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
-    motion_consume_inherited_angle_protection();
     move_clear_segment_preview();
     return true;
 }
@@ -7467,31 +7457,11 @@ static bool observation_wait_model_ready(bool is_box, uint32_t timeout_ms)
 
 } // namespace
 
-// ============================================================
-// 閺冨娴嗛梽鈧摶杞板崕濠曞倻些鐞涖儱浼?(2026-06-03) ???閸撳秴鎮滄竟鐗堟
-// 鐠囷妇绮忕€规矮绠熺憴浣规瀮娴犳湹绗???normalize_heading_deg_local() 娑斿鎮???
-// execute_observation_turn() ???4022 鐞涘苯姘ㄧ拫鍐暏, 韫囧懘銆忛崗鍫熷Ω婢圭増妲戦弨鎯у闂???
-// ============================================================
-#if ENABLE_TURN_DRIFT_CORRECTION
-// speed_control.c::PID_thread_entry_1 ???5ms 鐠嬪啩绔??? ???ENCODER_5 婢х偤鍣虹紒娆愬灉???
-// 缁鳖垰濮?(閸欐牕寮界€靛綊缍?"閹恒劏婧呴崥鎴濆娑撶儤顒? 缁撅箑鐣? 鐠虹喎甯?encoder_Follower1_speed 娑撯偓???
-// ???extern "C" 閺勵垰娲???speed_control.c ???C 閺傚洣娆? 韫囧懘銆?C-linkage
-extern "C" void solver_on_enc5_tick(int32_t delta);
-static inline void solver_record_turn_anchor(void);
-static void solver_apply_turn_drift_correction(const char* reason_tag);
-#endif
-
 bool SemanticSolver::execute_observation_turn(point target_pos, const char* pause_reason) {
     if (dry_run) {
         solver_log("dry_run: skip turn to (%d,%d)", target_pos.x + 1, target_pos.y + 1);
         return true;
     }
-
-#if ENABLE_TURN_DRIFT_CORRECTION
-    // 閺冨娴嗗鈧慨瀣仜闂傜顔??? 閸欏厖绮犻崝銊ㄧ枂缂傛牜鐖滈崳銊???+ 瑜版挸澧?current_angle
-    // (閹藉嫬鍎氭径纾嬬槕閸掝偄鐣幋鎰倵娴兼俺鐨?solver_apply_turn_drift_correction 瑜版帊缍?
-    solver_record_turn_anchor();
-#endif
 
     bool turned_to_target = turn_to_face_static(player, target_pos);
     if (turned_to_target &&
@@ -14191,21 +14161,6 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             g_speed_pid_direction = motion_speed_pid_dir_from_global_dxdy(profile_dir.x,
                                                                           profile_dir.y);
             g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
-            // 娣団€叉崲鎼达箒鐨??? 閹稿銆???+ 閺勵垰鎯侀崷銊ょ癌濞嗏€冲絺鏉烇缚绻氶幎銈嗩唽 ???閸愭瑥鍙?KF
-            {
-                int inherited_left = motion_get_inherited_angle_segments_remaining();
-                int trust_pct = motion_trust_pct_for_segment(g_motion_profile_bucket, inherited_left > 0);
-                motion_set_follower_trust_pct(trust_pct);
-                if (inherited_left > 0) {
-                    SDBG_LOG("[MOVE-PREP] bucket=%d inherited_left=%d trust=%d (%s)\n",
-                             g_motion_profile_bucket, inherited_left, trust_pct,
-                             motion_trust_pct_name(trust_pct));
-                } else {
-                    SDBG_LOG("[MOVE-PREP] bucket=%d trust=%d (%s)\n",
-                             g_motion_profile_bucket, trust_pct,
-                             motion_trust_pct_name(trust_pct));
-                }
-            }
             
             // Call Physical Move
             if (action.type == ActionType::MOVE &&
@@ -14240,7 +14195,6 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                     g_is_long_push = 0;
                     g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
-                    motion_consume_inherited_angle_protection();
                     move_clear_segment_preview();
                     return false;
                 }
@@ -14285,7 +14239,6 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                         g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                         g_is_long_push = 0;
                         g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
-                        motion_consume_inherited_angle_protection();
                         move_clear_segment_preview();
                         return false;
                     }
@@ -14302,7 +14255,6 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                     g_is_long_push = 0;
                     g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
-                    motion_consume_inherited_angle_protection();
                     move_clear_segment_preview();
                     return false;
                 }
@@ -14313,7 +14265,6 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
             g_is_long_push = 0;
             g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
-            motion_consume_inherited_angle_protection();
             move_clear_segment_preview();
         }
         
@@ -14889,132 +14840,6 @@ static bool turn_to_face_static(point player_pos, point target_pos) {
 
     return turn_to_angle(target_angle);
 }
-// ============================================================
-// 閺冨娴嗛梽鈧摶杞板崕濠曞倻些鐞涖儱浼?(2026-06-03) ??????semantic_solver_port.h 妞ゅ爼鍎村▔銊╁櫞
-// ------------------------------------------------------------
-// 閻欘剛鐝涚槐顖氬 (缂佹洖绱?FOLLOWER_DISABLED ???encoder_data5_position 瀵搫鍩楀〒鍛存祩):
-//   speed_control.c::PID_thread_entry_1() 閺堫偄鐔? ???
-//   encoder_clear_count(ENCODER_5) 濞撳懘娴傛稊瀣, ???
-//   solver_on_enc5_tick(-encoder_get_count(ENCODER_5))
-//   閹存垳婊戞潻娆掔珶閸欘亝濡?delta 缁鳖垰濮???s_turn_drift_enc5_sum, 娑撳秷顕版禒璁崇秿
-//   閻滅増婀侀崣姗€鍣洪妴鍌濈箹閺嶉娓风挧娑欏娴犲骸濮╂潪顔侥???(FOLLOWER_DISABLED=1) ???
-//   encoder_data5_position 娴犲秷顫﹀鍝勫煑 0, 娴ｅ棙鍨滄禒顒傛畱缁鳖垰濮為崳銊у弾鐢浼愭担???
-// 閻劍纭?
-//   execute_observation_turn() 閸忋儱褰????solver_record_turn_anchor()
-//   閹藉嫬鍎氭径纾嬬槕閸掝偄鐣??????solver_apply_turn_drift_correction(reason)
-// 閸忔娊妫? ENABLE_TURN_DRIFT_CORRECTION = 0 閺佸瓨顔屽☉鍫Ｐ? 鐞涘奔璐熼崶鐐衡偓鈧崚鎵箛閻???
-// ============================================================
-#if ENABLE_TURN_DRIFT_CORRECTION
-// ??? speed_control.c ???int32_t (stdint.h 妞嬪孩鐗?, 鐠虹喕绻栨潏閫涚箽閹镐椒绔撮懛鎾缉閸忓秶琚崹瀣劅???
-extern "C" void solver_on_enc5_tick(int32_t delta);
-static inline void solver_record_turn_anchor(void);
-static void solver_apply_turn_drift_correction(const char* reason_tag);
-
-// 閻欘剛鐝涚槐顖氬?????????speed_control.c::encoder_data5_position 鐎瑰苯鍙忕憴???
-// speed_control.c ???5ms 閸犲倷绔村▎鈥愁杻???(5ms 閸涖劍婀???+ 閸欐牕寮?+ 缁鳖垰濮? 鐟欎浇顕氶弬鍥︽閺堫偄鐔?
-static int32  s_turn_drift_enc5_sum = 0;    // 缁鳖垵顓?ENCODER_5 閼村鍟?(閸欐牕寮??? 閸氭垵澧犳稉鐑橆劀)
-// anchor 韫囶偆鍙?
-static int32  s_turn_anchor_enc5    = 0;    // 閺冨娴嗗鈧慨瀣???s_turn_drift_enc5_sum
-static float  s_turn_anchor_angle   = 0.0f; // 閺冨娴嗗鈧慨瀣???current_angle
-static uint8  s_turn_anchor_valid   = 0u;   // 1=???anchor ???apply, 0=???
-
-// 5ms 閸涖劍婀?hook: ???speed_control.c::PID_thread_entry_1() 鐠嬪啰鏁?
-// 韫囧懘銆?extern "C" 閸栧懓锛? speed_control.c ???C 閺傚洣娆? C-linkage 閹靛秷鍏橀幍鎯у煂缁楋箑褰?
-extern "C" void solver_on_enc5_tick(int32_t delta)
-{
-    s_turn_drift_enc5_sum += delta;
-}
-
-// ???execute_observation_turn() 閸忋儱褰涙径鍕殶??? 鐠佹澘缍?閺冨娴嗗鈧慨瀣仜???閻ㄥ嫬鎻╅悡???
-// dry_run 濡€崇础娑撳绗夌€圭偤妾弮瀣祮, 娑旂喕鐑???anchor 鐠佹澘缍?閸氬海鐢?apply 娴兼俺顫?dry_run 鐠哄疇绻????
-static inline void solver_record_turn_anchor(void)
-{
-    s_turn_anchor_enc5  = s_turn_drift_enc5_sum;
-    s_turn_anchor_angle = current_angle;
-    s_turn_anchor_valid = 1u;
-    SDBG_LOG("[TURN-DRIFT] anchor set enc5=%d angle=%.2f\n",
-              (int)s_turn_anchor_enc5, (double)s_turn_anchor_angle);
-}
-
-// 閹藉嫬鍎氭径纾嬬槕閸掝偄鐣幋鎰倵鐠嬪啰鏁? 鐠囪崵瀚粩瀣柈閸旂姴娅?s_turn_drift_enc5_sum 瑜版挸澧??? ???
-// anchor 娴ｆ粌妯? ???K 閸旂姴鍩?current_angle ??? 閸氬本妞???AngleSetpoint 鐠佹儳娲?
-// anchor_angle, 缁涘顫楁惔锔惧箚閹跺﹨婧呯敮锕€娲???anchor 鐟欐帒瀹? 鐠囶垰妯?< 闂冨牆鈧吋鍨ㄦ潏鎯у煂鐡掑懏妞傞崡瀹犵箲閸???
-// reason_tag 娴犲懐鏁ゆ禍搴㈡）??? 娑撳秴濂栭崫宥堫攽娑???
-static void solver_apply_turn_drift_correction(const char* reason_tag)
-{
-    if (!s_turn_anchor_valid) {
-        SDBG_LOG("[TURN-DRIFT] skip %s: no anchor\n",
-                  reason_tag ? reason_tag : "?");
-        return;
-    }
-    // ??? dry_run 濡€崇础???execute_observation_turn 閸忋儱褰涢惄瀛樺复 return,
-    //     娑撳秳绱???anchor, 閹碘偓娴犮儴绻???s_turn_anchor_valid 韫囧懍璐?0, 娑撳﹪娼版导姘－鏉???
-    //     鐎圭偤妾幍鈧張澶庣殶閻劎鍋?phase 0/phase 1 鐠囧棗鍩嗙€瑰本鍨?闁棄褰???!dry_run 閸掑棙鏁???
-    //     娑撳秹娓剁憰浣告躬瑜版帊缍呴崙鑺ユ殶闁插苯鍟€閸掋倓绔???dry_run???
-
-    // 瑜版帊缍呯捄鐔跺瘜閺冨娴嗘稉鈧??? 娑撳瓨妞傞梽宥堫潡???PID max output, 闁偓閸戝搫澧犳潻妯哄斧姒涙顓?15
-    // (娑撶粯妫???turn_to_angle 閺堢喖妫???5, 闁偓閸戠儤妞傛潻妯哄斧 15, 鏉╂瑩鍣烽梹婊冨剼閸氬本鐗卞Ο鈥崇础)
-    SolverTurnPidState turn_pid_state = solver_turn_pid_enter();
-
-    int32  delta_encoder    = s_turn_drift_enc5_sum - s_turn_anchor_enc5;
-    float  angle_correction = (float)delta_encoder * TURN_DRIFT_K;
-
-    // 閹稿鏁ら幋宄板斧??? 瀹割喖鈧棿绠?K 閸旂姴鍩?current_angle ??? 鐟欐帒瀹崇拋鎯х暰閸婅壈顔???anchor
-    current_angle += angle_correction;
-    AngleSetpoint  = s_turn_anchor_angle;
-
-    SDBG_LOG("[TURN-DRIFT] apply %s: d_enc=%d d_ang=%.3f anchor=%.2f set=%.2f cur=%.2f\n",
-              reason_tag ? reason_tag : "?", (int)delta_encoder,
-              (double)angle_correction,
-              (double)s_turn_anchor_angle,
-              (double)AngleSetpoint,
-              (double)current_angle);
-
-    // 缁涘顫楁惔锔惧箚閹跺﹨婧呯敮锕€娲?anchor 鐟欐帒瀹?
-    uint32_t t0 = rt_tick_get();
-    while (rt_tick_get() - t0 < TURN_DRIFT_RETURN_TIMEOUT_MS) {
-        float err = AngleSetpoint - current_angle;
-        if (fabsf(err) < TURN_DRIFT_RETURN_THRESHOLD_DEG) {
-            SDBG_LOG("[TURN-DRIFT] settled %s err=%.3f elapsed=%dms\n",
-                      reason_tag ? reason_tag : "?",
-                      (double)err, (int)(rt_tick_get() - t0));
-            break;
-        }
-        // 缂佸瓨瀵?0 楠炲磭些, 鐠佲晞顫楁惔锔惧箚閻欘剛鐝涘銉ょ稊
-        move_omnidirectional(0, 0, 0, 0);
-        rt_thread_mdelay(20);
-    }
-    move_stop();
-    // 鏉╂ê甯妯款吇 max output (???turn_to_angle 闁偓閸戠儤妞傞惃鍕箷閸樼喍绔???
-    solver_turn_pid_leave(turn_pid_state);
-    // 閸楁洘顐奸張澶嬫櫏, 闂冨弶顒涙稉瀣╃濞嗭繝娼弮瀣祮鐠侯垰绶為幇蹇擃樆鐟欙箑褰?
-    s_turn_anchor_valid = 0u;
-}
-
-// 濞村鐦崗銉ュ經: main.c 閹稿鏁? 鐠嬪啰鏁? 濡剝瀚欓幍褑顢戞禒璇插娑擃厺绔村▎陇顫囩€电喐妫???+ 閹藉嫬鍎氭径纾嬬槕???+ 瑜版帊缍?
-//   - 婢跺秴鍩?execute_observation_turn() 閸忋儱褰???anchor 鐠佹澘缍?(solver_record_turn_anchor)
-//   - ???turn_to_angle 鐎圭偤妾弮瀣祮???target_angle
-//   - 濡剝瀚欓幗鍕剼婢剁鐦??? ???recog_ms
-//   - ???solver_apply_turn_drift_correction 鐠ф澘缍婃担宥夆偓鏄忕帆
-// 閻劋绨悳鏉挎簚鐟欏倸鐧? 缂傛牜鐖滈崳銊ユ▕ d_enc / 鐟欐帒瀹虫穱顔筋劀???d_ang / 瑜版帊缍呴弮鍫曟？ / 閺勵垰鎯侀幋鎰閺€鑸垫殐
-extern "C" void solver_test_turn_drift_cycle(float target_angle, uint32_t recog_ms)
-{
-    rt_kprintf("[TURN-DRIFT-TEST] === KEY1 trigger target=%.1f recog=%dms ===\n",
-                (double)target_angle, (int)recog_ms);
-    // 1. 濡剝瀚?execute_observation_turn() 閸忋儱褰? ???anchor
-    solver_record_turn_anchor();
-    // 2. 鐎圭偤妾弮瀣祮
-    turn_to_angle(target_angle);
-    // 3. 濡剝瀚欓幗鍕剼婢剁鐦???(娑撹崵鍤???sleep, 閺堢喖妫?PID 缁捐法鈻肩紒褏鐢???encoder 婢х偤鍣?
-    rt_thread_mdelay(recog_ms);
-    // 4. 瑜版帊缍?
-    solver_apply_turn_drift_correction("key1-test");
-    rt_kprintf("[TURN-DRIFT-TEST] === KEY1 cycle done ===\n");
-}
-#endif
-// 濞村鐦崗銉ュ經: main.c 閹稿鏁? #else 閸掑棙鏁拫鍐暏, 閸楁洜鍑界挧棰佺???turn_to_angle
-//   閻劋绨悳鏉挎簚妤犲矁鐦夋禒璇插閹笛嗩攽娑擃厾娈戦崡鏇燁偧鐟欐帒瀹抽弮瀣祮, 娑撳秷顔?anchor / 娑撳秴娆???/ 娑撳秴缍???
-//   ???[TURN-ONLY-TEST] 閺冦儱绻? rotated=1 鐞涖劎銇氶惇鐔烘畱鏉烆剙濮??? rotated=0 鐞涖劎銇氬鎻掓躬闂冨牆鈧厧鍞村▽鈥冲З
 extern "C" void solver_test_turn_angle_only(float target_angle)
 {
     rt_kprintf("[TURN-ONLY-TEST] === KEY1 #else trigger target=%.1f ===\n",
@@ -15182,11 +15007,6 @@ static MoveResult execute_return_target_visual_guided_float(float target_row_1ba
     int target_row_display = (int)(target_row_1based + 0.5f);
     int target_col_display = (int)(target_col_1based + 0.5f);
     MoveResult move_ret = MOVE_RESULT_ABORTED;
-    // 2026-06-02 fix: dock 閹峰娲栭崜宥夊櫢???trust 閸掓澘鐔€???(pct=100)
-    //   娑斿澧?LONG/SHORT 濞堥潧褰查懗鑺ュΩ KF 閸掑洤鍩?K=0.95 (LONG) ???K=0.83 (SHORT)
-    //   dock 閹峰娲???4+ grid 閺傛粌鎮滅粔璇插З, 鏉╁洣淇婃禒搴″З鏉烆喕绱扮拋鈺傛灘閸氭垹鐤粔顖濐嚖瀹割喛顫﹁ぐ鎾舵埂??????娴ｅ秶鐤???
-    //   闁插秶鐤???pct=100 ???R=0.25 ???K=0.88, ???5/29 娑斿澧?(???trust 鐠嬪啫瀹? 鐞涘奔璐熸稉鈧???
-    motion_set_follower_trust_pct(100);
     if (!semantic_execute_visual_guided_float(target_row_1based,
                                               target_col_1based,
                                               0u,
@@ -16067,12 +15887,6 @@ void SemanticSolver::solve_impl() {
                     rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 mode: %s",
                                 game_mode == 0 ? "Classic" : "Semantic");
                     if (game_mode != 0) buzzer_try_send(1);
-#if ENABLE_TURN_DRIFT_CORRECTION
-                    // Phase 0 鐟欏倸鐧傜€瑰本鍨? ???execute_observation_turn() 閸忋儱褰涚拋鏉跨秿???
-                    // 缂傛牜鐖???+ current_angle 闁挎氨鍋? 娣囶喗顒滈梽鈧摶杞板崕濠曞倻些, 閹跺﹨婧呯敮锕€娲???
-                    // 閺冨娴嗛崜宥囨畱閼割亜鎮? 閸愬秶鎴风紒顓炴倵缂侇厺鎹㈤崝???
-                    solver_apply_turn_drift_correction("phase0-recog-done");
-#endif
                     SDBG_LOG("[DIAG-12] before 2nd print_grid, game_mode=%d\n", game_mode);
                     print_grid();
                     SDBG_LOG("[DIAG-13] after 2nd print_grid, phase0 complete\n");
@@ -16454,11 +16268,6 @@ void SemanticSolver::solve_impl() {
                                (int)incoming_id,
                                (int)(rt_tick_get() - req_start));
                 }
-#if ENABLE_TURN_DRIFT_CORRECTION
-                // Phase 1 鐟欏倸鐧傜€瑰本鍨? 娣囶喗顒滈梽鈧摶杞板崕濠曞倻些, 閹跺﹨婧呯敮锕€娲栭崚鐗堟鏉烆剙澧犻懜顏勬倻,
-                // 閸愬秶鎴风紒顓炴倵???mark_semantic_observation_* / 閹恒劎顔堥崝銊ょ稊???
-                solver_apply_turn_drift_correction("phase1-recog-done");
-#endif
             }
             
             // 6. Update ID

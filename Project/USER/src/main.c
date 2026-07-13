@@ -168,25 +168,19 @@ static void position_loop_exp_prepare_move(float delta_x_cm, float delta_y_cm)
     int dx_grid = position_loop_exp_grid_delta_from_cm(delta_y_cm, GRID_Y_UNIT);
     int dy_grid = position_loop_exp_grid_delta_from_cm(delta_x_cm, GRID_X_UNIT);
     int euclid_sq = dx_grid * dx_grid + dy_grid * dy_grid;
-    int inherited_left;
-    int trust_pct;
 
     g_motion_profile_bucket = (euclid_sq <= SHORT_BUCKET_EUCLID_MAX_GRID_SQ)
                                 ? MOTION_BUCKET_SHORT
                                 : MOTION_BUCKET_NORMAL;
     g_speed_pid_direction = motion_speed_pid_dir_from_global_dxdy(dx_grid, dy_grid);
-    inherited_left = motion_get_inherited_angle_segments_remaining();
-    trust_pct = motion_trust_pct_for_segment(g_motion_profile_bucket, inherited_left > 0);
-    motion_set_follower_trust_pct(trust_pct);
-    LOG_I("[POS-EXP] prep dx_grid=%d dy_grid=%d bucket=%d speed_dir=%d trust=%d\r\n",
-          dx_grid, dy_grid, g_motion_profile_bucket, g_speed_pid_direction, trust_pct);
+    LOG_I("[POS-EXP] prep dx_grid=%d dy_grid=%d bucket=%d speed_dir=%d\r\n",
+          dx_grid, dy_grid, g_motion_profile_bucket, g_speed_pid_direction);
 }
 
 static void position_loop_exp_finish_move_segment(void)
 {
     g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
     g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
-    motion_consume_inherited_angle_protection();
     move_clear_segment_preview();
 }
 
@@ -901,13 +895,6 @@ void main(void)
     AbsTimingStats abs_timing_stats;
 
     abs_timing_stats_reset(&abs_timing_stats);
-//------------------------------------------------
-#if ENABLE_TURN_DRIFT_CORRECTION
-			current_angle_start_flag = 1;
-			motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
-			SysAnglePID_flag = 1;
-#endif
-
   //------------------------------------------------
     while (1)
     {
@@ -927,16 +914,6 @@ void main(void)
             //   g_depart_direction 设了之后立刻按 KEY5 启动发车, 方向生效
             //   二次发车时如果想再换方向, 重新按 KEY1 (覆盖上次设置, 不清)
             depart_direction_select(1, "KEY1", "BACK");  // 1=BACK/UP
-#elif ENABLE_TURN_DRIFT_CORRECTION
-            // 漂移补偿机制测试入口:
-            //   复刻 execute_observation_turn() 的 anchor 记录
-            //   + 调 turn_to_angle 实际旋转 (90 度, 模拟推箱子前转向箱子)
-            //   + 2000ms 延时模拟摄像头识别
-            //   + 调 solver_apply_turn_drift_correction 走归位
-            // 现场按一次按键1, 跑一个完整 cycle, 通过 sdbg 日志看
-            //   d_enc / d_ang / 归位时间 / 是否收敛
-            extern void solver_test_turn_drift_cycle(float target_angle, uint32_t recog_ms);
-            solver_test_turn_drift_cycle(90.0f, 1000u);
 #elif KEY_TURN_PID_DEBUG_ENABLED
             // 任务执行中单次角度旋转测试 (无 anchor / 无延时 / 无归位)
             // 现场按一次按键1, 走一次 turn_to_angle, 看 sdbg 日志:
@@ -1157,11 +1134,11 @@ void main(void)
             ipsPhone_show(IPS_X_LEFT, IPS_LINE23, BLACK, " ");
         }
 
-        /* 从动轮编码器调试：L=朝侧(C9/C10) R=朝前(B18/B19)，speed(位移cm) */
+        /* 四主动轮编码器调试，单位 pulse/5ms。 */
         ipsPhone_show(IPS_X_LEFT, IPS_LINE3, PINK,
-                      "FLW L:%d(%.1f) R:%d(%.1f)",
-                      encoder_Follower2_speed, follower_pulse_to_cm(encoder_data6_position),
-                      encoder_Follower1_speed, follower_pulse_to_cm(encoder_data5_position));
+                      "ENC %d/%d/%d/%d",
+                      encoder_Left_F_speed, encoder_Right_F_speed,
+                      encoder_Left_B_speed, encoder_Right_B_speed);
         /* 四轮解算 current_position 对比 */
         ipsPhone_show(IPS_X_LEFT, IPS_LINE4, PINK,
                       "POS x:%.1f y:%.1f a:%.1f",
@@ -1195,11 +1172,8 @@ void main(void)
                           abs_g1, abs_debug.abs_row, abs_debug.abs_col);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE6, YELLOW, "位姿:%s 角:%.1f",
                           pose_g1, current_angle);
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE7, CYAN,
-                          g_simple_kf.initialized ?
-                          "KF x:%.1f y:%.1f P:%.2f" :
-                          "KF --",
-                          g_simple_kf.x, g_simple_kf.y, g_simple_kf.P[0][0]);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE7, CYAN, "ODO x:%.1f y:%.1f",
+                          current_position.x, current_position.y);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE8, YELLOW, "解算:%d,%d->%d,%d %c",
                           solver_current_row, solver_current_col,
                           solver_next_target_row, solver_next_target_col, solver_next_dir);

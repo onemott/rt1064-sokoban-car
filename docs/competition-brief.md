@@ -144,7 +144,7 @@
 | `classic_try_bomb_unblock_*` | Classic / Semantic 中的 TNT 炸墙决策 | ✅ 已接入 assignment/path/chain/gain 规划链 |
 | `openartplus_map/main.py` | 全场地图识别、AprilTag 定位与绝对位姿上报 | ✅ 当前正式入口 |
 | `Project/CODE/solver_debug.{cpp,h}` | `sdbg_*` shell 命令、串口日志与批量地图验证 | ✅ 主力调试入口 |
-| `motion_model.c::g_simple_kf` | 摄像头、IMU 与编码器位置融合 | ✅ 运行中 |
+| `motion_model.c::PoseObserver` | 四主动轮里程计 + IMU 航向 + ABS 锚定/回放/残差修正 | ✅ 唯一正式位姿链 |
 | `execute_plan_step_by_step()` | Classic / Semantic / Bomb 统一比赛动作执行器 | ✅ Pure Pursuit 链已删除 |
 
 ---

@@ -2381,16 +2381,6 @@
               <FilePath>..\CODE\i_loop_ctrl.h</FilePath>
             </File>
             <File>
-              <FileName>simple_kf.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\CODE\simple_kf.c</FilePath>
-            </File>
-            <File>
-              <FileName>simple_kf.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\\CODE\\simple_kf.h</FilePath>
-            </File>
-            <File>
               <FileName>solver_debug.cpp</FileName>
               <FileType>8</FileType>
               <FilePath>..\CODE\solver_debug.cpp</FilePath>
@@ -4841,16 +4831,6 @@
               <FileName>i_loop_ctrl.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\i_loop_ctrl.h</FilePath>
-            </File>
-            <File>
-              <FileName>simple_kf.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\CODE\simple_kf.c</FilePath>
-            </File>
-            <File>
-              <FileName>simple_kf.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\\CODE\\simple_kf.h</FilePath>
             </File>
             <File>
               <FileName>solver_debug.cpp</FileName>

@@ -194,16 +194,12 @@ int encoder_Left_F_speed  = 0;
 int encoder_Right_F_speed = 0;
 int encoder_Left_B_speed  = 0;
 int encoder_Right_B_speed = 0;
-int encoder_Follower1_speed = 0;  // 右从动轮 朝前 (B18/B19)
-int encoder_Follower2_speed = 0;  // 左从动轮 朝侧 (C9/C10)
 
 int stop_encoder_data_gain = 10;
 int32 encoder_data1_position = 0;
 int32 encoder_data2_position = 0;
 int32 encoder_data3_position = 0;
 int32 encoder_data4_position = 0;
-int32 encoder_data5_position = 0;  // 右从动轮 朝前
-int32 encoder_data6_position = 0;  // 左从动轮 朝侧
 
 int8 go_flag=0;
 int set_speed = -100;
@@ -632,7 +628,7 @@ void Pid_Init(void)
 }
 
 void encoder_init(void) {
-  // 按 ENCODER_MODE_QUAD 总开关切换 6 路编码器 init (2026-06-27 增):
+  // 按 ENCODER_MODE_QUAD 总开关切换 4 路主动轮编码器 init (2026-06-27 增):
   //   0 = encoder_dir_init  (方向编码器, Count & Direction mode)
   //   1 = encoder_quad_init (真正交 mode, A/B 两相 4x 解码)
   // seekfree 库原 encoder_dir_init 是 encoder_quad_init 的空 shell wrapper (zf_qtimer.c:173-177),
@@ -644,26 +640,11 @@ void encoder_init(void) {
   encoder_quad_init(ENCODER_2, ENCODER_2_LSB, ENCODER_2_DIR);
   encoder_quad_init(ENCODER_3, ENCODER_3_LSB, ENCODER_3_DIR);
   encoder_quad_init(ENCODER_4, ENCODER_4_LSB, ENCODER_4_DIR);
-  
-#if !FOLLOWER_DISABLED
-  // Follower wheels encoders: ENCODER_5(右从动轮 朝前 B18/B19), ENCODER_6(左从动轮 朝侧 C9/C10)
-  //   2026-07-04: 加 FOLLOWER_DISABLED 保护. 从动轮已拆时不再初始化 ENCODER_5/6,
-  //   避免 encoder_quad_init 的 QTMR_Deinit+StartTimer 干扰 duct_fan_init 对 QTIMER4 ch0 的 PWM 配置.
-  encoder_quad_init(ENCODER_5, ENCODER_5_LSB, ENCODER_5_DIR);
-  encoder_quad_init(ENCODER_6, ENCODER_6_LSB, ENCODER_6_DIR);
-#endif
 #else
   encoder_dir_init(ENCODER_1, ENCODER_1_LSB, ENCODER_1_DIR);
   encoder_dir_init(ENCODER_2, ENCODER_2_LSB, ENCODER_2_DIR);
   encoder_dir_init(ENCODER_3, ENCODER_3_LSB, ENCODER_3_DIR);
   encoder_dir_init(ENCODER_4, ENCODER_4_LSB, ENCODER_4_DIR);
-  
-#if !FOLLOWER_DISABLED
-  // Follower wheels encoders: ENCODER_5(右从动轮 朝前 B18/B19), ENCODER_6(左从动轮 朝侧 C9/C10)
-  //   2026-07-04: 加 FOLLOWER_DISABLED 保护 (见上方 ENCODER_MODE_QUAD 分支同名注释).
-  encoder_dir_init(ENCODER_5, ENCODER_5_LSB, ENCODER_5_DIR);
-  encoder_dir_init(ENCODER_6, ENCODER_6_LSB, ENCODER_6_DIR);
-#endif
 #endif
 }
 extern volatile int temp_angle,temp_speed;
@@ -705,62 +686,15 @@ void PID_thread_entry_1(void *arg) {
     encoder_Right_F_speed = -encoder_get_count(ENCODER_1);
     encoder_Left_B_speed  = -encoder_get_count(ENCODER_4);
     encoder_Right_B_speed = -encoder_get_count(ENCODER_3);
-#if !FOLLOWER_DISABLED
-    // 2026-06-02 省赛: FOLLOWER_DISABLED=1 时整段不编译, 防止 EQEI 悬空采到随机脉冲污染
-    encoder_Follower1_speed = -encoder_get_count(ENCODER_5);  // 右从动轮 朝前 (B18/B19) 取反使推车向前为正
-    encoder_Follower2_speed =  encoder_get_count(ENCODER_6);  // 左从动轮 朝侧 (C9/C10)
-
-	if(func_abs(encoder_Follower1_speed)<=1)
-	{
-		encoder_Follower1_speed = 0;
-	}
-	if(func_abs(encoder_Follower2_speed)<=1)
-	{
-		encoder_Follower2_speed = 0;
-	}
-#else
-    // 省赛: 拆了从动轮, 强制 0 防止悬空噪声
-    encoder_Follower1_speed = 0;
-    encoder_Follower2_speed = 0;
-#endif
     encoder_data1_position += encoder_Left_F_speed;
     encoder_data2_position += encoder_Right_F_speed;
     encoder_data3_position += encoder_Left_B_speed;
     encoder_data4_position += encoder_Right_B_speed;
-#if !FOLLOWER_DISABLED
-    encoder_data5_position += encoder_Follower1_speed;  // 右从动轮 朝前
-    encoder_data6_position += encoder_Follower2_speed;  // 左从动轮 朝侧
-#else
-    // 省赛: 累加器保持 0, 不让悬空噪声累计
-    encoder_data5_position = 0;
-    encoder_data6_position = 0;
-#endif
-
-#if ENABLE_TURN_DRIFT_CORRECTION
-    // 漂移补偿独立累加: 绕开 FOLLOWER_DISABLED 保护, 单独读 ENCODER_5
-    // QTIMER 硬件, 累加到 semantic_solver_port.cpp 内部的
-    // s_turn_drift_enc5_sum 里。必须在 encoder_clear_count(ENCODER_5) 之前读,
-    // 否则读到 0。注意: 我们直接走 QTIMER, 不受 #if !FOLLOWER_DISABLED 屏蔽,
-    // 也不会污染 encoder_Follower1_speed (省赛下被强制 0 那是 KF 的事, 我们独立)
-    {
-        extern void solver_on_enc5_tick(int32_t delta);
-        int32_t _enc5_raw = encoder_get_count(ENCODER_5);
-        solver_on_enc5_tick(-_enc5_raw);  // 取反对齐 "推车向前为正" 约定
-    }
-#endif
 
     encoder_clear_count(ENCODER_1);
     encoder_clear_count(ENCODER_2);
     encoder_clear_count(ENCODER_3);
     encoder_clear_count(ENCODER_4);
-#if !FOLLOWER_DISABLED
-    // 2026-07-04: 加 FOLLOWER_DISABLED 保护. 从动轮已拆时不清 ENCODER_5/6 的 CNTR.
-    //   否则 encoder_clear_count(ENCODER_6) 每 5ms 清 QTIMER4 ch0 (C9) 的计数器,
-    //   导致 duct_fan 的 QTIMER4 ch0 PWM 永远计不到 COMP 值, OFLAG 不翻转, C9 无输出.
-    //   同理 ENCODER_5 清 QTIMER3 ch2 (B18). 拆从动轮后这两个 CNTR 不需要清.
-    encoder_clear_count(ENCODER_5);
-    encoder_clear_count(ENCODER_6);
-#endif
 
     pid_tuning_control_pre_update();
 	

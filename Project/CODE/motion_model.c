@@ -47,135 +47,8 @@ volatile AccelOdomState g_accel_odom = {0};
 uint8_t position_integration_enabled = 1;
 float g_target_board_offset_deg = 180.0f;
 
-// 简化卡尔曼滤波器实例
-SimpleKF_t g_simple_kf = {0};
-#if !FOLLOWER_DISABLED
-static int32_t s_follower5_last = 0;
-static int32_t s_follower6_last = 0;
-#endif
 static float s_encoder_vx_body_cmps = 0.0f;  // 编码器反解的车体纵向速度(cm/s)
 static float s_encoder_vy_body_cmps = 0.0f;  // 编码器反解的车体横向速度(cm/s)
-static float s_wheel_disp_x_cm = 0.0f;  // 轮速累加位移（全局 X，cm），update 时与编码器对比
-static float s_wheel_disp_y_cm = 0.0f;  // 轮速累加位移（全局 Y，cm）
-
-// ============================================================
-// 从动轮信任度覆写 (2026-06-01 升级为运行期可调)
-// ============================================================
-// 物理含义：
-//   KF 稳态增益 K = P / (P + R)，对 R 单调反比。
-//   改 R 等价于"调整 KF 对从动轮量测的信任度"：
-//     R ↑ → K ↓ → KF 少采纳从动轮，多用主动轮推算
-//     R ↓ → K ↑ → KF 多采纳从动轮，少用主动轮推算
-//
-// 公式推导：
-//   设 pct ∈ (0, ∞) 为"相对现状的信任度百分比"，现状 pct=100。
-//   R_eff = R_baseline × (100 / pct)，pct→0 时 R→∞ → K→0
-//
-// 调用入口：
-//   - apply_follower_trust_override()  编译期入口 (simple_kf_init 之后)
-//   - motion_set_follower_trust_pct()  运行期入口 (不改 KF 状态, 仅重写 R)
-//
-// 关闭时（OVERRIDE=0）：
-//   整段函数体被预处理器消解，编译器看不到任何有效代码。
-//   调用点仍存在但被内联成 no-op，对运行时零影响。
-// ============================================================
-
-// 运行期 trust (初值 = FOLLOWER_TRUST_PCT, 永远跟 KF init 时同步)
-static int g_runtime_trust_pct = FOLLOWER_TRUST_PCT;
-
-// 把给定的 pct 实际写入 KF 的 R_follower_diag. 纯函数, 不重置 KF 状态.
-static inline void write_trust_pct_to_kf(SimpleKF_t *kf, int pct)
-{
-    if (!kf) return;
-    // R_baseline = 0.25, 与 simple_kf_init 中的 R_follower_diag 默认值一致
-    // 若 simple_kf_init 中的 0.25 被改，这里也要同步改
-    const float r_baseline = 0.25f;
-    // pct=0 时 (100/pct) 除零，用 1e9 模拟 R→∞ → K→0
-    const float scale = (pct > 0) ? (100.0f / (float)pct) : 1.0e9f;
-    kf->R_follower_diag[0] = r_baseline * scale;
-    kf->R_follower_diag[1] = r_baseline * scale;
-}
-
-// 编译期入口: simple_kf_init 之后调用一次, 把 FOLLOWER_TRUST_PCT 写进 KF.
-// OVERRIDE=0 时整段编译为 no-op, 行为跟现状一致.
-static inline void apply_follower_trust_override(SimpleKF_t *kf)
-{
-#if FOLLOWER_TRUST_OVERRIDE
-    if (!kf) return;
-    g_runtime_trust_pct = FOLLOWER_TRUST_PCT; // 同步运行期
-    write_trust_pct_to_kf(kf, g_runtime_trust_pct);
-#else
-    (void)kf;
-#endif
-}
-
-// --- Adaptive Trust 运行期 API ---
-
-void motion_set_follower_trust_pct(int pct)
-{
-    if (pct < 0) pct = 0;
-    g_runtime_trust_pct = pct;
-    if (g_simple_kf.initialized) {
-        write_trust_pct_to_kf(&g_simple_kf, pct);
-    }
-}
-
-int motion_get_follower_trust_pct(void)
-{
-    return g_runtime_trust_pct;
-}
-
-const char* motion_trust_pct_name(int pct)
-{
-    if (pct == FOLLOWER_TRUST_PCT_LONG)              return "LONG";
-    if (pct == FOLLOWER_TRUST_PCT_SHORT)             return "SHORT";
-    if (pct == FOLLOWER_TRUST_PCT_NORMAL)            return "NORMAL";
-    if (pct == FOLLOWER_TRUST_PCT_INHERITED_ANGLE)   return "INHERITED";
-    static char buf[16];
-    rt_snprintf(buf, sizeof(buf), "CUSTOM(%d)", pct);
-    return buf;
-}
-
-// --- Inherited-Angle 保护段计数 (二次发车后) ---
-
-static int g_inherited_angle_segments_remaining = 0;
-
-void motion_arm_inherited_angle_protection(void)
-{
-#if INHERITED_ANGLE_PROTECTION_SEGMENTS > 0
-    g_inherited_angle_segments_remaining = INHERITED_ANGLE_PROTECTION_SEGMENTS;
-#endif
-}
-
-int motion_get_inherited_angle_segments_remaining(void)
-{
-    return g_inherited_angle_segments_remaining;
-}
-
-void motion_consume_inherited_angle_protection(void)
-{
-    if (g_inherited_angle_segments_remaining > 0) {
-        g_inherited_angle_segments_remaining--;
-    }
-}
-
-int motion_trust_pct_for_segment(int bucket, int is_inherited_angle_segment)
-{
-#if INHERITED_ANGLE_PROTECTION_SEGMENTS > 0
-    if (is_inherited_angle_segment) {
-        return FOLLOWER_TRUST_PCT_INHERITED_ANGLE;
-    }
-#endif
-    switch (bucket) {
-        case MOTION_BUCKET_LONG:  return FOLLOWER_TRUST_PCT_LONG;
-        case MOTION_BUCKET_SHORT: return FOLLOWER_TRUST_PCT_SHORT;
-        case MOTION_BUCKET_NORMAL:
-        default:                   return FOLLOWER_TRUST_PCT_NORMAL;
-    }
-}
-
-
-
 void target_board_offset_init(float offset_deg)
 {
     g_target_board_offset_deg = offset_deg;
@@ -202,7 +75,7 @@ int g_motion_profile_bucket = MOTION_BUCKET_NORMAL;  // 0=normal / 1=long / 2=sh
 int g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
 // 2026-06-13 [visual-guide-dynamic-bucket] move_to_position_internal 主循环按 dist 算出的当前生效桶
 //   主函数 (move_to_grid_visual_guided_float) 在段 REACHED 时读这个值 (P0-fix-3 odom 复位逻辑).
-//   不重写 g_motion_profile_bucket, 也不触发 trust 重写 (避免 KF R 抖动).
+//   不重写 g_motion_profile_bucket.
 int g_last_effective_bucket = MOTION_BUCKET_NORMAL;
 
 extern char solver_next_dir;
@@ -396,21 +269,21 @@ float last_body_vx = 0.0f, last_body_vy = 0.0f, last_body_omega = 0.0f;
 //         横向调参直接改 grid 横向 cell 即可, grid 是更细粒度调参面).
 MotionProfileConfig g_profile_grid[3][2] = {
 //    // bucket = MOTION_BUCKET_NORMAL (NORMAL x FWD_BACK / NORMAL x LATERAL)
-//    { {2.0f, 2.6f, 1.8f, 8.0}, {2.0f, 2.6f, 1.8f, 8.0} },
-//    // bucket = MOTION_BUCKET_LONG   (LONG x FWD_BACK / LONG x LATERAL)
-//    { {2.0f, 2.6f, 1.8f, 8.0}, {2.0f, 2.6f, 1.8f, 8.0} },
-//    // bucket = MOTION_BUCKET_SHORT  (SHORT x FWD_BACK / SHORT x LATERAL)
-//    { {1.5f, 2.0f, 1.5f, 0.0}, {1.5f, 2.0f, 1.5f, 0.0} },
+    { {2.0f, 2.6f, 1.8f, 8.0}, {2.0f, 2.6f, 1.8f, 8.0} },
+    // bucket = MOTION_BUCKET_LONG   (LONG x FWD_BACK / LONG x LATERAL)
+    { {2.0f, 2.6f, 1.8f, 8.0}, {2.0f, 2.6f, 1.8f, 8.0} },
+    // bucket = MOTION_BUCKET_SHORT  (SHORT x FWD_BACK / SHORT x LATERAL)
+    { {1.5f, 2.0f, 1.5f, 0.0}, {1.5f, 2.0f, 1.5f, 0.0} },
 
+
+
+    /*
+    // bucket = MOTION_BUCKET_NORMAL (NORMAL x FWD_BACK / NORMAL x LATERAL)
     { {0.2f, 0.5f, 0.5f, 0.0},{0.2f, 0.5f, 0.5f, 0.0} },
     // bucket = MOTION_BUCKET_LONG   (LONG x FWD_BACK / LONG x LATERAL)
     { {0.2f, 0.5f, 0.5f, 0.0}, {0.2f, 0.5f, 0.5f, 0.0} },
     // bucket = MOTION_BUCKET_SHORT  (SHORT x FWD_BACK / SHORT x LATERAL)
     { {0.2f, 0.5f, 0.5f, 0.0}, {0.2f, 0.5f, 0.5f, 8.0} },
-
-    /*
-    // bucket = MOTION_BUCKET_NORMAL (NORMAL x FWD_BACK / NORMAL x LATERAL)
-
 
     */
 };
@@ -650,18 +523,8 @@ static void fill_direct_pose_snapshot_locked(ObserverPose *pose, uint32_t tick_m
         return;
     }
 
-#if POSITION_SOURCE_KF_ENABLED
-    if (simple_kf_is_initialized(&g_simple_kf)) {
-        pose->x_cm = simple_kf_get_x(&g_simple_kf);
-        pose->y_cm = simple_kf_get_y(&g_simple_kf);
-    } else {
-        pose->x_cm = current_position.x;
-        pose->y_cm = current_position.y;
-    }
-#else
     pose->x_cm = current_position.x;
     pose->y_cm = current_position.y;
-#endif
     pose->theta_deg = wrap_angle_deg(current_angle);
     pose->vx_body_cmps = position_integration_enabled ? s_encoder_vx_body_cmps : 0.0f;
     pose->vy_body_cmps = position_integration_enabled ? s_encoder_vy_body_cmps : 0.0f;
@@ -1479,13 +1342,9 @@ static void pose_observer_publish_locked(void)
 {
     if (POSE_OBSERVER_ENABLED) {
         observer_pose = g_pose_observer.pose_now;
-#if !FOLLOWER_AS_ODOM_CURRENT
-        // 默认: observer_pose 反向写 current_position (4 主动轮解算来源)
-        // [follower-as-odom 2026-06-03] 新路径: 从动轮积分直接喂 current_position,
-        //   observer_pose 不再覆盖, 位置环读到的就是从动轮实测积分.
+        // observer_pose 反向写 current_position，保持四主动轮 + ABS 观测器单一位姿源。
         current_position.x = observer_pose.x_cm;
         current_position.y = observer_pose.y_cm;
-#endif
     }
 }
 
@@ -1958,20 +1817,6 @@ float pulse_to_regular(float pulse) {
     return wheel_omega;
 }
 
-float follower_pulse_to_cm(int32 pulses) {
-#if !FOLLOWER_DISABLED
-    // Direct-contact follower wheel: no motor gear train.
-    // Input: encoder pulse count (accumulated over any interval)
-    // Output: linear displacement in cm
-    // FOLLOWER_PULSE_TO_CM = π * 5.8cm / 1024 ≈ 0.01779 cm/pulse
-    return (float)pulses * FOLLOWER_PULSE_TO_CM;
-#else
-    // 2026-06-02 省赛: 拆了从动轮, 此函数不会被调用, 保留定义以满足 .h:629 extern
-    (void)pulses;
-    return 0.0f;
-#endif
-}
-
 static inline float clamp_rpm(float rpm) {
     return func_limit_ab(rpm, -MAX_WHEEL_RPM, MAX_WHEEL_RPM);
 }
@@ -2026,8 +1871,8 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
     v_fwd = body_fwd * motion_body_fwd_correction(body_fwd);     // 硬件方向补偿 * 物理参数修正
     v_left = body_left * motion_body_left_correction(body_left); // 硬件方向补偿 * 物理参数修正
 
-    s_encoder_vx_body_cmps = v_fwd * 100.0f;  // m/s → cm/s，喂给位姿观测器/KF
-    s_encoder_vy_body_cmps = v_left * 100.0f; // m/s → cm/s，喂给位姿观测器/KF
+    s_encoder_vx_body_cmps = v_fwd * 100.0f;  // m/s → cm/s，喂给位姿观测器
+    s_encoder_vy_body_cmps = v_left * 100.0f; // m/s → cm/s，喂给位姿观测器
 
     if (POSE_OBSERVER_ENABLED) {
         pose_observer_predict(position_integration_enabled ? (v_fwd * 100.0f) : 0.0f,
@@ -2047,43 +1892,6 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
         rt_hw_interrupt_enable(level);
     }
 
-    // [follower-as-odom 2026-06-03] 从动轮 5/6 编码器积分 → current_position 唯一来源
-    //   5ms 周期, 跟 observer.predict 同步; 旋转期间自动跳过 (position_integration_enabled = 0).
-    //   符号约定沿用 simple_kf_update_from_follower (motion_model.c:4226-4227):
-    //     5 号朝前 (enc_fwd), 6 号朝侧 (enc_left), 旋转 (fwd,left) -> (x_global,y_global).
-    //   KF 不参与此路径: KF.predict 继续跑 (见下面 if 块), 状态不影响 current_position.
-#if !FOLLOWER_DISABLED && FOLLOWER_AS_ODOM_CURRENT
-    if (position_integration_enabled) {
-        rt_base_t level = rt_hw_interrupt_disable();
-        int32_t d5 = encoder_data5_position - s_follower5_last;
-        int32_t d6 = encoder_data6_position - s_follower6_last;
-        s_follower5_last = encoder_data5_position;
-        s_follower6_last = encoder_data6_position;
-        float dx_local = follower_pulse_to_cm(d5); // 5 号朝前
-        float dy_local = follower_pulse_to_cm(d6); // 6 号朝侧
-        float theta_rad = current_angle * DEGREE_TO_RAD;
-        float c = cosf(theta_rad);
-        float s = sinf(theta_rad);
-        current_position.x += dx_local * s + dy_local * c;
-        current_position.y += dx_local * c - dy_local * s;
-        rt_hw_interrupt_enable(level);
-    }
-#endif
-
-    // 简化卡尔曼滤波器预测步（5ms 周期，仅 x/y，角度由陀螺仪独立给定）
-    if (simple_kf_is_initialized(&g_simple_kf) && position_integration_enabled) {
-        float dt_s = (dt > 0.0f) ? dt : CONTROL_LOOP_DT;
-        float vx = v_fwd * 100.0f;
-        float vy = v_left * 100.0f;
-        simple_kf_predict(&g_simple_kf, vx, vy, current_angle, dt_s);
-
-        // 累加轮速位移（全局坐标），供量测更新对比编码器位移
-        float theta_rad = current_angle * DEGREE_TO_RAD;
-        float cos_t = cosf(theta_rad);
-        float sin_t = sinf(theta_rad);
-        s_wheel_disp_x_cm += (vx * sin_t + vy * cos_t) * dt_s;
-        s_wheel_disp_y_cm += (vx * cos_t - vy * sin_t) * dt_s;
-    }
 }
 
 // --- Mecanum Control ---
@@ -2688,8 +2496,8 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             // 2026-06-13 [visual-guide-dynamic-bucket] 视觉引导段式闭环 (move_to_position_internal
             //   主循环, 20ms tick) 按 dist 动态切桶: dist² ≤ SHORT_BUCKET_EUCLID_MAX_GRID_SQ * GRID_X_UNIT²
             //   (即 dist ≤ √800 ≈ 28.28cm = 1 格斜对角 20√2 cm) → effective_bucket = SHORT, 否则沿用
-            //   g_motion_profile_bucket. 不重写 g_motion_profile_bucket 也不触发 trust 重写
-            //   (避免 KF R 抖动, 视觉引导段闭环要的就是稳定). 死区 / KD 选择继续读
+            //   g_motion_profile_bucket. 不重写 g_motion_profile_bucket，保持视觉引导段闭环稳定。
+            //   死区 / KD 选择继续读
             //   effective_bucket; 速度曲线则使用段初固定 profile_cfg.
             const float vis_guide_threshold_sq = (float)SHORT_BUCKET_EUCLID_MAX_GRID_SQ *
                                                  GRID_X_UNIT * GRID_X_UNIT;
@@ -3545,27 +3353,6 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             }
 
             pose_observer_reset(abs_x_cm, abs_y_cm, current_angle);
-            // 段前: KF + FLW 基线跟 ABS 同步 (跟 set_current_position_from_abs_grid 一致)
-            //   让 g_simple_kf.x/y 跟 current_position 在段前完全对齐
-            {
-                rt_base_t level = rt_hw_interrupt_disable();
-                simple_kf_init(&g_simple_kf, abs_x_cm, abs_y_cm);
-#if !FOLLOWER_DISABLED
-                apply_follower_trust_override(&g_simple_kf);
-                s_follower5_last = encoder_data5_position;
-                s_follower6_last = encoder_data6_position;
-#endif
-#if FOLLOWER_AS_ODOM_CURRENT
-                // [follower-as-odom 2026-06-03] 段前 ABS reset 直接同步 current_position.
-                //   pose_observer_publish_locked 在 5ms 周期被 #if 跳过 (新模式让位给
-                //   从动轮积分), 段前显式补齐: 段起点 = ABS, 段内从动轮积分从 0 增量开始
-                //   (s_follower5/6_last 上面已重置到当前编码器值). 原流程 (本宏=0) 行为
-                //   完全一致: observer_pose 通过 publish_locked 写回 current_position.
-                current_position.x = abs_x_cm;
-                current_position.y = abs_y_cm;
-#endif
-                rt_hw_interrupt_enable(level);
-            }
             {
                 char abs_x_buf[12];
                 char abs_y_buf[12];
@@ -3657,11 +3444,11 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 #endif
 
         if (review_state == VISUAL_GUIDE_REVIEW_REACHED) {
-            // [P0-fix-3 2026-06-02] 短段完成后 odom / EKF 校正
+            // [P0-fix-3 2026-06-02] 短段完成后 odom 校正
             //   背景: 短段 (g_motion_profile_bucket == MOTION_BUCKET_SHORT) 执行过程中
             //         可能因为 PD 过激 (即便加了 P0-1 deadband) 仍残留 1-2cm odom 漂移.
             //         debug3 (9,2) 段 46 拍震荡后续 (2.75, 2.00) 长段就走偏了, 偏差 18cm 触发 STALE_ABS.
-            //   修法: 段 REACHED 时读最新 committed ABS, 用它重置 observer + KF + 编码器基线.
+            //   修法: 段 REACHED 时读最新 committed ABS, 用它重置 observer.
             //         跟 line 3164 段前 reset 用的是同一逻辑, 但时机改在"段后", 抹掉本段漂移.
             //   触发条件: 短段桶才需要; 默认段 odom 稳, 不强制 reset 避免引入 ABS 噪声.
             //   容错: ABS 拿不到时跳过 (post_check 阶段不更新 commit snapshot 时发生, 极少见).
@@ -3675,20 +3462,6 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                     float abs_x_cm = post_reset_snap.abs_col * GRID_X_UNIT;
                     float abs_y_cm = post_reset_snap.abs_row * GRID_Y_UNIT;
                     pose_observer_reset(abs_x_cm, abs_y_cm, current_angle);
-                    rt_base_t level2 = rt_hw_interrupt_disable();
-                    simple_kf_init(&g_simple_kf, abs_x_cm, abs_y_cm);
-#if !FOLLOWER_DISABLED
-                    apply_follower_trust_override(&g_simple_kf);
-                    s_follower5_last = encoder_data5_position;
-                    s_follower6_last = encoder_data6_position;
-#endif
-#if FOLLOWER_AS_ODOM_CURRENT
-                    // [follower-as-odom 2026-06-03] 短段后 ABS reset 同步 current_position
-                    //   (语义跟 3340 处段前 reset 一致, 抹掉本段从动轮累积漂移)
-                    current_position.x = abs_x_cm;
-                    current_position.y = abs_y_cm;
-#endif
-                    rt_hw_interrupt_enable(level2);
                     LOG_I("[VIS_GUIDE] [P0-fix-3] short-seg odom reset ABS=(%d,%d)cm seq=%u\n",
                                (int)abs_x_cm, (int)abs_y_cm,
                                (unsigned int)post_reset_snap.seq);
@@ -4065,20 +3838,6 @@ void set_current_position_from_grid(int row, int col) {
     accel_odom_reset();
 #endif
 
-    // 初始化简化卡尔曼滤波器（关中断防止 ISR 并发访问 KF）
-    {
-        rt_base_t level = rt_hw_interrupt_disable();
-        simple_kf_init(&g_simple_kf, current_position.x, current_position.y);
-        // 从动轮信任度覆写：仅在 OVERRIDE=1 时生效, 关闭时编译为 no-op
-        // 详见 motion_model.h 顶部说明和 apply_follower_trust_override 定义
-#if !FOLLOWER_DISABLED
-        apply_follower_trust_override(&g_simple_kf);
-        s_follower5_last = encoder_data5_position;
-        s_follower6_last = encoder_data6_position;
-#endif
-        rt_hw_interrupt_enable(level);
-    }
-
     // 方案B：pos_reset 语义是"我确认从这个网格出发"，此时理应让陀螺仪角度积分开始工作，
     // 否则 Angle PID 误差恒为 0，车身不会自稳。只置 1，不清 0，避免干扰运行时的其他关闭流程。
     // 同时打开 SysAnglePID_flag，保证两个开关同时生效才能真正自稳。
@@ -4109,21 +3868,6 @@ void set_current_position_from_abs_grid(float row_1based, float col_1based) {
     accel_odom_reset();
 #endif
 
-    // 初始化简化卡尔曼滤波器（关中断防止 ISR 并发访问 KF）
-    {
-        rt_base_t level = rt_hw_interrupt_disable();
-        simple_kf_init(&g_simple_kf, current_position.x, current_position.y);
-        // 从动轮信任度覆写：仅在 OVERRIDE=1 时生效, 关闭时编译为 no-op
-        // 详见 motion_model.h 顶部说明和 apply_follower_trust_override 定义
-#if !FOLLOWER_DISABLED
-        apply_follower_trust_override(&g_simple_kf);
-        s_follower5_last = encoder_data5_position;
-        s_follower6_last = encoder_data6_position;
-#endif
-        rt_hw_interrupt_enable(level);
-    }
-
-
     {
         rt_base_t level = rt_hw_interrupt_disable();
         current_angle_start_flag = 1;
@@ -4139,33 +3883,29 @@ void set_current_position_from_abs_grid(float row_1based, float col_1based) {
 }
 
 // 二次发车里程计对齐 (2026-06-01)
-//   - 清零 encoder_data1~6_position (4 主驱动 + 2 从动) 到 0
-//   - reset pose observer + simple KF + 从动轮基线 s_follower5/6_last
+//   - 清零四主动轮 encoder_data1~4_position
+//   - reset pose observer
 //   - 不动 current_angle (用户要求继承第一关完成后的航向)
 //
 // 整体效果: 二次发车起跑时里程计状态与"开机后第一次发车"完全对齐,
-// 消除 fallback (无 fresh ABS) 路径下编码器累加器和 KF P 协方差的累积残留。
+// 消除 fallback (无 fresh ABS) 路径下编码器累加器的累积残留。
 //
 // 调用时机: start_zone_handoff_prepare_for_restart() (serial_uart.c),
 // 此时 current_position 已经是 dock 网格中心 (返航动作已设过去),
 // 车已经停在发车区。
 void reset_odometry_for_second_departure(void)
 {
-    // 1. 清零 6 个编码器累加器 (PID_thread_entry_1 每 5ms 写,必须关中断)
+    // 1. 清零四主动轮编码器累加器 (PID_thread_entry_1 每 5ms 写,必须关中断)
     {
         rt_base_t level = rt_hw_interrupt_disable();
         encoder_data1_position = 0;
         encoder_data2_position = 0;
         encoder_data3_position = 0;
         encoder_data4_position = 0;
-#if !FOLLOWER_DISABLED
-        encoder_data5_position = 0;
-        encoder_data6_position = 0;
-#endif
         rt_hw_interrupt_enable(level);
     }
 
-    // 2. Reset pose observer + simple KF + 从动轮 last 基线
+    // 2. Reset pose observer
     //    current_position 已经是 dock 网格中心; current_angle 故意不动
     if (POSE_OBSERVER_ENABLED) {
         pose_observer_reset(current_position.x, current_position.y, current_angle);
@@ -4173,16 +3913,6 @@ void reset_odometry_for_second_departure(void)
 #if ACCEL_ODOM_ENABLED
     accel_odom_reset();
 #endif
-    {
-        rt_base_t level = rt_hw_interrupt_disable();
-        simple_kf_init(&g_simple_kf, current_position.x, current_position.y);
-#if !FOLLOWER_DISABLED
-        apply_follower_trust_override(&g_simple_kf);
-        s_follower5_last = encoder_data5_position;  // 已经是 0
-        s_follower6_last = encoder_data6_position;  // 已经是 0
-#endif
-        rt_hw_interrupt_enable(level);
-    }
 
     // 3. 保持陀螺仪/角度 PID flag 开 (与 set_current_position_from_abs_grid 一致)
     {
@@ -4193,16 +3923,9 @@ void reset_odometry_for_second_departure(void)
         rt_hw_interrupt_enable(level);
     }
 
-    LOG_I("[ODO-RESET] second departure: encoders=0, KF/observer reset, "
+    LOG_I("[ODO-RESET] second departure: encoders=0, observer reset, "
                "pos=(%.1f,%.1f) angle=%d (KEPT)\n",
                current_position.x, current_position.y, (int)current_angle);
-
-    // 2026-06-01: 二次发车后, current_angle 继承值可能含 IMU 累积漂移
-    // (整个关卡一推过箱子 + 转弯 + 长推的累加). 开启"继承航向"保护段
-    // 让首 N 段 (宏 INHERITED_ANGLE_PROTECTION_SEGMENTS) 强制用
-    // FOLLOWER_TRUST_PCT_INHERITED_ANGLE (默认 150, 折中信任度),
-    // 之后按桶号 (normal/long/short) 自动恢复. 宏=0 时本行为整体关闭.
-    motion_arm_inherited_angle_protection();
 }
 
 void move_debug(int argc, char** argv) {
@@ -4214,56 +3937,6 @@ void move_debug(int argc, char** argv) {
     }
 }
 MSH_CMD_EXPORT(move_debug, manual grid move debug);
-
-void simple_kf_update_from_follower(void)
-{
-#if !FOLLOWER_DISABLED
-    if (!simple_kf_is_initialized(&g_simple_kf)) {
-        return;
-    }
-
-    // 编码器增量（车体坐标系，自上次调用以来的位移）
-    int32_t delta5 = encoder_data5_position - s_follower5_last;
-    int32_t delta6 = encoder_data6_position - s_follower6_last;
-
-    // 轮速累加位移（同一时间段内，全局坐标）
-    float wheel_dx = s_wheel_disp_x_cm;
-    float wheel_dy = s_wheel_disp_y_cm;
-
-    // 始终重置累加器和编码器基线，避免恢复积分后出现累积大跳变
-    s_wheel_disp_x_cm = 0.0f;
-    s_wheel_disp_y_cm = 0.0f;
-    s_follower5_last = encoder_data5_position;
-    s_follower6_last = encoder_data6_position;
-
-    // 旋转期间暂停 KF 量测更新，避免协方差 P 被反复缩减
-    if (!position_integration_enabled) {
-        return;
-    }
-
-    float enc_fwd = follower_pulse_to_cm(delta5);
-    float enc_left = follower_pulse_to_cm(delta6);
-
-    // 编码器位移转到全局坐标系
-    float theta_rad = current_angle * DEGREE_TO_RAD;
-    float cos_t = cosf(theta_rad);
-    float sin_t = sinf(theta_rad);
-    float enc_dx = enc_fwd * sin_t + enc_left * cos_t;
-    float enc_dy = enc_fwd * cos_t - enc_left * sin_t;
-
-    // KF 量测更新：编码器位移 vs 轮速位移，H=I
-    simple_kf_update_displacement(&g_simple_kf, enc_dx, enc_dy, wheel_dx, wheel_dy);
-#else
-    // 2026-06-02 省赛: FOLLOWER_DISABLED=1, 拆了从动轮, KF 不再采纳从动轮量测
-    // 函数保留是因为 .h:606 声明 + extern API, 链接需要; 实际效果 no-op
-    (void)0;
-#endif
-}
-
-const SimpleKF_t* simple_kf_get_pose(void)
-{
-    return &g_simple_kf;
-}
 
 void pos_status(void) {
     const ObserverPose *pose = motion_pose_get();
@@ -4285,12 +3958,6 @@ void pos_status(void) {
     LOG_I("ABS Policy: replay=%d ms, correction_gain_x100=%d\n",
                ABS_FIXED_REPLAY_DELAY_MS,
                (int)(ABS_FIXED_CORRECTION_GAIN * 100.0f));
-    if (simple_kf_is_initialized(&g_simple_kf)) {
-        LOG_I("SimpleKF: X=%d, Y=%d (cm)\n",
-                   (int)g_simple_kf.x, (int)g_simple_kf.y);
-    } else {
-        LOG_I("SimpleKF: NOT initialized\n");
-    }
 }
 MSH_CMD_EXPORT(pos_status, get current position status);
 
@@ -4319,23 +3986,6 @@ void pos_goto(int argc, char** argv) {
     }
 }
 MSH_CMD_EXPORT(pos_goto, move to target grid);
-
-void trust_set(int argc, char** argv) {
-    if (argc < 2) {
-        LOG_I("Usage: trust_set <pct>  e.g. trust_set 300\n");
-        LOG_I("  presets: LONG=%d SHORT=%d NORMAL=%d INHERITED=%d DEFAULT=%d\n",
-                   FOLLOWER_TRUST_PCT_LONG, FOLLOWER_TRUST_PCT_SHORT,
-                   FOLLOWER_TRUST_PCT_NORMAL, FOLLOWER_TRUST_PCT_INHERITED_ANGLE,
-                   FOLLOWER_TRUST_PCT);
-        LOG_I("  current: %d (%s)\n",
-                   motion_get_follower_trust_pct(),
-                   motion_trust_pct_name(motion_get_follower_trust_pct()));
-        return;
-    }
-    int pct = atoi(argv[1]);
-    motion_set_follower_trust_pct(pct);
-}
-MSH_CMD_EXPORT(trust_set, Set follower trust pct at runtime: trust_set <pct>);
 
 void pose_observer_switch(int argc, char** argv)
 {

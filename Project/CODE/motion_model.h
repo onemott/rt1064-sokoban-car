@@ -4,7 +4,6 @@
 #include "common.h"
 #include "PID.h"
 #include "matrix_math.h"
-#include "simple_kf.h"
 
 // ============================================================================
 // ENCODER_MODE_QUAD — 编码器模式总开关 (2026-06-27 增).
@@ -40,11 +39,6 @@ extern "C" {
 // Note 2: VIS_GUIDE_DEBUG_PURE_MODE / MOVE_EXIT_MODE macros are individually
 //         lifted to Sec 1. Their #if conditional blocks
 //         stay in place (C preprocessor sees them globally, order-independent).
-//
-// Note 3: #if FOLLOWER_DISABLED block (POSITION_SOURCE_KF_ENABLED /
-//         FOLLOWER_TRUST_PCT_*) stays in place (FOLLOWER_DISABLED macro
-//         is already at the top of this file).
-
 // ----------------------------------------------------------------------------
 // SECTION 1: Mode Switches (POSE_OBSERVER / MOVE_EXIT / VIS_GUIDE_DEBUG)
 // ----------------------------------------------------------------------------
@@ -116,7 +110,7 @@ extern "C" {
 
 // [strict-inner-pd 2026-06-03] 严格独立 PD 副轴参数 (用户自行调, 默认给保守值, 不动 POS_KP/POS_KD)
 //   Y_KP/Y_KD: 默认跟主轴共享 POS_KP/POS_KD, 用户可改成独立值 (例如想让副轴更激进拉回)
-//   Y_VEL_CLAMP: 副轴 v_y 独立限幅, 防止 Y 跳变 (KF reseed / observer 量测更新 / 编码器尖刺) 时 v_y 爆炸
+//   Y_VEL_CLAMP: 副轴 v_y 独立限幅, 防止 Y 跳变 (observer 量测更新 / 编码器尖刺) 时 v_y 爆炸
 //                推荐范围 0.2-0.4 m/s, 默认 0.3 m/s
 //   Y_DEADBAND_CM: 副轴死区, 0=严格锁 (任何漂移都响应), 0.7=容忍噪声 (跟主轴死区一致)
 //                  [2026-06-03 审查修复 A1] 默认 0.7cm (POS_DEADBAND_CM_NORMAL) 修车到位抖
@@ -172,8 +166,6 @@ extern "C" {
 #define DRIVEN_GEAR_TEETH   (70.0f)
 #define ENCODER_GEAR_TEETH  (30.0f) // M Model Encoder Gear
 #define GEAR_RATIO          (DRIVEN_GEAR_TEETH / MOTOR_GEAR_TEETH) // 5.0
-#define FOLLOWER_WHEEL_DIAMETER_CM  (5.8f)
-#define FOLLOWER_PULSE_TO_CM        ((My_PI * FOLLOWER_WHEEL_DIAMETER_CM) / ENCODER_LINES)
 #define MAX_WHEEL_RPM       (8000.0f)
 
 
@@ -202,7 +194,6 @@ extern "C" {
 // ----------------------------------------------------------------------------
 // SECTION 4: Position Loop
 // ----------------------------------------------------------------------------
-#define INHERITED_ANGLE_PROTECTION_SEGMENTS  (2)     // 二次发车后强制 INHERITED_ANGLE 的段数, 0=关闭
 #define POS_KP      (-0.30f)   // 将位置误差(cm)映射为平移速度修正的比例增益
 #define POS_KD      (-0.05f)  // 将误差变化率映射为平移速度修正的微分增益
 #define POS_TOLERANCE (0.707f)  // 到位容差(cm)：约合半格对角线
@@ -320,117 +311,6 @@ extern int motion_profile_direction_from_speed_pid(void);
 extern int g_speed_pid_direction;  // 默认 SPEED_PID_DIR_FORWARD, 跟现状行为一致
 extern int motion_speed_pid_dir_from_global_dxdy(int dx, int dy);
 
-// 当前比赛配置: 拆从动轮, 用纯 4 主动轮里程计
-// FOLLOWER_DISABLED = 1 → 屏蔽从动轮相关代码路径, KF 位置源强制 0, 信任度调度强制 0
-// FOLLOWER_DISABLED = 0 → 恢复从动轮 + KF 融合
-// 改完重新编译即生效, 不需要动其他宏
-// 历史: 2026-06-02 切换为 1 (拆从动轮); 调回 0 即可恢复从动轮 + KF 融合
-#define FOLLOWER_DISABLED (1)
-
-// [follower-as-odom 2026-06-03] 省赛 4 天倒计时实验路径 (跟 FOLLOWER_DISABLED 解耦)
-//   1 = 从动轮 5/6 编码器积分直接作为 current_position 唯一来源
-//       - 替代 observer_pose (4 主动轮解算) 反向写 current_position
-//       - KF 不参与此路径 (KF.predict 仍跑, 状态不影响 current_position)
-//       - 必须配合 FOLLOWER_DISABLED = 0 (否则 speed_control.c 把 encoder_data5/6 强制清零)
-//       - 旋转期间 (position_integration_enabled = 0) 自动跳过
-//   0 = 现状, current_position 来源 = observer_pose (4 主动轮解算) [默认]
-//   终极回退 (任选, 改宏重编烧录即可):
-//     A. 只回退新路径: 本宏改回 0
-//     B. 回到省赛拆从动轮: FOLLOWER_DISABLED=1 + 本宏=0
-//     C. 回到原版 (省赛前): 本宏=0 + FOLLOWER_DISABLED=0 + KF 信任度宏恢复原值
-//   ⚠️ 配对警告: 本宏=1 时 FOLLOWER_DISABLED 必须=0, 否则两路 #if 互锁导致
-//     current_position 永远不更新 (车停在原位不动). 现场改完务必重编后看
-//     sdbg_pos_status 验证 X/Y 跟着主动轮动起来.
-#define FOLLOWER_AS_ODOM_CURRENT (0)
-
-// ============================================================
-// 旋转陀螺仪漂移补偿 (2026-06-03) — C 兼容镜像
-// ------------------------------------------------------------
-// 完整说明见 semantic_solver_port.h 顶部。这里放一份 #ifndef 副本
-// (默认值 0) 是为了: motion_model.h 是 My_all_headfile.h 链中的
-// 纯 C 兼容头, .c 文件 (e.g. main.c) 都能 include 到 —
-// semantic_solver_port.h 含 C++ class 定义, 不能被 .c 文件直接 include。
-//
-// 用户改宏: 改下面 4 行才是权威位置。
-//   semantic_solver_port.h 那份是给 C++ 文件看的, .c 文件 (main.c) 走
-//   My_all 链只能拿到这里这 4 行。改上面那 4 个值, 编译即生效。
-// ============================================================
-#ifndef ENABLE_TURN_DRIFT_CORRECTION
-#define ENABLE_TURN_DRIFT_CORRECTION   0     // 0=关闭(默认), 1=启用
-#endif
-#ifndef TURN_DRIFT_K
-#define TURN_DRIFT_K                   (0.005f)
-#endif
-#ifndef TURN_DRIFT_RETURN_THRESHOLD_DEG
-#define TURN_DRIFT_RETURN_THRESHOLD_DEG (2.0f)
-#endif
-#ifndef TURN_DRIFT_RETURN_TIMEOUT_MS
-#define TURN_DRIFT_RETURN_TIMEOUT_MS    (4000u)
-#endif
-
-#if FOLLOWER_DISABLED
-// 拆从动轮模式: 位姿用 current_position (纯主动轮), KF 信任度强制 0
-#define POSITION_SOURCE_KF_ENABLED (0)
-#define FOLLOWER_TRUST_OVERRIDE    (0)
-#define FOLLOWER_TRUST_PCT         (0)
-#define FOLLOWER_TRUST_PCT_NORMAL  (0)
-#define FOLLOWER_TRUST_PCT_LONG    (0)
-#define FOLLOWER_TRUST_PCT_SHORT   (0)
-#define FOLLOWER_TRUST_PCT_INHERITED_ANGLE (0)
-#else
-// 正常模式 (省赛后恢复): 用 KF 融合位姿, 信任度调度开启
-#define POSITION_SOURCE_KF_ENABLED (1)
-#define FOLLOWER_TRUST_OVERRIDE    (1)
-#define FOLLOWER_TRUST_PCT         (100)
-#define FOLLOWER_TRUST_PCT_NORMAL  (200)
-#define FOLLOWER_TRUST_PCT_LONG    (300)
-#define FOLLOWER_TRUST_PCT_SHORT   (80)
-#define FOLLOWER_TRUST_PCT_INHERITED_ANGLE (150)
-#endif
-
-// ============================================================
-// 从动轮信任度档位（调度层, 编译期可调, 运行期可改）
-// ============================================================
-// 背景：
-//   当前的 simple_kf 是 2 状态（x, y）线性 KF：
-//     - 预测步：4 个主动轮 → 麦轮逆运动学 → v_fwd/v_left → 推算位姿
-//               系统承认"推算有偏"，每步把不确定性 P 涨 Q·dt
-//     - 更新步：从动轮（5 号朝前、6 号朝侧）脉冲 → 实测位移 → 修正位姿
-//               系统承认"实测有噪声"，用 R 表达对从动轮的"信任度"
-//   KF 稳态增益 K = P / (P + R) 对 R 单调反比：
-//     R ↑ → K ↓ → KF 越信主动轮推算（少采纳从动轮实测）
-//     R ↓ → K ↑ → KF 越信从动轮实测
-//   所以"调 R"等价于"调从动轮信任度"。
-//
-// 4 档分别对应调度层的 4 种段间场景：
-//   NORMAL         默认段间（折中）
-//   LONG           长距离 / 长推箱（信任从动轮 — 起步摩擦稳定, 数据干净）
-//   SHORT          短贴箱侧移（降信 — 起步/摩擦不均, 从动轮抖动大）
-//   INHERITED_ANGLE 二次发车后首 N 段（降信 — current_angle 继承偏差）
-//
-// 用法：
-//   1. 改 FOLLOWER_TRUST_PCT_* 宏 → 重新编译即生效（全局调音）。
-//   2. 调 motion_set_follower_trust_pct(pct) → 运行期改（不重置 KF）。
-//   3. 串口 trust_set <pct> → 实时改, 调试用。
-//
-// 参考表（dt=0.02s 推算, 仅 X 轴, r_baseline=0.25）：
-//   pct=0    → R=∞    → K_x≈0    → 纯主动轮里程计
-//   pct=50   → R=0.50 → K_x≈0.80 → 主轮:从动 ≈ 20:80
-//   pct=100  → R=0.25 → K_x≈0.88 → 现状
-//   pct=150  → R=0.17 → K_x≈0.91
-//   pct=200  → R=0.125→ K_x≈0.93
-//   pct=300  → R=0.083→ K_x≈0.95 → 接近纯从动轮
-//
-// 影响范围：
-//   - 仅缩放 R_follower_diag，Q_diag 保持原值
-//   - KF init/reset 时用 FOLLOWER_TRUST_PCT 初值；运行期 motion_set_*
-//     会原地重写 R_follower_diag, 不动 KF 状态 (P/x/y 不重置)
-//   - 不影响视觉引导 / 位姿观测器 / 主动轮 PID 任何其他路径
-//
-// 2026-06-02 省赛: 当 FOLLOWER_DISABLED=1 时, 上面 5 个 PCT 宏被强制为 0
-// (见顶部 #if FOLLOWER_DISABLED 块), 信任度调度自动失效.
-// ============================================================
-
 // --- Grid Motion ---
 
 
@@ -441,12 +321,12 @@ extern int motion_speed_pid_dir_from_global_dxdy(int dx, int dy);
 //   三种桶 NORMAL/LONG/SHORT 各一个宏, 显式区分(虽然当前值都 = tolerance).
 
 // [P0-fix-2 2026-06-02 替代方案] 分段 KP/KD 增益
-//   背景: KF 滞后 0.3-0.5cm + KP=0.22 组合导致接近 0.7cm tolerance 时容易擦边死锁.
+//   背景: 位姿估计滞后 0.3-0.5cm + KP=0.22 组合导致接近 0.7cm tolerance 时容易擦边死锁.
 //         单纯放宽死区会牺牲精度(短段 ±1.5cm), 不如让接近时降速.
 //   方案: 距离目标越近, KP/KD 越小. 软切换是控制论的正解, 比硬切 0 更优雅.
 //   阈值: 6cm 内 0.5x, 3cm 内 0.15x, 1.5cm 内 0.03x. 最后 0.6cm 由 deadband 兜底.
 //   效果: 1.5cm 内 KP=0.0066, err=0.5cm → P=0.33 cm/s, 5ms 移动 0.017cm, 远小于 ramp 7.5cm/s
-//         车以 0.3 cm/s "舔"进 0.707 tolerance, KF 滞后 0.3cm 来得及收敛, 不擦边死锁.
+//         车以 0.3 cm/s "舔"进 0.707 tolerance, 位姿滞后 0.3cm 来得及收敛, 不擦边死锁.
 
 // [P0-fix-2 2026-06-02] 短段 D 项增强
 //   背景: 短段 (9,2) 无 lockH/lockV 标记, angle 在 84-89° 持续 ±2° 抖.
@@ -563,11 +443,6 @@ void target_board_offset_init(float offset_deg);
 // current_position 与 observer_pose 坐标链路保持 cm；二者通过位置增益做量纲映射。
 
 // Gearbox and Encoder Parameters
-
-// Follower wheel direct-contact encoder constants
-// Wheel: 58mm diameter, Encoder: 1024 pulses/rev
-// Per-pulse displacement = π * 5.8cm / 1024 ≈ 0.01779 cm
-
 
 // --- Data Structures ---
 typedef struct {
@@ -770,7 +645,6 @@ extern volatile int g_imu2_alive;
 #endif
 float motion_gyro_z_dps_get(void);
 extern uint8_t position_integration_enabled;
-extern SimpleKF_t g_simple_kf;
 // POSE_OBSERVER_ENABLED 宏（编译期常量），运行时不可切换。
 // g_pose_observer_switch_state 已移除，改为 POSE_OBSERVER_ENABLED 宏。
 extern ObserverPose observer_pose;
@@ -802,8 +676,8 @@ extern int g_motion_profile_bucket;
 // 2026-06-13 [visual-guide-dynamic-bucket] move_to_position_internal 主循环 (20ms tick)
 //   按当前 dist 动态算 effective_bucket (dist ≤ √800 cm ≈ 28.28cm = SHORT, 否则沿用 g_motion_profile_bucket).
 //   主函数 (move_to_grid_visual_guided_float) 在段 REACHED 时读这个值, 决定是否做 odom 复位
-//   (P0-fix-3 短段后 odom/EKF 校正逻辑). 不重写 g_motion_profile_bucket 也不触发 trust 重写
-//   (避免 KF R 抖动). 线程: 只在主线程读写, 无需加锁 (跟 g_motion_profile_bucket 同套约定).
+//   (P0-fix-3 短段后 odom 校正逻辑). 不重写 g_motion_profile_bucket。
+//   线程: 只在主线程读写, 无需加锁 (跟 g_motion_profile_bucket 同套约定).
 extern int g_last_effective_bucket;
 
 // --- Core Motion Functions ---
@@ -883,7 +757,7 @@ void move_clear_segment_preview(void);
 const char* move_result_name(MoveResult result);
 MoveResult move_debug_get_last_result(void);
 
-// 二次发车里程计对齐 (2026-06-01): 清零 6 个编码器累加器 + reset KF/观测器。
+// 二次发车里程计对齐 (2026-06-01): 清零四主动轮编码器累加器 + reset 观测器。
 // current_angle (陀螺仪航向) 保持不动,继承第一关完成后的值。
 // 调用时机: 关卡完成、g_auto_run_count++ 之后,
 //          start_zone_handoff_prepare_for_restart() (serial_uart.c) 内。
@@ -909,31 +783,10 @@ int pose_observer_project_grid(int *row, int *col);
 int build_vision_measurement_from_abs(VisionPoseMeasurement *meas, float abs_row, float abs_col, uint32_t now_tick_ms);
 uint8_t visual_global_debug_get_status(uint32_t *rx_seq, uint32_t *applied_seq, uint32_t *age_ms);
 
-// --- Simple KF ---
-void simple_kf_update_from_follower(void);
-const SimpleKF_t* simple_kf_get_pose(void);
-
-// --- Adaptive Trust (运行期从动轮信任度调度) ---
-// 改 KF 当前 R_follower_diag, 不动 KF 状态 (P/x/y 不重置).
-// pct<=0 时 R=∞ → 完全不信从动轮 (K=0). pct=300 → 现状.
-void  motion_set_follower_trust_pct(int pct);
-int   motion_get_follower_trust_pct(void);
-// 把 trust pct 翻译成档位名 ("LONG" / "SHORT" / "NORMAL" / "INHERITED" / "CUSTOM(N)").
-// 返回 static buffer, 不要长期持有.
-const char* motion_trust_pct_name(int pct);
-// 二次发车后"继承航向"保护段数: arm/consume 由 reset_odometry_for_second_departure
-// 与 execute_plan_step_by_step 调度层调用.
-void  motion_arm_inherited_angle_protection(void);
-int   motion_get_inherited_angle_segments_remaining(void);
-void  motion_consume_inherited_angle_protection(void);
-// 把"段间桶 + 是否在保护段"翻译成要写入 KF 的 trust pct.
-int   motion_trust_pct_for_segment(int bucket, int is_inherited_angle_segment);
-
 // --- Helper Functions ---
 void speed_set(void);
 float regular_to_pulse(float omigw);
 float pulse_to_regular(float pulse);
-float follower_pulse_to_cm(int32 pulses);
 float custom_angle_trs(int16 degree);
 
 #ifdef __cplusplus

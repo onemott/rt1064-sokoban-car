@@ -1,27 +1,5 @@
 #pragma once
 
-// ============================================================
-// 旋转陀螺仪漂移补偿 (2026-06-03):
-// 背景: 旋转时陀螺仪积分 current_angle 会产生微小漂移, 推箱时车会"歪着推",
-//       累积漂移越大, 后续推箱越歪, 严重时撞墙。
-// 方案: 在 execute_observation_turn() 入口记录右从动轮 (ENCODER_5) 编码器积分
-//       值 + 旋转前的 current_angle 作锚点。摄像头识别完成 → 拿到 ID → 继续
-//       推箱之前, 读取当前右从动轮积分值, 与锚点作差, 乘以 TURN_DRIFT_K 加到
-//       current_angle 上, 同时把 AngleSetpoint 设回 anchor_angle, 让角度环把
-//       车带回旋转前的航向, 直到 |AngleSetpoint - current_angle| < 阈值
-//       或达到超时, 归位结束再继续后续任务。
-// 关闭: ENABLE_TURN_DRIFT_CORRECTION = 0 → 整段宏内代码不编译, 行为回退。
-// 注意: K 和阈值都是经验值, 用宏集中在文件顶部方便调整和回退。
-//   - TURN_DRIFT_K               : 编码器差(脉冲) → 角度(度) 的转换系数
-//   - TURN_DRIFT_RETURN_THRESHOLD_DEG : 归位结束判据(与 turn_to_angle 的 2.0f 一致)
-//   - TURN_DRIFT_RETURN_TIMEOUT_MS    : 归位兜底超时, 防止卡死
-//
-// 宏唯一权威位置: motion_model.h 顶部 (C 兼容路径, My_all 链可见)。
-// 这里**不**再 define 4 个宏 — 否则 semantic_solver_port.cpp 在 line 1
-// include 本头时会先把宏 define 为默认 0, 抢在 My_all/motion_model.h 之前,
-// 导致 user 在 motion_model.h 改的值无效。
-// 详细说明见上方 "旋转陀螺仪漂移补偿 (2026-06-03):" 注释块。
-
 // 校准开关：设置为 1 启用 Phase 0（首点观察） 视觉校准，0 则跳过校准直接使用里程计位置
 #define ENABLE_PHASE0_CALIBRATION 0
 

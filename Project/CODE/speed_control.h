@@ -15,14 +15,6 @@
 #define ENCODER_4 (QTIMER1_ENCODER2)//左后轮
 #define ENCODER_4_LSB (QTIMER1_ENCODER2_CH1_C2)
 #define ENCODER_4_DIR (QTIMER1_ENCODER2_CH2_C24)
-//正交用法  右从动轮 朝前 (B18/B19)
-#define ENCODER_5 (QTIMER3_ENCODER2)
-#define ENCODER_5_LSB (QTIMER3_ENCODER2_CH1_B18)
-#define ENCODER_5_DIR (QTIMER3_ENCODER2_CH2_B19)
-//正交用法  左从动轮 朝侧 (C9/C10)
-#define ENCODER_6 (QTIMER4_ENCODER1)
-#define ENCODER_6_LSB (QTIMER4_ENCODER1_CH1_C9)
-#define ENCODER_6_DIR (QTIMER4_ENCODER1_CH2_C10)
 // [pid-tuning-exclusive] 速度/角度/位置环独占调试模式
 //   PID_TUNING_MODE_NONE           : 关闭调参独占模式, 正常比赛/任务流程; KEY5 可发车
 //   PID_TUNING_MODE_WHEEL_SPEED    : 速度环调试; KEY4 走 one-shot 阶跃, KEY2 仍是涵道 toggle
@@ -93,11 +85,8 @@ extern int encoder_Left_F_speed ;
 extern int encoder_Right_F_speed ;
 extern int encoder_Left_B_speed  ;
 extern int encoder_Right_B_speed ;
-extern int encoder_Follower1_speed;  // 右从动轮 朝前
-extern int encoder_Follower2_speed;  // 左从动轮 朝侧
 
 extern int32 encoder_data1_position ,encoder_data2_position ,encoder_data3_position ,encoder_data4_position;
-extern int32 encoder_data5_position, encoder_data6_position;  // 右(朝前)、左(朝侧)从动轮
 
 // Updated PID Externs
 extern PID_Incremental_t VLeft_F, VRight_F, VLeft_B, VRight_B;

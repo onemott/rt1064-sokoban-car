@@ -59,7 +59,7 @@ uint16 waveform_id;
 uint16 image_id;
 uint16 container_id[3];
 static uint16 system_label_id[8];
-static uint16 encoder_label_id[8];   // 2026-06-27: page 13 编码器监控 (6 路 wheel + header + footer)
+static uint16 encoder_label_id[6];   // 2026-07-13: page 13 编码器监控 (4 路主动轮 + header + footer)
 static uint16 pid_tuning_param_label_id[PID_TUNING_PARAM_LABEL_COUNT];
 static uint16 pid_tuning_page2_label_id[PID_TUNING_PAGE2_LABEL_COUNT];
 static uint16 pid_tuning_page2_image_id = 0;
@@ -862,13 +862,10 @@ void init_page12_summary(void)
 
 // ============================================================================
 // Page 13: 编码器监控 (2026-06-27 增, 配合 ENCODER_MODE_QUAD=1 切换硬件验证).
-//   显示 6 路 encoder 5ms 周期采样值 (单位 pulse/5ms, 符号 = 方向):
-//     - 4 主轮 LF/RF/LB/RB → encoder_Left_F_speed 等 (黄色高亮)
-//     - 2 从动轮 F1/F2     → encoder_Follower1/2_speed (青色; FOLLOWER_DISABLED=1
-//                            时硬被 speed_control.c 清零, 显示 DISABLED)
+//   显示 4 路主动轮 encoder 5ms 周期采样值 (单位 pulse/5ms, 符号 = 方向).
 //   方向字符: '>' 正 (前/正), '<' 负 (反), '.' 静止 (0)
 //   header 实时反映 ENCODER_MODE_QUAD 当前编译值 (QUAD 4x / DIR)
-//   只读 6 个 volatile 全局, 不改任何控制路径; 50ms 刷新 = 显示线程 tick.
+//   只读 4 个 volatile 全局, 不改任何控制路径; 50ms 刷新 = 显示线程 tick.
 // ============================================================================
 static inline char encoder_dir_char_(int v)
 {
@@ -896,19 +893,11 @@ void init_page13_encoder_monitor(void)
         ips200pro_set_color(encoder_label_id[i], COLOR_BACKGROUND, COLOR_FOREGROUND);
     }
 
-    // Rows 5-6: 2 follower wheels (cyan)
-    encoder_label_id[5] = ips200pro_label_create(0, 5 * 26 + 5, 220, 24);
-    encoder_label_id[6] = ips200pro_label_create(0, 6 * 26 + 5, 220, 24);
-    ips200pro_set_color(encoder_label_id[5], COLOR_FOREGROUND, RGB565_CYAN);
+    // Row 5: legend hint
+    encoder_label_id[5] = ips200pro_label_create(0, 5 * 26 + 12, 220, 22);
+    ips200pro_label_printf(encoder_label_id[5], "dir: > fwd  < rev  . stop");
+    ips200pro_set_color(encoder_label_id[5], COLOR_FOREGROUND, RGB565_GRAY);
     ips200pro_set_color(encoder_label_id[5], COLOR_BACKGROUND, COLOR_FOREGROUND);
-    ips200pro_set_color(encoder_label_id[6], COLOR_FOREGROUND, RGB565_CYAN);
-    ips200pro_set_color(encoder_label_id[6], COLOR_BACKGROUND, COLOR_FOREGROUND);
-
-    // Row 7: legend hint
-    encoder_label_id[7] = ips200pro_label_create(0, 7 * 26 + 12, 220, 22);
-    ips200pro_label_printf(encoder_label_id[7], "dir: > fwd  < rev  . stop");
-    ips200pro_set_color(encoder_label_id[7], COLOR_FOREGROUND, RGB565_GRAY);
-    ips200pro_set_color(encoder_label_id[7], COLOR_BACKGROUND, COLOR_FOREGROUND);
 }
 
 void update_page13_encoder_monitor(void)
@@ -923,17 +912,6 @@ void update_page13_encoder_monitor(void)
     ips200pro_label_printf(encoder_label_id[2], "RF %c %+5d", encoder_dir_char_(rf), rf);
     ips200pro_label_printf(encoder_label_id[3], "LB %c %+5d", encoder_dir_char_(lb), lb);
     ips200pro_label_printf(encoder_label_id[4], "RB %c %+5d", encoder_dir_char_(rb), rb);
-
-#if FOLLOWER_DISABLED
-    // 省赛拆了从动轮, speed_control.c 强制清零 + 不读 QTIMER, 显示恒 0 无意义
-    ips200pro_label_printf(encoder_label_id[5], "F1  -  DISABLED");
-    ips200pro_label_printf(encoder_label_id[6], "F2  -  DISABLED");
-#else
-    int f1 = encoder_Follower1_speed;
-    int f2 = encoder_Follower2_speed;
-    ips200pro_label_printf(encoder_label_id[5], "F1 %c %+5d", encoder_dir_char_(f1), f1);
-    ips200pro_label_printf(encoder_label_id[6], "F2 %c %+5d", encoder_dir_char_(f2), f2);
-#endif
 }
 
 void ips200pro_demo_init(void)
@@ -986,8 +964,8 @@ void ips200pro_demo_init(void)
         pid_tuning_page2_reset_state();
     } else {
         // 2026-06-27: 开机默认页强制 = 编码器监控页, 配合 ENCODER_MODE_QUAD=1 硬件
-        // 切换刚完成, 此页是 6 路 encoder 方向+计数的实时验证主屏 (黄色 4 主轮
-        // + 青色 2 从动轮). 取消原"out-of-range 兜底回 page 0"逻辑, 改为
+        // 切换刚完成, 此页是 4 路主动轮 encoder 方向+计数的实时验证主屏。
+        // 取消原"out-of-range 兜底回 page 0"逻辑, 改为
         // 无条件钉到 encoder 页.
         //   (注: menu.c::menu_init / save_current_page 已废弃无调用方, 那套
         //   flash 持久化 last_page 的恢复路径不跑, 不构成覆盖问题.)

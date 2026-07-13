@@ -2092,7 +2092,7 @@ void start_zone_handoff_prepare_for_restart(void)
    g_start_zone_solver_wait_active = 0u;
    g_start_zone_solver_wait_generation++;
    motion_cancel_clear();
-   reset_odometry_for_second_departure();  // 2026-06-01: 二次发车对齐里程计 (encoder/KF/observer)
+   reset_odometry_for_second_departure();  // 2026-06-01: 二次发车对齐里程计 (四主动轮 encoder/observer)
    openmv_set_find_map_mode_startzone();
    start_zone_handoff_set_state(START_ZONE_HANDOFF_ARMED_WAIT_NOMAP,
                                 "restart armed, wait stable NOMAP",
