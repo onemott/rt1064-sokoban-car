@@ -25,7 +25,6 @@ void PIT_IRQHandler(void)
     }
     if(PIT_FLAG_GET(PIT_CH0))     //5ms
     {
-		PID_thread_entry_1(NULL);
         if(SysAnglePID_flag)
         {
             SysAnglePID_Control(AngleSetpoint, current_angle, ANGLE_PID_LOOP_DT);
@@ -33,6 +32,8 @@ void PIT_IRQHandler(void)
         {
             SysAnglePID_out = 0;
         }
+		// 先更新角度输出，使本拍轮速目标使用本拍姿态修正。
+		PID_thread_entry_1(NULL);
 #if PWA_ENABLED
         pwa_osc_sample();          /* 5ms 中断采样 (速度环同拍, 无假相位差) */
 #endif
