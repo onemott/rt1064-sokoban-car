@@ -824,6 +824,9 @@ void update_motion_ramp(void); // 周期性速度 ramp 更新函数
 extern volatile int g_motion_angle_pid_mode;
 void motion_angle_pid_set_mode(int mode);
 int motion_angle_pid_get_mode(void);
+/* Returns the absolute HOLD angle error only when every commanded/ramped body
+ * velocity is exactly zero; returns -1 outside a truly stationary HOLD. */
+float motion_static_hold_error_abs_deg(void);
 void SysAnglePID_Control(float target_angle, float current_angle, float dt);
 #if POSITION_LOOP_EXPERIMENT_ENABLED
 int solver_turn_to_virtual_angle(float target_angle);

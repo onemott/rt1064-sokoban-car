@@ -178,8 +178,14 @@ float g_speed_static_ff_pwm[SPEED_PID_DIR_COUNT][4] = {
     { 180.0f, 180.0f, 180.0f, 180.0f },
 };
 
+/* 静止 HOLD 小角误差下的静摩擦前馈滞回门，单位 deg。
+ * exit > enter > 0 时启用；默认 0 保持当前行为，具体数值由用户实板调整。 */
+float g_speed_static_ff_hold_enter_deg = 0.0f;
+float g_speed_static_ff_hold_exit_deg = 0.0f;
+
 static float s_prev_speed_target[4] = {0.0f, 0.0f, 0.0f, 0.0f};  /* 上一拍 4 轮 Target, 顺序 LF/RF/LB/RB */
 static volatile int16 s_speed_applied_pwm[4] = {0, 0, 0, 0};      /* 实际送入 motor_X_pwm 的值 */
+static uint8_t s_speed_static_ff_hold_blocked = 0u;
 
 /* v4 整个功能已在本次提交彻底删除 (单位换算 bug + 跟角度环冲突)。
  * 历史代码见 git log 871197f 之前的 commit (bee0f5a / 31d2355 / be79ee7) */
@@ -246,13 +252,47 @@ static PID_Incremental_t *speed_pid_handle_by_wheel(PidTuningWheel wheel)
  *   -1 = 未装过 (Pid_Init 前), speed_pid_get_params 守卫回退 FORWARD. */
 static int s_speed_pid_dir_applied = -1;
 
+static int speed_static_ff_hold_gate_allows(void)
+{
+#if SPEED_STATIC_FF_ENABLED
+    const float enter_deg = g_speed_static_ff_hold_enter_deg;
+    const float exit_deg = g_speed_static_ff_hold_exit_deg;
+    const float hold_error_abs_deg = motion_static_hold_error_abs_deg();
+
+    /* Invalid/zero thresholds disable this optional gate. Leaving static HOLD
+     * also clears the latch so TURN and moving HOLD always retain feedforward. */
+    if (enter_deg <= 0.0f || exit_deg <= enter_deg || hold_error_abs_deg < 0.0f) {
+        s_speed_static_ff_hold_blocked = 0u;
+        return 1;
+    }
+
+    if (s_speed_static_ff_hold_blocked) {
+        if (hold_error_abs_deg >= exit_deg) {
+            s_speed_static_ff_hold_blocked = 0u;
+        }
+    } else if (hold_error_abs_deg <= enter_deg) {
+        s_speed_static_ff_hold_blocked = 1u;
+    }
+
+    return s_speed_static_ff_hold_blocked ? 0 : 1;
+#else
+    return 1;
+#endif
+}
+
+int speed_static_ff_hold_gate_is_blocked(void)
+{
+    return s_speed_static_ff_hold_blocked ? 1 : 0;
+}
+
 static float speed_static_ff_for_target(int dir, int wheel, float ref_target,
-                                        int tuning_active)
+                                        int tuning_active, int hold_gate_allows)
 {
 #if SPEED_STATIC_FF_ENABLED
     float magnitude;
 
     if ((tuning_active && !SPEED_STATIC_FF_TUNING_ENABLED) ||
+        !hold_gate_allows ||
         (unsigned)dir >= (unsigned)SPEED_PID_DIR_COUNT ||
         (unsigned)wheel >= 4u || ref_target == 0.0f) {
         return 0.0f;
@@ -265,6 +305,7 @@ static float speed_static_ff_for_target(int dir, int wheel, float ref_target,
     (void)wheel;
     (void)ref_target;
     (void)tuning_active;
+    (void)hold_gate_allows;
     return 0.0f;
 #endif
 }
@@ -754,6 +795,7 @@ void PID_thread_entry_1(void *arg) {
         const float cc_gain_eff   = (SPEED_CC_ENABLED && !tuning_active &&
                                      fabsf(last_body_vy) >= SPEED_CC_DISABLE_STRAIGHT_THRESH) ? g_speed_cc_gain : 0.0f;
         const float ff_gain_eff   = (SPEED_FF_ENABLED && !tuning_active) ? g_speed_ff_gain : 0.0f;
+        const int static_ff_hold_gate_allows = speed_static_ff_hold_gate_allows();
 
         /* 2026-07-01 [speed-bias-4way] 方向档设定值偏置门 (三重门见顶部宏注释).
          *   车身平移速度 L1 范数 < 门限 → 视为停车/纯旋转 → bias 关 (防爬行/防干扰角度保持).
@@ -815,7 +857,8 @@ void PID_thread_entry_1(void *arg) {
                 accel_ff_pwm = ff_gain_eff * ff_scale * ref_accel;
             }
             applied_pwm = wheels[w]->Out + accel_ff_pwm +
-                          speed_static_ff_for_target(bias_dir, w, ref_target[w], tuning_active);
+                          speed_static_ff_for_target(bias_dir, w, ref_target[w], tuning_active,
+                                                     static_ff_hold_gate_allows);
             if (wheels[w]->MaxOut > 0.0f) {
                 if (applied_pwm >  wheels[w]->MaxOut) applied_pwm =  wheels[w]->MaxOut;
                 if (applied_pwm < -wheels[w]->MaxOut) applied_pwm = -wheels[w]->MaxOut;

@@ -47,7 +47,8 @@
  *   ch3: gyro_z_dps (deg/s, 跟随 IMU_GYRO_SOURCE 当前选择)
  *   ch4: SysAnglePID_out
  *   ch5: g_motion_angle_pid_mode (0=HOLD, 1=TURN)
- *   ch6: 标志位 bit0=current_angle_start_flag, bit1=SysAnglePID_flag
+ *   ch6: 标志位 bit0=current_angle_start_flag, bit1=SysAnglePID_flag,
+ *        bit2=静止 HOLD 静摩擦前馈门已关闭
  *   ch7: 保留, 固定 0
  *
  *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY:

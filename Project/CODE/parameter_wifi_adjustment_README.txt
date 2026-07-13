@@ -85,7 +85,7 @@
     ch3: gyro_z_dps (deg/s, 跟随 IMU_GYRO_SOURCE 当前选择)
     ch4: SysAnglePID_out
     ch5: angle mode (0=HOLD, 1=TURN)
-    ch6: flags (bit0=角度积分, bit1=角度 PID)
+    ch6: flags (bit0=角度积分, bit1=角度 PID, bit2=静止 HOLD 静摩擦前馈门已关闭)
     ch7: reserved (固定 0)
     注: 这只是示波器布局, HOLD/TURN 共用. KEY1 TURN-only 测试入口由
         KEY_TURN_PID_DEBUG_ENABLED 单独控制; HOLD 调试建议打开 ENABLE_DEPART_DIR_KEYS,
@@ -530,5 +530,21 @@
      - 起步同步后检查目标归零无爬行、左右反向切换无反冲、持续平移不新增跑偏；
      - 若稳态开始跑偏，优先减小对应 kS，不要再叠加 g_speed_setpoint_bias_dir 掩盖；
      - 紧急回退: 对应行恢复全 0，或将 SPEED_STATIC_FF_ENABLED 置 0。
+
+  9. 静止 HOLD 小角误差滞回门（只门控静摩擦 PWM 前馈）
+     参数位置:
+     - Project/CODE/speed_control.c::g_speed_static_ff_hold_enter_deg
+     - Project/CODE/speed_control.c::g_speed_static_ff_hold_exit_deg
+     单位: deg。仅 exit > enter > 0 时启用；两项默认 0.0，保持现有行为。
+     生效条件必须同时满足: 角度环开启、模式为 HOLD、joystick/manual 三轴命令为 0、
+     ramp 后 last_body_vx/vy/omega 全为 0。平移起步、运动中 HOLD、减速未归零和纯 TURN
+     都不经过该门，因此仍保留逐轮静摩擦前馈。
+     滞回规则:
+     - |angle error| <= enter: 关闭 static_ff_pwm；
+     - 已关闭后，|angle error| >= exit: 重新打开 static_ff_pwm；
+     - 一旦离开静止 HOLD: 清除锁存，立即恢复 static_ff_pwm。
+     建议实板从 enter=0.20、exit=0.50 起测（参数数值由用户修改），观察静止 HOLD
+     时 ch6 flags 的 bit2 是否稳定置位、是否停止 +180/-180 周期翻转，同时复测
+     平移起步同步与纯 TURN 到位能力。
 
 ==============================================================

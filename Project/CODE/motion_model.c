@@ -2299,6 +2299,25 @@ static float motion_angle_shortest_error_deg(float target_angle, float current_a
     return motion_angle_normalize_deg(target_angle - current_angle);
 }
 
+float motion_static_hold_error_abs_deg(void)
+{
+    const int command_is_zero =
+        joystick_vel.vx == 0.0f && joystick_vel.vy == 0.0f && joystick_vel.omega == 0.0f &&
+        manual_vel.vx == 0.0f && manual_vel.vy == 0.0f && manual_vel.omega == 0.0f;
+    const int ramp_is_zero =
+        last_body_vx == 0.0f && last_body_vy == 0.0f && last_body_omega == 0.0f;
+
+    if (!SysAnglePID_flag ||
+        g_motion_angle_pid_mode != MOTION_ANGLE_PID_MODE_HOLD ||
+        !command_is_zero || !ramp_is_zero ||
+        isnan(AngleSetpoint) || isinf(AngleSetpoint) ||
+        isnan(current_angle) || isinf(current_angle)) {
+        return -1.0f;
+    }
+
+    return fabsf(motion_angle_shortest_error_deg(AngleSetpoint, current_angle));
+}
+
 static float motion_angle_hold_error_scale(float abs_error)
 {
     if (abs_error <= ANGLE_PID_HOLD_FULL_CORRECTION_DEG) {

@@ -183,6 +183,11 @@ extern float g_speed_setpoint_bias_dir[4][4];
 //   行顺序 FORWARD/BACKWARD/LEFT/RIGHT，列顺序 LF/RF/LB/RB，单位 PWM。
 //   参数填非负幅值，实际符号跟随该轮 Target；默认全 0，不改变当前行为。
 extern float g_speed_static_ff_pwm[4][4];
+/* Static HOLD feedforward hysteresis, in degrees. The gate is enabled only
+ * when exit_deg > enter_deg > 0; zero defaults preserve current behavior. */
+extern float g_speed_static_ff_hold_enter_deg;
+extern float g_speed_static_ff_hold_exit_deg;
+int speed_static_ff_hold_gate_is_blocked(void);
 
 /* 速度环增强：前馈增益 + 交叉耦合增益 (2026-06-02)
  * 调参起步：g_speed_ff_gain=10.0f, g_speed_cc_gain=0.15f

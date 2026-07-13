@@ -735,7 +735,8 @@ void pwa_osc_sample(void)
     slot[4] = SysAnglePID_out;
     slot[5] = (float)g_motion_angle_pid_mode;
     slot[6] = (float)((current_angle_start_flag ? 1u : 0u) |
-                      (SysAnglePID_flag ? 2u : 0u));
+                      (SysAnglePID_flag ? 2u : 0u) |
+                      (speed_static_ff_hold_gate_is_blocked() ? 4u : 0u));
     slot[7] = 0.0f;
 #elif PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY
     slot[0] = fabsf(pid_tuning_get_common_speed_target());
