@@ -164,6 +164,10 @@
 // 注意: B/C/D 三类 margin 不动; 只针对 Type A 观察阶段
 #define OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED  1
 
+// Margin offsets are applied in the float execution layer while planning stays
+// on integer cells. Reject only the unsafe offset; keep the plan itself alive.
+#define COLLISION_MARGIN_PATH_GUARD_ENABLED  1
+
 // 观察后退重校 (2026-06-04 加, 2026-06-04 修订后退量):
 //   1 = target(目的地) 观察完后, 车主动前进 2×applied_margin 量 (worst case
 //       同 cell 反向), 走到 (observe + margin × dir) 物理 = "自然观察位",
@@ -684,6 +688,19 @@ private:
     float clamp_observe_margin_for_obstacles(point observe_pos,
                                              point target_pos,
                                              float proposed_margin_grid) const;
+    bool collision_margin_cell_blocked(point cell, point allowed_occupied) const;
+    bool collision_margin_offset_is_safe(point base_pos,
+                                         point offset_dir,
+                                         float offset_distance_grid,
+                                         point next_dir,
+                                         point allowed_occupied,
+                                         const char* tag) const;
+    bool collision_margin_entry_is_safe(point base_pos,
+                                        point offset_dir,
+                                        float offset_distance_grid,
+                                        point approach_dir,
+                                        point allowed_occupied,
+                                        const char* tag) const;
     bool get_push_collision_margin_offset(const SimpleVector<Action>& plan,
                                           point initial_player,
                                           int action_index,

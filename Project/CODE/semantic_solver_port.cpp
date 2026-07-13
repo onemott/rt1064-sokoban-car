@@ -389,6 +389,36 @@ static bool axis_steps_are_orthogonal(point a, point b)
     return (a.x * b.x + a.y * b.y) == 0;
 }
 
+static point action_player_target(const Action& action)
+{
+    if (action.type == ActionType::MOVE) {
+        return action.pos;
+    }
+    if (action.type == ActionType::PUSH || action.type == ActionType::EXPLODE) {
+        return action.player_to;
+    }
+    return point(0, 0);
+}
+
+static point next_action_step_dir(const SimpleVector<Action>& plan,
+                                  int action_index,
+                                  point current_target)
+{
+    if (action_index + 1 >= plan.size) {
+        return point(0, 0);
+    }
+    return normalize_axis_step(current_target, action_player_target(plan[action_index + 1]));
+}
+
+static point margin_offset_dir_from_grid(float row_offset_grid, float col_offset_grid)
+{
+    if (row_offset_grid > 0.0f) return point(1, 0);
+    if (row_offset_grid < 0.0f) return point(-1, 0);
+    if (col_offset_grid > 0.0f) return point(0, 1);
+    if (col_offset_grid < 0.0f) return point(0, -1);
+    return point(0, 0);
+}
+
 static bool classify_box_side(point box_pos, point sample_pos, point* side_dir)
 {
     if (side_dir == RT_NULL) {
@@ -523,6 +553,130 @@ static PushRepositionPathAnalysis analyze_push_reposition_path(
     return analysis;
 }
 
+bool SemanticSolver::collision_margin_cell_blocked(point cell, point allowed_occupied) const
+{
+    if (cell.x < 0 || cell.x >= rows || cell.y < 0 || cell.y >= cols) {
+        return true;
+    }
+    if (is_wall(cell.x, cell.y)) {
+        return true;
+    }
+    if (cell == allowed_occupied) {
+        return false;
+    }
+    for (int k = 0; k < box_count; ++k) {
+        if (boxes[k].active && boxes[k].pos == cell) {
+            return true;
+        }
+    }
+    for (int k = 0; k < bomb_count; ++k) {
+        if (bombs[k] == cell) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool SemanticSolver::collision_margin_offset_is_safe(point base_pos,
+                                                     point offset_dir,
+                                                     float offset_distance_grid,
+                                                     point next_dir,
+                                                     point allowed_occupied,
+                                                     const char* tag) const
+{
+#if COLLISION_MARGIN_PATH_GUARD_ENABLED
+    float distance_grid = fabsf(offset_distance_grid);
+    if (point_manhattan_len(offset_dir) != 1 || distance_grid <= 0.0f) {
+        return true;
+    }
+
+    int crossed_cells = (int)distance_grid;
+    if ((float)crossed_cells < distance_grid) {
+        ++crossed_cells;
+    }
+    for (int step = 1; step <= crossed_cells; ++step) {
+        point past((int8_t)(base_pos.x + offset_dir.x * step),
+                   (int8_t)(base_pos.y + offset_dir.y * step));
+        if (collision_margin_cell_blocked(past, allowed_occupied)) {
+            SDBG_LOG("[MARGIN-GUARD] %s clamp base=(%d,%d) dir=(%d,%d) step=%d past=(%d,%d) blocked\n",
+                     tag ? tag : "?",
+                     base_pos.x + 1, base_pos.y + 1,
+                     offset_dir.x, offset_dir.y,
+                     step,
+                     past.x + 1, past.y + 1);
+            return false;
+        }
+    }
+
+    if (axis_steps_are_orthogonal(offset_dir, next_dir)) {
+        point corner((int8_t)(base_pos.x + offset_dir.x * crossed_cells + next_dir.x),
+                     (int8_t)(base_pos.y + offset_dir.y * crossed_cells + next_dir.y));
+        if (collision_margin_cell_blocked(corner, allowed_occupied)) {
+            SDBG_LOG("[MARGIN-GUARD] %s clamp base=(%d,%d) dir=(%d,%d) next=(%d,%d) corner=(%d,%d) blocked\n",
+                     tag ? tag : "?",
+                     base_pos.x + 1, base_pos.y + 1,
+                     offset_dir.x, offset_dir.y,
+                     next_dir.x, next_dir.y,
+                     corner.x + 1, corner.y + 1);
+            return false;
+        }
+    }
+#else
+    (void)base_pos;
+    (void)offset_dir;
+    (void)offset_distance_grid;
+    (void)next_dir;
+    (void)allowed_occupied;
+    (void)tag;
+#endif
+    return true;
+}
+
+bool SemanticSolver::collision_margin_entry_is_safe(point base_pos,
+                                                    point offset_dir,
+                                                    float offset_distance_grid,
+                                                    point approach_dir,
+                                                    point allowed_occupied,
+                                                    const char* tag) const
+{
+#if COLLISION_MARGIN_PATH_GUARD_ENABLED
+    float distance_grid = fabsf(offset_distance_grid);
+    if (point_manhattan_len(offset_dir) != 1 ||
+        point_manhattan_len(approach_dir) != 1 ||
+        !axis_steps_are_orthogonal(offset_dir, approach_dir) ||
+        distance_grid <= 0.0f) {
+        return true;
+    }
+
+    int crossed_cells = (int)distance_grid;
+    if ((float)crossed_cells < distance_grid) {
+        ++crossed_cells;
+    }
+    for (int step = 1; step <= crossed_cells; ++step) {
+        point entry_corner((int8_t)(base_pos.x + offset_dir.x * step - approach_dir.x),
+                           (int8_t)(base_pos.y + offset_dir.y * step - approach_dir.y));
+        if (collision_margin_cell_blocked(entry_corner, allowed_occupied)) {
+            SDBG_LOG("[MARGIN-GUARD] %s clamp entry base=(%d,%d) dir=(%d,%d) approach=(%d,%d) step=%d corner=(%d,%d) blocked\n",
+                     tag ? tag : "?",
+                     base_pos.x + 1, base_pos.y + 1,
+                     offset_dir.x, offset_dir.y,
+                     approach_dir.x, approach_dir.y,
+                     step,
+                     entry_corner.x + 1, entry_corner.y + 1);
+            return false;
+        }
+    }
+#else
+    (void)base_pos;
+    (void)offset_dir;
+    (void)offset_distance_grid;
+    (void)approach_dir;
+    (void)allowed_occupied;
+    (void)tag;
+#endif
+    return true;
+}
+
 float SemanticSolver::clamp_observe_margin_for_obstacles(point observe_pos,
                                                          point target_pos,
                                                          float proposed_margin_grid) const
@@ -544,6 +698,11 @@ float SemanticSolver::clamp_observe_margin_for_obstacles(point observe_pos,
         }
         for (int k = 0; k < box_count; ++k) {
             if (boxes[k].active && boxes[k].pos == past) {
+                return 0.0f;
+            }
+        }
+        for (int k = 0; k < bomb_count; ++k) {
+            if (bombs[k] == past) {
                 return 0.0f;
             }
         }
@@ -13593,6 +13752,78 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             }
         } else if (action.type == ActionType::PUSH || action.type == ActionType::EXPLODE) {
             target_pos = action.player_to;
+        }
+
+        if (move_reposition_applied) {
+            point offset_dir = margin_offset_dir_from_grid(move_reposition_row_offset_grid,
+                                                           move_reposition_col_offset_grid);
+            float offset_distance_grid = fabsf(move_reposition_row_offset_grid) +
+                                         fabsf(move_reposition_col_offset_grid);
+            point next_dir = next_action_step_dir(plan, i, target_pos);
+            point approach_dir = normalize_axis_step(player, target_pos);
+            if (!collision_margin_offset_is_safe(target_pos,
+                                                 offset_dir,
+                                                 offset_distance_grid,
+                                                 next_dir,
+                                                 point(-1, -1),
+                                                 "reposition") ||
+                !collision_margin_entry_is_safe(target_pos,
+                                                offset_dir,
+                                                offset_distance_grid,
+                                                approach_dir,
+                                                point(-1, -1),
+                                                "reposition")) {
+                move_reposition_applied = false;
+                move_reposition_row_offset_grid = 0.0f;
+                move_reposition_col_offset_grid = 0.0f;
+            }
+        }
+        if (push_target_margin_applied) {
+            point offset_dir = margin_offset_dir_from_grid(push_target_row_offset_grid,
+                                                           push_target_col_offset_grid);
+            float offset_distance_grid = fabsf(push_target_row_offset_grid) +
+                                         fabsf(push_target_col_offset_grid);
+            point approach_dir = normalize_axis_step(player, target_pos);
+            if (!collision_margin_offset_is_safe(target_pos,
+                                                 offset_dir,
+                                                 offset_distance_grid,
+                                                 point(0, 0),
+                                                 effective_action.pos,
+                                                 push_target_margin_tag) ||
+                !collision_margin_entry_is_safe(target_pos,
+                                                offset_dir,
+                                                offset_distance_grid,
+                                                approach_dir,
+                                                effective_action.pos,
+                                                push_target_margin_tag)) {
+                push_target_margin_applied = false;
+                push_target_row_offset_grid = 0.0f;
+                push_target_col_offset_grid = 0.0f;
+            }
+        }
+        if (action.type == ActionType::MOVE &&
+            i == plan.size - 1 &&
+            (final_offset_x != 0.0f || final_offset_y != 0.0f)) {
+            point offset_dir = margin_offset_dir_from_grid(final_offset_y / GRID_Y_UNIT,
+                                                           final_offset_x / GRID_X_UNIT);
+            float offset_distance_grid = fabsf(final_offset_y / GRID_Y_UNIT) +
+                                         fabsf(final_offset_x / GRID_X_UNIT);
+            point approach_dir = normalize_axis_step(player, target_pos);
+            if (!collision_margin_offset_is_safe(target_pos,
+                                                 offset_dir,
+                                                 offset_distance_grid,
+                                                 point(0, 0),
+                                                 point(-1, -1),
+                                                 "final_offset") ||
+                !collision_margin_entry_is_safe(target_pos,
+                                                offset_dir,
+                                                offset_distance_grid,
+                                                approach_dir,
+                                                point(-1, -1),
+                                                "final_offset")) {
+                final_offset_x = 0.0f;
+                final_offset_y = 0.0f;
+            }
         }
         
         // Construct move string
