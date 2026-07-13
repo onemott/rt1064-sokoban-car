@@ -36,6 +36,25 @@
 - ARMCLANG V6.24 全量 Rebuild：`Code=451692, RO=48688, RW=1100, ZI=2896820`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`07DCE4E6CF2935AE064DBAB2177720845F991F2AC2117B8812BF9C8316C95FCE`；`main.c`、`display_demo.c` 与 `i_loop_ctrl.c` 均参与构建。
 - 源级核对确认报警事件行 `0..11`、ADC 行 `12..13`，两条最大文本均为 19 字符；按项目测试边界未烧录，需用户在实板逐路改变 B21/B20/B19/B18 输入并确认对应显示独立变化。
 
+## 四主动轮位姿预测提升至 200Hz - 2026-07-13
+
+### Changed
+
+- 四主动轮编码器位姿预测由独立 PIT_CH2 的 20ms（50Hz）更新，改为 PIT_CH0 在 `PID_thread_entry_1()` 采集并清零本拍编码器后立即以 `CONTROL_LOOP_DT=5ms`（200Hz）调用 `update_position()`。
+- 删除 PIT_CH2 的启动与中断处理分支，避免把最后一个 5ms 编码器速度帧按 20ms 重复外推；PWA 采样现在位于同拍位姿更新之后，可读取本拍最新位置。
+- 删除不再使用的 `ODOM_LOOP_DT`；位置外环仍使用 `MOVE_OUTER_LOOP_DT_MS=20u` / `MOVE_OUTER_LOOP_DT_S=0.020f`，控制决策频率保持不变。
+
+### Safety
+
+- 四轮符号、`pulse_to_regular()`、麦轮正逆解、方向补偿、ABS 固定回放与残差修正均未修改；用户当前 profile、速度 PID 和“角度环先于速度环”调用顺序原样保留。
+- `PoseObserver` 仍保留 160 帧历史，200Hz 下覆盖约 800ms，高于当前 50ms ABS 固定回放窗口；未修改任何运动参数或系数。
+
+### Verification
+
+- 静态扫描确认 `update_position()` 仅剩 PIT_CH0 一个 ISR 调用点，PIT_CH2 不再初始化，`ODOM_LOOP_DT` 零残留；位置外环20ms定义与消费者保持不变。
+- `git diff --check` 通过；ARMCLANG V6.24 全量 Rebuild：`Code=449060, RO=48392, RW=1088, ZI=2896832`，`0 Error(s), 0 Warning(s)`；AXF SHA-256=`DC05AF2E91BBE8B53D0F6B74F0E106FF408FBCA0B2153D6B0F8E84EFE683A13B`。
+- 按项目测试边界未烧录、未运行车上脚本或仿真；需用户实板确认 PIT_CH0 5ms 时限、低速里程连续性以及直行/横移一格后的 ABS 残差。
+
 ## 视觉引导短距离独立分段系数 - 2026-07-13
 
 ### Added

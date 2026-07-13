@@ -34,6 +34,15 @@ void PIT_IRQHandler(void)
         }
 		// 先更新角度输出，使本拍轮速目标使用本拍姿态修正。
 		PID_thread_entry_1(NULL);
+		// 同拍消费刚读取的 5ms 编码器帧，避免用最后一帧速度外推整个 20ms。
+		{
+			float spd_fl = pulse_to_regular(-encoder_Left_F_speed) * WHEEL_RADIUS;
+			float spd_fr = pulse_to_regular(encoder_Right_F_speed) * WHEEL_RADIUS;
+			float spd_rl = pulse_to_regular(-encoder_Left_B_speed) * WHEEL_RADIUS;
+			float spd_rr = pulse_to_regular(encoder_Right_B_speed) * WHEEL_RADIUS;
+
+			update_position(spd_fl, spd_fr, spd_rl, spd_rr, CONTROL_LOOP_DT);
+		}
 #if PWA_ENABLED
         pwa_osc_sample();          /* 5ms 中断采样 (速度环同拍, 无假相位差) */
 #endif
@@ -42,21 +51,6 @@ void PIT_IRQHandler(void)
 #endif
         PIT_FLAG_CLEAR(PIT_CH0);
     }
-    if(PIT_FLAG_GET(PIT_CH2)) //20ms 
-    {   
-			// 全局位置更新 (20ms)
-			// 编码器脉冲先换算为 rad/s，再换算为 m/s
-			// 左侧原始数据相对前进方向为反向
-			float spd_fl = pulse_to_regular(-encoder_Left_F_speed) * WHEEL_RADIUS;
-			float spd_fr = pulse_to_regular(encoder_Right_F_speed) * WHEEL_RADIUS;
-			float spd_rl = pulse_to_regular(-encoder_Left_B_speed) * WHEEL_RADIUS;
-			float spd_rr = pulse_to_regular(encoder_Right_B_speed) * WHEEL_RADIUS;
-			
-			update_position(spd_fl, spd_fr, spd_rl, spd_rr, ODOM_LOOP_DT);
-				
-        PIT_FLAG_CLEAR(PIT_CH2);
-    }
-
     if(PIT_FLAG_GET(PIT_CH3)) // IMU2 陀螺仪采样，周期见 IMU_GYRO_SAMPLE_US
     { 
 #if IMU2_ENABLED

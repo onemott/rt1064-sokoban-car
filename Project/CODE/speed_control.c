@@ -844,7 +844,6 @@ void pid_timer_thread_example(void)
     return;
   }
   pit_interrupt_ms(PIT_CH0, 5);
-  pit_interrupt_ms(PIT_CH2, 20);
   s_pid_timers_started = 1u;
   //pit_interrupt_ms(PIT_CH3, 50);
 }
