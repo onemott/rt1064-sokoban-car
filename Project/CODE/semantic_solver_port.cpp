@@ -345,6 +345,50 @@ static point move_step_dir(const SimpleVector<Action>& plan, int move_begin_inde
     return normalize_axis_step(prev_pos, plan[move_index].pos);
 }
 
+static point pushed_object_from_before_action(const SimpleVector<Action>& plan,
+                                              point initial_player,
+                                              int action_index)
+{
+    if (action_index < 0 || action_index >= plan.size ||
+        plan[action_index].type != ActionType::PUSH) {
+        return point(-1, -1);
+    }
+    point player_before = player_position_before_action(plan, initial_player, action_index);
+    point push_dir = normalize_axis_step(plan[action_index].player_to,
+                                         plan[action_index].pos);
+    if (point_manhattan_len(push_dir) != 1) {
+        return point(-1, -1);
+    }
+    return point((int8_t)(player_before.x + push_dir.x),
+                 (int8_t)(player_before.y + push_dir.y));
+}
+
+static bool push_action_is_last_for_object(const SimpleVector<Action>& plan,
+                                           point initial_player,
+                                           int action_index)
+{
+    if (action_index < 0 || action_index >= plan.size ||
+        plan[action_index].type != ActionType::PUSH) {
+        return false;
+    }
+    point object_to = plan[action_index].pos;
+    for (int j = action_index + 1; j < plan.size; ++j) {
+        if (plan[j].type == ActionType::PUSH &&
+            pushed_object_from_before_action(plan, initial_player, j) == object_to) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool axis_steps_are_orthogonal(point a, point b)
+{
+    if (point_manhattan_len(a) != 1 || point_manhattan_len(b) != 1) {
+        return false;
+    }
+    return (a.x * b.x + a.y * b.y) == 0;
+}
+
 static bool classify_box_side(point box_pos, point sample_pos, point* side_dir)
 {
     if (side_dir == RT_NULL) {
@@ -479,20 +523,6 @@ static PushRepositionPathAnalysis analyze_push_reposition_path(
     return analysis;
 }
 
-static bool push_action_reaches_target(const Action& action, const TargetEntry* targets, int target_count)
-{
-    if (action.type != ActionType::PUSH) {
-        return false;
-    }
-    for (int t = 0; t < target_count; ++t) {
-        if (targets[t].consumed) continue;
-        if (targets[t].pos == action.pos) {
-            return true;
-        }
-    }
-    return false;
-}
-
 float SemanticSolver::clamp_observe_margin_for_obstacles(point observe_pos,
                                                          point target_pos,
                                                          float proposed_margin_grid) const
@@ -589,19 +619,25 @@ bool SemanticSolver::execute_observe_back_up(point observe_pos,
     return true;
 }
 
-static bool get_push_target_approach_margin_offset(const Action& action,
-                                                   const TargetEntry* targets,
-                                                   int target_count,
-                                                   float* row_offset_grid,
-                                                   float* col_offset_grid)
+bool SemanticSolver::get_push_collision_margin_offset(const SimpleVector<Action>& plan,
+                                                       point initial_player,
+                                                       int action_index,
+                                                       float* row_offset_grid,
+                                                       float* col_offset_grid,
+                                                       const char** margin_tag) const
 {
-    if (row_offset_grid == RT_NULL || col_offset_grid == RT_NULL) {
+    if (row_offset_grid == RT_NULL || col_offset_grid == RT_NULL ||
+        action_index < 0 || action_index >= plan.size) {
         return false;
     }
     *row_offset_grid = 0.0f;
     *col_offset_grid = 0.0f;
-    if (PUSH_DELIVER_COLLISION_MARGIN_GRID == 0.0f ||
-        !push_action_reaches_target(action, targets, target_count)) {
+    if (margin_tag != RT_NULL) {
+        *margin_tag = "push_normal";
+    }
+
+    const Action& action = plan[action_index];
+    if (action.type != ActionType::PUSH) {
         return false;
     }
 
@@ -610,9 +646,45 @@ static bool get_push_target_approach_margin_offset(const Action& action,
         return false;
     }
 
+    point object_from = pushed_object_from_before_action(plan, initial_player, action_index);
+    int box_idx = -1;
+    if (action.box_char != '*') {
+        for (int k = 0; k < box_count; ++k) {
+            if (boxes[k].active && boxes[k].pos == object_from) {
+                box_idx = k;
+                break;
+            }
+        }
+    }
+
+    bool reaches_completion_target = false;
+    if (box_idx >= 0 && push_action_is_last_for_object(plan, initial_player, action_index)) {
+        if (game_mode == GAME_MODE_CLASSIC) {
+            for (int t = 0; t < target_count; ++t) {
+                if (targets[t].pos == action.pos && !classic_target_occupied[t]) {
+                    reaches_completion_target = true;
+                    break;
+                }
+            }
+        } else {
+            reaches_completion_target = box_reached_completion_target(box_idx, action.pos);
+        }
+    }
+
+    float margin_grid = PUSH_NORMAL_COLLISION_MARGIN_GRID;
+    if (reaches_completion_target) {
+        margin_grid = PUSH_DELIVER_COLLISION_MARGIN_GRID;
+        if (margin_tag != RT_NULL) {
+            *margin_tag = "push_deliver";
+        }
+    }
+    if (margin_grid == 0.0f) {
+        return false;
+    }
+
     point approach_dir((int8_t)(-push_dir.x), (int8_t)(-push_dir.y));
-    *row_offset_grid = (float)approach_dir.x * PUSH_DELIVER_COLLISION_MARGIN_GRID;
-    *col_offset_grid = (float)approach_dir.y * PUSH_DELIVER_COLLISION_MARGIN_GRID;
+    *row_offset_grid = (float)approach_dir.x * margin_grid;
+    *col_offset_grid = (float)approach_dir.y * margin_grid;
     return true;
 }
 
@@ -649,15 +721,16 @@ static bool get_move_reposition_margin_offset(const SimpleVector<Action>& plan,
     if (out_analysis != RT_NULL) {
         *out_analysis = analysis;
     }
-    if (analysis.kind != PUSH_REPOSITION_PATH_LATERAL_DETOUR) {
-        return false;
-    }
-    // Segment 2 (final approach): no compensation
-    if (move_index >= analysis.final_segment_start) {
+    if (analysis.kind != PUSH_REPOSITION_PATH_LATERAL_DETOUR ||
+        analysis.compensation_move_index != move_index) {
         return false;
     }
     point step_dir = move_step_dir(plan, analysis.move_begin_index, move_index, analysis.player_before_move);
-    if (point_manhattan_len(step_dir) != 1) {
+    point final_dir = move_step_dir(plan, analysis.move_begin_index,
+                                    analysis.final_segment_start,
+                                    analysis.player_before_move);
+    if (point_manhattan_len(step_dir) != 1 ||
+        !axis_steps_are_orthogonal(step_dir, final_dir)) {
         return false;
     }
 
@@ -13480,11 +13553,14 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                                                                          &move_reposition_row_offset_grid,
                                                                          &move_reposition_col_offset_grid,
                                                                          &move_reposition_analysis);
-        bool push_target_margin_applied = get_push_target_approach_margin_offset(effective_action,
-                                                                                 targets,
-                                                                                 target_count,
-                                                                                 &push_target_row_offset_grid,
-                                                                                 &push_target_col_offset_grid);
+        const char* push_target_margin_tag = "push_normal";
+        int effective_action_index = i + (merged_with_push ? 1 : 0);
+        bool push_target_margin_applied = get_push_collision_margin_offset(plan,
+                                                                           initial_player,
+                                                                           effective_action_index,
+                                                                           &push_target_row_offset_grid,
+                                                                           &push_target_col_offset_grid,
+                                                                           &push_target_margin_tag);
         if (action.type == ActionType::PUSH) {
             PushRepositionPathAnalysis path_analysis = analyze_push_reposition_path(plan, initial_player, i);
             if (debug_stats && path_analysis.kind != PUSH_REPOSITION_PATH_NO_MOVE_PATH

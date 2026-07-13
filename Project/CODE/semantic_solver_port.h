@@ -684,6 +684,12 @@ private:
     float clamp_observe_margin_for_obstacles(point observe_pos,
                                              point target_pos,
                                              float proposed_margin_grid) const;
+    bool get_push_collision_margin_offset(const SimpleVector<Action>& plan,
+                                          point initial_player,
+                                          int action_index,
+                                          float* row_offset_grid,
+                                          float* col_offset_grid,
+                                          const char** margin_tag) const;
 
     // target 观察后退重校: 物理位置从上一轮 margin 残留退到本轮"自然观察位"
     // 走 1-element path + 正向 2×margin offset, 借 execute_plan_step_by_step 实际移动
