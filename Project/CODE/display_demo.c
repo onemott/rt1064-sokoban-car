@@ -10,6 +10,17 @@ extern volatile float   paw_y_mm;
 #if BUZZER_IPS200PRO_DETAIL_ENABLED
 #define ALARM_DISPLAY_PAGE_INDEX NORMAL_PAGE_COUNT
 #define TOTAL_PAGES  (NORMAL_PAGE_COUNT + 1)
+#if IPS200PRO_ALARM_ONLY_ENABLED
+#define ALARM_DISPLAY_ADC_ROWS       2u
+#if (BUZZER_ALARM_DISPLAY_ROWS <= ALARM_DISPLAY_ADC_ROWS)
+#error "BUZZER_ALARM_DISPLAY_ROWS must leave room for alarm history"
+#endif
+#define ALARM_DISPLAY_EVENT_ROWS     (BUZZER_ALARM_DISPLAY_ROWS - ALARM_DISPLAY_ADC_ROWS)
+#define ALARM_DISPLAY_ADC_FRONT_ROW  ALARM_DISPLAY_EVENT_ROWS
+#define ALARM_DISPLAY_ADC_REAR_ROW   (ALARM_DISPLAY_EVENT_ROWS + 1u)
+#else
+#define ALARM_DISPLAY_EVENT_ROWS     BUZZER_ALARM_DISPLAY_ROWS
+#endif
 #else
 #define TOTAL_PAGES  NORMAL_PAGE_COUNT
 #endif
@@ -481,14 +492,23 @@ static void alarm_display_render(const buzzer_alarm_display_snapshot_t *snapshot
 {
     char line[BUZZER_ALARM_DISPLAY_LINE_SIZE];
     uint8_t row;
+    uint8_t event_offset = 0u;
 
     if (snapshot == RT_NULL || snapshot->generation == alarm_display_rendered_generation) {
         return;
     }
 
-    for (row = 0u; row < BUZZER_ALARM_DISPLAY_ROWS; row++) {
-        if (row < snapshot->count) {
-            buzzer_alarm_display_format_line(&snapshot->events[row], line, sizeof(line));
+#if IPS200PRO_ALARM_ONLY_ENABLED
+    if (snapshot->count > ALARM_DISPLAY_EVENT_ROWS) {
+        event_offset = snapshot->count - ALARM_DISPLAY_EVENT_ROWS;
+    }
+#endif
+
+    for (row = 0u; row < ALARM_DISPLAY_EVENT_ROWS; row++) {
+        uint8_t event_index = event_offset + row;
+
+        if (event_index < snapshot->count) {
+            buzzer_alarm_display_format_line(&snapshot->events[event_index], line, sizeof(line));
 #if IPS200PRO_ALARM_ONLY_ENABLED
             ips200pro_label_printf(alarm_display_label_id[row], "%s", line);
 #else
@@ -504,6 +524,25 @@ static void alarm_display_render(const buzzer_alarm_display_snapshot_t *snapshot
     }
     alarm_display_rendered_generation = snapshot->generation;
 }
+
+#if IPS200PRO_ALARM_ONLY_ENABLED
+static void alarm_display_adc_service(void)
+{
+    if (!alarm_display_page_ready) {
+        return;
+    }
+
+    i_loop_ctrl_sample_all();
+    ips200pro_label_printf(alarm_display_label_id[ALARM_DISPLAY_ADC_FRONT_ROW],
+                           "ADC LF:%u RF:%u",
+                           (unsigned int)i_loop_ctrl_get_raw_adc(I_LOOP_WHEEL_LF),
+                           (unsigned int)i_loop_ctrl_get_raw_adc(I_LOOP_WHEEL_RF));
+    ips200pro_label_printf(alarm_display_label_id[ALARM_DISPLAY_ADC_REAR_ROW],
+                           "ADC LB:%u RB:%u",
+                           (unsigned int)i_loop_ctrl_get_raw_adc(I_LOOP_WHEEL_LB),
+                           (unsigned int)i_loop_ctrl_get_raw_adc(I_LOOP_WHEEL_RB));
+}
+#endif
 
 static uint8_t alarm_display_service(void)
 {
@@ -1134,6 +1173,7 @@ void display_thread_entry(void *arg)
 #if BUZZER_IPS200PRO_DETAIL_ENABLED && IPS200PRO_ALARM_ONLY_ENABLED
     ips200pro_demo_init();
     while (1) {
+        alarm_display_adc_service();
         alarm_display_service();
         rt_thread_mdelay(50);
     }

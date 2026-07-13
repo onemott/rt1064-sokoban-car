@@ -855,6 +855,7 @@ void main(void)
   motor_control_init();
   encoder_init();
   Pid_Init();
+  i_loop_ctrl_init();  // 四路驱动电流 ADC: LF=B21, RF=B20, LB=B19, RB=B18
 #if DUCT_FAN_ENABLED
   duct_fan_init();    // 涵道风扇 PWM 初始化 (motor_control_init 后, pit_init 前)
 #endif

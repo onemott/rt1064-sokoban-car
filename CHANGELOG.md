@@ -1,5 +1,22 @@
 # Changelog
 
+## 四路驱动电流 ADC 初始化与报警页监视 - 2026-07-13
+
+### Added
+
+- `main()` 正式调用 `i_loop_ctrl_init()`，按 LF=`ADC1_CH10_B21`、RF=`ADC1_CH9_B20`、LB=`ADC1_CH8_B19`、RB=`ADC1_CH7_B18` 初始化四路 ADC1 12 位输入。
+- IPS200PRO 报警专用页的显示线程每 50ms 串行执行一次四路 8 次均值采样；底部两行固定显示 `ADC LF/RF` 与 `ADC LB/RB` 原始值，上方 12 行继续按时间顺序保留最新报警和识别历史。
+
+### Safety
+
+- ADC 读取保持在线程上下文，不进入 5ms 电机 PID 中断；未修改电流环 PID、零点、比例、滤波次数或任何运动参数。
+- 当前 `FOLLOWER_DISABLED=1`、`DUCT_FAN_PIN_GROUP=0`、`ENABLE_TURN_DRIFT_CORRECTION=0`，B18/B19 不与从动轮、备用涵道或漂移编码器路径争用。当前显示的是 0~4095 原始 ADC 值，尚未做安培换算或零点校准。
+
+### Verification
+
+- ARMCLANG V6.24 全量 Rebuild：`Code=451692, RO=48688, RW=1100, ZI=2896820`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`07DCE4E6CF2935AE064DBAB2177720845F991F2AC2117B8812BF9C8316C95FCE`；`main.c`、`display_demo.c` 与 `i_loop_ctrl.c` 均参与构建。
+- 源级核对确认报警事件行 `0..11`、ADC 行 `12..13`，两条最大文本均为 19 字符；按项目测试边界未烧录，需用户在实板逐路改变 B21/B20/B19/B18 输入并确认对应显示独立变化。
+
 ## 视觉引导短距离独立分段系数 - 2026-07-13
 
 ### Added
