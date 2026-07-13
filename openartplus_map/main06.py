@@ -84,7 +84,7 @@ CAR_PAIRING_MULT_TRACKING = 3.0        # TRACKING 配对乘数。调试: TRACKIN
 CAR_PAIRING_MULT_FINDMAP = 1.5         # FIND_MAP 配对乘数。调试: FIND_MAP 误配时减小
 CAR_PAIRING_SCORE_SCALE = 1000         # 配对评分放大系数 (保整数精度)。调试: 一般不动
 
-# --- FIND_MAP 网格匹配 (process_abs_tracking_frame, allow_check_reply=False) ---
+# --- FIND_MAP 网格匹配 (process_abs_tracking_frame, tracking_mode=False) ---
 CAR_STABLE_BIAS_RATIO = 0.6            # 上一稳定格距离折扣。调试: 越小越偏好稳定格(防跳格); 过小易锁死旧位置
 CAR_GRID_MATCH_RADIUS = 0.6            # 网格匹配半径 (相对格子尺寸)。调试: 越小越严(易丢); 越大越宽(易误配)
 
@@ -149,7 +149,7 @@ LOCKED_BORDER_FAIL_THRESHOLD = 3
 
 # 滑动窗口 ROI (TRACKING 热路径性能优化):
 # 用上一帧小车像素位置算一个 WINDOW_SIZE_GRID 格的局部窗口作 find_blobs 的 roi,
-# 避免每帧全图扫描小车色块。仅 TRACKING (allow_check_reply=True) 启用;
+# 避免每帧全图扫描小车色块。仅 TRACKING (tracking_mode=True) 启用;
 # FIND_MAP 仍用全图 (车静态 + 需要全图诊断)。
 # 命中失败时自动回退全图重扫, 保证丢车诊断语义不变 (不在 "窗口内没有" 上误判 OUT_OF_ROI)。
 # 烧板验证若有丢车/检测不稳, 置 ENABLE_SLIDING_WINDOW=False 一键回全图。
@@ -472,7 +472,7 @@ def find_grid_centers(corners, rows=RawGrid_rows, cols=RawGrid_cols):
     return centers
 
 # 格心缓存: map_corners 变化频率极低 (尤其 corners_locked 后), 且同一帧内
-# FIND_MAP 主流程与 NOMAP 分支的 process_abs_tracking_frame(allow_check_reply=False)
+# FIND_MAP 主流程与 NOMAP 分支的 process_abs_tracking_frame(tracking_mode=False)
 # 会用同一 map_corners 各算一次 192 点双线性。按 4 角点元组值比较命中, 命中率极高。
 # centers 返回 (int,int) tuple 列表 (不可变), 调用方只读, 缓存共享安全。
 _grid_centers_cache_key = None
@@ -652,11 +652,8 @@ def calc_crc8(data_str):
             crc &= 0xFF
     return crc
 
-def build_abs_output(car_center_row, car_center_col, car_final_row, car_final_col, frame_dt_raw_ms, conf):
-    body = "ABS:%.2f,%.2f;CAR:%d,%d;DT:%d;CONF:%.2f" % (
-        car_center_row, car_center_col,
-        car_final_row, car_final_col,
-        frame_dt_raw_ms, conf)
+def build_abs_output(car_center_row, car_center_col):
+    body = "ABS:%.2f,%.2f" % (car_center_row, car_center_col)
     return "%s;CRC:%02X\n" % (body, calc_crc8(body))
 
 def center_coords_to_grid_index(center_row, center_col, rows=RawGrid_rows, cols=RawGrid_cols):
@@ -927,18 +924,17 @@ def analyze_car_detection_failure(img, roi, roi_green_blobs, roi_blue_blobs):
 def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
                                last_abs_log_msg, last_abs_log_tick_ms,
                                last_car_status_flags, last_car_status_tick_ms,
-                               car_status_diag, abs_diag, frame_capture_ms,
-                               allow_check_reply,
+                               car_status_diag, abs_diag,
+                               tracking_mode,
                                abs_sent_out=None,
                                break_reason_out=None,
                                car_blob_rect_out=None,
                                car_green_blobs_out=None,
-                               car_blue_blobs_out=None,
-                               frame_count=0):
+                               car_blue_blobs_out=None):
     """
     复用同一套小车检测 + ABS/VEC 输出逻辑。
-    - 正常 TRACKING 模式：allow_check_reply=True
-    - FIND_MAP 下的临时发车区定位：allow_check_reply=False
+    - 正常 TRACKING 模式：tracking_mode=True
+    - FIND_MAP 下的临时发车区定位：tracking_mode=False
     """
     global last_car_px, last_car_valid  # 函数内对这两个全局变量有读写, 必须声明 global
     if abs_sent_out is not None:
@@ -986,11 +982,11 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
     roi = (max(0, int(x_min)), max(0, int(y_min)), w, h)
 
     # 滑动窗口 ROI: TRACKING 下用上一帧小车像素位置算局部窗口, 缩小 find_blobs 扫描区。
-    # 仅 allow_check_reply=True (TRACKING) 启用; FIND_MAP (allow_check_reply=False) 用全图 roi。
+    # 仅 tracking_mode=True (TRACKING) 启用; FIND_MAP 用全图 roi。
     # 命中失败时回退全图重扫, 保证丢车诊断语义不变。
     search_roi = roi
     used_sliding_window = False
-    if (allow_check_reply and ENABLE_SLIDING_WINDOW
+    if (tracking_mode and ENABLE_SLIDING_WINDOW
             and last_car_valid and last_car_px is not None):
         est_cell_w = w / RawGrid_cols
         est_cell_h = h / RawGrid_rows
@@ -1009,7 +1005,7 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
             used_sliding_window = True
 
     detected_blobs = []
-    pairing_mult = CAR_PAIRING_MULT_TRACKING if allow_check_reply else CAR_PAIRING_MULT_FINDMAP
+    pairing_mult = CAR_PAIRING_MULT_TRACKING if tracking_mode else CAR_PAIRING_MULT_FINDMAP
     best_car_blob, green_blobs, blue_blobs = detect_car_blob(img, search_roi, pairing_mult)
 
     # 滑动窗口未命中 → 回退全图重扫一次 (保证不因窗口跟丢车; 诊断用全图 blobs)
@@ -1027,10 +1023,10 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
         detected_blobs.append(best_car_blob)
         # Bug1 修复: 所有成功路径 (主阈值 + union fallback + 回退全图) 都更新上一帧位置,
         # 让滑动窗口能跟上小车移动。仅 TRACKING 维护 (FIND_MAP 车静态, 不维护)。
-        if allow_check_reply:
+        if tracking_mode:
             last_car_px = (best_car_blob.cx(), best_car_blob.cy())
             last_car_valid = True
-    elif allow_check_reply:
+    elif tracking_mode:
         # TRACKING 下连续丢车 → 清空上一帧位置, 下一帧直接全图搜索重新锁定
         last_car_valid = False
 
@@ -1068,7 +1064,7 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
 
     car_center_row, car_center_col = measured_center
 
-    if allow_check_reply:
+    if tracking_mode:
         car_final_row, car_final_col = center_coords_to_grid_index(
             car_center_row, car_center_col)
     else:
@@ -1127,23 +1123,8 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
             car_center_row, car_center_col,
             car_final_row, car_final_col, abs_conf)
 
-    frame_dt_raw_ms = time.ticks_diff(time.ticks_ms(), frame_capture_ms)
-    if frame_dt_raw_ms < 0:
-        frame_dt_raw_ms = 0
-
     if ENABLE_ABS_MEASUREMENT:
-        abs_output_str = build_abs_output(
-            car_center_row, car_center_col,
-            car_final_row, car_final_col,
-            frame_dt_raw_ms, abs_conf)
-        # 2026-06-02 加: 在 CRC 之后追加 ;SQ:%d 帧号信标。
-        # CRC 范围不变, 原有 CRC 校验逻辑不受影响。
-        # 字段顺序: ABS → CAR → DT → CONF → CRC → SQ
-        # MCU 端识别方式: 按 split(";") + 按字段名 ("CRC:" / "SQ:") 匹配, 完全兼容。
-        # ⚠️ 如果 MCU 端用 split(";") + parts[N] 按索引取 CRC, 会误读到 SQ 字段,
-        # 这种情况需要同步改 MCU 解析。
-        abs_output_str = abs_output_str[:-1] + (";SQ:%d\n" % frame_count)
-        uart_output_str = abs_output_str
+        uart_output_str = build_abs_output(car_center_row, car_center_col)
         if abs_conf >= ABS_MEASUREMENT_MIN_CONFIDENCE:
             push_abs_diag(ABS_DIAG_NONE, abs_diag)
         else:
@@ -1808,7 +1789,6 @@ if __name__ == "__main__":
         try:
             clock.tick()
             img = sensor.snapshot()#.lens_corr(strength = 1.3) # 获取当前图像
-            frame_capture_ms = time.ticks_ms()
             frame_count += 1
 
             # ==========================================================
@@ -2446,9 +2426,8 @@ if __name__ == "__main__":
                                         img, map_corners, tracking_pos_history,
                                         last_abs_log_msg, last_abs_log_tick_ms,
                                         last_car_status_flags, last_car_status_tick_ms,
-                                        car_status_diag, abs_diag, frame_capture_ms,
-                                        False, abs_sent, break_reason_nomap,
-                                        frame_count=frame_count)
+                                        car_status_diag, abs_diag,
+                                        False, abs_sent, break_reason_nomap)
 
                                     if abs_sent[0]:
                                         abs_was_flowing = True
@@ -2692,12 +2671,11 @@ if __name__ == "__main__":
                     img, map_corners, tracking_pos_history,
                     last_abs_log_msg, last_abs_log_tick_ms,
                     last_car_status_flags, last_car_status_tick_ms,
-                    car_status_diag, abs_diag, frame_capture_ms,
+                    car_status_diag, abs_diag,
                     True, abs_sent, break_reason,
                     car_blob_rect_out=car_blob_rect,
                     car_green_blobs_out=car_green_blobs,
-                    car_blue_blobs_out=car_blue_blobs,
-                    frame_count=frame_count)
+                    car_blue_blobs_out=car_blue_blobs)
 
                 if abs_sent[0]:
                     abs_was_flowing = True

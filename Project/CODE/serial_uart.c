@@ -1128,6 +1128,10 @@ static volatile OpenmvVisualFaultContext s_visual_fault_context = {0};
 
 typedef struct
 {
+   /* OpenART main.py emits two decimal places. Keep these as continuous
+    * 1-based grid-center coordinates; derived car_row/car_col must not
+    * quantize or overwrite them. The float parser also accepts the previous
+    * compact 1dp main.py payload. */
    float abs_row;
    float abs_col;
 } OpenmvAbsParsedPacket;
@@ -1219,6 +1223,8 @@ static int openmv_parse_abs_packet(const char *line,
    memcpy(body_buf, line, body_len);
    body_buf[body_len] = '\0';
 
+   /* Formal payload: ABS:<row>,<col>. %f intentionally accepts both the
+    * current 2dp producer and the previous compact 1dp main.py payload. */
    if (strncmp(body_buf, "ABS:", 4) != 0 ||
        sscanf(body_buf + 4, "%f,%f%c", &packet->abs_row, &packet->abs_col, &trailing) != 2) {
        if (fail_reason != RT_NULL) {

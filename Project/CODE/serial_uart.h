@@ -140,7 +140,8 @@ extern uint8 y_coord_counter_once;
 
 extern float openmv_abs_row;
 extern float openmv_abs_col;
-/* CAR 已退出 UART8 线协议；以下离散格由 MCU 从 ABS 确定性派生。 */
+/* 正式 main.py 发送两位小数连续格心；float 快照保留该精度并兼容更新前的一位小数精简帧。
+ * CAR 已退出 UART8 线协议；以下离散格由 MCU 从 ABS 并行派生，不回写连续坐标。 */
 extern int openmv_abs_car_row;
 extern int openmv_abs_car_col;
 extern volatile uint32_t openmv_abs_update_seq;

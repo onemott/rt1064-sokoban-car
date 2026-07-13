@@ -1,5 +1,24 @@
 # Changelog
 
+## OpenART ABS 两位小数全链适配 - 2026-07-13
+
+### Changed
+
+- 纳入用户更新的 `openartplus_map/main.py`：ABS 相邻帧均值由 0.1 格提升到 0.01 格并以 `ABS:%.2f,%.2f;CRC:XX` 输出；同时保留用户新增的绿/蓝独立加权备用阈值、备用命中轮廓和相关调试开关。
+- 明确 MCU 协议契约：`serial_uart.c` 的浮点解析同时接受正式两位小数与更新前正式 `main.py` 的一位小数精简帧，连续 `abs_row/abs_col` 原样进入奇偶序列快照和运动层；本地 `car_row/car_col` 只作离散格派生，不反向量化连续坐标。
+- 保留 `main06.py`、`main06 (2).py`、`openart_map_recognize_main.py` 备用资产，但统一删除其 `CAR/DT/CONF/SQ` 线上字段和只为 `DT` 服务的帧时延计算；四个可运行地图脚本现在只发送 `ABS:row,col;CRC:XX`。内部离散格、真实置信诊断和低置信提交门保持不变。
+- 删除后续脚本提交重新带回正式 `main.py` 的 `TRACK/CHECK/$CHECK$/CLEAR_TARGET/$DONE$` 接收、`$MATCH$/$MISMATCH$` 回包、目标状态和无消费者误差计算；MCU 端没有这些命令发送方，连续视觉位姿重新收敛为唯一 ABS 通道。TRACKING 模式的滑窗、离散格判定与位置稳定历史保持原样。
+- row/col 方向、1 基格心定义、12x16 合法边界、CRC-8 覆盖范围、固定 50ms 回放和 0.95 残差修正均保持不变；未修改任何视觉阈值/权重数值或运动参数。
+
+### Verification
+
+- `python -m py_compile openartplus_map/main.py` 通过；CRC-8 样例为 `ABS:0.50,0.50;CRC:AE`、`ABS:6.37,8.24;CRC:6B`、`ABS:12.50,16.50;CRC:9A`，最长样例帧 22 字节，低于 48 字节解析主体和 64 字节原始诊断缓冲。
+- 静态追踪确认 `packet.abs_* -> openmv_abs_* -> OpenmvAbsCommittedSnapshot -> VisionPoseMeasurement` 全程为 `float`，运动层直接执行 `abs_col * GRID_X_UNIT` / `abs_row * GRID_Y_UNIT`；正式 `main.py` 中不再存在一位小数 ABS 输出或 0.1 格滤波量化。
+- 当前运行目录扫描确认 `CAR/DT/CONF/SQ` 扩展字段和 `TRACK/CHECK/CLEAR_TARGET/MATCH/MISMATCH` 相对链零残留；历史设计文档与 `__sdbg_repro/manual_main_pre_yusai_2026-06-07` 仅作历史记录，不参与构建或部署。
+- ARMCLANG V6.24 全量 Rebuild：`Code=457772, RO=60324, RW=1092, ZI=2896828`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`23E489FBDF42028DD41E3FE42221FDE64EDBC2FD5764F5BA975F6187DE2AA717`；构建日志仅使用临时文件，核验后删除，不存入仓库。
+- `git -c core.whitespace=cr-at-eol diff --check` 通过；该选项仅用于仓库原有 CRLF 的 `main.py`，脚本工作副本 SHA-256 与主工作区用户文件逐字节一致。
+- 按项目测试边界不烧录、不运行车上脚本或仿真；需用户在 COM8/实板确认两位小数 ABS 连续接收，并回归开局定位、视觉引导动作和 Phase 3 dock 返航。
+
 ## 碰撞距离机制全面修复 - 2026-07-13
 
 ### Fixed

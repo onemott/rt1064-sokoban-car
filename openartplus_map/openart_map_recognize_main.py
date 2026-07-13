@@ -507,11 +507,8 @@ def calc_crc8(data_str):
             crc &= 0xFF
     return crc
 
-def build_abs_output(car_center_row, car_center_col, car_final_row, car_final_col, frame_dt_raw_ms, conf):
-    body = "ABS:%.2f,%.2f;CAR:%d,%d;DT:%d;CONF:%.2f" % (
-        car_center_row, car_center_col,
-        car_final_row, car_final_col,
-        frame_dt_raw_ms, conf)
+def build_abs_output(car_center_row, car_center_col):
+    body = "ABS:%.2f,%.2f" % (car_center_row, car_center_col)
     return "%s;CRC:%02X\n" % (body, calc_crc8(body))
 
 def center_coords_to_grid_index(center_row, center_col, rows=RawGrid_rows, cols=RawGrid_cols):
@@ -757,14 +754,14 @@ def analyze_car_detection_failure(img, roi, roi_green_blobs, roi_blue_blobs):
 def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
                                last_abs_log_msg, last_abs_log_tick_ms,
                                last_car_status_flags, last_car_status_tick_ms,
-                               car_status_diag, abs_diag, frame_capture_ms,
-                               allow_check_reply,
+                               car_status_diag, abs_diag,
+                               tracking_mode,
                                abs_sent_out=None,
                                break_reason_out=None):
     """
     复用同一套小车检测 + ABS/VEC 输出逻辑。
-    - 正常 TRACKING 模式：allow_check_reply=True
-    - FIND_MAP 下的临时发车区定位：allow_check_reply=False
+    - 正常 TRACKING 模式：tracking_mode=True
+    - FIND_MAP 下的临时发车区定位：tracking_mode=False
     """
     if abs_sent_out is not None:
         abs_sent_out[0] = False
@@ -814,7 +811,7 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
     green_blobs = img.find_blobs([CAR_THRESHOLD_PART1_GREEN], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
     blue_blobs = img.find_blobs([CAR_THRESHOLD_PART2_BLUE], roi=roi, pixels_threshold=10, area_threshold=10, merge=False)
 
-    pairing_mult = 3.0 if allow_check_reply else 1.5
+    pairing_mult = 3.0 if tracking_mode else 1.5
     best_car_blob = find_best_virtual_car_blob(blue_blobs, green_blobs, pairing_mult)
     # 2026-06-02 加: 主阈值配对失败时, 切到 union 备用阈值 (8 个区域阈值 union 出来)
     # 主路径性能等同原版; 仅在 "小车偏离主阈值" 罕见情况下多跑 2x find_blobs。
@@ -864,7 +861,7 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
 
     car_center_row, car_center_col = measured_center
 
-    if allow_check_reply:
+    if tracking_mode:
         car_final_row, car_final_col = center_coords_to_grid_index(
             car_center_row, car_center_col)
     else:
@@ -928,23 +925,8 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
             car_center_row, car_center_col,
             car_final_row, car_final_col, abs_conf)
 
-    frame_dt_raw_ms = time.ticks_diff(time.ticks_ms(), frame_capture_ms)
-    if frame_dt_raw_ms < 0:
-        frame_dt_raw_ms = 0
-
     if ENABLE_ABS_MEASUREMENT:
-        abs_output_str = build_abs_output(
-            car_center_row, car_center_col,
-            car_final_row, car_final_col,
-            frame_dt_raw_ms, abs_conf)
-        # 2026-06-02 加: 在 CRC 之后追加 ;SQ:%d 帧号信标。
-        # CRC 范围不变, 原有 CRC 校验逻辑不受影响。
-        # 字段顺序: ABS → CAR → DT → CONF → CRC → SQ
-        # MCU 端识别方式: 按 split(";") + 按字段名 ("CRC:" / "SQ:") 匹配, 完全兼容。
-        # ⚠️ 如果 MCU 端用 split(";") + parts[N] 按索引取 CRC, 会误读到 SQ 字段,
-        # 这种情况需要同步改 MCU 解析。
-        abs_output_str = abs_output_str[:-1] + (";SQ:%d\n" % frame_count)
-        uart_output_str = abs_output_str
+        uart_output_str = build_abs_output(car_center_row, car_center_col)
         if abs_conf >= ABS_MEASUREMENT_MIN_CONFIDENCE:
             push_abs_diag(ABS_DIAG_NONE, abs_diag)
         else:
@@ -1567,7 +1549,6 @@ if __name__ == "__main__":
         try:
             clock.tick()
             img = sensor.snapshot()#.lens_corr(strength = 1.3) # 获取当前图像
-            frame_capture_ms = time.ticks_ms()
             frame_count += 1
 
             # ==========================================================
@@ -2188,7 +2169,7 @@ if __name__ == "__main__":
                                         img, map_corners, tracking_pos_history,
                                         last_abs_log_msg, last_abs_log_tick_ms,
                                         last_car_status_flags, last_car_status_tick_ms,
-                                        car_status_diag, abs_diag, frame_capture_ms,
+                                        car_status_diag, abs_diag,
                                         False, abs_sent, break_reason_nomap)
 
                                     if abs_sent[0]:
@@ -2379,7 +2360,7 @@ if __name__ == "__main__":
                     img, map_corners, tracking_pos_history,
                     last_abs_log_msg, last_abs_log_tick_ms,
                     last_car_status_flags, last_car_status_tick_ms,
-                    car_status_diag, abs_diag, frame_capture_ms,
+                    car_status_diag, abs_diag,
                     True, abs_sent, break_reason)
 
                 if abs_sent[0]:

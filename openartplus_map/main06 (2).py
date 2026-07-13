@@ -659,11 +659,8 @@ def calc_crc8(data_str):
             crc &= 0xFF
     return crc
 
-def build_abs_output(car_center_row, car_center_col, car_final_row, car_final_col, frame_dt_raw_ms, conf):
-    body = "ABS:%.2f,%.2f;CAR:%d,%d;DT:%d;CONF:%.2f" % (
-        car_center_row, car_center_col,
-        car_final_row, car_final_col,
-        frame_dt_raw_ms, conf)
+def build_abs_output(car_center_row, car_center_col):
+    body = "ABS:%.2f,%.2f" % (car_center_row, car_center_col)
     return "%s;CRC:%02X\n" % (body, calc_crc8(body))
 
 def center_coords_to_grid_index(center_row, center_col, rows=RawGrid_rows, cols=RawGrid_cols):
@@ -934,14 +931,13 @@ def analyze_car_detection_failure(img, roi, roi_green_blobs, roi_blue_blobs):
 def process_abs_tracking_frame(img, map_corners, car_pos_history,
                                last_abs_log_msg, last_abs_log_tick_ms,
                                last_car_status_flags, last_car_status_tick_ms,
-                               car_status_diag, abs_diag, frame_capture_ms,
+                               car_status_diag, abs_diag,
                                tracking_mode,
                                abs_sent_out=None,
                                break_reason_out=None,
                                car_blob_rect_out=None,
                                car_green_blobs_out=None,
-                               car_blue_blobs_out=None,
-                               frame_count=0):
+                               car_blue_blobs_out=None):
     """
     复用同一套小车检测 + ABS 输出逻辑。
     - 正常 TRACKING 模式：tracking_mode=True
@@ -1134,23 +1130,8 @@ def process_abs_tracking_frame(img, map_corners, car_pos_history,
             car_center_row, car_center_col,
             car_final_row, car_final_col, abs_conf)
 
-    frame_dt_raw_ms = time.ticks_diff(time.ticks_ms(), frame_capture_ms)
-    if frame_dt_raw_ms < 0:
-        frame_dt_raw_ms = 0
-
     if ENABLE_ABS_MEASUREMENT:
-        abs_output_str = build_abs_output(
-            car_center_row, car_center_col,
-            car_final_row, car_final_col,
-            frame_dt_raw_ms, abs_conf)
-        # 2026-06-02 加: 在 CRC 之后追加 ;SQ:%d 帧号信标。
-        # CRC 范围不变, 原有 CRC 校验逻辑不受影响。
-        # 字段顺序: ABS → CAR → DT → CONF → CRC → SQ
-        # MCU 端识别方式: 按 split(";") + 按字段名 ("CRC:" / "SQ:") 匹配, 完全兼容。
-        # ⚠️ 如果 MCU 端用 split(";") + parts[N] 按索引取 CRC, 会误读到 SQ 字段,
-        # 这种情况需要同步改 MCU 解析。
-        abs_output_str = abs_output_str[:-1] + (";SQ:%d\n" % frame_count)
-        uart_output_str = abs_output_str
+        uart_output_str = build_abs_output(car_center_row, car_center_col)
         if abs_conf >= ABS_MEASUREMENT_MIN_CONFIDENCE:
             push_abs_diag(ABS_DIAG_NONE, abs_diag)
         else:
@@ -1815,7 +1796,6 @@ if __name__ == "__main__":
         try:
             clock.tick()
             img = sensor.snapshot()#.lens_corr(strength = 1.3) # 获取当前图像
-            frame_capture_ms = time.ticks_ms()
             frame_count += 1
 
             # ==========================================================
@@ -2453,9 +2433,8 @@ if __name__ == "__main__":
                                         img, map_corners, car_pos_history,
                                         last_abs_log_msg, last_abs_log_tick_ms,
                                         last_car_status_flags, last_car_status_tick_ms,
-                                        car_status_diag, abs_diag, frame_capture_ms,
-                                        False, abs_sent, break_reason_nomap,
-                                        frame_count=frame_count)
+                                        car_status_diag, abs_diag,
+                                        False, abs_sent, break_reason_nomap)
 
                                     if abs_sent[0]:
                                         abs_was_flowing = True
@@ -2699,12 +2678,11 @@ if __name__ == "__main__":
                     img, map_corners, car_pos_history,
                     last_abs_log_msg, last_abs_log_tick_ms,
                     last_car_status_flags, last_car_status_tick_ms,
-                    car_status_diag, abs_diag, frame_capture_ms,
+                    car_status_diag, abs_diag,
                     True, abs_sent, break_reason,
                     car_blob_rect_out=car_blob_rect,
                     car_green_blobs_out=car_green_blobs,
-                    car_blue_blobs_out=car_blue_blobs,
-                    frame_count=frame_count)
+                    car_blue_blobs_out=car_blue_blobs)
 
                 if abs_sent[0]:
                     abs_was_flowing = True
