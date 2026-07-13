@@ -419,6 +419,31 @@ static point margin_offset_dir_from_grid(float row_offset_grid, float col_offset
     return point(0, 0);
 }
 
+static point first_plan_motion_dir_for_pending_recenter(const SimpleVector<Action>& plan,
+                                                        int start_index,
+                                                        point player_pos,
+                                                        float final_offset_x,
+                                                        float final_offset_y)
+{
+    if (start_index >= 0 && start_index < plan.size) {
+        point first_target = action_player_target(plan[start_index]);
+        point dir = normalize_axis_step(player_pos, first_target);
+        if (point_manhattan_len(dir) == 1) {
+            return dir;
+        }
+    }
+
+    if (start_index >= 0 &&
+        start_index == plan.size - 1 &&
+        plan[start_index].type == ActionType::MOVE &&
+        (final_offset_x != 0.0f || final_offset_y != 0.0f)) {
+        return margin_offset_dir_from_grid(final_offset_y / GRID_Y_UNIT,
+                                           final_offset_x / GRID_X_UNIT);
+    }
+
+    return point(0, 0);
+}
+
 static bool classify_box_side(point box_pos, point sample_pos, point* side_dir)
 {
     if (side_dir == RT_NULL) {
@@ -734,47 +759,9 @@ bool SemanticSolver::execute_observe_back_up(point observe_pos,
                                              point target_pos,
                                              float applied_margin_grid)
 {
-#if OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED
-    if (applied_margin_grid <= 0.0f) {
-        SDBG_LOG("[OBS-BACKUP] obs=(%d,%d) tgt=(%d,%d) skipped margin=0 (GUARD clamped)\n",
-                   observe_pos.x + 1, observe_pos.y + 1,
-                   target_pos.x + 1, target_pos.y + 1);
-        return true;  // 濞屸€崇安???margin, 娑撳秶鏁ら柅鈧?
-    }
-
-    int dr = observe_pos.x - target_pos.x;
-    int dc = observe_pos.y - target_pos.y;
-    if (!((dr == 0 && (dc == 1 || dc == -1)) ||
-          (dc == 0 && (dr == 1 || dr == -1)))) {
-        SDBG_LOG("[OBS-BACKUP] obs=(%d,%d) tgt=(%d,%d) skipped not 1-axis-step\n",
-                   observe_pos.x + 1, observe_pos.y + 1,
-                   target_pos.x + 1, target_pos.y + 1);
-        return true;  // 娑撳秵妲?1-axis-step 鐟欏倸鐧? 鐠哄疇绻?
-    }
-
-    // 1-element path: [player 閺佸瓨鏆熼弽绯? offset = +2鑴砤pplied_margin 鑴?dir
-    // dir = (observe - target) 閺傜懓鎮? 娑撳孩婀???margin 閺傜懓鎮滄稉鈧???
-    SimpleVector<Action> back_actions;
-    Action stay;
-    stay.type = ActionType::MOVE;
-    stay.pos = this->player;  // 閺佸瓨鏆熺憴鍌氱檪???(= observe_pos)
-    back_actions.push_back(stay);
-
-    // 濮濓絽鎮?2鑴砿argin: 鐠ф澘鍩?(observe + margin 鑴?dir) 閻椻晝鎮?= 閼奉亞鍔х憴鍌氱檪???
-    float back_x = (float)dc * 2.0f * applied_margin_grid * GRID_X_UNIT;
-    float back_y = (float)dr * 2.0f * applied_margin_grid * GRID_Y_UNIT;
-
-    SDBG_LOG("[OBS-BACKUP] obs=(%d,%d) tgt=(%d,%d) margin=%.2f back=%.2f dir=(%d,%d) (natural-obs)\n",
-               observe_pos.x + 1, observe_pos.y + 1,
-               target_pos.x + 1, target_pos.y + 1,
-               applied_margin_grid, 2.0f * applied_margin_grid,
-               (int)dc, (int)dr);
-
-    if (!this->execute_plan_step_by_step(back_actions, back_x, back_y)) {
-        return false;
-    }
-    // 閻椻晝鎮婃担宥囩枂瀹告彃鍩?(observe + margin 鑴?dir) 閻椻晝鎮?= 鐠烘繄顬囨稉瀣╅嚋 target 1+margin grid
-#endif
+    (void)observe_pos;
+    (void)target_pos;
+    (void)applied_margin_grid;
     return true;
 }
 
@@ -1157,6 +1144,200 @@ static bool semantic_execute_visual_guided_float(float target_row_1based,
     }
     visual_guide_set_axis_lock_enabled(0u);
     return true;
+}
+
+bool SemanticSolver::execute_collision_margin_recenter(point center_pos,
+                                                       point recenter_dir,
+                                                       const char* tag)
+{
+    if (dry_run) {
+        return true;
+    }
+
+    MoveResult move_result = MOVE_RESULT_ABORTED;
+    float target_row = (float)(center_pos.x + 1);
+    float target_col = (float)(center_pos.y + 1);
+
+    SDBG_LOG("[MARGIN-RECENTER] %s center=(%d,%d)\n",
+             tag ? tag : "?",
+             center_pos.x + 1, center_pos.y + 1);
+
+    if (point_manhattan_len(recenter_dir) == 1) {
+        g_motion_profile_bucket = MOTION_BUCKET_SHORT;
+        g_is_long_push = 0;
+        g_speed_pid_direction = motion_speed_pid_dir_from_global_dxdy(recenter_dir.x,
+                                                                      recenter_dir.y);
+    }
+
+    if (!semantic_execute_visual_guided_float(target_row,
+                                              target_col,
+                                              0u,
+                                              &move_result)) {
+        g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
+        g_is_long_push = 0;
+        g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+        motion_consume_inherited_angle_protection();
+        move_clear_segment_preview();
+        return false;
+    }
+    if (!semantic_move_result_allows_progress(move_result)) {
+        solver_log("Margin recenter failed: %s center=(%d,%d)",
+                   move_result_name(move_result),
+                   center_pos.x + 1,
+                   center_pos.y + 1);
+        set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
+        g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
+        g_is_long_push = 0;
+        g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+        motion_consume_inherited_angle_protection();
+        move_clear_segment_preview();
+        return false;
+    }
+
+    g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
+    g_is_long_push = 0;
+    g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+    motion_consume_inherited_angle_protection();
+    move_clear_segment_preview();
+    return true;
+}
+
+void SemanticSolver::clear_pending_collision_margin_recenter()
+{
+    pending_margin_recenter_valid = false;
+    pending_margin_recenter_merge_armed = false;
+    pending_margin_recenter_flush_failed = false;
+    pending_margin_recenter_center = point(-1, -1);
+    pending_margin_recenter_dir = point(0, 0);
+    pending_margin_recenter_tag = 0;
+}
+
+bool SemanticSolver::defer_collision_margin_recenter(point center_pos,
+                                                     point recenter_dir,
+                                                     const char* tag)
+{
+    if (dry_run || point_manhattan_len(recenter_dir) != 1) {
+        return true;
+    }
+    if (pending_margin_recenter_valid) {
+        if (pending_margin_recenter_center == center_pos &&
+            pending_margin_recenter_dir == recenter_dir) {
+            SDBG_LOG("[MARGIN-RECENTER] keep pending old=%s new=%s center=(%d,%d) dir=(%d,%d)\n",
+                     pending_margin_recenter_tag ? pending_margin_recenter_tag : "?",
+                     tag ? tag : "?",
+                     center_pos.x + 1,
+                     center_pos.y + 1,
+                     recenter_dir.x,
+                     recenter_dir.y);
+            return true;
+        }
+        SDBG_LOG("[MARGIN-RECENTER] flush-before-replace old=%s center=(%d,%d) new=%s center=(%d,%d)\n",
+                 pending_margin_recenter_tag ? pending_margin_recenter_tag : "?",
+                 pending_margin_recenter_center.x + 1,
+                 pending_margin_recenter_center.y + 1,
+                 tag ? tag : "?",
+                 center_pos.x + 1,
+                 center_pos.y + 1);
+        if (!flush_pending_collision_margin_recenter("replace_pending")) {
+            return false;
+        }
+    }
+
+    pending_margin_recenter_valid = true;
+    pending_margin_recenter_merge_armed = false;
+    pending_margin_recenter_flush_failed = false;
+    pending_margin_recenter_center = center_pos;
+    pending_margin_recenter_dir = recenter_dir;
+    pending_margin_recenter_tag = tag;
+    SDBG_LOG("[MARGIN-RECENTER] defer %s center=(%d,%d) dir=(%d,%d)\n",
+             tag ? tag : "?",
+             center_pos.x + 1,
+             center_pos.y + 1,
+             recenter_dir.x,
+             recenter_dir.y);
+    return true;
+}
+
+bool SemanticSolver::flush_pending_collision_margin_recenter(const char* reason)
+{
+    if (!pending_margin_recenter_valid) {
+        pending_margin_recenter_merge_armed = false;
+        return true;
+    }
+
+    pending_margin_recenter_merge_armed = false;
+    point center = pending_margin_recenter_center;
+    point dir = pending_margin_recenter_dir;
+    const char* tag = pending_margin_recenter_tag;
+
+    SDBG_LOG("[MARGIN-RECENTER] flush %s reason=%s center=(%d,%d) dir=(%d,%d)\n",
+             tag ? tag : "?",
+             reason ? reason : "?",
+             center.x + 1,
+             center.y + 1,
+             dir.x,
+             dir.y);
+    if (!execute_collision_margin_recenter(center, dir, tag)) {
+        pending_margin_recenter_flush_failed = true;
+        SDBG_LOG("[MARGIN-RECENTER] retain pending after failed flush %s center=(%d,%d)\n",
+                 tag ? tag : "?",
+                 center.x + 1,
+                 center.y + 1);
+        return false;
+    }
+
+    clear_pending_collision_margin_recenter();
+    return true;
+}
+
+bool SemanticSolver::prepare_pending_collision_margin_recenter_for_plan(const SimpleVector<Action>& plan,
+                                                                        int start_index,
+                                                                        float final_offset_x,
+                                                                        float final_offset_y,
+                                                                        const char* reason)
+{
+    if (!pending_margin_recenter_valid) {
+        pending_margin_recenter_merge_armed = false;
+        return true;
+    }
+
+    point next_dir = first_plan_motion_dir_for_pending_recenter(plan,
+                                                                start_index,
+                                                                player,
+                                                                final_offset_x,
+                                                                final_offset_y);
+    if (pending_margin_recenter_center == player &&
+        point_manhattan_len(next_dir) == 1 &&
+        next_dir == pending_margin_recenter_dir) {
+        pending_margin_recenter_merge_armed = true;
+        SDBG_LOG("[MARGIN-RECENTER] arm-merge %s reason=%s center=(%d,%d) dir=(%d,%d)\n",
+                 pending_margin_recenter_tag ? pending_margin_recenter_tag : "?",
+                 reason ? reason : "?",
+                 pending_margin_recenter_center.x + 1,
+                 pending_margin_recenter_center.y + 1,
+                 pending_margin_recenter_dir.x,
+                 pending_margin_recenter_dir.y);
+        return true;
+    }
+
+    pending_margin_recenter_merge_armed = false;
+    return flush_pending_collision_margin_recenter(reason);
+}
+
+void SemanticSolver::commit_pending_collision_margin_recenter_merge(const char* reason)
+{
+    if (!pending_margin_recenter_valid || !pending_margin_recenter_merge_armed) {
+        return;
+    }
+
+    SDBG_LOG("[MARGIN-RECENTER] commit-merge %s reason=%s center=(%d,%d) dir=(%d,%d)\n",
+             pending_margin_recenter_tag ? pending_margin_recenter_tag : "?",
+             reason ? reason : "?",
+             pending_margin_recenter_center.x + 1,
+             pending_margin_recenter_center.y + 1,
+             pending_margin_recenter_dir.x,
+             pending_margin_recenter_dir.y);
+    clear_pending_collision_margin_recenter();
 }
 
 static bool semantic_manual_consume_visual_segment_limits(int target_row, int target_col, MoveResult *result)
@@ -1851,6 +2032,7 @@ SemanticSolver::SemanticSolver(const char* map_str) {
     memset(last_action_status, 0, sizeof(last_action_status));
     rt_snprintf(last_action_status, sizeof(last_action_status), "Ready");
     reset_pose_sync_state();
+    clear_pending_collision_margin_recenter();
     
     // game_mode already captured before mapping setup.
     phase0_observed_box_idx = -1;
@@ -13697,7 +13879,23 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         }
     }
 
+    if (!prepare_pending_collision_margin_recenter_for_plan(plan,
+                                                            0,
+                                                            final_offset_x,
+                                                            final_offset_y,
+                                                            "step_plan")) {
+        return false;
+    }
+
     for(int i=0; i<plan.size; ++i) {
+        if (i > 0 &&
+            !prepare_pending_collision_margin_recenter_for_plan(plan,
+                                                                i,
+                                                                final_offset_x,
+                                                                final_offset_y,
+                                                                "step_action")) {
+            return false;
+        }
         Action action = plan[i];
         bool merged_with_push = final_move_push_merge[i] != 0u;
         const Action& effective_action = merged_with_push ? plan[i + 1] : plan[i];
@@ -13801,9 +13999,10 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                 push_target_col_offset_grid = 0.0f;
             }
         }
-        if (action.type == ActionType::MOVE &&
-            i == plan.size - 1 &&
-            (final_offset_x != 0.0f || final_offset_y != 0.0f)) {
+        bool final_offset_applied = (action.type == ActionType::MOVE &&
+                                     i == plan.size - 1 &&
+                                     (final_offset_x != 0.0f || final_offset_y != 0.0f));
+        if (final_offset_applied) {
             point offset_dir = margin_offset_dir_from_grid(final_offset_y / GRID_Y_UNIT,
                                                            final_offset_x / GRID_X_UNIT);
             float offset_distance_grid = fabsf(final_offset_y / GRID_Y_UNIT) +
@@ -13823,6 +14022,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                                                 "final_offset")) {
                 final_offset_x = 0.0f;
                 final_offset_y = 0.0f;
+                final_offset_applied = false;
             }
         }
         
@@ -13834,6 +14034,10 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         int dy = target_pos.y - player.y;
         float action_sync_offset_x = 0.0f;
         float action_sync_offset_y = 0.0f;
+        bool motion_succeeded = false;
+        bool move_reposition_executed = false;
+        bool push_target_margin_executed = false;
+        bool final_offset_executed = false;
         
         if (dx != 0 || dy != 0) {
             char dir = 0;
@@ -13952,6 +14156,8 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     action_sync_offset_x += final_offset_x;
                     action_sync_offset_y += final_offset_y;
                 }
+                move_reposition_executed = move_reposition_applied;
+                final_offset_executed = final_offset_applied;
                 SDBG_LOG("[MOVE-OFFSET] last step tgt=(%d,%d)\n", (int)target_physical_x, (int)target_physical_y);
                 MoveResult move_result = move_to_position(target_physical_x, target_physical_y);
                 SDBG_LOG("[MOVE-OFFSET] move ret=%d\n", (int)move_result);
@@ -13978,6 +14184,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                         vis_target_col += push_target_col_offset_grid;
                         action_sync_offset_x += push_target_col_offset_grid * GRID_X_UNIT;
                         action_sync_offset_y += push_target_row_offset_grid * GRID_Y_UNIT;
+                        push_target_margin_executed = true;
                         if (debug_stats) {
                             SDBG_LOG("[PUSH-REPOS] exec=step apply=push_target box=(%d,%d) to=(%d,%d)\n",
                                        effective_action.player_to.x + 1, effective_action.player_to.y + 1,
@@ -13989,12 +14196,14 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                         vis_target_col += move_reposition_col_offset_grid;
                         action_sync_offset_x += move_reposition_col_offset_grid * GRID_X_UNIT;
                         action_sync_offset_y += move_reposition_row_offset_grid * GRID_Y_UNIT;
+                        move_reposition_executed = true;
                     }
-                    if (action.type == ActionType::MOVE && i == plan.size - 1 && (final_offset_x != 0.0f || final_offset_y != 0.0f)) {
+                    if (final_offset_applied) {
                         vis_target_row += final_offset_y / GRID_Y_UNIT;
                         vis_target_col += final_offset_x / GRID_X_UNIT;
                         action_sync_offset_x += final_offset_x;
                         action_sync_offset_y += final_offset_y;
+                        final_offset_executed = true;
                     }
                     solver_next_target_row = (int)(vis_target_row + 0.5f);
                     solver_next_target_col = (int)(vis_target_col + 0.5f);
@@ -14028,6 +14237,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     return false;
                 }
             }
+            motion_succeeded = true;
             } // end if (!dry_run)
 
             g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
@@ -14203,6 +14413,38 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
 
         if (!dry_run && !semantic_manual_pause_if_stepwise(SEMANTIC_MANUAL_STATE_PAUSED_STEP, last_action_status)) {
             return false;
+        }
+        if (motion_succeeded) {
+            commit_pending_collision_margin_recenter_merge("step_action");
+
+            float residual_row_grid = 0.0f;
+            float residual_col_grid = 0.0f;
+            const char* residual_tag = 0;
+            if (final_offset_executed) {
+                residual_row_grid = final_offset_y / GRID_Y_UNIT;
+                residual_col_grid = final_offset_x / GRID_X_UNIT;
+                residual_tag = "observe";
+            } else if (push_target_margin_executed) {
+                residual_row_grid = push_target_row_offset_grid;
+                residual_col_grid = push_target_col_offset_grid;
+                residual_tag = push_target_margin_tag;
+            } else if (move_reposition_executed) {
+                residual_row_grid = move_reposition_row_offset_grid;
+                residual_col_grid = move_reposition_col_offset_grid;
+                residual_tag = "reposition";
+            }
+
+            point offset_dir = margin_offset_dir_from_grid(residual_row_grid,
+                                                           residual_col_grid);
+            if (point_manhattan_len(offset_dir) == 1) {
+                point recenter_dir((int8_t)(-offset_dir.x),
+                                   (int8_t)(-offset_dir.y));
+                if (!defer_collision_margin_recenter(target_pos,
+                                                     recenter_dir,
+                                                     residual_tag)) {
+                    return false;
+                }
+            }
         }
         if (merged_with_push) {
             ++i;
@@ -15322,6 +15564,29 @@ void SemanticSolver::prepare_dry_run_identification() {
 }
 
 void SemanticSolver::solve() {
+    solve_impl();
+
+    if (!pending_margin_recenter_valid) {
+        return;
+    }
+    if (pending_margin_recenter_flush_failed) {
+        solver_log("Margin recenter exit cleanup already failed; pending retained at (%d,%d)",
+                   pending_margin_recenter_center.x + 1,
+                   pending_margin_recenter_center.y + 1);
+        buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL);
+        g_omv_solver_exec_failed = true;
+        return;
+    }
+    if (!flush_pending_collision_margin_recenter("solve_exit")) {
+        solver_log("Margin recenter exit cleanup failed; pending retained at (%d,%d)",
+                   pending_margin_recenter_center.x + 1,
+                   pending_margin_recenter_center.y + 1);
+        buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL);
+        g_omv_solver_exec_failed = true;
+    }
+}
+
+void SemanticSolver::solve_impl() {
     if (!grid) {
         PRINT_MSG("Error: Grid not allocated, cannot solve.\n");
         return;
@@ -16070,17 +16335,6 @@ void SemanticSolver::solve() {
                 return;
             }
 
-            // 3.5. target 鐟欏倸鐧傞崥搴ㄢ偓鈧柌宥嗙墡 (2026-06-04): ???margin 閸嬪繒些娴犲海澧块悶鍡曠秴缂冾喗濯???閼奉亞鍔х憴鍌氱檪???
-            //   閸欘亜顕?target 閻㈢喐鏅????box ???BFS 鐠侯垰绶?+ GUARD 婢跺嫮鎮? 娑撳秹娓剁憰浣告倵闁偓
-            //   閸氬酣鈧偓???= 2 鑴?safe_margin (worst case: 娑撳﹣绗呮潪顔款潎鐎电喎鎮?cell 閸欏秴鎮?
-            //   GUARD 閹凤缚绨???= 0, 鏉烇缚绗夐惂钘夊З
-            //   韫囧懘銆???execute_observation_turn 娑斿澧????鐠佲晜妫嗘潪顒€鎷扮拠鍡楀焼闁棄婀懛顏嗗姧鐟欏倸鐧傛担宥呬粵
-#if OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED
-            if (!is_box) {
-                execute_observe_back_up(plan.observe_pos, plan.target_pos, safe_margin);
-            }
-#endif
-
             // 4. Turn to Face
             if (!execute_observation_turn(target_pos, "turn to target complete")) {
                 stage_abort("phase1");
@@ -16604,6 +16858,10 @@ void SemanticSolver::solve() {
     stage_done("phase2");
     } // end of else (Semantic Phase 2)
     // --- Phase 3: Return to Start (Optional) ---
+    if (!flush_pending_collision_margin_recenter("phase3")) {
+        stage_abort("phase3");
+        return;
+    }
     if (dry_run) {
         if (debug_stats) SDBG_LOG("[SOLVER] dry_run: skip Phase 3 return\n");
         stage_done("phase3_skip");

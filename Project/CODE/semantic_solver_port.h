@@ -708,15 +708,26 @@ private:
                                           float* col_offset_grid,
                                           const char** margin_tag) const;
 
-    // target 观察后退重校: 物理位置从上一轮 margin 残留退到本轮"自然观察位"
-    // 走 1-element path + 正向 2×margin offset, 借 execute_plan_step_by_step 实际移动
-    // 后退量 = 2 × applied_margin (worst case: 上一轮和本轮同 cell 反向)
-    // GUARD 拦了 safe_margin=0, 后退量=0, 车不白动
-    // 只对 target 生效 — caller 用 is_box flag 决定是否调用
-    // OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED = 0 时直接返回 true
+    // Legacy compatibility shell. Observation residuals are now handled by
+    // the pending recenter transaction and never by a 2x-margin move.
     bool execute_observe_back_up(point observe_pos,
                                 point target_pos,
                                 float applied_margin_grid);
+    bool execute_collision_margin_recenter(point center_pos,
+                                           point recenter_dir,
+                                           const char* tag);
+    void clear_pending_collision_margin_recenter();
+    bool defer_collision_margin_recenter(point center_pos,
+                                         point recenter_dir,
+                                         const char* tag);
+    bool flush_pending_collision_margin_recenter(const char* reason);
+    bool prepare_pending_collision_margin_recenter_for_plan(const SimpleVector<Action>& plan,
+                                                            int start_index,
+                                                            float final_offset_x,
+                                                            float final_offset_y,
+                                                            const char* reason);
+    void commit_pending_collision_margin_recenter_merge(const char* reason);
+    void solve_impl();
 
     // Mapping-index-based accessors for duplicate-ID safety.
     int  get_box_index_by_map_idx(int map_idx) const;
@@ -1181,6 +1192,12 @@ private:
     PoseSyncState pose_sync_state;
     point pose_sync_last_expected;
     point pose_sync_last_observed;
+    bool pending_margin_recenter_valid;
+    bool pending_margin_recenter_merge_armed;
+    bool pending_margin_recenter_flush_failed;
+    point pending_margin_recenter_center;
+    point pending_margin_recenter_dir;
+    const char* pending_margin_recenter_tag;
     void reset_pose_sync_state();
     bool handle_pose_sync_after_motion(point& player_pos, point expected_pos, const char* stage_tag,
                                           float sync_offset_x = 0.0f, float sync_offset_y = 0.0f);
