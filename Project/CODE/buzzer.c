@@ -42,6 +42,13 @@ static volatile buzzer_alarm_display_snapshot_t g_alarm_display_snapshot = {0};
 static volatile int g_alarm_display_last_persistent_digit = -1;
 static volatile uint8_t g_alarm_display_continuous_latched = 0u;
 
+static uint8_t buzzer_alarm_display_is_identification_kind(
+    buzzer_alarm_display_event_kind_t kind)
+{
+    return (kind == BUZZ_ALARM_DISPLAY_EVENT_OBJECT_ID ||
+            kind == BUZZ_ALARM_DISPLAY_EVENT_DIGIT_ID) ? 1u : 0u;
+}
+
 static void buzzer_alarm_display_record(buzzer_alarm_display_event_kind_t kind,
                                         uint16_t code,
                                         uint8_t source)
@@ -60,7 +67,28 @@ static void buzzer_alarm_display_record(buzzer_alarm_display_event_kind_t kind,
         index = g_alarm_display_snapshot.count;
         g_alarm_display_snapshot.count++;
     } else {
-        for (index = 1u; index < BUZZER_ALARM_DISPLAY_ROWS; index++) {
+        uint8_t remove_index = BUZZER_ALARM_DISPLAY_ROWS;
+        uint8_t incoming_is_identification =
+            buzzer_alarm_display_is_identification_kind(kind);
+
+        for (index = 0u; index < BUZZER_ALARM_DISPLAY_ROWS; index++) {
+            if (buzzer_alarm_display_is_identification_kind(
+                    (buzzer_alarm_display_event_kind_t)
+                        g_alarm_display_snapshot.events[index].kind)) {
+                remove_index = index;
+                break;
+            }
+        }
+
+        if (incoming_is_identification && remove_index == BUZZER_ALARM_DISPLAY_ROWS) {
+            rt_hw_interrupt_enable(level);
+            return;
+        }
+        if (remove_index == BUZZER_ALARM_DISPLAY_ROWS) {
+            remove_index = 0u;
+        }
+
+        for (index = remove_index + 1u; index < BUZZER_ALARM_DISPLAY_ROWS; index++) {
             g_alarm_display_snapshot.events[index - 1u] =
                 g_alarm_display_snapshot.events[index];
         }

@@ -447,7 +447,7 @@ void target_board_offset_init(float offset_deg);
 typedef struct {
     float x;
     float y;
-    float z;
+    float z;  // 四主动轮编码器航向角 (deg)，范围 [-180, 180)
 } CurrentPosition;
 
 typedef struct {

@@ -503,6 +503,16 @@ static float wrap_angle_deg(float angle_deg)
     return angle_deg;
 }
 
+static float wrap_encoder_heading_deg(float angle_deg)
+{
+    if (isnan(angle_deg) || isinf(angle_deg)) {
+        return angle_deg;
+    }
+    while (angle_deg >= 180.0f) angle_deg -= 360.0f;
+    while (angle_deg < -180.0f) angle_deg += 360.0f;
+    return angle_deg;
+}
+
 static void observer_integrate_xy(float *x_cm, float *y_cm, float vx_body_cmps, float vy_body_cmps, float theta_deg, float dt_s)
 {
     float alpha_rad = theta_deg * DEGREE_TO_RAD;
@@ -1496,9 +1506,11 @@ void pose_observer_init(float x_cm, float y_cm, float theta_deg)
 void pose_observer_reset(float x_cm, float y_cm, float theta_deg)
 {
     if (!POSE_OBSERVER_ENABLED) {
+        current_position.z = 0.0f;
         return;
     }
     rt_base_t level = rt_hw_interrupt_disable();
+    current_position.z = 0.0f;
     pose_observer_seed_locked(x_cm, y_cm, theta_deg, rt_tick_get());
     rt_hw_interrupt_enable(level);
 }
@@ -1853,7 +1865,7 @@ static inline float motion_body_left_correction(float v_left)
 }
 
 // --- Positioning ---
-// 把 4 轮角速度 (rad/s) → 底盘坐标系 vx_fwd / vy_left (m/s) → 全局 x/y 积分。
+// 把 4 轮轮缘线速度 (m/s) → 底盘坐标系 vx_fwd / vy_left / omega → 位姿积分。
 // 符号链（与 apply_mecanum_kinematics 对称）：
 //   speed_fl/fr/rl/rr : 4 轮编码器测得角速度，正负号 = 编码器原始读数方向
 //   v_fwd / v_left    : 底盘坐标系速度，fwd=+x 朝前，left=+y 朝左
@@ -1864,8 +1876,15 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
     // Robot Frame: Forward (vx), Left (vy)
     float v_fwd = (speed_fl + speed_fr + speed_rl + speed_rr) / 4.0f;   // 4 轮角速度平均 → 车体纵向速度 (rad/s·r)
     float v_left = (-speed_fl + speed_fr + speed_rl - speed_rr) / 4.0f; // 麦轮反扭: 左/右侧反向求和 → 车体横向速度 (rad/s·r)
+    float omega = (-speed_fl + speed_fr - speed_rl + speed_rr) /
+                  (4.0f * (Lx + Ly)); // rad/s，逆时针为正
+    float integrate_dt = (dt > 0.0f) ? dt : CONTROL_LOOP_DT;
     float body_fwd = -v_fwd;
     float body_left = -v_left;
+
+    // 编码器航向独立于 X/Y 积分开关：TURN 期间平移暂停，但原地旋转仍需累计。
+    current_position.z = wrap_encoder_heading_deg(
+        current_position.z + omega * integrate_dt / DEGREE_TO_RAD);
 
     // 四向偏差补偿 (Odometry Path: Multiply)
     v_fwd = body_fwd * motion_body_fwd_correction(body_fwd);     // 硬件方向补偿 * 物理参数修正
@@ -1881,7 +1900,6 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
                               rt_tick_get());
     } else if (position_integration_enabled) {
         rt_base_t level = rt_hw_interrupt_disable();
-        float integrate_dt = (dt > 0.0f) ? dt : CONTROL_LOOP_DT;
         observer_integrate_xy(&current_position.x,
                               &current_position.y,
                               v_fwd * 100.0f,
@@ -3820,6 +3838,7 @@ void calibrate_position_with_openart(int target_row, int target_col) {
         }
         current_position.x = (float)(target_col + 1) * GRID_X_UNIT;
         current_position.y = (float)(target_row + 1) * GRID_Y_UNIT;
+        current_position.z = 0.0f;
         pose_observer_seed_locked(current_position.x, current_position.y, current_angle, rt_tick_get());
         rt_hw_interrupt_enable(level);
     }
@@ -3831,6 +3850,7 @@ void set_current_position_from_grid(int row, int col) {
     
     current_position.x = (float)(col + 1) * GRID_X_UNIT;
     current_position.y = (float)(row + 1) * GRID_Y_UNIT;
+    current_position.z = 0.0f;
     if (POSE_OBSERVER_ENABLED) {
         pose_observer_reset(current_position.x, current_position.y, current_angle);
     }
@@ -3861,6 +3881,7 @@ void set_current_position_from_abs_grid(float row_1based, float col_1based) {
 
     current_position.x = col_1based * GRID_X_UNIT;
     current_position.y = row_1based * GRID_Y_UNIT;
+    current_position.z = 0.0f;
     if (POSE_OBSERVER_ENABLED) {
         pose_observer_reset(current_position.x, current_position.y, current_angle);
     }
@@ -3902,6 +3923,7 @@ void reset_odometry_for_second_departure(void)
         encoder_data2_position = 0;
         encoder_data3_position = 0;
         encoder_data4_position = 0;
+        current_position.z = 0.0f;
         rt_hw_interrupt_enable(level);
     }
 
@@ -3943,7 +3965,10 @@ void pos_status(void) {
     int obs_row = -1;
     int obs_col = -1;
     motion_pose_project_grid(&obs_row, &obs_col);
-    LOG_I("Current Position: X=%d, Y=%d (cm)\n", (int)current_position.x, (int)current_position.y);
+    LOG_I("Current Position: X=%d, Y=%d, Z=%d (cm/cm/deg)\n",
+              (int)current_position.x,
+              (int)current_position.y,
+              (int)current_position.z);
     LOG_I("Estimated Grid: Row=%d, Col=%d\n",
               (int)((current_position.y + GRID_Y_UNIT/2) / GRID_Y_UNIT) - 1,
               (int)((current_position.x + GRID_X_UNIT/2) / GRID_X_UNIT) - 1);

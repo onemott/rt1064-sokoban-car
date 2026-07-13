@@ -11,13 +11,15 @@ extern volatile float   paw_y_mm;
 #define ALARM_DISPLAY_PAGE_INDEX NORMAL_PAGE_COUNT
 #define TOTAL_PAGES  (NORMAL_PAGE_COUNT + 1)
 #if IPS200PRO_ALARM_ONLY_ENABLED
-#define ALARM_DISPLAY_ADC_ROWS       2u
-#if (BUZZER_ALARM_DISPLAY_ROWS <= ALARM_DISPLAY_ADC_ROWS)
+#define ALARM_DISPLAY_FIXED_ROWS          3u
+#define ALARM_DISPLAY_IDS_PER_ROW         4u
+#if (BUZZER_ALARM_DISPLAY_ROWS <= ALARM_DISPLAY_FIXED_ROWS)
 #error "BUZZER_ALARM_DISPLAY_ROWS must leave room for alarm history"
 #endif
-#define ALARM_DISPLAY_EVENT_ROWS     (BUZZER_ALARM_DISPLAY_ROWS - ALARM_DISPLAY_ADC_ROWS)
-#define ALARM_DISPLAY_ADC_FRONT_ROW  ALARM_DISPLAY_EVENT_ROWS
-#define ALARM_DISPLAY_ADC_REAR_ROW   (ALARM_DISPLAY_EVENT_ROWS + 1u)
+#define ALARM_DISPLAY_EVENT_ROWS          (BUZZER_ALARM_DISPLAY_ROWS - ALARM_DISPLAY_FIXED_ROWS)
+#define ALARM_DISPLAY_POSITION_ROW        ALARM_DISPLAY_EVENT_ROWS
+#define ALARM_DISPLAY_ADC_FRONT_ROW       (ALARM_DISPLAY_POSITION_ROW + 1u)
+#define ALARM_DISPLAY_ADC_REAR_ROW        (ALARM_DISPLAY_POSITION_ROW + 2u)
 #else
 #define ALARM_DISPLAY_EVENT_ROWS     BUZZER_ALARM_DISPLAY_ROWS
 #endif
@@ -437,6 +439,10 @@ static void init_alarm_display_page(void)
         ips200pro_set_color(alarm_display_label_id[row], COLOR_BACKGROUND, COLOR_FOREGROUND);
         ips200pro_set_font(alarm_display_label_id[row], FONT_SIZE_16);
     }
+    ips200pro_set_color(alarm_display_label_id[ALARM_DISPLAY_POSITION_ROW],
+                        COLOR_FOREGROUND,
+                        RGB565_GREEN);
+    ips200pro_set_font(alarm_display_label_id[ALARM_DISPLAY_POSITION_ROW], FONT_SIZE_14);
     alarm_display_page_ready = 1u;
     rt_kprintf("[ALARM_DISPLAY] ready page=1 labels=1-14\r\n");
 #else
@@ -488,51 +494,145 @@ static void alarm_display_set_visible(uint8_t visible)
 }
 #endif
 
-static void alarm_display_render(const buzzer_alarm_display_snapshot_t *snapshot)
+#if IPS200PRO_ALARM_ONLY_ENABLED
+static uint8_t alarm_display_event_is_identification(
+    const buzzer_alarm_display_event_t *event)
+{
+    buzzer_alarm_display_event_kind_t kind =
+        (buzzer_alarm_display_event_kind_t)event->kind;
+    return (kind == BUZZ_ALARM_DISPLAY_EVENT_OBJECT_ID ||
+            kind == BUZZ_ALARM_DISPLAY_EVENT_DIGIT_ID) ? 1u : 0u;
+}
+
+static void alarm_display_write_event_row(uint8_t row,
+                                          const char *line,
+                                          uint16_t color)
+{
+    ips200pro_set_color(alarm_display_label_id[row], COLOR_FOREGROUND, color);
+    ips200pro_label_printf(alarm_display_label_id[row], "%s", line);
+}
+
+static void alarm_display_render_prioritized(
+    const buzzer_alarm_display_snapshot_t *snapshot)
 {
     char line[BUZZER_ALARM_DISPLAY_LINE_SIZE];
+    uint8_t alarm_count = 0u;
+    uint8_t alarm_skip;
+    uint8_t identification_count = 0u;
+    uint8_t identification_skip;
+    uint8_t identification_capacity;
+    uint8_t token_count = 0u;
+    uint8_t row = 0u;
+    uint8_t index;
+
+    for (index = 0u; index < snapshot->count; index++) {
+        if (alarm_display_event_is_identification(&snapshot->events[index])) {
+            identification_count++;
+        } else {
+            alarm_count++;
+        }
+    }
+
+    alarm_skip = (alarm_count > ALARM_DISPLAY_EVENT_ROWS) ?
+                 (alarm_count - ALARM_DISPLAY_EVENT_ROWS) : 0u;
+    for (index = 0u; index < snapshot->count && row < ALARM_DISPLAY_EVENT_ROWS; index++) {
+        if (alarm_display_event_is_identification(&snapshot->events[index])) {
+            continue;
+        }
+        if (alarm_skip > 0u) {
+            alarm_skip--;
+            continue;
+        }
+        buzzer_alarm_display_format_line(&snapshot->events[index], line, sizeof(line));
+        alarm_display_write_event_row(row++, line, RGB565_RED);
+    }
+
+    identification_capacity =
+        (uint8_t)((ALARM_DISPLAY_EVENT_ROWS - row) * ALARM_DISPLAY_IDS_PER_ROW);
+    identification_skip = (identification_count > identification_capacity) ?
+                          (identification_count - identification_capacity) : 0u;
+    line[0] = '\0';
+    for (index = 0u; index < snapshot->count && row < ALARM_DISPLAY_EVENT_ROWS; index++) {
+        const buzzer_alarm_display_event_t *event = &snapshot->events[index];
+        const char *separator;
+        const char *prefix;
+        size_t used;
+
+        if (!alarm_display_event_is_identification(event)) {
+            continue;
+        }
+        if (identification_skip > 0u) {
+            identification_skip--;
+            continue;
+        }
+
+        separator = (token_count == 0u) ? "" :
+                    ((token_count & 1u) ? " " : " | ");
+        prefix = (event->kind == BUZZ_ALARM_DISPLAY_EVENT_OBJECT_ID) ? "物" : "数";
+        used = strlen(line);
+        rt_snprintf(line + used,
+                    (uint32_t)(sizeof(line) - used),
+                    "%s%s:%c",
+                    separator,
+                    prefix,
+                    (char)event->code);
+        token_count++;
+
+        if (token_count == ALARM_DISPLAY_IDS_PER_ROW) {
+            alarm_display_write_event_row(row++, line, RGB565_CYAN);
+            line[0] = '\0';
+            token_count = 0u;
+        }
+    }
+    if (token_count > 0u && row < ALARM_DISPLAY_EVENT_ROWS) {
+        alarm_display_write_event_row(row++, line, RGB565_CYAN);
+    }
+
+    while (row < ALARM_DISPLAY_EVENT_ROWS) {
+        alarm_display_write_event_row(row++, "", RGB565_WHITE);
+    }
+}
+#endif
+
+static void alarm_display_render(const buzzer_alarm_display_snapshot_t *snapshot)
+{
+#if !IPS200PRO_ALARM_ONLY_ENABLED
+    char line[BUZZER_ALARM_DISPLAY_LINE_SIZE];
     uint8_t row;
-    uint8_t event_offset = 0u;
+#endif
 
     if (snapshot == RT_NULL || snapshot->generation == alarm_display_rendered_generation) {
         return;
     }
 
 #if IPS200PRO_ALARM_ONLY_ENABLED
-    if (snapshot->count > ALARM_DISPLAY_EVENT_ROWS) {
-        event_offset = snapshot->count - ALARM_DISPLAY_EVENT_ROWS;
-    }
-#endif
-
+    alarm_display_render_prioritized(snapshot);
+#else
     for (row = 0u; row < ALARM_DISPLAY_EVENT_ROWS; row++) {
-        uint8_t event_index = event_offset + row;
-
-        if (event_index < snapshot->count) {
-            buzzer_alarm_display_format_line(&snapshot->events[event_index], line, sizeof(line));
-#if IPS200PRO_ALARM_ONLY_ENABLED
-            ips200pro_label_printf(alarm_display_label_id[row], "%s", line);
-#else
+        if (row < snapshot->count) {
+            buzzer_alarm_display_format_line(&snapshot->events[row], line, sizeof(line));
             ips200pro_table_cell_printf(alarm_display_table_id, row + 1u, 1u, "%s", line);
-#endif
         } else {
-#if IPS200PRO_ALARM_ONLY_ENABLED
-            ips200pro_label_printf(alarm_display_label_id[row], "");
-#else
             ips200pro_table_cell_printf(alarm_display_table_id, row + 1u, 1u, "");
-#endif
         }
     }
+#endif
     alarm_display_rendered_generation = snapshot->generation;
 }
 
 #if IPS200PRO_ALARM_ONLY_ENABLED
-static void alarm_display_adc_service(void)
+static void alarm_display_status_service(void)
 {
     if (!alarm_display_page_ready) {
         return;
     }
 
     i_loop_ctrl_sample_all();
+    ips200pro_label_printf(alarm_display_label_id[ALARM_DISPLAY_POSITION_ROW],
+                           "POS X:%.1f Y:%.1f Z:%.1f",
+                           current_position.x,
+                           current_position.y,
+                           current_position.z);
     ips200pro_label_printf(alarm_display_label_id[ALARM_DISPLAY_ADC_FRONT_ROW],
                            "ADC LF:%u RF:%u",
                            (unsigned int)i_loop_ctrl_get_raw_adc(I_LOOP_WHEEL_LF),
@@ -1151,7 +1251,7 @@ void display_thread_entry(void *arg)
 #if BUZZER_IPS200PRO_DETAIL_ENABLED && IPS200PRO_ALARM_ONLY_ENABLED
     ips200pro_demo_init();
     while (1) {
-        alarm_display_adc_service();
+        alarm_display_status_service();
         alarm_display_service();
         rt_thread_mdelay(50);
     }
