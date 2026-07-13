@@ -1,5 +1,20 @@
 # Changelog
 
+## 碰撞距离机制全面修复 - 2026-07-13
+
+### Fixed
+
+- 恢复 B/D 完成语义闸门：仅普通活动箱、同一物体最后一推且真正完成目标时使用 deliver margin；TNT、过目标、错 ID 与找不到活动箱均保持 normal margin。
+- C 仅作用于 lateral detour 的正交转折点；A/C/D 统一经过墙、活动箱、TNT、越界、入口角与离开角 path guard，guard 失败只取消当前 margin，不中止计划。
+- 恢复 pending recenter 事务：同向下一段只 arm，运动、位姿同步与手动暂停成功后才 commit；随后按实际执行的 A/C/D offset 登记新残差，失败 flush 保留 pending 并锁存 `flush_failed`。
+- 删除观察后的 `2x margin` 二次后退；`execute_observe_back_up()` 仅保留恒成功兼容空壳。默认 Phase 3 由 dock 浮点绝对目标吸收正常 pending，不先回旧整数格；failed flush 拒绝吸收并中止返航。
+- 零离散格但仍有 push/final/reposition margin 时继续执行浮点目标；MOVE 到 PUSH 的 `final_move_push_merge` 与 `[PATH-MERGE]` 单段物理运动保持不变。
+
+### Verification
+
+- 四个 collision margin 宏保持 `0.5f / 0.0f / 0.75f / -0.5f`；未修改 PID、profile、`MAX_*`、LATERAL、运动层、OpenART 或手机端。
+- 每个原子提交均执行 `git diff --check` 与符号扫描；按项目测试边界未运行车上脚本、仿真或 Keil 构建，需用户完成 T1-T10 实板矩阵与 ARMCLANG 全量 Rebuild。
+
 ## 语义 MCC 闭包完善与目标布局自适应 - 2026-07-13
 
 ### Fixed

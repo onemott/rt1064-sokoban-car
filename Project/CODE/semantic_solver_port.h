@@ -721,6 +721,7 @@ private:
                                          point recenter_dir,
                                          const char* tag);
     bool flush_pending_collision_margin_recenter(const char* reason);
+    bool consume_pending_collision_margin_recenter_for_absolute_return(const char* reason);
     bool prepare_pending_collision_margin_recenter_for_plan(const SimpleVector<Action>& plan,
                                                             int start_index,
                                                             float final_offset_x,
