@@ -83,10 +83,10 @@ Expected: 构建日志汇总为 0 Error(s)。
 
 **Step 3: 完成四项核对**
 
-- [ ] 决策块数值：发车方向和位移计算未改。
-- [ ] helper 选档正确：profile/bucket/direction helper 未改。
-- [ ] global 残留：未新增 global，`g_depart_direction` 消费和清零未改。
-- [ ] 流程/结构 5 路对称：方向五路决策和统一日志/IPS 未改，等待发生在方向决策之前的 KEY5 外层。
+- [x] 决策块数值：发车方向和位移计算未改。
+- [x] helper 选档正确：profile/bucket/direction helper 未改。
+- [x] global 残留：未新增 global，`g_depart_direction` 消费和清零未改。
+- [x] 流程/结构 5 路对称：方向五路决策和统一日志/IPS 未改，等待发生在方向决策之前的 KEY5 外层。
 
 **Step 4: 提交**
 

@@ -1051,6 +1051,7 @@ void main(void)
 			current_angle_start_flag = 1;
 			motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
 			SysAnglePID_flag = 1;
+			rt_thread_mdelay(START_ZONE_KEY5_HOLD_PREMOVE_MS);
 			set_pose_observer_enabled(1);//启动位姿观测器
 			extern void trigger_leave_start_zone(void);
 			semantic_manual_on_wait_map();
