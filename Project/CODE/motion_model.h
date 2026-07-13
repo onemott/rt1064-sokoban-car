@@ -226,7 +226,7 @@ extern "C" {
 #define ABS_FIXED_CORRECTION_GAIN       (0.95f)
 #define VISUAL_GLOBAL_LIVE_MAX_AGE_MS  (500u)  // 串口 ABS 包在 MCU 侧允许的最大滞留时间
 #define VISUAL_GLOBAL_MAX_CORRECTION_CM (50.0f) // 全局观测单次最大修正
-#define VISUAL_GRID_ARRIVAL_THRESHOLD   (0.30f)  // 到位阈值(格)：abs 与目标网格差 < 此值视为到达
+#define VISUAL_GRID_ARRIVAL_THRESHOLD   (0.10f)  // 到位阈值(格)：abs 与目标网格差 < 此值视为到达
 #define VISUAL_GUIDE_MAX_ITERATIONS     (5)      // 最大视觉引导段数
 #define VISUAL_GUIDE_TOTAL_TIMEOUT_MS   (15000u) // 外层总超时(ms)
 #define ABS_FRESHNESS_MAX_MS            (3000u)   // abs 快照最大允许年龄(ms)
@@ -236,9 +236,9 @@ extern "C" {
 #define VIS_GUIDE_SEGMENT_SCALE_1       (1.005f)  // 第1段：近满比例吃掉当前网格误差
 #define VIS_GUIDE_SEGMENT_SCALE_2       (1.0f)  // 第2段：默认吃掉一半剩余网格误差
 #define VIS_GUIDE_SEGMENT_SCALE_3       (1.0f)  // 第3段及兜底默认沿用最后一个显式配置
-#define VIS_GUIDE_SEGMENT_ARRIVAL_1    (0.30f) // 第1段到位+轴锁释放阈值(格)
-#define VIS_GUIDE_SEGMENT_ARRIVAL_2    (0.30f) // 第2段到位+轴锁释放阈值(格)
-#define VIS_GUIDE_SEGMENT_ARRIVAL_3    (0.20f) // 第3段及兜底到位+轴锁释放阈值(格)
+#define VIS_GUIDE_SEGMENT_ARRIVAL_1    (0.10f) // 第1段到位+轴锁释放阈值(格)
+#define VIS_GUIDE_SEGMENT_ARRIVAL_2    (0.10f) // 第2段到位+轴锁释放阈值(格)
+#define VIS_GUIDE_SEGMENT_ARRIVAL_3    (0.10f) // 第3段及兜底到位+轴锁释放阈值(格)
 #define VIS_GUIDE_POSTCHECK_WAIT_NEW_FRAME_MS (5000u) // 段结束后等待新 ABS 帧的最长时长
 #define VIS_GUIDE_POSTCHECK_STABLE_WINDOW_MS  (400u) // 停稳复检窗口时长
 #define VIS_GUIDE_POSTCHECK_REQUIRED_HITS     (1u)   // 判定“到位”所需的连续命中帧数
