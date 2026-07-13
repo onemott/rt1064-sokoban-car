@@ -15644,7 +15644,6 @@ void SemanticSolver::solve() {
                    pending_margin_recenter_center.x + 1,
                    pending_margin_recenter_center.y + 1);
         buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL);
-        g_omv_solver_exec_failed = true;
         return;
     }
     if (!flush_pending_collision_margin_recenter("solve_exit")) {
@@ -15652,7 +15651,6 @@ void SemanticSolver::solve() {
                    pending_margin_recenter_center.x + 1,
                    pending_margin_recenter_center.y + 1);
         buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL);
-        g_omv_solver_exec_failed = true;
     }
 }
 
