@@ -8,10 +8,10 @@ static const ADCN_enum s_i_loop_adc_modules[I_LOOP_CHANNEL_COUNT] = {
 };
 
 static const ADCCH_enum s_i_loop_adc_channels[I_LOOP_CHANNEL_COUNT] = {
-    ADC1_CH9_B20,
     ADC1_CH10_B21,
-    ADC1_CH11_B22,
-    ADC1_CH12_B23,
+    ADC1_CH9_B20,
+    ADC1_CH8_B19,
+    ADC1_CH7_B18,
 };
 
 static const char * const s_i_loop_names[I_LOOP_CHANNEL_COUNT] = {
