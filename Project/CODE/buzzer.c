@@ -71,6 +71,26 @@ static void buzzer_alarm_display_record(buzzer_alarm_display_event_kind_t kind,
     rt_hw_interrupt_enable(level);
 }
 
+#if IPS200PRO_ALARM_ONLY_ENABLED
+void buzzer_alarm_display_record_identification(buzzer_alarm_display_event_kind_t kind,
+                                                char id)
+{
+    if (kind == BUZZ_ALARM_DISPLAY_EVENT_OBJECT_ID) {
+        if (id < 'A' || id > 'J') {
+            return;
+        }
+    } else if (kind == BUZZ_ALARM_DISPLAY_EVENT_DIGIT_ID) {
+        if (id < '0' || id > '9') {
+            return;
+        }
+    } else {
+        return;
+    }
+
+    buzzer_alarm_display_record(kind, (uint16_t)(uint8_t)id, 0u);
+}
+#endif
+
 static void buzzer_alarm_display_record_persistent_digit(int digit)
 {
     rt_base_t level;
@@ -186,6 +206,12 @@ void buzzer_alarm_display_format_line(const buzzer_alarm_display_event_t *event,
             break;
         case BUZZ_ALARM_DISPLAY_EVENT_CONTINUOUS:
             rt_snprintf(buffer, buffer_size, "LONG OMVMAP卡死");
+            break;
+        case BUZZ_ALARM_DISPLAY_EVENT_OBJECT_ID:
+            rt_snprintf(buffer, buffer_size, "物体识别: %c", (char)event->code);
+            break;
+        case BUZZ_ALARM_DISPLAY_EVENT_DIGIT_ID:
+            rt_snprintf(buffer, buffer_size, "数字识别: %c", (char)event->code);
             break;
         default:
             rt_snprintf(buffer, buffer_size, "未知报警");

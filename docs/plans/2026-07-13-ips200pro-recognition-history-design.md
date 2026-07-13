@@ -20,4 +20,4 @@
 
 ## 边界与验证
 
-新接口只在 `BUZZER_IPS200PRO_DETAIL_ENABLED=1` 时生成；关闭时使用空宏，UART 协议、求解器通知和识别快照仍保持原行为。验证包括有效接入点扫描、无直接 IPS200PRO 并发写入、`git diff --check`，以及报警专用 ON、旧多页模式和详情总开关 OFF 三种 ARMCLANG 构建。按项目边界不生成或运行车上脚本、仿真，也不修改参数或系数。
+新接口只在 `BUZZER_IPS200PRO_DETAIL_ENABLED=1` 且 `IPS200PRO_ALARM_ONLY_ENABLED=1` 时生成；关闭报警单页或详情总开关时均使用空宏，UART 协议、旧多页显示、求解器通知和识别快照保持原行为。验证包括有效接入点扫描、无直接 IPS200PRO 并发写入、`git diff --check`，以及报警专用 ON、旧多页模式和详情总开关 OFF 三种 ARMCLANG 构建。按项目边界不生成或运行车上脚本、仿真，也不修改参数或系数。

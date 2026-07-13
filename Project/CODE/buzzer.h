@@ -80,7 +80,7 @@ void buzzer_set_visual_data_fail(buzzer_visual_fail_source_t source);
 const char *buzzer_visual_fail_source_name(buzzer_visual_fail_source_t source);
 void buzzer_get_visual_fail_snapshot(buzzer_visual_fail_snapshot_t *snapshot);
 
-/* IPS200PRO 报警详情事件。关闭总开关后整组类型、状态和函数均不进入目标文件。 */
+/* IPS200PRO 报警/识别事件。关闭总开关后整组类型、状态和函数均不进入目标文件。 */
 #if BUZZER_IPS200PRO_DETAIL_ENABLED
 #define BUZZER_ALARM_DISPLAY_ROWS 14u
 #define BUZZER_ALARM_DISPLAY_LINE_SIZE 48u
@@ -105,7 +105,9 @@ typedef enum
     BUZZ_ALARM_DISPLAY_EVENT_CODE,
     BUZZ_ALARM_DISPLAY_EVENT_VISUAL_SOURCE,
     BUZZ_ALARM_DISPLAY_EVENT_SYSTEM_SOURCE,
-    BUZZ_ALARM_DISPLAY_EVENT_CONTINUOUS
+    BUZZ_ALARM_DISPLAY_EVENT_CONTINUOUS,
+    BUZZ_ALARM_DISPLAY_EVENT_OBJECT_ID,
+    BUZZ_ALARM_DISPLAY_EVENT_DIGIT_ID
 } buzzer_alarm_display_event_kind_t;
 
 typedef struct
@@ -124,6 +126,12 @@ typedef struct
 } buzzer_alarm_display_snapshot_t;
 
 void buzzer_set_system_fault(buzzer_system_fault_source_t source);
+#if IPS200PRO_ALARM_ONLY_ENABLED
+void buzzer_alarm_display_record_identification(buzzer_alarm_display_event_kind_t kind,
+                                                char id);
+#else
+#define buzzer_alarm_display_record_identification(kind, id) ((void)(id))
+#endif
 uint8_t buzzer_alarm_display_has_entries(void);
 void buzzer_alarm_display_snapshot_read(buzzer_alarm_display_snapshot_t *snapshot);
 void buzzer_alarm_display_format_line(const buzzer_alarm_display_event_t *event,
@@ -134,6 +142,7 @@ void alarm_display_clear(void);
 /* source 参数在替换结果中消失，来源枚举和包装函数也不会生成。 */
 #define buzzer_set_system_fault(source) \
     buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT)
+#define buzzer_alarm_display_record_identification(kind, id) ((void)(id))
 #endif
 
 /* 开启声音时，长鸣锁存优先级高于所有短鸣/莫斯码。

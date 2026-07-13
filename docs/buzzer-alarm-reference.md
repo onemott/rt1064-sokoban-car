@@ -50,14 +50,15 @@
 | `8:S7 IMU1自检失败` | `IMU1_INIT` | 启用 IMU1 时初始化/自检失败。 | IMU1 SPI、供电、器件 ID 和接线。 |
 | `8:S8 IMU2自检失败` | `IMU2_INIT` | `IMU_GYRO_SOURCE=IMU2_ONLY` 时 IMU2 初始化/自检失败；融合模式仍允许回退 IMU1。 | IMU2 SPI、供电、器件 ID 和当前 IMU 源配置。 |
 
-## IPS200PRO 锁存报警页
+## IPS200PRO 报警与识别事件页
 
-- 当前 `BUZZER_IPS200PRO_DETAIL_ENABLED=1`、`IPS200PRO_ALARM_ONLY_ENABLED=1`：IPS200PRO 上电只创建一个“报警详情”页和 label 1-14，不创建系统信息、PID、表格、仪表、编码器等其他页面。
+- 当前 `BUZZER_IPS200PRO_DETAIL_ENABLED=1`、`IPS200PRO_ALARM_ONLY_ENABLED=1`：IPS200PRO 上电只创建一个“报警详情”页和 label 1-14，不创建系统信息、PID、表格、仪表、编码器等其他页面；该页同时承载报警与模型识别事件。
 - 报警专用模式下 `display` 线程不受上电 `SWITCH2` 阻断；首次数字莫斯报警、码 6/8 来源报警或 omvmap watchdog 长鸣会在下一个 50 ms 周期写入页面。
-- 页面固定 14 行，每条报警独占一行；第 15 条起整体上滚，始终保留最新 14 条。按键 50 ms 短鸣不进入报警页，HardFault 不从异常上下文操作屏幕。
-- 报警前页面为空；报警页不会自动退出，普通翻页请求被忽略。执行 `alarm_display_clear` 后清空 14 行并继续停留在空白报警页，重启也会清空。
-- 码 6 不再写 IPS_PHONE；报警生产者只记录事件，IPS200PRO 只由 `display` 线程更新，不在 UART、watchdog、IMU 或 WiFi 故障路径直接访问屏幕。
-- `IPS200PRO_ALARM_ONLY_ENABLED=0` 可恢复原多页面和 SWITCH2 行为。报警专用模式与 `PWA_ENABLED=1` 互斥，编译器会拒绝两个显示线程同时启用。
+- UART5 接受有效且匹配当前请求的物体 `A-J` 后追加 `物体识别: X`；UART4 接受数字 `0-9` 后追加 `数字识别: X`。`N`、`NONE`、CRC 错误、无 pending 请求、过期 request sequence 和非法 ID 均不显示。
+- 页面固定 14 行，报警、物体识别和数字识别共用一个 FIFO，每条事件独占一行并按入列顺序从上到下显示；第 15 条起整体上滚，始终保留最新 14 条。按键 50 ms 短鸣不进入页面，HardFault 不从异常上下文操作屏幕。
+- 事件出现前页面为空；页面不会自动退出，普通翻页请求被忽略。执行 `alarm_display_clear` 后清空全部 14 行报警/识别历史并继续停留在空白页，重启也会清空。
+- 码 6 不再写 IPS_PHONE；报警和识别生产者只记录事件，IPS200PRO 只由 `display` 线程更新，UART、watchdog、IMU 或 WiFi 路径都不直接访问屏幕。
+- `IPS200PRO_ALARM_ONLY_ENABLED=0` 可恢复原多页面和 SWITCH2 行为，新增识别事件追加接口在该配置下为空操作，不会因识别结果锁存旧报警覆盖层。报警专用模式与 `PWA_ENABLED=1` 互斥，编译器会拒绝两个显示线程同时启用。
 
 ## 非数字报警
 
@@ -73,7 +74,7 @@
 |---|---|
 | `BUZZER_MORSE_ENABLE` | 所有物理蜂鸣完全静音：短鸣、数字莫斯码、watchdog 长鸣、HardFault 告警均关闭，并且不创建 `buzzer` 播放线程。来源计数、日志和 IPS200PRO 详情由各自开关独立控制。 |
 | `OMVMAP_WATCHDOG_ENABLED` | 编译删除 `omvwd` 线程、心跳写入、状态和相关 `uart_status` 输出；不影响码 6 五来源诊断。 |
-| `BUZZER_IPS200PRO_DETAIL_ENABLED` | 编译删除事件 FIFO、来源文本、报警页、显示线程轮询和 `alarm_display_clear`；码 8 typed 调用直接预处理为原码 8 setter，蜂鸣行为不变。 |
-| `IPS200PRO_ALARM_ONLY_ENABLED` | 恢复原多页面显示和 SWITCH2 启动条件；该开关为 `1` 时只创建报警页，并要求报警详情总宏为 `1`。 |
+| `BUZZER_IPS200PRO_DETAIL_ENABLED` | 编译删除报警/识别事件 FIFO、来源文本、单页显示线程轮询和 `alarm_display_clear`；识别显示调用变为空操作，码 8 typed 调用直接预处理为原码 8 setter，识别协议和蜂鸣行为不变。 |
+| `IPS200PRO_ALARM_ONLY_ENABLED` | 恢复原多页面显示和 SWITCH2 启动条件；该开关为 `1` 时只创建报警主页面，在其中按顺序显示报警与识别结果，并要求报警详情总宏为 `1`。 |
 
 正式比赛若要求完全静音、删除 watchdog 心跳和删除报警详情开销，将四个开关都设为 `0`。仅关闭报警专用页面但保留旧 IPS 多页面时，将 `IPS200PRO_ALARM_ONLY_ENABLED=0`；关闭全部报警详情时，必须同时将 `IPS200PRO_ALARM_ONLY_ENABLED=0` 和 `BUZZER_IPS200PRO_DETAIL_ENABLED=0`。

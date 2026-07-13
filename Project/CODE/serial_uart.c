@@ -805,6 +805,7 @@ static void openmv_handle_uart4_line(const char *uart4_line)
        if (id >= '0' && id <= '9') {
            LOG_I("[UART4] RES:ID -> '%c' (数字) req=%lu\r\n", id, req_seq);
            openmv_identification_flow_append((char[]){id, '\0'});
+           buzzer_alarm_display_record_identification(BUZZ_ALARM_DISPLAY_EVENT_DIGIT_ID, id);
            semantic_notify_identification(id);
            digit_identification_snapshot_commit(id);
 #if OPENART_ACK_ENABLED
@@ -957,6 +958,7 @@ static void openmv_handle_uart5_line(const char *uart5_line)
        if (id >= 'A' && id <= 'J') {
            LOG_I("[UART5] RES:ID -> '%c' (物体) req=%lu\r\n", id, req_seq);
            openmv_identification_flow_append((char[]){id, '\0'});
+           buzzer_alarm_display_record_identification(BUZZ_ALARM_DISPLAY_EVENT_OBJECT_ID, id);
            semantic_notify_identification(id);
            object_identification_snapshot_commit(id);
 #if OPENART_ACK_ENABLED

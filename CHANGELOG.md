@@ -1,5 +1,24 @@
 # Changelog
 
+## IPS200PRO 报警页顺序显示模型识别结果 - 2026-07-13
+
+### Added
+
+- 当前唯一的 IPS200PRO“报警详情”页新增物体 `A-J` 与数字 `0-9` 识别结果；有效 UART5 结果显示为 `物体识别: X`，有效 UART4 结果显示为 `数字识别: X`。
+- 报警、物体识别和数字识别复用同一个临界区保护的 14 条事件 FIFO，严格按入列顺序从上到下显示；容量满后整体上滚，始终保留最近 14 条，14 个固定 label 不发生并发覆盖。
+
+### Safety
+
+- 只有通过 CRC、pending 请求和 request sequence 校验的 `A-J` / `0-9` 才入列；`N`、`NONE`、过期响应、无请求响应与非法 ID 不显示。
+- UART4/UART5 只追加事件快照，IPS200PRO 仍只由 50 ms `display` 线程写入；未修改识别请求、重试、ACK、求解器通知、识别快照、手机 IPS 历史或任何参数/系数。
+- `alarm_display_clear` 现在清空同页全部报警/识别历史；`IPS200PRO_ALARM_ONLY_ENABLED=0` 或 `BUZZER_IPS200PRO_DETAIL_ENABLED=0` 时新增调用编译为空操作，旧多页显示、识别和蜂鸣链路保持原行为。
+
+### Verification
+
+- ARMCLANG V6.24 报警/识别单页默认配置全量 Rebuild：`Code=457940, RO=60360, RW=1092, ZI=2896828`，`0 Error(s), 0 Warning(s)`；最终 AXF SHA-256=`5853DBB1D49FA606AE05F48E7CA71FA04DF7872FCB7D2C5F467775B716E5A1B9`。
+- 旧多页模式 (`IPS200PRO_ALARM_ONLY_ENABLED=0`) 全量 Rebuild：`Code=469644, RO=61316, RW=1116, ZI=2896804`，`0 Error(s), 0 Warning(s)`；详情总开关 OFF（两个 IPS200PRO 开关均为 `0`）全量 Rebuild：`Code=467084, RO=60632, RW=1104, ZI=2896816`，`0 Error(s), 0 Warning(s)`。构建后已恢复两个默认宏为 `1` 并再次重建默认 AXF。
+- `git diff --check` 与有效/拒绝分支静态扫描通过；按项目测试边界未烧录、未运行车上脚本或仿真，需用户在实板任务中确认 `物体识别: X` / `数字识别: X` 顺序显示及第 15 条上滚行为。
+
 ## OpenART ABS 两位小数全链适配 - 2026-07-13
 
 ### Changed

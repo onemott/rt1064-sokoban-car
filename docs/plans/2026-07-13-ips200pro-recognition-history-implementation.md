@@ -22,7 +22,7 @@
 
 **Step 3:** Format recognition rows as `物体识别: X` and `数字识别: X`; reject invalid kind/ID pairs in the public API.
 
-**Step 4:** Keep the public append API as a no-op macro when `BUZZER_IPS200PRO_DETAIL_ENABLED=0`, then run `git diff --check`.
+**Step 4:** Keep the public append API as a no-op macro when `IPS200PRO_ALARM_ONLY_ENABLED=0` or `BUZZER_IPS200PRO_DETAIL_ENABLED=0`, then run `git diff --check`.
 
 ### Task 2: Connect accepted UART recognition results
 

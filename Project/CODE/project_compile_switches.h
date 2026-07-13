@@ -59,9 +59,10 @@
 #error "BUZZER_IPS200PRO_DETAIL_ENABLED 只支持 0 或 1。"
 #endif
 
-/* IPS200PRO 报警专用显示模式。
+/* IPS200PRO 报警主页面显示模式。
  *   0 = 保留原多页面显示，并由 SWITCH2 决定是否启动 display 线程；
- *   1 = 只创建一个报警页和 14 个报警标签，display 线程不受 SWITCH2 阻断。
+ *   1 = 只创建一个报警页和 14 个事件标签，按顺序显示报警及模型识别结果，
+ *       display 线程不受 SWITCH2 阻断。
  *
  * 该模式依赖报警详情链路，并与 PWA 独占显示互斥。正式关闭报警详情时，需要
  * 同时把本开关和 BUZZER_IPS200PRO_DETAIL_ENABLED 设为 0。

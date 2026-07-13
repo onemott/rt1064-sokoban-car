@@ -885,7 +885,7 @@ void main(void)
   }
   
 #if BUZZER_IPS200PRO_DETAIL_ENABLED && IPS200PRO_ALARM_ONLY_ENABLED
-  // 报警专用页必须始终创建，避免 SWITCH2 关闭时蜂鸣器报码但屏幕无线程消费详情。
+  // 报警/识别单页必须始终创建，避免 SWITCH2 关闭时屏幕无线程消费任务事件。
   display_demo();
 #else
   if (display_enabled) {
