@@ -236,6 +236,10 @@ extern "C" {
 #define VIS_GUIDE_SEGMENT_SCALE_1       (1.00f)  // 第1段：近满比例吃掉当前网格误差
 #define VIS_GUIDE_SEGMENT_SCALE_2       (1.0f)  // 第2段：默认吃掉一半剩余网格误差
 #define VIS_GUIDE_SEGMENT_SCALE_3       (1.0f)  // 第3段及兜底默认沿用最后一个显式配置
+#define VIS_GUIDE_SHORT_DISTANCE_MAX_GRID (2.0f) // 整次高层视觉动作的首次有效 ABS 欧氏距离阈值(格)
+#define VIS_GUIDE_SHORT_SEGMENT_SCALE_1 (VIS_GUIDE_SEGMENT_SCALE_1) // 短距离第1段，默认继承当前系数
+#define VIS_GUIDE_SHORT_SEGMENT_SCALE_2 (VIS_GUIDE_SEGMENT_SCALE_2) // 短距离第2段，默认继承当前系数
+#define VIS_GUIDE_SHORT_SEGMENT_SCALE_3 (VIS_GUIDE_SEGMENT_SCALE_3) // 短距离第3段及兜底，默认继承当前系数
 #define VIS_GUIDE_SEGMENT_ARRIVAL_1    (0.10f) // 第1段到位+轴锁释放阈值(格)
 #define VIS_GUIDE_SEGMENT_ARRIVAL_2    (0.10f) // 第2段到位+轴锁释放阈值(格)
 #define VIS_GUIDE_SEGMENT_ARRIVAL_3    (0.10f) // 第3段及兜底到位+轴锁释放阈值(格)

@@ -613,6 +613,8 @@ typedef struct {
     uint8_t active;
     uint8_t used_segments;
     uint8_t stale_rechecks;
+    uint8_t distance_classified;
+    uint8_t short_distance_mode;
 } VisualGuideActionState;
 
 static VisualGuideActionState s_visual_guide_action_state = {0};
@@ -824,6 +826,8 @@ static void visual_guide_action_reset_locked(void)
     s_visual_guide_action_state.active = 0u;
     s_visual_guide_action_state.used_segments = 0u;
     s_visual_guide_action_state.stale_rechecks = 0u;
+    s_visual_guide_action_state.distance_classified = 0u;
+    s_visual_guide_action_state.short_distance_mode = 0u;
 }
 
 static void visual_guide_action_begin_locked(float target_row_grid,
@@ -836,10 +840,23 @@ static void visual_guide_action_begin_locked(float target_row_grid,
     s_visual_guide_action_state.active = 1u;
     s_visual_guide_action_state.used_segments = 0u;
     s_visual_guide_action_state.stale_rechecks = 0u;
+    s_visual_guide_action_state.distance_classified = 0u;
+    s_visual_guide_action_state.short_distance_mode = 0u;
 }
 
-static float visual_guide_get_segment_scale(int segment_index_1based)
+static float visual_guide_get_segment_scale(int segment_index_1based,
+                                            uint8_t short_distance_mode)
 {
+    if (short_distance_mode) {
+        if (segment_index_1based <= 1) {
+            return VIS_GUIDE_SHORT_SEGMENT_SCALE_1;
+        }
+        if (segment_index_1based == 2) {
+            return VIS_GUIDE_SHORT_SEGMENT_SCALE_2;
+        }
+        return VIS_GUIDE_SHORT_SEGMENT_SCALE_3;
+    }
+
     if (segment_index_1based <= 1) {
         return VIS_GUIDE_SEGMENT_SCALE_1;
     }
@@ -3380,12 +3397,55 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             float diff_col = fabsf(snap.abs_col - tgt_col_f);
             float abs_x_cm = snap.abs_col * GRID_X_UNIT;
             float abs_y_cm = snap.abs_row * GRID_Y_UNIT;
-            float scale = visual_guide_get_segment_scale(current_segment_index);
-            float step_cm_x = GRID_X_UNIT * scale;
-            float step_cm_y = GRID_Y_UNIT * scale;
+            float action_distance_grid = 0.0f;
+            float scale;
+            float step_cm_x;
+            float step_cm_y;
             float seg_delta_x, seg_delta_y, seg_target_x, seg_target_y;
             MoveResult seg_result;
             float arr_thresh = visual_guide_get_segment_arrival_threshold(current_segment_index);
+            uint8_t short_distance_mode;
+            uint8_t distance_classified_now = 0u;
+
+            {
+                rt_base_t level = rt_hw_interrupt_disable();
+                uint8_t distance_classified = s_visual_guide_action_state.distance_classified;
+                short_distance_mode = s_visual_guide_action_state.short_distance_mode;
+                rt_hw_interrupt_enable(level);
+
+                if (!distance_classified) {
+                    float action_diff_row = tgt_row_f - snap.abs_row;
+                    float action_diff_col = tgt_col_f - snap.abs_col;
+                    action_distance_grid = sqrtf(action_diff_row * action_diff_row +
+                                                 action_diff_col * action_diff_col);
+
+                    level = rt_hw_interrupt_disable();
+                    if (!s_visual_guide_action_state.distance_classified) {
+                        s_visual_guide_action_state.short_distance_mode =
+                            (action_distance_grid <= VIS_GUIDE_SHORT_DISTANCE_MAX_GRID) ? 1u : 0u;
+                        s_visual_guide_action_state.distance_classified = 1u;
+                        distance_classified_now = 1u;
+                    }
+                    short_distance_mode = s_visual_guide_action_state.short_distance_mode;
+                    rt_hw_interrupt_enable(level);
+                }
+            }
+
+            if (distance_classified_now) {
+                char distance_buf[12];
+                char threshold_buf[12];
+                motion_debug_format_float_x100(distance_buf, sizeof(distance_buf), action_distance_grid);
+                motion_debug_format_float_x100(threshold_buf, sizeof(threshold_buf),
+                                               VIS_GUIDE_SHORT_DISTANCE_MAX_GRID);
+                LOG_I("[VIS_GUIDE] action distance=%s grid threshold=%s scale_set=%s\n",
+                      distance_buf, threshold_buf,
+                      short_distance_mode ? "SHORT" : "CURRENT");
+            }
+
+            scale = visual_guide_get_segment_scale(current_segment_index,
+                                                   short_distance_mode);
+            step_cm_x = GRID_X_UNIT * scale;
+            step_cm_y = GRID_Y_UNIT * scale;
 
             if (initial_abs_row == 0.0f && initial_abs_col == 0.0f) {
                 initial_abs_row = snap.abs_row;

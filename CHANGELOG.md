@@ -1,5 +1,24 @@
 # Changelog
 
+## 视觉引导短距离独立分段系数 - 2026-07-13
+
+### Added
+
+- 新增 `VIS_GUIDE_SHORT_DISTANCE_MAX_GRID`，默认 `2.0f`；整次高层视觉动作取得首个有效 ABS 时，以目标和 ABS 起点的网格欧氏距离 `sqrt(dr² + dc²)` 判定短距离，等于阈值时归入短距离。
+- 新增 `VIS_GUIDE_SHORT_SEGMENT_SCALE_1/2/3`，分别控制短距离动作的第 1 段、第 2 段和第 3 段及兜底；三个宏默认直接继承现有 `VIS_GUIDE_SEGMENT_SCALE_1/2/3`，用户可独立改值。
+- 距离分类锁存在现有视觉动作状态中，并在动作 begin/reset 时清零；同目标跨段重入保持首次分类，长距离动作不会在末端剩余距离降到阈值后中途切入短距离系数。
+
+### Safety
+
+- 大于阈值的动作继续使用原三段系数；默认配置下两组系数数值完全一致，因此新增结构不改变当前运动输出。
+- 分类位于所有方向和轴锁分支共用的统一路径；未修改目标计算、到位阈值、视觉复检、运动 profile、PID、5ms ISR 或 Classic/Semantic/Bomb 统一执行器。
+
+### Verification
+
+- ARMCLANG V6.24 强制全量 Rebuild：`Code=449092, RO=48392, RW=1088, ZI=2896832`，`0 Error(s), 0 Warning(s)`；AXF SHA-256=`A59C7EE555C82D1AA68FB739FB1D35AF1525BCEEFB8D45F0FDD71CD55CC1A5C3`。
+- `git diff --check`、宏定义/消费者扫描和动作状态 begin/reset/continue/reached 路径审查通过；原 `VIS_GUIDE_SEGMENT_SCALE_1/2/3` 数值未修改，新增短距离宏默认逐项引用原宏。
+- 按项目测试边界未烧录、未运行车上脚本或仿真；需用户在 COM8/实板观察一次性 `action distance=... threshold=... scale_set=SHORT|CURRENT` 日志，并分别回归距离恰为 `2.0` 格和略大于 `2.0` 格的动作。
+
 ## IPS200PRO 报警页顺序显示模型识别结果 - 2026-07-13
 
 ### Added
