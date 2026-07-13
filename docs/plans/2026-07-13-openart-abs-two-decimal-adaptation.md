@@ -16,7 +16,7 @@
 
 采用“浮点兼容解析 + 不量化连续坐标”的方案：`sscanf("%f,%f")` 同时接受一位和两位小数，解析结果直接保存在 `float` 提交快照；`motion_model.c` 以 `abs_col * GRID_X_UNIT`、`abs_row * GRID_Y_UNIT` 转换为厘米。`openmv_abs_coordinate_to_grid()` 只生成并行的 0 基离散格，不改变连续 ABS，因此新增加的 0.01 格信息会进入观测器和视觉引导。
 
-不采用严格两位小数语法，因为它会无收益地拒绝本次更新前正式 `main.py` 的一位小数精简帧，不利于现场回滚；也不增加协议版本字段，因为消息结构和坐标语义没有变化。备用脚本文件继续按项目规则保留，但其线上输出一并删除 `CAR/DT/CONF/SQ`，避免误运行时持续产生 MCU 必然拒绝的旧帧。正式 `main.py` 被后续脚本提交重新带回、但已无 MCU 发送方的 `TRACK/CHECK/CLEAR_TARGET/$DONE$` 与 `$MATCH$/$MISMATCH$` 回包也物理删除；视觉连续定位只保留 ABS。历史设计文档和 `__sdbg_repro/` 复现快照不参与当前运行，保留原始记录。
+不采用严格两位小数语法，因为它会无收益地拒绝本次更新前正式 `main.py` 的一位小数精简帧，不利于现场回滚；也不增加协议版本字段，因为消息结构和坐标语义没有变化。备用脚本文件继续按项目规则保留，但其线上输出一并删除 `CAR/DT/CONF/SQ`，避免误运行时持续产生 MCU 必然拒绝的旧帧。正式 `main.py` 被后续脚本提交重新带回、但已无 MCU 发送方的 `TRACK/CHECK/CLEAR_TARGET/$DONE$` 与 `$MATCH$/$MISMATCH$` 回包也物理删除；视觉连续定位只保留 ABS。历史设计文档和 `__sdbg_repro/` 复现快照不参与当前运行，保留原始记录；`.gitignore` 明确排除的本机 `openartplus_map/untitled_1.py` 是已被正式实现取代的本地实验草稿，不属于版本化代码或部署资产，按本地备用资产规则原样保留。
 
 ### Task 1: 固化 MCU 协议契约
 
@@ -48,7 +48,7 @@
 
 Expected: 无输出，退出码 0。
 
-**Step 5:** 扫描当前运行目录，确认 `CAR/DT/CONF/SQ` 旧扩展字段和 `TRACK/CHECK/CLEAR_TARGET/MATCH/MISMATCH` 相对链零残留；生成边界和内部坐标协议样例，确认 CRC 覆盖完整的两位小数 `ABS:` 主体。
+**Step 5:** 使用 `git grep` 扫描版本化当前运行代码，确认 `CAR/DT/CONF/SQ` 旧扩展字段和 `TRACK/CHECK/CLEAR_TARGET/MATCH/MISMATCH` 相对链零残留；生成边界和内部坐标协议样例，确认 CRC 覆盖完整的两位小数 `ABS:` 主体。
 
 ### Task 3: 全链验证与提交
 

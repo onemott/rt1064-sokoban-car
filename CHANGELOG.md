@@ -14,7 +14,7 @@
 
 - `python -m py_compile openartplus_map/main.py` 通过；CRC-8 样例为 `ABS:0.50,0.50;CRC:AE`、`ABS:6.37,8.24;CRC:6B`、`ABS:12.50,16.50;CRC:9A`，最长样例帧 22 字节，低于 48 字节解析主体和 64 字节原始诊断缓冲。
 - 静态追踪确认 `packet.abs_* -> openmv_abs_* -> OpenmvAbsCommittedSnapshot -> VisionPoseMeasurement` 全程为 `float`，运动层直接执行 `abs_col * GRID_X_UNIT` / `abs_row * GRID_Y_UNIT`；正式 `main.py` 中不再存在一位小数 ABS 输出或 0.1 格滤波量化。
-- 当前运行目录扫描确认 `CAR/DT/CONF/SQ` 扩展字段和 `TRACK/CHECK/CLEAR_TARGET/MATCH/MISMATCH` 相对链零残留；历史设计文档与 `__sdbg_repro/manual_main_pre_yusai_2026-06-07` 仅作历史记录，不参与构建或部署。
+- 版本化当前运行代码扫描确认 `CAR/DT/CONF/SQ` 扩展字段和 `TRACK/CHECK/CLEAR_TARGET/MATCH/MISMATCH` 相对链零残留；历史设计文档与 `__sdbg_repro/manual_main_pre_yusai_2026-06-07` 仅作历史记录，不参与构建或部署。被 `.gitignore` 明确排除的本机 `openartplus_map/untitled_1.py` 是已被正式实现取代的本地实验草稿，不属于提交或部署资产，按备用资产规则保留。
 - ARMCLANG V6.24 全量 Rebuild：`Code=457772, RO=60324, RW=1092, ZI=2896828`，`0 Error(s), 0 Warning(s)`，AXF SHA-256=`23E489FBDF42028DD41E3FE42221FDE64EDBC2FD5764F5BA975F6187DE2AA717`；构建日志仅使用临时文件，核验后删除，不存入仓库。
 - `git -c core.whitespace=cr-at-eol diff --check` 通过；该选项仅用于仓库原有 CRLF 的 `main.py`，脚本工作副本 SHA-256 与主工作区用户文件逐字节一致。
 - 按项目测试边界不烧录、不运行车上脚本或仿真；需用户在 COM8/实板确认两位小数 ABS 连续接收，并回归开局定位、视觉引导动作和 Phase 3 dock 返航。
