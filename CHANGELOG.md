@@ -1,5 +1,23 @@
 # Changelog
 
+## 四路驱动电流 ADC 一键总开关 - 2026-07-14
+
+### Added
+
+- 在 `project_compile_switches.h` 新增唯一真源 `DRIVER_CURRENT_ADC_ENABLED`，默认 `1` 保持现有四路 ADC 初始化、50ms 周期采样和报警页原始值显示。
+- 设为 `0` 时，`main()` 不调用 `i_loop_ctrl_init()`，显示线程不调用 `i_loop_ctrl_sample_all()`，也不写入 `ADC LF/RF`、`ADC LB/RB` 两个标签；POS 行、报警/识别内容和固定页面坐标保持不变，ADC 两行保持空白。
+
+### Safety
+
+- 开关带重复定义保护和 0/1 合法值检查；仅控制结构性代码路径，未修改 ADC1 12 位分辨率、8 次均值滤波、B21/B20/B23/B22 映射、电流环参数、显示周期或运动参数。
+- OFF 配置不引入运行时状态或分支判断；链接器会移除未引用的 `i_loop_ctrl`、`zf_adc` 和底层 ADC 初始化/转换代码。
+
+### Verification
+
+- 默认 ON 初次与恢复后最终 ARMCLANG V6.24 全量 Rebuild 均为 `Code=453284, RO=48908, RW=1100, ZI=2896820`、`0 Error(s), 0 Warning(s)`；最终 AXF SHA-256=`E8ED24F3BFB06A9034A2CEE3318DD18817889331F6135D617DBB5FE26F3ADA05`。
+- 临时 OFF 全量 Rebuild 为 `Code=450820, RO=48612, RW=1088, ZI=2896832`、`0 Error(s), 0 Warning(s)`，AXF SHA-256=`680A699709031C7DF40DB73094597F86F8D53FC2B026BA92097319DB2BFD3039`；linker map 明确列出 `i_loop_ctrl_*`、`zf_adc`、`ADC_Init` 等段全部 `Removing`。
+- 最终提交恢复开关默认值为 `1`；按项目测试边界未烧录，OFF 时报警页两条 ADC 行保持空白需用户实板确认。
+
 ## 四路驱动电流 ADC 后轮引脚更正 - 2026-07-14
 
 ### Fixed

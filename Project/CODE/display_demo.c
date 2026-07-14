@@ -627,12 +627,15 @@ static void alarm_display_status_service(void)
         return;
     }
 
+#if DRIVER_CURRENT_ADC_ENABLED
     i_loop_ctrl_sample_all();
+#endif
     ips200pro_label_printf(alarm_display_label_id[ALARM_DISPLAY_POSITION_ROW],
                            "POS X:%.1f Y:%.1f Z:%.1f",
                            current_position.x,
                            current_position.y,
                            current_position.z);
+#if DRIVER_CURRENT_ADC_ENABLED
     ips200pro_label_printf(alarm_display_label_id[ALARM_DISPLAY_ADC_FRONT_ROW],
                            "ADC LF:%u RF:%u",
                            (unsigned int)i_loop_ctrl_get_raw_adc(I_LOOP_WHEEL_LF),
@@ -641,6 +644,7 @@ static void alarm_display_status_service(void)
                            "ADC LB:%u RB:%u",
                            (unsigned int)i_loop_ctrl_get_raw_adc(I_LOOP_WHEEL_LB),
                            (unsigned int)i_loop_ctrl_get_raw_adc(I_LOOP_WHEEL_RB));
+#endif
 }
 #endif
 

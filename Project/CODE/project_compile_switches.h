@@ -18,6 +18,21 @@
 #endif
 #define PWA_ENABLED  (0)
 
+/* 四路驱动电流 ADC 总开关。
+ *   0 = 不初始化 ADC 引脚、不执行周期采样、不刷新报警页 ADC 两行；
+ *   1 = 初始化 LF/RF/LB/RB 四路 ADC，并在报警页周期显示原始值。
+ *
+ * 这是结构性代码路径开关，不改变 ADC 分辨率、滤波次数、引脚映射或电流环参数。
+ */
+#ifdef DRIVER_CURRENT_ADC_ENABLED
+#error "DRIVER_CURRENT_ADC_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define DRIVER_CURRENT_ADC_ENABLED  (1)
+
+#if (DRIVER_CURRENT_ADC_ENABLED != 0) && (DRIVER_CURRENT_ADC_ENABLED != 1)
+#error "DRIVER_CURRENT_ADC_ENABLED 只支持 0 或 1。"
+#endif
+
 /* Classic 执行失败 IPS_phone 诊断总开关。
  *   0 = 移除诊断快照、失败点写入和 LINE14 详细原因显示，恢复原 ClsErr 数字显示；
  *   1 = ClsErr:5 时锁存并显示执行阶段、运动结果和关键坐标。
