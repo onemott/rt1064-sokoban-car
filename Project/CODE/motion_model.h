@@ -85,10 +85,10 @@ extern "C" {
 //   BIAS_DEG 是用于抵消稳定侧滑的小角度执行器逆模型, 不是车头航向偏置。
 //   标定时: 本开关=1 且 OMNI_DIRECTION_EXPERIMENT_ENABLED=1。
 //   正式任务: 本开关=1 且 OMNI_DIRECTION_EXPERIMENT_ENABLED=0, KEY5 恢复原发车。
-#define BODY_STRAIGHT_BIAS_CORRECTION_ENABLED          (0)
+#define BODY_STRAIGHT_BIAS_CORRECTION_ENABLED          (1)
 #define BODY_STRAIGHT_FWD_BIAS_DEG                     (0.0f)
 #define BODY_STRAIGHT_BACK_BIAS_DEG                    (0.0f)
-#define BODY_STRAIGHT_LEFT_BIAS_DEG                    (0.0f)
+#define BODY_STRAIGHT_LEFT_BIAS_DEG                    (-30.0f)
 #define BODY_STRAIGHT_RIGHT_BIAS_DEG                   (0.0f)
 
 // [omni-direction-experiment] KEY5 四方向正式运动距离标定入口
@@ -97,12 +97,12 @@ extern "C" {
 //   每个方向只配置独立距离 (cm); 速度、位置 PD、bucket、ramp、HOLD 和到位退出全部走
 //   move_to_position_continuous() 正式链路及 g_profile_grid, 不保留实验专用速度。
 //   本实验必须同时打开 BODY_STRAIGHT_BIAS_CORRECTION_ENABLED, 否则标定不消费 BIAS_DEG。
-#define OMNI_DIRECTION_EXPERIMENT_ENABLED              (0)
+#define OMNI_DIRECTION_EXPERIMENT_ENABLED              (1)
 //   初值 30cm 只迁移旧 0.30m/s * 1000ms 的名义距离, 不是实车标定结论。
-#define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM     (30.0f)
-#define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM      (30.0f)
-#define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (30.0f)
-#define OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM    (30.0f)
+#define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM     (200.0f)
+#define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM      (200.0f)
+#define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (200.0f)
+#define OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM    (200.0f)
 #if OMNI_DIRECTION_EXPERIMENT_ENABLED && !BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
 #error "OMNI_DIRECTION_EXPERIMENT requires BODY_STRAIGHT_BIAS_CORRECTION_ENABLED=1"
 #endif
