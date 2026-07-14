@@ -115,14 +115,14 @@ static int omni_direction_experiment_run(void)
     int return_code = -1;
     const char *selection_source = "KEY";
     const char *direction_name = "UNKNOWN";
-    const char *bias_bank_name = "NORMAL";
     const ObserverPose *pose;
     MoveResult move_result = MOVE_RESULT_ABORTED;
-    int duct_bias_active = 0;
     float body_fwd_unit = 0.0f;
     float body_left_unit = 0.0f;
     float distance_cm = 0.0f;
+#if RTT_LOG_ENABLED
     float bias_deg = 0.0f;
+#endif
     float body_fwd_cm;
     float body_left_cm;
     float hold_heading_deg;
@@ -148,12 +148,6 @@ static int omni_direction_experiment_run(void)
         selected_direction = switch3_high ? 3 : 4;
         selection_source = switch3_high ? "SWITCH3_HIGH" : "SWITCH3_LOW";
     }
-#if DUCT_FAN_ENABLED
-    // 只记录实验启动时的参数组；实际控制仍由运动层按每拍物理请求独立选档。
-    duct_bias_active = duct_fan_is_armed() ? 1 : 0;
-    bias_bank_name = duct_bias_active ? "DUCT" : "NORMAL";
-#endif
-
     switch (selected_direction) {
         case 1:
             direction_name = "BACK";
@@ -161,9 +155,9 @@ static int omni_direction_experiment_run(void)
             body_fwd_unit = -1.0f;
             body_left_unit = 0.0f;
             distance_cm = OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM;
-            bias_deg = duct_bias_active
-                           ? DUCT_BODY_STRAIGHT_BACK_BIAS_DEG
-                           : BODY_STRAIGHT_BACK_BIAS_DEG;
+#if RTT_LOG_ENABLED
+            bias_deg = MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG;
+#endif
             break;
         case 2:
             direction_name = "FWD";
@@ -171,9 +165,9 @@ static int omni_direction_experiment_run(void)
             body_fwd_unit = 1.0f;
             body_left_unit = 0.0f;
             distance_cm = OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM;
-            bias_deg = duct_bias_active
-                           ? DUCT_BODY_STRAIGHT_FWD_BIAS_DEG
-                           : BODY_STRAIGHT_FWD_BIAS_DEG;
+#if RTT_LOG_ENABLED
+            bias_deg = MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG;
+#endif
             break;
         case 3:
             direction_name = "LEFT";
@@ -181,9 +175,9 @@ static int omni_direction_experiment_run(void)
             body_fwd_unit = 0.0f;
             body_left_unit = 1.0f;
             distance_cm = OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM;
-            bias_deg = duct_bias_active
-                           ? DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG
-                           : BODY_STRAIGHT_LEFT_BIAS_DEG;
+#if RTT_LOG_ENABLED
+            bias_deg = MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG;
+#endif
             break;
         case 4:
             direction_name = "RIGHT";
@@ -191,9 +185,9 @@ static int omni_direction_experiment_run(void)
             body_fwd_unit = 0.0f;
             body_left_unit = -1.0f;
             distance_cm = OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM;
-            bias_deg = duct_bias_active
-                           ? DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG
-                           : BODY_STRAIGHT_RIGHT_BIAS_DEG;
+#if RTT_LOG_ENABLED
+            bias_deg = MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG;
+#endif
             break;
         default:
             LOG_I("[OMNI-DIR-EXP] invalid direction=%d; command ignored\r\n",
@@ -246,12 +240,13 @@ static int omni_direction_experiment_run(void)
     move_clear_segment_preview();
     motion_cancel_clear();
 
-    LOG_I("[OMNI-DIR-EXP] start source=%s dir=%s dist_x100=%d bias_bank=%s bias_x100=%d hold_x100=%d "
+#if RTT_LOG_ENABLED
+    LOG_I("[OMNI-DIR-EXP] start source=%s dir=%s dist_x100=%d variant=%s bias_x100=%d hold_x100=%d "
           "from_x100=(%d,%d) target_x100=(%d,%d) bucket=%d speed_dir=%d\r\n",
           selection_source,
           direction_name,
           (int)(distance_cm * 100.0f),
-          bias_bank_name,
+          MOTION_PARAMETER_VARIANT_NAME,
           (int)(bias_deg * 100.0f),
           (int)(hold_heading_deg * 100.0f),
           (int)(start_x_cm * 100.0f),
@@ -260,6 +255,7 @@ static int omni_direction_experiment_run(void)
           (int)(target_y_cm * 100.0f),
           g_motion_profile_bucket,
           g_speed_pid_direction);
+#endif
     move_result = move_to_position_continuous(target_x_cm, target_y_cm);
     return_code = (move_result == MOVE_RESULT_REACHED) ? 0 : -4;
 
@@ -1004,11 +1000,6 @@ void main(void)
   // SWITCH4: 低电平=手动调试模式, 高电平=自动求解模式
   semantic_config_from_switch4(gpio_get(SWITCH4));
 
-  // 参数银行必须先于 WiFi/PWA 线程、PID 初始化和 PIT 控制中断建立。
-  // 上电 active=NORMAL；DUCT 初值是当前参数的独立行为保持副本。
-  motion_parameter_banks_init();
-  speed_parameter_banks_init();
-
   if (pid_tuning_mode_is_enabled()) {
 #if PWA_ENABLED
     // PID 调参需要 PWA 线程负责 WiFi 示波器和 IPS 调参页; 只在非 PWA 旧 joystick 链路下关 WiFi.
@@ -1031,7 +1022,7 @@ void main(void)
   encoder_init();
   Pid_Init();
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
-  motion_body_straight_bias_init();  // PIT_CH0 启动前缓存四向 tangent 并清 selection 流水
+  motion_body_straight_bias_init();  // PIT_CH0 启动前缓存当前固件四向 tangent 并清方向流水
 #endif
 #if DRIVER_CURRENT_ADC_ENABLED
   i_loop_ctrl_init();  // 四路驱动电流 ADC: LF=B21, RF=B20, LB=B23, RB=B22

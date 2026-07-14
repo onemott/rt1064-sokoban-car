@@ -8,6 +8,35 @@
  * 这样可以避免隐藏兜底定义导致不同编译单元因为 include 顺序不同而看到不同宏值。
  * ========================================================================== */
 
+/* 运动动力学参数固件变体。
+ *   NORMAL = 涵道关闭时标定参数；DUCT = 涵道开启时标定参数。
+ *
+ * 现有 Keil v6 target 不传本宏，默认生成 NORMAL 固件；DUCT target 通过编译器
+ * Define 传入 MOTION_PARAMETER_VARIANT=1。该选择只发生在预处理阶段，运行时
+ * 不读取涵道 armed 状态、不保存参数 bank，也不产生参数组选档分支。
+ */
+#define MOTION_PARAMETER_VARIANT_NORMAL  (0)
+#define MOTION_PARAMETER_VARIANT_DUCT    (1)
+
+#ifndef MOTION_PARAMETER_VARIANT
+#define MOTION_PARAMETER_VARIANT  MOTION_PARAMETER_VARIANT_NORMAL
+#endif
+
+#if (MOTION_PARAMETER_VARIANT != MOTION_PARAMETER_VARIANT_NORMAL) && \
+    (MOTION_PARAMETER_VARIANT != MOTION_PARAMETER_VARIANT_DUCT)
+#error "MOTION_PARAMETER_VARIANT 只支持 NORMAL(0) 或 DUCT(1)。"
+#endif
+
+#if MOTION_PARAMETER_VARIANT == MOTION_PARAMETER_VARIANT_DUCT
+#define MOTION_PARAMETER_VARIANT_NAME     "DUCT"
+#define MOTION_PARAMETER_VARIANT_LABEL    "DUCT"
+#define MOTION_PARAMETER_VARIANT_IS_DUCT  (1)
+#else
+#define MOTION_PARAMETER_VARIANT_NAME     "NORMAL"
+#define MOTION_PARAMETER_VARIANT_LABEL    "NORM"
+#define MOTION_PARAMETER_VARIANT_IS_DUCT  (0)
+#endif
+
 /* PWA 参数 WiFi 调参总开关。
  *   0 = 移除 PWA 主实现、ISR 采样、PWA 线程、PWA WiFi-SPI 回调/诊断；
  *       WiFi-SPI 回到原始 UDP joystick 链路。

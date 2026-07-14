@@ -1,5 +1,8 @@
 # Duct Straight Bias Banks Implementation Plan
 
+> Historical plan. Its runtime armed-state bank selection was superseded by
+> `2026-07-14-duct-compile-time-motion-variants.md`; current firmware selects one BIAS set at compile time.
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** Add independent normal and duct-fan four-direction straight-bias parameters while preserving the exact selection used by each control tick through odometry inversion.

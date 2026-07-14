@@ -11,12 +11,12 @@
        运动 profile / 位置环 / 角度环 / 发车距离等 (8 通道: 前 7 调参 + 第 8 切换组合)
     3. IPS200PRO 调参页: 屏幕实时显示当前组合的 7 个参数名 + 当前值
 
-  NORMAL / DUCT 完整动力学参数银行:
-    - 上电默认 NORM; KEY2 武装涵道后切到 DUCT, 再次关闭后恢复 NORM
-    - 现有 combo 0-26 不复制页面, 始终读写当前 active live 参数
-    - 标题前缀 NORM/DUCT 明确当前正在编辑哪一组
-    - 切换前会保存当前 RAM 值, 因此同次上电内 OFF -> ON -> OFF 可恢复各自调参结果
-    - 断电后两组仍从源码默认值恢复; 调稳后必须分别写回 NORMAL/DUCT 源码参数
+  NORMAL / DUCT 编译期动力学参数变体:
+    - MOTION_PARAMETER_VARIANT 在构建时固定当前固件为 NORMAL 或 DUCT
+    - 现有 combo 0-26 不复制页面, 只读写当前固件的 active RAM 参数
+    - 标题前缀 NORM/DUCT 显示当前固件变体, 不跟随风扇 armed 状态变化
+    - KEY2 只武装/解除涵道硬件, 不保存、载入或切换运动参数
+    - PWA 修改断电丢失; 调稳后须写回对应固件变体的源码默认值并重新构建
 
   设计原则: 使用 seekfree_assistant V1 官方帧格式, 不自创协议:
     - 参数接收: seekfree_assistant_debug_param_analysis (内部已切 V1 解析)
@@ -349,7 +349,7 @@
         TURN 模式用于旋转到指定绝对航向, 目标角按 360° 归一化 (400° 等价 40°,
         不表示多圈旋转), 保留角度误差 PID; 转向函数只打开独立运行门控,
         角度环每拍用 motion_model.h::ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT 限制有效 MaxO,
-        不改写 banked/PWA tMO; 退出时只恢复门控状态.
+        不改写 active RAM/PWA tMO; 退出时只恢复门控状态.
 
   ---- Combo 26: TURN 小误差段角度环 PID + 限幅 ----
   标题: 转向小误差角度环
@@ -362,7 +362,7 @@
     注: TURN 模式下 |angle error| < 20 deg 时使用本组参数; |angle error| >= 20 deg
         仍使用 combo 25 的 TURN 参数. 初始值跟当前 TURN 默认值一致, PWA 改的是 RAM,
         断电丢失. TURN 两段共用 combo 25 的 tDb 作为统一输入死区. 转向运行门控
-        会同时限制 tMO 与 tfMO 的有效 MaxO, 但不修改两项 banked/PWA 原值.
+        会同时限制 tMO 与 tfMO 的有效 MaxO, 但不修改两项 active RAM/PWA 原值.
 
 
 八、Profile 网格全览 (g_profile_grid[dist][axis])
@@ -427,7 +427,7 @@
     避免 label_printf 软 SPI (GPIO busy loop) 阻塞参数解析 polling.
 
   布局 (横屏 320×240, set_direction(IPS200PRO_CROSSWISE), 字体 16):
-    第 1 行 (y=0):   标题 "NORM/DUCT CN: <主题>" (如 "NORM C0: 前进 PID+偏置")
+    第 1 行 (y=0):   标题 "NORMAL/DUCT CN: <主题>" (如 "NORMAL C0: 前进 PID+偏置")
     第 2-8 行 (y=28,52,...,172): ch1..ch7 参数
       格式: "chN <参数名>=<当前值>"
       如 "ch1 kp       =   80.390"
@@ -455,8 +455,8 @@
      display_enabled 时创建 pwa_disp 显示线程 (PWA 独占 IPS200PRO).
      调参期间无 joystick 遥控 (单 WiFi-SPI 模块二选一)
   3. 参数写入 RAM, 断电丢失, 需手动写回源码固化。生效时机按参数类型不同:
-     - 所有动力学 combo 都只写标题所示的当前 NORM/DUCT live 组; KEY2 切换时先保存当前组,
-       再载入目标组。同次上电内两组互不覆盖, 断电后分别回到源码默认值
+     - 所有动力学 combo 只写标题所示编译期固件变体的 active RAM; KEY2 仅控制风扇硬件,
+       不保存、载入或切换 NORMAL/DUCT 参数。要调另一组必须刷入对应固件
      - 当前方向 PID / 当前方向 bias / 当前方向 max_out: 写入后调用 speed_pid_apply_direction(), 5ms 速度环下一拍生效
      - 非当前方向 PID / bias / max_out: 写入表后保存, 切到对应方向时生效
      - profile 速度/加减速: move_to_position_internal 每个 20ms 外环重新读取, 当前运动段下一外环可生效
@@ -491,11 +491,11 @@
      SWITCH3=HIGH 按小车自身 LEFT 平移, SWITCH3=LOW 按小车自身 RIGHT 平移;
      注: KEY4 速度阶跃直接写四轮 PID Target, 是独立于正式发车运动学的实测方向矩阵;
      KEY4 启动时会消费一次 KEY1/KEY3 方向选择并清零, 下次不按方向键则回到 SWITCH3 默认方向;
-     KEY5 在 PID 独占调参中不启动发车, KEY2 始终保留涵道风扇 toggle.
+     KEY5 在 PID 独占调参中不启动发车, KEY2 始终只保留涵道风扇硬件 toggle.
 
 
 十四、相关文件
-  - project_compile_switches.h    : 项目级编译开关唯一入口 (PWA_ENABLED)
+  - project_compile_switches.h    : 项目级编译开关唯一入口 (PWA_ENABLED / MOTION_PARAMETER_VARIANT)
   - parameter_wifi_adjustment.c  : PWA 主实现 (pwa_apply_param/pwa_handle_param/pwa_thread_entry/pwa_display_thread_entry)
   - parameter_wifi_adjustment.h  : PWA 接口 (PWA_COMBO_COUNT/PWA_PARAM_CHANNELS)
   - seekfree_assistant.c         : V1 协议 (oscilloscope_send/debug_param_analysis)

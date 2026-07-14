@@ -161,9 +161,6 @@ extern SpeedPidParams g_speed_pid_params_dir[4][4];
 // 按方向懒加载对应 PID 组到 4 个 PID 结构体 (软切: 只改 Kp/Ki/Kd/MaxOut, 保留 Out/Error 状态,
 //   避免切段瞬间输出跳变). 由 Pid_Init 调一次 + ISR 检测到方向变化时调.
 void speed_pid_apply_direction(int dir);
-// 上电在 WiFi/PWA/PID/PIT 启动前初始化；switch_locked 只能由已关闭中断的涵道状态协调器调用。
-void speed_parameter_banks_init(void);
-void speed_parameter_bank_switch_locked(int duct_armed);
 
 // 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置表 [direction][wheel].
 //   wheel 顺序 LF/RF/LB/RB, 单位脉冲/5ms (与 PID Target 同帧, 直接相加).

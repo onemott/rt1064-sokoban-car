@@ -115,12 +115,10 @@ int duct_fan_set_armed(int armed)
     const int target_armed = armed ? 1 : 0;
     rt_base_t level;
 
-    // 参数 live 区、速度 PID 参数和 QTIMER 命令必须作为一个状态转换发布，
-    // 避免 5ms PIT 在复制中途观察到 NORMAL/DUCT 混合参数。
-    // 同状态也重发硬件命令，确保 duct_fan_off() 始终保留强制 StopTimer+FORCE 语义。
+    // KEY2 只控制涵道硬件；运动参数组由编译期固件变体固定。
+    // 硬件命令和 armed 状态仍按现有临界区一次发布；同状态也重发命令，确保
+    // duct_fan_off() 始终保留强制 StopTimer+FORCE 语义。
     level = rt_hw_interrupt_disable();
-    motion_parameter_bank_switch_locked(target_armed);
-    speed_parameter_bank_switch_locked(target_armed);
     if (target_armed) {
         duct_fan_arm_channels();      /* 武装: StartTimer + 设脉宽 */
     } else {
@@ -190,7 +188,7 @@ int duct_fan_get_current_bucket(void)
 
 void duct_fan_off(void)
 {
-    /* 强制解除武装 + 切回 NORMAL 参数银行 (急停/任务结束用). */
+    /* 强制解除武装并停转；编译期运动参数变体保持不变。 */
     (void)duct_fan_set_armed(0);
 }
 

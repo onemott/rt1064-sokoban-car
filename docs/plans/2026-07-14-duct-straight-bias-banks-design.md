@@ -2,8 +2,9 @@
 
 ## 状态
 
-Accepted。用户确认涵道是否启用在上电后、首次发车前决定；若启用，任务期间保持开启，
-任务全部完成后才停止。实现仍对意外切换保持控制/里程计一致，但不修改 KEY2 或任务生命周期。
+Superseded by `2026-07-14-duct-compile-time-motion-variants-design.md`。本文件只保留运行时
+BIAS bank 位方案的历史依据；NORMAL/DUCT 四向宏继续保留，但当前由刷入的固件在编译期
+选择，selection 不再携带 bank 位。KEY2 与任务生命周期仍不修改。
 
 ## 目标
 

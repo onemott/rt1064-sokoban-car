@@ -90,9 +90,9 @@ extern "C" {
 //   每拍按 ramp 后实际请求选档, 末端反向回拉会切到相反方向 BIAS, 不沿用整段方向。
 //   BODY_*_CORRECTION 的历史控制/里程计选档和非对称行为本次刻意保留。
 //   BIAS_DEG 是用于抵消稳定侧滑的小角度执行器逆模型, 不是车头航向偏置。
-//   参数分为两组: 涵道未武装时使用 BODY_STRAIGHT_*，已武装时使用 DUCT_BODY_STRAIGHT_*。
-//   两组都遵循同一物理坐标和正角定义；涵道参数组只改变平移剪切，不作用于航向保持。
-//   两组 tangent 都在 PIT 启动前缓存；控制拍把实际使用的参数组与方向一起交给里程计逆变换。
+//   参数由 MOTION_PARAMETER_VARIANT 在编译期固定为 NORMAL 或 DUCT；KEY2 只控制风扇硬件，
+//   不切换运动参数。两组都遵循同一物理坐标和正角定义。
+//   固件只缓存 active 组四个 tangent；selection 只传每拍物理方向，不携带参数组。
 //   标定时: 本开关=1 且 OMNI_DIRECTION_EXPERIMENT_ENABLED=1。
 //   正式任务: 本开关=1 且 OMNI_DIRECTION_EXPERIMENT_ENABLED=0, KEY5 恢复原发车。
 #define BODY_STRAIGHT_BIAS_CORRECTION_ENABLED          (1)
@@ -104,6 +104,18 @@ extern "C" {
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG               (0.0f)
 #define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG               (-2.9f)
 #define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG              (-1.30f)
+
+#if MOTION_PARAMETER_VARIANT == MOTION_PARAMETER_VARIANT_DUCT
+#define MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG       DUCT_BODY_STRAIGHT_FWD_BIAS_DEG
+#define MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG      DUCT_BODY_STRAIGHT_BACK_BIAS_DEG
+#define MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG      DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG
+#define MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG     DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG
+#else
+#define MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG       BODY_STRAIGHT_FWD_BIAS_DEG
+#define MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG      BODY_STRAIGHT_BACK_BIAS_DEG
+#define MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG      BODY_STRAIGHT_LEFT_BIAS_DEG
+#define MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG     BODY_STRAIGHT_RIGHT_BIAS_DEG
+#endif
 
 // [omni-direction-experiment] KEY5 四方向正式运动距离标定入口
 //   0 = 关闭: KEY5 继续走下方 POSITION_LOOP 实验/原发车流程。
@@ -189,12 +201,23 @@ extern "C" {
 #define BODY_BACK_CORRECTION   (0.961875f) // v_fwd < 0: 小车实际后退
 #define BODY_LEFT_CORRECTION   (0.84194f) // v_left > 0: 小车实际左移
 #define BODY_RIGHT_CORRECTION  (0.8326305f) // v_left < 0: 小车实际右移
-// 涵道风扇武装后的四向车体校准系数：KEY2 开启涵道后自动使用。
-// 初始值等于无涵道基线, 后续开涵道实测后只改这四项。
-#define DUCT_BODY_FWD_CORRECTION    ( 0.95127516f) // duct on, v_fwd > 0
-#define DUCT_BODY_BACK_CORRECTION   ( 0.9545421875f ) // duct on, v_fwd < 0
-#define DUCT_BODY_LEFT_CORRECTION   ( 0.82004956f) // duct on, v_left > 0
-#define DUCT_BODY_RIGHT_CORRECTION  ( 0.7977879f ) // duct on, v_left < 0
+// DUCT 固件使用的四向车体校准系数；参数变体由刷入的固件决定，不随 KEY2 改变。
+#define DUCT_BODY_FWD_CORRECTION    ( 0.95127516f) // DUCT 固件, v_fwd > 0
+#define DUCT_BODY_BACK_CORRECTION   ( 0.9545421875f ) // DUCT 固件, v_fwd < 0
+#define DUCT_BODY_LEFT_CORRECTION   ( 0.82004956f) // DUCT 固件, v_left > 0
+#define DUCT_BODY_RIGHT_CORRECTION  ( 0.7977879f ) // DUCT 固件, v_left < 0
+
+#if MOTION_PARAMETER_VARIANT == MOTION_PARAMETER_VARIANT_DUCT
+#define MOTION_ACTIVE_BODY_FWD_CORRECTION    DUCT_BODY_FWD_CORRECTION
+#define MOTION_ACTIVE_BODY_BACK_CORRECTION   DUCT_BODY_BACK_CORRECTION
+#define MOTION_ACTIVE_BODY_LEFT_CORRECTION   DUCT_BODY_LEFT_CORRECTION
+#define MOTION_ACTIVE_BODY_RIGHT_CORRECTION  DUCT_BODY_RIGHT_CORRECTION
+#else
+#define MOTION_ACTIVE_BODY_FWD_CORRECTION    BODY_FWD_CORRECTION
+#define MOTION_ACTIVE_BODY_BACK_CORRECTION   BODY_BACK_CORRECTION
+#define MOTION_ACTIVE_BODY_LEFT_CORRECTION   BODY_LEFT_CORRECTION
+#define MOTION_ACTIVE_BODY_RIGHT_CORRECTION  BODY_RIGHT_CORRECTION
+#endif
 /*
 实车实际走了 100cm，里程计只显示 90cm：对应方向系数调大，约 旧值 * 100 / 90
 实车实际走了 100cm，里程计显示 110cm：对应方向系数调小，约 旧值 * 100 / 110
@@ -238,8 +261,8 @@ extern "C" {
 #define BRAKE_ACC_BOOST_ANGULAR     (1.5f)  // 全零指令时角加速度倍率
 #define PID_dT              (0.005f) // 5ms speed loop
 
-// 当前 active 参数银行的运行值。上面四个宏继续作为 NORMAL 上电默认值；
-// DUCT 默认值集中在 motion_model.c，KEY2 切换时整组换入，不改变 ramp 历史状态。
+// 当前固件唯一一组 live 运行值；上电初值由 MOTION_PARAMETER_VARIANT 编译期选择。
+// PWA 继续直接修改这些 RAM 变量，KEY2 不切换参数，也不存在运行时参数 bank。
 extern float g_max_acc_linear;
 extern float g_max_acc_angular;
 extern float g_brake_acc_boost_linear;
@@ -261,6 +284,9 @@ extern float g_brake_acc_boost_angular;
 #define POS_KP_TAPER_SCALE_1    (1.0F)//(0.5f)
 #define POS_KP_TAPER_SCALE_2    (1.0F)//(0.3f)
 #define POS_KP_TAPER_SCALE_3    (1.0F)//(0.2f)
+#define POS_KD_TAPER_SCALE_1    (1.0F)
+#define POS_KD_TAPER_SCALE_2    (1.0F)
+#define POS_KD_TAPER_SCALE_3    (1.0F)
 #define POS_KD_SHORT            (-0.01f)//-0.05
 #define CALIB_POS_KP (0.01f)
 
@@ -578,9 +604,6 @@ typedef struct {
 } MotionProfileConfig;
 
 extern MotionProfileConfig g_profile_grid[3][2];
-// 上电在 WiFi/PWA/PIT 启动前初始化；switch_locked 只能由已关闭中断的涵道状态协调器调用。
-void motion_parameter_banks_init(void);
-void motion_parameter_bank_switch_locked(int duct_armed);
 extern float g_pos_kp;
 extern float g_pos_kd;
 extern float g_pos_kd_short;
@@ -750,7 +773,7 @@ void mecanum_apply_wheel_speed_rpm(const float w[4]);
 void mecanum_update_closed_loop(void);
 void update_motion_ramp(void); // 周期性速度 ramp 更新函数
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
-// PIT_CH0 启动前缓存普通/涵道两组四向 tangent，并把 selection 流水清为 identity。
+// PIT_CH0 启动前缓存当前固件唯一一组四向 tangent，并把方向流水清为 identity。
 void motion_body_straight_bias_init(void);
 #endif
 
@@ -760,7 +783,7 @@ void motion_body_straight_bias_init(void);
 // TURN 动作执行期安全限幅:
 //   PWA 的 tMO(SysAngleTurnPID_MaxO) 是 TURN 模式运行期变量;
 //   turn_to_angle / turn_to_physical_angle 只打开独立运行门控, 角度环每拍用本限幅
-//   约束有效 MaxO；不改写 NORMAL/DUCT banked tMO，退出时恢复门控状态。
+//   约束有效 MaxO；不改写当前固件的 live tMO，退出时恢复门控状态。
 #define ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT  (7.0f)
 extern volatile int g_motion_angle_pid_mode;
 void motion_angle_pid_set_mode(int mode);

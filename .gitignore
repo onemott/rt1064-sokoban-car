@@ -26,6 +26,8 @@ __pycache__/
 # Keil 缂栬瘧杈撳嚭鐩綍
 Project/MDK/Objects/
 Project/MDK/Listings/
+Project/MDK/Objects_DUCT/
+Project/MDK/Listings_DUCT/
 
 # Keil 涓汉 IDE 甯冨眬(鍥犱汉鑰屽紓,涓嶈 commit)
 Project/MDK/RT106X.uvguix.*

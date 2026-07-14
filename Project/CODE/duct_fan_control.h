@@ -29,8 +29,8 @@
  *     上电默认未武装 (s_duct_fan_armed=0, timer 不启动, 电调停转).
  *     KEY2 调 duct_fan_toggle() 切换: 按一次武装(输出档位脉宽), 再按一次解除(停转).
  *     发车流程: 上电 → KEY2 武装风扇 → KEY5 发车 (起步瞬间涵道已在作用).
- *     同一状态转换还会原子切换 NORMAL/DUCT 完整动力学参数银行；切换前保存当前
- *     live RAM 参数，因此同次上电内两组 PWA/菜单/WiFi 调参结果互不覆盖。
+ *     KEY2 只控制风扇硬件；NORMAL/DUCT 动力学参数由刷入的固件变体在编译期固定，
+ *     运行时不会随 armed 状态切换。
  *
  *   档位联动:
  *     3 档 (NORMAL/LONG/SHORT) × 左右 2 路 = 6 个脉宽值, 存 g_duct_fan_pulse_us.
@@ -38,8 +38,9 @@
  *     (仅武装时联动). 思路: LONG 高速大脉宽; SHORT 精修小脉宽.
  *
  *   关闭接口:
- *     duct_fan_off() 会同时停转并切回 NORMAL 参数银行。当前正式任务链没有自动调用者，
- *     实际生命周期仍由 KEY2 或重启决定；后续若接任务结束自动关闭必须复用本接口。
+ *     duct_fan_off() 强制解除武装并停转，不改变编译期运动参数变体。当前正式任务链
+ *     没有自动调用者，实际生命周期仍由 KEY2 或重启决定；后续若接任务结束自动关闭
+ *     必须复用本接口。
  *
  *   PWA 调参:
  *     combo 20: ch1-6 = 6 路脉宽 (us, 900-2100, NfL/NfR/LfL/LfR/SfL/SfR).
@@ -117,7 +118,7 @@ extern float g_duct_fan_pulse_us[3][2];
 /* ---- API ----
  *   duct_fan_init: QTIMER 初始化 + PWM 模式配置, armed=0 (电调停转).
  *                  main.c motor_control_init 后、pit_init 前调用.
- *   duct_fan_set_armed: 原子切换涵道硬件与 NORMAL/DUCT 完整动力学参数银行.
+ *   duct_fan_set_armed: 设置涵道硬件武装状态；不切换运动参数变体.
  *   duct_fan_toggle: 切换武装状态. 返回 1=已武装(转), 0=已解除(停).
  *   duct_fan_is_armed: 查询武装状态 (1=转, 0=停).
  *   duct_fan_set_bucket: 按档位查表设左右脉宽 (armed 时才输出).

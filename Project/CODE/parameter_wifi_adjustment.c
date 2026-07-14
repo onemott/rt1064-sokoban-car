@@ -816,8 +816,8 @@ static void pwa_display_update(void)
 {
     if (s_pwa_page_id == 0) return;
     int combo = g_pwa_combo;
-    const char *bank_name = duct_fan_is_armed() ? "DUCT" : "NORM";
-    ips200pro_label_printf(s_pwa_label_ids[0], "%s C%d: %s", bank_name, combo, pwa_get_combo_title(combo));
+    ips200pro_label_printf(s_pwa_label_ids[0], "%s C%d: %s",
+                           MOTION_PARAMETER_VARIANT_LABEL, combo, pwa_get_combo_title(combo));
     for (int i = 0; i < 7; i++)
     {
         const char *name;

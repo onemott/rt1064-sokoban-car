@@ -1,6 +1,60 @@
 # Changelog
 
+## 涵道编译期双固件完整运动参数变体 - 2026-07-14
+
+### Added
+
+- 新增独立编译开关 `MOTION_PARAMETER_VARIANT=NORMAL/DUCT`；原 ARMCLANG V6.24 target
+  `nor_sdram_zf_dtcm_v6` 名称、配置和 `Objects/RT106X.axf` 输出保持不变并生成 NORMAL，
+  新 target `nor_sdram_zf_dtcm_v6_duct` 只追加变体宏，独立生成
+  `Objects_DUCT/RT106X_DUCT.axf` 与 `Listings_DUCT/`。
+- NORMAL/DUCT 各自完整保留 Motion 60 项和 Speed 100 项上电初值；BODY correction 与
+  straight-bias 继续使用两套独立源码参数。即使当前多数值相同也不合并字段，后续可分别
+  实车整定两份固件。
+
+### Changed
+
+- 删除 Motion/Speed runtime bank、后台 BSS/RO 快照、capture/apply/init/switch API 和
+  `main()` 上电复制；现有 profile、位置环、角度环、ramp、四向速度 PID、FF/CC、逐轮表等
+  live globals 保持原名，直接由预处理分支初始化，PWA 仍编辑当前固件唯一一组 active RAM。
+- BODY helper 改为编译期 active alias；straight-bias 从两组 8 个 tangent 缩回当前固件
+  4 个 tangent，selection 只传每拍实际 FWD/BACK/LEFT/RIGHT，不再携带 DUCT bit，也不读取
+  `duct_fan_is_armed()`。控制剪切、上一拍方向流水和里程计精确逆矩阵原结构不变。
+- KEY2 只控制涵道 QTIMER 硬件，保留 arm/disarm、toggle/off、PWM bucket、蜂鸣、返回值和
+  当前临界区语义；不再保存或搬运运动参数。PWA 标题继续显示 `NORM/DUCT`，但来源改为
+  编译期固件变体。
+
+### Preserved
+
+- 未修改任何已有参数数值；NORMAL 逐项保持 `6440874` live 定义，DUCT 逐项保持同提交的
+  DUCT defaults 及既有 DUCT BODY/BIAS 数值。几何、控制周期、任务距离、bucket 逻辑、
+  PWM/RPM 安全上限、涵道脉宽表和 TURN runtime MaxO 独立门控全部保持。
+- 不增加发车拦截、自动武装或自动停风扇：NORMAL 固件运行时保持涵道关闭；DUCT 固件在
+  首次发车前按 KEY2 武装并在整场任务中保持。刷写前完成选择，任务流程本身不变。
+- KEY5 四向实验继续走正式 `g_profile_grid`、位置环、HOLD、ramp、四向速度 PID 和统一
+  cleanup；实验变体日志及偏置格式化计算纳入现有 `RTT_LOG_ENABLED` 门控。
+
+### Performance And Verification
+
+- 两目标 ARMCLANG V6.24 全量 Rebuild 均为
+  `Code=456444, RO=48936, RW=1116, ZI=2896804`、`0 Error(s), 0 Warning(s)`；NORMAL AXF
+  SHA-256=`8D147479...B27B3AD`，DUCT AXF SHA-256=`F2BE35B4...8BD68DE`。
+- 临时覆盖 `PWA_ENABLED=1 / IPS200PRO_ALARM_ONLY_ENABLED=0` 时，两目标也均为
+  `468572/50944/1248/2896672`、`0 Error(s), 0 Warning(s)`；随后已恢复默认
+  `PWA=0 / ALARM_ONLY=1` 并重新完成上条最终构建。
+- XML 解析与归一比较确认两个 v6 target 均为 20 组、397 文件，除 target 名、输出路径/名
+  和 DUCT 的 `MOTION_PARAMETER_VARIANT=1` 外配置一致；`.uvoptx` 未修改。
+- linker map 确认 runtime bank/active pointer/DUCT selection bit 为零，Motion 热路径没有
+  armed 引用，tangent 缓存只有 32B 四项；NORMAL/DUCT 的 `apply_mecanum_kinematics`、
+  `update_position`、`update_motion_ramp`、`PID_thread_entry_1` 反汇编逐字相同，尺寸分别为
+  `380/504/308/1196B`，因此参数变体没有每拍选档开销。
+- Motion `60/60`、Speed `100/100` 初值与 `6440874` 对序复核一致；`git diff --check` 和
+  四项方向/选档/global/流程核对通过。按项目边界未烧录、未运行车上脚本或仿真。
+
 ## 涵道开关完整动力学参数银行 - 2026-07-14
+
+> 已被上方“涵道编译期双固件完整运动参数变体”取代。本节仅保留 KEY2 运行时 bank 方案的
+> 历史实现与验证记录，不再代表当前正式架构。
 
 ### Added
 
@@ -51,6 +105,9 @@
   disabled/PWA 编译边界和用户手调保留。按项目边界未烧录、未运行车上脚本或仿真。
 
 ## 涵道开关双组四向直线偏置 - 2026-07-14
+
+> 已被“涵道编译期双固件完整运动参数变体”取代。本节的 armed 组选档、bit4 和双 tangent
+> 缓存仅为历史记录；四向参数宏与分轴正逆模型继续保留。
 
 ### Added
 

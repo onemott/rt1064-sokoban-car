@@ -39,6 +39,124 @@
 #define ANGLE_PID_TURN_FINE_MAXI_DEFAULT        (1.0f)
 #define ANGLE_PID_TURN_FINE_MAXO_DEFAULT        (7.0f)
 
+// DUCT 固件角度环上电初值。当前逐项保持 6440874 的 DUCT defaults；
+// 与 NORMAL 分开保留，后续实车整定时只修改对应变体。
+#define DUCT_ANGLE_PID_HOLD_KP_DEFAULT        (0.875f)
+#define DUCT_ANGLE_PID_HOLD_KI_DEFAULT        (0.0f)
+#define DUCT_ANGLE_PID_HOLD_KD_DEFAULT        (1.45f)
+#define DUCT_ANGLE_PID_HOLD_MAXI_DEFAULT      (0.0f)
+#define DUCT_ANGLE_PID_HOLD_MAXO_DEFAULT      (3.0f)
+#define DUCT_ANGLE_PID_HOLD_DEADZONE_DEFAULT  (0.0f)
+#define DUCT_ANGLE_PID_TURN_KP_DEFAULT        (0.205f)
+#define DUCT_ANGLE_PID_TURN_KI_DEFAULT        (0.0f)
+#define DUCT_ANGLE_PID_TURN_KD_DEFAULT        (0.20f)
+#define DUCT_ANGLE_PID_TURN_MAXI_DEFAULT      (0.0f)
+#define DUCT_ANGLE_PID_TURN_MAXO_DEFAULT      (15.0f)
+#define DUCT_ANGLE_PID_TURN_DEADZONE_DEFAULT  (0.20f)
+#define DUCT_ANGLE_PID_TURN_FINE_KP_DEFAULT   (0.33f)
+#define DUCT_ANGLE_PID_TURN_FINE_KI_DEFAULT   (0.0025f)
+#define DUCT_ANGLE_PID_TURN_FINE_KD_DEFAULT   (0.32f)
+#define DUCT_ANGLE_PID_TURN_FINE_MAXI_DEFAULT (1.0f)
+#define DUCT_ANGLE_PID_TURN_FINE_MAXO_DEFAULT (7.0f)
+
+// DUCT 固件位置环与 ramp 上电初值。字段逐项独立保留，不能因当前与 NORMAL
+// 相同而合并，否则后续两份固件无法分别整定完整运动层。
+#define DUCT_POS_KP_DEFAULT                    (-0.30f)
+#define DUCT_POS_KD_DEFAULT                    (-0.05f)
+#define DUCT_POS_KD_SHORT_DEFAULT              (-0.01f)
+#define DUCT_POS_DEADBAND_CM_NORMAL_DEFAULT    (0.707f)
+#define DUCT_POS_DEADBAND_CM_LONG_DEFAULT      (0.707f)
+#define DUCT_POS_DEADBAND_CM_SHORT_DEFAULT     (0.707f)
+#define DUCT_POS_TAPER_DIST_1_DEFAULT          (6.0f)
+#define DUCT_POS_TAPER_DIST_2_DEFAULT          (3.0f)
+#define DUCT_POS_TAPER_DIST_3_DEFAULT          (1.5f)
+#define DUCT_POS_KP_TAPER_SCALE_1_DEFAULT      (1.0f)
+#define DUCT_POS_KP_TAPER_SCALE_2_DEFAULT      (1.0f)
+#define DUCT_POS_KP_TAPER_SCALE_3_DEFAULT      (1.0f)
+#define DUCT_POS_KD_TAPER_SCALE_1_DEFAULT      (1.0f)
+#define DUCT_POS_KD_TAPER_SCALE_2_DEFAULT      (1.0f)
+#define DUCT_POS_KD_TAPER_SCALE_3_DEFAULT      (1.0f)
+#define DUCT_MAX_ACC_LINEAR_DEFAULT            (15.0f)
+#define DUCT_MAX_ACC_ANGULAR_DEFAULT           (8.0f)
+#define DUCT_BRAKE_ACC_BOOST_LINEAR_DEFAULT    (1.0f)
+#define DUCT_BRAKE_ACC_BOOST_ANGULAR_DEFAULT   (1.5f)
+
+#if MOTION_PARAMETER_VARIANT == MOTION_PARAMETER_VARIANT_DUCT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_KP        DUCT_ANGLE_PID_HOLD_KP_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_KI        DUCT_ANGLE_PID_HOLD_KI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_KD        DUCT_ANGLE_PID_HOLD_KD_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_MAXI      DUCT_ANGLE_PID_HOLD_MAXI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_MAXO      DUCT_ANGLE_PID_HOLD_MAXO_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_DEADZONE  DUCT_ANGLE_PID_HOLD_DEADZONE_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_KP        DUCT_ANGLE_PID_TURN_KP_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_KI        DUCT_ANGLE_PID_TURN_KI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_KD        DUCT_ANGLE_PID_TURN_KD_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_MAXI      DUCT_ANGLE_PID_TURN_MAXI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_MAXO      DUCT_ANGLE_PID_TURN_MAXO_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_DEADZONE  DUCT_ANGLE_PID_TURN_DEADZONE_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_KP        DUCT_ANGLE_PID_TURN_FINE_KP_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_KI        DUCT_ANGLE_PID_TURN_FINE_KI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_KD        DUCT_ANGLE_PID_TURN_FINE_KD_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_MAXI      DUCT_ANGLE_PID_TURN_FINE_MAXI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_MAXO      DUCT_ANGLE_PID_TURN_FINE_MAXO_DEFAULT
+#define MOTION_ACTIVE_POS_KP                   DUCT_POS_KP_DEFAULT
+#define MOTION_ACTIVE_POS_KD                   DUCT_POS_KD_DEFAULT
+#define MOTION_ACTIVE_POS_KD_SHORT             DUCT_POS_KD_SHORT_DEFAULT
+#define MOTION_ACTIVE_POS_DEADBAND_NORMAL      DUCT_POS_DEADBAND_CM_NORMAL_DEFAULT
+#define MOTION_ACTIVE_POS_DEADBAND_LONG        DUCT_POS_DEADBAND_CM_LONG_DEFAULT
+#define MOTION_ACTIVE_POS_DEADBAND_SHORT       DUCT_POS_DEADBAND_CM_SHORT_DEFAULT
+#define MOTION_ACTIVE_POS_TAPER_DIST_1         DUCT_POS_TAPER_DIST_1_DEFAULT
+#define MOTION_ACTIVE_POS_TAPER_DIST_2         DUCT_POS_TAPER_DIST_2_DEFAULT
+#define MOTION_ACTIVE_POS_TAPER_DIST_3         DUCT_POS_TAPER_DIST_3_DEFAULT
+#define MOTION_ACTIVE_POS_KP_SCALE_1           DUCT_POS_KP_TAPER_SCALE_1_DEFAULT
+#define MOTION_ACTIVE_POS_KP_SCALE_2           DUCT_POS_KP_TAPER_SCALE_2_DEFAULT
+#define MOTION_ACTIVE_POS_KP_SCALE_3           DUCT_POS_KP_TAPER_SCALE_3_DEFAULT
+#define MOTION_ACTIVE_POS_KD_SCALE_1           DUCT_POS_KD_TAPER_SCALE_1_DEFAULT
+#define MOTION_ACTIVE_POS_KD_SCALE_2           DUCT_POS_KD_TAPER_SCALE_2_DEFAULT
+#define MOTION_ACTIVE_POS_KD_SCALE_3           DUCT_POS_KD_TAPER_SCALE_3_DEFAULT
+#define MOTION_ACTIVE_MAX_ACC_LINEAR           DUCT_MAX_ACC_LINEAR_DEFAULT
+#define MOTION_ACTIVE_MAX_ACC_ANGULAR          DUCT_MAX_ACC_ANGULAR_DEFAULT
+#define MOTION_ACTIVE_BRAKE_BOOST_LINEAR       DUCT_BRAKE_ACC_BOOST_LINEAR_DEFAULT
+#define MOTION_ACTIVE_BRAKE_BOOST_ANGULAR      DUCT_BRAKE_ACC_BOOST_ANGULAR_DEFAULT
+#else
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_KP        ANGLE_PID_HOLD_KP_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_KI        ANGLE_PID_HOLD_KI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_KD        ANGLE_PID_HOLD_KD_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_MAXI      ANGLE_PID_HOLD_MAXI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_MAXO      ANGLE_PID_HOLD_MAXO_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_DEADZONE  ANGLE_PID_HOLD_DEADZONE_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_KP        ANGLE_PID_TURN_KP_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_KI        ANGLE_PID_TURN_KI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_KD        ANGLE_PID_TURN_KD_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_MAXI      ANGLE_PID_TURN_MAXI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_MAXO      ANGLE_PID_TURN_MAXO_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_DEADZONE  ANGLE_PID_TURN_DEADZONE_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_KP        ANGLE_PID_TURN_FINE_KP_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_KI        ANGLE_PID_TURN_FINE_KI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_KD        ANGLE_PID_TURN_FINE_KD_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_MAXI      ANGLE_PID_TURN_FINE_MAXI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_MAXO      ANGLE_PID_TURN_FINE_MAXO_DEFAULT
+#define MOTION_ACTIVE_POS_KP                   POS_KP
+#define MOTION_ACTIVE_POS_KD                   POS_KD
+#define MOTION_ACTIVE_POS_KD_SHORT             POS_KD_SHORT
+#define MOTION_ACTIVE_POS_DEADBAND_NORMAL      POS_DEADBAND_CM_NORMAL
+#define MOTION_ACTIVE_POS_DEADBAND_LONG        POS_DEADBAND_CM_LONG
+#define MOTION_ACTIVE_POS_DEADBAND_SHORT       POS_DEADBAND_CM_SHORT
+#define MOTION_ACTIVE_POS_TAPER_DIST_1         POS_KP_TAPER_DIST_1
+#define MOTION_ACTIVE_POS_TAPER_DIST_2         POS_KP_TAPER_DIST_2
+#define MOTION_ACTIVE_POS_TAPER_DIST_3         POS_KP_TAPER_DIST_3
+#define MOTION_ACTIVE_POS_KP_SCALE_1           POS_KP_TAPER_SCALE_1
+#define MOTION_ACTIVE_POS_KP_SCALE_2           POS_KP_TAPER_SCALE_2
+#define MOTION_ACTIVE_POS_KP_SCALE_3           POS_KP_TAPER_SCALE_3
+#define MOTION_ACTIVE_POS_KD_SCALE_1           POS_KD_TAPER_SCALE_1
+#define MOTION_ACTIVE_POS_KD_SCALE_2           POS_KD_TAPER_SCALE_2
+#define MOTION_ACTIVE_POS_KD_SCALE_3           POS_KD_TAPER_SCALE_3
+#define MOTION_ACTIVE_MAX_ACC_LINEAR           MAX_ACC_LINEAR
+#define MOTION_ACTIVE_MAX_ACC_ANGULAR          MAX_ACC_ANGULAR
+#define MOTION_ACTIVE_BRAKE_BOOST_LINEAR       BRAKE_ACC_BOOST_LINEAR
+#define MOTION_ACTIVE_BRAKE_BOOST_ANGULAR      BRAKE_ACC_BOOST_ANGULAR
+#endif
+
 #define ANGLE_PID_DEFAULT_MODE        (MOTION_ANGLE_PID_MODE_HOLD)
 
 // --- Global Variables ---
@@ -236,23 +354,23 @@ void accel_odom_update(float acc_x_g, float acc_y_g, uint8_t source, float dt_s)
 
 // Angle PID runtime variables. Initial values are centralized in the angle PID parameter block above.
 float SysAnglePID_out = 0.0f;
-float SysAngleHoldPID_kp = ANGLE_PID_HOLD_KP_DEFAULT;
-float SysAngleHoldPID_ki = ANGLE_PID_HOLD_KI_DEFAULT;
-float SysAngleHoldPID_kd = ANGLE_PID_HOLD_KD_DEFAULT;
-float SysAngleHoldPID_MaxI = ANGLE_PID_HOLD_MAXI_DEFAULT;
-float SysAngleHoldPID_MaxO = ANGLE_PID_HOLD_MAXO_DEFAULT;
-float SysAngleHoldPID_InputDeadZoneThr = ANGLE_PID_HOLD_DEADZONE_DEFAULT;
-float SysAngleTurnPID_kp = ANGLE_PID_TURN_KP_DEFAULT;
-float SysAngleTurnPID_ki = ANGLE_PID_TURN_KI_DEFAULT;
-float SysAngleTurnPID_kd = ANGLE_PID_TURN_KD_DEFAULT;
-float SysAngleTurnPID_MaxI = ANGLE_PID_TURN_MAXI_DEFAULT;
-float SysAngleTurnPID_MaxO = ANGLE_PID_TURN_MAXO_DEFAULT;
-float SysAngleTurnPID_InputDeadZoneThr = ANGLE_PID_TURN_DEADZONE_DEFAULT;
-float SysAngleTurnFinePID_kp = ANGLE_PID_TURN_FINE_KP_DEFAULT;
-float SysAngleTurnFinePID_ki = ANGLE_PID_TURN_FINE_KI_DEFAULT;
-float SysAngleTurnFinePID_kd = ANGLE_PID_TURN_FINE_KD_DEFAULT;
-float SysAngleTurnFinePID_MaxI = ANGLE_PID_TURN_FINE_MAXI_DEFAULT;
-float SysAngleTurnFinePID_MaxO = ANGLE_PID_TURN_FINE_MAXO_DEFAULT;
+float SysAngleHoldPID_kp = MOTION_ACTIVE_ANGLE_PID_HOLD_KP;
+float SysAngleHoldPID_ki = MOTION_ACTIVE_ANGLE_PID_HOLD_KI;
+float SysAngleHoldPID_kd = MOTION_ACTIVE_ANGLE_PID_HOLD_KD;
+float SysAngleHoldPID_MaxI = MOTION_ACTIVE_ANGLE_PID_HOLD_MAXI;
+float SysAngleHoldPID_MaxO = MOTION_ACTIVE_ANGLE_PID_HOLD_MAXO;
+float SysAngleHoldPID_InputDeadZoneThr = MOTION_ACTIVE_ANGLE_PID_HOLD_DEADZONE;
+float SysAngleTurnPID_kp = MOTION_ACTIVE_ANGLE_PID_TURN_KP;
+float SysAngleTurnPID_ki = MOTION_ACTIVE_ANGLE_PID_TURN_KI;
+float SysAngleTurnPID_kd = MOTION_ACTIVE_ANGLE_PID_TURN_KD;
+float SysAngleTurnPID_MaxI = MOTION_ACTIVE_ANGLE_PID_TURN_MAXI;
+float SysAngleTurnPID_MaxO = MOTION_ACTIVE_ANGLE_PID_TURN_MAXO;
+float SysAngleTurnPID_InputDeadZoneThr = MOTION_ACTIVE_ANGLE_PID_TURN_DEADZONE;
+float SysAngleTurnFinePID_kp = MOTION_ACTIVE_ANGLE_PID_FINE_KP;
+float SysAngleTurnFinePID_ki = MOTION_ACTIVE_ANGLE_PID_FINE_KI;
+float SysAngleTurnFinePID_kd = MOTION_ACTIVE_ANGLE_PID_FINE_KD;
+float SysAngleTurnFinePID_MaxI = MOTION_ACTIVE_ANGLE_PID_FINE_MAXI;
+float SysAngleTurnFinePID_MaxO = MOTION_ACTIVE_ANGLE_PID_FINE_MAXO;
 uint8 SysAnglePID_flag = 0;
 volatile int g_motion_angle_pid_mode = ANGLE_PID_DEFAULT_MODE;
 static volatile int s_motion_angle_turn_runtime_limit_enabled = 0;
@@ -261,10 +379,10 @@ float AngleSetpoint = 0.0f; // 由 IMU 初始化 (zf_device_imu963ra.c)
 // Mecanum State
 float mecanum_wheel_speed_rpm[4] = {0};
 float last_body_vx = 0.0f, last_body_vy = 0.0f, last_body_omega = 0.0f;
-float g_max_acc_linear = MAX_ACC_LINEAR;
-float g_max_acc_angular = MAX_ACC_ANGULAR;
-float g_brake_acc_boost_linear = BRAKE_ACC_BOOST_LINEAR;
-float g_brake_acc_boost_angular = BRAKE_ACC_BOOST_ANGULAR;
+float g_max_acc_linear = MOTION_ACTIVE_MAX_ACC_LINEAR;
+float g_max_acc_angular = MOTION_ACTIVE_MAX_ACC_ANGULAR;
+float g_brake_acc_boost_linear = MOTION_ACTIVE_BRAKE_BOOST_LINEAR;
+float g_brake_acc_boost_angular = MOTION_ACTIVE_BRAKE_BOOST_ANGULAR;
 
 // 2026-06-11 [6档-profile] 段间运动规划参数表 (方向维度的"裸"profile)
 //   索引顺序: [bucket][direction] = [NORMAL/LONG/SHORT] x [FWD_BACK/LATERAL]
@@ -282,11 +400,16 @@ MotionProfileConfig g_profile_grid[3][2] = {
 //    { {2.0f, 2.6f, 1.8f, 8.0}, {2.0f, 2.6f, 1.8f, 8.0} },
 //    // bucket = MOTION_BUCKET_SHORT  (SHORT x FWD_BACK / SHORT x LATERAL)
 //    { {1.5f, 2.0f, 1.5f, 0.0}, {1.5f, 2.0f, 1.5f, 0.0} },
-
-
+#if MOTION_PARAMETER_VARIANT == MOTION_PARAMETER_VARIANT_DUCT
+    // DUCT 固件：完整六格 profile，当前数值逐项保持 6440874 的 DUCT defaults。
+    { {2.5f, 1.6f, 2.2f, 0.0f}, {2.2f, 1.6f, 2.2f, 0.0f} },
+    { {0.2f, 0.5f, 0.5f, 0.0f}, {0.2f, 0.5f, 0.5f, 0.0f} },
+    { {2.5f, 1.6f, 2.2f, 0.0f}, {2.2f, 1.6f, 2.2f, 0.0f} },
+#else
     { {2.5f, 1.6f, 2.2f, 0.0},{2.2f, 1.6f, 2.2f, 0.0} },
     { {0.2f, 0.5f, 0.5f, 0.0}, {0.2f, 0.5f, 0.5f, 0.0} },
     { {2.5f, 1.6f, 2.2f, 0.0}, {2.2f, 1.6f, 2.2f, 0.0} },
+#endif
     /*
 { {0.2f, 0.5f, 0.5f, 0.0}, {0.2f, 0.5f, 0.5f, 0.0} },
 { {0.2f, 0.5f, 0.5f, 0.0}, {0.2f, 0.5f, 0.5f, 0.0} },
@@ -294,239 +417,21 @@ MotionProfileConfig g_profile_grid[3][2] = {
     */
 };
 
-float g_pos_kp = POS_KP;
-float g_pos_kd = POS_KD;
-float g_pos_kd_short = POS_KD_SHORT;
-float g_pos_deadband_cm_normal = POS_DEADBAND_CM_NORMAL;
-float g_pos_deadband_cm_long = POS_DEADBAND_CM_LONG;
-float g_pos_deadband_cm_short = POS_DEADBAND_CM_SHORT;
-float g_pos_taper_dist_1 = POS_KP_TAPER_DIST_1;
-float g_pos_taper_dist_2 = POS_KP_TAPER_DIST_2;
-float g_pos_taper_dist_3 = POS_KP_TAPER_DIST_3;
-float g_pos_kp_taper_scale_1 = POS_KP_TAPER_SCALE_1;
-float g_pos_kp_taper_scale_2 = POS_KP_TAPER_SCALE_2;
-float g_pos_kp_taper_scale_3 = POS_KP_TAPER_SCALE_3;
-float g_pos_kd_taper_scale_1 = POS_KP_TAPER_SCALE_1;
-float g_pos_kd_taper_scale_2 = POS_KP_TAPER_SCALE_2;
-float g_pos_kd_taper_scale_3 = POS_KP_TAPER_SCALE_3;
-
-// NORMAL 继续使用上方现有 live 初值；DUCT 在此集中保留一份独立源码默认值。
-// 两组通过 live 快照换入/换出，现有控制/PWA/菜单/WiFi 调参入口无需分支。
-#define MOTION_PARAMETER_BANK_NORMAL  (0u)
-#if DUCT_FAN_ENABLED
-#define MOTION_PARAMETER_BANK_DUCT    (1u)
-#define MOTION_PARAMETER_BANK_COUNT   (2u)
-#else
-#define MOTION_PARAMETER_BANK_COUNT   (1u)
-#endif
-
-typedef struct {
-    float kp;
-    float kd;
-    float kd_short;
-    float deadband_cm_normal;
-    float deadband_cm_long;
-    float deadband_cm_short;
-    float taper_dist_1;
-    float taper_dist_2;
-    float taper_dist_3;
-    float kp_taper_scale_1;
-    float kp_taper_scale_2;
-    float kp_taper_scale_3;
-    float kd_taper_scale_1;
-    float kd_taper_scale_2;
-    float kd_taper_scale_3;
-} MotionPositionParameterSet;
-
-typedef struct {
-    float hold_kp;
-    float hold_ki;
-    float hold_kd;
-    float hold_max_i;
-    float hold_max_o;
-    float hold_deadzone;
-    float turn_kp;
-    float turn_ki;
-    float turn_kd;
-    float turn_max_i;
-    float turn_max_o;
-    float turn_deadzone;
-    float turn_fine_kp;
-    float turn_fine_ki;
-    float turn_fine_kd;
-    float turn_fine_max_i;
-    float turn_fine_max_o;
-} MotionAngleParameterSet;
-
-typedef struct {
-    float max_acc_linear;
-    float max_acc_angular;
-    float brake_acc_boost_linear;
-    float brake_acc_boost_angular;
-} MotionRampParameterSet;
-
-typedef struct {
-    MotionProfileConfig profile_grid[3][2];
-    MotionPositionParameterSet position;
-    MotionAngleParameterSet angle;
-    MotionRampParameterSet ramp;
-} MotionParameterBank;
-
-static MotionParameterBank s_motion_parameter_banks[MOTION_PARAMETER_BANK_COUNT];
-static uint8 s_motion_parameter_banks_initialized = 0u;
-static uint8 s_motion_parameter_active_bank = MOTION_PARAMETER_BANK_NORMAL;
-
-#if DUCT_FAN_ENABLED
-// 当前 live 行为保持初值：仅建立独立存储，不代表新的实车整定结论。
-static const MotionParameterBank s_duct_motion_parameter_defaults = {
-    {
-        { {2.5f, 1.6f, 2.2f, 0.0f}, {2.2f, 1.6f, 2.2f, 0.0f} },
-        { {0.2f, 0.5f, 0.5f, 0.0f}, {0.2f, 0.5f, 0.5f, 0.0f} },
-        { {2.5f, 1.6f, 2.2f, 0.0f}, {2.2f, 1.6f, 2.2f, 0.0f} }
-    },
-    {
-        -0.30f, -0.05f, -0.01f,
-        0.707f, 0.707f, 0.707f,
-        6.0f, 3.0f, 1.5f,
-        1.0f, 1.0f, 1.0f,
-        1.0f, 1.0f, 1.0f
-    },
-    {
-        0.875f, 0.0f, 1.45f, 0.0f, 3.0f, 0.0f,
-        0.205f, 0.0f, 0.20f, 0.0f, 15.0f, 0.20f,
-        0.33f, 0.0025f, 0.32f, 1.0f, 7.0f
-    },
-    { 15.0f, 8.0f, 1.0f, 1.5f }
-};
-#endif
-
-static void motion_parameter_bank_capture(MotionParameterBank *bank)
-{
-    if (bank == RT_NULL) {
-        return;
-    }
-    for (int bucket = 0; bucket < 3; bucket++) {
-        for (int direction = 0; direction < 2; direction++) {
-            bank->profile_grid[bucket][direction] = g_profile_grid[bucket][direction];
-        }
-    }
-    bank->position.kp = g_pos_kp;
-    bank->position.kd = g_pos_kd;
-    bank->position.kd_short = g_pos_kd_short;
-    bank->position.deadband_cm_normal = g_pos_deadband_cm_normal;
-    bank->position.deadband_cm_long = g_pos_deadband_cm_long;
-    bank->position.deadband_cm_short = g_pos_deadband_cm_short;
-    bank->position.taper_dist_1 = g_pos_taper_dist_1;
-    bank->position.taper_dist_2 = g_pos_taper_dist_2;
-    bank->position.taper_dist_3 = g_pos_taper_dist_3;
-    bank->position.kp_taper_scale_1 = g_pos_kp_taper_scale_1;
-    bank->position.kp_taper_scale_2 = g_pos_kp_taper_scale_2;
-    bank->position.kp_taper_scale_3 = g_pos_kp_taper_scale_3;
-    bank->position.kd_taper_scale_1 = g_pos_kd_taper_scale_1;
-    bank->position.kd_taper_scale_2 = g_pos_kd_taper_scale_2;
-    bank->position.kd_taper_scale_3 = g_pos_kd_taper_scale_3;
-    bank->angle.hold_kp = SysAngleHoldPID_kp;
-    bank->angle.hold_ki = SysAngleHoldPID_ki;
-    bank->angle.hold_kd = SysAngleHoldPID_kd;
-    bank->angle.hold_max_i = SysAngleHoldPID_MaxI;
-    bank->angle.hold_max_o = SysAngleHoldPID_MaxO;
-    bank->angle.hold_deadzone = SysAngleHoldPID_InputDeadZoneThr;
-    bank->angle.turn_kp = SysAngleTurnPID_kp;
-    bank->angle.turn_ki = SysAngleTurnPID_ki;
-    bank->angle.turn_kd = SysAngleTurnPID_kd;
-    bank->angle.turn_max_i = SysAngleTurnPID_MaxI;
-    bank->angle.turn_max_o = SysAngleTurnPID_MaxO;
-    bank->angle.turn_deadzone = SysAngleTurnPID_InputDeadZoneThr;
-    bank->angle.turn_fine_kp = SysAngleTurnFinePID_kp;
-    bank->angle.turn_fine_ki = SysAngleTurnFinePID_ki;
-    bank->angle.turn_fine_kd = SysAngleTurnFinePID_kd;
-    bank->angle.turn_fine_max_i = SysAngleTurnFinePID_MaxI;
-    bank->angle.turn_fine_max_o = SysAngleTurnFinePID_MaxO;
-    bank->ramp.max_acc_linear = g_max_acc_linear;
-    bank->ramp.max_acc_angular = g_max_acc_angular;
-    bank->ramp.brake_acc_boost_linear = g_brake_acc_boost_linear;
-    bank->ramp.brake_acc_boost_angular = g_brake_acc_boost_angular;
-}
-
-static void motion_parameter_bank_apply(const MotionParameterBank *bank)
-{
-    if (bank == RT_NULL) {
-        return;
-    }
-    for (int bucket = 0; bucket < 3; bucket++) {
-        for (int direction = 0; direction < 2; direction++) {
-            g_profile_grid[bucket][direction] = bank->profile_grid[bucket][direction];
-        }
-    }
-    g_pos_kp = bank->position.kp;
-    g_pos_kd = bank->position.kd;
-    g_pos_kd_short = bank->position.kd_short;
-    g_pos_deadband_cm_normal = bank->position.deadband_cm_normal;
-    g_pos_deadband_cm_long = bank->position.deadband_cm_long;
-    g_pos_deadband_cm_short = bank->position.deadband_cm_short;
-    g_pos_taper_dist_1 = bank->position.taper_dist_1;
-    g_pos_taper_dist_2 = bank->position.taper_dist_2;
-    g_pos_taper_dist_3 = bank->position.taper_dist_3;
-    g_pos_kp_taper_scale_1 = bank->position.kp_taper_scale_1;
-    g_pos_kp_taper_scale_2 = bank->position.kp_taper_scale_2;
-    g_pos_kp_taper_scale_3 = bank->position.kp_taper_scale_3;
-    g_pos_kd_taper_scale_1 = bank->position.kd_taper_scale_1;
-    g_pos_kd_taper_scale_2 = bank->position.kd_taper_scale_2;
-    g_pos_kd_taper_scale_3 = bank->position.kd_taper_scale_3;
-    SysAngleHoldPID_kp = bank->angle.hold_kp;
-    SysAngleHoldPID_ki = bank->angle.hold_ki;
-    SysAngleHoldPID_kd = bank->angle.hold_kd;
-    SysAngleHoldPID_MaxI = bank->angle.hold_max_i;
-    SysAngleHoldPID_MaxO = bank->angle.hold_max_o;
-    SysAngleHoldPID_InputDeadZoneThr = bank->angle.hold_deadzone;
-    SysAngleTurnPID_kp = bank->angle.turn_kp;
-    SysAngleTurnPID_ki = bank->angle.turn_ki;
-    SysAngleTurnPID_kd = bank->angle.turn_kd;
-    SysAngleTurnPID_MaxI = bank->angle.turn_max_i;
-    SysAngleTurnPID_MaxO = bank->angle.turn_max_o;
-    SysAngleTurnPID_InputDeadZoneThr = bank->angle.turn_deadzone;
-    SysAngleTurnFinePID_kp = bank->angle.turn_fine_kp;
-    SysAngleTurnFinePID_ki = bank->angle.turn_fine_ki;
-    SysAngleTurnFinePID_kd = bank->angle.turn_fine_kd;
-    SysAngleTurnFinePID_MaxI = bank->angle.turn_fine_max_i;
-    SysAngleTurnFinePID_MaxO = bank->angle.turn_fine_max_o;
-    g_max_acc_linear = bank->ramp.max_acc_linear;
-    g_max_acc_angular = bank->ramp.max_acc_angular;
-    g_brake_acc_boost_linear = bank->ramp.brake_acc_boost_linear;
-    g_brake_acc_boost_angular = bank->ramp.brake_acc_boost_angular;
-}
-
-void motion_parameter_banks_init(void)
-{
-    motion_parameter_bank_capture(&s_motion_parameter_banks[MOTION_PARAMETER_BANK_NORMAL]);
-#if DUCT_FAN_ENABLED
-    s_motion_parameter_banks[MOTION_PARAMETER_BANK_DUCT] = s_duct_motion_parameter_defaults;
-#endif
-    s_motion_parameter_active_bank = MOTION_PARAMETER_BANK_NORMAL;
-    s_motion_parameter_banks_initialized = 1u;
-}
-
-void motion_parameter_bank_switch_locked(int duct_armed)
-{
-    uint8 target_bank = MOTION_PARAMETER_BANK_NORMAL;
-
-#if DUCT_FAN_ENABLED
-    if (duct_armed) {
-        target_bank = MOTION_PARAMETER_BANK_DUCT;
-    }
-#else
-    (void)duct_armed;
-#endif
-    if (!s_motion_parameter_banks_initialized) {
-        motion_parameter_banks_init();
-    }
-    if (target_bank == s_motion_parameter_active_bank) {
-        return;
-    }
-    motion_parameter_bank_capture(&s_motion_parameter_banks[s_motion_parameter_active_bank]);
-    motion_parameter_bank_apply(&s_motion_parameter_banks[target_bank]);
-    s_motion_parameter_active_bank = target_bank;
-}
+float g_pos_kp = MOTION_ACTIVE_POS_KP;
+float g_pos_kd = MOTION_ACTIVE_POS_KD;
+float g_pos_kd_short = MOTION_ACTIVE_POS_KD_SHORT;
+float g_pos_deadband_cm_normal = MOTION_ACTIVE_POS_DEADBAND_NORMAL;
+float g_pos_deadband_cm_long = MOTION_ACTIVE_POS_DEADBAND_LONG;
+float g_pos_deadband_cm_short = MOTION_ACTIVE_POS_DEADBAND_SHORT;
+float g_pos_taper_dist_1 = MOTION_ACTIVE_POS_TAPER_DIST_1;
+float g_pos_taper_dist_2 = MOTION_ACTIVE_POS_TAPER_DIST_2;
+float g_pos_taper_dist_3 = MOTION_ACTIVE_POS_TAPER_DIST_3;
+float g_pos_kp_taper_scale_1 = MOTION_ACTIVE_POS_KP_SCALE_1;
+float g_pos_kp_taper_scale_2 = MOTION_ACTIVE_POS_KP_SCALE_2;
+float g_pos_kp_taper_scale_3 = MOTION_ACTIVE_POS_KP_SCALE_3;
+float g_pos_kd_taper_scale_1 = MOTION_ACTIVE_POS_KD_SCALE_1;
+float g_pos_kd_taper_scale_2 = MOTION_ACTIVE_POS_KD_SCALE_2;
+float g_pos_kd_taper_scale_3 = MOTION_ACTIVE_POS_KD_SCALE_3;
 
 static float pos_taper_scale_for_dist(float dist, float scale_1, float scale_2, float scale_3)
 {
@@ -2070,26 +1975,18 @@ float custom_angle_trs(int16 degree) {
 
 static inline float motion_body_fwd_correction(float v_fwd)
 {
-#if DUCT_FAN_ENABLED
-    if (duct_fan_is_armed()) {
-        return (v_fwd >= 0.0f) ? DUCT_BODY_FWD_CORRECTION : DUCT_BODY_BACK_CORRECTION;
-    }
-#endif
-    return (v_fwd >= 0.0f) ? BODY_FWD_CORRECTION : BODY_BACK_CORRECTION;
+    return (v_fwd >= 0.0f) ? MOTION_ACTIVE_BODY_FWD_CORRECTION
+                           : MOTION_ACTIVE_BODY_BACK_CORRECTION;
 }
 
 static inline float motion_body_left_correction(float v_left)
 {
-#if DUCT_FAN_ENABLED
-    if (duct_fan_is_armed()) {
-        return (v_left >= 0.0f) ? DUCT_BODY_LEFT_CORRECTION : DUCT_BODY_RIGHT_CORRECTION;
-    }
-#endif
-    return (v_left >= 0.0f) ? BODY_LEFT_CORRECTION : BODY_RIGHT_CORRECTION;
+    return (v_left >= 0.0f) ? MOTION_ACTIVE_BODY_LEFT_CORRECTION
+                            : MOTION_ACTIVE_BODY_RIGHT_CORRECTION;
 }
 
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
-// selection: bit0..3=FWD/BACK/LEFT/RIGHT, bit4=DUCT 参数组；0 只能表示 identity。
+// selection 只记录本拍实际物理方向：bit0..3=FWD/BACK/LEFT/RIGHT，0=identity。
 #define BODY_STRAIGHT_SELECTION_IDENTITY       (0u)
 #define BODY_STRAIGHT_SELECTION_BIT(direction) (1u << (uint32_t)(direction))
 #define BODY_STRAIGHT_SELECTION_FWD            BODY_STRAIGHT_SELECTION_BIT(SPEED_PID_DIR_FORWARD)
@@ -2097,17 +1994,7 @@ static inline float motion_body_left_correction(float v_left)
 #define BODY_STRAIGHT_SELECTION_LEFT           BODY_STRAIGHT_SELECTION_BIT(SPEED_PID_DIR_LEFT)
 #define BODY_STRAIGHT_SELECTION_RIGHT          BODY_STRAIGHT_SELECTION_BIT(SPEED_PID_DIR_RIGHT)
 #define BODY_STRAIGHT_SELECTION_DIRECTION_MASK ((1u << SPEED_PID_DIR_COUNT) - 1u)
-#define BODY_STRAIGHT_BIAS_BANK_NORMAL         (0u)
-#if DUCT_FAN_ENABLED
-#define BODY_STRAIGHT_SELECTION_DUCT_BANK      (1u << SPEED_PID_DIR_COUNT)
-#define BODY_STRAIGHT_SELECTION_VALID_MASK     (BODY_STRAIGHT_SELECTION_DIRECTION_MASK | \
-                                                BODY_STRAIGHT_SELECTION_DUCT_BANK)
-#define BODY_STRAIGHT_BIAS_BANK_DUCT           (1u)
-#define BODY_STRAIGHT_BIAS_BANK_COUNT          (2u)
-#else
 #define BODY_STRAIGHT_SELECTION_VALID_MASK     BODY_STRAIGHT_SELECTION_DIRECTION_MASK
-#define BODY_STRAIGHT_BIAS_BANK_COUNT          (1u)
-#endif
 
 typedef struct {
     float fwd;
@@ -2119,8 +2006,7 @@ typedef struct {
     uint8 valid;
 } BodyStraightBiasTangent;
 
-static BodyStraightBiasTangent
-    s_body_straight_bias_tangent[BODY_STRAIGHT_BIAS_BANK_COUNT][SPEED_PID_DIR_COUNT];
+static BodyStraightBiasTangent s_body_straight_bias_tangent[SPEED_PID_DIR_COUNT];
 static volatile uint32_t s_body_straight_bias_pending_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
 static volatile uint32_t s_body_straight_bias_odometry_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
 static uint8 s_body_straight_bias_initialized = 0u;
@@ -2148,42 +2034,30 @@ static void motion_physical_body_to_legacy(const PhysicalBodyPlanarVelocity *phy
 
 void motion_body_straight_bias_init(void)
 {
-    const float bias_deg[BODY_STRAIGHT_BIAS_BANK_COUNT][SPEED_PID_DIR_COUNT] = {
-        {
-            BODY_STRAIGHT_FWD_BIAS_DEG,
-            BODY_STRAIGHT_BACK_BIAS_DEG,
-            BODY_STRAIGHT_LEFT_BIAS_DEG,
-            BODY_STRAIGHT_RIGHT_BIAS_DEG
-        },
-#if DUCT_FAN_ENABLED
-        {
-            DUCT_BODY_STRAIGHT_FWD_BIAS_DEG,
-            DUCT_BODY_STRAIGHT_BACK_BIAS_DEG,
-            DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG,
-            DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG
-        }
-#endif
+    const float bias_deg[SPEED_PID_DIR_COUNT] = {
+        MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG,
+        MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG,
+        MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG,
+        MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG
     };
 
-    for (int bank = 0; bank < BODY_STRAIGHT_BIAS_BANK_COUNT; bank++) {
-        for (int direction = 0; direction < SPEED_PID_DIR_COUNT; direction++) {
-            const float bias_rad = bias_deg[bank][direction] * DEGREE_TO_RAD;
-            const float cos_value = (float)my_cos(bias_rad);
-            const float sin_value = (float)my_sin(bias_rad);
-            float tangent = 0.0f;
-            uint8 valid = 0u;
+    for (int direction = 0; direction < SPEED_PID_DIR_COUNT; direction++) {
+        const float bias_rad = bias_deg[direction] * DEGREE_TO_RAD;
+        const float cos_value = (float)my_cos(bias_rad);
+        const float sin_value = (float)my_sin(bias_rad);
+        float tangent = 0.0f;
+        uint8 valid = 0u;
 
-            if (!isnan(cos_value) && !isinf(cos_value) &&
-                !isnan(sin_value) && !isinf(sin_value) &&
-                fabsf(cos_value) > FLT_EPSILON) {
-                tangent = sin_value / cos_value;
-                if (!isnan(tangent) && !isinf(tangent)) {
-                    valid = 1u;
-                }
+        if (!isnan(cos_value) && !isinf(cos_value) &&
+            !isnan(sin_value) && !isinf(sin_value) &&
+            fabsf(cos_value) > FLT_EPSILON) {
+            tangent = sin_value / cos_value;
+            if (!isnan(tangent) && !isinf(tangent)) {
+                valid = 1u;
             }
-            s_body_straight_bias_tangent[bank][direction].tangent = tangent;
-            s_body_straight_bias_tangent[bank][direction].valid = valid;
         }
+        s_body_straight_bias_tangent[direction].tangent = tangent;
+        s_body_straight_bias_tangent[direction].valid = valid;
     }
     s_body_straight_bias_pending_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
     s_body_straight_bias_odometry_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
@@ -2207,12 +2081,6 @@ static uint32_t motion_body_straight_bias_selection(const PhysicalBodyPlanarVelo
     } else if (physical->left < 0.0f) {
         selection |= BODY_STRAIGHT_SELECTION_RIGHT;
     }
-#if DUCT_FAN_ENABLED
-    // identity 始终严格为 0；只有真实平移拍才读取一次 armed 并附加参数组位。
-    if (selection != BODY_STRAIGHT_SELECTION_IDENTITY && duct_fan_is_armed()) {
-        selection |= BODY_STRAIGHT_SELECTION_DUCT_BANK;
-    }
-#endif
     return selection;
 }
 
@@ -2235,33 +2103,26 @@ static int motion_body_straight_bias_tangents(uint32_t selection,
                                               float *t_long,
                                               float *t_lat)
 {
-    uint32_t bank = BODY_STRAIGHT_BIAS_BANK_NORMAL;
-
     if (!s_body_straight_bias_initialized || t_long == RT_NULL || t_lat == RT_NULL ||
         !motion_body_straight_bias_selection_valid(selection)) {
         return 0;
     }
-#if DUCT_FAN_ENABLED
-    if ((selection & BODY_STRAIGHT_SELECTION_DUCT_BANK) != 0u) {
-        bank = BODY_STRAIGHT_BIAS_BANK_DUCT;
-    }
-#endif
 
     *t_long = 0.0f;
     *t_lat = 0.0f;
     if ((selection & BODY_STRAIGHT_SELECTION_FWD) != 0u) {
-        if (!s_body_straight_bias_tangent[bank][SPEED_PID_DIR_FORWARD].valid) return 0;
-        *t_long = s_body_straight_bias_tangent[bank][SPEED_PID_DIR_FORWARD].tangent;
+        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_FORWARD].valid) return 0;
+        *t_long = s_body_straight_bias_tangent[SPEED_PID_DIR_FORWARD].tangent;
     } else if ((selection & BODY_STRAIGHT_SELECTION_BACK) != 0u) {
-        if (!s_body_straight_bias_tangent[bank][SPEED_PID_DIR_BACKWARD].valid) return 0;
-        *t_long = s_body_straight_bias_tangent[bank][SPEED_PID_DIR_BACKWARD].tangent;
+        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_BACKWARD].valid) return 0;
+        *t_long = s_body_straight_bias_tangent[SPEED_PID_DIR_BACKWARD].tangent;
     }
     if ((selection & BODY_STRAIGHT_SELECTION_LEFT) != 0u) {
-        if (!s_body_straight_bias_tangent[bank][SPEED_PID_DIR_LEFT].valid) return 0;
-        *t_lat = s_body_straight_bias_tangent[bank][SPEED_PID_DIR_LEFT].tangent;
+        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_LEFT].valid) return 0;
+        *t_lat = s_body_straight_bias_tangent[SPEED_PID_DIR_LEFT].tangent;
     } else if ((selection & BODY_STRAIGHT_SELECTION_RIGHT) != 0u) {
-        if (!s_body_straight_bias_tangent[bank][SPEED_PID_DIR_RIGHT].valid) return 0;
-        *t_lat = s_body_straight_bias_tangent[bank][SPEED_PID_DIR_RIGHT].tangent;
+        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_RIGHT].valid) return 0;
+        *t_lat = s_body_straight_bias_tangent[SPEED_PID_DIR_RIGHT].tangent;
     }
     return 1;
 }
@@ -2338,7 +2199,7 @@ static void motion_body_straight_bias_apply_inverse(PhysicalBodyPlanarVelocity *
 
 static void motion_body_straight_bias_apply_odometry(float *v_fwd, float *v_left)
 {
-    // 参数组位随上一拍方向一起消费；这里禁止重新读取当前涵道状态。
+    // 里程计消费上一拍实际方向；参数组已在编译期固定，不存在运行时选档。
     const uint32_t odometry_selection = s_body_straight_bias_odometry_selection;
     PhysicalBodyPlanarVelocity physical;
 
@@ -2360,7 +2221,7 @@ static void motion_body_straight_bias_apply_odometry(float *v_fwd, float *v_left
 // 符号链：
 //   speed_fl/fr/rl/rr : 4 轮编码器测得角速度，正负号 = 编码器原始读数方向
 //   body_fwd/body_left: 麦轮反解后统一取负，恢复物理 fwd>0 前进、left>0 左移
-//   BODY_*_CORRECTION / DUCT_BODY_*_CORRECTION 是四向物理参数（轮径、齿比、方向摩擦）补偿系数。
+//   MOTION_ACTIVE_BODY_*_CORRECTION 是当前固件四向物理参数（轮径、齿比、方向摩擦）补偿系数。
 //   BODY 乘法保持历史选档/顺序；若直线偏置开启，仅在其后做对应剪切的精确逆变换。
 void update_position(float speed_fl, float speed_fr, float speed_rl, float speed_rr, float dt) {
     // 1. Inverse Kinematics for Mecanum (Robot Frame Velocities)
