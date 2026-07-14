@@ -1,5 +1,9 @@
 # Four-Direction Timed Omnidirectional Experiment Implementation Plan
 
+> **Superseded (2026-07-14):** The timed open-loop design does not represent the
+> formal task motion chain. See
+> `docs/plans/2026-07-14-four-direction-formal-motion-bias.md`.
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** Add a compile-time-gated KEY5 experiment that performs one of four timed body-frame omnidirectional moves while HOLD keeps the starting heading.

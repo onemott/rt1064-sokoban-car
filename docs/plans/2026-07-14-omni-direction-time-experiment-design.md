@@ -1,5 +1,8 @@
 # 四方向定时全向移动实验设计
 
+> **已取代（2026-07-14）**：本设计的定时开环旁路不能充分代表正式任务运动。
+> 后续设计见 `docs/plans/2026-07-14-four-direction-formal-motion-bias-design.md`。
+
 ## 目标
 
 新增一个完全由预编译宏隔离的 KEY5 实验入口。开启后，KEY1/KEY3 或 SWITCH3
