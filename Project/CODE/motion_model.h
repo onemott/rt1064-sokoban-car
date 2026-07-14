@@ -185,16 +185,16 @@ extern "C" {
 #define GRID_X_UNIT         (20.0f)    // 地图 X 方向单格尺寸(cm)
 #define GRID_Y_UNIT         (20.0f)    // 地图 Y 方向单格尺寸(cm)
 // 四向车体校准系数：无涵道基线, 分别对应小车自身前/后/左/右移动距离比例。
-#define BODY_FWD_CORRECTION    (0.9443f*201.5/200) // v_fwd > 0: 小车实际前进
-#define BODY_BACK_CORRECTION   (0.95f*202.5/200) // v_fwd < 0: 小车实际后退
+#define BODY_FWD_CORRECTION    (0.95138225f) // v_fwd > 0: 小车实际前进
+#define BODY_BACK_CORRECTION   (0.961875f) // v_fwd < 0: 小车实际后退
 #define BODY_LEFT_CORRECTION   (0.84194f) // v_left > 0: 小车实际左移
-#define BODY_RIGHT_CORRECTION  (0.85398f*195/200) // v_left < 0: 小车实际右移
+#define BODY_RIGHT_CORRECTION  (0.8326305f) // v_left < 0: 小车实际右移
 // 涵道风扇武装后的四向车体校准系数：KEY2 开启涵道后自动使用。
 // 初始值等于无涵道基线, 后续开涵道实测后只改这四项。
-#define DUCT_BODY_FWD_CORRECTION    (0.960884f) // duct on, v_fwd > 0
-#define DUCT_BODY_BACK_CORRECTION   (0.966625f) // duct on, v_fwd < 0
-#define DUCT_BODY_LEFT_CORRECTION   (0.84194f) // duct on, v_left > 0
-#define DUCT_BODY_RIGHT_CORRECTION  (0.886431f) // duct on, v_left < 0
+#define DUCT_BODY_FWD_CORRECTION    ( 0.95127516f) // duct on, v_fwd > 0
+#define DUCT_BODY_BACK_CORRECTION   ( 0.9545421875f ) // duct on, v_fwd < 0
+#define DUCT_BODY_LEFT_CORRECTION   ( 0.82004956f) // duct on, v_left > 0
+#define DUCT_BODY_RIGHT_CORRECTION  ( 0.7977879f ) // duct on, v_left < 0
 /*
 实车实际走了 100cm，里程计只显示 90cm：对应方向系数调大，约 旧值 * 100 / 90
 实车实际走了 100cm，里程计显示 110cm：对应方向系数调小，约 旧值 * 100 / 110
