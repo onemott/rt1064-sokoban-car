@@ -76,31 +76,36 @@ extern "C" {
 //     - ENABLE_DEPART_DIR_KEYS=1 时 KEY1/KEY3 优先作为发车方向键, 本入口不会生效。
 //     - PID_TUNING_SELECTED_MODE != PID_TUNING_MODE_NONE 时主循环进入 PID 调参路由, 本入口也不会生效。
 #define KEY_TURN_PID_DEBUG_ENABLED              (0)
-// [omni-direction-experiment] KEY5 四方向定时全向移动实验入口
-//   0 = 关闭: 本实验代码不参与编译, KEY5 继续走下方 POSITION_LOOP 实验/原发车流程。
+// [body-straight-bias] 四向车体平移直线度校正
+//   0 = 关闭: 控制/里程计/PWA 镜像均保持原代码路径, 无运行时状态或分支。
+//   1 = 开启: 标准麦轮运动层按车体主方向旋转平移命令, 里程计按同一方向做逆旋转。
+//   只校正 (v_fwd, v_left), 不修改 omega / AngleSetpoint / HOLD 航向环。
+//   正角语义沿用 move_omnidirectional(): 从车体 FWD 轴向 LEFT 轴逆时针为正。
+//     FWD 正偏置→向左, BACK 正偏置→向右, LEFT 正偏置→向后, RIGHT 正偏置→向前。
+//   BIAS_DEG 是用于抵消稳定侧滑的小角度执行器逆模型, 不是车头航向偏置。
+//   标定时: 本开关=1 且 OMNI_DIRECTION_EXPERIMENT_ENABLED=1。
+//   正式任务: 本开关=1 且 OMNI_DIRECTION_EXPERIMENT_ENABLED=0, KEY5 恢复原发车。
+#define BODY_STRAIGHT_BIAS_CORRECTION_ENABLED          (0)
+#define BODY_STRAIGHT_FWD_BIAS_DEG                     (0.0f)
+#define BODY_STRAIGHT_BACK_BIAS_DEG                    (0.0f)
+#define BODY_STRAIGHT_LEFT_BIAS_DEG                    (0.0f)
+#define BODY_STRAIGHT_RIGHT_BIAS_DEG                   (0.0f)
+
+// [omni-direction-experiment] KEY5 四方向正式运动距离标定入口
+//   0 = 关闭: KEY5 继续走下方 POSITION_LOOP 实验/原发车流程。
 //   1 = 打开: KEY1→BACK, KEY3→FWD; 未按 KEY1/3 时 SWITCH3 HIGH→LEFT, LOW→RIGHT。
-//   使用前保持 PID_TUNING_SELECTED_MODE=PID_TUNING_MODE_NONE, 否则 PID 独占路由会屏蔽 KEY5。
-//
-//   每个方向有三项独立可调宏:
-//     SPEED       : 车体系平移速度 (m/s), 填正数。
-//     DURATION_MS : 非零速度命令保持时间 (ms); 到时下发零速度后仍按现有 ramp 平滑减速。
-//     BIAS_DEG    : 相对理想方向的全向移动偏置角 (deg)。
-//   车体系角度遵循 move_omnidirectional(): 0=FWD, +90=LEFT, 180=BACK, -90=RIGHT。
-//   实际平移角 = 上述理想基准角 + 对应 BIAS_DEG; 偏置只作用于平移矢量。
-//   KEY5 会把当前 current_angle 锁存为 HOLD 航向目标, omega 始终为 0。
+//   每个方向只配置独立距离 (cm); 速度、位置 PD、bucket、ramp、HOLD 和到位退出全部走
+//   move_to_position_continuous() 正式链路及 g_profile_grid, 不保留实验专用速度。
+//   本实验必须同时打开 BODY_STRAIGHT_BIAS_CORRECTION_ENABLED, 否则标定不消费 BIAS_DEG。
 #define OMNI_DIRECTION_EXPERIMENT_ENABLED              (0)
-#define OMNI_DIRECTION_EXPERIMENT_BACK_SPEED           (0.30f)
-#define OMNI_DIRECTION_EXPERIMENT_BACK_DURATION_MS     (1000u)
-#define OMNI_DIRECTION_EXPERIMENT_BACK_BIAS_DEG        (0.0f)
-#define OMNI_DIRECTION_EXPERIMENT_FWD_SPEED            (0.30f)
-#define OMNI_DIRECTION_EXPERIMENT_FWD_DURATION_MS      (1000u)
-#define OMNI_DIRECTION_EXPERIMENT_FWD_BIAS_DEG         (0.0f)
-#define OMNI_DIRECTION_EXPERIMENT_LEFT_SPEED           (0.30f)
-#define OMNI_DIRECTION_EXPERIMENT_LEFT_DURATION_MS     (1000u)
-#define OMNI_DIRECTION_EXPERIMENT_LEFT_BIAS_DEG        (0.0f)
-#define OMNI_DIRECTION_EXPERIMENT_RIGHT_SPEED          (0.30f)
-#define OMNI_DIRECTION_EXPERIMENT_RIGHT_DURATION_MS    (1000u)
-#define OMNI_DIRECTION_EXPERIMENT_RIGHT_BIAS_DEG       (0.0f)
+//   初值 30cm 只迁移旧 0.30m/s * 1000ms 的名义距离, 不是实车标定结论。
+#define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM     (30.0f)
+#define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM      (30.0f)
+#define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (30.0f)
+#define OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM    (30.0f)
+#if OMNI_DIRECTION_EXPERIMENT_ENABLED && !BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
+#error "OMNI_DIRECTION_EXPERIMENT requires BODY_STRAIGHT_BIAS_CORRECTION_ENABLED=1"
+#endif
 // [position-loop-experiment] KEY5 位置闭环动作序列实验入口
 //   0 = 关闭: KEY5 保持原发车流程, 编译后行为与原先一致。
 //   1 = 打开: KEY5 不触发发车, 改为执行 POSITION_LOOP_EXPERIMENT_SEQUENCE。
@@ -720,6 +725,9 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
 void mecanum_apply_wheel_speed_rpm(const float w[4]);
 void mecanum_update_closed_loop(void);
 void update_motion_ramp(void); // 周期性速度 ramp 更新函数
+#if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
+void motion_body_straight_bias_init(void);
+#endif
 
 // --- PID Control ---
 #define MOTION_ANGLE_PID_MODE_HOLD  (0)

@@ -1864,6 +1864,116 @@ static inline float motion_body_left_correction(float v_left)
     return (v_left >= 0.0f) ? BODY_LEFT_CORRECTION : BODY_RIGHT_CORRECTION;
 }
 
+#if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
+#define BODY_STRAIGHT_BIAS_DIR_NONE (-1)
+
+typedef struct {
+    float cos_value;
+    float sin_value;
+} BodyStraightBiasTrig;
+
+static BodyStraightBiasTrig s_body_straight_bias_trig[SPEED_PID_DIR_COUNT];
+static volatile int s_body_straight_bias_pending_direction = BODY_STRAIGHT_BIAS_DIR_NONE;
+static volatile int s_body_straight_bias_odometry_direction = BODY_STRAIGHT_BIAS_DIR_NONE;
+static uint8 s_body_straight_bias_initialized = 0u;
+
+void motion_body_straight_bias_init(void)
+{
+    const float bias_deg[SPEED_PID_DIR_COUNT] = {
+        BODY_STRAIGHT_FWD_BIAS_DEG,
+        BODY_STRAIGHT_BACK_BIAS_DEG,
+        BODY_STRAIGHT_LEFT_BIAS_DEG,
+        BODY_STRAIGHT_RIGHT_BIAS_DEG
+    };
+
+    for (int direction = 0; direction < SPEED_PID_DIR_COUNT; direction++) {
+        const float bias_rad = bias_deg[direction] * DEGREE_TO_RAD;
+        float cos_value = (float)my_cos(bias_rad);
+        float sin_value = (float)my_sin(bias_rad);
+        const float norm = sqrtf(cos_value * cos_value + sin_value * sin_value);
+
+        if (norm > 0.0f) {
+            cos_value /= norm;
+            sin_value /= norm;
+        } else {
+            cos_value = 1.0f;
+            sin_value = 0.0f;
+        }
+        s_body_straight_bias_trig[direction].cos_value = cos_value;
+        s_body_straight_bias_trig[direction].sin_value = sin_value;
+    }
+    s_body_straight_bias_pending_direction = BODY_STRAIGHT_BIAS_DIR_NONE;
+    s_body_straight_bias_odometry_direction = BODY_STRAIGHT_BIAS_DIR_NONE;
+    s_body_straight_bias_initialized = 1u;
+}
+
+static int motion_body_straight_bias_direction(float v_fwd, float v_left)
+{
+    if (v_fwd == 0.0f && v_left == 0.0f) {
+        return BODY_STRAIGHT_BIAS_DIR_NONE;
+    }
+    if (fabsf(v_fwd) >= fabsf(v_left)) {
+        return (v_fwd >= 0.0f) ? SPEED_PID_DIR_FORWARD : SPEED_PID_DIR_BACKWARD;
+    }
+    return (v_left >= 0.0f) ? SPEED_PID_DIR_LEFT : SPEED_PID_DIR_RIGHT;
+}
+
+static void motion_body_straight_bias_rotate(float *v_fwd, float *v_left,
+                                             int direction, int inverse)
+{
+    float input_fwd;
+    float input_left;
+    float cos_value;
+    float sin_value;
+
+    if (!s_body_straight_bias_initialized || v_fwd == RT_NULL || v_left == RT_NULL ||
+        (unsigned int)direction >= (unsigned int)SPEED_PID_DIR_COUNT) {
+        return;
+    }
+
+    input_fwd = *v_fwd;
+    input_left = *v_left;
+    cos_value = s_body_straight_bias_trig[direction].cos_value;
+    sin_value = s_body_straight_bias_trig[direction].sin_value;
+    if (inverse) {
+        *v_fwd = cos_value * input_fwd + sin_value * input_left;
+        *v_left = -sin_value * input_fwd + cos_value * input_left;
+    } else {
+        *v_fwd = cos_value * input_fwd - sin_value * input_left;
+        *v_left = sin_value * input_fwd + cos_value * input_left;
+    }
+}
+
+// 纯计算 helper：PWA 镜像可复用，但只有实际控制出口负责发布 pending direction。
+static int motion_body_straight_bias_apply_control(float *v_fwd, float *v_left)
+{
+    int direction;
+
+    if (!s_body_straight_bias_initialized || v_fwd == RT_NULL || v_left == RT_NULL) {
+        return BODY_STRAIGHT_BIAS_DIR_NONE;
+    }
+    direction = motion_body_straight_bias_direction(*v_fwd, *v_left);
+    motion_body_straight_bias_rotate(v_fwd, v_left, direction, 0);
+    return direction;
+}
+
+static void motion_body_straight_bias_publish_pending(int direction)
+{
+    s_body_straight_bias_pending_direction =
+        ((unsigned int)direction < (unsigned int)SPEED_PID_DIR_COUNT)
+            ? direction : BODY_STRAIGHT_BIAS_DIR_NONE;
+}
+
+static void motion_body_straight_bias_apply_odometry(float *v_fwd, float *v_left)
+{
+    const int odometry_direction = s_body_straight_bias_odometry_direction;
+
+    motion_body_straight_bias_rotate(v_fwd, v_left, odometry_direction, 1);
+    // 当前编码器帧消费完后，才把本拍新轮目标的方向晋升给下一帧。
+    s_body_straight_bias_odometry_direction = s_body_straight_bias_pending_direction;
+}
+#endif
+
 // --- Positioning ---
 // 把 4 轮轮缘线速度 (m/s) → 底盘坐标系 vx_fwd / vy_left / omega → 位姿积分。
 // 符号链（与 apply_mecanum_kinematics 对称）：
@@ -1889,6 +1999,9 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
     // 四向偏差补偿 (Odometry Path: Multiply)
     v_fwd = body_fwd * motion_body_fwd_correction(body_fwd);     // 硬件方向补偿 * 物理参数修正
     v_left = body_left * motion_body_left_correction(body_left); // 硬件方向补偿 * 物理参数修正
+#if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
+    motion_body_straight_bias_apply_odometry(&v_fwd, &v_left);
+#endif
 
     s_encoder_vx_body_cmps = v_fwd * 100.0f;  // m/s → cm/s，喂给位姿观测器
     s_encoder_vy_body_cmps = v_left * 100.0f; // m/s → cm/s，喂给位姿观测器
@@ -1923,6 +2036,10 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
 //   Control Path 用除法 (Divide) 还原，与 Odometry Path 的乘法 (Multiply) 对称。
 static void apply_mecanum_kinematics(float vx, float vy, float omega)
 {
+#if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
+    const int straight_bias_direction = motion_body_straight_bias_apply_control(&vx, &vy);
+    motion_body_straight_bias_publish_pending(straight_bias_direction);
+#endif
     // 四向偏差补偿 (Control Path: Divide)
     vx = -vx / motion_body_fwd_correction(vx);   // 硬件方向补偿 / 物理参数修正
     vy = -vy / motion_body_left_correction(vy);  // 硬件方向补偿 / 物理参数修正
@@ -1949,6 +2066,9 @@ static void apply_mecanum_kinematics(float vx, float vy, float omega)
 #if PWA_ENABLED
 static float pwa_planner_lf_target_pulse_from_body(float vx, float vy, float omega)
 {
+#if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
+    (void)motion_body_straight_bias_apply_control(&vx, &vy);
+#endif
     vx = -vx / motion_body_fwd_correction(vx);
     vy = -vy / motion_body_left_correction(vy);
 
@@ -2032,6 +2152,9 @@ static float motion_profile_speed_limit(const MotionProfileConfig *cfg,
 // --- Public API: Direct Wheel Control (Used by WiFi Remote) ---
 void mecanum_apply_wheel_speed_rpm(const float w[4])
 {
+#if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
+    motion_body_straight_bias_publish_pending(BODY_STRAIGHT_BIAS_DIR_NONE);
+#endif
     mecanum_wheel_speed_rpm[0] = w[0];
     mecanum_wheel_speed_rpm[1] = w[1];
     mecanum_wheel_speed_rpm[2] = w[2];

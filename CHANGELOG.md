@@ -1,24 +1,32 @@
 # Changelog
 
-## 四方向定时全向移动 KEY5 实验 - 2026-07-14
+## 四方向正式运动直线偏置标定 - 2026-07-14
 
 ### Added
 
-- 新增 `OMNI_DIRECTION_EXPERIMENT_ENABLED` 编译期开关，默认 `0`；开启后 KEY1→BACK、KEY3→FWD，未按 KEY1/KEY3 时 SWITCH3 HIGH→LEFT、LOW→RIGHT，再按 KEY5 执行一次对应方向的定时全向移动。
-- BACK/FWD/LEFT/RIGHT 各自提供独立 `SPEED`、`DURATION_MS`、`BIAS_DEG` 宏；默认均为 `0.30m/s`、`1000ms`、`0°`，偏置角只叠加到车体系理想平移方向，四向基准角分别为 `180°/0°/+90°/-90°`。
-- KEY5 启动时把当前 `current_angle` 锁存到 `AngleSetpoint`，统一启用 HOLD 航向环并以 `omega=0` 调用现有 `move_omnidirectional()`；`DURATION_MS` 到时通过同一 API 下发零速度，随后仍按现有 ramp 平滑减速，平移偏置不改变车身航向目标。
+- 新增 `BODY_STRAIGHT_BIAS_CORRECTION_ENABLED` 正式运动层总开关和车体 FWD/BACK/LEFT/RIGHT 四个 `BODY_STRAIGHT_*_BIAS_DEG`；最终默认均关闭/归零，标定后可只保留正式校正、关闭 KEY5 实验入口。
+- `OMNI_DIRECTION_EXPERIMENT_ENABLED` 改为四方向距离标定入口：KEY1→BACK、KEY3→FWD，未按 KEY1/KEY3 时 SWITCH3 HIGH→LEFT、LOW→RIGHT；每个方向只保留独立 `DISTANCE_CM`，删除实验专用 `SPEED`、`DURATION_MS` 和重复的实验偏置宏。四向初值均为旧 `0.30m/s * 1000ms` 的名义等效 `30cm`，不是实车标定结论。
+- KEY5 从当前 PoseObserver 位姿和 HOLD 航向生成车体系连续距离目标，调用 `move_to_position_continuous()`；速度、NORMAL/SHORT bucket、位置 PD、四向速度 PID、5ms ramp、到位退出和停止均复用正式 `g_profile_grid` 运动链。
+
+### Changed
+
+- 采用方案 A 覆盖所有标准麦轮路径：控制侧在现有 `BODY_*_CORRECTION` 除法前按主方向执行 `R(+BIAS)`，里程计侧在现有乘法后按控制侧同一方向执行 `R(-BIAS)`；Classic/Semantic/Bomb、发车、连续坐标移动、手动 API 和 WiFi 摇杆统一生效。
+- PWA 目标轮速镜像复用同一个纯控制旋转 helper，但不写方向流水；KEY4 和 `mecanum_apply_wheel_speed_rpm()` 等直接四轮 RPM 诊断旁路不套用车体角偏置。
+- 控制侧只在旋转前按 `|v_fwd| >= |v_left|` 选择一次四向档，发布 `pending_direction`；`update_position()` 用上一拍 `odometry_direction` 逆旋转本拍编码器帧后再晋升 pending，避免斜向和 45° 边界在控制/里程计两侧重选不同方向。
 
 ### Safety
 
-- 方向选择复用现有 `g_depart_direction`，KEY5 原子快照后立即清零，避免本次 KEY1/KEY3 选择残留到下一次实验或正式发车；四方向分支只选择数据，统一走日志、HOLD、移动和停止路径。
-- 新实验与 `POSITION_LOOP_EXPERIMENT_ENABLED` 同时开启会触发编译错误，且开启实验时要求 `ENABLE_DEPART_DIR_KEYS=1`；PID 独占调参模式仍按现有路由屏蔽 KEY5。
-- 总开关为 `0` 时，runner 与 KEY5 实验分支均由预处理器剔除；原 `POSITION_LOOP_EXPERIMENT_ENABLED`/正式发车块保持逐字一致，不增加运行时状态、分支或调用。
+- 角偏置只变换 `(v_fwd, v_left)`，不修改 `omega`、`AngleSetpoint` 或 HOLD 航向环；四组正余弦只在总开关开启时于 PIT 启动前缓存一次，5ms 热路径不计算三角函数。
+- 标定要求实验与正式校正双开；实验开/校正关直接 `#error`。实验或正式校正开启时必须保持 `PID_TUNING_SELECTED_MODE=PID_TUNING_MODE_NONE`，避免 PID 独占路径在标准运动学之后覆盖四轮目标、破坏方向元数据对称性。
+- `g_depart_direction` 在 KEY5 决策时原子读后清零；四方向分支只选择车体单位向量、距离、偏置和速度 PID 档，所有出口统一停止并恢复 NORMAL/FORWARD、`g_is_long_push=0` 和 segment preview。
+- 两个总开关关闭时缓存、方向流水、helper 和调用全部由预处理器剔除；原 `POSITION_LOOP_EXPERIMENT_ENABLED`/正式发车块保持逐字一致。
 
 ### Verification
 
-- ARMCLANG V6.24 全量 Rebuild：总开关临时设为 `1` 时 `Code=453660, RO=48936, RW=1100, ZI=2896820`；恢复默认 `0` 后 `Code=453284, RO=48908, RW=1100, ZI=2896820`；两态均为 `0 Error(s), 0 Warning(s)`。
-- 未改 `main@b329217` 基线与首次/最终关闭态的 `Program Size` 四项完全一致：`Code=453284, RO=48908, RW=1100, ZI=2896820`；关闭态嵌套的原 KEY5 块文本比较结果为 `KEY5_POSITION_ORIGINAL_BLOCK_MATCH=YES`。
-- `git diff --check` 通过；按项目测试边界未烧录、未运行车上脚本或仿真，四方向实际符号、速度、持续时间、偏置修正和 HOLD 效果需用户实板确认。
+- ARMCLANG V6.24 全量 Rebuild：`d729b09` 基线、首次双关和最终双关均为 `Code=453284, RO=48908, RW=1100, ZI=2896820`、`0 Error(s), 0 Warning(s)`，四项尺寸完全一致，证明默认关闭无运行时开销。
+- 修复后重新全量构建：实验开+校正开为 `Code=455132, RO=48936, RW=1108, ZI=2896812`；实验关+校正开为 `Code=454132, RO=48908, RW=1108, ZI=2896812`；均为 `0 Error(s), 0 Warning(s)`。额外临时开启 PWA 并关闭互斥报警页的正式校正态为 `Code=466212, RO=50912, RW=1240, ZI=2896680`、`0 Error(s), 0 Warning(s)`，覆盖 PWA 目标镜像分支。
+- 实验开+校正关正确命中依赖 `#error`；校正开+轮速 PID 独占模式正确命中编译期断言。近似三角缓存归一化后，四方向及近 45° 向量的逐步单精度 `R(-BIAS) * R(+BIAS)` 往返最大误差 `1.192e-7`，结果 `FLOAT_ROUNDTRIP=PASS`。
+- KEY5 原分派块与 `d729b09` 的 28 行文本比较为 `KEY5_BLOCK_MATCH_D729B09=YES`，`git diff --check` 通过；按项目边界未烧录、未运行车上脚本或仿真，四方向偏置符号与直线度仍需用户实板标定。
 
 ## 四路驱动电流 ADC 一键总开关 - 2026-07-14
 

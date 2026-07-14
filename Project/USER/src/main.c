@@ -2,6 +2,11 @@
 #include "fault_monitor.h"
 #include "semantic_manual_bridge.h"
 
+#if OMNI_DIRECTION_EXPERIMENT_ENABLED || BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
+typedef char body_straight_bias_requires_pid_tuning_mode_none[
+    (PID_TUNING_SELECTED_MODE == PID_TUNING_MODE_NONE) ? 1 : -1];
+#endif
+
 //这是我的0425版本的工程标记！--0705--15:56
 void sokoban_run_demo(void);
 volatile int temp_angle = 0, temp_speed = 0;
@@ -104,14 +109,32 @@ static void pid_tuning_handle_key_steps(void)
 static int omni_direction_experiment_run(void)
 {
     extern volatile int g_depart_direction;
+    extern int g_is_long_push;
     int selected_direction;
+    int speed_pid_direction = SPEED_PID_DIR_FORWARD;
+    int return_code = -1;
     const char *selection_source = "KEY";
     const char *direction_name = "UNKNOWN";
-    float base_angle_deg = 0.0f;
+    const ObserverPose *pose;
+    MoveResult move_result = MOVE_RESULT_ABORTED;
+    float body_fwd_unit = 0.0f;
+    float body_left_unit = 0.0f;
+    float distance_cm = 0.0f;
     float bias_deg = 0.0f;
-    float speed = 0.0f;
-    uint32_t duration_ms = 0u;
+    float body_fwd_cm;
+    float body_left_cm;
     float hold_heading_deg;
+    float heading_rad;
+    float sin_heading;
+    float cos_heading;
+    float delta_x_cm;
+    float delta_y_cm;
+    float start_x_cm;
+    float start_y_cm;
+    float target_x_cm;
+    float target_y_cm;
+    float body_grid_unit_cm;
+    float short_threshold_cm_sq;
     rt_base_t level;
 
     level = rt_hw_interrupt_disable();
@@ -127,39 +150,59 @@ static int omni_direction_experiment_run(void)
     switch (selected_direction) {
         case 1:
             direction_name = "BACK";
-            base_angle_deg = 180.0f;
-            speed = OMNI_DIRECTION_EXPERIMENT_BACK_SPEED;
-            duration_ms = OMNI_DIRECTION_EXPERIMENT_BACK_DURATION_MS;
-            bias_deg = OMNI_DIRECTION_EXPERIMENT_BACK_BIAS_DEG;
+            speed_pid_direction = SPEED_PID_DIR_BACKWARD;
+            body_fwd_unit = -1.0f;
+            body_left_unit = 0.0f;
+            distance_cm = OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM;
+            bias_deg = BODY_STRAIGHT_BACK_BIAS_DEG;
             break;
         case 2:
             direction_name = "FWD";
-            base_angle_deg = 0.0f;
-            speed = OMNI_DIRECTION_EXPERIMENT_FWD_SPEED;
-            duration_ms = OMNI_DIRECTION_EXPERIMENT_FWD_DURATION_MS;
-            bias_deg = OMNI_DIRECTION_EXPERIMENT_FWD_BIAS_DEG;
+            speed_pid_direction = SPEED_PID_DIR_FORWARD;
+            body_fwd_unit = 1.0f;
+            body_left_unit = 0.0f;
+            distance_cm = OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM;
+            bias_deg = BODY_STRAIGHT_FWD_BIAS_DEG;
             break;
         case 3:
             direction_name = "LEFT";
-            base_angle_deg = 90.0f;
-            speed = OMNI_DIRECTION_EXPERIMENT_LEFT_SPEED;
-            duration_ms = OMNI_DIRECTION_EXPERIMENT_LEFT_DURATION_MS;
-            bias_deg = OMNI_DIRECTION_EXPERIMENT_LEFT_BIAS_DEG;
+            speed_pid_direction = SPEED_PID_DIR_LEFT;
+            body_fwd_unit = 0.0f;
+            body_left_unit = 1.0f;
+            distance_cm = OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM;
+            bias_deg = BODY_STRAIGHT_LEFT_BIAS_DEG;
             break;
         case 4:
             direction_name = "RIGHT";
-            base_angle_deg = -90.0f;
-            speed = OMNI_DIRECTION_EXPERIMENT_RIGHT_SPEED;
-            duration_ms = OMNI_DIRECTION_EXPERIMENT_RIGHT_DURATION_MS;
-            bias_deg = OMNI_DIRECTION_EXPERIMENT_RIGHT_BIAS_DEG;
+            speed_pid_direction = SPEED_PID_DIR_RIGHT;
+            body_fwd_unit = 0.0f;
+            body_left_unit = -1.0f;
+            distance_cm = OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM;
+            bias_deg = BODY_STRAIGHT_RIGHT_BIAS_DEG;
             break;
         default:
             LOG_I("[OMNI-DIR-EXP] invalid direction=%d; command ignored\r\n",
                   selected_direction);
-            return -1;
+            goto omni_direction_experiment_cleanup;
+    }
+
+    if (distance_cm <= 0.0f || isnan(distance_cm) || isinf(distance_cm)) {
+        LOG_I("[OMNI-DIR-EXP] invalid configured distance dir=%s\r\n", direction_name);
+        return_code = -2;
+        goto omni_direction_experiment_cleanup;
+    }
+
+    set_pose_observer_enabled(1);
+    pose = motion_pose_get();
+    if (pose == RT_NULL || !pose->valid) {
+        LOG_I("[OMNI-DIR-EXP] invalid pose dir=%s\r\n", direction_name);
+        return_code = -3;
+        goto omni_direction_experiment_cleanup;
     }
 
     level = rt_hw_interrupt_disable();
+    start_x_cm = pose->x_cm;
+    start_y_cm = pose->y_cm;
     hold_heading_deg = current_angle;
     AngleSetpoint = hold_heading_deg;
     current_angle_start_flag = 1;
@@ -167,18 +210,53 @@ static int omni_direction_experiment_run(void)
     SysAnglePID_flag = 1;
     rt_hw_interrupt_enable(level);
 
-    LOG_I("[OMNI-DIR-EXP] start source=%s dir=%s angle_x100=%d speed_x100=%d duration=%ums hold_x100=%d\r\n",
+    body_fwd_cm = body_fwd_unit * distance_cm;
+    body_left_cm = body_left_unit * distance_cm;
+    heading_rad = hold_heading_deg * DEGREE_TO_RAD;
+    sin_heading = (float)my_sin(heading_rad);
+    cos_heading = (float)my_cos(heading_rad);
+    delta_x_cm = body_fwd_cm * sin_heading + body_left_cm * cos_heading;
+    delta_y_cm = body_fwd_cm * cos_heading - body_left_cm * sin_heading;
+    target_x_cm = start_x_cm + delta_x_cm;
+    target_y_cm = start_y_cm + delta_y_cm;
+
+    body_grid_unit_cm = (speed_pid_direction >= SPEED_PID_DIR_LEFT)
+                            ? GRID_X_UNIT : GRID_Y_UNIT;
+    short_threshold_cm_sq = (float)SHORT_BUCKET_EUCLID_MAX_GRID_SQ *
+                            body_grid_unit_cm * body_grid_unit_cm;
+    g_motion_profile_bucket = (distance_cm * distance_cm <= short_threshold_cm_sq)
+                                  ? MOTION_BUCKET_SHORT : MOTION_BUCKET_NORMAL;
+    g_is_long_push = 0;
+    g_speed_pid_direction = speed_pid_direction;
+    move_clear_segment_preview();
+    motion_cancel_clear();
+
+    LOG_I("[OMNI-DIR-EXP] start source=%s dir=%s dist_x100=%d bias_x100=%d hold_x100=%d "
+          "from_x100=(%d,%d) target_x100=(%d,%d) bucket=%d speed_dir=%d\r\n",
           selection_source,
           direction_name,
-          (int)((base_angle_deg + bias_deg) * 100.0f),
-          (int)(speed * 100.0f),
-          (unsigned int)duration_ms,
-          (int)(hold_heading_deg * 100.0f));
-    move_omnidirectional(base_angle_deg + bias_deg, speed, 0.0f, duration_ms);
+          (int)(distance_cm * 100.0f),
+          (int)(bias_deg * 100.0f),
+          (int)(hold_heading_deg * 100.0f),
+          (int)(start_x_cm * 100.0f),
+          (int)(start_y_cm * 100.0f),
+          (int)(target_x_cm * 100.0f),
+          (int)(target_y_cm * 100.0f),
+          g_motion_profile_bucket,
+          g_speed_pid_direction);
+    move_result = move_to_position_continuous(target_x_cm, target_y_cm);
+    return_code = (move_result == MOVE_RESULT_REACHED) ? 0 : -4;
+
+omni_direction_experiment_cleanup:
+    move_stop();
     move_omnidirectional(0.0f, 0.0f, 0.0f, 0u);
-    LOG_I("[OMNI-DIR-EXP] complete dir=%s; zero velocity commanded\r\n",
-          direction_name);
-    return 0;
+    g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
+    g_is_long_push = 0;
+    g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+    move_clear_segment_preview();
+    LOG_I("[OMNI-DIR-EXP] complete dir=%s result=%s ret=%d\r\n",
+          direction_name, move_result_name(move_result), return_code);
+    return return_code;
 }
 #endif
 
@@ -931,6 +1009,9 @@ void main(void)
   motor_control_init();
   encoder_init();
   Pid_Init();
+#if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
+  motion_body_straight_bias_init();  // PIT_CH0 启动前缓存四向偏置正余弦并清方向流水
+#endif
 #if DRIVER_CURRENT_ADC_ENABLED
   i_loop_ctrl_init();  // 四路驱动电流 ADC: LF=B21, RF=B20, LB=B23, RB=B22
 #endif
