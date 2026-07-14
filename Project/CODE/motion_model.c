@@ -1,4 +1,7 @@
 #include "My_all_headfile.h"
+#if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
+#include <float.h>
+#endif
 // ============================================================
 // 角度环参数集中区
 // ------------------------------------------------------------
@@ -1865,17 +1868,49 @@ static inline float motion_body_left_correction(float v_left)
 }
 
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
-#define BODY_STRAIGHT_BIAS_DIR_NONE (-1)
+#define BODY_STRAIGHT_SELECTION_IDENTITY       (0u)
+#define BODY_STRAIGHT_SELECTION_BIT(direction) (1u << (uint32_t)(direction))
+#define BODY_STRAIGHT_SELECTION_FWD            BODY_STRAIGHT_SELECTION_BIT(SPEED_PID_DIR_FORWARD)
+#define BODY_STRAIGHT_SELECTION_BACK           BODY_STRAIGHT_SELECTION_BIT(SPEED_PID_DIR_BACKWARD)
+#define BODY_STRAIGHT_SELECTION_LEFT           BODY_STRAIGHT_SELECTION_BIT(SPEED_PID_DIR_LEFT)
+#define BODY_STRAIGHT_SELECTION_RIGHT          BODY_STRAIGHT_SELECTION_BIT(SPEED_PID_DIR_RIGHT)
+#define BODY_STRAIGHT_SELECTION_VALID_MASK     ((1u << SPEED_PID_DIR_COUNT) - 1u)
 
 typedef struct {
-    float cos_value;
-    float sin_value;
-} BodyStraightBiasTrig;
+    float fwd;
+    float left;
+} PhysicalBodyPlanarVelocity;
 
-static BodyStraightBiasTrig s_body_straight_bias_trig[SPEED_PID_DIR_COUNT];
-static volatile int s_body_straight_bias_pending_direction = BODY_STRAIGHT_BIAS_DIR_NONE;
-static volatile int s_body_straight_bias_odometry_direction = BODY_STRAIGHT_BIAS_DIR_NONE;
+typedef struct {
+    float tangent;
+    uint8 valid;
+} BodyStraightBiasTangent;
+
+static BodyStraightBiasTangent s_body_straight_bias_tangent[SPEED_PID_DIR_COUNT];
+static volatile uint32_t s_body_straight_bias_pending_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
+static volatile uint32_t s_body_straight_bias_odometry_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
 static uint8 s_body_straight_bias_initialized = 0u;
+
+static PhysicalBodyPlanarVelocity motion_physical_body_from_legacy(float legacy_vx,
+                                                                    float legacy_vy)
+{
+    PhysicalBodyPlanarVelocity physical;
+
+    physical.fwd = -legacy_vx;
+    physical.left = -legacy_vy;
+    return physical;
+}
+
+static void motion_physical_body_to_legacy(const PhysicalBodyPlanarVelocity *physical,
+                                           float *legacy_vx,
+                                           float *legacy_vy)
+{
+    if (physical == RT_NULL || legacy_vx == RT_NULL || legacy_vy == RT_NULL) {
+        return;
+    }
+    *legacy_vx = -physical->fwd;
+    *legacy_vy = -physical->left;
+}
 
 void motion_body_straight_bias_init(void)
 {
@@ -1888,99 +1923,174 @@ void motion_body_straight_bias_init(void)
 
     for (int direction = 0; direction < SPEED_PID_DIR_COUNT; direction++) {
         const float bias_rad = bias_deg[direction] * DEGREE_TO_RAD;
-        float cos_value = (float)my_cos(bias_rad);
-        float sin_value = (float)my_sin(bias_rad);
-        const float norm = sqrtf(cos_value * cos_value + sin_value * sin_value);
+        const float cos_value = (float)my_cos(bias_rad);
+        const float sin_value = (float)my_sin(bias_rad);
+        float tangent = 0.0f;
+        uint8 valid = 0u;
 
-        if (norm > 0.0f) {
-            cos_value /= norm;
-            sin_value /= norm;
-        } else {
-            cos_value = 1.0f;
-            sin_value = 0.0f;
+        if (!isnan(cos_value) && !isinf(cos_value) &&
+            !isnan(sin_value) && !isinf(sin_value) &&
+            fabsf(cos_value) > FLT_EPSILON) {
+            tangent = sin_value / cos_value;
+            if (!isnan(tangent) && !isinf(tangent)) {
+                valid = 1u;
+            }
         }
-        s_body_straight_bias_trig[direction].cos_value = cos_value;
-        s_body_straight_bias_trig[direction].sin_value = sin_value;
+        s_body_straight_bias_tangent[direction].tangent = tangent;
+        s_body_straight_bias_tangent[direction].valid = valid;
     }
-    s_body_straight_bias_pending_direction = BODY_STRAIGHT_BIAS_DIR_NONE;
-    s_body_straight_bias_odometry_direction = BODY_STRAIGHT_BIAS_DIR_NONE;
+    s_body_straight_bias_pending_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
+    s_body_straight_bias_odometry_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
     s_body_straight_bias_initialized = 1u;
 }
 
-static int motion_body_straight_bias_direction(float v_fwd, float v_left)
+static uint32_t motion_body_straight_bias_selection(const PhysicalBodyPlanarVelocity *physical)
 {
-    if (v_fwd == 0.0f && v_left == 0.0f) {
-        return BODY_STRAIGHT_BIAS_DIR_NONE;
+    uint32_t selection = BODY_STRAIGHT_SELECTION_IDENTITY;
+
+    if (physical == RT_NULL) {
+        return selection;
     }
-    if (fabsf(v_fwd) >= fabsf(v_left)) {
-        return (v_fwd >= 0.0f) ? SPEED_PID_DIR_FORWARD : SPEED_PID_DIR_BACKWARD;
+    if (physical->fwd > 0.0f) {
+        selection |= BODY_STRAIGHT_SELECTION_FWD;
+    } else if (physical->fwd < 0.0f) {
+        selection |= BODY_STRAIGHT_SELECTION_BACK;
     }
-    return (v_left >= 0.0f) ? SPEED_PID_DIR_LEFT : SPEED_PID_DIR_RIGHT;
+    if (physical->left > 0.0f) {
+        selection |= BODY_STRAIGHT_SELECTION_LEFT;
+    } else if (physical->left < 0.0f) {
+        selection |= BODY_STRAIGHT_SELECTION_RIGHT;
+    }
+    return selection;
 }
 
-static void motion_body_straight_bias_rotate(float *v_fwd, float *v_left,
-                                             int direction, int inverse)
+static int motion_body_straight_bias_tangents(uint32_t selection,
+                                              float *t_long,
+                                              float *t_lat)
 {
-    float input_fwd;
-    float input_left;
-    float cos_value;
-    float sin_value;
+    if (!s_body_straight_bias_initialized || t_long == RT_NULL || t_lat == RT_NULL ||
+        (selection & ~BODY_STRAIGHT_SELECTION_VALID_MASK) != 0u ||
+        (selection & (BODY_STRAIGHT_SELECTION_FWD | BODY_STRAIGHT_SELECTION_BACK)) ==
+            (BODY_STRAIGHT_SELECTION_FWD | BODY_STRAIGHT_SELECTION_BACK) ||
+        (selection & (BODY_STRAIGHT_SELECTION_LEFT | BODY_STRAIGHT_SELECTION_RIGHT)) ==
+            (BODY_STRAIGHT_SELECTION_LEFT | BODY_STRAIGHT_SELECTION_RIGHT)) {
+        return 0;
+    }
 
-    if (!s_body_straight_bias_initialized || v_fwd == RT_NULL || v_left == RT_NULL ||
-        (unsigned int)direction >= (unsigned int)SPEED_PID_DIR_COUNT) {
+    *t_long = 0.0f;
+    *t_lat = 0.0f;
+    if ((selection & BODY_STRAIGHT_SELECTION_FWD) != 0u) {
+        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_FORWARD].valid) return 0;
+        *t_long = s_body_straight_bias_tangent[SPEED_PID_DIR_FORWARD].tangent;
+    } else if ((selection & BODY_STRAIGHT_SELECTION_BACK) != 0u) {
+        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_BACKWARD].valid) return 0;
+        *t_long = s_body_straight_bias_tangent[SPEED_PID_DIR_BACKWARD].tangent;
+    }
+    if ((selection & BODY_STRAIGHT_SELECTION_LEFT) != 0u) {
+        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_LEFT].valid) return 0;
+        *t_lat = s_body_straight_bias_tangent[SPEED_PID_DIR_LEFT].tangent;
+    } else if ((selection & BODY_STRAIGHT_SELECTION_RIGHT) != 0u) {
+        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_RIGHT].valid) return 0;
+        *t_lat = s_body_straight_bias_tangent[SPEED_PID_DIR_RIGHT].tangent;
+    }
+    return 1;
+}
+
+// 纯计算 helper：PWA 镜像可复用，但只有实际控制出口负责发布 pending selection。
+static uint32_t motion_body_straight_bias_apply_control(PhysicalBodyPlanarVelocity *physical)
+{
+    PhysicalBodyPlanarVelocity input;
+    PhysicalBodyPlanarVelocity output;
+    uint32_t selection;
+    float t_long;
+    float t_lat;
+    float det;
+
+    if (!s_body_straight_bias_initialized || physical == RT_NULL) {
+        return BODY_STRAIGHT_SELECTION_IDENTITY;
+    }
+    input = *physical;
+    selection = motion_body_straight_bias_selection(&input);
+    if (selection == BODY_STRAIGHT_SELECTION_IDENTITY ||
+        !motion_body_straight_bias_tangents(selection, &t_long, &t_lat)) {
+        return BODY_STRAIGHT_SELECTION_IDENTITY;
+    }
+    det = 1.0f + t_long * t_lat;
+    if (isnan(det) || isinf(det) || fabsf(det) <= FLT_EPSILON) {
+        return BODY_STRAIGHT_SELECTION_IDENTITY;
+    }
+
+    output.fwd = input.fwd - t_lat * input.left;
+    output.left = input.left + t_long * input.fwd;
+    if (isnan(output.fwd) || isinf(output.fwd) ||
+        isnan(output.left) || isinf(output.left)) {
+        return BODY_STRAIGHT_SELECTION_IDENTITY;
+    }
+    *physical = output;
+    return selection;
+}
+
+static void motion_body_straight_bias_publish_pending(uint32_t selection)
+{
+    s_body_straight_bias_pending_selection =
+        (selection & ~BODY_STRAIGHT_SELECTION_VALID_MASK) == 0u
+            ? selection : BODY_STRAIGHT_SELECTION_IDENTITY;
+}
+
+static void motion_body_straight_bias_apply_inverse(PhysicalBodyPlanarVelocity *physical,
+                                                    uint32_t selection)
+{
+    PhysicalBodyPlanarVelocity input;
+    PhysicalBodyPlanarVelocity output;
+    float t_long;
+    float t_lat;
+    float det;
+
+    if (!s_body_straight_bias_initialized || physical == RT_NULL ||
+        selection == BODY_STRAIGHT_SELECTION_IDENTITY ||
+        !motion_body_straight_bias_tangents(selection, &t_long, &t_lat)) {
+        return;
+    }
+    det = 1.0f + t_long * t_lat;
+    if (isnan(det) || isinf(det) || fabsf(det) <= FLT_EPSILON) {
         return;
     }
 
-    input_fwd = *v_fwd;
-    input_left = *v_left;
-    cos_value = s_body_straight_bias_trig[direction].cos_value;
-    sin_value = s_body_straight_bias_trig[direction].sin_value;
-    if (inverse) {
-        *v_fwd = cos_value * input_fwd + sin_value * input_left;
-        *v_left = -sin_value * input_fwd + cos_value * input_left;
-    } else {
-        *v_fwd = cos_value * input_fwd - sin_value * input_left;
-        *v_left = sin_value * input_fwd + cos_value * input_left;
+    input = *physical;
+    output.fwd = (input.fwd + t_lat * input.left) / det;
+    output.left = (input.left - t_long * input.fwd) / det;
+    if (isnan(output.fwd) || isinf(output.fwd) ||
+        isnan(output.left) || isinf(output.left)) {
+        return;
     }
-}
-
-// 纯计算 helper：PWA 镜像可复用，但只有实际控制出口负责发布 pending direction。
-static int motion_body_straight_bias_apply_control(float *v_fwd, float *v_left)
-{
-    int direction;
-
-    if (!s_body_straight_bias_initialized || v_fwd == RT_NULL || v_left == RT_NULL) {
-        return BODY_STRAIGHT_BIAS_DIR_NONE;
-    }
-    direction = motion_body_straight_bias_direction(*v_fwd, *v_left);
-    motion_body_straight_bias_rotate(v_fwd, v_left, direction, 0);
-    return direction;
-}
-
-static void motion_body_straight_bias_publish_pending(int direction)
-{
-    s_body_straight_bias_pending_direction =
-        ((unsigned int)direction < (unsigned int)SPEED_PID_DIR_COUNT)
-            ? direction : BODY_STRAIGHT_BIAS_DIR_NONE;
+    *physical = output;
 }
 
 static void motion_body_straight_bias_apply_odometry(float *v_fwd, float *v_left)
 {
-    const int odometry_direction = s_body_straight_bias_odometry_direction;
+    const uint32_t odometry_selection = s_body_straight_bias_odometry_selection;
+    PhysicalBodyPlanarVelocity physical;
 
-    motion_body_straight_bias_rotate(v_fwd, v_left, odometry_direction, 1);
+    if (v_fwd != RT_NULL && v_left != RT_NULL) {
+        physical.fwd = *v_fwd;
+        physical.left = *v_left;
+        motion_body_straight_bias_apply_inverse(&physical, odometry_selection);
+        *v_fwd = physical.fwd;
+        *v_left = physical.left;
+    }
+
     // 当前编码器帧消费完后，才把本拍新轮目标的方向晋升给下一帧。
-    s_body_straight_bias_odometry_direction = s_body_straight_bias_pending_direction;
+    s_body_straight_bias_odometry_selection = s_body_straight_bias_pending_selection;
 }
 #endif
 
 // --- Positioning ---
-// 把 4 轮轮缘线速度 (m/s) → 底盘坐标系 vx_fwd / vy_left / omega → 位姿积分。
-// 符号链（与 apply_mecanum_kinematics 对称）：
+// 把 4 轮轮缘线速度 (m/s) → 物理车体 fwd/left/omega → 位姿积分。
+// 符号链：
 //   speed_fl/fr/rl/rr : 4 轮编码器测得角速度，正负号 = 编码器原始读数方向
-//   v_fwd / v_left    : 底盘坐标系速度，fwd=+x 朝前，left=+y 朝左
-//   硬件方向补偿统一为 -1（2026-07-06 正式发车实测: fwd/left 均与底盘语义反向）；
+//   body_fwd/body_left: 麦轮反解后统一取负，恢复物理 fwd>0 前进、left>0 左移
 //   BODY_*_CORRECTION / DUCT_BODY_*_CORRECTION 是四向物理参数（轮径、齿比、方向摩擦）补偿系数。
+//   BODY 乘法保持历史选档/顺序；若直线偏置开启，仅在其后做对应剪切的精确逆变换。
 void update_position(float speed_fl, float speed_fr, float speed_rl, float speed_rr, float dt) {
     // 1. Inverse Kinematics for Mecanum (Robot Frame Velocities)
     // Robot Frame: Forward (vx), Left (vy)
@@ -2027,18 +2137,23 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
 
 // --- Mecanum Control ---
 // --- Internal Helper: Calculate & Apply to Motors ---
-// 把底盘指令 (vx_fwd, vy_left, omega) → 4 轮角速度 (rad/s) → 喂给 speed_set()。
-// 符号链（与 update_position 对称）：
-//   vx / vy    : 底盘坐标系目标速度，fwd=+x、left=+y (m/s)
+// 把 ramp 后 legacy 平移命令 (vx,vy) → 4 轮角速度 (rad/s) → 喂给 speed_set()。
+// 正式位置链中 legacy vx/vy 与物理 fwd/left 反号；偏置开启时只在本函数内建立
+// physical=(-vx,-vy) 适配岛，按物理方向剪切后再转回 legacy 进入原 BODY 除法。
+// 偏置关闭时整个适配岛不参与编译，下面两行 BODY/硬件处理保持原路径。
+//
+// 符号链：
+//   vx / vy    : ramp 后 legacy 平移命令 (m/s)
 //   omega      : 车体自转角速度 (rad/s)，逆时针为正
 //   w_fl/...   : 4 轮角速度 (rad/s)，左/右侧轮子方向在麦轮正逆解里天然反向
-//   硬件方向补偿：正式发车实测 fwd/left 都与底盘语义反向, 这里统一翻正；
-//   Control Path 用除法 (Divide) 还原，与 Odometry Path 的乘法 (Multiply) 对称。
+//   legacy 的统一负号在 BODY 除法里恢复正式实车方向；不改变 omega。
 static void apply_mecanum_kinematics(float vx, float vy, float omega)
 {
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
-    const int straight_bias_direction = motion_body_straight_bias_apply_control(&vx, &vy);
-    motion_body_straight_bias_publish_pending(straight_bias_direction);
+    PhysicalBodyPlanarVelocity physical = motion_physical_body_from_legacy(vx, vy);
+    const uint32_t straight_bias_selection = motion_body_straight_bias_apply_control(&physical);
+    motion_physical_body_to_legacy(&physical, &vx, &vy);
+    motion_body_straight_bias_publish_pending(straight_bias_selection);
 #endif
     // 四向偏差补偿 (Control Path: Divide)
     vx = -vx / motion_body_fwd_correction(vx);   // 硬件方向补偿 / 物理参数修正
@@ -2067,7 +2182,9 @@ static void apply_mecanum_kinematics(float vx, float vy, float omega)
 static float pwa_planner_lf_target_pulse_from_body(float vx, float vy, float omega)
 {
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
-    (void)motion_body_straight_bias_apply_control(&vx, &vy);
+    PhysicalBodyPlanarVelocity physical = motion_physical_body_from_legacy(vx, vy);
+    (void)motion_body_straight_bias_apply_control(&physical);
+    motion_physical_body_to_legacy(&physical, &vx, &vy);
 #endif
     vx = -vx / motion_body_fwd_correction(vx);
     vy = -vy / motion_body_left_correction(vy);
@@ -2153,7 +2270,8 @@ static float motion_profile_speed_limit(const MotionProfileConfig *cfg,
 void mecanum_apply_wheel_speed_rpm(const float w[4])
 {
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
-    motion_body_straight_bias_publish_pending(BODY_STRAIGHT_BIAS_DIR_NONE);
+    // 当前无活调用者。identity 只是防御性清理，不定义未来异步直接轮目标的完整里程计时序。
+    motion_body_straight_bias_publish_pending(BODY_STRAIGHT_SELECTION_IDENTITY);
 #endif
     mecanum_wheel_speed_rpm[0] = w[0];
     mecanum_wheel_speed_rpm[1] = w[1];
@@ -2187,7 +2305,14 @@ static void update_motion_state(void)
     // at the target (steady state), we don't lag behind.
     // But primarily, the ISR will drive the updates.
     
+#if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
+    // 主线程的即时轮目标与 selection 必须原子提交，避免 PIT 在两者之间抢占。
+    rt_base_t level = rt_hw_interrupt_disable();
     mecanum_update_closed_loop();
+    rt_hw_interrupt_enable(level);
+#else
+    mecanum_update_closed_loop();
+#endif
 }
 
 // --- Periodic Ramp Update (Must be called every 5ms) ---
@@ -2477,32 +2602,17 @@ void move_omnidirectional(float angle_deg, float speed, float omega, uint32_t du
 
 
 
-// Helper to convert global error to robot frame velocity
-// Robot Frame: vx (Forward), vy (Left)
-// Global Frame: X (Right), Y (Down)
-// Rotation: Robot Forward aligns with Global X at Angle 0? 
-// Actually, let's assume Angle 0 means Robot Forward aligns with Global Y- (Up)?
-// Standard convention: Angle 0 is East (Right). Angle 90 is North (Up).
-// If Global Y is Down, North is -Y.
-// So Angle 90 corresponds to -Y.
-// This means Angle increases CCW.
-// 
-// Transformation derived:
-// V_X_global = v_fwd * cos(theta) - v_left * sin(theta)
-// V_Y_global = -v_fwd * sin(theta) - v_left * cos(theta)
-//
-// Inverse (Global -> Robot):
-// v_fwd = V_X * cos(theta) - V_Y * sin(theta)
-// v_left = -V_X * sin(theta) - V_Y * cos(theta)
+// 全局平移向量 → 车体轴分量的数学变换。
+// 权威坐标: Global +X 向右、+Y 向下；theta=0 时物理 FWD→+Y、LEFT→+X。
+//   fwd = global_x * sin(theta) + global_y * cos(theta)
+//   left = global_x * cos(theta) - global_y * sin(theta)
+// 本 helper 只做坐标变换，不定义输入向量是 physical 还是 legacy；正式位置环调用点
+// 输入的是历史负号控制量，因此其输出仍是 legacy，物理语义在麦轮 choke point 恢复。
 
 static void global_to_robot_vel(float v_x_g, float v_y_g, float current_ang, float* out_v_fwd, float* out_v_left) {
     float alpha_rad = current_ang * DEGREE_TO_RAD;
     float cos_a = my_cos(alpha_rad);
     float sin_a = my_sin(alpha_rad);
-    
-    // Derived Inverse Transformation (Updated for Global Down/Right model)
-    // v_fwd = V_X * sin(a) + V_Y * cos(a)
-    // v_left = V_X * cos(a) - V_Y * sin(a)
     
     *out_v_fwd = v_x_g * sin_a + v_y_g * cos_a;
     *out_v_left = v_x_g * cos_a - v_y_g * sin_a;

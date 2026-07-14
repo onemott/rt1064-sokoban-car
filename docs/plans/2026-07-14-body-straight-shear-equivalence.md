@@ -140,6 +140,10 @@ promote pending_selection for next frame
 
 Do not promote from any other call site.
 
+The main-thread `update_motion_state()` call at move exit must publish its immediate wheel target and
+pending selection inside one short interrupt-disabled critical section when the bias gate is on. Keep
+the original direct call in the macro-off branch.
+
 **Step 4:** In the PWA LF target mirror, apply the same pure physical shear but do not publish selection.
 
 **Step 5:** Preserve `mecanum_apply_wheel_speed_rpm()`'s existing identity publication as a defensive action. Document that it currently has no live caller and does not by itself establish a future asynchronous direct-wheel odometry contract.

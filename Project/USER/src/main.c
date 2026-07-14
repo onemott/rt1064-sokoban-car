@@ -1010,7 +1010,7 @@ void main(void)
   encoder_init();
   Pid_Init();
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
-  motion_body_straight_bias_init();  // PIT_CH0 启动前缓存四向偏置正余弦并清方向流水
+  motion_body_straight_bias_init();  // PIT_CH0 启动前缓存四向 tangent 并清 selection 流水
 #endif
 #if DRIVER_CURRENT_ADC_ENABLED
   i_loop_ctrl_init();  // 四路驱动电流 ADC: LF=B21, RF=B20, LB=B23, RB=B22

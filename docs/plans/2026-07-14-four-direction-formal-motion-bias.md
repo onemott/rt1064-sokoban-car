@@ -1,5 +1,9 @@
 # Four-Direction Formal Motion Bias Implementation Plan
 
+> **Superseded:** The dominant-direction rotation tasks in this plan are replaced by
+> [`2026-07-14-body-straight-shear-equivalence.md`](2026-07-14-body-straight-shear-equivalence.md).
+> The KEY5 distance experiment remains valid; use the newer plan for implementation and verification.
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** Replace the timed KEY5 bypass with a distance-based formal-motion calibration flow and apply its four body-direction bias angles symmetrically to command generation and odometry.

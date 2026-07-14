@@ -78,10 +78,17 @@ extern "C" {
 #define KEY_TURN_PID_DEBUG_ENABLED              (0)
 // [body-straight-bias] 四向车体平移直线度校正
 //   0 = 关闭: 控制/里程计/PWA 镜像均保持原代码路径, 无运行时状态或分支。
-//   1 = 开启: 标准麦轮运动层按车体主方向旋转平移命令, 里程计按同一方向做逆旋转。
+//   1 = 开启: 标准麦轮运动层按每拍物理 FWD/LEFT 请求做分轴剪切,
+//             里程计使用该控制拍 selection 对应矩阵的精确逆变换。
 //   只校正 (v_fwd, v_left), 不修改 omega / AngleSetpoint / HOLD 航向环。
-//   正角语义沿用 move_omnidirectional(): 从车体 FWD 轴向 LEFT 轴逆时针为正。
+//   权威物理坐标: v_fwd>0 实车前进, v_left>0 实车左移；Global +X 向右, +Y 向下。
+//   正角从物理 FWD 轴向 LEFT 轴逆时针为正，不依赖 WiFi/手动 API 的历史注释。
 //     FWD 正偏置→向左, BACK 正偏置→向右, LEFT 正偏置→向后, RIGHT 正偏置→向前。
+//   剪切只叠加正交补偿, 对角线恒为1, 不主动缩短 g_profile_grid 给出的主方向分量；
+//   若最终轮目标触发 MAX_WHEEL_RPM 饱和, 线性模型的主轴保持/精确逆不再成立。
+//   斜向请求会同时使用纵横偏置；应避免 1+tan(long)*tan(lat) 接近0，否则逆变换会放大噪声。
+//   每拍按 ramp 后实际请求选档, 末端反向回拉会切到相反方向 BIAS, 不沿用整段方向。
+//   BODY_*_CORRECTION 的历史控制/里程计选档和非对称行为本次刻意保留。
 //   BIAS_DEG 是用于抵消稳定侧滑的小角度执行器逆模型, 不是车头航向偏置。
 //   标定时: 本开关=1 且 OMNI_DIRECTION_EXPERIMENT_ENABLED=1。
 //   正式任务: 本开关=1 且 OMNI_DIRECTION_EXPERIMENT_ENABLED=0, KEY5 恢复原发车。
@@ -467,7 +474,8 @@ void target_board_offset_init(float offset_deg);
 // Control Loop Timing
 
 // Acceleration Limits
-// joystick_vel/manual_vel/last_body_v* 为底盘速度命令，按下游运动学使用 m/s / rad/s 解释。
+// joystick_vel/manual_vel/last_body_v* 是共享命令/ramp 状态, 单位仍为 m/s / rad/s；
+// 正式位置链的 vx/vy 使用历史 legacy 反号约定, 物理 fwd/left 只在麦轮 choke point 内显式恢复。
 // 这里限制的是 5ms update_motion_ramp() 里“命令变化率”的上限，属于底层执行器保护/平滑层，
 // 不等于外层 move_to_position() 使用的 MotionProfileConfig.a_acc / a_dec。
 // 两层关系应满足：
@@ -726,6 +734,7 @@ void mecanum_apply_wheel_speed_rpm(const float w[4]);
 void mecanum_update_closed_loop(void);
 void update_motion_ramp(void); // 周期性速度 ramp 更新函数
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
+// PIT_CH0 启动前缓存四向 tangent，并把 pending/odometry selection 清为 identity。
 void motion_body_straight_bias_init(void);
 #endif
 

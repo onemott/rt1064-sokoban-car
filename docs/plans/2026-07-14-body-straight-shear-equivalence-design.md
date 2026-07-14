@@ -168,6 +168,7 @@ p_left = (a_left - t_long * a_fwd)  / det
 - 控制拍不发布两个易撕裂的 float，而是把“纵向方向 + 横向方向”编码进一个 32 位选择快照；ARM 上单次读写原子。
 - `pending_selection` 表示本拍新轮目标使用的剪切；`odometry_selection` 表示当前编码器帧应逆变换的剪切。
 - PIT_CH0 当前顺序是采样编码器、生成本拍新目标、消费刚采到的上一拍编码器。里程计先使用 `odometry_selection`，消费完成后再把 `pending_selection` 晋升给下一帧。
+- 位置动作退出时主线程仍会调用一次 `update_motion_state()` 立即重发当前 ramp 轮目标；偏置开启时，这次“轮目标 + pending selection”发布使用短临界区，避免 PIT 在两者之间抢占。偏置关闭时保留原直接调用。
 - `pwa_planner_lf_target_pulse_from_body()` 复用纯计算剪切 helper，但不得写方向流水。
 - `mecanum_apply_wheel_speed_rpm()` 当前没有活调用者；保留其现有“发布 identity”防御动作，
   但不宣称它能为未来异步直接轮目标建立完整的编码器时序。若以后新增调用者，必须把轮目标与
@@ -176,6 +177,9 @@ p_left = (a_left - t_long * a_fwd)  / det
 若某个 tangent 非有限，当前组合的 `det` 非有限/退化到浮点零附近，或剪切输出成为
 NaN/Inf，控制拍整组使用 identity 并发布 identity，里程计因此仍与实际下发模型一致。
 保护只在偏置总开关开启时编译。BIAS 是小角度执行器逆模型；实现不擅自增加可调角度上限，
+斜向请求同时使用纵横偏置时，配置者还必须避免 `1 + t_long*t_lat` 接近零，否则即使矩阵
+在数学上仍可逆，也会严重放大编码器噪声；纯 FWD/BACK/LEFT/RIGHT 标定的另一轴 tangent
+为零，因此 `det=1`，不受该斜向条件影响。
 但如果剪切后的四轮目标触发 `clamp_rpm()`，线性模型已被饱和破坏，此时不能承诺实车主轴
 仍完全不缩短，也不能把饱和后的编码器响应视为严格矩阵往返。
 
@@ -185,7 +189,8 @@ NaN/Inf，控制拍整组使用 identity 并发布 identity，里程计因此仍
 - 不修正、重映射或重命名 `g_speed_pid_direction` 及其四向参数行。
 - 不修改带 `g_target_board_offset_deg` 的现有段级方向 helper；它的历史行为继续保留，且禁止被新逐拍偏置 selector 复用。
 - 不修改 Solver row/col、ABS 协议、物理航向、虚拟板 180 度偏移、TURN/HOLD、麦轮四轮公式、`speed_set()` 极性、编码器 ISR 矩阵和 KEY4 已验证直写矩阵。
-- 不修改 WiFi/手动 API 行为；过时注释只在与本次 choke point 直接相关时纠正。
+- 不修改 WiFi/手动 API 的输入语义和 producer 实现；偏置开启时，其标准 ramp 输出与正式链
+  一样接受下游剪切，偏置关闭时行为与产物完全等价。过时注释只在与本次 choke point 直接相关时纠正。
 - 保留现有编译约束：只要正式偏置或 KEY5 四向实验任一开启，
   `PID_TUNING_SELECTED_MODE` 都必须为 `PID_TUNING_MODE_NONE`。
 
