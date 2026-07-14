@@ -90,6 +90,9 @@ extern "C" {
 //   每拍按 ramp 后实际请求选档, 末端反向回拉会切到相反方向 BIAS, 不沿用整段方向。
 //   BODY_*_CORRECTION 的历史控制/里程计选档和非对称行为本次刻意保留。
 //   BIAS_DEG 是用于抵消稳定侧滑的小角度执行器逆模型, 不是车头航向偏置。
+//   参数分为两组: 涵道未武装时使用 BODY_STRAIGHT_*，已武装时使用 DUCT_BODY_STRAIGHT_*。
+//   两组都遵循同一物理坐标和正角定义；涵道参数组只改变平移剪切，不作用于航向保持。
+//   两组 tangent 都在 PIT 启动前缓存；控制拍把实际使用的参数组与方向一起交给里程计逆变换。
 //   标定时: 本开关=1 且 OMNI_DIRECTION_EXPERIMENT_ENABLED=1。
 //   正式任务: 本开关=1 且 OMNI_DIRECTION_EXPERIMENT_ENABLED=0, KEY5 恢复原发车。
 #define BODY_STRAIGHT_BIAS_CORRECTION_ENABLED          (1)
@@ -97,6 +100,10 @@ extern "C" {
 #define BODY_STRAIGHT_BACK_BIAS_DEG                    (0.0f)
 #define BODY_STRAIGHT_LEFT_BIAS_DEG                    (-2.6f)
 #define BODY_STRAIGHT_RIGHT_BIAS_DEG                   (-0.5f)
+#define DUCT_BODY_STRAIGHT_FWD_BIAS_DEG                (0.0f)
+#define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG               (0.0f)
+#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG               (-2.6f)
+#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG              (-0.5f)
 
 // [omni-direction-experiment] KEY5 四方向正式运动距离标定入口
 //   0 = 关闭: KEY5 继续走下方 POSITION_LOOP 实验/原发车流程。
@@ -733,7 +740,7 @@ void mecanum_apply_wheel_speed_rpm(const float w[4]);
 void mecanum_update_closed_loop(void);
 void update_motion_ramp(void); // 周期性速度 ramp 更新函数
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
-// PIT_CH0 启动前缓存四向 tangent，并把 pending/odometry selection 清为 identity。
+// PIT_CH0 启动前缓存普通/涵道两组四向 tangent，并把 selection 流水清为 identity。
 void motion_body_straight_bias_init(void);
 #endif
 

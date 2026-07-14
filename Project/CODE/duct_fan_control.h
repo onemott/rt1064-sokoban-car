@@ -139,5 +139,11 @@ void duct_fan_off(void);
 }
 #endif
 
+#else
+
+/* 编译期关闭涵道时保留 KEY2 查询接口的零功能语义；不产生硬件引用或运行状态。 */
+static inline int duct_fan_toggle(void) { return 0; }
+static inline int duct_fan_is_armed(void) { return 0; }
+
 #endif /* DUCT_FAN_ENABLED */
 #endif /* _DUCT_FAN_CONTROL_H_ */

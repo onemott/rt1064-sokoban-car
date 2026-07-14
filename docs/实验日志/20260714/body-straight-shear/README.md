@@ -1,4 +1,4 @@
-# 四方向物理分轴剪切实现与验证记录
+# 四方向物理分轴剪切与涵道双参数组实现验证记录
 
 日期：2026-07-14
 
@@ -18,6 +18,10 @@ physical_left = -last_body_vy
 本次采用已确认的方案 A：控制侧物理分轴剪切，编码器里程计侧只对该剪切做对应矩阵的
 精确逆变换。现有 `BODY_*_CORRECTION` 的数值、选档和控制/里程计非对称行为全部保留。
 
+在此基础上，四向 BIAS 现分为 NORMAL 与 DUCT 两组。控制拍只要存在真实平移请求，就按
+`duct_fan_is_armed()` 选择当拍参数组，并把组标记和物理方向一起交给下一拍里程计；里程计
+不重新查询涵道状态。两组 tangent 均在 PIT 启动前缓存，5ms 热路径不计算三角函数。
+
 ## 2. 权威坐标与方向
 
 - Global `+X`：画面向右；Global `+Y`：画面向下。
@@ -32,12 +36,18 @@ physical_left = -last_body_vy
 | LEFT | `X+` | `vx=0, vy<0` | BACK | `- - + +` |
 | RIGHT | `X-` | `vx=0, vy>0` | FWD | `+ + - -` |
 
-因此当前 LEFT=`-30°` 的明确物理效果是：实车向自身左侧移动时，保持 LEFT 主分量不变，
-额外叠加 FWD。它正好用于抵消“LEFT 轨迹偏向车尾”的现象。
+因此 LEFT 负偏置的明确物理效果是：实车向自身左侧移动时，保持 LEFT 主分量不变，额外
+叠加 FWD。它正好用于抵消“LEFT 轨迹偏向车尾”的现象；当前 NORMAL/DUCT 两组 LEFT 初值
+均为 `-2.6°`。
 
 ## 3. 控制与里程计模型
 
-每个 5ms 控制拍在剪切前按实际物理请求选参数：
+每个 5ms 控制拍先选参数组，再在剪切前按实际物理请求选方向参数：
+
+```text
+bank = DUCT   if duct_fan_is_armed()!=0
+       NORMAL otherwise
+```
 
 ```text
 t_long = tan(FWD_BIAS)  if p_fwd > 0
@@ -99,9 +109,11 @@ PIT_CH0 实际顺序是：
 -> 当前编码器帧消费旧 odometry selection -> 晋升 pending 给下一帧
 ```
 
-纵向与横向方向打包在一个自然对齐的 `volatile uint32_t` 中，避免两个 float 或 packed
-结构撕裂。PWA 只复用纯计算 helper，不发布 selection。位置动作退出时主线程额外重发当前
-ramp 轮目标；偏置开启时用短临界区保证轮目标和 pending selection 不被 PIT 从中间抢占。
+selection 使用一个自然对齐的 `volatile uint32_t`：bit0..3 是 FWD/BACK/LEFT/RIGHT，bit4
+是 DUCT 参数组，`0` 只能表示 identity；仅带 bit4、互斥方向或未知位均判非法。这样方向与
+bank 作为一个原子快照传递，避免两个 float 或 packed 结构撕裂。PWA 只复用纯计算 helper，
+不发布 selection。位置动作退出时主线程额外重发当前 ramp 轮目标；偏置开启时用短临界区
+保证轮目标和 pending selection 不被 PIT 从中间抢占。
 
 当前 `mecanum_apply_wheel_speed_rpm()` 全仓无活调用者。其 identity 发布只是防御性清理；
 未来若增加异步直接轮目标调用者，必须重新设计轮目标与 selection 的同序号提交，不能把
@@ -113,49 +125,57 @@ ramp 轮目标；偏置开启时用短临界区保证轮目标和 pending select
 |---|---:|
 | `BODY_STRAIGHT_BIAS_CORRECTION_ENABLED` | `1` |
 | `OMNI_DIRECTION_EXPERIMENT_ENABLED` | `1` |
-| FWD / BACK / LEFT / RIGHT bias | `0 / 0 / -30 / 0 deg` |
-| 四向实验距离 | `200 / 200 / 200 / 200 cm` |
+| `DUCT_FAN_ENABLED` | `1` |
+| NORMAL FWD / BACK / LEFT / RIGHT bias | `0 / 0 / -2.6 / -0.5 deg` |
+| DUCT FWD / BACK / LEFT / RIGHT bias | `0 / 0 / -2.6 / -0.5 deg` |
+| FWD / BACK / LEFT / RIGHT 实验距离 | `200 / 200 / 40 / 200 cm` |
 | `START_ZONE_DISTANCE_CM_FIRST` | `35 cm` |
 | `PID_TUNING_SELECTED_MODE` | `PID_TUNING_MODE_NONE` |
 
 KEY5 标定入口：KEY1→BACK、KEY3→FWD；未按 KEY1/KEY3 时，SWITCH3 HIGH→LEFT、
-SWITCH3 LOW→RIGHT。实验没有专用速度，完整复用正式 `g_profile_grid`。
+SWITCH3 LOW→RIGHT。实验没有专用速度，完整复用正式 `g_profile_grid`。启动日志打印
+`bias_bank=NORMAL/DUCT` 和该组对应方向的 `bias_x100`。
 
 ## 7. 构建与静态验证
 
 | 状态 | Code / RO / RW / ZI | 结果 |
 |---|---|---|
 | 双关等价态 | `453284 / 48908 / 1100 / 2896820` | `0 Error, 0 Warning` |
-| 双开当前配置 | `456396 / 48936 / 1100 / 2896820` | `0 Error, 0 Warning` |
-| 实验关、偏置开 | `455388 / 48908 / 1100 / 2896820` | `0 Error, 0 Warning` |
-| PWA 开、报警独占页关、双开 | `468516 / 50940 / 1232 / 2896688` | `0 Error, 0 Warning` |
+| 默认 BODY=1 / OMNI=1 / DUCT=1 | `456692 / 48980 / 1100 / 2896820` | `0 Error, 0 Warning` |
+| DUCT=0、其余默认 | `455092 / 48944 / 1076 / 2896844` | `0 Error, 0 Warning` |
+| PWA=1、报警独占页=0、其余默认 | `468812 / 50976 / 1232 / 2896688` | `0 Error, 0 Warning` |
 
-双关产物与 `b0014dc` 基线逐字节相同：
+双关产物与 `709d343` 实现前归档逐字节相同：
 
-- AXF SHA-256：`A57991AEE3279406388812163A9FC96E2D33E4F895E199C8469E375EAF64DA3D`
-- `motion_model.o` SHA-256：`5957049E949C01898801EAB67605AEBAF9CE27AFC824F5336C2E7568FDFD4359`
-- linker map SHA-256：`A997919C4ECD295CEEB47FF50DD7A6BDE1333EBA41BC0F9CBBA24A8DCBC17350`
+- AXF SHA-256：`45E37693E407CD826D0F2C5A85E003E4F3DF21CCB6344B947582AF2530317A00`
+- `motion_model.o` SHA-256：`A6519EDC757F8D1397B3AB87E7E83C5F261151FFF8CD16A696736E24036E2B2B`
+- linker map SHA-256：`A60F2DFA8534EE9462DC3BC7D8DC82C9FB9731D186A56BE2E1ADF44D18E16646`
 
-负向编译检查：
-
-- 实验开、偏置关：命中 `OMNI_DIRECTION_EXPERIMENT requires BODY_STRAIGHT_BIAS_CORRECTION_ENABLED=1`。
-- 偏置开、PID 轮速独占：命中 `body_straight_bias_requires_pid_tuning_mode_none` 负数组断言。
+`DUCT_FAN_ENABLED=0` 时只编译 NORMAL tangent 缓存，新 BIAS 主链不引用 armed API；为解决
+原工程 main.c 的 KEY2 无条件调用，涵道头文件关闭分支提供零功能内联 toggle/query。PWA=1
+与 DUCT=0 的交叉组合不在本次构建矩阵内，既有 combo 20 仍只服务涵道编译开启配置。
 
 项目四项核对：
 
-- [x] 决策块数值：四个物理方向、正偏置叠加方向、theta=0 全局映射逐项成立。
-- [x] helper 选档：新 bias 只读剪切前的逐拍 physical 请求，不消费段级历史 helper。
-- [x] global 残留：pending/odometry 初始化为 identity；当前帧逆变换后才晋升；实验方向 latch 仍读后清零。
-- [x] 流程结构：四向实验仍走统一决策、正式连续位置目标、统一日志/清理；fallback 未新增旁路。
+- [x] 决策块数值：BACK/FWD/LEFT/RIGHT 仍为 `(-1,0)/(+1,0)/(0,+1)/(0,-1)`，距离与全局目标计算不变。
+- [x] helper 选档：新 bias 只读剪切前的逐拍 physical 请求；bank 只按 armed 选择，不消费 PWM、编码器或段级方向符号。
+- [x] global 残留：pending/odometry 初始化为 identity；当前帧逆变换后才晋升；实验方向 latch 仍读后清零，bank 日志状态仅为局部快照。
+- [x] 流程结构：四向实验仍走统一决策、统一日志、正式连续位置目标和统一 cleanup；fallback 未新增旁路。
 
-`git diff --check` 通过；三路独立只读审查未发现阻塞回归。按项目规则未烧录、未运行车上脚本
+运行开销：默认 DUCT=1 的活跃平移控制拍只比单组版本多一次 `duct_fan_is_armed()`、一个
+bank 位和一次缓存索引；两组 tangent 在启动时算完，热路径无三角函数。BODY BIAS 与 KEY5
+实验双关时，AXF/object/map 已证明严格零开销。
+
+`git diff --check` 通过；独立只读审查未发现阻塞回归。按项目规则未烧录、未运行车上脚本
 或仿真。
 
 ## 8. 实板验证顺序
 
-1. 保持 `PID_TUNING_SELECTED_MODE=NONE`，先确认 `current_angle` 与 `AngleSetpoint` 基本稳定、车头不明显转动。
-2. 四个入口分别跑完整 200cm，记录主方向实际距离与正交偏移；观察整段轨迹，不只看终点。
-3. 调某方向 bias 时只判断该方向物理含义；例如 LEFT 轨迹偏车尾，应把 LEFT bias 调得更负，叠加更多 FWD。
-4. 确认 bias 增大后主方向距离不再像旋转模型那样按 `cos` 缩短；若仍缩短，先检查轮速是否饱和。
-5. 观察末端位置环反向回拉：请求跨零后必须切换到相反方向 bias，不沿用整段起始方向。
-6. 标定完成后可只关闭 `OMNI_DIRECTION_EXPERIMENT_ENABLED`、保留正式偏置，回归正常 KEY5 发车和 Classic/Semantic/Bomb。
+1. 保持 `PID_TUNING_SELECTED_MODE=NONE`，涵道关闭，确认日志为 `bias_bank=NORMAL`；四个入口分别按当前独立距离运行，记录主方向距离和正交偏移。
+2. 只调整对应的普通 `BODY_STRAIGHT_*_BIAS_DEG`。例如 LEFT 轨迹偏车尾，应把 LEFT bias 调得更负，叠加更多 FWD。
+3. 重新上电，在首次发车前按 KEY2 武装涵道并保持到任务结束；确认日志为 `bias_bank=DUCT`，再按同样顺序标定四个方向。
+4. 涵道开启实验只调整 `DUCT_BODY_STRAIGHT_*_BIAS_DEG`，不要同时改普通组、距离、profile、PID 或 BODY correction。
+5. 两组都需确认 `current_angle` 与 `AngleSetpoint` 基本稳定、车头不明显转动；观察整段轨迹，不只看终点。
+6. 确认 bias 调整不再像旧旋转模型那样按 `cos` 缩短主方向；若仍缩短，先检查四轮目标是否触发饱和。
+7. 观察末端位置环反向回拉：请求跨零后必须切换到相反方向 bias，并保持当拍 NORMAL/DUCT 组一致。
+8. 标定完成后只关闭 `OMNI_DIRECTION_EXPERIMENT_ENABLED`、保留正式偏置，回归正常 KEY5 发车和 Classic/Semantic/Bomb。

@@ -1,5 +1,59 @@
 # Changelog
 
+## 涵道开关双组四向直线偏置 - 2026-07-14
+
+### Added
+
+- 保留普通组 `BODY_STRAIGHT_FWD/BACK/LEFT/RIGHT_BIAS_DEG`，新增涵道组
+  `DUCT_BODY_STRAIGHT_FWD/BACK/LEFT/RIGHT_BIAS_DEG`；涵道组初值逐项复制当前普通组
+  `0 / 0 / -2.6 / -0.5 deg`，启用功能后不会立即改变实车轨迹。
+- 启动时预缓存 NORMAL/DUCT 两组共 8 个 tangent；selection 的 bit0..3 继续表示
+  FWD/BACK/LEFT/RIGHT，bit4 表示 DUCT 参数组，`selection=0` 始终只表示 identity。
+- KEY5 四向实验启动日志新增 `bias_bank=NORMAL/DUCT`，并按启动时实际参数组输出对应
+  `bias_x100`，四向距离、方向决策、profile 与统一 cleanup 不变。
+
+### Changed
+
+- 控制侧先按每拍 ramp 后、剪切前的物理 `fwd/left` 生成方向位；仅非零平移拍读取一次
+  `duct_fan_is_armed()` 并附加 bank 位。末端位置环跨零反向回拉仍会同时切换到相反方向
+  BIAS，而不是沿用整段起始方向。
+- 里程计侧只从上一拍 `odometry_selection` 解码参数组和方向，禁止重新读取当前涵道状态；
+  因此控制剪切与编码器精确逆变换使用同一拍、同一组 tangent。PWA 继续复用纯计算 helper，
+  但不发布 pending selection。
+- 为恢复原有 `DUCT_FAN_ENABLED=0` 工程组合的可编译性，关闭分支提供 KEY2 所需的零功能
+  `duct_fan_toggle()` / `duct_fan_is_armed()` 内联接口；默认涵道开启编译态的 KEY2 行为不变。
+
+### Preserved
+
+- 不新增涵道专用距离、速度、PID、profile 或 BODY correction；当前 KEY5 距离仍为
+  FWD/BACK/LEFT/RIGHT=`200/200/40/200cm`，速度完全由 `g_profile_grid` 管理。
+- 不修改现有 `BODY_*_CORRECTION` / `DUCT_BODY_*_CORRECTION` 数值、动态 armed 选档及历史
+  控制/里程计非对称调用顺序；不修改 KEY2、涵道 PWM 档位或任务生命周期。
+- 控制剪切、精确逆矩阵、ABS、`current_angle`、`AngleSetpoint`、HOLD/TURN、`omega`、
+  麦轮公式、轮端极性和四向物理坐标定义全部保持不变。
+
+### Performance And Safety
+
+- 5ms 活跃平移热路径只新增一次 armed 状态读取、一个 bank 位和一次缓存索引，不计算三角函数；
+  额外 4 个 tangent 只在启动时计算。`BODY_STRAIGHT_BIAS_CORRECTION_ENABLED=0` 时整组仍由
+  预处理器剔除，最终产物与实现前基线逐字节相同。
+- 非法位、仅带 DUCT 位、纵向/横向互斥方向、非法 tangent/det/输出继续整组回退 identity；
+  `DUCT_FAN_ENABLED=0` 时偏置主链只编译 NORMAL 缓存和方向位，不调用涵道 bank 或 armed API。
+- 正式操作仍约定在首次发车前决定是否武装涵道，任务期间保持不变；本次没有新增 KEY2 锁，
+  若中途人工切换，运动层会从下一控制拍起切换参数组，而 KEY5 启动日志不会追加动态记录。
+
+### Verification
+
+- ARMCLANG V6.24 默认 BODY=1/OMNI=1/DUCT=1 全量 Rebuild：
+  `Code=456692, RO=48980, RW=1100, ZI=2896820`，`0 Error(s), 0 Warning(s)`。
+- 临时 `DUCT_FAN_ENABLED=0` 全量 Rebuild：`455092/48944/1076/2896844`；临时
+  PWA=1、报警独占页=0：`468812/50976/1232/2896688`，均 `0 Error(s), 0 Warning(s)`。
+- 临时关闭 BODY BIAS 与 KEY5 四向实验后为 `453284/48908/1100/2896820`；AXF、
+  `motion_model.o`、linker map SHA-256 分别为 `45E37693...31A00`、`A6519EDC...E2B2B`、
+  `A60F2DFA...16646`，与 `709d343` 实现前归档逐字节相同。
+- `git diff --check` 通过；独立源码审查覆盖 selection 合法性、PIT 一拍流水、PWA 隔离、
+  四向决策和参数完整性。按项目边界未烧录、未运行车上脚本或仿真。
+
 ## 四方向物理分轴剪切与符号等价整理 - 2026-07-14
 
 ### Fixed

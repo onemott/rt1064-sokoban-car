@@ -1865,13 +1865,25 @@ static inline float motion_body_left_correction(float v_left)
 }
 
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
+// selection: bit0..3=FWD/BACK/LEFT/RIGHT, bit4=DUCT 参数组；0 只能表示 identity。
 #define BODY_STRAIGHT_SELECTION_IDENTITY       (0u)
 #define BODY_STRAIGHT_SELECTION_BIT(direction) (1u << (uint32_t)(direction))
 #define BODY_STRAIGHT_SELECTION_FWD            BODY_STRAIGHT_SELECTION_BIT(SPEED_PID_DIR_FORWARD)
 #define BODY_STRAIGHT_SELECTION_BACK           BODY_STRAIGHT_SELECTION_BIT(SPEED_PID_DIR_BACKWARD)
 #define BODY_STRAIGHT_SELECTION_LEFT           BODY_STRAIGHT_SELECTION_BIT(SPEED_PID_DIR_LEFT)
 #define BODY_STRAIGHT_SELECTION_RIGHT          BODY_STRAIGHT_SELECTION_BIT(SPEED_PID_DIR_RIGHT)
-#define BODY_STRAIGHT_SELECTION_VALID_MASK     ((1u << SPEED_PID_DIR_COUNT) - 1u)
+#define BODY_STRAIGHT_SELECTION_DIRECTION_MASK ((1u << SPEED_PID_DIR_COUNT) - 1u)
+#define BODY_STRAIGHT_BIAS_BANK_NORMAL         (0u)
+#if DUCT_FAN_ENABLED
+#define BODY_STRAIGHT_SELECTION_DUCT_BANK      (1u << SPEED_PID_DIR_COUNT)
+#define BODY_STRAIGHT_SELECTION_VALID_MASK     (BODY_STRAIGHT_SELECTION_DIRECTION_MASK | \
+                                                BODY_STRAIGHT_SELECTION_DUCT_BANK)
+#define BODY_STRAIGHT_BIAS_BANK_DUCT           (1u)
+#define BODY_STRAIGHT_BIAS_BANK_COUNT          (2u)
+#else
+#define BODY_STRAIGHT_SELECTION_VALID_MASK     BODY_STRAIGHT_SELECTION_DIRECTION_MASK
+#define BODY_STRAIGHT_BIAS_BANK_COUNT          (1u)
+#endif
 
 typedef struct {
     float fwd;
@@ -1883,7 +1895,8 @@ typedef struct {
     uint8 valid;
 } BodyStraightBiasTangent;
 
-static BodyStraightBiasTangent s_body_straight_bias_tangent[SPEED_PID_DIR_COUNT];
+static BodyStraightBiasTangent
+    s_body_straight_bias_tangent[BODY_STRAIGHT_BIAS_BANK_COUNT][SPEED_PID_DIR_COUNT];
 static volatile uint32_t s_body_straight_bias_pending_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
 static volatile uint32_t s_body_straight_bias_odometry_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
 static uint8 s_body_straight_bias_initialized = 0u;
@@ -1911,30 +1924,42 @@ static void motion_physical_body_to_legacy(const PhysicalBodyPlanarVelocity *phy
 
 void motion_body_straight_bias_init(void)
 {
-    const float bias_deg[SPEED_PID_DIR_COUNT] = {
-        BODY_STRAIGHT_FWD_BIAS_DEG,
-        BODY_STRAIGHT_BACK_BIAS_DEG,
-        BODY_STRAIGHT_LEFT_BIAS_DEG,
-        BODY_STRAIGHT_RIGHT_BIAS_DEG
+    const float bias_deg[BODY_STRAIGHT_BIAS_BANK_COUNT][SPEED_PID_DIR_COUNT] = {
+        {
+            BODY_STRAIGHT_FWD_BIAS_DEG,
+            BODY_STRAIGHT_BACK_BIAS_DEG,
+            BODY_STRAIGHT_LEFT_BIAS_DEG,
+            BODY_STRAIGHT_RIGHT_BIAS_DEG
+        },
+#if DUCT_FAN_ENABLED
+        {
+            DUCT_BODY_STRAIGHT_FWD_BIAS_DEG,
+            DUCT_BODY_STRAIGHT_BACK_BIAS_DEG,
+            DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG,
+            DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG
+        }
+#endif
     };
 
-    for (int direction = 0; direction < SPEED_PID_DIR_COUNT; direction++) {
-        const float bias_rad = bias_deg[direction] * DEGREE_TO_RAD;
-        const float cos_value = (float)my_cos(bias_rad);
-        const float sin_value = (float)my_sin(bias_rad);
-        float tangent = 0.0f;
-        uint8 valid = 0u;
+    for (int bank = 0; bank < BODY_STRAIGHT_BIAS_BANK_COUNT; bank++) {
+        for (int direction = 0; direction < SPEED_PID_DIR_COUNT; direction++) {
+            const float bias_rad = bias_deg[bank][direction] * DEGREE_TO_RAD;
+            const float cos_value = (float)my_cos(bias_rad);
+            const float sin_value = (float)my_sin(bias_rad);
+            float tangent = 0.0f;
+            uint8 valid = 0u;
 
-        if (!isnan(cos_value) && !isinf(cos_value) &&
-            !isnan(sin_value) && !isinf(sin_value) &&
-            fabsf(cos_value) > FLT_EPSILON) {
-            tangent = sin_value / cos_value;
-            if (!isnan(tangent) && !isinf(tangent)) {
-                valid = 1u;
+            if (!isnan(cos_value) && !isinf(cos_value) &&
+                !isnan(sin_value) && !isinf(sin_value) &&
+                fabsf(cos_value) > FLT_EPSILON) {
+                tangent = sin_value / cos_value;
+                if (!isnan(tangent) && !isinf(tangent)) {
+                    valid = 1u;
+                }
             }
+            s_body_straight_bias_tangent[bank][direction].tangent = tangent;
+            s_body_straight_bias_tangent[bank][direction].valid = valid;
         }
-        s_body_straight_bias_tangent[direction].tangent = tangent;
-        s_body_straight_bias_tangent[direction].valid = valid;
     }
     s_body_straight_bias_pending_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
     s_body_straight_bias_odometry_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
@@ -1958,37 +1983,61 @@ static uint32_t motion_body_straight_bias_selection(const PhysicalBodyPlanarVelo
     } else if (physical->left < 0.0f) {
         selection |= BODY_STRAIGHT_SELECTION_RIGHT;
     }
+#if DUCT_FAN_ENABLED
+    // identity 始终严格为 0；只有真实平移拍才读取一次 armed 并附加参数组位。
+    if (selection != BODY_STRAIGHT_SELECTION_IDENTITY && duct_fan_is_armed()) {
+        selection |= BODY_STRAIGHT_SELECTION_DUCT_BANK;
+    }
+#endif
     return selection;
+}
+
+static int motion_body_straight_bias_selection_valid(uint32_t selection)
+{
+    const uint32_t directions = selection & BODY_STRAIGHT_SELECTION_DIRECTION_MASK;
+
+    if ((selection & ~BODY_STRAIGHT_SELECTION_VALID_MASK) != 0u ||
+        (selection != BODY_STRAIGHT_SELECTION_IDENTITY && directions == 0u) ||
+        (directions & (BODY_STRAIGHT_SELECTION_FWD | BODY_STRAIGHT_SELECTION_BACK)) ==
+            (BODY_STRAIGHT_SELECTION_FWD | BODY_STRAIGHT_SELECTION_BACK) ||
+        (directions & (BODY_STRAIGHT_SELECTION_LEFT | BODY_STRAIGHT_SELECTION_RIGHT)) ==
+            (BODY_STRAIGHT_SELECTION_LEFT | BODY_STRAIGHT_SELECTION_RIGHT)) {
+        return 0;
+    }
+    return 1;
 }
 
 static int motion_body_straight_bias_tangents(uint32_t selection,
                                               float *t_long,
                                               float *t_lat)
 {
+    uint32_t bank = BODY_STRAIGHT_BIAS_BANK_NORMAL;
+
     if (!s_body_straight_bias_initialized || t_long == RT_NULL || t_lat == RT_NULL ||
-        (selection & ~BODY_STRAIGHT_SELECTION_VALID_MASK) != 0u ||
-        (selection & (BODY_STRAIGHT_SELECTION_FWD | BODY_STRAIGHT_SELECTION_BACK)) ==
-            (BODY_STRAIGHT_SELECTION_FWD | BODY_STRAIGHT_SELECTION_BACK) ||
-        (selection & (BODY_STRAIGHT_SELECTION_LEFT | BODY_STRAIGHT_SELECTION_RIGHT)) ==
-            (BODY_STRAIGHT_SELECTION_LEFT | BODY_STRAIGHT_SELECTION_RIGHT)) {
+        !motion_body_straight_bias_selection_valid(selection)) {
         return 0;
     }
+#if DUCT_FAN_ENABLED
+    if ((selection & BODY_STRAIGHT_SELECTION_DUCT_BANK) != 0u) {
+        bank = BODY_STRAIGHT_BIAS_BANK_DUCT;
+    }
+#endif
 
     *t_long = 0.0f;
     *t_lat = 0.0f;
     if ((selection & BODY_STRAIGHT_SELECTION_FWD) != 0u) {
-        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_FORWARD].valid) return 0;
-        *t_long = s_body_straight_bias_tangent[SPEED_PID_DIR_FORWARD].tangent;
+        if (!s_body_straight_bias_tangent[bank][SPEED_PID_DIR_FORWARD].valid) return 0;
+        *t_long = s_body_straight_bias_tangent[bank][SPEED_PID_DIR_FORWARD].tangent;
     } else if ((selection & BODY_STRAIGHT_SELECTION_BACK) != 0u) {
-        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_BACKWARD].valid) return 0;
-        *t_long = s_body_straight_bias_tangent[SPEED_PID_DIR_BACKWARD].tangent;
+        if (!s_body_straight_bias_tangent[bank][SPEED_PID_DIR_BACKWARD].valid) return 0;
+        *t_long = s_body_straight_bias_tangent[bank][SPEED_PID_DIR_BACKWARD].tangent;
     }
     if ((selection & BODY_STRAIGHT_SELECTION_LEFT) != 0u) {
-        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_LEFT].valid) return 0;
-        *t_lat = s_body_straight_bias_tangent[SPEED_PID_DIR_LEFT].tangent;
+        if (!s_body_straight_bias_tangent[bank][SPEED_PID_DIR_LEFT].valid) return 0;
+        *t_lat = s_body_straight_bias_tangent[bank][SPEED_PID_DIR_LEFT].tangent;
     } else if ((selection & BODY_STRAIGHT_SELECTION_RIGHT) != 0u) {
-        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_RIGHT].valid) return 0;
-        *t_lat = s_body_straight_bias_tangent[SPEED_PID_DIR_RIGHT].tangent;
+        if (!s_body_straight_bias_tangent[bank][SPEED_PID_DIR_RIGHT].valid) return 0;
+        *t_lat = s_body_straight_bias_tangent[bank][SPEED_PID_DIR_RIGHT].tangent;
     }
     return 1;
 }
@@ -2030,7 +2079,7 @@ static uint32_t motion_body_straight_bias_apply_control(PhysicalBodyPlanarVeloci
 static void motion_body_straight_bias_publish_pending(uint32_t selection)
 {
     s_body_straight_bias_pending_selection =
-        (selection & ~BODY_STRAIGHT_SELECTION_VALID_MASK) == 0u
+        motion_body_straight_bias_selection_valid(selection)
             ? selection : BODY_STRAIGHT_SELECTION_IDENTITY;
 }
 
@@ -2065,6 +2114,7 @@ static void motion_body_straight_bias_apply_inverse(PhysicalBodyPlanarVelocity *
 
 static void motion_body_straight_bias_apply_odometry(float *v_fwd, float *v_left)
 {
+    // 参数组位随上一拍方向一起消费；这里禁止重新读取当前涵道状态。
     const uint32_t odometry_selection = s_body_straight_bias_odometry_selection;
     PhysicalBodyPlanarVelocity physical;
 
