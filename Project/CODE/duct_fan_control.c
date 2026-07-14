@@ -26,7 +26,7 @@ float g_duct_fan_pulse_us[3][2] = {
 };
 
 static int s_duct_fan_current_bucket = MOTION_BUCKET_NORMAL;
-static int s_duct_fan_armed = 0;
+static volatile int s_duct_fan_armed = 0;
 
 /* 脉宽 us → QTIMER 计数. 三层边界保护:
  *   1. <=0: 停转 (返回 0)
@@ -110,14 +110,30 @@ void duct_fan_init(void)
     s_duct_fan_armed = 0;  /* 上电默认不武装, timer 不启动, 电调停转 */
 }
 
+int duct_fan_set_armed(int armed)
+{
+    const int target_armed = armed ? 1 : 0;
+    rt_base_t level;
+
+    // 参数 live 区、速度 PID 参数和 QTIMER 命令必须作为一个状态转换发布，
+    // 避免 5ms PIT 在复制中途观察到 NORMAL/DUCT 混合参数。
+    // 同状态也重发硬件命令，确保 duct_fan_off() 始终保留强制 StopTimer+FORCE 语义。
+    level = rt_hw_interrupt_disable();
+    motion_parameter_bank_switch_locked(target_armed);
+    speed_parameter_bank_switch_locked(target_armed);
+    if (target_armed) {
+        duct_fan_arm_channels();      /* 武装: StartTimer + 设脉宽 */
+    } else {
+        duct_fan_disarm_channels();   /* 解除: StopTimer + FORCE 低 */
+    }
+    s_duct_fan_armed = target_armed;
+    rt_hw_interrupt_enable(level);
+    return target_armed;
+}
+
 int duct_fan_toggle(void)
 {
-    s_duct_fan_armed = !s_duct_fan_armed;
-    if (s_duct_fan_armed)
-        duct_fan_arm_channels();      /* 武装: StartTimer + 设脉宽 */
-    else
-        duct_fan_disarm_channels();   /* 解除: StopTimer + FORCE 低 */
-    return s_duct_fan_armed;
+    return duct_fan_set_armed(!s_duct_fan_armed);
 }
 
 int duct_fan_is_armed(void)
@@ -174,9 +190,8 @@ int duct_fan_get_current_bucket(void)
 
 void duct_fan_off(void)
 {
-    /* 强制解除武装 + 停转 (急停用) */
-    s_duct_fan_armed = 0;
-    duct_fan_disarm_channels();
+    /* 强制解除武装 + 切回 NORMAL 参数银行 (急停/任务结束用). */
+    (void)duct_fan_set_armed(0);
 }
 
 #endif /* DUCT_FAN_ENABLED */

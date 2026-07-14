@@ -102,8 +102,8 @@ extern "C" {
 #define BODY_STRAIGHT_RIGHT_BIAS_DEG                   (-0.5f)
 #define DUCT_BODY_STRAIGHT_FWD_BIAS_DEG                (0.0f)
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG               (0.0f)
-#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG               (-2.6f)
-#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG              (-0.5f)
+#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG               (-2.9f)
+#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG              (-1.30f)
 
 // [omni-direction-experiment] KEY5 四方向正式运动距离标定入口
 //   0 = 关闭: KEY5 继续走下方 POSITION_LOOP 实验/原发车流程。
@@ -114,7 +114,7 @@ extern "C" {
 #define OMNI_DIRECTION_EXPERIMENT_ENABLED              (1)
 #define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM     (200.0f)
 #define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM      (200.0f)
-#define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (40.0f)
+#define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (200.0f)
 #define OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM    (200.0f)
 #if OMNI_DIRECTION_EXPERIMENT_ENABLED && !BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
 #error "OMNI_DIRECTION_EXPERIMENT requires BODY_STRAIGHT_BIAS_CORRECTION_ENABLED=1"
@@ -237,6 +237,13 @@ extern "C" {
 #define BRAKE_ACC_BOOST_LINEAR      (1.0f)  // 全零指令时线加速度倍率
 #define BRAKE_ACC_BOOST_ANGULAR     (1.5f)  // 全零指令时角加速度倍率
 #define PID_dT              (0.005f) // 5ms speed loop
+
+// 当前 active 参数银行的运行值。上面四个宏继续作为 NORMAL 上电默认值；
+// DUCT 默认值集中在 motion_model.c，KEY2 切换时整组换入，不改变 ramp 历史状态。
+extern float g_max_acc_linear;
+extern float g_max_acc_angular;
+extern float g_brake_acc_boost_linear;
+extern float g_brake_acc_boost_angular;
 
 
 // ----------------------------------------------------------------------------
@@ -571,6 +578,9 @@ typedef struct {
 } MotionProfileConfig;
 
 extern MotionProfileConfig g_profile_grid[3][2];
+// 上电在 WiFi/PWA/PIT 启动前初始化；switch_locked 只能由已关闭中断的涵道状态协调器调用。
+void motion_parameter_banks_init(void);
+void motion_parameter_bank_switch_locked(int duct_armed);
 extern float g_pos_kp;
 extern float g_pos_kd;
 extern float g_pos_kd_short;
@@ -749,12 +759,13 @@ void motion_body_straight_bias_init(void);
 #define MOTION_ANGLE_PID_MODE_TURN  (1)
 // TURN 动作执行期安全限幅:
 //   PWA 的 tMO(SysAngleTurnPID_MaxO) 是 TURN 模式运行期变量;
-//   turn_to_angle / turn_to_physical_angle 会临时用本限幅让原地转向更柔,
-//   退出时恢复 PWA 调出的 tMO。
+//   turn_to_angle / turn_to_physical_angle 只打开独立运行门控, 角度环每拍用本限幅
+//   约束有效 MaxO；不改写 NORMAL/DUCT banked tMO，退出时恢复门控状态。
 #define ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT  (7.0f)
 extern volatile int g_motion_angle_pid_mode;
 void motion_angle_pid_set_mode(int mode);
 int motion_angle_pid_get_mode(void);
+int motion_angle_turn_runtime_limit_set(int enabled);
 /* Returns the absolute HOLD angle error only when every commanded/ramped body
  * velocity is exactly zero; returns -1 outside a truly stationary HOLD. */
 float motion_static_hold_error_abs_deg(void);

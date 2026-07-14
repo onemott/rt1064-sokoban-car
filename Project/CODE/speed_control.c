@@ -183,6 +183,131 @@ float g_speed_static_ff_pwm[SPEED_PID_DIR_COUNT][4] = {
 float g_speed_static_ff_hold_enter_deg = 0.0f;
 float g_speed_static_ff_hold_exit_deg = 0.0f;
 
+// NORMAL 继续使用上方现有 live 初值；DUCT 在此集中保留一份独立源码默认值。
+// 切换只换参数，不清增量 PID 的 Out/Error 历史。
+#define SPEED_PARAMETER_BANK_NORMAL  (0u)
+#if DUCT_FAN_ENABLED
+#define SPEED_PARAMETER_BANK_DUCT    (1u)
+#define SPEED_PARAMETER_BANK_COUNT   (2u)
+#else
+#define SPEED_PARAMETER_BANK_COUNT   (1u)
+#endif
+
+typedef struct {
+    SpeedPidParams pid[SPEED_PID_DIR_COUNT][4];
+    float ff_gain;
+    float cc_gain;
+    float setpoint_bias[SPEED_PID_DIR_COUNT][4];
+    float static_ff_pwm[SPEED_PID_DIR_COUNT][4];
+    float static_ff_hold_enter_deg;
+    float static_ff_hold_exit_deg;
+} SpeedParameterBank;
+
+static SpeedParameterBank s_speed_parameter_banks[SPEED_PARAMETER_BANK_COUNT];
+static uint8 s_speed_parameter_banks_initialized = 0u;
+static uint8 s_speed_parameter_active_bank = SPEED_PARAMETER_BANK_NORMAL;
+
+#if DUCT_FAN_ENABLED
+// 当前 live 行为保持初值：仅建立独立存储，不代表新的实车整定结论。
+static const SpeedParameterBank s_duct_speed_parameter_defaults = {
+    {
+        { {68.30f, 11.71f, 0.16f, 8000.0f}, {68.60f, 11.79f, 0.13f, 8000.0f},
+          {69.71f, 11.97f, 0.11f, 8000.0f}, {68.20f, 11.83f, 0.12f, 8000.0f} },
+        { {68.30f, 11.71f, 0.16f, 8000.0f}, {68.60f, 11.79f, 0.13f, 8000.0f},
+          {69.71f, 11.97f, 0.11f, 8000.0f}, {68.20f, 11.83f, 0.12f, 8000.0f} },
+        { {68.30f, 11.71f, 0.15f, 8000.0f}, {69.60f, 11.96f, 0.13f, 8000.0f},
+          {69.60f, 11.90f, 0.12f, 8000.0f}, {68.10f, 11.66f, 0.12f, 8000.0f} },
+        { {68.30f, 11.71f, 0.15f, 8000.0f}, {68.60f, 11.76f, 0.13f, 8000.0f},
+          {69.60f, 11.90f, 0.12f, 8000.0f}, {68.10f, 11.66f, 0.12f, 8000.0f} }
+    },
+    0.5f,
+    0.0f,
+    {
+        { 0.0f, 0.0f, 0.0f, 0.0f },
+        { 0.0f, 0.0f, 0.0f, 0.0f },
+        { 0.0f, 0.0f, 0.0f, 0.0f },
+        { 0.0f, 0.0f, 0.0f, 0.0f }
+    },
+    {
+        { 100.0f, 100.0f, 100.0f, 100.0f },
+        { 100.0f, 100.0f, 100.0f, 100.0f },
+        { 100.0f, 100.0f, 100.0f, 100.0f },
+        { 100.0f, 100.0f, 100.0f, 100.0f }
+    },
+    0.0f,
+    0.0f
+};
+#endif
+
+static void speed_parameter_bank_capture(SpeedParameterBank *bank)
+{
+    if (bank == RT_NULL) {
+        return;
+    }
+    for (int direction = 0; direction < SPEED_PID_DIR_COUNT; direction++) {
+        for (int wheel = 0; wheel < 4; wheel++) {
+            bank->pid[direction][wheel] = g_speed_pid_params_dir[direction][wheel];
+            bank->setpoint_bias[direction][wheel] = g_speed_setpoint_bias_dir[direction][wheel];
+            bank->static_ff_pwm[direction][wheel] = g_speed_static_ff_pwm[direction][wheel];
+        }
+    }
+    bank->ff_gain = g_speed_ff_gain;
+    bank->cc_gain = g_speed_cc_gain;
+    bank->static_ff_hold_enter_deg = g_speed_static_ff_hold_enter_deg;
+    bank->static_ff_hold_exit_deg = g_speed_static_ff_hold_exit_deg;
+}
+
+static void speed_parameter_bank_apply(const SpeedParameterBank *bank)
+{
+    if (bank == RT_NULL) {
+        return;
+    }
+    for (int direction = 0; direction < SPEED_PID_DIR_COUNT; direction++) {
+        for (int wheel = 0; wheel < 4; wheel++) {
+            g_speed_pid_params_dir[direction][wheel] = bank->pid[direction][wheel];
+            g_speed_setpoint_bias_dir[direction][wheel] = bank->setpoint_bias[direction][wheel];
+            g_speed_static_ff_pwm[direction][wheel] = bank->static_ff_pwm[direction][wheel];
+        }
+    }
+    g_speed_ff_gain = bank->ff_gain;
+    g_speed_cc_gain = bank->cc_gain;
+    g_speed_static_ff_hold_enter_deg = bank->static_ff_hold_enter_deg;
+    g_speed_static_ff_hold_exit_deg = bank->static_ff_hold_exit_deg;
+}
+
+void speed_parameter_banks_init(void)
+{
+    speed_parameter_bank_capture(&s_speed_parameter_banks[SPEED_PARAMETER_BANK_NORMAL]);
+#if DUCT_FAN_ENABLED
+    s_speed_parameter_banks[SPEED_PARAMETER_BANK_DUCT] = s_duct_speed_parameter_defaults;
+#endif
+    s_speed_parameter_active_bank = SPEED_PARAMETER_BANK_NORMAL;
+    s_speed_parameter_banks_initialized = 1u;
+}
+
+void speed_parameter_bank_switch_locked(int duct_armed)
+{
+    uint8 target_bank = SPEED_PARAMETER_BANK_NORMAL;
+
+#if DUCT_FAN_ENABLED
+    if (duct_armed) {
+        target_bank = SPEED_PARAMETER_BANK_DUCT;
+    }
+#else
+    (void)duct_armed;
+#endif
+    if (!s_speed_parameter_banks_initialized) {
+        speed_parameter_banks_init();
+    }
+    if (target_bank == s_speed_parameter_active_bank) {
+        return;
+    }
+    speed_parameter_bank_capture(&s_speed_parameter_banks[s_speed_parameter_active_bank]);
+    speed_parameter_bank_apply(&s_speed_parameter_banks[target_bank]);
+    s_speed_parameter_active_bank = target_bank;
+    speed_pid_apply_direction(g_speed_pid_direction);
+}
+
 static float s_prev_speed_target[4] = {0.0f, 0.0f, 0.0f, 0.0f};  /* 上一拍 4 轮 Target, 顺序 LF/RF/LB/RB */
 static volatile int16 s_speed_applied_pwm[4] = {0, 0, 0, 0};      /* 实际送入 motor_X_pwm 的值 */
 static uint8_t s_speed_static_ff_hold_blocked = 0u;
@@ -832,8 +957,9 @@ void PID_thread_entry_1(void *arg) {
 
     motor_0_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_LF]);
     motor_1_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_RF]);
-    motor_2_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_LB]);
     motor_3_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_RB]);
+    motor_2_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_LB]);
+
 }
 
 void pid_timer_thread_example(void)

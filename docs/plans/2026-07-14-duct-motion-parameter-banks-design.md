@@ -19,7 +19,10 @@ Accepted。用户确认在当前 `16e03af` 基线上实施完整动力学参数�
 
 以下继续全局共用：车体几何、轮径/齿比/编码器参数、控制周期、功能总开关、bucket 判定、
 视觉/观测器阈值、TURN 分段阈值、运行安全限幅、最终电机 PWM/RPM 硬限制，以及涵道自身
-PWM 档位表。实验距离和规划层参数不属于动力学参数银行。
+PWM 档位表。速度层的 `SPEED_REF_ACCEL_CAP`、`SPEED_BRAKE_FF_SCALE`、
+`SPEED_CC_DISABLE_STRAIGHT_THRESH` 和 `SPEED_BIAS_GATE_THRESH` 继续作为全局安全/判定策略；
+本次银行化的是 FF/CC live 增益、逐轮表和 static-FF HOLD 门限。实验距离和规划层参数不属于
+动力学参数银行。
 
 ## 架构
 
@@ -54,6 +57,10 @@ PWM 档位表。实验距离和规划层参数不属于动力学参数银行。
 状态。速度 PID 复用现有只替换 `Kp/Ki/Kd/MaxOut` 的软切方式。软件切换保持单拍一致；涵道
 物理升速仍非瞬时，正式操作继续约定首次发车前决定是否开启。
 
+求解器 TURN 的 `ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT` 使用独立非银行门控。进入 TURN 只打开
+门控，角度环每拍限制有效 MaxO；退出恢复门控状态，绝不临时改写 banked
+`SysAngleTurnPID_MaxO`，因此 KEY2 与 TURN 并发时不会把安全临时值保存进任一参数组。
+
 `s_duct_fan_armed` 改为 `volatile`，但不新增第二个全局风扇状态。`DUCT_FAN_ENABLED=0` 时，
 只保留 NORMAL bank，切换 API 退化为无操作，不能引用涵道硬件或涵道默认快照。
 
@@ -84,4 +91,3 @@ PWA=1，构建后恢复所有开关。
   恢复默认宏；
 - 板测由用户完成 OFF 调参 -> ON -> OFF、ON 调参 -> OFF -> ON，以及四方向 NORMAL/DUCT
   实车回归；Agent 不生成或运行车上脚本/仿真。
-

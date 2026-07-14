@@ -11,6 +11,13 @@
        运动 profile / 位置环 / 角度环 / 发车距离等 (8 通道: 前 7 调参 + 第 8 切换组合)
     3. IPS200PRO 调参页: 屏幕实时显示当前组合的 7 个参数名 + 当前值
 
+  NORMAL / DUCT 完整动力学参数银行:
+    - 上电默认 NORM; KEY2 武装涵道后切到 DUCT, 再次关闭后恢复 NORM
+    - 现有 combo 0-26 不复制页面, 始终读写当前 active live 参数
+    - 标题前缀 NORM/DUCT 明确当前正在编辑哪一组
+    - 切换前会保存当前 RAM 值, 因此同次上电内 OFF -> ON -> OFF 可恢复各自调参结果
+    - 断电后两组仍从源码默认值恢复; 调稳后必须分别写回 NORMAL/DUCT 源码参数
+
   设计原则: 使用 seekfree_assistant V1 官方帧格式, 不自创协议:
     - 参数接收: seekfree_assistant_debug_param_analysis (内部已切 V1 解析)
     - 示波器发送: seekfree_assistant_oscilloscope_send (官方)
@@ -26,7 +33,7 @@
   系统完全由宏 PWA_ENABLED 控制:
     PWA_ENABLED = 0: PWA 主实现 / ISR 采样 / PWA 线程 / PWA 专用 WiFi-SPI 回调与诊断接口剔除,
                      wifi_spi_demo 创建原 joystick 线程
-    PWA_ENABLED = 1 (当前默认, 已开启): 启用调参系统
+    PWA_ENABLED = 1: 启用调参系统
 
   启用方法: 编辑 Project/CODE/project_compile_switches.h
     修改 #define PWA_ENABLED, 重新编译烧录
@@ -340,9 +347,9 @@
     ch7 = (保留未用)
     注: 初始值来自 motion_model.c 的 ANGLE_PID_TURN_*_DEFAULT; PWA 改的是 RAM, 断电丢失.
         TURN 模式用于旋转到指定绝对航向, 目标角按 360° 归一化 (400° 等价 40°,
-        不表示多圈旋转), 保留角度误差 PID; 转向函数会临时把 tMO 压到
-        motion_model.h::ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT, 退出后恢复原 tMO,
-        不覆盖 PWA 调出的 TURN 限幅.
+        不表示多圈旋转), 保留角度误差 PID; 转向函数只打开独立运行门控,
+        角度环每拍用 motion_model.h::ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT 限制有效 MaxO,
+        不改写 banked/PWA tMO; 退出时只恢复门控状态.
 
   ---- Combo 26: TURN 小误差段角度环 PID + 限幅 ----
   标题: 转向小误差角度环
@@ -354,8 +361,8 @@
     ch6-7 = (保留未用)
     注: TURN 模式下 |angle error| < 20 deg 时使用本组参数; |angle error| >= 20 deg
         仍使用 combo 25 的 TURN 参数. 初始值跟当前 TURN 默认值一致, PWA 改的是 RAM,
-        断电丢失. TURN 两段共用 combo 25 的 tDb 作为统一输入死区. 转向函数临时
-        运行限幅会同时压低 tMO 与 tfMO, 退出后恢复.
+        断电丢失. TURN 两段共用 combo 25 的 tDb 作为统一输入死区. 转向运行门控
+        会同时限制 tMO 与 tfMO 的有效 MaxO, 但不修改两项 banked/PWA 原值.
 
 
 八、Profile 网格全览 (g_profile_grid[dist][axis])
@@ -420,7 +427,7 @@
     避免 label_printf 软 SPI (GPIO busy loop) 阻塞参数解析 polling.
 
   布局 (横屏 320×240, set_direction(IPS200PRO_CROSSWISE), 字体 16):
-    第 1 行 (y=0):   标题 "Combo N: <主题>" (如 "Combo 0: 前进 PID+偏置")
+    第 1 行 (y=0):   标题 "NORM/DUCT CN: <主题>" (如 "NORM C0: 前进 PID+偏置")
     第 2-8 行 (y=28,52,...,172): ch1..ch7 参数
       格式: "chN <参数名>=<当前值>"
       如 "ch1 kp       =   80.390"
@@ -444,10 +451,12 @@
 十二、注意事项
   1. PWA_ENABLED=0: PWA 主实现 / ISR 采样 / PWA 线程 / PWA 专用 WiFi-SPI 回调与诊断接口剔除,
      wifi_spi_demo 创建原 joystick 线程, display_enabled 时创建原 display 线程, 不影响任何原有功能
-  2. PWA_ENABLED=1 (当前): wifi_spi_demo 创建 pwa 线程 (不创建 joystick 线程),
+  2. PWA_ENABLED=1: wifi_spi_demo 创建 pwa 线程 (不创建 joystick 线程),
      display_enabled 时创建 pwa_disp 显示线程 (PWA 独占 IPS200PRO).
      调参期间无 joystick 遥控 (单 WiFi-SPI 模块二选一)
   3. 参数写入 RAM, 断电丢失, 需手动写回源码固化。生效时机按参数类型不同:
+     - 所有动力学 combo 都只写标题所示的当前 NORM/DUCT live 组; KEY2 切换时先保存当前组,
+       再载入目标组。同次上电内两组互不覆盖, 断电后分别回到源码默认值
      - 当前方向 PID / 当前方向 bias / 当前方向 max_out: 写入后调用 speed_pid_apply_direction(), 5ms 速度环下一拍生效
      - 非当前方向 PID / bias / max_out: 写入表后保存, 切到对应方向时生效
      - profile 速度/加减速: move_to_position_internal 每个 20ms 外环重新读取, 当前运动段下一外环可生效

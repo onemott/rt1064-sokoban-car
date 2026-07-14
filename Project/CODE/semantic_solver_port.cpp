@@ -14698,25 +14698,21 @@ static float normalize_heading_deg_local(float angle_deg) {
 }
 
 struct SolverTurnPidState {
-    float max_output;
+    int runtime_limit_enabled;
     int mode;
 };
 
 static SolverTurnPidState solver_turn_pid_enter(void) {
-    SolverTurnPidState state = {
-        SysAngleTurnPID_MaxO,
-        motion_angle_pid_get_mode()
-    };
+    SolverTurnPidState state;
+    state.mode = motion_angle_pid_get_mode();
+    state.runtime_limit_enabled = motion_angle_turn_runtime_limit_set(1);
     motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_TURN);
-    if (SysAngleTurnPID_MaxO > ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT) {
-        SysAngleTurnPID_MaxO = ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT;
-    }
     return state;
 }
 
 static void solver_turn_pid_leave(const SolverTurnPidState& state) {
-    SysAngleTurnPID_MaxO = state.max_output;
     motion_angle_pid_set_mode(state.mode);
+    motion_angle_turn_runtime_limit_set(state.runtime_limit_enabled);
 }
 
 static bool turn_to_physical_angle(float target_physical_angle) {

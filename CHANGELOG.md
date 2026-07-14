@@ -1,5 +1,55 @@
 # Changelog
 
+## 涵道开关完整动力学参数银行 - 2026-07-14
+
+### Added
+
+- 在保留现有 live 全局接口的前提下新增 NORMAL/DUCT 后台参数银行：Motion 每组 60 个 float，
+  覆盖 6 个完整 profile cell、位置环 15 项、HOLD/TURN/TURN-Fine 17 项和 ramp/刹车 4 项；
+  Speed 每组 100 个 float，覆盖四向四轮 PID 64 项、FF/CC 2 项、setpoint bias 16 项、
+  static FF 16 项及 HOLD 门限 2 项。
+- DUCT 新组初值逐项复制实现时最新 live 参数；已有 `DUCT_BODY_*_CORRECTION` 与
+  `DUCT_BODY_STRAIGHT_*_BIAS_DEG` 继续使用各自已验证的独立源码参数面，不重复放入 snapshot。
+- PWA 标题由 `Combo N` 改为 `NORM/DUCT CN`，现有 combo 0-26、WiFi `#PID#` 和旧 live 写入口
+  不复制 dispatch；当前组的 RAM 调参值在 KEY2 切换前保存，同次上电内往返切换可以恢复。
+
+### Changed
+
+- `duct_fan_toggle()` / `duct_fan_off()` 统一进入 `duct_fan_set_armed()`；在一个中断临界区内
+  保存旧 live bank、载入目标 motion/speed bank、无扰重装当前方向速度 PID、启停 QTIMER 并
+  发布唯一 armed 状态，5ms PIT 不会看到半组参数。同状态 OFF 仍强制 StopTimer + FORCE 低。
+- Bank 初始化提前到 WiFi/PWA 线程、`Pid_Init()` 和 PIT 之前；NORMAL 继续沿用原 live 定义，
+  `DUCT_FAN_ENABLED=0` 只保留单 NORMAL bank 与 KEY2 零功能 stub。
+- TURN 的 `ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT` 改为独立非银行运行门控：求解器不再临时改写
+  `SysAngleTurnPID_MaxO`，避免转向中 KEY2 把临时 7.0 上限保存进任一参数组；角度环每拍只对
+  有效 MaxO 做安全截幅，退出恢复门控状态。
+
+### Preserved
+
+- 不清 profile 进度、位置误差历史、PoseObserver、角度环积分、速度环 Out/Error、ramp 状态
+  或 static-FF 门状态；速度 PID 只替换 `Kp/Ki/Kd/MaxOut`，保持原无扰软切语义。
+- 几何、控制周期、功能开关、`SPEED_REF_ACCEL_CAP`、`SPEED_BRAKE_FF_SCALE`、CC 直行阈值、
+  bias 启用门限、bucket/角度分段阈值、最终 PWM/RPM 安全限制及涵道 PWM 档位继续全局共用。
+- Agent 未调整任何既有参数；实施期间同步保留用户手动改动：NORMAL/SHORT profile 更新为
+  纵向 `2.5/1.6/2.2`、横向 `2.2/1.6/2.2`，DUCT LEFT/RIGHT straight bias 更新为
+  `-2.9/-1.30 deg`，KEY5 LEFT 距离更新为 `200cm`，四轮 PWM 写出顺序保留用户最新版本。
+
+### Verification
+
+- ARMCLANG V6.24 最终默认 `DUCT=1/PWA=0/ALARM_ONLY=1` 全量 Rebuild：
+  `Code=459172, RO=49620, RW=1120, ZI=2896800`，`0 Error(s), 0 Warning(s)`。
+- 临时 `DUCT_FAN_ENABLED=0`：`456236/48944/1096/2896824`；临时
+  `PWA_ENABLED=1/ALARM_ONLY=0`：`471332/51620/1252/2896668`，均为
+  `0 Error(s), 0 Warning(s)`；所有临时开关已恢复。
+- 参数矩阵独立复核为 Motion `60/60`、Speed `100/100` 全等；6 个
+  `min_profile_distance`、LEFT/RIGHT PID 差异及 16 个 `100 PWM` static FF 均完整保留。
+- 最终 linker map 确认两组后台 bank 分别占 `480B + 800B` BSS，独立 DUCT 默认快照分别占
+  `240B + 400B` RO，符号均被正式初始化/切换函数引用而未被链接器消除。
+- ARMCC V5 目标在本分支与 HEAD=`78a9391`、未含本功能的 main 工作树上均于 `common.h:236` 报
+  `cannot open rtthread.h`，各 94 errors，确认是 V5 工程既有 include-path 故障而非本次回归。
+- `git diff --check` 与独立代码审查覆盖 bank 字段完整性、KEY2 原子性、TURN 并发、同状态急停、
+  disabled/PWA 编译边界和用户手调保留。按项目边界未烧录、未运行车上脚本或仿真。
+
 ## 涵道开关双组四向直线偏置 - 2026-07-14
 
 ### Added

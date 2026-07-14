@@ -255,11 +255,16 @@ float SysAngleTurnFinePID_MaxI = ANGLE_PID_TURN_FINE_MAXI_DEFAULT;
 float SysAngleTurnFinePID_MaxO = ANGLE_PID_TURN_FINE_MAXO_DEFAULT;
 uint8 SysAnglePID_flag = 0;
 volatile int g_motion_angle_pid_mode = ANGLE_PID_DEFAULT_MODE;
+static volatile int s_motion_angle_turn_runtime_limit_enabled = 0;
 float AngleSetpoint = 0.0f; // 由 IMU 初始化 (zf_device_imu963ra.c)
 
 // Mecanum State
 float mecanum_wheel_speed_rpm[4] = {0};
 float last_body_vx = 0.0f, last_body_vy = 0.0f, last_body_omega = 0.0f;
+float g_max_acc_linear = MAX_ACC_LINEAR;
+float g_max_acc_angular = MAX_ACC_ANGULAR;
+float g_brake_acc_boost_linear = BRAKE_ACC_BOOST_LINEAR;
+float g_brake_acc_boost_angular = BRAKE_ACC_BOOST_ANGULAR;
 
 // 2026-06-11 [6档-profile] 段间运动规划参数表 (方向维度的"裸"profile)
 //   索引顺序: [bucket][direction] = [NORMAL/LONG/SHORT] x [FWD_BACK/LATERAL]
@@ -279,12 +284,13 @@ MotionProfileConfig g_profile_grid[3][2] = {
 //    { {1.5f, 2.0f, 1.5f, 0.0}, {1.5f, 2.0f, 1.5f, 0.0} },
 
 
-    { {0.2f, 0.5f, 0.5f, 0.0},{2.5f, 1.6f, 2.2f, 0.0} },
+    { {2.5f, 1.6f, 2.2f, 0.0},{2.2f, 1.6f, 2.2f, 0.0} },
     { {0.2f, 0.5f, 0.5f, 0.0}, {0.2f, 0.5f, 0.5f, 0.0} },
-    { {0.2f, 0.5f, 0.5f, 0.0}, {2.5f, 1.6f, 2.2f, 0.0} },
+    { {2.5f, 1.6f, 2.2f, 0.0}, {2.2f, 1.6f, 2.2f, 0.0} },
     /*
-
-
+{ {0.2f, 0.5f, 0.5f, 0.0}, {0.2f, 0.5f, 0.5f, 0.0} },
+{ {0.2f, 0.5f, 0.5f, 0.0}, {0.2f, 0.5f, 0.5f, 0.0} },
+{ {0.2f, 0.5f, 0.5f, 0.0}, {0.2f, 0.5f, 0.5f, 0.0} },
     */
 };
 
@@ -303,6 +309,224 @@ float g_pos_kp_taper_scale_3 = POS_KP_TAPER_SCALE_3;
 float g_pos_kd_taper_scale_1 = POS_KP_TAPER_SCALE_1;
 float g_pos_kd_taper_scale_2 = POS_KP_TAPER_SCALE_2;
 float g_pos_kd_taper_scale_3 = POS_KP_TAPER_SCALE_3;
+
+// NORMAL 继续使用上方现有 live 初值；DUCT 在此集中保留一份独立源码默认值。
+// 两组通过 live 快照换入/换出，现有控制/PWA/菜单/WiFi 调参入口无需分支。
+#define MOTION_PARAMETER_BANK_NORMAL  (0u)
+#if DUCT_FAN_ENABLED
+#define MOTION_PARAMETER_BANK_DUCT    (1u)
+#define MOTION_PARAMETER_BANK_COUNT   (2u)
+#else
+#define MOTION_PARAMETER_BANK_COUNT   (1u)
+#endif
+
+typedef struct {
+    float kp;
+    float kd;
+    float kd_short;
+    float deadband_cm_normal;
+    float deadband_cm_long;
+    float deadband_cm_short;
+    float taper_dist_1;
+    float taper_dist_2;
+    float taper_dist_3;
+    float kp_taper_scale_1;
+    float kp_taper_scale_2;
+    float kp_taper_scale_3;
+    float kd_taper_scale_1;
+    float kd_taper_scale_2;
+    float kd_taper_scale_3;
+} MotionPositionParameterSet;
+
+typedef struct {
+    float hold_kp;
+    float hold_ki;
+    float hold_kd;
+    float hold_max_i;
+    float hold_max_o;
+    float hold_deadzone;
+    float turn_kp;
+    float turn_ki;
+    float turn_kd;
+    float turn_max_i;
+    float turn_max_o;
+    float turn_deadzone;
+    float turn_fine_kp;
+    float turn_fine_ki;
+    float turn_fine_kd;
+    float turn_fine_max_i;
+    float turn_fine_max_o;
+} MotionAngleParameterSet;
+
+typedef struct {
+    float max_acc_linear;
+    float max_acc_angular;
+    float brake_acc_boost_linear;
+    float brake_acc_boost_angular;
+} MotionRampParameterSet;
+
+typedef struct {
+    MotionProfileConfig profile_grid[3][2];
+    MotionPositionParameterSet position;
+    MotionAngleParameterSet angle;
+    MotionRampParameterSet ramp;
+} MotionParameterBank;
+
+static MotionParameterBank s_motion_parameter_banks[MOTION_PARAMETER_BANK_COUNT];
+static uint8 s_motion_parameter_banks_initialized = 0u;
+static uint8 s_motion_parameter_active_bank = MOTION_PARAMETER_BANK_NORMAL;
+
+#if DUCT_FAN_ENABLED
+// 当前 live 行为保持初值：仅建立独立存储，不代表新的实车整定结论。
+static const MotionParameterBank s_duct_motion_parameter_defaults = {
+    {
+        { {2.5f, 1.6f, 2.2f, 0.0f}, {2.2f, 1.6f, 2.2f, 0.0f} },
+        { {0.2f, 0.5f, 0.5f, 0.0f}, {0.2f, 0.5f, 0.5f, 0.0f} },
+        { {2.5f, 1.6f, 2.2f, 0.0f}, {2.2f, 1.6f, 2.2f, 0.0f} }
+    },
+    {
+        -0.30f, -0.05f, -0.01f,
+        0.707f, 0.707f, 0.707f,
+        6.0f, 3.0f, 1.5f,
+        1.0f, 1.0f, 1.0f,
+        1.0f, 1.0f, 1.0f
+    },
+    {
+        0.875f, 0.0f, 1.45f, 0.0f, 3.0f, 0.0f,
+        0.205f, 0.0f, 0.20f, 0.0f, 15.0f, 0.20f,
+        0.33f, 0.0025f, 0.32f, 1.0f, 7.0f
+    },
+    { 15.0f, 8.0f, 1.0f, 1.5f }
+};
+#endif
+
+static void motion_parameter_bank_capture(MotionParameterBank *bank)
+{
+    if (bank == RT_NULL) {
+        return;
+    }
+    for (int bucket = 0; bucket < 3; bucket++) {
+        for (int direction = 0; direction < 2; direction++) {
+            bank->profile_grid[bucket][direction] = g_profile_grid[bucket][direction];
+        }
+    }
+    bank->position.kp = g_pos_kp;
+    bank->position.kd = g_pos_kd;
+    bank->position.kd_short = g_pos_kd_short;
+    bank->position.deadband_cm_normal = g_pos_deadband_cm_normal;
+    bank->position.deadband_cm_long = g_pos_deadband_cm_long;
+    bank->position.deadband_cm_short = g_pos_deadband_cm_short;
+    bank->position.taper_dist_1 = g_pos_taper_dist_1;
+    bank->position.taper_dist_2 = g_pos_taper_dist_2;
+    bank->position.taper_dist_3 = g_pos_taper_dist_3;
+    bank->position.kp_taper_scale_1 = g_pos_kp_taper_scale_1;
+    bank->position.kp_taper_scale_2 = g_pos_kp_taper_scale_2;
+    bank->position.kp_taper_scale_3 = g_pos_kp_taper_scale_3;
+    bank->position.kd_taper_scale_1 = g_pos_kd_taper_scale_1;
+    bank->position.kd_taper_scale_2 = g_pos_kd_taper_scale_2;
+    bank->position.kd_taper_scale_3 = g_pos_kd_taper_scale_3;
+    bank->angle.hold_kp = SysAngleHoldPID_kp;
+    bank->angle.hold_ki = SysAngleHoldPID_ki;
+    bank->angle.hold_kd = SysAngleHoldPID_kd;
+    bank->angle.hold_max_i = SysAngleHoldPID_MaxI;
+    bank->angle.hold_max_o = SysAngleHoldPID_MaxO;
+    bank->angle.hold_deadzone = SysAngleHoldPID_InputDeadZoneThr;
+    bank->angle.turn_kp = SysAngleTurnPID_kp;
+    bank->angle.turn_ki = SysAngleTurnPID_ki;
+    bank->angle.turn_kd = SysAngleTurnPID_kd;
+    bank->angle.turn_max_i = SysAngleTurnPID_MaxI;
+    bank->angle.turn_max_o = SysAngleTurnPID_MaxO;
+    bank->angle.turn_deadzone = SysAngleTurnPID_InputDeadZoneThr;
+    bank->angle.turn_fine_kp = SysAngleTurnFinePID_kp;
+    bank->angle.turn_fine_ki = SysAngleTurnFinePID_ki;
+    bank->angle.turn_fine_kd = SysAngleTurnFinePID_kd;
+    bank->angle.turn_fine_max_i = SysAngleTurnFinePID_MaxI;
+    bank->angle.turn_fine_max_o = SysAngleTurnFinePID_MaxO;
+    bank->ramp.max_acc_linear = g_max_acc_linear;
+    bank->ramp.max_acc_angular = g_max_acc_angular;
+    bank->ramp.brake_acc_boost_linear = g_brake_acc_boost_linear;
+    bank->ramp.brake_acc_boost_angular = g_brake_acc_boost_angular;
+}
+
+static void motion_parameter_bank_apply(const MotionParameterBank *bank)
+{
+    if (bank == RT_NULL) {
+        return;
+    }
+    for (int bucket = 0; bucket < 3; bucket++) {
+        for (int direction = 0; direction < 2; direction++) {
+            g_profile_grid[bucket][direction] = bank->profile_grid[bucket][direction];
+        }
+    }
+    g_pos_kp = bank->position.kp;
+    g_pos_kd = bank->position.kd;
+    g_pos_kd_short = bank->position.kd_short;
+    g_pos_deadband_cm_normal = bank->position.deadband_cm_normal;
+    g_pos_deadband_cm_long = bank->position.deadband_cm_long;
+    g_pos_deadband_cm_short = bank->position.deadband_cm_short;
+    g_pos_taper_dist_1 = bank->position.taper_dist_1;
+    g_pos_taper_dist_2 = bank->position.taper_dist_2;
+    g_pos_taper_dist_3 = bank->position.taper_dist_3;
+    g_pos_kp_taper_scale_1 = bank->position.kp_taper_scale_1;
+    g_pos_kp_taper_scale_2 = bank->position.kp_taper_scale_2;
+    g_pos_kp_taper_scale_3 = bank->position.kp_taper_scale_3;
+    g_pos_kd_taper_scale_1 = bank->position.kd_taper_scale_1;
+    g_pos_kd_taper_scale_2 = bank->position.kd_taper_scale_2;
+    g_pos_kd_taper_scale_3 = bank->position.kd_taper_scale_3;
+    SysAngleHoldPID_kp = bank->angle.hold_kp;
+    SysAngleHoldPID_ki = bank->angle.hold_ki;
+    SysAngleHoldPID_kd = bank->angle.hold_kd;
+    SysAngleHoldPID_MaxI = bank->angle.hold_max_i;
+    SysAngleHoldPID_MaxO = bank->angle.hold_max_o;
+    SysAngleHoldPID_InputDeadZoneThr = bank->angle.hold_deadzone;
+    SysAngleTurnPID_kp = bank->angle.turn_kp;
+    SysAngleTurnPID_ki = bank->angle.turn_ki;
+    SysAngleTurnPID_kd = bank->angle.turn_kd;
+    SysAngleTurnPID_MaxI = bank->angle.turn_max_i;
+    SysAngleTurnPID_MaxO = bank->angle.turn_max_o;
+    SysAngleTurnPID_InputDeadZoneThr = bank->angle.turn_deadzone;
+    SysAngleTurnFinePID_kp = bank->angle.turn_fine_kp;
+    SysAngleTurnFinePID_ki = bank->angle.turn_fine_ki;
+    SysAngleTurnFinePID_kd = bank->angle.turn_fine_kd;
+    SysAngleTurnFinePID_MaxI = bank->angle.turn_fine_max_i;
+    SysAngleTurnFinePID_MaxO = bank->angle.turn_fine_max_o;
+    g_max_acc_linear = bank->ramp.max_acc_linear;
+    g_max_acc_angular = bank->ramp.max_acc_angular;
+    g_brake_acc_boost_linear = bank->ramp.brake_acc_boost_linear;
+    g_brake_acc_boost_angular = bank->ramp.brake_acc_boost_angular;
+}
+
+void motion_parameter_banks_init(void)
+{
+    motion_parameter_bank_capture(&s_motion_parameter_banks[MOTION_PARAMETER_BANK_NORMAL]);
+#if DUCT_FAN_ENABLED
+    s_motion_parameter_banks[MOTION_PARAMETER_BANK_DUCT] = s_duct_motion_parameter_defaults;
+#endif
+    s_motion_parameter_active_bank = MOTION_PARAMETER_BANK_NORMAL;
+    s_motion_parameter_banks_initialized = 1u;
+}
+
+void motion_parameter_bank_switch_locked(int duct_armed)
+{
+    uint8 target_bank = MOTION_PARAMETER_BANK_NORMAL;
+
+#if DUCT_FAN_ENABLED
+    if (duct_armed) {
+        target_bank = MOTION_PARAMETER_BANK_DUCT;
+    }
+#else
+    (void)duct_armed;
+#endif
+    if (!s_motion_parameter_banks_initialized) {
+        motion_parameter_banks_init();
+    }
+    if (target_bank == s_motion_parameter_active_bank) {
+        return;
+    }
+    motion_parameter_bank_capture(&s_motion_parameter_banks[s_motion_parameter_active_bank]);
+    motion_parameter_bank_apply(&s_motion_parameter_banks[target_bank]);
+    s_motion_parameter_active_bank = target_bank;
+}
 
 static float pos_taper_scale_for_dist(float dist, float scale_1, float scale_2, float scale_3)
 {
@@ -2369,14 +2593,14 @@ void update_motion_ramp(void)
     float target_vy = joystick_vel.vy + manual_vel.vy;
     float target_omega = joystick_vel.omega + manual_vel.omega;
     
-    float acc_lin = MAX_ACC_LINEAR;
-    float acc_ang = MAX_ACC_ANGULAR;
+    float acc_lin = g_max_acc_linear;
+    float acc_ang = g_max_acc_angular;
     
     // Braking Boost (倍率与开关见 motion_model.h BRAKE_ACC_BOOST_*)
 #if BRAKE_BOOST_ENABLED
     if (target_vx == 0 && target_vy == 0 && target_omega == 0) {
-        acc_lin *= BRAKE_ACC_BOOST_LINEAR;
-        acc_ang *= BRAKE_ACC_BOOST_ANGULAR;
+        acc_lin *= g_brake_acc_boost_linear;
+        acc_ang *= g_brake_acc_boost_angular;
     }
 #endif
     
@@ -2397,6 +2621,13 @@ void motion_angle_pid_set_mode(int mode)
 int motion_angle_pid_get_mode(void)
 {
     return g_motion_angle_pid_mode;
+}
+
+int motion_angle_turn_runtime_limit_set(int enabled)
+{
+    const int previous = s_motion_angle_turn_runtime_limit_enabled;
+    s_motion_angle_turn_runtime_limit_enabled = enabled ? 1 : 0;
+    return previous;
 }
 
 float motion_gyro_z_dps_get(void)
@@ -2505,11 +2736,16 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
 
     if (g_motion_angle_pid_mode == MOTION_ANGLE_PID_MODE_TURN) {
         int use_fine = fabsf(error) < ANGLE_PID_TURN_FINE_THRESHOLD_DEG;
+        float max_out = use_fine ? SysAngleTurnFinePID_MaxO : SysAngleTurnPID_MaxO;
         pid = &turn_pid;
         pid->Kp = use_fine ? SysAngleTurnFinePID_kp : SysAngleTurnPID_kp;
         pid->Ki = use_fine ? SysAngleTurnFinePID_ki : SysAngleTurnPID_ki;
         pid->Kd = use_fine ? SysAngleTurnFinePID_kd : SysAngleTurnPID_kd;
-        pid->MaxOut = use_fine ? SysAngleTurnFinePID_MaxO : SysAngleTurnPID_MaxO;
+        if (s_motion_angle_turn_runtime_limit_enabled &&
+            max_out > ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT) {
+            max_out = ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT;
+        }
+        pid->MaxOut = max_out;
         pid->MaxIntegral = use_fine ? SysAngleTurnFinePID_MaxI : SysAngleTurnPID_MaxI;
         pid->DeadZone = SysAngleTurnPID_InputDeadZoneThr;
         // TURN: large error uses the normal TURN parameters; inside 20 deg uses the fine TURN segment.

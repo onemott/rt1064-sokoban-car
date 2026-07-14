@@ -1004,6 +1004,11 @@ void main(void)
   // SWITCH4: 低电平=手动调试模式, 高电平=自动求解模式
   semantic_config_from_switch4(gpio_get(SWITCH4));
 
+  // 参数银行必须先于 WiFi/PWA 线程、PID 初始化和 PIT 控制中断建立。
+  // 上电 active=NORMAL；DUCT 初值是当前参数的独立行为保持副本。
+  motion_parameter_banks_init();
+  speed_parameter_banks_init();
+
   if (pid_tuning_mode_is_enabled()) {
 #if PWA_ENABLED
     // PID 调参需要 PWA 线程负责 WiFi 示波器和 IPS 调参页; 只在非 PWA 旧 joystick 链路下关 WiFi.
