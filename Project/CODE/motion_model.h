@@ -95,7 +95,7 @@ extern "C" {
 #define BODY_STRAIGHT_BIAS_CORRECTION_ENABLED          (1)
 #define BODY_STRAIGHT_FWD_BIAS_DEG                     (0.0f)
 #define BODY_STRAIGHT_BACK_BIAS_DEG                    (0.0f)
-#define BODY_STRAIGHT_LEFT_BIAS_DEG                    (-30.0f)
+#define BODY_STRAIGHT_LEFT_BIAS_DEG                    (-10.0f)
 #define BODY_STRAIGHT_RIGHT_BIAS_DEG                   (0.0f)
 
 // [omni-direction-experiment] KEY5 四方向正式运动距离标定入口
