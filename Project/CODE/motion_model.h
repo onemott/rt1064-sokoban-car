@@ -95,8 +95,8 @@ extern "C" {
 #define BODY_STRAIGHT_BIAS_CORRECTION_ENABLED          (1)
 #define BODY_STRAIGHT_FWD_BIAS_DEG                     (0.0f)
 #define BODY_STRAIGHT_BACK_BIAS_DEG                    (0.0f)
-#define BODY_STRAIGHT_LEFT_BIAS_DEG                    (-10.0f)
-#define BODY_STRAIGHT_RIGHT_BIAS_DEG                   (0.0f)
+#define BODY_STRAIGHT_LEFT_BIAS_DEG                    (-2.6f)
+#define BODY_STRAIGHT_RIGHT_BIAS_DEG                   (-0.5f)
 
 // [omni-direction-experiment] KEY5 四方向正式运动距离标定入口
 //   0 = 关闭: KEY5 继续走下方 POSITION_LOOP 实验/原发车流程。
@@ -105,10 +105,9 @@ extern "C" {
 //   move_to_position_continuous() 正式链路及 g_profile_grid, 不保留实验专用速度。
 //   本实验必须同时打开 BODY_STRAIGHT_BIAS_CORRECTION_ENABLED, 否则标定不消费 BIAS_DEG。
 #define OMNI_DIRECTION_EXPERIMENT_ENABLED              (1)
-//   初值 30cm 只迁移旧 0.30m/s * 1000ms 的名义距离, 不是实车标定结论。
 #define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM     (200.0f)
 #define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM      (200.0f)
-#define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (200.0f)
+#define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (40.0f)
 #define OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM    (200.0f)
 #if OMNI_DIRECTION_EXPERIMENT_ENABLED && !BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
 #error "OMNI_DIRECTION_EXPERIMENT requires BODY_STRAIGHT_BIAS_CORRECTION_ENABLED=1"

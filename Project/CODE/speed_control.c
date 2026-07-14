@@ -169,13 +169,13 @@ float g_speed_setpoint_bias_dir[SPEED_PID_DIR_COUNT][4] = {
  *   参数仅由用户根据实车起步阈值填写；全 0 表示严格关闭补偿。 */
 float g_speed_static_ff_pwm[SPEED_PID_DIR_COUNT][4] = {
     /* SPEED_PID_DIR_FORWARD */
-    { 180.0f, 180.0f, 180.0f, 180.0f },
+    { 100.0f, 100.0f, 100.0f, 100.0f },
     /* SPEED_PID_DIR_BACKWARD */
-    { 180.0f, 180.0f, 180.0f, 180.0f },
+    { 100.0f, 100.0f, 100.0f, 100.0f },
     /* SPEED_PID_DIR_LEFT */
-    { 180.0f, 180.0f, 180.0f, 180.0f },
+    { 100.0f, 100.0f, 100.0f, 100.0f },
     /* SPEED_PID_DIR_RIGHT */
-    { 180.0f, 180.0f, 180.0f, 180.0f },
+    { 100.0f, 100.0f, 100.0f, 100.0f },
 };
 
 /* 静止 HOLD 小角误差下的静摩擦前馈滞回门，单位 deg。
