@@ -80,6 +80,10 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 - **C++ 路径在 RT1064 / RT-Thread 上跑**(ARMCC / Keil MDK),用户在板子上手动测
 - **测试边界**:agent **不生成/不跑** 任何车上脚本/仿真;用户在板子测 + 贴串口日志
 - **调试入口**:`sdbg_*` shell 命令 + 串口日志(COM8)
+- **新增日志必须纳入现有门控 (2026-07-14 用户明确规则)**:
+  - 任何新写的运行日志都必须复用项目已有门控；RTT 普通日志默认走 `LOG_I(...)`，模块已有专用编译期/运行期门控时走该模块门控
+  - 禁止新增无门控的 `rt_kprintf` / `printf` / UART 临时调试输出；确需新增日志类别时先接入现有总开关体系
+  - 对应门控关闭后，新增日志输出及其专用计算应被编译剔除或保持零运行开销；提交前核对关闭态
 - **回归基线**:map_2/3/4 通过 → 算"基本稳";新 map_6/7/8 → 测新问题
 - **commit 风格**:逐个 commit;遇到回退就回退;CHANGELOG.md 顶插新里程碑
 - **PowerShell + git commit 多 -m + 半角引号会炸**:用 temp file + `git commit -F` 或换全角
