@@ -76,6 +76,31 @@ extern "C" {
 //     - ENABLE_DEPART_DIR_KEYS=1 时 KEY1/KEY3 优先作为发车方向键, 本入口不会生效。
 //     - PID_TUNING_SELECTED_MODE != PID_TUNING_MODE_NONE 时主循环进入 PID 调参路由, 本入口也不会生效。
 #define KEY_TURN_PID_DEBUG_ENABLED              (0)
+// [omni-direction-experiment] KEY5 四方向定时全向移动实验入口
+//   0 = 关闭: 本实验代码不参与编译, KEY5 继续走下方 POSITION_LOOP 实验/原发车流程。
+//   1 = 打开: KEY1→BACK, KEY3→FWD; 未按 KEY1/3 时 SWITCH3 HIGH→LEFT, LOW→RIGHT。
+//   使用前保持 PID_TUNING_SELECTED_MODE=PID_TUNING_MODE_NONE, 否则 PID 独占路由会屏蔽 KEY5。
+//
+//   每个方向有三项独立可调宏:
+//     SPEED       : 车体系平移速度 (m/s), 填正数。
+//     DURATION_MS : 非零速度命令保持时间 (ms); 到时下发零速度后仍按现有 ramp 平滑减速。
+//     BIAS_DEG    : 相对理想方向的全向移动偏置角 (deg)。
+//   车体系角度遵循 move_omnidirectional(): 0=FWD, +90=LEFT, 180=BACK, -90=RIGHT。
+//   实际平移角 = 上述理想基准角 + 对应 BIAS_DEG; 偏置只作用于平移矢量。
+//   KEY5 会把当前 current_angle 锁存为 HOLD 航向目标, omega 始终为 0。
+#define OMNI_DIRECTION_EXPERIMENT_ENABLED              (0)
+#define OMNI_DIRECTION_EXPERIMENT_BACK_SPEED           (0.30f)
+#define OMNI_DIRECTION_EXPERIMENT_BACK_DURATION_MS     (1000u)
+#define OMNI_DIRECTION_EXPERIMENT_BACK_BIAS_DEG        (0.0f)
+#define OMNI_DIRECTION_EXPERIMENT_FWD_SPEED            (0.30f)
+#define OMNI_DIRECTION_EXPERIMENT_FWD_DURATION_MS      (1000u)
+#define OMNI_DIRECTION_EXPERIMENT_FWD_BIAS_DEG         (0.0f)
+#define OMNI_DIRECTION_EXPERIMENT_LEFT_SPEED           (0.30f)
+#define OMNI_DIRECTION_EXPERIMENT_LEFT_DURATION_MS     (1000u)
+#define OMNI_DIRECTION_EXPERIMENT_LEFT_BIAS_DEG        (0.0f)
+#define OMNI_DIRECTION_EXPERIMENT_RIGHT_SPEED          (0.30f)
+#define OMNI_DIRECTION_EXPERIMENT_RIGHT_DURATION_MS    (1000u)
+#define OMNI_DIRECTION_EXPERIMENT_RIGHT_BIAS_DEG       (0.0f)
 // [position-loop-experiment] KEY5 位置闭环动作序列实验入口
 //   0 = 关闭: KEY5 保持原发车流程, 编译后行为与原先一致。
 //   1 = 打开: KEY5 不触发发车, 改为执行 POSITION_LOOP_EXPERIMENT_SEQUENCE。
@@ -86,6 +111,9 @@ extern "C" {
 //   每段平移前按正式 execute_plan_step_by_step 同款规则设置 bucket / speed PID direction / trust。
 #define POSITION_LOOP_EXPERIMENT_ENABLED        (0)
 #define POSITION_LOOP_EXPERIMENT_SEQUENCE       "U22R22D22L22"
+#if OMNI_DIRECTION_EXPERIMENT_ENABLED && POSITION_LOOP_EXPERIMENT_ENABLED
+#error "OMNI_DIRECTION_EXPERIMENT and POSITION_LOOP_EXPERIMENT cannot both own KEY5"
+#endif
 // [start-zone-key-control-simple 2026-06-12] main.c KEY1/3 触发块里发车方向预编译开关U100R100D100L100U100R100D100T90L100
 //   0 = 屏蔽. KEY1/3 走老调试逻辑 (solver_test_turn_angle_only / semantic_manual_continue)
 //   1 = 启用. KEY1 → g_depart_direction = 1 (BACK, 全局 -Y, 日志 UP),
@@ -100,6 +128,9 @@ extern "C" {
 //   volatile int g_depart_direction 声明. 0=none, 1=back/up, 2=fwd/down, 3=left, 4=right. 不用 enum (跨 C/C++ 链接简单)
 //   0/1/2/3/4 跟 v1 一样的语义, 只是类型从 enum 简化为 int
 #define ENABLE_DEPART_DIR_KEYS (1)
+#if OMNI_DIRECTION_EXPERIMENT_ENABLED && !ENABLE_DEPART_DIR_KEYS
+#error "OMNI_DIRECTION_EXPERIMENT requires ENABLE_DEPART_DIR_KEYS=1"
+#endif
 // [strict-inner-pd 2026-06-03] 严格独立内层 PD 总开关 (预编译, 替代旧 AXIS_LOCK_INNER_PD_ENABLED)
 //   1=开启: 丢弃 v_profile (合成方向), 主轴 X/副轴 Y 各跑一套独立 PD, 各有限幅, 副轴不参与 v_mag 合成限幅
 //        主轴 err_x = target_x - current_x, v_x = Kp_x * err + Kd_x * d_err

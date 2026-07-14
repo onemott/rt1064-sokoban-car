@@ -100,6 +100,88 @@ static void pid_tuning_handle_key_steps(void)
     }
 }
 
+#if OMNI_DIRECTION_EXPERIMENT_ENABLED
+static int omni_direction_experiment_run(void)
+{
+    extern volatile int g_depart_direction;
+    int selected_direction;
+    const char *selection_source = "KEY";
+    const char *direction_name = "UNKNOWN";
+    float base_angle_deg = 0.0f;
+    float bias_deg = 0.0f;
+    float speed = 0.0f;
+    uint32_t duration_ms = 0u;
+    float hold_heading_deg;
+    rt_base_t level;
+
+    level = rt_hw_interrupt_disable();
+    selected_direction = g_depart_direction;
+    g_depart_direction = 0;
+    rt_hw_interrupt_enable(level);
+    if (selected_direction == 0) {
+        int switch3_high = (gpio_get(SWITCH3) == 1);
+        selected_direction = switch3_high ? 3 : 4;
+        selection_source = switch3_high ? "SWITCH3_HIGH" : "SWITCH3_LOW";
+    }
+
+    switch (selected_direction) {
+        case 1:
+            direction_name = "BACK";
+            base_angle_deg = 180.0f;
+            speed = OMNI_DIRECTION_EXPERIMENT_BACK_SPEED;
+            duration_ms = OMNI_DIRECTION_EXPERIMENT_BACK_DURATION_MS;
+            bias_deg = OMNI_DIRECTION_EXPERIMENT_BACK_BIAS_DEG;
+            break;
+        case 2:
+            direction_name = "FWD";
+            base_angle_deg = 0.0f;
+            speed = OMNI_DIRECTION_EXPERIMENT_FWD_SPEED;
+            duration_ms = OMNI_DIRECTION_EXPERIMENT_FWD_DURATION_MS;
+            bias_deg = OMNI_DIRECTION_EXPERIMENT_FWD_BIAS_DEG;
+            break;
+        case 3:
+            direction_name = "LEFT";
+            base_angle_deg = 90.0f;
+            speed = OMNI_DIRECTION_EXPERIMENT_LEFT_SPEED;
+            duration_ms = OMNI_DIRECTION_EXPERIMENT_LEFT_DURATION_MS;
+            bias_deg = OMNI_DIRECTION_EXPERIMENT_LEFT_BIAS_DEG;
+            break;
+        case 4:
+            direction_name = "RIGHT";
+            base_angle_deg = -90.0f;
+            speed = OMNI_DIRECTION_EXPERIMENT_RIGHT_SPEED;
+            duration_ms = OMNI_DIRECTION_EXPERIMENT_RIGHT_DURATION_MS;
+            bias_deg = OMNI_DIRECTION_EXPERIMENT_RIGHT_BIAS_DEG;
+            break;
+        default:
+            LOG_I("[OMNI-DIR-EXP] invalid direction=%d; command ignored\r\n",
+                  selected_direction);
+            return -1;
+    }
+
+    level = rt_hw_interrupt_disable();
+    hold_heading_deg = current_angle;
+    AngleSetpoint = hold_heading_deg;
+    current_angle_start_flag = 1;
+    motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
+    SysAnglePID_flag = 1;
+    rt_hw_interrupt_enable(level);
+
+    LOG_I("[OMNI-DIR-EXP] start source=%s dir=%s angle_x100=%d speed_x100=%d duration=%ums hold_x100=%d\r\n",
+          selection_source,
+          direction_name,
+          (int)((base_angle_deg + bias_deg) * 100.0f),
+          (int)(speed * 100.0f),
+          (unsigned int)duration_ms,
+          (int)(hold_heading_deg * 100.0f));
+    move_omnidirectional(base_angle_deg + bias_deg, speed, 0.0f, duration_ms);
+    move_omnidirectional(0.0f, 0.0f, 0.0f, 0u);
+    LOG_I("[OMNI-DIR-EXP] complete dir=%s; zero velocity commanded\r\n",
+          direction_name);
+    return 0;
+}
+#endif
+
 #if POSITION_LOOP_EXPERIMENT_ENABLED
 static int position_loop_exp_is_space(char ch)
 {
@@ -1019,6 +1101,10 @@ void main(void)
         }
         else if(rt_sem_trytake(key5_sem) == RT_EOK)
         {
+#if OMNI_DIRECTION_EXPERIMENT_ENABLED
+            int ret = omni_direction_experiment_run();
+            buzzer_try_send(ret == 0 ? 1 : 2);
+#else
 #if POSITION_LOOP_EXPERIMENT_ENABLED
             int ret = position_loop_experiment_run_sequence(POSITION_LOOP_EXPERIMENT_SEQUENCE);
             buzzer_try_send(ret == 0 ? 1 : 2);
@@ -1037,6 +1123,7 @@ void main(void)
 			semantic_manual_on_wait_map();
 			trigger_leave_start_zone();
 			buzzer_try_send(1);
+#endif
 #endif
         }
 

@@ -1,5 +1,25 @@
 # Changelog
 
+## 四方向定时全向移动 KEY5 实验 - 2026-07-14
+
+### Added
+
+- 新增 `OMNI_DIRECTION_EXPERIMENT_ENABLED` 编译期开关，默认 `0`；开启后 KEY1→BACK、KEY3→FWD，未按 KEY1/KEY3 时 SWITCH3 HIGH→LEFT、LOW→RIGHT，再按 KEY5 执行一次对应方向的定时全向移动。
+- BACK/FWD/LEFT/RIGHT 各自提供独立 `SPEED`、`DURATION_MS`、`BIAS_DEG` 宏；默认均为 `0.30m/s`、`1000ms`、`0°`，偏置角只叠加到车体系理想平移方向，四向基准角分别为 `180°/0°/+90°/-90°`。
+- KEY5 启动时把当前 `current_angle` 锁存到 `AngleSetpoint`，统一启用 HOLD 航向环并以 `omega=0` 调用现有 `move_omnidirectional()`；`DURATION_MS` 到时通过同一 API 下发零速度，随后仍按现有 ramp 平滑减速，平移偏置不改变车身航向目标。
+
+### Safety
+
+- 方向选择复用现有 `g_depart_direction`，KEY5 原子快照后立即清零，避免本次 KEY1/KEY3 选择残留到下一次实验或正式发车；四方向分支只选择数据，统一走日志、HOLD、移动和停止路径。
+- 新实验与 `POSITION_LOOP_EXPERIMENT_ENABLED` 同时开启会触发编译错误，且开启实验时要求 `ENABLE_DEPART_DIR_KEYS=1`；PID 独占调参模式仍按现有路由屏蔽 KEY5。
+- 总开关为 `0` 时，runner 与 KEY5 实验分支均由预处理器剔除；原 `POSITION_LOOP_EXPERIMENT_ENABLED`/正式发车块保持逐字一致，不增加运行时状态、分支或调用。
+
+### Verification
+
+- ARMCLANG V6.24 全量 Rebuild：总开关临时设为 `1` 时 `Code=453660, RO=48936, RW=1100, ZI=2896820`；恢复默认 `0` 后 `Code=453284, RO=48908, RW=1100, ZI=2896820`；两态均为 `0 Error(s), 0 Warning(s)`。
+- 未改 `main@b329217` 基线与首次/最终关闭态的 `Program Size` 四项完全一致：`Code=453284, RO=48908, RW=1100, ZI=2896820`；关闭态嵌套的原 KEY5 块文本比较结果为 `KEY5_POSITION_ORIGINAL_BLOCK_MATCH=YES`。
+- `git diff --check` 通过；按项目测试边界未烧录、未运行车上脚本或仿真，四方向实际符号、速度、持续时间、偏置修正和 HOLD 效果需用户实板确认。
+
 ## 四路驱动电流 ADC 一键总开关 - 2026-07-14
 
 ### Added
