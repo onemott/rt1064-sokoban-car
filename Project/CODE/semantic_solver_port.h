@@ -1,13 +1,29 @@
 #pragma once
 
+// ============================================================
+// 旋转陀螺仪漂移补偿 (2026-06-03):
+// 背景: 旋转时陀螺仪积分 current_angle 会产生微小漂移, 推箱时车会"歪着推",
+//       累积漂移越大, 后续推箱越歪, 严重时撞墙。
+// 方案: 在 execute_observation_turn() 入口记录右从动轮 (ENCODER_5) 编码器积分
+//       值 + 旋转前的 current_angle 作锚点。摄像头识别完成 → 拿到 ID → 继续
+//       推箱之前, 读取当前右从动轮积分值, 与锚点作差, 乘以 TURN_DRIFT_K 加到
+//       current_angle 上, 同时把 AngleSetpoint 设回 anchor_angle, 让角度环把
+//       车带回旋转前的航向, 直到 |AngleSetpoint - current_angle| < 阈值
+//       或达到超时, 归位结束再继续后续任务。
+// 关闭: ENABLE_TURN_DRIFT_CORRECTION = 0 → 整段宏内代码不编译, 行为回退。
+// 注意: K 和阈值都是经验值, 用宏集中在文件顶部方便调整和回退。
+//   - TURN_DRIFT_K               : 编码器差(脉冲) → 角度(度) 的转换系数
+//   - TURN_DRIFT_RETURN_THRESHOLD_DEG : 归位结束判据(与 turn_to_angle 的 2.0f 一致)
+//   - TURN_DRIFT_RETURN_TIMEOUT_MS    : 归位兜底超时, 防止卡死
+//
+// 宏唯一权威位置: motion_model.h 顶部 (C 兼容路径, My_all 链可见)。
+// 这里**不**再 define 4 个宏 — 否则 semantic_solver_port.cpp 在 line 1
+// include 本头时会先把宏 define 为默认 0, 抢在 My_all/motion_model.h 之前,
+// 导致 user 在 motion_model.h 改的值无效。
+// 详细说明见上方 "旋转陀螺仪漂移补偿 (2026-06-03):" 注释块。
+
 // 校准开关：设置为 1 启用 Phase 0（首点观察） 视觉校准，0 则跳过校准直接使用里程计位置
 #define ENABLE_PHASE0_CALIBRATION 0
-
-// Phase 0 mode-selection gate:
-//   0 = keep the current observation + REQ:ID detection flow.
-//   1 = real runs use the round counter (first Classic, later Semantic), while
-//       dry_run/SDBG continues to use map truth.
-#define PHASE0_AUTO_MODE_BY_LEVEL 1
 
 // （运行时被 SWITCH4 拨码开关覆盖）
 //自动执行开关：设置为 1 启用接收地图后自动执行任务，0 则等待手动调试指令
@@ -21,16 +37,14 @@
 // 0 = 关闭按键单步调试，求解器不在断点处暂停
 #define ENABLE_BUTTON_STEP_DEBUG 1
 
-// Phase 1 语义 MCC 闭包（多重集合基数闭包，非独立 skip_inference 规划器）：
-// 0 = 关闭合成 ID：apply_semantic_closure_inference 直接 return false，
-//     必须逐点观察至全部 verified。
-// 1 = 启用（默认）。仅在观测相容世界中唯一确定时合成 real_id：
-//   R1 pair-count: sum(max(box_obs,tgt_obs))==n 且缺口只在唯一 slot → 批量补该侧
-//   R2 residual:   未验 1 箱 + 1 目标且两侧已观察 slot 计数平衡 → 互配合成
-//   R3 one-side:   目标侧（或箱侧）已全部 verified → 钉死 M，缺口唯一则补另一侧
-// 前提：active boxes == available targets；固定配对 A<->0 ... J<->9；本局 ID 可稀疏。
-// 冲突仍走 reopen_semantic_closure_conflicts；Phase2 / interleave 硬闸不变。
-// 详见 docs/plans/2026-07-13-semantic-mcc-closure.md
+// Phase 1 观察提前跳过：
+// 1. 不再依赖连续 ID/最小未使用槽位；允许本局实际参与的 ID 集合是稀疏的。
+// 2. 仅当“已观测箱/目的地槽位集合做闭包后”已唯一覆盖本局总配对数时，
+//    才允许为最后 1 个未观测箱子/目的地合成 real_id，或同时补最后 1 对。
+// 3. 若闭包仍不能唯一确定本局参与槽位集合，则继续逐点观察，不做自动补全。
+// 前提：box_count == target_count 且固定槽位一一配对（A<->0, B<->1, ...）
+// 0 = 原行为（逐点观察至全部 verified）
+// 1 = 启用提前跳过（默认，可节省最后 1~2 个观察点）
 #define ENABLE_SEMANTIC_OBSERVE_SKIP   1
 
 // Phase 1 单目标识别失败（超时/坏 ID）后允许的最大重试次数。
@@ -39,11 +53,11 @@
 #define SEMANTIC_OBSERVE_MAX_RETRIES   3
 
 // Phase 1 观察排序启发式:
-// - 主键仍是 object_path_cost / path_cost / retry_penalty（几何可达优先）。
-// - 默认小权重偏向箱子侧（观察后更接近 Phase2 推箱起点）。
-// - 若地图检测为目的地横/竖并列（ROW/COL）且仍有未验目标，则 side_bias 临时偏目标，
-//   便于一次扫完目标行/列；目标全 verified 后恢复默认偏箱。
-// - 随机摆放（RANDOM）与 TRIVIAL 保持默认偏箱。不读取 sdbg 地图原始 ID 字符。
+// - 优先观察能增加 confirmed[k]=max(box_obs[k], target_obs[k]) 的一侧；
+// - 已知 slot 已经一侧领先时，观察另一侧只是在补平，不会发现新 pair 类型，
+//   仅在闭包所需时保留较低优先级；
+// - 小权重偏向箱子侧，因为观察箱子后车辆通常更接近 Phase2 推箱起点。
+// 这些分数只使用已观察计数和几何位置，不读取 sdbg 地图里的原始 ID。
 #define SEMANTIC_OBSERVE_GEOMETRIC_RANK_SCALE  100
 
 // Phase 1 观察炸弹候选限制。
@@ -114,23 +128,23 @@
 // 返回发车区浮点视觉终点偏移（相对所选整数锚点，单位：G0 网格）
 // 规划层仍使用上面的整数锚点；执行层最终目标 = anchor + offset。
 #define RETURN_DOCK_RIGHT_ROW_OFFSET_G0  (0.5f)
-#define RETURN_DOCK_RIGHT_COL_OFFSET_G0  (0.0f)
+#define RETURN_DOCK_RIGHT_COL_OFFSET_G0  (0.5f)
 #define RETURN_DOCK_LEFT_ROW_OFFSET_G0   (0.5f)
 #define RETURN_DOCK_LEFT_COL_OFFSET_G0   (-0.0f)
 
 // --- 碰撞距离补偿：四种移动类型独立可调 ---
 // Type A: 观察阶段(首点+逐点) — 小车格子中心与目标箱子格子中心距 
-#define OBSERVE_COLLISION_MARGIN_GRID              (0.25f)//(0.5f)
+#define OBSERVE_COLLISION_MARGIN_GRID              (0.25f)
 // Type B: 推箱到位前(未送达) — 自然推箱，无额外补偿，保持标准 1 格(20cm)中心距
 #define PUSH_NORMAL_COLLISION_MARGIN_GRID          (0.0f)
 // Type C Segment 1: 绕箱离开段 — 侧向绕行段多退 ，确保逼近箱子时保持安全距离
-#define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.0f)//(0.5f)
+#define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.75f)
 // Type D: 推箱送达目的地 — 反向压入 ， 确保箱子完全推入目标
-#define PUSH_DELIVER_COLLISION_MARGIN_GRID         (0.0f)//(-0.5f)
+#define PUSH_DELIVER_COLLISION_MARGIN_GRID         (-0.5f)
 
 // 观察 margin 障碍物夹紧 (2026-06-03 加, 2026-06-04 修订):
 //   1 = 当 observe_pos 之外、margin 方向上 1 grid 内有 box / 墙时,
-//       把 OBSERVE_COLLISION_MARGIN_GRID 临时降为 0, 0避免车体 0.20 grid(4cm)
+//       把 OBSERVE_COLLISION_MARGIN_GRID 临时降为 0, 避免车体 0.20 grid(4cm)
 //       物理覆盖下一个 box / 撞墙
 //   注: target(目的地)不算障碍 — target 在物理属性上相当于空地, 可以经过;
 //       只有"观察 target"时需保持 1+OBSERVE_COLLISION_MARGIN_GRID 距
@@ -141,10 +155,6 @@
 //   2) box 外侧是墙 → 推车撞墙 (越界也算)
 // 注意: B/C/D 三类 margin 不动; 只针对 Type A 观察阶段
 #define OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED  1
-
-// Margin offsets are applied in the float execution layer while planning stays
-// on integer cells. Reject only the unsafe offset; keep the plan itself alive.
-#define COLLISION_MARGIN_PATH_GUARD_ENABLED  1
 
 // 观察后退重校 (2026-06-04 加, 2026-06-04 修订后退量):
 //   1 = target(目的地) 观察完后, 车主动前进 2×applied_margin 量 (worst case
@@ -229,11 +239,12 @@
 // 炸弹爆炸半径（Chebyshev 距离，单位 = 1 grid）。
 //  0 = 1x1（只炸中心格）  1 = 3x3  2 = 5x5 ...
 // 2026-06-14 [bomb-radius] 改为 0（1x1），统一 5 处 3x3 dr/dc 数组入口。
-// 改 1 个数字后，评估与逐步执行器的 EXPLODE 处理同步切换。
+// 改 1 个数字 → 评估 (calculate_bomb_benefit / evaluate_tasks / phase2_bomb_unlocks_pending)
+//               和执行 (2 个 execute_pure_pursuit_plan EXPLODE handler)
+//               同步切换。
 #define BOMB_BLAST_RADIUS  1
 
 // 3-5 箱目标场景：启用轻量 beam/一阶后续代价评估来改善任务顺序。
-#define PHASE2_BEAM_TOPK                3
 #define PHASE2_LOOKAHEAD_REMAIN_WEIGHT  1
 #define PHASE2_SEQUENCE_LOOKAHEAD_DEPTH 2
 
@@ -558,7 +569,6 @@ struct TargetEntry {
     bool show_id;
     bool verified;     // New: Has been identified by camera
     char real_id;      // New: The actual ID ('0'-'9')
-    bool consumed;     // Semantic completion consumes the matching target
     bool obs_failed;   // 最近一次观察失败，允许后续降权重试
     uint8_t obs_attempts; // 已发生的失败次数
 };
@@ -597,16 +607,6 @@ public:
     int phase0_observed_box_idx;
     point phase0_observe_pos;
     int phase1_recent_box_idx;
-
-    // 从地图 targets[] 几何一次检测：区赛科目二可能并列一排，也可能随机摆。
-    // 仅影响 Phase1 plan_rank 的 side_bias，不改变可达性/路径结构。
-    enum SemanticTargetLayout {
-        SEMANTIC_TARGET_LAYOUT_TRIVIAL = 0, // target_count <= 1
-        SEMANTIC_TARGET_LAYOUT_ROW     = 1, // 全部同 row (pos.x)
-        SEMANTIC_TARGET_LAYOUT_COL     = 2, // 全部同 col (pos.y)
-        SEMANTIC_TARGET_LAYOUT_RANDOM  = 3  // 否则
-    };
-    SemanticTargetLayout target_layout;
 
     bool dry_run;    // dry-run mode: skip all hardware interaction, keep planning logic
     bool debug_stats; // sdbg 专用：打印 subtask iters/max_open 统计到串口；默认 false 不加负担
@@ -666,55 +666,22 @@ private:
     float clamp_observe_margin_for_obstacles(point observe_pos,
                                              point target_pos,
                                              float proposed_margin_grid) const;
-    bool collision_margin_cell_blocked(point cell, point allowed_occupied) const;
-    bool collision_margin_offset_is_safe(point base_pos,
-                                         point offset_dir,
-                                         float offset_distance_grid,
-                                         point next_dir,
-                                         point allowed_occupied,
-                                         const char* tag) const;
-    bool collision_margin_entry_is_safe(point base_pos,
-                                        point offset_dir,
-                                        float offset_distance_grid,
-                                        point approach_dir,
-                                        point allowed_occupied,
-                                        const char* tag) const;
-    bool get_push_collision_margin_offset(const SimpleVector<Action>& plan,
-                                          point initial_player,
-                                          int action_index,
-                                          float* row_offset_grid,
-                                          float* col_offset_grid,
-                                          const char** margin_tag) const;
 
-    // Legacy compatibility shell. Observation residuals are now handled by
-    // the pending recenter transaction and never by a 2x-margin move.
+    // target 观察后退重校: 物理位置从上一轮 margin 残留退到本轮"自然观察位"
+    // 走 1-element path + 正向 2×margin offset, 借 execute_plan_step_by_step 实际移动
+    // 后退量 = 2 × applied_margin (worst case: 上一轮和本轮同 cell 反向)
+    // GUARD 拦了 safe_margin=0, 后退量=0, 车不白动
+    // 只对 target 生效 — caller 用 is_box flag 决定是否调用
+    // OBSERVE_RECALIBRATE_ON_RESIDUAL_ENABLED = 0 时直接返回 true
     bool execute_observe_back_up(point observe_pos,
                                 point target_pos,
                                 float applied_margin_grid);
-    bool execute_collision_margin_recenter(point center_pos,
-                                           point recenter_dir,
-                                           const char* tag);
-    void clear_pending_collision_margin_recenter();
-    bool defer_collision_margin_recenter(point center_pos,
-                                         point recenter_dir,
-                                         const char* tag);
-    bool flush_pending_collision_margin_recenter(const char* reason);
-    bool consume_pending_collision_margin_recenter_for_absolute_return(const char* reason);
-    bool prepare_pending_collision_margin_recenter_for_plan(const SimpleVector<Action>& plan,
-                                                            int start_index,
-                                                            float final_offset_x,
-                                                            float final_offset_y,
-                                                            const char* reason);
-    void commit_pending_collision_margin_recenter_merge(const char* reason);
-    void solve_impl();
 
     // Mapping-index-based accessors for duplicate-ID safety.
     int  get_box_index_by_map_idx(int map_idx) const;
     point get_box_pos_by_map_idx(int map_idx) const;
     void set_box_pos_by_map_idx(int map_idx, point p);
     point get_target_pos_by_map_idx(int map_idx) const;
-    int  find_completion_target_index(int box_idx, point pos) const;
-    bool complete_box_at_target(int box_idx, point pos);
     bool deactivate_box_by_map_idx(int map_idx);
     int  get_map_idx_for_box_index(int box_idx) const;
 
@@ -759,6 +726,7 @@ private:
         int gain_box_any;
         int gain_target_any;
         int gain_reach;
+        int dependency_gain;
         PreIdReachabilityReport after;
     };
 
@@ -881,12 +849,16 @@ private:
                                         int* best_next_map_idx);
     int semantic_estimate_pending_total_cost(const SimpleVector<int>& pending_tasks,
                                              bool* all_solvable);
-    bool semantic_try_residual_bomb_gain(const SimpleVector<int>& pending_tasks);
+    bool semantic_try_residual_bomb_gain(SimpleVector<int>& pending_tasks);
     bool semantic_try_phase1_residual_bomb_gain(int next_observation_cost);
     bool select_phase2_box_task(const SimpleVector<int>& pending_tasks,
                                 const SimpleVector<Task>& tasks,
                                 Task* selected,
                                 SubtaskResult* selected_result);
+    bool semantic_build_improving_box_progress(
+        const SimpleVector<int>& pending_tasks,
+        int map_idx,
+        SubtaskResult* result);
     int rebuild_verified_semantic_mapping(bool require_all);
     bool truncate_to_first_push_segment(const SimpleVector<Action>& full_path,
                                         SimpleVector<Action>* truncated,
@@ -966,7 +938,8 @@ private:
 
     bool execute_bomb_task(point target_wall,
                            bool allow_observation_prefix = false,
-                           bool* interrupted_for_observation = RT_NULL);
+                           bool* interrupted_for_observation = RT_NULL,
+                           bool allow_equivalent_blast = false);
     bool phase2_bomb_unlocks_pending(point target_wall,
                                      const SimpleVector<int>& pending_tasks,
                                      int* unlock_score);
@@ -1083,11 +1056,7 @@ private:
     bool semantic_has_unverified_objects() const;
     bool collect_verified_semantic_slot_counts(int box_slot_count[10],
                                                int target_slot_count[10]) const;
-    bool semantic_verified_counts_closed() const;
-    bool reopen_semantic_closure_conflicts();
     bool apply_semantic_closure_inference();
-    void detect_semantic_target_layout();
-    static const char* semantic_target_layout_name(SemanticTargetLayout layout);
     bool infer_closure_unique_semantic_slots(bool infer_box_slot,
                                              bool infer_target_slot,
                                              int* inferred_box_idx,
@@ -1114,6 +1083,19 @@ private:
     char get_dry_run_observed_id(const ObservationPlan& plan) const;
     bool try_observation_bomb_unblock(const ObservationPlan& blocked_plan);
     bool execute_observation_turn(point target_pos, const char* pause_reason);
+
+    // Pure Pursuit & Smoothing
+    struct PathOffset {
+        int waypoint_index;
+        float offset_x_cm;
+        float offset_y_cm;
+    };
+#if PP_ENABLED
+    SimpleVector<PathPoint> generate_smoothed_path(const SimpleVector<point>& grid_path,
+                                                   const PathOffset* offsets = RT_NULL,
+                                                   int offset_count = 0);
+    bool execute_pure_pursuit_plan(const SimpleVector<Action>& raw_plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
+#endif /* PP_ENABLED */
 
     // Mobility Analysis
     void compute_reachable(point start, bool visited[32][32]);
@@ -1171,12 +1153,6 @@ private:
     PoseSyncState pose_sync_state;
     point pose_sync_last_expected;
     point pose_sync_last_observed;
-    bool pending_margin_recenter_valid;
-    bool pending_margin_recenter_merge_armed;
-    bool pending_margin_recenter_flush_failed;
-    point pending_margin_recenter_center;
-    point pending_margin_recenter_dir;
-    const char* pending_margin_recenter_tag;
     void reset_pose_sync_state();
     bool handle_pose_sync_after_motion(point& player_pos, point expected_pos, const char* stage_tag,
                                           float sync_offset_x = 0.0f, float sync_offset_y = 0.0f);
