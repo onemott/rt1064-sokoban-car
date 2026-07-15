@@ -1,5 +1,25 @@
 # Changelog
 
+## 观察碰撞距离按对象独立配置 - 2026-07-16
+
+### Changed
+
+- 将单一 `OBSERVE_COLLISION_MARGIN_GRID` 拆分为箱子专用
+  `OBSERVE_BOX_COLLISION_MARGIN_GRID` 和目的地专用
+  `OBSERVE_TARGET_COLLISION_MARGIN_GRID`。Phase 0 首次观察固定使用箱子配置；Phase 1
+  根据 `ObservationTargetType` 选择对应配置，并让 guard、日志与最终浮点偏移消费同一值。
+
+### Preserved
+
+- 两个新配置均保持拆分前的当前值 `0.25f`，本次未替用户调整参数；观察点规划、障碍夹紧、
+  pending recenter、同向合并及 `execute_plan_step_by_step()` 执行语义不变。
+
+### Verification
+
+- ARMCLANG V6.24 target `nor_sdram_zf_dtcm_v6` 全量 Rebuild：
+  `Code=470876, RO=49024, RW=1116, ZI=2896804`，`0 Error(s), 0 Warning(s)`；
+  静态扫描确认旧总宏零引用，箱子/目的地观察路径分别只消费对应新宏。
+
 ## 车体航向不变性与 Correction 物理选档 - 2026-07-15
 
 ### Fixed

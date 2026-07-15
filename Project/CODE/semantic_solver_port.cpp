@@ -731,7 +731,7 @@ float SemanticSolver::clamp_observe_margin_for_obstacles(point observe_pos,
         }
         // 濞夈劍鍓?(2026-06-04 娣囶喛顓?: target(閻╊喚娈??? 娑撳秶鐣婚梾婊咁暡 ???target 閸︺劎澧块悶鍡楃潣閹傜瑐
         //   閻╃缍嬫禍搴ｂ敄??? 閸欘垯浜掔紒蹇氱箖; 閸欘亝婀?鐟欏倸鐧?target"閺冨爼娓舵穱婵囧瘮
-        //   1+OBSERVE_COLLISION_MARGIN_GRID ???闁絾妲哥憴鍌氱檪 target 閻ㄥ嫮瀹???
+        //   1+the selected observe margin is an observation constraint, not an obstacle rule.
         //   娑撳秵妲?margin 閺傜懓鎮滈惃鍕绾板秶瀹???閵嗗倹顒濋崜宥囨畱 target 瀵邦亞骞嗗鎻掑灩闂???
     }
 #endif
@@ -16691,18 +16691,18 @@ void SemanticSolver::solve_impl() {
                     SDBG_LOG("[PHASE0] execute first move sequence: move_actions=%d\n", move_actions.size);
                 }
                 float final_offset_x = 0.0f, final_offset_y = 0.0f;
-                if (OBSERVE_COLLISION_MARGIN_GRID > 0.0f) {
+                if (OBSERVE_BOX_COLLISION_MARGIN_GRID > 0.0f) {
                     float dir_row = (float)(best_neighbor.x - nearest_box.x);
                     float dir_col = (float)(best_neighbor.y - nearest_box.y);
                     float safe_margin = clamp_observe_margin_for_obstacles(
                                             best_neighbor, nearest_box,
-                                            OBSERVE_COLLISION_MARGIN_GRID);
+                                            OBSERVE_BOX_COLLISION_MARGIN_GRID);
 #if OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED
                     SDBG_LOG("[OBS-GUARD] obs=(%d,%d) tgt=(%d,%d) margin=%.2f->%.2f (%s)\n",
                                best_neighbor.x + 1, best_neighbor.y + 1,
                                nearest_box.x + 1, nearest_box.y + 1,
-                               OBSERVE_COLLISION_MARGIN_GRID, safe_margin,
-                               safe_margin < OBSERVE_COLLISION_MARGIN_GRID ? "clamped" : "ok");
+                               OBSERVE_BOX_COLLISION_MARGIN_GRID, safe_margin,
+                               safe_margin < OBSERVE_BOX_COLLISION_MARGIN_GRID ? "clamped" : "ok");
 #endif
                     final_offset_x = dir_col * safe_margin * GRID_X_UNIT;
                     final_offset_y = dir_row * safe_margin * GRID_Y_UNIT;
@@ -17146,18 +17146,21 @@ void SemanticSolver::solve_impl() {
             }
             float final_offset_x = 0.0f, final_offset_y = 0.0f;
             float safe_margin = 0.0f;  // 閹绘劕鍩屾径鏍桨, 閸氬酣鈧偓闁插秵鐗庣憰浣烘暏
-            if (OBSERVE_COLLISION_MARGIN_GRID > 0.0f) {
+            const float observe_margin_grid = is_box
+                                                ? OBSERVE_BOX_COLLISION_MARGIN_GRID
+                                                : OBSERVE_TARGET_COLLISION_MARGIN_GRID;
+            if (observe_margin_grid > 0.0f) {
                 float dir_row = (float)(plan.observe_pos.x - plan.target_pos.x);
                 float dir_col = (float)(plan.observe_pos.y - plan.target_pos.y);
                 safe_margin = clamp_observe_margin_for_obstacles(
                                   plan.observe_pos, plan.target_pos,
-                                  OBSERVE_COLLISION_MARGIN_GRID);
+                                  observe_margin_grid);
 #if OBSERVE_MARGIN_OBSTACLE_GUARD_ENABLED
                 SDBG_LOG("[OBS-GUARD] obs=(%d,%d) tgt=(%d,%d) margin=%.2f->%.2f (%s)\n",
                            plan.observe_pos.x + 1, plan.observe_pos.y + 1,
                            plan.target_pos.x + 1, plan.target_pos.y + 1,
-                           OBSERVE_COLLISION_MARGIN_GRID, safe_margin,
-                           safe_margin < OBSERVE_COLLISION_MARGIN_GRID ? "clamped" : "ok");
+                           observe_margin_grid, safe_margin,
+                           safe_margin < observe_margin_grid ? "clamped" : "ok");
 #endif
                 final_offset_x = dir_col * safe_margin * GRID_X_UNIT;
                 final_offset_y = dir_row * safe_margin * GRID_Y_UNIT;
