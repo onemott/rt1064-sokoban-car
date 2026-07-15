@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import time
@@ -86,6 +87,7 @@ def main() -> int:
     parser.add_argument("--indices", default="")
     parser.add_argument("--load-timeout", type=float, default=8.0)
     parser.add_argument("--solve-timeout", type=float, default=90.0)
+    parser.add_argument("--capture-ai", action="store_true")
     args = parser.parse_args()
 
     args.output.mkdir(parents=True, exist_ok=True)
@@ -128,6 +130,7 @@ def main() -> int:
         load_expected = re.compile(r"Map\s+map_\d+\s+loaded|auto-detected mode", re.I)
         solve_expected = re.compile(r"Solve ended")
         info_expected = re.compile(r"Solver Debug Info", re.I)
+        ai_expected = re.compile(r"\[SDBG_AI\]\s+schema=v1")
         for index in parse_indices(args.indices, args.count):
             started = time.monotonic()
             load_text, load_ok = shell.run(
@@ -137,29 +140,51 @@ def main() -> int:
             solve_ok = False
             info_text = ""
             info_ok = False
+            ai_text = ""
+            ai_ok = False
             if load_ok:
                 solve_text, solve_ok = shell.run(
                     "sdbg_solve", solve_expected, args.solve_timeout, settle_seconds=0.5
                 )
             if solve_ok:
-                shell.run(
-                    "sdbg_last", re.compile(r"Jumped to final replay frame"), 8.0,
-                    settle_seconds=0.3,
-                )
                 info_text, info_ok = shell.run(
                     "sdbg_info", info_expected, 8.0, settle_seconds=0.4
                 )
+                if args.capture_ai:
+                    ai_text, ai_ok = shell.run(
+                        "sdbg_ai all", ai_expected, 20.0, settle_seconds=1.0
+                    )
             raw = load_text + solve_text + info_text
             (args.output / f"{index + 1}.txt").write_text(raw, encoding="utf-8")
+            if args.capture_ai:
+                (args.output / f"{index + 1}.ai.txt").write_text(
+                    ai_text, encoding="utf-8"
+                )
             elapsed_match = re.search(r"TOTAL elapsed_ms=(\d+)", raw)
             moves_match = re.search(r"Replay frames:\s*(\d+),\s*moves:\s*(\d+)", raw)
             solved_match = re.search(r"Solved\s*:\s*(YES|NO)", raw, re.I)
             active_boxes = len(re.findall(r"^\s+\[[^\]]+\].*\bactive\s*$", info_text, re.M))
+            ai_lines = [
+                line.strip()
+                for line in ai_text.splitlines()
+                if line.strip().startswith("[SDBG_AI]")
+            ]
+            ai_replay = "\n".join(ai_lines)
+            if ai_lines:
+                final_step = next(
+                    (line for line in reversed(ai_lines) if " step=" in line), ""
+                )
+                boxes_match = re.search(r"\bboxes=(.*?)\s+bombs=", final_step)
+                if boxes_match:
+                    active_boxes = len(re.findall(r":on(?::|,|$)", boxes_match.group(1)))
             item = {
                 "index": index,
                 "load_ok": load_ok,
                 "solve_ended": solve_ok,
                 "info_ok": info_ok,
+                "ai_ok": ai_ok if args.capture_ai else None,
+                "ai_sha256": hashlib.sha256(ai_replay.encode("utf-8")).hexdigest().upper()
+                if ai_replay else None,
                 "solved": solved_match.group(1).upper() if solved_match else None,
                 "active_boxes_final": active_boxes if info_ok else None,
                 "wall_seconds": round(time.monotonic() - started, 3),
@@ -186,7 +211,8 @@ def main() -> int:
     )
     return 0 if all(
         item["solve_ended"] and item["solved"] == "YES" and
-        item["active_boxes_final"] == 0
+        item["active_boxes_final"] == 0 and
+        (not args.capture_ai or item["ai_ok"])
         for item in summary["maps"]
     ) else 1
 
