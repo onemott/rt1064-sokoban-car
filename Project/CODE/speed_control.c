@@ -714,6 +714,56 @@ void speed_set(void) {
 
 static uint16_t s_wheel_autozero_dwell[4] = {0u, 0u, 0u, 0u}; // 4 轮独立计数，顺序 LF/RF/LB/RB
 
+#if OMNI_DIRECTION_EXPERIMENT_ENABLED && MOTION_HEADING_FRAME_FIX_ENABLED
+int speed_pid_reset_direction_at_rest(int dir)
+{
+    PID_Incremental_t *const wheels[4] = {&VLeft_F, &VRight_F, &VLeft_B, &VRight_B};
+    int feedbacks[4];
+    rt_base_t level;
+
+    if ((unsigned)dir >= (unsigned)SPEED_PID_DIR_COUNT) {
+        return 0;
+    }
+
+    level = rt_hw_interrupt_disable();
+    feedbacks[0] = encoder_Left_F_speed;
+    feedbacks[1] = encoder_Right_F_speed;
+    feedbacks[2] = encoder_Left_B_speed;
+    feedbacks[3] = encoder_Right_B_speed;
+    if (last_body_vx != 0.0f || last_body_vy != 0.0f || last_body_omega != 0.0f ||
+        VLeft_F.Target != 0.0f || VRight_F.Target != 0.0f ||
+        VLeft_B.Target != 0.0f || VRight_B.Target != 0.0f) {
+        rt_hw_interrupt_enable(level);
+        return 0;
+    }
+    for (int w = 0; w < 4; ++w) {
+        if (fabsf((float)feedbacks[w]) > WHEEL_PID_AUTOZERO_DEADBAND_PULSE) {
+            rt_hw_interrupt_enable(level);
+            return 0;
+        }
+    }
+
+    for (int w = 0; w < 4; ++w) {
+        const SpeedPidParams *params = &g_speed_pid_params_dir[dir][w];
+        PID_Incremental_Init(wheels[w], params->kp, params->ki, params->kd, params->max_out);
+        s_prev_speed_target[w] = 0.0f;
+        s_speed_applied_pwm[w] = 0;
+        s_wheel_autozero_dwell[w] = 0u;
+        mecanum_wheel_speed_rpm[w] = 0.0f;
+    }
+    s_speed_static_ff_hold_blocked = 0u;
+    g_speed_pid_direction = dir;
+    s_speed_pid_dir_applied = dir;
+
+    motor_0_pwm(0);
+    motor_1_pwm(0);
+    motor_2_pwm(0);
+    motor_3_pwm(0);
+    rt_hw_interrupt_enable(level);
+    return 1;
+}
+#endif
+
 void PID_thread_entry_1(void *arg) {
     int16 m_pulse_5ms[WHEEL_SPEED_MT_WHEEL_COUNT];
 

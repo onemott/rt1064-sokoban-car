@@ -2645,6 +2645,21 @@ float motion_gyro_z_dps_get(void)
 #endif
 }
 
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+int motion_heading_source_ready(void)
+{
+#if IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU1_ONLY
+    return g_imu1_alive ? 1 : 0;
+#elif IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU2_ONLY
+    return g_imu2_alive ? 1 : 0;
+#elif IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_FUSION
+    return (g_imu1_alive || g_imu2_alive) ? 1 : 0;
+#else
+    return 0;
+#endif
+}
+#endif
+
 static float motion_angle_normalize_deg(float angle_deg)
 {
     angle_deg = fmodf(angle_deg, 360.0f);
@@ -2692,6 +2707,70 @@ static float motion_angle_hold_error_scale(float abs_error)
            (ANGLE_PID_HOLD_ZERO_CORRECTION_DEG - ANGLE_PID_HOLD_FULL_CORRECTION_DEG);
 }
 
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+static PID_Positional_t s_motion_angle_hold_pid;
+static PID_Positional_t s_motion_angle_turn_pid;
+static int s_motion_angle_pid_initialized = 0;
+
+static void motion_angle_pid_ensure_initialized(void)
+{
+    if (s_motion_angle_pid_initialized) {
+        return;
+    }
+    PID_Positional_Init(&s_motion_angle_hold_pid,
+                        SysAngleHoldPID_kp,
+                        SysAngleHoldPID_ki,
+                        SysAngleHoldPID_kd,
+                        SysAngleHoldPID_MaxI,
+                        SysAngleHoldPID_MaxO);
+    PID_Positional_Init(&s_motion_angle_turn_pid,
+                        SysAngleTurnPID_kp,
+                        SysAngleTurnPID_ki,
+                        SysAngleTurnPID_kd,
+                        SysAngleTurnPID_MaxI,
+                        SysAngleTurnPID_MaxO);
+    s_motion_angle_pid_initialized = 1;
+}
+
+#if OMNI_DIRECTION_EXPERIMENT_ENABLED
+int motion_angle_hold_capture_and_reset(float raw_heading_deg)
+{
+    rt_base_t level;
+
+    if (isnan(raw_heading_deg) || isinf(raw_heading_deg)) {
+        return 0;
+    }
+
+    level = rt_hw_interrupt_disable();
+    if (!motion_heading_source_ready() || !current_angle_start_flag) {
+        rt_hw_interrupt_enable(level);
+        return 0;
+    }
+    motion_angle_pid_ensure_initialized();
+    PID_Positional_Init(&s_motion_angle_hold_pid,
+                        SysAngleHoldPID_kp,
+                        SysAngleHoldPID_ki,
+                        SysAngleHoldPID_kd,
+                        SysAngleHoldPID_MaxI,
+                        SysAngleHoldPID_MaxO);
+    AngleSetpoint = raw_heading_deg;
+    motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
+    SysAnglePID_out = 0.0f;
+    SysAnglePID_flag = 1;
+    rt_hw_interrupt_enable(level);
+    return 1;
+}
+
+void motion_angle_hold_release_for_manual_rotation(void)
+{
+    rt_base_t level = rt_hw_interrupt_disable();
+    SysAnglePID_flag = 0;
+    SysAnglePID_out = 0.0f;
+    rt_hw_interrupt_enable(level);
+}
+#endif
+#endif
+
 void SysAnglePID_Control(float target_angle, float current_angle, float dt)
 {
     // NaN/INF 守卫：扩到 target_angle。原版只挡了 current_angle，
@@ -2702,6 +2781,11 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
         return;
     }
 
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+    PID_Positional_t *pid;
+
+    motion_angle_pid_ensure_initialized();
+#else
     static PID_Positional_t hold_pid;
     static PID_Positional_t turn_pid;
     static int initialized = 0;
@@ -2722,6 +2806,7 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
                             SysAngleTurnPID_MaxO);
         initialized = 1;
     }
+#endif
 
     // Error calculation with wrap-around. TURN and HOLD both consume absolute
     // headings modulo 360; multi-turn commands are not represented here.
@@ -2730,7 +2815,11 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
     if (g_motion_angle_pid_mode == MOTION_ANGLE_PID_MODE_TURN) {
         int use_fine = fabsf(error) < ANGLE_PID_TURN_FINE_THRESHOLD_DEG;
         float max_out = use_fine ? SysAngleTurnFinePID_MaxO : SysAngleTurnPID_MaxO;
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+        pid = &s_motion_angle_turn_pid;
+#else
         pid = &turn_pid;
+#endif
         pid->Kp = use_fine ? SysAngleTurnFinePID_kp : SysAngleTurnPID_kp;
         pid->Ki = use_fine ? SysAngleTurnFinePID_ki : SysAngleTurnPID_ki;
         pid->Kd = use_fine ? SysAngleTurnFinePID_kd : SysAngleTurnPID_kd;
@@ -2744,7 +2833,11 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
         // TURN: large error uses the normal TURN parameters; inside 20 deg uses the fine TURN segment.
         PID_Calculate_Positional(pid, error, 0);
     } else {
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+        pid = &s_motion_angle_hold_pid;
+#else
         pid = &hold_pid;
+#endif
         pid->Kp = SysAngleHoldPID_kp;
         pid->Ki = SysAngleHoldPID_ki;
         pid->Kd = SysAngleHoldPID_kd;

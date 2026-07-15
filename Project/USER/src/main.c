@@ -117,6 +117,7 @@ static int omni_direction_experiment_run(void)
     const char *direction_name = "UNKNOWN";
 #if MOTION_HEADING_FRAME_FIX_ENABLED
     MotionBodyOffsetTrace body_trace = {0};
+    int heading_transaction_active = 0;
 #else
     const ObserverPose *pose;
 #endif
@@ -211,18 +212,43 @@ static int omni_direction_experiment_run(void)
 #if MOTION_HEADING_FRAME_FIX_ENABLED
     body_fwd_cm = body_fwd_unit * distance_cm;
     body_left_cm = body_left_unit * distance_cm;
-    if (!motion_body_offset_prepare(body_fwd_cm, body_left_cm, &body_trace)) {
-        LOG_I("[OMNI-DIR-EXP] invalid pose/heading dir=%s\r\n", direction_name);
+
+    body_grid_unit_cm = (speed_pid_direction >= SPEED_PID_DIR_LEFT)
+                            ? GRID_X_UNIT : GRID_Y_UNIT;
+    short_threshold_cm_sq = (float)SHORT_BUCKET_EUCLID_MAX_GRID_SQ *
+                            body_grid_unit_cm * body_grid_unit_cm;
+    g_motion_profile_bucket = (distance_cm * distance_cm <= short_threshold_cm_sq)
+                                  ? MOTION_BUCKET_SHORT : MOTION_BUCKET_NORMAL;
+    g_is_long_push = 0;
+    move_clear_segment_preview();
+    motion_cancel_clear();
+
+    if (!motion_heading_source_ready() || !current_angle_start_flag) {
+        LOG_I("[OMNI-DIR-EXP] heading source not armed dir=%s\r\n", direction_name);
         return_code = -3;
         goto omni_direction_experiment_cleanup;
     }
 
-    level = rt_hw_interrupt_disable();
-    AngleSetpoint = body_trace.raw_heading_deg;
-    current_angle_start_flag = 1;
-    motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
-    SysAnglePID_flag = 1;
-    rt_hw_interrupt_enable(level);
+    move_stop();
+    move_omnidirectional(0.0f, 0.0f, 0.0f, 0u);
+    if (!speed_pid_reset_direction_at_rest(speed_pid_direction)) {
+        LOG_I("[OMNI-DIR-EXP] chassis not at rest dir=%s\r\n", direction_name);
+        return_code = -4;
+        goto omni_direction_experiment_cleanup;
+    }
+
+    if (!motion_body_offset_prepare(body_fwd_cm, body_left_cm, &body_trace)) {
+        LOG_I("[OMNI-DIR-EXP] invalid pose/heading dir=%s\r\n", direction_name);
+        return_code = -5;
+        goto omni_direction_experiment_cleanup;
+    }
+
+    if (!motion_angle_hold_capture_and_reset(body_trace.raw_heading_deg)) {
+        LOG_I("[OMNI-DIR-EXP] heading capture failed dir=%s\r\n", direction_name);
+        return_code = -6;
+        goto omni_direction_experiment_cleanup;
+    }
+    heading_transaction_active = 1;
 #else
     pose = motion_pose_get();
     if (pose == RT_NULL || !pose->valid) {
@@ -250,8 +276,6 @@ static int omni_direction_experiment_run(void)
     delta_y_cm = body_fwd_cm * cos_heading - body_left_cm * sin_heading;
     target_x_cm = start_x_cm + delta_x_cm;
     target_y_cm = start_y_cm + delta_y_cm;
-#endif
-
     body_grid_unit_cm = (speed_pid_direction >= SPEED_PID_DIR_LEFT)
                             ? GRID_X_UNIT : GRID_Y_UNIT;
     short_threshold_cm_sq = (float)SHORT_BUCKET_EUCLID_MAX_GRID_SQ *
@@ -262,6 +286,7 @@ static int omni_direction_experiment_run(void)
     g_speed_pid_direction = speed_pid_direction;
     move_clear_segment_preview();
     motion_cancel_clear();
+#endif
 
 #if RTT_LOG_ENABLED
     LOG_I("[OMNI-DIR-EXP] start source=%s dir=%s dist_x100=%d variant=%s bias_x100=%d hold_x100=%d "
@@ -289,10 +314,11 @@ static int omni_direction_experiment_run(void)
 #endif
 #if MOTION_HEADING_FRAME_FIX_ENABLED
     move_result = move_by_body_offset_continuous(&body_trace);
+    return_code = (move_result == MOVE_RESULT_REACHED) ? 0 : -7;
 #else
     move_result = move_to_position_continuous(target_x_cm, target_y_cm);
-#endif
     return_code = (move_result == MOVE_RESULT_REACHED) ? 0 : -4;
+#endif
 
 omni_direction_experiment_cleanup:
     move_stop();
@@ -301,6 +327,12 @@ omni_direction_experiment_cleanup:
     g_is_long_push = 0;
     g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
     move_clear_segment_preview();
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+    if (heading_transaction_active) {
+        motion_angle_hold_release_for_manual_rotation();
+        current_angle_start_flag = 1;
+    }
+#endif
     LOG_I("[OMNI-DIR-EXP] complete dir=%s result=%s ret=%d\r\n",
           direction_name, move_result_name(move_result), return_code);
     return return_code;
@@ -1073,6 +1105,18 @@ void main(void)
   imu963ra_b_thread();  // IMU2 (第二套 IMU963RA, SPI3/B0~B3, PIT_CH3 按 IMU_GYRO_SAMPLE_US 调度)
 #endif
   target_board_offset_init(180.0f);  // 目标板安装偏移：0.0=正装, 180.0=反装180°
+#if OMNI_DIRECTION_EXPERIMENT_ENABLED && MOTION_HEADING_FRAME_FIX_ENABLED
+  if (motion_heading_source_ready()) {
+    current_angle_start_flag = 1;
+    SysAnglePID_flag = 0;
+    SysAnglePID_out = 0.0f;
+  } else {
+    current_angle_start_flag = 0;
+    SysAnglePID_flag = 0;
+    SysAnglePID_out = 0.0f;
+    LOG_I("[OMNI-DIR-EXP] heading source unavailable at boot; KEY5 remains disarmed\r\n");
+  }
+#endif
   pid_timer_thread_example();
   EnableGlobalIRQ(0);
   rt_thread_mdelay(300);

@@ -161,6 +161,10 @@ extern SpeedPidParams g_speed_pid_params_dir[4][4];
 // 按方向懒加载对应 PID 组到 4 个 PID 结构体 (软切: 只改 Kp/Ki/Kd/MaxOut, 保留 Out/Error 状态,
 //   避免切段瞬间输出跳变). 由 Pid_Init 调一次 + ISR 检测到方向变化时调.
 void speed_pid_apply_direction(int dir);
+#if OMNI_DIRECTION_EXPERIMENT_ENABLED && MOTION_HEADING_FRAME_FIX_ENABLED
+// 仅供四向实验：四轮、ramp 和反馈均静止时，按本次方向把增量 PID 历史清零。
+int speed_pid_reset_direction_at_rest(int dir);
+#endif
 
 // 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置表 [direction][wheel].
 //   wheel 顺序 LF/RF/LB/RB, 单位脉冲/5ms (与 PID Target 同帧, 直接相加).

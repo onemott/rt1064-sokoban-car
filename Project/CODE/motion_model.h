@@ -737,6 +737,9 @@ extern volatile float g_gyro_z_dps_b_shared;
 extern volatile int g_imu2_alive;
 #endif
 float motion_gyro_z_dps_get(void);
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+int motion_heading_source_ready(void);
+#endif
 extern uint8_t position_integration_enabled;
 // POSE_OBSERVER_ENABLED 宏（编译期常量），运行时不可切换。
 // g_pose_observer_switch_state 已移除，改为 POSE_OBSERVER_ENABLED 宏。
@@ -815,6 +818,10 @@ int motion_angle_turn_runtime_limit_set(int enabled);
  * velocity is exactly zero; returns -1 outside a truly stationary HOLD. */
 float motion_static_hold_error_abs_deg(void);
 void SysAnglePID_Control(float target_angle, float current_angle, float dt);
+#if OMNI_DIRECTION_EXPERIMENT_ENABLED && MOTION_HEADING_FRAME_FIX_ENABLED
+int motion_angle_hold_capture_and_reset(float raw_heading_deg);
+void motion_angle_hold_release_for_manual_rotation(void);
+#endif
 #if POSITION_LOOP_EXPERIMENT_ENABLED
 int solver_turn_to_virtual_angle(float target_angle);
 #endif
