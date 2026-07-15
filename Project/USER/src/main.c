@@ -1091,6 +1091,9 @@ void main(void)
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
   motion_body_straight_bias_init();  // PIT_CH0 启动前缓存当前固件四向 tangent 并清方向流水
 #endif
+#if BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED
+  motion_body_correction_init();     // 与 bias 独立：PIT_CH0 启动前清 correction 一拍方向流水
+#endif
 #if DRIVER_CURRENT_ADC_ENABLED
   i_loop_ctrl_init();  // 四路驱动电流 ADC: LF=B21, RF=B20, LB=B23, RB=B22
 #endif

@@ -88,7 +88,8 @@ extern "C" {
 //   若最终轮目标触发 MAX_WHEEL_RPM 饱和, 线性模型的主轴保持/精确逆不再成立。
 //   斜向请求会同时使用纵横偏置；应避免 1+tan(long)*tan(lat) 接近0，否则逆变换会放大噪声。
 //   每拍按 ramp 后实际请求选档, 末端反向回拉会切到相反方向 BIAS, 不沿用整段方向。
-//   BODY_*_CORRECTION 的历史控制/里程计选档和非对称行为本次刻意保留。
+//   BODY_*_CORRECTION 在物理方向开关开启时按 post-shear 车体 FWD/BACK/LEFT/RIGHT 同名选档；
+//   结构开关关闭时才保留历史控制/里程计非对称路径，用于逐字节回归。
 //   BIAS_DEG 是用于抵消稳定侧滑的小角度执行器逆模型, 不是车头航向偏置。
 //   参数由 MOTION_PARAMETER_VARIANT 在编译期固定为 NORMAL 或 DUCT；KEY2 只控制风扇硬件，
 //   不切换运动参数。两组都遵循同一物理坐标和正角定义。
@@ -789,6 +790,10 @@ void update_motion_ramp(void); // 周期性速度 ramp 更新函数
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
 // PIT_CH0 启动前缓存当前固件唯一一组四向 tangent，并把方向流水清为 identity。
 void motion_body_straight_bias_init(void);
+#endif
+#if BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED
+// PIT_CH0 启动前把 correction 的 pending/odometry 方向流水独立清为 identity。
+void motion_body_correction_init(void);
 #endif
 
 #if MOTION_HEADING_FRAME_FIX_ENABLED
