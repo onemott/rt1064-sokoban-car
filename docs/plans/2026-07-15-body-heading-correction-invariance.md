@@ -130,7 +130,16 @@ NaN/Inf -> 原样返回，由调用方拒绝
 
 保留 `motion_angle_normalize_deg()` 现有 shortest-error 分支点，不与 frame helper 合并。
 
-**Step 2: 建共享正反变换**
+**Step 2: 建共享 frame trig 与 physical 正反变换**
+
+先建立只负责 canonical heading 和同一组正余弦的内部 helper：
+
+```c
+int motion_frame_trig_make(float raw_heading_deg, float *sin_heading, float *cos_heading);
+```
+
+所有航向几何调用先经过该 helper，但不同坐标语义仍保留各自明确的矩阵，不能把
+Solver grid/virtual 投影直接当成 physical global/body 投影。
 
 ```c
 int motion_body_to_global_planar(float body_fwd, float body_left,
@@ -141,7 +150,8 @@ int motion_global_to_body_planar(float global_x, float global_y,
                                  float *body_fwd, float *body_left);
 ```
 
-两者先取得 canonical frame heading，再沿用当前 `my_sin/my_cos`。非有限输入返回 0，输出不写；正常返回 1。
+两者通过 `motion_frame_trig_make()` 取得 canonical frame heading，并沿用当前
+`my_sin/my_cos`。非有限输入返回 0，并把调用方要求的输出初始化为 0；正常返回 1。
 
 矩阵保持当前物理约定：
 
@@ -153,15 +163,31 @@ fwd  = global_x*sin(theta) + global_y*cos(theta)
 left = global_x*cos(theta) - global_y*sin(theta)
 ```
 
-**Step 3: 替换现有三处航向坐标调用**
+**Step 3: 按各自坐标契约替换三处航向调用**
 
-1. `motion_project_dxdy_to_body()`：先 canonicalize physical `current_angle`，再派生 virtual heading=`physical+g_target_board_offset_deg`，最后调用共享矩阵。
-2. `global_to_robot_vel()`：改为共享 global-to-body helper；其调用点和 legacy 正负号不改。
+1. `motion_project_dxdy_to_body()`：改为返回成功/失败；先 canonicalize physical
+   `current_angle`，再派生 virtual heading=`physical+g_target_board_offset_deg`，但保留现有
+   grid/virtual 公式与符号逐项不动：
+
+   ```text
+   v_fwd  = dy*sin(alpha_virtual) - dx*cos(alpha_virtual)
+   v_left = dy*cos(alpha_virtual) + dx*sin(alpha_virtual)
+   ```
+
+   它只复用 `motion_frame_trig_make()`，不能把 `(dx,dy)` 直接喂 physical
+   `motion_global_to_body_planar()`。失败时输出归零，方向 helper 返回确定的 FORWARD 兜底；
+   实际位置动作还必须由 pose heading 有限值守卫拒绝，不能带该兜底启动。
+2. `global_to_robot_vel()`：改为返回成功/失败并调用 physical global-to-body helper；其
+   legacy 正负号不改。位置环失败时设置确定的 ABORTED 结果、清零命令并退出；PWA 镜像
+   失败时保持零输出；其他调用点逐个处理返回值。
 3. OMNI body-to-world 目标：不再在 `main.c` 手写 `my_sin/my_cos`。
+
+`move_to_position_internal()` 的入口与循环都增加 `pose->theta_deg` 有限值检查，防止
+方向 helper 的确定兜底掩盖失效航向。
 
 PoseObserver 的 `observer_integrate_xy()` 继续使用现有 `sinf/cosf`，第一批不扩大正常路径浮点变化。
 
-**Step 4: 增加 OMNI 正式链包装 API**
+**Step 4: 增加 OMNI 单快照准备与正式链包装 API**
 
 在 `OMNI_DIRECTION_EXPERIMENT_ENABLED` 编译边界内增加：
 
@@ -175,12 +201,19 @@ typedef struct {
     float frame_heading_deg;
 } MotionBodyOffsetTrace;
 
-MoveResult move_by_body_offset_continuous(float body_fwd_cm,
-                                          float body_left_cm,
-                                          MotionBodyOffsetTrace *trace);
+int motion_body_offset_prepare(float body_fwd_cm,
+                               float body_left_cm,
+                               MotionBodyOffsetTrace *trace);
+MoveResult move_by_body_offset_continuous(const MotionBodyOffsetTrace *trace);
 ```
 
-包装 API 原子复制 pose x/y 与 raw heading，以 canonical frame heading 生成世界目标，然后原样调用 `move_to_position_continuous()`。不得新建第二套位置控制器。
+`motion_body_offset_prepare()` 是唯一快照点：在一个临界区内复制 pose x/y 与 raw heading，
+以 canonical frame heading 生成世界目标并填满 trace。随后 HOLD setpoint、日志和 move wrapper
+都只消费该 trace；`move_by_body_offset_continuous()` 不得再次读取 pose/current_angle，只把
+trace 中的目标原样交给 `move_to_position_continuous()`。不得新建第二套位置控制器。
+
+prepare 发现 pose/raw/frame 非有限或无效时返回 0；main 进入统一 cleanup，不开启 HOLD、
+不下发移动命令。
 
 **Step 5: 静态验证健康域与周期域**
 
@@ -213,13 +246,18 @@ Commit: `fix(motion): 统一航向坐标帧与车体位移变换`
 
 **Step 1: OMNI 固件在 IMU ready 后武装航向**
 
-在 IMU 初始化完成、全局中断开启前，仅当 `OMNI_DIRECTION_EXPERIMENT_ENABLED=1`：
+在 IMU 初始化完成、全局中断开启前，仅当 `OMNI_DIRECTION_EXPERIMENT_ENABLED=1` 且当前
+编译航向源 ready：
 
 ```text
 current_angle_start_flag = 1
 SysAnglePID_flag = 0
 SysAnglePID_out = 0
 ```
+
+新增 `motion_heading_source_ready()`，IMU1-only 检查 `g_imu1_alive`、IMU2-only 检查
+`g_imu2_alive`、FUSION 接受任一存活源。若 source 未 ready，则保持未武装；OMNI KEY5
+必须拒绝本次动作，不能把有限的默认 `0` 当成有效航向。
 
 不修改全局 `flag=0` 的历史“回写默认航向”语义，避免影响正式 KEY5/校准调用点。
 
@@ -255,6 +293,7 @@ int speed_pid_reset_direction_at_rest(int direction);
 - 用所选方向当前参数重新 `PID_Incremental_Init()` 四轮；
 - 清 `s_prev_speed_target`、`s_speed_applied_pwm`、autozero dwell、static-FF HOLD latch；
 - 将已应用方向同步为本次 direction；
+- 在同一临界区把 LF/RF/LB/RB 四路硬件 PWM 立即写 0，不能等下一拍才落地；
 - 不清编码器累计位置，不开启全局 autozero，不影响正式段间 bumpless 路径。
 
 条件不满足返回失败，OMNI 本次拒绝启动。
@@ -267,10 +306,10 @@ Begin 统一顺序：
 消费并清方向 latch
 设置 bucket / g_speed_pid_direction
 确认并复位静止轮速 PID
-原子捕获 raw/frame heading 与 pose
-重置并开启当前 HOLD
-生成世界目标
-调用正式 move_to_position_continuous
+唯一一次 prepare：原子捕获 raw/frame heading 与 pose，并生成世界目标 trace
+以 trace.raw_heading 重置并开启当前 HOLD
+以同一 trace 记录诊断
+wrapper 只消费 trace.target 并调用正式 move_to_position_continuous
 ```
 
 End 统一顺序：
@@ -348,6 +387,10 @@ PIT 顺序保持：生成新轮目标并发布 pending；`update_position()` 消
 
 若 selection 对某轴为 identity，而编码器仍有该轴运动，则回退到该轴实测 physical 符号，覆盖停车余速和外力拖动。
 
+新增独立 `motion_body_correction_init()`，只负责把 correction pending/odometry selection
+初始化为 identity。`main.c` 分别按两个开关调用 correction init 与 bias init，不能让
+correction 流水依赖 `BODY_STRAIGHT_BIAS_CORRECTION_ENABLED=1` 才完成初始化。
+
 **Step 4: 里程计侧按同一 physical selection 乘 correction**
 
 ```text
@@ -363,7 +406,12 @@ wheel encoder
 **Step 5: 同步 PWA 轮目标镜像和 direct-wheel 防御路径**
 
 - PWA 纯计算 helper 复用 physical correction 计算，但不得发布 selection。
-- direct-wheel API 发布 correction identity；其当前无活调用者，不宣称支持未来异步完整流水。
+- direct-wheel API 分别按 BIAS/CORRECTION 开关发布各自 identity；其当前无活调用者，不宣称支持未来异步完整流水。
+- `update_motion_state()` 的“即时轮目标 + pending selection”临界区条件改为
+  `BODY_STRAIGHT_BIAS_CORRECTION_ENABLED || BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED`，
+  保证 bias 关闭、correction 开启时轮目标和 correction selection 仍不会被 PIT 撕开。
+- 所有初始化、identity 发布和原子提交边界必须支持三种组合：
+  `BIAS=1/CORRECTION=0`、`BIAS=0/CORRECTION=1`、`BIAS=1/CORRECTION=1`。
 
 **Step 6: 4 项提交核对**
 
@@ -405,6 +453,7 @@ Commit: `fix(motion): 按物理车体方向统一 correction 选档`
 3. 临时 IMU1-only + DUCT。
 4. 临时 FUSION + DUCT。
 5. 临时 OMNI=0 + BODY bias=1 + DUCT：正式比赛路径。
+6. 临时 BODY bias=0 + physical correction=1 + OMNI=0 + DUCT：证明 correction 流水不依赖 bias。
 
 所有构建要求 `0 Error(s), 0 Warning(s)`；最终恢复 IMU2-only、OMNI=1、两个新开关=1，并再次全量重建 DUCT。
 
@@ -452,4 +501,3 @@ git log --oneline --decorate main..HEAD
 **Step 7: 提交文档收口**
 
 Commit: `docs(motion): 记录航向不变性与 correction 修复验证`
-
