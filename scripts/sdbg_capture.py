@@ -14,6 +14,102 @@ import serial
 
 
 ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+CAR_DEST_RE = re.compile(r"\bcar=\([^)]*\)->\((-?\d+),(-?\d+)\)")
+BOXES_RE = re.compile(r"\sboxes=(.*?)\s+bombs=")
+ACTIVE_BOX_RE = re.compile(r"[^,\s]+@\((-?\d+),(-?\d+)\):on\b")
+AI_HEADER_RE = re.compile(
+    r"\[SDBG_AI\]\s+schema=v1.*?\bmap=(\d+):(\S+).*?\bsolved=(\d+)"
+    r".*?\bframes=(\d+).*?\bmoves=(\d+).*?\btruncated=(\d+)",
+    re.S,
+)
+AI_STEP_RE = re.compile(
+    r"\[SDBG_AI\]\s+step=(\d+)/(\d+)\s+action=(\S+)\s+obj=(\S)\s+"
+    r"move=(\S+)\s+car=\((-?\d+),(-?\d+)\)->\((-?\d+),(-?\d+)\)"
+)
+BOX_TOKEN_RE = re.compile(
+    r"([^,\s])@\((-?\d+),(-?\d+)\):(on|done):v(\d+):r([^,\s])"
+)
+BOMB_TOKEN_RE = re.compile(r"\*@\((-?\d+),(-?\d+)\)")
+TARGET_TOKEN_RE = re.compile(
+    r"([^,\s])@\((-?\d+),(-?\d+)\):v(\d+):r([^,\s])"
+)
+
+
+def _section(text: str, start: str, end: str) -> str:
+    match = re.search(rf"\s{start}=(.*?)\s{end}=", text, re.S)
+    return match.group(1) if match else ""
+
+
+def _canonical_tokens(section: str, pattern: re.Pattern[str]) -> str:
+    tokens = ["".join(match.groups()) for match in pattern.finditer(section)]
+    if tokens:
+        return ",".join(tokens)
+    return "none" if "none" in section else "invalid"
+
+
+def canonicalize_ai_replay(text: str) -> str:
+    header = AI_HEADER_RE.search(text)
+    if not header:
+        return ""
+    lines = [
+        "[SDBG_AI] schema=v1 "
+        f"map={header.group(1)}:{header.group(2)} solved={header.group(3)} "
+        f"frames={header.group(4)} moves={header.group(5)} truncated={header.group(6)}"
+    ]
+    steps = list(AI_STEP_RE.finditer(text))
+    for index, step in enumerate(steps):
+        chunk_end = steps[index + 1].start() if index + 1 < len(steps) else len(text)
+        chunk = text[step.start():chunk_end]
+        boxes = _canonical_tokens(_section(chunk, "boxes", "bombs"), BOX_TOKEN_RE)
+        bombs = _canonical_tokens(_section(chunk, "bombs", "targets"), BOMB_TOKEN_RE)
+        targets_match = re.search(r"\stargets=(.*?)\sstatus=", chunk, re.S)
+        targets = _canonical_tokens(
+            targets_match.group(1) if targets_match else "", TARGET_TOKEN_RE
+        )
+        lines.append(
+            "[SDBG_AI] "
+            f"step={step.group(1)}/{step.group(2)} action={step.group(3)} "
+            f"obj={step.group(4)} move={step.group(5)} "
+            f"car=({step.group(6)},{step.group(7)})->"
+            f"({step.group(8)},{step.group(9)}) "
+            f"boxes={boxes} bombs={bombs} targets={targets}"
+        )
+    return "\n".join(lines)
+
+
+def canonical_ai_is_complete(replay: str) -> bool:
+    lines = replay.splitlines()
+    if not lines or any("invalid" in line for line in lines):
+        return False
+    frames_match = re.search(r"\bframes=(\d+)", lines[0])
+    return bool(frames_match and len(lines) - 1 == int(frames_match.group(1)))
+
+
+def count_car_box_overlaps(ai_lines: list[str]) -> int:
+    overlaps = 0
+    for line in ai_lines:
+        car_match = CAR_DEST_RE.search(line)
+        boxes_match = BOXES_RE.search(line)
+        if not car_match or not boxes_match:
+            continue
+        car = (int(car_match.group(1)), int(car_match.group(2)))
+        active_boxes = {
+            (int(match.group(1)), int(match.group(2)))
+            for match in ACTIVE_BOX_RE.finditer(boxes_match.group(1))
+        }
+        if car in active_boxes:
+            overlaps += 1
+    return overlaps
+
+
+def find_abnormal_markers(text: str) -> list[str]:
+    checks = [
+        ("#FATAL#", re.compile(r"#FATAL#|\bfatal\b", re.I)),
+        ("stuck", re.compile(r"#STUCK#|\bstuck\b", re.I)),
+        ("abort", re.compile(r"#ABORT#|\babort(?:ed)?\b", re.I)),
+        ("assertion", re.compile(r"\bassertion\b", re.I)),
+    ]
+    return [label for label, pattern in checks if pattern.search(text)]
 
 
 def parse_indices(spec: str, count: int) -> list[int]:
@@ -78,9 +174,9 @@ class FinshSerial:
         return ANSI_RE.sub("", text), expected.search(text) is not None
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--port", default="COM8")
+    parser.add_argument("--port", default="COM12")
     parser.add_argument("--baud", type=int, default=115200)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--count", type=int, default=47)
@@ -88,7 +184,11 @@ def main() -> int:
     parser.add_argument("--load-timeout", type=float, default=8.0)
     parser.add_argument("--solve-timeout", type=float, default=90.0)
     parser.add_argument("--capture-ai", action="store_true")
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> int:
+    args = build_parser().parse_args()
 
     args.output.mkdir(parents=True, exist_ok=True)
     shell = FinshSerial(args.port, args.baud)
@@ -164,12 +264,9 @@ def main() -> int:
             moves_match = re.search(r"Replay frames:\s*(\d+),\s*moves:\s*(\d+)", raw)
             solved_match = re.search(r"Solved\s*:\s*(YES|NO)", raw, re.I)
             active_boxes = len(re.findall(r"^\s+\[[^\]]+\].*\bactive\s*$", info_text, re.M))
-            ai_lines = [
-                line.strip()
-                for line in ai_text.splitlines()
-                if line.strip().startswith("[SDBG_AI]")
-            ]
-            ai_replay = "\n".join(ai_lines)
+            ai_replay = canonicalize_ai_replay(ai_text)
+            ai_lines = ai_replay.splitlines()
+            ai_canonical_ok = canonical_ai_is_complete(ai_replay)
             if ai_lines:
                 final_step = next(
                     (line for line in reversed(ai_lines) if " step=" in line), ""
@@ -183,6 +280,7 @@ def main() -> int:
                 "solve_ended": solve_ok,
                 "info_ok": info_ok,
                 "ai_ok": ai_ok if args.capture_ai else None,
+                "ai_canonical_ok": ai_canonical_ok if args.capture_ai else None,
                 "ai_sha256": hashlib.sha256(ai_replay.encode("utf-8")).hexdigest().upper()
                 if ai_replay else None,
                 "solved": solved_match.group(1).upper() if solved_match else None,
@@ -191,6 +289,8 @@ def main() -> int:
                 "elapsed_ms": int(elapsed_match.group(1)) if elapsed_match else None,
                 "frames": int(moves_match.group(1)) if moves_match else None,
                 "moves": int(moves_match.group(2)) if moves_match else None,
+                "abnormal_markers": find_abnormal_markers(raw + "\n" + ai_text),
+                "car_box_overlap_count": count_car_box_overlaps(ai_lines),
             }
             summary["maps"].append(item)
             print(json.dumps(item, ensure_ascii=False), flush=True)
@@ -212,7 +312,9 @@ def main() -> int:
     return 0 if all(
         item["solve_ended"] and item["solved"] == "YES" and
         item["active_boxes_final"] == 0 and
-        (not args.capture_ai or item["ai_ok"])
+        not item["abnormal_markers"] and
+        item["car_box_overlap_count"] == 0 and
+        (not args.capture_ai or (item["ai_ok"] and item["ai_canonical_ok"]))
         for item in summary["maps"]
     ) else 1
 
