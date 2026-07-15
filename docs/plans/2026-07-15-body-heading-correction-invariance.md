@@ -352,6 +352,7 @@ Commit: `fix(motion): 隔离四向实验航向与 PID 初态`
 **Files:**
 - Modify: `Project/CODE/motion_model.c`
 - Modify: `Project/CODE/motion_model.h`
+- Modify: `Project/USER/src/main.c`
 
 **Step 1: 将物理 body 类型和方向 bit 扩为 correction/bias 共用基础设施**
 
@@ -361,7 +362,9 @@ Commit: `fix(motion): 隔离四向实验航向与 PID 初态`
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED || BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED
 ```
 
-BIAS tangent、shear 和 inverse-shear 状态仍只在 BIAS 开关内编译。
+BIAS tangent、shear 和 inverse-shear 状态仍只在 BIAS 开关内编译。同步修正
+`motion_model.h/.c` 中“刻意保留历史非对称选档”等旧注释，使注释明确区分
+新物理选档路径与结构开关关闭时保留的 legacy 路径。
 
 **Step 2: 控制侧按 post-shear physical 分量选择 correction**
 
