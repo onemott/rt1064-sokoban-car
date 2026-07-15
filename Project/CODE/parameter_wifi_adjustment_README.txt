@@ -511,7 +511,8 @@
      - 行顺序: FORWARD / BACKWARD / LEFT / RIGHT
      - 列顺序: LF / RF / LB / RB
      - 单位: PWM 幅值；只填非负数，代码按该轮 ref_target 自动添加正负号
-     - 当前默认 4x4 全 0，等价于未启用补偿；平移问题先只填写 LEFT / RIGHT 两行
+     - 当前 NORMAL/DUCT 两个固件变体的 4x4 初值均为 100.0f（保持 6440874）；
+       全 0 等价于未启用补偿，只用于下方临时纯 PID 基线
   2. 结构开关:
      - SPEED_STATIC_FF_ENABLED=1: 编译静摩擦前馈结构；全零参数仍无行为变化
      - SPEED_STATIC_FF_TUNING_ENABLED=0: PID 独占调参时绕开补偿，先测纯 PID 基线

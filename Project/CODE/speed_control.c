@@ -22,8 +22,8 @@ ALIGN(RT_ALIGN_SIZE)
  *           靠末段 ABS 正交精修收尾。
  *
  * 调参指南（Kff 必须先验证物理可达性再加大,别照搬 PID 参数的量级）：
- *   g_speed_ff_gain : 0 → 1(默认,已现场验证)→ 2(若仍欠推)
- *   g_speed_cc_gain : 0 → 0.10(默认)→ 0.15(v0 写法作用较温和,可上探,>0.20 易抖)
+ *   g_speed_ff_gain : 当前 0.5；若重新启用 FF，应从 0 逐步恢复并验证物理可达性
+ *   g_speed_cc_gain : 当前 0.0；若重新启用 CC，可从 0.10 起测，>0.20 易抖
  * 紧急逃生：把任一全局改成 0 重编即可单独关掉那项,不用动结构。
  * 调参模式 (PID_TUNING_EXCLUSIVE_ENABLED) 下所有增强自动绕开,避免干扰单轮辨识。
  * ================================================================== */
@@ -39,15 +39,15 @@ ALIGN(RT_ALIGN_SIZE)
                                               *   物理可达,这个 cap 是关键安全网。 */
 #define SPEED_BRAKE_FF_SCALE    (0.0f)      /* 刹车方向 FF 缩放系数 (0.0~1.0)
                                               *   0.0 = 刹车时彻底关 FF,只让 PID 干
-                                              *   0.3 = 刹车时用 30% FF 帮忙 (默认)
+                                              *   0.3 = 刹车时用 30% FF 帮忙 (可选)
                                               *   1.0 = 加速/刹车用同 Kff
                                               *
                                               * 【v2 崩溃教训】update_motion_ramp 有
                                               *   2.5x 刹车 boost,ref_target 砸得比
                                               *   加速猛,FF 在刹车方向帮倒忙,Out 在
                                               *   ±MaxOut 之间反复跳 → 死循环震荡。
-                                              *   默认 0.3 留点 FF 帮忙,如果还抖:
-                                              *   先 0.0,再 0(全关 SPEED_FF_ENABLED)。 */
+                                              *   当前 0.0 彻底关闭刹车 FF；若重新启用后抖动，
+                                              *   先恢复 0.0,再全关 SPEED_FF_ENABLED。 */
 
 /* 2026-06-02: 单纯前进后退时关 CC.
  *   用户观察: 直行/后退时 CC (对角线对均值同步锚) 偶尔让车抖.
@@ -90,7 +90,8 @@ ALIGN(RT_ALIGN_SIZE)
 /* 2026-07-13 [speed-static-ff] 逐方向、逐轮静摩擦 PWM 前馈.
  *   注入点位于增量式速度 PID 之后、电机 PWM 之前，不改变轮速 Target:
  *     applied_pwm = PID_out + accel_ff + sign(ref_target) * static_ff_pwm.
- *   参数是非负 PWM 幅值，目标为 0 时不注入。默认 4x4 全 0，运行行为不变。
+ *   参数是非负 PWM 幅值，目标为 0 时不注入。当前 4x4 初值均为 100.0f；
+ *   将对应项置 0 可关闭该轮该方向的补偿。
  *   PID 独占调参默认绕开；测完纯 PID 后，可临时打开 TUNING_ENABLED 对比起步同步。 */
 #define SPEED_STATIC_FF_ENABLED         (1)  /* 结构总开关；表全 0 时无行为变化 */
 #define SPEED_STATIC_FF_TUNING_ENABLED  (0)  /* 1=KEY4 速度阶跃也注入；0=调参模式保持纯 PID */
@@ -122,8 +123,8 @@ float speed_max_out = 8000.0f; /* 最大输出限幅，单位：脉冲/5ms */
 
 /* 2026-07-01 [speed-pid-4way] 4 向方向档速度 PID 参数表 [direction][wheel].
  *   wheel 顺序: LF/RF/LB/RB. direction 用 SPEED_PID_DIR_* (motion_model.h).
- *   默认 4 组全等 → 任一方向行为完全一致 (零回归). 烧板验证 4 组等价后, 按方向分别
- *   调参 (典型: 横向辊摩擦大可能需更大 Kp; 后退/右移因重心/接线不对称可能需独立整定).
+ *   当前 FWD/BACK 两行相同，LEFT/RIGHT 保留各自实测差异；四个方向均独立存储，
+ *   后续只按对应方向继续整定。
  *   改本表对应行的 4 个 {kp,ki,kd,max_out} 重编译即生效.
  *   消费: speed_pid_apply_direction 按 g_speed_pid_direction 把对应行装进 4 个 PID 结构体;
  *         speed_pid_get_params 返回当前生效方向行 (供 pid_tuning snapshot 显示). */

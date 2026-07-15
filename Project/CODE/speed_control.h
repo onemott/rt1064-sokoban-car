@@ -154,7 +154,7 @@ extern float speed_max_out;
 
 // 2026-07-01 [speed-pid-4way] 4 向方向档速度 PID 参数表 — 索引 [direction][wheel],
 //   wheel 顺序 LF/RF/LB/RB. direction 用 SPEED_PID_DIR_* (motion_model.h).
-//   默认 4 组全等 = 当前单组值 → 零行为变化, 烧板后按方向分别调参.
+//   当前 FWD/BACK 两行相同，LEFT/RIGHT 保留各自实测差异；四个方向均独立存储.
 //   speed_pid_get_params 返回当前生效方向行 (s_speed_pid_dir_applied 守卫).
 //   [4] 用字面量而非 SPEED_PID_DIR_COUNT, 避免本头被未含 motion_model.h 的 TU 直接包含时编译失败.
 extern SpeedPidParams g_speed_pid_params_dir[4][4];
@@ -170,7 +170,7 @@ extern float g_speed_setpoint_bias_dir[4][4];
 
 // 2026-07-13 [speed-static-ff] 逐方向、逐轮静摩擦 PWM 前馈表 [direction][wheel].
 //   行顺序 FORWARD/BACKWARD/LEFT/RIGHT，列顺序 LF/RF/LB/RB，单位 PWM。
-//   参数填非负幅值，实际符号跟随该轮 Target；默认全 0，不改变当前行为。
+//   参数填非负幅值，实际符号跟随该轮 Target；当前 16 项初值均为 100.0f，置 0 可关闭对应项。
 extern float g_speed_static_ff_pwm[4][4];
 /* Static HOLD feedforward hysteresis, in degrees. The gate is enabled only
  * when exit_deg > enter_deg > 0; zero defaults preserve current behavior. */
@@ -179,7 +179,7 @@ extern float g_speed_static_ff_hold_exit_deg;
 int speed_static_ff_hold_gate_is_blocked(void);
 
 /* 速度环增强：前馈增益 + 交叉耦合增益 (2026-06-02)
- * 调参起步：g_speed_ff_gain=10.0f, g_speed_cc_gain=0.15f
+ * 当前源码初值：g_speed_ff_gain=0.5f, g_speed_cc_gain=0.0f；两个结构总开关均为 0
  * 详见 speed_control.c 顶部注释 */
 extern float g_speed_ff_gain;
 extern float g_speed_cc_gain;
