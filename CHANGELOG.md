@@ -1,5 +1,26 @@
 # Changelog
 
+## fast_solve COM12 回归门禁 - 2026-07-16
+
+### Changed
+
+- 在 `fast_solve` 分支启用结构性开关 `SDBG_ENABLED=1`，恢复 47 图 FinSH 回归入口；未修改
+  `semantic_solver_port`、运动控制执行器或任何速度、PID、碰撞距离和底盘参数。
+- `scripts/sdbg_capture.py` 默认串口改为 COM12，新增异常标记、最终活动箱、逐帧车箱重叠和
+  AI schema 完整性检查。路径哈希改为结构化规范化哈希，避免异步显示日志插入串口行造成假回归。
+- 新增 `scripts/verify_fast_solve.py`、12 项单元测试和五图独立基线哈希；冷启动参考值按上限验收，
+  帧数、步数和路径哈希保持精确比较。
+
+### Verification
+
+- ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 强制全量 Rebuild：
+  `Code=524024, RO=44892, RW=1100, ZI=2933684`，`0 Error(s), 0 Warning(s)`。
+- 每次重新烧录后在 COM12 独立运行：`map_1=478 ms`、`map_2=447 ms`、
+  `map_9=1042/1016 ms`、`map_11=1037 ms`、`map_24=443 ms`；帧/步分别保持
+  `74/73`、`64/63`、`102/101`、`72/71`、`45/44`。
+- 六次运行全部完整求解，无异常、活动箱残留或车箱重叠；规范化 AI SHA-256 均与独立
+  `41072d2/a3e45a7` 基线一致。优化差异静态扫描未发现地图编号、固定坐标或离线预解分支。
+
 ## 观察碰撞距离按对象独立配置 - 2026-07-16
 
 ### Changed

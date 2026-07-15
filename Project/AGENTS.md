@@ -51,6 +51,18 @@
 
 ## Known Problems and Lessons
 
+### 2026-07-16: fast_solve migration verification and SDBG regression gate
+
+结论：`new_rount_plan/semantic_solver_port.{cpp,h}` 与已验证的 `a3e45a7` 规划器逐字节一致；当前 `Project` 已包含该规划算法，并继续保留后续拆分的箱子/目的地观察碰撞参数、运动执行器和全部底盘参数。`fast_solve` 分支不覆盖 `semantic_solver_port`，只把结构性开关 `SDBG_ENABLED` 恢复为 1，并补充可重复执行的 COM12 捕获与验收工具。
+
+计时口径：每张地图测试前重新下载同一 AXF，下载日志必须包含 `Erase Done`、`Programming Done`、`Application running`；`TOTAL elapsed_ms` 包含地图解析和全部预处理。历史结果 `map_1=490`、`map_2=460`、`map_9=1049`、`map_11=1069`、`map_24=458 ms` 作为冷启动上限，不作为逐毫秒等值断言。板上调度和存储器状态会产生小幅抖动；重复稳定性使用帧数、步数和规范化 AI 路径哈希判断。
+
+本次 COM12 独立冷启动结果：`map_1=478 ms`（74/73 frames/moves）、`map_2=447 ms`（64/63）、`map_9=1042/1016 ms`（两次均为 102/101）、`map_11=1037 ms`（72/71）、`map_24=443 ms`（45/44）。六次运行均完整求解、AI schema 完整、无 abort/stuck/fatal/assertion、无 active 箱残留、无车辆与 active 箱重叠；五张图的规范化 AI SHA-256 均与独立烧录的 `41072d2/a3e45a7` 基线一致。基线见 `tests/fast_solve_ai_baseline.json`，总验收入口为 `scripts/verify_fast_solve.py`。
+
+工具规则：`scripts/sdbg_capture.py` 默认使用 COM12，并从 schema、动作、车辆位置及箱/弹/目标状态生成规范化路径哈希。异步 `[ALARM_DISPLAY]` 等串口日志不得进入路径身份；若无法解析全部 frame，捕获必须失败。ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 强制全量 Rebuild 为 `Code=524024, RO=44892, RW=1100, ZI=2933684`、`0 Error(s), 0 Warning(s)`。
+
+源码审计：`a3e45a7` 优化差异没有新增 `map_N`、`sdbg_maps[]`、默认地图分支或固定坐标条件；子任务缓存按运行时障碍编码、起点、目标、车辆位置和任务类型命中，mobility 也只按当前物理障碍预计算。不存在地图特例、固定坐标决策或离线预解。
+
 ### 2026-07-16: Semantic path planning exceeded the three-second budget
 
 症状：`map_9` 冷启动求解耗时为 8171 ms，动作回放为 94 frames / 93 moves。功能路径正确，但求解耗时远超 3 秒目标。
