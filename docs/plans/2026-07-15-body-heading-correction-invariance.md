@@ -4,7 +4,7 @@
 
 **Goal:** 保证同一物理车体 FWD/BACK/LEFT/RIGHT 在 `theta`、`theta+180` 和任意 `theta+360*k` 下走相同方向档、偏置、correction 和控制初态，同时把 BODY correction 从 legacy 反号选档迁移为真实物理车体方向选档。
 
-**Architecture:** 保留连续积分的 raw `current_angle` 供 IMU、HOLD 和 TURN 使用，新增只供二维坐标变换消费的 canonical frame heading；所有 body/global 变换统一进入共享 API，OMNI 仍通过 `move_to_position_continuous()` 复用正式运动链。第二批在麦轮 choke point 内显式建立 physical body 适配，并用一拍方向流水让控制除法与里程计乘法消费同一物理方向 selection。
+**Architecture:** 保留连续积分的 raw `current_angle` 供 IMU、HOLD 和 TURN 使用，新增只供二维坐标变换消费的 canonical frame heading；受本问题影响的 OMNI body-to-world 与正式 world-to-body 进入共享 planar API，solver 方向投影只共享 finite/canonical 航向入口并保留原 grid/virtual 公式。OMNI 仍通过 `move_to_position_continuous()` 复用正式运动链。第二批在麦轮 choke point 内显式建立 physical body 适配，并用一拍方向流水让控制除法与里程计乘法消费同一物理方向 selection。
 
 **Tech Stack:** RT1064、RT-Thread、ARMCLANG V6.24、Keil MDK、C/C++、四主动轮麦轮运动学、IMU2-only 航向、PoseObserver。
 

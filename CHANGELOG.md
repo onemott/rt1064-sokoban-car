@@ -1,5 +1,57 @@
 # Changelog
 
+## 车体航向不变性与 Correction 物理选档 - 2026-07-15
+
+### Fixed
+
+- 修复同一车体方向在 `0/180 deg` 或 raw 航向跨 `-180/-360 deg` 后表现不一致：raw
+  `current_angle` 继续连续积分；受本问题影响的 OMNI body-to-world、正式 world-to-body、
+  solver 方向投影三处入口统一消费有限、canonical 的 frame heading。健康 `[-180,+180]`
+  输入保持原浮点运算顺序，越界角不再进入错误三角近似区。
+- 修复 OMNI 首次 KEY5 前不积分、实验结束后旧 HOLD 继续干预手动旋车、HOLD/四轮增量 PID
+  历史跨方向继承的问题。IMU source ready 后即武装积分；每次动作以唯一位姿/航向快照原子
+  捕获 HOLD，并只在四轮静止时按本次物理方向清零实验 PID 初态，结束统一释放 HOLD。
+- 修复 BODY correction 的控制/里程计非对称：旧控制除法按 legacy 反号选档，导致物理
+  FWD/BACK/LEFT/RIGHT 分别误用 BACK/FWD/RIGHT/LEFT；新路径在 bias 剪切后按真实
+  physical 分量选择同名 correction，里程计消费同一拍 selection 做乘法后再 inverse shear。
+
+### Changed
+
+- 增加 `MOTION_HEADING_FRAME_FIX_ENABLED` 与
+  `BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED` 两个结构开关；OMNI body offset 与正式
+  world-to-body 共用 planar 变换 API，solver 方向投影只共用有限值守卫和 canonical heading，
+  继续保留原 grid/virtual 投影公式。正式动作/OMNI 变换失败时 ABORT 并保持零输出；solver
+  纯方向 helper 保留确定的 FORWARD 返回值，但非法 pose 会在实际位置动作入口被拒绝，不能
+  带兜底启动。
+- correction 使用独立 `pending/odometry selection`：5ms 控制拍发布新轮目标的 post-shear
+  物理方向，当前编码器帧先消费旧 selection，完成后才晋升；identity 轴存在实测余速时只按
+  该轴编码器物理符号回退。PWA 只复用纯计算，不发布状态；direct-wheel 发布 identity。
+- correction 与 straight-bias 分别初始化，支持 `bias=1/correction=0`、`0/1`、`1/1` 三种
+  编译组合；`update_motion_state()` 的轮目标与 selection 提交边界同步覆盖两套结构。
+
+### Preserved
+
+- 未修改任何 BODY/DUCT correction、straight-bias、PID、profile、FF/CC、MAX、deadband、
+  距离、涵道 PWM 或 `target_board_offset=180 deg` 数值；DUCT 仍由
+  `nor_sdram_zf_dtcm_v6_duct` 编译期固定参数，KEY2 只控制涵道硬件。
+- 不修改麦轮公式、`speed_set()` 极性、ABS/PoseObserver、Solver row/col、TURN/HOLD 参数、
+  Classic/Semantic/Bomb executor 或正式段间 bumpless 软切。新增日志只走 `LOG_I`；当前
+  `RTT_LOG_ENABLED=0` 时编译删除。
+- 两个新开关同时为 0 时，DUCT Program Size 回到基线 `456444/48936/1116/2896804`；AXF、
+  map、`motion_model.o`、`speed_control.o` SHA-256 与 `abddb62` 未修改基线逐字节一致。
+
+### Verification
+
+- ARMCLANG V6.24 全量 Rebuild 全部 `0 Error(s), 0 Warning(s)`：最终 DUCT/IMU2/OMNI-on
+  `460764/48952/1116/2896804`；NORMAL `460764/48952/1116/2896804`；IMU1-only DUCT
+  `460444/48816/1116/2896804`；FUSION DUCT `462884/48952/1116/2896804`。
+- 正式路径组合：OMNI-off/bias-on/correction-on 为 `457324/48908/1116/2896804`；
+  OMNI-off/bias-off/correction-on 为 `455548/48908/1116/2896804`；correction-off/bias-on
+  回到 Task 3 的 `460436/48952/1116/2896804`。
+- 最终 DUCT AXF SHA-256=`7AFADD2E...488DD82`，`motion_model.o`=`D937E701...7C8833`，
+  `speed_control.o`=`9F3D0114...BF735`，map=`E5207B61...65627`。独立源码审查与
+  `git diff --check` 通过；按项目边界未烧录、未运行车上脚本或仿真，待用户完成 DUCT 实板矩阵。
+
 ## 涵道编译期双固件完整运动参数变体 - 2026-07-14
 
 ### Added
