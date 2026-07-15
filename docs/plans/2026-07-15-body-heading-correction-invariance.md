@@ -174,8 +174,15 @@ left = global_x*cos(theta) - global_y*sin(theta)
    v_left = dy*cos(alpha_virtual) + dx*sin(alpha_virtual)
    ```
 
-   它只复用 `motion_frame_trig_make()`，不能把 `(dx,dy)` 直接喂 physical
-   `motion_global_to_body_planar()`。失败时输出归零，方向 helper 返回确定的 FORWARD 兜底；
+   为保持健康域逐位等价，先只 canonicalize raw physical heading：raw 已在
+   `[-180,+180]` 时原样返回，然后仍按旧顺序计算
+   `alpha_virtual=physical+g_target_board_offset_deg`，并把这个 `0..360` 范围的 virtual
+   角直接送入现有 `my_sin/my_cos`；不得对 virtual heading 再做 frame wrap。例如 raw=90
+   时必须继续以 270 度进入旧三角路径，不能改成 -90 度。只有 raw physical 越界时，
+   `physical=wrap_frame(raw)` 才有意改变 virtual 输入。
+
+   它不能把 `(dx,dy)` 直接喂 physical `motion_global_to_body_planar()`。失败时输出归零，
+   方向 helper 返回确定的 FORWARD 兜底；
    实际位置动作还必须由 pose heading 有限值守卫拒绝，不能带该兜底启动。
 2. `global_to_robot_vel()`：改为返回成功/失败并调用 physical global-to-body helper；其
    legacy 正负号不改。位置环失败时设置确定的 ABORTED 结果、清零命令并退出；PWA 镜像
@@ -263,7 +270,10 @@ SysAnglePID_out = 0
 
 **Step 2: 为 HOLD PID 增加显式状态所有权**
 
-把 `SysAnglePID_Control()` 内的函数静态 HOLD/TURN PID 移为 `motion_model.c` 私有模块状态，保持首次 lazy init 行为。
+仅在 `MOTION_HEADING_FRAME_FIX_ENABLED=1` 时，把 `SysAnglePID_Control()` 内的函数静态
+HOLD/TURN PID 移为 `motion_model.c` 私有模块状态，保持首次 lazy init 行为并提供 reset API。
+开关为 0 时，`#else` 必须完整保留现有函数内 static PID、初始化标志和控制流程，不能让
+模块状态、reset 符号或布局进入 OFF 产物。
 
 新增：
 
