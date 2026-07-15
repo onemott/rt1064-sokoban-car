@@ -104,7 +104,7 @@ extern "C" {
 #define DUCT_BODY_STRAIGHT_FWD_BIAS_DEG                (0.0f)
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG               (0.0f)
 #define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG               (-2.9f)
-#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG              (-1.30f)
+#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG              (-1.0f)
 
 #if MOTION_PARAMETER_VARIANT == MOTION_PARAMETER_VARIANT_DUCT
 #define MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG       DUCT_BODY_STRAIGHT_FWD_BIAS_DEG
@@ -119,12 +119,12 @@ extern "C" {
 #endif
 
 // [omni-direction-experiment] KEY5 四方向正式运动距离标定入口
-//   0 = 关闭: KEY5 继续走下方 POSITION_LOOP 实验/原发车流程。
+//   0 = 关闭:
 //   1 = 打开: KEY1→BACK, KEY3→FWD; 未按 KEY1/3 时 SWITCH3 HIGH→LEFT, LOW→RIGHT。
 //   每个方向只配置独立距离 (cm); 速度、位置 PD、bucket、ramp、HOLD 和到位退出全部走
 //   move_to_position_continuous() 正式链路及 g_profile_grid, 不保留实验专用速度。
 //   本实验必须同时打开 BODY_STRAIGHT_BIAS_CORRECTION_ENABLED, 否则标定不消费 BIAS_DEG。
-#define OMNI_DIRECTION_EXPERIMENT_ENABLED              (1)
+#define OMNI_DIRECTION_EXPERIMENT_ENABLED              (0)
 #define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM     (200.0f)
 #define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM      (200.0f)
 #define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (200.0f)
@@ -203,10 +203,10 @@ extern "C" {
 #define BODY_LEFT_CORRECTION   (0.84194f) // v_left > 0: 小车实际左移
 #define BODY_RIGHT_CORRECTION  (0.8326305f) // v_left < 0: 小车实际右移
 // DUCT 固件使用的四向车体校准系数；参数变体由刷入的固件决定，不随 KEY2 改变。
-#define DUCT_BODY_FWD_CORRECTION    ( 0.95127516f) // DUCT 固件, v_fwd > 0
-#define DUCT_BODY_BACK_CORRECTION   ( 0.9545421875f ) // DUCT 固件, v_fwd < 0
-#define DUCT_BODY_LEFT_CORRECTION   ( 0.82004956f) // DUCT 固件, v_left > 0
-#define DUCT_BODY_RIGHT_CORRECTION  ( 0.7977879f ) // DUCT 固件, v_left < 0
+#define DUCT_BODY_FWD_CORRECTION    ( 0.955966575116f) //0.95508026064f DUCT 固件, v_fwd > 0
+#define DUCT_BODY_BACK_CORRECTION   ( 0.95733899610f ) // DUCT 固件, v_fwd < 0
+#define DUCT_BODY_LEFT_CORRECTION   ( 0.828528847617f) //1.6的加速度0.83599931893f DUCT 固件, v_left > 0
+#define DUCT_BODY_RIGHT_CORRECTION  ( 0.813488283541f) //1.6的加速度0.82502836785f DUCT 固件, v_left < 0
 
 #if MOTION_PARAMETER_VARIANT == MOTION_PARAMETER_VARIANT_DUCT
 #define MOTION_ACTIVE_BODY_FWD_CORRECTION    DUCT_BODY_FWD_CORRECTION
@@ -309,10 +309,10 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_SEGMENT_SCALE_1       (1.00f)  // 第1段：近满比例吃掉当前网格误差
 #define VIS_GUIDE_SEGMENT_SCALE_2       (1.0f)  // 第2段：默认吃掉一半剩余网格误差
 #define VIS_GUIDE_SEGMENT_SCALE_3       (1.0f)  // 第3段及兜底默认沿用最后一个显式配置
-#define VIS_GUIDE_SHORT_DISTANCE_MAX_GRID (2.8f) // 整次高层视觉动作的首次有效 ABS 欧氏距离阈值(格)
-#define VIS_GUIDE_SHORT_SEGMENT_SCALE_1 (1.05) // 短距离第1段，默认继承当前系数
-#define VIS_GUIDE_SHORT_SEGMENT_SCALE_2 (VIS_GUIDE_SEGMENT_SCALE_2) // 短距离第2段，默认继承当前系数
-#define VIS_GUIDE_SHORT_SEGMENT_SCALE_3 (VIS_GUIDE_SEGMENT_SCALE_3) // 短距离第3段及兜底，默认继承当前系数
+#define VIS_GUIDE_SHORT_DISTANCE_MAX_GRID (2.0f) // 整次高层视觉动作的首次有效 ABS 欧氏距离阈值(格)
+#define VIS_GUIDE_SHORT_SEGMENT_SCALE_1 (1.1) // 短距离第1段
+#define VIS_GUIDE_SHORT_SEGMENT_SCALE_2 (VIS_GUIDE_SEGMENT_SCALE_2) // 短距离第2段
+#define VIS_GUIDE_SHORT_SEGMENT_SCALE_3 (VIS_GUIDE_SEGMENT_SCALE_3) // 短距离第3段及兜底
 #define VIS_GUIDE_SEGMENT_ARRIVAL_1    (0.10f) // 第1段到位+轴锁释放阈值(格)
 #define VIS_GUIDE_SEGMENT_ARRIVAL_2    (0.10f) // 第2段到位+轴锁释放阈值(格)
 #define VIS_GUIDE_SEGMENT_ARRIVAL_3    (0.10f) // 第3段及兜底到位+轴锁释放阈值(格)
@@ -355,7 +355,7 @@ extern float g_brake_acc_boost_angular;
 //   改动范围: solver 两处切桶判定 (semantic_solver_port.cpp:5117-5128 / 5600-5611)
 //     + serial_uart.c 发车段 (2490+). 失败清理路径 (5670-5735 强制 NORMAL) 不动.
 //   未来加斜向 solver action 类型时, 本阈值会自动覆盖 (无需再改).
-#define SHORT_BUCKET_EUCLID_MAX_GRID_SQ  (2)
+#define SHORT_BUCKET_EUCLID_MAX_GRID_SQ  (4)
 
 // Direction: 按当前运动方向正交切档 (forward_back / lateral)
 //   2026-06-11: 加这个维度是为了承认麦轮平移比直行慢 (橡胶辊轴向滑动摩擦 vs 纯滚动),

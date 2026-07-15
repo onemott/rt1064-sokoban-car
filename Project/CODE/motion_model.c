@@ -401,20 +401,16 @@ MotionProfileConfig g_profile_grid[3][2] = {
 //    // bucket = MOTION_BUCKET_SHORT  (SHORT x FWD_BACK / SHORT x LATERAL)
 //    { {1.5f, 2.0f, 1.5f, 0.0}, {1.5f, 2.0f, 1.5f, 0.0} },
 #if MOTION_PARAMETER_VARIANT == MOTION_PARAMETER_VARIANT_DUCT
-    // DUCT 固件：完整六格 profile，当前数值逐项保持 6440874 的 DUCT defaults。
-    { {2.5f, 1.6f, 2.2f, 0.0f}, {2.2f, 1.6f, 2.2f, 0.0f} },
-    { {0.2f, 0.5f, 0.5f, 0.0f}, {0.2f, 0.5f, 0.5f, 0.0f} },
-    { {2.5f, 1.6f, 2.2f, 0.0f}, {2.2f, 1.6f, 2.2f, 0.0f} },
+    // DUCT 固件：完整六格 profile，
+    { {2.5f, 1.9f, 2.3f, 0.0f}, {2.2f, 1.9f, 2.3f, 0.0f} },
+    { {2.5f, 1.9f, 2.3f, 0.0}, {2.2f, 1.9f, 2.3f, 0.0} },
+    { {2.5f, 1.6f, 2.3f, 0.0f}, {2.2f, 1.6f, 2.3f, 0.0f} },
 #else
-    { {2.5f, 1.6f, 2.2f, 0.0},{2.2f, 1.6f, 2.2f, 0.0} },
-    { {0.2f, 0.5f, 0.5f, 0.0}, {0.2f, 0.5f, 0.5f, 0.0} },
+    { {2.5f, 1.6f, 2.2f, 0.0}, {2.2f, 1.6f, 2.2f, 0.0} },
+    { {2.5f, 1.6f, 2.2f, 0.0}, {2.2f, 1.6f, 2.2f, 0.0} },
     { {2.5f, 1.6f, 2.2f, 0.0}, {2.2f, 1.6f, 2.2f, 0.0} },
 #endif
-    /*
-{ {0.2f, 0.5f, 0.5f, 0.0}, {0.2f, 0.5f, 0.5f, 0.0} },
-{ {0.2f, 0.5f, 0.5f, 0.0}, {0.2f, 0.5f, 0.5f, 0.0} },
-{ {0.2f, 0.5f, 0.5f, 0.0}, {0.2f, 0.5f, 0.5f, 0.0} },
-    */
+
 };
 
 float g_pos_kp = MOTION_ACTIVE_POS_KP;
