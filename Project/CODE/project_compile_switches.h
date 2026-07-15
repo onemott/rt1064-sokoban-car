@@ -37,6 +37,20 @@
 #define MOTION_PARAMETER_VARIANT_IS_DUCT  (0)
 #endif
 
+/* 航向坐标帧一致性修复。
+ *   0 = 保留 raw current_angle 直接参与现有坐标变换的历史路径。
+ *   1 = raw 航向只供 IMU/PID/TURN；二维坐标变换统一消费 canonical frame heading，
+ *       OMNI 四向实验使用同一位姿/航向快照并隔离实验控制器状态。
+ */
+#define MOTION_HEADING_FRAME_FIX_ENABLED           (1)
+
+/* BODY correction 物理方向选档。
+ *   0 = 保留控制侧按 legacy 反号、里程计侧按 physical 符号选档的历史非对称路径。
+ *   1 = 控制除法与里程计乘法通过一拍 selection 流水统一按真实物理
+ *       FWD/BACK/LEFT/RIGHT 选取同名 BODY/DUCT correction。
+ */
+#define BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED (1)
+
 /* PWA 参数 WiFi 调参总开关。
  *   0 = 移除 PWA 主实现、ISR 采样、PWA 线程、PWA WiFi-SPI 回调/诊断；
  *       WiFi-SPI 回到原始 UDP joystick 链路。
