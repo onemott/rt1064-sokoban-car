@@ -454,6 +454,96 @@ float g_pwa_move_target_dist_cm = 0.0f;
 float g_pwa_move_speed_target_pulse = 0.0f;
 #endif
 
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+float motion_heading_wrap_frame_deg(float angle_deg)
+{
+    if (isnan(angle_deg) || isinf(angle_deg) ||
+        (angle_deg >= -180.0f && angle_deg <= 180.0f)) {
+        return angle_deg;
+    }
+
+    angle_deg = fmodf(angle_deg, 360.0f);
+    if (angle_deg > 180.0f) {
+        angle_deg -= 360.0f;
+    } else if (angle_deg < -180.0f) {
+        angle_deg += 360.0f;
+    }
+    return angle_deg;
+}
+
+static int motion_frame_trig_make(float raw_heading_deg,
+                                  float *sin_heading,
+                                  float *cos_heading)
+{
+    float frame_heading_deg;
+    float heading_rad;
+    float sin_value;
+    float cos_value;
+
+    if (sin_heading != RT_NULL) *sin_heading = 0.0f;
+    if (cos_heading != RT_NULL) *cos_heading = 0.0f;
+    if (sin_heading == RT_NULL || cos_heading == RT_NULL ||
+        isnan(raw_heading_deg) || isinf(raw_heading_deg)) {
+        return 0;
+    }
+
+    frame_heading_deg = motion_heading_wrap_frame_deg(raw_heading_deg);
+    heading_rad = frame_heading_deg * DEGREE_TO_RAD;
+    cos_value = (float)my_cos(heading_rad);
+    sin_value = (float)my_sin(heading_rad);
+    if (isnan(sin_value) || isinf(sin_value) ||
+        isnan(cos_value) || isinf(cos_value)) {
+        return 0;
+    }
+
+    *sin_heading = sin_value;
+    *cos_heading = cos_value;
+    return 1;
+}
+
+int motion_body_to_global_planar(float body_fwd, float body_left,
+                                 float raw_heading_deg,
+                                 float *global_x, float *global_y)
+{
+    float sin_heading;
+    float cos_heading;
+
+    if (global_x != RT_NULL) *global_x = 0.0f;
+    if (global_y != RT_NULL) *global_y = 0.0f;
+    if (global_x == RT_NULL || global_y == RT_NULL ||
+        isnan(body_fwd) || isinf(body_fwd) ||
+        isnan(body_left) || isinf(body_left) ||
+        !motion_frame_trig_make(raw_heading_deg, &sin_heading, &cos_heading)) {
+        return 0;
+    }
+
+    *global_x = body_fwd * sin_heading + body_left * cos_heading;
+    *global_y = body_fwd * cos_heading - body_left * sin_heading;
+    return 1;
+}
+
+int motion_global_to_body_planar(float global_x, float global_y,
+                                 float raw_heading_deg,
+                                 float *body_fwd, float *body_left)
+{
+    float sin_heading;
+    float cos_heading;
+
+    if (body_fwd != RT_NULL) *body_fwd = 0.0f;
+    if (body_left != RT_NULL) *body_left = 0.0f;
+    if (body_fwd == RT_NULL || body_left == RT_NULL ||
+        isnan(global_x) || isinf(global_x) ||
+        isnan(global_y) || isinf(global_y) ||
+        !motion_frame_trig_make(raw_heading_deg, &sin_heading, &cos_heading)) {
+        return 0;
+    }
+
+    *body_fwd = global_x * sin_heading + global_y * cos_heading;
+    *body_left = global_x * cos_heading - global_y * sin_heading;
+    return 1;
+}
+#endif
+
 // 2026-06-12 [6档-profile-fix-v5] direction 判定 helper — 数学对的标准反投影 + 虚拟车头 yaw
 //   修复 commit 2807897 的 BUG (v5): 原版用 "dir==L/R" 判断横纵, 等于把全局 U/D/L/R 当车体方向,
 //   但小车已经旋了 N 度, "L/R 横向" 在车体坐标系下可能是前进/后退.
@@ -522,6 +612,37 @@ float g_pwa_move_speed_target_pulse = 0.0f;
 //   v_fwd  = V_X * sin α - V_Y * cos α
 //   v_left = V_X * cos α + V_Y * sin α
 //   完整推导 + 验证用例见上方 v5 长注释. 线程: 只在主线程, 不需要加锁.
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+static int motion_project_dxdy_to_body(int dx, int dy, float *v_fwd, float *v_left) {
+    const float raw_heading_deg = (float)current_angle;
+    float physical_heading_deg;
+    float alpha_virt_deg;
+    float alpha_rad;
+    float cos_a;
+    float sin_a;
+
+    if (v_fwd != RT_NULL) *v_fwd = 0.0f;
+    if (v_left != RT_NULL) *v_left = 0.0f;
+    if (v_fwd == RT_NULL || v_left == RT_NULL ||
+        isnan(raw_heading_deg) || isinf(raw_heading_deg)) {
+        return 0;
+    }
+
+    // 健康域内 physical_heading_deg 与 raw current_angle 逐位相同；virtual 角不二次 wrap。
+    physical_heading_deg = motion_heading_wrap_frame_deg(raw_heading_deg);
+    alpha_virt_deg = physical_heading_deg + g_target_board_offset_deg;
+    alpha_rad = alpha_virt_deg * DEGREE_TO_RAD;
+    cos_a = (float)my_cos(alpha_rad);
+    sin_a = (float)my_sin(alpha_rad);
+    if (isnan(cos_a) || isinf(cos_a) || isnan(sin_a) || isinf(sin_a)) {
+        return 0;
+    }
+
+    *v_fwd  = (float)dy * sin_a - (float)dx * cos_a;
+    *v_left = (float)dy * cos_a + (float)dx * sin_a;
+    return 1;
+}
+#else
 static void motion_project_dxdy_to_body(int dx, int dy, float *v_fwd, float *v_left) {
     float alpha_virt_deg = (float)current_angle + g_target_board_offset_deg;
     float alpha_rad = alpha_virt_deg * DEGREE_TO_RAD;
@@ -530,6 +651,7 @@ static void motion_project_dxdy_to_body(int dx, int dy, float *v_fwd, float *v_l
     *v_fwd  = (float)dy * sin_a - (float)dx * cos_a;
     *v_left = (float)dy * cos_a + (float)dx * sin_a;
 }
+#endif
 
 // 2026-07-01 [speed-pid-4way] 速度环 4 向方向判定 — 跟原 2 向判定同款反投影 (共享
 //   motion_project_dxdy_to_body), 先取主轴 (|v_fwd| vs |v_left|, tie-break 纵向), 再按
@@ -544,7 +666,13 @@ int motion_speed_pid_dir_from_global_dxdy(int dx, int dy) {
         return SPEED_PID_DIR_FORWARD;  // 无方向 → 默认前进 (跟旧 2 向默认 FORWARD_BACK 行为对齐)
     }
     float v_fwd, v_left;
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+    if (!motion_project_dxdy_to_body(dx, dy, &v_fwd, &v_left)) {
+        return SPEED_PID_DIR_FORWARD;
+    }
+#else
     motion_project_dxdy_to_body(dx, dy, &v_fwd, &v_left);
+#endif
     if (fabsf(v_fwd) >= fabsf(v_left)) {
         return (v_fwd >= 0.0f) ? SPEED_PID_DIR_FORWARD : SPEED_PID_DIR_BACKWARD;
     }
@@ -623,6 +751,9 @@ static VisualGuideActionState s_visual_guide_action_state = {0};
 
 static float wrap_angle_deg(float angle_deg)
 {
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+    return motion_heading_wrap_frame_deg(angle_deg);
+#else
     // NaN/INF 守卫：传入非有限值时直接返回原值，避免下面的 while 死循环或污染下游 PID。
     if (isnan(angle_deg) || isinf(angle_deg)) {
         return angle_deg;
@@ -630,6 +761,7 @@ static float wrap_angle_deg(float angle_deg)
     while (angle_deg > 180.0f) angle_deg -= 360.0f;
     while (angle_deg < -180.0f) angle_deg += 360.0f;
     return angle_deg;
+#endif
 }
 
 static float wrap_encoder_heading_deg(float angle_deg)
@@ -2753,6 +2885,13 @@ void move_omnidirectional(float angle_deg, float speed, float omega, uint32_t du
 // 本 helper 只做坐标变换，不定义输入向量是 physical 还是 legacy；正式位置环调用点
 // 输入的是历史负号控制量，因此其输出仍是 legacy，物理语义在麦轮 choke point 恢复。
 
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+static int global_to_robot_vel(float v_x_g, float v_y_g, float current_ang,
+                               float* out_v_fwd, float* out_v_left) {
+    return motion_global_to_body_planar(v_x_g, v_y_g, current_ang,
+                                        out_v_fwd, out_v_left);
+}
+#else
 static void global_to_robot_vel(float v_x_g, float v_y_g, float current_ang, float* out_v_fwd, float* out_v_left) {
     float alpha_rad = current_ang * DEGREE_TO_RAD;
     float cos_a = my_cos(alpha_rad);
@@ -2761,6 +2900,7 @@ static void global_to_robot_vel(float v_x_g, float v_y_g, float current_ang, flo
     *out_v_fwd = v_x_g * sin_a + v_y_g * cos_a;
     *out_v_left = v_x_g * cos_a - v_y_g * sin_a;
 }
+#endif
 
 // 共享连续坐标闭环内核；是否要求合法网格由调用方决定。
 static MoveResult move_to_position_internal(float target_x, float target_y,
@@ -2797,6 +2937,15 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
         result = MOVE_RESULT_INVALID_TARGET;
         goto exit_move_to_position;
     }
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+    if (isnan(pose->x_cm) || isinf(pose->x_cm) ||
+        isnan(pose->y_cm) || isinf(pose->y_cm) ||
+        isnan(pose->theta_deg) || isinf(pose->theta_deg)) {
+        LOG_I("ERROR: %s invalid pose heading\n", api_name);
+        result = MOVE_RESULT_INVALID_TARGET;
+        goto exit_move_to_position;
+    }
+#endif
 
     if (require_valid_grid_target && (target_row < 0 || target_col < 0)) {
         char target_x_buf[12];
@@ -2837,7 +2986,13 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             break;
         }
 
-        if (!pose || !pose->valid) {
+        if (!pose || !pose->valid
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+            || isnan(pose->x_cm) || isinf(pose->x_cm)
+            || isnan(pose->y_cm) || isinf(pose->y_cm)
+            || isnan(pose->theta_deg) || isinf(pose->theta_deg)
+#endif
+            ) {
             char target_x_buf[12];
             char target_y_buf[12];
             motion_debug_format_float_x100(target_x_buf, sizeof(target_x_buf), target_x);
@@ -2980,8 +3135,13 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                         plan_vy_g = -((target_y - profile_state.start_y_cm) /
                                       profile_state.total_dist_cm) *
                                     profile_state.profile_speed_limit;
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+                        (void)global_to_robot_vel(plan_vx_g, plan_vy_g, pose->theta_deg,
+                                                  &plan_v_fwd, &plan_v_left);
+#else
                         global_to_robot_vel(plan_vx_g, plan_vy_g, pose->theta_deg,
                                             &plan_v_fwd, &plan_v_left);
+#endif
                     }
                     g_pwa_move_speed_target_pulse = fabsf(
                         pwa_planner_lf_target_pulse_from_body(plan_v_fwd, plan_v_left, 0.0f));
@@ -3119,7 +3279,15 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                     }
 #endif
 
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+                    if (!global_to_robot_vel(v_x_g, v_y_g, pose->theta_deg,
+                                             &r_v_fwd, &r_v_left)) {
+                        result = MOVE_RESULT_ABORTED;
+                        goto exit_move_to_position;
+                    }
+#else
                     global_to_robot_vel(v_x_g, v_y_g, pose->theta_deg, &r_v_fwd, &r_v_left);
+#endif
 
                     joystick_vel.vx = r_v_fwd;
                     joystick_vel.vy = r_v_left;
@@ -3172,6 +3340,76 @@ MoveResult move_to_position_continuous(float target_x, float target_y) {
                                      0u,
                                      "move_to_position_continuous");
 }
+
+#if OMNI_DIRECTION_EXPERIMENT_ENABLED && MOTION_HEADING_FRAME_FIX_ENABLED
+int motion_body_offset_prepare(float body_fwd_cm, float body_left_cm,
+                               MotionBodyOffsetTrace *trace)
+{
+    const ObserverPose *pose;
+    float delta_x_cm = 0.0f;
+    float delta_y_cm = 0.0f;
+    rt_base_t level;
+
+    if (trace == RT_NULL) {
+        return 0;
+    }
+    memset(trace, 0, sizeof(*trace));
+    if (isnan(body_fwd_cm) || isinf(body_fwd_cm) ||
+        isnan(body_left_cm) || isinf(body_left_cm)) {
+        return 0;
+    }
+
+    pose = motion_pose_get();
+    if (pose == RT_NULL) {
+        return 0;
+    }
+
+    level = rt_hw_interrupt_disable();
+    if (!pose->valid ||
+        isnan(pose->x_cm) || isinf(pose->x_cm) ||
+        isnan(pose->y_cm) || isinf(pose->y_cm) ||
+        isnan(pose->theta_deg) || isinf(pose->theta_deg) ||
+        isnan(current_angle) || isinf(current_angle)) {
+        rt_hw_interrupt_enable(level);
+        return 0;
+    }
+    trace->start_x_cm = pose->x_cm;
+    trace->start_y_cm = pose->y_cm;
+    trace->raw_heading_deg = current_angle;
+    rt_hw_interrupt_enable(level);
+
+    trace->frame_heading_deg = motion_heading_wrap_frame_deg(trace->raw_heading_deg);
+    if (isnan(trace->frame_heading_deg) || isinf(trace->frame_heading_deg)) {
+        memset(trace, 0, sizeof(*trace));
+        return 0;
+    }
+    if (!motion_body_to_global_planar(body_fwd_cm, body_left_cm,
+                                      trace->raw_heading_deg,
+                                      &delta_x_cm, &delta_y_cm)) {
+        memset(trace, 0, sizeof(*trace));
+        return 0;
+    }
+
+    trace->target_x_cm = trace->start_x_cm + delta_x_cm;
+    trace->target_y_cm = trace->start_y_cm + delta_y_cm;
+    if (isnan(trace->target_x_cm) || isinf(trace->target_x_cm) ||
+        isnan(trace->target_y_cm) || isinf(trace->target_y_cm)) {
+        memset(trace, 0, sizeof(*trace));
+        return 0;
+    }
+    return 1;
+}
+
+MoveResult move_by_body_offset_continuous(const MotionBodyOffsetTrace *trace)
+{
+    if (trace == RT_NULL ||
+        isnan(trace->target_x_cm) || isinf(trace->target_x_cm) ||
+        isnan(trace->target_y_cm) || isinf(trace->target_y_cm)) {
+        return MOVE_RESULT_INVALID_TARGET;
+    }
+    return move_to_position_continuous(trace->target_x_cm, trace->target_y_cm);
+}
+#endif
 
 MoveResult move_to_grid(int row, int col) {
     float target_x = (float)(col + 1) * GRID_X_UNIT;
@@ -4108,6 +4346,9 @@ void calibrate_position_with_openart(int target_row, int target_col) {
     int stable_count = 0;
     int success = 0;
     int aborted_by_switch = 0;
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+    int aborted_by_transform = 0;
+#endif
     // 1. 校准只使用全局 ABS 观测。
     while (1) {
         uint32_t now_tick = rt_tick_get();
@@ -4166,7 +4407,15 @@ void calibrate_position_with_openart(int target_row, int target_col) {
         }
 
         float r_v_fwd = 0.0f, r_v_left = 0.0f;
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+        if (!global_to_robot_vel(v_x_g, v_y_g, current_angle, &r_v_fwd, &r_v_left)) {
+            aborted_by_transform = 1;
+            LOG_I("校准中止: 航向坐标变换输入非法\n");
+            break;
+        }
+#else
         global_to_robot_vel(v_x_g, v_y_g, current_angle, &r_v_fwd, &r_v_left);
+#endif
 
         {
             rt_base_t level = rt_hw_interrupt_disable();
@@ -4195,7 +4444,11 @@ void calibrate_position_with_openart(int target_row, int target_col) {
     joystick_vel.omega = 0;
     g_is_calibrating = false;
 
-    if (aborted_by_switch) {
+    if (aborted_by_switch
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+        || aborted_by_transform
+#endif
+        ) {
         return;
     }
 

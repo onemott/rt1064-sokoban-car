@@ -596,6 +596,17 @@ typedef enum {
     MOVE_RESULT_VISUAL_DEGRADED_PASS
 } MoveResult;
 
+#if OMNI_DIRECTION_EXPERIMENT_ENABLED && MOTION_HEADING_FRAME_FIX_ENABLED
+typedef struct {
+    float start_x_cm;
+    float start_y_cm;
+    float target_x_cm;
+    float target_y_cm;
+    float raw_heading_deg;
+    float frame_heading_deg;
+} MotionBodyOffsetTrace;
+#endif
+
 typedef struct {
     float v_max;                  // 巡航速度上限(m/s)
     float a_acc;                  // 起步加速度上限(m/s^2)
@@ -777,6 +788,17 @@ void update_motion_ramp(void); // 周期性速度 ramp 更新函数
 void motion_body_straight_bias_init(void);
 #endif
 
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+// raw current_angle 保持连续；只有二维坐标变换消费本 frame wrap。
+float motion_heading_wrap_frame_deg(float angle_deg);
+int motion_body_to_global_planar(float body_fwd, float body_left,
+                                 float raw_heading_deg,
+                                 float *global_x, float *global_y);
+int motion_global_to_body_planar(float global_x, float global_y,
+                                 float raw_heading_deg,
+                                 float *body_fwd, float *body_left);
+#endif
+
 // --- PID Control ---
 #define MOTION_ANGLE_PID_MODE_HOLD  (0)
 #define MOTION_ANGLE_PID_MODE_TURN  (1)
@@ -817,6 +839,11 @@ MoveResult move_to_position(float target_x, float target_y);
 // 连续坐标闭环，不要求目标可投影到合法网格，也不会请求视觉 TRACK 目标。
 // 目前优先给 NOMAP 发车/离开发车区这类动作使用。
 MoveResult move_to_position_continuous(float target_x, float target_y);
+#if OMNI_DIRECTION_EXPERIMENT_ENABLED && MOTION_HEADING_FRAME_FIX_ENABLED
+int motion_body_offset_prepare(float body_fwd_cm, float body_left_cm,
+                               MotionBodyOffsetTrace *trace);
+MoveResult move_by_body_offset_continuous(const MotionBodyOffsetTrace *trace);
+#endif
 MoveResult move_to_grid(int row, int col);
 // 视觉引导段式闭环：外层读 abs 视觉锚定 + 到位判定，内层纯编码器 PD。
 // target_row_1based / target_col_1based 为 1-based 网格坐标（与 solver_next_target 同坐标系）。

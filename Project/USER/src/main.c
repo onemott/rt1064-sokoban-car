@@ -115,7 +115,11 @@ static int omni_direction_experiment_run(void)
     int return_code = -1;
     const char *selection_source = "KEY";
     const char *direction_name = "UNKNOWN";
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+    MotionBodyOffsetTrace body_trace = {0};
+#else
     const ObserverPose *pose;
+#endif
     MoveResult move_result = MOVE_RESULT_ABORTED;
     float body_fwd_unit = 0.0f;
     float body_left_unit = 0.0f;
@@ -125,6 +129,7 @@ static int omni_direction_experiment_run(void)
 #endif
     float body_fwd_cm;
     float body_left_cm;
+#if !MOTION_HEADING_FRAME_FIX_ENABLED
     float hold_heading_deg;
     float heading_rad;
     float sin_heading;
@@ -135,6 +140,7 @@ static int omni_direction_experiment_run(void)
     float start_y_cm;
     float target_x_cm;
     float target_y_cm;
+#endif
     float body_grid_unit_cm;
     float short_threshold_cm_sq;
     rt_base_t level;
@@ -202,6 +208,22 @@ static int omni_direction_experiment_run(void)
     }
 
     set_pose_observer_enabled(1);
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+    body_fwd_cm = body_fwd_unit * distance_cm;
+    body_left_cm = body_left_unit * distance_cm;
+    if (!motion_body_offset_prepare(body_fwd_cm, body_left_cm, &body_trace)) {
+        LOG_I("[OMNI-DIR-EXP] invalid pose/heading dir=%s\r\n", direction_name);
+        return_code = -3;
+        goto omni_direction_experiment_cleanup;
+    }
+
+    level = rt_hw_interrupt_disable();
+    AngleSetpoint = body_trace.raw_heading_deg;
+    current_angle_start_flag = 1;
+    motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
+    SysAnglePID_flag = 1;
+    rt_hw_interrupt_enable(level);
+#else
     pose = motion_pose_get();
     if (pose == RT_NULL || !pose->valid) {
         LOG_I("[OMNI-DIR-EXP] invalid pose dir=%s\r\n", direction_name);
@@ -228,6 +250,7 @@ static int omni_direction_experiment_run(void)
     delta_y_cm = body_fwd_cm * cos_heading - body_left_cm * sin_heading;
     target_x_cm = start_x_cm + delta_x_cm;
     target_y_cm = start_y_cm + delta_y_cm;
+#endif
 
     body_grid_unit_cm = (speed_pid_direction >= SPEED_PID_DIR_LEFT)
                             ? GRID_X_UNIT : GRID_Y_UNIT;
@@ -248,15 +271,27 @@ static int omni_direction_experiment_run(void)
           (int)(distance_cm * 100.0f),
           MOTION_PARAMETER_VARIANT_NAME,
           (int)(bias_deg * 100.0f),
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+          (int)(body_trace.raw_heading_deg * 100.0f),
+          (int)(body_trace.start_x_cm * 100.0f),
+          (int)(body_trace.start_y_cm * 100.0f),
+          (int)(body_trace.target_x_cm * 100.0f),
+          (int)(body_trace.target_y_cm * 100.0f),
+#else
           (int)(hold_heading_deg * 100.0f),
           (int)(start_x_cm * 100.0f),
           (int)(start_y_cm * 100.0f),
           (int)(target_x_cm * 100.0f),
           (int)(target_y_cm * 100.0f),
+#endif
           g_motion_profile_bucket,
           g_speed_pid_direction);
 #endif
+#if MOTION_HEADING_FRAME_FIX_ENABLED
+    move_result = move_by_body_offset_continuous(&body_trace);
+#else
     move_result = move_to_position_continuous(target_x_cm, target_y_cm);
+#endif
     return_code = (move_result == MOVE_RESULT_REACHED) ? 0 : -4;
 
 omni_direction_experiment_cleanup:
