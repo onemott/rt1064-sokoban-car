@@ -750,18 +750,6 @@ private:
         int match_target_to_box_slot[MAX_TARGETS];
     };
 
-    struct PreIdBombCandidate {
-        bool found;
-        int bomb_index;
-        point wall;
-        int score;
-        int bomb_cost;
-        int gain_box_any;
-        int gain_target_any;
-        int gain_reach;
-        PreIdReachabilityReport after;
-    };
-
     enum {
         DECISION_MAX_NODES = SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS,
         DECISION_MAX_NODE_EDGES = 32,
@@ -846,6 +834,63 @@ private:
         point new_player_pos;
     };
 
+    enum class ResidualGainResult : uint8_t {
+        NONE,
+        ACTION_TAKEN,
+        EXECUTION_FAILED
+    };
+
+    enum class BombRouteObjective : uint8_t {
+        SCORE_FIRST,
+        COST_FIRST,
+        DEPENDENCY_FIRST
+    };
+
+    struct BombRouteSelection {
+        bool found;
+        int bomb_index;
+        point bomb_start;
+        point player_start;
+        point required_wall;
+        point actual_wall;
+        int route_score;
+        int route_cost;
+        int route_distance;
+        int route_order;
+        int dependency_gain;
+        bool used_direct_route;
+        SubtaskResult result;
+
+        BombRouteSelection()
+            : found(false),
+              bomb_index(-1),
+              bomb_start(-1, -1),
+              player_start(-1, -1),
+              required_wall(-1, -1),
+              actual_wall(-1, -1),
+              route_score(CLASSIC_INF_COST),
+              route_cost(CLASSIC_INF_COST),
+              route_distance(CLASSIC_INF_COST),
+              route_order(CLASSIC_INF_COST),
+              dependency_gain(0),
+              used_direct_route(false),
+              result{false, 0, -1, point(), SimpleVector<Action>(0), point()} {}
+    };
+
+    struct PreIdBombCandidate {
+        bool found;
+        int bomb_index;
+        point wall;
+        int score;
+        int bomb_cost;
+        int gain_box_any;
+        int gain_target_any;
+        int gain_reach;
+        int dependency_gain;
+        PreIdReachabilityReport after;
+        BombRouteSelection route;
+    };
+
     SubtaskResult solve_subtask(char box_char, int map_idx = -1, point target_pos_override = point(-1, -1));
     SubtaskResult solve_subtask_ignoring_inactive_boxes(char box_char,
                                                         int map_idx = -1,
@@ -866,6 +911,17 @@ private:
     bool build_direct_bomb_push_plan(point bomb_start,
                                      point target_wall,
                                      SubtaskResult* out);
+    bool select_bomb_route(point required_wall,
+                           bool allow_equivalent_blast,
+                           const int* bomb_order,
+                           int bomb_order_count,
+                           BombRouteObjective objective,
+                           BombRouteSelection* selected,
+                           const bool* dependency_before_solvable = RT_NULL,
+                           const SimpleVector<point>* rejected_walls = RT_NULL);
+    bool execute_bomb_route(const BombRouteSelection& route,
+                            bool allow_observation_prefix = false,
+                            bool* interrupted_for_observation = RT_NULL);
     void classic_apply_enroute_target_truncate(SubtaskResult* res,
                                                point intended_target = point(-1, -1)) const;
     int estimate_remaining_assignment_cost(const SimpleVector<int>& pending_tasks,
@@ -881,12 +937,18 @@ private:
                                         int* best_next_map_idx);
     int semantic_estimate_pending_total_cost(const SimpleVector<int>& pending_tasks,
                                              bool* all_solvable);
-    bool semantic_try_residual_bomb_gain(const SimpleVector<int>& pending_tasks);
-    bool semantic_try_phase1_residual_bomb_gain(int next_observation_cost);
+    ResidualGainResult semantic_try_residual_bomb_gain(
+        SimpleVector<int>& pending_tasks);
+    ResidualGainResult semantic_try_phase1_residual_bomb_gain(
+        int next_observation_cost);
     bool select_phase2_box_task(const SimpleVector<int>& pending_tasks,
                                 const SimpleVector<Task>& tasks,
                                 Task* selected,
                                 SubtaskResult* selected_result);
+    bool semantic_build_improving_box_progress(
+        const SimpleVector<int>& pending_tasks,
+        int map_idx,
+        SubtaskResult* result);
     int rebuild_verified_semantic_mapping(bool require_all);
     bool truncate_to_first_push_segment(const SimpleVector<Action>& full_path,
                                         SimpleVector<Action>* truncated,
@@ -904,7 +966,9 @@ private:
     bool semantic_box_prefix_preserves_known_reachability(const SimpleVector<int>& pending_tasks,
                                                           int changed_map_idx,
                                                           point changed_box_pos,
-                                                          point changed_player);
+                                                          point changed_player,
+                                                          point required_bomb_wall = point(-1, -1),
+                                                          bool preserve_only_existing_routes = false);
     bool semantic_try_interleaved_progress(const char* reason,
                                            int focus_box_index = -1,
                                            int focus_target_index = -1,
@@ -966,7 +1030,8 @@ private:
 
     bool execute_bomb_task(point target_wall,
                            bool allow_observation_prefix = false,
-                           bool* interrupted_for_observation = RT_NULL);
+                           bool* interrupted_for_observation = RT_NULL,
+                           bool allow_equivalent_blast = false);
     bool phase2_bomb_unlocks_pending(point target_wall,
                                      const SimpleVector<int>& pending_tasks,
                                      int* unlock_score);

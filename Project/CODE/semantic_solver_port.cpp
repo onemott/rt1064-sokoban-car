@@ -3799,6 +3799,7 @@ static int g_subtask_reversed_size = 0;
 static bool s_enable_subtask_direct_l_rewrite = false;
 static bool s_compare_box_route_costs = true;
 static bool s_use_vehicle_box_route_cost = false;
+static bool s_preid_dependency_priority = false;
 
 static SimpleVector<Action> reconstruct_path(const StateNode* node_pool,
                                              int node_pool_size,
@@ -8353,8 +8354,10 @@ int SemanticSolver::estimate_phase2_after_task_cost(const SimpleVector<int>& pen
     }
 
     boxes[bi].pos = completed_res.new_box_pos;
-    if (box_reached_completion_target(bi, completed_res.new_box_pos) ||
-        completed_res.new_box_pos == target_pos) {
+    bool completed =
+        box_reached_completion_target(bi, completed_res.new_box_pos) ||
+        completed_res.new_box_pos == target_pos;
+    if (completed) {
         boxes[bi].active = false;
     }
     player = completed_res.new_player_pos;
@@ -8364,7 +8367,7 @@ int SemanticSolver::estimate_phase2_after_task_cost(const SimpleVector<int>& pen
 
     SimpleVector<int> next_pending;
     for (int k = 0; k < pending_tasks.size; ++k) {
-        if (pending_tasks[k] != completed_map_idx) {
+        if (!completed || pending_tasks[k] != completed_map_idx) {
             next_pending.push_back(pending_tasks[k]);
         }
     }
@@ -8417,8 +8420,11 @@ int SemanticSolver::semantic_estimate_pending_total_cost(const SimpleVector<int>
     return total;
 }
 
-bool SemanticSolver::semantic_try_residual_bomb_gain(const SimpleVector<int>& pending_tasks) {
-    if (bomb_count <= 0 || pending_tasks.empty()) return false;
+SemanticSolver::ResidualGainResult
+SemanticSolver::semantic_try_residual_bomb_gain(SimpleVector<int>& pending_tasks) {
+    if (bomb_count <= 0 || pending_tasks.empty()) {
+        return ResidualGainResult::NONE;
+    }
 
     bool base_solvable = false;
     int base_total = semantic_estimate_pending_total_cost(pending_tasks,
@@ -8426,35 +8432,19 @@ bool SemanticSolver::semantic_try_residual_bomb_gain(const SimpleVector<int>& pe
     if (!base_solvable || base_total >= CLASSIC_INF_COST) {
         base_total = CLASSIC_INF_COST;
     }
+    const bool base_infeasible = (base_total >= CLASSIC_INF_COST);
 
-    // Optional bombs only outrank the box whose own route improves; unrelated
-    // boxes keep their normal Phase2 order and should be pushed first.
-    int preferred_map = -1;
-    int preferred_before_cost = CLASSIC_INF_COST;
-    {
-        SimpleVector<Task> box_tasks;
-        for (int i = 0; i < pending_tasks.size; ++i) {
-            int m = pending_tasks[i];
-            if (m < 0 || m >= mapping_count) continue;
-            point target_pos = get_target_pos_by_map_idx(m);
-            if (target_pos.x < 0) continue;
-            box_tasks.push_back({TaskType::TASK_BOX, mapping[m].box, m,
-                                 target_pos, 0, 0, 0});
-        }
-
-        Task preferred_task;
-        SubtaskResult preferred_res =
-            {false, 0, -1, point(), SimpleVector<Action>(0), point()};
-        if (select_phase2_box_task(pending_tasks, box_tasks,
-                                   &preferred_task, &preferred_res)) {
-            point box_pos = get_box_pos_by_map_idx(preferred_task.map_idx);
-            if (box_pos.x >= 0) {
-                preferred_map = preferred_task.map_idx;
-                preferred_before_cost =
-                    score_box_subtask_result(preferred_res,
-                                             box_pos,
-                                             preferred_task.target);
-            }
+    int before_cost[MAX_BOXES];
+    for (int i = 0; i < MAX_BOXES; ++i) before_cost[i] = CLASSIC_INF_COST;
+    for (int i = 0; i < pending_tasks.size; ++i) {
+        int m = pending_tasks[i];
+        if (m < 0 || m >= mapping_count || m >= MAX_BOXES) continue;
+        point box_pos = get_box_pos_by_map_idx(m);
+        point target_pos = get_target_pos_by_map_idx(m);
+        if (box_pos.x < 0 || target_pos.x < 0) continue;
+        SubtaskResult res = solve_subtask(mapping[m].box, m);
+        if (res.success) {
+            before_cost[m] = score_box_subtask_result(res, box_pos, target_pos);
         }
     }
 
@@ -8541,9 +8531,12 @@ bool SemanticSolver::semantic_try_residual_bomb_gain(const SimpleVector<int>& pe
     point best_wall(-1, -1);
     int best_after_total = CLASSIC_INF_COST;
     int best_bomb_cost = CLASSIC_INF_COST;
+    int best_bomb_distance = CLASSIC_INF_COST;
     int best_removed_count = 0;
     int best_saving = 0;
     uint8_t best_source_mask = 0;
+    uint32_t best_affected_mask = 0;
+    BombRouteSelection best_route;
 
     for (int ci = 0; ci < eval_limit; ++ci) {
         point wall = cand[ci].wall;
@@ -8554,31 +8547,19 @@ bool SemanticSolver::semantic_try_residual_bomb_gain(const SimpleVector<int>& pe
                             /*skip_boxes=*/true);
         if (removed.empty()) continue;
 
-        int route_score = CLASSIC_INF_COST;
-        int route_cost = CLASSIC_INF_COST;
-        int route_bomb_idx = -1;
-        point route_player(-1, -1);
-        for (int bi = 0; bi < bomb_count; ++bi) {
-            SubtaskResult direct_res =
-                {false, 0, -1, point(), SimpleVector<Action>(0), point()};
-            bool used_direct =
-                build_direct_bomb_push_plan(bombs[bi], wall, &direct_res);
-            SubtaskResult br = used_direct
-                ? direct_res
-                : solve_subtask_by_pos(bombs[bi], wall);
-            if (!br.success) continue;
-
-            int score = score_bomb_subtask_result(br, bombs[bi], wall);
-            int cost = score_subtask_result(br);
-            if (score < route_score ||
-                (score == route_score && cost < route_cost)) {
-                route_score = score;
-                route_cost = cost;
-                route_bomb_idx = bi;
-                route_player = br.new_player_pos;
-            }
+        BombRouteSelection route;
+        if (!select_bomb_route(wall,
+                               false,
+                               RT_NULL,
+                               0,
+                               BombRouteObjective::SCORE_FIRST,
+                               &route)) {
+            continue;
         }
-        if (route_bomb_idx < 0 || route_cost >= CLASSIC_INF_COST) continue;
+        int route_cost = route.route_cost;
+        int route_bomb_idx = route.bomb_index;
+        int route_distance = route.route_distance;
+        point route_player = route.result.new_player_pos;
 
         point saved_bombs[MAX_BOXES];
         int saved_bomb_count = bomb_count;
@@ -8595,26 +8576,32 @@ bool SemanticSolver::semantic_try_residual_bomb_gain(const SimpleVector<int>& pe
         bool after_solvable = false;
         int after_total = semantic_estimate_pending_total_cost(pending_tasks,
                                                               &after_solvable);
-        bool preferred_affected = (preferred_map < 0);
-        int preferred_after_cost = CLASSIC_INF_COST;
-        if (preferred_map >= 0 &&
-            preferred_map < mapping_count &&
-            preferred_before_cost < CLASSIC_INF_COST) {
-            SubtaskResult preferred_after =
-                solve_subtask(mapping[preferred_map].box, preferred_map);
-            if (preferred_after.success) {
-                point preferred_box = get_box_pos_by_map_idx(preferred_map);
-                point preferred_target = get_target_pos_by_map_idx(preferred_map);
-                if (preferred_box.x >= 0 && preferred_target.x >= 0) {
-                    preferred_after_cost =
-                        score_box_subtask_result(preferred_after,
-                                                 preferred_box,
-                                                 preferred_target);
-                    preferred_affected =
-                        (preferred_after_cost < preferred_before_cost);
-                }
+        point after_route_player = player;
+        player = saved_player;
+#ifdef CLASSIC_BFS_CACHE
+        s_cached_goal_target = {-1, -1};
+#endif
+        uint32_t affected_mask = 0;
+        for (int pi = 0; pi < pending_tasks.size; ++pi) {
+            int m = pending_tasks[pi];
+            if (m < 0 || m >= mapping_count || m >= MAX_BOXES) {
+                continue;
+            }
+            point bp = get_box_pos_by_map_idx(m);
+            point tp = get_target_pos_by_map_idx(m);
+            if (bp.x < 0 || tp.x < 0) continue;
+            SubtaskResult after = solve_subtask(mapping[m].box, m);
+            if (!after.success) continue;
+            int after_cost = score_box_subtask_result(after, bp, tp);
+            if (before_cost[m] >= CLASSIC_INF_COST ||
+                after_cost < before_cost[m]) {
+                affected_mask |= (1u << m);
             }
         }
+        player = after_route_player;
+#ifdef CLASSIC_BFS_CACHE
+        s_cached_goal_target = {-1, -1};
+#endif
 
         player = saved_player;
         bomb_count = saved_bomb_count;
@@ -8626,23 +8613,20 @@ bool SemanticSolver::semantic_try_residual_bomb_gain(const SimpleVector<int>& pe
         }
 
         if (!after_solvable || after_total >= CLASSIC_INF_COST) continue;
-        if (!preferred_affected) {
+        if (affected_mask == 0) {
             if (debug_stats) {
-                SDBG_LOG("[BOMB-GAIN] defer wall0=(%d,%d) preferred=%d before=%d after=%d\n",
+                SDBG_LOG("[BOMB-GAIN] defer wall0=(%d,%d) reason=no-affected-box\n",
                          wall.x,
-                         wall.y,
-                         preferred_map,
-                         preferred_before_cost,
-                         preferred_after_cost);
+                         wall.y);
             }
             continue;
         }
 
-        int saving = base_total - after_total;
-        int gain = saving - route_cost;
-        gain += removed.size * 2;
+        int saving = base_infeasible ? 0 : base_total - after_total;
+        int gain = base_infeasible ? removed.size * 2
+                                   : saving - route_cost + removed.size * 2;
         bool path_candidate = (source_mask & RESIDUAL_SRC_PATH) != 0;
-        if (!path_candidate) {
+        if (!base_infeasible && !path_candidate) {
             // Near-bomb walls are only a discovery fallback.  They can look
             // good in the aggregate estimate while wasting a real detour, so
             // require a much stronger net and gross saving before using them.
@@ -8651,52 +8635,177 @@ bool SemanticSolver::semantic_try_residual_bomb_gain(const SimpleVector<int>& pe
                 continue;
             }
         }
-        if (gain > best_gain) {
+        bool better = base_infeasible
+                    ? (best_wall.x < 0 || route_distance < best_bomb_distance ||
+                       (route_distance == best_bomb_distance &&
+                        after_total < best_after_total))
+                    : gain > best_gain;
+        if (better) {
             best_gain = gain;
             best_wall = wall;
             best_after_total = after_total;
             best_bomb_cost = route_cost;
+            best_bomb_distance = route_distance;
             best_removed_count = removed.size;
             best_saving = saving;
             best_source_mask = source_mask;
+            best_affected_mask = affected_mask;
+            best_route = route;
         }
     }
 
-    if (best_wall.x < 0 || best_gain < SEMANTIC_RESIDUAL_BOMB_MIN_GAIN) {
+    if (best_wall.x < 0 ||
+        (!base_infeasible && best_gain < SEMANTIC_RESIDUAL_BOMB_MIN_GAIN)) {
         if (debug_stats) {
             SDBG_LOG("[BOMB-GAIN] skip cand=%d eval=%d base=%d best_gain=%d\n",
                        cand_count, eval_limit, base_total, best_gain);
         }
-        return false;
+        return ResidualGainResult::NONE;
     }
 
-    SDBG_LOG("[BOMB-GAIN] action wall0=(%d,%d) wall1=(%d,%d) src=%u gain=%d saving=%d base=%d after=%d bomb=%d removed=%d\n",
+    if (semantic_verified_counts_closed()) {
+        SimpleVector<int> unaffected_pending;
+        for (int pi = 0; pi < pending_tasks.size; ++pi) {
+            int m = pending_tasks[pi];
+            if (m >= 0 && m < 32 && (best_affected_mask & (1u << m))) {
+                continue;
+            }
+            unaffected_pending.push_back(m);
+        }
+        if (!unaffected_pending.empty()) {
+            Task box_task;
+            SimpleVector<Action> box_prefix;
+            point box_prefix_pos(-1, -1);
+            point box_prefix_player(-1, -1);
+            int box_cost = CLASSIC_INF_COST;
+            int box_score = CLASSIC_INF_COST;
+            bool has_unaffected_box = false;
+            for (int pi = 0; pi < unaffected_pending.size; ++pi) {
+                int m = unaffected_pending[pi];
+                if (m < 0 || m >= mapping_count) continue;
+                point bp = get_box_pos_by_map_idx(m);
+                point tp = get_target_pos_by_map_idx(m);
+                if (bp.x < 0 || tp.x < 0) continue;
+                SubtaskResult candidate_res = solve_subtask(mapping[m].box, m);
+                if (!candidate_res.success) {
+                    semantic_build_improving_box_progress(pending_tasks,
+                                                          m,
+                                                          &candidate_res);
+                }
+                if (!candidate_res.success) continue;
+                SimpleVector<Action> candidate_prefix;
+                point candidate_box(-1, -1);
+                point candidate_player(-1, -1);
+                if (!truncate_to_first_push_segment(candidate_res.path,
+                                                    &candidate_prefix,
+                                                    &candidate_box,
+                                                    &candidate_player)) {
+                    continue;
+                }
+                if (!semantic_box_prefix_preserves_known_reachability(
+                        pending_tasks,
+                        m,
+                        candidate_box,
+                        candidate_player,
+                        best_wall,
+                        true)) {
+                    continue;
+                }
+                SubtaskResult first_segment =
+                    {true, mapping[m].box, m, candidate_box,
+                     candidate_prefix, candidate_player};
+                int distance = score_vehicle_grid_distance(candidate_prefix);
+                int score = score_box_subtask_result(first_segment, bp, tp);
+                if (!has_unaffected_box ||
+                    distance < box_cost ||
+                    (distance == box_cost && score < box_score)) {
+                    box_task = {TaskType::TASK_BOX, mapping[m].box, m,
+                                tp, 0, 0, 0};
+                    box_prefix = candidate_prefix;
+                    box_prefix_pos = candidate_box;
+                    box_prefix_player = candidate_player;
+                    box_cost = distance;
+                    box_score = score;
+                    has_unaffected_box = true;
+                }
+            }
+            if (has_unaffected_box && box_cost < best_bomb_distance) {
+                SDBG_LOG("[BOMB-GAIN] defer-for-box map=%d box=%c box_cost=%d bomb_cost=%d affected=0x%08x\n",
+                         box_task.map_idx, box_task.id, box_cost,
+                         best_bomb_cost, (unsigned)best_affected_mask);
+                if (!execute_plan_step_by_step(box_prefix)) {
+                    return ResidualGainResult::EXECUTION_FAILED;
+                }
+                set_box_pos_by_map_idx(box_task.map_idx, box_prefix_pos);
+                player = box_prefix_player;
+                int bi = get_box_index_by_map_idx(box_task.map_idx);
+                bool completed = false;
+                if (bi >= 0 && bi < box_count && !boxes[bi].active) {
+                    completed = true;
+                } else if (bi >= 0 && bi < box_count && boxes[bi].active) {
+                    completed = box_reached_completion_target(
+                        bi, boxes[bi].pos);
+                }
+                if (completed) {
+                    if (bi >= 0 && bi < box_count && boxes[bi].active) {
+                        deactivate_box_by_map_idx(box_task.map_idx);
+                    }
+                    SimpleVector<int> remaining;
+                    for (int pi = 0; pi < pending_tasks.size; ++pi) {
+                        if (pending_tasks[pi] != box_task.map_idx) {
+                            remaining.push_back(pending_tasks[pi]);
+                        }
+                    }
+                    pending_tasks = remaining;
+                }
+                capture_replay_frame();
+                print_grid();
+                return ResidualGainResult::ACTION_TAKEN;
+            }
+        }
+    }
+
+    SDBG_LOG("[BOMB-GAIN] action wall0=(%d,%d) wall1=(%d,%d) src=%u required=%d gain=%d saving=%d base=%d after=%d bomb=%d removed=%d\n",
                best_wall.x, best_wall.y,
                best_wall.x + 1, best_wall.y + 1,
                (unsigned)best_source_mask,
+               base_infeasible ? 1 : 0,
                best_gain,
                best_saving,
                base_total,
                best_after_total,
                best_bomb_cost,
                best_removed_count);
-    if (!execute_bomb_task(best_wall, false)) {
-        return false;
+    if (!execute_bomb_route(best_route, false, RT_NULL)) {
+        return ResidualGainResult::EXECUTION_FAILED;
     }
     capture_replay_frame();
     print_grid();
-    return true;
+    return ResidualGainResult::ACTION_TAKEN;
 }
 
-bool SemanticSolver::semantic_try_phase1_residual_bomb_gain(int next_observation_cost) {
+SemanticSolver::ResidualGainResult
+SemanticSolver::semantic_try_phase1_residual_bomb_gain(int next_observation_cost) {
 #if !ENABLE_SEMANTIC_RESIDUAL_BOMB_GAIN
     (void)next_observation_cost;
-    return false;
+    return ResidualGainResult::NONE;
 #endif
-    if (game_mode == GAME_MODE_CLASSIC || bomb_count <= 0) return false;
-    if (next_observation_cost < SEMANTIC_ROLL_PREID_MIN_OBS_COST) return false;
+    if (game_mode == GAME_MODE_CLASSIC || bomb_count <= 0) {
+        return ResidualGainResult::NONE;
+    }
+    for (int b = 0; b < box_count; ++b) {
+        for (int other = b + 1; other < box_count; ++other) {
+            if (boxes[b].active && boxes[other].active &&
+                boxes[b].id == boxes[other].id) {
+                return ResidualGainResult::NONE;
+            }
+        }
+    }
+    if (next_observation_cost < SEMANTIC_ROLL_PREID_MIN_OBS_COST) {
+        return ResidualGainResult::NONE;
+    }
     if (semantic_should_defer_bomb_for_observation(next_observation_cost)) {
-        return false;
+        return ResidualGainResult::NONE;
     }
 
     struct ResidualBombSkipMemoEntry {
@@ -8757,7 +8866,7 @@ bool SemanticSolver::semantic_try_phase1_residual_bomb_gain(int next_observation
         if (e.valid &&
             e.hash == skip_hash &&
             e.next_observation_cost == next_observation_cost) {
-            return false;
+            return ResidualGainResult::NONE;
         }
     }
 
@@ -8797,10 +8906,10 @@ bool SemanticSolver::semantic_try_phase1_residual_bomb_gain(int next_observation
         }
     }
 
-    bool action_taken = false;
+    ResidualGainResult result = ResidualGainResult::NONE;
     if (!pending_tasks.empty()) {
-        action_taken = semantic_try_residual_bomb_gain(pending_tasks);
-        if (action_taken) {
+        result = semantic_try_residual_bomb_gain(pending_tasks);
+        if (result == ResidualGainResult::ACTION_TAKEN) {
             SDBG_LOG("[ROLL] action=residual-bomb-before-observe obs_cost=%d known_pairs=%d pending=%d\n",
                        next_observation_cost,
                        known_pairs,
@@ -8813,10 +8922,103 @@ bool SemanticSolver::semantic_try_phase1_residual_bomb_gain(int next_observation
         mapping[i].box = old_mapping_box[i];
         mapping[i].target = old_mapping_target[i];
     }
-    if (!action_taken) {
+    if (result == ResidualGainResult::NONE) {
         store_residual_bomb_skip();
     }
-    return action_taken;
+    return result;
+}
+
+bool SemanticSolver::semantic_build_improving_box_progress(
+    const SimpleVector<int>& pending_tasks,
+    int map_idx,
+    SubtaskResult* result) {
+    if (!result || map_idx < 0 || map_idx >= mapping_count) return false;
+
+    int box_idx = get_box_index_by_map_idx(map_idx);
+    point box_pos = get_box_pos_by_map_idx(map_idx);
+    point target_pos = get_target_pos_by_map_idx(map_idx);
+    if (box_idx < 0 || box_idx >= box_count ||
+        box_pos.x < 0 || target_pos.x < 0) {
+        return false;
+    }
+    for (int t = 0; t < target_count; ++t) {
+        if (targets[t].pos == target_pos && targets[t].consumed) {
+            return false;
+        }
+    }
+
+    const int dr4[4] = {-1, 1, 0, 0};
+    const int dc4[4] = {0, 0, -1, 1};
+    bool found = false;
+    int best_distance = CLASSIC_INF_COST;
+    int best_score = CLASSIC_INF_COST;
+    SubtaskResult best =
+        {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+
+    for (int k = 0; k < 4; ++k) {
+        point next(box_pos.x + dr4[k], box_pos.y + dc4[k]);
+        point push_from(box_pos.x - dr4[k], box_pos.y - dc4[k]);
+        if (heuristic(next, target_pos) >= heuristic(box_pos, target_pos) ||
+            is_wall(next.x, next.y) || is_occupied(next) ||
+            is_wall(push_from.x, push_from.y) || is_occupied(push_from) ||
+            is_box_deadlocked_for_target(next, target_pos)) {
+            continue;
+        }
+
+        SimpleVector<point> obstacles;
+        for (int b = 0; b < box_count; ++b) {
+            if (boxes[b].active) obstacles.push_back(boxes[b].pos);
+        }
+        for (int b = 0; b < bomb_count; ++b) {
+            obstacles.push_back(bombs[b]);
+        }
+        SimpleVector<point> walk = bfs_path(player, push_from, obstacles);
+        if (player != push_from && walk.empty()) continue;
+
+        SimpleVector<Action> path;
+        for (int wi = 0; wi < walk.size; ++wi) {
+            if (walk[wi] == player) continue;
+            Action move;
+            move.type = ActionType::MOVE;
+            move.pos = walk[wi];
+            move.box_char = 0;
+            move.player_to = walk[wi];
+            path.push_back(move);
+        }
+
+        Action push;
+        push.type = ActionType::PUSH;
+        push.pos = next;
+        push.box_char = mapping[map_idx].box;
+        push.player_to = box_pos;
+        path.push_back(push);
+
+        SubtaskResult progress =
+            {true, mapping[map_idx].box, map_idx, next, path, box_pos};
+        if (!semantic_box_prefix_preserves_known_reachability(
+                pending_tasks,
+                map_idx,
+                next,
+                box_pos,
+                point(-1, -1),
+                true)) {
+            continue;
+        }
+
+        int distance = score_vehicle_grid_distance(progress.path);
+        int score = score_box_subtask_result(progress, box_pos, target_pos);
+        if (!found || distance < best_distance ||
+            (distance == best_distance && score < best_score)) {
+            best = progress;
+            best_distance = distance;
+            best_score = score;
+            found = true;
+        }
+    }
+
+    if (!found) return false;
+    *result = best;
+    return true;
 }
 
 bool SemanticSolver::select_phase2_box_task(const SimpleVector<int>& pending_tasks,
@@ -8824,6 +9026,24 @@ bool SemanticSolver::select_phase2_box_task(const SimpleVector<int>& pending_tas
                                             Task* selected,
                                             SubtaskResult* selected_result) {
     if (!selected || !selected_result) return false;
+
+    auto task_has_ambiguous_slots = [&](int map_idx) -> bool {
+        if (map_idx < 0 || map_idx >= mapping_count) return false;
+        int box_slots = 0;
+        int target_slots = 0;
+        for (int b = 0; b < box_count; ++b) {
+            if (boxes[b].active && boxes[b].id == mapping[map_idx].box) {
+                ++box_slots;
+            }
+        }
+        for (int t = 0; t < target_count; ++t) {
+            if (!targets[t].consumed &&
+                targets[t].id == mapping[map_idx].target) {
+                ++target_slots;
+            }
+        }
+        return box_slots > 1 || target_slots > 1;
+    };
 
     int decision_order[MAX_BOXES];
     int decision_order_count = 0;
@@ -8859,10 +9079,104 @@ bool SemanticSolver::select_phase2_box_task(const SimpleVector<int>& pending_tas
         add_ordered_task(ti);
     }
 
+    struct CandidateEval {
+        bool valid;
+        bool partial;
+        bool sequence_feasible;
+        int first_push_distance;
+        int immediate;
+        int remain;
+        int score;
+        int best_next;
+        SubtaskResult result;
+
+        CandidateEval()
+            : valid(false),
+              partial(false),
+              sequence_feasible(false),
+              first_push_distance(CLASSIC_INF_COST),
+              immediate(CLASSIC_INF_COST),
+              remain(CLASSIC_INF_COST),
+              score(CLASSIC_INF_COST),
+              best_next(-1),
+              result{false, 0, -1, point(), SimpleVector<Action>(0), point()} {}
+    };
+
+    auto evaluate_candidate = [&](const Task& task,
+                                  point box_pos,
+                                  const SubtaskResult& candidate,
+                                  bool partial,
+                                  CandidateEval* eval) {
+        if (!eval) return;
+        *eval = CandidateEval();
+        if (!candidate.success) return;
+
+        SimpleVector<Action> first_push_segment;
+        point first_box(-1, -1);
+        point first_player(-1, -1);
+        if (!truncate_to_first_push_segment(candidate.path,
+                                            &first_push_segment,
+                                            &first_box,
+                                            &first_player)) {
+            return;
+        }
+
+        int best_next = -1;
+        int remain = estimate_phase2_after_task_cost(pending_tasks,
+                                                     task.map_idx,
+                                                     candidate,
+                                                     &best_next);
+        bool sequence_feasible = remain < CLASSIC_INF_COST;
+        if (remain >= CLASSIC_INF_COST) {
+            remain = estimate_remaining_assignment_cost(pending_tasks,
+                                                        partial ? -1 : task.map_idx,
+                                                        candidate.new_player_pos,
+                                                        &best_next);
+        }
+        int immediate = score_box_subtask_result(candidate,
+                                                 box_pos,
+                                                 task.target);
+        int score = immediate + remain * PHASE2_LOOKAHEAD_REMAIN_WEIGHT;
+        if (task.map_idx == phase0_observed_box_idx &&
+            phase0_observed_box_idx >= 0) {
+            score -= PLAN_COST_MOVE_STEP * 2;
+            if (score < 0) score = 0;
+        }
+
+        eval->valid = true;
+        eval->partial = partial;
+        eval->sequence_feasible = sequence_feasible;
+        eval->first_push_distance =
+            score_vehicle_grid_distance(first_push_segment);
+        eval->immediate = immediate;
+        eval->remain = remain;
+        eval->score = score;
+        eval->best_next = best_next;
+        eval->result = candidate;
+    };
+
+    auto candidate_better = [](const CandidateEval& candidate,
+                               const CandidateEval& current) -> bool {
+        if (!candidate.valid) return false;
+        if (!current.valid) return true;
+        if (candidate.sequence_feasible != current.sequence_feasible) {
+            return candidate.sequence_feasible;
+        }
+        if (candidate.score != current.score) {
+            return candidate.score < current.score;
+        }
+        if (candidate.immediate != current.immediate) {
+            return candidate.immediate < current.immediate;
+        }
+        return candidate.first_push_distance < current.first_push_distance;
+    };
+
     Task best_task;
-    SubtaskResult best_result = {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+    SubtaskResult best_result =
+        {false, 0, -1, point(), SimpleVector<Action>(0), point()};
     int best_score = CLASSIC_INF_COST;
     int best_immediate_cost = CLASSIC_INF_COST;
+    int best_first_push_distance = CLASSIC_INF_COST;
     int best_remain_cost = 0;
     bool best_sequence_feasible = false;
     bool has_best = false;
@@ -8872,56 +9186,68 @@ bool SemanticSolver::select_phase2_box_task(const SimpleVector<int>& pending_tas
         int i = ordered_task_indices[oi];
         Task t = tasks[i];
         if (t.type != TaskType::TASK_BOX) continue;
+        bool has_ambiguous_slots = task_has_ambiguous_slots(t.map_idx);
         int task_box_idx = get_box_index_by_map_idx(t.map_idx);
         bool is_recent_phase1_box =
             (phase1_recent_box_idx >= 0 &&
              task_box_idx == phase1_recent_box_idx);
-        if (evaluated >= PHASE2_BEAM_TOPK && !is_recent_phase1_box) continue;
-        ++evaluated;
-
-        SubtaskResult res = solve_subtask(t.id, t.map_idx);
-        if (!res.success && pending_tasks.size == 1) {
-            res = solve_subtask_ignoring_inactive_boxes(t.id, t.map_idx);
+        if (!has_ambiguous_slots) {
+            if (evaluated >= PHASE2_BEAM_TOPK && !is_recent_phase1_box) continue;
+            ++evaluated;
         }
-        if (!res.success) continue;
 
         point box_pos = get_box_pos_by_map_idx(t.map_idx);
-        int immediate = score_box_subtask_result(res, box_pos, t.target);
-        int best_next = -1;
-        int remain = estimate_phase2_after_task_cost(pending_tasks,
-                                                     t.map_idx,
-                                                     res,
-                                                     &best_next);
-        bool sequence_feasible = remain < CLASSIC_INF_COST;
-        if (remain >= CLASSIC_INF_COST) {
-            remain = estimate_remaining_assignment_cost(pending_tasks,
-                                                       t.map_idx,
-                                                       res.new_player_pos,
-                                                       &best_next);
+        SubtaskResult full_res = solve_subtask(t.id, t.map_idx);
+        if (!full_res.success && pending_tasks.size == 1) {
+            full_res = solve_subtask_ignoring_inactive_boxes(t.id, t.map_idx);
         }
-        int score = immediate + remain * PHASE2_LOOKAHEAD_REMAIN_WEIGHT;
+        CandidateEval chosen;
+        evaluate_candidate(t, box_pos, full_res, false, &chosen);
 
-        if (t.map_idx == phase0_observed_box_idx && phase0_observed_box_idx >= 0) {
-            score -= PLAN_COST_MOVE_STEP * 2;
-            if (score < 0) score = 0;
+        if (has_ambiguous_slots && box_pos.x >= 0 && t.target.x >= 0) {
+            SubtaskResult progress =
+                {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+            if (semantic_build_improving_box_progress(pending_tasks,
+                                                      t.map_idx,
+                                                      &progress)) {
+                CandidateEval progress_eval;
+                evaluate_candidate(t,
+                                   box_pos,
+                                   progress,
+                                   true,
+                                   &progress_eval);
+                if (candidate_better(progress_eval, chosen)) {
+                    chosen = progress_eval;
+                }
+            }
         }
+        if (!chosen.valid) continue;
 
         if (debug_stats) {
-            SDBG_LOG("[PHASE2-BEAM] cand map=%d box=%c imm=%d seq=%d next=%d score=%d\n",
-                     t.map_idx, t.id, immediate, remain, best_next, score);
+            SDBG_LOG("[PHASE2-BEAM] cand map=%d box=%c partial=%d first=%d imm=%d seq=%d next=%d score=%d\n",
+                     t.map_idx, t.id, chosen.partial ? 1 : 0,
+                     chosen.first_push_distance,
+                     chosen.immediate,
+                     chosen.remain,
+                     chosen.best_next,
+                     chosen.score);
         }
 
         if (!has_best ||
-            (sequence_feasible && !best_sequence_feasible) ||
-            (sequence_feasible == best_sequence_feasible &&
-             (score < best_score ||
-              (score == best_score && immediate < best_immediate_cost)))) {
+            (chosen.sequence_feasible && !best_sequence_feasible) ||
+            (chosen.sequence_feasible == best_sequence_feasible &&
+             (chosen.score < best_score ||
+              (chosen.score == best_score &&
+               (chosen.immediate < best_immediate_cost ||
+                (chosen.immediate == best_immediate_cost &&
+                 chosen.first_push_distance < best_first_push_distance)))))) {
             best_task = t;
-            best_result = res;
-            best_score = score;
-            best_immediate_cost = immediate;
-            best_remain_cost = remain;
-            best_sequence_feasible = sequence_feasible;
+            best_result = chosen.result;
+            best_score = chosen.score;
+            best_immediate_cost = chosen.immediate;
+            best_first_push_distance = chosen.first_push_distance;
+            best_remain_cost = chosen.remain;
+            best_sequence_feasible = chosen.sequence_feasible;
             has_best = true;
         }
     }
@@ -8930,9 +9256,10 @@ bool SemanticSolver::select_phase2_box_task(const SimpleVector<int>& pending_tas
     *selected = best_task;
     *selected_result = best_result;
     if (debug_stats) {
-        SDBG_LOG("[PHASE2-SELECT] map=%d box=%c imm=%d seq=%d score=%d\n",
+        SDBG_LOG("[PHASE2-SELECT] map=%d box=%c first=%d imm=%d seq=%d score=%d\n",
                    selected->map_idx,
                    selected->id,
+                   best_first_push_distance,
                    best_immediate_cost,
                    best_remain_cost,
                    best_score);
@@ -9438,11 +9765,24 @@ bool SemanticSolver::semantic_box_prefix_preserves_known_reachability(
     const SimpleVector<int>& pending_tasks,
     int changed_map_idx,
     point changed_box_pos,
-    point changed_player) {
+    point changed_player,
+    point required_bomb_wall,
+    bool preserve_only_existing_routes) {
     if (changed_map_idx < 0 || changed_map_idx >= mapping_count) return false;
 
     int changed_box_idx = get_box_index_by_map_idx(changed_map_idx);
     if (changed_box_idx < 0 || changed_box_idx >= box_count) return false;
+
+    bool route_was_solvable[MAX_BOXES] = {false};
+    if (preserve_only_existing_routes) {
+        for (int i = 0; i < pending_tasks.size; ++i) {
+            int m = pending_tasks[i];
+            if (m < 0 || m >= mapping_count || m >= MAX_BOXES) continue;
+            int bi = get_box_index_by_map_idx(m);
+            if (bi < 0 || bi >= box_count || !boxes[bi].active) continue;
+            route_was_solvable[m] = solve_subtask(mapping[m].box, m).success;
+        }
+    }
 
     point saved_player = player;
     point saved_box_pos = boxes[changed_box_idx].pos;
@@ -9457,12 +9797,26 @@ bool SemanticSolver::semantic_box_prefix_preserves_known_reachability(
         if (m < 0 || m >= mapping_count) continue;
         int bi = get_box_index_by_map_idx(m);
         if (bi < 0 || bi >= box_count || !boxes[bi].active) continue;
+        if (preserve_only_existing_routes &&
+            m < MAX_BOXES &&
+            !route_was_solvable[m]) {
+            continue;
+        }
         if (m == changed_map_idx &&
             box_reached_completion_target(bi, changed_box_pos)) {
             continue;
         }
         SubtaskResult probe = solve_subtask(mapping[m].box, m);
         if (!probe.success) ok = false;
+    }
+    if (ok && required_bomb_wall.x >= 0) {
+        BombRouteSelection bomb_probe;
+        ok = select_bomb_route(required_bomb_wall,
+                               false,
+                               RT_NULL,
+                               0,
+                               BombRouteObjective::SCORE_FIRST,
+                               &bomb_probe);
     }
 
     boxes[changed_box_idx].pos = saved_box_pos;
@@ -9503,6 +9857,25 @@ bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
         return false;
     }
 
+    bool ambiguous_slots = false;
+    for (int b = 0; b < box_count && !ambiguous_slots; ++b) {
+        for (int other = b + 1; other < box_count; ++other) {
+            if (boxes[b].active && boxes[other].active &&
+                boxes[b].id == boxes[other].id) {
+                ambiguous_slots = true;
+                break;
+            }
+        }
+    }
+    if (!semantic_has_unverified_objects() && ambiguous_slots) {
+        mapping_count = old_mapping_count;
+        for (int i = 0; i < mapping_count && i < MAX_BOXES; ++i) {
+            mapping[i].box = old_mapping_box[i];
+            mapping[i].target = old_mapping_target[i];
+        }
+        return false;
+    }
+
     SimpleVector<int> pending_tasks;
     for (int m = 0; m < mapping_count; ++m) {
         int mi_box = get_box_index_by_map_idx(m);
@@ -9533,12 +9906,47 @@ bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
 
     bool action_taken = false;
     if (!pending_tasks.empty()) {
+        bool known_task_physically_blocked = false;
+        for (int m = 0; bomb_count > 1 && m < mapping_count; ++m) {
+            int bi = get_box_index_by_map_idx(m);
+            point bp = get_box_pos_by_map_idx(m);
+            if (bi < 0 || bi >= box_count || !boxes[bi].active ||
+                box_reached_completion_target(bi, bp)) {
+                continue;
+            }
+
+            int box_slot_count = 0;
+            int target_slot_count = 0;
+            for (int b = 0; b < box_count; ++b) {
+                if (boxes[b].active && boxes[b].id == mapping[m].box) {
+                    ++box_slot_count;
+                }
+            }
+            for (int t = 0; t < target_count; ++t) {
+                if (!targets[t].consumed &&
+                    targets[t].id == mapping[m].target) {
+                    ++target_slot_count;
+                }
+            }
+            if (box_slot_count != 1 || target_slot_count != 1) continue;
+            if (!solve_subtask(mapping[m].box, m).success) {
+                known_task_physically_blocked = true;
+                break;
+            }
+        }
+        bool proven_preid_dependency =
+            known_task_physically_blocked && bomb_count > 1;
         bool has_unverified_object = semantic_has_unverified_objects();
         bool prefer_next_observation = false;
+        bool current_observation_pending = false;
         if (allow_box_push && has_unverified_object) {
             ObservationPlan next_obs;
             if (plan_next_semantic_observation(&next_obs) && next_obs.exists) {
                 has_unverified_object = semantic_has_unverified_objects();
+                current_observation_pending =
+                    next_obs.reachable &&
+                    next_obs.path_cost == 0 &&
+                    next_obs.observe_pos == player;
                 if (next_obs.reachable &&
                     next_obs.path_cost <= SEMANTIC_PREFIX_MAX_ACTIONS) {
                     prefer_next_observation = true;
@@ -9671,10 +10079,13 @@ bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
         }
 
         if (!action_taken && bomb_count > 0 && !skip_bomb_interleave) {
-            if (prefer_next_observation && focus_target_index >= 0) {
-                SDBG_LOG("[INTERLEAVE] reason=%s skip=bomb reason=next_observation_near target_idx=%d\n",
+            if (current_observation_pending ||
+                (prefer_next_observation && focus_target_index >= 0 &&
+                 !proven_preid_dependency)) {
+                SDBG_LOG("[INTERLEAVE] reason=%s skip=bomb reason=next_observation_near focus=%s idx=%d\n",
                            reason ? reason : "unknown",
-                           focus_target_index);
+                           focus_box_index >= 0 ? "box" : "target",
+                           focus_box_index >= 0 ? focus_box_index : focus_target_index);
             } else {
                 PreIdReachabilityReport physical_ready =
                     semantic_preid_evaluate_physical_reachability();
@@ -9688,12 +10099,21 @@ bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
         }
 
         if (!action_taken && bomb_count > 0 && !skip_bomb_interleave) {
-            if (prefer_next_observation && focus_target_index >= 0) {
+            if (current_observation_pending ||
+                (prefer_next_observation && focus_target_index >= 0 &&
+                 !proven_preid_dependency)) {
                 // Already logged above; keep observing before optional bomb work.
             } else {
                 bool global_preid_action = false;
-                if (!semantic_preid_run_loop(&global_preid_action,
-                                             SEMANTIC_ROLL_PREID_INTERLEAVE_MAX_COST)) {
+                int preid_cost_limit = proven_preid_dependency
+                                     ? CLASSIC_INF_COST
+                                     : SEMANTIC_ROLL_PREID_INTERLEAVE_MAX_COST;
+                bool saved_dependency_priority = s_preid_dependency_priority;
+                s_preid_dependency_priority = proven_preid_dependency;
+                bool preid_ok = semantic_preid_run_loop(&global_preid_action,
+                                                        preid_cost_limit);
+                s_preid_dependency_priority = saved_dependency_priority;
+                if (!preid_ok) {
                     mapping_count = old_mapping_count;
                     for (int i = 0; i < mapping_count && i < MAX_BOXES; ++i) {
                         mapping[i].box = old_mapping_box[i];
@@ -9714,6 +10134,7 @@ bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
 
         SimpleVector<Task>* task_list = RT_NULL;
         if ((!prefer_next_observation || focus_target_index < 0) &&
+            !current_observation_pending &&
             !action_taken) {
             task_list = &ensure_tasks();
         }
@@ -9722,7 +10143,9 @@ bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
             Task t = (*task_list)[i];
             if (t.type != TaskType::TASK_BOMB) continue;
             if (skip_bomb_interleave) continue;
-            if (prefer_next_observation && focus_target_index >= 0) {
+            if (current_observation_pending ||
+                (prefer_next_observation && focus_target_index >= 0 &&
+                 !proven_preid_dependency)) {
                 continue;
             }
             int unlock_score = CLASSIC_INF_COST;
@@ -10012,9 +10435,229 @@ SemanticSolver::BufferResult SemanticSolver::find_buffer_move() {
     return {false, 0, -1, point(), SimpleVector<Action>(0), point()};
 }
 
+bool SemanticSolver::select_bomb_route(point required_wall,
+                                       bool allow_equivalent_blast,
+                                       const int* bomb_order,
+                                       int bomb_order_count,
+                                       BombRouteObjective objective,
+                                       BombRouteSelection* selected,
+                                       const bool* dependency_before_solvable,
+                                       const SimpleVector<point>* rejected_walls) {
+    if (!selected) return false;
+    *selected = BombRouteSelection();
+    if (bomb_count <= 0 ||
+        required_wall.x <= 0 || required_wall.x >= rows - 1 ||
+        required_wall.y <= 0 || required_wall.y >= cols - 1 ||
+        !is_wall(required_wall.x, required_wall.y)) {
+        return false;
+    }
+
+    SimpleVector<int> bomb_indices;
+    if (bomb_order && bomb_order_count > 0) {
+        for (int i = 0; i < bomb_order_count; ++i) {
+            int b = bomb_order[i];
+            if (b < 0 || b >= bomb_count) continue;
+            bool duplicate = false;
+            for (int j = 0; j < bomb_indices.size; ++j) {
+                if (bomb_indices[j] == b) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (!duplicate) bomb_indices.push_back(b);
+        }
+    } else {
+        uint32_t essential = compute_essential_bombs(-1);
+        for (int b = 0; b < bomb_count; ++b) bomb_indices.push_back(b);
+        for (int i = 0; i < bomb_indices.size - 1; ++i) {
+            for (int j = i + 1; j < bomb_indices.size; ++j) {
+                int bi = bomb_indices[i];
+                int bj = bomb_indices[j];
+                int ri = bombs[bi].x - required_wall.x;
+                int ci = bombs[bi].y - required_wall.y;
+                int rj = bombs[bj].x - required_wall.x;
+                int cj = bombs[bj].y - required_wall.y;
+                if (ri < 0) ri = -ri;
+                if (ci < 0) ci = -ci;
+                if (rj < 0) rj = -rj;
+                if (cj < 0) cj = -cj;
+                int di = ri + ci + ((ri > 0 && ci > 0) ? 1 : 0);
+                int dj = rj + cj + ((rj > 0 && cj > 0) ? 1 : 0);
+                if (essential & (1u << bi)) di += 1000;
+                if (essential & (1u << bj)) dj += 1000;
+                if (di > dj) {
+                    int tmp = bomb_indices[i];
+                    bomb_indices[i] = bomb_indices[j];
+                    bomb_indices[j] = tmp;
+                }
+            }
+        }
+    }
+    if (bomb_indices.empty()) return false;
+
+    SimpleVector<point> required_removed;
+    collect_blast_tiles(required_wall, &required_removed,
+                        /*skip_player=*/true,
+                        /*skip_boxes=*/true);
+    SimpleVector<point> equivalent_walls;
+    equivalent_walls.push_back(required_wall);
+    for (int r = required_wall.x - BOMB_BLAST_RADIUS;
+         allow_equivalent_blast &&
+         r <= required_wall.x + BOMB_BLAST_RADIUS;
+         ++r) {
+        for (int c = required_wall.y - BOMB_BLAST_RADIUS;
+             c <= required_wall.y + BOMB_BLAST_RADIUS;
+             ++c) {
+            if (r <= 0 || r >= rows - 1 ||
+                c <= 0 || c >= cols - 1) {
+                continue;
+            }
+            point wall(r, c);
+            if (wall == required_wall || !is_wall(r, c)) continue;
+            SimpleVector<point> removed;
+            collect_blast_tiles(wall, &removed,
+                                /*skip_player=*/true,
+                                /*skip_boxes=*/true);
+            bool covers_required = true;
+            for (int ri = 0; ri < required_removed.size; ++ri) {
+                bool found = false;
+                for (int ai = 0; ai < removed.size; ++ai) {
+                    if (removed[ai] == required_removed[ri]) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    covers_required = false;
+                    break;
+                }
+            }
+            if (covers_required) equivalent_walls.push_back(wall);
+        }
+    }
+
+    for (int idx = 0; idx < bomb_indices.size; ++idx) {
+        int b = bomb_indices[idx];
+        for (int wi = 0; wi < equivalent_walls.size; ++wi) {
+            point actual_wall = equivalent_walls[wi];
+            if (rejected_walls &&
+                semantic_preid_candidate_rejected(actual_wall,
+                                                  *rejected_walls)) {
+                continue;
+            }
+            SubtaskResult direct_res =
+                {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+            bool used_direct =
+                build_direct_bomb_push_plan(bombs[b], actual_wall, &direct_res);
+            SubtaskResult res = used_direct
+                ? direct_res
+                : solve_subtask_by_pos(bombs[b], actual_wall);
+            if (!res.success) continue;
+
+            int route_score = score_bomb_subtask_result(res,
+                                                        bombs[b],
+                                                        actual_wall);
+            int route_cost = score_subtask_result(res);
+            if (objective == BombRouteObjective::DEPENDENCY_FIRST &&
+                route_cost > SEMANTIC_PREID_MAX_BOMB_COST) {
+                continue;
+            }
+            int route_distance = score_vehicle_grid_distance(res.path);
+            int route_order = idx * equivalent_walls.size + wi;
+            int dependency_gain = 0;
+            if (objective == BombRouteObjective::DEPENDENCY_FIRST &&
+                dependency_before_solvable) {
+                SimpleVector<point> removed;
+                collect_blast_tiles(actual_wall, &removed,
+                                    /*skip_player=*/true,
+                                    /*skip_boxes=*/true);
+                point saved_player = player;
+                point saved_bombs[MAX_BOXES];
+                int saved_bomb_count = bomb_count;
+                for (int sb = 0; sb < saved_bomb_count; ++sb) {
+                    saved_bombs[sb] = bombs[sb];
+                }
+
+                apply_blast_to_grid(grid, rows, cols, removed);
+                if (b < bomb_count - 1) bombs[b] = bombs[bomb_count - 1];
+                --bomb_count;
+                player = res.new_player_pos;
+#ifdef CLASSIC_BFS_CACHE
+                s_cached_goal_target = {-1, -1};
+#endif
+                for (int m = 0; m < mapping_count && m < MAX_BOXES; ++m) {
+                    if (dependency_before_solvable[m]) continue;
+                    int bi = get_box_index_by_map_idx(m);
+                    point bp = get_box_pos_by_map_idx(m);
+                    if (bi < 0 || bi >= box_count || !boxes[bi].active ||
+                        box_reached_completion_target(bi, bp)) {
+                        continue;
+                    }
+                    if (solve_subtask(mapping[m].box, m).success) {
+                        ++dependency_gain;
+                    }
+                }
+
+                player = saved_player;
+                bomb_count = saved_bomb_count;
+                for (int sb = 0; sb < saved_bomb_count; ++sb) {
+                    bombs[sb] = saved_bombs[sb];
+                }
+                for (int ri = 0; ri < removed.size; ++ri) {
+                    grid[removed[ri].x][removed[ri].y] = '#';
+                }
+#ifdef CLASSIC_BFS_CACHE
+                s_cached_goal_target = {-1, -1};
+#endif
+            }
+            bool better = !selected->found;
+            if (selected->found) {
+                if (objective == BombRouteObjective::DEPENDENCY_FIRST) {
+                    better = dependency_gain > selected->dependency_gain ||
+                             (dependency_gain == selected->dependency_gain &&
+                              (route_cost < selected->route_cost ||
+                               (route_cost == selected->route_cost &&
+                                (route_score < selected->route_score ||
+                                 (route_score == selected->route_score &&
+                                  route_order < selected->route_order)))));
+                } else if (objective == BombRouteObjective::COST_FIRST) {
+                    better = route_cost < selected->route_cost ||
+                             (route_cost == selected->route_cost &&
+                              (route_score < selected->route_score ||
+                               (route_score == selected->route_score &&
+                                route_order < selected->route_order)));
+                } else if (objective == BombRouteObjective::SCORE_FIRST) {
+                    better = route_score < selected->route_score ||
+                             (route_score == selected->route_score &&
+                              (route_cost < selected->route_cost ||
+                               (route_cost == selected->route_cost &&
+                                route_order < selected->route_order)));
+                }
+            }
+            if (!better) continue;
+
+            selected->found = true;
+            selected->bomb_index = b;
+            selected->bomb_start = bombs[b];
+            selected->player_start = player;
+            selected->required_wall = required_wall;
+            selected->actual_wall = actual_wall;
+            selected->route_score = route_score;
+            selected->route_cost = route_cost;
+            selected->route_distance = route_distance;
+            selected->route_order = route_order;
+            selected->dependency_gain = dependency_gain;
+            selected->used_direct_route = used_direct;
+            selected->result = res;
+        }
+    }
+    return selected->found;
+}
+
 bool SemanticSolver::execute_bomb_task(point target_wall_in,
                                        bool allow_observation_prefix,
-                                       bool* interrupted_for_observation) {
+                                       bool* interrupted_for_observation,
+                                       bool allow_equivalent_blast) {
     if (interrupted_for_observation) *interrupted_for_observation = false;
     if (bomb_count == 0) return false;
     PRINT_MSG("Trying Bomb Planning...\n");
@@ -10054,92 +10697,67 @@ bool SemanticSolver::execute_bomb_task(point target_wall_in,
     
     if (target_wall.x == -1) return false;
     PRINT_MSG("Target Wall for Bomb: (%d,%d)\n", target_wall.x, target_wall.y);
-    
-    // Try to move ANY bomb to destroy this wall
+    BombRouteSelection route;
+    BombRouteObjective objective = allow_equivalent_blast
+        ? BombRouteObjective::COST_FIRST
+        : BombRouteObjective::SCORE_FIRST;
+    if (!select_bomb_route(target_wall,
+                           allow_equivalent_blast,
+                           RT_NULL,
+                           0,
+                           objective,
+                           &route)) {
+        return false;
+    }
+    return execute_bomb_route(route,
+                              allow_observation_prefix,
+                              interrupted_for_observation);
+}
 
-    // 2026-06-15 [chain-bomb-unlock-v3.5] essential bomb 閹烘帗娓???
-    //   ???essential mask (閸濐亙绨?bomb ???box 濮濆鏀ｆ晶娆忔暜娑撯偓閹剧偞绨? 韫囧懘銆忛悾娆戠舶 box 濮濆鏀???.
-    //   bomb_indices 閹烘帒绨???essential bomb 閹烘帗娓??? 闁灝鍘ょ拹顏勭妇濞???essential.
-    //   闁板秴鎮?eval_chain_for_box ???essential_bomb_mask 鐠哄疇绻?(閸欏奔绻???.
-    //   execute_bomb_task 娑撳秹鎷＄€靛湱澹???box, ???essential 閺冩湹绗夐幒鎺楁珟娴犺缍?box (exclude=-1).
-    uint32_t exec_essential = compute_essential_bombs(-1);
-
-    // Prioritize bombs based on distance to target wall
-    // Sort bombs by distance (essential bomb 閹烘帗娓??? tiebreak ???essential ???
-    SimpleVector<int> bomb_indices;
-    for(int i=0; i<bomb_count; ++i) bomb_indices.push_back(i);
-
-    // Simple bubble sort
-    for(int i=0; i<bomb_indices.size-1; ++i) {
-        for(int j=i+1; j<bomb_indices.size; ++j) {
-            int r1 = bombs[bomb_indices[i]].x - target_wall.x;
-            int c1 = bombs[bomb_indices[i]].y - target_wall.y;
-            int r2 = bombs[bomb_indices[j]].x - target_wall.x;
-            int c2 = bombs[bomb_indices[j]].y - target_wall.y;
-            if (r1 < 0) r1 = -r1;
-            if (c1 < 0) c1 = -c1;
-            if (r2 < 0) r2 = -r2;
-            if (c2 < 0) c2 = -c2;
-            int d1 = r1 + c1 + ((r1 > 0 && c1 > 0) ? 1 : 0);
-            int d2 = r2 + c2 + ((r2 > 0 && c2 > 0) ? 1 : 0);
-            // v3.5: essential bomb 閹烘帗娓???(essential ???+1000 dist)
-            bool e1 = (exec_essential & (1u << bomb_indices[i])) != 0;
-            bool e2 = (exec_essential & (1u << bomb_indices[j])) != 0;
-            int s1 = d1 + (e1 ? 1000 : 0);
-            int s2 = d2 + (e2 ? 1000 : 0);
-            if (s1 > s2) {
-                int temp = bomb_indices[i];
-                bomb_indices[i] = bomb_indices[j];
-                bomb_indices[j] = temp;
+bool SemanticSolver::execute_bomb_route(const BombRouteSelection& route,
+                                        bool allow_observation_prefix,
+                                        bool* interrupted_for_observation) {
+    if (interrupted_for_observation) *interrupted_for_observation = false;
+    if (!route.found || bomb_count <= 0 || player != route.player_start ||
+        route.actual_wall.x <= 0 || route.actual_wall.x >= rows - 1 ||
+        route.actual_wall.y <= 0 || route.actual_wall.y >= cols - 1 ||
+        !is_wall(route.actual_wall.x, route.actual_wall.y) ||
+        !route.result.success || route.result.path.empty()) {
+        return false;
+    }
+    int current_bomb_index = -1;
+    if (route.bomb_index >= 0 && route.bomb_index < bomb_count &&
+        bombs[route.bomb_index] == route.bomb_start) {
+        current_bomb_index = route.bomb_index;
+    } else {
+        for (int b = 0; b < bomb_count; ++b) {
+            if (bombs[b] == route.bomb_start) {
+                current_bomb_index = b;
+                break;
             }
         }
     }
-     
-    int best_bomb = -1;
-    int best_score = CLASSIC_INF_COST;
-    int best_cost = CLASSIC_INF_COST;
-    int best_order = CLASSIC_INF_COST;
-    SubtaskResult best_res =
-        {false, 0, -1, point(), SimpleVector<Action>(0), point()};
-
-    // Direct Bomb Push Logic: evaluate every executable bomb route first.
-    for(int idx=0; idx<bomb_indices.size; ++idx) {
-        int b = bomb_indices[idx];
-
-        // Try to push bomb directly INTO the target wall.
-        SubtaskResult direct_res =
-            {false, 0, -1, point(), SimpleVector<Action>(0), point()};
-        bool used_direct_route =
-            build_direct_bomb_push_plan(bombs[b], target_wall, &direct_res);
-        SubtaskResult res = used_direct_route
-                ? direct_res
-                : solve_subtask_by_pos(bombs[b], target_wall);
-        if (!res.success) continue;
-
-        int route_score = score_bomb_subtask_result(res, bombs[b], target_wall);
-        int route_cost = score_subtask_result(res);
-        if (debug_stats && used_direct_route) {
-            SDBG_LOG("[BOMBEXEC] direct-route bomb=%d from=(%d,%d) wall0=(%d,%d) cost=%d\n",
-                       b,
-                       bombs[b].x,
-                       bombs[b].y,
-                       target_wall.x,
-                       target_wall.y,
-                       route_cost);
-        }
-        if (route_score < best_score ||
-            (route_score == best_score && route_cost < best_cost) ||
-            (route_score == best_score && route_cost == best_cost && idx < best_order)) {
-            best_score = route_score;
-            best_cost = route_cost;
-            best_order = idx;
-            best_bomb = b;
-            best_res = res;
-        }
+    const Action& final_action = route.result.path[route.result.path.size - 1];
+    if (current_bomb_index < 0 ||
+        final_action.type != ActionType::EXPLODE ||
+        final_action.pos != route.actual_wall) {
+        return false;
     }
 
-    if (best_bomb < 0) return false;
-
+    point target_wall = route.actual_wall;
+    int best_bomb = current_bomb_index;
+    int best_score = route.route_score;
+    int best_cost = route.route_cost;
+    const SubtaskResult& best_res = route.result;
+    if (debug_stats && route.used_direct_route) {
+        SDBG_LOG("[BOMBEXEC] direct-route bomb=%d from=(%d,%d) wall0=(%d,%d) cost=%d\n",
+                 best_bomb,
+                 route.bomb_start.x,
+                 route.bomb_start.y,
+                 target_wall.x,
+                 target_wall.y,
+                 best_cost);
+    }
     PRINT_MSG("Bomb Push Plan Found! bomb=%d wall=(%d,%d) score=%d cost=%d\n",
               best_bomb, target_wall.x, target_wall.y, best_score, best_cost);
 
@@ -11639,7 +12257,24 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
     best.gain_box_any = 0;
     best.gain_target_any = 0;
     best.gain_reach = 0;
+    best.dependency_gain = 0;
     best.after = before;
+
+    bool mapping_before_solvable[MAX_BOXES] = {false};
+    bool has_semantic_dependency = false;
+    if (s_preid_dependency_priority) {
+        for (int m = 0; m < mapping_count && m < MAX_BOXES; ++m) {
+            int bi = get_box_index_by_map_idx(m);
+            point bp = get_box_pos_by_map_idx(m);
+            if (bi < 0 || bi >= box_count || !boxes[bi].active ||
+                box_reached_completion_target(bi, bp)) {
+                mapping_before_solvable[m] = true;
+                continue;
+            }
+            mapping_before_solvable[m] = solve_subtask(mapping[m].box, m).success;
+            if (!mapping_before_solvable[m]) has_semantic_dependency = true;
+        }
+    }
 
     int before_box_any[MAX_BOXES] = {0};
     int before_target_any[MAX_TARGETS] = {0};
@@ -11828,7 +12463,10 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
             return false;
         }
         if (!is_wall(wall.x, wall.y)) return false;
-        if (semantic_preid_candidate_rejected(wall, rejected)) return false;
+        if (!has_semantic_dependency &&
+            semantic_preid_candidate_rejected(wall, rejected)) {
+            return false;
+        }
         bool stuck_chain_source =
             source && strncmp(source, "preid-stuck", 11) == 0;
         if (graph_perfect_single_bomb_probe && !stuck_chain_source &&
@@ -11848,17 +12486,6 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
                    allow_chain_prepare ? 1 : 0,
                    focus_box_slot,
                    chain_depth);
-
-        SimpleVector<point> removed;
-        collect_blast_tiles(wall, &removed,
-                            /*skip_player=*/true,
-                            /*skip_boxes=*/true);
-        if (removed.empty()) return false;
-
-        int best_bomb = -1;
-        int best_bomb_cost = CLASSIC_INF_COST;
-        SubtaskResult best_bomb_res =
-            {false, 0, -1, point(), SimpleVector<Action>(0), point()};
 
         SimpleVector<int> bomb_indices;
         if (bomb_order && bomb_order_count > 0) {
@@ -11922,25 +12549,60 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
             return false;
         };
 
+        int selectable_bombs[MAX_BOXES];
+        int selectable_bomb_count = 0;
         for (int bi = 0; bi < bomb_indices.size; ++bi) {
             int b = bomb_indices[bi];
             if (!bomb_has_reachable_push_start(b)) continue;
             ++bomb_astar_trials;
-            SubtaskResult direct_res =
-                {false, 0, -1, point(), SimpleVector<Action>(0), point()};
-            SubtaskResult res =
-                build_direct_bomb_push_plan(bombs[b], wall, &direct_res)
-                    ? direct_res
-                    : solve_subtask_by_pos(bombs[b], wall);
-            if (!res.success) continue;
-            int cost = score_bomb_subtask_result(res, bombs[b], wall);
-            if (cost > SEMANTIC_PREID_MAX_BOMB_COST) continue;
-            best_bomb_cost = cost;
-            best_bomb = b;
-            best_bomb_res = res;
-            break;
+            if (selectable_bomb_count < MAX_BOXES) {
+                selectable_bombs[selectable_bomb_count++] = b;
+            }
         }
-        if (best_bomb < 0) return false;
+        BombRouteSelection bomb_route;
+        BombRouteObjective route_objective = has_semantic_dependency
+            ? BombRouteObjective::DEPENDENCY_FIRST
+            : BombRouteObjective::SCORE_FIRST;
+        if (selectable_bomb_count <= 0) return false;
+        if (!select_bomb_route(wall,
+                               has_semantic_dependency,
+                               selectable_bombs,
+                               selectable_bomb_count,
+                               route_objective,
+                               &bomb_route,
+                               has_semantic_dependency
+                                   ? mapping_before_solvable
+                                   : RT_NULL,
+                               &rejected)) {
+            return false;
+        }
+        if (semantic_preid_candidate_rejected(bomb_route.actual_wall,
+                                              rejected)) {
+            return false;
+        }
+        int best_bomb = bomb_route.bomb_index;
+        int best_bomb_cost = has_semantic_dependency
+            ? bomb_route.route_cost
+            : bomb_route.route_score;
+        SubtaskResult best_bomb_res = bomb_route.result;
+        if (best_bomb_cost > SEMANTIC_PREID_MAX_BOMB_COST) return false;
+
+        point required_wall = wall;
+        wall = bomb_route.actual_wall;
+        SimpleVector<point> removed;
+        collect_blast_tiles(wall, &removed,
+                            /*skip_player=*/true,
+                            /*skip_boxes=*/true);
+        if (removed.empty()) return false;
+        if (wall != required_wall && debug_stats) {
+            SDBG_LOG("[PREIDCHK] equivalent required0=(%d,%d) actual0=(%d,%d) bomb=%d cost=%d\n",
+                     required_wall.x,
+                     required_wall.y,
+                     wall.x,
+                     wall.y,
+                     best_bomb,
+                     best_bomb_cost);
+        }
 
         point saved_player = player;
         point saved_bombs[MAX_BOXES];
@@ -12325,6 +12987,21 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
             }
         }
 
+        int dependency_gain = 0;
+        if (has_semantic_dependency) {
+            for (int m = 0; m < mapping_count && m < MAX_BOXES; ++m) {
+                if (mapping_before_solvable[m]) continue;
+                int bi = get_box_index_by_map_idx(m);
+                point bp = get_box_pos_by_map_idx(m);
+                if (bi < 0 || bi >= box_count || !boxes[bi].active ||
+                    box_reached_completion_target(bi, bp)) {
+                    continue;
+                }
+                if (solve_subtask(mapping[m].box, m).success) {
+                    ++dependency_gain;
+                }
+            }
+        }
         restore_after_verify();
 
         if (accepted_chain_prepare && best_push_cost >= CLASSIC_INF_COST) {
@@ -12389,8 +13066,16 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
                        score);
         }
         PreIdBombCandidate* target_best = &best;
-        if (!target_best->found || score > target_best->score ||
-            (score == target_best->score && best_bomb_cost < target_best->bomb_cost)) {
+        if (!target_best->found ||
+            dependency_gain > target_best->dependency_gain ||
+            (dependency_gain == target_best->dependency_gain &&
+             dependency_gain > 0 && best_bomb_cost < target_best->bomb_cost) ||
+            (dependency_gain == target_best->dependency_gain &&
+             (dependency_gain == 0 || best_bomb_cost == target_best->bomb_cost) &&
+             score > target_best->score) ||
+            (dependency_gain == target_best->dependency_gain &&
+             dependency_gain == 0 && score == target_best->score &&
+             best_bomb_cost < target_best->bomb_cost)) {
             target_best->found = true;
             target_best->bomb_index = best_bomb;
             target_best->wall = wall;
@@ -12399,7 +13084,9 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
             target_best->gain_box_any = physical_gain_box_any;
             target_best->gain_target_any = physical_gain_target_any;
             target_best->gain_reach = physical_gain_reach;
+            target_best->dependency_gain = dependency_gain;
             target_best->after = after;
+            target_best->route = bomb_route;
         }
         ++useful_verified;
         return true;
@@ -12653,12 +13340,14 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
             }
 
             for (int box_slot = 0;
-                 box_slot < before.active_box_count && !best.found &&
+                 box_slot < before.active_box_count &&
+                 (!best.found || has_semantic_dependency) &&
                  !preid_verify_limit_reached;
                  ++box_slot) {
                 if (box_reach_count[box_slot] <= 0) continue;
                 for (int target_slot = 0;
-                     target_slot < before.target_count && !best.found &&
+                     target_slot < before.target_count &&
+                     (!best.found || has_semantic_dependency) &&
                      !preid_verify_limit_reached;
                      ++target_slot) {
                     if (physical_before.can_reach[box_slot][target_slot]) continue;
@@ -12666,13 +13355,17 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
                     if (target_reach_count[target_slot] <= 0) continue;
 
                     for (int oi = 0;
-                         oi < wall_order_count && !best.found &&
+                         oi < wall_order_count &&
+                         (!best.found || has_semantic_dependency) &&
                          !preid_verify_limit_reached;
                          ++oi) {
                         int di = wall_order[oi];
                         const DecisionBombDelta& delta = bomb_table->deltas[di];
                         if (!delta.valid) continue;
-                        if (semantic_preid_candidate_rejected(delta.wall, rejected)) continue;
+                        if (!has_semantic_dependency &&
+                            semantic_preid_candidate_rejected(delta.wall, rejected)) {
+                            continue;
+                        }
                         if (wall_sent_to_verify[di]) continue;
                         bool overlaps_applied = false;
                         point overlap_removed[DECISION_MAX_BLAST_TILES];
@@ -12852,7 +13545,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
         if (bomb_reach_count) solver_free(bomb_reach_count);
     }
 
-    if ((!best.found ||
+    if ((has_semantic_dependency || !best.found ||
          best.bomb_cost > SEMANTIC_ROLL_PREID_INTERLEAVE_MAX_COST) &&
         bomb_count > 0 &&
         !preid_verify_limit_reached) {
@@ -12928,7 +13621,10 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
                 return;
             }
             if (!is_wall(wall.x, wall.y)) return;
-            if (semantic_preid_candidate_rejected(wall, rejected)) return;
+            if (!has_semantic_dependency &&
+                semantic_preid_candidate_rejected(wall, rejected)) {
+                return;
+            }
             for (int i = 0; i < near_count; ++i) {
                 if (near_cands[i].wall == wall) return;
             }
@@ -13079,7 +13775,8 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
                                false,
                                -1,
                                0);
-            if (best.found &&
+            if (!has_semantic_dependency &&
+                best.found &&
                 best.gain_box_any > 0 &&
                 best.gain_target_any > 0 &&
                 best.bomb_cost <= SEMANTIC_ROLL_PREID_INTERLEAVE_MAX_COST) {
@@ -13356,6 +14053,7 @@ bool SemanticSolver::semantic_preid_run_loop(bool* action_taken,
         candidate.wall = point(-1, -1);
         candidate.score = -CLASSIC_INF_COST;
         candidate.bomb_cost = CLASSIC_INF_COST;
+        candidate.dependency_gain = 0;
         if (!semantic_preid_pick_bomb_candidate(before,
                                                 rejected_walls,
                                                 applied_deltas,
@@ -13450,7 +14148,9 @@ bool SemanticSolver::semantic_preid_run_loop(bool* action_taken,
                    candidate.score,
                    candidate.bomb_cost);
         bool interrupted_for_observation = false;
-        if (execute_bomb_task(candidate.wall, true, &interrupted_for_observation)) {
+        if (execute_bomb_route(candidate.route,
+                               true,
+                               &interrupted_for_observation)) {
             if (action_taken) *action_taken = true;
             if (interrupted_for_observation) {
                 SDBG_LOG("[PREID] yield reason=enroute_observation iter=%d wall1=(%d,%d)\n",
@@ -15572,6 +16272,7 @@ void SemanticSolver::solve_impl() {
                 "Phase0 skip: %s", game_mode_name(game_mode));
     PRINT_MSG("Phase 0 SKIPPED. Mode: %s\n", game_mode_name(game_mode));
     print_grid();
+    capture_replay_frame();
 
     if (g_manual_debug_enabled &&
         g_manual_pause_mode == SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE) {
@@ -15916,6 +16617,7 @@ void SemanticSolver::solve_impl() {
                         print_grid();
                     }
                 }
+                capture_replay_frame();
             }
 
         } else {
@@ -16021,7 +16723,16 @@ void SemanticSolver::solve_impl() {
                              SEMANTIC_OBSERVE_MAX_RETRIES);
                     continue;
                 }
-                if (semantic_try_phase1_residual_bomb_gain(SEMANTIC_ROLL_PREID_MIN_OBS_COST)) {
+                ResidualGainResult residual =
+                    semantic_try_phase1_residual_bomb_gain(
+                        SEMANTIC_ROLL_PREID_MIN_OBS_COST);
+                if (residual == ResidualGainResult::EXECUTION_FAILED) {
+                    solver_log("Phase 1 residual action aborted: %s",
+                               last_action_status);
+                    stage_abort("phase1");
+                    return;
+                }
+                if (residual == ResidualGainResult::ACTION_TAKEN) {
                     phase1_preid_skip_valid = false;
                     continue;
                 }
@@ -16041,7 +16752,15 @@ void SemanticSolver::solve_impl() {
                     phase1_preid_skip_sig == current_preid_sig) {
                     // Topology has not changed since the last failed pre-ID scan.
                 } else {
-                    if (semantic_try_phase1_residual_bomb_gain(plan.path_cost)) {
+                    ResidualGainResult residual =
+                        semantic_try_phase1_residual_bomb_gain(plan.path_cost);
+                    if (residual == ResidualGainResult::EXECUTION_FAILED) {
+                        solver_log("Phase 1 residual action aborted: %s",
+                                   last_action_status);
+                        stage_abort("phase1");
+                        return;
+                    }
+                    if (residual == ResidualGainResult::ACTION_TAKEN) {
                         phase1_preid_skip_valid = false;
                         continue;
                     }
@@ -16424,7 +17143,15 @@ void SemanticSolver::solve_impl() {
         solver_log("Planning...");
         bool action_taken = false;
 
-        if (semantic_try_residual_bomb_gain(pending_tasks)) {
+        ResidualGainResult residual =
+            semantic_try_residual_bomb_gain(pending_tasks);
+        if (residual == ResidualGainResult::EXECUTION_FAILED) {
+            solver_log("Phase 2 residual action aborted: %s",
+                       last_action_status);
+            stage_abort("phase2");
+            return;
+        }
+        if (residual == ResidualGainResult::ACTION_TAKEN) {
             action_taken = true;
             continue;
         }
@@ -16517,12 +17244,17 @@ void SemanticSolver::solve_impl() {
                 SubtaskResult res = has_selected_box ? selected_box_res
                                                      : solve_subtask(t.id, t.map_idx);
                 if (res.success) {
-                    bool saved_direct_l_rewrite = s_enable_subtask_direct_l_rewrite;
-                    s_enable_subtask_direct_l_rewrite = true;
-                    SubtaskResult exec_res = solve_subtask(t.id, t.map_idx);
-                    s_enable_subtask_direct_l_rewrite = saved_direct_l_rewrite;
-                    if (exec_res.success) {
-                        res = exec_res;
+                    bool selected_partial_progress =
+                        has_selected_box &&
+                        selected_box_res.new_box_pos != selected_box_task.target;
+                    if (!selected_partial_progress) {
+                        bool saved_direct_l_rewrite = s_enable_subtask_direct_l_rewrite;
+                        s_enable_subtask_direct_l_rewrite = true;
+                        SubtaskResult exec_res = solve_subtask(t.id, t.map_idx);
+                        s_enable_subtask_direct_l_rewrite = saved_direct_l_rewrite;
+                        if (exec_res.success) {
+                            res = exec_res;
+                        }
                     }
 
                     if (!execute_plan_step_by_step(res.path)) {
