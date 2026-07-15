@@ -11,7 +11,7 @@
 - 调试地图注册表：`Project/CODE/maps.h`
 - Keil 工程：`Project/MDK/RT106X.uvprojx`
 - 本机实际调试串口：`COM12`，`115200 8N1`；不要仅依赖历史文档中的 COM8。
-- 当前已验证代码检查点：`ed8c3ee`，2026-07-15
+- 当前已验证代码检查点：`a3e45a7`，2026-07-16
 
 ## System Model
 
@@ -28,6 +28,7 @@
 ## Non-Negotiable Solver Rules
 
 - 禁止按地图编号、固定坐标、箱子 ID 或目标 ID 添加特例。
+- 比赛地图在计时开始前未知；地图接收、解析、建表和其他预处理全部计入求解时间。禁止离线预解，也不得依赖上一张地图留下的进程内缓存缩短验收时间。
 - 只根据当前地图拓扑、对象状态、可达性和通用代价做决策。
 - 完成箱子前，必须保留此前可解的剩余箱子路线。
 - 常规求路无解时，必须排除 inactive 箱子后重试；已交付箱子不得阻断后续任务。
@@ -50,15 +51,15 @@
 
 ## Known Problems and Lessons
 
-### 2026-07-15: Semantic path planning exceeded the three-second budget
+### 2026-07-16: Semantic path planning exceeded the three-second budget
 
 症状：`map_9` 冷启动求解耗时为 8171 ms，动作回放为 94 frames / 93 moves。功能路径正确，但求解耗时远超 3 秒目标。
 
 根因：车辆 BFS 的开放集按历史条目线性扫描，障碍判断也线性遍历；箱体 A* 的访问数据分散在四张大表中，玩家父节点使用完整 `point`，箱体 mobility 在扩展中重复计算。子任务缓存键包含对象身份而不是物理障碍布局，降低了等价任务命中率。最热的 `solve_subtask_by_pos`、`bfs_path` 及其局部堆操作原本还从 SDRAM 执行并经过跨区 veneer。
 
-通用修复：车辆 BFS 使用“每个状态唯一”的 indexed min-heap 和阻塞位图；玩家父节点压成 4 位行 + 4 位列编码，mobility 按固定物理障碍预计算；四张访问表合并成连续 8 字节条目，并跳过严格劣于当前 best-g 的 stale 节点。子任务缓存按排序后的物理障碍规范化，命中后再按当前对象重标 PUSH/EXPLODE。将两个搜索主体及其紧循环 lambda 放入 ITCM，但保持成本、邻居顺序和回放语义不变。临时 DWT/阶段探针必须在最终固件删除；本次最终 ITCM 为 `0x7418 / 0x10000`，OCRAM 为 `0x70400 / 0x80000`。
+通用修复：车辆 BFS 使用“每个状态唯一”的 indexed min-heap 和阻塞位图；玩家父节点压成 4 位行 + 4 位列编码，mobility 按固定物理障碍预计算；四张访问表合并成连续 8 字节条目，并跳过严格劣于当前 best-g 的 stale/dominated 节点。子任务缓存按排序后的物理障碍规范化，命中后再按当前对象重标 PUSH/EXPLODE；路径转向化简使用等价的局部三步窗口，避免重复复制和全路径计分。最热搜索主体及紧循环放入 ITCM，`point` 热操作强制内联，并对求解器源文件启用 ARMCLANG 时间优化；成本、邻居顺序和回放语义保持不变。临时 DWT/阶段探针必须在最终固件删除；本次最终 ITCM 为 `0x6934 / 0x10000`，OCRAM 为 `0x70400 / 0x80000`。
 
-验证：ARMCLANG V6.24 构建为 `0 Error(s), 0 Warning(s)`，下载日志包含 `Erase Done`、`Programming Done`、`Application running`。COM12 冷启动结果：`map_1=1981 ms`、`map_2=2222 ms`、`map_9=2972 ms`（两次）、`map_11=1840 ms`、`map_24=1974 ms`。所有地图均完整求解、无 abort/stuck/fatal、无车辆与 active 箱重叠、最终无 active 箱；AI 回放 SHA-256 与优化前基线逐字节一致。当前仓库未包含文中引用的 `tests/verify_protected_routes.py`，恢复该脚本前必须使用 `scripts/sdbg_capture.py --capture-ai` 保存回放哈希并显式扫描上述不变量。
+验证：ARMCLANG V6.24 构建为 `0 Error(s), 0 Warning(s)`。每张地图测试前都重新下载固件，下载日志包含 `Erase Done`、`Programming Done`、`Application running`；计时包含地图解析和全部求解器预处理。COM12 冷启动结果：`map_1=490 ms`（74/73 frames/moves）、`map_2=460 ms`（64/63）、`map_9=1049 ms`（102/101，独立下载两次结果一致）、`map_11=1069 ms`（72/71）、`map_24=458 ms`（45/44）。所有地图均完整求解、无 abort/stuck/fatal/assertion、无车辆与 active 箱重叠、最终无 active 箱；AI 回放 SHA-256 与优化前基线逐字节一致。当前仓库未包含文中引用的 `tests/verify_protected_routes.py`，恢复该脚本前必须使用 `scripts/sdbg_capture.py --capture-ai` 保存回放哈希并显式扫描上述不变量。
 
 ### 2026-07-12: Phase 0 and interleaving skipped useful digit observations
 
