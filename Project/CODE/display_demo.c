@@ -444,7 +444,7 @@ static void init_alarm_display_page(void)
                         RGB565_GREEN);
     ips200pro_set_font(alarm_display_label_id[ALARM_DISPLAY_POSITION_ROW], FONT_SIZE_14);
     alarm_display_page_ready = 1u;
-    rt_kprintf("[ALARM_DISPLAY] ready page=1 labels=1-14\r\n");
+    LOG_I("[ALARM_DISPLAY] ready page=1 labels=1-14\r\n");
 #else
     uint16 width = pid_tuning_mode_is_enabled() ? 320u : 220u;
     ips200pro_font_size_enum font = pid_tuning_mode_is_enabled() ? FONT_SIZE_14 : FONT_SIZE_16;

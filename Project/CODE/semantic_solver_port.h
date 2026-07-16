@@ -122,7 +122,7 @@
 // Type A-box: 观察箱子阶段(首点+逐点) — 小车格子中心与箱子格子中心距
 #define OBSERVE_BOX_COLLISION_MARGIN_GRID          (0.25f)//(0.5f)
 // Type A-target: 观察目的地阶段 — 小车格子中心与目的地格子中心距
-#define OBSERVE_TARGET_COLLISION_MARGIN_GRID       (0.25f)//(0.5f)
+#define OBSERVE_TARGET_COLLISION_MARGIN_GRID       (0.15f)//(0.5f)
 // Type B: 推箱到位前(未送达) — 自然推箱，无额外补偿，保持标准 1 格(20cm)中心距
 #define PUSH_NORMAL_COLLISION_MARGIN_GRID          (0.0f)
 // Type C Segment 1: 绕箱离开段 — 侧向绕行段多退 ，确保逼近箱子时保持安全距离
