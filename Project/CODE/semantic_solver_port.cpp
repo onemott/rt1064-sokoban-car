@@ -15032,7 +15032,10 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             solver_next_target_col = target_pos.y + 1;
             solver_next_dir = move_str[0] ? move_str[0] : dir;
 
-            MoveSegmentPreview preview = {'\0', 0u};
+            MoveSegmentPreview preview = {'\0', 0u, 0u};
+            if (action.type == ActionType::MOVE && !merged_with_push) {
+                preview.solver_planned_move_steps = (uint8_t)(abs(dx) + abs(dy));
+            }
             int preview_index = i + (merged_with_push ? 2 : 1);
             if (preview_index < plan.size) {
                 point preview_target = target_pos;
