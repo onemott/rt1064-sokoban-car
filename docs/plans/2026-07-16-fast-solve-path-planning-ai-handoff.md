@@ -20,9 +20,9 @@
    git log -1 --oneline --decorate
    ```
 
-   本文生成前的已验证代码检查点是 `515b372`，分支为 `fast_solve`，跟踪
-   `upstream/fast_solve`；`main`/`upstream/main` 位于 `92a7ac0`。本文之后若只有文档提交，
-   求解器代码检查点仍以 `515b372` 和其包含的 `a3e45a7` 为准。
+   `fast_solve` 跟踪 `upstream/fast_solve`。2026-07-16 已把
+   `upstream/main@40f5d76` 合并进本分支；规划器实现仍以 `a3e45a7` 为性能检查点，后续
+   `d26f25f` 只拆分同值观察 margin。不要根据文档提交或主机验收工具提交误判规划器发生变化。
 
 2. 阅读本文件、根 `AGENTS.md`、`Project/AGENTS.md` 和 `CHANGELOG.md` 顶部。
 
@@ -41,11 +41,12 @@
 | 工作分支 | `fast_solve`；只允许向 `upstream/fast_solve` 推送 |
 | 禁止目标 | `main` 和 `upstream/main`；不得 merge/rebase/cherry-pick 到 main |
 | 已验证规划器 | `a3e45a7` 的通用快速语义搜索，已包含在当前 `Project` |
-| 当前代码检查点 | `515b372`，只在 `fast_solve` 增加 SDBG 捕获、验收和文档 |
+| 最新 main 同步 | `upstream/main@40f5d76` 已由 merge commit `219aba2` 合入 `fast_solve` |
+| 规划器检查点 | `a3e45a7`；当前 main 后续只含同值 margin 拆分和 SDBG 主机门禁修复 |
 | 来源快照 | `new_rount_plan/semantic_solver_port.{cpp,h}`，与 `a3e45a7` 快照一致 |
 | 后续差异 | `d26f25f` 只把观察碰撞距离拆为箱子/目的地两个同值参数，未改规划决策 |
-| 与 main 的规划/运动差异 | `semantic_solver_port.{cpp,h}`、`motion_model.{c,h}`、`speed_control.{c,h}` 均无差异 |
-| `Project/CODE` 分支差异 | 仅 `maps.h` 把结构开关 `SDBG_ENABLED` 从 0 恢复为 1 |
+| 与最新 main 的规划/运动差异 | `semantic_solver_port.{cpp,h}`、`motion_model.{c,h}`、`speed_control.{c,h}` 均无差异 |
+| `Project/CODE` 分支差异 | 无；最新 main 已包含 `SDBG_ENABLED=1` |
 
 当前 `Project/CODE/semantic_solver_port.{cpp,h}` 的 SHA-256 分别为：
 
@@ -85,8 +86,9 @@ margin 拆分和主仓安全外壳。
 `fast_rount` 当前事实还要读取：
 
 - `Project/AGENTS.md`：fast_solve 迁移核对、性能根因和保护行为。
-- `CHANGELOG.md` 顶部：当前构建、COM12 数字和分支差异。
-- `tests/fast_solve_ai_baseline.json`：五图规范化路径 SHA-256。
+- `CHANGELOG.md` 顶部：当前构建、COM12 历史结果、COM8 默认端口和主机门禁变化。
+- `docs/plans/2026-07-16-fast-solve-gate-fix.md`：`delimited-v2` 哈希消歧与旧基线隔离设计。
+- `tests/fast_solve_ai_baseline.json`：五图 `compact-v1` 历史 SHA-256；当前明确标记待刷新。
 - `scripts/sdbg_capture.py`、`scripts/verify_fast_solve.py`：当前捕获和验收实现。
 
 ## 4. 当前规划架构
@@ -205,8 +207,9 @@ Bomb 不是第四套执行器。TNT 叠加在 Classic 或 Semantic 状态上，�
   无限重试。
 - 修改候选顺序或 tie-break 后不能只看“能解完”；必须比较 frames、moves 和规范化 AI 路径哈希。
 
-fast_solve 当前五图路径哈希位于 `tests/fast_solve_ai_baseline.json`。它们同时保护完整路径与状态，
-不是生产代码中的地图特例。
+`tests/fast_solve_ai_baseline.json` 当前保存的是外部 COM12 验证机生成的 `compact-v1` 历史哈希。
+该格式会丢失坐标字段边界，现已由 `delimited-v2` 替代；旧哈希只作历史证据，不能继续通过当前
+验证器。坐标和哈希只存在于测试门禁，不是生产代码中的地图特例。
 
 ## 8. 规划器与运动控制边界
 
@@ -243,9 +246,11 @@ Code=524024, RO=44892, RW=1100, ZI=2933684
 | map_11 | 1069 ms | 1037 ms | 72/71 |
 | map_24 | 458 ms | 443 ms | 45/44 |
 
-六次运行均完整求解，无异常、active 箱残留或车箱重叠；规范化 AI SHA-256 与独立烧录的
-`41072d2/a3e45a7` 基线一致。毫秒值按上限验收，不要求逐毫秒相等；稳定性由 frames、moves 和
-路径哈希判断。
+六次运行均完整求解，无异常、active 箱残留或车箱重叠；当时的 `compact-v1` AI SHA-256 与
+独立烧录的 `41072d2/a3e45a7` 基线一致。毫秒值按上限验收，不要求逐毫秒相等。2026-07-16
+发现旧规范化会把 `(1,11)` 与 `(11,1)` 等坐标压成相同 token，最新 main 已改用保留分隔符的
+`delimited-v2`。仓库没有原始五图回放可离线重算，因此必须在 COM8 重采五图并更新基线后，
+才能重新启用精确路径哈希验收；禁止把旧哈希改标签冒充新格式。
 
 ## 10. 验证命令
 
@@ -257,16 +262,21 @@ git diff --check
 git status --short --branch
 ```
 
-板端捕获由用户在 COM12 上执行。当前工具默认 `COM12@115200`，示例：
+板端捕获由用户执行。当前工具默认 `COM8@115200`；复现历史开发机结果时显式传
+`--port COM12`。新的五图 `delimited-v2` 基线应在 COM8 重采，示例：
 
 ```powershell
-python scripts/sdbg_capture.py --port COM12 --output <capture-dir> `
+python scripts/sdbg_capture.py --output <capture-dir> `
   --indices 1,2,9,9,11,24 --capture-ai
 
+# 先用捕获到的原始 AI 回放生成并审核 delimited-v2 基线，再运行：
 python scripts/verify_fast_solve.py `
   --summary <capture-dir>\捕获汇总.json `
   --baseline tests/fast_solve_ai_baseline.json
 ```
+
+在基线刷新前，最后一条命令因仓库基线仍标记为 `compact-v1` 而明确失败，这是预期的 fail-closed
+行为，不是验证器回归。当前主机门禁为 18 项单元测试，覆盖坐标消歧、最终 active 箱和车箱重叠。
 
 捕获后还要人工/脚本确认 schema 中的 `map=<index>:map_N`。`sdbg_load` 接收数字索引，不能传
 `map_8` 字符串；后者会被 `atoi` 解析为 0。
@@ -296,7 +306,8 @@ Don't：
 
 ## 12. 当前建议的后续方向
 
-当前五图已低于 3 秒且路径哈希不变。后续若继续优化，优先做可证明等价、能由同 AXF A/B 验证的
-通用工作，例如 cache 命中审计、剩余线性扫描定位、热点内存访问和有界剪枝。不要通过改 cost、
-gain、limit、motion 参数或地图路径来换取表面时间。任何新优化先以 map_9 为慢图，再用
-map_1/2/11/24 和完整不变量门禁证明没有行为回归。
+历史五图均低于 3 秒，frames/moves 和当时的 `compact-v1` 哈希稳定。下一步优先完成 COM8 五图
+`delimited-v2` 基线重采；在此之前不要宣称当前精确路径哈希门禁已恢复。若继续优化，只做可证明
+等价、能由同 AXF A/B 验证的通用工作，例如 cache 命中审计、剩余线性扫描定位、热点内存访问和
+有界剪枝。不要通过改 cost、gain、limit、motion 参数或地图路径来换取表面时间。任何新优化先以
+map_9 为慢图，再用 map_1/2/11/24、刷新后的哈希和完整不变量门禁证明没有行为回归。
