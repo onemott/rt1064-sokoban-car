@@ -161,9 +161,9 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 correction/直线偏置和四向四轮速度 PID/bias/FF/CC/static FF；全部在同一头文件按
 NORMAL、DUCT 分区，末尾 active alias 由 `MOTION_PARAMETER_VARIANT` 编译期选择。
 
-→ 正式只构建 Keil target `nor_sdram_zf_dtcm_v6`。NORMAL/DUCT 不再各占一个 target；
-只允许在 `project_compile_switches.h` 手动修改 `MOTION_PARAMETER_VARIANT`，然后全量编译
-同一个 target。默认值为 DUCT，KEY2 仍只控制涵道硬件。
+→ Keil 工程只保留 `nor_sdram_zf_dtcm_v6`；旧 v5 与复制的 DUCT target 均已删除。
+NORMAL/DUCT 不再各占一个 target，只允许在 `project_compile_switches.h` 手动修改
+`MOTION_PARAMETER_VARIANT`，然后全量编译同一个 v6 target。默认值为 DUCT，KEY2 仍只控制涵道硬件。
 
 **自检**: 提到任何双参数组合运动数值 → 必须直接 `rg -n` 当前工作区的
 `motion_parameter_defaults.h`，再核对 `project_compile_switches.h` 中手动选择的宏；不得从

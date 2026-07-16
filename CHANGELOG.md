@@ -1,11 +1,36 @@
 # Changelog
 
+## 删除未使用的 Keil v5 Target - 2026-07-16
+
+### Changed
+
+- 从 `Project/MDK/RT106X.uvprojx` 删除未使用的 `nor_sdram_zf_dtcm_v5` ARMCC target，
+  从 `RT106X.uvoptx` 删除对应 IDE 状态；Keil 工程最终只保留
+  `nor_sdram_zf_dtcm_v6`。
+- v6 继续作为唯一 current target，NORMAL/DUCT 仍只由
+  `Project/CODE/project_compile_switches.h` 的 `MOTION_PARAMETER_VARIANT` 手动选择，默认 DUCT。
+- Keil 同步补齐 `motion_parameter_defaults.h` 的 IDE 文件条目；v6 工程实际文件和 IDE 文件
+  均为 398 项。
+
+### Preserved
+
+- 原 v6 的编译器、下载配置、输出路径和工程文件组不变；本次未调整任何运动参数、运行代码或
+  PWA live RAM。
+
+### Verification
+
+- `RT106X.uvprojx/.uvoptx` XML 解析通过，均只有 `nor_sdram_zf_dtcm_v6`，且其为唯一
+  current target；全工程无 `nor_sdram_zf_dtcm_v5` 残留。
+- ARMCLANG V6.24 全量 Rebuild：`Code=509224, RO=30164, RW=1096, ZI=2933688`，
+  `0 Error(s), 0 Warning(s)`；`Objects/RT106X.axf` SHA-256=
+  `2A30B40222CB0C05530FD7BAE80E43A4229AB8F966A10A95F88BB286BE749D05`。
+
 ## 单 Target 手动选择 NORMAL/DUCT 参数 - 2026-07-16
 
 ### Changed
 
 - 删除复制的 `nor_sdram_zf_dtcm_v6_duct` 工程与 IDE target；正式只构建原
-  `nor_sdram_zf_dtcm_v6`。历史 v5 target 保持不动。
+  `nor_sdram_zf_dtcm_v6`。历史 v5 target 当时保持不动，随后按用户要求一并删除，见上方条目。
 - `Project/CODE/project_compile_switches.h` 的 `MOTION_PARAMETER_VARIANT` 成为唯一人工
   选择入口：默认 DUCT，需要 NORMAL 时修改同一行后全量编译同一个 target。
 - 删除编译器 Define 覆盖路径；同一 target 始终生成 `Objects/RT106X.axf`，后一次构建
@@ -38,7 +63,8 @@
   PID、bias、FF/CC、static FF；所有 active alias 也只在该文件选择。
 - `motion_model.c` 与 `speed_control.c` 仅保留原 PWA 可写 live RAM 变量并用 active 宏
   直接静态初始化；没有新增运行时参数银行、启动复制、指针分派或热路径选档。
-- 新配置头加入全部三个 Keil target 的工程文件列表，工程树内可直接打开调参。
+- 新配置头当时加入全部三个 Keil target 的工程文件列表；后续旧 v5 与 `_duct` target 均已删除，
+  当前只在唯一 v6 target 的工程树内保留该调参入口。
 
 ### Preserved
 

@@ -2,6 +2,7 @@
 
 > **Target update:** 本计划的参数集中化实现仍有效；双 target 构建步骤已由
 > `2026-07-16-single-target-motion-variant.md` 取代，当前在同一个原 v6 target 下手动切宏验证。
+> 历史 v5 target 后续也已删除，Keil 工程最终只保留原 v6。
 
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
@@ -66,16 +67,16 @@
 3. Preserve PWA writers, `speed_pid_apply_direction()`, direction order and wheel order.
 4. Confirm inactive defaults do not create a second runtime bank.
 
-### Task 5: Keep the entry in retained Keil target groups
+### Task 5: Keep the entry in the sole Keil target group
 
 **Files:**
 - Modify: `Project/MDK/RT106X.uvprojx`
 
 **Steps:**
 
-1. Add `motion_parameter_defaults.h` beside `motion_model.h` in the retained v5 and original v6 target file groups.
+1. Add `motion_parameter_defaults.h` beside `motion_model.h` in the original v6 target file group.
 2. Keep target defines, output directories, optimization and source membership otherwise unchanged.
-3. Parse the XML and verify the new header occurs exactly once in each retained target.
+3. Parse the XML and verify the new header occurs exactly once in the sole retained target.
 
 ### Task 6: Static parity and project checks
 
