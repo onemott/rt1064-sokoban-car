@@ -141,23 +141,29 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 
 > 上述 4 条都是"用户以为是一回事,代码里其实是另一回事"的坑,改调参 / 解释现场现象前先回到这里核对。
 
-### 5.0b PD 控制律三档实际一致 (2026-06-13)
+### 5.0b NORMAL/DUCT 运动参数唯一入口 (2026-07-16)
 
-踩坑教训:**注释里的"历史值"标记 ≠ 当前宏值**。本项目宏定义后习惯留 `//-0.05` / `//(0.5f)` 等历史值标记作记忆, 但 agent 容易**信注释不信宏**。
+踩坑教训:**注释里的历史值或旧文件位置 ≠ 当前编译值**。完整 NORMAL/DUCT 动力学默认值的
+唯一源码入口是 `Project/CODE/motion_parameter_defaults.h`；`motion_model.c`、
+`speed_control.c` 只保留 PWA 可写 live RAM，不再放两套参数数值。
 
-**当前 PD 控制律**(正式四主动轮位姿链):
-- `POS_KP = -0.155` (motion_model.h:113)
-- `POS_KD = -0.01` (motion_model.h:114)
-- `POS_KD_SHORT = -0.01` (motion_model.h:125, 注释里 `//-0.05` 是历史值, **当前 = -0.01**)
-- `POS_DEADBAND_CM_NORMAL/LONG/SHORT` 都 = 0.707 (motion_model.h:116-118)
-- `POS_KP_TAPER_SCALE_1/2/3` 都 = 1.0 (motion_model.h:122-124, 注释 `(0.5f)/(0.3f)/(0.2f)` 是历史值, 当前不衰减)
+**当前位置环初值**(正式四主动轮位姿链):
+- NORMAL: `NORMAL_POS_KP_DEFAULT = -0.31f`
+- DUCT: `DUCT_POS_KP_DEFAULT = -0.30f`
+- 两套 `POS_KD = -0.05f`，`POS_KD_SHORT = -0.01f`
+- 两套 NORMAL/LONG/SHORT deadband 都为 `0.707f`
+- 两套 KP/KD taper scale 都为 `1.0f`，当前分段倍率不衰减
 
-→ **NORMAL/LONG/SHORT 三档 PD 增益 / 死区 / 衰减完全一致**, 差异只在 `g_profile_grid[3][2]` 的 `v_max` / `a_acc` / `a_dec` (motion_model.c:298-305)。
+→ NORMAL/LONG 使用 `POS_KD=-0.05f`，SHORT 使用 `POS_KD_SHORT=-0.01f`；不能再沿用
+“三档 PD 完全一致”或“SHORT KD 增强”的旧结论。
 
-→ **SHORT 档没有"KD 增强"**。motion_model.c:3083 注释"KD 0.05 比默认 0.02 强 2.5x"是历史, 不要信。
-→ **分段 KP/KD 软切换当前是 no-op**, POS_KP_TAPER_SCALE_*=1.0 整段不衰减。
+→ 完整双固件范围还包括 6 格 profile、HOLD/TURN/TURN Fine、ramp/刹车、BODY
+correction/直线偏置和四向四轮速度 PID/bias/FF/CC/static FF；全部在同一头文件按
+NORMAL、DUCT 分区，末尾 active alias 由 `MOTION_PARAMETER_VARIANT` 编译期选择。
 
-**自检**: 提到任何 `*_PCT` / `*_CORRECTION` / `POS_KP` / `POS_KD` / `POS_KP_TAPER_*` / `POS_DEADBAND_CM_*` / `MAX_*` / `KF_MIN_P` 数值 → **必须 `grep -n` 工作区当前值**, 别信注释。踩过 2 次: 这次 + 之前 2807897 等的"a_acc=6"过时注释。
+**自检**: 提到任何双固件运动参数数值 → 必须直接 `rg -n` 当前工作区的
+`motion_parameter_defaults.h`，再核对 `project_compile_switches.h` 和 Keil target define；
+不得从旧注释、旧提交或 `motion_model.h/.c` 的历史位置推断。
 
 ### 5.0c IMU2 半速积分坑 (2026-07-05)
 

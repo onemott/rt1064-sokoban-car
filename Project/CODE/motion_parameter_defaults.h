@@ -1,0 +1,379 @@
+#ifndef _MOTION_PARAMETER_DEFAULTS_H_
+#define _MOTION_PARAMETER_DEFAULTS_H_
+
+#include "project_compile_switches.h"
+
+/*
+ * NORMAL / DUCT motion tuning single source of truth.
+ *
+ * Tune numeric defaults only in the two explicit sections below. The active
+ * aliases at the end are compile-time selectors, not an additional parameter
+ * set. Runtime/PWA code continues to edit the existing mutable live globals.
+ *
+ * Fixed ordering for all table initializers:
+ *   direction: FWD, BACK, LEFT, RIGHT
+ *   wheel:     LF, RF, LB, RB
+ *   profile:   NORMAL, LONG, SHORT x FWD_BACK, LATERAL
+ */
+
+/* ========================================================================== */
+/* NORMAL firmware defaults                                                   */
+/* ========================================================================== */
+
+/* Body straight-bias, degrees. */
+#define NORMAL_BODY_STRAIGHT_FWD_BIAS_DEG               (0.0f)
+#define NORMAL_BODY_STRAIGHT_BACK_BIAS_DEG              (0.0f)
+#define NORMAL_BODY_STRAIGHT_LEFT_BIAS_DEG              (-2.6f)
+#define NORMAL_BODY_STRAIGHT_RIGHT_BIAS_DEG             (-0.5f)
+
+/* Body direction correction. */
+#define NORMAL_BODY_FWD_CORRECTION                       (0.95138225f)
+#define NORMAL_BODY_BACK_CORRECTION                      (0.961875f)
+#define NORMAL_BODY_LEFT_CORRECTION                      (0.84194f)
+#define NORMAL_BODY_RIGHT_CORRECTION                     (0.8326305f)
+
+/* HOLD angle loop defaults. */
+#define NORMAL_ANGLE_PID_HOLD_KP_DEFAULT                 (0.875f)
+#define NORMAL_ANGLE_PID_HOLD_KI_DEFAULT                 (0.0f)
+#define NORMAL_ANGLE_PID_HOLD_KD_DEFAULT                 (1.45f)
+#define NORMAL_ANGLE_PID_HOLD_MAXI_DEFAULT               (0.0f)
+#define NORMAL_ANGLE_PID_HOLD_MAXO_DEFAULT               (3.0f)
+#define NORMAL_ANGLE_PID_HOLD_DEADZONE_DEFAULT           (0.0f)
+
+/* TURN angle loop defaults. */
+#define NORMAL_ANGLE_PID_TURN_KP_DEFAULT                 (0.205f)
+#define NORMAL_ANGLE_PID_TURN_KI_DEFAULT                 (0.0f)
+#define NORMAL_ANGLE_PID_TURN_KD_DEFAULT                 (0.20f)
+#define NORMAL_ANGLE_PID_TURN_MAXI_DEFAULT               (0.0f)
+#define NORMAL_ANGLE_PID_TURN_MAXO_DEFAULT               (15.0f)
+#define NORMAL_ANGLE_PID_TURN_DEADZONE_DEFAULT           (0.20f)
+#define NORMAL_ANGLE_PID_TURN_FINE_KP_DEFAULT            (0.33f)
+#define NORMAL_ANGLE_PID_TURN_FINE_KI_DEFAULT            (0.0025f)
+#define NORMAL_ANGLE_PID_TURN_FINE_KD_DEFAULT            (0.32f)
+#define NORMAL_ANGLE_PID_TURN_FINE_MAXI_DEFAULT          (1.0f)
+#define NORMAL_ANGLE_PID_TURN_FINE_MAXO_DEFAULT          (7.0f)
+
+/* Position loop defaults. NORMAL_POS_KP carries the user's current -0.31f. */
+#define NORMAL_POS_KP_DEFAULT                            (-0.31f)
+#define NORMAL_POS_KD_DEFAULT                            (-0.05f)
+#define NORMAL_POS_KD_SHORT_DEFAULT                      (-0.01f)
+#define NORMAL_POS_DEADBAND_CM_NORMAL_DEFAULT            (0.707f)
+#define NORMAL_POS_DEADBAND_CM_LONG_DEFAULT              (0.707f)
+#define NORMAL_POS_DEADBAND_CM_SHORT_DEFAULT             (0.707f)
+#define NORMAL_POS_TAPER_DIST_1_DEFAULT                  (6.0f)
+#define NORMAL_POS_TAPER_DIST_2_DEFAULT                  (3.0f)
+#define NORMAL_POS_TAPER_DIST_3_DEFAULT                  (1.5f)
+#define NORMAL_POS_KP_TAPER_SCALE_1_DEFAULT              (1.0f)
+#define NORMAL_POS_KP_TAPER_SCALE_2_DEFAULT              (1.0f)
+#define NORMAL_POS_KP_TAPER_SCALE_3_DEFAULT              (1.0f)
+#define NORMAL_POS_KD_TAPER_SCALE_1_DEFAULT              (1.0f)
+#define NORMAL_POS_KD_TAPER_SCALE_2_DEFAULT              (1.0f)
+#define NORMAL_POS_KD_TAPER_SCALE_3_DEFAULT              (1.0f)
+
+/* Motion ramp and braking defaults. */
+#define NORMAL_MAX_ACC_LINEAR_DEFAULT                    (15.0f)
+#define NORMAL_MAX_ACC_ANGULAR_DEFAULT                   (8.0f)
+#define NORMAL_BRAKE_ACC_BOOST_LINEAR_DEFAULT            (1.0f)
+#define NORMAL_BRAKE_ACC_BOOST_ANGULAR_DEFAULT           (1.5f)
+
+/* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
+#define NORMAL_MOTION_PROFILE_GRID_INITIALIZER                           \
+{                                                                       \
+    { {2.5f, 1.6f, 2.2f, 0.0f}, {2.2f, 1.6f, 2.2f, 0.0f} },            \
+    { {2.5f, 1.6f, 2.2f, 0.0f}, {2.2f, 1.6f, 2.2f, 0.0f} },            \
+    { {2.5f, 1.6f, 2.2f, 0.0f}, {2.2f, 1.6f, 2.2f, 0.0f} }             \
+}
+
+/* Four-direction x four-wheel speed PID defaults. */
+#define NORMAL_SPEED_PID_PARAMS_INITIALIZER                              \
+{                                                                       \
+    { {68.30f, 11.71f, 0.16f, 8000.0f}, {68.60f, 11.79f, 0.13f, 8000.0f}, \
+      {69.71f, 11.97f, 0.11f, 8000.0f}, {68.20f, 11.83f, 0.12f, 8000.0f} }, \
+    { {68.30f, 11.71f, 0.16f, 8000.0f}, {68.60f, 11.79f, 0.13f, 8000.0f}, \
+      {69.71f, 11.97f, 0.11f, 8000.0f}, {68.20f, 11.83f, 0.12f, 8000.0f} }, \
+    { {68.30f, 11.71f, 0.15f, 8000.0f}, {69.60f, 11.96f, 0.13f, 8000.0f}, \
+      {69.60f, 11.90f, 0.12f, 8000.0f}, {68.10f, 11.66f, 0.12f, 8000.0f} }, \
+    { {68.30f, 11.71f, 0.15f, 8000.0f}, {68.60f, 11.76f, 0.13f, 8000.0f}, \
+      {69.60f, 11.90f, 0.12f, 8000.0f}, {68.10f, 11.66f, 0.12f, 8000.0f} }  \
+}
+
+#define NORMAL_SPEED_FF_GAIN_DEFAULT                    (0.5f)
+#define NORMAL_SPEED_CC_GAIN_DEFAULT                    (0.0f)
+#define NORMAL_SPEED_SETPOINT_BIAS_INITIALIZER                           \
+{                                                                       \
+    {0.0f, 0.0f, 0.0f, 0.0f},                                         \
+    {0.0f, 0.0f, 0.0f, 0.0f},                                         \
+    {0.0f, 0.0f, 0.0f, 0.0f},                                         \
+    {0.0f, 0.0f, 0.0f, 0.0f}                                          \
+}
+
+#define NORMAL_SPEED_STATIC_FF_PWM_INITIALIZER                           \
+{                                                                       \
+    {100.0f, 100.0f, 100.0f, 100.0f},                                  \
+    {100.0f, 100.0f, 100.0f, 100.0f},                                  \
+    {100.0f, 100.0f, 100.0f, 100.0f},                                  \
+    {100.0f, 100.0f, 100.0f, 100.0f}                                   \
+}
+
+#define NORMAL_SPEED_STATIC_FF_HOLD_ENTER_DEG_DEFAULT   (0.0f)
+#define NORMAL_SPEED_STATIC_FF_HOLD_EXIT_DEG_DEFAULT    (0.0f)
+
+/* ========================================================================== */
+/* DUCT firmware defaults                                                     */
+/* ========================================================================== */
+
+/* Body straight-bias, degrees. */
+#define DUCT_BODY_STRAIGHT_FWD_BIAS_DEG                 (0.0f)
+#define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG                (0.0f)
+#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                (-2.9f)
+#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG               (-1.0f)
+
+/* Body direction correction. */
+#define DUCT_BODY_FWD_CORRECTION                         (0.955966575116f)
+#define DUCT_BODY_BACK_CORRECTION                        (0.95733899610f)
+#define DUCT_BODY_LEFT_CORRECTION                        (0.828528847617f)
+#define DUCT_BODY_RIGHT_CORRECTION                       (0.813488283541f)
+
+/* HOLD angle loop defaults. */
+#define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.875f)
+#define DUCT_ANGLE_PID_HOLD_KI_DEFAULT                   (0.0f)
+#define DUCT_ANGLE_PID_HOLD_KD_DEFAULT                   (1.45f)
+#define DUCT_ANGLE_PID_HOLD_MAXI_DEFAULT                 (0.0f)
+#define DUCT_ANGLE_PID_HOLD_MAXO_DEFAULT                 (3.0f)
+#define DUCT_ANGLE_PID_HOLD_DEADZONE_DEFAULT             (0.0f)
+
+/* TURN angle loop defaults. */
+#define DUCT_ANGLE_PID_TURN_KP_DEFAULT                   (0.205f)
+#define DUCT_ANGLE_PID_TURN_KI_DEFAULT                   (0.0f)
+#define DUCT_ANGLE_PID_TURN_KD_DEFAULT                   (0.20f)
+#define DUCT_ANGLE_PID_TURN_MAXI_DEFAULT                 (0.0f)
+#define DUCT_ANGLE_PID_TURN_MAXO_DEFAULT                 (15.0f)
+#define DUCT_ANGLE_PID_TURN_DEADZONE_DEFAULT             (0.20f)
+#define DUCT_ANGLE_PID_TURN_FINE_KP_DEFAULT              (0.33f)
+#define DUCT_ANGLE_PID_TURN_FINE_KI_DEFAULT              (0.0025f)
+#define DUCT_ANGLE_PID_TURN_FINE_KD_DEFAULT              (0.32f)
+#define DUCT_ANGLE_PID_TURN_FINE_MAXI_DEFAULT            (1.0f)
+#define DUCT_ANGLE_PID_TURN_FINE_MAXO_DEFAULT            (7.0f)
+
+/* Position loop defaults. */
+#define DUCT_POS_KP_DEFAULT                              (-0.30f)
+#define DUCT_POS_KD_DEFAULT                              (-0.05f)
+#define DUCT_POS_KD_SHORT_DEFAULT                        (-0.01f)
+#define DUCT_POS_DEADBAND_CM_NORMAL_DEFAULT              (0.707f)
+#define DUCT_POS_DEADBAND_CM_LONG_DEFAULT                (0.707f)
+#define DUCT_POS_DEADBAND_CM_SHORT_DEFAULT               (0.707f)
+#define DUCT_POS_TAPER_DIST_1_DEFAULT                    (6.0f)
+#define DUCT_POS_TAPER_DIST_2_DEFAULT                    (3.0f)
+#define DUCT_POS_TAPER_DIST_3_DEFAULT                    (1.5f)
+#define DUCT_POS_KP_TAPER_SCALE_1_DEFAULT                (1.0f)
+#define DUCT_POS_KP_TAPER_SCALE_2_DEFAULT                (1.0f)
+#define DUCT_POS_KP_TAPER_SCALE_3_DEFAULT                (1.0f)
+#define DUCT_POS_KD_TAPER_SCALE_1_DEFAULT                (1.0f)
+#define DUCT_POS_KD_TAPER_SCALE_2_DEFAULT                (1.0f)
+#define DUCT_POS_KD_TAPER_SCALE_3_DEFAULT                (1.0f)
+
+/* Motion ramp and braking defaults. */
+#define DUCT_MAX_ACC_LINEAR_DEFAULT                      (15.0f)
+#define DUCT_MAX_ACC_ANGULAR_DEFAULT                     (8.0f)
+#define DUCT_BRAKE_ACC_BOOST_LINEAR_DEFAULT              (1.0f)
+#define DUCT_BRAKE_ACC_BOOST_ANGULAR_DEFAULT             (1.5f)
+
+/* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
+#define DUCT_MOTION_PROFILE_GRID_INITIALIZER                             \
+{                                                                       \
+    { {2.5f, 1.9f, 2.3f, 0.0f}, {2.2f, 1.9f, 2.3f, 0.0f} },            \
+    { {2.5f, 1.9f, 2.3f, 0.0f}, {2.2f, 1.9f, 2.3f, 0.0f} },            \
+    { {2.5f, 1.6f, 2.3f, 0.0f}, {2.2f, 1.6f, 2.3f, 0.0f} }             \
+}
+
+/* Four-direction x four-wheel speed PID defaults. */
+#define DUCT_SPEED_PID_PARAMS_INITIALIZER                                \
+{                                                                       \
+    { {68.30f, 11.71f, 0.16f, 8000.0f}, {68.60f, 11.79f, 0.13f, 8000.0f}, \
+      {69.71f, 11.97f, 0.11f, 8000.0f}, {68.20f, 11.83f, 0.12f, 8000.0f} }, \
+    { {68.30f, 11.71f, 0.16f, 8000.0f}, {68.60f, 11.79f, 0.13f, 8000.0f}, \
+      {69.71f, 11.97f, 0.11f, 8000.0f}, {68.20f, 11.83f, 0.12f, 8000.0f} }, \
+    { {68.30f, 11.71f, 0.15f, 8000.0f}, {69.60f, 11.96f, 0.13f, 8000.0f}, \
+      {69.60f, 11.90f, 0.12f, 8000.0f}, {68.10f, 11.66f, 0.12f, 8000.0f} }, \
+    { {68.30f, 11.71f, 0.15f, 8000.0f}, {68.60f, 11.76f, 0.13f, 8000.0f}, \
+      {69.60f, 11.90f, 0.12f, 8000.0f}, {68.10f, 11.66f, 0.12f, 8000.0f} }  \
+}
+
+#define DUCT_SPEED_FF_GAIN_DEFAULT                      (0.5f)
+#define DUCT_SPEED_CC_GAIN_DEFAULT                      (0.0f)
+#define DUCT_SPEED_SETPOINT_BIAS_INITIALIZER                             \
+{                                                                       \
+    {0.0f, 0.0f, 0.0f, 0.0f},                                         \
+    {0.0f, 0.0f, 0.0f, 0.0f},                                         \
+    {0.0f, 0.0f, 0.0f, 0.0f},                                         \
+    {0.0f, 0.0f, 0.0f, 0.0f}                                          \
+}
+
+#define DUCT_SPEED_STATIC_FF_PWM_INITIALIZER                             \
+{                                                                       \
+    {100.0f, 100.0f, 100.0f, 100.0f},                                  \
+    {100.0f, 100.0f, 100.0f, 100.0f},                                  \
+    {100.0f, 100.0f, 100.0f, 100.0f},                                  \
+    {100.0f, 100.0f, 100.0f, 100.0f}                                   \
+}
+
+#define DUCT_SPEED_STATIC_FF_HOLD_ENTER_DEG_DEFAULT     (0.0f)
+#define DUCT_SPEED_STATIC_FF_HOLD_EXIT_DEG_DEFAULT      (0.0f)
+
+/* Legacy NORMAL names remain aliases so existing non-active references keep
+ * their exact behavior while every numeric value stays in this file. */
+#define BODY_STRAIGHT_FWD_BIAS_DEG              NORMAL_BODY_STRAIGHT_FWD_BIAS_DEG
+#define BODY_STRAIGHT_BACK_BIAS_DEG             NORMAL_BODY_STRAIGHT_BACK_BIAS_DEG
+#define BODY_STRAIGHT_LEFT_BIAS_DEG             NORMAL_BODY_STRAIGHT_LEFT_BIAS_DEG
+#define BODY_STRAIGHT_RIGHT_BIAS_DEG            NORMAL_BODY_STRAIGHT_RIGHT_BIAS_DEG
+#define BODY_FWD_CORRECTION                      NORMAL_BODY_FWD_CORRECTION
+#define BODY_BACK_CORRECTION                     NORMAL_BODY_BACK_CORRECTION
+#define BODY_LEFT_CORRECTION                     NORMAL_BODY_LEFT_CORRECTION
+#define BODY_RIGHT_CORRECTION                    NORMAL_BODY_RIGHT_CORRECTION
+#define ANGLE_PID_HOLD_KP_DEFAULT                NORMAL_ANGLE_PID_HOLD_KP_DEFAULT
+#define ANGLE_PID_HOLD_KI_DEFAULT                NORMAL_ANGLE_PID_HOLD_KI_DEFAULT
+#define ANGLE_PID_HOLD_KD_DEFAULT                NORMAL_ANGLE_PID_HOLD_KD_DEFAULT
+#define ANGLE_PID_HOLD_MAXI_DEFAULT              NORMAL_ANGLE_PID_HOLD_MAXI_DEFAULT
+#define ANGLE_PID_HOLD_MAXO_DEFAULT              NORMAL_ANGLE_PID_HOLD_MAXO_DEFAULT
+#define ANGLE_PID_HOLD_DEADZONE_DEFAULT          NORMAL_ANGLE_PID_HOLD_DEADZONE_DEFAULT
+#define ANGLE_PID_TURN_KP_DEFAULT                NORMAL_ANGLE_PID_TURN_KP_DEFAULT
+#define ANGLE_PID_TURN_KI_DEFAULT                NORMAL_ANGLE_PID_TURN_KI_DEFAULT
+#define ANGLE_PID_TURN_KD_DEFAULT                NORMAL_ANGLE_PID_TURN_KD_DEFAULT
+#define ANGLE_PID_TURN_MAXI_DEFAULT              NORMAL_ANGLE_PID_TURN_MAXI_DEFAULT
+#define ANGLE_PID_TURN_MAXO_DEFAULT              NORMAL_ANGLE_PID_TURN_MAXO_DEFAULT
+#define ANGLE_PID_TURN_DEADZONE_DEFAULT          NORMAL_ANGLE_PID_TURN_DEADZONE_DEFAULT
+#define ANGLE_PID_TURN_FINE_KP_DEFAULT           NORMAL_ANGLE_PID_TURN_FINE_KP_DEFAULT
+#define ANGLE_PID_TURN_FINE_KI_DEFAULT           NORMAL_ANGLE_PID_TURN_FINE_KI_DEFAULT
+#define ANGLE_PID_TURN_FINE_KD_DEFAULT           NORMAL_ANGLE_PID_TURN_FINE_KD_DEFAULT
+#define ANGLE_PID_TURN_FINE_MAXI_DEFAULT         NORMAL_ANGLE_PID_TURN_FINE_MAXI_DEFAULT
+#define ANGLE_PID_TURN_FINE_MAXO_DEFAULT         NORMAL_ANGLE_PID_TURN_FINE_MAXO_DEFAULT
+#define POS_KP                                   NORMAL_POS_KP_DEFAULT
+#define POS_KD                                   NORMAL_POS_KD_DEFAULT
+#define POS_KD_SHORT                             NORMAL_POS_KD_SHORT_DEFAULT
+#define POS_DEADBAND_CM_NORMAL                   NORMAL_POS_DEADBAND_CM_NORMAL_DEFAULT
+#define POS_DEADBAND_CM_LONG                     NORMAL_POS_DEADBAND_CM_LONG_DEFAULT
+#define POS_DEADBAND_CM_SHORT                    NORMAL_POS_DEADBAND_CM_SHORT_DEFAULT
+#define POS_KP_TAPER_DIST_1                      NORMAL_POS_TAPER_DIST_1_DEFAULT
+#define POS_KP_TAPER_DIST_2                      NORMAL_POS_TAPER_DIST_2_DEFAULT
+#define POS_KP_TAPER_DIST_3                      NORMAL_POS_TAPER_DIST_3_DEFAULT
+#define POS_KP_TAPER_SCALE_1                     NORMAL_POS_KP_TAPER_SCALE_1_DEFAULT
+#define POS_KP_TAPER_SCALE_2                     NORMAL_POS_KP_TAPER_SCALE_2_DEFAULT
+#define POS_KP_TAPER_SCALE_3                     NORMAL_POS_KP_TAPER_SCALE_3_DEFAULT
+#define POS_KD_TAPER_SCALE_1                     NORMAL_POS_KD_TAPER_SCALE_1_DEFAULT
+#define POS_KD_TAPER_SCALE_2                     NORMAL_POS_KD_TAPER_SCALE_2_DEFAULT
+#define POS_KD_TAPER_SCALE_3                     NORMAL_POS_KD_TAPER_SCALE_3_DEFAULT
+#define MAX_ACC_LINEAR                           NORMAL_MAX_ACC_LINEAR_DEFAULT
+#define MAX_ACC_ANGULAR                          NORMAL_MAX_ACC_ANGULAR_DEFAULT
+#define BRAKE_ACC_BOOST_LINEAR                   NORMAL_BRAKE_ACC_BOOST_LINEAR_DEFAULT
+#define BRAKE_ACC_BOOST_ANGULAR                  NORMAL_BRAKE_ACC_BOOST_ANGULAR_DEFAULT
+
+/* Compile-time active aliases. Do not tune values in this selector block. */
+#if MOTION_PARAMETER_VARIANT == MOTION_PARAMETER_VARIANT_DUCT
+#define MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG       DUCT_BODY_STRAIGHT_FWD_BIAS_DEG
+#define MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG      DUCT_BODY_STRAIGHT_BACK_BIAS_DEG
+#define MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG      DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG
+#define MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG     DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG
+#define MOTION_ACTIVE_BODY_FWD_CORRECTION               DUCT_BODY_FWD_CORRECTION
+#define MOTION_ACTIVE_BODY_BACK_CORRECTION              DUCT_BODY_BACK_CORRECTION
+#define MOTION_ACTIVE_BODY_LEFT_CORRECTION              DUCT_BODY_LEFT_CORRECTION
+#define MOTION_ACTIVE_BODY_RIGHT_CORRECTION             DUCT_BODY_RIGHT_CORRECTION
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_KP                 DUCT_ANGLE_PID_HOLD_KP_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_KI                 DUCT_ANGLE_PID_HOLD_KI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_KD                 DUCT_ANGLE_PID_HOLD_KD_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_MAXI               DUCT_ANGLE_PID_HOLD_MAXI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_MAXO               DUCT_ANGLE_PID_HOLD_MAXO_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_DEADZONE           DUCT_ANGLE_PID_HOLD_DEADZONE_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_KP                 DUCT_ANGLE_PID_TURN_KP_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_KI                 DUCT_ANGLE_PID_TURN_KI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_KD                 DUCT_ANGLE_PID_TURN_KD_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_MAXI               DUCT_ANGLE_PID_TURN_MAXI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_MAXO               DUCT_ANGLE_PID_TURN_MAXO_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_DEADZONE           DUCT_ANGLE_PID_TURN_DEADZONE_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_KP                 DUCT_ANGLE_PID_TURN_FINE_KP_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_KI                 DUCT_ANGLE_PID_TURN_FINE_KI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_KD                 DUCT_ANGLE_PID_TURN_FINE_KD_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_MAXI               DUCT_ANGLE_PID_TURN_FINE_MAXI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_MAXO               DUCT_ANGLE_PID_TURN_FINE_MAXO_DEFAULT
+#define MOTION_ACTIVE_POS_KP                            DUCT_POS_KP_DEFAULT
+#define MOTION_ACTIVE_POS_KD                            DUCT_POS_KD_DEFAULT
+#define MOTION_ACTIVE_POS_KD_SHORT                      DUCT_POS_KD_SHORT_DEFAULT
+#define MOTION_ACTIVE_POS_DEADBAND_NORMAL               DUCT_POS_DEADBAND_CM_NORMAL_DEFAULT
+#define MOTION_ACTIVE_POS_DEADBAND_LONG                 DUCT_POS_DEADBAND_CM_LONG_DEFAULT
+#define MOTION_ACTIVE_POS_DEADBAND_SHORT                DUCT_POS_DEADBAND_CM_SHORT_DEFAULT
+#define MOTION_ACTIVE_POS_TAPER_DIST_1                  DUCT_POS_TAPER_DIST_1_DEFAULT
+#define MOTION_ACTIVE_POS_TAPER_DIST_2                  DUCT_POS_TAPER_DIST_2_DEFAULT
+#define MOTION_ACTIVE_POS_TAPER_DIST_3                  DUCT_POS_TAPER_DIST_3_DEFAULT
+#define MOTION_ACTIVE_POS_KP_SCALE_1                    DUCT_POS_KP_TAPER_SCALE_1_DEFAULT
+#define MOTION_ACTIVE_POS_KP_SCALE_2                    DUCT_POS_KP_TAPER_SCALE_2_DEFAULT
+#define MOTION_ACTIVE_POS_KP_SCALE_3                    DUCT_POS_KP_TAPER_SCALE_3_DEFAULT
+#define MOTION_ACTIVE_POS_KD_SCALE_1                    DUCT_POS_KD_TAPER_SCALE_1_DEFAULT
+#define MOTION_ACTIVE_POS_KD_SCALE_2                    DUCT_POS_KD_TAPER_SCALE_2_DEFAULT
+#define MOTION_ACTIVE_POS_KD_SCALE_3                    DUCT_POS_KD_TAPER_SCALE_3_DEFAULT
+#define MOTION_ACTIVE_MAX_ACC_LINEAR                    DUCT_MAX_ACC_LINEAR_DEFAULT
+#define MOTION_ACTIVE_MAX_ACC_ANGULAR                   DUCT_MAX_ACC_ANGULAR_DEFAULT
+#define MOTION_ACTIVE_BRAKE_BOOST_LINEAR                DUCT_BRAKE_ACC_BOOST_LINEAR_DEFAULT
+#define MOTION_ACTIVE_BRAKE_BOOST_ANGULAR               DUCT_BRAKE_ACC_BOOST_ANGULAR_DEFAULT
+#define MOTION_ACTIVE_PROFILE_GRID_INITIALIZER          DUCT_MOTION_PROFILE_GRID_INITIALIZER
+#define MOTION_ACTIVE_SPEED_PID_PARAMS_INITIALIZER      DUCT_SPEED_PID_PARAMS_INITIALIZER
+#define MOTION_ACTIVE_SPEED_FF_GAIN                     DUCT_SPEED_FF_GAIN_DEFAULT
+#define MOTION_ACTIVE_SPEED_CC_GAIN                     DUCT_SPEED_CC_GAIN_DEFAULT
+#define MOTION_ACTIVE_SPEED_SETPOINT_BIAS_INITIALIZER   DUCT_SPEED_SETPOINT_BIAS_INITIALIZER
+#define MOTION_ACTIVE_SPEED_STATIC_FF_PWM_INITIALIZER   DUCT_SPEED_STATIC_FF_PWM_INITIALIZER
+#define MOTION_ACTIVE_SPEED_STATIC_FF_HOLD_ENTER_DEG    DUCT_SPEED_STATIC_FF_HOLD_ENTER_DEG_DEFAULT
+#define MOTION_ACTIVE_SPEED_STATIC_FF_HOLD_EXIT_DEG     DUCT_SPEED_STATIC_FF_HOLD_EXIT_DEG_DEFAULT
+#else
+#define MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG       NORMAL_BODY_STRAIGHT_FWD_BIAS_DEG
+#define MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG      NORMAL_BODY_STRAIGHT_BACK_BIAS_DEG
+#define MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG      NORMAL_BODY_STRAIGHT_LEFT_BIAS_DEG
+#define MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG     NORMAL_BODY_STRAIGHT_RIGHT_BIAS_DEG
+#define MOTION_ACTIVE_BODY_FWD_CORRECTION               NORMAL_BODY_FWD_CORRECTION
+#define MOTION_ACTIVE_BODY_BACK_CORRECTION              NORMAL_BODY_BACK_CORRECTION
+#define MOTION_ACTIVE_BODY_LEFT_CORRECTION              NORMAL_BODY_LEFT_CORRECTION
+#define MOTION_ACTIVE_BODY_RIGHT_CORRECTION             NORMAL_BODY_RIGHT_CORRECTION
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_KP                 NORMAL_ANGLE_PID_HOLD_KP_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_KI                 NORMAL_ANGLE_PID_HOLD_KI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_KD                 NORMAL_ANGLE_PID_HOLD_KD_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_MAXI               NORMAL_ANGLE_PID_HOLD_MAXI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_MAXO               NORMAL_ANGLE_PID_HOLD_MAXO_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_HOLD_DEADZONE           NORMAL_ANGLE_PID_HOLD_DEADZONE_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_KP                 NORMAL_ANGLE_PID_TURN_KP_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_KI                 NORMAL_ANGLE_PID_TURN_KI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_KD                 NORMAL_ANGLE_PID_TURN_KD_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_MAXI               NORMAL_ANGLE_PID_TURN_MAXI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_MAXO               NORMAL_ANGLE_PID_TURN_MAXO_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_TURN_DEADZONE           NORMAL_ANGLE_PID_TURN_DEADZONE_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_KP                 NORMAL_ANGLE_PID_TURN_FINE_KP_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_KI                 NORMAL_ANGLE_PID_TURN_FINE_KI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_KD                 NORMAL_ANGLE_PID_TURN_FINE_KD_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_MAXI               NORMAL_ANGLE_PID_TURN_FINE_MAXI_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_FINE_MAXO               NORMAL_ANGLE_PID_TURN_FINE_MAXO_DEFAULT
+#define MOTION_ACTIVE_POS_KP                            NORMAL_POS_KP_DEFAULT
+#define MOTION_ACTIVE_POS_KD                            NORMAL_POS_KD_DEFAULT
+#define MOTION_ACTIVE_POS_KD_SHORT                      NORMAL_POS_KD_SHORT_DEFAULT
+#define MOTION_ACTIVE_POS_DEADBAND_NORMAL               NORMAL_POS_DEADBAND_CM_NORMAL_DEFAULT
+#define MOTION_ACTIVE_POS_DEADBAND_LONG                 NORMAL_POS_DEADBAND_CM_LONG_DEFAULT
+#define MOTION_ACTIVE_POS_DEADBAND_SHORT                NORMAL_POS_DEADBAND_CM_SHORT_DEFAULT
+#define MOTION_ACTIVE_POS_TAPER_DIST_1                  NORMAL_POS_TAPER_DIST_1_DEFAULT
+#define MOTION_ACTIVE_POS_TAPER_DIST_2                  NORMAL_POS_TAPER_DIST_2_DEFAULT
+#define MOTION_ACTIVE_POS_TAPER_DIST_3                  NORMAL_POS_TAPER_DIST_3_DEFAULT
+#define MOTION_ACTIVE_POS_KP_SCALE_1                    NORMAL_POS_KP_TAPER_SCALE_1_DEFAULT
+#define MOTION_ACTIVE_POS_KP_SCALE_2                    NORMAL_POS_KP_TAPER_SCALE_2_DEFAULT
+#define MOTION_ACTIVE_POS_KP_SCALE_3                    NORMAL_POS_KP_TAPER_SCALE_3_DEFAULT
+#define MOTION_ACTIVE_POS_KD_SCALE_1                    NORMAL_POS_KD_TAPER_SCALE_1_DEFAULT
+#define MOTION_ACTIVE_POS_KD_SCALE_2                    NORMAL_POS_KD_TAPER_SCALE_2_DEFAULT
+#define MOTION_ACTIVE_POS_KD_SCALE_3                    NORMAL_POS_KD_TAPER_SCALE_3_DEFAULT
+#define MOTION_ACTIVE_MAX_ACC_LINEAR                    NORMAL_MAX_ACC_LINEAR_DEFAULT
+#define MOTION_ACTIVE_MAX_ACC_ANGULAR                   NORMAL_MAX_ACC_ANGULAR_DEFAULT
+#define MOTION_ACTIVE_BRAKE_BOOST_LINEAR                NORMAL_BRAKE_ACC_BOOST_LINEAR_DEFAULT
+#define MOTION_ACTIVE_BRAKE_BOOST_ANGULAR               NORMAL_BRAKE_ACC_BOOST_ANGULAR_DEFAULT
+#define MOTION_ACTIVE_PROFILE_GRID_INITIALIZER          NORMAL_MOTION_PROFILE_GRID_INITIALIZER
+#define MOTION_ACTIVE_SPEED_PID_PARAMS_INITIALIZER      NORMAL_SPEED_PID_PARAMS_INITIALIZER
+#define MOTION_ACTIVE_SPEED_FF_GAIN                     NORMAL_SPEED_FF_GAIN_DEFAULT
+#define MOTION_ACTIVE_SPEED_CC_GAIN                     NORMAL_SPEED_CC_GAIN_DEFAULT
+#define MOTION_ACTIVE_SPEED_SETPOINT_BIAS_INITIALIZER   NORMAL_SPEED_SETPOINT_BIAS_INITIALIZER
+#define MOTION_ACTIVE_SPEED_STATIC_FF_PWM_INITIALIZER   NORMAL_SPEED_STATIC_FF_PWM_INITIALIZER
+#define MOTION_ACTIVE_SPEED_STATIC_FF_HOLD_ENTER_DEG    NORMAL_SPEED_STATIC_FF_HOLD_ENTER_DEG_DEFAULT
+#define MOTION_ACTIVE_SPEED_STATIC_FF_HOLD_EXIT_DEG     NORMAL_SPEED_STATIC_FF_HOLD_EXIT_DEG_DEFAULT
+#endif
+
+#endif /* _MOTION_PARAMETER_DEFAULTS_H_ */

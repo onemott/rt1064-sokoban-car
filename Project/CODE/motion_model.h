@@ -1,6 +1,7 @@
 #ifndef _MOTION_MODEL_H_
 #define _MOTION_MODEL_H_
 #include "project_compile_switches.h"
+#include "motion_parameter_defaults.h"
 #include "common.h"
 #include "PID.h"
 #include "matrix_math.h"
@@ -97,26 +98,7 @@ extern "C" {
 //   标定时: 本开关=1 且 OMNI_DIRECTION_EXPERIMENT_ENABLED=1。
 //   正式任务: 本开关=1 且 OMNI_DIRECTION_EXPERIMENT_ENABLED=0, KEY5 恢复原发车。
 #define BODY_STRAIGHT_BIAS_CORRECTION_ENABLED          (1)
-#define BODY_STRAIGHT_FWD_BIAS_DEG                     (0.0f)
-#define BODY_STRAIGHT_BACK_BIAS_DEG                    (0.0f)
-#define BODY_STRAIGHT_LEFT_BIAS_DEG                    (-2.6f)
-#define BODY_STRAIGHT_RIGHT_BIAS_DEG                   (-0.5f)
-#define DUCT_BODY_STRAIGHT_FWD_BIAS_DEG                (0.0f)
-#define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG               (0.0f)
-#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG               (-2.9f)
-#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG              (-1.0f)
-
-#if MOTION_PARAMETER_VARIANT == MOTION_PARAMETER_VARIANT_DUCT
-#define MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG       DUCT_BODY_STRAIGHT_FWD_BIAS_DEG
-#define MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG      DUCT_BODY_STRAIGHT_BACK_BIAS_DEG
-#define MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG      DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG
-#define MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG     DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG
-#else
-#define MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG       BODY_STRAIGHT_FWD_BIAS_DEG
-#define MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG      BODY_STRAIGHT_BACK_BIAS_DEG
-#define MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG      BODY_STRAIGHT_LEFT_BIAS_DEG
-#define MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG     BODY_STRAIGHT_RIGHT_BIAS_DEG
-#endif
+// NORMAL/DUCT 偏置数值和 active alias 统一见 motion_parameter_defaults.h。
 
 // [omni-direction-experiment] KEY5 四方向正式运动距离标定入口
 //   0 = 关闭:
@@ -197,28 +179,7 @@ extern "C" {
 #define Ly                  (0.1000f)  // 车体几何参数(m)：横向半轴
 #define GRID_X_UNIT         (20.0f)    // 地图 X 方向单格尺寸(cm)
 #define GRID_Y_UNIT         (20.0f)    // 地图 Y 方向单格尺寸(cm)
-// 四向车体校准系数：无涵道基线, 分别对应小车自身前/后/左/右移动距离比例。
-#define BODY_FWD_CORRECTION    (0.95138225f) // v_fwd > 0: 小车实际前进
-#define BODY_BACK_CORRECTION   (0.961875f) // v_fwd < 0: 小车实际后退
-#define BODY_LEFT_CORRECTION   (0.84194f) // v_left > 0: 小车实际左移
-#define BODY_RIGHT_CORRECTION  (0.8326305f) // v_left < 0: 小车实际右移
-// DUCT 固件使用的四向车体校准系数；参数变体由刷入的固件决定，不随 KEY2 改变。
-#define DUCT_BODY_FWD_CORRECTION    ( 0.955966575116f) //0.95508026064f DUCT 固件, v_fwd > 0
-#define DUCT_BODY_BACK_CORRECTION   ( 0.95733899610f ) // DUCT 固件, v_fwd < 0
-#define DUCT_BODY_LEFT_CORRECTION   ( 0.828528847617f) //1.6的加速度0.83599931893f DUCT 固件, v_left > 0
-#define DUCT_BODY_RIGHT_CORRECTION  ( 0.813488283541f) //1.6的加速度0.82502836785f DUCT 固件, v_left < 0
-
-#if MOTION_PARAMETER_VARIANT == MOTION_PARAMETER_VARIANT_DUCT
-#define MOTION_ACTIVE_BODY_FWD_CORRECTION    DUCT_BODY_FWD_CORRECTION
-#define MOTION_ACTIVE_BODY_BACK_CORRECTION   DUCT_BODY_BACK_CORRECTION
-#define MOTION_ACTIVE_BODY_LEFT_CORRECTION   DUCT_BODY_LEFT_CORRECTION
-#define MOTION_ACTIVE_BODY_RIGHT_CORRECTION  DUCT_BODY_RIGHT_CORRECTION
-#else
-#define MOTION_ACTIVE_BODY_FWD_CORRECTION    BODY_FWD_CORRECTION
-#define MOTION_ACTIVE_BODY_BACK_CORRECTION   BODY_BACK_CORRECTION
-#define MOTION_ACTIVE_BODY_LEFT_CORRECTION   BODY_LEFT_CORRECTION
-#define MOTION_ACTIVE_BODY_RIGHT_CORRECTION  BODY_RIGHT_CORRECTION
-#endif
+// NORMAL/DUCT 四向车体校准系数和 active alias 统一见 motion_parameter_defaults.h。
 /*
 实车实际走了 100cm，里程计只显示 90cm：对应方向系数调大，约 旧值 * 100 / 90
 实车实际走了 100cm，里程计显示 110cm：对应方向系数调小，约 旧值 * 100 / 110
@@ -249,8 +210,7 @@ extern "C" {
 #define ANGLE_PID_LOOP_DT      (0.005f) // 5ms 姿态环节拍(s), 与速度环同拍
 #define MOVE_OUTER_LOOP_DT_MS  (20u)    // move_to_position_internal() 线程节拍(ms)
 #define MOVE_OUTER_LOOP_DT_S   (0.020f) // move_to_position_internal() 线程节拍(s)
-#define MAX_ACC_LINEAR      (15.0f)  // 底盘线速度命令斜坡上限(m/s^2)，作用于所有来源的 vx/vy 命令
-#define MAX_ACC_ANGULAR     (8.0f)  // 底盘角速度命令斜坡上限(rad/s^2)，作用于所有来源的 omega 命令
+// NORMAL/DUCT ramp 默认值统一见 motion_parameter_defaults.h。
 // --- 刹车 Boost (Braking Boost) ---
 // 触发条件: joystick+manual 全零指令 (target_vx==0 && target_vy==0 && target_omega==0)
 // 即任何"停车"瞬态都触发, 不只到位停车 (含松手/段间停顿/视觉段切换)。
@@ -258,8 +218,6 @@ extern "C" {
 // 调试: 觉得刹车太猛先降 BRAKE_ACC_BOOST_ANGULAR (角加速度阶跃最易饱和轮速环);
 //       设 BRAKE_BOOST_ENABLED=0 可一键回退匀减速做 A/B 对比。
 #define BRAKE_BOOST_ENABLED         (1)     // 1=启用刹车 boost, 0=关闭回到匀减速
-#define BRAKE_ACC_BOOST_LINEAR      (1.0f)  // 全零指令时线加速度倍率
-#define BRAKE_ACC_BOOST_ANGULAR     (1.5f)  // 全零指令时角加速度倍率
 #define PID_dT              (0.005f) // 5ms speed loop
 
 // 当前固件唯一一组 live 运行值；上电初值由 MOTION_PARAMETER_VARIANT 编译期选择。
@@ -273,22 +231,8 @@ extern float g_brake_acc_boost_angular;
 // ----------------------------------------------------------------------------
 // SECTION 4: Position Loop
 // ----------------------------------------------------------------------------
-#define POS_KP      (-0.30f)   // 将位置误差(cm)映射为平移速度修正的比例增益
-#define POS_KD      (-0.05f)  // 将误差变化率映射为平移速度修正的微分增益
+// NORMAL/DUCT 位置环默认值统一见 motion_parameter_defaults.h；POS_* 为 NORMAL 兼容别名。
 #define POS_TOLERANCE (0.707f)  // 到位容差(cm)：约合半格对角线
-#define POS_DEADBAND_CM_NORMAL  (0.707f)
-#define POS_DEADBAND_CM_LONG    (0.707f)
-#define POS_DEADBAND_CM_SHORT   (0.707f)
-#define POS_KP_TAPER_DIST_1     (6.0F)//(6.0f)
-#define POS_KP_TAPER_DIST_2     (3.0F)//(3.0f)
-#define POS_KP_TAPER_DIST_3     (1.5F)//(1.5f)
-#define POS_KP_TAPER_SCALE_1    (1.0F)//(0.5f)
-#define POS_KP_TAPER_SCALE_2    (1.0F)//(0.3f)
-#define POS_KP_TAPER_SCALE_3    (1.0F)//(0.2f)
-#define POS_KD_TAPER_SCALE_1    (1.0F)
-#define POS_KD_TAPER_SCALE_2    (1.0F)
-#define POS_KD_TAPER_SCALE_3    (1.0F)
-#define POS_KD_SHORT            (-0.01f)//-0.05
 #define CALIB_POS_KP (0.01f)
 
 

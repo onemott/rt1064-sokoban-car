@@ -1,161 +1,16 @@
 #include "My_all_headfile.h"
+#include "motion_parameter_defaults.h"
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
 #include <float.h>
 #endif
-// ============================================================
-// 角度环参数集中区
-// ------------------------------------------------------------
-// DEFAULT = 上电初值, 也是 PWA combo 24/25 页面初次显示的值.
-// PWA combo 24/25 改的是下方 SysAngle* 运行期变量的 RAM 值, 每拍实时生效.
-// PWA 改值断电丢失; 调稳后手动把结果固化回本 DEFAULT 区.
-// TURN: 旋转到指定角度, 使用角度误差 PID.
-// HOLD: 行进航向保持, 使用角度误差回正 + gyro_z 角速度阻尼.
-// Agent 规则: 本区是调参值, 未经用户明确要求不得擅自改数值.
-// 2026-07-07: 角度环从 20ms 提到 5ms 后, 默认值按离散周期等效缩放:
-// ============================================================
-#define ANGLE_PID_HOLD_KP_DEFAULT        (0.875f)  //0.875f hKp: 作用在航向角度偏差 error(deg) 上, 负责把车头拉回目标航向.
-#define ANGLE_PID_HOLD_KI_DEFAULT        (0.0f)   // hKi: 作用在角度偏差积分上, 用于消除长期小偏差; 0 表示关闭积分.
-#define ANGLE_PID_HOLD_KD_DEFAULT        (1.45f)  //1.45f hKd: 不是角度误差差分, 而是 |hKd| * gyro_z * dt 的角速度阻尼.
-#define ANGLE_PID_HOLD_MAXI_DEFAULT      (0.0f)   // hMI: 角度偏差积分限幅; hKi=0 时通常可保持 0.
-#define ANGLE_PID_HOLD_MAXO_DEFAULT      (3.0f)   // hMO: HOLD 输出限幅, 最终叠加到 final_omega 作为航向修正角速度.
-#define ANGLE_PID_HOLD_DEADZONE_DEFAULT  (0.0f)   // hDb: 角度偏差输入死区(deg), 死区内只保留 gyro_z 角速度阻尼.
+/* NORMAL/DUCT tunable defaults and all active aliases live in
+ * motion_parameter_defaults.h. These shared thresholds remain common policy. */
 /* HOLD is for heading retention around the current command, not for recovering
  * from arbitrary large manual rotations. Around the ±180 deg shortest-error
  * singularity, taper angle correction to zero and keep only gyro damping. */
 #define ANGLE_PID_HOLD_FULL_CORRECTION_DEG  (90.0f)
 #define ANGLE_PID_HOLD_ZERO_CORRECTION_DEG  (180.0f)
-
-#define ANGLE_PID_TURN_KP_DEFAULT        (0.205f)
-#define ANGLE_PID_TURN_KI_DEFAULT        (0.0f)
-#define ANGLE_PID_TURN_KD_DEFAULT        (0.20f)
-#define ANGLE_PID_TURN_MAXI_DEFAULT      (0.0f)
-#define ANGLE_PID_TURN_MAXO_DEFAULT      (15.0f)
-#define ANGLE_PID_TURN_DEADZONE_DEFAULT  (0.20f)
 #define ANGLE_PID_TURN_FINE_THRESHOLD_DEG       (20.0f)
-
-#define ANGLE_PID_TURN_FINE_KP_DEFAULT          (0.33f)
-#define ANGLE_PID_TURN_FINE_KI_DEFAULT          (0.0025f)
-#define ANGLE_PID_TURN_FINE_KD_DEFAULT          (0.32f)
-#define ANGLE_PID_TURN_FINE_MAXI_DEFAULT        (1.0f)
-#define ANGLE_PID_TURN_FINE_MAXO_DEFAULT        (7.0f)
-
-// DUCT 固件角度环上电初值。当前逐项保持 6440874 的 DUCT defaults；
-// 与 NORMAL 分开保留，后续实车整定时只修改对应变体。
-#define DUCT_ANGLE_PID_HOLD_KP_DEFAULT        (0.875f)
-#define DUCT_ANGLE_PID_HOLD_KI_DEFAULT        (0.0f)
-#define DUCT_ANGLE_PID_HOLD_KD_DEFAULT        (1.45f)
-#define DUCT_ANGLE_PID_HOLD_MAXI_DEFAULT      (0.0f)
-#define DUCT_ANGLE_PID_HOLD_MAXO_DEFAULT      (3.0f)
-#define DUCT_ANGLE_PID_HOLD_DEADZONE_DEFAULT  (0.0f)
-#define DUCT_ANGLE_PID_TURN_KP_DEFAULT        (0.205f)
-#define DUCT_ANGLE_PID_TURN_KI_DEFAULT        (0.0f)
-#define DUCT_ANGLE_PID_TURN_KD_DEFAULT        (0.20f)
-#define DUCT_ANGLE_PID_TURN_MAXI_DEFAULT      (0.0f)
-#define DUCT_ANGLE_PID_TURN_MAXO_DEFAULT      (15.0f)
-#define DUCT_ANGLE_PID_TURN_DEADZONE_DEFAULT  (0.20f)
-#define DUCT_ANGLE_PID_TURN_FINE_KP_DEFAULT   (0.33f)
-#define DUCT_ANGLE_PID_TURN_FINE_KI_DEFAULT   (0.0025f)
-#define DUCT_ANGLE_PID_TURN_FINE_KD_DEFAULT   (0.32f)
-#define DUCT_ANGLE_PID_TURN_FINE_MAXI_DEFAULT (1.0f)
-#define DUCT_ANGLE_PID_TURN_FINE_MAXO_DEFAULT (7.0f)
-
-// DUCT 固件位置环与 ramp 上电初值。字段逐项独立保留，不能因当前与 NORMAL
-// 相同而合并，否则后续两份固件无法分别整定完整运动层。
-#define DUCT_POS_KP_DEFAULT                    (-0.30f)
-#define DUCT_POS_KD_DEFAULT                    (-0.05f)
-#define DUCT_POS_KD_SHORT_DEFAULT              (-0.01f)
-#define DUCT_POS_DEADBAND_CM_NORMAL_DEFAULT    (0.707f)
-#define DUCT_POS_DEADBAND_CM_LONG_DEFAULT      (0.707f)
-#define DUCT_POS_DEADBAND_CM_SHORT_DEFAULT     (0.707f)
-#define DUCT_POS_TAPER_DIST_1_DEFAULT          (6.0f)
-#define DUCT_POS_TAPER_DIST_2_DEFAULT          (3.0f)
-#define DUCT_POS_TAPER_DIST_3_DEFAULT          (1.5f)
-#define DUCT_POS_KP_TAPER_SCALE_1_DEFAULT      (1.0f)
-#define DUCT_POS_KP_TAPER_SCALE_2_DEFAULT      (1.0f)
-#define DUCT_POS_KP_TAPER_SCALE_3_DEFAULT      (1.0f)
-#define DUCT_POS_KD_TAPER_SCALE_1_DEFAULT      (1.0f)
-#define DUCT_POS_KD_TAPER_SCALE_2_DEFAULT      (1.0f)
-#define DUCT_POS_KD_TAPER_SCALE_3_DEFAULT      (1.0f)
-#define DUCT_MAX_ACC_LINEAR_DEFAULT            (15.0f)
-#define DUCT_MAX_ACC_ANGULAR_DEFAULT           (8.0f)
-#define DUCT_BRAKE_ACC_BOOST_LINEAR_DEFAULT    (1.0f)
-#define DUCT_BRAKE_ACC_BOOST_ANGULAR_DEFAULT   (1.5f)
-
-#if MOTION_PARAMETER_VARIANT == MOTION_PARAMETER_VARIANT_DUCT
-#define MOTION_ACTIVE_ANGLE_PID_HOLD_KP        DUCT_ANGLE_PID_HOLD_KP_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_HOLD_KI        DUCT_ANGLE_PID_HOLD_KI_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_HOLD_KD        DUCT_ANGLE_PID_HOLD_KD_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_HOLD_MAXI      DUCT_ANGLE_PID_HOLD_MAXI_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_HOLD_MAXO      DUCT_ANGLE_PID_HOLD_MAXO_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_HOLD_DEADZONE  DUCT_ANGLE_PID_HOLD_DEADZONE_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_TURN_KP        DUCT_ANGLE_PID_TURN_KP_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_TURN_KI        DUCT_ANGLE_PID_TURN_KI_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_TURN_KD        DUCT_ANGLE_PID_TURN_KD_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_TURN_MAXI      DUCT_ANGLE_PID_TURN_MAXI_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_TURN_MAXO      DUCT_ANGLE_PID_TURN_MAXO_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_TURN_DEADZONE  DUCT_ANGLE_PID_TURN_DEADZONE_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_FINE_KP        DUCT_ANGLE_PID_TURN_FINE_KP_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_FINE_KI        DUCT_ANGLE_PID_TURN_FINE_KI_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_FINE_KD        DUCT_ANGLE_PID_TURN_FINE_KD_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_FINE_MAXI      DUCT_ANGLE_PID_TURN_FINE_MAXI_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_FINE_MAXO      DUCT_ANGLE_PID_TURN_FINE_MAXO_DEFAULT
-#define MOTION_ACTIVE_POS_KP                   DUCT_POS_KP_DEFAULT
-#define MOTION_ACTIVE_POS_KD                   DUCT_POS_KD_DEFAULT
-#define MOTION_ACTIVE_POS_KD_SHORT             DUCT_POS_KD_SHORT_DEFAULT
-#define MOTION_ACTIVE_POS_DEADBAND_NORMAL      DUCT_POS_DEADBAND_CM_NORMAL_DEFAULT
-#define MOTION_ACTIVE_POS_DEADBAND_LONG        DUCT_POS_DEADBAND_CM_LONG_DEFAULT
-#define MOTION_ACTIVE_POS_DEADBAND_SHORT       DUCT_POS_DEADBAND_CM_SHORT_DEFAULT
-#define MOTION_ACTIVE_POS_TAPER_DIST_1         DUCT_POS_TAPER_DIST_1_DEFAULT
-#define MOTION_ACTIVE_POS_TAPER_DIST_2         DUCT_POS_TAPER_DIST_2_DEFAULT
-#define MOTION_ACTIVE_POS_TAPER_DIST_3         DUCT_POS_TAPER_DIST_3_DEFAULT
-#define MOTION_ACTIVE_POS_KP_SCALE_1           DUCT_POS_KP_TAPER_SCALE_1_DEFAULT
-#define MOTION_ACTIVE_POS_KP_SCALE_2           DUCT_POS_KP_TAPER_SCALE_2_DEFAULT
-#define MOTION_ACTIVE_POS_KP_SCALE_3           DUCT_POS_KP_TAPER_SCALE_3_DEFAULT
-#define MOTION_ACTIVE_POS_KD_SCALE_1           DUCT_POS_KD_TAPER_SCALE_1_DEFAULT
-#define MOTION_ACTIVE_POS_KD_SCALE_2           DUCT_POS_KD_TAPER_SCALE_2_DEFAULT
-#define MOTION_ACTIVE_POS_KD_SCALE_3           DUCT_POS_KD_TAPER_SCALE_3_DEFAULT
-#define MOTION_ACTIVE_MAX_ACC_LINEAR           DUCT_MAX_ACC_LINEAR_DEFAULT
-#define MOTION_ACTIVE_MAX_ACC_ANGULAR          DUCT_MAX_ACC_ANGULAR_DEFAULT
-#define MOTION_ACTIVE_BRAKE_BOOST_LINEAR       DUCT_BRAKE_ACC_BOOST_LINEAR_DEFAULT
-#define MOTION_ACTIVE_BRAKE_BOOST_ANGULAR      DUCT_BRAKE_ACC_BOOST_ANGULAR_DEFAULT
-#else
-#define MOTION_ACTIVE_ANGLE_PID_HOLD_KP        ANGLE_PID_HOLD_KP_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_HOLD_KI        ANGLE_PID_HOLD_KI_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_HOLD_KD        ANGLE_PID_HOLD_KD_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_HOLD_MAXI      ANGLE_PID_HOLD_MAXI_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_HOLD_MAXO      ANGLE_PID_HOLD_MAXO_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_HOLD_DEADZONE  ANGLE_PID_HOLD_DEADZONE_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_TURN_KP        ANGLE_PID_TURN_KP_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_TURN_KI        ANGLE_PID_TURN_KI_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_TURN_KD        ANGLE_PID_TURN_KD_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_TURN_MAXI      ANGLE_PID_TURN_MAXI_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_TURN_MAXO      ANGLE_PID_TURN_MAXO_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_TURN_DEADZONE  ANGLE_PID_TURN_DEADZONE_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_FINE_KP        ANGLE_PID_TURN_FINE_KP_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_FINE_KI        ANGLE_PID_TURN_FINE_KI_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_FINE_KD        ANGLE_PID_TURN_FINE_KD_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_FINE_MAXI      ANGLE_PID_TURN_FINE_MAXI_DEFAULT
-#define MOTION_ACTIVE_ANGLE_PID_FINE_MAXO      ANGLE_PID_TURN_FINE_MAXO_DEFAULT
-#define MOTION_ACTIVE_POS_KP                   POS_KP
-#define MOTION_ACTIVE_POS_KD                   POS_KD
-#define MOTION_ACTIVE_POS_KD_SHORT             POS_KD_SHORT
-#define MOTION_ACTIVE_POS_DEADBAND_NORMAL      POS_DEADBAND_CM_NORMAL
-#define MOTION_ACTIVE_POS_DEADBAND_LONG        POS_DEADBAND_CM_LONG
-#define MOTION_ACTIVE_POS_DEADBAND_SHORT       POS_DEADBAND_CM_SHORT
-#define MOTION_ACTIVE_POS_TAPER_DIST_1         POS_KP_TAPER_DIST_1
-#define MOTION_ACTIVE_POS_TAPER_DIST_2         POS_KP_TAPER_DIST_2
-#define MOTION_ACTIVE_POS_TAPER_DIST_3         POS_KP_TAPER_DIST_3
-#define MOTION_ACTIVE_POS_KP_SCALE_1           POS_KP_TAPER_SCALE_1
-#define MOTION_ACTIVE_POS_KP_SCALE_2           POS_KP_TAPER_SCALE_2
-#define MOTION_ACTIVE_POS_KP_SCALE_3           POS_KP_TAPER_SCALE_3
-#define MOTION_ACTIVE_POS_KD_SCALE_1           POS_KD_TAPER_SCALE_1
-#define MOTION_ACTIVE_POS_KD_SCALE_2           POS_KD_TAPER_SCALE_2
-#define MOTION_ACTIVE_POS_KD_SCALE_3           POS_KD_TAPER_SCALE_3
-#define MOTION_ACTIVE_MAX_ACC_LINEAR           MAX_ACC_LINEAR
-#define MOTION_ACTIVE_MAX_ACC_ANGULAR          MAX_ACC_ANGULAR
-#define MOTION_ACTIVE_BRAKE_BOOST_LINEAR       BRAKE_ACC_BOOST_LINEAR
-#define MOTION_ACTIVE_BRAKE_BOOST_ANGULAR      BRAKE_ACC_BOOST_ANGULAR
-#endif
 
 #define ANGLE_PID_DEFAULT_MODE        (MOTION_ANGLE_PID_MODE_HOLD)
 
@@ -393,25 +248,8 @@ float g_brake_acc_boost_angular = MOTION_ACTIVE_BRAKE_BOOST_ANGULAR;
 //         3 个老单维 const (g_profile_normal_move/long_push/short_slide) 已删 (零调用方,
 //         值已陈旧被 grid 取代); LATERAL_V/A_SCALE 已删 (死分支, scale=1.0 恒休眠,
 //         横向调参直接改 grid 横向 cell 即可, grid 是更细粒度调参面).
-MotionProfileConfig g_profile_grid[3][2] = {
-//    // bucket = MOTION_BUCKET_NORMAL (NORMAL x FWD_BACK / NORMAL x LATERAL)
-//    { {2.0f, 2.6f, 1.8f, 8.0}, {2.0f, 2.6f, 1.8f, 8.0} },
-//    // bucket = MOTION_BUCKET_LONG   (LONG x FWD_BACK / LONG x LATERAL)
-//    { {2.0f, 2.6f, 1.8f, 8.0}, {2.0f, 2.6f, 1.8f, 8.0} },
-//    // bucket = MOTION_BUCKET_SHORT  (SHORT x FWD_BACK / SHORT x LATERAL)
-//    { {1.5f, 2.0f, 1.5f, 0.0}, {1.5f, 2.0f, 1.5f, 0.0} },
-#if MOTION_PARAMETER_VARIANT == MOTION_PARAMETER_VARIANT_DUCT
-    // DUCT 固件：完整六格 profile，
-    { {2.5f, 1.9f, 2.3f, 0.0f}, {2.2f, 1.9f, 2.3f, 0.0f} },
-    { {2.5f, 1.9f, 2.3f, 0.0}, {2.2f, 1.9f, 2.3f, 0.0} },
-    { {2.5f, 1.6f, 2.3f, 0.0f}, {2.2f, 1.6f, 2.3f, 0.0f} },
-#else
-    { {2.5f, 1.6f, 2.2f, 0.0}, {2.2f, 1.6f, 2.2f, 0.0} },
-    { {2.5f, 1.6f, 2.2f, 0.0}, {2.2f, 1.6f, 2.2f, 0.0} },
-    { {2.5f, 1.6f, 2.2f, 0.0}, {2.2f, 1.6f, 2.2f, 0.0} },
-#endif
-
-};
+MotionProfileConfig g_profile_grid[3][2] =
+    MOTION_ACTIVE_PROFILE_GRID_INITIALIZER;
 
 float g_pos_kp = MOTION_ACTIVE_POS_KP;
 float g_pos_kd = MOTION_ACTIVE_POS_KD;

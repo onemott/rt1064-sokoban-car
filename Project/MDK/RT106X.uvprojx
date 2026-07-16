@@ -2266,6 +2266,11 @@
               <FilePath>..\CODE\motion_model.h</FilePath>
             </File>
             <File>
+              <FileName>motion_parameter_defaults.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\motion_parameter_defaults.h</FilePath>
+            </File>
+            <File>
               <FileName>serial_uart.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\CODE\serial_uart.c</FilePath>
@@ -4779,6 +4784,11 @@
               <FilePath>..\CODE\motion_model.h</FilePath>
             </File>
             <File>
+              <FileName>motion_parameter_defaults.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\motion_parameter_defaults.h</FilePath>
+            </File>
+            <File>
               <FileName>serial_uart.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\CODE\serial_uart.c</FilePath>
@@ -7290,6 +7300,11 @@
               <FileName>motion_model.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\motion_model.h</FilePath>
+            </File>
+            <File>
+              <FileName>motion_parameter_defaults.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\motion_parameter_defaults.h</FilePath>
             </File>
             <File>
               <FileName>serial_uart.c</FileName>

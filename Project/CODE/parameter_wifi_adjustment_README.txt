@@ -186,10 +186,10 @@
      - HOLD: SysAngleHoldPID_kp/ki/kd/MaxI/MaxO/InputDeadZoneThr
      - TURN: SysAngleTurnPID_kp/ki/kd/MaxI/MaxO/InputDeadZoneThr
      - TURN 小误差段: SysAngleTurnFinePID_kp/ki/kd/MaxI/MaxO
-     - motion_model.c 顶部 ANGLE_PID_HOLD_*_DEFAULT / ANGLE_PID_TURN_*_DEFAULT
+     - motion_parameter_defaults.h 对应 NORMAL/DUCT 区的 ANGLE_PID_*_DEFAULT
        是上电默认值, 也是 PWA 页面初次显示值
      - PWA 改 RAM 运行期变量, SysAnglePID_Control 每拍按当前模式刷新到对应内部 PID 结构体
-     - PWA 改值实时生效但断电丢失; 调稳后手动写回 DEFAULT 区固化
+     - PWA 改值实时生效但断电丢失; 调稳后写回唯一配置头的对应固件区固化
      - 控制模式分两类: 转向到指定角度时使用角度误差 PID; 航向保持时使用角度误差回正
        + 陀螺仪实时角速度阻尼, 其中 |kd| 在 HOLD 模式下作为角速度阻尼强度
 
@@ -320,7 +320,7 @@
     ch2 = kdS2  (g_pos_kd_taper_scale_2, 第 2 段 KD 倍率)
     ch3 = kdS3  (g_pos_kd_taper_scale_3, 第 3 段 KD 倍率)
     ch4-7 = (保留未用)
-    注: 初始值全部等于 motion_model.h 中当前 taper 宏值; PWA 改的是 RAM, 断电丢失.
+    注: 初始值来自 motion_parameter_defaults.h 当前固件的 taper 默认值; PWA 改的是 RAM, 断电丢失.
 
   ---- Combo 24: HOLD 航向保持角度环 PID + 限幅 + 死区 ----
   标题: 航向保持角度环
@@ -331,7 +331,7 @@
     ch5 = hMO   (SysAngleHoldPID_MaxO, 输出限幅)
     ch6 = hDb   (SysAngleHoldPID_InputDeadZoneThr, 输入死区 deg)
     ch7 = (保留未用)
-    注: 初始值来自 motion_model.c 的 ANGLE_PID_HOLD_*_DEFAULT; PWA 改的是 RAM, 断电丢失.
+    注: 初始值来自 motion_parameter_defaults.h 当前固件的 HOLD defaults; PWA 改的是 RAM, 断电丢失.
         HOLD 模式用于行进航向保持, Kp/Ki 按角度误差回正, |Kd| 直接阻尼陀螺仪实时角速度.
         角度误差接近 ±180° 归一化边界时, 回正项会连续衰减到 0, 只保留 gyro_z 阻尼,
         避免手动抬车旋转跨边界瞬间反向猛打.
@@ -345,7 +345,7 @@
     ch5 = tMO   (SysAngleTurnPID_MaxO, 输出限幅)
     ch6 = tDb   (SysAngleTurnPID_InputDeadZoneThr, 输入死区 deg)
     ch7 = (保留未用)
-    注: 初始值来自 motion_model.c 的 ANGLE_PID_TURN_*_DEFAULT; PWA 改的是 RAM, 断电丢失.
+    注: 初始值来自 motion_parameter_defaults.h 当前固件的 TURN defaults; PWA 改的是 RAM, 断电丢失.
         TURN 模式用于旋转到指定绝对航向, 目标角按 360° 归一化 (400° 等价 40°,
         不表示多圈旋转), 保留角度误差 PID; 转向函数只打开独立运行门控,
         角度环每拍用 motion_model.h::ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT 限制有效 MaxO,
@@ -399,7 +399,7 @@
   4. 打开 V1 逐飞助手, 连接 WiFi SPI, 进入示波器 + 参数调试界面
   5. 示波器: ch0 (理论) vs ch1-4 (实测) 调 PID; ch5-6 看全局 X/Y 位移; ch7 看目标设定位移
   6. 调参: ch8 切组合 (屏幕同步切换显示), ch1-7 调参 (屏幕数值实时刷新)
-  7. 满意后记录参数值, 写回源码永久固化
+  7. 满意后记录参数值, 写回 Project/CODE/motion_parameter_defaults.h 对应固件区永久固化
 
   操作示例:
     - 调前进 PID:  通道 7 发 0 (选 combo 0) → 通道 0/1/2 调 kp/ki/kd
@@ -454,7 +454,8 @@
   2. PWA_ENABLED=1: wifi_spi_demo 创建 pwa 线程 (不创建 joystick 线程),
      display_enabled 时创建 pwa_disp 显示线程 (PWA 独占 IPS200PRO).
      调参期间无 joystick 遥控 (单 WiFi-SPI 模块二选一)
-  3. 参数写入 RAM, 断电丢失, 需手动写回源码固化。生效时机按参数类型不同:
+  3. 参数写入 RAM, 断电丢失, 需手动写回 motion_parameter_defaults.h 对应固件区固化。
+     生效时机按参数类型不同:
      - 所有动力学 combo 只写标题所示编译期固件变体的 active RAM; KEY2 仅控制风扇硬件,
        不保存、载入或切换 NORMAL/DUCT 参数。要调另一组必须刷入对应固件
      - 当前方向 PID / 当前方向 bias / 当前方向 max_out: 写入后调用 speed_pid_apply_direction(), 5ms 速度环下一拍生效
@@ -507,7 +508,8 @@
 
 十五、平移起步静摩擦 PWM 前馈 (speed-static-ff)
   1. 参数接口位置:
-     - Project/CODE/speed_control.c::g_speed_static_ff_pwm[4][4]
+     - Project/CODE/motion_parameter_defaults.h
+     - NORMAL_SPEED_STATIC_FF_PWM_INITIALIZER / DUCT_SPEED_STATIC_FF_PWM_INITIALIZER
      - 行顺序: FORWARD / BACKWARD / LEFT / RIGHT
      - 列顺序: LF / RF / LB / RB
      - 单位: PWM 幅值；只填非负数，代码按该轮 ref_target 自动添加正负号
@@ -542,8 +544,9 @@
 
   9. 静止 HOLD 小角误差滞回门（只门控静摩擦 PWM 前馈）
      参数位置:
-     - Project/CODE/speed_control.c::g_speed_static_ff_hold_enter_deg
-     - Project/CODE/speed_control.c::g_speed_static_ff_hold_exit_deg
+     - NORMAL_SPEED_STATIC_FF_HOLD_ENTER_DEG_DEFAULT / DUCT_SPEED_STATIC_FF_HOLD_ENTER_DEG_DEFAULT
+     - NORMAL_SPEED_STATIC_FF_HOLD_EXIT_DEG_DEFAULT / DUCT_SPEED_STATIC_FF_HOLD_EXIT_DEG_DEFAULT
+     - 均位于 Project/CODE/motion_parameter_defaults.h
      单位: deg。仅 exit > enter > 0 时启用；两项默认 0.0，保持现有行为。
      生效条件必须同时满足: 角度环开启、模式为 HOLD、joystick/manual 三轴命令为 0、
      ramp 后 last_body_vx/vy/omega 全为 0。平移起步、运动中 HOLD、减速未归零和纯 TURN

@@ -1,5 +1,34 @@
 # Changelog
 
+## NORMAL/DUCT 运动参数唯一调试入口 - 2026-07-16
+
+### Changed
+
+- 新增 `Project/CODE/motion_parameter_defaults.h`，集中保存完整 NORMAL/DUCT Motion
+  profile、位置环、角度环、ramp/刹车、BODY correction/直线偏置及四向四轮速度
+  PID、bias、FF/CC、static FF；所有 active alias 也只在该文件选择。
+- `motion_model.c` 与 `speed_control.c` 仅保留原 PWA 可写 live RAM 变量并用 active 宏
+  直接静态初始化；没有新增运行时参数银行、启动复制、指针分派或热路径选档。
+- 新配置头加入全部三个 Keil target 的工程文件列表，工程树内可直接打开调参。
+
+### Preserved
+
+- NORMAL 位置环比例值采用用户当前手动值 `NORMAL_POS_KP=-0.31f`，DUCT 保持
+  `DUCT_POS_KP=-0.30f`；其余每套 44 个标量、24 个 profile float 和 100 个速度层
+  float 均与迁移前逐项一致。
+- 历史 `POS_*`、`MAX_ACC_*`、`BODY_*` 继续作为 NORMAL 兼容别名；PWA、方向/轮序、
+  profile 顺序、控制消费者和 `INNER_PD_*` 潜在语义均未改变。
+
+### Verification
+
+- ARMCLANG V6.24 显式 NORMAL (`MOTION_PARAMETER_VARIANT=0`) 与 DUCT target
+  (`MOTION_PARAMETER_VARIANT=1`) 均全量 Rebuild：
+  `Code=524040, RO=44892, RW=1100, ZI=2933684`，`0 Error(s), 0 Warning(s)`。
+- 临时启用 `PWA_ENABLED=1` 并关闭其互斥告警独占页后的 DUCT 全量 Rebuild 同样为
+  `0 Error(s), 0 Warning(s)`；验证后已恢复 `PWA=0`、告警独占页 `=1`。
+- XML 解析确认三个 target 各挂载一次唯一配置头；CRLF-aware `diff --check` 通过。
+- 按项目测试边界未烧录、未运行车上脚本或仿真。
+
 ## fast_solve 路径哈希消歧与 COM8 默认收口 - 2026-07-16
 
 ### Fixed

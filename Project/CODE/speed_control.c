@@ -1,4 +1,5 @@
 #include "My_all_headfile.h" 
+#include "motion_parameter_defaults.h"
 ALIGN(RT_ALIGN_SIZE)
 /* ==================================================================
  * 速度环增强：目标加速度前馈 + 全 4 轮均值交叉耦合同步 (2026-06-02)
@@ -115,7 +116,8 @@ PID_Incremental_t VLeft_B = {0};   /* 左后轮速度PID */
 PID_Incremental_t VRight_F = {0};  /* 右前轮速度PID */
 PID_Incremental_t VRight_B = {0};  /* 右后轮速度PID */
 
-/* 默认速度PID参数（全局变量，供调试或备用） */
+/* Legacy menu mirrors, not formal four-direction control defaults.
+ * The active defaults are centralized in motion_parameter_defaults.h. */
 float speed_P = 30.39f;     /* 比例系数 */
 float speed_I = 5.503f;     /* 积分系数 */
 float speed_D = 0.0f;       /* 微分系数 */
@@ -125,7 +127,8 @@ float speed_max_out = 8000.0f; /* 最大输出限幅，单位：脉冲/5ms */
  *   wheel 顺序: LF/RF/LB/RB. direction 用 SPEED_PID_DIR_* (motion_model.h).
  *   当前 FWD/BACK 两行相同，LEFT/RIGHT 保留各自实测差异；四个方向均独立存储，
  *   后续只按对应方向继续整定。
- *   改本表对应行的 4 个 {kp,ki,kd,max_out} 重编译即生效.
+ *   改 motion_parameter_defaults.h 对应固件/方向行的 4 个
+ *   {kp,ki,kd,max_out} 后重编译即生效.
  *   消费: speed_pid_apply_direction 按 g_speed_pid_direction 把对应行装进 4 个 PID 结构体;
  *         speed_pid_get_params 返回当前生效方向行 (供 pid_tuning snapshot 显示). */
 /* 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置表 [direction][wheel].
@@ -133,7 +136,7 @@ float speed_max_out = 8000.0f; /* 最大输出限幅，单位：脉冲/5ms */
  *   单位: 脉冲/5ms (与 PID Target 同帧, 直接相加). 默认 4×4 全 0 = 零回归.
  *   消费: PID_thread_entry_1 FF/CC 块按 s_speed_pid_dir_applied 取行, 叠加进
  *         effective_target. 三重门 (总开关/调参绕开/车身运动门) 见顶部宏注释.
- *   调参: 烧板后改本表对应方向行的 4 个值重编译即生效 (典型先调 FORWARD 治直行漂移).
+ *   调参: 烧板后改唯一配置头对应方向行的 4 个值重编译即生效.
  *
  * 2026-07-13 [speed-static-ff] 静摩擦 PWM 前馈表 [direction][wheel].
  *   行: FORWARD/BACKWARD/LEFT/RIGHT；列: LF/RF/LB/RB；单位: PWM。
@@ -141,89 +144,20 @@ float speed_max_out = 8000.0f; /* 最大输出限幅，单位：脉冲/5ms */
  *   参数仅由用户根据实车起步阈值填写；全 0 表示严格关闭补偿。
  *
  * 静止 HOLD 小角误差下的静摩擦前馈滞回门单位为 deg；exit > enter > 0 时启用。
- * NORMAL/DUCT 各自完整保留 100 个 float 初值，预处理后只留下当前固件的一组；
- * PWA 和控制环仍直接读写下方同一组 live globals，不增加运行时参数组选档。 */
-#if MOTION_PARAMETER_VARIANT == MOTION_PARAMETER_VARIANT_DUCT
-/* DUCT 固件速度环初值：逐项保持 6440874 的 DUCT defaults。 */
-SpeedPidParams g_speed_pid_params_dir[SPEED_PID_DIR_COUNT][4] = {
-    /* SPEED_PID_DIR_FORWARD — 前进 (4 轮顺序 LF / RF / LB / RB) */
-    { {68.30f, 11.71f, 0.16f, 8000.0f},  {68.60f, 11.79f, 0.13f, 8000.0f},
-       {69.71f, 11.97f, 0.11f, 8000.0f}, {68.20f, 11.83f, 0.12f, 8000.0f} },
-    /* SPEED_PID_DIR_BACKWARD — 后退 */
-    { {68.30f, 11.71f, 0.16f, 8000.0f},  {68.60f, 11.79f, 0.13f, 8000.0f},
-       {69.71f, 11.97f, 0.11f, 8000.0f}, {68.20f, 11.83f, 0.12f, 8000.0f} },
-    /* SPEED_PID_DIR_LEFT — 左平移 */
-    { {68.30f, 11.71f, 0.15f, 8000.0f},  {69.60f, 11.96f, 0.13f, 8000.0f},
-       {69.60f, 11.90f, 0.12f, 8000.0f}, {68.10f, 11.66f, 0.12f, 8000.0f} },
-    /* SPEED_PID_DIR_RIGHT — 右平移 */
-    { {68.30f, 11.71f, 0.15f, 8000.0f},  {68.60f, 11.76f, 0.13f, 8000.0f},
-       {69.60f, 11.90f, 0.12f, 8000.0f}, {68.10f, 11.66f, 0.12f, 8000.0f} }
-};
-float g_speed_ff_gain = 0.5f;  /* 前馈增益 PWM/(脉冲/cycle²) */
-float g_speed_cc_gain = 0.0f;  /* 交叉耦合 */
-float g_speed_setpoint_bias_dir[SPEED_PID_DIR_COUNT][4] = {
-    /* SPEED_PID_DIR_FORWARD — 前进 (LF / RF / LB / RB) */
-    { 0.0f, 0.0f, 0.0f, 0.0f },
-    /* SPEED_PID_DIR_BACKWARD — 后退 */
-    { 0.0f, 0.0f, 0.0f, 0.0f },
-    /* SPEED_PID_DIR_LEFT — 左平移 */
-    { 0.0f, 0.0f, 0.0f, 0.0f },
-    /* SPEED_PID_DIR_RIGHT — 右平移 */
-    { 0.0f, 0.0f, 0.0f, 0.0f },
-};
-float g_speed_static_ff_pwm[SPEED_PID_DIR_COUNT][4] = {
-    /* SPEED_PID_DIR_FORWARD */
-    { 100.0f, 100.0f, 100.0f, 100.0f },
-    /* SPEED_PID_DIR_BACKWARD */
-    { 100.0f, 100.0f, 100.0f, 100.0f },
-    /* SPEED_PID_DIR_LEFT */
-    { 100.0f, 100.0f, 100.0f, 100.0f },
-    /* SPEED_PID_DIR_RIGHT */
-    { 100.0f, 100.0f, 100.0f, 100.0f },
-};
-float g_speed_static_ff_hold_enter_deg = 0.0f;
-float g_speed_static_ff_hold_exit_deg = 0.0f;
-#else
-/* NORMAL 固件速度环初值：逐项保持 6440874 的当前 live 定义。 */
-SpeedPidParams g_speed_pid_params_dir[SPEED_PID_DIR_COUNT][4] = {
-    /* SPEED_PID_DIR_FORWARD — 前进 (4 轮顺序 LF / RF / LB / RB) */
-    { {68.30f, 11.71f, 0.16f, 8000.0f},  {68.60f, 11.79f, 0.13f, 8000.0f},
-       {69.71f, 11.97f, 0.11f, 8000.0f}, {68.20f, 11.83f, 0.12f, 8000.0f} },
-    /* SPEED_PID_DIR_BACKWARD — 后退 */
-    { {68.30f, 11.71f, 0.16f, 8000.0f},  {68.60f, 11.79f, 0.13f, 8000.0f},
-       {69.71f, 11.97f, 0.11f, 8000.0f}, {68.20f, 11.83f, 0.12f, 8000.0f} },
-    /* SPEED_PID_DIR_LEFT — 左平移 */
-    { {68.30f, 11.71f, 0.15f, 8000.0f},  {69.60f, 11.96f, 0.13f, 8000.0f},
-       {69.60f, 11.90f, 0.12f, 8000.0f}, {68.10f, 11.66f, 0.12f, 8000.0f} },
-    /* SPEED_PID_DIR_RIGHT — 右平移 */
-    { {68.30f, 11.71f, 0.15f, 8000.0f},  {68.60f, 11.76f, 0.13f, 8000.0f},
-       {69.60f, 11.90f, 0.12f, 8000.0f}, {68.10f, 11.66f, 0.12f, 8000.0f} }
-};
-float g_speed_ff_gain = 0.5f;  /* 前馈增益 PWM/(脉冲/cycle²) */
-float g_speed_cc_gain = 0.0f;  /* 交叉耦合 */
-float g_speed_setpoint_bias_dir[SPEED_PID_DIR_COUNT][4] = {
-    /* SPEED_PID_DIR_FORWARD — 前进 (LF / RF / LB / RB) */
-    { 0.0f, 0.0f, 0.0f, 0.0f },
-    /* SPEED_PID_DIR_BACKWARD — 后退 */
-    { 0.0f, 0.0f, 0.0f, 0.0f },
-    /* SPEED_PID_DIR_LEFT — 左平移 */
-    { 0.0f, 0.0f, 0.0f, 0.0f },
-    /* SPEED_PID_DIR_RIGHT — 右平移 */
-    { 0.0f, 0.0f, 0.0f, 0.0f },
-};
-float g_speed_static_ff_pwm[SPEED_PID_DIR_COUNT][4] = {
-    /* SPEED_PID_DIR_FORWARD */
-    { 100.0f, 100.0f, 100.0f, 100.0f },
-    /* SPEED_PID_DIR_BACKWARD */
-    { 100.0f, 100.0f, 100.0f, 100.0f },
-    /* SPEED_PID_DIR_LEFT */
-    { 100.0f, 100.0f, 100.0f, 100.0f },
-    /* SPEED_PID_DIR_RIGHT */
-    { 100.0f, 100.0f, 100.0f, 100.0f },
-};
-float g_speed_static_ff_hold_enter_deg = 0.0f;
-float g_speed_static_ff_hold_exit_deg = 0.0f;
-#endif
+ * NORMAL/DUCT 各自完整保留 100 个 float 初值；唯一数值入口和 active alias
+ * 统一在 motion_parameter_defaults.h。下方仍是 PWA 可写的单组 live globals。 */
+SpeedPidParams g_speed_pid_params_dir[SPEED_PID_DIR_COUNT][4] =
+    MOTION_ACTIVE_SPEED_PID_PARAMS_INITIALIZER;
+float g_speed_ff_gain = MOTION_ACTIVE_SPEED_FF_GAIN;
+float g_speed_cc_gain = MOTION_ACTIVE_SPEED_CC_GAIN;
+float g_speed_setpoint_bias_dir[SPEED_PID_DIR_COUNT][4] =
+    MOTION_ACTIVE_SPEED_SETPOINT_BIAS_INITIALIZER;
+float g_speed_static_ff_pwm[SPEED_PID_DIR_COUNT][4] =
+    MOTION_ACTIVE_SPEED_STATIC_FF_PWM_INITIALIZER;
+float g_speed_static_ff_hold_enter_deg =
+    MOTION_ACTIVE_SPEED_STATIC_FF_HOLD_ENTER_DEG;
+float g_speed_static_ff_hold_exit_deg =
+    MOTION_ACTIVE_SPEED_STATIC_FF_HOLD_EXIT_DEG;
 
 static float s_prev_speed_target[4] = {0.0f, 0.0f, 0.0f, 0.0f};  /* 上一拍 4 轮 Target, 顺序 LF/RF/LB/RB */
 static volatile int16 s_speed_applied_pwm[4] = {0, 0, 0, 0};      /* 实际送入 motor_X_pwm 的值 */
