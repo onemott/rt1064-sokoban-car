@@ -122,6 +122,8 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 
 ## 5. 当前状态(2026-07-12)
 
+- ✅ `fast_solve` 路径规划交接已整理为 `docs/plans/2026-07-16-fast-solve-path-planning-ai-handoff.md`；
+  后续 AI 先读该文件，并保持所有提交/推送只在 `fast_solve`，不得进入 `main`
 - ✅ **区赛 2026-07-19 是下一个节点**,距今约 1 周
 - ✅ `code_fiiiiinal3` 求解算法阶段移植已集成到 `main`;Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`
 - ✅ 从动轮里程计及其专用 KF 融合链已物理删除；正式位姿唯一链路为四主动轮编码器 + IMU 航向 + PoseObserver + ABS 锚定/固定回放/残差修正
@@ -371,11 +373,12 @@ cd D:\Desktop\RTT1064V8\rt1064-sokoban-car\phone-debugger
 
 ## 6. 关键文档(按重要性)
 
-1. [`docs/competition-brief.md`](docs/competition-brief.md) — **比赛说明**(必读)
-2. [`CHANGELOG.md`](CHANGELOG.md) — 重要里程碑
-3. [`docs/rt1064-high-speed-memory.md`](docs/rt1064-high-speed-memory.md) — RT1064 高速内存说明
-4. [`docs/plans/`](docs/plans/) — 历史方案/计划
-5. [`docs/实验日志/`](docs/实验日志/) — 构建、烧录、串口与批量实验归档
+1. [`docs/plans/2026-07-16-fast-solve-path-planning-ai-handoff.md`](docs/plans/2026-07-16-fast-solve-path-planning-ai-handoff.md) — **fast_solve 路径规划交接**(改求解器前必读)
+2. [`docs/competition-brief.md`](docs/competition-brief.md) — **比赛说明**(必读)
+3. [`CHANGELOG.md`](CHANGELOG.md) — 重要里程碑
+4. [`docs/rt1064-high-speed-memory.md`](docs/rt1064-high-speed-memory.md) — RT1064 高速内存说明
+5. [`docs/plans/`](docs/plans/) — 历史方案/计划
+6. [`docs/实验日志/`](docs/实验日志/) — 构建、烧录、串口与批量实验归档
 
 ---
 
