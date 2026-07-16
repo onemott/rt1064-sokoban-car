@@ -4,25 +4,26 @@
 
 ### Changed
 
-- 求解器纯 `MOVE` 在碰撞补偿加入浮点终点前，把优化后动作的离散曼哈顿格数随
-  `MoveSegmentPreview` 传入视觉引导；观察箱子的 `1 格 + final_offset` 仍按规划一格分类。
-- 新增 `VIS_GUIDE_SOLVER_ONE_GRID_SEGMENT_SCALE_1`：离散一格纯 MOVE 的视觉首段使用该系数；
+- 求解器在碰撞补偿加入浮点终点前，把 MOVE、PUSH、EXPLODE 和 MOVE->PUSH 合并段的
+  离散曼哈顿格数随 `MoveSegmentPreview` 传入视觉引导；补偿不会改变一格/两格分类。
+- 新增 `VIS_GUIDE_SOLVER_ONE_GRID_SEGMENT_SCALE_1`：离散一格动作的视觉首段使用该系数；
   离散两格继续使用 `VIS_GUIDE_SHORT_SEGMENT_SCALE_1`，两者都不再依赖首次 ABS 欧式距离。
 - 新系数默认引用现有短距首段系数，只完成结构拆分，不代替用户选择调参值。
 
 ### Preserved
 
-- 三格及以上纯 MOVE、PUSH、EXPLODE、MOVE->PUSH 合并段、返航和非求解器直接运动入口继续使用
-  原 ABS 欧式短距分类与现有视觉增益。
+- 三格及以上动作、零格补偿动作、返航和非求解器直接运动入口继续使用原 ABS 欧式短距分类
+  与现有视觉增益。
 - 碰撞补偿数值、pending recenter、规划、视觉段数、到位阈值、PID、profile 和运动参数均未修改。
 
 ### Verification
 
-- 静态调用链确认：离散格数来自补偿前的 `abs(dx)+abs(dy)`；仅纯 MOVE 写入，视觉动作开始时
-  锁存，所有 preview 清理路径同步归零；一格/两格分支不执行 ABS 欧式距离分类。
-- ARMCLANG V6.24 全量 Rebuild：`Code=509472, RO=30164, RW=1096, ZI=2933688`，
+- 静态调用链确认：MOVE、PUSH、EXPLODE 和 MOVE->PUSH 合并段的离散格数均来自补偿前的
+  `abs(dx)+abs(dy)`；视觉动作开始时锁存，所有 preview 清理路径同步归零；一格/两格分支
+  不执行 ABS 欧式距离分类。
+- ARMCLANG V6.24 全量 Rebuild：`Code=509480, RO=30164, RW=1096, ZI=2933688`，
   `0 Error(s), 0 Warning(s)`；`Objects/RT106X.axf` SHA-256=
-  `2F9EA79F6A99B5E01E478896F6604384C0F64FE48EA15B5245EB282EFE3C9B39`。
+  `08DED833BA985B9EAABA103FB8D60B5723E1B8300B875CB1A4AA29E0561F4329`。
 
 ## 删除未使用的 Keil v5 Target - 2026-07-16
 

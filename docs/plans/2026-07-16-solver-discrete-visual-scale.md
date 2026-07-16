@@ -2,9 +2,9 @@
 
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
-**Goal:** 让求解器规划的纯 MOVE 按离散一格/两格选择视觉首段增益，一格使用新增系数，两格沿用现有短距系数。
+**Goal:** 让求解器各种动作按补偿前离散一格/两格选择视觉首段增益，一格使用新增系数，两格沿用现有短距系数。
 
-**Architecture:** 扩展现有 `MoveSegmentPreview` 携带补偿前的纯 MOVE 离散格数，并在视觉高层动作开始时锁存。首段 scale helper 优先消费该离散分类，其他动作继续走当前 ABS 欧式距离分类。
+**Architecture:** 扩展现有 `MoveSegmentPreview` 携带统一执行器本次动作段补偿前的离散格数，并在视觉高层动作开始时锁存。首段 scale helper 优先消费一格/两格离散分类，其他格数和非求解器入口继续走当前 ABS 欧式距离分类。
 
 **Tech Stack:** C/C++、RT-Thread、ARMCLANG/Keil MDK、现有 `execute_plan_step_by_step()` 与视觉引导状态机。
 
@@ -16,7 +16,7 @@
 - Modify: `Project/CODE/motion_model.h`
 - Modify: `Project/CODE/motion_model.c`
 
-**Step 1:** 在 `MoveSegmentPreview` 增加 `solver_planned_move_steps`，`0` 表示不分类。
+**Step 1:** 在 `MoveSegmentPreview` 增加 `solver_planned_action_steps`，`0` 表示零格或不分类。
 
 **Step 2:** 在 preview 初始化、空指针清理和 `move_clear_segment_preview()` 中显式清零新字段。
 
@@ -27,11 +27,11 @@
 **Files:**
 - Modify: `Project/CODE/semantic_solver_port.cpp`
 
-**Step 1:** 在 `dx/dy` 已按最终优化动作计算、但所有碰撞补偿尚未加入浮点目标时，计算 `abs(dx) + abs(dy)`。
+**Step 1:** 在 `target_pos` 已按 MOVE、PUSH、EXPLODE 或 MOVE->PUSH 合并段确定，但所有碰撞补偿尚未加入浮点目标时，计算 `abs(dx) + abs(dy)`。
 
-**Step 2:** 仅对未与 PUSH 合并的纯 `MOVE` 写入 preview；其他动作写 `0`。
+**Step 2:** 所有动作统一写入 preview；零格动作自然写 `0`。
 
-**Step 3:** 核对观察箱子的一格 MOVE 即使带 `final_offset` 仍写入 `1`。
+**Step 3:** 核对一格观察 MOVE、PUSH、EXPLODE 即使带补偿仍写入 `1`，同向两格合并段写入 `2`。
 
 ### Task 3: 拆分首段 scale
 

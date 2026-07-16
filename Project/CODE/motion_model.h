@@ -253,9 +253,9 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_SEGMENT_SCALE_1       (1.00f)  // 第1段：近满比例吃掉当前网格误差
 #define VIS_GUIDE_SEGMENT_SCALE_2       (1.0f)  // 第2段：默认吃掉一半剩余网格误差
 #define VIS_GUIDE_SEGMENT_SCALE_3       (1.0f)  // 第3段及兜底默认沿用最后一个显式配置
-#define VIS_GUIDE_SHORT_DISTANCE_MAX_GRID (2.0f) // 非求解器1/2格纯MOVE的首次有效ABS欧氏距离阈值(格)
+#define VIS_GUIDE_SHORT_DISTANCE_MAX_GRID (2.0f) // 非求解器离散1/2格动作的首次有效ABS欧氏距离阈值(格)
 #define VIS_GUIDE_SHORT_SEGMENT_SCALE_1 (1.1) // 短距离第1段
-#define VIS_GUIDE_SOLVER_ONE_GRID_SEGMENT_SCALE_1 (VIS_GUIDE_SHORT_SEGMENT_SCALE_1) // 求解器离散纯MOVE恰好1格的第1段；数值由用户板测修改
+#define VIS_GUIDE_SOLVER_ONE_GRID_SEGMENT_SCALE_1 (VIS_GUIDE_SHORT_SEGMENT_SCALE_1) // 求解器离散动作恰好1格的第1段；数值由用户板测修改
 #define VIS_GUIDE_SHORT_SEGMENT_SCALE_2 (VIS_GUIDE_SEGMENT_SCALE_2) // 短距离第2段
 #define VIS_GUIDE_SHORT_SEGMENT_SCALE_3 (VIS_GUIDE_SEGMENT_SCALE_3) // 短距离第3段及兜底
 #define VIS_GUIDE_SEGMENT_ARRIVAL_1    (0.10f) // 第1段到位+轴锁释放阈值(格)
@@ -629,7 +629,7 @@ typedef struct {
 typedef struct {
     char next_dir;
     uint8_t allow_corner_keep_speed;
-    uint8_t solver_planned_move_steps; // 纯MOVE补偿前的离散曼哈顿格数；0=非求解器纯MOVE
+    uint8_t solver_planned_action_steps; // 当前动作补偿前的离散曼哈顿格数；0=零格或非求解器入口
 } MoveSegmentPreview;
 
 // 位姿观测器编译期开关（独立控制观测器基础设施）：
