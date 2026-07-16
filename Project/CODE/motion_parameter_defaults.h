@@ -23,14 +23,14 @@
 /* Body straight-bias, degrees. */
 #define NORMAL_BODY_STRAIGHT_FWD_BIAS_DEG               (0.0f)
 #define NORMAL_BODY_STRAIGHT_BACK_BIAS_DEG              (0.0f)
-#define NORMAL_BODY_STRAIGHT_LEFT_BIAS_DEG              (-2.6f)
-#define NORMAL_BODY_STRAIGHT_RIGHT_BIAS_DEG             (-0.5f)
+#define NORMAL_BODY_STRAIGHT_LEFT_BIAS_DEG              (-2.2f)
+#define NORMAL_BODY_STRAIGHT_RIGHT_BIAS_DEG             (-0.8f)
 
 /* Body direction correction. */
-#define NORMAL_BODY_FWD_CORRECTION                       (0.95138225f)
-#define NORMAL_BODY_BACK_CORRECTION                      (0.961875f)
-#define NORMAL_BODY_LEFT_CORRECTION                      (0.84194f)
-#define NORMAL_BODY_RIGHT_CORRECTION                     (0.8326305f)
+#define NORMAL_BODY_FWD_CORRECTION                       (0.968921489f)
+#define NORMAL_BODY_BACK_CORRECTION                      (0.9748032055f)
+#define NORMAL_BODY_LEFT_CORRECTION                      (0.87999609f)
+#define NORMAL_BODY_RIGHT_CORRECTION                     (0.865936f)
 
 /* HOLD angle loop defaults. */
 #define NORMAL_ANGLE_PID_HOLD_KP_DEFAULT                 (0.875f)
