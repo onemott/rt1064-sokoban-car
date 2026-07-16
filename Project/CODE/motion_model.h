@@ -257,7 +257,7 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_SHORT_SEGMENT_SCALE_1 (1.1) // 欧式短距离兜底第1段
 #define VIS_GUIDE_SOLVER_ONE_GRID_MOVE_SEGMENT_SCALE_1         (1.0)// 求解器离散MOVE恰好1格的第1段；数值由用户板测修改
 #define VIS_GUIDE_SOLVER_ONE_GRID_PUSH_EXPLODE_SEGMENT_SCALE_1 (1.0) // 求解器离散PUSH/EXPLODE恰好1格的第1段；数值由用户板测修改
-#define VIS_GUIDE_SOLVER_TWO_GRID_MOVE_SEGMENT_SCALE_1         (1.12) // 求解器离散MOVE恰好2格的第1段；数值由用户板测修改
+#define VIS_GUIDE_SOLVER_TWO_GRID_MOVE_SEGMENT_SCALE_1         (1.05) // 求解器离散MOVE恰好2格的第1段；数值由用户板测修改
 #define VIS_GUIDE_SOLVER_TWO_GRID_PUSH_EXPLODE_SEGMENT_SCALE_1 (1.0) // 求解器离散PUSH/EXPLODE恰好2格的第1段；数值由用户板测修改
 #define VIS_GUIDE_SHORT_SEGMENT_SCALE_2 (VIS_GUIDE_SEGMENT_SCALE_2) // 短距离第2段
 #define VIS_GUIDE_SHORT_SEGMENT_SCALE_3 (VIS_GUIDE_SEGMENT_SCALE_3) // 短距离第3段及兜底

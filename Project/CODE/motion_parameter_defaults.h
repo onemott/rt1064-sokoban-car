@@ -129,10 +129,10 @@
 #define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG               (-1.0f)
 
 /* Body direction correction. */
-#define DUCT_BODY_FWD_CORRECTION                         (0.955966575116f)
-#define DUCT_BODY_BACK_CORRECTION                        (0.95733899610f)
-#define DUCT_BODY_LEFT_CORRECTION                        (0.828528847617f)
-#define DUCT_BODY_RIGHT_CORRECTION                       (0.813488283541f)
+#define DUCT_BODY_FWD_CORRECTION                         (0.96791616)
+#define DUCT_BODY_BACK_CORRECTION                        (0.97169908)
+#define DUCT_BODY_LEFT_CORRECTION                        (0.86788397)
+#define DUCT_BODY_RIGHT_CORRECTION                       (0.85619642)
 
 /* HOLD angle loop defaults. */
 #define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.875f)
