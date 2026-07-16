@@ -5,8 +5,8 @@
 求解器动作进入统一执行器后，以本次物理动作段补偿前的离散曼哈顿格数作为视觉首段增益判据：
 
 - 恰好 1 格：使用新增的独立一格首段系数；
-- 恰好 2 格：继续使用 `VIS_GUIDE_SHORT_SEGMENT_SCALE_1`；
-- 其他格数或非求解器入口：保留现有首次有效 ABS 欧式距离分类。
+- 恰好 2 格：使用对称的独立两格首段系数；
+- 其他格数或非求解器入口：由 `VIS_GUIDE_FALLBACK_SHORT_DISTANCE_MAX_GRID` 保留首次有效 ABS 欧式距离分类。
 
 MOVE、PUSH、EXPLODE 和 MOVE->PUSH 合并段使用同一规则。观察箱子的末端 `final_offset`、
 PUSH 碰撞补偿、pending recenter 和视觉 ABS 误差都不能改变“一格/两格”的分类。
@@ -29,9 +29,9 @@ execute_plan_step_by_step
       -> move_to_grid_visual_guided_float
       -> VisualGuideActionState 锁存
       -> visual_guide_get_segment_scale
-           1 格且首段 -> 新系数
-           2 格且首段 -> VIS_GUIDE_SHORT_SEGMENT_SCALE_1
-           其他       -> 原短距/普通系数逻辑
+           1 格且首段 -> VIS_GUIDE_SOLVER_ONE_GRID_SEGMENT_SCALE_1
+           2 格且首段 -> VIS_GUIDE_SOLVER_TWO_GRID_SEGMENT_SCALE_1
+           其他       -> 欧式短距兜底/普通系数逻辑
 ```
 
 `0` 表示零格动作或没有求解器离散分类。MOVE、PUSH、EXPLODE 和 MOVE->PUSH 合并段都会写入
@@ -39,7 +39,8 @@ execute_plan_step_by_step
 
 ## 参数边界
 
-新增宏初值引用 `VIS_GUIDE_SHORT_SEGMENT_SCALE_1`，因此结构拆分后默认行为不变。新的实际数值由用户板测后手动填写，Agent 不代替调参。
+一格、两格两个求解器宏初值都引用 `VIS_GUIDE_SHORT_SEGMENT_SCALE_1`，因此命名对齐后默认行为不变。
+新的实际数值由用户板测后手动填写，Agent 不代替调参；通用 SHORT 宏继续只表达欧式短距离兜底。
 
 ## 验证
 

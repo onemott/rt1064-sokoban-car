@@ -6,9 +6,12 @@
 
 - 求解器在碰撞补偿加入浮点终点前，把 MOVE、PUSH、EXPLODE 和 MOVE->PUSH 合并段的
   离散曼哈顿格数随 `MoveSegmentPreview` 传入视觉引导；补偿不会改变一格/两格分类。
-- 新增 `VIS_GUIDE_SOLVER_ONE_GRID_SEGMENT_SCALE_1`：离散一格动作的视觉首段使用该系数；
-  离散两格继续使用 `VIS_GUIDE_SHORT_SEGMENT_SCALE_1`，两者都不再依赖首次 ABS 欧式距离。
-- 新系数默认引用现有短距首段系数，只完成结构拆分，不代替用户选择调参值。
+- 新增对称的 `VIS_GUIDE_SOLVER_ONE_GRID_SEGMENT_SCALE_1` 和
+  `VIS_GUIDE_SOLVER_TWO_GRID_SEGMENT_SCALE_1`：离散一格/两格动作分别使用对应视觉首段系数，
+  两者都不依赖首次 ABS 欧式距离。
+- `VIS_GUIDE_SHORT_DISTANCE_MAX_GRID` 重命名为 `VIS_GUIDE_FALLBACK_SHORT_DISTANCE_MAX_GRID`，
+  明确它只负责没有离散一/两格分类时的 ABS 欧式短距离兜底。
+- 两个求解器宏默认都引用现有短距首段系数，只完成语义解耦，不代替用户选择调参值。
 
 ### Preserved
 
@@ -23,7 +26,7 @@
   不执行 ABS 欧式距离分类。
 - ARMCLANG V6.24 全量 Rebuild：`Code=509480, RO=30164, RW=1096, ZI=2933688`，
   `0 Error(s), 0 Warning(s)`；`Objects/RT106X.axf` SHA-256=
-  `08DED833BA985B9EAABA103FB8D60B5723E1B8300B875CB1A4AA29E0561F4329`。
+  `6C785B260E221EB76AD7015D1DEF844E9ED45BA2FE840255E2C436BFDEB82BC3`。
 
 ## 删除未使用的 Keil v5 Target - 2026-07-16
 

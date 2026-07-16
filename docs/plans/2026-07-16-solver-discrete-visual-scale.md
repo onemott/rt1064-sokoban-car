@@ -2,9 +2,9 @@
 
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
-**Goal:** 让求解器各种动作按补偿前离散一格/两格选择视觉首段增益，一格使用新增系数，两格沿用现有短距系数。
+**Goal:** 让求解器各种动作按补偿前离散一格/两格选择对称命名的独立视觉首段系数，并把欧式短距离明确为兜底语义。
 
-**Architecture:** 扩展现有 `MoveSegmentPreview` 携带统一执行器本次动作段补偿前的离散格数，并在视觉高层动作开始时锁存。首段 scale helper 优先消费一格/两格离散分类，其他格数和非求解器入口继续走当前 ABS 欧式距离分类。
+**Architecture:** 扩展现有 `MoveSegmentPreview` 携带统一执行器本次动作段补偿前的离散格数，并在视觉高层动作开始时锁存。首段 scale helper 优先消费一格/两格对称宏，其他格数和非求解器入口继续走明确命名的 ABS 欧式距离兜底分类。
 
 **Tech Stack:** C/C++、RT-Thread、ARMCLANG/Keil MDK、现有 `execute_plan_step_by_step()` 与视觉引导状态机。
 
@@ -39,11 +39,11 @@
 - Modify: `Project/CODE/motion_model.h`
 - Modify: `Project/CODE/motion_model.c`
 
-**Step 1:** 新增 `VIS_GUIDE_SOLVER_ONE_GRID_SEGMENT_SCALE_1`，默认引用现有 `VIS_GUIDE_SHORT_SEGMENT_SCALE_1`。
+**Step 1:** 新增 `VIS_GUIDE_SOLVER_ONE_GRID_SEGMENT_SCALE_1` 与 `VIS_GUIDE_SOLVER_TWO_GRID_SEGMENT_SCALE_1`，默认都引用现有 `VIS_GUIDE_SHORT_SEGMENT_SCALE_1`。
 
-**Step 2:** 扩展 `visual_guide_get_segment_scale()`：首段且离散 1 格返回新宏；离散 2 格返回现有短距首段宏。
+**Step 2:** 扩展 `visual_guide_get_segment_scale()`：首段且离散 1/2 格分别返回对应的对称宏。
 
-**Step 3:** 一格/两格动作直接锁定为 short mode，避免 ABS 欧式距离覆盖；其他动作维持原分类。
+**Step 3:** 把 `VIS_GUIDE_SHORT_DISTANCE_MAX_GRID` 重命名为 `VIS_GUIDE_FALLBACK_SHORT_DISTANCE_MAX_GRID`；一格/两格动作继续绕过它，其他动作保持原分类和值。
 
 ### Task 4: 文档与验证
 

@@ -825,7 +825,7 @@ static float visual_guide_get_segment_scale(int segment_index_1based,
             return VIS_GUIDE_SOLVER_ONE_GRID_SEGMENT_SCALE_1;
         }
         if (solver_planned_action_steps == 2u) {
-            return VIS_GUIDE_SHORT_SEGMENT_SCALE_1;
+            return VIS_GUIDE_SOLVER_TWO_GRID_SEGMENT_SCALE_1;
         }
     }
 
@@ -3947,7 +3947,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                         s_visual_guide_action_state.short_distance_mode =
                             use_solver_steps
                                 ? 1u
-                                : ((action_distance_grid <= VIS_GUIDE_SHORT_DISTANCE_MAX_GRID) ? 1u : 0u);
+                                : ((action_distance_grid <= VIS_GUIDE_FALLBACK_SHORT_DISTANCE_MAX_GRID) ? 1u : 0u);
                         s_visual_guide_action_state.distance_classified = 1u;
                         distance_classified_now = use_solver_steps ? 0u : 1u;
                     }
@@ -3961,7 +3961,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 char threshold_buf[12];
                 motion_debug_format_float_x100(distance_buf, sizeof(distance_buf), action_distance_grid);
                 motion_debug_format_float_x100(threshold_buf, sizeof(threshold_buf),
-                                               VIS_GUIDE_SHORT_DISTANCE_MAX_GRID);
+                                               VIS_GUIDE_FALLBACK_SHORT_DISTANCE_MAX_GRID);
                 LOG_I("[VIS_GUIDE] action distance=%s grid threshold=%s scale_set=%s\n",
                       distance_buf, threshold_buf,
                       short_distance_mode ? "SHORT" : "CURRENT");
