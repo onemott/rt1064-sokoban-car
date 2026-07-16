@@ -14,6 +14,7 @@ import serial
 
 
 ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+AI_CANONICAL_FORMAT = "delimited-v2"
 CAR_DEST_RE = re.compile(r"\bcar=\([^)]*\)->\((-?\d+),(-?\d+)\)")
 BOXES_RE = re.compile(r"\sboxes=(.*?)\s+bombs=")
 ACTIVE_BOX_RE = re.compile(r"[^,\s]+@\((-?\d+),(-?\d+)\):on\b")
@@ -40,8 +41,10 @@ def _section(text: str, start: str, end: str) -> str:
     return match.group(1) if match else ""
 
 
-def _canonical_tokens(section: str, pattern: re.Pattern[str]) -> str:
-    tokens = ["".join(match.groups()) for match in pattern.finditer(section)]
+def _canonical_tokens(
+    section: str, pattern: re.Pattern[str], token_format: str
+) -> str:
+    tokens = [token_format.format(*match.groups()) for match in pattern.finditer(section)]
     if tokens:
         return ",".join(tokens)
     return "none" if "none" in section else "invalid"
@@ -60,11 +63,19 @@ def canonicalize_ai_replay(text: str) -> str:
     for index, step in enumerate(steps):
         chunk_end = steps[index + 1].start() if index + 1 < len(steps) else len(text)
         chunk = text[step.start():chunk_end]
-        boxes = _canonical_tokens(_section(chunk, "boxes", "bombs"), BOX_TOKEN_RE)
-        bombs = _canonical_tokens(_section(chunk, "bombs", "targets"), BOMB_TOKEN_RE)
+        boxes = _canonical_tokens(
+            _section(chunk, "boxes", "bombs"),
+            BOX_TOKEN_RE,
+            "{}@({},{}):{}:v{}:r{}",
+        )
+        bombs = _canonical_tokens(
+            _section(chunk, "bombs", "targets"), BOMB_TOKEN_RE, "*@({},{})"
+        )
         targets_match = re.search(r"\stargets=(.*?)\sstatus=", chunk, re.S)
         targets = _canonical_tokens(
-            targets_match.group(1) if targets_match else "", TARGET_TOKEN_RE
+            targets_match.group(1) if targets_match else "",
+            TARGET_TOKEN_RE,
+            "{}@({},{}):v{}:r{}",
         )
         lines.append(
             "[SDBG_AI] "
@@ -100,6 +111,14 @@ def count_car_box_overlaps(ai_lines: list[str]) -> int:
         if car in active_boxes:
             overlaps += 1
     return overlaps
+
+
+def count_active_boxes_in_final_frame(ai_lines: list[str]) -> int | None:
+    final_step = next((line for line in reversed(ai_lines) if " step=" in line), "")
+    boxes_match = BOXES_RE.search(final_step)
+    if not boxes_match:
+        return None
+    return len(re.findall(r":on(?::|,|$)", boxes_match.group(1)))
 
 
 def find_abnormal_markers(text: str) -> list[str]:
@@ -176,7 +195,7 @@ class FinshSerial:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--port", default="COM12")
+    parser.add_argument("--port", default="COM8")
     parser.add_argument("--baud", type=int, default=115200)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--count", type=int, default=47)
@@ -195,6 +214,7 @@ def main() -> int:
     summary: dict[str, object] = {
         "port": args.port,
         "baud": args.baud,
+        "ai_canonical_format": AI_CANONICAL_FORMAT if args.capture_ai else None,
         "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "maps": [],
     }
@@ -267,13 +287,9 @@ def main() -> int:
             ai_replay = canonicalize_ai_replay(ai_text)
             ai_lines = ai_replay.splitlines()
             ai_canonical_ok = canonical_ai_is_complete(ai_replay)
-            if ai_lines:
-                final_step = next(
-                    (line for line in reversed(ai_lines) if " step=" in line), ""
-                )
-                boxes_match = re.search(r"\bboxes=(.*?)\s+bombs=", final_step)
-                if boxes_match:
-                    active_boxes = len(re.findall(r":on(?::|,|$)", boxes_match.group(1)))
+            ai_active_boxes = count_active_boxes_in_final_frame(ai_lines)
+            if ai_active_boxes is not None:
+                active_boxes = ai_active_boxes
             item = {
                 "index": index,
                 "load_ok": load_ok,
