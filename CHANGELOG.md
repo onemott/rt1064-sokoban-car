@@ -1,5 +1,34 @@
 # Changelog
 
+## 单 Target 手动选择 NORMAL/DUCT 参数 - 2026-07-16
+
+### Changed
+
+- 删除复制的 `nor_sdram_zf_dtcm_v6_duct` 工程与 IDE target；正式只构建原
+  `nor_sdram_zf_dtcm_v6`。历史 v5 target 保持不动。
+- `Project/CODE/project_compile_switches.h` 的 `MOTION_PARAMETER_VARIANT` 成为唯一人工
+  选择入口：默认 DUCT，需要 NORMAL 时修改同一行后全量编译同一个 target。
+- 删除编译器 Define 覆盖路径；同一 target 始终生成 `Objects/RT106X.axf`，后一次构建
+  会覆盖前一次产物。历史 DUCT 输出目录和 ignore 规则仅作为旧产物隔离保留。
+
+### Preserved
+
+- `motion_parameter_defaults.h` 中 NORMAL/DUCT 两套完整参数、active alias、PWA live RAM、
+  KEY2 涵道硬件语义及所有运动控制消费者不变；本次没有调整任何参数数值。
+- 旧 `_duct` target 构建日志、AXF/hash 和实验说明保留为历史证据，不改写旧结果。
+
+### Verification
+
+- 同一个 ARMCLANG V6.24 target `nor_sdram_zf_dtcm_v6` 分别手动选择 NORMAL、DUCT 后
+  全量 Rebuild，均为 `Code=524040, RO=44892, RW=1100, ZI=2933684`，
+  `0 Error(s), 0 Warning(s)`。
+- 同一路径 `Objects/RT106X.axf` 的 NORMAL SHA-256 为
+  `8185B1ACF3EE1B64E498F38F3583E7A5BF711C180CDD66FF2DF9D43E2E6A1119`，DUCT 为
+  `DD24828C8AAB60059BF5FFE9EBFA9E17EC080BA7C1A0F3A39937785F45F34CDC`，证明头文件宏
+  实际选择了不同参数组合；最终源码和产物均恢复默认 DUCT。
+- `RT106X.uvprojx/.uvoptx` XML 解析通过，工程级 `_duct` target、DUCT 输出路径和
+  `MOTION_PARAMETER_VARIANT=1` Define 零残留；原 v6 是唯一 current target。
+
 ## NORMAL/DUCT 运动参数唯一调试入口 - 2026-07-16
 
 ### Changed

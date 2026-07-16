@@ -1,5 +1,9 @@
 # 涵道编译期双固件运动参数变体实施计划
 
+> **Superseded:** target 创建/双产物步骤已由
+> `2026-07-16-single-target-motion-variant-design.md` 取代。本计划保留为历史实施记录；
+> 当前只构建原 `nor_sdram_zf_dtcm_v6`，由头文件宏手动选择 NORMAL/DUCT。
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** 将完整 NORMAL/DUCT 动力学参数从 KEY2 运行时银行切换改为两个 ARMCLANG 固件的编译期固定变体，并逐项保持当前功能和参数数值。

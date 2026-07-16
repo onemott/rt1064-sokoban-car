@@ -1,5 +1,8 @@
 # Centralized Motion Parameter Defaults Implementation Plan
 
+> **Target update:** 本计划的参数集中化实现仍有效；双 target 构建步骤已由
+> `2026-07-16-single-target-motion-variant.md` 取代，当前在同一个原 v6 target 下手动切宏验证。
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** Move every NORMAL/DUCT motion and wheel-speed default into one compile-time configuration header without changing existing runtime behavior.
@@ -63,16 +66,16 @@
 3. Preserve PWA writers, `speed_pid_apply_direction()`, direction order and wheel order.
 4. Confirm inactive defaults do not create a second runtime bank.
 
-### Task 5: Expose the entry in every Keil target
+### Task 5: Keep the entry in retained Keil target groups
 
 **Files:**
 - Modify: `Project/MDK/RT106X.uvprojx`
 
 **Steps:**
 
-1. Add `motion_parameter_defaults.h` beside `motion_model.h` in all three target file groups.
+1. Add `motion_parameter_defaults.h` beside `motion_model.h` in the retained v5 and original v6 target file groups.
 2. Keep target defines, output directories, optimization and source membership otherwise unchanged.
-3. Parse the XML and verify the new header occurs exactly once per target.
+3. Parse the XML and verify the new header occurs exactly once in each retained target.
 
 ### Task 6: Static parity and project checks
 
@@ -94,9 +97,9 @@
 
 **Steps:**
 
-1. Build an explicit NORMAL configuration with `MOTION_PARAMETER_VARIANT=0` and require
+1. Select NORMAL in `project_compile_switches.h`, build `nor_sdram_zf_dtcm_v6` and require
    `0 Error(s), 0 Warning(s)`.
-2. Build the DUCT target with `MOTION_PARAMETER_VARIANT=1` and require
+2. Restore DUCT in the same header, rebuild the same target and require
    `0 Error(s), 0 Warning(s)`.
 3. Restore any temporary project/build selection state and recheck the source diff.
 4. Do not flash hardware or run vehicle scripts/simulation.
@@ -114,6 +117,6 @@
 
 1. Re-read all live parameter values immediately before commit.
 2. Independently review macro expansion, initializer shape and PWA mutability.
-3. Record the centralized entry, preserved values and dual-build evidence in `CHANGELOG.md`.
+3. Record the centralized entry, preserved values and single-target two-variant build evidence in `CHANGELOG.md`.
 4. Commit as one structural refactor after `aa819f3`, noting the carried user NORMAL `POS_KP` value.
 5. Do not merge to dirty `main` and do not push unless separately requested.

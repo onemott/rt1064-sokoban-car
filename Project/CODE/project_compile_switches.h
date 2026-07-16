@@ -11,16 +11,15 @@
 /* 运动动力学参数固件变体。
  *   NORMAL = 涵道关闭时标定参数；DUCT = 涵道开启时标定参数。
  *
- * 现有 Keil v6 target 不传本宏，默认生成 NORMAL 固件；DUCT target 通过编译器
- * Define 传入 MOTION_PARAMETER_VARIANT=1。该选择只发生在预处理阶段，运行时
- * 不读取涵道 armed 状态、不保存参数 bank，也不产生参数组选档分支。
+ * 只使用 Keil target nor_sdram_zf_dtcm_v6。需要切换参数组合时，手动把下方
+ * MOTION_PARAMETER_VARIANT 改成 NORMAL 或 DUCT，再全量编译同一个 target。
+ * 不允许由 Keil/compiler Define 覆盖。该选择只发生在预处理阶段，运行时不读取
+ * 涵道 armed 状态、不保存参数 bank，也不产生参数组选档分支。
  */
 #define MOTION_PARAMETER_VARIANT_NORMAL  (0)
 #define MOTION_PARAMETER_VARIANT_DUCT    (1)
 
-#ifndef MOTION_PARAMETER_VARIANT
 #define MOTION_PARAMETER_VARIANT  MOTION_PARAMETER_VARIANT_DUCT
-#endif
 
 #if (MOTION_PARAMETER_VARIANT != MOTION_PARAMETER_VARIANT_NORMAL) && \
     (MOTION_PARAMETER_VARIANT != MOTION_PARAMETER_VARIANT_DUCT)

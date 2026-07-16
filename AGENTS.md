@@ -157,13 +157,17 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 → NORMAL/LONG 使用 `POS_KD=-0.05f`，SHORT 使用 `POS_KD_SHORT=-0.01f`；不能再沿用
 “三档 PD 完全一致”或“SHORT KD 增强”的旧结论。
 
-→ 完整双固件范围还包括 6 格 profile、HOLD/TURN/TURN Fine、ramp/刹车、BODY
+→ 完整双参数组合范围还包括 6 格 profile、HOLD/TURN/TURN Fine、ramp/刹车、BODY
 correction/直线偏置和四向四轮速度 PID/bias/FF/CC/static FF；全部在同一头文件按
 NORMAL、DUCT 分区，末尾 active alias 由 `MOTION_PARAMETER_VARIANT` 编译期选择。
 
-**自检**: 提到任何双固件运动参数数值 → 必须直接 `rg -n` 当前工作区的
-`motion_parameter_defaults.h`，再核对 `project_compile_switches.h` 和 Keil target define；
-不得从旧注释、旧提交或 `motion_model.h/.c` 的历史位置推断。
+→ 正式只构建 Keil target `nor_sdram_zf_dtcm_v6`。NORMAL/DUCT 不再各占一个 target；
+只允许在 `project_compile_switches.h` 手动修改 `MOTION_PARAMETER_VARIANT`，然后全量编译
+同一个 target。默认值为 DUCT，KEY2 仍只控制涵道硬件。
+
+**自检**: 提到任何双参数组合运动数值 → 必须直接 `rg -n` 当前工作区的
+`motion_parameter_defaults.h`，再核对 `project_compile_switches.h` 中手动选择的宏；不得从
+Keil target define、旧注释、旧提交或 `motion_model.h/.c` 的历史位置推断。
 
 ### 5.0c IMU2 半速积分坑 (2026-07-05)
 

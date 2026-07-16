@@ -2,6 +2,10 @@
 
 > **执行要求：** 后续实现 session 必须使用 `executing-plans` skill，逐任务执行，并在两个阶段门与一个视觉清理验证门停下等待用户证据。
 
+> **Target update（2026-07-16）：** NORMAL/DUCT 不再使用两个 Keil target。所有构建均在
+> `project_compile_switches.h` 手动选择参数组合后，全量构建同一个 `nor_sdram_zf_dtcm_v6`；
+> 后一次构建会覆盖前一次 `Objects/RT106X.axf`，必须先记录前一次日志与 hash。
+
 **目标：** 消除物理段中途速度换桶，再明确位置环和视觉 reset 的状态归属；不修改任何用户参数，不绕过统一运动执行器。
 
 **架构：** 每次 `move_to_position_internal()` 调用定义一个物理段。阶段一在入口锁存 requested bucket、方向和
@@ -113,9 +117,10 @@ Expected: the loop derives `profile_cfg` from `effective_bucket`, while comments
 同时记录验证能力边界：当前没有覆盖运动层的 host/unit test；SDBG 是 dry-run/内存回放，不执行物理运动，
 所以只能证明求解与动作合并未回归，不能证明速度桶策略。
 
-**Step 2: Full rebuild the NORMAL target**
+**Step 2: Select NORMAL and full rebuild the single v6 target**
 
-Run from `Project/MDK`:
+先把 `project_compile_switches.h` 的 `MOTION_PARAMETER_VARIANT` 临时改为 NORMAL，再从
+`Project/MDK` 运行：
 
 ```powershell
 & 'D:\UniSoftware\Keil_v5\UV4\UV4.exe' `
@@ -127,14 +132,14 @@ Run from `Project/MDK`:
 
 Wait for the log to finish. Expected final summary: `0 Error(s), 0 Warning(s)`.
 
-**Step 3: Full rebuild the DUCT target**
+**Step 3: Restore DUCT and rebuild the same v6 target**
 
-Run:
+把同一个头文件宏恢复为默认 DUCT，再运行：
 
 ```powershell
 & 'D:\UniSoftware\Keil_v5\UV4\UV4.exe' `
   -r '.\RT106X.uvprojx' `
-  -t 'nor_sdram_zf_dtcm_v6_duct' `
+  -t 'nor_sdram_zf_dtcm_v6' `
   -j0 `
   -o "$env:TEMP\motion-profile-baseline-duct.log"
 ```
@@ -143,7 +148,8 @@ Expected final summary: `0 Error(s), 0 Warning(s)`.
 
 **Step 4: Record baseline evidence**
 
-Record both Program Size summaries, map/AXF hashes and the exact active source values in the implementation task notes. Do not commit AXF/object artifacts.
+在下一次构建覆盖输出前，分别记录两次 Program Size、map/AXF hash 和准确的 active 源码值。
+Do not commit AXF/object artifacts.
 
 ### Task 3：阶段一，在物理段入口一次性选择 profile
 
@@ -331,7 +337,7 @@ Repeat Task 2 Steps 2-3 with new Stage 1 log names. Expected for both: `0 Error(
 
 **Step 5: Compile the dormant STRICT branch**
 
-Temporarily change only `STRICT_INNER_PD_ENABLED` from its live value to `1`, build NORMAL and DUCT, then restore the exact live value with `apply_patch` and rebuild both once more.
+Temporarily change only `STRICT_INNER_PD_ENABLED` from its live value to `1`, then use the header selector to build the same v6 target once as NORMAL and once as DUCT. Restore the exact live value with `apply_patch` and rebuild both selections once more.
 
 Expected: both builds end with `0 Error(s), 0 Warning(s)` and the final source value matches the pre-task snapshot.
 
@@ -348,7 +354,7 @@ Expected: both builds succeed; `parameter_wifi_adjustment.c` still writes the sa
 重新构建正式 NORMAL。检查关闭态 map/AXF：
 
 ```powershell
-rg -a "\[MPROF\]" Project/MDK/Objects/RT106X.axf Project/MDK/Listings/RT106X.map Project/MDK/Objects_DUCT/RT106X_DUCT.axf Project/MDK/Listings_DUCT/RT106X_DUCT.map
+rg -a "\[MPROF\]" Project/MDK/Objects/RT106X.axf Project/MDK/Listings/RT106X.map
 ```
 
 Expected: 诊断构建成功；恢复后的源码值与任务 1 快照一致，关闭态命令无匹配。不能只凭源码 `#if` 推断零开销。
@@ -590,11 +596,12 @@ git -c core.whitespace=cr-at-eol diff --check
 ```
 
 Expected: 第一条无功能状态匹配（双 gate 内允许 trace-only tail-zone 命名，但不得叫 terminal bucket）；
-reset helper 只在稳定 REACHED 分支有一个调用点，且 helper 内无 latest snapshot read。构建 NORMAL、DUCT
-和临时 STRICT=1 两个 target。再临时设置 `MOTION_PROFILE_TRACE_ENABLED=1`、`RTT_LOG_ENABLED=1` 构建
-NORMAL 视觉诊断固件，证明 trace-only tail-zone 代码实际可编译，并保存该 AXF/hash 供下一步板测。随后逐项
-恢复两个日志宏的任务 1 原值，重新全量构建正式 NORMAL/DUCT；所有构建均须为
-`0 Error(s), 0 Warning(s)`。
+reset helper 只在稳定 REACHED 分支有一个调用点，且 helper 内无 latest snapshot read。通过头文件宏选择，
+在同一个 v6 target 下分别构建 NORMAL、DUCT，并分别叠加临时 `STRICT_INNER_PD_ENABLED=1`。再临时设置
+`MOTION_PROFILE_TRACE_ENABLED=1`、`RTT_LOG_ENABLED=1` 构建 NORMAL 视觉诊断固件，证明 trace-only
+tail-zone 代码实际可编译，并保存该 AXF/hash 供下一步板测。随后逐项恢复两个日志宏的任务 1 原值，
+在同一个 v6 target 下重新全量构建正式 NORMAL/DUCT；所有构建均须为 `0 Error(s), 0 Warning(s)`，
+最终恢复默认 DUCT。
 
 **Step 5：完成项目四项核对**
 
@@ -656,7 +663,8 @@ rg -n "g_is_long_push|effective_bucket|g_last_effective_bucket|apply_direction_s
 git -c core.whitespace=cr-at-eol diff --check
 ```
 
-Expected: active source 无匹配。NORMAL/DUCT 双 target 都为 `0 Error(s), 0 Warning(s)`。
+Expected: active source 无匹配。NORMAL/DUCT 两次头文件选择下，同一个 v6 target 都为
+`0 Error(s), 0 Warning(s)`。
 
 提交前四项核对：决策块数值未动；profile helper 仍只接收原 bucket/direction；死 global 无残留；删除赋值前后
 各 success/failure/fallback 分支的控制流、日志和 IPS 语句 byte-by-byte 保持原结构，不借清理重排代码。
@@ -736,7 +744,7 @@ git log --oneline baseline/pre-motion-profile-segment-lock-20260715..HEAD
 ```powershell
 rg -n "effective_bucket|g_last_effective_bucket|g_is_long_push|apply_direction_scale" Project/CODE Project/USER/src
 rg -n "segment_profile_bucket|segment_profile_direction|segment_profile_cfg" Project/CODE/motion_model.c
-rg -a "\[MPROF\]" Project/MDK/Objects/RT106X.axf Project/MDK/Listings/RT106X.map Project/MDK/Objects_DUCT/RT106X_DUCT.axf Project/MDK/Listings_DUCT/RT106X_DUCT.map
+rg -a "\[MPROF\]" Project/MDK/Objects/RT106X.axf Project/MDK/Listings/RT106X.map
 git -c core.whitespace=cr-at-eol diff --check baseline/pre-motion-profile-segment-lock-20260715..HEAD
 ```
 
@@ -744,8 +752,9 @@ git -c core.whitespace=cr-at-eol diff --check baseline/pre-motion-profile-segmen
 
 **Step 4：最终全量构建**
 
-从恢复后的最终配置全量构建 NORMAL/DUCT，等待两份日志 `0 Error(s), 0 Warning(s)`；记录 Program Size、
-AXF hash 和最终宏快照，不能只报告 UV4 exit code。
+从恢复后的最终配置依次手动选择 NORMAL/DUCT，全量构建同一个 v6 target，等待两份日志
+`0 Error(s), 0 Warning(s)`；每次覆盖前记录 Program Size、AXF hash 和宏快照，最终恢复默认 DUCT，
+不能只报告 UV4 exit code。
 
 **Step 5：最终用户回归门**
 

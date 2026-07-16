@@ -49,7 +49,7 @@ Ready for staged implementation（待用户确认后执行）。本文固化 202
 ## 非目标
 
 - 不修改求解器动作生成、`optimizePathNodes()`、MOVE->PUSH 合并或统一执行器。
-- 不修改 `g_profile_grid` 六个 cell 的数值，也不改变 NORMAL/DUCT 两个固件变体。
+- 不修改 `g_profile_grid` 六个 cell 的数值，也不改变 NORMAL/DUCT 两套编译期参数组合。
 - 不修改 `motion_profile_speed_limit()` 的数学公式、5ms ramp、HOLD、四向速度 PID 或麦轮运动学。
 - 不新增运行时模式开关。回退使用独立 commit 和 tag，不永久保留两套速度策略。
 - 不把第二阶段扩展成新 KD 插值器，不由 Agent 新增或选择任何可调系数。
@@ -223,8 +223,8 @@ api、requested/segment/speed/control bucket、direction、total/remain、speed 
 ### 静态与构建
 
 - `git -c core.whitespace=cr-at-eol diff --check` 通过。
-- NORMAL `nor_sdram_zf_dtcm_v6` 和 DUCT `nor_sdram_zf_dtcm_v6_duct` 均全量构建为
-  `0 Error(s), 0 Warning(s)`。
+- 在 `project_compile_switches.h` 中依次手动选择 NORMAL 与 DUCT；同一个
+  `nor_sdram_zf_dtcm_v6` 均全量构建为 `0 Error(s), 0 Warning(s)`，最终恢复默认 DUCT。
 - 规划快照中 `STRICT_INNER_PD_ENABLED=0`；临时置 1 编译通过后，恢复实施开始时的 live 值再完成最终构建。
 - 规划快照中 `PWA_ENABLED=0`、`IPS200PRO_ALARM_ONLY_ENABLED=1`，两者互斥。PWA 合同构建必须成对临时改为
   PWA=1/alarm-only=0，证明已选 cell 的在线调参接口未断后，再逐项恢复实施开始时的 live 值。

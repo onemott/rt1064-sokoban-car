@@ -3,8 +3,11 @@
 ## 状态
 
 Accepted。用户明确拒绝 NORMAL/DUCT 参数分散，选择新增
-`Project/CODE/motion_parameter_defaults.h` 作为完整双固件运动参数的唯一源码入口。
+`Project/CODE/motion_parameter_defaults.h` 作为完整双参数组合的唯一源码入口。
 本次只整理参数位置和编译期别名，不调整任何既有数值、控制流程或运行接口。
+
+Target 选择部分已由 `2026-07-16-single-target-motion-variant-design.md` 收口：正式只构建
+原 `nor_sdram_zf_dtcm_v6`，由 `project_compile_switches.h` 手动选择参数组合。
 
 ## 唯一配置入口
 
@@ -20,8 +23,7 @@ Accepted。用户明确拒绝 NORMAL/DUCT 参数分散，选择新增
 文件先按 NORMAL、DUCT 分区放置数值，再在末尾用
 `MOTION_PARAMETER_VARIANT` 生成唯一一组 `MOTION_ACTIVE_*` 别名。NORMAL 的
 `POS_KP` 使用用户当前工作区值 `-0.31f`，DUCT 保持 `-0.30f`；其他数值逐项保持
-迁移前源码。该头文件同时加入 Keil 三个 target 的工程文件列表，作为工程树内可直接打开的
-调参入口。
+迁移前源码。该头文件保留在现存 Keil 工程文件列表中，作为工程树内可直接打开的调参入口。
 
 ## 边界
 
@@ -38,7 +40,7 @@ Accepted。用户明确拒绝 NORMAL/DUCT 参数分散，选择新增
 1. 迁移前后分别提取 NORMAL/DUCT 参数矩阵，除用户已给定的 NORMAL `POS_KP=-0.31f`
    外逐项一致。
 2. 静态扫描证明变体数值和 active alias 只存在于唯一配置头。
-3. NORMAL 与 DUCT 分别由显式编译定义构建，均要求 Keil ARMCLANG V6.24
-   `0 Error(s), 0 Warning(s)`。
+3. 在 `project_compile_switches.h` 中分别手动选择 NORMAL 与 DUCT，对同一个
+   `nor_sdram_zf_dtcm_v6` 全量构建，均要求 Keil ARMCLANG V6.24 `0 Error(s), 0 Warning(s)`。
 4. 核对 PWA 仍读写原 live globals，控制消费者和方向/轮序不变。
 5. 按项目四项清单检查决策数值、helper 选档、global 残留和流程对称性。

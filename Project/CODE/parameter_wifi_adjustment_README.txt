@@ -12,11 +12,12 @@
     3. IPS200PRO 调参页: 屏幕实时显示当前组合的 7 个参数名 + 当前值
 
   NORMAL / DUCT 编译期动力学参数变体:
-    - MOTION_PARAMETER_VARIANT 在构建时固定当前固件为 NORMAL 或 DUCT
+    - 只构建 nor_sdram_zf_dtcm_v6; 在 project_compile_switches.h 手动修改
+      MOTION_PARAMETER_VARIANT, 再全量编译同一个 target
     - 现有 combo 0-26 不复制页面, 只读写当前固件的 active RAM 参数
     - 标题前缀 NORM/DUCT 显示当前固件变体, 不跟随风扇 armed 状态变化
     - KEY2 只武装/解除涵道硬件, 不保存、载入或切换运动参数
-    - PWA 修改断电丢失; 调稳后须写回对应固件变体的源码默认值并重新构建
+    - PWA 修改断电丢失; 调稳后须写回对应参数区并重新构建同一个 target
 
   设计原则: 使用 seekfree_assistant V1 官方帧格式, 不自创协议:
     - 参数接收: seekfree_assistant_debug_param_analysis (内部已切 V1 解析)
@@ -189,7 +190,7 @@
      - motion_parameter_defaults.h 对应 NORMAL/DUCT 区的 ANGLE_PID_*_DEFAULT
        是上电默认值, 也是 PWA 页面初次显示值
      - PWA 改 RAM 运行期变量, SysAnglePID_Control 每拍按当前模式刷新到对应内部 PID 结构体
-     - PWA 改值实时生效但断电丢失; 调稳后写回唯一配置头的对应固件区固化
+     - PWA 改值实时生效但断电丢失; 调稳后写回唯一配置头的对应参数组合区固化
      - 控制模式分两类: 转向到指定角度时使用角度误差 PID; 航向保持时使用角度误差回正
        + 陀螺仪实时角速度阻尼, 其中 |kd| 在 HOLD 模式下作为角速度阻尼强度
 
@@ -399,7 +400,7 @@
   4. 打开 V1 逐飞助手, 连接 WiFi SPI, 进入示波器 + 参数调试界面
   5. 示波器: ch0 (理论) vs ch1-4 (实测) 调 PID; ch5-6 看全局 X/Y 位移; ch7 看目标设定位移
   6. 调参: ch8 切组合 (屏幕同步切换显示), ch1-7 调参 (屏幕数值实时刷新)
-  7. 满意后记录参数值, 写回 Project/CODE/motion_parameter_defaults.h 对应固件区永久固化
+  7. 满意后记录参数值, 写回 Project/CODE/motion_parameter_defaults.h 对应参数组合区永久固化
 
   操作示例:
     - 调前进 PID:  通道 7 发 0 (选 combo 0) → 通道 0/1/2 调 kp/ki/kd
@@ -454,10 +455,11 @@
   2. PWA_ENABLED=1: wifi_spi_demo 创建 pwa 线程 (不创建 joystick 线程),
      display_enabled 时创建 pwa_disp 显示线程 (PWA 独占 IPS200PRO).
      调参期间无 joystick 遥控 (单 WiFi-SPI 模块二选一)
-  3. 参数写入 RAM, 断电丢失, 需手动写回 motion_parameter_defaults.h 对应固件区固化。
+  3. 参数写入 RAM, 断电丢失, 需手动写回 motion_parameter_defaults.h 对应参数组合区固化。
      生效时机按参数类型不同:
-     - 所有动力学 combo 只写标题所示编译期固件变体的 active RAM; KEY2 仅控制风扇硬件,
-       不保存、载入或切换 NORMAL/DUCT 参数。要调另一组必须刷入对应固件
+     - 所有动力学 combo 只写标题所示编译期参数组合的 active RAM; KEY2 仅控制风扇硬件,
+       不保存、载入或切换 NORMAL/DUCT 参数。要调另一组必须修改头文件选择宏、全量构建
+       nor_sdram_zf_dtcm_v6 并重新刷入
      - 当前方向 PID / 当前方向 bias / 当前方向 max_out: 写入后调用 speed_pid_apply_direction(), 5ms 速度环下一拍生效
      - 非当前方向 PID / bias / max_out: 写入表后保存, 切到对应方向时生效
      - profile 速度/加减速: move_to_position_internal 每个 20ms 外环重新读取, 当前运动段下一外环可生效
@@ -513,7 +515,7 @@
      - 行顺序: FORWARD / BACKWARD / LEFT / RIGHT
      - 列顺序: LF / RF / LB / RB
      - 单位: PWM 幅值；只填非负数，代码按该轮 ref_target 自动添加正负号
-     - 当前 NORMAL/DUCT 两个固件变体的 4x4 初值均为 100.0f（保持 6440874）；
+     - 当前 NORMAL/DUCT 两套参数组合的 4x4 初值均为 100.0f（保持 6440874）；
        全 0 等价于未启用补偿，只用于下方临时纯 PID 基线
   2. 结构开关:
      - SPEED_STATIC_FF_ENABLED=1: 编译静摩擦前馈结构；全零参数仍无行为变化
