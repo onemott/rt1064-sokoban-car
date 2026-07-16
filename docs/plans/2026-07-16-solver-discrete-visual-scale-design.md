@@ -1,0 +1,48 @@
+# 求解器离散格数视觉增益拆分设计
+
+## 目标
+
+求解器纯 `MOVE` 经过 `optimizePathNodes()` 合并后，以该动作的离散曼哈顿格数作为视觉首段增益判据：
+
+- 恰好 1 格：使用新增的独立一格首段系数；
+- 恰好 2 格：继续使用 `VIS_GUIDE_SHORT_SEGMENT_SCALE_1`；
+- 其他格数或非求解器纯 `MOVE`：保留现有首次有效 ABS 欧式距离分类。
+
+观察箱子的末端 `final_offset`、pending recenter 和视觉 ABS 误差都不能改变“一格/两格”的分类。
+
+## 方案比较
+
+1. 从浮点视觉目标和当前 ABS 反推距离：会把碰撞补偿、定位残差重新混入判定，违反离散路径约束。
+2. 新增一次性全局分类变量：调用点少，但失败路径容易留下旧值。
+3. 扩展现有 `MoveSegmentPreview`：执行器本来就在每次物理动作前设置、所有退出路径后清理，适合携带本次纯 `MOVE` 的离散格数。
+
+采用方案 3。
+
+## 数据流
+
+```text
+execute_plan_step_by_step
+  dx/dy（补偿加入前）
+  + action=MOVE 且未与 PUSH 合并
+      -> MoveSegmentPreview.solver_planned_move_steps = |dx| + |dy|
+      -> move_to_grid_visual_guided_float
+      -> VisualGuideActionState 锁存
+      -> visual_guide_get_segment_scale
+           1 格且首段 -> 新系数
+           2 格且首段 -> VIS_GUIDE_SHORT_SEGMENT_SCALE_1
+           其他       -> 原短距/普通系数逻辑
+```
+
+`0` 表示没有可用的求解器纯 `MOVE` 分类。`PUSH`、`EXPLODE`、MOVE->PUSH 合并段、返航和其他直接运动入口均保持原行为。
+
+## 参数边界
+
+新增宏初值引用 `VIS_GUIDE_SHORT_SEGMENT_SCALE_1`，因此结构拆分后默认行为不变。新的实际数值由用户板测后手动填写，Agent 不代替调参。
+
+## 验证
+
+- 静态证明离散格数在应用 `final_offset` 前生成；
+- 静态证明一格和两格首段不读取欧式距离分类结果；
+- 静态证明 preview 在正常、失败和清理路径归零；
+- ARMCLANG v6 全量构建达到 `0 Error(s), 0 Warning(s)`；
+- 实车分别观察 1 格观察 MOVE、2 格直线 MOVE、3 格 MOVE 和 1 格 PUSH。
