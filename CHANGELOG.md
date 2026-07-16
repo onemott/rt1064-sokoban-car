@@ -1,5 +1,33 @@
 # Changelog
 
+## fast_solve 路径哈希消歧与 COM8 默认收口 - 2026-07-16
+
+### Fixed
+
+- AI 回放规范化不再直接拼接正则分组；箱子、炸弹和目标按原始带分隔符语法重建，
+  `(1,11)` 与 `(11,1)` 等合法坐标不再产生相同规范文本和 SHA-256。
+- 最终活动箱与逐帧车箱重叠继续从规范化回放检查；新增真实串联测试，防止规范化后
+  token 语法与不变量解析器再次脱节。
+- `scripts/sdbg_capture.py` 的仓库默认串口恢复为 COM8；原开发机 COM12 仍可通过
+  `--port COM12` 显式选择。`SDBG_ENABLED=1`、求解器、时间上限和冷启动验收口径不变。
+
+### Baseline migration
+
+- 原五图 SHA-256 来自外部 COM12 验证机的无分隔符 `compact-v1` 规范化，仓库未包含
+  对应原始 AI 回放，无法从哈希反推出新值；保留这些值作为历史证据并标记需刷新。
+- 新规范化格式标识为 `delimited-v2`。在 COM8 重新捕获 map 1/2/9/11/24 并更新
+  基线前，`verify_fast_solve.py` 会明确失败，不会把旧哈希误当成新格式基线。
+- 验证器同时核对捕获汇总与基线的格式标识，并把错误 JSON 根类型、maps 列表或哈希表
+  统一收敛为可读的 `FAIL`，不再产生 Python traceback。
+
+### Verification
+
+- Python 18 项单元测试、`compileall` 与 CRLF-aware `diff --check` 通过；定向复现确认
+  坐标规范文本/SHA-256 均不同，活动箱与车箱重叠计数均为 1，默认端口为 COM8。
+- ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 强制全量 Rebuild：
+  `Code=524024, RO=44892, RW=1100, ZI=2933684`，`0 Error(s), 0 Warning(s)`。
+- 按项目测试边界未烧录或运行板端脚本；`delimited-v2` 五图基线留待 COM8 重采。
+
 ## fast_solve COM12 回归门禁 - 2026-07-16
 
 ### Changed

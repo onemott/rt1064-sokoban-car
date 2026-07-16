@@ -1,4 +1,7 @@
+import hashlib
+import json
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -45,6 +48,23 @@ def passing_records():
     ]
 
 
+def make_ai_replay(box_token, car_from=(2, 2), car_to=(2, 3)):
+    return (
+        "[SDBG_AI] schema=v1 coords=g0(row,col) map=1:map_1 solved=1 "
+        "solving=0 frames=1 moves=0 idx=0 truncated=0\n"
+        "[SDBG_AI] step=0/0 action=INIT obj=- move=S0 "
+        f"car=({car_from[0]},{car_from[1]})->({car_to[0]},{car_to[1]}) "
+        "obj_move=none delivered=0 delta=none "
+        f"boxes={box_token} bombs=none targets=none status=\"\"\n"
+    )
+
+
+def write_json(directory, name, data):
+    path = Path(directory, name)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
 class CaptureTests(unittest.TestCase):
     def test_fast_solve_build_enables_sdbg(self):
         maps_header = Path("Project/CODE/maps.h").read_text(
@@ -54,9 +74,9 @@ class CaptureTests(unittest.TestCase):
         self.assertIsNotNone(match)
         self.assertEqual(match.group(1), "1")
 
-    def test_defaults_to_com12(self):
+    def test_defaults_to_com8(self):
         args = sdbg_capture.build_parser().parse_args(["--output", "capture"])
-        self.assertEqual(args.port, "COM12")
+        self.assertEqual(args.port, "COM8")
 
     def test_detects_active_box_at_car_destination(self):
         lines = [
@@ -95,13 +115,110 @@ class CaptureTests(unittest.TestCase):
             "delta=none",
             "delta[ALARM_DISPLAY] ready page=1 labels=1-14\nnone",
         )
-        self.assertEqual(
-            sdbg_capture.canonicalize_ai_replay(noisy),
-            sdbg_capture.canonicalize_ai_replay(clean),
+        expected = (
+            "[SDBG_AI] schema=v1 map=1:map_1 solved=1 "
+            "frames=1 moves=0 truncated=0\n"
+            "[SDBG_AI] step=0/0 action=INIT obj=- move=S0 "
+            "car=(6,1)->(6,1) boxes=A@(9,3):on:v1:rA "
+            "bombs=*@(8,2) targets=0@(10,14):v1:r0"
         )
+        self.assertEqual(sdbg_capture.canonicalize_ai_replay(clean), expected)
+        self.assertEqual(sdbg_capture.canonicalize_ai_replay(noisy), expected)
+
+    def test_canonical_ai_preserves_coordinate_boundaries(self):
+        row_1_col_11 = sdbg_capture.canonicalize_ai_replay(
+            make_ai_replay("A@(1,11):on:v1:rA")
+        )
+        row_11_col_1 = sdbg_capture.canonicalize_ai_replay(
+            make_ai_replay("A@(11,1):on:v1:rA")
+        )
+
+        self.assertIn("boxes=A@(1,11):on:v1:rA", row_1_col_11)
+        self.assertIn("boxes=A@(11,1):on:v1:rA", row_11_col_1)
+        self.assertNotEqual(row_1_col_11, row_11_col_1)
+        self.assertNotEqual(
+            hashlib.sha256(row_1_col_11.encode("utf-8")).hexdigest(),
+            hashlib.sha256(row_11_col_1.encode("utf-8")).hexdigest(),
+        )
+
+    def test_canonical_ai_pipeline_preserves_box_invariants(self):
+        canonical = sdbg_capture.canonicalize_ai_replay(
+            make_ai_replay("A@(2,3):on:v1:rA")
+        )
+        lines = canonical.splitlines()
+
+        self.assertEqual(sdbg_capture.count_car_box_overlaps(lines), 1)
+        self.assertEqual(
+            sdbg_capture.count_active_boxes_in_final_frame(lines), 1
+        )
+        self.assertIsNone(sdbg_capture.count_active_boxes_in_final_frame([]))
 
 
 class VerificationTests(unittest.TestCase):
+    def test_repository_baseline_requires_com8_delimited_refresh(self):
+        self.assertEqual(
+            sdbg_capture.AI_CANONICAL_FORMAT,
+            verify_fast_solve.CANONICAL_FORMAT,
+        )
+        with self.assertRaisesRegex(ValueError, "COM8"):
+            verify_fast_solve.load_baseline_hashes(
+                Path("tests/fast_solve_ai_baseline.json")
+            )
+
+    def test_loaders_accept_delimited_v2_artifacts(self):
+        records = passing_records()
+        with tempfile.TemporaryDirectory() as directory:
+            summary = write_json(
+                directory,
+                "summary.json",
+                {
+                    "ai_canonical_format": "delimited-v2",
+                    "maps": records,
+                },
+            )
+            baseline = write_json(
+                directory,
+                "baseline.json",
+                {
+                    "canonical_format": "delimited-v2",
+                    "ai_sha256": BASELINE_HASHES,
+                },
+            )
+
+            self.assertEqual(verify_fast_solve.load_records([summary]), records)
+            self.assertEqual(
+                verify_fast_solve.load_baseline_hashes(baseline), BASELINE_HASHES
+            )
+
+    def test_load_records_rejects_wrong_format_and_shape(self):
+        with tempfile.TemporaryDirectory() as directory:
+            wrong_format = write_json(
+                directory,
+                "wrong-format.json",
+                {"ai_canonical_format": "compact-v1", "maps": []},
+            )
+            wrong_root = write_json(directory, "wrong-root.json", [])
+            wrong_maps = write_json(
+                directory,
+                "wrong-maps.json",
+                {"ai_canonical_format": "delimited-v2", "maps": None},
+            )
+
+            for path in (wrong_format, wrong_root, wrong_maps):
+                with self.subTest(path=path.name):
+                    with self.assertRaises(ValueError):
+                        verify_fast_solve.load_records([path])
+
+    def test_load_baseline_rejects_invalid_hash_map(self):
+        with tempfile.TemporaryDirectory() as directory:
+            baseline = write_json(
+                directory,
+                "baseline.json",
+                {"canonical_format": "delimited-v2", "ai_sha256": []},
+            )
+            with self.assertRaises(ValueError):
+                verify_fast_solve.load_baseline_hashes(baseline)
+
     def test_accepts_exact_cold_start_results(self):
         self.assertEqual(
             verify_fast_solve.validate_records(passing_records(), BASELINE_HASHES),

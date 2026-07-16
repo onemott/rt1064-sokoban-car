@@ -16,6 +16,7 @@ EXPECTED = {
     11: {"elapsed_ms": 1069, "frames": 72, "moves": 71, "runs": 1},
     24: {"elapsed_ms": 458, "frames": 45, "moves": 44, "runs": 1},
 }
+CANONICAL_FORMAT = "delimited-v2"
 
 
 def validate_records(
@@ -83,19 +84,45 @@ def validate_records(
     return errors
 
 
+def _load_json_object(path: Path, artifact: str) -> dict[str, object]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: {artifact} root must be a JSON object")
+    return data
+
+
 def load_records(paths: list[Path]) -> list[dict[str, object]]:
     records: list[dict[str, object]] = []
     for path in paths:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        records.extend(data.get("maps", []))
+        data = _load_json_object(path, "summary")
+        actual_format = data.get("ai_canonical_format")
+        if actual_format != CANONICAL_FORMAT:
+            raise ValueError(
+                f"{path}: summary ai_canonical_format="
+                f"{actual_format or 'missing'}; expected {CANONICAL_FORMAT}"
+            )
+        maps = data.get("maps")
+        if not isinstance(maps, list) or any(
+            not isinstance(record, dict) for record in maps
+        ):
+            raise ValueError(f"{path}: summary maps must be a list of objects")
+        records.extend(maps)
     return records
 
 
 def load_baseline_hashes(path: Path) -> dict[str, str]:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if "ai_sha256" in data:
-        return {str(key): str(value) for key, value in data["ai_sha256"].items()}
-    return {str(key): str(value) for key, value in data.items()}
+    data = _load_json_object(path, "baseline")
+    actual_format = data.get("canonical_format")
+    if actual_format != CANONICAL_FORMAT:
+        raise ValueError(
+            f"{path}: baseline canonical_format={actual_format or 'missing'}; "
+            f"expected {CANONICAL_FORMAT}. Recapture the five maps on COM8 "
+            "before using this baseline."
+        )
+    hashes = data.get("ai_sha256")
+    if not isinstance(hashes, dict):
+        raise ValueError(f"{path}: baseline ai_sha256 must be an object")
+    return {str(key): str(value) for key, value in hashes.items()}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -107,8 +134,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     args = build_parser().parse_args()
-    records = load_records(args.summary)
-    errors = validate_records(records, load_baseline_hashes(args.baseline))
+    try:
+        records = load_records(args.summary)
+        baseline_hashes = load_baseline_hashes(args.baseline)
+    except (OSError, ValueError, json.JSONDecodeError) as error:
+        print(f"FAIL: {error}")
+        return 1
+    errors = validate_records(records, baseline_hashes)
     if errors:
         for error in errors:
             print(f"FAIL: {error}")

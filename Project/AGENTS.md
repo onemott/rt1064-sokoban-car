@@ -10,7 +10,8 @@
 - 串口调试入口：`Project/CODE/solver_debug.cpp`、`Project/CODE/solver_debug.h`
 - 调试地图注册表：`Project/CODE/maps.h`
 - Keil 工程：`Project/MDK/RT106X.uvprojx`
-- 本机实际调试串口：`COM12`，`115200 8N1`；不要仅依赖历史文档中的 COM8。
+- `fast_solve` 原开发机实际调试串口为 `COM12`，`115200 8N1`；仓库
+  `scripts/sdbg_capture.py` 默认使用 COM8，其他机器通过 `--port` 显式覆盖。
 - 当前已验证代码检查点：`a3e45a7`，2026-07-16
 
 ## System Model
@@ -59,7 +60,7 @@
 
 本次 COM12 独立冷启动结果：`map_1=478 ms`（74/73 frames/moves）、`map_2=447 ms`（64/63）、`map_9=1042/1016 ms`（两次均为 102/101）、`map_11=1037 ms`（72/71）、`map_24=443 ms`（45/44）。六次运行均完整求解、AI schema 完整、无 abort/stuck/fatal/assertion、无 active 箱残留、无车辆与 active 箱重叠；五张图的规范化 AI SHA-256 均与独立烧录的 `41072d2/a3e45a7` 基线一致。基线见 `tests/fast_solve_ai_baseline.json`，总验收入口为 `scripts/verify_fast_solve.py`。
 
-工具规则：`scripts/sdbg_capture.py` 默认使用 COM12，并从 schema、动作、车辆位置及箱/弹/目标状态生成规范化路径哈希。异步 `[ALARM_DISPLAY]` 等串口日志不得进入路径身份；若无法解析全部 frame，捕获必须失败。ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 强制全量 Rebuild 为 `Code=524024, RO=44892, RW=1100, ZI=2933684`、`0 Error(s), 0 Warning(s)`。
+工具规则：`scripts/sdbg_capture.py` 仓库默认使用 COM8；原开发机复现历史结果时显式传 `--port COM12`。工具从 schema、动作、车辆位置及箱/弹/目标状态生成规范化路径哈希，箱/弹/目标 token 使用保留字段边界的 `delimited-v2` 语法。异步 `[ALARM_DISPLAY]` 等串口日志不得进入路径身份；若无法解析全部 frame，捕获必须失败。原五图哈希属于外部 COM12 验证机的 `compact-v1` 历史格式，仓库没有对应原始回放；在 COM8 重采并更新前，验证器必须明确拒绝旧基线。ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 强制全量 Rebuild 为 `Code=524024, RO=44892, RW=1100, ZI=2933684`、`0 Error(s), 0 Warning(s)`。
 
 源码审计：`a3e45a7` 优化差异没有新增 `map_N`、`sdbg_maps[]`、默认地图分支或固定坐标条件；子任务缓存按运行时障碍编码、起点、目标、车辆位置和任务类型命中，mobility 也只按当前物理障碍预计算。不存在地图特例、固定坐标决策或离线预解。
 
