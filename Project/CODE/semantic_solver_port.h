@@ -120,7 +120,7 @@
 
 // --- 碰撞距离补偿：四种移动类型独立可调 ---
 // Type A-box: 观察箱子阶段(首点+逐点) — 小车格子中心与箱子格子中心距
-#define OBSERVE_BOX_COLLISION_MARGIN_GRID          (0.25f)//(0.5f)
+#define OBSERVE_BOX_COLLISION_MARGIN_GRID          (0.0f)//(0.5f)
 // Type A-target: 观察目的地阶段 — 小车格子中心与目的地格子中心距
 #define OBSERVE_TARGET_COLLISION_MARGIN_GRID       (0.15f)//(0.5f)
 // Type B: 推箱到位前(未送达) — 自然推箱，无额外补偿，保持标准 1 格(20cm)中心距

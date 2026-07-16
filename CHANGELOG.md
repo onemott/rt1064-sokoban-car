@@ -1,5 +1,32 @@
 # Changelog
 
+## 求解器离散视觉增益按动作类型拆分 - 2026-07-16
+
+### Changed
+
+- 离散一格、两格视觉首段系数分别拆成 MOVE 与 PUSH/EXPLODE 两组，共四个可独立板测调整的宏；
+  MOVE->PUSH 合并物理段按最终 `effective_action` 归入 PUSH/EXPLODE 组。
+- `MoveSegmentPreview` 新增动作分类并随补偿前 `abs(dx)+abs(dy)` 一起锁存到视觉动作状态；
+  步数仍由补偿前离散路径决定，碰撞补偿、ABS 残差和浮点终点不会改变分类。
+- 四个宏初值按用户当前值设置：一格均为 `1.05`，两格均为 `1.12`；拆分后可分别修改，
+  本次结构调整没有额外引入 MOVE 与 PUSH/EXPLODE 的数值差异。
+- 按仓库提交规则一并包含用户手动修改：`OBSERVE_BOX_COLLISION_MARGIN_GRID` 从 `0.25f`
+  调整为 `0.0f`。
+
+### Preserved
+
+- 三格及以上、零格补偿、返航和非求解器入口继续走原 ABS 欧式短距离兜底/通用视觉系数；
+  第 2/3 段、视觉段数、到位阈值、PID、profile、pending recenter 和碰撞补偿实现不变。
+- 未新增运行日志；现有日志门控和关闭态开销不变。
+
+### Verification
+
+- 静态调用链确认：纯 MOVE 映射为 MOVE，PUSH、EXPLODE 和 MOVE->PUSH 合并段映射为
+  PUSH_EXPLODE；离散步数和动作分类在同一 preview 写入并在同一视觉动作内锁存，所有清理路径同步归零。
+- ARMCLANG V6.24 全量 Rebuild：`Code=509544, RO=30164, RW=1096, ZI=2933688`，
+  `0 Error(s), 0 Warning(s)`；`Objects/RT106X.axf` SHA-256=
+  `6FA2C06FA041DD0D7440124173EAFCCB1D1C020952584B0E25A4BEAF54F68BCB`。
+
 ## 求解器离散一格视觉增益拆分 - 2026-07-16
 
 ### Changed

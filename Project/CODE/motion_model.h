@@ -255,8 +255,10 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_SEGMENT_SCALE_3       (1.0f)  // 第3段及兜底默认沿用最后一个显式配置
 #define VIS_GUIDE_FALLBACK_SHORT_DISTANCE_MAX_GRID (2.0f) // 无离散1/2格分类时的首次有效ABS欧氏距离阈值(格)
 #define VIS_GUIDE_SHORT_SEGMENT_SCALE_1 (1.1) // 欧式短距离兜底第1段
-#define VIS_GUIDE_SOLVER_ONE_GRID_SEGMENT_SCALE_1 (VIS_GUIDE_SHORT_SEGMENT_SCALE_1) // 求解器离散动作恰好1格的第1段；数值由用户板测修改
-#define VIS_GUIDE_SOLVER_TWO_GRID_SEGMENT_SCALE_1 (VIS_GUIDE_SHORT_SEGMENT_SCALE_1) // 求解器离散动作恰好2格的第1段；数值由用户板测修改
+#define VIS_GUIDE_SOLVER_ONE_GRID_MOVE_SEGMENT_SCALE_1         (1.05) // 求解器离散MOVE恰好1格的第1段；数值由用户板测修改
+#define VIS_GUIDE_SOLVER_ONE_GRID_PUSH_EXPLODE_SEGMENT_SCALE_1 (1.05) // 求解器离散PUSH/EXPLODE恰好1格的第1段；数值由用户板测修改
+#define VIS_GUIDE_SOLVER_TWO_GRID_MOVE_SEGMENT_SCALE_1         (1.12) // 求解器离散MOVE恰好2格的第1段；数值由用户板测修改
+#define VIS_GUIDE_SOLVER_TWO_GRID_PUSH_EXPLODE_SEGMENT_SCALE_1 (1.12) // 求解器离散PUSH/EXPLODE恰好2格的第1段；数值由用户板测修改
 #define VIS_GUIDE_SHORT_SEGMENT_SCALE_2 (VIS_GUIDE_SEGMENT_SCALE_2) // 短距离第2段
 #define VIS_GUIDE_SHORT_SEGMENT_SCALE_3 (VIS_GUIDE_SEGMENT_SCALE_3) // 短距离第3段及兜底
 #define VIS_GUIDE_SEGMENT_ARRIVAL_1    (0.10f) // 第1段到位+轴锁释放阈值(格)
@@ -627,10 +629,17 @@ typedef struct {
     uint16_t no_new_abs_relax_streak;
 } VisualGuideSegmentStatus;
 
+typedef enum {
+    VIS_GUIDE_SOLVER_ACTION_CLASS_NONE = 0,
+    VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE,
+    VIS_GUIDE_SOLVER_ACTION_CLASS_PUSH_EXPLODE
+} VisualGuideSolverActionClass;
+
 typedef struct {
     char next_dir;
     uint8_t allow_corner_keep_speed;
     uint8_t solver_planned_action_steps; // 当前动作补偿前的离散曼哈顿格数；0=零格或非求解器入口
+    uint8_t solver_action_class; // VisualGuideSolverActionClass；PUSH与EXPLODE共用一类
 } MoveSegmentPreview;
 
 // 位姿观测器编译期开关（独立控制观测器基础设施）：

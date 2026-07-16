@@ -567,7 +567,7 @@ static volatile uint8_t s_motion_cancel_requested = 0u;
 static VisualGuideSegmentStatus s_visual_guide_segment_status = {0};
 static uint16_t s_visual_no_new_abs_relax_total = 0u;
 static uint16_t s_visual_no_new_abs_relax_streak = 0u;
-static MoveSegmentPreview s_move_segment_preview = {'\0', 0u, 0u};
+static MoveSegmentPreview s_move_segment_preview = {'\0', 0u, 0u, VIS_GUIDE_SOLVER_ACTION_CLASS_NONE};
 volatile bool g_is_calibrating = false;
 
 typedef struct {
@@ -580,6 +580,7 @@ typedef struct {
     uint8_t distance_classified;
     uint8_t short_distance_mode;
     uint8_t solver_planned_action_steps;
+    uint8_t solver_action_class;
 } VisualGuideActionState;
 
 static VisualGuideActionState s_visual_guide_action_state = {0};
@@ -798,6 +799,7 @@ static void visual_guide_action_reset_locked(void)
     s_visual_guide_action_state.distance_classified = 0u;
     s_visual_guide_action_state.short_distance_mode = 0u;
     s_visual_guide_action_state.solver_planned_action_steps = 0u;
+    s_visual_guide_action_state.solver_action_class = VIS_GUIDE_SOLVER_ACTION_CLASS_NONE;
 }
 
 static void visual_guide_action_begin_locked(float target_row_grid,
@@ -814,18 +816,31 @@ static void visual_guide_action_begin_locked(float target_row_grid,
     s_visual_guide_action_state.short_distance_mode = 0u;
     s_visual_guide_action_state.solver_planned_action_steps =
         s_move_segment_preview.solver_planned_action_steps;
+    s_visual_guide_action_state.solver_action_class =
+        s_move_segment_preview.solver_action_class;
 }
 
 static float visual_guide_get_segment_scale(int segment_index_1based,
                                             uint8_t short_distance_mode,
-                                            uint8_t solver_planned_action_steps)
+                                            uint8_t solver_planned_action_steps,
+                                            uint8_t solver_action_class)
 {
     if (segment_index_1based <= 1) {
         if (solver_planned_action_steps == 1u) {
-            return VIS_GUIDE_SOLVER_ONE_GRID_SEGMENT_SCALE_1;
+            if (solver_action_class == VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE) {
+                return VIS_GUIDE_SOLVER_ONE_GRID_MOVE_SEGMENT_SCALE_1;
+            }
+            if (solver_action_class == VIS_GUIDE_SOLVER_ACTION_CLASS_PUSH_EXPLODE) {
+                return VIS_GUIDE_SOLVER_ONE_GRID_PUSH_EXPLODE_SEGMENT_SCALE_1;
+            }
         }
         if (solver_planned_action_steps == 2u) {
-            return VIS_GUIDE_SOLVER_TWO_GRID_SEGMENT_SCALE_1;
+            if (solver_action_class == VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE) {
+                return VIS_GUIDE_SOLVER_TWO_GRID_MOVE_SEGMENT_SCALE_1;
+            }
+            if (solver_action_class == VIS_GUIDE_SOLVER_ACTION_CLASS_PUSH_EXPLODE) {
+                return VIS_GUIDE_SOLVER_TWO_GRID_PUSH_EXPLODE_SEGMENT_SCALE_1;
+            }
         }
     }
 
@@ -1373,6 +1388,7 @@ void move_set_segment_preview(const MoveSegmentPreview *preview)
         s_move_segment_preview.next_dir = '\0';
         s_move_segment_preview.allow_corner_keep_speed = 0u;
         s_move_segment_preview.solver_planned_action_steps = 0u;
+        s_move_segment_preview.solver_action_class = VIS_GUIDE_SOLVER_ACTION_CLASS_NONE;
     }
 
     rt_hw_interrupt_enable(level);
@@ -1380,7 +1396,7 @@ void move_set_segment_preview(const MoveSegmentPreview *preview)
 
 void move_clear_segment_preview(void)
 {
-    MoveSegmentPreview preview = {'\0', 0u, 0u};
+    MoveSegmentPreview preview = {'\0', 0u, 0u, VIS_GUIDE_SOLVER_ACTION_CLASS_NONE};
     move_set_segment_preview(&preview);
 }
 
@@ -3921,6 +3937,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             float arr_thresh = visual_guide_get_segment_arrival_threshold(current_segment_index);
             uint8_t short_distance_mode;
             uint8_t solver_planned_action_steps;
+            uint8_t solver_action_class;
             uint8_t distance_classified_now = 0u;
 
             {
@@ -3928,6 +3945,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 uint8_t distance_classified = s_visual_guide_action_state.distance_classified;
                 short_distance_mode = s_visual_guide_action_state.short_distance_mode;
                 solver_planned_action_steps = s_visual_guide_action_state.solver_planned_action_steps;
+                solver_action_class = s_visual_guide_action_state.solver_action_class;
                 rt_hw_interrupt_enable(level);
 
                 if (!distance_classified) {
@@ -3969,7 +3987,8 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 
             scale = visual_guide_get_segment_scale(current_segment_index,
                                                    short_distance_mode,
-                                                   solver_planned_action_steps);
+                                                   solver_planned_action_steps,
+                                                   solver_action_class);
             step_cm_x = GRID_X_UNIT * scale;
             step_cm_y = GRID_Y_UNIT * scale;
 
