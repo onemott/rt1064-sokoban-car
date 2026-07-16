@@ -706,6 +706,7 @@ static void visual_guide_no_new_abs_relax_reset_streak_locked(void)
     s_visual_guide_segment_status.no_new_abs_relax_streak = s_visual_no_new_abs_relax_streak;
 }
 
+#if VIS_GUIDE_POSTCHECK_ENABLED
 static void visual_guide_no_new_abs_relax_record_locked(void)
 {
     if (s_visual_no_new_abs_relax_total < 0xFFFFu) {
@@ -717,6 +718,7 @@ static void visual_guide_no_new_abs_relax_record_locked(void)
     s_visual_guide_segment_status.no_new_abs_relax_total = s_visual_no_new_abs_relax_total;
     s_visual_guide_segment_status.no_new_abs_relax_streak = s_visual_no_new_abs_relax_streak;
 }
+#endif
 
 static int visual_guide_target_to_display_1based(float target_grid)
 {
@@ -731,6 +733,7 @@ static uint8_t visual_guide_target_match(float lhs, float rhs)
     return (uint8_t)(fabsf(lhs - rhs) <= 0.001f ? 1u : 0u);
 }
 
+#if VIS_GUIDE_POSTCHECK_ENABLED
 static void visual_guide_debug_update_status_locked(uint8_t review_state,
                                                     uint8_t valid,
                                                     uint8_t can_continue,
@@ -767,6 +770,7 @@ static void visual_guide_debug_update_status_locked(uint8_t review_state,
     s_visual_guide_segment_status.no_new_abs_relax_total = s_visual_no_new_abs_relax_total;
     s_visual_guide_segment_status.no_new_abs_relax_streak = s_visual_no_new_abs_relax_streak;
 }
+#endif
 
 void visual_guide_debug_get_status(VisualGuideSegmentStatus *status)
 {
@@ -891,6 +895,7 @@ static void motion_debug_format_float_x100(char *buf, size_t buf_size, float val
                 abs_scaled % 100);
 }
 
+#if VIS_GUIDE_POSTCHECK_ENABLED
 static VisualGuideReviewState visual_guide_run_post_check(float target_row_1based,
                                                           float target_col_1based,
                                                           int current_segment_index,
@@ -1377,6 +1382,7 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
 
     return final_state;
 }
+#endif
 
 void move_set_segment_preview(const MoveSegmentPreview *preview)
 {
@@ -3733,11 +3739,13 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
     uint32_t action_start = call_start;
     int data_retry = 0;
     int current_segment_index = 1;
+#if VIS_GUIDE_POSTCHECK_ENABLED
     float post_diff_row = 0.0f;
     float post_diff_col = 0.0f;
     uint8_t post_valid = 0u;
     uint8_t can_continue = 0u;
     VisualGuideReviewState review_state = VISUAL_GUIDE_REVIEW_DENIED;
+#endif
     float initial_abs_row = 0.0f;
     float initial_abs_col = 0.0f;
     uint8_t axis_lock_enabled = 0u;
@@ -4133,6 +4141,20 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
         break;
     }
 
+#if !VIS_GUIDE_POSTCHECK_ENABLED
+    {
+        rt_base_t level = rt_hw_interrupt_disable();
+        visual_guide_no_new_abs_relax_reset_streak_locked();
+        visual_guide_action_reset_locked();
+        visual_guide_debug_clear_status_locked();
+        rt_hw_interrupt_enable(level);
+    }
+    s_last_move_result = MOVE_RESULT_REACHED;
+    LOG_I("[VIS_GUIDE] seg%d reached, post-check bypassed\n",
+               current_segment_index);
+    return MOVE_RESULT_REACHED;
+#else
+
     {
         OpenmvAbsCommittedSnapshot post_ref_snap = {0};
         uint32_t post_ref_seq = 0u;
@@ -4340,6 +4362,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                    post_valid ? 1 : 0, thr_buf);
     }
     return MOVE_RESULT_VISUAL_SEGMENT_DENIED;
+#endif
 }
 
 MoveResult move_to_grid_visual_guided(int target_row_1based, int target_col_1based)

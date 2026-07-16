@@ -1,5 +1,35 @@
 # Changelog
 
+## 视觉引导段后 ABS 复检编译期旁路 - 2026-07-16
+
+### Changed
+
+- 新增项目级结构开关 `VIS_GUIDE_POSTCHECK_ENABLED`，默认 `0`：里程计位置环返回
+  `MOVE_RESULT_REACHED` 后清理本次视觉动作状态并立即结束高层动作，不再等待段后新 ABS。
+- 设为 `1` 时完整恢复原 committed ABS 序号门槛、稳定窗口、离群检查、stale 复检和
+  短段段尾 ABS 重置；关闭态把这些复检专用函数、变量和调用链从编译边界删除。
+- 旁路使用现有 `LOG_I` 门控记录 `post-check bypassed`，开关为 `1` 时该日志和专用计算
+  均不参与编译。
+
+### Preserved
+
+- 下一动作的段前 ABS 有效性/年龄检查、视觉差值与首段比例计算、`pose_observer_reset()`、
+  轴锁、里程计位置环、运动超时及真实失败传播均未修改。
+- 默认旁路明确不保证下一动作使用“上一段结束之后”的新 ABS；它仍沿用段前现有规则，
+  接受当前有效且未超过年龄阈值的最新视觉快照。
+- 未修改任何运动参数、视觉比例、PID、profile、碰撞补偿或规划流程。
+
+### Verification
+
+- ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 全量 Rebuild，宏 `0`：
+  `Code=505616, RO=30100, RW=1096, ZI=2933688`，`0 Error(s), 0 Warning(s)`；
+  `Objects/RT106X.axf` SHA-256=`4033816620EC54826FAA39825A32E627E59665C36911F99AB5F409A9977E1DBC`。
+- 同一 target 临时切换宏 `1` 全量 Rebuild：
+  `Code=509560, RO=30164, RW=1096, ZI=2933688`，`0 Error(s), 0 Warning(s)`；
+  AXF SHA-256=`EDDFA666F3C5C9215730F11DF42CF2D039A9347041525F6DB33261C46B0B2F30`。
+- 恢复默认 `0` 后再次全量构建，尺寸与 SHA-256 均复现首个 OFF 产物；关闭态代码量比
+  开启态少 `3944` 字节，证明段后复检实现已被编译剔除。
+
 ## 求解器离散视觉增益按动作类型拆分 - 2026-07-16
 
 ### Changed
