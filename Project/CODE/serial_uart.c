@@ -2452,6 +2452,8 @@ static void leave_start_zone_thread_entry(void* parameter) {
 #endif
        : START_ZONE_DISTANCE_CM_SECOND;
    float distance_abs = fabsf(distance_cm);
+   const float lateral_y_offset_cm = (g_auto_run_count == 0) ?
+       START_ZONE_LATERAL_Y_OFFSET_CM_FIRST : 0.0f;
 
    // 【修改】：基于"全局坐标系"进行横移。
    // 在本车的坐标系定义中：全局 Y 轴为前进方向，X 轴为横向。
@@ -2466,8 +2468,8 @@ static void leave_start_zone_thread_entry(void* parameter) {
     //   g_depart_direction 编码:
     //     1 = BACK  → ( 0, -d)   纯全局 -Y 移动, 日志仍显示 UP
     //     2 = FWD   → ( 0, +d)   纯全局 +Y 移动, 日志仍显示 DOWN
-    //     3 = LEFT  → (-d,  0)   纯全局 -X 移动 (跟原 move_left=1 行为一致)
-    //     4 = RIGHT → (+d,  0)   纯全局 +X 移动 (跟原 move_left=0 行为一致)
+    //     3 = LEFT  → (-d, y1)   全局 -X 移动 + 首次发车手动 Y 分量
+    //     4 = RIGHT → (+d, y1)   全局 +X 移动 + 首次发车手动 Y 分量
     //     0 = (未设) → fallback SWITCH3 / g_last_return_zone_is_right:
     //         SWITCH3=HIGH: 左侧发车区, 小车向自身 LEFT, 全局 RIGHT(+X)
     //         SWITCH3=LOW : 右侧发车区, 小车向自身 RIGHT, 全局 LEFT(-X)
@@ -2500,7 +2502,7 @@ static void leave_start_zone_thread_entry(void* parameter) {
         }
     } else if (g_depart_direction == 3) {
         d_X_global = -distance_abs;
-        d_Y_global = 0.0f;
+        d_Y_global = lateral_y_offset_cm;
         start_zone_offset_direction = 1; // LEFT (跟原 move_left=1 一致)
         move_left_for_log = 1;
         // LEFT: 手动全局 LEFT, 发车区仍按 SWITCH3 / g_last 记录
@@ -2511,7 +2513,7 @@ static void leave_start_zone_thread_entry(void* parameter) {
         }
     } else if (g_depart_direction == 4) {
         d_X_global = +distance_abs;
-        d_Y_global = 0.0f;
+        d_Y_global = lateral_y_offset_cm;
         start_zone_offset_direction = 2; // RIGHT (跟原 move_left=0 一致)
         move_left_for_log = 0;
         if (g_auto_run_count == 0) {
@@ -2532,9 +2534,11 @@ static void leave_start_zone_thread_entry(void* parameter) {
         }
         if (move_left_for_log) {
             d_X_global = -distance_abs; // 全局向左横移 (X负方向)
+            d_Y_global = lateral_y_offset_cm;
             start_zone_offset_direction = 1; // 记录向左移出
         } else {
             d_X_global = distance_abs; // 全局向右横移 (X正方向)
+            d_Y_global = lateral_y_offset_cm;
             start_zone_offset_direction = 2; // 记录向右移出
         }
     }
