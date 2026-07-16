@@ -109,10 +109,10 @@
 
 #define NORMAL_SPEED_STATIC_FF_PWM_INITIALIZER                           \
 {                                                                       \
-    {100.0f, 100.0f, 100.0f, 100.0f},                                  \
-    {100.0f, 100.0f, 100.0f, 100.0f},                                  \
-    {100.0f, 100.0f, 100.0f, 100.0f},                                  \
-    {100.0f, 100.0f, 100.0f, 100.0f}                                   \
+    {50.0f, 50.0f, 50.0f, 50.0f},                                  \
+    {50.0f, 50.0f, 50.0f, 50.0f},                                  \
+    {50.0f, 50.0f, 50.0f, 50.0f},                                  \
+    {50.0f, 50.0f, 50.0f, 50.0f}                                   \
 }
 
 #define NORMAL_SPEED_STATIC_FF_HOLD_ENTER_DEG_DEFAULT   (0.0f)
@@ -211,10 +211,10 @@
 
 #define DUCT_SPEED_STATIC_FF_PWM_INITIALIZER                             \
 {                                                                       \
-    {100.0f, 100.0f, 100.0f, 100.0f},                                  \
-    {100.0f, 100.0f, 100.0f, 100.0f},                                  \
-    {100.0f, 100.0f, 100.0f, 100.0f},                                  \
-    {100.0f, 100.0f, 100.0f, 100.0f}                                   \
+    {50.0f, 50.0f, 50.0f, 50.0f},                                  \
+    {50.0f, 50.0f, 50.0f, 50.0f},                                  \
+    {50.0f, 50.0f, 50.0f, 50.0f},                                  \
+    {50.0f, 50.0f, 50.0f, 50.0f}                                   \
 }
 
 #define DUCT_SPEED_STATIC_FF_HOLD_ENTER_DEG_DEFAULT     (0.0f)
