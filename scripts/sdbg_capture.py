@@ -45,6 +45,9 @@ BOX_TOKEN_RE = re.compile(
     r"([^,\s])@\((-?\d+),(-?\d+)\):(on|done):v(\d+):r([^,\s])"
 )
 BOMB_TOKEN_RE = re.compile(r"\*@\((-?\d+),(-?\d+)\)")
+PUSH_DELTA_RE = re.compile(
+    r"(?:box:[^:;]+|bomb):\((-?\d+),(-?\d+)\)->\((-?\d+),(-?\d+)\)"
+)
 TARGET_TOKEN_RE = re.compile(
     r"([^,\s])@\((-?\d+),(-?\d+)\):v(\d+):r([^,\s])"
 )
@@ -251,6 +254,42 @@ def _changed_object_count(previous: Counter, current: Counter) -> int:
     return max(removed, added)
 
 
+def _is_straight_multi_push_frame(
+    frame: dict[str, object], object_changes: int, has_observation: bool
+) -> bool:
+    if has_observation or frame.get("action") not in ("PUSH_BOX", "PUSH_BOMB"):
+        return False
+    car_from = frame.get("car_from")
+    car_to = frame.get("car_to")
+    delta = frame.get("delta")
+    if not isinstance(car_from, tuple) or not isinstance(car_to, tuple):
+        return False
+    if not isinstance(delta, str):
+        return False
+    car_dr = car_to[0] - car_from[0]
+    car_dc = car_to[1] - car_from[1]
+    if (car_dr == 0) == (car_dc == 0):
+        return False
+    push_deltas = list(PUSH_DELTA_RE.finditer(delta))
+    if len(push_deltas) != object_changes:
+        return False
+    for match in push_deltas:
+        from_row, from_col, to_row, to_col = map(int, match.groups())
+        obj_dr = to_row - from_row
+        obj_dc = to_col - from_col
+        if car_dr:
+            if from_col != car_from[1] or to_col != car_from[1] or obj_dc != 0:
+                return False
+            if obj_dr == 0 or (obj_dr > 0) != (car_dr > 0):
+                return False
+        else:
+            if from_row != car_from[0] or to_row != car_from[0] or obj_dr != 0:
+                return False
+            if obj_dc == 0 or (obj_dc > 0) != (car_dc > 0):
+                return False
+    return True
+
+
 def _grid_deltas(delta: str) -> list[tuple[int, int, str, str]]:
     grid = re.search(r"(?:^|;)grid:(.*?)(?:;|$)", delta)
     if not grid:
@@ -311,20 +350,34 @@ def analyze_replay_invariants(
     invalid_semantic_verifications = 0
     split_same_direction_push_runs = 0
 
-    previous_push: tuple[int, str, str, str, tuple[int, int] | None] | None = None
+    previous_push: tuple[int, str] | None = None
+    straight_direction = ""
+    previous_frame: dict[str, object] | None = None
     for frame in frames:
+        has_observation = False
+        if previous_frame is not None:
+            has_observation = bool(
+                _semantic_verification_transitions(
+                    previous_frame["box_verified"], frame["box_verified"]
+                )
+                or _semantic_verification_transitions(
+                    previous_frame["target_verified"], frame["target_verified"]
+                )
+            )
+        if has_observation:
+            previous_push = None
+            straight_direction = ""
+
         action = frame["action"]
+        move = frame["move"]
+        direction = move[0] if isinstance(move, str) and move else ""
         if action in ("PUSH_BOX", "PUSH_BOMB"):
-            move = frame["move"]
-            direction = move[0] if isinstance(move, str) and move else ""
             obj = frame["obj"]
+            if straight_direction and direction != straight_direction:
+                previous_push = None
             if (
                 previous_push is not None
-                and previous_push[1] == obj
-                and previous_push[2] == direction
-                and previous_push[3] == action
-                and previous_push[4] is not None
-                and previous_push[4] == frame["object_from"]
+                and previous_push[1] == direction
                 and direction in "UDLR"
             ):
                 split_same_direction_push_runs += 1
@@ -332,11 +385,16 @@ def analyze_replay_invariants(
                     f"step {frame['step']}: split same-direction push "
                     f"{obj} {direction} after step {previous_push[0]}"
                 )
-            previous_push = (
-                frame["step"], obj, direction, action, frame["object_to"]
-            )
-        elif action != "WAIT":
+            previous_push = (frame["step"], direction)
+            straight_direction = direction
+        elif action == "MOVE" and direction in "UDLR":
+            if straight_direction and direction != straight_direction:
+                previous_push = None
+            straight_direction = direction
+        elif action not in ("WAIT", "EXPLODE", "INIT"):
             previous_push = None
+            straight_direction = ""
+        previous_frame = frame
 
     for previous, current in zip(frames, frames[1:]):
         step = current["step"]
@@ -404,10 +462,13 @@ def analyze_replay_invariants(
             if object_changes:
                 pushed_object_change_frames += 1
             if object_changes > 1:
-                multi_object_change_frames += 1
-                violations.append(
-                    f"step {step}: changed {object_changes} pushed objects"
-                )
+                if not _is_straight_multi_push_frame(
+                    current, object_changes, bool(frame_verifications)
+                ):
+                    multi_object_change_frames += 1
+                    violations.append(
+                        f"step {step}: changed {object_changes} pushed objects"
+                    )
 
         bomb_count_decreased = (
             isinstance(previous_bombs, Counter)

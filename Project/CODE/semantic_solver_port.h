@@ -834,6 +834,32 @@ private:
               result{false, 0, -1, point(), SimpleVector<Action>(0), point()} {}
     };
 
+    enum class Phase2ReadyActionKind : uint8_t {
+        NONE,
+        BOX,
+        BOMB
+    };
+
+    struct Phase2ReadyAction {
+        Phase2ReadyActionKind kind;
+        Task box_task;
+        SubtaskResult box_result;
+        BombRouteSelection bomb_route;
+        point bomb_wall;
+        int total_vehicle_distance;
+        uint32_t dependency_mask;
+        uint32_t affected_mask;
+
+        Phase2ReadyAction()
+            : kind(Phase2ReadyActionKind::NONE),
+              box_task{TaskType::TASK_BOX, 0, -1, point(-1, -1), 0, 0, 0},
+              box_result{false, 0, -1, point(), SimpleVector<Action>(0), point()},
+              bomb_wall(-1, -1),
+              total_vehicle_distance(CLASSIC_INF_COST),
+              dependency_mask(0),
+              affected_mask(0) {}
+    };
+
     struct PreIdBombCandidate {
         bool found;
         int bomb_index;
@@ -909,7 +935,11 @@ private:
     bool select_phase2_box_task(const SimpleVector<int>& pending_tasks,
                                 const SimpleVector<Task>& tasks,
                                 Task* selected,
-                                SubtaskResult* selected_result);
+                                SubtaskResult* selected_result,
+                                int* selected_total_vehicle_distance = RT_NULL);
+    bool select_phase2_ready_action(const SimpleVector<int>& pending_tasks,
+                                    const SimpleVector<Task>& tasks,
+                                    Phase2ReadyAction* selected);
     bool semantic_build_improving_box_progress(
         const SimpleVector<int>& pending_tasks,
         int map_idx,
@@ -1243,6 +1273,11 @@ private:
     bool classic_select_joint_route(const int* box_indices, int nb,
                                     const int* target_indices, int nt,
                                     ClassicJointSearchResult* selected);
+    bool classic_extend_straight_execution_plan(
+        int first_box_idx,
+        const SubtaskResult& first_result,
+        SimpleVector<Action>* execution_path,
+        int* batched_box_count);
 
     // Cost computation
     bool classic_decision_pair_allowed(int box_idx,
