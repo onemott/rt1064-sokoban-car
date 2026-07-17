@@ -3745,6 +3745,9 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
     uint8_t post_valid = 0u;
     uint8_t can_continue = 0u;
     VisualGuideReviewState review_state = VISUAL_GUIDE_REVIEW_DENIED;
+#else
+    OpenmvAbsDebugSnapshot pre_move_abs_selected_snap = {0};
+    uint8_t pre_move_abs_selected = 0u;
 #endif
     float initial_abs_row = 0.0f;
     float initial_abs_col = 0.0f;
@@ -3834,18 +3837,11 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             int pre_move_read_ok = openmv_abs_debug_snapshot_read(&pre_move_snap);
 
             if ((now - pre_move_abs_wait_start) >= VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS) {
-                rt_base_t level = rt_hw_interrupt_disable();
-                visual_guide_no_new_abs_relax_reset_streak_locked();
-                visual_guide_action_reset_locked();
-                visual_guide_debug_clear_status_locked();
-                rt_hw_interrupt_enable(level);
-                s_last_move_result = MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
-                openmv_report_visual_data_fail(BUZZ_VISUAL_FAIL_GUIDE_TOTAL_TIMEOUT);
-                LOG_I("[VIS_GUIDE] seg%d pre-move new ABS timeout ref=%u elapsed=%ums, abort\n",
+                LOG_I("[VIS_GUIDE] seg%d pre-move new ABS timeout ref=%u elapsed=%ums, continue current ABS\n",
                            current_segment_index,
                            (unsigned int)pre_move_abs_ref_seq,
                            (unsigned int)(now - pre_move_abs_wait_start));
-                return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
+                break;
             }
 
             if (pre_move_read_ok && !pre_move_abs_ref_captured) {
@@ -3861,6 +3857,8 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                        pre_move_snap.parse_ok &&
                        now >= pre_move_snap.tick_ms &&
                        (now - pre_move_snap.tick_ms) <= ABS_FRESHNESS_MAX_MS) {
+                pre_move_abs_selected_snap = pre_move_snap;
+                pre_move_abs_selected = 1u;
                 LOG_I("[VIS_GUIDE] seg%d pre-move new ABS ref=%u seq=%u elapsed=%ums\n",
                            current_segment_index,
                            (unsigned int)pre_move_abs_ref_seq,
@@ -3918,7 +3916,16 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
         }
 #endif
 
-        read_ok = openmv_abs_debug_snapshot_read(&snap);
+#if !VIS_GUIDE_POSTCHECK_ENABLED
+        if (pre_move_abs_selected) {
+            snap = pre_move_abs_selected_snap;
+            pre_move_abs_selected = 0u;
+            read_ok = 1;
+        } else
+#endif
+        {
+            read_ok = openmv_abs_debug_snapshot_read(&snap);
+        }
         if (!read_ok || !snap.valid || !snap.parse_ok) {
             data_retry++;
 #if !VIS_GUIDE_DEBUG_DISABLE_DATA_RETRY
