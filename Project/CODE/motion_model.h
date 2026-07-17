@@ -271,7 +271,7 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_POSTCHECK_JUMP_MAX_GRID     (3.50f) // 仅用于拦截明显离群样本的单轴大跳变
 #define VIS_GUIDE_POSTCHECK_CLUSTER_MAX_GRID  (1.5f) // 连续接受样本之间单轴允许的最大离散
 #define VIS_GUIDE_POSTCHECK_OBSERVER_MAX_GRID (4.80f) // [P0-fix-5 2026-06-02 第三次放宽] 1.80 -> 2.40 -> 3.20 -> 4.80
-#define VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS    (1500u) // 临时开放模式下，任意拒绝分支也不能绕过的复检硬截止
+#define VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS    (1500u) // 段后复检硬截止；段前有界等待模式复用
 #define VIS_GUIDE_POSTCHECK_MAX_EXAMINED_FRAMES (32u) // 包含拒绝帧在内的单次复检最大检查帧数
 #define VIS_GUIDE_STALE_RECHECK_MAX            (1u)   // STALE 后最多追加一次不动车复检，禁止重跑物理段
 #define VIS_GUIDE_ACTION_RETRY_DEADLINE_MS     (25000u) // 同一目标跨重入启动新视觉段/降级段的截止；段内仍走运动层硬兜底

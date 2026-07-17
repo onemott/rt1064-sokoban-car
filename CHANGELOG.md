@@ -1,16 +1,18 @@
 # Changelog
 
-## 视觉引导段前有界等待新 ABS - 2026-07-17
+## 视觉引导段前新 ABS 等待模式 - 2026-07-17
 
 ### Changed
 
-- `VIS_GUIDE_POSTCHECK_ENABLED=0` 继续跳过里程计段结束后的 ABS 复检，但每次视觉引导
-  物理移动前先锁存一份可读 ABS 序号，最多等待 1500ms 获取序号更大、有效、解析成功
-  且未超龄的新帧。
+- `VIS_GUIDE_POSTCHECK_ENABLED=0` 继续跳过里程计段结束后的 ABS 复检；新增
+  `VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED` 选择每次视觉引导物理移动前
+  等待新 ABS 的截止策略，默认 `0` 保持最多等待 1500ms 的现有行为。
+- 等待策略宏设为 `1` 时取消 1500ms 截止，一直等待序号更大、有效、解析成功且未超龄
+  的新 ABS；收到合格新帧后才继续视觉锚定和里程计移动。
 - 段前等待使用函数局部序号，不跨动作、关卡或发车保留；新帧到达时锁存完整快照，
   原视觉目标计算、`pose_observer_reset()` 和里程计位置环优先消费该帧。
-- 1500ms 内没有合格新帧时不终止动作、不清理视觉状态、不报视觉总超时，直接回到
-  原当前 ABS 有效性/年龄检查、视觉锚定和里程计移动链。
+- 有界模式 1500ms 内没有合格新帧时不终止动作、不清理视觉状态、不报视觉总超时，
+  直接回到原当前 ABS 有效性/年龄检查、视觉锚定和里程计移动链。
 
 ### Preserved
 
@@ -21,12 +23,16 @@
 
 ### Verification
 
-- 临时切换宏 `0` 后 ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 全量 Rebuild：
+- `VIS_GUIDE_POSTCHECK_ENABLED=0`、等待策略宏 `=0` 的有界模式全量 Rebuild：
   `Code=505792, RO=30036, RW=1096, ZI=2933688`，`0 Error(s), 0 Warning(s)`；
   AXF SHA-256=`C1C2D779D6EC348019F25757862B7EFCE83E5F25CA49725FC529D488C6F779A5`。
-- 恢复最终宏 `1` 后同一 target 全量 Rebuild：
+- `VIS_GUIDE_POSTCHECK_ENABLED=0`、等待策略宏 `=1` 的无限模式全量 Rebuild：
+  `Code=505776, RO=30036, RW=1096, ZI=2933688`，`0 Error(s), 0 Warning(s)`；
+  AXF SHA-256=`CDAFED1B7DACACC562146C5E1077E9E7FFC4B9E733711F1F27B7EBA7E5C6F44F`。
+- 恢复最终 `VIS_GUIDE_POSTCHECK_ENABLED=1`、等待策略宏 `=0` 后全量 Rebuild：
   `Code=509512, RO=30100, RW=1096, ZI=2933688`，`0 Error(s), 0 Warning(s)`；
-  AXF SHA-256=`688C8B13BAB5922FB0E1738A471FCD7078C5551007FEC0DB1D31BC53EDBF8082`。
+  AXF SHA-256=`688C8B13BAB5922FB0E1738A471FCD7078C5551007FEC0DB1D31BC53EDBF8082`，
+  与新增等待策略宏前完全一致，证明 `VIS_GUIDE_POSTCHECK_ENABLED=1` 目标代码未受影响。
 
 ## Dock 返航非成功结果继续下一关 - 2026-07-17
 
