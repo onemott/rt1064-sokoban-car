@@ -7184,9 +7184,7 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
             for (int b = 0; b < bomb_count; ++b) {
                 SubtaskResult bomb_res = solve_subtask_by_pos(bombs[b], wall);
                 if (!bomb_res.success) continue;
-                int cost = cost_reduction_mode
-                         ? score_plan_actions(bomb_res.path)
-                         : score_subtask_result(bomb_res);
+                int cost = score_vehicle_grid_distance(bomb_res.path);
                 if (cost < wall_bomb_cost) {
                     wall_bomb_cost = cost;
                     wall_bomb_idx = b;
@@ -7263,7 +7261,7 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
             if (cost_reduction_mode) {
                 if (min_obs_cost >= CLASSIC_INF_COST) continue;
                 saving = blocked_walk_cost - (wall_bomb_cost + min_obs_cost);
-                if (saving < 3) continue;
+                if (saving <= 0) continue;
                 score = saving * 100000
                       + reachable_count * 1000
                       + blocked_reachable * 200
