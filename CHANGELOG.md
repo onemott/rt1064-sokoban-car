@@ -1,5 +1,40 @@
 # Changelog
 
+## 阶段二规划收尾等价性能优化 - 2026-07-18
+
+### Changed
+
+- 三段单箱候选重写以当前 A* 成功路径的车辆路程和转向数作为 incumbent；在执行昂贵
+  BFS 前，按初始站位无障碍曼哈顿距离、段间换位距离和必需推动格数计算可采纳下界。
+  仅当下界严格大于 incumbent 车辆路程时剪枝，距离相等的候选仍完整比较转向数。
+- 固定推动段内第二格及后续同向推动若车辆已经位于推箱站位，直接追加原 PUSH，跳过
+  必然只返回起点的零长度 `bfs_path()` 及其临时向量构造。
+- 两项优化只在现有车辆距离模式生效或消除等价空计算；未改变阶段二箱子/炸弹统一仲裁、
+  dependency/affected mask、搜索状态空间、运动控制、参数、识别、闭包或执行器。
+
+### Neutrality
+
+- 生产代码不读取地图编号、名称、固定坐标、对象顺序、历史路径/耗时或测试执行顺序，
+  未增加候选数、搜索次数、深度或时间上限。
+- 新剪枝只依赖当前 player/box/target、候选推动方向、当前最佳通用代价和合法领域规则；
+  legacy 评分模式保持原路径。
+
+### Verification
+
+- TDD RED 后 GREEN；`python -m unittest discover -s tests -p "test_*.py"` 共 99 项通过，
+  `git diff --check` 与固定地图/坐标泄漏扫描通过。
+- ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 全量 Rebuild：
+  `Code=510476, RO=44568, RW=1108, ZI=8733612`，`0 Error(s), 0 Warning(s)`；
+  AXF SHA-256=`600479087B415CBFF98882EF1B7C352D46184CF4B7EDB42220C5EE7E2E204CE1`。
+- 下载前再次确认 `BUZZER_MORSE_ENABLE=0`；烧录包含 `Erase Done`、
+  `Programming Done`、`Application running`。
+- COM12 冷缓存：`map_11=14671ms`、车辆路程 96、SHA=`363EA966...B78A`；
+  `map_36=12199ms`、车辆路程 111、SHA=`18640322...9C695`。两图路径与改动前一致，
+  相比本轮前冷缓存分别减少约 26%-27% 和 23%。
+- 从最终板端 `sdbg_list` 一次性随机抽取 `42,10,40,26,2`，不筛选、不重抽；5/5 求解
+  完成、终态活动箱为 0，求解耗时 `5162/3205/4044/471/2786ms`，回放、爆炸、识别、
+  car-box 重叠和同向 PUSH 合并不变量均零违规。
+
 ## 视觉引导段前 ABS 连续判稳 - 2026-07-17
 
 ### Changed
