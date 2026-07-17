@@ -31,7 +31,7 @@ ENABLE_DEBUG_LOG = not IS_RELEASE_MODE
 
 # ==================== 模型配置 ====================
 
-MODEL_PATH    = "/sd/ZVZNet_mobilenetv2_11class_160_qat_flat_20260522_164058_int8_uint8_in_float_out.tflite"
+MODEL_PATH    = "/sd/ZVZNet_mobilenetv2_11class_96_v3_main2_a050_distill_clean224_20260717_060947_int8_uint8_in_float_out.tflite"
 MODEL_LABELS  = [
     "background",
     "mickey_mouse",
@@ -47,11 +47,11 @@ MODEL_LABELS  = [
 ]
 MODEL_THRESH  = 0.10         # 单帧最低置信度（仅滤除明显噪声，真正的决策由小车端实现）
 MODEL_FRAMESIZE = sensor.QVGA
-MODEL_WINDOWING = (224, 224)
+MODEL_WINDOWING = (224,244)
 
 # ----- 通用配置 -----
-ENABLE_DIAG   = False        # True=每帧打印全部 11 类分数，False=仅打印决策结果
-PRINT_EVERY   = 0           # 每 N 帧打印一次状态行（0 = 不打印）
+ENABLE_DIAG   = False       # True=每帧打印全部 11 类分数，False=仅打印决策结果
+PRINT_EVERY   = 10         # 每 N 帧打印一次状态行（0 = 不打印）
 
 # ----- FPS UART 发送配置 -----
 ENABLE_FPS_UART = False       # 是否通过 UART 向小车发送帧率
@@ -554,7 +554,7 @@ sensor.set_pixformat(sensor.RGB565)
 sensor.set_framerate(60)
 sensor.set_framesize(MODEL_FRAMESIZE)
 sensor.set_auto_whitebal(False)
-sensor.set_auto_exposure(False, exposure_us=500)
+sensor.set_auto_exposure(False, exposure_us=450)
 sensor.set_auto_gain(False)
 sensor.set_windowing(MODEL_WINDOWING)
 sensor.set_vflip(True)

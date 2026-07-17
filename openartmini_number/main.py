@@ -32,7 +32,7 @@ ENABLE_DEBUG_LOG = not IS_RELEASE_MODE
 
 # ==================== 模型配置 ====================
 
-MODEL_PATH    = "/sd/ZVZNet_digit_cnn_80x60_huidu_20260524_230516_int8_uint8_in_float_out.tflite"
+MODEL_PATH    = "/sd/ZVZNet_digit_cnn_96x96_huidu_20260711_131713_int8_uint8_in_float_out.tflite"
 MODEL_LABELS  = [
     "digit_0",
     "digit_1",
@@ -48,7 +48,7 @@ MODEL_LABELS  = [
 MODEL_THRESH  = 0.20         # 单帧最低置信度
 
 # ----- 通用配置 -----
-ENABLE_DIAG   = False        # True=每帧打印全部 10 类分数，False=仅打印决策结果
+ENABLE_DIAG   = True        # True=每帧打印全部 10 类分数，False=仅打印决策结果
 PRINT_EVERY   = 0            # 每 N 帧打印一次状态行（0 = 不打印）
 
 # ----- FPS UART 发送配置 -----

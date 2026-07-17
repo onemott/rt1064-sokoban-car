@@ -38,7 +38,7 @@ sensor.reset()
 sensor.set_pixformat(sensor.RGB565)
 sensor.set_framesize(sensor.QVGA)       # 320×240，与现有训练数据集分辨率一致
 sensor.set_auto_whitebal(False)         # 关闭自动白平衡（LCD色温固定，无需自动）
-sensor.set_auto_exposure(False, exposure_us=1000)  # 实测值：LCD自身亮度大，500μs合适
+sensor.set_auto_exposure(False, exposure_us=500)  # 实测值：LCD自身亮度大，500μs合适
 sensor.set_auto_gain(False)             # 关闭自动增益（封闭稳定光源下不需要）
 sensor.set_windowing(224, 224)
 sensor.set_vflip(True)
@@ -46,7 +46,6 @@ time.sleep_ms(100)
 sensor.set_hmirror(True)
 time.sleep_ms(100)
 sensor.skip_frames(time=2000)
-
 
 
 # ===================== 核心功能1：获取上次的拍摄序号 =====================

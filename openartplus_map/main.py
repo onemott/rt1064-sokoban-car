@@ -2,11 +2,11 @@
 # ==========================================
 # ★ 当前地图端正在使用的版本（生产版本）
 # ==========================================
-import sensor, image, time, math
+import sensor, image, time, math, os, machine
 from machine import UART
 
 # --- sensor 曝光参数 (分阶段独立调试; 放此处因启动即用, 无法集中到顶部配置区) ---
-EXPOSURE_US_INIT = 900              # 启动初始曝光 (sensor 初始化处)
+EXPOSURE_US_INIT = 900             # 启动初始曝光 (sensor 初始化处)
 EXPOSURE_US_TRACKING = 900          # TRACKING 阶段曝光 (进 TRACKING 时切)
 EXPOSURE_US_FINDMAP = 900            # FIND_MAP 阶段曝光 (REMAP 退回 FIND_MAP 时切)
 
@@ -87,7 +87,7 @@ CAR_PAIRING_MULT_TRACKING = 3.0        # TRACKING 配对乘数。调试: TRACKIN
 CAR_PAIRING_MULT_FINDMAP = 1.5         # FIND_MAP 配对乘数。调试: FIND_MAP 误配时减小
 CAR_PAIRING_SCORE_SCALE = 1000         # 配对评分放大系数 (保整数精度)。调试: 一般不动
 
-# --- FIND_MAP 网格匹配 (process_abs_tracking_frame, tracking_mode=False) ---
+# --- FIND_MAP 网格匹配 (process_abs_tracking_frame, allow_check_reply=False) ---
 CAR_STABLE_BIAS_RATIO = 0.6            # 上一稳定格距离折扣。调试: 越小越偏好稳定格(防跳格); 过小易锁死旧位置
 CAR_GRID_MATCH_RADIUS = 0.6            # 网格匹配半径 (相对格子尺寸)。调试: 越小越严(易丢); 越大越宽(易误配)
 
@@ -108,7 +108,7 @@ ENABLE_BLUE_OUTER_QUAD_OUTLINE = False # 绘制蓝色外推外框 (青)。调试
 BLUE_OUTER_QUAD_OUTLINE_COLOR = (0, 255, 255)
 ENABLE_CAR_BLOB_OUTLINE = False    # 绘制小车色块外接矩形 (白)。调试: 看白框验证小车定位
 CAR_BLOB_OUTLINE_COLOR = (255, 0, 0)
-ENABLE_CAR_RAW_BLOB_OUTLINE = True  # 单独绘制小车蓝/绿原始色块轮廓 (蓝框/绿框)。调试: 诊断配对失败/色块漏检
+ENABLE_CAR_RAW_BLOB_OUTLINE = False  # 单独绘制小车蓝/绿原始色块轮廓 (蓝框/绿框)。调试: 诊断配对失败/色块漏检
 CAR_GREEN_BLOB_COLOR = (255, 255, 0)    # 绿色色块轮廓颜色 (绿)
 CAR_BLUE_BLOB_COLOR = (0, 0, 0)     # 蓝色色块轮廓颜色 (蓝)
 CAR_FALLBACK_BLOB_COLOR = (255, 0, 0)   # 实际使用备用阈值时的色块轮廓颜色 (红)
@@ -141,9 +141,11 @@ CAR_STATUS_OUT_OF_ROI = 0x10
 # ===================== 地图角点缓存配置（仿 E:/takephotos.py 的独立配置文件机制）=====================
 # 有效缓存存在时优先固定使用；缓存不存在时，首次自动检测并通过边框校验后写入该文件。
 MAP_CORNERS_CACHE_FILE = "/sd/last_map_corners.txt"
+MAP_CORNERS_AUDIT_LOG_FILE = "/sd/new_map_corners.log"
 MAP_CORNERS_FALLBACK_THRESHOLD = 3  # PREFER_CACHED_MAP_CORNERS=False 时，连续失败多少帧后回退缓存
+RESET_MAP_CORNERS_CACHE_ON_POWER_ON = False  # 手工给定的缓存角点跨上电保留
 # 摄像头与屏幕固定时，缓存角点比逐帧重识别更稳定。开启后，只要缓存有效，
-# FIND_MAP 的地图边框、普通色块和小车蓝绿色块都使用同一组缓存角点/ROI；
+# FIND_MAP、NOMAP、TRACKING 和 REMAP 后的所有处理都优先使用同一组缓存角点/ROI；
 # 仅在缓存不存在或格式无效时才自动识别边框并生成新缓存。
 PREFER_CACHED_MAP_CORNERS = True
 
@@ -156,7 +158,7 @@ LOCKED_BORDER_FAIL_THRESHOLD = 3
 
 # 滑动窗口 ROI (TRACKING 热路径性能优化):
 # 用上一帧小车像素位置算一个 WINDOW_SIZE_GRID 格的局部窗口作 find_blobs 的 roi,
-# 避免每帧全图扫描小车色块。仅 TRACKING (tracking_mode=True) 启用;
+# 避免每帧全图扫描小车色块。仅 TRACKING (allow_check_reply=True) 启用;
 # FIND_MAP 仍用全图 (车静态 + 需要全图诊断)。
 # 命中失败时自动回退全图重扫, 保证丢车诊断语义不变 (不在 "窗口内没有" 上误判 OUT_OF_ROI)。
 # 烧板验证若有丢车/检测不稳, 置 ENABLE_SLIDING_WINDOW=False 一键回全图。
@@ -173,9 +175,9 @@ last_abs_raw_col = None
 
 # 颜色阈值配置 (Updated from 寻找色块 调试版.py)
 # 1=TNT, 2=Box, 4=Dest, 8=Car
-RED_THRESHOLD =  (21, 100, 39, 92, -43, 37)     # 红色(TNT)1500曝光(0, 100, 35, 127, -75, 61)
+RED_THRESHOLD =  (21, 100, 61, 90, -43, 56)     # 红色(TNT)1500曝光(0, 100, 35, 127, -75, 61)
 YELLOW_THRESHOLD = (47, 100, -53, 6, 52, 127)   # 黄色(箱子)准确的(47, 100, -53, 6, 52, 127)
-LA_PINK_THRESHOLD = (0, 100, 81, 127, -92, -41)   #目的地
+LA_PINK_THRESHOLD = (0, 100, 79, 127, -88, -50)   #目的地
 CAR_THRESHOLD = (70, 100, -128, -33, -128, 127)    # 小车(淡蓝/淡绿)和黄色箱子
 CAR_THRESHOLD_PART1_GREEN = (40, 100, -128, -41, 5, 85)#(0, 100, -128, -51, 5, 85)
 CAR_THRESHOLD_PART2_BLUE =(40, 100, -128, -12, -128, -10)#(40, 100, -128, -14, -128, -10))
@@ -212,6 +214,36 @@ def save_map_corners_to_file(corners, path=MAP_CORNERS_CACHE_FILE):
         log_event("CORNERS", "Failed to save corners to %s: %s" % (path, str(e)))
         return False
 
+def append_new_map_corners_log(remap_seq, frame_count, corners, source,
+                               cached_corners=None,
+                               path=MAP_CORNERS_AUDIT_LOG_FILE):
+    """追加记录地图修改后重新检测到的角点，不改写运行时角点缓存。"""
+    try:
+        if corners and len(corners) == 4:
+            corners_text = ";".join(["%d,%d" % (int(pt[0]), int(pt[1])) for pt in corners])
+            delta_text = "none"
+            if cached_corners and len(cached_corners) == 4:
+                delta_text = ";".join([
+                    "%d,%d" % (int(corners[i][0]) - int(cached_corners[i][0]),
+                                int(corners[i][1]) - int(cached_corners[i][1]))
+                    for i in range(4)
+                ])
+            line = "remap=%d frame=%d status=found source=%s corners=%s delta_from_cache=%s\n" % (
+                remap_seq, frame_count, source, corners_text, delta_text)
+        else:
+            line = "remap=%d frame=%d status=not_found source=%s\n" % (
+                remap_seq, frame_count, source)
+
+        with open(path, "a") as f:
+            f.write(line)
+        log_event("CORNERS_AUDIT", "Appended new-corner check to %s: %s" %
+                  (path, line.strip()))
+        return True
+    except Exception as e:
+        log_event("CORNERS_AUDIT", "Failed to append new-corner check to %s: %s" %
+                  (path, str(e)))
+        return False
+
 def load_map_corners_from_file(path=MAP_CORNERS_CACHE_FILE):
     """从独立配置文件中读取上一次保存的四个角点；不可用时返回 None。"""
     try:
@@ -236,6 +268,29 @@ def load_map_corners_from_file(path=MAP_CORNERS_CACHE_FILE):
         log_event("CORNERS", "Loaded cached corners from %s: %s" % (path, str(pts)))
         return pts
     return None
+
+def reset_map_corners_cache_for_boot(path=MAP_CORNERS_CACHE_FILE):
+    """上电复位时删除旧角点缓存；软件复位和无法识别复位原因时保留。"""
+    if not RESET_MAP_CORNERS_CACHE_ON_POWER_ON:
+        return False
+    try:
+        reset_cause = machine.reset_cause()
+        power_on_reset = machine.PWRON_RESET
+    except Exception as e:
+        log_event("CORNERS", "Reset cause unavailable; keeping corners cache (%s)" % str(e))
+        return False
+
+    if reset_cause != power_on_reset:
+        log_event("CORNERS", "Non-power-on reset; keeping corners cache (cause=%s)" % str(reset_cause))
+        return False
+
+    try:
+        os.remove(path)
+        log_event("CORNERS", "Power-on reset; removed old corners cache: %s" % path)
+    except Exception as e:
+        # 文件不存在时也已满足“本次上电不使用旧缓存”的要求。
+        log_event("CORNERS", "Power-on reset; no old corners cache to remove (%s)" % str(e))
+    return True
 
 def create_car_status_diag():
     return {
@@ -395,11 +450,11 @@ def report_abs_failure(car_status_diag, last_car_status_flags, last_car_status_t
 #  7: (68, 90, -79, -22, 7, 83)     近左上
 #  8: (77, 90, -80, -33, -4, 87)    右下
 CAR_BLUE_ALTS = [
-    (37, 100, -65, -23, -34, 16),  # 1 中心
-    (48, 91, -68, -8, -85, -6),  # 2 左上
-    (57, 90, -65, -7, -65, -10),  # 3 左下
-    (46, 91, -65, -9, -65, -10),   # 4 右上
-    (46, 91, -65, -9, -65, -10),   # 5 右下
+    (37, 100, -65, -20, -34, 16),  # 1 中心
+    (48, 91, -68, -7, -85, -6),  # 2 左上
+    (57, 90, -65, -6, -65, -10),  # 3 左下
+    (46, 91, -65, -8, -65, -10),   # 4 右上
+    (46, 91, -65, -8, -65, -10),   # 5 右下
 ]
 CAR_GREEN_ALTS = [
     (78, 90, -128, -52, 15, 86),    # 1 中心
@@ -501,7 +556,7 @@ def find_grid_centers(corners, rows=RawGrid_rows, cols=RawGrid_cols):
     return centers
 
 # 格心缓存: map_corners 变化频率极低 (尤其 corners_locked 后), 且同一帧内
-# FIND_MAP 主流程与 NOMAP 分支的 process_abs_tracking_frame(tracking_mode=False)
+# FIND_MAP 主流程与 NOMAP 分支的 process_abs_tracking_frame(allow_check_reply=False)
 # 会用同一 map_corners 各算一次 192 点双线性。按 4 角点元组值比较命中, 命中率极高。
 # centers 返回 (int,int) tuple 列表 (不可变), 调用方只读, 缓存共享安全。
 _grid_centers_cache_key = None
@@ -983,21 +1038,23 @@ def analyze_car_detection_failure(img, roi, roi_green_blobs, roi_blue_blobs):
                 roi_green_count, full_green_count, full_blue_count))
 
 def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
+                               active_track_target, pending_check_target,
                                last_abs_log_msg, last_abs_log_tick_ms,
                                last_car_status_flags, last_car_status_tick_ms,
-                               car_status_diag, abs_diag,
-                               tracking_mode,
+                               car_status_diag, abs_diag, frame_capture_ms,
+                               allow_check_reply,
                                abs_sent_out=None,
                                break_reason_out=None,
                                car_blob_rect_out=None,
                                car_green_blobs_out=None,
                                car_blue_blobs_out=None,
                                car_green_fallback_out=None,
-                               car_blue_fallback_out=None):
+                               car_blue_fallback_out=None,
+                               frame_count=0):
     """
     复用同一套小车检测 + ABS/VEC 输出逻辑。
-    - 正常 TRACKING 模式：tracking_mode=True
-    - FIND_MAP 下的临时发车区定位：tracking_mode=False
+    - 正常 TRACKING 模式：allow_check_reply=True
+    - FIND_MAP 下的临时发车区定位：allow_check_reply=False
     """
     global last_car_px, last_car_valid  # 函数内对这两个全局变量有读写, 必须声明 global
     if abs_sent_out is not None:
@@ -1025,7 +1082,8 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
         last_car_status_flags, last_car_status_tick_ms = report_abs_failure(
             car_status_diag, last_car_status_flags, last_car_status_tick_ms,
             break_reason_out, ABSBREAK_MAP_MISSING)
-        return (tracking_pos_history, last_abs_log_msg, last_abs_log_tick_ms,
+        return (tracking_pos_history, pending_check_target,
+                last_abs_log_msg, last_abs_log_tick_ms,
                 last_car_status_flags, last_car_status_tick_ms)
 
     xs = [c[0] for c in map_corners]
@@ -1043,17 +1101,18 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
         last_car_status_flags, last_car_status_tick_ms = report_abs_failure(
             car_status_diag, last_car_status_flags, last_car_status_tick_ms,
             break_reason_out, ABSBREAK_DIM_INVALID)
-        return (tracking_pos_history, last_abs_log_msg, last_abs_log_tick_ms,
+        return (tracking_pos_history, pending_check_target,
+                last_abs_log_msg, last_abs_log_tick_ms,
                 last_car_status_flags, last_car_status_tick_ms)
 
     roi = (max(0, int(x_min)), max(0, int(y_min)), w, h)
 
     # 滑动窗口 ROI: TRACKING 下用上一帧小车像素位置算局部窗口, 缩小 find_blobs 扫描区。
-    # 仅 tracking_mode=True (TRACKING) 启用; FIND_MAP 用全图 roi。
+    # 仅 allow_check_reply=True (TRACKING) 启用; FIND_MAP (allow_check_reply=False) 用全图 roi。
     # 命中失败时回退全图重扫, 保证丢车诊断语义不变。
     search_roi = roi
     used_sliding_window = False
-    if (tracking_mode and ENABLE_SLIDING_WINDOW
+    if (allow_check_reply and ENABLE_SLIDING_WINDOW
             and last_car_valid and last_car_px is not None):
         est_cell_w = w / RawGrid_cols
         est_cell_h = h / RawGrid_rows
@@ -1072,7 +1131,7 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
             used_sliding_window = True
 
     detected_blobs = []
-    pairing_mult = CAR_PAIRING_MULT_TRACKING if tracking_mode else CAR_PAIRING_MULT_FINDMAP
+    pairing_mult = CAR_PAIRING_MULT_TRACKING if allow_check_reply else CAR_PAIRING_MULT_FINDMAP
     best_car_blob, green_blobs, blue_blobs, \
     green_used_fallback, blue_used_fallback = detect_car_blob(
         img, search_roi, pairing_mult)
@@ -1098,10 +1157,10 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
         detected_blobs.append(best_car_blob)
         # Bug1 修复: 所有成功路径 (主阈值 + 加权备用阈值 + 回退全图) 都更新上一帧位置,
         # 让滑动窗口能跟上小车移动。仅 TRACKING 维护 (FIND_MAP 车静态, 不维护)。
-        if tracking_mode:
+        if allow_check_reply:
             last_car_px = (best_car_blob.cx(), best_car_blob.cy())
             last_car_valid = True
-    elif tracking_mode:
+    elif allow_check_reply:
         # TRACKING 下连续丢车 → 清空上一帧位置, 下一帧直接全图搜索重新锁定
         last_car_valid = False
 
@@ -1115,7 +1174,8 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
         if ENABLE_DEBUG_DIAG:
             log_event("WARN", car_status_msg)
         tracking_pos_history = []
-        return (tracking_pos_history, last_abs_log_msg, last_abs_log_tick_ms,
+        return (tracking_pos_history, pending_check_target,
+                last_abs_log_msg, last_abs_log_tick_ms,
                 last_car_status_flags, last_car_status_tick_ms)
 
     best_blob = detected_blobs[0]
@@ -1134,12 +1194,13 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
             car_status_diag, last_car_status_flags, last_car_status_tick_ms,
             break_reason_out, ABSBREAK_UV_FAIL)
         tracking_pos_history = []
-        return (tracking_pos_history, last_abs_log_msg, last_abs_log_tick_ms,
+        return (tracking_pos_history, pending_check_target,
+                last_abs_log_msg, last_abs_log_tick_ms,
                 last_car_status_flags, last_car_status_tick_ms)
 
     car_center_row, car_center_col = measured_center
 
-    if tracking_mode:
+    if allow_check_reply:
         car_final_row, car_final_col = center_coords_to_grid_index(
             car_center_row, car_center_col)
     else:
@@ -1152,7 +1213,8 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
             last_car_status_flags, last_car_status_tick_ms = report_abs_failure(
                 car_status_diag, last_car_status_flags, last_car_status_tick_ms,
                 break_reason_out, ABSBREAK_CENTERS_FAIL)
-            return (tracking_pos_history, last_abs_log_msg, last_abs_log_tick_ms,
+            return (tracking_pos_history, pending_check_target,
+                    last_abs_log_msg, last_abs_log_tick_ms,
                     last_car_status_flags, last_car_status_tick_ms)
 
         est_cell_w = w / RawGrid_cols
@@ -1183,7 +1245,8 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
                 car_status_diag, last_car_status_flags, last_car_status_tick_ms,
                 break_reason_out, ABSBREAK_OUT_OF_ROI, period_ms=500)
             tracking_pos_history = []
-            return (tracking_pos_history, last_abs_log_msg, last_abs_log_tick_ms,
+            return (tracking_pos_history, pending_check_target,
+                    last_abs_log_msg, last_abs_log_tick_ms,
                     last_car_status_flags, last_car_status_tick_ms)
 
     update_car_status_diag(car_status_diag, CAR_STATUS_FOUND)
@@ -1192,6 +1255,28 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
 
     abs_conf = estimate_global_measurement_confidence(
         best_blob_rect, map_corners, car_center_row, car_center_col)
+    target_tag_row = -1
+    target_tag_col = -1
+    if active_track_target is not None:
+        target_row, target_col = active_track_target
+        target_tag_row = target_row
+        target_tag_col = target_col
+    elif pending_check_target is not None:
+        target_row, target_col = pending_check_target
+        target_tag_row = target_row
+        target_tag_col = target_col
+    else:
+        target_row, target_col = car_final_row, car_final_col
+
+    target_center_row = target_row + 1.0
+    target_center_col = target_col + 1.0
+    err_row = target_center_row - car_center_row
+    err_col = target_center_col - car_center_col
+
+    frame_dt_raw_ms = time.ticks_diff(time.ticks_ms(), frame_capture_ms)
+    if frame_dt_raw_ms < 0:
+        frame_dt_raw_ms = 0
+
     filtered_center = filter_abs_coordinates(car_center_row, car_center_col)
     uart_output_str = ""
     if filtered_center is not None:
@@ -1224,7 +1309,19 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
     else:
         tracking_pos_history = [current_pos]
 
-    return (tracking_pos_history, last_abs_log_msg, last_abs_log_tick_ms,
+    if allow_check_reply and len(tracking_pos_history) >= 3 and pending_check_target is not None:
+        expected_r, expected_c = pending_check_target
+        if car_final_row == expected_r and car_final_col == expected_c:
+            uart.write("$MATCH$\n")
+            log_event("CHECK", "Position MATCH: (%d,%d)" % (expected_r, expected_c))
+        else:
+            uart.write("$MISMATCH$%d,%d\n" % (car_final_row, car_final_col))
+            log_event("CHECK", "Position MISMATCH: expected(%d,%d) stable(%d,%d)" %
+                      (expected_r, expected_c, car_final_row, car_final_col))
+        pending_check_target = None
+
+    return (tracking_pos_history, pending_check_target,
+            last_abs_log_msg, last_abs_log_tick_ms,
             last_car_status_flags, last_car_status_tick_ms)
 
 def read_binary_pixel(bin_img, x, y):
@@ -1824,6 +1921,8 @@ if __name__ == "__main__":
     map_gray_corners = None
     map_blue_outer_corners = None
     rx_buf = ""
+    pending_check_target = None
+    active_track_target = None
     tracking_pos_history = []
     last_car_neighbor_diag = ""
     last_abs_log_msg = ""
@@ -1851,7 +1950,10 @@ if __name__ == "__main__":
     # 角点缓存（仿 E:/takephotos.py 的独立配置文件机制）：
     # 摄像头与屏幕固定时优先使用缓存角点；缓存缺失/无效时才自动检测，
     # 首次自动检测成功且通过边框校验后写入 MAP_CORNERS_CACHE_FILE。
+    reset_map_corners_cache_for_boot()
     cached_corners_fallback = load_map_corners_from_file()
+    if PREFER_CACHED_MAP_CORNERS and cached_corners_fallback is not None:
+        map_corners = list(cached_corners_fallback)
     first_auto_corners_saved = False
     auto_detect_fail_streak = 0
     using_fallback_corners = False
@@ -1860,13 +1962,21 @@ if __name__ == "__main__":
     corners_locked = False
     auto_locked_corners = None       # P0: 自动检测成功后粘性锁定的角点 (无需缓存文件)
     locked_border_fail_streak = 0    # P0: 锁定态 border 连续失败计数 (漂移兜底)
+    pending_corner_audit = False     # 收到 REMAP 后，仅额外检测一次新角点供日志审计
+    corner_audit_seq = 0
 
     frame_count = 0
     while True:
         try:
             clock.tick()
             img = sensor.snapshot()#.lens_corr(strength = 1.3) # 获取当前图像
+            frame_capture_ms = time.ticks_ms()
             frame_count += 1
+
+            # 手工缓存是所有阶段的主角点来源。任何阶段曾临时清空或改写 map_corners，
+            # 都在处理当前帧前恢复缓存；只有缓存不可用时才沿用自动检测结果。
+            if PREFER_CACHED_MAP_CORNERS and cached_corners_fallback is not None:
+                map_corners = list(cached_corners_fallback)
 
             # ==========================================================
             # 统一处理 UART 接收缓冲区
@@ -1911,7 +2021,9 @@ if __name__ == "__main__":
                     idx = rx_buf.find("$REMAP$")
                     end_idx = rx_buf.find("\n", idx)
                     if end_idx != -1:
-                        map_corners = None
+                        map_corners = (list(cached_corners_fallback)
+                                       if PREFER_CACHED_MAP_CORNERS and cached_corners_fallback is not None
+                                       else None)
                         map_inner_corners = None
                         map_gray_corners = None
                         map_blue_outer_corners = None
@@ -1925,6 +2037,8 @@ if __name__ == "__main__":
                         committed_result_kind = ""
                         committed_map_payload = ""
                         last_car_neighbor_diag = ""
+                        pending_check_target = None
+                        active_track_target = None
                         tracking_pos_history = []
                         last_abs_log_msg = ""
                         last_abs_log_tick_ms = 0
@@ -1942,6 +2056,8 @@ if __name__ == "__main__":
                         locked_border_fail_streak = 0
                         auto_detect_fail_streak = 0
                         using_fallback_corners = False
+                        corner_audit_seq += 1
+                        pending_corner_audit = True
                         # 清滑动窗口状态 (FIND_MAP 不用, 但避免残留到下次 TRACKING)
                         last_car_px = None
                         last_car_valid = False
@@ -2012,6 +2128,23 @@ if __name__ == "__main__":
                     cached_corners_fallback is not None
                 )
 
+                # 地图修改后额外检查一次当前画面的新角点并追加到独立日志。
+                # 检测结果只用于审计；有缓存时，主流程下面仍固定使用缓存角点。
+                audited_corners = None
+                audited_corners_debug = None
+                corner_audit_ran = pending_corner_audit
+                if corner_audit_ran:
+                    audited_corners, audited_corners_debug = find_map_corners(img)
+                    audited_source = audited_corners_debug.get("source", "none")
+                    append_new_map_corners_log(
+                        corner_audit_seq,
+                        frame_count,
+                        audited_corners,
+                        audited_source,
+                        cached_corners_fallback
+                    )
+                    pending_corner_audit = False
+
                 if use_cached_corners_first:
                     # 摄像头和屏幕固定：缓存角点是地图边框与所有色块识别的首选坐标系。
                     # 后面的 search_roi、网格中心和小车蓝绿配对都由 corners 统一派生，
@@ -2060,7 +2193,11 @@ if __name__ == "__main__":
                     using_fallback_corners = True
                 else:
                     # 正常流程：自动检测
-                    corners, corners_debug = find_map_corners(img)
+                    if corner_audit_ran:
+                        # 无缓存时复用本帧审计检测结果，避免重复执行昂贵的角点检测。
+                        corners, corners_debug = audited_corners, audited_corners_debug
+                    else:
+                        corners, corners_debug = find_map_corners(img)
 
                     # 方案A：此处仅处理“角点完全缺失”的情况并累加失败计数；
                     # “自动检测返回了角点但后续 border 校验失败”的情况，由 border 失败分支单独累加。
@@ -2504,14 +2641,16 @@ if __name__ == "__main__":
                                 if nomap_ready and map_corners is not None:
                                     abs_sent = [False]
                                     break_reason_nomap = [-1]
-                                    tracking_pos_history, last_abs_log_msg, last_abs_log_tick_ms, \
+                                    tracking_pos_history, pending_check_target, \
+                                    last_abs_log_msg, last_abs_log_tick_ms, \
                                     last_car_status_flags, last_car_status_tick_ms = process_abs_tracking_frame(
                                         img, map_corners, tracking_pos_history,
+                                        None, None,
                                         last_abs_log_msg, last_abs_log_tick_ms,
                                         last_car_status_flags, last_car_status_tick_ms,
-                                        car_status_diag, abs_diag,
+                                        car_status_diag, abs_diag, frame_capture_ms,
                                         False, abs_sent, break_reason_nomap,
-                                    )
+                                        frame_count=frame_count)
 
                                     if abs_sent[0]:
                                         abs_was_flowing = True
@@ -2549,15 +2688,19 @@ if __name__ == "__main__":
                                         log_event("CORNERS", "Auto-locked corners drift (border fail %d frames). Unlocking." %
                                                   locked_border_fail_streak)
                                     # 不累加 auto_detect_fail_streak: 锁定态不走缓存回退路径
-                                    map_corners = None
+                                    map_corners = (list(cached_corners_fallback)
+                                                   if PREFER_CACHED_MAP_CORNERS and cached_corners_fallback is not None
+                                                   else None)
                                     map_history = []
                                     current_map_score = 0
                                     nomap_current_score = 0
                                     nomap_ready = False
                                 else:
                                     log_event("WARN", "Border validation failed (not all '#'). Resetting corners.")
-                                    # 丢弃当前角点和历史记录，促使程序下一帧重新寻找地图边框
-                                    map_corners = None
+                                    # 缓存有效时保留手工角点；否则丢弃自动角点并在下一帧重新寻找。
+                                    map_corners = (list(cached_corners_fallback)
+                                                   if PREFER_CACHED_MAP_CORNERS and cached_corners_fallback is not None
+                                                   else None)
                                     map_history = []
                                     current_map_score = 0
                                     nomap_current_score = 0
@@ -2704,7 +2847,9 @@ if __name__ == "__main__":
                         # 2026-06-02 补: exposure 切回 500 后,色块识别阈值跟之前不同,
                         # 不 skip 会拿到过渡帧导致 border 校验失败。
                         sensor.skip_frames(time=100)
-                        map_corners = None
+                        map_corners = (list(cached_corners_fallback)
+                                       if PREFER_CACHED_MAP_CORNERS and cached_corners_fallback is not None
+                                       else None)
                         map_inner_corners = None
                         map_gray_corners = None
                         map_blue_outer_corners = None
@@ -2718,6 +2863,8 @@ if __name__ == "__main__":
                         committed_result_kind = ""
                         committed_map_payload = ""
                         last_car_neighbor_diag = ""
+                        pending_check_target = None
+                        active_track_target = None
                         tracking_pos_history = []
                         last_abs_log_msg = ""
                         last_abs_log_tick_ms = 0
@@ -2735,6 +2882,8 @@ if __name__ == "__main__":
                         locked_border_fail_streak = 0
                         auto_detect_fail_streak = 0
                         using_fallback_corners = False
+                        corner_audit_seq += 1
+                        pending_corner_audit = True
                         # 清滑动窗口状态 (退回 FIND_MAP, 下次进 TRACKING 重新锁定)
                         last_car_px = None
                         last_car_valid = False
@@ -2744,12 +2893,88 @@ if __name__ == "__main__":
                         rx_buf = rx_buf[end_idx+1:]
                         continue
 
+                while "TRACK:" in rx_buf:
+                    idx = rx_buf.find("TRACK:")
+                    end_idx = rx_buf.find("\n", idx)
+                    if end_idx == -1:
+                        break
+                    payload = rx_buf[idx+6:end_idx]
+                    try:
+                        parts = payload.split(",")
+                        track_r = int(parts[0])
+                        track_c = int(parts[1])
+                        active_track_target = (track_r, track_c)
+                        tracking_pos_history = []
+                        log_event("TRACK", "Start: (%d,%d)" % (track_r, track_c))
+                    except Exception as e:
+                        log_event("ERROR", "Parsing TRACK failed: %s" % str(e))
+                    rx_buf = rx_buf[end_idx+1:]  # 2026-06-02 优化: 直接截到 end_idx 之后, 节省一次字符串拼接
+
+                while "CHECK:" in rx_buf:
+                    idx = rx_buf.find("CHECK:")
+                    end_idx = rx_buf.find("\n", idx)
+                    if end_idx == -1:
+                        break
+                    payload = rx_buf[idx+6:end_idx]
+                    try:
+                        parts = payload.split(",")
+                        check_r = int(parts[0])
+                        check_c = int(parts[1])
+                        pending_check_target = (check_r, check_c)
+                        tracking_pos_history = []
+                        log_event("CHECK", "Request: (%d,%d)" % (check_r, check_c))
+                    except Exception as e:
+                        log_event("ERROR", "Parsing CHECK failed: %s" % str(e))
+                    rx_buf = rx_buf[end_idx+1:]  # 2026-06-02 优化: 直接截到 end_idx 之后, 节省一次字符串拼接
+
+                while "$CHECK$" in rx_buf:
+                    idx = rx_buf.find("$CHECK$")
+                    end_idx = rx_buf.find("\n", idx)
+                    if end_idx == -1:
+                        break
+                    payload = rx_buf[idx+7:end_idx]
+                    try:
+                        parts = payload.split(",")
+                        check_r = int(parts[0])
+                        check_c = int(parts[1])
+                        pending_check_target = (check_r, check_c)
+                        tracking_pos_history = []
+                        log_event("CHECK", "Legacy Request: (%d,%d)" % (check_r, check_c))
+                    except Exception as e:
+                        log_event("ERROR", "Parsing legacy CHECK failed: %s" % str(e))
+                    rx_buf = rx_buf[end_idx+1:]  # 2026-06-02 优化: 直接截到 end_idx 之后, 节省一次字符串拼接
+
+                while "CLEAR_TARGET" in rx_buf:
+                    idx = rx_buf.find("CLEAR_TARGET")
+                    end_idx = rx_buf.find("\n", idx)
+                    if end_idx == -1:
+                        break
+                    active_track_target = None
+                    tracking_pos_history = []
+                    log_event("TRACK", "Clear active target.")
+                    rx_buf = rx_buf[end_idx+1:]  # 2026-06-02 优化: 直接截到 end_idx 之后, 节省一次字符串拼接
+
+                while "$DONE$" in rx_buf:
+                    idx = rx_buf.find("$DONE$")
+                    end_idx = rx_buf.find("\n", idx)
+                    if end_idx != -1:
+                        pending_check_target = None
+                        active_track_target = None
+                        tracking_pos_history = []
+                        log_event("CHECK", "Legacy Done. Waiting next request.")
+                        rx_buf = rx_buf[end_idx+1:]  # 2026-06-02 优化: 直接截到 end_idx 之后, 节省一次字符串拼接
+                    else:
+                        break
+
                 if len(rx_buf) > 256:
                     last_newline = rx_buf.rfind("\n")
                     if last_newline != -1:
                         rx_buf = rx_buf[last_newline+1:]
                     else:
                         rx_buf = rx_buf[-128:]
+
+                # --- 移除 pending_check_target is None 时的 continue 拦截 ---
+                # 让视觉端持续寻找小车，时刻维护 tracking_pos_history
 
                 abs_sent = [False]
                 break_reason = [-1]
@@ -2758,18 +2983,21 @@ if __name__ == "__main__":
                 car_blue_blobs = []
                 car_green_used_fallback = [False]
                 car_blue_used_fallback = [False]
-                tracking_pos_history, last_abs_log_msg, last_abs_log_tick_ms, \
+                tracking_pos_history, pending_check_target, \
+                last_abs_log_msg, last_abs_log_tick_ms, \
                 last_car_status_flags, last_car_status_tick_ms = process_abs_tracking_frame(
                     img, map_corners, tracking_pos_history,
+                    active_track_target, pending_check_target,
                     last_abs_log_msg, last_abs_log_tick_ms,
                     last_car_status_flags, last_car_status_tick_ms,
-                    car_status_diag, abs_diag,
+                    car_status_diag, abs_diag, frame_capture_ms,
                     True, abs_sent, break_reason,
                     car_blob_rect_out=car_blob_rect,
                     car_green_blobs_out=car_green_blobs,
                     car_blue_blobs_out=car_blue_blobs,
                     car_green_fallback_out=car_green_used_fallback,
-                    car_blue_fallback_out=car_blue_used_fallback)
+                    car_blue_fallback_out=car_blue_used_fallback,
+                    frame_count=frame_count)
 
                 if abs_sent[0]:
                     abs_was_flowing = True
