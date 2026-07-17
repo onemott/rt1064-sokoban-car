@@ -2,9 +2,9 @@
 
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
-**Goal:** Require one newly sequenced ABS frame before every physical visual-guided move when post-check is disabled.
+**Goal:** Prefer one newly sequenced ABS frame before each physical visual-guided move, then continue with the current usable ABS after a 1500ms wait timeout when post-check is disabled.
 
-**Architecture:** Capture a local ABS sequence at each visual action entry, require a greater valid/fresh sequence under the post-check-disabled compile branch, then reuse the unchanged target calculation and odometry move path. Place the gate before every physical/fail-open entry and reuse existing polling and timeout constants.
+**Architecture:** Capture a local ABS sequence at each visual action entry and wait up to 1500ms for a greater valid/fresh sequence under the post-check-disabled compile branch. Preserve and consume the accepted new snapshot in the unchanged target calculation; on wait timeout, fall back to the original current-snapshot and odometry path.
 
 **Tech Stack:** C/C++, RT-Thread, ARMCLANG V6.24, Keil MDK, PowerShell.
 
@@ -19,9 +19,9 @@
 
 **Step 2:** Capture the first readable snapshot as the sequence baseline and continue without moving; require the later greater sequence to pass valid/parse/fresh checks.
 
-**Step 3:** Poll at `MOVE_OUTER_LOOP_DT_MS` until `snap.seq` is greater than the baseline; only then enter the unchanged target calculation and `pose_observer_reset()` path.
+**Step 3:** Poll at `MOVE_OUTER_LOOP_DT_MS`; when a qualified new snapshot arrives, retain it for the unchanged target calculation and `pose_observer_reset()` path.
 
-**Step 4:** Bound the wait with `VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS`; on timeout return a visual timeout without starting physical motion or odometry fail-open.
+**Step 4:** Bound the wait with `VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS`; on timeout continue through the original current ABS validation, visual anchoring, and odometry path.
 
 ### Task 2: Synchronize documentation
 
@@ -31,7 +31,7 @@
 - Add: `docs/plans/2026-07-17-visual-guide-premove-fresh-abs-design.md`
 - Add: `docs/plans/2026-07-17-visual-guide-premove-fresh-abs.md`
 
-**Step 1:** Update the macro comment so `0` clearly means no post-check plus one forced pre-move new frame.
+**Step 1:** Update the macro comment so `0` clearly means no post-check plus a bounded pre-move new-frame preference with current-ABS fallback.
 
 **Step 2:** Top-insert the behavior, preserved paths, timeout semantics, and build evidence in `CHANGELOG.md`.
 
