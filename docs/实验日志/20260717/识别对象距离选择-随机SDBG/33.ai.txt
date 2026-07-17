@@ -1,0 +1,19 @@
+sdbg_ai all
+[SDBG_AI] schema=v2 map=32:map_32 solved=1 frames=15 moves=14 truncated=0 planned_grid_distance=29
+[SDBG_AI] step=0/14 action=INIT obj=- move=S0 car=(5,1)->(5,1) obj_move=none delivered=0 delta=none boxes=$@(3,8):on:v0:r-,$@(8,3):on:v0:r-,$@(9,12):on:v0:r- bombs=*@(4,9),*@(10,11) targets=.@(3,12):v0:r-,.@(3,13):v0:r-,.@(7,7):v0:r- status=""
+[SDBG_AI] step=1/14 action=WAIT obj=- move=S0 car=(5,1)->(5,1) obj_move=none delivered=0 delta=none boxes=$@(3,8):on:v0:r-,$@(8,3):on:v0:r-,$@(9,12):on:v0:r- bombs=*@(4,9),*@(10,11) targets=.@(3,12):v0:r-,.@(3,13):v0:r-,.@(7,7):v0:r- status=""
+[SDBG_AI] step=2/14 action=MOVE obj=- move=D1 car=(5,1)->(6,1) obj_move=none delivered=0 delta=none boxes=$@(3,8):on:v0:r-,$@(8,3):on:v0:r-,$@(9,12):on:v0:r- bombs=*@(4,9),*@(10,11) targets=.@(3,12):v0:r-,.@(3,13):v0:r-,.@(7,7):v0:r- status=""
+[SDBG_AI] step=3/14 action=MOVE obj=- move=R8 car=(6,1)->(6,9) obj_move=none delivered=0 delta=none boxes=$@(3,8):on:v0:r-,$@(8,3):on:v0:r-,$@(9,12):on:v0:r- bombs=*@(4,9),*@(10,11) targets=.@(3,12):v0:r-,.@(3,13):v0:r-,.@(7,7):v0:r- status=""
+[SDBG_AI] step=4/14 action=PUSH_BOMB obj=* move=U2 car=(6,9)->(4,9) obj_move=*:(4,9)->(3,9) delivered=0 delta=bomb:(4,9)->(3,9) boxes=$@(3,8):on:v0:r-,$@(8,3):on:v0:r-,$@(9,12):on:v0:r- bombs=*@(3,9),*@(10,11) targets=.@(3,12):v0:r-,.@(3,13):v0:r-,.@(7,7):v0:r- status=""
+[SDBG_AI] step=5/14 action=PUSH_BOMB obj=* move=S0 car=(4,9)->(4,9) obj_move=*:(3,9)->(10,11) delivered=0 delta=bomb:(3,9)->(10,11);bomb_count:2->1;grid:(3,9)#>-,(3,10)#>-,(4,8)#>- boxes=$@(3,8):on:v0:r-,$@(8,3):on:v0:r-,$@(9,12):on:v0:r- bombs=*@(10,11) targets=.@(3,12):v0:r-,.@(3,13):v0:r-,.@(7,7):v0:r- status=""
+[SDBG_AI] step=6/14 action=WAIT obj=- move=S0 car=(4,9)->(4,9) obj_move=none delivered=0 delta=none boxes=$@(3,8):on:v0:r-,$@(8,3):on:v0:r-,$@(9,12):on:v0:r- bombs=*@(10,11) targets=.@(3,12):v0:r-,.@(3,13):v0:r-,.@(7,7):v0:r- status=""
+[SDBG_AI] step=7/14 action=MOVE obj=- move=D6 car=(4,9)->(10,9) obj_move=none delivered=0 delta=none boxes=$@(3,8):on:v0:r-,$@(8,3):on:v0:r-,$@(9,12):on:v0:r- bombs=*@(10,11) targets=.@(3,12):v0:r-,.@(3,13):v0:r-,.@(7,7):v0:r- status=""
+[SDBG_AI] step=8/14 action=PUSH_BOMB obj=* move=R2 car=(10,9)->(10,11) obj_move=*:(10,11)->(10,12) delivered=0 delta=bomb:(10,11)->(10,12) boxes=$@(3,8):on:v0:r-,$@(8,3):on:v0:r-,$@(9,12):on:v0:r- bombs=*@(10,12) targets=.@(3,12):v0:r-,.@(3,13):v0:r-,.@(7,7):v0:r- status=""
+[SDBG_AI] step=9/14 action=EXPLODE obj=* move=S0 car=(10,11)->(10,11) obj_move=*:removed delivered=1 delta=bomb_count:1->0;grid:(9,11)#>-,(10,12)#>- boxes=$@(3,8):on:v0:r-,$@(8,3):on:v0:r-,$@(9,12):on:v0:r- bombs=none targets=.@(3,12):v0:r-,.@(3,13):v0:r-,.@(7,7):v0:r- status=""
+[SDBG_AI] step=10/14 action=WAIT obj=- move=S0 car=(10,11)->(10,11) obj_move=none delivered=0 delta=none boxes=$@(3,8):on:v0:r-,$@(8,3):on:v0:r-,$@(9,12):on:v0:r- bombs=none targets=.@(3,12):v0:r-,.@(3,13):v0:r-,.@(7,7):v0:r- status=""
+[SDBG_AI] step=11/14 action=MOVE obj=- move=U1 car=(10,11)->(9,11) obj_move=none delivered=0 delta=none boxes=$@(3,8):on:v0:r-,$@(8,3):on:v0:r-,$@(9,12):on:v0:r- bombs=none targets=.@(3,12):v0:r-,.@(3,13):v0:r-,.@(7,7):v0:r- status=""
+[SDBG_AI] step=12/14 action=MOVE obj=- move=L8 car=(9,11)->(9,3) obj_move=none delivered=0 delta=none boxes=$@(3,8):on:v0:r-,$@(8,3):on:v0:r-,$@(9,12):on:v0:r- bombs=none targets=.@(3,12):v0:r-,.@(3,13):v0:r-,.@(7,7):v0:r- status=""
+[SDBG_AI] step=13/14 action=PUSH_BOX obj=$ move=U1 car=(9,3)->(8,3) obj_move=$:(8,3)->(7,3) delivered=0 delta=box:$:(8,3)->(7,3):on->on boxes=$@(3,8):on:v0:r-,$@(7,3):on:v0:r-,$@(9,12):on:v0:r- bombs=none targets=.@(3,12):v0:r-,.@(3,13):v0:r-,.@(7,7):v0:r- status=""
+[SDBG_AI] step=14/14 action=WAIT obj=- move=S0 car=(8,3)->(8,3) obj_move=none delivered=0 delta=none boxes=$@(3,8):on:v0:r-,$@(7,3):on:v0:r-,$@(9,12):on:v0:r- bombs=none targets=.@(3,12):v0:r-,.@(3,13):v0:r-,.@(7,7):v0:r- status=""
+msh >
+msh >

@@ -1,5 +1,33 @@
 # Changelog
 
+## 识别对象仅按车辆距离选择 - 2026-07-17
+
+### Changed
+
+- Semantic Phase 1 的 box/target 候选统一只按 car 到物体格的最短可行路径距离选择；距离
+  计算与 `watch/Path_Plan.c::object_identify()` 一致，临时排除候选物体自身。
+- 观察站位在物体候选之后独立规划，不再参与对象优先级；失败重试次数、box/target 类型、
+  ID、坐标、注册下标和沿途顺路观察均不再改变选物体结果。等距离仅保持输入注册顺序。
+- 保留原识别失败重试上限、识别成功/失败提交和 MCC 闭包链；
+  `apply_semantic_closure_inference()`、`reopen_semantic_closure_conflicts()` 及计数闭包实现未改。
+- 顶层 `AGENTS.md` 明确常规板端回归从当前注册表运行时随机抽图并记录实际样本，不再维护
+  长期固定测试地图集合；定向复测只用于定位已发现问题。
+
+### Verification
+
+- TDD RED 确认旧实现仍按观察站位路程/重试等字段排序且在不可观察候选上丢失物体距离；
+  GREEN 后 `python -m unittest discover -s tests -p 'test*.py'` 共 60 项通过，
+  `git diff --check` 通过，闭包实现区零差异。
+- ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 全量 Rebuild：
+  `Code=489032, RO=44552, RW=1100, ZI=2958260`，`0 Error(s), 0 Warning(s)`；
+  AXF SHA-256=`CA8FD8AE5D6FA498CF2320EEE1E115E661E94905C84795E4F0EECA312CCB1060`，
+  `RTT_HEAP=166416 B`。下载前确认 `BUZZER_MORSE_ENABLE=0`，烧录出现
+  `Erase Done`、`Programming Done`、`Application running`。
+- 从 47 图注册表现场随机抽取索引 `21,5,32,22,17`，未过滤或重抽：21、5、22、17
+  均完成求解、终态活动箱为 0 且回放不变量零违规，其中 21/5 实际覆盖 Semantic Phase 1；
+  索引 32 稳定复现历史已确认的 `MAP_INVALID/GREEDY_STUCK`，原始结果保留为 4/5，
+  不归类为本次识别选择回归。
+
 ## rount 通用路径规划移植实板收口 - 2026-07-17
 
 ### Changed
