@@ -8756,18 +8756,15 @@ bool SemanticSolver::semantic_build_improving_box_progress(
     const int dr4[4] = {-1, 1, 0, 0};
     const int dc4[4] = {0, 0, -1, 1};
     bool found = false;
+    int best_remaining = CLASSIC_INF_COST;
     int best_distance = CLASSIC_INF_COST;
     int best_score = CLASSIC_INF_COST;
     SubtaskResult best =
         {false, 0, -1, point(), SimpleVector<Action>(0), point()};
 
     for (int k = 0; k < 4; ++k) {
-        point next(box_pos.x + dr4[k], box_pos.y + dc4[k]);
         point push_from(box_pos.x - dr4[k], box_pos.y - dc4[k]);
-        if (heuristic(next, target_pos) >= heuristic(box_pos, target_pos) ||
-            is_wall(next.x, next.y) || is_occupied(next) ||
-            is_wall(push_from.x, push_from.y) || is_occupied(push_from) ||
-            is_box_deadlocked_for_target(next, target_pos)) {
+        if (is_wall(push_from.x, push_from.y) || is_occupied(push_from)) {
             continue;
         }
 
@@ -8792,30 +8789,50 @@ bool SemanticSolver::semantic_build_improving_box_progress(
             path.push_back(move);
         }
 
-        Action push;
-        push.type = ActionType::PUSH;
-        push.pos = next;
-        push.box_char = mapping[map_idx].box;
-        push.player_to = box_pos;
-        path.push_back(push);
+        point run_box = box_pos;
+        point run_player = push_from;
+        bool pushed = false;
+        while (true) {
+            point next(run_box.x + dr4[k], run_box.y + dc4[k]);
+            if (heuristic(next, target_pos) >= heuristic(run_box, target_pos) ||
+                is_wall(next.x, next.y) || is_occupied(next) ||
+                is_box_deadlocked_for_target(next, target_pos)) {
+                break;
+            }
+            if (!semantic_box_prefix_preserves_known_reachability(
+                    pending_tasks,
+                    map_idx,
+                    next,
+                    run_box,
+                    point(-1, -1),
+                    true)) {
+                break;
+            }
+
+            Action push;
+            push.type = ActionType::PUSH;
+            push.pos = next;
+            push.box_char = mapping[map_idx].box;
+            push.player_to = run_box;
+            path.push_back(push);
+            run_player = run_box;
+            run_box = next;
+            pushed = true;
+        }
+        if (!pushed) continue;
 
         SubtaskResult progress =
-            {true, mapping[map_idx].box, map_idx, next, path, box_pos};
-        if (!semantic_box_prefix_preserves_known_reachability(
-                pending_tasks,
-                map_idx,
-                next,
-                box_pos,
-                point(-1, -1),
-                true)) {
-            continue;
-        }
+            {true, mapping[map_idx].box, map_idx, run_box, path, run_player};
 
+        int remaining = heuristic(run_box, target_pos);
         int distance = score_vehicle_grid_distance(progress.path);
         int score = score_box_subtask_result(progress, box_pos, target_pos);
-        if (!found || distance < best_distance ||
-            (distance == best_distance && score < best_score)) {
+        if (!found || remaining < best_remaining ||
+            (remaining == best_remaining &&
+             (distance < best_distance ||
+              (distance == best_distance && score < best_score)))) {
             best = progress;
+            best_remaining = remaining;
             best_distance = distance;
             best_score = score;
             found = true;
@@ -8982,7 +8999,8 @@ bool SemanticSolver::select_phase2_box_task(const SimpleVector<int>& pending_tas
         CandidateEval chosen;
         evaluate_candidate(t, box_pos, full_res, false, &chosen);
 
-        if (box_pos.x >= 0 && t.target.x >= 0) {
+        if ((!chosen.valid || !chosen.sequence_feasible) &&
+            box_pos.x >= 0 && t.target.x >= 0) {
             SubtaskResult progress =
                 {false, 0, -1, point(), SimpleVector<Action>(0), point()};
             if (semantic_build_improving_box_progress(pending_tasks,
