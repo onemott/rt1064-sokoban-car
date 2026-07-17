@@ -26,6 +26,12 @@
 // 则明确报错退出，避免无限重试或把失败目标伪装成 verified。
 #define SEMANTIC_OBSERVE_MAX_RETRIES   3
 
+// Semantic identity closure:
+// - verified means the identity is available to planning.
+// - inferred distinguishes a uniquely deduced identity from a camera observation.
+// Closure only fills a unique multiset deficit after the complete identity
+// multiset is proven by one complete side or pair-count cardinality.
+
 // Phase 1 识别对象选择:
 // - 唯一排序键是车辆到物体格的最短可行路径距离；计算时临时排除物体自身。
 // - 观察站位只在对象选定后用于执行，不参与对象排序。
@@ -506,7 +512,8 @@ struct BoxEntry {
     point pos;
     bool active;
     bool show_id;
-    bool verified;     // New: Has been identified by camera
+    bool verified;     // Identity is known to planning
+    bool inferred;     // Identity came from unique closure, not camera observation
     char real_id;      // New: The actual ID ('A'-'J')
     bool obs_failed;   // 最近一次观察失败，允许后续降权重试
     uint8_t obs_attempts; // 已发生的失败次数
@@ -516,7 +523,8 @@ struct TargetEntry {
     char id;
     point pos;
     bool show_id;
-    bool verified;     // New: Has been identified by camera
+    bool verified;     // Identity is known to planning
+    bool inferred;     // Identity came from unique closure, not camera observation
     char real_id;      // New: The actual ID ('0'-'9')
     bool consumed;     // Semantic completion consumes the matching target
     bool obs_failed;   // 最近一次观察失败，允许后续降权重试
@@ -1093,6 +1101,8 @@ private:
                                                int target_slot_count[10]) const;
     bool semantic_verified_counts_closed() const;
     bool reopen_semantic_closure_conflicts();
+    bool apply_semantic_closure_inference();
+    bool mark_semantic_closure_inference(bool is_box, int index, char real_id);
     bool semantic_observation_retry_exhausted(bool is_box, int index) const;
     bool semantic_observation_pose_is_valid(point observe_pos,
                                             point object_pos) const;

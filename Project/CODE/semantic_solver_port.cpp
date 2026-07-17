@@ -2162,7 +2162,7 @@ void SemanticSolver::capture_replay_frame() const {
         frame.boxes[i].pos = boxes[i].pos;
         frame.boxes[i].active = boxes[i].active;
         frame.boxes[i].show_id = boxes[i].show_id;
-        frame.boxes[i].verified = boxes[i].verified;
+        frame.boxes[i].verified = boxes[i].verified && !boxes[i].inferred;
         frame.boxes[i].real_id = boxes[i].real_id;
     }
 
@@ -2171,7 +2171,7 @@ void SemanticSolver::capture_replay_frame() const {
         frame.targets[i].id = targets[i].id;
         frame.targets[i].pos = targets[i].pos;
         frame.targets[i].show_id = targets[i].show_id;
-        frame.targets[i].verified = targets[i].verified;
+        frame.targets[i].verified = targets[i].verified && !targets[i].inferred;
         frame.targets[i].real_id = targets[i].real_id;
         frame.targets[i].consumed = targets[i].consumed;
     }
@@ -2258,11 +2258,11 @@ void SemanticSolver::parse_map(const char* map_str) {
                     
                     if (ch >= 'A' && ch <= 'J') {
                         if (box_count < MAX_BOXES) {
-                            boxes[box_count++] = {ch, pos, true, true, false, 0, false, 0};
+                            boxes[box_count++] = {ch, pos, true, true, false, false, 0, false, 0};
                         }
                     } else if (ch >= '0' && ch <= '9') {
                         if (target_count < MAX_TARGETS) {
-                            targets[target_count++] = {ch, pos, true, false, 0, false, false, 0};
+                            targets[target_count++] = {ch, pos, true, false, false, 0, false, false, 0};
                         }
                     } else if (ch == '@') {
                         player = pos;
@@ -2270,12 +2270,12 @@ void SemanticSolver::parse_map(const char* map_str) {
                     } else if (ch == '.') {
                         char next_digit = '0' + target_count;
                         if (target_count < MAX_TARGETS && next_digit <= '9') {
-                            targets[target_count++] = {next_digit, pos, false, false, 0, false, false, 0};
+                            targets[target_count++] = {next_digit, pos, false, false, false, 0, false, false, 0};
                         }
                     } else if (ch == '$') {
                         char next_char = 'A' + box_count;
                         if (box_count < MAX_BOXES && next_char <= 'J') {
-                            boxes[box_count++] = {next_char, pos, true, false, false, 0, false, 0};
+                            boxes[box_count++] = {next_char, pos, true, false, false, false, 0, false, 0};
                         }
                     } else if (ch == '*') {
                         if (bomb_count < MAX_BOXES) {
@@ -6443,6 +6443,7 @@ bool SemanticSolver::reopen_semantic_closure_conflicts() {
         int slot = boxes[i].real_id - 'A';
         if (slot < 0 || slot >= 10 || !conflict_slot[slot]) continue;
         boxes[i].verified = false;
+        boxes[i].inferred = false;
         boxes[i].real_id = 0;
         boxes[i].show_id = false;
         boxes[i].obs_failed = false;
@@ -6454,6 +6455,7 @@ bool SemanticSolver::reopen_semantic_closure_conflicts() {
         int slot = targets[i].real_id - '0';
         if (slot < 0 || slot >= 10 || !conflict_slot[slot]) continue;
         targets[i].verified = false;
+        targets[i].inferred = false;
         targets[i].real_id = 0;
         targets[i].show_id = false;
         targets[i].obs_failed = false;
@@ -6465,6 +6467,149 @@ bool SemanticSolver::reopen_semantic_closure_conflicts() {
              reopened_boxes,
              reopened_targets);
     return reopened_boxes > 0 || reopened_targets > 0;
+}
+
+bool SemanticSolver::mark_semantic_closure_inference(bool is_box,
+                                                      int index,
+                                                      char real_id) {
+    if (index < 0) return false;
+    const bool valid_id = is_box
+                        ? (real_id >= 'A' && real_id <= 'J')
+                        : (real_id >= '0' && real_id <= '9');
+    if (!valid_id) return false;
+
+    if (is_box) {
+        if (index >= box_count || !boxes[index].active || boxes[index].verified) {
+            return false;
+        }
+        boxes[index].real_id = real_id;
+        boxes[index].verified = true;
+        boxes[index].inferred = true;
+        boxes[index].show_id = true;
+        boxes[index].obs_failed = false;
+        boxes[index].obs_attempts = 0;
+        return true;
+    }
+
+    if (index >= target_count || targets[index].consumed ||
+        targets[index].verified) {
+        return false;
+    }
+    targets[index].real_id = real_id;
+    targets[index].verified = true;
+    targets[index].inferred = true;
+    targets[index].show_id = true;
+    targets[index].obs_failed = false;
+    targets[index].obs_attempts = 0;
+    return true;
+}
+
+bool SemanticSolver::apply_semantic_closure_inference() {
+    int active_box_count = 0;
+    int available_target_count = 0;
+    int unverified_boxes = 0;
+    int unverified_targets = 0;
+    for (int i = 0; i < box_count; ++i) {
+        if (!boxes[i].active) continue;
+        ++active_box_count;
+        if (!boxes[i].verified) ++unverified_boxes;
+    }
+    for (int i = 0; i < target_count; ++i) {
+        if (targets[i].consumed) continue;
+        ++available_target_count;
+        if (!targets[i].verified) ++unverified_targets;
+    }
+    if (active_box_count <= 0 ||
+        active_box_count != available_target_count ||
+        (unverified_boxes == 0 && unverified_targets == 0)) {
+        return false;
+    }
+
+    int box_slot_count[10];
+    int target_slot_count[10];
+    if (!collect_verified_semantic_slot_counts(box_slot_count,
+                                               target_slot_count)) {
+        return false;
+    }
+
+    int full_multiset[10] = {0};
+    bool multiset_known = false;
+    if (unverified_boxes == 0) {
+        memcpy(full_multiset, box_slot_count, sizeof(full_multiset));
+        multiset_known = true;
+    } else if (unverified_targets == 0) {
+        memcpy(full_multiset, target_slot_count, sizeof(full_multiset));
+        multiset_known = true;
+    } else {
+        int confirmed_total = 0;
+        for (int k = 0; k < 10; ++k) {
+            full_multiset[k] = box_slot_count[k] > target_slot_count[k]
+                             ? box_slot_count[k]
+                             : target_slot_count[k];
+            confirmed_total += full_multiset[k];
+        }
+        multiset_known = confirmed_total == active_box_count;
+    }
+    if (!multiset_known) return false;
+
+    for (int k = 0; k < 10; ++k) {
+        if (box_slot_count[k] > full_multiset[k] ||
+            target_slot_count[k] > full_multiset[k]) {
+            return false;
+        }
+    }
+
+    bool changed = false;
+    if (unverified_boxes > 0) {
+        int missing_slots = 0;
+        int missing_slot = -1;
+        int missing_total = 0;
+        for (int k = 0; k < 10; ++k) {
+            int missing = full_multiset[k] - box_slot_count[k];
+            if (missing <= 0) continue;
+            ++missing_slots;
+            missing_slot = k;
+            missing_total += missing;
+        }
+        if (missing_slots == 1 && missing_total == unverified_boxes) {
+            for (int i = 0; i < box_count; ++i) {
+                if (!boxes[i].active || boxes[i].verified) continue;
+                if (mark_semantic_closure_inference(
+                        true, i, (char)('A' + missing_slot))) {
+                    SDBG_LOG("[OBS-CLOSURE] infer box[%d]=%c source=unique-multiset\n",
+                             i,
+                             (char)('A' + missing_slot));
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    if (unverified_targets > 0) {
+        int missing_slots = 0;
+        int missing_slot = -1;
+        int missing_total = 0;
+        for (int k = 0; k < 10; ++k) {
+            int missing = full_multiset[k] - target_slot_count[k];
+            if (missing <= 0) continue;
+            ++missing_slots;
+            missing_slot = k;
+            missing_total += missing;
+        }
+        if (missing_slots == 1 && missing_total == unverified_targets) {
+            for (int i = 0; i < target_count; ++i) {
+                if (targets[i].consumed || targets[i].verified) continue;
+                if (mark_semantic_closure_inference(
+                        false, i, (char)('0' + missing_slot))) {
+                    SDBG_LOG("[OBS-CLOSURE] infer target[%d]=%c source=unique-multiset\n",
+                             i,
+                             (char)('0' + missing_slot));
+                    changed = true;
+                }
+            }
+        }
+    }
+    return changed;
 }
 
 bool SemanticSolver::semantic_observation_retry_exhausted(bool is_box, int index) const {
@@ -6514,6 +6659,7 @@ bool SemanticSolver::mark_semantic_observation_success(bool is_box, int index,
     if (is_box) {
         boxes[index].real_id = real_id;
         boxes[index].verified = true;
+        boxes[index].inferred = false;
         boxes[index].show_id = true;
         boxes[index].obs_failed = false;
         boxes[index].obs_attempts = 0;
@@ -6522,6 +6668,7 @@ bool SemanticSolver::mark_semantic_observation_success(bool is_box, int index,
 
     targets[index].real_id = real_id;
     targets[index].verified = true;
+    targets[index].inferred = false;
     targets[index].show_id = true;
     targets[index].obs_failed = false;
     targets[index].obs_attempts = 0;
@@ -6534,6 +6681,7 @@ void SemanticSolver::mark_semantic_observation_failure(bool is_box, int index) {
     if (is_box) {
         if (index >= box_count) return;
         boxes[index].verified = false;
+        boxes[index].inferred = false;
         boxes[index].real_id = 0;
         boxes[index].show_id = false;
         boxes[index].obs_failed = true;
@@ -6544,6 +6692,7 @@ void SemanticSolver::mark_semantic_observation_failure(bool is_box, int index) {
     if (index >= target_count) return;
     if (targets[index].consumed) return;
     targets[index].verified = false;
+    targets[index].inferred = false;
     targets[index].real_id = 0;
     targets[index].show_id = false;
     targets[index].obs_failed = true;
@@ -16327,6 +16476,7 @@ void SemanticSolver::solve_impl() {
         while(true) {
             if (!dry_run && !g_demo_enabled) { SDBG_LOG("[OBS-P1] demo disabled, abort Phase 1\n"); stage_abort("phase1"); return; }
 
+            apply_semantic_closure_inference();
             ObservationPlan plan;
             if (!plan_next_semantic_observation(&plan) || !plan.exists) {
                 if (!semantic_verified_counts_closed()) {
@@ -16608,6 +16758,7 @@ void SemanticSolver::solve_impl() {
                     stage_abort("phase1");
                     return;
                 }
+                apply_semantic_closure_inference();
                 ++phase1_observed_count;
                 solver_log("ID: %c", incoming_id);
                 rt_snprintf(last_action_status, sizeof(last_action_status), "P1 ID: %c", incoming_id);
