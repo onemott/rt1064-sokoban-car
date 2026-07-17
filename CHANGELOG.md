@@ -1,5 +1,32 @@
 # Changelog
 
+## Semantic 识别确认站位闭环 - 2026-07-17
+
+### Fixed
+
+- 删除 MCC 合成 ID、干跑批量真值写入和遗留 `skip_inference` 三类无物理观察即可把对象
+  置为 `verified` 的入口；不再根据已观察计数推断未观察对象。
+- Semantic 成功确认收口为单一入口，统一校验 ID 类型、对象有效性、车辆当前格等于计划
+  观察格，且车辆与对象曼哈顿距离为 1。Phase 0、Phase 1 和炸弹推前顺路识别在请求相机
+  前也使用同一站位守卫。
+- 保留真实观测计数闭合的 Phase 2 硬闸和冲突重开逻辑；物体距离选择、运动控制与参数、
+  炸弹规划、推箱规划和执行器均未修改。
+- SDBG 回放验收新增语义 `v0 -> v1` 不变量，拒绝单帧批量确认及动作起终点均未邻接对象
+  的远程确认，并兼容确认后立即离开观察格的合法帧时序。
+
+### Verification
+
+- TDD RED 后 GREEN；`python -m unittest discover -s tests -p "test_*.py"` 共 66 项通过，
+  `git diff --check` 通过。
+- ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 全量 Rebuild：
+  `Code=486816, RO=44644, RW=1100, ZI=2958260`，`0 Error(s), 0 Warning(s)`；
+  AXF SHA-256=`36BC326FC907A6F23D640546222350716AB37883938E4F6CCC4A15B7D5D39733`。
+- 下载前确认 `BUZZER_MORSE_ENABLE=0`、`SDBG_ENABLED=1`、`RTT_LOG_ENABLED=0`；烧录包含
+  `Erase Done`、`Programming Done`、`Application running`。
+- COM12@115200 定向复测索引 1，并从当前板端 Semantic 注册表现场随机抽取
+  `10,37,45,21`，未过滤或重抽。5/5 求解完成、终态活动箱为 0；共 32 次语义确认转换，
+  批量确认帧和非法站位确认均为 0，其他回放不变量亦零违规。
+
 ## Classic 联合优化推箱顺序与目标对应 - 2026-07-17
 
 ### Changed

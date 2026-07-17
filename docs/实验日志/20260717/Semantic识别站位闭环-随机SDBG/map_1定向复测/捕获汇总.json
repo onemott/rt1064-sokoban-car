@@ -1,0 +1,49 @@
+{
+  "port": "COM12",
+  "baud": 115200,
+  "ai_canonical_format": "delimited-v3",
+  "started_at": "2026-07-17T16:24:09+0800",
+  "maps": [
+    {
+      "index": 1,
+      "load_ok": true,
+      "solve_ended": true,
+      "info_ok": true,
+      "ai_ok": true,
+      "ai_canonical_ok": true,
+      "ai_map_index": 1,
+      "ai_sha256": "2065A1B7F417995F604F52883D614E4D2B079271E07D6CD74BDD8926D0484987",
+      "solved": "YES",
+      "active_boxes_final": 0,
+      "wall_seconds": 8.949,
+      "elapsed_ms": 2951,
+      "frames": 130,
+      "moves": 129,
+      "abnormal_markers": [],
+      "car_box_overlap_count": 0,
+      "vehicle_grid_distance": 152,
+      "vehicle_grid_distance_source": "solver_plan_v2",
+      "map_dimensions": {
+        "rows": 12,
+        "cols": 16
+      },
+      "replay_invariant_metrics": {
+        "frames_checked": 129,
+        "pushed_object_change_frames": 41,
+        "multi_object_change_frames": 0,
+        "max_pushed_objects_changed": 1,
+        "explode_frames": 2,
+        "invalid_explode_frames": 0,
+        "wall_delta_frames": 2,
+        "invalid_wall_delta_frames": 0,
+        "discontinuous_vehicle_frames": 0,
+        "semantic_verification_transitions": 8,
+        "multi_semantic_verification_frames": 0,
+        "invalid_semantic_verifications": 0
+      },
+      "replay_invariant_violations": []
+    }
+  ],
+  "preflight_ok": true,
+  "finished_at": "2026-07-17T16:24:22+0800"
+}

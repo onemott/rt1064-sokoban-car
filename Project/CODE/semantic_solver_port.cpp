@@ -6477,26 +6477,55 @@ bool SemanticSolver::semantic_observation_retry_exhausted(bool is_box, int index
     return targets[index].obs_attempts >= SEMANTIC_OBSERVE_MAX_RETRIES;
 }
 
-void SemanticSolver::mark_semantic_observation_success(bool is_box, int index, char real_id) {
-    if (index < 0) return;
+bool SemanticSolver::semantic_observation_pose_is_valid(point observe_pos,
+                                                        point object_pos) const {
+    return player == observe_pos &&
+           abs(player.x - object_pos.x) + abs(player.y - object_pos.y) == 1;
+}
+
+bool SemanticSolver::mark_semantic_observation_success(bool is_box, int index,
+                                                       char real_id,
+                                                       point observe_pos) {
+    if (index < 0) return false;
+
+    const bool valid_id = is_box
+                        ? (real_id >= 'A' && real_id <= 'J')
+                        : (real_id >= '0' && real_id <= '9');
+    if (!valid_id) return false;
+
+    point object_pos(-1, -1);
+    if (is_box) {
+        if (index >= box_count || !boxes[index].active) return false;
+        object_pos = boxes[index].pos;
+    } else {
+        if (index >= target_count || targets[index].consumed) return false;
+        object_pos = targets[index].pos;
+    }
+    if (!semantic_observation_pose_is_valid(observe_pos, object_pos)) {
+        SDBG_LOG("[OBS-GUARD] reject semantic ID type=%s idx=%d player=(%d,%d) observe=(%d,%d) object=(%d,%d)\n",
+                 is_box ? "box" : "target",
+                 index,
+                 player.x + 1, player.y + 1,
+                 observe_pos.x + 1, observe_pos.y + 1,
+                 object_pos.x + 1, object_pos.y + 1);
+        return false;
+    }
 
     if (is_box) {
-        if (index >= box_count) return;
         boxes[index].real_id = real_id;
         boxes[index].verified = true;
         boxes[index].show_id = true;
         boxes[index].obs_failed = false;
         boxes[index].obs_attempts = 0;
-        return;
+        return true;
     }
 
-    if (index >= target_count) return;
-    if (targets[index].consumed) return;
     targets[index].real_id = real_id;
     targets[index].verified = true;
     targets[index].show_id = true;
     targets[index].obs_failed = false;
     targets[index].obs_attempts = 0;
+    return true;
 }
 
 void SemanticSolver::mark_semantic_observation_failure(bool is_box, int index) {
@@ -6531,311 +6560,8 @@ bool SemanticSolver::semantic_has_unverified_objects() const {
     return false;
 }
 
-bool SemanticSolver::apply_semantic_closure_inference() {
-#if !ENABLE_SEMANTIC_OBSERVE_SKIP
-    // SKIP=0: never synthesize IDs; observe every object.
-    return false;
-#else
-    int active_box_count = 0;
-    int available_target_count = 0;
-    for (int i = 0; i < box_count; ++i) {
-        if (boxes[i].active) ++active_box_count;
-    }
-    for (int i = 0; i < target_count; ++i) {
-        if (!targets[i].consumed) ++available_target_count;
-    }
-    if (active_box_count <= 0 || active_box_count != available_target_count) {
-        return false;
-    }
-
-    int box_slot_count[10];
-    int target_slot_count[10];
-    if (!collect_verified_semantic_slot_counts(box_slot_count, target_slot_count)) {
-        return false;
-    }
-
-    int unverified_boxes = 0;
-    for (int i = 0; i < box_count; ++i) {
-        if (boxes[i].active && !boxes[i].verified) {
-            ++unverified_boxes;
-        }
-    }
-
-    int unverified_targets = 0;
-    for (int i = 0; i < target_count; ++i) {
-        if (!targets[i].consumed && !targets[i].verified) {
-            ++unverified_targets;
-        }
-    }
-
-    // Already fully verified: nothing to synthesize.
-    if (unverified_boxes == 0 && unverified_targets == 0) {
-        return false;
-    }
-
-    bool observed_counts_closed = true;
-    for (int k = 0; k < 10; ++k) {
-        if (box_slot_count[k] != target_slot_count[k]) {
-            observed_counts_closed = false;
-            break;
-        }
-    }
-
-    // R2 residual pair: last 1 box + 1 target with balanced observed slot counts.
-    // (Old 2n-1 observed_total gate was unreachable when u_b=u_t=1.)
-    if (observed_counts_closed &&
-        unverified_boxes == 1 &&
-        unverified_targets == 1) {
-        int residual_box = -1;
-        int residual_target = -1;
-
-        for (int i = 0; i < box_count; ++i) {
-            if (boxes[i].active && !boxes[i].verified) {
-                residual_box = i;
-                break;
-            }
-        }
-        for (int i = 0; i < target_count; ++i) {
-            if (!targets[i].consumed && !targets[i].verified) {
-                residual_target = i;
-                break;
-            }
-        }
-        if (residual_box < 0 || residual_target < 0) {
-            return false;
-        }
-
-        bool used_slot[10] = {0};
-        for (int k = 0; k < 10; ++k) {
-            used_slot[k] = (box_slot_count[k] > 0 || target_slot_count[k] > 0);
-        }
-
-        int synth_slot = 0;
-        while (synth_slot < 10 && used_slot[synth_slot]) {
-            ++synth_slot;
-        }
-        if (synth_slot >= 10) {
-            SDBG_LOG("[OBS-CLOSURE] cannot infer final residual pair: no unused synthetic slot\n");
-            return false;
-        }
-
-        mark_semantic_observation_success(true, residual_box, (char)('A' + synth_slot));
-        mark_semantic_observation_success(false, residual_target, (char)('0' + synth_slot));
-        SDBG_LOG("[OBS-CLOSURE] R2 residual pair box[%d]<->target[%d] as %c/%c\n",
-                 residual_box,
-                 residual_target,
-                 (char)('A' + synth_slot),
-                 (char)('0' + synth_slot));
-        return true;
-    }
-
-    // R3 one-side multiset pin: a fully-observed side uniquely determines M.
-    // Only force the other side when the remaining mass sits on exactly one slot.
-    auto force_unverified_boxes_to_slot = [&](int slot) -> bool {
-        if (slot < 0 || slot >= 10 || unverified_boxes <= 0) return false;
-        bool changed = false;
-        for (int i = 0; i < box_count; ++i) {
-            if (!boxes[i].active || boxes[i].verified) continue;
-            mark_semantic_observation_success(true, i, (char)('A' + slot));
-            SDBG_LOG("[OBS-CLOSURE] R3 pin box[%d] as %c (targets fully observed)\n",
-                     i, (char)('A' + slot));
-            changed = true;
-        }
-        return changed;
-    };
-    auto force_unverified_targets_to_slot = [&](int slot) -> bool {
-        if (slot < 0 || slot >= 10 || unverified_targets <= 0) return false;
-        bool changed = false;
-        for (int i = 0; i < target_count; ++i) {
-            if (targets[i].consumed || targets[i].verified) continue;
-            mark_semantic_observation_success(false, i, (char)('0' + slot));
-            SDBG_LOG("[OBS-CLOSURE] R3 pin target[%d] as %c (boxes fully observed)\n",
-                     i, (char)('0' + slot));
-            changed = true;
-        }
-        return changed;
-    };
-
-    if (unverified_targets == 0 && unverified_boxes > 0) {
-        // M[k] = target_slot_count[k] exactly.
-        int missing_slots = 0;
-        int missing_slot = -1;
-        int missing_total = 0;
-        for (int k = 0; k < 10; ++k) {
-            int missing = target_slot_count[k] - box_slot_count[k];
-            if (missing <= 0) continue;
-            ++missing_slots;
-            missing_slot = k;
-            missing_total += missing;
-        }
-        if (missing_total == unverified_boxes && missing_slots == 1) {
-            return force_unverified_boxes_to_slot(missing_slot);
-        }
-    }
-
-    if (unverified_boxes == 0 && unverified_targets > 0) {
-        int missing_slots = 0;
-        int missing_slot = -1;
-        int missing_total = 0;
-        for (int k = 0; k < 10; ++k) {
-            int missing = box_slot_count[k] - target_slot_count[k];
-            if (missing <= 0) continue;
-            ++missing_slots;
-            missing_slot = k;
-            missing_total += missing;
-        }
-        if (missing_total == unverified_targets && missing_slots == 1) {
-            return force_unverified_targets_to_slot(missing_slot);
-        }
-    }
-
-    // R1 pair-count: sum(max(b,t)) == n pins the full multiset.
-    int pair_count[10];
-    int confirmed_total = 0;
-    for (int k = 0; k < 10; ++k) {
-        pair_count[k] = (box_slot_count[k] > target_slot_count[k])
-                        ? box_slot_count[k] : target_slot_count[k];
-        confirmed_total += pair_count[k];
-    }
-
-    // If the observed count closure has not covered all pairs yet, there may be
-    // unseen pair types. Inferring now would guess from absence, which is unsafe.
-    if (confirmed_total != active_box_count) {
-        return false;
-    }
-
-    bool changed = false;
-
-    if (unverified_boxes > 0) {
-        int missing_slots = 0;
-        int missing_slot = -1;
-        int missing_total = 0;
-        for (int k = 0; k < 10; ++k) {
-            int missing = pair_count[k] - box_slot_count[k];
-            if (missing <= 0) continue;
-            missing_slots++;
-            missing_slot = k;
-            missing_total += missing;
-        }
-        if (missing_total == unverified_boxes && missing_slots == 1) {
-            for (int i = 0; i < box_count; ++i) {
-                if (!boxes[i].active || boxes[i].verified) continue;
-                mark_semantic_observation_success(true, i, (char)('A' + missing_slot));
-                SDBG_LOG("[OBS-CLOSURE] R1 pair-count box[%d] as %c\n",
-                         i, (char)('A' + missing_slot));
-                changed = true;
-            }
-        }
-    }
-
-    if (unverified_targets > 0) {
-        int missing_slots = 0;
-        int missing_slot = -1;
-        int missing_total = 0;
-        for (int k = 0; k < 10; ++k) {
-            int missing = pair_count[k] - target_slot_count[k];
-            if (missing <= 0) continue;
-            missing_slots++;
-            missing_slot = k;
-            missing_total += missing;
-        }
-        if (missing_total == unverified_targets && missing_slots == 1) {
-            for (int i = 0; i < target_count; ++i) {
-                if (targets[i].consumed || targets[i].verified) continue;
-                mark_semantic_observation_success(false, i, (char)('0' + missing_slot));
-                SDBG_LOG("[OBS-CLOSURE] R1 pair-count target[%d] as %c\n",
-                         i, (char)('0' + missing_slot));
-                changed = true;
-            }
-        }
-    }
-
-    return changed;
-#endif /* ENABLE_SEMANTIC_OBSERVE_SKIP */
-}
-
-bool SemanticSolver::infer_closure_unique_semantic_slots(bool infer_box_slot,
-                                                         bool infer_target_slot,
-                                                         int* inferred_box_idx,
-                                                         int* inferred_target_idx) const {
-    // Phase 1 must observe the remaining IDs instead of assuming that the last
-    // unobserved box and target are a pair.
-    (void)infer_box_slot;
-    (void)infer_target_slot;
-    if (inferred_box_idx) *inferred_box_idx = -1;
-    if (inferred_target_idx) *inferred_target_idx = -1;
-    return false;
-
-#if 0
-    if (!infer_box_slot && !infer_target_slot) return false;
-    if (infer_box_slot && !inferred_box_idx) return false;
-    if (infer_target_slot && !inferred_target_idx) return false;
-    if (inferred_box_idx) *inferred_box_idx = -1;
-    if (inferred_target_idx) *inferred_target_idx = -1;
-
-    int active_box_count = 0;
-    for (int i = 0; i < box_count; ++i) {
-        if (boxes[i].active) ++active_box_count;
-    }
-    if (active_box_count <= 0 || active_box_count != target_count || active_box_count > 10) {
-        return false;
-    }
-
-    int box_slot_count[10];
-    int target_slot_count[10];
-    if (!collect_verified_semantic_slot_counts(box_slot_count, target_slot_count)) {
-        return false;
-    }
-
-    bool closure_slot[10] = {0};
-    int closure_count = 0;
-    for (int k = 0; k < 10; ++k) {
-        if (box_slot_count[k] > 0 || target_slot_count[k] > 0) {
-            closure_slot[k] = true;
-            ++closure_count;
-        }
-    }
-    // 闁糕晞妗ㄧ花顒勬儎閸涘﹥绨氶悷娆忓€搁惂鍌炴儍閸曨垱锛旈柛鏍ф噹閸ㄧ晫鈧鐔槐浼存煀瀹ュ拋鍤犻悷娆忓???letter闁愁偅濡縤git 闁搞儱鎼悾楣冩晬?
-    // 閻熸瑥鍊搁惂鍌炲礆妫颁胶顏???slot 闁汇劌瀚鍫⑩偓娑欏姇濮樸劑寮冲Δ鍐︿粵閻庣數鎳撶花鏌ユ儎椤旂晫鍨奸悗娑櫭﹢顏堟晬閸繂鍐€濞戞柨顑勭€规娊鎮炵拋鍦???
-    // confirmed[k] = max(缂佺姾绮鹃～鍥┾偓鐢靛枑??? 闁烩晩鍠楅悥锝囨喆閸屾氨妾???
-    // ???sum(confirmed[k]) == active_box_count 闁哄啳顔愮槐婵嬪箥閳ь剟寮?real_id ???
-    // 闁轰椒鍗抽崳娲礆閸℃顏寸€瑰憡褰冮悾顒勫礂閵娧€鈧鈧鐔槐婵嬪礈閳衡偓缂嶆垿寮甸鍥舵綆閻庣數鍠撴晶鍧楀传娴ｇ璁查梺顐ｄ亢缁诲啴骞掗幒妤佺彑婵炲娲樼敮褰掑棘椤撴壕鍋?
-    int total_confirmed = 0;
-    for (int k = 0; k < 10; ++k) {
-        int conf = (box_slot_count[k] > target_slot_count[k])
-                   ? box_slot_count[k] : target_slot_count[k];
-        total_confirmed += conf;
-    }
-    if (total_confirmed < active_box_count) return false;
-
-    int box_candidate = -1;
-    int target_candidate = -1;
-    for (int k = 0; k < 10; ++k) {
-        if (!closure_slot[k]) continue;
-        int confirmed = (box_slot_count[k] > target_slot_count[k])
-                        ? box_slot_count[k] : target_slot_count[k];
-        if (infer_box_slot && box_slot_count[k] < confirmed) {
-            if (box_candidate >= 0) return false;
-            box_candidate = k;
-        }
-        if (infer_target_slot && target_slot_count[k] < confirmed) {
-            if (target_candidate >= 0) return false;
-            target_candidate = k;
-        }
-    }
-
-    if (infer_box_slot && box_candidate < 0) return false;
-    if (infer_target_slot && target_candidate < 0) return false;
-    if (inferred_box_idx) *inferred_box_idx = box_candidate;
-    if (inferred_target_idx) *inferred_target_idx = target_candidate;
-    return true;
-#endif
-}
-
 bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
     if (!plan) return false;
-
-    apply_semantic_closure_inference();
 
     ObservationPlan best_plan;
     bool has_best = false;
@@ -7053,7 +6779,7 @@ bool SemanticSolver::semantic_find_enroute_observation(const ObservationPlan& pl
                                                        int* out_path_index,
                                                        int* out_near_dist) {
     if (!out_plan) return false;
-    if (!plan.exists || !plan.reachable || plan.skip_inference) return false;
+    if (!plan.exists || !plan.reachable) return false;
     if (plan.path.size <= 1) return false;
 
     ObservationPlan best_obj_plan;
@@ -10928,6 +10654,15 @@ bool SemanticSolver::execute_bomb_route(const BombRouteSelection& route,
             point object_pos = observe_is_box
                              ? boxes[observe_index].pos
                              : targets[observe_index].pos;
+            if (!semantic_observation_pose_is_valid(observe_pos, object_pos)) {
+                SDBG_LOG("[ROLL-OBS] reject invalid pose type=%s idx=%d player=(%d,%d) observe=(%d,%d) object=(%d,%d)\n",
+                         observe_is_box ? "box" : "target",
+                         observe_index,
+                         player.x + 1, player.y + 1,
+                         observe_pos.x + 1, observe_pos.y + 1,
+                         object_pos.x + 1, object_pos.y + 1);
+                return false;
+            }
             bool timeout = false;
             bool switch_timeout = false;
             char observed_id = 0;
@@ -10995,9 +10730,12 @@ bool SemanticSolver::execute_bomb_route(const BombRouteSelection& route,
                          timeout ? 1 : 0,
                          (observed_id >= 32 && observed_id < 127) ? observed_id : '?');
             } else {
-                mark_semantic_observation_success(observe_is_box,
-                                                  observe_index,
-                                                  observed_id);
+                if (!mark_semantic_observation_success(observe_is_box,
+                                                       observe_index,
+                                                       observed_id,
+                                                       observe_pos)) {
+                    return false;
+                }
                 SDBG_LOG("[ROLL-OBS] reason=bomb-prepush accepted type=%s id=%c idx=%d observe=(%d,%d) prefix_actions=%d\n",
                          observe_is_box ? "box" : "target",
                          observed_id,
@@ -15984,31 +15722,6 @@ bool SemanticSolver::simulate_phase0_observation() {
     return true;
 }
 
-void SemanticSolver::prepare_dry_run_identification() {
-    if (game_mode != 0) {  // Semantic 婵☆垪鈧磭纭€闁挎稑婀憀assic ???infer_mapping???
-        // ???id 閻庢稒顨嗛宀勫箳閵娿儺鍤?real_id闁挎稑鐗婅啯???Phase 1 閻犲洤妫楅崺鍡欑磼閹惧浜???
-        for (int i = 0; i < box_count; i++) {
-            if (boxes[i].active) {
-                mark_semantic_observation_success(true, i, boxes[i].id);  // id 閻庢稒锚閸嬪秹鎯冮崟顒佇?A-J
-            }
-        }
-        for (int i = 0; i < target_count; i++) {
-            mark_semantic_observation_success(false, i, targets[i].id);  // id 閻庢稒锚閸嬪秹鎯冮崟顒佇?0-9
-        }
-        if (debug_stats) SDBG_LOG("[SOLVER] dry_run: simulated Phase 1 identification from map chars\n");
-    } else {
-        // Classic 婵☆垪鈧磭纭€闁挎稒纰嶉悥锝囨媼?verified 闁告鍟胯ぐ鏌ユ晬鐎涚挵ase 2 濞达綀娉???infer_mapping() 缂備焦鎸???
-        for (int i = 0; i < box_count; i++) {
-            if (boxes[i].active) {
-                boxes[i].verified = true;
-                boxes[i].obs_failed = false;
-                boxes[i].obs_attempts = 0;
-            }
-        }
-        if (debug_stats) SDBG_LOG("[SOLVER] dry_run: marked all boxes verified for Classic mode\n");
-    }
-}
-
 void SemanticSolver::solve() {
     solve_impl();
 
@@ -16343,6 +16056,17 @@ void SemanticSolver::solve_impl() {
                     stage_abort("phase0");
                     return;
                 }
+                if (!semantic_observation_pose_is_valid(best_neighbor, nearest_box)) {
+                    solver_log("Phase 0 invalid observation pose");
+                    rt_snprintf(last_action_status, sizeof(last_action_status),
+                                "Phase0 invalid obs pose");
+                    SDBG_LOG("[OBS-P0] reject invalid pose player=(%d,%d) observe=(%d,%d) object=(%d,%d)\n",
+                             player.x + 1, player.y + 1,
+                             best_neighbor.x + 1, best_neighbor.y + 1,
+                             nearest_box.x + 1, nearest_box.y + 1);
+                    stage_abort("phase0");
+                    return;
+                }
                 
                 if (g_manual_debug_enabled && g_manual_pause_mode == SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE) {
                     g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_STEPWISE;
@@ -16426,7 +16150,12 @@ void SemanticSolver::solve_impl() {
                     } else if (incoming_id >= 'A' && incoming_id <= 'J') {
                         solver_log("REQ:ID -> '%c'. Mode = Semantic", incoming_id);
                         game_mode = 1;
-                        mark_semantic_observation_success(true, target_idx, incoming_id);
+                        if (!mark_semantic_observation_success(true, target_idx,
+                                                               incoming_id,
+                                                               best_neighbor)) {
+                            stage_abort("phase0");
+                            return;
+                        }
                         rt_kprintf("[PHASE0] REQ:ID='%c' => Semantic with concrete box id\n", incoming_id);
                     } else if (incoming_id == 'N') {
                         solver_log("REQ:ID -> 'N' (background). Mode = Classic");
@@ -16456,7 +16185,12 @@ void SemanticSolver::solve_impl() {
                         if (target_idx >= 0 && target_idx < box_count) {
                             if (has_semantic_id) {
                                 char sim_id = boxes[target_idx].id;
-                                mark_semantic_observation_success(true, target_idx, sim_id);
+                                if (!mark_semantic_observation_success(true, target_idx,
+                                                                       sim_id,
+                                                                       best_neighbor)) {
+                                    stage_abort("phase0");
+                                    return;
+                                }
                                 solver_log("dry_run Phase0: simulated box %c at (%d,%d)", sim_id,
                                            boxes[target_idx].pos.x + 1, boxes[target_idx].pos.y + 1);
                             } else {
@@ -16644,39 +16378,6 @@ void SemanticSolver::solve_impl() {
                 }
             }
 
-            if (plan.skip_inference) {
-                if (plan.synth_box && plan.box_index >= 0 && plan.box_index < box_count) {
-                    mark_semantic_observation_success(true, plan.box_index, plan.synthetic_box_real_id);
-                    ++phase1_observed_count;
-                }
-                if (plan.synth_target && plan.target_index >= 0 && plan.target_index < target_count) {
-                    mark_semantic_observation_success(false, plan.target_index, plan.synthetic_target_real_id);
-                    ++phase1_observed_count;
-                }
-
-                if (plan.synth_box && plan.synth_target) {
-                    PRINT_MSG("Skip-Pair Box %c <-> Tgt %c (syn %c/%c)\n",
-                              boxes[plan.box_index].id,
-                              targets[plan.target_index].id,
-                              boxes[plan.box_index].real_id,
-                              targets[plan.target_index].real_id);
-                } else if (plan.synth_target) {
-                    PRINT_MSG("Skip-Target Tgt %c (syn %c)\n",
-                              targets[plan.target_index].id,
-                              targets[plan.target_index].real_id);
-                } else if (plan.synth_box) {
-                    PRINT_MSG("Skip-Box Box %c (syn %c)\n",
-                              boxes[plan.box_index].id,
-                              boxes[plan.box_index].real_id);
-                }
-                capture_replay_frame();
-                print_grid();
-                apply_semantic_closure_inference();
-                semantic_try_interleaved_progress("phase1-skip-inference",
-                                                  true);
-                continue;
-            }
-
             bool is_box = (plan.type == ObservationTargetType::BOX);
             int target_idx = plan.index;
             point target_pos = plan.target_pos;
@@ -16773,6 +16474,20 @@ void SemanticSolver::solve_impl() {
                 stage_abort("phase1");
                 return;
             }
+            if (!semantic_observation_pose_is_valid(plan.observe_pos, target_pos)) {
+                solver_log("Phase 1 invalid observation pose for %s at (%d,%d)",
+                           is_box ? "box" : "target",
+                           target_pos.x + 1, target_pos.y + 1);
+                rt_snprintf(last_action_status, sizeof(last_action_status),
+                            "P1 invalid obs pose");
+                SDBG_LOG("[OBS-P1] reject invalid pose type=%s player=(%d,%d) observe=(%d,%d) object=(%d,%d)\n",
+                         observation_plan_type_name(is_box),
+                         player.x + 1, player.y + 1,
+                         plan.observe_pos.x + 1, plan.observe_pos.y + 1,
+                         target_pos.x + 1, target_pos.y + 1);
+                stage_abort("phase1");
+                return;
+            }
 
             // 4. Turn to Face
             if (!execute_observation_turn(target_pos, "turn to target complete")) {
@@ -16856,7 +16571,15 @@ void SemanticSolver::solve_impl() {
                 buzzer_try_send(2);
                 mark_semantic_observation_failure(is_box, target_idx);
             } else {
-                mark_semantic_observation_success(is_box, target_idx, incoming_id);
+                if (!mark_semantic_observation_success(is_box, target_idx,
+                                                       incoming_id,
+                                                       plan.observe_pos)) {
+                    solver_log("Rejected ID outside a legal observation pose");
+                    rt_snprintf(last_action_status, sizeof(last_action_status),
+                                "P1 rejected obs pose");
+                    stage_abort("phase1");
+                    return;
+                }
                 ++phase1_observed_count;
                 solver_log("ID: %c", incoming_id);
                 rt_snprintf(last_action_status, sizeof(last_action_status), "P1 ID: %c", incoming_id);
@@ -16866,10 +16589,6 @@ void SemanticSolver::solve_impl() {
                            target_pos.x + 1, target_pos.y + 1);
                 if (!dry_run) {
                     buzzer_try_send(1); // Success beep
-                }
-                if (apply_semantic_closure_inference()) {
-                    SDBG_LOG("[OBS-P1] closure inference applied after %s observation\n",
-                               observation_plan_type_name(is_box));
                 }
                 semantic_try_interleaved_progress("phase1-id",
                                                   true);

@@ -1,0 +1,109 @@
+sdbg_load 37
+
+[SDBG] Loading map 37: map_37 ...
+
+Game Mode set to: Semantic (1)
+
+=== Solver Debug | Map: map_37 | Move: 0/0 | Frame: 1/1 ===
+
+Player: g0=(5,1) g1=(6,2)
+
+################
+
+#--------------#
+
+#---------*----#
+
+#----####-#----#
+
+#-----2-#*-----#
+
+#@------#-C----#
+
+#----######----#
+
+#----1---B#----#
+
+#--------------#
+
+#--####--A-----#
+
+#---0----------#
+
+################
+
+---
+
+[SDBG] Map map_37 loaded, auto-detected mode: Semantic
+
+msh >
+
+msh >sdbg_solve
+
+[SDBG] Solving map 37 in dry_run mode ...
+
+[STAGE] init done dt_ms=4 total_ms=4 mode=1 status=Ready
+
+[STAGE] phase0_skip done dt_ms=5 total_ms=9 mode=1 status=Phase0 skip: Semantic
+
+[STAGE] preid done dt_ms=284 total_ms=293 mode=1 status=Phase0 skip: Semantic
+
+[STAGE] phase1 done dt_ms=1433 total_ms=1726 mode=1 status=P1 ID: 0
+
+[STAGE] phase2 done dt_ms=1325 total_ms=3051 mode=1 status=PUSH C to (5,7)
+
+[STAGE] phase3_skip done dt_ms=6 total_ms=3057 mode=1 status=PUSH C to (5,7)
+
+[SDBG] TOTAL elapsed_ms=3064 (dry_run end)
+
+[SDBG]   build_ms=0 core_ms=0 (N/A)
+
+[SDBG] Solve ended. Replay frames: 59, moves: 58
+
+msh >
+
+msh >sdbg_info
+
+====== Solver Debug Info ======
+
+  Map     : 37 - map_37
+
+  Size    : 12 x 16
+
+  Solved  : YES
+
+  Frames  : 59
+
+  Move    : 0 / 58
+
+  Player  : g0=(5,1) g1=(6,2)
+
+  Boxes   : 3
+
+    [C] (5,10) active
+
+    [B] (7,9) active
+
+    [A] (9,9) active
+
+  Targets : 3
+
+    [2] (4,6)
+
+    [1] (7,5)
+
+    [0] (10,4)
+
+  Bombs   : 2
+
+    (2,10)
+
+    (4,9)
+
+  Auto-play: stopped
+
+===============================
+
+msh >
+
+msh >

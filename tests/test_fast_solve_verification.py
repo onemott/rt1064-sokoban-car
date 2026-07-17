@@ -74,7 +74,8 @@ def make_ai_trace(frames, *, solved=1, truncated=0, declared_frames=None):
             f"obj_move={frame.get('obj_move', 'none')} delivered=0 "
             f"delta={frame.get('delta', 'none')} "
             f"boxes={frame.get('boxes', 'none')} "
-            f"bombs={frame.get('bombs', 'none')} targets=none status=\"\""
+            f"bombs={frame.get('bombs', 'none')} "
+            f"targets={frame.get('targets', 'none')} status=\"\""
         )
     return "\n".join(lines)
 
@@ -268,7 +269,7 @@ class CaptureTests(unittest.TestCase):
 
         self.assertIsNotNone(planner)
         body = planner.group(0)
-        self.assertIn("apply_semantic_closure_inference();", body)
+        self.assertNotIn("apply_semantic_closure_inference", body)
         self.assertIn(
             "candidate.object_path_cost < incumbent.object_path_cost", body
         )
@@ -287,6 +288,82 @@ class CaptureTests(unittest.TestCase):
             current.group(0),
         )
         self.assertNotIn("semantic_observation_retry_penalty", current.group(0))
+
+    def test_semantic_identification_has_no_synthetic_verification_paths(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+
+        for forbidden in (
+            "ENABLE_SEMANTIC_OBSERVE_SKIP",
+            "apply_semantic_closure_inference",
+            "infer_closure_unique_semantic_slots",
+            "prepare_dry_run_identification",
+            "skip_inference",
+            "synthetic_box_real_id",
+            "synthetic_target_real_id",
+        ):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, header)
+                self.assertNotIn(forbidden, source)
+
+        self.assertIn("semantic_verified_counts_closed", source)
+        self.assertIn("reopen_semantic_closure_conflicts", source)
+
+    def test_every_semantic_id_acceptance_requires_a_legal_observation_pose(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+
+        guard = re.search(
+            r"bool\s+SemanticSolver::semantic_observation_pose_is_valid"
+            r"\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+        accept = re.search(
+            r"bool\s+SemanticSolver::mark_semantic_observation_success"
+            r"\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(guard)
+        guard_body = guard.group(0)
+        self.assertIn("player == observe_pos", guard_body)
+        self.assertRegex(
+            guard_body,
+            r"abs\s*\(player\.x\s*-\s*object_pos\.x\s*\)\s*\+\s*"
+            r"abs\s*\(player\.y\s*-\s*object_pos\.y\s*\)\s*==\s*1",
+        )
+
+        self.assertRegex(
+            header,
+            r"bool\s+mark_semantic_observation_success\s*\(bool\s+is_box,\s*"
+            r"int\s+index,\s*char\s+real_id,\s*point\s+observe_pos\s*\);",
+        )
+        self.assertIsNotNone(accept)
+        self.assertIn(
+            "semantic_observation_pose_is_valid(observe_pos, object_pos)",
+            accept.group(0),
+        )
+
+        for required_guard in (
+            "semantic_observation_pose_is_valid(observe_pos, object_pos)",
+            "semantic_observation_pose_is_valid(best_neighbor, nearest_box)",
+            "semantic_observation_pose_is_valid(plan.observe_pos, target_pos)",
+        ):
+            with self.subTest(required_guard=required_guard):
+                self.assertGreaterEqual(source.count(required_guard), 1)
 
     def test_blocked_observation_candidates_keep_car_to_object_distance(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -1009,6 +1086,81 @@ class CaptureTests(unittest.TestCase):
         self.assertTrue(
             any("changed 2 pushed objects" in item for item in report["violations"])
         )
+
+    def test_replay_rejects_synthetic_or_remote_semantic_verification(self):
+        trace = make_ai_trace(
+            [
+                {
+                    "car_from": (7, 8),
+                    "car_to": (7, 8),
+                    "boxes": "C@(6,8):on:v0:r?,D@(2,12):on:v0:r?",
+                    "targets": "1@(8,8):v0:r?",
+                },
+                {
+                    "car_from": (7, 8),
+                    "car_to": (7, 8),
+                    "boxes": "C@(6,8):on:v1:rC,D@(2,12):on:v1:rD",
+                    "targets": "1@(8,8):v0:r?",
+                },
+            ]
+        )
+
+        report = sdbg_capture.analyze_replay_invariants(trace)
+
+        self.assertEqual(report["semantic_verification_transitions"], 2)
+        self.assertEqual(report["multi_semantic_verification_frames"], 1)
+        self.assertEqual(report["invalid_semantic_verifications"], 1)
+        self.assertTrue(any("verified 2 semantic objects" in item
+                            for item in report["violations"]))
+        self.assertTrue(any("box D@(2,12) verified from car (7, 8)" in item
+                            for item in report["violations"]))
+
+    def test_replay_accepts_one_adjacent_semantic_verification(self):
+        trace = make_ai_trace(
+            [
+                {
+                    "car_from": (7, 8),
+                    "car_to": (7, 8),
+                    "boxes": "C@(6,8):on:v0:r?",
+                    "targets": "1@(8,8):v0:r?",
+                },
+                {
+                    "car_from": (7, 8),
+                    "car_to": (7, 8),
+                    "boxes": "C@(6,8):on:v1:rC",
+                    "targets": "1@(8,8):v0:r?",
+                },
+            ]
+        )
+
+        report = sdbg_capture.analyze_replay_invariants(trace)
+
+        self.assertEqual(report["semantic_verification_transitions"], 1)
+        self.assertEqual(report["multi_semantic_verification_frames"], 0)
+        self.assertEqual(report["invalid_semantic_verifications"], 0)
+        self.assertEqual(report["violations"], [])
+
+    def test_replay_accepts_verification_before_the_car_moves_away(self):
+        trace = make_ai_trace(
+            [
+                {
+                    "car_from": (10, 11),
+                    "car_to": (10, 13),
+                    "targets": "0@(10,14):v0:r?",
+                },
+                {
+                    "car_from": (10, 13),
+                    "car_to": (10, 7),
+                    "targets": "0@(10,14):v1:r0",
+                },
+            ]
+        )
+
+        report = sdbg_capture.analyze_replay_invariants(trace)
+
+        self.assertEqual(report["semantic_verification_transitions"], 1)
+        self.assertEqual(report["invalid_semantic_verifications"], 0)
+        self.assertEqual(report["violations"], [])
 
     def test_replay_rejects_discontinuous_vehicle_trace(self):
         trace = make_ai_trace(

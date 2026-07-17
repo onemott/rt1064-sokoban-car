@@ -194,6 +194,45 @@ def _parse_box_states(section: str) -> Counter[tuple[int, int, str]] | None:
     )
 
 
+def _parse_box_verified_states(
+    section: str,
+) -> dict[tuple[str, int, int], int] | None:
+    matches = list(BOX_TOKEN_RE.finditer(section))
+    if not matches:
+        return {} if "none" in section else None
+    return {
+        (match.group(1), int(match.group(2)), int(match.group(3))):
+        int(match.group(5))
+        for match in matches
+    }
+
+
+def _parse_target_verified_states(
+    section: str,
+) -> dict[tuple[str, int, int], int] | None:
+    matches = list(TARGET_TOKEN_RE.finditer(section))
+    if not matches:
+        return {} if "none" in section else None
+    return {
+        (match.group(1), int(match.group(2)), int(match.group(3))):
+        int(match.group(4))
+        for match in matches
+    }
+
+
+def _semantic_verification_transitions(
+    previous: dict[tuple[str, int, int], int] | None,
+    current: dict[tuple[str, int, int], int] | None,
+) -> list[tuple[str, int, int]]:
+    if previous is None or current is None:
+        return []
+    return [
+        key
+        for key, verified in current.items()
+        if verified != 0 and previous.get(key) == 0
+    ]
+
+
 def _parse_bomb_states(section: str) -> Counter[tuple[int, int]] | None:
     matches = list(BOMB_TOKEN_RE.finditer(section))
     if not matches:
@@ -227,6 +266,8 @@ def analyze_replay_invariants(
     for index, step in enumerate(steps):
         chunk_end = steps[index + 1].start() if index + 1 < len(steps) else len(text)
         chunk = text[step.start():chunk_end]
+        boxes_section = _section(chunk, "boxes", "bombs")
+        targets_section = _section(chunk, "targets", "status")
         frames.append(
             {
                 "step": int(step.group(1)),
@@ -234,8 +275,10 @@ def analyze_replay_invariants(
                 "action": step.group(3),
                 "car_from": (int(step.group(6)), int(step.group(7))),
                 "car_to": (int(step.group(8)), int(step.group(9))),
-                "boxes": _parse_box_states(_section(chunk, "boxes", "bombs")),
+                "boxes": _parse_box_states(boxes_section),
+                "box_verified": _parse_box_verified_states(boxes_section),
                 "bombs": _parse_bomb_states(_section(chunk, "bombs", "targets")),
+                "target_verified": _parse_target_verified_states(targets_section),
                 "delta": _section(chunk, "delta", "boxes"),
             }
         )
@@ -249,6 +292,9 @@ def analyze_replay_invariants(
     invalid_wall_delta_frames = 0
     max_pushed_objects_changed = 0
     discontinuous_vehicle_frames = 0
+    semantic_verification_transitions = 0
+    multi_semantic_verification_frames = 0
+    invalid_semantic_verifications = 0
 
     for previous, current in zip(frames, frames[1:]):
         step = current["step"]
@@ -258,6 +304,40 @@ def analyze_replay_invariants(
         current_bombs = current["bombs"]
         delta = current["delta"]
         wall_deltas = _grid_deltas(delta) if isinstance(delta, str) else []
+
+        box_verifications = _semantic_verification_transitions(
+            previous["box_verified"], current["box_verified"]
+        )
+        target_verifications = _semantic_verification_transitions(
+            previous["target_verified"], current["target_verified"]
+        )
+        frame_verifications = [
+            ("box", *item) for item in box_verifications
+        ] + [
+            ("target", *item) for item in target_verifications
+        ]
+        semantic_verification_transitions += len(frame_verifications)
+        if len(frame_verifications) > 1:
+            multi_semantic_verification_frames += 1
+            violations.append(
+                f"step {step}: verified {len(frame_verifications)} semantic objects"
+            )
+        car_from = current["car_from"]
+        car_to = current["car_to"]
+        for kind, label, row, col in frame_verifications:
+            if any(
+                abs(car_row - row) + abs(car_col - col) == 1
+                for car_row, car_col in (car_from, car_to)
+            ):
+                continue
+            invalid_semantic_verifications += 1
+            car_trace = (
+                f"{car_from}" if car_from == car_to else f"{car_from}->{car_to}"
+            )
+            violations.append(
+                f"step {step}: {kind} {label}@({row},{col}) verified from "
+                f"car {car_trace}, expected an endpoint at Manhattan distance 1"
+            )
 
         if previous["car_to"] != current["car_from"]:
             discontinuous_vehicle_frames += 1
@@ -362,6 +442,9 @@ def analyze_replay_invariants(
         "wall_delta_frames": wall_delta_frames,
         "invalid_wall_delta_frames": invalid_wall_delta_frames,
         "discontinuous_vehicle_frames": discontinuous_vehicle_frames,
+        "semantic_verification_transitions": semantic_verification_transitions,
+        "multi_semantic_verification_frames": multi_semantic_verification_frames,
+        "invalid_semantic_verifications": invalid_semantic_verifications,
         "violations": violations,
     }
 

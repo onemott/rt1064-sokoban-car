@@ -21,18 +21,6 @@
 // 0 = 关闭按键单步调试，求解器不在断点处暂停
 #define ENABLE_BUTTON_STEP_DEBUG 1
 
-// Phase 1 语义 MCC 闭包（多重集合基数闭包，非独立 skip_inference 规划器）：
-// 0 = 关闭合成 ID：apply_semantic_closure_inference 直接 return false，
-//     必须逐点观察至全部 verified。
-// 1 = 启用（默认）。仅在观测相容世界中唯一确定时合成 real_id：
-//   R1 pair-count: sum(max(box_obs,tgt_obs))==n 且缺口只在唯一 slot → 批量补该侧
-//   R2 residual:   未验 1 箱 + 1 目标且两侧已观察 slot 计数平衡 → 互配合成
-//   R3 one-side:   目标侧（或箱侧）已全部 verified → 钉死 M，缺口唯一则补另一侧
-// 前提：active boxes == available targets；固定配对 A<->0 ... J<->9；本局 ID 可稀疏。
-// 冲突仍走 reopen_semantic_closure_conflicts；Phase2 / interleave 硬闸不变。
-// 详见 docs/plans/2026-07-13-semantic-mcc-closure.md
-#define ENABLE_SEMANTIC_OBSERVE_SKIP   1
-
 // Phase 1 单目标识别失败（超时/坏 ID）后允许的最大重试次数。
 // 达到上限后不再继续重试该目标；若剩余目标也无法通过闭包唯一补全收敛，
 // 则明确报错退出，避免无限重试或把失败目标伪装成 verified。
@@ -586,7 +574,6 @@ public:
     void set_path_capture(SimpleVector<point>* capture);
     void set_replay_capture(SolverReplayCaptureFn capture_fn, void* user_ctx);
     void notify_id(char id); // Callback for WiFi/UART
-    void prepare_dry_run_identification(); // sdbg dry-run: simulate Phase 1 ID results
     bool simulate_phase0_observation();   // Phase 0 观察模拟（仅 SDBG dry_run 时执行）
 
 private:
@@ -958,40 +945,24 @@ private:
 
     struct ObservationPlan {
         bool exists;
-        bool skip_inference;
         bool reachable;
-        bool synth_box;
-        bool synth_target;
         ObservationTargetType type;
         int index;
-        int peer_index;
-        int box_index;
-        int target_index;
         point target_pos;
         point observe_pos;
         int path_cost;
         int object_path_cost;
-        char synthetic_box_real_id;
-        char synthetic_target_real_id;
         SimpleVector<point> path;
 
         ObservationPlan()
             : exists(false),
-              skip_inference(false),
               reachable(false),
-              synth_box(false),
-              synth_target(false),
               type(ObservationTargetType::BOX),
               index(-1),
-              peer_index(-1),
-              box_index(-1),
-              target_index(-1),
               target_pos(-1, -1),
               observe_pos(-1, -1),
               path_cost(999999),
               object_path_cost(999999),
-              synthetic_box_real_id(0),
-              synthetic_target_real_id(0),
               path(0) {}
     };
 
@@ -1118,13 +1089,11 @@ private:
                                                int target_slot_count[10]) const;
     bool semantic_verified_counts_closed() const;
     bool reopen_semantic_closure_conflicts();
-    bool apply_semantic_closure_inference();
-    bool infer_closure_unique_semantic_slots(bool infer_box_slot,
-                                             bool infer_target_slot,
-                                             int* inferred_box_idx,
-                                             int* inferred_target_idx) const;
     bool semantic_observation_retry_exhausted(bool is_box, int index) const;
-    void mark_semantic_observation_success(bool is_box, int index, char real_id);
+    bool semantic_observation_pose_is_valid(point observe_pos,
+                                            point object_pos) const;
+    bool mark_semantic_observation_success(bool is_box, int index,
+                                           char real_id, point observe_pos);
     void mark_semantic_observation_failure(bool is_box, int index);
     bool plan_next_semantic_observation(ObservationPlan* plan);
     bool semantic_find_current_observation(ObservationPlan* out_plan);
