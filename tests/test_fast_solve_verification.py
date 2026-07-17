@@ -763,7 +763,7 @@ class CaptureTests(unittest.TestCase):
             r"required_wall\.y\s*\+\s*BOMB_BLAST_RADIUS",
         )
 
-    def test_phase2_prices_unaffected_box_before_selected_bomb(self):
+    def test_phase2_nonessential_bomb_selects_best_unaffected_peer_box(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
@@ -778,17 +778,25 @@ class CaptureTests(unittest.TestCase):
 
         self.assertIsNotNone(selector)
         body = selector.group(0)
-        self.assertIn("evaluate_box_before_selected_bomb", body)
+        self.assertIn("best_box_before_selected_bomb", body)
+        self.assertIn("Phase2ReadyAction best_box_first;", body)
         self.assertRegex(
             body,
             r"selected_bomb\.affected_mask\s*&\s*\(1u\s*<<\s*pi\)",
         )
         self.assertRegex(
             body,
-            r"box_distance\s*\+\s*deferred_route\.route_distance\s*\+\s*"
-            r"deferred_tail",
+            r"action_better\(box_before_bomb,\s*best_box_first\)",
         )
-        self.assertIn("action_better(box_before_bomb, *selected)", body)
+        self.assertRegex(
+            body,
+            r"box_first\.kind\s*==\s*Phase2ReadyActionKind::BOX[\s\S]*?"
+            r"selected_bomb\.dependency_mask\s*==\s*0[\s\S]*?"
+            r"action_better\(box_first,\s*\*selected\)",
+        )
+        self.assertIn(
+            "box_distance + deferred_route.route_distance + deferred_tail", body
+        )
 
     def test_phase2_allows_sequence_level_bomb_savings(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
