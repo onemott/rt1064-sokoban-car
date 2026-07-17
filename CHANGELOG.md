@@ -1,5 +1,29 @@
 # Changelog
 
+## 双 IMU 等价接口收口 - 2026-07-17
+
+### Fixed
+
+- 返航复检静止判定改用 `motion_gyro_z_dps_get()`，不再绕过源选择直接读取 IMU1；
+  后续启用 `ENABLE_RETURN_RECHECK_COMPENSATION` 时可正确支持 IMU2-only 与 Fusion。
+- IMU1/IMU2 默认航向收敛到唯一 `imu_heading_default_*` 规范状态；保留
+  `set_boot_angle_b` / `imu_heading_b_default_*` 作为兼容别名，并同步刷新 IMU2 辅助
+  `current_angle_b`，避免默认航向双状态漂移。
+- `project_compile_switches.h` 的说明更新为当前正式 `IMU2_ONLY` 基线，消除注释与实际宏不一致。
+
+### Preserved
+
+- `current_angle` 仍是运动层、PoseObserver 和规划层唯一业务航向；`current_angle_b` 只作辅助监控。
+- 未修改 IMU SPI/寄存器、采样率、零偏校准、积分周期、PID、运动参数或运行日志门控。
+
+### Verification
+
+- ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 三种源选择均全量 Rebuild，全部
+  `0 Error(s), 0 Warning(s)`：IMU1-only `Code=505296, RO=29960`；Fusion
+  `Code=507568, RO=30104`；最终 IMU2-only `Code=505488, RO=30104`。
+- 最终 `IMU2_ONLY` AXF SHA-256=`E337A0F61DD32EB58994FD51D9CB0181EA8DD48FCEE08D8D1EBC5F41136BF624`；
+  `RT106X.uvoptx` 哈希未变化，工作树无 Keil 配置漂移。
+
 ## 视觉引导段后 ABS 复检编译期旁路 - 2026-07-16
 
 ### Changed

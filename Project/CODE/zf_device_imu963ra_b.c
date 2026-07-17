@@ -511,57 +511,39 @@ uint8 imu963ra_b_init(void) {
   return return_state;
 }
 
-// IMU2 层唯一的默认放置朝向配置源。
+// IMU1/IMU2 共用唯一的默认放置朝向配置源。
 // 0=朝下,90=朝右,180/-180=朝上,-90=朝左。
-// 默认初始航向,始终表示 IMU2 真实物理朝向 (跟 IMU1 独立)。
+// 规范状态由 imu_heading_default_* 管理；*_b API 仅保留兼容入口。
 // 标识牌偏移由 target_board_offset_init() 独立管理,不影响此值。
-static float g_imu_heading_b_default_deg = 0.0f;
-
-static float imu_heading_b_normalize_deg(float heading_deg)
-{
-    while (heading_deg > 180.0f) {
-        heading_deg -= 360.0f;
-    }
-    while (heading_deg <= -180.0f) {
-        heading_deg += 360.0f;
-    }
-    return heading_deg;
-}
 
 // 非 static: FUSION 正常时由 PIT_CH1 调用; IMU2_ONLY 或 IMU1 不可用时由 PIT_CH3 调用.
-// 统一把第二套 current_angle_b 钉回默认航向, 避免多处散落默认角逻辑.
+// 统一把第二套 current_angle_b 钉回规范默认航向, 避免双默认值漂移.
 void imu_heading_b_apply_default_now(void)
 {
     // 第二套只更新自己的 current_angle_b, 不动 AngleSetpoint (避免覆盖 IMU1 的 PID setpoint).
-    current_angle_b = g_imu_heading_b_default_deg;
+    current_angle_b = imu_heading_default_get_deg();
 }
 
 float imu_heading_b_default_get_deg(void)
 {
-    return g_imu_heading_b_default_deg;
+    return imu_heading_default_get_deg();
 }
 
 void imu_heading_b_default_set_deg(float heading_deg)
 {
-    g_imu_heading_b_default_deg = imu_heading_b_normalize_deg(heading_deg);
-
-    // 仅在尚未开始积分时立即生效,避免运行中突然改写当前姿态。
-    // 共用 IMU1 的 current_angle_start_flag: 跟 IMU1 同步启停。
-    if (current_angle_start_flag == 0) {
-        imu_heading_b_apply_default_now();
-    }
+    imu_heading_default_set_deg(heading_deg);
 }
 
 void set_boot_angle_b(int argc, char** argv) {
     if (argc > 1) {
         imu_heading_b_default_set_deg((float)atoi(argv[1]));
-        LOG_I("IMU2 default heading set to: %d\n", (int)imu_heading_b_default_get_deg());
+        LOG_I("Shared IMU default heading set to: %d\n", (int)imu_heading_b_default_get_deg());
     } else {
-        LOG_I("Usage: set_boot_angle_b <int_angle>\n");
-        LOG_I("IMU2 current default heading: %d\n", (int)imu_heading_b_default_get_deg());
+        LOG_I("Usage: set_boot_angle_b <int_angle> (alias of set_boot_angle)\n");
+        LOG_I("Shared IMU default heading: %d\n", (int)imu_heading_b_default_get_deg());
     }
 }
-MSH_CMD_EXPORT(set_boot_angle_b, Set initial IMU2 robot angle before start);
+MSH_CMD_EXPORT(set_boot_angle_b, Alias of set_boot_angle for shared IMU heading);
 
 void imu963ra_b_pit_handler(void *parm)
 {

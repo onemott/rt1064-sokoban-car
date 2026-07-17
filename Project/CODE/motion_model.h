@@ -680,7 +680,7 @@ extern volatile int g_imu1_alive;
 // IMU_offset_b / gyro_*_dps_b 等 IMU2 专属全局仅在 imu963ra_b.h extern (跟随 IMU2_ENABLED),
 //   因为 motion_model.c 不引用它们, 不需要在 motion_model.h 重复 extern.
 // 共用 current_angle_start_flag 启停积分. 业务层姿态角始终是 current_angle;
-// current_angle_b 只保留作 IMU2 自身默认角/监控辅助, solver 不直接读取它.
+// current_angle_b 只保留作 IMU2 辅助航向/监控状态, solver 不直接读取它.
 extern float current_angle_b;
 // [陀螺源选择 2026-07-07] IMU2 角速度共享值.
 //   PIT_CH3 (IMU2) 写入; FUSION 模式 PIT_CH1 读取求平均, IMU2_ONLY 模式用于调试显示.

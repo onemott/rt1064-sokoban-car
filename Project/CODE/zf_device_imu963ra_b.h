@@ -59,13 +59,12 @@ extern float gyro_x_dps_b;     // 物理单位: 度/秒
 extern float gyro_y_dps_b;     // 物理单位: 度/秒
 extern float gyro_z_dps_b;     // 物理单位: 度/秒
 
-// 第二套默认放置朝向的统一配置口:
+// 兼容第二套 IMU 的默认航向配置口:
 // 0=朝下, 90=朝右, 180/-180=朝上, -90=朝左.
-// 跟第一套 imu_heading_default_* 命名独立 (互不影响).
+// 两套 IMU 共用 imu_heading_default_* 规范状态；这里的 *_b API 是兼容别名.
 float imu_heading_b_default_get_deg(void);
 void imu_heading_b_default_set_deg(float heading_deg);
-// 钉回 IMU2 默认航向. imu963ra.c (PIT_CH1) 启停分支跨文件调用,
-// 在 PIT_CH3 handler 内**不**调用 (避免双钉 race, 统一由 PIT_CH1 处理).
+// 使用规范默认航向钉回 IMU2 辅助状态 current_angle_b.
 void imu_heading_b_apply_default_now(void);
 void imu963ra_b_pit_handler(void *parm);
 void imu963ra_b_thread(void);

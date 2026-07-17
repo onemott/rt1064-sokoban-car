@@ -544,6 +544,9 @@ void imu_heading_default_set_deg(float heading_deg)
     // 仅在尚未开始积分时立即生效，避免运行中突然改写当前姿态。
     if (current_angle_start_flag == 0) {
         imu_heading_apply_default_now();
+#if IMU2_ENABLED
+        imu_heading_b_apply_default_now();
+#endif
     }
 }
 
