@@ -1,5 +1,42 @@
 # Changelog
 
+## 视觉引导段前 ABS 连续判稳 - 2026-07-17
+
+### Changed
+
+- `VIS_GUIDE_POSTCHECK_ENABLED=0` 不再把位置环 `MOVE_RESULT_REACHED` 或单个更新 ABS
+  当作视觉端已经停稳；下一动作段前改为每 10ms 轮询一次，只处理序号增大、有效、
+  解析成功且未超龄的新 ABS。
+- 相邻新帧 row/col 单轴变化均不超过 `0.10格` 时累计稳定时间，任一轴超限即从当前帧
+  重新开始；连续达到 `VIS_GUIDE_PREMOVE_ABS_SETTLE_STABLE_MS=400ms` 后，锁存最后一帧
+  并直接交给原视觉目标计算、`pose_observer_reset()` 和里程计移动链。
+- 有界模式继续以 1500ms 为最大判稳等待，超时使用当前可用 ABS；无限模式取消截止，
+  一直等待视觉坐标判稳。重复 `seq` 不累计 400ms，避免相机尚未出新帧时误判停稳。
+- 按仓库规则包含用户当前未提交配置：`VIS_GUIDE_POSTCHECK_ENABLED` 从 `1` 改为 `0`，
+  并把等待模式说明整理为合法的中文块注释。
+
+### Preserved
+
+- 宏 `0` 的判稳门禁不检查目标命中，不执行完整 post-check 的 observer/jump/cluster
+  拒绝、到位判定、stale 复检或短段段尾 ABS 重置。
+- `VIS_GUIDE_POSTCHECK_ENABLED=1` 时新增变量、循环、日志和计算全部从编译边界删除，
+  原 committed ABS 段后复检、稳定窗口、离群检查和短段重置代码未修改。
+- 未修改视觉比例、目标计算、轴锁、PoseObserver 算法、PID、profile、碰撞补偿、
+  MOVE/PUSH/EXPLODE 调度或 UART/OpenART 协议。
+
+### Verification
+
+- 最终 `POSTCHECK=0`、有界模式 `=0` 全量 Rebuild：
+  `Code=505952, RO=30036, RW=1096, ZI=2933688`，`0 Error(s), 0 Warning(s)`；
+  AXF SHA-256=`4595E6648620E62A985D246E096125BEDC1AF64802A1B39146303BB1C4010D77`。
+- `POSTCHECK=0`、无限模式 `=1` 全量 Rebuild：
+  `Code=505928, RO=30036, RW=1096, ZI=2933688`，`0 Error(s), 0 Warning(s)`；
+  AXF SHA-256=`C6D751F793D0776AF1C49D2761EDD9092D5422E64A911A52908DBCA4FED02436`。
+- 临时切换 `POSTCHECK=1`、等待模式 `=0` 全量 Rebuild：
+  `Code=509512, RO=30100, RW=1096, ZI=2933688`，`0 Error(s), 0 Warning(s)`；
+  AXF SHA-256=`688C8B13BAB5922FB0E1738A471FCD7078C5551007FEC0DB1D31BC53EDBF8082`，
+  与改动前宏 `1` 基线完全一致，证明完整 post-check 目标代码未受影响。
+
 ## 视觉引导段前新 ABS 等待模式 - 2026-07-17
 
 ### Changed
