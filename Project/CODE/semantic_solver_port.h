@@ -1260,8 +1260,8 @@ private:
     // Target occupation tracking for Classic mode
     bool classic_target_occupied[MAX_TARGETS];
 
-    // Classic Phase 2 entry point (梯度3 dispatcher)
-    void classic_solve_phase2();
+    // Classic Phase 2 succeeds only after every active box is completed.
+    bool classic_solve_phase2();
 
     // 梯度1: Greedy assignment with replanning
     bool classic_solve_greedy();

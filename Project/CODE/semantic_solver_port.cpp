@@ -17290,7 +17290,10 @@ void SemanticSolver::solve_impl() {
     // --- Phase 2: Pushing ---
     if (game_mode == 0) {
         // Classic mode: independent solve path
-        classic_solve_phase2();
+        if (!classic_solve_phase2()) {
+            stage_abort("phase2_classic");
+            return;
+        }
         stage_done("phase2_classic");
     } else {
     SDBG_LOG("[PHASE2] enter: game_mode=%d box_count=%d\n", game_mode, box_count);
@@ -17826,8 +17829,15 @@ void SemanticSolver::solve_impl() {
         }
 
         if (!return_reached) {
+#if ENABLE_RETURN_RECHECK_COMPENSATION
             rt_kprintf("[P3-HANDOFF] dock visual target not reached, switch to return recheck loop\n");
             PRINT_MSG("Return dock target not reached. Switch to return recheck loop.\n");
+#else
+            rt_kprintf("[P3-HANDOFF] dock visual target not reached, stop level transition\n");
+            PRINT_MSG("Return dock target not reached. Stop level transition.\n");
+            stage_abort("phase3");
+            return;
+#endif
         } else {
             rt_kprintf("[P3-HANDOFF] dock visual target reached, still require NOMAP recheck\n");
         }
@@ -17841,9 +17851,7 @@ void SemanticSolver::solve_impl() {
 
         rt_kprintf("[P3-HANDOFF] return recheck confirmed NOMAP, enter handoff stage\n");
 #else
-        // 濞戞挴鍋撴繛鍫ユ涧缁扁剝娼婚弮鍥х劵闁挎稒淇洪～瀣喆婢跺﹦绌块悗鐢靛帶閻ｎ剟骞嬮幇顒佸€甸柣鈺佺摠鐢瓨娼诲☉妯哄汲 handoff闁挎稑濂旂粭澶愬磻?NOMAP 濠㈣泛绉甸ˉ鍛▔鎼淬伀澶愬磻婢跺摜绉寸紒澶嬬湽???
-        // 闂侇剙鐏濋崢銈夊炊?OpenART 闁汇劌瀚﹢鎾炊閹冪伈閻庤纰嶇划鎼佸触?閻犲浂鍨伴崹鐣屸偓浣冨閸ぱ呬焊閸℃鍤掗柛锔哄妼瑜板倹娼敃鈧亸顖炴儍閸曨偆姣堥弶鐑囬檮???+1.0 G0 闁告劕绉电敮瑙勭▔閳ь剟寮界涵椋庣
-        // 婵炴垹鏁稿ú濠囧储?"return_recheck_reset + 缂備焦鎸??? 闁告帒妫欓弫顕€鏁嶇仦鐓庘枏闁告艾娴???handoff 闁绘鍩栭埀顑跨劍濠р偓閻犙呭椤掓粎鏁崨濠勩偊缂佸顑???
+        // One-shot return: the dock result is hard-gated above; skip NOMAP compensation.
         rt_kprintf("[P3-HANDOFF] one-shot return (recheck compensation disabled), enter handoff stage\n");
         return_recheck_reset();
 #endif
@@ -17851,7 +17859,7 @@ void SemanticSolver::solve_impl() {
     
     PRINT_MSG("Solver Finished.\n");
 
-    // --- 闁稿繐鍟垮畷杈╃磼閹惧瓨灏嗛梺顐ｆ???---
+    // Advance the level only after Phase 2 completion and the Phase 3 dock gate.
     g_auto_run_count++;
 
     if (MAX_AUTO_RUN_LIMIT > 0 && g_auto_run_count >= MAX_AUTO_RUN_LIMIT) {
@@ -17859,10 +17867,10 @@ void SemanticSolver::solve_impl() {
         second_departure_set_error(SD_ERR_MAX_RUN_REACHED, "auto run limit reached");
         stage_abort("phase3");
         ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "auto run limit reached");
-        return; // 閺夊牊鍎抽崺灞解枎閳╁啯娈堕梻鍕姇閸╂鏁嶇仦鑲╃憹闁告劕绉崇粭鍛村矗?$REMAP$ 闁告粌鐭侀顒€效閸屾碍鍕鹃柛銉︽嫕缁辨繈鎯勭€涙ê澶嶉柟绋垮€介幑锝囩棯鐠恒劉鏌?
+        return; // Final configured level: do not start another departure/map cycle.
     }
 
-    // 濞寸姾顕ф慨鐔衡偓鐟版湰閸ㄦ岸宕ユ惔鈩冪闁告帗婢樿ぐ鍌涙姜閿曗偓鐏忣垶鏁嶇仦鍓ь伕闁荤偛妫涙慨鎼佸箑娓氬﹦绀夌紒娑橆槸缁剁喓鎲撮崱姘兼綍缂佹棏鍨堕崳鎼佸箥椤愩垼瀚欓柣銏犲綁鐟曞棝宕ｉ敐鍥ф疇缂佸顑嗙敮瀵哥不閳ュ啿绲???
+    // Successful runs retain the existing direct departure and post-stop map handoff.
     SDBG_LOG("[P3-DIAG-07] post-proc enter\n");
     PRINT_MSG("Level completed. Return dock target reached. Triggering REMAP and yielding to UART thread...\n");
     ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_YELLOW, "level complete, remap");
@@ -17887,59 +17895,22 @@ void SemanticSolver::solve_impl() {
         rt_thread_mdelay(1000);
     }
 #else
-    // 2026-06-01 娴滃本顐奸崣鎴ｆ簠: 缂佈勫缁楊兛绔撮崗鍐茬暚閹存劕鎮???current_angle, 娑撳秳瀵???turn 閸ョ偟顑囨稉鈧▎鈥冲絺鏉烇箑缍嶉崚鎯板焻閸???
-    // g_start_zone_recorded_heading 閺勵垳顑囨稉鈧▎鈥冲絺鏉烇箑澧犺ぐ鏇犳畱瀵偓閺堥缚鍩??? ???鏉╂棁鍩呯€瑰本鍨氱憴鎺戝"闁艾鐖舵稉宥呮倱,
-    // 瀵搫鍩?turn 娴兼俺顔€閸欐垼婧呴崜宥呭斧閸︽澘顦???360鎺?閸愬懍鎹㈤幇蹇氼潡, 閺冦垼鍨傞弮璺哄嫉鐎硅妲楅幎濠呮簠鏉烆剙鍤崣鎴ｆ簠閸???
-    // 2026-06-03: ???SECOND_DEPARTURE_ANGLE_BIAS_DEG 濠曞倻些鐞涖儱浼?(鐎瑰繐鐣炬稊澶婃躬閺傚洣娆㈡い鍫曞劥)
+    // Keep the current heading for the next departure; apply only the existing bias.
     current_angle += SECOND_DEPARTURE_ANGLE_BIAS_DEG;
-//    SDBG_LOG("[P3-RETURN] second departure: KEEP current_angle=%d (no turn to recorded heading), bias=%.2f鎺砛n",
-//               (int)current_angle, (double)SECOND_DEPARTURE_ANGLE_BIAS_DEG);
-//    rt_thread_mdelay(200);
 #endif
     imu_heading_default_set_deg(current_angle);
     SDBG_LOG("[P3-DIAG-08] head aligned\n");
-    
-//    // 闂侇偅淇虹换鍐╃▔閹绘帒缍撴俊顖椻偓铏仴闁汇劌瀚Ο澶婎嚕?handoff 闁规亽鍎辫ぐ娑㈡煂瀹ュ棙鐓€閻㈩垰鍟村Σ缁樼▔鐎ｂ晝顏遍弶鐑嗗枛瑜板倹娼敂鑲╃
-//    // 闂侇剙鐏濋崢銈呅ч崒婢帡宕抽妸褎绾柟鎭掑劜閹奸攱鎷呭鈧憰鍡涘矗閿濆懎鏁堕梺顔哄妽閻栵綀绠涘鍓хТ闁挎稑鐭傞埀顒傚У閸ㄦ岸鎮╅懜纰樺亾娴ｆ垝鎹嶉悹鎰剁稻鐠愨晠宕ｉ悩顔瑰亾?
-//    start_zone_handoff_prepare_for_restart();
-//    SDBG_LOG("[P3-DIAG-09] handoff re-armed\n");
-//    
-//    // 闁靛棙鍔掗幈銊﹀緞瀹ュ啠鍋撻幋顖滅獥闊洤鎳橀妴蹇涘触鐏炵偓顦ф繛鎾虫噽閳规牗绋夐幓鎺戠稉???last_map 缂傚倹鎸搁悺銊╁Υ?
-//    // 闁告熬绠戦崹顖滅箔椤戣法鐟忔繛鍡忊偓鍐茬岛閺夌儑闄勫鍌炴晬鐏炵瓔娲ら柡瀣矎椤鎲存径宀婁紓闁告瑦鍨跺鐢告儍?NOMAP 闁告粌鐬奸鍥ㄧ鐏炵虎鍋ч柛娆愬灱濠у懘宕滃鍥ㄧ暠 NOMAP 濞戞挴鍋撴俊顖椻偓鑼伇闁哄秴鍤???
-//    // 闂傚啫寮舵慨鍫ユ焻閺勫繒甯?(strcmp(local_buf, openmv_last_map) == 0) 濞村吋鐭粩鎾儎鐎涙ê鐏囩紒鏂款儜缁辨繈骞嬮弽顑藉亾閸涱剛顏遍柣鈺冪節缁楀骞嬮幇顔惧綄闁挎稑鑻閬嶆嚊鐎涙ɑ锟ユ繛澶嬫礉琚???
+
+    // Reset only the MCU-side two-frame map debounce before the next level.
     extern char openmv_last_map[256];
     extern volatile bool openmv_last_valid;
     openmv_last_map[0] = '\0';
     openmv_last_valid = false;
-//    
-//    // 闁告瑦鍨块埀顑跨窔閸ｆ悂骞嶉锝呯樄濞寸姰鍊х槐婵囨交濞嗗海绐楅悗浣冨閸ぱ呮喆閸℃凹娼曠紒鏃戝灥缁绘﹢宕楅妷銉殺闁瑰灚宕樼粩鐔奉浖閸℃瑥笑闁诡兛绀侀懟鐔稿緞瑜庨々褔鎮抽崶褍绲???NOMAP
-//    openmv_send_remap();
-////    SDBG_LOG("[P3-DIAG-10] REMAP sent\n");
-////    rt_thread_mdelay(200); // 缂佹稑顦欢鐔烘喆閸℃凹娼曠紒鏃戝灠椤︹晠鎮堕崱娑樻缂傚喚鍠楃€垫碍绂?
-//    rt_thread_mdelay(20);
-//    // 闁靛棙鍔曢崣褔鏌ㄩ缁樺弿濠㈣泛绉查埀顒佸煀缁辨澘顕ｉ埀顒勫触椤栫偛娅㈤柡鍌涘椤曨剙效閸屾碍鍕鹃柛銉у亾閻栵綀绠涘鍓хТ???
-//    // 濠碘€冲€归悘澶嬬▔瀹ュ牏娈堕柣顫妽椤掓繈宕欓懞銉︽闁挎稑鑻惃顒佹姜閿旇法鐟濆ù鍏艰壘瑜板倿鏌?REQ:MAP闁挎稑顒enART 缂佹棏鍨弧鍐╃▔瀹ュ嫮绐楅柛銉у仜???NOMAP
-//    openmv_request_map();
-//    
-//    // 鐟滅増鎸告晶鐘残ч崒婢帡宕抽妸褍娈犵紒瀣儏閸樻粓鎳￠敐澶嗗亾閳ь剚瀵奸幋顖滅閻犱讲鏅???CPU ???serial_uart.c 闁汇劌瀚憰鍡涘矗閿濆棗澶嶉柡鈧崜浣告疇缂佸顑???
-//    // 鐟滅増鎸风憰鍡涘矗閿濆洤娈犵紒瀣儐閺佸綊宕氶幍顔炴梻鈧姘???NOMAP 闁哄啳顔愮槐婵堚偓鐟板暕缁辨壆鎷归悢鑽ょ厬闁瑰嘲顦???trigger_leave_start_zone()???
-//    SDBG_LOG("[P3-DIAG-11] Phase3 done\n");
 
-//-------------------
-   // ???026-06-05 閻浇绂岄惇浣规閵嗘垼绻戦懜顏勫煂???dock 閸氬簼绗夐崘宥呭瀼???ARMED_WAIT_NOMAP 缁涘顫嬬憴澶岊伂 NOMAP,
-   // 閼板本妲搁惄瀛樺复閺堫剙婀撮幏澶庢崳 trigger_leave_start_zone(),leave_start_zone 缁捐法鈻兼导姘冲殰???
-   //   (1) 鐠ч攱顒?delay(瀹歌尙鐖???200ms,???serial_uart.c:2282)
-   //   (2) sync ABS(閻劏绻戦懜顏勭秿???ABS 閸楀啿褰?娑撳秹娓剁憰浣筋潒鐟欏顏涵顔款吇)
-   //   (3) 濡亞些 40cm 閸戝搫灏?
-   //   (4) move 鐎瑰本鍨氶崥搴㈠???REMAP/REQ:MAP 閹疯法婀??????handoff_mode=OFF 閻ㄥ嫭妫捄顖氱窞)
-   // 鏉╂瑦鐗遍惇浣瑰竴娴滃棜顫嬬憴澶岊伂 2 濞嗭紕菙???NOMAP ???~430ms 闂冨弶濮?+ 1s 鐠ч攱顒?delay = ~1.4s???
-   extern void trigger_leave_start_zone(void);
-   trigger_leave_start_zone();
-   stage_done("phase3");
-//   SDBG_LOG("[P3-DIAG-09/10/11] one-shot: bypass NOMAP wait, direct trigger leave_start\n");
-
-
-//-----------
+    // Keep the current fast handoff: depart first, then request a new map after stop.
+    extern void trigger_leave_start_zone(void);
+    trigger_leave_start_zone();
+    stage_done("phase3");
 }
 
 // 閻庤鐭粻鐔割渶濡鍚囬柛锔芥緲濞存﹢鏁嶉崼鈶┾偓鏍磽閺嶎偆鍨抽柨娑橆檧缁辨繄鈧稒蓱閺備線宕?SDRAM
@@ -20855,9 +20826,9 @@ bool SemanticSolver::classic_solve_greedy() {
 
 
 // =========================================================================
-// Classic Phase 2 Dispatcher (婵鍨??? hybrid strategy)
+// Classic Phase 2 dispatcher
 // =========================================================================
-void SemanticSolver::classic_solve_phase2() {
+bool SemanticSolver::classic_solve_phase2() {
     PRINT_MSG("Phase 2: Classic Pushing...\n");
     solver_log("Classic Phase 2 enter");
     
@@ -20869,18 +20840,13 @@ void SemanticSolver::classic_solve_phase2() {
     
     solver_log("Classic: %d active boxes, %d targets", active_count, target_count);
 
-    /* ------------------------------------------------------------------
-     * 闁革附婢樺ù妯诲緞瀹ュ棙绲介幖杈剧畳閻︽牠寮銊хPart A闁挎稑顦埀顒佹煛???濞寸姴鎳???debug_stats 濞戞挸顑嗘晶锕傚础鐢喚绀夊☉鎾崇Т婵傛牠宕鍛€???
-     *   闁烩晩鍠氬▓鎴︽晬濮樿京鑸堕柣顫妽閸╂稒绋夐埀顒佺▔椤忓懏娈堕悗娑欘殔鐎垫煡宕烽弶鎸庣闁汇垼顕ч崕姘舵晬鐏炶姤鍊电紓渚囧幗婢х娀鎳楅挊澶屾毎闂傚啠鍋???
-     *   閻犱緤绱曢悾濠氭晬???rows*cols)闁挎稑鐭傞悵顔句沪閸屾粌顥楃€甸妞???4 濞戞搩浜风槐妾塺ee / wall / corridor / deadend???
-     *   婵炲鐓夌槐鐧? 濞戞挸绉村﹢顏勵潰閵堝洨鏆柨娑樼摜DA* 闁稿繈鍎辫ぐ娑欏緞閸曨剚绠掗悗鐟版湰閺嗭綁鎯冮崟顖欑級???BFS 濡澘瀚鍝ョ不濡ゅ绀夐悗鐟板暣閸嬪懘鏌岀仦鎯р叺???
-     * ------------------------------------------------------------------ */
+    // Debug-only map topology summary; it does not change solver dispatch.
     if (debug_stats) {
         int cells_total   = rows * cols;
         int cells_free    = 0;
         int cells_wall    = 0;
-        int cells_corr    = 0;  /* free cell 濞戞挻姊规导鍡涘嫉?2 ???free 闂侇叀顕??????闂侇偅宀???*/
-        int cells_dead    = 0;  /* free cell 濞戞挻鏌ㄨぐ褔寮?1 ???free 闂侇叀顕??????婵繃妲掗崕顓㈠触?*/
+        int cells_corr    = 0;  // Free cell with exactly two free neighbors.
+        int cells_dead    = 0;  // Free cell with exactly one free neighbor.
         const int cdr[4] = {-1, 1, 0, 0};
         const int cdc[4] = {0, 0, -1, 1};
         for (int r = 0; r < rows; ++r) {
@@ -20905,7 +20871,6 @@ void SemanticSolver::classic_solve_phase2() {
                    cells_free, cells_wall, wall_pct);
         SDBG_LOG("[SDBG] MAP corridor=%d(%d%%) deadend=%d(%d%%)\n",
                    cells_corr, corr_pct, cells_dead, dead_pct);
-        /* 缂侇喗顨堥弳鎰板礆閸℃瑨顫﹂柨娑樼墕瑜把囧箵閹邦喓浠涢柨娑樺缁楀宕濋妸銉ョ€绘繛鍙夋嫕???*/
         const char* hint = "open";
         if (corr_pct >= 40 || wall_pct >= 40) hint = "maze";
         else if (dead_pct >= 20) hint = "deadend-heavy";
@@ -20914,7 +20879,7 @@ void SemanticSolver::classic_solve_phase2() {
     
     if (active_count == 0) {
         solver_log("Classic: no boxes to push");
-        return;
+        return true;
     }
     
     bool solved = false;
@@ -20938,4 +20903,5 @@ void SemanticSolver::classic_solve_phase2() {
             buzzer_try_send(3);
         }
     }
+    return solved;
 }

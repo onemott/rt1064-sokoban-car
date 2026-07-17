@@ -1,5 +1,30 @@
 # Changelog
 
+## 关卡完成与返航失败门禁恢复 - 2026-07-17
+
+### Fixed
+
+- `classic_solve_phase2()` 恢复完成状态返回值；Classic 卡死或未完成时在 Phase 2
+  终止，不再继续执行 Phase 3、关卡计数和自动二次发车。
+- 一段式返航在 dock 目标未到达时直接终止关卡切换；只有
+  `MOVE_RESULT_REACHED` / `MOVE_RESULT_VISUAL_DEGRADED_PASS` 能继续进入原成功流程。
+- 精简门禁、保持航向和二次发车附近的乱码/废弃注释，明确当前流程为“直接发车，
+  停稳后重新取图”，未恢复已旁路的返航 NOMAP 等待链。
+
+### Preserved
+
+- 成功路径仍为 Phase 2 完成 -> Phase 3 dock -> `g_auto_run_count++` -> 二次发车 ->
+  `NORMAL_FINDMAP` -> `REMAP` -> `REQ:MAP` -> fresh ABS -> 下一关。
+- 未修改 UART/OpenART 协议、发车距离与方向、hand-off 模式、地图防抖、ABS 链、
+  PID、profile、运动参数、运行期门控或成功路径日志。
+
+### Verification
+
+- ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 修改前全量构建：
+  `Code=505488, RO=30104, RW=1096, ZI=2933688`，`0 Error(s), 0 Warning(s)`。
+- 修改后全量构建：`Code=505576, RO=30088, RW=1096, ZI=2933688`，
+  `0 Error(s), 0 Warning(s)`；总只读占用净增 72 字节，RAM 不变。
+
 ## 双 IMU 等价接口收口 - 2026-07-17
 
 ### Fixed
