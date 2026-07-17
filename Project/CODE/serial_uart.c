@@ -119,9 +119,9 @@ int openmv_uart8_send(const char *data)
 // seq 号过滤 + 超时重发已足够保证可靠传输。
 #define OPENART_ACK_ENABLED 0
 
-// REQ:ID 重发间隔（ms），略大于各模型单帧推理耗时
-#define OBJECT_REQ_RETRY_MS  400  // 物体模型 ~370ms/帧
-#define DIGIT_REQ_RETRY_MS   100  // 数字模型 ~75ms/帧
+// REQ:ID 重发间隔（ms），物体/数字模型统一每 60 ms 请求一次
+#define OBJECT_REQ_RETRY_MS  60
+#define DIGIT_REQ_RETRY_MS   60
 #include <stdlib.h>
 #include <string.h>
 
@@ -2879,7 +2879,7 @@ static void openmv_map_thread_entry(void* parameter) {
        if (object_req_id_target != 0) {
            char req_cmd[48];
            uint32_t current_time = rt_tick_get();
-           if (current_time - object_last_req_send_time > OBJECT_REQ_RETRY_MS) {
+           if (current_time - object_last_req_send_time >= OBJECT_REQ_RETRY_MS) {
                openmv_format_req_cmd(req_cmd, sizeof(req_cmd),
                                      object_req_id_pending_seq);
                uart5_send_cmd(req_cmd);
@@ -2891,7 +2891,7 @@ static void openmv_map_thread_entry(void* parameter) {
        if (digit_req_id_target != 0) {
            char req_cmd[48];
            uint32_t current_time = rt_tick_get();
-           if (current_time - digit_last_req_send_time > DIGIT_REQ_RETRY_MS) {
+           if (current_time - digit_last_req_send_time >= DIGIT_REQ_RETRY_MS) {
                openmv_format_req_cmd(req_cmd, sizeof(req_cmd),
                                      digit_req_id_pending_seq);
                uart4_send_cmd(req_cmd);
