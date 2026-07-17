@@ -3836,6 +3836,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             uint32_t now = rt_tick_get();
             int pre_move_read_ok = openmv_abs_debug_snapshot_read(&pre_move_snap);
 
+#if !VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED
             if ((now - pre_move_abs_wait_start) >= VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS) {
                 LOG_I("[VIS_GUIDE] seg%d pre-move new ABS timeout ref=%u elapsed=%ums, continue current ABS\n",
                            current_segment_index,
@@ -3843,6 +3844,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                            (unsigned int)(now - pre_move_abs_wait_start));
                 break;
             }
+#endif
 
             if (pre_move_read_ok && !pre_move_abs_ref_captured) {
                 pre_move_abs_ref_seq = pre_move_snap.seq;

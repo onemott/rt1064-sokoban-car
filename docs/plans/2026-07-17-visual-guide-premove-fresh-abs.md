@@ -2,40 +2,48 @@
 
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
-**Goal:** Prefer one newly sequenced ABS frame before each physical visual-guided move, then continue with the current usable ABS after a 1500ms wait timeout when post-check is disabled.
+**Goal:** Provide compile-time selectable bounded or unlimited waiting for a newly sequenced ABS frame before each physical visual-guided move when post-check is disabled.
 
-**Architecture:** Capture a local ABS sequence at each visual action entry and wait up to 1500ms for a greater valid/fresh sequence under the post-check-disabled compile branch. Preserve and consume the accepted new snapshot in the unchanged target calculation; on wait timeout, fall back to the original current-snapshot and odometry path.
+**Architecture:** Keep one local sequence-wait loop under the post-check-disabled branch and use `VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED` only to compile in or remove its 1500ms timeout branch. Preserve and consume an accepted new snapshot in the unchanged target calculation; bounded timeout falls back to the current snapshot, while unlimited mode remains in the loop.
 
 **Tech Stack:** C/C++, RT-Thread, ARMCLANG V6.24, Keil MDK, PowerShell.
 
 ---
 
-### Task 1: Add the gated pre-move sequence wait
+### Task 1: Add the wait-strategy compile switch
+
+**Files:**
+- Modify: `Project/CODE/project_compile_switches.h`
+
+**Step 1:** Add `VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED` with Chinese comments describing both values and its dependency on `VIS_GUIDE_POSTCHECK_ENABLED=0`.
+
+**Step 2:** Default the macro to `0` to preserve bounded waiting and reject values other than `0` or `1` at preprocessing time.
+
+### Task 2: Select the timeout branch at compile time
 
 **Files:**
 - Modify: `Project/CODE/motion_model.c`
 
-**Step 1:** Under `#if !VIS_GUIDE_POSTCHECK_ENABLED`, add function-local baseline sequence, wait-start tick, and captured flag.
+**Step 1:** Keep the shared local baseline, polling, valid/parse/fresh checks, and accepted-snapshot handoff unchanged.
 
-**Step 2:** Capture the first readable snapshot as the sequence baseline and continue without moving; require the later greater sequence to pass valid/parse/fresh checks.
+**Step 2:** Compile the existing 1500ms timeout-and-continue block only when the new macro is `0`; compile no deadline branch when it is `1`.
 
-**Step 3:** Poll at `MOVE_OUTER_LOOP_DT_MS`; when a qualified new snapshot arrives, retain it for the unchanged target calculation and `pose_observer_reset()` path.
+**Step 3:** Confirm the entire wait implementation remains under `#if !VIS_GUIDE_POSTCHECK_ENABLED`.
 
-**Step 4:** Bound the wait with `VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS`; on timeout continue through the original current ABS validation, visual anchoring, and odometry path.
-
-### Task 2: Synchronize documentation
+### Task 3: Synchronize documentation
 
 **Files:**
 - Modify: `Project/CODE/project_compile_switches.h`
+- Modify: `Project/CODE/motion_model.h`
 - Modify: `CHANGELOG.md`
-- Add: `docs/plans/2026-07-17-visual-guide-premove-fresh-abs-design.md`
-- Add: `docs/plans/2026-07-17-visual-guide-premove-fresh-abs.md`
+- Modify: `docs/plans/2026-07-17-visual-guide-premove-fresh-abs-design.md`
+- Modify: `docs/plans/2026-07-17-visual-guide-premove-fresh-abs.md`
 
-**Step 1:** Update the macro comment so `0` clearly means no post-check plus a bounded pre-move new-frame preference with current-ABS fallback.
+**Step 1:** Update the macro comments and design so both modes and their defaults are explicit.
 
 **Step 2:** Top-insert the behavior, preserved paths, timeout semantics, and build evidence in `CHANGELOG.md`.
 
-### Task 3: Verify both compile-time states
+### Task 4: Verify the compile-time matrix
 
 **Files:**
 - Verify: `Project/CODE/motion_model.c`
@@ -44,11 +52,13 @@
 
 **Step 1:** Run diff, whitespace, macro-boundary, and target-path checks.
 
-**Step 2:** Build the current checked-in macro `1` and require ARMCLANG `0 Error(s), 0 Warning(s)`.
+**Step 2:** Build `VIS_GUIDE_POSTCHECK_ENABLED=0` with wait-forever `0` and require ARMCLANG `0 Error(s), 0 Warning(s)`.
 
-**Step 3:** Temporarily switch to macro `0`, rebuild with the same requirement, restore the user's checked-in `1`, and rebuild the final artifact.
+**Step 3:** Build `VIS_GUIDE_POSTCHECK_ENABLED=0` with wait-forever `1` and require the same result.
 
-### Task 4: Commit
+**Step 4:** Restore `VIS_GUIDE_POSTCHECK_ENABLED=1` and wait-forever `0`, rebuild, and require the pre-change program size and AXF SHA-256 to remain identical.
+
+### Task 5: Commit
 
 **Step 1:** Complete the four-item feature checklist, including proof that no cross-action global state was added.
 

@@ -62,8 +62,8 @@
 
 /* 视觉引导物理段结束后的 ABS 复检。
  *   0 = 里程计位置环返回 REACHED 后跳过段后复检；下一动作段前先锁存当前可读
- *       ABS 序号，最多等待 1500ms 获取更大序号、有效且未超龄的新帧；等到则用新帧，
- *       超时则回到当前可用 ABS 的原视觉锚定和里程计移动链。
+ *       ABS 序号，并按 VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED 选择
+ *       有界或无限等待；等到合格新帧后使用该帧进行视觉锚定和里程计移动。
  *   1 = 保留段后等待新 committed ABS、稳定窗口、离群检查和短段 ABS 重置。
  *
  * 这是结构性执行路径开关，不改变运动参数。
@@ -75,6 +75,25 @@
 
 #if (VIS_GUIDE_POSTCHECK_ENABLED != 0) && (VIS_GUIDE_POSTCHECK_ENABLED != 1)
 #error "VIS_GUIDE_POSTCHECK_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 仅在 VIS_GUIDE_POSTCHECK_ENABLED=0 时生效的段前新 ABS 等待策略。
+ *   0 = 有界等待：最多等待 1500ms；未等到合格新帧时，使用当前可用 ABS
+ *       继续原视觉锚定和里程计移动链。
+ *   1 = 无限等待：取消 1500ms 截止；一直等待序号更大、有效、解析成功且
+ *       未超龄的新 ABS，收到后才进行视觉锚定和里程计移动。
+ *
+ * VIS_GUIDE_POSTCHECK_ENABLED=1 时，段前等待实现整体不参与编译，本宏不改变
+ * 原段前视觉引导或完整段后 ABS 复检链。
+ */
+#ifdef VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED
+#error "VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED  (0)
+
+#if (VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED != 0) && \
+    (VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED != 1)
+#error "VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED 只支持 0 或 1。"
 #endif
 
 /* 四路驱动电流 ADC 总开关。
