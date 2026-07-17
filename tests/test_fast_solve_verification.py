@@ -735,6 +735,120 @@ class CaptureTests(unittest.TestCase):
             r"bool\s+allow_closed_bomb_progress\s*=\s*false",
         )
 
+    def test_phase2_bomb_candidates_include_effective_blast_centers(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        selector = re.search(
+            r"bool\s+SemanticSolver::select_phase2_ready_action\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(selector)
+        body = selector.group(0)
+        self.assertIn("add_effective_blast_centers", body)
+        self.assertIn("blast_removes_required_wall", body)
+        self.assertRegex(
+            body,
+            r"required_wall\.x\s*-\s*BOMB_BLAST_RADIUS[\s\S]*?"
+            r"required_wall\.x\s*\+\s*BOMB_BLAST_RADIUS",
+        )
+        self.assertRegex(
+            body,
+            r"required_wall\.y\s*-\s*BOMB_BLAST_RADIUS[\s\S]*?"
+            r"required_wall\.y\s*\+\s*BOMB_BLAST_RADIUS",
+        )
+
+    def test_phase2_prices_unaffected_box_before_selected_bomb(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        selector = re.search(
+            r"bool\s+SemanticSolver::select_phase2_ready_action\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(selector)
+        body = selector.group(0)
+        self.assertIn("evaluate_box_before_selected_bomb", body)
+        self.assertRegex(
+            body,
+            r"selected_bomb\.affected_mask\s*&\s*\(1u\s*<<\s*pi\)",
+        )
+        self.assertRegex(
+            body,
+            r"box_distance\s*\+\s*deferred_route\.route_distance\s*\+\s*"
+            r"deferred_tail",
+        )
+        self.assertIn("action_better(box_before_bomb, *selected)", body)
+
+    def test_phase2_allows_sequence_level_bomb_savings(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        selector = re.search(
+            r"bool\s+SemanticSolver::select_phase2_ready_action\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(selector)
+        body = selector.group(0)
+        self.assertNotRegex(
+            body,
+            r"if\s*\(\s*affected_mask\s*!=\s*0\s*&&\s*"
+            r"after_total\s*<\s*CLASSIC_INF_COST",
+        )
+        self.assertRegex(
+            body,
+            r"if\s*\(\s*after_total\s*<\s*CLASSIC_INF_COST\s*\)",
+        )
+
+    def test_phase2_bomb_affected_mask_uses_the_same_player_origin(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        selector = re.search(
+            r"bool\s+SemanticSolver::select_phase2_ready_action\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(selector)
+        body = selector.group(0)
+        saved_route_player = "point after_bomb_player = player;"
+        reset_origin = "player = saved_player;"
+        restore_route_player = "player = after_bomb_player;"
+        affected_loop = "uint32_t dependency_mask"
+        sequence_estimate = "int after_total = estimate_phase2_sequence_cost"
+        for token in (
+            saved_route_player,
+            reset_origin,
+            restore_route_player,
+            affected_loop,
+            sequence_estimate,
+        ):
+            self.assertIn(token, body)
+        self.assertLess(body.index(saved_route_player), body.index(affected_loop))
+        self.assertLess(body.index(reset_origin, body.index(saved_route_player)),
+                        body.index(affected_loop))
+        self.assertLess(body.index(affected_loop), body.index(restore_route_player))
+        self.assertLess(body.index(restore_route_player), body.index(sequence_estimate))
+
     def test_classic_joint_order_extends_across_straight_task_boundaries(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
@@ -1072,8 +1186,127 @@ class CaptureTests(unittest.TestCase):
         self.assertRegex(
             source,
             r"AT_SDRAM_SECTION\s*\(\s*static\s+SubtaskCacheEntry\s+"
-            r"s_subtask_cache\s*\[\s*512\s*\]\s*\)\s*;",
+            r"s_subtask_cache\s*\[\s*SUBTASK_CACHE_CAPACITY\s*\]\s*\)\s*;",
         )
+
+    def test_subtask_cache_uses_bucket_index_without_reducing_capacity(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+
+        self.assertRegex(
+            source,
+            r"s_subtask_cache\s*\[\s*SUBTASK_CACHE_CAPACITY\s*\]",
+        )
+        self.assertIn("s_subtask_cache_bucket_heads", source)
+        self.assertIn("unlink_subtask_cache_entry", source)
+        self.assertIn("link_subtask_cache_entry", source)
+        self.assertRegex(
+            source,
+            r"s_subtask_cache_bucket_heads\s*\[\s*"
+            r"env_hash\s*%\s*SUBTASK_CACHE_BUCKET_COUNT\s*\]",
+        )
+
+    def test_phase2_sequence_memo_uses_bucket_index_and_exact_match(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+
+        self.assertRegex(
+            source,
+            r"s_phase2_sequence_memo\s*\[\s*PHASE2_SEQUENCE_MEMO_CAPACITY\s*\]",
+        )
+        self.assertIn("s_phase2_sequence_bucket_heads", source)
+        self.assertIn("unlink_sequence_memo_entry", source)
+        self.assertIn("link_sequence_memo_entry", source)
+        self.assertIn("sequence_memo_matches(e)", source)
+        self.assertRegex(
+            source,
+            r"s_phase2_sequence_bucket_heads\s*\[\s*"
+            r"seq_hash\s*%\s*PHASE2_SEQUENCE_BUCKET_COUNT\s*\]",
+        )
+
+    def test_solver_result_caches_use_uniform_sdram_capacity_without_pruning(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+
+        self.assertRegex(
+            source,
+            r"#define\s+SUBTASK_CACHE_CAPACITY\s+16384",
+        )
+        self.assertRegex(
+            source,
+            r"AT_SDRAM_SECTION\s*\(\s*static\s+SubtaskCacheEntry\s+"
+            r"s_subtask_cache\s*\[\s*SUBTASK_CACHE_CAPACITY\s*\]\s*\)",
+        )
+        self.assertRegex(
+            source,
+            r"#define\s+PHASE2_SEQUENCE_MEMO_CAPACITY\s+8192",
+        )
+        self.assertRegex(
+            source,
+            r"AT_SDRAM_SECTION\s*\(\s*static\s+Phase2SequenceMemoEntry\s+"
+            r"s_phase2_sequence_memo\s*\[\s*PHASE2_SEQUENCE_MEMO_CAPACITY\s*\]\s*\)",
+        )
+
+    def test_simple_vector_assignment_reuses_an_existing_capacity(self):
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        assignment = re.search(
+            r"// Assignment Operator(?P<body>.*?)~SimpleVector\s*\(",
+            header,
+            re.S,
+        )
+
+        self.assertIsNotNone(assignment)
+        body = assignment.group("body")
+        self.assertIn("capacity < other.capacity", body)
+        self.assertIn("reuse", body.lower())
+
+    def test_segment_route_rewrite_reuses_scratch_vectors(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        for name in (
+            "segment_actions_scratch",
+            "segment_obstacles_scratch",
+        ):
+            self.assertIn(name, source)
+            self.assertIn(f"{name}.clear()", source)
+
+    def test_bfs_path_cache_uses_large_sdram_bucket_index_and_exact_match(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+
+        self.assertRegex(source, r"#define\s+BFS_PATH_CACHE_CAPACITY\s+16384")
+        self.assertRegex(source, r"#define\s+BFS_PATH_CACHE_BUCKET_COUNT\s+8192")
+        self.assertRegex(
+            source,
+            r"AT_SDRAM_SECTION\s*\(\s*static\s+BfsPathCacheEntry\s+"
+            r"s_bfs_path_cache\s*\[\s*BFS_PATH_CACHE_CAPACITY\s*\]\s*\)",
+        )
+        self.assertIn("s_bfs_path_cache_bucket_heads", source)
+        self.assertIn("unlink_bfs_path_cache_entry", source)
+        self.assertIn("link_bfs_path_cache_entry", source)
+        self.assertIn("bfs_path_cache_matches(e)", source)
+
+    def test_temporary_solver_performance_probes_are_removed(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        for marker in (
+            "SolverPerfPathProbe",
+            "SolverPerfPathScope",
+            "s_perf_path_probe",
+            "s_solver_alloc_calls",
+            "s_solver_free_calls",
+            "s_solver_alloc_bytes",
+            "[DEBUG-perf",
+        ):
+            self.assertNotIn(marker, source)
 
     def test_goal_distance_cache_keys_current_wall_environment(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -1110,6 +1343,41 @@ class CaptureTests(unittest.TestCase):
         self.assertIn(
             'LOG_I("[P3-HANDOFF] dock visual target reached', source
         )
+
+    def test_latest_user_motion_corrections_are_preserved(self):
+        defaults = Path("Project/CODE/motion_parameter_defaults.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        self.assertRegex(
+            defaults,
+            r"#define\s+DUCT_BODY_LEFT_CORRECTION\s+\(0\.8765628097\)",
+        )
+        self.assertRegex(
+            defaults,
+            r"#define\s+DUCT_BODY_RIGHT_CORRECTION\s+\(0\.86261789315\)",
+        )
+
+    def test_one_shot_return_does_not_gate_level_transition_on_dock_result(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        handoff = re.search(
+            r"if\s*\(\s*!return_reached\s*\)\s*\{"
+            r"(?P<body>.*?)\}\s*else\s*\{"
+            r"(?P<reached>.*?)\}",
+            code_without_comments,
+            re.S,
+        )
+
+        self.assertIsNotNone(handoff)
+        body = handoff.group("body")
+        self.assertIn("#if ENABLE_RETURN_RECHECK_COMPENSATION", body)
+        self.assertIn("continue level transition by policy", body)
+        self.assertNotIn('stage_abort("phase3")', body)
+        self.assertNotIn("return;", body)
 
     def test_interleaved_progress_compares_against_observation_distance(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(

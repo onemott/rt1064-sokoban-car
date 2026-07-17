@@ -360,24 +360,28 @@ public:
     // Assignment Operator
     SimpleVector& operator=(const SimpleVector& other) {
         if (this != &other) {
-            // Reallocate only if needed, or free then alloc
-            // For simplicity/safety with current heap issues:
             if (data) {
-                 for(int i=0; i<size; ++i) data[i].~T();
-                 solver_free(data);
-                 data = NULL;
+                for (int i = 0; i < size; ++i) data[i].~T();
+            }
+
+            // Reuse the current allocation when it can hold the copied vector.
+            if (capacity < other.capacity ||
+                (other.capacity > 0 && data == NULL)) {
+                if (data) solver_free(data);
+                data = NULL;
+                capacity = 0;
+                if (other.capacity > 0) {
+                    data = (T*)solver_malloc(sizeof(T) * other.capacity);
+                    if (data) capacity = other.capacity;
+                }
             }
 
             size = other.size;
-            capacity = other.capacity;
-            if (capacity > 0) {
-                data = (T*)solver_malloc(sizeof(T) * capacity);
-                if (data) {
-                    memset(data, 0, sizeof(T) * capacity);
-                    for(int i=0; i<size; ++i) data[i] = other.data[i];
-                }
-            } else {
-                data = NULL;
+            if (data) {
+                memset(data, 0, sizeof(T) * capacity);
+                for (int i = 0; i < size; ++i) data[i] = other.data[i];
+            } else if (size > 0) {
+                size = 0;
             }
         }
         return *this;
