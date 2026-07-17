@@ -61,11 +61,11 @@
 #define PWA_ENABLED  (0)
 
 /* 视觉引导物理段结束后的 ABS 复检。
- *   0 = 里程计位置环返回 REACHED 后清理本次视觉动作状态并立即进入下一动作；
- *       下一动作的段前 ABS 有效性/年龄检查、视觉锚定和里程计位置环保持不变。
+ *   0 = 里程计位置环返回 REACHED 后跳过段后复检；下一动作段前先锁存当前可读
+ *       ABS 序号，强制等到一帧更大序号、有效且未超龄的 ABS，再做视觉锚定和里程计移动。
  *   1 = 保留段后等待新 committed ABS、稳定窗口、离群检查和短段 ABS 重置。
  *
- * 这是结构性执行路径开关，不改变段前视觉引导算法或运动参数。
+ * 这是结构性执行路径开关，不改变运动参数。
  */
 #ifdef VIS_GUIDE_POSTCHECK_ENABLED
 #error "VIS_GUIDE_POSTCHECK_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
