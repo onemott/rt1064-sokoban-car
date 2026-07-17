@@ -8254,7 +8254,9 @@ int SemanticSolver::semantic_estimate_pending_total_cost(const SimpleVector<int>
 }
 
 SemanticSolver::ResidualGainResult
-SemanticSolver::semantic_try_residual_bomb_gain(SimpleVector<int>& pending_tasks) {
+SemanticSolver::semantic_try_residual_bomb_gain(
+    SimpleVector<int>& pending_tasks,
+    int max_vehicle_distance) {
     if (bomb_count <= 0 || pending_tasks.empty()) {
         return ResidualGainResult::NONE;
     }
@@ -8371,6 +8373,7 @@ SemanticSolver::semantic_try_residual_bomb_gain(SimpleVector<int>& pending_tasks
         int route_cost = route.route_cost;
         int route_bomb_idx = route.bomb_index;
         int route_distance = route.route_distance;
+        if (route_distance >= max_vehicle_distance) continue;
         point route_player = route.result.new_player_pos;
 
         point saved_bombs[MAX_BOXES];
@@ -8479,6 +8482,13 @@ SemanticSolver::semantic_try_residual_bomb_gain(SimpleVector<int>& pending_tasks
             SDBG_LOG("[BOMB-GAIN] skip cand=%d eval=%d base=%d best_gain=%d\n",
                        cand.size, eval_limit, base_total, best_gain);
         }
+        return ResidualGainResult::NONE;
+    }
+
+    if (best_bomb_distance >= max_vehicle_distance) {
+        SDBG_LOG("[BOMB-GAIN] defer-for-observation bomb_distance=%d obs_distance=%d\n",
+                 best_bomb_distance,
+                 max_vehicle_distance);
         return ResidualGainResult::NONE;
     }
 
@@ -8605,7 +8615,7 @@ SemanticSolver::semantic_try_residual_bomb_gain(SimpleVector<int>& pending_tasks
 }
 
 SemanticSolver::ResidualGainResult
-SemanticSolver::semantic_try_phase1_residual_bomb_gain(int next_observation_cost) {
+SemanticSolver::semantic_try_scored_residual_bomb_gain(int next_observation_cost) {
 #if !ENABLE_SEMANTIC_RESIDUAL_BOMB_GAIN
     (void)next_observation_cost;
     return ResidualGainResult::NONE;
@@ -8715,7 +8725,14 @@ SemanticSolver::semantic_try_phase1_residual_bomb_gain(int next_observation_cost
 
     ResidualGainResult result = ResidualGainResult::NONE;
     if (!pending_tasks.empty()) {
-        result = semantic_try_residual_bomb_gain(pending_tasks);
+        int optional_bomb_distance_limit =
+            (next_observation_cost > 0 &&
+             next_observation_cost < CLASSIC_INF_COST)
+                ? next_observation_cost
+                : CLASSIC_INF_COST;
+        result = semantic_try_residual_bomb_gain(
+            pending_tasks,
+            optional_bomb_distance_limit);
         if (result == ResidualGainResult::ACTION_TAKEN) {
             SDBG_LOG("[ROLL] action=residual-bomb-before-observe obs_cost=%d known_pairs=%d pending=%d\n",
                        next_observation_cost,
@@ -9658,8 +9675,10 @@ bool SemanticSolver::semantic_box_prefix_preserves_known_reachability(
     return ok;
 }
 
-bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
-                                                       bool allow_box_push) {
+bool SemanticSolver::semantic_try_interleaved_progress(
+    const char* reason,
+    bool allow_box_push,
+    bool allow_closed_bomb_progress) {
     if (game_mode == GAME_MODE_CLASSIC) return false;
     if (!semantic_verified_counts_closed()) {
         SDBG_LOG("[INTERLEAVE] reason=%s defer=semantic-closure-open\n",
@@ -9673,6 +9692,10 @@ bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
         old_mapping[i] = mapping[i];
     }
 
+    bool observations_closed = !semantic_has_unverified_objects();
+    if (observations_closed && !allow_closed_bomb_progress) return false;
+    if (observations_closed) allow_box_push = false;
+
     int known_pairs = rebuild_verified_semantic_mapping(false);
     if (known_pairs <= 0) {
         mapping_count = old_mapping_count;
@@ -9681,9 +9704,6 @@ bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
         }
         return false;
     }
-
-    bool observations_closed = !semantic_has_unverified_objects();
-    if (observations_closed) allow_box_push = false;
 
     SimpleVector<int> pending_tasks;
     for (int m = 0; m < mapping_count; ++m) {
@@ -9743,6 +9763,9 @@ bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
                 has_unverified_object = semantic_has_unverified_objects();
             }
         }
+        int optional_bomb_distance_limit = has_unverified_object
+            ? next_observation_distance
+            : CLASSIC_INF_COST;
 
         SimpleVector<Task> tasks;
         bool tasks_ready = false;
@@ -9888,9 +9911,7 @@ bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
                 bool saved_dependency_priority = s_preid_dependency_priority;
                 s_preid_dependency_priority = proven_preid_dependency;
                 bool preid_ok = semantic_preid_run_loop(&global_preid_action,
-                    proven_preid_dependency
-                        ? CLASSIC_INF_COST
-                        : next_observation_distance);
+                                                        optional_bomb_distance_limit);
                 s_preid_dependency_priority = saved_dependency_priority;
                 if (!preid_ok) {
                     mapping_count = old_mapping_count;
@@ -9938,9 +9959,7 @@ bool SemanticSolver::semantic_try_interleaved_progress(const char* reason,
                     true,
                     RT_NULL,
                     false,
-                    proven_preid_dependency
-                        ? CLASSIC_INF_COST
-                        : next_observation_distance)) {
+                    optional_bomb_distance_limit)) {
                 capture_replay_frame();
                 print_grid();
                 action_taken = true;
@@ -10526,7 +10545,7 @@ bool SemanticSolver::execute_bomb_task(point target_wall_in,
                                           &route)) {
         return false;
     }
-    if (route.route_distance > max_vehicle_distance) {
+    if (route.route_distance >= max_vehicle_distance) {
         return false;
     }
     return execute_bomb_route(route,
@@ -12126,6 +12145,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
     int applied_delta_count,
     const int initial_physical_box_any[MAX_BOXES],
     const int initial_physical_target_any[MAX_TARGETS],
+    int max_candidate_cost,
     PreIdBombCandidate* out) {
     if (!out || bomb_count <= 0) return false;
     PreIdBombCandidate best;
@@ -12339,6 +12359,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
             ? bomb_route.route_cost
             : bomb_route.route_score;
         int best_bomb_distance = bomb_route.route_distance;
+        if (best_bomb_distance >= max_candidate_cost) return false;
         SubtaskResult best_bomb_res = bomb_route.result;
         point required_wall = wall;
         wall = bomb_route.actual_wall;
@@ -13667,6 +13688,7 @@ bool SemanticSolver::semantic_preid_run_loop(bool* action_taken,
                                                 applied_delta_count,
                                                 initial_physical_box_any,
                                                 initial_physical_target_any,
+                                                max_candidate_cost,
                                                 &candidate)) {
             if (before.perfect_matching) {
                 solver_log("PreID stop: graph-perfect but no useful physical pre-bomb");
@@ -13707,7 +13729,7 @@ bool SemanticSolver::semantic_preid_run_loop(bool* action_taken,
                    candidate.gain_target_any,
                    candidate.gain_reach);
         int candidate_distance = candidate.route.route_distance;
-        if (candidate_distance > max_candidate_cost) {
+        if (candidate_distance >= max_candidate_cost) {
             SDBG_LOG("[PREID] yield reason=distance_gate iter=%d wall1=(%d,%d) distance=%d max=%d\n",
                        iteration,
                        candidate.wall.x + 1,
@@ -16329,18 +16351,6 @@ void SemanticSolver::solve_impl() {
                              SEMANTIC_OBSERVE_MAX_RETRIES);
                     continue;
                 }
-                ResidualGainResult residual =
-                    semantic_try_phase1_residual_bomb_gain(0);
-                if (residual == ResidualGainResult::EXECUTION_FAILED) {
-                    solver_log("Phase 1 residual action aborted: %s",
-                               last_action_status);
-                    stage_abort("phase1");
-                    return;
-                }
-                if (residual == ResidualGainResult::ACTION_TAKEN) {
-                    phase1_preid_skip_valid = false;
-                    continue;
-                }
                 PRINT_MSG("All verified!\n");
                 SDBG_LOG("[OBS-P1] all verified, exiting Phase 1 loop\n");
                 break;
@@ -16356,7 +16366,7 @@ void SemanticSolver::solve_impl() {
                     // Topology has not changed since the last failed pre-ID scan.
                 } else {
                     ResidualGainResult residual =
-                        semantic_try_phase1_residual_bomb_gain(plan.path_cost);
+                        semantic_try_scored_residual_bomb_gain(plan.path_cost);
                     if (residual == ResidualGainResult::EXECUTION_FAILED) {
                         solver_log("Phase 1 residual action aborted: %s",
                                    last_action_status);
@@ -16721,8 +16731,11 @@ void SemanticSolver::solve_impl() {
         solver_log("Planning...");
         bool action_taken = false;
 
+        if (semantic_try_interleaved_progress("phase2-bomb", false, true)) {
+            continue;
+        }
         ResidualGainResult residual =
-            semantic_try_residual_bomb_gain(pending_tasks);
+            semantic_try_scored_residual_bomb_gain(CLASSIC_INF_COST);
         if (residual == ResidualGainResult::EXECUTION_FAILED) {
             solver_log("Phase 2 residual action aborted: %s",
                        last_action_status);
