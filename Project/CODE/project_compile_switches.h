@@ -70,7 +70,7 @@
 #ifdef VIS_GUIDE_POSTCHECK_ENABLED
 #error "VIS_GUIDE_POSTCHECK_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define VIS_GUIDE_POSTCHECK_ENABLED  (0)
+#define VIS_GUIDE_POSTCHECK_ENABLED  (1)
 
 #if (VIS_GUIDE_POSTCHECK_ENABLED != 0) && (VIS_GUIDE_POSTCHECK_ENABLED != 1)
 #error "VIS_GUIDE_POSTCHECK_ENABLED 只支持 0 或 1。"
