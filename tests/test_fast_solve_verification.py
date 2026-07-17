@@ -726,6 +726,81 @@ class CaptureTests(unittest.TestCase):
             r"route_distance_better\s*\(\s*distance_now\s*,\s*mixed_score",
         )
 
+    def test_classic_joint_search_optimizes_assignment_and_order_by_car_distance(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+
+        evaluator = re.search(
+            r"SemanticSolver::ClassicJointCost\s+"
+            r"SemanticSolver::classic_evaluate_joint_sequence\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+        selector = re.search(
+            r"bool\s+SemanticSolver::classic_select_joint_route\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+        greedy = re.search(
+            r"bool\s+SemanticSolver::classic_solve_greedy\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(evaluator)
+        self.assertIsNotNone(selector)
+        self.assertIsNotNone(greedy)
+
+        body = evaluator.group(0)
+        self.assertIsNotNone(
+            re.search(
+                r"for\s*\([^)]*bi[^)]*box_count[^)]*\).*?"
+                r"for\s*\([^)]*ti[^)]*target_count[^)]*\)",
+                body,
+                re.S,
+            )
+        )
+        self.assertIn("score_vehicle_grid_distance(res.path)", body)
+        self.assertIn("classic_apply_enroute_target_truncate(&res", body)
+        self.assertIn("player = res.new_player_pos", body)
+        self.assertIn("boxes[bi].active = false", body)
+        self.assertIn("classic_target_occupied[consumed_target] = true", body)
+        self.assertIn("classic_evaluate_joint_sequence(memo)", body)
+        self.assertIn(
+            "int total_distance = immediate_distance + tail.distance", body
+        )
+        self.assertRegex(
+            body,
+            r"route_distance_better\s*\(\s*total_distance\s*,\s*total_mixed_score",
+        )
+        for forbidden in (
+            "depth_limit",
+            "evaluation_limit",
+            "candidate_limit",
+            "CLASSIC_USE_FULL_LOOKAHEAD",
+        ):
+            self.assertNotIn(forbidden, body)
+
+        selector_body = selector.group(0)
+        self.assertIn("classic_evaluate_joint_sequence(memo)", selector_body)
+        self.assertIn("choice.distance", selector_body)
+        self.assertIn("choice.first_distance", selector_body)
+
+        greedy_body = greedy.group(0)
+        self.assertIn("classic_select_joint_route(", greedy_body)
+        self.assertIn("joint_choice.total_distance", greedy_body)
+        self.assertIn("!joint_plan_found", greedy_body)
+        self.assertRegex(header, r"struct\s+ClassicJointCost\s*\{")
+        self.assertRegex(header, r"struct\s+ClassicJointMemoEntry\s*\{")
+        self.assertRegex(header, r"struct\s+ClassicJointSearchResult\s*\{")
+
     def test_preid_chain_search_has_no_fixed_cost_gate_or_bounded_queue(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"

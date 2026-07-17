@@ -1,5 +1,21 @@
 # Changelog
 
+## Classic 联合优化推箱顺序与目标对应 - 2026-07-17
+
+### Changed
+
+- Classic 把箱子-目标点对应和交付顺序放入同一个完整状态搜索；每层枚举全部活动箱/空目标组合，按现有子任务规划器返回的完整 car 路线计费，并从该路线的 `new_player_pos` 继续评估后续任务。
+- 总目标统一为全部交付的 car 栅格移动路程：包含首推站位、每格推动、换向绕箱和任务间转场。推动路径长度不能忽略；混合动作分只在总路程相等时破同分。
+- 动态 memo 以活动箱集合、空目标集合和 car 位置为键，不设置固定深度、候选数或评估次数上限。生产决策不读取地图编号、名称、固定坐标、历史路径或测试顺序。
+- 含爆炸路线和无法形成完整纯交付序列的状态继续使用现有 Hungarian、炸弹解锁、安全前缀和 buffer 兜底；运动控制、参数、识别、Semantic 闭包、炸弹因果链和执行器未改。
+
+### Verification
+
+- TDD RED 确认联合状态搜索缺失；GREEN 后 `python -m unittest tests.test_fast_solve_verification` 共 61 项通过，`git diff --check` 通过。
+- ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 全量 Rebuild：`Code=491352, RO=44604, RW=1100, ZI=2958260`，`0 Error(s), 0 Warning(s)`；AXF SHA-256=`C5994B3580E065CA4B2FFE565BF172751F623A89AB82E33425FEF98E5C88AD26`。
+- 下载前确认 `BUZZER_MORSE_ENABLE=0`、`SDBG_ENABLED=1`、`RTT_LOG_ENABLED=0`；烧录出现 `Erase Done`、`Programming Done`、`Application running`。
+- COM12@115200 从当前板端 47 图注册表的 Classic 条目无放回随机抽取 `16,6,17,15,0,25`，未过滤或重抽。6/6 完成，最终活动箱均为 0，car 路程为 `58/53/75/46/11/105`，无异常标记、car-box 重叠或回放不变量违规；最慢规划 8035 ms。
+
 ## 识别对象仅按车辆距离选择 - 2026-07-17
 
 ### Changed

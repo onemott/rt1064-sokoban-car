@@ -1,0 +1,9 @@
+sdbg_ai all
+[SDBG_AI] schema=v2 map=0:map_0 solved=1 frames=5 moves=4 truncated=0 planned_grid_distance=11
+[SDBG_AI] step=0/4 action=INIT obj=- move=S0 car=(1,1)->(1,1) obj_move=none delivered=0 delta=none boxes=$@(2,6):on:v0:r-,$@(7,6):on:v0:r- bombs=*@(5,8) targets=.@(4,6):v0:r-,.@(8,6):v0:r- status=""
+[SDBG_AI] step=1/4 action=WAIT obj=- move=S0 car=(1,1)->(1,1) obj_move=none delivered=0 delta=none boxes=$@(2,6):on:v0:r-,$@(7,6):on:v0:r- bombs=*@(5,8) targets=.@(4,6):v0:r-,.@(8,6):v0:r- status=""
+[SDBG_AI] step=2/4 action=MOVE obj=- move=R5 car=(1,1)->(1,6) obj_move=none delivered=0 delta=none boxes=$@(2,6):on:v0:r-,$@(7,6):on:v0:r- bombs=*@(5,8) targets=.@(4,6):v0:r-,.@(8,6):v0:r- status=""
+[SDBG_AI] step=3/4 action=PUSH_BOX obj=$ move=D2 car=(1,6)->(3,6) obj_move=$:(2,6)->(4,6) delivered=1 delta=box:$:(2,6)->(4,6):on->done boxes=$@(4,6):done:v0:r-,$@(7,6):on:v0:r- bombs=*@(5,8) targets=.@(4,6):v0:r-,.@(8,6):v0:r- status=""
+[SDBG_AI] step=4/4 action=PUSH_BOX obj=$ move=D4 car=(3,6)->(7,6) obj_move=$:(7,6)->(8,6) delivered=1 delta=box:$:(7,6)->(8,6):on->done boxes=$@(4,6):done:v0:r-,$@(8,6):done:v0:r- bombs=*@(5,8) targets=.@(4,6):v0:r-,.@(8,6):v0:r- status=""
+msh >
+msh >

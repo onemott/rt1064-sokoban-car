@@ -1,0 +1,61 @@
+sdbg_load 25
+[SDBG] Loading map 25: map_25 ...
+Game Mode set to: Classic (0)
+=== Solver Debug | Map: map_25 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(6,1) g1=(7,2)
+################
+#------#------.#
+#--------------#
+#----$-#--#$---#
+#-----*#---#*--#
+#---####.------#
+#@-----.####---#
+#---#---#*-----#
+#---#####-$----#
+#-------#------#
+#--$..--#*-$---#
+################
+---
+[SDBG] Map map_25 loaded, auto-detected mode: Classic
+msh >
+msh >sdbg_solve
+[SDBG] Solving map 25 in dry_run mode ...
+[STAGE] init done dt_ms=3 total_ms=3 mode=0 status=Ready
+[STAGE] phase0_skip done dt_ms=5 total_ms=8 mode=0 status=Phase0 skip: Classic
+[STAGE] preid_skip done dt_ms=7 total_ms=15 mode=0 status=Phase0 skip: Classic
+[STAGE] phase1_skip done dt_ms=7 total_ms=22 mode=0 status=Phase0 skip: Classic
+[STAGE] phase2_classic done dt_ms=7999 total_ms=8021 mode=0 status=PUSH A to (7,8)
+[STAGE] phase3_skip done dt_ms=7 total_ms=8028 mode=0 status=PUSH A to (7,8)
+[SDBG] TOTAL elapsed_ms=8035 (dry_run end)
+[SDBG]   build_ms=0 core_ms=7992 (GREEDY_OK)
+[SDBG] Solve ended. Replay frames: 46, moves: 45
+msh >
+msh >sdbg_info
+====== Solver Debug Info ======
+  Map     : 25 - map_25
+  Size    : 12 x 16
+  Solved  : YES
+  Frames  : 46
+  Move    : 0 / 45
+  Player  : g0=(6,1) g1=(7,2)
+  Boxes   : 5
+    [A] (3,5) active
+    [B] (3,11) active
+    [C] (8,10) active
+    [D] (10,3) active
+    [E] (10,11) active
+  Targets : 5
+    [.] (1,14)
+    [.] (5,8)
+    [.] (6,7)
+    [.] (10,4)
+    [.] (10,5)
+  Bombs   : 4
+    (4,6)
+    (4,12)
+    (7,9)
+    (10,9)
+  Auto-play: stopped
+===============================
+msh >
+msh >

@@ -18300,6 +18300,183 @@ bool SemanticSolver::classic_decision_pair_allowed_with_delta(
     return decision_node_in_set(reachable, reachable_count, target_node);
 }
 
+SemanticSolver::ClassicJointCost SemanticSolver::classic_evaluate_joint_sequence(
+    SimpleVector<ClassicJointMemoEntry>& memo) {
+    uint16_t active_box_mask = 0;
+    uint16_t free_target_mask = 0;
+    int active_box_count = 0;
+    int free_target_count = 0;
+
+    for (int bi = 0; bi < box_count; ++bi) {
+        if (!boxes[bi].active) continue;
+        active_box_mask |= (uint16_t)(1u << bi);
+        ++active_box_count;
+    }
+    for (int ti = 0; ti < target_count; ++ti) {
+        if (classic_target_occupied[ti]) continue;
+        free_target_mask |= (uint16_t)(1u << ti);
+        ++free_target_count;
+    }
+
+    ClassicJointCost terminal = {};
+    terminal.feasible = true;
+    terminal.first_box_index = -1;
+    terminal.first_target_index = -1;
+    if (active_box_count == 0) return terminal;
+
+    ClassicJointCost infeasible = {};
+    infeasible.feasible = false;
+    infeasible.distance = CLASSIC_INF_COST;
+    infeasible.mixed_score = CLASSIC_INF_COST;
+    infeasible.first_box_index = -1;
+    infeasible.first_target_index = -1;
+    infeasible.first_distance = CLASSIC_INF_COST;
+    infeasible.first_mixed_score = CLASSIC_INF_COST;
+    if (free_target_count < active_box_count) return infeasible;
+
+    for (int mi = 0; mi < memo.size; ++mi) {
+        const ClassicJointMemoEntry& entry = memo[mi];
+        if (entry.active_box_mask == active_box_mask &&
+            entry.free_target_mask == free_target_mask &&
+            entry.player_pos == player) {
+            return entry.cost;
+        }
+    }
+
+    ClassicJointCost best = infeasible;
+    for (int bi = 0; bi < box_count; ++bi) {
+        if (!boxes[bi].active) continue;
+        point box_pos = boxes[bi].pos;
+
+        for (int ti = 0; ti < target_count; ++ti) {
+            if (classic_target_occupied[ti] ||
+                !classic_decision_pair_allowed(bi, ti)) {
+                continue;
+            }
+
+            point target_pos = targets[ti].pos;
+            SubtaskResult res =
+                solve_subtask_by_pos_with_inactive_retry(box_pos, target_pos);
+            if (!res.success) continue;
+            classic_apply_enroute_target_truncate(&res, target_pos);
+
+            bool path_uses_bomb = false;
+            for (int ai = 0; ai < res.path.size; ++ai) {
+                if (res.path[ai].type == ActionType::EXPLODE) {
+                    path_uses_bomb = true;
+                    break;
+                }
+            }
+            if (path_uses_bomb) continue;
+
+            int consumed_target = classic_find_free_target_at(res.new_box_pos);
+            if (consumed_target < 0) continue;
+
+            int immediate_distance = score_vehicle_grid_distance(res.path);
+            int immediate_mixed_score = score_subtask_result(res);
+
+            point saved_player = player;
+            point saved_box_pos = boxes[bi].pos;
+            bool saved_box_active = boxes[bi].active;
+            bool saved_target_occupied =
+                classic_target_occupied[consumed_target];
+
+            player = res.new_player_pos;
+            boxes[bi].pos = point(-1, -1);
+            boxes[bi].active = false;
+            classic_target_occupied[consumed_target] = true;
+#ifdef CLASSIC_BFS_CACHE
+            s_cached_goal_target = {-1, -1};
+#endif
+
+            ClassicJointCost tail = classic_evaluate_joint_sequence(memo);
+
+            classic_target_occupied[consumed_target] = saved_target_occupied;
+            boxes[bi].active = saved_box_active;
+            boxes[bi].pos = saved_box_pos;
+            player = saved_player;
+#ifdef CLASSIC_BFS_CACHE
+            s_cached_goal_target = {-1, -1};
+#endif
+
+            if (!tail.feasible) continue;
+            int total_distance = immediate_distance + tail.distance;
+            int total_mixed_score = immediate_mixed_score + tail.mixed_score;
+            if (!best.feasible ||
+                route_distance_better(total_distance,
+                                      total_mixed_score,
+                                      bi,
+                                      ti,
+                                      best.distance,
+                                      best.mixed_score,
+                                      best.first_box_index,
+                                      best.first_target_index)) {
+                best.feasible = true;
+                best.distance = total_distance;
+                best.mixed_score = total_mixed_score;
+                best.first_box_index = bi;
+                best.first_target_index = ti;
+                best.first_distance = immediate_distance;
+                best.first_mixed_score = immediate_mixed_score;
+            }
+        }
+    }
+
+    ClassicJointMemoEntry entry = {};
+    entry.active_box_mask = active_box_mask;
+    entry.free_target_mask = free_target_mask;
+    entry.player_pos = player;
+    entry.cost = best;
+    memo.push_back(entry);
+    return best;
+}
+
+bool SemanticSolver::classic_select_joint_route(
+    const int* box_indices, int nb,
+    const int* target_indices, int nt,
+    ClassicJointSearchResult* selected) {
+    if (selected == RT_NULL) return false;
+    selected->found = false;
+    selected->box_slot = -1;
+    selected->target_slot = -1;
+    selected->immediate_distance = CLASSIC_INF_COST;
+    selected->immediate_mixed_score = CLASSIC_INF_COST;
+    selected->total_distance = CLASSIC_INF_COST;
+    selected->total_mixed_score = CLASSIC_INF_COST;
+    if (box_indices == RT_NULL || target_indices == RT_NULL ||
+        nb <= 0 || nt < nb) {
+        return false;
+    }
+
+    SimpleVector<ClassicJointMemoEntry> memo;
+    ClassicJointCost choice = classic_evaluate_joint_sequence(memo);
+    if (!choice.feasible || choice.first_box_index < 0 ||
+        choice.first_target_index < 0) {
+        return false;
+    }
+
+    for (int b = 0; b < nb; ++b) {
+        if (box_indices[b] == choice.first_box_index) {
+            selected->box_slot = b;
+            break;
+        }
+    }
+    for (int t = 0; t < nt; ++t) {
+        if (target_indices[t] == choice.first_target_index) {
+            selected->target_slot = t;
+            break;
+        }
+    }
+    if (selected->box_slot < 0 || selected->target_slot < 0) return false;
+
+    selected->found = true;
+    selected->immediate_distance = choice.first_distance;
+    selected->immediate_mixed_score = choice.first_mixed_score;
+    selected->total_distance = choice.distance;
+    selected->total_mixed_score = choice.mixed_score;
+    return true;
+}
+
 int SemanticSolver::classic_compute_real_cost(int box_idx, int target_idx) {
     if (!boxes[box_idx].active) return CLASSIC_INF_COST;
     if (!classic_decision_pair_allowed(box_idx, target_idx)) return CLASSIC_INF_COST;
@@ -19817,7 +19994,7 @@ bool SemanticSolver::classic_solve_greedy() {
             }
         }
 
-        // 3. Hungarian assignment
+        // 3. Hungarian fallback assignment
         int assignment[MAX_BOXES];
         for (int i = 0; i < n; ++i) assignment[i] = -1;
         classic_hungarian(cost, n, assignment);
@@ -19835,6 +20012,22 @@ bool SemanticSolver::classic_solve_greedy() {
         point safe_prefix_box_pos(-1, -1);
         point safe_prefix_player(-1, -1);
         SimpleVector<Action> safe_prefix;
+
+        ClassicJointSearchResult joint_choice = {};
+        bool joint_plan_found =
+            classic_select_joint_route(box_indices, nb,
+                                       tgt_indices, nt,
+                                       &joint_choice);
+        if (joint_plan_found) {
+            best_b = joint_choice.box_slot;
+            best_t = joint_choice.target_slot;
+            best_cost = joint_choice.immediate_distance;
+            best_mixed_score = joint_choice.immediate_mixed_score;
+            best_total = joint_choice.total_distance;
+            solver_log("Classic: joint route box=%d target=%d now=%d total=%d",
+                       box_indices[best_b], tgt_indices[best_t],
+                       best_cost, joint_choice.total_distance);
+        }
 
 #ifndef CLASSIC_USE_FULL_LOOKAHEAD
         // 4. Pure greedy: sort Hungarian-assigned boxes by cost_now
@@ -19933,9 +20126,9 @@ bool SemanticSolver::classic_solve_greedy() {
             }
         }
 
-        bool use_fallback = (nc == 0);
+        bool use_fallback = (!joint_plan_found && nc == 0);
 
-        if (nc > 0) {
+        if (!joint_plan_found && nc > 0) {
             // A delivered box disappears. Preserve the existing greedy order,
             // but only commit a completion when the remaining boxes still have
             // a finite assignment after removing both that box and its actual
@@ -20040,7 +20233,7 @@ bool SemanticSolver::classic_solve_greedy() {
         // 4. Full 1-step lookahead (CLASSIC_USE_FULL_LOOKAHEAD enabled).
         //    Skip the greedy fast path; use the complete lookahead with
         //    raw-cost reduced matrix for every iteration.
-        bool use_fallback = true;
+        bool use_fallback = !joint_plan_found;
 #endif
 
         if (best_b == -1 && safe_prefix_found && safe_prefix_box_idx >= 0) {
