@@ -3822,6 +3822,58 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
     }
 #endif
 
+#if !VIS_GUIDE_POSTCHECK_ENABLED
+    {
+        uint32_t pre_move_abs_ref_seq = 0u;
+        uint32_t pre_move_abs_wait_start = rt_tick_get();
+        uint8_t pre_move_abs_ref_captured = 0u;
+
+        while (1) {
+            OpenmvAbsDebugSnapshot pre_move_snap;
+            uint32_t now = rt_tick_get();
+            int pre_move_read_ok = openmv_abs_debug_snapshot_read(&pre_move_snap);
+
+            if ((now - pre_move_abs_wait_start) >= VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS) {
+                rt_base_t level = rt_hw_interrupt_disable();
+                visual_guide_no_new_abs_relax_reset_streak_locked();
+                visual_guide_action_reset_locked();
+                visual_guide_debug_clear_status_locked();
+                rt_hw_interrupt_enable(level);
+                s_last_move_result = MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
+                openmv_report_visual_data_fail(BUZZ_VISUAL_FAIL_GUIDE_TOTAL_TIMEOUT);
+                LOG_I("[VIS_GUIDE] seg%d pre-move new ABS timeout ref=%u elapsed=%ums, abort\n",
+                           current_segment_index,
+                           (unsigned int)pre_move_abs_ref_seq,
+                           (unsigned int)(now - pre_move_abs_wait_start));
+                return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
+            }
+
+            if (pre_move_read_ok && !pre_move_abs_ref_captured) {
+                pre_move_abs_ref_seq = pre_move_snap.seq;
+                pre_move_abs_ref_captured = 1u;
+                LOG_I("[VIS_GUIDE] seg%d pre-move wait new ABS ref=%u\n",
+                           current_segment_index,
+                           (unsigned int)pre_move_abs_ref_seq);
+            } else if (pre_move_read_ok &&
+                       pre_move_abs_ref_captured &&
+                       pre_move_snap.seq > pre_move_abs_ref_seq &&
+                       pre_move_snap.valid &&
+                       pre_move_snap.parse_ok &&
+                       now >= pre_move_snap.tick_ms &&
+                       (now - pre_move_snap.tick_ms) <= ABS_FRESHNESS_MAX_MS) {
+                LOG_I("[VIS_GUIDE] seg%d pre-move new ABS ref=%u seq=%u elapsed=%ums\n",
+                           current_segment_index,
+                           (unsigned int)pre_move_abs_ref_seq,
+                           (unsigned int)pre_move_snap.seq,
+                           (unsigned int)(now - pre_move_abs_wait_start));
+                break;
+            }
+
+            rt_thread_mdelay(MOVE_OUTER_LOOP_DT_MS);
+        }
+    }
+#endif
+
     while (1) {
         OpenmvAbsDebugSnapshot snap;
         uint32_t now = rt_tick_get();

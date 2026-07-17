@@ -1,5 +1,32 @@
 # Changelog
 
+## 视觉引导段前强制新 ABS - 2026-07-17
+
+### Changed
+
+- `VIS_GUIDE_POSTCHECK_ENABLED=0` 继续跳过里程计段结束后的 ABS 复检，但每次视觉引导
+  物理移动前先锁存一份可读 ABS 序号，并强制等待序号更大、有效、解析成功且未超龄的新帧。
+- 段前门禁使用函数局部序号，不跨动作、关卡或发车保留；新帧到达后才进入原有视觉目标
+  计算、`pose_observer_reset()` 和里程计位置环。
+- 段前等待复用 `VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS=1500ms` 硬截止；超时直接返回
+  `MOVE_RESULT_VISUAL_GUIDE_TIMEOUT`，不允许里程计 fail-open 绕过门禁，且不发生物理移动。
+
+### Preserved
+
+- `VIS_GUIDE_POSTCHECK_ENABLED=1` 的原段前行为、committed ABS 段后复检、稳定窗口、
+  离群检查和短段段尾 ABS 重置保持不变；仓库当前选择值仍为 `1`。
+- 未修改视觉比例、目标计算、轴锁、PoseObserver 算法、PID、profile、运动参数、
+  MOVE/PUSH/EXPLODE 调度或 UART/OpenART 协议。
+
+### Verification
+
+- 临时切换宏 `0` 后 ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 全量 Rebuild：
+  `Code=505784, RO=30036, RW=1096, ZI=2933688`，`0 Error(s), 0 Warning(s)`；
+  AXF SHA-256=`542477507F73AE5A80523614D3655EFE236704215204279D5236CB40406B2B70`。
+- 恢复最终宏 `1` 后同一 target 全量 Rebuild：
+  `Code=509512, RO=30100, RW=1096, ZI=2933688`，`0 Error(s), 0 Warning(s)`；
+  AXF SHA-256=`688C8B13BAB5922FB0E1738A471FCD7078C5551007FEC0DB1D31BC53EDBF8082`。
+
 ## Semantic 识别确认站位闭环 - 2026-07-17
 
 ### Fixed
