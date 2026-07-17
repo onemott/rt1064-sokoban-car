@@ -15787,9 +15787,7 @@ extern "C" void solver_test_turn_angle_only(float target_angle)
 }
 // ----------------------------------------------------------------------------
 // select_nearest_return_target
-// 娴犲骸涔忛崣鍏呰⒈娑擃亜褰傛潪锕€灏稉顓炵妇閻╊喗鐖ｆ稉顓⑩偓澶嬪鐠烘繄顬囪ぐ鎾冲娴ｅ秶鐤嗛張鈧潻鎴犳畱娑撯偓???
-// cur_x, cur_y    鏉堟挸鍙? 瑜版挸澧犻悧鈺冩倞閸ф劖鐖?cm)
-// target_row/col  鏉堟挸鍤? 閺堚偓鏉╂垹娲伴弽鍥╁仯缂冩垶鐗搁崸鎰垼(G0)
+// Select a configured G0 dock. cur_x/cur_y are used only by the nearest-zone fallback.
 // ----------------------------------------------------------------------------
 struct ReturnTargetSelection {
     int anchor_row_g0;
@@ -15814,30 +15812,9 @@ static void select_nearest_return_target(
     ReturnTargetSelection* target)
 {
 #if RETURN_TO_ORIGINAL_ZONE
-    // [fix-2026-06-05 閻浇绂宂 RETURN_TO_ORIGINAL_ZONE=1: 娑撳秴鍟€???ABS 瑜版洖鍩楅崸鎰垼娴ｆ粈璐熸潻鏃囧焻缂佸牏鍋?
-    // ABS 瑜版洖鍩???leave_start_zone_thread_entry (2283) / stable_xxx_before_depart (2579/2633)
-    // 鐟欙箑褰? 瑜版洖鍩楅弮鎯版簠閸︺劌褰傛潪锕€灏梽鍕箮???ABS 閸欘垵鍏???0.1~0.3 G0 閸嬪繐妯? 鐎佃壈鍤ф潻鏃囧焻閸掓澘浜稿顔荤秴缂冾喛鈧奔绗???
-    // RETURN_TARGET_LEFT/RIGHT 閺佸瓨鏆熺純鎴炵壐娑擃厼绺? ???=0 鐞涘奔璐熺€佃鐦?
-    //   RETURN_TO_ORIGINAL_ZONE=0: ???cur_x/cur_y 闁娓???
-    //   RETURN_TO_ORIGINAL_ZONE=1: ???SWITCH3 濞插墽鏁撻弬鐟版倻闁娴愮€规艾灏?
-    // 鐞涘奔璐熼張顑跨秼娑撯偓???(???LEFT/RIGHT 閸婃瑩鈧鏆???+ 閻椻晝鎮婇崸鎰垼 (col+1)*20), 閸栧搫鍩嗛崣顏勬躬娑撳﹣绔村銉ф畱闁灏粵鏍殣.
-    //
-    // 2026-06-12 [fix-return-zone-original-up-down] 閺€鍦暏 g_depart_start_zone_is_right:
-    //   閸樼喓鏁?start_zone_offset_direction (缁夎鍤弬鐟版倻), 濠曞繋绨?KEY1/3 (=3, =4) 鐠侯垰绶?
-    //   KEY1/3 閸欘亜鍠???瀵偓閸戝搫骞撻張婵嗘簚???-Y / +Y", 娑撳秴鍠??????LEFT 鏉╂ɑ妲?RIGHT 閸戝搫褰?.
-    //   閸欐垼婧呴崠鐑樻鏉╂粌褰???LEFT/RIGHT, KEY1/3 娑旂喎绶???SWITCH3 (妫ｆ牗顐? / g_last (娴滃本顐?) 閸欐牕灏?
-    //   鏉╂棁鍩呴柅澶婂隘闂団偓鐟曚胶娈???閸欐垼婧呴崠鍝勬躬閸濐亣绔?, 娑撳秵妲?瀵偓閸戝搫骞撻弬鐟版倻".
-    //
-    // g_depart_start_zone_is_right 鐠囶厺绠?(serial_uart.c:1737):
-    //   0 = ???LEFT 閸欐垼婧呴崠鍝勫毉??? ???鏉╂棁鍩???LEFT  (anchor_g0=(5,1))
-    //   1 = ???RIGHT 閸欐垼婧呴崠鍝勫毉??????鏉╂棁鍩???RIGHT (anchor_g0=(5,14))
-    //
-    // 閻㈢喎鎳￠崨銊︽埂: start_zone_handoff_prepare_for_restart (serial_uart.c:1972/1976) 濞撳懘娴?
-    // 娴ｅ棜绻戦懜顏勬躬 prepare_for_restart 娑斿澧?(select_nearest_return_target ???solver 缁捐法鈻?
-    // ??? 鏉╂棁鍩呴崥搴㈠ g_auto_run_count++ ???prepare_for_restart), 閹碘偓娴犮儱鍙ч崡鈥茬/娴滃矁绻戦懜顏呮
-    // 闁€熷厴鐠囪鍩屾稉濠佺濞嗏€冲絺鏉烇附妞傜拋鏉跨秿閻ㄥ嫬灏?
+    // Return to the fixed dock for the side used by this run:
+    // 0 = LEFT, 1 = RIGHT. Invalid state falls through to nearest-zone selection.
     if (g_depart_start_zone_is_right == 0 || g_depart_start_zone_is_right == 1) {
-        // ???fallback 娑撯偓閺嶉娈?LEFT/RIGHT 閸??? 娴ｅ棗褰ч崣鏍у絺鏉烇箑灏柅澶屾畱闁絼閲?
         struct {
             int row, col;
             float row_offset, col_offset;
@@ -15848,8 +15825,7 @@ static void select_nearest_return_target(
             { RETURN_TARGET_LEFT_ROW,  RETURN_TARGET_LEFT_COL,
               RETURN_DOCK_LEFT_ROW_OFFSET_G0,  RETURN_DOCK_LEFT_COL_OFFSET_G0,  "LEFT"  },
         };
-        // g_depart_start_zone_is_right=1 ??????RIGHT 閸戝搫褰???????RIGHT (idx=0)
-        // g_depart_start_zone_is_right=0 ??????LEFT 閸戝搫褰? ??????LEFT  (idx=1)
+        // Candidate order is RIGHT then LEFT.
         int sw_idx = (g_depart_start_zone_is_right == 1) ? 0 : 1;
 
         target->anchor_row_g0 = sw_candidates[sw_idx].row;
@@ -15876,7 +15852,7 @@ static void select_nearest_return_target(
                    row_offset_buf, col_offset_buf);
         return;
     }
-    // g_depart_start_zone_is_right==0: 瀵倸鐖?fallback, 鐠ч绗???闁娓???鐠侯垰绶?
+    // Invalid side marker: select the nearest configured dock from the current pose.
 #endif
     
     struct ReturnTarget {
@@ -17724,20 +17700,20 @@ void SemanticSolver::solve_impl() {
     SDBG_LOG("[P3-DIAG-01] Phase3 enter\n");
     PRINT_MSG("Phase 3: Returning to Start...\n");
 
-    // 1. 闁兼儳鍢茶ぐ鍥亹閹惧啿顤呭ù锝呯Т鍗?
+    // 1. Read the current observer pose.
     {
         const ObserverPose* pose = motion_pose_get();
         float cur_x = pose ? pose->x_cm : 0.0f;
         float cur_y = pose ? pose->y_cm : 0.0f;
 
-        // 2. 闂侇偄顦扮€氥劑寮甸埀顒佹交閹寸姵绐楅柡宥呮川???
+        // 2. Select the configured return dock.
         ReturnTargetSelection return_target = {0};
         bool return_reached = false;
         select_nearest_return_target(cur_x, cur_y, &return_target);
 
-        // 3. 闁哄秷顫夊畵浣割嚕閳ь剟宕楅崘鎻掓瀫閻庤淇虹换鎴﹀炊閻愬瓨鐓???
+        // 3. Execute the active return strategy.
 #if ENABLE_RETURN_OBSTACLE_AVOID
-        // BFS 閻犱警鍨扮欢鐐垫喆閸曨偄鐏婇柡鍌滄嚀缁憋繝鏁嶉崼銉㈠亾婢跺顏ラ柟顑秶绀?
+        // Optional BFS path to the integer anchor, followed by dock closure.
         SDBG_LOG("[P3-RETURN] exec BFS visual mode anchor_g0=(%d,%d) anchor_g1=(%d,%d)\n",
                    return_target.anchor_row_g0, return_target.anchor_col_g0,
                    return_target.anchor_row_g0 + 1, return_target.anchor_col_g0 + 1);
@@ -17781,7 +17757,7 @@ void SemanticSolver::solve_impl() {
             stage_abort("phase3");
             return;
         }
-        // 闁烩晝顥愰幓顏勎熼垾宕囩闁挎稑鐗撶划顖滄媼閵堝繒绀?
+        // Default: drive directly to the floating-point dock target.
         SDBG_LOG("[P3-RETURN] exec direct visual mode anchor_g0=(%d,%d) anchor_g1=(%d,%d)\n",
                    return_target.anchor_row_g0, return_target.anchor_col_g0,
                    return_target.anchor_row_g0 + 1, return_target.anchor_col_g0 + 1);
@@ -17833,7 +17809,7 @@ void SemanticSolver::solve_impl() {
             rt_kprintf("[P3-HANDOFF] dock visual target not reached, switch to return recheck loop\n");
             PRINT_MSG("Return dock target not reached. Switch to return recheck loop.\n");
 #else
-            rt_kprintf("[P3-HANDOFF] dock visual target not reached, stop level transition\n");
+            LOG_I("[P3-HANDOFF] dock visual target not reached, stop level transition");
             PRINT_MSG("Return dock target not reached. Stop level transition.\n");
             stage_abort("phase3");
             return;
