@@ -82,9 +82,9 @@
 #define ENABLE_RETURN_OBSTACLE_AVOID  0   // 0=不考虑障碍直接返回(默认), 1=BFS路径规划绕障返回
 
 // 返航复检补偿开关：
-// 0 = 一段式返航：视觉引导直达 dock 目标后直接进入 handoff，不再发 REMAP 做 NOMAP 复检，
-//     也不再因 OpenART 返回有地图而沿 +1.0 G0 方向补偿位移（避免把已在发车区的小车
-//     再推出发车区）。默认推荐 0。
+// 0 = 一段式返航：尝试直达 dock 后，不论 MoveResult 均继续进入 handoff；不再发 REMAP
+//     做 NOMAP 复检，也不再因 OpenART 返回有地图而沿 +1.0 G0 方向补偿位移
+//     （避免把已在发车区的小车再推出发车区）。默认推荐 0。
 // 1 = 旧两段式：到达 dock 后额外做 NOMAP 复检，如仍有地图则最多补偿
 //     RETURN_RECHECK_MAX_COMPENSATIONS 次（每次目标 +1.0 G0）。
 #define ENABLE_RETURN_RECHECK_COMPENSATION 0

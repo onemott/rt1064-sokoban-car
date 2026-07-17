@@ -17809,10 +17809,8 @@ void SemanticSolver::solve_impl() {
             rt_kprintf("[P3-HANDOFF] dock visual target not reached, switch to return recheck loop\n");
             PRINT_MSG("Return dock target not reached. Switch to return recheck loop.\n");
 #else
-            LOG_I("[P3-HANDOFF] dock visual target not reached, stop level transition");
-            PRINT_MSG("Return dock target not reached. Stop level transition.\n");
-            stage_abort("phase3");
-            return;
+            LOG_I("[P3-HANDOFF] dock visual target not reached, continue level transition by policy");
+            PRINT_MSG("Return dock target not reached. Continue level transition by policy.\n");
 #endif
         } else {
             rt_kprintf("[P3-HANDOFF] dock visual target reached, still require NOMAP recheck\n");
@@ -17827,7 +17825,7 @@ void SemanticSolver::solve_impl() {
 
         rt_kprintf("[P3-HANDOFF] return recheck confirmed NOMAP, enter handoff stage\n");
 #else
-        // One-shot return: the dock result is hard-gated above; skip NOMAP compensation.
+        // One-shot return: any dock result may continue; skip NOMAP compensation.
         rt_kprintf("[P3-HANDOFF] one-shot return (recheck compensation disabled), enter handoff stage\n");
         return_recheck_reset();
 #endif
@@ -17835,7 +17833,7 @@ void SemanticSolver::solve_impl() {
     
     PRINT_MSG("Solver Finished.\n");
 
-    // Advance the level only after Phase 2 completion and the Phase 3 dock gate.
+    // Advance after Phase 2 completion; one-shot return does not gate on the dock result.
     g_auto_run_count++;
 
     if (MAX_AUTO_RUN_LIMIT > 0 && g_auto_run_count >= MAX_AUTO_RUN_LIMIT) {

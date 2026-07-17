@@ -1,5 +1,26 @@
 # Changelog
 
+## Dock 返航非成功结果继续下一关 - 2026-07-17
+
+### Changed
+
+- `ENABLE_RETURN_RECHECK_COMPENSATION=0` 的一段式返航不再以 dock 动作结果阻断关卡切换；
+  `ABORTED`、`TIMEOUT`、`STUCK`、`CANCELED`、`INVALID_TARGET` 及其他非成功
+  `MoveResult` 均在受控告警后继续原有的关卡计数和二次发车链。
+- `REACHED` / `VISUAL_DEGRADED_PASS` 的既有成功路径不变；
+  `ENABLE_RETURN_RECHECK_COMPENSATION=1` 时仍保留旧返航复检补偿流程。
+
+### Preserved
+
+- Classic Phase 2 未完成、返航前 pending recenter 吸收失败以及最终关卡上限仍会终止流程；
+  本次没有修改返航目标、运动参数、UART/OpenART 协议、二次发车距离或地图交接时序。
+
+### Verification
+
+- 含当前用户 DUCT 校准值与 `VIS_GUIDE_POSTCHECK_ENABLED=1` 的 ARMCLANG V6.24
+  `nor_sdram_zf_dtcm_v6` 全量构建：`Code=509512, RO=30100, RW=1096, ZI=2933688`，
+  `0 Error(s), 0 Warning(s)`。
+
 ## 关卡完成与返航失败门禁恢复 - 2026-07-17
 
 ### Fixed
