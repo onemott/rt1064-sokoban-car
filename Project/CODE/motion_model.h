@@ -275,6 +275,9 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_POSTCHECK_MAX_EXAMINED_FRAMES (32u) // 包含拒绝帧在内的单次复检最大检查帧数
 #define VIS_GUIDE_STALE_RECHECK_MAX            (1u)   // STALE 后最多追加一次不动车复检，禁止重跑物理段
 #define VIS_GUIDE_ACTION_RETRY_DEADLINE_MS     (25000u) // 同一目标跨重入启动新视觉段/降级段的截止；段内仍走运动层硬兜底
+#define VIS_GUIDE_PREMOVE_ABS_SETTLE_POLL_MS         (10u)   // 段前视觉 ABS 判稳轮询周期；重复 seq 不计入
+#define VIS_GUIDE_PREMOVE_ABS_SETTLE_DELTA_MAX_GRID  (0.10f) // 相邻新帧 row/col 单轴最大稳定变化量
+#define VIS_GUIDE_PREMOVE_ABS_SETTLE_STABLE_MS       (400u)  // 视觉 ABS 连续稳定时长；用户板测修改入口
 
 
 // ----------------------------------------------------------------------------

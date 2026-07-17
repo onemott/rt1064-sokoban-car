@@ -3827,49 +3827,73 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 
 #if !VIS_GUIDE_POSTCHECK_ENABLED
     {
-        uint32_t pre_move_abs_ref_seq = 0u;
         uint32_t pre_move_abs_wait_start = rt_tick_get();
-        uint8_t pre_move_abs_ref_captured = 0u;
+        uint32_t pre_move_abs_stable_start = 0u;
+        uint32_t pre_move_abs_last_seq = 0u;
+        OpenmvAbsDebugSnapshot pre_move_abs_last_snap = {0};
+        uint8_t pre_move_abs_have_last = 0u;
 
         while (1) {
             OpenmvAbsDebugSnapshot pre_move_snap;
             uint32_t now = rt_tick_get();
             int pre_move_read_ok = openmv_abs_debug_snapshot_read(&pre_move_snap);
 
+            if (pre_move_read_ok &&
+                pre_move_snap.valid &&
+                pre_move_snap.parse_ok &&
+                now >= pre_move_snap.tick_ms &&
+                (now - pre_move_snap.tick_ms) <= ABS_FRESHNESS_MAX_MS &&
+                (!pre_move_abs_have_last || pre_move_snap.seq > pre_move_abs_last_seq)) {
+                if (!pre_move_abs_have_last) {
+                    pre_move_abs_last_snap = pre_move_snap;
+                    pre_move_abs_last_seq = pre_move_snap.seq;
+                    pre_move_abs_have_last = 1u;
+                    LOG_I("[VIS_GUIDE] seg%d pre-move ABS settle baseline seq=%u\n",
+                               current_segment_index,
+                               (unsigned int)pre_move_abs_last_seq);
+                } else {
+                    float delta_row = fabsf(pre_move_snap.abs_row - pre_move_abs_last_snap.abs_row);
+                    float delta_col = fabsf(pre_move_snap.abs_col - pre_move_abs_last_snap.abs_col);
+
+                    pre_move_abs_last_snap = pre_move_snap;
+                    pre_move_abs_last_seq = pre_move_snap.seq;
+
+                    if (delta_row <= VIS_GUIDE_PREMOVE_ABS_SETTLE_DELTA_MAX_GRID &&
+                        delta_col <= VIS_GUIDE_PREMOVE_ABS_SETTLE_DELTA_MAX_GRID) {
+                        if (pre_move_abs_stable_start == 0u) {
+                            pre_move_abs_stable_start = now;
+                        }
+                        if ((now - pre_move_abs_stable_start) >=
+                            VIS_GUIDE_PREMOVE_ABS_SETTLE_STABLE_MS) {
+                            pre_move_abs_selected_snap = pre_move_snap;
+                            pre_move_abs_selected = 1u;
+                            LOG_I("[VIS_GUIDE] seg%d pre-move ABS settled seq=%u stable=%ums elapsed=%ums\n",
+                                       current_segment_index,
+                                       (unsigned int)pre_move_snap.seq,
+                                       (unsigned int)(now - pre_move_abs_stable_start),
+                                       (unsigned int)(now - pre_move_abs_wait_start));
+                            break;
+                        }
+                    } else {
+                        pre_move_abs_stable_start = 0u;
+                    }
+                }
+            }
+
 #if !VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED
             if ((now - pre_move_abs_wait_start) >= VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS) {
-                LOG_I("[VIS_GUIDE] seg%d pre-move new ABS timeout ref=%u elapsed=%ums, continue current ABS\n",
+                LOG_I("[VIS_GUIDE] seg%d pre-move ABS settle timeout last=%u stable=%ums elapsed=%ums, continue current ABS\n",
                            current_segment_index,
-                           (unsigned int)pre_move_abs_ref_seq,
+                           (unsigned int)pre_move_abs_last_seq,
+                           (unsigned int)((pre_move_abs_stable_start != 0u)
+                                              ? (now - pre_move_abs_stable_start)
+                                              : 0u),
                            (unsigned int)(now - pre_move_abs_wait_start));
                 break;
             }
 #endif
 
-            if (pre_move_read_ok && !pre_move_abs_ref_captured) {
-                pre_move_abs_ref_seq = pre_move_snap.seq;
-                pre_move_abs_ref_captured = 1u;
-                LOG_I("[VIS_GUIDE] seg%d pre-move wait new ABS ref=%u\n",
-                           current_segment_index,
-                           (unsigned int)pre_move_abs_ref_seq);
-            } else if (pre_move_read_ok &&
-                       pre_move_abs_ref_captured &&
-                       pre_move_snap.seq > pre_move_abs_ref_seq &&
-                       pre_move_snap.valid &&
-                       pre_move_snap.parse_ok &&
-                       now >= pre_move_snap.tick_ms &&
-                       (now - pre_move_snap.tick_ms) <= ABS_FRESHNESS_MAX_MS) {
-                pre_move_abs_selected_snap = pre_move_snap;
-                pre_move_abs_selected = 1u;
-                LOG_I("[VIS_GUIDE] seg%d pre-move new ABS ref=%u seq=%u elapsed=%ums\n",
-                           current_segment_index,
-                           (unsigned int)pre_move_abs_ref_seq,
-                           (unsigned int)pre_move_snap.seq,
-                           (unsigned int)(now - pre_move_abs_wait_start));
-                break;
-            }
-
-            rt_thread_mdelay(MOVE_OUTER_LOOP_DT_MS);
+            rt_thread_mdelay(VIS_GUIDE_PREMOVE_ABS_SETTLE_POLL_MS);
         }
     }
 #endif
