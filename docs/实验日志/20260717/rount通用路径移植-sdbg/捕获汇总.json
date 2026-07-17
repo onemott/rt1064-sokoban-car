@@ -1,0 +1,8 @@
+{
+  "port": "COM12",
+  "baud": 115200,
+  "ai_canonical_format": "delimited-v3",
+  "started_at": "2026-07-17T14:05:27+0800",
+  "maps": [],
+  "preflight_ok": false
+}

@@ -39,24 +39,17 @@
 #define SEMANTIC_OBSERVE_MAX_RETRIES   3
 
 // Phase 1 观察排序启发式:
-// - 主键仍是 object_path_cost / path_cost / retry_penalty（几何可达优先）。
-// - 默认小权重偏向箱子侧（观察后更接近 Phase2 推箱起点）。
-// - 若地图检测为目的地横/竖并列（ROW/COL）且仍有未验目标，则 side_bias 临时偏目标，
-//   便于一次扫完目标行/列；目标全 verified 后恢复默认偏箱。
-// - 随机摆放（RANDOM）与 TRIVIAL 保持默认偏箱。不读取 sdbg 地图原始 ID 字符。
-#define SEMANTIC_OBSERVE_GEOMETRIC_RANK_SCALE  100
+// - 主键是车辆到观察位的 path_cost。
+// - object_path_cost、重试惩罚和稳定顺序只处理等距离平局。
+// - 不按目标排列形态、地图编号、坐标或对象 ID 切换排序规则。
 
-// Phase 1 观察炸弹候选限制。
-// 先评估炸弹邻墙，再评估全图墙的前若干个可执行候选，保持 RT1064 上计算有界。
-#define SEMANTIC_OBSERVE_BOMB_CAND_LIMIT       64
+// Phase 1 观察炸弹会评估所有去重后的合法墙候选；候选内容完全由当前地图派生。
 
 // Rolling semantic interleave:
 // allow a verified box to move a short common route prefix before every object
 // is identified.  The prefix is executed only when all currently possible
 // target candidates agree on the first push segment, then Phase 1 replans.
 #define ENABLE_SEMANTIC_UNCERTAIN_BOX_PREFIX   1
-#define SEMANTIC_PREFIX_BOX_CAND_LIMIT         3
-#define SEMANTIC_PREFIX_TARGET_CAND_LIMIT      4
 #define SEMANTIC_PREFIX_MIN_PUSHES             1
 #define SEMANTIC_PREFIX_MAX_ACTIONS            24
 
@@ -64,15 +57,10 @@
 // plan a wall before full ID, then verify/execute it with the existing
 // source-level bomb subtask solver. 0 disables the new pre-ID loop.
 #define ENABLE_SEMANTIC_PREID_PLANNING         1
-#define SEMANTIC_PREID_MAX_ITER                16
-#define SEMANTIC_PREID_MAX_BOMBS_USED          16
-#define SEMANTIC_PREID_MIN_REMAINING_BOMBS     0
-#define SEMANTIC_PREID_MAX_BOMB_COST           120
 #define SEMANTIC_PREID_NEAR_BOMB_WALL_RADIUS   7
-#define SEMANTIC_PREID_NEAR_BOMB_WALL_LIMIT    8
-#define SEMANTIC_PREID_GRAPH_PERFECT_VERIFY_LIMIT 4
-#define SEMANTIC_ROLL_PREID_MIN_OBS_COST       8
-#define SEMANTIC_ROLL_PREID_INTERLEAVE_MAX_COST 64
+// PreID route admission is controlled by the caller's vehicle-distance gate;
+// mixed action cost is never an admission threshold. Search terminates from
+// current-state exhaustion (no candidate/no bomb), not a fixed attempt count.
 
 // 观察路径优化: 1=尝试 L 形路径 (行列/列行优先) 替代 BFS, 0=原 BFS 路径
 // L 形路径保证最少转弯 (≤1 次) 且步数不变, 对开放地图可减少路径抖动
@@ -200,44 +188,33 @@
 //   1-step lookahead 仅看 cost_now + remaining，可能误选"先做复合推让 player
 //   停在目标附近"的策略；本惩罚让 cost_now 本身更贴合"推一次到位的简单推
 //   优于绕路复合推"的人工直觉。
-//   0 = 关闭    3-5 = 推荐范围    5 = 当前默认（map_2 验证可反转下→上→下的偏好）
+//   该混合成本只作车辆距离相同后的平局项，不得覆盖更短的车辆路线。
 #define PLAN_COST_COMPOUND_PUSH_PENALTY 5
 
-// Classic 炸弹收益前瞻：只做一阶评估，限制候选数量，避免 RT1064 上爆算力。
-#define CLASSIC_BOMB_GAIN_CAND_POOL_LIMIT 40
-#define CLASSIC_BOMB_GAIN_EVAL_LIMIT      16
-#define CLASSIC_BOMB_DEADLOCK_GAIN_EVAL_LIMIT 8
+// Classic 炸弹收益前瞻：对通用拓扑生成的去重候选做完整距离比较。
+// 下列阈值只决定是否值得消耗炸弹，不截断候选集合，也不改变距离主键。
 #define CLASSIC_BOMB_GAIN_MIN_SCORE       8
 #define CLASSIC_POST_PUSH_BOMB_MIN_GAIN   CLASSIC_BOMB_GAIN_MIN_SCORE
 #define CLASSIC_POST_PUSH_BOMB_GAIN_NUM   1
 #define CLASSIC_POST_PUSH_BOMB_GAIN_DEN   2
-#define CLASSIC_POST_PUSH_BOMB_PAIR_LIMIT 2
-#define CLASSIC_POST_PUSH_BOMB_EVAL_LIMIT 3
 #define CLASSIC_POST_PUSH_BOMB_NEAR_PRI  980
 #define CLASSIC_INITIAL_ROUTE_BOMB_GAIN_NUM 3
 #define CLASSIC_INITIAL_ROUTE_BOMB_GAIN_DEN 1
 #define CLASSIC_BOMB_GAIN_MIN_BASE_TOTAL  200
-#define CLASSIC_BOMB_PUSH_COST_NUM        6
-#define CLASSIC_BOMB_PUSH_COST_DEN        5
 #define CLASSIC_BOMB_FEASIBILITY_BONUS    200000
 #define ENABLE_CLASSIC_OPTIONAL_BOMB_GAIN 1
-#define CLASSIC_BOMB_UNBLOCK_EVAL_LIMIT    4
 #define SEMANTIC_RESIDUAL_BOMB_MIN_GAIN        6
 #define SEMANTIC_RESIDUAL_NEAR_BOMB_MIN_GAIN   24
 #define SEMANTIC_RESIDUAL_NEAR_BOMB_SAVE_RATIO 2
 #define ENABLE_SEMANTIC_RESIDUAL_BOMB_GAIN     1
-#define SEMANTIC_RESIDUAL_BOMB_EVAL_LIMIT      4
 
 // 炸弹爆炸半径（Chebyshev 距离，单位 = 1 grid）。
 //  0 = 1x1（只炸中心格）  1 = 3x3  2 = 5x5 ...
-// 2026-06-14 [bomb-radius] 改为 0（1x1），统一 5 处 3x3 dr/dc 数组入口。
-// 改 1 个数字后，评估与逐步执行器的 EXPLODE 处理同步切换。
+// 评估与逐步执行器的 EXPLODE 处理统一读取该配置。
 #define BOMB_BLAST_RADIUS  1
 
-// 3-5 箱目标场景：启用轻量 beam/一阶后续代价评估来改善任务顺序。
-#define PHASE2_BEAM_TOPK                3
+// Phase 2 对全部剩余箱任务做实际车辆距离前瞻。
 #define PHASE2_LOOKAHEAD_REMAIN_WEIGHT  1
-#define PHASE2_SEQUENCE_LOOKAHEAD_DEPTH 2
 
 // 转向惩罚：A* 每次变换推箱方向，g-cost 加此值。
 //   让 A* 代价函数本身偏好 L 型直行路径，而非仅依赖搜索顺序的弱 tiebreaker。
@@ -270,13 +247,6 @@
 //   需要质量优先排查复杂死锁时，可临时打开下面宏。
 // #define CLASSIC_USE_FULL_LOOKAHEAD
 
-// Phase 0 观察偏置（作用在 LA total 上）：首点观察到的 box 强制优先推。
-//   原实现仅 `cost_now -= 3`，当 cost_now=0 时偏置被 cap 失效（map_7
-//   "明明首点先到左上但被绕开"）。本宏直接减到 total，覆盖 cost_now=0
-//   的边界。值需 ≥ 典型候选间 total 差距（map_2/7 经验值 5-6）。
-//   0 = 关闭    15 = 当前推荐（足以覆盖大多数地图的 1-step 视差）
-#define CLASSIC_PHASE0_TOTAL_BIAS 15
-
 // ── 3. 性能优化 ───────────────────────────────────────────────────────
 // BFS 距离表缓存：按 target_pos 缓存纯墙 BFS 表（不回避箱子，使缓存与
 //   箱状态无关）。Hungarian 阶段同一目标被 N 次 subtask 重复 BFS，
@@ -284,11 +254,9 @@
 //   注释掉 → 每次 subtask 重建 BFS（旧行为，避箱启发）。
 #define CLASSIC_BFS_CACHE
 
-// 开放地图快检：箱→目标 L 型直线上无墙且无其他箱时，跳过 A*，
-//   直接用 Manhattan + 步行估算返回代价（语义与 classic_compute_real_cost
-//   一致）。快检失败时自动回退 A*，零风险。
-//   注释掉 → 每次走完整 A*（旧行为）。
-#define CLASSIC_FAST_PATH
+// Active Classic assignment always evaluates the complete planned route and
+// ranks cumulative vehicle distance first. The legacy fast-cost helper below
+// is not a decision gate and must not be reintroduced as one.
 
 // lookahead 候选剪枝：先以 sum-of-min-Manhattan 估算剩余代价下界，
 //   若 cost_now + 下界 ≥ best_total，则跳过昂贵的 (N-1)×(M-1) 次 A* +
@@ -322,6 +290,7 @@
 #define CLS_ERR_NO_ASSIGNMENT   3
 #define CLS_ERR_SUBTASK_FAIL    4
 #define CLS_ERR_EXEC_FAIL       5
+#define CLS_ERR_INCOMPLETE      6
 
 // 导出宏供其他文件使用
 #define IS_AUTO_SOLVE_ENABLED() (ENABLE_AUTO_SOLVE)
@@ -535,6 +504,7 @@ struct SolverReplayFrame {
     int target_count;
     point bombs[MAX_BOXES];
     int bomb_count;
+    uint32_t planned_grid_distance;
     int16_t player_moves;
     int16_t player_turns;
     int16_t push_count;
@@ -583,8 +553,13 @@ public:
 
     point player;
 
-    // Mapping: Box Char -> Target Char
-    struct { char box; char target; } mapping[MAX_BOXES];
+    struct SemanticMappingEntry {
+        char box;
+        char target;
+        int box_index;
+        int target_index;
+    };
+    SemanticMappingEntry mapping[MAX_BOXES];
     int mapping_count;
 
     // Identification State
@@ -594,24 +569,9 @@ public:
     // Game Mode: 0 = Classic (No ID), 1 = Semantic (With ID)
     int game_mode;
 
-    // Phase 0 → Classic 桥梁：记录首点观察的箱子索引和观察站位，
-    // Classic 贪心求解时优先推该箱，避免"下方观察→绕到上方推"的浪费。
-    int phase0_observed_box_idx;
-    point phase0_observe_pos;
-    int phase1_recent_box_idx;
-
-    // 从地图 targets[] 几何一次检测：区赛科目二可能并列一排，也可能随机摆。
-    // 仅影响 Phase1 plan_rank 的 side_bias，不改变可达性/路径结构。
-    enum SemanticTargetLayout {
-        SEMANTIC_TARGET_LAYOUT_TRIVIAL = 0, // target_count <= 1
-        SEMANTIC_TARGET_LAYOUT_ROW     = 1, // 全部同 row (pos.x)
-        SEMANTIC_TARGET_LAYOUT_COL     = 2, // 全部同 col (pos.y)
-        SEMANTIC_TARGET_LAYOUT_RANDOM  = 3  // 否则
-    };
-    SemanticTargetLayout target_layout;
-
     bool dry_run;    // dry-run mode: skip all hardware interaction, keep planning logic
     bool debug_stats; // sdbg 专用：打印 subtask iters/max_open 统计到串口；默认 false 不加负担
+    uint32_t total_start_tick; // Includes construction and map parsing.
     int last_subtask_deadlock_prunes; // 最近一次 subtask 中被死锁剪枝的扩展数
     point last_subtask_deadlock_box;
     point last_subtask_deadlock_target;
@@ -620,7 +580,6 @@ public:
     ~SemanticSolver();
 
     void parse_map(const char* map_str);
-    void infer_mapping();
     void print_grid() const;
     void draw_grid_lcd() const; // LCD drawing
     void solve();
@@ -714,6 +673,7 @@ private:
     int  get_box_index_by_map_idx(int map_idx) const;
     point get_box_pos_by_map_idx(int map_idx) const;
     void set_box_pos_by_map_idx(int map_idx, point p);
+    int  get_target_index_by_map_idx(int map_idx) const;
     point get_target_pos_by_map_idx(int map_idx) const;
     int  find_completion_target_index(int box_idx, point pos) const;
     bool complete_box_at_target(int box_idx, point pos);
@@ -825,6 +785,7 @@ private:
     mutable int16_t last_plan_player_turns;
     mutable int16_t last_plan_push_count;
     mutable int16_t last_plan_push_dir_changes;
+    uint32_t committed_grid_distance_total;
     void capture_replay_frame() const;
 
     struct SubtaskResult {
@@ -843,8 +804,7 @@ private:
     };
 
     enum class BombRouteObjective : uint8_t {
-        SCORE_FIRST,
-        COST_FIRST,
+        DISTANCE_FIRST,
         DEPENDENCY_FIRST
     };
 
@@ -885,6 +845,7 @@ private:
         point wall;
         int score;
         int bomb_cost;
+        int bomb_distance;
         int gain_box_any;
         int gain_target_any;
         int gain_reach;
@@ -894,6 +855,9 @@ private:
     };
 
     SubtaskResult solve_subtask(char box_char, int map_idx = -1, point target_pos_override = point(-1, -1));
+    SubtaskResult solve_phase2_box_route(char box_char, int map_idx);
+    SubtaskResult solve_phase2_box_route_ignoring_inactive(char box_char,
+                                                           int map_idx);
     SubtaskResult solve_subtask_ignoring_inactive_boxes(char box_char,
                                                         int map_idx = -1,
                                                         point target_pos_override = point(-1, -1));
@@ -921,6 +885,9 @@ private:
                            BombRouteSelection* selected,
                            const bool* dependency_before_solvable = RT_NULL,
                            const SimpleVector<point>* rejected_walls = RT_NULL);
+    bool select_distance_first_bomb_route(point required_wall,
+                                          bool allow_equivalent_blast,
+                                          BombRouteSelection* selected);
     bool execute_bomb_route(const BombRouteSelection& route,
                             bool allow_observation_prefix = false,
                             bool* interrupted_for_observation = RT_NULL);
@@ -960,9 +927,9 @@ private:
                                         const SimpleVector<Action>& candidate,
                                         int* common_push_count,
                                         int* common_action_count) const;
-    bool semantic_try_uncertain_box_prefix(const char* reason,
-                                           int focus_box_index = -1,
-                                           int focus_target_index = -1);
+    bool semantic_try_uncertain_box_prefix(
+        const char* reason,
+        int max_vehicle_distance = CLASSIC_INF_COST);
     bool semantic_try_enroute_observation_prefix(const SimpleVector<Action>& plan,
                                                  const char* reason);
     bool semantic_box_prefix_preserves_known_reachability(const SimpleVector<int>& pending_tasks,
@@ -972,8 +939,6 @@ private:
                                                           point required_bomb_wall = point(-1, -1),
                                                           bool preserve_only_existing_routes = false);
     bool semantic_try_interleaved_progress(const char* reason,
-                                           int focus_box_index = -1,
-                                           int focus_target_index = -1,
                                            bool allow_box_push = true);
 
     struct BufferResult {
@@ -1033,7 +998,8 @@ private:
     bool execute_bomb_task(point target_wall,
                            bool allow_observation_prefix = false,
                            bool* interrupted_for_observation = RT_NULL,
-                           bool allow_equivalent_blast = false);
+                           bool allow_equivalent_blast = false,
+                           int max_vehicle_distance = CLASSIC_INF_COST);
     bool phase2_bomb_unlocks_pending(point target_wall,
                                      const SimpleVector<int>& pending_tasks,
                                      int* unlock_score);
@@ -1153,8 +1119,6 @@ private:
     bool semantic_verified_counts_closed() const;
     bool reopen_semantic_closure_conflicts();
     bool apply_semantic_closure_inference();
-    void detect_semantic_target_layout();
-    static const char* semantic_target_layout_name(SemanticTargetLayout layout);
     bool infer_closure_unique_semantic_slots(bool infer_box_slot,
                                              bool infer_target_slot,
                                              int* inferred_box_idx,
@@ -1167,7 +1131,7 @@ private:
     bool semantic_find_current_observation(ObservationPlan* out_plan);
     bool semantic_box_verified_at(point pos) const;
     bool semantic_target_verified_at(point pos) const;
-    bool semantic_should_defer_bomb_for_observation(int next_observation_cost) const;
+    bool semantic_should_defer_bomb_for_observation() const;
     bool semantic_find_enroute_box_observation(const ObservationPlan& plan,
                                                ObservationPlan* out_plan,
                                                int* out_path_index,
@@ -1261,7 +1225,7 @@ private:
     bool classic_target_occupied[MAX_TARGETS];
 
     // Classic Phase 2 entry point (梯度3 dispatcher)
-    void classic_solve_phase2();
+    bool classic_solve_phase2();
 
     // 梯度1: Greedy assignment with replanning
     bool classic_solve_greedy();
@@ -1276,7 +1240,7 @@ private:
                                                  const DecisionBombDelta& delta) const;
     int classic_compute_real_cost(int box_idx, int target_idx);
     int classic_compute_raw_cost(int box_idx, int target_idx);
-    int classic_try_fast_cost(int box_idx, int target_idx);  // 开放地图快检，失败返回-1
+    int classic_try_fast_cost(int box_idx, int target_idx);  // Legacy helper; active ranking does not call it.
     void classic_build_cost_matrix(int* cost, int* box_indices, int nb, int* target_indices, int nt);
     bool classic_assignment_has_finite_solution(const int* box_indices, int nb,
                                                 const int* target_indices, int nt,
@@ -1303,7 +1267,7 @@ private:
     // Buffer unblock: 当 1-step lookahead 报全 infeasible、且无 bomb
     // 可用时,扫"全 INF 行"找 stuck box,把挡路的箱子推到中转格让路。
     // 推到非目标、非死胡同的相邻格,execute 后让主循环重建 cost 矩阵。
-    // 用于解 caged box 链式锁死(map_6 等)。
+    // 用于处理通用 caged-box 链式锁死。
     bool classic_try_buffer_unblock(const int* box_indices, int nb,
                                     const int* target_indices, int nt);
 

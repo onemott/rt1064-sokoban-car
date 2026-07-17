@@ -1,0 +1,8 @@
+
+ \ | /
+- RT -     Thread Operating System
+ / | \     4.0.3 build Jul 17 2026
+ 2006 - 2020 Copyright by rt-thread team
+[FAULT] monitor installed.
+SDRAM Heap Initialized: 0x80268B6C - 0x81E00000 (Size: 28931220)
+[BUZZ8] source=8

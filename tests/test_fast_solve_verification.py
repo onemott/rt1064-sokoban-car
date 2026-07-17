@@ -9,16 +9,7 @@ from scripts import sdbg_capture
 from scripts import verify_fast_solve
 
 
-BASELINE_HASHES = {
-    "1": "A" * 64,
-    "2": "B" * 64,
-    "9": "C" * 64,
-    "11": "D" * 64,
-    "24": "E" * 64,
-}
-
-
-def make_record(index, elapsed_ms, frames, moves, ai_sha256):
+def make_record(index, elapsed_ms, frames, moves, ai_sha256, distance):
     return {
         "index": index,
         "load_ok": True,
@@ -34,17 +25,20 @@ def make_record(index, elapsed_ms, frames, moves, ai_sha256):
         "moves": moves,
         "abnormal_markers": [],
         "car_box_overlap_count": 0,
+        "vehicle_grid_distance": distance,
+        "vehicle_grid_distance_source": "solver_plan_v2",
+        "map_dimensions": {"rows": 12, "cols": 16},
+        "replay_invariant_violations": [],
+        "ai_map_index": index,
     }
 
 
 def passing_records():
     return [
-        make_record(1, 490, 74, 73, BASELINE_HASHES["1"]),
-        make_record(2, 460, 64, 63, BASELINE_HASHES["2"]),
-        make_record(9, 1049, 102, 101, BASELINE_HASHES["9"]),
-        make_record(9, 1049, 102, 101, BASELINE_HASHES["9"]),
-        make_record(11, 1069, 72, 71, BASELINE_HASHES["11"]),
-        make_record(24, 458, 45, 44, BASELINE_HASHES["24"]),
+        make_record(101, 120, 42, 41, "A" * 64, 55),
+        make_record(101, 115, 42, 41, "A" * 64, 55),
+        make_record(205, 1050, 72, 71, "B" * 64, 103),
+        make_record(307, 450, 64, 63, "C" * 64, 130),
     ]
 
 
@@ -59,6 +53,32 @@ def make_ai_replay(box_token, car_from=(2, 2), car_to=(2, 3)):
     )
 
 
+def make_ai_trace(frames, *, solved=1, truncated=0, declared_frames=None):
+    frame_count = len(frames) if declared_frames is None else declared_frames
+    lines = [
+        "[SDBG_AI] schema=v1 coords=g0(row,col) map=17:generated "
+        f"solved={solved} solving=0 frames={frame_count} "
+        f"moves={max(0, frame_count - 1)} idx=0 truncated={truncated}"
+    ]
+    total = max(0, frame_count - 1)
+    for step, frame in enumerate(frames):
+        actual_step = frame.get("step", step)
+        actual_total = frame.get("total", total)
+        car_from = frame.get("car_from", (3, 3))
+        car_to = frame.get("car_to", car_from)
+        lines.append(
+            f"[SDBG_AI] step={actual_step}/{actual_total} "
+            f"action={frame.get('action', 'WAIT')} "
+            f"obj={frame.get('obj', '-')} move=S0 "
+            f"car=({car_from[0]},{car_from[1]})->({car_to[0]},{car_to[1]}) "
+            f"obj_move={frame.get('obj_move', 'none')} delivered=0 "
+            f"delta={frame.get('delta', 'none')} "
+            f"boxes={frame.get('boxes', 'none')} "
+            f"bombs={frame.get('bombs', 'none')} targets=none status=\"\""
+        )
+    return "\n".join(lines)
+
+
 def write_json(directory, name, data):
     path = Path(directory, name)
     path.write_text(json.dumps(data), encoding="utf-8")
@@ -66,6 +86,100 @@ def write_json(directory, name, data):
 
 
 class CaptureTests(unittest.TestCase):
+    def test_exposes_generic_vehicle_distance_metric(self):
+        self.assertTrue(hasattr(sdbg_capture, "total_vehicle_grid_distance"))
+
+    def test_vehicle_distance_uses_grid_travel_not_frame_count(self):
+        lines = [
+            "[SDBG_AI] step=1/3 action=MOVE obj=- move=R3 "
+            "car=(1,1)->(1,4) boxes=none bombs=none targets=none",
+            "[SDBG_AI] step=2/3 action=MOVE obj=- move=D2 "
+            "car=(1,4)->(3,4) boxes=none bombs=none targets=none",
+            "[SDBG_AI] step=3/3 action=WAIT obj=- move=S0 "
+            "car=(3,4)->(3,4) boxes=none bombs=none targets=none",
+        ]
+        self.assertEqual(sdbg_capture.total_vehicle_grid_distance(lines), 5)
+
+    def test_v2_solver_distance_is_authoritative_over_frame_endpoints(self):
+        replay = (
+            "[SDBG_AI] schema=v2 coords=g0(row,col) map=37:generated solved=1 "
+            "solving=0 frames=2 moves=1 idx=1 truncated=0 "
+            "planned_grid_distance=8\n"
+            "[SDBG_AI] step=0/1 action=INIT obj=- move=S0 "
+            "car=(1,1)->(1,1) boxes=none bombs=none targets=none status=\"\"\n"
+            "[SDBG_AI] step=1/1 action=MOVE obj=- move=R1 "
+            "car=(1,1)->(1,2) boxes=none bombs=none targets=none status=\"\"\n"
+        )
+
+        canonical = sdbg_capture.canonicalize_ai_replay(replay)
+
+        self.assertTrue(sdbg_capture.canonical_ai_is_complete(canonical))
+        self.assertIn("schema=v2", canonical.splitlines()[0])
+        self.assertIn("planned_grid_distance=8", canonical.splitlines()[0])
+        self.assertEqual(
+            sdbg_capture.total_vehicle_grid_distance(canonical.splitlines()), 8
+        )
+
+    def test_firmware_replay_commits_cumulative_plan_distance(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        solver_debug = Path("Project/CODE/solver_debug.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+
+        self.assertRegex(
+            header,
+            r"struct\s+SolverReplayFrame\s*\{[^}]*uint32_t\s+planned_grid_distance",
+        )
+        self.assertIn("uint32_t committed_grid_distance_total;", header)
+        self.assertIn("committed_grid_distance_total = 0;", source)
+        self.assertIn(
+            "frame.planned_grid_distance = committed_grid_distance_total;", source
+        )
+        self.assertIn("committed_grid_distance_total +=", source)
+        self.assertIn("[SDBG_AI] schema=v2", solver_debug)
+        self.assertIn("planned_grid_distance=%u", solver_debug)
+
+    def test_firmware_v2_header_fits_the_rt_kprintf_line_buffer(self):
+        solver_debug = Path("Project/CODE/solver_debug.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        header = re.search(
+            r'rt_kprintf\("([^"\n]*\[SDBG_AI\] schema=v2[^"\n]*)"',
+            solver_debug,
+        )
+        self.assertIsNotNone(header)
+        wire_format = header.group(1)
+        self.assertLess(len(wire_format), 120)
+        self.assertNotIn("coords=", wire_format)
+        self.assertNotIn("solving=", wire_format)
+        self.assertNotIn("idx=", wire_format)
+
+    def test_complete_replay_requires_solved_untruncated_contiguous_steps(self):
+        valid = make_ai_trace([{"action": "INIT"}, {"action": "MOVE"}])
+        self.assertTrue(sdbg_capture.canonical_ai_is_complete(
+            sdbg_capture.canonicalize_ai_replay(valid)
+        ))
+
+        invalid = (
+            make_ai_trace([{"action": "INIT"}], solved=0),
+            make_ai_trace([{"action": "INIT"}], truncated=1),
+            make_ai_trace(
+                [{"action": "INIT", "step": 0}, {"action": "MOVE", "step": 2}]
+            ),
+            make_ai_trace([{"action": "INIT", "total": 7}]),
+            make_ai_trace([{"action": "INIT"}], declared_frames=2),
+        )
+        for replay in invalid:
+            with self.subTest(replay=replay.splitlines()[0]):
+                self.assertFalse(sdbg_capture.canonical_ai_is_complete(
+                    sdbg_capture.canonicalize_ai_replay(replay)
+                ))
+
     def test_fast_solve_build_enables_sdbg(self):
         maps_header = Path("Project/CODE/maps.h").read_text(
             encoding="utf-8", errors="replace"
@@ -74,9 +188,611 @@ class CaptureTests(unittest.TestCase):
         self.assertIsNotNone(match)
         self.assertEqual(match.group(1), "1")
 
+    def test_solver_planner_has_no_map_or_semantic_id_priority(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        self.assertNotRegex(code_without_comments, r"\bmap_\d+\b")
+        self.assertNotRegex(code_without_comments, r"\bmap_idx\s*==\s*\d+")
+        self.assertNotRegex(
+            code_without_comments,
+            r"(?:boxes|targets)\[[^\]]+\]\.id\s*(?:>=|>)",
+        )
+        self.assertNotIn("qsort(", code_without_comments)
+        self.assertNotIn("phase0_observed_box_idx", code_without_comments)
+        self.assertNotIn("task_has_ambiguous_slots", code_without_comments)
+        interleaved = re.search(
+            r"bool\s+SemanticSolver::semantic_try_interleaved_progress\s*\(.*?\n\}",
+            code_without_comments,
+            re.S,
+        )
+        self.assertIsNotNone(interleaved)
+        self.assertNotIn("focus_box_index", interleaved.group(0))
+        self.assertNotIn("focus_target_index", interleaved.group(0))
+        uncertain_prefix = re.search(
+            r"bool\s+SemanticSolver::semantic_try_uncertain_box_prefix\s*\(.*?\n\}",
+            code_without_comments,
+            re.S,
+        )
+        self.assertIsNotNone(uncertain_prefix)
+        self.assertNotIn("focus_box_index", uncertain_prefix.group(0))
+        self.assertNotIn("focus_target_index", uncertain_prefix.group(0))
+        self.assertNotIn("old_mapping_box", code_without_comments)
+        self.assertNotIn("old_mapping_target", code_without_comments)
+        self.assertIn(
+            "SemanticMappingEntry old_mapping[MAX_BOXES]", code_without_comments
+        )
+
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        self.assertRegex(
+            header,
+            r"struct\s+SemanticMappingEntry\s*\{[^}]*box_index[^}]*target_index",
+        )
+        self.assertNotIn("SEMANTIC_PREFIX_BOX_CAND_LIMIT", header)
+        self.assertNotIn("SEMANTIC_PREFIX_TARGET_CAND_LIMIT", header)
+
+    def test_grid_route_search_ranks_distance_before_turn_count(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        bfs_path = re.search(
+            r"SimpleVector<point>\s+SemanticSolver::bfs_path\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(bfs_path)
+        self.assertIn("route_distance_better", bfs_path.group(0))
+        self.assertNotIn("walk_metric_cost", bfs_path.group(0))
+
+    def test_observation_candidates_rank_vehicle_path_before_object_geometry(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        planner = re.search(
+            r"bool\s+SemanticSolver::plan_next_semantic_observation\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(planner)
+        body = planner.group(0)
+        self.assertIn("route_distance_better(candidate.path_cost", body)
+        self.assertNotRegex(body, r"object_cost\s*\*\s*1000000")
+
+    def test_bomb_routes_rank_dependency_then_vehicle_distance(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        selector = re.search(
+            r"bool\s+SemanticSolver::select_bomb_route\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+        objective = re.search(
+            r"enum\s+class\s+BombRouteObjective[^\{]*\{([^}]*)\}", header, re.S
+        )
+
+        self.assertIsNotNone(selector)
+        self.assertIsNotNone(objective)
+        self.assertIn("DISTANCE_FIRST", objective.group(1))
+        self.assertIn("DEPENDENCY_FIRST", objective.group(1))
+        self.assertNotIn("SCORE_FIRST", objective.group(1))
+        self.assertNotIn("COST_FIRST", objective.group(1))
+        self.assertIn("dependency_gain > selected->dependency_gain", selector.group(0))
+        self.assertRegex(
+            selector.group(0), r"route_distance_better\s*\(\s*route_distance"
+        )
+        self.assertNotIn("SEMANTIC_PREID_MAX_BOMB_COST", selector.group(0))
+        self.assertNotIn("BombRouteObjective::SCORE_FIRST", code_without_comments)
+        self.assertNotIn("BombRouteObjective::COST_FIRST", code_without_comments)
+
+    def test_bomb_subtask_waits_for_distance_optimal_goal(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        subtask = re.search(
+            r"SemanticSolver::SubtaskResult\s+SemanticSolver::solve_subtask_by_pos"
+            r"\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(subtask)
+        self.assertNotIn("if (exploded)", subtask.group(0))
+        self.assertIn("best_goal_idx", subtask.group(0))
+
+    def test_preid_bomb_candidates_rank_dependency_then_vehicle_distance(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        preid = re.search(
+            r"bool\s+SemanticSolver::semantic_preid_pick_bomb_candidate\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(preid)
+        body = preid.group(0)
+        self.assertRegex(
+            header,
+            r"struct\s+PreIdBombCandidate\s*\{[^}]*int\s+bomb_distance",
+        )
+        self.assertIn("int best_bomb_distance = bomb_route.route_distance;", body)
+        self.assertRegex(
+            body,
+            r"(?s)dependency_gain\s*>\s*target_best->dependency_gain.*?"
+            r"route_distance_better\s*\(\s*best_bomb_distance\s*,\s*-score",
+        )
+        self.assertIn(
+            "target_best->bomb_distance = best_bomb_distance;", body
+        )
+
+    def test_subtask_search_uses_vehicle_distance_for_boxes_and_bombs(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        self.assertIn(
+            "static bool s_compare_box_route_costs = false;", source
+        )
+        self.assertIn(
+            "static bool s_use_vehicle_box_route_cost = true;", source
+        )
+        self.assertIn(
+            "bool use_vehicle_route_cost = s_use_vehicle_box_route_cost;",
+            source,
+        )
+        self.assertNotIn(
+            "!is_bomb_task && s_use_vehicle_box_route_cost", source
+        )
+
+    def test_dynamic_dependency_and_enroute_observation_are_generic(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        interleaved = re.search(
+            r"bool\s+SemanticSolver::semantic_try_interleaved_progress\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+        preid_loop = re.search(
+            r"bool\s+SemanticSolver::semantic_preid_run_loop\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+        enroute = re.search(
+            r"bool\s+SemanticSolver::semantic_try_enroute_observation_prefix\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(interleaved)
+        self.assertIsNotNone(preid_loop)
+        self.assertIsNotNone(enroute)
+        self.assertNotIn("bomb_count > 1", interleaved.group(0))
+        self.assertNotIn("box_slot_count", interleaved.group(0))
+        self.assertNotIn("target_slot_count", interleaved.group(0))
+        self.assertIn("known_task_physically_blocked && bomb_count > 0", interleaved.group(0))
+        self.assertRegex(
+            preid_loop.group(0),
+            r"s_preid_dependency_priority\s*&&\s*candidate\.dependency_gain\s*<=\s*0",
+        )
+        self.assertNotIn("allow_target_interrupt", enroute.group(0))
+        self.assertNotIn('strcmp(reason, "bomb-enroute")', enroute.group(0))
+
+    def test_residual_bomb_candidates_minimize_total_vehicle_distance(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        residual = re.search(
+            r"SemanticSolver::ResidualGainResult\s*\n"
+            r"SemanticSolver::semantic_try_residual_bomb_gain\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(residual)
+        body = residual.group(0)
+        self.assertIn(
+            "int total_vehicle_distance = route_distance + after_total;", body
+        )
+        self.assertIn(
+            "base_total - total_vehicle_distance", body
+        )
+        self.assertRegex(
+            body,
+            r"route_distance_better\s*\(\s*total_vehicle_distance",
+        )
+        self.assertNotIn("saving - route_cost", body)
+        self.assertNotIn("SEMANTIC_RESIDUAL_BOMB_EVAL_LIMIT", body)
+        self.assertNotIn("CLASSIC_BOMB_GAIN_CAND_POOL_LIMIT", body)
+
+    def test_classic_bomb_evaluation_uses_vehicle_distance_units(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+
+        delta_assignment = re.search(
+            r"bool\s+SemanticSolver::classic_assignment_has_finite_solution_with_delta"
+            r"\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+        self.assertIsNotNone(delta_assignment)
+        self.assertIn(
+            "score_vehicle_grid_distance(res.path)", delta_assignment.group(0)
+        )
+        self.assertNotIn("score_subtask_result(res)", delta_assignment.group(0))
+
+        for name in (
+            "classic_try_path_bomb_unblock",
+            "classic_try_bomb_gain_unblock",
+            "classic_estimate_bomb_unblock_cost",
+            "classic_try_bomb_unblock_assignment",
+        ):
+            function = re.search(
+                rf"(?:bool|int)\s+SemanticSolver::{name}\s*\(.*?^\}}",
+                code_without_comments,
+                re.S | re.M,
+            )
+            self.assertIsNotNone(function, name)
+            self.assertIn("select_distance_first_bomb_route", function.group(0), name)
+
+        self.assertGreaterEqual(
+            code_without_comments.count("select_distance_first_bomb_route("),
+            7,
+        )
+
+        for obsolete_limit in (
+            "CLASSIC_BOMB_GAIN_CAND_POOL_LIMIT",
+            "CLASSIC_BOMB_GAIN_EVAL_LIMIT",
+            "CLASSIC_BOMB_DEADLOCK_GAIN_EVAL_LIMIT",
+            "CLASSIC_BOMB_UNBLOCK_EVAL_LIMIT",
+            "CLASSIC_POST_PUSH_BOMB_PAIR_LIMIT",
+            "CLASSIC_POST_PUSH_BOMB_EVAL_LIMIT",
+        ):
+            self.assertNotIn(obsolete_limit, code_without_comments)
+
+        greedy = re.search(
+            r"bool\s+SemanticSolver::classic_solve_greedy\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+        self.assertIsNotNone(greedy)
+        post_push = re.search(
+            r"auto\s+try_post_push_route_bomb_gain\s*=.*?"
+            r"^\s*\};\s*\n\s*while\s*\(true\)",
+            greedy.group(0),
+            re.S | re.M,
+        )
+        self.assertIsNotNone(post_push)
+        self.assertIn("classic_assignment_has_finite_solution", post_push.group(0))
+        self.assertIn(
+            "int total_vehicle_distance = route.route_distance + after_total;",
+            post_push.group(0),
+        )
+        self.assertRegex(
+            post_push.group(0),
+            r"route_distance_better\s*\(\s*total_vehicle_distance",
+        )
+        self.assertNotIn("gain > best_gain", post_push.group(0))
+
+    def test_preid_mixed_cost_never_gates_dynamic_dependency(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        self.assertNotIn("SEMANTIC_PREID_MAX_BOMB_COST", code_without_comments)
+        self.assertNotIn(
+            "SEMANTIC_ROLL_PREID_INTERLEAVE_MAX_COST", code_without_comments
+        )
+        for obsolete_macro in (
+            "SEMANTIC_PREID_MAX_BOMB_COST",
+            "SEMANTIC_ROLL_PREID_INTERLEAVE_MAX_COST",
+            "CLASSIC_BOMB_GAIN_CAND_POOL_LIMIT",
+            "CLASSIC_BOMB_GAIN_EVAL_LIMIT",
+            "CLASSIC_BOMB_DEADLOCK_GAIN_EVAL_LIMIT",
+            "CLASSIC_POST_PUSH_BOMB_PAIR_LIMIT",
+            "CLASSIC_POST_PUSH_BOMB_EVAL_LIMIT",
+            "CLASSIC_BOMB_UNBLOCK_EVAL_LIMIT",
+            "SEMANTIC_RESIDUAL_BOMB_EVAL_LIMIT",
+            "CLASSIC_BOMB_PUSH_COST_NUM",
+            "CLASSIC_BOMB_PUSH_COST_DEN",
+        ):
+            self.assertNotIn(obsolete_macro, header)
+
+    def test_searches_are_not_truncated_by_fixed_attempt_or_candidate_counts(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+
+        for obsolete_limit in (
+            "SEMANTIC_OBSERVE_BOMB_CAND_LIMIT",
+            "SEMANTIC_PREID_MAX_ITER",
+            "SEMANTIC_PREID_MAX_BOMBS_USED",
+            "SEMANTIC_PREID_NEAR_BOMB_WALL_LIMIT",
+            "SEMANTIC_PREID_GRAPH_PERFECT_VERIFY_LIMIT",
+        ):
+            self.assertNotIn(obsolete_limit, header)
+            self.assertNotIn(obsolete_limit, code_without_comments)
+
+        self.assertNotRegex(code_without_comments, r"iterations\s*>\s*\d+")
+        self.assertNotIn("iteration limit reached", source)
+
+    def test_large_subtask_cache_does_not_consume_the_rtt_thread_heap_budget(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        self.assertRegex(
+            source,
+            r"AT_SDRAM_SECTION\s*\(\s*static\s+SubtaskCacheEntry\s+"
+            r"s_subtask_cache\s*\[\s*512\s*\]\s*\)\s*;",
+        )
+
+    def test_new_phase3_handoff_logs_use_global_log_gate(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        self.assertNotIn(
+            'rt_kprintf("[P3-HANDOFF] dock visual target not reached', source
+        )
+        self.assertNotIn(
+            'rt_kprintf("[P3-HANDOFF] dock visual target reached', source
+        )
+        self.assertIn(
+            'LOG_I("[P3-HANDOFF] dock visual target not reached', source
+        )
+        self.assertIn(
+            'LOG_I("[P3-HANDOFF] dock visual target reached', source
+        )
+
+    def test_interleaved_progress_compares_against_observation_distance(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        interleaved = re.search(
+            r"bool\s+SemanticSolver::semantic_try_interleaved_progress\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(interleaved)
+        body = interleaved.group(0)
+        self.assertNotIn("SEMANTIC_PREFIX_MAX_ACTIONS", body)
+        self.assertIn("next_observation_distance", body)
+        self.assertRegex(
+            body,
+            r"semantic_preid_run_loop\s*\([^;]*next_observation_distance",
+        )
+        self.assertRegex(
+            body,
+            r"semantic_try_uncertain_box_prefix\s*\(\s*reason\s*,"
+            r"\s*next_observation_distance\s*\)",
+        )
+        self.assertRegex(
+            body,
+            r"execute_bomb_task\s*\([^;]*next_observation_distance",
+        )
+        self.assertRegex(
+            header,
+            r"semantic_try_uncertain_box_prefix\s*\([^;]*max_vehicle_distance",
+        )
+
+    def test_phase2_sequence_memo_keys_physical_mapping_indices(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        estimator = re.search(
+            r"int\s+SemanticSolver::estimate_phase2_sequence_cost\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(estimator)
+        body = estimator.group(0)
+        for field in ("mapping_box_index", "mapping_target_index"):
+            self.assertIn(f"int {field}[MAX_BOXES]", body)
+            self.assertIn(f"e.{field}[m]", body)
+            self.assertIn(f"e.{field}[i] =", body)
+        self.assertIn("mix_u32((uint32_t)mapping[m].box_index)", body)
+        self.assertIn("mix_u32((uint32_t)mapping[m].target_index)", body)
+
+    def test_classic_assignment_and_greedy_rank_vehicle_distance_first(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        real_cost = re.search(
+            r"int\s+SemanticSolver::classic_compute_real_cost\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+        raw_cost = re.search(
+            r"int\s+SemanticSolver::classic_compute_raw_cost\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+        greedy = re.search(
+            r"bool\s+SemanticSolver::classic_solve_greedy\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(real_cost)
+        self.assertIsNotNone(raw_cost)
+        self.assertIsNotNone(greedy)
+        self.assertNotIn("classic_try_fast_cost", real_cost.group(0))
+        self.assertIn("return score_vehicle_grid_distance(res.path)", real_cost.group(0))
+        self.assertIn("return score_vehicle_grid_distance(res.path)", raw_cost.group(0))
+        self.assertIn("distance_now", greedy.group(0))
+        self.assertIn("mixed_score", greedy.group(0))
+        self.assertRegex(
+            greedy.group(0),
+            r"route_distance_better\s*\(\s*distance_now\s*,\s*mixed_score",
+        )
+
+    def test_preid_chain_search_has_no_fixed_cost_gate_or_bounded_queue(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        preid = re.search(
+            r"bool\s+SemanticSolver::semantic_preid_pick_bomb_candidate\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+        chain = re.search(
+            r"void\s+SemanticSolver::eval_chain_for_box\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(preid)
+        self.assertIsNotNone(chain)
+        self.assertNotRegex(preid.group(0), r"best\.bomb_cost\s*>\s*\d+")
+        self.assertIn("SimpleVector<point> neighbors", chain.group(0))
+        self.assertNotRegex(chain.group(0), r"point\s+neighbors\s*\[\s*\d+\s*\]")
+
+    def test_solver_completion_flow_fails_closed_on_physical_state(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+
+        self.assertRegex(header, r"\bbool\s+classic_solve_phase2\s*\(\s*\)\s*;")
+        self.assertIsNotNone(
+            re.search(
+                r"if\s*\(\s*!classic_solve_phase2\s*\(\s*\)\s*\)\s*\{"
+                r".*?stage_abort\s*\(\s*\"phase2_classic\"\s*\)\s*;"
+                r".*?return\s*;.*?\}",
+                code_without_comments,
+                re.S,
+            )
+        )
+
+        phase3_start = code_without_comments.index("bool return_reached = false;")
+        phase3_end = code_without_comments.index(
+            "trigger_leave_start_zone();", phase3_start
+        )
+        phase3 = code_without_comments[phase3_start:phase3_end]
+        self.assertNotRegex(
+            phase3,
+            r"return_reached\s*=\s*\([^;]*MOVE_RESULT_VISUAL_DEGRADED_PASS",
+        )
+        self.assertRegex(
+            phase3,
+            r"return_reached\s*=\s*\(\s*move_ret\s*==\s*MOVE_RESULT_REACHED\s*\)\s*;",
+        )
+        self.assertIsNotNone(
+            re.search(
+                r"if\s*\(\s*!return_reached\s*\)\s*\{"
+                r".*?stage_abort\s*\(\s*\"phase3\"\s*\)\s*;"
+                r".*?return\s*;.*?\}",
+                phase3,
+                re.S,
+            )
+        )
+
+        executor_start = code_without_comments.index(
+            "bool SemanticSolver::execute_plan_step_by_step"
+        )
+        executor_end = code_without_comments.index(
+            "\nbool SemanticSolver::", executor_start + 1
+        )
+        executor = code_without_comments[executor_start:executor_end]
+        self.assertNotRegex(
+            executor,
+            r"boxes\[[^\]]+\]\.id\s*==\s*(?:a|effective_action)\.box_char",
+        )
+
+        constructor_start = code_without_comments.index(
+            "SemanticSolver::SemanticSolver(const char* map_str)"
+        )
+        constructor_end = code_without_comments.index(
+            "\nSemanticSolver::~SemanticSolver", constructor_start
+        )
+        constructor = code_without_comments[constructor_start:constructor_end]
+        self.assertIn("uint32_t total_start_tick;", header)
+        self.assertLess(
+            constructor.index("total_start_tick = rt_tick_get();"),
+            constructor.index("parse_map(map_str);"),
+        )
+        self.assertIn("uint32_t t_solve_start = total_start_tick;", code_without_comments)
+
     def test_defaults_to_com8(self):
         args = sdbg_capture.build_parser().parse_args(["--output", "capture"])
         self.assertEqual(args.port, "COM8")
+
+    def test_sdbg_preflight_accepts_any_nonempty_map_registry(self):
+        self.assertTrue(hasattr(sdbg_capture, "SDBG_LIST_RE"))
+        self.assertRegex(
+            "[SDBG] Available maps:\n  [0] arbitrary_input  (Semantic)",
+            sdbg_capture.SDBG_LIST_RE,
+        )
 
     def test_detects_active_box_at_car_destination(self):
         lines = [
@@ -153,42 +869,215 @@ class CaptureTests(unittest.TestCase):
         )
         self.assertIsNone(sdbg_capture.count_active_boxes_in_final_frame([]))
 
+    def test_replay_allows_only_one_pushed_object_change_per_frame(self):
+        trace = make_ai_trace(
+            [
+                {
+                    "action": "INIT",
+                    "boxes": "Q@(4,4):on:v1:rQ,R@(6,6):on:v1:rR",
+                    "bombs": "*@(5,5)",
+                },
+                {
+                    "action": "PUSH_BOX",
+                    "boxes": "Q@(4,5):on:v1:rQ,R@(6,6):on:v1:rR",
+                    "bombs": "*@(5,6)",
+                    "delta": (
+                        "box:Q:(4,4)->(4,5):on->on;"
+                        "bomb:(5,5)->(5,6)"
+                    ),
+                },
+            ]
+        )
+
+        report = sdbg_capture.analyze_replay_invariants(trace)
+
+        self.assertEqual(report["frames_checked"], 1)
+        self.assertEqual(report["multi_object_change_frames"], 1)
+        self.assertTrue(
+            any("changed 2 pushed objects" in item for item in report["violations"])
+        )
+
+    def test_replay_rejects_discontinuous_vehicle_trace(self):
+        trace = make_ai_trace(
+            [
+                {"action": "INIT", "car_from": (3, 3), "car_to": (3, 3)},
+                {"action": "MOVE", "car_from": (8, 8), "car_to": (8, 9)},
+            ]
+        )
+
+        report = sdbg_capture.analyze_replay_invariants(trace, (12, 16))
+
+        self.assertEqual(report["discontinuous_vehicle_frames"], 1)
+        self.assertTrue(any("vehicle trace discontinuity" in item
+                            for item in report["violations"]))
+
+    def test_explode_consumes_one_bomb_without_changing_active_boxes(self):
+        dimensions = (9, 13)
+        trace = make_ai_trace(
+            [
+                {
+                    "action": "INIT",
+                    "boxes": "Q@(4,4):on:v1:rQ,R@(6,6):done:v1:rR",
+                    "bombs": "*@(4,6),*@(7,7)",
+                },
+                {
+                    "action": "EXPLODE",
+                    "obj": "*",
+                    "obj_move": "*:removed",
+                    "boxes": "Q@(4,4):on:v1:rQ,R@(6,6):done:v1:rR",
+                    "bombs": "*@(7,7)",
+                    "delta": "bomb_count:2->1;grid:(4,6)#>-",
+                },
+            ]
+        )
+
+        report = sdbg_capture.analyze_replay_invariants(trace, dimensions)
+
+        self.assertEqual(report["invalid_explode_frames"], 0)
+        self.assertEqual(report["invalid_wall_delta_frames"], 0)
+        self.assertEqual(report["violations"], [])
+
+    def test_explode_rejects_wrong_bomb_count_and_active_box_change(self):
+        trace = make_ai_trace(
+            [
+                {
+                    "action": "INIT",
+                    "boxes": "Q@(4,4):on:v1:rQ",
+                    "bombs": "*@(4,6),*@(7,7)",
+                },
+                {
+                    "action": "EXPLODE",
+                    "obj": "*",
+                    "obj_move": "*:removed",
+                    "boxes": "Q@(4,5):on:v1:rQ",
+                    "bombs": "none",
+                    "delta": (
+                        "box:Q:(4,4)->(4,5):on->on;"
+                        "bomb_count:2->0;grid:(4,6)#>-"
+                    ),
+                },
+            ]
+        )
+
+        report = sdbg_capture.analyze_replay_invariants(trace)
+
+        self.assertEqual(report["invalid_explode_frames"], 1)
+        self.assertTrue(
+            any("expected exactly one consumed" in item for item in report["violations"])
+        )
+        self.assertTrue(
+            any("changed active box" in item for item in report["violations"])
+        )
+
+    def test_wall_deltas_are_removals_and_avoid_known_outer_border(self):
+        rows, cols = 9, 13
+        trace = make_ai_trace(
+            [
+                {
+                    "action": "INIT",
+                    "bombs": "*@(4,6),*@(7,7)",
+                },
+                {
+                    "action": "EXPLODE",
+                    "obj": "*",
+                    "obj_move": "*:removed",
+                    "bombs": "*@(7,7)",
+                    "delta": (
+                        f"bomb_count:2->1;grid:(0,{cols // 2})#>-,"
+                        f"({rows // 2},{cols // 2})->#"
+                    ),
+                },
+            ]
+        )
+
+        report = sdbg_capture.analyze_replay_invariants(trace, (rows, cols))
+
+        self.assertEqual(report["invalid_wall_delta_frames"], 1)
+        self.assertTrue(any("outer border" in item for item in report["violations"]))
+        self.assertTrue(any("is not a removal" in item for item in report["violations"]))
+
+    def test_wall_removals_require_dimensions_for_outer_border_validation(self):
+        trace = make_ai_trace(
+            [
+                {"action": "INIT", "bombs": "*@(3,3)"},
+                {
+                    "action": "EXPLODE",
+                    "obj": "*",
+                    "obj_move": "*:removed",
+                    "bombs": "none",
+                    "delta": "bomb_count:1->0;grid:(0,0)#>-,(80,120)#>-",
+                },
+            ]
+        )
+
+        report = sdbg_capture.analyze_replay_invariants(trace)
+
+        self.assertEqual(report["invalid_wall_delta_frames"], 1)
+        self.assertTrue(any("map dimensions unavailable" in item
+                            for item in report["violations"]))
+
+    def test_parses_map_dimensions_when_sdbg_info_provides_them(self):
+        self.assertEqual(
+            sdbg_capture.parse_map_dimensions("  Size    : 17 x 23\n"),
+            (17, 23),
+        )
+        self.assertIsNone(sdbg_capture.parse_map_dimensions("Size unavailable"))
+
 
 class VerificationTests(unittest.TestCase):
-    def test_repository_baseline_requires_com8_delimited_refresh(self):
-        self.assertEqual(
-            sdbg_capture.AI_CANONICAL_FORMAT,
-            verify_fast_solve.CANONICAL_FORMAT,
-        )
-        with self.assertRaisesRegex(ValueError, "COM8"):
-            verify_fast_solve.load_baseline_hashes(
-                Path("tests/fast_solve_ai_baseline.json")
-            )
+    def test_exposes_generic_route_regression_validator(self):
+        self.assertTrue(hasattr(verify_fast_solve, "validate_route_regression"))
 
-    def test_loaders_accept_delimited_v2_artifacts(self):
+    def test_acceptance_requires_reference_without_fixed_case_or_repeat_set(self):
+        self.assertTrue(hasattr(verify_fast_solve, "validate_acceptance"))
         records = passing_records()
+        references = [dict(record) for record in records]
+
+        self.assertEqual(
+            verify_fast_solve.validate_acceptance(records, references), []
+        )
+        self.assertTrue(
+            any(
+                "reference summary" in error
+                for error in verify_fast_solve.validate_acceptance(records, [])
+            )
+        )
+
+    def test_route_regression_honors_uniform_runtime_override(self):
+        candidate = [make_record(101, 9000, 10, 9, "A" * 64, 50)]
+        reference = [make_record(101, 9000, 10, 9, "B" * 64, 50)]
+
+        self.assertEqual(
+            verify_fast_solve.validate_route_regression(
+                candidate, reference, max_elapsed_ms=10000
+            ),
+            [],
+        )
+
+    def test_rejects_endpoint_only_route_distance_records(self):
+        records = passing_records()
+        records[0]["vehicle_grid_distance_source"] = "endpoint_fallback"
+
+        errors = verify_fast_solve.validate_records(records)
+
+        self.assertTrue(
+            any("vehicle_grid_distance_source" in error for error in errors)
+        )
+
+    def test_loaders_accept_only_delimited_v3_route_artifacts(self):
+        records = passing_records()
+        self.assertEqual(sdbg_capture.AI_CANONICAL_FORMAT, "delimited-v3")
+        self.assertEqual(verify_fast_solve.CANONICAL_FORMAT, "delimited-v3")
         with tempfile.TemporaryDirectory() as directory:
             summary = write_json(
                 directory,
                 "summary.json",
                 {
-                    "ai_canonical_format": "delimited-v2",
+                    "ai_canonical_format": "delimited-v3",
                     "maps": records,
                 },
             )
-            baseline = write_json(
-                directory,
-                "baseline.json",
-                {
-                    "canonical_format": "delimited-v2",
-                    "ai_sha256": BASELINE_HASHES,
-                },
-            )
-
             self.assertEqual(verify_fast_solve.load_records([summary]), records)
-            self.assertEqual(
-                verify_fast_solve.load_baseline_hashes(baseline), BASELINE_HASHES
-            )
 
     def test_load_records_rejects_wrong_format_and_shape(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -201,7 +1090,7 @@ class VerificationTests(unittest.TestCase):
             wrong_maps = write_json(
                 directory,
                 "wrong-maps.json",
-                {"ai_canonical_format": "delimited-v2", "maps": None},
+                {"ai_canonical_format": "delimited-v3", "maps": None},
             )
 
             for path in (wrong_format, wrong_root, wrong_maps):
@@ -209,59 +1098,135 @@ class VerificationTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         verify_fast_solve.load_records([path])
 
-    def test_load_baseline_rejects_invalid_hash_map(self):
-        with tempfile.TemporaryDirectory() as directory:
-            baseline = write_json(
-                directory,
-                "baseline.json",
-                {"canonical_format": "delimited-v2", "ai_sha256": []},
-            )
-            with self.assertRaises(ValueError):
-                verify_fast_solve.load_baseline_hashes(baseline)
+    def test_accepts_any_map_set_that_meets_generic_invariants(self):
+        self.assertEqual(verify_fast_solve.validate_records(passing_records()), [])
 
-    def test_accepts_exact_cold_start_results(self):
-        self.assertEqual(
-            verify_fast_solve.validate_records(passing_records(), BASELINE_HASHES),
-            [],
-        )
+    def test_requires_replay_invariant_report_dimensions_and_schema_identity(self):
+        for field in (
+            "replay_invariant_violations",
+            "map_dimensions",
+            "ai_map_index",
+        ):
+            records = passing_records()
+            records[0].pop(field)
+            errors = verify_fast_solve.validate_records(records)
+            self.assertTrue(any(field in error for error in errors), field)
 
-    def test_rejects_timing_drift(self):
         records = passing_records()
-        records[0]["elapsed_ms"] = 491
-        errors = verify_fast_solve.validate_records(records, BASELINE_HASHES)
-        self.assertTrue(any("map_1" in error and "elapsed_ms" in error for error in errors))
+        records[0]["ai_map_index"] = 999
+        errors = verify_fast_solve.validate_records(records)
+        self.assertTrue(any("ai_map_index" in error for error in errors))
 
-    def test_accepts_faster_cold_start_results(self):
         records = passing_records()
-        records[0]["elapsed_ms"] = 478
-        records[1]["elapsed_ms"] = 447
-        records[2]["elapsed_ms"] = 1042
-        records[3]["elapsed_ms"] = 1016
-        records[4]["elapsed_ms"] = 1037
-        records[5]["elapsed_ms"] = 443
-        self.assertEqual(
-            verify_fast_solve.validate_records(records, BASELINE_HASHES),
-            [],
-        )
+        records[0]["replay_invariant_violations"] = None
+        errors = verify_fast_solve.validate_records(records)
+        self.assertTrue(any("replay_invariant_violations" in error for error in errors))
 
-    def test_rejects_path_hash_drift(self):
+    def test_rejects_uniform_timing_budget_violation(self):
         records = passing_records()
-        records[1]["ai_sha256"] = "F" * 64
-        errors = verify_fast_solve.validate_records(records, BASELINE_HASHES)
-        self.assertTrue(any("map_2" in error and "ai_sha256" in error for error in errors))
+        records[2]["elapsed_ms"] = 8000
+        self.assertEqual(verify_fast_solve.validate_records(records), [])
+
+        records[2]["elapsed_ms"] = 8001
+        errors = verify_fast_solve.validate_records(records)
+        self.assertTrue(any("elapsed_ms limit 8000" in error for error in errors))
 
     def test_rejects_overlap_and_abnormal_output(self):
         records = passing_records()
-        records[4]["car_box_overlap_count"] = 1
-        records[4]["abnormal_markers"] = ["stuck"]
-        errors = verify_fast_solve.validate_records(records, BASELINE_HASHES)
-        self.assertTrue(any("map_11" in error and "overlap" in error for error in errors))
-        self.assertTrue(any("map_11" in error and "abnormal" in error for error in errors))
+        records[2]["car_box_overlap_count"] = 1
+        records[2]["abnormal_markers"] = ["stuck"]
+        errors = verify_fast_solve.validate_records(records)
+        self.assertTrue(any("overlap" in error for error in errors))
+        self.assertTrue(any("abnormal" in error for error in errors))
 
-    def test_requires_two_identical_map9_runs(self):
-        records = passing_records()[:-3] + passing_records()[-2:]
-        errors = verify_fast_solve.validate_records(records, BASELINE_HASHES)
-        self.assertTrue(any("map_9" in error and "2 runs" in error for error in errors))
+    def test_capture_replay_invariant_marker_is_rejected(self):
+        records = passing_records()
+        report = {
+            "violations": ["step 4: changed 2 pushed objects"],
+        }
+        records[0]["replay_invariant_violations"] = report["violations"]
+        records[0]["abnormal_markers"].extend(
+            sdbg_capture.replay_invariant_markers(report)
+        )
+
+        errors = verify_fast_solve.validate_records(records)
+
+        self.assertTrue(any("replay_invariant" in error for error in errors))
+
+    def test_replay_invariant_violations_are_rejected_without_marker_duplication(self):
+        records = passing_records()
+        records[0]["replay_invariant_violations"] = [
+            "step 4: changed 2 pushed objects"
+        ]
+
+        errors = verify_fast_solve.validate_records(records)
+
+        self.assertTrue(any("replay invariant violations" in error for error in errors))
+
+    def test_repeated_inputs_must_be_stable_without_fixed_historical_path(self):
+        records = passing_records()
+        records[1]["ai_sha256"] = "F" * 64
+        errors = verify_fast_solve.validate_records(records)
+        self.assertTrue(any("repeated runs differ in ai_sha256" in error for error in errors))
+
+    def test_route_regression_comparison_is_data_driven(self):
+        reference = [
+            make_record(101, 100, 10, 9, "A" * 64, 50),
+            make_record(205, 100, 10, 9, "B" * 64, 80),
+        ]
+        candidate = [
+            make_record(101, 100, 12, 11, "C" * 64, 49),
+            make_record(205, 100, 8, 7, "D" * 64, 80),
+        ]
+        self.assertEqual(
+            verify_fast_solve.validate_route_regression(candidate, reference), []
+        )
+
+        candidate[1]["vehicle_grid_distance"] = 81
+        errors = verify_fast_solve.validate_route_regression(candidate, reference)
+        self.assertTrue(any("regressed from 80 to 81" in error for error in errors))
+
+    def test_route_regression_rejects_incomplete_candidate_before_comparison(self):
+        reference = [make_record(101, 100, 10, 9, "A" * 64, 50)]
+        candidate = [make_record(101, 100, 8, 7, "B" * 64, 40)]
+        candidate[0]["active_boxes_final"] = 1
+
+        errors = verify_fast_solve.validate_route_regression(candidate, reference)
+
+        self.assertTrue(any("active boxes remain" in error for error in errors))
+        self.assertFalse(any("vehicle_grid_distance regressed" in error for error in errors))
+
+    def test_route_regression_requires_candidate_coverage(self):
+        reference = [
+            make_record(101, 100, 10, 9, "A" * 64, 50),
+            make_record(205, 100, 10, 9, "B" * 64, 80),
+        ]
+        candidate = [make_record(101, 100, 8, 7, "C" * 64, 49)]
+
+        errors = verify_fast_solve.validate_route_regression(candidate, reference)
+
+        self.assertTrue(any("missing reference inputs: map_205" in error for error in errors))
+
+    def test_route_regression_uses_shortest_valid_duplicate_reference(self):
+        reference = [
+            make_record(101, 100, 10, 9, "A" * 64, 40),
+            make_record(101, 100, 12, 11, "B" * 64, 60),
+        ]
+        candidate = [make_record(101, 100, 8, 7, "C" * 64, 50)]
+
+        errors = verify_fast_solve.validate_route_regression(candidate, reference)
+
+        self.assertTrue(any("regressed from 40 to 50" in error for error in errors))
+
+    def test_route_regression_ignores_invalid_reference_runs(self):
+        invalid = make_record(101, 100, 10, 9, "A" * 64, 30)
+        invalid["active_boxes_final"] = 1
+        reference = [make_record(101, 100, 12, 11, "B" * 64, 50), invalid]
+        candidate = [make_record(101, 100, 8, 7, "C" * 64, 49)]
+
+        self.assertEqual(
+            verify_fast_solve.validate_route_regression(candidate, reference), []
+        )
 
 
 if __name__ == "__main__":

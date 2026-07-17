@@ -1,0 +1,79 @@
+
+ \ | /
+- RT -     Thread Operating System
+ / | \     4.0.3 build Jul 17 2026
+ 2006 - 2020 Copyright by rt-thread team
+[FAULT] monitor installed.
+SDRAM Heap Initialized: 0x8026EB6C - 0x81E00000 (Size: 28906644)
+msh >[BUZZ8] source=8
+
+msh >
+msh >
+msh >
+msh >list_memheap
+memheap   pool size  max used size available size
+-------- ---------- ------------- --------------
+sdram    28906644   48            28906596
+heap     166416     164448        1968 
+msh >
+msh >list_thread
+thread   pri  status      sp     stack size max used left tick  error
+-------- ---  ------- ---------- ----------  ------  ---------- ---
+display   19  suspend 0x00000124 0x00001000    13%   0x00000011 000
+omvwd     10  suspend 0x000000b4 0x00000800    08%   0x0000000a 000
+omvmap    11  suspend 0x00000474 0x00002000    13%   0x0000000a 000
+tshell    21  running 0x00000238 0x0000c000    01%   0x00000008 000
+tidle0    31  ready   0x00000054 0x00000100    42%   0x0000000a 000
+main      19  suspend 0x000005b4 0x00018000    01%   0x00000009 000
+msh >
+msh >sdbg_list
+[SDBG] Available maps:
+  [0] map_0  (Classic)
+  [1] map_1  (Semantic)
+  [2] map_2  (Semantic)
+  [3] map_3  (Semantic)
+  [4] map_4  (Classic)
+  [5] map_5  (Semantic)
+  [6] map_6  (Classic)
+  [7] map_7  (Semantic)
+  [8] map_8  (Semantic)
+  [9] map_9  (Semantic)
+  [10] map_10  (Semantic)
+  [11] map_11  (Semantic)
+  [12] map_12  (Semantic)
+  [13] map_13  (Semantic)
+  [14] map_14  (Classic)
+  [15] map_15  (Classic)
+  [16] map_16  (Classic)
+  [17] map_17  (Classic)
+  [18] map_18  (Classic)
+  [19] map_19  (Classic)
+  [20] map_20  (Classic)
+  [21] map_21  (Semantic)
+  [22] map_22  (Classic)
+  [23] map_23  (Classic)
+  [24] map_24  (Classic)
+  [25] map_25  (Classic)
+  [26] map_26  (Classic)
+  [27] map_27  (Classic)
+  [28] map_28  (Classic)
+  [29] map_29  (Classic)
+  [30] map_30  (Classic)
+  [31] map_31  (Classic)
+  [32] map_32  (Classic)
+  [33] map_33  (Classic)
+  [34] map_34  (Classic)
+  [35] map_35  (Classic)
+  [36] map_36  (Semantic)
+  [37] map_37  (Semantic)
+  [38] map_38  (Semantic)
+  [39] map_39  (Semantic)
+  [40] map_40  (Semantic)
+  [41] map_41  (Semantic)
+  [42] map_42  (Semantic)
+  [43] map_43  (Semantic)
+  [44] map_44  (Semantic)
+  [45] map_45  (Semantic)
+  [46] map_46  (Semantic)
+msh >
+msh >

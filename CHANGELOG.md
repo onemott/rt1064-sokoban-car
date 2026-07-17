@@ -1,5 +1,42 @@
 # Changelog
 
+## rount 通用路径规划移植实板收口 - 2026-07-17
+
+### Changed
+
+- 将 `vision_rt1064/rount` 的距离优先通用规划机制合入当前求解器，保留现有
+  `execute_plan_step_by_step()` 运动控制、视觉引导、碰撞事务和参数值；生产决策不读取
+  地图编号/名称、固定对象顺序、固定坐标、历史路径哈希或固定炸弹因果链。
+- 删除观察炸弹、PreID、固定状态搜索中的候选/迭代次数截断；搜索只由当前状态空间耗尽、
+  合法性和通用领域规则终止。大型 subtask cache 放入 SDRAM，避免挤占 RTT heap 导致
+  main/FinSH 线程创建失败。
+- SDBG v2 回放增加求解器提交动作累计 `planned_grid_distance`，缩短 on-wire header 以适配
+  RT-Thread console 行缓冲；验证器不再要求固定地图集合或固定重复次数，仍会检查实际重复
+  输入的结果一致性。
+
+### Preserved
+
+- 保留用户当前 `OBSERVE_BOX_COLLISION_MARGIN_GRID=0.0f`、
+  `OBSERVE_TARGET_COLLISION_MARGIN_GRID=0.15f` 和其余运动参数；本轮未实施物体识别选择或
+  后续推箱顺序/目标对应优化。
+- 下载配置保持 `BUZZER_MORSE_ENABLE=0`、`SDBG_ENABLED=1`、`RTT_LOG_ENABLED=0`。
+
+### Verification
+
+- `python -m unittest discover -s tests -p 'test*.py'`：59 项通过；`git diff --check` 通过。
+- ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 全量 Rebuild：
+  `Code=493688, RO=44552, RW=1100, ZI=2958260`，`0 Error(s), 0 Warning(s)`；
+  AXF SHA-256=`6570F342B26FAED51244DBB8F3A285427A3EDC6101426F0409BE4943F3DE9EDA`。
+- linker map 确认 subtask cache 位于 SDRAM `0x8025CB20`、大小 `24576 B`；
+  `RTT_HEAP=166416 B`，`ARM_LIB_STACK=32768 B`。烧录出现 `Erase Done`、
+  `Programming Done`、`Application running`，其后的 `RDDI-DAP Error` 为既有非致命收尾。
+- COM12@115200 对输入索引 `2,8,11,2,8,11` 两轮 SDBG dry-run 均完成；帧/移动数稳定为
+  `90/89`、`51/50`、`88/87`，累计车辆网格路程稳定为 `135/55/94`，终态活动箱均为 0，
+  replay SHA-256 逐输入一致，且无多物体推动、车辆轨迹断裂、非法爆炸或车箱重叠。
+- 索引 11 的两轮求解耗时为 `25092/19142 ms`，未达到移植设计中的统一 `8000 ms` 性能门；
+  未通过恢复固定搜索次数、地图专用剪枝或调低验收标准掩盖该事实。功能与中立性验证通过，
+  该项保留为通用性能优化问题。
+
 ## 双 IMU 等价接口收口 - 2026-07-17
 
 ### Fixed

@@ -8,19 +8,30 @@ import hashlib
 import json
 import re
 import time
+from collections import Counter
 from pathlib import Path
 
 import serial
 
 
 ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
-AI_CANONICAL_FORMAT = "delimited-v2"
+AI_CANONICAL_FORMAT = "delimited-v3"
+SDBG_LIST_RE = re.compile(r"\[SDBG\]\s+Available maps:", re.I)
 CAR_DEST_RE = re.compile(r"\bcar=\([^)]*\)->\((-?\d+),(-?\d+)\)")
+CAR_MOVE_RE = re.compile(
+    r"\bcar=\((-?\d+),(-?\d+)\)->\((-?\d+),(-?\d+)\)"
+)
 BOXES_RE = re.compile(r"\sboxes=(.*?)\s+bombs=")
 ACTIVE_BOX_RE = re.compile(r"[^,\s]+@\((-?\d+),(-?\d+)\):on\b")
 AI_HEADER_RE = re.compile(
     r"\[SDBG_AI\]\s+schema=v1.*?\bmap=(\d+):(\S+).*?\bsolved=(\d+)"
     r".*?\bframes=(\d+).*?\bmoves=(\d+).*?\btruncated=(\d+)",
+    re.S,
+)
+AI_HEADER_V2_RE = re.compile(
+    r"\[SDBG_AI\]\s+schema=v2.*?\bmap=(\d+):(\S+).*?\bsolved=(\d+)"
+    r".*?\bframes=(\d+).*?\bmoves=(\d+).*?\btruncated=(\d+)"
+    r".*?\bplanned_grid_distance=(\d+)",
     re.S,
 )
 AI_STEP_RE = re.compile(
@@ -34,6 +45,11 @@ BOMB_TOKEN_RE = re.compile(r"\*@\((-?\d+),(-?\d+)\)")
 TARGET_TOKEN_RE = re.compile(
     r"([^,\s])@\((-?\d+),(-?\d+)\):v(\d+):r([^,\s])"
 )
+MAP_SIZE_RE = re.compile(r"^\s*Size\s*:\s*(\d+)\s*x\s*(\d+)\s*$", re.I | re.M)
+GRID_DELTA_RE = re.compile(
+    r"(?:^|,)\((-?\d+),(-?\d+)\)([^,;])>([^,;])"
+)
+REPLAY_INVARIANT_MARKER = "replay_invariant"
 
 
 def _section(text: str, start: str, end: str) -> str:
@@ -51,13 +67,19 @@ def _canonical_tokens(
 
 
 def canonicalize_ai_replay(text: str) -> str:
-    header = AI_HEADER_RE.search(text)
+    v2_header = AI_HEADER_V2_RE.search(text)
+    header = v2_header or AI_HEADER_RE.search(text)
     if not header:
         return ""
+    schema = "v2" if v2_header else "v1"
+    distance_field = (
+        f" planned_grid_distance={header.group(7)}" if v2_header else ""
+    )
     lines = [
-        "[SDBG_AI] schema=v1 "
+        f"[SDBG_AI] schema={schema} "
         f"map={header.group(1)}:{header.group(2)} solved={header.group(3)} "
-        f"frames={header.group(4)} moves={header.group(5)} truncated={header.group(6)}"
+        f"frames={header.group(4)} moves={header.group(5)} "
+        f"truncated={header.group(6)}{distance_field}"
     ]
     steps = list(AI_STEP_RE.finditer(text))
     for index, step in enumerate(steps):
@@ -92,8 +114,26 @@ def canonical_ai_is_complete(replay: str) -> bool:
     lines = replay.splitlines()
     if not lines or any("invalid" in line for line in lines):
         return False
-    frames_match = re.search(r"\bframes=(\d+)", lines[0])
-    return bool(frames_match and len(lines) - 1 == int(frames_match.group(1)))
+    header = AI_HEADER_V2_RE.search(lines[0]) or AI_HEADER_RE.search(lines[0])
+    if not header:
+        return False
+    solved = int(header.group(3))
+    frame_count = int(header.group(4))
+    move_count = int(header.group(5))
+    truncated = int(header.group(6))
+    if solved != 1 or truncated != 0 or frame_count <= 0:
+        return False
+    if move_count != frame_count - 1 or len(lines) - 1 != frame_count:
+        return False
+
+    expected_total = frame_count - 1
+    for expected_step, line in enumerate(lines[1:]):
+        step = AI_STEP_RE.search(line)
+        if not step:
+            return False
+        if int(step.group(1)) != expected_step or int(step.group(2)) != expected_total:
+            return False
+    return True
 
 
 def count_car_box_overlaps(ai_lines: list[str]) -> int:
@@ -111,6 +151,224 @@ def count_car_box_overlaps(ai_lines: list[str]) -> int:
         if car in active_boxes:
             overlaps += 1
     return overlaps
+
+
+def total_vehicle_grid_distance(ai_lines: list[str]) -> int:
+    v2_header = AI_HEADER_V2_RE.search("\n".join(ai_lines))
+    if v2_header:
+        return int(v2_header.group(7))
+
+    total = 0
+    for line in ai_lines:
+        match = CAR_MOVE_RE.search(line)
+        if not match:
+            continue
+        start_row, start_col, end_row, end_col = map(int, match.groups())
+        total += abs(end_row - start_row) + abs(end_col - start_col)
+    return total
+
+
+def vehicle_grid_distance_source(ai_lines: list[str]) -> str:
+    return (
+        "solver_plan_v2"
+        if AI_HEADER_V2_RE.search("\n".join(ai_lines))
+        else "endpoint_fallback"
+    )
+
+
+def parse_map_dimensions(text: str) -> tuple[int, int] | None:
+    match = MAP_SIZE_RE.search(text)
+    if not match:
+        return None
+    rows, cols = int(match.group(1)), int(match.group(2))
+    return (rows, cols) if rows > 0 and cols > 0 else None
+
+
+def _parse_box_states(section: str) -> Counter[tuple[int, int, str]] | None:
+    matches = list(BOX_TOKEN_RE.finditer(section))
+    if not matches:
+        return Counter() if "none" in section else None
+    return Counter(
+        (int(match.group(2)), int(match.group(3)), match.group(4))
+        for match in matches
+    )
+
+
+def _parse_bomb_states(section: str) -> Counter[tuple[int, int]] | None:
+    matches = list(BOMB_TOKEN_RE.finditer(section))
+    if not matches:
+        return Counter() if "none" in section else None
+    return Counter(
+        (int(match.group(1)), int(match.group(2))) for match in matches
+    )
+
+
+def _changed_object_count(previous: Counter, current: Counter) -> int:
+    removed = sum((previous - current).values())
+    added = sum((current - previous).values())
+    return max(removed, added)
+
+
+def _grid_deltas(delta: str) -> list[tuple[int, int, str, str]]:
+    grid = re.search(r"(?:^|;)grid:(.*?)(?:;|$)", delta)
+    if not grid:
+        return []
+    return [
+        (int(match.group(1)), int(match.group(2)), match.group(3), match.group(4))
+        for match in GRID_DELTA_RE.finditer(grid.group(1))
+    ]
+
+
+def analyze_replay_invariants(
+    text: str, map_dimensions: tuple[int, int] | None = None
+) -> dict[str, object]:
+    steps = list(AI_STEP_RE.finditer(text))
+    frames: list[dict[str, object]] = []
+    for index, step in enumerate(steps):
+        chunk_end = steps[index + 1].start() if index + 1 < len(steps) else len(text)
+        chunk = text[step.start():chunk_end]
+        frames.append(
+            {
+                "step": int(step.group(1)),
+                "total": int(step.group(2)),
+                "action": step.group(3),
+                "car_from": (int(step.group(6)), int(step.group(7))),
+                "car_to": (int(step.group(8)), int(step.group(9))),
+                "boxes": _parse_box_states(_section(chunk, "boxes", "bombs")),
+                "bombs": _parse_bomb_states(_section(chunk, "bombs", "targets")),
+                "delta": _section(chunk, "delta", "boxes"),
+            }
+        )
+
+    violations: list[str] = []
+    pushed_object_change_frames = 0
+    multi_object_change_frames = 0
+    explode_frames = 0
+    invalid_explode_frames = 0
+    wall_delta_frames = 0
+    invalid_wall_delta_frames = 0
+    max_pushed_objects_changed = 0
+    discontinuous_vehicle_frames = 0
+
+    for previous, current in zip(frames, frames[1:]):
+        step = current["step"]
+        previous_boxes = previous["boxes"]
+        current_boxes = current["boxes"]
+        previous_bombs = previous["bombs"]
+        current_bombs = current["bombs"]
+        delta = current["delta"]
+        wall_deltas = _grid_deltas(delta) if isinstance(delta, str) else []
+
+        if previous["car_to"] != current["car_from"]:
+            discontinuous_vehicle_frames += 1
+            violations.append(
+                f"step {step}: vehicle trace discontinuity "
+                f"{previous['car_to']}->{current['car_from']}"
+            )
+
+        object_changes: int | None = None
+        if (
+            isinstance(previous_boxes, Counter)
+            and isinstance(current_boxes, Counter)
+            and isinstance(previous_bombs, Counter)
+            and isinstance(current_bombs, Counter)
+        ):
+            object_changes = _changed_object_count(
+                previous_boxes, current_boxes
+            ) + _changed_object_count(previous_bombs, current_bombs)
+            max_pushed_objects_changed = max(
+                max_pushed_objects_changed, object_changes
+            )
+            if object_changes:
+                pushed_object_change_frames += 1
+            if object_changes > 1:
+                multi_object_change_frames += 1
+                violations.append(
+                    f"step {step}: changed {object_changes} pushed objects"
+                )
+
+        bomb_count_decreased = (
+            isinstance(previous_bombs, Counter)
+            and isinstance(current_bombs, Counter)
+            and sum(current_bombs.values()) < sum(previous_bombs.values())
+        )
+        is_explosion = (
+            current["action"] == "EXPLODE"
+            or bomb_count_decreased
+            or bool(wall_deltas)
+        )
+        if is_explosion:
+            explode_frames += 1
+            explode_violations_before = len(violations)
+            if isinstance(previous_bombs, Counter) and isinstance(current_bombs, Counter):
+                previous_count = sum(previous_bombs.values())
+                current_count = sum(current_bombs.values())
+                if previous_count - current_count != 1:
+                    violations.append(
+                        f"step {step}: explosion bomb count {previous_count}->{current_count}, "
+                        "expected exactly one consumed"
+                    )
+            if isinstance(previous_boxes, Counter) and isinstance(current_boxes, Counter):
+                previous_active = Counter(
+                    (row, col)
+                    for (row, col, state), count in previous_boxes.items()
+                    for _ in range(count)
+                    if state == "on"
+                )
+                current_active = Counter(
+                    (row, col)
+                    for (row, col, state), count in current_boxes.items()
+                    for _ in range(count)
+                    if state == "on"
+                )
+                if previous_active - current_active:
+                    violations.append(f"step {step}: explosion changed active box state")
+            if len(violations) > explode_violations_before:
+                invalid_explode_frames += 1
+
+        if wall_deltas:
+            wall_delta_frames += 1
+            wall_violations_before = len(violations)
+            if map_dimensions is None:
+                violations.append(
+                    f"step {step}: map dimensions unavailable for wall boundary validation"
+                )
+            for row, col, before, after in wall_deltas:
+                if (before, after) != ("#", "-"):
+                    violations.append(
+                        f"step {step}: wall delta ({row},{col}) {before}>{after} "
+                        "is not a removal"
+                    )
+                if map_dimensions is not None:
+                    rows, cols = map_dimensions
+                    if not (0 <= row < rows and 0 <= col < cols):
+                        violations.append(
+                            f"step {step}: wall delta ({row},{col}) is outside map bounds"
+                        )
+                    elif row in (0, rows - 1) or col in (0, cols - 1):
+                        violations.append(
+                            f"step {step}: wall removal ({row},{col}) touches outer border"
+                        )
+            if len(violations) > wall_violations_before:
+                invalid_wall_delta_frames += 1
+
+    return {
+        "frames_checked": max(0, len(frames) - 1),
+        "pushed_object_change_frames": pushed_object_change_frames,
+        "multi_object_change_frames": multi_object_change_frames,
+        "max_pushed_objects_changed": max_pushed_objects_changed,
+        "explode_frames": explode_frames,
+        "invalid_explode_frames": invalid_explode_frames,
+        "wall_delta_frames": wall_delta_frames,
+        "invalid_wall_delta_frames": invalid_wall_delta_frames,
+        "discontinuous_vehicle_frames": discontinuous_vehicle_frames,
+        "violations": violations,
+    }
+
+
+def replay_invariant_markers(report: dict[str, object]) -> list[str]:
+    violations = report.get("violations")
+    return [REPLAY_INVARIANT_MARKER] if isinstance(violations, list) and violations else []
 
 
 def count_active_boxes_in_final_frame(ai_lines: list[str]) -> int | None:
@@ -231,7 +489,7 @@ def main() -> int:
             ("", re.compile(r"msh\s*>"), 3.0),
             ("list_memheap", re.compile(r"memheap|available size", re.I), 5.0),
             ("list_thread", re.compile(r"tshell", re.I), 5.0),
-            ("sdbg_list", re.compile(r"map_46|47\s+maps", re.I), 8.0),
+            ("sdbg_list", SDBG_LIST_RE, 8.0),
         ]
         for command, expected, timeout in checks:
             text, ok = shell.run(command, expected, timeout)
@@ -250,7 +508,7 @@ def main() -> int:
         load_expected = re.compile(r"Map\s+map_\d+\s+loaded|auto-detected mode", re.I)
         solve_expected = re.compile(r"Solve ended")
         info_expected = re.compile(r"Solver Debug Info", re.I)
-        ai_expected = re.compile(r"\[SDBG_AI\]\s+schema=v1")
+        ai_expected = re.compile(r"\[SDBG_AI\]\s+schema=v[12]")
         for index in parse_indices(args.indices, args.count):
             started = time.monotonic()
             load_text, load_ok = shell.run(
@@ -287,6 +545,12 @@ def main() -> int:
             ai_replay = canonicalize_ai_replay(ai_text)
             ai_lines = ai_replay.splitlines()
             ai_canonical_ok = canonical_ai_is_complete(ai_replay)
+            ai_header = AI_HEADER_V2_RE.search(ai_text) or AI_HEADER_RE.search(ai_text)
+            ai_map_index = int(ai_header.group(1)) if ai_header else None
+            map_dimensions = parse_map_dimensions(info_text)
+            replay_invariants = analyze_replay_invariants(ai_text, map_dimensions)
+            abnormal_markers = find_abnormal_markers(raw + "\n" + ai_text)
+            abnormal_markers.extend(replay_invariant_markers(replay_invariants))
             ai_active_boxes = count_active_boxes_in_final_frame(ai_lines)
             if ai_active_boxes is not None:
                 active_boxes = ai_active_boxes
@@ -297,6 +561,7 @@ def main() -> int:
                 "info_ok": info_ok,
                 "ai_ok": ai_ok if args.capture_ai else None,
                 "ai_canonical_ok": ai_canonical_ok if args.capture_ai else None,
+                "ai_map_index": ai_map_index if args.capture_ai else None,
                 "ai_sha256": hashlib.sha256(ai_replay.encode("utf-8")).hexdigest().upper()
                 if ai_replay else None,
                 "solved": solved_match.group(1).upper() if solved_match else None,
@@ -305,8 +570,23 @@ def main() -> int:
                 "elapsed_ms": int(elapsed_match.group(1)) if elapsed_match else None,
                 "frames": int(moves_match.group(1)) if moves_match else None,
                 "moves": int(moves_match.group(2)) if moves_match else None,
-                "abnormal_markers": find_abnormal_markers(raw + "\n" + ai_text),
+                "abnormal_markers": abnormal_markers,
                 "car_box_overlap_count": count_car_box_overlaps(ai_lines),
+                "vehicle_grid_distance": total_vehicle_grid_distance(ai_lines)
+                if args.capture_ai else None,
+                "vehicle_grid_distance_source": vehicle_grid_distance_source(ai_lines)
+                if args.capture_ai else None,
+                "map_dimensions": {
+                    "rows": map_dimensions[0],
+                    "cols": map_dimensions[1],
+                } if map_dimensions is not None else None,
+                "replay_invariant_metrics": {
+                    key: value
+                    for key, value in replay_invariants.items()
+                    if key != "violations"
+                } if args.capture_ai else None,
+                "replay_invariant_violations": replay_invariants["violations"]
+                if args.capture_ai else None,
             }
             summary["maps"].append(item)
             print(json.dumps(item, ensure_ascii=False), flush=True)
