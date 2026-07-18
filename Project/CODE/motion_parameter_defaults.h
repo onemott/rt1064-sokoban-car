@@ -97,6 +97,11 @@
       {69.60f, 11.90f, 0.12f, 8000.0f}, {68.10f, 11.66f, 0.12f, 8000.0f} }  \
 }
 
+#if WHEEL_ZERO_SPEED_PID_ENABLED
+#define NORMAL_ZERO_SPEED_PID_PARAMS_INITIALIZER \
+    {70.0f, 30.0f, 0.0f, 8000.0f}
+#endif
+
 #define NORMAL_SPEED_FF_GAIN_DEFAULT                    (0.5f)
 #define NORMAL_SPEED_CC_GAIN_DEFAULT                    (0.0f)
 #define NORMAL_SPEED_SETPOINT_BIAS_INITIALIZER                           \
@@ -129,10 +134,10 @@
 #define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG               (-1.0f)
 
 /* Body direction correction. */
-#define DUCT_BODY_FWD_CORRECTION                         (0.961706529181736726655f)
-#define DUCT_BODY_BACK_CORRECTION                        (0.9644080523639131385f)
-#define DUCT_BODY_LEFT_CORRECTION                        (0.83910048924059837446)
-#define DUCT_BODY_RIGHT_CORRECTION                       (0.8348665752552f)
+#define DUCT_BODY_FWD_CORRECTION                         (0.961706529181736726655)
+#define DUCT_BODY_BACK_CORRECTION                        (0.9451922219205621692153875)
+#define DUCT_BODY_LEFT_CORRECTION                        (0.81182972334027892729005)
+#define DUCT_BODY_RIGHT_CORRECTION                       (0.79767326932758084)
 
 /* HOLD angle loop defaults. */
 #define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.875f)
@@ -181,9 +186,9 @@
 /* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
 #define DUCT_MOTION_PROFILE_GRID_INITIALIZER                             \
 {                                                                       \
-    { {3.0f, 3.0f, 3.0f, 0.0f}, {3.0f, 3.0f, 3.0f, 0.0f} },            \
-    { {3.0f, 3.0f, 3.0f, 0.0f}, {3.0f, 3.0f, 3.0f, 0.0f} },            \
-    { {1.0f, 2.0f, 2.0f, 0.0f}, {1.0f, 2.0f, 2.0f, 0.0f} }             \
+    { {3.0f, 6.0f, 4.5f, 0.0f}, {3.0f, 5.0f, 3.5f, 0.0f} },            \
+    { {3.0f, 6.0f, 4.5f, 0.0f}, {3.0f, 5.0f, 3.5f, 0.0f} },            \
+    { {1.0f, 3.0f, 2.0f, 0.0f}, {1.0f, 3.0f, 2.0f, 0.0f} }             \
 }
 
 /* Four-direction x four-wheel speed PID defaults. */
@@ -198,6 +203,11 @@
     { {68.30f, 11.71f, 0.15f, 8000.0f}, {68.60f, 11.76f, 0.13f, 8000.0f}, \
       {69.60f, 11.90f, 0.12f, 8000.0f}, {68.10f, 11.66f, 0.12f, 8000.0f} }  \
 }
+
+#if WHEEL_ZERO_SPEED_PID_ENABLED
+#define DUCT_ZERO_SPEED_PID_PARAMS_INITIALIZER \
+    {70.0f, 30.0f, 0.0f, 8000.0f}
+#endif
 
 #define DUCT_SPEED_FF_GAIN_DEFAULT                      (0.5f)
 #define DUCT_SPEED_CC_GAIN_DEFAULT                      (0.0f)
@@ -315,6 +325,9 @@
 #define MOTION_ACTIVE_BRAKE_BOOST_ANGULAR               DUCT_BRAKE_ACC_BOOST_ANGULAR_DEFAULT
 #define MOTION_ACTIVE_PROFILE_GRID_INITIALIZER          DUCT_MOTION_PROFILE_GRID_INITIALIZER
 #define MOTION_ACTIVE_SPEED_PID_PARAMS_INITIALIZER      DUCT_SPEED_PID_PARAMS_INITIALIZER
+#if WHEEL_ZERO_SPEED_PID_ENABLED
+#define MOTION_ACTIVE_ZERO_SPEED_PID_PARAMS_INITIALIZER DUCT_ZERO_SPEED_PID_PARAMS_INITIALIZER
+#endif
 #define MOTION_ACTIVE_SPEED_FF_GAIN                     DUCT_SPEED_FF_GAIN_DEFAULT
 #define MOTION_ACTIVE_SPEED_CC_GAIN                     DUCT_SPEED_CC_GAIN_DEFAULT
 #define MOTION_ACTIVE_SPEED_SETPOINT_BIAS_INITIALIZER   DUCT_SPEED_SETPOINT_BIAS_INITIALIZER
@@ -368,6 +381,9 @@
 #define MOTION_ACTIVE_BRAKE_BOOST_ANGULAR               NORMAL_BRAKE_ACC_BOOST_ANGULAR_DEFAULT
 #define MOTION_ACTIVE_PROFILE_GRID_INITIALIZER          NORMAL_MOTION_PROFILE_GRID_INITIALIZER
 #define MOTION_ACTIVE_SPEED_PID_PARAMS_INITIALIZER      NORMAL_SPEED_PID_PARAMS_INITIALIZER
+#if WHEEL_ZERO_SPEED_PID_ENABLED
+#define MOTION_ACTIVE_ZERO_SPEED_PID_PARAMS_INITIALIZER NORMAL_ZERO_SPEED_PID_PARAMS_INITIALIZER
+#endif
 #define MOTION_ACTIVE_SPEED_FF_GAIN                     NORMAL_SPEED_FF_GAIN_DEFAULT
 #define MOTION_ACTIVE_SPEED_CC_GAIN                     NORMAL_SPEED_CC_GAIN_DEFAULT
 #define MOTION_ACTIVE_SPEED_SETPOINT_BIAS_INITIALIZER   NORMAL_SPEED_SETPOINT_BIAS_INITIALIZER

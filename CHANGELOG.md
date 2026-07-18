@@ -1,5 +1,35 @@
 # Changelog
 
+## 四轮零速专用速度 PID - 2026-07-18
+
+### Added
+
+- 新增结构总开关 `WHEEL_ZERO_SPEED_PID_ENABLED`；开启时仅在 LF/RF/LB/RB 四轮
+  原始 `Target` 全部精确为 `0.0f` 后，统一切入公共零速速度 PID 参数
+  `Kp=70.0f / Ki=30.0f / Kd=0.0f / MaxOut=8000.0f`。
+- NORMAL/DUCT 参数银行分别保留独立零速参数初始化项；四个轮子共用当前活动变体的一组
+  参数，任一轮目标非零时，在本拍 PID 计算前立即恢复最新方向的原四向、四轮参数。
+
+### Preserved
+
+- 进入和退出零速参数组只覆写 `Kp/Ki/Kd/MaxOut`，保留增量式 PID 的
+  `Target/Measured/Error/Error_1/Error_2/Out`，避免切换时 PWM 状态突变。
+- 宏关闭时零速参数、状态、helper 和四轮全零判断全部从编译边界删除，原方向懒加载
+  代码保持原样；`WHEEL_PID_AUTOZERO_ENABLED` 与新策略同时开启会直接编译报错。
+- 按仓库规则一并包含当前用户手动配置：关闭 SDBG，并保留最新 DUCT 车体修正与
+  motion profile 数值。
+
+### Verification
+
+- 功能引入前、与功能 worktree 使用同一绝对路径的 DUCT 基线全量 Rebuild：
+  `Code=498164, RO=30252, RW=1116, ZI=8924068`，AXF `534328` 字节，
+  SHA-256=`E4CFA06C1E882D009FD5BAA1C4FA5A834CB66F402B91047A84B3D766F7840F99`。
+- 临时关闭 `WHEEL_ZERO_SPEED_PID_ENABLED` 后全量 Rebuild 同为 `0 Error(s), 0 Warning(s)`，
+  Program Size、AXF 长度和 SHA-256 均与功能引入前基线完全一致，证明关闭态零运行开销。
+- 宏开启全量 Rebuild：`Code=498492, RO=30284, RW=1116, ZI=8924068`，
+  AXF `534688` 字节，SHA-256=`D5EF7B4C73AFE896A086BCD78539A6BEC340B2B8CDB5A762FCF5FDE72C0DD70C`，
+  `0 Error(s), 0 Warning(s)`。
+
 ## 地图离散位置与 ABS 连续位姿解耦 - 2026-07-18
 
 ### Fixed
