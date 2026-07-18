@@ -26,6 +26,14 @@ typedef enum {
     RETURN_RECHECK_GOT_VALID_MAP
 } ReturnRecheckState;
 
+typedef enum {
+    START_ZONE_SOLVER_POSE_READY = 1,
+    START_ZONE_SOLVER_POSE_NO_MAP_PLAYER = -1,
+    START_ZONE_SOLVER_POSE_NO_FRESH_ABS = -2,
+    START_ZONE_SOLVER_POSE_GRID_MISMATCH = -3,
+    START_ZONE_SOLVER_POSE_SYNC_FAILED = -4
+} StartZoneSolverPoseStatus;
+
 // ==========================================================
 // 二次发车错误码 (Second Departure Error Codes)
 // 用于在屏幕上快速显示"二次发车卡住"的具体原因。
@@ -99,6 +107,8 @@ void start_zone_handoff_prepare_for_restart(void);
 void start_zone_handoff_reset_for_new_round(void);
 // 调试求解器 dry_run 期间暂停发车区超时诊断，避免后台状态机日志污染 sdbg 链路。
 void start_zone_handoff_debug_pause(uint8_t pause);
+// 正式求解前唯一物理位姿入口：要求 MAP 后 fresh ABS，且 ABS 派生格与字符图 @ 一致。
+StartZoneSolverPoseStatus start_zone_prepare_solver_pose_from_live_abs(const char* reason_tag);
 
 // 二次发车错误码接口
 int  second_departure_error_code_get(void);

@@ -306,7 +306,7 @@ extern "C" void semantic_solve_openmv_path(const char* map_16x12);
 extern "C" void semantic_preview_map_openmv_wifi(const char* map_16x12);
 extern "C" void semantic_solve_openmv_path_wifi(const char* map_16x12);
 extern "C" void semantic_update_map_cache(const char* map_data);
-extern "C" void semantic_init_pos_from_map(const char* map_data);
+extern "C" void semantic_init_solver_position_from_map(const char* map_data);
 extern "C" int semantic_auto_solve_is_enabled(void);
 extern "C" int semantic_manual_is_enabled(void);
 extern "C" void semantic_config_from_switch4(int switch4_level);

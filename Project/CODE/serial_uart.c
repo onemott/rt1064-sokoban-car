@@ -147,9 +147,10 @@ static int s_start_diag_last_map_g1_col = -1;
 #define BOOT_MODE_RESEND_INTERVAL_MS              (500u)
 
 static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter);
+static uint32_t start_zone_capture_abs_seq_floor(void);
 extern void solve_now(void);
 
-static int start_diag_extract_map_player_g1(const char *map_payload, int *row_g1, int *col_g1)
+static int start_extract_map_player_g1(const char *map_payload, int *row_g1, int *col_g1)
 {
    int row = 1;
    int col = 1;
@@ -203,7 +204,7 @@ static void start_diag_dump_context(const char *tag,
        pose_g1_row = display_grid_g1_from_g0(pose_g0_row);
        pose_g1_col = display_grid_g1_from_g0(pose_g0_col);
    }
-   map_ok = start_diag_extract_map_player_g1(map_payload, &map_g1_row, &map_g1_col);
+   map_ok = start_extract_map_player_g1(map_payload, &map_g1_row, &map_g1_col);
    if (map_ok) {
        s_start_diag_last_map_g1_row = map_g1_row;
        s_start_diag_last_map_g1_col = map_g1_col;
@@ -669,7 +670,7 @@ extern void semantic_preview_map_openmv(const char* map_16x12);
 extern void semantic_solve_openmv_path(const char* map_16x12);
 extern void semantic_preview_map_openmv_wifi(const char* map_16x12);
 extern void semantic_update_map_cache(const char* map_data);
-extern void semantic_init_pos_from_map(const char* map_data);
+extern void semantic_init_solver_position_from_map(const char* map_data);
 extern int semantic_auto_solve_is_enabled(void);
 extern int semantic_manual_is_enabled(void);
 extern void semantic_manual_on_wait_map(void);
@@ -1871,6 +1872,18 @@ static volatile uint8_t g_start_zone_solver_wait_active = 0u;
 static volatile uint32_t g_start_zone_solver_wait_generation = 0u;
 static volatile uint32_t g_start_zone_solver_wait_seq_floor = 0u;
 static volatile uint8_t g_start_zone_handoff_debug_paused = 0u;
+static volatile int g_start_zone_map_player_row_g0 = -1;
+static volatile int g_start_zone_map_player_col_g0 = -1;
+static volatile uint8_t g_start_zone_map_player_valid = 0u;
+static volatile uint32_t g_start_zone_map_abs_seq_floor = 0u;
+
+static void start_zone_clear_accepted_map_pose_contract(void)
+{
+   g_start_zone_map_player_valid = 0u;
+   g_start_zone_map_player_row_g0 = -1;
+   g_start_zone_map_player_col_g0 = -1;
+   g_start_zone_map_abs_seq_floor = 0u;
+}
 
 // ---- 二次发车错误码 ----
 static volatile int  g_second_departure_error_code = SD_ERR_NONE;
@@ -2091,6 +2104,7 @@ void start_zone_handoff_prepare_for_restart(void)
    g_start_zone_map_ready_pending = 0u;
    g_start_zone_solver_wait_active = 0u;
    g_start_zone_solver_wait_generation++;
+   start_zone_clear_accepted_map_pose_contract();
    motion_cancel_clear();
    reset_odometry_for_second_departure();  // 2026-06-01: 二次发车对齐里程计 (四主动轮 encoder/observer)
    openmv_set_find_map_mode_startzone();
@@ -2115,6 +2129,7 @@ void start_zone_handoff_reset_for_new_round(void)
    g_start_zone_map_ready_pending = 0u;
    g_start_zone_solver_wait_active = 0u;
    g_start_zone_solver_wait_generation++;
+   start_zone_clear_accepted_map_pose_contract();
    second_departure_error_clear();
    return_recheck_reset();
    motion_cancel_clear();
@@ -2136,12 +2151,31 @@ void start_zone_handoff_debug_pause(uint8_t pause)
 
 static void start_zone_handoff_accept_valid_map_payload(const char* map_payload)
 {
+   int map_player_row_g1 = -1;
+   int map_player_col_g1 = -1;
+
    (void)openmv_uart8_send("OK:MAP\n");
    g_first_map_request = 0;   // 第一关成功拿到地图, 后续关发车走 REMAP 重新识别
    req_map_target = 0;
    wifi_spi_queue_map(map_payload, 1u);
    semantic_update_map_cache(map_payload);
-   semantic_init_pos_from_map(map_payload);
+   semantic_init_solver_position_from_map(map_payload);
+
+   start_zone_clear_accepted_map_pose_contract();
+   if (start_extract_map_player_g1(map_payload,
+                                   &map_player_row_g1,
+                                   &map_player_col_g1)) {
+       g_start_zone_map_player_row_g0 = map_player_row_g1 - 1;
+       g_start_zone_map_player_col_g0 = map_player_col_g1 - 1;
+       g_start_zone_map_abs_seq_floor = start_zone_capture_abs_seq_floor();
+       g_start_zone_map_player_valid = 1u;
+       LOG_I("[START-HANDOFF] accepted map player_g0=(%d,%d) abs_seq_floor=%u\n",
+                  g_start_zone_map_player_row_g0,
+                  g_start_zone_map_player_col_g0,
+                  (unsigned int)g_start_zone_map_abs_seq_floor);
+   } else {
+       LOG_I("[START-HANDOFF] accepted map has no player marker; solver pose gate will fail closed.\n");
+   }
    start_diag_dump_context("accept_valid_map",
                            semantic_auto_solve_is_enabled() ? "auto" : "manual",
                            map_payload,
@@ -2178,6 +2212,7 @@ static void start_zone_handoff_enter_wait_map_after_stop(const char* reason,
                                                         uint8_t restart_map_after_stop)
 {
    g_start_zone_map_ready_pending = 0u;
+   start_zone_clear_accepted_map_pose_contract();
    start_zone_handoff_set_state(START_ZONE_HANDOFF_WAIT_MAP_AFTER_STOP,
                                 reason,
                                 YELLOW,
@@ -2199,6 +2234,7 @@ static void start_zone_handoff_fail_and_reset(const char* reason, const char* sc
    g_start_zone_map_ready_pending = 0u;
    g_start_zone_solver_wait_active = 0u;
    g_start_zone_solver_wait_generation++;
+   start_zone_clear_accepted_map_pose_contract();
    motion_cancel_clear();
    openmv_set_find_map_mode_startzone();
    start_zone_handoff_set_state(START_ZONE_HANDOFF_IDLE, reason, RED, screen_text);
@@ -2235,7 +2271,7 @@ static int start_zone_is_fresh_abs_snapshot(const OpenmvAbsCommittedSnapshot *sn
    return 1;
 }
 
-static int start_zone_sync_pose_from_abs_snapshot(const OpenmvAbsCommittedSnapshot *snapshot,
+static int start_zone_seed_pose_from_abs_snapshot(const OpenmvAbsCommittedSnapshot *snapshot,
                                                  const char* reason_tag)
 {
    uint32_t now_tick_ms = rt_tick_get();
@@ -2246,16 +2282,28 @@ static int start_zone_sync_pose_from_abs_snapshot(const OpenmvAbsCommittedSnapsh
    }
 
    set_current_position_from_abs_grid(snapshot->abs_row, snapshot->abs_col);
-   g_start_zone_recorded_abs_row_g0 = snapshot->abs_row;
-   g_start_zone_recorded_abs_col_g0 = snapshot->abs_col;
-   g_start_zone_recorded_valid = 1;
-   LOG_I("[START-HANDOFF] pose synced from fresh ABS tag=%s abs=(%.2f,%.2f) car_g0=(%d,%d) seq=%u age=%u\n"
-              "              start position recorded g0=(%.2f,%.2f)\n",
+   LOG_I("[START-HANDOFF] pose synced from fresh ABS tag=%s abs=(%.2f,%.2f) car_g0=(%d,%d) seq=%u age=%u\n",
               (reason_tag != RT_NULL) ? reason_tag : "-",
               snapshot->abs_row, snapshot->abs_col,
               snapshot->car_row, snapshot->car_col,
               (unsigned int)snapshot->seq,
-              (unsigned int)age_ms,
+              (unsigned int)age_ms);
+   return 1;
+}
+
+static int start_zone_record_departure_pose_from_abs_snapshot(
+   const OpenmvAbsCommittedSnapshot *snapshot,
+   const char* reason_tag)
+{
+   if (!start_zone_seed_pose_from_abs_snapshot(snapshot, reason_tag)) {
+       return 0;
+   }
+
+   g_start_zone_recorded_abs_row_g0 = snapshot->abs_row;
+   g_start_zone_recorded_abs_col_g0 = snapshot->abs_col;
+   g_start_zone_recorded_valid = 1;
+   LOG_I("[START-HANDOFF] start position recorded tag=%s g0=(%.2f,%.2f)\n",
+              (reason_tag != RT_NULL) ? reason_tag : "-",
               g_start_zone_recorded_abs_row_g0, g_start_zone_recorded_abs_col_g0);
    return 1;
 }
@@ -2274,6 +2322,52 @@ static uint32_t start_zone_capture_abs_seq_floor(void)
        seq_floor--;
    }
    return seq_floor;
+}
+
+static StartZoneSolverPoseStatus start_zone_prepare_solver_pose_from_snapshot(
+   const OpenmvAbsCommittedSnapshot *snapshot,
+   uint32_t seq_floor,
+   const char *reason_tag,
+   uint32_t *age_ms_out)
+{
+   uint32_t age_ms = 0u;
+
+   if (g_start_zone_map_player_valid == 0u) {
+       return START_ZONE_SOLVER_POSE_NO_MAP_PLAYER;
+   }
+   if (!start_zone_is_fresh_abs_snapshot(snapshot,
+                                         seq_floor,
+                                         rt_tick_get(),
+                                         &age_ms)) {
+       return START_ZONE_SOLVER_POSE_NO_FRESH_ABS;
+   }
+   if (snapshot->car_row != g_start_zone_map_player_row_g0 ||
+       snapshot->car_col != g_start_zone_map_player_col_g0) {
+       if (age_ms_out != RT_NULL) {
+           *age_ms_out = age_ms;
+       }
+       return START_ZONE_SOLVER_POSE_GRID_MISMATCH;
+   }
+   if (!start_zone_seed_pose_from_abs_snapshot(snapshot, reason_tag)) {
+       return START_ZONE_SOLVER_POSE_SYNC_FAILED;
+   }
+   if (age_ms_out != RT_NULL) {
+       *age_ms_out = age_ms;
+   }
+   return START_ZONE_SOLVER_POSE_READY;
+}
+
+StartZoneSolverPoseStatus start_zone_prepare_solver_pose_from_live_abs(const char* reason_tag)
+{
+   OpenmvAbsCommittedSnapshot snapshot = {0};
+
+   if (!openmv_abs_committed_snapshot_read(&snapshot) || !snapshot.valid) {
+       return START_ZONE_SOLVER_POSE_NO_FRESH_ABS;
+   }
+   return start_zone_prepare_solver_pose_from_snapshot(&snapshot,
+                                                       g_start_zone_map_abs_seq_floor,
+                                                       reason_tag,
+                                                       RT_NULL);
 }
 
 static void start_zone_handoff_complete_with_valid_map(void)
@@ -2332,20 +2426,23 @@ static void start_zone_handoff_complete_with_valid_map(void)
    }
 }
 
-static int start_zone_sync_pose_from_live_abs(const char* reason_tag)
+static int start_zone_record_departure_pose_from_live_abs(const char* reason_tag)
 {
    OpenmvAbsCommittedSnapshot snapshot = {0};
    if (!openmv_abs_committed_snapshot_read(&snapshot) || !snapshot.valid) {
        return 0;
    }
-   return start_zone_sync_pose_from_abs_snapshot(&snapshot, reason_tag);
+   return start_zone_record_departure_pose_from_abs_snapshot(&snapshot, reason_tag);
 }
 
 static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter)
 {
    const uint32_t wait_generation = (uint32_t)(uintptr_t)parameter;
-   const uint32_t seq_floor = g_start_zone_solver_wait_seq_floor;
+   uint32_t candidate_seq_floor = g_start_zone_solver_wait_seq_floor;
    uint32_t last_log_tick_ms = 0u;
+   StartZoneSolverPoseStatus last_pose_status = START_ZONE_SOLVER_POSE_NO_FRESH_ABS;
+   int last_abs_row_g0 = -1;
+   int last_abs_col_g0 = -1;
    /* 码 6 第二处: handoff 阶段 fresh-ABS 永等盲区 (原版无超时, ABS 不来该线程永远轮询)。
     * 30s 是 SD_ARMED_NOMAP_TIMEOUT_MS (60s) 的一半, 比 NOMAP 超时早响避免双报警同时叠加。 */
    const uint32_t wait_start_tick_ms = rt_tick_get();
@@ -2369,22 +2466,60 @@ static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter)
                       start_zone_handoff_state_name(start_zone_handoff_get_state()));
            break;
        }
-       /* 30s 兜底: ABS 一直不来导致该线程永等 -> 码 6 + 退出, 让外层 handoff 走 NOMAP 超时路径 */
+       if (g_start_zone_map_player_valid == 0u) {
+           LOG_I("[START-HANDOFF] solver pose gate has no map player; reacquire map.\n");
+           start_zone_handoff_enter_wait_map_after_stop(
+               "accepted map missing player marker, reacquire after stop",
+               "地图无车位 重取图",
+               1u);
+           break;
+       }
+       /* 30s 兜底: ABS 不来或始终与 MAP @ 不一致时 fail closed，停住重新取图。 */
        if ((now_tick_ms - wait_start_tick_ms) > WAIT_FRESH_ABS_TIMEOUT_MS) {
            openmv_report_visual_data_fail(BUZZ_VISUAL_FAIL_HANDOFF_FRESH_ABS_TIMEOUT);
-           LOG_I("[START-HANDOFF] fresh-ABS wait 30s timeout, ABS link dead, code 6\n");
+           LOG_I("[START-HANDOFF] solver pose gate 30s timeout status=%d map_g0=(%d,%d) last_abs_g0=(%d,%d), code 6\n",
+                      (int)last_pose_status,
+                      g_start_zone_map_player_row_g0,
+                      g_start_zone_map_player_col_g0,
+                      last_abs_row_g0,
+                      last_abs_col_g0);
+           start_zone_handoff_enter_wait_map_after_stop(
+               "fresh ABS missing or inconsistent with map, reacquire after stop",
+               "ABS与地图不一致",
+               1u);
            break;
        }
 
-       if (openmv_abs_committed_snapshot_read(&snapshot) &&
-           start_zone_is_fresh_abs_snapshot(&snapshot, seq_floor, now_tick_ms, &age_ms)) {
+       if (openmv_abs_committed_snapshot_read(&snapshot)) {
+           StartZoneSolverPoseStatus pose_status = start_zone_prepare_solver_pose_from_snapshot(
+               &snapshot,
+               candidate_seq_floor,
+               "valid_map_before_solver",
+               &age_ms);
+           if (pose_status != START_ZONE_SOLVER_POSE_NO_FRESH_ABS) {
+               last_pose_status = pose_status;
+           }
+           if (pose_status == START_ZONE_SOLVER_POSE_GRID_MISMATCH) {
+               candidate_seq_floor = snapshot.seq;
+               last_abs_row_g0 = snapshot.car_row;
+               last_abs_col_g0 = snapshot.car_col;
+           } else if (pose_status == START_ZONE_SOLVER_POSE_SYNC_FAILED) {
+               LOG_I("[START-HANDOFF] solver pose ABS sync failed; reacquire map.\n");
+               start_zone_handoff_enter_wait_map_after_stop(
+                   "fresh ABS sync failed, reacquire after stop",
+                   "ABS同步失败 重取图",
+                   1u);
+               break;
+           }
+       }
+
+       if (last_pose_status == START_ZONE_SOLVER_POSE_READY) {
            LOG_I("[START-HANDOFF] fresh ABS accepted before solver seq=%u floor=%u age=%u derived_grid_g0=(%d,%d)\n",
                       (unsigned int)snapshot.seq,
-                      (unsigned int)seq_floor,
+                      (unsigned int)candidate_seq_floor,
                       (unsigned int)age_ms,
                       snapshot.car_row,
                       snapshot.car_col);
-           start_zone_sync_pose_from_abs_snapshot(&snapshot, "valid_map_before_solver");
            current_angle_start_flag = 0;
            SysAnglePID_flag = 0;
            rt_thread_delay(100);
@@ -2407,9 +2542,14 @@ static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter)
            if ((rx_seq & 0x1u) != 0u) {
                rx_seq--;
            }
-           LOG_I("[START-HANDOFF] waiting fresh ABS before solver seq_floor=%u rx_seq=%u state=%s\n",
-                      (unsigned int)seq_floor,
+           LOG_I("[START-HANDOFF] waiting solver pose status=%d seq_floor=%u rx_seq=%u map_g0=(%d,%d) last_abs_g0=(%d,%d) state=%s\n",
+                      (int)last_pose_status,
+                      (unsigned int)candidate_seq_floor,
                       (unsigned int)rx_seq,
+                      g_start_zone_map_player_row_g0,
+                      g_start_zone_map_player_col_g0,
+                      last_abs_row_g0,
+                      last_abs_col_g0,
                       start_zone_handoff_state_name(start_zone_handoff_get_state()));
            last_log_tick_ms = now_tick_ms;
        }
@@ -2435,7 +2575,7 @@ static void leave_start_zone_thread_entry(void* parameter) {
    
    // 延时等待小车放置稳定
 //   rt_thread_mdelay(1000);
-   if (!start_zone_sync_pose_from_live_abs("leave_start_before_depart")) {
+   if (!start_zone_record_departure_pose_from_live_abs("leave_start_before_depart")) {
        LOG_I("[NOMAP] No fresh ABS before departure, fallback to existing current_position.\r\n");
    }
    g_start_zone_recorded_heading_deg = current_angle;
@@ -2957,11 +3097,13 @@ static void openmv_map_thread_entry(void* parameter) {
                        req_map_target = 0;
                        // 仅在确认仍处于发车区时下发安全空地图，避免在发车途中反复重置缓存/初始位姿。
                        {
+                           const int fallback_row_g0 = 6;
+                           const int fallback_col_g0 = 8;
                            char empty_map[256] = {0};
                            int idx = 0;
                            for (int r = 0; r < 12; r++) {
                                for (int c = 0; c < 16; c++) {
-                                   if (r == 6 && c == 8) empty_map[idx++] = '@';
+                                   if (r == fallback_row_g0 && c == fallback_col_g0) empty_map[idx++] = '@';
                                    else empty_map[idx++] = '-';
                                }
                                empty_map[idx++] = '\n';
@@ -2969,8 +3111,13 @@ static void openmv_map_thread_entry(void* parameter) {
                            empty_map[idx] = '\0';
                            wifi_spi_queue_map(empty_map, 0u);
                            semantic_update_map_cache(empty_map);
-                           semantic_init_pos_from_map(empty_map);
-                           start_zone_sync_pose_from_live_abs("stable_nomap_before_depart");
+                           semantic_init_solver_position_from_map(empty_map);
+                           start_zone_clear_accepted_map_pose_contract();
+                           if (!start_zone_record_departure_pose_from_live_abs("stable_nomap_before_depart")) {
+                               set_current_position_from_grid(fallback_row_g0, fallback_col_g0);
+                               LOG_I("[NOMAP] No fresh ABS at stable NOMAP; explicit fallback grid_g0=(%d,%d).\n",
+                                          fallback_row_g0, fallback_col_g0);
+                           }
                        }
 
                        extern void trigger_leave_start_zone(void);
@@ -3023,7 +3170,7 @@ static void openmv_map_thread_entry(void* parameter) {
                         //   永远不会送 NOMAP, 触发不了发车线程, 永远卡死
                         //   把 valid map 当 "发车" 信号, 跟 NOMAP 一样走 trigger_leave_start_zone
                         req_map_target = 0;
-                        start_zone_sync_pose_from_live_abs("stable_validmap_before_depart");
+                        start_zone_record_departure_pose_from_live_abs("stable_validmap_before_depart");
                         trigger_leave_start_zone();
                     } else if (start_zone_handoff_is_waiting_valid_map(handoff_state)) {
                         if (handoff_state == START_ZONE_HANDOFF_DEPARTING_WAIT_MAP) {

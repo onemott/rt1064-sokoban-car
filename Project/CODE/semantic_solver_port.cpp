@@ -24,7 +24,6 @@ extern "C" {
 #include "maps.h" // Pre-defined maps
 #include "WIFI_SPI.h"
 
-// extern "C" void set_current_position_from_grid(int row, int col); // Defined in motion_model.h with extern "C"
 extern "C" void wifi_spi_send_map(const char* map_data);
 
 extern "C" {
@@ -1879,6 +1878,8 @@ extern "C" void semantic_manual_on_map_ready(void) {
 
 static int semantic_start_cached_map_from_key4(int stepwise_debug, const char* start_reason)
 {
+    StartZoneSolverPoseStatus pose_status;
+
     if (strlen(openmv_map_cache) == 0) {
         if (g_manual_debug_enabled) {
             semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "no cached map");
@@ -1891,6 +1892,15 @@ static int semantic_start_cached_map_from_key4(int stepwise_debug, const char* s
         }
         return -3;
     }
+
+    pose_status = start_zone_prepare_solver_pose_from_live_abs(
+        stepwise_debug ? "manual_phase0_before_solver" : "manual_normal_before_solver");
+    if (pose_status != START_ZONE_SOLVER_POSE_READY) {
+        SDBG_LOG("[KEY4 START] pose gate rejected status=%d; keep map ready for retry\n",
+                   (int)pose_status);
+        return -20 + (int)pose_status;
+    }
+
     if (stepwise_debug) {
         if (semantic_manual_ensure_sem() != 0) {
             return -4;
@@ -2333,7 +2343,6 @@ void SemanticSolver::parse_map(const char* map_str) {
                         }
                     } else if (ch == '@') {
                         player = pos;
-                        set_current_position_from_grid(r, c);
                     } else if (ch == '.') {
                         char next_digit = '0' + target_count;
                         if (target_count < MAX_TARGETS && next_digit <= '9') {
@@ -18691,7 +18700,7 @@ extern "C" void semantic_update_map_cache(const char* map_data) {
     SDBG_LOG("Map cached (%d bytes)\n", strlen(openmv_map_cache));
 }
 
-extern "C" void semantic_init_pos_from_map(const char* map_data) {
+extern "C" void semantic_init_solver_position_from_map(const char* map_data) {
     if (!map_data) return;
     
     int r = 0;
@@ -18706,10 +18715,6 @@ extern "C" void semantic_init_pos_from_map(const char* map_data) {
             // skip
         } else {
             if (*p == '@') {
-                set_current_position_from_grid(r, c);
-                // rt_kprintf("Found player at (%d, %d)\n", r, c);
-                
-                // Initialize solver current position globals (1-based)
                 solver_current_row = r + 1;
                 solver_current_col = c + 1;
                 return;
