@@ -556,6 +556,27 @@ class CaptureTests(unittest.TestCase):
             r"route\.route_distance\s*>=\s*max_vehicle_distance",
         )
 
+    def test_observation_bomb_cost_reduction_compares_vehicle_distance_units(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        arbitration = re.search(
+            r"bool\s+SemanticSolver::try_observation_bomb_unblock"
+            r"\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(arbitration)
+        body = arbitration.group(0)
+        self.assertIn("score_vehicle_grid_distance(bomb_res.path)", body)
+        self.assertNotIn("score_plan_actions(bomb_res.path)", body)
+        self.assertRegex(body, r"if\s*\(\s*saving\s*<=\s*0\s*\)\s*continue")
+        self.assertNotRegex(body, r"saving\s*<\s*[1-9]")
+
     def test_phase1_box_dependency_cannot_bypass_observation_distance_score(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
