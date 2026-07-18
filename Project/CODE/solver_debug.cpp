@@ -33,7 +33,9 @@ static const int MAP_COUNT = SDBG_MAP_NUM;
 
 /* Loaded map index (-1 = none) */
 static int dbg_loaded_map = -1;
-/* Has solve() completed? */
+/* Has solve() returned, regardless of result? */
+static volatile bool dbg_finished = false;
+/* Did solve() return SUCCESS? */
 static volatile bool dbg_solved = false;
 /* Is solve thread currently running? */
 static volatile bool dbg_solving = false;
@@ -716,7 +718,7 @@ static void dbg_build_snapshot_frame(SolverReplayFrame* frame)
 
 static const SolverReplayFrame* dbg_get_current_frame(SolverReplayFrame* scratch)
 {
-    if (dbg_solved && dbg_frame_count > 0 &&
+    if (dbg_finished && dbg_frame_count > 0 &&
         dbg_frame_idx >= 0 && dbg_frame_idx < dbg_frame_count) {
         return &dbg_frames[dbg_frame_idx];
     }
@@ -734,14 +736,14 @@ static void dbg_render_grid(void)
     const SolverReplayFrame* frame = dbg_get_current_frame(&scratch);
     int total_moves = (dbg_frame_count > 0) ? (dbg_frame_count - 1) : 0;
     int total_frames = (dbg_frame_count > 0) ? dbg_frame_count : 1;
-    int frame_number = (dbg_solved && dbg_frame_count > 0) ? (dbg_frame_idx + 1) : 1;
+    int frame_number = (dbg_finished && dbg_frame_count > 0) ? (dbg_frame_idx + 1) : 1;
 
     /* ANSI: clear screen + cursor home */
     rt_kprintf("\033[2J\033[1;1H");
 
     rt_kprintf("=== Solver Debug | Map: %s | Move: %d/%d | Frame: %d/%d ===\n",
                (dbg_loaded_map >= 0) ? map_table[dbg_loaded_map].name : "none",
-               (dbg_solved && dbg_frame_count > 0) ? dbg_frame_idx : 0,
+               (dbg_finished && dbg_frame_count > 0) ? dbg_frame_idx : 0,
                total_moves,
                frame_number,
                total_frames);
@@ -865,19 +867,21 @@ static void dbg_solve_thread_entry(void* param)
 #if SDBG_VERBOSE
     rt_kprintf("[SDBG] Reusing shared semantic observation planner in dry_run solve ...\n");
 #endif
-    solver->solve();
+    SolveResult solve_result = solver->solve();
 
     solver->~SemanticSolver();
     solver_free(mem);
     start_zone_handoff_debug_pause(0u);
 
-    dbg_solved  = true;
+    dbg_finished = true;
+    dbg_solved = (solve_result == SolveResult::SUCCESS);
     dbg_solving = false;
     dbg_reset_to_init();
 
-    rt_kprintf("[SDBG] Solve ended. Replay frames: %d, moves: %d\n",
+    rt_kprintf("[SDBG] Solve ended. Replay frames: %d, moves: %d result=%s\n",
                dbg_frame_count,
-               (dbg_frame_count > 0) ? (dbg_frame_count - 1) : 0);
+               (dbg_frame_count > 0) ? (dbg_frame_count - 1) : 0,
+               dbg_solved ? "SUCCESS" : "FAILED");
 #if SDBG_VERBOSE
     if (dbg_frames_truncated) {
         rt_kprintf("[SDBG] WARNING: replay capture truncated at %d frames.\n",
@@ -953,6 +957,7 @@ int sdbg_load(int argc, char** argv)
     dbg_auto_playing = false;
 
     /* Reset previous session */
+    dbg_finished = false;
     dbg_solved   = false;
     dbg_solving  = false;
     dbg_release_frames();
@@ -1010,6 +1015,7 @@ int sdbg_solve(int argc, char** argv)
         return -1;
     }
 
+    dbg_finished = false;
     dbg_solved   = false;
     dbg_solving  = true;
     dbg_release_frames();
@@ -1037,8 +1043,8 @@ int sdbg_step(int argc, char** argv)
         rt_kprintf("[SDBG] No map loaded.\n");
         return -1;
     }
-    if (!dbg_solved) {
-        rt_kprintf("[SDBG] Not solved yet. Run 'sdbg_solve' first.\n");
+    if (!dbg_finished) {
+        rt_kprintf("[SDBG] Solve not finished yet. Run 'sdbg_solve' first.\n");
         return -1;
     }
     if (dbg_frame_count <= 0) {
@@ -1063,8 +1069,8 @@ int sdbg_back(int argc, char** argv)
         rt_kprintf("[SDBG] No map loaded.\n");
         return -1;
     }
-    if (!dbg_solved) {
-        rt_kprintf("[SDBG] Not solved yet.\n");
+    if (!dbg_finished) {
+        rt_kprintf("[SDBG] Solve not finished yet.\n");
         return -1;
     }
     if (dbg_frame_idx <= 0) {
@@ -1083,8 +1089,8 @@ int sdbg_auto(int argc, char** argv)
         rt_kprintf("[SDBG] No map loaded.\n");
         return -1;
     }
-    if (!dbg_solved) {
-        rt_kprintf("[SDBG] Not solved yet. Run 'sdbg_solve' first.\n");
+    if (!dbg_finished) {
+        rt_kprintf("[SDBG] Solve not finished yet. Run 'sdbg_solve' first.\n");
         return -1;
     }
     if (dbg_auto_playing) {
@@ -1180,13 +1186,14 @@ int sdbg_info(int argc, char** argv)
 
     rt_kprintf("  Map     : %d - %s\n", dbg_loaded_map, map_table[dbg_loaded_map].name);
     rt_kprintf("  Size    : %d x %d\n", dbg_init_rows, dbg_init_cols);
+    rt_kprintf("  Finished: %s\n", dbg_finished ? "YES" : "NO");
     rt_kprintf("  Solved  : %s\n", dbg_solved ? "YES" : "NO");
     if (dbg_solving) {
         rt_kprintf("  (Solve in progress ...)\n");
     }
     rt_kprintf("  Frames  : %d\n", dbg_frame_count);
     rt_kprintf("  Move    : %d / %d\n",
-               (dbg_solved && dbg_frame_count > 0) ? dbg_frame_idx : 0,
+               (dbg_finished && dbg_frame_count > 0) ? dbg_frame_idx : 0,
                total_moves);
     rt_kprintf("  Player  : g0=(%d,%d) g1=(%d,%d)\n",
                (int)frame->player.x, (int)frame->player.y,
@@ -1238,8 +1245,8 @@ int sdbg_ai(int argc, char** argv)
         rt_kprintf("[SDBG_AI] No map loaded. Use 'sdbg_load <N>' first.\n");
         return -1;
     }
-    if (!dbg_solved) {
-        rt_kprintf("[SDBG_AI] Not solved yet. Run 'sdbg_solve' first and wait for completion.\n");
+    if (!dbg_finished) {
+        rt_kprintf("[SDBG_AI] Solve not finished yet. Run 'sdbg_solve' first and wait for completion.\n");
         return -1;
     }
     if (dbg_frame_count <= 0 || dbg_frames == RT_NULL) {

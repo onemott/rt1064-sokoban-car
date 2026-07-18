@@ -1,5 +1,42 @@
 # Changelog
 
+## SDBG 求解结果贯通与 map_3 回归修复 - 2026-07-19
+
+### Fixed
+
+- SDBG `dry_run` 不再调用实时 `motion_pose_project_grid()`，起点保持地图解析的 `@`，
+  正式运行仍保留原有 OpenMV 校验、连续位姿投影和修正顺序。
+- Semantic 观察计划拆分为可达/阻塞两个距离桶；可达候选始终优先，阻塞候选继续作为
+  原有 bomb-unblock 兜底，并保留 car-to-object 距离排序和解析顺序平局语义。
+- `SemanticSolver::solve()` / `solve_impl()` 改为显式 `SolveResult`；所有现有 abort 路径
+  返回 `FAILED`，正常 dry-run、完成关卡和既有一段式返航策略返回 `SUCCESS`，退出清理失败
+  会把结果降级为 `FAILED`。
+- WiFi/OpenMV 正式 worker 仅在 `SUCCESS` 时发送 path，手动状态仅在成功时进入
+  `FINISHED`；失败不再发送部分 path，并在运行中的手动流程进入 `ERROR`。
+- SDBG 分离 `finished` 与 `solved`：失败但已结束的求解仍可用 `sdbg_ai all` 检查 replay，
+  AI header 报告 `solved=0`；`Solve ended` 原有脚本兼容前缀保留并追加 `result=SUCCESS|FAILED`。
+
+### Preserved
+
+- 保留当前 main 的零速 PID 与 Semantic 同向 MOVE/PUSH 合并；未修改碰撞 margin 事务、
+  Classic/Semantic/Bomb 规划、运动参数或正式 ABS/发车链路；未恢复历史
+  `g_omv_solver_exec_failed`。
+
+### Verification
+
+- Python `unittest` 共 113 项：112 项通过；唯一失败为既有
+  `test_latest_user_motion_corrections_are_preserved` 参数守卫仍期待旧 DUCT 横向修正值，
+  未为绿测修改用户参数或测试基线。显式结果、失败 path 抑制、SDBG replay 兼容及
+  同向 MOVE/PUSH 合并的 9 项定向回归全部通过。
+- ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 临时 SDBG-on Build：
+  `Code=514812, RO-data=45028, RW-data=1120, ZI-data=8924064`，
+  `0 Error(s), 0 Warning(s)`。
+- 恢复默认 `SDBG_ENABLED=0` 后同 target 正式 Build：
+  `Code=498732, RO-data=30284, RW-data=1116, ZI-data=8924068`，
+  `0 Error(s), 0 Warning(s)`；构建开关已恢复，`maps.h` 无提交差异。
+- SDBG `map_3` 实板 COM8 验证待用户烧录后完成；正式 baseline recapture 与本修复分开，
+  当前不宣称实车验收。
+
 ## Semantic 同向 MOVE/PUSH 合并 - 2026-07-18
 
 ### Fixed
@@ -53,7 +90,6 @@
 - 宏开启全量 Rebuild：`Code=498492, RO=30284, RW=1116, ZI=8924068`，
   AXF `534688` 字节，SHA-256=`D5EF7B4C73AFE896A086BCD78539A6BEC340B2B8CDB5A762FCF5FDE72C0DD70C`，
   `0 Error(s), 0 Warning(s)`。
-
 ## 地图离散位置与 ABS 连续位姿解耦 - 2026-07-18
 
 ### Fixed

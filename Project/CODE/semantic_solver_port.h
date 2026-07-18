@@ -455,6 +455,11 @@ public:
 // Semantic Solver Definitions
 // -----------------------------------------------------------------------------
 
+enum class SolveResult {
+    SUCCESS = 0,
+    FAILED
+};
+
 enum class ActionType {
     MOVE,
     PUSH,
@@ -584,7 +589,7 @@ public:
     void parse_map(const char* map_str);
     void print_grid() const;
     void draw_grid_lcd() const; // LCD drawing
-    void solve();
+    SolveResult solve();
     void set_path_capture(SimpleVector<point>* capture);
     void set_replay_capture(SolverReplayCaptureFn capture_fn, void* user_ctx);
     void notify_id(char id); // Callback for WiFi/UART
@@ -668,7 +673,7 @@ private:
                                                             float final_offset_y,
                                                             const char* reason);
     void commit_pending_collision_margin_recenter_merge(const char* reason);
-    void solve_impl();
+    SolveResult solve_impl();
 
     // Mapping-index-based accessors for duplicate-ID safety.
     int  get_box_index_by_map_idx(int map_idx) const;

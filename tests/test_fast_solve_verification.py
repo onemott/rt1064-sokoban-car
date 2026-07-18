@@ -118,6 +118,12 @@ def extract_braced_block_after(source, marker, start=0):
     raise AssertionError(f"unterminated block after {marker!r}")
 
 
+def extract_cpp_function(source, signature):
+    start = source.index(signature)
+    _, end = extract_braced_block_after(source, signature)
+    return source[start:end]
+
+
 class CaptureTests(unittest.TestCase):
     def test_v3_map_registry_has_47_exactly_indexed_maps(self):
         source = Path("Project/CODE/maps.h")
@@ -255,6 +261,119 @@ class CaptureTests(unittest.TestCase):
             live_block.index("verify_position_with_openmv"),
             live_block.index("motion_pose_project_grid"),
         )
+
+    def test_solver_exposes_and_returns_explicit_solve_result(self):
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+
+        self.assertRegex(
+            header,
+            r"enum\s+class\s+SolveResult\s*\{\s*SUCCESS\s*=\s*0\s*,\s*FAILED\s*\}",
+        )
+        self.assertRegex(header, r"SolveResult\s+solve\s*\(\s*\)\s*;")
+        self.assertRegex(header, r"SolveResult\s+solve_impl\s*\(\s*\)\s*;")
+        self.assertNotIn("g_omv_solver_exec_failed", source)
+
+        wrapper = extract_cpp_function(
+            source, "SolveResult SemanticSolver::solve()"
+        )
+        self.assertIn("SolveResult result = solve_impl();", wrapper)
+        self.assertIn("return result;", wrapper)
+        self.assertGreaterEqual(
+            wrapper.count("return SolveResult::FAILED;"), 2
+        )
+
+    def test_all_solver_callers_consume_solve_result(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        solver_debug = Path("Project/CODE/solver_debug.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+
+        for signature in (
+            "static void semantic_solve_entry",
+            "static void openmv_path_wifi_thread_entry",
+            "static void openmv_path_thread_entry",
+        ):
+            with self.subTest(signature=signature):
+                caller = extract_cpp_function(source, signature)
+                self.assertIn("SolveResult solve_result =", caller)
+
+        sdbg_caller = extract_cpp_function(
+            solver_debug, "static void dbg_solve_thread_entry"
+        )
+        self.assertIn("SolveResult solve_result =", sdbg_caller)
+        self.assertNotRegex(
+            source + solver_debug,
+            r"(?m)^\s*solver(?:->|\.)solve\(\);\s*$",
+        )
+
+    def test_formal_workers_send_path_and_finish_only_on_success(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+
+        wifi_worker = extract_cpp_function(
+            source, "static void openmv_path_wifi_thread_entry"
+        )
+        wifi_success, _ = extract_braced_block_after(
+            wifi_worker, "if (solve_result == SolveResult::SUCCESS)"
+        )
+        self.assertIn("wifi_send_path(path);", wifi_success)
+
+        formal_worker = extract_cpp_function(
+            source, "static void openmv_path_thread_entry"
+        )
+        formal_success, success_end = extract_braced_block_after(
+            formal_worker, "if (solve_result == SolveResult::SUCCESS)"
+        )
+        formal_failure, _ = extract_braced_block_after(
+            formal_worker, "else", success_end
+        )
+        self.assertIn("openmv_send_path(path, solver->rows);", formal_success)
+        self.assertIn("SEMANTIC_MANUAL_STATE_FINISHED", formal_success)
+        self.assertNotIn("openmv_send_path", formal_failure)
+        self.assertNotIn("SEMANTIC_MANUAL_STATE_FINISHED", formal_failure)
+        self.assertIn("SEMANTIC_MANUAL_STATE_ERROR", formal_failure)
+
+    def test_sdbg_separates_finished_from_solved_and_keeps_failed_replay(self):
+        solver_debug = Path("Project/CODE/solver_debug.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+
+        self.assertIn("static volatile bool dbg_finished = false;", solver_debug)
+        self.assertIn("static volatile bool dbg_solved = false;", solver_debug)
+
+        solve_worker = extract_cpp_function(
+            solver_debug, "static void dbg_solve_thread_entry"
+        )
+        self.assertIn("SolveResult solve_result = solver->solve();", solve_worker)
+        self.assertIn("dbg_finished = true;", solve_worker)
+        self.assertIn(
+            "dbg_solved = (solve_result == SolveResult::SUCCESS);", solve_worker
+        )
+        self.assertIn(
+            "Solve ended. Replay frames: %d, moves: %d result=%s", solve_worker
+        )
+
+        replay_lookup = extract_cpp_function(
+            solver_debug, "static const SolverReplayFrame* dbg_get_current_frame"
+        )
+        self.assertIn("if (dbg_finished &&", replay_lookup)
+
+        ai_command = extract_cpp_function(solver_debug, "int sdbg_ai")
+        self.assertIn("if (!dbg_finished)", ai_command)
+        self.assertNotIn("if (!dbg_solved)", ai_command)
+
+        ai_header = extract_cpp_function(
+            solver_debug, "static void dbg_ai_print_header"
+        )
+        self.assertIn("dbg_solved ? 1 : 0", ai_header)
 
     def test_solver_planner_has_no_map_or_semantic_id_priority(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -1866,7 +1985,7 @@ class CaptureTests(unittest.TestCase):
             re.search(
                 r"if\s*\(\s*!classic_solve_phase2\s*\(\s*\)\s*\)\s*\{"
                 r".*?stage_abort\s*\(\s*\"phase2_classic\"\s*\)\s*;"
-                r".*?return\s*;.*?\}",
+                r".*?return(?:\s+SolveResult::FAILED)?\s*;.*?\}",
                 code_without_comments,
                 re.S,
             )
@@ -1889,7 +2008,7 @@ class CaptureTests(unittest.TestCase):
             re.search(
                 r"if\s*\(\s*!return_reached\s*\)\s*\{"
                 r".*?stage_abort\s*\(\s*\"phase3\"\s*\)\s*;"
-                r".*?return\s*;.*?\}",
+                r".*?return(?:\s+SolveResult::FAILED)?\s*;.*?\}",
                 phase3,
                 re.S,
             )
