@@ -20,7 +20,7 @@ extern rt_mailbox_t buzzer_mailbox;
  * 本宏只控制声音，不控制 omvmap watchdog 是否运行；若还要编译删除 watchdog
  * 线程和心跳开销，使用 project_compile_switches.h 的 OMVMAP_WATCHDOG_ENABLED。
  */
-#define BUZZER_MORSE_ENABLE              1
+#define BUZZER_MORSE_ENABLE              0
 
 #if (BUZZER_MORSE_ENABLE != 0) && (BUZZER_MORSE_ENABLE != 1)
 #error "BUZZER_MORSE_ENABLE 只支持 0 或 1。"
