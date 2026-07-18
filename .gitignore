@@ -10,6 +10,12 @@ __pycache__/
 .vscode/
 .idea/
 
+# Codex agent 工作树文件（patch/stage/probe 临时产物，不进仓）
+.codex/
+.codex-edit-stage/
+.codex_*
+*_codex_stage.txt
+
 # Keil MDK 缂栬瘧浜х墿
 *.axf
 *.o
