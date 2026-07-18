@@ -125,14 +125,14 @@
 /* Body straight-bias, degrees. */
 #define DUCT_BODY_STRAIGHT_FWD_BIAS_DEG                 (0.0f)
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG                (0.0f)
-#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                (-2.2f)
+#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                (-2.5f)
 #define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG               (-1.0f)
 
 /* Body direction correction. */
-#define DUCT_BODY_FWD_CORRECTION                         (0.972946493548455256)
-#define DUCT_BODY_BACK_CORRECTION                        (0.9692543239838323)
-#define DUCT_BODY_LEFT_CORRECTION                        (0.8419046952968801216)
-#define DUCT_BODY_RIGHT_CORRECTION                       (0.843299570964866505)
+#define DUCT_BODY_FWD_CORRECTION                         (0.961706529181736726655f)
+#define DUCT_BODY_BACK_CORRECTION                        (0.9644080523639131385f)
+#define DUCT_BODY_LEFT_CORRECTION                        (0.83910048924059837446)
+#define DUCT_BODY_RIGHT_CORRECTION                       (0.8348665752552f)
 
 /* HOLD angle loop defaults. */
 #define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.875f)

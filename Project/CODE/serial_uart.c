@@ -121,7 +121,7 @@ int openmv_uart8_send(const char *data)
 
 // REQ:ID 重发间隔（ms），物体/数字模型统一每 60 ms 请求一次
 #define OBJECT_REQ_RETRY_MS  60
-#define DIGIT_REQ_RETRY_MS   60
+#define DIGIT_REQ_RETRY_MS   100
 #include <stdlib.h>
 #include <string.h>
 
