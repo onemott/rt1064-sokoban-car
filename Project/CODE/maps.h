@@ -18,7 +18,7 @@
  * ------------------------------------------------------------------ */
 
 #ifndef SDBG_ENABLED
-#define SDBG_ENABLED 0
+#define SDBG_ENABLED 1
 #endif
 
 /* High-frequency solver trace gate. 0 keeps the current concise output; 1
@@ -117,8 +117,8 @@ static const SdbgMap sdbg_maps[] = {
 			"#-----.-----#--#\r\n"
 			"#----#--*------#\r\n"
 			"#---#----------#\r\n"
-			"#-----$-----#--#\r\n"
-			"#-----.----#---#\r\n"
+			"#------$-.--#--#\r\n"
+			"#----------#---#\r\n"
 			"#------#-#-----#\r\n"
 			"#-----------#--#\r\n"
 			"################\r\n"

@@ -15161,23 +15161,23 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         }
         return false;
     };
-    // A MOVE -> PUSH join is only legal after Semantic identification has
-    // closed globally.  The local pending-point check remains the guard for
-    // longer straight runs, but it must not veto a verified Phase 2 approach
-    // merely because an already-consumed/inferred point is nearby.
-    const bool semantic_observation_closed =
-        game_mode == GAME_MODE_CLASSIC || semantic_verified_counts_closed();
+    /* Cross-type joins are admitted by the local boundary, not by the global
+     * semantic object count.  A global closure gate incorrectly split a safe
+     * map_0 straight run whenever an unrelated box/target was still awaiting
+     * observation.  The pending-point check below remains the hard stop at the
+     * actual join, so an unknown object at that boundary still forces a split. */
     point final_scan_player = initial_player;
     for (int i = 0; i < plan.size; ++i) {
         const Action& current = plan[i];
         if (current.type == ActionType::MOVE && (i + 1) < plan.size) {
             const Action& next = plan[i + 1];
-            if (next.type == ActionType::PUSH && semantic_observation_closed) {
+            if (next.type == ActionType::PUSH) {
                 point move_dir = normalize_axis_step(final_scan_player, current.pos);
                 point push_dir = normalize_axis_step(current.pos, next.player_to);
                 if (point_manhattan_len(move_dir) == 1 &&
                     point_manhattan_len(push_dir) == 1 &&
-                    move_dir == push_dir) {
+                    move_dir == push_dir &&
+                    !is_pending_observation_point(current.pos)) {
                     final_move_push_merge[i] = 1u;
                 }
             }
@@ -15210,7 +15210,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         }
         if (plan[left_index].type == ActionType::PUSH &&
             plan[right_index].type == ActionType::MOVE) {
-            return semantic_observation_closed;
+            return true;
         }
         return true;
     };
@@ -15226,7 +15226,40 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         }
         if (plan[left_index].type == ActionType::PUSH &&
             plan[right_index].type == ActionType::MOVE) {
-            return semantic_observation_closed;
+            return false;
+        }
+        return false;
+    };
+    auto is_pending_observation_at_join =
+        [&](point p, int left_index, int right_index) -> bool {
+        (void)right_index;
+        point exempt_box(-1, -1);
+        point exempt_target(-1, -1);
+        if (left_index >= 0 && left_index < plan.size &&
+            plan[left_index].type == ActionType::PUSH) {
+            /* The box just committed by this PUSH is already known to the
+             * action state machine; do not turn its new adjacent position into
+             * a spurious observation stop before the following MOVE. */
+            exempt_box = plan[left_index].pos;
+            exempt_target = plan[left_index].pos;
+        }
+        for (int b = 0; b < box_count; ++b) {
+            if (boxes[b].active && !boxes[b].verified &&
+                boxes[b].pos == exempt_box) {
+                continue;
+            }
+            if (boxes[b].active && !boxes[b].verified &&
+                heuristic(p, boxes[b].pos) == 1) {
+                return true;
+            }
+        }
+        for (int t = 0; t < target_count; ++t) {
+            if (!targets[t].verified && targets[t].pos == exempt_target) {
+                continue;
+            }
+            if (!targets[t].verified && heuristic(p, targets[t].pos) == 1) {
+                return true;
+            }
         }
         return false;
     };
@@ -15251,7 +15284,9 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             if (!same_direction_cross_type_allowed(last_unit_end, next_index)) {
                 break;
             }
-            if (is_pending_observation_point(last_target) &&
+            if (is_pending_observation_at_join(last_target,
+                                               last_unit_end,
+                                               next_index) &&
                 !cross_type_join_bypasses_pending_observation(last_unit_end,
                                                                next_index)) break;
             int next_unit_end = final_move_push_merge[next_index]
@@ -15391,6 +15426,17 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         point target_pos = is_straight_run_start
                          ? straight_run_motion_target[run_start_index]
                          : state_target_pos;
+        if (is_straight_run_start && run_end_index > i && debug_stats) {
+            SDBG_LOG("[PATH-MERGE] run from=(%d,%d) to=(%d,%d) units=%d first=%d last=%d push=%d\n",
+                     player.x + 1,
+                     player.y + 1,
+                     target_pos.x + 1,
+                     target_pos.y + 1,
+                     run_end_index - i + 1,
+                     (int)plan[i].type,
+                     (int)plan[run_end_index].type,
+                     motion_segment_contains_push ? 1 : 0);
+        }
 
         if (move_reposition_applied) {
             point offset_dir = margin_offset_dir_from_grid(move_reposition_row_offset_grid,
@@ -16859,9 +16905,7 @@ bool SemanticSolver::build_phase2_push_move_batch(
     SubtaskResult* next_result) {
     if (!execution_path || !next_task || !next_result ||
         !first_result.success || first_result.path.empty() ||
-        pending_tasks.size <= 1 ||
-        (game_mode != GAME_MODE_CLASSIC &&
-         !semantic_verified_counts_closed())) {
+        pending_tasks.size <= 1) {
         return false;
     }
 
@@ -16972,14 +17016,29 @@ bool SemanticSolver::build_phase2_push_move_batch(
                                first_result,
                                &simulated_pending);
 
-    SimpleVector<Task> next_tasks = evaluate_tasks(simulated_pending);
+    /* The first task may be a progress push rather than a completed delivery.
+     * It must not win the lookahead again: the batch is specifically for the
+     * next logical task whose leading MOVE can continue the current push run. */
+    SimpleVector<int> next_pending;
+    for (int i = 0; i < simulated_pending.size; ++i) {
+        if (simulated_pending[i] != first_task.map_idx) {
+            next_pending.push_back(simulated_pending[i]);
+        }
+    }
+    if (next_pending.empty()) {
+        restore_state();
+        return false;
+    }
+
+    SimpleVector<Task> next_tasks = evaluate_tasks(next_pending);
     Phase2ReadyAction next_action;
-    bool next_ready = select_phase2_ready_action(simulated_pending,
+    bool next_ready = select_phase2_ready_action(next_pending,
                                                   next_tasks,
                                                   &next_action);
     if (!next_ready || next_action.kind != Phase2ReadyActionKind::BOX ||
         !next_action.box_result.success ||
-        next_action.box_result.path.empty()) {
+        next_action.box_result.path.empty() ||
+        next_action.box_task.map_idx == first_task.map_idx) {
         restore_state();
         return false;
     }
@@ -17014,6 +17073,16 @@ bool SemanticSolver::build_phase2_push_move_batch(
     }
     *next_task = next_action.box_task;
     *next_result = next_action.box_result;
+    if (debug_stats) {
+        SDBG_LOG("[PHASE2-BATCH] stitch first_map=%d next_map=%d player=(%d,%d)->(%d,%d) actions=%d\n",
+                 first_task.map_idx,
+                 next_task->map_idx,
+                 saved.player.x + 1,
+                 saved.player.y + 1,
+                 next_result->new_player_pos.x + 1,
+                 next_result->new_player_pos.y + 1,
+                 execution_path->size);
+    }
     restore_state();
     return true;
 }

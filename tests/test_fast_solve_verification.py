@@ -1156,7 +1156,7 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("suppress_intermediate_capture", body)
         self.assertIn("is_pending_observation_point", body)
 
-    def test_semantic_move_push_merge_requires_closed_observation_state(self):
+    def test_semantic_move_push_merge_uses_local_observation_boundary(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
@@ -1169,21 +1169,18 @@ class CaptureTests(unittest.TestCase):
 
         self.assertIsNotNone(merge_scan)
         body = merge_scan.group(0)
-        self.assertIn("semantic_observation_closed", body)
-        self.assertIn("semantic_verified_counts_closed()", body)
         self.assertRegex(
             body,
-            r"next\.type\s*==\s*ActionType::PUSH\s*&&\s*"
-            r"semantic_observation_closed",
+            r"next\.type\s*==\s*ActionType::PUSH",
         )
-        self.assertNotIn(
+        self.assertIn(
             "!is_pending_observation_point(current.pos)",
             body,
         )
 
-        # The pending-point guard is still retained for longer straight runs;
-        # only the verified MOVE -> PUSH join uses the global closure gate.
-        self.assertIn("is_pending_observation_point(last_target)", source)
+        # The join remains local: an unknown object at the actual boundary
+        # still prevents a cross-type straight run.
+        self.assertIn("is_pending_observation_at_join", source)
 
     def test_merged_move_push_consumes_one_physical_action(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -1206,7 +1203,7 @@ class CaptureTests(unittest.TestCase):
             source,
         )
 
-    def test_semantic_push_move_merge_requires_closed_observation_state(self):
+    def test_semantic_push_move_merge_uses_local_observation_boundary(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
@@ -1218,14 +1215,15 @@ class CaptureTests(unittest.TestCase):
             executor,
             r"if\s*\(\s*plan\[left_index\]\.type\s*==\s*ActionType::PUSH\s*&&"
             r"\s*plan\[right_index\]\.type\s*==\s*ActionType::MOVE\s*\)\s*\{"
-            r"\s*return\s+semantic_observation_closed\s*;",
+            r"\s*return\s+true\s*;",
         )
         self.assertIn(
             "cross_type_join_bypasses_pending_observation", executor
         )
         self.assertRegex(
             executor,
-            r"if\s*\(\s*is_pending_observation_point\(last_target\)\s*&&\s*"
+            r"if\s*\(\s*is_pending_observation_at_join\(last_target,\s*"
+            r"last_unit_end,\s*next_index\)\s*&&\s*"
             r"!cross_type_join_bypasses_pending_observation\(last_unit_end,\s*"
             r"next_index\)\s*\)\s*break\s*;",
         )
@@ -1295,21 +1293,24 @@ class CaptureTests(unittest.TestCase):
             source, "bool SemanticSolver::build_phase2_push_move_batch"
         )
         self.assertIn(
-            "SimpleVector<Task> next_tasks = evaluate_tasks(simulated_pending);",
+            "SimpleVector<Task> next_tasks = evaluate_tasks(next_pending);",
             helper,
         )
         self.assertIn(
-            "select_phase2_ready_action(simulated_pending,",
+            "select_phase2_ready_action(next_pending,",
             helper,
         )
         self.assertIn(
             "last_first_action.type != ActionType::PUSH", helper
         )
         self.assertIn(
-            "!semantic_verified_counts_closed()", helper
+            "next_path[0].type != ActionType::MOVE", helper
         )
         self.assertIn(
-            "next_path[0].type != ActionType::MOVE", helper
+            "next_action.box_task.map_idx == first_task.map_idx", helper
+        )
+        self.assertIn(
+            "SimpleVector<int> next_pending", helper
         )
         self.assertIn(
             "point_manhattan_len(push_dir) != 1 ||",

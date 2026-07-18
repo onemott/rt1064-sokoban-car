@@ -1,5 +1,22 @@
 # Changelog
 
+## 修复 Semantic 跨任务 PUSH/MOVE 合并准入 - 2026-07-19
+
+### Fixed
+
+- Phase 2 lookahead 在首个箱子只是中间 PUSH 时，不再把同一任务重新选回；先排除已提交的首任务，再寻找真正以 MOVE 开头的下一箱任务，避免 `map_0` 的跨任务连续段退回两次 executor。
+- `PUSH -> MOVE` 与 `MOVE -> PUSH -> MOVE` 的同向直线段改用连接点局部观察门控，不再被无关的未闭合 Semantic 对象全局阻断；连接点仍有未确认对象、方向变化、爆炸或几何不连续时继续拆分。
+- SDBG 新增 `[PATH-MERGE] run` 与 `[PHASE2-BATCH] stitch` 诊断，可直接区分整段物理目标、逻辑动作边界和跨任务批次。
+
+### Preserved
+
+- 物理层仍只通过 `execute_plan_step_by_step()`，逻辑状态仍按 `PUSH` 后 `MOVE` 的顺序提交，合并段只在末尾捕获一次 replay；未修改任何运动参数、profile、PID、碰撞距离、ABS 或发车参数。
+
+### Verification
+
+- Python `unittest` 共 118 项，116 项通过；剩余 2 项为现有用户工作区配置/历史参数断言失败（`SDBG_ENABLED=1`、旧 DUCT 修正值），未修改用户配置或运动参数。
+- Keil ARMCLANG V6.24 与 COM8/map_0 板上验收需在当前固件烧录后继续确认，本次不以源码测试替代板测。
+
 ## Solver 跨任务 PUSH/MOVE 路径拼接 - 2026-07-19
 
 ### Fixed
