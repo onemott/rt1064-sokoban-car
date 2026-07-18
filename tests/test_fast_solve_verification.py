@@ -104,6 +104,20 @@ def write_json(directory, name, data):
     return path
 
 
+def extract_braced_block_after(source, marker, start=0):
+    marker_pos = source.index(marker, start)
+    open_pos = source.index("{", marker_pos)
+    depth = 0
+    for pos in range(open_pos, len(source)):
+        if source[pos] == "{":
+            depth += 1
+        elif source[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[open_pos + 1 : pos], pos + 1
+    raise AssertionError(f"unterminated block after {marker!r}")
+
+
 class CaptureTests(unittest.TestCase):
     def test_v3_map_registry_has_47_exactly_indexed_maps(self):
         source = Path("Project/CODE/maps.h")
@@ -222,6 +236,25 @@ class CaptureTests(unittest.TestCase):
         match = re.search(r"^#define\s+SDBG_ENABLED\s+(\d+)", maps_header, re.M)
         self.assertIsNotNone(match)
         self.assertEqual(match.group(1), "0")
+
+    def test_sdbg_dry_run_never_projects_live_motion_pose(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        init_start = source.index("// --- Initial Position Check ---")
+        init_end = source.index('stage_done("init");', init_start)
+        init = source[init_start:init_end]
+
+        dry_block, dry_end = extract_braced_block_after(init, "if (dry_run)")
+        live_block, _ = extract_braced_block_after(init, "else", dry_end)
+
+        self.assertNotIn("motion_pose_project_grid", dry_block)
+        self.assertIn("verify_position_with_openmv", live_block)
+        self.assertIn("motion_pose_project_grid", live_block)
+        self.assertLess(
+            live_block.index("verify_position_with_openmv"),
+            live_block.index("motion_pose_project_grid"),
+        )
 
     def test_solver_planner_has_no_map_or_semantic_id_priority(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(

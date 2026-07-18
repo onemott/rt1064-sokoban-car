@@ -16877,23 +16877,23 @@ void SemanticSolver::solve_impl() {
     } else {
         PRINT_MSG("Checking Initial Position...\n");
         verify_position_with_openmv(player.x, player.y);
-    }
-    
-    // Update player position if correction happened
-    int new_row = player.x;
-    int new_col = player.y;
-    int pose_project_ok = motion_pose_project_grid(&new_row, &new_col);
-    SDBG_LOG("[PHASE0 STARTPOSE] solver_before=(%d,%d) proj_ok=%d obs_proj=(%d,%d)\n",
-               player.x + 1, player.y + 1,
-               pose_project_ok ? 1 : 0,
-               new_row + 1, new_col + 1);
-    
-    if (new_col != player.y || new_row != player.x) {
-        PRINT_MSG("Correction: (%d,%d)->(%d,%d)\n", player.x, player.y, new_row, new_col);
-        player.x = new_row;
-        player.y = new_col;
-        solver_current_row = player.x + 1;
-        solver_current_col = player.y + 1;
+
+        // Update player position if correction happened
+        int new_row = player.x;
+        int new_col = player.y;
+        int pose_project_ok = motion_pose_project_grid(&new_row, &new_col);
+        SDBG_LOG("[PHASE0 STARTPOSE] solver_before=(%d,%d) proj_ok=%d obs_proj=(%d,%d)\n",
+                   player.x + 1, player.y + 1,
+                   pose_project_ok ? 1 : 0,
+                   new_row + 1, new_col + 1);
+
+        if (new_col != player.y || new_row != player.x) {
+            PRINT_MSG("Correction: (%d,%d)->(%d,%d)\n", player.x, player.y, new_row, new_col);
+            player.x = new_row;
+            player.y = new_col;
+            solver_current_row = player.x + 1;
+            solver_current_col = player.y + 1;
+        }
     }
     stage_done("init");
     // ------------------------------
