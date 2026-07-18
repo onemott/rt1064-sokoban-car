@@ -91,14 +91,14 @@
 #define RETURN_TARGET_RIGHT_ROW  5
 #define RETURN_TARGET_RIGHT_COL  14
 #define RETURN_TARGET_LEFT_ROW   5
-#define RETURN_TARGET_LEFT_COL   1
+#define RETURN_TARGET_LEFT_COL   0
 
 // 返回发车区浮点视觉终点偏移（相对所选整数锚点，单位：G0 网格）
 // 规划层仍使用上面的整数锚点；执行层最终目标 = anchor + offset。
 #define RETURN_DOCK_RIGHT_ROW_OFFSET_G0  (0.5f)
 #define RETURN_DOCK_RIGHT_COL_OFFSET_G0  (0.0f)
 #define RETURN_DOCK_LEFT_ROW_OFFSET_G0   (0.5f)
-#define RETURN_DOCK_LEFT_COL_OFFSET_G0   (-0.0f)
+#define RETURN_DOCK_LEFT_COL_OFFSET_G0   (0.5f)
 
 // --- 碰撞距离补偿：四种移动类型独立可调 ---
 // Type A-box: 观察箱子阶段(首点+逐点) — 小车格子中心与箱子格子中心距
