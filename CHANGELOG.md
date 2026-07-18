@@ -1,5 +1,33 @@
 # Changelog
 
+## Semantic 同向 PUSH/MOVE 后续合并 - 2026-07-19
+
+### Changed
+
+- 同方向 `PUSH -> MOVE` 在 Classic 或 Semantic 全局识别闭包完成后纳入同一物理直线段；
+  已消费/推断观察点不再把 `map_0` 这类“推到目标后继续前行”拆成两次运动。
+- 两个高层动作仍按原顺序提交：先更新 PUSH 的箱体/目标状态，再更新 MOVE 的最终玩家格；
+  中间不捕获 replay，整段结束后只保留一次物理动作结果。
+- 直线段只要包含 PUSH，即使末尾动作是 MOVE，也按 PUSH/EXPLODE 动作类选择既有视觉引导
+  与 LONG/SHORT bucket；未修改任何 profile、PID、碰撞距离或运动参数数值。
+
+### Preserved
+
+- Semantic 闭包未完成、方向变化、观察点仍需真实停靠或几何不共线时继续拆段；既有
+  `MOVE -> PUSH`、Classic/Semantic/Bomb 单执行器、SolveResult 和失败 path 抑制不变。
+- 未修改 `map_0` 或其他地图、正式/SDBG 调度、ABS、发车链路及任何编译期用户开关。
+
+### Verification
+
+- 新增闭包准入、pending 观察点、PUSH 动作分类及单次 replay 源码回归；6 项定向测试
+  全部通过。完整 `unittest` 共 115 项，114 项通过，唯一失败仍为既有
+  `test_latest_user_motion_corrections_are_preserved` 参数守卫，未修改参数或旧断言。
+- Keil ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` Build：
+  `Code=499364, RO-data=30284, RW-data=1116, ZI-data=8924068`，
+  `0 Error(s), 0 Warning(s)`；AXF SHA-256=
+  `9129A5F00FF22CCAD4C29FAB2CA5C2B2FC94544C547C8797CE87568C816B342E`。
+- `map_0` SDBG/实车 COM8 验证待用户烧录后完成，当前不宣称板上验收。
+
 ## SDBG 求解结果贯通与 map_3 回归修复 - 2026-07-19
 
 ### Fixed

@@ -15136,10 +15136,9 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         plan.push_back(stay);
     }
 
-    // The execution plan is final here. Mark straight MOVE -> PUSH joins once
-    // so the approach and push run as one physical segment. Observation paths
-    // are executed as separate prefix/suffix plans, and the pending-point guard
-    // prevents a join at an as-yet unobserved semantic waypoint.
+    // The execution plan is final here. Mark atomic MOVE -> PUSH joins once;
+    // the straight-run pass below can then extend the physical segment through
+    // a following same-direction MOVE while keeping both logical state commits.
     SimpleVector<uint8_t> final_move_push_merge;
     for (int i = 0; i < plan.size; ++i) {
         final_move_push_merge.push_back(0u);
@@ -15206,8 +15205,33 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             plan[right_index].type == ActionType::PUSH) {
             return final_move_push_merge[left_index] != 0u;
         }
+        if (plan[left_index].type == ActionType::PUSH &&
+            plan[right_index].type == ActionType::MOVE) {
+            return semantic_observation_closed;
+        }
         return true;
     };
+    auto cross_type_join_bypasses_pending_observation =
+        [&](int left_index, int right_index) -> bool {
+        if (left_index < 0 || right_index < 0 ||
+            left_index >= plan.size || right_index >= plan.size) {
+            return false;
+        }
+        if (plan[left_index].type == ActionType::MOVE &&
+            plan[right_index].type == ActionType::PUSH) {
+            return final_move_push_merge[left_index] != 0u;
+        }
+        if (plan[left_index].type == ActionType::PUSH &&
+            plan[right_index].type == ActionType::MOVE) {
+            return semantic_observation_closed;
+        }
+        return false;
+    };
+    SimpleVector<uint8_t> straight_run_contains_push;
+    for (int i = 0; i < plan.size; ++i) {
+        straight_run_contains_push.push_back(
+            plan[i].type == ActionType::PUSH ? 1u : 0u);
+    }
     point straight_scan_player = initial_player;
     int straight_index = 0;
     while (straight_index < plan.size) {
@@ -15224,7 +15248,9 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             if (!same_direction_cross_type_allowed(last_unit_end, next_index)) {
                 break;
             }
-            if (is_pending_observation_point(last_target)) break;
+            if (is_pending_observation_point(last_target) &&
+                !cross_type_join_bypasses_pending_observation(last_unit_end,
+                                                               next_index)) break;
             int next_unit_end = final_move_push_merge[next_index]
                               ? next_index + 1
                               : next_index;
@@ -15236,15 +15262,27 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             next_index = next_unit_end + 1;
         }
 
+        uint8_t run_contains_push = 0u;
+        for (int action_index = straight_index;
+             action_index <= last_unit_end;
+             ++action_index) {
+            if (plan[action_index].type == ActionType::PUSH) {
+                run_contains_push = 1u;
+                break;
+            }
+        }
+
         int unit_index = straight_index;
         while (unit_index <= last_unit_end) {
             straight_run_start[unit_index] = straight_index;
             straight_run_end[unit_index] = last_unit_end;
             straight_run_motion_target[unit_index] = last_target;
+            straight_run_contains_push[unit_index] = run_contains_push;
             if (final_move_push_merge[unit_index]) {
                 straight_run_start[unit_index + 1] = straight_index;
                 straight_run_end[unit_index + 1] = last_unit_end;
                 straight_run_motion_target[unit_index + 1] = last_target;
+                straight_run_contains_push[unit_index + 1] = run_contains_push;
                 unit_index += 2;
             } else {
                 ++unit_index;
@@ -15285,6 +15323,12 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         const Action& motion_action = is_straight_run_start
                                     ? plan[run_end_index]
                                     : effective_action;
+        bool motion_segment_contains_push =
+            straight_run_contains_push[run_start_index] != 0u;
+        bool motion_segment_uses_push_semantics =
+            motion_segment_contains_push ||
+            motion_action.type == ActionType::PUSH ||
+            motion_action.type == ActionType::EXPLODE;
         float move_reposition_row_offset_grid = 0.0f;
         float move_reposition_col_offset_grid = 0.0f;
         float push_target_row_offset_grid = 0.0f;
@@ -15488,10 +15532,9 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
 
             MoveSegmentPreview preview = {'\0', 0u, 0u, VIS_GUIDE_SOLVER_ACTION_CLASS_NONE};
             preview.solver_planned_action_steps = (uint8_t)(abs(dx) + abs(dy));
-            preview.solver_action_class =
-                (motion_action.type == ActionType::MOVE)
-                    ? VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE
-                    : VIS_GUIDE_SOLVER_ACTION_CLASS_PUSH_EXPLODE;
+            preview.solver_action_class = motion_segment_uses_push_semantics
+                ? VIS_GUIDE_SOLVER_ACTION_CLASS_PUSH_EXPLODE
+                : VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE;
             int preview_index = run_end_index + 1;
             if (preview_index < plan.size) {
                 point preview_target = target_pos;
@@ -15538,8 +15581,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                 }
             }
             if (euclid_sq > SHORT_BUCKET_EUCLID_MAX_GRID_SQ &&
-                (motion_action.type == ActionType::PUSH ||
-                 motion_action.type == ActionType::EXPLODE)) {
+                motion_segment_uses_push_semantics) {
                 g_motion_profile_bucket = MOTION_BUCKET_LONG;
             } else if (euclid_sq <= SHORT_BUCKET_EUCLID_MAX_GRID_SQ &&
                        (motion_action.type == ActionType::PUSH ||
@@ -15628,8 +15670,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     solver_next_target_col = (int)(vis_target_col + 0.5f);
                     if (!semantic_execute_visual_guided_float(vis_target_row,
                                                               vis_target_col,
-                                                              (motion_action.type == ActionType::PUSH ||
-                                                               motion_action.type == ActionType::EXPLODE) ? 1u : 0u,
+                                                              motion_segment_uses_push_semantics ? 1u : 0u,
                                                               &move_result)) {
                         g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                         g_is_long_push = 0;

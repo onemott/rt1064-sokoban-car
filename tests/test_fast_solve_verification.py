@@ -1206,6 +1206,84 @@ class CaptureTests(unittest.TestCase):
             source,
         )
 
+    def test_semantic_push_move_merge_requires_closed_observation_state(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        executor = extract_cpp_function(
+            source, "bool SemanticSolver::execute_plan_step_by_step"
+        )
+
+        self.assertRegex(
+            executor,
+            r"if\s*\(\s*plan\[left_index\]\.type\s*==\s*ActionType::PUSH\s*&&"
+            r"\s*plan\[right_index\]\.type\s*==\s*ActionType::MOVE\s*\)\s*\{"
+            r"\s*return\s+semantic_observation_closed\s*;",
+        )
+        self.assertIn(
+            "cross_type_join_bypasses_pending_observation", executor
+        )
+        self.assertRegex(
+            executor,
+            r"if\s*\(\s*is_pending_observation_point\(last_target\)\s*&&\s*"
+            r"!cross_type_join_bypasses_pending_observation\(last_unit_end,\s*"
+            r"next_index\)\s*\)\s*break\s*;",
+        )
+
+    def test_push_move_straight_run_keeps_push_motion_semantics(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        executor = extract_cpp_function(
+            source, "bool SemanticSolver::execute_plan_step_by_step"
+        )
+
+        self.assertIn(
+            "SimpleVector<uint8_t> straight_run_contains_push;", executor
+        )
+        self.assertIn(
+            "bool motion_segment_contains_push =\n"
+            "            straight_run_contains_push[run_start_index] != 0u;",
+            executor,
+        )
+        self.assertRegex(
+            executor,
+            r"motion_segment_uses_push_semantics\s*=\s*"
+            r"motion_segment_contains_push\s*\|\|",
+        )
+        self.assertRegex(
+            executor,
+            r"preview\.solver_action_class\s*=\s*"
+            r"motion_segment_uses_push_semantics\s*\?\s*"
+            r"VIS_GUIDE_SOLVER_ACTION_CLASS_PUSH_EXPLODE\s*:\s*"
+            r"VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE\s*;",
+        )
+        self.assertRegex(
+            executor,
+            r"euclid_sq\s*>\s*SHORT_BUCKET_EUCLID_MAX_GRID_SQ\s*&&\s*"
+            r"motion_segment_uses_push_semantics",
+        )
+        self.assertRegex(
+            executor,
+            r"semantic_execute_visual_guided_float\s*\(\s*vis_target_row\s*,\s*"
+            r"vis_target_col\s*,\s*motion_segment_uses_push_semantics\s*\?\s*1u\s*:\s*0u",
+        )
+        self.assertIn(
+            "bool suppress_intermediate_capture = !is_straight_run_end;",
+            executor,
+        )
+        self.assertIn(
+            "if (!suppress_intermediate_capture) capture_replay_frame();",
+            executor,
+        )
+        self.assertLess(
+            executor.index("player = state_target_pos;"),
+            executor.index("if (effective_action.type == ActionType::PUSH)"),
+        )
+        self.assertIn(
+            "player = straight_run_synced_player;", executor
+        )
+
     def test_bomb_routes_rank_dependency_then_vehicle_distance(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
