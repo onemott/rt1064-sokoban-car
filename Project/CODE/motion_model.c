@@ -281,6 +281,22 @@ static float pos_taper_scale_for_dist(float dist, float scale_1, float scale_2, 
     return 1.0f;
 }
 
+#if MOTION_PROFILE_TRACE_ENABLED && RTT_LOG_ENABLED
+static int motion_profile_trace_kd_x1000_for_dist(int control_bucket, float dist_cm)
+{
+    float kd = (control_bucket == MOTION_BUCKET_SHORT)
+                   ? g_pos_kd_short
+                   : g_pos_kd;
+#if !STRICT_INNER_PD_ENABLED
+    kd *= pos_taper_scale_for_dist(dist_cm,
+                                  g_pos_kd_taper_scale_1,
+                                  g_pos_kd_taper_scale_2,
+                                  g_pos_kd_taper_scale_3);
+#endif
+    return (int)(kd * 1000.0f);
+}
+#endif
+
 #if PWA_ENABLED
 float g_pwa_move_delta_x_cm = 0.0f;
 float g_pwa_move_delta_y_cm = 0.0f;
@@ -517,29 +533,49 @@ int motion_speed_pid_dir_from_global_dxdy(int dx, int dy) {
 //   映射: FORWARD/BACKWARD → FORWARD_BACK (纵向), LEFT/RIGHT → LATERAL (横向).
 //   替代原独立全局 g_motion_profile_direction + 7 个活 setter 站点 (2 设置 + 4 重置 +
 //   1 发车设置; 另有 1 处定义初始化 + 1 处死函数内赋值, 非活路径), 消除并行全局耦合.
-//   线程: 主循环 20ms tick 读 (apply_direction_scale 调用点), g_speed_pid_direction 是
-//   32-bit int ARM 原子读, 无锁安全 (ISR 已无锁读同一变量). 暴露 extern 供主循环用.
+//   线程: move_to_position_internal 在物理段入口读取一次, g_speed_pid_direction 是
+//   32-bit int ARM 原子读, 无锁安全 (ISR 已无锁读同一变量). 暴露 extern 供入口锁存用.
 int motion_profile_direction_from_speed_pid(void) {
     return (g_speed_pid_direction >= SPEED_PID_DIR_LEFT)
                ? MOTION_DIR_LATERAL
                : MOTION_DIR_FORWARD_BACK;
 }
 
-// profile 选取 helper: 直接返回 grid 对应 cell (LATERAL_V/A_SCALE 死分支已删,
-//   横向调参改 grid 横向 cell 即可). 线程: 只在主线程, 不需要加锁.
-static const MotionProfileConfig *apply_direction_scale(int bucket, int direction)
+// Profile 选择只在主线程发生；锁存 global cell 指针，因此 PWA 仍可逐拍更新 cell 内容。
+// LATERAL_V/A_SCALE 死分支已删，横向参数直接使用 grid 横向 cell。
+
+// 调用方请求桶的唯一合法化入口。
+static int motion_profile_bucket_sanitize(int bucket)
 {
-    return &g_profile_grid[bucket][direction];
+    if (bucket < MOTION_BUCKET_NORMAL || bucket > MOTION_BUCKET_SHORT) {
+        return MOTION_BUCKET_NORMAL;
+    }
+    return bucket;
+}
+
+// 每个物理调用只选择一次桶。显式 SHORT 始终保留；小范围独立纠偏从入口起用 SHORT。
+static int motion_profile_segment_bucket(int requested_bucket,
+                                         float initial_dist_sq_cm)
+{
+    const float short_threshold_sq =
+        (float)SHORT_BUCKET_EUCLID_MAX_GRID_SQ * GRID_X_UNIT * GRID_X_UNIT;
+    const int bucket = motion_profile_bucket_sanitize(requested_bucket);
+
+    if (bucket == MOTION_BUCKET_SHORT ||
+        initial_dist_sq_cm <= short_threshold_sq) {
+        return MOTION_BUCKET_SHORT;
+    }
+    return bucket;
 }
 
 // 2026-06-11 [6档-profile] pick — 接受 bucket + direction 两个维度, 带越界保护
 static const MotionProfileConfig *pick_profile_cfg_grid(int bucket, int direction)
 {
-    if (bucket < 0 || bucket > MOTION_BUCKET_SHORT) bucket = MOTION_BUCKET_NORMAL;
+    const int safe_bucket = motion_profile_bucket_sanitize(bucket);
     if (direction != MOTION_DIR_FORWARD_BACK && direction != MOTION_DIR_LATERAL) {
         direction = MOTION_DIR_FORWARD_BACK;
     }
-    return apply_direction_scale(bucket, direction);
+    return &g_profile_grid[safe_bucket][direction];
 }
 extern volatile uint32_t openmv_abs_update_seq;
 
@@ -3004,10 +3040,22 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                                             uint8_t require_valid_grid_target,
                                             const char *api_name) {
     const ObserverPose *pose = motion_pose_get();
+    float initial_dist_sq_cm = 0.0f;
+    int requested_profile_bucket = MOTION_BUCKET_NORMAL;
+    int segment_profile_bucket = MOTION_BUCKET_NORMAL;
+    int segment_profile_direction = MOTION_DIR_FORWARD_BACK;
+    const MotionProfileConfig *segment_profile_cfg = RT_NULL;
+#if MOTION_PROFILE_TRACE_ENABLED && RTT_LOG_ENABLED
+    uint8_t motion_profile_trace_started = 0u;
+    uint8_t motion_profile_trace_tail_logged = 0u;
+    int motion_profile_trace_control_bucket = MOTION_BUCKET_NORMAL;
+    int motion_profile_trace_kd_x1000 = 0;
+#endif
+
     // 同步 g_is_long_push 别名 (backward-compat for any reader that still uses it)
     g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
-    // 2026-06-13 [visual-guide-dynamic-bucket] 主循环里按 dist 动态选 effective_bucket,
-    //   但速度 profile 自 2026-07-09 起按段初档位固定, 不再随末端 SHORT 重新开曲线.
+    // g_motion_profile_bucket 是调用方请求；合法目标通过后锁存本物理段的速度桶、方向和 cell。
+    // 阈值区 terminal bucket 在阶段一只保留给 KD/deadband/视觉复位兼容路径。
     MoveResult result = MOVE_RESULT_ABORTED;
     MotionProfileState profile_state = {0};
     float last_err_x = 0.0f;
@@ -3059,11 +3107,29 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     last_move_tick = start_tick;
     profile_state.start_x_cm = pose->x_cm;
     profile_state.start_y_cm = pose->y_cm;
-    profile_state.total_dist_cm = sqrtf((target_x - pose->x_cm) * (target_x - pose->x_cm) +
-                                        (target_y - pose->y_cm) * (target_y - pose->y_cm));
+    initial_dist_sq_cm = (target_x - pose->x_cm) * (target_x - pose->x_cm) +
+                         (target_y - pose->y_cm) * (target_y - pose->y_cm);
+    requested_profile_bucket = motion_profile_bucket_sanitize(g_motion_profile_bucket);
+    segment_profile_bucket = motion_profile_segment_bucket(requested_profile_bucket,
+                                                           initial_dist_sq_cm);
+    segment_profile_direction = motion_profile_direction_from_speed_pid();
+    segment_profile_cfg = pick_profile_cfg_grid(segment_profile_bucket,
+                                                segment_profile_direction);
+    profile_state.total_dist_cm = sqrtf(initial_dist_sq_cm);
     profile_state.remain_dist_cm = profile_state.total_dist_cm;
     profile_state.profile_speed_limit = 0.0f;
     profile_state.valid = 1u;
+#if MOTION_PROFILE_TRACE_ENABLED && RTT_LOG_ENABLED
+    motion_profile_trace_started = 1u;
+    motion_profile_trace_control_bucket = segment_profile_bucket;
+    motion_profile_trace_kd_x1000 =
+        motion_profile_trace_kd_x1000_for_dist(segment_profile_bucket, profile_state.total_dist_cm);
+    LOG_I("[MPROF] start api=%s requested_bucket=%d segment_bucket=%d speed_bucket=%d control_bucket=%d direction=%d total_x100=%d remain_x100=%d limit_x100=%d kd_x1000=%d result=%d\n",
+          api_name ? api_name : "?", requested_profile_bucket, segment_profile_bucket,
+          segment_profile_bucket, motion_profile_trace_control_bucket, segment_profile_direction,
+          (int)(profile_state.total_dist_cm * 100.0f), (int)(profile_state.remain_dist_cm * 100.0f),
+          0, motion_profile_trace_kd_x1000, -1);
+#endif
 #if PWA_ENABLED
     g_pwa_move_delta_x_cm = 0.0f;
     g_pwa_move_delta_y_cm = 0.0f;
@@ -3139,29 +3205,40 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             float traveled_cm = sqrtf((pose->x_cm - profile_state.start_x_cm) * (pose->x_cm - profile_state.start_x_cm) +
                                       (pose->y_cm - profile_state.start_y_cm) * (pose->y_cm - profile_state.start_y_cm));
 
-            // 2026-06-13 [visual-guide-dynamic-bucket] 视觉引导段式闭环 (move_to_position_internal
-            //   主循环, 20ms tick) 按 dist 动态切桶: dist² ≤ SHORT_BUCKET_EUCLID_MAX_GRID_SQ * GRID_X_UNIT²
-            //   (即 dist ≤ √800 ≈ 28.28cm = 1 格斜对角 20√2 cm) → effective_bucket = SHORT, 否则沿用
-            //   g_motion_profile_bucket. 不重写 g_motion_profile_bucket，保持视觉引导段闭环稳定。
-            //   死区 / KD 选择继续读
-            //   effective_bucket; 速度曲线则使用段初固定 profile_cfg.
+            // 阶段一仅为位置控制和视觉复位兼容保留末端 terminal bucket：
+            // 当前剩余距离进入 SHORT_BUCKET_EUCLID_MAX_GRID_SQ 对应阈值后，KD/deadband 仍切 SHORT。
+            // 速度始终读取段入口锁存的 segment_profile_cfg，并继续用实际 traveled/remain 重算限速。
+            // 不重写调用方请求 g_motion_profile_bucket；g_last_effective_bucket 暂存 terminal 结果。
+            // PWA 修改已锁存 global cell 的 RAM 内容时，下一 20ms 外环仍能看到新值。
             const float vis_guide_threshold_sq = (float)SHORT_BUCKET_EUCLID_MAX_GRID_SQ *
                                                  GRID_X_UNIT * GRID_X_UNIT;
-            const int effective_bucket = (dist_sq <= vis_guide_threshold_sq)
+            const int terminal_bucket = (dist_sq <= vis_guide_threshold_sq)
                                              ? MOTION_BUCKET_SHORT
-                                             : g_motion_profile_bucket;
+                                             : segment_profile_bucket;
             // 回写全局, 主函数 (move_to_grid_visual_guided_float) 在段 REACHED 时读 (P0-fix-3 odom 复位)
-            g_last_effective_bucket = effective_bucket;
+            g_last_effective_bucket = terminal_bucket;
             // 2026-07-01 [step3] 2 向 direction 改派生自 4 向 g_speed_pid_direction (删并行全局链)
-            const MotionProfileConfig *profile_cfg = apply_direction_scale(
-                effective_bucket, motion_profile_direction_from_speed_pid());
 
             profile_state.remain_dist_cm = dist;
 #if PWA_ENABLED
             g_pwa_move_delta_x_cm = pose->x_cm - profile_state.start_x_cm;
             g_pwa_move_delta_y_cm = pose->y_cm - profile_state.start_y_cm;
 #endif
-            profile_state.profile_speed_limit = motion_profile_speed_limit(profile_cfg, traveled_cm, dist);
+            profile_state.profile_speed_limit =
+                motion_profile_speed_limit(segment_profile_cfg, traveled_cm, dist);
+#if MOTION_PROFILE_TRACE_ENABLED && RTT_LOG_ENABLED
+            motion_profile_trace_control_bucket = terminal_bucket;
+            motion_profile_trace_kd_x1000 =
+                motion_profile_trace_kd_x1000_for_dist(terminal_bucket, dist);
+            if (!motion_profile_trace_tail_logged && dist_sq <= vis_guide_threshold_sq) {
+                motion_profile_trace_tail_logged = 1u;
+                LOG_I("[MPROF] tail api=%s requested_bucket=%d segment_bucket=%d speed_bucket=%d control_bucket=%d direction=%d total_x100=%d remain_x100=%d limit_x100=%d kd_x1000=%d result=%d\n",
+                      api_name ? api_name : "?", requested_profile_bucket, segment_profile_bucket,
+                      segment_profile_bucket, terminal_bucket, segment_profile_direction,
+                      (int)(profile_state.total_dist_cm * 100.0f), (int)(dist * 100.0f),
+                      (int)(profile_state.profile_speed_limit * 100.0f), motion_profile_trace_kd_x1000, -1);
+            }
+#endif
 
             // [P0-fix-1 2026-06-02 第七版] REACHED 只用 deadband 判定, 删掉速度条件
             //   之前两条 OR 速度条件都不稳:
@@ -3174,9 +3251,9 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             //   删掉速度条件, REACHED = 死区触发. 配合分段 KP/KD, 死区在 0.5-0.7cm 范围反复触发/漏触发,
             //         几次 20ms 周期后稳定在死区内 → REACHED.
             {
-                const float stop_dist_cm = (effective_bucket == MOTION_BUCKET_SHORT)
+                const float stop_dist_cm = (terminal_bucket == MOTION_BUCKET_SHORT)
                                           ? g_pos_deadband_cm_short
-                                          : (effective_bucket == MOTION_BUCKET_LONG ? g_pos_deadband_cm_long : g_pos_deadband_cm_normal);
+                                          : (terminal_bucket == MOTION_BUCKET_LONG ? g_pos_deadband_cm_long : g_pos_deadband_cm_normal);
                 if (fabsf(err_x) < stop_dist_cm && fabsf(err_y) < stop_dist_cm) {
                     result = MOVE_RESULT_REACHED;
                     break;
@@ -3273,16 +3350,16 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                     //   短段桶额外: KD 用 g_pos_kd_short (初值等于 POS_KD_SHORT) 抑制 angle 抖反馈.
                     {
                         float deadband_cm;
-                        if (effective_bucket == MOTION_BUCKET_SHORT) {
+                        if (terminal_bucket == MOTION_BUCKET_SHORT) {
                             deadband_cm = g_pos_deadband_cm_short;
-                        } else if (effective_bucket == MOTION_BUCKET_LONG) {
+                        } else if (terminal_bucket == MOTION_BUCKET_LONG) {
                             deadband_cm = g_pos_deadband_cm_long;
                         } else {
                             deadband_cm = g_pos_deadband_cm_normal;
                         }
                         // 分段 KP/KD: 距离目标越近越软
                         float kp_use = g_pos_kp;
-                        float kd_use = (effective_bucket == MOTION_BUCKET_SHORT)
+                        float kd_use = (terminal_bucket == MOTION_BUCKET_SHORT)
                                       ? g_pos_kd_short : g_pos_kd;
                         kp_use *= pos_taper_scale_for_dist(dist,
                                                            g_pos_kp_taper_scale_1,
@@ -3336,7 +3413,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                                 const int x_in_db = (fabsf(err_x) < deadband_cm);
                                 const int y_in_db = (fabsf(err_y) < g_pos_deadband_cm_normal);
                                 // 主轴 X Kd 按桶选 (B): SHORT 桶增强抑制 angle 抖
-                                const float kd_x_eff = (effective_bucket == MOTION_BUCKET_SHORT)
+                                const float kd_x_eff = (terminal_bucket == MOTION_BUCKET_SHORT)
                                                        ? g_pos_kd_short : g_pos_kd;
                                 // 主轴 X: 独立 PD + 限幅 (A2: 限幅用 profile_state.profile_speed_limit, 跟现状 v_profile speed_limit 联动)
                                 const float eff_d_err_x = x_in_db ? 0.0f : d_err_x;
@@ -3415,6 +3492,15 @@ exit_move_to_position:
     joystick_vel.omega = 0.0f;
 #if PWA_ENABLED
     g_pwa_move_speed_target_pulse = 0.0f;
+#endif
+#if MOTION_PROFILE_TRACE_ENABLED && RTT_LOG_ENABLED
+    if (motion_profile_trace_started) {
+        LOG_I("[MPROF] end api=%s requested_bucket=%d segment_bucket=%d speed_bucket=%d control_bucket=%d direction=%d total_x100=%d remain_x100=%d limit_x100=%d kd_x1000=%d result=%d\n",
+              api_name ? api_name : "?", requested_profile_bucket, segment_profile_bucket,
+              segment_profile_bucket, motion_profile_trace_control_bucket, segment_profile_direction,
+              (int)(profile_state.total_dist_cm * 100.0f), (int)(profile_state.remain_dist_cm * 100.0f),
+              (int)(profile_state.profile_speed_limit * 100.0f), motion_profile_trace_kd_x1000, (int)result);
+    }
 #endif
     update_motion_state();
     s_last_move_result = result;
@@ -4296,10 +4382,10 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             //         跟 line 3164 段前 reset 用的是同一逻辑, 但时机改在"段后", 抹掉本段漂移.
             //   触发条件: 短段桶才需要; 默认段 odom 稳, 不强制 reset 避免引入 ABS 噪声.
             //   容错: ABS 拿不到时跳过 (post_check 阶段不更新 commit snapshot 时发生, 极少见).
-            // 2026-06-13 [visual-guide-dynamic-bucket] 改成读 g_last_effective_bucket 而不是 g_motion_profile_bucket,
-            //   因为视觉引导段式闭环跑 N 段, 每段 dist 在变化, effective_bucket 在 NORMAL ↔ SHORT 之间动态切.
-            //   段 REACHED 时 effective_bucket 必定是 SHORT (REACHED 判定 dist < 0.707cm 远小于 28.28cm 阈值),
-            //   所以这段判断实际等价原版 (动态切桶后, 段尾总是走 odom 复位).
+            // 阶段一仍用 g_last_effective_bucket 保存末端 terminal bucket，维持旧视觉复位条件。
+            // 当前 deadband 远小于 SHORT 物理阈值，段 REACHED 时 terminal bucket 必为 SHORT，
+            // 所以该判断与改前行为等价；速度 profile 已与这项兼容状态解耦。
+            // 后续视觉清理阶段会把 reset 绑定到稳定复检获准的同一 ABS snapshot。
             if (g_last_effective_bucket == MOTION_BUCKET_SHORT) {
                 OpenmvAbsCommittedSnapshot post_reset_snap = {0};
                 if (openmv_abs_committed_snapshot_read(&post_reset_snap) && post_reset_snap.valid) {

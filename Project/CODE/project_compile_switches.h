@@ -36,6 +36,16 @@
 #define MOTION_PARAMETER_VARIANT_IS_DUCT  (0)
 #endif
 
+/* 物理段 profile 策略追踪。只用于板测，正式固件保持关闭。 */
+#ifdef MOTION_PROFILE_TRACE_ENABLED
+#error "MOTION_PROFILE_TRACE_ENABLED 的唯一真源必须保留在 project_compile_switches.h。"
+#endif
+#define MOTION_PROFILE_TRACE_ENABLED  (0)
+
+#if (MOTION_PROFILE_TRACE_ENABLED != 0) && (MOTION_PROFILE_TRACE_ENABLED != 1)
+#error "MOTION_PROFILE_TRACE_ENABLED 只支持 0 或 1。"
+#endif
+
 /* 航向坐标帧一致性修复。
  *   0 = 保留 raw current_angle 直接参与现有坐标变换的历史路径。
  *   1 = raw 航向只供 IMU/PID/TURN；二维坐标变换统一消费 canonical frame heading，

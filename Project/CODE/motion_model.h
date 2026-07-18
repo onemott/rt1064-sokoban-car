@@ -291,21 +291,15 @@ extern float g_brake_acc_boost_angular;
 // 2026-06-13 [bucket-judgment-euclid] SHORT 桶判定的欧几里得距离阈值 (dx²+dy²)
 //   旧规则: dist == 1 (格数 / manhattan) 进 SHORT.
 //   新规则: dx² + dy² ≤ SHORT_BUCKET_EUCLID_MAX_GRID_SQ.
-//   当前值 2 = √2 格 (1 格斜对角) = 用户口径「≤ 20√2 cm」在
-//     GRID_X_UNIT/GRID_Y_UNIT=20cm 下的直接映射:
-//       √(1²+1²) × 20cm = √2 × 20cm = 20√2 cm ≈ 28.28cm. ✓ 数字对齐.
-//   覆盖: 直 1 格 (dx²+dy²=1) + 斜 1 格 (dx²+dy²=2).
-//   不覆盖: 直 2 格 (dx²+dy²=4).
-//   当前行为变化: 零. 调研确认:
-//     - solver 仅输出 UDLR 直行 (line 5094-5097), 直 1 格 dx²+dy²=1 等价 dist==1, 桶判定结果一致.
-//     - 发车段实际距离 45/40cm → 四舍五入到 grid 整数 2 (serial_uart.c:2498) → dx²+dy²=4 → NORMAL,
-//       跟旧强制 NORMAL 一致.
-//     - 视觉引导段式闭环 (move_to_grid_visual_guided_float) 跑视觉引导时**不读切桶公式**, 沿用
-//       g_motion_profile_bucket 当前值. 跟切桶判定公式无关.
-//     - dock 拉回 (4+ grid 斜向, line 6568 注释) 走 visual_guided_float + NORMAL 桶, 不走切桶公式.
-//   改动范围: solver 两处切桶判定 (semantic_solver_port.cpp:5117-5128 / 5600-5611)
-//     + serial_uart.c 发车段 (2490+). 失败清理路径 (5670-5735 强制 NORMAL) 不动.
-//   未来加斜向 solver action 类型时, 本阈值会自动覆盖 (无需再改).
+//   当前值 4 = 2 格；在 GRID_X_UNIT=20cm 的正方格中对应 40cm 物理阈值。
+//   同一宏服务两处判定，但锁存边界不同：
+//     - solver/发车入口按离散 dx²+dy² 设置 requested bucket；
+//     - move_to_position_internal 按物理段初始实际距离一次性选择 segment bucket。
+//   显式 SHORT 请求始终保持 SHORT；NORMAL/LONG 的独立小范围纠偏段从入口起用 SHORT。
+//   长物理段一旦锁存 NORMAL/LONG，进入末端 40cm 后不再切换速度 cell。
+//   阶段一仍允许末端 terminal bucket 选择 KD/deadband 与视觉复位兼容状态，
+//   但 terminal bucket 不参与 motion_profile_speed_limit() 的 cfg 选择。
+//   修改本宏会同时改变离散入口和物理段入口边界，调参前必须分别核对。
 #define SHORT_BUCKET_EUCLID_MAX_GRID_SQ  (4)
 
 // Direction: 按当前运动方向正交切档 (forward_back / lateral)
@@ -722,18 +716,18 @@ extern float AngleSetpoint;
 extern float mecanum_wheel_speed_rpm[4];
 extern float last_body_vx, last_body_vy, last_body_omega;
 
-// 当前生效桶 (运行期, 由 execute_plan_step_by_step 入口按 action 设置)
-//   0 = NORMAL  默认段间
-//   1 = LONG    PUSH dist>1
-//   2 = SHORT   PUSH/MOVE dist<=1, 贴箱侧移
+// 调用方请求桶：execute_plan_step_by_step、发车或实验入口在物理调用前设置。
+// move_to_position_internal 会合法化请求，并按段初实际距离锁存 segment bucket。
+//   0 = NORMAL  普通长 MOVE
+//   1 = LONG    长 PUSH/EXPLODE 或合并段
+//   2 = SHORT   显式短动作或段初实际距离位于 SHORT 阈值内
 // g_is_long_push 仍保留为 backward-compat 别名 (只在 motion_model.c 内部使用).
 extern int g_motion_profile_bucket;
 
-// 2026-06-13 [visual-guide-dynamic-bucket] move_to_position_internal 主循环 (20ms tick)
-//   按当前 dist 动态算 effective_bucket (dist ≤ √800 cm ≈ 28.28cm = SHORT, 否则沿用 g_motion_profile_bucket).
-//   主函数 (move_to_grid_visual_guided_float) 在段 REACHED 时读这个值, 决定是否做 odom 复位
-//   (P0-fix-3 短段后 odom 校正逻辑). 不重写 g_motion_profile_bucket。
-//   线程: 只在主线程读写, 无需加锁 (跟 g_motion_profile_bucket 同套约定).
+// 阶段一末端控制兼容状态：20ms 外环进入当前 SHORT 物理阈值后写 SHORT，
+// 否则写已锁存 segment bucket。它只服务现有 KD/deadband 与视觉段后 reset；
+// 速度 profile 始终读取段入口锁存的 cell。历史名称暂不改 ABI。
+// 线程: 只在主线程读写，无需加锁。
 extern int g_last_effective_bucket;
 
 // --- Core Motion Functions ---
