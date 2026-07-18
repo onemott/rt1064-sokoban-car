@@ -771,6 +771,7 @@ private:
     mutable DecisionGraph* decision_graph_cache;
     mutable DecisionBombTable* decision_bomb_table_cache;
     mutable uint32_t decision_cache_hash;
+    mutable uint32_t decision_cache_layout_epoch;
     mutable bool decision_cache_valid;
 
     SimpleVector<Task> evaluate_tasks(const SimpleVector<int>& pending_tasks);

@@ -107,6 +107,59 @@ static void append_global_measurement_status(char *buf, size_t buf_size);
 static SolverPoseSyncStatus sync_solver_position_from_observer(point& player_pos, int max_rows, int max_cols);
 static bool turn_to_face_static(point player_pos, point target_pos);
 
+// Cache hashes are only bucket selectors.  The exact wall/grid bytes are
+// tracked once here and every environment-sensitive cache entry is tagged with
+// the resulting epoch.  A temporary bomb simulation therefore cannot reuse a
+// result from a different layout, even if the 32-bit hash collides.
+static uint32_t s_solver_cache_layout_epoch = 1;
+static int s_solver_cache_layout_rows = -1;
+static int s_solver_cache_layout_cols = -1;
+static uint8_t s_solver_cache_layout_grid
+    [SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+
+static uint32_t solver_cache_sync_layout(int rows, int cols,
+                                         char* const* grid) {
+    int cache_rows = (rows < SOLVER_REPLAY_MAX_ROWS) ? rows
+                                                       : SOLVER_REPLAY_MAX_ROWS;
+    int cache_cols = (cols < SOLVER_REPLAY_MAX_COLS) ? cols
+                                                       : SOLVER_REPLAY_MAX_COLS;
+    if (cache_rows < 0) cache_rows = 0;
+    if (cache_cols < 0) cache_cols = 0;
+
+    bool same = (s_solver_cache_layout_rows == rows &&
+                 s_solver_cache_layout_cols == cols);
+    if (same && grid) {
+        for (int r = 0; r < cache_rows && same; ++r) {
+            for (int c = 0; c < cache_cols; ++c) {
+                if (s_solver_cache_layout_grid[r][c] !=
+                    (uint8_t)grid[r][c]) {
+                    same = false;
+                    break;
+                }
+            }
+        }
+    }
+    if (!same) {
+        memset(s_solver_cache_layout_grid, 0,
+               sizeof(s_solver_cache_layout_grid));
+        if (grid) {
+            for (int r = 0; r < cache_rows; ++r) {
+                for (int c = 0; c < cache_cols; ++c) {
+                    s_solver_cache_layout_grid[r][c] =
+                        (uint8_t)grid[r][c];
+                }
+            }
+        }
+        s_solver_cache_layout_rows = rows;
+        s_solver_cache_layout_cols = cols;
+        ++s_solver_cache_layout_epoch;
+        if (s_solver_cache_layout_epoch == 0) {
+            s_solver_cache_layout_epoch = 1;
+        }
+    }
+    return s_solver_cache_layout_epoch;
+}
+
 static int sdram_heap_init(void)
 {
     // SDRAM_HEAP_BEGIN is derived from Image$$ER_m_ram_text$$ZI$$Limit
@@ -2048,6 +2101,7 @@ SemanticSolver::SemanticSolver(const char* map_str) {
     decision_graph_cache = NULL;
     decision_bomb_table_cache = NULL;
     decision_cache_hash = 0;
+    decision_cache_layout_epoch = 0;
     decision_cache_valid = false;
     grid_drawn = false;
 
@@ -4004,6 +4058,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     struct SubtaskCacheEntry {
         bool valid;
         uint32_t env_hash;
+        uint32_t layout_epoch;
         int bucket_next;
         point start_pos;
         point target_pos;
@@ -4024,6 +4079,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         SubtaskCacheEntry()
             : valid(false),
               env_hash(0),
+              layout_epoch(0),
               bucket_next(-1),
               start_pos(-1, -1),
               target_pos(-1, -1),
@@ -4055,6 +4111,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         s_subtask_cache_buckets_initialized = true;
     }
 
+    const uint32_t layout_epoch =
+        solver_cache_sync_layout(rows, cols, grid);
     uint32_t env_hash = 2166136261u;
     auto mix_u32 = [&](uint32_t v) {
         env_hash ^= v;
@@ -4143,7 +4201,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                            sizeof(s_subtask_cache[0]));
          ++traversed) {
         SubtaskCacheEntry& e = s_subtask_cache[cache_index];
-        if (e.env_hash == env_hash &&
+        if (e.layout_epoch == layout_epoch &&
+            e.env_hash == env_hash &&
             e.start_pos == start_pos &&
             e.target_pos == target_pos &&
             e.player_pos == player &&
@@ -4187,6 +4246,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         e.valid = false;
         e.valid = true;
         e.env_hash = env_hash;
+        e.layout_epoch = layout_epoch;
         e.start_pos = start_pos;
         e.target_pos = target_pos;
         e.player_pos = player;
@@ -5897,6 +5957,7 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
     struct BfsPathCacheEntry {
         bool valid;
         uint32_t hash;
+        uint32_t layout_epoch;
         int bucket_next;
         point start;
         point end;
@@ -5908,6 +5969,7 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
         BfsPathCacheEntry()
             : valid(false),
               hash(0),
+              layout_epoch(0),
               bucket_next(-1),
               start(-1, -1),
               end(-1, -1),
@@ -5929,6 +5991,8 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
         s_bfs_path_cache_buckets_initialized = true;
     }
 
+    const uint32_t layout_epoch =
+        solver_cache_sync_layout(rows, cols, grid);
     uint32_t path_hash = 2166136261u;
     auto mix_u32 = [&](uint32_t v) {
         path_hash ^= v;
@@ -5963,7 +6027,8 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
 
     auto bfs_path_cache_matches = [&](const BfsPathCacheEntry& e)
         __attribute__((always_inline)) -> bool {
-        if (!e.valid || e.hash != path_hash) return false;
+        if (!e.valid || e.layout_epoch != layout_epoch ||
+            e.hash != path_hash) return false;
         if (!(e.start == start) || !(e.end == end)) return false;
         if (e.initial_dir != normalized_initial_dir) return false;
         if (e.obstacle_count != obstacles.size) return false;
@@ -6023,6 +6088,7 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
         e.valid = false;
         e.valid = true;
         e.hash = path_hash;
+        e.layout_epoch = layout_epoch;
         e.start = start;
         e.end = end;
         e.initial_dir = (int8_t)normalized_initial_dir;
@@ -6876,14 +6942,16 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
     bool has_pending = false;
 
     for (int i = 0; i < box_count; ++i) {
-        if (boxes[i].active && !boxes[i].verified) {
+        if (boxes[i].active && !boxes[i].verified &&
+            !semantic_observation_retry_exhausted(true, i)) {
             has_pending = true;
             break;
         }
     }
     if (!has_pending) {
         for (int i = 0; i < target_count; ++i) {
-            if (!targets[i].consumed && !targets[i].verified) {
+            if (!targets[i].consumed && !targets[i].verified &&
+                !semantic_observation_retry_exhausted(false, i)) {
                 has_pending = true;
                 break;
             }
@@ -6909,6 +6977,7 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
     for (int i = 0; i < box_count; ++i) {
         if (!boxes[i].active) continue;
         if (boxes[i].verified) continue;
+        if (semantic_observation_retry_exhausted(true, i)) continue;
 
         has_pending = true;
 
@@ -6930,6 +6999,7 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
 
     for (int i = 0; i < target_count; ++i) {
         if (targets[i].consumed || targets[i].verified) continue;
+        if (semantic_observation_retry_exhausted(false, i)) continue;
 
         has_pending = true;
 
@@ -6975,6 +7045,7 @@ bool SemanticSolver::semantic_find_current_observation(ObservationPlan* out_plan
 
     for (int b = 0; b < box_count; ++b) {
         if (!boxes[b].active || boxes[b].verified) continue;
+        if (semantic_observation_retry_exhausted(true, b)) continue;
 
         ObservationPlan candidate;
         candidate.exists = true;
@@ -6998,6 +7069,7 @@ bool SemanticSolver::semantic_find_current_observation(ObservationPlan* out_plan
 
     for (int t = 0; t < target_count; ++t) {
         if (targets[t].consumed || targets[t].verified) continue;
+        if (semantic_observation_retry_exhausted(false, t)) continue;
 
         ObservationPlan candidate;
         candidate.exists = true;
@@ -7133,6 +7205,7 @@ bool SemanticSolver::semantic_find_enroute_observation(const ObservationPlan& pl
 
     for (int b = 0; b < box_count; ++b) {
         if (!boxes[b].active || boxes[b].verified) continue;
+        if (semantic_observation_retry_exhausted(true, b)) continue;
         if (plan.type == ObservationTargetType::BOX && plan.index == b) continue;
 
         ObservationPlan candidate;
@@ -7191,6 +7264,7 @@ bool SemanticSolver::semantic_find_enroute_observation(const ObservationPlan& pl
     if (include_targets) {
         for (int t = 0; t < target_count; ++t) {
             if (targets[t].consumed || targets[t].verified) continue;
+            if (semantic_observation_retry_exhausted(false, t)) continue;
             if (plan.type == ObservationTargetType::TARGET && plan.index == t) continue;
 
             ObservationPlan candidate;
@@ -8176,6 +8250,7 @@ int SemanticSolver::estimate_phase2_sequence_cost(const SimpleVector<int>& pendi
         bool valid;
         uint32_t hash;
         int bucket_next;
+        uint32_t layout_epoch;
         uint32_t environment_hash;
         int depth_limit;
         int pending_count;
@@ -8201,6 +8276,7 @@ int SemanticSolver::estimate_phase2_sequence_cost(const SimpleVector<int>& pendi
             : valid(false),
               hash(0),
               bucket_next(-1),
+              layout_epoch(0),
               environment_hash(0),
               depth_limit(0),
               pending_count(0),
@@ -8241,6 +8317,8 @@ int SemanticSolver::estimate_phase2_sequence_cost(const SimpleVector<int>& pendi
         s_phase2_sequence_buckets_initialized = true;
     }
 
+    const uint32_t layout_epoch =
+        solver_cache_sync_layout(rows, cols, grid);
     uint32_t environment_hash = 2166136261u;
     auto mix_environment = [&](uint32_t v) {
         environment_hash ^= v;
@@ -8294,7 +8372,8 @@ int SemanticSolver::estimate_phase2_sequence_cost(const SimpleVector<int>& pendi
     }
 
     auto sequence_memo_matches = [&](const Phase2SequenceMemoEntry& e) -> bool {
-        if (!e.valid || e.hash != seq_hash ||
+        if (!e.valid || e.layout_epoch != layout_epoch ||
+            e.hash != seq_hash ||
             e.environment_hash != environment_hash ||
             e.depth_limit != depth_limit) {
             return false;
@@ -8388,6 +8467,7 @@ int SemanticSolver::estimate_phase2_sequence_cost(const SimpleVector<int>& pendi
         e.valid = false;
         e.valid = true;
         e.hash = seq_hash;
+        e.layout_epoch = layout_epoch;
         e.environment_hash = environment_hash;
         e.depth_limit = depth_limit;
         e.pending_count = pending_tasks.size;
@@ -12178,6 +12258,7 @@ uint32_t SemanticSolver::decision_compute_cache_hash() const {
 void SemanticSolver::decision_invalidate_cache() const {
     decision_cache_valid = false;
     decision_cache_hash = 0;
+    decision_cache_layout_epoch = 0;
 }
 
 bool SemanticSolver::decision_ensure_cache(DecisionGraph** graph,
@@ -12187,11 +12268,14 @@ bool SemanticSolver::decision_ensure_cache(DecisionGraph** graph,
     if (table) *table = RT_NULL;
     if (!grid || rows <= 0 || cols <= 0) return false;
 
+    const uint32_t layout_epoch =
+        solver_cache_sync_layout(rows, cols, grid);
     uint32_t hash = decision_compute_cache_hash();
     if (decision_cache_valid &&
         decision_graph_cache &&
         decision_bomb_table_cache &&
-        (allow_stale || decision_cache_hash == hash)) {
+        (allow_stale || (decision_cache_hash == hash &&
+                         decision_cache_layout_epoch == layout_epoch))) {
         if (graph) *graph = decision_graph_cache;
         if (table) *table = decision_bomb_table_cache;
         return true;
@@ -12214,6 +12298,7 @@ bool SemanticSolver::decision_ensure_cache(DecisionGraph** graph,
     }
 
     decision_cache_hash = hash;
+    decision_cache_layout_epoch = layout_epoch;
     decision_cache_valid = true;
     if (graph) *graph = decision_graph_cache;
     if (table) *table = decision_bomb_table_cache;
