@@ -972,6 +972,56 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("suppress_intermediate_capture", body)
         self.assertIn("is_pending_observation_point", body)
 
+    def test_semantic_move_push_merge_requires_closed_observation_state(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        merge_scan = re.search(
+            r"SimpleVector<uint8_t>\s+final_move_push_merge.*?"
+            r"(?=SimpleVector<int>\s+straight_run_start)",
+            source,
+            re.S,
+        )
+
+        self.assertIsNotNone(merge_scan)
+        body = merge_scan.group(0)
+        self.assertIn("semantic_observation_closed", body)
+        self.assertIn("semantic_verified_counts_closed()", body)
+        self.assertRegex(
+            body,
+            r"next\.type\s*==\s*ActionType::PUSH\s*&&\s*"
+            r"semantic_observation_closed",
+        )
+        self.assertNotIn(
+            "!is_pending_observation_point(current.pos)",
+            body,
+        )
+
+        # The pending-point guard is still retained for longer straight runs;
+        # only the verified MOVE -> PUSH join uses the global closure gate.
+        self.assertIn("is_pending_observation_point(last_target)", source)
+
+    def test_merged_move_push_consumes_one_physical_action(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        self.assertIn(
+            "const Action& effective_action = merged_with_push ? plan[i + 1] : plan[i];",
+            source,
+        )
+        self.assertIn(
+            "if (merged_with_push) {\n            ++i;\n        }",
+            source,
+        )
+        self.assertIn(
+            "[PATH-MERGE] move_to=",
+            source,
+        )
+        self.assertIn(
+            "same_direction_cross_type_allowed(last_unit_end, next_index)",
+            source,
+        )
+
     def test_bomb_routes_rank_dependency_then_vehicle_distance(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"

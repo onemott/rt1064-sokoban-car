@@ -1,5 +1,29 @@
 # Changelog
 
+## Semantic 同向 MOVE/PUSH 合并 - 2026-07-18
+
+### Fixed
+
+- `MOVE -> PUSH` 只有在 Semantic 全局识别闭包已关闭后才准入合并；正式 Semantic
+  Phase 2 不再被已消费/已闭包的邻近识别点误挡，合并段继续由
+  `execute_plan_step_by_step()` 一次物理执行。
+- 未完成识别闭包时仍保留 pending observation 闸门；`effective_action`、箱体状态提交、
+  replay 捕获和已消费 PUSH 跳过逻辑保持原动作顺序。
+
+### Preserved
+
+- 未修改 MOVE/PUSH/EXPLODE 规划、碰撞距离、运动参数、PID/profile 或任何底盘参数；
+  Classic、Semantic、Bomb 仍共用单一执行器。
+
+### Verification
+
+- 新增 Semantic 闭包准入与单次物理消费回归；相关 MOVE/PUSH 及 replay 测试通过。
+  完整 `unittest` 共 107 项，仅保留既有 `test_latest_user_motion_corrections_are_preserved`
+  参数库基线失败。
+- Keil ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 全量构建：
+  `Code=498444, RO-data=30284, RW-data=1116, ZI-data=8924068`，`0 Error(s), 0 Warning(s)`。
+- 用户板上 COM8 回归仍待完成，未宣称实车验收。
+
 ## 四轮零速专用速度 PID - 2026-07-18
 
 ### Added

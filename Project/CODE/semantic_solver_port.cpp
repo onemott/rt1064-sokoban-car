@@ -15149,13 +15149,18 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         }
         return false;
     };
+    // A MOVE -> PUSH join is only legal after Semantic identification has
+    // closed globally.  The local pending-point check remains the guard for
+    // longer straight runs, but it must not veto a verified Phase 2 approach
+    // merely because an already-consumed/inferred point is nearby.
+    const bool semantic_observation_closed =
+        game_mode == GAME_MODE_CLASSIC || semantic_verified_counts_closed();
     point final_scan_player = initial_player;
     for (int i = 0; i < plan.size; ++i) {
         const Action& current = plan[i];
         if (current.type == ActionType::MOVE && (i + 1) < plan.size) {
             const Action& next = plan[i + 1];
-            if (next.type == ActionType::PUSH &&
-                !is_pending_observation_point(current.pos)) {
+            if (next.type == ActionType::PUSH && semantic_observation_closed) {
                 point move_dir = normalize_axis_step(final_scan_player, current.pos);
                 point push_dir = normalize_axis_step(current.pos, next.player_to);
                 if (point_manhattan_len(move_dir) == 1 &&
@@ -15181,6 +15186,18 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         straight_run_end.push_back(i);
         straight_run_motion_target.push_back(action_player_target(plan[i]));
     }
+    auto same_direction_cross_type_allowed = [&](int left_index,
+                                                 int right_index) -> bool {
+        if (left_index < 0 || right_index < 0 ||
+            left_index >= plan.size || right_index >= plan.size) {
+            return false;
+        }
+        if (plan[left_index].type == ActionType::MOVE &&
+            plan[right_index].type == ActionType::PUSH) {
+            return final_move_push_merge[left_index] != 0u;
+        }
+        return true;
+    };
     point straight_scan_player = initial_player;
     int straight_index = 0;
     while (straight_index < plan.size) {
@@ -15194,6 +15211,9 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         int next_index = first_unit_end + 1;
 
         while (point_manhattan_len(run_dir) == 1 && next_index < plan.size) {
+            if (!same_direction_cross_type_allowed(last_unit_end, next_index)) {
+                break;
+            }
             if (is_pending_observation_point(last_target)) break;
             int next_unit_end = final_move_push_merge[next_index]
                               ? next_index + 1
