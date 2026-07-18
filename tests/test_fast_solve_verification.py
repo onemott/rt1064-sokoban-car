@@ -638,7 +638,7 @@ class CaptureTests(unittest.TestCase):
             no_plan.group(0),
         )
 
-    def test_phase2_optional_bombs_use_mapping_scoped_score_arbitration(self):
+    def test_phase2_boxes_and_bombs_enter_one_ready_arbitration(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
@@ -651,35 +651,104 @@ class CaptureTests(unittest.TestCase):
         phase2 = re.search(
             r"bool\s+phase2_stuck\s*=\s*false\s*;.*?"
             r"while\s*\(\s*!pending_tasks\.empty\(\)\s*\)\s*\{.*?"
-            r"SimpleVector<Task>\s+tasks\s*=\s*evaluate_tasks",
+            r"for\s*\(\s*int\s+i\s*=\s*0\s*;\s*i\s*<\s*tasks\.size",
             code_without_comments,
             re.S,
         )
 
         self.assertIsNotNone(phase2)
         body = phase2.group(0)
-        self.assertIn(
-            'semantic_try_interleaved_progress("phase2-bomb", false, true)',
-            body,
-        )
-        self.assertIn(
-            "semantic_try_scored_residual_bomb_gain(CLASSIC_INF_COST)",
-            body,
+        self.assertNotIn(
+            'semantic_try_interleaved_progress("phase2-bomb"', body
         )
         self.assertNotIn(
-            "semantic_try_residual_bomb_gain(pending_tasks)",
-            body,
+            "semantic_try_scored_residual_bomb_gain(CLASSIC_INF_COST)", body
+        )
+        self.assertIn("SimpleVector<Task> tasks = evaluate_tasks(pending_tasks);", body)
+        self.assertIn("select_phase2_ready_action", body)
+        self.assertLess(
+            body.index("SimpleVector<Task> tasks = evaluate_tasks(pending_tasks);"),
+            body.index("select_phase2_ready_action"),
         )
         self.assertRegex(
             header,
-            r"semantic_try_scored_residual_bomb_gain\s*\(\s*"
-            r"int\s+next_observation_cost\s*\)",
+            r"enum\s+class\s+Phase2ReadyActionKind[^\{]*\{[^}]*"
+            r"BOX[^}]*BOMB",
         )
+
+    def test_phase2_ready_arbitration_uses_dependencies_not_type_priority(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        selector = re.search(
+            r"bool\s+SemanticSolver::select_phase2_ready_action\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(selector)
+        body = selector.group(0)
+        self.assertIn("dependency_mask", body)
+        self.assertIn("affected_mask", body)
+        self.assertIn("int one_bomb[1]", body)
+        self.assertIn("BombRouteObjective::DISTANCE_FIRST", body)
+        self.assertIn(
+            "total_vehicle_distance = route.route_distance + after_total", body
+        )
+        self.assertRegex(
+            body,
+            r"total_vehicle_distance\s*<\s*best\.total_vehicle_distance",
+        )
+        self.assertNotIn("priority >= 5500", body)
+        self.assertNotIn("task.priority", body)
+        self.assertNotRegex(body, r"affected.*(?:bonus|boost|priority)")
         self.assertRegex(
             header,
             r"semantic_try_interleaved_progress\s*\([^;]*"
             r"bool\s+allow_closed_bomb_progress\s*=\s*false",
         )
+
+    def test_classic_joint_order_extends_across_straight_task_boundaries(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+
+        self.assertIn("classic_extend_straight_execution_plan", code_without_comments)
+        self.assertRegex(
+            code_without_comments,
+            r"classic_extend_straight_execution_plan\s*\([\s\S]*?"
+            r"classic_select_joint_route\s*\(",
+        )
+        self.assertIn("SimpleVector<Action> execution_path", code_without_comments)
+        self.assertIn("execute_plan_step_by_step(execution_path)", code_without_comments)
+
+    def test_executor_groups_straight_runs_across_move_and_push_types(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        executor = re.search(
+            r"bool\s+SemanticSolver::execute_plan_step_by_step\s*\(.*?"
+            r"^\}",
+            source,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(executor)
+        body = executor.group(0)
+        self.assertIn("straight_run_end", body)
+        self.assertIn("straight_run_start", body)
+        self.assertIn("straight_run_motion_target", body)
+        self.assertIn("suppress_intermediate_capture", body)
+        self.assertIn("is_pending_observation_point", body)
 
     def test_bomb_routes_rank_dependency_then_vehicle_distance(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -1537,7 +1606,7 @@ class CaptureTests(unittest.TestCase):
         self.assertTrue(any("split same-direction push A R" in item
                             for item in report["violations"]))
 
-    def test_replay_accepts_same_direction_pushes_of_distinct_classic_boxes(self):
+    def test_replay_rejects_split_straight_run_across_distinct_classic_boxes(self):
         trace = make_ai_trace(
             [
                 {
@@ -1563,7 +1632,39 @@ class CaptureTests(unittest.TestCase):
 
         report = sdbg_capture.analyze_replay_invariants(trace)
 
-        self.assertEqual(report["split_same_direction_push_runs"], 0)
+        self.assertEqual(report["split_same_direction_push_runs"], 1)
+        self.assertTrue(any("split same-direction push" in item
+                            for item in report["violations"]))
+
+    def test_replay_accepts_one_straight_command_moving_multiple_boxes(self):
+        trace = make_ai_trace(
+            [
+                {
+                    "action": "INIT",
+                    "car_from": (1, 6),
+                    "car_to": (1, 6),
+                    "boxes": "Q@(2,6):on:v1:rQ,R@(7,6):on:v1:rR",
+                },
+                {
+                    "action": "PUSH_BOX",
+                    "obj": "Q",
+                    "move": "D6",
+                    "obj_move": "Q:(2,6)->(4,6)",
+                    "car_from": (1, 6),
+                    "car_to": (7, 6),
+                    "boxes": "Q@(4,6):done:v1:rQ,R@(8,6):done:v1:rR",
+                    "delta": (
+                        "box:Q:(2,6)->(4,6):on->done;"
+                        "box:R:(7,6)->(8,6):on->done"
+                    ),
+                },
+            ]
+        )
+
+        report = sdbg_capture.analyze_replay_invariants(trace)
+
+        self.assertEqual(report["multi_object_change_frames"], 0)
+        self.assertEqual(report["max_pushed_objects_changed"], 2)
         self.assertEqual(report["violations"], [])
 
     def test_replay_accepts_one_merged_push_command(self):
