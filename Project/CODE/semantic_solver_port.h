@@ -872,6 +872,15 @@ private:
               affected_mask(0) {}
     };
 
+    // A scheduler batch keeps the logical task results separate while the
+    // executor receives one stitched physical path.
+    bool build_phase2_push_move_batch(const SimpleVector<int>& pending_tasks,
+                                      const Task& first_task,
+                                      const SubtaskResult& first_result,
+                                      SimpleVector<Action>* execution_path,
+                                      Task* next_task,
+                                      SubtaskResult* next_result);
+
     struct PreIdBombCandidate {
         bool found;
         int bomb_index;
@@ -1119,7 +1128,10 @@ private:
     bool decision_rank_phase2_tasks(const SimpleVector<int>& pending_tasks,
                                     int ordered_maps[MAX_BOXES],
                                     int* ordered_count);
-    bool execute_plan_step_by_step(const SimpleVector<Action>& plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
+    bool execute_plan_step_by_step(const SimpleVector<Action>& plan,
+                                   float final_offset_x = 0.0f,
+                                   float final_offset_y = 0.0f,
+                                   bool capture_replay = true);
 
     // Helpers
     bool is_occupied(point p) const;

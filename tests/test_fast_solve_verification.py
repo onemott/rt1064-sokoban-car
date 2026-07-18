@@ -1273,7 +1273,7 @@ class CaptureTests(unittest.TestCase):
             executor,
         )
         self.assertIn(
-            "if (!suppress_intermediate_capture) capture_replay_frame();",
+            "if (capture_replay && !suppress_intermediate_capture) capture_replay_frame();",
             executor,
         )
         self.assertLess(
@@ -1283,6 +1283,86 @@ class CaptureTests(unittest.TestCase):
         self.assertIn(
             "player = straight_run_synced_player;", executor
         )
+
+    def test_phase2_stitches_push_to_next_task_move_before_execution(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        helper = extract_cpp_function(
+            source, "bool SemanticSolver::build_phase2_push_move_batch"
+        )
+        self.assertIn(
+            "SimpleVector<Task> next_tasks = evaluate_tasks(simulated_pending);",
+            helper,
+        )
+        self.assertIn(
+            "select_phase2_ready_action(simulated_pending,",
+            helper,
+        )
+        self.assertIn(
+            "last_first_action.type != ActionType::PUSH", helper
+        )
+        self.assertIn(
+            "!semantic_verified_counts_closed()", helper
+        )
+        self.assertIn(
+            "next_path[0].type != ActionType::MOVE", helper
+        )
+        self.assertIn(
+            "point_manhattan_len(push_dir) != 1 ||",
+            helper,
+        )
+        self.assertIn(
+            "execution_path->push_back(next_path[i]);", helper
+        )
+        self.assertLess(
+            helper.index("boxes[bi].pos = result.new_box_pos;"),
+            helper.index("deactivate_box_by_map_idx(task.map_idx);"),
+        )
+        self.assertIn(
+            "build_phase2_push_move_batch", header
+        )
+
+        phase2 = extract_cpp_function(source, "SolveResult SemanticSolver::solve_impl")
+        self.assertIn(
+            "bool stitched = build_phase2_push_move_batch(", phase2
+        )
+        self.assertIn(
+            "!stitched", phase2
+        )
+        self.assertIn(
+            "commit_phase2_box_result(stitched_task, stitched_result);",
+            phase2,
+        )
+
+    def test_stitched_phase2_replay_is_captured_after_both_logical_commits(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        phase2 = extract_cpp_function(source, "SolveResult SemanticSolver::solve_impl")
+        first_commit = phase2.index("commit_phase2_box_result(t, res);")
+        second_commit = phase2.index(
+            "commit_phase2_box_result(stitched_task, stitched_result);"
+        )
+        capture = phase2.index("capture_replay_frame();", second_commit)
+        self.assertLess(first_commit, second_commit)
+        self.assertLess(second_commit, capture)
+        self.assertIn(
+            "bool capture_replay)", source
+        )
+
+    def test_classic_straight_batch_is_available_without_joint_plan_gate(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        classic = extract_cpp_function(source, "bool SemanticSolver::classic_solve_greedy")
+        call = classic.index("classic_extend_straight_execution_plan(")
+        before_call = classic[max(0, call - 100):call]
+        self.assertNotIn("joint_plan_found &&", before_call)
+        self.assertIn("classic_extend_straight_execution_plan(", classic)
 
     def test_bomb_routes_rank_dependency_then_vehicle_distance(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(

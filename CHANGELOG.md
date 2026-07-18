@@ -1,5 +1,26 @@
 # Changelog
 
+## Solver 跨任务 PUSH/MOVE 路径拼接 - 2026-07-19
+
+### Fixed
+
+- Phase 2 调度在相邻箱子任务之间增加一次 lookahead：仅当上一任务末尾是 `PUSH`、下一任务首动作是同轴 `MOVE`，且无爆炸/观察边界时，先恢复逻辑快照再把两条 path stitch 成一个 executor 批次。
+- 合并批次仍按任务顺序提交逻辑状态；executor 只执行一次物理段，调度层在两项提交完成后捕获一次 replay，避免 `map_0` 第 3/4 步在跨调用时被拆开。
+- Classic 直线批处理不再依赖 `joint_plan_found` 前置条件，已有安全的直线边界拼接可覆盖普通贪心路径。
+
+### Preserved
+
+- 方向变化、非同轴路径、爆炸、未闭合 Semantic 观察和其它非连续边界继续分开执行；未修改任何运动参数、profile、PID、碰撞距离、ABS 或发车逻辑。
+- 所有动作仍进入 `execute_plan_step_by_step()`；新增的 `capture_replay` 参数只用于合并批次抑制中间帧，默认行为不变。
+
+### Verification
+
+- 新增跨 executor stitch、两项逻辑提交后单次 replay、Classic 无 joint gate 三项源回归；定向 4 项测试通过。
+- Python `unittest` 共 118 项，117 项通过；唯一失败仍为既有 `test_latest_user_motion_corrections_are_preserved` 参数守卫，未修改参数或旧断言。
+- Keil ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` Build：
+  `Code=502468, RO-data=30268, RW-data=1116, ZI-data=8924068`，
+  `0 Error(s), 0 Warning(s)`；板上 `map_0` SDBG/COM8 验证待用户烧录后完成。
+
 ## Semantic 同向 PUSH/MOVE 后续合并 - 2026-07-19
 
 ### Changed
