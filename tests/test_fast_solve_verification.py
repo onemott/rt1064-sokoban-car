@@ -321,6 +321,34 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("route_distance_better", bfs_path.group(0))
         self.assertNotIn("walk_metric_cost", bfs_path.group(0))
 
+    def test_semantic_observation_prefers_reachable_bucket_before_blocked_fallback(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        planner = re.search(
+            r"bool\s+SemanticSolver::plan_next_semantic_observation\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(planner)
+        body = planner.group(0)
+        for token in (
+            "best_reachable_plan",
+            "best_blocked_plan",
+            "has_best_reachable",
+            "has_best_blocked",
+            "candidate.reachable",
+        ):
+            self.assertIn(token, body)
+        self.assertLess(
+            body.index("if (has_best_reachable)"),
+            body.index("if (has_best_blocked)"),
+        )
+
     def test_observation_object_selection_uses_only_car_to_object_distance(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
@@ -338,7 +366,7 @@ class CaptureTests(unittest.TestCase):
         body = planner.group(0)
         self.assertNotIn("apply_semantic_closure_inference", body)
         self.assertIn(
-            "candidate.object_path_cost < incumbent.object_path_cost", body
+            "candidate.object_path_cost < incumbent->object_path_cost", body
         )
         self.assertNotIn("route_distance_better(candidate.path_cost", body)
         self.assertNotIn("semantic_observation_retry_penalty", body)
@@ -573,6 +601,10 @@ class CaptureTests(unittest.TestCase):
 
         self.assertIsNotNone(builder)
         body = builder.group(0)
+        self.assertLess(
+            body.index("candidate->reachable = false;"),
+            body.index("find_best_observation_path"),
+        )
         self.assertLess(
             body.index("candidate->object_path_cost = object_cost;"),
             body.index("find_best_observation_path"),

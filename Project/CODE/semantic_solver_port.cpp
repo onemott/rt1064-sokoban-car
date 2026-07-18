@@ -6556,6 +6556,7 @@ bool SemanticSolver::find_best_observation_plan_for_target(
     const SimpleVector<point>& obstacles,
     ObservationPlan* candidate) {
     if (!candidate) return false;
+    candidate->reachable = false;
 
     SimpleVector<point> object_obstacles;
     for (int k = 0; k < obstacles.size; ++k) {
@@ -6959,8 +6960,10 @@ bool SemanticSolver::semantic_has_unverified_objects() const {
 bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
     if (!plan) return false;
 
-    ObservationPlan best_plan;
-    bool has_best = false;
+    ObservationPlan best_reachable_plan;
+    ObservationPlan best_blocked_plan;
+    bool has_best_reachable = false;
+    bool has_best_blocked = false;
     bool has_pending = false;
 
     for (int i = 0; i < box_count; ++i) {
@@ -6991,9 +6994,18 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
         return true;
     }
 
-    auto plan_better = [&](const ObservationPlan& candidate,
-                           const ObservationPlan& incumbent) -> bool {
-        return candidate.object_path_cost < incumbent.object_path_cost;
+    auto consider_plan = [&](const ObservationPlan& candidate) {
+        ObservationPlan* incumbent = candidate.reachable
+            ? &best_reachable_plan
+            : &best_blocked_plan;
+        bool* has_incumbent = candidate.reachable
+            ? &has_best_reachable
+            : &has_best_blocked;
+        if (!*has_incumbent ||
+            candidate.object_path_cost < incumbent->object_path_cost) {
+            *incumbent = candidate;
+            *has_incumbent = true;
+        }
     };
 
     for (int i = 0; i < box_count; ++i) {
@@ -7013,10 +7025,7 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
                                               boxes[i].pos,
                                               obstacles,
                                               &candidate);
-        if (!has_best || plan_better(candidate, best_plan)) {
-            best_plan = candidate;
-            has_best = true;
-        }
+        consider_plan(candidate);
     }
 
     for (int i = 0; i < target_count; ++i) {
@@ -7035,14 +7044,15 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
                                               targets[i].pos,
                                               obstacles,
                                               &candidate);
-        if (!has_best || plan_better(candidate, best_plan)) {
-            best_plan = candidate;
-            has_best = true;
-        }
+        consider_plan(candidate);
     }
 
-    if (has_best) {
-        *plan = best_plan;
+    if (has_best_reachable) {
+        *plan = best_reachable_plan;
+        return true;
+    }
+    if (has_best_blocked) {
+        *plan = best_blocked_plan;
         return true;
     }
 
