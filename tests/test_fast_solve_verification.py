@@ -69,7 +69,7 @@ def make_ai_trace(frames, *, solved=1, truncated=0, declared_frames=None):
         lines.append(
             f"[SDBG_AI] step={actual_step}/{actual_total} "
             f"action={frame.get('action', 'WAIT')} "
-            f"obj={frame.get('obj', '-')} move=S0 "
+            f"obj={frame.get('obj', '-')} move={frame.get('move', 'S0')} "
             f"car=({car_from[0]},{car_from[1]})->({car_to[0]},{car_to[1]}) "
             f"obj_move={frame.get('obj_move', 'none')} delivered=0 "
             f"delta={frame.get('delta', 'none')} "
@@ -385,6 +385,49 @@ class CaptureTests(unittest.TestCase):
             body.index("candidate->object_path_cost = object_cost;"),
             body.index("find_best_observation_path"),
         )
+
+    def test_phase2_progress_is_only_a_fallback_for_incomplete_full_routes(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        selector = re.search(
+            r"bool\s+SemanticSolver::select_phase2_box_task\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(selector)
+        body = selector.group(0)
+        self.assertRegex(
+            body,
+            r"(?s)if\s*\(\s*\(\s*!chosen\.valid\s*\|\|\s*"
+            r"!chosen\.sequence_feasible\s*\)\s*&&.*?"
+            r"semantic_build_improving_box_progress",
+        )
+
+    def test_progress_fallback_builds_a_maximal_safe_same_direction_push_run(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        progress = re.search(
+            r"bool\s+SemanticSolver::semantic_build_improving_box_progress"
+            r"\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(progress)
+        body = progress.group(0)
+        self.assertIn("while (true)", body)
+        self.assertIn("path.push_back(push);", body)
+        self.assertIn("semantic_box_prefix_preserves_known_reachability", body)
+        self.assertIn("point next(run_box.x + dr4[k], run_box.y + dc4[k])", body)
 
     def test_bomb_routes_rank_dependency_then_vehicle_distance(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -1160,6 +1203,65 @@ class CaptureTests(unittest.TestCase):
 
         self.assertEqual(report["semantic_verification_transitions"], 1)
         self.assertEqual(report["invalid_semantic_verifications"], 0)
+        self.assertEqual(report["violations"], [])
+
+    def test_replay_rejects_split_same_direction_push_commands(self):
+        trace = make_ai_trace(
+            [
+                {
+                    "action": "PUSH_BOX",
+                    "obj": "A",
+                    "move": "R1",
+                    "car_from": (5, 1),
+                    "car_to": (5, 2),
+                    "boxes": "A@(5,3):on:v1:rA",
+                },
+                {
+                    "action": "WAIT",
+                    "car_from": (5, 2),
+                    "car_to": (5, 2),
+                    "boxes": "A@(5,3):on:v1:rA",
+                },
+                {
+                    "action": "PUSH_BOX",
+                    "obj": "A",
+                    "move": "R1",
+                    "car_from": (5, 2),
+                    "car_to": (5, 3),
+                    "boxes": "A@(5,4):on:v1:rA",
+                },
+            ]
+        )
+
+        report = sdbg_capture.analyze_replay_invariants(trace)
+
+        self.assertEqual(report["split_same_direction_push_runs"], 1)
+        self.assertTrue(any("split same-direction push A R" in item
+                            for item in report["violations"]))
+
+    def test_replay_accepts_one_merged_push_command(self):
+        trace = make_ai_trace(
+            [
+                {
+                    "action": "PUSH_BOX",
+                    "obj": "A",
+                    "move": "R2",
+                    "car_from": (5, 1),
+                    "car_to": (5, 3),
+                    "boxes": "A@(5,4):on:v1:rA",
+                },
+                {
+                    "action": "WAIT",
+                    "car_from": (5, 3),
+                    "car_to": (5, 3),
+                    "boxes": "A@(5,4):on:v1:rA",
+                },
+            ]
+        )
+
+        report = sdbg_capture.analyze_replay_invariants(trace)
+
+        self.assertEqual(report["split_same_direction_push_runs"], 0)
         self.assertEqual(report["violations"], [])
 
     def test_replay_rejects_discontinuous_vehicle_trace(self):

@@ -273,6 +273,8 @@ def analyze_replay_invariants(
                 "step": int(step.group(1)),
                 "total": int(step.group(2)),
                 "action": step.group(3),
+                "obj": step.group(4),
+                "move": step.group(5),
                 "car_from": (int(step.group(6)), int(step.group(7))),
                 "car_to": (int(step.group(8)), int(step.group(9))),
                 "boxes": _parse_box_states(boxes_section),
@@ -295,6 +297,29 @@ def analyze_replay_invariants(
     semantic_verification_transitions = 0
     multi_semantic_verification_frames = 0
     invalid_semantic_verifications = 0
+    split_same_direction_push_runs = 0
+
+    previous_push: tuple[int, str, str] | None = None
+    for frame in frames:
+        action = frame["action"]
+        if action in ("PUSH_BOX", "PUSH_BOMB"):
+            move = frame["move"]
+            direction = move[0] if isinstance(move, str) and move else ""
+            obj = frame["obj"]
+            if (
+                previous_push is not None
+                and previous_push[1] == obj
+                and previous_push[2] == direction
+                and direction in "UDLR"
+            ):
+                split_same_direction_push_runs += 1
+                violations.append(
+                    f"step {frame['step']}: split same-direction push "
+                    f"{obj} {direction} after step {previous_push[0]}"
+                )
+            previous_push = (frame["step"], obj, direction)
+        elif action != "WAIT":
+            previous_push = None
 
     for previous, current in zip(frames, frames[1:]):
         step = current["step"]
@@ -445,6 +470,7 @@ def analyze_replay_invariants(
         "semantic_verification_transitions": semantic_verification_transitions,
         "multi_semantic_verification_frames": multi_semantic_verification_frames,
         "invalid_semantic_verifications": invalid_semantic_verifications,
+        "split_same_direction_push_runs": split_same_direction_push_runs,
         "violations": violations,
     }
 
