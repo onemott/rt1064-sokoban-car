@@ -1,23 +1,5 @@
 # Changelog
 
-## Classic/Semantic 任务间路径拼接统一 - 2026-07-19
-
-### Fixed
-
-- Classic Phase 2 现在沿用 joint 任务选择，只要求下一完整箱子任务的首动作与上一任务末动作同轴且位置连续；后续任务内部转弯交回既有 executor 处理，不再因为整条后续路径转弯而放弃 `PUSH -> MOVE` 跨任务前缀。
-- Classic stitch lookahead 补齐地图、箱/目标、炸弹和执行统计快照；Classic 批次与 Semantic 批次都在同一次 executor 调用中执行，并在批次末尾捕获一次 replay。
-- Classic 与 Semantic 均保留 `PUSH -> MOVE` / `MOVE -> PUSH` 对称边界检查、`EXPLODE` 拆分和几何连续性保护。
-
-### Preserved
-
-- Classic 原有 joint 任务顺序和完整目标完成条件不变；未修改任何运动参数、profile、PID、碰撞距离、ABS 或发车参数。
-
-### Verification
-
-- Classic/Semantic 跨任务 stitch、首动作边界、完整快照和单次 replay 源回归通过。
-- Keil ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` Build：`Code=519420, RO-data=45004, RW-data=1120, ZI-data=8924064`，`0 Error(s), 0 Warning(s)`。
-- Python 完整回归 123 项中 121 项通过；剩余 2 项为既有 `SDBG_ENABLED=1` 与旧 DUCT 参数断言，不属于本次改动。
-
 ## Phase 2 任务间双向路径合并 - 2026-07-19
 
 ### Fixed
