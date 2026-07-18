@@ -125,14 +125,14 @@
 /* Body straight-bias, degrees. */
 #define DUCT_BODY_STRAIGHT_FWD_BIAS_DEG                 (0.0f)
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG                (0.0f)
-#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                (-2.9f)
+#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                (-2.2f)
 #define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG               (-1.0f)
 
 /* Body direction correction. */
-#define DUCT_BODY_FWD_CORRECTION                         (0.96791616)
-#define DUCT_BODY_BACK_CORRECTION                        (0.97169908)
-#define DUCT_BODY_LEFT_CORRECTION                        (0.8765628097)
-#define DUCT_BODY_RIGHT_CORRECTION                       (0.86261789315)
+#define DUCT_BODY_FWD_CORRECTION                         (0.972946493548455256)
+#define DUCT_BODY_BACK_CORRECTION                        (0.9692543239838323)
+#define DUCT_BODY_LEFT_CORRECTION                        (0.8419046952968801216)
+#define DUCT_BODY_RIGHT_CORRECTION                       (0.843299570964866505)
 
 /* HOLD angle loop defaults. */
 #define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.875f)
@@ -181,9 +181,9 @@
 /* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
 #define DUCT_MOTION_PROFILE_GRID_INITIALIZER                             \
 {                                                                       \
-    { {2.5f, 1.9f, 2.3f, 0.0f}, {2.2f, 1.9f, 2.3f, 0.0f} },            \
-    { {2.5f, 1.9f, 2.3f, 0.0f}, {2.2f, 1.9f, 2.3f, 0.0f} },            \
-    { {2.5f, 1.6f, 2.3f, 0.0f}, {2.2f, 1.6f, 2.3f, 0.0f} }             \
+    { {3.0f, 3.0f, 3.0f, 0.0f}, {3.0f, 3.0f, 3.0f, 0.0f} },            \
+    { {3.0f, 3.0f, 3.0f, 0.0f}, {3.0f, 3.0f, 3.0f, 0.0f} },            \
+    { {1.0f, 2.0f, 2.0f, 0.0f}, {1.0f, 2.0f, 2.0f, 0.0f} }             \
 }
 
 /* Four-direction x four-wheel speed PID defaults. */
