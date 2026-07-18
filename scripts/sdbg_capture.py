@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import re
@@ -16,6 +17,12 @@ import serial
 
 ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 AI_CANONICAL_FORMAT = "delimited-v3"
+REFERENCE_SCHEMA = "fast_solve-reference-v3"
+MAP_ENTRY_RE = re.compile(
+    r"\{\s*\"(?P<name>map_\d+)\"\s*,(?P<body>.*?)\n\s*\},",
+    re.S,
+)
+STRING_LITERAL_RE = re.compile(r'"(?:\\.|[^"\\])*"')
 SDBG_LIST_RE = re.compile(r"\[SDBG\]\s+Available maps:", re.I)
 CAR_DEST_RE = re.compile(r"\bcar=\([^)]*\)->\((-?\d+),(-?\d+)\)")
 CAR_MOVE_RE = re.compile(
@@ -56,6 +63,37 @@ GRID_DELTA_RE = re.compile(
     r"(?:^|,)\((-?\d+),(-?\d+)\)([^,;])>([^,;])"
 )
 REPLAY_INVARIANT_MARKER = "replay_invariant"
+
+
+def map_registry_metadata(path: Path) -> dict[str, object]:
+    """Decode map literals so a capture is tied to exact source bytes."""
+    text = path.read_text(encoding="utf-8", errors="strict")
+    entries: list[tuple[str, bytes]] = []
+    for match in MAP_ENTRY_RE.finditer(text):
+        literals = STRING_LITERAL_RE.findall(match.group("body"))
+        if not literals:
+            continue
+        try:
+            value = "".join(ast.literal_eval(literal) for literal in literals)
+        except (SyntaxError, ValueError) as error:
+            raise ValueError(f"{path}: invalid C string for {match.group('name')}: {error}") from error
+        entries.append((match.group("name"), value.encode("utf-8")))
+    if not entries:
+        raise ValueError(f"{path}: no map_N string entries found")
+    names = [name for name, _ in entries]
+    if len(names) != len(set(names)):
+        raise ValueError(f"{path}: duplicate map names in registry")
+    map_digests: dict[str, str] = {}
+    digest_parts: list[bytes] = []
+    for name, value in entries:
+        index = name.split("_", 1)[1]
+        map_digests[index] = hashlib.sha256(value).hexdigest().upper()
+        digest_parts.append(name.encode("ascii") + b"\0" + value)
+    return {
+        "map_count": len(entries),
+        "map_digests": map_digests,
+        "map_registry_sha256": hashlib.sha256(b"".join(digest_parts)).hexdigest().upper(),
+    }
 
 
 def _section(text: str, start: str, end: str) -> str:
@@ -672,11 +710,56 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--load-timeout", type=float, default=8.0)
     parser.add_argument("--solve-timeout", type=float, default=90.0)
     parser.add_argument("--capture-ai", action="store_true")
+    parser.add_argument(
+        "--mode", choices=("Classic", "Semantic", "Bomb"), default="Semantic"
+    )
+    parser.add_argument("--blast-radius", type=int, default=1)
+    parser.add_argument(
+        "--map-source", type=Path, default=Path("Project/CODE/maps.h")
+    )
+    parser.add_argument("--commit")
+    parser.add_argument("--tree")
+    parser.add_argument("--config-sha256")
+    parser.add_argument("--axf-sha256")
     return parser
 
 
 def main() -> int:
     args = build_parser().parse_args()
+
+    reference_v3: dict[str, object] | None = None
+    if args.capture_ai:
+        missing_identity = [
+            name
+            for name, value in (
+                ("--commit", args.commit),
+                ("--tree", args.tree),
+                ("--config-sha256", args.config_sha256),
+                ("--axf-sha256", args.axf_sha256),
+            )
+            if not value
+        ]
+        if missing_identity:
+            print(
+                "FAIL: --capture-ai requires reference identity: "
+                + ", ".join(missing_identity)
+            )
+            return 2
+        try:
+            registry = map_registry_metadata(args.map_source)
+        except (OSError, ValueError) as error:
+            print(f"FAIL: {error}")
+            return 2
+        reference_v3 = {
+            "schema": REFERENCE_SCHEMA,
+            **registry,
+            "mode": args.mode,
+            "blast_radius": args.blast_radius,
+            "solver_commit": args.commit,
+            "solver_tree": args.tree,
+            "config_sha256": args.config_sha256.upper(),
+            "axf_sha256": args.axf_sha256.upper(),
+        }
 
     args.output.mkdir(parents=True, exist_ok=True)
     shell = FinshSerial(args.port, args.baud)
@@ -684,6 +767,7 @@ def main() -> int:
         "port": args.port,
         "baud": args.baud,
         "ai_canonical_format": AI_CANONICAL_FORMAT if args.capture_ai else None,
+        "reference_v3": reference_v3,
         "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "maps": [],
     }
@@ -720,18 +804,31 @@ def main() -> int:
         solve_expected = re.compile(r"Solve ended")
         info_expected = re.compile(r"Solver Debug Info", re.I)
         ai_expected = re.compile(r"\[SDBG_AI\]\s+schema=v[12]")
+        mode_ids = {"Classic": 0, "Semantic": 1, "Bomb": 2}
+        mode_expected = re.compile(
+            rf"Game Mode set to:\s*{re.escape(args.mode)}\s*\({mode_ids[args.mode]}\)",
+            re.I,
+        )
         for index in parse_indices(args.indices, args.count):
             started = time.monotonic()
             load_text, load_ok = shell.run(
                 f"sdbg_load {index}", load_expected, args.load_timeout
             )
+            mode_text = ""
+            mode_ok = False
+            if load_ok:
+                mode_text, mode_ok = shell.run(
+                    f"semantic_set_mode {mode_ids[args.mode]}",
+                    mode_expected,
+                    5.0,
+                )
             solve_text = ""
             solve_ok = False
             info_text = ""
             info_ok = False
             ai_text = ""
             ai_ok = False
-            if load_ok:
+            if load_ok and mode_ok:
                 solve_text, solve_ok = shell.run(
                     "sdbg_solve", solve_expected, args.solve_timeout, settle_seconds=0.5
                 )
@@ -743,7 +840,7 @@ def main() -> int:
                     ai_text, ai_ok = shell.run(
                         "sdbg_ai all", ai_expected, 20.0, settle_seconds=1.0
                     )
-            raw = load_text + solve_text + info_text
+            raw = load_text + mode_text + solve_text + info_text
             (args.output / f"{index + 1}.txt").write_text(raw, encoding="utf-8")
             if args.capture_ai:
                 (args.output / f"{index + 1}.ai.txt").write_text(
@@ -767,6 +864,15 @@ def main() -> int:
                 active_boxes = ai_active_boxes
             item = {
                 "index": index,
+                "map_digest": (
+                    reference_v3["map_digests"].get(str(index))
+                    if reference_v3 is not None else None
+                ),
+                "mode": args.mode if reference_v3 is not None else None,
+                "blast_radius": (
+                    args.blast_radius if reference_v3 is not None else None
+                ),
+                "mode_ok": mode_ok,
                 "load_ok": load_ok,
                 "solve_ended": solve_ok,
                 "info_ok": info_ok,
@@ -817,7 +923,7 @@ def main() -> int:
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     return 0 if all(
-        item["solve_ended"] and item["solved"] == "YES" and
+        item["mode_ok"] and item["solve_ended"] and item["solved"] == "YES" and
         item["active_boxes_final"] == 0 and
         not item["abnormal_markers"] and
         item["car_box_overlap_count"] == 0 and

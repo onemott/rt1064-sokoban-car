@@ -4,14 +4,166 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
+import hashlib
+import re
 from collections import defaultdict
 from pathlib import Path
 
 
 CANONICAL_FORMAT = "delimited-v3"
+REFERENCE_SCHEMA = "fast_solve-reference-v3"
 DEFAULT_MAX_ELAPSED_MS = 8000
 STABLE_FIELDS = ("frames", "moves", "ai_sha256", "vehicle_grid_distance")
+MAP_ENTRY_RE = re.compile(
+    r"\{\s*\"(?P<name>map_\d+)\"\s*,(?P<body>.*?)\n\s*\},",
+    re.S,
+)
+STRING_LITERAL_RE = re.compile(r'"(?:\\.|[^"\\])*"')
+HEX64_RE = re.compile(r"^[0-9A-Fa-f]{64}$")
+
+
+class RecordBatch(list[dict[str, object]]):
+    """Records loaded from one or more summaries, with their v3 identity."""
+
+    def __init__(
+        self,
+        records: list[dict[str, object]],
+        reference_metadata: dict[str, object] | None = None,
+    ) -> None:
+        super().__init__(records)
+        self.reference_metadata = reference_metadata
+
+
+def map_registry_metadata(path: Path) -> dict[str, object]:
+    """Decode the SDBG map literals and return byte-level registry digests."""
+    text = path.read_text(encoding="utf-8", errors="strict")
+    entries: list[tuple[str, bytes]] = []
+    for match in MAP_ENTRY_RE.finditer(text):
+        name = match.group("name")
+        literals = STRING_LITERAL_RE.findall(match.group("body"))
+        if not literals:
+            continue
+        try:
+            value = "".join(ast.literal_eval(literal) for literal in literals)
+        except (SyntaxError, ValueError) as error:
+            raise ValueError(f"{path}: invalid C string for {name}: {error}") from error
+        entries.append((name, value.encode("utf-8")))
+
+    if not entries:
+        raise ValueError(f"{path}: no map_N string entries found")
+    names = [name for name, _ in entries]
+    if len(names) != len(set(names)):
+        raise ValueError(f"{path}: duplicate map names in registry")
+
+    digest_parts = []
+    map_digests: dict[str, str] = {}
+    for name, value in entries:
+        index = name.split("_", 1)[1]
+        map_digests[index] = hashlib.sha256(value).hexdigest().upper()
+        digest_parts.append(name.encode("ascii") + b"\0" + value)
+    return {
+        "map_count": len(entries),
+        "map_digests": map_digests,
+        "map_registry_sha256": hashlib.sha256(b"".join(digest_parts)).hexdigest().upper(),
+    }
+
+
+def _validate_reference_metadata(
+    metadata: object, path: Path,
+    expected_registry_sha256: str | None = None,
+) -> dict[str, object]:
+    if not isinstance(metadata, dict):
+        raise ValueError(f"{path}: reference_v3 metadata is required")
+    if metadata.get("schema") != REFERENCE_SCHEMA:
+        raise ValueError(f"{path}: reference_v3 schema is invalid")
+    required = (
+        "map_registry_sha256", "map_count", "map_digests", "mode",
+        "blast_radius", "solver_commit", "solver_tree", "config_sha256",
+        "axf_sha256",
+    )
+    missing = [field for field in required if field not in metadata]
+    if missing:
+        raise ValueError(f"{path}: reference_v3 missing {', '.join(missing)}")
+    if (
+        not isinstance(metadata["map_registry_sha256"], str)
+        or not HEX64_RE.fullmatch(metadata["map_registry_sha256"])
+    ):
+        raise ValueError(f"{path}: map_registry_sha256 must be a SHA-256 digest")
+    if expected_registry_sha256 and metadata["map_registry_sha256"] != expected_registry_sha256:
+        raise ValueError(
+            f"{path}: map registry digest differs from current source "
+            f"({metadata['map_registry_sha256']} != {expected_registry_sha256})"
+        )
+    if not isinstance(metadata["map_count"], int) or metadata["map_count"] != 47:
+        raise ValueError(f"{path}: reference_v3 map_count must be 47")
+    if metadata["mode"] not in ("Classic", "Semantic", "Bomb"):
+        raise ValueError(f"{path}: reference_v3 mode must be Classic/Semantic/Bomb")
+    if not isinstance(metadata["blast_radius"], int) or metadata["blast_radius"] < 0:
+        raise ValueError(f"{path}: reference_v3 blast_radius is invalid")
+    for field in ("solver_commit", "solver_tree"):
+        if not isinstance(metadata[field], str) or not metadata[field]:
+            raise ValueError(f"{path}: reference_v3 {field} is invalid")
+    for field in ("config_sha256", "axf_sha256"):
+        if (
+            not isinstance(metadata[field], str)
+            or not HEX64_RE.fullmatch(metadata[field])
+        ):
+            raise ValueError(f"{path}: reference_v3 {field} must be a SHA-256 digest")
+    map_digests = metadata["map_digests"]
+    expected_indices = {str(index) for index in range(47)}
+    if (
+        not isinstance(map_digests, dict)
+        or set(map_digests) != expected_indices
+        or any(
+            not isinstance(value, str) or not HEX64_RE.fullmatch(value)
+            for value in map_digests.values()
+        )
+    ):
+        raise ValueError(f"{path}: reference_v3 map_digests must contain 47 entries")
+    return metadata
+
+
+def _validate_record_metadata(
+    record: dict[str, object], metadata: dict[str, object], path: Path
+) -> None:
+    index = record.get("index")
+    if not isinstance(index, int) or not 0 <= index < 47:
+        raise ValueError(f"{path}: reference_v3 record index must be in 0..46")
+    expected_digest = metadata["map_digests"][str(index)]
+    if record.get("map_digest") != expected_digest:
+        raise ValueError(
+            f"{path}: map_{index} map_digest differs from reference_v3 metadata"
+        )
+    for field in ("mode", "blast_radius"):
+        if record.get(field) != metadata[field]:
+            raise ValueError(
+                f"{path}: map_{index} {field} differs from reference_v3 metadata"
+            )
+
+
+def _reference_compatibility_errors(
+    candidate_metadata: dict[str, object] | None,
+    reference_metadata: dict[str, object] | None,
+) -> list[str]:
+    if candidate_metadata is None and reference_metadata is None:
+        return []
+    if candidate_metadata is None or reference_metadata is None:
+        return ["candidate and reference summaries must both contain reference_v3"]
+
+    errors: list[str] = []
+    for field in (
+        "map_registry_sha256",
+        "map_count",
+        "map_digests",
+        "mode",
+        "blast_radius",
+        "config_sha256",
+    ):
+        if candidate_metadata[field] != reference_metadata[field]:
+            errors.append(f"reference_v3 {field} differs between candidate and reference")
+    return errors
 
 
 def _validate_record(
@@ -25,6 +177,7 @@ def _validate_record(
     errors: list[str] = []
     for field in (
         "load_ok",
+        "mode_ok",
         "solve_ended",
         "info_ok",
         "ai_ok",
@@ -163,6 +316,13 @@ def validate_acceptance(
 ) -> list[str]:
     errors = validate_records(candidate_records, max_elapsed_ms)
 
+    errors.extend(
+        _reference_compatibility_errors(
+            getattr(candidate_records, "reference_metadata", None),
+            getattr(reference_records, "reference_metadata", None),
+        )
+    )
+
     if not reference_records:
         errors.append("reference summary is required for route acceptance")
         return errors
@@ -185,10 +345,25 @@ def _load_json_object(path: Path, artifact: str) -> dict[str, object]:
     return data
 
 
-def load_records(paths: list[Path]) -> list[dict[str, object]]:
+def load_records(
+    paths: list[Path], map_source: Path | None = None
+) -> RecordBatch:
     records: list[dict[str, object]] = []
+    metadata: dict[str, object] | None = None
+    expected_registry_sha256 = None
+    if map_source is not None:
+        expected_registry_sha256 = map_registry_metadata(map_source)[
+            "map_registry_sha256"
+        ]
     for path in paths:
         data = _load_json_object(path, "summary")
+        summary_metadata = _validate_reference_metadata(
+            data.get("reference_v3"), path, expected_registry_sha256
+        )
+        if metadata is None:
+            metadata = summary_metadata
+        elif summary_metadata != metadata:
+            raise ValueError(f"{path}: reference_v3 metadata differs between summary files")
         actual_format = data.get("ai_canonical_format")
         if actual_format != CANONICAL_FORMAT:
             raise ValueError(
@@ -200,8 +375,12 @@ def load_records(paths: list[Path]) -> list[dict[str, object]]:
             not isinstance(record, dict) for record in maps
         ):
             raise ValueError(f"{path}: summary maps must be a list of objects")
+        for record in maps:
+            _validate_record_metadata(record, summary_metadata, path)
         records.extend(maps)
-    return records
+    if metadata is None:
+        raise ValueError("at least one summary is required")
+    return RecordBatch(records, metadata)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -213,14 +392,21 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--max-elapsed-ms", type=int, default=DEFAULT_MAX_ELAPSED_MS
     )
+    parser.add_argument(
+        "--map-source", type=Path, default=Path("Project/CODE/maps.h")
+    )
     return parser
 
 
 def main() -> int:
     args = build_parser().parse_args()
     try:
-        records = load_records(args.summary)
-        references = load_records(args.compare_summary) if args.compare_summary else []
+        records = load_records(args.summary, args.map_source)
+        references = (
+            load_records(args.compare_summary, args.map_source)
+            if args.compare_summary
+            else []
+        )
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"FAIL: {error}")
         return 1

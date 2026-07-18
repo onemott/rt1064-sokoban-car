@@ -13,6 +13,7 @@ def make_record(index, elapsed_ms, frames, moves, ai_sha256, distance):
     return {
         "index": index,
         "load_ok": True,
+        "mode_ok": True,
         "solve_ended": True,
         "info_ok": True,
         "ai_ok": True,
@@ -40,6 +41,23 @@ def passing_records():
         make_record(205, 1050, 72, 71, "B" * 64, 103),
         make_record(307, 450, 64, 63, "C" * 64, 130),
     ]
+
+
+def reference_metadata(
+    *, mode="Semantic", blast_radius=1, config_sha256="C" * 64
+):
+    return {
+        "schema": verify_fast_solve.REFERENCE_SCHEMA,
+        "map_registry_sha256": "B" * 64,
+        "map_count": 47,
+        "map_digests": {str(index): f"{index + 1:064x}" for index in range(47)},
+        "mode": mode,
+        "blast_radius": blast_radius,
+        "solver_commit": "commit-under-test",
+        "solver_tree": "tree-under-test",
+        "config_sha256": config_sha256,
+        "axf_sha256": "A" * 64,
+    }
 
 
 def make_ai_replay(box_token, car_from=(2, 2), car_to=(2, 3)):
@@ -87,6 +105,19 @@ def write_json(directory, name, data):
 
 
 class CaptureTests(unittest.TestCase):
+    def test_v3_map_registry_has_47_exactly_indexed_maps(self):
+        source = Path("Project/CODE/maps.h")
+        verifier_metadata = verify_fast_solve.map_registry_metadata(source)
+        capture_metadata = sdbg_capture.map_registry_metadata(source)
+        self.assertEqual(verifier_metadata, capture_metadata)
+        self.assertEqual(verifier_metadata["map_count"], 47)
+        self.assertEqual(
+            set(verifier_metadata["map_digests"]),
+            {str(index) for index in range(47)},
+        )
+        for index in (5, 11, 36):
+            self.assertRegex(verifier_metadata["map_digests"][str(index)], r"^[0-9A-F]{64}$")
+
     def test_exposes_generic_vehicle_distance_metric(self):
         self.assertTrue(hasattr(sdbg_capture, "total_vehicle_grid_distance"))
 
@@ -2295,7 +2326,14 @@ class VerificationTests(unittest.TestCase):
         )
 
     def test_loaders_accept_only_delimited_v3_route_artifacts(self):
-        records = passing_records()
+        metadata = reference_metadata()
+        records = []
+        for index in range(3):
+            record = make_record(index, 120, 42, 41, "A" * 64, 55)
+            record["map_digest"] = metadata["map_digests"][str(index)]
+            record["mode"] = metadata["mode"]
+            record["blast_radius"] = metadata["blast_radius"]
+            records.append(record)
         self.assertEqual(sdbg_capture.AI_CANONICAL_FORMAT, "delimited-v3")
         self.assertEqual(verify_fast_solve.CANONICAL_FORMAT, "delimited-v3")
         with tempfile.TemporaryDirectory() as directory:
@@ -2304,10 +2342,46 @@ class VerificationTests(unittest.TestCase):
                 "summary.json",
                 {
                     "ai_canonical_format": "delimited-v3",
+                    "reference_v3": metadata,
                     "maps": records,
                 },
             )
             self.assertEqual(verify_fast_solve.load_records([summary]), records)
+
+    def test_load_records_rejects_missing_or_mismatched_v3_identity(self):
+        metadata = reference_metadata()
+        record = make_record(0, 120, 42, 41, "A" * 64, 55)
+        record.update(
+            map_digest=metadata["map_digests"]["0"],
+            mode=metadata["mode"],
+            blast_radius=metadata["blast_radius"],
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            base = {
+                "ai_canonical_format": "delimited-v3",
+                "reference_v3": metadata,
+                "maps": [record],
+            }
+            missing = dict(base)
+            missing.pop("reference_v3")
+            wrong_digest = json.loads(json.dumps(base))
+            wrong_digest["maps"][0]["map_digest"] = "F" * 64
+            for name, data in (("missing.json", missing), ("digest.json", wrong_digest)):
+                with self.subTest(name=name):
+                    with self.assertRaises(ValueError):
+                        verify_fast_solve.load_records([write_json(directory, name, data)])
+
+    def test_acceptance_rejects_v3_mode_radius_and_config_mismatch(self):
+        records = passing_records()
+        candidate = verify_fast_solve.RecordBatch(records, reference_metadata())
+        reference = verify_fast_solve.RecordBatch(
+            records,
+            reference_metadata(mode="Bomb", blast_radius=0, config_sha256="D" * 64),
+        )
+        errors = verify_fast_solve.validate_acceptance(candidate, reference)
+        self.assertTrue(any("reference_v3 mode" in error for error in errors))
+        self.assertTrue(any("reference_v3 blast_radius" in error for error in errors))
+        self.assertTrue(any("reference_v3 config_sha256" in error for error in errors))
 
     def test_load_records_rejects_wrong_format_and_shape(self):
         with tempfile.TemporaryDirectory() as directory:
