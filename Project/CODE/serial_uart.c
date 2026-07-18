@@ -671,6 +671,7 @@ extern void semantic_solve_openmv_path(const char* map_16x12);
 extern void semantic_preview_map_openmv_wifi(const char* map_16x12);
 extern void semantic_update_map_cache(const char* map_data);
 extern void semantic_init_solver_position_from_map(const char* map_data);
+extern int semantic_reanchor_map_player_from_abs_grid(int row_g0, int col_g0);
 extern int semantic_auto_solve_is_enabled(void);
 extern int semantic_manual_is_enabled(void);
 extern void semantic_manual_on_wait_map(void);
@@ -2346,7 +2347,24 @@ static StartZoneSolverPoseStatus start_zone_prepare_solver_pose_from_snapshot(
        if (age_ms_out != RT_NULL) {
            *age_ms_out = age_ms;
        }
-       return START_ZONE_SOLVER_POSE_GRID_MISMATCH;
+       if (!semantic_reanchor_map_player_from_abs_grid(snapshot->car_row,
+                                                       snapshot->car_col)) {
+           LOG_I("[START-HANDOFF] MAP@/ABS mismatch cannot reanchor map_g0=(%d,%d) abs_g0=(%d,%d)\n",
+                      g_start_zone_map_player_row_g0,
+                      g_start_zone_map_player_col_g0,
+                      snapshot->car_row,
+                      snapshot->car_col);
+           return START_ZONE_SOLVER_POSE_SYNC_FAILED;
+       }
+       g_start_zone_map_player_row_g0 = snapshot->car_row;
+       g_start_zone_map_player_col_g0 = snapshot->car_col;
+       s_start_diag_last_map_g1_row = snapshot->car_row + 1;
+       s_start_diag_last_map_g1_col = snapshot->car_col + 1;
+       LOG_I("[START-HANDOFF] MAP@/ABS mismatch recovered map_g0=(%d,%d) -> abs_g0=(%d,%d), keep map and start\n",
+                  g_start_zone_map_player_row_g0,
+                  g_start_zone_map_player_col_g0,
+                  snapshot->car_row,
+                  snapshot->car_col);
    }
    if (!start_zone_seed_pose_from_abs_snapshot(snapshot, reason_tag)) {
        return START_ZONE_SOLVER_POSE_SYNC_FAILED;

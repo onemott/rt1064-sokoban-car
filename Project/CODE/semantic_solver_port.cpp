@@ -18725,6 +18725,56 @@ extern "C" void semantic_init_solver_position_from_map(const char* map_data) {
     }
 }
 
+extern "C" int semantic_reanchor_map_player_from_abs_grid(int row_g0, int col_g0) {
+    char* old_player = NULL;
+    char* target_cell = NULL;
+    int row = 0;
+    int col = 0;
+    char* p = openmv_map_cache;
+
+    if (openmv_map_cache[0] == '\0' ||
+        row_g0 < 0 || row_g0 >= 12 ||
+        col_g0 < 0 || col_g0 >= 16) {
+        return 0;
+    }
+
+    while (*p) {
+        if (*p == '\n') {
+            row++;
+            col = 0;
+        } else if (*p != '\r') {
+            if (*p == '@') {
+                old_player = p;
+            }
+            if (row == row_g0 && col == col_g0) {
+                target_cell = p;
+            }
+            col++;
+        }
+        p++;
+    }
+
+    if (target_cell == NULL ||
+        *target_cell == '#' ||
+        *target_cell == '.' ||
+        (*target_cell >= '0' && *target_cell <= '9') ||
+        (*target_cell >= 'A' && *target_cell <= 'J') ||
+        *target_cell == '$' ||
+        *target_cell == '*') {
+        return 0;
+    }
+
+    if (old_player != NULL) {
+        *old_player = '-';
+    }
+    *target_cell = '@';
+    semantic_init_solver_position_from_map(openmv_map_cache);
+    wifi_spi_send_map(openmv_map_cache);
+    SDBG_LOG("[START-HANDOFF] map @ reanchored to ABS derived grid g0=(%d,%d)\n",
+             row_g0, col_g0);
+    return 1;
+}
+
 extern "C" int semantic_send_check_now(void) {
     int check_row = -1;
     int check_col = -1;

@@ -32,6 +32,28 @@
   AXF SHA-256=`A68A4BD8DD90E1F9D9E22E8E39B61E5955D92038844E15BD715626BD02322ACC`，
   与视觉脚本修改前完全一致。
 
+## 地图 @ 与 ABS 派生格不一致的发车兜底 - 2026-07-18
+
+### Fixed
+
+- fresh ABS 的四舍五入派生格偶发与地图 `@` 不一致时，在语义求解器缓存中把旧 `@`
+  重定位到 ABS 派生格，同时同步求解器离散起点和 WiFi 地图显示。
+- 重定位成功后直接用同一帧 1 基连续 ABS 播种 `current_position` / `PoseObserver` 并启动，
+  不请求 `REMAP` 或重取图；自动、普通 KEY4、stepwise KEY4 共用同一分支。
+
+### Preserved
+
+- 只有普通地面格可被重定位；墙、箱、目标或无效缓存仍走原有停车、`MAP_READY` 重试和
+  30 秒安全边界，避免兜底破坏地图结构。
+- 未修改 ABS 协议、坐标精度、运动参数、PID、profile、发车方向或视觉脚本。
+
+### Verification
+
+- `openartplus_map/main.py` AST 语法检查通过并保持 CRLF。
+- ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 全量 Rebuild：
+  `Code=501732, RO=30316, RW=1116, ZI=8924068`，`0 Error(s), 0 Warning(s)`；
+  AXF SHA-256=`8FAE9E84841D025CE3815072E62CBE5EF19059E8E447F58EEE0D463D6A178553`。
+
 ## 视觉引导段前 ABS 连续判稳 - 2026-07-17
 
 ### Changed

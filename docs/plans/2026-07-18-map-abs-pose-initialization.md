@@ -4,7 +4,7 @@
 
 **Goal:** Keep the character-map player cell as solver-only state and seed the physical pose exactly from a fresh, map-consistent continuous ABS snapshot before every formal solve.
 
-**Architecture:** Map parsing becomes side-effect free with respect to `current_position` and `PoseObserver`. The start-zone handoff owns the accepted map player cell, requires a later fresh ABS snapshot whose MCU-derived cell matches that player cell, and then performs the only pre-solver physical pose reset. Automatic mode waits within the existing 30-second bound; manual KEY4 rejects immediately and remains retryable when the gate is not ready.
+**Architecture:** Map parsing becomes side-effect free with respect to `current_position` and `PoseObserver`. The start-zone handoff owns the accepted map player cell and requires a later fresh ABS snapshot. When the MCU-derived cell matches the accepted `@`, the existing path is used; on an otherwise valid mismatch, the cached map `@` is reanchored to the ABS-derived cell, the solver discrete start is synchronized, and the same continuous ABS snapshot performs the only pre-solver physical pose reset. Automatic mode no longer re-takes a valid map for this recoverable mismatch; manual KEY4 uses the same fallback.
 
 **Tech Stack:** RT1064, RT-Thread, C/C++, ARMCLANG V6.24, Keil MDK, UART8 MAP/ABS protocol.
 
@@ -66,9 +66,9 @@ Add start-zone-owned 0-based row/column, validity, and ABS sequence-floor state.
 
 Expose a small `StartZoneSolverPoseStatus` API in `serial_uart.h`. The API reads a committed ABS snapshot, requires it to be newer than the accepted-map floor, applies the existing freshness checks, verifies `snapshot.car_row/car_col` against the accepted map cell, and calls `set_current_position_from_abs_grid()` only on success.
 
-**Step 3: Gate automatic solve startup**
+**Step 3: Gate automatic solve startup and recover a valid mismatch**
 
-In `start_zone_wait_fresh_abs_and_solve_thread_entry()`, consume each new ABS sequence once. Start `solve_now()` only after the cell-consistency check succeeds. On persistent mismatch or missing ABS, reuse the existing 30-second limit, remain stopped, and request a new map instead of opening an odometry path from a fabricated grid center.
+In `start_zone_wait_fresh_abs_and_solve_thread_entry()`, consume each new ABS sequence once. Start `solve_now()` only after the ABS freshness check succeeds. If its rounded derived cell differs from the accepted map `@`, rewrite only the cached player marker through the semantic solver owner, preserve all walls/boxes/targets, synchronize the solver discrete start, and continue with the same continuous ABS pose seed without a new camera map request. Missing/stale ABS, an invalid cache, or a wall target remain on the existing 30-second safe retry/reacquire path.
 
 **Step 4: Preserve the NOMAP fallback explicitly**
 
@@ -127,6 +127,7 @@ Confirm no motion parameter, coefficient, profile, PID, correction, maximum, por
 - [ ] Helper selection: no profile, bucket, direction, or virtual-heading helper changes.
 - [ ] Global residue: accepted-map cell and sequence-floor state are cleared on every restart/failure/reacquire boundary.
 - [ ] Flow symmetry: automatic, stepwise manual, and normal manual starts all apply the same readiness contract before solve; NOMAP alone retains its explicit fallback.
+- [ ] Mismatch fallback: automatic and both manual KEY4 paths reanchor only the cached `@`, use the same continuous ABS frame for pose seeding, and do not request `REMAP` for a recoverable mismatch.
 
 **Step 4: Build the only Keil target**
 
