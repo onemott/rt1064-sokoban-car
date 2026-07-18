@@ -660,15 +660,18 @@ static void dbg_ai_print_frame_line(int frame_idx)
 
 static void dbg_ai_print_header(void)
 {
-    rt_kprintf("[SDBG_AI] schema=v1 coords=g0(row,col) map=%d:%s solved=%d solving=%d frames=%d moves=%d idx=%d truncated=%d\n",
+    uint32_t planned_grid_distance =
+        (dbg_frame_count > 0)
+            ? dbg_frames[dbg_frame_count - 1].planned_grid_distance
+            : 0u;
+    rt_kprintf("[SDBG_AI] schema=v2 map=%d:%s solved=%d frames=%d moves=%d truncated=%d planned_grid_distance=%u\n",
                dbg_loaded_map,
                (dbg_loaded_map >= 0) ? map_table[dbg_loaded_map].name : "none",
                dbg_solved ? 1 : 0,
-               dbg_solving ? 1 : 0,
                dbg_frame_count,
                (dbg_frame_count > 0) ? (dbg_frame_count - 1) : 0,
-               dbg_frame_idx,
-               dbg_frames_truncated ? 1 : 0);
+               dbg_frames_truncated ? 1 : 0,
+               (unsigned int)planned_grid_distance);
 }
 
 static void dbg_build_snapshot_frame(SolverReplayFrame* frame)
@@ -819,7 +822,8 @@ static bool dbg_parse_and_snapshot(int map_idx)
 
     SemanticSolver* solver = new (mem) SemanticSolver(map_str);
     solver->dry_run = true;
-        solver->debug_stats = true;  /* sdbg 专用：打印 subtask 统计到串口 */
+    solver->dry_run_mode_override = solver->game_mode;
+    solver->debug_stats = true;  /* sdbg 专用：打印 subtask 统计到串口 */
 
     dbg_save_snapshot(solver);
 
@@ -847,7 +851,8 @@ static void dbg_solve_thread_entry(void* param)
 
     SemanticSolver* solver = new (mem) SemanticSolver(map_str);
     solver->dry_run = true;
-        solver->debug_stats = true;  /* sdbg 专用：打印 subtask 统计到串口 */
+    solver->dry_run_mode_override = solver->game_mode;
+    solver->debug_stats = true;  /* sdbg 专用：打印 subtask 统计到串口 */
 
     /* Save snapshot (in case user did not sdbg_load first) */
     dbg_save_snapshot(solver);

@@ -2120,6 +2120,7 @@ SemanticSolver::SemanticSolver(const char* map_str) {
     
     // game_mode already captured before mapping setup.
     dry_run = false;
+    dry_run_mode_override = -1;
     debug_stats = false;
     last_subtask_deadlock_prunes = 0;
     last_subtask_deadlock_box = point(-1, -1);
@@ -16860,12 +16861,21 @@ void SemanticSolver::solve_impl() {
     // dry_run/SDBG has no round-transition semantics, so preserve map-truth
     // mode selection there and use the round counter only for real runs.
     if (dry_run) {
-        bool has_semantic_id = dry_run_map_has_semantic_truth();
-        game_mode = has_semantic_id ? GAME_MODE_SEMANTIC : GAME_MODE_CLASSIC;
-        SDBG_LOG("[PHASE0-SKIP] dry_run map truth => mode=%s\n",
-                 game_mode_name(game_mode));
-        solver_log("Phase 0 SKIPPED (dry_run map truth). Mode=%s",
-                   game_mode_name(game_mode));
+        if (dry_run_mode_override >= GAME_MODE_CLASSIC &&
+            dry_run_mode_override <= GAME_MODE_BOMB) {
+            game_mode = dry_run_mode_override;
+            SDBG_LOG("[PHASE0-SKIP] dry_run forced => mode=%s\n",
+                     game_mode_name(game_mode));
+            solver_log("Phase 0 SKIPPED (dry_run forced). Mode=%s",
+                       game_mode_name(game_mode));
+        } else {
+            bool has_semantic_id = dry_run_map_has_semantic_truth();
+            game_mode = has_semantic_id ? GAME_MODE_SEMANTIC : GAME_MODE_CLASSIC;
+            SDBG_LOG("[PHASE0-SKIP] dry_run map truth => mode=%s\n",
+                     game_mode_name(game_mode));
+            solver_log("Phase 0 SKIPPED (dry_run map truth). Mode=%s",
+                       game_mode_name(game_mode));
+        }
     } else {
         game_mode = (g_auto_run_count == 0) ? GAME_MODE_CLASSIC : GAME_MODE_SEMANTIC;
         SDBG_LOG("[PHASE0-SKIP] auto_run_count=%d => mode=%s\n",

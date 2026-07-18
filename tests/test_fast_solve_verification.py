@@ -173,11 +173,11 @@ class CaptureTests(unittest.TestCase):
             "frame.planned_grid_distance = committed_grid_distance_total;", source
         )
         self.assertIn("committed_grid_distance_total +=", source)
-        # The integration keeps the competition default SDBG gate off.  The
-        # replay distance is still produced by the firmware, but the debug
-        # wire printer is compiled out with the gate.
-        self.assertNotIn("[SDBG_AI] schema=v2", solver_debug)
-        self.assertNotIn("planned_grid_distance=%u", solver_debug)
+        self.assertIn("[SDBG_AI] schema=v2", solver_debug)
+        self.assertIn("planned_grid_distance=%u", solver_debug)
+        self.assertIn("solver->dry_run_mode_override = solver->game_mode;", solver_debug)
+        self.assertIn("dry_run_mode_override = -1;", source)
+        self.assertIn("game_mode = dry_run_mode_override;", source)
 
     def test_firmware_v2_header_fits_the_rt_kprintf_line_buffer(self):
         solver_debug = Path("Project/CODE/solver_debug.cpp").read_text(
@@ -187,8 +187,7 @@ class CaptureTests(unittest.TestCase):
             r'rt_kprintf\("([^"\n]*\[SDBG_AI\] schema=v2[^"\n]*)"',
             solver_debug,
         )
-        self.assertIsNone(header)
-        return
+        self.assertIsNotNone(header)
         wire_format = header.group(1)
         self.assertLess(len(wire_format), 120)
         self.assertNotIn("coords=", wire_format)

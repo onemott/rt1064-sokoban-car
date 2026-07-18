@@ -570,6 +570,7 @@ public:
     int game_mode;
 
     bool dry_run;    // dry-run mode: skip all hardware interaction, keep planning logic
+    int dry_run_mode_override; // -1=map truth; 0/1/2=explicit SDBG matrix mode
     bool debug_stats; // sdbg 专用：打印 subtask iters/max_open 统计到串口；默认 false 不加负担
     uint32_t total_start_tick; // Includes construction and map parsing.
     int last_subtask_deadlock_prunes; // 最近一次 subtask 中被死锁剪枝的扩展数
