@@ -986,6 +986,68 @@ class CaptureTests(unittest.TestCase):
             "!is_bomb_task && s_use_vehicle_box_route_cost", source
         )
 
+    def test_monotone_candidate_branch_bound_is_admissible_and_vehicle_only(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        chooser = re.search(
+            r"auto\s+choose_monotone_three_segment_candidate\s*=\s*"
+            r"\[&\]\(int\s+incumbent_score,\s*int\s+incumbent_turns\)"
+            r"\s*->\s*SubtaskResult\s*\{.*?"
+            r"(?=\n\s*auto\s+try_alternating_tail_rewrite)",
+            source,
+            re.S,
+        )
+
+        self.assertIsNotNone(chooser)
+        body = chooser.group(0)
+        self.assertIn("int best_score = incumbent_score;", body)
+        self.assertIn("int best_turns = incumbent_turns;", body)
+        self.assertIn("int lower_bound =", body)
+        self.assertRegex(
+            body,
+            r"if\s*\(use_vehicle_route_cost\s*&&\s*"
+            r"lower_bound\s*>\s*best_score\)\s*return;",
+        )
+        self.assertNotRegex(body, r"lower_bound\s*>=\s*best_score")
+        self.assertLess(
+            body.index("lower_bound > best_score"),
+            body.index("build_segment_push_candidate"),
+        )
+        self.assertRegex(
+            source,
+            r"choose_monotone_three_segment_candidate\s*\(\s*"
+            r"result_score\s*,\s*result_turns\s*\)",
+        )
+
+    def test_fixed_push_segment_skips_zero_length_walk_bfs(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        builder = re.search(
+            r"auto\s+build_segment_push_candidate\s*=\s*\[&\].*?"
+            r"(?=\n\s*auto\s+choose_monotone_three_segment_candidate)",
+            source,
+            re.S,
+        )
+
+        self.assertIsNotNone(builder)
+        body = builder.group(0)
+        self.assertIn("if (!(sim_player == push_pos))", body)
+        guard = body.index("if (!(sim_player == push_pos))")
+        bfs = body.index("bfs_path(sim_player, push_pos")
+        push = body.index("Action push;")
+        self.assertLess(guard, bfs)
+        self.assertLess(bfs, push)
+        guarded_walk = re.search(
+            r"if\s*\(!\(sim_player\s*==\s*push_pos\)\)\s*\{.*?"
+            r"bfs_path\(sim_player,\s*push_pos,\s*segment_obstacles_scratch\).*?"
+            r"\n\s*\}",
+            body,
+            re.S,
+        )
+        self.assertIsNotNone(guarded_walk)
+
     def test_dynamic_dependency_and_enroute_observation_are_generic(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"

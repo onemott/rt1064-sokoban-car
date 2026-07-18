@@ -5040,21 +5040,23 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 }
                 if (dl_for_target[next_box.x][next_box.y]) return false;
 
-                segment_obstacles_scratch.clear();
-                for (int oi = 0; oi < other_boxes.size; ++oi) {
-                    segment_obstacles_scratch.push_back(other_boxes[oi]);
-                }
-                segment_obstacles_scratch.push_back(sim_box);
-                SimpleVector<point> walk =
-                    bfs_path(sim_player, push_pos, segment_obstacles_scratch);
-                if (walk.empty()) return false;
-                for (int wi = 1; wi < walk.size; ++wi) {
-                    Action move;
-                    move.type = ActionType::MOVE;
-                    move.pos = walk[wi];
-                    move.box_char = 0;
-                    move.player_to = point();
-                    segment_actions_scratch.push_back(move);
+                if (!(sim_player == push_pos)) {
+                    segment_obstacles_scratch.clear();
+                    for (int oi = 0; oi < other_boxes.size; ++oi) {
+                        segment_obstacles_scratch.push_back(other_boxes[oi]);
+                    }
+                    segment_obstacles_scratch.push_back(sim_box);
+                    SimpleVector<point> walk =
+                        bfs_path(sim_player, push_pos, segment_obstacles_scratch);
+                    if (walk.empty()) return false;
+                    for (int wi = 1; wi < walk.size; ++wi) {
+                        Action move;
+                        move.type = ActionType::MOVE;
+                        move.pos = walk[wi];
+                        move.box_char = 0;
+                        move.player_to = point();
+                        segment_actions_scratch.push_back(move);
+                    }
                 }
 
                 Action push;
@@ -5075,10 +5077,11 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         return true;
     };
 
-    auto choose_monotone_three_segment_candidate = [&]() -> SubtaskResult {
+    auto choose_monotone_three_segment_candidate =
+        [&](int incumbent_score, int incumbent_turns) -> SubtaskResult {
         SubtaskResult best = {false, 0, -1, point(), SimpleVector<Action>(0), point()};
-        int best_score = CLASSIC_INF_COST;
-        int best_turns = CLASSIC_INF_COST;
+        int best_score = incumbent_score;
+        int best_turns = incumbent_turns;
 
         auto dir_from_delta = [](int delta, bool row_axis) -> int {
             if (row_axis) return (delta < 0) ? 0 : 1;
@@ -5101,6 +5104,24 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 }
             }
             if (count <= 0 || count > 3) return;
+
+            int lower_bound = 0;
+            point bound_box = start_pos;
+            point bound_player = player;
+            const int bound_dr[4] = {-1, 1, 0, 0};
+            const int bound_dc[4] = {0, 0, -1, 1};
+            for (int si = 0; si < count; ++si) {
+                const int d = dirs[si];
+                point push_pos(bound_box.x - bound_dr[d],
+                               bound_box.y - bound_dc[d]);
+                lower_bound += heuristic(bound_player, push_pos) + lens[si];
+                bound_player = point(
+                    bound_box.x + bound_dr[d] * (lens[si] - 1),
+                    bound_box.y + bound_dc[d] * (lens[si] - 1));
+                bound_box = point(bound_box.x + bound_dr[d] * lens[si],
+                                  bound_box.y + bound_dc[d] * lens[si]);
+            }
+            if (use_vehicle_route_cost && lower_bound > best_score) return;
 
             SubtaskResult cand =
                 {false, 0, -1, point(), SimpleVector<Action>(0), point()};
@@ -5280,14 +5301,16 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             start_pos.x != target_pos.x &&
             start_pos.y != target_pos.y &&
             result_turns > 1) {
-            SubtaskResult monotone3 = choose_monotone_three_segment_candidate();
+            int result_score = use_vehicle_route_cost
+                             ? score_vehicle_grid_distance(result.path)
+                             : score_box_subtask_result(result, start_pos, target_pos);
+            SubtaskResult monotone3 =
+                choose_monotone_three_segment_candidate(result_score,
+                                                         result_turns);
             if (monotone3.success) {
                 int monotone_score = use_vehicle_route_cost
                                    ? score_vehicle_grid_distance(monotone3.path)
                                    : score_box_subtask_result(monotone3, start_pos, target_pos);
-                int result_score = use_vehicle_route_cost
-                                 ? score_vehicle_grid_distance(result.path)
-                                 : score_box_subtask_result(result, start_pos, target_pos);
                 int monotone_turns = use_vehicle_route_cost
                                    ? score_vehicle_turns(monotone3.path)
                                    : count_action_push_turns(monotone3.path);
