@@ -31,7 +31,7 @@ IS_RELEASE_MODE = (SCRIPT_NAME == "main.py")
 ENABLE_DEBUG_LOG = not IS_RELEASE_MODE
 ENABLE_DEBUG_DRAW = not IS_RELEASE_MODE
 ENABLE_DEBUG_DIAG = not IS_RELEASE_MODE
-ENABLE_ABS_LOG = True
+ENABLE_ABS_LOG = False
 # 是否在 OpenMV IDE 打印 [ABS] 逐帧定位日志
 
 # ============================================================================================
