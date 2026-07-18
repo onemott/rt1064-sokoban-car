@@ -2185,7 +2185,8 @@ static void start_zone_handoff_enter_wait_map_after_stop(const char* reason,
    if (restart_map_after_stop != 0u) {
        req_map_target = 0;
        openmv_send_remap();
-       rt_thread_mdelay(200);
+       // 2026-07-18: 原 mdelay(200) 移除。相机端 score 积累(2-3帧 commit)是真门控,
+       // 200ms 冗余; REQ:MAP 100ms->50ms 轮询兜底, 相机未就绪时最坏多等 1 周期即获响应。
        openmv_request_map();
    }
 }
@@ -2902,8 +2903,8 @@ static void openmv_map_thread_entry(void* parameter) {
        // --- 周期性请求地图结果直到获取成功 ---
        if (req_map_target != 0) {
            uint32_t current_time = rt_tick_get();
-           // 每隔 100ms 尝试请求一次，直到 OpenART 发回稳定真实地图并完成 OK:MAP 握手
-           if (current_time - last_req_map_send_time > 100) {
+           // 每隔 50ms 尝试请求一次，直到 OpenART 发回稳定真实地图并完成 OK:MAP 握手
+           if (current_time - last_req_map_send_time > 50) {
                (void)openmv_uart8_send("REQ:MAP\n");
                // LOG_I("[UART8] (Retry) -> REQ:MAP\n");
                last_req_map_send_time = current_time;
