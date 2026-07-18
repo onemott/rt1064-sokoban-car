@@ -2101,6 +2101,51 @@ class CaptureTests(unittest.TestCase):
         self.assertTrue(any("split same-direction push" in item
                             for item in report["violations"]))
 
+    def test_replay_explosion_ends_straight_push_run(self):
+        trace = make_ai_trace(
+            [
+                {
+                    "action": "PUSH_BOMB",
+                    "obj": "*",
+                    "move": "U1",
+                    "obj_move": "*:(9,8)->(8,8)",
+                    "car_from": (10, 8),
+                    "car_to": (9, 8),
+                    "bombs": "*@(8,8)",
+                },
+                {
+                    "action": "EXPLODE",
+                    "obj": "*",
+                    "move": "S0",
+                    "car_from": (9, 8),
+                    "car_to": (9, 8),
+                    "bombs": "none",
+                },
+                {
+                    "action": "WAIT",
+                    "car_from": (9, 8),
+                    "car_to": (9, 8),
+                    "bombs": "none",
+                },
+                {
+                    "action": "PUSH_BOX",
+                    "obj": "C",
+                    "move": "U2",
+                    "obj_move": "C:(7,8)->(6,8)",
+                    "car_from": (9, 8),
+                    "car_to": (7, 8),
+                    "boxes": "C@(6,8):done:v0:r-",
+                    "bombs": "none",
+                },
+            ]
+        )
+
+        report = sdbg_capture.analyze_replay_invariants(trace)
+
+        self.assertEqual(report["split_same_direction_push_runs"], 0)
+        self.assertFalse(any("split same-direction push" in item
+                             for item in report["violations"]))
+
     def test_replay_accepts_one_straight_command_moving_multiple_boxes(self):
         trace = make_ai_trace(
             [

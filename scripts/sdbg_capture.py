@@ -429,7 +429,10 @@ def analyze_replay_invariants(
             if straight_direction and direction != straight_direction:
                 previous_push = None
             straight_direction = direction
-        elif action not in ("WAIT", "EXPLODE", "INIT"):
+        elif action == "EXPLODE":
+            previous_push = None
+            straight_direction = ""
+        elif action not in ("WAIT", "INIT"):
             previous_push = None
             straight_direction = ""
         previous_frame = frame
