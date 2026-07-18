@@ -16911,7 +16911,12 @@ bool SemanticSolver::build_phase2_push_move_batch(
 
     const Action& last_first_action =
         first_result.path[first_result.path.size - 1];
-    if (last_first_action.type != ActionType::PUSH) {
+    /* A task boundary is stitchable in either direction.  The old helper
+     * admitted only PUSH -> MOVE, which left a precomputed MOVE -> PUSH
+     * boundary to two executor calls even though the executor already knows
+     * how to consume MOVE -> PUSH -> MOVE as one physical run. */
+    if (last_first_action.type != ActionType::PUSH &&
+        last_first_action.type != ActionType::MOVE) {
         return false;
     }
     for (int i = 0; i < first_result.path.size; ++i) {
@@ -16922,6 +16927,7 @@ bool SemanticSolver::build_phase2_push_move_batch(
 
     struct Phase2BatchState {
         point player;
+        char grid[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
         BoxEntry boxes[MAX_BOXES];
         TargetEntry targets[MAX_TARGETS];
         point bombs[MAX_BOXES];
@@ -16938,6 +16944,11 @@ bool SemanticSolver::build_phase2_push_move_batch(
     } saved = {};
 
     saved.player = player;
+    memset(saved.grid, 0, sizeof(saved.grid));
+    for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+        memcpy(saved.grid[r], grid[r],
+               (cols < SOLVER_REPLAY_MAX_COLS) ? cols : SOLVER_REPLAY_MAX_COLS);
+    }
     memcpy(saved.boxes, boxes, sizeof(saved.boxes));
     memcpy(saved.targets, targets, sizeof(saved.targets));
     memcpy(saved.bombs, bombs, sizeof(saved.bombs));
@@ -16958,6 +16969,10 @@ bool SemanticSolver::build_phase2_push_move_batch(
 
     auto restore_state = [&]() {
         player = saved.player;
+        for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+            memcpy(grid[r], saved.grid[r],
+                   (cols < SOLVER_REPLAY_MAX_COLS) ? cols : SOLVER_REPLAY_MAX_COLS);
+        }
         memcpy(boxes, saved.boxes, sizeof(saved.boxes));
         memcpy(targets, saved.targets, sizeof(saved.targets));
         memcpy(bombs, saved.bombs, sizeof(saved.bombs));
@@ -16978,6 +16993,46 @@ bool SemanticSolver::build_phase2_push_move_batch(
 #ifdef CLASSIC_BFS_CACHE
         s_cached_goal_target = {-1, -1};
 #endif
+    };
+
+    auto action_motion_dir = [&](const SimpleVector<Action>& path,
+                                 point initial,
+                                 int action_index) -> point {
+        if (action_index < 0 || action_index >= path.size) {
+            return point(0, 0);
+        }
+        const Action& action = path[action_index];
+        if (action.type == ActionType::PUSH) {
+            return normalize_axis_step(action.player_to, action.pos);
+        }
+        if (action.type != ActionType::MOVE) {
+            return point(0, 0);
+        }
+        point before = initial;
+        if (action_index > 0) {
+            before = action_player_target(path[action_index - 1]);
+        }
+        return normalize_axis_step(before, action.pos);
+    };
+
+    auto pending_observation_at_boundary = [&](point boundary,
+                                                point exempt_box,
+                                                point exempt_target) -> bool {
+        if (game_mode == GAME_MODE_CLASSIC) return false;
+        for (int b = 0; b < box_count; ++b) {
+            if (!boxes[b].active || boxes[b].verified ||
+                boxes[b].pos == exempt_box) {
+                continue;
+            }
+            if (heuristic(boundary, boxes[b].pos) == 1) return true;
+        }
+        for (int t = 0; t < target_count; ++t) {
+            if (targets[t].verified || targets[t].pos == exempt_target) {
+                continue;
+            }
+            if (heuristic(boundary, targets[t].pos) == 1) return true;
+        }
+        return false;
     };
 
     auto apply_result_for_lookahead = [&](const Task& task,
@@ -17018,7 +17073,7 @@ bool SemanticSolver::build_phase2_push_move_batch(
 
     /* The first task may be a progress push rather than a completed delivery.
      * It must not win the lookahead again: the batch is specifically for the
-     * next logical task whose leading MOVE can continue the current push run. */
+     * next logical task at the opposite action boundary. */
     SimpleVector<int> next_pending;
     for (int i = 0; i < simulated_pending.size; ++i) {
         if (simulated_pending[i] != first_task.map_idx) {
@@ -17050,16 +17105,50 @@ bool SemanticSolver::build_phase2_push_move_batch(
             return false;
         }
     }
-    if (next_path[0].type != ActionType::MOVE) {
+    if ((last_first_action.type == ActionType::PUSH &&
+         next_path[0].type != ActionType::MOVE) ||
+        (last_first_action.type == ActionType::MOVE &&
+         next_path[0].type != ActionType::PUSH)) {
         restore_state();
         return false;
     }
 
-    point push_dir = normalize_axis_step(last_first_action.player_to,
-                                         last_first_action.pos);
-    point move_dir = normalize_axis_step(player, next_path[0].pos);
+    point push_dir = action_motion_dir(first_result.path,
+                                       saved.player,
+                                       first_result.path.size - 1);
+    point move_dir = (next_path[0].type == ActionType::PUSH)
+                   ? normalize_axis_step(next_path[0].player_to,
+                                         next_path[0].pos)
+                   : normalize_axis_step(player, next_path[0].pos);
+    point next_action_start = player;
+    if (next_path[0].type == ActionType::PUSH) {
+        next_action_start = point(
+            (int8_t)(next_path[0].player_to.x - move_dir.x),
+            (int8_t)(next_path[0].player_to.y - move_dir.y));
+    }
     if (point_manhattan_len(push_dir) != 1 ||
-        point_manhattan_len(move_dir) != 1 || push_dir != move_dir) {
+        point_manhattan_len(move_dir) != 1 || push_dir != move_dir ||
+        next_action_start != player) {
+        restore_state();
+        return false;
+    }
+
+    /* Keep the same local semantic observation stop used by the executor.
+     * PUSH -> MOVE exempts the object just committed by the PUSH; MOVE ->
+     * PUSH has no such exemption because the next task still needs to observe
+     * any unknown object adjacent to the join. */
+    point exempt_box(-1, -1);
+    point exempt_target(-1, -1);
+    if (last_first_action.type == ActionType::PUSH) {
+        exempt_box = last_first_action.pos;
+        exempt_target = last_first_action.pos;
+    }
+    if (pending_observation_at_boundary(player, exempt_box, exempt_target)) {
+        if (debug_stats) {
+            SDBG_LOG("[PHASE2-BATCH] reject observation boundary=(%d,%d)\n",
+                     player.x + 1,
+                     player.y + 1);
+        }
         restore_state();
         return false;
     }

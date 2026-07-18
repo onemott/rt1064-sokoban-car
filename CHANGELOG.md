@@ -1,5 +1,22 @@
 # Changelog
 
+## Phase 2 任务间双向路径合并 - 2026-07-19
+
+### Fixed
+
+- Phase 2 的有限 lookahead 现在同时接受同向 `PUSH -> MOVE` 和 `MOVE -> PUSH` 任务边界；后一种边界可与下一段动作组成 `MOVE -> PUSH -> MOVE`，统一交给既有 executor 做一次物理直线执行。
+- stitch lookahead 补齐墙体、箱/目标语义字段、炸弹和执行统计的快照恢复，并复用连接点的 Semantic 未确认观察门控；方向变化、路径不连续、`EXPLODE` 或观察边界继续拆分并重新规划。
+
+### Preserved
+
+- 逻辑任务仍按先后顺序提交，合并批次只在两项逻辑提交完成后捕获一次 replay；未修改任何运动参数、profile、PID、碰撞距离、ABS 或发车参数。
+
+### Verification
+
+- 新增双向任务边界、完整 lookahead 状态恢复和观察门控源回归；新增测试通过。
+- Keil ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` Build：`Code=519348, RO-data=44980, RW-data=1120, ZI-data=8924064`，`0 Error(s), 0 Warning(s)`。
+- Python 完整回归仍有 2 项既有配置/历史参数断言失败（`SDBG_ENABLED=1`、旧 DUCT 参数值），本次未修改这些配置。
+
 ## 修复 Semantic 跨任务 PUSH/MOVE 合并准入 - 2026-07-19
 
 ### Fixed

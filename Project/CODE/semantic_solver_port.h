@@ -873,7 +873,9 @@ private:
     };
 
     // A scheduler batch keeps the logical task results separate while the
-    // executor receives one stitched physical path.
+    // executor receives one stitched physical path.  The stitcher admits
+    // both PUSH -> MOVE and MOVE -> PUSH boundaries; EXPLODE and semantic
+    // observation boundaries remain hard stops.
     bool build_phase2_push_move_batch(const SimpleVector<int>& pending_tasks,
                                       const Task& first_task,
                                       const SubtaskResult& first_result,

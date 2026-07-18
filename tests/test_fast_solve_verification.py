@@ -1339,6 +1339,41 @@ class CaptureTests(unittest.TestCase):
             phase2,
         )
 
+    def test_phase2_batch_accepts_move_to_push_task_boundary(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        helper = extract_cpp_function(
+            source, "bool SemanticSolver::build_phase2_push_move_batch"
+        )
+
+        # The task stitcher must be symmetric: the first task may end in a
+        # MOVE and the next task may begin with a PUSH.  The executor then
+        # sees the same raw path and can consume MOVE -> PUSH -> MOVE in one
+        # physical straight run.
+        self.assertRegex(
+            helper,
+            r"last_first_action\.type\s*==\s*ActionType::MOVE[\s\S]*?"
+            r"next_path\[0\]\.type\s*!=\s*ActionType::PUSH",
+        )
+        self.assertIn("point push_dir = action_motion_dir", helper)
+        self.assertIn("point move_dir =", helper)
+        self.assertIn("push_dir != move_dir", helper)
+
+    def test_phase2_batch_restores_full_planning_state_and_observation_gate(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        helper = extract_cpp_function(
+            source, "bool SemanticSolver::build_phase2_push_move_batch"
+        )
+        self.assertIn("char grid[SOLVER_REPLAY_MAX_ROWS]", helper)
+        self.assertIn("memcpy(saved.boxes, boxes", helper)
+        self.assertIn("memcpy(saved.targets, targets", helper)
+        self.assertIn("memcpy(saved.bombs, bombs", helper)
+        self.assertIn("pending_observation_at_boundary", helper)
+        self.assertIn("restore_state();", helper)
+
     def test_stitched_phase2_replay_is_captured_after_both_logical_commits(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
