@@ -1228,6 +1228,39 @@ private:
     // 梯度1: Greedy assignment with replanning
     bool classic_solve_greedy();
 
+    struct ClassicJointCost {
+        bool feasible;
+        int distance;
+        int mixed_score;
+        int first_box_index;
+        int first_target_index;
+        int first_distance;
+        int first_mixed_score;
+    };
+
+    struct ClassicJointMemoEntry {
+        uint16_t active_box_mask;
+        uint16_t free_target_mask;
+        point player_pos;
+        ClassicJointCost cost;
+    };
+
+    struct ClassicJointSearchResult {
+        bool found;
+        int box_slot;
+        int target_slot;
+        int immediate_distance;
+        int immediate_mixed_score;
+        int total_distance;
+        int total_mixed_score;
+    };
+
+    ClassicJointCost classic_evaluate_joint_sequence(
+        SimpleVector<ClassicJointMemoEntry>& memo);
+    bool classic_select_joint_route(const int* box_indices, int nb,
+                                    const int* target_indices, int nt,
+                                    ClassicJointSearchResult* selected);
+
     // Cost computation
     bool classic_decision_pair_allowed(int box_idx,
                                        int target_idx,
