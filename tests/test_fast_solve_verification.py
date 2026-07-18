@@ -289,7 +289,7 @@ class CaptureTests(unittest.TestCase):
         )
         self.assertNotIn("semantic_observation_retry_penalty", current.group(0))
 
-    def test_semantic_identification_has_no_synthetic_verification_paths(self):
+    def test_semantic_closure_keeps_inference_distinct_from_camera_verification(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
@@ -298,9 +298,6 @@ class CaptureTests(unittest.TestCase):
         )
 
         for forbidden in (
-            "ENABLE_SEMANTIC_OBSERVE_SKIP",
-            "apply_semantic_closure_inference",
-            "infer_closure_unique_semantic_slots",
             "prepare_dry_run_identification",
             "skip_inference",
             "synthetic_box_real_id",
@@ -310,8 +307,83 @@ class CaptureTests(unittest.TestCase):
                 self.assertNotIn(forbidden, header)
                 self.assertNotIn(forbidden, source)
 
+        self.assertGreaterEqual(header.count("bool inferred;"), 2)
+        self.assertIn("apply_semantic_closure_inference", header)
+        self.assertIn("mark_semantic_closure_inference", header)
         self.assertIn("semantic_verified_counts_closed", source)
         self.assertIn("reopen_semantic_closure_conflicts", source)
+        self.assertIn(
+            "frame.boxes[i].verified = "
+            "boxes[i].verified && !boxes[i].inferred;",
+            source,
+        )
+        self.assertIn(
+            "frame.targets[i].verified = "
+            "targets[i].verified && !targets[i].inferred;",
+            source,
+        )
+
+        camera_accept = re.search(
+            r"bool\s+SemanticSolver::mark_semantic_observation_success"
+            r"\s*\(.*?^\}",
+            source,
+            re.S | re.M,
+        )
+        inferred_accept = re.search(
+            r"bool\s+SemanticSolver::mark_semantic_closure_inference"
+            r"\s*\(.*?^\}",
+            source,
+            re.S | re.M,
+        )
+        self.assertIsNotNone(camera_accept)
+        self.assertIsNotNone(inferred_accept)
+        self.assertIn("semantic_observation_pose_is_valid", camera_accept.group(0))
+        self.assertIn("inferred = false", camera_accept.group(0))
+        self.assertNotIn("semantic_observation_pose_is_valid", inferred_accept.group(0))
+        self.assertIn("inferred = true", inferred_accept.group(0))
+
+    def test_semantic_closure_only_applies_unique_multiset_differences(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        closure = re.search(
+            r"bool\s+SemanticSolver::apply_semantic_closure_inference"
+            r"\s*\(.*?^\}",
+            source,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(closure)
+        body = closure.group(0)
+        self.assertIn("confirmed_total == active_box_count", body)
+        self.assertIn("unverified_targets == 0", body)
+        self.assertIn("unverified_boxes == 0", body)
+        self.assertIn("missing_slots == 1", body)
+        self.assertIn("mark_semantic_closure_inference", body)
+        self.assertNotIn("synth_slot", body)
+        self.assertNotIn("used_slot", body)
+        self.assertNotIn("residual pair", body.lower())
+
+    def test_semantic_closure_runs_after_each_camera_acceptance(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        phase1 = re.search(
+            r"if\s*\(game_mode\s*!=\s*0\)\s*\{.*?"
+            r"stage_done\(\(game_mode\s*!=\s*0\)\s*\?\s*\"phase1\"",
+            source,
+            re.S,
+        )
+
+        self.assertIsNotNone(phase1)
+        camera_accept = phase1.group(0).find("mark_semantic_observation_success")
+        closure_apply = phase1.group(0).find(
+            "apply_semantic_closure_inference", camera_accept
+        )
+        replay_capture = phase1.group(0).find("capture_replay_frame", camera_accept)
+        self.assertGreaterEqual(camera_accept, 0)
+        self.assertGreater(closure_apply, camera_accept)
+        self.assertGreater(replay_capture, closure_apply)
 
     def test_every_semantic_id_acceptance_requires_a_legal_observation_pose(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -1362,6 +1434,50 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(report["multi_semantic_verification_frames"], 0)
         self.assertEqual(report["invalid_semantic_verifications"], 0)
         self.assertEqual(report["violations"], [])
+
+    def test_replay_rejects_more_than_two_n_minus_one_camera_observations(self):
+        trace = make_ai_trace(
+            [
+                {
+                    "car_from": (2, 2),
+                    "car_to": (2, 2),
+                    "boxes": "A@(2,3):on:v0:r-,B@(4,3):on:v0:r-",
+                    "targets": "0@(2,5):v0:r-,1@(4,5):v0:r-",
+                },
+                {
+                    "car_from": (2, 2),
+                    "car_to": (2, 2),
+                    "boxes": "A@(2,3):on:v1:rA,B@(4,3):on:v0:r-",
+                    "targets": "0@(2,5):v0:r-,1@(4,5):v0:r-",
+                },
+                {
+                    "car_from": (2, 2),
+                    "car_to": (4, 2),
+                    "boxes": "A@(2,3):on:v1:rA,B@(4,3):on:v1:rB",
+                    "targets": "0@(2,5):v0:r-,1@(4,5):v0:r-",
+                },
+                {
+                    "car_from": (4, 2),
+                    "car_to": (2, 4),
+                    "boxes": "A@(2,3):on:v1:rA,B@(4,3):on:v1:rB",
+                    "targets": "0@(2,5):v1:r0,1@(4,5):v0:r-",
+                },
+                {
+                    "car_from": (2, 4),
+                    "car_to": (4, 4),
+                    "boxes": "A@(2,3):on:v1:rA,B@(4,3):on:v1:rB",
+                    "targets": "0@(2,5):v1:r0,1@(4,5):v1:r1",
+                },
+            ]
+        )
+
+        report = sdbg_capture.analyze_replay_invariants(trace)
+
+        self.assertEqual(report.get("semantic_pair_count"), 2)
+        self.assertEqual(report.get("semantic_observation_upper_bound"), 3)
+        self.assertEqual(report["semantic_verification_transitions"], 4)
+        self.assertTrue(any("exceeds 2n-1 bound 3" in item
+                            for item in report["violations"]))
 
     def test_replay_accepts_verification_before_the_car_moves_away(self):
         trace = make_ai_trace(

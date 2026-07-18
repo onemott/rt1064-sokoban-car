@@ -474,6 +474,28 @@ def analyze_replay_invariants(
             if len(violations) > wall_violations_before:
                 invalid_wall_delta_frames += 1
 
+    semantic_pair_count: int | None = None
+    semantic_observation_upper_bound: int | None = None
+    if frames:
+        initial_boxes = frames[0]["box_verified"]
+        initial_targets = frames[0]["target_verified"]
+        if (
+            isinstance(initial_boxes, dict)
+            and isinstance(initial_targets, dict)
+            and len(initial_boxes) > 0
+            and len(initial_boxes) == len(initial_targets)
+            and all("A" <= label <= "J" for label, _, _ in initial_boxes)
+            and all("0" <= label <= "9" for label, _, _ in initial_targets)
+        ):
+            semantic_pair_count = len(initial_boxes)
+            semantic_observation_upper_bound = 2 * semantic_pair_count - 1
+            if semantic_verification_transitions > semantic_observation_upper_bound:
+                violations.append(
+                    "semantic camera observations "
+                    f"{semantic_verification_transitions} exceeds 2n-1 bound "
+                    f"{semantic_observation_upper_bound}"
+                )
+
     return {
         "frames_checked": max(0, len(frames) - 1),
         "pushed_object_change_frames": pushed_object_change_frames,
@@ -484,6 +506,8 @@ def analyze_replay_invariants(
         "wall_delta_frames": wall_delta_frames,
         "invalid_wall_delta_frames": invalid_wall_delta_frames,
         "discontinuous_vehicle_frames": discontinuous_vehicle_frames,
+        "semantic_pair_count": semantic_pair_count,
+        "semantic_observation_upper_bound": semantic_observation_upper_bound,
         "semantic_verification_transitions": semantic_verification_transitions,
         "multi_semantic_verification_frames": multi_semantic_verification_frames,
         "invalid_semantic_verifications": invalid_semantic_verifications,
