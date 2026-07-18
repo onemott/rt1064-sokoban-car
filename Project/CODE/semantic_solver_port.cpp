@@ -16927,7 +16927,7 @@ bool SemanticSolver::build_phase2_push_move_batch(
 
     struct Phase2BatchState {
         point player;
-        char grid[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+        char grid[MAX_MAP_DIM][MAX_MAP_DIM];
         BoxEntry boxes[MAX_BOXES];
         TargetEntry targets[MAX_TARGETS];
         point bombs[MAX_BOXES];
@@ -16945,9 +16945,9 @@ bool SemanticSolver::build_phase2_push_move_batch(
 
     saved.player = player;
     memset(saved.grid, 0, sizeof(saved.grid));
-    for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+    for (int r = 0; r < rows && r < MAX_MAP_DIM; ++r) {
         memcpy(saved.grid[r], grid[r],
-               (cols < SOLVER_REPLAY_MAX_COLS) ? cols : SOLVER_REPLAY_MAX_COLS);
+               (cols < MAX_MAP_DIM) ? cols : MAX_MAP_DIM);
     }
     memcpy(saved.boxes, boxes, sizeof(saved.boxes));
     memcpy(saved.targets, targets, sizeof(saved.targets));
@@ -16969,9 +16969,9 @@ bool SemanticSolver::build_phase2_push_move_batch(
 
     auto restore_state = [&]() {
         player = saved.player;
-        for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+        for (int r = 0; r < rows && r < MAX_MAP_DIM; ++r) {
             memcpy(grid[r], saved.grid[r],
-                   (cols < SOLVER_REPLAY_MAX_COLS) ? cols : SOLVER_REPLAY_MAX_COLS);
+                   (cols < MAX_MAP_DIM) ? cols : MAX_MAP_DIM);
         }
         memcpy(boxes, saved.boxes, sizeof(saved.boxes));
         memcpy(targets, saved.targets, sizeof(saved.targets));
@@ -19770,46 +19770,129 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
     *execution_path = first_result.path;
     *batched_box_count = 1;
 
-    point route_player = player;
-    point straight_dir(0, 0);
-    for (int i = 0; i < first_result.path.size; ++i) {
-        const Action& action = first_result.path[i];
-        if (action.type == ActionType::EXPLODE) return false;
-        point next_player = action_player_target(action);
-        point dir = normalize_axis_step(route_player, next_player);
-        if (point_manhattan_len(dir) == 1) straight_dir = dir;
-        route_player = next_player;
-    }
-    if (point_manhattan_len(straight_dir) != 1) return false;
+    struct ClassicBatchState {
+        point player;
+        char grid[MAX_MAP_DIM][MAX_MAP_DIM];
+        BoxEntry boxes[MAX_BOXES];
+        TargetEntry targets[MAX_TARGETS];
+        point bombs[MAX_BOXES];
+        int bomb_count;
+        bool classic_target_occupied[MAX_TARGETS];
+        uint32_t committed_grid_distance_total;
+        int16_t last_plan_player_moves;
+        int16_t last_plan_player_turns;
+        int16_t last_plan_push_count;
+        int16_t last_plan_push_dir_changes;
+        char last_action_status[64];
+        char last_buffer_id;
+        point last_buffer_from;
+    } saved = {};
 
-    point saved_player = player;
-    point saved_box_pos[MAX_BOXES];
-    bool saved_box_active[MAX_BOXES];
-    bool saved_target_occupied[MAX_TARGETS];
-    for (int i = 0; i < box_count && i < MAX_BOXES; ++i) {
-        saved_box_pos[i] = boxes[i].pos;
-        saved_box_active[i] = boxes[i].active;
+    saved.player = player;
+    memset(saved.grid, 0, sizeof(saved.grid));
+    for (int r = 0; r < rows && r < MAX_MAP_DIM; ++r) {
+        memcpy(saved.grid[r], grid[r],
+               (cols < MAX_MAP_DIM) ? cols : MAX_MAP_DIM);
     }
-    for (int i = 0; i < target_count && i < MAX_TARGETS; ++i) {
-        saved_target_occupied[i] = classic_target_occupied[i];
-    }
+    memcpy(saved.boxes, boxes, sizeof(saved.boxes));
+    memcpy(saved.targets, targets, sizeof(saved.targets));
+    memcpy(saved.bombs, bombs, sizeof(saved.bombs));
+    saved.bomb_count = bomb_count;
+    memcpy(saved.classic_target_occupied,
+           classic_target_occupied,
+           sizeof(saved.classic_target_occupied));
+    saved.committed_grid_distance_total = committed_grid_distance_total;
+    saved.last_plan_player_moves = last_plan_player_moves;
+    saved.last_plan_player_turns = last_plan_player_turns;
+    saved.last_plan_push_count = last_plan_push_count;
+    saved.last_plan_push_dir_changes = last_plan_push_dir_changes;
+    memcpy(saved.last_action_status,
+           last_action_status,
+           sizeof(saved.last_action_status));
+    saved.last_buffer_id = last_buffer_id;
+    saved.last_buffer_from = last_buffer_from;
 
     auto restore_state = [&]() {
-        player = saved_player;
-        for (int i = 0; i < box_count && i < MAX_BOXES; ++i) {
-            boxes[i].pos = saved_box_pos[i];
-            boxes[i].active = saved_box_active[i];
+        player = saved.player;
+        for (int r = 0; r < rows && r < MAX_MAP_DIM; ++r) {
+            memcpy(grid[r], saved.grid[r],
+                   (cols < MAX_MAP_DIM) ? cols : MAX_MAP_DIM);
         }
-        for (int i = 0; i < target_count && i < MAX_TARGETS; ++i) {
-            classic_target_occupied[i] = saved_target_occupied[i];
-        }
+        memcpy(boxes, saved.boxes, sizeof(saved.boxes));
+        memcpy(targets, saved.targets, sizeof(saved.targets));
+        memcpy(bombs, saved.bombs, sizeof(saved.bombs));
+        bomb_count = saved.bomb_count;
+        memcpy(classic_target_occupied,
+               saved.classic_target_occupied,
+               sizeof(saved.classic_target_occupied));
+        committed_grid_distance_total = saved.committed_grid_distance_total;
+        last_plan_player_moves = saved.last_plan_player_moves;
+        last_plan_player_turns = saved.last_plan_player_turns;
+        last_plan_push_count = saved.last_plan_push_count;
+        last_plan_push_dir_changes = saved.last_plan_push_dir_changes;
+        memcpy(last_action_status,
+               saved.last_action_status,
+               sizeof(saved.last_action_status));
+        last_buffer_id = saved.last_buffer_id;
+        last_buffer_from = saved.last_buffer_from;
 #ifdef CLASSIC_BFS_CACHE
         s_cached_goal_target = {-1, -1};
 #endif
     };
 
+    auto action_motion_dir = [&](const SimpleVector<Action>& path,
+                                 point initial,
+                                 int action_index) -> point {
+        if (action_index < 0 || action_index >= path.size) {
+            return point(0, 0);
+        }
+        const Action& action = path[action_index];
+        if (action.type == ActionType::PUSH) {
+            return normalize_axis_step(action.player_to, action.pos);
+        }
+        if (action.type != ActionType::MOVE) {
+            return point(0, 0);
+        }
+        point before = initial;
+        if (action_index > 0) {
+            before = action_player_target(path[action_index - 1]);
+        }
+        return normalize_axis_step(before, action.pos);
+    };
+
+    auto boundary_motion = [&](const Action& action,
+                               point current_player,
+                               point* action_start,
+                               point* direction) -> bool {
+        if (!action_start || !direction) return false;
+        if (action.type == ActionType::MOVE) {
+            if (heuristic(current_player, action.pos) != 1) return false;
+            *action_start = current_player;
+            *direction = normalize_axis_step(current_player, action.pos);
+            return true;
+        }
+        if (action.type == ActionType::PUSH) {
+            *direction = normalize_axis_step(action.player_to, action.pos);
+            if (point_manhattan_len(*direction) != 1) return false;
+            *action_start = point(
+                (int8_t)(action.player_to.x - direction->x),
+                (int8_t)(action.player_to.y - direction->y));
+            return true;
+        }
+        return false;
+    };
+
+    for (int i = 0; i < first_result.path.size; ++i) {
+        if (first_result.path[i].type == ActionType::EXPLODE) {
+            restore_state();
+            return false;
+        }
+    }
     int first_target = classic_find_free_target_at(first_result.new_box_pos);
-    if (first_target < 0) {
+    point last_dir = action_motion_dir(first_result.path,
+                                       saved.player,
+                                       first_result.path.size - 1);
+    if (first_target < 0 || point_manhattan_len(last_dir) != 1) {
         restore_state();
         return false;
     }
@@ -19821,6 +19904,9 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
     s_cached_goal_target = {-1, -1};
 #endif
 
+    /* A Classic route may turn after the boundary. Only the first action of
+     * the next complete task must continue the previous direction; the
+     * executor will split any later corner while retaining the safe prefix. */
     for (int round = 1; round < box_count; ++round) {
         int box_indices[MAX_BOXES];
         int target_indices[MAX_TARGETS];
@@ -19839,7 +19925,9 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
                                         nb,
                                         target_indices,
                                         nt,
-                                        &next_choice)) {
+                                        &next_choice) ||
+            next_choice.box_slot < 0 || next_choice.box_slot >= nb ||
+            next_choice.target_slot < 0 || next_choice.target_slot >= nt) {
             break;
         }
         int next_box_idx = box_indices[next_choice.box_slot];
@@ -19847,34 +19935,39 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
         SubtaskResult next_result = solve_subtask_by_pos_with_inactive_retry(
             boxes[next_box_idx].pos,
             targets[next_target_idx].pos);
-        if (!next_result.success) break;
+        if (!next_result.success || next_result.path.empty()) break;
         classic_apply_enroute_target_truncate(&next_result,
                                               targets[next_target_idx].pos);
 
-        bool has_motion = false;
-        bool remains_straight = true;
-        point next_route_player = player;
         for (int i = 0; i < next_result.path.size; ++i) {
-            const Action& action = next_result.path[i];
-            if (action.type == ActionType::EXPLODE) {
-                remains_straight = false;
+            if (next_result.path[i].type == ActionType::EXPLODE) {
+                next_result.path.clear();
                 break;
             }
-            point next_player = action_player_target(action);
-            point dir = normalize_axis_step(next_route_player, next_player);
-            if (point_manhattan_len(dir) == 1) {
-                has_motion = true;
-                if (dir != straight_dir) {
-                    remains_straight = false;
-                    break;
-                }
-            }
-            next_route_player = next_player;
         }
-        if (!has_motion || !remains_straight) break;
+        if (next_result.path.empty()) break;
 
-        int completed_target = classic_find_free_target_at(next_result.new_box_pos);
+        point next_start(-1, -1);
+        point next_dir(0, 0);
+        if (!boundary_motion(next_result.path[0],
+                             player,
+                             &next_start,
+                             &next_dir) ||
+            next_start != player || next_dir != last_dir) {
+            break;
+        }
+
+        int completed_target =
+            classic_find_free_target_at(next_result.new_box_pos);
         if (completed_target < 0) break;
+
+        point next_route_start_player = player;
+        point next_last_dir = action_motion_dir(
+            next_result.path,
+            next_route_start_player,
+            next_result.path.size - 1);
+        if (point_manhattan_len(next_last_dir) != 1) break;
+
         for (int i = 0; i < next_result.path.size; ++i) {
             execution_path->push_back(next_result.path[i]);
         }
@@ -19882,10 +19975,15 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
         boxes[next_box_idx].active = false;
         classic_target_occupied[completed_target] = true;
         player = next_result.new_player_pos;
+        last_dir = next_last_dir;
         ++(*batched_box_count);
-#ifdef CLASSIC_BFS_CACHE
-        s_cached_goal_target = {-1, -1};
-#endif
+        if (debug_stats) {
+            SDBG_LOG("[CLASSIC-BATCH] stitch box=%c target=(%d,%d) actions=%d\n",
+                     boxes[next_box_idx].id,
+                     targets[next_target_idx].pos.x + 1,
+                     targets[next_target_idx].pos.y + 1,
+                     execution_path->size);
+        }
     }
 
     restore_state();
@@ -22017,7 +22115,14 @@ bool SemanticSolver::classic_solve_greedy() {
             continue;
         }
 
-        if (!execute_plan_step_by_step(execution_path)) {
+        bool classic_batch = batched_box_count > 1;
+        bool classic_exec_ok = classic_batch
+                             ? execute_plan_step_by_step(execution_path,
+                                                         0.0f,
+                                                         0.0f,
+                                                         false)
+                             : execute_plan_step_by_step(execution_path);
+        if (!classic_exec_ok) {
             solver_log("Classic: exec failed: %s", last_action_status);
 #if CLASSIC_EXEC_IPS_DIAG_ENABLED
             classic_exec_diag_write(CLASSIC_EXEC_DIAG_MOVE_RESULT,
@@ -22045,7 +22150,7 @@ bool SemanticSolver::classic_solve_greedy() {
             }
             classic_target_occupied[matched_target] = true;
             completed_target = true;
-            if (any_changed) {
+            if (any_changed && !classic_batch) {
                 capture_replay_frame();
             }
             print_grid();
@@ -22067,6 +22172,13 @@ bool SemanticSolver::classic_solve_greedy() {
         post_push_gain_pending =
             (completed_target && bomb_count > 0);
         plain_gain_cooldown = false;
+
+        if (classic_batch) {
+            /* The executor committed every logical action in order, but the
+             * stitched physical batch intentionally emits one replay frame
+             * only after all task state has settled. */
+            capture_replay_frame();
+        }
         
         // Loop back to rebuild cost matrix and re-plan
     }

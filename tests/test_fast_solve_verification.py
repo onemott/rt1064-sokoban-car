@@ -1367,7 +1367,7 @@ class CaptureTests(unittest.TestCase):
         helper = extract_cpp_function(
             source, "bool SemanticSolver::build_phase2_push_move_batch"
         )
-        self.assertIn("char grid[SOLVER_REPLAY_MAX_ROWS]", helper)
+        self.assertIn("char grid[MAX_MAP_DIM][MAX_MAP_DIM]", helper)
         self.assertIn("memcpy(saved.boxes, boxes", helper)
         self.assertIn("memcpy(saved.targets, targets", helper)
         self.assertIn("memcpy(saved.bombs, bombs", helper)
@@ -1399,6 +1399,47 @@ class CaptureTests(unittest.TestCase):
         before_call = classic[max(0, call - 100):call]
         self.assertNotIn("joint_plan_found &&", before_call)
         self.assertIn("classic_extend_straight_execution_plan(", classic)
+
+    def test_classic_task_batch_uses_boundary_prefix_not_full_route_straightness(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        helper = extract_cpp_function(
+            source, "bool SemanticSolver::classic_extend_straight_execution_plan"
+        )
+        self.assertIn("ClassicBatchState", helper)
+        self.assertIn("boundary_motion", helper)
+        self.assertIn("next_result.path[0]", helper)
+        self.assertIn("next_start != player", helper)
+        self.assertIn("next_dir != last_dir", helper)
+        self.assertIn("classic_apply_enroute_target_truncate", helper)
+        self.assertNotIn("remains_straight", helper)
+
+    def test_classic_stitched_batch_suppresses_intermediate_replay(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        classic = extract_cpp_function(source, "bool SemanticSolver::classic_solve_greedy")
+        self.assertIn("bool classic_batch = batched_box_count > 1;", classic)
+        self.assertIn(
+            "execute_plan_step_by_step(execution_path,\n"
+            "                                                         0.0f,\n"
+            "                                                         0.0f,\n"
+            "                                                         false)",
+            classic,
+        )
+        self.assertIn("if (classic_batch)", classic)
+        self.assertIn("capture_replay_frame();", classic)
+
+    def test_classic_and_semantic_phase2_have_task_batch_entry_points(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        solve_impl = extract_cpp_function(source, "SolveResult SemanticSolver::solve_impl")
+        self.assertIn("if (game_mode == 0)", solve_impl)
+        self.assertIn("classic_solve_phase2()", solve_impl)
+        self.assertIn("build_phase2_push_move_batch(", solve_impl)
+        self.assertIn("classic_extend_straight_execution_plan(", source)
 
     def test_bomb_routes_rank_dependency_then_vehicle_distance(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(

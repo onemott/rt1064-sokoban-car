@@ -1299,6 +1299,9 @@ private:
     bool classic_select_joint_route(const int* box_indices, int nb,
                                     const int* target_indices, int nt,
                                     ClassicJointSearchResult* selected);
+    // Classic task batches use the existing joint choice when available, but
+    // only require the first action at the next task boundary to continue the
+    // current axis.  Later turns remain ordinary executor segments.
     bool classic_extend_straight_execution_plan(
         int first_box_idx,
         const SubtaskResult& first_result,
