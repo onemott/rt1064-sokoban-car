@@ -3776,6 +3776,10 @@ static SimpleVector<Action> reconstruct_path(const StateNode* node_pool,
 }
 
 static point   s_cached_goal_target = {-1, -1};
+static int     s_cached_goal_rows = -1;
+static int     s_cached_goal_cols = -1;
+static uint8_t s_cached_goal_wall_grid
+    [SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
 static int16_t s_cached_goal_dist[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
 
 SemanticSolver::SubtaskResult SemanticSolver::solve_subtask(char box_id, int map_idx, point target_pos_override) {
@@ -4685,7 +4689,24 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     static int16_t goal_dist_tbl[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
 
 #ifdef CLASSIC_BFS_CACHE
-    if (s_cached_goal_target == target_pos) {
+    bool goal_environment_matches =
+        s_cached_goal_rows == rows &&
+        s_cached_goal_cols == cols;
+    if (goal_environment_matches) {
+        for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri) {
+            for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci) {
+                if (s_cached_goal_wall_grid[ri][ci] !=
+                    (wall_grid[ri][ci] ? 1u : 0u)) {
+                    goal_environment_matches = false;
+                    break;
+                }
+            }
+            if (!goal_environment_matches) break;
+        }
+    }
+
+    if (s_cached_goal_target == target_pos &&
+        goal_environment_matches) {
         for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri)
             for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci)
                 goal_dist_tbl[ri][ci] = s_cached_goal_dist[ri][ci];
@@ -4731,10 +4752,16 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             }
         }
 #ifdef CLASSIC_BFS_CACHE
-        for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri)
-            for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci)
+        for (int ri = 0; ri < rows && ri < SOLVER_REPLAY_MAX_ROWS; ++ri) {
+            for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci) {
                 s_cached_goal_dist[ri][ci] = goal_dist_tbl[ri][ci];
+                s_cached_goal_wall_grid[ri][ci] =
+                    wall_grid[ri][ci] ? 1u : 0u;
+            }
+        }
         s_cached_goal_target = target_pos;
+        s_cached_goal_rows = rows;
+        s_cached_goal_cols = cols;
 #endif
     }
     #define GOAL_H(bp)  \

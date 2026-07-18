@@ -1075,6 +1075,25 @@ class CaptureTests(unittest.TestCase):
             r"s_subtask_cache\s*\[\s*512\s*\]\s*\)\s*;",
         )
 
+    def test_goal_distance_cache_keys_current_wall_environment(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+
+        self.assertIn("s_cached_goal_wall_grid", source)
+        self.assertRegex(
+            source,
+            r"s_cached_goal_rows\s*==\s*rows\s*&&\s*"
+            r"s_cached_goal_cols\s*==\s*cols",
+        )
+        self.assertRegex(
+            source,
+            r"s_cached_goal_wall_grid\[ri\]\[ci\]\s*!=\s*"
+            r"\(wall_grid\[ri\]\[ci\]\s*\?\s*1u\s*:\s*0u\)",
+        )
+        self.assertIn("s_cached_goal_rows = rows;", source)
+        self.assertIn("s_cached_goal_cols = cols;", source)
+
     def test_new_phase3_handoff_logs_use_global_log_gate(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
