@@ -6310,6 +6310,29 @@ bool SemanticSolver::find_best_observation_plan_for_target(
     ObservationPlan* candidate) {
     if (!candidate) return false;
 
+    SimpleVector<point> object_obstacles;
+    for (int k = 0; k < obstacles.size; ++k) {
+        if (obstacles[k] == target_pos) continue;
+        object_obstacles.push_back(obstacles[k]);
+    }
+
+    int object_cost = 999999;
+    if (current_pos == target_pos) {
+        object_cost = 0;
+    } else {
+        SimpleVector<point> object_path = bfs_path(current_pos,
+                                                   target_pos,
+                                                   object_obstacles);
+        if (!object_path.empty()) {
+            object_cost = 0;
+            for (int i = 1; i < object_path.size; ++i) {
+                object_cost += abs(object_path[i].x - object_path[i - 1].x) +
+                               abs(object_path[i].y - object_path[i - 1].y);
+            }
+        }
+    }
+    candidate->object_path_cost = object_cost;
+
     point best_neighbor(-1, -1);
     SimpleVector<point> best_path(0);
     int best_cost = 999999;
@@ -6327,29 +6350,6 @@ bool SemanticSolver::find_best_observation_plan_for_target(
     candidate->observe_pos = best_neighbor;
     candidate->path = best_path;
     candidate->path_cost = best_cost;
-
-    SimpleVector<point> object_obstacles;
-    for (int k = 0; k < obstacles.size; ++k) {
-        if (obstacles[k] == target_pos) continue;
-        object_obstacles.push_back(obstacles[k]);
-    }
-
-    int object_cost = best_cost + 1;
-    if (current_pos == target_pos) {
-        object_cost = 0;
-    } else {
-        SimpleVector<point> object_path = bfs_path(current_pos,
-                                                   target_pos,
-                                                   object_obstacles);
-        if (!object_path.empty()) {
-            object_cost = 0;
-            for (int i = 1; i < object_path.size; ++i) {
-                object_cost += abs(object_path[i].x - object_path[i - 1].x) +
-                               abs(object_path[i].y - object_path[i - 1].y);
-            }
-        }
-    }
-    candidate->object_path_cost = object_cost;
     return true;
 }
 
@@ -6465,22 +6465,6 @@ bool SemanticSolver::reopen_semantic_closure_conflicts() {
              reopened_boxes,
              reopened_targets);
     return reopened_boxes > 0 || reopened_targets > 0;
-}
-
-int SemanticSolver::semantic_observation_retry_penalty(bool is_box, int index) const {
-    if (index < 0) return 0;
-
-    if (is_box) {
-        if (index >= box_count) return 0;
-        int penalty = boxes[index].obs_attempts * 100000;
-        if (boxes[index].obs_failed) penalty += 50000;
-        return penalty;
-    }
-
-    if (index >= target_count) return 0;
-    int penalty = targets[index].obs_attempts * 100000;
-    if (targets[index].obs_failed) penalty += 50000;
-    return penalty;
 }
 
 bool SemanticSolver::semantic_observation_retry_exhausted(bool is_box, int index) const {
@@ -6854,9 +6838,7 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
     apply_semantic_closure_inference();
 
     ObservationPlan best_plan;
-    ObservationPlan fallback_plan;
-    bool has_reachable = false;
-    bool has_fallback = false;
+    bool has_best = false;
     bool has_pending = false;
 
     for (int i = 0; i < box_count; ++i) {
@@ -6886,48 +6868,8 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
     }
 
     auto plan_better = [&](const ObservationPlan& candidate,
-                           const ObservationPlan& incumbent,
-                           bool reachable) -> bool {
-        bool candidate_is_box =
-            (candidate.type == ObservationTargetType::BOX);
-        bool incumbent_is_box =
-            (incumbent.type == ObservationTargetType::BOX);
-        int candidate_retry = semantic_observation_retry_penalty(
-            candidate_is_box, candidate.index);
-        int incumbent_retry = semantic_observation_retry_penalty(
-            incumbent_is_box, incumbent.index);
-        int candidate_side = candidate_is_box ? 0 : 1;
-        int incumbent_side = incumbent_is_box ? 0 : 1;
-        int candidate_order = candidate_side * MAX_BOXES + candidate.index;
-        int incumbent_order = incumbent_side * MAX_BOXES + incumbent.index;
-
-        if (reachable) {
-            int candidate_object_cost = candidate.object_path_cost;
-            int incumbent_object_cost = incumbent.object_path_cost;
-            if (candidate_object_cost >= 999999) {
-                candidate_object_cost = candidate.path_cost + 1;
-            }
-            if (incumbent_object_cost >= 999999) {
-                incumbent_object_cost = incumbent.path_cost + 1;
-            }
-            return route_distance_better(candidate.path_cost,
-                                         candidate_object_cost,
-                                         candidate_retry,
-                                         candidate_order,
-                                         incumbent.path_cost,
-                                         incumbent_object_cost,
-                                         incumbent_retry,
-                                         incumbent_order);
-        }
-
-        return route_distance_better(heuristic(player, candidate.target_pos),
-                                     candidate_retry,
-                                     candidate_side,
-                                     candidate_order,
-                                     heuristic(player, incumbent.target_pos),
-                                     incumbent_retry,
-                                     incumbent_side,
-                                     incumbent_order);
+                           const ObservationPlan& incumbent) -> bool {
+        return candidate.object_path_cost < incumbent.object_path_cost;
     };
 
     for (int i = 0; i < box_count; ++i) {
@@ -6942,19 +6884,13 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
         candidate.index = i;
         candidate.target_pos = boxes[i].pos;
 
-        if (find_best_observation_plan_for_target(player,
-                                                  boxes[i].pos,
-                                                  obstacles,
-                                                  &candidate)) {
-            if (!has_reachable || plan_better(candidate, best_plan, true)) {
-                best_plan = candidate;
-                has_reachable = true;
-            }
-        } else {
-            if (!has_fallback || plan_better(candidate, fallback_plan, false)) {
-                fallback_plan = candidate;
-                has_fallback = true;
-            }
+        find_best_observation_plan_for_target(player,
+                                              boxes[i].pos,
+                                              obstacles,
+                                              &candidate);
+        if (!has_best || plan_better(candidate, best_plan)) {
+            best_plan = candidate;
+            has_best = true;
         }
     }
 
@@ -6969,48 +6905,18 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
         candidate.index = i;
         candidate.target_pos = targets[i].pos;
 
-        if (find_best_observation_plan_for_target(player,
-                                                  targets[i].pos,
-                                                  obstacles,
-                                                  &candidate)) {
-            if (!has_reachable || plan_better(candidate, best_plan, true)) {
-                best_plan = candidate;
-                has_reachable = true;
-            }
-        } else {
-            if (!has_fallback || plan_better(candidate, fallback_plan, false)) {
-                fallback_plan = candidate;
-                has_fallback = true;
-            }
+        find_best_observation_plan_for_target(player,
+                                              targets[i].pos,
+                                              obstacles,
+                                              &candidate);
+        if (!has_best || plan_better(candidate, best_plan)) {
+            best_plan = candidate;
+            has_best = true;
         }
     }
 
-    if (has_reachable) {
-        ObservationPlan enroute_plan;
-        int enroute_path_index = -1;
-        int enroute_near_dist = -1;
-        if (semantic_find_enroute_observation(best_plan,
-                                              true,
-                                              &enroute_plan,
-                                              &enroute_path_index,
-                                              &enroute_near_dist)) {
-            SDBG_LOG("[OBS-P1] select enroute type=%s idx=%d observe=(%d,%d) planned_type=%s planned_idx=%d path_idx=%d near=%d\n",
-                       enroute_plan.type == ObservationTargetType::BOX ? "box" : "target",
-                       enroute_plan.index,
-                       enroute_plan.observe_pos.x + 1,
-                       enroute_plan.observe_pos.y + 1,
-                       best_plan.type == ObservationTargetType::BOX ? "box" : "target",
-                       best_plan.index,
-                       enroute_path_index,
-                       enroute_near_dist);
-            *plan = enroute_plan;
-            return true;
-        }
+    if (has_best) {
         *plan = best_plan;
-        return true;
-    }
-    if (has_fallback) {
-        *plan = fallback_plan;
         return true;
     }
 
@@ -7026,18 +6932,11 @@ bool SemanticSolver::semantic_find_current_observation(ObservationPlan* out_plan
 
     ObservationPlan best_plan;
     bool has_best = false;
-    bool best_is_box = false;
-    int best_retry_penalty = 999999999;
+    int best_object_distance = 999999;
 
-    auto is_better = [&](const ObservationPlan& candidate,
-                         bool is_box,
-                         int retry_penalty) -> bool {
+    auto is_better = [&](const ObservationPlan& candidate) -> bool {
         if (!has_best) return true;
-        if (retry_penalty != best_retry_penalty) {
-            return retry_penalty < best_retry_penalty;
-        }
-        if (is_box != best_is_box) return is_box;
-        return point_row_major_less(candidate.target_pos, best_plan.target_pos);
+        return candidate.object_path_cost < best_object_distance;
     };
 
     for (int b = 0; b < box_count; ++b) {
@@ -7056,11 +6955,9 @@ bool SemanticSolver::semantic_find_current_observation(ObservationPlan* out_plan
         }
         if (candidate.path_cost != 0 || !(candidate.observe_pos == player)) continue;
 
-        int retry_penalty = semantic_observation_retry_penalty(true, b);
-        if (is_better(candidate, true, retry_penalty)) {
+        if (is_better(candidate)) {
             best_plan = candidate;
-            best_is_box = true;
-            best_retry_penalty = retry_penalty;
+            best_object_distance = candidate.object_path_cost;
             has_best = true;
         }
     }
@@ -7081,11 +6978,9 @@ bool SemanticSolver::semantic_find_current_observation(ObservationPlan* out_plan
         }
         if (candidate.path_cost != 0 || !(candidate.observe_pos == player)) continue;
 
-        int retry_penalty = semantic_observation_retry_penalty(false, t);
-        if (is_better(candidate, false, retry_penalty)) {
+        if (is_better(candidate)) {
             best_plan = candidate;
-            best_is_box = false;
-            best_retry_penalty = retry_penalty;
+            best_object_distance = candidate.object_path_cost;
             has_best = true;
         }
     }
@@ -7323,50 +7218,6 @@ bool SemanticSolver::semantic_find_enroute_observation(const ObservationPlan& pl
     *out_plan = best_obj_plan;
     if (out_path_index) *out_path_index = best_path_index;
     if (out_near_dist) *out_near_dist = best_near_dist;
-    return true;
-}
-
-bool SemanticSolver::semantic_try_phase1_enroute_observation_prefix(const ObservationPlan& plan) {
-    if (game_mode == GAME_MODE_CLASSIC) return false;
-
-    ObservationPlan best_plan;
-    int best_path_index = -1;
-    int best_near_dist = -1;
-    if (!semantic_find_enroute_observation(plan,
-                                           true,
-                                           &best_plan,
-                                           &best_path_index,
-                                           &best_near_dist)) {
-        return false;
-    }
-
-    SimpleVector<Action> prefix(0);
-    for (int k = 1; k < best_plan.path.size; ++k) {
-        Action act;
-        act.type = ActionType::MOVE;
-        act.pos = best_plan.path[k];
-        prefix.push_back(act);
-    }
-    if (prefix.empty()) return false;
-
-    point observe_pos = best_plan.observe_pos;
-    SDBG_LOG("[OBS-P1] enroute observe-first type=%s idx=%d observe=(%d,%d) prefix_actions=%d planned_type=%s planned_idx=%d path_idx=%d near=%d\n",
-               best_plan.type == ObservationTargetType::BOX ? "box" : "target",
-               best_plan.index,
-               observe_pos.x + 1,
-               observe_pos.y + 1,
-               prefix.size,
-               plan.type == ObservationTargetType::BOX ? "box" : "target",
-               plan.index,
-               best_path_index,
-               best_near_dist);
-
-    if (!execute_plan_step_by_step(prefix)) {
-        return false;
-    }
-    player = observe_pos;
-    capture_replay_frame();
-    print_grid();
     return true;
 }
 
@@ -16856,10 +16707,6 @@ void SemanticSolver::solve_impl() {
                 try_observation_bomb_unblock(plan)) {
                 SDBG_LOG("[OBS-P1] bomb cost-reduction applied, replanning observation\n");
                 phase1_preid_skip_valid = false;
-                continue;
-            }
-
-            if (semantic_try_phase1_enroute_observation_prefix(plan)) {
                 continue;
             }
 

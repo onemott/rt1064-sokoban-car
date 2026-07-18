@@ -38,10 +38,10 @@
 // 则明确报错退出，避免无限重试或把失败目标伪装成 verified。
 #define SEMANTIC_OBSERVE_MAX_RETRIES   3
 
-// Phase 1 观察排序启发式:
-// - 主键是车辆到观察位的 path_cost。
-// - object_path_cost、重试惩罚和稳定顺序只处理等距离平局。
-// - 不按目标排列形态、地图编号、坐标或对象 ID 切换排序规则。
+// Phase 1 识别对象选择:
+// - 唯一排序键是车辆到物体格的最短可行路径距离；计算时临时排除物体自身。
+// - 观察站位只在对象选定后用于执行，不参与对象排序。
+// - 等距离保持输入注册顺序；失败重试、对象类型、ID 和坐标均不改变优先级。
 
 // Phase 1 观察炸弹会评估所有去重后的合法墙候选；候选内容完全由当前地图派生。
 
@@ -1123,7 +1123,6 @@ private:
                                              bool infer_target_slot,
                                              int* inferred_box_idx,
                                              int* inferred_target_idx) const;
-    int semantic_observation_retry_penalty(bool is_box, int index) const;
     bool semantic_observation_retry_exhausted(bool is_box, int index) const;
     void mark_semantic_observation_success(bool is_box, int index, char real_id);
     void mark_semantic_observation_failure(bool is_box, int index);
@@ -1141,7 +1140,6 @@ private:
                                            ObservationPlan* out_plan,
                                            int* out_path_index,
                                            int* out_near_dist);
-    bool semantic_try_phase1_enroute_observation_prefix(const ObservationPlan& plan);
     char get_dry_run_observed_id(const ObservationPlan& plan) const;
     bool try_observation_bomb_unblock(const ObservationPlan& blocked_plan);
     bool execute_observation_turn(point target_pos, const char* pause_reason);

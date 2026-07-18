@@ -1,0 +1,192 @@
+{
+  "port": "COM12",
+  "baud": 115200,
+  "ai_canonical_format": "delimited-v3",
+  "started_at": "2026-07-17T15:10:49+0800",
+  "maps": [
+    {
+      "index": 21,
+      "load_ok": true,
+      "solve_ended": true,
+      "info_ok": true,
+      "ai_ok": true,
+      "ai_canonical_ok": true,
+      "ai_map_index": 21,
+      "ai_sha256": "07D4E6519526F480465D316B0566EFB4A15CF205B728592D0545BD92EBE55E31",
+      "solved": "YES",
+      "active_boxes_final": 0,
+      "wall_seconds": 3.91,
+      "elapsed_ms": 159,
+      "frames": 51,
+      "moves": 50,
+      "abnormal_markers": [],
+      "car_box_overlap_count": 0,
+      "vehicle_grid_distance": 65,
+      "vehicle_grid_distance_source": "solver_plan_v2",
+      "map_dimensions": {
+        "rows": 12,
+        "cols": 16
+      },
+      "replay_invariant_metrics": {
+        "frames_checked": 50,
+        "pushed_object_change_frames": 18,
+        "multi_object_change_frames": 0,
+        "max_pushed_objects_changed": 1,
+        "explode_frames": 1,
+        "invalid_explode_frames": 0,
+        "wall_delta_frames": 1,
+        "invalid_wall_delta_frames": 0,
+        "discontinuous_vehicle_frames": 0
+      },
+      "replay_invariant_violations": []
+    },
+    {
+      "index": 5,
+      "load_ok": true,
+      "solve_ended": true,
+      "info_ok": true,
+      "ai_ok": true,
+      "ai_canonical_ok": true,
+      "ai_map_index": 5,
+      "ai_sha256": "1F25ADD71D16164BE3C895A959EB430BC40940AED560436C94B9786E733EE1DF",
+      "solved": "YES",
+      "active_boxes_final": 0,
+      "wall_seconds": 10.527,
+      "elapsed_ms": 6036,
+      "frames": 75,
+      "moves": 74,
+      "abnormal_markers": [],
+      "car_box_overlap_count": 0,
+      "vehicle_grid_distance": 71,
+      "vehicle_grid_distance_source": "solver_plan_v2",
+      "map_dimensions": {
+        "rows": 12,
+        "cols": 16
+      },
+      "replay_invariant_metrics": {
+        "frames_checked": 74,
+        "pushed_object_change_frames": 21,
+        "multi_object_change_frames": 0,
+        "max_pushed_objects_changed": 1,
+        "explode_frames": 1,
+        "invalid_explode_frames": 0,
+        "wall_delta_frames": 1,
+        "invalid_wall_delta_frames": 0,
+        "discontinuous_vehicle_frames": 0
+      },
+      "replay_invariant_violations": []
+    },
+    {
+      "index": 32,
+      "load_ok": true,
+      "solve_ended": true,
+      "info_ok": true,
+      "ai_ok": true,
+      "ai_canonical_ok": true,
+      "ai_map_index": 32,
+      "ai_sha256": "9197636DA41CB2090C075B307B2238997DF92A671553EFB3435756DFCDAD2B85",
+      "solved": "YES",
+      "active_boxes_final": 3,
+      "wall_seconds": 3.78,
+      "elapsed_ms": 497,
+      "frames": 15,
+      "moves": 14,
+      "abnormal_markers": [
+        "abort"
+      ],
+      "car_box_overlap_count": 0,
+      "vehicle_grid_distance": 29,
+      "vehicle_grid_distance_source": "solver_plan_v2",
+      "map_dimensions": {
+        "rows": 12,
+        "cols": 16
+      },
+      "replay_invariant_metrics": {
+        "frames_checked": 14,
+        "pushed_object_change_frames": 5,
+        "multi_object_change_frames": 0,
+        "max_pushed_objects_changed": 1,
+        "explode_frames": 2,
+        "invalid_explode_frames": 0,
+        "wall_delta_frames": 2,
+        "invalid_wall_delta_frames": 0,
+        "discontinuous_vehicle_frames": 0
+      },
+      "replay_invariant_violations": []
+    },
+    {
+      "index": 22,
+      "load_ok": true,
+      "solve_ended": true,
+      "info_ok": true,
+      "ai_ok": true,
+      "ai_canonical_ok": true,
+      "ai_map_index": 22,
+      "ai_sha256": "25FF7275A34E135D109B1F44EE4818BE5B3F7CB822E5700050F1808C94FD2636",
+      "solved": "YES",
+      "active_boxes_final": 0,
+      "wall_seconds": 3.684,
+      "elapsed_ms": 325,
+      "frames": 19,
+      "moves": 18,
+      "abnormal_markers": [],
+      "car_box_overlap_count": 0,
+      "vehicle_grid_distance": 34,
+      "vehicle_grid_distance_source": "solver_plan_v2",
+      "map_dimensions": {
+        "rows": 12,
+        "cols": 16
+      },
+      "replay_invariant_metrics": {
+        "frames_checked": 18,
+        "pushed_object_change_frames": 4,
+        "multi_object_change_frames": 0,
+        "max_pushed_objects_changed": 1,
+        "explode_frames": 0,
+        "invalid_explode_frames": 0,
+        "wall_delta_frames": 0,
+        "invalid_wall_delta_frames": 0,
+        "discontinuous_vehicle_frames": 0
+      },
+      "replay_invariant_violations": []
+    },
+    {
+      "index": 17,
+      "load_ok": true,
+      "solve_ended": true,
+      "info_ok": true,
+      "ai_ok": true,
+      "ai_canonical_ok": true,
+      "ai_map_index": 17,
+      "ai_sha256": "0203AE942611D128797C020148FAD3144AF517A7339578F4CE2D54B9A021D2DC",
+      "solved": "YES",
+      "active_boxes_final": 0,
+      "wall_seconds": 5.688,
+      "elapsed_ms": 1655,
+      "frames": 38,
+      "moves": 37,
+      "abnormal_markers": [],
+      "car_box_overlap_count": 0,
+      "vehicle_grid_distance": 76,
+      "vehicle_grid_distance_source": "solver_plan_v2",
+      "map_dimensions": {
+        "rows": 12,
+        "cols": 16
+      },
+      "replay_invariant_metrics": {
+        "frames_checked": 37,
+        "pushed_object_change_frames": 14,
+        "multi_object_change_frames": 0,
+        "max_pushed_objects_changed": 1,
+        "explode_frames": 3,
+        "invalid_explode_frames": 0,
+        "wall_delta_frames": 3,
+        "invalid_wall_delta_frames": 0,
+        "discontinuous_vehicle_frames": 0
+      },
+      "replay_invariant_violations": []
+    }
+  ],
+  "preflight_ok": true,
+  "finished_at": "2026-07-17T15:11:21+0800"
+}

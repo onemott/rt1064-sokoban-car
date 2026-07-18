@@ -253,7 +253,7 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("route_distance_better", bfs_path.group(0))
         self.assertNotIn("walk_metric_cost", bfs_path.group(0))
 
-    def test_observation_candidates_rank_vehicle_path_before_object_geometry(self):
+    def test_observation_object_selection_uses_only_car_to_object_distance(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
@@ -268,8 +268,46 @@ class CaptureTests(unittest.TestCase):
 
         self.assertIsNotNone(planner)
         body = planner.group(0)
-        self.assertIn("route_distance_better(candidate.path_cost", body)
-        self.assertNotRegex(body, r"object_cost\s*\*\s*1000000")
+        self.assertIn("apply_semantic_closure_inference();", body)
+        self.assertIn(
+            "candidate.object_path_cost < incumbent.object_path_cost", body
+        )
+        self.assertNotIn("route_distance_better(candidate.path_cost", body)
+        self.assertNotIn("semantic_observation_retry_penalty", body)
+        self.assertNotIn("semantic_find_enroute_observation(best_plan", body)
+
+        current = re.search(
+            r"bool\s+SemanticSolver::semantic_find_current_observation\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+        self.assertIsNotNone(current)
+        self.assertIn(
+            "candidate.object_path_cost < best_object_distance",
+            current.group(0),
+        )
+        self.assertNotIn("semantic_observation_retry_penalty", current.group(0))
+
+    def test_blocked_observation_candidates_keep_car_to_object_distance(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        builder = re.search(
+            r"bool\s+SemanticSolver::find_best_observation_plan_for_target"
+            r"\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(builder)
+        body = builder.group(0)
+        self.assertLess(
+            body.index("candidate->object_path_cost = object_cost;"),
+            body.index("find_best_observation_path"),
+        )
 
     def test_bomb_routes_rank_dependency_then_vehicle_distance(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
