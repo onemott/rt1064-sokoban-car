@@ -9755,8 +9755,9 @@ bool SemanticSolver::select_phase2_ready_action(
         }
     }
 
-    auto evaluate_box_before_selected_bomb =
-        [&](const Phase2ReadyAction& selected_bomb) {
+    auto best_box_before_selected_bomb =
+        [&](const Phase2ReadyAction& selected_bomb) -> Phase2ReadyAction {
+        Phase2ReadyAction best_box_first;
         for (int pi = 0; pi < pending_tasks.size && pi < MAX_BOXES; ++pi) {
             if (selected_bomb.affected_mask & (1u << pi)) continue;
 
@@ -9903,15 +9904,25 @@ bool SemanticSolver::select_phase2_ready_action(
             s_cached_goal_target = {-1, -1};
 #endif
 
-            if (action_better(box_before_bomb, *selected)) {
-                *selected = box_before_bomb;
+            if (action_better(box_before_bomb, best_box_first)) {
+                best_box_first = box_before_bomb;
             }
         }
+        return best_box_first;
     };
 
     if (selected->kind == Phase2ReadyActionKind::BOMB) {
         Phase2ReadyAction selected_bomb = *selected;
-        evaluate_box_before_selected_bomb(selected_bomb);
+        Phase2ReadyAction box_first =
+            best_box_before_selected_bomb(selected_bomb);
+        // An optional blast precedes only boxes that it improves.  A feasible
+        // unaffected box is a peer action, and its simulated suffix already
+        // proves that deferring this blast preserves a complete solution.
+        if (box_first.kind == Phase2ReadyActionKind::BOX &&
+            (selected_bomb.dependency_mask == 0 ||
+             action_better(box_first, *selected))) {
+            *selected = box_first;
+        }
     }
 
     return selected->kind != Phase2ReadyActionKind::NONE;
