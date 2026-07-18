@@ -894,8 +894,9 @@ private:
     int semantic_estimate_pending_total_cost(const SimpleVector<int>& pending_tasks,
                                              bool* all_solvable);
     ResidualGainResult semantic_try_residual_bomb_gain(
-        SimpleVector<int>& pending_tasks);
-    ResidualGainResult semantic_try_phase1_residual_bomb_gain(
+        SimpleVector<int>& pending_tasks,
+        int max_vehicle_distance = CLASSIC_INF_COST);
+    ResidualGainResult semantic_try_scored_residual_bomb_gain(
         int next_observation_cost);
     bool select_phase2_box_task(const SimpleVector<int>& pending_tasks,
                                 const SimpleVector<Task>& tasks,
@@ -925,8 +926,10 @@ private:
                                                           point changed_player,
                                                           point required_bomb_wall = point(-1, -1),
                                                           bool preserve_only_existing_routes = false);
-    bool semantic_try_interleaved_progress(const char* reason,
-                                           bool allow_box_push = true);
+    bool semantic_try_interleaved_progress(
+        const char* reason,
+        bool allow_box_push = true,
+        bool allow_closed_bomb_progress = false);
 
     struct BufferResult {
         bool success;
@@ -992,6 +995,7 @@ private:
                                             int applied_delta_count,
                                             const int initial_physical_box_any[MAX_BOXES],
                                             const int initial_physical_target_any[MAX_TARGETS],
+                                            int max_candidate_cost,
                                             PreIdBombCandidate* out);
     uint32_t decision_compute_cache_hash() const;
     void decision_invalidate_cache() const;

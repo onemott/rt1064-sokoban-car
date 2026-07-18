@@ -429,6 +429,186 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("semantic_box_prefix_preserves_known_reachability", body)
         self.assertIn("point next(run_box.x + dr4[k], run_box.y + dc4[k])", body)
 
+    def test_optional_phase1_bombs_strictly_beat_reachable_observation_distance(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+
+        residual = re.search(
+            r"SemanticSolver::semantic_try_residual_bomb_gain\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+        preid = re.search(
+            r"bool\s+SemanticSolver::semantic_preid_run_loop\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+        preid_picker = re.search(
+            r"bool\s+SemanticSolver::semantic_preid_pick_bomb_candidate"
+            r"\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+        bomb_task = re.search(
+            r"bool\s+SemanticSolver::execute_bomb_task\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(residual)
+        self.assertIsNotNone(preid)
+        self.assertIsNotNone(preid_picker)
+        self.assertIsNotNone(bomb_task)
+        self.assertRegex(
+            residual.group(0),
+            r"route_distance\s*>=\s*max_vehicle_distance",
+        )
+        self.assertRegex(
+            residual.group(0),
+            r"best_bomb_distance\s*>=\s*max_vehicle_distance",
+        )
+        self.assertRegex(
+            preid.group(0),
+            r"candidate_distance\s*>=\s*max_candidate_cost",
+        )
+        self.assertRegex(
+            preid_picker.group(0),
+            r"best_bomb_distance\s*>=\s*max_candidate_cost",
+        )
+        self.assertRegex(
+            bomb_task.group(0),
+            r"route\.route_distance\s*>=\s*max_vehicle_distance",
+        )
+
+    def test_phase1_box_dependency_cannot_bypass_observation_distance_score(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        interleave = re.search(
+            r"bool\s+SemanticSolver::semantic_try_interleaved_progress"
+            r"\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+
+        self.assertIsNotNone(interleave)
+        body = interleave.group(0)
+        self.assertIn("optional_bomb_distance_limit", body)
+        self.assertRegex(
+            body,
+            r"semantic_preid_run_loop\s*\(\s*&global_preid_action\s*,\s*"
+            r"optional_bomb_distance_limit\s*\)",
+        )
+        self.assertRegex(
+            body,
+            r"(?s)execute_bomb_task\s*\(.*?optional_bomb_distance_limit\s*\)",
+        )
+        self.assertNotRegex(
+            body,
+            r"proven_preid_dependency\s*\?\s*CLASSIC_INF_COST\s*:\s*"
+            r"next_observation_distance",
+        )
+
+    def test_completed_identification_defers_optional_bombs_to_phase2(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        interleave = re.search(
+            r"bool\s+SemanticSolver::semantic_try_interleaved_progress"
+            r"\s*\(.*?^\}",
+            code_without_comments,
+            re.S | re.M,
+        )
+        phase1 = re.search(
+            r"if\s*\(game_mode\s*!=\s*0\)\s*\{.*?"
+            r"stage_done\(\(game_mode\s*!=\s*0\)\s*\?\s*\"phase1\"",
+            code_without_comments,
+            re.S,
+        )
+
+        self.assertIsNotNone(interleave)
+        self.assertIsNotNone(phase1)
+        self.assertRegex(
+            interleave.group(0),
+            r"if\s*\(\s*observations_closed\s*&&\s*"
+            r"!allow_closed_bomb_progress\s*\)\s*return\s+false\s*;",
+        )
+        closed_guard = (
+            "if (observations_closed && !allow_closed_bomb_progress) return false;"
+        )
+        closed_box_gate = "if (observations_closed) allow_box_push = false;"
+        self.assertIn(closed_guard, interleave.group(0))
+        self.assertIn(closed_box_gate, interleave.group(0))
+        self.assertLess(
+            interleave.group(0).index(closed_guard),
+            interleave.group(0).index(closed_box_gate),
+        )
+
+        no_plan = re.search(
+            r"if\s*\(\s*!plan_next_semantic_observation.*?"
+            r"PRINT_MSG\(\"All verified!",
+            phase1.group(0),
+            re.S,
+        )
+        self.assertIsNotNone(no_plan)
+        self.assertNotIn(
+            "semantic_try_scored_residual_bomb_gain",
+            no_plan.group(0),
+        )
+
+    def test_phase2_optional_bombs_use_mapping_scoped_score_arbitration(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        phase2 = re.search(
+            r"bool\s+phase2_stuck\s*=\s*false\s*;.*?"
+            r"while\s*\(\s*!pending_tasks\.empty\(\)\s*\)\s*\{.*?"
+            r"SimpleVector<Task>\s+tasks\s*=\s*evaluate_tasks",
+            code_without_comments,
+            re.S,
+        )
+
+        self.assertIsNotNone(phase2)
+        body = phase2.group(0)
+        self.assertIn(
+            'semantic_try_interleaved_progress("phase2-bomb", false, true)',
+            body,
+        )
+        self.assertIn(
+            "semantic_try_scored_residual_bomb_gain(CLASSIC_INF_COST)",
+            body,
+        )
+        self.assertNotIn(
+            "semantic_try_residual_bomb_gain(pending_tasks)",
+            body,
+        )
+        self.assertRegex(
+            header,
+            r"semantic_try_scored_residual_bomb_gain\s*\(\s*"
+            r"int\s+next_observation_cost\s*\)",
+        )
+        self.assertRegex(
+            header,
+            r"semantic_try_interleaved_progress\s*\([^;]*"
+            r"bool\s+allow_closed_bomb_progress\s*=\s*false",
+        )
+
     def test_bomb_routes_rank_dependency_then_vehicle_distance(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
@@ -772,7 +952,7 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("next_observation_distance", body)
         self.assertRegex(
             body,
-            r"semantic_preid_run_loop\s*\([^;]*next_observation_distance",
+            r"semantic_preid_run_loop\s*\([^;]*optional_bomb_distance_limit",
         )
         self.assertRegex(
             body,
@@ -781,7 +961,7 @@ class CaptureTests(unittest.TestCase):
         )
         self.assertRegex(
             body,
-            r"execute_bomb_task\s*\([^;]*next_observation_distance",
+            r"execute_bomb_task\s*\([^;]*optional_bomb_distance_limit",
         )
         self.assertRegex(
             header,
@@ -1212,6 +1392,7 @@ class CaptureTests(unittest.TestCase):
                     "action": "PUSH_BOX",
                     "obj": "A",
                     "move": "R1",
+                    "obj_move": "A:(5,2)->(5,3)",
                     "car_from": (5, 1),
                     "car_to": (5, 2),
                     "boxes": "A@(5,3):on:v1:rA",
@@ -1226,6 +1407,7 @@ class CaptureTests(unittest.TestCase):
                     "action": "PUSH_BOX",
                     "obj": "A",
                     "move": "R1",
+                    "obj_move": "A:(5,3)->(5,4)",
                     "car_from": (5, 2),
                     "car_to": (5, 3),
                     "boxes": "A@(5,4):on:v1:rA",
@@ -1238,6 +1420,35 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(report["split_same_direction_push_runs"], 1)
         self.assertTrue(any("split same-direction push A R" in item
                             for item in report["violations"]))
+
+    def test_replay_accepts_same_direction_pushes_of_distinct_classic_boxes(self):
+        trace = make_ai_trace(
+            [
+                {
+                    "action": "PUSH_BOX",
+                    "obj": "$",
+                    "move": "D2",
+                    "obj_move": "$:(2,6)->(4,6)",
+                    "car_from": (1, 6),
+                    "car_to": (3, 6),
+                    "boxes": "$@(4,6):done:v0:r-,$@(7,6):on:v0:r-",
+                },
+                {
+                    "action": "PUSH_BOX",
+                    "obj": "$",
+                    "move": "D4",
+                    "obj_move": "$:(7,6)->(8,6)",
+                    "car_from": (3, 6),
+                    "car_to": (7, 6),
+                    "boxes": "$@(4,6):done:v0:r-,$@(8,6):done:v0:r-",
+                },
+            ]
+        )
+
+        report = sdbg_capture.analyze_replay_invariants(trace)
+
+        self.assertEqual(report["split_same_direction_push_runs"], 0)
+        self.assertEqual(report["violations"], [])
 
     def test_replay_accepts_one_merged_push_command(self):
         trace = make_ai_trace(

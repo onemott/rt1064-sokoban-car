@@ -38,6 +38,9 @@ AI_STEP_RE = re.compile(
     r"\[SDBG_AI\]\s+step=(\d+)/(\d+)\s+action=(\S+)\s+obj=(\S)\s+"
     r"move=(\S+)\s+car=\((-?\d+),(-?\d+)\)->\((-?\d+),(-?\d+)\)"
 )
+PUSHED_OBJECT_MOVE_RE = re.compile(
+    r"\bobj_move=(\S):\((-?\d+),(-?\d+)\)->\((-?\d+),(-?\d+)\)"
+)
 BOX_TOKEN_RE = re.compile(
     r"([^,\s])@\((-?\d+),(-?\d+)\):(on|done):v(\d+):r([^,\s])"
 )
@@ -268,6 +271,7 @@ def analyze_replay_invariants(
         chunk = text[step.start():chunk_end]
         boxes_section = _section(chunk, "boxes", "bombs")
         targets_section = _section(chunk, "targets", "status")
+        object_move = PUSHED_OBJECT_MOVE_RE.search(chunk)
         frames.append(
             {
                 "step": int(step.group(1)),
@@ -277,6 +281,14 @@ def analyze_replay_invariants(
                 "move": step.group(5),
                 "car_from": (int(step.group(6)), int(step.group(7))),
                 "car_to": (int(step.group(8)), int(step.group(9))),
+                "object_from": (
+                    (int(object_move.group(2)), int(object_move.group(3)))
+                    if object_move else None
+                ),
+                "object_to": (
+                    (int(object_move.group(4)), int(object_move.group(5)))
+                    if object_move else None
+                ),
                 "boxes": _parse_box_states(boxes_section),
                 "box_verified": _parse_box_verified_states(boxes_section),
                 "bombs": _parse_bomb_states(_section(chunk, "bombs", "targets")),
@@ -299,7 +311,7 @@ def analyze_replay_invariants(
     invalid_semantic_verifications = 0
     split_same_direction_push_runs = 0
 
-    previous_push: tuple[int, str, str] | None = None
+    previous_push: tuple[int, str, str, str, tuple[int, int] | None] | None = None
     for frame in frames:
         action = frame["action"]
         if action in ("PUSH_BOX", "PUSH_BOMB"):
@@ -310,6 +322,9 @@ def analyze_replay_invariants(
                 previous_push is not None
                 and previous_push[1] == obj
                 and previous_push[2] == direction
+                and previous_push[3] == action
+                and previous_push[4] is not None
+                and previous_push[4] == frame["object_from"]
                 and direction in "UDLR"
             ):
                 split_same_direction_push_runs += 1
@@ -317,7 +332,9 @@ def analyze_replay_invariants(
                     f"step {frame['step']}: split same-direction push "
                     f"{obj} {direction} after step {previous_push[0]}"
                 )
-            previous_push = (frame["step"], obj, direction)
+            previous_push = (
+                frame["step"], obj, direction, action, frame["object_to"]
+            )
         elif action != "WAIT":
             previous_push = None
 
