@@ -2300,22 +2300,23 @@ if __name__ == "__main__":
 
                             # 业务约束：小车永远是唯一单体目标，绝不允许按大色块多格写入。
                             if code == 8:
-                                min_dist_sq = float('inf')
-                                best_idx = -1
+                                car_center_coords = measure_car_global_center(
+                                    blob_cx, blob_cy, map_corners)
+                                if car_center_coords is not None:
+                                    car_grid_row, car_grid_col = center_coords_to_grid_index(
+                                        car_center_coords[0], car_center_coords[1],
+                                        rows_count, cols_count)
+                                    best_idx = car_grid_row * cols_count + car_grid_col
 
-                                for idx, (cx, cy) in enumerate(centers):
+                                    cx, cy = centers[best_idx]
                                     dist_sq = (blob_cx - cx)**2 + (blob_cy - cy)**2
-                                    if dist_sq < min_dist_sq:
-                                        min_dist_sq = dist_sq
-                                        best_idx = idx
-
-                                if best_idx != -1 and min_dist_sq < grid_dist[best_idx]:
-                                    grid_map[best_idx] = '@'
-                                    grid_dist[best_idx] = min_dist_sq
-                                    car_raw_r = best_idx // cols_count
-                                    car_raw_c = best_idx % cols_count
-                                    car_blob_rect = blob.rect()
-                                    car_blob_center = (blob_cx, blob_cy)
+                                    if dist_sq < grid_dist[best_idx]:
+                                        grid_map[best_idx] = '@'
+                                        grid_dist[best_idx] = dist_sq
+                                        car_raw_r = car_grid_row
+                                        car_raw_c = car_grid_col
+                                        car_blob_rect = blob.rect()
+                                        car_blob_center = (blob_cx, blob_cy)
                                 continue
 
                             # 估算该色块应该占据几个格子 (至少1个)

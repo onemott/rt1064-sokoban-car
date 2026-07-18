@@ -6,6 +6,9 @@
 
 - 字符地图解析只更新求解器的离散玩家格，不再用 `@` 所在格心重置
   `current_position` / `PoseObserver`，避免抹掉小车在格内的真实连续 ABS 偏移。
+- OpenART 生成地图 `@` 时改为复用 ABS 的逆双线性连续坐标与离散格 helper，消除
+  透视/剪切场景下“最近像素格心”与 ABS 格边界不一致；其他元素映射、三帧稳定提交、
+  `REQ:MAP` / `OK:MAP` / `REMAP` 状态机和 ABS 两帧滤波均保持不变。
 - 每次接受有效地图时保存 0 基 `@` 行列与当时 ABS 序号下限；自动求解仅在收到更新、
   未超龄且 MCU 派生格与 `@` 一致的 ABS 后，才按 1 基浮点 ABS 乘网格单位播种物理位姿。
 - 自动路径持续丢失 ABS 或格不一致达到原 30 秒上限时保持停车并重新取图；手动 KEY4
@@ -22,9 +25,12 @@
 
 ### Verification
 
+- `openartplus_map/main.py` 内存语法编译通过并保持 CRLF；源码差异只有小车 `code == 8`
+  的单一映射 hunk，协议、状态机、稳定计分、滤波、阈值、参数和日志均无差异。
 - ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 全量 Rebuild：
   `Code=501420, RO=30316, RW=1116, ZI=8924068`，`0 Error(s), 0 Warning(s)`；
-  AXF SHA-256=`A68A4BD8DD90E1F9D9E22E8E39B61E5955D92038844E15BD715626BD02322ACC`。
+  AXF SHA-256=`A68A4BD8DD90E1F9D9E22E8E39B61E5955D92038844E15BD715626BD02322ACC`，
+  与视觉脚本修改前完全一致。
 
 ## 视觉引导段前 ABS 连续判稳 - 2026-07-17
 
