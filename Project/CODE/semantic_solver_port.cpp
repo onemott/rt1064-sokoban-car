@@ -107,57 +107,69 @@ static void append_global_measurement_status(char *buf, size_t buf_size);
 static SolverPoseSyncStatus sync_solver_position_from_observer(point& player_pos, int max_rows, int max_cols);
 static bool turn_to_face_static(point player_pos, point target_pos);
 
-// Cache hashes are only bucket selectors.  The exact wall/grid bytes are
-// tracked once here and every environment-sensitive cache entry is tagged with
-// the resulting epoch.  A temporary bomb simulation therefore cannot reuse a
-// result from a different layout, even if the 32-bit hash collides.
-static uint32_t s_solver_cache_layout_epoch = 1;
-static int s_solver_cache_layout_rows = -1;
-static int s_solver_cache_layout_cols = -1;
-static uint8_t s_solver_cache_layout_grid
-    [SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+// Cache hashes are only bucket selectors. Stable layout IDs are assigned by
+// exact byte comparison so A -> B -> A simulations recover A's cache entries
+// without allowing a 32-bit hash collision to become a hit.
+#define SOLVER_CACHE_LAYOUT_CAPACITY 128
+struct SolverCacheLayoutEntry {
+    bool valid;
+    uint32_t id;
+    int rows;
+    int cols;
+    uint8_t grid[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+};
+
+AT_SDRAM_SECTION(static SolverCacheLayoutEntry
+    s_solver_cache_layouts[SOLVER_CACHE_LAYOUT_CAPACITY]);
+static uint32_t s_solver_cache_layout_next_id = 1;
+static int s_solver_cache_layout_next = 0;
+
+static uint32_t solver_cache_allocate_layout_id() {
+    if (s_solver_cache_layout_next_id == 0) {
+        memset(s_solver_cache_layouts, 0, sizeof(s_solver_cache_layouts));
+        s_solver_cache_layout_next_id = 1;
+        s_solver_cache_layout_next = 0;
+    }
+    return s_solver_cache_layout_next_id++;
+}
 
 static uint32_t solver_cache_sync_layout(int rows, int cols,
                                          char* const* grid) {
-    int cache_rows = (rows < SOLVER_REPLAY_MAX_ROWS) ? rows
-                                                       : SOLVER_REPLAY_MAX_ROWS;
-    int cache_cols = (cols < SOLVER_REPLAY_MAX_COLS) ? cols
-                                                       : SOLVER_REPLAY_MAX_COLS;
-    if (cache_rows < 0) cache_rows = 0;
-    if (cache_cols < 0) cache_cols = 0;
+    if (!grid || rows < 0 || cols < 0 ||
+        rows > SOLVER_REPLAY_MAX_ROWS || cols > SOLVER_REPLAY_MAX_COLS) {
+        return solver_cache_allocate_layout_id();
+    }
 
-    bool same = (s_solver_cache_layout_rows == rows &&
-                 s_solver_cache_layout_cols == cols);
-    if (same && grid) {
-        for (int r = 0; r < cache_rows && same; ++r) {
-            for (int c = 0; c < cache_cols; ++c) {
-                if (s_solver_cache_layout_grid[r][c] !=
-                    (uint8_t)grid[r][c]) {
+    for (int i = 0; i < SOLVER_CACHE_LAYOUT_CAPACITY; ++i) {
+        const SolverCacheLayoutEntry& entry = s_solver_cache_layouts[i];
+        if (!entry.valid || entry.rows != rows || entry.cols != cols) continue;
+        bool same = true;
+        for (int r = 0; r < rows && same; ++r) {
+            for (int c = 0; c < cols; ++c) {
+                if (entry.grid[r][c] != (uint8_t)grid[r][c]) {
                     same = false;
                     break;
                 }
             }
         }
+        if (same) return entry.id;
     }
-    if (!same) {
-        memset(s_solver_cache_layout_grid, 0,
-               sizeof(s_solver_cache_layout_grid));
-        if (grid) {
-            for (int r = 0; r < cache_rows; ++r) {
-                for (int c = 0; c < cache_cols; ++c) {
-                    s_solver_cache_layout_grid[r][c] =
-                        (uint8_t)grid[r][c];
-                }
-            }
-        }
-        s_solver_cache_layout_rows = rows;
-        s_solver_cache_layout_cols = cols;
-        ++s_solver_cache_layout_epoch;
-        if (s_solver_cache_layout_epoch == 0) {
-            s_solver_cache_layout_epoch = 1;
+
+    SolverCacheLayoutEntry& entry =
+        s_solver_cache_layouts[s_solver_cache_layout_next];
+    s_solver_cache_layout_next =
+        (s_solver_cache_layout_next + 1) % SOLVER_CACHE_LAYOUT_CAPACITY;
+    memset(&entry, 0, sizeof(entry));
+    entry.valid = true;
+    entry.id = solver_cache_allocate_layout_id();
+    entry.rows = rows;
+    entry.cols = cols;
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            entry.grid[r][c] = (uint8_t)grid[r][c];
         }
     }
-    return s_solver_cache_layout_epoch;
+    return entry.id;
 }
 
 static int sdram_heap_init(void)

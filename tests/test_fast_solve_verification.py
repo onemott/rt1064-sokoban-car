@@ -1482,7 +1482,11 @@ class CaptureTests(unittest.TestCase):
         )
 
         self.assertIn("solver_cache_sync_layout", source)
-        self.assertIn("s_solver_cache_layout_grid", source)
+        self.assertIn("s_solver_cache_layouts", source)
+        self.assertIn("SOLVER_CACHE_LAYOUT_CAPACITY", source)
+        self.assertIn("entry.grid[r][c] != (uint8_t)grid[r][c]", source)
+        self.assertIn("if (same) return entry.id;", source)
+        self.assertNotIn("s_solver_cache_layout_epoch", source)
         self.assertIn("uint32_t layout_epoch;", source)
         self.assertIn("e.layout_epoch == layout_epoch", source)
         self.assertIn("e.layout_epoch != layout_epoch", source)
