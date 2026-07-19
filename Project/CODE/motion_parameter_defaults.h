@@ -130,14 +130,14 @@
 /* Body straight-bias, degrees. */
 #define DUCT_BODY_STRAIGHT_FWD_BIAS_DEG                 (0.0f)
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG                (0.0f)
-#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                (-2.5f)
+#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                (-2.5f)//-2.5f
 #define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG               (-1.0f)
 
 /* Body direction correction. */
-#define DUCT_BODY_FWD_CORRECTION                         (0.96170652918173672f)
-#define DUCT_BODY_BACK_CORRECTION                        (0.94519222192056216f)
+#define DUCT_BODY_FWD_CORRECTION                         (0.96170652918173672f*199)
+#define DUCT_BODY_BACK_CORRECTION                        (0.94519222192056216f*201)
 #define DUCT_BODY_LEFT_CORRECTION                        (0.79153398025677195f)
-#define DUCT_BODY_RIGHT_CORRECTION                       (0.79368490298094293f)
+#define DUCT_BODY_RIGHT_CORRECTION                       (0.79368490298094293f*202.5/200)
 
 /* HOLD angle loop defaults. */
 #define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.875f)
@@ -186,8 +186,8 @@
 /* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
 #define DUCT_MOTION_PROFILE_GRID_INITIALIZER                             \
 {                                                                       \
-    { {3.0f, 6.0f, 4.5f, 0.0f}, {3.0f, 5.0f, 3.5f, 0.0f} },            \
-    { {3.0f, 6.0f, 4.5f, 0.0f}, {3.0f, 5.0f, 3.5f, 0.0f} },            \
+    { {3.0f, 5.5f, 4.0f, 0.0f}, {3.0f, 5.0f, 3.0f, 0.0f} },            \
+    { {3.0f, 5.5f, 4.0f, 0.0f}, {3.0f, 5.0f, 3.0f, 0.0f} },            \
     { {1.0f, 3.0f, 2.0f, 0.0f}, {1.0f, 3.0f, 2.0f, 0.0f} }             \
 }
 
