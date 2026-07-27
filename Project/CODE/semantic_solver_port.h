@@ -455,11 +455,6 @@ public:
 // Semantic Solver Definitions
 // -----------------------------------------------------------------------------
 
-enum class SolveResult {
-    SUCCESS = 0,
-    FAILED
-};
-
 enum class ActionType {
     MOVE,
     PUSH,
@@ -589,7 +584,7 @@ public:
     void parse_map(const char* map_str);
     void print_grid() const;
     void draw_grid_lcd() const; // LCD drawing
-    SolveResult solve();
+    void solve();
     void set_path_capture(SimpleVector<point>* capture);
     void set_replay_capture(SolverReplayCaptureFn capture_fn, void* user_ctx);
     void notify_id(char id); // Callback for WiFi/UART
@@ -673,7 +668,7 @@ private:
                                                             float final_offset_y,
                                                             const char* reason);
     void commit_pending_collision_margin_recenter_merge(const char* reason);
-    SolveResult solve_impl();
+    void solve_impl();
 
     // Mapping-index-based accessors for duplicate-ID safety.
     int  get_box_index_by_map_idx(int map_idx) const;
@@ -871,17 +866,6 @@ private:
               dependency_mask(0),
               affected_mask(0) {}
     };
-
-    // A scheduler batch keeps the logical task results separate while the
-    // executor receives one stitched physical path.  The stitcher admits
-    // both PUSH -> MOVE and MOVE -> PUSH boundaries; EXPLODE and semantic
-    // observation boundaries remain hard stops.
-    bool build_phase2_push_move_batch(const SimpleVector<int>& pending_tasks,
-                                      const Task& first_task,
-                                      const SubtaskResult& first_result,
-                                      SimpleVector<Action>* execution_path,
-                                      Task* next_task,
-                                      SubtaskResult* next_result);
 
     struct PreIdBombCandidate {
         bool found;
@@ -1130,10 +1114,7 @@ private:
     bool decision_rank_phase2_tasks(const SimpleVector<int>& pending_tasks,
                                     int ordered_maps[MAX_BOXES],
                                     int* ordered_count);
-    bool execute_plan_step_by_step(const SimpleVector<Action>& plan,
-                                   float final_offset_x = 0.0f,
-                                   float final_offset_y = 0.0f,
-                                   bool capture_replay = true);
+    bool execute_plan_step_by_step(const SimpleVector<Action>& plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
 
     // Helpers
     bool is_occupied(point p) const;

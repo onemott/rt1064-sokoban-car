@@ -2091,7 +2091,6 @@ static bool semantic_axis_log_enabled(void)
 static uint32_t    s_classic_build_ms    = 0;
 static uint32_t    s_classic_core_ms     = 0;
 static const char* s_classic_core_status = "N/A";
-
 extern "C" void semantic_notify_identification(char id) {
     if (g_solver_instance) {
         g_solver_instance->notify_id(id);
@@ -6556,7 +6555,6 @@ bool SemanticSolver::find_best_observation_plan_for_target(
     const SimpleVector<point>& obstacles,
     ObservationPlan* candidate) {
     if (!candidate) return false;
-    candidate->reachable = false;
 
     SimpleVector<point> object_obstacles;
     for (int k = 0; k < obstacles.size; ++k) {
@@ -6960,10 +6958,8 @@ bool SemanticSolver::semantic_has_unverified_objects() const {
 bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
     if (!plan) return false;
 
-    ObservationPlan best_reachable_plan;
-    ObservationPlan best_blocked_plan;
-    bool has_best_reachable = false;
-    bool has_best_blocked = false;
+    ObservationPlan best_plan;
+    bool has_best = false;
     bool has_pending = false;
 
     for (int i = 0; i < box_count; ++i) {
@@ -6994,18 +6990,9 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
         return true;
     }
 
-    auto consider_plan = [&](const ObservationPlan& candidate) {
-        ObservationPlan* incumbent = candidate.reachable
-            ? &best_reachable_plan
-            : &best_blocked_plan;
-        bool* has_incumbent = candidate.reachable
-            ? &has_best_reachable
-            : &has_best_blocked;
-        if (!*has_incumbent ||
-            candidate.object_path_cost < incumbent->object_path_cost) {
-            *incumbent = candidate;
-            *has_incumbent = true;
-        }
+    auto plan_better = [&](const ObservationPlan& candidate,
+                           const ObservationPlan& incumbent) -> bool {
+        return candidate.object_path_cost < incumbent.object_path_cost;
     };
 
     for (int i = 0; i < box_count; ++i) {
@@ -7025,7 +7012,10 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
                                               boxes[i].pos,
                                               obstacles,
                                               &candidate);
-        consider_plan(candidate);
+        if (!has_best || plan_better(candidate, best_plan)) {
+            best_plan = candidate;
+            has_best = true;
+        }
     }
 
     for (int i = 0; i < target_count; ++i) {
@@ -7044,15 +7034,14 @@ bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
                                               targets[i].pos,
                                               obstacles,
                                               &candidate);
-        consider_plan(candidate);
+        if (!has_best || plan_better(candidate, best_plan)) {
+            best_plan = candidate;
+            has_best = true;
+        }
     }
 
-    if (has_best_reachable) {
-        *plan = best_reachable_plan;
-        return true;
-    }
-    if (has_best_blocked) {
-        *plan = best_blocked_plan;
+    if (has_best) {
+        *plan = best_plan;
         return true;
     }
 
@@ -14872,10 +14861,7 @@ SimpleVector<Action> optimizePathNodes(const SimpleVector<Action>& rawPath, poin
     return optimized;
 }
 
-bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_plan,
-                                               float final_offset_x,
-                                               float final_offset_y,
-                                               bool capture_replay) {
+bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_plan, float final_offset_x, float final_offset_y) {
     // Optimize the path to reduce motor commands
 
     // Compute path metrics from raw_plan for SDBG diagnostics
@@ -15139,9 +15125,10 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         plan.push_back(stay);
     }
 
-    // The execution plan is final here. Mark atomic MOVE -> PUSH joins once;
-    // the straight-run pass below can then extend the physical segment through
-    // a following same-direction MOVE while keeping both logical state commits.
+    // The execution plan is final here. Mark straight MOVE -> PUSH joins once
+    // so the approach and push run as one physical segment. Observation paths
+    // are executed as separate prefix/suffix plans, and the pending-point guard
+    // prevents a join at an as-yet unobserved semantic waypoint.
     SimpleVector<uint8_t> final_move_push_merge;
     for (int i = 0; i < plan.size; ++i) {
         final_move_push_merge.push_back(0u);
@@ -15161,23 +15148,18 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         }
         return false;
     };
-    /* Cross-type joins are admitted by the local boundary, not by the global
-     * semantic object count.  A global closure gate incorrectly split a safe
-     * map_0 straight run whenever an unrelated box/target was still awaiting
-     * observation.  The pending-point check below remains the hard stop at the
-     * actual join, so an unknown object at that boundary still forces a split. */
     point final_scan_player = initial_player;
     for (int i = 0; i < plan.size; ++i) {
         const Action& current = plan[i];
         if (current.type == ActionType::MOVE && (i + 1) < plan.size) {
             const Action& next = plan[i + 1];
-            if (next.type == ActionType::PUSH) {
+            if (next.type == ActionType::PUSH &&
+                !is_pending_observation_point(current.pos)) {
                 point move_dir = normalize_axis_step(final_scan_player, current.pos);
                 point push_dir = normalize_axis_step(current.pos, next.player_to);
                 if (point_manhattan_len(move_dir) == 1 &&
                     point_manhattan_len(push_dir) == 1 &&
-                    move_dir == push_dir &&
-                    !is_pending_observation_point(current.pos)) {
+                    move_dir == push_dir) {
                     final_move_push_merge[i] = 1u;
                 }
             }
@@ -15198,76 +15180,6 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         straight_run_end.push_back(i);
         straight_run_motion_target.push_back(action_player_target(plan[i]));
     }
-    auto same_direction_cross_type_allowed = [&](int left_index,
-                                                 int right_index) -> bool {
-        if (left_index < 0 || right_index < 0 ||
-            left_index >= plan.size || right_index >= plan.size) {
-            return false;
-        }
-        if (plan[left_index].type == ActionType::MOVE &&
-            plan[right_index].type == ActionType::PUSH) {
-            return final_move_push_merge[left_index] != 0u;
-        }
-        if (plan[left_index].type == ActionType::PUSH &&
-            plan[right_index].type == ActionType::MOVE) {
-            return true;
-        }
-        return true;
-    };
-    auto cross_type_join_bypasses_pending_observation =
-        [&](int left_index, int right_index) -> bool {
-        if (left_index < 0 || right_index < 0 ||
-            left_index >= plan.size || right_index >= plan.size) {
-            return false;
-        }
-        if (plan[left_index].type == ActionType::MOVE &&
-            plan[right_index].type == ActionType::PUSH) {
-            return final_move_push_merge[left_index] != 0u;
-        }
-        if (plan[left_index].type == ActionType::PUSH &&
-            plan[right_index].type == ActionType::MOVE) {
-            return false;
-        }
-        return false;
-    };
-    auto is_pending_observation_at_join =
-        [&](point p, int left_index, int right_index) -> bool {
-        (void)right_index;
-        point exempt_box(-1, -1);
-        point exempt_target(-1, -1);
-        if (left_index >= 0 && left_index < plan.size &&
-            plan[left_index].type == ActionType::PUSH) {
-            /* The box just committed by this PUSH is already known to the
-             * action state machine; do not turn its new adjacent position into
-             * a spurious observation stop before the following MOVE. */
-            exempt_box = plan[left_index].pos;
-            exempt_target = plan[left_index].pos;
-        }
-        for (int b = 0; b < box_count; ++b) {
-            if (boxes[b].active && !boxes[b].verified &&
-                boxes[b].pos == exempt_box) {
-                continue;
-            }
-            if (boxes[b].active && !boxes[b].verified &&
-                heuristic(p, boxes[b].pos) == 1) {
-                return true;
-            }
-        }
-        for (int t = 0; t < target_count; ++t) {
-            if (!targets[t].verified && targets[t].pos == exempt_target) {
-                continue;
-            }
-            if (!targets[t].verified && heuristic(p, targets[t].pos) == 1) {
-                return true;
-            }
-        }
-        return false;
-    };
-    SimpleVector<uint8_t> straight_run_contains_push;
-    for (int i = 0; i < plan.size; ++i) {
-        straight_run_contains_push.push_back(
-            plan[i].type == ActionType::PUSH ? 1u : 0u);
-    }
     point straight_scan_player = initial_player;
     int straight_index = 0;
     while (straight_index < plan.size) {
@@ -15281,14 +15193,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         int next_index = first_unit_end + 1;
 
         while (point_manhattan_len(run_dir) == 1 && next_index < plan.size) {
-            if (!same_direction_cross_type_allowed(last_unit_end, next_index)) {
-                break;
-            }
-            if (is_pending_observation_at_join(last_target,
-                                               last_unit_end,
-                                               next_index) &&
-                !cross_type_join_bypasses_pending_observation(last_unit_end,
-                                                               next_index)) break;
+            if (is_pending_observation_point(last_target)) break;
             int next_unit_end = final_move_push_merge[next_index]
                               ? next_index + 1
                               : next_index;
@@ -15300,27 +15205,15 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             next_index = next_unit_end + 1;
         }
 
-        uint8_t run_contains_push = 0u;
-        for (int action_index = straight_index;
-             action_index <= last_unit_end;
-             ++action_index) {
-            if (plan[action_index].type == ActionType::PUSH) {
-                run_contains_push = 1u;
-                break;
-            }
-        }
-
         int unit_index = straight_index;
         while (unit_index <= last_unit_end) {
             straight_run_start[unit_index] = straight_index;
             straight_run_end[unit_index] = last_unit_end;
             straight_run_motion_target[unit_index] = last_target;
-            straight_run_contains_push[unit_index] = run_contains_push;
             if (final_move_push_merge[unit_index]) {
                 straight_run_start[unit_index + 1] = straight_index;
                 straight_run_end[unit_index + 1] = last_unit_end;
                 straight_run_motion_target[unit_index + 1] = last_target;
-                straight_run_contains_push[unit_index + 1] = run_contains_push;
                 unit_index += 2;
             } else {
                 ++unit_index;
@@ -15361,12 +15254,6 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         const Action& motion_action = is_straight_run_start
                                     ? plan[run_end_index]
                                     : effective_action;
-        bool motion_segment_contains_push =
-            straight_run_contains_push[run_start_index] != 0u;
-        bool motion_segment_uses_push_semantics =
-            motion_segment_contains_push ||
-            motion_action.type == ActionType::PUSH ||
-            motion_action.type == ActionType::EXPLODE;
         float move_reposition_row_offset_grid = 0.0f;
         float move_reposition_col_offset_grid = 0.0f;
         float push_target_row_offset_grid = 0.0f;
@@ -15426,17 +15313,6 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         point target_pos = is_straight_run_start
                          ? straight_run_motion_target[run_start_index]
                          : state_target_pos;
-        if (is_straight_run_start && run_end_index > i && debug_stats) {
-            SDBG_LOG("[PATH-MERGE] run from=(%d,%d) to=(%d,%d) units=%d first=%d last=%d push=%d\n",
-                     player.x + 1,
-                     player.y + 1,
-                     target_pos.x + 1,
-                     target_pos.y + 1,
-                     run_end_index - i + 1,
-                     (int)plan[i].type,
-                     (int)plan[run_end_index].type,
-                     motion_segment_contains_push ? 1 : 0);
-        }
 
         if (move_reposition_applied) {
             point offset_dir = margin_offset_dir_from_grid(move_reposition_row_offset_grid,
@@ -15581,9 +15457,10 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
 
             MoveSegmentPreview preview = {'\0', 0u, 0u, VIS_GUIDE_SOLVER_ACTION_CLASS_NONE};
             preview.solver_planned_action_steps = (uint8_t)(abs(dx) + abs(dy));
-            preview.solver_action_class = motion_segment_uses_push_semantics
-                ? VIS_GUIDE_SOLVER_ACTION_CLASS_PUSH_EXPLODE
-                : VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE;
+            preview.solver_action_class =
+                (motion_action.type == ActionType::MOVE)
+                    ? VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE
+                    : VIS_GUIDE_SOLVER_ACTION_CLASS_PUSH_EXPLODE;
             int preview_index = run_end_index + 1;
             if (preview_index < plan.size) {
                 point preview_target = target_pos;
@@ -15630,7 +15507,8 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                 }
             }
             if (euclid_sq > SHORT_BUCKET_EUCLID_MAX_GRID_SQ &&
-                motion_segment_uses_push_semantics) {
+                (motion_action.type == ActionType::PUSH ||
+                 motion_action.type == ActionType::EXPLODE)) {
                 g_motion_profile_bucket = MOTION_BUCKET_LONG;
             } else if (euclid_sq <= SHORT_BUCKET_EUCLID_MAX_GRID_SQ &&
                        (motion_action.type == ActionType::PUSH ||
@@ -15719,7 +15597,8 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     solver_next_target_col = (int)(vis_target_col + 0.5f);
                     if (!semantic_execute_visual_guided_float(vis_target_row,
                                                               vis_target_col,
-                                                              motion_segment_uses_push_semantics ? 1u : 0u,
+                                                              (motion_action.type == ActionType::PUSH ||
+                                                               motion_action.type == ActionType::EXPLODE) ? 1u : 0u,
                                                               &move_result)) {
                         g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
                         g_is_long_push = 0;
@@ -15921,7 +15800,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                 (uint32_t)(abs(target_pos.x - player_before_action.x) +
                            abs(target_pos.y - player_before_action.y));
         }
-        if (capture_replay && !suppress_intermediate_capture) capture_replay_frame();
+        if (!suppress_intermediate_capture) capture_replay_frame();
 
         if (!suppress_intermediate_capture && g_demo_enabled) {
             print_grid();
@@ -16652,7 +16531,7 @@ static bool run_return_recheck_loop(const ReturnTargetSelection& return_target)
 // boxes and targets. Used to visualize the observation path in replay.
 // =============================================================================
 bool SemanticSolver::simulate_phase0_observation() {
-    if (game_mode != 1) return true;  // ???Semantic 婵☆垪鈧磭纭€
+    if (game_mode != 1) return true;
 
     // --- 1. 闁衡偓閸洘鑲犻柟纰樺亾闁哄牆顦靛〒鍓佹啺娴ｇ瓔娼庨悗鐢靛枔濞堟垿鎯勯鐣屽灱 ---
     struct ObsTarget {
@@ -16889,6 +16768,7 @@ bool SemanticSolver::simulate_phase0_observation() {
 
         total_dist += best_dist;
         current = best_obs_point;
+
     }
 
     SDBG_LOG("[Phase0-Sim] Complete: visited %d/%d, total distance=%d\n",
@@ -16896,313 +16776,31 @@ bool SemanticSolver::simulate_phase0_observation() {
     return true;
 }
 
-bool SemanticSolver::build_phase2_push_move_batch(
-    const SimpleVector<int>& pending_tasks,
-    const Task& first_task,
-    const SubtaskResult& first_result,
-    SimpleVector<Action>* execution_path,
-    Task* next_task,
-    SubtaskResult* next_result) {
-    if (!execution_path || !next_task || !next_result ||
-        !first_result.success || first_result.path.empty() ||
-        pending_tasks.size <= 1) {
-        return false;
-    }
-
-    const Action& last_first_action =
-        first_result.path[first_result.path.size - 1];
-    /* A task boundary is stitchable in either direction.  The old helper
-     * admitted only PUSH -> MOVE, which left a precomputed MOVE -> PUSH
-     * boundary to two executor calls even though the executor already knows
-     * how to consume MOVE -> PUSH -> MOVE as one physical run. */
-    if (last_first_action.type != ActionType::PUSH &&
-        last_first_action.type != ActionType::MOVE) {
-        return false;
-    }
-    for (int i = 0; i < first_result.path.size; ++i) {
-        if (first_result.path[i].type == ActionType::EXPLODE) {
-            return false;
-        }
-    }
-
-    struct Phase2BatchState {
-        point player;
-        char grid[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
-        BoxEntry boxes[MAX_BOXES];
-        TargetEntry targets[MAX_TARGETS];
-        point bombs[MAX_BOXES];
-        int bomb_count;
-        bool classic_target_occupied[MAX_TARGETS];
-        uint32_t committed_grid_distance_total;
-        int16_t last_plan_player_moves;
-        int16_t last_plan_player_turns;
-        int16_t last_plan_push_count;
-        int16_t last_plan_push_dir_changes;
-        char last_action_status[64];
-        char last_buffer_id;
-        point last_buffer_from;
-    } saved = {};
-
-    saved.player = player;
-    memset(saved.grid, 0, sizeof(saved.grid));
-    for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
-        memcpy(saved.grid[r], grid[r],
-               (cols < SOLVER_REPLAY_MAX_COLS) ? cols : SOLVER_REPLAY_MAX_COLS);
-    }
-    memcpy(saved.boxes, boxes, sizeof(saved.boxes));
-    memcpy(saved.targets, targets, sizeof(saved.targets));
-    memcpy(saved.bombs, bombs, sizeof(saved.bombs));
-    saved.bomb_count = bomb_count;
-    memcpy(saved.classic_target_occupied,
-           classic_target_occupied,
-           sizeof(saved.classic_target_occupied));
-    saved.committed_grid_distance_total = committed_grid_distance_total;
-    saved.last_plan_player_moves = last_plan_player_moves;
-    saved.last_plan_player_turns = last_plan_player_turns;
-    saved.last_plan_push_count = last_plan_push_count;
-    saved.last_plan_push_dir_changes = last_plan_push_dir_changes;
-    memcpy(saved.last_action_status,
-           last_action_status,
-           sizeof(saved.last_action_status));
-    saved.last_buffer_id = last_buffer_id;
-    saved.last_buffer_from = last_buffer_from;
-
-    auto restore_state = [&]() {
-        player = saved.player;
-        for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
-            memcpy(grid[r], saved.grid[r],
-                   (cols < SOLVER_REPLAY_MAX_COLS) ? cols : SOLVER_REPLAY_MAX_COLS);
-        }
-        memcpy(boxes, saved.boxes, sizeof(saved.boxes));
-        memcpy(targets, saved.targets, sizeof(saved.targets));
-        memcpy(bombs, saved.bombs, sizeof(saved.bombs));
-        bomb_count = saved.bomb_count;
-        memcpy(classic_target_occupied,
-               saved.classic_target_occupied,
-               sizeof(saved.classic_target_occupied));
-        committed_grid_distance_total = saved.committed_grid_distance_total;
-        last_plan_player_moves = saved.last_plan_player_moves;
-        last_plan_player_turns = saved.last_plan_player_turns;
-        last_plan_push_count = saved.last_plan_push_count;
-        last_plan_push_dir_changes = saved.last_plan_push_dir_changes;
-        memcpy(last_action_status,
-               saved.last_action_status,
-               sizeof(saved.last_action_status));
-        last_buffer_id = saved.last_buffer_id;
-        last_buffer_from = saved.last_buffer_from;
-#ifdef CLASSIC_BFS_CACHE
-        s_cached_goal_target = {-1, -1};
-#endif
-    };
-
-    auto action_motion_dir = [&](const SimpleVector<Action>& path,
-                                 point initial,
-                                 int action_index) -> point {
-        if (action_index < 0 || action_index >= path.size) {
-            return point(0, 0);
-        }
-        const Action& action = path[action_index];
-        if (action.type == ActionType::PUSH) {
-            return normalize_axis_step(action.player_to, action.pos);
-        }
-        if (action.type != ActionType::MOVE) {
-            return point(0, 0);
-        }
-        point before = initial;
-        if (action_index > 0) {
-            before = action_player_target(path[action_index - 1]);
-        }
-        return normalize_axis_step(before, action.pos);
-    };
-
-    auto pending_observation_at_boundary = [&](point boundary,
-                                                point exempt_box,
-                                                point exempt_target) -> bool {
-        if (game_mode == GAME_MODE_CLASSIC) return false;
-        for (int b = 0; b < box_count; ++b) {
-            if (!boxes[b].active || boxes[b].verified ||
-                boxes[b].pos == exempt_box) {
-                continue;
-            }
-            if (heuristic(boundary, boxes[b].pos) == 1) return true;
-        }
-        for (int t = 0; t < target_count; ++t) {
-            if (targets[t].verified || targets[t].pos == exempt_target) {
-                continue;
-            }
-            if (heuristic(boundary, targets[t].pos) == 1) return true;
-        }
-        return false;
-    };
-
-    auto apply_result_for_lookahead = [&](const Task& task,
-                                          const SubtaskResult& result,
-                                          SimpleVector<int>* remaining) {
-        int bi = get_box_index_by_map_idx(task.map_idx);
-        if (bi >= 0 && bi < box_count && boxes[bi].active) {
-            boxes[bi].pos = result.new_box_pos;
-        }
-        bool reached_target = false;
-        if (bi >= 0 && bi < box_count && !boxes[bi].active) {
-            reached_target = true;
-        } else if (bi >= 0 && bi < box_count && boxes[bi].active) {
-            reached_target = box_reached_completion_target(bi,
-                                                           boxes[bi].pos);
-        }
-        if (reached_target || result.new_box_pos == task.target) {
-            deactivate_box_by_map_idx(task.map_idx);
-            if (remaining) {
-                SimpleVector<int> filtered;
-                for (int i = 0; i < remaining->size; ++i) {
-                    if ((*remaining)[i] != task.map_idx) {
-                        filtered.push_back((*remaining)[i]);
-                    }
-                }
-                *remaining = filtered;
-            }
-        } else {
-            set_box_pos_by_map_idx(task.map_idx, result.new_box_pos);
-        }
-        player = result.new_player_pos;
-    };
-
-    SimpleVector<int> simulated_pending = pending_tasks;
-    apply_result_for_lookahead(first_task,
-                               first_result,
-                               &simulated_pending);
-
-    /* The first task may be a progress push rather than a completed delivery.
-     * It must not win the lookahead again: the batch is specifically for the
-     * next logical task at the opposite action boundary. */
-    SimpleVector<int> next_pending;
-    for (int i = 0; i < simulated_pending.size; ++i) {
-        if (simulated_pending[i] != first_task.map_idx) {
-            next_pending.push_back(simulated_pending[i]);
-        }
-    }
-    if (next_pending.empty()) {
-        restore_state();
-        return false;
-    }
-
-    SimpleVector<Task> next_tasks = evaluate_tasks(next_pending);
-    Phase2ReadyAction next_action;
-    bool next_ready = select_phase2_ready_action(next_pending,
-                                                  next_tasks,
-                                                  &next_action);
-    if (!next_ready || next_action.kind != Phase2ReadyActionKind::BOX ||
-        !next_action.box_result.success ||
-        next_action.box_result.path.empty() ||
-        next_action.box_task.map_idx == first_task.map_idx) {
-        restore_state();
-        return false;
-    }
-
-    const SimpleVector<Action>& next_path = next_action.box_result.path;
-    for (int i = 0; i < next_path.size; ++i) {
-        if (next_path[i].type == ActionType::EXPLODE) {
-            restore_state();
-            return false;
-        }
-    }
-    if ((last_first_action.type == ActionType::PUSH &&
-         next_path[0].type != ActionType::MOVE) ||
-        (last_first_action.type == ActionType::MOVE &&
-         next_path[0].type != ActionType::PUSH)) {
-        restore_state();
-        return false;
-    }
-
-    point push_dir = action_motion_dir(first_result.path,
-                                       saved.player,
-                                       first_result.path.size - 1);
-    point move_dir = (next_path[0].type == ActionType::PUSH)
-                   ? normalize_axis_step(next_path[0].player_to,
-                                         next_path[0].pos)
-                   : normalize_axis_step(player, next_path[0].pos);
-    point next_action_start = player;
-    if (next_path[0].type == ActionType::PUSH) {
-        next_action_start = point(
-            (int8_t)(next_path[0].player_to.x - move_dir.x),
-            (int8_t)(next_path[0].player_to.y - move_dir.y));
-    }
-    if (point_manhattan_len(push_dir) != 1 ||
-        point_manhattan_len(move_dir) != 1 || push_dir != move_dir ||
-        next_action_start != player) {
-        restore_state();
-        return false;
-    }
-
-    /* Keep the same local semantic observation stop used by the executor.
-     * PUSH -> MOVE exempts the object just committed by the PUSH; MOVE ->
-     * PUSH has no such exemption because the next task still needs to observe
-     * any unknown object adjacent to the join. */
-    point exempt_box(-1, -1);
-    point exempt_target(-1, -1);
-    if (last_first_action.type == ActionType::PUSH) {
-        exempt_box = last_first_action.pos;
-        exempt_target = last_first_action.pos;
-    }
-    if (pending_observation_at_boundary(player, exempt_box, exempt_target)) {
-        if (debug_stats) {
-            SDBG_LOG("[PHASE2-BATCH] reject observation boundary=(%d,%d)\n",
-                     player.x + 1,
-                     player.y + 1);
-        }
-        restore_state();
-        return false;
-    }
-
-    execution_path->clear();
-    for (int i = 0; i < first_result.path.size; ++i) {
-        execution_path->push_back(first_result.path[i]);
-    }
-    for (int i = 0; i < next_path.size; ++i) {
-        execution_path->push_back(next_path[i]);
-    }
-    *next_task = next_action.box_task;
-    *next_result = next_action.box_result;
-    if (debug_stats) {
-        SDBG_LOG("[PHASE2-BATCH] stitch first_map=%d next_map=%d player=(%d,%d)->(%d,%d) actions=%d\n",
-                 first_task.map_idx,
-                 next_task->map_idx,
-                 saved.player.x + 1,
-                 saved.player.y + 1,
-                 next_result->new_player_pos.x + 1,
-                 next_result->new_player_pos.y + 1,
-                 execution_path->size);
-    }
-    restore_state();
-    return true;
-}
-
-SolveResult SemanticSolver::solve() {
-    SolveResult result = solve_impl();
+void SemanticSolver::solve() {
+    solve_impl();
 
     if (!pending_margin_recenter_valid) {
-        return result;
+        return;
     }
     if (pending_margin_recenter_flush_failed) {
         solver_log("Margin recenter exit cleanup already failed; pending retained at (%d,%d)",
                    pending_margin_recenter_center.x + 1,
                    pending_margin_recenter_center.y + 1);
         buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL);
-        return SolveResult::FAILED;
+        return;
     }
     if (!flush_pending_collision_margin_recenter("solve_exit")) {
         solver_log("Margin recenter exit cleanup failed; pending retained at (%d,%d)",
                    pending_margin_recenter_center.x + 1,
                    pending_margin_recenter_center.y + 1);
         buzzer_set_persistent_error(BUZZ_DIGIT_EXEC_FAIL);
-        return SolveResult::FAILED;
     }
-    return result;
 }
 
-SolveResult SemanticSolver::solve_impl() {
+void SemanticSolver::solve_impl() {
     if (!grid) {
         PRINT_MSG("Error: Grid not allocated, cannot solve.\n");
-        return SolveResult::FAILED;
+        return;
     }
     /* 缂佹棏鍨伴崺宀€绮╅婵愬悁闁哄啳娉涢悡渚€鎮欓惂鍝ョ???debug_stats 濞戞挸顑囬弫鎾诲极閸剛绀???
      * 闁烩晜鐗???solve() 闁稿繈鍔庨埢濂稿灳閺傝　鍋撻弬鎸庡創 print_grid闁靛棔宸﹖er 闁哄啨鍎辩换鏃堝Υ娑撶攪VE EXEC 闁瑰灚鎸稿畵鍐Υ?
@@ -17259,23 +16857,26 @@ SolveResult SemanticSolver::solve_impl() {
     } else {
         PRINT_MSG("Checking Initial Position...\n");
         verify_position_with_openmv(player.x, player.y);
-
-        // Update player position if correction happened
-        int new_row = player.x;
-        int new_col = player.y;
-        int pose_project_ok = motion_pose_project_grid(&new_row, &new_col);
-        SDBG_LOG("[PHASE0 STARTPOSE] solver_before=(%d,%d) proj_ok=%d obs_proj=(%d,%d)\n",
-                   player.x + 1, player.y + 1,
-                   pose_project_ok ? 1 : 0,
-                   new_row + 1, new_col + 1);
-
-        if (new_col != player.y || new_row != player.x) {
-            PRINT_MSG("Correction: (%d,%d)->(%d,%d)\n", player.x, player.y, new_row, new_col);
-            player.x = new_row;
-            player.y = new_col;
-            solver_current_row = player.x + 1;
-            solver_current_col = player.y + 1;
-        }
+    }
+    
+    // Update player position if correction happened
+    int new_row = player.x;
+    int new_col = player.y;
+    /* SDBG/dry-run must start at the map's '@' cell and must not depend on
+     * stale or unavailable physical odometry.  On a real run, never commit
+     * output coordinates when projection reports failure. */
+    int pose_project_ok = dry_run ? 0 : motion_pose_project_grid(&new_row, &new_col);
+    SDBG_LOG("[PHASE0 STARTPOSE] solver_before=(%d,%d) proj_ok=%d obs_proj=(%d,%d)\n",
+               player.x + 1, player.y + 1,
+               pose_project_ok ? 1 : 0,
+               new_row + 1, new_col + 1);
+    
+    if (pose_project_ok && (new_col != player.y || new_row != player.x)) {
+        PRINT_MSG("Correction: (%d,%d)->(%d,%d)\n", player.x, player.y, new_row, new_col);
+        player.x = new_row;
+        player.y = new_col;
+        solver_current_row = player.x + 1;
+        solver_current_col = player.y + 1;
     }
     stage_done("init");
     // ------------------------------
@@ -17319,7 +16920,7 @@ SolveResult SemanticSolver::solve_impl() {
         if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE,
                                         "phase0 skipped, hand over to step mode")) {
             stage_abort("phase0");
-            return SolveResult::FAILED;
+            return;
         }
     }
     stage_done("phase0_skip");
@@ -17519,7 +17120,7 @@ SolveResult SemanticSolver::solve_impl() {
                         SDBG_LOG("[MANUAL] Phase0 first move aborted: %s\n", last_action_status);
                     }
                     stage_abort("phase0");
-                    return SolveResult::FAILED;
+                    return;
                 }
                 if (!semantic_observation_pose_is_valid(best_neighbor, nearest_box)) {
                     solver_log("Phase 0 invalid observation pose");
@@ -17530,7 +17131,7 @@ SolveResult SemanticSolver::solve_impl() {
                              best_neighbor.x + 1, best_neighbor.y + 1,
                              nearest_box.x + 1, nearest_box.y + 1);
                     stage_abort("phase0");
-                    return SolveResult::FAILED;
+                    return;
                 }
                 
                 if (g_manual_debug_enabled && g_manual_pause_mode == SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE) {
@@ -17540,7 +17141,7 @@ SolveResult SemanticSolver::solve_impl() {
                     if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE,
                                                     "phase0 first point reached")) {
                         stage_abort("phase0");
-                        return SolveResult::FAILED;
+                        return;
                     }
                 }
 
@@ -17566,7 +17167,7 @@ SolveResult SemanticSolver::solve_impl() {
                 SDBG_LOG("[DIAG-05] before observation turn player=(%d,%d) box=(%d,%d)\n", player.x+1, player.y+1, nearest_box.x+1, nearest_box.y+1);
                 if (!execute_observation_turn(nearest_box, "phase0 rotate complete")) {
                     stage_abort("phase0");
-                    return SolveResult::FAILED;
+                    return;
                 }
                 SDBG_LOG("[DIAG-06] observation turn done\n");
 
@@ -17619,7 +17220,7 @@ SolveResult SemanticSolver::solve_impl() {
                                                                incoming_id,
                                                                best_neighbor)) {
                             stage_abort("phase0");
-                            return SolveResult::FAILED;
+                            return;
                         }
                         rt_kprintf("[PHASE0] REQ:ID='%c' => Semantic with concrete box id\n", incoming_id);
                     } else if (incoming_id == 'N') {
@@ -17654,7 +17255,7 @@ SolveResult SemanticSolver::solve_impl() {
                                                                        sim_id,
                                                                        best_neighbor)) {
                                     stage_abort("phase0");
-                                    return SolveResult::FAILED;
+                                    return;
                                 }
                                 solver_log("dry_run Phase0: simulated box %c at (%d,%d)", sim_id,
                                            boxes[target_idx].pos.x + 1, boxes[target_idx].pos.y + 1);
@@ -17690,7 +17291,7 @@ SolveResult SemanticSolver::solve_impl() {
         if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE,
                                         "phase0 skipped, hand over to step mode")) {
             stage_abort("phase0");
-            return SolveResult::FAILED;
+            return;
         }
     }
     stage_done("phase0");
@@ -17735,7 +17336,7 @@ SolveResult SemanticSolver::solve_impl() {
         if (!semantic_preid_run_loop(&preid_action_taken,
                                      initial_preid_cost_gate)) {
             stage_abort("preid");
-            return SolveResult::FAILED;
+            return;
         }
         if (!preid_action_taken && !observation_cost_gate) {
             phase1_preid_skip_valid = true;
@@ -17750,7 +17351,7 @@ SolveResult SemanticSolver::solve_impl() {
         int phase1_observed_count = 0;
         int phase1_closure_recheck_rounds = 0;
         while(true) {
-            if (!dry_run && !g_demo_enabled) { SDBG_LOG("[OBS-P1] demo disabled, abort Phase 1\n"); stage_abort("phase1"); return SolveResult::FAILED; }
+            if (!dry_run && !g_demo_enabled) { SDBG_LOG("[OBS-P1] demo disabled, abort Phase 1\n"); stage_abort("phase1"); return; }
 
             apply_semantic_closure_inference();
             ObservationPlan plan;
@@ -17765,7 +17366,7 @@ SolveResult SemanticSolver::solve_impl() {
                                  phase1_closure_recheck_rounds);
                         if (!dry_run) buzzer_try_send(3);
                         stage_abort("phase1");
-                        return SolveResult::FAILED;
+                        return;
                     }
                     ++phase1_closure_recheck_rounds;
                     rt_snprintf(last_action_status, sizeof(last_action_status),
@@ -17797,7 +17398,7 @@ SolveResult SemanticSolver::solve_impl() {
                         solver_log("Phase 1 residual action aborted: %s",
                                    last_action_status);
                         stage_abort("phase1");
-                        return SolveResult::FAILED;
+                        return;
                     }
                     if (residual == ResidualGainResult::ACTION_TAKEN) {
                         phase1_preid_skip_valid = false;
@@ -17817,7 +17418,7 @@ SolveResult SemanticSolver::solve_impl() {
                         if (!semantic_preid_run_loop(&preid_action_taken,
                                                      preid_cost_gate)) {
                             stage_abort("preid");
-                            return SolveResult::FAILED;
+                            return;
                         }
                         if (preid_action_taken) {
                             SDBG_LOG("[ROLL] action=preid-before-observe obs_cost=%d gate=%d\n",
@@ -17848,7 +17449,7 @@ SolveResult SemanticSolver::solve_impl() {
                            target_pos.x + 1, target_pos.y + 1);
                 if (!dry_run) buzzer_try_send(3);
                 stage_abort("phase1");
-                return SolveResult::FAILED;
+                return;
             }
             solver_log("Verify %s (%d,%d) via (%d,%d) cost=%d",
                        is_box ? "Box" : "Tgt",
@@ -17871,7 +17472,7 @@ SolveResult SemanticSolver::solve_impl() {
                            target_pos.x + 1, target_pos.y + 1);
                 if (!dry_run) buzzer_try_send(3);
                 stage_abort("phase1");
-                return SolveResult::FAILED;
+                return;
             }
 
             int plan_walk_cost = plan.path_cost;
@@ -17926,7 +17527,7 @@ SolveResult SemanticSolver::solve_impl() {
             if (!execute_plan_step_by_step(move_actions, final_offset_x, final_offset_y)) {
                 solver_log("Phase 1 aborted: %s", last_action_status);
                 stage_abort("phase1");
-                return SolveResult::FAILED;
+                return;
             }
             if (!semantic_observation_pose_is_valid(plan.observe_pos, target_pos)) {
                 solver_log("Phase 1 invalid observation pose for %s at (%d,%d)",
@@ -17940,13 +17541,13 @@ SolveResult SemanticSolver::solve_impl() {
                          plan.observe_pos.x + 1, plan.observe_pos.y + 1,
                          target_pos.x + 1, target_pos.y + 1);
                 stage_abort("phase1");
-                return SolveResult::FAILED;
+                return;
             }
 
             // 4. Turn to Face
             if (!execute_observation_turn(target_pos, "turn to target complete")) {
                 stage_abort("phase1");
-                return SolveResult::FAILED;
+                return;
             }
 
             bool timeout = false;
@@ -17974,12 +17575,12 @@ SolveResult SemanticSolver::solve_impl() {
                     uint32_t req_start = rt_tick_get();
                     while(waiting_for_id) {
                          rt_thread_mdelay(100);
-                         if (!g_demo_enabled) {
-                             if (is_box) { openmv_cancel_object_identification_request(); } else { openmv_cancel_digit_identification_request(); }
-                             SDBG_LOG("[OBS-P1] demo disabled while waiting for ID, abort Phase 1\n");
-                             stage_abort("phase1");
-                             return SolveResult::FAILED;
-                         }
+                          if (!g_demo_enabled) {
+                              if (is_box) { openmv_cancel_object_identification_request(); } else { openmv_cancel_digit_identification_request(); }
+                              SDBG_LOG("[OBS-P1] demo disabled while waiting for ID, abort Phase 1\n");
+                              stage_abort("phase1");
+                              return;
+                          }
                          if (rt_tick_get() - req_start > 10000) { // 10s timeout
                              timeout = true;
                              if (is_box) { openmv_cancel_object_identification_request(); } else { openmv_cancel_digit_identification_request(); }
@@ -18032,7 +17633,7 @@ SolveResult SemanticSolver::solve_impl() {
                     rt_snprintf(last_action_status, sizeof(last_action_status),
                                 "P1 rejected obs pose");
                     stage_abort("phase1");
-                    return SolveResult::FAILED;
+                    return;
                 }
                 apply_semantic_closure_inference();
                 ++phase1_observed_count;
@@ -18062,7 +17663,7 @@ SolveResult SemanticSolver::solve_impl() {
         if (!classic_solve_phase2()) {
             stage_abort("phase2_classic");
             print_dry_run_timing("dry_run abort");
-            return SolveResult::FAILED;
+            return;
         }
         stage_done("phase2_classic");
     } else {
@@ -18078,7 +17679,7 @@ SolveResult SemanticSolver::solve_impl() {
                         "P2 blocked: closure open");
             if (!dry_run) buzzer_try_send(3);
             stage_abort("phase2");
-            return SolveResult::FAILED;
+            return;
         }
         rebuild_verified_semantic_mapping(true);
         
@@ -18106,7 +17707,7 @@ SolveResult SemanticSolver::solve_impl() {
                 buzzer_try_send(3);
             }
             stage_abort("phase2");
-            return SolveResult::FAILED;
+            return;
         }
     }
     // In Classic Mode, mapping_count is already set by infer_mapping() in constructor based on map file IDs.
@@ -18153,33 +17754,8 @@ SolveResult SemanticSolver::solve_impl() {
     }
     
     bool phase2_stuck = false;
-    auto commit_phase2_box_result = [&](const Task& task,
-                                        const SubtaskResult& result) {
-        bool reached_target = false;
-        int bi = get_box_index_by_map_idx(task.map_idx);
-        if (bi >= 0 && bi < box_count && !boxes[bi].active) {
-            reached_target = true;
-        } else if (bi >= 0 && bi < box_count && boxes[bi].active) {
-            reached_target = box_reached_completion_target(bi, boxes[bi].pos);
-        }
-        if (reached_target || result.new_box_pos == task.target) {
-            PRINT_MSG("Task %c Done!\n", task.id);
-            deactivate_box_by_map_idx(task.map_idx);
-            SimpleVector<int> new_pending;
-            for (int k = 0; k < pending_tasks.size; ++k) {
-                if (pending_tasks[k] != task.map_idx) {
-                    new_pending.push_back(pending_tasks[k]);
-                }
-            }
-            pending_tasks = new_pending;
-            print_grid();
-        } else {
-            set_box_pos_by_map_idx(task.map_idx, result.new_box_pos);
-        }
-        player = result.new_player_pos;
-    };
     while (!pending_tasks.empty()) {
-        if (!dry_run && !g_demo_enabled) { SDBG_LOG("[PHASE2] demo disabled, abort Phase 2\n"); stage_abort("phase2"); return SolveResult::FAILED; }
+        if (!dry_run && !g_demo_enabled) { SDBG_LOG("[PHASE2] demo disabled, abort Phase 2\n"); stage_abort("phase2"); return; }
         solver_log("Planning...");
         bool action_taken = false;
 
@@ -18209,7 +17785,7 @@ SolveResult SemanticSolver::solve_impl() {
                            strncmp(last_action_status, "Move failed", 11) == 0) {
                     solver_log("Phase 2 bomb action aborted: %s", last_action_status);
                     stage_abort("phase2");
-                    return SolveResult::FAILED;
+                    return;
                 }
             } else if (selected_action.kind == Phase2ReadyActionKind::BOX) {
                 Task t = selected_action.box_task;
@@ -18217,30 +17793,35 @@ SolveResult SemanticSolver::solve_impl() {
                 solver_log("Sel: READY BOX %c distance=%d",
                            t.id,
                            selected_action.total_vehicle_distance);
-                SimpleVector<Action> execution_path = res.path;
-                Task stitched_task = {TaskType::TASK_BOX, 0, -1,
-                                      point(-1, -1), 0, 0, 0};
-                SubtaskResult stitched_result =
-                    {false, 0, -1, point(), SimpleVector<Action>(0), point()};
-                bool stitched = build_phase2_push_move_batch(
-                    pending_tasks,
-                    t,
-                    res,
-                    &execution_path,
-                    &stitched_task,
-                    &stitched_result);
-                if (!execute_plan_step_by_step(execution_path,
-                                               0.0f,
-                                               0.0f,
-                                               !stitched)) {
+                if (!execute_plan_step_by_step(res.path)) {
                     solver_log("Phase 2 aborted: %s", last_action_status);
                     stage_abort("phase2");
-                    return SolveResult::FAILED;
+                    return;
                 }
-                commit_phase2_box_result(t, res);
-                if (stitched) {
-                    commit_phase2_box_result(stitched_task, stitched_result);
+
+                bool reached_target = false;
+                int bi = get_box_index_by_map_idx(t.map_idx);
+                if (bi >= 0 && bi < box_count && !boxes[bi].active) {
+                    reached_target = true;
+                } else if (bi >= 0 && bi < box_count && boxes[bi].active) {
+                    reached_target = box_reached_completion_target(bi, boxes[bi].pos);
                 }
+                if (reached_target || res.new_box_pos == t.target) {
+                    PRINT_MSG("Task %c Done!\n", t.id);
+                    bool any_changed = deactivate_box_by_map_idx(t.map_idx);
+                    SimpleVector<int> new_pending;
+                    for (int k = 0; k < pending_tasks.size; ++k) {
+                        if (pending_tasks[k] != t.map_idx) {
+                            new_pending.push_back(pending_tasks[k]);
+                        }
+                    }
+                    pending_tasks = new_pending;
+                    if (any_changed) capture_replay_frame();
+                    print_grid();
+                } else {
+                    set_box_pos_by_map_idx(t.map_idx, res.new_box_pos);
+                }
+                player = res.new_player_pos;
                 action_taken = true;
                 capture_replay_frame();
             }
@@ -18318,7 +17899,7 @@ SolveResult SemanticSolver::solve_impl() {
                            strncmp(last_action_status, "Move failed", 11) == 0) {
                     solver_log("Phase 2 bomb task aborted: %s", last_action_status);
                     stage_abort("phase2");
-                    return SolveResult::FAILED;
+                    return;
                 }
             } else {
                 if (!selector_ready) {
@@ -18339,7 +17920,7 @@ SolveResult SemanticSolver::solve_impl() {
                     if (!execute_plan_step_by_step(res.path)) {
                         solver_log("Phase 2 aborted: %s", last_action_status);
                         stage_abort("phase2");
-                        return SolveResult::FAILED;
+                        return;
                     }
 
                     // Verify against actual box position (not just planned result)
@@ -18419,7 +18000,7 @@ SolveResult SemanticSolver::solve_impl() {
                 if (!execute_plan_step_by_step(buf_res.path)) {
                     solver_log("Buffer strategy aborted: %s", last_action_status);
                     stage_abort("phase2");
-                    return SolveResult::FAILED;
+                    return;
                 }
                 set_box_pos_by_map_idx(buf_res.map_idx, buf_res.target_pos);
                 player = buf_res.new_player_pos;
@@ -18511,7 +18092,7 @@ SolveResult SemanticSolver::solve_impl() {
                                strncmp(last_action_status, "Move failed", 11) == 0) {
                         solver_log("Fallback bomb task aborted: %s", last_action_status);
                         stage_abort("phase2");
-                        return SolveResult::FAILED;
+                        return;
                     } else {
                         SDBG_LOG("[PHASE2] Stuck! %d pending tasks remain, boxes may be in wrong positions\n",
                                  pending_tasks.size);
@@ -18538,7 +18119,7 @@ SolveResult SemanticSolver::solve_impl() {
                    last_action_status);
         stage_abort("phase2");
         print_dry_run_timing("dry_run abort");
-        return SolveResult::FAILED;
+        return;
     }
     SDBG_LOG("[PHASE2] while loop exited, entering Phase 3\n");
     stage_done("phase2");
@@ -18547,7 +18128,7 @@ SolveResult SemanticSolver::solve_impl() {
 #if ENABLE_RETURN_OBSTACLE_AVOID
     if (!flush_pending_collision_margin_recenter("phase3")) {
         stage_abort("phase3");
-        return SolveResult::FAILED;
+        return;
     }
 #endif
     if (dry_run) {
@@ -18555,7 +18136,7 @@ SolveResult SemanticSolver::solve_impl() {
         stage_done("phase3_skip");
         print_dry_run_timing("dry_run end");
         PRINT_MSG("Solver Finished (dry_run).\n");
-        return SolveResult::SUCCESS;
+        return;
     }
     SDBG_LOG("[P3-DIAG-01] Phase3 enter\n");
     PRINT_MSG("Phase 3: Returning to Start...\n");
@@ -18615,7 +18196,7 @@ SolveResult SemanticSolver::solve_impl() {
         if (!consume_pending_collision_margin_recenter_for_absolute_return("phase3_dock")) {
             rt_kprintf("[P3-RETURN] ERROR: pending recenter absorb refused\n");
             stage_abort("phase3");
-            return SolveResult::FAILED;
+            return;
         }
         // Default: drive directly to the floating-point dock target.
         SDBG_LOG("[P3-RETURN] exec direct visual mode anchor_g0=(%d,%d) anchor_g1=(%d,%d)\n",
@@ -18678,7 +18259,7 @@ SolveResult SemanticSolver::solve_impl() {
         if (!run_return_recheck_loop(return_target)) {
             rt_kprintf("[P3-HANDOFF] return recheck failed, stop post process\n");
             stage_abort("phase3");
-            return SolveResult::FAILED;
+            return;
         }
 
         rt_kprintf("[P3-HANDOFF] return recheck confirmed NOMAP, enter handoff stage\n");
@@ -18699,7 +18280,7 @@ SolveResult SemanticSolver::solve_impl() {
         second_departure_set_error(SD_ERR_MAX_RUN_REACHED, "auto run limit reached");
         stage_abort("phase3");
         ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "auto run limit reached");
-        return SolveResult::SUCCESS; // Final configured level: do not start another departure/map cycle.
+        return; // Final configured level: do not start another departure/map cycle.
     }
 
     // Successful runs retain the existing direct departure and post-stop map handoff.
@@ -18743,7 +18324,6 @@ SolveResult SemanticSolver::solve_impl() {
     extern void trigger_leave_start_zone(void);
     trigger_leave_start_zone();
     stage_done("phase3");
-    return SolveResult::SUCCESS;
 }
 
 // 閻庤鐭粻鐔割渶濡鍚囬柛锔芥緲濞存﹢鏁嶉崼鈶┾偓鏍磽閺嶎偆鍨抽柨娑橆檧缁辨繄鈧稒蓱閺備線宕?SDRAM
@@ -18776,9 +18356,7 @@ static void semantic_solve_entry(void* parameter) {
     map_buffer[4096 - 1] = '\0';
 
     SemanticSolver solver(map_buffer);
-    SolveResult solve_result = solver.solve();
-    rt_kprintf("[semantic_solve] result=%s\n",
-               solve_result == SolveResult::SUCCESS ? "SUCCESS" : "FAILED");
+    solver.solve();
 }
 
 static int semantic_solve_parse_map_arg(const char* arg)
@@ -18945,12 +18523,8 @@ static void openmv_path_wifi_thread_entry(void* parameter) {
         SemanticSolver* solver = new (mem) SemanticSolver(map_buffer);
         SimpleVector<point> path(256);
         solver->set_path_capture(&path);
-        SolveResult solve_result = solver->solve();
-        if (solve_result == SolveResult::SUCCESS) {
-            wifi_send_path(path);
-        } else {
-            LOG_I("[OMVPATHW] solve failed; path suppressed");
-        }
+        solver->solve();
+        wifi_send_path(path);
         solver->~SemanticSolver();
         solver_free(solver);
     }
@@ -18980,7 +18554,7 @@ static void openmv_path_thread_entry(void* parameter) {
         SimpleVector<point> path(256);
         solver->set_path_capture(&path);
         fault_monitor_mark(FAULT_BC_OMVPATH_SOLVE_BEGIN, "omvpath_solve_begin");
-        SolveResult solve_result = solver->solve();
+        solver->solve();
         fault_monitor_mark(FAULT_BC_OMVPATH_SOLVE_RETURN, "omvpath_solve_return");
 #if 0
         // [DISABLED] openmv_show_path_on_lcd() ???OpenMV 闁革附婢樺ù妯盒ч崒婢帞鎹勯姘辩獮闁挎稑娼祄vpath闁挎稑顦版晶鐣屾偘鐏炶偐鐟愬☉鎾愁儐閺嬪啯绋?
@@ -18999,26 +18573,15 @@ static void openmv_path_thread_entry(void* parameter) {
         //      main 鐎甸偊浜為獮鍡樻姜椤旀鍤勯柛姘捣缁儤绋夐埀顒傛嫬閸愵亝鏆?LCD 闁告帡鏀遍弻濠囨晬鐏炴垝姘﹂幖瀛樻礋娴尖晠宕楀鍫熺《缂佹崘娉???SPI 妤犵偠娉涜ぐ鍌炲Υ?
         openmv_show_path_on_lcd(path);
 #endif
-        if (solve_result == SolveResult::SUCCESS) {
-            fault_monitor_mark(FAULT_BC_OMVPATH_SEND_PATH, "omvpath_send_path");
-            openmv_send_path(path, solver->rows);
-            if (g_manual_debug_enabled &&
-                g_manual_debug_state == SEMANTIC_MANUAL_STATE_RUNNING) {
-                semantic_manual_set_state(SEMANTIC_MANUAL_STATE_FINISHED,
-                                          "solver succeeded");
-                g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_NONE;
-            }
-        } else {
-            LOG_I("[OMVPATH] solve failed; path suppressed");
-            if (g_manual_debug_enabled &&
-                g_manual_debug_state == SEMANTIC_MANUAL_STATE_RUNNING) {
-                semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR,
-                                          "solver failed");
-                g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_NONE;
-            }
-        }
+        fault_monitor_mark(FAULT_BC_OMVPATH_SEND_PATH, "omvpath_send_path");
+        openmv_send_path(path, solver->rows);
         solver->~SemanticSolver();
         solver_free(solver);
+        if (g_manual_debug_enabled &&
+            g_manual_debug_state == SEMANTIC_MANUAL_STATE_RUNNING) {
+            semantic_manual_set_state(SEMANTIC_MANUAL_STATE_FINISHED, "solver returned");
+            g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_NONE;
+        }
     } else if (g_manual_debug_enabled) {
         semantic_manual_set_state(SEMANTIC_MANUAL_STATE_ERROR, "solver alloc failed");
     }
