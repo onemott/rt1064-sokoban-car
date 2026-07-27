@@ -20718,7 +20718,6 @@ bool SemanticSolver::classic_solve_greedy() {
                 }
             }
         }
-
         bool prefer_plain_complete_over_gain = false;
 
         // Bomb-assisted unblocking: if walls make any box unreachable,
@@ -20992,10 +20991,13 @@ bool SemanticSolver::classic_solve_greedy() {
         SimpleVector<Action> safe_prefix;
 
         ClassicJointSearchResult joint_choice = {};
-        bool joint_plan_found =
-            classic_select_joint_route(box_indices, nb,
-                                       tgt_indices, nt,
-                                       &joint_choice);
+        bool joint_plan_found = false;
+        if (nb <= CLASSIC_JOINT_EXACT_MAX_ACTIVE) {
+            joint_plan_found =
+                classic_select_joint_route(box_indices, nb,
+                                           tgt_indices, nt,
+                                           &joint_choice);
+        }
         if (joint_plan_found) {
             best_b = joint_choice.box_slot;
             best_t = joint_choice.target_slot;
@@ -21540,7 +21542,8 @@ bool SemanticSolver::classic_solve_greedy() {
 
         SimpleVector<Action> execution_path = res.path;
         int batched_box_count = 1;
-        if (classic_extend_straight_execution_plan(bi,
+        if (joint_plan_found &&
+            classic_extend_straight_execution_plan(bi,
                                                    res,
                                                    &execution_path,
                                                    &batched_box_count)) {

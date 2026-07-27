@@ -248,9 +248,14 @@
 //   注释掉 → 每次 subtask 重建 BFS（旧行为，避箱启发）。
 #define CLASSIC_BFS_CACHE
 
-// Active Classic assignment always evaluates the complete planned route and
-// ranks cumulative vehicle distance first. The legacy fast-cost helper below
-// is not a decision gate and must not be reintroduced as one.
+// Exact joint sequencing is exponential.  For larger live sets, use the
+// existing exact pair-cost matrix + Hungarian assignment + remainder
+// feasibility guard; switch to complete joint sequencing for the small tail.
+// This is a uniform runtime-input budget shared by physical runs and SDBG.
+#define CLASSIC_JOINT_EXACT_MAX_ACTIVE 3
+
+// The legacy fast-cost helper below is not a decision gate and must not be
+// reintroduced as one.
 
 // lookahead 候选剪枝：先以 sum-of-min-Manhattan 估算剩余代价下界，
 //   若 cost_now + 下界 ≥ best_total，则跳过昂贵的 (N-1)×(M-1) 次 A* +
