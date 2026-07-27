@@ -109,10 +109,6 @@ ALIGN(RT_ALIGN_SIZE)
 #define WHEEL_PID_AUTOZERO_DWELL_TICKS   (30u)    // 5ms × 30 = 150ms 静止判定窗
 #define WHEEL_PID_AUTOZERO_DEADBAND_PULSE (2.0f)   // 2 脉冲/5ms ≈ 0.077 m/s 轮缘速度
 
-#if WHEEL_ZERO_SPEED_PID_ENABLED && WHEEL_PID_AUTOZERO_ENABLED
-#error "WHEEL_ZERO_SPEED_PID_ENABLED 与 WHEEL_PID_AUTOZERO_ENABLED 不能同时开启。"
-#endif
-
 // Speed PID variables (Incremental)
 /* 四个轮子的增量式速度PID结构体，全部初始化为0 */
 PID_Incremental_t VLeft_F = {0};   /* 左前轮速度PID */
@@ -148,7 +144,7 @@ float speed_max_out = 8000.0f; /* 最大输出限幅，单位：脉冲/5ms */
  *   参数仅由用户根据实车起步阈值填写；全 0 表示严格关闭补偿。
  *
  * 静止 HOLD 小角误差下的静摩擦前馈滞回门单位为 deg；exit > enter > 0 时启用。
- * NORMAL/DUCT 各自完整保留当前参数初值；唯一数值入口和 active alias
+ * NORMAL/DUCT 各自完整保留 100 个 float 初值；唯一数值入口和 active alias
  * 统一在 motion_parameter_defaults.h。下方仍是 PWA 可写的单组 live globals。 */
 SpeedPidParams g_speed_pid_params_dir[SPEED_PID_DIR_COUNT][4] =
     MOTION_ACTIVE_SPEED_PID_PARAMS_INITIALIZER;
@@ -162,12 +158,6 @@ float g_speed_static_ff_hold_enter_deg =
     MOTION_ACTIVE_SPEED_STATIC_FF_HOLD_ENTER_DEG;
 float g_speed_static_ff_hold_exit_deg =
     MOTION_ACTIVE_SPEED_STATIC_FF_HOLD_EXIT_DEG;
-
-#if WHEEL_ZERO_SPEED_PID_ENABLED
-static const SpeedPidParams s_zero_speed_pid_params =
-    MOTION_ACTIVE_ZERO_SPEED_PID_PARAMS_INITIALIZER;
-static uint8_t s_zero_speed_pid_active = 0u;
-#endif
 
 static float s_prev_speed_target[4] = {0.0f, 0.0f, 0.0f, 0.0f};  /* 上一拍 4 轮 Target, 顺序 LF/RF/LB/RB */
 static volatile int16 s_speed_applied_pwm[4] = {0, 0, 0, 0};      /* 实际送入 motor_X_pwm 的值 */
@@ -233,27 +223,6 @@ static PID_Incremental_t *speed_pid_handle_by_wheel(PidTuningWheel wheel)
 /* 2026-07-01 [speed-pid-4way] 当前已应用到 4 个 PID 结构体的方向档 (懒加载哨兵).
  *   -1 = 未装过 (Pid_Init 前), speed_pid_get_params 守卫回退 FORWARD. */
 static int s_speed_pid_dir_applied = -1;
-
-#if WHEEL_ZERO_SPEED_PID_ENABLED
-static int speed_pid_targets_all_zero(void)
-{
-    return VLeft_F.Target == 0.0f && VRight_F.Target == 0.0f &&
-           VLeft_B.Target == 0.0f && VRight_B.Target == 0.0f;
-}
-
-static void speed_pid_apply_zero_speed(void)
-{
-    PID_Incremental_t *const wheels[4] = {&VLeft_F, &VRight_F, &VLeft_B, &VRight_B};
-
-    for (int w = 0; w < 4; ++w) {
-        wheels[w]->Kp = s_zero_speed_pid_params.kp;
-        wheels[w]->Ki = s_zero_speed_pid_params.ki;
-        wheels[w]->Kd = s_zero_speed_pid_params.kd;
-        wheels[w]->MaxOut = s_zero_speed_pid_params.max_out;
-    }
-    s_zero_speed_pid_active = 1u;
-}
-#endif
 
 static int speed_static_ff_hold_gate_allows(void)
 {
@@ -343,9 +312,6 @@ static void speed_pid_apply_all_configs(void)
     speed_pid_apply_single(PID_TUNING_WHEEL_RF);
     speed_pid_apply_single(PID_TUNING_WHEEL_LB);
     speed_pid_apply_single(PID_TUNING_WHEEL_RB);
-#if WHEEL_ZERO_SPEED_PID_ENABLED
-    s_zero_speed_pid_active = 0u;
-#endif
 }
 
 /* 2026-07-01 [speed-pid-4way] 按方向懒加载 4 组 PID 参数到 4 个 PID 结构体.
@@ -367,9 +333,6 @@ void speed_pid_apply_direction(int dir)
         wheels[w]->MaxOut = p->max_out;
     }
     s_speed_pid_dir_applied = dir;
-#if WHEEL_ZERO_SPEED_PID_ENABLED
-    s_zero_speed_pid_active = 0u;
-#endif
 }
 
 static float pid_tuning_wrap_angle_deg(float angle_deg)
@@ -725,9 +688,6 @@ int speed_pid_reset_direction_at_rest(int dir)
     s_speed_static_ff_hold_blocked = 0u;
     g_speed_pid_direction = dir;
     s_speed_pid_dir_applied = dir;
-#if WHEEL_ZERO_SPEED_PID_ENABLED
-    s_zero_speed_pid_active = 0u;
-#endif
 
     motor_0_pwm(0);
     motor_1_pwm(0);
@@ -741,7 +701,6 @@ int speed_pid_reset_direction_at_rest(int dir)
 void PID_thread_entry_1(void *arg) {
     int16 m_pulse_5ms[WHEEL_SPEED_MT_WHEEL_COUNT];
 
-#if !WHEEL_ZERO_SPEED_PID_ENABLED
     /* 2026-07-01 [speed-pid-4way] 方向档懒加载: 主线程在切段时写 g_speed_pid_direction,
      *   ISR 每拍检测变化, 变了才软切 4 组 PID (bumpless). 稳态零开销 (一次 int 比较).
      *   g_speed_pid_direction 是 32-bit int, ARM 上读写原子, ISR 取本地快照避免与主线程写竞争. */
@@ -751,7 +710,6 @@ void PID_thread_entry_1(void *arg) {
             speed_pid_apply_direction(req_dir);
         }
     }
-#endif
     // 连续 16-bit 计数按模差分，返回值保持原四轮 M 法 pulse/5ms 符号与单位。
     // M/T 结果在 wheel_speed_mt 接口并行更新，当前 PID/里程计仍只消费本数组。
     wheel_speed_mt_sample(m_pulse_5ms);
@@ -779,22 +737,6 @@ void PID_thread_entry_1(void *arg) {
     mecanum_update_closed_loop();
 
     pid_tuning_control_post_update();
-
-#if WHEEL_ZERO_SPEED_PID_ENABLED
-    /* 本拍最终原始轮速目标已经就绪：四轮全零才统一切零速参数；任一非零时
-     * 先恢复最新方向参数再计算 PID。两种切换都保留增量式 PID 动态状态。 */
-    {
-        const int req_dir = g_speed_pid_direction;
-
-        if (speed_pid_targets_all_zero()) {
-            if (!s_zero_speed_pid_active) {
-                speed_pid_apply_zero_speed();
-            }
-        } else if (s_zero_speed_pid_active || req_dir != s_speed_pid_dir_applied) {
-            speed_pid_apply_direction(req_dir);
-        }
-    }
-#endif
 
     // Speed Loop (Incremental) + Feedforward + Cross-coupling
     // 顺序：保存原始 Target → 算 diag_pair_avg / ref_accel → 注入 err_offset 调 PID

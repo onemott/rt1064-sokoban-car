@@ -36,19 +36,6 @@
 #define MOTION_PARAMETER_VARIANT_IS_DUCT  (0)
 #endif
 
-/* 四轮目标同时精确为 0 时统一使用零速专用速度 PID 参数。
- *   0 = 完整保留原四向速度 PID 选档路径，不编译零速参数、状态或判断；
- *   1 = 四轮原始 Target 全为 0.0f 时切入公共零速参数，任一非零即恢复方向参数。
- */
-#ifdef WHEEL_ZERO_SPEED_PID_ENABLED
-#error "WHEEL_ZERO_SPEED_PID_ENABLED 的唯一真源必须保留在 project_compile_switches.h。"
-#endif
-#define WHEEL_ZERO_SPEED_PID_ENABLED  (0)
-
-#if (WHEEL_ZERO_SPEED_PID_ENABLED != 0) && (WHEEL_ZERO_SPEED_PID_ENABLED != 1)
-#error "WHEEL_ZERO_SPEED_PID_ENABLED 只支持 0 或 1。"
-#endif
-
 /* 物理段 profile 策略追踪。只用于板测，正式固件保持关闭。 */
 #ifdef MOTION_PROFILE_TRACE_ENABLED
 #error "MOTION_PROFILE_TRACE_ENABLED 的唯一真源必须保留在 project_compile_switches.h。"
