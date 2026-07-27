@@ -83,7 +83,14 @@ void buzzer_get_visual_fail_snapshot(buzzer_visual_fail_snapshot_t *snapshot);
 /* IPS200PRO 报警/识别事件。关闭总开关后整组类型、状态和函数均不进入目标文件。 */
 #if BUZZER_IPS200PRO_DETAIL_ENABLED
 #define BUZZER_ALARM_DISPLAY_ROWS 14u
+/* 报警单页有 11 个事件行，每行最多压缩显示 4 个识别 ID。历史容量与
+ * 物理标签数解耦，避免扩大历史时创建超出屏幕范围的标签。 */
+#define BUZZER_ALARM_DISPLAY_HISTORY_CAPACITY 44u
 #define BUZZER_ALARM_DISPLAY_LINE_SIZE 48u
+
+#if (BUZZER_ALARM_DISPLAY_HISTORY_CAPACITY > 255u)
+#error "BUZZER_ALARM_DISPLAY_HISTORY_CAPACITY must fit in uint8_t count"
+#endif
 
 typedef enum
 {
@@ -122,7 +129,7 @@ typedef struct
 {
     uint32_t generation;
     uint8_t count;
-    buzzer_alarm_display_event_t events[BUZZER_ALARM_DISPLAY_ROWS];
+    buzzer_alarm_display_event_t events[BUZZER_ALARM_DISPLAY_HISTORY_CAPACITY];
 } buzzer_alarm_display_snapshot_t;
 
 void buzzer_set_system_fault(buzzer_system_fault_source_t source);

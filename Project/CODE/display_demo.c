@@ -598,6 +598,8 @@ static void alarm_display_render(const buzzer_alarm_display_snapshot_t *snapshot
 {
 #if !IPS200PRO_ALARM_ONLY_ENABLED
     char line[BUZZER_ALARM_DISPLAY_LINE_SIZE];
+    uint8_t event_start;
+    uint8_t event_index;
     uint8_t row;
 #endif
 
@@ -608,9 +610,14 @@ static void alarm_display_render(const buzzer_alarm_display_snapshot_t *snapshot
 #if IPS200PRO_ALARM_ONLY_ENABLED
     alarm_display_render_prioritized(snapshot);
 #else
+    event_start = (snapshot->count > ALARM_DISPLAY_EVENT_ROWS) ?
+                  (snapshot->count - ALARM_DISPLAY_EVENT_ROWS) : 0u;
     for (row = 0u; row < ALARM_DISPLAY_EVENT_ROWS; row++) {
-        if (row < snapshot->count) {
-            buzzer_alarm_display_format_line(&snapshot->events[row], line, sizeof(line));
+        event_index = event_start + row;
+        if (event_index < snapshot->count) {
+            buzzer_alarm_display_format_line(&snapshot->events[event_index],
+                                             line,
+                                             sizeof(line));
             ips200pro_table_cell_printf(alarm_display_table_id, row + 1u, 1u, "%s", line);
         } else {
             ips200pro_table_cell_printf(alarm_display_table_id, row + 1u, 1u, "");

@@ -63,15 +63,15 @@ static void buzzer_alarm_display_record(buzzer_alarm_display_event_kind_t kind,
     event.source = source;
 
     level = rt_hw_interrupt_disable();
-    if (g_alarm_display_snapshot.count < BUZZER_ALARM_DISPLAY_ROWS) {
+    if (g_alarm_display_snapshot.count < BUZZER_ALARM_DISPLAY_HISTORY_CAPACITY) {
         index = g_alarm_display_snapshot.count;
         g_alarm_display_snapshot.count++;
     } else {
-        uint8_t remove_index = BUZZER_ALARM_DISPLAY_ROWS;
+        uint8_t remove_index = BUZZER_ALARM_DISPLAY_HISTORY_CAPACITY;
         uint8_t incoming_is_identification =
             buzzer_alarm_display_is_identification_kind(kind);
 
-        for (index = 0u; index < BUZZER_ALARM_DISPLAY_ROWS; index++) {
+        for (index = 0u; index < BUZZER_ALARM_DISPLAY_HISTORY_CAPACITY; index++) {
             if (buzzer_alarm_display_is_identification_kind(
                     (buzzer_alarm_display_event_kind_t)
                         g_alarm_display_snapshot.events[index].kind)) {
@@ -80,19 +80,22 @@ static void buzzer_alarm_display_record(buzzer_alarm_display_event_kind_t kind,
             }
         }
 
-        if (incoming_is_identification && remove_index == BUZZER_ALARM_DISPLAY_ROWS) {
+        if (incoming_is_identification &&
+            remove_index == BUZZER_ALARM_DISPLAY_HISTORY_CAPACITY) {
             rt_hw_interrupt_enable(level);
             return;
         }
-        if (remove_index == BUZZER_ALARM_DISPLAY_ROWS) {
+        if (remove_index == BUZZER_ALARM_DISPLAY_HISTORY_CAPACITY) {
             remove_index = 0u;
         }
 
-        for (index = remove_index + 1u; index < BUZZER_ALARM_DISPLAY_ROWS; index++) {
+        for (index = remove_index + 1u;
+             index < BUZZER_ALARM_DISPLAY_HISTORY_CAPACITY;
+             index++) {
             g_alarm_display_snapshot.events[index - 1u] =
                 g_alarm_display_snapshot.events[index];
         }
-        index = BUZZER_ALARM_DISPLAY_ROWS - 1u;
+        index = BUZZER_ALARM_DISPLAY_HISTORY_CAPACITY - 1u;
     }
     g_alarm_display_snapshot.events[index] = event;
     g_alarm_display_snapshot.generation++;
