@@ -80,3 +80,5 @@ openartplus_map/【例程】OpenART Plus例程/
 .workbuddy/
 # UV4 CLI build/flash logs (Claude 临时产物, 不进仓)
 *_claude.log
+# UV4 CLI build/flash logs (Codex 临时产物, 不进仓)
+Project/MDK/codex_*.log
