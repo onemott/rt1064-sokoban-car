@@ -219,7 +219,7 @@
 #ifdef IMU_GYRO_SOURCE
 #error "IMU_GYRO_SOURCE 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define IMU_GYRO_SOURCE  IMU_GYRO_SOURCE_IMU2_ONLY
+#define IMU_GYRO_SOURCE  IMU_GYRO_SOURCE_IMU1_ONLY
 
 #if (IMU_GYRO_SOURCE != IMU_GYRO_SOURCE_IMU1_ONLY) && \
     (IMU_GYRO_SOURCE != IMU_GYRO_SOURCE_IMU2_ONLY) && \

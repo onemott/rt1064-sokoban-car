@@ -14,7 +14,7 @@
 #define ENABLE_AUTO_SOLVE 1
 
 // 全自动连续发车次数限制：0=不限次数，>0=限制最大发车次数
-#define MAX_AUTO_RUN_LIMIT 3
+#define MAX_AUTO_RUN_LIMIT 4
 
 // 按键单步调试开关（运行时被 SWITCH4 拨码开关覆盖）：
 // 1 = 启用“按键5发车拿图 / 按键4启动 Phase0 / 按键3继续下一断点”
@@ -110,7 +110,7 @@
 // Type C Segment 1: 绕箱离开段 — 侧向绕行段多退 ，确保逼近箱子时保持安全距离
 #define REPOSITION_LEAVE_COLLISION_MARGIN_GRID     (0.0f)//(0.5f)
 // Type D: 推箱送达目的地 — 反向压入 ， 确保箱子完全推入目标
-#define PUSH_DELIVER_COLLISION_MARGIN_GRID         (0.0f)//(-0.5f)
+#define PUSH_DELIVER_COLLISION_MARGIN_GRID         (-0.0f)//(-0.5f)
 
 // 观察 margin 障碍物夹紧 (2026-06-03 加, 2026-06-04 修订):
 //   1 = 当 observe_pos 之外、margin 方向上 1 grid 内有 box / 墙时,

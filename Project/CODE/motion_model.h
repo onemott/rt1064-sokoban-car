@@ -106,7 +106,7 @@ extern "C" {
 //   每个方向只配置独立距离 (cm); 速度、位置 PD、bucket、ramp、HOLD 和到位退出全部走
 //   move_to_position_continuous() 正式链路及 g_profile_grid, 不保留实验专用速度。
 //   本实验必须同时打开 BODY_STRAIGHT_BIAS_CORRECTION_ENABLED, 否则标定不消费 BIAS_DEG。
-#define OMNI_DIRECTION_EXPERIMENT_ENABLED              (1)
+#define OMNI_DIRECTION_EXPERIMENT_ENABLED              (0)
 #define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM     (200.0f)
 #define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM      (200.0f)
 #define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (200.0f)
@@ -277,7 +277,7 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_ACTION_RETRY_DEADLINE_MS     (25000u) // 同一目标跨重入启动新视觉段/降级段的截止；段内仍走运动层硬兜底
 #define VIS_GUIDE_PREMOVE_ABS_SETTLE_POLL_MS         (10u)   // 段前视觉 ABS 判稳轮询周期；重复 seq 不计入
 #define VIS_GUIDE_PREMOVE_ABS_SETTLE_DELTA_MAX_GRID  (0.10f) // 相邻新帧 row/col 单轴最大稳定变化量
-#define VIS_GUIDE_PREMOVE_ABS_SETTLE_STABLE_MS       (150u)  // 视觉 ABS 连续稳定时长；用户板测修改入口
+#define VIS_GUIDE_PREMOVE_ABS_SETTLE_STABLE_MS       (200u)  // 视觉 ABS 连续稳定时长；用户板测修改入口
 
 
 // ----------------------------------------------------------------------------
