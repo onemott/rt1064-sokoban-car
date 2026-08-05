@@ -1,5 +1,20 @@
 # Changelog
 
+## 位姿观测器：verify 改为当前 ABS 直接锚定，删除 50ms 回放修正 - 2026-08-05
+
+### Changed
+
+- `verify_position_with_openmv()` / 段后重定位使用的 ABS 修正从“50ms 延迟回放（±50cm×0.95 残差回灌）”改为“当前 ABS 直接 `pose_observer_reset`”，与段前视觉引导 reset 完全同一动作。
+- 删除 `PoseObserver.history[160]`、`PoseHistoryNode`、`pose_observer_find_history_index_locked` / `replay_from_locked`、`pose_observer_apply_vision`，以及 `ABS_FIXED_REPLAY_DELAY_MS` / `ABS_FIXED_CORRECTION_GAIN` / `VISUAL_GLOBAL_MAX_CORRECTION_CM`。
+
+### Preserved
+
+- 5ms `pose_observer_predict` 死推算、段前视觉引导 reset、运动参数 / profile / PID / 发车参数均不变。
+
+### Verification
+
+- Keil ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` Build：`Code=496396, RO-data=30096, RW-data=1116, ZI-data=8924068`，`0 Error(s), 0 Warning(s)`。
+
 ## Phase 2 任务间双向路径合并 - 2026-07-19
 
 ### Fixed
