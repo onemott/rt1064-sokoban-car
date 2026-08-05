@@ -24,7 +24,7 @@
 | 图片分类 | [`openartplus_class/main.py`](./openartplus_class/main.py) | 箱体图片分类识别 |
 | 数字识别 | [`openartmini_number/main.py`](./openartmini_number/main.py) | 目标点数字识别 |
 | UDP 中继 | [`udp_bridge.py`](./udp_bridge.py) | 手机、电脑与小车之间的双端口 UDP 转发 |
-| 手机调试端 | [`phone-debugger/`](./phone-debugger/) | Android 调试遥控、地图显示、虚拟 IPS 与参数下发 |
+| 手机调试端 | [github.com/onemott/phone-debugger](https://github.com/onemott/phone-debugger) | Android 调试遥控、地图显示、虚拟 IPS 与参数下发（独立仓库） |
 
 > 手机调试终端已拆分为独立仓库：https://github.com/onemott/phone-debugger
 
@@ -49,11 +49,12 @@ python .\udp_bridge.py
 ### Android 调试端
 
 ```powershell
+git clone git@github.com:onemott/phone-debugger.git
 cd phone-debugger
 .\gradlew.bat :app:assembleDebug
 ```
 
-调试 APK 输出到 `phone-debugger/app/build/outputs/apk/debug/app-debug.apk`。详细协议与配置见 [`phone-debugger/README.md`](./phone-debugger/README.md)。
+调试 APK 输出到 `app/build/outputs/apk/debug/app-debug.apk`。详细协议与配置见 [phone-debugger/README.md](https://github.com/onemott/phone-debugger)。
 
 ## 协作约定
 
