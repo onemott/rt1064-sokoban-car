@@ -1,5 +1,23 @@
 # Changelog
 
+## 运动层环节级等价优化 - 2026-08-05
+
+### Changed
+
+- 删除 `g_is_long_push` 镜像变量（无读取点）。
+- 新增 `WHEEL_SPEED_MT_ENABLED` 编译开关，关闭时剔除 M/T 捕获与计算，仅保留 M 法脉冲。
+- `current_position.z`（编码器航向）移出 5ms 控制路径，降级为显示字段。
+- 统一切段设置 `motion_set_segment_profile` / `motion_clear_segment_profile`，迁移 solver、发车、位置环实验、碰撞 recenter 入口。
+- 手动 `move_*` 系列收敛为 `move_set_manual` 单一写入口。
+
+### Preserved
+
+- 运动参数、profile、PID、5ms `pose_observer_predict` 死推算、段前视觉引导 reset 均不变；odom-only 腿方向只设 direction，保持原语义。
+
+### Verification
+
+- Keil `nor_sdram_zf_dtcm_v6`：`0 Error(s), 0 Warning(s)`，`Code=496028, RO-data=30096, RW-data=1116, ZI-data=8924068`。
+
 ## 位姿观测器：verify 改为当前 ABS 直接锚定，删除 50ms 回放修正 - 2026-08-05
 
 ### Changed
