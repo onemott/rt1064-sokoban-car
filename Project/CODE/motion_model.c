@@ -1526,42 +1526,19 @@ static void pose_observer_publish_locked(void)
     }
 }
 
-static int visual_measurement_is_supported(const VisionPoseMeasurement *meas)
-{
-    if (!meas) {
-        return 0;
-    }
-
-    switch ((VisionMeasurementType)meas->measurement_type) {
-    case VISION_MEAS_TYPE_GLOBAL_GRID:
-        if (meas->source_type != VISION_MEAS_SOURCE_VISUAL_ABS_GRID) {
-            return 0;
-        }
-        return 1;
-
-    case VISION_MEAS_TYPE_NONE:
-    default:
-        return 0;
-    }
-}
-
 static int apply_visual_measurement(const VisionPoseMeasurement *meas)
 {
     if (!meas || !meas->valid) {
         return 0;
     }
 
-    return pose_observer_apply_vision(meas);
+    pose_observer_reset(meas->meas_x_cm, meas->meas_y_cm, current_angle);
+    return 1;
 }
 
 static void pose_observer_seed_locked(float x_cm, float y_cm, float theta_deg, uint32_t tick_ms)
 {
     memset(&g_pose_observer, 0, sizeof(g_pose_observer));
-    g_pose_observer.history_dt_ms = (uint16_t)(CONTROL_LOOP_DT * 1000.0f);
-    if (g_pose_observer.history_dt_ms == 0) {
-        g_pose_observer.history_dt_ms = 5;
-    }
-
     g_pose_observer.pose_now.x_cm = x_cm;
     g_pose_observer.pose_now.y_cm = y_cm;
     g_pose_observer.pose_now.theta_deg = wrap_angle_deg(theta_deg);
@@ -1570,14 +1547,6 @@ static void pose_observer_seed_locked(float x_cm, float y_cm, float theta_deg, u
     g_pose_observer.pose_now.tick_ms = tick_ms;
     g_pose_observer.pose_now.valid = 1;
 
-    g_pose_observer.history[0].x_cm = x_cm;
-    g_pose_observer.history[0].y_cm = y_cm;
-    g_pose_observer.history[0].theta_deg = wrap_angle_deg(theta_deg);
-    g_pose_observer.history[0].vx_body_cmps = 0.0f;
-    g_pose_observer.history[0].vy_body_cmps = 0.0f;
-    g_pose_observer.history[0].tick_ms = tick_ms;
-    g_pose_observer.history_head = 0;
-    g_pose_observer.history_size = 1;
     g_pose_observer.initialized = 1;
     pose_observer_publish_locked();
 }
@@ -1592,73 +1561,6 @@ void set_pose_observer_enabled(uint8_t enable)
 uint8_t is_pose_observer_enabled(void)
 {
     return (uint8_t)(POSE_OBSERVER_ENABLED);
-}
-
-static int pose_observer_find_history_index_locked(const PoseObserver *obs, uint32_t target_tick_ms)
-{
-    if (!obs || !obs->initialized || obs->history_size == 0) {
-        return -1;
-    }
-
-    int best_index = -1;
-    uint32_t best_diff = 0xFFFFFFFFu;
-    const int history_capacity = (int)(sizeof(obs->history) / sizeof(obs->history[0]));
-    int oldest = (obs->history_head + history_capacity - obs->history_size + 1) % history_capacity;
-    uint32_t oldest_tick = obs->history[oldest].tick_ms;
-    uint32_t newest_tick = obs->history[obs->history_head].tick_ms;
-
-    if (target_tick_ms < oldest_tick || target_tick_ms > newest_tick) {
-        return -1;
-    }
-
-    for (int i = 0; i < obs->history_size; ++i) {
-        int index = (oldest + i) % history_capacity;
-        uint32_t tick = obs->history[index].tick_ms;
-        uint32_t diff = (tick > target_tick_ms) ? (tick - target_tick_ms) : (target_tick_ms - tick);
-        if (diff < best_diff) {
-            best_diff = diff;
-            best_index = index;
-        }
-    }
-
-    if (best_index >= 0 && best_diff > (obs->history_dt_ms * 2u)) {
-        return -1;
-    }
-
-    return best_index;
-}
-
-static void pose_observer_replay_from_locked(PoseObserver *obs, uint16_t start_index)
-{
-    if (!obs || !obs->initialized || obs->history_size == 0) {
-        return;
-    }
-
-    const uint16_t history_capacity = (uint16_t)(sizeof(obs->history) / sizeof(obs->history[0]));
-    uint16_t prev = start_index;
-    uint16_t index = (uint16_t)((start_index + 1u) % history_capacity);
-
-    while (index != (uint16_t)((obs->history_head + 1u) % history_capacity)) {
-        PoseHistoryNode *prev_node = &obs->history[prev];
-        PoseHistoryNode *node = &obs->history[index];
-        uint32_t dt_ms = (node->tick_ms > prev_node->tick_ms) ? (node->tick_ms - prev_node->tick_ms) : obs->history_dt_ms;
-
-        node->x_cm = prev_node->x_cm;
-        node->y_cm = prev_node->y_cm;
-        observer_integrate_xy(&node->x_cm, &node->y_cm, node->vx_body_cmps, node->vy_body_cmps, node->theta_deg, (float)dt_ms / 1000.0f);
-
-        prev = index;
-        index = (uint16_t)((index + 1u) % history_capacity);
-    }
-
-    obs->pose_now.x_cm = obs->history[obs->history_head].x_cm;
-    obs->pose_now.y_cm = obs->history[obs->history_head].y_cm;
-    obs->pose_now.theta_deg = obs->history[obs->history_head].theta_deg;
-    obs->pose_now.vx_body_cmps = obs->history[obs->history_head].vx_body_cmps;
-    obs->pose_now.vy_body_cmps = obs->history[obs->history_head].vy_body_cmps;
-    obs->pose_now.tick_ms = obs->history[obs->history_head].tick_ms;
-    obs->pose_now.valid = 1;
-    pose_observer_publish_locked();
 }
 
 void pose_observer_init(float x_cm, float y_cm, float theta_deg)
@@ -1714,7 +1616,7 @@ void pose_observer_predict(float vx_body_cmps, float vy_body_cmps, float theta_d
     }
 
     if (tick_ms <= g_pose_observer.pose_now.tick_ms) {
-        tick_ms = g_pose_observer.pose_now.tick_ms + g_pose_observer.history_dt_ms;
+        tick_ms = g_pose_observer.pose_now.tick_ms + (uint32_t)(CONTROL_LOOP_DT * 1000.0f);
     }
 
     uint32_t dt_ms = tick_ms - g_pose_observer.pose_now.tick_ms;
@@ -1726,65 +1628,10 @@ void pose_observer_predict(float vx_body_cmps, float vy_body_cmps, float theta_d
     next_pose.tick_ms = tick_ms;
     observer_integrate_xy(&next_pose.x_cm, &next_pose.y_cm, vx_body_cmps, vy_body_cmps, next_pose.theta_deg, (float)dt_ms / 1000.0f);
 
-    g_pose_observer.history_head = (uint16_t)((g_pose_observer.history_head + 1u) % (sizeof(g_pose_observer.history) / sizeof(g_pose_observer.history[0])));
-    if (g_pose_observer.history_size < (sizeof(g_pose_observer.history) / sizeof(g_pose_observer.history[0]))) {
-        g_pose_observer.history_size++;
-    }
-
-    g_pose_observer.history[g_pose_observer.history_head].x_cm = next_pose.x_cm;
-    g_pose_observer.history[g_pose_observer.history_head].y_cm = next_pose.y_cm;
-    g_pose_observer.history[g_pose_observer.history_head].theta_deg = next_pose.theta_deg;
-    g_pose_observer.history[g_pose_observer.history_head].vx_body_cmps = vx_body_cmps;
-    g_pose_observer.history[g_pose_observer.history_head].vy_body_cmps = vy_body_cmps;
-    g_pose_observer.history[g_pose_observer.history_head].tick_ms = tick_ms;
     g_pose_observer.pose_now = next_pose;
     g_pose_observer.pose_now.valid = 1;
     pose_observer_publish_locked();
     rt_hw_interrupt_enable(level);
-}
-
-int pose_observer_apply_vision(const VisionPoseMeasurement *meas)
-{
-    if (!POSE_OBSERVER_ENABLED) {
-        return 0;
-    }
-
-    if (!meas || !meas->valid) {
-        return 0;
-    }
-
-    if (!visual_measurement_is_supported(meas)) {
-        return 0;
-    }
-
-    rt_base_t level = rt_hw_interrupt_disable();
-    if (!g_pose_observer.initialized) {
-        pose_observer_seed_locked(current_position.x, current_position.y, current_angle, meas->arrival_tick_ms);
-    }
-
-    uint32_t target_tick_ms = (meas->arrival_tick_ms > ABS_FIXED_REPLAY_DELAY_MS) ?
-                                (meas->arrival_tick_ms - ABS_FIXED_REPLAY_DELAY_MS) : 0;
-    int history_index = pose_observer_find_history_index_locked(&g_pose_observer, target_tick_ms);
-    if (history_index < 0) {
-        rt_hw_interrupt_enable(level);
-        return 0;
-    }
-
-    float prev_x = g_pose_observer.history[history_index].x_cm;
-    float prev_y = g_pose_observer.history[history_index].y_cm;
-    float residual_x = meas->meas_x_cm - prev_x;
-    float residual_y = meas->meas_y_cm - prev_y;
-
-    residual_x = func_limit_ab(residual_x, -VISUAL_GLOBAL_MAX_CORRECTION_CM, VISUAL_GLOBAL_MAX_CORRECTION_CM);
-    residual_y = func_limit_ab(residual_y, -VISUAL_GLOBAL_MAX_CORRECTION_CM, VISUAL_GLOBAL_MAX_CORRECTION_CM);
-    residual_x *= ABS_FIXED_CORRECTION_GAIN;
-    residual_y *= ABS_FIXED_CORRECTION_GAIN;
-
-    g_pose_observer.history[history_index].x_cm = prev_x + residual_x;
-    g_pose_observer.history[history_index].y_cm = prev_y + residual_y;
-    pose_observer_replay_from_locked(&g_pose_observer, (uint16_t)history_index);
-    rt_hw_interrupt_enable(level);
-    return 1;
 }
 
 int motion_pose_project_grid(int *row, int *col)
@@ -4563,10 +4410,8 @@ int verify_position_with_openmv(int target_row, int target_col) {
                 project_global_measurement_to_grid(global_meas.meas_x_cm, global_meas.meas_y_cm,
                                                    &real_row, &real_col);
             }
-            LOG_I("[VERIFY] ABS target=(%d,%d) actual=(%d,%d) replay=%dms gain_x100=%d\n",
-                       target_row, target_col, real_row, real_col,
-                       ABS_FIXED_REPLAY_DELAY_MS,
-                       (int)(ABS_FIXED_CORRECTION_GAIN * 100.0f));
+            LOG_I("[VERIFY] ABS target=(%d,%d) actual=(%d,%d) anchor=current_abs\n",
+                       target_row, target_col, real_row, real_col);
             return (real_row == target_row && real_col == target_col) ? 1 : 0;
         }
     }
@@ -4908,9 +4753,7 @@ void pos_status(void) {
     LOG_I("Gyro Integrate: %s (current_angle_start_flag=%d)\n",
                current_angle_start_flag ? "ON" : "OFF",
                (int)current_angle_start_flag);
-    LOG_I("ABS Policy: replay=%d ms, correction_gain_x100=%d\n",
-               ABS_FIXED_REPLAY_DELAY_MS,
-               (int)(ABS_FIXED_CORRECTION_GAIN * 100.0f));
+    LOG_I("ABS Policy: direct-anchor (current ABS reset)\n");
 }
 MSH_CMD_EXPORT(pos_status, get current position status);
 

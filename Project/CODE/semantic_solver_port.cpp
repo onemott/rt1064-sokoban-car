@@ -1811,7 +1811,7 @@ static void semantic_diag_dump_start_context(const char *tag, const char *map_da
     SDBG_LOG("[SOLVER-START-DIAG] tag=%s mode=%s map@_g1=(%d,%d) solver_cur_g1=(%d,%d) "
                "cur_cm=(%.1f,%.1f) angle=%.1f pose_valid=%d pose_cm=(%.1f,%.1f,%.1f) pose_g1=(%d,%d) "
                "abs_raw=(%.2f,%.2f) derived_grid_g1=(%d,%d) raw_seq=%u raw_age=%u "
-               "global_valid=%d rx=%u ap=%u g_age=%u replay=%dms gain_x100=%d\n",
+               "global_valid=%d rx=%u ap=%u g_age=%u\n",
                (tag && tag[0] != '\0') ? tag : "-",
                semantic_auto_solve_is_enabled() ? "auto" : "manual",
                map_ok ? map_g1_row : -1,
@@ -1834,9 +1834,7 @@ static void semantic_diag_dump_start_context(const char *tag, const char *map_da
                global_valid ? 1 : 0,
                (unsigned int)abs_rx_seq,
                (unsigned int)abs_applied_seq,
-               (unsigned int)abs_age_ms,
-               ABS_FIXED_REPLAY_DELAY_MS,
-               (int)(ABS_FIXED_CORRECTION_GAIN * 100.0f));
+               (unsigned int)abs_age_ms);
 }
 
 extern "C" int semantic_manual_is_enabled(void) {

@@ -1331,7 +1331,7 @@ void main(void)
             }
         }
         if (abs_debug_age_ms >= 0) {
-            abs_effective_age_ms = abs_debug_age_ms + ABS_FIXED_REPLAY_DELAY_MS;
+            abs_effective_age_ms = abs_debug_age_ms;
         }
 
         motion_pose_project_grid(&pose_row_g0, &pose_col_g0);
@@ -1414,8 +1414,8 @@ void main(void)
                           solver_current_row, solver_current_col,
                           solver_next_target_row, solver_next_target_col, solver_next_dir);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE8, CYAN, "协议:ABS+CRC+ADIAG");
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE9, YELLOW, "总龄:%dms 回放:%dms Q:%d",
-                          abs_effective_age_ms, ABS_FIXED_REPLAY_DELAY_MS, (int)abs_debug.seq);
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE9, YELLOW, "总龄:%dms Q:%d",
+                          abs_effective_age_ms, (int)abs_debug.seq);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE10, GREEN, "车体cm:%.1f,%.1f",
                           current_position.x, current_position.y);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE11, GREEN, "视觉cm:%.1f,%.1f",

@@ -239,10 +239,7 @@ extern float g_brake_acc_boost_angular;
 // ----------------------------------------------------------------------------
 // SECTION 6: Vision
 // ----------------------------------------------------------------------------
-#define ABS_FIXED_REPLAY_DELAY_MS       (50)
-#define ABS_FIXED_CORRECTION_GAIN       (0.95f)
 #define VISUAL_GLOBAL_LIVE_MAX_AGE_MS  (500u)  // 串口 ABS 包在 MCU 侧允许的最大滞留时间
-#define VISUAL_GLOBAL_MAX_CORRECTION_CM (50.0f) // 全局观测单次最大修正
 #define VISUAL_GRID_ARRIVAL_THRESHOLD   (0.10f)  // 到位阈值(格)：abs 与目标网格差 < 此值视为到达
 #define VISUAL_GUIDE_MAX_ITERATIONS     (5)      // 最大视觉引导段数
 #define VISUAL_GUIDE_TOTAL_TIMEOUT_MS   (15000u) // 外层总超时(ms)
@@ -490,15 +487,6 @@ typedef struct {
 } ObserverPose;
 
 typedef struct {
-    float x_cm;
-    float y_cm;
-    float theta_deg;
-    float vx_body_cmps;
-    float vy_body_cmps;
-    uint32_t tick_ms;
-} PoseHistoryNode;
-
-typedef struct {
     float meas_x_cm;
     float meas_y_cm;
     uint32_t arrival_tick_ms;
@@ -519,10 +507,6 @@ typedef enum {
 
 typedef struct {
     ObserverPose pose_now;
-    PoseHistoryNode history[160];
-    uint16_t history_head;
-    uint16_t history_size;
-    uint16_t history_dt_ms;
     uint8_t initialized;
 } PoseObserver;
 
@@ -857,7 +841,6 @@ void pose_observer_init(float x_cm, float y_cm, float theta_deg);
 void pose_observer_reset(float x_cm, float y_cm, float theta_deg);
 const ObserverPose* pose_observer_get(void);
 void pose_observer_predict(float vx_body_cmps, float vy_body_cmps, float theta_deg, uint32_t tick_ms);
-int pose_observer_apply_vision(const VisionPoseMeasurement *meas);
 int pose_observer_project_grid(int *row, int *col);
 int build_vision_measurement_from_abs(VisionPoseMeasurement *meas, float abs_row, float abs_col, uint32_t now_tick_ms);
 uint8_t visual_global_debug_get_status(uint32_t *rx_seq, uint32_t *applied_seq, uint32_t *age_ms);
