@@ -43,7 +43,6 @@ void set_position_integration(uint8_t enable) {
 int initial_car_row = 0;
 int initial_car_col = 0;
 
-int g_is_long_push = 0;  // backward-compat 别名, 实际是 (bucket == MOTION_BUCKET_LONG)
 int g_motion_profile_bucket = MOTION_BUCKET_NORMAL;  // 0=normal / 1=long / 2=short
 // 2026-07-01 [speed-pid-4way] 速度环 4 向方向档 — 由 solver/serial_uart 在切段时写,
 //   速度环 ISR 据此切 4 组 PID. 默认 FORWARD. 2 向 direction (profile 用) 改派生自本变量
@@ -541,6 +540,32 @@ int motion_profile_direction_from_speed_pid(void) {
                : MOTION_DIR_FORWARD_BACK;
 }
 
+// 统一切段 helper：按 (dx_grid, dy_grid) 设 bucket + 4 向 direction。
+// action_class 用 VisualGuideSolverActionClass（MOVE / PUSH_EXPLODE）。
+// 桶判定与 solver 原始逻辑一致：PUSH/EXPLODE 且距离 > SHORT 阈值 → LONG；
+// 距离 <= SHORT 阈值 → SHORT；否则 NORMAL。
+void motion_set_segment_profile(int dx_grid, int dy_grid, int action_class)
+{
+    const int euclid_sq = dx_grid * dx_grid + dy_grid * dy_grid;
+    const int is_push = (action_class == VIS_GUIDE_SOLVER_ACTION_CLASS_PUSH_EXPLODE);
+
+    if (euclid_sq > SHORT_BUCKET_EUCLID_MAX_GRID_SQ && is_push) {
+        g_motion_profile_bucket = MOTION_BUCKET_LONG;
+    } else if (euclid_sq <= SHORT_BUCKET_EUCLID_MAX_GRID_SQ) {
+        g_motion_profile_bucket = MOTION_BUCKET_SHORT;
+    } else {
+        g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
+    }
+    g_speed_pid_direction = motion_speed_pid_dir_from_global_dxdy(dx_grid, dy_grid);
+}
+
+// 统一切段清理：恢复 NORMAL + FORWARD。
+void motion_clear_segment_profile(void)
+{
+    g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
+    g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+}
+
 // Profile 选择只在主线程发生；锁存 global cell 指针，因此 PWA 仍可逐拍更新 cell 内容。
 // LATERAL_V/A_SCALE 死分支已删，横向参数直接使用 grid 横向 cell。
 
@@ -634,16 +659,6 @@ static float wrap_angle_deg(float angle_deg)
     while (angle_deg < -180.0f) angle_deg += 360.0f;
     return angle_deg;
 #endif
-}
-
-static float wrap_encoder_heading_deg(float angle_deg)
-{
-    if (isnan(angle_deg) || isinf(angle_deg)) {
-        return angle_deg;
-    }
-    while (angle_deg >= 180.0f) angle_deg -= 360.0f;
-    while (angle_deg < -180.0f) angle_deg += 360.0f;
-    return angle_deg;
 }
 
 static void observer_integrate_xy(float *x_cm, float *y_cm, float vx_body_cmps, float vy_body_cmps, float theta_deg, float dt_s)
@@ -2215,15 +2230,9 @@ void update_position(float speed_fl, float speed_fr, float speed_rl, float speed
     // Robot Frame: Forward (vx), Left (vy)
     float v_fwd = (speed_fl + speed_fr + speed_rl + speed_rr) / 4.0f;   // 4 轮角速度平均 → 车体纵向速度 (rad/s·r)
     float v_left = (-speed_fl + speed_fr + speed_rl - speed_rr) / 4.0f; // 麦轮反扭: 左/右侧反向求和 → 车体横向速度 (rad/s·r)
-    float omega = (-speed_fl + speed_fr - speed_rl + speed_rr) /
-                  (4.0f * (Lx + Ly)); // rad/s，逆时针为正
     float integrate_dt = (dt > 0.0f) ? dt : CONTROL_LOOP_DT;
     float body_fwd = -v_fwd;
     float body_left = -v_left;
-
-    // 编码器航向独立于 X/Y 积分开关：TURN 期间平移暂停，但原地旋转仍需累计。
-    current_position.z = wrap_encoder_heading_deg(
-        current_position.z + omega * integrate_dt / DEGREE_TO_RAD);
 
     // 四向偏差补偿 (Odometry Path: Multiply)
 #if BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED
@@ -2777,55 +2786,44 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
 // --- High Level Moves ---
 
 // Manual Control Functions (Update Manual Component)
-void move_forward_backward(float speed, uint32_t duration_ms)//speed为正时前进，为负时后退
+// 唯一写入口：写 manual_vel 三件套 + 可选延时。所有手动函数都收敛到这里。
+static void move_set_manual(float vx, float vy, float omega, uint32_t duration_ms)
 {
-    manual_vel.vx = speed;
-    manual_vel.vy = 0.0f;
-    manual_vel.omega = 0.0f;
+    manual_vel.vx = vx;
+    manual_vel.vy = vy;
+    manual_vel.omega = omega;
     // update_motion_state(); // Redundant, handled by ISR
     if(duration_ms) rt_thread_mdelay(duration_ms);
 }
 
+void move_forward_backward(float speed, uint32_t duration_ms)//speed为正时前进，为负时后退
+{
+    move_set_manual(speed, 0.0f, 0.0f, duration_ms);
+}
+
 void move_sideways(float speed, uint32_t duration_ms)//speed为正时向左，为负时向右
 {
-    manual_vel.vx = 0.0f;
-    manual_vel.vy = speed;
-    manual_vel.omega = 0.0f;
-    // update_motion_state();
-    if(duration_ms) rt_thread_mdelay(duration_ms);
+    move_set_manual(0.0f, speed, 0.0f, duration_ms);
 }
 
 void spin(float angular_speed, uint32_t duration_ms)//speed为正时逆时针转，为负时顺时针转
 {
-    manual_vel.vx = 0.0f;
-    manual_vel.vy = 0.0f;
-    manual_vel.omega = angular_speed;
-    // update_motion_state();
-    if(duration_ms) rt_thread_mdelay(duration_ms);
+    move_set_manual(0.0f, 0.0f, angular_speed, duration_ms);
 }
 
 void move_arc(float linear_speed, float radius, uint32_t duration_ms)
 {
     if(radius == 0.0f) {
-        spin(0.0f, duration_ms);
+        move_set_manual(0.0f, 0.0f, 0.0f, duration_ms);
         return;
     }
-    float omega = linear_speed / radius;
-    manual_vel.vx = linear_speed;
-    manual_vel.vy = 0.0f;
-    manual_vel.omega = omega;
-    // update_motion_state();
-    if(duration_ms) rt_thread_mdelay(duration_ms);
+    move_set_manual(linear_speed, 0.0f, linear_speed / radius, duration_ms);
 }
 
 void move_manual_omnidirectional(float angle_deg, float speed, float omega, uint32_t duration_ms)
 {
     float rad = angle_deg * DEGREE_TO_RAD;
-    manual_vel.vx = speed * my_cos(rad);
-    manual_vel.vy = speed * my_sin(rad);
-    manual_vel.omega = omega;
-    // update_motion_state();
-    if(duration_ms) rt_thread_mdelay(duration_ms);
+    move_set_manual(speed * my_cos(rad), speed * my_sin(rad), omega, duration_ms);
 }
 
 void move_stop(void)
@@ -2899,8 +2897,6 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     int motion_profile_trace_kd_x1000 = 0;
 #endif
 
-    // 同步 g_is_long_push 别名 (backward-compat for any reader that still uses it)
-    g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
     // g_motion_profile_bucket 是调用方请求；合法目标通过后锁存本物理段的速度桶、方向和 cell。
     // 阈值区 terminal bucket 在阶段一只保留给 KD/deadband/视觉复位兼容路径。
     MoveResult result = MOVE_RESULT_ABORTED;

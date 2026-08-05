@@ -40,7 +40,6 @@ extern "C" {
     extern volatile uint8_t g_start_zone_recorded_heading_valid;
     // 2026-06-01: 娑撳鍘???+ 娣団€叉崲鎼达箒鐨???(adaptive-trust-profile)
     extern int g_motion_profile_bucket;
-    extern int g_is_long_push; // backward-compat alias of (bucket == MOTION_BUCKET_LONG)
     #ifndef MOTION_BUCKET_NORMAL
     #define MOTION_BUCKET_NORMAL (0)
     #define MOTION_BUCKET_LONG   (1)
@@ -1231,19 +1230,15 @@ bool SemanticSolver::execute_collision_margin_recenter(point center_pos,
              center_pos.x + 1, center_pos.y + 1);
 
     if (point_manhattan_len(recenter_dir) == 1) {
-        g_motion_profile_bucket = MOTION_BUCKET_SHORT;
-        g_is_long_push = 0;
-        g_speed_pid_direction = motion_speed_pid_dir_from_global_dxdy(recenter_dir.x,
-                                                                      recenter_dir.y);
+        motion_set_segment_profile(recenter_dir.x, recenter_dir.y,
+                                   VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE);
     }
 
     if (!semantic_execute_visual_guided_float(target_row,
                                               target_col,
                                               0u,
                                               &move_result)) {
-        g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
-        g_is_long_push = 0;
-        g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+        motion_clear_segment_profile();
         move_clear_segment_preview();
         return false;
     }
@@ -1253,16 +1248,12 @@ bool SemanticSolver::execute_collision_margin_recenter(point center_pos,
                    center_pos.x + 1,
                    center_pos.y + 1);
         set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
-        g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
-        g_is_long_push = 0;
-        g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+        motion_clear_segment_profile();
         move_clear_segment_preview();
         return false;
     }
 
-    g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
-    g_is_long_push = 0;
-    g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+    motion_clear_segment_profile();
     move_clear_segment_preview();
     return true;
 }
@@ -15485,12 +15476,9 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             }
             move_set_segment_preview(&preview);
             
-            extern int g_motion_profile_bucket;
-            extern int g_speed_pid_direction;
             // 2026-06-13 [bucket-judgment-euclid] ???plan-step ??? ???dx铏?dy铏?閺囧じ鍞?dist==1
             //   鐠囷箒顫?semantic_solver_port.h::SHORT_BUCKET_EUCLID_MAX_GRID_SQ.
             //   瑜版挸澧?solver ???UDLR 閻╃顢? ???1 閺嶈壈顢戞稉娲祩閸欐ê瀵? 閺堫亝娼甸崝鐘虫灘???action 閻╁瓨甯撮悽鐔告櫏.
-            const int euclid_sq = dx * dx + dy * dy;
             point profile_dir = normalize_axis_step(player, target_pos);
             if (point_manhattan_len(profile_dir) != 1) {
                 if (push_target_margin_applied) {
@@ -15504,25 +15492,16 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                                                               move_reposition_col_offset_grid);
                 }
             }
-            if (euclid_sq > SHORT_BUCKET_EUCLID_MAX_GRID_SQ &&
-                (motion_action.type == ActionType::PUSH ||
-                 motion_action.type == ActionType::EXPLODE)) {
-                g_motion_profile_bucket = MOTION_BUCKET_LONG;
-            } else if (euclid_sq <= SHORT_BUCKET_EUCLID_MAX_GRID_SQ &&
-                       (motion_action.type == ActionType::PUSH ||
-                        motion_action.type == ActionType::MOVE ||
-                        motion_action.type == ActionType::EXPLODE)) {
-                g_motion_profile_bucket = MOTION_BUCKET_SHORT;
-            } else {
-                g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
-            }
+            motion_set_segment_profile(dx, dy,
+                (motion_action.type == ActionType::MOVE)
+                    ? VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE
+                    : VIS_GUIDE_SOLVER_ACTION_CLASS_PUSH_EXPLODE);
             // 2026-06-12 [6???profile-fix-v5] direction ??? ???plan 閸ф鎮??? helper 鐠х増鐖ｉ崙鍡楀冀閹舵洖濂?
             //   閸樼喓澧?(dx != 0) 瑜版挾鏃??? 缁涘绨???row 閺傜懓鎮?(U/D) 瑜版捁婧呮担鎾冲???閸氬酣鈧偓, 鏉烇箑銇旈弮瀣╃啊 90鎺?閸氬酣鏁???
             //   v5 helper 鐠х増鏆熺€涳箑顕惃鍕垼閸戝棗寮介幎鏇炲, ???浼猒virt = current_angle + g_target_board_offset_deg
             //   (娴犺濮熼弬鐟版倻閸╄桨绨搹姘珯娑撴牜鏅? 閻椻晝鎮?yaw 鏉烆剝娅???yaw, 閻劍鍩?2026-06-12 19:15 绾喛顓?.
             g_speed_pid_direction = motion_speed_pid_dir_from_global_dxdy(profile_dir.x,
                                                                           profile_dir.y);
-            g_is_long_push = (g_motion_profile_bucket == MOTION_BUCKET_LONG) ? 1 : 0;
             
             // Call Physical Move
             if (motion_action.type == ActionType::MOVE &&
@@ -15554,9 +15533,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     solver_log("Move failed: %s target=(%.1f,%.1f)",
                                move_result_name(move_result), target_physical_x, target_physical_y);
                     set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
-                    g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
-                    g_is_long_push = 0;
-                    g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+                    motion_clear_segment_profile();
                     move_clear_segment_preview();
                     return false;
                 }
@@ -15598,9 +15575,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                                                               (motion_action.type == ActionType::PUSH ||
                                                                motion_action.type == ActionType::EXPLODE) ? 1u : 0u,
                                                               &move_result)) {
-                        g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
-                        g_is_long_push = 0;
-                        g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+                        motion_clear_segment_profile();
                         move_clear_segment_preview();
                         return false;
                     }
@@ -15614,9 +15589,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     solver_log("Move failed: %s target=(%d,%d) path=%s",
                                move_result_name(move_result), target_pos.x + 1, target_pos.y + 1, move_str);
                     set_move_failure_status(last_action_status, sizeof(last_action_status), move_result);
-                    g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
-                    g_is_long_push = 0;
-                    g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+                    motion_clear_segment_profile();
                     move_clear_segment_preview();
                     return false;
                 }
@@ -15624,9 +15597,7 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             motion_succeeded = true;
             } // end if (!dry_run)
 
-            g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
-            g_is_long_push = 0;
-            g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+            motion_clear_segment_profile();
             move_clear_segment_preview();
         }
         

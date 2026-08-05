@@ -2809,17 +2809,9 @@ static void leave_start_zone_thread_entry(void* parameter) {
     //     跟旧强制 NORMAL 完全一致. 改成公式判定是为未来"如果发车距离调整成 1 格"时
     //     自动走 SHORT (e.g. 调试用短距发车), 跟 solver 路径同步.
     {
-        extern int g_motion_profile_bucket;
-        extern int g_speed_pid_direction;
-        extern int motion_speed_pid_dir_from_global_dxdy(int dx, int dy);
         int dx_grid = (int)(d_Y_global / GRID_Y_UNIT + (d_Y_global >= 0 ? 0.5f : -0.5f));  // 物理 Y → grid row
         int dy_grid = (int)(d_X_global / GRID_X_UNIT + (d_X_global >= 0 ? 0.5f : -0.5f));  // 物理 X → grid col
-        const int euclid_sq = dx_grid * dx_grid + dy_grid * dy_grid;
-        g_motion_profile_bucket = (euclid_sq <= SHORT_BUCKET_EUCLID_MAX_GRID_SQ)
-                                      ? MOTION_BUCKET_SHORT
-                                      : MOTION_BUCKET_NORMAL;
-        // 2026-07-01 [speed-pid-4way] 速度环 4 向方向档: 跟 profile direction 同站点写
-        g_speed_pid_direction = motion_speed_pid_dir_from_global_dxdy(dx_grid, dy_grid);
+        motion_set_segment_profile(dx_grid, dy_grid, VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE);
     }
     move_result = move_to_position_continuous(target_x, target_y);
     move_stop(); // 确保停止

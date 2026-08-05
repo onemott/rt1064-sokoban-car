@@ -240,4 +240,15 @@
 #error "至少必须启用一套 IMU。"
 #endif
 
+/* M/T 编码器测速总开关。
+ *   1 = 5ms 内环同时计算 M 法脉冲与 M/T 快照（PID/里程计只消费 M 法，
+ *       M/T 仅 wheel_speed_mt_status 调试显示使用）。
+ *   0 = 编译剔除 M/T 捕获通道设置、M/T 计算与快照，仅保留 M 法脉冲，
+ *       运动行为零变化。
+ */
+#ifdef WHEEL_SPEED_MT_ENABLED
+#error "WHEEL_SPEED_MT_ENABLED 唯一真源必须保留在 project_compile_switches.h。"
+#endif
+#define WHEEL_SPEED_MT_ENABLED  (1)
+
 #endif /* _PROJECT_COMPILE_SWITCHES_H_ */

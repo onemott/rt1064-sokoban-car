@@ -334,6 +334,10 @@ extern int motion_profile_direction_from_speed_pid(void);
 #define SPEED_PID_DIR_COUNT     (4)
 extern int g_speed_pid_direction;  // 默认 SPEED_PID_DIR_FORWARD, 跟现状行为一致
 extern int motion_speed_pid_dir_from_global_dxdy(int dx, int dy);
+// 统一切段 helper：按 (dx_grid, dy_grid) 设 bucket + 4 向 direction。
+// action_class 用 VisualGuideSolverActionClass（MOVE / PUSH_EXPLODE）。
+void motion_set_segment_profile(int dx_grid, int dy_grid, int action_class);
+void motion_clear_segment_profile(void);
 
 // --- Grid Motion ---
 

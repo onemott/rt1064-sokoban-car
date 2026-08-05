@@ -109,7 +109,6 @@ static void pid_tuning_handle_key_steps(void)
 static int omni_direction_experiment_run(void)
 {
     extern volatile int g_depart_direction;
-    extern int g_is_long_push;
     int selected_direction;
     int speed_pid_direction = SPEED_PID_DIR_FORWARD;
     int return_code = -1;
@@ -219,7 +218,6 @@ static int omni_direction_experiment_run(void)
                             body_grid_unit_cm * body_grid_unit_cm;
     g_motion_profile_bucket = (distance_cm * distance_cm <= short_threshold_cm_sq)
                                   ? MOTION_BUCKET_SHORT : MOTION_BUCKET_NORMAL;
-    g_is_long_push = 0;
     move_clear_segment_preview();
     motion_cancel_clear();
 
@@ -282,7 +280,6 @@ static int omni_direction_experiment_run(void)
                             body_grid_unit_cm * body_grid_unit_cm;
     g_motion_profile_bucket = (distance_cm * distance_cm <= short_threshold_cm_sq)
                                   ? MOTION_BUCKET_SHORT : MOTION_BUCKET_NORMAL;
-    g_is_long_push = 0;
     g_speed_pid_direction = speed_pid_direction;
     move_clear_segment_preview();
     motion_cancel_clear();
@@ -323,9 +320,7 @@ static int omni_direction_experiment_run(void)
 omni_direction_experiment_cleanup:
     move_stop();
     move_omnidirectional(0.0f, 0.0f, 0.0f, 0u);
-    g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
-    g_is_long_push = 0;
-    g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+    motion_clear_segment_profile();
     move_clear_segment_preview();
 #if MOTION_HEADING_FRAME_FIX_ENABLED
     if (heading_transaction_active) {
@@ -406,20 +401,14 @@ static void position_loop_exp_prepare_move(float delta_x_cm, float delta_y_cm)
 {
     int dx_grid = position_loop_exp_grid_delta_from_cm(delta_y_cm, GRID_Y_UNIT);
     int dy_grid = position_loop_exp_grid_delta_from_cm(delta_x_cm, GRID_X_UNIT);
-    int euclid_sq = dx_grid * dx_grid + dy_grid * dy_grid;
-
-    g_motion_profile_bucket = (euclid_sq <= SHORT_BUCKET_EUCLID_MAX_GRID_SQ)
-                                ? MOTION_BUCKET_SHORT
-                                : MOTION_BUCKET_NORMAL;
-    g_speed_pid_direction = motion_speed_pid_dir_from_global_dxdy(dx_grid, dy_grid);
+    motion_set_segment_profile(dx_grid, dy_grid, VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE);
     LOG_I("[POS-EXP] prep dx_grid=%d dy_grid=%d bucket=%d speed_dir=%d\r\n",
           dx_grid, dy_grid, g_motion_profile_bucket, g_speed_pid_direction);
 }
 
 static void position_loop_exp_finish_move_segment(void)
 {
-    g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
-    g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+    motion_clear_segment_profile();
     move_clear_segment_preview();
 }
 
@@ -460,8 +449,7 @@ static int position_loop_experiment_run_sequence(const char *sequence)
         next = position_loop_exp_parse_number(p, &value);
         if (next == RT_NULL) {
             LOG_I("[POS-EXP] parse error at step=%d op=%c tail=%s\r\n", step + 1, op, p);
-            g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
-            g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+            motion_clear_segment_profile();
             move_clear_segment_preview();
             move_stop();
             return -2;
@@ -511,16 +499,14 @@ static int position_loop_experiment_run_sequence(const char *sequence)
             SysAnglePID_flag = 1;
         } else {
             LOG_I("[POS-EXP] invalid op=%c at step=%d sequence=%s\r\n", op, step, sequence);
-            g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
-            g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+            motion_clear_segment_profile();
             move_clear_segment_preview();
             move_stop();
             return -4;
         }
     }
 
-    g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
-    g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+    motion_clear_segment_profile();
     move_clear_segment_preview();
     move_stop();
     LOG_I("[POS-EXP] sequence done steps=%d pose=(%.1f,%.1f) virtual_heading=%.1f\r\n",
