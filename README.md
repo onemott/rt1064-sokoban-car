@@ -26,6 +26,8 @@
 | UDP 中继 | [`udp_bridge.py`](./udp_bridge.py) | 手机、电脑与小车之间的双端口 UDP 转发 |
 | 手机调试端 | [`phone-debugger/`](./phone-debugger/) | Android 调试遥控、地图显示、虚拟 IPS 与参数下发 |
 
+> 手机调试终端已拆分为独立仓库：https://github.com/onemott/phone-debugger
+
 ## 构建与运行
 
 ### RT1064 固件
