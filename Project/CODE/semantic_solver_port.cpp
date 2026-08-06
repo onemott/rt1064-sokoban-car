@@ -15489,10 +15489,29 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
              * 注意：straight run 是一次整体移动，preview 在 run 起点设置，
              * 故此处用 run 总格数（abs(dx)+abs(dy)）判定是否为单格 run。 */
             if (is_straight_run_start) {
+                bool mark_corner_skip = false;
+#if VIS_GUIDE_SKIP_RECHECK_MULTI_GRID_PUSH_ON_CORNER_ENABLED
+                bool cur_is_multi_grid_push_corner =
+                    (preview.next_dir != '\0' && preview.next_dir != dir &&
+                     (abs(dx) + abs(dy)) >= 2 &&
+                     (motion_action.type == ActionType::PUSH ||
+                      motion_action.type == ActionType::EXPLODE));
+                if (cur_is_multi_grid_push_corner) {
+                    /* 孤立旁路段：多格推箱换向 run 也走纯 odom 旁路提速。
+                     * 不依赖、也不延续单格换向链；跑完 prev 仍为 false，
+                     * 故其后的单格换向 run 仍走主循环（判稳+ABS 锚定）。 */
+                    mark_corner_skip = true;
+                } else
+#endif
                 if (cur_is_single_grid_corner && prev_run_was_single_grid_corner) {
+                    mark_corner_skip = true;
+                }
+                if (mark_corner_skip) {
                     preview.allow_corner_keep_speed = 1u;
                 }
-                /* 记录本 run 是否为单格换向，供下一个 run 判断链连续性。 */
+                /* 记录本 run 是否为单格换向，供下一个 run 判断链连续性。
+                 * 多格推箱换向 run 的 cur_is_single_grid_corner=false → prev=false，
+                 * 即它是孤立旁路段，不延续链。 */
                 prev_run_was_single_grid_corner = cur_is_single_grid_corner;
             }
             move_set_segment_preview(&preview);

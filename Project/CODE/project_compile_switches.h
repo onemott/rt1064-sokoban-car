@@ -107,6 +107,26 @@
 #error "VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED 只支持 0 或 1。"
 #endif
 
+/* 多格推箱换向 run 也走纯 odom 旁路（孤立旁路段）总开关。
+ *  0 = 关闭：多格推箱换向 run（移动 2/3 格仍换向）走原有主循环（判稳+ABS 锚定），
+ *      只有单格换向 run 走纯 odom 旁路。
+ *  1 = 开启：多格推箱换向 run 也标记 allow_corner_keep_speed=1 走纯 odom 旁路提速。
+ *      它是“孤立旁路段”：不依赖、也不延续单格换向链，跑完把链标志重置为 false，
+ *      因此它之后的单格换向 run 仍走主循环（判稳+ABS 锚定，安全重建基准）。
+ *
+ * 依赖：仅在 VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED=1 时才有意义（否则旁路整体关闭）。
+ * 这是结构性执行路径开关，不改变运动参数；关闭态把新增分支从编译边界剔除。
+ */
+#ifdef VIS_GUIDE_SKIP_RECHECK_MULTI_GRID_PUSH_ON_CORNER_ENABLED
+#error "VIS_GUIDE_SKIP_RECHECK_MULTI_GRID_PUSH_ON_CORNER_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VIS_GUIDE_SKIP_RECHECK_MULTI_GRID_PUSH_ON_CORNER_ENABLED  (0)
+
+#if (VIS_GUIDE_SKIP_RECHECK_MULTI_GRID_PUSH_ON_CORNER_ENABLED != 0) && \
+    (VIS_GUIDE_SKIP_RECHECK_MULTI_GRID_PUSH_ON_CORNER_ENABLED != 1)
+#error "VIS_GUIDE_SKIP_RECHECK_MULTI_GRID_PUSH_ON_CORNER_ENABLED 只支持 0 或 1。"
+#endif
+
 /* 仅在 VIS_GUIDE_POSTCHECK_ENABLED=0 时生效的段前视觉 ABS 判稳策略。
  *   0 = 有界等待：最多等待 1500ms；视觉坐标未稳定时，使用当前可用 ABS
  *       继续原视觉锚定和里程计移动链。
