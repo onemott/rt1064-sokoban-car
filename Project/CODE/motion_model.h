@@ -123,7 +123,7 @@ extern "C" {
 //   执行链路: 平移走 move_to_position_continuous(), 转向走 solver 的 turn_to_angle 同款包装；
 //   每段平移前按正式 execute_plan_step_by_step 同款规则设置 bucket / speed PID direction / trust。
 #define POSITION_LOOP_EXPERIMENT_ENABLED        (0)
-#define POSITION_LOOP_EXPERIMENT_SEQUENCE       "U22R22D22L22"
+#define POSITION_LOOP_EXPERIMENT_SEQUENCE       "U40R40D40L40"
 #if OMNI_DIRECTION_EXPERIMENT_ENABLED && POSITION_LOOP_EXPERIMENT_ENABLED
 #error "OMNI_DIRECTION_EXPERIMENT and POSITION_LOOP_EXPERIMENT cannot both own KEY5"
 #endif
@@ -252,7 +252,7 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_SEGMENT_SCALE_3       (1.0f)  // 第3段及兜底默认沿用最后一个显式配置
 #define VIS_GUIDE_FALLBACK_SHORT_DISTANCE_MAX_GRID (2.0f) // 无离散1/2格分类时的首次有效ABS欧氏距离阈值(格)
 #define VIS_GUIDE_SHORT_SEGMENT_SCALE_1 (1.1) // 欧式短距离兜底第1段
-#define VIS_GUIDE_SOLVER_ONE_GRID_MOVE_SEGMENT_SCALE_1         (1.0)// 求解器离散MOVE恰好1格的第1段；数值由用户板测修改
+#define VIS_GUIDE_SOLVER_ONE_GRID_MOVE_SEGMENT_SCALE_1         (1.1)// 求解器离散MOVE恰好1格的第1段；数值由用户板测修改
 #define VIS_GUIDE_SOLVER_ONE_GRID_PUSH_EXPLODE_SEGMENT_SCALE_1 (1.0) // 求解器离散PUSH/EXPLODE恰好1格的第1段；数值由用户板测修改
 #define VIS_GUIDE_SOLVER_TWO_GRID_MOVE_SEGMENT_SCALE_1         (1.05) // 求解器离散MOVE恰好2格的第1段；数值由用户板测修改
 #define VIS_GUIDE_SOLVER_TWO_GRID_PUSH_EXPLODE_SEGMENT_SCALE_1 (1.0) // 求解器离散PUSH/EXPLODE恰好2格的第1段；数值由用户板测修改
@@ -755,7 +755,8 @@ int motion_global_to_body_planar(float global_x, float global_y,
 //   PWA 的 tMO(SysAngleTurnPID_MaxO) 是 TURN 模式运行期变量;
 //   turn_to_angle / turn_to_physical_angle 只打开独立运行门控, 角度环每拍用本限幅
 //   约束有效 MaxO；不改写当前固件的 live tMO，退出时恢复门控状态。
-#define ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT  (7.0f)
+//   NORMAL/DUCT 数值与 active alias 统一见 motion_parameter_defaults.h。
+#define ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT  MOTION_ACTIVE_ANGLE_PID_TURN_RUNTIME_MAXO
 extern volatile int g_motion_angle_pid_mode;
 void motion_angle_pid_set_mode(int mode);
 int motion_angle_pid_get_mode(void);
