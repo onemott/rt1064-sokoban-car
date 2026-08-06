@@ -15222,6 +15222,10 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
 
     point straight_run_synced_player(-1, -1);
     int straight_run_synced_end = -1;
+    /* 上一 run 是否也是“单格换向 run”（连续绕箱换向链的中段标志）。
+     * 只在 run 起点随当前 run 是否为单格换向更新，用于区分“连续单格换向 run 链”
+     * 的入口（应判稳+ABS 锚定）与链内后续（走纯 odom）。 */
+    bool prev_run_was_single_grid_corner = false;
     for(int i=0; i<plan.size; ++i) {
         if (i > 0 && straight_run_start[i] == i &&
             !prepare_pending_collision_margin_recenter_for_plan(plan,
@@ -15451,6 +15455,8 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     ? VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE
                     : VIS_GUIDE_SOLVER_ACTION_CLASS_PUSH_EXPLODE;
             int preview_index = run_end_index + 1;
+            /* 当前 run 是否为“单格换向 run”（单格 + run 后换向，绕箱逐格拐弯）。 */
+            bool cur_is_single_grid_corner = false;
             if (preview_index < plan.size) {
                 point preview_target = target_pos;
                 Action next_action = plan[preview_index];
@@ -15470,9 +15476,24 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                 else if (next_dy < 0) preview.next_dir = 'L';
                 else if (next_dy > 0) preview.next_dir = 'R';
 
-                if (preview.next_dir != '\0' && preview.next_dir != dir) {
+                cur_is_single_grid_corner =
+                    (preview.next_dir != '\0' && preview.next_dir != dir &&
+                     (abs(dx) + abs(dy)) == 1);
+            }
+
+            /* 只有“连续单格换向 run 链”的后续 run（上一个 run 也是单格换向）
+             * 才标记 allow_corner_keep_speed=1 走纯 odom 旁路。
+             * 链入口（上一个 run 不是单格换向）不标记：移动前仍走原有判稳等待
+             * + ABS 锚定，建立正确基准后再进入纯 odom 链。
+             * 多格直线 run 也保持原有 ABS 段前引导，避免直线斜走。
+             * 注意：straight run 是一次整体移动，preview 在 run 起点设置，
+             * 故此处用 run 总格数（abs(dx)+abs(dy)）判定是否为单格 run。 */
+            if (is_straight_run_start) {
+                if (cur_is_single_grid_corner && prev_run_was_single_grid_corner) {
                     preview.allow_corner_keep_speed = 1u;
                 }
+                /* 记录本 run 是否为单格换向，供下一个 run 判断链连续性。 */
+                prev_run_was_single_grid_corner = cur_is_single_grid_corner;
             }
             move_set_segment_preview(&preview);
             
@@ -20633,10 +20654,11 @@ bool SemanticSolver::classic_solve_greedy() {
     };
 
     while (true) {
-        // 濠㈡儼椴???BFS 閻犵儤绻勯‖鍥╂偘閵娧呭??????闁哄牜鍓濋悿鍡涘矗椤栨繂鍘撮柡鍫濐槺閸嬨垹顕ｉ崷顓炰划濠⒀勭懃椤曢亶鎳?grid 闁告瑦锚???
-#ifdef CLASSIC_BFS_CACHE
-        s_cached_goal_target = {-1, -1};
-#endif
+        // No forced BFS cache invalidation here: the hit-check at 4816-4837
+        // compares s_cached_goal_target AND the full wall_grid before reuse, so
+        // a bomb EXPLODE (which changes wall_grid) naturally flips
+        // goal_environment_matches=false and forces a rebuild. Keeping the cache
+        // across iterations is strictly a hit-win when (target, wall) are unchanged.
 
         if (!dry_run && !g_demo_enabled) {
             g_classic_error_code = CLS_ERR_DEMO_DISABLED;

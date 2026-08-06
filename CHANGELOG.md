@@ -1,4 +1,34 @@
 # Changelog
+## 绕箱转折段可跳过视觉复检 - 2026-08-06
+
+### Added
+
+- 新增项目级结构开关 `VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED`（唯一真源在
+  `Project/CODE/project_compile_switches.h`，默认 `0`）。
+- 开启（`=1`）后，对求解器标记为"绕箱转折"的视觉引导段（当前段结束后紧接方向
+  变化，即 `MoveSegmentPreview.allow_corner_keep_speed=1`）**同时跳过**：
+  - 段前视觉 ABS 判稳等待（`VIS_GUIDE_POSTCHECK_ENABLED=0` 时的主要提速点，
+    省去每段前 400ms 判稳）；
+  - 段后完整 ABS 复检（`VIS_GUIDE_POSTCHECK_ENABLED=1` 时的稳定窗口、离群检查、
+    stale 复检和短段段尾 ABS 重置）。
+- 转折段短距离移动、频繁换向，跳过视觉复检可提速；非转折段不受影响。
+
+### Preserved
+
+- 关闭态（默认 `=0`）把新增字段、分支和日志全部从编译边界剔除，行为与改动前
+  完全一致，`Code` 尺寸不变。
+- 未修改视觉比例、目标计算、轴锁、PoseObserver 算法、PID、profile、运动参数、
+  MOVE/PUSH/EXPLODE 调度或 UART/OpenART 协议。
+- `allow_corner_keep_speed` 每动作结束后由 `move_clear_segment_preview()` 清 0，
+  不跨动作泄漏。
+
+### Verification
+
+- `git diff --check` 通过；宏 `=0` 时预处理器核对 `skip_recheck_on_corner` 引用数
+  为 0（编译剔除完整）。
+- 板上验证（Keil 全量编译 + 烧录 + COM8 串口日志）由用户执行，待贴回日志确认
+  转折段出现 `corner-turn skip pre-move ABS settle` / `corner-turn skip post-check, reached`。
+
 
 ## 运动层环节级等价优化 - 2026-08-05
 

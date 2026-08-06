@@ -642,6 +642,9 @@ typedef struct {
     uint8_t short_distance_mode;
     uint8_t solver_planned_action_steps;
     uint8_t solver_action_class;
+#if VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+    uint8_t skip_recheck_on_corner; /* 本动作是否命中"绕箱转折"判定，命中则跳过视觉复检 */
+#endif
 } VisualGuideActionState;
 
 static VisualGuideActionState s_visual_guide_action_state = {0};
@@ -855,6 +858,9 @@ static void visual_guide_action_reset_locked(void)
     s_visual_guide_action_state.short_distance_mode = 0u;
     s_visual_guide_action_state.solver_planned_action_steps = 0u;
     s_visual_guide_action_state.solver_action_class = VIS_GUIDE_SOLVER_ACTION_CLASS_NONE;
+#if VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+    s_visual_guide_action_state.skip_recheck_on_corner = 0u;
+#endif
 }
 
 static void visual_guide_action_begin_locked(float target_row_grid,
@@ -873,6 +879,10 @@ static void visual_guide_action_begin_locked(float target_row_grid,
         s_move_segment_preview.solver_planned_action_steps;
     s_visual_guide_action_state.solver_action_class =
         s_move_segment_preview.solver_action_class;
+#if VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+    s_visual_guide_action_state.skip_recheck_on_corner =
+        s_move_segment_preview.allow_corner_keep_speed;
+#endif
 }
 
 static float visual_guide_get_segment_scale(int segment_index_1based,
@@ -3755,6 +3765,56 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 #endif
 
 #if !VIS_GUIDE_POSTCHECK_ENABLED
+#if VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+    if (s_visual_guide_action_state.skip_recheck_on_corner) {
+        /* 连续单格换向 run 链的后续 run（solver 已保证这是链内续段，链入口走
+         * 正常判稳+ABS 锚定路径建立基准）。
+         * 本 run 无需判稳等待、无需 ABS 锚定，直接从当前里程计 pose 出发，
+         * 按当前 run 到目标的网格 delta × scale 走 move_to_position_continuous()
+         * （纯 odom 闭环），走完即回 REACHED。 */
+        const ObserverPose *odom_pose = motion_pose_get();
+        float odom_target_x;
+        float odom_target_y;
+        MoveResult odom_seg_result;
+
+        if (!odom_pose || !odom_pose->valid) {
+            LOG_I("[VIS_GUIDE] seg%d corner-turn skip: odom pose invalid, fallback main loop\n",
+                       current_segment_index);
+        } else {
+            float odom_diff_row = tgt_row_f - odom_pose->y_cm / GRID_Y_UNIT;
+            float odom_diff_col = tgt_col_f - odom_pose->x_cm / GRID_X_UNIT;
+            float odom_scale = visual_guide_get_segment_scale(
+                current_segment_index,
+                (uint8_t)(s_visual_guide_action_state.short_distance_mode),
+                (uint8_t)(s_visual_guide_action_state.solver_planned_action_steps),
+                (uint8_t)(s_visual_guide_action_state.solver_action_class));
+            float odom_step_cm_x = GRID_X_UNIT * odom_scale;
+            float odom_step_cm_y = GRID_Y_UNIT * odom_scale;
+            odom_target_x = odom_pose->x_cm + odom_diff_col * odom_step_cm_x;
+            odom_target_y = odom_pose->y_cm + odom_diff_row * odom_step_cm_y;
+
+            odom_seg_result = move_to_position_continuous(odom_target_x, odom_target_y);
+            if (odom_seg_result != MOVE_RESULT_REACHED) {
+                rt_base_t level = rt_hw_interrupt_disable();
+                visual_guide_action_reset_locked();
+                visual_guide_debug_clear_status_locked();
+                rt_hw_interrupt_enable(level);
+                s_last_move_result = odom_seg_result;
+                return odom_seg_result;
+            }
+
+            rt_base_t level = rt_hw_interrupt_disable();
+            visual_guide_no_new_abs_relax_reset_streak_locked();
+            visual_guide_action_reset_locked();
+            visual_guide_debug_clear_status_locked();
+            rt_hw_interrupt_enable(level);
+            s_last_move_result = MOVE_RESULT_REACHED;
+            LOG_I("[VIS_GUIDE] seg%d corner-turn pure-odom move reached\n",
+                       current_segment_index);
+            return MOVE_RESULT_REACHED;
+        }
+    } else
+#endif
     {
         uint32_t pre_move_abs_wait_start = rt_tick_get();
         uint32_t pre_move_abs_stable_start = 0u;
@@ -4168,6 +4228,22 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                current_segment_index);
     return MOVE_RESULT_REACHED;
 #else
+
+#if VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+    if (s_visual_guide_action_state.skip_recheck_on_corner) {
+        /* 绕箱转折段：跳过段后完整 ABS 复检，直接按位置环到位结果放行。
+         * 与 POSTCHECK=0 的旁路一致，也只更新动作复位状态后返回 REACHED。 */
+        rt_base_t level = rt_hw_interrupt_disable();
+        visual_guide_no_new_abs_relax_reset_streak_locked();
+        visual_guide_action_reset_locked();
+        visual_guide_debug_clear_status_locked();
+        rt_hw_interrupt_enable(level);
+        s_last_move_result = MOVE_RESULT_REACHED;
+        LOG_I("[VIS_GUIDE] seg%d corner-turn skip post-check, reached\n",
+                   current_segment_index);
+        return MOVE_RESULT_REACHED;
+    }
+#endif
 
     {
         OpenmvAbsCommittedSnapshot post_ref_snap = {0};

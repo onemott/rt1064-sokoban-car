@@ -86,6 +86,27 @@
 #error "VIS_GUIDE_POSTCHECK_ENABLED 只支持 0 或 1。"
 #endif
 
+/* 绕箱转折段跳过视觉复检总开关。
+ *  0 = 关闭：所有视觉引导段都按既有路径做段前判稳等待（POSTCHECK=0 时）或
+ *      段后完整 ABS 复检（POSTCHECK=1 时），行为与现状完全一致。
+ *  1 = 开启：对求解器标记为"绕箱转折"（当前段结束后紧接方向变化，即
+ *      MoveSegmentPreview.allow_corner_keep_speed=1）的视觉引导段，同时跳过
+ *      - 段前视觉 ABS 判稳等待（POSTCHECK=0 时的主要提速点，省 400ms 判稳）；
+ *      - 段后完整 ABS 复检（POSTCHECK=1 时的稳定窗口/离群/stale/短段重置）。
+ *      转折段短距离移动、频繁换向，跳过视觉复检可提速；非转折段不受影响。
+ *
+ * 这是结构性执行路径开关，不改变运动参数；关闭态把新增分支从编译边界剔除。
+ */
+#ifdef VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+#error "VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED  (1)
+
+#if (VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED != 0) && \
+    (VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED != 1)
+#error "VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED 只支持 0 或 1。"
+#endif
+
 /* 仅在 VIS_GUIDE_POSTCHECK_ENABLED=0 时生效的段前视觉 ABS 判稳策略。
  *   0 = 有界等待：最多等待 1500ms；视觉坐标未稳定时，使用当前可用 ABS
  *       继续原视觉锚定和里程计移动链。
