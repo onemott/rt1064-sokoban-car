@@ -638,6 +638,9 @@ private:
     /* 斜向 MOVE：from→to 的多格直线通视检查（supercover，闭区间线段-方格相交）。
      * 直线经过或贴角/擦边触碰的任一格子含 active box/墙/bomb 即返回 false。 */
     bool diagonal_segment_clear(point from, point to) const;
+    /* 分段部分斜向：对多格对角位移的纯 MOVE 子路径，被挡时用"最长清晰斜向前缀 + 普通
+     * bfs 绕障"重排（斜向与普通 MOVE 组合），宏门控。返回 false 表示失败（保留原子路径）。 */
+    bool diagonal_segment_reposition_runs(SimpleVector<Action>& plan, point initial_player);
 #endif
     bool collision_margin_offset_is_safe(point base_pos,
                                          point offset_dir,

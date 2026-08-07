@@ -1280,6 +1280,198 @@ static bool semantic_execute_visual_guided_float(float target_row_1based,
     return true;
 }
 
+/* 前向声明（定义在 semantic_solver_port.cpp 后部）。 */
+SimpleVector<Action> optimizePathNodes(const SimpleVector<Action>& rawPath, point start_player);
+
+#if DIAGONAL_MOVE_ENABLED
+static int diag_round_f(float v)
+{
+    return (int)(v >= 0.0f ? v + 0.5f : v - 0.5f);
+}
+
+bool SemanticSolver::diagonal_segment_reposition_runs(SimpleVector<Action>& plan, point initial_player)
+{
+    /* 分段部分斜向：对"多格对角位移的纯 MOVE 子路径"，若整条直线被挡，用
+     *  "最长清晰斜向前缀 + 普通 bfs 绕障"重排（斜向与普通 MOVE 组合），避免退回大 L。
+     * 只对 纯走位 + 无待观察点 + 非 move_reposition 的子路径重排；否则保留原子路径。
+     * 每段斜向都经 diagonal_segment_clear 验证通视；普通步来自 bfs_path（避障）。 */
+    SimpleVector<Action> rebuilt;
+    point sim_player = initial_player;
+
+    auto pending_obs = [&](point p) -> bool {
+        if (game_mode == GAME_MODE_CLASSIC) return false;
+        for (int b = 0; b < box_count; ++b) {
+            if (boxes[b].active && !boxes[b].verified && heuristic(p, boxes[b].pos) == 1) {
+                return true;
+            }
+        }
+        for (int t = 0; t < target_count; ++t) {
+            if (!targets[t].verified && heuristic(p, targets[t].pos) == 1) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    auto emit_move = [&](point p) {
+        Action mv;
+        mv.type = ActionType::MOVE;
+        mv.pos = p;
+        mv.box_char = 0;
+        mv.player_to = p;
+        rebuilt.push_back(mv);
+    };
+
+    auto build_obs = [&](SimpleVector<point>& obs) {
+        obs.clear();
+        for (int b = 0; b < box_count; ++b) {
+            if (boxes[b].active) {
+                obs.push_back(boxes[b].pos);
+            }
+        }
+        for (int b = 0; b < bomb_count; ++b) {
+            obs.push_back(bombs[b]);
+        }
+    };
+
+    /* from→to 直线 supercover 格中（不含 from）是否含待观察点。 */
+    auto diag_path_pending_obs = [&](point from, point to) -> bool {
+        int r0 = from.x < to.x ? from.x : to.x;
+        int r1 = from.x > to.x ? from.x : to.x;
+        int c0 = from.y < to.y ? from.y : to.y;
+        int c1 = from.y > to.y ? from.y : to.y;
+        for (int r = r0; r <= r1; ++r) {
+            for (int c = c0; c <= c1; ++c) {
+                if (r == from.x && c == from.y) continue;
+                if (!diag_seg_rect_hit((float)from.y, (float)from.x,
+                                       (float)to.y, (float)to.x,
+                                       (float)c - 0.5f, (float)c + 0.5f,
+                                       (float)r - 0.5f, (float)r + 0.5f)) {
+                    continue;
+                }
+                if (pending_obs(point((int8_t)r, (int8_t)c))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    /* 沿直线 from→to（走主轴步进）返回最远的清晰格 C：diagonal_segment_clear(from,C)
+     * 成立且 C 非障碍；整条通视则 C=to，首步被挡则 C=from。 */
+    auto furthest_clear_on_chord = [&](point from, point to) -> point {
+        int dr = (int)to.x - (int)from.x;
+        int dc = (int)to.y - (int)from.y;
+        int adr = dr < 0 ? -dr : dr;
+        int adc = dc < 0 ? -dc : dc;
+        if (adr == 0 && adc == 0) {
+            return from;
+        }
+        int n = adr >= adc ? adr : adc;
+        int sx = dr > 0 ? 1 : -1;
+        int sy = dc > 0 ? 1 : -1;
+        bool row_dom = adr >= adc;
+        point C = from;
+        for (int k = 1; k <= n; ++k) {
+            point cand;
+            if (row_dom) {
+                cand.x = (int8_t)(from.x + sx * k);
+                cand.y = (int8_t)(from.y + (dc != 0 ? sy * diag_round_f((float)k * (float)adc / (float)n) : 0));
+            } else {
+                cand.y = (int8_t)(from.y + sy * k);
+                cand.x = (int8_t)(from.x + (dr != 0 ? sx * diag_round_f((float)k * (float)adr / (float)n) : 0));
+            }
+            if (cand.x == from.x && cand.y == from.y) {
+                continue;
+            }
+            if (collision_margin_cell_blocked(cand, point(-1, -1))) {
+                break;
+            }
+            if (!diagonal_segment_clear(from, cand)) {
+                break;
+            }
+            C = cand;
+        }
+        return C;
+    };
+
+    int i = 0;
+    while (i < plan.size) {
+        if (plan[i].type == ActionType::MOVE) {
+            int begin = i;
+            point A = sim_player;
+            point B = plan[i].pos;
+            int end = i;
+            while (end < plan.size && plan[end].type == ActionType::MOVE) {
+                B = plan[end].pos;
+                ++end;
+            }
+            int dr = (int)B.x - (int)A.x;
+            int dc = (int)B.y - (int)A.y;
+            int adr = dr < 0 ? -dr : dr;
+            int adc = dc < 0 ? -dc : dc;
+            bool multi_diag = (adr >= 2 || adc >= 2) && dr != 0 && dc != 0;
+            bool replan = false;
+            if (multi_diag && !diagonal_segment_clear(A, B)) {
+                bool has_pending = false;
+                {
+                    point wp = A;
+                    for (int k = begin; k < end; ++k) {
+                        wp = plan[k].pos;
+                        if (pending_obs(wp)) { has_pending = true; break; }
+                    }
+                }
+                float rr = 0.0f, rc = 0.0f;
+                PushRepositionPathAnalysis re_an = {};
+                bool has_repos = get_move_reposition_margin_offset(plan, initial_player, begin,
+                                                                   &rr, &rc, &re_an);
+                if (!has_pending && !has_repos) {
+                    point C = furthest_clear_on_chord(A, B);
+                    int cdr = (int)C.x - (int)A.x;
+                    int cdc = (int)C.y - (int)A.y;
+                    int acdr = cdr < 0 ? -cdr : cdr;
+                    int acdc = cdc < 0 ? -cdc : cdc;
+                    bool C_multi = (acdr >= 2 || acdc >= 2) && cdr != 0 && cdc != 0;
+                    if (C_multi && !diag_path_pending_obs(A, C)) {
+                        SimpleVector<point> obs;
+                        build_obs(obs);
+                        SimpleVector<point> path = bfs_path(C, B, obs, -1);
+                        if (path.size >= 2 && path[0] == C && path[path.size - 1] == B) {
+                            bool path_pending = false;
+                            for (int k = 1; k < path.size; ++k) {
+                                if (pending_obs(path[k])) { path_pending = true; break; }
+                            }
+                            if (!path_pending) {
+                                emit_move(C);
+                                for (int k = 1; k < path.size; ++k) {
+                                    emit_move(path[k]);
+                                }
+                                replan = true;
+                            }
+                        }
+                    }
+                }
+            }
+            if (!replan) {
+                for (int k = begin; k < end; ++k) {
+                    rebuilt.push_back(plan[k]);
+                }
+            }
+            sim_player = B;
+            i = end;
+        } else {
+            rebuilt.push_back(plan[i]);
+            if (plan[i].type == ActionType::PUSH || plan[i].type == ActionType::EXPLODE) {
+                sim_player = plan[i].player_to;
+            }
+            ++i;
+        }
+    }
+    plan = optimizePathNodes(rebuilt, initial_player);
+    return true;
+}
+#endif
+
 bool SemanticSolver::execute_collision_margin_recenter(point center_pos,
                                                        point recenter_dir,
                                                        const char* tag)
@@ -15180,6 +15372,15 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         stay.player_to = player;
         plan.push_back(stay);
     }
+
+#if DIAGONAL_MOVE_ENABLED
+    /* 分段部分斜向：对多格对角位移的纯 MOVE 子路径，被挡时用"最长清晰斜向前缀 + 普通
+     * bfs 绕障"重排（斜向与普通 MOVE 组合）。在 final_move_push_merge 之前做，保证该
+     * 数组对新 plan 重新计算，不产生陈旧。失败则保留原子路径（内部已处理）。 */
+    if (!diagonal_segment_reposition_runs(plan, initial_player)) {
+        return false;
+    }
+#endif
 
     // The execution plan is final here. Mark straight MOVE -> PUSH joins once
     // so the approach and push run as one physical segment. Observation paths
