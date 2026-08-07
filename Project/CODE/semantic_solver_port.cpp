@@ -1436,7 +1436,7 @@ bool SemanticSolver::diagonal_segment_reposition_runs(SimpleVector<Action>& plan
 
     /* 终点 B 紧邻障碍(箱/墙/bomb)时，找安全"接近格" P：
      *   P 是 B 的一个 4-邻格、非障碍、与 B 的某个障碍邻格 Chebyshev-1（即贴障碍 1 格）、
-     *   从 A 能通视斜达、无待观察点；找到则 [斜向 A→P] + [轴向 P→B] 安全接近。
+     *   从 A 能通视达（斜向或轴向皆可）、无待观察点；找到则 [A→P] + [轴向 P→B] 安全接近。
      *   找不到返回 point(-1,-1)。 */
     auto is_obs_cell = [&](point p) -> bool {
         return collision_margin_cell_blocked(p, point(-1, -1));
@@ -1474,8 +1474,8 @@ bool SemanticSolver::diagonal_segment_reposition_runs(SimpleVector<Action>& plan
             if (!near) continue;
             int adr = (int)P.x - (int)A.x;
             int adc = (int)P.y - (int)A.y;
-            if (adr == 0 || adc == 0) continue;          /* 需斜达接近格 */
-            if (!diagonal_segment_clear(A, P)) continue; /* A→P 通视斜向 */
+            if (adr == 0 && adc == 0) continue;           /* P 必须不同于 A */
+            if (!diagonal_segment_clear(A, P)) continue;  /* A→P 通视（斜向或轴向皆可） */
             if (diag_path_pending_obs(A, P)) continue;
             if (pending_obs(P)) continue;
             int dist = (adr < 0 ? -adr : adr) + (adc < 0 ? -adc : adc);
@@ -1485,19 +1485,6 @@ bool SemanticSolver::diagonal_segment_reposition_runs(SimpleVector<Action>& plan
             }
         }
         return best;
-    };
-
-    /* B 的 4-邻内是否有障碍(箱/墙/bomb)：终点紧邻障碍时，一律走"接近格+轴向"L（避免
-     * 直进时车体擦到贴邻的箱子/墙/bomb 角，即使 supercover 判中心线通视）。 */
-    auto is_obstacle_adjacent = [&](point B) -> bool {
-        point nei4[4] = { point((int8_t)(B.x - 1), B.y), point((int8_t)(B.x + 1), B.y),
-                          point(B.x, (int8_t)(B.y - 1)), point(B.x, (int8_t)(B.y + 1)) };
-        for (int k = 0; k < 4; ++k) {
-            if (is_obs_cell(nei4[k])) {
-                return true;
-            }
-        }
-        return false;
     };
 
     int i = 0;
@@ -1517,11 +1504,9 @@ bool SemanticSolver::diagonal_segment_reposition_runs(SimpleVector<Action>& plan
             int adc = dc < 0 ? -dc : dc;
             bool multi_diag = (adr >= 2 || adc >= 2) && dr != 0 && dc != 0;
             bool replan = false;
-            bool b_adj_obs = is_obstacle_adjacent(B);
-            bool diag_clear = diagonal_segment_clear(A, B);
-            /* 终点紧邻障碍 或 直线被挡 → 进重排（紧邻障碍时即使中心线通视也重排，
-             * 因直进车体会擦到贴邻箱/墙/bomb 角）。 */
-            if (multi_diag && (b_adj_obs || !diag_clear)) {
+            bool diag_clear = diagonal_segment_clear(A, B); /* 已含车体碰撞余量 */
+            /* 直线被挡（含车体余量拦截的"浅斜线贴箱角"）→ 进重排。 */
+            if (multi_diag && !diag_clear) {
                 bool has_pending = false;
                 {
                     point wp = A;
@@ -1536,19 +1521,17 @@ bool SemanticSolver::diagonal_segment_reposition_runs(SimpleVector<Action>& plan
                                                                    &rr, &rc, &re_an);
                 if (!has_pending && !has_repos) {
                     bool done = false;
-                    /* 终点紧邻障碍 → 一律先试"接近格 + 轴向"安全 L：先斜向到 B 的对角相邻
-                     * 接近格 P（与障碍贴 1 格、从 A 通视斜达、无待观察点），再轴向进 B。 */
-                    if (b_adj_obs) {
-                        point P = find_obstacle_approach_cell(A, B);
-                        if (P.x != -1) {
-                            emit_move(P);
-                            emit_move(B);
-                            replan = true;
-                            done = true;
-                        }
+                    /* 终点紧邻障碍 → 先试"接近格 + 轴向"安全 L：先到 B 的对角/轴向相邻
+                     * 接近格 P（与障碍贴 1 格、从 A 通视达、无待观察点），再轴向进 B。 */
+                    point P = find_obstacle_approach_cell(A, B);
+                    if (P.x != -1) {
+                        emit_move(P);
+                        emit_move(B);
+                        replan = true;
+                        done = true;
                     }
-                    /* 直线被挡（非相邻，或相邻但无有效接近格）→ 最长清晰前缀 + bfs 绕障。 */
-                    if (!done && !diag_clear) {
+                    /* 直线被挡（无有效接近格）→ 最长清晰前缀 + bfs 绕障。 */
+                    if (!done) {
                         point C = furthest_clear_on_chord(A, B);
                         int cdr = (int)C.x - (int)A.x;
                         int cdc = (int)C.y - (int)A.y;
