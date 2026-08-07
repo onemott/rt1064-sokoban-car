@@ -1409,6 +1409,52 @@ bool SemanticSolver::diagonal_segment_reposition_runs(SimpleVector<Action>& plan
         return C;
     };
 
+    /* 终点 B 紧邻障碍(箱/墙/bomb)时，找安全"接近格" P：
+     *   P 是 B 的一个 4-邻格、非障碍、与 B 的某个障碍邻格 Chebyshev-1（即贴障碍 1 格）、
+     *   从 A 能通视斜达、无待观察点；找到则 [斜向 A→P] + [轴向 P→B] 安全接近。
+     *   找不到返回 point(-1,-1)。 */
+    auto is_obs_cell = [&](point p) -> bool {
+        return collision_margin_cell_blocked(p, point(-1, -1));
+    };
+    auto cheb1_of = [&](point a, point b) -> bool {
+        int dr = (a.x > b.x) ? (a.x - b.x) : (b.x - a.x);
+        int dc = (a.y > b.y) ? (a.y - b.y) : (b.y - a.y);
+        int m = dr > dc ? dr : dc;
+        return m == 1;
+    };
+    auto find_obstacle_approach_cell = [&](point A, point B) -> point {
+        point nei4[4] = { point((int8_t)(B.x - 1), B.y), point((int8_t)(B.x + 1), B.y),
+                          point(B.x, (int8_t)(B.y - 1)), point(B.x, (int8_t)(B.y + 1)) };
+        point obs_nei[4];
+        int n_obs = 0;
+        for (int k = 0; k < 4; ++k) {
+            if (is_obs_cell(nei4[k])) {
+                obs_nei[n_obs++] = nei4[k];
+            }
+        }
+        if (n_obs == 0) {
+            return point(-1, -1);
+        }
+        for (int k = 0; k < 4; ++k) {
+            point P = nei4[k];
+            if (P == A || P == B) continue;
+            if (is_obs_cell(P)) continue;
+            bool near = false;
+            for (int q = 0; q < n_obs; ++q) {
+                if (cheb1_of(P, obs_nei[q])) { near = true; break; }
+            }
+            if (!near) continue;
+            int adr = (int)P.x - (int)A.x;
+            int adc = (int)P.y - (int)A.y;
+            if (adr == 0 || adc == 0) continue;          /* 需斜达接近格 */
+            if (!diagonal_segment_clear(A, P)) continue; /* A→P 通视斜向 */
+            if (diag_path_pending_obs(A, P)) continue;
+            if (pending_obs(P)) continue;
+            return P;
+        }
+        return point(-1, -1);
+    };
+
     int i = 0;
     while (i < plan.size) {
         if (plan[i].type == ActionType::MOVE) {
@@ -1440,27 +1486,39 @@ bool SemanticSolver::diagonal_segment_reposition_runs(SimpleVector<Action>& plan
                 bool has_repos = get_move_reposition_margin_offset(plan, initial_player, begin,
                                                                    &rr, &rc, &re_an);
                 if (!has_pending && !has_repos) {
-                    point C = furthest_clear_on_chord(A, B);
-                    int cdr = (int)C.x - (int)A.x;
-                    int cdc = (int)C.y - (int)A.y;
-                    int acdr = cdr < 0 ? -cdr : cdr;
-                    int acdc = cdc < 0 ? -cdc : cdc;
-                    bool C_multi = (acdr >= 2 || acdc >= 2) && cdr != 0 && cdc != 0;
-                    if (C_multi && !diag_path_pending_obs(A, C)) {
-                        SimpleVector<point> obs;
-                        build_obs(obs);
-                        SimpleVector<point> path = bfs_path(C, B, obs, -1);
-                        if (path.size >= 2 && path[0] == C && path[path.size - 1] == B) {
-                            bool path_pending = false;
-                            for (int k = 1; k < path.size; ++k) {
-                                if (pending_obs(path[k])) { path_pending = true; break; }
-                            }
-                            if (!path_pending) {
-                                emit_move(C);
+                    bool done = false;
+                    /* 终点 B 紧邻障碍(箱/墙/bomb)且直线被挡 → 先斜向到 B 的对角相邻接近格 P
+                     *（与障碍贴 1 格、从 A 通视斜达），再轴向进 B（更安全）。 */
+                    point P = find_obstacle_approach_cell(A, B);
+                    if (P.x != -1) {
+                        emit_move(P);
+                        emit_move(B);
+                        replan = true;
+                        done = true;
+                    }
+                    if (!done) {
+                        point C = furthest_clear_on_chord(A, B);
+                        int cdr = (int)C.x - (int)A.x;
+                        int cdc = (int)C.y - (int)A.y;
+                        int acdr = cdr < 0 ? -cdr : cdr;
+                        int acdc = cdc < 0 ? -cdc : cdc;
+                        bool C_multi = (acdr >= 2 || acdc >= 2) && cdr != 0 && cdc != 0;
+                        if (C_multi && !diag_path_pending_obs(A, C)) {
+                            SimpleVector<point> obs;
+                            build_obs(obs);
+                            SimpleVector<point> path = bfs_path(C, B, obs, -1);
+                            if (path.size >= 2 && path[0] == C && path[path.size - 1] == B) {
+                                bool path_pending = false;
                                 for (int k = 1; k < path.size; ++k) {
-                                    emit_move(path[k]);
+                                    if (pending_obs(path[k])) { path_pending = true; break; }
                                 }
-                                replan = true;
+                                if (!path_pending) {
+                                    emit_move(C);
+                                    for (int k = 1; k < path.size; ++k) {
+                                        emit_move(path[k]);
+                                    }
+                                    replan = true;
+                                }
                             }
                         }
                     }
