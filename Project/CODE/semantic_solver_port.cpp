@@ -1435,6 +1435,9 @@ bool SemanticSolver::diagonal_segment_reposition_runs(SimpleVector<Action>& plan
         if (n_obs == 0) {
             return point(-1, -1);
         }
+        /* 从全部有效接近格里选"到起点 A 距离最短"的那个：车在哪侧就自然从哪侧接近。 */
+        point best(-1, -1);
+        int best_dist = 0x7fffffff;
         for (int k = 0; k < 4; ++k) {
             point P = nei4[k];
             if (P == A || P == B) continue;
@@ -1450,9 +1453,26 @@ bool SemanticSolver::diagonal_segment_reposition_runs(SimpleVector<Action>& plan
             if (!diagonal_segment_clear(A, P)) continue; /* A→P 通视斜向 */
             if (diag_path_pending_obs(A, P)) continue;
             if (pending_obs(P)) continue;
-            return P;
+            int dist = (adr < 0 ? -adr : adr) + (adc < 0 ? -adc : adc);
+            if (best.x == -1 || dist < best_dist) {
+                best = P;
+                best_dist = dist;
+            }
         }
-        return point(-1, -1);
+        return best;
+    };
+
+    /* B 的 4-邻内是否有障碍(箱/墙/bomb)：终点紧邻障碍时，一律走"接近格+轴向"L（避免
+     * 直进时车体擦到贴邻的箱子/墙/bomb 角，即使 supercover 判中心线通视）。 */
+    auto is_obstacle_adjacent = [&](point B) -> bool {
+        point nei4[4] = { point((int8_t)(B.x - 1), B.y), point((int8_t)(B.x + 1), B.y),
+                          point(B.x, (int8_t)(B.y - 1)), point(B.x, (int8_t)(B.y + 1)) };
+        for (int k = 0; k < 4; ++k) {
+            if (is_obs_cell(nei4[k])) {
+                return true;
+            }
+        }
+        return false;
     };
 
     int i = 0;
@@ -1472,7 +1492,11 @@ bool SemanticSolver::diagonal_segment_reposition_runs(SimpleVector<Action>& plan
             int adc = dc < 0 ? -dc : dc;
             bool multi_diag = (adr >= 2 || adc >= 2) && dr != 0 && dc != 0;
             bool replan = false;
-            if (multi_diag && !diagonal_segment_clear(A, B)) {
+            bool b_adj_obs = is_obstacle_adjacent(B);
+            bool diag_clear = diagonal_segment_clear(A, B);
+            /* 终点紧邻障碍 或 直线被挡 → 进重排（紧邻障碍时即使中心线通视也重排，
+             * 因直进车体会擦到贴邻箱/墙/bomb 角）。 */
+            if (multi_diag && (b_adj_obs || !diag_clear)) {
                 bool has_pending = false;
                 {
                     point wp = A;
@@ -1487,16 +1511,19 @@ bool SemanticSolver::diagonal_segment_reposition_runs(SimpleVector<Action>& plan
                                                                    &rr, &rc, &re_an);
                 if (!has_pending && !has_repos) {
                     bool done = false;
-                    /* 终点 B 紧邻障碍(箱/墙/bomb)且直线被挡 → 先斜向到 B 的对角相邻接近格 P
-                     *（与障碍贴 1 格、从 A 通视斜达），再轴向进 B（更安全）。 */
-                    point P = find_obstacle_approach_cell(A, B);
-                    if (P.x != -1) {
-                        emit_move(P);
-                        emit_move(B);
-                        replan = true;
-                        done = true;
+                    /* 终点紧邻障碍 → 一律先试"接近格 + 轴向"安全 L：先斜向到 B 的对角相邻
+                     * 接近格 P（与障碍贴 1 格、从 A 通视斜达、无待观察点），再轴向进 B。 */
+                    if (b_adj_obs) {
+                        point P = find_obstacle_approach_cell(A, B);
+                        if (P.x != -1) {
+                            emit_move(P);
+                            emit_move(B);
+                            replan = true;
+                            done = true;
+                        }
                     }
-                    if (!done) {
+                    /* 直线被挡（非相邻，或相邻但无有效接近格）→ 最长清晰前缀 + bfs 绕障。 */
+                    if (!done && !diag_clear) {
                         point C = furthest_clear_on_chord(A, B);
                         int cdr = (int)C.x - (int)A.x;
                         int cdc = (int)C.y - (int)A.y;
