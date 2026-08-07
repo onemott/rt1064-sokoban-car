@@ -35,8 +35,9 @@
 
 ## 3. 安全性（每条都硬性保证）
 
-- 斜向前缀 A→C 经 `diagonal_segment_clear`（supercover 闭区间）验证通视 → 不穿任何
-  box/墙/bomb（含贴角擦边）。
+- 斜向前缀 A→C 经 `diagonal_segment_clear`（supercover 闭区间 + **车体碰撞余量**）验证通视
+  → 不穿任何 box/墙/bomb（含贴角擦边）；车体余量（障碍中心到线段垂直距离 < 1.0 = 车半宽+
+  箱半宽，投影 t∈(0,1) 限定在路径段内）兜底"浅斜线贴箱角、中心线通视但车体擦到"的碰撞。
 - 绕障段来自 `bfs_path`（4 连通、避障）→ 不穿障。
 - 子路径端点 A、B 是语义 player 位置；重排后的每条 MOVE 落在清晰格、最终到 B，player 跟踪一致。
 - 只对"纯 MOVE 子路径、无待观察点、非 MOVE+PUSH、无 move_reposition"重排；其余原样保留。

@@ -711,27 +711,32 @@ static bool diag_seg_rect_hit(float x0, float y0, float x1, float y1,
 
 bool SemanticSolver::diagonal_segment_clear(point from, point to) const
 {
-    /* from→to 的多格直线通视：枚举 bounding box 内所有格子，凡与线段相交（supercover，
-     * 闭区间含贴角擦边）的格子判障。任一个是 active box/墙/bomb 即返回 false。
-     * 线段在界内两端点之间，所经过的格子必然在界内，无 OOB 误判。
+    /* from→to 的多格直线通视 + 车体碰撞余量。
      *
      * 【碰撞判定依据（等尺寸）】
      *   小车与箱子等长等宽（约 1 格 = 20cm）→ 车半宽 = 箱半宽 = 0.5 格。
      *   车心沿中心线直走，箱心到中心线距离 d 时：箱边在 d-0.5、车边在 0.5，
-     *   故"车体压进箱子"当且仅当 d < 1.0；d = 1.0 是刚好贴合（零间隙）——
-     *   那是推箱的正常站位（车挨着箱），不是碰撞。
+     *   故"车体压进箱子"当且仅当 d < 1.0；d = 1.0 是刚好贴合（推箱正常站位，非碰撞）。
      *
-     *   supercover（闭区间线段-方格相交，含贴角擦边）拦下中心线经过/擦到的所有格：
-     *   - 45° 斜线：格心距 d = |r-c|/√2。|r-c|=0 → d=0（拦下）；
-     *     |r-c|=1 → d≈0.707（贴角格，拦下）；|r-c|≥2 → d≥1.414（超出车体可达 1.0）。
-     *     故 d<1.0（车体够得着）的格子全部被 supercover 拦下，无缝隙。
-     *   - 浅斜线：相邻行/列箱心 d=1.0 → 箱边=车边=0.5，仅贴合不压入，非碰撞。
-     *   结论：等尺寸下 supercover 中心线判障已覆盖车体可达区，无需额外车宽余量；
-     *   未另加 Chebyshev-1 走廊，以免过度保守拒绝本可安全斜行的 45° 段。 */
+     *   A) supercover（闭区间线段-方格相交，含贴角擦边）拦下中心线经过/擦到的格子
+     *      （箱/墙/bomb 在线上）。
+     *   B) 车体碰撞余量（通用修复）：任一障碍(箱/墙/bomb)中心到线段"端点之间"的垂直
+     *      距离 < 1.0（车半宽+箱半宽）→ 车体扫过会擦到 → 拒绝。这覆盖 supercover 漏掉
+     *      的"浅斜线贴箱角"情形（实测例：箱(3,6)、车(4,13)、去(2,6)，直线通视但车体
+     *      擦箱右上角，箱心距线约 0.96<1.0）。用投影 t∈(0,1) 限定障碍在路径段内，避免
+     *      把"贴终点/起点的推箱站位邻格"误判为障碍（那本是正常贴合）。 */
     int r0 = (from.x < to.x) ? from.x : to.x;
     int r1 = (from.x > to.x) ? from.x : to.x;
     int c0 = (from.y < to.y) ? from.y : to.y;
     int c1 = (from.y > to.y) ? from.y : to.y;
+    const float ax = (float)from.y, ay = (float)from.x;   /* 线段端点 (col,row) */
+    const float bx = (float)to.y, by = (float)to.x;
+    const float dx = bx - ax, dy = by - ay;
+    const float len2 = dx * dx + dy * dy;
+    if (len2 <= 0.0f) {
+        return true;
+    }
+    /* A) supercover：中心线穿过/贴角的格子判障（box/墙/bomb 在线上）。 */
     for (int r = r0; r <= r1; ++r) {
         for (int c = c0; c <= c1; ++c) {
             if (!diag_seg_rect_hit((float)from.y, (float)from.x,
@@ -742,6 +747,26 @@ bool SemanticSolver::diagonal_segment_clear(point from, point to) const
             }
             if (collision_margin_cell_blocked(point((int8_t)r, (int8_t)c),
                                               point(-1, -1))) {
+                return false;
+            }
+        }
+    }
+    /* B) 车体碰撞余量：障碍中心到线段(端点之间)的垂直距离 < 1.0 → 拒绝。 */
+    for (int r = r0 - 1; r <= r1 + 1; ++r) {
+        for (int c = c0 - 1; c <= c1 + 1; ++c) {
+            if (r < 0 || r >= rows || c < 0 || c >= cols) {
+                continue;   /* 界外不判（车不走出界；贴终点推箱站位已由 t∈(0,1) 排除） */
+            }
+            if (!collision_margin_cell_blocked(point((int8_t)r, (int8_t)c), point(-1, -1))) {
+                continue;
+            }
+            const float px = (float)c, py = (float)r;
+            const float t = ((px - ax) * dx + (py - ay) * dy) / len2;
+            if (t <= 0.0f || t >= 1.0f) {
+                continue;   /* 不在路径段内（避免把贴起/终点邻格误判） */
+            }
+            const float d = fabsf((px - ax) * dy - (py - ay) * dx) / sqrtf(len2);
+            if (d < 1.0f) {
                 return false;
             }
         }
