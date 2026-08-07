@@ -15571,6 +15571,15 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                               : next_index;
             point next_target = action_player_target(plan[next_unit_end]);
             point next_dir = normalize_axis_step(last_target, next_target);
+            /* 若本 run 从起点到当前已是对角位移（dr、dc 均非 0），说明首段是斜向段：
+             * 不得再用"主轴折叠"把后续单位并进来（否则会把"斜向段+轴向段"误并为一条
+             * 直冲终点的对角 run，执行时驱动被挡的对角撞障碍）。正常轴向 run（dr 或 dc
+             * 为 0）此判断恒不触发，行为不变。 */
+            {
+                int run_dr = (int)last_target.x - (int)straight_scan_player.x;
+                int run_dc = (int)last_target.y - (int)straight_scan_player.y;
+                if (run_dr != 0 && run_dc != 0) break;
+            }
 #if DIAGONAL_MOVE_ENABLED
             if (next_dir != run_dir) {
                 /* 多格斜向合并：把"本 run(横/竖) + 垂直次 run"合并成一条点到点全局斜向
