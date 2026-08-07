@@ -1509,8 +1509,11 @@ bool SemanticSolver::diagonal_segment_reposition_runs(SimpleVector<Action>& plan
             if (multi_diag && !diag_clear) {
                 bool has_pending = false;
                 {
+                    /* 只查"中间"待观察点，排除终点 B（plan[end-1]=B，紧邻箱子是正常推箱
+                     * 站位，到达即观测，不算跳观察；重排路径已用 diag_path_pending_obs/
+                     * path_pending 保证不跳观察点）。 */
                     point wp = A;
-                    for (int k = begin; k < end; ++k) {
+                    for (int k = begin; k < end - 1; ++k) {
                         wp = plan[k].pos;
                         if (pending_obs(wp)) { has_pending = true; break; }
                     }
