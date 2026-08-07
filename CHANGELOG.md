@@ -1,4 +1,39 @@
 # Changelog
+## 多格 MOVE 点到点全局斜向直线平移 - 2026-08-07
+
+### Added
+
+- 新增项目级结构开关 `DIAGONAL_MOVE_ENABLED`（唯一真源在
+  `Project/CODE/project_compile_switches.h`，默认 `0`）。
+- 开启（`=1`）后，对"非单格（多格）MOVE 走位"——起点与终点不在同一行/列、且位移
+  `|dr|>=2` 或 `|dc|>=2`——在直线通视成立时，把原 L 形（横+竖两段 straight run）合并
+  为一条点到点直线全局斜向平移。执行仍走既有视觉引导路径：每段**段前先判稳新鲜 ABS
+  并 `pose_observer_reset` 锚定，再两轴同时直走**（即"先锚定后直走"），段后由既有
+  `handle_pose_sync_after_motion` 校正语义 player 位置（职责不同于段前锚定）。
+- 障碍物感知：斜向直线经过/贴角擦边的所有格子（supercover，闭区间线段-方格相交）
+  必须无 active box / 墙 / bomb，否则拒绝合并，维持原 L 形逐段走法。
+- **单格（1×1）正交走位，尤其绕箱逐格拐弯，一律不合并，不受任何影响。**
+- 合并仅限纯走位（非 MOVE+PUSH 合并段、非 move_reposition 补偿段）。
+
+### Preserved
+
+- 关闭态（默认 `=0`）把新增成员函数、run 构造分支、`move_str` 特判和物理斜向分支
+  全部从编译边界剔除，行为与改动前完全一致，`Code` 尺寸不变。
+- 未修改规划器 4 连通、速度/角度 profile、PID、PoseObserver、`move_to_position_internal`
+  控制器或任何运动参数/系数；只加结构性执行分支。
+- 斜向 run（`abs(dx)+abs(dy)>=3`）不标记为单格换向，会保守重置 `prev_run_was_single_grid_corner`
+  链，不影响正确性。
+
+### Verification
+
+- supercover 直线通视已用独立最小样例校验（45°/浅斜对、闭区间贴角箱拒绝、空地放行、
+  bomb 拒绝、inactive box 忽略全部通过）。
+- `git diff --check` 通过；宏 `=0` 时新增引用数为 0（编译剔除完整），`#if/#endif` 配对齐全。
+- 板上验证（Keil 全量编译 + 烧录 + COM8 串口日志）由用户执行；开启后应在日志看到
+  斜向合并后同一走位由两个 straight run 变为一个斜向 run（视觉引导执行），待贴回日志确认。
+- 本 commit 一并包含用户手动改动：`VIS_GUIDE_SKIP_RECHECK_MULTI_GRID_PUSH_ON_CORNER_ENABLED` 0→1。
+
+
 ## 绕箱转折段可跳过视觉复检 - 2026-08-06
 
 ### Added

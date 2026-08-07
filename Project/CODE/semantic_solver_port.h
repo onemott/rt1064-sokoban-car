@@ -634,6 +634,11 @@ private:
                                              point target_pos,
                                              float proposed_margin_grid) const;
     bool collision_margin_cell_blocked(point cell, point allowed_occupied) const;
+#if DIAGONAL_MOVE_ENABLED
+    /* 斜向 MOVE：from→to 的多格直线通视检查（supercover，闭区间线段-方格相交）。
+     * 直线经过或贴角/擦边触碰的任一格子含 active box/墙/bomb 即返回 false。 */
+    bool diagonal_segment_clear(point from, point to) const;
+#endif
     bool collision_margin_offset_is_safe(point base_pos,
                                          point offset_dir,
                                          float offset_distance_grid,

@@ -669,6 +669,73 @@ bool SemanticSolver::collision_margin_cell_blocked(point cell, point allowed_occ
     return false;
 }
 
+#if DIAGONAL_MOVE_ENABLED
+/* Liang–Barsky：线段 (x0,y0)->(x1,y1) 是否与闭矩形 [xmin,xmax]×[ymin,ymax] 相交。
+ * 用闭区间（含 t=0/t=1 端点），保证"贴角/擦边触碰"也被判为相交——否则会漏掉
+ * 直线切箱角的格子，重现 v1 缺陷。 */
+static bool diag_seg_rect_hit(float x0, float y0, float x1, float y1,
+                              float xmin, float xmax, float ymin, float ymax)
+{
+    float dx = x1 - x0;
+    float dy = y1 - y0;
+    float t0 = 0.0f;
+    float t1 = 1.0f;
+    const float p[4] = { -dx, dx, -dy, dy };
+    const float q[4] = { x0 - xmin, xmax - x0, y0 - ymin, ymax - y0 };
+    for (int i = 0; i < 4; ++i) {
+        if (p[i] == 0.0f) {
+            if (q[i] < 0.0f) {
+                return false;
+            }
+        } else {
+            float r = q[i] / p[i];
+            if (p[i] < 0.0f) {
+                if (r > t1) {
+                    return false;
+                }
+                if (r > t0) {
+                    t0 = r;
+                }
+            } else {
+                if (r < t0) {
+                    return false;
+                }
+                if (r < t1) {
+                    t1 = r;
+                }
+            }
+        }
+    }
+    return t0 <= t1;
+}
+
+bool SemanticSolver::diagonal_segment_clear(point from, point to) const
+{
+    /* from→to 的多格直线通视：枚举 bounding box 内所有格子，凡与线段相交（supercover，
+     * 闭区间含贴角擦边）的格子判障。任一个是 active box/墙/bomb 即返回 false。
+     * 线段在界内两端点之间，所经过的格子必然在界内，无 OOB 误判。 */
+    int r0 = (from.x < to.x) ? from.x : to.x;
+    int r1 = (from.x > to.x) ? from.x : to.x;
+    int c0 = (from.y < to.y) ? from.y : to.y;
+    int c1 = (from.y > to.y) ? from.y : to.y;
+    for (int r = r0; r <= r1; ++r) {
+        for (int c = c0; c <= c1; ++c) {
+            if (!diag_seg_rect_hit((float)from.y, (float)from.x,
+                                   (float)to.y, (float)to.x,
+                                   (float)c - 0.5f, (float)c + 0.5f,
+                                   (float)r - 0.5f, (float)r + 0.5f)) {
+                continue;
+            }
+            if (collision_margin_cell_blocked(point((int8_t)r, (int8_t)c),
+                                              point(-1, -1))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+#endif
+
 bool SemanticSolver::collision_margin_offset_is_safe(point base_pos,
                                                      point offset_dir,
                                                      float offset_distance_grid,
@@ -15161,6 +15228,49 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         }
     }
 
+#if DIAGONAL_MOVE_ENABLED
+    /* 本 run（straight_index..end）是否纯走位：每段都是 MOVE 且非 MOVE+PUSH 合并段。 */
+    auto run_is_pure_walk = [&](int begin, int end) -> bool {
+        if (begin < 0 || end < begin) {
+            return false;
+        }
+        for (int k = begin; k <= end; ++k) {
+            if (plan[k].type != ActionType::MOVE) {
+                return false;
+            }
+            if (final_move_push_merge[k]) {
+                return false;
+            }
+        }
+        return true;
+    };
+    /* 斜向直线自身经过/贴角擦边的格子中（不含起点），是否含待观察点。
+     * 斜线穿过的格与 L 形不同，必须按斜线实际经过的格查，否则会漏观察。 */
+    auto diag_path_has_pending_observation = [&](point origin, point target) -> bool {
+        int r0 = (origin.x < target.x) ? origin.x : target.x;
+        int r1 = (origin.x > target.x) ? origin.x : target.x;
+        int c0 = (origin.y < target.y) ? origin.y : target.y;
+        int c1 = (origin.y > target.y) ? origin.y : target.y;
+        for (int r = r0; r <= r1; ++r) {
+            for (int c = c0; c <= c1; ++c) {
+                if (r == origin.x && c == origin.y) {
+                    continue;   /* 起点车已在此，无需再观察 */
+                }
+                if (!diag_seg_rect_hit((float)origin.y, (float)origin.x,
+                                       (float)target.y, (float)target.x,
+                                       (float)c - 0.5f, (float)c + 0.5f,
+                                       (float)r - 0.5f, (float)r + 0.5f)) {
+                    continue;
+                }
+                if (is_pending_observation_point(point((int8_t)r, (int8_t)c))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+#endif
+
     SimpleVector<int> straight_run_start;
     SimpleVector<int> straight_run_end;
     SimpleVector<point> straight_run_motion_target;
@@ -15188,7 +15298,76 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                               : next_index;
             point next_target = action_player_target(plan[next_unit_end]);
             point next_dir = normalize_axis_step(last_target, next_target);
+#if DIAGONAL_MOVE_ENABLED
+            if (next_dir != run_dir) {
+                /* 多格斜向合并：把"本 run(横/竖) + 垂直次 run"合并成一条点到点全局斜向
+                 * 直线平移。仅当：纯走位、次 run 首段纯 MOVE、非单格(|dr|>=2|||dc|>=2)、
+                 * 直线通视、斜线自身格无待观察点、无 move_reposition 补偿。否则维持原
+                 * 轴向逐段走法（尤其单格 1×1 绕箱走位绝不合并）。 */
+                bool diag_ok = false;
+                int perp_unit = next_unit_end;
+                point perp_target = next_target;
+                if (!ODOM_ONLY_MOTION_ENABLED &&
+                    axis_steps_are_orthogonal(run_dir, next_dir) &&
+                    run_is_pure_walk(straight_index, last_unit_end) &&
+                    (next_unit_end == next_index) &&
+                    plan[next_unit_end].type == ActionType::MOVE) {
+                    /* 扫描次 run 到其终点（沿 next_dir，遇非纯走位/观察点/越界即停） */
+                    bool ok_scan = true;
+                    int scan = next_unit_end + 1;
+                    while (scan < plan.size &&
+                           plan[scan].type == ActionType::MOVE &&
+                           !final_move_push_merge[scan]) {
+                        point t = action_player_target(plan[scan]);
+                        if (normalize_axis_step(perp_target, t) != next_dir) {
+                            break;
+                        }
+                        if (is_pending_observation_point(perp_target)) {
+                            ok_scan = false;
+                            break;
+                        }
+                        perp_unit = scan;
+                        perp_target = t;
+                        scan = scan + 1;
+                    }
+                    if (ok_scan && is_pending_observation_point(perp_target)) {
+                        ok_scan = false;
+                    }
+
+                    int ddx = (int)perp_target.x - (int)straight_scan_player.x;
+                    int ddy = (int)perp_target.y - (int)straight_scan_player.y;
+                    int addx = (ddx >= 0) ? ddx : -ddx;
+                    int addy = (ddy >= 0) ? ddy : -ddy;
+                    bool non_single = (addx >= 2 || addy >= 2);
+                    diag_ok = ok_scan && (ddx != 0) && (ddy != 0) && non_single &&
+                              diagonal_segment_clear(straight_scan_player, perp_target) &&
+                              !diag_path_has_pending_observation(straight_scan_player,
+                                                                 perp_target);
+                    if (diag_ok) {
+                        float re_row = 0.0f;
+                        float re_col = 0.0f;
+                        PushRepositionPathAnalysis re_an = {};
+                        if (get_move_reposition_margin_offset(plan,
+                                                              initial_player,
+                                                              straight_index,
+                                                              &re_row,
+                                                              &re_col,
+                                                              &re_an)) {
+                            diag_ok = false;   /* 补偿位移段不合成斜向 */
+                        }
+                    }
+                }
+                if (diag_ok) {
+                    last_unit_end = perp_unit;
+                    last_target = perp_target;
+                    next_index = perp_unit + 1;
+                    break;   /* 斜向 run 到此结束，不再继续合并 */
+                }
+                break;
+            }
+#else
             if (next_dir != run_dir) break;
+#endif
             last_unit_end = next_unit_end;
             last_target = next_target;
             next_index = next_unit_end + 1;
@@ -15430,6 +15609,21 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
             
             for(int k=0; k<dist; ++k) move_str[k] = dir;
             move_str[dist] = '\0';
+#if DIAGONAL_MOVE_ENABLED
+            if (dx != 0 && dy != 0) {
+                /* 斜向：move_str 仅用于状态/日志显示，拼两个方向字符（首字符作 solver_next_dir）。
+                 * 物理移动走下方既有视觉引导路径（先锚定后两轴直走），不经 move_str。 */
+                char c1 = 0;
+                if (dx < 0) c1 = 'U';
+                else if (dx > 0) c1 = 'D';
+                char c2 = 0;
+                if (dy < 0) c2 = 'L';
+                else if (dy > 0) c2 = 'R';
+                move_str[0] = c1;
+                move_str[1] = c2;
+                move_str[2] = '\0';
+            }
+#endif
 
             // Optimized Status Update: Do NOT print "Move" to log, only to status header
             rt_snprintf(last_action_status, sizeof(last_action_status), "Move: %s", move_str);
