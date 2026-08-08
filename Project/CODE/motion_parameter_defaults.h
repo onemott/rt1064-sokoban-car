@@ -54,6 +54,8 @@
 #define NORMAL_ANGLE_PID_TURN_FINE_MAXO_DEFAULT          (7.0f)
 /* TURN 动作执行期最大角速度安全限幅 (rad/s)，此前硬编码于 motion_model.h。 */
 #define NORMAL_ANGLE_PID_TURN_RUNTIME_MAXO_DEFAULT       (5.0f)
+/* Semantic 观察 MOVE 内并发 TURN 的独立最大角速度限幅 (rad/s)。 */
+#define NORMAL_ANGLE_PID_OBSERVE_MOVE_TURN_MAXO_DEFAULT  (3.0f)
 
 /* Position loop defaults. NORMAL_POS_KP carries the user's current -0.31f. */
 #define NORMAL_POS_KP_DEFAULT                            (-0.31f)
@@ -158,6 +160,8 @@
 #define DUCT_ANGLE_PID_TURN_FINE_MAXO_DEFAULT            (7.0f)
 /* TURN 动作执行期最大角速度安全限幅 (rad/s)，此前硬编码于 motion_model.h。 */
 #define DUCT_ANGLE_PID_TURN_RUNTIME_MAXO_DEFAULT         (5.0f)
+/* Semantic 观察 MOVE 内并发 TURN 的独立最大角速度限幅 (rad/s)。 */
+#define DUCT_ANGLE_PID_OBSERVE_MOVE_TURN_MAXO_DEFAULT    (3.0f)
 
 /* Position loop defaults. */
 #define DUCT_POS_KP_DEFAULT                              (-0.30f)
@@ -299,6 +303,7 @@
 #define MOTION_ACTIVE_ANGLE_PID_FINE_MAXI               DUCT_ANGLE_PID_TURN_FINE_MAXI_DEFAULT
 #define MOTION_ACTIVE_ANGLE_PID_FINE_MAXO               DUCT_ANGLE_PID_TURN_FINE_MAXO_DEFAULT
 #define MOTION_ACTIVE_ANGLE_PID_TURN_RUNTIME_MAXO       DUCT_ANGLE_PID_TURN_RUNTIME_MAXO_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_OBSERVE_MOVE_TURN_MAXO  DUCT_ANGLE_PID_OBSERVE_MOVE_TURN_MAXO_DEFAULT
 #define MOTION_ACTIVE_POS_KP                            DUCT_POS_KP_DEFAULT
 #define MOTION_ACTIVE_POS_KD                            DUCT_POS_KD_DEFAULT
 #define MOTION_ACTIVE_POS_KD_SHORT                      DUCT_POS_KD_SHORT_DEFAULT
@@ -353,6 +358,7 @@
 #define MOTION_ACTIVE_ANGLE_PID_FINE_MAXI               NORMAL_ANGLE_PID_TURN_FINE_MAXI_DEFAULT
 #define MOTION_ACTIVE_ANGLE_PID_FINE_MAXO               NORMAL_ANGLE_PID_TURN_FINE_MAXO_DEFAULT
 #define MOTION_ACTIVE_ANGLE_PID_TURN_RUNTIME_MAXO       NORMAL_ANGLE_PID_TURN_RUNTIME_MAXO_DEFAULT
+#define MOTION_ACTIVE_ANGLE_PID_OBSERVE_MOVE_TURN_MAXO  NORMAL_ANGLE_PID_OBSERVE_MOVE_TURN_MAXO_DEFAULT
 #define MOTION_ACTIVE_POS_KP                            NORMAL_POS_KP_DEFAULT
 #define MOTION_ACTIVE_POS_KD                            NORMAL_POS_KD_DEFAULT
 #define MOTION_ACTIVE_POS_KD_SHORT                      NORMAL_POS_KD_SHORT_DEFAULT

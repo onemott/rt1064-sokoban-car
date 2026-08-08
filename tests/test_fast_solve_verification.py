@@ -960,6 +960,100 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("suppress_intermediate_capture", body)
         self.assertIn("is_pending_observation_point", body)
 
+    def test_semantic_observation_move_turn_has_one_compile_gate_and_independent_limit(self):
+        switches = Path("Project/CODE/project_compile_switches.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        defaults = Path("Project/CODE/motion_parameter_defaults.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        motion_header = Path("Project/CODE/motion_model.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+
+        self.assertEqual(
+            len(re.findall(r"^#define\s+SEMANTIC_OBSERVE_MOVE_TURN_ENABLED\b", switches, re.M)),
+            1,
+        )
+        self.assertRegex(
+            switches,
+            r"#define\s+SEMANTIC_OBSERVE_MOVE_TURN_ENABLED\s+\(1\)",
+        )
+        self.assertRegex(
+            defaults,
+            r"NORMAL_ANGLE_PID_OBSERVE_MOVE_TURN_MAXO_DEFAULT\s+\(3\.0f\)",
+        )
+        self.assertRegex(
+            defaults,
+            r"DUCT_ANGLE_PID_OBSERVE_MOVE_TURN_MAXO_DEFAULT\s+\(3\.0f\)",
+        )
+        self.assertIn("ANGLE_PID_OBSERVE_MOVE_TURN_RUNTIME_MAXO_LIMIT", motion_header)
+        self.assertNotEqual(
+            "ANGLE_PID_OBSERVE_MOVE_TURN_RUNTIME_MAXO_LIMIT",
+            "ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT",
+        )
+
+    def test_semantic_observation_move_turn_selects_longest_proven_abs_anchor(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        executor = extract_cpp_function(
+            source, "bool SemanticSolver::execute_plan_step_by_step"
+        )
+
+        self.assertIn("observe_move_turn_run_start", executor)
+        self.assertIn("candidate_dist_sq > best_dist_sq", executor)
+        self.assertRegex(
+            executor,
+            r"anchor_proven\s*=\s*\(candidate_order\s*==\s*0\s*\|\|"
+            r"[\s\S]*?candidate_end\s*==\s*plan\.size\s*-\s*1\s*\|\|"
+            r"[\s\S]*?candidate_manhattan\s*>=\s*2\)",
+        )
+        self.assertIn("candidate_motion.type == ActionType::MOVE", executor)
+        self.assertIn("preview.allow_corner_keep_speed == 0u", executor)
+        self.assertIn("!ODOM_ONLY_MOTION_ENABLED", executor)
+
+    def test_semantic_observation_move_turn_activates_after_abs_and_scales_wheels_together(self):
+        motion = Path("Project/CODE/motion_model.c").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        activation = motion.index("motion_observe_move_turn_activate_if_requested()")
+        anchor = motion.index("pose_observer_reset(abs_x_cm, abs_y_cm, current_angle)", activation)
+        move = motion.index("move_to_position_internal(", anchor)
+
+        self.assertLess(activation, anchor)
+        self.assertLess(anchor, move)
+        self.assertRegex(
+            motion,
+            r"s_observe_move_turn_active\s*&&[\s\S]*?"
+            r"ANGLE_PID_OBSERVE_MOVE_TURN_RUNTIME_MAXO_LIMIT",
+        )
+        self.assertIn("scale = MAX_WHEEL_RPM / peak_rpm", motion)
+        for wheel in ("w_fl", "w_fr", "w_rl", "w_rr"):
+            self.assertIn(f"{wheel} *= scale", motion)
+
+    def test_semantic_observation_move_turn_reuses_bias_once_then_keeps_residual_turn(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        motion = Path("Project/CODE/motion_model.c").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        observe_turn = extract_cpp_function(
+            source, "bool SemanticSolver::execute_observation_turn"
+        )
+
+        self.assertIn("face_bias_prepared", observe_turn)
+        self.assertIn(
+            "turned_to_target = turn_to_angle(target_angle) || face_bias_prepared",
+            observe_turn,
+        )
+        self.assertIn("turned_to_target = turn_to_face_static(player, target_pos)", observe_turn)
+        self.assertIn("s_observe_move_turn_heading_bias_deg", motion)
+        self.assertIn("current_angle += s_observe_move_turn_heading_bias_deg", motion)
+        self.assertGreaterEqual(source.count("&observe_turn_prepared"), 3)
+        self.assertGreaterEqual(source.count(", observe_turn_prepared"), 3)
+
     def test_any_angle_move_planner_replaces_the_diagonal_patch_chain(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"

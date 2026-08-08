@@ -103,7 +103,14 @@ typedef enum {
 
 static void append_global_measurement_status(char *buf, size_t buf_size);
 static SolverPoseSyncStatus sync_solver_position_from_observer(point& player_pos, int max_rows, int max_cols);
+static bool turn_to_angle(float target_angle);
 static bool turn_to_face_static(point player_pos, point target_pos);
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
+static bool prepare_observation_move_turn(point observe_pos,
+                                          point target_pos,
+                                          float *physical_target_deg,
+                                          float *heading_bias_adjust_deg);
+#endif
 
 // Cache hashes are only bucket selectors. Stable layout IDs are assigned by
 // exact byte comparison so A -> B -> A simulations recover A's cache entries
@@ -8747,13 +8754,32 @@ static bool observation_wait_model_ready(bool is_box, uint32_t timeout_ms)
 
 } // namespace
 
-bool SemanticSolver::execute_observation_turn(point target_pos, const char* pause_reason) {
+bool SemanticSolver::execute_observation_turn(point target_pos, const char* pause_reason
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
+                                              , bool face_bias_prepared
+#endif
+                                              ) {
     if (dry_run) {
         solver_log("dry_run: skip turn to (%d,%d)", target_pos.x + 1, target_pos.y + 1);
         return true;
     }
 
-    bool turned_to_target = turn_to_face_static(player, target_pos);
+    bool turned_to_target;
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
+    if (face_bias_prepared) {
+        int dx = target_pos.x - player.x;
+        int dy = target_pos.y - player.y;
+        float target_angle = 0.0f;
+        if (dx > 0) target_angle = 0.0f;
+        else if (dx < 0) target_angle = 180.0f;
+        else if (dy > 0) target_angle = 90.0f;
+        else if (dy < 0) target_angle = -90.0f;
+        turned_to_target = turn_to_angle(target_angle) || face_bias_prepared;
+    } else
+#endif
+    {
+        turned_to_target = turn_to_face_static(player, target_pos);
+    }
     if (turned_to_target &&
         !semantic_manual_pause_if_stepwise(SEMANTIC_MANUAL_STATE_PAUSED_TURN,
                                            pause_reason ? pause_reason : "turn complete")) {
@@ -12762,16 +12788,24 @@ bool SemanticSolver::execute_bomb_route(const BombRouteSelection& route,
                  ++i) {
                 prefix.push_back(best_res.path[i]);
             }
+            point object_pos = observe_is_box
+                             ? boxes[observe_index].pos
+                             : targets[observe_index].pos;
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
+            bool observe_turn_prepared = false;
+            if (!prefix.empty() &&
+                !execute_plan_step_by_step(prefix, 0.0f, 0.0f,
+                                           &object_pos,
+                                           &observe_turn_prepared)) {
+#else
             if (!prefix.empty() && !execute_plan_step_by_step(prefix)) {
+#endif
                 return false;
             }
             player = observe_pos;
             executed_through = observe_action_index;
             observed_any = true;
 
-            point object_pos = observe_is_box
-                             ? boxes[observe_index].pos
-                             : targets[observe_index].pos;
             if (!semantic_observation_pose_is_valid(observe_pos, object_pos)) {
                 SDBG_LOG("[ROLL-OBS] reject invalid pose type=%s idx=%d player=(%d,%d) observe=(%d,%d) object=(%d,%d)\n",
                          observe_is_box ? "box" : "target",
@@ -12793,7 +12827,11 @@ bool SemanticSolver::execute_bomb_route(const BombRouteSelection& route,
                                                     object_pos,
                                                     observe_pos);
                 if (!execute_observation_turn(object_pos,
-                                              "bomb pre-push observation turn complete")) {
+                                              "bomb pre-push observation turn complete"
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
+                                              , observe_turn_prepared
+#endif
+                                              )) {
                     return false;
                 }
                 rt_snprintf(last_action_status, sizeof(last_action_status),
@@ -15994,7 +16032,19 @@ SimpleVector<Action> optimizePathNodes(const SimpleVector<Action>& rawPath, poin
     return optimized;
 }
 
-bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_plan, float final_offset_x, float final_offset_y) {
+bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_plan,
+                                                float final_offset_x,
+                                                float final_offset_y
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
+                                                , const point* observe_turn_target,
+                                                bool* observe_turn_prepared
+#endif
+                                                ) {
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
+    if (observe_turn_prepared) {
+        *observe_turn_prepared = false;
+    }
+#endif
     // Optimize the path to reduce motor commands
 
     // Compute path metrics from raw_plan for SDBG diagnostics
@@ -16401,6 +16451,52 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         straight_index = last_unit_end + 1;
     }
 
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
+    int observe_move_turn_run_start = -1;
+    point observe_move_turn_observe_pos(-1, -1);
+    if (observe_turn_target != 0 && !ODOM_ONLY_MOTION_ENABLED && !plan.empty()) {
+        observe_move_turn_observe_pos = action_player_target(plan[plan.size - 1]);
+        if (semantic_observation_pose_is_valid(observe_move_turn_observe_pos,
+                                               *observe_turn_target)) {
+            point candidate_player = initial_player;
+            int candidate_index = 0;
+            int candidate_order = 0;
+            int best_dist_sq = -1;
+
+            while (candidate_index < plan.size) {
+                int candidate_end = straight_run_end[candidate_index];
+                point candidate_target = straight_run_motion_target[candidate_index];
+                const Action& candidate_motion = plan[candidate_end];
+                int candidate_dx = candidate_target.x - candidate_player.x;
+                int candidate_dy = candidate_target.y - candidate_player.y;
+                int candidate_manhattan = abs(candidate_dx) + abs(candidate_dy);
+                int candidate_dist_sq = candidate_dx * candidate_dx + candidate_dy * candidate_dy;
+                bool anchor_proven = (candidate_order == 0 ||
+                                      candidate_end == plan.size - 1 ||
+                                      candidate_manhattan >= 2);
+
+                if (candidate_motion.type == ActionType::MOVE &&
+                    anchor_proven && candidate_dist_sq > best_dist_sq) {
+                    observe_move_turn_run_start = candidate_index;
+                    best_dist_sq = candidate_dist_sq;
+                }
+                candidate_player = candidate_target;
+                candidate_index = candidate_end + 1;
+                ++candidate_order;
+            }
+            if (observe_move_turn_run_start >= 0) {
+                SDBG_LOG("[OBS-MOVE-TURN] select run=%d target=(%d,%d) object=(%d,%d) dist_sq=%d\n",
+                         observe_move_turn_run_start,
+                         observe_move_turn_observe_pos.x + 1,
+                         observe_move_turn_observe_pos.y + 1,
+                         observe_turn_target->x + 1,
+                         observe_turn_target->y + 1,
+                         best_dist_sq);
+            }
+        }
+    }
+#endif
+
     if (!prepare_pending_collision_margin_recenter_for_plan(plan,
                                                             0,
                                                             final_offset_x,
@@ -16583,6 +16679,9 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         bool move_reposition_executed = false;
         bool push_target_margin_executed = false;
         bool final_offset_executed = false;
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
+        bool observe_move_turn_armed = false;
+#endif
         bool move_needed = is_straight_run_start &&
                            (dx != 0 || dy != 0 ||
                             move_reposition_applied ||
@@ -16719,6 +16818,28 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                 prev_run_was_single_grid_corner = cur_is_single_grid_corner;
             }
             move_set_segment_preview(&preview);
+
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
+            if (i == observe_move_turn_run_start &&
+                preview.allow_corner_keep_speed == 0u &&
+                motion_action.type == ActionType::MOVE &&
+                observe_turn_target != 0) {
+                float physical_target_deg = 0.0f;
+                float heading_bias_adjust_deg = 0.0f;
+                if (prepare_observation_move_turn(observe_move_turn_observe_pos,
+                                                  *observe_turn_target,
+                                                  &physical_target_deg,
+                                                  &heading_bias_adjust_deg) &&
+                    motion_observe_move_turn_request(physical_target_deg,
+                                                     heading_bias_adjust_deg)) {
+                    observe_move_turn_armed = true;
+                    SDBG_LOG("[OBS-MOVE-TURN] arm run=%d physical=%d bias_x100=%d\n",
+                             i,
+                             (int)physical_target_deg,
+                             (int)(heading_bias_adjust_deg * 100.0f));
+                }
+            }
+#endif
             
             // 2026-06-13 [bucket-judgment-euclid] ???plan-step ??? ???dx铏?dy铏?閺囧じ鍞?dist==1
             //   鐠囷箒顫?semantic_solver_port.h::SHORT_BUCKET_EUCLID_MAX_GRID_SQ.
@@ -16813,11 +16934,24 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                     }
                     solver_next_target_row = (int)(vis_target_row + 0.5f);
                     solver_next_target_col = (int)(vis_target_col + 0.5f);
-                    if (!semantic_execute_visual_guided_float(vis_target_row,
-                                                              vis_target_col,
-                                                              (motion_action.type == ActionType::PUSH ||
-                                                               motion_action.type == ActionType::EXPLODE) ? 1u : 0u,
-                                                              &move_result)) {
+                    bool visual_exec_ok = semantic_execute_visual_guided_float(
+                                              vis_target_row,
+                                              vis_target_col,
+                                              (motion_action.type == ActionType::PUSH ||
+                                               motion_action.type == ActionType::EXPLODE) ? 1u : 0u,
+                                              &move_result);
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
+                    if (observe_move_turn_armed) {
+                        bool activated = motion_observe_move_turn_finish() != 0;
+                        if (observe_turn_prepared && activated) {
+                            *observe_turn_prepared = true;
+                        }
+                        SDBG_LOG("[OBS-MOVE-TURN] finish run=%d activated=%d result=%s\n",
+                                 i, activated ? 1 : 0, move_result_name(move_result));
+                        observe_move_turn_armed = false;
+                    }
+#endif
+                    if (!visual_exec_ok) {
                         motion_clear_segment_profile();
                         move_clear_segment_preview();
                         return false;
@@ -17286,6 +17420,49 @@ static float normalize_heading_deg_local(float angle_deg) {
     return angle_deg;
 }
 
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
+static bool prepare_observation_move_turn(point observe_pos,
+                                          point target_pos,
+                                          float *physical_target_deg,
+                                          float *heading_bias_adjust_deg)
+{
+    int dx = target_pos.x - observe_pos.x;
+    int dy = target_pos.y - observe_pos.y;
+    float target_angle = 0.0f;
+    float physical_target;
+    float delta;
+    float abs_delta;
+    float bias_adjust = 0.0f;
+
+    if (dx > 0) target_angle = 0.0f;
+    else if (dx < 0) target_angle = 180.0f;
+    else if (dy > 0) target_angle = 90.0f;
+    else if (dy < 0) target_angle = -90.0f;
+
+    physical_target = normalize_heading_deg_local(target_angle - g_target_board_offset_deg);
+    delta = normalize_heading_deg_local(physical_target - current_angle);
+    abs_delta = fabsf(delta);
+
+    if (abs_delta > TURN_ARRIVAL_THRESHOLD_DEG && abs_delta <= 90.0f) {
+        bias_adjust = (delta > 0.0f)
+                    ? TURN_FACE_BIAS_90_CCW_DEG
+                    : -TURN_FACE_BIAS_90_CW_DEG;
+    } else if (abs_delta > 90.0f) {
+        bias_adjust = (delta > 0.0f)
+                    ? TURN_FACE_BIAS_180_CCW_DEG
+                    : -TURN_FACE_BIAS_180_CW_DEG;
+    }
+
+    if (physical_target_deg) {
+        *physical_target_deg = physical_target;
+    }
+    if (heading_bias_adjust_deg) {
+        *heading_bias_adjust_deg = bias_adjust;
+    }
+    return abs_delta > TURN_ARRIVAL_THRESHOLD_DEG;
+}
+#endif
+
 struct SolverTurnPidState {
     int runtime_limit_enabled;
     int mode;
@@ -17398,30 +17575,39 @@ static bool turn_to_face_static(point player_pos, point target_pos) {
     //   閻椻晝鎮婇惄顔界垼 = target_angle - 180 (???turn_to_angle 閸愬懘鍎?physical_target 娑撯偓??? 娑撳秴缍婃稉鈧???.
     //   delta = physical_target - current_angle, 瑜版帊绔撮崠鏍у煂 (-180, 180].
     //   閸掑棛琚? |delta| < 0.5 ???娑撳秷娴? |delta| ???90 ???90鎺?case (閹稿顑侀崣宄板瀻 cw/ccw); 閸氾箑鍨?180鎺?case.
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
     {
-        float physical_target_raw = target_angle - g_target_board_offset_deg;  // = target - 180
+        float physical_target_deg = 0.0f;
+        float heading_bias_adjust_deg = 0.0f;
+        (void)prepare_observation_move_turn(player_pos,
+                                            target_pos,
+                                            &physical_target_deg,
+                                            &heading_bias_adjust_deg);
+        current_angle += heading_bias_adjust_deg;
+    }
+#else
+    {
+        float physical_target_raw = target_angle - g_target_board_offset_deg;
         float delta = physical_target_raw - current_angle;
         while (delta > 180.0f) delta -= 360.0f;
         while (delta < -180.0f) delta += 360.0f;
         float abs_delta = fabsf(delta);
-        if (abs_delta <=TURN_ARRIVAL_THRESHOLD_DEG) {
-            // 娑撳秷娴? 娑撳秷藟???
+        if (abs_delta <= TURN_ARRIVAL_THRESHOLD_DEG) {
         } else if (abs_delta <= 90.0f) {
-            // 90鎺?閺冨娴?
             if (delta > 0.0f) {
-                current_angle += TURN_FACE_BIAS_90_CCW_DEG;  // 闁棙妞???90鎺?
+                current_angle += TURN_FACE_BIAS_90_CCW_DEG;
             } else {
-                current_angle -= TURN_FACE_BIAS_90_CW_DEG;   // 妞ょ儤妞???90鎺?
+                current_angle -= TURN_FACE_BIAS_90_CW_DEG;
             }
         } else {
-            // 180鎺?閺冨娴?(90 < abs_delta ???180)
             if (delta > 0.0f) {
-                current_angle += TURN_FACE_BIAS_180_CCW_DEG; // 闁棙妞???180鎺?
+                current_angle += TURN_FACE_BIAS_180_CCW_DEG;
             } else {
-                current_angle -= TURN_FACE_BIAS_180_CW_DEG;  // 妞ょ儤妞???180鎺?
+                current_angle -= TURN_FACE_BIAS_180_CW_DEG;
             }
         }
     }
+#endif
 
     return turn_to_angle(target_angle);
 }
@@ -18322,7 +18508,16 @@ void SemanticSolver::solve_impl() {
                     final_offset_x = dir_col * safe_margin * GRID_X_UNIT;
                     final_offset_y = dir_row * safe_margin * GRID_Y_UNIT;
                 }
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
+                bool observe_turn_prepared = false;
+                if (!execute_plan_step_by_step(move_actions,
+                                               final_offset_x,
+                                               final_offset_y,
+                                               &nearest_box,
+                                               &observe_turn_prepared)) {
+#else
                 if (!execute_plan_step_by_step(move_actions, final_offset_x, final_offset_y)) {
+#endif
                     solver_log("Phase 0 aborted: %s", last_action_status);
                     if (g_manual_debug_enabled) {
                         semantic_manual_set_state(semantic_manual_is_denied_state()
@@ -18377,7 +18572,11 @@ void SemanticSolver::solve_impl() {
                 
                 // Turn to Face
                 SDBG_LOG("[DIAG-05] before observation turn player=(%d,%d) box=(%d,%d)\n", player.x+1, player.y+1, nearest_box.x+1, nearest_box.y+1);
-                if (!execute_observation_turn(nearest_box, "phase0 rotate complete")) {
+                if (!execute_observation_turn(nearest_box, "phase0 rotate complete"
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
+                                              , observe_turn_prepared
+#endif
+                                              )) {
                     stage_abort("phase0");
                     return;
                 }
@@ -18736,7 +18935,16 @@ void SemanticSolver::solve_impl() {
                 final_offset_x = dir_col * safe_margin * GRID_X_UNIT;
                 final_offset_y = dir_row * safe_margin * GRID_Y_UNIT;
             }
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
+            bool observe_turn_prepared = false;
+            if (!execute_plan_step_by_step(move_actions,
+                                           final_offset_x,
+                                           final_offset_y,
+                                           &target_pos,
+                                           &observe_turn_prepared)) {
+#else
             if (!execute_plan_step_by_step(move_actions, final_offset_x, final_offset_y)) {
+#endif
                 solver_log("Phase 1 aborted: %s", last_action_status);
                 stage_abort("phase1");
                 return;
@@ -18757,7 +18965,11 @@ void SemanticSolver::solve_impl() {
             }
 
             // 4. Turn to Face
-            if (!execute_observation_turn(target_pos, "turn to target complete")) {
+            if (!execute_observation_turn(target_pos, "turn to target complete"
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
+                                          , observe_turn_prepared
+#endif
+                                          )) {
                 stage_abort("phase1");
                 return;
             }

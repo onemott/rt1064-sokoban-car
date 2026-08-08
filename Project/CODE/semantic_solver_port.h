@@ -1128,7 +1128,17 @@ private:
     bool decision_rank_phase2_tasks(const SimpleVector<int>& pending_tasks,
                                     int ordered_maps[MAX_BOXES],
                                     int* ordered_count);
-    bool execute_plan_step_by_step(const SimpleVector<Action>& plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
+    bool execute_plan_step_by_step(const SimpleVector<Action>& plan,
+                                   float final_offset_x = 0.0f,
+                                   float final_offset_y = 0.0f,
+                                   const point* observe_turn_target = 0,
+                                   bool* observe_turn_prepared = 0);
+#else
+    bool execute_plan_step_by_step(const SimpleVector<Action>& plan,
+                                   float final_offset_x = 0.0f,
+                                   float final_offset_y = 0.0f);
+#endif
 
     // Helpers
     bool is_occupied(point p) const;
@@ -1176,7 +1186,11 @@ private:
                                            int* out_near_dist);
     char get_dry_run_observed_id(const ObservationPlan& plan) const;
     bool try_observation_bomb_unblock(const ObservationPlan& blocked_plan);
-    bool execute_observation_turn(point target_pos, const char* pause_reason);
+    bool execute_observation_turn(point target_pos, const char* pause_reason
+#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
+                                  , bool face_bias_prepared = false
+#endif
+                                  );
 
     // Mobility Analysis
     void compute_reachable(point start, bool visited[32][32]);
