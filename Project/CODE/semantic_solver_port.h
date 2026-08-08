@@ -1,5 +1,8 @@
 #pragma once
 
+#include "planning_state_transaction.h"
+#include "semantic_action_scheduler.h"
+
 // 校准开关：设置为 1 启用 Phase 0（首点观察） 视觉校准，0 则跳过校准直接使用里程计位置
 #define ENABLE_PHASE0_CALIBRATION 0
 
@@ -30,7 +33,8 @@
 // - verified means the identity is available to planning.
 // - inferred distinguishes a uniquely deduced identity from a camera observation.
 // Closure only fills a unique multiset deficit after the complete identity
-// multiset is proven by one complete side or pair-count cardinality.
+// multiset is proven by one complete side or pair-count cardinality, or aliases
+// the final unknown 1:1 pair after all verified type counts already balance.
 
 // Phase 1 识别对象选择:
 // - 唯一排序键是车辆到物体格的最短可行路径距离；计算时临时排除物体自身。
@@ -313,6 +317,8 @@ extern "C" void semantic_solve_openmv_path_wifi(const char* map_16x12);
 extern "C" void semantic_update_map_cache(const char* map_data);
 extern "C" void semantic_init_solver_position_from_map(const char* map_data);
 extern "C" int semantic_reanchor_map_player_from_abs_grid(int row_g0, int col_g0);
+// Diagnostic planning epoch. Goal-distance caching deliberately does not read it.
+extern "C" uint32_t semantic_planning_committed_epoch(void);
 extern "C" int semantic_auto_solve_is_enabled(void);
 extern "C" int semantic_manual_is_enabled(void);
 extern "C" void semantic_config_from_switch4(int switch4_level);
@@ -501,6 +507,7 @@ struct SolverReplayFrame {
     int rows;
     int cols;
     point player;
+    SemanticHeading player_heading;
     char grid[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
     SolverReplayBoxSnap boxes[MAX_BOXES];
     int box_count;
@@ -513,6 +520,11 @@ struct SolverReplayFrame {
     int16_t player_turns;
     int16_t push_count;
     int16_t push_dir_changes;
+    int16_t task_span_batch_count;
+    int16_t task_span_max_chain;
+    int16_t task_span_physical_merge_count;
+    int16_t task_span_boundary_split_count;
+    int16_t partial_pair_push_count;
 };
 
 typedef void (*SolverReplayCaptureFn)(const SolverReplayFrame* frame, void* user_ctx);
@@ -558,6 +570,7 @@ public:
     int bomb_count;
 
     point player;
+    SemanticHeading player_heading;
 
     struct SemanticMappingEntry {
         char box;
@@ -593,9 +606,44 @@ public:
     void set_path_capture(SimpleVector<point>* capture);
     void set_replay_capture(SolverReplayCaptureFn capture_fn, void* user_ctx);
     void notify_id(char id); // Callback for WiFi/UART
+    uint32_t planning_transaction_overflow_count() const {
+        return planning_state_transaction.overflow_count();
+    }
+    size_t planning_transaction_max_records() const {
+        return planning_state_transaction.max_record_count();
+    }
+    size_t planning_transaction_max_depth() const {
+        return planning_state_transaction.max_depth();
+    }
+    uint32_t bomb_grid_delta_overflow_count() const {
+        return planning_bomb_grid_delta.overflow_count();
+    }
+    size_t bomb_grid_delta_max_records() const {
+        return planning_bomb_grid_delta.max_record_count();
+    }
+    uint32_t mapping_delta_overflow_count() const {
+        return planning_mapping_delta.overflow_count();
+    }
+    size_t mapping_delta_max_records() const {
+        return planning_mapping_delta.max_record_count();
+    }
     bool simulate_phase0_observation();   // Phase 0 观察模拟（仅 SDBG dry_run 时执行）
 
 private:
+    // Migrated-path maximum: partial candidate 4 + 16 * 6 = 100 records.
+    // The outer scope records box/player coordinates; each retained task can
+    // record player/box coordinates, box activity, and target consumption.
+    typedef FixedPlanningStateTransaction<100, 20, 4>
+        SolverPlanningStateTransaction;
+    SolverPlanningStateTransaction planning_state_transaction;
+    // One simulated blast: up to 9 wall cells, 2 swap-slot coordinates,
+    // and one bomb-count field. This journal is separate from recursion state.
+    typedef FixedPlanningStateTransaction<12, 4, 4> SolverBombGridDelta;
+    SolverBombGridDelta planning_bomb_grid_delta;
+    // Full logical mapping snapshot: count plus four scalar fields for each
+    // of the 16 entries. Kept separate from recursive planning state.
+    typedef FixedPlanningStateTransaction<65, 4, 4> SolverMappingDelta;
+    SolverMappingDelta planning_mapping_delta;
     mutable bool grid_drawn;
 
     // Helper methods
@@ -621,7 +669,20 @@ private:
     static void apply_blast_to_grid(char** grid,
                                     int rows, int cols,
                                     const SimpleVector<point>& tiles);
+    bool apply_bomb_grid_simulation(
+        SolverPlanningStateTransaction::Scope& planning_scope,
+        SolverBombGridDelta::Scope& bomb_scope,
+        int bomb_index,
+        point next_player,
+        const SimpleVector<point>& removed_walls);
+    bool capture_mapping_simulation(SolverMappingDelta::Scope& mapping_scope);
+    bool apply_grid_simulation(
+        SolverBombGridDelta::Scope& bomb_scope,
+        const SimpleVector<point>& removed_walls);
     bool dry_run_map_has_semantic_truth() const;
+    /** Returns the unconsumed physical target at a cell, or -1. */
+    int find_available_target_index(point pos) const;
+    /** Returns whether the identified box matches the available target at a cell. */
     bool box_reached_completion_target(int box_idx, point pos) const;
     point get_box_pos(char id) const;
     void set_box_pos(char id, point p);
@@ -694,6 +755,8 @@ private:
     bool complete_box_at_target(int box_idx, point pos);
     bool deactivate_box_by_map_idx(int map_idx);
     int  get_map_idx_for_box_index(int box_idx) const;
+    /** Advances the diagnostic planning epoch at a committed real-state boundary. */
+    void planning_cache_commit_real_state_change() const;
 
     // Search
     SimpleVector<point> get_neighbors(point p);
@@ -720,6 +783,7 @@ private:
         bool perfect_matching;
         int active_box_count;
         int target_count;
+        int available_target_count;
         int reachable_count;
         int matched_count;
         int active_box_indices[MAX_BOXES];
@@ -802,6 +866,11 @@ private:
     mutable int16_t last_plan_push_count;
     mutable int16_t last_plan_push_dir_changes;
     uint32_t committed_grid_distance_total;
+    int task_span_batch_count;
+    int task_span_max_chain;
+    int task_span_physical_merge_count;
+    int task_span_boundary_split_count;
+    int partial_pair_push_count;
     void capture_replay_frame() const;
 
     struct SubtaskResult {
@@ -855,14 +924,8 @@ private:
               result{false, 0, -1, point(), SimpleVector<Action>(0), point()} {}
     };
 
-    enum class Phase2ReadyActionKind : uint8_t {
-        NONE,
-        BOX,
-        BOMB
-    };
-
     struct Phase2ReadyAction {
-        Phase2ReadyActionKind kind;
+        SemanticActionKind kind;
         Task box_task;
         SubtaskResult box_result;
         BombRouteSelection bomb_route;
@@ -872,13 +935,34 @@ private:
         uint32_t affected_mask;
 
         Phase2ReadyAction()
-            : kind(Phase2ReadyActionKind::NONE),
+            : kind(SemanticActionKind::NONE),
               box_task{TaskType::TASK_BOX, 0, -1, point(-1, -1), 0, 0, 0},
               box_result{false, 0, -1, point(), SimpleVector<Action>(0), point()},
               bomb_wall(-1, -1),
               total_vehicle_distance(CLASSIC_INF_COST),
               dependency_mask(0),
               affected_mask(0) {}
+    };
+
+    struct UncertainBoxPrefixPlan {
+        bool found;
+        int box_index;
+        point final_box;
+        point final_player;
+        int vehicle_distance;
+        int mixed_score;
+        int push_count;
+        SimpleVector<Action> path;
+
+        UncertainBoxPrefixPlan()
+            : found(false),
+              box_index(-1),
+              final_box(-1, -1),
+              final_player(-1, -1),
+              vehicle_distance(CLASSIC_INF_COST),
+              mixed_score(CLASSIC_INF_COST),
+              push_count(0),
+              path(0) {}
     };
 
     struct PreIdBombCandidate {
@@ -933,8 +1017,9 @@ private:
     bool execute_bomb_route(const BombRouteSelection& route,
                             bool allow_observation_prefix = false,
                             bool* interrupted_for_observation = RT_NULL);
-    void classic_apply_enroute_target_truncate(SubtaskResult* res,
-                                               point intended_target = point(-1, -1)) const;
+    /** Rejects a box route that would be delivered before its selected target. */
+    void apply_box_target_entry_policy(SubtaskResult* res,
+                                       point intended_target) const;
     int estimate_remaining_assignment_cost(const SimpleVector<int>& pending_tasks,
                                            int skip_map_idx,
                                            point simulated_player,
@@ -961,6 +1046,19 @@ private:
     bool select_phase2_ready_action(const SimpleVector<int>& pending_tasks,
                                     const SimpleVector<Task>& tasks,
                                     Phase2ReadyAction* selected);
+    bool execute_semantic_ready_action(
+        SimpleVector<int>& pending_tasks,
+        const Phase2ReadyAction& selected_action,
+        const char* reason,
+        bool* action_taken);
+    bool extend_task_spanning_execution_plan(
+        const SimpleVector<int>& pending_tasks,
+        const Phase2ReadyAction& first_action,
+        SimpleVector<Action>* execution_path,
+        SimpleVector<point>* task_boundary_points,
+        SimpleVector<int>* batched_map_indices,
+        int* physical_merge_count,
+        int* boundary_split_count);
     bool semantic_build_improving_box_progress(
         const SimpleVector<int>& pending_tasks,
         int map_idx,
@@ -974,18 +1072,36 @@ private:
                                         const SimpleVector<Action>& candidate,
                                         int* common_push_count,
                                         int* common_action_count) const;
+    bool semantic_select_uncertain_box_prefix(
+        int max_vehicle_distance,
+        UncertainBoxPrefixPlan* selected);
+    bool semantic_execute_uncertain_box_prefix(
+        const char* reason,
+        const UncertainBoxPrefixPlan& selected);
     bool semantic_try_uncertain_box_prefix(
         const char* reason,
         int max_vehicle_distance = CLASSIC_INF_COST);
-    bool semantic_try_enroute_observation_prefix(const SimpleVector<Action>& plan,
-                                                 const char* reason);
+    bool semantic_try_enroute_observation_prefix(
+        const SimpleVector<Action>& plan,
+        const char* reason,
+        int* executed_push_count = RT_NULL,
+        bool* execution_failed = RT_NULL);
+    bool semantic_known_box_prefix_target_safe(
+        int map_idx,
+        const SimpleVector<Action>& path,
+        bool* completes_pair = RT_NULL) const;
+    bool semantic_observation_tail_after_box_progress(
+        int map_idx,
+        point changed_box_pos,
+        point changed_player,
+        int* tail_cost);
     bool semantic_box_prefix_preserves_known_reachability(const SimpleVector<int>& pending_tasks,
                                                           int changed_map_idx,
                                                           point changed_box_pos,
                                                           point changed_player,
                                                           point required_bomb_wall = point(-1, -1),
                                                           bool preserve_only_existing_routes = false);
-    bool semantic_try_interleaved_progress(
+    SemanticProgressOutcome semantic_try_interleaved_progress(
         const char* reason,
         bool allow_box_push = true,
         bool allow_closed_bomb_progress = false);
@@ -1032,7 +1148,8 @@ private:
                            bool allow_observation_prefix = false,
                            bool* interrupted_for_observation = RT_NULL,
                            bool allow_equivalent_blast = false,
-                           int max_vehicle_distance = CLASSIC_INF_COST);
+                           int max_vehicle_distance = CLASSIC_INF_COST,
+                           bool* execution_failed = RT_NULL);
     bool phase2_bomb_unlocks_pending(point target_wall,
                                      const SimpleVector<int>& pending_tasks,
                                      int* unlock_score);
@@ -1128,7 +1245,13 @@ private:
     bool decision_rank_phase2_tasks(const SimpleVector<int>& pending_tasks,
                                     int ordered_maps[MAX_BOXES],
                                     int* ordered_count);
-    bool execute_plan_step_by_step(const SimpleVector<Action>& plan, float final_offset_x = 0.0f, float final_offset_y = 0.0f);
+    bool execute_plan_step_by_step(
+        const SimpleVector<Action>& plan,
+        float final_offset_x = 0.0f,
+        float final_offset_y = 0.0f,
+        const SimpleVector<point>* task_boundary_points = RT_NULL);
+    /** Validates physical target delivery before executing any motion. */
+    bool validate_plan_target_entries(const SimpleVector<Action>& plan) const;
 
     // Helpers
     bool is_occupied(point p) const;
@@ -1147,18 +1270,23 @@ private:
                                                point target_pos,
                                                const SimpleVector<point>& obstacles,
                                                ObservationPlan* candidate);
+    int semantic_observation_turn_cost(const ObservationPlan& plan) const;
     bool semantic_has_unverified_objects() const;
     bool collect_verified_semantic_slot_counts(int box_slot_count[10],
                                                int target_slot_count[10]) const;
     bool semantic_verified_counts_closed() const;
     bool reopen_semantic_closure_conflicts();
     bool apply_semantic_closure_inference();
+    bool mark_semantic_single_pair_closure(int box_index,
+                                           int target_index,
+                                           int semantic_slot);
     bool mark_semantic_closure_inference(bool is_box, int index, char real_id);
     bool semantic_observation_retry_exhausted(bool is_box, int index) const;
     bool semantic_observation_pose_is_valid(point observe_pos,
                                             point object_pos) const;
     bool mark_semantic_observation_success(bool is_box, int index,
-                                           char real_id, point observe_pos);
+                                           char real_id, point observe_pos,
+                                           bool real_state_commit = true);
     void mark_semantic_observation_failure(bool is_box, int index);
     bool plan_next_semantic_observation(ObservationPlan* plan);
     bool semantic_find_current_observation(ObservationPlan* out_plan);
@@ -1298,6 +1426,7 @@ private:
         int first_box_idx,
         const SubtaskResult& first_result,
         SimpleVector<Action>* execution_path,
+        SimpleVector<point>* task_boundary_points,
         int* batched_box_count);
 
     // Cost computation

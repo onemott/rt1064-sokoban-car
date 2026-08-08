@@ -709,7 +709,7 @@ extern float last_body_vx, last_body_vy, last_body_omega;
 //   0 = NORMAL  普通长 MOVE
 //   1 = LONG    长 PUSH/EXPLODE 或合并段
 //   2 = SHORT   显式短动作或段初实际距离位于 SHORT 阈值内
-// g_is_long_push 仍保留为 backward-compat 别名 (只在 motion_model.c 内部使用).
+// g_motion_profile_bucket 是当前唯一的分段 profile 状态。
 extern int g_motion_profile_bucket;
 
 // 阶段一末端控制兼容状态：20ms 外环进入当前 SHORT 物理阈值后写 SHORT，
