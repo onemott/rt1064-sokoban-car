@@ -128,10 +128,10 @@
 #endif
 
 /* 仅在 VIS_GUIDE_POSTCHECK_ENABLED=0 时生效的段前视觉 ABS 判稳策略。
- *   0 = 有界等待：最多等待 1500ms；视觉坐标未稳定时，使用当前可用 ABS
- *       继续原视觉锚定和里程计移动链。
- *   1 = 无限等待：取消 1500ms 截止；一直等待新序号 ABS 坐标连续稳定，
- *       判稳后才进行视觉锚定和里程计移动。
+ *   0 = 有界等待：最多等待 VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS；视觉坐标
+ *       未稳定时，使用当前可用 ABS 继续原视觉锚定和里程计移动链。
+ *   1 = 无限等待：取消 VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS 截止；一直等待新序号
+ *       ABS 坐标连续稳定，判稳后才进行视觉锚定和里程计移动。
  *
  * VIS_GUIDE_POSTCHECK_ENABLED=1 时，段前等待实现整体不参与编译，本宏不改变
  * 原段前视觉引导或完整段后 ABS 复检链。
