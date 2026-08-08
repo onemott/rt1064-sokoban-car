@@ -192,3 +192,17 @@ inline bool task_span_segment_crosses_protected(
     }
     return false;
 }
+
+inline const char* task_span_boundary_reason_name(
+    TaskSpanBoundaryReason reason) {
+    switch (reason) {
+        case TaskSpanBoundaryReason::NONE: return "none";
+        case TaskSpanBoundaryReason::GEOMETRY: return "geometry";
+        case TaskSpanBoundaryReason::DIRECTION: return "direction";
+        case TaskSpanBoundaryReason::PHYSICAL_ENTITY: return "entity";
+        case TaskSpanBoundaryReason::HARD_BOUNDARY: return "hard";
+        case TaskSpanBoundaryReason::TOPOLOGY_CHANGE: return "topology";
+        case TaskSpanBoundaryReason::RETRY_OR_FAILURE: return "retry";
+    }
+    return "unknown";
+}

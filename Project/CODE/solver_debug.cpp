@@ -6,6 +6,7 @@
  */
 
 #include "solver_debug.h"
+#include "solver_completion_policy.h"
 #include "semantic_solver_port.h"
 #include "serial_uart.h"
 #include "maps.h"
@@ -33,14 +34,17 @@ static const int MAP_COUNT = SDBG_MAP_NUM;
 
 /* Loaded map index (-1 = none) */
 static int dbg_loaded_map = -1;
-/* Has solve() completed? */
+/* Has the solve thread finished, making its replay available? */
 static volatile bool dbg_solved = false;
+/* Does the final, untruncated replay satisfy the puzzle completion rules? */
+static volatile bool dbg_solution_complete = false;
 /* Is solve thread currently running? */
 static volatile bool dbg_solving = false;
 
 /* Initial-state snapshot (saved after parse_map) */
 static char  dbg_init_grid[12][16];
 static point dbg_init_player;
+static SemanticHeading dbg_init_player_heading = SemanticHeading::UP;
 static int   dbg_init_rows = 0;
 static int   dbg_init_cols = 0;
 
@@ -66,6 +70,7 @@ static bool               dbg_frames_truncated = false;
 /* Current replay state (mutable copy) */
 static char        dbg_cur_grid[12][16];
 static point       dbg_cur_player;
+static SemanticHeading dbg_cur_player_heading = SemanticHeading::UP;
 static DbgBoxSnap  dbg_cur_boxes[16];
 static int         dbg_cur_box_count = 0;
 static point       dbg_cur_bombs[16];
@@ -106,6 +111,7 @@ static void dbg_save_snapshot(SemanticSolver* solver)
     dbg_init_rows   = solver->rows;
     dbg_init_cols   = solver->cols;
     dbg_init_player = solver->player;
+    dbg_init_player_heading = solver->player_heading;
 
     int r, c, i;
     for (r = 0; r < solver->rows && r < 12; ++r)
@@ -308,6 +314,7 @@ static void dbg_reset_to_init(void)
 {
     memcpy(dbg_cur_grid, dbg_init_grid, sizeof(dbg_init_grid));
     dbg_cur_player = dbg_init_player;
+    dbg_cur_player_heading = dbg_init_player_heading;
     memcpy(dbg_cur_boxes, dbg_init_boxes, sizeof(dbg_init_boxes));
     dbg_cur_box_count = dbg_init_box_count;
     memcpy(dbg_cur_bombs, dbg_init_bombs, sizeof(dbg_init_bombs));
@@ -634,7 +641,7 @@ static void dbg_ai_print_frame_line(int frame_idx)
     int move_dist = dbg_manhattan(from, frame.player);
     char move_dir = dbg_ai_move_dir(from, frame.player);
 
-    rt_kprintf("[SDBG_AI] step=%d/%d action=%s obj=%c move=%c%d car=(%d,%d)->(%d,%d) obj_move=",
+    rt_kprintf("[SDBG_AI] step=%d/%d action=%s obj=%c move=%c%d car=(%d,%d)->(%d,%d) head=%c obj_move=",
                frame_idx,
                total_moves,
                action,
@@ -644,7 +651,8 @@ static void dbg_ai_print_frame_line(int frame_idx)
                (int)from.x,
                (int)from.y,
                (int)frame.player.x,
-               (int)frame.player.y);
+               (int)frame.player.y,
+               semantic_heading_char(frame.player_heading));
     dbg_ai_print_object_move(prev, frame);
     rt_kprintf(" delta=");
     dbg_ai_print_deltas(prev, frame);
@@ -667,11 +675,22 @@ static void dbg_ai_print_header(void)
     rt_kprintf("[SDBG_AI] schema=v2 map=%d:%s solved=%d frames=%d moves=%d truncated=%d planned_grid_distance=%u\n",
                dbg_loaded_map,
                (dbg_loaded_map >= 0) ? map_table[dbg_loaded_map].name : "none",
-               dbg_solved ? 1 : 0,
+               dbg_solution_complete ? 1 : 0,
                dbg_frame_count,
                (dbg_frame_count > 0) ? (dbg_frame_count - 1) : 0,
                dbg_frames_truncated ? 1 : 0,
                (unsigned int)planned_grid_distance);
+}
+
+/** Prints cumulative task-spanning metrics only for explicit info queries. */
+static void dbg_print_task_span_stats(const SolverReplayFrame& frame)
+{
+    rt_kprintf("[TASK-SPAN] batch_count=%d max_chain=%d physical_merge=%d boundary_split=%d partial_pair_pushes=%d\n",
+               (int)frame.task_span_batch_count,
+               (int)frame.task_span_max_chain,
+               (int)frame.task_span_physical_merge_count,
+               (int)frame.task_span_boundary_split_count,
+               (int)frame.partial_pair_push_count);
 }
 
 static void dbg_build_snapshot_frame(SolverReplayFrame* frame)
@@ -684,6 +703,7 @@ static void dbg_build_snapshot_frame(SolverReplayFrame* frame)
     local.rows = (dbg_init_rows < SOLVER_REPLAY_MAX_ROWS) ? dbg_init_rows : SOLVER_REPLAY_MAX_ROWS;
     local.cols = (dbg_init_cols < SOLVER_REPLAY_MAX_COLS) ? dbg_init_cols : SOLVER_REPLAY_MAX_COLS;
     local.player = dbg_cur_player;
+    local.player_heading = dbg_cur_player_heading;
 
     int r, c, i;
     for (r = 0; r < SOLVER_REPLAY_MAX_ROWS; ++r) {
@@ -748,16 +768,17 @@ static void dbg_render_grid(void)
     if (dbg_frames_truncated) {
         rt_kprintf("[SDBG] Replay frames truncated at %d captures.\n", DBG_MAX_REPLAY_FRAMES);
     }
-    rt_kprintf("Player: g0=(%d,%d) g1=(%d,%d)\n",
+    rt_kprintf("Player: g0=(%d,%d) g1=(%d,%d) heading=%c\n",
                (int)frame->player.x, (int)frame->player.y,
-               (int)frame->player.x + 1, (int)frame->player.y + 1);
+               (int)frame->player.x + 1, (int)frame->player.y + 1,
+               semantic_heading_char(frame->player_heading));
 
     for (r = 0; r < frame->rows; ++r) {
         for (c = 0; c < frame->cols; ++c) {
             point p((int8_t)r, (int8_t)c);
 
             if (frame->player == p) {
-                rt_kprintf("@");
+                rt_kprintf("%c", semantic_heading_char(frame->player_heading));
                 continue;
             }
 
@@ -867,6 +888,12 @@ static void dbg_solve_thread_entry(void* param)
 #endif
     solver->solve();
 
+    dbg_solution_complete = solver_replay_solution_complete(
+        dbg_frames,
+        dbg_frame_count,
+        dbg_frames_truncated,
+        solver->game_mode != GAME_MODE_CLASSIC);
+
     solver->~SemanticSolver();
     solver_free(mem);
     start_zone_handoff_debug_pause(0u);
@@ -875,7 +902,8 @@ static void dbg_solve_thread_entry(void* param)
     dbg_solving = false;
     dbg_reset_to_init();
 
-    rt_kprintf("[SDBG] Solve ended. Replay frames: %d, moves: %d\n",
+    rt_kprintf("[SDBG] Solve ended. Complete: %s. Replay frames: %d, moves: %d\n",
+               dbg_solution_complete ? "YES" : "NO",
                dbg_frame_count,
                (dbg_frame_count > 0) ? (dbg_frame_count - 1) : 0);
 #if SDBG_VERBOSE
@@ -954,6 +982,7 @@ int sdbg_load(int argc, char** argv)
 
     /* Reset previous session */
     dbg_solved   = false;
+    dbg_solution_complete = false;
     dbg_solving  = false;
     dbg_release_frames();
 
@@ -1011,6 +1040,7 @@ int sdbg_solve(int argc, char** argv)
     }
 
     dbg_solved   = false;
+    dbg_solution_complete = false;
     dbg_solving  = true;
     dbg_release_frames();
 
@@ -1168,6 +1198,10 @@ int sdbg_info(int argc, char** argv)
     int i;
     SolverReplayFrame scratch = {};
     const SolverReplayFrame* frame = dbg_get_current_frame(&scratch);
+    const SolverReplayFrame* task_span_frame =
+        (dbg_frame_count > 0 && dbg_frames != RT_NULL)
+            ? &dbg_frames[dbg_frame_count - 1]
+            : frame;
     int total_moves = (dbg_frame_count > 0) ? (dbg_frame_count - 1) : 0;
 
     rt_kprintf("====== Solver Debug Info ======\n");
@@ -1180,7 +1214,7 @@ int sdbg_info(int argc, char** argv)
 
     rt_kprintf("  Map     : %d - %s\n", dbg_loaded_map, map_table[dbg_loaded_map].name);
     rt_kprintf("  Size    : %d x %d\n", dbg_init_rows, dbg_init_cols);
-    rt_kprintf("  Solved  : %s\n", dbg_solved ? "YES" : "NO");
+    rt_kprintf("  Solved  : %s\n", dbg_solution_complete ? "YES" : "NO");
     if (dbg_solving) {
         rt_kprintf("  (Solve in progress ...)\n");
     }
@@ -1188,9 +1222,10 @@ int sdbg_info(int argc, char** argv)
     rt_kprintf("  Move    : %d / %d\n",
                (dbg_solved && dbg_frame_count > 0) ? dbg_frame_idx : 0,
                total_moves);
-    rt_kprintf("  Player  : g0=(%d,%d) g1=(%d,%d)\n",
+    rt_kprintf("  Player  : g0=(%d,%d) g1=(%d,%d) heading=%c\n",
                (int)frame->player.x, (int)frame->player.y,
-               (int)frame->player.x + 1, (int)frame->player.y + 1);
+               (int)frame->player.x + 1, (int)frame->player.y + 1,
+               semantic_heading_char(frame->player_heading));
 
     if (frame->player_moves > 0 || frame->push_count > 0) {
         rt_kprintf("  --- Last Plan Metrics ---\n");
@@ -1199,6 +1234,7 @@ int sdbg_info(int argc, char** argv)
         rt_kprintf("  Box pushes  : %d pushes, %d dir-changes\n",
                    (int)frame->push_count, (int)frame->push_dir_changes);
     }
+    dbg_print_task_span_stats(*task_span_frame);
     if (dbg_frames_truncated) {
         rt_kprintf("  Replay  : TRUNCATED at %d frames\n", DBG_MAX_REPLAY_FRAMES);
     }
@@ -1264,6 +1300,7 @@ int sdbg_ai(int argc, char** argv)
 
     if (strcmp(argv[1], "all") == 0) {
         dbg_ai_print_header();
+        dbg_print_task_span_stats(dbg_frames[dbg_frame_count - 1]);
         for (int i = 0; i < dbg_frame_count; ++i) {
             dbg_ai_print_frame_line(i);
         }
