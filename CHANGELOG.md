@@ -1,4 +1,56 @@
 # Changelog
+## 安全任意角 MOVE 统一规划器 - 2026-08-08
+
+### Changed
+
+- `DIAGONAL_MOVE_ENABLED=1` 不再走“轴向 BFS 后再局部打斜向补丁”的多阶段链路；连续
+  MOVE run 统一交给动态可见图，路线按 **转折数最少 -> 物理距离最短 -> 段数最少**
+  的字典序选择，允许为少一次换向而稍微绕远。
+- 墙、active box、bomb 使用同一等尺寸矩形扫掠包络。斜线进入扩张障碍内部会被拒绝，
+  运动中仅点接触扩张矩形角点也会被拒绝；正常轴向相邻与沿公共边移动仍保留。
+- PUSH、bomb PUSH、EXPLODE 后会更新局部模拟占用和可炸内墙，再规划后续 MOVE；待观察
+  点改为必须到达的动作边界，不再让整段任意角优化失效。
+- 目标四邻接障碍时，先联合评分安全接近格，再保留最后一格轴向段；接近格带内部停点
+  标记，后续 straight-run 压缩不能把它重新吞并。用户给出的布局在源代码规划语义下为：
+  `car (4,13), box (3,6), target (2,6), wall (4,8)` ->
+  `(4,13) -> (2,7) -> (2,6)`。
+- 带 MOVE-reposition 或最终 collision-margin offset 的特殊 run 继续使用原轴向动作，因为
+  offset 是叠加到最终物理目标的同一段运动，不可按普通格心 waypoint 擅自改写；保留路径
+  也必须通过同一扫掠包络，否则安全失败。
+- 斜向段把完整 `dx/dy` 交给现有 `motion_set_segment_profile()`，复用既有四向 PID/profile
+  主轴选择；没有增加任何运动参数或方向参数组。
+
+### Removed
+
+- 删除 `diagonal_segment_reposition_runs`、`furthest_clear_on_chord`、
+  `find_obstacle_approach_cell` 及 straight-run 内二次斜向合并，不再维护多套局部选择规则。
+
+### Verification
+
+- 新增 5 项聚焦 source regression，覆盖统一入口、动态占用/严格擦角、转折优先代价、
+  显式轴向末段及停点不被压缩，`5/5` 通过。
+- 历史全集共 125 项，当前为 `15 failures + 6 errors`；失败均指向本改动前已删除或漂移的
+  SolveResult caller、Phase2 batch、旧运动参数和旧 straight-run 元数据断言，本次 5 项无失败。
+- Keil ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 全量构建：
+  - 开启态：`Code=508332, RO-data=30096, RW-data=1052, ZI-data=8924132`，
+    `0 Error(s), 0 Warning(s)`；AXF SHA-256
+    `2F15B49169B92B1237F14D41BCE0F6F9CAEDAEDB1AF7DFB26214B8D2D6EFF49D`。
+  - 关闭态：`Code=496692, RO-data=30096, RW-data=1052, ZI-data=8924132`，
+    `0 Error(s), 0 Warning(s)`；旧轴向 planner 仍位于独立编译分支。
+- `git diff --check` 通过。以上是源码与构建证据；烧录、COM8 实际路线和碰撞余量仍需用户
+  在板上验证。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：路线严格先比较 turns，再比较按 `GRID_X/Y_UNIT` 计算的物理长度，
+  最后比较 segments；用户示例的接近格为 `(2,7)`，末段为向左一格。
+- [x] **helper 选档正确**：斜向 MOVE 将完整 `dx/dy` 传给统一 segment-profile helper；
+  零位移 offset 仍按原 offset 方向选档。
+- [x] **global 残留**：动态墙/箱/炸弹、入射方向和停点均为本次执行局部状态；未增加可跨
+  线程或跨轮次残留的新可变 global。
+- [x] **流程/结构对称**：Classic/Semantic/Bomb 共用同一 executor 和任意角 MOVE 重建；
+  PUSH/EXPLODE 仍走原动作流，宏关闭态统一回到旧轴向重排。
+
 ## 多格 MOVE 点到点全局斜向直线平移 - 2026-08-07
 
 ### Added

@@ -146,26 +146,20 @@
 #error "VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED 只支持 0 或 1。"
 #endif
 
-/* 多格 MOVE 点到点全局斜向直线平移总开关。
- *  0 = 关闭：规划出的 MOVE 动作全部按既有轴向（U/D/L/R）横平竖直逐段执行，行为与
- *      现状完全一致；本文件所有新增分支被编译剔除。
- *  1 = 开启：对"非单格（多格）MOVE 走位"——起点与终点不在同一行/列、且位移
- *      |dr|>=2 或 |dc|>=2——在直线通视成立时，把原 L 形（横+竖两段 straight run）
- *      合并为一条点到点直线全局斜向平移。执行仍走既有视觉引导路径：每个物理段
- *      段前先判稳并 ABS 锚定（pose_observer_reset 到新鲜 ABS），再两轴同时直走
- *      （axis_lock=0 时 move_to_position_internal 同时驱动 err_x/err_y），段后
- *      handle_pose_sync_after_motion 校正语义 player 位置——即"先锚定后直走"。
- *      障碍物感知：斜向直线经过/贴角擦边的所有格子（supercover，闭区间）必须无
- *      active box / 墙 / bomb，否则拒绝合并，维持原 L 形逐段走法。
- *      单格（1×1）正交走位，尤其绕箱逐格拐弯，一律不合并，不受任何影响。
- *      依赖 ODOM_ONLY_MOTION_ENABLED=0（视觉引导执行链）；=1 时不做斜向合并。
+/* 安全任意角 MOVE 路径选择总开关。
+ *  0 = 关闭：保留既有轴向低转折 BFS 与 U/D/L/R 分段执行链。
+ *  1 = 开启：连续 MOVE run 统一走动态可见图；先比较转折数，再比较物理距离，最后
+ *      比较段数。墙、active box、bomb 都进入同一矩形扫掠包络，禁止穿越和斜向
+ *      擦角；PUSH/EXPLODE 后按新占用继续规划。目标贴障碍时强制保留“安全接近格 +
+ *      最后一格轴向”边界，待观察点同样是不可跨越的动作边界。执行仍复用现有视觉
+ *      引导与位置环，不增加方向参数或另一套运动底层。
  *
  * 这是结构性执行路径开关，不改变任何运动参数/系数；关闭态把新增分支从编译边界剔除。
  */
 #ifdef DIAGONAL_MOVE_ENABLED
 #error "DIAGONAL_MOVE_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define DIAGONAL_MOVE_ENABLED  (0)
+#define DIAGONAL_MOVE_ENABLED  (1)
 
 #if (DIAGONAL_MOVE_ENABLED != 0) && (DIAGONAL_MOVE_ENABLED != 1)
 #error "DIAGONAL_MOVE_ENABLED 只支持 0 或 1。"

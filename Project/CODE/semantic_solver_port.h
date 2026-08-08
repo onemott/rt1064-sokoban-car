@@ -635,12 +635,12 @@ private:
                                              float proposed_margin_grid) const;
     bool collision_margin_cell_blocked(point cell, point allowed_occupied) const;
 #if DIAGONAL_MOVE_ENABLED
-    /* 斜向 MOVE：from→to 的多格直线通视检查（supercover，闭区间线段-方格相交）。
-     * 直线经过或贴角/擦边触碰的任一格子含 active box/墙/bomb 即返回 false。 */
-    bool diagonal_segment_clear(point from, point to) const;
-    /* 分段部分斜向：对多格对角位移的纯 MOVE 子路径，被挡时用"最长清晰斜向前缀 + 普通
-     * bfs 绕障"重排（斜向与普通 MOVE 组合），宏门控。返回 false 表示失败（保留原子路径）。 */
-    bool diagonal_segment_reposition_runs(SimpleVector<Action>& plan, point initial_player);
+    /* 统一安全任意角 MOVE 规划：动态回放箱/炸弹/爆破墙状态，以转折数、物理距离、段数
+     * 的字典序重排连续 MOVE；终点贴障碍时保留显式一格轴向接近段。 */
+    bool safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan,
+                                          point initial_player,
+                                          float final_offset_x,
+                                          float final_offset_y);
 #endif
     bool collision_margin_offset_is_safe(point base_pos,
                                          point offset_dir,

@@ -1156,6 +1156,103 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("suppress_intermediate_capture", body)
         self.assertIn("is_pending_observation_point", body)
 
+    def test_any_angle_move_planner_replaces_the_diagonal_patch_chain(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        executor = extract_cpp_function(
+            source, "bool SemanticSolver::execute_plan_step_by_step"
+        )
+
+        self.assertIn("safe_any_angle_rebuild_move_runs", source)
+        self.assertIn("safe_any_angle_rebuild_move_runs", header)
+        self.assertNotIn("furthest_clear_on_chord", source)
+        self.assertNotIn("find_obstacle_approach_cell", source)
+        self.assertNotIn("diagonal_segment_reposition_runs", source)
+        self.assertRegex(
+            executor,
+            r"#if\s+!DIAGONAL_MOVE_ENABLED[\s\S]*?"
+            r"reshape_move_runs_to_low_turns[\s\S]*?"
+            r"#else[\s\S]*?safe_any_angle_rebuild_move_runs[\s\S]*?#endif",
+        )
+
+    def test_any_angle_visibility_uses_dynamic_expanded_aabb_occupancy(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        planner = extract_cpp_function(
+            source, "bool SemanticSolver::safe_any_angle_rebuild_move_runs"
+        )
+
+        self.assertIn("segment_intersects_open_expanded_cell", planner)
+        self.assertIn("swept_move_segment_clear", planner)
+        self.assertIn("sim_box_active", planner)
+        self.assertIn("sim_bombs", planner)
+        self.assertIn("sim_walls", planner)
+        self.assertIn("apply_simulated_blast", planner)
+        self.assertIn("rows > SOLVER_REPLAY_MAX_ROWS", planner)
+        self.assertIn("cols > SOLVER_REPLAY_MAX_COLS", planner)
+        self.assertIn("segment_touches_expanded_corner_interior", planner)
+        self.assertNotIn("diagonal_segment_clear", planner)
+
+    def test_any_angle_route_score_is_turns_then_length_then_segments(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        planner = extract_cpp_function(
+            source, "bool SemanticSolver::safe_any_angle_rebuild_move_runs"
+        )
+
+        comparator = re.search(
+            r"auto\s+any_angle_score_better\s*=.*?\n\s*};",
+            planner,
+            re.S,
+        )
+        self.assertIsNotNone(comparator)
+        body = comparator.group(0)
+        turns = body.index("lhs.turns")
+        length = body.index("lhs.length_cm")
+        segments = body.index("lhs.segments")
+        self.assertLess(turns, length)
+        self.assertLess(length, segments)
+        self.assertIn("same_travel_direction", planner)
+
+    def test_any_angle_terminal_approach_is_explicit_safe_axial_leg(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        planner = extract_cpp_function(
+            source, "bool SemanticSolver::safe_any_angle_rebuild_move_runs"
+        )
+
+        self.assertIn("build_axial_terminal_candidates", planner)
+        self.assertIn("target_touches_obstacle", planner)
+        self.assertIn("point_manhattan_len(terminal_dir) != 1", planner)
+        self.assertIn("swept_move_segment_clear(candidate, target)", planner)
+        self.assertIn("waypoints.push_back(terminal_target)", planner)
+        self.assertIn("mandatory_stop_after", planner)
+        self.assertIn("SAFE_ANY_ANGLE_STOP_AFTER", planner)
+        self.assertNotIn("best_dist", planner)
+
+    def test_any_angle_required_stop_survives_executor_compaction(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        executor = extract_cpp_function(
+            source, "bool SemanticSolver::execute_plan_step_by_step"
+        )
+
+        self.assertRegex(
+            executor,
+            r"plan\[last_unit_end\]\.box_char\s*==\s*"
+            r"SAFE_ANY_ANGLE_STOP_AFTER",
+        )
+        self.assertIn("motion_set_segment_profile(dx, dy", executor)
+        self.assertNotIn("profile_dir = normalize_axis_step(player, target_pos)", executor)
+
     def test_semantic_move_push_merge_uses_local_observation_boundary(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
