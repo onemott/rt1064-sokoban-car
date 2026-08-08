@@ -1,4 +1,5 @@
 #include "semantic_solver_port.h"
+#include "any_angle_route_policy.h"
 #include "task_spanning_execution.h"
 #include "buzzer.h"
 #include "fault_monitor.h"
@@ -1258,13 +1259,6 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
                                                        float final_offset_x,
                                                        float final_offset_y)
 {
-    struct AnyAngleRouteScore {
-        int turns;
-        int physical_segments;
-        float length_cm;
-        int waypoint_count;
-        bool valid;
-    };
     struct AnyAngleStateLabel {
         AnyAngleRouteScore score;
         int parent_state;
@@ -1369,35 +1363,13 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
         float dc = (float)((int)to.y - (int)from.y) * GRID_X_UNIT;
         return sqrtf(dr * dr + dc * dc);
     };
-    auto stable_length_key = [&](float length_cm) -> int {
-        /* A thousandth of a centimetre is far below the car's control
-         * resolution and collapses sqrtf accumulation noise from
-         * mathematically identical collinear routes. */
-        return (int)(length_cm * 1000.0f + 0.5f);
-    };
     auto any_angle_score_better = [&](const AnyAngleRouteScore& lhs,
                                       const AnyAngleRouteScore& rhs) -> bool {
-        if (!lhs.valid) return false;
-        if (!rhs.valid) return true;
-        if (lhs.turns != rhs.turns) return lhs.turns < rhs.turns;
-        int lhs_length_key = stable_length_key(lhs.length_cm);
-        int rhs_length_key = stable_length_key(rhs.length_cm);
-        if (lhs_length_key != rhs_length_key) return lhs_length_key < rhs_length_key;
-        if (lhs.physical_segments != rhs.physical_segments) {
-            return lhs.physical_segments < rhs.physical_segments;
-        }
-        if (lhs.waypoint_count != rhs.waypoint_count) {
-            return lhs.waypoint_count < rhs.waypoint_count;
-        }
-        return false;
+        return any_angle_route_score_better(lhs, rhs);
     };
     auto scores_equal = [&](const AnyAngleRouteScore& lhs,
                             const AnyAngleRouteScore& rhs) -> bool {
-        return lhs.valid == rhs.valid &&
-               lhs.turns == rhs.turns &&
-               lhs.physical_segments == rhs.physical_segments &&
-               stable_length_key(lhs.length_cm) == stable_length_key(rhs.length_cm) &&
-               lhs.waypoint_count == rhs.waypoint_count;
+        return any_angle_route_scores_equal(lhs, rhs);
     };
     auto extend_route_score = [&](AnyAngleRouteScore& score,
                                   point incoming_dir,
@@ -1807,20 +1779,24 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
                 if (point_manhattan_len(terminal_dir) != 1) return;
                 bool terminal_same_direction =
                     same_travel_direction(last_dir, terminal_dir);
-                bool terminal_same_direction_restart = false;
-                if (terminal_same_direction) {
-                    if (state >= 0) {
-                        int u = state / node_count;
-                        /* The approach cell proves the final axial leg. It is
-                         * a hard stop only when continuing the preceding
-                         * collinear edge would fail the same visibility test. */
-                        terminal_same_direction_restart =
-                            visible[u * node_count + target_node] == 0u;
-                    } else {
-                        terminal_same_direction_restart =
-                            incoming_frontier[origin_frontier].force_new_segment != 0u;
-                    }
+                bool complete_chord_visible = true;
+                bool incoming_forces_new_segment = false;
+                if (state >= 0) {
+                    int u = state / node_count;
+                    /* The approach cell proves the final axial leg. A
+                     * collinear continuation is legal only when skipping the
+                     * proof point passes the same visibility test. */
+                    complete_chord_visible =
+                        visible[u * node_count + target_node] != 0u;
+                } else {
+                    incoming_forces_new_segment =
+                        incoming_frontier[origin_frontier].force_new_segment != 0u;
                 }
+                bool terminal_same_direction_restart =
+                    any_angle_terminal_requires_restart(
+                        terminal_same_direction,
+                        complete_chord_visible,
+                        incoming_forces_new_segment);
                 extend_route_score(score,
                                    last_dir,
                                    terminal_dir,

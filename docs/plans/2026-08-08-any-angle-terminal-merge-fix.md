@@ -21,7 +21,7 @@
 
 **Step 3:** Add source-contract assertions requiring `turns` before stable length and requiring terminal continuation to use a conditional full-chord sweep instead of `terminal != from` as an unconditional restart.
 
-**Step 4:** Run the focused tests and require failure against `main@30c8751`.
+**Step 4:** Run the focused tests and require failure against `main@4aaa421`.
 
 ### Task 2: Separate axial proof points from hard stops
 
@@ -88,20 +88,26 @@
 
 **Step 1:** Commit implementation, tests, changelog, and plan on `codex/fix-any-angle-terminal-merge`.
 
-**Step 2:** Prove the worktree is clean and the branch is based on `main@30c8751`.
+**Step 2:** Prove the worktree is clean and the branch is based on `main@4aaa421`.
 
 **Step 3:** Confirm local `main` is unchanged, do not merge, and do not push. Wait for the user's explicit merge instruction.
 
 ## Implementation Evidence
 
-- Focused any-angle/terminal regressions: `12/12` passed.
-- Complete Python suite: `121/121` passed.
-- `DIAGONAL_MOVE_ENABLED=1` Keil full rebuild: `Code=516548, RO-data=30096,
-  RW-data=1052, ZI-data=8924132`, `0 Error(s), 0 Warning(s)`.
-- `DIAGONAL_MOVE_ENABLED=0` Keil full rebuild: `Code=498668, RO-data=30096,
-  RW-data=1052, ZI-data=8924132`, `0 Error(s), 0 Warning(s)`; source restored to `1`.
+- Clean `main@4aaa421` baseline: `96 passed / 20 failed`; the feature branch before
+  refreshing stale source contracts had `97 passed / 20 failed`, with the same 20
+  failures in both checkouts.
+- Focused any-angle/terminal regressions: `13/13` passed.
+- Complete Python suite: `117/117` passed.
+- All 9 host C++ contract tests passed. The 6 self-contained `verify_*.ps1` source
+  checks were GREEN; 3 target-entry log auditors require an external board-log
+  `-Path`, and no suitable `[SDBG_AI]` log is stored in the repository.
+- `DIAGONAL_MOVE_ENABLED=1` Keil full rebuild: `Code=549180, RO-data=44980,
+  RW-data=1048, ZI-data=8926696`, `0 Error(s), 0 Warning(s)`.
+- `DIAGONAL_MOVE_ENABLED=0` Keil full rebuild: `Code=531484, RO-data=44980,
+  RW-data=1048, ZI-data=8926696`, `0 Error(s), 0 Warning(s)`; source restored to `1`.
 - Final macro-on AXF SHA-256:
-  `FD5E234FDB410CBDCFA4D8DE3205C06EDFFC55EF9312001CA7157ACACB558D67`.
+  `8D9292B6E3723A5BB3F69015CE6B167297260C86EC0CB05CCEE859879E723123`.
 - `git diff --check` passed. These results prove host behavior contracts and firmware
   compilation; route clearance and continuous PUSH behavior still require user-owned
   board validation.

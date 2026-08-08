@@ -28,13 +28,16 @@
 
 - 新增并更新任意角行为/source regression，覆盖本次 `(11,14)` 布局、转折/距离/物理段
   字典序、条件终端硬停、发射期完整扫掠和原同向 MOVE -> PUSH 合并；完整 Python 回归
-  `121/121` 通过。
+  `117/117` 通过，任意角/末段定向回归 `13/13` 通过。
+- `Project/tests` 下 9 个主机 C++ 合同测试全部通过；6 个无外部输入的
+  `verify_*.ps1` 源码检查全部 GREEN。另 3 个 target-entry 日志审计器必须传入板测
+  `-Path`，仓库当前没有可用的 `[SDBG_AI]` 板测日志，因此未伪造输入运行。
 - Keil ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 全量构建：
-  - `DIAGONAL_MOVE_ENABLED=1`：`Code=516548, RO-data=30096, RW-data=1052,
-    ZI-data=8924132`，`0 Error(s), 0 Warning(s)`；最终 AXF SHA-256
-    `FD5E234FDB410CBDCFA4D8DE3205C06EDFFC55EF9312001CA7157ACACB558D67`。
-  - `DIAGONAL_MOVE_ENABLED=0`：`Code=498668, RO-data=30096, RW-data=1052,
-    ZI-data=8924132`，`0 Error(s), 0 Warning(s)`；验证后已恢复为 `1`。
+  - `DIAGONAL_MOVE_ENABLED=1`：`Code=549180, RO-data=44980, RW-data=1048,
+    ZI-data=8926696`，`0 Error(s), 0 Warning(s)`；最终 AXF SHA-256
+    `8D9292B6E3723A5BB3F69015CE6B167297260C86EC0CB05CCEE859879E723123`。
+  - `DIAGONAL_MOVE_ENABLED=0`：`Code=531484, RO-data=44980, RW-data=1048,
+    ZI-data=8926696`，`0 Error(s), 0 Warning(s)`；验证后已恢复为 `1`。
 - `git diff --check` 通过。以上是源码、主机测试与构建证据；实际路线、机械净空和 PUSH
   连续性仍需用户烧录板测确认。
 
