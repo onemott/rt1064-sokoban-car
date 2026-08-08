@@ -1,4 +1,5 @@
 #include "semantic_solver_port.h"
+#include "task_spanning_execution.h"
 #include "buzzer.h"
 #include "fault_monitor.h"
 #include "serial_uart.h"
@@ -16359,11 +16360,11 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         point run_dir = normalize_axis_step(straight_scan_player, first_target);
 #endif
         int last_unit_end = first_unit_end;
+        int last_unit_start = straight_index;
         point last_target = first_target;
         int next_index = first_unit_end + 1;
 
         while ((run_dir.x != 0 || run_dir.y != 0) && next_index < plan.size) {
-            if (is_pending_observation_point(last_target)) break;
 #if DIAGONAL_MOVE_ENABLED
             if (plan[last_unit_end].type == ActionType::MOVE &&
                 plan[last_unit_end].box_char == SAFE_ANY_ANGLE_STOP_AFTER) break;
@@ -16372,12 +16373,53 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
                               ? next_index + 1
                               : next_index;
             point next_target = action_player_target(plan[next_unit_end]);
-#if DIAGONAL_MOVE_ENABLED
-            point next_dir = exact_segment_direction(last_target, next_target);
-#else
-            point next_dir = normalize_axis_step(last_target, next_target);
-#endif
-            if (next_dir != run_dir) break;
+            auto describe_control_motion = [&](int unit_start,
+                                               int unit_end,
+                                               point from,
+                                               point to) -> TaskSpanMotion {
+                TaskSpanMotion motion = {};
+                /* A MOVE->PUSH pair is one execution unit, but it still has
+                 * PUSH semantics for physical-entity continuity checks. */
+                const Action& action = plan[unit_end];
+                motion.kind = action.type == ActionType::MOVE
+                            ? TaskSpanMotionKind::MOVE
+                            : (action.type == ActionType::PUSH
+                               ? TaskSpanMotionKind::PUSH
+                               : TaskSpanMotionKind::EXPLODE);
+                motion.player_from = {from.x, from.y};
+                motion.player_to = {to.x, to.y};
+                motion.object_identity = -1;
+                motion.object_from = {-1, -1};
+                motion.object_to = {-1, -1};
+                if (action.type == ActionType::PUSH) {
+                    point push_from = (unit_end > unit_start)
+                                    ? action_player_target(plan[unit_end - 1])
+                                    : from;
+                    point direction = normalize_axis_step(push_from,
+                                                          action.player_to);
+                    motion.object_identity = 0;
+                    motion.object_from = {push_from.x + direction.x,
+                                          push_from.y + direction.y};
+                    motion.object_to = {action.pos.x, action.pos.y};
+                }
+                return motion;
+            };
+            const TaskSpanMotion tail_motion = describe_control_motion(
+                last_unit_start,
+                last_unit_end,
+                last_unit_start == straight_index
+                    ? straight_scan_player
+                    : action_player_target(plan[last_unit_start - 1]),
+                last_target);
+            const TaskSpanMotion head_motion = describe_control_motion(
+                next_index, next_unit_end, last_target, next_target);
+            if (!task_span_can_continue_control_run(
+                    tail_motion,
+                    head_motion,
+                    is_pending_observation_point(last_target))) {
+                break;
+            }
+            last_unit_start = next_index;
             last_unit_end = next_unit_end;
             last_target = next_target;
             next_index = next_unit_end + 1;
@@ -16432,7 +16474,8 @@ bool SemanticSolver::execute_plan_step_by_step(const SimpleVector<Action>& raw_p
         int run_end_index = straight_run_end[run_start_index];
         bool is_straight_run_start = i == run_start_index;
         bool is_straight_run_end = unit_end_index == run_end_index;
-        bool suppress_intermediate_capture = !is_straight_run_end;
+        bool suppress_intermediate_capture =
+            !task_span_should_emit_control_frame(is_straight_run_end, false);
         const Action& motion_action = is_straight_run_start
                                     ? plan[run_end_index]
                                     : effective_action;
