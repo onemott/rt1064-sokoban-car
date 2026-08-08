@@ -14,7 +14,7 @@
   NORMAL / DUCT 编译期动力学参数变体:
     - 只构建 nor_sdram_zf_dtcm_v6; 在 project_compile_switches.h 手动修改
       MOTION_PARAMETER_VARIANT, 再全量编译同一个 target
-    - 现有 combo 0-26 不复制页面, 只读写当前固件的 active RAM 参数
+    - combo 0-29 不复制页面, 只读写当前固件的 active RAM 参数
     - 标题前缀 NORM/DUCT 显示当前固件变体, 不跟随风扇 armed 状态变化
     - KEY2 只武装/解除涵道硬件, 不保存、载入或切换运动参数
     - PWA 修改断电丢失; 调稳后须写回对应参数区并重新构建同一个 target
@@ -143,7 +143,7 @@
         IMU PIT 不读取加速度计, ch6/ch7 由 snapshot 零初始化保持为 0.
 
   默认示波器布局 (5ms 采样, 默认 20ms 一帧发送):
-    ch0 Target  ┌──────┐           ← 理论目标速度 (梯形)
+    ch0 Target  ╭──────╮           ← 理论目标速度 (限 jerk S 曲线)
     ch1 LF      ┌──────┐           ← 4 轮实际速度应跟随 Target
     ch2 RF      ┌──────┐           ← 调 PID 时看跟随度
     ch3 LB      ┌──────┐           ← 调偏置时看 4 轮是否对齐
@@ -158,7 +158,7 @@
     channel 1-based (1..8), data[channel-1]
     上位机显示通道 0..7 对应 channel 1..8
 
-  上位机通道 7  =  ch8  =  切换 combo (发 0..26 选组合)
+  上位机通道 7  =  ch8  =  切换 combo (发 0..29 选组合)
   上位机通道 0..6  =  ch1..ch7  =  调当前 combo 的 7 个参数
 
   协议: 使用 seekfree_assistant V1 官方参数帧:
@@ -181,7 +181,9 @@
   3. 运动 profile: g_profile_grid[dist][axis]
      - dist 距离档: 0=NORMAL正常, 1=LONG长距离, 2=SHORT短距离
      - axis 运动轴: 0=FWD_BACK前后, 1=LATERAL横移
-     - 每组: v_max / a_acc / a_dec
+     - 每组: v_max / a_acc / a_dec / j_acc / j_dec
+       a_acc/a_dec 是 S 曲线峰值加/减速度，j_acc/j_dec 是可独立调整的加加速度(m/s^3)
+       默认 jerk 仍用原公式 a^2/v_max 初始化，因此本次扩展不改变原 S 曲线默认行为
 
   4. 角度环: HOLD 与 TURN 两套独立参数
      - HOLD: SysAngleHoldPID_kp/ki/kd/MaxI/MaxO/InputDeadZoneThr
@@ -195,7 +197,7 @@
        + 陀螺仪实时角速度阻尼, 其中 |kd| 在 HOLD 模式下作为角速度阻尼强度
 
 
-七、27 个 Combo 参数映射表 (详细)
+七、30 个 Combo 参数映射表 (详细)
 
   ---- Combo 0-3: 4 向方向档 PID + 轮间偏置 ----
   Combo 0 = FWD PID+bias  (前进)
@@ -252,6 +254,18 @@
     ch5 = Sla   (SHORT/LATERAL a_acc, g_profile_grid[2][1].a_acc)
     ch6 = Sld   (SHORT/LATERAL a_dec, g_profile_grid[2][1].a_dec)
     ch7 = (保留未用)
+
+  ---- Combo 27-29: S 曲线独立 Jerk ----
+  Combo 27 = NORMAL jerk
+  Combo 28 = LONG jerk
+  Combo 29 = SHORT jerk
+
+    ch1 = *fJa  (FWD_BACK j_acc, g_profile_grid[dist][0].j_acc)
+    ch2 = *fJd  (FWD_BACK j_dec, g_profile_grid[dist][0].j_dec)
+    ch3 = *lJa  (LATERAL j_acc, g_profile_grid[dist][1].j_acc)
+    ch4 = *lJd  (LATERAL j_dec, g_profile_grid[dist][1].j_dec)
+    ch5-7 = (保留未用)
+    前缀 *=N/L/S，分别对应 NORMAL/LONG/SHORT；PWA 修改 active RAM，下一运动段生效
 
   ---- Combo 8-19: 单轮 PID 微调 (4 方向 × 3 参数, ch1-4=LF/RF/LB/RB) ----
   编码: combo = 8 + dir×3 + param  (dir=0..3 FWD/BWD/LEFT/RIGHT, param=0..2 kp/ki/kd)
@@ -368,19 +382,19 @@
 
 八、Profile 网格全览 (g_profile_grid[dist][axis])
 
-                  FWD_BACK (前后)        LATERAL (横移)
-  NORMAL (正常)   combo 5 (ch1-3)        combo 5 (ch4-6)
-  LONG   (长距离) combo 6 (ch1-3)        combo 6 (ch4-6)
-  SHORT  (短距离) combo 7 (ch1-3)        combo 7 (ch4-6)
+                  FWD_BACK (前后)               LATERAL (横移)
+  NORMAL (正常)   combo 5 ch1-3 + combo 27 ch1-2  combo 5 ch4-6 + combo 27 ch3-4
+  LONG   (长距离) combo 6 ch1-3 + combo 28 ch1-2  combo 6 ch4-6 + combo 28 ch3-4
+  SHORT  (短距离) combo 7 ch1-3 + combo 29 ch1-2  combo 7 ch4-6 + combo 29 ch3-4
 
-  每个格子: v_max / a_acc / a_dec 三个参数
-  注: combo 5/6/7 按距离档分组, 每个 combo 含该档 FWD_BACK + LATERAL 两轴完整 profile
+  每个格子: v_max / a_acc / a_dec / j_acc / j_dec 五个参数
+  注: combo 5/6/7 保持原映射；combo 27/28/29 追加对应距离档的两轴 jerk
 
 
-九、参数覆盖清单 (137 个, 不遗漏)
+九、参数覆盖清单 (149 个, 不遗漏)
   PID 64 (4方向×4轮×4参数kp/ki/kd/max_out)
   + bias 16 (4方向×4轮)
-  + profile 18 (3距离档×2轴×3参数)
+  + profile 30 (3距离档×2轴×5参数)
   + start_zone 1
   + 涵道风扇 6 (3档×左右)
   + 位置环 PD/死区 6
@@ -407,6 +421,8 @@
     - 调左移偏置:  通道 7 发 2 (选 combo 2) → 通道 3-6 调 bLF/bRF/bLB/bRB
     - 调 NORMAL 档 profile: 通道 7 发 5 (选 combo 5) → 通道 0-2 调 FWD_BACK, 通道 3-5 调 LATERAL
     - 调 LONG 档 profile:   通道 7 发 6 (选 combo 6) → 通道 0-2 调 FWD_BACK, 通道 3-5 调 LATERAL
+    - 调 NORMAL 档 jerk:   通道 7 发 27 → 通道 0/1 调 FWD_BACK j_acc/j_dec,
+       通道 2/3 调 LATERAL j_acc/j_dec；LONG/SHORT 对应 combo 28/29
     - 调发车距离:  通道 7 发 4 (选 combo 4) → 通道 4 调 sZ
     - 调 4 向 PID 限幅: 通道 7 发 4 (选 combo 4) → 通道 0-3 调 moF/moB/moL/moR
     - 调航向保持角度环: 通道 7 发 24 (选 combo 24) → 通道 0/1/2 调 hKp/hKi/hKd,
@@ -462,7 +478,8 @@
        nor_sdram_zf_dtcm_v6 并重新刷入
      - 当前方向 PID / 当前方向 bias / 当前方向 max_out: 写入后调用 speed_pid_apply_direction(), 5ms 速度环下一拍生效
      - 非当前方向 PID / bias / max_out: 写入表后保存, 切到对应方向时生效
-     - profile 速度/加减速: move_to_position_internal 每个 20ms 外环重新读取, 当前运动段下一外环可生效
+     - profile 速度/加减速/jerk: 在 move_to_position_internal 段入口生成一次 MotionSCurvePlan,
+       PWA 修改 active RAM 后从下一运动段生效，当前段保持同一条曲线
      - start_zone: 只影响下一次第一次发车距离, 已经开始的发车动作不会回头改距离
      - 涵道风扇: 写入后 duct_fan_refresh(), 当前档且已武装时立即刷新 PWM; 未武装或非当前档只更新表
      - 位置环 PD/死区/taper: move_to_position_internal 每个 20ms 外环重新读取, 当前运动段下一外环可生效
@@ -476,11 +493,11 @@
 
 
 十三、关键点
-  1. ch8 (上位机通道7) 是元通道: 不发参数值, 发 0..26 切换 combo
+  1. ch8 (上位机通道7) 是元通道: 不发参数值, 发 0..29 切换 combo
   2. combo 0-3 的 PID 4 轮同步写: 一次写 4 个轮, 不能单独调某轮
      (要单独调某轮需改 pwa_apply_param case 0-3 代码)
   3. combo 0-3 写入后立即 speed_pid_apply_direction(): PID 参数实时生效
-  4. combo 4-7 的 profile 不自动生效: 写入全局变量, 下次运动规划时使用
+  4. combo 4-7 与 27-29 的 profile 不自动生效: 写入全局变量, 下次运动规划时使用
   5. 偏置单位: 脉冲/5ms, 与 encoder 反馈同单位 (不是百分比), 一般 ±10 以内;
      偏置按目标符号调幅值, 不是直接加到带符号 Target 上
   6. 采样: 5ms PIT_CH0 中断采样 + ring buffer[8] + 默认 20ms 线程发送 (50Hz);

@@ -1,4 +1,65 @@
 # Changelog
+## S 曲线 jerk 独立调参扩展 - 2026-08-08
+
+### Changed
+
+- `MotionProfileConfig` 从四字段扩展为六字段，在原 `v_max/a_acc/a_dec/min_profile_distance`
+  后追加 `j_acc/j_dec`；NORMAL/DUCT 的 12 个 cell 均可独立配置起步和末端 jerk。
+- 默认 jerk 使用扩展前的 `a²/v_max` 表达式初始化，未修改现有 `v_max/a_acc/a_dec` 数值，
+  因而默认速度曲线保持一致；后续用户可在 `motion_parameter_defaults.h` 单独固化 jerk。
+- S 曲线升级为完整限加速度实现：低速度变化走三角 jerk，高 jerk/长加速段自动插入恒加速度
+  平台；调整 jerk 只改变加速度建立速度，不会突破 `a_acc/a_dec`。
+- PWA 保留 combo 0-26 原映射，追加 combo 27/28/29 调 NORMAL/LONG/SHORT jerk；每页
+  ch1-2 为 FWD_BACK `j_acc/j_dec`，ch3-4 为 LATERAL `j_acc/j_dec`。
+
+### Verification
+
+- 纯数学宿主测试覆盖独立 jerk 对曲线的影响、高 jerk 恒加速度平台、峰值速度、短段、
+  虚拟起步、非法 jerk 以及多组输入的有限性/限幅不变量。
+- 新增源码合同测试，检查 12 个默认 cell、正式段入口和 PWA combo 27-29 的双向接线。
+- 本机无 Keil/ARMCLANG，固件全量构建和板上四方向固定距离曲线仍待用户环境验证。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：距离单位仍在调用边界由 cm 转 m；`a_acc/a_dec` 保持峰值语义，
+  `j_acc/j_dec` 使用 m/s³，默认表达式与扩展前逐 cell 等价。
+- [x] **helper 选档正确**：原 bucket/direction helper 与段入口锁存不变，新增 jerk 从同一个
+  `segment_profile_cfg` 传入，未建立平行选档链。
+- [x] **global 残留**：只扩展既有 `g_profile_grid` cell；段内 `MotionSCurvePlan` 仍为局部状态，
+  无新增跨线程 global 或跨段残留。
+- [x] **流程/结构对称**：Classic/Semantic/Bomb 共用同一 S 曲线入口；三个距离档和纵横两轴
+  使用同一 PWA 映射结构，原 combo 0-26、日志、HOLD、ramp 和退出控制流未改变。
+
+## 段级速度规划切换为限 jerk S 曲线 - 2026-08-08
+
+### Changed
+
+- 将正式 `move_to_position_internal()` 链路的距离型梯形限速替换为距离闭环 S 曲线：
+  起步加速度按正 jerk / 负 jerk 连续变化，末端按反向对称曲线减速；短段自动降低
+  `v_peak`，长段保留巡航平台。
+- 保留 6 档 `g_profile_grid` 及 PWA 在线调参协议；`v_max/a_acc/a_dec` 数值均未修改，
+  `a_acc/a_dec` 现在表示峰值加/减速度。jerk 由现有 `v_max` 和峰值确定，没有新增系数。
+- 规划仍按每周期真实 `traveled/remain` 查询限速，不依赖开环时间推进；保留原非零虚拟
+  起步速度、terminal bucket、位置 PD、HOLD、5ms ramp、四轮 PID 和到位/退出语义。
+
+### Verification
+
+- 新增纯数学宿主测试，覆盖短段无巡航 S 曲线、等时间加/减速曲率、虚拟起步速度、
+  `min_profile_distance` 兼容、非法输入以及多组参数/距离的有限性和限幅不变量。
+- 未修改任何 NORMAL/DUCT 参数数值；Keil 工程已加入 `motion_s_curve.c/.h`。
+- 本机未找到 Keil/ARMCLANG，可执行的宿主测试通过；固件全量构建与实车曲线仍待板端环境验证。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：所有距离统一在调用边界由 cm 转 m；S 曲线使用当前 cell 的
+  `v_max/a_acc/a_dec`，速度上限始终为非负且不超过 `v_max`。
+- [x] **helper 选档正确**：bucket、四向速度档到纵/横 profile 的派生和段入口锁存完全保留，
+  S 曲线只消费原 helper 已选出的 `segment_profile_cfg`。
+- [x] **global 残留**：`MotionSCurvePlan` 与虚拟起步距离均为单次段调用局部状态，未新增 global，
+  不会跨段或跨发车继承。
+- [x] **流程/结构对称**：Classic/Semantic/Bomb 共用同一 `move_to_position_internal()` 接入点；
+  未增加模式分支，原位置环、日志、IPS、HOLD、ramp 和退出控制流保持统一。
+
 ## 任意角贴障终点同向连续修复 - 2026-08-08
 
 ### Fixed

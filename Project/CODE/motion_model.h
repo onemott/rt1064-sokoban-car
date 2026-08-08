@@ -295,7 +295,7 @@ extern float g_brake_acc_boost_angular;
 //   显式 SHORT 请求始终保持 SHORT；NORMAL/LONG 的独立小范围纠偏段从入口起用 SHORT。
 //   长物理段一旦锁存 NORMAL/LONG，进入末端 40cm 后不再切换速度 cell。
 //   阶段一仍允许末端 terminal bucket 选择 KD/deadband 与视觉复位兼容状态，
-//   但 terminal bucket 不参与 motion_profile_speed_limit() 的 cfg 选择。
+//   但 terminal bucket 不参与 motion_s_curve_speed_limit() 的 cfg 选择。
 //   修改本宏会同时改变离散入口和物理段入口边界，调参前必须分别核对。
 #define SHORT_BUCKET_EUCLID_MAX_GRID_SQ  (4)
 
@@ -543,9 +543,11 @@ typedef struct {
 
 typedef struct {
     float v_max;                  // 巡航速度上限(m/s)
-    float a_acc;                  // 起步加速度上限(m/s^2)
-    float a_dec;                  // 末端减速度上限(m/s^2)
-    float min_profile_distance;   // 启用完整梯形约束的最小段长(cm)
+    float a_acc;                  // S 曲线起步峰值加速度(m/s^2)
+    float a_dec;                  // S 曲线末端峰值减速度(m/s^2)
+    float min_profile_distance;   // 启用 S 曲线起步约束的最小段长(cm)
+    float j_acc;                  // S 曲线起步 jerk(m/s^3)，可独立调节
+    float j_dec;                  // S 曲线末端 jerk(m/s^3)，可独立调节
 } MotionProfileConfig;
 
 extern MotionProfileConfig g_profile_grid[3][2];

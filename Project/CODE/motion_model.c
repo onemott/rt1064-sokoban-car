@@ -1,5 +1,6 @@
 #include "My_all_headfile.h"
 #include "motion_parameter_defaults.h"
+#include "motion_s_curve.h"
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
 #include <float.h>
 #endif
@@ -240,9 +241,10 @@ float g_brake_acc_boost_angular = MOTION_ACTIVE_BRAKE_BOOST_ANGULAR;
 
 // 2026-06-11 [6档-profile] 段间运动规划参数表 (方向维度的"裸"profile)
 //   索引顺序: [bucket][direction] = [NORMAL/LONG/SHORT] x [FWD_BACK/LATERAL]
-//   字段顺序 {v_max, a_acc, a_dec, min_profile_distance} (m/s, m/s^2, m/s^2, cm).
-//   v_max 巡航速度上限 / a_acc 起步加速度上限 / a_dec 末端减速度上限 /
-//   min_profile_distance 启用完整梯形约束的最小段长.
+//   字段顺序 {v_max, a_acc, a_dec, min_profile_distance, j_acc, j_dec}
+//            (m/s, m/s^2, m/s^2, cm, m/s^3, m/s^3).
+//   v_max 巡航速度上限 / a_acc 起步峰值加速度 / a_dec 末端峰值减速度 /
+//   min_profile_distance 启用 S 曲线起步约束的最小段长.
 //   历史: arrive_speed 字段已删 (死字段, REACHED 改纯死区判定后从未被读);
 //         3 个老单维 const (g_profile_normal_move/long_push/short_slide) 已删 (零调用方,
 //         值已陈旧被 grid 取代); LATERAL_V/A_SCALE 已删 (死分支, scale=1.0 恒休眠,
@@ -2382,56 +2384,6 @@ static float apply_ramp(float target, float current, float max_acc, float dt) {
     }
 }
 
-// 段间桶 -> 速度档: 距离型旧 planner。每个 20ms tick 用实际已走距离和剩余距离重新计算限速。
-static float motion_profile_speed_limit(const MotionProfileConfig *cfg,
-                                        float traveled_cm,
-                                        float remain_cm)
-{
-    float total_dist_cm;
-    float limit;
-    float accel_limit;
-    float decel_limit;
-    float traveled_m;
-    float remain_m;
-    float virtual_start_dist_m;
-
-    if (!cfg || remain_cm <= 0.0f) {
-        return 0.0f;
-    }
-
-    total_dist_cm = traveled_cm + remain_cm;
-    limit = cfg->v_max;
-    traveled_m = traveled_cm / 100.0f;
-    remain_m = remain_cm / 100.0f;
-    virtual_start_dist_m = 0.5f * cfg->a_acc * MOVE_OUTER_LOOP_DT_S * MOVE_OUTER_LOOP_DT_S;
-
-    if (cfg->a_acc > 0.0f) {
-        if (traveled_m < virtual_start_dist_m) {
-            traveled_m = virtual_start_dist_m;
-        }
-        accel_limit = sqrtf(2.0f * cfg->a_acc * traveled_m);
-        if (total_dist_cm >= cfg->min_profile_distance && accel_limit < limit) {
-            limit = accel_limit;
-        }
-    }
-
-    if (cfg->a_dec > 0.0f) {
-        decel_limit = sqrtf(2.0f * cfg->a_dec * remain_m);
-        if (decel_limit < limit) {
-            limit = decel_limit;
-        }
-    }
-
-    if (limit < 0.0f) {
-        limit = 0.0f;
-    }
-    if (limit > cfg->v_max) {
-        limit = cfg->v_max;
-    }
-
-    return limit;
-}
-
 // --- Public API: Direct Wheel Control (Used by WiFi Remote) ---
 void mecanum_apply_wheel_speed_rpm(const float w[4])
 {
@@ -2900,6 +2852,8 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     int segment_profile_bucket = MOTION_BUCKET_NORMAL;
     int segment_profile_direction = MOTION_DIR_FORWARD_BACK;
     const MotionProfileConfig *segment_profile_cfg = RT_NULL;
+    MotionSCurvePlan segment_s_curve = {0};
+    float segment_s_curve_start_lead_m = 0.0f;
 #if MOTION_PROFILE_TRACE_ENABLED && RTT_LOG_ENABLED
     uint8_t motion_profile_trace_started = 0u;
     uint8_t motion_profile_trace_tail_logged = 0u;
@@ -2972,6 +2926,25 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     profile_state.remain_dist_cm = profile_state.total_dist_cm;
     profile_state.profile_speed_limit = 0.0f;
     profile_state.valid = 1u;
+    if (profile_state.total_dist_cm <= 0.0f) {
+        result = MOVE_RESULT_REACHED;
+        goto exit_move_to_position;
+    }
+    if (!motion_s_curve_plan_init(&segment_s_curve,
+                                  segment_profile_cfg->v_max,
+                                  segment_profile_cfg->a_acc,
+                                  segment_profile_cfg->a_dec,
+                                  segment_profile_cfg->j_acc,
+                                  segment_profile_cfg->j_dec,
+                                  segment_profile_cfg->min_profile_distance,
+                                  profile_state.total_dist_cm / 100.0f)) {
+        LOG_I("ERROR: %s invalid S-curve profile\n", api_name);
+        result = MOVE_RESULT_ABORTED;
+        goto exit_move_to_position;
+    }
+    segment_s_curve_start_lead_m = motion_s_curve_accel_distance_for_speed(
+        &segment_s_curve,
+        segment_profile_cfg->a_acc * MOVE_OUTER_LOOP_DT_S);
 #if MOTION_PROFILE_TRACE_ENABLED && RTT_LOG_ENABLED
     motion_profile_trace_started = 1u;
     motion_profile_trace_control_bucket = segment_profile_bucket;
@@ -3078,7 +3051,10 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             g_pwa_move_delta_y_cm = pose->y_cm - profile_state.start_y_cm;
 #endif
             profile_state.profile_speed_limit =
-                motion_profile_speed_limit(segment_profile_cfg, traveled_cm, dist);
+                motion_s_curve_speed_limit(
+                    &segment_s_curve,
+                    traveled_cm / 100.0f + segment_s_curve_start_lead_m,
+                    dist / 100.0f);
 #if MOTION_PROFILE_TRACE_ENABLED && RTT_LOG_ENABLED
             motion_profile_trace_control_bucket = terminal_bucket;
             motion_profile_trace_kd_x1000 =

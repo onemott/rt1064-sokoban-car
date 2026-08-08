@@ -135,7 +135,7 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 
 - **`g_profile_normal_move` 和 `g_profile_long_push` 是同一组数**(motion_model.c:263 vs 270)。头文件 motion_model.h:635 注释的 `(a_acc=6)` 是**过时注释**,实测 `a_acc=8.0`。
 - **bucket 实际只有两档有效**:NORMAL/LONG 两者等价,SHORT(v_max=0.7) 是唯一真差异档。
-- **真正控制"起步冲不冲"的旋钮是 `MAX_ACC_LINEAR` (motion_model.h:96,当前=15.0)**,不是 profile 的 `a_acc`。profile 的 `a_acc` 只影响 `motion_profile_speed_limit` 算出来的曲线斜率;最终喂给电机的 `last_body_vx/vy` 是被 `apply_ramp(target, current, MAX_ACC_LINEAR, 5ms)` 二次平滑。
+- **外层 profile 已于 2026-08-08 改为距离闭环限 jerk S 曲线**。每个 `g_profile_grid[3][2]` cell 均有独立 `j_acc/j_dec`；`a_acc/a_dec` 仍是峰值加/减速度，jerk 只改变达到峰值的快慢，不允许突破峰值。默认 jerk 用原公式 `a²/v_max` 初始化，PWA combo 27/28/29 可分别调整 NORMAL/LONG/SHORT 两轴 jerk；最终 `last_body_vx/vy` 仍被 5ms `apply_ramp` 二次保护/平滑。
 - **Pure Pursuit 链已删除**：不再存在 `PP_ENABLED`、PP 运动模式、PP shell 命令或求解器分派；比赛动作唯一进入 `execute_plan_step_by_step()`。
 - **`SPEED_CC_DISABLE_STRAIGHT_THRESH=0.10f`**(speed_control.c:61/457):直行时(`|body_vy|<0.1`) CC=0,平移时 CC=0.25,4轮被对角线对强制同步。**这只是为了稳定, 不会让平移比直行快**。
 
@@ -157,7 +157,7 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 → NORMAL/LONG 使用 `POS_KD=-0.05f`，SHORT 使用 `POS_KD_SHORT=-0.01f`；不能再沿用
 “三档 PD 完全一致”或“SHORT KD 增强”的旧结论。
 
-→ 完整双参数组合范围还包括 6 格 profile、HOLD/TURN/TURN Fine、ramp/刹车、BODY
+→ 完整双参数组合范围还包括 6 格五参数 profile (`v_max/a_acc/a_dec/j_acc/j_dec`)、HOLD/TURN/TURN Fine、ramp/刹车、BODY
 correction/直线偏置和四向四轮速度 PID/bias/FF/CC/static FF；全部在同一头文件按
 NORMAL、DUCT 分区，末尾 active alias 由 `MOTION_PARAMETER_VARIANT` 编译期选择。
 
@@ -240,7 +240,7 @@ Keil target define、旧注释、旧提交或 `motion_model.h/.c` 的历史位�
 - **状态 (2026-06-11)**: ✅ **已实施 — 方案B 6档-profile**, commit `2807897`。
   - motion_model.h 加 `MOTION_DIR_*` + `LATERAL_V_SCALE/A_SCALE` (默认 1.0 = 零行为变化)
   - motion_model.c 加 `g_profile_grid[3][2]` + `pick_profile_cfg_grid(bucket, direction)` 新 API + 老 API 保留 wrapper
-  - 调用链: `solver 切 bucket/direction` → `move_to_position_internal` 取 `profile_cfg` → `motion_profile_speed_limit` → `profile_state.profile_speed_limit` → `joystick_vel.vx/vy` 二次截幅 → 5ms ISR `apply_ramp` → 4 轮 RPM → PID → PWM
+  - 调用链: `solver 切 bucket/direction` → `move_to_position_internal` 取 `profile_cfg` 并生成 `MotionSCurvePlan` → `motion_s_curve_speed_limit` → `profile_state.profile_speed_limit` → `joystick_vel.vx/vy` 二次截幅 → 5ms ISR `apply_ramp` → 4 轮 RPM → PID → PWM
   - 行为保证: `LATERAL_*_SCALE = 1.0` 时横向 cfg = 纵向 cfg (数字一字不差), 编译后行为完全等价现状
   - 已知旁路: `move_omnidirectional / move_forward_backward / move_sideways / spin / move_arc` 5 个手动控制函数直接写 `joystick_vel`, 不经 profile 限速. 影响: 仅手动模式 (摇杆 / WiFi), 比赛求解器路径不受影响. 注释已在 motion_model.c:2672-2681 标记, 未来引入手动模式比赛时需手动接入.
   - 调参: 用户刷板改 `LATERAL_V_SCALE = 1.30` (推荐起步), agent 不动值.
