@@ -1,8 +1,10 @@
 # Changelog
-## map_47-map_51 八箱规划修复与板端验证 - 2026-08-09
+## map_47-map_51 用户修图后的八箱规划验证 - 2026-08-09
 
 ### Fixed
 
+- 同步用户权威 `car_guo/Project/CODE/maps.h` 对 `map_47/48` 的修正；旧版输入中的贴外墙
+  箱子已经移动或补充同行目标，当前两图不再是静态死锁。
 - 修复任意角 MOVE 重建和执行器保护点模拟只按坐标判断箱子完成、未维护目标消费状态的问题。
   Classic 模拟现在从当前运行态初始化局部目标可用表，只有箱子首次进入仍可用目标时才同时
   停用箱子并消费目标；后续箱子可合法经过已消费目标，不再错误触发 `Push object missing`。
@@ -13,24 +15,26 @@
 ### Added
 
 - 将八箱 `map_47` 至 `map_51` 加入连续 SDBG 注册表，注册表现为 `map_0..map_51`；测试同步
-  校验 52 图连续性和正式 Keil 配置默认关闭 `SDBG_ENABLED`。
+  校验 52 图连续性。最终 Keil 配置保留 `SDBG_ENABLED=1`，恢复 `sdbg_*` 调试命令。
 - 新增 `docs/plans/2026-08-09-path-planning-map47-51-verification.md` 以及构建、烧录和串口原始
   证据。固定随机非回归样本为 `map_3`，选定后未重抽。
 
+### Optimized
+
+- 对默认快速策略和 `CLASSIC_USE_FULL_LOOKAHEAD=1` 做同板、同串口五图 A/B。两者总规划
+  距离均为 557；完整前瞻总求解耗时由 2732 ms 增至 3667 ms，约增加 34%。最终撤回
+  无路径收益的实验宏，保留更快的默认策略，未修改运动参数、PID 或 profile。
+
 ### Verification
 
-- SDBG 固件经 COM12 实测：`map_3/49/50/51` 全部 `Solved=YES`、活动箱为 0；规划距离分别
-  为 51/122/115/93，求解耗时为 240/694/579/416 ms。四图均无车箱重叠、删墙、多箱同推、
-  车辆帧不连续、同向推分段或 replay invariant 违规。
-- `map_47/48` 的完整前瞻诊断都合法完成 7/8 箱后只剩静态死锁箱：`map_47` 的 `(10,9)`
-  紧邻下外墙且所在行无目标，`map_48` 的 `(1,8)` 紧邻上外墙且所在行无目标；标准只推不拉
-  规则下均不可解。未加入地图编号、固定坐标或放宽物理规则的特判，也未擅自改图。
+- 正式 SDBG 固件经 COM12 实测：固定随机样本 `map_3` 以及 `map_47-map_51` 全部
+  `Solved=YES`、活动箱为 0；规划距离分别为 51/98/129/122/115/93。
+- 六图均无车箱重叠、删墙、多箱同推、车辆帧不连续、同向推分段或 replay invariant 违规。
 - Python `117/117`、9 项 C++ 宿主测试和 3 项规划源码守卫全部通过，`git diff --check` 通过。
-- ARMCLANG V6.24 正式全量构建：`Code=521740, RO-data=30204, RW-data=1092,
-  ZI-data=8926652`，`0 Error(s), 0 Warning(s)`，AXF SHA-256 为
-  `028A84632850F83423905AD6061DF542FB326E6AD3A4A1513A307954C03B5D26`。烧录出现
-  `Erase Done / Programming Done / Application running`；正式固件串口启动和线程列表正常，
-  `sdbg_list` 不存在，确认 `SDBG_ENABLED=0`。
+- ARMCLANG V6.24 正式全量构建：`Code=538468, RO-data=46220, RW-data=1096,
+  ZI-data=8926648`，`0 Error(s), 0 Warning(s)`，AXF SHA-256 为
+  `1474F30485A012E03971715ED855E88624C9070B746F834E7F2C49633FCE393E`。烧录出现
+  `Erase Done / Programming Done / Application running`；正式固件的 `sdbg_list` 与六图捕获正常。
 
 ### Commit 4 项核对
 
