@@ -337,10 +337,10 @@
             <v6WtE>0</v6WtE>
             <v6Rtti>0</v6Rtti>
             <VariousControls>
-              <MiscControls>-fno-common  -fdata-sections  -ffreestanding  -fno-builtin  -mthumb</MiscControls>
+              <MiscControls>-fno-common  -fdata-sections  -ffreestanding  -fno-builtin  -mthumb -D__RT_KERNEL_SOURCE__</MiscControls>
               <Define>CPU_MIMXRT1064DVL6A,SKIP_SYSCLK_INIT,XIP_EXTERNAL_FLASH=1, XIP_BOOT_HEADER_DCD_ENABLE =1, XIP_BOOT_HEADER_ENABLE =1,PRINTF_FLOAT_ENABLE=1, SCANF_FLOAT_ENABLE=1, PRINTF_ADVANCED_ENABLE=1, SCANF_ADVANCED_ENABLE=1,FSL_DRIVER_TRANSFER_DOUBLE_WEAK_IRQ=0,USB_STACK_BM,</Define>
               <Undefine></Undefine>
-              <IncludePath>..\CODE;..\USER\inc;..\USER\src;..\..\Libraries\seekfree_libraries;..\..\Libraries\nxp_libraries\CMSIS\Include;..\..\Libraries\nxp_libraries\cmsis_drivers;..\..\Libraries\nxp_libraries\drives;..\..\Libraries\nxp_libraries\startup;..\..\Libraries\nxp_libraries\startup\MDK-ARM;..\..\Libraries\nxp_libraries\utilities;..\..\Libraries\nxp_libraries\utilities\debug_console;..\..\Libraries\nxp_libraries\utilities\str;..\..\Libraries\nxp_libraries\xip;..\..\Libraries\nxp_libraries\deceive;..\..\Libraries\nxp_libraries\components\serial_manager;..\..\Libraries\nxp_libraries\components\uart;..\..\Libraries\nxp_libraries\components\lists;..\..\Libraries\nxp_libraries\components\osa;..\..\Libraries\nxp_libraries\components\serial_manager\usb_cdc_adapter;..\..\Libraries\nxp_libraries\middleware\usb\include;..\..\Libraries\nxp_libraries\middleware\usb\phy;..\..\Libraries\nxp_libraries\middleware\usb\device;..\..\Libraries\nxp_libraries\middleware\sdmmc\inc;..\..\Libraries\nxp_libraries\middleware\sdmmc\port;..\..\Libraries\nxp_libraries\middleware\sdmmc\port\usdhc;..\..\Libraries\nxp_libraries\middleware\sdmmc\port\usdhc\interrupt;..\..\Libraries\nxp_libraries\middleware\sdmmc\src;..\..\Libraries\nxp_libraries\middleware\fatfs\source;..\..\Libraries\nxp_libraries\middleware\fatfs\source\fsl_sd_disk;..\..\Libraries\seekfree_libraries\common;..\..\Libraries\seekfree_libraries\board;..\..\Libraries\seekfree_peripheral;..\..\Libraries\rttherad_libraries\bsp;..\..\Libraries\rttherad_libraries\components\finsh;..\..\Libraries\rttherad_libraries\include;..\..\Libraries\rttherad_libraries\include\libc</IncludePath>
+              <IncludePath>..\CODE;..\USER\inc;..\USER\src;..\..\Libraries\seekfree_libraries;..\..\Libraries\nxp_libraries\CMSIS\Include;..\..\Libraries\nxp_libraries\cmsis_drivers;..\..\Libraries\nxp_libraries\drives;..\..\Libraries\nxp_libraries\startup;..\..\Libraries\nxp_libraries\startup\MDK-ARM;..\..\Libraries\nxp_libraries\utilities;..\..\Libraries\nxp_libraries\utilities\debug_console;..\..\Libraries\nxp_libraries\utilities\str;..\..\Libraries\nxp_libraries\xip;..\..\Libraries\nxp_libraries\deceive;..\..\Libraries\nxp_libraries\components\serial_manager;..\..\Libraries\nxp_libraries\components\uart;..\..\Libraries\nxp_libraries\components\lists;..\..\Libraries\nxp_libraries\components\osa;..\..\Libraries\nxp_libraries\components\serial_manager\usb_cdc_adapter;..\..\Libraries\nxp_libraries\middleware\usb\include;..\..\Libraries\nxp_libraries\middleware\usb\phy;..\..\Libraries\nxp_libraries\middleware\usb\device;..\..\Libraries\nxp_libraries\middleware\sdmmc\inc;..\..\Libraries\nxp_libraries\middleware\sdmmc\port;..\..\Libraries\nxp_libraries\middleware\sdmmc\port\usdhc;..\..\Libraries\nxp_libraries\middleware\sdmmc\port\usdhc\interrupt;..\..\Libraries\nxp_libraries\middleware\sdmmc\src;..\..\Libraries\nxp_libraries\middleware\fatfs\source;..\..\Libraries\nxp_libraries\middleware\fatfs\source\fsl_sd_disk;..\..\Libraries\seekfree_libraries\common;..\..\Libraries\seekfree_libraries\board;..\..\Libraries\seekfree_peripheral;..\..\Libraries\rttherad_libraries\bsp;..\..\Libraries\rttherad_libraries\components\finsh;..\..\Libraries\rttherad_libraries\include;..\..\Libraries\rttherad_libraries\include\klibc</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -1765,14 +1765,14 @@
               <FilePath>..\..\Libraries\rttherad_libraries\src\components.c</FilePath>
             </File>
             <File>
-              <FileName>cpu.c</FileName>
+              <FileName>cpu_up.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\src\cpu.c</FilePath>
+              <FilePath>..\..\Libraries\rttherad_libraries\src\cpu_up.c</FilePath>
             </File>
             <File>
-              <FileName>device.c</FileName>
+              <FileName>defunct.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\src\device.c</FilePath>
+              <FilePath>..\..\Libraries\rttherad_libraries\src\defunct.c</FilePath>
             </File>
             <File>
               <FileName>idle.c</FileName>
@@ -1815,9 +1815,14 @@
               <FilePath>..\..\Libraries\rttherad_libraries\src\object.c</FilePath>
             </File>
             <File>
-              <FileName>scheduler.c</FileName>
+              <FileName>scheduler_comm.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\src\scheduler.c</FilePath>
+              <FilePath>..\..\Libraries\rttherad_libraries\src\scheduler_comm.c</FilePath>
+            </File>
+            <File>
+              <FileName>scheduler_up.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\Libraries\rttherad_libraries\src\scheduler_up.c</FilePath>
             </File>
             <File>
               <FileName>signal.c</FileName>
@@ -1839,6 +1844,31 @@
               <FileType>1</FileType>
               <FilePath>..\..\Libraries\rttherad_libraries\src\timer.c</FilePath>
             </File>
+            <File>
+              <FileName>kerrno.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\Libraries\rttherad_libraries\src\klibc\kerrno.c</FilePath>
+            </File>
+            <File>
+              <FileName>kstdio.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\Libraries\rttherad_libraries\src\klibc\kstdio.c</FilePath>
+            </File>
+            <File>
+              <FileName>kstring.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\Libraries\rttherad_libraries\src\klibc\kstring.c</FilePath>
+            </File>
+            <File>
+              <FileName>rt_vsnprintf_tiny.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\Libraries\rttherad_libraries\src\klibc\rt_vsnprintf_tiny.c</FilePath>
+            </File>
+            <File>
+              <FileName>rt_vsscanf.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\Libraries\rttherad_libraries\src\klibc\rt_vsscanf.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>
@@ -1850,9 +1880,29 @@
               <FilePath>..\..\Libraries\rttherad_libraries\include\rtdbg.h</FilePath>
             </File>
             <File>
-              <FileName>rtdebug.h</FileName>
+              <FileName>rtatomic.h</FileName>
               <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\include\rtdebug.h</FilePath>
+              <FilePath>..\..\Libraries\rttherad_libraries\include\rtatomic.h</FilePath>
+            </File>
+            <File>
+              <FileName>rtcompiler.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\Libraries\rttherad_libraries\include\rtcompiler.h</FilePath>
+            </File>
+            <File>
+              <FileName>rtklibc.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\Libraries\rttherad_libraries\include\rtklibc.h</FilePath>
+            </File>
+            <File>
+              <FileName>rtsched.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\Libraries\rttherad_libraries\include\rtsched.h</FilePath>
+            </File>
+            <File>
+              <FileName>rttypes.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\Libraries\rttherad_libraries\include\rttypes.h</FilePath>
             </File>
             <File>
               <FileName>rtdef.h</FileName>
@@ -1863,11 +1913,6 @@
               <FileName>rthw.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\..\Libraries\rttherad_libraries\include\rthw.h</FilePath>
-            </File>
-            <File>
-              <FileName>rtlibc.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\include\rtlibc.h</FilePath>
             </File>
             <File>
               <FileName>rtm.h</FileName>
@@ -1885,49 +1930,19 @@
               <FilePath>..\..\Libraries\rttherad_libraries\include\rtthread.h</FilePath>
             </File>
             <File>
-              <FileName>libc_dirent.h</FileName>
+              <FileName>kerrno.h</FileName>
               <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\include\libc\libc_dirent.h</FilePath>
+              <FilePath>..\..\Libraries\rttherad_libraries\include\klibc\kerrno.h</FilePath>
             </File>
             <File>
-              <FileName>libc_errno.h</FileName>
+              <FileName>kstdio.h</FileName>
               <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\include\libc\libc_errno.h</FilePath>
+              <FilePath>..\..\Libraries\rttherad_libraries\include\klibc\kstdio.h</FilePath>
             </File>
             <File>
-              <FileName>libc_fcntl.h</FileName>
+              <FileName>kstring.h</FileName>
               <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\include\libc\libc_fcntl.h</FilePath>
-            </File>
-            <File>
-              <FileName>libc_fdset.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\include\libc\libc_fdset.h</FilePath>
-            </File>
-            <File>
-              <FileName>libc_ioctl.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\include\libc\libc_ioctl.h</FilePath>
-            </File>
-            <File>
-              <FileName>libc_limits.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\include\libc\libc_limits.h</FilePath>
-            </File>
-            <File>
-              <FileName>libc_signal.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\include\libc\libc_signal.h</FilePath>
-            </File>
-            <File>
-              <FileName>libc_stat.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\include\libc\libc_stat.h</FilePath>
-            </File>
-            <File>
-              <FileName>libc_stdio.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\include\libc\libc_stdio.h</FilePath>
+              <FilePath>..\..\Libraries\rttherad_libraries\include\klibc\kstring.h</FilePath>
             </File>
           </Files>
         </Group>
@@ -1965,99 +1980,14 @@
               <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh.h</FilePath>
             </File>
             <File>
-              <FileName>finsh_api.h</FileName>
+              <FileName>msh_parse.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\msh_parse.c</FilePath>
+            </File>
+            <File>
+              <FileName>msh_parse.h</FileName>
               <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_api.h</FilePath>
-            </File>
-            <File>
-              <FileName>finsh_compiler.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_compiler.c</FilePath>
-            </File>
-            <File>
-              <FileName>finsh_error.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_error.c</FilePath>
-            </File>
-            <File>
-              <FileName>finsh_error.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_error.h</FilePath>
-            </File>
-            <File>
-              <FileName>finsh_heap.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_heap.c</FilePath>
-            </File>
-            <File>
-              <FileName>finsh_heap.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_heap.h</FilePath>
-            </File>
-            <File>
-              <FileName>finsh_init.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_init.c</FilePath>
-            </File>
-            <File>
-              <FileName>finsh_node.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_node.c</FilePath>
-            </File>
-            <File>
-              <FileName>finsh_node.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_node.h</FilePath>
-            </File>
-            <File>
-              <FileName>finsh_ops.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_ops.c</FilePath>
-            </File>
-            <File>
-              <FileName>finsh_ops.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_ops.h</FilePath>
-            </File>
-            <File>
-              <FileName>finsh_parser.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_parser.c</FilePath>
-            </File>
-            <File>
-              <FileName>finsh_parser.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_parser.h</FilePath>
-            </File>
-            <File>
-              <FileName>finsh_token.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_token.c</FilePath>
-            </File>
-            <File>
-              <FileName>finsh_token.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_token.h</FilePath>
-            </File>
-            <File>
-              <FileName>finsh_var.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_var.c</FilePath>
-            </File>
-            <File>
-              <FileName>finsh_var.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_var.h</FilePath>
-            </File>
-            <File>
-              <FileName>finsh_vm.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_vm.c</FilePath>
-            </File>
-            <File>
-              <FileName>finsh_vm.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\finsh_vm.h</FilePath>
+              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\msh_parse.h</FilePath>
             </File>
             <File>
               <FileName>msh.c</FileName>
@@ -2083,11 +2013,6 @@
               <FileName>shell.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\shell.h</FilePath>
-            </File>
-            <File>
-              <FileName>symbol.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Libraries\rttherad_libraries\components\finsh\symbol.c</FilePath>
             </File>
           </Files>
         </Group>

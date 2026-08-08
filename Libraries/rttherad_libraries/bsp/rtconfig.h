@@ -14,15 +14,18 @@
 #define GLOBAL_DEBUG_ENABLE 1
 
 #define RT_NAME_MAX 8
-#define RT_ALIGN_SIZE 4	
+#define RT_CPUS_NR 1
+#define RT_ALIGN_SIZE 4
 #define RT_THREAD_PRIORITY_32
 #define RT_THREAD_PRIORITY_MAX 32
+#define RT_BACKTRACE_LEVEL_MAX_NR 32
 #define RT_TICK_PER_SECOND 1000
 #define RT_USING_OVERFLOW_CHECK
 #define RT_USING_HOOK
+#define RT_HOOK_USING_FUNC_PTR
 #define RT_USING_IDLE_HOOK
 #define RT_IDLE_HOOK_LIST_SIZE 4
-#define IDLE_THREAD_STACK_SIZE 256
+#define IDLE_THREAD_STACK_SIZE 1024
 #if GLOBAL_DEBUG_ENABLE
 #define RT_DEBUG
 #define RT_DEBUG_COLOR
@@ -51,13 +54,13 @@
 #endif
 #define RT_CONSOLEBUF_SIZE 128
 #define RT_CONSOLE_DEVICE_NAME "uart1"
-#define RT_VER_NUM 0x40001
+#define RT_VER_NUM 0x50202
 
 /* RT-Thread Components */
 
 #define RT_USING_COMPONENTS_INIT
 #define RT_USING_USER_MAIN
-#define RT_MAIN_THREAD_STACK_SIZE 98304 // v30.1-link-fix-retry: 16K 不够 v30_search_state_plan 7 步递归 (5 箱决赛 5 推 + 2 炸 = 7 步 * 10KB/层 = 70KB > 16K 栈溢出 HardFault); 16K -> 96K 装下 70KB 留 26KB 余量, scf Stack_Size 同步 0x4000 -> 0x18000
+#define RT_MAIN_THREAD_STACK_SIZE 16384 // 2026-08-07 5.2.2 升级后实测: 求解器已移出 main 线程(独立 solver 线程 64KB), main() 峰值栈仅 ~1.6KB (list_thread), 96KB 是 v30 求解器递归(70KB)历史遗留 -> 16KB 留 10 倍余量, 释放 80KB DTCM 回默认堆
 #define RT_MAIN_THREAD_PRIORITY 19
 
 /* C++ features */
@@ -71,7 +74,9 @@
 #define FINSH_USING_SYMTAB
 #define FINSH_USING_DESCRIPTION
 #define FINSH_THREAD_PRIORITY 21
-#define FINSH_THREAD_STACK_SIZE 49152 // v30-tshell-stack-fix: 4K 不够 v30_search_state_plan 7 步真递归 (tshell 线程跑 sdbg_v30_*, 不在 main 线程), 4K -> 48K 装 7 步 49-56K 紧, push_candidates[10] 改 static 同步省 2.7K/层; B-紧 (.bss 余 ~5K)
+// 2026-08-07 5.2.2 升级后: tshell 48KB 是 v30 历史(tshell 跑求解器深递归, 函数已移除), sdbg 命令现为浅栈(实测峰值 ~0.5KB)。
+// 固定 8KB: SDBG 开/关均够(16 倍余量), 避免双开关切换麻烦; 比赛仅需 maps.h SDBG_ENABLED=0
+#define FINSH_THREAD_STACK_SIZE 8192
 #define FINSH_CMD_SIZE 80
 #define FINSH_USING_MSH
 #define FINSH_USING_MSH_DEFAULT
