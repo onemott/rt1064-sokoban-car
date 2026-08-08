@@ -165,24 +165,6 @@
 #error "DIAGONAL_MOVE_ENABLED 只支持 0 或 1。"
 #endif
 
-/* Semantic 观察路径边移动边转向总开关。
- *   0 = 保留到观察点后再串行 TURN 的既有行为。
- *   1 = 在最终物理 MOVE run 中选择最长的段前 ABS 锚定段，平移期间提前执行
- *       观察朝向 TURN；到观察点后仍用原 TURN 做残差收口。
- *
- * 纯里程计转折旁路、PUSH/EXPLODE、Classic、返航和非观察移动不参与。
- * 这是结构性执行路径开关；并发 TURN 的独立限速见 motion_parameter_defaults.h。
- */
-#ifdef SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
-#error "SEMANTIC_OBSERVE_MOVE_TURN_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
-#endif
-#define SEMANTIC_OBSERVE_MOVE_TURN_ENABLED  (0)
-
-#if (SEMANTIC_OBSERVE_MOVE_TURN_ENABLED != 0) && \
-    (SEMANTIC_OBSERVE_MOVE_TURN_ENABLED != 1)
-#error "SEMANTIC_OBSERVE_MOVE_TURN_ENABLED 只支持 0 或 1。"
-#endif
-
 /* 四路驱动电流 ADC 总开关。
  *   0 = 不初始化 ADC 引脚、不执行周期采样、不刷新报警页 ADC 两行；
  *   1 = 初始化 LF/RF/LB/RB 四路 ADC，并在报警页周期显示原始值。

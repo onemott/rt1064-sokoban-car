@@ -757,11 +757,6 @@ int motion_global_to_body_planar(float global_x, float global_y,
 //   约束有效 MaxO；不改写当前固件的 live tMO，退出时恢复门控状态。
 //   NORMAL/DUCT 数值与 active alias 统一见 motion_parameter_defaults.h。
 #define ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT  MOTION_ACTIVE_ANGLE_PID_TURN_RUNTIME_MAXO
-#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
-/* 观察 MOVE 内并发 TURN 使用独立限速，不改 standalone TURN 或 PWA live tMO。 */
-#define ANGLE_PID_OBSERVE_MOVE_TURN_RUNTIME_MAXO_LIMIT \
-    MOTION_ACTIVE_ANGLE_PID_OBSERVE_MOVE_TURN_MAXO
-#endif
 extern volatile int g_motion_angle_pid_mode;
 void motion_angle_pid_set_mode(int mode);
 int motion_angle_pid_get_mode(void);
@@ -809,12 +804,6 @@ MoveResult move_to_grid(int row, int col);
 MoveResult move_to_grid_visual_guided(int target_row_1based, int target_col_1based);
 // 浮点网格版视觉引导：用于返航等需要直接对偏移后终点闭环的场景。
 MoveResult move_to_grid_visual_guided_float(float target_row_1based, float target_col_1based);
-#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
-/* 请求只会在正常视觉段完成段前 ABS 锚定后激活；finish 返回本次是否真正激活。 */
-int motion_observe_move_turn_request(float target_physical_angle_deg,
-                                     float heading_bias_adjust_deg);
-int motion_observe_move_turn_finish(void);
-#endif
 #if ODOM_ONLY_MOTION_ENABLED || VIS_GUIDE_TEMP_FAIL_OPEN_MODE
 // 纯里程计浮点格点闭环：不读取/请求视觉，只复用当前位姿估计和位置环。
 MoveResult move_to_grid_odom_only_float(float target_row_1based, float target_col_1based);

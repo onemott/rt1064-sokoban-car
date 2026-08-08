@@ -228,13 +228,6 @@ float SysAngleTurnFinePID_MaxO = MOTION_ACTIVE_ANGLE_PID_FINE_MAXO;
 uint8 SysAnglePID_flag = 0;
 volatile int g_motion_angle_pid_mode = ANGLE_PID_DEFAULT_MODE;
 static volatile int s_motion_angle_turn_runtime_limit_enabled = 0;
-#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
-static volatile uint8_t s_observe_move_turn_requested = 0u;
-static volatile uint8_t s_observe_move_turn_active = 0u;
-static volatile uint8_t s_observe_move_turn_activated = 0u;
-static float s_observe_move_turn_target_deg = 0.0f;
-static float s_observe_move_turn_heading_bias_deg = 0.0f;
-#endif
 float AngleSetpoint = 0.0f; // 由 IMU 初始化 (zf_device_imu963ra.c)
 
 // Mecanum State
@@ -2329,28 +2322,6 @@ static void apply_mecanum_kinematics(float vx, float vy, float omega)
     float w_rl = (vx + vy - sumL * omega) / WHEEL_RADIUS; // 左后轮 (rad/s)
     float w_rr = (vx - vy + sumL * omega) / WHEEL_RADIUS; // 右后轮 (rad/s)
 
-#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
-    if (s_observe_move_turn_active) {
-        float rpm_fl = w_fl * GEAR_RATIO;
-        float rpm_fr = w_fr * GEAR_RATIO;
-        float rpm_rl = w_rl * GEAR_RATIO;
-        float rpm_rr = w_rr * GEAR_RATIO;
-        float peak_rpm = fabsf(rpm_fl);
-        float scale = 1.0f;
-
-        if (fabsf(rpm_fr) > peak_rpm) peak_rpm = fabsf(rpm_fr);
-        if (fabsf(rpm_rl) > peak_rpm) peak_rpm = fabsf(rpm_rl);
-        if (fabsf(rpm_rr) > peak_rpm) peak_rpm = fabsf(rpm_rr);
-        if (peak_rpm > MAX_WHEEL_RPM && peak_rpm > 0.0f) {
-            scale = MAX_WHEEL_RPM / peak_rpm;
-            w_fl *= scale;
-            w_fr *= scale;
-            w_rl *= scale;
-            w_rr *= scale;
-        }
-    }
-#endif
-
     // 2. Apply to Motors
     // Motor Gear: 14T, Wheel Gear: 70T → Gear Ratio = 70/14 = 5.0
     // Motor Speed = Wheel Speed × 5.0
@@ -2557,74 +2528,6 @@ int motion_angle_turn_runtime_limit_set(int enabled)
     return previous;
 }
 
-#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
-int motion_observe_move_turn_request(float target_physical_angle_deg,
-                                     float heading_bias_adjust_deg)
-{
-    rt_base_t level;
-
-    if (isnan(target_physical_angle_deg) || isinf(target_physical_angle_deg) ||
-        isnan(heading_bias_adjust_deg) || isinf(heading_bias_adjust_deg)) {
-        return 0;
-    }
-
-    level = rt_hw_interrupt_disable();
-    s_observe_move_turn_target_deg = target_physical_angle_deg;
-    s_observe_move_turn_heading_bias_deg = heading_bias_adjust_deg;
-    s_observe_move_turn_requested = 1u;
-    s_observe_move_turn_active = 0u;
-    s_observe_move_turn_activated = 0u;
-    rt_hw_interrupt_enable(level);
-    return 1;
-}
-
-static int motion_observe_move_turn_activate_if_requested(void)
-{
-    rt_base_t level = rt_hw_interrupt_disable();
-    int activated = 0;
-
-    if (s_observe_move_turn_requested && !s_observe_move_turn_active) {
-        current_angle += s_observe_move_turn_heading_bias_deg;
-        AngleSetpoint = s_observe_move_turn_target_deg;
-        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_TURN);
-        SysAnglePID_flag = 1;
-        s_observe_move_turn_active = 1u;
-        s_observe_move_turn_activated = 1u;
-        activated = 1;
-    }
-    rt_hw_interrupt_enable(level);
-    return activated;
-}
-
-static void motion_observe_move_turn_deactivate(void)
-{
-    rt_base_t level = rt_hw_interrupt_disable();
-
-    if (s_observe_move_turn_active) {
-        s_observe_move_turn_active = 0u;
-        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
-    }
-    rt_hw_interrupt_enable(level);
-}
-
-int motion_observe_move_turn_finish(void)
-{
-    rt_base_t level = rt_hw_interrupt_disable();
-    int activated = s_observe_move_turn_activated ? 1 : 0;
-
-    if (s_observe_move_turn_active) {
-        s_observe_move_turn_active = 0u;
-        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
-    }
-    s_observe_move_turn_requested = 0u;
-    s_observe_move_turn_activated = 0u;
-    s_observe_move_turn_target_deg = 0.0f;
-    s_observe_move_turn_heading_bias_deg = 0.0f;
-    rt_hw_interrupt_enable(level);
-    return activated;
-}
-#endif
-
 float motion_gyro_z_dps_get(void)
 {
 #if IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU1_ONLY
@@ -2825,14 +2728,7 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
         pid->Kp = use_fine ? SysAngleTurnFinePID_kp : SysAngleTurnPID_kp;
         pid->Ki = use_fine ? SysAngleTurnFinePID_ki : SysAngleTurnPID_ki;
         pid->Kd = use_fine ? SysAngleTurnFinePID_kd : SysAngleTurnPID_kd;
-        if (
-#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
-            s_observe_move_turn_active &&
-            max_out > ANGLE_PID_OBSERVE_MOVE_TURN_RUNTIME_MAXO_LIMIT) {
-            max_out = ANGLE_PID_OBSERVE_MOVE_TURN_RUNTIME_MAXO_LIMIT;
-        } else if (
-#endif
-            s_motion_angle_turn_runtime_limit_enabled &&
+        if (s_motion_angle_turn_runtime_limit_enabled &&
             max_out > ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT) {
             max_out = ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT;
         }
@@ -3421,13 +3317,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
 
                     joystick_vel.vx = r_v_fwd;
                     joystick_vel.vy = r_v_left;
-#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
-                    motion_angle_pid_set_mode(s_observe_move_turn_active
-                                              ? MOTION_ANGLE_PID_MODE_TURN
-                                              : MOTION_ANGLE_PID_MODE_HOLD);
-#else
                     motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
-#endif
                     SysAnglePID_flag = 1;
                     joystick_vel.omega = 0.0f;
                     if (last_cmd_log_tick == 0 || (current_tick - last_cmd_log_tick) >= 200) {
@@ -4281,9 +4171,6 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 }
             }
 
-#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
-            int observe_move_turn_active = motion_observe_move_turn_activate_if_requested();
-#endif
             pose_observer_reset(abs_x_cm, abs_y_cm, current_angle);
             {
                 char abs_x_buf[12];
@@ -4311,11 +4198,6 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 0u,
                 "vis_guide_seg"
             );
-#if SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
-            if (observe_move_turn_active) {
-                motion_observe_move_turn_deactivate();
-            }
-#endif
 
             LOG_I("[VIS_GUIDE] seg%d: seg_result=%s\n",
                        current_segment_index, move_result_name(seg_result));
