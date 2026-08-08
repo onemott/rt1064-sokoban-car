@@ -1005,7 +1005,7 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("segment_touches_expanded_corner_interior", planner)
         self.assertNotIn("diagonal_segment_clear", planner)
 
-    def test_any_angle_route_score_is_turns_then_length_then_segments(self):
+    def test_any_angle_route_score_is_physical_segments_then_stable_length(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
@@ -1020,12 +1020,229 @@ class CaptureTests(unittest.TestCase):
         )
         self.assertIsNotNone(comparator)
         body = comparator.group(0)
-        turns = body.index("lhs.turns")
-        length = body.index("lhs.length_cm")
-        segments = body.index("lhs.segments")
-        self.assertLess(turns, length)
-        self.assertLess(length, segments)
+        physical_segments = body.index("lhs.physical_segments")
+        length = body.index("stable_length_key(lhs.length_cm)")
+        waypoints = body.index("lhs.waypoint_count")
+        self.assertLess(physical_segments, length)
+        self.assertLess(length, waypoints)
+        self.assertNotIn("lhs.turns", planner)
+        self.assertNotIn("lhs.segments", planner)
         self.assertIn("same_travel_direction", planner)
+
+    def test_any_angle_physical_segment_model_matches_executor_boundaries(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        planner = extract_cpp_function(
+            source, "bool SemanticSolver::safe_any_angle_rebuild_move_runs"
+        )
+
+        self.assertIn("extend_physical_score", planner)
+        self.assertIn("force_new_segment", planner)
+        self.assertIn("continuation_dir", planner)
+        self.assertIn("selection_score", planner)
+        self.assertIn("mandatory_boundary ? 1u : 0u", planner)
+        self.assertIn("pending_observation(sim_player) ? 1u : 0u", planner)
+        self.assertIn("same_direction_restart", planner)
+        self.assertIn("!visible[u * node_count + w]", planner)
+        self.assertIn("interval_stop_after[old_size] = 1u", planner)
+        self.assertRegex(
+            planner,
+            r"extend_physical_score\s*\(\s*selection_score\s*,\s*last_dir\s*,"
+            r"\s*continuation_dir\s*,\s*false\s*,\s*false\s*\)",
+        )
+
+    def test_any_angle_collinear_waypoints_are_safely_compressed(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        planner = extract_cpp_function(
+            source, "bool SemanticSolver::safe_any_angle_rebuild_move_runs"
+        )
+
+        self.assertIn("append_compressed_path", planner)
+        self.assertIn("path_links[current_link].stop_after", planner)
+        self.assertIn("same_travel_direction(prefix_dir, suffix_dir)", planner)
+        self.assertIn("swept_move_segment_clear(emitted_from, next_waypoint)", planner)
+        self.assertIn(
+            "!segment_crosses_pending_observation(emitted_from, next_waypoint)",
+            planner,
+        )
+
+    def test_any_angle_executor_groups_only_exact_collinear_diagonal_legs(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        executor = extract_cpp_function(
+            source, "bool SemanticSolver::execute_plan_step_by_step"
+        )
+
+        self.assertIn("exact_segment_direction", executor)
+        self.assertIn("point run_dir = exact_segment_direction", executor)
+        self.assertIn("point next_dir = exact_segment_direction", executor)
+        self.assertNotIn("if (run_dr != 0 && run_dc != 0) break;", executor)
+
+    def test_same_direction_terminal_move_and_push_share_one_physical_command(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        executor = extract_cpp_function(
+            source, "bool SemanticSolver::execute_plan_step_by_step"
+        )
+
+        self.assertIn("final_move_push_merge[i] = 1u", executor)
+        self.assertRegex(
+            executor,
+            r"(?s)point\s+move_dir\s*=.*?point\s+push_dir\s*=.*?"
+            r"move_dir\s*==\s*push_dir.*?final_move_push_merge\[i\]\s*=\s*1u",
+        )
+        self.assertIn(
+            "state_target_pos = merged_with_push ? effective_action.player_to : action.pos",
+            executor,
+        )
+        self.assertIn(
+            "const Action& motion_action = is_straight_run_start\n"
+            "                                    ? plan[run_end_index]",
+            executor,
+        )
+        self.assertRegex(
+            executor,
+            r"(?s)semantic_execute_visual_guided_float\s*\(.*?"
+            r"motion_action\.type\s*==\s*ActionType::PUSH.*?\?\s*1u\s*:\s*0u",
+        )
+
+    def test_physical_segment_priority_accepts_small_detour_and_stable_equal_length(self):
+        def score_better(lhs, rhs):
+            lhs_segments, lhs_length, lhs_waypoints = lhs
+            rhs_segments, rhs_length, rhs_waypoints = rhs
+            if lhs_segments != rhs_segments:
+                return lhs_segments < rhs_segments
+            lhs_length_key = round(lhs_length * 1000.0)
+            rhs_length_key = round(rhs_length * 1000.0)
+            if lhs_length_key != rhs_length_key:
+                return lhs_length_key < rhs_length_key
+            return lhs_waypoints < rhs_waypoints
+
+        # One physical command may be slightly longer than a route that stops
+        # and restarts; the executable segment count is deliberately primary.
+        self.assertTrue(score_better((1, 29.0, 1), (2, 28.284, 2)))
+
+        # A direct diagonal and the same line split at an integer waypoint are
+        # equal-distance routes. Tiny accumulation noise must not let the split
+        # route beat the direct `(6,13) -> (5,14)` family.
+        direct = (1, 56.568542, 1)
+        split = (1, 28.284272 + 28.284270, 2)
+        self.assertTrue(score_better(direct, split))
+
+    def test_wall_box_target_layout_prefers_four_executable_runs(self):
+        def segment_clear(start, end, obstacles):
+            def intersects_open_expanded_cell(obstacle):
+                t_enter, t_exit = 0.0, 1.0
+                for origin, delta, center in (
+                    (start[0], end[0] - start[0], obstacle[0]),
+                    (start[1], end[1] - start[1], obstacle[1]),
+                ):
+                    lower, upper = center - 1.0, center + 1.0
+                    if delta == 0.0:
+                        if not lower < origin < upper:
+                            return False
+                        continue
+                    a = (lower - origin) / delta
+                    b = (upper - origin) / delta
+                    if a > b:
+                        a, b = b, a
+                    t_enter = max(t_enter, a)
+                    t_exit = min(t_exit, b)
+                    if not t_enter < t_exit:
+                        return False
+                return max(t_enter, 0.0) < min(t_exit, 1.0)
+
+            def touches_expanded_corner_interior(obstacle):
+                dr = end[0] - start[0]
+                dc = end[1] - start[1]
+                if dr == 0 or dc == 0:
+                    return False
+                t_enter, t_exit = 0.0, 1.0
+                for origin, delta, center in (
+                    (start[0], dr, obstacle[0]),
+                    (start[1], dc, obstacle[1]),
+                ):
+                    a = (center - 1.0 - origin) / delta
+                    b = (center + 1.0 - origin) / delta
+                    if a > b:
+                        a, b = b, a
+                    t_enter = max(t_enter, a)
+                    t_exit = min(t_exit, b)
+                    if t_enter > t_exit:
+                        return False
+                lo = max(t_enter, 0.0)
+                hi = min(t_exit, 1.0)
+                return (0.0 < lo < 1.0) or (0.0 < hi < 1.0)
+
+            return all(
+                not intersects_open_expanded_cell(obstacle)
+                and not touches_expanded_corner_interior(obstacle)
+                for obstacle in obstacles
+            )
+
+        wall = (5, 13)
+        box = (6, 14)
+        targets = {(5, 12), (4, 14)}
+        obstacles = {wall, box}
+        self.assertTrue(targets.isdisjoint(obstacles))
+
+        expected = [(6, 13), (6, 12), (4, 12), (4, 14), (5, 14)]
+        push_player_to = (6, 14)
+        self.assertTrue(
+            all(
+                segment_clear(start, end, obstacles)
+                for start, end in zip(expected, expected[1:])
+            )
+        )
+        self.assertEqual(
+            [
+                (
+                    0 if end[0] == start[0] else (1 if end[0] > start[0] else -1),
+                    0 if end[1] == start[1] else (1 if end[1] > start[1] else -1),
+                )
+                for start, end in zip(expected, expected[1:])
+            ],
+            [(0, -1), (-1, 0), (0, 1), (1, 0)],
+        )
+
+        # The old diagonal chain hides a wall-corner touch by making the
+        # tangent point an edge endpoint. It therefore needs a real stop and
+        # is five physical segments including the final axial PUSH run.
+        diagonal_split = [(6, 10), (5, 11), (4, 12), (2, 14)]
+        self.assertTrue(
+            all(
+                segment_clear(start, end, obstacles)
+                for start, end in zip(diagonal_split, diagonal_split[1:])
+            )
+        )
+        self.assertFalse(segment_clear((6, 10), (2, 14), obstacles))
+        # The final MOVE into the push stance and the PUSH have the same down
+        # direction. They are one physical command: (4,14)->(5,14)->(6,14).
+        logical_directions = [
+            (
+                0 if end[0] == start[0] else (1 if end[0] > start[0] else -1),
+                0 if end[1] == start[1] else (1 if end[1] > start[1] else -1),
+            )
+            for start, end in zip(expected, expected[1:])
+        ]
+        final_push_direction = (
+            push_player_to[0] - expected[-1][0],
+            push_player_to[1] - expected[-1][1],
+        )
+        self.assertEqual(logical_directions[-1], final_push_direction)
+        physical_directions = logical_directions + [final_push_direction]
+        expected_physical_segments = 1 + sum(
+            previous != current
+            for previous, current in zip(physical_directions, physical_directions[1:])
+        )
+        self.assertEqual(expected_physical_segments, 4)
+        split_diagonal_physical_segments = 5
+        self.assertLess(expected_physical_segments, split_diagonal_physical_segments)
 
     def test_any_angle_required_stops_keep_a_global_direction_frontier(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(

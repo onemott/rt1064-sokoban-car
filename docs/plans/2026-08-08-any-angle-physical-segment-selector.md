@@ -4,7 +4,7 @@
 
 **Goal:** Make `DIAGONAL_MOVE_ENABLED=1` rank safe routes by executable physical segments first and travel distance second, while preserving every collision, corner-clearance, and mandatory-observation-stop boundary.
 
-**Architecture:** Keep the existing dynamic obstacle replay and visibility graph in `safe_any_angle_rebuild_move_runs()`, but replace geometric turn counting with a physical-segment score that matches `execute_plan_step_by_step()`. A physical segment continues only across collinear same-direction MOVE edges without `SAFE_ANY_ANGLE_STOP_AFTER`; the next PUSH direction participates in terminal scoring. Reconstructed MOVE waypoints are compressed only across those safe boundaries and the replacement segment is swept again before emission.
+**Architecture:** Keep the existing dynamic obstacle replay and visibility graph in `safe_any_angle_rebuild_move_runs()`, but replace geometric turn counting with a physical-segment score that matches `execute_plan_step_by_step()`. A physical segment continues only across collinear same-direction MOVE edges without `SAFE_ANY_ANGLE_STOP_AFTER`; the next PUSH direction participates in terminal scoring and a same-direction terminal MOVE -> PUSH is emitted as one physical command. Reconstructed MOVE waypoints are compressed only across those safe boundaries, and every two-leg replacement is swept again before emission because individually safe collinear legs do not prove their combined chord is safe.
 
 **Tech Stack:** ARMCC-compatible C++ in `semantic_solver_port.cpp`, Python source-contract regression tests, Keil MDK ARMCLANG V6.24.
 
@@ -19,7 +19,7 @@
 
 **Step 2:** Add tests requiring collinear waypoint compression to respect `SAFE_ANY_ANGLE_STOP_AFTER` and to rerun `swept_move_segment_clear()` plus pending-observation crossing checks.
 
-**Step 3:** Add a small pure-Python score model for the `(6,13) -> (5,14)` family, proving fewer executable segments win even when their route is slightly longer and equal-distance split collinear edges do not win by float noise.
+**Step 3:** Add a small pure-Python score model for the `(6,13) -> (5,14)` family, proving fewer executable segments win even when their route is slightly longer, equal-distance split collinear edges do not win by float noise, and `(4,14) -> (5,14) -> PUSH` is one continuous down segment.
 
 **Step 4:** Run `python -m unittest tests.test_fast_solve_verification -v`; expect the new tests to fail against `main@2b58809`.
 
@@ -46,7 +46,7 @@
 
 **Step 2:** Before replacing two legs with one, rerun `swept_move_segment_clear()` and reject any segment crossing a pending observation cell.
 
-**Step 3:** Update the executor's run scanner so a safe diagonal MOVE emitted by the planner remains one physical command; keep axis MOVE/PUSH merge rules and mandatory stop handling unchanged.
+**Step 3:** Update the executor's run scanner so a safe diagonal MOVE emitted by the planner remains one physical command. Require a same-direction terminal MOVE -> PUSH to target the PUSH result in one command, while mandatory observation/approach stops still break runs.
 
 ### Task 4: Verify, document, integrate, and publish
 

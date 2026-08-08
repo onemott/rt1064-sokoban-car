@@ -635,8 +635,9 @@ private:
                                              float proposed_margin_grid) const;
     bool collision_margin_cell_blocked(point cell, point allowed_occupied) const;
 #if DIAGONAL_MOVE_ENABLED
-    /* 统一安全任意角 MOVE 规划：动态回放箱/炸弹/爆破墙状态，以转折数、物理距离、段数
-     * 的字典序重排连续 MOVE；终点贴障碍时保留显式一格轴向接近段。 */
+    /* 统一安全任意角 MOVE 规划：动态回放箱/炸弹/爆破墙状态，以可执行物理段数、
+     * 物理距离、waypoint 数的字典序重排连续 MOVE；终点贴障碍时保留显式一格
+     * 轴向接近段，并把紧随其后的 PUSH 方向纳入终点比较。 */
     bool safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan,
                                           point initial_player,
                                           float final_offset_x,
