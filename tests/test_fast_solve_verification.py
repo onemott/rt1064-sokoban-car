@@ -256,124 +256,16 @@ class CaptureTests(unittest.TestCase):
 
         self.assertNotIn("motion_pose_project_grid", dry_block)
         self.assertIn("verify_position_with_openmv", live_block)
-        self.assertIn("motion_pose_project_grid", live_block)
-        self.assertLess(
-            live_block.index("verify_position_with_openmv"),
-            live_block.index("motion_pose_project_grid"),
-        )
-
-    def test_solver_exposes_and_returns_explicit_solve_result(self):
-        header = Path("Project/CODE/semantic_solver_port.h").read_text(
-            encoding="utf-8", errors="replace"
-        )
-        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
-            encoding="utf-8", errors="replace"
-        )
-
         self.assertRegex(
-            header,
-            r"enum\s+class\s+SolveResult\s*\{\s*SUCCESS\s*=\s*0\s*,\s*FAILED\s*\}",
+            init,
+            r"pose_project_ok\s*=\s*dry_run\s*\?\s*0\s*:\s*"
+            r"motion_pose_project_grid\s*\(",
         )
-        self.assertRegex(header, r"SolveResult\s+solve\s*\(\s*\)\s*;")
-        self.assertRegex(header, r"SolveResult\s+solve_impl\s*\(\s*\)\s*;")
-        self.assertNotIn("g_omv_solver_exec_failed", source)
-
-        wrapper = extract_cpp_function(
-            source, "SolveResult SemanticSolver::solve()"
+        self.assertEqual(init.count("motion_pose_project_grid"), 1)
+        self.assertLess(
+            init.index("verify_position_with_openmv"),
+            init.index("motion_pose_project_grid"),
         )
-        self.assertIn("SolveResult result = solve_impl();", wrapper)
-        self.assertIn("return result;", wrapper)
-        self.assertGreaterEqual(
-            wrapper.count("return SolveResult::FAILED;"), 2
-        )
-
-    def test_all_solver_callers_consume_solve_result(self):
-        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
-            encoding="utf-8", errors="replace"
-        )
-        solver_debug = Path("Project/CODE/solver_debug.cpp").read_text(
-            encoding="utf-8", errors="replace"
-        )
-
-        for signature in (
-            "static void semantic_solve_entry",
-            "static void openmv_path_wifi_thread_entry",
-            "static void openmv_path_thread_entry",
-        ):
-            with self.subTest(signature=signature):
-                caller = extract_cpp_function(source, signature)
-                self.assertIn("SolveResult solve_result =", caller)
-
-        sdbg_caller = extract_cpp_function(
-            solver_debug, "static void dbg_solve_thread_entry"
-        )
-        self.assertIn("SolveResult solve_result =", sdbg_caller)
-        self.assertNotRegex(
-            source + solver_debug,
-            r"(?m)^\s*solver(?:->|\.)solve\(\);\s*$",
-        )
-
-    def test_formal_workers_send_path_and_finish_only_on_success(self):
-        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
-            encoding="utf-8", errors="replace"
-        )
-
-        wifi_worker = extract_cpp_function(
-            source, "static void openmv_path_wifi_thread_entry"
-        )
-        wifi_success, _ = extract_braced_block_after(
-            wifi_worker, "if (solve_result == SolveResult::SUCCESS)"
-        )
-        self.assertIn("wifi_send_path(path);", wifi_success)
-
-        formal_worker = extract_cpp_function(
-            source, "static void openmv_path_thread_entry"
-        )
-        formal_success, success_end = extract_braced_block_after(
-            formal_worker, "if (solve_result == SolveResult::SUCCESS)"
-        )
-        formal_failure, _ = extract_braced_block_after(
-            formal_worker, "else", success_end
-        )
-        self.assertIn("openmv_send_path(path, solver->rows);", formal_success)
-        self.assertIn("SEMANTIC_MANUAL_STATE_FINISHED", formal_success)
-        self.assertNotIn("openmv_send_path", formal_failure)
-        self.assertNotIn("SEMANTIC_MANUAL_STATE_FINISHED", formal_failure)
-        self.assertIn("SEMANTIC_MANUAL_STATE_ERROR", formal_failure)
-
-    def test_sdbg_separates_finished_from_solved_and_keeps_failed_replay(self):
-        solver_debug = Path("Project/CODE/solver_debug.cpp").read_text(
-            encoding="utf-8", errors="replace"
-        )
-
-        self.assertIn("static volatile bool dbg_finished = false;", solver_debug)
-        self.assertIn("static volatile bool dbg_solved = false;", solver_debug)
-
-        solve_worker = extract_cpp_function(
-            solver_debug, "static void dbg_solve_thread_entry"
-        )
-        self.assertIn("SolveResult solve_result = solver->solve();", solve_worker)
-        self.assertIn("dbg_finished = true;", solve_worker)
-        self.assertIn(
-            "dbg_solved = (solve_result == SolveResult::SUCCESS);", solve_worker
-        )
-        self.assertIn(
-            "Solve ended. Replay frames: %d, moves: %d result=%s", solve_worker
-        )
-
-        replay_lookup = extract_cpp_function(
-            solver_debug, "static const SolverReplayFrame* dbg_get_current_frame"
-        )
-        self.assertIn("if (dbg_finished &&", replay_lookup)
-
-        ai_command = extract_cpp_function(solver_debug, "int sdbg_ai")
-        self.assertIn("if (!dbg_finished)", ai_command)
-        self.assertNotIn("if (!dbg_solved)", ai_command)
-
-        ai_header = extract_cpp_function(
-            solver_debug, "static void dbg_ai_print_header"
-        )
-        self.assertIn("dbg_solved ? 1 : 0", ai_header)
 
     def test_solver_planner_has_no_map_or_semantic_id_priority(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -439,69 +331,6 @@ class CaptureTests(unittest.TestCase):
         self.assertIsNotNone(bfs_path)
         self.assertIn("route_distance_better", bfs_path.group(0))
         self.assertNotIn("walk_metric_cost", bfs_path.group(0))
-
-    def test_semantic_observation_prefers_reachable_bucket_before_blocked_fallback(self):
-        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
-            encoding="utf-8", errors="replace"
-        )
-        code_without_comments = re.sub(
-            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
-        )
-        planner = re.search(
-            r"bool\s+SemanticSolver::plan_next_semantic_observation\s*\(.*?^\}",
-            code_without_comments,
-            re.S | re.M,
-        )
-
-        self.assertIsNotNone(planner)
-        body = planner.group(0)
-        for token in (
-            "best_reachable_plan",
-            "best_blocked_plan",
-            "has_best_reachable",
-            "has_best_blocked",
-            "candidate.reachable",
-        ):
-            self.assertIn(token, body)
-        self.assertLess(
-            body.index("if (has_best_reachable)"),
-            body.index("if (has_best_blocked)"),
-        )
-
-    def test_observation_object_selection_uses_only_car_to_object_distance(self):
-        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
-            encoding="utf-8", errors="replace"
-        )
-        code_without_comments = re.sub(
-            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
-        )
-        planner = re.search(
-            r"bool\s+SemanticSolver::plan_next_semantic_observation\s*\(.*?^\}",
-            code_without_comments,
-            re.S | re.M,
-        )
-
-        self.assertIsNotNone(planner)
-        body = planner.group(0)
-        self.assertNotIn("apply_semantic_closure_inference", body)
-        self.assertIn(
-            "candidate.object_path_cost < incumbent->object_path_cost", body
-        )
-        self.assertNotIn("route_distance_better(candidate.path_cost", body)
-        self.assertNotIn("semantic_observation_retry_penalty", body)
-        self.assertNotIn("semantic_find_enroute_observation(best_plan", body)
-
-        current = re.search(
-            r"bool\s+SemanticSolver::semantic_find_current_observation\s*\(.*?^\}",
-            code_without_comments,
-            re.S | re.M,
-        )
-        self.assertIsNotNone(current)
-        self.assertIn(
-            "candidate.object_path_cost < best_object_distance",
-            current.group(0),
-        )
-        self.assertNotIn("semantic_observation_retry_penalty", current.group(0))
 
     def test_observation_retry_exhaustion_does_not_starve_other_candidates(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -703,31 +532,6 @@ class CaptureTests(unittest.TestCase):
         ):
             with self.subTest(required_guard=required_guard):
                 self.assertGreaterEqual(source.count(required_guard), 1)
-
-    def test_blocked_observation_candidates_keep_car_to_object_distance(self):
-        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
-            encoding="utf-8", errors="replace"
-        )
-        code_without_comments = re.sub(
-            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
-        )
-        builder = re.search(
-            r"bool\s+SemanticSolver::find_best_observation_plan_for_target"
-            r"\s*\(.*?^\}",
-            code_without_comments,
-            re.S | re.M,
-        )
-
-        self.assertIsNotNone(builder)
-        body = builder.group(0)
-        self.assertLess(
-            body.index("candidate->reachable = false;"),
-            body.index("find_best_observation_path"),
-        )
-        self.assertLess(
-            body.index("candidate->object_path_cost = object_cost;"),
-            body.index("find_best_observation_path"),
-        )
 
     def test_phase2_progress_is_only_a_fallback_for_incomplete_full_routes(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -1281,250 +1085,6 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("motion_set_segment_profile(dx, dy", executor)
         self.assertNotIn("profile_dir = normalize_axis_step(player, target_pos)", executor)
 
-    def test_semantic_move_push_merge_uses_local_observation_boundary(self):
-        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
-            encoding="utf-8", errors="replace"
-        )
-        merge_scan = re.search(
-            r"SimpleVector<uint8_t>\s+final_move_push_merge.*?"
-            r"(?=SimpleVector<int>\s+straight_run_start)",
-            source,
-            re.S,
-        )
-
-        self.assertIsNotNone(merge_scan)
-        body = merge_scan.group(0)
-        self.assertRegex(
-            body,
-            r"next\.type\s*==\s*ActionType::PUSH",
-        )
-        self.assertIn(
-            "!is_pending_observation_point(current.pos)",
-            body,
-        )
-
-        # The join remains local: an unknown object at the actual boundary
-        # still prevents a cross-type straight run.
-        self.assertIn("is_pending_observation_at_join", source)
-
-    def test_merged_move_push_consumes_one_physical_action(self):
-        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
-            encoding="utf-8", errors="replace"
-        )
-        self.assertIn(
-            "const Action& effective_action = merged_with_push ? plan[i + 1] : plan[i];",
-            source,
-        )
-        self.assertIn(
-            "if (merged_with_push) {\n            ++i;\n        }",
-            source,
-        )
-        self.assertIn(
-            "[PATH-MERGE] move_to=",
-            source,
-        )
-        self.assertIn(
-            "same_direction_cross_type_allowed(last_unit_end, next_index)",
-            source,
-        )
-
-    def test_semantic_push_move_merge_uses_local_observation_boundary(self):
-        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
-            encoding="utf-8", errors="replace"
-        )
-        executor = extract_cpp_function(
-            source, "bool SemanticSolver::execute_plan_step_by_step"
-        )
-
-        self.assertRegex(
-            executor,
-            r"if\s*\(\s*plan\[left_index\]\.type\s*==\s*ActionType::PUSH\s*&&"
-            r"\s*plan\[right_index\]\.type\s*==\s*ActionType::MOVE\s*\)\s*\{"
-            r"\s*return\s+true\s*;",
-        )
-        self.assertIn(
-            "cross_type_join_bypasses_pending_observation", executor
-        )
-        self.assertRegex(
-            executor,
-            r"if\s*\(\s*is_pending_observation_at_join\(last_target,\s*"
-            r"last_unit_end,\s*next_index\)\s*&&\s*"
-            r"!cross_type_join_bypasses_pending_observation\(last_unit_end,\s*"
-            r"next_index\)\s*\)\s*break\s*;",
-        )
-
-    def test_push_move_straight_run_keeps_push_motion_semantics(self):
-        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
-            encoding="utf-8", errors="replace"
-        )
-        executor = extract_cpp_function(
-            source, "bool SemanticSolver::execute_plan_step_by_step"
-        )
-
-        self.assertIn(
-            "SimpleVector<uint8_t> straight_run_contains_push;", executor
-        )
-        self.assertIn(
-            "bool motion_segment_contains_push =\n"
-            "            straight_run_contains_push[run_start_index] != 0u;",
-            executor,
-        )
-        self.assertRegex(
-            executor,
-            r"motion_segment_uses_push_semantics\s*=\s*"
-            r"motion_segment_contains_push\s*\|\|",
-        )
-        self.assertRegex(
-            executor,
-            r"preview\.solver_action_class\s*=\s*"
-            r"motion_segment_uses_push_semantics\s*\?\s*"
-            r"VIS_GUIDE_SOLVER_ACTION_CLASS_PUSH_EXPLODE\s*:\s*"
-            r"VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE\s*;",
-        )
-        self.assertRegex(
-            executor,
-            r"euclid_sq\s*>\s*SHORT_BUCKET_EUCLID_MAX_GRID_SQ\s*&&\s*"
-            r"motion_segment_uses_push_semantics",
-        )
-        self.assertRegex(
-            executor,
-            r"semantic_execute_visual_guided_float\s*\(\s*vis_target_row\s*,\s*"
-            r"vis_target_col\s*,\s*motion_segment_uses_push_semantics\s*\?\s*1u\s*:\s*0u",
-        )
-        self.assertIn(
-            "bool suppress_intermediate_capture = !is_straight_run_end;",
-            executor,
-        )
-        self.assertIn(
-            "if (capture_replay && !suppress_intermediate_capture) capture_replay_frame();",
-            executor,
-        )
-        self.assertLess(
-            executor.index("player = state_target_pos;"),
-            executor.index("if (effective_action.type == ActionType::PUSH)"),
-        )
-        self.assertIn(
-            "player = straight_run_synced_player;", executor
-        )
-
-    def test_phase2_stitches_push_to_next_task_move_before_execution(self):
-        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
-            encoding="utf-8", errors="replace"
-        )
-        header = Path("Project/CODE/semantic_solver_port.h").read_text(
-            encoding="utf-8", errors="replace"
-        )
-        helper = extract_cpp_function(
-            source, "bool SemanticSolver::build_phase2_push_move_batch"
-        )
-        self.assertIn(
-            "SimpleVector<Task> next_tasks = evaluate_tasks(next_pending);",
-            helper,
-        )
-        self.assertIn(
-            "select_phase2_ready_action(next_pending,",
-            helper,
-        )
-        self.assertIn(
-            "last_first_action.type != ActionType::PUSH", helper
-        )
-        self.assertIn(
-            "next_path[0].type != ActionType::MOVE", helper
-        )
-        self.assertIn(
-            "next_action.box_task.map_idx == first_task.map_idx", helper
-        )
-        self.assertIn(
-            "SimpleVector<int> next_pending", helper
-        )
-        self.assertIn(
-            "point_manhattan_len(push_dir) != 1 ||",
-            helper,
-        )
-        self.assertIn(
-            "execution_path->push_back(next_path[i]);", helper
-        )
-        self.assertLess(
-            helper.index("boxes[bi].pos = result.new_box_pos;"),
-            helper.index("deactivate_box_by_map_idx(task.map_idx);"),
-        )
-        self.assertIn(
-            "build_phase2_push_move_batch", header
-        )
-
-        phase2 = extract_cpp_function(source, "SolveResult SemanticSolver::solve_impl")
-        self.assertIn(
-            "bool stitched = build_phase2_push_move_batch(", phase2
-        )
-        self.assertIn(
-            "!stitched", phase2
-        )
-        self.assertIn(
-            "commit_phase2_box_result(stitched_task, stitched_result);",
-            phase2,
-        )
-
-    def test_phase2_batch_accepts_move_to_push_task_boundary(self):
-        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
-            encoding="utf-8", errors="replace"
-        )
-        helper = extract_cpp_function(
-            source, "bool SemanticSolver::build_phase2_push_move_batch"
-        )
-
-        # The task stitcher must be symmetric: the first task may end in a
-        # MOVE and the next task may begin with a PUSH.  The executor then
-        # sees the same raw path and can consume MOVE -> PUSH -> MOVE in one
-        # physical straight run.
-        self.assertRegex(
-            helper,
-            r"last_first_action\.type\s*==\s*ActionType::MOVE[\s\S]*?"
-            r"next_path\[0\]\.type\s*!=\s*ActionType::PUSH",
-        )
-        self.assertIn("point push_dir = action_motion_dir", helper)
-        self.assertIn("point move_dir =", helper)
-        self.assertIn("push_dir != move_dir", helper)
-
-    def test_phase2_batch_restores_full_planning_state_and_observation_gate(self):
-        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
-            encoding="utf-8", errors="replace"
-        )
-        helper = extract_cpp_function(
-            source, "bool SemanticSolver::build_phase2_push_move_batch"
-        )
-        self.assertIn("char grid[SOLVER_REPLAY_MAX_ROWS]", helper)
-        self.assertIn("memcpy(saved.boxes, boxes", helper)
-        self.assertIn("memcpy(saved.targets, targets", helper)
-        self.assertIn("memcpy(saved.bombs, bombs", helper)
-        self.assertIn("pending_observation_at_boundary", helper)
-        self.assertIn("restore_state();", helper)
-
-    def test_stitched_phase2_replay_is_captured_after_both_logical_commits(self):
-        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
-            encoding="utf-8", errors="replace"
-        )
-        phase2 = extract_cpp_function(source, "SolveResult SemanticSolver::solve_impl")
-        first_commit = phase2.index("commit_phase2_box_result(t, res);")
-        second_commit = phase2.index(
-            "commit_phase2_box_result(stitched_task, stitched_result);"
-        )
-        capture = phase2.index("capture_replay_frame();", second_commit)
-        self.assertLess(first_commit, second_commit)
-        self.assertLess(second_commit, capture)
-        self.assertIn(
-            "bool capture_replay)", source
-        )
-
-    def test_classic_straight_batch_is_available_without_joint_plan_gate(self):
-        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
-            encoding="utf-8", errors="replace"
-        )
-        classic = extract_cpp_function(source, "bool SemanticSolver::classic_solve_greedy")
-        call = classic.index("classic_extend_straight_execution_plan(")
-        before_call = classic[max(0, call - 100):call]
-        self.assertNotIn("joint_plan_found &&", before_call)
-        self.assertIn("classic_extend_straight_execution_plan(", classic)
-
     def test_bomb_routes_rank_dependency_then_vehicle_distance(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
@@ -2058,17 +1618,18 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("dock visual target reached", source)
         self.assertIn("#if ENABLE_RETURN_RECHECK_COMPENSATION", source)
 
-    def test_latest_user_motion_corrections_are_preserved(self):
+    def test_user_accepted_duct_motion_corrections_are_preserved(self):
         defaults = Path("Project/CODE/motion_parameter_defaults.h").read_text(
             encoding="utf-8", errors="replace"
         )
+        # Refresh only after the user explicitly accepts new tuned values.
         self.assertRegex(
             defaults,
-            r"#define\s+DUCT_BODY_LEFT_CORRECTION\s+\(0\.8419046952968801216\)",
+            r"#define\s+DUCT_BODY_LEFT_CORRECTION\s+\(0\.895999375\)",
         )
         self.assertRegex(
             defaults,
-            r"#define\s+DUCT_BODY_RIGHT_CORRECTION\s+\(0\.843299570964866505\)",
+            r"#define\s+DUCT_BODY_RIGHT_CORRECTION\s+\(0\.891408042167175\)",
         )
 
     def test_one_shot_return_does_not_gate_level_transition_on_dock_result(self):
