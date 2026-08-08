@@ -1305,6 +1305,7 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
 
     point sim_boxes[MAX_BOXES];
     bool sim_box_active[MAX_BOXES];
+    bool sim_target_available[MAX_TARGETS];
     point sim_bombs[MAX_BOXES];
     int sim_bomb_count = bomb_count;
     point sim_player = initial_player;
@@ -1320,6 +1321,12 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
         sim_boxes[b] = (b < box_count) ? boxes[b].pos : point(-1, -1);
         sim_box_active[b] = (b < box_count) ? boxes[b].active : false;
         sim_bombs[b] = (b < bomb_count) ? bombs[b] : point(-1, -1);
+    }
+    for (int t = 0; t < MAX_TARGETS; ++t) {
+        sim_target_available[t] = t < target_count &&
+            (game_mode == GAME_MODE_CLASSIC
+                ? !classic_target_occupied[t]
+                : !targets[t].consumed);
     }
     auto adjust_object_occupancy = [&](point cell, int delta) {
         if (cell.x < 0 || cell.x >= rows || cell.y < 0 || cell.y >= cols) return;
@@ -2359,26 +2366,14 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
                     ok = false;
                     break;
                 }
-                if (box_reached_completion_target(box_idx, action.pos)) {
-                    bool pushed_again = false;
-                    for (int j = i + 1; j < plan.size; ++j) {
-                        if (plan[j].type != ActionType::PUSH) continue;
-                        point next_player_before =
-                            player_position_before_action(plan, initial_player, j);
-                        point next_push_dir =
-                            normalize_axis_step(plan[j].player_to, plan[j].pos);
-                        point next_object_from(
-                            (int8_t)(next_player_before.x + next_push_dir.x),
-                            (int8_t)(next_player_before.y + next_push_dir.y));
-                        if (next_object_from == action.pos) {
-                            pushed_again = true;
-                            break;
-                        }
-                    }
-                    if (!pushed_again) {
-                        adjust_object_occupancy(sim_boxes[box_idx], -1);
-                        sim_box_active[box_idx] = false;
-                    }
+                int completion_target =
+                    find_completion_target_index(box_idx, action.pos);
+                if (completion_target >= 0 &&
+                    completion_target < target_count &&
+                    sim_target_available[completion_target]) {
+                    sim_target_available[completion_target] = false;
+                    adjust_object_occupancy(sim_boxes[box_idx], -1);
+                    sim_box_active[box_idx] = false;
                 }
             }
             sim_player = action.player_to;
@@ -17521,9 +17516,16 @@ bool SemanticSolver::execute_plan_step_by_step(
         point simulated_player = initial_player;
         point simulated_boxes[MAX_BOXES];
         bool simulated_active[MAX_BOXES];
+        bool simulated_target_available[MAX_TARGETS];
         for (int b = 0; b < box_count; ++b) {
             simulated_boxes[b] = boxes[b].pos;
             simulated_active[b] = boxes[b].active;
+        }
+        for (int t = 0; t < MAX_TARGETS; ++t) {
+            simulated_target_available[t] = t < target_count &&
+                (game_mode == GAME_MODE_CLASSIC
+                    ? !classic_target_occupied[t]
+                    : !targets[t].consumed);
         }
         for (int i = 0; i < expanded_plan.size; ++i) {
             const Action& action = expanded_plan[i];
@@ -17534,7 +17536,12 @@ bool SemanticSolver::execute_plan_step_by_step(
                 for (int b = 0; b < box_count; ++b) {
                     if (!simulated_active[b] || simulated_boxes[b] != object_from) continue;
                     simulated_boxes[b] = action.pos;
-                    if (find_completion_target_index(b, action.pos) >= 0) {
+                    int completion_target =
+                        find_completion_target_index(b, action.pos);
+                    if (completion_target >= 0 &&
+                        completion_target < target_count &&
+                        simulated_target_available[completion_target]) {
+                        simulated_target_available[completion_target] = false;
                         // A task boundary still commits/captures state, but it
                         // may remain inside one straight physical motor run.
                         if (!is_logical_task_boundary(action.player_to)) {
@@ -17561,6 +17568,7 @@ bool SemanticSolver::execute_plan_step_by_step(
         int sim_car_dir = -1;
         point sim_boxes[MAX_BOXES];
         bool sim_box_active[MAX_BOXES];
+        bool sim_target_available[MAX_TARGETS];
         point sim_bombs[MAX_BOXES];
         int sim_bomb_count = bomb_count;
 
@@ -17568,6 +17576,12 @@ bool SemanticSolver::execute_plan_step_by_step(
             sim_boxes[b] = (b < box_count) ? boxes[b].pos : point(-1, -1);
             sim_box_active[b] = (b < box_count) ? boxes[b].active : false;
             sim_bombs[b] = (b < bomb_count) ? bombs[b] : point(-1, -1);
+        }
+        for (int t = 0; t < MAX_TARGETS; ++t) {
+            sim_target_available[t] = t < target_count &&
+                (game_mode == GAME_MODE_CLASSIC
+                    ? !classic_target_occupied[t]
+                    : !targets[t].consumed);
         }
 
         auto append_move_to = [&](point p) {
@@ -17728,17 +17742,14 @@ bool SemanticSolver::execute_plan_step_by_step(
                                     object_from.x + 1, object_from.y + 1);
                         return false;
                     }
-                    if (box_idx >= 0 &&
-                        box_reached_completion_target(box_idx, a.pos)) {
-                        bool pushed_again = false;
-                        for (int j = i + 1; j < plan.size; ++j) {
-                            if (plan[j].type == ActionType::PUSH &&
-                                plan[j].player_to == a.pos) {
-                                pushed_again = true;
-                                break;
-                            }
-                        }
-                        if (!pushed_again) sim_box_active[box_idx] = false;
+                    int completion_target = box_idx >= 0
+                        ? find_completion_target_index(box_idx, a.pos)
+                        : -1;
+                    if (completion_target >= 0 &&
+                        completion_target < target_count &&
+                        sim_target_available[completion_target]) {
+                        sim_target_available[completion_target] = false;
+                        sim_box_active[box_idx] = false;
                     }
                 }
                 sim_player = a.player_to;
@@ -24490,14 +24501,20 @@ bool SemanticSolver::classic_solve_greedy() {
         SimpleVector<Action> execution_path = res.path;
         SimpleVector<point> task_boundary_points;
         int batched_box_count = 1;
-        if (classic_extend_straight_execution_plan(bi,
-                                                   res,
-                                                   &execution_path,
-                                                   &task_boundary_points,
-                                                   &batched_box_count)) {
+        bool span_succeeded = classic_extend_straight_execution_plan(
+            bi,
+            res,
+            &execution_path,
+            &task_boundary_points,
+            &batched_box_count);
+        if (span_succeeded) {
             solver_log("Classic: straight batch boxes=%d actions=%d",
                        batched_box_count,
                        execution_path.size);
+        } else {
+            execution_path = res.path;
+            task_boundary_points.clear();
+            batched_box_count = 1;
         }
         
         // 7. Execute path.  A box subtask may opportunistically route through

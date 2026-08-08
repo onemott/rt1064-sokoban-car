@@ -126,15 +126,15 @@ def extract_cpp_function(source, signature):
 
 
 class CaptureTests(unittest.TestCase):
-    def test_v3_map_registry_has_47_exactly_indexed_maps(self):
+    def test_v3_map_registry_has_52_exactly_indexed_maps(self):
         source = Path("Project/CODE/maps.h")
         verifier_metadata = verify_fast_solve.map_registry_metadata(source)
         capture_metadata = sdbg_capture.map_registry_metadata(source)
         self.assertEqual(verifier_metadata, capture_metadata)
-        self.assertEqual(verifier_metadata["map_count"], 47)
+        self.assertEqual(verifier_metadata["map_count"], 52)
         self.assertEqual(
             set(verifier_metadata["map_digests"]),
-            {str(index) for index in range(47)},
+            {str(index) for index in range(52)},
         )
         for index in (5, 11, 36):
             self.assertRegex(verifier_metadata["map_digests"][str(index)], r"^[0-9A-F]{64}$")
@@ -241,13 +241,13 @@ class CaptureTests(unittest.TestCase):
                     sdbg_capture.canonicalize_ai_replay(replay)
                 ))
 
-    def test_fast_solve_build_enables_sdbg(self):
+    def test_official_header_disables_sdbg_by_default(self):
         maps_header = Path("Project/CODE/maps.h").read_text(
             encoding="utf-8", errors="replace"
         )
         match = re.search(r"^#define\s+SDBG_ENABLED\s+(\d+)", maps_header, re.M)
         self.assertIsNotNone(match)
-        self.assertEqual(match.group(1), "1")
+        self.assertEqual(match.group(1), "0")
 
     def test_sdbg_dry_run_never_projects_live_motion_pose(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -975,8 +975,9 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("sim_walls", planner)
         self.assertIn("apply_simulated_blast", planner)
         self.assertIn("nearest_bomb", planner)
-        self.assertIn("player_position_before_action(plan, initial_player, j)", planner)
-        self.assertIn("next_object_from == action.pos", planner)
+        self.assertIn("sim_target_available", planner)
+        self.assertIn("sim_target_available[completion_target] = false", planner)
+        self.assertNotIn("bool pushed_again", planner)
         self.assertIn("rows > SOLVER_REPLAY_MAX_ROWS", planner)
         self.assertIn("cols > SOLVER_REPLAY_MAX_COLS", planner)
         self.assertIn("segment_touches_expanded_corner_interior", planner)
