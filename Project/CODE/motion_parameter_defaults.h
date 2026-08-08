@@ -14,6 +14,7 @@
  *   direction: FWD, BACK, LEFT, RIGHT
  *   wheel:     LF, RF, LB, RB
  *   profile:   NORMAL, LONG, SHORT x FWD_BACK, LATERAL
+ *   fields:    v_max, a_acc, a_dec, min_distance, j_acc, j_dec
  */
 
 /* ========================================================================== */
@@ -81,9 +82,12 @@
 /* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
 #define NORMAL_MOTION_PROFILE_GRID_INITIALIZER                           \
 {                                                                       \
-    { {2.5f, 1.6f, 2.2f, 0.0f}, {2.2f, 1.6f, 2.2f, 0.0f} },            \
-    { {2.5f, 1.6f, 2.2f, 0.0f}, {2.2f, 1.6f, 2.2f, 0.0f} },            \
-    { {2.5f, 1.6f, 2.2f, 0.0f}, {2.2f, 1.6f, 2.2f, 0.0f} }             \
+    { {2.5f, 1.6f, 2.2f, 0.0f, (1.6f * 1.6f / 2.5f), (2.2f * 2.2f / 2.5f)}, \
+      {2.2f, 1.6f, 2.2f, 0.0f, (1.6f * 1.6f / 2.2f), (2.2f * 2.2f / 2.2f)} }, \
+    { {2.5f, 1.6f, 2.2f, 0.0f, (1.6f * 1.6f / 2.5f), (2.2f * 2.2f / 2.5f)}, \
+      {2.2f, 1.6f, 2.2f, 0.0f, (1.6f * 1.6f / 2.2f), (2.2f * 2.2f / 2.2f)} }, \
+    { {2.5f, 1.6f, 2.2f, 0.0f, (1.6f * 1.6f / 2.5f), (2.2f * 2.2f / 2.5f)}, \
+      {2.2f, 1.6f, 2.2f, 0.0f, (1.6f * 1.6f / 2.2f), (2.2f * 2.2f / 2.2f)} }  \
 }
 
 /* Four-direction x four-wheel speed PID defaults. */
@@ -185,9 +189,12 @@
 /* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
 #define DUCT_MOTION_PROFILE_GRID_INITIALIZER                             \
 {                                                                       \
-    { {2.3f, 2.4f, 1.9f, 0.0f}, {2.2f, 2.3f, 1.9f, 0.0f} },            \
-    { {2.3f, 2.4f, 1.9f, 0.0f}, {2.2f, 2.3f, 1.9f, 0.0f} },            \
-    { {1.0f, 2.0f, 1.9f, 0.0f}, {1.0f, 2.0f, 1.9f, 0.0f} }             \
+    { {2.3f, 2.4f, 1.9f, 0.0f, (2.4f * 2.4f / 2.3f), (1.9f * 1.9f / 2.3f)}, \
+      {2.2f, 2.3f, 1.9f, 0.0f, (2.3f * 2.3f / 2.2f), (1.9f * 1.9f / 2.2f)} }, \
+    { {2.3f, 2.4f, 1.9f, 0.0f, (2.4f * 2.4f / 2.3f), (1.9f * 1.9f / 2.3f)}, \
+      {2.2f, 2.3f, 1.9f, 0.0f, (2.3f * 2.3f / 2.2f), (1.9f * 1.9f / 2.2f)} }, \
+    { {1.0f, 2.0f, 1.9f, 0.0f, (2.0f * 2.0f / 1.0f), (1.9f * 1.9f / 1.0f)}, \
+      {1.0f, 2.0f, 1.9f, 0.0f, (2.0f * 2.0f / 1.0f), (1.9f * 1.9f / 1.0f)} }  \
 }
 
 /* Four-direction x four-wheel speed PID defaults. */

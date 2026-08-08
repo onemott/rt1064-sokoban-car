@@ -106,7 +106,7 @@ extern "C" {
 //   每个方向只配置独立距离 (cm); 速度、位置 PD、bucket、ramp、HOLD 和到位退出全部走
 //   move_to_position_continuous() 正式链路及 g_profile_grid, 不保留实验专用速度。
 //   本实验必须同时打开 BODY_STRAIGHT_BIAS_CORRECTION_ENABLED, 否则标定不消费 BIAS_DEG。
-#define OMNI_DIRECTION_EXPERIMENT_ENABLED              (0)
+#define OMNI_DIRECTION_EXPERIMENT_ENABLED              (1)
 #define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM     (200.0f)
 #define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM      (200.0f)
 #define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (200.0f)
@@ -262,7 +262,7 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_SEGMENT_ARRIVAL_2    (0.10f) // 第2段到位+轴锁释放阈值(格)
 #define VIS_GUIDE_SEGMENT_ARRIVAL_3    (0.10f) // 第3段及兜底到位+轴锁释放阈值(格)
 #define VIS_GUIDE_POSTCHECK_WAIT_NEW_FRAME_MS (5000u) // 段结束后等待新 ABS 帧的最长时长
-#define VIS_GUIDE_POSTCHECK_STABLE_WINDOW_MS  (400u) // 停稳复检窗口时长
+#define VIS_GUIDE_POSTCHECK_STABLE_WINDOW_MS  (200u) // 停稳复检窗口时长
 #define VIS_GUIDE_POSTCHECK_REQUIRED_HITS     (1u)   // 判定“到位”所需的连续命中帧数
 #define VIS_GUIDE_POSTCHECK_MAX_SAMPLES       (10u)   // 稳定窗口内最多采样的新帧数
 #define VIS_GUIDE_POSTCHECK_JUMP_MAX_GRID     (3.50f) // 仅用于拦截明显离群样本的单轴大跳变
@@ -295,7 +295,7 @@ extern float g_brake_acc_boost_angular;
 //   显式 SHORT 请求始终保持 SHORT；NORMAL/LONG 的独立小范围纠偏段从入口起用 SHORT。
 //   长物理段一旦锁存 NORMAL/LONG，进入末端 40cm 后不再切换速度 cell。
 //   阶段一仍允许末端 terminal bucket 选择 KD/deadband 与视觉复位兼容状态，
-//   但 terminal bucket 不参与 motion_profile_speed_limit() 的 cfg 选择。
+//   但 terminal bucket 不参与 motion_s_curve_speed_limit() 的 cfg 选择。
 //   修改本宏会同时改变离散入口和物理段入口边界，调参前必须分别核对。
 #define SHORT_BUCKET_EUCLID_MAX_GRID_SQ  (4)
 
@@ -543,9 +543,11 @@ typedef struct {
 
 typedef struct {
     float v_max;                  // 巡航速度上限(m/s)
-    float a_acc;                  // 起步加速度上限(m/s^2)
-    float a_dec;                  // 末端减速度上限(m/s^2)
-    float min_profile_distance;   // 启用完整梯形约束的最小段长(cm)
+    float a_acc;                  // S 曲线起步峰值加速度(m/s^2)
+    float a_dec;                  // S 曲线末端峰值减速度(m/s^2)
+    float min_profile_distance;   // 启用 S 曲线起步约束的最小段长(cm)
+    float j_acc;                  // S 曲线起步 jerk(m/s^3)，可独立调节
+    float j_dec;                  // S 曲线末端 jerk(m/s^3)，可独立调节
 } MotionProfileConfig;
 
 extern MotionProfileConfig g_profile_grid[3][2];

@@ -6,7 +6,7 @@
 // --- 发车区配置 ---
 #define START_ZONE_DISTANCE_CM_FIRST  (35.0f)  // 第一次发车移出距离(cm)
 // 第一次左右横向发车附加的全局 Y 分量(cm): 正=+Y, 负=-Y, 0=保持原行为。
-#define START_ZONE_LATERAL_Y_OFFSET_CM_FIRST (10.0f)
+#define START_ZONE_LATERAL_Y_OFFSET_CM_FIRST (13.0f)
 #define START_ZONE_KEY5_HOLD_PREMOVE_MS (500u)  // 正式KEY5发车前静止HOLD时间(ms)
 #if PWA_ENABLED
 extern float g_pwa_start_zone_distance_cm_first;

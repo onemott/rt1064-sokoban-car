@@ -128,10 +128,10 @@
 #endif
 
 /* 仅在 VIS_GUIDE_POSTCHECK_ENABLED=0 时生效的段前视觉 ABS 判稳策略。
- *   0 = 有界等待：最多等待 1500ms；视觉坐标未稳定时，使用当前可用 ABS
- *       继续原视觉锚定和里程计移动链。
- *   1 = 无限等待：取消 1500ms 截止；一直等待新序号 ABS 坐标连续稳定，
- *       判稳后才进行视觉锚定和里程计移动。
+ *   0 = 有界等待：最多等待 VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS；视觉坐标
+ *       未稳定时，使用当前可用 ABS 继续原视觉锚定和里程计移动链。
+ *   1 = 无限等待：取消 VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS 截止；一直等待新序号
+ *       ABS 坐标连续稳定，判稳后才进行视觉锚定和里程计移动。
  *
  * VIS_GUIDE_POSTCHECK_ENABLED=1 时，段前等待实现整体不参与编译，本宏不改变
  * 原段前视觉引导或完整段后 ABS 复检链。
@@ -148,18 +148,19 @@
 
 /* 安全任意角 MOVE 路径选择总开关。
  *  0 = 关闭：保留既有轴向低转折 BFS 与 U/D/L/R 分段执行链。
- *  1 = 开启：连续 MOVE run 统一走动态可见图；先比较转折数，再比较物理距离，最后
- *      比较段数。墙、active box、bomb 都进入同一矩形扫掠包络，禁止穿越和斜向
- *      擦角；PUSH/EXPLODE 后按新占用继续规划。目标贴障碍时强制保留“安全接近格 +
- *      最后一格轴向”边界，待观察点同样是不可跨越的动作边界。执行仍复用现有视觉
- *      引导与位置环，不增加方向参数或另一套运动底层。
+ *  1 = 开启：连续 MOVE run 统一走动态可见图；依次比较转折数、物理距离、物理段数
+ *      和 waypoint 数。墙、active box、bomb 都进入同一矩形扫掠包络，禁止穿越和
+ *      斜向擦角；PUSH/EXPLODE 后按新占用继续规划。目标贴障碍时仍以“安全接近格 +
+ *      最后一格轴向”证明终端安全；同向完整扫掠安全时连续通过接近格，否则保留硬
+ *      停车。待观察点始终是不可跨越的动作边界。执行仍复用现有视觉引导与位置环，
+ *      不增加方向参数或另一套运动底层。
  *
  * 这是结构性执行路径开关，不改变任何运动参数/系数；关闭态把新增分支从编译边界剔除。
  */
 #ifdef DIAGONAL_MOVE_ENABLED
 #error "DIAGONAL_MOVE_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define DIAGONAL_MOVE_ENABLED  (1)
+#define DIAGONAL_MOVE_ENABLED  (0)
 
 #if (DIAGONAL_MOVE_ENABLED != 0) && (DIAGONAL_MOVE_ENABLED != 1)
 #error "DIAGONAL_MOVE_ENABLED 只支持 0 或 1。"
@@ -309,6 +310,6 @@
 #ifdef WHEEL_SPEED_MT_ENABLED
 #error "WHEEL_SPEED_MT_ENABLED 唯一真源必须保留在 project_compile_switches.h。"
 #endif
-#define WHEEL_SPEED_MT_ENABLED  (1)
+#define WHEEL_SPEED_MT_ENABLED  (0)
 
 #endif /* _PROJECT_COMPILE_SWITCHES_H_ */

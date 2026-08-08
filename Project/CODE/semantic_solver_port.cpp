@@ -1,4 +1,5 @@
 #include "semantic_solver_port.h"
+#include "any_angle_route_policy.h"
 #include "task_spanning_execution.h"
 #include "buzzer.h"
 #include "fault_monitor.h"
@@ -1258,12 +1259,6 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
                                                        float final_offset_x,
                                                        float final_offset_y)
 {
-    struct AnyAngleRouteScore {
-        int physical_segments;
-        float length_cm;
-        int waypoint_count;
-        bool valid;
-    };
     struct AnyAngleStateLabel {
         AnyAngleRouteScore score;
         int parent_state;
@@ -1289,6 +1284,7 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
         point terminal;
         int state;
         int origin_frontier;
+        uint8_t terminal_stop_after;
     };
 
     if (rows <= 0 || rows > SOLVER_REPLAY_MAX_ROWS ||
@@ -1367,43 +1363,27 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
         float dc = (float)((int)to.y - (int)from.y) * GRID_X_UNIT;
         return sqrtf(dr * dr + dc * dc);
     };
-    auto stable_length_key = [&](float length_cm) -> int {
-        /* A thousandth of a centimetre is far below the car's control
-         * resolution and collapses sqrtf accumulation noise from
-         * mathematically identical collinear routes. */
-        return (int)(length_cm * 1000.0f + 0.5f);
-    };
     auto any_angle_score_better = [&](const AnyAngleRouteScore& lhs,
                                       const AnyAngleRouteScore& rhs) -> bool {
-        if (!lhs.valid) return false;
-        if (!rhs.valid) return true;
-        if (lhs.physical_segments != rhs.physical_segments) {
-            return lhs.physical_segments < rhs.physical_segments;
-        }
-        int lhs_length_key = stable_length_key(lhs.length_cm);
-        int rhs_length_key = stable_length_key(rhs.length_cm);
-        if (lhs_length_key != rhs_length_key) return lhs_length_key < rhs_length_key;
-        if (lhs.waypoint_count != rhs.waypoint_count) {
-            return lhs.waypoint_count < rhs.waypoint_count;
-        }
-        return false;
+        return any_angle_route_score_better(lhs, rhs);
     };
     auto scores_equal = [&](const AnyAngleRouteScore& lhs,
                             const AnyAngleRouteScore& rhs) -> bool {
-        return lhs.valid == rhs.valid &&
-               lhs.physical_segments == rhs.physical_segments &&
-               stable_length_key(lhs.length_cm) == stable_length_key(rhs.length_cm) &&
-               lhs.waypoint_count == rhs.waypoint_count;
+        return any_angle_route_scores_equal(lhs, rhs);
     };
-    auto extend_physical_score = [&](AnyAngleRouteScore& score,
-                                     point incoming_dir,
-                                     point outgoing_dir,
-                                     bool force_new_segment,
-                                     bool count_waypoint) {
+    auto extend_route_score = [&](AnyAngleRouteScore& score,
+                                  point incoming_dir,
+                                  point outgoing_dir,
+                                  bool force_new_segment,
+                                  bool count_waypoint) {
         if (outgoing_dir.x == 0 && outgoing_dir.y == 0) return;
+        bool direction_changed =
+            (incoming_dir.x != 0 || incoming_dir.y != 0) &&
+            !same_travel_direction(incoming_dir, outgoing_dir);
+        if (direction_changed) ++score.turns;
         if (force_new_segment ||
             (incoming_dir.x == 0 && incoming_dir.y == 0) ||
-            !same_travel_direction(incoming_dir, outgoing_dir)) {
+            direction_changed) {
             ++score.physical_segments;
         }
         if (count_waypoint) ++score.waypoint_count;
@@ -1627,17 +1607,17 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
             return false;
         }
 
-        bool force_axial_terminal = target_touches_obstacle(target);
+        bool require_axial_terminal = target_touches_obstacle(target);
         SimpleVector<point> terminal_candidates(4);
         if (terminal_candidates.data == RT_NULL ||
-            (force_axial_terminal &&
+            (require_axial_terminal &&
              !build_axial_terminal_candidates(target, terminal_candidates))) {
             solver_free(node_index);
             solver_free(nodes);
             return false;
         }
         auto is_terminal_candidate = [&](point cell) -> bool {
-            if (!force_axial_terminal) return cell == target;
+            if (!require_axial_terminal) return cell == target;
             for (int i = 0; i < terminal_candidates.size; ++i) {
                 if (terminal_candidates[i] == cell) return true;
             }
@@ -1673,6 +1653,7 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
             }
         }
         for (int s = 0; s < state_count; ++s) {
+            labels[s].score.turns = 0;
             labels[s].score.physical_segments = 0;
             labels[s].score.length_cm = 0.0f;
             labels[s].score.waypoint_count = 0;
@@ -1748,11 +1729,11 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
             point edge_dir = travel_direction(from, nodes[v]);
             for (int f = 0; f < incoming_frontier.size; ++f) {
                 AnyAngleRouteScore score = incoming_frontier[f].score;
-                extend_physical_score(score,
-                                      incoming_frontier[f].incoming_dir,
-                                      edge_dir,
-                                      incoming_frontier[f].force_new_segment != 0u,
-                                      true);
+                extend_route_score(score,
+                                   incoming_frontier[f].incoming_dir,
+                                   edge_dir,
+                                   incoming_frontier[f].force_new_segment != 0u,
+                                   true);
                 score.length_cm += segment_length_cm(from, nodes[v]);
                 score.valid = true;
                 bool choose = any_angle_score_better(score, labels[state].score);
@@ -1792,28 +1773,47 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
                 score = incoming_frontier[origin_frontier].score;
                 last_dir = incoming_frontier[origin_frontier].incoming_dir;
             }
-            if (force_axial_terminal) {
+            uint8_t terminal_stop_after = 0u;
+            if (require_axial_terminal) {
                 point terminal_dir = travel_direction(terminal, target);
                 if (point_manhattan_len(terminal_dir) != 1) return;
-                bool terminal_starts_new_segment = terminal != from;
-                if (state < 0 && terminal == from) {
-                    terminal_starts_new_segment =
+                bool terminal_same_direction =
+                    same_travel_direction(last_dir, terminal_dir);
+                bool complete_chord_visible = true;
+                bool incoming_forces_new_segment = false;
+                if (state >= 0) {
+                    int u = state / node_count;
+                    /* The approach cell proves the final axial leg. A
+                     * collinear continuation is legal only when skipping the
+                     * proof point passes the same visibility test. */
+                    complete_chord_visible =
+                        visible[u * node_count + target_node] != 0u;
+                } else {
+                    incoming_forces_new_segment =
                         incoming_frontier[origin_frontier].force_new_segment != 0u;
                 }
-                extend_physical_score(score,
-                                      last_dir,
-                                      terminal_dir,
-                                      terminal_starts_new_segment,
-                                      true);
+                bool terminal_same_direction_restart =
+                    any_angle_terminal_requires_restart(
+                        terminal_same_direction,
+                        complete_chord_visible,
+                        incoming_forces_new_segment);
+                extend_route_score(score,
+                                   last_dir,
+                                   terminal_dir,
+                                   terminal_same_direction_restart,
+                                   true);
                 score.length_cm += segment_length_cm(terminal, target);
                 last_dir = terminal_dir;
+                if (terminal != from && terminal_same_direction_restart) {
+                    terminal_stop_after = 1u;
+                }
             }
             if (origin_frontier < 0 || (last_dir.x == 0 && last_dir.y == 0)) return;
 
             AnyAngleRouteScore selection_score = score;
             if (!mandatory_boundary &&
                 (continuation_dir.x != 0 || continuation_dir.y != 0)) {
-                extend_physical_score(selection_score, last_dir, continuation_dir, false, false);
+                extend_route_score(selection_score, last_dir, continuation_dir, false, false);
             }
 
             int goal_index = -1;
@@ -1848,10 +1848,11 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
                 goals[goal_index].terminal = terminal;
                 goals[goal_index].state = state;
                 goals[goal_index].origin_frontier = origin_frontier;
+                goals[goal_index].terminal_stop_after = terminal_stop_after;
             }
         };
 
-        if (workspace_ok && force_axial_terminal) {
+        if (workspace_ok && require_axial_terminal) {
             for (int t = 0; t < terminal_candidates.size; ++t) {
                 if (terminal_candidates[t] != from) continue;
                 for (int f = 0; f < incoming_frontier.size; ++f) {
@@ -1880,11 +1881,11 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
                     same_travel_direction(incoming_edge_dir, outgoing_edge_dir);
                 bool same_direction_restart =
                     same_direction && !visible[u * node_count + w];
-                extend_physical_score(candidate,
-                                      incoming_edge_dir,
-                                      outgoing_edge_dir,
-                                      same_direction_restart,
-                                      true);
+                extend_route_score(candidate,
+                                   incoming_edge_dir,
+                                   outgoing_edge_dir,
+                                   same_direction_restart,
+                                   true);
                 candidate.length_cm += segment_length_cm(nodes[v], nodes[w]);
                 candidate.valid = true;
                 if (any_angle_score_better(candidate, labels[next_state].score)) {
@@ -1964,7 +1965,7 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
                 }
             }
             if (!route_ok) break;
-            if (force_axial_terminal) {
+            if (require_axial_terminal) {
                 if ((interval_waypoints.empty() ||
                      interval_waypoints[interval_waypoints.size - 1] != goal.terminal) &&
                     goal.terminal != from) {
@@ -1987,7 +1988,7 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
                 link.waypoint = interval_waypoints[w];
                 link.previous_link = path_tail;
                 link.stop_after = interval_stop_after[w];
-                if (force_axial_terminal && goal.terminal != from &&
+                if (goal.terminal_stop_after != 0u && goal.terminal != from &&
                     link.waypoint == goal.terminal) {
                     link.stop_after = 1u;
                 }
@@ -2050,6 +2051,7 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
         int reverse_pos = reverse_links.size - 1;
         while (reverse_pos >= 0) {
             int selected_pos = reverse_pos;
+            bool force_selected_stop = false;
             while (selected_pos > 0) {
                 int current_link = reverse_links[selected_pos];
                 int next_link = reverse_links[selected_pos - 1];
@@ -2062,8 +2064,11 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
                 bool merged_segment_safe =
                     swept_move_segment_clear(emitted_from, next_waypoint) &&
                     !segment_crosses_pending_observation(emitted_from, next_waypoint);
-                if (!same_travel_direction(prefix_dir, suffix_dir) ||
-                    !merged_segment_safe) {
+                if (!same_travel_direction(prefix_dir, suffix_dir)) {
+                    break;
+                }
+                if (!merged_segment_safe) {
+                    force_selected_stop = true;
                     break;
                 }
                 --selected_pos;
@@ -2071,7 +2076,8 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
 
             const AnyAnglePathLink& selected =
                 path_links[reverse_links[selected_pos]];
-            if (!append_move_to(selected.waypoint, selected.stop_after != 0u)) {
+            if (!append_move_to(selected.waypoint,
+                                selected.stop_after != 0u || force_selected_stop)) {
                 return false;
             }
             emitted_from = selected.waypoint;
@@ -2247,6 +2253,7 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
                         ok = false;
                     }
                     AnyAngleFrontier initial_frontier;
+                    initial_frontier.score.turns = 0;
                     initial_frontier.score.physical_segments = 0;
                     initial_frontier.score.length_cm = 0.0f;
                     initial_frontier.score.waypoint_count = 0;

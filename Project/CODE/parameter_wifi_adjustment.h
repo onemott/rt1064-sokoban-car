@@ -89,7 +89,7 @@
 /* 5ms 中断采样入口. 由 PIT_CH0 handler 在 PID_thread_entry_1 之后调用. */
 void pwa_osc_sample(void);
 
-/* ---- 参数组合页 (上位机 ch8 发送 0..26 选择页面) ----
+/* ---- 参数组合页 (上位机 ch8 发送 0..29 选择页面) ----
  *   combo 0-3: 4 方向 4 轮同步 PID+bias (快速调参, ch1-3=kp/ki/kd 4轮同步, ch4-7=bias)
  *   combo 4:   max_out 4 向 + start_zone (ch1-4=max_out, ch5=start_zone, ch6-7 保留)
  *   combo 5-7: profile 按距离档分组 (5=NORMAL/6=LONG/7=SHORT, ch1-3=FWD_BACK, ch4-6=LATERAL)
@@ -100,11 +100,13 @@ void pwa_osc_sample(void);
  *   combo 23:   位置环 KD taper 倍率 (ch1-3, ch4-7 保留)
  *   combo 24:   HOLD 航向保持角度环 PID/限幅/死区 (ch1-6)
  *   combo 25:   TURN 转向角度环 PID/限幅/死区 (ch1-6)
- *   combo 26:   TURN 小误差段角度环 PID/限幅 (ch1-5, ch6-7 保留) */
-#define PWA_COMBO_COUNT         (27)
+ *   combo 26:   TURN 小误差段角度环 PID/限幅 (ch1-5, ch6-7 保留)
+ *   combo 27-29: profile jerk (27=NORMAL/28=LONG/29=SHORT,
+ *                ch1-2=FWD_BACK j_acc/j_dec, ch3-4=LATERAL j_acc/j_dec) */
+#define PWA_COMBO_COUNT         (30)
 #define PWA_PARAM_CHANNELS      (7)   /* ch1..ch7 调参, ch8 选择组合页 */
 
-extern int g_pwa_combo;                 /* 当前组合页 0..26，由 ch8 设置 */
+extern int g_pwa_combo;                 /* 当前组合页 0..29，由 ch8 设置 */
 
 /* PWA 线程入口. 由 wifi_spi_demo 在 PWA_ENABLED=1 时创建 (替代 joystick 线程).
  *   独占 wifi_spi, 使用 seekfree_assistant V1 官方协议:

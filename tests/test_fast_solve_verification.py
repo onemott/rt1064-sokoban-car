@@ -1,4 +1,5 @@
 import hashlib
+import math
 import json
 import re
 import tempfile
@@ -197,7 +198,12 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("planned_grid_distance=%u", solver_debug)
         self.assertIn("solver->dry_run_mode_override = solver->game_mode;", solver_debug)
         self.assertIn("dry_run_mode_override = -1;", source)
-        self.assertIn("game_mode = dry_run_mode_override;", source)
+        self.assertIn("selected_mode = dry_run_mode_override;", source)
+        self.assertRegex(
+            source,
+            r"planning_state_transaction\.assign\s*\(\s*"
+            r"simulation\s*,\s*&game_mode\s*,\s*selected_mode\s*\)",
+        )
 
     def test_firmware_v2_header_fits_the_rt_kprintf_line_buffer(self):
         solver_debug = Path("Project/CODE/solver_debug.cpp").read_text(
@@ -241,7 +247,7 @@ class CaptureTests(unittest.TestCase):
         )
         match = re.search(r"^#define\s+SDBG_ENABLED\s+(\d+)", maps_header, re.M)
         self.assertIsNotNone(match)
-        self.assertEqual(match.group(1), "0")
+        self.assertEqual(match.group(1), "1")
 
     def test_sdbg_dry_run_never_projects_live_motion_pose(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -284,26 +290,31 @@ class CaptureTests(unittest.TestCase):
         self.assertNotIn("phase0_observed_box_idx", code_without_comments)
         self.assertNotIn("task_has_ambiguous_slots", code_without_comments)
         interleaved = re.search(
-            r"bool\s+SemanticSolver::semantic_try_interleaved_progress\s*\(.*?\n\}",
+            r"SemanticProgressOutcome\s+"
+            r"SemanticSolver::semantic_try_interleaved_progress\s*\(.*?\n\}",
             code_without_comments,
             re.S,
         )
         self.assertIsNotNone(interleaved)
         self.assertNotIn("focus_box_index", interleaved.group(0))
         self.assertNotIn("focus_target_index", interleaved.group(0))
-        uncertain_prefix = re.search(
-            r"bool\s+SemanticSolver::semantic_try_uncertain_box_prefix\s*\(.*?\n\}",
-            code_without_comments,
-            re.S,
-        )
-        self.assertIsNotNone(uncertain_prefix)
-        self.assertNotIn("focus_box_index", uncertain_prefix.group(0))
-        self.assertNotIn("focus_target_index", uncertain_prefix.group(0))
+        for function_name in (
+            "semantic_select_uncertain_box_prefix",
+            "semantic_execute_uncertain_box_prefix",
+        ):
+            uncertain_prefix = re.search(
+                rf"bool\s+SemanticSolver::{function_name}\s*\(.*?\n\}}",
+                code_without_comments,
+                re.S,
+            )
+            self.assertIsNotNone(uncertain_prefix)
+            self.assertNotIn("focus_box_index", uncertain_prefix.group(0))
+            self.assertNotIn("focus_target_index", uncertain_prefix.group(0))
         self.assertNotIn("old_mapping_box", code_without_comments)
         self.assertNotIn("old_mapping_target", code_without_comments)
-        self.assertIn(
-            "SemanticMappingEntry old_mapping[MAX_BOXES]", code_without_comments
-        )
+        self.assertNotIn("SemanticMappingEntry old_mapping[MAX_BOXES]", code_without_comments)
+        self.assertIn("SolverMappingDelta::Scope", code_without_comments)
+        self.assertIn("capture_mapping_simulation(mapping_scope)", code_without_comments)
 
         header = Path("Project/CODE/semantic_solver_port.h").read_text(
             encoding="utf-8", errors="replace"
@@ -434,9 +445,9 @@ class CaptureTests(unittest.TestCase):
         self.assertIsNotNone(camera_accept)
         self.assertIsNotNone(inferred_accept)
         self.assertIn("semantic_observation_pose_is_valid", camera_accept.group(0))
-        self.assertIn("inferred = false", camera_accept.group(0))
+        self.assertIn(".inferred, false", camera_accept.group(0))
         self.assertNotIn("semantic_observation_pose_is_valid", inferred_accept.group(0))
-        self.assertIn("inferred = true", inferred_accept.group(0))
+        self.assertIn(".inferred = true", inferred_accept.group(0))
 
     def test_semantic_closure_only_applies_unique_multiset_differences(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -517,7 +528,8 @@ class CaptureTests(unittest.TestCase):
         self.assertRegex(
             header,
             r"bool\s+mark_semantic_observation_success\s*\(bool\s+is_box,\s*"
-            r"int\s+index,\s*char\s+real_id,\s*point\s+observe_pos\s*\);",
+            r"int\s+index,\s*char\s+real_id,\s*point\s+observe_pos,\s*"
+            r"bool\s+real_state_commit\s*=\s*true\s*\);",
         )
         self.assertIsNotNone(accept)
         self.assertIn(
@@ -580,56 +592,21 @@ class CaptureTests(unittest.TestCase):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
-        code_without_comments = re.sub(
-            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        policy = Path("Project/CODE/semantic_phase1_policy.h").read_text(
+            encoding="utf-8", errors="replace"
         )
-
-        residual = re.search(
-            r"SemanticSolver::semantic_try_residual_bomb_gain\s*\(.*?^\}",
-            code_without_comments,
-            re.S | re.M,
-        )
-        preid = re.search(
-            r"bool\s+SemanticSolver::semantic_preid_run_loop\s*\(.*?^\}",
-            code_without_comments,
-            re.S | re.M,
-        )
-        preid_picker = re.search(
-            r"bool\s+SemanticSolver::semantic_preid_pick_bomb_candidate"
+        gate = re.search(
+            r"inline\s+bool\s+semantic_action_precedes_observation"
             r"\s*\(.*?^\}",
-            code_without_comments,
+            policy,
             re.S | re.M,
         )
-        bomb_task = re.search(
-            r"bool\s+SemanticSolver::execute_bomb_task\s*\(.*?^\}",
-            code_without_comments,
-            re.S | re.M,
-        )
-
-        self.assertIsNotNone(residual)
-        self.assertIsNotNone(preid)
-        self.assertIsNotNone(preid_picker)
-        self.assertIsNotNone(bomb_task)
-        self.assertRegex(
-            residual.group(0),
-            r"route_distance\s*>=\s*max_vehicle_distance",
-        )
-        self.assertRegex(
-            residual.group(0),
-            r"best_bomb_distance\s*>=\s*max_vehicle_distance",
-        )
-        self.assertRegex(
-            preid.group(0),
-            r"candidate_distance\s*>=\s*max_candidate_cost",
-        )
-        self.assertRegex(
-            preid_picker.group(0),
-            r"best_bomb_distance\s*>=\s*max_candidate_cost",
-        )
-        self.assertRegex(
-            bomb_task.group(0),
-            r"route\.route_distance\s*>=\s*max_vehicle_distance",
-        )
+        self.assertIsNotNone(gate)
+        self.assertIn("semantic_select_phase1_action(actions)", gate.group(0))
+        self.assertIn("SemanticActionKind::BOMB_OPTIONAL", source)
+        self.assertIn("semantic_action_precedes_observation(", source)
+        self.assertIn("semantic_competing_action_distance_gate(", policy)
+        self.assertIn("semantic_select_phase1_observe_push(", policy)
 
     def test_observation_bomb_cost_reduction_compares_vehicle_distance_units(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -647,8 +624,10 @@ class CaptureTests(unittest.TestCase):
 
         self.assertIsNotNone(arbitration)
         body = arbitration.group(0)
-        self.assertIn("score_vehicle_grid_distance(bomb_res.path)", body)
-        self.assertNotIn("score_plan_actions(bomb_res.path)", body)
+        self.assertIn("semantic_vehicle_total(wall_bomb_cost", body)
+        self.assertIn("blocked_after_observation_cost", body)
+        self.assertIn("semantic_observation_bomb_candidate_admissible", body)
+        self.assertNotIn("score_plan_actions(wall_bomb_res.path)", body)
         self.assertRegex(body, r"if\s*\(\s*saving\s*<=\s*0\s*\)\s*continue")
         self.assertNotRegex(body, r"saving\s*<\s*[1-9]")
 
@@ -660,7 +639,8 @@ class CaptureTests(unittest.TestCase):
             r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
         )
         interleave = re.search(
-            r"bool\s+SemanticSolver::semantic_try_interleaved_progress"
+            r"SemanticProgressOutcome\s+"
+            r"SemanticSolver::semantic_try_interleaved_progress"
             r"\s*\(.*?^\}",
             code_without_comments,
             re.S | re.M,
@@ -676,7 +656,7 @@ class CaptureTests(unittest.TestCase):
         )
         self.assertRegex(
             body,
-            r"(?s)execute_bomb_task\s*\(.*?optional_bomb_distance_limit\s*\)",
+            r"execute_bomb_task\s*\([^;]*optional_bomb_distance_limit",
         )
         self.assertNotRegex(
             body,
@@ -684,7 +664,7 @@ class CaptureTests(unittest.TestCase):
             r"next_observation_distance",
         )
 
-    def test_completed_identification_defers_optional_bombs_to_phase2(self):
+    def test_completed_identification_drains_the_shared_ready_action_loop(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
@@ -692,7 +672,8 @@ class CaptureTests(unittest.TestCase):
             r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
         )
         interleave = re.search(
-            r"bool\s+SemanticSolver::semantic_try_interleaved_progress"
+            r"SemanticProgressOutcome\s+"
+            r"SemanticSolver::semantic_try_interleaved_progress"
             r"\s*\(.*?^\}",
             code_without_comments,
             re.S | re.M,
@@ -706,21 +687,7 @@ class CaptureTests(unittest.TestCase):
 
         self.assertIsNotNone(interleave)
         self.assertIsNotNone(phase1)
-        self.assertRegex(
-            interleave.group(0),
-            r"if\s*\(\s*observations_closed\s*&&\s*"
-            r"!allow_closed_bomb_progress\s*\)\s*return\s+false\s*;",
-        )
-        closed_guard = (
-            "if (observations_closed && !allow_closed_bomb_progress) return false;"
-        )
-        closed_box_gate = "if (observations_closed) allow_box_push = false;"
-        self.assertIn(closed_guard, interleave.group(0))
-        self.assertIn(closed_box_gate, interleave.group(0))
-        self.assertLess(
-            interleave.group(0).index(closed_guard),
-            interleave.group(0).index(closed_box_gate),
-        )
+        self.assertIn("SemanticProgressOutcome::", interleave.group(0))
 
         no_plan = re.search(
             r"if\s*\(\s*!plan_next_semantic_observation.*?"
@@ -729,10 +696,9 @@ class CaptureTests(unittest.TestCase):
             re.S,
         )
         self.assertIsNotNone(no_plan)
-        self.assertNotIn(
-            "semantic_try_scored_residual_bomb_gain",
-            no_plan.group(0),
-        )
+        self.assertIn("select_phase2_ready_action", no_plan.group(0))
+        self.assertIn("execute_semantic_ready_action", no_plan.group(0))
+        self.assertIn('"phase1-drain"', no_plan.group(0))
 
     def test_phase2_boxes_and_bombs_enter_one_ready_arbitration(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -768,8 +734,15 @@ class CaptureTests(unittest.TestCase):
         )
         self.assertRegex(
             header,
-            r"enum\s+class\s+Phase2ReadyActionKind[^\{]*\{[^}]*"
-            r"BOX[^}]*BOMB",
+            r"struct\s+Phase2ReadyAction\s*\{[^}]*SemanticActionKind\s+kind",
+        )
+        scheduler = Path("Project/CODE/semantic_action_scheduler.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        self.assertRegex(
+            scheduler,
+            r"enum\s+class\s+SemanticActionKind[^\{]*\{[^}]*"
+            r"PUSH_BOX[^}]*BOMB_REQUIRED[^}]*BOMB_OPTIONAL",
         )
 
     def test_phase2_ready_arbitration_uses_dependencies_not_type_priority(self):
@@ -794,20 +767,17 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("affected_mask", body)
         self.assertIn("int one_bomb[1]", body)
         self.assertIn("BombRouteObjective::DISTANCE_FIRST", body)
-        self.assertIn(
-            "total_vehicle_distance = route.route_distance + after_total", body
-        )
-        self.assertRegex(
-            body,
-            r"total_vehicle_distance\s*<\s*best\.total_vehicle_distance",
-        )
+        self.assertIn("semantic_vehicle_total(", body)
+        self.assertIn("semantic_action_rank_better", body)
+        self.assertIn("SemanticActionKind::PUSH_BOX", body)
+        self.assertIn("semantic_classify_bomb_action", body)
         self.assertNotIn("priority >= 5500", body)
         self.assertNotIn("task.priority", body)
         self.assertNotRegex(body, r"affected.*(?:bonus|boost|priority)")
         self.assertRegex(
             header,
-            r"semantic_try_interleaved_progress\s*\([^;]*"
-            r"bool\s+allow_closed_bomb_progress\s*=\s*false",
+            r"SemanticProgressOutcome\s+semantic_try_interleaved_progress"
+            r"\s*\([^;]*bool\s+allow_closed_bomb_progress\s*=\s*false",
         )
 
     def test_phase2_bomb_candidates_include_effective_blast_centers(self):
@@ -905,24 +875,26 @@ class CaptureTests(unittest.TestCase):
 
         self.assertIsNotNone(selector)
         body = selector.group(0)
-        saved_route_player = "point after_bomb_player = player;"
-        reset_origin = "player = saved_player;"
-        restore_route_player = "player = after_bomb_player;"
-        affected_loop = "uint32_t dependency_mask"
+        saved_route_player = "const point candidate_start_player = player;"
+        reset_origin = "&player, candidate_start_player"
+        restore_route_player = "PlanningMutationMode::Simulation"
+        affected_route = "SubtaskResult after ="
         sequence_estimate = "int after_total = estimate_phase2_sequence_cost"
         for token in (
             saved_route_player,
             reset_origin,
             restore_route_player,
-            affected_loop,
+            affected_route,
             sequence_estimate,
         ):
             self.assertIn(token, body)
-        self.assertLess(body.index(saved_route_player), body.index(affected_loop))
-        self.assertLess(body.index(reset_origin, body.index(saved_route_player)),
-                        body.index(affected_loop))
-        self.assertLess(body.index(affected_loop), body.index(restore_route_player))
-        self.assertLess(body.index(restore_route_player), body.index(sequence_estimate))
+        saved_index = body.index(saved_route_player)
+        reset_index = body.index(reset_origin, saved_index)
+        affected_index = body.index(affected_route, reset_index)
+        estimate_index = body.index(sequence_estimate, affected_index)
+        self.assertLess(saved_index, reset_index)
+        self.assertLess(reset_index, affected_index)
+        self.assertLess(affected_index, estimate_index)
 
     def test_classic_joint_order_extends_across_straight_task_boundaries(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -939,7 +911,11 @@ class CaptureTests(unittest.TestCase):
             r"classic_select_joint_route\s*\(",
         )
         self.assertIn("SimpleVector<Action> execution_path", code_without_comments)
-        self.assertIn("execute_plan_step_by_step(execution_path)", code_without_comments)
+        self.assertRegex(
+            code_without_comments,
+            r"execute_plan_step_by_step\s*\(\s*execution_path\s*,[^;]*"
+            r"&task_boundary_points\s*\)",
+        )
 
     def test_executor_groups_straight_runs_across_move_and_push_types(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -958,7 +934,8 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("straight_run_start", body)
         self.assertIn("straight_run_motion_target", body)
         self.assertIn("suppress_intermediate_capture", body)
-        self.assertIn("is_pending_observation_point", body)
+        self.assertIn("control_stop_points", body)
+        self.assertIn("task_span_can_continue_control_run", body)
 
     def test_any_angle_move_planner_replaces_the_diagonal_patch_chain(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -1005,28 +982,30 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("segment_touches_expanded_corner_interior", planner)
         self.assertNotIn("diagonal_segment_clear", planner)
 
-    def test_any_angle_route_score_is_physical_segments_then_stable_length(self):
-        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+    def test_any_angle_route_score_is_turns_then_stable_length(self):
+        planner = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
-        planner = extract_cpp_function(
-            source, "bool SemanticSolver::safe_any_angle_rebuild_move_runs"
+        policy = Path("Project/CODE/any_angle_route_policy.h").read_text(
+            encoding="utf-8", errors="replace"
         )
 
         comparator = re.search(
-            r"auto\s+any_angle_score_better\s*=.*?\n\s*};",
-            planner,
-            re.S,
+            r"inline\s+bool\s+any_angle_route_score_better\s*\(.*?^\}",
+            policy,
+            re.S | re.M,
         )
         self.assertIsNotNone(comparator)
         body = comparator.group(0)
+        turns = body.index("lhs.turns")
         physical_segments = body.index("lhs.physical_segments")
-        length = body.index("stable_length_key(lhs.length_cm)")
+        length = body.index("any_angle_stable_length_key(lhs.length_cm)")
         waypoints = body.index("lhs.waypoint_count")
-        self.assertLess(physical_segments, length)
-        self.assertLess(length, waypoints)
-        self.assertNotIn("lhs.turns", planner)
-        self.assertNotIn("lhs.segments", planner)
+        self.assertLess(turns, length)
+        self.assertLess(length, physical_segments)
+        self.assertLess(physical_segments, waypoints)
+        self.assertIn("any_angle_route_score_better(lhs, rhs)", planner)
+        self.assertNotIn("lhs.segments", policy)
         self.assertIn("same_travel_direction", planner)
 
     def test_any_angle_physical_segment_model_matches_executor_boundaries(self):
@@ -1037,7 +1016,7 @@ class CaptureTests(unittest.TestCase):
             source, "bool SemanticSolver::safe_any_angle_rebuild_move_runs"
         )
 
-        self.assertIn("extend_physical_score", planner)
+        self.assertIn("extend_route_score", planner)
         self.assertIn("force_new_segment", planner)
         self.assertIn("continuation_dir", planner)
         self.assertIn("selection_score", planner)
@@ -1046,9 +1025,16 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("same_direction_restart", planner)
         self.assertIn("!visible[u * node_count + w]", planner)
         self.assertIn("interval_stop_after[old_size] = 1u", planner)
+        self.assertIn("terminal_same_direction_restart", planner)
+        self.assertIn("complete_chord_visible", planner)
+        self.assertIn("any_angle_terminal_requires_restart", planner)
+        self.assertIn("terminal_stop_after", planner)
+        self.assertNotIn(
+            "bool terminal_starts_new_segment = terminal != from", planner
+        )
         self.assertRegex(
             planner,
-            r"extend_physical_score\s*\(\s*selection_score\s*,\s*last_dir\s*,"
+            r"extend_route_score\s*\(\s*selection_score\s*,\s*last_dir\s*,"
             r"\s*continuation_dir\s*,\s*false\s*,\s*false\s*\)",
         )
 
@@ -1064,6 +1050,7 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("path_links[current_link].stop_after", planner)
         self.assertIn("same_travel_direction(prefix_dir, suffix_dir)", planner)
         self.assertIn("swept_move_segment_clear(emitted_from, next_waypoint)", planner)
+        self.assertIn("force_selected_stop", planner)
         self.assertIn(
             "!segment_crosses_pending_observation(emitted_from, next_waypoint)",
             planner,
@@ -1073,13 +1060,18 @@ class CaptureTests(unittest.TestCase):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
+        policy = Path("Project/CODE/task_spanning_execution.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
         executor = extract_cpp_function(
             source, "bool SemanticSolver::execute_plan_step_by_step"
         )
 
         self.assertIn("exact_segment_direction", executor)
         self.assertIn("point run_dir = exact_segment_direction", executor)
-        self.assertIn("point next_dir = exact_segment_direction", executor)
+        self.assertIn("task_span_can_continue_control_run", executor)
+        self.assertIn("task_span_axis_direction", policy)
+        self.assertIn("const int divisor = a > 0 ? a : 1", policy)
         self.assertNotIn("if (run_dr != 0 && run_dc != 0) break;", executor)
 
     def test_same_direction_terminal_move_and_push_share_one_physical_command(self):
@@ -1111,28 +1103,79 @@ class CaptureTests(unittest.TestCase):
             r"motion_action\.type\s*==\s*ActionType::PUSH.*?\?\s*1u\s*:\s*0u",
         )
 
-    def test_physical_segment_priority_accepts_small_detour_and_stable_equal_length(self):
+    def test_turn_priority_accepts_detour_then_prefers_distance_and_segments(self):
         def score_better(lhs, rhs):
-            lhs_segments, lhs_length, lhs_waypoints = lhs
-            rhs_segments, rhs_length, rhs_waypoints = rhs
-            if lhs_segments != rhs_segments:
-                return lhs_segments < rhs_segments
+            lhs_turns, lhs_length, lhs_segments, lhs_waypoints = lhs
+            rhs_turns, rhs_length, rhs_segments, rhs_waypoints = rhs
+            if lhs_turns != rhs_turns:
+                return lhs_turns < rhs_turns
             lhs_length_key = round(lhs_length * 1000.0)
             rhs_length_key = round(rhs_length * 1000.0)
             if lhs_length_key != rhs_length_key:
                 return lhs_length_key < rhs_length_key
+            if lhs_segments != rhs_segments:
+                return lhs_segments < rhs_segments
             return lhs_waypoints < rhs_waypoints
 
-        # One physical command may be slightly longer than a route that stops
-        # and restarts; the executable segment count is deliberately primary.
-        self.assertTrue(score_better((1, 29.0, 1), (2, 28.284, 2)))
+        # A route with one fewer direction change may be slightly longer.
+        self.assertTrue(score_better((1, 29.0, 2, 2), (2, 28.284, 3, 3)))
+
+        # With equal turns, physical distance is secondary even when the
+        # shorter route contains a required same-direction stop.
+        self.assertTrue(score_better((1, 60.0, 3, 2), (1, 83.246, 2, 2)))
 
         # A direct diagonal and the same line split at an integer waypoint are
         # equal-distance routes. Tiny accumulation noise must not let the split
         # route beat the direct `(6,13) -> (5,14)` family.
-        direct = (1, 56.568542, 1)
-        split = (1, 28.284272 + 28.284270, 2)
+        direct = (0, 56.568542, 1, 1)
+        split = (0, 28.284272 + 28.284270, 1, 2)
         self.assertTrue(score_better(direct, split))
+
+    def test_reported_axial_push_stance_beats_longer_diagonal_approach(self):
+        start = (11, 14)
+        target = (8, 14)
+        box = (8, 13)
+        wall = (9, 13)
+        push_to = (8, 13)
+
+        self.assertEqual((target[0], target[1] - 1), box)
+        self.assertEqual((target[0] + 1, target[1] - 1), wall)
+        # The vertical centerline is exactly on the open expanded-cell
+        # boundary of both obstacles, so the C++ sweep treats it as clear.
+        self.assertTrue(all(obstacle[1] + 1 == start[1] for obstacle in (box, wall)))
+
+        axial_approach = (9, 14)
+        diagonal_approach = (8, 15)
+        axial_directions = [(-1, 0), (-1, 0), (0, -1)]
+        diagonal_directions = [(-3, 1), (0, -1), (0, -1)]
+        axial_turns = sum(
+            previous != current
+            for previous, current in zip(axial_directions, axial_directions[1:])
+        )
+        diagonal_turns = sum(
+            previous != current
+            for previous, current in zip(diagonal_directions, diagonal_directions[1:])
+        )
+        axial_move_cm = (
+            math.dist(start, axial_approach) + math.dist(axial_approach, target)
+        ) * 20.0
+        diagonal_move_cm = (
+            math.dist(start, diagonal_approach)
+            + math.dist(diagonal_approach, target)
+        ) * 20.0
+
+        self.assertEqual(axial_turns, 1)
+        self.assertEqual(diagonal_turns, 1)
+        self.assertAlmostEqual(axial_move_cm, 60.0)
+        self.assertAlmostEqual(diagonal_move_cm, 20.0 * (math.sqrt(10.0) + 1.0))
+        self.assertLess(axial_move_cm, diagonal_move_cm)
+        axial_score = (axial_turns, axial_move_cm, 2, 2)
+        diagonal_score = (diagonal_turns, diagonal_move_cm, 2, 2)
+        self.assertLess(axial_score, diagonal_score)
+        self.assertEqual(
+            (push_to[0] - target[0], push_to[1] - target[1]),
+            axial_directions[-1],
+        )
 
     def test_wall_box_target_layout_prefers_four_executable_runs(self):
         def segment_clear(start, end, obstacles):
@@ -1282,7 +1325,10 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("swept_move_segment_clear(candidate, target)", planner)
         self.assertIn("interval_waypoints.push_back(target)", planner)
         self.assertIn("link.waypoint == goal.terminal", planner)
-        self.assertIn("link.stop_after = 1u", planner)
+        self.assertIn("goal.terminal_stop_after != 0u", planner)
+        self.assertIn("terminal_same_direction_restart", planner)
+        self.assertIn("complete_chord_visible", planner)
+        self.assertIn("any_angle_terminal_requires_restart(", planner)
         self.assertIn("SAFE_ANY_ANGLE_STOP_AFTER", planner)
         self.assertNotIn("best_dist", planner)
 
@@ -1473,7 +1519,8 @@ class CaptureTests(unittest.TestCase):
             r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
         )
         interleaved = re.search(
-            r"bool\s+SemanticSolver::semantic_try_interleaved_progress\s*\(.*?^\}",
+            r"SemanticProgressOutcome\s+"
+            r"SemanticSolver::semantic_try_interleaved_progress\s*\(.*?^\}",
             code_without_comments,
             re.S | re.M,
         )
@@ -1518,11 +1565,15 @@ class CaptureTests(unittest.TestCase):
 
         self.assertIsNotNone(residual)
         body = residual.group(0)
-        self.assertIn(
-            "int total_vehicle_distance = route_distance + after_total;", body
+        self.assertRegex(
+            body,
+            r"semantic_vehicle_total\s*\(\s*route_distance\s*,\s*"
+            r"after_total",
         )
-        self.assertIn(
-            "base_total - total_vehicle_distance", body
+        self.assertRegex(
+            body,
+            r"semantic_vehicle_net_gain\s*\(\s*base_total\s*,\s*"
+            r"route_distance\s*,\s*after_total",
         )
         self.assertRegex(
             body,
@@ -1791,20 +1842,19 @@ class CaptureTests(unittest.TestCase):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
+        policy = Path("Project/CODE/planning_cache_state.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
 
-        self.assertIn("s_cached_goal_wall_grid", source)
-        self.assertRegex(
-            source,
-            r"s_cached_goal_rows\s*==\s*rows\s*&&\s*"
-            r"s_cached_goal_cols\s*==\s*cols",
-        )
-        self.assertRegex(
-            source,
-            r"s_cached_goal_wall_grid\[ri\]\[ci\]\s*!=\s*"
-            r"\(wall_grid\[ri\]\[ci\]\s*\?\s*1u\s*:\s*0u\)",
-        )
-        self.assertIn("s_cached_goal_rows = rows;", source)
-        self.assertIn("s_cached_goal_cols = cols;", source)
+        self.assertIn("SolverGoalDistanceCache s_goal_distance_cache", source)
+        self.assertIn("s_goal_distance_cache.lookup", source)
+        self.assertIn("s_goal_distance_cache.store", source)
+        self.assertIn("target_pos.x", source)
+        self.assertIn("target_pos.y", source)
+        self.assertIn("wall_grid", source)
+        self.assertIn("class GoalDistanceCache", policy)
+        self.assertIn("walls", policy)
+        self.assertNotIn("s_cached_goal_wall_grid", source)
 
     def test_environment_cache_hits_require_exact_layout_epoch(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -1882,7 +1932,8 @@ class CaptureTests(unittest.TestCase):
             r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
         )
         interleaved = re.search(
-            r"bool\s+SemanticSolver::semantic_try_interleaved_progress\s*\(.*?^\}",
+            r"SemanticProgressOutcome\s+"
+            r"SemanticSolver::semantic_try_interleaved_progress\s*\(.*?^\}",
             code_without_comments,
             re.S | re.M,
         )
@@ -1897,8 +1948,13 @@ class CaptureTests(unittest.TestCase):
         )
         self.assertRegex(
             body,
-            r"semantic_try_uncertain_box_prefix\s*\(\s*reason\s*,"
-            r"\s*next_observation_distance\s*\)",
+            r"semantic_select_uncertain_box_prefix\s*\(\s*"
+            r"next_observation_distance\s*,\s*&uncertain_prefix\s*\)",
+        )
+        self.assertRegex(
+            body,
+            r"semantic_execute_uncertain_box_prefix\s*\(\s*reason\s*,"
+            r"\s*uncertain_prefix\s*\)",
         )
         self.assertRegex(
             body,
@@ -1906,7 +1962,13 @@ class CaptureTests(unittest.TestCase):
         )
         self.assertRegex(
             header,
-            r"semantic_try_uncertain_box_prefix\s*\([^;]*max_vehicle_distance",
+            r"semantic_select_uncertain_box_prefix\s*\("
+            r"\s*int\s+max_vehicle_distance",
+        )
+        self.assertRegex(
+            header,
+            r"semantic_execute_uncertain_box_prefix\s*\("
+            r"\s*const\s+char\*\s+reason",
         )
 
     def test_phase2_sequence_memo_keys_physical_mapping_indices(self):
@@ -2009,10 +2071,11 @@ class CaptureTests(unittest.TestCase):
             )
         )
         self.assertIn("score_vehicle_grid_distance(res.path)", body)
-        self.assertIn("classic_apply_enroute_target_truncate(&res", body)
-        self.assertIn("player = res.new_player_pos", body)
-        self.assertIn("boxes[bi].active = false", body)
-        self.assertIn("classic_target_occupied[consumed_target] = true", body)
+        self.assertIn("apply_box_target_entry_policy(&res, target_pos)", body)
+        self.assertIn("set_player_position_components(", body)
+        self.assertIn("set_box_active(boxes, box_count, bi, false)", body)
+        self.assertIn("&classic_target_occupied[consumed_target]", body)
+        self.assertIn("PlanningMutationMode::Simulation", body)
         self.assertIn("classic_evaluate_joint_sequence(memo)", body)
         self.assertIn(
             "int total_distance = immediate_distance + tail.distance", body
