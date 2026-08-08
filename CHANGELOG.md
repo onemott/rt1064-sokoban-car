@@ -1,4 +1,54 @@
 # Changelog
+## 任意角贴障终点同向连续修复 - 2026-08-08
+
+### Fixed
+
+- 修复贴障 MOVE 终点把“一格轴向接近点”无条件变成物理停车点的问题。接近点仍参与
+  终端安全证明；当前段与最后轴向腿同方向、且跨过接近点的完整扫掠不碰墙/active box/
+  bomb、不擦内部角点、不跨待观察点时，不再写入 `SAFE_ANY_ANGLE_STOP_AFTER`，直接连续
+  到达站位。
+- 对 `car (11,14), push stance (8,14), box (8,13), wall (9,13)` 且随后向左 PUSH
+  的布局，轴向候选 `(9,14)` 与斜向候选 `(8,15)` 都只有一次实际转折；现在按距离次级
+  比较选择 `(11,14) -> (8,14)` 直接上移，再左转 PUSH，不再先斜移到 `(8,15)`。
+- 任意角评分恢复为用户约定的 **实际转折数最少 -> 物理距离最短 -> 物理段数最少 ->
+  waypoint 数最少**。强制同向停车只增加物理段，不再被误算成转折；后续 PUSH 方向仍
+  参与整条 MOVE run 的终端评分。
+- 重建器在压缩同向 waypoint 时继续对完整合并线做扫掠；若分段各自安全但合并后产生
+  内部擦角，会防御性地给当前 waypoint 写硬停车，执行器不得再次合并。
+
+### Safety
+
+- 保留四邻接接近格枚举、最后一格轴向、动态墙/箱/炸弹回放、矩形 Minkowski 扫掠、
+  斜向内部角点拒绝、待观察点边界和 MOVE-reposition/final-offset 保护路径。
+- `DIAGONAL_MOVE_ENABLED=0` 仍只编译原轴向低转折 BFS；Classic/Semantic/Bomb 继续共用
+  `execute_plan_step_by_step()`。未修改 PUSH/EXPLODE 状态转换、profile/helper 输入、
+  运动参数、碰撞 margin、日志或任何跨线程 global。
+
+### Verification
+
+- 新增并更新任意角行为/source regression，覆盖本次 `(11,14)` 布局、转折/距离/物理段
+  字典序、条件终端硬停、发射期完整扫掠和原同向 MOVE -> PUSH 合并；完整 Python 回归
+  `121/121` 通过。
+- Keil ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 全量构建：
+  - `DIAGONAL_MOVE_ENABLED=1`：`Code=516548, RO-data=30096, RW-data=1052,
+    ZI-data=8924132`，`0 Error(s), 0 Warning(s)`；最终 AXF SHA-256
+    `FD5E234FDB410CBDCFA4D8DE3205C06EDFFC55EF9312001CA7157ACACB558D67`。
+  - `DIAGONAL_MOVE_ENABLED=0`：`Code=498668, RO-data=30096, RW-data=1052,
+    ZI-data=8924132`，`0 Error(s), 0 Warning(s)`；验证后已恢复为 `1`。
+- `git diff --check` 通过。以上是源码、主机测试与构建证据；实际路线、机械净空和 PUSH
+  连续性仍需用户烧录板测确认。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：同向不增加 `turns`，方向变化才加一；长度仍按
+  `GRID_X_UNIT/GRID_Y_UNIT` 计算，后续 PUSH 方向进入同一评分，完全对应本例物理语义。
+- [x] **helper 选档正确**：未改执行 helper；最终轴向 MOVE 与斜向 MOVE 仍把完整
+  `dx/dy` 传给原 `motion_set_segment_profile()`，MOVE -> PUSH 合并仍保留 PUSH 类型。
+- [x] **global 残留**：只扩展单次任意角搜索的局部 score/goal 状态，未增加 global，
+  不存在跨动作、跨线程或下次发车残留。
+- [x] **流程/结构对称**：Classic/Semantic/Bomb 共用同一重建器和执行器；观察硬边界、
+  不安全同向合并和关闭态旧链均保留，未增加模式专用旁路。
+
 ## Semantic 四动作统一调度算法完整移植 - 2026-08-08
 
 ### Changed

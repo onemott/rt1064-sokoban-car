@@ -1,4 +1,5 @@
 import hashlib
+import math
 import json
 import re
 import tempfile
@@ -1005,7 +1006,7 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("segment_touches_expanded_corner_interior", planner)
         self.assertNotIn("diagonal_segment_clear", planner)
 
-    def test_any_angle_route_score_is_physical_segments_then_stable_length(self):
+    def test_any_angle_route_score_is_turns_then_stable_length(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
@@ -1020,12 +1021,13 @@ class CaptureTests(unittest.TestCase):
         )
         self.assertIsNotNone(comparator)
         body = comparator.group(0)
+        turns = body.index("lhs.turns")
         physical_segments = body.index("lhs.physical_segments")
         length = body.index("stable_length_key(lhs.length_cm)")
         waypoints = body.index("lhs.waypoint_count")
-        self.assertLess(physical_segments, length)
-        self.assertLess(length, waypoints)
-        self.assertNotIn("lhs.turns", planner)
+        self.assertLess(turns, length)
+        self.assertLess(length, physical_segments)
+        self.assertLess(physical_segments, waypoints)
         self.assertNotIn("lhs.segments", planner)
         self.assertIn("same_travel_direction", planner)
 
@@ -1037,7 +1039,7 @@ class CaptureTests(unittest.TestCase):
             source, "bool SemanticSolver::safe_any_angle_rebuild_move_runs"
         )
 
-        self.assertIn("extend_physical_score", planner)
+        self.assertIn("extend_route_score", planner)
         self.assertIn("force_new_segment", planner)
         self.assertIn("continuation_dir", planner)
         self.assertIn("selection_score", planner)
@@ -1046,9 +1048,15 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("same_direction_restart", planner)
         self.assertIn("!visible[u * node_count + w]", planner)
         self.assertIn("interval_stop_after[old_size] = 1u", planner)
+        self.assertIn("terminal_same_direction_restart", planner)
+        self.assertIn("visible[u * node_count + target_node]", planner)
+        self.assertIn("terminal_stop_after", planner)
+        self.assertNotIn(
+            "bool terminal_starts_new_segment = terminal != from", planner
+        )
         self.assertRegex(
             planner,
-            r"extend_physical_score\s*\(\s*selection_score\s*,\s*last_dir\s*,"
+            r"extend_route_score\s*\(\s*selection_score\s*,\s*last_dir\s*,"
             r"\s*continuation_dir\s*,\s*false\s*,\s*false\s*\)",
         )
 
@@ -1064,6 +1072,7 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("path_links[current_link].stop_after", planner)
         self.assertIn("same_travel_direction(prefix_dir, suffix_dir)", planner)
         self.assertIn("swept_move_segment_clear(emitted_from, next_waypoint)", planner)
+        self.assertIn("force_selected_stop", planner)
         self.assertIn(
             "!segment_crosses_pending_observation(emitted_from, next_waypoint)",
             planner,
@@ -1111,28 +1120,79 @@ class CaptureTests(unittest.TestCase):
             r"motion_action\.type\s*==\s*ActionType::PUSH.*?\?\s*1u\s*:\s*0u",
         )
 
-    def test_physical_segment_priority_accepts_small_detour_and_stable_equal_length(self):
+    def test_turn_priority_accepts_detour_then_prefers_distance_and_segments(self):
         def score_better(lhs, rhs):
-            lhs_segments, lhs_length, lhs_waypoints = lhs
-            rhs_segments, rhs_length, rhs_waypoints = rhs
-            if lhs_segments != rhs_segments:
-                return lhs_segments < rhs_segments
+            lhs_turns, lhs_length, lhs_segments, lhs_waypoints = lhs
+            rhs_turns, rhs_length, rhs_segments, rhs_waypoints = rhs
+            if lhs_turns != rhs_turns:
+                return lhs_turns < rhs_turns
             lhs_length_key = round(lhs_length * 1000.0)
             rhs_length_key = round(rhs_length * 1000.0)
             if lhs_length_key != rhs_length_key:
                 return lhs_length_key < rhs_length_key
+            if lhs_segments != rhs_segments:
+                return lhs_segments < rhs_segments
             return lhs_waypoints < rhs_waypoints
 
-        # One physical command may be slightly longer than a route that stops
-        # and restarts; the executable segment count is deliberately primary.
-        self.assertTrue(score_better((1, 29.0, 1), (2, 28.284, 2)))
+        # A route with one fewer direction change may be slightly longer.
+        self.assertTrue(score_better((1, 29.0, 2, 2), (2, 28.284, 3, 3)))
+
+        # With equal turns, physical distance is secondary even when the
+        # shorter route contains a required same-direction stop.
+        self.assertTrue(score_better((1, 60.0, 3, 2), (1, 83.246, 2, 2)))
 
         # A direct diagonal and the same line split at an integer waypoint are
         # equal-distance routes. Tiny accumulation noise must not let the split
         # route beat the direct `(6,13) -> (5,14)` family.
-        direct = (1, 56.568542, 1)
-        split = (1, 28.284272 + 28.284270, 2)
+        direct = (0, 56.568542, 1, 1)
+        split = (0, 28.284272 + 28.284270, 1, 2)
         self.assertTrue(score_better(direct, split))
+
+    def test_reported_axial_push_stance_beats_longer_diagonal_approach(self):
+        start = (11, 14)
+        target = (8, 14)
+        box = (8, 13)
+        wall = (9, 13)
+        push_to = (8, 13)
+
+        self.assertEqual((target[0], target[1] - 1), box)
+        self.assertEqual((target[0] + 1, target[1] - 1), wall)
+        # The vertical centerline is exactly on the open expanded-cell
+        # boundary of both obstacles, so the C++ sweep treats it as clear.
+        self.assertTrue(all(obstacle[1] + 1 == start[1] for obstacle in (box, wall)))
+
+        axial_approach = (9, 14)
+        diagonal_approach = (8, 15)
+        axial_directions = [(-1, 0), (-1, 0), (0, -1)]
+        diagonal_directions = [(-3, 1), (0, -1), (0, -1)]
+        axial_turns = sum(
+            previous != current
+            for previous, current in zip(axial_directions, axial_directions[1:])
+        )
+        diagonal_turns = sum(
+            previous != current
+            for previous, current in zip(diagonal_directions, diagonal_directions[1:])
+        )
+        axial_move_cm = (
+            math.dist(start, axial_approach) + math.dist(axial_approach, target)
+        ) * 20.0
+        diagonal_move_cm = (
+            math.dist(start, diagonal_approach)
+            + math.dist(diagonal_approach, target)
+        ) * 20.0
+
+        self.assertEqual(axial_turns, 1)
+        self.assertEqual(diagonal_turns, 1)
+        self.assertAlmostEqual(axial_move_cm, 60.0)
+        self.assertAlmostEqual(diagonal_move_cm, 20.0 * (math.sqrt(10.0) + 1.0))
+        self.assertLess(axial_move_cm, diagonal_move_cm)
+        axial_score = (axial_turns, axial_move_cm, 2, 1)
+        diagonal_score = (diagonal_turns, diagonal_move_cm, 2, 2)
+        self.assertLess(axial_score, diagonal_score)
+        self.assertEqual(
+            (push_to[0] - target[0], push_to[1] - target[1]),
+            axial_directions[-1],
+        )
 
     def test_wall_box_target_layout_prefers_four_executable_runs(self):
         def segment_clear(start, end, obstacles):
@@ -1282,7 +1342,9 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("swept_move_segment_clear(candidate, target)", planner)
         self.assertIn("interval_waypoints.push_back(target)", planner)
         self.assertIn("link.waypoint == goal.terminal", planner)
-        self.assertIn("link.stop_after = 1u", planner)
+        self.assertIn("goal.terminal_stop_after != 0u", planner)
+        self.assertIn("terminal_same_direction_restart", planner)
+        self.assertIn("visible[u * node_count + target_node] == 0u", planner)
         self.assertIn("SAFE_ANY_ANGLE_STOP_AFTER", planner)
         self.assertNotIn("best_dist", planner)
 

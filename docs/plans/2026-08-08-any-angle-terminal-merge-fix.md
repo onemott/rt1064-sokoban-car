@@ -91,3 +91,17 @@
 **Step 2:** Prove the worktree is clean and the branch is based on `main@30c8751`.
 
 **Step 3:** Confirm local `main` is unchanged, do not merge, and do not push. Wait for the user's explicit merge instruction.
+
+## Implementation Evidence
+
+- Focused any-angle/terminal regressions: `12/12` passed.
+- Complete Python suite: `121/121` passed.
+- `DIAGONAL_MOVE_ENABLED=1` Keil full rebuild: `Code=516548, RO-data=30096,
+  RW-data=1052, ZI-data=8924132`, `0 Error(s), 0 Warning(s)`.
+- `DIAGONAL_MOVE_ENABLED=0` Keil full rebuild: `Code=498668, RO-data=30096,
+  RW-data=1052, ZI-data=8924132`, `0 Error(s), 0 Warning(s)`; source restored to `1`.
+- Final macro-on AXF SHA-256:
+  `FD5E234FDB410CBDCFA4D8DE3205C06EDFFC55EF9312001CA7157ACACB558D67`.
+- `git diff --check` passed. These results prove host behavior contracts and firmware
+  compilation; route clearance and continuous PUSH behavior still require user-owned
+  board validation.
