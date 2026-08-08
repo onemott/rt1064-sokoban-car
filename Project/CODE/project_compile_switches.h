@@ -176,7 +176,7 @@
 #ifdef SEMANTIC_OBSERVE_MOVE_TURN_ENABLED
 #error "SEMANTIC_OBSERVE_MOVE_TURN_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define SEMANTIC_OBSERVE_MOVE_TURN_ENABLED  (1)
+#define SEMANTIC_OBSERVE_MOVE_TURN_ENABLED  (0)
 
 #if (SEMANTIC_OBSERVE_MOVE_TURN_ENABLED != 0) && \
     (SEMANTIC_OBSERVE_MOVE_TURN_ENABLED != 1)
@@ -327,6 +327,6 @@
 #ifdef WHEEL_SPEED_MT_ENABLED
 #error "WHEEL_SPEED_MT_ENABLED 唯一真源必须保留在 project_compile_switches.h。"
 #endif
-#define WHEEL_SPEED_MT_ENABLED  (1)
+#define WHEEL_SPEED_MT_ENABLED  (0)
 
 #endif /* _PROJECT_COMPILE_SWITCHES_H_ */
