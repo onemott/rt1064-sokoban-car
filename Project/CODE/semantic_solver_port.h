@@ -1419,9 +1419,13 @@ private:
 
     ClassicJointCost classic_evaluate_joint_sequence(
         SimpleVector<ClassicJointMemoEntry>& memo);
+    ClassicJointCost classic_evaluate_bounded_sequence(int remaining_depth);
     bool classic_select_joint_route(const int* box_indices, int nb,
                                     const int* target_indices, int nt,
                                     ClassicJointSearchResult* selected);
+    bool classic_select_bounded_route(const int* box_indices, int nb,
+                                      const int* target_indices, int nt,
+                                      ClassicJointSearchResult* selected);
     bool classic_extend_straight_execution_plan(
         int first_box_idx,
         const SubtaskResult& first_result,

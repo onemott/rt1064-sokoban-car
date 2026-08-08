@@ -1,0 +1,69 @@
+#pragma once
+
+struct ClassicRouteHorizonRank {
+    bool feasible;
+    int exact_distance;
+    int suffix_estimate;
+    int mixed_score;
+    int stable_box_order;
+    int stable_target_order;
+};
+
+inline int classic_route_saturating_add(int lhs, int rhs, int infinity) {
+    if (lhs < 0 || rhs < 0 || lhs >= infinity || rhs >= infinity ||
+        lhs > infinity - rhs) {
+        return infinity;
+    }
+    return lhs + rhs;
+}
+
+inline int classic_route_horizon_total(ClassicRouteHorizonRank rank,
+                                       int infinity) {
+    if (!rank.feasible) return infinity;
+    return classic_route_saturating_add(rank.exact_distance,
+                                        rank.suffix_estimate,
+                                        infinity);
+}
+
+inline bool classic_route_horizon_rank_better(
+    ClassicRouteHorizonRank candidate,
+    ClassicRouteHorizonRank current,
+    int infinity) {
+    if (candidate.feasible != current.feasible) return candidate.feasible;
+    if (!candidate.feasible) return false;
+
+    const int candidate_total = classic_route_horizon_total(candidate, infinity);
+    const int current_total = classic_route_horizon_total(current, infinity);
+    if (candidate_total != current_total) return candidate_total < current_total;
+    if (candidate.mixed_score != current.mixed_score) {
+        return candidate.mixed_score < current.mixed_score;
+    }
+    if (candidate.stable_box_order != current.stable_box_order) {
+        return candidate.stable_box_order < current.stable_box_order;
+    }
+    return candidate.stable_target_order < current.stable_target_order;
+}
+
+inline int classic_route_horizon_depth(int remaining_tasks,
+                                       int exact_search_budget) {
+    if (remaining_tasks <= 0 || exact_search_budget <= 0) return 0;
+    return remaining_tasks < exact_search_budget
+         ? remaining_tasks
+         : exact_search_budget;
+}
+
+inline bool classic_route_horizon_enabled(int remaining_tasks,
+                                          int exact_search_budget) {
+    return exact_search_budget > 0 &&
+           remaining_tasks > 2 * exact_search_budget + 1;
+}
+
+inline int classic_route_candidate_limit(int candidate_count,
+                                         int exact_search_budget) {
+    if (candidate_count <= 0 || exact_search_budget <= 0) return 0;
+    if (candidate_count <= exact_search_budget) return candidate_count;
+    const int large_task_boundary = 2 * exact_search_budget;
+    return candidate_count > large_task_boundary
+         ? exact_search_budget + candidate_count - large_task_boundary
+         : exact_search_budget;
+}
