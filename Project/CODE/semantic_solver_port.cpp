@@ -1233,8 +1233,26 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
     struct AnyAngleStateLabel {
         AnyAngleRouteScore score;
         int parent_state;
+        int origin_frontier;
         int heap_pos;
         uint8_t closed;
+    };
+    struct AnyAnglePathLink {
+        point waypoint;
+        int previous_link;
+        uint8_t stop_after;
+    };
+    struct AnyAngleFrontier {
+        AnyAngleRouteScore score;
+        point incoming_dir;
+        int path_tail;
+    };
+    struct AnyAngleGoal {
+        AnyAngleRouteScore score;
+        point outgoing_dir;
+        point terminal;
+        int state;
+        int origin_frontier;
     };
 
     if (rows <= 0 || rows > SOLVER_REPLAY_MAX_ROWS ||
@@ -1503,15 +1521,22 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
         return !candidates.empty();
     };
 
-    auto plan_any_angle_interval = [&](point from, point target,
-                                       point incoming_dir,
-                                       SimpleVector<point>& waypoints,
-                                       point* outgoing_dir,
-                                       point* mandatory_stop_after) -> bool {
-        waypoints.clear();
-        if (outgoing_dir) *outgoing_dir = incoming_dir;
-        if (mandatory_stop_after) *mandatory_stop_after = point(-1, -1);
-        if (from == target) return true;
+    /* A mandatory observation stop fixes position but not arrival direction.
+     * Keep the best accumulated label for every outgoing direction, then use
+     * them as a multi-source frontier for the next interval. Only the final
+     * interval collapses the frontier, so turns/length/segments are minimized
+     * over the complete MOVE run rather than greedily per interval. */
+    auto advance_any_angle_frontier = [&](point from, point target,
+                                          const SimpleVector<AnyAngleFrontier>& incoming_frontier,
+                                          bool mandatory_boundary,
+                                          SimpleVector<AnyAnglePathLink>& path_links,
+                                          SimpleVector<AnyAngleFrontier>& outgoing_frontier) -> bool {
+        outgoing_frontier.clear();
+        if (incoming_frontier.empty()) return false;
+        if (from == target) {
+            outgoing_frontier = incoming_frontier;
+            return outgoing_frontier.size == incoming_frontier.size;
+        }
 
         point* nodes = (point*)solver_malloc(sizeof(point) * (size_t)max_nodes);
         int* node_index = (int*)solver_malloc(sizeof(int) * (size_t)max_nodes);
@@ -1591,6 +1616,7 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
             labels[s].score.segments = 0;
             labels[s].score.valid = false;
             labels[s].parent_state = -1;
+            labels[s].origin_frontier = -1;
             labels[s].heap_pos = -1;
             labels[s].closed = 0u;
         }
@@ -1658,35 +1684,52 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
                 !destination_allowed(nodes[v])) continue;
             int state = start_node * node_count + v;
             point edge_dir = travel_direction(from, nodes[v]);
-            AnyAngleRouteScore score;
-            score.turns = ((incoming_dir.x != 0 || incoming_dir.y != 0) &&
-                           !same_travel_direction(incoming_dir, edge_dir)) ? 1 : 0;
-            score.length_cm = segment_length_cm(from, nodes[v]);
-            score.segments = 1;
-            score.valid = true;
-            labels[state].score = score;
-            if (!heap_update(state)) {
-                workspace_ok = false;
-                break;
+            for (int f = 0; f < incoming_frontier.size; ++f) {
+                AnyAngleRouteScore score = incoming_frontier[f].score;
+                if ((incoming_frontier[f].incoming_dir.x != 0 ||
+                     incoming_frontier[f].incoming_dir.y != 0) &&
+                    !same_travel_direction(incoming_frontier[f].incoming_dir, edge_dir)) {
+                    ++score.turns;
+                }
+                score.length_cm += segment_length_cm(from, nodes[v]);
+                ++score.segments;
+                score.valid = true;
+                bool choose = any_angle_score_better(score, labels[state].score);
+                if (!choose && scores_equal(score, labels[state].score)) {
+                    choose = labels[state].origin_frontier < 0 ||
+                             f < labels[state].origin_frontier;
+                }
+                if (!choose) continue;
+                labels[state].score = score;
+                labels[state].parent_state = -1;
+                labels[state].origin_frontier = f;
+                if (!heap_update(state)) {
+                    workspace_ok = false;
+                    break;
+                }
             }
+            if (!workspace_ok) break;
         }
 
-        AnyAngleRouteScore best_goal_score = {0, 0.0f, 0, false};
-        int best_goal_state = -1;
-        point best_terminal(-1, -1);
-        auto consider_goal = [&](int state, point terminal) {
+        AnyAngleGoal* goals = (AnyAngleGoal*)solver_malloc(
+            sizeof(AnyAngleGoal) * (size_t)max_nodes);
+        int goal_count = 0;
+        if (goals == RT_NULL) workspace_ok = false;
+        auto consider_goal = [&](int state, point terminal, int direct_origin) {
+            if (!workspace_ok) return;
             AnyAngleRouteScore score;
-            point last_dir = incoming_dir;
+            point last_dir(0, 0);
+            int origin_frontier = direct_origin;
             if (state >= 0) {
                 score = labels[state].score;
                 int u = state / node_count;
                 int v = state % node_count;
                 last_dir = travel_direction(nodes[u], nodes[v]);
+                origin_frontier = labels[state].origin_frontier;
             } else {
-                score.turns = 0;
-                score.length_cm = 0.0f;
-                score.segments = 0;
-                score.valid = true;
+                if (origin_frontier < 0 || origin_frontier >= incoming_frontier.size) return;
+                score = incoming_frontier[origin_frontier].score;
+                last_dir = incoming_frontier[origin_frontier].incoming_dir;
             }
             if (force_axial_terminal) {
                 point terminal_dir = travel_direction(terminal, target);
@@ -1697,22 +1740,48 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
                 }
                 score.length_cm += segment_length_cm(terminal, target);
                 ++score.segments;
+                last_dir = terminal_dir;
             }
-            bool choose = any_angle_score_better(score, best_goal_score);
-            if (!choose && scores_equal(score, best_goal_score)) {
-                choose = best_terminal.x < 0 || point_row_major_less(terminal, best_terminal) ||
-                         (terminal == best_terminal && state < best_goal_state);
+            if (origin_frontier < 0 || (last_dir.x == 0 && last_dir.y == 0)) return;
+
+            int goal_index = -1;
+            for (int g = 0; g < goal_count; ++g) {
+                if (same_travel_direction(goals[g].outgoing_dir, last_dir)) {
+                    goal_index = g;
+                    break;
+                }
+            }
+            if (goal_index < 0) {
+                if (goal_count >= max_nodes) {
+                    workspace_ok = false;
+                    return;
+                }
+                goal_index = goal_count++;
+                goals[goal_index].score.valid = false;
+            }
+            bool choose = any_angle_score_better(score, goals[goal_index].score);
+            if (!choose && scores_equal(score, goals[goal_index].score)) {
+                choose = point_row_major_less(terminal, goals[goal_index].terminal) ||
+                         (terminal == goals[goal_index].terminal &&
+                          (state < goals[goal_index].state ||
+                           (state == goals[goal_index].state &&
+                            origin_frontier < goals[goal_index].origin_frontier)));
             }
             if (choose) {
-                best_goal_score = score;
-                best_goal_state = state;
-                best_terminal = terminal;
+                goals[goal_index].score = score;
+                goals[goal_index].outgoing_dir = last_dir;
+                goals[goal_index].terminal = terminal;
+                goals[goal_index].state = state;
+                goals[goal_index].origin_frontier = origin_frontier;
             }
         };
 
-        if (force_axial_terminal) {
+        if (workspace_ok && force_axial_terminal) {
             for (int t = 0; t < terminal_candidates.size; ++t) {
-                if (terminal_candidates[t] == from) consider_goal(-1, from);
+                if (terminal_candidates[t] != from) continue;
+                for (int f = 0; f < incoming_frontier.size; ++f) {
+                    consider_goal(-1, from, f);
+                }
             }
         }
 
@@ -1722,7 +1791,7 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
             labels[state].closed = 1u;
             int u = state / node_count;
             int v = state % node_count;
-            if (is_terminal_candidate(nodes[v])) consider_goal(state, nodes[v]);
+            if (is_terminal_candidate(nodes[v])) consider_goal(state, nodes[v], -1);
 
             point incoming_edge_dir = travel_direction(nodes[u], nodes[v]);
             for (int w = 0; w < node_count; ++w) {
@@ -1741,6 +1810,7 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
                 if (any_angle_score_better(candidate, labels[next_state].score)) {
                     labels[next_state].score = candidate;
                     labels[next_state].parent_state = state;
+                    labels[next_state].origin_frontier = labels[state].origin_frontier;
                     if (!heap_update(next_state)) {
                         workspace_ok = false;
                         break;
@@ -1749,61 +1819,100 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
             }
         }
 
-        bool route_ok = workspace_ok && best_goal_score.valid;
-        if (route_ok && best_goal_state >= 0) {
-            SimpleVector<int> reverse_states;
-            if (reverse_states.data == RT_NULL) {
-                route_ok = false;
-            } else {
-                int state = best_goal_state;
-                while (state >= 0) {
-                    int old_size = reverse_states.size;
-                    reverse_states.push_back(state);
-                    if (reverse_states.size != old_size + 1) {
-                        route_ok = false;
-                        break;
-                    }
-                    state = labels[state].parent_state;
-                }
-                for (int k = reverse_states.size - 1; route_ok && k >= 0; --k) {
-                    point waypoint = nodes[reverse_states[k] % node_count];
-                    int old_size = waypoints.size;
-                    waypoints.push_back(waypoint);
-                    if (waypoints.size != old_size + 1) route_ok = false;
+        bool route_ok = workspace_ok && goal_count > 0;
+        int selected_goal = -1;
+        if (route_ok && !mandatory_boundary) {
+            for (int g = 0; g < goal_count; ++g) {
+                if (selected_goal < 0 ||
+                    any_angle_score_better(goals[g].score, goals[selected_goal].score) ||
+                    (scores_equal(goals[g].score, goals[selected_goal].score) &&
+                     (point_row_major_less(goals[g].terminal, goals[selected_goal].terminal) ||
+                      (goals[g].terminal == goals[selected_goal].terminal &&
+                       goals[g].state < goals[selected_goal].state)))) {
+                    selected_goal = g;
                 }
             }
-        }
-        point terminal_target = target;
-        if (route_ok && force_axial_terminal) {
-            if (waypoints.empty() || waypoints[waypoints.size - 1] != best_terminal) {
-                if (best_terminal != from) route_ok = false;
-            }
-            if (route_ok) {
-                int old_size = waypoints.size;
-                waypoints.push_back(terminal_target);
-                if (waypoints.size != old_size + 1) route_ok = false;
-            }
-        }
-        if (route_ok && outgoing_dir) {
-            if (force_axial_terminal) {
-                *outgoing_dir = travel_direction(best_terminal, target);
-            } else if (best_goal_state >= 0) {
-                int u = best_goal_state / node_count;
-                int v = best_goal_state % node_count;
-                *outgoing_dir = travel_direction(nodes[u], nodes[v]);
-            }
-        }
-        if (route_ok && mandatory_stop_after && force_axial_terminal &&
-            best_terminal != from) {
-            *mandatory_stop_after = best_terminal;
         }
 
+        for (int g = 0; route_ok && g < goal_count; ++g) {
+            if (selected_goal >= 0 && g != selected_goal) continue;
+            const AnyAngleGoal& goal = goals[g];
+            SimpleVector<int> reverse_states;
+            SimpleVector<point> interval_waypoints;
+            if (reverse_states.data == RT_NULL || interval_waypoints.data == RT_NULL) {
+                route_ok = false;
+                break;
+            }
+            int state = goal.state;
+            while (state >= 0) {
+                int old_size = reverse_states.size;
+                reverse_states.push_back(state);
+                if (reverse_states.size != old_size + 1) {
+                    route_ok = false;
+                    break;
+                }
+                state = labels[state].parent_state;
+            }
+            for (int k = reverse_states.size - 1; route_ok && k >= 0; --k) {
+                int old_size = interval_waypoints.size;
+                interval_waypoints.push_back(nodes[reverse_states[k] % node_count]);
+                if (interval_waypoints.size != old_size + 1) route_ok = false;
+            }
+            if (!route_ok) break;
+            if (force_axial_terminal) {
+                if ((interval_waypoints.empty() ||
+                     interval_waypoints[interval_waypoints.size - 1] != goal.terminal) &&
+                    goal.terminal != from) {
+                    route_ok = false;
+                    break;
+                }
+                int old_size = interval_waypoints.size;
+                interval_waypoints.push_back(target);
+                if (interval_waypoints.size != old_size + 1) {
+                    route_ok = false;
+                    break;
+                }
+            }
+
+            int path_tail = incoming_frontier[goal.origin_frontier].path_tail;
+            for (int w = 0; w < interval_waypoints.size; ++w) {
+                AnyAnglePathLink link;
+                link.waypoint = interval_waypoints[w];
+                link.previous_link = path_tail;
+                link.stop_after = 0u;
+                if (force_axial_terminal && goal.terminal != from &&
+                    link.waypoint == goal.terminal) {
+                    link.stop_after = 1u;
+                }
+                if (mandatory_boundary && link.waypoint == target) {
+                    link.stop_after = 1u;
+                }
+                int old_size = path_links.size;
+                path_links.push_back(link);
+                if (path_links.size != old_size + 1) {
+                    route_ok = false;
+                    break;
+                }
+                path_tail = old_size;
+            }
+            if (!route_ok) break;
+
+            AnyAngleFrontier candidate;
+            candidate.score = goal.score;
+            candidate.incoming_dir = goal.outgoing_dir;
+            candidate.path_tail = path_tail;
+            int old_size = outgoing_frontier.size;
+            outgoing_frontier.push_back(candidate);
+            if (outgoing_frontier.size != old_size + 1) route_ok = false;
+        }
+
+        if (goals) solver_free(goals);
         solver_free(heap);
         solver_free(labels);
         solver_free(visible);
         solver_free(node_index);
         solver_free(nodes);
-        return route_ok;
+        return route_ok && !outgoing_frontier.empty();
     };
 
     SimpleVector<Action> rebuilt(plan.size > 0 ? plan.size : 16);
@@ -1844,15 +1953,6 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
         }
         return true;
     };
-    auto append_planned_interval = [&](const SimpleVector<point>& waypoints,
-                                       const SimpleVector<uint8_t>& stop_after) -> bool {
-        if (waypoints.empty()) return true;
-        if (stop_after.size != waypoints.size) return false;
-        for (int k = 0; k < waypoints.size; ++k) {
-            if (!append_move_to(waypoints[k], stop_after[k] != 0u)) return false;
-        }
-        return true;
-    };
     auto update_pushed_box = [&](const Action& action, point object_from) -> int {
         for (int b = 0; b < box_count; ++b) {
             if (sim_box_active[b] && sim_boxes[b] == object_from) {
@@ -1874,12 +1974,26 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
     };
     auto update_pushed_bomb = [&](const Action& action, point object_from) {
         for (int b = 0; b < sim_bomb_count; ++b) {
-            if (sim_bombs[b] == object_from || sim_bombs[b] == action.player_to) {
+            if (sim_bombs[b] == object_from) {
                 adjust_object_occupancy(sim_bombs[b], -1);
                 sim_bombs[b] = action.pos;
                 adjust_object_occupancy(sim_bombs[b], 1);
                 return;
             }
+        }
+        int nearest_bomb = -1;
+        int nearest_distance = 2;
+        for (int b = 0; b < sim_bomb_count; ++b) {
+            int distance = heuristic(sim_bombs[b], object_from);
+            if (distance > 0 && distance < nearest_distance) {
+                nearest_distance = distance;
+                nearest_bomb = b;
+            }
+        }
+        if (nearest_bomb >= 0) {
+            adjust_object_occupancy(sim_bombs[nearest_bomb], -1);
+            sim_bombs[nearest_bomb] = action.pos;
+            adjust_object_occupancy(sim_bombs[nearest_bomb], 1);
         }
     };
     auto remove_exploded_bomb = [&](point center) {
@@ -1943,8 +2057,7 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
             } else {
                 SimpleVector<point> required_stops;
                 if (required_stops.data == RT_NULL) {
-                    ok = original_run_is_swept_safe(run_begin, run_end, sim_player) &&
-                         append_original_run(run_begin, run_end, sim_player);
+                    ok = false;
                 } else {
                     point cursor = sim_player;
                     for (int k = run_begin; ok && k < run_end; ++k) {
@@ -1983,52 +2096,71 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
                         if (required_stops.size != old_size + 1) ok = false;
                     }
 
-                    SimpleVector<point> run_waypoints;
-                    SimpleVector<uint8_t> run_stop_after;
-                    if (run_waypoints.data == RT_NULL || run_stop_after.data == RT_NULL) {
+                    SimpleVector<AnyAnglePathLink> path_links(
+                        plan.size > 0 ? plan.size * 2 : 16);
+                    SimpleVector<AnyAngleFrontier> frontier(max_nodes);
+                    if (path_links.data == RT_NULL || frontier.data == RT_NULL) {
                         ok = false;
                     }
+                    AnyAngleFrontier initial_frontier;
+                    initial_frontier.score.turns = 0;
+                    initial_frontier.score.length_cm = 0.0f;
+                    initial_frontier.score.segments = 0;
+                    initial_frontier.score.valid = true;
+                    initial_frontier.incoming_dir = sim_incoming_dir;
+                    initial_frontier.path_tail = -1;
+                    if (ok) {
+                        int old_size = frontier.size;
+                        frontier.push_back(initial_frontier);
+                        if (frontier.size != old_size + 1) ok = false;
+                    }
                     point interval_start = sim_player;
-                    point planned_outgoing_dir = sim_incoming_dir;
                     for (int s = 0; ok && s < required_stops.size; ++s) {
-                        SimpleVector<point> interval_waypoints;
-                        point interval_outgoing_dir = planned_outgoing_dir;
-                        point mandatory_stop_after(-1, -1);
-                        if (interval_waypoints.data == RT_NULL ||
-                            !plan_any_angle_interval(interval_start,
-                                                     required_stops[s],
-                                                     planned_outgoing_dir,
-                                                     interval_waypoints,
-                                                     &interval_outgoing_dir,
-                                                     &mandatory_stop_after)) {
+                        SimpleVector<AnyAngleFrontier> next_frontier(max_nodes);
+                        bool mandatory_boundary = s + 1 < required_stops.size;
+                        if (next_frontier.data == RT_NULL ||
+                            !advance_any_angle_frontier(interval_start,
+                                                        required_stops[s],
+                                                        frontier,
+                                                        mandatory_boundary,
+                                                        path_links,
+                                                        next_frontier)) {
                             ok = false;
                             break;
                         }
-                        for (int w = 0; w < interval_waypoints.size; ++w) {
-                            int old_size = run_waypoints.size;
-                            int old_stop_size = run_stop_after.size;
-                            bool required_interval_boundary =
-                                (s + 1 < required_stops.size) &&
-                                (w + 1 == interval_waypoints.size);
-                            run_waypoints.push_back(interval_waypoints[w]);
-                            run_stop_after.push_back(
-                                (required_interval_boundary ||
-                                 interval_waypoints[w] == mandatory_stop_after) ? 1u : 0u);
-                            if (run_waypoints.size != old_size + 1 ||
-                                run_stop_after.size != old_stop_size + 1) {
-                                ok = false;
-                                break;
+                        frontier = next_frontier;
+                        if (frontier.size != next_frontier.size) ok = false;
+                        interval_start = required_stops[s];
+                    }
+                    if (ok && frontier.size != 1) ok = false;
+                    if (ok) {
+                        SimpleVector<int> reverse_links;
+                        if (reverse_links.data == RT_NULL) {
+                            ok = false;
+                        } else {
+                            int link_index = frontier[0].path_tail;
+                            while (ok && link_index >= 0) {
+                                int old_size = reverse_links.size;
+                                reverse_links.push_back(link_index);
+                                if (reverse_links.size != old_size + 1) {
+                                    ok = false;
+                                    break;
+                                }
+                                link_index = path_links[link_index].previous_link;
+                            }
+                            for (int link = reverse_links.size - 1; ok && link >= 0; --link) {
+                                const AnyAnglePathLink& path_link = path_links[reverse_links[link]];
+                                ok = append_move_to(path_link.waypoint,
+                                                    path_link.stop_after != 0u);
                             }
                         }
-                        interval_start = required_stops[s];
-                        planned_outgoing_dir = interval_outgoing_dir;
-                    }
-                    if (ok) {
-                        ok = append_planned_interval(run_waypoints, run_stop_after);
-                        if (ok) sim_incoming_dir = planned_outgoing_dir;
-                    } else if (original_run_is_swept_safe(run_begin, run_end, sim_player)) {
-                        /* Allocation/search failure may use the already-planned axis route,
-                         * but only after the same swept-envelope validation. */
+                        if (ok) sim_incoming_dir = frontier[0].incoming_dir;
+                    } else if (required_stops.size == 1 &&
+                               !target_touches_obstacle(run_target) &&
+                               original_run_is_swept_safe(run_begin, run_end, sim_player)) {
+                        /* A plain run with no mandatory boundary may fall back
+                         * after the same sweep check. Observation stops and
+                         * obstacle-adjacent terminals must fail closed. */
                         ok = append_original_run(run_begin, run_end, sim_player);
                     }
                 }
@@ -2063,8 +2195,15 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
                 if (box_reached_completion_target(box_idx, action.pos)) {
                     bool pushed_again = false;
                     for (int j = i + 1; j < plan.size; ++j) {
-                        if (plan[j].type == ActionType::PUSH &&
-                            plan[j].player_to == action.pos) {
+                        if (plan[j].type != ActionType::PUSH) continue;
+                        point next_player_before =
+                            player_position_before_action(plan, initial_player, j);
+                        point next_push_dir =
+                            normalize_axis_step(plan[j].player_to, plan[j].pos);
+                        point next_object_from(
+                            (int8_t)(next_player_before.x + next_push_dir.x),
+                            (int8_t)(next_player_before.y + next_push_dir.y));
+                        if (next_object_from == action.pos) {
                             pushed_again = true;
                             break;
                         }

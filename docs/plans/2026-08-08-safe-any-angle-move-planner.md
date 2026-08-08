@@ -4,7 +4,7 @@
 
 **Goal:** Replace the two-stage axis-BFS/diagonal-patch chain with one collision-safe any-angle MOVE planner that minimizes direction changes first and physical distance second.
 
-**Architecture:** Keep solver actions and `PUSH`/`EXPLODE` state transitions unchanged. Inside `execute_plan_step_by_step()`, replay dynamic box/bomb occupancy and replan each consecutive MOVE run over free grid-center nodes; a directed visibility-edge search compares `(turns, physical_length, segments)` and enforces a one-grid axial terminal leg whenever the destination touches a wall, active box, or bomb.
+**Architecture:** Keep solver actions and `PUSH`/`EXPLODE` state transitions unchanged. Inside `execute_plan_step_by_step()`, replay dynamic box/bomb occupancy and replan each consecutive MOVE run over free grid-center nodes; a directed visibility-edge search compares `(turns, physical_length, segments)` and enforces a one-grid axial terminal leg whenever the destination touches a wall, active box, or bomb. Across mandatory observation stops, retain the best accumulated label for every arrival direction and collapse that frontier only at the final destination, making the score global over the full MOVE run.
 
 **Tech Stack:** ARMClang C++ (no STL), RT-Thread SDRAM allocator, existing `SimpleVector`, Python source regressions, Keil MDK ARMCLANG V6.24.
 
@@ -43,8 +43,9 @@
 1. Enumerate every currently free grid center as a node (maximum 12x16).
 2. Represent search labels by directed visible edge so the next relaxation can count an actual direction change.
 3. Compare routes lexicographically: fewer turns, then shorter physical distance using `GRID_X_UNIT/GRID_Y_UNIT`, then fewer segments, then stable row/column order.
-4. Reconstruct only direction-changing waypoints; retain a required terminal approach point as an explicit final one-grid action boundary.
-5. Reject edges that cross a required pending-observation stop.
+4. At each required stop, carry one non-dominated accumulated route per outgoing direction into the next interval; never commit a locally shortest interval before its downstream turn cost is known.
+5. Reconstruct the selected route through shared predecessor links; retain a required terminal approach point as an explicit final one-grid action boundary.
+6. Reject edges that cross a required pending-observation stop.
 
 ### Task 4: Enforce safe terminal approach and protected boundaries
 
@@ -68,7 +69,7 @@
 1. Extend the existing dynamic replay in `reshape_move_runs_to_low_turns()` into the unified planner.
 2. Remove `diagonal_segment_reposition_runs()`, chord-prefix fallback, local approach selection, and the straight-run diagonal re-merge branch.
 3. Keep `PUSH`/`EXPLODE`, observation, collision-margin, replay capture, and physical execution semantics unchanged.
-4. If no any-angle route exists, accept the original axis MOVE run only after every segment passes the same swept-envelope check; otherwise fail safely.
+4. If no any-angle route exists, accept the original axis MOVE run only when there is no intermediate mandatory stop, the terminal is not obstacle-adjacent, and every segment passes the same swept-envelope check; otherwise fail safely.
 5. Keep all new implementation and storage behind `#if DIAGONAL_MOVE_ENABLED`.
 
 ### Task 6: Verify and document
@@ -87,10 +88,20 @@
 
 ## Implementation evidence
 
-- Focused source regressions: 5/5 passed.
-- Full historical source suite: 125 tests, with 15 failures and 6 errors in stale pre-existing expectations unrelated to this planner.
+- Focused source regressions: 6/6 passed.
+- Full historical source suite: 126 tests, with 15 failures and 6 errors in stale pre-existing expectations unrelated to this planner.
 - Keil ARMCLANG V6.24 full rebuilds:
-  - `DIAGONAL_MOVE_ENABLED=1`: `Code=508332`, `RO-data=30096`, `RW-data=1052`, `ZI-data=8924132`, 0 errors, 0 warnings.
+  - `DIAGONAL_MOVE_ENABLED=1`: `Code=510668`, `RO-data=30096`, `RW-data=1052`, `ZI-data=8924132`, 0 errors, 0 warnings.
   - `DIAGONAL_MOVE_ENABLED=0`: `Code=496692`, `RO-data=30096`, `RW-data=1052`, `ZI-data=8924132`, 0 errors, 0 warnings.
-- Final macro-on AXF SHA-256: `2F15B49169B92B1237F14D41BCE0F6F9CAEDAEDB1AF7DFB26214B8D2D6EFF49D`.
+- Final macro-on AXF SHA-256: `9F383BE123033C4C67BC0F584566745FA1F0481695ADC411B2030345E6C58703`.
 - Board/COM8 route and clearance validation remains user-owned.
+
+## Acceptance-case source proof
+
+For `car (4,13), box (3,6), target (2,6), wall (4,8)`, the direct segment to
+`(2,6)` enters the box's open Minkowski-expanded rectangle before reaching the
+endpoint and is rejected. The segment to `(2,7)` stays outside both expanded
+obstacles; its only box-corner contact is the endpoint, which is allowed so the
+car can occupy the diagonally adjacent grid center. The protected final axial
+leg is therefore `(2,7) -> (2,6)`. This is source/geometry evidence, not a
+substitute for the user-owned board clearance test.

@@ -1193,6 +1193,9 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("sim_bombs", planner)
         self.assertIn("sim_walls", planner)
         self.assertIn("apply_simulated_blast", planner)
+        self.assertIn("nearest_bomb", planner)
+        self.assertIn("player_position_before_action(plan, initial_player, j)", planner)
+        self.assertIn("next_object_from == action.pos", planner)
         self.assertIn("rows > SOLVER_REPLAY_MAX_ROWS", planner)
         self.assertIn("cols > SOLVER_REPLAY_MAX_COLS", planner)
         self.assertIn("segment_touches_expanded_corner_interior", planner)
@@ -1220,6 +1223,30 @@ class CaptureTests(unittest.TestCase):
         self.assertLess(length, segments)
         self.assertIn("same_travel_direction", planner)
 
+    def test_any_angle_required_stops_keep_a_global_direction_frontier(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        planner = extract_cpp_function(
+            source, "bool SemanticSolver::safe_any_angle_rebuild_move_runs"
+        )
+
+        self.assertIn("advance_any_angle_frontier", planner)
+        self.assertIn("incoming_frontier", planner)
+        self.assertIn("outgoing_frontier", planner)
+        self.assertIn("origin_frontier", planner)
+        self.assertIn("path_links", planner)
+        self.assertIn("frontier = next_frontier", planner)
+        self.assertIn("score = incoming_frontier[f].score", planner)
+        self.assertIn("required_stops.size == 1", planner)
+        self.assertIn("!target_touches_obstacle(run_target)", planner)
+        self.assertRegex(
+            planner,
+            r"if\s*\(route_ok\s*&&\s*!mandatory_boundary\)\s*\{"
+            r"[\s\S]*?selected_goal",
+        )
+        self.assertNotIn("plan_any_angle_interval", planner)
+
     def test_any_angle_terminal_approach_is_explicit_safe_axial_leg(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
@@ -1232,8 +1259,9 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("target_touches_obstacle", planner)
         self.assertIn("point_manhattan_len(terminal_dir) != 1", planner)
         self.assertIn("swept_move_segment_clear(candidate, target)", planner)
-        self.assertIn("waypoints.push_back(terminal_target)", planner)
-        self.assertIn("mandatory_stop_after", planner)
+        self.assertIn("interval_waypoints.push_back(target)", planner)
+        self.assertIn("link.waypoint == goal.terminal", planner)
+        self.assertIn("link.stop_after = 1u", planner)
         self.assertIn("SAFE_ANY_ANGLE_STOP_AFTER", planner)
         self.assertNotIn("best_dist", planner)
 
