@@ -141,7 +141,7 @@
 /* Body straight-bias, degrees. */
 #define DUCT_BODY_STRAIGHT_FWD_BIAS_DEG                 (0.0f)
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG                (0.0f)
-#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                (-2.0)
+#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                (-0.7f)//负值是促使向车头偏
 #define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG               (-0.7f)
 
 /* Body direction correction. */
@@ -199,12 +199,12 @@
 /* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
 #define DUCT_MOTION_PROFILE_GRID_INITIALIZER                             \
 {                                                                       \
-    { {2.3f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.3f, 4.0f), 3*JERK_DEC(2.3f, 3.0f)}, \
-      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 3*JERK_DEC(2.2f, 3.0f)} }, \
-    { {2.3f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.3f, 4.0f), 3*JERK_DEC(2.3f, 3.0f)}, \
-      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 3*JERK_DEC(2.2f, 3.0f)} }, \
-    { {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), 3*JERK_DEC(1.0f, 3.0f)}, \
-      {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), 3*JERK_DEC(1.0f, 3.0f)} }  \
+    { {2.3f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.3f, 4.0f), 1*JERK_DEC(2.3f, 3.0f)}, \
+      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 1*JERK_DEC(2.2f, 3.0f)} }, \
+    { {2.3f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.3f, 4.0f), 1*JERK_DEC(2.3f, 3.0f)}, \
+      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 1*JERK_DEC(2.2f, 3.0f)} }, \
+    { {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), 1*JERK_DEC(1.0f, 3.0f)}, \
+      {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), 1*JERK_DEC(1.0f, 3.0f)} }  \
 }
 
 /* Four-direction x four-wheel speed PID defaults. */
