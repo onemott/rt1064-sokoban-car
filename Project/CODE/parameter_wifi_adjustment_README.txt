@@ -266,6 +266,9 @@
     ch4 = *lJd  (LATERAL j_dec, g_profile_grid[dist][1].j_dec)
     ch5-7 = (保留未用)
     前缀 *=N/L/S，分别对应 NORMAL/LONG/SHORT；PWA 修改 active RAM，下一运动段生效
+    注: 各格 jerk 的默认值 = a²/v_max (accel) / a_dec²/v_max (decel)，由 motion_parameter_defaults.h
+        头部的 JERK_ACC(v,a)/JERK_DEC(v,d) 编译期宏推导；想单独调某格 jerk 时，可把该格的
+        JERK_ACC(...)/JERK_DEC(...) 替换成手写数值，或直接用本 Combo 在运行时覆盖 active RAM。
 
   ---- Combo 8-19: 单轮 PID 微调 (4 方向 × 3 参数, ch1-4=LF/RF/LB/RB) ----
   编码: combo = 8 + dir×3 + param  (dir=0..3 FWD/BWD/LEFT/RIGHT, param=0..2 kp/ki/kd)
