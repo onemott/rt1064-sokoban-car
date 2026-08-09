@@ -17,7 +17,7 @@
 #define ENABLE_AUTO_SOLVE 1
 
 // 全自动连续发车次数限制：0=不限次数，>0=限制最大发车次数
-#define MAX_AUTO_RUN_LIMIT 4
+#define MAX_AUTO_RUN_LIMIT 5
 
 // 按键单步调试开关（运行时被 SWITCH4 拨码开关覆盖）：
 // 1 = 启用“按键5发车拿图 / 按键4启动 Phase0 / 按键3继续下一断点”
