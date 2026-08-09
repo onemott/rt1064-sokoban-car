@@ -211,9 +211,38 @@ static void test_invalid_inputs_fail_closed(void)
                                      0.0f, 1.0f));
     assert(!motion_s_curve_plan_init(&plan, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
                                      0.0f, 0.0f));
-    assert(!motion_s_curve_plan_init(&plan, 1.0f, 1.0f, 1.0f, 0.0f, 1.0f,
-                                     0.0f, 1.0f));
     assert(motion_s_curve_speed_limit(NULL, 1.0f, 1.0f) == 0.0f);
+}
+
+/* jerk<=0 不再 abort: 启用侧退化为"无 jerk 约束"(近似恒加速度梯形),
+ * plan 必须成功且 v_peak 限速仍有限、有界、非负. */
+static void test_non_positive_jerk_degrades_to_constant_acceleration(void)
+{
+    MotionSCurvePlan plan;
+    const float a_acc = 2.0f;
+    const float a_dec = 1.5f;
+    int sample;
+
+    assert(motion_s_curve_plan_init(&plan, 2.0f, a_acc, a_dec, 0.0f, 0.0f,
+                                    0.0f, 2.0f));
+    assert(plan.valid);
+    assert(plan.j_acc > 0.0f);          /* 已被 sanitize 替换为无约束近似 */
+    assert(plan.j_dec > 0.0f);
+    assert(plan.accel_enabled && plan.decel_enabled);
+    assert(nearly_equal(plan.accel_distance_m,
+                        plan.v_peak * plan.v_peak / (2.0f * a_acc), 0.01f));
+    assert(nearly_equal(plan.decel_distance_m,
+                        plan.v_peak * plan.v_peak / (2.0f * a_dec), 0.01f));
+
+    for (sample = 0; sample <= 50; ++sample) {
+        float traveled = 2.0f * (float)sample / 50.0f;
+        float remain = 2.0f - traveled;
+        float limit = motion_s_curve_speed_limit(&plan, traveled, remain);
+
+        assert(isfinite(limit));
+        assert(limit >= 0.0f);
+        assert(limit <= plan.v_max + 0.0001f);
+    }
 }
 
 int main(void)
@@ -226,6 +255,7 @@ int main(void)
     test_jerk_is_independently_adjustable();
     test_high_jerk_keeps_acceleration_limit();
     test_invalid_inputs_fail_closed();
+    test_non_positive_jerk_degrades_to_constant_acceleration();
     puts("motion_s_curve_profile_test: PASS");
     return 0;
 }

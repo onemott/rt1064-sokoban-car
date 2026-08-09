@@ -5,6 +5,9 @@
 
 #define MOTION_S_CURVE_PEAK_SEARCH_STEPS     (24u)
 #define MOTION_S_CURVE_PHASE_SEARCH_STEPS    (18u)
+/* jerk 无约束近似因子: 用远短于 5ms 控制周期的 jerk 阶段模拟"瞬间达到峰值加速度",
+ * 使 j_acc/j_dec <= 0 或非有限时退化回恒加速度梯形, 而不是整段 MOVE ABORT. */
+#define MOTION_S_CURVE_JERK_UNLIMITED_FACTOR (1e6f)
 
 /* Each acceleration side uses equal positive/negative jerk phases around an
  * optional constant-acceleration phase. Independent jerk changes how quickly
@@ -12,6 +15,17 @@
 static int motion_s_curve_is_finite(float value)
 {
     return !isnan(value) && !isinf(value);
+}
+
+/* 把非法 jerk 兜底成"无约束": 非有限或 <= 0 时用 accel*1e6 构造一个可忽略的
+ * jerk 阶段 (jerk_time = 1/1e6 s, 远小于控制周期), 数学上等价恒加速度梯形.
+ * 只有启用侧 (accel_enabled/decel_enabled) 才可能走到这里, 故 accel > 0 恒成立. */
+static float motion_s_curve_sanitize_jerk(float jerk, float accel)
+{
+    if (!motion_s_curve_is_finite(jerk) || jerk <= 0.0f) {
+        return accel * MOTION_S_CURVE_JERK_UNLIMITED_FACTOR;
+    }
+    return jerk;
 }
 
 static void motion_s_curve_phase_times(float speed,
@@ -201,11 +215,11 @@ int motion_s_curve_plan_init(MotionSCurvePlan *plan,
     plan->decel_enabled = 0u;
     plan->valid = 0u;
 
+    /* j_acc/j_dec 不在此硬性拦截: 非有限或 <= 0 在启用侧由 sanitize_jerk 兜底
+     * 退化为恒加速度, 避免 PWA 误写 0/NaN 导致整段运动 ABORT. */
     if (!motion_s_curve_is_finite(v_max) || v_max <= 0.0f ||
         !motion_s_curve_is_finite(a_acc) ||
         !motion_s_curve_is_finite(a_dec) ||
-        !motion_s_curve_is_finite(j_acc) ||
-        !motion_s_curve_is_finite(j_dec) ||
         !motion_s_curve_is_finite(min_profile_distance_cm) ||
         !motion_s_curve_is_finite(total_distance_m) || total_distance_m <= 0.0f) {
         return 0;
@@ -220,16 +234,10 @@ int motion_s_curve_plan_init(MotionSCurvePlan *plan,
                               : 0u;
     plan->decel_enabled = (a_dec > 0.0f) ? 1u : 0u;
     if (plan->accel_enabled) {
-        if (j_acc <= 0.0f) {
-            return 0;
-        }
-        plan->j_acc = j_acc;
+        plan->j_acc = motion_s_curve_sanitize_jerk(j_acc, a_acc);
     }
     if (plan->decel_enabled) {
-        if (j_dec <= 0.0f) {
-            return 0;
-        }
-        plan->j_dec = j_dec;
+        plan->j_dec = motion_s_curve_sanitize_jerk(j_dec, a_dec);
     }
 
     if (motion_s_curve_required_distance(

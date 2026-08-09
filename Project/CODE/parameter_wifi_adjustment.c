@@ -169,6 +169,13 @@ static void pwa_apply_param(int combo, int ch, float val)
     case 27: case 28: case 29:   /* NORMAL/LONG/SHORT 独立 jerk */
     {
         int bucket = combo - 27;
+        /* [jerk-guard] jerk 必须为有限正值: 0/负/NaN/Inf 会被底层 S 曲线 sanitize
+         * 成"无约束"(退化恒加速度), 但这里直接拒绝写入, 避免用户误以为"设 0 关掉
+         * jerk"已生效而实际在跑退化曲线. */
+        if (isnan(val) || isinf(val) || val <= 0.0f)
+        {
+            break;
+        }
         switch (ch)
         {
         case 1: g_profile_grid[bucket][0].j_acc = val; break;
