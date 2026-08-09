@@ -126,18 +126,19 @@ def extract_cpp_function(source, signature):
 
 
 class CaptureTests(unittest.TestCase):
-    def test_v3_map_registry_has_52_exactly_indexed_maps(self):
+    def test_v3_map_registry_is_nonempty_and_contiguously_indexed(self):
         source = Path("Project/CODE/maps.h")
         verifier_metadata = verify_fast_solve.map_registry_metadata(source)
         capture_metadata = sdbg_capture.map_registry_metadata(source)
         self.assertEqual(verifier_metadata, capture_metadata)
-        self.assertEqual(verifier_metadata["map_count"], 52)
+        map_count = verifier_metadata["map_count"]
+        self.assertGreater(map_count, 0)
         self.assertEqual(
             set(verifier_metadata["map_digests"]),
-            {str(index) for index in range(52)},
+            {str(index) for index in range(map_count)},
         )
-        for index in (5, 11, 36):
-            self.assertRegex(verifier_metadata["map_digests"][str(index)], r"^[0-9A-F]{64}$")
+        for digest in verifier_metadata["map_digests"].values():
+            self.assertRegex(digest, r"^[0-9A-F]{64}$")
 
     def test_exposes_generic_vehicle_distance_metric(self):
         self.assertTrue(hasattr(sdbg_capture, "total_vehicle_grid_distance"))
@@ -1064,34 +1065,39 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("const int divisor = a > 0 ? a : 1", policy)
         self.assertNotIn("if (run_dr != 0 && run_dc != 0) break;", executor)
 
-    def test_same_direction_terminal_move_and_push_share_one_physical_command(self):
+    def test_push_boundaries_never_share_one_physical_command(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        policy = Path("Project/CODE/task_spanning_execution.h").read_text(
             encoding="utf-8", errors="replace"
         )
         executor = extract_cpp_function(
             source, "bool SemanticSolver::execute_plan_step_by_step"
         )
 
-        self.assertIn("final_move_push_merge[i] = 1u", executor)
+        self.assertNotIn("final_move_push_merge", executor)
+        self.assertIn("PUSH_SAFETY", policy)
         self.assertRegex(
-            executor,
-            r"(?s)point\s+move_dir\s*=.*?point\s+push_dir\s*=.*?"
-            r"move_dir\s*==\s*push_dir.*?final_move_push_merge\[i\]\s*=\s*1u",
+            policy,
+            r"tail\.kind\s*==\s*TaskSpanMotionKind::PUSH\s*\|\|\s*"
+            r"head\.kind\s*==\s*TaskSpanMotionKind::PUSH",
         )
-        self.assertIn(
-            "state_target_pos = merged_with_push ? effective_action.player_to : action.pos",
-            executor,
+        self.assertIn("task_span_can_continue_control_run", executor)
+
+    def test_path_optimizer_never_fuses_push_actions(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
         )
-        self.assertIn(
-            "const Action& motion_action = is_straight_run_start\n"
-            "                                    ? plan[run_end_index]",
-            executor,
+        optimizer = extract_cpp_function(
+            source,
+            "SimpleVector<Action> optimizePathNodes(\n"
+            "    const SimpleVector<Action>& rawPath",
         )
-        self.assertRegex(
-            executor,
-            r"(?s)semantic_execute_visual_guided_float\s*\(.*?"
-            r"motion_action\.type\s*==\s*ActionType::PUSH.*?\?\s*1u\s*:\s*0u",
-        )
+
+        self.assertIn("if (act.type != ActionType::MOVE)", optimizer)
+        self.assertNotIn("next_act.type != act.type", optimizer)
+        self.assertNotIn("merged.type == ActionType::PUSH", optimizer)
 
     def test_turn_priority_accepts_detour_then_prefers_distance_and_segments(self):
         def score_better(lhs, rhs):
@@ -2410,7 +2416,7 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(report["invalid_semantic_verifications"], 0)
         self.assertEqual(report["violations"], [])
 
-    def test_replay_rejects_split_same_direction_push_commands(self):
+    def test_replay_records_safe_split_same_direction_push_commands(self):
         trace = make_ai_trace(
             [
                 {
@@ -2443,10 +2449,9 @@ class CaptureTests(unittest.TestCase):
         report = sdbg_capture.analyze_replay_invariants(trace)
 
         self.assertEqual(report["split_same_direction_push_runs"], 1)
-        self.assertTrue(any("split same-direction push A R" in item
-                            for item in report["violations"]))
+        self.assertEqual(report["violations"], [])
 
-    def test_replay_rejects_split_straight_run_across_distinct_classic_boxes(self):
+    def test_replay_accepts_split_straight_run_across_distinct_classic_boxes(self):
         trace = make_ai_trace(
             [
                 {
@@ -2473,8 +2478,7 @@ class CaptureTests(unittest.TestCase):
         report = sdbg_capture.analyze_replay_invariants(trace)
 
         self.assertEqual(report["split_same_direction_push_runs"], 1)
-        self.assertTrue(any("split same-direction push" in item
-                            for item in report["violations"]))
+        self.assertEqual(report["violations"], [])
 
     def test_replay_explosion_ends_straight_push_run(self):
         trace = make_ai_trace(

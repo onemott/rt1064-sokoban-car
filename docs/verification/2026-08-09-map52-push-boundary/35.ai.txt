@@ -1,0 +1,185 @@
+sdbg_ai all
+
+[SDBG_AI] schema=v2 map=34:map_34 solved=1 frames=88 moves=87 truncated=0 planned_grid_distance=137
+
+[TASK-SPAN] batch_count=1 max_chain=2 physical_merge=0 boundary_split=1 partial_pair_pushes=0
+
+[SDBG_AI] step=0/87 action=INIT obj=- move=S0 car=(5,1)->(5,1) head=^ obj_move=none delivered=0 delta=none boxes=$@(2,3):on:v0:r-,$@(4,12):on:v0:r-,$@(5,9):on:v0:r-,$@(9,9):on:v0:r- bombs=*@(3,5),*@(6,8),*@(8,9) targets=.@(1,9):v0:r-,.@(1,14):v0:r-,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=1/87 action=WAIT obj=- move=S0 car=(5,1)->(5,1) head=^ obj_move=none delivered=0 delta=none boxes=$@(2,3):on:v0:r-,$@(4,12):on:v0:r-,$@(5,9):on:v0:r-,$@(9,9):on:v0:r- bombs=*@(3,5),*@(6,8),*@(8,9) targets=.@(1,9):v0:r-,.@(1,14):v0:r-,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=2/87 action=MOVE obj=- move=X4 car=(5,1)->(2,2) head=^ obj_move=none delivered=0 delta=none boxes=$@(2,3):on:v0:r-,$@(4,12):on:v0:r-,$@(5,9):on:v0:r-,$@(9,9):on:v0:r- bombs=*@(3,5),*@(6,8),*@(8,9) targets=.@(1,9):v0:r-,.@(1,14):v0:r-,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=3/87 action=WAIT obj=- move=S0 car=(2,2)->(2,2) head=> obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,$@(4,12):on:v0:r-,$@(5,9):on:v0:r-,$@(9,9):on:v0:r- bombs=*@(3,5),*@(6,8),*@(8,9) targets=.@(1,9):v0:r-,.@(1,14):v0:r-,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=4/87 action=MOVE obj=- move=D5 car=(2,2)->(7,2) head=> obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,$@(4,12):on:v0:r-,$@(5,9):on:v0:r-,$@(9,9):on:v0:r- bombs=*@(3,5),*@(6,8),*@(8,9) targets=.@(1,9):v0:r-,.@(1,14):v0:r-,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=5/87 action=MOVE obj=- move=R4 car=(7,2)->(7,6) head=> obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,$@(4,12):on:v0:r-,$@(5,9):on:v0:r-,$@(9,9):on:v0:r- bombs=*@(3,5),*@(6,8),*@(8,9) targets=.@(1,9):v0:r-,.@(1,14):v0:r-,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=6/87 action=MOVE obj=- move=X4 car=(7,6)->(9,8) head=> obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,$@(4,12):on:v0:r-,$@(5,9):on:v0:r-,$@(9,9):on:v0:r- bombs=*@(3,5),*@(6,8),*@(8,9) targets=.@(1,9):v0:r-,.@(1,14):v0:r-,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=7/87 action=WAIT obj=- move=S0 car=(9,8)->(9,8) head=> obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,$@(4,12):on:v0:r-,$@(5,9):on:v0:r-,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=.@(1,9):v0:r-,.@(1,14):v0:r-,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=8/87 action=MOVE obj=- move=U2 car=(9,8)->(7,8) head=> obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,$@(4,12):on:v0:r-,$@(5,9):on:v0:r-,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=.@(1,9):v0:r-,.@(1,14):v0:r-,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=9/87 action=MOVE obj=- move=R2 car=(7,8)->(7,10) head=> obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,$@(4,12):on:v0:r-,$@(5,9):on:v0:r-,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=.@(1,9):v0:r-,.@(1,14):v0:r-,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=10/87 action=MOVE obj=- move=U2 car=(7,10)->(5,10) head=> obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,$@(4,12):on:v0:r-,$@(5,9):on:v0:r-,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=.@(1,9):v0:r-,.@(1,14):v0:r-,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=11/87 action=WAIT obj=- move=S0 car=(5,10)->(5,10) head=< obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,$@(4,12):on:v0:r-,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=.@(1,9):v0:r-,.@(1,14):v0:r-,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=12/87 action=MOVE obj=- move=R2 car=(5,10)->(5,12) head=< obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,$@(4,12):on:v0:r-,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=.@(1,9):v0:r-,.@(1,14):v0:r-,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=13/87 action=WAIT obj=- move=S0 car=(5,12)->(5,12) head=^ obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(4,12):on:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=.@(1,9):v0:r-,.@(1,14):v0:r-,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=14/87 action=MOVE obj=- move=R1 car=(5,12)->(5,13) head=^ obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(4,12):on:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=.@(1,9):v0:r-,.@(1,14):v0:r-,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=15/87 action=MOVE obj=- move=X4 car=(5,13)->(2,14) head=^ obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(4,12):on:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=.@(1,9):v0:r-,.@(1,14):v0:r-,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=16/87 action=WAIT obj=- move=S0 car=(2,14)->(2,14) head=^ obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(4,12):on:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=.@(1,9):v0:r-,1@(1,14):v1:r1,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=17/87 action=MOVE obj=- move=X5 car=(2,14)->(1,10) head=^ obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(4,12):on:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=.@(1,9):v0:r-,1@(1,14):v1:r1,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=18/87 action=WAIT obj=- move=S0 car=(1,10)->(1,10) head=< obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(4,12):on:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=0@(1,9):v1:r0,1@(1,14):v1:r1,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=19/87 action=MOVE obj=- move=X5 car=(1,10)->(3,13) head=< obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(4,12):on:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=0@(1,9):v1:r0,1@(1,14):v1:r1,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=20/87 action=MOVE obj=- move=D6 car=(3,13)->(9,13) head=< obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(4,12):on:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=0@(1,9):v1:r0,1@(1,14):v1:r1,.@(10,13):v0:r-,.@(10,14):v0:r- status=""
+
+[SDBG_AI] step=21/87 action=WAIT obj=- move=S0 car=(9,13)->(9,13) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(4,12):on:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=0@(1,9):v1:r0,1@(1,14):v1:r1,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=22/87 action=MOVE obj=- move=U2 car=(9,13)->(7,13) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(4,12):on:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=0@(1,9):v1:r0,1@(1,14):v1:r1,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=23/87 action=MOVE obj=- move=X3 car=(7,13)->(5,12) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(4,12):on:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=0@(1,9):v1:r0,1@(1,14):v1:r1,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=24/87 action=PUSH_BOX obj=B move=U1 car=(5,12)->(4,12) head=v obj_move=B:(4,12)->(3,12) delivered=0 delta=box:B:(4,12)->(3,12):on->on boxes=A@(2,3):on:v1:rA,B@(3,12):on:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=0@(1,9):v1:r0,1@(1,14):v1:r1,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=25/87 action=PUSH_BOX obj=B move=U1 car=(4,12)->(3,12) head=v obj_move=B:(3,12)->(2,12) delivered=0 delta=box:B:(3,12)->(2,12):on->on boxes=A@(2,3):on:v1:rA,B@(2,12):on:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=0@(1,9):v1:r0,1@(1,14):v1:r1,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=26/87 action=PUSH_BOX obj=B move=U1 car=(3,12)->(2,12) head=v obj_move=B:(2,12)->(1,12) delivered=0 delta=box:B:(2,12)->(1,12):on->on boxes=A@(2,3):on:v1:rA,B@(1,12):on:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=0@(1,9):v1:r0,1@(1,14):v1:r1,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=27/87 action=MOVE obj=- move=L1 car=(2,12)->(2,11) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,12):on:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=0@(1,9):v1:r0,1@(1,14):v1:r1,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=28/87 action=MOVE obj=- move=U1 car=(2,11)->(1,11) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,12):on:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=0@(1,9):v1:r0,1@(1,14):v1:r1,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=29/87 action=PUSH_BOX obj=B move=R1 car=(1,11)->(1,12) head=v obj_move=B:(1,12)->(1,13) delivered=0 delta=box:B:(1,12)->(1,13):on->on boxes=A@(2,3):on:v1:rA,B@(1,13):on:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=0@(1,9):v1:r0,1@(1,14):v1:r1,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=30/87 action=PUSH_BOX obj=B move=R1 car=(1,12)->(1,13) head=v obj_move=B:(1,13)->(1,14) delivered=1 delta=box:B:(1,13)->(1,14):on->done boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=31/87 action=WAIT obj=- move=S0 car=(1,13)->(1,13) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=32/87 action=MOVE obj=- move=X9 car=(1,13)->(7,10) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=33/87 action=MOVE obj=- move=L2 car=(7,10)->(7,8) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=34/87 action=MOVE obj=- move=D1 car=(7,8)->(8,8) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,9) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=35/87 action=PUSH_BOMB obj=* move=R1 car=(8,8)->(8,9) head=v obj_move=*:(8,9)->(8,10) delivered=0 delta=bomb:(8,9)->(8,10) boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8),*@(8,10) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=36/87 action=EXPLODE obj=* move=S0 car=(8,9)->(8,9) head=v obj_move=*:removed delivered=1 delta=bomb_count:3->2;grid:(8,10)#>-,(9,11)#>- boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=37/87 action=WAIT obj=- move=S0 car=(8,9)->(8,9) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=38/87 action=MOVE obj=- move=X2 car=(8,9)->(7,8) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(6,8) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=39/87 action=PUSH_BOMB obj=* move=U1 car=(7,8)->(6,8) head=v obj_move=*:(6,8)->(5,8) delivered=0 delta=bomb:(6,8)->(5,8) boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5),*@(5,8) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=40/87 action=EXPLODE obj=* move=S0 car=(6,8)->(6,8) head=v obj_move=*:removed delivered=1 delta=bomb_count:2->1;grid:(4,9)#>-,(5,8)#>-,(6,9)#>- boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=41/87 action=WAIT obj=- move=S0 car=(6,8)->(6,8) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=42/87 action=MOVE obj=- move=U1 car=(6,8)->(5,8) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,9):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=43/87 action=PUSH_BOX obj=C move=R1 car=(5,8)->(5,9) head=v obj_move=C:(5,9)->(5,10) delivered=0 delta=box:C:(5,9)->(5,10):on->on boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,10):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=44/87 action=PUSH_BOX obj=C move=R1 car=(5,9)->(5,10) head=v obj_move=C:(5,10)->(5,11) delivered=0 delta=box:C:(5,10)->(5,11):on->on boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,11):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=45/87 action=PUSH_BOX obj=C move=R1 car=(5,10)->(5,11) head=v obj_move=C:(5,11)->(5,12) delivered=0 delta=box:C:(5,11)->(5,12):on->on boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,12):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=46/87 action=PUSH_BOX obj=C move=R1 car=(5,11)->(5,12) head=v obj_move=C:(5,12)->(5,13) delivered=0 delta=box:C:(5,12)->(5,13):on->on boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,13):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=47/87 action=MOVE obj=- move=U1 car=(5,12)->(4,12) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,13):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=48/87 action=MOVE obj=- move=R1 car=(4,12)->(4,13) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(5,13):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=49/87 action=PUSH_BOX obj=C move=D1 car=(4,13)->(5,13) head=v obj_move=C:(5,13)->(6,13) delivered=0 delta=box:C:(5,13)->(6,13):on->on boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(6,13):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=50/87 action=PUSH_BOX obj=C move=D1 car=(5,13)->(6,13) head=v obj_move=C:(6,13)->(7,13) delivered=0 delta=box:C:(6,13)->(7,13):on->on boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(7,13):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=51/87 action=PUSH_BOX obj=C move=D1 car=(6,13)->(7,13) head=v obj_move=C:(7,13)->(8,13) delivered=0 delta=box:C:(7,13)->(8,13):on->on boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(8,13):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=52/87 action=PUSH_BOX obj=C move=D1 car=(7,13)->(8,13) head=v obj_move=C:(8,13)->(9,13) delivered=0 delta=box:C:(8,13)->(9,13):on->on boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(9,13):on:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,2@(10,13):v1:r2,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=53/87 action=PUSH_BOX obj=C move=D1 car=(8,13)->(9,13) head=v obj_move=C:(9,13)->(10,13) delivered=1 delta=box:C:(9,13)->(10,13):on->done boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=54/87 action=MOVE obj=- move=L2 car=(9,13)->(9,11) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=55/87 action=MOVE obj=- move=X2 car=(9,11)->(8,10) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=56/87 action=MOVE obj=- move=L2 car=(8,10)->(8,8) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=57/87 action=MOVE obj=- move=D1 car=(8,8)->(9,8) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(9,9):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=58/87 action=PUSH_BOX obj=D move=R1 car=(9,8)->(9,9) head=v obj_move=D:(9,9)->(9,10) delivered=0 delta=box:D:(9,9)->(9,10):on->on boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(9,10):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=59/87 action=PUSH_BOX obj=D move=R1 car=(9,9)->(9,10) head=v obj_move=D:(9,10)->(9,11) delivered=0 delta=box:D:(9,10)->(9,11):on->on boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(9,11):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=60/87 action=PUSH_BOX obj=D move=R1 car=(9,10)->(9,11) head=v obj_move=D:(9,11)->(9,12) delivered=0 delta=box:D:(9,11)->(9,12):on->on boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(9,12):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=61/87 action=PUSH_BOX obj=D move=R1 car=(9,11)->(9,12) head=v obj_move=D:(9,12)->(9,13) delivered=0 delta=box:D:(9,12)->(9,13):on->on boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(9,13):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=62/87 action=PUSH_BOX obj=D move=R1 car=(9,12)->(9,13) head=v obj_move=D:(9,13)->(9,14) delivered=0 delta=box:D:(9,13)->(9,14):on->on boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(9,14):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=63/87 action=MOVE obj=- move=U1 car=(9,13)->(8,13) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(9,14):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=64/87 action=MOVE obj=- move=R1 car=(8,13)->(8,14) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(9,14):on:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0,3@(10,14):v0:r3 status=""
+
+[SDBG_AI] step=65/87 action=PUSH_BOX obj=D move=D1 car=(8,14)->(9,14) head=v obj_move=D:(9,14)->(10,14) delivered=1 delta=box:D:(9,14)->(10,14):on->done boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=66/87 action=WAIT obj=- move=S0 car=(9,14)->(9,14) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=67/87 action=MOVE obj=- move=L3 car=(9,14)->(9,11) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=68/87 action=MOVE obj=- move=X13 car=(9,11)->(5,2) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=69/87 action=MOVE obj=- move=U2 car=(5,2)->(3,2) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=70/87 action=MOVE obj=- move=R2 car=(3,2)->(3,4) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=*@(3,5) targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=71/87 action=PUSH_BOMB obj=* move=R1 car=(3,4)->(3,5) head=v obj_move=*:(3,5)->(3,6) delivered=0 delta=bomb:(3,5)->(3,6) boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=*@(3,6) targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=72/87 action=EXPLODE obj=* move=S0 car=(3,5)->(3,5) head=v obj_move=*:removed delivered=1 delta=bomb_count:1->0;grid:(2,6)#>-,(3,6)#>-,(4,5)#>-,(4,6)#>- boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=none targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=73/87 action=WAIT obj=- move=S0 car=(3,5)->(3,5) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=none targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=74/87 action=MOVE obj=- move=L3 car=(3,5)->(3,2) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=none targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=75/87 action=MOVE obj=- move=U1 car=(3,2)->(2,2) head=v obj_move=none delivered=0 delta=none boxes=A@(2,3):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=none targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=76/87 action=PUSH_BOX obj=A move=R1 car=(2,2)->(2,3) head=v obj_move=A:(2,3)->(2,4) delivered=0 delta=box:A:(2,3)->(2,4):on->on boxes=A@(2,4):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=none targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=77/87 action=PUSH_BOX obj=A move=R1 car=(2,3)->(2,4) head=v obj_move=A:(2,4)->(2,5) delivered=0 delta=box:A:(2,4)->(2,5):on->on boxes=A@(2,5):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=none targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=78/87 action=PUSH_BOX obj=A move=R1 car=(2,4)->(2,5) head=v obj_move=A:(2,5)->(2,6) delivered=0 delta=box:A:(2,5)->(2,6):on->on boxes=A@(2,6):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=none targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=79/87 action=PUSH_BOX obj=A move=R1 car=(2,5)->(2,6) head=v obj_move=A:(2,6)->(2,7) delivered=0 delta=box:A:(2,6)->(2,7):on->on boxes=A@(2,7):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=none targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=80/87 action=PUSH_BOX obj=A move=R1 car=(2,6)->(2,7) head=v obj_move=A:(2,7)->(2,8) delivered=0 delta=box:A:(2,7)->(2,8):on->on boxes=A@(2,8):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=none targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=81/87 action=MOVE obj=- move=D1 car=(2,7)->(3,7) head=v obj_move=none delivered=0 delta=none boxes=A@(2,8):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=none targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=82/87 action=MOVE obj=- move=R1 car=(3,7)->(3,8) head=v obj_move=none delivered=0 delta=none boxes=A@(2,8):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=none targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=83/87 action=PUSH_BOX obj=A move=U1 car=(3,8)->(2,8) head=v obj_move=A:(2,8)->(1,8) delivered=0 delta=box:A:(2,8)->(1,8):on->on boxes=A@(1,8):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=none targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=84/87 action=MOVE obj=- move=L1 car=(2,8)->(2,7) head=v obj_move=none delivered=0 delta=none boxes=A@(1,8):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=none targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=85/87 action=MOVE obj=- move=U1 car=(2,7)->(1,7) head=v obj_move=none delivered=0 delta=none boxes=A@(1,8):on:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=none targets=0@(1,9):v1:r0 status=""
+
+[SDBG_AI] step=86/87 action=PUSH_BOX obj=A move=R1 car=(1,7)->(1,8) head=v obj_move=A:(1,8)->(1,9) delivered=1 delta=box:A:(1,8)->(1,9):on->done boxes=A@(1,9):done:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=none targets=none status=""
+
+[SDBG_AI] step=87/87 action=WAIT obj=- move=S0 car=(1,8)->(1,8) head=v obj_move=none delivered=0 delta=none boxes=A@(1,9):done:v1:rA,B@(1,14):done:v1:rB,C@(10,13):done:v1:rC,D@(10,14):done:v1:rD bombs=none targets=none status=""
+
+msh >
+
+msh >

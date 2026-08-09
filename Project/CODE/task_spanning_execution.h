@@ -20,6 +20,7 @@ enum class TaskSpanBoundaryReason : uint8_t {
     GEOMETRY,
     DIRECTION,
     PHYSICAL_ENTITY,
+    PUSH_SAFETY,
     HARD_BOUNDARY,
     TOPOLOGY_CHANGE,
     RETRY_OR_FAILURE
@@ -116,6 +117,14 @@ inline TaskSpanBoundaryDecision task_span_evaluate_boundary(
     if (hard_boundary) {
         return {true, false, TaskSpanBoundaryReason::HARD_BOUNDARY};
     }
+    /* A push is a physical safety boundary in both directions.  Even when
+     * the grid direction is collinear and the same box continues, the car
+     * must finish the approach/push segment before another action can start.
+     * This also prevents a diagonal MOVE from being carried into a PUSH. */
+    if (tail.kind == TaskSpanMotionKind::PUSH ||
+        head.kind == TaskSpanMotionKind::PUSH) {
+        return {true, false, TaskSpanBoundaryReason::PUSH_SAFETY};
+    }
     return {true, true, TaskSpanBoundaryReason::NONE};
 }
 
@@ -200,6 +209,7 @@ inline const char* task_span_boundary_reason_name(
         case TaskSpanBoundaryReason::GEOMETRY: return "geometry";
         case TaskSpanBoundaryReason::DIRECTION: return "direction";
         case TaskSpanBoundaryReason::PHYSICAL_ENTITY: return "entity";
+        case TaskSpanBoundaryReason::PUSH_SAFETY: return "push-safety";
         case TaskSpanBoundaryReason::HARD_BOUNDARY: return "hard";
         case TaskSpanBoundaryReason::TOPOLOGY_CHANGE: return "topology";
         case TaskSpanBoundaryReason::RETRY_OR_FAILURE: return "retry";

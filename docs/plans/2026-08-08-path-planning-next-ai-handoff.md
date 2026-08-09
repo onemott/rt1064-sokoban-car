@@ -1,6 +1,84 @@
 # Path Planning Handoff - 2026-08-08
 
-## Canonical Baseline
+## PUSH Boundary Update - 2026-08-09
+
+- `execute_plan_step_by_step()` no longer has `final_move_push_merge`; no MOVE->PUSH pair is pre-packaged.
+- `task_span_evaluate_boundary()` returns `PUSH_SAFETY` with `physical_merge=false` whenever either adjacent
+  motion is PUSH. This applies symmetrically to MOVE->PUSH, PUSH->MOVE, and valid same-box PUSH->PUSH chains.
+- Any-angle adjacent-pair optimization consumes MOVE segments only. If pair 1-2 is rejected, pair 2-3 remains
+  eligible; if pair 1-2 is selected, the next eligible pair is 3-4. Selected pairs never overlap.
+- The current user registry is `map_0..map_53` (54 maps), including directed reproduction `map_52`.
+- Final verification: Python 118/118, C++ 10/10, S-curve C test PASS, source guards 7/7, ARMCLANG V6.24
+  rebuild 0 errors/0 warnings, final AXF SHA-256
+  `18EDCE6D3524E5CDFB3591D983A9D9E1F403F85BA53F2664A74710BA80876EB1`.
+- The final firmware was flashed and COM12 SDBG captured fixed order `map_52,map_34`. Both solved with zero
+  active boxes and no replay violations; distances were 104 and 137. `map_52` reported task-span
+  `physical_merge=0 boundary_split=5` and 24 same-direction PUSH safety boundaries; `map_34` reported 18.
+  Evidence is in
+  `docs/verification/2026-08-09-map52-push-boundary/`.
+- SDBG remains board-side dry-run evidence; it does not replace supervised closed-loop vehicle testing.
+
+## Current Handoff Update - 2026-08-09
+
+- Repository: `C:\Users\lenovo\Desktop\rt1064-sokoban-car-main`
+- Working branch: `vision`; `HEAD` and `origin/main` both point to
+  `7fbdc5ecacb95ac66a0256fcb67a316ff34f623e`.
+- `origin/vision` still points to `419c59c`; the local branch is 11 commits ahead until a later explicit push.
+- `origin/main` already merged `vision` through `c47c734`, so the update from `419c59c` was a clean fast-forward.
+- Local tracked work that must be preserved after the fast-forward:
+  - corrected `map_47` in `Project/CODE/maps.h`;
+  - macro-aware and invalid-jerk-aware checks in `Project/tests/verify_s_curve_jerk_wiring.ps1`.
+- A safety stash named `codex-before-main-7fbdc5e-sync` remains until the local changes are committed or otherwise
+  accepted. It contains the pre-sync tracked state; do not apply it again over the resolved tree.
+- Untracked build and route-verification logs predate this sync. Do not delete or commit them without explicit scope.
+- `openartplus_class/main(FYH).py`, `main - 副本.py` and the two `main.py~RF*.TMP` backups were restored from
+  `419c59c` because `AGENTS.md` explicitly requires those assets to remain. The production entry is still `main.py`.
+
+Current production switches and tuning facts:
+
+- `DIAGONAL_MOVE_ENABLED=1`.
+- `VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED=1`.
+- `VIS_GUIDE_SKIP_RECHECK_MULTI_GRID_PUSH_ON_CORNER_ENABLED=1`.
+- `OMNI_DIRECTION_EXPERIMENT_ENABLED=0`.
+- `MODEL_REQ_BEEP_ENABLED=0` and `MOVE_ARRIVE_BEEP_ENABLED=0`.
+- The Keil target defines `SDBG_ENABLED=1`; `Project/CODE/maps.h` still defaults it to `0` without a target
+  override. The current debug firmware exposes `sdbg_*`, while a formal build can remove the entire chain by
+  omitting the target define.
+- `MAX_AUTO_RUN_LIMIT=5`.
+- DUCT motion defaults are the current `main` values, including left/right correction values
+  `0.891519378125` / `0.895865082378010875`, left straight bias `-0.7f`, position KP `-0.35f`, and
+  the `4.0f/3.0f` acceleration/deceleration profile.
+- The current user registry is `map_0..map_53` (54 maps). The corrected `map_47` and added maps 52/53 must not be lost.
+
+Verification completed on this resolved tree:
+
+- Python unittest: 118/118 PASS.
+- C++ host tests: 10/10 PASS.
+- `motion_s_curve_profile_test`: PASS.
+- Source guards not requiring captured serial logs: 7/7 PASS.
+- Keil target `nor_sdram_zf_dtcm_v6`, ARMCLANG V6.24 full rebuild with SDBG enabled: 0 errors, 0 warnings.
+- Program size: Code 547492, RO 46168, RW 1096, ZI 8926648.
+- AXF SHA-256: `7A1BAB669B78D6A950D1595CCDA88B0A156826F67C4BA8582B321AB9E2F5C338`.
+- Keil config SHA-256: `89C8F0F2D42B0A8D8992C21FA3B93A20F1C2433C61AF144215B903305BCD8324`.
+- Flash log contains `Erase Done`, `Programming Done`, `Application running`, and `Flash Load finished`.
+- COM12@115200 SDBG fixed sample results:
+
+| Map | Solved | Active boxes | Frames / moves | Planned grid distance |
+| --- | --- | ---: | ---: | ---: |
+| map_3 | YES | 0 | 24 / 23 | 51 |
+| map_47 | YES | 0 | 39 / 38 | 93 |
+| map_48 | YES | 0 | 52 / 51 | 101 |
+| map_49 | YES | 0 | 46 / 45 | 110 |
+| map_50 | YES | 0 | 48 / 47 | 115 |
+| map_51 | YES | 0 | 41 / 40 | 93 |
+
+All six captures reached `Solve ended`, produced complete canonical AI replay, and reported no abnormal markers,
+car/box overlap, discontinuous vehicle frames, or replay invariant violations. This is board-side SDBG dry-run
+evidence only; it does not prove closed-loop physical vehicle motion.
+
+The update above supersedes switch and branch values in the historical section below.
+
+## Historical Baseline - 2026-08-08
 
 - Repository: `onemott/rt1064-sokoban-car`
 - Working branch: `main`, tracking `origin/main`
@@ -39,11 +117,13 @@ Read these in order:
    - `execute_plan_step_by_step()` is the only Classic/Semantic/Bomb physical executor.
 3. `Project/CODE/task_spanning_execution.h`
    - Separates logical task boundaries from real motor-stop boundaries.
-   - Same-direction continuous MOVE/PUSH actions may share one motor command; real recognition, direction/topology changes, invalid geometry, retries, and failures still split it.
+   - Same-direction MOVE actions may share one motor command. Any boundary with PUSH is a mandatory physical split;
+     real recognition, direction/topology changes, invalid geometry, retries, and failures also split it.
 4. `Project/CODE/any_angle_route_policy.h`
    - Current local order is `(turns, length_cm, physical_segments, waypoint_count)`.
 5. `Project/CODE/project_compile_switches.h`
-   - At this baseline `DIAGONAL_MOVE_ENABLED` is `0`; the any-angle planner exists but is compiled out in the default firmware.
+   - The current synchronized firmware has `DIAGONAL_MOVE_ENABLED=1`; the any-angle rewrite remains downstream of
+     orthogonal path planning and does not put diagonal moves into the Sokoban solver.
 
 Official competition rules state that a correctly delivered box and its target disappear together. Therefore a same-direction control run may legally continue through a completed target when the runtime input/state is the same. Dry-run and real execution construct the merge before the `dry_run` actuation branch, but real pose/vision/retry outcomes can still diverge and must be validated separately.
 
@@ -55,7 +135,8 @@ The current cost layers are not fully aligned:
 - Box-route helpers use grid distance before turns.
 - The optional any-angle route policy minimizes turns before physical length.
 - `score_vehicle_grid_distance()` and replay `planned_grid_distance` sum Manhattan grid deltas, including after an any-angle rewrite. They are not Euclidean centimetres and can overstate or misorder diagonal physical travel.
-- Historical implementation plans include verification runs with `DIAGONAL_MOVE_ENABLED=1`, and `docs/plans/2026-08-08-any-angle-terminal-merge-fix.md` instructed restoring that temporary test value to `1`. The merged `main` source and current `CHANGELOG.md` instead define the default as `0`. Treat the current source as authoritative and record the actual compile-switch state with every route comparison.
+- Historical plans used both values of `DIAGONAL_MOVE_ENABLED`. Commit `7fbdc5e` makes the current default `1`.
+  Treat current source as authoritative and record the actual compile-switch state with every route comparison.
 - `docs/plans/2026-08-08-semantic-observation-move-turn.md` is a design document only. No `SEMANTIC_OBSERVE_MOVE_TURN_ENABLED` production implementation exists at this baseline.
 - `tests/fast_solve_ai_baseline.json` explicitly says recapture is required and still identifies an older canonical format. Do not accept its hashes as a fresh route baseline.
 

@@ -1657,6 +1657,9 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
             }
         }
 
+        /* The DP chooses non-overlapping adjacent MOVE pairs.  Rejecting pair
+         * s/s+1 leaves s+1/s+2 eligible; taking it advances to s+2, so the
+         * next eligible pair is s+2/s+3.  PUSH never enters this MOVE run. */
         best_lengths[segment_count] = 0.0f;
         best_segment_counts[segment_count] = 0;
         for (int s = segment_count - 1; s >= 0; --s) {
@@ -16751,7 +16754,8 @@ static SimpleVector<Action> expandPathNodes(const SimpleVector<Action>& raw_path
     return expanded;
 }
 
-/** Compresses straight runs while retaining every protected execution point. */
+/** Compresses straight MOVE runs while retaining every PUSH boundary and
+ * protected execution point. */
 SimpleVector<Action> optimizePathNodes(
     const SimpleVector<Action>& rawPath,
     point start_player,
@@ -16764,25 +16768,19 @@ SimpleVector<Action> optimizePathNodes(
     while (i < rawPath.size) {
         Action act = rawPath[i];
         
-        if (act.type != ActionType::MOVE && act.type != ActionType::PUSH) {
+        if (act.type != ActionType::MOVE) {
             optimized.push_back(act);
-            if (act.type == ActionType::EXPLODE) {
+            if (act.type == ActionType::PUSH ||
+                act.type == ActionType::EXPLODE) {
                 curr = act.player_to;
             }
             i++;
             continue;
         }
         
-        // Start of a MOVE or PUSH sequence
-        // Determine direction
-        int dx = 0, dy = 0;
-        if (act.type == ActionType::MOVE) {
-            dx = act.pos.x - curr.x;
-            dy = act.pos.y - curr.y;
-        } else { // PUSH
-            dx = act.player_to.x - curr.x;
-            dy = act.player_to.y - curr.y;
-        }
+        // Start of a MOVE sequence.
+        int dx = act.pos.x - curr.x;
+        int dy = act.pos.y - curr.y;
         
         // Look ahead
         int j = i + 1;
@@ -16793,29 +16791,10 @@ SimpleVector<Action> optimizePathNodes(
             if (path_point_is_protected(merged_player_target, protected_points)) break;
 
             Action next_act = rawPath[j];
-            if (next_act.type != act.type) break;
-
-            // Geometry identifies the same pushed entity even when IDs repeat.
-            if (act.type == ActionType::PUSH) {
-                point next_push_dir = normalize_axis_step(merged.player_to,
-                                                          next_act.player_to);
-                point next_object_from(
-                    (int8_t)(merged.player_to.x + next_push_dir.x),
-                    (int8_t)(merged.player_to.y + next_push_dir.y));
-                if (point_manhattan_len(next_push_dir) != 1 ||
-                    next_object_from != merged.pos) {
-                    break;
-                }
-            }
+            if (next_act.type != ActionType::MOVE) break;
             
-            int ndx = 0, ndy = 0;
-            if (next_act.type == ActionType::MOVE) {
-                ndx = next_act.pos.x - merged.pos.x;
-                ndy = next_act.pos.y - merged.pos.y;
-            } else { // PUSH
-                ndx = next_act.player_to.x - merged.player_to.x;
-                ndy = next_act.player_to.y - merged.player_to.y;
-            }
+            int ndx = next_act.pos.x - merged.pos.x;
+            int ndy = next_act.pos.y - merged.pos.y;
             
             // Check if same direction
             bool same_dir = false;
@@ -16825,24 +16804,14 @@ SimpleVector<Action> optimizePathNodes(
             
             if (!same_dir) break;
             
-            // Extend
-            if (merged.type == ActionType::MOVE) {
-                merged.pos = next_act.pos;
-            } else { // PUSH
-                merged.pos = next_act.pos; // box final destination
-                merged.player_to = next_act.player_to; // player final destination
-            }
+            merged.pos = next_act.pos;
             j++;
         }
         
         // Create merged action
         optimized.push_back(merged);
         
-        if (merged.type == ActionType::MOVE) {
-            curr = merged.pos;
-        } else {
-            curr = merged.player_to;
-        }
+        curr = merged.pos;
         i = j;
     }
     
@@ -17273,47 +17242,14 @@ bool SemanticSolver::execute_plan_step_by_step(
     }
 #endif
 
-    // The execution plan is final here. Mark straight MOVE -> PUSH joins once
-    // so the approach and push run as one physical segment. Observation paths
-    // are executed as separate prefix/suffix plans, and the pending-point guard
-    // prevents a join at an as-yet unobserved semantic waypoint.
-    SimpleVector<uint8_t> final_move_push_merge;
-    for (int i = 0; i < plan.size; ++i) {
-        final_move_push_merge.push_back(0u);
-    }
+    // The execution plan is final here. PUSH actions remain explicit physical
+    // boundaries; only adjacent non-push motions may share a control run.
     auto is_protected_execution_point = [&](point p) -> bool {
         return path_point_is_protected(p, protected_points);
     };
     auto is_control_execution_boundary = [&](point p) -> bool {
         return path_point_is_protected(p, control_stop_points);
     };
-    point final_scan_player = initial_player;
-    for (int i = 0; i < plan.size; ++i) {
-        const Action& current = plan[i];
-        if (current.type == ActionType::MOVE && (i + 1) < plan.size) {
-            const Action& next = plan[i + 1];
-            if (next.type == ActionType::PUSH &&
-#if DIAGONAL_MOVE_ENABLED
-                current.box_char != SAFE_ANY_ANGLE_STOP_AFTER &&
-#endif
-                !is_control_execution_boundary(current.pos)) {
-                point move_dir = normalize_axis_step(final_scan_player, current.pos);
-                point push_dir = normalize_axis_step(current.pos, next.player_to);
-                if (point_manhattan_len(move_dir) == 1 &&
-                    point_manhattan_len(push_dir) == 1 &&
-                    move_dir == push_dir) {
-                    final_move_push_merge[i] = 1u;
-                }
-            }
-        }
-        if (current.type == ActionType::MOVE) {
-            final_scan_player = current.pos;
-        } else if (current.type == ActionType::PUSH ||
-                   current.type == ActionType::EXPLODE) {
-            final_scan_player = current.player_to;
-        }
-    }
-
     SimpleVector<int> straight_run_start;
     SimpleVector<int> straight_run_end;
     SimpleVector<point> straight_run_motion_target;
@@ -17341,9 +17277,7 @@ bool SemanticSolver::execute_plan_step_by_step(
     point straight_scan_player = initial_player;
     int straight_index = 0;
     while (straight_index < plan.size) {
-        int first_unit_end = final_move_push_merge[straight_index]
-                           ? straight_index + 1
-                           : straight_index;
+        int first_unit_end = straight_index;
         point first_target = action_player_target(plan[first_unit_end]);
 #if DIAGONAL_MOVE_ENABLED
         point run_dir = exact_segment_direction(straight_scan_player, first_target);
@@ -17360,17 +17294,13 @@ bool SemanticSolver::execute_plan_step_by_step(
             if (plan[last_unit_end].type == ActionType::MOVE &&
                 plan[last_unit_end].box_char == SAFE_ANY_ANGLE_STOP_AFTER) break;
 #endif
-            int next_unit_end = final_move_push_merge[next_index]
-                              ? next_index + 1
-                              : next_index;
+            int next_unit_end = next_index;
             point next_target = action_player_target(plan[next_unit_end]);
             auto describe_control_motion = [&](int unit_start,
                                                int unit_end,
                                                point from,
                                                point to) -> TaskSpanMotion {
                 TaskSpanMotion motion = {};
-                /* A MOVE->PUSH pair is one execution unit, but it still has
-                 * PUSH semantics for physical-entity continuity checks. */
                 const Action& action = plan[unit_end];
                 motion.kind = action.type == ActionType::MOVE
                             ? TaskSpanMotionKind::MOVE
@@ -17421,14 +17351,7 @@ bool SemanticSolver::execute_plan_step_by_step(
             straight_run_start[unit_index] = straight_index;
             straight_run_end[unit_index] = last_unit_end;
             straight_run_motion_target[unit_index] = last_target;
-            if (final_move_push_merge[unit_index]) {
-                straight_run_start[unit_index + 1] = straight_index;
-                straight_run_end[unit_index + 1] = last_unit_end;
-                straight_run_motion_target[unit_index + 1] = last_target;
-                unit_index += 2;
-            } else {
-                ++unit_index;
-            }
+            ++unit_index;
         }
         straight_scan_player = last_target;
         straight_index = last_unit_end + 1;
@@ -17454,9 +17377,8 @@ bool SemanticSolver::execute_plan_step_by_step(
             return false;
         }
         Action action = plan[i];
-        bool merged_with_push = final_move_push_merge[i] != 0u;
-        const Action& effective_action = merged_with_push ? plan[i + 1] : plan[i];
-        int unit_end_index = i + (merged_with_push ? 1 : 0);
+        const Action& effective_action = plan[i];
+        int unit_end_index = i;
         int run_start_index = straight_run_start[i];
         int run_end_index = straight_run_end[run_start_index];
         bool is_straight_run_start = i == run_start_index;
@@ -17514,13 +17436,7 @@ bool SemanticSolver::execute_plan_step_by_step(
         point state_target_pos = player;
         
         if (action.type == ActionType::MOVE) {
-            state_target_pos = merged_with_push ? effective_action.player_to : action.pos;
-            if (merged_with_push && debug_stats) {
-                SDBG_LOG("[PATH-MERGE] move_to=(%d,%d) push_to=(%d,%d) object_to=(%d,%d)\n",
-                         action.pos.x + 1, action.pos.y + 1,
-                         effective_action.player_to.x + 1, effective_action.player_to.y + 1,
-                         effective_action.pos.x + 1, effective_action.pos.y + 1);
-            }
+            state_target_pos = action.pos;
         } else if (action.type == ActionType::PUSH || action.type == ActionType::EXPLODE) {
             state_target_pos = action.player_to;
         }
@@ -17832,10 +17748,8 @@ bool SemanticSolver::execute_plan_step_by_step(
         }
         
         point player_before_action = player;
-        // A merged physical segment starts earlier, but the object is still
-        // encountered immediately after the original MOVE endpoint.
-        point player_before_state = merged_with_push ? action.pos : player_before_action;
-        int state_action_index = i + (merged_with_push ? 1 : 0);
+        point player_before_state = player_before_action;
+        int state_action_index = i;
 
         // Update Internal State (Player)
         player = state_target_pos;
@@ -18049,9 +17963,6 @@ bool SemanticSolver::execute_plan_step_by_step(
                     return false;
                 }
             }
-        }
-        if (merged_with_push) {
-            ++i;
         }
     }
     

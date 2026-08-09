@@ -1,4 +1,81 @@
 # Changelog
+## PUSH 物理段禁止参与折线融合 - 2026-08-09
+
+### Fixed
+
+- 修复 `execute_plan_step_by_step()` 把末端 MOVE 和后续 PUSH 预打包为一个物理段的问题。该旁路会绕过统一
+  task-span 边界判定；当 MOVE 已被任意角重写为斜线时，执行目标可能跨过推箱站位，表现为斜向接入推箱。
+- `task_span_evaluate_boundary()` 新增 `PUSH_SAFETY`：边界前后任意一段为 PUSH 时均允许逻辑任务继续，
+  但禁止共享物理控制段；MOVE->PUSH、PUSH->MOVE、同箱 PUSH->PUSH 全部先完成当前段再开始下一段。
+- 删除永远为 0 的 `final_move_push_merge` 数组及全部死分支，避免嵌入式堆开销和未来误恢复旁路。
+- registry 测试不再写死 52 张地图，改为验证非空、连续索引、双解析器一致和每张摘要合法；当前用户
+  registry 为 `map_0..map_53` 共 54 张。
+- SDBG replay 校验保留 `split_same_direction_push_runs` 作为 PUSH 安全分段诊断计数，但不再按旧连续推箱
+  规则把它误报为 invariant violation；其它车辆连续性、单物体推、爆炸、墙变化和识别不变量保持不变。
+
+### Behavior
+
+- 任意角折线 DP 只处理连续 MOVE 段，不包含 PUSH。相邻段 `1-2` 未选中时继续尝试 `2-3`；选中时
+  两段已被消费，下一候选为 `3-4`。候选互不重叠，PUSH 由统一物理边界在前后两个方向隔离。
+- 未修改运动参数、PID、profile、识别逻辑、地图内容或爆炸规则。
+
+### Verification
+
+- Python unittest：`118/118 PASS`；C++ host tests：`10/10 PASS`；S 曲线 C host test：`PASS`；
+  无需历史串口输入的源门禁：`7/7 PASS`；`git diff --check` 通过。
+- Keil ARMCLANG V6.24 全量构建 `nor_sdram_zf_dtcm_v6`：`Code=546636, RO-data=46640,
+  RW-data=1096, ZI-data=8926648`，`0 Error(s), 0 Warning(s)`。
+- 最终 AXF SHA-256：`18EDCE6D3524E5CDFB3591D983A9D9E1F403F85BA53F2664A74710BA80876EB1`；
+  Keil 配置 SHA-256：`8CD7C678F5348EAABC9F31829625E26D87B148F437641FD4118C32C2C75FE5CE`。
+- 下载日志确认 `Erase Done / Programming Done / Application running / Flash Load finished`。
+- COM12@115200 固定顺序验证定向样本 `map_52` 和一次随机固定样本 `map_34`：两图均 `Solved=YES`、
+  active box 为 0、canonical replay 完整，无异常、车箱重叠、车辆帧不连续或 replay invariant 违规。
+  `map_52` 为 101/100 frames/moves、距离 104，`split_same_direction_push_runs=24`，且
+  `[TASK-SPAN] physical_merge=0 boundary_split=5`；`map_34` 为 88/87、距离 137、PUSH 安全分段 18。
+  原始证据见 `docs/verification/2026-08-09-map52-push-boundary/`。
+- SDBG 是板端 dry-run 规划/回放与物理段分组证据，不等同于真实车辆闭环运动验收。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：未新增/修改 d_X、d_Y 或物理方向数值；PUSH 仅作为统一边界类型判定。
+- [x] **helper 选档正确**：未修改 profile/bucket/direction helper 或其输入。
+- [x] **global 残留**：无新增跨线程 global；删除局部预合并数组，不产生跨段状态。
+- [x] **流程/结构对称**：Classic/Semantic/Bomb 共用同一 executor 和 task-span PUSH 边界；前后两侧及连续
+  PUSH 使用同一规则，未新增模式专用分支、无门控日志或 IPS 覆盖。
+
+## vision 同步最新 main 与交接收口 - 2026-08-09
+
+### Changed
+
+- `vision` 已线性快进到 `origin/main` 的 `7fbdc5ecacb95ac66a0256fcb67a316ff34f623e`；该主线已包含
+  `vision` 的 `419c59c`，因此本次没有额外的双向规划算法合并。
+- 纳入 `main` 的最新运动控制、IPS200PRO 识别序号/观察轮闭包、DUCT 板测配置和正式编译开关：
+  `OMNI_DIRECTION_EXPERIMENT_ENABLED=0`、`DIAGONAL_MOVE_ENABLED=1`、两个角点复检跳过开关为 `1`，
+  `MAX_AUTO_RUN_LIMIT=5`，模型请求与移动到位蜂鸣开关保持 `0`。
+- 恢复 Keil 调试目标的 `SDBG_ENABLED=1` 编译宏；`maps.h` 的正式默认仍为 `0`，路径算法未改动。
+  这修复了同步 `main` 后板端 `sdbg_list: command not found`，并保持关闭宏时调试链路零开销。
+- 保留用户修正后的 `map_47`；题库维持 `map_0..map_51` 共 52 张，未把临时 `map_52` 带入正式 registry。
+- `verify_s_curve_jerk_wiring.ps1` 已适配 `JERK_ACC/JERK_DEC` 编译期宏，并继续检查 PWA 拒绝
+  `NaN/Inf/<=0` jerk，避免宏重构削弱源代码门禁。
+- 按 `AGENTS.md` 的 OpenART 资产保留规则，恢复 `openartplus_class/` 中被上游删除的备用入口与备份文件；
+  正式入口仍为 `openartplus_class/main.py`。
+
+### Verification
+
+- Python：`117/117 PASS`。
+- C++ host tests：`10/10 PASS`；S 曲线 C host test：`PASS`；无需串口日志输入的源门禁：`7/7 PASS`。
+- Keil ARMCLANG V6.24 全量构建：`Code=547492, RO-data=46168, RW-data=1096, ZI-data=8926648`，
+  `0 Error(s), 0 Warning(s)`。
+- AXF SHA-256：`7A1BAB669B78D6A950D1595CCDA88B0A156826F67C4BA8582B321AB9E2F5C338`；
+  Keil 配置 SHA-256：`89C8F0F2D42B0A8D8992C21FA3B93A20F1C2433C61AF144215B903305BCD8324`。
+- 下载日志确认 `Erase Done / Programming Done / Application running / Flash Load finished`。
+- COM12@115200 固定顺序 `map_3,47,48,49,50,51` 全部 `Solve ended`、`Solved=YES`、最终活动箱为 0，
+  canonical AI replay 完整，无异常标记、车箱重叠或 replay invariant violation；`planned_grid_distance`
+  依次为 `51, 93, 101, 110, 115, 93`。
+- SDBG 是板端 dry-run 规划/回放证据，不等同于真实车辆闭环运动验收。
+- 本次同步未修改 `any_angle_route_policy.h`、`classic_route_policy.h` 或规划器实现；路径算法内容来自已合入
+  `main` 的 `419c59c`。
+
 ## 每段移动到位蜂鸣提示预编译开关 - 2026-08-09
 
 ### Added
