@@ -17,6 +17,16 @@
  *   fields:    v_max, a_acc, a_dec, min_distance, j_acc, j_dec
  */
 
+/*
+ * Jerk default helpers. The default jerk is derived at compile time from the
+ * peak accel/decel and v_max via j = a^2 / v_max, so that tuning a_acc/a_dec
+ * (or v_max) in a cell keeps its S-curve self-consistent without editing two
+ * numbers. To tune jerk independently, replace JERK_ACC(...)/JERK_DEC(...) for
+ * that cell with a hand-written literal; do not change these helpers.
+ */
+#define JERK_ACC(v_max, a_acc)  (((a_acc) * (a_acc)) / (v_max))
+#define JERK_DEC(v_max, a_dec)  (((a_dec) * (a_dec)) / (v_max))
+
 /* ========================================================================== */
 /* NORMAL firmware defaults                                                   */
 /* ========================================================================== */
@@ -82,12 +92,12 @@
 /* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
 #define NORMAL_MOTION_PROFILE_GRID_INITIALIZER                           \
 {                                                                       \
-    { {2.5f, 1.6f, 2.2f, 0.0f, (1.6f * 1.6f / 2.5f), (2.2f * 2.2f / 2.5f)}, \
-      {2.2f, 1.6f, 2.2f, 0.0f, (1.6f * 1.6f / 2.2f), (2.2f * 2.2f / 2.2f)} }, \
-    { {2.5f, 1.6f, 2.2f, 0.0f, (1.6f * 1.6f / 2.5f), (2.2f * 2.2f / 2.5f)}, \
-      {2.2f, 1.6f, 2.2f, 0.0f, (1.6f * 1.6f / 2.2f), (2.2f * 2.2f / 2.2f)} }, \
-    { {2.5f, 1.6f, 2.2f, 0.0f, (1.6f * 1.6f / 2.5f), (2.2f * 2.2f / 2.5f)}, \
-      {2.2f, 1.6f, 2.2f, 0.0f, (1.6f * 1.6f / 2.2f), (2.2f * 2.2f / 2.2f)} }  \
+    { {2.5f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.5f, 1.6f), JERK_DEC(2.5f, 2.2f)}, \
+      {2.2f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.2f, 1.6f), JERK_DEC(2.2f, 2.2f)} }, \
+    { {2.5f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.5f, 1.6f), JERK_DEC(2.5f, 2.2f)}, \
+      {2.2f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.2f, 1.6f), JERK_DEC(2.2f, 2.2f)} }, \
+    { {2.5f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.5f, 1.6f), JERK_DEC(2.5f, 2.2f)}, \
+      {2.2f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.2f, 1.6f), JERK_DEC(2.2f, 2.2f)} }  \
 }
 
 /* Four-direction x four-wheel speed PID defaults. */
@@ -189,12 +199,12 @@
 /* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
 #define DUCT_MOTION_PROFILE_GRID_INITIALIZER                             \
 {                                                                       \
-    { {2.3f, 3.5f, 2.5f, 0.0f, (3.5f * 3.5f / 2.3f), (2.5f * 2.5f / 2.3f)}, \
-      {2.2f, 3.5f, 2.5f, 0.0f, (3.5f * 3.5f / 2.2f), (2.5f * 2.5f / 2.2f)} }, \
-    { {2.3f, 3.5f, 2.5f, 0.0f, (3.5f * 3.5f / 2.3f), (2.5f * 2.5f / 2.3f)}, \
-      {2.2f, 3.5f, 2.5f, 0.0f, (3.5f * 3.5f / 2.2f), (2.5f * 2.5f / 2.2f)} }, \
-    { {1.0f, 3.5f, 2.5f, 0.0f, (3.5f * 3.5f / 1.0f), (2.5f * 2.5f / 1.0f)}, \
-      {1.0f, 3.5f, 2.5f, 0.0f, (3.5f * 3.5f / 1.0f), (2.5f * 2.5f / 1.0f)} }  \
+    { {2.3f, 3.5f, 2.5f, 0.0f, JERK_ACC(2.3f, 3.5f), JERK_DEC(2.3f, 2.5f)}, \
+      {2.2f, 3.5f, 2.5f, 0.0f, JERK_ACC(2.2f, 3.5f), JERK_DEC(2.2f, 2.5f)} }, \
+    { {2.3f, 3.5f, 2.5f, 0.0f, JERK_ACC(2.3f, 3.5f), JERK_DEC(2.3f, 2.5f)}, \
+      {2.2f, 3.5f, 2.5f, 0.0f, JERK_ACC(2.2f, 3.5f), JERK_DEC(2.2f, 2.5f)} }, \
+    { {1.0f, 3.5f, 2.5f, 0.0f, JERK_ACC(1.0f, 3.5f), JERK_DEC(1.0f, 2.5f)}, \
+      {1.0f, 3.5f, 2.5f, 0.0f, JERK_ACC(1.0f, 3.5f), JERK_DEC(1.0f, 2.5f)} }  \
 }
 
 /* Four-direction x four-wheel speed PID defaults. */
