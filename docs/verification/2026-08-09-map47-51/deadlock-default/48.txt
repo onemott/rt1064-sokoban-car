@@ -1,0 +1,66 @@
+sdbg_load 47
+[SDBG] Loading map 47: map_47 ...
+Game Mode set to: Classic (0)
+=== Solver Debug | Map: map_47 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(5,1) g1=(6,2) heading=^
+################
+##------------##
+#---#-$-$----###
+#----------$--##
+#----#-$-------#
+#^------##----##
+#---#---#-$$#--#
+#---#---#------#
+#-#-#.......#-##
+#-----#-$----.-#
+#---------$----#
+################
+---
+[SDBG] Map map_47 loaded, auto-detected mode: Classic
+msh >
+msh >semantic_set_mode 0
+Game Mode set to: Classic (0)
+msh >
+msh >sdbg_solve
+[SDBG] Solving map 47 in dry_run mode ...
+[STAGE] init done dt_ms=4 total_ms=4 mode=0 status=Ready
+[STAGE] phase0_skip done dt_ms=5 total_ms=9 mode=0 status=Phase0 skip: Classic
+[STAGE] preid_skip done dt_ms=7 total_ms=16 mode=0 status=Phase0 skip: Classic
+[STAGE] phase1_skip done dt_ms=6 total_ms=22 mode=0 status=Phase0 skip: Classic
+[STAGE] phase2_classic abort dt_ms=2298 total_ms=2320 mode=0 status=PUSH B to (10,6)
+[SDBG] TOTAL elapsed_ms=2328 (dry_run abort)
+[SDBG]   build_ms=0 core_ms=2290 (GREEDY_STUCK)
+[SDBG] Solve ended. Complete: NO. Replay frames: 27, moves: 26
+msh >
+msh >sdbg_info
+====== Solver Debug Info ======
+  Map     : 47 - map_47
+  Size    : 12 x 16
+  Solved  : NO
+  Frames  : 27
+  Move    : 0 / 26
+  Player  : g0=(5,1) g1=(6,2) heading=^
+[TASK-SPAN] batch_count=0 max_chain=1 physical_merge=0 boundary_split=0 partial_pair_pushes=0
+  Boxes   : 8
+    [A] (2,6) active
+    [B] (2,8) active
+    [C] (3,11) active
+    [D] (4,7) active
+    [E] (6,10) active
+    [F] (6,11) active
+    [G] (9,8) active
+    [H] (10,10) active
+  Targets : 8
+    [.] (8,5)
+    [.] (8,6)
+    [.] (8,7)
+    [.] (8,8)
+    [.] (8,9)
+    [.] (8,10)
+    [.] (8,11)
+    [.] (9,13)
+  Bombs   : 0
+  Auto-play: stopped
+===============================
+msh >
+msh >

@@ -1,0 +1,29 @@
+
+
+ \ | /
+
+- RT -     Thread Operating System
+
+ / | \     4.0.3 build Aug  9 2026
+
+ 2006 - 2020 Copyright by rt-thread team
+
+[FAULT] monitor installed.
+
+
+SDRAM Heap Initialized: 0x808221AC - 0x81E00000 (Size: 22928980)
+
+msh >[BUZZ8] source=7
+
+
+
+
+msh >
+
+msh >list_threa
+
+list_threa: command not found.
+
+msh >
+
+msh >

@@ -126,15 +126,15 @@ def extract_cpp_function(source, signature):
 
 
 class CaptureTests(unittest.TestCase):
-    def test_v3_map_registry_has_47_exactly_indexed_maps(self):
+    def test_v3_map_registry_has_52_exactly_indexed_maps(self):
         source = Path("Project/CODE/maps.h")
         verifier_metadata = verify_fast_solve.map_registry_metadata(source)
         capture_metadata = sdbg_capture.map_registry_metadata(source)
         self.assertEqual(verifier_metadata, capture_metadata)
-        self.assertEqual(verifier_metadata["map_count"], 47)
+        self.assertEqual(verifier_metadata["map_count"], 52)
         self.assertEqual(
             set(verifier_metadata["map_digests"]),
-            {str(index) for index in range(47)},
+            {str(index) for index in range(52)},
         )
         for index in (5, 11, 36):
             self.assertRegex(verifier_metadata["map_digests"][str(index)], r"^[0-9A-F]{64}$")
@@ -241,13 +241,13 @@ class CaptureTests(unittest.TestCase):
                     sdbg_capture.canonicalize_ai_replay(replay)
                 ))
 
-    def test_fast_solve_build_enables_sdbg(self):
+    def test_official_header_disables_sdbg_by_default(self):
         maps_header = Path("Project/CODE/maps.h").read_text(
             encoding="utf-8", errors="replace"
         )
         match = re.search(r"^#define\s+SDBG_ENABLED\s+(\d+)", maps_header, re.M)
         self.assertIsNotNone(match)
-        self.assertEqual(match.group(1), "1")
+        self.assertEqual(match.group(1), "0")
 
     def test_sdbg_dry_run_never_projects_live_motion_pose(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -953,11 +953,14 @@ class CaptureTests(unittest.TestCase):
         self.assertNotIn("furthest_clear_on_chord", source)
         self.assertNotIn("find_obstacle_approach_cell", source)
         self.assertNotIn("diagonal_segment_reposition_runs", source)
+        self.assertNotIn("#if !DIAGONAL_MOVE_ENABLED", executor)
+        reshape_call = executor.index("if (!reshape_move_runs_to_low_turns())")
+        any_angle_call = executor.index("if (!safe_any_angle_rebuild_move_runs(")
+        self.assertLess(reshape_call, any_angle_call)
         self.assertRegex(
             executor,
-            r"#if\s+!DIAGONAL_MOVE_ENABLED[\s\S]*?"
-            r"reshape_move_runs_to_low_turns[\s\S]*?"
-            r"#else[\s\S]*?safe_any_angle_rebuild_move_runs[\s\S]*?#endif",
+            r"#if\s+DIAGONAL_MOVE_ENABLED[\s\S]*?"
+            r"safe_any_angle_rebuild_move_runs[\s\S]*?#endif",
         )
 
     def test_any_angle_visibility_uses_dynamic_expanded_aabb_occupancy(self):
@@ -975,14 +978,15 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("sim_walls", planner)
         self.assertIn("apply_simulated_blast", planner)
         self.assertIn("nearest_bomb", planner)
-        self.assertIn("player_position_before_action(plan, initial_player, j)", planner)
-        self.assertIn("next_object_from == action.pos", planner)
+        self.assertIn("sim_target_available", planner)
+        self.assertIn("sim_target_available[completion_target] = false", planner)
+        self.assertNotIn("bool pushed_again", planner)
         self.assertIn("rows > SOLVER_REPLAY_MAX_ROWS", planner)
         self.assertIn("cols > SOLVER_REPLAY_MAX_COLS", planner)
-        self.assertIn("segment_touches_expanded_corner_interior", planner)
+        self.assertNotIn("segment_touches_expanded_corner_interior", planner)
         self.assertNotIn("diagonal_segment_clear", planner)
 
-    def test_any_angle_route_score_is_turns_then_stable_length(self):
+    def test_any_angle_route_score_is_distance_then_segment_count(self):
         planner = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
@@ -1001,14 +1005,14 @@ class CaptureTests(unittest.TestCase):
         physical_segments = body.index("lhs.physical_segments")
         length = body.index("any_angle_stable_length_key(lhs.length_cm)")
         waypoints = body.index("lhs.waypoint_count")
-        self.assertLess(turns, length)
         self.assertLess(length, physical_segments)
-        self.assertLess(physical_segments, waypoints)
-        self.assertIn("any_angle_route_score_better(lhs, rhs)", planner)
+        self.assertLess(physical_segments, turns)
+        self.assertLess(turns, waypoints)
+        self.assertIn("any_angle_choose_bounded_corner_route", planner)
         self.assertNotIn("lhs.segments", policy)
-        self.assertIn("same_travel_direction", planner)
+        self.assertIn("any_angle_stable_length_key", planner)
 
-    def test_any_angle_physical_segment_model_matches_executor_boundaries(self):
+    def test_any_angle_planner_only_rewrites_bounded_adjacent_axis_turns(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
@@ -1016,29 +1020,18 @@ class CaptureTests(unittest.TestCase):
             source, "bool SemanticSolver::safe_any_angle_rebuild_move_runs"
         )
 
-        self.assertIn("extend_route_score", planner)
-        self.assertIn("force_new_segment", planner)
-        self.assertIn("continuation_dir", planner)
-        self.assertIn("selection_score", planner)
-        self.assertIn("mandatory_boundary ? 1u : 0u", planner)
-        self.assertIn("pending_observation(sim_player) ? 1u : 0u", planner)
-        self.assertIn("same_direction_restart", planner)
-        self.assertIn("!visible[u * node_count + w]", planner)
-        self.assertIn("interval_stop_after[old_size] = 1u", planner)
-        self.assertIn("terminal_same_direction_restart", planner)
-        self.assertIn("complete_chord_visible", planner)
-        self.assertIn("any_angle_terminal_requires_restart", planner)
-        self.assertIn("terminal_stop_after", planner)
-        self.assertNotIn(
-            "bool terminal_starts_new_segment = terminal != from", planner
-        )
-        self.assertRegex(
-            planner,
-            r"extend_route_score\s*\(\s*selection_score\s*,\s*last_dir\s*,"
-            r"\s*continuation_dir\s*,\s*false\s*,\s*false\s*\)",
-        )
+        self.assertIn("any_angle_choose_bounded_corner_route", planner)
+        self.assertIn("original_segments", planner)
+        self.assertIn("first_axis", planner)
+        self.assertIn("second_axis", planner)
+        self.assertIn("const bool orthogonal = first_axis != second_axis", planner)
+        self.assertIn("candidate.segment_count <= 2", planner)
+        self.assertIn("any_angle_candidate_respects_boundary_segment_limit", planner)
+        self.assertIn("s == 0 && has_incoming", planner)
+        self.assertNotIn("advance_any_angle_frontier", planner)
+        self.assertNotIn("node_count * node_count", planner)
 
-    def test_any_angle_collinear_waypoints_are_safely_compressed(self):
+    def test_any_angle_local_rewrite_preserves_observation_boundaries(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
@@ -1046,15 +1039,12 @@ class CaptureTests(unittest.TestCase):
             source, "bool SemanticSolver::safe_any_angle_rebuild_move_runs"
         )
 
-        self.assertIn("append_compressed_path", planner)
-        self.assertIn("path_links[current_link].stop_after", planner)
-        self.assertIn("same_travel_direction(prefix_dir, suffix_dir)", planner)
-        self.assertIn("swept_move_segment_clear(emitted_from, next_waypoint)", planner)
-        self.assertIn("force_selected_stop", planner)
-        self.assertIn(
-            "!segment_crosses_pending_observation(emitted_from, next_waypoint)",
-            planner,
-        )
+        self.assertIn("pending_observation", planner)
+        self.assertIn("segment_crosses_pending_observation", planner)
+        self.assertIn("split_original_axis_at_observations", planner)
+        self.assertIn("pending_observation(step_point)", planner)
+        self.assertIn("append_original_run", planner)
+        self.assertIn("protected_run", planner)
 
     def test_any_angle_executor_groups_only_exact_collinear_diagonal_legs(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -1287,7 +1277,7 @@ class CaptureTests(unittest.TestCase):
         split_diagonal_physical_segments = 5
         self.assertLess(expected_physical_segments, split_diagonal_physical_segments)
 
-    def test_any_angle_required_stops_keep_a_global_direction_frontier(self):
+    def test_any_angle_overlapping_turn_rewrites_use_run_level_dp(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
@@ -1295,23 +1285,14 @@ class CaptureTests(unittest.TestCase):
             source, "bool SemanticSolver::safe_any_angle_rebuild_move_runs"
         )
 
-        self.assertIn("advance_any_angle_frontier", planner)
-        self.assertIn("incoming_frontier", planner)
-        self.assertIn("outgoing_frontier", planner)
-        self.assertIn("origin_frontier", planner)
-        self.assertIn("path_links", planner)
-        self.assertIn("frontier = next_frontier", planner)
-        self.assertIn("score = incoming_frontier[f].score", planner)
-        self.assertIn("required_stops.size == 1", planner)
-        self.assertIn("!target_touches_obstacle(run_target)", planner)
-        self.assertRegex(
-            planner,
-            r"if\s*\(route_ok\s*&&\s*!mandatory_boundary\)\s*\{"
-            r"[\s\S]*?selected_goal",
-        )
-        self.assertNotIn("plan_any_angle_interval", planner)
+        self.assertIn("best_lengths", planner)
+        self.assertIn("best_segment_counts", planner)
+        self.assertIn("take_pair", planner)
+        self.assertIn("s += 2", planner)
+        self.assertIn("original_stops[s] != 0u", planner)
+        self.assertNotIn("advance_any_angle_frontier", planner)
 
-    def test_any_angle_terminal_approach_is_explicit_safe_axial_leg(self):
+    def test_any_angle_terminal_remains_the_original_bounded_endpoint(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
@@ -1319,18 +1300,13 @@ class CaptureTests(unittest.TestCase):
             source, "bool SemanticSolver::safe_any_angle_rebuild_move_runs"
         )
 
-        self.assertIn("build_axial_terminal_candidates", planner)
-        self.assertIn("target_touches_obstacle", planner)
-        self.assertIn("point_manhattan_len(terminal_dir) != 1", planner)
-        self.assertIn("swept_move_segment_clear(candidate, target)", planner)
-        self.assertIn("interval_waypoints.push_back(target)", planner)
-        self.assertIn("link.waypoint == goal.terminal", planner)
-        self.assertIn("goal.terminal_stop_after != 0u", planner)
-        self.assertIn("terminal_same_direction_restart", planner)
-        self.assertIn("complete_chord_visible", planner)
-        self.assertIn("any_angle_terminal_requires_restart(", planner)
+        self.assertIn("grid_terminal", planner)
+        self.assertIn("blocked_cell(from) || blocked_cell(to)", planner)
+        self.assertIn("candidate.waypoints[w]", planner)
+        self.assertIn("original_segments[s + 1]", planner)
+        self.assertIn("append_original_run", planner)
         self.assertIn("SAFE_ANY_ANGLE_STOP_AFTER", planner)
-        self.assertNotIn("best_dist", planner)
+        self.assertNotIn("build_axial_terminal_candidates", planner)
 
     def test_any_angle_required_stop_survives_executor_compaction(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -1890,13 +1866,14 @@ class CaptureTests(unittest.TestCase):
             encoding="utf-8", errors="replace"
         )
         # Refresh only after the user explicitly accepts new tuned values.
+        # Current main workspace values (after the DUCT left/right swap).
         self.assertRegex(
             defaults,
-            r"#define\s+DUCT_BODY_LEFT_CORRECTION\s+\(0\.895999375\)",
+            r"#define\s+DUCT_BODY_LEFT_CORRECTION\s+\(0\.891519378125\)",
         )
         self.assertRegex(
             defaults,
-            r"#define\s+DUCT_BODY_RIGHT_CORRECTION\s+\(0\.891408042167175\)",
+            r"#define\s+DUCT_BODY_RIGHT_CORRECTION\s+\(0\.895865082378010875\)",
         )
 
     def test_one_shot_return_does_not_gate_level_transition_on_dock_result(self):

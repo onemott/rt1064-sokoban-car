@@ -29,6 +29,22 @@ if ($source -notmatch 'task_span_should_emit_control_frame\s*\(is_straight_run_e
     $source -match '!is_straight_run_end\s*&&\s*!logical_task_boundary') {
     $failures.Add('logical task commits still leak into user-visible motor steps')
 }
+if ($source -match 'bool\s+pushed_again\s*=' -or
+    $source -match 'if\s*\(!pushed_again\)\s*sim_box_active') {
+    $failures.Add('path rewrite defers delivery when a later task reuses the target cell')
+}
+$safeAnyAngleRewrite = [regex]::Match(
+    $source,
+    'bool\s+SemanticSolver::safe_any_angle_rebuild_move_runs[\s\S]*?\n\}')
+$stepExecutor = [regex]::Match(
+    $source,
+    'bool\s+SemanticSolver::execute_plan_step_by_step[\s\S]*?\n\}')
+if (-not $safeAnyAngleRewrite.Success -or
+    $safeAnyAngleRewrite.Value -notmatch 'sim_target_available' -or
+    -not $stepExecutor.Success -or
+    $stepExecutor.Value -notmatch 'sim_target_available') {
+    $failures.Add('path rewrites do not track target availability across deliveries')
+}
 $extensionMatches = [regex]::Matches($source, 'extend_task_spanning_execution_plan\s*\(')
 if ($extensionMatches.Count -lt 2) {
     $failures.Add('Semantic READY execution does not call the task-spanning extension')
@@ -60,6 +76,12 @@ $classicExtension = [regex]::Match(
 if (-not $classicExtension.Success -or
     $classicExtension.Value -notmatch 'task_span_extension_allowed\s*\(g_manual_debug_enabled\)') {
     $failures.Add('Classic extension is not disabled in manual debug mode')
+}
+$classicExtensionCall = [regex]::Match(
+    $source,
+    'span_succeeded\s*=\s*classic_extend_straight_execution_plan\([\s\S]*?if\s*\(span_succeeded\)[\s\S]*?\}\s*else\s*\{[\s\S]*?execution_path\s*=\s*res\.path[\s\S]*?task_boundary_points\.clear\(\)[\s\S]*?batched_box_count\s*=\s*1')
+if (-not $classicExtensionCall.Success) {
+    $failures.Add('Classic caller does not discard partial extension output after failure')
 }
 if ($debugSource -notmatch 'dbg_print_task_span_stats\s*\(' -or
     $debugSource -notmatch '\[TASK-SPAN\].*batch_count=.*max_chain=.*physical_merge=.*boundary_split=') {

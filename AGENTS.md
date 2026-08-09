@@ -72,6 +72,15 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 - 罚时 **30 秒/箱**;< 50% 完成**无效成绩**
 - 比赛时间 = 出发 → **回发车区**
 
+### 3.1 测试用例中立性与识别逻辑审计
+
+- 生产代码不得读取、识别或适配测试名称、地图名称、fixture ID、选定用例集合、执行顺序、重复次数、期望路径/哈希、固定物体顺序、固定坐标、录制动作序列、基准值或历史耗时，以改变排序、剪枝、缓存、模式选择或执行路径。
+- 禁止测试专用分支、fixture hook、用例专用编译开关/global、预计算答案表、固定因果链和依赖执行顺序的 warm cache。生产决策只能依赖当前地图、当前物理/识别状态和通用领域规则，并对未见过的合法输入成立。
+- 测试可以断言通用正确性、安全不变量、统一资源预算、可重复性和数据驱动回归指标；不得要求某个地图使用固定操作顺序、完整路径、动作序列或事件坐标。
+- 识别故障不得只修暴露问题的地图。必须审计完整链路：候选生成、物理观察前置条件、对象选择与评分、结果接收、状态提交、去重/重试、闭包交互和失败退出。
+- 识别修复只能依赖当前输入、物理状态、传感器结果和通用几何/规则，不得匹配地图 ID、固定对象、坐标、录制序列或期望结果；应保留无关运动、规划参数和既有闭包语义。
+- 每次识别修复都要验证定向复现，以及从当前 registry 一次随机选定并固定记录的额外样本；失败后不得重抽。验证通用识别/安全不变量和相关非回归行为，单图通过不等于问题已解决。
+
 ---
 
 ## 4. 工作约定(跟用户合作的默认)
@@ -382,10 +391,11 @@ cd D:\Desktop\RTT1064V8\rt1064-sokoban-car\phone-debugger
 ## 6. 关键文档(按重要性)
 
 1. [`docs/competition-brief.md`](docs/competition-brief.md) — **比赛说明**(必读)
-2. [`CHANGELOG.md`](CHANGELOG.md) — 重要里程碑
-3. [`docs/rt1064-high-speed-memory.md`](docs/rt1064-high-speed-memory.md) — RT1064 高速内存说明
-4. [`docs/plans/`](docs/plans/) — 历史方案/计划
-5. [`docs/实验日志/`](docs/实验日志/) — 构建、烧录、串口与批量实验归档
+2. [`docs/plans/2026-08-08-path-planning-next-ai-handoff.md`](docs/plans/2026-08-08-path-planning-next-ai-handoff.md) — **当前路径规划优化交接(必读)**
+3. [`CHANGELOG.md`](CHANGELOG.md) — 重要里程碑
+4. [`docs/rt1064-high-speed-memory.md`](docs/rt1064-high-speed-memory.md) — RT1064 高速内存说明
+5. [`docs/plans/`](docs/plans/) — 历史方案/计划
+6. [`docs/实验日志/`](docs/实验日志/) — 构建、烧录、串口与批量实验归档
 
 ---
 
