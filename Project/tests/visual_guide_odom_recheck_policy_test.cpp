@@ -1,0 +1,68 @@
+#include <cassert>
+
+#include "../CODE/visual_guide_odom_recheck_policy.h"
+
+static void test_disabled_policy_preserves_every_bypass()
+{
+    VisualGuideOdomRecheckPolicy policy = {0u};
+
+    for (unsigned int i = 0u; i < 10u; ++i) {
+        assert(visual_guide_odom_recheck_should_bypass(&policy, 0, 3u));
+        visual_guide_odom_recheck_record_bypass(&policy);
+    }
+}
+
+static void test_limit_allows_exactly_three_odom_segments()
+{
+    VisualGuideOdomRecheckPolicy policy = {0u};
+
+    for (unsigned int i = 0u; i < 3u; ++i) {
+        assert(visual_guide_odom_recheck_should_bypass(&policy, 1, 3u));
+        visual_guide_odom_recheck_record_bypass(&policy);
+    }
+    assert(!visual_guide_odom_recheck_should_bypass(&policy, 1, 3u));
+}
+
+static void test_visual_correction_starts_a_new_odom_streak()
+{
+    VisualGuideOdomRecheckPolicy policy = {0u};
+
+    visual_guide_odom_recheck_record_bypass(&policy);
+    visual_guide_odom_recheck_record_bypass(&policy);
+    visual_guide_odom_recheck_record_bypass(&policy);
+    assert(!visual_guide_odom_recheck_should_bypass(&policy, 1, 3u));
+
+    visual_guide_odom_recheck_record_visual_correction(&policy);
+    assert(policy.consecutive_odom_segments == 0u);
+    assert(visual_guide_odom_recheck_should_bypass(&policy, 1, 3u));
+}
+
+static void test_non_bypass_decisions_do_not_increment_the_streak()
+{
+    VisualGuideOdomRecheckPolicy policy = {0u};
+
+    assert(visual_guide_odom_recheck_should_bypass(&policy, 1, 3u));
+    assert(policy.consecutive_odom_segments == 0u);
+}
+
+static void test_lifecycle_reset_does_not_leak_a_previous_task()
+{
+    VisualGuideOdomRecheckPolicy policy = {0u};
+
+    visual_guide_odom_recheck_record_bypass(&policy);
+    visual_guide_odom_recheck_record_bypass(&policy);
+    visual_guide_odom_recheck_reset(&policy);
+
+    assert(policy.consecutive_odom_segments == 0u);
+    assert(visual_guide_odom_recheck_should_bypass(&policy, 1, 3u));
+}
+
+int main()
+{
+    test_disabled_policy_preserves_every_bypass();
+    test_limit_allows_exactly_three_odom_segments();
+    test_visual_correction_starts_a_new_odom_streak();
+    test_non_bypass_decisions_do_not_increment_the_streak();
+    test_lifecycle_reset_does_not_leak_a_previous_task();
+    return 0;
+}

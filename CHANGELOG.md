@@ -1,4 +1,39 @@
 # Changelog
+
+## 连续纯里程计段强制定期视觉矫正 - 2026-08-10
+
+### Added
+
+- 新增结构开关 `VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED=1` 和次数宏
+  `VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS=3u`。连续 3 个实际成功的转折纯里程计旁路后，
+  下一个原本可旁路的段强制进入既有段前 ABS 停稳判定与 observer 重锚路径。
+- 只统计实际执行并成功的 `move_to_position_continuous()` 纯里程计旁路；仅有 solver 预览标记、
+  odom pose 无效后回退主链、普通视觉段都不会误加计数。
+- 有效 ABS 到位确认或 `pose_observer_reset()` 完成视觉锚定后清零；纯里程计运动失败和
+  `motion_cancel_clear()` 新任务边界也清零，避免跨任务继承旧次数。
+- 开关关闭时，策略头文件、状态、分支和专用计算均不进入 `motion_model.c` 编译路径；运动
+  profile、PID、方向 helper、任意角规划、PUSH 合并与识别逻辑未修改。
+
+### Verification
+
+- TDD：新增 `visual_guide_odom_recheck_policy_test.cpp`，先因策略接口不存在得到预期 RED，
+  实现后覆盖关闭态、精确 3 次上限、第 4 次强制复检、视觉复位、非旁路不计数和任务复位。
+- Python unittest `118/118 PASS`；C++ host tests `11/11 PASS`；S 曲线 C host test `PASS`；
+  无需历史串口输入的源码守卫 `7/7 PASS`；`git diff --check` 通过。
+- Keil ARMCLANG V6.24 全量 Rebuild `nor_sdram_zf_dtcm_v6`：`Code=547788, RO-data=46648,
+  RW-data=1096, ZI-data=8926648`，`0 Error(s), 0 Warning(s)`；AXF SHA-256：
+  `A476562311D010F8E575FA542F68CE3101048D53C817D38C3F94971B995A6C18`。
+- 自动下载已执行但未成功：Keil 返回 `RDDI-DAP Error / Flash Download failed - Target DLL has
+  been cancelled`；当前系统未枚举到任何 COM 口，因此本轮未完成板端串口验证，未将其误报为通过。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：仅增加连续旁路次数策略；未修改 d_X/d_Y、物理方向或运动参数。
+- [x] **helper 选档正确**：未修改 profile/bucket/direction helper 及其输入；强制段复用原视觉主链。
+- [x] **global 残留**：新增静态计数在视觉锚定、纯里程计失败和新任务边界清零；关闭态不编译。
+- [x] **流程/结构对称**：仅在现有纯 odom 旁路入口决定是否放行，未新增第二套矫正流程；
+  Classic/Semantic/Bomb 继续共享同一执行器和运动层逻辑。
+
 ## 仅隔离斜线 MOVE 与 PUSH，恢复直线连续推 - 2026-08-10
 
 ### Fixed

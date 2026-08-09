@@ -1,5 +1,23 @@
 # Path Planning Handoff - 2026-08-08
 
+## Periodic Visual Re-anchor After Pure Odometry - 2026-08-10
+
+- `VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED=1` is enabled in `project_compile_switches.h` with
+  `VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS=3u`.
+- The counter belongs to the actual `motion_model.c` corner pure-odometry bypass, not to solver planning. Only a
+  successful `move_to_position_continuous()` bypass increments it. After three bypasses, the next eligible corner
+  segment is routed through the existing pre-move stable ABS wait and observer re-anchor path.
+- A valid visual arrival/re-anchor resets the streak. Pure-odometry failure and `motion_cancel_clear()` also reset
+  it so a later task cannot inherit stale state. A normal visual-guided segment naturally breaks the streak.
+- With the feature disabled, the policy include, state, branch, and calculations are removed at compile time.
+  No motion coefficient, profile, PID, any-angle planner, PUSH merge, or recognition behavior changed.
+- Host verification: Python 118/118, C++ 11/11, S-curve PASS, source guards 7/7. ARMCLANG V6.24 full rebuild:
+  0 errors/0 warnings, Code 547788, RO 46648, RW 1096, ZI 8926648; AXF SHA-256
+  `A476562311D010F8E575FA542F68CE3101048D53C817D38C3F94971B995A6C18`.
+- Hardware verification is still outstanding. The flash attempt failed with `RDDI-DAP Error / Target DLL has
+  been cancelled`, and Windows currently enumerates no COM port. Do not claim this firmware was flashed or
+  serial-verified until the probe/board is reconnected and a fresh run confirms it.
+
 ## Axis-only PUSH Merge Correction - 2026-08-10
 
 - This section supersedes the overly broad PUSH-boundary update immediately below. Commit `f4281e7` made every
@@ -56,6 +74,7 @@ Current production switches and tuning facts:
 - `DIAGONAL_MOVE_ENABLED=1`.
 - `VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED=1`.
 - `VIS_GUIDE_SKIP_RECHECK_MULTI_GRID_PUSH_ON_CORNER_ENABLED=1`.
+- `VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED=1` and `VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS=3u`.
 - `OMNI_DIRECTION_EXPERIMENT_ENABLED=0`.
 - `MODEL_REQ_BEEP_ENABLED=0` and `MOVE_ARRIVE_BEEP_ENABLED=0`.
 - The Keil target defines `SDBG_ENABLED=1`; `Project/CODE/maps.h` still defaults it to `0` without a target
