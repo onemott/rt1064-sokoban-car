@@ -1,5 +1,22 @@
 # Path Planning Handoff - 2026-08-08
 
+## Axis-only PUSH Merge Correction - 2026-08-10
+
+- This section supersedes the overly broad PUSH-boundary update immediately below. Commit `f4281e7` made every
+  PUSH a physical stop; that behavior has been rolled back.
+- Straight PUSH compression, same-direction MOVE/PUSH task spanning, and axis MOVE->PUSH terminal joining are
+  restored. Do not reintroduce `PUSH_SAFETY` as a universal task-span boundary.
+- The actual `map_52` defect was `normalize_axis_step()` treating a diagonal MOVE as an axis direction before the
+  terminal MOVE->PUSH join. The join now requires raw MOVE geometry `(move_dr == 0) != (move_dc == 0)` first.
+- Any-angle DP still consumes MOVE segments only. PUSH never enters an any-angle pair. Pair selection remains
+  non-overlapping: reject 1-2 then consider 2-3; take 1-2 then consider 3-4.
+- Final host verification: Python 118/118, C++ 10/10, S-curve PASS, source guards 7/7.
+- ARMCLANG V6.24 full rebuild: 0 errors/0 warnings; AXF SHA-256
+  `C77092A66EAAED6D5D65C17E1FF208E53BF304FBD9FB3EF1F4E1954DD84ADDD3`; firmware flashed successfully.
+- COM12 fixed samples `map_52,map_41` both solved with zero active boxes and no safety violations. `map_52`
+  restored long PUSH actions and reported `split_same_direction_push_runs=0`, task-span `physical_merge=2`.
+  Evidence: `docs/verification/2026-08-10-map52-axis-push-merge/`.
+
 ## PUSH Boundary Update - 2026-08-09
 
 - `execute_plan_step_by_step()` no longer has `final_move_push_merge`; no MOVE->PUSH pair is pre-packaged.

@@ -1,4 +1,42 @@
 # Changelog
+## 仅隔离斜线 MOVE 与 PUSH，恢复直线连续推 - 2026-08-10
+
+### Fixed
+
+- 修正上一提交 `f4281e7` 把“PUSH 不参与任意角折线融合”扩大成“所有 PUSH 都强制物理分段”的过度修复。
+- 恢复原有 `optimizePathNodes()` 直线 PUSH 压缩、同方向 MOVE/PUSH task-span 控制链，以及严格同轴的
+  MOVE->PUSH 末端预合并；Classic/Semantic/Bomb 的其它 executor 流程保持原样。
+- 真正的 `map_52` 根因位于 MOVE->PUSH 预合并判断：`normalize_axis_step()` 会把同时含行列位移的斜线
+  优先归一为行方向，导致斜 MOVE 被误判为与 PUSH 同向。现在先用原始 `dr/dc` 要求 MOVE 严格轴向，
+  只有 `(dr == 0) != (dc == 0)` 才能进入原有预合并；斜 MOVE 无论在 PUSH 前后都不会进入任意角候选或
+  MOVE->PUSH 快路径。
+- 任意角 DP 仍只处理连续 MOVE 段，保持非重叠前向选择：`1-2` 失败后尝试 `2-3`；`1-2` 成功后下一候选
+  是 `3-4`。未修改路线评分、识别、地图、爆炸、运动参数、PID 或 profile。
+
+### Verification
+
+- Python unittest：`118/118 PASS`；C++ host tests：`10/10 PASS`；S 曲线 C host test：`PASS`；
+  源门禁：`7/7 PASS`。
+- Keil ARMCLANG V6.24 全量 Rebuild `nor_sdram_zf_dtcm_v6`：`Code=547492, RO-data=46648,
+  RW-data=1096, ZI-data=8926648`，`0 Error(s), 0 Warning(s)`。
+- AXF SHA-256：`C77092A66EAAED6D5D65C17E1FF208E53BF304FBD9FB3EF1F4E1954DD84ADDD3`；下载确认
+  `Erase Done / Programming Done / Application running / Flash Load finished`。
+- COM12@115200 定向 `map_52` 与一次随机固定且未重抽的 `map_41` 均 `Solved=YES`、active box 为 0、
+  canonical replay 完整，无异常、车箱重叠、车辆帧不连续或 replay safety violation。
+- `map_52` 为 75/74 frames/moves、距离 104，恢复 `R6/L5/R8/L8` 等长推，
+  `split_same_direction_push_runs=0`，`[TASK-SPAN] physical_merge=2 boundary_split=3`；证明未退化为 PUSH 单步。
+- `map_41` 为 51/50、距离 82；一次同向 PUSH 分段跨越显式 WAIT 任务边界，保留为诊断计数 1，
+  不误报为安全违规。原始证据见 `docs/verification/2026-08-10-map52-axis-push-merge/`。
+- SDBG 是板端 dry-run 规划/回放与物理段分组证据，不等同于真实车辆闭环运动验收。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：仅新增 MOVE 原始 `dr/dc` 轴向布尔判断，未改方向数值或运动参数。
+- [x] **helper 选档正确**：未修改 profile/bucket/direction helper 或输入。
+- [x] **global 残留**：无新增 global；预合并标记仍是单次 executor 局部数组。
+- [x] **流程/结构对称**：恢复原 executor 控制流，仅在既有 MOVE->PUSH 判定增加轴向前置条件；
+  Classic/Semantic/Bomb 共用，无模式专用旁路。
+
 ## PUSH 物理段禁止参与折线融合 - 2026-08-09
 
 ### Fixed

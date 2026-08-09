@@ -1065,27 +1065,32 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("const int divisor = a > 0 ? a : 1", policy)
         self.assertNotIn("if (run_dr != 0 && run_dc != 0) break;", executor)
 
-    def test_push_boundaries_never_share_one_physical_command(self):
+    def test_only_axis_terminal_move_and_push_share_one_physical_command(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
-            encoding="utf-8", errors="replace"
-        )
-        policy = Path("Project/CODE/task_spanning_execution.h").read_text(
             encoding="utf-8", errors="replace"
         )
         executor = extract_cpp_function(
             source, "bool SemanticSolver::execute_plan_step_by_step"
         )
 
-        self.assertNotIn("final_move_push_merge", executor)
-        self.assertIn("PUSH_SAFETY", policy)
+        self.assertIn("final_move_push_merge[i] = 1u", executor)
+        self.assertIn("const bool move_is_axis", executor)
         self.assertRegex(
-            policy,
-            r"tail\.kind\s*==\s*TaskSpanMotionKind::PUSH\s*\|\|\s*"
-            r"head\.kind\s*==\s*TaskSpanMotionKind::PUSH",
+            executor,
+            r"move_is_axis\s*=\s*\(move_dr\s*==\s*0\)\s*!=\s*"
+            r"\(move_dc\s*==\s*0\)",
         )
-        self.assertIn("task_span_can_continue_control_run", executor)
+        self.assertRegex(
+            executor,
+            r"(?s)move_is_axis.*?move_dir\s*==\s*push_dir.*?"
+            r"final_move_push_merge\[i\]\s*=\s*1u",
+        )
+        self.assertIn(
+            "state_target_pos = merged_with_push ? effective_action.player_to : action.pos",
+            executor,
+        )
 
-    def test_path_optimizer_never_fuses_push_actions(self):
+    def test_path_optimizer_preserves_straight_push_compression(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
@@ -1095,9 +1100,12 @@ class CaptureTests(unittest.TestCase):
             "    const SimpleVector<Action>& rawPath",
         )
 
-        self.assertIn("if (act.type != ActionType::MOVE)", optimizer)
-        self.assertNotIn("next_act.type != act.type", optimizer)
-        self.assertNotIn("merged.type == ActionType::PUSH", optimizer)
+        self.assertIn(
+            "if (act.type != ActionType::MOVE && act.type != ActionType::PUSH)",
+            optimizer,
+        )
+        self.assertIn("if (next_act.type != act.type) break", optimizer)
+        self.assertIn("if (act.type == ActionType::PUSH)", optimizer)
 
     def test_turn_priority_accepts_detour_then_prefers_distance_and_segments(self):
         def score_better(lhs, rhs):
@@ -2416,7 +2424,7 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(report["invalid_semantic_verifications"], 0)
         self.assertEqual(report["violations"], [])
 
-    def test_replay_records_safe_split_same_direction_push_commands(self):
+    def test_replay_records_split_same_direction_push_commands(self):
         trace = make_ai_trace(
             [
                 {
@@ -2451,7 +2459,7 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(report["split_same_direction_push_runs"], 1)
         self.assertEqual(report["violations"], [])
 
-    def test_replay_accepts_split_straight_run_across_distinct_classic_boxes(self):
+    def test_replay_records_split_straight_run_across_distinct_classic_boxes(self):
         trace = make_ai_trace(
             [
                 {

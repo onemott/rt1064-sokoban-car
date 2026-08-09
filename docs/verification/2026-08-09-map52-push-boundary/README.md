@@ -1,5 +1,9 @@
 # Map 52 PUSH Boundary Verification
 
+> Superseded on 2026-08-10. This run verified the overly broad `f4281e7` behavior that forced every PUSH boundary
+> to stop. Current production restores straight continuous PUSH and isolates only diagonal MOVE/PUSH fusion.
+> See `docs/verification/2026-08-10-map52-axis-push-merge/`.
+
 ## Scope
 
 - Directed reproduction: `map_52`.

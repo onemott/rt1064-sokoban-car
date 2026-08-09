@@ -1,0 +1,4 @@
+selected_map=41
+selected_at=2026-08-10T00:15:46.8264830+08:00
+registry=map_0..map_53
+reroll_forbidden=true

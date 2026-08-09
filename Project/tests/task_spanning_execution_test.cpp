@@ -30,17 +30,17 @@ static void test_two_and_three_task_motion_chains() {
         task_span_evaluate_boundary(move, push, false);
     const TaskSpanBoundaryDecision second =
         task_span_evaluate_boundary(push, move_after, false);
-    assert(first.append_allowed && !first.physical_merge);
-    assert(second.append_allowed && !second.physical_merge);
-    assert(first.reason == TaskSpanBoundaryReason::PUSH_SAFETY);
-    assert(second.reason == TaskSpanBoundaryReason::PUSH_SAFETY);
+    assert(first.append_allowed && first.physical_merge);
+    assert(second.append_allowed && second.physical_merge);
+    assert(first.reason == TaskSpanBoundaryReason::NONE);
+    assert(second.reason == TaskSpanBoundaryReason::NONE);
 
     TaskSpanChainStats stats = {1, 0, 0};
     assert(task_span_record_boundary(&stats, first));
     assert(task_span_record_boundary(&stats, second));
     assert(stats.task_count == 3);
-    assert(stats.physical_merge_count == 0);
-    assert(stats.boundary_split_count == 2);
+    assert(stats.physical_merge_count == 2);
+    assert(stats.boundary_split_count == 0);
 }
 
 static void test_continuous_push_requires_same_physical_entity() {
@@ -51,11 +51,7 @@ static void test_continuous_push_requires_same_physical_entity() {
     const TaskSpanMotion duplicate_id_other_entity = motion(
         TaskSpanMotionKind::PUSH, {4, 2}, {4, 3}, 9, {4, 3}, {4, 4});
 
-    const TaskSpanBoundaryDecision same_entity_decision =
-        task_span_evaluate_boundary(first, same_entity, false);
-    assert(same_entity_decision.append_allowed);
-    assert(!same_entity_decision.physical_merge);
-    assert(same_entity_decision.reason == TaskSpanBoundaryReason::PUSH_SAFETY);
+    assert(task_span_evaluate_boundary(first, same_entity, false).physical_merge);
     const TaskSpanBoundaryDecision rejected =
         task_span_evaluate_boundary(first, duplicate_id_other_entity, false);
     assert(!rejected.append_allowed);
@@ -95,7 +91,7 @@ static void test_direction_geometry_and_hard_boundaries() {
     assert(stats.boundary_split_count == 2);
 }
 
-static void test_control_run_splits_at_every_push_boundary() {
+static void test_control_run_merges_all_same_direction_move_push_actions() {
     const TaskSpanMotion actions[] = {
         motion(TaskSpanMotionKind::MOVE, {2, 1}, {2, 2}),
         motion(TaskSpanMotionKind::MOVE, {2, 2}, {2, 3}),
@@ -105,13 +101,15 @@ static void test_control_run_splits_at_every_push_boundary() {
                5, {2, 5}, {2, 6}),
     };
 
-    assert(task_span_can_continue_control_run(actions[0], actions[1], false));
-    assert(!task_span_can_continue_control_run(actions[1], actions[2], false));
-    assert(!task_span_can_continue_control_run(actions[2], actions[3], false));
+    for (int i = 0; i < 3; ++i) {
+        assert(task_span_can_continue_control_run(actions[i],
+                                                  actions[i + 1],
+                                                  false));
+    }
 
     // A cell that could be used for recognition does not split a run unless
     // recognition actually occurs there.
-    assert(!task_span_can_continue_control_run(actions[1], actions[2], false));
+    assert(task_span_can_continue_control_run(actions[1], actions[2], false));
     assert(!task_span_can_continue_control_run(actions[1], actions[2], true));
 
     const TaskSpanMotion turn = motion(
@@ -208,7 +206,7 @@ int main() {
     test_two_and_three_task_motion_chains();
     test_continuous_push_requires_same_physical_entity();
     test_direction_geometry_and_hard_boundaries();
-    test_control_run_splits_at_every_push_boundary();
+    test_control_run_merges_all_same_direction_move_push_actions();
     test_control_frames_follow_motor_runs_not_logical_tasks();
     test_topology_and_failure_boundaries_stop_the_chain();
     test_protected_waypoints_split_without_becoming_walls();
