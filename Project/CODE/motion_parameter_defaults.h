@@ -147,8 +147,8 @@
 /* Body direction correction. */
 #define DUCT_BODY_FWD_CORRECTION                         (0.9748015)
 #define DUCT_BODY_BACK_CORRECTION                        (0.97485)
-#define DUCT_BODY_LEFT_CORRECTION                        (0.895999375)
-#define DUCT_BODY_RIGHT_CORRECTION                       (0.891408042167175)
+#define DUCT_BODY_LEFT_CORRECTION                        (0.891519378125)//小车向自身左侧移动
+#define DUCT_BODY_RIGHT_CORRECTION                       (0.895865082378010875)
 
 /* HOLD angle loop defaults. */
 #define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.875f)
