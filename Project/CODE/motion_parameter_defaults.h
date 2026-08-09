@@ -174,7 +174,7 @@
 #define DUCT_ANGLE_PID_TURN_RUNTIME_MAXO_DEFAULT         (5.0f)
 
 /* Position loop defaults. */
-#define DUCT_POS_KP_DEFAULT                              (-0.30f)
+#define DUCT_POS_KP_DEFAULT                              (-0.35f)
 #define DUCT_POS_KD_DEFAULT                              (-0.05f)
 #define DUCT_POS_KD_SHORT_DEFAULT                        (-0.01f)
 #define DUCT_POS_DEADBAND_CM_NORMAL_DEFAULT              (0.707f)
@@ -199,12 +199,12 @@
 /* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
 #define DUCT_MOTION_PROFILE_GRID_INITIALIZER                             \
 {                                                                       \
-    { {2.3f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.3f, 4.0f), JERK_DEC(2.3f, 3.0f)}, \
-      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), JERK_DEC(2.2f, 3.0f)} }, \
-    { {2.3f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.3f, 4.0f), JERK_DEC(2.3f, 3.0f)}, \
-      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), JERK_DEC(2.2f, 3.0f)} }, \
-    { {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), JERK_DEC(1.0f, 3.0f)}, \
-      {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), JERK_DEC(1.0f, 3.0f)} }  \
+    { {2.3f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.3f, 4.0f), 3*JERK_DEC(2.3f, 3.0f)}, \
+      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 3*JERK_DEC(2.2f, 3.0f)} }, \
+    { {2.3f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.3f, 4.0f), 3*JERK_DEC(2.3f, 3.0f)}, \
+      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 3*JERK_DEC(2.2f, 3.0f)} }, \
+    { {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), 3*JERK_DEC(1.0f, 3.0f)}, \
+      {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), 3*JERK_DEC(1.0f, 3.0f)} }  \
 }
 
 /* Four-direction x four-wheel speed PID defaults. */

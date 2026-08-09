@@ -120,8 +120,8 @@ int openmv_uart8_send(const char *data)
 #define OPENART_ACK_ENABLED 0
 
 // REQ:ID 重发间隔（ms），物体/数字模型统一每 100 ms 请求一次
-#define OBJECT_REQ_RETRY_MS  100
-#define DIGIT_REQ_RETRY_MS   100
+#define OBJECT_REQ_RETRY_MS  50
+#define DIGIT_REQ_RETRY_MS   50
 #include <stdlib.h>
 #include <string.h>
 
@@ -604,6 +604,9 @@ void openmv_request_object_identification(void) {
    object_req_id_pending_seq = object_req_id_seq_counter;
    openmv_format_req_cmd(cmd, sizeof(cmd), object_req_id_pending_seq);
    uart5_send_cmd(cmd);
+#if MODEL_REQ_BEEP_ENABLED
+   buzzer_try_send(1);   /* 调试: 本次观测发起物体模型首次请求, 响一声 */
+#endif
    object_last_req_send_time = rt_tick_get();
 }
 
@@ -621,6 +624,9 @@ void openmv_request_digit_identification(void) {
    digit_req_id_pending_seq = digit_req_id_seq_counter;
    openmv_format_req_cmd(cmd, sizeof(cmd), digit_req_id_pending_seq);
    uart4_send_cmd(cmd);
+#if MODEL_REQ_BEEP_ENABLED
+   buzzer_try_send(1);   /* 调试: 本次观测发起数字模型首次请求, 响一声 */
+#endif
    digit_last_req_send_time = rt_tick_get();
 }
 

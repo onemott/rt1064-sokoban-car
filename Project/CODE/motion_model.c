@@ -3084,6 +3084,9 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                                           ? g_pos_deadband_cm_short
                                           : (terminal_bucket == MOTION_BUCKET_LONG ? g_pos_deadband_cm_long : g_pos_deadband_cm_normal);
                 if (fabsf(err_x) < stop_dist_cm && fabsf(err_y) < stop_dist_cm) {
+#if MOVE_ARRIVE_BEEP_ENABLED
+                    buzzer_try_send(1);   /* 调试: 每段移动到位, 响一声 */
+#endif
                     result = MOVE_RESULT_REACHED;
                     break;
                 }

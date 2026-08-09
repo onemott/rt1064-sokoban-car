@@ -266,6 +266,42 @@
 #error "IPS200PRO_ALARM_ONLY_ENABLED 与 PWA_ENABLED 不能同时为 1。"
 #endif
 
+/* 模型请求蜂鸣提示总开关 (调试用, 临时)。
+ *   0 = 编译删除: 发送物体/数字模型首次请求时不响蜂鸣, 零运行开销。
+ *   1 = 每次进入物体/数字模型识别请求 (openmv_request_object_identification /
+ *       openmv_request_digit_identification, 即每次观测发起首次 REQ:ID) 时
+ *       buzzer_try_send(1) 响一声。omvmap 后台周期重发 (每 ~100ms 的 REQ:ID)
+ *       不响, 避免模型响应慢时连续噪声。
+ *
+ * 这是结构性代码路径开关, 不是调参入口。正式比赛可置 0, 关闭后编译剔除。
+ */
+#ifdef MODEL_REQ_BEEP_ENABLED
+#error "MODEL_REQ_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define MODEL_REQ_BEEP_ENABLED  (0)
+
+#if (MODEL_REQ_BEEP_ENABLED != 0) && (MODEL_REQ_BEEP_ENABLED != 1)
+#error "MODEL_REQ_BEEP_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 每段移动到位蜂鸣提示总开关 (调试用, 临时)。
+ *   0 = 编译删除: 每段移动到位时不响蜂鸣, 零运行开销。
+ *   1 = 每段移动 (move_to_position_internal 死区 REACHED) 到位时 buzzer_try_send(1)
+ *       响一声, 用于板上听声确认"这一段确实走完了"。所有求解器移动
+ *       (Classic/Semantic/Bomb 的 execute_plan_step_by_step 及各 move_to_* 入口)
+ *       都汇聚到这一处 REACHED 分支, 一次到位 = 一声。
+ *
+ * 这是结构性代码路径开关, 不是调参入口。正式比赛可置 0, 关闭后编译剔除。
+ */
+#ifdef MOVE_ARRIVE_BEEP_ENABLED
+#error "MOVE_ARRIVE_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define MOVE_ARRIVE_BEEP_ENABLED  (0)
+
+#if (MOVE_ARRIVE_BEEP_ENABLED != 0) && (MOVE_ARRIVE_BEEP_ENABLED != 1)
+#error "MOVE_ARRIVE_BEEP_ENABLED 只支持 0 或 1。"
+#endif
+
 /* 加速度里程计总开关。
  *   0 = 不在 IMU PIT 中读取加速度计, 运动层加速度里程计保持 0。
  *   1 = 当前有效 IMU 源每 1ms 读取 acc_x/acc_y, 更新 motion_model 公共加速度里程计。

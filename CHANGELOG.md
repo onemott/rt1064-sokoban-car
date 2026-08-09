@@ -1,4 +1,62 @@
 # Changelog
+## 每段移动到位蜂鸣提示预编译开关 - 2026-08-09
+
+### Added
+
+- 新增结构性预编译总开关 `MOVE_ARRIVE_BEEP_ENABLED`（`project_compile_switches.h`），默认 `1`。
+- `=1`（默认）：每段移动到位时响一声 — `move_to_position_internal()` 死区 REACHED 分支
+  （`motion_model.c:3086`）置 `MOVE_RESULT_REACHED` 前 `buzzer_try_send(1)`，用于板上听声
+  确认"这一段确实走完了"。
+- `=0`：编译剔除上述 `buzzer_try_send(1)`，零运行开销，移动逻辑与改动前逐字节一致。
+- 该 REACHED 分支是所有移动（`move_to_position` / `move_to_position_continuous` / 视觉引导
+  多段）汇聚的唯一到位点，`while(1)` 置 REACHED 后立即 break，一次移动到位 = 一声，不重复。
+
+### Verification
+
+- 符号可达性已核对：`motion_model.c` 已含 `buzzer.h`（既有 `buzzer_try_send` 调用 3002/3113）与
+  `project_compile_switches.h`（既有 `MOVE_TOTAL_TIMEOUT_ENABLED` 等开关）。
+- 物理发声仍受总开关 `BUZZER_MORSE_ENABLE` 约束；`MOVE_ARRIVE_BEEP_ENABLED=0` 关闭态移动逻辑
+  与改动前一致。
+- 本机环境无可用 git/Keil，固件编译与板上行为仍待用户环境验证。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：仅单点追加 `buzzer_try_send(1)`，无新增中间变量或方向推导。
+- [x] **helper 选档正确**：未引入新的 profile/bucket/direction helper。
+- [x] **global 残留**：无新增跨线程 global；`buzzer_try_send` 走既有邮箱异步播放。
+- [x] **流程/结构对称**：REACHED 分支内追加单条语句，未破坏 `while(1)` 控制流，
+      未新增平行调试日志/IPS 覆盖；关闭态逐字节一致。
+
+## 模型请求蜂鸣提示预编译开关 - 2026-08-09
+
+### Added
+
+- 新增结构性预编译总开关 `MODEL_REQ_BEEP_ENABLED`（`project_compile_switches.h`），默认 `1`。
+- `=1`（默认）：每次观测发起**首次**模型识别请求时响一声 —
+  `openmv_request_object_identification()`（UART5 物体）与
+  `openmv_request_digit_identification()`（UART4 数字）内 `uart*_send_cmd(cmd)` 后
+  `buzzer_try_send(1)`，用于板上听声确认"本次观测确实发起了模型请求"。
+- `=0`：编译剔除上述 `buzzer_try_send(1)`，零运行开销，发送逻辑与改动前逐字节一致。
+- 仅在两个**首次请求**入口响；omvmap 后台周期重发（每 ~100ms 的 `REQ:ID`）不响，
+  避免模型响应慢时连续噪声刷爆 buzzer 邮箱。
+
+### Verification
+
+- 符号可达性已核对：`serial_uart.c` → `My_all_headfile.h` → `project_compile_switches.h`
+  （宏）+ `buzzer.h`（`buzzer_try_send`）。
+- 物理发声仍受总开关 `BUZZER_MORSE_ENABLE` 约束；`MODEL_REQ_BEEP_ENABLED=0` 关闭态
+  发送函数与改动前一致。
+- 本机环境无可用 git/Keil，固件编译与板上行为仍待用户环境验证。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：仅在两处镜像的首次请求函数末尾追加单条 `buzzer_try_send(1)`，
+      无新增中间变量或方向推导。
+- [x] **helper 选档正确**：未引入新的 profile/bucket/direction helper。
+- [x] **global 残留**：无新增跨线程 global；`buzzer_try_send` 走既有邮箱异步播放。
+- [x] **流程/结构对称**：物体/数字两个镜像函数在同一结构点追加同一语句，未破坏控制流，
+      未新增平行调试日志/IPS 覆盖。
+
 ## KEY2 模拟物体/数字模型请求预编译开关 - 2026-08-09
 
 ### Added

@@ -31,7 +31,7 @@ ENABLE_DEBUG_LOG = not IS_RELEASE_MODE
 
 # ==================== 模型配置 ====================
 
-MODEL_PATH    = "/sd/ZVZNet_mobilenetv2_11class_96_v3_main2_a050_distill_clean224_20260717_060947_int8_uint8_in_float_out.tflite"
+MODEL_PATH    = "/sd/ZVZNet_pplcnet_11class_96_v3_2_pplcnet_a050_detailfusion_grouped192_20260807_164857_int8_uint8_in_float_out.tflite"
 MODEL_LABELS  = [
     "background",
     "mickey_mouse",
@@ -47,11 +47,12 @@ MODEL_LABELS  = [
 ]
 MODEL_THRESH  = 0.10         # 单帧最低置信度（仅滤除明显噪声，真正的决策由小车端实现）
 MODEL_FRAMESIZE = sensor.QVGA
-MODEL_WINDOWING = (224,244)
+MODEL_WINDOWING = (192,192)
+CONSISTENT_FRAMES_REQUIRED = 2
 
 # ----- 通用配置 -----
 ENABLE_DIAG   = False       # True=每帧打印全部 11 类分数，False=仅打印决策结果
-PRINT_EVERY   = 10         # 每 N 帧打印一次状态行（0 = 不打印）
+PRINT_EVERY   = 0      # 每 N 帧打印一次状态行（0 = 不打印）
 
 # ----- FPS UART 发送配置 -----
 ENABLE_FPS_UART = False       # 是否通过 UART 向小车发送帧率
@@ -124,6 +125,8 @@ fail_capture_armed = True
 last_result_packet_body = None
 last_result_request_seq = 0
 last_result_model_seq = 0
+consistent_last_label = None
+consistent_frame_count = 0
 
 
 # ==================== 工具函数 ====================
@@ -132,6 +135,29 @@ def debug_log(*args):
     if not ENABLE_DEBUG_LOG:
         return
     print(*args)
+
+
+def reset_consistency_state():
+    global consistent_last_label, consistent_frame_count
+    consistent_last_label = None
+    consistent_frame_count = 0
+
+
+def result_is_consistent(result_label):
+    """连续帧结果一致达到要求时返回 True。"""
+    global consistent_last_label, consistent_frame_count
+
+    if result_label is None:
+        reset_consistency_state()
+        return False
+
+    if result_label == consistent_last_label:
+        consistent_frame_count += 1
+    else:
+        consistent_last_label = result_label
+        consistent_frame_count = 1
+
+    return consistent_frame_count >= CONSISTENT_FRAMES_REQUIRED
 
 
 def encode_result_to_protocol_id(result_label):
@@ -400,6 +426,7 @@ def reset_recognition_state(preserve_pending_request=False, begin_new_generation
         last_result_packet_body = None
         last_result_request_seq = 0
         last_result_model_seq = 0
+    reset_consistency_state()
     debug_log("[State] Reset recognition and comm state. gen={}".format(result_generation))
 
 
@@ -418,6 +445,7 @@ def start_fresh_identification_request(req_seq=0, model_seq=0):
     pending_request_is_fresh = True
     pending_request_seq = req_seq
     pending_request_model_seq = model_seq
+    reset_consistency_state()
     debug_log("[State] Fresh identification request started. gen={} req_seq={} model_seq={}".format(
         result_generation, req_seq, model_seq))
 
@@ -583,8 +611,8 @@ debug_log("[Init] Object model ready.")
 #  小车端（MCU）推荐决策伪代码（写在 MCU 固件中，不在此脚本执行）
 # ================================================================
 #
-#  OpenART 每次收到 REQ:ID 只做单帧推理并立即返回 RES:ID:X。
-#  真正的识别决策由 MCU 通过以下方式实现：
+#  OpenART 每次收到 REQ:ID 后，连续两帧结果一致才返回 RES:ID:X。
+#  MCU 还可以通过以下方式做进一步决策：
 #
 #  --- 方案 A：多帧标签投票（最简单）---
 #
@@ -623,7 +651,7 @@ for _ in range(3):
         run_inference(img)
 gc.collect()
 # ==================== 主循环 ====================
-# 每帧持续推理维持画面新鲜度，收到 REQ:ID 时立即返回当前帧结果
+# 每帧持续推理，收到 REQ:ID 后等待连续两帧结果一致再返回
 frame_count = 0
 clock = time.clock()
 
@@ -644,7 +672,9 @@ while True:
     if net is not None:
         label, conf = run_inference(img)
 
-    # ---- 3. 收到 REQ:ID → 立即返回单帧结果 ----
+    # ---- 3. 收到 REQ:ID → 连续两帧结果一致后发送 ----
+    result_label = None
+    result_ready = False
     if need_to_send_result and label is not None:
         # 低于阈值的识别结果以 Unknown (N) 回应
         if conf < current_thresh:
@@ -652,6 +682,11 @@ while True:
         else:
             result_label = label
 
+        result_ready = result_is_consistent(result_label)
+    elif need_to_send_result:
+        reset_consistency_state()
+
+    if need_to_send_result and result_ready:
         out_id = encode_result_to_protocol_id(result_label)
         result_body = "RES:ID:{}:{}:{}".format(
             out_id,
@@ -668,6 +703,7 @@ while True:
         need_to_send_result = False
         pending_request_generation = None
         pending_request_is_fresh = False
+        reset_consistency_state()
 
     # ---- 4. 调试打印 & FPS 发送 ----
     frame_count += 1

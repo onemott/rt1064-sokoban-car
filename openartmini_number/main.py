@@ -32,7 +32,7 @@ ENABLE_DEBUG_LOG = not IS_RELEASE_MODE
 
 # ==================== 模型配置 ====================
 
-MODEL_PATH    = "/sd/ZVZNet_digit_cnn_96x96_huidu_20260711_131713_int8_uint8_in_float_out.tflite"
+MODEL_PATH    = "/sd/lastnum4.0_repvggmicro_80x60_gray_20260806_125841_int8_uint8_in_float_out.tflite"
 MODEL_LABELS  = [
     "digit_0",
     "digit_1",
@@ -46,10 +46,12 @@ MODEL_LABELS  = [
     "digit_9",
 ]
 MODEL_THRESH  = 0.20         # 单帧最低置信度
+DIRECT_SEND_CONFIDENCE = 0.90
+LOW_CONFIDENCE_REQUIRED_FRAMES = 2
 
 # ----- 通用配置 -----
-ENABLE_DIAG   = True        # True=每帧打印全部 10 类分数，False=仅打印决策结果
-PRINT_EVERY   = 0            # 每 N 帧打印一次状态行（0 = 不打印）
+ENABLE_DIAG   = False        # True=每帧打印全部 10 类分数，False=仅打印决策结果
+PRINT_EVERY   = 10           # 每 N 帧打印一次状态行（0 = 不打印）
 
 # ----- FPS UART 发送配置 -----
 ENABLE_FPS_UART = False       # 是否通过 UART 向小车发送帧率
@@ -113,6 +115,8 @@ fail_capture_armed = True
 last_result_packet_body = None
 last_result_request_seq = 0
 last_result_model_seq = 0
+low_confidence_last_label = None
+low_confidence_streak = 0
 
 
 # ==================== 工具函数 ====================
@@ -121,6 +125,33 @@ def debug_log(*args):
     if not ENABLE_DEBUG_LOG:
         return
     print(*args)
+
+
+def reset_low_confidence_state():
+    global low_confidence_last_label, low_confidence_streak
+    low_confidence_last_label = None
+    low_confidence_streak = 0
+
+
+def result_is_ready_to_send(label, conf):
+    """高置信度立即通过；低置信度需要连续帧结果一致。"""
+    global low_confidence_last_label, low_confidence_streak
+
+    if label is None or conf is None:
+        reset_low_confidence_state()
+        return False
+
+    if conf > DIRECT_SEND_CONFIDENCE:
+        reset_low_confidence_state()
+        return True
+
+    if label == low_confidence_last_label:
+        low_confidence_streak += 1
+    else:
+        low_confidence_last_label = label
+        low_confidence_streak = 1
+
+    return low_confidence_streak >= LOW_CONFIDENCE_REQUIRED_FRAMES
 
 
 def encode_result_to_protocol_id(result_label):
@@ -358,6 +389,7 @@ def reset_recognition_state(preserve_pending_request=False, begin_new_generation
         last_result_packet_body = None
         last_result_request_seq = 0
         last_result_model_seq = 0
+    reset_low_confidence_state()
     debug_log("[State] Reset recognition and comm state. gen={}".format(result_generation))
 
 
@@ -376,6 +408,7 @@ def start_fresh_identification_request(req_seq=0, model_seq=0):
     pending_request_is_fresh = True
     pending_request_seq = req_seq
     pending_request_model_seq = model_seq
+    reset_low_confidence_state()
     debug_log("[State] Fresh identification request started. gen={} req_seq={} model_seq={}".format(
         result_generation, req_seq, model_seq))
 
@@ -547,8 +580,8 @@ debug_log("[Init] Digit model ready.")
 #  小车端（MCU）推荐决策伪代码（写在 MCU 固件中，不在此脚本执行）
 # ================================================================
 #
-#  OpenART 每次收到 REQ:ID 只做单帧推理并立即返回 RES:ID:X。
-#  真正的识别决策由 MCU 通过以下方式实现：
+#  OpenART 收到 REQ:ID 后，高置信度单帧立即返回 RES:ID:X；
+#  低置信度需要连续两帧标签一致才返回。
 #
 #  --- 方案 A：多帧标签投票（最简单）---
 #
@@ -582,7 +615,7 @@ debug_log("[Init] Digit model ready.")
 
 
 # ==================== 主循环 ====================
-# 每帧持续推理维持画面新鲜度，收到 REQ:ID 时立即返回当前帧结果
+# 每帧持续推理；收到 REQ:ID 后按置信度和连续帧一致性决定何时返回
 frame_count = 0
 clock = time.clock()
 
@@ -603,10 +636,13 @@ while True:
     if net is not None:
         label, conf = run_inference(img)
 
-    # ---- 3. 收到 REQ:ID → 立即返回单帧结果 ----
-    if need_to_send_result and label is not None:
-        # 数字模型只有 0-9 十个类，无背景类，始终返回 top-1 预测。
-        # 置信度由小车端在多帧投票中自行判断。
+    # ---- 3. 高置信度立即发送；低置信度需连续两帧结果一致 ----
+    result_ready = False
+    if need_to_send_result:
+        result_ready = result_is_ready_to_send(label, conf)
+
+    if need_to_send_result and result_ready:
+        # 数字模型只有 0-9 十个类，无背景类，返回通过本地判定的 top-1 预测。
         out_id = encode_result_to_protocol_id(label)
         result_body = "RES:ID:{}:{}:{}".format(
             out_id,
@@ -623,6 +659,7 @@ while True:
         need_to_send_result = False
         pending_request_generation = None
         pending_request_is_fresh = False
+        reset_low_confidence_state()
 
     # ---- 4. 调试打印 & FPS 发送 ----
     frame_count += 1
