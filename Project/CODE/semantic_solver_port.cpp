@@ -19917,6 +19917,8 @@ void SemanticSolver::solve_impl() {
                 // --- 濡絾鐗滈崑锝囨喆閸屾氨妾柨娑欐皑濞插潡骞掗妷褎鏆?REQ:ID闁挎稑鏈啯闁搞劌顑囩划銊╁几濠婂啫闅???Classic/Semantic ---
                 if (!dry_run) {
                     SDBG_LOG("[DIAG-10] before switch+req for first observation\n");
+                    /* 新一轮观察起点: 清掉上一轮残留识别结果显示, 序号从 1 重新编号。 */
+                    buzzer_alarm_display_clear_identifications();
                     openmv_identification_flow_reset();
 
                     rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 req obj");
@@ -20567,6 +20569,9 @@ void SemanticSolver::solve_impl() {
             stage_abort("phase2");
             return;
         }
+        /* 观察阶段结束且闭包收敛: 清空 IPS200PRO 本轮识别结果 (带序号),
+         * 把显示空间留给下一轮观察 / 下一关卡观察阶段。 */
+        buzzer_alarm_display_clear_identifications();
         rebuild_verified_semantic_mapping(true);
         
         // 缁绢収鍓欐晶鐘电磾椤旇姤钂嬪ù鐘侯啇缁变即骞嶉埀顒勫嫉婢跺銇熼悹鍝勫暟椤斿牏鈧稒鍔曠换鈧銈堫嚙閻ｎ剟骞嬮幇顖滄闁告帩鍋勯懟鐔奉嚈?mapping闁挎稑鑻幆渚€宕氬▎鎰彆缂備焦绻嗙换姗€宕?Phase 2???

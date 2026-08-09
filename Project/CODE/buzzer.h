@@ -123,6 +123,7 @@ typedef struct
     uint16_t code;
     uint8_t kind;
     uint8_t source;
+    uint8_t seq;    /* 观察轮内识别序号 (仅 OBJECT_ID/DIGIT_ID 有效, 其余事件为 0) */
 } buzzer_alarm_display_event_t;
 
 typedef struct
@@ -145,11 +146,13 @@ void buzzer_alarm_display_format_line(const buzzer_alarm_display_event_t *event,
                                       char *buffer,
                                       uint32_t buffer_size);
 void alarm_display_clear(void);
+void buzzer_alarm_display_clear_identifications(void);
 #else
 /* source 参数在替换结果中消失，来源枚举和包装函数也不会生成。 */
 #define buzzer_set_system_fault(source) \
     buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT)
 #define buzzer_alarm_display_record_identification(kind, id) ((void)(id))
+#define buzzer_alarm_display_clear_identifications() ((void)0)
 #endif
 
 /* 开启声音时，长鸣锁存优先级高于所有短鸣/莫斯码。
