@@ -1,5 +1,31 @@
 # Changelog
 
+## 斜线 MOVE 后强制视觉停稳矫正 - 2026-08-10
+
+### Added
+
+- 新增结构性开关 `VIS_GUIDE_DIAGONAL_RECHECK_ENABLED=1`。开启时，仅对当前动作明确为
+  `MOVE && dx != 0 && dy != 0` 的斜线段，在物理段成功完成后挂起一次复检；下一段若原本会走
+  纯里程计转折旁路，则改走既有段前 ABS 停稳等待与 observer 重锚。
+- `PUSH/EXPLODE`、轴向 `MOVE`、任意角规划/融合、PID/profile、识别和地图数据均未改变；开关为
+  `0` 时专用策略、状态和计算从编译边界剔除。
+
+### Verification
+
+- 宿主策略测试覆盖斜线挂起、下一段旁路阻断和视觉重锚清除；既有 Python、S-curve、源代码门禁与
+  `git diff --check` 结果保持通过。
+- ARMCLANG V6.24 开关 ON/OFF 均完成全量构建且无错误/警告；ON 最终 AXF SHA-256 为
+  `4D8AA3F63E29F44B9E40A4E96E2BAFBF932919739B30C554AE6367166272E4D5`。下载尝试返回
+  `RDDI-DAP Error / Flash Download failed - Target DLL has been cancelled`；虽枚举到 `COM12`，
+  被动串口读取无数据，因此未将板端下载或串口行为误报为通过。
+
+### Commit 4 项核对
+
+- [x] 决策块数值：只增加通用斜线几何布尔值，不改 d_X/d_Y 或运动数值。
+- [x] helper 选档正确：复用既有段前 ABS/observer 链，不新增 profile/bucket/direction 选择。
+- [x] global 残留：斜线 pending 在视觉重锚、失败和 `motion_cancel_clear()` 清除，关闭态不编译。
+- [x] 流程/结构 5 路对称：只在既有纯 odom 旁路入口改变放行条件，成功/失败仍走原清理结构。
+
 ## 连续纯里程计段强制定期视觉矫正 - 2026-08-10
 
 ### Added

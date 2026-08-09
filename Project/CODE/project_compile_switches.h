@@ -134,6 +134,23 @@
 #error "VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS 开启时必须至少为 1。"
 #endif
 
+/* 斜线 MOVE 段完成后的下一段强制视觉停稳矫正。
+ *   0 = 关闭：不编译斜线专用状态、判断和日志，保持原有旁路行为。
+ *   1 = 开启：仅当当前物理段是 MOVE 且同时有行/列位移时，在该段完成后
+ *       阻止下一段的纯里程计转折旁路，复用既有段前 ABS 停稳等待与 observer 重锚。
+ *       PUSH/EXPLODE、轴向 MOVE、规划融合和运动参数均不参与该判断。
+ *  该功能依赖 VIS_GUIDE_POSTCHECK_ENABLED=0 且
+ *  VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED=1；依赖条件不满足时不改变既有后检链路。 */
+#ifdef VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+#error "VIS_GUIDE_DIAGONAL_RECHECK_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VIS_GUIDE_DIAGONAL_RECHECK_ENABLED  (1)
+
+#if (VIS_GUIDE_DIAGONAL_RECHECK_ENABLED != 0) && \
+    (VIS_GUIDE_DIAGONAL_RECHECK_ENABLED != 1)
+#error "VIS_GUIDE_DIAGONAL_RECHECK_ENABLED 只支持 0 或 1。"
+#endif
+
 /* 多格推箱换向 run 也走纯 odom 旁路（孤立旁路段）总开关。
  *  0 = 关闭：多格推箱换向 run（移动 2/3 格仍换向）走原有主循环（判稳+ABS 锚定），
  *      只有单格换向 run 走纯 odom 旁路。

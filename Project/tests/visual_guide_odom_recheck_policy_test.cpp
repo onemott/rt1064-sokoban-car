@@ -1,5 +1,6 @@
 #include <cassert>
 
+#include "../CODE/visual_guide_diagonal_recheck_policy.h"
 #include "../CODE/visual_guide_odom_recheck_policy.h"
 
 static void test_disabled_policy_preserves_every_bypass()
@@ -57,6 +58,18 @@ static void test_lifecycle_reset_does_not_leak_a_previous_task()
     assert(visual_guide_odom_recheck_should_bypass(&policy, 1, 3u));
 }
 
+static void test_diagonal_segment_blocks_the_next_odom_bypass()
+{
+    VisualGuideDiagonalRecheckPolicy policy = {0};
+
+    assert(visual_guide_diagonal_recheck_should_bypass(&policy, 1));
+    visual_guide_diagonal_recheck_record_segment(&policy);
+    assert(!visual_guide_diagonal_recheck_should_bypass(&policy, 1));
+
+    visual_guide_diagonal_recheck_reset(&policy);
+    assert(visual_guide_diagonal_recheck_should_bypass(&policy, 1));
+}
+
 int main()
 {
     test_disabled_policy_preserves_every_bypass();
@@ -64,5 +77,6 @@ int main()
     test_visual_correction_starts_a_new_odom_streak();
     test_non_bypass_decisions_do_not_increment_the_streak();
     test_lifecycle_reset_does_not_leak_a_previous_task();
+    test_diagonal_segment_blocks_the_next_odom_bypass();
     return 0;
 }

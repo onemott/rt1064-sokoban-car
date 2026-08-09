@@ -1,5 +1,27 @@
 # Path Planning Handoff - 2026-08-08
 
+## Diagonal MOVE Visual Recheck - 2026-08-10
+
+- `VIS_GUIDE_DIAGONAL_RECHECK_ENABLED=1` is enabled in `project_compile_switches.h`.
+- The solver marks only a diagonal `MOVE` (`dx != 0 && dy != 0`); `PUSH/EXPLODE` and axis-aligned
+  moves never set the flag. After the physical diagonal segment reaches, the next segment's existing
+  corner pure-odometry bypass is blocked once, so the existing pre-move stable ABS wait and observer
+  re-anchor run while the vehicle is stopped.
+- Visual re-anchor, motion failure, and `motion_cancel_clear()` clear the pending state. With the switch
+  disabled, the policy include, state, branch, and calculations are compiled out.
+- No planner/fusion, PUSH behavior, PID/profile, recognition, map, or motion parameter code was changed.
+- Host policy tests plus the other host binaries (12 total), Python suite, S-curve test, source guards, and `git diff --check` passed before the
+  firmware builds. The final ON/OFF ARMCLANG V6.24 build results and hardware status are recorded below
+  after this change; do not treat a failed probe/no-COM run as board acceptance.
+- ARMCLANG V6.24 full rebuilds of `nor_sdram_zf_dtcm_v6` both completed with `0 Error(s), 0 Warning(s)`:
+  ON `Code=548220, RO-data=46648, RW-data=1096, ZI-data=8926648`, AXF SHA-256
+  `4D8AA3F63E29F44B9E40A4E96E2BAFBF932919739B30C554AE6367166272E4D5`; OFF `Code=547788` with the
+  remaining image sizes unchanged. The final source configuration is restored to ON.
+- A requested flash attempt was made from the final ON AXF but failed with
+  `RDDI-DAP Error / Flash Download failed - Target DLL has been cancelled`. Windows enumerated `COM12`
+  (USB Serial Device); a passive 5-second read received no bytes. Firmware download and serial behavior
+  therefore remain unverified until the probe/board is reconnected and a fresh supervised run succeeds.
+
 ## Periodic Visual Re-anchor After Pure Odometry - 2026-08-10
 
 - `VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED=1` is enabled in `project_compile_switches.h` with

@@ -6,6 +6,11 @@
     VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
 #include "visual_guide_odom_recheck_policy.h"
 #endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED && \
+    !VIS_GUIDE_POSTCHECK_ENABLED && \
+    VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+#include "visual_guide_diagonal_recheck_policy.h"
+#endif
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
 #include <float.h>
 #endif
@@ -635,11 +640,16 @@ static volatile uint8_t s_motion_cancel_requested = 0u;
 static VisualGuideSegmentStatus s_visual_guide_segment_status = {0};
 static uint16_t s_visual_no_new_abs_relax_total = 0u;
 static uint16_t s_visual_no_new_abs_relax_streak = 0u;
-static MoveSegmentPreview s_move_segment_preview = {'\0', 0u, 0u, VIS_GUIDE_SOLVER_ACTION_CLASS_NONE};
+static MoveSegmentPreview s_move_segment_preview = {0};
 #if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED && \
     !VIS_GUIDE_POSTCHECK_ENABLED && \
     VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
-static VisualGuideOdomRecheckPolicy s_visual_guide_odom_recheck_policy = {0u};
+static VisualGuideOdomRecheckPolicy s_visual_guide_odom_recheck_policy = {0};
+#endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED && \
+    !VIS_GUIDE_POSTCHECK_ENABLED && \
+    VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+static VisualGuideDiagonalRecheckPolicy s_visual_guide_diagonal_recheck_policy = {0};
 #endif
 volatile bool g_is_calibrating = false;
 
@@ -656,6 +666,9 @@ typedef struct {
     uint8_t solver_action_class;
 #if VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
     uint8_t skip_recheck_on_corner; /* 本动作是否命中"绕箱转折"判定，命中则跳过视觉复检 */
+#endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+    uint8_t is_diagonal_segment;
 #endif
 } VisualGuideActionState;
 
@@ -749,6 +762,11 @@ void motion_cancel_clear(void)
     !VIS_GUIDE_POSTCHECK_ENABLED && \
     VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
     visual_guide_odom_recheck_reset(&s_visual_guide_odom_recheck_policy);
+#endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED && \
+    !VIS_GUIDE_POSTCHECK_ENABLED && \
+    VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+    visual_guide_diagonal_recheck_reset(&s_visual_guide_diagonal_recheck_policy);
 #endif
 }
 
@@ -878,6 +896,9 @@ static void visual_guide_action_reset_locked(void)
 #if VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
     s_visual_guide_action_state.skip_recheck_on_corner = 0u;
 #endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+    s_visual_guide_action_state.is_diagonal_segment = 0u;
+#endif
 }
 
 static void visual_guide_action_begin_locked(float target_row_grid,
@@ -899,6 +920,10 @@ static void visual_guide_action_begin_locked(float target_row_grid,
 #if VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
     s_visual_guide_action_state.skip_recheck_on_corner =
         s_move_segment_preview.allow_corner_keep_speed;
+#endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+    s_visual_guide_action_state.is_diagonal_segment =
+        s_move_segment_preview.is_diagonal_segment;
 #endif
 }
 
@@ -1473,6 +1498,9 @@ void move_set_segment_preview(const MoveSegmentPreview *preview)
         s_move_segment_preview.allow_corner_keep_speed = 0u;
         s_move_segment_preview.solver_planned_action_steps = 0u;
         s_move_segment_preview.solver_action_class = VIS_GUIDE_SOLVER_ACTION_CLASS_NONE;
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+        s_move_segment_preview.is_diagonal_segment = 0u;
+#endif
     }
 
     rt_hw_interrupt_enable(level);
@@ -1480,7 +1508,7 @@ void move_set_segment_preview(const MoveSegmentPreview *preview)
 
 void move_clear_segment_preview(void)
 {
-    MoveSegmentPreview preview = {'\0', 0u, 0u, VIS_GUIDE_SOLVER_ACTION_CLASS_NONE};
+    MoveSegmentPreview preview = {0};
     move_set_segment_preview(&preview);
 }
 
@@ -3774,6 +3802,15 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
               s_visual_guide_odom_recheck_policy.consecutive_odom_segments);
     }
 #endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+    if (allow_corner_odom_bypass &&
+        !visual_guide_diagonal_recheck_should_bypass(
+            &s_visual_guide_diagonal_recheck_policy, 1)) {
+        allow_corner_odom_bypass = 0u;
+        LOG_I("[VIS_GUIDE] seg%d force stable ABS correction after diagonal move\n",
+              current_segment_index);
+    }
+#endif
     if (allow_corner_odom_bypass) {
         /* 连续单格换向 run 链的后续 run（solver 已保证这是链内续段，链入口走
          * 正常判稳+ABS 锚定路径建立基准）。
@@ -3807,6 +3844,9 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 #if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED
                 visual_guide_odom_recheck_reset(&s_visual_guide_odom_recheck_policy);
 #endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+                visual_guide_diagonal_recheck_reset(&s_visual_guide_diagonal_recheck_policy);
+#endif
                 visual_guide_action_reset_locked();
                 visual_guide_debug_clear_status_locked();
                 rt_hw_interrupt_enable(level);
@@ -3817,6 +3857,12 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             rt_base_t level = rt_hw_interrupt_disable();
 #if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED
             visual_guide_odom_recheck_record_bypass(&s_visual_guide_odom_recheck_policy);
+#endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+            if (s_visual_guide_action_state.is_diagonal_segment) {
+                visual_guide_diagonal_recheck_record_segment(
+                    &s_visual_guide_diagonal_recheck_policy);
+            }
 #endif
             visual_guide_no_new_abs_relax_reset_streak_locked();
             visual_guide_action_reset_locked();
@@ -4165,11 +4211,17 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 
                 if (arrived) {
                     rt_base_t level = rt_hw_interrupt_disable();
-#if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED && \
+#if (VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED || VIS_GUIDE_DIAGONAL_RECHECK_ENABLED) && \
     !VIS_GUIDE_POSTCHECK_ENABLED && \
     VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+#if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED
                     visual_guide_odom_recheck_record_visual_correction(
                         &s_visual_guide_odom_recheck_policy);
+#endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+                    visual_guide_diagonal_recheck_reset(
+                        &s_visual_guide_diagonal_recheck_policy);
+#endif
 #endif
                     visual_guide_no_new_abs_relax_reset_streak_locked();
                     visual_guide_action_reset_locked();
@@ -4192,13 +4244,19 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             }
 
             pose_observer_reset(abs_x_cm, abs_y_cm, current_angle);
-#if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED && \
+#if (VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED || VIS_GUIDE_DIAGONAL_RECHECK_ENABLED) && \
     !VIS_GUIDE_POSTCHECK_ENABLED && \
     VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
             {
                 rt_base_t level = rt_hw_interrupt_disable();
+#if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED
                 visual_guide_odom_recheck_record_visual_correction(
                     &s_visual_guide_odom_recheck_policy);
+#endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+                visual_guide_diagonal_recheck_reset(
+                    &s_visual_guide_diagonal_recheck_policy);
+#endif
                 rt_hw_interrupt_enable(level);
             }
 #endif
@@ -4240,6 +4298,16 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 s_last_move_result = seg_result;
                 return seg_result;
             }
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED && \
+    !VIS_GUIDE_POSTCHECK_ENABLED && \
+    VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+            if (s_visual_guide_action_state.is_diagonal_segment) {
+                rt_base_t level = rt_hw_interrupt_disable();
+                visual_guide_diagonal_recheck_record_segment(
+                    &s_visual_guide_diagonal_recheck_policy);
+                rt_hw_interrupt_enable(level);
+            }
+#endif
         }
 
         break;

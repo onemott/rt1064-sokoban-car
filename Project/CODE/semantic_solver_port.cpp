@@ -17676,12 +17676,16 @@ bool SemanticSolver::execute_plan_step_by_step(
             solver_next_target_col = target_pos.y + 1;
             solver_next_dir = move_str[0] ? move_str[0] : dir;
 
-            MoveSegmentPreview preview = {'\0', 0u, 0u, VIS_GUIDE_SOLVER_ACTION_CLASS_NONE};
+            MoveSegmentPreview preview = {0};
             preview.solver_planned_action_steps = (uint8_t)(abs(dx) + abs(dy));
             preview.solver_action_class =
                 (motion_action.type == ActionType::MOVE)
                     ? VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE
                     : VIS_GUIDE_SOLVER_ACTION_CLASS_PUSH_EXPLODE;
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+            preview.is_diagonal_segment =
+                (motion_action.type == ActionType::MOVE && dx != 0 && dy != 0) ? 1u : 0u;
+#endif
             int preview_index = run_end_index + 1;
             if (preview_index < plan.size) {
                 point preview_target = target_pos;
