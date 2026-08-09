@@ -1,4 +1,31 @@
 # Changelog
+## KEY2 模拟物体/数字模型请求预编译开关 - 2026-08-09
+
+### Added
+
+- 新增结构性预编译总开关 `KEY2_MODEL_REQ_ENABLED`（`project_compile_switches.h`），默认 `0`。
+- `=0`（默认）：KEY2 保持现有涵道风扇 toggle 行为，新增请求分支被编译剔除，零运行开销，行为与现状完全一致。
+- `=1`：按 KEY2 依次调用 `openmv_request_object_identification()`（UART5 物体）与
+  `openmv_request_digit_identification()`（UART4 数字），并在 IPS 显示 `request Both`，
+  用于板上模拟手动触发物体/数字模型识别请求。
+- 发送函数未改动，复用 `serial_uart.c` 现有 `openmv_request_*_identification()`，命令格式仍为
+  `REQ:ID:<seq>:0` + CRC8。
+
+### Verification
+
+- 符号可达性已核对：`main.c` → `My_all_headfile.h` → `serial_uart.h`（两个 `openmv_request_*`）
+  与 `WIFI_SPI.h`（`ipsPhone_show`）。
+- 默认关闭态 KEY2 分支内容与改动前逐字节一致。
+- 本机环境无可用 git/Keil，固件编译与板上行为仍待用户环境验证。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：新增分支仅发送已有请求函数，无新增中间变量或方向推导。
+- [x] **helper 选档正确**：未引入新的 profile/bucket/direction helper。
+- [x] **global 残留**：无新增跨线程 global；请求状态由 `serial_uart.c` 既有变量管理。
+- [x] **流程/结构对称**：默认关闭态 `#else` 分支与改动前逐字节一致，未破坏 KEY2 控制流；
+  开启态使用同一 `openmv_request_*` 入口，未新增平行调试语句。
+
 ## S 曲线 jerk 独立调参扩展 - 2026-08-08
 
 ### Changed

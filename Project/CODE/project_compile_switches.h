@@ -181,6 +181,23 @@
 #error "DRIVER_CURRENT_ADC_ENABLED 只支持 0 或 1。"
 #endif
 
+/* KEY2 模拟发送物体+数字模型识别请求总开关。
+ *   0 = 关闭：KEY2 保持现有涵道风扇 toggle 行为，编译剔除请求分支（零运行开销）。
+ *   1 = 开启：按 KEY2 时依次调用 openmv_request_object_identification()（UART5 物体）
+ *       与 openmv_request_digit_identification()（UART4 数字），并在 IPS 显示
+ *       "request Both"，用于板上模拟手动触发模型识别请求。
+ *
+ * 这是结构性执行路径开关，不改变运动参数/系数；关闭态不改变现有 KEY2 行为。
+ */
+#ifdef KEY2_MODEL_REQ_ENABLED
+#error "KEY2_MODEL_REQ_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define KEY2_MODEL_REQ_ENABLED  (0)
+
+#if (KEY2_MODEL_REQ_ENABLED != 0) && (KEY2_MODEL_REQ_ENABLED != 1)
+#error "KEY2_MODEL_REQ_ENABLED 只支持 0 或 1。"
+#endif
+
 /* Classic 执行失败 IPS_phone 诊断总开关。
  *   0 = 移除诊断快照、失败点写入和 LINE14 详细原因显示，恢复原 ClsErr 数字显示；
  *   1 = ClsErr:5 时锁存并显示执行阶段、运动结果和关键坐标。
