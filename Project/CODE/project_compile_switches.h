@@ -151,6 +151,22 @@
 #error "VIS_GUIDE_DIAGONAL_RECHECK_ENABLED 只支持 0 或 1。"
 #endif
 
+/* 每次发车交接后的首个真实计划执行前，先把当前物理位姿对齐到最近整数格中心。
+ *   0 = 关闭：不编译 pending 状态、对齐分支和日志，保持原首段执行流程。
+ *   1 = 开启：有效地图交接后挂起一次；非 dry-run 的首个执行计划先按当前
+ *       observer 位姿投影最近整数格，确认它与地图 player 格一致后走现有
+ *       move_to_grid() 到格心。成功后才清 pending 并继续原第一段；失败则原地
+ *       返回 Move failed，不执行第一段。后续计划、PUSH、规划和参数不受影响。 */
+#ifdef START_ZONE_INTEGER_GRID_ALIGN_ENABLED
+#error "START_ZONE_INTEGER_GRID_ALIGN_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define START_ZONE_INTEGER_GRID_ALIGN_ENABLED  (1)
+
+#if (START_ZONE_INTEGER_GRID_ALIGN_ENABLED != 0) && \
+    (START_ZONE_INTEGER_GRID_ALIGN_ENABLED != 1)
+#error "START_ZONE_INTEGER_GRID_ALIGN_ENABLED 只支持 0 或 1。"
+#endif
+
 /* 多格推箱换向 run 也走纯 odom 旁路（孤立旁路段）总开关。
  *  0 = 关闭：多格推箱换向 run（移动 2/3 格仍换向）走原有主循环（判稳+ABS 锚定），
  *      只有单格换向 run 走纯 odom 旁路。

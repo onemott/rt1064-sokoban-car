@@ -16912,6 +16912,48 @@ bool SemanticSolver::execute_plan_step_by_step(
     float final_offset_x,
     float final_offset_y,
     const SimpleVector<point>* task_boundary_points) {
+#if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
+    if (start_zone_integer_grid_align_should_run(dry_run)) {
+        const ObserverPose *pose = motion_pose_get();
+        int nearest_row = -1;
+        int nearest_col = -1;
+        MoveResult align_result = MOVE_RESULT_INVALID_TARGET;
+
+        if (pose && pose->valid &&
+            motion_pose_project_grid(&nearest_row, &nearest_col) &&
+            nearest_row >= 0 && nearest_col >= 0) {
+            if (nearest_row != player.x || nearest_col != player.y) {
+                LOG_I("[START-ALIGN] nearest grid=(%d,%d) differs from map player=(%d,%d), abort\n",
+                      nearest_row, nearest_col, player.x, player.y);
+                align_result = MOVE_RESULT_INVALID_TARGET;
+            } else {
+                const float target_x = (float)(nearest_col + 1) * GRID_X_UNIT;
+                const float target_y = (float)(nearest_row + 1) * GRID_Y_UNIT;
+                const int row_step = (target_y > pose->y_cm) ? 1 :
+                                     (target_y < pose->y_cm) ? -1 : 0;
+                const int col_step = (target_x > pose->x_cm) ? 1 :
+                                     (target_x < pose->x_cm) ? -1 : 0;
+                motion_set_segment_profile(row_step, col_step,
+                                           VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE);
+                LOG_I("[START-ALIGN] move to nearest integer grid=(%d,%d)\n",
+                      nearest_row, nearest_col);
+                align_result = move_to_grid(nearest_row, nearest_col);
+                move_stop();
+            }
+        } else {
+            LOG_I("[START-ALIGN] invalid pose; abort before first plan move\n");
+        }
+
+        if (align_result != MOVE_RESULT_REACHED) {
+            set_move_failure_status(last_action_status,
+                                    sizeof(last_action_status),
+                                    align_result);
+            return false;
+        }
+        start_zone_integer_grid_align_clear_pending();
+        LOG_I("[START-ALIGN] nearest integer grid reached; continue first plan move\n");
+    }
+#endif
     const point initial_player = player;
     const SimpleVector<Action> expanded_plan = expandPathNodes(raw_plan,
                                                                initial_player);

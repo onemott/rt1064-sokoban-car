@@ -1,5 +1,22 @@
 # Path Planning Handoff - 2026-08-08
 
+## Start-zone Nearest Integer-grid Alignment - 2026-08-10
+
+- `START_ZONE_INTEGER_GRID_ALIGN_ENABLED=1` is enabled in `project_compile_switches.h`.
+- Each accepted start-zone map records one pending alignment. Before the first real
+  `execute_plan_step_by_step()` call, the current observer pose is projected to its nearest integer grid.
+  The grid must match the MAP/ABS-reconciled solver player; the existing `move_to_grid()` reaches that
+  center before the original first plan segment is allowed to run.
+- Invalid pose, map/player mismatch, or move failure returns the existing `Move failed` result without
+  starting the original segment. Success and start-zone contract reset clear pending. Dry-run never consumes it.
+- The switch-off full build returns exactly to the previous `Code=548220`; ON is `Code=548652`. Both are
+  ARMCLANG V6.24 `0 Error(s), 0 Warning(s)`. Final AXF SHA-256 is
+  `B676BE22D1CBEF76F353AE65135574CD626CF5489B27AA80520FB627E6525415`.
+- Flash output reached `Erase Done / Programming Done / Application running`, followed by an end-stage
+  `RDDI-DAP Error`. COM12@115200 answered an empty line with two `msh >` prompts. No unsupervised vehicle
+  motion was started, so the physical alignment trajectory still needs an observed board run.
+- No planner, PUSH, any-angle fusion, recognition, PID/profile, or motion parameter behavior changed.
+
 ## Diagonal MOVE Visual Recheck - 2026-08-10
 
 - `VIS_GUIDE_DIAGONAL_RECHECK_ENABLED=1` is enabled in `project_compile_switches.h`.

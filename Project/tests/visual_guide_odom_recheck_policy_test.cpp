@@ -1,6 +1,7 @@
 #include <cassert>
 
 #include "../CODE/visual_guide_diagonal_recheck_policy.h"
+#include "../CODE/start_zone_integer_grid_align_policy.h"
 #include "../CODE/visual_guide_odom_recheck_policy.h"
 
 static void test_disabled_policy_preserves_every_bypass()
@@ -70,6 +71,21 @@ static void test_diagonal_segment_blocks_the_next_odom_bypass()
     assert(visual_guide_diagonal_recheck_should_bypass(&policy, 1));
 }
 
+static void test_start_zone_alignment_is_one_shot_and_not_used_by_dry_run()
+{
+    StartZoneIntegerGridAlignPolicy policy = {0u};
+
+    assert(!start_zone_integer_grid_align_policy_should_run(&policy, 1, 0));
+    start_zone_integer_grid_align_policy_record_pending(&policy);
+    assert(!start_zone_integer_grid_align_policy_should_run(&policy, 1, 1));
+    assert(start_zone_integer_grid_align_policy_should_run(&policy, 1, 0));
+
+    start_zone_integer_grid_align_policy_clear_pending(&policy);
+    assert(!start_zone_integer_grid_align_policy_should_run(&policy, 1, 0));
+    start_zone_integer_grid_align_policy_record_pending(&policy);
+    assert(!start_zone_integer_grid_align_policy_should_run(&policy, 0, 0));
+}
+
 int main()
 {
     test_disabled_policy_preserves_every_bypass();
@@ -78,5 +94,6 @@ int main()
     test_non_bypass_decisions_do_not_increment_the_streak();
     test_lifecycle_reset_does_not_leak_a_previous_task();
     test_diagonal_segment_blocks_the_next_odom_bypass();
+    test_start_zone_alignment_is_one_shot_and_not_used_by_dry_run();
     return 0;
 }

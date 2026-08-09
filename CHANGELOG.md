@@ -1,5 +1,35 @@
 # Changelog
 
+## 发车后首段前对齐最近整数格 - 2026-08-10
+
+### Added
+
+- 新增结构开关 `START_ZONE_INTEGER_GRID_ALIGN_ENABLED=1`。每次发车交接接受有效地图后挂起一次，
+  首个非 dry-run 计划执行前根据正式 observer 位姿投影最近整数格，并复用 `move_to_grid()` 先到格心；
+  成功后才继续原第一段计划。
+- 最近格必须与已由 MAP/ABS 交接链确认的地图 player 格一致；位姿无效、格不一致或移动失败时沿用
+  `Move failed` 返回并禁止执行第一段。SDBG dry-run 不消费 pending，下一轮交接清理旧状态。
+- 未修改首段之后的 executor、PUSH、任意角融合、识别、PID/profile 或运动参数；开关为 `0` 时
+  pending、分支和专用计算从编译边界剔除。
+
+### Verification
+
+- TDD 先因缺少策略头文件得到预期 RED；实现后覆盖 pending、dry-run、清理和关闭态，宿主二进制
+  `12/12`、Python `118/118`、源门禁 `7/7` 与 `git diff --check` 均通过。
+- ARMCLANG V6.24 全量 Rebuild：ON 为 `Code=548652, RO-data=46648, RW-data=1096,
+  ZI-data=8926648`；OFF 精确回到上一提交 `Code=548220`，其余尺寸不变；两者均 `0 Error(s),
+  0 Warning(s)`。最终 ON AXF SHA-256 为
+  `B676BE22D1CBEF76F353AE65135574CD626CF5489B27AA80520FB627E6525415`。
+- 下载日志包含 `Erase Done / Programming Done / Application running`，结束阶段另报 `RDDI-DAP Error`；
+  COM12@115200 空回车收到两次 `msh >`。未在无人监管下启动底盘运动，因此首段前真实对齐轨迹仍需现场观察。
+
+### Commit 4 项核对
+
+- [x] 决策块数值：目标只由当前 observer 位姿和既有 `GRID_X/Y_UNIT` 最近格投影得到，不改 d_X/d_Y 或参数。
+- [x] helper 选档正确：按目标格心相对当前物理位姿的行/列符号调用既有 MOVE profile helper。
+- [x] global 残留：pending 只在有效地图交接置位，对齐成功或交接合同清理时归零；dry-run 不消费。
+- [x] 流程/结构 5 路对称：只在共享 executor 首入口插入一次通用前置动作，原计划循环和所有动作分支不改。
+
 ## 斜线 MOVE 后强制视觉停稳矫正 - 2026-08-10
 
 ### Added
