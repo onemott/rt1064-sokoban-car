@@ -165,6 +165,62 @@ void test_progress_prefix_ranking_is_distance_first_and_stable() {
            "runtime order is the final staged-route tie-break");
 }
 
+void test_blocker_staging_geometry_uses_general_relative_invariants() {
+    const int directions[4][2] = {
+        {-1, 0}, {1, 0}, {0, -1}, {0, 1}
+    };
+
+    for (int blocker_row = 3; blocker_row <= 7; blocker_row += 2) {
+        for (int blocker_col = 4; blocker_col <= 10; blocker_col += 3) {
+            for (int d = 0; d < 4; ++d) {
+                const int dr = directions[d][0];
+                const int dc = directions[d][1];
+                const int staging_row = blocker_row + dr;
+                const int staging_col = blocker_col + dc;
+                const int target_row = staging_row + 3 * dr;
+                const int target_col = staging_col + 3 * dc;
+
+                expect(classic_progress_blocker_staging_geometry(
+                           staging_row - dc * 2,
+                           staging_col - dr * 2,
+                           target_row,
+                           target_col,
+                           blocker_row,
+                           blocker_col,
+                           dr,
+                           dc),
+                       "a collinear staging run may wait for a target-reducing support cell");
+
+                expect(!classic_progress_blocker_staging_geometry(
+                           staging_row + 1,
+                           staging_col + 1,
+                           target_row,
+                           target_col,
+                           blocker_row,
+                           blocker_col,
+                           dr,
+                           dc),
+                       "a diagonal approach is not a continuous straight push prefix");
+
+                expect(!classic_progress_blocker_staging_geometry(
+                           staging_row - dc * 2,
+                           staging_col - dr * 2,
+                           staging_row - 3 * dr,
+                           staging_col - 3 * dc,
+                           blocker_row,
+                           blocker_col,
+                           dr,
+                           dc),
+                       "releasing support must advance rather than retreat from the target");
+            }
+        }
+    }
+
+    expect(!classic_progress_blocker_staging_geometry(
+               1, 1, 4, 4, 2, 2, 1, 1),
+           "the next push direction must be one cardinal grid step");
+}
+
 }  // namespace
 
 int main() {
@@ -177,6 +233,7 @@ int main() {
     test_progress_prefix_requires_strict_complete_route_saving();
     test_progress_prefix_rejects_infeasible_and_saturated_routes();
     test_progress_prefix_ranking_is_distance_first_and_stable();
+    test_blocker_staging_geometry_uses_general_relative_invariants();
     if (failures != 0) {
         printf("classic_route_policy_test: FAIL (%d)\n", failures);
         return 1;
