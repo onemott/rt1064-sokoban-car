@@ -140,6 +140,9 @@ typedef enum {
 static void append_global_measurement_status(char *buf, size_t buf_size);
 static SolverPoseSyncStatus sync_solver_position_from_observer(point& player_pos, int max_rows, int max_cols);
 static bool turn_to_face_static(point player_pos, point target_pos);
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
+static bool solver_spin_in_place(unsigned int turns);
+#endif
 
 // Cache hashes are only bucket selectors. Stable layout IDs are assigned by
 // exact byte comparison so A -> B -> A simulations recover A's cache entries
@@ -8741,6 +8744,28 @@ bool SemanticSolver::execute_observation_turn(point target_pos, const char* paus
         player_heading = target_heading;
         return true;
     }
+
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
+    // 实验：发车后移动到第一个箱子（首次观察位）后，原地旋转 N 圈再观察。
+    // 只消费发车交接挂起的一次 pending；旋转速度与观察转向一致（见
+    // solver_spin_in_place）。N 圈后车头回到原地，后续观察转向不受影响。
+    if (experiment_spin_after_first_box_should_run(dry_run)) {
+        SDBG_LOG("[SPIN-FIRSTBOX] begin turns=%u obs=(%d,%d) heading=%.2f\n",
+                 (unsigned int)EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS,
+                 target_pos.x + 1, target_pos.y + 1,
+                 (double)(current_angle + g_target_board_offset_deg));
+        const bool spin_ok = solver_spin_in_place(EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS);
+        experiment_spin_after_first_box_clear_pending();
+        SDBG_LOG("[SPIN-FIRSTBOX] done ok=%d heading=%.2f\n",
+                 spin_ok ? 1 : 0,
+                 (double)(current_angle + g_target_board_offset_deg));
+        if (!spin_ok) {
+            rt_snprintf(last_action_status, sizeof(last_action_status),
+                        "Spin-after-first-box failed");
+            return false;
+        }
+    }
+#endif
 
     const bool turned_to_target = turn_to_face_static(player, target_pos);
     SemanticHeading committed_heading = player_heading;
@@ -18409,6 +18434,26 @@ static bool turn_to_angle(float target_angle) {
 extern "C" int solver_turn_to_virtual_angle(float target_angle)
 {
     return turn_to_angle(target_angle) ? 1 : 0;
+}
+#endif
+
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
+// 发车后第一个箱子原地旋转 N 圈（实验）。
+// 每圈拆成 4 个 +90° 虚拟航向步，逐段复用观察阶段的 turn_to_angle()：
+// 同一 TURN 角度环、ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT 限幅与
+// TURN_ARRIVAL_THRESHOLD_DEG 到位阈值，因此旋转速度与正式执行任务链路中
+// 观察阶段触发的旋转完全一致，不引入第二套旋转参数。
+// 每步从当前虚拟航向 +90°，N 圈后虚拟航向回到起点（模 360 一致），
+// 后续观察转向（turn_to_face_static）不受影响。
+static bool solver_spin_in_place(unsigned int turns)
+{
+    const unsigned int quarter_steps = turns * 4u;
+    for (unsigned int i = 0u; i < quarter_steps; ++i) {
+        const float virtual_heading =
+            current_angle + g_target_board_offset_deg + 90.0f;
+        (void)turn_to_angle(virtual_heading);
+    }
+    return true;
 }
 #endif
 

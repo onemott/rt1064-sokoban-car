@@ -180,6 +180,44 @@
 #error "START_ZONE_INTEGER_GRID_ALIGN_ENABLED 只支持 0 或 1。"
 #endif
 
+/* 发车后第一个箱子原地旋转 N 圈实验总开关。
+ *   0 = 关闭：不编译旋转分支、pending 状态与专用计算，行为与现状完全一致。
+ *   1 = 开启：小车从发车区出发、经发车交接接受有效地图后，移动到第一个箱子
+ *       （首次观察位）时，先原地旋转 EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS 圈，
+ *       再继续原有观察转向与识别链路。
+ *
+ * 旋转速度对齐要求：每圈拆成 4 个 +90° 虚拟航向步，逐段复用观察阶段的
+ * turn_to_angle()（同一 TURN 角度环、ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT 限幅、
+ * TURN_ARRIVAL_THRESHOLD_DEG 到位阈值），因此旋转速度与正式执行任务链路中
+ * 观察阶段触发的旋转完全一致，不引入第二套旋转参数。
+ *
+ * 触发时机：发车交接接受有效地图后挂起一次；首次非 dry-run 观察转向
+ * （execute_observation_turn）消费。仅 Semantic/观察链路存在观察转向；
+ * Classic 模式地图自带 ID 不观察，本实验自然不触发。下一轮交接清理旧状态。
+ */
+#ifdef EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
+#error "EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED  (0)
+
+#if (EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED != 0) && \
+    (EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED != 1)
+#error "EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 发车后第一个箱子原地旋转圈数（N 圈）。
+ * 仅在本实验总开关 EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED=1 时参与编译。
+ * 独立宏便于单独调 N，不碰旋转速度相关参数。 */
+#ifdef EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS
+#error "EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS  (5u)
+
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED && \
+    (EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS < 1u)
+#error "EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS 开启时必须至少为 1。"
+#endif
+
 /* 多格推箱换向 run 也走纯 odom 旁路（孤立旁路段）总开关。
  *  0 = 关闭：多格推箱换向 run（移动 2/3 格仍换向）走原有主循环（判稳+ABS 锚定），
  *      只有单格换向 run 走纯 odom 旁路。

@@ -2,6 +2,9 @@
 #if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
 #include "start_zone_integer_grid_align_policy.h"
 #endif
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
+#include "experiment_spin_after_first_box_policy.h"
+#endif
 #if PWA_ENABLED
 float g_pwa_start_zone_distance_cm_first = START_ZONE_DISTANCE_CM_FIRST;
 #endif
@@ -1889,6 +1892,9 @@ static volatile uint32_t g_start_zone_map_abs_seq_floor = 0u;
 #if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
 static StartZoneIntegerGridAlignPolicy g_start_zone_integer_grid_align_policy = {0};
 #endif
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
+static ExperimentSpinAfterFirstBoxPolicy g_experiment_spin_after_first_box_policy = {0u};
+#endif
 
 static void start_zone_clear_accepted_map_pose_contract(void)
 {
@@ -1898,6 +1904,9 @@ static void start_zone_clear_accepted_map_pose_contract(void)
    g_start_zone_map_abs_seq_floor = 0u;
 #if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
    start_zone_integer_grid_align_clear_pending();
+#endif
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
+   experiment_spin_after_first_box_clear_pending();
 #endif
 }
 
@@ -1920,6 +1929,28 @@ void start_zone_integer_grid_align_clear_pending(void)
 {
    start_zone_integer_grid_align_policy_clear_pending(
        &g_start_zone_integer_grid_align_policy);
+}
+#endif
+
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
+int experiment_spin_after_first_box_should_run(int dry_run)
+{
+   return experiment_spin_after_first_box_policy_should_run(
+       &g_experiment_spin_after_first_box_policy,
+       EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED,
+       dry_run);
+}
+
+void experiment_spin_after_first_box_record_pending(void)
+{
+   experiment_spin_after_first_box_policy_record_pending(
+       &g_experiment_spin_after_first_box_policy);
+}
+
+void experiment_spin_after_first_box_clear_pending(void)
+{
+   experiment_spin_after_first_box_policy_clear_pending(
+       &g_experiment_spin_after_first_box_policy);
 }
 #endif
 
@@ -2209,6 +2240,9 @@ static void start_zone_handoff_accept_valid_map_payload(const char* map_payload)
        g_start_zone_map_player_valid = 1u;
 #if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
        start_zone_integer_grid_align_record_pending();
+#endif
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
+       experiment_spin_after_first_box_record_pending();
 #endif
        LOG_I("[START-HANDOFF] accepted map player_g0=(%d,%d) abs_seq_floor=%u\n",
                   g_start_zone_map_player_row_g0,

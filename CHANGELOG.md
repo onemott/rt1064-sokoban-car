@@ -1,4 +1,31 @@
 # Changelog
+## 发车后第一个箱子原地旋转 N 圈实验 - 2026-08-10
+
+### Added
+
+- 新增实验总开关 `EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED=0`（默认关闭）。开启时，小车从
+  发车区出发、经发车交接接受有效地图后，移动到第一个箱子（首次观察位）时先原地旋转
+  `EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS` 圈，再继续原有观察转向与识别链路。
+- 圈数由独立宏 `EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS (2u)` 控制，只调 N 不碰旋转速度参数。
+- 旋转速度对齐：每圈拆成 4 个 `+90°` 虚拟航向步，逐段复用观察阶段的 `turn_to_angle()`
+  （同一 TURN 角度环、`ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT` 限幅、`TURN_ARRIVAL_THRESHOLD_DEG`
+  到位阈值），与正式执行任务链路中观察阶段触发的旋转速度完全一致，不引入第二套旋转参数；
+  N 圈后车头回到原地，后续观察转向不受影响。
+- 触发时机：发车交接接受有效地图后挂起一次（与 `START_ZONE_INTEGER_GRID_ALIGN_ENABLED`
+  同一布防点），首次非 dry-run 观察转向 `execute_observation_turn()` 消费；下一轮交接合同
+  清理旧 pending。仅 Semantic/观察链路存在观察转向，Classic 模式地图自带 ID 不观察，实验
+  自然不触发。
+- 未修改运动参数、识别链、求解器规划或现有观察转向本身；总开关为 `0` 时 pending、分支与
+  专用计算全部从编译边界剔除，行为与现状完全一致。
+
+### Verification
+
+- 新增 `experiment_spin_after_first_box_policy_test.cpp`（关闭态/dry-run/一次消费/可重新布防），
+  宿主 g++ `PASS`；既有 C++ 策略测试 11/11 全过，pytest `118/118` 通过。
+- `project_compile_switches.h` 与 `semantic_solver_port.cpp` 的 `#if`/`#endif` 配对平衡；
+  ON 态 `solver_spin_in_place()` 独立语法检查 `PASS`（`-Wall -Wextra -Werror`）。
+- ARMCLANG 全量 Rebuild 与板上真实旋转轨迹需在 ON 态实测验证（未上板）。
+
 
 ## 发车后首段前对齐最近整数格 - 2026-08-10
 
