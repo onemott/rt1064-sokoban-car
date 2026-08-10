@@ -1,4 +1,36 @@
 # Changelog
+## 到位穿越过冲（overshoot）实验 - 2026-08-10
+
+### Added
+
+- 新增总开关 `MOVE_ARRIVE_OVERSHOOT_ENABLED=1`（默认开）。平移段闭环目标点沿起点→目标方向
+  偏移 `POS_OVERSHOOT_CM`，旋转段目标角沿旋转方向多转 `TURN_OVERSHOOT_DEG`：
+  车必然穿越原目标后才判到位，停在过冲侧（落点 = 目标 + 偏移量 ± 到位阈值）。
+- 平移落点 = 目标+POS_OVERSHOOT_CM±POS_TOLERANCE = [目标, 目标+0.7]（到位/控制死区三档已从 0.707 缩到 0.35）；
+  旋转落点 = 目标+TURN_OVERSHOOT_DEG±TURN_ARRIVAL_THRESHOLD_DEG = [目标, 目标+0.1°]
+  （当前两宏同值 0.05°；TURN_ARRIVAL_THRESHOLD_DEG 已 0.1°→0.05°，❗EXCEPTION❗ 提高到位精度）。
+- 到位/控制死区三档 NORMAL/LONG/SHORT 0.707 → 0.35（❗EXCEPTION❗ 用户给定值）：配合偏移保证
+  "必然穿越原目标且不超 0.7"。历史 0.707 为防到位震荡（P0-fix-1），缩小后需板测确认不震荡。
+- 旋转仅在"确需旋转"（初始误差 ≥ TURN_ARRIVAL_THRESHOLD_DEG）时加过转偏移，已对准的车不无谓多转。
+- 旋转末端小偏差推进（消除"死区>到位阈值"卡死盲区）：新增 `TURN_MIN_ANG_SPEED_ENABLED=1`（motion_model.c），
+  TURN 角度环死区（ANGLE_PID_TURN_DEADZONE，当前 0.2°）内 PID 不再归零，改输出
+  sign(锁存方向)×TURN_MIN_ANG_SPEED_RADPS 恒定角速度，把车推到位阈值（TURN_ARRIVAL_THRESHOLD_DEG=0.05°）内；
+  方向锁存防抖、|error| 退出死区即恢复 PID、新 TURN 开始清锁存。默认 TURN_MIN_ANG_SPEED_RADPS=0.05 rad/s，板测调。
+- 移动末端最小推进（核查修正：当前 static FF 补偿为 0——DUCT 表全 0，NORMAL 才是 50，SPEED_FF/CC 也关，
+  位置环小偏差输出 v=err×kp 可能推不动轮子）：新增 `POS_MIN_PUSH_ENABLED=1` + `POS_MIN_PUSH_CMPS`（motion_model.h），
+  位置环死区外合成速度太小时沿当前方向提升到最小推进速度，保证末端蠕动进死区判到位；
+  进死区后 v 清 0、REACHED 仍由死区判定，不破坏到位精度。默认 POS_MIN_PUSH_CMPS=1.0 cm/s，板测调。
+- 实现只改闭环目标点/目标角，不动死区判定、位置环、S 曲线结构与旋转 PID 本身；总开关为 0 时
+  偏移与过转全部从编译边界剔除（但死区 0.35 仍生效，需完整回退 0.707 时改 motion_parameter_defaults.h）。
+
+### Verification
+
+- 未上板验证；需 ARMCLANG 全量 Rebuild + 板上实测：平移/旋转落点是否落在预期过冲区间、死区
+  0.707→0.35 后到位是否重新震荡（0.707 历史即为防震荡，缩回有回归风险）。
+- 关闭态核对：`MOVE_ARRIVE_OVERSHOOT_ENABLED=0` 只回退偏移，死区 0.35 仍生效。
+- 修正 `turn_to_angle()` 到位判定 `abs(err)`→`fabsf(err)`（原 int 截断把到位阈值放宽到 ±1°，会抵消 TURN_OVERSHOOT_DEG 过转偏移；与 `turn_to_physical_angle()` 对齐（阈值 TURN_ARRIVAL_THRESHOLD_DEG））。
+
+
 ## 发车后第一个箱子原地旋转 N 圈实验 - 2026-08-10
 
 ### Added

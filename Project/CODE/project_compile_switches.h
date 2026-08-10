@@ -389,7 +389,7 @@
 #ifdef MODEL_REQ_BEEP_ENABLED
 #error "MODEL_REQ_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MODEL_REQ_BEEP_ENABLED  (0)
+#define MODEL_REQ_BEEP_ENABLED  (1)
 
 #if (MODEL_REQ_BEEP_ENABLED != 0) && (MODEL_REQ_BEEP_ENABLED != 1)
 #error "MODEL_REQ_BEEP_ENABLED 只支持 0 或 1。"
@@ -407,10 +407,28 @@
 #ifdef MOVE_ARRIVE_BEEP_ENABLED
 #error "MOVE_ARRIVE_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ARRIVE_BEEP_ENABLED  (0)
+#define MOVE_ARRIVE_BEEP_ENABLED  (1)
 
 #if (MOVE_ARRIVE_BEEP_ENABLED != 0) && (MOVE_ARRIVE_BEEP_ENABLED != 1)
 #error "MOVE_ARRIVE_BEEP_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 到位穿越过冲总开关。
+ *   0 = 关闭：到位判定维持"双轴进死区(±POS_TOLERANCE)"，车通常停在目标前(欠冲侧)。
+ *   1 = 开启：平移段闭环目标点沿移动方向偏移 POS_OVERSHOOT_CM，旋转段目标角
+ *       沿旋转方向偏移 TURN_OVERSHOOT_DEG —— 车必然穿越原目标后才判到位，
+ *       停在目标后过冲侧 (落点 = 目标 + 偏移量 ± 到位阈值)。
+ *
+ * 只改目标点，不动死区判定/位置环/S 曲线结构；过冲量由偏移值精确决定，
+ * 不依赖穿越瞬间速度。默认开 (1)，正式调参可关或直接改偏移值。
+ */
+#ifdef MOVE_ARRIVE_OVERSHOOT_ENABLED
+#error "MOVE_ARRIVE_OVERSHOOT_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define MOVE_ARRIVE_OVERSHOOT_ENABLED  (1)
+
+#if (MOVE_ARRIVE_OVERSHOOT_ENABLED != 0) && (MOVE_ARRIVE_OVERSHOOT_ENABLED != 1)
+#error "MOVE_ARRIVE_OVERSHOOT_ENABLED 只支持 0 或 1。"
 #endif
 
 /* 加速度里程计总开关。

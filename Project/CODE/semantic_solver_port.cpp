@@ -40,7 +40,21 @@ static int target_entry_semantic_target_type(bool verified, char real_id) {
          : TARGET_ENTRY_UNKNOWN_TYPE;
 }
 
-#define TURN_ARRIVAL_THRESHOLD_DEG  (0.1f)
+// [overshoot 2026-08-10] 旋转到位阈值 0.1° -> 0.05° (❗EXCEPTION❗ 用户给定值)：
+//   配合 TURN_OVERSHOOT_DEG 让落点 = 目标 + TURN_OVERSHOOT_DEG ± TURN_ARRIVAL_THRESHOLD_DEG
+//   = [目标, 目标+2×TURN_ARRIVAL_THRESHOLD_DEG]，车必然过转且不超原到位阈值。
+//   原 0.1° 为 P0-fix-1 前的既有到位容差；缩严到 0.05° 是提高到位精度（不破坏原有），
+//   角度环 Fine PID 需能收敛到本阈值。
+#define TURN_ARRIVAL_THRESHOLD_DEG  (0.05f)
+
+// [MOVE_ARRIVE_OVERSHOOT_ENABLED] 旋转到位过冲角(deg)：TURN 目标角沿旋转方向多转 TURN_OVERSHOOT_DEG。
+//   角度环 PID 闭环到"原目标+TURN_OVERSHOOT_DEG"，车必然穿越原目标角后才判到位
+//   (err 判定相对偏移目标，阈值 TURN_ARRIVAL_THRESHOLD_DEG)。
+//   落点 = 目标 + TURN_OVERSHOOT_DEG ± TURN_ARRIVAL_THRESHOLD_DEG。
+//   当前两宏同值 → 落点 = [目标, 目标+2×TURN_OVERSHOOT_DEG] = [目标, 目标+0.1°]。
+//   注意：过转后 current_angle 比原目标多约 TURN_OVERSHOOT_DEG，后续观察/转向按新 current_angle
+//   重算，过转量在角度容差内。
+#define TURN_OVERSHOOT_DEG  (0.05f)
 
 
 //------------------------------------------------
@@ -18383,10 +18397,23 @@ static bool turn_to_physical_angle(float target_physical_angle) {
 
     set_position_integration(0);
     SolverTurnPidState turn_pid_state = solver_turn_pid_enter();
-    AngleSetpoint = physical_target;
+#if MOVE_ARRIVE_OVERSHOOT_ENABLED
+    // [overshoot 2026-08-10] 目标角沿旋转方向多转 TURN_OVERSHOOT_DEG：
+    //   角度环闭环到"原目标+TURN_OVERSHOOT_DEG"，车必然穿越原目标角后才判到位，停在过转侧。
+    //   旋转方向 = 初始误差符号 (跟角度环目标的最短旋转方向一致)。
+    //   仅当真的需要旋转 (rotated) 时偏移：已对准 (|initial_err| < TURN_ARRIVAL_THRESHOLD_DEG)
+    //   保持原目标，避免本已对准的车被无谓多转 TURN_OVERSHOOT_DEG。
+    const float overshot_target = rotated
+        ? normalize_heading_deg_local(physical_target + ((initial_err >= 0.0f) ? 1.0f : -1.0f) * TURN_OVERSHOOT_DEG)
+        : physical_target;
+    AngleSetpoint = overshot_target;
+#else
+    const float overshot_target = physical_target;
+    AngleSetpoint = overshot_target;
+#endif
 
     for (int i = 0; i < 200; ++i) {
-        float err = normalize_heading_deg_local(physical_target - current_angle);
+        float err = normalize_heading_deg_local(overshot_target - current_angle);
         if (fabsf(err) < TURN_ARRIVAL_THRESHOLD_DEG) break;
         move_omnidirectional(0, 0, 0, 0);
         rt_thread_mdelay(20);
@@ -18410,15 +18437,27 @@ static bool turn_to_angle(float target_angle) {
     float physical_target = target_angle - g_target_board_offset_deg;
     while (physical_target > 180.0f) physical_target -= 360.0f;
     while (physical_target < -180.0f) physical_target += 360.0f;
-    AngleSetpoint = physical_target;
+#if MOVE_ARRIVE_OVERSHOOT_ENABLED
+    // [overshoot 2026-08-10] 目标角沿旋转方向多转 TURN_OVERSHOOT_DEG (同 turn_to_physical_angle)。
+    //   旋转方向 = 初始虚拟误差符号；循环内 err 改在物理坐标系直接比 AngleSetpoint (等价)。
+    //   仅当真的需要旋转 (rotated) 时偏移，避免已对准的车被无谓多转 TURN_OVERSHOOT_DEG。
+    const float overshot_target = rotated
+        ? normalize_heading_deg_local(physical_target + ((initial_err >= 0.0f) ? 1.0f : -1.0f) * TURN_OVERSHOOT_DEG)
+        : physical_target;
+    AngleSetpoint = overshot_target;
+#else
+    const float overshot_target = physical_target;
+    AngleSetpoint = overshot_target;
+#endif
 
     // Wait for completion (Timeout 4s)
     for(int i=0; i<200; ++i) {
-        float err = target_angle - (current_angle + g_target_board_offset_deg);
-        while(err > 180) err -= 360;
-        while(err < -180) err += 360;
+        float err = normalize_heading_deg_local(overshot_target - current_angle);
 
-        if (abs(err) < TURN_ARRIVAL_THRESHOLD_DEG) break;
+        // [overshoot 2026-08-10] 原用 abs(err) 对 float 截断, 实际阈值被放宽到 |err|<1°,
+        //   会抵消 TURN_OVERSHOOT_DEG 过转偏移; 改 fabsf 与 turn_to_physical_angle 一致
+        //   (阈值 = TURN_ARRIVAL_THRESHOLD_DEG)。
+        if (fabsf(err) < TURN_ARRIVAL_THRESHOLD_DEG) break;
 
         // Ensure no manual velocity interferes
         move_omnidirectional(0, 0, 0, 0);

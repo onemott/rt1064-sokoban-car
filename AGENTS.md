@@ -160,8 +160,9 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 - NORMAL: `NORMAL_POS_KP_DEFAULT = -0.31f`
 - DUCT: `DUCT_POS_KP_DEFAULT = -0.30f`
 - 两套 `POS_KD = -0.05f`，`POS_KD_SHORT = -0.01f`
-- 两套 NORMAL/LONG/SHORT deadband 都为 `0.707f`
+- 两套 NORMAL/LONG/SHORT deadband 都为 `0.35f`（[overshoot 2026-08-10] 原 0.707 已调回 0.35，❗EXCEPTION❗ 用户给定值；配合 `POS_OVERSHOOT_CM`（当前 == `POS_TOLERANCE`）让平移落点 = 目标+POS_OVERSHOOT_CM±POS_TOLERANCE，车必然穿越原目标）
 - 两套 KP/KD taper scale 都为 `1.0f`，当前分段倍率不衰减
+- 到位穿越过冲总开关 `MOVE_ARRIVE_OVERSHOOT_ENABLED=1`（project_compile_switches.h）：平移闭环目标偏移 `POS_OVERSHOOT_CM`（motion_model.h），旋转目标角多转 `TURN_OVERSHOOT_DEG`（semantic_solver_port.cpp）；旋转到位阈值 `TURN_ARRIVAL_THRESHOLD_DEG` 已 0.1°→0.05°（❗EXCEPTION❗），旋转落点 = 目标+TURN_OVERSHOOT_DEG±TURN_ARRIVAL_THRESHOLD_DEG（当前两宏同值 → [目标, 目标+0.1°]）。关闭只回退偏移，死区数值仍生效
 
 → NORMAL/LONG 使用 `POS_KD=-0.05f`，SHORT 使用 `POS_KD_SHORT=-0.01f`；不能再沿用
 “三档 PD 完全一致”或“SHORT KD 增强”的旧结论。

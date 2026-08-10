@@ -23,6 +23,15 @@
 #define ANGLE_PID_HOLD_ZERO_CORRECTION_DEG  (180.0f)
 #define ANGLE_PID_TURN_FINE_THRESHOLD_DEG       (20.0f)
 
+/* [angle-min-speed 2026-08-10] TURN 死区内最小角速度推进 (配合 MOVE_ARRIVE_OVERSHOOT_ENABLED)。
+ *   角度环 TURN 死区 (ANGLE_PID_TURN_DEADZONE, 当前 0.2°) 内 PID Error 被清零 → Out=0 → 车停；
+ *   若 |err| 仍 > 到位阈值 (TURN_ARRIVAL_THRESHOLD_DEG, 当前 0.05°) 会卡死到超时。
+ *   死区内改输出 sign(锁存方向)*TURN_MIN_ANG_SPEED_RADPS 恒定角速度，把车推进到位阈值内。
+ *   TURN_MIN_ANG_SPEED_RADPS: 最小角速度 (rad/s)，量级对齐 TURN Fine PID 在死区边缘的输出；
+ *   太小推不动, 太大过冲, 需板上实测调。 */
+#define TURN_MIN_ANG_SPEED_ENABLED   (1)
+#define TURN_MIN_ANG_SPEED_RADPS     (0.05f)
+
 #define ANGLE_PID_DEFAULT_MODE        (MOTION_ANGLE_PID_MODE_HOLD)
 
 // --- Global Variables ---
@@ -239,6 +248,8 @@ float SysAngleTurnFinePID_MaxO = MOTION_ACTIVE_ANGLE_PID_FINE_MAXO;
 uint8 SysAnglePID_flag = 0;
 volatile int g_motion_angle_pid_mode = ANGLE_PID_DEFAULT_MODE;
 static volatile int s_motion_angle_turn_runtime_limit_enabled = 0;
+/* [angle-min-speed 2026-08-10] TURN 死区最小角速度推进的方向锁存 (0=未锁存, ±1=锁存方向)。 */
+static int s_turn_min_speed_dir = 0;
 float AngleSetpoint = 0.0f; // 由 IMU 初始化 (zf_device_imu963ra.c)
 
 // Mecanum State
@@ -2508,6 +2519,11 @@ void motion_angle_pid_set_mode(int mode)
     if (mode != MOTION_ANGLE_PID_MODE_TURN) {
         mode = MOTION_ANGLE_PID_MODE_HOLD;
     }
+#if TURN_MIN_ANG_SPEED_ENABLED
+    if (mode == MOTION_ANGLE_PID_MODE_TURN) {
+        s_turn_min_speed_dir = 0;  /* [angle-min-speed] 新 TURN 开始时清方向锁存, 避免残留方向误推 */
+    }
+#endif
     g_motion_angle_pid_mode = mode;
 }
 
@@ -2732,6 +2748,22 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
         pid->DeadZone = SysAngleTurnPID_InputDeadZoneThr;
         // TURN: large error uses the normal TURN parameters; inside 20 deg uses the fine TURN segment.
         PID_Calculate_Positional(pid, error, 0);
+#if TURN_MIN_ANG_SPEED_ENABLED
+        // [angle-min-speed 2026-08-10] 死区内 (|error| < DeadZone) 最小角速度推进：
+        //   PID 死区把 Error 清零导致 Out=0 → 车停; 若尚未判到位 (solver 循环 |err| 仍 > 到位阈值)
+        //   会卡死到超时。死区内改输出 sign(锁存方向)*TURN_MIN_ANG_SPEED_RADPS 恒定角速度，
+        //   把车推到位阈值内；方向锁存避免死区内噪声翻转来回抖；|error| 被推出死区则清锁存恢复 PID。
+        if (pid->DeadZone > 0.0f && fabsf(error) < pid->DeadZone) {
+            if (s_turn_min_speed_dir == 0 && error != 0.0f) {
+                s_turn_min_speed_dir = (error > 0.0f) ? 1 : -1;
+            }
+            if (s_turn_min_speed_dir != 0) {
+                pid->Out = (float)s_turn_min_speed_dir * TURN_MIN_ANG_SPEED_RADPS;
+            }
+        } else {
+            s_turn_min_speed_dir = 0;
+        }
+#endif
     } else {
 #if MOTION_HEADING_FRAME_FIX_ENABLED
         pid = &s_motion_angle_hold_pid;
@@ -2957,6 +2989,24 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     last_move_tick = start_tick;
     profile_state.start_x_cm = pose->x_cm;
     profile_state.start_y_cm = pose->y_cm;
+#if MOVE_ARRIVE_OVERSHOOT_ENABLED
+    // [overshoot 2026-08-10] 闭环目标点沿起点→目标方向偏移 POS_OVERSHOOT_CM：
+    //   S 曲线规划终点 = 原目标+POS_OVERSHOOT_CM → 车必然穿越原目标后才判到位
+    //   (REACHED 死区相对偏移目标判定)，最终停在过冲侧 目标+POS_OVERSHOOT_CM±POS_TOLERANCE
+    //   (当前两宏同值 → [目标, 目标+2×POS_OVERSHOOT_CM])。
+    //   起点即目标 (d_len≈0) 时不偏移，走下方 total_dist<=0 的 REACHED 分支。
+    //   segment_profile_bucket/方向/s_curve 全基于偏移后目标，仅多走 POS_OVERSHOOT_CM，无其他影响。
+    {
+        const float d_x = target_x - pose->x_cm;
+        const float d_y = target_y - pose->y_cm;
+        const float d_len = sqrtf(d_x * d_x + d_y * d_y);
+        if (d_len > 0.001f) {
+            const float ov = POS_OVERSHOOT_CM;
+            target_x += (d_x / d_len) * ov;
+            target_y += (d_y / d_len) * ov;
+        }
+    }
+#endif
     initial_dist_sq_cm = (target_x - pose->x_cm) * (target_x - pose->x_cm) +
                          (target_y - pose->y_cm) * (target_y - pose->y_cm);
     requested_profile_bucket = motion_profile_bucket_sanitize(g_motion_profile_bucket);
@@ -3218,10 +3268,11 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                     last_err_x = err_x;
                     last_err_y = err_y;
 
-                    // [P0-fix-1 2026-06-02 第五版] 分段 KP/KD 软切换 + 0.707cm 死区(=POS_TOLERANCE)
-                    //   三种桶 NORMAL/LONG/SHORT 各对应一个 deadband 宏, 当前值都 = 0.707 (跟 tolerance 一致).
-                    //   死区 < 0.707cm 时双轴都进死区 → v_x_g=v_y_g=0, 车物理停稳.
-                    //   死区 >= 0.707cm 走分段 KP/KD 软切换(连续衰减), 车缓慢滑入 tolerance 触发 REACHED.
+                    // [P0-fix-1 2026-06-02 第五版] 分段 KP/KD 软切换 + 死区(=POS_TOLERANCE)
+                    //   三种桶 NORMAL/LONG/SHORT 各对应一个 deadband 宏, 当前值都 = POS_TOLERANCE (❗EXCEPTION❗ 2026-08-10,
+                    //   原 0.707; 缩小配合 POS_OVERSHOOT_CM 偏移保证穿越原目标, 见 motion_parameter_defaults.h).
+                    //   死区 < POS_TOLERANCE 时双轴都进死区 → v_x_g=v_y_g=0, 车物理停稳.
+                    //   死区 >= POS_TOLERANCE 走分段 KP/KD 软切换(连续衰减), 车缓慢滑入 tolerance 触发 REACHED.
                     //   短段桶额外: KD 用 g_pos_kd_short (初值等于 POS_KD_SHORT) 抑制 angle 抖反馈.
                     {
                         float deadband_cm;
@@ -3324,6 +3375,22 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                         v_x_g = (v_x_g / v_mag) * profile_state.profile_speed_limit;
                         v_y_g = (v_y_g / v_mag) * profile_state.profile_speed_limit;
                         v_mag = profile_state.profile_speed_limit;
+                    }
+#endif
+
+#if POS_MIN_PUSH_ENABLED
+                    // [pos-min-push 2026-08-10] 位置环最小推进：死区外合成速度太小时，
+                    //   沿当前方向把速度提升到 POS_MIN_PUSH_CMPS，保证末端蠕动进死区判到位，
+                    //   避免"err 小 → v 小 → 轮子推不动 → 迟迟不到位"。
+                    //   进死区后 v 已清 0 (both_in_db) → v_push==0 不触发；
+                    //   REACHED 仍由死区判定 → 不破坏到位精度。
+                    {
+                        const float v_push = sqrtf(v_x_g * v_x_g + v_y_g * v_y_g);
+                        if (v_push > 0.0f && v_push < POS_MIN_PUSH_CMPS) {
+                            const float push_scale = POS_MIN_PUSH_CMPS / v_push;
+                            v_x_g *= push_scale;
+                            v_y_g *= push_scale;
+                        }
                     }
 #endif
 

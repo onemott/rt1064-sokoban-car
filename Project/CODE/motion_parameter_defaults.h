@@ -70,9 +70,13 @@
 #define NORMAL_POS_KP_DEFAULT                            (-0.31f)
 #define NORMAL_POS_KD_DEFAULT                            (-0.05f)
 #define NORMAL_POS_KD_SHORT_DEFAULT                      (-0.01f)
-#define NORMAL_POS_DEADBAND_CM_NORMAL_DEFAULT            (0.707f)
-#define NORMAL_POS_DEADBAND_CM_LONG_DEFAULT              (0.707f)
-#define NORMAL_POS_DEADBAND_CM_SHORT_DEFAULT             (0.707f)
+/* [overshoot 2026-08-10] 死区 0.707 -> 0.35 (用户给定值, ❗EXCEPTION❗)：
+ *   配合 POS_OVERSHOOT_CM (当前 == POS_TOLERANCE) 让落点 = 目标+POS_OVERSHOOT_CM±POS_TOLERANCE
+ *   = [目标, 目标+2×POS_OVERSHOOT_CM]，必然穿越原目标。
+ *   历史 0.707 是为防到位震荡 (P0-fix-1)；缩小后需板测确认不震荡。 */
+#define NORMAL_POS_DEADBAND_CM_NORMAL_DEFAULT            (0.35f)
+#define NORMAL_POS_DEADBAND_CM_LONG_DEFAULT              (0.35f)
+#define NORMAL_POS_DEADBAND_CM_SHORT_DEFAULT             (0.35f)
 #define NORMAL_POS_TAPER_DIST_1_DEFAULT                  (6.0f)
 #define NORMAL_POS_TAPER_DIST_2_DEFAULT                  (3.0f)
 #define NORMAL_POS_TAPER_DIST_3_DEFAULT                  (1.5f)
@@ -177,9 +181,10 @@
 #define DUCT_POS_KP_DEFAULT                              (-0.35f)
 #define DUCT_POS_KD_DEFAULT                              (-0.05f)
 #define DUCT_POS_KD_SHORT_DEFAULT                        (-0.01f)
-#define DUCT_POS_DEADBAND_CM_NORMAL_DEFAULT              (0.707f)
-#define DUCT_POS_DEADBAND_CM_LONG_DEFAULT                (0.707f)
-#define DUCT_POS_DEADBAND_CM_SHORT_DEFAULT               (0.707f)
+/* [overshoot 2026-08-10] 死区 0.707 -> 0.35 (用户给定值, ❗EXCEPTION❗)，见 NORMAL 同注释。 */
+#define DUCT_POS_DEADBAND_CM_NORMAL_DEFAULT              (0.35f)
+#define DUCT_POS_DEADBAND_CM_LONG_DEFAULT                (0.35f)
+#define DUCT_POS_DEADBAND_CM_SHORT_DEFAULT               (0.35f)
 #define DUCT_POS_TAPER_DIST_1_DEFAULT                    (6.0f)
 #define DUCT_POS_TAPER_DIST_2_DEFAULT                    (3.0f)
 #define DUCT_POS_TAPER_DIST_3_DEFAULT                    (1.5f)

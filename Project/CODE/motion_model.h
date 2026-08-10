@@ -156,8 +156,9 @@ extern "C" {
 //   Y_KP/Y_KD: 默认跟主轴共享 POS_KP/POS_KD, 用户可改成独立值 (例如想让副轴更激进拉回)
 //   Y_VEL_CLAMP: 副轴 v_y 独立限幅, 防止 Y 跳变 (observer 量测更新 / 编码器尖刺) 时 v_y 爆炸
 //                推荐范围 0.2-0.4 m/s, 默认 0.3 m/s
-//   Y_DEADBAND_CM: 副轴死区, 0=严格锁 (任何漂移都响应), 0.7=容忍噪声 (跟主轴死区一致)
-//                  [2026-06-03 审查修复 A1] 默认 0.7cm (POS_DEADBAND_CM_NORMAL) 修车到位抖
+//   Y_DEADBAND_CM: 副轴死区, 0=严格锁 (任何漂移都响应), 0.35=容忍噪声 (跟主轴死区一致)
+//                  [2026-06-03 审查修复 A1] 历史默认 0.7cm (POS_DEADBAND_CM_NORMAL) 修车到位抖；
+//                  [overshoot 2026-08-10] 当前随主轴 deadband 宏值 (❗EXCEPTION❗, 见 motion_parameter_defaults.h)
 //                  (0.0f 时 y_in_db 永远 false, both_in_db 不触发, 副轴 err=0 但 d_err_y 仍可能输出 v_y 抖动)
 #define INNER_PD_Y_KP            (POS_KP)
 #define INNER_PD_Y_KD            (POS_KD)
@@ -232,8 +233,23 @@ extern float g_brake_acc_boost_angular;
 // SECTION 4: Position Loop
 // ----------------------------------------------------------------------------
 // NORMAL/DUCT 位置环默认值统一见 motion_parameter_defaults.h；POS_* 为 NORMAL 兼容别名。
-#define POS_TOLERANCE (0.707f)  // 到位容差(cm)：约合半格对角线
+#define POS_TOLERANCE (0.35f)  // 到位容差(cm)；[overshoot 2026-08-10] 0.707->0.35 (❗EXCEPTION❗) 配合过冲偏移保证穿越
 #define CALIB_POS_KP (0.01f)
+/* [MOVE_ARRIVE_OVERSHOOT_ENABLED] 到位穿越过冲量(cm)：闭环目标点沿移动方向偏移此值。
+ *   车按 S 曲线规划到"目标+POS_OVERSHOOT_CM"，必然穿越原目标，最终停在
+ *   目标+POS_OVERSHOOT_CM ± POS_TOLERANCE。
+ *   当前 POS_OVERSHOOT_CM == POS_TOLERANCE → 落点 = [目标, 目标+2×POS_OVERSHOOT_CM]。
+ *   (原 deadband 0.707 已缩到 0.35, ❗EXCEPTION❗ 用户给定值, 见 motion_parameter_defaults.h)。 */
+#define POS_OVERSHOOT_CM (0.35f)
+
+/* [pos-min-push 2026-08-10] 位置环最小推进 (配合 MOVE_ARRIVE_OVERSHOOT_ENABLED)。
+ *   死区外 (未判到位) 合成速度太小时, 沿当前方向把速度提升到 POS_MIN_PUSH_CMPS,
+ *   保证末端蠕动进死区判到位, 避免"err 小 → v 小 → 轮子推不动 → 迟迟不到位"。
+ *   进死区后 v 已清 0 → 本逻辑不触发, REACHED 仍由死区判定 → 不破坏到位精度。
+ *   当前速度环无 static FF 补偿 (DUCT 表全 0), 轮子能否推动取决于本速度指令,
+ *   POS_MIN_PUSH_CMPS 需保证轮子可动, 板上实测调。 */
+#define POS_MIN_PUSH_ENABLED (1)
+#define POS_MIN_PUSH_CMPS    (1.0f)
 
 
 // ----------------------------------------------------------------------------
@@ -342,11 +358,14 @@ void motion_clear_segment_profile(void);
 // --- Grid Motion ---
 
 
-// [P0-fix-1 2026-06-02 第五版] 死区直接 = POS_TOLERANCE (0.707cm)
+// [P0-fix-1 2026-06-02 第五版] 死区直接 = POS_TOLERANCE (当时 0.707cm)
 //   用户提议: 死区跟 tolerance 一致, 单一阈值, 逻辑统一.
 //   死区范围 0.707cm 比之前 0.4/0.6cm 更宽, 控制律归零区更大, 震荡概率更低.
 //   短段精度 = tolerance = 0.707cm, 直接是设计目标, 没有"deadband 0.4 vs tolerance 0.707"的余量.
 //   三种桶 NORMAL/LONG/SHORT 各一个宏, 显式区分(虽然当前值都 = tolerance).
+//   [overshoot 2026-08-10] 当前死区已从 0.707 缩到 POS_TOLERANCE (❗EXCEPTION❗, 见 motion_parameter_defaults.h)：
+//     配合 POS_OVERSHOOT_CM (当前 == POS_TOLERANCE) 让落点 = 目标+POS_OVERSHOOT_CM±POS_TOLERANCE
+//     = [目标, 目标+2×POS_OVERSHOOT_CM], 车必然穿越原目标.
 
 // [P0-fix-2 2026-06-02 替代方案] 分段 KP/KD 增益
 //   背景: 位姿估计滞后 0.3-0.5cm + KP=0.22 组合导致接近 0.7cm tolerance 时容易擦边死锁.
