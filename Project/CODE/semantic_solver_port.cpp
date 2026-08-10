@@ -18411,6 +18411,12 @@ static bool turn_to_physical_angle(float target_physical_angle) {
 
     move_stop();
     solver_turn_pid_leave(turn_pid_state);
+#if MOVE_ARRIVE_OVERSHOOT_ENABLED
+    // [anti-drift 2026-08-10] 过转后把 current_angle 锚定回物理目标:
+    //   每次旋转物理过转 TURN_OVERSHOOT_DEG 残留在 current_angle, 同向 N 次后漂移 N×偏移量(3轮≈2~3°);
+    //   归位后每次从精确目标出发, 累积归零。物理过转仍在(穿越语义不变), 0.05° 跳变对位置环影响 <0.1%。
+    current_angle = physical_target;
+#endif
     set_position_integration(1);
     return rotated;
 }
@@ -18455,6 +18461,10 @@ static bool turn_to_angle(float target_angle) {
     }
     move_stop();
     solver_turn_pid_leave(turn_pid_state);
+#if MOVE_ARRIVE_OVERSHOOT_ENABLED
+    // [anti-drift 2026-08-10] 同 turn_to_physical_angle: 过转后锚定 current_angle 回物理目标, 消除累积漂移。
+    current_angle = physical_target;
+#endif
     set_position_integration(1); // Resume position integration
     return rotated;
 }
