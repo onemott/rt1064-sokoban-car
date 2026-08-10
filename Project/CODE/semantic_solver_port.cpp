@@ -18412,10 +18412,14 @@ static bool turn_to_physical_angle(float target_physical_angle) {
     move_stop();
     solver_turn_pid_leave(turn_pid_state);
 #if MOVE_ARRIVE_OVERSHOOT_ENABLED
-    // [anti-drift 2026-08-10] 过转后把 current_angle 锚定回物理目标:
-    //   每次旋转物理过转 TURN_OVERSHOOT_DEG 残留在 current_angle, 同向 N 次后漂移 N×偏移量(3轮≈2~3°);
-    //   归位后每次从精确目标出发, 累积归零。物理过转仍在(穿越语义不变), 0.05° 跳变对位置环影响 <0.1%。
+    // [anti-drift 2026-08-10] 过转后锚定回物理目标:
+    //   current_angle 归位读数(消除同向 N 次旋转的过转累积漂移, 3轮≈2~3°);
+    //   AngleSetpoint 同步为目标 —— 否则 isr.c 用残留的 overshot_target 作 HOLD 目标,
+    //   切 HOLD 后会把车拉回过转位置, 累积未真正消除。
+    //   turn_to_angle 场景目标恒为整数倍 90° → 等价"HOLD 回最接近的整数倍 90° 保持航向"。
+    //   物理过转仍在(穿越语义不变), 0.05° 跳变对位置环影响 <0.1%。
     current_angle = physical_target;
+    AngleSetpoint = physical_target;
 #endif
     set_position_integration(1);
     return rotated;
@@ -18462,8 +18466,10 @@ static bool turn_to_angle(float target_angle) {
     move_stop();
     solver_turn_pid_leave(turn_pid_state);
 #if MOVE_ARRIVE_OVERSHOOT_ENABLED
-    // [anti-drift 2026-08-10] 同 turn_to_physical_angle: 过转后锚定 current_angle 回物理目标, 消除累积漂移。
+    // [anti-drift 2026-08-10] 同 turn_to_physical_angle: 过转后锚定 current_angle 与 AngleSetpoint
+    //   回物理目标(整数倍 90°), 消除累积漂移并让 HOLD 保持整数倍 90° 而非残留过转位置。
     current_angle = physical_target;
+    AngleSetpoint = physical_target;
 #endif
     set_position_integration(1); // Resume position integration
     return rotated;
