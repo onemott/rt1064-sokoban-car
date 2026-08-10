@@ -233,23 +233,10 @@ extern float g_brake_acc_boost_angular;
 // SECTION 4: Position Loop
 // ----------------------------------------------------------------------------
 // NORMAL/DUCT 位置环默认值统一见 motion_parameter_defaults.h；POS_* 为 NORMAL 兼容别名。
-#define POS_TOLERANCE (0.35f)  // 到位容差(cm)；[overshoot 2026-08-10] 0.707->0.35 (❗EXCEPTION❗) 配合过冲偏移保证穿越
+/* 到位容差 POS_TOLERANCE、过冲偏移 POS_OVERSHOOT_CM、末端最小推进 POS_MIN_PUSH_CMPS
+ * 的数值定义见 motion_parameter_defaults.h（NORMAL/DUCT 分区 + MOTION_ACTIVE_* active alias）；
+ * 结构开关 POS_MIN_PUSH_ENABLED / MOVE_ARRIVE_OVERSHOOT_ENABLED 见 project_compile_switches.h。 */
 #define CALIB_POS_KP (0.01f)
-/* [MOVE_ARRIVE_OVERSHOOT_ENABLED] 到位穿越过冲量(cm)：闭环目标点沿移动方向偏移此值。
- *   车按 S 曲线规划到"目标+POS_OVERSHOOT_CM"，必然穿越原目标，最终停在
- *   目标+POS_OVERSHOOT_CM ± POS_TOLERANCE。
- *   当前 POS_OVERSHOOT_CM == POS_TOLERANCE → 落点 = [目标, 目标+2×POS_OVERSHOOT_CM]。
- *   (原 deadband 0.707 已缩到 0.35, ❗EXCEPTION❗ 用户给定值, 见 motion_parameter_defaults.h)。 */
-#define POS_OVERSHOOT_CM (0.35f)
-
-/* [pos-min-push 2026-08-10] 位置环最小推进 (配合 MOVE_ARRIVE_OVERSHOOT_ENABLED)。
- *   死区外 (未判到位) 合成速度太小时, 沿当前方向把速度提升到 POS_MIN_PUSH_CMPS,
- *   保证末端蠕动进死区判到位, 避免"err 小 → v 小 → 轮子推不动 → 迟迟不到位"。
- *   进死区后 v 已清 0 → 本逻辑不触发, REACHED 仍由死区判定 → 不破坏到位精度。
- *   当前速度环无 static FF 补偿 (DUCT 表全 0), 轮子能否推动取决于本速度指令,
- *   POS_MIN_PUSH_CMPS 需保证轮子可动, 板上实测调。 */
-#define POS_MIN_PUSH_ENABLED (1)
-#define POS_MIN_PUSH_CMPS    (1.0f)
 
 
 // ----------------------------------------------------------------------------

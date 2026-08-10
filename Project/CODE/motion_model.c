@@ -23,14 +23,12 @@
 #define ANGLE_PID_HOLD_ZERO_CORRECTION_DEG  (180.0f)
 #define ANGLE_PID_TURN_FINE_THRESHOLD_DEG       (20.0f)
 
-/* [angle-min-speed 2026-08-10] TURN 死区内最小角速度推进 (配合 MOVE_ARRIVE_OVERSHOOT_ENABLED)。
+/* [angle-min-speed 2026-08-10] TURN 死区内最小角速度推进：
  *   角度环 TURN 死区 (ANGLE_PID_TURN_DEADZONE, 当前 0.2°) 内 PID Error 被清零 → Out=0 → 车停；
- *   若 |err| 仍 > 到位阈值 (TURN_ARRIVAL_THRESHOLD_DEG, 当前 0.05°) 会卡死到超时。
+ *   若 |err| 仍 > 到位阈值 (TURN_ARRIVAL_THRESHOLD_DEG) 会卡死到超时。
  *   死区内改输出 sign(锁存方向)*TURN_MIN_ANG_SPEED_RADPS 恒定角速度，把车推进到位阈值内。
- *   TURN_MIN_ANG_SPEED_RADPS: 最小角速度 (rad/s)，量级对齐 TURN Fine PID 在死区边缘的输出；
- *   太小推不动, 太大过冲, 需板上实测调。 */
-#define TURN_MIN_ANG_SPEED_ENABLED   (1)
-#define TURN_MIN_ANG_SPEED_RADPS     (0.05f)
+ *   数值 TURN_MIN_ANG_SPEED_RADPS 见 motion_parameter_defaults.h；结构开关 TURN_MIN_ANG_SPEED_ENABLED
+ *   见 project_compile_switches.h。 */
 
 #define ANGLE_PID_DEFAULT_MODE        (MOTION_ANGLE_PID_MODE_HOLD)
 

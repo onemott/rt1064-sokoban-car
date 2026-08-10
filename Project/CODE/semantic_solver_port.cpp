@@ -40,21 +40,11 @@ static int target_entry_semantic_target_type(bool verified, char real_id) {
          : TARGET_ENTRY_UNKNOWN_TYPE;
 }
 
-// [overshoot 2026-08-10] 旋转到位阈值 0.1° -> 0.05° (❗EXCEPTION❗ 用户给定值)：
-//   配合 TURN_OVERSHOOT_DEG 让落点 = 目标 + TURN_OVERSHOOT_DEG ± TURN_ARRIVAL_THRESHOLD_DEG
-//   = [目标, 目标+2×TURN_ARRIVAL_THRESHOLD_DEG]，车必然过转且不超原到位阈值。
-//   原 0.1° 为 P0-fix-1 前的既有到位容差；缩严到 0.05° 是提高到位精度（不破坏原有），
-//   角度环 Fine PID 需能收敛到本阈值。
-#define TURN_ARRIVAL_THRESHOLD_DEG  (0.05f)
-
-// [MOVE_ARRIVE_OVERSHOOT_ENABLED] 旋转到位过冲角(deg)：TURN 目标角沿旋转方向多转 TURN_OVERSHOOT_DEG。
-//   角度环 PID 闭环到"原目标+TURN_OVERSHOOT_DEG"，车必然穿越原目标角后才判到位
-//   (err 判定相对偏移目标，阈值 TURN_ARRIVAL_THRESHOLD_DEG)。
-//   落点 = 目标 + TURN_OVERSHOOT_DEG ± TURN_ARRIVAL_THRESHOLD_DEG。
-//   当前两宏同值 → 落点 = [目标, 目标+2×TURN_OVERSHOOT_DEG] = [目标, 目标+0.1°]。
-//   注意：过转后 current_angle 比原目标多约 TURN_OVERSHOOT_DEG，后续观察/转向按新 current_angle
-//   重算，过转量在角度容差内。
-#define TURN_OVERSHOOT_DEG  (0.05f)
+// [overshoot 2026-08-10] 旋转到位阈值 TURN_ARRIVAL_THRESHOLD_DEG 与过冲偏移 TURN_OVERSHOOT_DEG
+// 的数值定义见 motion_parameter_defaults.h（NORMAL/DUCT 分区 + MOTION_ACTIVE_* active alias）。
+// 落点 = 目标 + TURN_OVERSHOOT_DEG ± TURN_ARRIVAL_THRESHOLD_DEG（当前两宏同值 → [目标, 目标+0.1°]）。
+// 历史: 到位阈值原 0.1° 缩严到 0.05° (❗EXCEPTION❗ 用户给定值, 提高到位精度)；
+// 过转后 current_angle 比原目标多约 TURN_OVERSHOOT_DEG, 后续观察/转向按新 current_angle 重算, 容差内。
 
 
 //------------------------------------------------

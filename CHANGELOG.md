@@ -20,6 +20,11 @@
   位置环小偏差输出 v=err×kp 可能推不动轮子）：新增 `POS_MIN_PUSH_ENABLED=1` + `POS_MIN_PUSH_CMPS`（motion_model.h），
   位置环死区外合成速度太小时沿当前方向提升到最小推进速度，保证末端蠕动进死区判到位；
   进死区后 v 清 0、REACHED 仍由死区判定，不破坏到位精度。默认 POS_MIN_PUSH_CMPS=1.0 cm/s，板测调。
+- 参数宏集中规范（整理）：数值类 POS_OVERSHOOT_CM / POS_MIN_PUSH_CMPS / TURN_OVERSHOOT_DEG /
+  TURN_ARRIVAL_THRESHOLD_DEG / TURN_MIN_ANG_SPEED_RADPS 统一收口到 motion_parameter_defaults.h
+  （NORMAL/DUCT 分区 + MOTION_ACTIVE_* alias；POS_TOLERANCE = active deadband）；结构开关
+  POS_MIN_PUSH_ENABLED / TURN_MIN_ANG_SPEED_ENABLED 收口到 project_compile_switches.h；
+  移除 motion_model.h/.c、semantic_solver_port.cpp 里的零散定义（改指向 defaults/switches）。
 - 实现只改闭环目标点/目标角，不动死区判定、位置环、S 曲线结构与旋转 PID 本身；总开关为 0 时
   偏移与过转全部从编译边界剔除（但死区 0.35 仍生效，需完整回退 0.707 时改 motion_parameter_defaults.h）。
 

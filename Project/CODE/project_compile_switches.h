@@ -431,6 +431,32 @@
 #error "MOVE_ARRIVE_OVERSHOOT_ENABLED 只支持 0 或 1。"
 #endif
 
+/* 位置环末端最小推进总开关 (数值 POS_MIN_PUSH_CMPS 在 motion_parameter_defaults.h)。
+ *   0 = 关闭：位置环死区外末端速度 = err×kp, 速度过小时轮子可能因静摩擦推不动。
+ *   1 = 开启：死区外合成速度低于 POS_MIN_PUSH_CMPS 时沿方向提升到最小推进, 蠕动进死区判到位。
+ *   结构性代码路径开关, 非调参入口。 */
+#ifdef POS_MIN_PUSH_ENABLED
+#error "POS_MIN_PUSH_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define POS_MIN_PUSH_ENABLED  (1)
+
+#if (POS_MIN_PUSH_ENABLED != 0) && (POS_MIN_PUSH_ENABLED != 1)
+#error "POS_MIN_PUSH_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 旋转死区最小角速度推进总开关 (数值 TURN_MIN_ANG_SPEED_RADPS 在 motion_parameter_defaults.h)。
+ *   0 = 关闭：TURN 角度环死区 (0.2°) 内 PID Error 清零 → Out=0, 若 |err| 仍 > 到位阈值会卡死。
+ *   1 = 开启：死区内输出 sign(锁存方向)×TURN_MIN_ANG_SPEED_RADPS, 把车推到位阈值内判到位。
+ *   结构性代码路径开关, 非调参入口。 */
+#ifdef TURN_MIN_ANG_SPEED_ENABLED
+#error "TURN_MIN_ANG_SPEED_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define TURN_MIN_ANG_SPEED_ENABLED  (1)
+
+#if (TURN_MIN_ANG_SPEED_ENABLED != 0) && (TURN_MIN_ANG_SPEED_ENABLED != 1)
+#error "TURN_MIN_ANG_SPEED_ENABLED 只支持 0 或 1。"
+#endif
+
 /* 加速度里程计总开关。
  *   0 = 不在 IMU PIT 中读取加速度计, 运动层加速度里程计保持 0。
  *   1 = 当前有效 IMU 源每 1ms 读取 acc_x/acc_y, 更新 motion_model 公共加速度里程计。
