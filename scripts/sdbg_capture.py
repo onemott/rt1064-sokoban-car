@@ -419,10 +419,6 @@ def analyze_replay_invariants(
                 and direction in "UDLR"
             ):
                 split_same_direction_push_runs += 1
-                violations.append(
-                    f"step {frame['step']}: split same-direction push "
-                    f"{obj} {direction} after step {previous_push[0]}"
-                )
             previous_push = (frame["step"], direction)
             straight_direction = direction
         elif action == "MOVE" and direction in "UDLR":

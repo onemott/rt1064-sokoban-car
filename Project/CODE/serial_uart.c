@@ -1,4 +1,10 @@
 #include "My_all_headfile.h"
+#if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
+#include "start_zone_integer_grid_align_policy.h"
+#endif
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
+#include "experiment_spin_after_first_box_policy.h"
+#endif
 #if PWA_ENABLED
 float g_pwa_start_zone_distance_cm_first = START_ZONE_DISTANCE_CM_FIRST;
 #endif
@@ -119,9 +125,9 @@ int openmv_uart8_send(const char *data)
 // seq 号过滤 + 超时重发已足够保证可靠传输。
 #define OPENART_ACK_ENABLED 0
 
-// REQ:ID 重发间隔（ms），物体/数字模型统一每 60 ms 请求一次
-#define OBJECT_REQ_RETRY_MS  100
-#define DIGIT_REQ_RETRY_MS   100
+// REQ:ID 重发间隔（ms），物体/数字模型统一每 100 ms 请求一次
+#define OBJECT_REQ_RETRY_MS  50
+#define DIGIT_REQ_RETRY_MS   50
 #include <stdlib.h>
 #include <string.h>
 
@@ -604,6 +610,9 @@ void openmv_request_object_identification(void) {
    object_req_id_pending_seq = object_req_id_seq_counter;
    openmv_format_req_cmd(cmd, sizeof(cmd), object_req_id_pending_seq);
    uart5_send_cmd(cmd);
+#if MODEL_REQ_BEEP_ENABLED
+   buzzer_try_send(1);   /* 调试: 本次观测发起物体模型首次请求, 响一声 */
+#endif
    object_last_req_send_time = rt_tick_get();
 }
 
@@ -621,6 +630,9 @@ void openmv_request_digit_identification(void) {
    digit_req_id_pending_seq = digit_req_id_seq_counter;
    openmv_format_req_cmd(cmd, sizeof(cmd), digit_req_id_pending_seq);
    uart4_send_cmd(cmd);
+#if MODEL_REQ_BEEP_ENABLED
+   buzzer_try_send(1);   /* 调试: 本次观测发起数字模型首次请求, 响一声 */
+#endif
    digit_last_req_send_time = rt_tick_get();
 }
 
@@ -1877,6 +1889,12 @@ static volatile int g_start_zone_map_player_row_g0 = -1;
 static volatile int g_start_zone_map_player_col_g0 = -1;
 static volatile uint8_t g_start_zone_map_player_valid = 0u;
 static volatile uint32_t g_start_zone_map_abs_seq_floor = 0u;
+#if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
+static StartZoneIntegerGridAlignPolicy g_start_zone_integer_grid_align_policy = {0};
+#endif
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
+static ExperimentSpinAfterFirstBoxPolicy g_experiment_spin_after_first_box_policy = {0u};
+#endif
 
 static void start_zone_clear_accepted_map_pose_contract(void)
 {
@@ -1884,7 +1902,57 @@ static void start_zone_clear_accepted_map_pose_contract(void)
    g_start_zone_map_player_row_g0 = -1;
    g_start_zone_map_player_col_g0 = -1;
    g_start_zone_map_abs_seq_floor = 0u;
+#if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
+   start_zone_integer_grid_align_clear_pending();
+#endif
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
+   experiment_spin_after_first_box_clear_pending();
+#endif
 }
+
+#if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
+int start_zone_integer_grid_align_should_run(int dry_run)
+{
+   return start_zone_integer_grid_align_policy_should_run(
+       &g_start_zone_integer_grid_align_policy,
+       START_ZONE_INTEGER_GRID_ALIGN_ENABLED,
+       dry_run);
+}
+
+void start_zone_integer_grid_align_record_pending(void)
+{
+   start_zone_integer_grid_align_policy_record_pending(
+       &g_start_zone_integer_grid_align_policy);
+}
+
+void start_zone_integer_grid_align_clear_pending(void)
+{
+   start_zone_integer_grid_align_policy_clear_pending(
+       &g_start_zone_integer_grid_align_policy);
+}
+#endif
+
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
+int experiment_spin_after_first_box_should_run(int dry_run)
+{
+   return experiment_spin_after_first_box_policy_should_run(
+       &g_experiment_spin_after_first_box_policy,
+       EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED,
+       dry_run);
+}
+
+void experiment_spin_after_first_box_record_pending(void)
+{
+   experiment_spin_after_first_box_policy_record_pending(
+       &g_experiment_spin_after_first_box_policy);
+}
+
+void experiment_spin_after_first_box_clear_pending(void)
+{
+   experiment_spin_after_first_box_policy_clear_pending(
+       &g_experiment_spin_after_first_box_policy);
+}
+#endif
 
 // ---- 二次发车错误码 ----
 static volatile int  g_second_departure_error_code = SD_ERR_NONE;
@@ -2170,6 +2238,12 @@ static void start_zone_handoff_accept_valid_map_payload(const char* map_payload)
        g_start_zone_map_player_col_g0 = map_player_col_g1 - 1;
        g_start_zone_map_abs_seq_floor = start_zone_capture_abs_seq_floor();
        g_start_zone_map_player_valid = 1u;
+#if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
+       start_zone_integer_grid_align_record_pending();
+#endif
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
+       experiment_spin_after_first_box_record_pending();
+#endif
        LOG_I("[START-HANDOFF] accepted map player_g0=(%d,%d) abs_seq_floor=%u\n",
                   g_start_zone_map_player_row_g0,
                   g_start_zone_map_player_col_g0,

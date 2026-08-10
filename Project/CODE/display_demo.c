@@ -572,8 +572,9 @@ static void alarm_display_render_prioritized(
         used = strlen(line);
         rt_snprintf(line + used,
                     (uint32_t)(sizeof(line) - used),
-                    "%s%s:%c",
+                    "%s%u:%s%c",
                     separator,
+                    (unsigned int)event->seq,
                     prefix,
                     (char)event->code);
         token_count++;

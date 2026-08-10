@@ -241,16 +241,18 @@ void test_observation_rank_prefers_current_heading_at_same_position() {
            "stable object order cannot force an avoidable turn away");
 }
 
-void test_failed_observation_turn_does_not_commit_heading() {
+void test_observation_turn_heading_commit_semantics() {
     SemanticHeading committed = SemanticHeading::DOWN;
-    expect(!semantic_commit_heading_after_turn(
+    /* 车已正对目标(无需物理转向, turn_to_angle 返回 rotated=false):
+     * 保持当前朝向, 但仍视为成功 —— 不允许误报观察转向失败. */
+    expect(semantic_commit_heading_after_turn(
                SemanticHeading::UP,
                SemanticHeading::LEFT,
                false,
                &committed),
-           "a failed physical turn is rejected");
+           "already-facing target (no physical turn) is accepted");
     expect(committed == SemanticHeading::UP,
-           "a failed physical turn preserves the previous heading");
+           "already-facing target preserves the previous heading");
 
     expect(semantic_commit_heading_after_turn(
                SemanticHeading::UP,
@@ -260,6 +262,13 @@ void test_failed_observation_turn_does_not_commit_heading() {
            "a successful physical turn is accepted");
     expect(committed == SemanticHeading::RIGHT,
            "a successful physical turn commits the target heading");
+
+    expect(!semantic_commit_heading_after_turn(
+               SemanticHeading::UP,
+               SemanticHeading::LEFT,
+               true,
+               NULL),
+           "null output pointer is rejected");
 }
 
 void test_map_player_marker_is_separate_from_replay_heading() {
@@ -471,7 +480,7 @@ int main() {
     test_competing_action_gate();
     test_observation_rank_uses_reachable_vehicle_distance();
     test_observation_rank_prefers_current_heading_at_same_position();
-    test_failed_observation_turn_does_not_commit_heading();
+    test_observation_turn_heading_commit_semantics();
     test_map_player_marker_is_separate_from_replay_heading();
     test_bomb_role_uses_complete_feasibility_and_gain();
     test_heuristic_cost_is_not_a_complete_solution_proof();

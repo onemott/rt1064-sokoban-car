@@ -77,7 +77,12 @@ inline bool semantic_commit_heading_after_turn(
     SemanticHeading* committed) {
     if (!committed) return false;
     *committed = current;
-    if (!turn_succeeded) return false;
+    if (!turn_succeeded) {
+        /* 车已正对目标(无需物理转向): 保持当前朝向, 仍视为成功.
+         * turn_to_angle 返回的 rotated 是"起始是否已对准", 不是"是否转成功";
+         * 把已对准当失败会让观察位转向误报 abort (回归). */
+        return true;
+    }
     *committed = target;
     return true;
 }

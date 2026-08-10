@@ -1,4 +1,6 @@
 #include "semantic_solver_port.h"
+#include "any_angle_route_policy.h"
+#include "classic_route_policy.h"
 #include "task_spanning_execution.h"
 #include "buzzer.h"
 #include "fault_monitor.h"
@@ -38,7 +40,11 @@ static int target_entry_semantic_target_type(bool verified, char real_id) {
          : TARGET_ENTRY_UNKNOWN_TYPE;
 }
 
-#define TURN_ARRIVAL_THRESHOLD_DEG  (0.1f)
+// [overshoot 2026-08-10] 旋转到位阈值 TURN_ARRIVAL_THRESHOLD_DEG 与过冲偏移 TURN_OVERSHOOT_DEG
+// 的数值定义见 motion_parameter_defaults.h（NORMAL/DUCT 分区 + MOTION_ACTIVE_* active alias）。
+// 落点 = 目标 + TURN_OVERSHOOT_DEG ± TURN_ARRIVAL_THRESHOLD_DEG（当前两宏同值 → [目标, 目标+0.1°]）。
+// 历史: 到位阈值原 0.1° 缩严到 0.05° (❗EXCEPTION❗ 用户给定值, 提高到位精度)；
+// 过转后 current_angle 比原目标多约 TURN_OVERSHOOT_DEG, 后续观察/转向按新 current_angle 重算, 容差内。
 
 
 //------------------------------------------------
@@ -138,6 +144,9 @@ typedef enum {
 static void append_global_measurement_status(char *buf, size_t buf_size);
 static SolverPoseSyncStatus sync_solver_position_from_observer(point& player_pos, int max_rows, int max_cols);
 static bool turn_to_face_static(point player_pos, point target_pos);
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
+static bool solver_spin_in_place(unsigned int turns);
+#endif
 
 // Cache hashes are only bucket selectors. Stable layout IDs are assigned by
 // exact byte comparison so A -> B -> A simulations recover A's cache entries
@@ -1258,39 +1267,6 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
                                                        float final_offset_x,
                                                        float final_offset_y)
 {
-    struct AnyAngleRouteScore {
-        int physical_segments;
-        float length_cm;
-        int waypoint_count;
-        bool valid;
-    };
-    struct AnyAngleStateLabel {
-        AnyAngleRouteScore score;
-        int parent_state;
-        int origin_frontier;
-        int heap_pos;
-        uint8_t closed;
-    };
-    struct AnyAnglePathLink {
-        point waypoint;
-        int previous_link;
-        uint8_t stop_after;
-    };
-    struct AnyAngleFrontier {
-        AnyAngleRouteScore score;
-        point incoming_dir;
-        int path_tail;
-        uint8_t force_new_segment;
-    };
-    struct AnyAngleGoal {
-        AnyAngleRouteScore route_score;
-        AnyAngleRouteScore selection_score;
-        point outgoing_dir;
-        point terminal;
-        int state;
-        int origin_frontier;
-    };
-
     if (rows <= 0 || rows > SOLVER_REPLAY_MAX_ROWS ||
         cols <= 0 || cols > SOLVER_REPLAY_MAX_COLS) {
         rt_snprintf(last_action_status, sizeof(last_action_status),
@@ -1298,33 +1274,41 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
         return false;
     }
 
-    const int max_nodes = SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS;
-    uint8_t* sim_walls = (uint8_t*)solver_malloc((size_t)max_nodes * 2u);
+    const int max_cells = SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS;
+    uint8_t* sim_walls = (uint8_t*)solver_malloc((size_t)max_cells * 2u);
     if (sim_walls == RT_NULL) {
         rt_snprintf(last_action_status, sizeof(last_action_status),
-                    "Any-angle wall workspace alloc failed");
+                    "Any-angle replay workspace alloc failed");
         return false;
     }
-    uint8_t* sim_objects = sim_walls + max_nodes;
+    uint8_t* sim_objects = sim_walls + max_cells;
+    memset(sim_walls, 0, (size_t)max_cells * 2u);
 
     point sim_boxes[MAX_BOXES];
     bool sim_box_active[MAX_BOXES];
+    bool sim_target_available[MAX_TARGETS];
     point sim_bombs[MAX_BOXES];
     int sim_bomb_count = bomb_count;
     point sim_player = initial_player;
-    point sim_incoming_dir(0, 0);
 
-    memset(sim_walls, 0, (size_t)max_nodes * 2u);
     for (int r = 0; r < rows; ++r) {
         for (int c = 0; c < cols; ++c) {
-            sim_walls[r * cols + c] = (grid && grid[r][c] == '#') ? 1u : 0u;
+            sim_walls[r * cols + c] =
+                (grid != RT_NULL && grid[r][c] == '#') ? 1u : 0u;
         }
     }
     for (int b = 0; b < MAX_BOXES; ++b) {
-        sim_boxes[b] = (b < box_count) ? boxes[b].pos : point(-1, -1);
-        sim_box_active[b] = (b < box_count) ? boxes[b].active : false;
-        sim_bombs[b] = (b < bomb_count) ? bombs[b] : point(-1, -1);
+        sim_boxes[b] = b < box_count ? boxes[b].pos : point(-1, -1);
+        sim_box_active[b] = b < box_count ? boxes[b].active : false;
+        sim_bombs[b] = b < bomb_count ? bombs[b] : point(-1, -1);
     }
+    for (int t = 0; t < MAX_TARGETS; ++t) {
+        sim_target_available[t] = t < target_count &&
+            (game_mode == GAME_MODE_CLASSIC
+                ? !classic_target_occupied[t]
+                : !targets[t].consumed);
+    }
+
     auto adjust_object_occupancy = [&](point cell, int delta) {
         if (cell.x < 0 || cell.x >= rows || cell.y < 0 || cell.y >= cols) return;
         uint8_t& count = sim_objects[(int)cell.x * cols + (int)cell.y];
@@ -1341,76 +1325,9 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
         adjust_object_occupancy(sim_bombs[b], 1);
     }
 
-    auto travel_direction = [&](point from, point to) -> point {
-        int dr = (int)to.x - (int)from.x;
-        int dc = (int)to.y - (int)from.y;
-        if (dr == 0 && dc == 0) return point(0, 0);
-        int ar = dr < 0 ? -dr : dr;
-        int ac = dc < 0 ? -dc : dc;
-        int a = ar;
-        int b = ac;
-        while (b != 0) {
-            int rem = a % b;
-            a = b;
-            b = rem;
-        }
-        int divisor = a > 0 ? a : 1;
-        return point((int8_t)(dr / divisor), (int8_t)(dc / divisor));
-    };
-    auto same_travel_direction = [&](point lhs, point rhs) -> bool {
-        return lhs.x != 0 || lhs.y != 0
-             ? (lhs.x == rhs.x && lhs.y == rhs.y)
-             : (rhs.x == 0 && rhs.y == 0);
-    };
-    auto segment_length_cm = [&](point from, point to) -> float {
-        float dr = (float)((int)to.x - (int)from.x) * GRID_Y_UNIT;
-        float dc = (float)((int)to.y - (int)from.y) * GRID_X_UNIT;
-        return sqrtf(dr * dr + dc * dc);
-    };
-    auto stable_length_key = [&](float length_cm) -> int {
-        /* A thousandth of a centimetre is far below the car's control
-         * resolution and collapses sqrtf accumulation noise from
-         * mathematically identical collinear routes. */
-        return (int)(length_cm * 1000.0f + 0.5f);
-    };
-    auto any_angle_score_better = [&](const AnyAngleRouteScore& lhs,
-                                      const AnyAngleRouteScore& rhs) -> bool {
-        if (!lhs.valid) return false;
-        if (!rhs.valid) return true;
-        if (lhs.physical_segments != rhs.physical_segments) {
-            return lhs.physical_segments < rhs.physical_segments;
-        }
-        int lhs_length_key = stable_length_key(lhs.length_cm);
-        int rhs_length_key = stable_length_key(rhs.length_cm);
-        if (lhs_length_key != rhs_length_key) return lhs_length_key < rhs_length_key;
-        if (lhs.waypoint_count != rhs.waypoint_count) {
-            return lhs.waypoint_count < rhs.waypoint_count;
-        }
-        return false;
-    };
-    auto scores_equal = [&](const AnyAngleRouteScore& lhs,
-                            const AnyAngleRouteScore& rhs) -> bool {
-        return lhs.valid == rhs.valid &&
-               lhs.physical_segments == rhs.physical_segments &&
-               stable_length_key(lhs.length_cm) == stable_length_key(rhs.length_cm) &&
-               lhs.waypoint_count == rhs.waypoint_count;
-    };
-    auto extend_physical_score = [&](AnyAngleRouteScore& score,
-                                     point incoming_dir,
-                                     point outgoing_dir,
-                                     bool force_new_segment,
-                                     bool count_waypoint) {
-        if (outgoing_dir.x == 0 && outgoing_dir.y == 0) return;
-        if (force_new_segment ||
-            (incoming_dir.x == 0 && incoming_dir.y == 0) ||
-            !same_travel_direction(incoming_dir, outgoing_dir)) {
-            ++score.physical_segments;
-        }
-        if (count_waypoint) ++score.waypoint_count;
-    };
     auto blocked_cell = [&](point cell) -> bool {
         if (cell.x < 0 || cell.x >= rows || cell.y < 0 || cell.y >= cols) return true;
-        if (sim_walls[(int)cell.x * cols + (int)cell.y]) return true;
+        if (sim_walls[(int)cell.x * cols + (int)cell.y] != 0u) return true;
         return sim_objects[(int)cell.x * cols + (int)cell.y] != 0u;
     };
     auto pending_observation = [&](point cell) -> bool {
@@ -1428,123 +1345,97 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
         }
         return false;
     };
+    auto travel_direction = [&](point from, point to) -> point {
+        int dr = (int)to.x - (int)from.x;
+        int dc = (int)to.y - (int)from.y;
+        if (dr == 0 && dc == 0) return point(0, 0);
+        int a = solver_fast_abs(dr);
+        int b = solver_fast_abs(dc);
+        while (b != 0) {
+            int remainder = a % b;
+            a = b;
+            b = remainder;
+        }
+        int divisor = a > 0 ? a : 1;
+        return point((int8_t)(dr / divisor), (int8_t)(dc / divisor));
+    };
+    auto segment_length_cm = [&](point from, point to) -> float {
+        AnyAngleGridPoint a = {(int)from.x, (int)from.y};
+        AnyAngleGridPoint b = {(int)to.x, (int)to.y};
+        return any_angle_grid_segment_length_cm(
+            a, b, GRID_Y_UNIT, GRID_X_UNIT);
+    };
 
-    /* Obstacles and the non-rotating car are each one grid wide. Their
-     * Minkowski sum is the open square (center-1, center+1) on both axes.
-     * Axial travel along a shared boundary remains legal, while a diagonal
-     * segment may neither enter the open square nor touch one of its corners
-     * at an interior point of the movement. */
-    auto segment_intersects_open_expanded_cell = [&](point from, point to,
-                                                      point obstacle) -> bool {
+    /* Open Minkowski expansion is the exact swept envelope for the fixed,
+     * non-rotating square car. Boundary-only contact is legal. At physical
+     * 45 degrees the center trace is also checked explicitly as the third
+     * diagonal required by the corner-line construction. */
+    auto segment_intersects_open_cell = [&](point from, point to,
+                                            point obstacle,
+                                            float half_extent) -> bool {
         float t_enter = 0.0f;
         float t_exit = 1.0f;
-        auto clip_open_axis = [&](float origin, float delta,
-                                  float lower, float upper) -> bool {
-            if (delta == 0.0f) {
-                return origin > lower && origin < upper;
+        const float origin[2] = {(float)from.x, (float)from.y};
+        const float delta[2] = {
+            (float)((int)to.x - (int)from.x),
+            (float)((int)to.y - (int)from.y)
+        };
+        const float center[2] = {(float)obstacle.x, (float)obstacle.y};
+        for (int axis = 0; axis < 2; ++axis) {
+            const float lower = center[axis] - half_extent;
+            const float upper = center[axis] + half_extent;
+            if (delta[axis] == 0.0f) {
+                if (origin[axis] <= lower || origin[axis] >= upper) return false;
+                continue;
             }
-            float a = (lower - origin) / delta;
-            float b = (upper - origin) / delta;
+            float a = (lower - origin[axis]) / delta[axis];
+            float b = (upper - origin[axis]) / delta[axis];
             if (a > b) {
-                float tmp = a;
+                float temporary = a;
                 a = b;
-                b = tmp;
+                b = temporary;
             }
             if (a > t_enter) t_enter = a;
             if (b < t_exit) t_exit = b;
-            return t_enter < t_exit;
-        };
-
-        float row0 = (float)from.x;
-        float col0 = (float)from.y;
-        float drow = (float)((int)to.x - (int)from.x);
-        float dcol = (float)((int)to.y - (int)from.y);
-        if (!clip_open_axis(row0, drow,
-                            (float)obstacle.x - 1.0f,
-                            (float)obstacle.x + 1.0f)) return false;
-        if (!clip_open_axis(col0, dcol,
-                            (float)obstacle.y - 1.0f,
-                            (float)obstacle.y + 1.0f)) return false;
-        float lo = t_enter > 0.0f ? t_enter : 0.0f;
-        float hi = t_exit < 1.0f ? t_exit : 1.0f;
+            if (t_enter >= t_exit) return false;
+        }
+        const float lo = t_enter > 0.0f ? t_enter : 0.0f;
+        const float hi = t_exit < 1.0f ? t_exit : 1.0f;
         return lo < hi;
     };
-    auto segment_touches_expanded_corner_interior = [&](point from, point to,
-                                                         point obstacle) -> bool {
-        float drow = (float)((int)to.x - (int)from.x);
-        float dcol = (float)((int)to.y - (int)from.y);
-        if (drow == 0.0f || dcol == 0.0f) return false;
-
+    auto segment_intersects_open_expanded_cell = [&](point from, point to,
+                                                      point obstacle) -> bool {
+        return segment_intersects_open_cell(from, to, obstacle, 1.0f);
+    };
+    auto segment_intersects_closed_observation_cell = [&](point from, point to,
+                                                           point cell) -> bool {
         float t_enter = 0.0f;
         float t_exit = 1.0f;
-        auto clip_closed_axis = [&](float origin, float delta,
-                                    float lower, float upper) -> bool {
-            float a = (lower - origin) / delta;
-            float b = (upper - origin) / delta;
+        const float origin[2] = {(float)from.x, (float)from.y};
+        const float delta[2] = {
+            (float)((int)to.x - (int)from.x),
+            (float)((int)to.y - (int)from.y)
+        };
+        const float center[2] = {(float)cell.x, (float)cell.y};
+        for (int axis = 0; axis < 2; ++axis) {
+            const float lower = center[axis] - 0.5f;
+            const float upper = center[axis] + 0.5f;
+            if (delta[axis] == 0.0f) {
+                if (origin[axis] < lower || origin[axis] > upper) return false;
+                continue;
+            }
+            float a = (lower - origin[axis]) / delta[axis];
+            float b = (upper - origin[axis]) / delta[axis];
             if (a > b) {
-                float tmp = a;
+                float temporary = a;
                 a = b;
-                b = tmp;
+                b = temporary;
             }
             if (a > t_enter) t_enter = a;
             if (b < t_exit) t_exit = b;
-            return t_enter <= t_exit;
-        };
-
-        if (!clip_closed_axis((float)from.x, drow,
-                              (float)obstacle.x - 1.0f,
-                              (float)obstacle.x + 1.0f)) return false;
-        if (!clip_closed_axis((float)from.y, dcol,
-                              (float)obstacle.y - 1.0f,
-                              (float)obstacle.y + 1.0f)) return false;
-        float lo = t_enter > 0.0f ? t_enter : 0.0f;
-        float hi = t_exit < 1.0f ? t_exit : 1.0f;
-        if (lo > hi) return false;
-        return (lo > 0.0f && lo < 1.0f) ||
-               (hi > 0.0f && hi < 1.0f);
-    };
-    auto segment_intersects_closed_cell = [&](point from, point to,
-                                               point cell) -> bool {
-        float t_enter = 0.0f;
-        float t_exit = 1.0f;
-        auto clip_closed_axis = [&](float origin, float delta,
-                                    float lower, float upper) -> bool {
-            if (delta == 0.0f) return origin >= lower && origin <= upper;
-            float a = (lower - origin) / delta;
-            float b = (upper - origin) / delta;
-            if (a > b) {
-                float tmp = a;
-                a = b;
-                b = tmp;
-            }
-            if (a > t_enter) t_enter = a;
-            if (b < t_exit) t_exit = b;
-            return t_enter <= t_exit;
-        };
-        if (!clip_closed_axis((float)from.x,
-                              (float)((int)to.x - (int)from.x),
-                              (float)cell.x - 0.5f,
-                              (float)cell.x + 0.5f)) return false;
-        if (!clip_closed_axis((float)from.y,
-                              (float)((int)to.y - (int)from.y),
-                              (float)cell.y - 0.5f,
-                              (float)cell.y + 0.5f)) return false;
-        return t_enter <= 1.0f && t_exit >= 0.0f;
-    };
-    auto swept_move_segment_clear = [&](point from, point to) -> bool {
-        if (blocked_cell(from) || blocked_cell(to)) return false;
-        if (from == to) return true;
-        for (int r = 0; r < rows; ++r) {
-            for (int c = 0; c < cols; ++c) {
-                point obstacle((int8_t)r, (int8_t)c);
-                if (!blocked_cell(obstacle)) continue;
-                if (segment_intersects_open_expanded_cell(from, to, obstacle) ||
-                    segment_touches_expanded_corner_interior(from, to, obstacle)) {
-                    return false;
-                }
-            }
+            if (t_enter > t_exit) return false;
         }
-        return true;
+        return t_enter <= 1.0f && t_exit >= 0.0f;
     };
     auto segment_crosses_pending_observation = [&](point from, point to) -> bool {
         if (game_mode == GAME_MODE_CLASSIC) return false;
@@ -1552,475 +1443,41 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
             for (int c = 0; c < cols; ++c) {
                 point cell((int8_t)r, (int8_t)c);
                 if (cell == from || cell == to || !pending_observation(cell)) continue;
-                if (segment_intersects_closed_cell(from, to, cell)) return true;
+                if (segment_intersects_closed_observation_cell(from, to, cell)) {
+                    return true;
+                }
             }
         }
         return false;
     };
-    auto target_touches_obstacle = [&](point target) -> bool {
-        const point dirs[4] = {point(-1, 0), point(0, -1), point(0, 1), point(1, 0)};
-        for (int d = 0; d < 4; ++d) {
-            point neighbor((int8_t)(target.x + dirs[d].x),
-                           (int8_t)(target.y + dirs[d].y));
-            if (blocked_cell(neighbor)) return true;
-        }
-        return false;
-    };
-    auto build_axial_terminal_candidates = [&](point target,
-                                                SimpleVector<point>& candidates) -> bool {
-        candidates.clear();
+    auto swept_move_segment_clear = [&](point from, point to) -> bool {
+        if (blocked_cell(from) || blocked_cell(to)) return false;
+        if (from == to) return true;
+        const int dr = (int)to.x - (int)from.x;
+        const int dc = (int)to.y - (int)from.y;
+        const bool physical_45 = any_angle_is_physical_45(
+            dr, dc, GRID_Y_UNIT, GRID_X_UNIT);
         for (int r = 0; r < rows; ++r) {
             for (int c = 0; c < cols; ++c) {
-                point candidate((int8_t)r, (int8_t)c);
-                point terminal_dir = travel_direction(candidate, target);
-                if (point_manhattan_len(terminal_dir) != 1) continue;
-                if (heuristic(candidate, target) != 1 || blocked_cell(candidate)) continue;
-                if (!swept_move_segment_clear(candidate, target)) continue;
-                int old_size = candidates.size;
-                candidates.push_back(candidate);
-                if (candidates.size != old_size + 1) return false;
+                point obstacle((int8_t)r, (int8_t)c);
+                if (!blocked_cell(obstacle)) continue;
+                if (segment_intersects_open_expanded_cell(from, to, obstacle)) {
+                    return false;
+                }
+                if (physical_45 &&
+                    segment_intersects_open_cell(from, to, obstacle, 0.5f)) {
+                    return false;
+                }
             }
         }
-        return !candidates.empty();
+        return true;
     };
-
-    /* A mandatory observation stop fixes position and forces the next motion
-     * to start a new physical segment. Keep every arrival direction in the
-     * frontier so the complete MOVE run is still optimized globally. */
-    auto advance_any_angle_frontier = [&](point from, point target,
-                                          const SimpleVector<AnyAngleFrontier>& incoming_frontier,
-                                          bool mandatory_boundary,
-                                          point continuation_dir,
-                                          SimpleVector<AnyAnglePathLink>& path_links,
-                                          SimpleVector<AnyAngleFrontier>& outgoing_frontier) -> bool {
-        outgoing_frontier.clear();
-        if (incoming_frontier.empty()) return false;
-        if (from == target) {
-            outgoing_frontier = incoming_frontier;
-            return outgoing_frontier.size == incoming_frontier.size;
-        }
-
-        point* nodes = (point*)solver_malloc(sizeof(point) * (size_t)max_nodes);
-        int* node_index = (int*)solver_malloc(sizeof(int) * (size_t)max_nodes);
-        if (nodes == RT_NULL || node_index == RT_NULL) {
-            if (nodes) solver_free(nodes);
-            if (node_index) solver_free(node_index);
-            return false;
-        }
-        for (int n = 0; n < max_nodes; ++n) node_index[n] = -1;
-        int node_count = 0;
-        for (int r = 0; r < rows; ++r) {
-            for (int c = 0; c < cols; ++c) {
-                point cell((int8_t)r, (int8_t)c);
-                if (blocked_cell(cell)) continue;
-                nodes[node_count] = cell;
-                node_index[r * cols + c] = node_count++;
-            }
-        }
-        int start_node = (from.x >= 0 && from.x < rows && from.y >= 0 && from.y < cols)
-                       ? node_index[(int)from.x * cols + (int)from.y] : -1;
-        int target_node = (target.x >= 0 && target.x < rows && target.y >= 0 && target.y < cols)
-                        ? node_index[(int)target.x * cols + (int)target.y] : -1;
-        if (start_node < 0 || target_node < 0 || node_count <= 0) {
-            solver_free(node_index);
-            solver_free(nodes);
-            return false;
-        }
-
-        bool force_axial_terminal = target_touches_obstacle(target);
-        SimpleVector<point> terminal_candidates(4);
-        if (terminal_candidates.data == RT_NULL ||
-            (force_axial_terminal &&
-             !build_axial_terminal_candidates(target, terminal_candidates))) {
-            solver_free(node_index);
-            solver_free(nodes);
-            return false;
-        }
-        auto is_terminal_candidate = [&](point cell) -> bool {
-            if (!force_axial_terminal) return cell == target;
-            for (int i = 0; i < terminal_candidates.size; ++i) {
-                if (terminal_candidates[i] == cell) return true;
-            }
-            return false;
-        };
-        auto destination_allowed = [&](point cell) -> bool {
-            return !pending_observation(cell) || is_terminal_candidate(cell);
-        };
-
-        int state_count = node_count * node_count;
-        uint8_t* visible = (uint8_t*)solver_malloc((size_t)state_count);
-        AnyAngleStateLabel* labels = (AnyAngleStateLabel*)solver_malloc(
-            sizeof(AnyAngleStateLabel) * (size_t)state_count);
-        int* heap = (int*)solver_malloc(sizeof(int) * (size_t)state_count);
-        if (visible == RT_NULL || labels == RT_NULL || heap == RT_NULL) {
-            if (visible) solver_free(visible);
-            if (labels) solver_free(labels);
-            if (heap) solver_free(heap);
-            solver_free(node_index);
-            solver_free(nodes);
-            return false;
-        }
-
-        memset(visible, 0, (size_t)state_count);
-        for (int i = 0; i < node_count; ++i) {
-            for (int j = i + 1; j < node_count; ++j) {
-                bool clear = swept_move_segment_clear(nodes[i], nodes[j]) &&
-                             !segment_crosses_pending_observation(nodes[i], nodes[j]);
-                if (clear) {
-                    visible[i * node_count + j] = 1u;
-                    visible[j * node_count + i] = 1u;
-                }
-            }
-        }
-        for (int s = 0; s < state_count; ++s) {
-            labels[s].score.physical_segments = 0;
-            labels[s].score.length_cm = 0.0f;
-            labels[s].score.waypoint_count = 0;
-            labels[s].score.valid = false;
-            labels[s].parent_state = -1;
-            labels[s].origin_frontier = -1;
-            labels[s].heap_pos = -1;
-            labels[s].closed = 0u;
-        }
-
-        int heap_size = 0;
-        auto heap_state_less = [&](int lhs_state, int rhs_state) -> bool {
-            if (any_angle_score_better(labels[lhs_state].score, labels[rhs_state].score)) return true;
-            if (any_angle_score_better(labels[rhs_state].score, labels[lhs_state].score)) return false;
-            return lhs_state < rhs_state;
-        };
-        auto heap_swap = [&](int lhs_pos, int rhs_pos) {
-            int tmp = heap[lhs_pos];
-            heap[lhs_pos] = heap[rhs_pos];
-            heap[rhs_pos] = tmp;
-            labels[heap[lhs_pos]].heap_pos = lhs_pos;
-            labels[heap[rhs_pos]].heap_pos = rhs_pos;
-        };
-        auto heap_sift_up = [&](int pos) {
-            while (pos > 0) {
-                int parent = (pos - 1) / 2;
-                if (!heap_state_less(heap[pos], heap[parent])) break;
-                heap_swap(pos, parent);
-                pos = parent;
-            }
-        };
-        auto heap_sift_down = [&](int pos) {
-            while (true) {
-                int left = pos * 2 + 1;
-                int right = left + 1;
-                int smallest = pos;
-                if (left < heap_size && heap_state_less(heap[left], heap[smallest])) smallest = left;
-                if (right < heap_size && heap_state_less(heap[right], heap[smallest])) smallest = right;
-                if (smallest == pos) break;
-                heap_swap(pos, smallest);
-                pos = smallest;
-            }
-        };
-        auto heap_update = [&](int state) -> bool {
-            int pos = labels[state].heap_pos;
-            if (pos < 0) {
-                if (heap_size >= state_count) return false;
-                pos = heap_size++;
-                heap[pos] = state;
-                labels[state].heap_pos = pos;
-            }
-            heap_sift_up(pos);
-            return true;
-        };
-        auto heap_pop = [&]() -> int {
-            if (heap_size <= 0) return -1;
-            int result = heap[0];
-            labels[result].heap_pos = -1;
-            --heap_size;
-            if (heap_size > 0) {
-                heap[0] = heap[heap_size];
-                labels[heap[0]].heap_pos = 0;
-                heap_sift_down(0);
-            }
-            return result;
-        };
-
-        bool workspace_ok = true;
-        for (int v = 0; v < node_count; ++v) {
-            if (v == start_node || !visible[start_node * node_count + v] ||
-                !destination_allowed(nodes[v])) continue;
-            int state = start_node * node_count + v;
-            point edge_dir = travel_direction(from, nodes[v]);
-            for (int f = 0; f < incoming_frontier.size; ++f) {
-                AnyAngleRouteScore score = incoming_frontier[f].score;
-                extend_physical_score(score,
-                                      incoming_frontier[f].incoming_dir,
-                                      edge_dir,
-                                      incoming_frontier[f].force_new_segment != 0u,
-                                      true);
-                score.length_cm += segment_length_cm(from, nodes[v]);
-                score.valid = true;
-                bool choose = any_angle_score_better(score, labels[state].score);
-                if (!choose && scores_equal(score, labels[state].score)) {
-                    choose = labels[state].origin_frontier < 0 ||
-                             f < labels[state].origin_frontier;
-                }
-                if (!choose) continue;
-                labels[state].score = score;
-                labels[state].parent_state = -1;
-                labels[state].origin_frontier = f;
-                if (!heap_update(state)) {
-                    workspace_ok = false;
-                    break;
-                }
-            }
-            if (!workspace_ok) break;
-        }
-
-        AnyAngleGoal* goals = (AnyAngleGoal*)solver_malloc(
-            sizeof(AnyAngleGoal) * (size_t)max_nodes);
-        int goal_count = 0;
-        if (goals == RT_NULL) workspace_ok = false;
-        auto consider_goal = [&](int state, point terminal, int direct_origin) {
-            if (!workspace_ok) return;
-            AnyAngleRouteScore score;
-            point last_dir(0, 0);
-            int origin_frontier = direct_origin;
-            if (state >= 0) {
-                score = labels[state].score;
-                int u = state / node_count;
-                int v = state % node_count;
-                last_dir = travel_direction(nodes[u], nodes[v]);
-                origin_frontier = labels[state].origin_frontier;
-            } else {
-                if (origin_frontier < 0 || origin_frontier >= incoming_frontier.size) return;
-                score = incoming_frontier[origin_frontier].score;
-                last_dir = incoming_frontier[origin_frontier].incoming_dir;
-            }
-            if (force_axial_terminal) {
-                point terminal_dir = travel_direction(terminal, target);
-                if (point_manhattan_len(terminal_dir) != 1) return;
-                bool terminal_starts_new_segment = terminal != from;
-                if (state < 0 && terminal == from) {
-                    terminal_starts_new_segment =
-                        incoming_frontier[origin_frontier].force_new_segment != 0u;
-                }
-                extend_physical_score(score,
-                                      last_dir,
-                                      terminal_dir,
-                                      terminal_starts_new_segment,
-                                      true);
-                score.length_cm += segment_length_cm(terminal, target);
-                last_dir = terminal_dir;
-            }
-            if (origin_frontier < 0 || (last_dir.x == 0 && last_dir.y == 0)) return;
-
-            AnyAngleRouteScore selection_score = score;
-            if (!mandatory_boundary &&
-                (continuation_dir.x != 0 || continuation_dir.y != 0)) {
-                extend_physical_score(selection_score, last_dir, continuation_dir, false, false);
-            }
-
-            int goal_index = -1;
-            for (int g = 0; g < goal_count; ++g) {
-                if (same_travel_direction(goals[g].outgoing_dir, last_dir)) {
-                    goal_index = g;
-                    break;
-                }
-            }
-            if (goal_index < 0) {
-                if (goal_count >= max_nodes) {
-                    workspace_ok = false;
-                    return;
-                }
-                goal_index = goal_count++;
-                goals[goal_index].selection_score.valid = false;
-            }
-            bool choose = any_angle_score_better(selection_score,
-                                                 goals[goal_index].selection_score);
-            if (!choose && scores_equal(selection_score,
-                                        goals[goal_index].selection_score)) {
-                choose = point_row_major_less(terminal, goals[goal_index].terminal) ||
-                         (terminal == goals[goal_index].terminal &&
-                          (state < goals[goal_index].state ||
-                           (state == goals[goal_index].state &&
-                            origin_frontier < goals[goal_index].origin_frontier)));
-            }
-            if (choose) {
-                goals[goal_index].route_score = score;
-                goals[goal_index].selection_score = selection_score;
-                goals[goal_index].outgoing_dir = last_dir;
-                goals[goal_index].terminal = terminal;
-                goals[goal_index].state = state;
-                goals[goal_index].origin_frontier = origin_frontier;
-            }
-        };
-
-        if (workspace_ok && force_axial_terminal) {
-            for (int t = 0; t < terminal_candidates.size; ++t) {
-                if (terminal_candidates[t] != from) continue;
-                for (int f = 0; f < incoming_frontier.size; ++f) {
-                    consider_goal(-1, from, f);
-                }
-            }
-        }
-
-        while (workspace_ok && heap_size > 0) {
-            int state = heap_pop();
-            if (state < 0 || labels[state].closed) continue;
-            labels[state].closed = 1u;
-            int u = state / node_count;
-            int v = state % node_count;
-            if (is_terminal_candidate(nodes[v])) consider_goal(state, nodes[v], -1);
-
-            point incoming_edge_dir = travel_direction(nodes[u], nodes[v]);
-            for (int w = 0; w < node_count; ++w) {
-                if (w == u || w == v || !visible[v * node_count + w] ||
-                    !destination_allowed(nodes[w])) continue;
-                int next_state = v * node_count + w;
-                if (labels[next_state].closed) continue;
-                point outgoing_edge_dir = travel_direction(nodes[v], nodes[w]);
-                AnyAngleRouteScore candidate = labels[state].score;
-                bool same_direction =
-                    same_travel_direction(incoming_edge_dir, outgoing_edge_dir);
-                bool same_direction_restart =
-                    same_direction && !visible[u * node_count + w];
-                extend_physical_score(candidate,
-                                      incoming_edge_dir,
-                                      outgoing_edge_dir,
-                                      same_direction_restart,
-                                      true);
-                candidate.length_cm += segment_length_cm(nodes[v], nodes[w]);
-                candidate.valid = true;
-                if (any_angle_score_better(candidate, labels[next_state].score)) {
-                    labels[next_state].score = candidate;
-                    labels[next_state].parent_state = state;
-                    labels[next_state].origin_frontier = labels[state].origin_frontier;
-                    if (!heap_update(next_state)) {
-                        workspace_ok = false;
-                        break;
-                    }
-                }
-            }
-        }
-
-        bool route_ok = workspace_ok && goal_count > 0;
-        int selected_goal = -1;
-        if (route_ok && !mandatory_boundary) {
-            for (int g = 0; g < goal_count; ++g) {
-                if (selected_goal < 0 ||
-                    any_angle_score_better(goals[g].selection_score,
-                                           goals[selected_goal].selection_score) ||
-                    (scores_equal(goals[g].selection_score,
-                                  goals[selected_goal].selection_score) &&
-                     (point_row_major_less(goals[g].terminal, goals[selected_goal].terminal) ||
-                      (goals[g].terminal == goals[selected_goal].terminal &&
-                       goals[g].state < goals[selected_goal].state)))) {
-                    selected_goal = g;
-                }
-            }
-        }
-
-        for (int g = 0; route_ok && g < goal_count; ++g) {
-            if (selected_goal >= 0 && g != selected_goal) continue;
-            const AnyAngleGoal& goal = goals[g];
-            SimpleVector<int> reverse_states;
-            SimpleVector<point> interval_waypoints;
-            SimpleVector<uint8_t> interval_stop_after;
-            if (reverse_states.data == RT_NULL ||
-                interval_waypoints.data == RT_NULL ||
-                interval_stop_after.data == RT_NULL) {
-                route_ok = false;
-                break;
-            }
-            int state = goal.state;
-            while (state >= 0) {
-                int old_size = reverse_states.size;
-                reverse_states.push_back(state);
-                if (reverse_states.size != old_size + 1) {
-                    route_ok = false;
-                    break;
-                }
-                state = labels[state].parent_state;
-            }
-            for (int k = reverse_states.size - 1; route_ok && k >= 0; --k) {
-                int current_state = reverse_states[k];
-                int old_size = interval_waypoints.size;
-                interval_waypoints.push_back(nodes[current_state % node_count]);
-                interval_stop_after.push_back(0u);
-                if (interval_waypoints.size != old_size + 1 ||
-                    interval_stop_after.size != old_size + 1) {
-                    route_ok = false;
-                    break;
-                }
-                if (k > 0) {
-                    int next_state = reverse_states[k - 1];
-                    int u = current_state / node_count;
-                    int v = current_state % node_count;
-                    int next_u = next_state / node_count;
-                    int w = next_state % node_count;
-                    point incoming_dir = travel_direction(nodes[u], nodes[v]);
-                    point outgoing_dir = travel_direction(nodes[next_u], nodes[w]);
-                    if (next_u == v &&
-                        same_travel_direction(incoming_dir, outgoing_dir) &&
-                        !visible[u * node_count + w]) {
-                        interval_stop_after[old_size] = 1u;
-                    }
-                }
-            }
-            if (!route_ok) break;
-            if (force_axial_terminal) {
-                if ((interval_waypoints.empty() ||
-                     interval_waypoints[interval_waypoints.size - 1] != goal.terminal) &&
-                    goal.terminal != from) {
-                    route_ok = false;
-                    break;
-                }
-                int old_size = interval_waypoints.size;
-                interval_waypoints.push_back(target);
-                interval_stop_after.push_back(0u);
-                if (interval_waypoints.size != old_size + 1 ||
-                    interval_stop_after.size != old_size + 1) {
-                    route_ok = false;
-                    break;
-                }
-            }
-
-            int path_tail = incoming_frontier[goal.origin_frontier].path_tail;
-            for (int w = 0; w < interval_waypoints.size; ++w) {
-                AnyAnglePathLink link;
-                link.waypoint = interval_waypoints[w];
-                link.previous_link = path_tail;
-                link.stop_after = interval_stop_after[w];
-                if (force_axial_terminal && goal.terminal != from &&
-                    link.waypoint == goal.terminal) {
-                    link.stop_after = 1u;
-                }
-                if (mandatory_boundary && link.waypoint == target) {
-                    link.stop_after = 1u;
-                }
-                int old_size = path_links.size;
-                path_links.push_back(link);
-                if (path_links.size != old_size + 1) {
-                    route_ok = false;
-                    break;
-                }
-                path_tail = old_size;
-            }
-            if (!route_ok) break;
-
-            AnyAngleFrontier candidate;
-            candidate.score = goal.route_score;
-            candidate.incoming_dir = goal.outgoing_dir;
-            candidate.path_tail = path_tail;
-            candidate.force_new_segment = mandatory_boundary ? 1u : 0u;
-            int old_size = outgoing_frontier.size;
-            outgoing_frontier.push_back(candidate);
-            if (outgoing_frontier.size != old_size + 1) route_ok = false;
-        }
-
-        if (goals) solver_free(goals);
-        solver_free(heap);
-        solver_free(labels);
-        solver_free(visible);
-        solver_free(node_index);
-        solver_free(nodes);
-        return route_ok && !outgoing_frontier.empty();
+    auto bounded_segment_clear = [&](AnyAngleGridPoint from,
+                                     AnyAngleGridPoint to) -> bool {
+        point a((int8_t)from.row, (int8_t)from.col);
+        point b((int8_t)to.row, (int8_t)to.col);
+        return swept_move_segment_clear(a, b) &&
+               !segment_crosses_pending_observation(a, b);
     };
 
     SimpleVector<Action> rebuilt(plan.size > 0 ? plan.size : 16);
@@ -2028,75 +1485,244 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
         solver_free(sim_walls);
         return false;
     }
+    auto append_action = [&](const Action& action) -> bool {
+        int old_size = rebuilt.size;
+        rebuilt.push_back(action);
+        return rebuilt.size == old_size + 1;
+    };
     auto append_move_to = [&](point target, bool stop_after) -> bool {
         Action move;
         move.type = ActionType::MOVE;
         move.pos = target;
         move.box_char = stop_after ? SAFE_ANY_ANGLE_STOP_AFTER : 0;
         move.player_to = target;
-        int old_size = rebuilt.size;
-        rebuilt.push_back(move);
-        return rebuilt.size == old_size + 1;
+        return append_action(move);
     };
-    auto append_action = [&](const Action& action) -> bool {
-        int old_size = rebuilt.size;
-        rebuilt.push_back(action);
-        return rebuilt.size == old_size + 1;
-    };
-    auto append_compressed_path = [&](const SimpleVector<int>& reverse_links,
-                                      const SimpleVector<AnyAnglePathLink>& path_links,
-                                      point from) -> bool {
-        point emitted_from = from;
-        int reverse_pos = reverse_links.size - 1;
-        while (reverse_pos >= 0) {
-            int selected_pos = reverse_pos;
-            while (selected_pos > 0) {
-                int current_link = reverse_links[selected_pos];
-                int next_link = reverse_links[selected_pos - 1];
-                if (path_links[current_link].stop_after != 0u) break;
-
-                point current_waypoint = path_links[current_link].waypoint;
-                point next_waypoint = path_links[next_link].waypoint;
-                point prefix_dir = travel_direction(emitted_from, current_waypoint);
-                point suffix_dir = travel_direction(current_waypoint, next_waypoint);
-                bool merged_segment_safe =
-                    swept_move_segment_clear(emitted_from, next_waypoint) &&
-                    !segment_crosses_pending_observation(emitted_from, next_waypoint);
-                if (!same_travel_direction(prefix_dir, suffix_dir) ||
-                    !merged_segment_safe) {
-                    break;
-                }
-                --selected_pos;
-            }
-
-            const AnyAnglePathLink& selected =
-                path_links[reverse_links[selected_pos]];
-            if (!append_move_to(selected.waypoint, selected.stop_after != 0u)) {
-                return false;
-            }
-            emitted_from = selected.waypoint;
-            reverse_pos = selected_pos - 1;
-        }
-        return true;
-    };
-    auto original_run_is_swept_safe = [&](int begin, int end, point from) -> bool {
-        point cursor = from;
-        for (int k = begin; k < end; ++k) {
-            if (!swept_move_segment_clear(cursor, plan[k].pos)) return false;
-            cursor = plan[k].pos;
-        }
-        return true;
-    };
-    auto append_original_run = [&](int begin, int end, point from) -> bool {
-        point cursor = from;
+    auto append_original_run = [&](int begin, int end) -> bool {
         for (int k = begin; k < end; ++k) {
             if (!append_action(plan[k])) return false;
-            point dir = travel_direction(cursor, plan[k].pos);
-            if (dir.x != 0 || dir.y != 0) sim_incoming_dir = dir;
-            cursor = plan[k].pos;
         }
         return true;
     };
+
+    auto append_bounded_optimized_run = [&](int begin, int end,
+                                            point run_start,
+                                            bool has_incoming,
+                                            point incoming_delta) -> bool {
+        const int action_count = end - begin;
+        SimpleVector<point> original_segments(action_count > 0 ? action_count : 1);
+        SimpleVector<uint8_t> original_stops(action_count > 0 ? action_count : 1);
+        if (original_segments.data == RT_NULL || original_stops.data == RT_NULL) {
+            return false;
+        }
+
+        point cursor = run_start;
+        point previous_dir(0, 0);
+        auto split_original_axis_at_observations = [&](point from,
+                                                        point endpoint,
+                                                        bool endpoint_stop) -> bool {
+            const point direction = travel_direction(from, endpoint);
+            const int step_count =
+                solver_fast_abs((int)endpoint.x - (int)from.x) +
+                solver_fast_abs((int)endpoint.y - (int)from.y);
+            point step_point = from;
+            for (int step_index = 0; step_index < step_count; ++step_index) {
+                step_point.x = (int8_t)(step_point.x + direction.x);
+                step_point.y = (int8_t)(step_point.y + direction.y);
+                const bool at_endpoint = step_point == endpoint;
+                const bool observation_stop =
+                    !at_endpoint && pending_observation(step_point);
+                if (!at_endpoint && !observation_stop) continue;
+
+                const bool previous_boundary =
+                    !original_stops.empty() &&
+                    original_stops[original_stops.size - 1] != 0u;
+                if (original_segments.empty() ||
+                    direction != previous_dir ||
+                    previous_boundary) {
+                    int old_size = original_segments.size;
+                    original_segments.push_back(step_point);
+                    original_stops.push_back(0u);
+                    if (original_segments.size != old_size + 1 ||
+                        original_stops.size != old_size + 1) {
+                        return false;
+                    }
+                } else {
+                    original_segments[original_segments.size - 1] = step_point;
+                }
+                original_stops[original_stops.size - 1] =
+                    (observation_stop || (at_endpoint && endpoint_stop)) ? 1u : 0u;
+                previous_dir = direction;
+            }
+            return true;
+        };
+        for (int k = begin; k < end; ++k) {
+            const point endpoint = plan[k].pos;
+            const int dr = (int)endpoint.x - (int)cursor.x;
+            const int dc = (int)endpoint.y - (int)cursor.y;
+            const bool axis_segment = (dr == 0) != (dc == 0);
+            if (!axis_segment) return false;
+            const bool stop_after =
+                plan[k].box_char == SAFE_ANY_ANGLE_STOP_AFTER ||
+                (k + 1 < end && pending_observation(endpoint));
+            if (!split_original_axis_at_observations(
+                    cursor, endpoint, stop_after)) {
+                return false;
+            }
+            cursor = endpoint;
+        }
+
+        const int segment_count = original_segments.size;
+        if (segment_count < 2) {
+            return append_move_to(original_segments[0],
+                                  original_stops[0] != 0u);
+        }
+
+        AnyAngleCornerRoute* candidates =
+            (AnyAngleCornerRoute*)solver_malloc(
+                sizeof(AnyAngleCornerRoute) * (size_t)segment_count);
+        float* best_lengths =
+            (float*)solver_malloc(sizeof(float) * (size_t)(segment_count + 1));
+        int* best_segment_counts =
+            (int*)solver_malloc(sizeof(int) * (size_t)(segment_count + 1));
+        uint8_t* take_pair =
+            (uint8_t*)solver_malloc((size_t)segment_count);
+        if (candidates == RT_NULL || best_lengths == RT_NULL ||
+            best_segment_counts == RT_NULL || take_pair == RT_NULL) {
+            if (candidates) solver_free(candidates);
+            if (best_lengths) solver_free(best_lengths);
+            if (best_segment_counts) solver_free(best_segment_counts);
+            if (take_pair) solver_free(take_pair);
+            return false;
+        }
+        memset(candidates, 0,
+               sizeof(AnyAngleCornerRoute) * (size_t)segment_count);
+        memset(take_pair, 0, (size_t)segment_count);
+
+        for (int s = 0; s + 1 < segment_count; ++s) {
+            if (original_stops[s] != 0u) continue;
+            const point start = s == 0 ? run_start : original_segments[s - 1];
+            const point corner = original_segments[s];
+            const point terminal = original_segments[s + 1];
+            const bool first_axis = start.x != corner.x;
+            const bool second_axis = corner.x != terminal.x;
+            const bool orthogonal = first_axis != second_axis;
+            if (!orthogonal) continue;
+            AnyAngleGridPoint grid_start = {(int)start.x, (int)start.y};
+            AnyAngleGridPoint grid_corner = {(int)corner.x, (int)corner.y};
+            AnyAngleGridPoint grid_terminal = {(int)terminal.x, (int)terminal.y};
+            AnyAngleCornerRoute candidate = {};
+            if (!any_angle_choose_bounded_corner_route(
+                    grid_start, grid_corner, grid_terminal,
+                    rows, cols, GRID_Y_UNIT, GRID_X_UNIT,
+                    bounded_segment_clear, &candidate)) {
+                continue;
+            }
+            const float original_pair_length =
+                segment_length_cm(start, corner) +
+                segment_length_cm(corner, terminal);
+            const bool strictly_shorter =
+                any_angle_stable_length_key(candidate.length_cm) <
+                any_angle_stable_length_key(original_pair_length);
+            const bool reaches_run_terminal = s + 2 == segment_count;
+            const bool continuation_action =
+                reaches_run_terminal && original_stops[s + 1] == 0u &&
+                end < plan.size &&
+                (plan[end].type == ActionType::PUSH ||
+                 plan[end].type == ActionType::EXPLODE);
+            const point continuation_delta = continuation_action
+                ? point((int8_t)(plan[end].player_to.x - terminal.x),
+                        (int8_t)(plan[end].player_to.y - terminal.y))
+                : point(0, 0);
+            const AnyAngleGridPoint candidate_last_from =
+                candidate.segment_count == 1
+                    ? grid_start
+                    : candidate.waypoints[candidate.segment_count - 2];
+            const AnyAngleGridPoint candidate_first_to = candidate.waypoints[0];
+            const bool boundary_segment_limit_ok =
+                any_angle_candidate_respects_boundary_segment_limit(
+                    candidate.segment_count,
+                    candidate_first_to.row - grid_start.row,
+                    candidate_first_to.col - grid_start.col,
+                    grid_terminal.row - candidate_last_from.row,
+                    grid_terminal.col - candidate_last_from.col,
+                    grid_corner.row - grid_start.row,
+                    grid_corner.col - grid_start.col,
+                    grid_terminal.row - grid_corner.row,
+                    grid_terminal.col - grid_corner.col,
+                    s == 0 && has_incoming,
+                    (int)incoming_delta.x,
+                    (int)incoming_delta.y,
+                    continuation_action,
+                    (int)continuation_delta.x,
+                    (int)continuation_delta.y);
+            if ((strictly_shorter || candidate.segment_count < 2) &&
+                boundary_segment_limit_ok &&
+                candidate.segment_count > 0 &&
+                candidate.segment_count <= 2) {
+                candidates[s] = candidate;
+            }
+        }
+
+        /* The DP chooses non-overlapping adjacent MOVE pairs.  Rejecting pair
+         * s/s+1 leaves s+1/s+2 eligible; taking it advances to s+2, so the
+         * next eligible pair is s+2/s+3.  PUSH never enters this MOVE run. */
+        best_lengths[segment_count] = 0.0f;
+        best_segment_counts[segment_count] = 0;
+        for (int s = segment_count - 1; s >= 0; --s) {
+            const point start = s == 0 ? run_start : original_segments[s - 1];
+            best_lengths[s] =
+                segment_length_cm(start, original_segments[s]) +
+                best_lengths[s + 1];
+            best_segment_counts[s] = 1 + best_segment_counts[s + 1];
+            take_pair[s] = 0u;
+            if (s + 1 >= segment_count || !candidates[s].valid) continue;
+
+            const float pair_length =
+                candidates[s].length_cm + best_lengths[s + 2];
+            const int pair_segment_count =
+                candidates[s].segment_count + best_segment_counts[s + 2];
+            const int pair_key = any_angle_stable_length_key(pair_length);
+            const int keep_key = any_angle_stable_length_key(best_lengths[s]);
+            if (pair_key < keep_key ||
+                (pair_key == keep_key &&
+                 pair_segment_count < best_segment_counts[s])) {
+                best_lengths[s] = pair_length;
+                best_segment_counts[s] = pair_segment_count;
+                take_pair[s] = 1u;
+            }
+        }
+
+        bool emitted = true;
+        int s = 0;
+        while (emitted && s < segment_count) {
+            if (take_pair[s] != 0u) {
+                const AnyAngleCornerRoute& candidate = candidates[s];
+                for (int w = 0; w < candidate.segment_count; ++w) {
+                    point waypoint((int8_t)candidate.waypoints[w].row,
+                                   (int8_t)candidate.waypoints[w].col);
+                    const bool terminal_waypoint =
+                        w + 1 == candidate.segment_count;
+                    emitted = append_move_to(
+                        waypoint,
+                        terminal_waypoint && original_stops[s + 1] != 0u);
+                    if (!emitted) break;
+                }
+                s += 2;
+            } else {
+                emitted = append_move_to(original_segments[s],
+                                         original_stops[s] != 0u);
+                ++s;
+            }
+        }
+
+        solver_free(take_pair);
+        solver_free(best_segment_counts);
+        solver_free(best_lengths);
+        solver_free(candidates);
+        return emitted;
+    };
+
     auto update_pushed_box = [&](const Action& action, point object_from) -> int {
         for (int b = 0; b < box_count; ++b) {
             if (sim_box_active[b] && sim_boxes[b] == object_from) {
@@ -2144,7 +1770,9 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
         for (int b = 0; b < sim_bomb_count; ++b) {
             if (sim_bombs[b] == center || heuristic(sim_bombs[b], center) <= 1) {
                 adjust_object_occupancy(sim_bombs[b], -1);
-                if (b < sim_bomb_count - 1) sim_bombs[b] = sim_bombs[sim_bomb_count - 1];
+                if (b < sim_bomb_count - 1) {
+                    sim_bombs[b] = sim_bombs[sim_bomb_count - 1];
+                }
                 --sim_bomb_count;
                 return;
             }
@@ -2156,11 +1784,12 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
                 int r = (int)center.x + dr;
                 int c = (int)center.y + dc;
                 if (r <= 0 || r >= rows - 1 || c <= 0 || c >= cols - 1) continue;
-                if (!sim_walls[r * cols + c]) continue;
+                if (sim_walls[r * cols + c] == 0u) continue;
                 if (sim_player.x == r && sim_player.y == c) continue;
                 bool occupied = false;
                 for (int b = 0; b < box_count; ++b) {
-                    if (sim_box_active[b] && sim_boxes[b].x == r && sim_boxes[b].y == c) {
+                    if (sim_box_active[b] &&
+                        sim_boxes[b].x == r && sim_boxes[b].y == c) {
                         occupied = true;
                         break;
                     }
@@ -2174,155 +1803,46 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
     int i = 0;
     while (ok && i < plan.size) {
         if (plan[i].type == ActionType::MOVE) {
-            int run_begin = i;
+            const int run_begin = i;
             int run_end = i;
             point run_target = sim_player;
-            while (run_end < plan.size && plan[run_end].type == ActionType::MOVE) {
+            while (run_end < plan.size &&
+                   plan[run_end].type == ActionType::MOVE) {
                 run_target = plan[run_end].pos;
                 ++run_end;
             }
 
-            bool protected_run = ((final_offset_x != 0.0f || final_offset_y != 0.0f) &&
-                                  run_end == plan.size);
+            bool protected_run =
+                (final_offset_x != 0.0f || final_offset_y != 0.0f) &&
+                run_end == plan.size;
             for (int k = run_begin; !protected_run && k < run_end; ++k) {
                 float row_offset = 0.0f;
                 float col_offset = 0.0f;
                 PushRepositionPathAnalysis analysis = {};
-                if (get_move_reposition_margin_offset(plan, initial_player, k,
-                                                      &row_offset, &col_offset,
-                                                      &analysis)) {
+                if (get_move_reposition_margin_offset(
+                        plan, initial_player, k,
+                        &row_offset, &col_offset, &analysis)) {
                     protected_run = true;
                 }
             }
 
             if (protected_run) {
-                ok = original_run_is_swept_safe(run_begin, run_end, sim_player) &&
-                     append_original_run(run_begin, run_end, sim_player);
+                ok = append_original_run(run_begin, run_end);
             } else {
-                SimpleVector<point> required_stops;
-                if (required_stops.data == RT_NULL) {
-                    ok = false;
-                } else {
-                    point cursor = sim_player;
-                    for (int k = run_begin; ok && k < run_end; ++k) {
-                        point endpoint = plan[k].pos;
-                        int dr = (int)endpoint.x - (int)cursor.x;
-                        int dc = (int)endpoint.y - (int)cursor.y;
-                        if (dr == 0 || dc == 0) {
-                            int steps = solver_fast_abs(dr) + solver_fast_abs(dc);
-                            point step((int8_t)(dr > 0 ? 1 : (dr < 0 ? -1 : 0)),
-                                       (int8_t)(dc > 0 ? 1 : (dc < 0 ? -1 : 0)));
-                            point p = cursor;
-                            for (int s = 0; s < steps; ++s) {
-                                p.x = (int8_t)(p.x + step.x);
-                                p.y = (int8_t)(p.y + step.y);
-                                if (p != run_target && pending_observation(p) &&
-                                    (required_stops.empty() || required_stops[required_stops.size - 1] != p)) {
-                                    int old_size = required_stops.size;
-                                    required_stops.push_back(p);
-                                    if (required_stops.size != old_size + 1) {
-                                        ok = false;
-                                        break;
-                                    }
-                                }
-                            }
-                        } else if (endpoint != run_target && pending_observation(endpoint)) {
-                            int old_size = required_stops.size;
-                            required_stops.push_back(endpoint);
-                            if (required_stops.size != old_size + 1) ok = false;
-                        }
-                        cursor = endpoint;
-                    }
-                    if (ok && (required_stops.empty() ||
-                               required_stops[required_stops.size - 1] != run_target)) {
-                        int old_size = required_stops.size;
-                        required_stops.push_back(run_target);
-                        if (required_stops.size != old_size + 1) ok = false;
-                    }
-
-                    SimpleVector<AnyAnglePathLink> path_links(
-                        plan.size > 0 ? plan.size * 2 : 16);
-                    SimpleVector<AnyAngleFrontier> frontier(max_nodes);
-                    if (path_links.data == RT_NULL || frontier.data == RT_NULL) {
-                        ok = false;
-                    }
-                    AnyAngleFrontier initial_frontier;
-                    initial_frontier.score.physical_segments = 0;
-                    initial_frontier.score.length_cm = 0.0f;
-                    initial_frontier.score.waypoint_count = 0;
-                    initial_frontier.score.valid = true;
-                    initial_frontier.incoming_dir = sim_incoming_dir;
-                    initial_frontier.path_tail = -1;
-                    initial_frontier.force_new_segment =
-                        pending_observation(sim_player) ? 1u : 0u;
-                    if (ok) {
-                        int old_size = frontier.size;
-                        frontier.push_back(initial_frontier);
-                        if (frontier.size != old_size + 1) ok = false;
-                    }
-                    point interval_start = sim_player;
-                    point continuation_dir(0, 0);
-                    if (run_end < plan.size &&
-                        plan[run_end].type == ActionType::PUSH &&
-                        !pending_observation(run_target)) {
-                        continuation_dir = travel_direction(run_target,
-                                                            plan[run_end].player_to);
-                        if (point_manhattan_len(continuation_dir) != 1) {
-                            continuation_dir = point(0, 0);
-                        }
-                    }
-                    for (int s = 0; ok && s < required_stops.size; ++s) {
-                        SimpleVector<AnyAngleFrontier> next_frontier(max_nodes);
-                        bool mandatory_boundary = s + 1 < required_stops.size;
-                        point interval_continuation = mandatory_boundary
-                                                    ? point(0, 0)
-                                                    : continuation_dir;
-                        if (next_frontier.data == RT_NULL ||
-                            !advance_any_angle_frontier(interval_start,
-                                                        required_stops[s],
-                                                        frontier,
-                                                        mandatory_boundary,
-                                                        interval_continuation,
-                                                        path_links,
-                                                        next_frontier)) {
-                            ok = false;
-                            break;
-                        }
-                        frontier = next_frontier;
-                        if (frontier.size != next_frontier.size) ok = false;
-                        interval_start = required_stops[s];
-                    }
-                    if (ok && frontier.size != 1) ok = false;
-                    if (ok) {
-                        SimpleVector<int> reverse_links;
-                        if (reverse_links.data == RT_NULL) {
-                            ok = false;
-                        } else {
-                            int link_index = frontier[0].path_tail;
-                            while (ok && link_index >= 0) {
-                                int old_size = reverse_links.size;
-                                reverse_links.push_back(link_index);
-                                if (reverse_links.size != old_size + 1) {
-                                    ok = false;
-                                    break;
-                                }
-                                link_index = path_links[link_index].previous_link;
-                            }
-                            if (ok) {
-                                ok = append_compressed_path(reverse_links,
-                                                            path_links,
-                                                            sim_player);
-                            }
-                        }
-                        if (ok) sim_incoming_dir = frontier[0].incoming_dir;
-                    } else if (required_stops.size == 1 &&
-                               !target_touches_obstacle(run_target) &&
-                               original_run_is_swept_safe(run_begin, run_end, sim_player)) {
-                        /* A plain run with no mandatory boundary may fall back
-                         * after the same sweep check. Observation stops and
-                         * obstacle-adjacent terminals must fail closed. */
-                        ok = append_original_run(run_begin, run_end, sim_player);
-                    }
+                const bool has_incoming =
+                    run_begin > 0 && plan[run_begin - 1].type == ActionType::PUSH;
+                const point incoming_delta = has_incoming
+                    ? point((int8_t)(plan[run_begin - 1].pos.x -
+                                     plan[run_begin - 1].player_to.x),
+                            (int8_t)(plan[run_begin - 1].pos.y -
+                                     plan[run_begin - 1].player_to.y))
+                    : point(0, 0);
+                const int rebuilt_before_run = rebuilt.size;
+                if (!append_bounded_optimized_run(
+                        run_begin, run_end, sim_player,
+                        has_incoming, incoming_delta)) {
+                    rebuilt.size = rebuilt_before_run;
+                    ok = append_original_run(run_begin, run_end);
                 }
             }
             sim_player = run_target;
@@ -2330,54 +1850,37 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
             continue;
         }
 
-        Action action = plan[i];
+        const Action action = plan[i];
         ok = append_action(action);
         if (!ok) break;
         if (action.type == ActionType::PUSH) {
-            point before_push = sim_player;
             point push_dir = normalize_axis_step(sim_player, action.player_to);
             point object_from((int8_t)(sim_player.x + push_dir.x),
                               (int8_t)(sim_player.y + push_dir.y));
-            point motion_dir = travel_direction(before_push, action.player_to);
-            if (motion_dir.x != 0 || motion_dir.y != 0) sim_incoming_dir = motion_dir;
-            int box_idx = -1;
+            int box_index = -1;
             if (action.box_char == '*') {
                 update_pushed_bomb(action, object_from);
             } else {
-                box_idx = update_pushed_box(action, object_from);
-                if (box_idx < 0) {
+                box_index = update_pushed_box(action, object_from);
+                if (box_index < 0) {
                     rt_snprintf(last_action_status, sizeof(last_action_status),
                                 "Push object missing at (%d,%d)",
                                 object_from.x + 1, object_from.y + 1);
                     ok = false;
                     break;
                 }
-                if (box_reached_completion_target(box_idx, action.pos)) {
-                    bool pushed_again = false;
-                    for (int j = i + 1; j < plan.size; ++j) {
-                        if (plan[j].type != ActionType::PUSH) continue;
-                        point next_player_before =
-                            player_position_before_action(plan, initial_player, j);
-                        point next_push_dir =
-                            normalize_axis_step(plan[j].player_to, plan[j].pos);
-                        point next_object_from(
-                            (int8_t)(next_player_before.x + next_push_dir.x),
-                            (int8_t)(next_player_before.y + next_push_dir.y));
-                        if (next_object_from == action.pos) {
-                            pushed_again = true;
-                            break;
-                        }
-                    }
-                    if (!pushed_again) {
-                        adjust_object_occupancy(sim_boxes[box_idx], -1);
-                        sim_box_active[box_idx] = false;
-                    }
+                int completion_target =
+                    find_completion_target_index(box_index, action.pos);
+                if (completion_target >= 0 &&
+                    completion_target < target_count &&
+                    sim_target_available[completion_target]) {
+                    sim_target_available[completion_target] = false;
+                    adjust_object_occupancy(sim_boxes[box_index], -1);
+                    sim_box_active[box_index] = false;
                 }
             }
             sim_player = action.player_to;
         } else if (action.type == ActionType::EXPLODE) {
-            point motion_dir = travel_direction(sim_player, action.player_to);
-            if (motion_dir.x != 0 || motion_dir.y != 0) sim_incoming_dir = motion_dir;
             sim_player = action.player_to;
             apply_simulated_blast(action.pos);
             remove_exploded_bomb(action.pos);
@@ -9245,6 +8748,28 @@ bool SemanticSolver::execute_observation_turn(point target_pos, const char* paus
         player_heading = target_heading;
         return true;
     }
+
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
+    // 实验：发车后移动到第一个箱子（首次观察位）后，原地旋转 N 圈再观察。
+    // 只消费发车交接挂起的一次 pending；旋转速度与观察转向一致（见
+    // solver_spin_in_place）。N 圈后车头回到原地，后续观察转向不受影响。
+    if (experiment_spin_after_first_box_should_run(dry_run)) {
+        SDBG_LOG("[SPIN-FIRSTBOX] begin turns=%u obs=(%d,%d) heading=%.2f\n",
+                 (unsigned int)EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS,
+                 target_pos.x + 1, target_pos.y + 1,
+                 (double)(current_angle + g_target_board_offset_deg));
+        const bool spin_ok = solver_spin_in_place(EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS);
+        experiment_spin_after_first_box_clear_pending();
+        SDBG_LOG("[SPIN-FIRSTBOX] done ok=%d heading=%.2f\n",
+                 spin_ok ? 1 : 0,
+                 (double)(current_angle + g_target_board_offset_deg));
+        if (!spin_ok) {
+            rt_snprintf(last_action_status, sizeof(last_action_status),
+                        "Spin-after-first-box failed");
+            return false;
+        }
+    }
+#endif
 
     const bool turned_to_target = turn_to_face_static(player, target_pos);
     SemanticHeading committed_heading = player_heading;
@@ -17416,6 +16941,48 @@ bool SemanticSolver::execute_plan_step_by_step(
     float final_offset_x,
     float final_offset_y,
     const SimpleVector<point>* task_boundary_points) {
+#if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
+    if (start_zone_integer_grid_align_should_run(dry_run)) {
+        const ObserverPose *pose = motion_pose_get();
+        int nearest_row = -1;
+        int nearest_col = -1;
+        MoveResult align_result = MOVE_RESULT_INVALID_TARGET;
+
+        if (pose && pose->valid &&
+            motion_pose_project_grid(&nearest_row, &nearest_col) &&
+            nearest_row >= 0 && nearest_col >= 0) {
+            if (nearest_row != player.x || nearest_col != player.y) {
+                LOG_I("[START-ALIGN] nearest grid=(%d,%d) differs from map player=(%d,%d), abort\n",
+                      nearest_row, nearest_col, player.x, player.y);
+                align_result = MOVE_RESULT_INVALID_TARGET;
+            } else {
+                const float target_x = (float)(nearest_col + 1) * GRID_X_UNIT;
+                const float target_y = (float)(nearest_row + 1) * GRID_Y_UNIT;
+                const int row_step = (target_y > pose->y_cm) ? 1 :
+                                     (target_y < pose->y_cm) ? -1 : 0;
+                const int col_step = (target_x > pose->x_cm) ? 1 :
+                                     (target_x < pose->x_cm) ? -1 : 0;
+                motion_set_segment_profile(row_step, col_step,
+                                           VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE);
+                LOG_I("[START-ALIGN] move to nearest integer grid=(%d,%d)\n",
+                      nearest_row, nearest_col);
+                align_result = move_to_grid(nearest_row, nearest_col);
+                move_stop();
+            }
+        } else {
+            LOG_I("[START-ALIGN] invalid pose; abort before first plan move\n");
+        }
+
+        if (align_result != MOVE_RESULT_REACHED) {
+            set_move_failure_status(last_action_status,
+                                    sizeof(last_action_status),
+                                    align_result);
+            return false;
+        }
+        start_zone_integer_grid_align_clear_pending();
+        LOG_I("[START-ALIGN] nearest integer grid reached; continue first plan move\n");
+    }
+#endif
     const point initial_player = player;
     const SimpleVector<Action> expanded_plan = expandPathNodes(raw_plan,
                                                                initial_player);
@@ -17514,9 +17081,16 @@ bool SemanticSolver::execute_plan_step_by_step(
         point simulated_player = initial_player;
         point simulated_boxes[MAX_BOXES];
         bool simulated_active[MAX_BOXES];
+        bool simulated_target_available[MAX_TARGETS];
         for (int b = 0; b < box_count; ++b) {
             simulated_boxes[b] = boxes[b].pos;
             simulated_active[b] = boxes[b].active;
+        }
+        for (int t = 0; t < MAX_TARGETS; ++t) {
+            simulated_target_available[t] = t < target_count &&
+                (game_mode == GAME_MODE_CLASSIC
+                    ? !classic_target_occupied[t]
+                    : !targets[t].consumed);
         }
         for (int i = 0; i < expanded_plan.size; ++i) {
             const Action& action = expanded_plan[i];
@@ -17527,7 +17101,12 @@ bool SemanticSolver::execute_plan_step_by_step(
                 for (int b = 0; b < box_count; ++b) {
                     if (!simulated_active[b] || simulated_boxes[b] != object_from) continue;
                     simulated_boxes[b] = action.pos;
-                    if (find_completion_target_index(b, action.pos) >= 0) {
+                    int completion_target =
+                        find_completion_target_index(b, action.pos);
+                    if (completion_target >= 0 &&
+                        completion_target < target_count &&
+                        simulated_target_available[completion_target]) {
+                        simulated_target_available[completion_target] = false;
                         // A task boundary still commits/captures state, but it
                         // may remain inside one straight physical motor run.
                         if (!is_logical_task_boundary(action.player_to)) {
@@ -17547,13 +17126,13 @@ bool SemanticSolver::execute_plan_step_by_step(
                                                   initial_player,
                                                   protected_points);
 
-#if !DIAGONAL_MOVE_ENABLED
     auto reshape_move_runs_to_low_turns = [&]() -> bool {
         SimpleVector<Action> rebuilt;
         point sim_player = initial_player;
         int sim_car_dir = -1;
         point sim_boxes[MAX_BOXES];
         bool sim_box_active[MAX_BOXES];
+        bool sim_target_available[MAX_TARGETS];
         point sim_bombs[MAX_BOXES];
         int sim_bomb_count = bomb_count;
 
@@ -17561,6 +17140,12 @@ bool SemanticSolver::execute_plan_step_by_step(
             sim_boxes[b] = (b < box_count) ? boxes[b].pos : point(-1, -1);
             sim_box_active[b] = (b < box_count) ? boxes[b].active : false;
             sim_bombs[b] = (b < bomb_count) ? bombs[b] : point(-1, -1);
+        }
+        for (int t = 0; t < MAX_TARGETS; ++t) {
+            sim_target_available[t] = t < target_count &&
+                (game_mode == GAME_MODE_CLASSIC
+                    ? !classic_target_occupied[t]
+                    : !targets[t].consumed);
         }
 
         auto append_move_to = [&](point p) {
@@ -17721,17 +17306,14 @@ bool SemanticSolver::execute_plan_step_by_step(
                                     object_from.x + 1, object_from.y + 1);
                         return false;
                     }
-                    if (box_idx >= 0 &&
-                        box_reached_completion_target(box_idx, a.pos)) {
-                        bool pushed_again = false;
-                        for (int j = i + 1; j < plan.size; ++j) {
-                            if (plan[j].type == ActionType::PUSH &&
-                                plan[j].player_to == a.pos) {
-                                pushed_again = true;
-                                break;
-                            }
-                        }
-                        if (!pushed_again) sim_box_active[box_idx] = false;
+                    int completion_target = box_idx >= 0
+                        ? find_completion_target_index(box_idx, a.pos)
+                        : -1;
+                    if (completion_target >= 0 &&
+                        completion_target < target_count &&
+                        sim_target_available[completion_target]) {
+                        sim_target_available[completion_target] = false;
+                        sim_box_active[box_idx] = false;
                     }
                 }
                 sim_player = a.player_to;
@@ -17758,25 +17340,17 @@ bool SemanticSolver::execute_plan_step_by_step(
         stay.player_to = player;
         plan.push_back(stay);
     }
-#else
-    if (plan.empty() && (final_offset_x != 0.0f || final_offset_y != 0.0f)) {
-        Action stay;
-        stay.type = ActionType::MOVE;
-        stay.pos = player;
-        stay.box_char = 0;
-        stay.player_to = player;
-        plan.push_back(stay);
-    }
+#if DIAGONAL_MOVE_ENABLED
     if (!safe_any_angle_rebuild_move_runs(plan, initial_player,
                                           final_offset_x, final_offset_y)) {
         return false;
     }
 #endif
 
-    // The execution plan is final here. Mark straight MOVE -> PUSH joins once
-    // so the approach and push run as one physical segment. Observation paths
-    // are executed as separate prefix/suffix plans, and the pending-point guard
-    // prevents a join at an as-yet unobserved semantic waypoint.
+    // The execution plan is final here. Mark only straight axis MOVE -> PUSH
+    // joins so the approach and push may share one physical segment. Any-angle
+    // MOVE segments remain separate from PUSH even when their normalized axis
+    // direction happens to match the push direction.
     SimpleVector<uint8_t> final_move_push_merge;
     for (int i = 0; i < plan.size; ++i) {
         final_move_push_merge.push_back(0u);
@@ -17792,7 +17366,11 @@ bool SemanticSolver::execute_plan_step_by_step(
         const Action& current = plan[i];
         if (current.type == ActionType::MOVE && (i + 1) < plan.size) {
             const Action& next = plan[i + 1];
+            const int move_dr = (int)current.pos.x - (int)final_scan_player.x;
+            const int move_dc = (int)current.pos.y - (int)final_scan_player.y;
+            const bool move_is_axis = (move_dr == 0) != (move_dc == 0);
             if (next.type == ActionType::PUSH &&
+                move_is_axis &&
 #if DIAGONAL_MOVE_ENABLED
                 current.box_char != SAFE_ANY_ANGLE_STOP_AFTER &&
 #endif
@@ -18169,12 +17747,16 @@ bool SemanticSolver::execute_plan_step_by_step(
             solver_next_target_col = target_pos.y + 1;
             solver_next_dir = move_str[0] ? move_str[0] : dir;
 
-            MoveSegmentPreview preview = {'\0', 0u, 0u, VIS_GUIDE_SOLVER_ACTION_CLASS_NONE};
+            MoveSegmentPreview preview = {0};
             preview.solver_planned_action_steps = (uint8_t)(abs(dx) + abs(dy));
             preview.solver_action_class =
                 (motion_action.type == ActionType::MOVE)
                     ? VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE
                     : VIS_GUIDE_SOLVER_ACTION_CLASS_PUSH_EXPLODE;
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+            preview.is_diagonal_segment =
+                (motion_action.type == ActionType::MOVE && dx != 0 && dy != 0) ? 1u : 0u;
+#endif
             int preview_index = run_end_index + 1;
             if (preview_index < plan.size) {
                 point preview_target = target_pos;
@@ -18805,10 +18387,23 @@ static bool turn_to_physical_angle(float target_physical_angle) {
 
     set_position_integration(0);
     SolverTurnPidState turn_pid_state = solver_turn_pid_enter();
-    AngleSetpoint = physical_target;
+#if MOVE_ARRIVE_OVERSHOOT_ENABLED
+    // [overshoot 2026-08-10] 目标角沿旋转方向多转 TURN_OVERSHOOT_DEG：
+    //   角度环闭环到"原目标+TURN_OVERSHOOT_DEG"，车必然穿越原目标角后才判到位，停在过转侧。
+    //   旋转方向 = 初始误差符号 (跟角度环目标的最短旋转方向一致)。
+    //   仅当真的需要旋转 (rotated) 时偏移：已对准 (|initial_err| < TURN_ARRIVAL_THRESHOLD_DEG)
+    //   保持原目标，避免本已对准的车被无谓多转 TURN_OVERSHOOT_DEG。
+    const float overshot_target = rotated
+        ? normalize_heading_deg_local(physical_target + ((initial_err >= 0.0f) ? 1.0f : -1.0f) * TURN_OVERSHOOT_DEG)
+        : physical_target;
+    AngleSetpoint = overshot_target;
+#else
+    const float overshot_target = physical_target;
+    AngleSetpoint = overshot_target;
+#endif
 
     for (int i = 0; i < 200; ++i) {
-        float err = normalize_heading_deg_local(physical_target - current_angle);
+        float err = normalize_heading_deg_local(overshot_target - current_angle);
         if (fabsf(err) < TURN_ARRIVAL_THRESHOLD_DEG) break;
         move_omnidirectional(0, 0, 0, 0);
         rt_thread_mdelay(20);
@@ -18832,15 +18427,27 @@ static bool turn_to_angle(float target_angle) {
     float physical_target = target_angle - g_target_board_offset_deg;
     while (physical_target > 180.0f) physical_target -= 360.0f;
     while (physical_target < -180.0f) physical_target += 360.0f;
-    AngleSetpoint = physical_target;
+#if MOVE_ARRIVE_OVERSHOOT_ENABLED
+    // [overshoot 2026-08-10] 目标角沿旋转方向多转 TURN_OVERSHOOT_DEG (同 turn_to_physical_angle)。
+    //   旋转方向 = 初始虚拟误差符号；循环内 err 改在物理坐标系直接比 AngleSetpoint (等价)。
+    //   仅当真的需要旋转 (rotated) 时偏移，避免已对准的车被无谓多转 TURN_OVERSHOOT_DEG。
+    const float overshot_target = rotated
+        ? normalize_heading_deg_local(physical_target + ((initial_err >= 0.0f) ? 1.0f : -1.0f) * TURN_OVERSHOOT_DEG)
+        : physical_target;
+    AngleSetpoint = overshot_target;
+#else
+    const float overshot_target = physical_target;
+    AngleSetpoint = overshot_target;
+#endif
 
     // Wait for completion (Timeout 4s)
     for(int i=0; i<200; ++i) {
-        float err = target_angle - (current_angle + g_target_board_offset_deg);
-        while(err > 180) err -= 360;
-        while(err < -180) err += 360;
+        float err = normalize_heading_deg_local(overshot_target - current_angle);
 
-        if (abs(err) < TURN_ARRIVAL_THRESHOLD_DEG) break;
+        // [overshoot 2026-08-10] 原用 abs(err) 对 float 截断, 实际阈值被放宽到 |err|<1°,
+        //   会抵消 TURN_OVERSHOOT_DEG 过转偏移; 改 fabsf 与 turn_to_physical_angle 一致
+        //   (阈值 = TURN_ARRIVAL_THRESHOLD_DEG)。
+        if (fabsf(err) < TURN_ARRIVAL_THRESHOLD_DEG) break;
 
         // Ensure no manual velocity interferes
         move_omnidirectional(0, 0, 0, 0);
@@ -18856,6 +18463,26 @@ static bool turn_to_angle(float target_angle) {
 extern "C" int solver_turn_to_virtual_angle(float target_angle)
 {
     return turn_to_angle(target_angle) ? 1 : 0;
+}
+#endif
+
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
+// 发车后第一个箱子原地旋转 N 圈（实验）。
+// 每圈拆成 4 个 +90° 虚拟航向步，逐段复用观察阶段的 turn_to_angle()：
+// 同一 TURN 角度环、ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT 限幅与
+// TURN_ARRIVAL_THRESHOLD_DEG 到位阈值，因此旋转速度与正式执行任务链路中
+// 观察阶段触发的旋转完全一致，不引入第二套旋转参数。
+// 每步从当前虚拟航向 +90°，N 圈后虚拟航向回到起点（模 360 一致），
+// 后续观察转向（turn_to_face_static）不受影响。
+static bool solver_spin_in_place(unsigned int turns)
+{
+    const unsigned int quarter_steps = turns * 4u;
+    for (unsigned int i = 0u; i < quarter_steps; ++i) {
+        const float virtual_heading =
+            current_angle + g_target_board_offset_deg + 90.0f;
+        (void)turn_to_angle(virtual_heading);
+    }
+    return true;
 }
 #endif
 
@@ -19910,6 +19537,8 @@ void SemanticSolver::solve_impl() {
                 // --- 濡絾鐗滈崑锝囨喆閸屾氨妾柨娑欐皑濞插潡骞掗妷褎鏆?REQ:ID闁挎稑鏈啯闁搞劌顑囩划銊╁几濠婂啫闅???Classic/Semantic ---
                 if (!dry_run) {
                     SDBG_LOG("[DIAG-10] before switch+req for first observation\n");
+                    /* 新一轮观察起点: 清掉上一轮残留识别结果显示, 序号从 1 重新编号。 */
+                    buzzer_alarm_display_clear_identifications();
                     openmv_identification_flow_reset();
 
                     rt_snprintf(last_action_status, sizeof(last_action_status), "Phase0 req obj");
@@ -20560,6 +20189,9 @@ void SemanticSolver::solve_impl() {
             stage_abort("phase2");
             return;
         }
+        /* 观察阶段结束且闭包收敛: 清空 IPS200PRO 本轮识别结果 (带序号),
+         * 把显示空间留给下一轮观察 / 下一关卡观察阶段。 */
+        buzzer_alarm_display_clear_identifications();
         rebuild_verified_semantic_mapping(true);
         
         // 缁绢収鍓欐晶鐘电磾椤旇姤钂嬪ù鐘侯啇缁变即骞嶉埀顒勫嫉婢跺銇熼悹鍝勫暟椤斿牏鈧稒鍔曠换鈧銈堫嚙閻ｎ剟骞嬮幇顖滄闁告帩鍋勯懟鐔奉嚈?mapping闁挎稑鑻幆渚€宕氬▎鎰彆缂備焦绻嗙换姗€宕?Phase 2???
@@ -22121,6 +21753,228 @@ bool SemanticSolver::classic_select_joint_route(
 
     SimpleVector<ClassicJointMemoEntry> memo;
     ClassicJointCost choice = classic_evaluate_joint_sequence(memo);
+    if (!choice.feasible || choice.first_box_index < 0 ||
+        choice.first_target_index < 0) {
+        return false;
+    }
+
+    for (int b = 0; b < nb; ++b) {
+        if (box_indices[b] == choice.first_box_index) {
+            selected->box_slot = b;
+            break;
+        }
+    }
+    for (int t = 0; t < nt; ++t) {
+        if (target_indices[t] == choice.first_target_index) {
+            selected->target_slot = t;
+            break;
+        }
+    }
+    if (selected->box_slot < 0 || selected->target_slot < 0) return false;
+
+    selected->found = true;
+    selected->immediate_distance = choice.first_distance;
+    selected->immediate_mixed_score = choice.first_mixed_score;
+    selected->total_distance = choice.distance;
+    selected->total_mixed_score = choice.mixed_score;
+    return true;
+}
+
+SemanticSolver::ClassicJointCost
+SemanticSolver::classic_evaluate_bounded_sequence(int remaining_depth) {
+    // Search executable Hungarian-assigned task orders for a fixed horizon.
+    // Simulation scopes roll every candidate back before the next branch.
+    int box_indices[MAX_BOXES];
+    int target_indices[MAX_TARGETS];
+    int nb = 0;
+    int nt = 0;
+    for (int bi = 0; bi < box_count; ++bi) {
+        if (boxes[bi].active) box_indices[nb++] = bi;
+    }
+    for (int ti = 0; ti < target_count; ++ti) {
+        if (!classic_target_occupied[ti]) target_indices[nt++] = ti;
+    }
+
+    ClassicJointCost result = {};
+    result.feasible = false;
+    result.distance = CLASSIC_INF_COST;
+    result.mixed_score = CLASSIC_INF_COST;
+    result.first_box_index = -1;
+    result.first_target_index = -1;
+    result.first_distance = CLASSIC_INF_COST;
+    result.first_mixed_score = CLASSIC_INF_COST;
+
+    if (nb == 0) {
+        result.feasible = true;
+        result.distance = 0;
+        result.mixed_score = 0;
+        return result;
+    }
+    if (nt < nb) return result;
+
+    if (remaining_depth <= 0) {
+        int suffix_estimate = CLASSIC_INF_COST;
+        if (classic_assignment_has_finite_solution(box_indices, nb,
+                                                   target_indices, nt,
+                                                   &suffix_estimate)) {
+            result.feasible = true;
+            result.distance = suffix_estimate;
+            result.mixed_score = 0;
+        }
+        return result;
+    }
+
+    const int n = nb > nt ? nb : nt;
+    int cost[MAX_BOXES * MAX_TARGETS];
+    for (int i = 0; i < n * n; ++i) cost[i] = CLASSIC_INF_COST;
+    for (int b = 0; b < nb; ++b) {
+        for (int t = 0; t < nt; ++t) {
+            cost[b * n + t] =
+                classic_compute_raw_cost(box_indices[b], target_indices[t]);
+        }
+    }
+
+    int assignment[MAX_BOXES];
+    for (int i = 0; i < n; ++i) assignment[i] = -1;
+    classic_hungarian(cost, n, assignment);
+
+    int candidate_rows[MAX_BOXES];
+    int candidate_count = 0;
+    for (int b = 0; b < nb; ++b) {
+        const int t = assignment[b];
+        if (t < 0 || t >= nt || cost[b * n + t] >= CLASSIC_INF_COST) {
+            continue;
+        }
+        int pos = candidate_count;
+        while (pos > 0) {
+            const int previous_b = candidate_rows[pos - 1];
+            const int previous_t = assignment[previous_b];
+            if (!route_distance_better(
+                    cost[b * n + t], 0,
+                    box_indices[b], target_indices[t],
+                    cost[previous_b * n + previous_t], 0,
+                    box_indices[previous_b], target_indices[previous_t])) {
+                break;
+            }
+            candidate_rows[pos] = candidate_rows[pos - 1];
+            --pos;
+        }
+        candidate_rows[pos] = b;
+        ++candidate_count;
+    }
+
+    const int candidate_limit = classic_route_candidate_limit(
+        candidate_count, CLASSIC_JOINT_EXACT_MAX_ACTIVE);
+    ClassicRouteHorizonRank best_rank = {};
+    best_rank.feasible = false;
+    for (int ci = 0; ci < candidate_limit; ++ci) {
+        const int b = candidate_rows[ci];
+        const int t = assignment[b];
+
+        const int bi = box_indices[b];
+        const int ti = target_indices[t];
+        if (!classic_decision_pair_allowed(bi, ti)) continue;
+
+        const point target_pos = targets[ti].pos;
+        SubtaskResult route =
+            solve_subtask_by_pos_with_inactive_retry(boxes[bi].pos, target_pos);
+        if (!route.success) continue;
+        apply_box_target_entry_policy(&route, target_pos);
+        if (!route.success) continue;
+
+        bool path_uses_bomb = false;
+        for (int ai = 0; ai < route.path.size; ++ai) {
+            if (route.path[ai].type == ActionType::EXPLODE) {
+                path_uses_bomb = true;
+                break;
+            }
+        }
+        if (path_uses_bomb) continue;
+
+        const int consumed_target =
+            classic_find_free_target_at(route.new_box_pos);
+        if (consumed_target < 0) continue;
+
+        const int immediate_distance =
+            score_vehicle_grid_distance(route.path);
+        const int immediate_mixed_score = score_subtask_result(route);
+        ClassicJointCost tail = result;
+        bool state_applied = false;
+        {
+            SolverPlanningStateTransaction::Scope simulation(
+                planning_state_transaction,
+                PlanningMutationMode::Simulation);
+            PlanningStateMutator<SolverPlanningStateTransaction> mutate(
+                planning_state_transaction, simulation);
+            state_applied = simulation.valid() &&
+                mutate.set_player_position_components(
+                    &player, route.new_player_pos) &&
+                mutate.set_box_position_components(
+                    boxes, box_count, bi, point(-1, -1)) &&
+                mutate.set_box_active(boxes, box_count, bi, false) &&
+                planning_state_transaction.assign(
+                    simulation,
+                    &classic_target_occupied[consumed_target],
+                    true);
+            if (state_applied) {
+#ifdef CLASSIC_BFS_CACHE
+                planning_cache_invalidate_simulation_view();
+#endif
+                tail = classic_evaluate_bounded_sequence(remaining_depth - 1);
+            }
+        }
+#ifdef CLASSIC_BFS_CACHE
+        planning_cache_invalidate_simulation_view();
+#endif
+        if (!state_applied || !tail.feasible) continue;
+
+        ClassicRouteHorizonRank candidate_rank = {};
+        candidate_rank.feasible = true;
+        candidate_rank.exact_distance = immediate_distance;
+        candidate_rank.suffix_estimate = tail.distance;
+        candidate_rank.mixed_score = classic_route_saturating_add(
+            immediate_mixed_score, tail.mixed_score, CLASSIC_INF_COST);
+        candidate_rank.stable_box_order = bi;
+        candidate_rank.stable_target_order = ti;
+        if (!classic_route_horizon_rank_better(candidate_rank,
+                                               best_rank,
+                                               CLASSIC_INF_COST)) {
+            continue;
+        }
+
+        best_rank = candidate_rank;
+        result.feasible = true;
+        result.distance = classic_route_horizon_total(
+            candidate_rank, CLASSIC_INF_COST);
+        result.mixed_score = candidate_rank.mixed_score;
+        result.first_box_index = bi;
+        result.first_target_index = ti;
+        result.first_distance = immediate_distance;
+        result.first_mixed_score = immediate_mixed_score;
+    }
+    return result;
+}
+
+bool SemanticSolver::classic_select_bounded_route(
+    const int* box_indices, int nb,
+    const int* target_indices, int nt,
+    ClassicJointSearchResult* selected) {
+    if (selected == RT_NULL) return false;
+    selected->found = false;
+    selected->box_slot = -1;
+    selected->target_slot = -1;
+    selected->immediate_distance = CLASSIC_INF_COST;
+    selected->immediate_mixed_score = CLASSIC_INF_COST;
+    selected->total_distance = CLASSIC_INF_COST;
+    selected->total_mixed_score = CLASSIC_INF_COST;
+    if (box_indices == RT_NULL || target_indices == RT_NULL ||
+        nb <= 0 || nt < nb) {
+        return false;
+    }
+
+    const int depth = classic_route_horizon_depth(
+        nb, CLASSIC_JOINT_EXACT_MAX_ACTIVE);
+    ClassicJointCost choice = classic_evaluate_bounded_sequence(depth);
     if (!choice.feasible || choice.first_box_index < 0 ||
         choice.first_target_index < 0) {
         return false;
@@ -23918,6 +23772,12 @@ bool SemanticSolver::classic_solve_greedy() {
                 classic_select_joint_route(box_indices, nb,
                                            tgt_indices, nt,
                                            &joint_choice);
+        } else if (classic_route_horizon_enabled(
+                       nb, CLASSIC_JOINT_EXACT_MAX_ACTIVE)) {
+            joint_plan_found =
+                classic_select_bounded_route(box_indices, nb,
+                                             tgt_indices, nt,
+                                             &joint_choice);
         }
         if (joint_plan_found) {
             best_b = joint_choice.box_slot;
@@ -24483,14 +24343,20 @@ bool SemanticSolver::classic_solve_greedy() {
         SimpleVector<Action> execution_path = res.path;
         SimpleVector<point> task_boundary_points;
         int batched_box_count = 1;
-        if (classic_extend_straight_execution_plan(bi,
-                                                   res,
-                                                   &execution_path,
-                                                   &task_boundary_points,
-                                                   &batched_box_count)) {
+        bool span_succeeded = classic_extend_straight_execution_plan(
+            bi,
+            res,
+            &execution_path,
+            &task_boundary_points,
+            &batched_box_count);
+        if (span_succeeded) {
             solver_log("Classic: straight batch boxes=%d actions=%d",
                        batched_box_count,
                        execution_path.size);
+        } else {
+            execution_path = res.path;
+            task_boundary_points.clear();
+            batched_box_count = 1;
         }
         
         // 7. Execute path.  A box subtask may opportunistically route through

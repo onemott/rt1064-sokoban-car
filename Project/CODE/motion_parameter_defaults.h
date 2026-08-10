@@ -14,7 +14,18 @@
  *   direction: FWD, BACK, LEFT, RIGHT
  *   wheel:     LF, RF, LB, RB
  *   profile:   NORMAL, LONG, SHORT x FWD_BACK, LATERAL
+ *   fields:    v_max, a_acc, a_dec, min_distance, j_acc, j_dec
  */
+
+/*
+ * Jerk default helpers. The default jerk is derived at compile time from the
+ * peak accel/decel and v_max via j = a^2 / v_max, so that tuning a_acc/a_dec
+ * (or v_max) in a cell keeps its S-curve self-consistent without editing two
+ * numbers. To tune jerk independently, replace JERK_ACC(...)/JERK_DEC(...) for
+ * that cell with a hand-written literal; do not change these helpers.
+ */
+#define JERK_ACC(v_max, a_acc)  (((a_acc) * (a_acc)) / (v_max))
+#define JERK_DEC(v_max, a_dec)  (((a_dec) * (a_dec)) / (v_max))
 
 /* ========================================================================== */
 /* NORMAL firmware defaults                                                   */
@@ -59,9 +70,26 @@
 #define NORMAL_POS_KP_DEFAULT                            (-0.31f)
 #define NORMAL_POS_KD_DEFAULT                            (-0.05f)
 #define NORMAL_POS_KD_SHORT_DEFAULT                      (-0.01f)
-#define NORMAL_POS_DEADBAND_CM_NORMAL_DEFAULT            (0.707f)
-#define NORMAL_POS_DEADBAND_CM_LONG_DEFAULT              (0.707f)
-#define NORMAL_POS_DEADBAND_CM_SHORT_DEFAULT             (0.707f)
+/* [overshoot 2026-08-10] 死区 0.707 -> 0.35 (用户给定值, ❗EXCEPTION❗)：
+ *   配合 POS_OVERSHOOT_CM (当前 == POS_TOLERANCE) 让落点 = 目标+POS_OVERSHOOT_CM±POS_TOLERANCE
+ *   = [目标, 目标+2×POS_OVERSHOOT_CM]，必然穿越原目标。
+ *   历史 0.707 是为防到位震荡 (P0-fix-1)；缩小后需板测确认不震荡。 */
+#define NORMAL_POS_DEADBAND_CM_NORMAL_DEFAULT            (0.35f)
+#define NORMAL_POS_DEADBAND_CM_LONG_DEFAULT              (0.35f)
+#define NORMAL_POS_DEADBAND_CM_SHORT_DEFAULT             (0.35f)
+/* [overshoot 2026-08-10] 到位穿越过冲 + 末端最小推进 (NORMAL 档, 数值唯一入口)。
+ *   POS_OVERSHOOT_CM: 平移闭环目标沿方向偏移量 (配合死区=POS_TOLERANCE 保证穿越原目标);
+ *   POS_MIN_PUSH_CMPS: 位置环死区外末端最小推进速度 (当前速度环无 static FF 补偿);
+ *   TURN_OVERSHOOT_DEG: 旋转目标角沿旋转方向多转量;
+ *   TURN_ARRIVAL_THRESHOLD_DEG: 旋转到位阈值 (落点 = 目标+TURN_OVERSHOOT_DEG±本值);
+ *   TURN_MIN_ANG_SPEED_RADPS: 旋转死区内最小角速度推进。
+ *   对应总开关见 project_compile_switches.h (POS_MIN_PUSH_ENABLED / TURN_MIN_ANG_SPEED_ENABLED /
+ *   MOVE_ARRIVE_OVERSHOOT_ENABLED)。 */
+#define NORMAL_POS_OVERSHOOT_CM_DEFAULT                  (0.35f)  /* 平移闭环目标沿方向偏移量(cm): 保证穿越原目标, 落点=目标+本值±POS_TOLERANCE; 需 ≥ 死区才能保证不欠冲 */
+#define NORMAL_POS_MIN_PUSH_CMPS_DEFAULT                 (0.3f)   /* 位置环死区外末端最小推进(cm/s): 避免 err小→v小→轮子推不动→迟迟不到位; [2026-08-10 板测❗EXCEPTION❗] 1.0→0.3 消除到位前~1cm 往返震荡(原 1.0 clamp 冲进 0.35 死区过冲); 需板测确认 0.3 仍能推动轮子 */
+#define NORMAL_TURN_OVERSHOOT_DEG_DEFAULT                (0.05f)  /* 旋转目标角沿旋转方向多转量(°): 保证过转, 落点=目标+本值±TURN_ARRIVAL_THRESHOLD_DEG */
+#define NORMAL_TURN_ARRIVAL_THRESHOLD_DEG_DEFAULT        (0.05f)  /* 旋转到位阈值(°): 原 0.1 缩严到 0.05(提高精度, ❗EXCEPTION❗), 角度环 Fine PID 需收敛到本值 */
+#define NORMAL_TURN_MIN_ANG_SPEED_RADPS_DEFAULT          (0.05f)  /* 旋转死区内最小角速度推进(rad/s): 修复"死区0.2°>到位阈值0.05°"卡死盲区; 板测调(太小推不动/太大过冲) */
 #define NORMAL_POS_TAPER_DIST_1_DEFAULT                  (6.0f)
 #define NORMAL_POS_TAPER_DIST_2_DEFAULT                  (3.0f)
 #define NORMAL_POS_TAPER_DIST_3_DEFAULT                  (1.5f)
@@ -81,9 +109,12 @@
 /* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
 #define NORMAL_MOTION_PROFILE_GRID_INITIALIZER                           \
 {                                                                       \
-    { {2.5f, 1.6f, 2.2f, 0.0f}, {2.2f, 1.6f, 2.2f, 0.0f} },            \
-    { {2.5f, 1.6f, 2.2f, 0.0f}, {2.2f, 1.6f, 2.2f, 0.0f} },            \
-    { {2.5f, 1.6f, 2.2f, 0.0f}, {2.2f, 1.6f, 2.2f, 0.0f} }             \
+    { {2.5f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.5f, 1.6f), JERK_DEC(2.5f, 2.2f)}, \
+      {2.2f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.2f, 1.6f), JERK_DEC(2.2f, 2.2f)} }, \
+    { {2.5f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.5f, 1.6f), JERK_DEC(2.5f, 2.2f)}, \
+      {2.2f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.2f, 1.6f), JERK_DEC(2.2f, 2.2f)} }, \
+    { {2.5f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.5f, 1.6f), JERK_DEC(2.5f, 2.2f)}, \
+      {2.2f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.2f, 1.6f), JERK_DEC(2.2f, 2.2f)} }  \
 }
 
 /* Four-direction x four-wheel speed PID defaults. */
@@ -127,14 +158,14 @@
 /* Body straight-bias, degrees. */
 #define DUCT_BODY_STRAIGHT_FWD_BIAS_DEG                 (0.0f)
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG                (0.0f)
-#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                (-2.0)
+#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                (-0.7f)//负值是促使向车头偏
 #define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG               (-0.7f)
 
 /* Body direction correction. */
 #define DUCT_BODY_FWD_CORRECTION                         (0.9748015)
 #define DUCT_BODY_BACK_CORRECTION                        (0.97485)
-#define DUCT_BODY_LEFT_CORRECTION                        (0.895999375)
-#define DUCT_BODY_RIGHT_CORRECTION                       (0.891408042167175)
+#define DUCT_BODY_LEFT_CORRECTION                        (0.891519378125)//小车向自身左侧移动
+#define DUCT_BODY_RIGHT_CORRECTION                       (0.895865082378010875)
 
 /* HOLD angle loop defaults. */
 #define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.875f)
@@ -160,12 +191,19 @@
 #define DUCT_ANGLE_PID_TURN_RUNTIME_MAXO_DEFAULT         (5.0f)
 
 /* Position loop defaults. */
-#define DUCT_POS_KP_DEFAULT                              (-0.30f)
+#define DUCT_POS_KP_DEFAULT                              (-0.35f)
 #define DUCT_POS_KD_DEFAULT                              (-0.05f)
 #define DUCT_POS_KD_SHORT_DEFAULT                        (-0.01f)
-#define DUCT_POS_DEADBAND_CM_NORMAL_DEFAULT              (0.707f)
-#define DUCT_POS_DEADBAND_CM_LONG_DEFAULT                (0.707f)
-#define DUCT_POS_DEADBAND_CM_SHORT_DEFAULT               (0.707f)
+/* [overshoot 2026-08-10] 死区 0.707 -> 0.35 (用户给定值, ❗EXCEPTION❗)，见 NORMAL 同注释。 */
+#define DUCT_POS_DEADBAND_CM_NORMAL_DEFAULT              (0.35f)
+#define DUCT_POS_DEADBAND_CM_LONG_DEFAULT                (0.35f)
+#define DUCT_POS_DEADBAND_CM_SHORT_DEFAULT               (0.35f)
+/* [overshoot 2026-08-10] 到位穿越过冲 + 末端最小推进 (DUCT 档, 数值唯一入口)，见 NORMAL 同注释。 */
+#define DUCT_POS_OVERSHOOT_CM_DEFAULT                    (0.35f)  /* 平移闭环目标沿方向偏移量(cm): 保证穿越原目标, 落点=目标+本值±POS_TOLERANCE; 需 ≥ 死区才能保证不欠冲 */
+#define DUCT_POS_MIN_PUSH_CMPS_DEFAULT                   (0.3f)   /* 位置环死区外末端最小推进(cm/s): 避免 err小→v小→轮子推不动→迟迟不到位; [2026-08-10 板测❗EXCEPTION❗] 1.0→0.3 消除到位前~1cm 往返震荡(原 1.0 clamp 冲进 0.35 死区过冲); 需板测确认 0.3 仍能推动轮子 */
+#define DUCT_TURN_OVERSHOOT_DEG_DEFAULT                  (0.05f)  /* 旋转目标角沿旋转方向多转量(°): 保证过转, 落点=目标+本值±TURN_ARRIVAL_THRESHOLD_DEG */
+#define DUCT_TURN_ARRIVAL_THRESHOLD_DEG_DEFAULT          (0.05f)  /* 旋转到位阈值(°): 原 0.1 缩严到 0.05(提高精度, ❗EXCEPTION❗), 角度环 Fine PID 需收敛到本值 */
+#define DUCT_TURN_MIN_ANG_SPEED_RADPS_DEFAULT            (0.05f)  /* 旋转死区内最小角速度推进(rad/s): 修复"死区0.2°>到位阈值0.05°"卡死盲区; 板测调(太小推不动/太大过冲) */
 #define DUCT_POS_TAPER_DIST_1_DEFAULT                    (6.0f)
 #define DUCT_POS_TAPER_DIST_2_DEFAULT                    (3.0f)
 #define DUCT_POS_TAPER_DIST_3_DEFAULT                    (1.5f)
@@ -185,9 +223,12 @@
 /* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
 #define DUCT_MOTION_PROFILE_GRID_INITIALIZER                             \
 {                                                                       \
-    { {2.3f, 2.4f, 1.9f, 0.0f}, {2.2f, 2.3f, 1.9f, 0.0f} },            \
-    { {2.3f, 2.4f, 1.9f, 0.0f}, {2.2f, 2.3f, 1.9f, 0.0f} },            \
-    { {1.0f, 2.0f, 1.9f, 0.0f}, {1.0f, 2.0f, 1.9f, 0.0f} }             \
+    { {2.3f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.3f, 4.0f), 1*JERK_DEC(2.3f, 3.0f)}, \
+      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 1*JERK_DEC(2.2f, 3.0f)} }, \
+    { {2.3f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.3f, 4.0f), 1*JERK_DEC(2.3f, 3.0f)}, \
+      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 1*JERK_DEC(2.2f, 3.0f)} }, \
+    { {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), 1*JERK_DEC(1.0f, 3.0f)}, \
+      {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), 1*JERK_DEC(1.0f, 3.0f)} }  \
 }
 
 /* Four-direction x four-wheel speed PID defaults. */
@@ -305,6 +346,11 @@
 #define MOTION_ACTIVE_POS_DEADBAND_NORMAL               DUCT_POS_DEADBAND_CM_NORMAL_DEFAULT
 #define MOTION_ACTIVE_POS_DEADBAND_LONG                 DUCT_POS_DEADBAND_CM_LONG_DEFAULT
 #define MOTION_ACTIVE_POS_DEADBAND_SHORT                DUCT_POS_DEADBAND_CM_SHORT_DEFAULT
+#define MOTION_ACTIVE_POS_OVERSHOOT_CM                  DUCT_POS_OVERSHOOT_CM_DEFAULT
+#define MOTION_ACTIVE_POS_MIN_PUSH_CMPS                 DUCT_POS_MIN_PUSH_CMPS_DEFAULT
+#define MOTION_ACTIVE_TURN_OVERSHOOT_DEG                DUCT_TURN_OVERSHOOT_DEG_DEFAULT
+#define MOTION_ACTIVE_TURN_ARRIVAL_THRESHOLD_DEG        DUCT_TURN_ARRIVAL_THRESHOLD_DEG_DEFAULT
+#define MOTION_ACTIVE_TURN_MIN_ANG_SPEED_RADPS          DUCT_TURN_MIN_ANG_SPEED_RADPS_DEFAULT
 #define MOTION_ACTIVE_POS_TAPER_DIST_1                  DUCT_POS_TAPER_DIST_1_DEFAULT
 #define MOTION_ACTIVE_POS_TAPER_DIST_2                  DUCT_POS_TAPER_DIST_2_DEFAULT
 #define MOTION_ACTIVE_POS_TAPER_DIST_3                  DUCT_POS_TAPER_DIST_3_DEFAULT
@@ -359,6 +405,11 @@
 #define MOTION_ACTIVE_POS_DEADBAND_NORMAL               NORMAL_POS_DEADBAND_CM_NORMAL_DEFAULT
 #define MOTION_ACTIVE_POS_DEADBAND_LONG                 NORMAL_POS_DEADBAND_CM_LONG_DEFAULT
 #define MOTION_ACTIVE_POS_DEADBAND_SHORT                NORMAL_POS_DEADBAND_CM_SHORT_DEFAULT
+#define MOTION_ACTIVE_POS_OVERSHOOT_CM                  NORMAL_POS_OVERSHOOT_CM_DEFAULT
+#define MOTION_ACTIVE_POS_MIN_PUSH_CMPS                 NORMAL_POS_MIN_PUSH_CMPS_DEFAULT
+#define MOTION_ACTIVE_TURN_OVERSHOOT_DEG                NORMAL_TURN_OVERSHOOT_DEG_DEFAULT
+#define MOTION_ACTIVE_TURN_ARRIVAL_THRESHOLD_DEG        NORMAL_TURN_ARRIVAL_THRESHOLD_DEG_DEFAULT
+#define MOTION_ACTIVE_TURN_MIN_ANG_SPEED_RADPS          NORMAL_TURN_MIN_ANG_SPEED_RADPS_DEFAULT
 #define MOTION_ACTIVE_POS_TAPER_DIST_1                  NORMAL_POS_TAPER_DIST_1_DEFAULT
 #define MOTION_ACTIVE_POS_TAPER_DIST_2                  NORMAL_POS_TAPER_DIST_2_DEFAULT
 #define MOTION_ACTIVE_POS_TAPER_DIST_3                  NORMAL_POS_TAPER_DIST_3_DEFAULT
@@ -381,5 +432,15 @@
 #define MOTION_ACTIVE_SPEED_STATIC_FF_HOLD_ENTER_DEG    NORMAL_SPEED_STATIC_FF_HOLD_ENTER_DEG_DEFAULT
 #define MOTION_ACTIVE_SPEED_STATIC_FF_HOLD_EXIT_DEG     NORMAL_SPEED_STATIC_FF_HOLD_EXIT_DEG_DEFAULT
 #endif
+
+/* [overshoot 2026-08-10] 短名兼容别名 → active value。
+ *   数值唯一入口在上方 NORMAL/DUCT 分区；POS_TOLERANCE 语义 = 到位容差 = active NORMAL deadband。
+ *   调参请改上方 NORMAL/DUCT 分区的 *_DEFAULT，本区只做映射。 */
+#define POS_OVERSHOOT_CM              MOTION_ACTIVE_POS_OVERSHOOT_CM              /* 平移过冲偏移(cm): 定义见 *_POS_OVERSHOOT_CM_DEFAULT */
+#define POS_TOLERANCE                 MOTION_ACTIVE_POS_DEADBAND_NORMAL           /* 到位容差(cm)=active NORMAL 死区: 定义见 *_POS_DEADBAND_CM_*_DEFAULT */
+#define POS_MIN_PUSH_CMPS             MOTION_ACTIVE_POS_MIN_PUSH_CMPS             /* 移动末端最小推进(cm/s): 定义见 *_POS_MIN_PUSH_CMPS_DEFAULT */
+#define TURN_OVERSHOOT_DEG            MOTION_ACTIVE_TURN_OVERSHOOT_DEG            /* 旋转过转偏移(°): 定义见 *_TURN_OVERSHOOT_DEG_DEFAULT */
+#define TURN_ARRIVAL_THRESHOLD_DEG    MOTION_ACTIVE_TURN_ARRIVAL_THRESHOLD_DEG    /* 旋转到位阈值(°): 定义见 *_TURN_ARRIVAL_THRESHOLD_DEG_DEFAULT */
+#define TURN_MIN_ANG_SPEED_RADPS      MOTION_ACTIVE_TURN_MIN_ANG_SPEED_RADPS      /* 旋转死区最小角速度推进(rad/s): 定义见 *_TURN_MIN_ANG_SPEED_RADPS_DEFAULT */
 
 #endif /* _MOTION_PARAMETER_DEFAULTS_H_ */

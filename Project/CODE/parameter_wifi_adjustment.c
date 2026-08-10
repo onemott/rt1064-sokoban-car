@@ -33,7 +33,7 @@ typedef enum
 /* --------------------------------------------------------------------------
  * Globals
  * ------------------------------------------------------------------------ */
-int g_pwa_combo = 0;                     /* current combo 0..26, set by ch8 */
+int g_pwa_combo = 0;                     /* current combo 0..29, set by ch8 */
 
 static seekfree_assistant_oscilloscope_struct g_pwa_osc_cfg;
 static float g_pwa_osc_buf[PWA_OSC_CHANNEL_NUM];
@@ -163,6 +163,25 @@ static void pwa_apply_param(int combo, int ch, float val)
         case 4: g_profile_grid[2][1].v_max = val; break;
         case 5: g_profile_grid[2][1].a_acc = val; break;
         case 6: g_profile_grid[2][1].a_dec = val; break;
+        }
+        break;
+    }
+    case 27: case 28: case 29:   /* NORMAL/LONG/SHORT 独立 jerk */
+    {
+        int bucket = combo - 27;
+        /* [jerk-guard] jerk 必须为有限正值: 0/负/NaN/Inf 会被底层 S 曲线 sanitize
+         * 成"无约束"(退化恒加速度), 但这里直接拒绝写入, 避免用户误以为"设 0 关掉
+         * jerk"已生效而实际在跑退化曲线. */
+        if (isnan(val) || isinf(val) || val <= 0.0f)
+        {
+            break;
+        }
+        switch (ch)
+        {
+        case 1: g_profile_grid[bucket][0].j_acc = val; break;
+        case 2: g_profile_grid[bucket][0].j_dec = val; break;
+        case 3: g_profile_grid[bucket][1].j_acc = val; break;
+        case 4: g_profile_grid[bucket][1].j_dec = val; break;
         }
         break;
     }
@@ -313,6 +332,9 @@ static const char* pwa_get_combo_title(int combo)
     case 24: return "航向保持角度环";
     case 25: return "转向角度环";
     case 26: return "转向小误差角度环";
+    case 27: return "正常档 Jerk";
+    case 28: return "长距档 Jerk";
+    case 29: return "短距档 Jerk";
     default: return "保留";
     }
 }
@@ -386,6 +408,23 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
         case 4: *name = "Slv"; *value = g_profile_grid[2][1].v_max; break;
         case 5: *name = "Sla"; *value = g_profile_grid[2][1].a_acc; break;
         case 6: *name = "Sld"; *value = g_profile_grid[2][1].a_dec; break;
+        }
+        break;
+    }
+    case 27: case 28: case 29:
+    {
+        int bucket = combo - 27;
+        static const char *names[3][4] = {
+            {"NfJa", "NfJd", "NlJa", "NlJd"},
+            {"LfJa", "LfJd", "LlJa", "LlJd"},
+            {"SfJa", "SfJd", "SlJa", "SlJd"},
+        };
+        switch (ch)
+        {
+        case 1: *name = names[bucket][0]; *value = g_profile_grid[bucket][0].j_acc; break;
+        case 2: *name = names[bucket][1]; *value = g_profile_grid[bucket][0].j_dec; break;
+        case 3: *name = names[bucket][2]; *value = g_profile_grid[bucket][1].j_acc; break;
+        case 4: *name = names[bucket][3]; *value = g_profile_grid[bucket][1].j_dec; break;
         }
         break;
     }
@@ -504,7 +543,7 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
 
 /* --------------------------------------------------------------------------
  * pwa_handle_param: handle one param from official debug_param_analysis.
- *   ch=8: switch combo (0..26). ch=1..7: apply to current combo's parameter.
+ *   ch=8: switch combo (0..29). ch=1..7: apply to current combo's parameter.
  * ------------------------------------------------------------------------ */
 static void pwa_handle_param(uint8 ch, float val)
 {

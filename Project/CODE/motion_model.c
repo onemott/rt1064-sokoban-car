@@ -1,5 +1,16 @@
 #include "My_all_headfile.h"
 #include "motion_parameter_defaults.h"
+#include "motion_s_curve.h"
+#if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED && \
+    !VIS_GUIDE_POSTCHECK_ENABLED && \
+    VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+#include "visual_guide_odom_recheck_policy.h"
+#endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED && \
+    !VIS_GUIDE_POSTCHECK_ENABLED && \
+    VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+#include "visual_guide_diagonal_recheck_policy.h"
+#endif
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
 #include <float.h>
 #endif
@@ -11,6 +22,13 @@
 #define ANGLE_PID_HOLD_FULL_CORRECTION_DEG  (90.0f)
 #define ANGLE_PID_HOLD_ZERO_CORRECTION_DEG  (180.0f)
 #define ANGLE_PID_TURN_FINE_THRESHOLD_DEG       (20.0f)
+
+/* [angle-min-speed 2026-08-10] TURN 死区内最小角速度推进：
+ *   角度环 TURN 死区 (ANGLE_PID_TURN_DEADZONE, 当前 0.2°) 内 PID Error 被清零 → Out=0 → 车停；
+ *   若 |err| 仍 > 到位阈值 (TURN_ARRIVAL_THRESHOLD_DEG) 会卡死到超时。
+ *   死区内改输出 sign(锁存方向)*TURN_MIN_ANG_SPEED_RADPS 恒定角速度，把车推进到位阈值内。
+ *   数值 TURN_MIN_ANG_SPEED_RADPS 见 motion_parameter_defaults.h；结构开关 TURN_MIN_ANG_SPEED_ENABLED
+ *   见 project_compile_switches.h。 */
 
 #define ANGLE_PID_DEFAULT_MODE        (MOTION_ANGLE_PID_MODE_HOLD)
 
@@ -228,6 +246,8 @@ float SysAngleTurnFinePID_MaxO = MOTION_ACTIVE_ANGLE_PID_FINE_MAXO;
 uint8 SysAnglePID_flag = 0;
 volatile int g_motion_angle_pid_mode = ANGLE_PID_DEFAULT_MODE;
 static volatile int s_motion_angle_turn_runtime_limit_enabled = 0;
+/* [angle-min-speed 2026-08-10] TURN 死区最小角速度推进的方向锁存 (0=未锁存, ±1=锁存方向)。 */
+static int s_turn_min_speed_dir = 0;
 float AngleSetpoint = 0.0f; // 由 IMU 初始化 (zf_device_imu963ra.c)
 
 // Mecanum State
@@ -240,9 +260,10 @@ float g_brake_acc_boost_angular = MOTION_ACTIVE_BRAKE_BOOST_ANGULAR;
 
 // 2026-06-11 [6档-profile] 段间运动规划参数表 (方向维度的"裸"profile)
 //   索引顺序: [bucket][direction] = [NORMAL/LONG/SHORT] x [FWD_BACK/LATERAL]
-//   字段顺序 {v_max, a_acc, a_dec, min_profile_distance} (m/s, m/s^2, m/s^2, cm).
-//   v_max 巡航速度上限 / a_acc 起步加速度上限 / a_dec 末端减速度上限 /
-//   min_profile_distance 启用完整梯形约束的最小段长.
+//   字段顺序 {v_max, a_acc, a_dec, min_profile_distance, j_acc, j_dec}
+//            (m/s, m/s^2, m/s^2, cm, m/s^3, m/s^3).
+//   v_max 巡航速度上限 / a_acc 起步峰值加速度 / a_dec 末端峰值减速度 /
+//   min_profile_distance 启用 S 曲线起步约束的最小段长.
 //   历史: arrive_speed 字段已删 (死字段, REACHED 改纯死区判定后从未被读);
 //         3 个老单维 const (g_profile_normal_move/long_push/short_slide) 已删 (零调用方,
 //         值已陈旧被 grid 取代); LATERAL_V/A_SCALE 已删 (死分支, scale=1.0 恒休眠,
@@ -628,7 +649,17 @@ static volatile uint8_t s_motion_cancel_requested = 0u;
 static VisualGuideSegmentStatus s_visual_guide_segment_status = {0};
 static uint16_t s_visual_no_new_abs_relax_total = 0u;
 static uint16_t s_visual_no_new_abs_relax_streak = 0u;
-static MoveSegmentPreview s_move_segment_preview = {'\0', 0u, 0u, VIS_GUIDE_SOLVER_ACTION_CLASS_NONE};
+static MoveSegmentPreview s_move_segment_preview = {0};
+#if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED && \
+    !VIS_GUIDE_POSTCHECK_ENABLED && \
+    VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+static VisualGuideOdomRecheckPolicy s_visual_guide_odom_recheck_policy = {0};
+#endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED && \
+    !VIS_GUIDE_POSTCHECK_ENABLED && \
+    VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+static VisualGuideDiagonalRecheckPolicy s_visual_guide_diagonal_recheck_policy = {0};
+#endif
 volatile bool g_is_calibrating = false;
 
 typedef struct {
@@ -644,6 +675,9 @@ typedef struct {
     uint8_t solver_action_class;
 #if VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
     uint8_t skip_recheck_on_corner; /* 本动作是否命中"绕箱转折"判定，命中则跳过视觉复检 */
+#endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+    uint8_t is_diagonal_segment;
 #endif
 } VisualGuideActionState;
 
@@ -733,6 +767,16 @@ void motion_cancel_request(void)
 void motion_cancel_clear(void)
 {
     s_motion_cancel_requested = 0u;
+#if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED && \
+    !VIS_GUIDE_POSTCHECK_ENABLED && \
+    VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+    visual_guide_odom_recheck_reset(&s_visual_guide_odom_recheck_policy);
+#endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED && \
+    !VIS_GUIDE_POSTCHECK_ENABLED && \
+    VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+    visual_guide_diagonal_recheck_reset(&s_visual_guide_diagonal_recheck_policy);
+#endif
 }
 
 int motion_cancel_is_requested(void)
@@ -861,6 +905,9 @@ static void visual_guide_action_reset_locked(void)
 #if VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
     s_visual_guide_action_state.skip_recheck_on_corner = 0u;
 #endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+    s_visual_guide_action_state.is_diagonal_segment = 0u;
+#endif
 }
 
 static void visual_guide_action_begin_locked(float target_row_grid,
@@ -882,6 +929,10 @@ static void visual_guide_action_begin_locked(float target_row_grid,
 #if VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
     s_visual_guide_action_state.skip_recheck_on_corner =
         s_move_segment_preview.allow_corner_keep_speed;
+#endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+    s_visual_guide_action_state.is_diagonal_segment =
+        s_move_segment_preview.is_diagonal_segment;
 #endif
 }
 
@@ -1456,6 +1507,9 @@ void move_set_segment_preview(const MoveSegmentPreview *preview)
         s_move_segment_preview.allow_corner_keep_speed = 0u;
         s_move_segment_preview.solver_planned_action_steps = 0u;
         s_move_segment_preview.solver_action_class = VIS_GUIDE_SOLVER_ACTION_CLASS_NONE;
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+        s_move_segment_preview.is_diagonal_segment = 0u;
+#endif
     }
 
     rt_hw_interrupt_enable(level);
@@ -1463,7 +1517,7 @@ void move_set_segment_preview(const MoveSegmentPreview *preview)
 
 void move_clear_segment_preview(void)
 {
-    MoveSegmentPreview preview = {'\0', 0u, 0u, VIS_GUIDE_SOLVER_ACTION_CLASS_NONE};
+    MoveSegmentPreview preview = {0};
     move_set_segment_preview(&preview);
 }
 
@@ -2382,56 +2436,6 @@ static float apply_ramp(float target, float current, float max_acc, float dt) {
     }
 }
 
-// 段间桶 -> 速度档: 距离型旧 planner。每个 20ms tick 用实际已走距离和剩余距离重新计算限速。
-static float motion_profile_speed_limit(const MotionProfileConfig *cfg,
-                                        float traveled_cm,
-                                        float remain_cm)
-{
-    float total_dist_cm;
-    float limit;
-    float accel_limit;
-    float decel_limit;
-    float traveled_m;
-    float remain_m;
-    float virtual_start_dist_m;
-
-    if (!cfg || remain_cm <= 0.0f) {
-        return 0.0f;
-    }
-
-    total_dist_cm = traveled_cm + remain_cm;
-    limit = cfg->v_max;
-    traveled_m = traveled_cm / 100.0f;
-    remain_m = remain_cm / 100.0f;
-    virtual_start_dist_m = 0.5f * cfg->a_acc * MOVE_OUTER_LOOP_DT_S * MOVE_OUTER_LOOP_DT_S;
-
-    if (cfg->a_acc > 0.0f) {
-        if (traveled_m < virtual_start_dist_m) {
-            traveled_m = virtual_start_dist_m;
-        }
-        accel_limit = sqrtf(2.0f * cfg->a_acc * traveled_m);
-        if (total_dist_cm >= cfg->min_profile_distance && accel_limit < limit) {
-            limit = accel_limit;
-        }
-    }
-
-    if (cfg->a_dec > 0.0f) {
-        decel_limit = sqrtf(2.0f * cfg->a_dec * remain_m);
-        if (decel_limit < limit) {
-            limit = decel_limit;
-        }
-    }
-
-    if (limit < 0.0f) {
-        limit = 0.0f;
-    }
-    if (limit > cfg->v_max) {
-        limit = cfg->v_max;
-    }
-
-    return limit;
-}
-
 // --- Public API: Direct Wheel Control (Used by WiFi Remote) ---
 void mecanum_apply_wheel_speed_rpm(const float w[4])
 {
@@ -2513,6 +2517,11 @@ void motion_angle_pid_set_mode(int mode)
     if (mode != MOTION_ANGLE_PID_MODE_TURN) {
         mode = MOTION_ANGLE_PID_MODE_HOLD;
     }
+#if TURN_MIN_ANG_SPEED_ENABLED
+    if (mode == MOTION_ANGLE_PID_MODE_TURN) {
+        s_turn_min_speed_dir = 0;  /* [angle-min-speed] 新 TURN 开始时清方向锁存, 避免残留方向误推 */
+    }
+#endif
     g_motion_angle_pid_mode = mode;
 }
 
@@ -2737,6 +2746,22 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
         pid->DeadZone = SysAngleTurnPID_InputDeadZoneThr;
         // TURN: large error uses the normal TURN parameters; inside 20 deg uses the fine TURN segment.
         PID_Calculate_Positional(pid, error, 0);
+#if TURN_MIN_ANG_SPEED_ENABLED
+        // [angle-min-speed 2026-08-10] 死区内 (|error| < DeadZone) 最小角速度推进：
+        //   PID 死区把 Error 清零导致 Out=0 → 车停; 若尚未判到位 (solver 循环 |err| 仍 > 到位阈值)
+        //   会卡死到超时。死区内改输出 sign(锁存方向)*TURN_MIN_ANG_SPEED_RADPS 恒定角速度，
+        //   把车推到位阈值内；方向锁存避免死区内噪声翻转来回抖；|error| 被推出死区则清锁存恢复 PID。
+        if (pid->DeadZone > 0.0f && fabsf(error) < pid->DeadZone) {
+            if (s_turn_min_speed_dir == 0 && error != 0.0f) {
+                s_turn_min_speed_dir = (error > 0.0f) ? 1 : -1;
+            }
+            if (s_turn_min_speed_dir != 0) {
+                pid->Out = (float)s_turn_min_speed_dir * TURN_MIN_ANG_SPEED_RADPS;
+            }
+        } else {
+            s_turn_min_speed_dir = 0;
+        }
+#endif
     } else {
 #if MOTION_HEADING_FRAME_FIX_ENABLED
         pid = &s_motion_angle_hold_pid;
@@ -2900,6 +2925,8 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     int segment_profile_bucket = MOTION_BUCKET_NORMAL;
     int segment_profile_direction = MOTION_DIR_FORWARD_BACK;
     const MotionProfileConfig *segment_profile_cfg = RT_NULL;
+    MotionSCurvePlan segment_s_curve = {0};
+    float segment_s_curve_start_lead_m = 0.0f;
 #if MOTION_PROFILE_TRACE_ENABLED && RTT_LOG_ENABLED
     uint8_t motion_profile_trace_started = 0u;
     uint8_t motion_profile_trace_tail_logged = 0u;
@@ -2960,6 +2987,24 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     last_move_tick = start_tick;
     profile_state.start_x_cm = pose->x_cm;
     profile_state.start_y_cm = pose->y_cm;
+#if MOVE_ARRIVE_OVERSHOOT_ENABLED
+    // [overshoot 2026-08-10] 闭环目标点沿起点→目标方向偏移 POS_OVERSHOOT_CM：
+    //   S 曲线规划终点 = 原目标+POS_OVERSHOOT_CM → 车必然穿越原目标后才判到位
+    //   (REACHED 死区相对偏移目标判定)，最终停在过冲侧 目标+POS_OVERSHOOT_CM±POS_TOLERANCE
+    //   (当前两宏同值 → [目标, 目标+2×POS_OVERSHOOT_CM])。
+    //   起点即目标 (d_len≈0) 时不偏移，走下方 total_dist<=0 的 REACHED 分支。
+    //   segment_profile_bucket/方向/s_curve 全基于偏移后目标，仅多走 POS_OVERSHOOT_CM，无其他影响。
+    {
+        const float d_x = target_x - pose->x_cm;
+        const float d_y = target_y - pose->y_cm;
+        const float d_len = sqrtf(d_x * d_x + d_y * d_y);
+        if (d_len > 0.001f) {
+            const float ov = POS_OVERSHOOT_CM;
+            target_x += (d_x / d_len) * ov;
+            target_y += (d_y / d_len) * ov;
+        }
+    }
+#endif
     initial_dist_sq_cm = (target_x - pose->x_cm) * (target_x - pose->x_cm) +
                          (target_y - pose->y_cm) * (target_y - pose->y_cm);
     requested_profile_bucket = motion_profile_bucket_sanitize(g_motion_profile_bucket);
@@ -2972,6 +3017,25 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     profile_state.remain_dist_cm = profile_state.total_dist_cm;
     profile_state.profile_speed_limit = 0.0f;
     profile_state.valid = 1u;
+    if (profile_state.total_dist_cm <= 0.0f) {
+        result = MOVE_RESULT_REACHED;
+        goto exit_move_to_position;
+    }
+    if (!motion_s_curve_plan_init(&segment_s_curve,
+                                  segment_profile_cfg->v_max,
+                                  segment_profile_cfg->a_acc,
+                                  segment_profile_cfg->a_dec,
+                                  segment_profile_cfg->j_acc,
+                                  segment_profile_cfg->j_dec,
+                                  segment_profile_cfg->min_profile_distance,
+                                  profile_state.total_dist_cm / 100.0f)) {
+        LOG_I("ERROR: %s invalid S-curve profile\n", api_name);
+        result = MOVE_RESULT_ABORTED;
+        goto exit_move_to_position;
+    }
+    segment_s_curve_start_lead_m = motion_s_curve_accel_distance_for_speed(
+        &segment_s_curve,
+        segment_profile_cfg->a_acc * MOVE_OUTER_LOOP_DT_S);
 #if MOTION_PROFILE_TRACE_ENABLED && RTT_LOG_ENABLED
     motion_profile_trace_started = 1u;
     motion_profile_trace_control_bucket = segment_profile_bucket;
@@ -3078,7 +3142,10 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             g_pwa_move_delta_y_cm = pose->y_cm - profile_state.start_y_cm;
 #endif
             profile_state.profile_speed_limit =
-                motion_profile_speed_limit(segment_profile_cfg, traveled_cm, dist);
+                motion_s_curve_speed_limit(
+                    &segment_s_curve,
+                    traveled_cm / 100.0f + segment_s_curve_start_lead_m,
+                    dist / 100.0f);
 #if MOTION_PROFILE_TRACE_ENABLED && RTT_LOG_ENABLED
             motion_profile_trace_control_bucket = terminal_bucket;
             motion_profile_trace_kd_x1000 =
@@ -3108,6 +3175,9 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                                           ? g_pos_deadband_cm_short
                                           : (terminal_bucket == MOTION_BUCKET_LONG ? g_pos_deadband_cm_long : g_pos_deadband_cm_normal);
                 if (fabsf(err_x) < stop_dist_cm && fabsf(err_y) < stop_dist_cm) {
+#if MOVE_ARRIVE_BEEP_ENABLED
+                    buzzer_try_send(1);   /* 调试: 每段移动到位, 响一声 */
+#endif
                     result = MOVE_RESULT_REACHED;
                     break;
                 }
@@ -3196,10 +3266,11 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                     last_err_x = err_x;
                     last_err_y = err_y;
 
-                    // [P0-fix-1 2026-06-02 第五版] 分段 KP/KD 软切换 + 0.707cm 死区(=POS_TOLERANCE)
-                    //   三种桶 NORMAL/LONG/SHORT 各对应一个 deadband 宏, 当前值都 = 0.707 (跟 tolerance 一致).
-                    //   死区 < 0.707cm 时双轴都进死区 → v_x_g=v_y_g=0, 车物理停稳.
-                    //   死区 >= 0.707cm 走分段 KP/KD 软切换(连续衰减), 车缓慢滑入 tolerance 触发 REACHED.
+                    // [P0-fix-1 2026-06-02 第五版] 分段 KP/KD 软切换 + 死区(=POS_TOLERANCE)
+                    //   三种桶 NORMAL/LONG/SHORT 各对应一个 deadband 宏, 当前值都 = POS_TOLERANCE (❗EXCEPTION❗ 2026-08-10,
+                    //   原 0.707; 缩小配合 POS_OVERSHOOT_CM 偏移保证穿越原目标, 见 motion_parameter_defaults.h).
+                    //   死区 < POS_TOLERANCE 时双轴都进死区 → v_x_g=v_y_g=0, 车物理停稳.
+                    //   死区 >= POS_TOLERANCE 走分段 KP/KD 软切换(连续衰减), 车缓慢滑入 tolerance 触发 REACHED.
                     //   短段桶额外: KD 用 g_pos_kd_short (初值等于 POS_KD_SHORT) 抑制 angle 抖反馈.
                     {
                         float deadband_cm;
@@ -3302,6 +3373,22 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                         v_x_g = (v_x_g / v_mag) * profile_state.profile_speed_limit;
                         v_y_g = (v_y_g / v_mag) * profile_state.profile_speed_limit;
                         v_mag = profile_state.profile_speed_limit;
+                    }
+#endif
+
+#if POS_MIN_PUSH_ENABLED
+                    // [pos-min-push 2026-08-10] 位置环最小推进：死区外合成速度太小时，
+                    //   沿当前方向把速度提升到 POS_MIN_PUSH_CMPS，保证末端蠕动进死区判到位，
+                    //   避免"err 小 → v 小 → 轮子推不动 → 迟迟不到位"。
+                    //   进死区后 v 已清 0 (both_in_db) → v_push==0 不触发；
+                    //   REACHED 仍由死区判定 → 不破坏到位精度。
+                    {
+                        const float v_push = sqrtf(v_x_g * v_x_g + v_y_g * v_y_g);
+                        if (v_push > 0.0f && v_push < POS_MIN_PUSH_CMPS) {
+                            const float push_scale = POS_MIN_PUSH_CMPS / v_push;
+                            v_x_g *= push_scale;
+                            v_y_g *= push_scale;
+                        }
                     }
 #endif
 
@@ -3766,7 +3853,30 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 
 #if !VIS_GUIDE_POSTCHECK_ENABLED
 #if VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
-    if (s_visual_guide_action_state.skip_recheck_on_corner) {
+    uint8_t allow_corner_odom_bypass =
+        s_visual_guide_action_state.skip_recheck_on_corner;
+#if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED
+    if (allow_corner_odom_bypass &&
+        !visual_guide_odom_recheck_should_bypass(
+            &s_visual_guide_odom_recheck_policy,
+            1,
+            VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS)) {
+        allow_corner_odom_bypass = 0u;
+        LOG_I("[VIS_GUIDE] seg%d force stable ABS correction after %u pure-odom segments\n",
+              current_segment_index,
+              s_visual_guide_odom_recheck_policy.consecutive_odom_segments);
+    }
+#endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+    if (allow_corner_odom_bypass &&
+        !visual_guide_diagonal_recheck_should_bypass(
+            &s_visual_guide_diagonal_recheck_policy, 1)) {
+        allow_corner_odom_bypass = 0u;
+        LOG_I("[VIS_GUIDE] seg%d force stable ABS correction after diagonal move\n",
+              current_segment_index);
+    }
+#endif
+    if (allow_corner_odom_bypass) {
         /* 连续单格换向 run 链的后续 run（solver 已保证这是链内续段，链入口走
          * 正常判稳+ABS 锚定路径建立基准）。
          * 本 run 无需判稳等待、无需 ABS 锚定，直接从当前里程计 pose 出发，
@@ -3796,6 +3906,12 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             odom_seg_result = move_to_position_continuous(odom_target_x, odom_target_y);
             if (odom_seg_result != MOVE_RESULT_REACHED) {
                 rt_base_t level = rt_hw_interrupt_disable();
+#if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED
+                visual_guide_odom_recheck_reset(&s_visual_guide_odom_recheck_policy);
+#endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+                visual_guide_diagonal_recheck_reset(&s_visual_guide_diagonal_recheck_policy);
+#endif
                 visual_guide_action_reset_locked();
                 visual_guide_debug_clear_status_locked();
                 rt_hw_interrupt_enable(level);
@@ -3804,6 +3920,15 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             }
 
             rt_base_t level = rt_hw_interrupt_disable();
+#if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED
+            visual_guide_odom_recheck_record_bypass(&s_visual_guide_odom_recheck_policy);
+#endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+            if (s_visual_guide_action_state.is_diagonal_segment) {
+                visual_guide_diagonal_recheck_record_segment(
+                    &s_visual_guide_diagonal_recheck_policy);
+            }
+#endif
             visual_guide_no_new_abs_relax_reset_streak_locked();
             visual_guide_action_reset_locked();
             visual_guide_debug_clear_status_locked();
@@ -4151,6 +4276,18 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 
                 if (arrived) {
                     rt_base_t level = rt_hw_interrupt_disable();
+#if (VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED || VIS_GUIDE_DIAGONAL_RECHECK_ENABLED) && \
+    !VIS_GUIDE_POSTCHECK_ENABLED && \
+    VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+#if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED
+                    visual_guide_odom_recheck_record_visual_correction(
+                        &s_visual_guide_odom_recheck_policy);
+#endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+                    visual_guide_diagonal_recheck_reset(
+                        &s_visual_guide_diagonal_recheck_policy);
+#endif
+#endif
                     visual_guide_no_new_abs_relax_reset_streak_locked();
                     visual_guide_action_reset_locked();
                     visual_guide_debug_clear_status_locked();
@@ -4172,6 +4309,22 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             }
 
             pose_observer_reset(abs_x_cm, abs_y_cm, current_angle);
+#if (VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED || VIS_GUIDE_DIAGONAL_RECHECK_ENABLED) && \
+    !VIS_GUIDE_POSTCHECK_ENABLED && \
+    VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+            {
+                rt_base_t level = rt_hw_interrupt_disable();
+#if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED
+                visual_guide_odom_recheck_record_visual_correction(
+                    &s_visual_guide_odom_recheck_policy);
+#endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+                visual_guide_diagonal_recheck_reset(
+                    &s_visual_guide_diagonal_recheck_policy);
+#endif
+                rt_hw_interrupt_enable(level);
+            }
+#endif
             {
                 char abs_x_buf[12];
                 char abs_y_buf[12];
@@ -4210,6 +4363,16 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 s_last_move_result = seg_result;
                 return seg_result;
             }
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED && \
+    !VIS_GUIDE_POSTCHECK_ENABLED && \
+    VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+            if (s_visual_guide_action_state.is_diagonal_segment) {
+                rt_base_t level = rt_hw_interrupt_disable();
+                visual_guide_diagonal_recheck_record_segment(
+                    &s_visual_guide_diagonal_recheck_policy);
+                rt_hw_interrupt_enable(level);
+            }
+#endif
         }
 
         break;

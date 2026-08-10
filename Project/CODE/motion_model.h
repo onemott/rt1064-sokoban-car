@@ -156,8 +156,9 @@ extern "C" {
 //   Y_KP/Y_KD: 默认跟主轴共享 POS_KP/POS_KD, 用户可改成独立值 (例如想让副轴更激进拉回)
 //   Y_VEL_CLAMP: 副轴 v_y 独立限幅, 防止 Y 跳变 (observer 量测更新 / 编码器尖刺) 时 v_y 爆炸
 //                推荐范围 0.2-0.4 m/s, 默认 0.3 m/s
-//   Y_DEADBAND_CM: 副轴死区, 0=严格锁 (任何漂移都响应), 0.7=容忍噪声 (跟主轴死区一致)
-//                  [2026-06-03 审查修复 A1] 默认 0.7cm (POS_DEADBAND_CM_NORMAL) 修车到位抖
+//   Y_DEADBAND_CM: 副轴死区, 0=严格锁 (任何漂移都响应), 0.35=容忍噪声 (跟主轴死区一致)
+//                  [2026-06-03 审查修复 A1] 历史默认 0.7cm (POS_DEADBAND_CM_NORMAL) 修车到位抖；
+//                  [overshoot 2026-08-10] 当前随主轴 deadband 宏值 (❗EXCEPTION❗, 见 motion_parameter_defaults.h)
 //                  (0.0f 时 y_in_db 永远 false, both_in_db 不触发, 副轴 err=0 但 d_err_y 仍可能输出 v_y 抖动)
 #define INNER_PD_Y_KP            (POS_KP)
 #define INNER_PD_Y_KD            (POS_KD)
@@ -232,7 +233,9 @@ extern float g_brake_acc_boost_angular;
 // SECTION 4: Position Loop
 // ----------------------------------------------------------------------------
 // NORMAL/DUCT 位置环默认值统一见 motion_parameter_defaults.h；POS_* 为 NORMAL 兼容别名。
-#define POS_TOLERANCE (0.707f)  // 到位容差(cm)：约合半格对角线
+/* 到位容差 POS_TOLERANCE、过冲偏移 POS_OVERSHOOT_CM、末端最小推进 POS_MIN_PUSH_CMPS
+ * 的数值定义见 motion_parameter_defaults.h（NORMAL/DUCT 分区 + MOTION_ACTIVE_* active alias）；
+ * 结构开关 POS_MIN_PUSH_ENABLED / MOVE_ARRIVE_OVERSHOOT_ENABLED 见 project_compile_switches.h。 */
 #define CALIB_POS_KP (0.01f)
 
 
@@ -252,7 +255,7 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_SEGMENT_SCALE_3       (1.0f)  // 第3段及兜底默认沿用最后一个显式配置
 #define VIS_GUIDE_FALLBACK_SHORT_DISTANCE_MAX_GRID (2.0f) // 无离散1/2格分类时的首次有效ABS欧氏距离阈值(格)
 #define VIS_GUIDE_SHORT_SEGMENT_SCALE_1 (1.1) // 欧式短距离兜底第1段
-#define VIS_GUIDE_SOLVER_ONE_GRID_MOVE_SEGMENT_SCALE_1         (1.1)// 求解器离散MOVE恰好1格的第1段；数值由用户板测修改
+#define VIS_GUIDE_SOLVER_ONE_GRID_MOVE_SEGMENT_SCALE_1         (1.0)// 求解器离散MOVE恰好1格的第1段；数值由用户板测修改
 #define VIS_GUIDE_SOLVER_ONE_GRID_PUSH_EXPLODE_SEGMENT_SCALE_1 (1.0) // 求解器离散PUSH/EXPLODE恰好1格的第1段；数值由用户板测修改
 #define VIS_GUIDE_SOLVER_TWO_GRID_MOVE_SEGMENT_SCALE_1         (1.05) // 求解器离散MOVE恰好2格的第1段；数值由用户板测修改
 #define VIS_GUIDE_SOLVER_TWO_GRID_PUSH_EXPLODE_SEGMENT_SCALE_1 (1.0) // 求解器离散PUSH/EXPLODE恰好2格的第1段；数值由用户板测修改
@@ -262,7 +265,7 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_SEGMENT_ARRIVAL_2    (0.10f) // 第2段到位+轴锁释放阈值(格)
 #define VIS_GUIDE_SEGMENT_ARRIVAL_3    (0.10f) // 第3段及兜底到位+轴锁释放阈值(格)
 #define VIS_GUIDE_POSTCHECK_WAIT_NEW_FRAME_MS (5000u) // 段结束后等待新 ABS 帧的最长时长
-#define VIS_GUIDE_POSTCHECK_STABLE_WINDOW_MS  (400u) // 停稳复检窗口时长
+#define VIS_GUIDE_POSTCHECK_STABLE_WINDOW_MS  (200u) // 停稳复检窗口时长
 #define VIS_GUIDE_POSTCHECK_REQUIRED_HITS     (1u)   // 判定“到位”所需的连续命中帧数
 #define VIS_GUIDE_POSTCHECK_MAX_SAMPLES       (10u)   // 稳定窗口内最多采样的新帧数
 #define VIS_GUIDE_POSTCHECK_JUMP_MAX_GRID     (3.50f) // 仅用于拦截明显离群样本的单轴大跳变
@@ -295,7 +298,7 @@ extern float g_brake_acc_boost_angular;
 //   显式 SHORT 请求始终保持 SHORT；NORMAL/LONG 的独立小范围纠偏段从入口起用 SHORT。
 //   长物理段一旦锁存 NORMAL/LONG，进入末端 40cm 后不再切换速度 cell。
 //   阶段一仍允许末端 terminal bucket 选择 KD/deadband 与视觉复位兼容状态，
-//   但 terminal bucket 不参与 motion_profile_speed_limit() 的 cfg 选择。
+//   但 terminal bucket 不参与 motion_s_curve_speed_limit() 的 cfg 选择。
 //   修改本宏会同时改变离散入口和物理段入口边界，调参前必须分别核对。
 #define SHORT_BUCKET_EUCLID_MAX_GRID_SQ  (4)
 
@@ -342,11 +345,14 @@ void motion_clear_segment_profile(void);
 // --- Grid Motion ---
 
 
-// [P0-fix-1 2026-06-02 第五版] 死区直接 = POS_TOLERANCE (0.707cm)
+// [P0-fix-1 2026-06-02 第五版] 死区直接 = POS_TOLERANCE (当时 0.707cm)
 //   用户提议: 死区跟 tolerance 一致, 单一阈值, 逻辑统一.
 //   死区范围 0.707cm 比之前 0.4/0.6cm 更宽, 控制律归零区更大, 震荡概率更低.
 //   短段精度 = tolerance = 0.707cm, 直接是设计目标, 没有"deadband 0.4 vs tolerance 0.707"的余量.
 //   三种桶 NORMAL/LONG/SHORT 各一个宏, 显式区分(虽然当前值都 = tolerance).
+//   [overshoot 2026-08-10] 当前死区已从 0.707 缩到 POS_TOLERANCE (❗EXCEPTION❗, 见 motion_parameter_defaults.h)：
+//     配合 POS_OVERSHOOT_CM (当前 == POS_TOLERANCE) 让落点 = 目标+POS_OVERSHOOT_CM±POS_TOLERANCE
+//     = [目标, 目标+2×POS_OVERSHOOT_CM], 车必然穿越原目标.
 
 // [P0-fix-2 2026-06-02 替代方案] 分段 KP/KD 增益
 //   背景: 位姿估计滞后 0.3-0.5cm + KP=0.22 组合导致接近 0.7cm tolerance 时容易擦边死锁.
@@ -543,9 +549,11 @@ typedef struct {
 
 typedef struct {
     float v_max;                  // 巡航速度上限(m/s)
-    float a_acc;                  // 起步加速度上限(m/s^2)
-    float a_dec;                  // 末端减速度上限(m/s^2)
-    float min_profile_distance;   // 启用完整梯形约束的最小段长(cm)
+    float a_acc;                  // S 曲线起步峰值加速度(m/s^2)
+    float a_dec;                  // S 曲线末端峰值减速度(m/s^2)
+    float min_profile_distance;   // 启用 S 曲线起步约束的最小段长(cm)
+    float j_acc;                  // S 曲线起步 jerk(m/s^3)，可独立调节
+    float j_dec;                  // S 曲线末端 jerk(m/s^3)，可独立调节
 } MotionProfileConfig;
 
 extern MotionProfileConfig g_profile_grid[3][2];
@@ -625,6 +633,9 @@ typedef struct {
     uint8_t allow_corner_keep_speed;
     uint8_t solver_planned_action_steps; // 当前动作补偿前的离散曼哈顿格数；0=零格或非求解器入口
     uint8_t solver_action_class; // VisualGuideSolverActionClass；PUSH与EXPLODE共用一类
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+    uint8_t is_diagonal_segment; // 斜向 MOVE 成功后挂起下一段视觉复检
+#endif
 } MoveSegmentPreview;
 
 // 位姿观测器编译期开关（独立控制观测器基础设施）：

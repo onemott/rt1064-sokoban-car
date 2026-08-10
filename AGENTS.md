@@ -72,6 +72,15 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 - 罚时 **30 秒/箱**;< 50% 完成**无效成绩**
 - 比赛时间 = 出发 → **回发车区**
 
+### 3.1 测试用例中立性与识别逻辑审计
+
+- 生产代码不得读取、识别或适配测试名称、地图名称、fixture ID、选定用例集合、执行顺序、重复次数、期望路径/哈希、固定物体顺序、固定坐标、录制动作序列、基准值或历史耗时，以改变排序、剪枝、缓存、模式选择或执行路径。
+- 禁止测试专用分支、fixture hook、用例专用编译开关/global、预计算答案表、固定因果链和依赖执行顺序的 warm cache。生产决策只能依赖当前地图、当前物理/识别状态和通用领域规则，并对未见过的合法输入成立。
+- 测试可以断言通用正确性、安全不变量、统一资源预算、可重复性和数据驱动回归指标；不得要求某个地图使用固定操作顺序、完整路径、动作序列或事件坐标。
+- 识别故障不得只修暴露问题的地图。必须审计完整链路：候选生成、物理观察前置条件、对象选择与评分、结果接收、状态提交、去重/重试、闭包交互和失败退出。
+- 识别修复只能依赖当前输入、物理状态、传感器结果和通用几何/规则，不得匹配地图 ID、固定对象、坐标、录制序列或期望结果；应保留无关运动、规划参数和既有闭包语义。
+- 每次识别修复都要验证定向复现，以及从当前 registry 一次随机选定并固定记录的额外样本；失败后不得重抽。验证通用识别/安全不变量和相关非回归行为，单图通过不等于问题已解决。
+
 ---
 
 ## 4. 工作约定(跟用户合作的默认)
@@ -135,7 +144,7 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 
 - **`g_profile_normal_move` 和 `g_profile_long_push` 是同一组数**(motion_model.c:263 vs 270)。头文件 motion_model.h:635 注释的 `(a_acc=6)` 是**过时注释**,实测 `a_acc=8.0`。
 - **bucket 实际只有两档有效**:NORMAL/LONG 两者等价,SHORT(v_max=0.7) 是唯一真差异档。
-- **真正控制"起步冲不冲"的旋钮是 `MAX_ACC_LINEAR` (motion_model.h:96,当前=15.0)**,不是 profile 的 `a_acc`。profile 的 `a_acc` 只影响 `motion_profile_speed_limit` 算出来的曲线斜率;最终喂给电机的 `last_body_vx/vy` 是被 `apply_ramp(target, current, MAX_ACC_LINEAR, 5ms)` 二次平滑。
+- **外层 profile 已于 2026-08-08 改为距离闭环限 jerk S 曲线**。每个 `g_profile_grid[3][2]` cell 均有独立 `j_acc/j_dec`；`a_acc/a_dec` 仍是峰值加/减速度，jerk 只改变达到峰值的快慢，不允许突破峰值。默认 jerk 用原公式 `a²/v_max` 初始化，PWA combo 27/28/29 可分别调整 NORMAL/LONG/SHORT 两轴 jerk；最终 `last_body_vx/vy` 仍被 5ms `apply_ramp` 二次保护/平滑。
 - **Pure Pursuit 链已删除**：不再存在 `PP_ENABLED`、PP 运动模式、PP shell 命令或求解器分派；比赛动作唯一进入 `execute_plan_step_by_step()`。
 - **`SPEED_CC_DISABLE_STRAIGHT_THRESH=0.10f`**(speed_control.c:61/457):直行时(`|body_vy|<0.1`) CC=0,平移时 CC=0.25,4轮被对角线对强制同步。**这只是为了稳定, 不会让平移比直行快**。
 
@@ -151,13 +160,14 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 - NORMAL: `NORMAL_POS_KP_DEFAULT = -0.31f`
 - DUCT: `DUCT_POS_KP_DEFAULT = -0.30f`
 - 两套 `POS_KD = -0.05f`，`POS_KD_SHORT = -0.01f`
-- 两套 NORMAL/LONG/SHORT deadband 都为 `0.707f`
+- 两套 NORMAL/LONG/SHORT deadband 都为 `0.35f`（[overshoot 2026-08-10] 原 0.707 已调回 0.35，❗EXCEPTION❗ 用户给定值；配合 `POS_OVERSHOOT_CM`（当前 == `POS_TOLERANCE`）让平移落点 = 目标+POS_OVERSHOOT_CM±POS_TOLERANCE，车必然穿越原目标）
 - 两套 KP/KD taper scale 都为 `1.0f`，当前分段倍率不衰减
+- 到位穿越过冲/末端推进相关**数值参数统一集中在 `motion_parameter_defaults.h`**（NORMAL/DUCT 分区 + `MOTION_ACTIVE_*` alias）：`POS_OVERSHOOT_CM`/`POS_MIN_PUSH_CMPS`/`TURN_OVERSHOOT_DEG`/`TURN_ARRIVAL_THRESHOLD_DEG`/`TURN_MIN_ANG_SPEED_RADPS`（`POS_TOLERANCE` = active deadband）；**结构开关集中在 `project_compile_switches.h`**：`MOVE_ARRIVE_OVERSHOOT_ENABLED`/`POS_MIN_PUSH_ENABLED`/`TURN_MIN_ANG_SPEED_ENABLED`。旋转到位阈值 `TURN_ARRIVAL_THRESHOLD_DEG` 已 0.1°→0.05°（❗EXCEPTION❗），旋转落点 = 目标+TURN_OVERSHOOT_DEG±TURN_ARRIVAL_THRESHOLD_DEG（当前两宏同值 → [目标, 目标+0.1°]）
 
 → NORMAL/LONG 使用 `POS_KD=-0.05f`，SHORT 使用 `POS_KD_SHORT=-0.01f`；不能再沿用
 “三档 PD 完全一致”或“SHORT KD 增强”的旧结论。
 
-→ 完整双参数组合范围还包括 6 格 profile、HOLD/TURN/TURN Fine、ramp/刹车、BODY
+→ 完整双参数组合范围还包括 6 格五参数 profile (`v_max/a_acc/a_dec/j_acc/j_dec`)、HOLD/TURN/TURN Fine、ramp/刹车、BODY
 correction/直线偏置和四向四轮速度 PID/bias/FF/CC/static FF；全部在同一头文件按
 NORMAL、DUCT 分区，末尾 active alias 由 `MOTION_PARAMETER_VARIANT` 编译期选择。
 
@@ -240,7 +250,7 @@ Keil target define、旧注释、旧提交或 `motion_model.h/.c` 的历史位�
 - **状态 (2026-06-11)**: ✅ **已实施 — 方案B 6档-profile**, commit `2807897`。
   - motion_model.h 加 `MOTION_DIR_*` + `LATERAL_V_SCALE/A_SCALE` (默认 1.0 = 零行为变化)
   - motion_model.c 加 `g_profile_grid[3][2]` + `pick_profile_cfg_grid(bucket, direction)` 新 API + 老 API 保留 wrapper
-  - 调用链: `solver 切 bucket/direction` → `move_to_position_internal` 取 `profile_cfg` → `motion_profile_speed_limit` → `profile_state.profile_speed_limit` → `joystick_vel.vx/vy` 二次截幅 → 5ms ISR `apply_ramp` → 4 轮 RPM → PID → PWM
+  - 调用链: `solver 切 bucket/direction` → `move_to_position_internal` 取 `profile_cfg` 并生成 `MotionSCurvePlan` → `motion_s_curve_speed_limit` → `profile_state.profile_speed_limit` → `joystick_vel.vx/vy` 二次截幅 → 5ms ISR `apply_ramp` → 4 轮 RPM → PID → PWM
   - 行为保证: `LATERAL_*_SCALE = 1.0` 时横向 cfg = 纵向 cfg (数字一字不差), 编译后行为完全等价现状
   - 已知旁路: `move_omnidirectional / move_forward_backward / move_sideways / spin / move_arc` 5 个手动控制函数直接写 `joystick_vel`, 不经 profile 限速. 影响: 仅手动模式 (摇杆 / WiFi), 比赛求解器路径不受影响. 注释已在 motion_model.c:2672-2681 标记, 未来引入手动模式比赛时需手动接入.
   - 调参: 用户刷板改 `LATERAL_V_SCALE = 1.30` (推荐起步), agent 不动值.
@@ -382,10 +392,11 @@ cd D:\Desktop\RTT1064V8\rt1064-sokoban-car\phone-debugger
 ## 6. 关键文档(按重要性)
 
 1. [`docs/competition-brief.md`](docs/competition-brief.md) — **比赛说明**(必读)
-2. [`CHANGELOG.md`](CHANGELOG.md) — 重要里程碑
-3. [`docs/rt1064-high-speed-memory.md`](docs/rt1064-high-speed-memory.md) — RT1064 高速内存说明
-4. [`docs/plans/`](docs/plans/) — 历史方案/计划
-5. [`docs/实验日志/`](docs/实验日志/) — 构建、烧录、串口与批量实验归档
+2. [`docs/plans/2026-08-08-path-planning-next-ai-handoff.md`](docs/plans/2026-08-08-path-planning-next-ai-handoff.md) — **当前路径规划优化交接(必读)**
+3. [`CHANGELOG.md`](CHANGELOG.md) — 重要里程碑
+4. [`docs/rt1064-high-speed-memory.md`](docs/rt1064-high-speed-memory.md) — RT1064 高速内存说明
+5. [`docs/plans/`](docs/plans/) — 历史方案/计划
+6. [`docs/实验日志/`](docs/实验日志/) — 构建、烧录、串口与批量实验归档
 
 ---
 

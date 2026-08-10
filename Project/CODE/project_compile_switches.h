@@ -107,6 +107,117 @@
 #error "VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED 只支持 0 或 1。"
 #endif
 
+/* 连续纯里程计转折段的停稳视觉矫正门控。
+ *   0 = 关闭：所有 allow_corner_keep_speed 段继续按原逻辑走纯里程计旁路。
+ *   1 = 开启：连续纯里程计旁路达到上限后，下一段改走现有段前 ABS 判稳和
+ *       observer 重锚路径；实际取得视觉锚点后重新开始计数。
+ *
+ * 仅在 VIS_GUIDE_POSTCHECK_ENABLED=0 且转折旁路开启时参与编译。
+ *
+ * 状态机（visual_guide_odom_recheck_policy.h）运作方式：
+ *   - 每成功走完一段纯里程计旁路，consecutive_odom_segments 计数 +1；
+ *   - 下一段若计数已 ≥ VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS（上限），
+ *     不再旁路，强制改走段前 ABS 判稳 + observer 重锚（日志打印
+ *     "force stable ABS correction after %u pure-odom segments"），
+ *     避免绕箱链上的里程计误差无限累积；
+ *   - 以下任一情况清零计数并重新开始：实际取得视觉锚点（视觉矫正成功）、
+ *     移动失败/取消、新任务（motion_cancel_clear）。
+ */
+#ifdef VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED
+#error "VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED  (1)
+
+#if (VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED != 0) && \
+    (VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED != 1)
+#error "VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 允许连续走纯里程计旁路的段数上限：达到上限后，第 (上限+1) 段强制
+ * 走段前 ABS 停稳 + observer 重锚。与 VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+ * 分工：本宏管"连续旁路的总次数上限"，后者管"斜向 MOVE 后的下一段必检"，
+ * 二者最终都落在 allow_corner_odom_bypass 门控上。 */
+#ifdef VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS
+#error "VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS  (3u)
+
+#if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED && \
+    (VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS < 1u)
+#error "VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS 开启时必须至少为 1。"
+#endif
+
+/* 斜线 MOVE 段完成后的下一段强制视觉停稳矫正。
+ *   0 = 关闭：不编译斜线专用状态、判断和日志，保持原有旁路行为。
+ *   1 = 开启：仅当当前物理段是 MOVE 且同时有行/列位移时，在该段完成后
+ *       阻止下一段的纯里程计转折旁路，复用既有段前 ABS 停稳等待与 observer 重锚。
+ *       PUSH/EXPLODE、轴向 MOVE、规划融合和运动参数均不参与该判断。
+ *  该功能依赖 VIS_GUIDE_POSTCHECK_ENABLED=0 且
+ *  VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED=1；依赖条件不满足时不改变既有后检链路。 */
+#ifdef VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+#error "VIS_GUIDE_DIAGONAL_RECHECK_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VIS_GUIDE_DIAGONAL_RECHECK_ENABLED  (1)
+
+#if (VIS_GUIDE_DIAGONAL_RECHECK_ENABLED != 0) && \
+    (VIS_GUIDE_DIAGONAL_RECHECK_ENABLED != 1)
+#error "VIS_GUIDE_DIAGONAL_RECHECK_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 每次发车交接后的首个真实计划执行前，先把当前物理位姿对齐到最近整数格中心。
+ *   0 = 关闭：不编译 pending 状态、对齐分支和日志，保持原首段执行流程。
+ *   1 = 开启：有效地图交接后挂起一次；非 dry-run 的首个执行计划先按当前
+ *       observer 位姿投影最近整数格，确认它与地图 player 格一致后走现有
+ *       move_to_grid() 到格心。成功后才清 pending 并继续原第一段；失败则原地
+ *       返回 Move failed，不执行第一段。后续计划、PUSH、规划和参数不受影响。 */
+#ifdef START_ZONE_INTEGER_GRID_ALIGN_ENABLED
+#error "START_ZONE_INTEGER_GRID_ALIGN_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define START_ZONE_INTEGER_GRID_ALIGN_ENABLED  (1)
+
+#if (START_ZONE_INTEGER_GRID_ALIGN_ENABLED != 0) && \
+    (START_ZONE_INTEGER_GRID_ALIGN_ENABLED != 1)
+#error "START_ZONE_INTEGER_GRID_ALIGN_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 发车后第一个箱子原地旋转 N 圈实验总开关。
+ *   0 = 关闭：不编译旋转分支、pending 状态与专用计算，行为与现状完全一致。
+ *   1 = 开启：小车从发车区出发、经发车交接接受有效地图后，移动到第一个箱子
+ *       （首次观察位）时，先原地旋转 EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS 圈，
+ *       再继续原有观察转向与识别链路。
+ *
+ * 旋转速度对齐要求：每圈拆成 4 个 +90° 虚拟航向步，逐段复用观察阶段的
+ * turn_to_angle()（同一 TURN 角度环、ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT 限幅、
+ * TURN_ARRIVAL_THRESHOLD_DEG 到位阈值），因此旋转速度与正式执行任务链路中
+ * 观察阶段触发的旋转完全一致，不引入第二套旋转参数。
+ *
+ * 触发时机：发车交接接受有效地图后挂起一次；首次非 dry-run 观察转向
+ * （execute_observation_turn）消费。仅 Semantic/观察链路存在观察转向；
+ * Classic 模式地图自带 ID 不观察，本实验自然不触发。下一轮交接清理旧状态。
+ */
+#ifdef EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
+#error "EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED  (0)
+
+#if (EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED != 0) && \
+    (EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED != 1)
+#error "EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 发车后第一个箱子原地旋转圈数（N 圈）。
+ * 仅在本实验总开关 EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED=1 时参与编译。
+ * 独立宏便于单独调 N，不碰旋转速度相关参数。 */
+#ifdef EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS
+#error "EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS  (5u)
+
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED && \
+    (EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS < 1u)
+#error "EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS 开启时必须至少为 1。"
+#endif
+
 /* 多格推箱换向 run 也走纯 odom 旁路（孤立旁路段）总开关。
  *  0 = 关闭：多格推箱换向 run（移动 2/3 格仍换向）走原有主循环（判稳+ABS 锚定），
  *      只有单格换向 run 走纯 odom 旁路。
@@ -128,10 +239,10 @@
 #endif
 
 /* 仅在 VIS_GUIDE_POSTCHECK_ENABLED=0 时生效的段前视觉 ABS 判稳策略。
- *   0 = 有界等待：最多等待 1500ms；视觉坐标未稳定时，使用当前可用 ABS
- *       继续原视觉锚定和里程计移动链。
- *   1 = 无限等待：取消 1500ms 截止；一直等待新序号 ABS 坐标连续稳定，
- *       判稳后才进行视觉锚定和里程计移动。
+ *   0 = 有界等待：最多等待 VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS；视觉坐标
+ *       未稳定时，使用当前可用 ABS 继续原视觉锚定和里程计移动链。
+ *   1 = 无限等待：取消 VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS 截止；一直等待新序号
+ *       ABS 坐标连续稳定，判稳后才进行视觉锚定和里程计移动。
  *
  * VIS_GUIDE_POSTCHECK_ENABLED=1 时，段前等待实现整体不参与编译，本宏不改变
  * 原段前视觉引导或完整段后 ABS 复检链。
@@ -148,11 +259,12 @@
 
 /* 安全任意角 MOVE 路径选择总开关。
  *  0 = 关闭：保留既有轴向低转折 BFS 与 U/D/L/R 分段执行链。
- *  1 = 开启：连续 MOVE run 统一走动态可见图；先比较转折数，再比较物理距离，最后
- *      比较段数。墙、active box、bomb 都进入同一矩形扫掠包络，禁止穿越和斜向
- *      擦角；PUSH/EXPLODE 后按新占用继续规划。目标贴障碍时强制保留“安全接近格 +
- *      最后一格轴向”边界，待观察点同样是不可跨越的动作边界。执行仍复用现有视觉
- *      引导与位置环，不增加方向参数或另一套运动底层。
+ *  1 = 开启：连续 MOVE run 统一走动态可见图；依次比较转折数、物理距离、物理段数
+ *      和 waypoint 数。墙、active box、bomb 都进入同一矩形扫掠包络，禁止穿越和
+ *      斜向擦角；PUSH/EXPLODE 后按新占用继续规划。目标贴障碍时仍以“安全接近格 +
+ *      最后一格轴向”证明终端安全；同向完整扫掠安全时连续通过接近格，否则保留硬
+ *      停车。待观察点始终是不可跨越的动作边界。执行仍复用现有视觉引导与位置环，
+ *      不增加方向参数或另一套运动底层。
  *
  * 这是结构性执行路径开关，不改变任何运动参数/系数；关闭态把新增分支从编译边界剔除。
  */
@@ -178,6 +290,23 @@
 
 #if (DRIVER_CURRENT_ADC_ENABLED != 0) && (DRIVER_CURRENT_ADC_ENABLED != 1)
 #error "DRIVER_CURRENT_ADC_ENABLED 只支持 0 或 1。"
+#endif
+
+/* KEY2 模拟发送物体+数字模型识别请求总开关。
+ *   0 = 关闭：KEY2 保持现有涵道风扇 toggle 行为，编译剔除请求分支（零运行开销）。
+ *   1 = 开启：按 KEY2 时依次调用 openmv_request_object_identification()（UART5 物体）
+ *       与 openmv_request_digit_identification()（UART4 数字），并在 IPS 显示
+ *       "request Both"，用于板上模拟手动触发模型识别请求。
+ *
+ * 这是结构性执行路径开关，不改变运动参数/系数；关闭态不改变现有 KEY2 行为。
+ */
+#ifdef KEY2_MODEL_REQ_ENABLED
+#error "KEY2_MODEL_REQ_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define KEY2_MODEL_REQ_ENABLED  (0)
+
+#if (KEY2_MODEL_REQ_ENABLED != 0) && (KEY2_MODEL_REQ_ENABLED != 1)
+#error "KEY2_MODEL_REQ_ENABLED 只支持 0 或 1。"
 #endif
 
 /* Classic 执行失败 IPS_phone 诊断总开关。
@@ -248,6 +377,86 @@
 #error "IPS200PRO_ALARM_ONLY_ENABLED 与 PWA_ENABLED 不能同时为 1。"
 #endif
 
+/* 模型请求蜂鸣提示总开关 (调试用, 临时)。
+ *   0 = 编译删除: 发送物体/数字模型首次请求时不响蜂鸣, 零运行开销。
+ *   1 = 每次进入物体/数字模型识别请求 (openmv_request_object_identification /
+ *       openmv_request_digit_identification, 即每次观测发起首次 REQ:ID) 时
+ *       buzzer_try_send(1) 响一声。omvmap 后台周期重发 (每 ~100ms 的 REQ:ID)
+ *       不响, 避免模型响应慢时连续噪声。
+ *
+ * 这是结构性代码路径开关, 不是调参入口。正式比赛可置 0, 关闭后编译剔除。
+ */
+#ifdef MODEL_REQ_BEEP_ENABLED
+#error "MODEL_REQ_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define MODEL_REQ_BEEP_ENABLED  (1)
+
+#if (MODEL_REQ_BEEP_ENABLED != 0) && (MODEL_REQ_BEEP_ENABLED != 1)
+#error "MODEL_REQ_BEEP_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 每段移动到位蜂鸣提示总开关 (调试用, 临时)。
+ *   0 = 编译删除: 每段移动到位时不响蜂鸣, 零运行开销。
+ *   1 = 每段移动 (move_to_position_internal 死区 REACHED) 到位时 buzzer_try_send(1)
+ *       响一声, 用于板上听声确认"这一段确实走完了"。所有求解器移动
+ *       (Classic/Semantic/Bomb 的 execute_plan_step_by_step 及各 move_to_* 入口)
+ *       都汇聚到这一处 REACHED 分支, 一次到位 = 一声。
+ *
+ * 这是结构性代码路径开关, 不是调参入口。正式比赛可置 0, 关闭后编译剔除。
+ */
+#ifdef MOVE_ARRIVE_BEEP_ENABLED
+#error "MOVE_ARRIVE_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define MOVE_ARRIVE_BEEP_ENABLED  (1)
+
+#if (MOVE_ARRIVE_BEEP_ENABLED != 0) && (MOVE_ARRIVE_BEEP_ENABLED != 1)
+#error "MOVE_ARRIVE_BEEP_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 到位穿越过冲总开关。
+ *   0 = 关闭：到位判定维持"双轴进死区(±POS_TOLERANCE)"，车通常停在目标前(欠冲侧)。
+ *   1 = 开启：平移段闭环目标点沿移动方向偏移 POS_OVERSHOOT_CM，旋转段目标角
+ *       沿旋转方向偏移 TURN_OVERSHOOT_DEG —— 车必然穿越原目标后才判到位，
+ *       停在目标后过冲侧 (落点 = 目标 + 偏移量 ± 到位阈值)。
+ *
+ * 只改目标点，不动死区判定/位置环/S 曲线结构；过冲量由偏移值精确决定，
+ * 不依赖穿越瞬间速度。默认开 (1)，正式调参可关或直接改偏移值。
+ */
+#ifdef MOVE_ARRIVE_OVERSHOOT_ENABLED
+#error "MOVE_ARRIVE_OVERSHOOT_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define MOVE_ARRIVE_OVERSHOOT_ENABLED  (1)
+
+#if (MOVE_ARRIVE_OVERSHOOT_ENABLED != 0) && (MOVE_ARRIVE_OVERSHOOT_ENABLED != 1)
+#error "MOVE_ARRIVE_OVERSHOOT_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 位置环末端最小推进总开关 (数值 POS_MIN_PUSH_CMPS 在 motion_parameter_defaults.h)。
+ *   0 = 关闭：位置环死区外末端速度 = err×kp, 速度过小时轮子可能因静摩擦推不动。
+ *   1 = 开启：死区外合成速度低于 POS_MIN_PUSH_CMPS 时沿方向提升到最小推进, 蠕动进死区判到位。
+ *   结构性代码路径开关, 非调参入口。 */
+#ifdef POS_MIN_PUSH_ENABLED
+#error "POS_MIN_PUSH_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define POS_MIN_PUSH_ENABLED  (1)
+
+#if (POS_MIN_PUSH_ENABLED != 0) && (POS_MIN_PUSH_ENABLED != 1)
+#error "POS_MIN_PUSH_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 旋转死区最小角速度推进总开关 (数值 TURN_MIN_ANG_SPEED_RADPS 在 motion_parameter_defaults.h)。
+ *   0 = 关闭：TURN 角度环死区 (0.2°) 内 PID Error 清零 → Out=0, 若 |err| 仍 > 到位阈值会卡死。
+ *   1 = 开启：死区内输出 sign(锁存方向)×TURN_MIN_ANG_SPEED_RADPS, 把车推到位阈值内判到位。
+ *   结构性代码路径开关, 非调参入口。 */
+#ifdef TURN_MIN_ANG_SPEED_ENABLED
+#error "TURN_MIN_ANG_SPEED_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define TURN_MIN_ANG_SPEED_ENABLED  (1)
+
+#if (TURN_MIN_ANG_SPEED_ENABLED != 0) && (TURN_MIN_ANG_SPEED_ENABLED != 1)
+#error "TURN_MIN_ANG_SPEED_ENABLED 只支持 0 或 1。"
+#endif
+
 /* 加速度里程计总开关。
  *   0 = 不在 IMU PIT 中读取加速度计, 运动层加速度里程计保持 0。
  *   1 = 当前有效 IMU 源每 1ms 读取 acc_x/acc_y, 更新 motion_model 公共加速度里程计。
@@ -309,6 +518,6 @@
 #ifdef WHEEL_SPEED_MT_ENABLED
 #error "WHEEL_SPEED_MT_ENABLED 唯一真源必须保留在 project_compile_switches.h。"
 #endif
-#define WHEEL_SPEED_MT_ENABLED  (1)
+#define WHEEL_SPEED_MT_ENABLED  (0)
 
 #endif /* _PROJECT_COMPILE_SWITCHES_H_ */

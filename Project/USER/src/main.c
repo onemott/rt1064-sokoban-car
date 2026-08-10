@@ -7,7 +7,7 @@ typedef char body_straight_bias_requires_pid_tuning_mode_none[
     (PID_TUNING_SELECTED_MODE == PID_TUNING_MODE_NONE) ? 1 : -1];
 #endif
 
-//这是我的0425版本的工程标记！--0705--15:56
+//这是的工程标记！--0809-
 void sokoban_run_demo(void);
 volatile int temp_angle = 0, temp_speed = 0;
 
@@ -1172,21 +1172,19 @@ void main(void)
         }
         else if(rt_sem_trytake(key2_sem) == RT_EOK)
         {
+#if KEY2_MODEL_REQ_ENABLED
+            // KEY2: 模拟发送物体+数字模型识别请求 (预编译开关 KEY2_MODEL_REQ_ENABLED)
+            openmv_request_object_identification();
+            openmv_request_digit_identification();
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "request Both");
+            buzzer_try_send(1);
+#else
             // KEY2: 涵道风扇开关 toggle (上电默认关, 发车前按一次开启, 再按一次关闭)
             //   起步瞬间涵道已在作用, 两全其美: 既按需开启, 又保证发车即有下压力.
-            // 原功能 (请求摄像头识别物体+数字) 已注释保留, 如需恢复取消下方注释:
-            // #if PHOTO_RELAY_ENABLED
-            //     uart_putchar(USART_4, 's');
-            //     buzzer_try_send(1);
-            // #else
-            //     openmv_request_object_identification();
-            //     openmv_request_digit_identification();
-            //     ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "request Both");
-            //     buzzer_try_send(1);
-            // #endif
             int armed = duct_fan_toggle();
             LOG_I("[DUCT_FAN] KEY2 toggle -> %s\r\n", armed ? "ARMED (on)" : "DISARMED (off)");
             buzzer_try_send(1);
+#endif
         }
         else if(rt_sem_trytake(key3_sem) == RT_EOK)
         {
