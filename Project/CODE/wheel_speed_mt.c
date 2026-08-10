@@ -26,6 +26,10 @@ typedef struct {
     int8 last_direction;
     uint8 capture_seen;
     uint8 have_baseline;
+    int16 m_window_samples[WHEEL_SPEED_MT_M_WINDOW_CYCLES];
+    int32 m_window_pulse_sum;
+    uint8 m_window_index;
+    uint8 m_window_cycle_count;
 } wheel_speed_mt_runtime_t;
 
 /* Logical order must remain LF/RF/LB/RB, matching the speed-loop globals. */
@@ -62,10 +66,8 @@ static const wheel_speed_mt_hw_t s_wheel_hw[WHEEL_SPEED_MT_WHEEL_COUNT] = {
 
 static wheel_speed_mt_runtime_t s_wheel_runtime[WHEEL_SPEED_MT_WHEEL_COUNT];
 static wheel_speed_mt_snapshot_t s_wheel_snapshot[WHEEL_SPEED_MT_WHEEL_COUNT];
-#if WHEEL_SPEED_MT_ENABLED
-static uint32 s_stale_ticks;
-#endif
 static uint32 s_timer_hz;
+static uint32 s_stale_ticks;
 static uint8 s_initialized;
 
 static int8 wheel_speed_mt_sign(int32 value)
@@ -79,21 +81,106 @@ static int8 wheel_speed_mt_sign(int32 value)
     return 0;
 }
 
-#if WHEEL_SPEED_MT_ENABLED
+static float wheel_speed_mt_abs(float value)
+{
+    return (value < 0.0f) ? -value : value;
+}
+
+static void wheel_speed_mt_reset_m_window(wheel_speed_mt_runtime_t *runtime,
+                                          wheel_speed_mt_snapshot_t *snapshot)
+{
+    uint8 i;
+
+    runtime->m_window_pulse_sum = 0;
+    runtime->m_window_index = 0u;
+    runtime->m_window_cycle_count = 0u;
+    for (i = 0u; i < WHEEL_SPEED_MT_M_WINDOW_CYCLES; ++i) {
+        runtime->m_window_samples[i] = 0;
+    }
+    snapshot->m_pulse_window_cycle = 0.0f;
+}
+
+static void wheel_speed_mt_push_m_sample(wheel_speed_mt_runtime_t *runtime,
+                                         wheel_speed_mt_snapshot_t *snapshot,
+                                         int16 logical_delta)
+{
+    if (runtime->m_window_cycle_count == WHEEL_SPEED_MT_M_WINDOW_CYCLES) {
+        runtime->m_window_pulse_sum -= runtime->m_window_samples[runtime->m_window_index];
+    } else {
+        runtime->m_window_cycle_count++;
+    }
+    runtime->m_window_samples[runtime->m_window_index] = logical_delta;
+    runtime->m_window_pulse_sum += logical_delta;
+    runtime->m_window_index = (uint8)((runtime->m_window_index + 1u) %
+                                      WHEEL_SPEED_MT_M_WINDOW_CYCLES);
+    snapshot->m_pulse_window_cycle =
+        (float)runtime->m_window_pulse_sum /
+        (float)runtime->m_window_cycle_count;
+}
+
 static void wheel_speed_mt_zero_estimate(wheel_speed_mt_snapshot_t *snapshot,
                                          wheel_speed_mt_state_t state,
                                          uint8 stale)
 {
     snapshot->mt_pulse_count = 0;
     snapshot->elapsed_ticks = 0u;
-    snapshot->equivalent_pulse_5ms = 0.0f;
+    snapshot->equivalent_pulse_cycle = 0.0f;
+    snapshot->t_pulse_cycle = 0.0f;
     snapshot->wheel_angular_rad_s = 0.0f;
     snapshot->wheel_linear_m_s = 0.0f;
     snapshot->valid = 0u;
     snapshot->stale = stale;
     snapshot->state = state;
 }
-#endif
+
+static void wheel_speed_mt_select_feedback(wheel_speed_mt_snapshot_t *snapshot)
+{
+    const float m_speed = snapshot->m_pulse_window_cycle;
+    float t_speed = snapshot->equivalent_pulse_cycle;
+    float speed_magnitude;
+    float m_weight;
+
+    /* If the next edge is late, use the elapsed edge age as a lower-frequency
+     * period measurement. This lets a stopped wheel decay instead of holding
+     * its last T estimate until the stale timeout. */
+    if (snapshot->valid && (snapshot->elapsed_ticks > 0u) &&
+        (snapshot->age_ticks > snapshot->elapsed_ticks)) {
+        t_speed *= (float)snapshot->elapsed_ticks / (float)snapshot->age_ticks;
+    }
+    snapshot->t_pulse_cycle = t_speed;
+
+    if (!snapshot->valid || snapshot->stale ||
+        ((m_speed != 0.0f) && (t_speed != 0.0f) &&
+         ((m_speed < 0.0f) != (t_speed < 0.0f)))) {
+        snapshot->selected_pulse_cycle = m_speed;
+        snapshot->m_weight = 1.0f;
+        snapshot->method = WHEEL_SPEED_METHOD_M;
+        snapshot->wheel_angular_rad_s = pulse_to_regular(m_speed);
+        snapshot->wheel_linear_m_s = snapshot->wheel_angular_rad_s * WHEEL_RADIUS;
+        return;
+    }
+
+    speed_magnitude = wheel_speed_mt_abs(t_speed);
+    if (speed_magnitude <= WHEEL_SPEED_T_ONLY_MAX_PULSE_CYCLE) {
+        m_weight = 0.0f;
+        snapshot->method = WHEEL_SPEED_METHOD_T;
+    } else if (speed_magnitude >= WHEEL_SPEED_M_ONLY_MIN_PULSE_CYCLE) {
+        m_weight = 1.0f;
+        snapshot->method = WHEEL_SPEED_METHOD_M;
+    } else {
+        m_weight = (speed_magnitude - WHEEL_SPEED_T_ONLY_MAX_PULSE_CYCLE) /
+                   (WHEEL_SPEED_M_ONLY_MIN_PULSE_CYCLE -
+                    WHEEL_SPEED_T_ONLY_MAX_PULSE_CYCLE);
+        snapshot->method = WHEEL_SPEED_METHOD_FUSION;
+    }
+
+    snapshot->m_weight = m_weight;
+    snapshot->selected_pulse_cycle =
+        t_speed + m_weight * (m_speed - t_speed);
+    snapshot->wheel_angular_rad_s =
+        pulse_to_regular(snapshot->selected_pulse_cycle);
+    snapshot->wheel_linear_m_s = snapshot->wheel_angular_rad_s * WHEEL_RADIUS;
+}
 
 static void wheel_speed_mt_init_timer(const wheel_speed_mt_hw_t *hw)
 {
@@ -105,7 +192,6 @@ static void wheel_speed_mt_init_timer(const wheel_speed_mt_hw_t *hw)
     QTMR_Init(hw->base, hw->time_channel, &config);
     hw->base->CHANNEL[hw->time_channel].CNTR = 0u;
 
-#if WHEEL_SPEED_MT_ENABLED
     QTMR_SetupInputCapture(hw->base,
                            hw->time_channel,
                            hw->capture_input,
@@ -124,7 +210,6 @@ static void wheel_speed_mt_init_timer(const wheel_speed_mt_hw_t *hw)
 #else
                            kQTMR_RisingEdge);
 #endif
-#endif
 
     QTMR_ClearStatusFlags(hw->base, hw->time_channel,
                           (uint32)kQTMR_EdgeFlag | (uint32)kQTMR_OverflowFlag);
@@ -136,9 +221,7 @@ void wheel_speed_mt_init(void)
     uint8 wheel;
 
     s_timer_hz = CLOCK_GetFreq(kCLOCK_IpgClk) / 128u;
-#if WHEEL_SPEED_MT_ENABLED
     s_stale_ticks = (uint32)(((uint64)s_timer_hz * WHEEL_SPEED_MT_STALE_MS) / 1000u);
-#endif
 
     for (wheel = 0u; wheel < WHEEL_SPEED_MT_WHEEL_COUNT; ++wheel) {
         wheel_speed_mt_init_timer(&s_wheel_hw[wheel]);
@@ -161,10 +244,9 @@ void wheel_speed_mt_reset(void)
     for (wheel = 0u; wheel < WHEEL_SPEED_MT_WHEEL_COUNT; ++wheel) {
         const wheel_speed_mt_hw_t *hw = &s_wheel_hw[wheel];
         wheel_speed_mt_runtime_t *runtime = &s_wheel_runtime[wheel];
+        wheel_speed_mt_snapshot_t *snapshot = &s_wheel_snapshot[wheel];
 
         runtime->last_raw_count = hw->base->CHANNEL[hw->count_channel].CNTR;
-#if WHEEL_SPEED_MT_ENABLED
-        wheel_speed_mt_snapshot_t *snapshot = &s_wheel_snapshot[wheel];
         runtime->last_time_count = hw->base->CHANNEL[hw->time_channel].CNTR;
         runtime->time_count = 0u;
         runtime->position_count = 0u;
@@ -174,22 +256,23 @@ void wheel_speed_mt_reset(void)
         runtime->last_direction = 0;
         runtime->capture_seen = 0u;
         runtime->have_baseline = 0u;
-
-        snapshot->m_pulse_5ms = 0;
+        snapshot->m_pulse_cycle = 0;
+        wheel_speed_mt_reset_m_window(runtime, snapshot);
         snapshot->age_ticks = 0u;
         wheel_speed_mt_zero_estimate(snapshot, WHEEL_SPEED_MT_WAIT_EDGE, 0u);
+        snapshot->selected_pulse_cycle = 0.0f;
+        snapshot->m_weight = 1.0f;
+        snapshot->method = WHEEL_SPEED_METHOD_M;
 
         QTMR_ClearStatusFlags(hw->base, hw->time_channel,
                               (uint32)kQTMR_EdgeFlag | (uint32)kQTMR_OverflowFlag);
 #if ENCODER_MODE_QUAD
         QTMR_ClearStatusFlags(hw->base, hw->count_channel, (uint32)kQTMR_EdgeFlag);
 #endif
-#endif
     }
     rt_hw_interrupt_enable(level);
 }
 
-#if WHEEL_SPEED_MT_ENABLED
 static uint16 wheel_speed_mt_read_capture(const wheel_speed_mt_hw_t *hw,
                                           uint16 *raw_count,
                                           uint16 *captured_count)
@@ -253,56 +336,51 @@ static void wheel_speed_mt_process_capture(uint8 wheel,
 
     snapshot->mt_pulse_count = pulse_count;
     snapshot->elapsed_ticks = elapsed_ticks;
-    snapshot->equivalent_pulse_5ms =
+    snapshot->equivalent_pulse_cycle =
         ((float)pulse_count * (float)s_timer_hz * PID_dT) / (float)elapsed_ticks;
-    snapshot->wheel_angular_rad_s = pulse_to_regular(snapshot->equivalent_pulse_5ms);
+    snapshot->wheel_angular_rad_s = pulse_to_regular(snapshot->equivalent_pulse_cycle);
     snapshot->wheel_linear_m_s = snapshot->wheel_angular_rad_s * WHEEL_RADIUS;
     snapshot->valid = 1u;
     snapshot->stale = 0u;
     snapshot->state = WHEEL_SPEED_MT_VALID;
     runtime->last_direction = direction;
 }
-#endif
 
-static void wheel_speed_mt_sample_one(uint8 wheel, int16 *m_pulse_5ms)
+static void wheel_speed_mt_sample_one(uint8 wheel,
+                                      int16 *m_pulse_cycle,
+                                      float *speed_pulse_cycle)
 {
     const wheel_speed_mt_hw_t *hw = &s_wheel_hw[wheel];
     wheel_speed_mt_runtime_t *runtime = &s_wheel_runtime[wheel];
     wheel_speed_mt_snapshot_t *snapshot = &s_wheel_snapshot[wheel];
     uint16 raw_count;
-    int16 raw_delta;
-    int16 logical_delta;
-#if WHEEL_SPEED_MT_ENABLED
     uint16 captured_count;
     uint16 capture_low;
     uint16 time_low;
+    int16 raw_delta;
+    int16 logical_delta;
     uint32 capture_position;
     uint32 capture_time;
     uint32 capture_status;
     uint8 capture_changed;
-#endif
 
-#if WHEEL_SPEED_MT_ENABLED
     capture_status = QTMR_GetStatus(hw->base, hw->time_channel);
     capture_low = wheel_speed_mt_read_capture(hw, &raw_count, &captured_count);
-#else
-    raw_count = hw->base->CHANNEL[hw->count_channel].CNTR;
-#endif
     raw_delta = (int16)(uint16)(raw_count - runtime->last_raw_count);
     logical_delta = (int16)((int32)raw_delta * (int32)hw->logical_sign);
     runtime->last_raw_count = raw_count;
-#if WHEEL_SPEED_MT_ENABLED
     runtime->position_count += (uint32)(int32)logical_delta;
 
     time_low = hw->base->CHANNEL[hw->time_channel].CNTR;
     runtime->time_count += (uint16)(time_low - runtime->last_time_count);
     runtime->last_time_count = time_low;
-#endif
 
-    *m_pulse_5ms = logical_delta;
-    snapshot->m_pulse_5ms = logical_delta;
+    *m_pulse_cycle = logical_delta;
+    snapshot->m_pulse_cycle = logical_delta;
 
-#if WHEEL_SPEED_MT_ENABLED
+    /* Keep raw delta for odometry; use a rolling four-cycle average for M feedback. */
+    wheel_speed_mt_push_m_sample(runtime, snapshot, logical_delta);
+
 #if ENCODER_MODE_QUAD
     {
         int16 raw_after_capture = (int16)(uint16)(raw_count - captured_count);
@@ -321,6 +399,8 @@ static void wheel_speed_mt_sample_one(uint8 wheel, int16 *m_pulse_5ms)
     if (!runtime->capture_seen) {
         if ((capture_status & (uint32)kQTMR_EdgeFlag) == 0u) {
             snapshot->age_ticks = 0u;
+            wheel_speed_mt_select_feedback(snapshot);
+            *speed_pulse_cycle = snapshot->selected_pulse_cycle;
             return;
         }
         runtime->capture_seen = 1u;
@@ -330,12 +410,16 @@ static void wheel_speed_mt_sample_one(uint8 wheel, int16 *m_pulse_5ms)
         (wheel_speed_mt_sign(logical_delta) != runtime->last_direction)) {
         runtime->have_baseline = 0u;
         runtime->last_direction = 0;
+        wheel_speed_mt_reset_m_window(runtime, snapshot);
+        wheel_speed_mt_push_m_sample(runtime, snapshot, logical_delta);
         wheel_speed_mt_zero_estimate(snapshot, WHEEL_SPEED_MT_TRACKING, 0u);
     }
 
     if (capture_changed) {
         runtime->capture_low = capture_low;
         wheel_speed_mt_process_capture(wheel, capture_position, capture_time);
+        wheel_speed_mt_select_feedback(snapshot);
+        *speed_pulse_cycle = snapshot->selected_pulse_cycle;
         return;
     }
 
@@ -347,32 +431,36 @@ static void wheel_speed_mt_sample_one(uint8 wheel, int16 *m_pulse_5ms)
             wheel_speed_mt_zero_estimate(snapshot, WHEEL_SPEED_MT_STALE, 1u);
         }
     }
-#endif
+
+    wheel_speed_mt_select_feedback(snapshot);
+    *speed_pulse_cycle = snapshot->selected_pulse_cycle;
 }
 
-void wheel_speed_mt_sample(int16 m_pulse_5ms[WHEEL_SPEED_MT_WHEEL_COUNT])
+void wheel_speed_mt_sample(int16 m_pulse_cycle[WHEEL_SPEED_MT_WHEEL_COUNT],
+                           float speed_pulse_cycle[WHEEL_SPEED_MT_WHEEL_COUNT])
 {
     uint8 wheel;
 
-    if (m_pulse_5ms == RT_NULL) {
+    if ((m_pulse_cycle == RT_NULL) || (speed_pulse_cycle == RT_NULL)) {
         return;
     }
 
     if (!s_initialized) {
         for (wheel = 0u; wheel < WHEEL_SPEED_MT_WHEEL_COUNT; ++wheel) {
-            m_pulse_5ms[wheel] = 0;
+            m_pulse_cycle[wheel] = 0;
+            speed_pulse_cycle[wheel] = 0.0f;
         }
         return;
     }
 
     for (wheel = 0u; wheel < WHEEL_SPEED_MT_WHEEL_COUNT; ++wheel) {
-        wheel_speed_mt_sample_one(wheel, &m_pulse_5ms[wheel]);
+        wheel_speed_mt_sample_one(wheel, &m_pulse_cycle[wheel],
+                                  &speed_pulse_cycle[wheel]);
     }
 }
 
 uint8 wheel_speed_mt_get(wheel_speed_mt_wheel_t wheel, wheel_speed_mt_snapshot_t *snapshot)
 {
-#if WHEEL_SPEED_MT_ENABLED
     rt_base_t level;
 
     if ((!s_initialized) || (snapshot == RT_NULL) ||
@@ -384,11 +472,6 @@ uint8 wheel_speed_mt_get(wheel_speed_mt_wheel_t wheel, wheel_speed_mt_snapshot_t
     *snapshot = s_wheel_snapshot[wheel];
     rt_hw_interrupt_enable(level);
     return 1u;
-#else
-    (void)wheel;
-    (void)snapshot;
-    return 0u;
-#endif
 }
 
 uint32 wheel_speed_mt_timer_hz(void)
@@ -396,7 +479,6 @@ uint32 wheel_speed_mt_timer_hz(void)
     return s_timer_hz;
 }
 
-#if WHEEL_SPEED_MT_ENABLED
 static const char *wheel_speed_mt_state_name(wheel_speed_mt_state_t state)
 {
     switch (state) {
@@ -412,39 +494,52 @@ static const char *wheel_speed_mt_state_name(wheel_speed_mt_state_t state)
         return "UNKNOWN";
     }
 }
-#endif
+
+static const char *wheel_speed_mt_method_name(wheel_speed_method_t method)
+{
+    switch (method) {
+    case WHEEL_SPEED_METHOD_M:
+        return "M";
+    case WHEEL_SPEED_METHOD_T:
+        return "T";
+    case WHEEL_SPEED_METHOD_FUSION:
+        return "FUSE";
+    default:
+        return "?";
+    }
+}
 
 static void wheel_speed_mt_status(void)
 {
     static const char *const names[WHEEL_SPEED_MT_WHEEL_COUNT] = {"LF", "RF", "LB", "RB"};
-#if WHEEL_SPEED_MT_ENABLED
     wheel_speed_mt_snapshot_t snapshot;
     uint8 wheel;
 
-    rt_kprintf("[WHEEL_MT] encoder=%s timer=%luHz stale=%ums pid_source=M\n",
+    rt_kprintf("[WHEEL_MT] encoder=%s timer=%luHz stale=%ums T<=%.1f FUSE M>=%.1f\n",
 #if ENCODER_MODE_QUAD
                "QUAD",
 #else
                "DIR",
 #endif
-               (unsigned long)s_timer_hz, (unsigned int)WHEEL_SPEED_MT_STALE_MS);
+               (unsigned long)s_timer_hz, (unsigned int)WHEEL_SPEED_MT_STALE_MS,
+               WHEEL_SPEED_T_ONLY_MAX_PULSE_CYCLE,
+               WHEEL_SPEED_M_ONLY_MIN_PULSE_CYCLE);
 
     for (wheel = 0u; wheel < WHEEL_SPEED_MT_WHEEL_COUNT; ++wheel) {
         if (wheel_speed_mt_get((wheel_speed_mt_wheel_t)wheel, &snapshot)) {
-            rt_kprintf("[WHEEL_MT] %s %-5s M=%d MT=%ld/%lu p5=%.3f w=%.3f v=%.4f age=%lu\n",
+            rt_kprintf("[WHEEL_MT] %s %-5s %-4s Mavg=%.3f raw=%d T=%.3f OUT=%.3f wm=%.2f MT=%ld/%lu v=%.4f age=%lu\n",
                        names[wheel], wheel_speed_mt_state_name(snapshot.state),
-                       (int)snapshot.m_pulse_5ms,
+                       wheel_speed_mt_method_name(snapshot.method),
+                       snapshot.m_pulse_window_cycle,
+                       (int)snapshot.m_pulse_cycle,
+                       snapshot.t_pulse_cycle,
+                       snapshot.selected_pulse_cycle,
+                       snapshot.m_weight,
                        (long)snapshot.mt_pulse_count,
                        (unsigned long)snapshot.elapsed_ticks,
-                       snapshot.equivalent_pulse_5ms,
-                       snapshot.wheel_angular_rad_s,
                        snapshot.wheel_linear_m_s,
                        (unsigned long)snapshot.age_ticks);
         }
     }
-#else
-    (void)names;
-    rt_kprintf("[WHEEL_MT] M/T disabled (WHEEL_SPEED_MT_ENABLED=0), pid_source=M\n");
-#endif
 }
 MSH_CMD_EXPORT(wheel_speed_mt_status, show four-wheel M/T speed measurements);

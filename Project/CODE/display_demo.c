@@ -979,7 +979,7 @@ void init_page12_summary(void)
 //   header 实时反映 ENCODER_MODE_QUAD 当前编译值 (QUAD 4x / DIR)
 //   只读 4 个 volatile 全局, 不改任何控制路径; 50ms 刷新 = 显示线程 tick.
 // ============================================================================
-static inline char encoder_dir_char_(int v)
+static inline char encoder_dir_char_(float v)
 {
     return (v > 0) ? '>' : ((v < 0) ? '<' : '.');
 }
@@ -1015,15 +1015,15 @@ void init_page13_encoder_monitor(void)
 void update_page13_encoder_monitor(void)
 {
     // 一次快照 (volatile read, 显示用 — race tear-off 最坏一帧错位, 50ms 后自愈)
-    int lf = encoder_Left_F_speed;
-    int rf = encoder_Right_F_speed;
-    int lb = encoder_Left_B_speed;
-    int rb = encoder_Right_B_speed;
+    float lf = encoder_Left_F_speed;
+    float rf = encoder_Right_F_speed;
+    float lb = encoder_Left_B_speed;
+    float rb = encoder_Right_B_speed;
 
-    ips200pro_label_printf(encoder_label_id[1], "LF %c %+5d", encoder_dir_char_(lf), lf);
-    ips200pro_label_printf(encoder_label_id[2], "RF %c %+5d", encoder_dir_char_(rf), rf);
-    ips200pro_label_printf(encoder_label_id[3], "LB %c %+5d", encoder_dir_char_(lb), lb);
-    ips200pro_label_printf(encoder_label_id[4], "RB %c %+5d", encoder_dir_char_(rb), rb);
+    ips200pro_label_printf(encoder_label_id[1], "LF %c %+6.2f", encoder_dir_char_(lf), lf);
+    ips200pro_label_printf(encoder_label_id[2], "RF %c %+6.2f", encoder_dir_char_(rf), rf);
+    ips200pro_label_printf(encoder_label_id[3], "LB %c %+6.2f", encoder_dir_char_(lb), lb);
+    ips200pro_label_printf(encoder_label_id[4], "RB %c %+6.2f", encoder_dir_char_(rb), rb);
 }
 
 void ips200pro_demo_init(void)

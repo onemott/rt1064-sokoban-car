@@ -1377,9 +1377,9 @@ void main(void)
             ipsPhone_show(IPS_X_LEFT, IPS_LINE23, BLACK, " ");
         }
 
-        /* 四主动轮编码器调试，单位 pulse/5ms。 */
+        /* 四主动轮自适应测速反馈，单位 pulse/5ms。 */
         ipsPhone_show(IPS_X_LEFT, IPS_LINE3, PINK,
-                      "ENC %d/%d/%d/%d",
+                      "ENC %.2f/%.2f/%.2f/%.2f",
                       encoder_Left_F_speed, encoder_Right_F_speed,
                       encoder_Left_B_speed, encoder_Right_B_speed);
         /* 四轮解算 current_position 对比 */
