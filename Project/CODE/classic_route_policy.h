@@ -39,16 +39,39 @@ inline int classic_progress_prefix_total(ClassicProgressPrefixRank rank,
     if (!rank.feasible) return infinity;
     return classic_route_saturating_add(rank.prefix_distance,
                                         rank.tail_distance,
-                                        infinity);
+                                         infinity);
+}
+
+// Compare a two-route exchange without subtracting costs. This is equivalent
+// to "secondary extra cost < primary saving" and naturally treats a shorter
+// secondary remainder as a negative marginal cost.
+inline bool classic_route_marginal_exchange_improves(
+    int primary_before,
+    int secondary_before,
+    int primary_after,
+    int secondary_after,
+    int secondary_transition,
+    int infinity) {
+    const int before = classic_route_saturating_add(
+        primary_before, secondary_before, infinity);
+    const int after_routes = classic_route_saturating_add(
+        primary_after, secondary_after, infinity);
+    const int after = classic_route_saturating_add(
+        after_routes, secondary_transition, infinity);
+    return before < infinity && after < before;
 }
 
 inline bool classic_progress_prefix_improves(ClassicProgressPrefixRank candidate,
                                              int baseline_total,
                                              int infinity) {
-    const int candidate_total =
-        classic_progress_prefix_total(candidate, infinity);
-    return baseline_total >= 0 && baseline_total < infinity &&
-           candidate_total < baseline_total;
+    if (!candidate.feasible) return false;
+    return classic_route_marginal_exchange_improves(
+        baseline_total,
+        0,
+        candidate.prefix_distance,
+        candidate.tail_distance,
+        0,
+        infinity);
 }
 
 inline bool classic_progress_prefix_rank_better(
@@ -106,6 +129,26 @@ inline int classic_route_horizon_depth(int remaining_tasks,
     return remaining_tasks < exact_search_budget
          ? remaining_tasks
          : exact_search_budget;
+}
+
+inline int classic_progress_exchange_root_horizon_depth(
+    int active_tasks,
+    int exact_search_budget) {
+    if (active_tasks <= 0 || exact_search_budget <= 0) return 0;
+    return active_tasks <= exact_search_budget ? active_tasks : 1;
+}
+
+inline int classic_route_suffix_horizon_depth(int root_depth,
+                                              int completed_tasks) {
+    if (root_depth <= 0 || completed_tasks >= root_depth) return 0;
+    if (completed_tasks <= 0) return root_depth;
+    return root_depth - completed_tasks;
+}
+
+inline bool classic_route_suffix_horizon_is_exact(int remaining_tasks,
+                                                  int suffix_depth) {
+    return remaining_tasks <= 0 ||
+           (suffix_depth > 0 && remaining_tasks <= suffix_depth);
 }
 
 inline bool classic_route_horizon_enabled(int remaining_tasks,
