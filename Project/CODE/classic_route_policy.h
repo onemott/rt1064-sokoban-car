@@ -114,6 +114,43 @@ inline bool classic_route_horizon_enabled(int remaining_tasks,
            remaining_tasks > 2 * exact_search_budget + 1;
 }
 
+inline int classic_route_abs(int value) {
+    return value < 0 ? -value : value;
+}
+
+// A staged box can become turnable after another box leaves the support cell
+// behind its next target-reducing push. The staged move itself must be a
+// straight push run; reachability and full-route benefit are checked by the
+// caller against the current planning state.
+inline bool classic_progress_blocker_staging_geometry(
+    int box_row,
+    int box_col,
+    int target_row,
+    int target_col,
+    int blocker_row,
+    int blocker_col,
+    int next_dir_row,
+    int next_dir_col) {
+    if (classic_route_abs(next_dir_row) + classic_route_abs(next_dir_col) != 1) {
+        return false;
+    }
+
+    const int staging_row = blocker_row + next_dir_row;
+    const int staging_col = blocker_col + next_dir_col;
+    if ((staging_row == box_row && staging_col == box_col) ||
+        (staging_row != box_row && staging_col != box_col)) {
+        return false;
+    }
+
+    const int before = classic_route_abs(target_row - staging_row) +
+                       classic_route_abs(target_col - staging_col);
+    const int after = classic_route_abs(target_row -
+                                        (staging_row + next_dir_row)) +
+                      classic_route_abs(target_col -
+                                        (staging_col + next_dir_col));
+    return after < before;
+}
+
 inline int classic_route_candidate_limit(int candidate_count,
                                          int exact_search_budget) {
     if (candidate_count <= 0 || exact_search_budget <= 0) return 0;
