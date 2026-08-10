@@ -18,25 +18,44 @@ typedef enum {
     WHEEL_SPEED_MT_STALE
 } wheel_speed_mt_state_t;
 
+typedef enum {
+    WHEEL_SPEED_METHOD_M = 0,
+    WHEEL_SPEED_METHOD_T,
+    WHEEL_SPEED_METHOD_FUSION
+} wheel_speed_method_t;
+
 typedef struct {
-    int16  m_pulse_5ms;
+    int16  m_pulse_cycle;
+    float  m_pulse_window_cycle;
     int32  mt_pulse_count;
     uint32 elapsed_ticks;
     uint32 age_ticks;
-    float  equivalent_pulse_5ms;
+    float  equivalent_pulse_cycle;
+    float  t_pulse_cycle;
+    float  selected_pulse_cycle;
+    float  m_weight;
     float  wheel_angular_rad_s;
     float  wheel_linear_m_s;
     uint8  valid;
     uint8  stale;
     wheel_speed_mt_state_t state;
+    wheel_speed_method_t method;
 } wheel_speed_mt_snapshot_t;
 
-/* Interface-only timeout: the M/T estimate is not used by PID or odometry. */
+/*
+ * Adaptive speed regions, in pulse/control-cycle units.
+ * Low speed uses edge period (T), high speed uses fixed-window count (M), and
+ * the interval between them blends continuously to avoid a switching step.
+ */
+#define WHEEL_SPEED_T_ONLY_MAX_PULSE_CYCLE (0.8f)
+#define WHEEL_SPEED_M_ONLY_MIN_PULSE_CYCLE (4.8f)
+#define WHEEL_SPEED_MT_M_WINDOW_CYCLES (4u)
 #define WHEEL_SPEED_MT_STALE_MS (100u)
 
 void   wheel_speed_mt_init(void);
 void   wheel_speed_mt_reset(void);
-void   wheel_speed_mt_sample(int16 m_pulse_5ms[WHEEL_SPEED_MT_WHEEL_COUNT]);
+void   wheel_speed_mt_sample(int16 m_pulse_cycle[WHEEL_SPEED_MT_WHEEL_COUNT],
+                             float speed_pulse_cycle[WHEEL_SPEED_MT_WHEEL_COUNT]);
 uint8  wheel_speed_mt_get(wheel_speed_mt_wheel_t wheel, wheel_speed_mt_snapshot_t *snapshot);
 uint32 wheel_speed_mt_timer_hz(void);
 

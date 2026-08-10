@@ -166,10 +166,10 @@ static uint8_t s_speed_static_ff_hold_blocked = 0u;
 /* v4 整个功能已在本次提交彻底删除 (单位换算 bug + 跟角度环冲突)。
  * 历史代码见 git log 871197f 之前的 commit (bee0f5a / 31d2355 / be79ee7) */
 
-int encoder_Left_F_speed  = 0;
-int encoder_Right_F_speed = 0;
-int encoder_Left_B_speed  = 0;
-int encoder_Right_B_speed = 0;
+float encoder_Left_F_speed  = 0.0f;
+float encoder_Right_F_speed = 0.0f;
+float encoder_Left_B_speed  = 0.0f;
+float encoder_Right_B_speed = 0.0f;
 
 int stop_encoder_data_gain = 10;
 int32 encoder_data1_position = 0;
@@ -652,7 +652,7 @@ static uint16_t s_wheel_autozero_dwell[4] = {0u, 0u, 0u, 0u}; // 4 轮独立计�
 int speed_pid_reset_direction_at_rest(int dir)
 {
     PID_Incremental_t *const wheels[4] = {&VLeft_F, &VRight_F, &VLeft_B, &VRight_B};
-    int feedbacks[4];
+    float feedbacks[4];
     rt_base_t level;
 
     if ((unsigned)dir >= (unsigned)SPEED_PID_DIR_COUNT) {
@@ -699,7 +699,8 @@ int speed_pid_reset_direction_at_rest(int dir)
 #endif
 
 void PID_thread_entry_1(void *arg) {
-    int16 m_pulse_5ms[WHEEL_SPEED_MT_WHEEL_COUNT];
+    int16 m_pulse_cycle[WHEEL_SPEED_MT_WHEEL_COUNT];
+    float speed_pulse_cycle[WHEEL_SPEED_MT_WHEEL_COUNT];
 
     /* 2026-07-01 [speed-pid-4way] 方向档懒加载: 主线程在切段时写 g_speed_pid_direction,
      *   ISR 每拍检测变化, 变了才软切 4 组 PID (bumpless). 稳态零开销 (一次 int 比较).
@@ -710,17 +711,16 @@ void PID_thread_entry_1(void *arg) {
             speed_pid_apply_direction(req_dir);
         }
     }
-    // 连续 16-bit 计数按模差分，返回值保持原四轮 M 法 pulse/5ms 符号与单位。
-    // M/T 结果在 wheel_speed_mt 接口并行更新，当前 PID/里程计仍只消费本数组。
-    wheel_speed_mt_sample(m_pulse_5ms);
-    encoder_Left_F_speed  = m_pulse_5ms[WHEEL_SPEED_MT_LF];
-    encoder_Right_F_speed = m_pulse_5ms[WHEEL_SPEED_MT_RF];
-    encoder_Left_B_speed  = m_pulse_5ms[WHEEL_SPEED_MT_LB];
-    encoder_Right_B_speed = m_pulse_5ms[WHEEL_SPEED_MT_RB];
-    encoder_data1_position += encoder_Left_F_speed;
-    encoder_data2_position += encoder_Right_F_speed;
-    encoder_data3_position += encoder_Left_B_speed;
-    encoder_data4_position += encoder_Right_B_speed;
+    // 速度反馈按速度区间自适应选择 T、M/T 融合或 M；累计位置只使用真实脉冲数。
+    wheel_speed_mt_sample(m_pulse_cycle, speed_pulse_cycle);
+    encoder_Left_F_speed  = speed_pulse_cycle[WHEEL_SPEED_MT_LF];
+    encoder_Right_F_speed = speed_pulse_cycle[WHEEL_SPEED_MT_RF];
+    encoder_Left_B_speed  = speed_pulse_cycle[WHEEL_SPEED_MT_LB];
+    encoder_Right_B_speed = speed_pulse_cycle[WHEEL_SPEED_MT_RB];
+    encoder_data1_position += m_pulse_cycle[WHEEL_SPEED_MT_LF];
+    encoder_data2_position += m_pulse_cycle[WHEEL_SPEED_MT_RF];
+    encoder_data3_position += m_pulse_cycle[WHEEL_SPEED_MT_LB];
+    encoder_data4_position += m_pulse_cycle[WHEEL_SPEED_MT_RB];
 
     pid_tuning_control_pre_update();
 	
@@ -743,7 +743,7 @@ void PID_thread_entry_1(void *arg) {
     //      → 独立合成 applied PWM + 限幅 → 恢复 Target 字段(保留原始指令值给 debug 显示)
     {
         PID_Incremental_t *const wheels[4] = {&VLeft_F, &VRight_F, &VLeft_B, &VRight_B};
-        const int   feedbacks[4] = {encoder_Left_F_speed, encoder_Right_F_speed,
+        const float feedbacks[4] = {encoder_Left_F_speed, encoder_Right_F_speed,
                                     encoder_Left_B_speed,  encoder_Right_B_speed};
         const float ref_target[4] = {VLeft_F.Target, VRight_F.Target,
                                      VLeft_B.Target,  VRight_B.Target};
@@ -837,11 +837,11 @@ void PID_thread_entry_1(void *arg) {
     // 强制 Out=0，避免增量式 PID 残留的 Ki 推力干扰下一段起步。
     {
         PID_Incremental_t *const wheels[4] = {&VLeft_F, &VRight_F, &VLeft_B, &VRight_B};
-        const int feedbacks[4] = {encoder_Left_F_speed, encoder_Right_F_speed,
-                                  encoder_Left_B_speed, encoder_Right_B_speed};
+        const float feedbacks[4] = {encoder_Left_F_speed, encoder_Right_F_speed,
+                                    encoder_Left_B_speed, encoder_Right_B_speed};
         for (int w = 0; w < 4; w++) {
             if (wheels[w]->Target == 0.0f &&
-                func_abs(feedbacks[w]) <= WHEEL_PID_AUTOZERO_DEADBAND_PULSE) {
+                fabsf(feedbacks[w]) <= WHEEL_PID_AUTOZERO_DEADBAND_PULSE) {
                 if (s_wheel_autozero_dwell[w] < 0xFFFFu) {
                     s_wheel_autozero_dwell[w]++;
                 }
@@ -1209,7 +1209,7 @@ void wifi_display_speed_loop_debug(void)
 
     /* ---------- 左前轮 LF ---------- */
     ipsPhone_show(IPS_X_LEFT, IPS_LINE1,  YELLOW,
-                  "LF t:%d e:%d",
+                  "LF t:%d e:%.2f",
                   (int)VLeft_F.Target, encoder_Left_F_speed);
     ipsPhone_show(IPS_X_LEFT, IPS_LINE2,  YELLOW,
                   "   err:%d out:%d pwm:%d",
@@ -1221,7 +1221,7 @@ void wifi_display_speed_loop_debug(void)
 
     /* ---------- 右前轮 RF ---------- */
     ipsPhone_show(IPS_X_LEFT, IPS_LINE4,  GREEN,
-                  "RF t:%d e:%d",
+                  "RF t:%d e:%.2f",
                   (int)VRight_F.Target, encoder_Right_F_speed);
     ipsPhone_show(IPS_X_LEFT, IPS_LINE5,  GREEN,
                   "   err:%d out:%d pwm:%d",
@@ -1233,7 +1233,7 @@ void wifi_display_speed_loop_debug(void)
 
     /* ---------- 左后轮 LB ---------- */
     ipsPhone_show(IPS_X_LEFT, IPS_LINE7,  CYAN,
-                  "LB t:%d e:%d",
+                  "LB t:%d e:%.2f",
                   (int)VLeft_B.Target, encoder_Left_B_speed);
     ipsPhone_show(IPS_X_LEFT, IPS_LINE8,  CYAN,
                   "   err:%d out:%d pwm:%d",
@@ -1245,7 +1245,7 @@ void wifi_display_speed_loop_debug(void)
 
     /* ---------- 右后轮 RB ---------- */
     ipsPhone_show(IPS_X_LEFT, IPS_LINE10, MAGENTA,
-                  "RB t:%d e:%d",
+                  "RB t:%d e:%.2f",
                   (int)VRight_B.Target, encoder_Right_B_speed);
     ipsPhone_show(IPS_X_LEFT, IPS_LINE11, MAGENTA,
                   "   err:%d out:%d pwm:%d",

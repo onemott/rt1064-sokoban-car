@@ -81,10 +81,10 @@
 
 
 extern float imu_gain;
-extern int encoder_Left_F_speed ;
-extern int encoder_Right_F_speed ;
-extern int encoder_Left_B_speed  ;
-extern int encoder_Right_B_speed ;
+extern float encoder_Left_F_speed ;
+extern float encoder_Right_F_speed ;
+extern float encoder_Left_B_speed  ;
+extern float encoder_Right_B_speed ;
 
 extern int32 encoder_data1_position ,encoder_data2_position ,encoder_data3_position ,encoder_data4_position;
 
