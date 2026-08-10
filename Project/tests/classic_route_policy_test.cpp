@@ -221,6 +221,55 @@ void test_blocker_staging_geometry_uses_general_relative_invariants() {
            "the next push direction must be one cardinal grid step");
 }
 
+void test_blocker_displacement_uses_marginal_route_tradeoff() {
+    expect(classic_route_marginal_exchange_improves(
+               14, 9, 6, 12, 2, 999999),
+           "a blocker move is worthwhile when its five-step marginal cost "
+           "is smaller than the staged box's eight-step saving");
+
+    expect(!classic_route_marginal_exchange_improves(
+               12, 7, 7, 10, 2, 999999),
+           "an equal blocker cost and staged-box saving must keep the baseline");
+
+    expect(classic_route_marginal_exchange_improves(
+               10, 12, 9, 5, 2, 999999),
+           "a shorter blocker remainder is a negative marginal cost");
+
+    expect(!classic_route_marginal_exchange_improves(
+               999999, 8, 4, 3, 1, 999999),
+           "an unpriced baseline must not authorize a displacement");
+}
+
+void test_progress_exchange_uses_one_root_horizon() {
+    expect(classic_progress_exchange_root_horizon_depth(3, 3) == 3,
+           "an exact-size problem may use its full exact horizon");
+    expect(classic_progress_exchange_root_horizon_depth(4, 3) == 1,
+           "a four-box exchange must preserve the historical one-level budget");
+    expect(classic_progress_exchange_root_horizon_depth(7, 3) == 1,
+           "a seven-box exchange must preserve the historical one-level budget");
+
+    expect(classic_route_suffix_horizon_depth(3, 0) == 3,
+           "the baseline must use the full root horizon");
+    expect(classic_route_suffix_horizon_depth(3, 1) == 2,
+           "one completed box must consume one horizon level");
+    expect(classic_route_suffix_horizon_depth(3, 2) == 1,
+           "two completed boxes must consume two horizon levels");
+    expect(classic_route_suffix_horizon_depth(3, 3) == 0,
+           "the suffix must stop after the shared root horizon is consumed");
+    expect(classic_route_suffix_horizon_depth(2, 3) == 0,
+           "completed work beyond the root horizon must saturate at zero");
+
+    expect(!classic_route_suffix_horizon_is_exact(3, 2),
+           "a four-box displacement candidate must not search one level "
+           "deeper than its three-level baseline");
+    expect(!classic_route_suffix_horizon_is_exact(2, 1),
+           "a blocker completion chain must not consume more than its "
+           "remaining shared horizon");
+    expect(classic_route_suffix_horizon_is_exact(2, 2),
+           "the suffix may use exact search when it fits inside the "
+           "shared horizon");
+}
+
 }  // namespace
 
 int main() {
@@ -234,6 +283,8 @@ int main() {
     test_progress_prefix_rejects_infeasible_and_saturated_routes();
     test_progress_prefix_ranking_is_distance_first_and_stable();
     test_blocker_staging_geometry_uses_general_relative_invariants();
+    test_blocker_displacement_uses_marginal_route_tradeoff();
+    test_progress_exchange_uses_one_root_horizon();
     if (failures != 0) {
         printf("classic_route_policy_test: FAIL (%d)\n", failures);
         return 1;
