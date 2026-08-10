@@ -25,6 +25,8 @@
   （NORMAL/DUCT 分区 + MOTION_ACTIVE_* alias；POS_TOLERANCE = active deadband）；结构开关
   POS_MIN_PUSH_ENABLED / TURN_MIN_ANG_SPEED_ENABLED 收口到 project_compile_switches.h；
   移除 motion_model.h/.c、semantic_solver_port.cpp 里的零散定义（改指向 defaults/switches）。
+- [板测 2026-08-10] 到位前最后 ~1cm 往返震荡 → POS_MIN_PUSH_CMPS 1.0→0.3（❗EXCEPTION❗ 用户给定值）：
+  原 1.0 cm/s clamp 使车以较大速度冲进 0.35 死区导致过冲往返；调小后慢速进死区，需板测确认 0.3 仍能推动轮子。
 - 实现只改闭环目标点/目标角，不动死区判定、位置环、S 曲线结构与旋转 PID 本身；总开关为 0 时
   偏移与过转全部从编译边界剔除（但死区 0.35 仍生效，需完整回退 0.707 时改 motion_parameter_defaults.h）。
 

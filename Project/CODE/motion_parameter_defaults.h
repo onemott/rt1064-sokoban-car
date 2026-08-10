@@ -86,7 +86,7 @@
  *   对应总开关见 project_compile_switches.h (POS_MIN_PUSH_ENABLED / TURN_MIN_ANG_SPEED_ENABLED /
  *   MOVE_ARRIVE_OVERSHOOT_ENABLED)。 */
 #define NORMAL_POS_OVERSHOOT_CM_DEFAULT                  (0.35f)  /* 平移闭环目标沿方向偏移量(cm): 保证穿越原目标, 落点=目标+本值±POS_TOLERANCE; 需 ≥ 死区才能保证不欠冲 */
-#define NORMAL_POS_MIN_PUSH_CMPS_DEFAULT                 (1.0f)   /* 位置环死区外末端最小推进(cm/s): 避免 err小→v小→轮子推不动→迟迟不到位; 板测调(太小推不动/太大过冲) */
+#define NORMAL_POS_MIN_PUSH_CMPS_DEFAULT                 (0.3f)   /* 位置环死区外末端最小推进(cm/s): 避免 err小→v小→轮子推不动→迟迟不到位; [2026-08-10 板测❗EXCEPTION❗] 1.0→0.3 消除到位前~1cm 往返震荡(原 1.0 clamp 冲进 0.35 死区过冲); 需板测确认 0.3 仍能推动轮子 */
 #define NORMAL_TURN_OVERSHOOT_DEG_DEFAULT                (0.05f)  /* 旋转目标角沿旋转方向多转量(°): 保证过转, 落点=目标+本值±TURN_ARRIVAL_THRESHOLD_DEG */
 #define NORMAL_TURN_ARRIVAL_THRESHOLD_DEG_DEFAULT        (0.05f)  /* 旋转到位阈值(°): 原 0.1 缩严到 0.05(提高精度, ❗EXCEPTION❗), 角度环 Fine PID 需收敛到本值 */
 #define NORMAL_TURN_MIN_ANG_SPEED_RADPS_DEFAULT          (0.05f)  /* 旋转死区内最小角速度推进(rad/s): 修复"死区0.2°>到位阈值0.05°"卡死盲区; 板测调(太小推不动/太大过冲) */
@@ -200,7 +200,7 @@
 #define DUCT_POS_DEADBAND_CM_SHORT_DEFAULT               (0.35f)
 /* [overshoot 2026-08-10] 到位穿越过冲 + 末端最小推进 (DUCT 档, 数值唯一入口)，见 NORMAL 同注释。 */
 #define DUCT_POS_OVERSHOOT_CM_DEFAULT                    (0.35f)  /* 平移闭环目标沿方向偏移量(cm): 保证穿越原目标, 落点=目标+本值±POS_TOLERANCE; 需 ≥ 死区才能保证不欠冲 */
-#define DUCT_POS_MIN_PUSH_CMPS_DEFAULT                   (1.0f)   /* 位置环死区外末端最小推进(cm/s): 避免 err小→v小→轮子推不动→迟迟不到位; 板测调(太小推不动/太大过冲) */
+#define DUCT_POS_MIN_PUSH_CMPS_DEFAULT                   (0.3f)   /* 位置环死区外末端最小推进(cm/s): 避免 err小→v小→轮子推不动→迟迟不到位; [2026-08-10 板测❗EXCEPTION❗] 1.0→0.3 消除到位前~1cm 往返震荡(原 1.0 clamp 冲进 0.35 死区过冲); 需板测确认 0.3 仍能推动轮子 */
 #define DUCT_TURN_OVERSHOOT_DEG_DEFAULT                  (0.05f)  /* 旋转目标角沿旋转方向多转量(°): 保证过转, 落点=目标+本值±TURN_ARRIVAL_THRESHOLD_DEG */
 #define DUCT_TURN_ARRIVAL_THRESHOLD_DEG_DEFAULT          (0.05f)  /* 旋转到位阈值(°): 原 0.1 缩严到 0.05(提高精度, ❗EXCEPTION❗), 角度环 Fine PID 需收敛到本值 */
 #define DUCT_TURN_MIN_ANG_SPEED_RADPS_DEFAULT            (0.05f)  /* 旋转死区内最小角速度推进(rad/s): 修复"死区0.2°>到位阈值0.05°"卡死盲区; 板测调(太小推不动/太大过冲) */
