@@ -113,6 +113,15 @@
  *       observer 重锚路径；实际取得视觉锚点后重新开始计数。
  *
  * 仅在 VIS_GUIDE_POSTCHECK_ENABLED=0 且转折旁路开启时参与编译。
+ *
+ * 状态机（visual_guide_odom_recheck_policy.h）运作方式：
+ *   - 每成功走完一段纯里程计旁路，consecutive_odom_segments 计数 +1；
+ *   - 下一段若计数已 ≥ VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS（上限），
+ *     不再旁路，强制改走段前 ABS 判稳 + observer 重锚（日志打印
+ *     "force stable ABS correction after %u pure-odom segments"），
+ *     避免绕箱链上的里程计误差无限累积；
+ *   - 以下任一情况清零计数并重新开始：实际取得视觉锚点（视觉矫正成功）、
+ *     移动失败/取消、新任务（motion_cancel_clear）。
  */
 #ifdef VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED
 #error "VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
@@ -124,6 +133,10 @@
 #error "VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED 只支持 0 或 1。"
 #endif
 
+/* 允许连续走纯里程计旁路的段数上限：达到上限后，第 (上限+1) 段强制
+ * 走段前 ABS 停稳 + observer 重锚。与 VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+ * 分工：本宏管"连续旁路的总次数上限"，后者管"斜向 MOVE 后的下一段必检"，
+ * 二者最终都落在 allow_corner_odom_bypass 门控上。 */
 #ifdef VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS
 #error "VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
