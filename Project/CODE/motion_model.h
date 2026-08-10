@@ -627,6 +627,9 @@ typedef struct {
     uint8_t allow_corner_keep_speed;
     uint8_t solver_planned_action_steps; // 当前动作补偿前的离散曼哈顿格数；0=零格或非求解器入口
     uint8_t solver_action_class; // VisualGuideSolverActionClass；PUSH与EXPLODE共用一类
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+    uint8_t is_diagonal_segment; // 斜向 MOVE 成功后挂起下一段视觉复检
+#endif
 } MoveSegmentPreview;
 
 // 位姿观测器编译期开关（独立控制观测器基础设施）：

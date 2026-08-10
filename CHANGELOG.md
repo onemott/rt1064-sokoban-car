@@ -1,4 +1,210 @@
 # Changelog
+
+## 发车后首段前对齐最近整数格 - 2026-08-10
+
+### Added
+
+- 新增结构开关 `START_ZONE_INTEGER_GRID_ALIGN_ENABLED=1`。每次发车交接接受有效地图后挂起一次，
+  首个非 dry-run 计划执行前根据正式 observer 位姿投影最近整数格，并复用 `move_to_grid()` 先到格心；
+  成功后才继续原第一段计划。
+- 最近格必须与已由 MAP/ABS 交接链确认的地图 player 格一致；位姿无效、格不一致或移动失败时沿用
+  `Move failed` 返回并禁止执行第一段。SDBG dry-run 不消费 pending，下一轮交接清理旧状态。
+- 未修改首段之后的 executor、PUSH、任意角融合、识别、PID/profile 或运动参数；开关为 `0` 时
+  pending、分支和专用计算从编译边界剔除。
+
+### Verification
+
+- TDD 先因缺少策略头文件得到预期 RED；实现后覆盖 pending、dry-run、清理和关闭态，宿主二进制
+  `12/12`、Python `118/118`、源门禁 `7/7` 与 `git diff --check` 均通过。
+- ARMCLANG V6.24 全量 Rebuild：ON 为 `Code=548652, RO-data=46648, RW-data=1096,
+  ZI-data=8926648`；OFF 精确回到上一提交 `Code=548220`，其余尺寸不变；两者均 `0 Error(s),
+  0 Warning(s)`。最终 ON AXF SHA-256 为
+  `B676BE22D1CBEF76F353AE65135574CD626CF5489B27AA80520FB627E6525415`。
+- 下载日志包含 `Erase Done / Programming Done / Application running`，结束阶段另报 `RDDI-DAP Error`；
+  COM12@115200 空回车收到两次 `msh >`。未在无人监管下启动底盘运动，因此首段前真实对齐轨迹仍需现场观察。
+
+### Commit 4 项核对
+
+- [x] 决策块数值：目标只由当前 observer 位姿和既有 `GRID_X/Y_UNIT` 最近格投影得到，不改 d_X/d_Y 或参数。
+- [x] helper 选档正确：按目标格心相对当前物理位姿的行/列符号调用既有 MOVE profile helper。
+- [x] global 残留：pending 只在有效地图交接置位，对齐成功或交接合同清理时归零；dry-run 不消费。
+- [x] 流程/结构 5 路对称：只在共享 executor 首入口插入一次通用前置动作，原计划循环和所有动作分支不改。
+
+## 斜线 MOVE 后强制视觉停稳矫正 - 2026-08-10
+
+### Added
+
+- 新增结构性开关 `VIS_GUIDE_DIAGONAL_RECHECK_ENABLED=1`。开启时，仅对当前动作明确为
+  `MOVE && dx != 0 && dy != 0` 的斜线段，在物理段成功完成后挂起一次复检；下一段若原本会走
+  纯里程计转折旁路，则改走既有段前 ABS 停稳等待与 observer 重锚。
+- `PUSH/EXPLODE`、轴向 `MOVE`、任意角规划/融合、PID/profile、识别和地图数据均未改变；开关为
+  `0` 时专用策略、状态和计算从编译边界剔除。
+
+### Verification
+
+- 宿主策略测试覆盖斜线挂起、下一段旁路阻断和视觉重锚清除；既有 Python、S-curve、源代码门禁与
+  `git diff --check` 结果保持通过。
+- ARMCLANG V6.24 开关 ON/OFF 均完成全量构建且无错误/警告；ON 最终 AXF SHA-256 为
+  `4D8AA3F63E29F44B9E40A4E96E2BAFBF932919739B30C554AE6367166272E4D5`。下载尝试返回
+  `RDDI-DAP Error / Flash Download failed - Target DLL has been cancelled`；虽枚举到 `COM12`，
+  被动串口读取无数据，因此未将板端下载或串口行为误报为通过。
+
+### Commit 4 项核对
+
+- [x] 决策块数值：只增加通用斜线几何布尔值，不改 d_X/d_Y 或运动数值。
+- [x] helper 选档正确：复用既有段前 ABS/observer 链，不新增 profile/bucket/direction 选择。
+- [x] global 残留：斜线 pending 在视觉重锚、失败和 `motion_cancel_clear()` 清除，关闭态不编译。
+- [x] 流程/结构 5 路对称：只在既有纯 odom 旁路入口改变放行条件，成功/失败仍走原清理结构。
+
+## 连续纯里程计段强制定期视觉矫正 - 2026-08-10
+
+### Added
+
+- 新增结构开关 `VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED=1` 和次数宏
+  `VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS=3u`。连续 3 个实际成功的转折纯里程计旁路后，
+  下一个原本可旁路的段强制进入既有段前 ABS 停稳判定与 observer 重锚路径。
+- 只统计实际执行并成功的 `move_to_position_continuous()` 纯里程计旁路；仅有 solver 预览标记、
+  odom pose 无效后回退主链、普通视觉段都不会误加计数。
+- 有效 ABS 到位确认或 `pose_observer_reset()` 完成视觉锚定后清零；纯里程计运动失败和
+  `motion_cancel_clear()` 新任务边界也清零，避免跨任务继承旧次数。
+- 开关关闭时，策略头文件、状态、分支和专用计算均不进入 `motion_model.c` 编译路径；运动
+  profile、PID、方向 helper、任意角规划、PUSH 合并与识别逻辑未修改。
+
+### Verification
+
+- TDD：新增 `visual_guide_odom_recheck_policy_test.cpp`，先因策略接口不存在得到预期 RED，
+  实现后覆盖关闭态、精确 3 次上限、第 4 次强制复检、视觉复位、非旁路不计数和任务复位。
+- Python unittest `118/118 PASS`；C++ host tests `11/11 PASS`；S 曲线 C host test `PASS`；
+  无需历史串口输入的源码守卫 `7/7 PASS`；`git diff --check` 通过。
+- Keil ARMCLANG V6.24 全量 Rebuild `nor_sdram_zf_dtcm_v6`：`Code=547788, RO-data=46648,
+  RW-data=1096, ZI-data=8926648`，`0 Error(s), 0 Warning(s)`；AXF SHA-256：
+  `A476562311D010F8E575FA542F68CE3101048D53C817D38C3F94971B995A6C18`。
+- 自动下载已执行但未成功：Keil 返回 `RDDI-DAP Error / Flash Download failed - Target DLL has
+  been cancelled`；当前系统未枚举到任何 COM 口，因此本轮未完成板端串口验证，未将其误报为通过。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：仅增加连续旁路次数策略；未修改 d_X/d_Y、物理方向或运动参数。
+- [x] **helper 选档正确**：未修改 profile/bucket/direction helper 及其输入；强制段复用原视觉主链。
+- [x] **global 残留**：新增静态计数在视觉锚定、纯里程计失败和新任务边界清零；关闭态不编译。
+- [x] **流程/结构对称**：仅在现有纯 odom 旁路入口决定是否放行，未新增第二套矫正流程；
+  Classic/Semantic/Bomb 继续共享同一执行器和运动层逻辑。
+
+## 仅隔离斜线 MOVE 与 PUSH，恢复直线连续推 - 2026-08-10
+
+### Fixed
+
+- 修正上一提交 `f4281e7` 把“PUSH 不参与任意角折线融合”扩大成“所有 PUSH 都强制物理分段”的过度修复。
+- 恢复原有 `optimizePathNodes()` 直线 PUSH 压缩、同方向 MOVE/PUSH task-span 控制链，以及严格同轴的
+  MOVE->PUSH 末端预合并；Classic/Semantic/Bomb 的其它 executor 流程保持原样。
+- 真正的 `map_52` 根因位于 MOVE->PUSH 预合并判断：`normalize_axis_step()` 会把同时含行列位移的斜线
+  优先归一为行方向，导致斜 MOVE 被误判为与 PUSH 同向。现在先用原始 `dr/dc` 要求 MOVE 严格轴向，
+  只有 `(dr == 0) != (dc == 0)` 才能进入原有预合并；斜 MOVE 无论在 PUSH 前后都不会进入任意角候选或
+  MOVE->PUSH 快路径。
+- 任意角 DP 仍只处理连续 MOVE 段，保持非重叠前向选择：`1-2` 失败后尝试 `2-3`；`1-2` 成功后下一候选
+  是 `3-4`。未修改路线评分、识别、地图、爆炸、运动参数、PID 或 profile。
+
+### Verification
+
+- Python unittest：`118/118 PASS`；C++ host tests：`10/10 PASS`；S 曲线 C host test：`PASS`；
+  源门禁：`7/7 PASS`。
+- Keil ARMCLANG V6.24 全量 Rebuild `nor_sdram_zf_dtcm_v6`：`Code=547492, RO-data=46648,
+  RW-data=1096, ZI-data=8926648`，`0 Error(s), 0 Warning(s)`。
+- AXF SHA-256：`C77092A66EAAED6D5D65C17E1FF208E53BF304FBD9FB3EF1F4E1954DD84ADDD3`；下载确认
+  `Erase Done / Programming Done / Application running / Flash Load finished`。
+- COM12@115200 定向 `map_52` 与一次随机固定且未重抽的 `map_41` 均 `Solved=YES`、active box 为 0、
+  canonical replay 完整，无异常、车箱重叠、车辆帧不连续或 replay safety violation。
+- `map_52` 为 75/74 frames/moves、距离 104，恢复 `R6/L5/R8/L8` 等长推，
+  `split_same_direction_push_runs=0`，`[TASK-SPAN] physical_merge=2 boundary_split=3`；证明未退化为 PUSH 单步。
+- `map_41` 为 51/50、距离 82；一次同向 PUSH 分段跨越显式 WAIT 任务边界，保留为诊断计数 1，
+  不误报为安全违规。原始证据见 `docs/verification/2026-08-10-map52-axis-push-merge/`。
+- SDBG 是板端 dry-run 规划/回放与物理段分组证据，不等同于真实车辆闭环运动验收。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：仅新增 MOVE 原始 `dr/dc` 轴向布尔判断，未改方向数值或运动参数。
+- [x] **helper 选档正确**：未修改 profile/bucket/direction helper 或输入。
+- [x] **global 残留**：无新增 global；预合并标记仍是单次 executor 局部数组。
+- [x] **流程/结构对称**：恢复原 executor 控制流，仅在既有 MOVE->PUSH 判定增加轴向前置条件；
+  Classic/Semantic/Bomb 共用，无模式专用旁路。
+
+## PUSH 物理段禁止参与折线融合 - 2026-08-09
+
+### Fixed
+
+- 修复 `execute_plan_step_by_step()` 把末端 MOVE 和后续 PUSH 预打包为一个物理段的问题。该旁路会绕过统一
+  task-span 边界判定；当 MOVE 已被任意角重写为斜线时，执行目标可能跨过推箱站位，表现为斜向接入推箱。
+- `task_span_evaluate_boundary()` 新增 `PUSH_SAFETY`：边界前后任意一段为 PUSH 时均允许逻辑任务继续，
+  但禁止共享物理控制段；MOVE->PUSH、PUSH->MOVE、同箱 PUSH->PUSH 全部先完成当前段再开始下一段。
+- 删除永远为 0 的 `final_move_push_merge` 数组及全部死分支，避免嵌入式堆开销和未来误恢复旁路。
+- registry 测试不再写死 52 张地图，改为验证非空、连续索引、双解析器一致和每张摘要合法；当前用户
+  registry 为 `map_0..map_53` 共 54 张。
+- SDBG replay 校验保留 `split_same_direction_push_runs` 作为 PUSH 安全分段诊断计数，但不再按旧连续推箱
+  规则把它误报为 invariant violation；其它车辆连续性、单物体推、爆炸、墙变化和识别不变量保持不变。
+
+### Behavior
+
+- 任意角折线 DP 只处理连续 MOVE 段，不包含 PUSH。相邻段 `1-2` 未选中时继续尝试 `2-3`；选中时
+  两段已被消费，下一候选为 `3-4`。候选互不重叠，PUSH 由统一物理边界在前后两个方向隔离。
+- 未修改运动参数、PID、profile、识别逻辑、地图内容或爆炸规则。
+
+### Verification
+
+- Python unittest：`118/118 PASS`；C++ host tests：`10/10 PASS`；S 曲线 C host test：`PASS`；
+  无需历史串口输入的源门禁：`7/7 PASS`；`git diff --check` 通过。
+- Keil ARMCLANG V6.24 全量构建 `nor_sdram_zf_dtcm_v6`：`Code=546636, RO-data=46640,
+  RW-data=1096, ZI-data=8926648`，`0 Error(s), 0 Warning(s)`。
+- 最终 AXF SHA-256：`18EDCE6D3524E5CDFB3591D983A9D9E1F403F85BA53F2664A74710BA80876EB1`；
+  Keil 配置 SHA-256：`8CD7C678F5348EAABC9F31829625E26D87B148F437641FD4118C32C2C75FE5CE`。
+- 下载日志确认 `Erase Done / Programming Done / Application running / Flash Load finished`。
+- COM12@115200 固定顺序验证定向样本 `map_52` 和一次随机固定样本 `map_34`：两图均 `Solved=YES`、
+  active box 为 0、canonical replay 完整，无异常、车箱重叠、车辆帧不连续或 replay invariant 违规。
+  `map_52` 为 101/100 frames/moves、距离 104，`split_same_direction_push_runs=24`，且
+  `[TASK-SPAN] physical_merge=0 boundary_split=5`；`map_34` 为 88/87、距离 137、PUSH 安全分段 18。
+  原始证据见 `docs/verification/2026-08-09-map52-push-boundary/`。
+- SDBG 是板端 dry-run 规划/回放与物理段分组证据，不等同于真实车辆闭环运动验收。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：未新增/修改 d_X、d_Y 或物理方向数值；PUSH 仅作为统一边界类型判定。
+- [x] **helper 选档正确**：未修改 profile/bucket/direction helper 或其输入。
+- [x] **global 残留**：无新增跨线程 global；删除局部预合并数组，不产生跨段状态。
+- [x] **流程/结构对称**：Classic/Semantic/Bomb 共用同一 executor 和 task-span PUSH 边界；前后两侧及连续
+  PUSH 使用同一规则，未新增模式专用分支、无门控日志或 IPS 覆盖。
+
+## vision 同步最新 main 与交接收口 - 2026-08-09
+
+### Changed
+
+- `vision` 已线性快进到 `origin/main` 的 `7fbdc5ecacb95ac66a0256fcb67a316ff34f623e`；该主线已包含
+  `vision` 的 `419c59c`，因此本次没有额外的双向规划算法合并。
+- 纳入 `main` 的最新运动控制、IPS200PRO 识别序号/观察轮闭包、DUCT 板测配置和正式编译开关：
+  `OMNI_DIRECTION_EXPERIMENT_ENABLED=0`、`DIAGONAL_MOVE_ENABLED=1`、两个角点复检跳过开关为 `1`，
+  `MAX_AUTO_RUN_LIMIT=5`，模型请求与移动到位蜂鸣开关保持 `0`。
+- 恢复 Keil 调试目标的 `SDBG_ENABLED=1` 编译宏；`maps.h` 的正式默认仍为 `0`，路径算法未改动。
+  这修复了同步 `main` 后板端 `sdbg_list: command not found`，并保持关闭宏时调试链路零开销。
+- 保留用户修正后的 `map_47`；题库维持 `map_0..map_51` 共 52 张，未把临时 `map_52` 带入正式 registry。
+- `verify_s_curve_jerk_wiring.ps1` 已适配 `JERK_ACC/JERK_DEC` 编译期宏，并继续检查 PWA 拒绝
+  `NaN/Inf/<=0` jerk，避免宏重构削弱源代码门禁。
+- 按 `AGENTS.md` 的 OpenART 资产保留规则，恢复 `openartplus_class/` 中被上游删除的备用入口与备份文件；
+  正式入口仍为 `openartplus_class/main.py`。
+
+### Verification
+
+- Python：`117/117 PASS`。
+- C++ host tests：`10/10 PASS`；S 曲线 C host test：`PASS`；无需串口日志输入的源门禁：`7/7 PASS`。
+- Keil ARMCLANG V6.24 全量构建：`Code=547492, RO-data=46168, RW-data=1096, ZI-data=8926648`，
+  `0 Error(s), 0 Warning(s)`。
+- AXF SHA-256：`7A1BAB669B78D6A950D1595CCDA88B0A156826F67C4BA8582B321AB9E2F5C338`；
+  Keil 配置 SHA-256：`89C8F0F2D42B0A8D8992C21FA3B93A20F1C2433C61AF144215B903305BCD8324`。
+- 下载日志确认 `Erase Done / Programming Done / Application running / Flash Load finished`。
+- COM12@115200 固定顺序 `map_3,47,48,49,50,51` 全部 `Solve ended`、`Solved=YES`、最终活动箱为 0，
+  canonical AI replay 完整，无异常标记、车箱重叠或 replay invariant violation；`planned_grid_distance`
+  依次为 `51, 93, 101, 110, 115, 93`。
+- SDBG 是板端 dry-run 规划/回放证据，不等同于真实车辆闭环运动验收。
+- 本次同步未修改 `any_angle_route_policy.h`、`classic_route_policy.h` 或规划器实现；路径算法内容来自已合入
+  `main` 的 `419c59c`。
+
 ## 每段移动到位蜂鸣提示预编译开关 - 2026-08-09
 
 ### Added

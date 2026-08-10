@@ -1,4 +1,7 @@
 #include "My_all_headfile.h"
+#if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
+#include "start_zone_integer_grid_align_policy.h"
+#endif
 #if PWA_ENABLED
 float g_pwa_start_zone_distance_cm_first = START_ZONE_DISTANCE_CM_FIRST;
 #endif
@@ -1883,6 +1886,9 @@ static volatile int g_start_zone_map_player_row_g0 = -1;
 static volatile int g_start_zone_map_player_col_g0 = -1;
 static volatile uint8_t g_start_zone_map_player_valid = 0u;
 static volatile uint32_t g_start_zone_map_abs_seq_floor = 0u;
+#if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
+static StartZoneIntegerGridAlignPolicy g_start_zone_integer_grid_align_policy = {0};
+#endif
 
 static void start_zone_clear_accepted_map_pose_contract(void)
 {
@@ -1890,7 +1896,32 @@ static void start_zone_clear_accepted_map_pose_contract(void)
    g_start_zone_map_player_row_g0 = -1;
    g_start_zone_map_player_col_g0 = -1;
    g_start_zone_map_abs_seq_floor = 0u;
+#if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
+   start_zone_integer_grid_align_clear_pending();
+#endif
 }
+
+#if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
+int start_zone_integer_grid_align_should_run(int dry_run)
+{
+   return start_zone_integer_grid_align_policy_should_run(
+       &g_start_zone_integer_grid_align_policy,
+       START_ZONE_INTEGER_GRID_ALIGN_ENABLED,
+       dry_run);
+}
+
+void start_zone_integer_grid_align_record_pending(void)
+{
+   start_zone_integer_grid_align_policy_record_pending(
+       &g_start_zone_integer_grid_align_policy);
+}
+
+void start_zone_integer_grid_align_clear_pending(void)
+{
+   start_zone_integer_grid_align_policy_clear_pending(
+       &g_start_zone_integer_grid_align_policy);
+}
+#endif
 
 // ---- 二次发车错误码 ----
 static volatile int  g_second_departure_error_code = SD_ERR_NONE;
@@ -2176,6 +2207,9 @@ static void start_zone_handoff_accept_valid_map_payload(const char* map_payload)
        g_start_zone_map_player_col_g0 = map_player_col_g1 - 1;
        g_start_zone_map_abs_seq_floor = start_zone_capture_abs_seq_floor();
        g_start_zone_map_player_valid = 1u;
+#if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
+       start_zone_integer_grid_align_record_pending();
+#endif
        LOG_I("[START-HANDOFF] accepted map player_g0=(%d,%d) abs_seq_floor=%u\n",
                   g_start_zone_map_player_row_g0,
                   g_start_zone_map_player_col_g0,

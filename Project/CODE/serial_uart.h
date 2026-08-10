@@ -109,6 +109,11 @@ void start_zone_handoff_reset_for_new_round(void);
 void start_zone_handoff_debug_pause(uint8_t pause);
 // 正式求解前唯一物理位姿入口：要求 MAP 后 fresh ABS，且 ABS 派生格与字符图 @ 一致。
 StartZoneSolverPoseStatus start_zone_prepare_solver_pose_from_live_abs(const char* reason_tag);
+#if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
+int start_zone_integer_grid_align_should_run(int dry_run);
+void start_zone_integer_grid_align_record_pending(void);
+void start_zone_integer_grid_align_clear_pending(void);
+#endif
 
 // 二次发车错误码接口
 int  second_departure_error_code_get(void);

@@ -1657,6 +1657,9 @@ bool SemanticSolver::safe_any_angle_rebuild_move_runs(SimpleVector<Action>& plan
             }
         }
 
+        /* The DP chooses non-overlapping adjacent MOVE pairs.  Rejecting pair
+         * s/s+1 leaves s+1/s+2 eligible; taking it advances to s+2, so the
+         * next eligible pair is s+2/s+3.  PUSH never enters this MOVE run. */
         best_lengths[segment_count] = 0.0f;
         best_segment_counts[segment_count] = 0;
         for (int s = segment_count - 1; s >= 0; --s) {
@@ -16909,6 +16912,48 @@ bool SemanticSolver::execute_plan_step_by_step(
     float final_offset_x,
     float final_offset_y,
     const SimpleVector<point>* task_boundary_points) {
+#if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
+    if (start_zone_integer_grid_align_should_run(dry_run)) {
+        const ObserverPose *pose = motion_pose_get();
+        int nearest_row = -1;
+        int nearest_col = -1;
+        MoveResult align_result = MOVE_RESULT_INVALID_TARGET;
+
+        if (pose && pose->valid &&
+            motion_pose_project_grid(&nearest_row, &nearest_col) &&
+            nearest_row >= 0 && nearest_col >= 0) {
+            if (nearest_row != player.x || nearest_col != player.y) {
+                LOG_I("[START-ALIGN] nearest grid=(%d,%d) differs from map player=(%d,%d), abort\n",
+                      nearest_row, nearest_col, player.x, player.y);
+                align_result = MOVE_RESULT_INVALID_TARGET;
+            } else {
+                const float target_x = (float)(nearest_col + 1) * GRID_X_UNIT;
+                const float target_y = (float)(nearest_row + 1) * GRID_Y_UNIT;
+                const int row_step = (target_y > pose->y_cm) ? 1 :
+                                     (target_y < pose->y_cm) ? -1 : 0;
+                const int col_step = (target_x > pose->x_cm) ? 1 :
+                                     (target_x < pose->x_cm) ? -1 : 0;
+                motion_set_segment_profile(row_step, col_step,
+                                           VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE);
+                LOG_I("[START-ALIGN] move to nearest integer grid=(%d,%d)\n",
+                      nearest_row, nearest_col);
+                align_result = move_to_grid(nearest_row, nearest_col);
+                move_stop();
+            }
+        } else {
+            LOG_I("[START-ALIGN] invalid pose; abort before first plan move\n");
+        }
+
+        if (align_result != MOVE_RESULT_REACHED) {
+            set_move_failure_status(last_action_status,
+                                    sizeof(last_action_status),
+                                    align_result);
+            return false;
+        }
+        start_zone_integer_grid_align_clear_pending();
+        LOG_I("[START-ALIGN] nearest integer grid reached; continue first plan move\n");
+    }
+#endif
     const point initial_player = player;
     const SimpleVector<Action> expanded_plan = expandPathNodes(raw_plan,
                                                                initial_player);
@@ -17273,10 +17318,10 @@ bool SemanticSolver::execute_plan_step_by_step(
     }
 #endif
 
-    // The execution plan is final here. Mark straight MOVE -> PUSH joins once
-    // so the approach and push run as one physical segment. Observation paths
-    // are executed as separate prefix/suffix plans, and the pending-point guard
-    // prevents a join at an as-yet unobserved semantic waypoint.
+    // The execution plan is final here. Mark only straight axis MOVE -> PUSH
+    // joins so the approach and push may share one physical segment. Any-angle
+    // MOVE segments remain separate from PUSH even when their normalized axis
+    // direction happens to match the push direction.
     SimpleVector<uint8_t> final_move_push_merge;
     for (int i = 0; i < plan.size; ++i) {
         final_move_push_merge.push_back(0u);
@@ -17292,7 +17337,11 @@ bool SemanticSolver::execute_plan_step_by_step(
         const Action& current = plan[i];
         if (current.type == ActionType::MOVE && (i + 1) < plan.size) {
             const Action& next = plan[i + 1];
+            const int move_dr = (int)current.pos.x - (int)final_scan_player.x;
+            const int move_dc = (int)current.pos.y - (int)final_scan_player.y;
+            const bool move_is_axis = (move_dr == 0) != (move_dc == 0);
             if (next.type == ActionType::PUSH &&
+                move_is_axis &&
 #if DIAGONAL_MOVE_ENABLED
                 current.box_char != SAFE_ANY_ANGLE_STOP_AFTER &&
 #endif
@@ -17669,12 +17718,16 @@ bool SemanticSolver::execute_plan_step_by_step(
             solver_next_target_col = target_pos.y + 1;
             solver_next_dir = move_str[0] ? move_str[0] : dir;
 
-            MoveSegmentPreview preview = {'\0', 0u, 0u, VIS_GUIDE_SOLVER_ACTION_CLASS_NONE};
+            MoveSegmentPreview preview = {0};
             preview.solver_planned_action_steps = (uint8_t)(abs(dx) + abs(dy));
             preview.solver_action_class =
                 (motion_action.type == ActionType::MOVE)
                     ? VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE
                     : VIS_GUIDE_SOLVER_ACTION_CLASS_PUSH_EXPLODE;
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+            preview.is_diagonal_segment =
+                (motion_action.type == ActionType::MOVE && dx != 0 && dy != 0) ? 1u : 0u;
+#endif
             int preview_index = run_end_index + 1;
             if (preview_index < plan.size) {
                 point preview_target = target_pos;
