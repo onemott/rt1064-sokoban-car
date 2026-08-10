@@ -18411,6 +18411,14 @@ static bool turn_to_physical_angle(float target_physical_angle) {
 
     move_stop();
     solver_turn_pid_leave(turn_pid_state);
+#if MOVE_ARRIVE_OVERSHOOT_ENABLED
+    // [anti-drift 2026-08-10 修订] HOLD 目标归位整数倍 90°, 不锚定 current_angle:
+    //   过转残留(物理停在 目标+δ) 靠 HOLD 环在移动期把车真实拉回整数倍 90°, current_angle
+    //   保持真实物理值(不伪造, 不污染位置环 theta)。若硬锚定 current_angle 只是"读数假装到位",
+    //   物理累积未消除且 theta 伪造会致下段动作起点偏差。turn 目标恒为整数倍 90°,
+    //   静止期 0.05° 残留不累积(下次 turn 绝对目标自动校准)。
+    AngleSetpoint = physical_target;
+#endif
     set_position_integration(1);
     return rotated;
 }
@@ -18455,6 +18463,11 @@ static bool turn_to_angle(float target_angle) {
     }
     move_stop();
     solver_turn_pid_leave(turn_pid_state);
+#if MOVE_ARRIVE_OVERSHOOT_ENABLED
+    // [anti-drift 2026-08-10 修订] 同 turn_to_physical_angle: 只把 HOLD 目标归位到整数倍 90°,
+    //   不锚定 current_angle(保持真实物理, HOLD 在移动期真实拉回归位)。
+    AngleSetpoint = physical_target;
+#endif
     set_position_integration(1); // Resume position integration
     return rotated;
 }
