@@ -9,6 +9,15 @@ struct ClassicRouteHorizonRank {
     int stable_target_order;
 };
 
+struct ClassicProgressPrefixRank {
+    bool feasible;
+    int prefix_distance;
+    int tail_distance;
+    int mixed_score;
+    int stable_box_order;
+    int stable_target_order;
+};
+
 inline int classic_route_saturating_add(int lhs, int rhs, int infinity) {
     if (lhs < 0 || rhs < 0 || lhs >= infinity || rhs >= infinity ||
         lhs > infinity - rhs) {
@@ -23,6 +32,53 @@ inline int classic_route_horizon_total(ClassicRouteHorizonRank rank,
     return classic_route_saturating_add(rank.exact_distance,
                                         rank.suffix_estimate,
                                         infinity);
+}
+
+inline int classic_progress_prefix_total(ClassicProgressPrefixRank rank,
+                                         int infinity) {
+    if (!rank.feasible) return infinity;
+    return classic_route_saturating_add(rank.prefix_distance,
+                                        rank.tail_distance,
+                                        infinity);
+}
+
+inline bool classic_progress_prefix_improves(ClassicProgressPrefixRank candidate,
+                                             int baseline_total,
+                                             int infinity) {
+    const int candidate_total =
+        classic_progress_prefix_total(candidate, infinity);
+    return baseline_total >= 0 && baseline_total < infinity &&
+           candidate_total < baseline_total;
+}
+
+inline bool classic_progress_prefix_rank_better(
+    ClassicProgressPrefixRank candidate,
+    ClassicProgressPrefixRank current,
+    int baseline_total,
+    int infinity) {
+    if (!classic_progress_prefix_improves(candidate,
+                                          baseline_total,
+                                          infinity)) {
+        return false;
+    }
+    if (!classic_progress_prefix_improves(current,
+                                          baseline_total,
+                                          infinity)) {
+        return true;
+    }
+
+    const int candidate_total =
+        classic_progress_prefix_total(candidate, infinity);
+    const int current_total =
+        classic_progress_prefix_total(current, infinity);
+    if (candidate_total != current_total) return candidate_total < current_total;
+    if (candidate.mixed_score != current.mixed_score) {
+        return candidate.mixed_score < current.mixed_score;
+    }
+    if (candidate.stable_box_order != current.stable_box_order) {
+        return candidate.stable_box_order < current.stable_box_order;
+    }
+    return candidate.stable_target_order < current.stable_target_order;
 }
 
 inline bool classic_route_horizon_rank_better(

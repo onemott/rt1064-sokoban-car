@@ -29,6 +29,22 @@ ClassicRouteHorizonRank rank(bool feasible,
     return value;
 }
 
+ClassicProgressPrefixRank progress_prefix_rank(bool feasible,
+                                                int prefix_distance,
+                                                int tail_distance,
+                                                int mixed_score,
+                                                int box_order,
+                                                int target_order) {
+    ClassicProgressPrefixRank value = {};
+    value.feasible = feasible;
+    value.prefix_distance = prefix_distance;
+    value.tail_distance = tail_distance;
+    value.mixed_score = mixed_score;
+    value.stable_box_order = box_order;
+    value.stable_target_order = target_order;
+    return value;
+}
+
 void test_total_vehicle_distance_beats_shorter_first_action() {
     const ClassicRouteHorizonRank short_now_long_tail =
         rank(true, 7, 30, 2, 0, 0);
@@ -100,6 +116,55 @@ void test_bounded_search_widens_only_above_the_large_task_boundary() {
            "a disabled budget produces an empty bounded beam");
 }
 
+void test_progress_prefix_requires_strict_complete_route_saving() {
+    const ClassicProgressPrefixRank shorter =
+        progress_prefix_rank(true, 4, 20, 6, 1, 2);
+    const ClassicProgressPrefixRank equal =
+        progress_prefix_rank(true, 5, 20, 3, 0, 0);
+
+    expect(classic_progress_prefix_improves(shorter, 25, 999999),
+           "a staging prefix is allowed when it shortens total vehicle distance");
+    expect(!classic_progress_prefix_improves(equal, 25, 999999),
+           "an equal-distance staging prefix cannot add an unnecessary task");
+}
+
+void test_progress_prefix_rejects_infeasible_and_saturated_routes() {
+    expect(!classic_progress_prefix_improves(
+               progress_prefix_rank(false, 1, 1, 0, 0, 0),
+               10,
+               999999),
+           "an infeasible staging suffix is rejected");
+    expect(!classic_progress_prefix_improves(
+               progress_prefix_rank(true, 999998, 50, 0, 0, 0),
+               999999,
+               999999),
+           "a saturated staging route cannot be selected");
+}
+
+void test_progress_prefix_ranking_is_distance_first_and_stable() {
+    const ClassicProgressPrefixRank current =
+        progress_prefix_rank(true, 4, 20, 8, 2, 3);
+    const ClassicProgressPrefixRank shorter =
+        progress_prefix_rank(true, 6, 15, 20, 4, 4);
+    const ClassicProgressPrefixRank equal_lower_mixed =
+        progress_prefix_rank(true, 5, 19, 3, 5, 5);
+    const ClassicProgressPrefixRank equal_stable =
+        progress_prefix_rank(true, 5, 19, 8, 1, 7);
+
+    expect(classic_progress_prefix_rank_better(shorter, current, 30, 999999),
+           "shorter staged total beats a cheaper immediate prefix");
+    expect(classic_progress_prefix_rank_better(equal_lower_mixed,
+                                               current,
+                                               30,
+                                               999999),
+           "mixed score breaks equal staged-distance ties");
+    expect(classic_progress_prefix_rank_better(equal_stable,
+                                               current,
+                                               30,
+                                               999999),
+           "runtime order is the final staged-route tie-break");
+}
+
 }  // namespace
 
 int main() {
@@ -109,6 +174,9 @@ int main() {
     test_existing_exact_budget_bounds_general_horizon();
     test_bounded_search_is_reserved_for_large_task_sets();
     test_bounded_search_widens_only_above_the_large_task_boundary();
+    test_progress_prefix_requires_strict_complete_route_saving();
+    test_progress_prefix_rejects_infeasible_and_saturated_routes();
+    test_progress_prefix_ranking_is_distance_first_and_stable();
     if (failures != 0) {
         printf("classic_route_policy_test: FAIL (%d)\n", failures);
         return 1;
