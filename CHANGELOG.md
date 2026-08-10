@@ -28,9 +28,9 @@
 - [板测 2026-08-10] 到位前最后 ~1cm 往返震荡 → POS_MIN_PUSH_CMPS 1.0→0.3（❗EXCEPTION❗ 用户给定值）：
   原 1.0 cm/s clamp 使车以较大速度冲进 0.35 死区导致过冲往返；调小后慢速进死区，需板测确认 0.3 仍能推动轮子。
 - [anti-drift 2026-08-10] 旋转过转累积漂移修复：turn_to_angle / turn_to_physical_angle 旋转到位后
-  把 current_angle 与 AngleSetpoint 同步锚定回物理目标（physical_target，整数倍 90°）。每次过转 TURN_OVERSHOOT_DEG 残留同向累积
-  （3 轮任务约 40~60 次同向转向 → 偏 2~3°）；锚定后每次从精确目标出发、累积归零，车头恒为整数倍 90°。
-  不同步 AngleSetpoint 时 isr.c 会拿残留 overshot_target 当 HOLD 目标把车拉回过转位置；同步后 HOLD 保持整数倍 90°。物理过转仍在（穿越语义不变），0.05° 跳变对位置环 theta 影响 <0.1%。受 MOVE_ARRIVE_OVERSHOOT_ENABLED 控制。
+  把 AngleSetpoint 归位到物理目标（physical_target，整数倍 90°），不锚定 current_angle（避免伪造读数污染位置环 theta）。每次过转 TURN_OVERSHOOT_DEG 残留同向累积
+  （3 轮任务约 40~60 次同向转向 → 偏 2~3°）；HOLD 归位后每次从精确目标出发、累积归零，车头恒为整数倍 90°。
+  HOLD 环（isr.c 用 AngleSetpoint 修正）在移动期把车真实拉回整数倍 90°，物理归位、任何累积源（含 IMU 漂移）都被兜底消除；静止期 0.05° 残留不累积（下次 turn 绝对目标自动校准）。物理过转仍在（穿越语义不变），0.05° 跳变对位置环 theta 影响 <0.1%。受 MOVE_ARRIVE_OVERSHOOT_ENABLED 控制。
 - 实现只改闭环目标点/目标角，不动死区判定、位置环、S 曲线结构与旋转 PID 本身；总开关为 0 时
   偏移与过转全部从编译边界剔除（但死区 0.35 仍生效，需完整回退 0.707 时改 motion_parameter_defaults.h）。
 
