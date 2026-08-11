@@ -1,4 +1,45 @@
 # Changelog
+## 2ms 控制周期与 M/T 连续测速基线 - 2026-08-11
+
+### Changed
+
+- 将 PIT_CH0 的速度环和角度环统一为 2ms，位置外环改为 10ms；陀螺仪软件读取与积分继续使用
+  PIT_CH1/PIT_CH3 的 1ms 周期，没有改动 IMU 采样链。
+- M 法保留 4 拍滚动窗口，物理窗口由控制周期确定为 8ms、每 2ms 刷新。换向时先清除旧方向
+  样本，再保留当前首个反向样本；T 法重建基线只清 T 估计，不清 M 滚动值。
+- M/T 阈值同时按编码器计数倍率和 `PID_dT` 缩放；当前 QUAD_4096 下为
+  `T<=5.12`、`5.12..30.72` 连续融合、`M>=30.72 pulse/2ms`，物理切换速度不变。
+- NORMAL/DUCT 四方向四轮速度 PID 统一使用保守值
+  `Kp=100.0, Ki=4.0, Kd=0.0, MaxOut=4000.0`；HOLD、TURN、TURN Fine 使用
+  `car_quai_5` 的 2ms 保守参数。两套位置 profile 前馈均为 `0.20`。
+- NORMAL/DUCT 的前后左右车身方向角偏置全部为 `0.0`，四方向四轮 setpoint bias 表保持全零，
+  并关闭 `SPEED_SETPOINT_BIAS_ENABLED`。BODY distance correction、profile、jerk、到位过冲和
+  最小推进参数未改。
+- PWA 改为 2ms 采样、20 槽 ring，同时保持 20ms 参数轮询/波形发送和 500ms 退避；屏幕、
+  PWA 与调试阶跃单位同步为 pulse/2ms，阶跃幅值及位置调试限速按周期等比例换算。
+
+### Verification
+
+- 新增通用控制源码契约测试，覆盖统一周期、IMU 1ms、不依赖地图的 M/T 换向顺序、T/M 状态
+  隔离、保守参数和方向偏置；该组 6/6、仓库全量主机测试 124/124 通过。
+- ARMCLANG V6.24 全量 Rebuild `nor_sdram_zf_dtcm_v6`：
+  `Code=564844, RO-data=45760, RW-data=1100, ZI-data=8926644`，0 error、0 warning。
+- `wheel_speed_mt.o` 反汇编包含按表达式舍入后的 `5.12f` / `30.72f` 比较常量
+  `0x40A3D70B` / `0x41F5C291`；AXF SHA-256=
+  `C06BBDFBCE989B725628E5782E892948754F9EB9586B66F45BF4CA0A258AB6C9`。
+- `git diff --check` 通过。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：速度/角度 2ms、位置 10ms、IMU 1ms；M/T 阈值按 2/5 等比例缩放，
+  8ms M 窗口与原物理切换速度一致。
+- [x] **helper 选档正确**：未修改 profile/bucket/direction helper；位置前馈只缩放原非严格 PD
+  路径的 profile 分量，方向和坐标帧未变。
+- [x] **global 残留**：只新增随参数变体初始化的 `g_pos_profile_ff_gain`；换向状态原地清基线，
+  首个反向 M 样本立即写入，不继承旧方向窗口。
+- [x] **流程/结构 5 路对称**：四轮共用同一 M/T 状态机与阈值，NORMAL/DUCT、四方向和
+  fallback 没有新增分支；PIT_CH0 原调用顺序保持不变。
+
 ## 4096 线正交编码器与 M/T 阈值同步 - 2026-08-11
 
 ### Changed

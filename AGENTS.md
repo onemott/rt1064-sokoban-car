@@ -144,7 +144,7 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 
 - **`g_profile_normal_move` 和 `g_profile_long_push` 是同一组数**(motion_model.c:263 vs 270)。头文件 motion_model.h:635 注释的 `(a_acc=6)` 是**过时注释**,实测 `a_acc=8.0`。
 - **bucket 实际只有两档有效**:NORMAL/LONG 两者等价,SHORT(v_max=0.7) 是唯一真差异档。
-- **外层 profile 已于 2026-08-08 改为距离闭环限 jerk S 曲线**。每个 `g_profile_grid[3][2]` cell 均有独立 `j_acc/j_dec`；`a_acc/a_dec` 仍是峰值加/减速度，jerk 只改变达到峰值的快慢，不允许突破峰值。默认 jerk 用原公式 `a²/v_max` 初始化，PWA combo 27/28/29 可分别调整 NORMAL/LONG/SHORT 两轴 jerk；最终 `last_body_vx/vy` 仍被 5ms `apply_ramp` 二次保护/平滑。
+- **外层 profile 已于 2026-08-08 改为距离闭环限 jerk S 曲线**。每个 `g_profile_grid[3][2]` cell 均有独立 `j_acc/j_dec`；`a_acc/a_dec` 仍是峰值加/减速度，jerk 只改变达到峰值的快慢，不允许突破峰值。默认 jerk 用原公式 `a²/v_max` 初始化，PWA combo 27/28/29 可分别调整 NORMAL/LONG/SHORT 两轴 jerk；最终 `last_body_vx/vy` 仍被 2ms `apply_ramp` 二次保护/平滑。
 - **Pure Pursuit 链已删除**：不再存在 `PP_ENABLED`、PP 运动模式、PP shell 命令或求解器分派；比赛动作唯一进入 `execute_plan_step_by_step()`。
 - **`SPEED_CC_DISABLE_STRAIGHT_THRESH=0.10f`**(speed_control.c:61/457):直行时(`|body_vy|<0.1`) CC=0,平移时 CC=0.25,4轮被对角线对强制同步。**这只是为了稳定, 不会让平移比直行快**。
 
@@ -208,11 +208,31 @@ Keil target define、旧注释、旧提交或 `motion_model.h/.c` 的历史位�
   `ENCODER_LINES` are derived from that single variant. Do not define them in
   Keil target options or local headers.
 - M/T method boundaries preserve the DIR_1024 physical speeds by scaling with
-  actual count/rev. Current QUAD_4096 values are T <= 12.8, fusion 12.8..76.8,
-  and M >= 76.8 pulse/5ms. The control cycle remains 5ms.
+  actual count/rev and `PID_dT`. Current QUAD_4096 values are T <= 5.12,
+  fusion 5.12..30.72, and M >= 30.72 pulse/2ms. M uses a rolling 8ms window
+  refreshed every 2ms; reversal drops old-direction samples and retains the
+  first reverse sample. Rebuilding the T baseline does not clear the M window.
 - Changing encoder resolution changes pulse-domain PID error magnitude. PID
   gains remain user-tuned parameters and must not be changed by an agent unless
   explicitly authorized under the parameter exception rule.
+
+### 5.0g 2ms control timing baseline (2026-08-11)
+
+- PIT_CH0 runs the wheel-speed and angle loops every 2ms. `CONTROL_LOOP_PERIOD_MS`,
+  `CONTROL_LOOP_DT`, `ANGLE_PID_LOOP_DT`, and `PID_dT` are the timing source in
+  `motion_model.h`; `move_to_position_internal()` remains the position loop and
+  runs every 10ms.
+- IMU1/IMU2 software sampling and gyro integration remain on PIT_CH1/PIT_CH3 at
+  `IMU_GYRO_SAMPLE_US=1000u` and `IMU_GYRO_SAMPLE_DT_S=0.001f`.
+- The conservative NORMAL/DUCT wheel-speed defaults are uniformly
+  `Kp=100.0, Ki=4.0, Kd=0.0, MaxOut=4000.0`. HOLD defaults are
+  `0.50/0/2.0/0/1.5/0`; TURN defaults are `0.15/0/0.25/0/4.0/0.20`; TURN Fine
+  defaults are `0.20/0.0005/0.40/0.5/3.0`.
+- Position profile feedforward is `0.20` for both parameter variants. All four
+  body straight-direction angle biases are zero in both variants, all wheel
+  setpoint-bias table entries are zero, and `SPEED_SETPOINT_BIAS_ENABLED=0`.
+- PWA keeps its physical cadence: 2ms sampling into a 20-slot ring, 20ms
+  parameter polling/sending, and 500ms send-failure backoff.
 
 ### 5.1 比赛时间表(更新于 2026-07-12)
 
@@ -265,7 +285,7 @@ Keil target define、旧注释、旧提交或 `motion_model.h/.c` 的历史位�
 - **状态 (2026-06-11)**: ✅ **已实施 — 方案B 6档-profile**, commit `2807897`。
   - motion_model.h 加 `MOTION_DIR_*` + `LATERAL_V_SCALE/A_SCALE` (默认 1.0 = 零行为变化)
   - motion_model.c 加 `g_profile_grid[3][2]` + `pick_profile_cfg_grid(bucket, direction)` 新 API + 老 API 保留 wrapper
-  - 调用链: `solver 切 bucket/direction` → `move_to_position_internal` 取 `profile_cfg` 并生成 `MotionSCurvePlan` → `motion_s_curve_speed_limit` → `profile_state.profile_speed_limit` → `joystick_vel.vx/vy` 二次截幅 → 5ms ISR `apply_ramp` → 4 轮 RPM → PID → PWM
+  - 调用链: `solver 切 bucket/direction` → `move_to_position_internal` 取 `profile_cfg` 并生成 `MotionSCurvePlan` → `motion_s_curve_speed_limit` → `profile_state.profile_speed_limit` → `joystick_vel.vx/vy` 二次截幅 → 2ms ISR `apply_ramp` → 4 轮 RPM → PID → PWM
   - 行为保证: `LATERAL_*_SCALE = 1.0` 时横向 cfg = 纵向 cfg (数字一字不差), 编译后行为完全等价现状
   - 已知旁路: `move_omnidirectional / move_forward_backward / move_sideways / spin / move_arc` 5 个手动控制函数直接写 `joystick_vel`, 不经 profile 限速. 影响: 仅手动模式 (摇杆 / WiFi), 比赛求解器路径不受影响. 注释已在 motion_model.c:2672-2681 标记, 未来引入手动模式比赛时需手动接入.
   - 调参: 用户刷板改 `LATERAL_V_SCALE = 1.30` (推荐起步), agent 不动值.
@@ -391,7 +411,7 @@ cd D:\Desktop\RTT1064V8\rt1064-sokoban-car\phone-debugger
   - 示波器: `AA | (0x10 | channel_num) | check_sum | length | float...`
   - 参数: `55 | 0x20 | channel | check_sum | float`
 - **PWA 总开关唯一入口**: `Project/CODE/project_compile_switches.h` 中的 `PWA_ENABLED`。`PWA_ENABLED=0` 时 PWA 主实现、PIT 采样、PWA 线程、PWA 专用 WiFi-SPI 回调/诊断接口都从编译边界剔除; WiFi-SPI 回到原 UDP joystick/display_demo 行为。
-- **PWA 主循环顺序**: 示波器 5ms 一帧; 参数轮询默认 20ms 一次, 轮询发生时先 `seekfree_assistant_debug_param_analysis()` 主动拉取参数, 再 `pwa_oscilloscope_send()` 发送示波器。
+- **PWA 主循环顺序**: 示波器 2ms 采样、默认 20ms 一帧发送; 参数轮询默认 20ms 一次, 轮询发生时先 `seekfree_assistant_debug_param_analysis()` 主动拉取参数, 再 `pwa_oscilloscope_send()` 发送示波器。
 - **PWA 安全诊断**: shell 命令 `pwa_status` 可查看 PWA 线程阶段、心跳、参数更新计数、示波器发送尝试、ring sample/drop_old/empty/sanitize/used/max 和 WiFi-SPI PWA 短超时/忙跳过计数。
 - **屏幕正式显示**: `Combo N: <主题>` + `ch1..ch7` 参数名和值; `OK/C/B/P`、`RAW` 只属于历史临时诊断显示, 当前不再显示。
 - **PWA 示波器布局统一入口**: `PWA_OSC_LAYOUT_MODE` 可选 `DEFAULT / ANGLE_PID / SPEED_STEP_SUMMARY / SPEED_STEP_SINGLE`; 角度环布局发 `current_angle/AngleSetpoint/error/gyro_z/SysAnglePID_out/mode/flags`, 速度阶跃布局用于速度环 KEY4 one-shot 响应观察。`KEY_TURN_PID_DEBUG_ENABLED=1` 才让 KEY1 走 `solver_test_turn_angle_only` TURN-only 测试; 调 HOLD 航向保持时使用 `PID_TUNING_SELECTED_MODE=PID_TUNING_MODE_NONE`、`ENABLE_DEPART_DIR_KEYS=1`, KEY1/KEY3 选发车方向后按 KEY5 发车。

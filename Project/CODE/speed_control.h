@@ -39,7 +39,7 @@
 //   KEY1/KEY3: 若 ENABLE_DEPART_DIR_KEYS=1, 保持发车方向选择语义; 速度阶跃解释为 KEY3=FWD, KEY1=BACK
 //   未按 KEY1/KEY3: SWITCH3=HIGH 时按小车自身 LEFT, SWITCH3=LOW 时按小车自身 RIGHT 平移阶跃
 //   KEY2: 始终保留涵道风扇 toggle, 不参与速度阶跃
-#define PID_TUNING_SPEED_STEP_PULSE         (50.0f)   // 阶跃幅值, 单位 pulse/5ms; 按现场调试需要调整
+#define PID_TUNING_SPEED_STEP_PULSE         (20.0f)   // Same physical step as 50 pulse/5ms.
 #define PID_TUNING_SPEED_STEP_TEST_ENABLED  (1)        // 1=启用 KEY4 one-shot; 0=退回 KEY4 手动累加 step
 #define PID_TUNING_SPEED_STEP_HOLD_MS       (1000u)    // 单次阶跃保持时间, 到时自动 target=0
 
@@ -60,7 +60,7 @@
 #define PID_TUNING_POSITION_KI              (0.000f)
 #define PID_TUNING_POSITION_KD              (0.020f)
 #define PID_TUNING_POSITION_MAX_INTEGRAL    (4000.0f)
-#define PID_TUNING_POSITION_MAX_SPEED_PULSE (600.0f)
+#define PID_TUNING_POSITION_MAX_SPEED_PULSE (240.0f)
 
 #if (PID_TUNING_SELECTED_MODE < PID_TUNING_MODE_NONE) || \
     (PID_TUNING_SELECTED_MODE > PID_TUNING_MODE_WHEEL_POSITION)
@@ -167,7 +167,7 @@ int speed_pid_reset_direction_at_rest(int dir);
 #endif
 
 // 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置表 [direction][wheel].
-//   wheel 顺序 LF/RF/LB/RB, 单位脉冲/5ms (与 PID Target 同帧, 直接相加).
+//   wheel order LF/RF/LB/RB, in pulse/2ms (same frame as PID Target).
 //   默认 4×4 全 0 = 零回归. 三重门 (总开关/调参绕开/车身运动门) 见 speed_control.c 顶部宏.
 //   [4] 用字面量同 g_speed_pid_params_dir, 避免本头被未含 motion_model.h 的 TU 直接包含时编译失败.
 extern float g_speed_setpoint_bias_dir[4][4];

@@ -34,8 +34,8 @@
 /* Body straight-bias, degrees. */
 #define NORMAL_BODY_STRAIGHT_FWD_BIAS_DEG               (0.0f)
 #define NORMAL_BODY_STRAIGHT_BACK_BIAS_DEG              (0.0f)
-#define NORMAL_BODY_STRAIGHT_LEFT_BIAS_DEG              (-2.2f)
-#define NORMAL_BODY_STRAIGHT_RIGHT_BIAS_DEG             (-0.8f)
+#define NORMAL_BODY_STRAIGHT_LEFT_BIAS_DEG               (0.0f)
+#define NORMAL_BODY_STRAIGHT_RIGHT_BIAS_DEG              (0.0f)
 
 /* Body direction correction. */
 #define NORMAL_BODY_FWD_CORRECTION                       (0.968921489f)
@@ -44,25 +44,25 @@
 #define NORMAL_BODY_RIGHT_CORRECTION                     (0.865936f)
 
 /* HOLD angle loop defaults. */
-#define NORMAL_ANGLE_PID_HOLD_KP_DEFAULT                 (0.875f)
+#define NORMAL_ANGLE_PID_HOLD_KP_DEFAULT                 (0.50f)
 #define NORMAL_ANGLE_PID_HOLD_KI_DEFAULT                 (0.0f)
-#define NORMAL_ANGLE_PID_HOLD_KD_DEFAULT                 (1.45f)
+#define NORMAL_ANGLE_PID_HOLD_KD_DEFAULT                 (2.0f)
 #define NORMAL_ANGLE_PID_HOLD_MAXI_DEFAULT               (0.0f)
-#define NORMAL_ANGLE_PID_HOLD_MAXO_DEFAULT               (3.0f)
+#define NORMAL_ANGLE_PID_HOLD_MAXO_DEFAULT               (1.5f)
 #define NORMAL_ANGLE_PID_HOLD_DEADZONE_DEFAULT           (0.0f)
 
 /* TURN angle loop defaults. */
-#define NORMAL_ANGLE_PID_TURN_KP_DEFAULT                 (0.205f)
+#define NORMAL_ANGLE_PID_TURN_KP_DEFAULT                 (0.15f)
 #define NORMAL_ANGLE_PID_TURN_KI_DEFAULT                 (0.0f)
-#define NORMAL_ANGLE_PID_TURN_KD_DEFAULT                 (0.20f)
+#define NORMAL_ANGLE_PID_TURN_KD_DEFAULT                 (0.25f)
 #define NORMAL_ANGLE_PID_TURN_MAXI_DEFAULT               (0.0f)
-#define NORMAL_ANGLE_PID_TURN_MAXO_DEFAULT               (15.0f)
+#define NORMAL_ANGLE_PID_TURN_MAXO_DEFAULT               (4.0f)
 #define NORMAL_ANGLE_PID_TURN_DEADZONE_DEFAULT           (0.20f)
-#define NORMAL_ANGLE_PID_TURN_FINE_KP_DEFAULT            (0.33f)
-#define NORMAL_ANGLE_PID_TURN_FINE_KI_DEFAULT            (0.0025f)
-#define NORMAL_ANGLE_PID_TURN_FINE_KD_DEFAULT            (0.32f)
-#define NORMAL_ANGLE_PID_TURN_FINE_MAXI_DEFAULT          (1.0f)
-#define NORMAL_ANGLE_PID_TURN_FINE_MAXO_DEFAULT          (7.0f)
+#define NORMAL_ANGLE_PID_TURN_FINE_KP_DEFAULT            (0.20f)
+#define NORMAL_ANGLE_PID_TURN_FINE_KI_DEFAULT            (0.0005f)
+#define NORMAL_ANGLE_PID_TURN_FINE_KD_DEFAULT            (0.40f)
+#define NORMAL_ANGLE_PID_TURN_FINE_MAXI_DEFAULT          (0.5f)
+#define NORMAL_ANGLE_PID_TURN_FINE_MAXO_DEFAULT          (3.0f)
 /* TURN 动作执行期最大角速度安全限幅 (rad/s)，此前硬编码于 motion_model.h。 */
 #define NORMAL_ANGLE_PID_TURN_RUNTIME_MAXO_DEFAULT       (5.0f)
 
@@ -70,6 +70,7 @@
 #define NORMAL_POS_KP_DEFAULT                            (-0.31f)
 #define NORMAL_POS_KD_DEFAULT                            (-0.05f)
 #define NORMAL_POS_KD_SHORT_DEFAULT                      (-0.01f)
+#define NORMAL_POS_PROFILE_FF_GAIN_DEFAULT               (0.20f)
 /* [overshoot 2026-08-10] 死区 0.707 -> 0.35 (用户给定值, ❗EXCEPTION❗)：
  *   配合 POS_OVERSHOOT_CM (当前 == POS_TOLERANCE) 让落点 = 目标+POS_OVERSHOOT_CM±POS_TOLERANCE
  *   = [目标, 目标+2×POS_OVERSHOOT_CM]，必然穿越原目标。
@@ -117,17 +118,17 @@
       {2.2f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.2f, 1.6f), JERK_DEC(2.2f, 2.2f)} }  \
 }
 
-/* Four-direction x four-wheel speed PID defaults. */
+/* Conservative four-direction x four-wheel speed PID defaults for 2ms. */
 #define NORMAL_SPEED_PID_PARAMS_INITIALIZER                              \
 {                                                                       \
-    { {68.30f, 11.71f, 0.16f, 8000.0f}, {68.60f, 11.79f, 0.13f, 8000.0f}, \
-      {69.71f, 11.97f, 0.11f, 8000.0f}, {68.20f, 11.83f, 0.12f, 8000.0f} }, \
-    { {68.30f, 11.71f, 0.16f, 8000.0f}, {68.60f, 11.79f, 0.13f, 8000.0f}, \
-      {69.71f, 11.97f, 0.11f, 8000.0f}, {68.20f, 11.83f, 0.12f, 8000.0f} }, \
-    { {68.30f, 11.71f, 0.15f, 8000.0f}, {69.60f, 11.96f, 0.13f, 8000.0f}, \
-      {69.60f, 11.90f, 0.12f, 8000.0f}, {68.10f, 11.66f, 0.12f, 8000.0f} }, \
-    { {68.30f, 11.71f, 0.15f, 8000.0f}, {68.60f, 11.76f, 0.13f, 8000.0f}, \
-      {69.60f, 11.90f, 0.12f, 8000.0f}, {68.10f, 11.66f, 0.12f, 8000.0f} }  \
+    { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+      {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, \
+    { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+      {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, \
+    { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+      {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, \
+    { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+      {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }  \
 }
 
 #define NORMAL_SPEED_FF_GAIN_DEFAULT                    (0.5f)
@@ -158,8 +159,8 @@
 /* Body straight-bias, degrees. */
 #define DUCT_BODY_STRAIGHT_FWD_BIAS_DEG                 (0.0f)
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG                (0.0f)
-#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                (-0.7f)//负值是促使向车头偏
-#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG               (-0.7f)
+#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                 (0.0f)
+#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG                (0.0f)
 
 /* Body direction correction. */
 #define DUCT_BODY_FWD_CORRECTION                         (0.9748015*201/200)
@@ -168,25 +169,25 @@
 #define DUCT_BODY_RIGHT_CORRECTION                       (0.895865082378010875)
 
 /* HOLD angle loop defaults. */
-#define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.875f)
+#define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.50f)
 #define DUCT_ANGLE_PID_HOLD_KI_DEFAULT                   (0.0f)
-#define DUCT_ANGLE_PID_HOLD_KD_DEFAULT                   (1.45f)
+#define DUCT_ANGLE_PID_HOLD_KD_DEFAULT                   (2.0f)
 #define DUCT_ANGLE_PID_HOLD_MAXI_DEFAULT                 (0.0f)
-#define DUCT_ANGLE_PID_HOLD_MAXO_DEFAULT                 (3.0f)
+#define DUCT_ANGLE_PID_HOLD_MAXO_DEFAULT                 (1.5f)
 #define DUCT_ANGLE_PID_HOLD_DEADZONE_DEFAULT             (0.0f)
 
 /* TURN angle loop defaults. */
-#define DUCT_ANGLE_PID_TURN_KP_DEFAULT                   (0.205f)
+#define DUCT_ANGLE_PID_TURN_KP_DEFAULT                   (0.15f)
 #define DUCT_ANGLE_PID_TURN_KI_DEFAULT                   (0.0f)
-#define DUCT_ANGLE_PID_TURN_KD_DEFAULT                   (0.20f)
+#define DUCT_ANGLE_PID_TURN_KD_DEFAULT                   (0.25f)
 #define DUCT_ANGLE_PID_TURN_MAXI_DEFAULT                 (0.0f)
-#define DUCT_ANGLE_PID_TURN_MAXO_DEFAULT                 (15.0f)
+#define DUCT_ANGLE_PID_TURN_MAXO_DEFAULT                 (4.0f)
 #define DUCT_ANGLE_PID_TURN_DEADZONE_DEFAULT             (0.20f)
-#define DUCT_ANGLE_PID_TURN_FINE_KP_DEFAULT              (0.33f)
-#define DUCT_ANGLE_PID_TURN_FINE_KI_DEFAULT              (0.0025f)
-#define DUCT_ANGLE_PID_TURN_FINE_KD_DEFAULT              (0.32f)
-#define DUCT_ANGLE_PID_TURN_FINE_MAXI_DEFAULT            (1.0f)
-#define DUCT_ANGLE_PID_TURN_FINE_MAXO_DEFAULT            (7.0f)
+#define DUCT_ANGLE_PID_TURN_FINE_KP_DEFAULT              (0.20f)
+#define DUCT_ANGLE_PID_TURN_FINE_KI_DEFAULT              (0.0005f)
+#define DUCT_ANGLE_PID_TURN_FINE_KD_DEFAULT              (0.40f)
+#define DUCT_ANGLE_PID_TURN_FINE_MAXI_DEFAULT            (0.5f)
+#define DUCT_ANGLE_PID_TURN_FINE_MAXO_DEFAULT            (3.0f)
 /* TURN 动作执行期最大角速度安全限幅 (rad/s)，此前硬编码于 motion_model.h。 */
 #define DUCT_ANGLE_PID_TURN_RUNTIME_MAXO_DEFAULT         (5.0f)
 
@@ -194,6 +195,7 @@
 #define DUCT_POS_KP_DEFAULT                              (-0.35f)
 #define DUCT_POS_KD_DEFAULT                              (-0.05f)
 #define DUCT_POS_KD_SHORT_DEFAULT                        (-0.01f)
+#define DUCT_POS_PROFILE_FF_GAIN_DEFAULT                 (0.20f)
 /* [overshoot 2026-08-10] 死区 0.707 -> 0.35 (用户给定值, ❗EXCEPTION❗)，见 NORMAL 同注释。 */
 #define DUCT_POS_DEADBAND_CM_NORMAL_DEFAULT              (0.35f)
 #define DUCT_POS_DEADBAND_CM_LONG_DEFAULT                (0.35f)
@@ -231,17 +233,17 @@
       {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), 1*JERK_DEC(1.0f, 3.0f)} }  \
 }
 
-/* Four-direction x four-wheel speed PID defaults. [2026-08-11] 用户按 4096 线编码器板调统一为 Kp=28.0, Ki=1.5, Kd=0.0. */
+/* Conservative four-direction x four-wheel speed PID defaults for 2ms. */
 #define DUCT_SPEED_PID_PARAMS_INITIALIZER                                \
 {                                                                       \
-    { {28.0f, 1.5f, 0.0f, 8000.0f}, {28.0f, 1.5f, 0.0f, 8000.0f},       \
-      {28.0f, 1.5f, 0.0f, 8000.0f}, {28.0f, 1.5f, 0.0f, 8000.0f} },     \
-    { {28.0f, 1.5f, 0.0f, 8000.0f}, {28.0f, 1.5f, 0.0f, 8000.0f},       \
-      {28.0f, 1.5f, 0.0f, 8000.0f}, {28.0f, 1.5f, 0.0f, 8000.0f} },     \
-    { {28.0f, 1.5f, 0.0f, 8000.0f}, {28.0f, 1.5f, 0.0f, 8000.0f},       \
-      {28.0f, 1.5f, 0.0f, 8000.0f}, {28.0f, 1.5f, 0.0f, 8000.0f} },     \
-    { {28.0f, 1.5f, 0.0f, 8000.0f}, {28.0f, 1.5f, 0.0f, 8000.0f},       \
-      {28.0f, 1.5f, 0.0f, 8000.0f}, {28.0f, 1.5f, 0.0f, 8000.0f} }      \
+    { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+      {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, \
+    { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+      {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, \
+    { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+      {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, \
+    { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+      {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }  \
 }
 
 #define DUCT_SPEED_FF_GAIN_DEFAULT                      (0.5f)
@@ -343,6 +345,7 @@
 #define MOTION_ACTIVE_POS_KP                            DUCT_POS_KP_DEFAULT
 #define MOTION_ACTIVE_POS_KD                            DUCT_POS_KD_DEFAULT
 #define MOTION_ACTIVE_POS_KD_SHORT                      DUCT_POS_KD_SHORT_DEFAULT
+#define MOTION_ACTIVE_POS_PROFILE_FF_GAIN               DUCT_POS_PROFILE_FF_GAIN_DEFAULT
 #define MOTION_ACTIVE_POS_DEADBAND_NORMAL               DUCT_POS_DEADBAND_CM_NORMAL_DEFAULT
 #define MOTION_ACTIVE_POS_DEADBAND_LONG                 DUCT_POS_DEADBAND_CM_LONG_DEFAULT
 #define MOTION_ACTIVE_POS_DEADBAND_SHORT                DUCT_POS_DEADBAND_CM_SHORT_DEFAULT
@@ -402,6 +405,7 @@
 #define MOTION_ACTIVE_POS_KP                            NORMAL_POS_KP_DEFAULT
 #define MOTION_ACTIVE_POS_KD                            NORMAL_POS_KD_DEFAULT
 #define MOTION_ACTIVE_POS_KD_SHORT                      NORMAL_POS_KD_SHORT_DEFAULT
+#define MOTION_ACTIVE_POS_PROFILE_FF_GAIN               NORMAL_POS_PROFILE_FF_GAIN_DEFAULT
 #define MOTION_ACTIVE_POS_DEADBAND_NORMAL               NORMAL_POS_DEADBAND_CM_NORMAL_DEFAULT
 #define MOTION_ACTIVE_POS_DEADBAND_LONG                 NORMAL_POS_DEADBAND_CM_LONG_DEFAULT
 #define MOTION_ACTIVE_POS_DEADBAND_SHORT                NORMAL_POS_DEADBAND_CM_SHORT_DEFAULT

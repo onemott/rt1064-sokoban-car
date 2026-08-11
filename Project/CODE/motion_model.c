@@ -274,6 +274,7 @@ MotionProfileConfig g_profile_grid[3][2] =
 float g_pos_kp = MOTION_ACTIVE_POS_KP;
 float g_pos_kd = MOTION_ACTIVE_POS_KD;
 float g_pos_kd_short = MOTION_ACTIVE_POS_KD_SHORT;
+float g_pos_profile_ff_gain = MOTION_ACTIVE_POS_PROFILE_FF_GAIN;
 float g_pos_deadband_cm_normal = MOTION_ACTIVE_POS_DEADBAND_NORMAL;
 float g_pos_deadband_cm_long = MOTION_ACTIVE_POS_DEADBAND_LONG;
 float g_pos_deadband_cm_short = MOTION_ACTIVE_POS_DEADBAND_SHORT;
@@ -1884,7 +1885,7 @@ static int pose_observer_ingest_global_measurement(uint32_t now_tick_ms,
 // --- Helper Functions ---
 float regular_to_pulse(float omigw) {
     // Input: Motor Angular Velocity (Rad/s) -> from apply_mecanum_kinematics
-    // Output: Encoder Pulses per PID_dT (5ms)
+    // Output: encoder pulses per PID_dT (2ms).
     
     // 1. Motor Revs per sec
     float motor_revs_per_sec = omigw / (2.0f * My_PI);
@@ -1908,7 +1909,7 @@ float regular_to_pulse(float omigw) {
 }
 
 float pulse_to_regular(float pulse) {
-    // Input: Encoder Pulses per PID_dT (5ms)
+    // Input: encoder pulses per PID_dT (2ms).
     // Output: Wheel Angular Velocity (Rad/s)
 
     // 1. Convert Pulses to Encoder Revs (1024 脉冲/圈)
@@ -2425,7 +2426,7 @@ static float pwa_planner_lf_target_pulse_from_body(float vx, float vy, float ome
 // current  : 上一周期 ramp 后的当前速度（即 last_body_v*）
 // max_acc  : 加速度上限 (m/s^2 或 rad/s^2)，由 MAX_ACC_LINEAR/ANGULAR 或
 //            全零刹车时的 2.5x boost 决定
-// dt       : 控制周期 (s)，固定 5ms
+// dt       : control period (s), fixed at 2ms.
 // 返回     : 本周期允许送出的速度（已限制变化率）
 static float apply_ramp(float target, float current, float max_acc, float dt) {
     float max_change = max_acc * dt;   // 本周期最大允许变化量
@@ -2474,7 +2475,7 @@ static void update_motion_state(void)
     // This function is now ONLY used to trigger an immediate update of the kinematics
     // based on the CURRENT RAMPED VELOCITY (last_body_vx/vy/omega).
     // It does NOT perform ramping itself anymore.
-    // Ramping is handled by update_motion_ramp() in the 5ms ISR.
+    // Ramping is handled by update_motion_ramp() in the 2ms ISR.
     
     // We call mecanum_update_closed_loop() to ensure that if the ramp is already 
     // at the target (steady state), we don't lag behind.
@@ -2490,7 +2491,7 @@ static void update_motion_state(void)
 #endif
 }
 
-// --- Periodic Ramp Update (Must be called every 5ms) ---
+// --- Periodic Ramp Update (must be called every 2ms) ---
 void update_motion_ramp(void)
 {
     float target_vx = joystick_vel.vx + manual_vel.vx;
@@ -3128,7 +3129,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             // 当前剩余距离进入 SHORT_BUCKET_EUCLID_MAX_GRID_SQ 对应阈值后，KD/deadband 仍切 SHORT。
             // 速度始终读取段入口锁存的 segment_profile_cfg，并继续用实际 traveled/remain 重算限速。
             // 不重写调用方请求 g_motion_profile_bucket；g_last_effective_bucket 暂存 terminal 结果。
-            // PWA 修改已锁存 global cell 的 RAM 内容时，下一 20ms 外环仍能看到新值。
+            // PWA updates to the latched RAM cell are visible on the next 10ms outer tick.
             const float vis_guide_threshold_sq = (float)SHORT_BUCKET_EUCLID_MAX_GRID_SQ *
                                                  GRID_X_UNIT * GRID_X_UNIT;
             const int terminal_bucket = (dist_sq <= vis_guide_threshold_sq)
@@ -3314,8 +3315,10 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                             if (dist > 0.1f) {
                                 direction_x = -(err_x / dist);
                                 direction_y = -(err_y / dist);
-                                v_profile_x = direction_x * profile_state.profile_speed_limit;
-                                v_profile_y = direction_y * profile_state.profile_speed_limit;
+                                v_profile_x = direction_x * profile_state.profile_speed_limit *
+                                              g_pos_profile_ff_gain;
+                                v_profile_y = direction_y * profile_state.profile_speed_limit *
+                                              g_pos_profile_ff_gain;
                             }
 #endif
                             const float eff_err_x   = (fabsf(err_x) < deadband_cm) ? 0.0f : err_x;
@@ -4926,7 +4929,7 @@ void set_current_position_from_abs_grid(float row_1based, float col_1based) {
 // 车已经停在发车区。
 void reset_odometry_for_second_departure(void)
 {
-    // 1. 清零四主动轮编码器累加器 (PID_thread_entry_1 每 5ms 写,必须关中断)
+    // 1. Clear four-wheel accumulators (written every 2ms by PID_thread_entry_1).
     {
         rt_base_t level = rt_hw_interrupt_disable();
         encoder_data1_position = 0;

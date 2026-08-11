@@ -14,10 +14,10 @@
 #include <string.h>
 #include <math.h>
 
-#define PWA_PARAM_POLL_DIV      (4u)    /* 4 × 5ms = 20ms 参数轮询 */
-#define PWA_OSC_SEND_DIV        (4u)    /* 4 × 5ms = 20ms 示波器发送, 降低 V1 TCP 长跑压力 */
+#define PWA_PARAM_POLL_DIV      (10u)   /* 10 x 2ms = 20ms parameter polling */
+#define PWA_OSC_SEND_DIV        (10u)   /* 10 x 2ms = 20ms oscilloscope sending */
 #define PWA_OSC_FAIL_LIMIT      (8u)    /* 连续 8 次发送失败后临时退避 */
-#define PWA_OSC_BACKOFF_LOOPS   (100u)  /* 100 × 5ms = 500ms 暂停示波器, 保参数接收 */
+#define PWA_OSC_BACKOFF_LOOPS   (250u)  /* 250 x 2ms = 500ms backoff */
 #define PWA_OSC_VALUE_LIMIT     (100000.0f) /* 发给上位机前钳位, 防 NaN/Inf/离谱值卡解析 */
 
 typedef enum
@@ -39,7 +39,7 @@ static seekfree_assistant_oscilloscope_struct g_pwa_osc_cfg;
 static float g_pwa_osc_buf[PWA_OSC_CHANNEL_NUM];
 static seekfree_assistant_debug_param_struct g_pwa_debug_para = {0};
 
-/* ---- 5ms 中断采样环形 buffer (PIT_CH0 生产, PWA 线程消费) ---- */
+/* ---- 2ms interrupt sample ring (PIT_CH0 producer, PWA thread consumer) ---- */
 static float g_pwa_osc_ring[PWA_OSC_RING_SIZE][PWA_OSC_CHANNEL_NUM];
 static volatile uint8 g_pwa_osc_ring_head;  /* 中断写位置 (生产者) */
 static volatile uint8 g_pwa_osc_ring_tail;  /* 线程读位置 (消费者) */
@@ -752,7 +752,7 @@ static PwaImuRawSnapshot pwa_imu_raw_snapshot(void)
 #endif /* PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_IMU_RAW */
 
 /* --------------------------------------------------------------------------
- * pwa_osc_sample: 5ms 中断采样入口 (PIT_CH0 调用).
+ * pwa_osc_sample: 2ms interrupt sample entry (called by PIT_CH0).
  *   采 8 通道存 ring[head], 满则丢最旧帧保最新数据.
  *   Target/encoder 同属 PIT_CH0 上下文 → 同一拍配对, 无假相位差.
  *   注: float 4 字节对齐读写在 Cortex-M7 上 atomic, 示波器仅做调试观测.
@@ -958,7 +958,7 @@ void pwa_thread_entry(void *parameter)
         }
 
         s_pwa_stage = PWA_STAGE_DELAY;
-        rt_thread_mdelay(5);  /* 5ms 节拍 (200Hz) */
+        rt_thread_mdelay(CONTROL_LOOP_PERIOD_MS);
     }
 }
 

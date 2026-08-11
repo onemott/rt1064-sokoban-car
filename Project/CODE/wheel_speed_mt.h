@@ -48,14 +48,18 @@ typedef struct {
  * Low speed uses edge period (T), high speed uses fixed-window count (M), and
  * the interval between them blends continuously to avoid a switching step.
  */
-/* Base values preserve the physical switch speeds calibrated on DIR_1024. */
+/* Base values preserve the physical switch speeds calibrated on DIR_1024 at
+ * 5ms. PID_dT rescales them when the control period changes. */
 #define WHEEL_SPEED_T_ONLY_MAX_DIR_1024_PULSE_CYCLE (0.8f)
 #define WHEEL_SPEED_M_ONLY_MIN_DIR_1024_PULSE_CYCLE (4.8f)
+#define WHEEL_SPEED_MT_CONTROL_PERIOD_SCALE_FROM_5MS (PID_dT / 0.005f)
 #define WHEEL_SPEED_T_ONLY_MAX_PULSE_CYCLE \
-    (WHEEL_SPEED_T_ONLY_MAX_DIR_1024_PULSE_CYCLE * ENCODER_COUNT_SCALE_FROM_DIR_1024)
+    (WHEEL_SPEED_T_ONLY_MAX_DIR_1024_PULSE_CYCLE * \
+     ENCODER_COUNT_SCALE_FROM_DIR_1024 * WHEEL_SPEED_MT_CONTROL_PERIOD_SCALE_FROM_5MS)
 #define WHEEL_SPEED_M_ONLY_MIN_PULSE_CYCLE \
-    (WHEEL_SPEED_M_ONLY_MIN_DIR_1024_PULSE_CYCLE * ENCODER_COUNT_SCALE_FROM_DIR_1024)
-#define WHEEL_SPEED_MT_M_WINDOW_CYCLES (4u)
+    (WHEEL_SPEED_M_ONLY_MIN_DIR_1024_PULSE_CYCLE * \
+     ENCODER_COUNT_SCALE_FROM_DIR_1024 * WHEEL_SPEED_MT_CONTROL_PERIOD_SCALE_FROM_5MS)
+#define WHEEL_SPEED_MT_M_WINDOW_CYCLES (4u) /* 4 x 2ms = 8ms, refreshed every 2ms. */
 #define WHEEL_SPEED_MT_STALE_MS (100u)
 
 void   wheel_speed_mt_init(void);

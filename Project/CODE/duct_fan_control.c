@@ -156,7 +156,7 @@ void duct_fan_set_bucket(int bucket)
 
 void duct_fan_update(void)
 {
-    /* 5ms ISR 轮询: 未武装直接 return; 武装后 bucket 变化才 set_bucket. */
+    /* 2ms ISR polling: return when disarmed; update only on bucket changes. */
     if (!s_duct_fan_armed) return;
     int bucket = g_motion_profile_bucket;
     if (bucket < 0 || bucket > MOTION_BUCKET_SHORT) bucket = MOTION_BUCKET_NORMAL;

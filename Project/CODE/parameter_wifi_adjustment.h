@@ -31,8 +31,8 @@
 /* ---- 示波器通道布局 (V1 最大 8 通道) ---- */
 #define PWA_OSC_CHANNEL_NUM     (8)
 /*   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_DEFAULT:
- *   ch0: |planner 等效 LF target| (按当前段方向经单轮反解/四向补偿, 脉冲/5ms)
- *   ch1: |LF 实际速度| (encoder pulses/5ms)
+ *   ch0: |planner 等效 LF target| (按当前段方向经单轮反解/四向补偿, 脉冲/2ms)
+ *   ch1: |LF 实际速度| (encoder pulses/2ms)
  *   ch2: |RF 实际速度|
  *   ch3: |LB 实际速度|
  *   ch4: |RB 实际速度|
@@ -52,7 +52,7 @@
  *   ch7: 保留, 固定 0
  *
  *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY:
- *   ch0: |公共速度目标| (pulse/5ms)
+ *   ch0: |公共速度目标| (pulse/2ms)
  *   ch1..ch4: |LF/RF/LB/RB 反馈|, 取绝对值便于四轮宏观对比
  *   ch5: 阶跃运行中 (0/1)
  *   ch6: remaining_ms
@@ -79,14 +79,14 @@
  *   ch7: ACCEL_ODOM_ENABLED=1 时为 accel_odom.dist_y_cm, 关闭时固定 0
  */
 
-/* ---- 示波器环形缓冲区 (5ms PIT_CH0 中断采样, PWA 线程降频发送) ----
- *   采样在 5ms 速度环中断里完成 (Target/encoder 同拍配对, 无假相位差);
+/* ---- 示波器环形缓冲区 (2ms PIT_CH0 中断采样, PWA 线程降频发送) ----
+ *   采样在 2ms 速度环中断里完成 (Target/encoder 同拍配对, 无假相位差);
  *   PWA 线程默认 20ms 从 ring 取一帧发送, 降低 V1 TCP/WiFi-SPI 长跑压力.
  *   满则丢最旧帧并保留最新采样, 避免发送端长期看到旧数据像卡住.
  *   所有通道发出前做 NaN/Inf/极端值钳位, 避免上位机被坏 float 卡住. */
-#define PWA_OSC_RING_SIZE       (8)     /* 环形深度 (8×5ms=40ms 吸收线程抖动) */
+#define PWA_OSC_RING_SIZE       (20)    /* 20 x 2ms = 40ms jitter buffer */
 
-/* 5ms 中断采样入口. 由 PIT_CH0 handler 在 PID_thread_entry_1 之后调用. */
+/* 2ms interrupt sample entry, called after PID_thread_entry_1 in PIT_CH0. */
 void pwa_osc_sample(void);
 
 /* ---- 参数组合页 (上位机 ch8 发送 0..29 选择页面) ----
@@ -112,7 +112,7 @@ extern int g_pwa_combo;                 /* 当前组合页 0..29，由 ch8 设�
  *   独占 wifi_spi, 使用 seekfree_assistant V1 官方协议:
  *     - seekfree_assistant_oscilloscope_send 发送示波器波形 (V1 帧 0xAA)
  *     - seekfree_assistant_debug_param_analysis 解析上位机下发的参数 (V1 帧 0x55)
- *   线程节拍 5ms; 示波器默认 20ms 一帧, 参数轮询 20ms 一次. */
+ *   线程节拍 2ms; 示波器默认 20ms 一帧, 参数轮询 20ms 一次. */
 void pwa_thread_entry(void *parameter);
 
 #endif /* PWA_ENABLED */

@@ -380,7 +380,7 @@ static void wheel_speed_mt_sample_one(uint8 wheel,
     *m_pulse_cycle = logical_delta;
     snapshot->m_pulse_cycle = logical_delta;
 
-    /* Keep raw delta for odometry; use a rolling four-cycle average for M feedback. */
+    /* Keep raw delta for odometry; use a rolling 8ms average for M feedback. */
     wheel_speed_mt_push_m_sample(runtime, snapshot, logical_delta);
 
 #if ENCODER_MODE_QUAD
@@ -410,10 +410,12 @@ static void wheel_speed_mt_sample_one(uint8 wheel,
 
     if ((logical_delta != 0) && (runtime->last_direction != 0) &&
         (wheel_speed_mt_sign(logical_delta) != runtime->last_direction)) {
+        /* Drop old-direction M samples, then retain this first reverse sample. */
         runtime->have_baseline = 0u;
         runtime->last_direction = 0;
         wheel_speed_mt_reset_m_window(runtime, snapshot);
         wheel_speed_mt_push_m_sample(runtime, snapshot, logical_delta);
+        /* Rebuilding the T baseline must not clear m_pulse_window_cycle. */
         wheel_speed_mt_zero_estimate(snapshot, WHEEL_SPEED_MT_TRACKING, 0u);
     }
 
