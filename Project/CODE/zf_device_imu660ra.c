@@ -1,4 +1,5 @@
 #include "rtthread.h"
+#include "project_compile_switches.h"
 #include "zf_spi.h"
 #include "zf_gpio.h"
 #include "zf_device_imu660ra.h"
@@ -93,7 +94,7 @@ uint8 imu660ra_init (void)
     do{
         if(imu660ra_self_check())
         {
-            rt_kprintf("imu660ra self check error.");
+            LOG_I("imu660ra self check error.");
             return_state = 1;
             break;
         }
@@ -105,7 +106,7 @@ uint8 imu660ra_init (void)
         systick_delay_ms(20);
         if(1 != imu660ra_read_register(IMU660RA_INT_STA))
         {
-            rt_kprintf("imu660ra init error.");
+            LOG_I("imu660ra init error.");
             return_state = 1;
             break;
         }
@@ -117,7 +118,7 @@ uint8 imu660ra_init (void)
         {
             default:
             {
-                rt_kprintf("IMU660RA_ACC_SAMPLE_DEFAULT set error.");
+                LOG_I("IMU660RA_ACC_SAMPLE_DEFAULT set error.");
                 return_state = 1;
             }break;
             case IMU660RA_ACC_SAMPLE_SGN_2G:
@@ -150,7 +151,7 @@ uint8 imu660ra_init (void)
         {
             default:
             {
-                rt_kprintf( "IMU660RA_GYRO_SAMPLE_DEFAULT set error.");
+                LOG_I( "IMU660RA_GYRO_SAMPLE_DEFAULT set error.");
                 return_state = 1;
             }break;
             case IMU660RA_GYRO_SAMPLE_SGN_125DPS:

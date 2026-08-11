@@ -1,4 +1,33 @@
 # Changelog
+## 合并 main 最新日志门控规范 - 2026-08-11
+
+### Changed
+
+- 合并 `origin/main@02adc5e`。将 `RTT_LOG_ENABLED/LOG_I` 总门控下沉到
+  `project_compile_switches.h`，底层模块可统一使用同一编译期日志开关；`My_all_headfile.h`
+  不再维护重复定义。
+- `buzzer/display/fault/menu/PWA/paw3395/sdram/serial/imu660ra` 以及求解器普通业务日志由裸
+  `rt_kprintf` 改为 `LOG_I`；FinSH 命令回显、屏幕控制与显式性能标记仍保留直接输出例外。
+- 冲突处理保留 `vision` 的完整识别后缀炸弹决策和已双态构建验证的 M/T 总开关实现；地图
+  注册表采用 main：保留 map_54/55，删除重复 `map_5` 与临时 `map_t0..t3`，并修复 map_47
+  七行缺失的左侧墙边界。按 main 新规范同步正式宏默认值：`WHEEL_SPEED_MT_ENABLED=0`、
+  `SDBG_ENABLED=0`、`RTT_LOG_ENABLED=0`。
+
+### Verification
+
+- Python unittest 118/118、12/12 C++ 主机合同测试、S 曲线 C 测试和 8/8 无串口参数源码门禁通过。
+- ARMCLANG V6.24 全量 Rebuild `nor_sdram_zf_dtcm_v6`：
+  `Code=561228, RO-data=45564, RW-data=1096, ZI-data=8926648`，0 error、0 warning；
+  AXF SHA-256=`45A5269724C20C514B96D68E6F61F8E642EA1B83B0FB8D8F5E2047A35C86086E`。
+- `git diff --check` 通过；业务模块裸 `rt_kprintf` 已清理，剩余调用均属于文档列出的交互/性能例外。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：未修改运动决策、距离、PID、控制周期或测速阈值。
+- [x] **helper 选档正确**：未修改 profile/bucket/direction helper 或四轮硬件映射。
+- [x] **global 残留**：日志宏无运行期状态；M/T reset 与关闭态计数基线保持已验证实现。
+- [x] **流程/结构对称**：日志替换不改控制流；求解器、控制器和统一执行器入口保持不变。
+
 ## 自适应 M/T 测速新增独立总开关 - 2026-08-11
 
 ### Changed

@@ -1,4 +1,5 @@
 #include "buzzer.h"
+#include "project_compile_switches.h"
 #include "rtthread.h"
 #include "rthw.h"
 
@@ -264,7 +265,7 @@ void alarm_display_clear(void)
     g_alarm_display_snapshot.generation++;
     g_alarm_display_last_persistent_digit = -1;
     rt_hw_interrupt_enable(level);
-    rt_kprintf("IPS200PRO alarm display cleared\r\n");
+    LOG_I("IPS200PRO alarm display cleared\r\n");
 }
 
 /* 只清空识别结果事件 (物体/数字 ID), 保留报警事件; 序号归零。
@@ -305,7 +306,7 @@ void buzzer_set_system_fault(buzzer_system_fault_source_t source)
                                 (uint8_t)source,
                                 0u);
     buzzer_set_persistent_error(BUZZ_DIGIT_SYSTEM_FAULT);
-    rt_kprintf("[BUZZ8] source=%u\r\n", (unsigned int)source);
+    LOG_I("[BUZZ8] source=%u\r\n", (unsigned int)source);
 }
 #endif
 
@@ -448,7 +449,7 @@ void buzzer_set_visual_data_fail(buzzer_visual_fail_source_t source)
 #endif
     /* 先置声音状态再打印；即使 console 堵塞，码 6 也已经唤醒。 */
     buzzer_set_persistent_error(BUZZ_DIGIT_VISUAL_DATA_FAIL);
-    rt_kprintf("[BUZZ6] source=%u(%s) source_count=%lu total=%lu tick=%lu\r\n",
+    LOG_I("[BUZZ6] source=%u(%s) source_count=%lu total=%lu tick=%lu\r\n",
                (unsigned int)source,
                buzzer_visual_fail_source_name(source),
                (unsigned long)source_count,
@@ -662,7 +663,7 @@ void buzzer_init(void) {
         buzzer_mailbox = rt_mb_create("buzzer", 20, RT_IPC_FLAG_FIFO);
     }
     if (buzzer_mailbox == RT_NULL) {
-        rt_kprintf("create buzzer mailbox failed!\n");
+        LOG_I("create buzzer mailbox failed!\n");
         return;
     }
 
@@ -684,14 +685,14 @@ static void buzzer_status(void)
     buzzer_visual_fail_snapshot_t snapshot;
 
     buzzer_get_visual_fail_snapshot(&snapshot);
-    rt_kprintf("BUZZ active=%d continuous=%u code6_last=%u(%s) tick=%lu total=%lu\r\n",
+    LOG_I("BUZZ active=%d continuous=%u code6_last=%u(%s) tick=%lu total=%lu\r\n",
                buzzer_get_persistent_error(),
                (unsigned int)buzzer_get_continuous_alarm(),
                (unsigned int)snapshot.last_source,
                buzzer_visual_fail_source_name(snapshot.last_source),
                (unsigned long)snapshot.last_tick_ms,
                (unsigned long)snapshot.total_count);
-    rt_kprintf("BUZZ6 runtime_stale=%lu handoff_timeout=%lu guide_total=%lu "
+    LOG_I("BUZZ6 runtime_stale=%lu handoff_timeout=%lu guide_total=%lu "
                "guide_invalid=%lu guide_stale=%lu\r\n",
                (unsigned long)snapshot.source_count[BUZZ_VISUAL_FAIL_RUNTIME_ABS_STALE],
                (unsigned long)snapshot.source_count[BUZZ_VISUAL_FAIL_HANDOFF_FRESH_ABS_TIMEOUT],
@@ -704,7 +705,7 @@ MSH_CMD_EXPORT(buzzer_status, show buzzer alarm and code6 source counters);
 static void buzzer_alarm_clear(void)
 {
     buzzer_clear_continuous_alarm();
-    rt_kprintf("BUZZ continuous alarm cleared\r\n");
+    LOG_I("BUZZ continuous alarm cleared\r\n");
 }
 MSH_CMD_EXPORT(buzzer_alarm_clear, clear latched continuous buzzer alarm);
 #if BUZZER_IPS200PRO_DETAIL_ENABLED

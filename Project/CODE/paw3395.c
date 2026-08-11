@@ -79,12 +79,12 @@ static void write_register(uint8_t addr, uint8_t value) {
 //==============================================================================
 static uint8_t PAW3395_SelfTest(void) {
     uint8_t pid = read_register(PAW3395_REG_PRODUCT_ID);
-    rt_kprintf("[PAW3395] Product ID: 0x%02X", pid);
+    LOG_I("[PAW3395] Product ID: 0x%02X", pid);
     if (pid == PAW3395_PRODUCT_ID_EXPECTED) {
-        rt_kprintf(" - PAW3395 Detected!\n");
+        LOG_I(" - PAW3395 Detected!\n");
         return 1;
     } else {
-        rt_kprintf(" - ERROR: Expected 0x%02X\n", PAW3395_PRODUCT_ID_EXPECTED);
+        LOG_I(" - ERROR: Expected 0x%02X\n", PAW3395_PRODUCT_ID_EXPECTED);
         return 0;
     }
 }
@@ -260,7 +260,7 @@ static uint8_t Power_Up_Initializaton_Register_Setting(void) {
     }
 
     if (i == 60) {
-        rt_kprintf("[PAW3395] ERROR: Sensor not ready (reg 0x6C != 0x80)\n");
+        LOG_I("[PAW3395] ERROR: Sensor not ready (reg 0x6C != 0x80)\n");
         write_register(0x7F, 0x14);
         write_register(0x6C, 0x00);
         write_register(0x7F, 0x00);
@@ -306,7 +306,7 @@ uint8_t PAW3395_Init(void) {
     systick_delay_ms(5);
 
     if (!Power_Up_Initializaton_Register_Setting()) {
-        rt_kprintf("[PAW3395] Init Failed: Register Setting Error!\n");
+        LOG_I("[PAW3395] Init Failed: Register Setting Error!\n");
         return 0;
     }
 
@@ -321,14 +321,14 @@ uint8_t PAW3395_Init(void) {
     delay_us(PAW3395_TIMINGS_BEXIT);
 
     if (!PAW3395_SelfTest()) {
-        rt_kprintf("[PAW3395] Init Failed: Product ID Mismatch!\n");
+        LOG_I("[PAW3395] Init Failed: Product ID Mismatch!\n");
         return 0;
     }
 
     PAW3395_Data_t first;
     PAW3395_MotionBurst(&first);
 
-    rt_kprintf("[PAW3395] Init OK. DPI=%d, CPI=%d\n",
+    LOG_I("[PAW3395] Init OK. DPI=%d, CPI=%d\n",
                (PAW3395_DPI_REG_VALUE + 1) * 50, (int)PAW3395_CPI_DEFAULT);
     paw_init_success = 1; // 标记初始化成功
     return 1;
@@ -442,7 +442,7 @@ static void paw3395_thread_entry(void *parameter) {
     PAW3395_Data_t data;
     static uint32_t last_paw_tick = 0;
 
-    rt_kprintf("[PAW3395] Thread started (20ms poll with EKF fusion)\n");
+    LOG_I("[PAW3395] Thread started (20ms poll with EKF fusion)\n");
 
     while (1) {
         if (!paw_init_success) {
@@ -484,7 +484,7 @@ static void paw3395_thread_entry(void *parameter) {
 //==============================================================================
 void paw3395_thread_start(void) {
     if (paw_thread != RT_NULL) {
-        rt_kprintf("[PAW3395] Thread already running.\n");
+        LOG_I("[PAW3395] Thread already running.\n");
         return;
     }
 
@@ -497,9 +497,9 @@ void paw3395_thread_start(void) {
 
     if (paw_thread != RT_NULL) {
         rt_thread_startup(paw_thread);
-        rt_kprintf("[PAW3395] Thread created and started.\n");
+        LOG_I("[PAW3395] Thread created and started.\n");
     } else {
-        rt_kprintf("[PAW3395] ERROR: Failed to create thread!\n");
+        LOG_I("[PAW3395] ERROR: Failed to create thread!\n");
     }
 }
 

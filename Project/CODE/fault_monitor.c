@@ -97,20 +97,20 @@ void fault_monitor_print_snapshot(const char *prefix)
 {
     const char *tag = (prefix != RT_NULL) ? prefix : "[FAULT]";
 
-    rt_kprintf("%s type=%u bc=0x%08X tag=%s thread=%s\r\n",
+    LOG_I("%s type=%u bc=0x%08X tag=%s thread=%s\r\n",
                tag,
                (unsigned int)g_fault_snapshot.fault_type,
                (unsigned int)g_fault_snapshot.breadcrumb,
                g_fault_snapshot.stage_tag,
                g_fault_snapshot.thread_name);
-    rt_kprintf("%s CFSR=0x%08X HFSR=0x%08X SHCSR=0x%08X MMFAR=0x%08X BFAR=0x%08X\r\n",
+    LOG_I("%s CFSR=0x%08X HFSR=0x%08X SHCSR=0x%08X MMFAR=0x%08X BFAR=0x%08X\r\n",
                tag,
                (unsigned int)g_fault_snapshot.cfsr,
                (unsigned int)g_fault_snapshot.hfsr,
                (unsigned int)g_fault_snapshot.shcsr,
                (unsigned int)g_fault_snapshot.mmfar,
                (unsigned int)g_fault_snapshot.bfar);
-    rt_kprintf("%s PC=0x%08X LR=0x%08X PSR=0x%08X R0=0x%08X R1=0x%08X R2=0x%08X R3=0x%08X R12=0x%08X EXC=0x%08X\r\n",
+    LOG_I("%s PC=0x%08X LR=0x%08X PSR=0x%08X R0=0x%08X R1=0x%08X R2=0x%08X R3=0x%08X R12=0x%08X EXC=0x%08X\r\n",
                tag,
                (unsigned int)g_fault_snapshot.pc,
                (unsigned int)g_fault_snapshot.lr,
@@ -141,7 +141,7 @@ rt_err_t fault_monitor_exception_hook(void *context)
         g_fault_snapshot.psr = frame->psr;
     }
 
-    rt_kprintf("[FAULT] hard fault captured before default handler.\r\n");
+    LOG_I("[FAULT] hard fault captured before default handler.\r\n");
     fault_monitor_print_snapshot("[FAULT]");
 
     /* HardFault 兜底: 直 GPIO bitbang 蜂鸣 (绕过 RTOS, buzzer 线程可能已死)。
@@ -153,7 +153,7 @@ rt_err_t fault_monitor_exception_hook(void *context)
 void fault_monitor_capture_simple(uint32_t fault_type, const char *stage_tag)
 {
     fault_monitor_fill_common(fault_type, stage_tag);
-    rt_kprintf("[FAULT] synchronous fault handler entered.\r\n");
+    LOG_I("[FAULT] synchronous fault handler entered.\r\n");
     fault_monitor_print_snapshot("[FAULT]");
 }
 
@@ -171,7 +171,7 @@ static int fault_monitor_init(void)
 {
     fault_monitor_mark(FAULT_BC_BOOT, "boot");
     rt_hw_exception_install(fault_monitor_exception_hook);
-    rt_kprintf("[FAULT] monitor installed.\r\n");
+    LOG_I("[FAULT] monitor installed.\r\n");
     return 0;
 }
 INIT_APP_EXPORT(fault_monitor_init);
@@ -180,7 +180,7 @@ static void fault_status(void)
 {
     if (g_fault_snapshot.magic != FAULT_MONITOR_MAGIC)
     {
-        rt_kprintf("[FAULT] no captured fault. last_bc=0x%08X tag=%s\r\n",
+        LOG_I("[FAULT] no captured fault. last_bc=0x%08X tag=%s\r\n",
                    (unsigned int)g_fault_last_breadcrumb,
                    g_fault_last_tag);
         return;

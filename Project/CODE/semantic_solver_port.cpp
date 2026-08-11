@@ -234,7 +234,7 @@ static int sdram_heap_init(void)
     
     // Check for validity
     if (begin_addr >= end_addr) {
-        rt_kprintf("Error: SDRAM Heap empty or invalid range: 0x%08X - 0x%08X\n", begin_addr, end_addr);
+        LOG_I("Error: SDRAM Heap empty or invalid range: 0x%08X - 0x%08X\n", begin_addr, end_addr);
         return -1;
     }
     
@@ -255,7 +255,7 @@ static int sdram_heap_init(void)
     size = size & ~(RT_ALIGN_SIZE - 1);
     
     rt_memheap_init(&sdram_heap, "sdram", (void*)begin_addr, size);
-    rt_kprintf("SDRAM Heap Initialized: 0x%08X - 0x%08X (Size: %d)\n", begin_addr, begin_addr + size, size);
+    LOG_I("SDRAM Heap Initialized: 0x%08X - 0x%08X (Size: %d)\n", begin_addr, begin_addr + size, size);
     return 0;
 }
 INIT_APP_EXPORT(sdram_heap_init);
@@ -270,7 +270,7 @@ static int openmv_path_mutex_init(void)
 {
     openmv_path_mutex = rt_mutex_create("omv_path", RT_IPC_FLAG_PRIO);
     if (openmv_path_mutex == RT_NULL) {
-        rt_kprintf("[openmv] ERROR: failed to create openmv_path_mutex\n");
+        LOG_I("[openmv] ERROR: failed to create openmv_path_mutex\n");
     }
     return 0;
 }
@@ -18938,10 +18938,10 @@ static bool turn_to_face_static(point player_pos, point target_pos) {
 }
 extern "C" void solver_test_turn_angle_only(float target_angle)
 {
-    rt_kprintf("[TURN-ONLY-TEST] === KEY1 #else trigger target=%.1f ===\n",
+    SDBG_LOG("[TURN-ONLY-TEST] === KEY1 #else trigger target=%.1f ===\n",
                 (double)target_angle);
     bool rotated = turn_to_angle(target_angle);
-    rt_kprintf("[TURN-ONLY-TEST] === done rotated=%d final_heading=%.2f ===\n",
+    SDBG_LOG("[TURN-ONLY-TEST] === done rotated=%d final_heading=%.2f ===\n",
                 (int)rotated, (double)current_angle);
 }
 // ----------------------------------------------------------------------------
@@ -19141,7 +19141,7 @@ static bool wait_return_recheck_settle(void)
             yaw_rate_dps <= settle_gyro_threshold_dps) {
             stable_ms += settle_sample_ms;
             if (stable_ms >= settle_stable_required_ms) {
-                rt_kprintf("[P3-RETURN-RECHECK] settle ok waited=%ums stable=%ums speed_x100=%d gyro_x100=%d\n",
+                SDBG_LOG("[P3-RETURN-RECHECK] settle ok waited=%ums stable=%ums speed_x100=%d gyro_x100=%d\n",
                            (unsigned int)waited_ms,
                            (unsigned int)stable_ms,
                            (int)(body_speed_cmps * 100.0f + 0.5f),
@@ -19150,7 +19150,7 @@ static bool wait_return_recheck_settle(void)
             }
         } else {
             if ((waited_ms % 100u) == 0u) {
-                rt_kprintf("[P3-RETURN-RECHECK] settle waiting pose_valid=%d speed_x100=%d gyro_x100=%d stable=%u/%u\n",
+                SDBG_LOG("[P3-RETURN-RECHECK] settle waiting pose_valid=%d speed_x100=%d gyro_x100=%d stable=%u/%u\n",
                            pose_valid,
                            (int)(body_speed_cmps * 100.0f + 0.5f),
                            (int)(yaw_rate_dps * 100.0f + 0.5f),
@@ -19164,7 +19164,7 @@ static bool wait_return_recheck_settle(void)
         waited_ms += settle_sample_ms;
     }
 
-    rt_kprintf("[P3-RETURN-RECHECK] settle timeout after %ums, continue conservatively\n",
+    SDBG_LOG("[P3-RETURN-RECHECK] settle timeout after %ums, continue conservatively\n",
                (unsigned int)settle_timeout_ms);
     return false;
 }
@@ -19193,7 +19193,7 @@ static bool run_return_recheck_loop(const ReturnTargetSelection& return_target)
         ReturnRecheckState state = wait_for_return_recheck_result(RETURN_RECHECK_SINGLE_TIMEOUT_MS);
 
         if (state == RETURN_RECHECK_GOT_NOMAP) {
-            rt_kprintf("[P3-RETURN-RECHECK] confirmed NOMAP zone=%s compensate=%d\n",
+            SDBG_LOG("[P3-RETURN-RECHECK] confirmed NOMAP zone=%s compensate=%d\n",
                        return_target.zone_tag, compensation_count);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE0, RGB565_GREEN, "鏉╂棁鍩呮径宥嗩梾閹存劕濮涢敍灞藉嚒閸ョ偛褰傛潪锕€灏?);
             return_recheck_reset();
@@ -19203,14 +19203,14 @@ static bool run_return_recheck_loop(const ReturnTargetSelection& return_target)
         if (state == RETURN_RECHECK_GOT_VALID_MAP) {
             MoveResult move_ret;
             if (compensation_count >= RETURN_RECHECK_MAX_COMPENSATIONS) {
-                rt_kprintf("[P3-RETURN-RECHECK] compensation limit reached=%d\n",
+                SDBG_LOG("[P3-RETURN-RECHECK] compensation limit reached=%d\n",
                            RETURN_RECHECK_MAX_COMPENSATIONS);
                 ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "鏉╂棁鍩呮径宥嗩梾鐞涖儱浼╃搾鍛存");
                 return_recheck_reset();
                 return false;
             }
             compensation_count++;
-            rt_kprintf("[P3-RETURN-RECHECK] valid map detected zone=%s, compensation #%d\n",
+            SDBG_LOG("[P3-RETURN-RECHECK] valid map detected zone=%s, compensation #%d\n",
                        return_target.zone_tag, compensation_count);
             ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_YELLOW, "鏉╂棁鍩呮径宥嗩梾:閺堝婀撮崶鎾呯礉鐞涖儱浼╂稉?);
             {
@@ -19230,7 +19230,7 @@ static bool run_return_recheck_loop(const ReturnTargetSelection& return_target)
                 move_ret == MOVE_RESULT_VISUAL_SEGMENT_LIMIT ||
                 move_ret == MOVE_RESULT_VISUAL_SEGMENT_STALE_ABS ||
                 move_ret == MOVE_RESULT_VISUAL_SEGMENT_DENIED) {
-                rt_kprintf("[P3-RETURN-RECHECK] compensation failed result=%s\n",
+                SDBG_LOG("[P3-RETURN-RECHECK] compensation failed result=%s\n",
                            move_result_name(move_ret));
                 ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "鏉╂棁鍩呯悰銉ヤ缉婢惰精瑙?%s", move_result_name(move_ret));
                 return false;
@@ -19238,9 +19238,9 @@ static bool run_return_recheck_loop(const ReturnTargetSelection& return_target)
             continue;
         }
 
-        rt_kprintf("[P3-RETURN-RECHECK] wait result timeout/idle state=%d zone=%s\n",
+        SDBG_LOG("[P3-RETURN-RECHECK] wait result timeout/idle state=%d zone=%s\n",
                    (int)state, return_target.zone_tag);
-        rt_kprintf("[P3-RETURN-RECHECK] wait result timeout\n");
+        SDBG_LOG("[P3-RETURN-RECHECK] wait result timeout\n");
         ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "鏉╂棁鍩呮径宥嗩梾鐡掑懏妞?);
         return_recheck_reset();
         return false;
@@ -19544,7 +19544,7 @@ void SemanticSolver::solve_impl() {
     };
     auto stage_end = [&](const char* stage, const char* state) {
         uint32_t now = rt_tick_get();
-        rt_kprintf("[STAGE] %s %s dt_ms=%u total_ms=%u mode=%d status=%s\n",
+        SDBG_LOG("[STAGE] %s %s dt_ms=%u total_ms=%u mode=%d status=%s\n",
                    stage ? stage : "?",
                    state ? state : "done",
                    (unsigned)(now - t_stage_start),
@@ -19978,7 +19978,7 @@ void SemanticSolver::solve_impl() {
                         const bool mode_changed = game_mode != 1;
                         game_mode = 1;
                         if (mode_changed) planning_cache_commit_real_state_change();
-                        rt_kprintf("[PHASE0] REQ:ID timeout, default Semantic\n");
+                        SDBG_LOG("[PHASE0] REQ:ID timeout, default Semantic\n");
                     } else if (incoming_id >= 'A' && incoming_id <= 'J') {
                         solver_log("REQ:ID -> '%c'. Mode = Semantic", incoming_id);
                         game_mode = 1;
@@ -19988,17 +19988,17 @@ void SemanticSolver::solve_impl() {
                             stage_abort("phase0");
                             return;
                         }
-                        rt_kprintf("[PHASE0] REQ:ID='%c' => Semantic with concrete box id\n", incoming_id);
+                        SDBG_LOG("[PHASE0] REQ:ID='%c' => Semantic with concrete box id\n", incoming_id);
                     } else if (incoming_id == 'N') {
                         solver_log("REQ:ID -> 'N' (background). Mode = Classic");
                         apply_phase0_classic();
-                        rt_kprintf("[PHASE0] REQ:ID='N' => Classic\n");
+                        SDBG_LOG("[PHASE0] REQ:ID='N' => Classic\n");
                     } else {
                         solver_log("Unknown REQ:ID '%c'. Defaulting to Semantic.", incoming_id);
                         const bool mode_changed = game_mode != 1;
                         game_mode = 1;
                         if (mode_changed) planning_cache_commit_real_state_change();
-                        rt_kprintf("[PHASE0] unexpected REQ:ID='%c'(%d), default Semantic\n",
+                        SDBG_LOG("[PHASE0] unexpected REQ:ID='%c'(%d), default Semantic\n",
                                    (incoming_id >= 32 && incoming_id < 127) ? incoming_id : '?',
                                    (int)incoming_id);
                     }
@@ -20076,16 +20076,16 @@ void SemanticSolver::solve_impl() {
 
         } else {
             solver_log("No reachable box for Mode Detect!");
-            rt_kprintf("[PHASE0] skipped: no reachable box. demo=%d box_count=%d\n",
+            SDBG_LOG("[PHASE0] skipped: no reachable box. demo=%d box_count=%d\n",
                        g_demo_enabled ? 1 : 0, box_count);
         }
     } else {
-        rt_kprintf("[PHASE0] skipped: box_count=0 demo=%d\n", g_demo_enabled ? 1 : 0);
+        SDBG_LOG("[PHASE0] skipped: box_count=0 demo=%d\n", g_demo_enabled ? 1 : 0);
     }
 
     if (g_manual_debug_enabled && g_manual_pause_mode == SEMANTIC_MANUAL_PAUSE_AFTER_PHASE0_MOVE) {
         g_manual_pause_mode = SEMANTIC_MANUAL_PAUSE_STEPWISE;
-        rt_kprintf("[PHASE0] skipped or no extra move, hand over to KEY3 step mode\n");
+        SDBG_LOG("[PHASE0] skipped or no extra move, hand over to KEY3 step mode\n");
         if (!semantic_manual_pause_here(SEMANTIC_MANUAL_STATE_PAUSED_PHASE0_MOVE,
                                         "phase0 skipped, hand over to step mode")) {
             stage_abort("phase0");
@@ -20960,7 +20960,7 @@ void SemanticSolver::solve_impl() {
         }
     }
     if (phase2_stuck || !pending_tasks.empty()) {
-        rt_kprintf("[PHASE2] abort: %d pending tasks remain, status=%s\n",
+        SDBG_LOG("[PHASE2] abort: %d pending tasks remain, status=%s\n",
                    pending_tasks.size,
                    last_action_status);
         stage_abort("phase2");
@@ -21025,7 +21025,7 @@ void SemanticSolver::solve_impl() {
                 }
                 bool exec_ret = execute_plan_step_by_step(move_actions);
                 if (!exec_ret) {
-                    rt_kprintf("[P3-RETURN] WARN: BFS exec failed status=%s\n", last_action_status);
+                    SDBG_LOG("[P3-RETURN] WARN: BFS exec failed status=%s\n", last_action_status);
                 } else {
                     char dock_row_buf[12];
                     char dock_col_buf[12];
@@ -21035,12 +21035,12 @@ void SemanticSolver::solve_impl() {
                                return_target.zone_tag, dock_row_buf, dock_col_buf);
                 }
             } else {
-                rt_kprintf("[P3-RETURN] WARN: BFS path empty, keep handoff blocked\n");
+                SDBG_LOG("[P3-RETURN] WARN: BFS path empty, keep handoff blocked\n");
             }
         }
 #else
         if (!consume_pending_collision_margin_recenter_for_absolute_return("phase3_dock")) {
-            rt_kprintf("[P3-RETURN] ERROR: pending recenter absorb refused\n");
+            SDBG_LOG("[P3-RETURN] ERROR: pending recenter absorb refused\n");
             stage_abort("phase3");
             return;
         }
@@ -21091,27 +21091,27 @@ void SemanticSolver::solve_impl() {
 
         if (!return_reached) {
 #if ENABLE_RETURN_RECHECK_COMPENSATION
-            rt_kprintf("[P3-HANDOFF] dock visual target not reached, switch to return recheck loop\n");
+            SDBG_LOG("[P3-HANDOFF] dock visual target not reached, switch to return recheck loop\n");
             PRINT_MSG("Return dock target not reached. Switch to return recheck loop.\n");
 #else
             LOG_I("[P3-HANDOFF] dock visual target not reached, continue level transition by policy");
             PRINT_MSG("Return dock target not reached. Continue level transition by policy.\n");
 #endif
         } else {
-            rt_kprintf("[P3-HANDOFF] dock visual target reached, still require NOMAP recheck\n");
+            SDBG_LOG("[P3-HANDOFF] dock visual target reached, still require NOMAP recheck\n");
         }
 
 #if ENABLE_RETURN_RECHECK_COMPENSATION
         if (!run_return_recheck_loop(return_target)) {
-            rt_kprintf("[P3-HANDOFF] return recheck failed, stop post process\n");
+            SDBG_LOG("[P3-HANDOFF] return recheck failed, stop post process\n");
             stage_abort("phase3");
             return;
         }
 
-        rt_kprintf("[P3-HANDOFF] return recheck confirmed NOMAP, enter handoff stage\n");
+        SDBG_LOG("[P3-HANDOFF] return recheck confirmed NOMAP, enter handoff stage\n");
 #else
         // One-shot return: any dock result may continue; skip NOMAP compensation.
-        rt_kprintf("[P3-HANDOFF] one-shot return (recheck compensation disabled), enter handoff stage\n");
+        SDBG_LOG("[P3-HANDOFF] one-shot return (recheck compensation disabled), enter handoff stage\n");
         return_recheck_reset();
 #endif
     }
@@ -21188,13 +21188,13 @@ static void semantic_solve_entry(void* parameter) {
     if (map_buffer == NULL) {
         map_buffer = (char*)rt_memheap_alloc(&sdram_heap, 4096);
         if (map_buffer == NULL) {
-            rt_kprintf("Error: Failed to allocate map_buffer in SDRAM!\n");
+            LOG_I("Error: Failed to allocate map_buffer in SDRAM!\n");
             return;
         }
     }
     const char* selected_map_str = sdbg_maps[map_idx].data;
     if (selected_map_str == NULL) {
-        rt_kprintf("Error: selected sdbg map is NULL! idx=%d\n", map_idx);
+        LOG_I("Error: selected sdbg map is NULL! idx=%d\n", map_idx);
         return;
     }
     rt_kprintf("[semantic_solve] map %d: %s\n", map_idx, sdbg_maps[map_idx].name);
@@ -21245,7 +21245,7 @@ extern "C" int semantic_solve(int argc, char** argv) {
 
     rt_thread_t existing_tid = rt_thread_find((char*)"solver");
     if (existing_tid != RT_NULL) {
-        rt_kprintf("Warning: Old solver thread found, trying to delete...\n");
+        LOG_I("Warning: Old solver thread found, trying to delete...\n");
         // 闁靛棙鍔掗幈銊﹀緞瀹ュ啠鍋撻幋顖滅獥閻庣敻鈧稓鑹鹃梺顐ｄ亢???rt_thread_create 闁告柣鍔嶉埀顑跨閸ㄥ崬顕欓搹瑙勭暠缂佹崘娉曢埢濂告晬鐏炵晫瀹夐悹鍥ュ劙婵炲洭鎮?rt_thread_delete
         // 闁兼澘濂旂粭澶愬及?rt_thread_detach (濞村吋鑹鹃閬嶆嚊?assertion failed 闁硅翰鍎甸弫濠傤潰缂佹ɑ绨?
         rt_thread_delete(existing_tid);
@@ -21261,7 +21261,7 @@ extern "C" int semantic_solve(int argc, char** argv) {
     if (tid != RT_NULL) {
         rt_thread_startup(tid);
     } else {
-        rt_kprintf("Error: Failed to create solver thread! (OOM)\n");
+        LOG_I("Error: Failed to create solver thread! (OOM)\n");
         return -1;
     }
     return 0;
@@ -21274,7 +21274,7 @@ static void openmv_fill_map_buffer(const char* map_12x16) {
     if (map_buffer == NULL) {
         map_buffer = (char*)rt_memheap_alloc(&sdram_heap, 4096);
         if (map_buffer == NULL) {
-            rt_kprintf("Error: Failed to allocate map_buffer in SDRAM!\n");
+            LOG_I("Error: Failed to allocate map_buffer in SDRAM!\n");
             return;
         }
     }
@@ -21472,7 +21472,7 @@ extern "C" void semantic_solve_openmv_path(const char* map_16x12) {
     // finishing teardown. Wait briefly for a clean handoff instead of rejecting
     // the next solve request outright.
     if (!wait_for_openmv_solver_idle(OPENMV_SOLVER_REENTRY_WAIT_TIMEOUT_MS)) {
-        rt_kprintf("Warning: omvpath worker did not become idle, skip re-entry.\n");
+        LOG_I("Warning: omvpath worker did not become idle, skip re-entry.\n");
         return;
     }
 
@@ -21647,10 +21647,10 @@ MSH_CMD_EXPORT(semantic_send_check_now, Verify current grid from local ABS snaps
 
 extern "C" void solve_now(void) {
     if (strlen(openmv_map_cache) > 0) {
-        rt_kprintf("Starting solver with cached map...\n");
+        LOG_I("Starting solver with cached map...\n");
         semantic_solve_openmv_path(openmv_map_cache);
     } else {
-        rt_kprintf("No map cached! Send map via UART8 first.\n");
+        LOG_I("No map cached! Send map via UART8 first.\n");
         // Optional: Use default map for testing
         // semantic_solve_openmv_path(sdbg_maps[SDBG_DEFAULT_MAP_IDX].data);
     }
