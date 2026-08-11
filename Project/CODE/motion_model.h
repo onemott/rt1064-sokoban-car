@@ -101,7 +101,7 @@ extern "C" {
 //   每个方向只配置独立距离 (cm); 速度、位置 PD、bucket、ramp、HOLD 和到位退出全部走
 //   move_to_position_continuous() 正式链路及 g_profile_grid, 不保留实验专用速度。
 //   本实验必须同时打开 BODY_STRAIGHT_BIAS_CORRECTION_ENABLED, 否则标定不消费 BIAS_DEG。
-#define OMNI_DIRECTION_EXPERIMENT_ENABLED              (0)
+#define OMNI_DIRECTION_EXPERIMENT_ENABLED              (1)
 #define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM     (200.0f)
 #define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM      (200.0f)
 #define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (200.0f)

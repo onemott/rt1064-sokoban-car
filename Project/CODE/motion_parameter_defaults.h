@@ -158,21 +158,21 @@
 /* Body straight-bias, degrees. */
 #define DUCT_BODY_STRAIGHT_FWD_BIAS_DEG                 (0.0f)
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG                (0.0f)
-#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                (-0.7f)//负值是促使向车头偏
-#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG               (-0.7f)
+#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                (0.0f)//-0.7 负值是促使向车头偏
+#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG               (0.0f)//-0.3负值是促使向车尾偏
 
 /* Body direction correction. */
-#define DUCT_BODY_FWD_CORRECTION                         (0.9748015)
-#define DUCT_BODY_BACK_CORRECTION                        (0.97485)
-#define DUCT_BODY_LEFT_CORRECTION                        (0.891519378125)//小车向自身左侧移动
-#define DUCT_BODY_RIGHT_CORRECTION                       (0.895865082378010875)
+#define DUCT_BODY_FWD_CORRECTION                         (0.9796755075)
+#define DUCT_BODY_BACK_CORRECTION                        (0.97972425)
+#define DUCT_BODY_LEFT_CORRECTION                        (0.86977379678125)//小车向自身左侧移动
+#define DUCT_BODY_RIGHT_CORRECTION                       (0.86955115367099)
 
 /* HOLD angle loop defaults. */
 #define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.875f)
 #define DUCT_ANGLE_PID_HOLD_KI_DEFAULT                   (0.0f)
 #define DUCT_ANGLE_PID_HOLD_KD_DEFAULT                   (1.45f)
 #define DUCT_ANGLE_PID_HOLD_MAXI_DEFAULT                 (0.0f)
-#define DUCT_ANGLE_PID_HOLD_MAXO_DEFAULT                 (3.0f)
+#define DUCT_ANGLE_PID_HOLD_MAXO_DEFAULT                 (5.0f)
 #define DUCT_ANGLE_PID_HOLD_DEADZONE_DEFAULT             (0.0f)
 
 /* TURN angle loop defaults. */
@@ -223,25 +223,25 @@
 /* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
 #define DUCT_MOTION_PROFILE_GRID_INITIALIZER                             \
 {                                                                       \
-    { {2.3f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.3f, 4.0f), 1*JERK_DEC(2.3f, 3.0f)}, \
-      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 1*JERK_DEC(2.2f, 3.0f)} }, \
-    { {2.3f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.3f, 4.0f), 1*JERK_DEC(2.3f, 3.0f)}, \
-      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 1*JERK_DEC(2.2f, 3.0f)} }, \
-    { {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), 1*JERK_DEC(1.0f, 3.0f)}, \
-      {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), 1*JERK_DEC(1.0f, 3.0f)} }  \
+    { {2.3f, 5.5f, 3.5f, 0.0f, JERK_ACC(2.3f, 5.5f), 1.5*JERK_DEC(2.3f, 3.5f)}, \
+      {2.2f, 4.5f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.5f), 1.0*JERK_DEC(2.2f, 3.0f)} }, \
+    { {2.3f, 5.5f, 3.5f, 0.0f, JERK_ACC(2.3f, 5.5f), 1.5*JERK_DEC(2.3f, 3.5f)}, \
+      {2.2f, 4.5f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.5f), 1.0*JERK_DEC(2.2f, 3.0f)} }, \
+    { {1.0f, 5.5f, 3.5f, 0.0f, JERK_ACC(1.0f, 5.5f), 1.5*JERK_DEC(1.0f, 3.5f)}, \
+      {1.0f, 4.5f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.5f), 1.0*JERK_DEC(1.0f, 3.0f)} }  \
 }
 
 /* Four-direction x four-wheel speed PID defaults. */
 #define DUCT_SPEED_PID_PARAMS_INITIALIZER                                \
 {                                                                       \
-    { {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f}, \
-      {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f} }, \
-    { {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f}, \
-      {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f} }, \
-    { {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f}, \
-      {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f} }, \
-    { {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f}, \
-      {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f} }  \
+    { {7.07f, 1.23f, 0.0f, 8000.0f}, {7.07f, 1.23f, 0.0f, 8000.0f}, \
+      {7.07f, 1.23f, 0.0f, 8000.0f}, {7.07f, 1.23f, 0.0f, 8000.0f} }, \
+    { {7.07f, 1.23f, 0.0f, 8000.0f}, {7.07f, 1.23f, 0.0f, 8000.0f}, \
+      {7.07f, 1.23f, 0.0f, 8000.0f}, {7.07f, 1.23f, 0.0f, 8000.0f} }, \
+    { {7.07f, 1.23f, 0.0f, 8000.0f}, {7.07f, 1.23f, 0.0f, 8000.0f}, \
+      {7.07f, 1.23f, 0.0f, 8000.0f}, {7.07f, 1.23f, 0.0f, 8000.0f} }, \
+    { {7.07f, 1.23f, 0.0f, 8000.0f}, {7.07f, 1.23f, 0.0f, 8000.0f}, \
+      {7.07f, 1.23f, 0.0f, 8000.0f}, {7.07f, 1.23f, 0.0f, 8000.0f} }  \
 }
 
 #define DUCT_SPEED_FF_GAIN_DEFAULT                      (0.5f)
