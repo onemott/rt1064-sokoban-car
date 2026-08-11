@@ -28,12 +28,14 @@ extern volatile float   paw_y_mm;
 #endif
 #define PID_TUNING_PAGE_INDEX 1
 #define PID_TUNING_PAGE2_INDEX 2
+#define PID_TUNING_PAGE3_INDEX 3
 #if !IPS200PRO_ALARM_ONLY_ENABLED
 #define ALARM_DISPLAY_HOST_PAGE_INDEX 9
 #endif
 #define ENCODER_MONITOR_PAGE_INDEX 13   // 2026-06-27: 开机默认页 (硬件验证用)
 #define PID_TUNING_PARAM_LABEL_COUNT 10
 #define PID_TUNING_PAGE2_LABEL_COUNT 1
+#define PID_TUNING_PAGE3_LABEL_COUNT 7
 #define PID_TUNING_PARAM_TEXT_WIDTH 320
 #define PID_TUNING_IMAGE_X 8
 #define PID_TUNING_IMAGE_Y 30
@@ -64,6 +66,7 @@ static uint16 system_label_id[8];
 static uint16 encoder_label_id[6];   // 2026-07-13: page 13 编码器监控 (4 路主动轮 + header + footer)
 static uint16 pid_tuning_param_label_id[PID_TUNING_PARAM_LABEL_COUNT];
 static uint16 pid_tuning_page2_label_id[PID_TUNING_PAGE2_LABEL_COUNT];
+static uint16 pid_tuning_page3_label_id[PID_TUNING_PAGE3_LABEL_COUNT];
 static uint16 pid_tuning_page2_image_id = 0;
 static uint32_t pid_tuning_image_seen_reset_token = 0xFFFFFFFFu;
 static uint16_t pid_tuning_image_sample_count = 0u;
@@ -408,7 +411,9 @@ static void pid_tuning_page2_draw_wave(void)
 
 static int pid_tuning_is_valid_page(int page)
 {
-    return (page == PID_TUNING_PAGE_INDEX) || (page == PID_TUNING_PAGE2_INDEX);
+    return (page == PID_TUNING_PAGE_INDEX) ||
+           (page == PID_TUNING_PAGE2_INDEX) ||
+           (page == PID_TUNING_PAGE3_INDEX);
 }
 
 static void pid_tuning_drain_key3_sem(void);
@@ -791,6 +796,28 @@ static void init_page2_pid_labels(void)
     pid_tuning_page2_reset_state();
 }
 
+static void init_page3_encoder_pose_labels(void)
+{
+    uint8 index;
+
+    page_id[PID_TUNING_PAGE3_INDEX] = ips200pro_page_create("编码器+位置");
+    for (index = 0u; index < PID_TUNING_PAGE3_LABEL_COUNT; index++) {
+        pid_tuning_page3_label_id[index] = ips200pro_label_create(0,
+                                                                   (uint16)(index * 28u),
+                                                                   PID_TUNING_PARAM_TEXT_WIDTH,
+                                                                   24u);
+        ips200pro_set_color(pid_tuning_page3_label_id[index],
+                            COLOR_FOREGROUND,
+                            (index == 0u) ? RGB565_WHITE : RGB565_CYAN);
+        ips200pro_set_color(pid_tuning_page3_label_id[index],
+                            COLOR_BACKGROUND,
+                            COLOR_FOREGROUND);
+        ips200pro_set_font(pid_tuning_page3_label_id[index], FONT_SIZE_16);
+    }
+    ips200pro_label_printf(pid_tuning_page3_label_id[0],
+                           "SPEED p/5ms   ODOM cm");
+}
+
 void init_page2_tables(void)
 {
     page_id[2] = ips200pro_page_create("表格");
@@ -1052,6 +1079,7 @@ void ips200pro_demo_init(void)
     init_page1_labels();
     if (pid_tuning_mode_is_enabled()) {
         init_page2_pid_labels();
+        init_page3_encoder_pose_labels();
     } else {
         init_page2_tables();
         init_page3_meters();
@@ -1169,6 +1197,28 @@ static void pid_tuning_update_param_labels(const PidTuningSnapshot *snapshot)
                            snapshot->step_amplitude);
 }
 
+static void pid_tuning_update_encoder_pose_page(void)
+{
+    ips200pro_label_printf(pid_tuning_page3_label_id[1],
+                           "LF speed: %+8.2f",
+                           encoder_Left_F_speed);
+    ips200pro_label_printf(pid_tuning_page3_label_id[2],
+                           "RF speed: %+8.2f",
+                           encoder_Right_F_speed);
+    ips200pro_label_printf(pid_tuning_page3_label_id[3],
+                           "LB speed: %+8.2f",
+                           encoder_Left_B_speed);
+    ips200pro_label_printf(pid_tuning_page3_label_id[4],
+                           "RB speed: %+8.2f",
+                           encoder_Right_B_speed);
+    ips200pro_label_printf(pid_tuning_page3_label_id[5],
+                           "Pos X: %+8.2f cm",
+                           current_position.x);
+    ips200pro_label_printf(pid_tuning_page3_label_id[6],
+                           "Pos Y: %+8.2f cm",
+                           current_position.y);
+}
+
 static void pid_tuning_update_page2_labels(const PidTuningSnapshot *snapshot)
 {
     if (snapshot == RT_NULL || pid_tuning_page2_image_id == 0) {
@@ -1218,6 +1268,11 @@ static void update_pid_tuning_pages(void)
 {
     PidTuningSnapshot snapshot = {0};
 
+    if (current_page == PID_TUNING_PAGE3_INDEX) {
+        pid_tuning_update_encoder_pose_page();
+        return;
+    }
+
     pid_tuning_get_snapshot(&snapshot);
     if (current_page == PID_TUNING_PAGE2_INDEX) {
         pid_tuning_update_page2_labels(&snapshot);
@@ -1233,8 +1288,13 @@ static void pid_tuning_handle_page_switch_key(void)
     }
 
     if (rt_sem_trytake(key3_sem) == RT_EOK) {
-        current_page = (current_page == PID_TUNING_PAGE_INDEX) ?
-                       PID_TUNING_PAGE2_INDEX : PID_TUNING_PAGE_INDEX;
+        if (current_page == PID_TUNING_PAGE_INDEX) {
+            current_page = PID_TUNING_PAGE2_INDEX;
+        } else if (current_page == PID_TUNING_PAGE2_INDEX) {
+            current_page = PID_TUNING_PAGE3_INDEX;
+        } else {
+            current_page = PID_TUNING_PAGE_INDEX;
+        }
         pid_tuning_drain_key3_sem();
         buzzer_try_send(1);
     }
