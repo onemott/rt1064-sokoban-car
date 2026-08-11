@@ -61,7 +61,7 @@ uint16 waveform_id;
 uint16 image_id;
 uint16 container_id[3];
 static uint16 system_label_id[8];
-static uint16 encoder_label_id[6];   // 2026-07-13: page 13 编码器监控 (4 路主动轮 + header + footer)
+static uint16 encoder_label_id[12];  // 2026-08-11: page 13 (0=header 1-4=LF/RF/LB/RB 5=footer 6,9=段头 7-8,10-11=里程计速度/位置)
 static uint16 pid_tuning_param_label_id[PID_TUNING_PARAM_LABEL_COUNT];
 static uint16 pid_tuning_page2_label_id[PID_TUNING_PAGE2_LABEL_COUNT];
 static uint16 pid_tuning_page2_image_id = 0;
@@ -1010,6 +1010,33 @@ void init_page13_encoder_monitor(void)
     ips200pro_label_printf(encoder_label_id[5], "dir: > fwd  < rev  . stop");
     ips200pro_set_color(encoder_label_id[5], COLOR_FOREGROUND, RGB565_GRAY);
     ips200pro_set_color(encoder_label_id[5], COLOR_BACKGROUND, COLOR_FOREGROUND);
+
+    // 里程计速度 + 二维位置 (2026-08-11 增, 配合 QUAD_4096 换件后实时验证):
+    //   速度 = observer_pose 解算车身速度 (cm/s, 四主动轮里程), 即速度环/位置环所见实时速度
+    //   位置 = observer_pose 二维坐标 (cm, 与 current_position.x/y 同步)
+    encoder_label_id[6] = ips200pro_label_create(0, 166, 220, 22);
+    ips200pro_label_printf(encoder_label_id[6], "里程计速度 (cm/s)");
+    ips200pro_set_color(encoder_label_id[6], COLOR_FOREGROUND, RGB565_MAGENTA);
+    ips200pro_set_color(encoder_label_id[6], COLOR_BACKGROUND, COLOR_FOREGROUND);
+
+    encoder_label_id[7] = ips200pro_label_create(0, 186, 220, 22);
+    encoder_label_id[8] = ips200pro_label_create(0, 206, 220, 22);
+    ips200pro_set_color(encoder_label_id[7], COLOR_FOREGROUND, RGB565_CYAN);
+    ips200pro_set_color(encoder_label_id[7], COLOR_BACKGROUND, COLOR_FOREGROUND);
+    ips200pro_set_color(encoder_label_id[8], COLOR_FOREGROUND, RGB565_CYAN);
+    ips200pro_set_color(encoder_label_id[8], COLOR_BACKGROUND, COLOR_FOREGROUND);
+
+    encoder_label_id[9] = ips200pro_label_create(0, 226, 220, 22);
+    ips200pro_label_printf(encoder_label_id[9], "里程计位置 (cm)");
+    ips200pro_set_color(encoder_label_id[9], COLOR_FOREGROUND, RGB565_MAGENTA);
+    ips200pro_set_color(encoder_label_id[9], COLOR_BACKGROUND, COLOR_FOREGROUND);
+
+    encoder_label_id[10] = ips200pro_label_create(0, 246, 220, 22);
+    encoder_label_id[11] = ips200pro_label_create(0, 266, 220, 22);
+    ips200pro_set_color(encoder_label_id[10], COLOR_FOREGROUND, RGB565_GREEN);
+    ips200pro_set_color(encoder_label_id[10], COLOR_BACKGROUND, COLOR_FOREGROUND);
+    ips200pro_set_color(encoder_label_id[11], COLOR_FOREGROUND, RGB565_GREEN);
+    ips200pro_set_color(encoder_label_id[11], COLOR_BACKGROUND, COLOR_FOREGROUND);
 }
 
 void update_page13_encoder_monitor(void)
@@ -1024,6 +1051,12 @@ void update_page13_encoder_monitor(void)
     ips200pro_label_printf(encoder_label_id[2], "RF %c %+6.2f", encoder_dir_char_(rf), rf);
     ips200pro_label_printf(encoder_label_id[3], "LB %c %+6.2f", encoder_dir_char_(lb), lb);
     ips200pro_label_printf(encoder_label_id[4], "RB %c %+6.2f", encoder_dir_char_(rb), rb);
+
+    // 里程计解算的实时速度 (cm/s) + 二维位置 (cm) (2026-08-11 增)
+    ips200pro_label_printf(encoder_label_id[7],  "Vx %+7.2f", observer_pose.vx_body_cmps);
+    ips200pro_label_printf(encoder_label_id[8],  "Vy %+7.2f", observer_pose.vy_body_cmps);
+    ips200pro_label_printf(encoder_label_id[10], "X  %+8.1f", observer_pose.x_cm);
+    ips200pro_label_printf(encoder_label_id[11], "Y  %+8.1f", observer_pose.y_cm);
 }
 
 void ips200pro_demo_init(void)
