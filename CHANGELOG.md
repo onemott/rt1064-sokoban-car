@@ -1,4 +1,37 @@
 # Changelog
+## 4096 线正交编码器与 M/T 阈值同步 - 2026-08-11
+
+### Changed
+
+- 新增唯一真源 `ENCODER_HARDWARE_VARIANT`，当前选择 `QUAD_4096`：4096 物理线经
+  QTIMER 4x 正交解码得到 16384 count/rev；`ENCODER_MODE_QUAD`、`ENCODER_LINES`
+  和目标/反馈换算统一从该变体派生。
+- 修复 `zf_qtimer.c` 过去只看到本地 `ENCODER_MODE_QUAD=0`、实际仍走 DIR 模式的问题；
+  底层公共头现在先接入项目编译配置，正式产物选择 `kQTMR_QuadCountMode`。
+- M/T 阈值按实际 count/rev 自动缩放，当前为 `T<=12.8`、`12.8~76.8` 连续融合、
+  `M>=76.8 pulse/5ms`，保持原 DIR_1024 下相同的物理切换速度；5ms 控制周期、
+  四拍 M 窗口和 100ms stale 时间均未改变。
+- 按项目规则一并提交用户手动改动：启用 M/T；DUCT 四方向四轮 PID 改为
+  `Kp=28.0, Ki=1.5, Kd=0.0, MaxOut=8000.0`；DUCT 前进/后退 correction 更新。
+
+### Verification
+
+- ARMCLANG V6.24 全量 Rebuild `nor_sdram_zf_dtcm_v6`：
+  `Code=564948, RO-data=45760, RW-data=1096, ZI-data=8926648`，0 error、0 warning。
+- `zf_qtimer.d` 包含 `project_compile_switches.h`；`zf_qtimer.o` 反汇编中
+  `QTMR_StartTimer` counting mode 实参为 `4`，对应 `kQTMR_QuadCountMode`。
+- `wheel_speed_mt.o` 反汇编包含 `12.8f`（`0x414ccccd`）与 `76.8f`
+  （`0x4299999a`）两个实际比较边界，确认不是仅修改头文件但产物仍用旧值。
+- AXF SHA-256=`42386E6351A2D51C1C4D43AFD7153E6652485C591D892DE3C82F6E3DFECDC2A7`；
+  `git diff --check` 通过。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：目标与反馈统一使用 16384 count/rev；M/T 两个边界同乘 16，物理速度不变。
+- [x] **helper 选档正确**：四轮映射和方向 helper 未改；QTIMER 明确选择 QUAD 4x 模式。
+- [x] **global 残留**：未新增运行期 global；硬件变体只在编译期派生，M/T reset 语义不变。
+- [x] **流程/结构对称**：LF/RF/LB/RB 共用同一阈值和 M/T 流程，PID/里程计后续链路未分叉。
+
 ## 合并 main 最新日志门控规范 - 2026-08-11
 
 ### Changed

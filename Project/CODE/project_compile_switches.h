@@ -36,6 +36,36 @@
 #define MOTION_PARAMETER_VARIANT_IS_DUCT  (0)
 #endif
 
+/* Encoder hardware variant (single source of truth).
+ *   DIR_1024:  1024 physical lines, direction mode 1x = 1024 count/rev.
+ *   QUAD_4096: 4096 physical lines, quadrature mode 4x = 16384 count/rev.
+ * ENCODER_COUNTS_PER_REV is the actual QTIMER CNTR count per encoder turn,
+ * not the physical line count printed on the encoder.
+ */
+#define ENCODER_HARDWARE_VARIANT_DIR_1024   (0)
+#define ENCODER_HARDWARE_VARIANT_QUAD_4096  (1)
+
+#define ENCODER_HARDWARE_VARIANT  ENCODER_HARDWARE_VARIANT_QUAD_4096
+
+#if (ENCODER_HARDWARE_VARIANT != ENCODER_HARDWARE_VARIANT_DIR_1024) && \
+    (ENCODER_HARDWARE_VARIANT != ENCODER_HARDWARE_VARIANT_QUAD_4096)
+#error "ENCODER_HARDWARE_VARIANT must be DIR_1024(0) or QUAD_4096(1)."
+#endif
+
+#ifdef ENCODER_MODE_QUAD
+#error "ENCODER_MODE_QUAD must only be derived in project_compile_switches.h."
+#endif
+
+#if ENCODER_HARDWARE_VARIANT == ENCODER_HARDWARE_VARIANT_QUAD_4096
+#define ENCODER_MODE_QUAD                    (1)
+#define ENCODER_COUNTS_PER_REV               (16384.0f)
+#else
+#define ENCODER_MODE_QUAD                    (0)
+#define ENCODER_COUNTS_PER_REV               (1024.0f)
+#endif
+
+#define ENCODER_COUNT_SCALE_FROM_DIR_1024    (ENCODER_COUNTS_PER_REV / 1024.0f)
+
 /* 物理段 profile 策略追踪。只用于板测，正式固件保持关闭。 */
 #ifdef MOTION_PROFILE_TRACE_ENABLED
 #error "MOTION_PROFILE_TRACE_ENABLED 的唯一真源必须保留在 project_compile_switches.h。"
@@ -519,7 +549,7 @@
 #ifdef WHEEL_SPEED_MT_ENABLED
 #error "WHEEL_SPEED_MT_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define WHEEL_SPEED_MT_ENABLED  (0)
+#define WHEEL_SPEED_MT_ENABLED  (1)
 
 #if (WHEEL_SPEED_MT_ENABLED != 0) && (WHEEL_SPEED_MT_ENABLED != 1)
 #error "WHEEL_SPEED_MT_ENABLED 只支持 0 或 1。"

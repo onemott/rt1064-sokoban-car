@@ -1901,6 +1901,7 @@ float regular_to_pulse(float omigw) {
     float encoder_revs_per_sec = motor_revs_per_sec * (MOTOR_GEAR_TEETH / ENCODER_GEAR_TEETH);
     
     // 3. Pulses per sec (1024 脉冲/圈)
+    // ENCODER_LINES is the active hardware's actual QTIMER CNTR count/rev.
     float pulses_per_sec = encoder_revs_per_sec * ENCODER_LINES;
 
     return pulses_per_sec * PID_dT;
@@ -1911,6 +1912,7 @@ float pulse_to_regular(float pulse) {
     // Output: Wheel Angular Velocity (Rad/s)
 
     // 1. Convert Pulses to Encoder Revs (1024 脉冲/圈)
+    // Use the same active count scale as regular_to_pulse() above.
     float encoder_revs = pulse / ENCODER_LINES;
     
     // 2. Convert to Wheel Revs

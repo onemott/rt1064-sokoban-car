@@ -199,6 +199,21 @@ Keil target define、旧注释、旧提交或 `motion_model.h/.c` 的历史位�
 - **速度阶跃旁路**: KEY4 speed-step 调参直接写四轮 PID Target, 不走 `apply_mecanum_kinematics()` / `speed_set()`。它是独立实测链路, 方向矩阵不能从正式发车运动学推导: FWD=`LF+ RF- LB+ RB-`, BACK=`LF- RF+ LB- RB+`, LEFT=`LF- RF- LB+ RB+`, RIGHT=`LF+ RF+ LB- RB-`。KEY4 启动阶跃时会消费一次 KEY1/KEY3 写入的 `g_depart_direction` 并清零, 避免下次“不按 KEY1/KEY3”时被旧方向残留覆盖 SWITCH3 fallback。
 - **排查提示**: 若以后又出现"以为前进实际后退 / 以为左移实际右移", 优先确认 `apply_mecanum_kinematics()` 的 fwd/left 硬件补偿没有被误删, 再查电机/编码器接线与 `speed_set()` 目标符号。
 
+### 5.0f 4096-line quadrature encoder and M/T thresholds (2026-08-11)
+
+- The active encoder variant is `ENCODER_HARDWARE_VARIANT_QUAD_4096` in
+  `Project/CODE/project_compile_switches.h`: 4096 physical lines with QTIMER 4x
+  decoding equals 16384 actual CNTR count/rev.
+- `ENCODER_MODE_QUAD`, `ENCODER_COUNTS_PER_REV`, and the legacy alias
+  `ENCODER_LINES` are derived from that single variant. Do not define them in
+  Keil target options or local headers.
+- M/T method boundaries preserve the DIR_1024 physical speeds by scaling with
+  actual count/rev. Current QUAD_4096 values are T <= 12.8, fusion 12.8..76.8,
+  and M >= 76.8 pulse/5ms. The control cycle remains 5ms.
+- Changing encoder resolution changes pulse-domain PID error magnitude. PID
+  gains remain user-tuned parameters and must not be changed by an agent unless
+  explicitly authorized under the parameter exception rule.
+
 ### 5.1 比赛时间表(更新于 2026-07-12)
 
 | 阶段 | 时间 | 距今 | 状态 |

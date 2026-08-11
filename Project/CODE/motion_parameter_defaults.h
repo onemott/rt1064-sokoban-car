@@ -162,8 +162,8 @@
 #define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG               (-0.7f)
 
 /* Body direction correction. */
-#define DUCT_BODY_FWD_CORRECTION                         (0.9748015)
-#define DUCT_BODY_BACK_CORRECTION                        (0.97485)
+#define DUCT_BODY_FWD_CORRECTION                         (0.9748015*201/200)
+#define DUCT_BODY_BACK_CORRECTION                        (0.97485*202.5/200)
 #define DUCT_BODY_LEFT_CORRECTION                        (0.891519378125)//小车向自身左侧移动
 #define DUCT_BODY_RIGHT_CORRECTION                       (0.895865082378010875)
 
@@ -231,17 +231,17 @@
       {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), 1*JERK_DEC(1.0f, 3.0f)} }  \
 }
 
-/* Four-direction x four-wheel speed PID defaults. 统一参数, [2026-08-11] 全向小幅振荡: Ki 11.75→3.0 减积分堆积, Kd 0→2.0 加阻尼, Kp 68.3→65.0 微降. */
+/* Four-direction x four-wheel speed PID defaults. [2026-08-11] 用户按 4096 线编码器板调统一为 Kp=28.0, Ki=1.5, Kd=0.0. */
 #define DUCT_SPEED_PID_PARAMS_INITIALIZER                                \
 {                                                                       \
-    { {65.0f, 3.0f, 2.0f, 8000.0f}, {65.0f, 3.0f, 2.0f, 8000.0f},       \
-      {65.0f, 3.0f, 2.0f, 8000.0f}, {65.0f, 3.0f, 2.0f, 8000.0f} },     \
-    { {65.0f, 3.0f, 2.0f, 8000.0f}, {65.0f, 3.0f, 2.0f, 8000.0f},       \
-      {65.0f, 3.0f, 2.0f, 8000.0f}, {65.0f, 3.0f, 2.0f, 8000.0f} },     \
-    { {65.0f, 3.0f, 2.0f, 8000.0f}, {65.0f, 3.0f, 2.0f, 8000.0f},       \
-      {65.0f, 3.0f, 2.0f, 8000.0f}, {65.0f, 3.0f, 2.0f, 8000.0f} },     \
-    { {65.0f, 3.0f, 2.0f, 8000.0f}, {65.0f, 3.0f, 2.0f, 8000.0f},       \
-      {65.0f, 3.0f, 2.0f, 8000.0f}, {65.0f, 3.0f, 2.0f, 8000.0f} }      \
+    { {28.0f, 1.5f, 0.0f, 8000.0f}, {28.0f, 1.5f, 0.0f, 8000.0f},       \
+      {28.0f, 1.5f, 0.0f, 8000.0f}, {28.0f, 1.5f, 0.0f, 8000.0f} },     \
+    { {28.0f, 1.5f, 0.0f, 8000.0f}, {28.0f, 1.5f, 0.0f, 8000.0f},       \
+      {28.0f, 1.5f, 0.0f, 8000.0f}, {28.0f, 1.5f, 0.0f, 8000.0f} },     \
+    { {28.0f, 1.5f, 0.0f, 8000.0f}, {28.0f, 1.5f, 0.0f, 8000.0f},       \
+      {28.0f, 1.5f, 0.0f, 8000.0f}, {28.0f, 1.5f, 0.0f, 8000.0f} },     \
+    { {28.0f, 1.5f, 0.0f, 8000.0f}, {28.0f, 1.5f, 0.0f, 8000.0f},       \
+      {28.0f, 1.5f, 0.0f, 8000.0f}, {28.0f, 1.5f, 0.0f, 8000.0f} }      \
 }
 
 #define DUCT_SPEED_FF_GAIN_DEFAULT                      (0.5f)

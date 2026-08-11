@@ -6,6 +6,9 @@
 #include "PID.h"
 #include "matrix_math.h"
 
+// Current encoder configuration comes only from project_compile_switches.h.
+// QUAD_4096 means 4096 physical lines with 4x decoding: 16384 CNTR count/rev.
+
 // ============================================================================
 // ENCODER_MODE_QUAD — 编码器模式总开关 (2026-06-27 增).
 //   默认在 zf_qtimer.h 里定义为 0 (方向编码器); 这里 #ifndef 防护
@@ -15,9 +18,6 @@
 //   的 1024/4096 选择 (真正交 mode 下 IP 4x 解码, 物理线不变
 //   但 CNTR 寄存器每转多 4 倍, 所以 ENCODER_LINES 应跟着×4).
 // ============================================================================
-#ifndef ENCODER_MODE_QUAD
-#define ENCODER_MODE_QUAD  (1)
-#endif
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -192,11 +192,7 @@ extern "C" {
 //   pulse = encoder_get_count() = CNTR 寄存器读数, 所以 ENCODER_LINES 与 IP
 //   解码倍数 严格对应. 改动上下 4x 以保证
 //   encoder_revs 与物理转数一致.
-#if ENCODER_MODE_QUAD
-#define ENCODER_LINES       (4096.0f)
-#else
-#define ENCODER_LINES       (1024.0f)
-#endif
+#define ENCODER_LINES       ENCODER_COUNTS_PER_REV  // actual QTIMER CNTR count/rev
 #define MOTOR_GEAR_TEETH    (14.0f)
 #define DRIVEN_GEAR_TEETH   (70.0f)
 #define ENCODER_GEAR_TEETH  (30.0f) // M Model Encoder Gear

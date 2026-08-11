@@ -48,8 +48,13 @@ typedef struct {
  * Low speed uses edge period (T), high speed uses fixed-window count (M), and
  * the interval between them blends continuously to avoid a switching step.
  */
-#define WHEEL_SPEED_T_ONLY_MAX_PULSE_CYCLE (0.8f)
-#define WHEEL_SPEED_M_ONLY_MIN_PULSE_CYCLE (4.8f)
+/* Base values preserve the physical switch speeds calibrated on DIR_1024. */
+#define WHEEL_SPEED_T_ONLY_MAX_DIR_1024_PULSE_CYCLE (0.8f)
+#define WHEEL_SPEED_M_ONLY_MIN_DIR_1024_PULSE_CYCLE (4.8f)
+#define WHEEL_SPEED_T_ONLY_MAX_PULSE_CYCLE \
+    (WHEEL_SPEED_T_ONLY_MAX_DIR_1024_PULSE_CYCLE * ENCODER_COUNT_SCALE_FROM_DIR_1024)
+#define WHEEL_SPEED_M_ONLY_MIN_PULSE_CYCLE \
+    (WHEEL_SPEED_M_ONLY_MIN_DIR_1024_PULSE_CYCLE * ENCODER_COUNT_SCALE_FROM_DIR_1024)
 #define WHEEL_SPEED_MT_M_WINDOW_CYCLES (4u)
 #define WHEEL_SPEED_MT_STALE_MS (100u)
 
