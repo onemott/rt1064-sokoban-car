@@ -609,7 +609,7 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("semantic_competing_action_distance_gate(", policy)
         self.assertIn("semantic_select_phase1_observe_push(", policy)
 
-    def test_observation_bomb_cost_reduction_compares_vehicle_distance_units(self):
+    def test_observation_bomb_cost_reduction_compares_complete_suffix_distance(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
@@ -625,7 +625,12 @@ class CaptureTests(unittest.TestCase):
 
         self.assertIsNotNone(arbitration)
         body = arbitration.group(0)
-        self.assertIn("semantic_vehicle_total(wall_bomb_cost", body)
+        self.assertIn("estimate_semantic_observation_suffix_cost", body)
+        self.assertIn("baseline_suffix_cost", body)
+        self.assertIn("semantic_vehicle_net_gain(baseline_suffix_cost", body)
+        self.assertIn("wall_bomb_cost", body)
+        self.assertIn("after_suffix_cost", body)
+        self.assertIn("semantic_vehicle_total(best_bomb_cost", body)
         self.assertIn("blocked_after_observation_cost", body)
         self.assertIn("semantic_observation_bomb_candidate_admissible", body)
         self.assertNotIn("score_plan_actions(wall_bomb_res.path)", body)

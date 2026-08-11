@@ -1289,6 +1289,9 @@ private:
                                            bool real_state_commit = true);
     void mark_semantic_observation_failure(bool is_box, int index);
     bool plan_next_semantic_observation(ObservationPlan* plan);
+    bool estimate_semantic_observation_suffix_cost(int exclusive_cost_limit,
+                                                   int* out_cost,
+                                                   int* out_count);
     bool semantic_find_current_observation(ObservationPlan* out_plan);
     bool semantic_box_verified_at(point pos) const;
     bool semantic_target_verified_at(point pos) const;

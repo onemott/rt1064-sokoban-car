@@ -1,0 +1,459 @@
+sdbg_load 61
+[SDBG] Loading map 61: map_55_pos_5_2 ...
+Game Mode set to: Semantic (1)
+--- Raw Map ---
+################
+#--------------#
+#--##--#--#---##
+#--#---#-##B--##
+#--*#-##-##----#
+#-@-#-1-A-----##
+#---#-----20---#
+--- End Raw Map ---
+=== Solver Debug | Map: map_55_pos_5_2 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(5,2) g1=(6,3) heading=^
+################
+#--------------#
+#--##--#--#---##
+#--#---#-##B--##
+#--*#-##-##----#
+#-^-#-1-A-----##
+#---#-----20---#
+#---#-------1--#
+#--#--#C----B--#
+#--##--------###
+#--------------#
+################
+---
+[SDBG] Map map_55_pos_5_2 loaded, auto-detected mode: Semantic
+[SDBG] Use 'sdbg_solve' to compute path.
+msh >
+msh >semantic_set_mode 1
+Game Mode set to: Semantic (1)
+msh >
+msh >sdbg_solve
+[SDBG] Solving map 61 in dry_run mode ...
+[SDBG] Reusing shared semantic observation planner in dry_run solve ...
+[SOLVER] solve entered before print_grid. rows=12 cols=16 boxes=4 targets=4 bombs=1 pos=(6,3)
+[DIAG-01] print_grid done, entering phase0 logic
+[SOLVER] dry_run: skip initial verify
+[PHASE0 STARTPOSE] solver_before=(6,3) proj_ok=0 obs_proj=(6,3)
+[STAGE] init done dt_ms=32 total_ms=32 mode=1 status=Ready
+[PHASE0-SKIP] dry_run forced => mode=Semantic
+[STAGE] phase0_skip done dt_ms=9 total_ms=41 mode=1 status=Phase0 skip: Semantic
+[PREID] limit reason=phase1-global kind=observe obs_cost=11 push_cost=999999 gate=11
+[SDBG] Deadlock prune box=(5,15) target=(6,7)
+[SDBG] Deadlock prune box=(5,15) target=(6,7)
+[SDBG] Deadlock prune box=(2,15) target=(6,7)
+[SDBG] Deadlock prune box=(5,15) target=(6,7)
+[SDBG] Deadlock prune box=(2,15) target=(6,7)
+[SDBG] Subtask FAIL: iters=70, max_open=30
+[SDBG] Deadlock prune box=(3,10) target=(7,11)
+[SDBG] Deadlock prune box=(5,15) target=(7,11)
+[SDBG] Deadlock prune box=(5,15) target=(7,11)
+[SDBG] Deadlock prune box=(2,15) target=(7,11)
+[SDBG] Deadlock prune box=(5,15) target=(7,11)
+[SDBG] Deadlock prune box=(2,15) target=(7,11)
+[SDBG] Deadlock prune box=(3,10) target=(7,11)
+[SDBG] Subtask FAIL: iters=70, max_open=24
+[SDBG] Subtask OK: iters=5, max_open=6
+[SDBG] Subtask OK: iters=15, max_open=10
+[SDBG] Subtask OK: iters=9, max_open=14
+[SDBG] Subtask OK: iters=9, max_open=17
+[SDBG] Subtask OK: iters=32, max_open=46
+[SDBG] Subtask OK: iters=14, max_open=26
+[SDBG] Subtask OK: iters=12, max_open=17
+[SDBG] Subtask OK: iters=8, max_open=11
+[SDBG] Subtask OK: iters=28, max_open=31
+[SDBG] Subtask OK: iters=17, max_open=28
+[SDBG] Deadlock prune box=(11,15) target=(6,7)
+[SDBG] Subtask OK: iters=49, max_open=43
+[SDBG] Subtask OK: iters=12, max_open=15
+[SDBG] Subtask OK: iters=11, max_open=11
+[SDBG] Subtask OK: iters=3, max_open=4
+[PREID] before match=4/4 reach=16 perfect=1 bombs=1
+[PREID] ready reason=physical_perfect graph_match=4/4 graph_reach=16 phys_reach=14 bombs=1
+[STAGE] preid done dt_ms=160 total_ms=201 mode=1 status=Phase0 skip: Semantic
+[SCHED4] phase=recognition base=observe distance=11 physical_complete=1 lane=residual
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK: iters=2, max_open=1
+[SDBG] Subtask OK: iters=7, max_open=8
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask cache hit start=(5,4) target=(5,5) ok=1 path=3
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask OK: iters=2, max_open=1
+[SDBG] Subtask cache hit start=(5,4) target=(5,5) ok=1 path=3
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[SDBG] Subtask FAIL: iters=1, max_open=1
+[OBS-BOMB] choose wall0=(4,4) wall1=(5,5) mode=cost reachable=8 blocked=1 score=207946 bomb_cost=2 after_obs=7 saving=2 eval=2[BOMBEXEC] source=phase1-observation-unblock wall0=(4,4) wall1=(5,5) obs1=(9,8)
+[BOMBEXEC] direct-route bomb=0 from=(4,3) wall0=(4,4) cost=5
+[MOVE EXEC] path=U from=(6,3) to=(5,3) action=0 idx=1/3
+[PUSH-REPOS] exec=step kind=no_lateral_reposition box=(5,4) push_pos=(5,3) move_idx=-1 move=(0,0)
+[MOVE EXEC] path=R from=(5,3) to=(5,4) action=1 idx=2/3
+[OBS-P1] bomb cost-reduction applied, replanning observation
+[MOVE EXEC] path=D from=(5,4) to=(6,6) action=0 idx=1/1
+[OBS-P1] accepted id='1' for digit at (6,7)
+[INTERLEAVE] reason=phase1-id state=partial-recognition allow_box=1 bombs=deferred
+[MOVE EXEC] path=RR from=(6,6) to=(6,8) action=0 idx=1/1
+[OBS-P1] accepted id='A' for box at (6,9)
+[INTERLEAVE] reason=phase1-id state=partial-recognition allow_box=1 bombs=deferred
+[SDBG] Deadlock prune box=(3,10) target=(7,11)
+[SDBG] Deadlock prune box=(5,15) target=(7,11)
+[SDBG] Deadlock prune box=(5,15) target=(7,11)
+[SDBG] Subtask OK: iters=45, max_open=38
+[SDBG] Subtask OK: iters=19, max_open=23
+[ROLL-PREFIX] skip box=A reason=no_consensus candidates=3 success=1 fail=0 pushes=0
+[MOVE EXEC] path=DD from=(6,8) to=(8,8) action=0 idx=1/1
+[OBS-P1] accepted id='C' for box at (9,8)
+[INTERLEAVE] reason=phase1-id state=partial-recognition allow_box=1 bombs=deferred
+[SDBG] Subtask OK: iters=15, max_open=18
+[SDBG] Deadlock prune box=(11,15) target=(7,12)
+[SDBG] Deadlock prune box=(9,5) target=(7,12)
+[SDBG] Subtask OK: iters=35, max_open=41
+[ROLL-PREFIX] skip box=C reason=no_consensus candidates=3 success=1 fail=0 pushes=0
+[SDBG] Deadlock prune box=(3,10) target=(7,11)
+[SDBG] Deadlock prune box=(5,15) target=(7,11)
+[SDBG] Deadlock prune box=(5,15) target=(7,11)
+[SDBG] Deadlock prune box=(4,7) target=(7,11)
+[SDBG] Subtask OK: iters=49, max_open=45
+[SDBG] Deadlock prune box=(3,10) target=(7,12)
+[SDBG] Subtask OK: iters=21, max_open=25
+[ROLL-PREFIX] skip box=A reason=no_consensus candidates=3 success=1 fail=0 pushes=0
+[MOVE EXEC] path=RRR from=(8,8) to=(8,11) action=0 idx=1/1
+[OBS-P1] accepted id='2' for digit at (7,11)
+[INTERLEAVE] reason=phase1-id state=partial-recognition allow_box=1 bombs=deferred
+[SDBG] Subtask OK: iters=10, max_open=15
+[SDBG] Deadlock prune box=(3,10) target=(7,12)
+[SDBG] Subtask OK: iters=26, max_open=29
+[SDBG] Subtask OK: iters=13, max_open=18
+[DECISION-P2] order_count=1 first_map=0 dist=1 score=150 nodes=39
+[SDBG] Subtask cache hit start=(9,8) target=(7,11) ok=1 path=12
+[PHASE2-BEAM] cand map=0 box=C partial=0 first=7 dist=12 imm=36 seq=0 next=-1 score=12
+[PHASE2-SELECT] map=0 box=C first=7 imm=36 seq=0 score=12
+[SDBG] Subtask cache hit start=(9,8) target=(7,11) ok=1 path=12
+[SDBG] Subtask OK: iters=6, max_open=7
+[SDBG] Deadlock prune box=(5,15) target=(6,7)
+[SDBG] Deadlock prune box=(5,15) target=(6,7)
+[SDBG] Deadlock prune box=(2,15) target=(6,7)
+[SDBG] Deadlock prune box=(5,15) target=(6,7)
+[SDBG] Deadlock prune box=(2,15) target=(6,7)
+[SDBG] Subtask FAIL: iters=74, max_open=28
+[SDBG] Deadlock prune box=(3,10) target=(7,11)
+[SDBG] Deadlock prune box=(5,15) target=(7,11)
+[SDBG] Deadlock prune box=(5,15) target=(7,11)
+[SDBG] Deadlock prune box=(2,15) target=(7,11)
+[SDBG] Deadlock prune box=(5,15) target=(7,11)
+[SDBG] Deadlock prune box=(2,15) target=(7,11)
+[SDBG] Deadlock prune box=(3,10) target=(7,11)
+[SDBG] Subtask FAIL: iters=74, max_open=28
+[SDBG] Subtask OK: iters=7, max_open=8
+[SDBG] Deadlock prune box=(3,10) target=(8,13)
+[SDBG] Subtask OK: iters=19, max_open=12
+[SDBG] Subtask OK: iters=5, max_open=6
+[SDBG] Deadlock prune box=(3,10) target=(7,11)
+[SDBG] Deadlock prune box=(5,15) target=(7,11)
+[SDBG] Deadlock prune box=(4,7) target=(7,11)
+[SDBG] Deadlock prune box=(5,15) target=(7,11)
+[SDBG] Deadlock prune box=(2,15) target=(7,11)
+[SDBG] Deadlock prune box=(5,15) target=(7,11)
+[SDBG] Deadlock prune box=(2,15) target=(7,11)
+[SDBG] Subtask OK: iters=110, max_open=77
+[SDBG] Deadlock prune box=(3,10) target=(7,12)
+[SDBG] Subtask OK: iters=23, max_open=29
+[SDBG] Subtask OK: iters=12, max_open=17
+[SDBG] Subtask OK: iters=7, max_open=8
+[SDBG] Subtask cache hit start=(7,8) target=(7,11) ok=1 path=5
+[SDBG] Subtask OK: iters=28, max_open=29
+[SDBG] Subtask OK: iters=16, max_open=24
+[SDBG] Deadlock prune box=(11,15) target=(6,7)
+[SDBG] Deadlock prune box=(9,5) target=(6,7)
+[SDBG] Deadlock prune box=(9,5) target=(6,7)
+[SDBG] Deadlock prune box=(4,7) target=(6,7)
+[SDBG] Subtask OK: iters=107, max_open=41
+[SDBG] Subtask OK: iters=11, max_open=16
+[SDBG] Subtask OK: iters=10, max_open=12
+[SDBG] Subtask OK: iters=5, max_open=6
+[SDBG] Subtask cache hit start=(9,8) target=(7,11) ok=1 path=12
+[SDBG] Deadlock prune box=(5,15) target=(6,7)
+[SDBG] Deadlock prune box=(5,15) target=(6,7)
+[SDBG] Deadlock prune box=(2,15) target=(6,7)
+[SDBG] Deadlock prune box=(5,15) target=(6,7)
+[SDBG] Deadlock prune box=(2,15) target=(6,7)
+[SDBG] Subtask FAIL: iters=73, max_open=28
+[SDBG] Subtask OK: iters=7, max_open=8
+[SDBG] Deadlock prune box=(3,10) target=(8,13)
+[SDBG] Subtask OK: iters=19, max_open=12
+[SDBG] Subtask OK: iters=4, max_open=5
+[SDBG] Deadlock prune box=(3,10) target=(7,12)
+[SDBG] Subtask OK: iters=26, max_open=29
+[SDBG] Subtask OK: iters=13, max_open=18
+[SDBG] Deadlock prune box=(11,15) target=(6,7)
+[SDBG] Subtask OK: iters=64, max_open=55
+[SDBG] Subtask OK: iters=10, max_open=12
+[SDBG] Subtask OK: iters=4, max_open=5
+[INTERLEAVE] reason=phase1-id skip=box-prefix-longer-than-observation box=C map=0 distance=7 obs_distance=1
+[SDBG] Subtask cache hit start=(6,9) target=(7,12) ok=1 path=15
+[SDBG] Subtask cache hit start=(6,9) target=(8,13) ok=1 path=13
+[MOVE EXEC] path=R from=(8,11) to=(8,12) action=0 idx=1/1
+[OBS-P1] accepted id='0' for digit at (7,12)
+[INTERLEAVE] reason=phase1-id state=partial-recognition allow_box=1 bombs=deferred
+[SDBG] Deadlock prune box=(3,10) target=(7,12)
+[SDBG] Subtask OK: iters=26, max_open=29
+[SDBG] Subtask OK: iters=10, max_open=15
+[OBS-P1] current-observable select type=target idx=3 observe=(8,12) head=^ turns=1
+[INTERLEAVE] reason=phase1-id skip=progress observe-current type=target idx=3 obs_cost=0
+[OBS-P1] current-observable select type=target idx=3 observe=(8,12) head=^ turns=1
+[OBS-CLOSURE] infer box[0]=B source=unique-multiset
+[OBS-CLOSURE] infer box[3]=B source=unique-multiset
+[OBS-P1] accepted id='1' for digit at (8,13)
+[SDBG] Deadlock prune box=(3,10) target=(7,12)
+[SDBG] Subtask OK: iters=27, max_open=31
+[SDBG] Subtask OK: iters=35, max_open=47
+[SDBG] Subtask OK: iters=11, max_open=15
+[SDBG] Deadlock prune box=(11,15) target=(6,7)
+[SDBG] Subtask OK: iters=63, max_open=55
+[SDBG] Subtask OK: iters=5, max_open=6
+[SDBG] Subtask OK: iters=10, max_open=15
+[DECISION-P2] order_count=4 first_map=2 dist=0 score=10 nodes=39
+[SDBG] Subtask cache hit start=(9,13) target=(8,13) ok=1 path=4
+[SDBG] Deadlock prune box=(3,10) target=(7,12)
+[SDBG] Subtask OK: iters=28, max_open=35
+[SDBG] Subtask OK: iters=16, max_open=19
+[SDBG] Subtask OK: iters=15, max_open=22
+[SDBG] Subtask OK: iters=10, max_open=19
+[SDBG] Subtask OK: iters=16, max_open=19
+[SDBG] Subtask OK: iters=34, max_open=50
+[SDBG] Deadlock prune box=(3,10) target=(7,12)
+[SDBG] Subtask OK: iters=23, max_open=32
+[SDBG] Subtask OK: iters=10, max_open=19
+[SDBG] Subtask OK: iters=14, max_open=19
+[SDBG] Deadlock prune box=(3,10) target=(7,12)
+[SDBG] Subtask OK: iters=28, max_open=36
+[SDBG] Subtask OK: iters=9, max_open=14
+[SDBG] Deadlock prune box=(3,10) target=(7,12)
+[SDBG] Subtask OK: iters=27, max_open=33
+[SDBG] Subtask OK: iters=35, max_open=53
+[SDBG] Deadlock prune box=(3,10) target=(7,12)
+[SDBG] Subtask OK: iters=23, max_open=32
+[PHASE2-BEAM] cand map=2 box=B partial=0 first=4 dist=4 imm=9 seq=40 next=3 score=44
+[SDBG] Subtask cache hit start=(6,9) target=(7,12) ok=1 path=16
+[SDBG] Subtask OK: iters=16, max_open=19
+[SDBG] Subtask OK: iters=5, max_open=6
+[SDBG] Subtask OK: iters=9, max_open=18
+[SDBG] Subtask OK: iters=15, max_open=22
+[SDBG] Subtask OK: iters=4, max_open=5
+[SDBG] Subtask OK: iters=4, max_open=5
+[SDBG] Subtask OK: iters=12, max_open=17
+[SDBG] Subtask OK: iters=9, max_open=18
+[SDBG] Subtask OK: iters=10, max_open=19
+[SDBG] Subtask OK: iters=16, max_open=19
+[SDBG] Subtask OK: iters=4, max_open=5
+[PHASE2-BEAM] cand map=0 box=A partial=0 first=9 dist=16 imm=39 seq=34 next=1 score=50
+[SDBG] Subtask cache hit start=(9,8) target=(7,11) ok=1 path=13
+[SDBG] Deadlock prune box=(3,10) target=(7,12)
+[SDBG] Subtask OK: iters=27, max_open=31
+[SDBG] Subtask OK: iters=35, max_open=49
+[SDBG] Deadlock prune box=(3,10) target=(7,12)
+[SDBG] Subtask OK: iters=23, max_open=30
+[SDBG] Subtask OK: iters=4, max_open=5
+[SDBG] Subtask OK: iters=5, max_open=6
+[SDBG] Deadlock prune box=(3,10) target=(7,12)
+[SDBG] Subtask OK: iters=29, max_open=39
+[SDBG] Subtask OK: iters=4, max_open=5
+[SDBG] Deadlock prune box=(3,10) target=(7,12)
+[SDBG] Subtask OK: iters=28, max_open=36
+[SDBG] Subtask OK: iters=34, max_open=52
+[PHASE2-BEAM] cand map=3 box=C partial=0 first=8 dist=13 imm=38 seq=35 next=0 score=48
+[SDBG] Subtask cache hit start=(4,12) target=(6,7) ok=1 path=20
+[SDBG] Deadlock prune box=(3,10) target=(7,12)
+[SDBG] Subtask OK: iters=23, max_open=30
+[SDBG] Subtask OK: iters=4, max_open=5
+[SDBG] Subtask OK: iters=10, max_open=19
+[SDBG] Subtask OK: iters=5, max_open=6
+[SDBG] Deadlock prune box=(3,10) target=(7,12)
+[SDBG] Subtask OK: iters=29, max_open=38
+[SDBG] Subtask OK: iters=9, max_open=14
+[SDBG] Subtask OK: iters=14, max_open=19
+[SDBG] Deadlock prune box=(3,10) target=(7,12)
+[SDBG] Subtask OK: iters=28, max_open=34
+[SDBG] Subtask OK: iters=4, max_open=5
+[PHASE2-BEAM] cand map=1 box=B partial=0 first=10 dist=20 imm=72 seq=31 next=0 score=51
+[PHASE2-SELECT] map=2 box=B first=4 imm=9 seq=40 score=44
+[DECISION-P2] order_count=3 first_map=0 dist=0 score=40 nodes=39
+[SDBG] Subtask cache hit start=(6,9) target=(7,12) ok=1 path=18
+[PHASE2-BEAM] cand map=0 box=A partial=0 first=11 dist=18 imm=43 seq=27 next=1 score=45
+[SDBG] Subtask cache hit start=(9,8) target=(7,11) ok=1 path=13
+[PHASE2-BEAM] cand map=3 box=C partial=0 first=8 dist=13 imm=38 seq=27 next=0 score=40
+[SDBG] Subtask cache hit start=(4,12) target=(6,7) ok=1 path=20
+[PHASE2-BEAM] cand map=1 box=B partial=0 first=10 dist=20 imm=72 seq=26 next=3 score=46
+[PHASE2-SELECT] map=3 box=C first=8 imm=38 seq=27 score=40
+[DECISION-P2] order_count=2 first_map=0 dist=0 score=40 nodes=39
+[SDBG] Subtask cache hit start=(6,9) target=(7,12) ok=1 path=13
+[PHASE2-BEAM] cand map=0 box=A partial=0 first=6 dist=13 imm=33 seq=14 next=1 score=27
+[SDBG] Subtask cache hit start=(4,12) target=(6,7) ok=1 path=21
+[PHASE2-BEAM] cand map=1 box=B partial=0 first=11 dist=21 imm=74 seq=12 next=0 score=33
+[PHASE2-SELECT] map=0 box=A first=6 imm=33 seq=14 score=27
+[DECISION-P2] order_count=1 first_map=1 dist=2 score=270 nodes=39
+[SDBG] Subtask cache hit start=(4,12) target=(6,7) ok=1 path=14
+[PHASE2-BEAM] cand map=1 box=B partial=0 first=7 dist=14 imm=42 seq=0 next=-1 score=14
+[PHASE2-SELECT] map=1 box=B first=7 imm=42 seq=0 score=14
+[TASK-SPAN] mode=semantic chain=4 actions=44 merges=0 splits=3
+[SEMANTIC-READY] reason=phase1-drain kind=push-box box=B map=2 total=44 batched=4 merges=0 splits=3
+[MOVE EXEC] path=DD from=(8,12) to=(10,12) action=0 idx=1/24
+[MOVE EXEC] path=R from=(10,12) to=(10,13) action=0 idx=2/24
+[PUSH-REPOS] exec=step kind=no_lateral_reposition box=(9,13) push_pos=(10,13) move_idx=-1 move=(0,0)
+[MOVE EXEC] path=U from=(10,13) to=(9,13) action=1 idx=3/24
+[SEM-COMPLETE] box=B real=B target=1 real=1 pos1=(8,13) consumed=1
+[MOVE EXEC] path=D from=(9,13) to=(10,9) action=0 idx=4/24
+[MOVE EXEC] path=L from=(10,9) to=(10,8) action=0 idx=5/24
+[MOVE EXEC] path=UU from=(10,8) to=(8,8) action=1 idx=6/24
+[MOVE EXEC] path=L from=(8,8) to=(8,7) action=0 idx=7/24
+[MOVE EXEC] path=U from=(8,7) to=(7,7) action=0 idx=8/24
+[MOVE EXEC] path=RRR from=(7,7) to=(7,10) action=1 idx=9/24
+[SEM-COMPLETE] box=C real=C target=2 real=2 pos1=(7,11) consumed=1
+[MOVE EXEC] path=LL from=(7,10) to=(7,8) action=0 idx=10/24
+[MOVE EXEC] path=U from=(7,8) to=(6,8) action=0 idx=11/24
+[MOVE EXEC] path=RRR from=(6,8) to=(6,11) action=1 idx=12/24
+[MOVE EXEC] path=D from=(6,11) to=(7,11) action=0 idx=13/24
+[MOVE EXEC] path=RR from=(7,11) to=(7,13) action=0 idx=14/24
+[MOVE EXEC] path=UU from=(7,13) to=(5,13) action=0 idx=15/24
+[MOVE EXEC] path=L from=(5,13) to=(5,12) action=0 idx=16/24
+[PUSH-REPOS] exec=step kind=lateral_detour box=(6,12) push_pos=(5,12) move_idx=14 move=(5,13)
+[MOVE EXEC] path=D from=(5,12) to=(6,12) action=1 idx=17/24
+[SEM-COMPLETE] box=A real=A target=0 real=0 pos1=(7,12) consumed=1
+[MOVE EXEC] path=U from=(6,12) to=(5,13) action=0 idx=18/24
+[MOVE EXEC] path=UU from=(5,13) to=(3,13) action=0 idx=19/24
+[MOVE EXEC] path=L from=(3,13) to=(3,12) action=0 idx=20/24
+[MOVE EXEC] path=DD from=(3,12) to=(5,12) action=1 idx=21/24
+[MOVE EXEC] path=R from=(5,12) to=(5,13) action=0 idx=22/24
+[MOVE EXEC] path=D from=(5,13) to=(6,13) action=0 idx=23/24
+[MOVE EXEC] path=LLLLL from=(6,13) to=(6,8) action=1 idx=24/24
+[SEM-COMPLETE] box=B real=B target=1 real=1 pos1=(6,7) consumed=1
+[OBS-P1] all verified, fused ready actions drained
+[STAGE] phase1 done dt_ms=1655 total_ms=1856 mode=1 status=PUSH B to (6,7)
+[PHASE2] enter: game_mode=1 box_count=4
+[PHASE2] mapping_count=0 active_box_count=0 box_count=4
+[PHASE2] while loop exited, entering Phase 3
+[STAGE] phase2 done dt_ms=20 total_ms=1876 mode=1 status=PUSH B to (6,7)
+[SOLVER] dry_run: skip Phase 3 return
+[STAGE] phase3_skip done dt_ms=10 total_ms=1886 mode=1 status=PUSH B to (6,7)
+[SDBG] TOTAL elapsed_ms=1893 (dry_run end)
+[SDBG]   build_ms=0 core_ms=0 (N/A)
+[SDBG] Solve ended. Complete: YES. Replay frames: 42, moves: 41
+[SDBG] Use 'sdbg_step' to step, 'sdbg_auto' to auto-play
+msh >
+msh >sdbg_info
+====== Solver Debug Info ======
+  Map     : 61 - map_55_pos_5_2
+  Size    : 12 x 16
+  Solved  : YES
+  Frames  : 42
+  Move    : 0 / 41
+  Player  : g0=(5,2) g1=(6,3) heading=^
+[TASK-SPAN] batch_count=1 max_chain=4 physical_merge=0 boundary_split=3 partial_pair_pushes=0
+  Boxes   : 4
+    [B] (3,11) active
+    [A] (5,8) active
+    [C] (8,7) active
+    [B] (8,12) active
+  Targets : 4
+    [1] (5,6)
+    [2] (6,10)
+    [0] (6,11)
+    [1] (7,12)
+  Bombs   : 1
+    (4,3)
+  Auto-play: stopped
+===============================
+msh >
+msh >
