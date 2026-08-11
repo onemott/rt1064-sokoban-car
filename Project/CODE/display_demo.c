@@ -11,15 +11,17 @@ extern volatile float   paw_y_mm;
 #define ALARM_DISPLAY_PAGE_INDEX NORMAL_PAGE_COUNT
 #define TOTAL_PAGES  (NORMAL_PAGE_COUNT + 1)
 #if IPS200PRO_ALARM_ONLY_ENABLED
-#define ALARM_DISPLAY_FIXED_ROWS          3u
+#define ALARM_DISPLAY_FIXED_ROWS          5u
 #define ALARM_DISPLAY_IDS_PER_ROW         4u
 #if (BUZZER_ALARM_DISPLAY_ROWS <= ALARM_DISPLAY_FIXED_ROWS)
 #error "BUZZER_ALARM_DISPLAY_ROWS must leave room for alarm history"
 #endif
 #define ALARM_DISPLAY_EVENT_ROWS          (BUZZER_ALARM_DISPLAY_ROWS - ALARM_DISPLAY_FIXED_ROWS)
 #define ALARM_DISPLAY_POSITION_ROW        ALARM_DISPLAY_EVENT_ROWS
-#define ALARM_DISPLAY_ADC_FRONT_ROW       (ALARM_DISPLAY_POSITION_ROW + 1u)
-#define ALARM_DISPLAY_ADC_REAR_ROW        (ALARM_DISPLAY_POSITION_ROW + 2u)
+#define ALARM_DISPLAY_SPEED_FRONT_ROW     (ALARM_DISPLAY_POSITION_ROW + 1u)
+#define ALARM_DISPLAY_SPEED_REAR_ROW      (ALARM_DISPLAY_POSITION_ROW + 2u)
+#define ALARM_DISPLAY_ADC_FRONT_ROW       (ALARM_DISPLAY_POSITION_ROW + 3u)
+#define ALARM_DISPLAY_ADC_REAR_ROW        (ALARM_DISPLAY_POSITION_ROW + 4u)
 #else
 #define ALARM_DISPLAY_EVENT_ROWS     BUZZER_ALARM_DISPLAY_ROWS
 #endif
@@ -448,6 +450,14 @@ static void init_alarm_display_page(void)
                         COLOR_FOREGROUND,
                         RGB565_GREEN);
     ips200pro_set_font(alarm_display_label_id[ALARM_DISPLAY_POSITION_ROW], FONT_SIZE_14);
+    ips200pro_set_color(alarm_display_label_id[ALARM_DISPLAY_SPEED_FRONT_ROW],
+                        COLOR_FOREGROUND,
+                        RGB565_YELLOW);
+    ips200pro_set_color(alarm_display_label_id[ALARM_DISPLAY_SPEED_REAR_ROW],
+                        COLOR_FOREGROUND,
+                        RGB565_YELLOW);
+    ips200pro_set_font(alarm_display_label_id[ALARM_DISPLAY_SPEED_FRONT_ROW], FONT_SIZE_14);
+    ips200pro_set_font(alarm_display_label_id[ALARM_DISPLAY_SPEED_REAR_ROW], FONT_SIZE_14);
     alarm_display_page_ready = 1u;
     LOG_I("[ALARM_DISPLAY] ready page=1 labels=1-14\r\n");
 #else
@@ -648,6 +658,14 @@ static void alarm_display_status_service(void)
                            current_position.x,
                            current_position.y,
                            current_position.z);
+    ips200pro_label_printf(alarm_display_label_id[ALARM_DISPLAY_SPEED_FRONT_ROW],
+                           "SPD LF:%+.1f RF:%+.1f",
+                           encoder_Left_F_speed,
+                           encoder_Right_F_speed);
+    ips200pro_label_printf(alarm_display_label_id[ALARM_DISPLAY_SPEED_REAR_ROW],
+                           "SPD LB:%+.1f RB:%+.1f",
+                           encoder_Left_B_speed,
+                           encoder_Right_B_speed);
 #if DRIVER_CURRENT_ADC_ENABLED
     ips200pro_label_printf(alarm_display_label_id[ALARM_DISPLAY_ADC_FRONT_ROW],
                            "ADC LF:%u RF:%u",
