@@ -157,8 +157,8 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 `speed_control.c` 只保留 PWA 可写 live RAM，不再放两套参数数值。
 
 **当前位置环初值**(正式四主动轮位姿链):
-- NORMAL: `NORMAL_POS_KP_DEFAULT = -0.31f`
-- DUCT: `DUCT_POS_KP_DEFAULT = -0.30f`
+- NORMAL: `NORMAL_POS_KP_DEFAULT = -0.35f（[2026-08-11] 已全面对齐 DUCT 链路参数）`
+- DUCT: `DUCT_POS_KP_DEFAULT = -0.35f`
 - 两套 `POS_KD = -0.05f`，`POS_KD_SHORT = -0.01f`
 - 两套 NORMAL/LONG/SHORT deadband 都为 `0.35f`（[overshoot 2026-08-10] 原 0.707 已调回 0.35，❗EXCEPTION❗ 用户给定值；配合 `POS_OVERSHOOT_CM`（当前 == `POS_TOLERANCE`）让平移落点 = 目标+POS_OVERSHOOT_CM±POS_TOLERANCE，车必然穿越原目标）
 - 两套 KP/KD taper scale 都为 `1.0f`，当前分段倍率不衰减

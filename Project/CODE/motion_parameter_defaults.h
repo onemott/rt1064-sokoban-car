@@ -34,14 +34,14 @@
 /* Body straight-bias, degrees. */
 #define NORMAL_BODY_STRAIGHT_FWD_BIAS_DEG               (0.0f)
 #define NORMAL_BODY_STRAIGHT_BACK_BIAS_DEG              (0.0f)
-#define NORMAL_BODY_STRAIGHT_LEFT_BIAS_DEG              (-2.2f)
-#define NORMAL_BODY_STRAIGHT_RIGHT_BIAS_DEG             (-0.8f)
+#define NORMAL_BODY_STRAIGHT_LEFT_BIAS_DEG              (-0.7f)//负值是促使向车头偏
+#define NORMAL_BODY_STRAIGHT_RIGHT_BIAS_DEG             (-0.7f)
 
 /* Body direction correction. */
-#define NORMAL_BODY_FWD_CORRECTION                       (0.968921489f)
-#define NORMAL_BODY_BACK_CORRECTION                      (0.9748032055f)
-#define NORMAL_BODY_LEFT_CORRECTION                      (0.87999609f)
-#define NORMAL_BODY_RIGHT_CORRECTION                     (0.865936f)
+#define NORMAL_BODY_FWD_CORRECTION                       (0.9748015)
+#define NORMAL_BODY_BACK_CORRECTION                      (0.97485)
+#define NORMAL_BODY_LEFT_CORRECTION                      (0.891519378125)//小车向自身左侧移动
+#define NORMAL_BODY_RIGHT_CORRECTION                     (0.895865082378010875)
 
 /* HOLD angle loop defaults. */
 #define NORMAL_ANGLE_PID_HOLD_KP_DEFAULT                 (0.875f)
@@ -66,8 +66,8 @@
 /* TURN 动作执行期最大角速度安全限幅 (rad/s)，此前硬编码于 motion_model.h。 */
 #define NORMAL_ANGLE_PID_TURN_RUNTIME_MAXO_DEFAULT       (5.0f)
 
-/* Position loop defaults. NORMAL_POS_KP carries the user's current -0.31f. */
-#define NORMAL_POS_KP_DEFAULT                            (-0.31f)
+/* Position loop defaults. NORMAL_POS_KP aligned to DUCT. */
+#define NORMAL_POS_KP_DEFAULT                            (-0.35f)
 #define NORMAL_POS_KD_DEFAULT                            (-0.05f)
 #define NORMAL_POS_KD_SHORT_DEFAULT                      (-0.01f)
 /* [overshoot 2026-08-10] 死区 0.707 -> 0.35 (用户给定值, ❗EXCEPTION❗)：
@@ -109,25 +109,25 @@
 /* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
 #define NORMAL_MOTION_PROFILE_GRID_INITIALIZER                           \
 {                                                                       \
-    { {2.5f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.5f, 1.6f), JERK_DEC(2.5f, 2.2f)}, \
-      {2.2f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.2f, 1.6f), JERK_DEC(2.2f, 2.2f)} }, \
-    { {2.5f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.5f, 1.6f), JERK_DEC(2.5f, 2.2f)}, \
-      {2.2f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.2f, 1.6f), JERK_DEC(2.2f, 2.2f)} }, \
-    { {2.5f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.5f, 1.6f), JERK_DEC(2.5f, 2.2f)}, \
-      {2.2f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.2f, 1.6f), JERK_DEC(2.2f, 2.2f)} }  \
+    { {2.3f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.3f, 4.0f), JERK_DEC(2.3f, 3.0f)}, \
+      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), JERK_DEC(2.2f, 3.0f)} }, \
+    { {2.3f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.3f, 4.0f), JERK_DEC(2.3f, 3.0f)}, \
+      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), JERK_DEC(2.2f, 3.0f)} }, \
+    { {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), JERK_DEC(1.0f, 3.0f)}, \
+      {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), JERK_DEC(1.0f, 3.0f)} }  \
 }
 
 /* Four-direction x four-wheel speed PID defaults. */
 #define NORMAL_SPEED_PID_PARAMS_INITIALIZER                              \
 {                                                                       \
-    { {68.30f, 11.71f, 0.16f, 8000.0f}, {68.60f, 11.79f, 0.13f, 8000.0f}, \
-      {69.71f, 11.97f, 0.11f, 8000.0f}, {68.20f, 11.83f, 0.12f, 8000.0f} }, \
-    { {68.30f, 11.71f, 0.16f, 8000.0f}, {68.60f, 11.79f, 0.13f, 8000.0f}, \
-      {69.71f, 11.97f, 0.11f, 8000.0f}, {68.20f, 11.83f, 0.12f, 8000.0f} }, \
-    { {68.30f, 11.71f, 0.15f, 8000.0f}, {69.60f, 11.96f, 0.13f, 8000.0f}, \
-      {69.60f, 11.90f, 0.12f, 8000.0f}, {68.10f, 11.66f, 0.12f, 8000.0f} }, \
-    { {68.30f, 11.71f, 0.15f, 8000.0f}, {68.60f, 11.76f, 0.13f, 8000.0f}, \
-      {69.60f, 11.90f, 0.12f, 8000.0f}, {68.10f, 11.66f, 0.12f, 8000.0f} }  \
+    { {68.30f, 11.75f, 0.0f, 8000.0f}, {68.30f, 11.75f, 0.0f, 8000.0f}, \
+      {68.30f, 11.75f, 0.0f, 8000.0f}, {68.30f, 11.75f, 0.0f, 8000.0f} }, \
+    { {68.30f, 11.75f, 0.0f, 8000.0f}, {68.30f, 11.75f, 0.0f, 8000.0f}, \
+      {68.30f, 11.75f, 0.0f, 8000.0f}, {68.30f, 11.75f, 0.0f, 8000.0f} }, \
+    { {68.30f, 11.75f, 0.0f, 8000.0f}, {68.30f, 11.75f, 0.0f, 8000.0f}, \
+      {68.30f, 11.75f, 0.0f, 8000.0f}, {68.30f, 11.75f, 0.0f, 8000.0f} }, \
+    { {68.30f, 11.75f, 0.0f, 8000.0f}, {68.30f, 11.75f, 0.0f, 8000.0f}, \
+      {68.30f, 11.75f, 0.0f, 8000.0f}, {68.30f, 11.75f, 0.0f, 8000.0f} }  \
 }
 
 #define NORMAL_SPEED_FF_GAIN_DEFAULT                    (0.5f)
@@ -142,10 +142,10 @@
 
 #define NORMAL_SPEED_STATIC_FF_PWM_INITIALIZER                           \
 {                                                                       \
-    {50.0f, 50.0f, 50.0f, 50.0f},                                  \
-    {50.0f, 50.0f, 50.0f, 50.0f},                                  \
-    {50.0f, 50.0f, 50.0f, 50.0f},                                  \
-    {50.0f, 50.0f, 50.0f, 50.0f}                                   \
+    {0.0f, 0.0f, 0.0f, 0.0f},                                  \
+    {0.0f, 0.0f, 0.0f, 0.0f},                                  \
+    {0.0f, 0.0f, 0.0f, 0.0f},                                  \
+    {0.0f, 0.0f, 0.0f, 0.0f}                                   \
 }
 
 #define NORMAL_SPEED_STATIC_FF_HOLD_ENTER_DEG_DEFAULT   (0.0f)
