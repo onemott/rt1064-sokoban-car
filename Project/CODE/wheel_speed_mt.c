@@ -33,6 +33,19 @@ typedef struct {
 } wheel_speed_mt_runtime_t;
 
 /* Logical order must remain LF/RF/LB/RB, matching the speed-loop globals. */
+
+/* ENCODER_LOGICAL_SIGN_DEFAULT: 四主动轮编码器方向符号。
+ *   DIR_1024 : -1 (基线, 方向编码器下已验证正确)
+ *   QUAD_4096: +1 (正交 A/B 接线相位使 QTIMER 计数方向整体翻转, 需取反修正;
+ *                  若个别轮 A/B 相位仍反, 再按轮在本表微调)
+ * 只翻转 QUAD 链路, DIR_1024 保持 -1 不变 (ENCODER_MODE_QUAD 编译期选择)。
+ */
+#if ENCODER_MODE_QUAD
+#define ENCODER_LOGICAL_SIGN_DEFAULT   (1)
+#else
+#define ENCODER_LOGICAL_SIGN_DEFAULT   (-1)
+#endif
+
 static const wheel_speed_mt_hw_t s_wheel_hw[WHEEL_SPEED_MT_WHEEL_COUNT] = {
     {TMR2, kQTMR_Channel_2, kQTMR_Channel_3,
 #if ENCODER_MODE_QUAD
@@ -40,28 +53,28 @@ static const wheel_speed_mt_hw_t s_wheel_hw[WHEEL_SPEED_MT_WHEEL_COUNT] = {
 #else
      kQTMR_Counter2InputPin,
 #endif
-     -1},
+     ENCODER_LOGICAL_SIGN_DEFAULT},
     {TMR2, kQTMR_Channel_0, kQTMR_Channel_1,
 #if ENCODER_MODE_QUAD
      kQTMR_Counter1InputPin,
 #else
      kQTMR_Counter0InputPin,
 #endif
-     -1},
+     ENCODER_LOGICAL_SIGN_DEFAULT},
     {TMR1, kQTMR_Channel_2, kQTMR_Channel_3,
 #if ENCODER_MODE_QUAD
      kQTMR_Counter3InputPin,
 #else
      kQTMR_Counter2InputPin,
 #endif
-     -1},
+     ENCODER_LOGICAL_SIGN_DEFAULT},
     {TMR1, kQTMR_Channel_0, kQTMR_Channel_1,
 #if ENCODER_MODE_QUAD
      kQTMR_Counter1InputPin,
 #else
      kQTMR_Counter0InputPin,
 #endif
-     -1}
+     ENCODER_LOGICAL_SIGN_DEFAULT}
 };
 
 static wheel_speed_mt_runtime_t s_wheel_runtime[WHEEL_SPEED_MT_WHEEL_COUNT];
