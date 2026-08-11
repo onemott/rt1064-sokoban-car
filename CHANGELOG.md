@@ -1,4 +1,28 @@
 # Changelog
+
+## 编码器硬件变体一键切换 (ENCODER_HARDWARE_VARIANT) - 2026-08-11
+
+### Added
+
+- 新增编译期总开关 `ENCODER_HARDWARE_VARIANT`（project_compile_switches.h），一键在现役
+  1024 线方向编码器（`DIR_1024`）与 4096 线正交编码器（`QUAD_4096`）间切换。
+- `ENCODER_MODE_QUAD` 真源迁移至 project_compile_switches.h，由变体派生；
+  motion_model.h 删除本地 `#ifndef` 冗余定义（paw3395.c / semantic_solver_port.h 等
+  直连 motion_model.h 的单元改为经 motion_model.h 顶部 include 拿到真源）。
+- `ENCODER_LINES` 改由变体派生：`DIR_1024`→1024，`QUAD_4096`→16384（4096 物理线 × 4x 正交解码）。
+- zf_qtimer.c 首行注入 project_compile_switches.h，修复"QUAD 硬件路径死代码"隐患：此前
+  `#if ENCODER_MODE_QUAD`（zf_qtimer.c:162）只能读到 zf_qtimer.h 的兜底 0，
+  `kQTMR_QuadCountMode` 分支从不生效；注入后切换宏才能真正驱动正交计数模式。
+
+### Notes
+
+- 默认保持 `DIR_1024`，行为与现状字节级等价、零运行变化（纯结构性编译开关，未动任何调参系数）。
+- 换 4096 线正交编码器时，仅需把 `ENCODER_HARDWARE_VARIANT` 改为 `QUAD_4096` 后全量编译同一
+  v6 target；上板后需逐轮实测方向/符号（QUAD 下可能随 A/B 接线相位翻转，wheel_speed_mt.c 表
+  `logical_sign` 可能需按轮微调）。
+- 源码级宏流已验证；板级全量编译 + 回归由用户执行（详见
+  `docs/plans/2026-08-08-encoder-hardware-variant.md`）。
+
 ## vision 分支合并：classic 中转策略 + 自适应 M/T 测速 - 2026-08-11
 
 ### 合并方式

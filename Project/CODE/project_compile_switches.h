@@ -36,6 +36,30 @@
 #define MOTION_PARAMETER_VARIANT_IS_DUCT  (0)
 #endif
 
+/* 编码器硬件变体总开关（一键切换）。
+ *   DIR_1024  = 现役 1024线 方向编码器（DIR, 1x 解码）→ ENCODER_MODE_QUAD=0, ENCODER_LINES=1024
+ *   QUAD_4096 = 新购 4096线 正交编码器（QUAD, 4x 解码）→ ENCODER_MODE_QUAD=1, ENCODER_LINES=16384
+ * 只改下方 ENCODER_HARDWARE_VARIANT 这一个宏即可整仓切换；不允许由 Keil/compiler Define 覆盖。
+ * 默认保持 DIR_1024，行为与现状字节级等价；换 4096 线正交编码器时再翻 QUAD_4096。 */
+#define ENCODER_HARDWARE_VARIANT_DIR_1024   (0)
+#define ENCODER_HARDWARE_VARIANT_QUAD_4096  (1)
+
+#define ENCODER_HARDWARE_VARIANT  ENCODER_HARDWARE_VARIANT_DIR_1024   // ← 用户换件时改这一个
+
+#if (ENCODER_HARDWARE_VARIANT != ENCODER_HARDWARE_VARIANT_DIR_1024) && \
+    (ENCODER_HARDWARE_VARIANT != ENCODER_HARDWARE_VARIANT_QUAD_4096)
+#error "ENCODER_HARDWARE_VARIANT 只支持 DIR_1024(0) 或 QUAD_4096(1)。"
+#endif
+
+#ifdef ENCODER_MODE_QUAD
+#error "ENCODER_MODE_QUAD 的唯一真源必须保留在 project_compile_switches.h。"
+#endif
+#if ENCODER_HARDWARE_VARIANT == ENCODER_HARDWARE_VARIANT_QUAD_4096
+#define ENCODER_MODE_QUAD  (1)
+#else
+#define ENCODER_MODE_QUAD  (0)
+#endif
+
 /* 物理段 profile 策略追踪。只用于板测，正式固件保持关闭。 */
 #ifdef MOTION_PROFILE_TRACE_ENABLED
 #error "MOTION_PROFILE_TRACE_ENABLED 的唯一真源必须保留在 project_compile_switches.h。"

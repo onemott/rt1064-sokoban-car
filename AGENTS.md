@@ -179,6 +179,26 @@ NORMAL/DUCT 不再各占一个 target，只允许在 `project_compile_switches.h
 `motion_parameter_defaults.h`，再核对 `project_compile_switches.h` 中手动选择的宏；不得从
 Keil target define、旧注释、旧提交或 `motion_model.h/.c` 的历史位置推断。
 
+### 5.0f 编码器硬件变体一键切换 (2026-08-11)
+
+换编码器硬件只改一个宏，不动任何运行参数。真源在 `project_compile_switches.h` 的
+`ENCODER_HARDWARE_VARIANT`（`DIR_1024`=现役 1024 线方向编码器 / `QUAD_4096`=4096 线正交编码器）。
+
+- **`ENCODER_LINES` 语义 = "每圈计数器计数个数"（转数换算除数），不是物理线数**。
+  `DIR_1024`→1024（1x），`QUAD_4096`→16384（4096 物理线 × 4x 正交解码）。设成 4096 会让
+  里程计/速度环多算 4 倍。消费点仅 `motion_model.c` 的 `regular_to_pulse` / `pulse_to_regular`。
+- **`ENCODER_MODE_QUAD` 真源在 project_compile_switches.h**，由变体派生；`zf_qtimer.c` 首行已注入
+  project_compile_switches.h，`#if ENCODER_MODE_QUAD`（zf_qtimer.c:162）才能真正切
+  `kQTMR_QuadCountMode`。**此前 QUAD 硬件路径是死代码**（zf_qtimer.c 只从 zf_qtimer.h 读到兜底 0），
+  实施时若漏注入会误以为已切换实则仍 DIR。
+- 换件后 QUAD 下四轮计数方向可能随 A/B 接线相位翻转 → 板上逐轮实测
+  （`wheel_speed_mt_status` + 屏 Page13 编码器监控），`wheel_speed_mt.c` 表内 `logical_sign`
+  （当前全 -1）可能需按轮微调。
+
+**自检**: 提到任何编码器分辨率/`ENCODER_LINES`/QUAD → 直接核对 `project_compile_switches.h` 的
+`ENCODER_HARDWARE_VARIANT` 当前取值，及 `zf_qtimer.c` 首行是否注入该头；不得从 `zf_qtimer.h` 的
+`#ifndef` 兜底或旧注释推断当前生效模式。关联 [[encoder-hardware-variant-switch]]。
+
 ### 5.0c IMU2 半速积分坑 (2026-07-05)
 
 - **现象**: `IMU2_ENABLED=1` 后设定旋转 90°, 实车约转 180° 才停。

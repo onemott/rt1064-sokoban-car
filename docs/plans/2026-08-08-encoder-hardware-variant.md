@@ -1,8 +1,10 @@
 # 编码器硬件变体一键切换方案（1024 线方向编码器 ↔ 4096 线正交编码器）
 
-> **状态**: 已定稿，**尚未实施**（2026-08-08 用户要求"先保存计划，先不实施"）。
-> 本次只写本计划文档，不改任何源码、不翻编译开关、不跑构建。
-> 实施时按下方"改动清单"逐项执行，并遵守项目 AGENTS.md 的 commit 4 项核对与参数/开关规则。
+> **状态**: 已实施（2026-08-11）。4 个文件的改动已落地：`project_compile_switches.h` 加
+> `ENCODER_HARDWARE_VARIANT` 总开关 + 派生 `ENCODER_MODE_QUAD`；`motion_model.h` 删本地 `#ifndef`
+> 并 `ENCODER_LINES` 改由变体派生（16384/1024）；`zf_qtimer.c` 首行注入 project_compile_switches.h。
+> 默认保持 `DIR_1024`（零行为变化）。源码级宏流已验证；板级全量编译 + 回归由用户执行。
+> 换 4096 线正交编码器时只需把 `ENCODER_HARDWARE_VARIANT` 改成 `QUAD_4096` 后全量编译同一 v6 target。
 
 ---
 
