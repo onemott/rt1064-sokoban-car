@@ -63,7 +63,7 @@ uint16 waveform_id;
 uint16 image_id;
 uint16 container_id[3];
 static uint16 system_label_id[8];
-static uint16 encoder_label_id[6];   // 2026-07-13: page 13 编码器监控 (4 路主动轮 + header + footer)
+static uint16 encoder_label_id[8];   // Page 13: header + 4 wheel speeds + odometry X/Y + footer
 static uint16 pid_tuning_param_label_id[PID_TUNING_PARAM_LABEL_COUNT];
 static uint16 pid_tuning_page2_label_id[PID_TUNING_PAGE2_LABEL_COUNT];
 static uint16 pid_tuning_page3_label_id[PID_TUNING_PAGE3_LABEL_COUNT];
@@ -1001,10 +1001,11 @@ void init_page12_summary(void)
 
 // ============================================================================
 // Page 13: 编码器监控 (2026-06-27 增, 配合 ENCODER_MODE_QUAD=1 切换硬件验证).
-//   显示 4 路主动轮 encoder 5ms 周期采样值 (单位 pulse/5ms, 符号 = 方向).
+//   显示 4 路主动轮 encoder 5ms 周期采样值 (单位 pulse/5ms, 符号 = 方向)
+//   以及同一编码器帧经麦轮运动学反解、积分得到的 current_position X/Y (cm).
 //   方向字符: '>' 正 (前/正), '<' 负 (反), '.' 静止 (0)
 //   header 实时反映 ENCODER_MODE_QUAD 当前编译值 (QUAD 4x / DIR)
-//   只读 4 个 volatile 全局, 不改任何控制路径; 50ms 刷新 = 显示线程 tick.
+//   只读速度与位姿快照, 不改任何控制路径; 50ms 刷新 = 显示线程 tick.
 // ============================================================================
 static inline char encoder_dir_char_(float v)
 {
@@ -1032,11 +1033,17 @@ void init_page13_encoder_monitor(void)
         ips200pro_set_color(encoder_label_id[i], COLOR_BACKGROUND, COLOR_FOREGROUND);
     }
 
-    // Row 5: legend hint
-    encoder_label_id[5] = ips200pro_label_create(0, 5 * 26 + 12, 220, 22);
-    ips200pro_label_printf(encoder_label_id[5], "dir: > fwd  < rev  . stop");
-    ips200pro_set_color(encoder_label_id[5], COLOR_FOREGROUND, RGB565_GRAY);
-    ips200pro_set_color(encoder_label_id[5], COLOR_BACKGROUND, COLOR_FOREGROUND);
+    encoder_label_id[5] = ips200pro_label_create(0, 140, 220, 24);
+    encoder_label_id[6] = ips200pro_label_create(0, 166, 220, 24);
+    for (uint8 i = 5; i <= 6; i++) {
+        ips200pro_set_color(encoder_label_id[i], COLOR_FOREGROUND, RGB565_GREEN);
+        ips200pro_set_color(encoder_label_id[i], COLOR_BACKGROUND, COLOR_FOREGROUND);
+    }
+
+    encoder_label_id[7] = ips200pro_label_create(0, 198, 220, 22);
+    ips200pro_label_printf(encoder_label_id[7], "speed:p/5ms  pos:cm");
+    ips200pro_set_color(encoder_label_id[7], COLOR_FOREGROUND, RGB565_GRAY);
+    ips200pro_set_color(encoder_label_id[7], COLOR_BACKGROUND, COLOR_FOREGROUND);
 }
 
 void update_page13_encoder_monitor(void)
@@ -1051,6 +1058,8 @@ void update_page13_encoder_monitor(void)
     ips200pro_label_printf(encoder_label_id[2], "RF %c %+6.2f", encoder_dir_char_(rf), rf);
     ips200pro_label_printf(encoder_label_id[3], "LB %c %+6.2f", encoder_dir_char_(lb), lb);
     ips200pro_label_printf(encoder_label_id[4], "RB %c %+6.2f", encoder_dir_char_(rb), rb);
+    ips200pro_label_printf(encoder_label_id[5], "Pos X: %+8.2f", current_position.x);
+    ips200pro_label_printf(encoder_label_id[6], "Pos Y: %+8.2f", current_position.y);
 }
 
 void ips200pro_demo_init(void)

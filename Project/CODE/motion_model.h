@@ -16,7 +16,7 @@
 //   但 CNTR 寄存器每转多 4 倍, 所以 ENCODER_LINES 应跟着×4).
 // ============================================================================
 #ifndef ENCODER_MODE_QUAD
-#define ENCODER_MODE_QUAD  (0)
+#define ENCODER_MODE_QUAD  (1)
 #endif
 #ifdef __cplusplus
 extern "C" {
@@ -97,7 +97,7 @@ extern "C" {
 //   固件只缓存 active 组四个 tangent；selection 只传每拍物理方向，不携带参数组。
 //   标定时: 本开关=1 且 OMNI_DIRECTION_EXPERIMENT_ENABLED=1。
 //   正式任务: 本开关=1 且 OMNI_DIRECTION_EXPERIMENT_ENABLED=0, KEY5 恢复原发车。
-#define BODY_STRAIGHT_BIAS_CORRECTION_ENABLED          (0)
+#define BODY_STRAIGHT_BIAS_CORRECTION_ENABLED          (1)
 // NORMAL/DUCT 偏置数值和 active alias 统一见 motion_parameter_defaults.h。
 
 // [omni-direction-experiment] KEY5 四方向正式运动距离标定入口
