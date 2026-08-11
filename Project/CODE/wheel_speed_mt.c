@@ -67,7 +67,9 @@ static const wheel_speed_mt_hw_t s_wheel_hw[WHEEL_SPEED_MT_WHEEL_COUNT] = {
 static wheel_speed_mt_runtime_t s_wheel_runtime[WHEEL_SPEED_MT_WHEEL_COUNT];
 static wheel_speed_mt_snapshot_t s_wheel_snapshot[WHEEL_SPEED_MT_WHEEL_COUNT];
 static uint32 s_timer_hz;
+#if WHEEL_SPEED_MT_ENABLED
 static uint32 s_stale_ticks;
+#endif
 static uint8 s_initialized;
 
 static int8 wheel_speed_mt_sign(int32 value)
@@ -81,6 +83,7 @@ static int8 wheel_speed_mt_sign(int32 value)
     return 0;
 }
 
+#if WHEEL_SPEED_MT_ENABLED
 static float wheel_speed_mt_abs(float value)
 {
     return (value < 0.0f) ? -value : value;
@@ -181,6 +184,7 @@ static void wheel_speed_mt_select_feedback(wheel_speed_mt_snapshot_t *snapshot)
         pulse_to_regular(snapshot->selected_pulse_cycle);
     snapshot->wheel_linear_m_s = snapshot->wheel_angular_rad_s * WHEEL_RADIUS;
 }
+#endif /* WHEEL_SPEED_MT_ENABLED */
 
 static void wheel_speed_mt_init_timer(const wheel_speed_mt_hw_t *hw)
 {
@@ -192,6 +196,7 @@ static void wheel_speed_mt_init_timer(const wheel_speed_mt_hw_t *hw)
     QTMR_Init(hw->base, hw->time_channel, &config);
     hw->base->CHANNEL[hw->time_channel].CNTR = 0u;
 
+#if WHEEL_SPEED_MT_ENABLED
     QTMR_SetupInputCapture(hw->base,
                            hw->time_channel,
                            hw->capture_input,
@@ -210,6 +215,7 @@ static void wheel_speed_mt_init_timer(const wheel_speed_mt_hw_t *hw)
 #else
                            kQTMR_RisingEdge);
 #endif
+#endif /* WHEEL_SPEED_MT_ENABLED */
 
     QTMR_ClearStatusFlags(hw->base, hw->time_channel,
                           (uint32)kQTMR_EdgeFlag | (uint32)kQTMR_OverflowFlag);
@@ -221,7 +227,9 @@ void wheel_speed_mt_init(void)
     uint8 wheel;
 
     s_timer_hz = CLOCK_GetFreq(kCLOCK_IpgClk) / 128u;
+#if WHEEL_SPEED_MT_ENABLED
     s_stale_ticks = (uint32)(((uint64)s_timer_hz * WHEEL_SPEED_MT_STALE_MS) / 1000u);
+#endif
 
     for (wheel = 0u; wheel < WHEEL_SPEED_MT_WHEEL_COUNT; ++wheel) {
         wheel_speed_mt_init_timer(&s_wheel_hw[wheel]);
@@ -244,9 +252,10 @@ void wheel_speed_mt_reset(void)
     for (wheel = 0u; wheel < WHEEL_SPEED_MT_WHEEL_COUNT; ++wheel) {
         const wheel_speed_mt_hw_t *hw = &s_wheel_hw[wheel];
         wheel_speed_mt_runtime_t *runtime = &s_wheel_runtime[wheel];
-        wheel_speed_mt_snapshot_t *snapshot = &s_wheel_snapshot[wheel];
 
         runtime->last_raw_count = hw->base->CHANNEL[hw->count_channel].CNTR;
+#if WHEEL_SPEED_MT_ENABLED
+        wheel_speed_mt_snapshot_t *snapshot = &s_wheel_snapshot[wheel];
         runtime->last_time_count = hw->base->CHANNEL[hw->time_channel].CNTR;
         runtime->time_count = 0u;
         runtime->position_count = 0u;
@@ -269,10 +278,12 @@ void wheel_speed_mt_reset(void)
 #if ENCODER_MODE_QUAD
         QTMR_ClearStatusFlags(hw->base, hw->count_channel, (uint32)kQTMR_EdgeFlag);
 #endif
+#endif /* WHEEL_SPEED_MT_ENABLED */
     }
     rt_hw_interrupt_enable(level);
 }
 
+#if WHEEL_SPEED_MT_ENABLED
 static uint16 wheel_speed_mt_read_capture(const wheel_speed_mt_hw_t *hw,
                                           uint16 *raw_count,
                                           uint16 *captured_count)
@@ -345,6 +356,7 @@ static void wheel_speed_mt_process_capture(uint8 wheel,
     snapshot->state = WHEEL_SPEED_MT_VALID;
     runtime->last_direction = direction;
 }
+#endif /* WHEEL_SPEED_MT_ENABLED */
 
 static void wheel_speed_mt_sample_one(uint8 wheel,
                                       int16 *m_pulse_cycle,
@@ -354,30 +366,39 @@ static void wheel_speed_mt_sample_one(uint8 wheel,
     wheel_speed_mt_runtime_t *runtime = &s_wheel_runtime[wheel];
     wheel_speed_mt_snapshot_t *snapshot = &s_wheel_snapshot[wheel];
     uint16 raw_count;
+    int16 raw_delta;
+    int16 logical_delta;
+#if WHEEL_SPEED_MT_ENABLED
     uint16 captured_count;
     uint16 capture_low;
     uint16 time_low;
-    int16 raw_delta;
-    int16 logical_delta;
     uint32 capture_position;
     uint32 capture_time;
     uint32 capture_status;
     uint8 capture_changed;
+#endif
 
+#if WHEEL_SPEED_MT_ENABLED
     capture_status = QTMR_GetStatus(hw->base, hw->time_channel);
     capture_low = wheel_speed_mt_read_capture(hw, &raw_count, &captured_count);
+#else
+    raw_count = hw->base->CHANNEL[hw->count_channel].CNTR;
+#endif
     raw_delta = (int16)(uint16)(raw_count - runtime->last_raw_count);
     logical_delta = (int16)((int32)raw_delta * (int32)hw->logical_sign);
     runtime->last_raw_count = raw_count;
+#if WHEEL_SPEED_MT_ENABLED
     runtime->position_count += (uint32)(int32)logical_delta;
 
     time_low = hw->base->CHANNEL[hw->time_channel].CNTR;
     runtime->time_count += (uint16)(time_low - runtime->last_time_count);
     runtime->last_time_count = time_low;
+#endif
 
     *m_pulse_cycle = logical_delta;
     snapshot->m_pulse_cycle = logical_delta;
 
+#if WHEEL_SPEED_MT_ENABLED
     /* Keep raw delta for odometry; use a rolling four-cycle average for M feedback. */
     wheel_speed_mt_push_m_sample(runtime, snapshot, logical_delta);
 
@@ -434,6 +455,9 @@ static void wheel_speed_mt_sample_one(uint8 wheel,
 
     wheel_speed_mt_select_feedback(snapshot);
     *speed_pulse_cycle = snapshot->selected_pulse_cycle;
+#else
+    *speed_pulse_cycle = (float)logical_delta;
+#endif
 }
 
 void wheel_speed_mt_sample(int16 m_pulse_cycle[WHEEL_SPEED_MT_WHEEL_COUNT],
@@ -479,6 +503,7 @@ uint32 wheel_speed_mt_timer_hz(void)
     return s_timer_hz;
 }
 
+#if WHEEL_SPEED_MT_ENABLED
 static const char *wheel_speed_mt_state_name(wheel_speed_mt_state_t state)
 {
     switch (state) {
@@ -509,9 +534,12 @@ static const char *wheel_speed_mt_method_name(wheel_speed_method_t method)
     }
 }
 
+#endif /* WHEEL_SPEED_MT_ENABLED */
+
 static void wheel_speed_mt_status(void)
 {
     static const char *const names[WHEEL_SPEED_MT_WHEEL_COUNT] = {"LF", "RF", "LB", "RB"};
+#if WHEEL_SPEED_MT_ENABLED
     wheel_speed_mt_snapshot_t snapshot;
     uint8 wheel;
 
@@ -541,5 +569,9 @@ static void wheel_speed_mt_status(void)
                        (unsigned long)snapshot.age_ticks);
         }
     }
+#else
+    (void)names;
+    rt_kprintf("[WHEEL_MT] M/T disabled (WHEEL_SPEED_MT_ENABLED=0), pid_source=M\n");
+#endif
 }
 MSH_CMD_EXPORT(wheel_speed_mt_status, show four-wheel M/T speed measurements);

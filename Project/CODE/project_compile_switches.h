@@ -509,4 +509,16 @@
 #error "至少必须启用一套 IMU。"
 #endif
 
+/* M/T 编码器测速总开关。
+ *   1 = 自适应 M/T 测速作为速度反馈：低速用 T 法（边沿周期）、高速用 M 法
+ *       （固定窗口计数）、中间连续融合（wheel_speed_mt.c select_feedback）。
+ *       里程计仍累加真实整数脉冲。
+ *   0 = 编译剔除 M/T 捕获通道设置、M/T 计算与快照，速度反馈回退纯 M 法脉冲
+ *       （float 承载，数值与整数 M 法一致），运动行为等价旧固件。
+ */
+#ifdef WHEEL_SPEED_MT_ENABLED
+#error "WHEEL_SPEED_MT_ENABLED 唯一真源必须保留在 project_compile_switches.h。"
+#endif
+#define WHEEL_SPEED_MT_ENABLED  (0)
+
 #endif /* _PROJECT_COMPILE_SWITCHES_H_ */
