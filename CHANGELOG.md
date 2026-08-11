@@ -1,4 +1,30 @@
 # Changelog
+## 自适应 M/T 测速新增独立总开关 - 2026-08-11
+
+### Changed
+
+- 在 `project_compile_switches.h` 恢复唯一真源 `WHEEL_SPEED_MT_ENABLED`，默认 `1` 保持当前
+  自适应测速行为；只允许 `0/1`，禁止由 Keil Define 或 include 顺序隐式覆盖。
+- 开关为 `1` 时保留低速 T 法、高速 M 法及中间连续融合；开关为 `0` 时不初始化时间捕获
+  通道，并从编译边界剔除 T 法、融合、快照及其专用计算，速度环回退到每 5ms 真实整数脉冲
+  的 M 法反馈。
+- 两种路径的位置累计都只消费同一拍真实整数脉冲；未修改 5ms 控制周期、PID、运动参数、
+  编码器符号或四轮顺序。
+
+### Verification
+
+- ARMCLANG V6.24 全量构建开启态：`Code=568236, RO-data=49260, RW-data=1096,
+  ZI-data=8926648`，0 error、0 warning；与改动前正式固件大小完全一致。
+- 临时关闭后全量构建：`Code=564756, RO-data=49112, RW-data=1096, ZI-data=8926648`，
+  0 error、0 warning；关闭镜像无 T 法、融合、捕获处理及 M 窗口内部符号。随后恢复默认开启。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：两条路径均输出 pulse/5ms；关闭态仅把真实整数 M 法脉冲转为现有 float 反馈。
+- [x] **helper 选档正确**：LF/RF/LB/RB 继续使用原 TMR2_CH2/TMR2_CH0/TMR1_CH2/TMR1_CH0 和原符号。
+- [x] **global 残留**：关闭态 reset 同步刷新四轮连续计数基线，无 T 法快照或跨模式运行期切换。
+- [x] **流程/结构对称**：两条路径统一返回四轮反馈与真实累计脉冲，后续 PID/里程计流程完全共用。
+
 ## Semantic 炸弹决策改为完整识别后缀 - 2026-08-11
 
 ### Changed

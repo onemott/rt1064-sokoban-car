@@ -509,4 +509,20 @@
 #error "至少必须启用一套 IMU。"
 #endif
 
+/* 四主动轮自适应 M/T 测速总开关。
+ *   0 = 仅按每个 5ms 控制周期的真实编码器脉冲使用 M 法反馈；不初始化时间捕获通道，
+ *       不编译 T 法、M/T 融合、快照及其专用计算。位置累计仍使用同一真实整数脉冲。
+ *   1 = 低速使用 T 法、高速使用 M 法、中间连续融合；控制周期仍保持 5ms。
+ *
+ * 这是结构性测速路径开关，不修改控制周期、PID 或运动参数。
+ */
+#ifdef WHEEL_SPEED_MT_ENABLED
+#error "WHEEL_SPEED_MT_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define WHEEL_SPEED_MT_ENABLED  (1)
+
+#if (WHEEL_SPEED_MT_ENABLED != 0) && (WHEEL_SPEED_MT_ENABLED != 1)
+#error "WHEEL_SPEED_MT_ENABLED 只支持 0 或 1。"
+#endif
+
 #endif /* _PROJECT_COMPILE_SWITCHES_H_ */

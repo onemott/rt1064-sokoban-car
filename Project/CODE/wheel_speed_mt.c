@@ -7,6 +7,8 @@
 #include "rtthread.h"
 #include "zf_qtimer.h"
 
+#if WHEEL_SPEED_MT_ENABLED
+
 typedef struct {
     TMR_Type *base;
     qtmr_channel_selection_t count_channel;
@@ -543,3 +545,94 @@ static void wheel_speed_mt_status(void)
     }
 }
 MSH_CMD_EXPORT(wheel_speed_mt_status, show four-wheel M/T speed measurements);
+
+#else
+
+typedef struct {
+    TMR_Type *base;
+    qtmr_channel_selection_t count_channel;
+    int8 logical_sign;
+} wheel_speed_m_hw_t;
+
+/* Logical order must remain LF/RF/LB/RB, matching the speed-loop globals. */
+static const wheel_speed_m_hw_t s_wheel_m_hw[WHEEL_SPEED_MT_WHEEL_COUNT] = {
+    {TMR2, kQTMR_Channel_2, -1},
+    {TMR2, kQTMR_Channel_0, -1},
+    {TMR1, kQTMR_Channel_2, -1},
+    {TMR1, kQTMR_Channel_0, -1}
+};
+
+static uint16 s_wheel_m_last_raw[WHEEL_SPEED_MT_WHEEL_COUNT];
+static uint8 s_wheel_m_initialized;
+
+void wheel_speed_mt_init(void)
+{
+    s_wheel_m_initialized = 1u;
+    wheel_speed_mt_reset();
+}
+
+void wheel_speed_mt_reset(void)
+{
+    rt_base_t level;
+    uint8 wheel;
+
+    if (!s_wheel_m_initialized) {
+        return;
+    }
+
+    level = rt_hw_interrupt_disable();
+    for (wheel = 0u; wheel < WHEEL_SPEED_MT_WHEEL_COUNT; ++wheel) {
+        s_wheel_m_last_raw[wheel] =
+            s_wheel_m_hw[wheel].base->CHANNEL[s_wheel_m_hw[wheel].count_channel].CNTR;
+    }
+    rt_hw_interrupt_enable(level);
+}
+
+void wheel_speed_mt_sample(int16 m_pulse_cycle[WHEEL_SPEED_MT_WHEEL_COUNT],
+                           float speed_pulse_cycle[WHEEL_SPEED_MT_WHEEL_COUNT])
+{
+    uint8 wheel;
+
+    if ((m_pulse_cycle == RT_NULL) || (speed_pulse_cycle == RT_NULL)) {
+        return;
+    }
+
+    for (wheel = 0u; wheel < WHEEL_SPEED_MT_WHEEL_COUNT; ++wheel) {
+        if (s_wheel_m_initialized) {
+            const wheel_speed_m_hw_t *const hw = &s_wheel_m_hw[wheel];
+            const uint16 raw_count = hw->base->CHANNEL[hw->count_channel].CNTR;
+            const int16 raw_delta =
+                (int16)(uint16)(raw_count - s_wheel_m_last_raw[wheel]);
+            const int16 logical_delta =
+                (int16)((int32)raw_delta * (int32)hw->logical_sign);
+
+            s_wheel_m_last_raw[wheel] = raw_count;
+            m_pulse_cycle[wheel] = logical_delta;
+            speed_pulse_cycle[wheel] = (float)logical_delta;
+        } else {
+            m_pulse_cycle[wheel] = 0;
+            speed_pulse_cycle[wheel] = 0.0f;
+        }
+    }
+}
+
+uint8 wheel_speed_mt_get(wheel_speed_mt_wheel_t wheel,
+                         wheel_speed_mt_snapshot_t *snapshot)
+{
+    (void)wheel;
+    (void)snapshot;
+    return 0u;
+}
+
+uint32 wheel_speed_mt_timer_hz(void)
+{
+    return 0u;
+}
+
+static void wheel_speed_mt_status(void)
+{
+    rt_kprintf("[WHEEL_MT] disabled (WHEEL_SPEED_MT_ENABLED=0), pid_source=M\n");
+}
+MSH_CMD_EXPORT(wheel_speed_mt_status, show four-wheel M/T speed measurements);
+
+#endif

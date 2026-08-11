@@ -1,6 +1,7 @@
 #ifndef _WHEEL_SPEED_MT_H_
 #define _WHEEL_SPEED_MT_H_
 
+#include "project_compile_switches.h"
 #include "common.h"
 
 typedef enum {
