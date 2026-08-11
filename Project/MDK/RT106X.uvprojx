@@ -2235,6 +2235,11 @@
               <FilePath>..\CODE\zf_device_wifi_spi.h</FilePath>
             </File>
             <File>
+              <FileName>direction.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\CODE\direction.c</FilePath>
+            </File>
+            <File>
               <FileName>speed_control.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\CODE\speed_control.c</FilePath>
@@ -2318,11 +2323,6 @@
               <FileName>menu.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\menu.h</FilePath>
-            </File>
-            <File>
-              <FileName>direction.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\CODE\direction.c</FilePath>
             </File>
             <File>
               <FileName>direction.h</FileName>
