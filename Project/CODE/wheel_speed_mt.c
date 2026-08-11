@@ -42,28 +42,28 @@ static const wheel_speed_mt_hw_t s_wheel_hw[WHEEL_SPEED_MT_WHEEL_COUNT] = {
 #else
      kQTMR_Counter2InputPin,
 #endif
-     -1},
+     1},
     {TMR2, kQTMR_Channel_0, kQTMR_Channel_1,
 #if ENCODER_MODE_QUAD
      kQTMR_Counter1InputPin,
 #else
      kQTMR_Counter0InputPin,
 #endif
-     -1},
+     1},
     {TMR1, kQTMR_Channel_2, kQTMR_Channel_3,
 #if ENCODER_MODE_QUAD
      kQTMR_Counter3InputPin,
 #else
      kQTMR_Counter2InputPin,
 #endif
-     -1},
+     1},
     {TMR1, kQTMR_Channel_0, kQTMR_Channel_1,
 #if ENCODER_MODE_QUAD
      kQTMR_Counter1InputPin,
 #else
      kQTMR_Counter0InputPin,
 #endif
-     -1}
+     1}
 };
 
 static wheel_speed_mt_runtime_t s_wheel_runtime[WHEEL_SPEED_MT_WHEEL_COUNT];
@@ -556,10 +556,10 @@ typedef struct {
 
 /* Logical order must remain LF/RF/LB/RB, matching the speed-loop globals. */
 static const wheel_speed_m_hw_t s_wheel_m_hw[WHEEL_SPEED_MT_WHEEL_COUNT] = {
-    {TMR2, kQTMR_Channel_2, -1},
-    {TMR2, kQTMR_Channel_0, -1},
-    {TMR1, kQTMR_Channel_2, -1},
-    {TMR1, kQTMR_Channel_0, -1}
+    {TMR2, kQTMR_Channel_2, 1},
+    {TMR2, kQTMR_Channel_0, 1},
+    {TMR1, kQTMR_Channel_2, 1},
+    {TMR1, kQTMR_Channel_0, 1}
 };
 
 static uint16 s_wheel_m_last_raw[WHEEL_SPEED_MT_WHEEL_COUNT];
