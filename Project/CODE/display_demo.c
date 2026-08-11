@@ -420,7 +420,7 @@ static void init_alarm_display_page(void)
     uint8_t row;
 
     if (page_id[ALARM_DISPLAY_PAGE_INDEX] == 0u) {
-        rt_kprintf("[ALARM_DISPLAY] init page failed\r\n");
+        LOG_I("[ALARM_DISPLAY] init page failed\r\n");
         return;
     }
 
@@ -430,7 +430,7 @@ static void init_alarm_display_page(void)
                                                              220u,
                                                              20u);
         if (alarm_display_label_id[row] == 0u) {
-            rt_kprintf("[ALARM_DISPLAY] label create failed row=%u\r\n",
+            LOG_I("[ALARM_DISPLAY] label create failed row=%u\r\n",
                        (unsigned int)(row + 1u));
             return;
         }

@@ -1,5 +1,6 @@
 
 #include "common.h"
+#include "project_compile_switches.h"
 #include <rtthread.h>
 
 // 1. 定义一个在 SDRAM 中的大数组变量
@@ -14,39 +15,39 @@ AT_SDRAM_SECTION(char test_sdram_buffer[1024 * 1024]); // 1MB buffer
 // 注意：这需要 Scatter File 支持 SDRAM_CACHE.init 段放到 SDRAM 执行区域
 #if (defined(__CC_ARM) || defined(__ARMCC_VERSION))
 __attribute__((section("SDRAM_CACHE_CODE"))) void test_sdram_func(void) {
-    rt_kprintf("This function is running in SDRAM! Address: %p\n", test_sdram_func);
+    LOG_I("This function is running in SDRAM! Address: %p\n", test_sdram_func);
     
     // 写入测试
     for(int i=0; i<100; i++) {
         test_sdram_buffer[i] = (char)i;
     }
-    rt_kprintf("SDRAM Write Test Done. Buffer Address: %p\n", test_sdram_buffer);
+    LOG_I("SDRAM Write Test Done. Buffer Address: %p\n", test_sdram_buffer);
 }
 #else
 void test_sdram_func(void) {
-    rt_kprintf("Compiler not supported for section attribute test.\n");
+    LOG_I("Compiler not supported for section attribute test.\n");
 }
 #endif
 
 // 3. MSH 命令用于验证
 void sdram_check(void) {
-    rt_kprintf("Checking SDRAM placement...\n");
+    LOG_I("Checking SDRAM placement...\n");
     
     // 打印变量地址
-    rt_kprintf("Variable 'test_sdram_buffer' address: %p\n", test_sdram_buffer);
+    LOG_I("Variable 'test_sdram_buffer' address: %p\n", test_sdram_buffer);
     if ((uint32_t)test_sdram_buffer >= 0x80000000 && (uint32_t)test_sdram_buffer < 0x82000000) {
-        rt_kprintf("[PASS] Variable is in SDRAM range.\n");
+        LOG_I("[PASS] Variable is in SDRAM range.\n");
     } else {
-        rt_kprintf("[FAIL] Variable is NOT in SDRAM range (0x80000000 - 0x82000000).\n");
-        rt_kprintf("Please check your Linker Scatter File (.sct) and ensure 'SDRAM_CACHE' section is mapped to SDRAM.\n");
+        LOG_I("[FAIL] Variable is NOT in SDRAM range (0x80000000 - 0x82000000).\n");
+        LOG_I("Please check your Linker Scatter File (.sct) and ensure 'SDRAM_CACHE' section is mapped to SDRAM.\n");
     }
 
     // 打印函数地址
-    rt_kprintf("Function 'test_sdram_func' address: %p\n", test_sdram_func);
+    LOG_I("Function 'test_sdram_func' address: %p\n", test_sdram_func);
     if ((uint32_t)test_sdram_func >= 0x80000000 && (uint32_t)test_sdram_func < 0x82000000) {
-        rt_kprintf("[PASS] Function is in SDRAM range.\n");
+        LOG_I("[PASS] Function is in SDRAM range.\n");
     } else {
-        rt_kprintf("[WARN] Function is NOT in SDRAM range. (This requires 'SDRAM_CACHE_CODE' section in .sct)\n");
+        LOG_I("[WARN] Function is NOT in SDRAM range. (This requires 'SDRAM_CACHE_CODE' section in .sct)\n");
     }
 
     // 运行函数

@@ -71,17 +71,11 @@
  *
  *  RTT_LOG_ENABLED = 0  → 比赛静音: LOG_I→((void)0), 业务+sdbg算法日志全关
  *  RTT_LOG_ENABLED = 1  → 正常输出: 搭配 maps.h 的 SDBG_VERBOSE 选择精简/全量
+ *
+ *  RTT_LOG_ENABLED / LOG_I 的唯一真源已下沉到 project_compile_switches.h
+ *  (本文件第 4 行先 include 它), 底层模块 (wheel_speed_mt.c 等) 同样可用。
+ *  规范: 业务/sdbg 日志一律用 LOG_I(...), 禁止裸 rt_kprintf。
  * ============================================================ */
-// 日志总开关: 1=调试全开(默认), 0=比赛静默(LOG_I 编译期消失, 零开销)
-// 用 LOG_I(...) 替代 rt_kprintf(...) 后由本开关统一门控
-#ifndef RTT_LOG_ENABLED
-#define RTT_LOG_ENABLED 0
-#endif
-#if RTT_LOG_ENABLED
-#define LOG_I(...) rt_kprintf(__VA_ARGS__)
-#else
-#define LOG_I(...) ((void)0)
-#endif
 #include <string.h>
 #include <stdlib.h>
 #include <stdbool.h>

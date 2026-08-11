@@ -1626,7 +1626,7 @@ void openmv_report_visual_data_fail(int source)
 
    /* 快照和报警先落地，日志只作为附加证据，不能成为报警前置条件。 */
    buzzer_set_visual_data_fail(typed_source);
-   rt_kprintf("[VISFAULT] source=%u(%s) abs_seq=%lu abs_age=%lu uart8_bytes=%lu "
+   LOG_I("[VISFAULT] source=%u(%s) abs_seq=%lu abs_age=%lu uart8_bytes=%lu "
               "byte_age=%lu parse_fail=%u overrun=%lu/%lu break=%lu/%d(%s) break_age=%lu\r\n",
               (unsigned int)snapshot.source,
               buzzer_visual_fail_source_name(snapshot.source),
@@ -1641,7 +1641,7 @@ void openmv_report_visual_data_fail(int source)
               (int)snapshot.abs_break_reason,
               openmv_abs_break_reason_label(snapshot.abs_break_reason),
               (unsigned long)snapshot.abs_break_age_ms);
-   rt_kprintf("[VISFAULT] cstat=0x%02X age=%lu streak=%u adiag=%u age=%lu streak=%u\r\n",
+   LOG_I("[VISFAULT] cstat=0x%02X age=%lu streak=%u adiag=%u age=%lu streak=%u\r\n",
               (unsigned int)snapshot.cstat_flags,
               (unsigned long)snapshot.cstat_age_ms,
               (unsigned int)snapshot.cstat_streak,
@@ -3766,7 +3766,7 @@ static void visual_fault_status(void)
    snapshot = s_visual_fault_context;
    rt_hw_interrupt_enable(level);
 
-   rt_kprintf("VISFAULT source=%u(%s) tick=%lu abs_seq=%lu abs_age=%lu "
+   LOG_I("VISFAULT source=%u(%s) tick=%lu abs_seq=%lu abs_age=%lu "
               "uart8_bytes=%lu byte_age=%lu parse_fail=%u overrun=%lu/%lu\r\n",
               (unsigned int)snapshot.source,
               buzzer_visual_fail_source_name(snapshot.source),
@@ -3778,7 +3778,7 @@ static void visual_fault_status(void)
               (unsigned int)snapshot.parse_fail_count,
               (unsigned long)snapshot.uart8_hw_overrun_count,
               (unsigned long)snapshot.uart8_ring_overflow_count);
-   rt_kprintf("VISFAULT break=%lu/%d(%s) age=%lu cstat=0x%02X age=%lu streak=%u "
+   LOG_I("VISFAULT break=%lu/%d(%s) age=%lu cstat=0x%02X age=%lu streak=%u "
               "adiag=%u age=%lu streak=%u\r\n",
               (unsigned long)snapshot.abs_break_count,
               (int)snapshot.abs_break_reason,

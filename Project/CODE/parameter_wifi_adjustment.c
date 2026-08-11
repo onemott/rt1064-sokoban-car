@@ -964,7 +964,7 @@ void pwa_thread_entry(void *parameter)
 
 void pwa_status(void)
 {
-    rt_kprintf("[PWA] stage=%s(%u) loop=%u last_tick=%u poll=%u update=%u combo=%d start_zone=%d.%02d\r\n",
+    LOG_I("[PWA] stage=%s(%u) loop=%u last_tick=%u poll=%u update=%u combo=%d start_zone=%d.%02d\r\n",
                pwa_stage_name(s_pwa_stage),
                (unsigned)s_pwa_stage,
                (unsigned)s_pwa_loop_count,
@@ -974,14 +974,14 @@ void pwa_status(void)
                g_pwa_combo,
                (int)g_pwa_start_zone_distance_cm_first,
                (int)(fabsf(g_pwa_start_zone_distance_cm_first - (int)g_pwa_start_zone_distance_cm_first) * 100.0f));
-    rt_kprintf("[PWA-OSC] div=%u attempt/sent/fail=%u/%u/%u backoff=%u left=%u\r\n",
+    LOG_I("[PWA-OSC] div=%u attempt/sent/fail=%u/%u/%u backoff=%u left=%u\r\n",
                (unsigned)PWA_OSC_SEND_DIV,
                (unsigned)s_pwa_osc_attempts,
                (unsigned)s_pwa_osc_sent,
                (unsigned)s_pwa_osc_fail,
                (unsigned)s_pwa_osc_backoff_events,
                (unsigned)s_pwa_osc_backoff_left);
-    rt_kprintf("[PWA-OSC-RING] sample=%u drop_old=%u empty=%u sanitize=%u used=%u max=%u head=%u tail=%u\r\n",
+    LOG_I("[PWA-OSC-RING] sample=%u drop_old=%u empty=%u sanitize=%u used=%u max=%u head=%u tail=%u\r\n",
                (unsigned)s_pwa_osc_samples,
                (unsigned)s_pwa_osc_drop_oldest,
                (unsigned)s_pwa_osc_empty,
@@ -990,7 +990,7 @@ void pwa_status(void)
                (unsigned)s_pwa_osc_max_used,
                (unsigned)g_pwa_osc_ring_head,
                (unsigned)g_pwa_osc_ring_tail);
-    rt_kprintf("[PWA-WIFI] calls send/read=%u/%u timeout send/read=%u/%u busy send/read=%u/%u fifo=%u mutex=%u last=%02X/%u bytes=%u\r\n",
+    LOG_I("[PWA-WIFI] calls send/read=%u/%u timeout send/read=%u/%u busy send/read=%u/%u fifo=%u mutex=%u last=%02X/%u bytes=%u\r\n",
                (unsigned)wifi_spi_get_pwa_send_calls(),
                (unsigned)wifi_spi_get_pwa_read_calls(),
                (unsigned)wifi_spi_get_pwa_send_timeouts(),

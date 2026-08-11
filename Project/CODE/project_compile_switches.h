@@ -521,4 +521,20 @@
 #endif
 #define WHEEL_SPEED_MT_ENABLED  (0)
 
+/* 日志总开关 (下沉自 My_all_headfile.h, 让底层模块也能统一走 LOG_I):
+ *   1 = LOG_I(...) 展开为 rt_kprintf(...), 正常输出;
+ *   0 = LOG_I(...) 展开为 ((void)0), 比赛静音 (编译期消失, 零开销)。
+ * 规范: 业务/sdbg 日志一律用 LOG_I(...), 禁止裸 rt_kprintf;
+ * 设计例外 (允许直接 rt_kprintf): FinSH 命令回显 / 屏幕控制 /
+ * SDBG_PERF_ALWAYS 性能标记 (semantic_solver_port.cpp 的 PERF_LOG)。
+ */
+#ifndef RTT_LOG_ENABLED
+#define RTT_LOG_ENABLED 0
+#endif
+#if RTT_LOG_ENABLED
+#define LOG_I(...) rt_kprintf(__VA_ARGS__)
+#else
+#define LOG_I(...) ((void)0)
+#endif
+
 #endif /* _PROJECT_COMPILE_SWITCHES_H_ */

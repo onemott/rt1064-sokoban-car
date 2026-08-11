@@ -55,7 +55,7 @@ void record_y_coord(float y_coord) {
         if (y_coord_count >= Y_COORD_RECORD_LIMIT) {
             record_y_coord_enabled = false;
             rt_mb_send(buzzer_mailbox, 3);
-            RTK rt_kprintf("y_coord recording stopped, count: %d\n", y_coord_count);
+            RTK LOG_I("y_coord recording stopped, count: %d\n", y_coord_count);
         }
     }
 }
@@ -156,7 +156,7 @@ void display_runtime_params(void) {
     refresh_runtime_params();
     uint16_t line_height = 16;
     if ((PARAMS_PER_PAGE + 2) * line_height > 320) {
-        rt_kprintf("Error: Display will exceed screen height (%d pixels)\n", (PARAMS_PER_PAGE + 2) * line_height);
+        LOG_I("Error: Display will exceed screen height (%d pixels)\n", (PARAMS_PER_PAGE + 2) * line_height);
         return;
     }
     ips200_show_string(0, 0, "===== Runtime Parameters =====");
@@ -315,17 +315,17 @@ void config_init(void) {
                 temp_config.params[i].is_flag = default_params[i].is_flag;
             }
             temp_config.checksum = flash_union_buffer[2 + NUM_PARAMS*8].uint8_type;
-            RTK rt_kprintf("Read magic: 0x%X, checksum: 0x%X\n", temp_config.magic, temp_config.checksum);
+            RTK LOG_I("Read magic: 0x%X, checksum: 0x%X\n", temp_config.magic, temp_config.checksum);
             for (int i = 0; i < NUM_PARAMS; i++) {
                 int value_scaled = (int)(fabsf(temp_config.params[i].value) * 100.0f + 0.5f);
-                RTK rt_kprintf("Read param %s: %s%d.%02d\n",
+                RTK LOG_I("Read param %s: %s%d.%02d\n",
                                temp_config.params[i].name,
                                (temp_config.params[i].value < 0.0f) ? "-" : "",
                                value_scaled / 100,
                                value_scaled % 100);
             }
             if (temp_config.magic == config.magic && temp_config.checksum == calculate_checksum(&temp_config)) {
-                RTK rt_kprintf("Loading saved config...\n");
+                RTK LOG_I("Loading saved config...\n");
                 config = temp_config;
                 for (int i = 0; i < NUM_PARAMS; i++) {
                     strcpy(config.params[i].name, default_params[i].name);
@@ -336,15 +336,15 @@ void config_init(void) {
                 }
                 config.checksum = calculate_checksum(&config);
             } else {
-                RTK rt_kprintf("Invalid config, using default config\n");
+                RTK LOG_I("Invalid config, using default config\n");
                 config.checksum = calculate_checksum(&config);
             }
         } else {
-            RTK rt_kprintf("Flash page invalid, using default config\n");
+            RTK LOG_I("Flash page invalid, using default config\n");
             config.checksum = calculate_checksum(&config);
         }
     } else {
-        RTK rt_kprintf("Flash init failed, using default config\n");
+        RTK LOG_I("Flash init failed, using default config\n");
         config.checksum = calculate_checksum(&config);
     }
     flash_buffer_clear();
@@ -354,7 +354,7 @@ void save_config(void) {
     config.checksum = calculate_checksum(&config);
     if (flash_check(FLASH_SECTION_INDEX, FLASH_PAGE_INDEX)) {
         if (flash_erase_page(FLASH_SECTION_INDEX, FLASH_PAGE_INDEX) != 0) {
-            RTK rt_kprintf("Flash erase failed!\n");
+            RTK LOG_I("Flash erase failed!\n");
             ips200_fill_rect(0, 112, 240, 16, BACKGROUND_COLOR);
             ips200_show_string(0, 112, "Erase Failed!");
             rt_thread_mdelay(1000);
@@ -376,14 +376,14 @@ void save_config(void) {
     }
     flash_union_buffer[2 + NUM_PARAMS*8].uint8_type = config.checksum;
     if (flash_write_page_from_buffer(FLASH_SECTION_INDEX, FLASH_PAGE_INDEX) == 0) {
-        RTK rt_kprintf("save_config success!\n");
+        RTK LOG_I("save_config success!\n");
         config_changed = false;
         refresh_runtime_params();
         ips200_fill_rect(0, 112, 240, 16, BACKGROUND_COLOR);
         ips200_show_string(0, 112, "Save Success!");
         rt_thread_mdelay(1000);
     } else {
-        RTK rt_kprintf("save_config fail!\n");
+        RTK LOG_I("save_config fail!\n");
         ips200_fill_rect(0, 112, 240, 16, BACKGROUND_COLOR);
         ips200_show_string(0, 112, "Save Failed!");
         rt_thread_mdelay(1000);
@@ -691,12 +691,12 @@ void handle_main_menu(int8_t key) {
                         y_coord_count = 0; // ���ü�¼
                         y_coord_index = 0;
                         record_y_coord_enabled = true;
-                        RTK rt_kprintf("y_coord recording started\n");
+                        RTK LOG_I("y_coord recording started\n");
                     } else {
                         display_main_menu();
                         if (record_y_coord_enabled) {
                             record_y_coord_enabled = false;
-                            RTK rt_kprintf("y_coord recording stopped, count: %d\n", y_coord_count);
+                            RTK LOG_I("y_coord recording stopped, count: %d\n", y_coord_count);
                         }
                     }
                 } else {
@@ -848,10 +848,10 @@ void save_current_page(void) {
         flash_buffer_clear();
         flash_union_buffer[0].uint8_type = (uint8_t)current_page;
         if(flash_write_page_from_buffer(PAGE_SECTION_INDEX, PAGE_PAGE_INDEX) == 0) {
-            RTK rt_kprintf("save_current_page success!\n");
+            RTK LOG_I("save_current_page success!\n");
             last_saved_page = current_page;
         } else {
-            RTK rt_kprintf("save_current_page fail!\n");
+            RTK LOG_I("save_current_page fail!\n");
         }
         flash_buffer_clear();
     }
