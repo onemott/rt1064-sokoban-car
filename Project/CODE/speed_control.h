@@ -25,7 +25,7 @@
 //       速度阶跃按车体方向解释: KEY3=FWD, KEY1=BACK;
 //       未按 KEY1/KEY3 时: SWITCH3=HIGH -> 车体 LEFT, SWITCH3=LOW -> 车体 RIGHT
 //     - KEY5 不启动发车流程; 若要用 KEY1/KEY3 + KEY5 调 HOLD 航向保持, 先设为 PID_TUNING_MODE_NONE
-#define PID_TUNING_SELECTED_MODE            PID_TUNING_MODE_CHASSIS_ANGLE
+#define PID_TUNING_SELECTED_MODE            PID_TUNING_MODE_NONE
 
 // [pid-tuning-wheel] 调试对象轮子
 //   PID_TUNING_WHEEL_LF : 左前轮

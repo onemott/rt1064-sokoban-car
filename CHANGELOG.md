@@ -1,5 +1,22 @@
 # Changelog
 
+## Restore normal departure mode - 2026-08-12
+
+### Changed
+
+- Restored `PID_TUNING_SELECTED_MODE` to `PID_TUNING_MODE_NONE`, so the normal
+  serial/map/task startup path and KEY5 departure path are active again.
+- Re-enabled `BODY_STRAIGHT_BIAS_CORRECTION_ENABLED` for the formal motion path.
+- Kept the KEY4 90-degree tuning step and its heading-integration fix compiled but
+  inactive; they have no runtime effect while PID tuning mode is NONE.
+
+### Commit 4-item check
+
+- [x] Decision values: no movement distance, target vector, or direction value changed.
+- [x] Helper selection: normal profile, bucket, and physical-direction helpers are restored unchanged.
+- [x] Global residue: PID tuning globals are not initialized or consumed in normal mode.
+- [x] Flow symmetry: KEY5, serial/map startup, Classic, Semantic, Bomb, and fallback paths all return to the common normal task flow.
+
 ## KEY4 turn tuning heading-integration startup fix - 2026-08-12
 
 ### Fixed
