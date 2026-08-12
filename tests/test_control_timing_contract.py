@@ -65,17 +65,31 @@ class ControlTimingContractTests(unittest.TestCase):
         self.assertIsNotNone(zero_estimate)
         self.assertNotIn("m_pulse_cycle", zero_estimate.group(0))
 
-    def test_conservative_parameters_and_zero_direction_biases(self) -> None:
+    def test_motion_parameter_defaults_match_current_variants(self) -> None:
         defaults = source("Project/CODE/motion_parameter_defaults.h")
 
-        self.assertEqual(defaults.count("{100.0f, 4.0f, 0.0f, 4000.0f}"), 32)
-        self.assertEqual(
-            len(re.findall(r"BODY_STRAIGHT_(?:FWD|BACK|LEFT|RIGHT)_BIAS_DEG\s+\(0\.0f\)", defaults)),
-            8,
-        )
+        self.assertEqual(defaults.count("{100.0f, 4.0f, 0.0f, 4000.0f}"), 16)
+        self.assertEqual(defaults.count("{20.0f, 1.0f, 0.0f, 4000.0f}"), 16)
+        for variant in ("NORMAL", "DUCT"):
+            for direction in ("FWD", "BACK"):
+                self.assertIn(
+                    f"#define {variant}_BODY_STRAIGHT_{direction}_BIAS_DEG",
+                    defaults,
+                )
+                self.assertRegex(
+                    defaults,
+                    rf"{variant}_BODY_STRAIGHT_{direction}_BIAS_DEG\s+\(0\.0f\)",
+                )
+        for direction in ("LEFT", "RIGHT"):
+            self.assertRegex(
+                defaults,
+                rf"NORMAL_BODY_STRAIGHT_{direction}_BIAS_DEG\s+\(0\.0f\)",
+            )
+        self.assertRegex(defaults, r"DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG\s+\(0\.95f\)")
+        self.assertRegex(defaults, r"DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG\s+\(0\.75f\)")
         self.assertEqual(defaults.count("POS_PROFILE_FF_GAIN_DEFAULT"), 4)
         self.assertIn("#define NORMAL_POS_PROFILE_FF_GAIN_DEFAULT               (0.20f)", defaults)
-        self.assertIn("#define DUCT_POS_PROFILE_FF_GAIN_DEFAULT                 (0.20f)", defaults)
+        self.assertIn("#define DUCT_POS_PROFILE_FF_GAIN_DEFAULT                 (0.40f)", defaults)
 
 
 if __name__ == "__main__":
