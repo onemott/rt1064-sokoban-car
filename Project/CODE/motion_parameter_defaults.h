@@ -34,21 +34,21 @@
 /* Body straight-bias, degrees. */
 #define NORMAL_BODY_STRAIGHT_FWD_BIAS_DEG               (0.0f)
 #define NORMAL_BODY_STRAIGHT_BACK_BIAS_DEG              (0.0f)
-#define NORMAL_BODY_STRAIGHT_LEFT_BIAS_DEG              (-0.7f)//负值是促使向车头偏
-#define NORMAL_BODY_STRAIGHT_RIGHT_BIAS_DEG             (-0.7f)
+#define NORMAL_BODY_STRAIGHT_LEFT_BIAS_DEG              (0.7f)//负值是促使向车头偏
+#define NORMAL_BODY_STRAIGHT_RIGHT_BIAS_DEG             (0.5f)//    负值是促使向车尾偏
 
 /* Body direction correction. */
-#define NORMAL_BODY_FWD_CORRECTION                       (0.9748015)
-#define NORMAL_BODY_BACK_CORRECTION                      (0.97485)
-#define NORMAL_BODY_LEFT_CORRECTION                      (0.891519378125)//小车向自身左侧移动
-#define NORMAL_BODY_RIGHT_CORRECTION                     (0.895865082378010875)
+#define NORMAL_BODY_FWD_CORRECTION                       (0.9748755075)
+#define NORMAL_BODY_BACK_CORRECTION                      (0.97482425)
+#define NORMAL_BODY_LEFT_CORRECTION                      (0.879745753361347)//小车向自身左侧移动
+#define NORMAL_BODY_RIGHT_CORRECTION                     (0.873898909439345)
 
 /* HOLD angle loop defaults. */
 #define NORMAL_ANGLE_PID_HOLD_KP_DEFAULT                 (0.875f)
 #define NORMAL_ANGLE_PID_HOLD_KI_DEFAULT                 (0.0f)
 #define NORMAL_ANGLE_PID_HOLD_KD_DEFAULT                 (1.45f)
 #define NORMAL_ANGLE_PID_HOLD_MAXI_DEFAULT               (0.0f)
-#define NORMAL_ANGLE_PID_HOLD_MAXO_DEFAULT               (3.0f)
+#define NORMAL_ANGLE_PID_HOLD_MAXO_DEFAULT               (5.0f)
 #define NORMAL_ANGLE_PID_HOLD_DEADZONE_DEFAULT           (0.0f)
 
 /* TURN angle loop defaults. */
@@ -68,7 +68,7 @@
 
 /* Position loop defaults. NORMAL_POS_KP aligned to DUCT. */
 #define NORMAL_POS_KP_DEFAULT                            (-0.35f)
-#define NORMAL_POS_KD_DEFAULT                            (-0.05f)
+#define NORMAL_POS_KD_DEFAULT                            (-0.06f)
 #define NORMAL_POS_KD_SHORT_DEFAULT                      (-0.01f)
 /* [overshoot 2026-08-10] 死区 0.707 -> 0.35 (用户给定值, ❗EXCEPTION❗)：
  *   配合 POS_OVERSHOOT_CM (当前 == POS_TOLERANCE) 让落点 = 目标+POS_OVERSHOOT_CM±POS_TOLERANCE
@@ -109,12 +109,12 @@
 /* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
 #define NORMAL_MOTION_PROFILE_GRID_INITIALIZER                           \
 {                                                                       \
-    { {2.3f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.3f, 4.0f), JERK_DEC(2.3f, 3.0f)}, \
-      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), JERK_DEC(2.2f, 3.0f)} }, \
-    { {2.3f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.3f, 4.0f), JERK_DEC(2.3f, 3.0f)}, \
-      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), JERK_DEC(2.2f, 3.0f)} }, \
-    { {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), JERK_DEC(1.0f, 3.0f)}, \
-      {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), JERK_DEC(1.0f, 3.0f)} }  \
+    { {2.3f, 5.5f, 3.5f, 0.0f, JERK_ACC(2.3f, 5.5f), 1.5*JERK_DEC(2.3f, 3.5f)}, \
+      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 1.0*JERK_DEC(2.2f, 3.0f)} },  /* NORMAL: FWD_BACK, LATERAL */ \
+    { {2.3f, 5.0f, 3.5f, 0.0f, JERK_ACC(2.3f, 5.0f), 1.5*JERK_DEC(2.3f, 3.5f)}, \
+      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 1.0*JERK_DEC(2.2f, 3.0f)} },  /* LONG: FWD_BACK, LATERAL */ \
+    { {1.0f, 5.0f, 3.5f, 0.0f, JERK_ACC(1.0f, 5.0f), 1.5*JERK_DEC(1.0f, 3.5f)}, \
+      {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), 1.0*JERK_DEC(1.0f, 3.0f)} }   /* SHORT: FWD_BACK, LATERAL */ \
 }
 
 /* Four-direction x four-wheel speed PID defaults. */
@@ -123,14 +123,14 @@
  *   每轮元组 {kp, ki, kd, max_out}; 当前四轮同参, 可逐轮差异化补偿轮间不对称. */
 #define NORMAL_SPEED_PID_PARAMS_INITIALIZER                              \
 {                                                                       \
-    { {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f}, \
-      {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f} },  /* FWD:  LF, RF, LB, RB */ \
-    { {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f}, \
-      {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f} },  /* BACK: LF, RF, LB, RB */ \
-    { {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f}, \
-      {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f} },  /* LEFT: LF, RF, LB, RB */ \
-    { {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f}, \
-      {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f} }   /* RIGHT: LF, RF, LB, RB */ \
+    { {8.07f, 1.53f, 0.0f, 8000.0f}, {8.07f, 1.53f, 0.0f, 8000.0f}, \
+      {8.07f, 1.53f, 0.0f, 8000.0f}, {6.57f, 1.53f, 0.0f, 8000.0f} },  /* FWD:  LF, RF, LB, RB */ \
+    { {8.07f, 1.53f, 0.0f, 8000.0f}, {8.07f, 1.53f, 0.0f, 8000.0f}, \
+      {8.07f, 1.53f, 0.0f, 8000.0f}, {6.57f, 1.53f, 0.0f, 8000.0f} },  /* BACK: LF, RF, LB, RB */ \
+    { {8.07f, 1.53f, 0.0f, 8000.0f}, {8.07f, 1.53f, 0.0f, 8000.0f}, \
+      {8.07f, 1.53f, 0.0f, 8000.0f}, {6.57f, 1.53f, 0.0f, 8000.0f} },  /* LEFT: LF, RF, LB, RB */ \
+    { {8.07f, 1.53f, 0.0f, 8000.0f}, {8.07f, 1.53f, 0.0f, 8000.0f}, \
+      {8.07f, 1.53f, 0.0f, 8000.0f}, {6.57f, 1.53f, 0.0f, 8000.0f} }   /* RIGHT: LF, RF, LB, RB */ \
 }
 
 #define NORMAL_SPEED_FF_GAIN_DEFAULT                    (0.5f)
