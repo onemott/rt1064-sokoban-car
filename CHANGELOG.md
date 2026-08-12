@@ -1,5 +1,42 @@
 # Changelog
 
+## Port move-rotate observation approach from main - 2026-08-12
+
+### Added
+
+- Ported the latest `main` move-while-rotating path into Semantic observation
+  approaches, including phase 0, phase 1, and bomb pre-push observation routes.
+- Added a compile-time master switch and the upstream feature-specific `3.0f`
+  concurrent TURN output limit; existing TURN/HOLD parameters remain unchanged.
+- The pending heading is cleared on every success/failure exit and restores HOLD,
+  preventing the combined mode from leaking into PUSH, return-home, or later moves.
+
+### Unchanged
+
+- Wheel-speed/angle loops remain 2 ms, position loop remains 10 ms, and IMU
+  sampling/integration remains 1 ms.
+- `motion_parameter_defaults.h`, encoder M/T selection, position-loop parameters,
+  speed PID, TURN/HOLD PID, profile, ramp, and body-correction values are unchanged.
+
+### Verification
+
+- ARMCLANG V6.24 final full rebuild with the feature ON: `Code=565060`,
+  `RO-data=45748`, `RW-data=1100`, `ZI-data=8926644`, 0 errors and 0 warnings.
+- Full rebuild with the feature temporarily OFF: `Code=564604`, same data sizes,
+  0 errors and 0 warnings; final source restored to ON.
+- `git diff --check` passed; no on-car simulation was generated or run.
+
+### Commit 4-item check
+
+- [x] Decision values: observation delta uses the established Down/Right/Up/Left
+  physical-heading mapping and existing target-board offset.
+- [x] Helper selection: existing step-by-step movement, TURN PID, profile, bucket,
+  and direction helpers are reused unchanged.
+- [x] Global residue: pending state is cleared after successful and failed approach
+  chains, and `clear()` restores HOLD only when the state was pending.
+- [x] Flow symmetry: phase 0, phase 1, and bomb pre-push observation routes all use
+  prepare -> common movement -> clear; Classic/PUSH/return-home paths do not enter it.
+
 ## Enable four-direction movement debug mode - 2026-08-12
 
 ### Changed

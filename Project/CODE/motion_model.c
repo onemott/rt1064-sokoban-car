@@ -2540,6 +2540,39 @@ int motion_angle_turn_runtime_limit_set(int enabled)
     return previous;
 }
 
+#if MOVE_ROTATE_COMBINED_ENABLED
+/* The semantic observation approach owns this state. It remains active across
+ * all movement segments in one approach chain and is cleared at every exit. */
+static float g_move_rotate_target_heading_deg = 0.0f;
+static volatile uint8_t g_move_rotate_pending = 0u;
+static uint32_t s_move_rotate_log_tick = 0u;
+
+void motion_move_rotate_prepare(float target_heading_deg)
+{
+    g_move_rotate_target_heading_deg = target_heading_deg;
+    g_move_rotate_pending = 1u;
+    LOG_I("[MOVE-ROTATE] prepare target_phys=%.1f current_phys=%.1f\n",
+          (double)target_heading_deg, (double)current_angle);
+}
+
+void motion_move_rotate_clear(void)
+{
+    LOG_I("[MOVE-ROTATE] clear pending=%u target_phys=%.1f current_phys=%.1f\n",
+          (unsigned int)g_move_rotate_pending,
+          (double)g_move_rotate_target_heading_deg,
+          (double)current_angle);
+    if (g_move_rotate_pending) {
+        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
+    }
+    g_move_rotate_pending = 0u;
+}
+
+int motion_move_rotate_is_pending(void)
+{
+    return (int)g_move_rotate_pending;
+}
+#endif
+
 float motion_gyro_z_dps_get(void)
 {
 #if IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU1_ONLY
@@ -2740,6 +2773,12 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
         pid->Kp = use_fine ? SysAngleTurnFinePID_kp : SysAngleTurnPID_kp;
         pid->Ki = use_fine ? SysAngleTurnFinePID_ki : SysAngleTurnPID_ki;
         pid->Kd = use_fine ? SysAngleTurnFinePID_kd : SysAngleTurnPID_kd;
+#if MOVE_ROTATE_COMBINED_ENABLED
+        if (g_move_rotate_pending &&
+            max_out > MOVE_ROTATE_TURN_MAXO_LIMIT) {
+            max_out = MOVE_ROTATE_TURN_MAXO_LIMIT;
+        } else
+#endif
         if (s_motion_angle_turn_runtime_limit_enabled &&
             max_out > ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT) {
             max_out = ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT;
@@ -3409,7 +3448,26 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
 
                     joystick_vel.vx = r_v_fwd;
                     joystick_vel.vy = r_v_left;
+#if MOVE_ROTATE_COMBINED_ENABLED
+                    if (g_move_rotate_pending) {
+                        AngleSetpoint = g_move_rotate_target_heading_deg;
+                        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_TURN);
+                        if (s_move_rotate_log_tick == 0u ||
+                            (current_tick - s_move_rotate_log_tick) >= 200u) {
+                            s_move_rotate_log_tick = current_tick;
+                            LOG_I("[MOVE-ROTATE] active target=%.1f angle=%.1f err=%.1f out=%.2f mode=%d flag=%d\n",
+                                  (double)AngleSetpoint, (double)pose->theta_deg,
+                                  (double)motion_angle_shortest_error_deg(AngleSetpoint, pose->theta_deg),
+                                  (double)SysAnglePID_out,
+                                  (int)g_motion_angle_pid_mode,
+                                  (int)SysAnglePID_flag);
+                        }
+                    } else {
+                        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
+                    }
+#else
                     motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
+#endif
                     SysAnglePID_flag = 1;
                     joystick_vel.omega = 0.0f;
                     if (last_cmd_log_tick == 0 || (current_tick - last_cmd_log_tick) >= 200) {

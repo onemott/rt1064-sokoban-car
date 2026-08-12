@@ -9115,7 +9115,34 @@ static bool observation_wait_model_ready(bool is_box, uint32_t timeout_ms)
 
 } // namespace
 
+#if MOVE_ROTATE_COMBINED_ENABLED
+/* Map the observation direction to the physical heading consumed by the
+ * motion-layer AngleSetpoint/current_angle frame. */
+static float semantic_observe_target_physical_heading(point observe_pos, point target_pos)
+{
+    float virtual_angle = 0.0f;
+    const int dx = target_pos.x - observe_pos.x;
+    const int dy = target_pos.y - observe_pos.y;
+    if (dx > 0) {
+        virtual_angle = 0.0f;
+    } else if (dx < 0) {
+        virtual_angle = 180.0f;
+    } else if (dy > 0) {
+        virtual_angle = 90.0f;
+    } else if (dy < 0) {
+        virtual_angle = -90.0f;
+    }
+    return virtual_angle - g_target_board_offset_deg;
+}
+#endif
+
 bool SemanticSolver::execute_observation_turn(point target_pos, const char* pause_reason) {
+#if MOVE_ROTATE_COMBINED_ENABLED
+    motion_move_rotate_clear();
+    LOG_I("[OBS-TURN] enter player=(%d,%d) target=(%d,%d) angle_phys=%.1f\n",
+          player.x + 1, player.y + 1, target_pos.x + 1, target_pos.y + 1,
+          (double)(current_angle + g_target_board_offset_deg));
+#endif
     const SemanticHeading target_heading = semantic_heading_from_delta(
         target_pos.x - player.x,
         target_pos.y - player.y,
@@ -13901,10 +13928,21 @@ bool SemanticSolver::execute_bomb_route(const BombRouteSelection& route,
                  ++i) {
                 prefix.push_back(best_res.path[i]);
             }
+#if MOVE_ROTATE_COMBINED_ENABLED
+            motion_move_rotate_prepare(semantic_observe_target_physical_heading(
+                observe_pos,
+                observe_is_box ? boxes[observe_index].pos : targets[observe_index].pos));
+#endif
             if (!prefix.empty() && !execute_plan_step_by_step(prefix)) {
                 pre_push_observation_failed = true;
+#if MOVE_ROTATE_COMBINED_ENABLED
+                motion_move_rotate_clear();
+#endif
                 return false;
             }
+#if MOVE_ROTATE_COMBINED_ENABLED
+            motion_move_rotate_clear();
+#endif
             player = observe_pos;
             executed_through = observe_action_index;
             observed_any = true;
@@ -19863,8 +19901,15 @@ void SemanticSolver::solve_impl() {
                     final_offset_x = dir_col * safe_margin * GRID_X_UNIT;
                     final_offset_y = dir_row * safe_margin * GRID_Y_UNIT;
                 }
+#if MOVE_ROTATE_COMBINED_ENABLED
+                motion_move_rotate_prepare(
+                    semantic_observe_target_physical_heading(best_neighbor, nearest_box));
+#endif
                 if (!execute_plan_step_by_step(move_actions, final_offset_x, final_offset_y)) {
                     solver_log("Phase 0 aborted: %s", last_action_status);
+#if MOVE_ROTATE_COMBINED_ENABLED
+                    motion_move_rotate_clear();
+#endif
                     if (g_manual_debug_enabled) {
                         semantic_manual_set_state(semantic_manual_is_denied_state()
                                                       ? SEMANTIC_MANUAL_STATE_DENIED
@@ -19875,6 +19920,9 @@ void SemanticSolver::solve_impl() {
                     stage_abort("phase0");
                     return;
                 }
+#if MOVE_ROTATE_COMBINED_ENABLED
+                motion_move_rotate_clear();
+#endif
                 if (!semantic_observation_pose_is_valid(best_neighbor, nearest_box)) {
                     solver_log("Phase 0 invalid observation pose");
                     rt_snprintf(last_action_status, sizeof(last_action_status),
@@ -20416,11 +20464,21 @@ void SemanticSolver::solve_impl() {
                 final_offset_x = dir_col * safe_margin * GRID_X_UNIT;
                 final_offset_y = dir_row * safe_margin * GRID_Y_UNIT;
             }
+#if MOVE_ROTATE_COMBINED_ENABLED
+            motion_move_rotate_prepare(
+                semantic_observe_target_physical_heading(plan.observe_pos, target_pos));
+#endif
             if (!execute_plan_step_by_step(move_actions, final_offset_x, final_offset_y)) {
                 solver_log("Phase 1 aborted: %s", last_action_status);
+#if MOVE_ROTATE_COMBINED_ENABLED
+                motion_move_rotate_clear();
+#endif
                 stage_abort("phase1");
                 return;
             }
+#if MOVE_ROTATE_COMBINED_ENABLED
+            motion_move_rotate_clear();
+#endif
             if (!semantic_observation_pose_is_valid(plan.observe_pos, target_pos)) {
                 solver_log("Phase 1 invalid observation pose for %s at (%d,%d)",
                            is_box ? "box" : "target",

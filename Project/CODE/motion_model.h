@@ -770,6 +770,13 @@ extern volatile int g_motion_angle_pid_mode;
 void motion_angle_pid_set_mode(int mode);
 int motion_angle_pid_get_mode(void);
 int motion_angle_turn_runtime_limit_set(int enabled);
+#if MOVE_ROTATE_COMBINED_ENABLED
+/* 挂起目标物理航向后，后续观察接近移动段会同时执行 TURN；接近链完成或
+ * 失败时必须 clear，避免状态泄漏到 PUSH、返航等后续动作。 */
+void motion_move_rotate_prepare(float target_heading_deg);
+void motion_move_rotate_clear(void);
+int motion_move_rotate_is_pending(void);
+#endif
 /* Returns the absolute HOLD angle error only when every commanded/ramped body
  * velocity is exactly zero; returns -1 outside a truly stationary HOLD. */
 float motion_static_hold_error_abs_deg(void);

@@ -487,6 +487,29 @@
 #error "TURN_MIN_ANG_SPEED_ENABLED 只支持 0 或 1。"
 #endif
 
+/* 边移动边旋转总开关（观察接近段 move-rotate combined）。
+ *   0 = 关闭：不编译挂起状态、TURN 分支与独立限幅，观察接近段保持先平移、
+ *       再 execute_observation_turn 原地转向。
+ *   1 = 开启：Semantic 观察任务前往观察位时，角度环并行 TURN 到正对目标的
+ *       航向；接近完成后 execute_observation_turn 只校准剩余角度。
+ *
+ * 这是结构性执行路径开关，不改变现有控制周期或运动参数。
+ */
+#ifdef MOVE_ROTATE_COMBINED_ENABLED
+#error "MOVE_ROTATE_COMBINED_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define MOVE_ROTATE_COMBINED_ENABLED  (1)
+
+#if (MOVE_ROTATE_COMBINED_ENABLED != 0) && (MOVE_ROTATE_COMBINED_ENABLED != 1)
+#error "MOVE_ROTATE_COMBINED_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 新功能自身的并行 TURN 输出上限；不改正式 TURN/HOLD 的现有参数。 */
+#ifdef MOVE_ROTATE_TURN_MAXO_LIMIT
+#error "MOVE_ROTATE_TURN_MAXO_LIMIT 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define MOVE_ROTATE_TURN_MAXO_LIMIT  (3.0f)
+
 /* 加速度里程计总开关。
  *   0 = 不在 IMU PIT 中读取加速度计, 运动层加速度里程计保持 0。
  *   1 = 当前有效 IMU 源每 1ms 读取 acc_x/acc_y, 更新 motion_model 公共加速度里程计。
