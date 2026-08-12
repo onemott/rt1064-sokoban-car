@@ -1,5 +1,23 @@
 # Changelog
 
+## Enable four-direction movement debug mode - 2026-08-12
+
+### Changed
+
+- Enabled `OMNI_DIRECTION_EXPERIMENT_ENABLED` while keeping PID tuning disabled,
+  position-sequence debug disabled, and body straight-bias correction enabled.
+- KEY1 selects BACK, KEY3 selects FWD, and no KEY1/KEY3 selection uses SWITCH3
+  HIGH for LEFT or LOW for RIGHT; KEY5 executes one 200 cm closed-loop move.
+- The experiment reuses the formal profile, position loop, HOLD angle loop,
+  direction-specific wheel PID, PoseObserver, and body-correction path.
+
+### Commit 4-item check
+
+- [x] Decision values: BACK/FWD/LEFT/RIGHT map to body (-fwd/+fwd/+left/-left), each using the existing 200 cm configured distance.
+- [x] Helper selection: each direction selects its matching speed-PID row and the existing NORMAL/SHORT profile bucket logic.
+- [x] Global residue: `g_depart_direction` is consumed and cleared before every KEY5 move; SWITCH3 remains the fallback.
+- [x] Flow symmetry: all four directions use one common prepare, HOLD capture, move, cleanup, and result path.
+
 ## Restore normal departure mode - 2026-08-12
 
 ### Changed
