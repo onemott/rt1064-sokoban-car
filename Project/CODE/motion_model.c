@@ -24,7 +24,7 @@
 #define ANGLE_PID_TURN_FINE_THRESHOLD_DEG       (20.0f)
 
 /* [angle-min-speed 2026-08-10] TURN 死区内最小角速度推进：
- *   角度环 TURN 死区 (ANGLE_PID_TURN_DEADZONE, 当前 0.2°) 内 PID Error 被清零 → Out=0 → 车停；
+ *   角度环 TURN 死区 (ANGLE_PID_TURN_DEADZONE) 内 PID Error 被清零 → Out=0 → 车停；
  *   若 |err| 仍 > 到位阈值 (TURN_ARRIVAL_THRESHOLD_DEG) 会卡死到超时。
  *   死区内改输出 sign(锁存方向)*TURN_MIN_ANG_SPEED_RADPS 恒定角速度，把车推进到位阈值内。
  *   数值 TURN_MIN_ANG_SPEED_RADPS 见 motion_parameter_defaults.h；结构开关 TURN_MIN_ANG_SPEED_ENABLED
@@ -1319,6 +1319,11 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
             if (diff_row <= VISUAL_GRID_ARRIVAL_THRESHOLD &&
                 diff_col <= VISUAL_GRID_ARRIVAL_THRESHOLD) {
                 consecutive_hits++;
+#if VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED
+                if (consecutive_hits == 1u) {
+                    buzzer_try_send(1);   /* 调试: 复检第一帧命中, 响一声 */
+                }
+#endif
             } else {
                 consecutive_hits = 0u;
             }
@@ -4210,6 +4215,10 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                            (solver_next_dir == 'U' || solver_next_dir == 'D')) {
                     axis_lock_enabled = 1u;
                     lock_is_horizontal = 0u;
+                }
+                if (visual_guide_is_axis_lock_enabled() && !axis_lock_enabled) {
+                    LOG_I("[VIS_GUIDE] axis lock requested but solver_next_dir='%c'(%d) invalid, lock silently skipped\n",
+                          solver_next_dir, (int)solver_next_dir);
                 }
             }
 

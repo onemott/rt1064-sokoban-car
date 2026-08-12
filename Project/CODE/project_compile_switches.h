@@ -412,7 +412,7 @@
 #ifdef MODEL_REQ_BEEP_ENABLED
 #error "MODEL_REQ_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MODEL_REQ_BEEP_ENABLED  (1)
+#define MODEL_REQ_BEEP_ENABLED  (0)
 
 #if (MODEL_REQ_BEEP_ENABLED != 0) && (MODEL_REQ_BEEP_ENABLED != 1)
 #error "MODEL_REQ_BEEP_ENABLED 只支持 0 或 1。"
@@ -430,10 +430,29 @@
 #ifdef MOVE_ARRIVE_BEEP_ENABLED
 #error "MOVE_ARRIVE_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ARRIVE_BEEP_ENABLED  (1)
+#define MOVE_ARRIVE_BEEP_ENABLED  (0)
 
 #if (MOVE_ARRIVE_BEEP_ENABLED != 0) && (MOVE_ARRIVE_BEEP_ENABLED != 1)
 #error "MOVE_ARRIVE_BEEP_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 视觉段后复检第一帧命中蜂鸣提示总开关 (调试用, 临时)。
+ *   0 = 编译删除: 复检命中帧不响蜂鸣, 零运行开销。
+ *   1 = 段后复检 (VIS_GUIDE_POSTCHECK_ENABLED=1 时) 采到第一帧命中样本
+ *       (consecutive_hits 由 0 变为 1) 时 buzzer_try_send(1) 响一声,
+ *       用于板上听声确认视觉复检开始命中; 后续连续命中不再重复响,
+ *       是否判定到位仍由 VIS_GUIDE_POSTCHECK_REQUIRED_HITS 决定。
+ *       本开关依赖 VIS_GUIDE_POSTCHECK_ENABLED=1 才参与编译。
+ *
+ * 这是结构性代码路径开关, 不是调参入口。正式比赛可置 0, 关闭后编译剔除。
+ */
+#ifdef VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED
+#error "VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED  (0)
+
+#if (VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED != 0) && (VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED != 1)
+#error "VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED 只支持 0 或 1。"
 #endif
 
 /* 到位穿越过冲总开关。

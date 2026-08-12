@@ -101,11 +101,11 @@ extern "C" {
 //   每个方向只配置独立距离 (cm); 速度、位置 PD、bucket、ramp、HOLD 和到位退出全部走
 //   move_to_position_continuous() 正式链路及 g_profile_grid, 不保留实验专用速度。
 //   本实验必须同时打开 BODY_STRAIGHT_BIAS_CORRECTION_ENABLED, 否则标定不消费 BIAS_DEG。
-#define OMNI_DIRECTION_EXPERIMENT_ENABLED              (1)
-#define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM     (200.0f)
-#define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM      (200.0f)
-#define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (200.0f)
-#define OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM    (200.0f)
+#define OMNI_DIRECTION_EXPERIMENT_ENABLED              (0)
+#define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM     (40.0f)
+#define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM      (40.0f)
+#define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (40.0f)
+#define OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM    (40.0f)
 #if OMNI_DIRECTION_EXPERIMENT_ENABLED && !BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
 #error "OMNI_DIRECTION_EXPERIMENT requires BODY_STRAIGHT_BIAS_CORRECTION_ENABLED=1"
 #endif
@@ -145,6 +145,9 @@ extern "C" {
 //        副轴 err_y = target_y - current_y, v_y = Kp_y * err + Kd_y * d_err (Y setpoint 固定 = target, current 偏离后被 PD 拉回)
 //   0=关闭: 旧逻辑 (v_profile + v_trim 合成, 双轴 v_mag 限幅, 双轴进死区, 行为与改动前完全一致)
 //   关闭 = 与改动前完全等价, 仅靠 #if 控制代码路径, 不动 POS_KP/POS_KD/DEADBAND/POS_KP_TAPER 等参数
+//   ⚠️ 当前值为 0 (2026-08-12): 外层轴锁 + v_profile 合成为生效路径;
+//      STRICT_INNER_PD_ENABLED=1 的独立 PD 分支为停用死代码, 评估启用前先对照
+//      visual_guide_set_axis_lock_enabled() 的强制关闭逻辑 (motion_model.c)。
 #define STRICT_INNER_PD_ENABLED (0)
 
 // [strict-inner-pd 2026-06-03] 严格独立 PD 副轴参数 (用户自行调, 默认给保守值, 不动 POS_KP/POS_KD)
@@ -248,10 +251,10 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_SEGMENT_SCALE_2       (1.0f)  // 第2段：默认吃掉一半剩余网格误差
 #define VIS_GUIDE_SEGMENT_SCALE_3       (1.0f)  // 第3段及兜底默认沿用最后一个显式配置
 #define VIS_GUIDE_FALLBACK_SHORT_DISTANCE_MAX_GRID (2.0f) // 无离散1/2格分类时的首次有效ABS欧氏距离阈值(格)
-#define VIS_GUIDE_SHORT_SEGMENT_SCALE_1 (1.1) // 欧式短距离兜底第1段
+#define VIS_GUIDE_SHORT_SEGMENT_SCALE_1 (1.0) // 欧式短距离兜底第1段
 #define VIS_GUIDE_SOLVER_ONE_GRID_MOVE_SEGMENT_SCALE_1         (1.0)// 求解器离散MOVE恰好1格的第1段；数值由用户板测修改
 #define VIS_GUIDE_SOLVER_ONE_GRID_PUSH_EXPLODE_SEGMENT_SCALE_1 (1.0) // 求解器离散PUSH/EXPLODE恰好1格的第1段；数值由用户板测修改
-#define VIS_GUIDE_SOLVER_TWO_GRID_MOVE_SEGMENT_SCALE_1         (1.05) // 求解器离散MOVE恰好2格的第1段；数值由用户板测修改
+#define VIS_GUIDE_SOLVER_TWO_GRID_MOVE_SEGMENT_SCALE_1         (1.00) // 求解器离散MOVE恰好2格的第1段；数值由用户板测修改
 #define VIS_GUIDE_SOLVER_TWO_GRID_PUSH_EXPLODE_SEGMENT_SCALE_1 (1.0) // 求解器离散PUSH/EXPLODE恰好2格的第1段；数值由用户板测修改
 #define VIS_GUIDE_SHORT_SEGMENT_SCALE_2 (VIS_GUIDE_SEGMENT_SCALE_2) // 短距离第2段
 #define VIS_GUIDE_SHORT_SEGMENT_SCALE_3 (VIS_GUIDE_SEGMENT_SCALE_3) // 短距离第3段及兜底

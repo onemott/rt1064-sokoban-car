@@ -118,34 +118,44 @@
 }
 
 /* Four-direction x four-wheel speed PID defaults. */
+/* [2026-08-12] 速度环 PID 参数表: 行=方向档 (FWD/BACK/LEFT/RIGHT, SPEED_PID_DIR_* 0..3),
+ *   列=轮 (LF/RF/LB/RB, 与 speed_control.c wheels[4] 顺序一致).
+ *   每轮元组 {kp, ki, kd, max_out}; 当前四轮同参, 可逐轮差异化补偿轮间不对称. */
 #define NORMAL_SPEED_PID_PARAMS_INITIALIZER                              \
 {                                                                       \
     { {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f}, \
-      {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f} }, \
+      {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f} },  /* FWD:  LF, RF, LB, RB */ \
     { {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f}, \
-      {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f} }, \
+      {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f} },  /* BACK: LF, RF, LB, RB */ \
     { {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f}, \
-      {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f} }, \
+      {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f} },  /* LEFT: LF, RF, LB, RB */ \
     { {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f}, \
-      {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f} }  \
+      {4.27f, 0.73f, 0.0f, 8000.0f}, {4.27f, 0.73f, 0.0f, 8000.0f} }   /* RIGHT: LF, RF, LB, RB */ \
 }
 
 #define NORMAL_SPEED_FF_GAIN_DEFAULT                    (0.5f)
 #define NORMAL_SPEED_CC_GAIN_DEFAULT                    (0.0f)
+/* [2026-08-12] 轮间设定值偏置表: 行=方向档 (FWD/BACK/LEFT/RIGHT, SPEED_PID_DIR_* 0..3),
+ *   列=轮 (LF/RF/LB/RB, 与 speed_control.c wheels[4] 顺序一致), 单位 脉冲/5ms.
+ *   正偏置 = 该轮沿当前目标转向多给速度 (bias>0 目标幅值增大); 全 0 = 关闭. */
 #define NORMAL_SPEED_SETPOINT_BIAS_INITIALIZER                           \
 {                                                                       \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                         \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                         \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                         \
-    {0.0f, 0.0f, 0.0f, 0.0f}                                          \
+    {0.0f, 0.0f, 0.0f, 0.0f},  /* FWD:  LF, RF, LB, RB */             \
+    {0.0f, 0.0f, 0.0f, 0.0f},  /* BACK: LF, RF, LB, RB */             \
+    {0.0f, 0.0f, 0.0f, 0.0f},  /* LEFT: LF, RF, LB, RB */             \
+    {0.0f, 0.0f, 0.0f, 0.0f}   /* RIGHT: LF, RF, LB, RB */            \
 }
 
+/* [2026-08-12] 静摩擦 PWM 前馈表: 行=方向档 (FWD/BACK/LEFT/RIGHT, SPEED_PID_DIR_* 0..3),
+ *   列=轮 (LF/RF/LB/RB, 与 speed_control.c wheels[4] 顺序一致).
+ *   每项为非负 PWM 幅值, 实际正负由该轮 ref_target 决定; 全 0 = 关闭.
+ *   注入点: 增量 PID 输出之后、电机 PWM 之前 (speed_control.c [speed-static-ff]). */
 #define NORMAL_SPEED_STATIC_FF_PWM_INITIALIZER                           \
 {                                                                       \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                  \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                  \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                  \
-    {0.0f, 0.0f, 0.0f, 0.0f}                                   \
+    {0.0f, 0.0f, 0.0f, 0.0f},  /* FWD:  LF, RF, LB, RB */          \
+    {0.0f, 0.0f, 0.0f, 0.0f},  /* BACK: LF, RF, LB, RB */          \
+    {0.0f, 0.0f, 0.0f, 0.0f},  /* LEFT: LF, RF, LB, RB */          \
+    {0.0f, 0.0f, 0.0f, 0.0f}   /* RIGHT: LF, RF, LB, RB */         \
 }
 
 #define NORMAL_SPEED_STATIC_FF_HOLD_ENTER_DEG_DEFAULT   (0.0f)
@@ -158,14 +168,14 @@
 /* Body straight-bias, degrees. */
 #define DUCT_BODY_STRAIGHT_FWD_BIAS_DEG                 (0.0f)
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG                (0.0f)
-#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                (0.0f)//-0.7 负值是促使向车头偏
-#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG               (0.0f)//-0.3负值是促使向车尾偏
+#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                (0.7f)//    负值是促使向车头偏
+#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG               (0.5f)//    负值是促使向车尾偏
 
 /* Body direction correction. */
-#define DUCT_BODY_FWD_CORRECTION                         (0.9796755075)
-#define DUCT_BODY_BACK_CORRECTION                        (0.97972425)
-#define DUCT_BODY_LEFT_CORRECTION                        (0.86977379678125)//小车向自身左侧移动
-#define DUCT_BODY_RIGHT_CORRECTION                       (0.86955115367099)
+#define DUCT_BODY_FWD_CORRECTION                         (0.9748755075)
+#define DUCT_BODY_BACK_CORRECTION                        (0.97482425)
+#define DUCT_BODY_LEFT_CORRECTION                        (0.879745753361347)//小车向自身左侧移动
+#define DUCT_BODY_RIGHT_CORRECTION                       (0.873898909439345)
 
 /* HOLD angle loop defaults. */
 #define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.875f)
@@ -192,7 +202,7 @@
 
 /* Position loop defaults. */
 #define DUCT_POS_KP_DEFAULT                              (-0.35f)
-#define DUCT_POS_KD_DEFAULT                              (-0.05f)
+#define DUCT_POS_KD_DEFAULT                              (-0.06f)
 #define DUCT_POS_KD_SHORT_DEFAULT                        (-0.01f)
 /* [overshoot 2026-08-10] 死区 0.707 -> 0.35 (用户给定值, ❗EXCEPTION❗)，见 NORMAL 同注释。 */
 #define DUCT_POS_DEADBAND_CM_NORMAL_DEFAULT              (0.35f)
@@ -220,46 +230,70 @@
 #define DUCT_BRAKE_ACC_BOOST_LINEAR_DEFAULT              (1.0f)
 #define DUCT_BRAKE_ACC_BOOST_ANGULAR_DEFAULT             (1.5f)
 
-/* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
+/* [2026-08-12] DUCT 运动 profile 网格: 行=[bucket][direction], 每行两格 (FWD_BACK / LATERAL).
+ *   索引: [bucket][direction] = [NORMAL/LONG/SHORT][FWD_BACK/LATERAL]
+ *         (bucket 用 MOTION_BUCKET_*, direction 用 profile 2 向, 见 motion_model.h).
+ *   每格字段 {v_max, a_acc, a_dec, min_profile_distance, j_acc, j_dec}:
+ *         v_max                  巡航速度上限 (m/s)
+ *         a_acc                  起步峰值加速度 (m/s²)
+ *         a_dec                  末端峰值减速度 (m/s²)
+ *         min_profile_distance   启用 S 曲线起步约束的最小段长 (cm); 0 = 恒启用
+ *         j_acc / j_dec          起步/末端 jerk (m/s³), 由 JERK_ACC/JERK_DEC 宏
+ *                                按 a²/v_max 自动推导; 纵向 (FWD_BACK) 额外 ×1.5
+ *                                增强末端制动 jerk, 横向 (LATERAL) ×1.0 保持默认.
+ *   消费: pick_profile_cfg_grid(bucket, direction) 锁存 cell 指针, 供
+ *         move_to_position_internal 生成 MotionSCurvePlan (见 motion_model.c
+ *         [6档-profile] 注释). PWA combo 27/28/29 可分别调 NORMAL/LONG/SHORT 两轴 jerk. */
 #define DUCT_MOTION_PROFILE_GRID_INITIALIZER                             \
 {                                                                       \
     { {2.3f, 5.5f, 3.5f, 0.0f, JERK_ACC(2.3f, 5.5f), 1.5*JERK_DEC(2.3f, 3.5f)}, \
-      {2.2f, 4.5f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.5f), 1.0*JERK_DEC(2.2f, 3.0f)} }, \
-    { {2.3f, 5.5f, 3.5f, 0.0f, JERK_ACC(2.3f, 5.5f), 1.5*JERK_DEC(2.3f, 3.5f)}, \
-      {2.2f, 4.5f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.5f), 1.0*JERK_DEC(2.2f, 3.0f)} }, \
-    { {1.0f, 5.5f, 3.5f, 0.0f, JERK_ACC(1.0f, 5.5f), 1.5*JERK_DEC(1.0f, 3.5f)}, \
-      {1.0f, 4.5f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.5f), 1.0*JERK_DEC(1.0f, 3.0f)} }  \
+      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 1.0*JERK_DEC(2.2f, 3.0f)} },  /* NORMAL: FWD_BACK, LATERAL */ \
+    { {2.3f, 5.0f, 3.5f, 0.0f, JERK_ACC(2.3f, 5.0f), 1.5*JERK_DEC(2.3f, 3.5f)}, \
+      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 1.0*JERK_DEC(2.2f, 3.0f)} },  /* LONG: FWD_BACK, LATERAL */ \
+    { {1.0f, 5.0f, 3.5f, 0.0f, JERK_ACC(1.0f, 5.0f), 1.5*JERK_DEC(1.0f, 3.5f)}, \
+      {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), 1.0*JERK_DEC(1.0f, 3.0f)} }   /* SHORT: FWD_BACK, LATERAL */ \
 }
 
 /* Four-direction x four-wheel speed PID defaults. */
+/* [2026-08-12] 速度环 PID 参数表: 行=方向档 (FWD/BACK/LEFT/RIGHT, SPEED_PID_DIR_* 0..3),
+ *   列=轮 (LF/RF/LB/RB, 与 speed_control.c wheels[4] 顺序一致).
+ *   每轮元组 {kp, ki, kd, max_out}; 当前四轮同参, 可逐轮差异化补偿轮间不对称. */
 #define DUCT_SPEED_PID_PARAMS_INITIALIZER                                \
 {                                                                       \
-    { {7.07f, 1.23f, 0.0f, 8000.0f}, {7.07f, 1.23f, 0.0f, 8000.0f}, \
-      {7.07f, 1.23f, 0.0f, 8000.0f}, {7.07f, 1.23f, 0.0f, 8000.0f} }, \
-    { {7.07f, 1.23f, 0.0f, 8000.0f}, {7.07f, 1.23f, 0.0f, 8000.0f}, \
-      {7.07f, 1.23f, 0.0f, 8000.0f}, {7.07f, 1.23f, 0.0f, 8000.0f} }, \
-    { {7.07f, 1.23f, 0.0f, 8000.0f}, {7.07f, 1.23f, 0.0f, 8000.0f}, \
-      {7.07f, 1.23f, 0.0f, 8000.0f}, {7.07f, 1.23f, 0.0f, 8000.0f} }, \
-    { {7.07f, 1.23f, 0.0f, 8000.0f}, {7.07f, 1.23f, 0.0f, 8000.0f}, \
-      {7.07f, 1.23f, 0.0f, 8000.0f}, {7.07f, 1.23f, 0.0f, 8000.0f} }  \
+    { {8.07f, 1.53f, 0.0f, 8000.0f}, {8.07f, 1.53f, 0.0f, 8000.0f}, \
+      {8.07f, 1.53f, 0.0f, 8000.0f}, {6.57f, 1.53f, 0.0f, 8000.0f} },  /* FWD:  LF, RF, LB, RB */ \
+    { {8.07f, 1.53f, 0.0f, 8000.0f}, {8.07f, 1.53f, 0.0f, 8000.0f}, \
+      {8.07f, 1.53f, 0.0f, 8000.0f}, {6.57f, 1.53f, 0.0f, 8000.0f} },  /* BACK: LF, RF, LB, RB */ \
+    { {8.07f, 1.53f, 0.0f, 8000.0f}, {8.07f, 1.53f, 0.0f, 8000.0f}, \
+      {8.07f, 1.53f, 0.0f, 8000.0f}, {6.57f, 1.53f, 0.0f, 8000.0f} },  /* LEFT: LF, RF, LB, RB */ \
+    { {8.07f, 1.53f, 0.0f, 8000.0f}, {8.07f, 1.53f, 0.0f, 8000.0f}, \
+      {8.07f, 1.53f, 0.0f, 8000.0f}, {6.57f, 1.53f, 0.0f, 8000.0f} }   /* RIGHT: LF, RF, LB, RB */ \
 }
 
 #define DUCT_SPEED_FF_GAIN_DEFAULT                      (0.5f)
 #define DUCT_SPEED_CC_GAIN_DEFAULT                      (0.0f)
+/* [2026-08-12] 轮间设定值偏置表: 行=方向档 (FWD/BACK/LEFT/RIGHT, SPEED_PID_DIR_* 0..3),
+ *   列=轮 (LF/RF/LB/RB, 与 speed_control.c wheels[4] 顺序一致), 单位 脉冲/5ms.
+ *   正偏置 = 该轮沿当前目标转向多给速度 (bias>0 目标幅值增大); 全 0 = 关闭.
+ *   注入符号/三重门见 speed_control.c [speed-bias-4way] 顶部宏注释. */
 #define DUCT_SPEED_SETPOINT_BIAS_INITIALIZER                             \
 {                                                                       \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                         \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                         \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                         \
-    {0.0f, 0.0f, 0.0f, 0.0f}                                          \
+    {0.0f, 0.0f, 0.0f, 0.0f},  /* FWD:  LF, RF, LB, RB */             \
+    {0.0f, 0.0f, 0.0f, 0.0f},  /* BACK: LF, RF, LB, RB */             \
+    {0.0f, 0.0f, 0.0f, 0.0f},  /* LEFT: LF, RF, LB, RB */             \
+    {0.0f, 0.0f, 0.0f, 0.0f}   /* RIGHT: LF, RF, LB, RB */            \
 }
 
+/* [2026-08-12] 静摩擦 PWM 前馈表: 行=方向档 (FWD/BACK/LEFT/RIGHT, SPEED_PID_DIR_* 0..3),
+ *   列=轮 (LF/RF/LB/RB, 与 speed_control.c wheels[4] 顺序一致).
+ *   每项为非负 PWM 幅值, 实际正负由该轮 ref_target 决定; 全 0 = 关闭.
+ *   注入点: 增量 PID 输出之后、电机 PWM 之前 (speed_control.c [speed-static-ff]). */
 #define DUCT_SPEED_STATIC_FF_PWM_INITIALIZER                             \
 {                                                                       \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                  \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                  \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                  \
-    {0.0f, 0.0f, 0.0f, 0.0f}                                   \
+    {0.0f, 0.0f, 0.0f, 0.0f},  /* FWD:  LF, RF, LB, RB */          \
+    {0.0f, 0.0f, 0.0f, 0.0f},  /* BACK: LF, RF, LB, RB */          \
+    {0.0f, 0.0f, 0.0f, 0.0f},  /* LEFT: LF, RF, LB, RB */          \
+    {0.0f, 0.0f, 0.0f, 0.0f}   /* RIGHT: LF, RF, LB, RB */         \
 }
 
 #define DUCT_SPEED_STATIC_FF_HOLD_ENTER_DEG_DEFAULT     (0.0f)

@@ -22,3 +22,6 @@
 
 - 参数/编译宏唯一真源在 `project_compile_switches.h`，合并分支时参数一律以 main 工作区为准。
 - Keil 构建要求 0 Error 0 Warning；正式固件 `SDBG_ENABLED=0`、`RTT_LOG_ENABLED=0`。
+- **注释规范（强制）**：注释禁止写死数值，一律引用宏名/变量或给出计算方法（如"由
+  `motion_parameter_defaults.h` 对应 `*_DEFAULT` 决定"、"换算见 `pulse_to_regular()`"）；
+  调参/改宏后必须同步检查引用它的注释是否过时。数值唯一入口在各参数头文件。

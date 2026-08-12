@@ -30,12 +30,11 @@ ALIGN(RT_ALIGN_SIZE)
  * ================================================================== */
 #define SPEED_FF_ENABLED        (0)         /* 方案1 总开关：1=启用，0=禁用 */
 #define SPEED_CC_ENABLED        (0)         /* 方案3 总开关：1=启用，0=禁用 */
-#define SPEED_LOOP_DT_SEC       (0.005f)    /* 5ms 控制周期(PIT_CH0) */
-#define SPEED_REF_ACCEL_CAP     (50.0f)     /* ref_accel 物理上限(脉冲/cycle²)
-                                              *   麦轮 + 5:1 齿比典型值:
-                                              *   max_speed ~ 600 脉冲/5ms,
-                                              *   0→max 约 30 拍, ≈ 20 脉冲/cycle²
-                                              *   这里留 2.5x 余量 = 50。
+#define SPEED_LOOP_DT_SEC       (0.005f)    /* 控制周期 = SPEED_LOOP_DT_SEC (PIT_CH0) */
+#define SPEED_REF_ACCEL_CAP     (50.0f)     /* ref_accel 物理上限(脉冲/cycle²):
+                                              *   取值 = 麦轮实测起步平均加速度上限 × 余量系数
+                                              *   (典型起步可达加速度 = max_speed / 0→max 拍数,
+                                              *    由 ramp 实际 profile 导出, 不写死)。
                                               *   ramp 起步首拍 dTarget/dt 通常远大于
                                               *   物理可达,这个 cap 是关键安全网。 */
 #define SPEED_BRAKE_FF_SCALE    (0.0f)      /* 刹车方向 FF 缩放系数 (0.0~1.0)
@@ -57,8 +56,8 @@ ALIGN(RT_ALIGN_SIZE)
  *   修法: |body_vy| < THRESH 视为纯纵向, CC=0.
  *         横向平移或斜向 (|body_vy| >= THRESH) 保留 CC, 那是它该修的工况.
  *   单位说明: last_body_vy 是 update_motion_ramp() 之后的 ramped body-frame 速度, m/s.
- *         直行常用 0.3-0.8 m/s, 横向平移 0.3-0.6 m/s, 阈值 0.10 留足够余量.
- *   关闭: 把这个宏改 100.0f (大于任何合理 |body_vy|) 或 SPEED_CC_ENABLED=0 都行. */
+ *         直行/横向平移工作区留足够余量, 阈值见 SPEED_CC_DISABLE_STRAIGHT_THRESH.
+ *   关闭: 把这个宏改成一个大于任何合理 |body_vy| 的值, 或 SPEED_CC_ENABLED=0 都行. */
 #define SPEED_CC_DISABLE_STRAIGHT_THRESH (0.10f)
 
 /* 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置 (开环 feedforward bias).
@@ -91,7 +90,8 @@ ALIGN(RT_ALIGN_SIZE)
 /* 2026-07-13 [speed-static-ff] 逐方向、逐轮静摩擦 PWM 前馈.
  *   注入点位于增量式速度 PID 之后、电机 PWM 之前，不改变轮速 Target:
  *     applied_pwm = PID_out + accel_ff + sign(ref_target) * static_ff_pwm.
- *   参数是非负 PWM 幅值，目标为 0 时不注入。当前 4x4 初值均为 100.0f；
+ *   参数是非负 PWM 幅值，目标为 0 时不注入。各方向/各轮初值见
+ *   motion_parameter_defaults.h 的 MOTION_ACTIVE_SPEED_STATIC_FF_PWM_INITIALIZER；
  *   将对应项置 0 可关闭该轮该方向的补偿。
  *   PID 独占调参默认绕开；测完纯 PID 后，可临时打开 TUNING_ENABLED 对比起步同步。 */
 #define SPEED_STATIC_FF_ENABLED         (1)  /* 结构总开关；表全 0 时无行为变化 */
@@ -101,13 +101,16 @@ ALIGN(RT_ALIGN_SIZE)
 // 增量式 PID 没有"停车归零"路径：Out 会按 Kp*Δe + Ki*e 累加，停稳后靠
 // 编码器反馈慢慢收敛，但 Ki 的小残量 + 编码器零点漂移会让 Out 卡在一个
 // 非零值；下一段起步时会"先按残留推力动一下"再跟上新 Target。
-// 兜底：target 持续为 0 且反馈 |feedback| <= 死区（脉冲/5ms）累计 N 拍后，
-// 强制把 Out 清零。N 选 30 拍 = 150ms，足以盖过 ramp 收完 (≈100ms) +
-// 编码器衰减 (≈50ms) 的物理过渡。
+// 兜底：target 持续为 0 且反馈 |feedback| <= WHEEL_PID_AUTOZERO_DEADBAND_PULSE
+// 累计 WHEEL_PID_AUTOZERO_DWELL_TICKS 拍后，强制把 Out 清零。
+//   - 静止判定物理时长 = DWELL_TICKS × PID_dT，取值应盖过 ramp 收完 +
+//     编码器衰减的物理过渡；
+//   - DEADBAND 与 PID 反馈同单位（脉冲/5ms），换算轮缘速度 =
+//     pulse_to_regular(DEADBAND) × WHEEL_RADIUS (m/s)。
 // 关闭方式：把 WHEEL_PID_AUTOZERO_ENABLED 置 0 即可，不影响其他逻辑。
-#define WHEEL_PID_AUTOZERO_ENABLED       (0)      // 总开关：1=启用，0=禁用
-#define WHEEL_PID_AUTOZERO_DWELL_TICKS   (30u)    // 5ms × 30 = 150ms 静止判定窗
-#define WHEEL_PID_AUTOZERO_DEADBAND_PULSE (2.0f)   // 2 脉冲/5ms ≈ 0.077 m/s 轮缘速度
+#define WHEEL_PID_AUTOZERO_ENABLED       (0)       // 总开关：1=启用，0=禁用
+#define WHEEL_PID_AUTOZERO_DWELL_TICKS   (20u)     // 静止判定窗拍数；物理时长 = 本值 × PID_dT
+#define WHEEL_PID_AUTOZERO_DEADBAND_PULSE (64.0f)  // 反馈绝对值阈值(脉冲/5ms, 与 PID 反馈同单位)
 
 // Speed PID variables (Incremental)
 /* 四个轮子的增量式速度PID结构体，全部初始化为0 */
@@ -857,8 +860,8 @@ void PID_thread_entry_1(void *arg) {
 #endif
 
     motor_0_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_LF]);
+	motor_3_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_RB]);
     motor_1_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_RF]);
-    motor_3_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_RB]);
     motor_2_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_LB]);
 
 }
