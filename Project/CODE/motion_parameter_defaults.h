@@ -159,12 +159,12 @@
 /* Body straight-bias, degrees. */
 #define DUCT_BODY_STRAIGHT_FWD_BIAS_DEG                 (0.0f)
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG                (0.0f)
-#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                 (0.0f)
-#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG                (0.0f)
+#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG                 (0.95f)
+#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG                (0.75f)
 
 /* Body direction correction. */
-#define DUCT_BODY_FWD_CORRECTION                         (0.9748015*201/200)
-#define DUCT_BODY_BACK_CORRECTION                        (0.97485*202.5/200)
+#define DUCT_BODY_FWD_CORRECTION                         (0.9796755075)
+#define DUCT_BODY_BACK_CORRECTION                        (0.97716526875)
 #define DUCT_BODY_LEFT_CORRECTION                        (0.891519378125)//小车向自身左侧移动
 #define DUCT_BODY_RIGHT_CORRECTION                       (0.895865082378010875)
 
@@ -193,10 +193,10 @@
 #define DUCT_ANGLE_PID_TURN_RUNTIME_MAXO_DEFAULT         (5.0f)
 
 /* Position loop defaults. */
-#define DUCT_POS_KP_DEFAULT                              (-0.35f)
-#define DUCT_POS_KD_DEFAULT                              (-0.05f)
+#define DUCT_POS_KP_DEFAULT                              (-0.20f)
+#define DUCT_POS_KD_DEFAULT                              (-0.03f)
 #define DUCT_POS_KD_SHORT_DEFAULT                        (-0.01f)
-#define DUCT_POS_PROFILE_FF_GAIN_DEFAULT                 (0.20f)
+#define DUCT_POS_PROFILE_FF_GAIN_DEFAULT                 (0.40f)
 /* [overshoot 2026-08-10] 死区 0.707 -> 0.35 (用户给定值, ❗EXCEPTION❗)，见 NORMAL 同注释。 */
 #define DUCT_POS_DEADBAND_CM_NORMAL_DEFAULT              (0.35f)
 #define DUCT_POS_DEADBAND_CM_LONG_DEFAULT                (0.35f)
@@ -226,12 +226,12 @@
 /* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
 #define DUCT_MOTION_PROFILE_GRID_INITIALIZER                             \
 {                                                                       \
-    { {2.3f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.3f, 4.0f), 1*JERK_DEC(2.3f, 3.0f)}, \
-      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 1*JERK_DEC(2.2f, 3.0f)} }, \
-    { {2.3f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.3f, 4.0f), 1*JERK_DEC(2.3f, 3.0f)}, \
-      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 1*JERK_DEC(2.2f, 3.0f)} }, \
-    { {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), 1*JERK_DEC(1.0f, 3.0f)}, \
-      {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), 1*JERK_DEC(1.0f, 3.0f)} }  \
+    { {2.3f, 5.5f, 3.5f, 0.0f, JERK_ACC(2.3f, 5.5f), 1.5*JERK_DEC(2.3f, 3.5f)}, \
+      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 1.0*JERK_DEC(2.2f, 3.0f)} },  /* NORMAL: FWD_BACK, LATERAL */ \
+    { {2.3f, 5.0f, 3.5f, 0.0f, JERK_ACC(2.3f, 5.0f), 1.5*JERK_DEC(2.3f, 3.5f)}, \
+      {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 1.0*JERK_DEC(2.2f, 3.0f)} },  /* LONG: FWD_BACK, LATERAL */ \
+    { {1.0f, 5.0f, 3.5f, 0.0f, JERK_ACC(1.0f, 5.0f), 1.5*JERK_DEC(1.0f, 3.5f)}, \
+      {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), 1.0*JERK_DEC(1.0f, 3.0f)} }   /* SHORT: FWD_BACK, LATERAL */ \
 }
 
 /* Conservative four-direction x four-wheel speed PID defaults for 2ms. */
