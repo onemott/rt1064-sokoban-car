@@ -44,9 +44,9 @@
 #define NORMAL_BODY_RIGHT_CORRECTION                     (0.865936f)
 
 /* HOLD angle loop defaults. */
-#define NORMAL_ANGLE_PID_HOLD_KP_DEFAULT                 (0.50f)
+#define NORMAL_ANGLE_PID_HOLD_KP_DEFAULT                 (0.80f)
 #define NORMAL_ANGLE_PID_HOLD_KI_DEFAULT                 (0.0f)
-#define NORMAL_ANGLE_PID_HOLD_KD_DEFAULT                 (2.0f)
+#define NORMAL_ANGLE_PID_HOLD_KD_DEFAULT                 (0.0f)
 #define NORMAL_ANGLE_PID_HOLD_MAXI_DEFAULT               (0.0f)
 #define NORMAL_ANGLE_PID_HOLD_MAXO_DEFAULT               (1.5f)
 #define NORMAL_ANGLE_PID_HOLD_DEADZONE_DEFAULT           (0.0f)
@@ -169,11 +169,11 @@
 #define DUCT_BODY_RIGHT_CORRECTION                       (0.895865082378010875)
 
 /* HOLD angle loop defaults. */
-#define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.50f)
+#define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (3.20f)
 #define DUCT_ANGLE_PID_HOLD_KI_DEFAULT                   (0.0f)
-#define DUCT_ANGLE_PID_HOLD_KD_DEFAULT                   (2.0f)
+#define DUCT_ANGLE_PID_HOLD_KD_DEFAULT                   (10.0f)
 #define DUCT_ANGLE_PID_HOLD_MAXI_DEFAULT                 (0.0f)
-#define DUCT_ANGLE_PID_HOLD_MAXO_DEFAULT                 (1.5f)
+#define DUCT_ANGLE_PID_HOLD_MAXO_DEFAULT                 (10.0f)
 #define DUCT_ANGLE_PID_HOLD_DEADZONE_DEFAULT             (0.0f)
 
 /* TURN angle loop defaults. */
@@ -236,14 +236,14 @@
 /* Conservative four-direction x four-wheel speed PID defaults for 2ms. */
 #define DUCT_SPEED_PID_PARAMS_INITIALIZER                                \
 {                                                                       \
-    { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
-      {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, \
-    { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
-      {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, \
-    { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
-      {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, \
-    { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
-      {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }  \
+    { {20.0f, 1.0f, 0.0f, 4000.0f}, {20.0f, 1.0f, 0.0f, 4000.0f}, \
+      {20.0f, 1.0f, 0.0f, 4000.0f}, {20.0f, 1.0f, 0.0f, 4000.0f} }, \
+    { {20.0f, 1.0f, 0.0f, 4000.0f}, {20.0f, 1.0f, 0.0f, 4000.0f}, \
+      {20.0f, 1.0f, 0.0f, 4000.0f}, {20.0f, 1.0f, 0.0f, 4000.0f} }, \
+    { {20.0f, 1.0f, 0.0f, 4000.0f}, {20.0f, 1.0f, 0.0f, 4000.0f}, \
+      {20.0f, 1.0f, 0.0f, 4000.0f}, {20.0f, 1.0f, 0.0f, 4000.0f} }, \
+    { {20.0f, 1.0f, 0.0f, 4000.0f}, {20.0f, 1.0f, 0.0f, 4000.0f}, \
+      {20.0f, 1.0f, 0.0f, 4000.0f}, {20.0f, 1.0f, 0.0f, 4000.0f} }  \
 }
 
 #define DUCT_SPEED_FF_GAIN_DEFAULT                      (0.5f)

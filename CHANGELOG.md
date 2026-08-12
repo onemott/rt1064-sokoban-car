@@ -1,4 +1,21 @@
 # Changelog
+
+## KEY4 单次 90 度主动转向调试 - 2026-08-12
+
+### Changed
+
+- 启用 `PID_TUNING_MODE_CHASSIS_ANGLE` 独占调试模式；上电锁存当前航向，按一次 `KEY4` 将 TURN 目标角增加 90 度。
+- 关闭与 PID 独占模式互斥的车体直线偏置校正入口；该调试固件不执行平移、发车或求解流程。
+- PWA 与当前报警屏模式互斥，因此保持 PWA 关闭；按键后通过现有门控日志查看目标角、实际角与误差。
+- 本次 90 度步进值由用户明确给定，按参数例外规则提交。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：KEY4 每次只将绝对目标航向增加 90 度，角度按现有 `pid_tuning_wrap_angle_deg()` 归一化。
+- [x] **helper 选档正确**：复用 `PID_TUNING_MODE_CHASSIS_ANGLE` 和 TURN 模式，不涉及 profile、bucket 或车体方向 helper。
+- [x] **global 残留**：上电以当前 `current_angle` 初始化目标；每次按键只更新同一 TURN 目标，不新增跨任务 global。
+- [x] **流程/结构 5 路对称**：沿用现有 PID 独占入口和 KEY4 统一处理；正常发车、求解、HOLD 和位置环均不进入本调试流程。
+
 ## M 法改为原始 2ms 单拍反馈 - 2026-08-12
 
 ### Changed
