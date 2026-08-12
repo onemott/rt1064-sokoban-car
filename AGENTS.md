@@ -209,9 +209,9 @@ Keil target define、旧注释、旧提交或 `motion_model.h/.c` 的历史位�
   Keil target options or local headers.
 - M/T method boundaries preserve the DIR_1024 physical speeds by scaling with
   actual count/rev and `PID_dT`. Current QUAD_4096 values are T <= 5.12,
-  fusion 5.12..30.72, and M >= 30.72 pulse/2ms. M uses a rolling 8ms window
-  refreshed every 2ms; reversal drops old-direction samples and retains the
-  first reverse sample. Rebuilding the T baseline does not clear the M window.
+  fusion 5.12..30.72, and M >= 30.72 pulse/2ms. M uses the current raw 2ms
+  encoder delta with no rolling average. Reversal rebuilds only the T baseline,
+  so the current reverse M sample remains available to the speed loop.
 - Changing encoder resolution changes pulse-domain PID error magnitude. PID
   gains remain user-tuned parameters and must not be changed by an agent unless
   explicitly authorized under the parameter exception rule.
@@ -233,6 +233,11 @@ Keil target define、旧注释、旧提交或 `motion_model.h/.c` 的历史位�
   setpoint-bias table entries are zero, and `SPEED_SETPOINT_BIAS_ENABLED=0`.
 - PWA keeps its physical cadence: 2ms sampling into a 20-slot ring, 20ms
   parameter polling/sending, and 500ms send-failure backoff.
+- M feedback no longer has a separate multi-cycle window: low speed remains T,
+  the transition remains continuous T/M fusion, and high speed uses the raw
+  current-cycle M count. The 5.12/30.72 pulse/2ms boundaries remain unchanged:
+  M contributes zero weight at the lower boundary and its one-count error is
+  at most about 3.3% when the pure-M boundary is reached.
 
 ### 5.1 比赛时间表(更新于 2026-07-12)
 

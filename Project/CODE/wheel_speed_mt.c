@@ -28,10 +28,6 @@ typedef struct {
     int8 last_direction;
     uint8 capture_seen;
     uint8 have_baseline;
-    int16 m_window_samples[WHEEL_SPEED_MT_M_WINDOW_CYCLES];
-    int32 m_window_pulse_sum;
-    uint8 m_window_index;
-    uint8 m_window_cycle_count;
 } wheel_speed_mt_runtime_t;
 
 /* Logical order must remain LF/RF/LB/RB, matching the speed-loop globals. */
@@ -88,38 +84,6 @@ static float wheel_speed_mt_abs(float value)
     return (value < 0.0f) ? -value : value;
 }
 
-static void wheel_speed_mt_reset_m_window(wheel_speed_mt_runtime_t *runtime,
-                                          wheel_speed_mt_snapshot_t *snapshot)
-{
-    uint8 i;
-
-    runtime->m_window_pulse_sum = 0;
-    runtime->m_window_index = 0u;
-    runtime->m_window_cycle_count = 0u;
-    for (i = 0u; i < WHEEL_SPEED_MT_M_WINDOW_CYCLES; ++i) {
-        runtime->m_window_samples[i] = 0;
-    }
-    snapshot->m_pulse_window_cycle = 0.0f;
-}
-
-static void wheel_speed_mt_push_m_sample(wheel_speed_mt_runtime_t *runtime,
-                                         wheel_speed_mt_snapshot_t *snapshot,
-                                         int16 logical_delta)
-{
-    if (runtime->m_window_cycle_count == WHEEL_SPEED_MT_M_WINDOW_CYCLES) {
-        runtime->m_window_pulse_sum -= runtime->m_window_samples[runtime->m_window_index];
-    } else {
-        runtime->m_window_cycle_count++;
-    }
-    runtime->m_window_samples[runtime->m_window_index] = logical_delta;
-    runtime->m_window_pulse_sum += logical_delta;
-    runtime->m_window_index = (uint8)((runtime->m_window_index + 1u) %
-                                      WHEEL_SPEED_MT_M_WINDOW_CYCLES);
-    snapshot->m_pulse_window_cycle =
-        (float)runtime->m_window_pulse_sum /
-        (float)runtime->m_window_cycle_count;
-}
-
 static void wheel_speed_mt_zero_estimate(wheel_speed_mt_snapshot_t *snapshot,
                                          wheel_speed_mt_state_t state,
                                          uint8 stale)
@@ -137,7 +101,7 @@ static void wheel_speed_mt_zero_estimate(wheel_speed_mt_snapshot_t *snapshot,
 
 static void wheel_speed_mt_select_feedback(wheel_speed_mt_snapshot_t *snapshot)
 {
-    const float m_speed = snapshot->m_pulse_window_cycle;
+    const float m_speed = (float)snapshot->m_pulse_cycle;
     float t_speed = snapshot->equivalent_pulse_cycle;
     float speed_magnitude;
     float m_weight;
@@ -259,7 +223,6 @@ void wheel_speed_mt_reset(void)
         runtime->capture_seen = 0u;
         runtime->have_baseline = 0u;
         snapshot->m_pulse_cycle = 0;
-        wheel_speed_mt_reset_m_window(runtime, snapshot);
         snapshot->age_ticks = 0u;
         wheel_speed_mt_zero_estimate(snapshot, WHEEL_SPEED_MT_WAIT_EDGE, 0u);
         snapshot->selected_pulse_cycle = 0.0f;
@@ -380,9 +343,6 @@ static void wheel_speed_mt_sample_one(uint8 wheel,
     *m_pulse_cycle = logical_delta;
     snapshot->m_pulse_cycle = logical_delta;
 
-    /* Keep raw delta for odometry; use a rolling 8ms average for M feedback. */
-    wheel_speed_mt_push_m_sample(runtime, snapshot, logical_delta);
-
 #if ENCODER_MODE_QUAD
     {
         int16 raw_after_capture = (int16)(uint16)(raw_count - captured_count);
@@ -410,12 +370,9 @@ static void wheel_speed_mt_sample_one(uint8 wheel,
 
     if ((logical_delta != 0) && (runtime->last_direction != 0) &&
         (wheel_speed_mt_sign(logical_delta) != runtime->last_direction)) {
-        /* Drop old-direction M samples, then retain this first reverse sample. */
+        /* Rebuild only the T baseline; this cycle's reverse M sample remains valid. */
         runtime->have_baseline = 0u;
         runtime->last_direction = 0;
-        wheel_speed_mt_reset_m_window(runtime, snapshot);
-        wheel_speed_mt_push_m_sample(runtime, snapshot, logical_delta);
-        /* Rebuilding the T baseline must not clear m_pulse_window_cycle. */
         wheel_speed_mt_zero_estimate(snapshot, WHEEL_SPEED_MT_TRACKING, 0u);
     }
 
@@ -531,10 +488,9 @@ static void wheel_speed_mt_status(void)
 
     for (wheel = 0u; wheel < WHEEL_SPEED_MT_WHEEL_COUNT; ++wheel) {
         if (wheel_speed_mt_get((wheel_speed_mt_wheel_t)wheel, &snapshot)) {
-            rt_kprintf("[WHEEL_MT] %s %-5s %-4s Mavg=%.3f raw=%d T=%.3f OUT=%.3f wm=%.2f MT=%ld/%lu v=%.4f age=%lu\n",
+            rt_kprintf("[WHEEL_MT] %s %-5s %-4s M=%d T=%.3f OUT=%.3f wm=%.2f MT=%ld/%lu v=%.4f age=%lu\n",
                        names[wheel], wheel_speed_mt_state_name(snapshot.state),
                        wheel_speed_mt_method_name(snapshot.method),
-                       snapshot.m_pulse_window_cycle,
                        (int)snapshot.m_pulse_cycle,
                        snapshot.t_pulse_cycle,
                        snapshot.selected_pulse_cycle,

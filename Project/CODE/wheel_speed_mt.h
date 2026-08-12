@@ -27,7 +27,6 @@ typedef enum {
 
 typedef struct {
     int16  m_pulse_cycle;
-    float  m_pulse_window_cycle;
     int32  mt_pulse_count;
     uint32 elapsed_ticks;
     uint32 age_ticks;
@@ -59,7 +58,6 @@ typedef struct {
 #define WHEEL_SPEED_M_ONLY_MIN_PULSE_CYCLE \
     (WHEEL_SPEED_M_ONLY_MIN_DIR_1024_PULSE_CYCLE * \
      ENCODER_COUNT_SCALE_FROM_DIR_1024 * WHEEL_SPEED_MT_CONTROL_PERIOD_SCALE_FROM_5MS)
-#define WHEEL_SPEED_MT_M_WINDOW_CYCLES (4u) /* 4 x 2ms = 8ms, refreshed every 2ms. */
 #define WHEEL_SPEED_MT_STALE_MS (100u)
 
 void   wheel_speed_mt_init(void);

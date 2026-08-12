@@ -30,14 +30,17 @@ class ControlTimingContractTests(unittest.TestCase):
         self.assertIn("#define IMU_GYRO_SAMPLE_US                         (1000u)", imu)
         self.assertIn("#define IMU_GYRO_SAMPLE_DT_S                       (0.001f)", imu)
 
-    def test_mt_window_and_thresholds_follow_control_period(self) -> None:
+    def test_mt_uses_raw_cycle_and_thresholds_follow_control_period(self) -> None:
         header = source("Project/CODE/wheel_speed_mt.h")
+        implementation = source("Project/CODE/wheel_speed_mt.c")
 
-        self.assertIn("#define WHEEL_SPEED_MT_M_WINDOW_CYCLES (4u)", header)
         self.assertIn("WHEEL_SPEED_MT_CONTROL_PERIOD_SCALE_FROM_5MS (PID_dT / 0.005f)", header)
         self.assertIn("ENCODER_COUNT_SCALE_FROM_DIR_1024 * WHEEL_SPEED_MT_CONTROL_PERIOD_SCALE_FROM_5MS", header)
+        self.assertIn("const float m_speed = (float)snapshot->m_pulse_cycle;", implementation)
+        self.assertNotIn("m_window", header + implementation)
+        self.assertNotIn("m_pulse_window_cycle", header + implementation)
 
-    def test_mt_reversal_keeps_first_reverse_m_sample(self) -> None:
+    def test_mt_reversal_keeps_current_reverse_m_sample(self) -> None:
         mt = source("Project/CODE/wheel_speed_mt.c")
         reversal = re.search(
             r"if \(\(logical_delta != 0\).*?\n\s*}\n\n\s*if \(capture_changed\)",
@@ -47,13 +50,11 @@ class ControlTimingContractTests(unittest.TestCase):
 
         self.assertIsNotNone(reversal)
         block = reversal.group(0)
-        reset = block.index("wheel_speed_mt_reset_m_window")
-        keep_reverse = block.index("wheel_speed_mt_push_m_sample", reset)
-        rebuild_t = block.index("wheel_speed_mt_zero_estimate", keep_reverse)
-        self.assertLess(reset, keep_reverse)
-        self.assertLess(keep_reverse, rebuild_t)
+        self.assertIn("wheel_speed_mt_zero_estimate", block)
+        self.assertNotIn("m_pulse_cycle = 0", block)
+        self.assertNotIn("m_window", block)
 
-    def test_t_baseline_reset_does_not_clear_m_window(self) -> None:
+    def test_t_baseline_reset_does_not_clear_current_m_sample(self) -> None:
         mt = source("Project/CODE/wheel_speed_mt.c")
         zero_estimate = re.search(
             r"static void wheel_speed_mt_zero_estimate\(.*?\n}\n",
@@ -62,8 +63,7 @@ class ControlTimingContractTests(unittest.TestCase):
         )
 
         self.assertIsNotNone(zero_estimate)
-        self.assertNotIn("m_pulse_window_cycle", zero_estimate.group(0))
-        self.assertNotIn("wheel_speed_mt_reset_m_window", zero_estimate.group(0))
+        self.assertNotIn("m_pulse_cycle", zero_estimate.group(0))
 
     def test_conservative_parameters_and_zero_direction_biases(self) -> None:
         defaults = source("Project/CODE/motion_parameter_defaults.h")
