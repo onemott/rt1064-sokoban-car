@@ -1,5 +1,63 @@
 # Changelog
 
+## Restore the Semantic recognition candidate chain - 2026-08-13
+
+### Fixed
+
+- Removed the small-state observation-station cover DP added in `2665dff`.
+  That shortcut selected geometrically adjacent stations directly and bypassed
+  the established observation candidate generator, camera-facing preferences,
+  approach-path checks, support/corridor penalties, and common ranking chain.
+- Restored every pending Semantic box and target to
+  `find_best_observation_plan_for_target()` and
+  `find_best_observation_path()`. The fix is based only on current semantic
+  state and geometry; it contains no map identity, fixed coordinate, recorded
+  path, or expected recognition result.
+- Added a source guard that prevents future Semantic observation planning from
+  bypassing the established candidate chain. The Phase 1 committed-observation
+  replay-order fix from `2665dff` remains active.
+- Added the user-provided `map_57` and `map_58` registry inputs. The complete
+  59-map registry is unique and matches the current user map source.
+
+### Unchanged
+
+- Classic bounded-route and exact active-task optimizations from `2665dff`,
+  including the `map_56` route behavior, remain in place.
+- Recognition thresholds, camera/model protocol, closure and retry semantics,
+  motion/PID/profile parameters, bomb logic, and the common physical executor
+  are unchanged.
+
+### Verification
+
+- Host policy/transaction tests: 12/12 C++ and 1/1 C passed; applicable source
+  guards: 10/10 passed, including scheduler neutrality, observation candidate
+  chaining, observation capture order, bomb/planning transactions, task spans,
+  cache lifecycle, Classic progress, and truthful completion wiring.
+- Python contracts: 125/125 passed. The control-timing contract was synchronized
+  with the already committed user-owned DUCT speed PID, directional bias, and
+  position feedforward values by checking NORMAL and DUCT separately;
+  production parameters were not changed by this recognition fix.
+- ARMCLANG V6.24 full rebuild: `Code=565028`, `RO-data=46468`,
+  `RW-data=1100`, `ZI-data=8926644`, 0 errors and 0 warnings. AXF SHA-256 is
+  `62B1E530D5C728383610364802BB3FBCACDCE481BBCD420688F43CE8D74BC3E5`.
+- Keil download reported `Erase Done`, `Programming Done`, and
+  `Application running`. COM12 was still owned by another process, so no SDBG
+  replay or real-camera recognition result is claimed here. The additional
+  registry sample was selected once as `map_42` and was not rerolled.
+
+### Commit 4-item check
+
+- [x] Decision values: the shortcut decision path was removed; restored
+  decisions use only current runtime semantic state, geometry, and sensor
+  results through the existing general candidate/ranking chain.
+- [x] Helper selection: all observations again use the established candidate
+  and path helpers; Classic and Bomb helpers are unchanged.
+- [x] Global residue: no global or cross-thread state was added; the removed DP
+  buffers and first-station state no longer exist.
+- [x] Flow symmetry: boxes and targets, reachable and blocked candidates, and
+  all Semantic map sizes use the same observation pipeline; Classic, Semantic,
+  and Bomb still share the common executor.
+
 ## Optimize bounded routes and semantic observation coverage - 2026-08-13
 
 ### Changed
