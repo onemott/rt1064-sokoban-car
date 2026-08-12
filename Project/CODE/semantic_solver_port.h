@@ -256,7 +256,7 @@
 // existing exact pair-cost matrix + Hungarian assignment + remainder
 // feasibility guard; switch to complete joint sequencing for the small tail.
 // This is a uniform runtime-input budget shared by physical runs and SDBG.
-#define CLASSIC_JOINT_EXACT_MAX_ACTIVE 3
+#define CLASSIC_JOINT_EXACT_MAX_ACTIVE 4
 
 // The legacy fast-cost helper below is not a decision gate and must not be
 // reintroduced as one.

@@ -1,5 +1,47 @@
 # Changelog
 
+## Optimize bounded routes and semantic observation coverage - 2026-08-13
+
+### Changed
+
+- Added a map-neutral exact observation-station cover search for Semantic states
+  with 2 through 12 pending objects. Allocation failure and larger states retain
+  the existing observation fallback.
+- Extended Classic bounded lookahead to every state above the exact-search
+  budget and raised the uniform exact tail budget from three to four tasks.
+- Updated the corrected `map_55` registry input and added `map_56`.
+
+### Fixed
+
+- Captured a committed Phase 1 identification before interleaved movement, so
+  replay evidence preserves the legal adjacent observation endpoint.
+
+### Verification
+
+- Host tests: 12/12 passed; applicable source guards: 9/9 passed.
+- ARMCLANG V6.24 full rebuild: `Code=567572`, `RO-data=45988`,
+  `RW-data=1100`, `ZI-data=8926644`, 0 errors and 0 warnings.
+- Final COM12 SDBG fixed-order registry run: 54/57 solved; the existing failures
+  remained maps 21, 32, and 48. All 57 captures had zero observation-pose
+  violations, zero car/box overlap, and zero truncation. Map 48 passed alone
+  after a cold restart.
+- Corrected `map_55` solved in 62 grid-distance units with the required bomb
+  push/explosion; `map_56` solved in 43. The latter is not claimed globally
+  optimal.
+
+### Commit 4-item check
+
+- [x] Decision values: all rankings use current runtime geometry, pending state,
+  and uniform task-count budgets; no map identity, coordinate fixture, or
+  expected path enters production decisions.
+- [x] Helper selection: station reachability uses the existing identification
+  obstacle builder and BFS; Classic continues through the existing exact and
+  bounded route helpers.
+- [x] Global residue: temporary DP buffers are freed on every exit, allocation
+  failure falls back, and the replay capture adds no persistent motion state.
+- [x] Flow symmetry: Semantic replans after the selected first station, while
+  Classic, Semantic, and Bomb still share the common physical executor.
+
 ## Port move-rotate observation approach from main - 2026-08-12
 
 ### Added
