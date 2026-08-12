@@ -1,5 +1,25 @@
 # Changelog
 
+## KEY4 turn tuning heading-integration startup fix - 2026-08-12
+
+### Fixed
+
+- Fixed `PID_TUNING_MODE_CHASSIS_ANGLE` enabling the angle PID without enabling
+  `current_angle_start_flag`. The IMU thread previously restored both
+  `current_angle` and `AngleSetpoint` to the default heading, so KEY4 only caused
+  a brief twitch.
+- The CHASSIS_ANGLE bootstrap now waits for a ready heading source, then atomically
+  enables integration, captures the current heading, enters TURN mode, clears the
+  old output, and enables the angle loop. A not-ready source leaves bootstrap
+  pending so the next control tick retries safely.
+
+### Commit 4-item check
+
+- [x] Decision values: the 90-degree step and all TURN parameters are unchanged.
+- [x] Helper selection: uses the existing heading-ready and TURN-mode helpers.
+- [x] Global residue: clears `SysAnglePID_out`; failed readiness does not latch bootstrap complete.
+- [x] Flow symmetry: only CHASSIS_ANGLE initialization changes; speed, position, normal task, and KEY4 routing remain unchanged.
+
 ## KEY4 单次 90 度主动转向调试 - 2026-08-12
 
 ### Changed

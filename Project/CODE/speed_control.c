@@ -563,10 +563,19 @@ static void pid_tuning_bootstrap_if_needed(void)
         pid_tuning_speed_step_apply_direction_to_pid();
         break;
     case PID_TUNING_MODE_CHASSIS_ANGLE:
-        s_pid_tuning_angle_target_deg = pid_tuning_wrap_angle_deg(current_angle);
-        AngleSetpoint = s_pid_tuning_angle_target_deg;
-        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_TURN);
-        SysAnglePID_flag = 1;
+        if (!motion_heading_source_ready()) {
+            return;
+        }
+        {
+            rt_base_t level = rt_hw_interrupt_disable();
+            current_angle_start_flag = 1;
+            s_pid_tuning_angle_target_deg = pid_tuning_wrap_angle_deg(current_angle);
+            AngleSetpoint = s_pid_tuning_angle_target_deg;
+            motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_TURN);
+            SysAnglePID_out = 0.0f;
+            SysAnglePID_flag = 1;
+            rt_hw_interrupt_enable(level);
+        }
         break;
     case PID_TUNING_MODE_WHEEL_POSITION:
         PID_Positional_Init(&s_pid_tuning_position_pid,

@@ -177,12 +177,13 @@
 #define DUCT_ANGLE_PID_HOLD_DEADZONE_DEFAULT             (0.0f)
 
 /* TURN angle loop defaults. */
-#define DUCT_ANGLE_PID_TURN_KP_DEFAULT                   (0.15f)
+#define DUCT_ANGLE_PID_TURN_KP_DEFAULT                   (0.35f)
 #define DUCT_ANGLE_PID_TURN_KI_DEFAULT                   (0.0f)
 #define DUCT_ANGLE_PID_TURN_KD_DEFAULT                   (0.25f)
 #define DUCT_ANGLE_PID_TURN_MAXI_DEFAULT                 (0.0f)
-#define DUCT_ANGLE_PID_TURN_MAXO_DEFAULT                 (4.0f)
+#define DUCT_ANGLE_PID_TURN_MAXO_DEFAULT                 (18.0f)
 #define DUCT_ANGLE_PID_TURN_DEADZONE_DEFAULT             (0.20f)
+
 #define DUCT_ANGLE_PID_TURN_FINE_KP_DEFAULT              (0.20f)
 #define DUCT_ANGLE_PID_TURN_FINE_KI_DEFAULT              (0.0005f)
 #define DUCT_ANGLE_PID_TURN_FINE_KD_DEFAULT              (0.40f)
