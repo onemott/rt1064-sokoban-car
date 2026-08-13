@@ -226,9 +226,9 @@
 /* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
 #define DUCT_MOTION_PROFILE_GRID_INITIALIZER                             \
 {                                                                       \
-    { {2.3f, 5.5f, 3.5f, 0.0f, JERK_ACC(2.3f, 5.5f), 1.5*JERK_DEC(2.3f, 3.5f)}, \
+    { {2.3f, 6.0f, 4.5f, 0.0f, JERK_ACC(2.3f, 6.0f), 1.5*JERK_DEC(2.3f, 4.5f)}, \
       {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 1.0*JERK_DEC(2.2f, 3.0f)} },  /* NORMAL: FWD_BACK, LATERAL */ \
-    { {2.3f, 5.0f, 3.5f, 0.0f, JERK_ACC(2.3f, 5.0f), 1.5*JERK_DEC(2.3f, 3.5f)}, \
+    { {2.3f, 6.0f, 4.5f, 0.0f, JERK_ACC(2.3f, 6.0f), 1.5*JERK_DEC(2.3f, 4.5f)}, \
       {2.2f, 4.0f, 3.0f, 0.0f, JERK_ACC(2.2f, 4.0f), 1.0*JERK_DEC(2.2f, 3.0f)} },  /* LONG: FWD_BACK, LATERAL */ \
     { {1.0f, 5.0f, 3.5f, 0.0f, JERK_ACC(1.0f, 5.0f), 1.5*JERK_DEC(1.0f, 3.5f)}, \
       {1.0f, 4.0f, 3.0f, 0.0f, JERK_ACC(1.0f, 4.0f), 1.0*JERK_DEC(1.0f, 3.0f)} }   /* SHORT: FWD_BACK, LATERAL */ \
