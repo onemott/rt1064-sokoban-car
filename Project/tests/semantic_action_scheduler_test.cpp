@@ -349,6 +349,15 @@ void test_optional_bomb_preserves_required_resources() {
            "a required blast may consume its required bomb");
 }
 
+void test_chain_bomb_requires_new_reachability() {
+    expect(semantic_chain_bomb_unlocks_reachability(false, true),
+           "a wall is required when removing it creates reachability");
+    expect(!semantic_chain_bomb_unlocks_reachability(true, true),
+           "a wall is not required when the box was already reachable");
+    expect(!semantic_chain_bomb_unlocks_reachability(false, false),
+           "a wall is not useful when removing it stays unreachable");
+}
+
 void test_preid_cardinality_ignores_consumed_targets() {
     expect(semantic_preid_remaining_cardinality_matches(2, 3, 1),
            "completed pairs do not block matching for the remaining boxes");
@@ -485,6 +494,7 @@ int main() {
     test_bomb_role_uses_complete_feasibility_and_gain();
     test_heuristic_cost_is_not_a_complete_solution_proof();
     test_optional_bomb_preserves_required_resources();
+    test_chain_bomb_requires_new_reachability();
     test_preid_cardinality_ignores_consumed_targets();
     test_single_remaining_pair_closure_requires_balanced_known_types();
     test_vehicle_total_and_gain_saturate();

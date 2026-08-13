@@ -193,6 +193,29 @@ if ($unblockScheduler -notmatch
     throw 'A reserved optional bomb is not released by candidate-specific complete-feasibility proof.'
 }
 
+$chainStart = $source.IndexOf('void SemanticSolver::eval_chain_for_box(')
+$chainEnd = $source.IndexOf(
+    'bool SemanticSolver::try_chain_bomb_unlock(',
+    $chainStart)
+if ($chainStart -lt 0 -or $chainEnd -le $chainStart) {
+    throw 'Unable to isolate chain-bomb feasibility evaluation.'
+}
+$chainBody = $source.Substring($chainStart, $chainEnd - $chainStart)
+if ($chainBody -notmatch 'semantic_chain_bomb_unlocks_reachability') {
+    throw 'Chain bombs may be marked essential without proving new reachability.'
+}
+
+$reachableBombCompare = [regex]::Match(
+    $source,
+    'if\s*\((?<guard>[\s\S]{0,180})try_observation_bomb_unblock\(plan\)\)\s*\{[\s\S]{0,180}bomb cost-reduction applied')
+if (-not $reachableBombCompare.Success) {
+    throw 'Unable to isolate reachable-observation complete bomb comparison.'
+}
+if ($reachableBombCompare.Groups['guard'].Value -match
+    'semantic_should_defer_bomb_for_observation') {
+    throw 'A local observation-distance gate can bypass complete observation-suffix bomb scoring.'
+}
+
 $observationPlanStart = $source.IndexOf(
     'bool SemanticSolver::plan_next_semantic_observation(')
 $observationPlanEnd = $source.IndexOf(

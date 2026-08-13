@@ -318,6 +318,12 @@ inline bool semantic_bomb_resource_allowed(SemanticActionKind kind,
             (!bomb_is_required_later || complete_after_use_proven));
 }
 
+inline bool semantic_chain_bomb_unlocks_reachability(
+    bool reachable_before,
+    bool reachable_after) {
+    return !reachable_before && reachable_after;
+}
+
 inline bool semantic_preid_remaining_cardinality_matches(
     int active_box_count,
     int total_target_count,

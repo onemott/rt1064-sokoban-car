@@ -3906,6 +3906,20 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
     point box_pos = boxes[box_idx].pos;
     if (box_pos.x < 0) return;
 
+    auto box_reaches_required_target = [&]() -> bool {
+        if (required_target.x >= 0) {
+            return solve_subtask_by_pos(box_pos, required_target).success;
+        }
+        for (int t = 0; t < target_count; ++t) {
+            if (solve_subtask_by_pos(box_pos, targets[t].pos).success) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const bool reachable_before = box_reaches_required_target();
+    if (reachable_before) return;
+
     // 閺€鍫曟肠 box ???1-5 濮濄儳娈?inner_wall 閸???
     // 2026-06-14 [chain-bomb-unlock-v2.1] ???5 濮濄儴顩???box A 濮濆鏀?wall (5,2) 鐠烘繄顬?4 + 娴ｆ瑩鍣?
     SimpleVector<point> wall_cands;
@@ -4017,21 +4031,7 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
         //   濮ｅ繒绮?1 ???solve_subtask (~閸戠姴宕?iters), ???~30K ??? ???depth=1 閸氬矂鍣???
         //   v2.1 閹峰懎绺???"20*19=380 ??? ???wall_cands 閺堫亪妾洪崚鍓佹畱閸嬪洩顔?
         //   鐎圭偤妾?wall_cands BFS ???5 濮濄儰绲?depth=2 閸撳秴鍑?clamp ??????, 娑撳秳绱伴悥鍡欏仮.
-        int pushable = 0;
-        if (required_target.x >= 0) {
-            SubtaskResult st_res =
-                solve_subtask_by_pos(boxes[box_idx].pos, required_target);
-            pushable = st_res.success ? 1 : 0;
-        } else {
-            for (int t = 0; t < target_count; ++t) {
-                SubtaskResult st_res =
-                    solve_subtask_by_pos(boxes[box_idx].pos, targets[t].pos);
-                if (st_res.success) {
-                    pushable = 1;
-                    break;
-                }
-            }
-        }
+        const bool reachable_after = box_reaches_required_target();
         // restore grid wall
         for (int i = 0; i < wall_used_n; ++i) {
             grid[wall_used[i].x][wall_used[i].y] = wall_orig[i];
@@ -4044,7 +4044,8 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
         }
         bomb_count = bomb_count_save;
         for (int b = 0; b < bomb_count; ++b) bombs[b] = bombs_save[b];
-        return pushable > 0;
+        return semantic_chain_bomb_unlocks_reachability(
+            reachable_before, reachable_after);
     };
 
     // 2026-06-15 [chain-bomb-unlock-v3.4] 閻椻晝鎮婇崣顖濇彧閹勬－闁偓 (depth=1 + depth=2 閸忓彉闊?
@@ -20375,8 +20376,7 @@ void SemanticSolver::solve_impl() {
                                       abs(plan.path[pi].y - plan.path[pi - 1].y);
                 }
             }
-            if (!semantic_should_defer_bomb_for_observation() &&
-                try_observation_bomb_unblock(plan)) {
+            if (try_observation_bomb_unblock(plan)) {
                 SDBG_LOG("[OBS-P1] bomb cost-reduction applied, replanning observation\n");
                 phase1_preid_skip_valid = false;
                 continue;
