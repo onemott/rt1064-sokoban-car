@@ -359,8 +359,8 @@ void motion_clear_segment_profile(void);
 //         单纯放宽死区会牺牲精度(短段 ±1.5cm), 不如让接近时降速.
 //   方案: 距离目标越近, KP/KD 越小. 软切换是控制论的正解, 比硬切 0 更优雅.
 //   阈值: 6cm 内 0.5x, 3cm 内 0.15x, 1.5cm 内 0.03x. 最后 0.6cm 由 deadband 兜底.
-//   效果: 1.5cm 内 KP=0.0066, err=0.5cm → P=0.33 cm/s, 5ms 移动 0.017cm, 远小于 ramp 7.5cm/s
-//         车以 0.3 cm/s "舔"进 0.707 tolerance, 位姿滞后 0.3cm 来得及收敛, 不擦边死锁.
+//   效果: 1.5cm 内 KP=0.0066, err=0.5cm → P=0.33 cm/s, 每拍移动 ≈ P × PID_dT ≈ 0.001cm,
+//         远小于 ramp 7.5cm/s. 车以 0.3 cm/s "舔"进 0.707 tolerance, 位姿滞后 0.3cm 来得及收敛, 不擦边死锁.
 
 // [P0-fix-2 2026-06-02] 短段 D 项增强
 //   背景: 短段 (9,2) 无 lockH/lockV 标记, angle 在 84-89° 持续 ±2° 抖.

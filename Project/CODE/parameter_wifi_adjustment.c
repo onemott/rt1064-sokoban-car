@@ -935,7 +935,7 @@ void pwa_thread_entry(void *parameter)
             }
         }
 
-        /* 示波器发送: 默认 20ms 一帧. 采样仍是 5ms, 发送降频避免 V1 TCP/WiFi-SPI 长跑压垮参数下行. */
+        /* 示波器发送: 默认 20ms 一帧. 采样按控制周期 (CONTROL_LOOP_PERIOD_MS), 发送降频避免 V1 TCP/WiFi-SPI 长跑压垮参数下行. */
         if (s_pwa_osc_backoff_left != 0u)
         {
             s_pwa_osc_backoff_left--;
