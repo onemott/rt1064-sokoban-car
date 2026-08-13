@@ -1377,7 +1377,7 @@ void main(void)
             ipsPhone_show(IPS_X_LEFT, IPS_LINE23, BLACK, " ");
         }
 
-        /* 四主动轮自适应测速反馈，单位 pulse/5ms。 */
+        /* Four-wheel adaptive speed feedback, in pulse/2ms. */
         ipsPhone_show(IPS_X_LEFT, IPS_LINE3, PINK,
                       "ENC %.2f/%.2f/%.2f/%.2f",
                       encoder_Left_F_speed, encoder_Right_F_speed,

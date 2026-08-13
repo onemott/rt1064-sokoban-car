@@ -974,7 +974,7 @@ void init_page12_summary(void)
 
 // ============================================================================
 // Page 13: 编码器监控 (2026-06-27 增, 配合 ENCODER_MODE_QUAD=1 切换硬件验证).
-//   显示 4 路主动轮 encoder 5ms 周期采样值 (单位 pulse/5ms, 符号 = 方向).
+//   显示 4 路主动轮 encoder 2ms 周期采样值 (单位 pulse/2ms, 符号 = 方向).
 //   方向字符: '>' 正 (前/正), '<' 负 (反), '.' 静止 (0)
 //   header 实时反映 ENCODER_MODE_QUAD 当前编译值 (QUAD 4x / DIR)
 //   只读 4 个 volatile 全局, 不改任何控制路径; 50ms 刷新 = 显示线程 tick.
@@ -991,9 +991,9 @@ void init_page13_encoder_monitor(void)
     // Header: mode + unit
     encoder_label_id[0] = ips200pro_label_create(0, 0, 220, 22);
 #if ENCODER_MODE_QUAD
-    ips200pro_label_printf(encoder_label_id[0], "Mode: QUAD 4x  unit:p/5ms");
+    ips200pro_label_printf(encoder_label_id[0], "Mode: QUAD 4x  unit:p/2ms");
 #else
-    ips200pro_label_printf(encoder_label_id[0], "Mode: DIR      unit:p/5ms");
+    ips200pro_label_printf(encoder_label_id[0], "Mode: DIR      unit:p/2ms");
 #endif
     ips200pro_set_color(encoder_label_id[0], COLOR_FOREGROUND, RGB565_WHITE);
     ips200pro_set_color(encoder_label_id[0], COLOR_BACKGROUND, RGB565_BLUE);

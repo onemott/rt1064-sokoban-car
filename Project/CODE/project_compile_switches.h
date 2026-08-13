@@ -54,11 +54,15 @@
 #error "ENCODER_MODE_QUAD 的唯一真源必须保留在 project_compile_switches.h。"
 #endif
 #if ENCODER_HARDWARE_VARIANT == ENCODER_HARDWARE_VARIANT_QUAD_4096
-#define ENCODER_MODE_QUAD  (1)
+#define ENCODER_MODE_QUAD        (1)
+#define ENCODER_COUNTS_PER_REV   (16384.0f)  /* 实际 QTIMER CNTR 每转计数 (4096 物理线 × 4x 解码) */
 #else
-#define ENCODER_MODE_QUAD  (0)
+#define ENCODER_MODE_QUAD        (0)
+#define ENCODER_COUNTS_PER_REV   (1024.0f)
 #endif
 
+/* 编码器计数缩放系数（相对 DIR_1024 基线），M/T 测速阈值换算依赖 (wheel_speed_mt.h)。 */
+#define ENCODER_COUNT_SCALE_FROM_DIR_1024    (ENCODER_COUNTS_PER_REV / 1024.0f)
 /* 物理段 profile 策略追踪。只用于板测，正式固件保持关闭。 */
 #ifdef MOTION_PROFILE_TRACE_ENABLED
 #error "MOTION_PROFILE_TRACE_ENABLED 的唯一真源必须保留在 project_compile_switches.h。"
@@ -582,17 +586,21 @@
 #error "至少必须启用一套 IMU。"
 #endif
 
-/* M/T 编码器测速总开关。
- *   1 = 自适应 M/T 测速作为速度反馈：低速用 T 法（边沿周期）、高速用 M 法
- *       （固定窗口计数）、中间连续融合（wheel_speed_mt.c select_feedback）。
- *       里程计仍累加真实整数脉冲。
- *   0 = 编译剔除 M/T 捕获通道设置、M/T 计算与快照，速度反馈回退纯 M 法脉冲
- *       （float 承载，数值与整数 M 法一致），运动行为等价旧固件。
+/* 四主动轮自适应 M/T 测速总开关。
+ *   0 = 仅按每个 2ms 控制周期的真实编码器脉冲使用 M 法反馈；不初始化时间捕获通道，
+ *       不编译 T 法、M/T 融合、快照及其专用计算。位置累计仍使用同一真实整数脉冲。
+ *   1 = 低速使用 T 法、高速使用 M 法、中间连续融合；控制周期保持 2ms。
+ *
+ * 这是结构性测速路径开关，不修改控制周期、PID 或运动参数。
  */
 #ifdef WHEEL_SPEED_MT_ENABLED
-#error "WHEEL_SPEED_MT_ENABLED 唯一真源必须保留在 project_compile_switches.h。"
+#error "WHEEL_SPEED_MT_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define WHEEL_SPEED_MT_ENABLED  (0)
+#define WHEEL_SPEED_MT_ENABLED  (1)
+
+#if (WHEEL_SPEED_MT_ENABLED != 0) && (WHEEL_SPEED_MT_ENABLED != 1)
+#error "WHEEL_SPEED_MT_ENABLED 只支持 0 或 1。"
+#endif
 
 /* 日志总开关 (下沉自 My_all_headfile.h, 让底层模块也能统一走 LOG_I):
  *   1 = LOG_I(...) 展开为 rt_kprintf(...), 正常输出;

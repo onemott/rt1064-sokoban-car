@@ -6,7 +6,7 @@
 
 一、系统概述
   本系统通过 WiFi SPI 模块连接逐飞助手上位机, 提供:
-    1. 示波器: 实时上传速度/全局位移波形 (8 通道, 5ms 采样, 默认 20ms 一帧 50Hz 发送)
+    1. 示波器: 实时上传速度/全局位移波形 (8 通道, 2ms 采样, 默认 20ms 一帧 50Hz 发送)
     2. 参数调节: 上位机下发参数, 在线修改小车 PID / 速度偏置 /
        运动 profile / 位置环 / 角度环 / 发车距离等 (8 通道: 前 7 调参 + 第 8 切换组合)
     3. IPS200PRO 调参页: 屏幕实时显示当前组合的 7 个参数名 + 当前值
@@ -53,8 +53,8 @@
   4. IPS200PRO 显示: display_enabled 由拨码开关 SWITCH2 决定 (main.c)
 
 
-三、架构 (5ms 中断采样 + 独立显示线程)
-  采样: PIT_CH0 5ms 中断里 pwa_osc_sample() 采 8 通道存 ring buffer[8]
+三、架构 (2ms 中断采样 + 独立显示线程)
+  采样: PIT_CH0 2ms 中断里 pwa_osc_sample() 采 8 通道存 ring buffer[20]
     - Target/encoder 同属 PIT_CH0 上下文, 同拍配对, 无假相位差
     - 满则丢最旧帧、保留最新采样, 避免发送慢于采样时上位机长期显示旧帧
     - 所有通道发出前过滤 NaN/Inf/极端值, 避免速度 PID 异常值卡住上位机解析
@@ -62,7 +62,7 @@
 
   PWA 主线程 (优先级 15):
     - 20ms polling: seekfree_assistant_debug_param_analysis (参数接收, V1 帧)
-    - 20ms 发送: pwa_oscilloscope_send (从 5ms ring 取一帧发送, 默认 50Hz)
+    - 20ms 发送: pwa_oscilloscope_send (从 2ms ring 取一帧发送, 默认 50Hz)
     - 参数轮询发生时先收参数、再发示波器, 优先主动拉取 WiFi-SPI 下行
     - PWA 使用 WiFi-SPI 短超时回调: 允许丢示波器帧/跳过本次轮询, 不允许长时间卡住 pwa 线程
     - 连续示波器发送失败会短暂退避, 优先保住参数接收
@@ -77,8 +77,8 @@
     PWA_OSC_LAYOUT_DEFAULT / ANGLE_PID / SPEED_STEP_SUMMARY / SPEED_STEP_SINGLE / IMU_RAW
 
   默认速度/全局位移布局 (PWA_OSC_LAYOUT_DEFAULT):
-    ch0: |planner 等效 LF target| (按当前段方向经单轮反解/四向补偿, 脉冲/5ms)
-    ch1: |左前轮实测速度| (脉冲/5ms)
+    ch0: |planner 等效 LF target| (按当前段方向经单轮反解/四向补偿, 脉冲/2ms)
+    ch1: |左前轮实测速度| (脉冲/2ms)
     ch2: |右前轮实测速度|
     ch3: |左后轮实测速度|
     ch4: |右后轮实测速度|
@@ -101,7 +101,7 @@
         KEY1/KEY3 选发车方向后按 KEY5 发车.
 
   速度阶跃汇总布局 (PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY):
-    ch0: |common speed target| (pulse/5ms)
+    ch0: |common speed target| (pulse/2ms)
     ch1: |LF feedback|
     ch2: |RF feedback|
     ch3: |LB feedback|
@@ -114,8 +114,8 @@
         避免前后/左右平移时四轮目标符号不同影响宏观对比.
 
   速度阶跃单轮布局 (PWA_OSC_LAYOUT_SPEED_STEP_SINGLE):
-    ch0: selected wheel target (actual signed pulse/5ms)
-    ch1: selected wheel feedback (actual signed pulse/5ms)
+    ch0: selected wheel target (actual signed pulse/2ms)
+    ch1: selected wheel feedback (actual signed pulse/2ms)
     ch2: selected wheel error
     ch3: selected wheel PID out
     ch4: wheel id (0=LF, 1=RF, 2=LB, 3=RB)
@@ -142,7 +142,7 @@
         ACCEL_ODOM_ENABLED=0 时, 加速度里程计状态/API/PWA 读取/定位复位调用均不编译,
         IMU PIT 不读取加速度计, ch6/ch7 由 snapshot 零初始化保持为 0.
 
-  默认示波器布局 (5ms 采样, 默认 20ms 一帧发送):
+  默认示波器布局 (2ms 采样, 默认 20ms 一帧发送):
     ch0 Target  ╭──────╮           ← 理论目标速度 (限 jerk S 曲线)
     ch1 LF      ┌──────┐           ← 4 轮实际速度应跟随 Target
     ch2 RF      ┌──────┐           ← 调 PID 时看跟随度
@@ -300,7 +300,7 @@
     ch7 = (保留未用)
     注: 写入后调 duct_fan_refresh(), 改的是当前生效档则立即 pwm_duty 生效,
         改的是其他档只更新表 (切档时 duct_fan_set_bucket 读新值).
-        档位联动: 5ms ISR duct_fan_update 轮询 g_motion_profile_bucket 变化.
+        档位联动: 2ms ISR duct_fan_update 轮询 g_motion_profile_bucket 变化.
         电调协议: 50Hz PWM, 脉宽 900-2100us (中位 1500us, 900=最小油门 2100=最大).
         边界保护: 边界限制 900-2100us (电调协议) + 最大限幅 90%油门=1980us
                   (DUCT_FAN_THROTTLE_LIMIT_PCT, 保护风扇防止满载, 改宏调整).
@@ -479,13 +479,13 @@
      - 所有动力学 combo 只写标题所示编译期参数组合的 active RAM; KEY2 仅控制风扇硬件,
        不保存、载入或切换 NORMAL/DUCT 参数。要调另一组必须修改头文件选择宏、全量构建
        nor_sdram_zf_dtcm_v6 并重新刷入
-     - 当前方向 PID / 当前方向 bias / 当前方向 max_out: 写入后调用 speed_pid_apply_direction(), 5ms 速度环下一拍生效
+     - 当前方向 PID / 当前方向 bias / 当前方向 max_out: 写入后调用 speed_pid_apply_direction(), 2ms 速度环下一拍生效
      - 非当前方向 PID / bias / max_out: 写入表后保存, 切到对应方向时生效
      - profile 速度/加减速/jerk: 在 move_to_position_internal 段入口生成一次 MotionSCurvePlan,
        PWA 修改 active RAM 后从下一运动段生效，当前段保持同一条曲线
      - start_zone: 只影响下一次第一次发车距离, 已经开始的发车动作不会回头改距离
      - 涵道风扇: 写入后 duct_fan_refresh(), 当前档且已武装时立即刷新 PWM; 未武装或非当前档只更新表
-     - 位置环 PD/死区/taper: move_to_position_internal 每个 20ms 外环重新读取, 当前运动段下一外环可生效
+     - 位置环 PD/死区/taper: move_to_position_internal 每个 10ms 外环重新读取, 当前运动段下一外环可生效
   4. g_profile_grid 原 const 已去除 (支持在线改), 功能不变
   5. START_ZONE_DISTANCE_CM_FIRST 仍是第一次发车距离的上电默认值
      PWA 开启时复制到运行时变量 g_pwa_start_zone_distance_cm_first; 上位机 sZ 改的是 RAM, 断电丢失
@@ -501,9 +501,9 @@
      (要单独调某轮需改 pwa_apply_param case 0-3 代码)
   3. combo 0-3 写入后立即 speed_pid_apply_direction(): PID 参数实时生效
   4. combo 4-7 与 27-29 的 profile 不自动生效: 写入全局变量, 下次运动规划时使用
-  5. 偏置单位: 脉冲/5ms, 与 encoder 反馈同单位 (不是百分比), 一般 ±10 以内;
+  5. 偏置单位: 脉冲/2ms, 与 encoder 反馈同单位 (不是百分比), 一般 ±10 以内;
      偏置按目标符号调幅值, 不是直接加到带符号 Target 上
-  6. 采样: 5ms PIT_CH0 中断采样 + ring buffer[8] + 默认 20ms 线程发送 (50Hz);
+  6. 采样: 2ms PIT_CH0 中断采样 + ring buffer[20] + 默认 20ms 线程发送 (50Hz);
      发送慢于采样时丢最旧帧保最新, 并过滤 NaN/Inf/极端值, 防上位机示波器卡在坏帧/旧帧
   7. PWA 诊断: shell 执行 pwa_status 可看 pwa 阶段、心跳、参数更新、示波器尝试/成功/失败/退避、
      ring sample/drop_old/empty/sanitize/used/max 与 WiFi-SPI 短超时/忙跳过计数
@@ -525,7 +525,7 @@
   - seekfree_assistant_interface.c : 传输层 (WIFI_SPI 回调挂载)
   - zf_device_wifi_spi.c         : WIFI_SPI 驱动 (send_buffer/read_buffer + RX 诊断辅助函数)
   - zf_device_ips200pro.c        : IPS200PRO 屏幕 (label_printf/page_create/set_direction)
-  - isr.c                        : PIT_CH0 5ms 中断 (pwa_osc_sample)
+  - isr.c                        : PIT_CH0 2ms 中断 (pwa_osc_sample)
   - WIFI_SPI.c                   : wifi_spi_demo (PWA=1 创建 pwa 线程 + TCP 连接)
 
 十五、平移起步静摩擦 PWM 前馈 (speed-static-ff)

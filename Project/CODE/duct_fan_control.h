@@ -34,7 +34,7 @@
  *
  *   档位联动:
  *     3 档 (NORMAL/LONG/SHORT) × 左右 2 路 = 6 个脉宽值, 存 g_duct_fan_pulse_us.
- *     duct_fan_update() 在 5ms ISR 轮询 g_motion_profile_bucket, 变化则 set_bucket
+ *     duct_fan_update() 在 2ms ISR 轮询 g_motion_profile_bucket, 变化则 set_bucket
  *     (仅武装时联动). 思路: LONG 高速大脉宽; SHORT 精修小脉宽.
  *
  *   关闭接口:
@@ -122,7 +122,7 @@ extern float g_duct_fan_pulse_us[3][2];
  *   duct_fan_toggle: 切换武装状态. 返回 1=已武装(转), 0=已解除(停).
  *   duct_fan_is_armed: 查询武装状态 (1=转, 0=停).
  *   duct_fan_set_bucket: 按档位查表设左右脉宽 (armed 时才输出).
- *   duct_fan_update: 5ms ISR 轮询 g_motion_profile_bucket, 变化则 set_bucket.
+ *   duct_fan_update: 2ms ISR 轮询 g_motion_profile_bucket, 变化则 set_bucket.
  *   duct_fan_refresh: 按当前档位重刷脉宽 (PWA 改表后调用).
  *   duct_fan_get_current_bucket: 返回当前生效档位 (PWA 显示用).
  *   duct_fan_off: 强制解除武装 + 停转 (急停用). */

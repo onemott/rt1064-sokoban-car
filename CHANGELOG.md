@@ -1,5 +1,4 @@
 # Changelog
-
 ## 编码器硬件变体一键切换 (ENCODER_HARDWARE_VARIANT) - 2026-08-11
 
 ### Added
@@ -90,6 +89,365 @@
 - [x] **流程/结构对称**：四轮统一经过同一采样、选法和反馈流程；控制周期、PID 调用顺序及里程更新位置不变。
 
 ## 到位穿越过冲（overshoot）实验 - 2026-08-10
+
+# Changelog
+
+## Enable four-direction movement debug mode - 2026-08-12
+
+### Changed
+
+- Enabled `OMNI_DIRECTION_EXPERIMENT_ENABLED` while keeping PID tuning disabled,
+  position-sequence debug disabled, and body straight-bias correction enabled.
+- KEY1 selects BACK, KEY3 selects FWD, and no KEY1/KEY3 selection uses SWITCH3
+  HIGH for LEFT or LOW for RIGHT; KEY5 executes one 200 cm closed-loop move.
+- The experiment reuses the formal profile, position loop, HOLD angle loop,
+  direction-specific wheel PID, PoseObserver, and body-correction path.
+
+### Commit 4-item check
+
+- [x] Decision values: BACK/FWD/LEFT/RIGHT map to body (-fwd/+fwd/+left/-left), each using the existing 200 cm configured distance.
+- [x] Helper selection: each direction selects its matching speed-PID row and the existing NORMAL/SHORT profile bucket logic.
+- [x] Global residue: `g_depart_direction` is consumed and cleared before every KEY5 move; SWITCH3 remains the fallback.
+- [x] Flow symmetry: all four directions use one common prepare, HOLD capture, move, cleanup, and result path.
+
+## Restore normal departure mode - 2026-08-12
+
+### Changed
+
+- Restored `PID_TUNING_SELECTED_MODE` to `PID_TUNING_MODE_NONE`, so the normal
+  serial/map/task startup path and KEY5 departure path are active again.
+- Re-enabled `BODY_STRAIGHT_BIAS_CORRECTION_ENABLED` for the formal motion path.
+- Kept the KEY4 90-degree tuning step and its heading-integration fix compiled but
+  inactive; they have no runtime effect while PID tuning mode is NONE.
+
+### Commit 4-item check
+
+- [x] Decision values: no movement distance, target vector, or direction value changed.
+- [x] Helper selection: normal profile, bucket, and physical-direction helpers are restored unchanged.
+- [x] Global residue: PID tuning globals are not initialized or consumed in normal mode.
+- [x] Flow symmetry: KEY5, serial/map startup, Classic, Semantic, Bomb, and fallback paths all return to the common normal task flow.
+
+## KEY4 turn tuning heading-integration startup fix - 2026-08-12
+
+### Fixed
+
+- Fixed `PID_TUNING_MODE_CHASSIS_ANGLE` enabling the angle PID without enabling
+  `current_angle_start_flag`. The IMU thread previously restored both
+  `current_angle` and `AngleSetpoint` to the default heading, so KEY4 only caused
+  a brief twitch.
+- The CHASSIS_ANGLE bootstrap now waits for a ready heading source, then atomically
+  enables integration, captures the current heading, enters TURN mode, clears the
+  old output, and enables the angle loop. A not-ready source leaves bootstrap
+  pending so the next control tick retries safely.
+
+### Commit 4-item check
+
+- [x] Decision values: the 90-degree step and all TURN parameters are unchanged.
+- [x] Helper selection: uses the existing heading-ready and TURN-mode helpers.
+- [x] Global residue: clears `SysAnglePID_out`; failed readiness does not latch bootstrap complete.
+- [x] Flow symmetry: only CHASSIS_ANGLE initialization changes; speed, position, normal task, and KEY4 routing remain unchanged.
+
+## KEY4 单次 90 度主动转向调试 - 2026-08-12
+
+### Changed
+
+- 启用 `PID_TUNING_MODE_CHASSIS_ANGLE` 独占调试模式；上电锁存当前航向，按一次 `KEY4` 将 TURN 目标角增加 90 度。
+- 关闭与 PID 独占模式互斥的车体直线偏置校正入口；该调试固件不执行平移、发车或求解流程。
+- PWA 与当前报警屏模式互斥，因此保持 PWA 关闭；按键后通过现有门控日志查看目标角、实际角与误差。
+- 本次 90 度步进值由用户明确给定，按参数例外规则提交。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：KEY4 每次只将绝对目标航向增加 90 度，角度按现有 `pid_tuning_wrap_angle_deg()` 归一化。
+- [x] **helper 选档正确**：复用 `PID_TUNING_MODE_CHASSIS_ANGLE` 和 TURN 模式，不涉及 profile、bucket 或车体方向 helper。
+- [x] **global 残留**：上电以当前 `current_angle` 初始化目标；每次按键只更新同一 TURN 目标，不新增跨任务 global。
+- [x] **流程/结构 5 路对称**：沿用现有 PID 独占入口和 KEY4 统一处理；正常发车、求解、HOLD 和位置环均不进入本调试流程。
+
+## M 法改为原始 2ms 单拍反馈 - 2026-08-12
+
+### Changed
+
+- 删除 M 法 4 拍/8ms 滚动平均及其数组、累加和、索引和窗口快照字段；M 反馈直接使用当前
+  2ms 控制周期读取到的真实编码器脉冲数，减少高速反馈延迟。
+- 低速 T 法和中速 T/M 连续融合保持不变。换向时只重建 T 基线，当前首个反向 M 样本天然
+  保留；T 基线重建不会清除当前 M 样本。
+- 保持 `T<=5.12`、`5.12..30.72` 融合、`M>=30.72 pulse/2ms` 三段阈值不变。
+  融合下限处 M 权重为 0；达到纯 M 边界时，单计数量化误差不超过约 3.3%，无需因删除平均
+  窗口调整阈值。
+- `wheel_speed_mt_status` 将 `Mavg` 改为当前单拍 `M`，避免调试输出误导。
+
+### Verification
+
+- 控制契约测试 6/6 通过，覆盖原始单拍 M 数据源、窗口状态完全删除、换向保留当前反向样本、
+  T 基线与 M 样本隔离，以及阈值继续按编码器倍率和控制周期缩放。
+- ARMCLANG V6.24 全量 Rebuild `nor_sdram_zf_dtcm_v6`：
+  `Code=564588, RO-data=45748, RW-data=1100, ZI-data=8926644`，0 error、0 warning；
+  AXF SHA-256=`ACE45E1C8EEA06D99DCA79AF6CC24394DBE2A5F0259CD95DE4A35D4B1A22876E`。
+- `git diff --check` 通过。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：M 数据从 8ms 平均改为本拍 2ms 原始计数；T 和融合公式、5.12/30.72
+  阈值均不变。
+- [x] **helper 选档正确**：未修改 profile/bucket/direction helper；四轮仍统一进入同一测速选择函数。
+- [x] **global 残留**：删除全部跨拍 M 窗口状态；换向只清 T 基线，不存在旧方向 M 样本残留。
+- [x] **流程/结构 5 路对称**：LF/RF/LB/RB 共用相同 T/FUSION/M 路径，关闭 M/T 时的纯 M
+  fallback 保持不变，速度 PID 和里程计调用顺序未改。
+
+## 2ms 控制周期与 M/T 连续测速基线 - 2026-08-11
+
+### Changed
+
+- 将 PIT_CH0 的速度环和角度环统一为 2ms，位置外环改为 10ms；陀螺仪软件读取与积分继续使用
+  PIT_CH1/PIT_CH3 的 1ms 周期，没有改动 IMU 采样链。
+- M 法保留 4 拍滚动窗口，物理窗口由控制周期确定为 8ms、每 2ms 刷新。换向时先清除旧方向
+  样本，再保留当前首个反向样本；T 法重建基线只清 T 估计，不清 M 滚动值。
+- M/T 阈值同时按编码器计数倍率和 `PID_dT` 缩放；当前 QUAD_4096 下为
+  `T<=5.12`、`5.12..30.72` 连续融合、`M>=30.72 pulse/2ms`，物理切换速度不变。
+- NORMAL/DUCT 四方向四轮速度 PID 统一使用保守值
+  `Kp=100.0, Ki=4.0, Kd=0.0, MaxOut=4000.0`；HOLD、TURN、TURN Fine 使用
+  `car_quai_5` 的 2ms 保守参数。两套位置 profile 前馈均为 `0.20`。
+- NORMAL/DUCT 的前后左右车身方向角偏置全部为 `0.0`，四方向四轮 setpoint bias 表保持全零，
+  并关闭 `SPEED_SETPOINT_BIAS_ENABLED`。BODY distance correction、profile、jerk、到位过冲和
+  最小推进参数未改。
+- PWA 改为 2ms 采样、20 槽 ring，同时保持 20ms 参数轮询/波形发送和 500ms 退避；屏幕、
+  PWA 与调试阶跃单位同步为 pulse/2ms，阶跃幅值及位置调试限速按周期等比例换算。
+
+### Verification
+
+- 新增通用控制源码契约测试，覆盖统一周期、IMU 1ms、不依赖地图的 M/T 换向顺序、T/M 状态
+  隔离、保守参数和方向偏置；该组 6/6、仓库全量主机测试 124/124 通过。
+- ARMCLANG V6.24 全量 Rebuild `nor_sdram_zf_dtcm_v6`：
+  `Code=564844, RO-data=45760, RW-data=1100, ZI-data=8926644`，0 error、0 warning。
+- `wheel_speed_mt.o` 反汇编包含按表达式舍入后的 `5.12f` / `30.72f` 比较常量
+  `0x40A3D70B` / `0x41F5C291`；AXF SHA-256=
+  `C06BBDFBCE989B725628E5782E892948754F9EB9586B66F45BF4CA0A258AB6C9`。
+- `git diff --check` 通过。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：速度/角度 2ms、位置 10ms、IMU 1ms；M/T 阈值按 2/5 等比例缩放，
+  8ms M 窗口与原物理切换速度一致。
+- [x] **helper 选档正确**：未修改 profile/bucket/direction helper；位置前馈只缩放原非严格 PD
+  路径的 profile 分量，方向和坐标帧未变。
+- [x] **global 残留**：只新增随参数变体初始化的 `g_pos_profile_ff_gain`；换向状态原地清基线，
+  首个反向 M 样本立即写入，不继承旧方向窗口。
+- [x] **流程/结构 5 路对称**：四轮共用同一 M/T 状态机与阈值，NORMAL/DUCT、四方向和
+  fallback 没有新增分支；PIT_CH0 原调用顺序保持不变。
+
+## 4096 线正交编码器与 M/T 阈值同步 - 2026-08-11
+
+### Changed
+
+- 新增唯一真源 `ENCODER_HARDWARE_VARIANT`，当前选择 `QUAD_4096`：4096 物理线经
+  QTIMER 4x 正交解码得到 16384 count/rev；`ENCODER_MODE_QUAD`、`ENCODER_LINES`
+  和目标/反馈换算统一从该变体派生。
+- 修复 `zf_qtimer.c` 过去只看到本地 `ENCODER_MODE_QUAD=0`、实际仍走 DIR 模式的问题；
+  底层公共头现在先接入项目编译配置，正式产物选择 `kQTMR_QuadCountMode`。
+- M/T 阈值按实际 count/rev 自动缩放，当前为 `T<=12.8`、`12.8~76.8` 连续融合、
+  `M>=76.8 pulse/5ms`，保持原 DIR_1024 下相同的物理切换速度；5ms 控制周期、
+  四拍 M 窗口和 100ms stale 时间均未改变。
+- 按项目规则一并提交用户手动改动：启用 M/T；DUCT 四方向四轮 PID 改为
+  `Kp=28.0, Ki=1.5, Kd=0.0, MaxOut=8000.0`；DUCT 前进/后退 correction 更新。
+
+### Verification
+
+- ARMCLANG V6.24 全量 Rebuild `nor_sdram_zf_dtcm_v6`：
+  `Code=564948, RO-data=45760, RW-data=1096, ZI-data=8926648`，0 error、0 warning。
+- `zf_qtimer.d` 包含 `project_compile_switches.h`；`zf_qtimer.o` 反汇编中
+  `QTMR_StartTimer` counting mode 实参为 `4`，对应 `kQTMR_QuadCountMode`。
+- `wheel_speed_mt.o` 反汇编包含 `12.8f`（`0x414ccccd`）与 `76.8f`
+  （`0x4299999a`）两个实际比较边界，确认不是仅修改头文件但产物仍用旧值。
+- AXF SHA-256=`42386E6351A2D51C1C4D43AFD7153E6652485C591D892DE3C82F6E3DFECDC2A7`；
+  `git diff --check` 通过。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：目标与反馈统一使用 16384 count/rev；M/T 两个边界同乘 16，物理速度不变。
+- [x] **helper 选档正确**：四轮映射和方向 helper 未改；QTIMER 明确选择 QUAD 4x 模式。
+- [x] **global 残留**：未新增运行期 global；硬件变体只在编译期派生，M/T reset 语义不变。
+- [x] **流程/结构对称**：LF/RF/LB/RB 共用同一阈值和 M/T 流程，PID/里程计后续链路未分叉。
+
+## 合并 main 最新日志门控规范 - 2026-08-11
+
+### Changed
+
+- 合并 `origin/main@02adc5e`。将 `RTT_LOG_ENABLED/LOG_I` 总门控下沉到
+  `project_compile_switches.h`，底层模块可统一使用同一编译期日志开关；`My_all_headfile.h`
+  不再维护重复定义。
+- `buzzer/display/fault/menu/PWA/paw3395/sdram/serial/imu660ra` 以及求解器普通业务日志由裸
+  `rt_kprintf` 改为 `LOG_I`；FinSH 命令回显、屏幕控制与显式性能标记仍保留直接输出例外。
+- 冲突处理保留 `vision` 的完整识别后缀炸弹决策和已双态构建验证的 M/T 总开关实现；地图
+  注册表采用 main：保留 map_54/55，删除重复 `map_5` 与临时 `map_t0..t3`，并修复 map_47
+  七行缺失的左侧墙边界。按 main 新规范同步正式宏默认值：`WHEEL_SPEED_MT_ENABLED=0`、
+  `SDBG_ENABLED=0`、`RTT_LOG_ENABLED=0`。
+
+### Verification
+
+- Python unittest 118/118、12/12 C++ 主机合同测试、S 曲线 C 测试和 8/8 无串口参数源码门禁通过。
+- ARMCLANG V6.24 全量 Rebuild `nor_sdram_zf_dtcm_v6`：
+  `Code=561228, RO-data=45564, RW-data=1096, ZI-data=8926648`，0 error、0 warning；
+  AXF SHA-256=`45A5269724C20C514B96D68E6F61F8E642EA1B83B0FB8D8F5E2047A35C86086E`。
+- `git diff --check` 通过；业务模块裸 `rt_kprintf` 已清理，剩余调用均属于文档列出的交互/性能例外。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：未修改运动决策、距离、PID、控制周期或测速阈值。
+- [x] **helper 选档正确**：未修改 profile/bucket/direction helper 或四轮硬件映射。
+- [x] **global 残留**：日志宏无运行期状态；M/T reset 与关闭态计数基线保持已验证实现。
+- [x] **流程/结构对称**：日志替换不改控制流；求解器、控制器和统一执行器入口保持不变。
+
+## 自适应 M/T 测速新增独立总开关 - 2026-08-11
+
+### Changed
+
+- 在 `project_compile_switches.h` 恢复唯一真源 `WHEEL_SPEED_MT_ENABLED`，默认 `1` 保持当前
+  自适应测速行为；只允许 `0/1`，禁止由 Keil Define 或 include 顺序隐式覆盖。
+- 开关为 `1` 时保留低速 T 法、高速 M 法及中间连续融合；开关为 `0` 时不初始化时间捕获
+  通道，并从编译边界剔除 T 法、融合、快照及其专用计算，速度环回退到每 5ms 真实整数脉冲
+  的 M 法反馈。
+- 两种路径的位置累计都只消费同一拍真实整数脉冲；未修改 5ms 控制周期、PID、运动参数、
+  编码器符号或四轮顺序。
+
+### Verification
+
+- ARMCLANG V6.24 全量构建开启态：`Code=568236, RO-data=49260, RW-data=1096,
+  ZI-data=8926648`，0 error、0 warning；与改动前正式固件大小完全一致。
+- 临时关闭后全量构建：`Code=564756, RO-data=49112, RW-data=1096, ZI-data=8926648`，
+  0 error、0 warning；关闭镜像无 T 法、融合、捕获处理及 M 窗口内部符号。随后恢复默认开启。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：两条路径均输出 pulse/5ms；关闭态仅把真实整数 M 法脉冲转为现有 float 反馈。
+- [x] **helper 选档正确**：LF/RF/LB/RB 继续使用原 TMR2_CH2/TMR2_CH0/TMR1_CH2/TMR1_CH0 和原符号。
+- [x] **global 残留**：关闭态 reset 同步刷新四轮连续计数基线，无 T 法快照或跨模式运行期切换。
+- [x] **流程/结构对称**：两条路径统一返回四轮反馈与真实累计脉冲，后续 PID/里程计流程完全共用。
+
+## Semantic 炸弹决策改为完整识别后缀 - 2026-08-11
+
+### Changed
+
+- 修复可达观察的炸弹成本比较只看“炸后下一次识别”的局部缺陷。现在分别估算不炸与炸后全部
+  未识别对象的完整观察后缀，并允许炸墙改变后续识别对象顺序；只有
+  `炸弹路线 + 炸后完整后缀 < 不炸完整后缀` 时才采用炸弹，等距仍保持原流程。
+- 新增固定数组 BFS 后缀估价器，复用现有观察排序语义，按当前车辆位置、障碍、对象状态、信息
+  增益和转向滚动选择下一识别对象；不读取地图 ID、固定坐标、预录动作、测试顺序或期望距离。
+- `map_55` 正式起点 `(6,2)` 的旧局部比较为 `10 == 3 + 7`，因此误拒绝炸弹；完整后缀比较为
+  `32 > 3 + 16`，新版先推炸弹，整局距离从 64 降到 58。临时起点 `(5,2)` 为 57，两个起点
+  炸后状态相同，差异正好是炸弹路线的一格。
+- 未修改地图、控制周期、运动参数、PID、执行器或 OpenART 视觉代码；临时性能日志已全部删除。
+
+### Verification
+
+- 最终 COM12 Semantic canonical replay：`map_55/map_44/map_5/map_36` 全部完成，整局距离分别为
+  `58/68/90/111`，active box、车辆/箱体重叠、异常标记和 replay 不变量违规均为 0。
+- 起点 `(5,2)` 临时差分为距离 57、active box 0、重叠 0、replay 违规 0；测试后恢复正式
+  `(6,2)` 并重新全量构建、烧录、复验。
+- map_36 最终耗时 14615 ms；同板差分的 `c5caa13` 原版为 12717 ms，证明绝对 8 秒超限为
+  既有 Phase 1 性能问题，不是完整后缀计算主因。临时分段计时显示新后缀判断每轮约 4 到
+  14 ms，最终提交不含该计时日志。
+- 12/12 C++ 主机合同测试、S 曲线 C 测试和 8/8 相关 PowerShell 源码门禁通过。
+- Python 118 项中 116 项通过；两项既有失败仍为重复 `map_5` 和板测配置 `SDBG_ENABLED=1`。
+  新增通用门禁覆盖完整后缀、严格正收益和饱和距离，不约束固定地图或动作顺序。
+- Keil ARMCLANG V6.24 全量 Rebuild `nor_sdram_zf_dtcm_v6`：
+  `Code=568236, RO-data=49260, RW-data=1096, ZI-data=8926648`，0 error、0 warning；AXF
+  SHA-256=`B6B2D388C3E345711562C28C8195DE84CCCF59768F59693E399164CD006301B2`，烧录完成。
+- 证据归档于 `docs/verification/2026-08-11-map55-start-position-diagnostic/`。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：所有距离和识别顺序只由当前运行状态推导，无固定地图、坐标或期望路径。
+- [x] **helper 选档正确**：未修改运动 helper；真实动作继续走统一逐步执行器。
+- [x] **global 残留**：未新增跨线程 global；估价状态不提交，炸弹模拟由既有事务回滚。
+- [x] **流程/结构对称**：所有候选走同一完整后缀和严格收益检查，无执行旁路或临时日志残留。
+
+## Classic 非目标中转前缀顺序优化 - 2026-08-11
+
+### Changed
+
+- Classic 每轮除直接完成箱子外，会从当前 Hungarian 分配的可执行路径中提取首个连续 PUSH 段，
+  将停在非目标格的段作为中转候选；候选只依赖当前地图、箱子/车辆状态和实时规划结果，不读取
+  地图名称、固定坐标或预录动作。
+- 中转候选通过现有规划事务临时提交箱子与车辆位置，再比较“中转段 + 下一次完成 + 剩余分配”
+  与直接完成基线的总车辆格距；仅严格缩短总距离时采用，等距候选保持原流程。
+- 3 箱以内复用完整联合尾部；4~7 箱复用 1 层可执行完成 + Hungarian 后缀；8 箱以上保持现有
+  有界搜索，避免扩大 RT1064 求解预算。中转路径不能含炸弹、不能结束在目标、不能立即推回上次
+  位置，且模拟后的剩余任务必须可解。
+- 每次目标完成前最多执行一个中转前缀；中转成功后下一轮必须先完成任务，完成目标后才重新允许
+  中转，防止箱子往返循环。所有动作继续唯一进入 `execute_plan_step_by_step()`。
+- 板端定向回归暴露出原候选仍受“当前必须能直达最终目标”过滤：当下一次转向所需的支撑格被
+  另一箱占据时，中转链不会进入评分。现改为从当前箱、分配目标和支撑箱的相对几何关系生成
+  非目标中转端点；支撑箱 B 不再强制直接进入自己的目标，也可先推到相邻非目标格，再完成
+  中转箱 A 并滚动求解剩余任务。
+- B 位移采用严格边际规则：`B 额外路径 < A 减少路径`；B 后续路径缩短时自然计为负边际成本，
+  等距候选保持原流程。评分和执行保存同一条 `A 中转 -> B 位移 -> A 完成` 路径，不在执行时
+  重新选择另一条链。
+- 修复交换候选与基线路径 horizon 不一致：3 箱以内共享完整精确深度，4 箱及以上统一使用历史
+  1 层根预算，suffix 按已完成任务扣减，不能比基线多看一层。被否决的共享 3 层版本曾使
+  `map_48` 在固定顺序中失败，并产生 40-79 秒求解退化。
+- 直达代价为 `INF` 时仍可生成上述通用中转候选；候选不读取地图编号、固定坐标、测试顺序或
+  历史耗时。一并纳入用户手动新增的板测地图 `map_55`。
+- 一并纳入用户手动改动：新增定向板测地图 `map_54`，以及 Keil NXP DFP
+  `25.09.00 -> 26.03.00` 工程更新。
+
+### Verification
+
+- TDD：`classic_route_policy_test` 先因中转策略 API 缺失编译失败，补实现后通过；覆盖严格总距离
+  改善、等距拒绝、不可行/饱和拒绝、距离优先和稳定 tie-break。
+- 12 个 C++ 主机合同测试、S 曲线 C 测试全部通过；8 个无需串口输入的 PowerShell 源门禁通过，
+  包括新增 `verify_classic_progress_prefix_source.ps1` 的生产中立性检查。
+- Python 118 项中 116 项通过；2 项为当前既有配置失败：注册表已有重复 `map_5`，以及
+  `maps.h` 当前 `SDBG_ENABLED=1` 与正式默认值测试期望 `0` 不符。本次未擅自修改这两项。
+- Keil ARMCLANG V6.24 全量 Rebuild `nor_sdram_zf_dtcm_v6`：
+  `Code=562980, RO-data=49260, RW-data=1096, ZI-data=8926648`，
+  `0 Error(s), 0 Warning(s)`；AXF SHA-256=
+  `ABC11A443A73F717DC2F15061832CE9A0D8266B65FA23761B0F103EAF95710A1`；烧录日志包含
+  `Erase Done / Programming Done / Application running / Flash Load finished`。
+- COM12@115200 冷启动固定 `0..59` 顺序 Classic SDBG dry-run：60 张中 59 张完整通过，唯一失败
+  为已登记地图数据问题 `map_32`。此前顺序失败的 `map_48` 在第 49 张保持 51 动作、距离 101、
+  1574 ms；`map_54` 在最后一张保持 19 动作、距离 39、144 ms，前三段仍为
+  `(6,4)->(8,4)`、`(8,3)->(9,3)`、`(8,4)->(8,7)`。最慢通过图为 4863 ms，不再出现
+  40-79 秒退化；所有通过图最终 active box 为 0，canonical replay 完整且通用不变量 0 违规。
+- 用户随后新增的 `map_55`（索引 60）显式 Classic 定向复核通过：15 动作、距离 48、316 ms，
+  active box=0，canonical replay 完整且无违规。
+- 预先固定的额外模式样本不因结果重选：Semantic `map_7` 与 Bomb `map_0` 均完整通过，最终
+  active box 为 0、无重叠、无异常标记、无 replay 不变量违规。
+- 另做的自动模式 0..60 混合压力运行为 58/61：已知 `map_21` 的 Semantic `P2 stuck`、已知
+  `map_32` 数据异常，以及跨多图缓存压力下再现的 `map_48` 未完成（23.088 s）。该压力问题
+  不属于本次 Classic A/B 交换评分改动，缓存生命周期需独立处理；本次不把混合模式全序列宣称为
+  通过。
+- 证据归档于 `docs/verification/2026-08-11-map54-staging/`。仅执行 SDBG dry-run，未启动实车
+  运动执行。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：候选位置来自当前求解路径的连续 PUSH 首段；车辆、箱子终点和距离均由
+  当前 Action/规划状态推导，未新增 d_X/d_Y、固定方向或运动参数。
+- [x] **helper 选档正确**：未修改 profile/bucket/direction helper；中转执行复用原 Classic
+  `execute_plan_step_by_step()`，方向与虚拟车头/180°偏置语义不变。
+- [x] **global 残留**：未新增 global；中转门控是 `classic_solve_greedy()` 局部状态，目标完成后
+  清零，函数退出后自然销毁。事务模拟自动回滚，缓存视图在每个候选后失效。
+- [x] **流程/结构对称**：中转只是 Classic 既有决策块中的新候选；失败仍走统一错误收口，成功
+  后回到同一滚动重规划循环；未新增旁路执行器、无门控日志或 IPS 覆盖。
+
+## 自适应 M/T 四轮测速移植 - 2026-08-10
+
+### Changed
+
+- 从 `car_quai_5` 移植四轮自适应测速：低速采用相邻编码器边沿周期 T 法，高速采用固定窗口 M 法，中间区间连续融合。
+- 轮速 PID 改为消费自适应浮点测速值；累计里程仍只累加每拍真实整数脉冲，不把 T 法估计值写入位置。
+- 四轮测速显示与调试接口改为浮点输出，`wheel_speed_mt_status` 可查看 M/T/FUSE 选法、融合权重、边沿年龄和最终反馈。
+- 控制周期保持原样：`PIT_CH0=5ms`、`PID_dT=0.005f`，未移植 `car_quai_5` 的 2ms 周期及其配套参数调整。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：测速选择只基于当前边沿周期、当前 M 法窗口和通用速度区间；位置累计只用真实脉冲。
+- [x] **helper 选档正确**：四轮硬件映射和 LF/RF/LB/RB 符号沿用现有 `wheel_speed_mt` 映射，不改方向/profile 选档。
+- [x] **global 残留**：测速状态在 `wheel_speed_mt_reset()` 全量清理；方向反转时清 T 法基线和 M 法窗口。
+- [x] **流程/结构对称**：四轮统一经过同一采样、选法和反馈流程；控制周期、PID 调用顺序及里程更新位置不变。
+
+## 到位穿越过冲（overshoot）实验 - 2026-08-10
+
 
 ### Added
 

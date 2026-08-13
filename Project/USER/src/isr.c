@@ -23,7 +23,7 @@ void PIT_IRQHandler(void)
 #endif
         PIT_FLAG_CLEAR(PIT_CH1);
     }
-    if(PIT_FLAG_GET(PIT_CH0))     //5ms
+    if(PIT_FLAG_GET(PIT_CH0))     // 2ms speed/angle loop
     {
         if(SysAnglePID_flag)
         {
@@ -34,7 +34,7 @@ void PIT_IRQHandler(void)
         }
 		// 先更新角度输出，使本拍轮速目标使用本拍姿态修正。
 		PID_thread_entry_1(NULL);
-		// 同拍消费刚读取的 5ms 编码器帧，避免用最后一帧速度外推整个 20ms。
+		// Consume the current 2ms encoder frame for odometry on the same tick.
 		{
 			float spd_fl = pulse_to_regular(-encoder_Left_F_speed) * WHEEL_RADIUS;
 			float spd_fr = pulse_to_regular(encoder_Right_F_speed) * WHEEL_RADIUS;
@@ -44,10 +44,10 @@ void PIT_IRQHandler(void)
 			update_position(spd_fl, spd_fr, spd_rl, spd_rr, CONTROL_LOOP_DT);
 		}
 #if PWA_ENABLED
-        pwa_osc_sample();          /* 5ms 中断采样 (速度环同拍, 无假相位差) */
+        pwa_osc_sample();          /* 2ms sample, aligned with the speed loop. */
 #endif
 #if DUCT_FAN_ENABLED
-        duct_fan_update();         /* 5ms 档位联动: g_motion_profile_bucket 变化则 pwm_duty */
+        duct_fan_update();         /* 2ms bucket-change polling. */
 #endif
         PIT_FLAG_CLEAR(PIT_CH0);
     }

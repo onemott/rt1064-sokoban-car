@@ -6,6 +6,9 @@
 #include "PID.h"
 #include "matrix_math.h"
 
+// Current encoder configuration comes only from project_compile_switches.h.
+// QUAD_4096 means 4096 physical lines with 4x decoding: 16384 CNTR count/rev.
+
 // ============================================================================
 // ENCODER_MODE_QUAD — 编码器模式总开关.
 //   真源在 project_compile_switches.h, 由 ENCODER_HARDWARE_VARIANT 派生
@@ -188,12 +191,11 @@ extern "C" {
 //   QUAD_4096 = 16384 (真正交 mode 下 IP 4x 解码, 4096 物理线 × 4 = 16384 计数/圈)
 //   原始具体作用: motion_model.c `encoder_revs = pulse / ENCODER_LINES`,
 //   pulse = encoder_get_count() = CNTR 寄存器读数, 所以 ENCODER_LINES 与 IP
-//   解码倍数 严格对应. 改动上下 4x 以保证 encoder_revs 与物理转数一致.
-#if ENCODER_HARDWARE_VARIANT == ENCODER_HARDWARE_VARIANT_QUAD_4096
-#define ENCODER_LINES       (16384.0f)   /* 4096 物理线 × 4x 正交解码 */
-#else
-#define ENCODER_LINES       (1024.0f)    /* 1024 线 × 1x */
-#endif
+//   解码倍数 严格对应. 改动上下 4x 以保证
+//   encoder_revs 与物理转数一致.
+/* ENCODER_COUNTS_PER_REV 真源在 project_compile_switches.h (按变体派生:
+ *   DIR_1024 → 1024, QUAD_4096 → 16384), 编码器硬件变体一键切换只改那里。 */
+#define ENCODER_LINES       ENCODER_COUNTS_PER_REV  // actual QTIMER CNTR count/rev
 #define MOTOR_GEAR_TEETH    (14.0f)
 #define DRIVEN_GEAR_TEETH   (70.0f)
 #define ENCODER_GEAR_TEETH  (30.0f) // M Model Encoder Gear
@@ -204,10 +206,11 @@ extern "C" {
 // ----------------------------------------------------------------------------
 // SECTION 3: Motion (Timing / Accel)
 // ----------------------------------------------------------------------------
-#define CONTROL_LOOP_DT        (0.005f) // 5ms 轮速内环节拍(s)
-#define ANGLE_PID_LOOP_DT      (0.005f) // 5ms 姿态环节拍(s), 与速度环同拍
-#define MOVE_OUTER_LOOP_DT_MS  (20u)    // move_to_position_internal() 线程节拍(ms)
-#define MOVE_OUTER_LOOP_DT_S   (0.020f) // move_to_position_internal() 线程节拍(s)
+#define CONTROL_LOOP_PERIOD_MS (2u)
+#define CONTROL_LOOP_DT        (0.002f) // 2ms wheel-speed/angle loop period (s)
+#define ANGLE_PID_LOOP_DT      CONTROL_LOOP_DT
+#define MOVE_OUTER_LOOP_DT_MS  (10u)    // move_to_position_internal() thread period (ms)
+#define MOVE_OUTER_LOOP_DT_S   (0.010f) // move_to_position_internal() thread dt (s)
 // NORMAL/DUCT ramp 默认值统一见 motion_parameter_defaults.h。
 // --- 刹车 Boost (Braking Boost) ---
 // 触发条件: joystick+manual 全零指令 (target_vx==0 && target_vy==0 && target_omega==0)
@@ -216,7 +219,7 @@ extern "C" {
 // 调试: 觉得刹车太猛先降 BRAKE_ACC_BOOST_ANGULAR (角加速度阶跃最易饱和轮速环);
 //       设 BRAKE_BOOST_ENABLED=0 可一键回退匀减速做 A/B 对比。
 #define BRAKE_BOOST_ENABLED         (1)     // 1=启用刹车 boost, 0=关闭回到匀减速
-#define PID_dT              (0.005f) // 5ms speed loop
+#define PID_dT              CONTROL_LOOP_DT
 
 // 当前固件唯一一组 live 运行值；上电初值由 MOTION_PARAMETER_VARIANT 编译期选择。
 // PWA 继续直接修改这些 RAM 变量，KEY2 不切换参数，也不存在运行时参数 bank。
@@ -465,7 +468,7 @@ void target_board_offset_init(float offset_deg);
 // Acceleration Limits
 // joystick_vel/manual_vel/last_body_v* 是共享命令/ramp 状态, 单位仍为 m/s / rad/s；
 // 正式位置链的 vx/vy 使用历史 legacy 反号约定, 物理 fwd/left 只在麦轮 choke point 内显式恢复。
-// 这里限制的是 5ms update_motion_ramp() 里“命令变化率”的上限，属于底层执行器保护/平滑层，
+// 这里限制的是 2ms update_motion_ramp() 里“命令变化率”的上限，属于底层执行器保护/平滑层，
 // 不等于外层 move_to_position() 使用的 MotionProfileConfig.a_acc / a_dec。
 // 两层关系应满足：
 // 1. MotionProfileConfig 决定“这段路理论上希望怎样加减速”；
@@ -557,6 +560,7 @@ extern MotionProfileConfig g_profile_grid[3][2];
 extern float g_pos_kp;
 extern float g_pos_kd;
 extern float g_pos_kd_short;
+extern float g_pos_profile_ff_gain;
 extern float g_pos_deadband_cm_normal;
 extern float g_pos_deadband_cm_long;
 extern float g_pos_deadband_cm_short;
@@ -720,7 +724,7 @@ extern float last_body_vx, last_body_vy, last_body_omega;
 // g_motion_profile_bucket 是当前唯一的分段 profile 状态。
 extern int g_motion_profile_bucket;
 
-// 阶段一末端控制兼容状态：20ms 外环进入当前 SHORT 物理阈值后写 SHORT，
+// 阶段一末端控制兼容状态：10ms 外环进入当前 SHORT 物理阈值后写 SHORT，
 // 否则写已锁存 segment bucket。它只服务现有 KD/deadband 与视觉段后 reset；
 // 速度 profile 始终读取段入口锁存的 cell。历史名称暂不改 ABI。
 // 线程: 只在主线程读写，无需加锁。

@@ -5,7 +5,7 @@
 
 #define MOTION_S_CURVE_PEAK_SEARCH_STEPS     (24u)
 #define MOTION_S_CURVE_PHASE_SEARCH_STEPS    (18u)
-/* jerk 无约束近似因子: 用远短于 5ms 控制周期的 jerk 阶段模拟"瞬间达到峰值加速度",
+/* jerk 无约束近似因子: 用远短于 2ms 控制周期的 jerk 阶段模拟"瞬间达到峰值加速度",
  * 使 j_acc/j_dec <= 0 或非有限时退化回恒加速度梯形, 而不是整段 MOVE ABORT. */
 #define MOTION_S_CURVE_JERK_UNLIMITED_FACTOR (1e6f)
 

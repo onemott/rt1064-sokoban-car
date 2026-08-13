@@ -30,11 +30,10 @@ ALIGN(RT_ALIGN_SIZE)
  * ================================================================== */
 #define SPEED_FF_ENABLED        (0)         /* 方案1 总开关：1=启用，0=禁用 */
 #define SPEED_CC_ENABLED        (0)         /* 方案3 总开关：1=启用，0=禁用 */
-#define SPEED_LOOP_DT_SEC       (0.005f)    /* 控制周期 = SPEED_LOOP_DT_SEC (PIT_CH0) */
-#define SPEED_REF_ACCEL_CAP     (50.0f)     /* ref_accel 物理上限(脉冲/cycle²):
-                                              *   取值 = 麦轮实测起步平均加速度上限 × 余量系数
-                                              *   (典型起步可达加速度 = max_speed / 0→max 拍数,
-                                              *    由 ramp 实际 profile 导出, 不写死)。
+#define SPEED_LOOP_DT_SEC       CONTROL_LOOP_DT
+#define SPEED_REF_ACCEL_CAP     (20.0f)     /* Same physical cap as legacy 50.0 at 5ms.
+                                              * Target pulses/cycle and ref_accel both
+                                              * scale linearly with the loop period.
                                               *   ramp 起步首拍 dTarget/dt 通常远大于
                                               *   物理可达,这个 cap 是关键安全网。 */
 #define SPEED_BRAKE_FF_SCALE    (0.0f)      /* 刹车方向 FF 缩放系数 (0.0~1.0)
@@ -56,14 +55,14 @@ ALIGN(RT_ALIGN_SIZE)
  *   修法: |body_vy| < THRESH 视为纯纵向, CC=0.
  *         横向平移或斜向 (|body_vy| >= THRESH) 保留 CC, 那是它该修的工况.
  *   单位说明: last_body_vy 是 update_motion_ramp() 之后的 ramped body-frame 速度, m/s.
- *         直行/横向平移工作区留足够余量, 阈值见 SPEED_CC_DISABLE_STRAIGHT_THRESH.
- *   关闭: 把这个宏改成一个大于任何合理 |body_vy| 的值, 或 SPEED_CC_ENABLED=0 都行. */
+ *         直行常用 0.3-0.8 m/s, 横向平移 0.3-0.6 m/s, 阈值 0.10 留足够余量.
+ *   关闭: 把这个宏改 100.0f (大于任何合理 |body_vy|) 或 SPEED_CC_ENABLED=0 都行. */
 #define SPEED_CC_DISABLE_STRAIGHT_THRESH (0.10f)
 
 /* 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置 (开环 feedforward bias).
  *   动机: 单轮速度环 PID 即便调到理想, 也只能让 4 轮"转速"一致; 摩擦力轮间差异
  *   使等转速下出力不均 → 直线 (如 3m 前进) 产生横向漂移. 本偏置按当前方向档
- *   给每个轮子的设定值按目标转向独立调幅值 (脉冲/5ms), 让 4 轮"转速"人为错开以
+ *   给每个轮子的设定值按目标转向独立调幅值 (脉冲/2ms), 让 4 轮"转速"人为错开以
  *   平衡出力, 补 PID 闭环修不掉的力矩不对称.
  *   与 CC (闭环反馈同步锚) 正交: CC 修动态同步, 本偏置修静态摩擦偏置.
  *
@@ -84,14 +83,13 @@ ALIGN(RT_ALIGN_SIZE)
  *     - ref_target = 0: 不注入 bias.
  *   故 bias>0 表示该轮沿当前目标转向多给一点速度, bias<0 表示少给一点速度.
  *   调参靠观察: 直线跑偏方向 → 给偏慢/欠力轮加正 bias, 或给偏快/过力轮加负 bias. */
-#define SPEED_SETPOINT_BIAS_ENABLED  (1)       /* 总开关：1=启用，0=禁用 (默认开, 表全0=无作用) */
+#define SPEED_SETPOINT_BIAS_ENABLED  (0)       /* All direction setpoint biases disabled. */
 #define SPEED_BIAS_GATE_THRESH       (0.05f)   /* 车身平移速度 L1 范数门限 (m/s), 低于此视为停车/纯旋转 */
 
 /* 2026-07-13 [speed-static-ff] 逐方向、逐轮静摩擦 PWM 前馈.
  *   注入点位于增量式速度 PID 之后、电机 PWM 之前，不改变轮速 Target:
  *     applied_pwm = PID_out + accel_ff + sign(ref_target) * static_ff_pwm.
- *   参数是非负 PWM 幅值，目标为 0 时不注入。各方向/各轮初值见
- *   motion_parameter_defaults.h 的 MOTION_ACTIVE_SPEED_STATIC_FF_PWM_INITIALIZER；
+ *   参数是非负 PWM 幅值，目标为 0 时不注入。当前 4x4 初值均为 100.0f；
  *   将对应项置 0 可关闭该轮该方向的补偿。
  *   PID 独占调参默认绕开；测完纯 PID 后，可临时打开 TUNING_ENABLED 对比起步同步。 */
 #define SPEED_STATIC_FF_ENABLED         (1)  /* 结构总开关；表全 0 时无行为变化 */
@@ -101,16 +99,13 @@ ALIGN(RT_ALIGN_SIZE)
 // 增量式 PID 没有"停车归零"路径：Out 会按 Kp*Δe + Ki*e 累加，停稳后靠
 // 编码器反馈慢慢收敛，但 Ki 的小残量 + 编码器零点漂移会让 Out 卡在一个
 // 非零值；下一段起步时会"先按残留推力动一下"再跟上新 Target。
-// 兜底：target 持续为 0 且反馈 |feedback| <= WHEEL_PID_AUTOZERO_DEADBAND_PULSE
-// 累计 WHEEL_PID_AUTOZERO_DWELL_TICKS 拍后，强制把 Out 清零。
-//   - 静止判定物理时长 = DWELL_TICKS × PID_dT，取值应盖过 ramp 收完 +
-//     编码器衰减的物理过渡；
-//   - DEADBAND 与 PID 反馈同单位（脉冲/5ms），换算轮缘速度 =
-//     pulse_to_regular(DEADBAND) × WHEEL_RADIUS (m/s)。
+// 兜底：target 持续为 0 且反馈 |feedback| <= 死区（脉冲/2ms）累计 N 拍后，
+// 强制把 Out 清零。N 选 75 拍 = 150ms，足以盖过 ramp 收完 (≈100ms) +
+// 编码器衰减 (≈50ms) 的物理过渡。
 // 关闭方式：把 WHEEL_PID_AUTOZERO_ENABLED 置 0 即可，不影响其他逻辑。
-#define WHEEL_PID_AUTOZERO_ENABLED       (0)       // 总开关：1=启用，0=禁用
-#define WHEEL_PID_AUTOZERO_DWELL_TICKS   (20u)     // 静止判定窗拍数；物理时长 = 本值 × PID_dT
-#define WHEEL_PID_AUTOZERO_DEADBAND_PULSE (64.0f)  // 反馈绝对值阈值(脉冲/5ms, 与 PID 反馈同单位)
+#define WHEEL_PID_AUTOZERO_ENABLED       (0)      // 总开关：1=启用，0=禁用
+#define WHEEL_PID_AUTOZERO_DWELL_TICKS   (75u)    // 2ms x 75 = 150ms stationary window
+#define WHEEL_PID_AUTOZERO_DEADBAND_PULSE (0.8f)  // Same physical speed as 2 pulse/5ms
 
 // Speed PID variables (Incremental)
 /* 四个轮子的增量式速度PID结构体，全部初始化为0 */
@@ -124,7 +119,7 @@ PID_Incremental_t VRight_B = {0};  /* 右后轮速度PID */
 float speed_P = 30.39f;     /* 比例系数 */
 float speed_I = 5.503f;     /* 积分系数 */
 float speed_D = 0.0f;       /* 微分系数 */
-float speed_max_out = 8000.0f; /* 最大输出限幅，单位：脉冲/5ms */
+float speed_max_out = 4000.0f; /* Conservative PWM output limit. */
 
 /* 2026-07-01 [speed-pid-4way] 4 向方向档速度 PID 参数表 [direction][wheel].
  *   wheel 顺序: LF/RF/LB/RB. direction 用 SPEED_PID_DIR_* (motion_model.h).
@@ -136,7 +131,7 @@ float speed_max_out = 8000.0f; /* 最大输出限幅，单位：脉冲/5ms */
  *         speed_pid_get_params 返回当前生效方向行 (供 pid_tuning snapshot 显示). */
 /* 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置表 [direction][wheel].
  *   wheel 顺序: LF/RF/LB/RB. direction 用 SPEED_PID_DIR_* (motion_model.h).
- *   单位: 脉冲/5ms (与 PID Target 同帧, 直接相加). 默认 4×4 全 0 = 零回归.
+ *   Unit: pulse/2ms (same frame as PID Target). Default 4x4 zeros.
  *   消费: PID_thread_entry_1 FF/CC 块按 s_speed_pid_dir_applied 取行, 叠加进
  *         effective_target. 三重门 (总开关/调参绕开/车身运动门) 见顶部宏注释.
  *   调参: 烧板后改唯一配置头对应方向行的 4 个值重编译即生效.
@@ -203,7 +198,7 @@ static uint8_t s_pid_tuning_speed_step_running = 0u;
 static uint32_t s_pid_tuning_speed_step_ticks_left = 0u;
 static int s_pid_tuning_speed_step_direction = SPEED_PID_DIR_RIGHT;
 
-#define PID_TUNING_SPEED_STEP_CONTROL_TICK_MS (5u)
+#define PID_TUNING_SPEED_STEP_CONTROL_TICK_MS CONTROL_LOOP_PERIOD_MS
 #define PID_TUNING_SPEED_STEP_HOLD_TICKS \
     ((uint32_t)((PID_TUNING_SPEED_STEP_HOLD_MS + PID_TUNING_SPEED_STEP_CONTROL_TICK_MS - 1u) / \
                 PID_TUNING_SPEED_STEP_CONTROL_TICK_MS))
@@ -320,7 +315,7 @@ static void speed_pid_apply_all_configs(void)
 /* 2026-07-01 [speed-pid-4way] 按方向懒加载 4 组 PID 参数到 4 个 PID 结构体.
  *   软切 (bumpless): 只覆写 Kp/Ki/Kd/MaxOut, 保留 Out/Error/Error_1/Error_2.
  *   增量式 PID 的 Out 是累加器 (相当于积分项), 切档时保留它避免瞬时推力突变.
- *   线程安全: 主线程 (Pid_Init) 与 5ms ISR (PID_thread_entry_1) 调用; 仅写 4 个 PID 结构体
+ *   Thread safety: main thread (Pid_Init) and 2ms ISR (PID_thread_entry_1).
  *   的增益字段 + 1 个哨兵, 无阻塞, ISR 安全. */
 void speed_pid_apply_direction(int dir)
 {
@@ -568,10 +563,19 @@ static void pid_tuning_bootstrap_if_needed(void)
         pid_tuning_speed_step_apply_direction_to_pid();
         break;
     case PID_TUNING_MODE_CHASSIS_ANGLE:
-        s_pid_tuning_angle_target_deg = pid_tuning_wrap_angle_deg(current_angle);
-        AngleSetpoint = s_pid_tuning_angle_target_deg;
-        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_TURN);
-        SysAnglePID_flag = 1;
+        if (!motion_heading_source_ready()) {
+            return;
+        }
+        {
+            rt_base_t level = rt_hw_interrupt_disable();
+            current_angle_start_flag = 1;
+            s_pid_tuning_angle_target_deg = pid_tuning_wrap_angle_deg(current_angle);
+            AngleSetpoint = s_pid_tuning_angle_target_deg;
+            motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_TURN);
+            SysAnglePID_out = 0.0f;
+            SysAnglePID_flag = 1;
+            rt_hw_interrupt_enable(level);
+        }
         break;
     case PID_TUNING_MODE_WHEEL_POSITION:
         PID_Positional_Init(&s_pid_tuning_position_pid,
@@ -629,7 +633,7 @@ void encoder_init(void) {
 }
 extern volatile int temp_angle,temp_speed;
 // regular_to_pulse
-// 麦轮运动学输出的 4 轮角速度 (rad/s) 喂给 PID 的 Target（脉冲/5ms）。
+// Mecanum wheel angular speeds feed PID Target in pulse/2ms.
 // 符号约定：底盘坐标系 fwd=+x、left=+y；运动学输出的 w_fl/w_fr/w_rl/w_rr
 // 已在 apply_mecanum_kinematics 内做 fwd/left 硬件方向补偿。
 // 编码器读数侧 (2026-06-27 修正, 实测零速扰动响应推得):
@@ -643,10 +647,10 @@ extern volatile int temp_angle,temp_speed;
 // 右半轮 Target 仍取负号: 对齐右侧电机/编码器方向约定,
 //   还原为与各自轮反馈同符号的 PID 目标。
 void speed_set(void) {
-  VLeft_F.Target  =  regular_to_pulse((mecanum_wheel_speed_rpm[0])); // 左前轮 PID 目标 =  +w_fl  (脉冲/5ms)
-  VRight_F.Target = -regular_to_pulse((mecanum_wheel_speed_rpm[1])); // 右前轮 PID 目标 =  -w_fr  (脉冲/5ms)
-  VLeft_B.Target  =  regular_to_pulse((mecanum_wheel_speed_rpm[2])); // 左后轮 PID 目标 =  +w_rl  (脉冲/5ms)
-  VRight_B.Target = -regular_to_pulse((mecanum_wheel_speed_rpm[3])); // 右后轮 PID 目标 =  -w_rr  (脉冲/5ms)
+  VLeft_F.Target  =  regular_to_pulse((mecanum_wheel_speed_rpm[0])); // 左前轮 PID 目标 =  +w_fl  (脉冲/2ms)
+  VRight_F.Target = -regular_to_pulse((mecanum_wheel_speed_rpm[1])); // 右前轮 PID 目标 =  -w_fr  (脉冲/2ms)
+  VLeft_B.Target  =  regular_to_pulse((mecanum_wheel_speed_rpm[2])); // 左后轮 PID 目标 =  +w_rl  (脉冲/2ms)
+  VRight_B.Target = -regular_to_pulse((mecanum_wheel_speed_rpm[3])); // 右后轮 PID 目标 =  -w_rr  (脉冲/2ms)
 }
 
 static uint16_t s_wheel_autozero_dwell[4] = {0u, 0u, 0u, 0u}; // 4 轮独立计数，顺序 LF/RF/LB/RB
@@ -727,7 +731,7 @@ void PID_thread_entry_1(void *arg) {
 
     pid_tuning_control_pre_update();
 	
-    // 5ms 轮速内环：
+    // 2ms wheel-speed inner loop:
     // 1. 对上层的平移/角速度命令做加速度斜坡；
     // 2. 将底盘速度目标换算成四轮 RPM；
     // 3. 由四个增量式 PID 跟踪轮速。
@@ -860,8 +864,8 @@ void PID_thread_entry_1(void *arg) {
 #endif
 
     motor_0_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_LF]);
-	motor_3_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_RB]);
     motor_1_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_RF]);
+    motor_3_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_RB]);
     motor_2_pwm(s_speed_applied_pwm[PID_TUNING_WHEEL_LB]);
 
 }
@@ -874,7 +878,7 @@ void pid_timer_thread_example(void)
     return;
   }
   wheel_speed_mt_reset();
-  pit_interrupt_ms(PIT_CH0, 5);
+  pit_interrupt_ms(PIT_CH0, CONTROL_LOOP_PERIOD_MS);
   s_pid_timers_started = 1u;
   //pit_interrupt_ms(PIT_CH3, 50);
 }
@@ -1190,9 +1194,9 @@ MSH_CMD_EXPORT(pid_timer_thread_example, pid_timer thread example);
  *   LINE14 : Classic 错误诊断独占，本调试页不得写入
  *
  * 说明:
- *   - t   : VLeft_F.Target      脉冲/5ms  (速度环的目标值，由 RPM 换算而来)
- *   - e   : encoder_Left_F_speed 脉冲/5ms  (当前速度反馈)
- *   - err : VLeft_F.Error        脉冲/5ms  (PID 输入误差, = t - e_measured)
+ *   - t   : VLeft_F.Target       pulse/2ms (converted from RPM)
+ *   - e   : encoder_Left_F_speed pulse/2ms (current feedback)
+ *   - err : VLeft_F.Error        pulse/2ms (target - measured)
  *   - out : VLeft_F.Out          浮点        (PID 运算累加输出, 已经 MaxOut 限幅)
  *   - pwm : s_speed_applied_pwm              (PID + 动态前馈 + 静摩擦前馈后的实际 PWM)
  *   - Kp/Ki/Kd : PID 三参数

@@ -22,6 +22,7 @@
 #ifndef _common_h
 #define _common_h
 
+#include "project_compile_switches.h"
 #include "fsl_common.h"
 
 //数据类型声明
