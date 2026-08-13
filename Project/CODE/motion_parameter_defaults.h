@@ -35,7 +35,7 @@
 #define NORMAL_BODY_STRAIGHT_FWD_BIAS_DEG               (0.0f)
 #define NORMAL_BODY_STRAIGHT_BACK_BIAS_DEG              (0.0f)
 #define NORMAL_BODY_STRAIGHT_LEFT_BIAS_DEG              (0.7f)//负值是促使向车头偏
-#define NORMAL_BODY_STRAIGHT_RIGHT_BIAS_DEG             (0.5f)//    负值是促使向车尾偏
+#define NORMAL_BODY_STRAIGHT_RIGHT_BIAS_DEG             (0.5f)//负值是促使向车尾偏
 
 /* Body direction correction. */
 #define NORMAL_BODY_FWD_CORRECTION                       (0.9748755075)
