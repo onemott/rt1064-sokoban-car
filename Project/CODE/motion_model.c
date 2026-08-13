@@ -2551,9 +2551,12 @@ int motion_angle_turn_runtime_limit_set(int enabled)
 //   prepare 挂起 → 后续移动段（同一接近链的多段平移）在平移同时 TURN 到目标物理航向；
 //   接近链完成/失败后 clear 复位。挂起期跨移动段保留（多段接近链全程旋转），
 //   SysAnglePID_Control 据此用独立限幅 MOVE_ROTATE_TURN_MAXO_LIMIT。
+//   [move-rotate-hold] 角度接近到位（|err| <= TURN_ARRIVAL_THRESHOLD_DEG，距离可能
+//   尚未到位）后由航向保持环 HOLD 接管，接管一次性锁存到 clear 复位。
 static float g_move_rotate_target_heading_deg = 0.0f;
 static uint8_t g_move_rotate_pending = 0u;
 static uint8_t g_move_rotate_runtime_limit_active = 0u;
+static uint8_t g_move_rotate_in_hold = 0u;
 static uint32_t s_move_rotate_log_tick = 0u;
 
 void motion_move_rotate_prepare(float target_heading_deg)
@@ -2561,6 +2564,7 @@ void motion_move_rotate_prepare(float target_heading_deg)
     g_move_rotate_target_heading_deg = target_heading_deg;
     g_move_rotate_pending = 1u;
     g_move_rotate_runtime_limit_active = 1u;
+    g_move_rotate_in_hold = 0u;  /* 新接近链先由 TURN 重新捕捉, 清掉上一链的 HOLD 接管锁存 */
     LOG_I("[MOVE-ROTATE] prepare target_phys=%.1f current_phys=%.1f\n",
           (double)target_heading_deg, (double)current_angle);
 }
@@ -2573,6 +2577,12 @@ void motion_move_rotate_clear(void)
           (double)current_angle);
     g_move_rotate_pending = 0u;
     g_move_rotate_runtime_limit_active = 0u;
+    g_move_rotate_in_hold = 0u;
+    /* [move-rotate-hold] 复位挂起时把角度环交还给 HOLD：挂起期最后一拍可能是 TURN，
+     *   若不恢复，观察转向 turn_to_angle 的 solver_turn_pid_enter/leave 会原样
+     *   保存/恢复 TURN，静止观察期一直留在 TURN（死区最小角速度推进 TURN_MIN_ANG_SPEED_RADPS
+     *   会让静止车微幅来回旋转）。恢复到 HOLD 后，solver 侧模式恢复链与未开本开关时一致。 */
+    motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
 }
 
 int motion_move_rotate_is_pending(void)
@@ -3467,15 +3477,34 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                     //   独立限幅 MOVE_ROTATE_TURN_MAXO_LIMIT 控制。
                     if (g_move_rotate_pending) {
                         AngleSetpoint = g_move_rotate_target_heading_deg;
-                        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_TURN);
+                        // [move-rotate-hold 2026-08-13] 角度接近到位 (|err| <=
+                        //   TURN_ARRIVAL_THRESHOLD_DEG 旋转到位阈值, 距离可能尚未到位) 后
+                        //   立即由航向保持环 HOLD 接管角度环: TURN 死区最小角速度推进
+                        //   (TURN_MIN_ANG_SPEED_RADPS) 不再于剩余平移期反复扫过目标,
+                        //   剩余平移由 HOLD 保持正对目标航向; 接管一次性锁存到 clear
+                        //   复位 (prepare 新链同样复位), 后续 execute_observation_turn
+                        //   仅剩微小余量校准。
+                        const float move_rotate_err_deg = motion_angle_shortest_error_deg(
+                            AngleSetpoint, pose->theta_deg);
+                        if (!g_move_rotate_in_hold &&
+                            fabsf(move_rotate_err_deg) <= TURN_ARRIVAL_THRESHOLD_DEG) {
+                            g_move_rotate_in_hold = 1u;
+                            LOG_I("[MOVE-ROTATE] handover->HOLD err=%.2f target=%.1f angle=%.1f\n",
+                                  (double)move_rotate_err_deg,
+                                  (double)AngleSetpoint, (double)pose->theta_deg);
+                        }
+                        motion_angle_pid_set_mode(g_move_rotate_in_hold
+                                                  ? MOTION_ANGLE_PID_MODE_HOLD
+                                                  : MOTION_ANGLE_PID_MODE_TURN);
                         if (s_move_rotate_log_tick == 0u ||
                             (current_tick - s_move_rotate_log_tick) >= 200u) {
                             s_move_rotate_log_tick = current_tick;
-                            LOG_I("[MOVE-ROTATE] active target=%.1f angle=%.1f err=%.1f out=%.2f mode=%d flag=%d\n",
+                            LOG_I("[MOVE-ROTATE] active target=%.1f angle=%.1f err=%.1f out=%.2f mode=%d hold=%d flag=%d\n",
                                   (double)AngleSetpoint, (double)pose->theta_deg,
-                                  (double)motion_angle_shortest_error_deg(AngleSetpoint, pose->theta_deg),
+                                  (double)move_rotate_err_deg,
                                   (double)SysAnglePID_out,
                                   (int)g_motion_angle_pid_mode,
+                                  (int)g_move_rotate_in_hold,
                                   (int)SysAnglePID_flag);
                         }
                     } else {

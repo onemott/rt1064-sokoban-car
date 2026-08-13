@@ -96,7 +96,7 @@ ALIGN(RT_ALIGN_SIZE)
  *   motion_parameter_defaults.h 的 MOTION_ACTIVE_SPEED_STATIC_FF_PWM_INITIALIZER；
  *   将对应项置 0 可关闭该轮该方向的补偿。
  *   PID 独占调参默认绕开；测完纯 PID 后，可临时打开 TUNING_ENABLED 对比起步同步。 */
-#define SPEED_STATIC_FF_ENABLED         (1)  /* 结构总开关；表全 0 时无行为变化 */
+#define SPEED_STATIC_FF_ENABLED         (0)  /* 结构总开关；表全 0 时无行为变化 */
 #define SPEED_STATIC_FF_TUNING_ENABLED  (0)  /* 1=KEY4 速度阶跃也注入；0=调参模式保持纯 PID */
 
 // --- Wheel PID auto-zero (停车归零) ---

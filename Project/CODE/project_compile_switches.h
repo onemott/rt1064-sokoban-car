@@ -167,7 +167,7 @@
 #ifdef VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS
 #error "VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS  (3u)
+#define VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS  (4u)
 
 #if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED && \
     (VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS < 1u)
@@ -508,7 +508,9 @@
  *       （先平移到位、再 execute_observation_turn 原地转向）。
  *   1 = 开启：执行 Semantic 观察任务前往观察位（phase0/phase1/bomb 预推观察）的
  *       MOVE 接近链期间，角度环并行 TURN 到"正对目标"航向，到位时旋转已同步完成，
- *       后续 execute_observation_turn 仅剩微小余量校准。mecanum 平移/旋转解耦，
+ *       后续 execute_observation_turn 仅剩微小余量校准。角度接近到位（|err| <=
+ *       TURN_ARRIVAL_THRESHOLD_DEG 旋转到位阈值，距离可能尚未到位）后改由航向保持环
+ *       HOLD 接管剩余平移，clear 时交还 HOLD。mecanum 平移/旋转解耦，
  *       直线轨迹不变，只改变行进过程中的航向；旋转速度由独立的
  *       MOVE_ROTATE_TURN_MAXO_LIMIT 限幅（区别于 solver TURN 的
  *       ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT 银行门控）。

@@ -1,4 +1,22 @@
 # Changelog
+## 边移动边旋转: 角度接近到位后由航向保持环 HOLD 接管 - 2026-08-13
+
+### Added
+
+- `MOVE_ROTATE_COMBINED_ENABLED=1` 观察接近链中，角度环 TURN 收敛到 `|err| <=
+  TURN_ARRIVAL_THRESHOLD_DEG`（旋转到位阈值）后，立即改由航向保持环 HOLD 接管剩余平移
+  （距离可能尚未到位）：TURN 死区最小角速度推进不再于剩余平移期反复扫过目标，
+  接管一次性锁存，`prepare`/`clear` 双复位（motion_model.c/.h）。
+- `motion_move_rotate_clear()` 复位挂起时同时把角度环交还 HOLD，修复挂起期最后一拍
+  TURN 被 `solver_turn_pid_enter/leave` 原样保存/恢复、静止观察期一直留在 TURN 的模式泄漏。
+
+### Notes
+
+- 未新增任何调参系数：接管阈值复用 `TURN_ARRIVAL_THRESHOLD_DEG`，旋转限幅沿用
+  `MOVE_ROTATE_TURN_MAXO_LIMIT`；关闭态（开关=0）新增分支从编译边界剔除，行为与现状一致。
+- 板测建议：观察接近段串口查 `[MOVE-ROTATE] handover->HOLD` 一次性日志与
+  `active ... hold=1` 周期日志，确认接管时机与剩余平移航向保持。
+
 ## 编码器硬件变体一键切换 (ENCODER_HARDWARE_VARIANT) - 2026-08-11
 
 ### Added
