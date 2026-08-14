@@ -117,11 +117,11 @@ extern "C" {
 //   每个方向只配置独立距离 (cm); 速度、位置 PD、bucket、ramp、HOLD 和到位退出全部走
 //   move_to_position_continuous() 正式链路及 g_profile_grid, 不保留实验专用速度。
 //   本实验必须同时打开 BODY_STRAIGHT_BIAS_CORRECTION_ENABLED, 否则标定不消费 BIAS_DEG。
-#define OMNI_DIRECTION_EXPERIMENT_ENABLED              (0)
-#define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM     (200.0f)
-#define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM      (200.0f)
-#define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (200.0f)
-#define OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM    (200.0f)
+#define OMNI_DIRECTION_EXPERIMENT_ENABLED              (1)
+#define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM     (40.0f)
+#define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM      (40.0f)
+#define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (40.0f)
+#define OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM    (40.0f)
 #if OMNI_DIRECTION_EXPERIMENT_ENABLED && !BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
 #error "OMNI_DIRECTION_EXPERIMENT requires BODY_STRAIGHT_BIAS_CORRECTION_ENABLED=1"
 #endif
@@ -739,6 +739,9 @@ extern int g_motion_profile_bucket;
 
 // 补偿/距离系数的当前距离段(0/1/2)，段初按本段总距离锁存；2ms ISR 逐拍读取并编码进 selection。
 extern int g_body_comp_segment;
+
+// 补偿/距离系数按单段总距离分档（公开，OMNI 标定日志复用同一分类）。
+int body_comp_segment_for_dist_cm(float dist_cm);
 
 // 阶段一末端控制兼容状态：10ms 外环进入当前 SHORT 物理阈值后写 SHORT，
 // 否则写已锁存 segment bucket。它只服务现有 KD/deadband 与视觉段后 reset；

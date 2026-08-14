@@ -617,7 +617,8 @@ static int motion_profile_segment_bucket(int requested_bucket,
 }
 
 // 补偿/距离系数按单段总距离分档：<=50cm→SEG0，<=100cm→SEG1，>100cm→SEG2。
-static int body_comp_segment_for_dist_cm(float dist_cm)
+// 公开：OMNI 标定日志复用同一分类，保证日志显示的段与运动层实际应用一致。
+int body_comp_segment_for_dist_cm(float dist_cm)
 {
     if (dist_cm <= BODY_COMP_SEGMENT_DIST_0_CM) {
         return BODY_COMP_SEGMENT_0;

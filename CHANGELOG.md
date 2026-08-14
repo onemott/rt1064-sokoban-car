@@ -1,4 +1,20 @@
 # Changelog
+## 修复 OMNI 标定日志按实际距离段显示 bias - 2026-08-14
+
+### Fixed
+
+- OMNI 标定日志的 bias 之前写死 SEG2（200cm 默认），改 40cm 标定 SEG0 时显示错段。
+  现按"命令距离 + POS_OVERSHOOT_CM"复用 `body_comp_segment_for_dist_cm` 动态取段，
+  日志显示的 bias 与运动层实际应用一致（motion_model.c/h + main.c）。
+- `body_comp_segment_for_dist_cm` 去 static 公开；main.c 新增 `omni_bias_deg_for_direction`
+  按段+方向取 active bias，switch 内 4 处写死 SEG2 删除，改在距离校验后统一取段。
+
+### 用户手动改动（一并提交）
+
+- motion_model.h：`OMNI_DIRECTION_EXPERIMENT_ENABLED` 0→1，四向距离 200→40cm（标定 SEG0）。
+- motion_parameter_defaults.h：调 SEG0 参数（DUCT FWD bias 0→-0.1、FWD correction 0.9795→0.9775），
+  并补偏置方向注释。
+
 ## 补偿/距离系数三段彻底独立（删除单值宏） - 2026-08-14
 
 ### Changed

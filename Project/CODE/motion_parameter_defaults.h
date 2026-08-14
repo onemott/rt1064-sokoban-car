@@ -175,28 +175,38 @@
 /* Body straight-bias (degrees) + direction correction (ratio), per distance segment.
  *   SEG0 = 0-50cm, SEG1 = 50-100cm, SEG2 = >100cm (阈值见 motion_model.h)。
  *   三段数值各自独立，直接改本处字面数值即可。
+FWD 正偏置 → 向左、BACK 正偏置 → 向右
+LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
+
  *   偏置符号: LEFT 负值促使向车头偏, RIGHT 负值促使向车尾偏；LEFT correction=向自身左侧移动系数。 */
-#define DUCT_BODY_STRAIGHT_FWD_BIAS_DEG_SEG0             (0.0f)
+#define DUCT_BODY_STRAIGHT_FWD_BIAS_DEG_SEG0             (-0.1f)
 #define DUCT_BODY_STRAIGHT_FWD_BIAS_DEG_SEG1             (0.0f)
 #define DUCT_BODY_STRAIGHT_FWD_BIAS_DEG_SEG2             (0.0f)
+
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG_SEG0            (0.0f)
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG_SEG1            (0.0f)
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG_SEG2            (0.0f)
+
 #define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG0            (0.7f)
 #define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG1            (0.7f)
 #define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG2            (0.7f)
+
 #define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG0           (0.5f)
 #define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG1           (0.5f)
 #define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG2           (0.5f)
-#define DUCT_BODY_FWD_CORRECTION_SEG0                    (0.979573885037)
+
+#define DUCT_BODY_FWD_CORRECTION_SEG0                    (0.977573885037)
 #define DUCT_BODY_FWD_CORRECTION_SEG1                    (0.979573885037)
 #define DUCT_BODY_FWD_CORRECTION_SEG2                    (0.979573885037)
+
 #define DUCT_BODY_BACK_CORRECTION_SEG0                   (0.97415583961828125)
 #define DUCT_BODY_BACK_CORRECTION_SEG1                   (0.97415583961828125)
 #define DUCT_BODY_BACK_CORRECTION_SEG2                   (0.97415583961828125)
+
 #define DUCT_BODY_LEFT_CORRECTION_SEG0                   (0.8708081425003125)
 #define DUCT_BODY_LEFT_CORRECTION_SEG1                   (0.8708081425003125)
 #define DUCT_BODY_LEFT_CORRECTION_SEG2                   (0.8708081425003125)
+
 #define DUCT_BODY_RIGHT_CORRECTION_SEG0                  (0.873468455318560603)
 #define DUCT_BODY_RIGHT_CORRECTION_SEG1                  (0.873468455318560603)
 #define DUCT_BODY_RIGHT_CORRECTION_SEG2                  (0.873468455318560603)
