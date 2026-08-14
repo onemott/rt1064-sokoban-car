@@ -168,12 +168,15 @@
 
 六、背景知识 (核心参数类型)
 
-  1. 方向档 PID: g_speed_pid_params_dir[dir][wheel]
+  1. 方向档 PID: g_speed_pid_params_dir[dir][seg][wheel]
      - dir 方向档: 0=FWD前进, 1=BWD后退, 2=LEFT左移, 3=RIGHT右移
+     - seg 距离段: 0=SEG0(0-50cm), 1=SEG1(50-100cm), 2=SEG2(>100cm)
+       与 body bias/correction 同一种分段 (BODY_COMP_SEGMENT_*, 阈值见 motion_model.h),
+       运行期由 g_body_comp_segment 段初锁存, 2ms 速度环按 (方向,段) 懒加载
      - wheel 轮:   0=LF左前, 1=RF右前, 2=LB左后, 3=RB右后
      - 每组: kp / ki / kd / max_out
 
-  2. 轮间偏置: g_speed_setpoint_bias_dir[dir][wheel]
+  2. 轮间偏置: g_speed_setpoint_bias_dir[dir][seg][wheel]
      - 同上维度, 治摩擦力不对称直行漂移 (单轮 PID 修不掉的力矩差)
      - 语义: 按当前轮目标方向调幅值, bias>0 表示沿目标转向多给一点速度,
        bias<0 表示少给一点速度; ref_target=0 时不注入
@@ -205,25 +208,27 @@
   Combo 2 = LEFT PID+bias (左移)
   Combo 3 = RIGHT PID+bias(右移)
 
-    ch1 = kp    (4 轮同步写 g_speed_pid_params_dir[dir][0..3].kp)
-    ch2 = ki    (4 轮同步写)
-    ch3 = kd    (4 轮同步写)
-    ch4 = bLF   (g_speed_setpoint_bias_dir[dir][0])
-    ch5 = bRF   (g_speed_setpoint_bias_dir[dir][1])
-    ch6 = bLB   (g_speed_setpoint_bias_dir[dir][2])
-    ch7 = bRB   (g_speed_setpoint_bias_dir[dir][3])
-    注: 写入后调 speed_pid_apply_direction() 立即生效;
+    ch1 = kp    (4 轮同步写, speed_pid_params_broadcast 广播到全部距离段)
+    ch2 = ki    (4 轮同步写, 同上广播)
+    ch3 = kd    (4 轮同步写, 同上广播)
+    ch4 = bLF   (speed_setpoint_bias_broadcast 广播 g_speed_setpoint_bias_dir[dir][seg][0])
+    ch5 = bRF   (同上, [dir][seg][1])
+    ch6 = bLB   (同上, [dir][seg][2])
+    ch7 = bRB   (同上, [dir][seg][3])
+    注: 写入后调 speed_pid_apply_direction() 立即生效 (段取 speed_pid_segment_current());
+        PWA 无段选择通道, 写入广播到全部 3 个距离段 -> 任意段切换后调参值仍生效,
+        分段差异化数值只在 motion_parameter_defaults.h 按段改;
         bias 按目标符号注入 effective_target, 正值=该轮目标幅值增大, 负值=目标幅值减小
 
   ---- Combo 4: max_out 4 向 + start_zone ----
   标题: max_out+发车
-    ch1 = moF   (FWD max_out, 4 轮同步写 g_speed_pid_params_dir[0][0..3].max_out)
-    ch2 = moB   (BWD max_out, 4 轮同步写 g_speed_pid_params_dir[1][0..3].max_out)
-    ch3 = moL   (LEFT max_out, 4 轮同步写 g_speed_pid_params_dir[2][0..3].max_out)
-    ch4 = moR   (RIGHT max_out, 4 轮同步写 g_speed_pid_params_dir[3][0..3].max_out)
+    ch1 = moF   (FWD max_out, 4 轮广播写全部距离段)
+    ch2 = moB   (BWD max_out, 4 轮广播写全部距离段)
+    ch3 = moL   (LEFT max_out, 4 轮广播写全部距离段)
+    ch4 = moR   (RIGHT max_out, 4 轮广播写全部距离段)
     ch5 = sZ    (第一关发车距离, g_pwa_start_zone_distance_cm_first)
     ch6-7 = (保留未用)
-    注: max_out 写入后调 speed_pid_apply_direction() 立即生效
+    注: max_out 写入后调 speed_pid_apply_direction() 立即生效 (段取当前锁存段)
 
   ---- Combo 5: NORMAL 档 (FWD_BACK + LATERAL) ----
   标题: NORMAL档
@@ -286,7 +291,8 @@
   Combo 18 = RIGHT ki/轮
   Combo 19 = RIGHT kd/轮
 
-  注: 单轮写入 g_speed_pid_params_dir[dir][wheel].kp/ki/kd, 立即 speed_pid_apply_direction 生效
+  注: 单轮写入 speed_pid_params_broadcast 广播到 g_speed_pid_params_dir[dir][seg][wheel]
+      的全部距离段, 立即 speed_pid_apply_direction 生效 (段取当前锁存段)
   用途: combo 0-3 4轮同步调到大致OK后, 用 combo 8-19 单轮微调修某轮差异
 
   ---- Combo 20: 涵道风扇档位脉宽 (NORMAL/LONG/SHORT × 左/右) ----
@@ -479,7 +485,8 @@
      - 所有动力学 combo 只写标题所示编译期参数组合的 active RAM; KEY2 仅控制风扇硬件,
        不保存、载入或切换 NORMAL/DUCT 参数。要调另一组必须修改头文件选择宏、全量构建
        nor_sdram_zf_dtcm_v6 并重新刷入
-     - 当前方向 PID / 当前方向 bias / 当前方向 max_out: 写入后调用 speed_pid_apply_direction(), 2ms 速度环下一拍生效
+     - 当前方向 PID / 当前方向 bias / 当前方向 max_out: 写入后调用 speed_pid_apply_direction()
+       (段取 speed_pid_segment_current()), 2ms 速度环下一拍生效; 写入广播到全部距离段
      - 非当前方向 PID / bias / max_out: 写入表后保存, 切到对应方向时生效
      - profile 速度/加减速/jerk: 在 move_to_position_internal 段入口生成一次 MotionSCurvePlan,
        PWA 修改 active RAM 后从下一运动段生效，当前段保持同一条曲线
@@ -532,10 +539,13 @@
   1. 参数接口位置:
      - Project/CODE/motion_parameter_defaults.h
      - NORMAL_SPEED_STATIC_FF_PWM_INITIALIZER / DUCT_SPEED_STATIC_FF_PWM_INITIALIZER
-     - 行顺序: FORWARD / BACKWARD / LEFT / RIGHT
-     - 列顺序: LF / RF / LB / RB
+     - 形状: [direction][segment][wheel]
+       行顺序: FORWARD / BACKWARD / LEFT / RIGHT
+       中段:   SEG0(0-50cm) / SEG1(50-100cm) / SEG2(>100cm) - 与 body
+               bias/correction 同一种距离分段, 运行期由 g_body_comp_segment 段初锁存
+       列顺序: LF / RF / LB / RB
      - 单位: PWM 幅值；只填非负数，代码按该轮 ref_target 自动添加正负号
-     - 当前 NORMAL/DUCT 两套参数组合的 4x4 初值均为 100.0f（保持 6440874）；
+     - 初值由对应 *_INITIALIZER 决定（当前三段一致 = 原单段值，零回归）；
        全 0 等价于未启用补偿，只用于下方临时纯 PID 基线
   2. 结构开关:
      - SPEED_STATIC_FF_ENABLED=1: 编译静摩擦前馈结构；全零参数仍无行为变化

@@ -1,4 +1,35 @@
 # Changelog
+## 四向四轮速度 PID / bias / static FF 三链路按距离段分段 - 2026-08-14
+
+### Changed
+
+- 速度层三条参数链路 (方向档速度 PID `g_speed_pid_params_dir` / 轮间设定值偏置
+  `g_speed_setpoint_bias_dir` / 静摩擦 PWM 前馈 `g_speed_static_ff_pwm`) 由
+  `[direction][wheel]` 扩展为 `[direction][segment][wheel]`，SEG 定义与 body
+  bias/correction **同一种分段** (SEG0=0-50cm, SEG1=50-100cm, SEG2=>100cm，阈值
+  `BODY_COMP_SEGMENT_*` 见 motion_model.h)，段号运行期由 `g_body_comp_segment`
+  段初锁存 (motion_model.c 按本段总距离 `body_comp_segment_for_dist_cm`)。
+- 2ms 速度环 ISR 懒加载由"方向变化即软切"扩展为"(方向, 段) 任一变化即软切"
+  (`speed_pid_apply_direction_segment`，bumpless 保留 Out/Error)；bias/static FF
+  注入点同步按 `(s_speed_pid_dir_applied, s_speed_pid_seg_applied)` 取行，
+  与 body bias/correction 的"同拍同段同向"语义一致。
+- 数值零回归：NORMAL/DUCT 两分区六个 `*_INITIALIZER` 三段初值均为原单段值
+  逐字复制 (host gcc 编译校验 48 格 x 3 表 x 2 变体全部通过)，行为不变；
+  按段差异化数值由用户直接改 motion_parameter_defaults.h 对应段字面值。
+- PWA/menu 写入链路无段选择通道：combo 0-4 / 8-19 与 menu 老参数装载改经
+  `speed_pid_params_broadcast` / `speed_setpoint_bias_broadcast` **广播写全部
+  距离段** (任意段切换后调参值仍生效)；读数经 `speed_pid_segment_current()`
+  取当前锁存段。协议无变化。
+- 新增公开 API：`speed_pid_apply_direction_segment(dir, seg)`、
+  `speed_pid_segment_current()`、两个 broadcast 入口 + `SPEED_PID_FIELD_*`
+  字段选择宏；`speed_pid_apply_direction(dir)` 保留为兼容包装 (段取当前锁存段)。
+- `speed_pid_reset_direction_at_rest` (OMNI 四向实验) 与 Pid_Init / KEY4 速度
+  阶跃调参路径同步接入双哨兵，所有消费点走同一种 `[dir][seg][wheel]` 索引结构。
+
+### 含用户手动改动（一并提交）
+
+- project_compile_switches.h：`WHEEL_SPEED_MT_ENABLED` 1->0（用户板测实验开关）。
+
 ## IPS200PRO 编码器监控页显示四轮累计编码器积分 - 2026-08-14
 
 ### Added

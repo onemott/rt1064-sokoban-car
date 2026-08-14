@@ -171,6 +171,15 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 correction/直线偏置和四向四轮速度 PID/bias/FF/CC/static FF；全部在同一头文件按
 NORMAL、DUCT 分区，末尾 active alias 由 `MOTION_PARAMETER_VARIANT` 编译期选择。
 
+-> **[speed-pid-seg 2026-08-14] 四向四轮速度 PID / setpoint bias / static FF PWM
+三表已扩展为 `[direction][segment][wheel]`**，SEG 与 body bias/correction **同一种
+分段**（SEG0=0-50cm / SEG1=50-100cm / SEG2=>100cm，`BODY_COMP_SEGMENT_*`），运行期
+段号复用 `g_body_comp_segment`（段初按本段总距离锁存），2ms 速度环按 (方向, 段) 任一
+变化懒加载软切。默认三段 = 原单段值逐字复制（零回归）；按段差异化只改
+`motion_parameter_defaults.h` 对应段字面值。PWA/menu 写入无段通道，经
+`speed_pid_params_broadcast`/`speed_setpoint_bias_broadcast` 广播全部段；读数走
+`speed_pid_segment_current()`。`speed_pid_apply_direction(dir)` 保留为兼容包装。
+
 → Keil 工程只保留 `nor_sdram_zf_dtcm_v6`；旧 v5 与复制的 DUCT target 均已删除。
 NORMAL/DUCT 不再各占一个 target，只允许在 `project_compile_switches.h` 手动修改
 `MOTION_PARAMETER_VARIANT`，然后全量编译同一个 v6 target。默认值为 DUCT，KEY2 仍只控制涵道硬件。

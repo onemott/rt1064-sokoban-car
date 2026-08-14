@@ -12,6 +12,9 @@
  *
  * Fixed ordering for all table initializers:
  *   direction: FWD, BACK, LEFT, RIGHT
+ *   segment:   SEG0, SEG1, SEG2 (speed PID / setpoint bias / static FF tables;
+ *              same distance segmentation as body bias/correction, thresholds
+ *              in motion_model.h BODY_COMP_SEGMENT_*)
  *   wheel:     LF, RF, LB, RB
  *   profile:   NORMAL, LONG, SHORT x FWD_BACK, LATERAL
  *   fields:    v_max, a_acc, a_dec, min_distance, j_acc, j_dec
@@ -134,35 +137,80 @@
       {2.2f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.2f, 1.6f), JERK_DEC(2.2f, 2.2f)} }  \
 }
 
-/* Conservative four-direction x four-wheel speed PID defaults for 2ms. */
+/* Conservative four-direction x four-wheel speed PID defaults for 2ms,
+ * per distance segment. Layout: [direction FWD/BACK/LEFT/RIGHT]
+ * [segment SEG0/SEG1/SEG2][wheel LF/RF/LB/RB]. SEG 定义与 body bias/correction
+ * 同一种分段 (SEG0=0-50cm, SEG1=50-100cm, SEG2=>100cm, 阈值见 motion_model.h；
+ * 段号运行期由 g_body_comp_segment 段初锁存)。三段初值当前一致 (= 原单段值,
+ * 零回归)；按段差异化直接改本处对应段的字面数值即可。 */
 #define NORMAL_SPEED_PID_PARAMS_INITIALIZER                              \
 {                                                                       \
-    { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
-      {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, \
-    { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
-      {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, \
-    { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
-      {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, \
-    { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
-      {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }  \
+    { /* FWD */                                                         \
+      { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+        {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, /* SEG0 */ \
+      { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+        {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, /* SEG1 */ \
+      { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+        {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} } }, /* SEG2 */ \
+    { /* BACK */                                                        \
+      { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+        {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, /* SEG0 */ \
+      { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+        {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, /* SEG1 */ \
+      { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+        {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} } }, /* SEG2 */ \
+    { /* LEFT */                                                        \
+      { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+        {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, /* SEG0 */ \
+      { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+        {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, /* SEG1 */ \
+      { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+        {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} } }, /* SEG2 */ \
+    { /* RIGHT */                                                       \
+      { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+        {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, /* SEG0 */ \
+      { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+        {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} }, /* SEG1 */ \
+      { {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f}, \
+        {100.0f, 4.0f, 0.0f, 4000.0f}, {100.0f, 4.0f, 0.0f, 4000.0f} } }  /* SEG2 */ \
 }
 
 #define NORMAL_SPEED_FF_GAIN_DEFAULT                    (0.5f)
 #define NORMAL_SPEED_CC_GAIN_DEFAULT                    (0.0f)
+/* Setpoint bias table [direction][segment][wheel], pulse/2ms. SEG 定义同上
+ * (与 body bias/correction 同一种分段)；三段初值当前一致 (零回归)。 */
 #define NORMAL_SPEED_SETPOINT_BIAS_INITIALIZER                           \
 {                                                                       \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                         \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                         \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                         \
-    {0.0f, 0.0f, 0.0f, 0.0f}                                          \
+    { {0.0f, 0.0f, 0.0f, 0.0f},   /* FWD SEG0 */                        \
+      {0.0f, 0.0f, 0.0f, 0.0f},   /* FWD SEG1 */                        \
+      {0.0f, 0.0f, 0.0f, 0.0f} }, /* FWD SEG2 */                        \
+    { {0.0f, 0.0f, 0.0f, 0.0f},   /* BACK SEG0 */                       \
+      {0.0f, 0.0f, 0.0f, 0.0f},   /* BACK SEG1 */                       \
+      {0.0f, 0.0f, 0.0f, 0.0f} }, /* BACK SEG2 */                       \
+    { {0.0f, 0.0f, 0.0f, 0.0f},   /* LEFT SEG0 */                       \
+      {0.0f, 0.0f, 0.0f, 0.0f},   /* LEFT SEG1 */                       \
+      {0.0f, 0.0f, 0.0f, 0.0f} }, /* LEFT SEG2 */                       \
+    { {0.0f, 0.0f, 0.0f, 0.0f},   /* RIGHT SEG0 */                      \
+      {0.0f, 0.0f, 0.0f, 0.0f},   /* RIGHT SEG1 */                      \
+      {0.0f, 0.0f, 0.0f, 0.0f} }  /* RIGHT SEG2 */                      \
 }
 
+/* Static friction FF PWM table [direction][segment][wheel], unit PWM.
+ * SEG 定义同上；三段初值当前一致 (零回归)。 */
 #define NORMAL_SPEED_STATIC_FF_PWM_INITIALIZER                           \
 {                                                                       \
-    {50.0f, 50.0f, 50.0f, 50.0f},                                  \
-    {50.0f, 50.0f, 50.0f, 50.0f},                                  \
-    {50.0f, 50.0f, 50.0f, 50.0f},                                  \
-    {50.0f, 50.0f, 50.0f, 50.0f}                                   \
+    { {50.0f, 50.0f, 50.0f, 50.0f},   /* FWD SEG0 */                    \
+      {50.0f, 50.0f, 50.0f, 50.0f},   /* FWD SEG1 */                    \
+      {50.0f, 50.0f, 50.0f, 50.0f} }, /* FWD SEG2 */                    \
+    { {50.0f, 50.0f, 50.0f, 50.0f},   /* BACK SEG0 */                   \
+      {50.0f, 50.0f, 50.0f, 50.0f},   /* BACK SEG1 */                   \
+      {50.0f, 50.0f, 50.0f, 50.0f} }, /* BACK SEG2 */                   \
+    { {50.0f, 50.0f, 50.0f, 50.0f},   /* LEFT SEG0 */                   \
+      {50.0f, 50.0f, 50.0f, 50.0f},   /* LEFT SEG1 */                   \
+      {50.0f, 50.0f, 50.0f, 50.0f} }, /* LEFT SEG2 */                   \
+    { {50.0f, 50.0f, 50.0f, 50.0f},   /* RIGHT SEG0 */                  \
+      {50.0f, 50.0f, 50.0f, 50.0f},   /* RIGHT SEG1 */                  \
+      {50.0f, 50.0f, 50.0f, 50.0f} }  /* RIGHT SEG2 */                  \
 }
 
 #define NORMAL_SPEED_STATIC_FF_HOLD_ENTER_DEG_DEFAULT   (0.0f)
@@ -187,7 +235,7 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG_SEG1            (0.0f)
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG_SEG2            (0.0f)
 
-#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG0            (0.85f)
+#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG0            (0.0f)
 #define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG1            (0.7f)
 #define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG2            (0.7f)
 
@@ -277,36 +325,81 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
       {1.0f, 4.2f, 3.2f, 0.0f, JERK_ACC(1.0f, 4.2f), 1.0*JERK_DEC(1.0f, 3.2f)} }   /* SHORT: FWD_BACK, LATERAL */ \
 }
 
-/* Conservative four-direction x four-wheel speed PID defaults for 2ms. */
+/* Conservative four-direction x four-wheel speed PID defaults for 2ms,
+ * per distance segment. Layout: [direction FWD/BACK/LEFT/RIGHT]
+ * [segment SEG0/SEG1/SEG2][wheel LF/RF/LB/RB]. SEG 定义与 body bias/correction
+ * 同一种分段 (SEG0=0-50cm, SEG1=50-100cm, SEG2=>100cm, 阈值见 motion_model.h；
+ * 段号运行期由 g_body_comp_segment 段初锁存)。三段初值当前一致 (= 原单段值,
+ * 零回归)；按段差异化直接改本处对应段的字面数值即可。 */
 #define DUCT_SPEED_PID_PARAMS_INITIALIZER                                \
 {                                                                       \
-    { {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f}, \
-      {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f} }, \
-    { {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f}, \
-      {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f} }, \
-    { {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f}, \
-      {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f} }, \
-    { {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f}, \
-      {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f} }  \
+    { /* FWD */                                                         \
+      { {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f}, \
+        {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f} }, /* SEG0 */ \
+      { {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f}, \
+        {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f} }, /* SEG1 */ \
+      { {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f}, \
+        {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f} } }, /* SEG2 */ \
+    { /* BACK */                                                        \
+      { {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f}, \
+        {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f} }, /* SEG0 */ \
+      { {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f}, \
+        {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f} }, /* SEG1 */ \
+      { {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f}, \
+        {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f} } }, /* SEG2 */ \
+    { /* LEFT */                                                        \
+      { {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f}, \
+        {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f} }, /* SEG0 */ \
+      { {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f}, \
+        {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f} }, /* SEG1 */ \
+      { {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f}, \
+        {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f} } }, /* SEG2 */ \
+    { /* RIGHT */                                                       \
+      { {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f}, \
+        {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f} }, /* SEG0 */ \
+      { {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f}, \
+        {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f} }, /* SEG1 */ \
+      { {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f}, \
+        {20.5f, 1.25f, 0.0f, 8000.0f}, {20.5f, 1.25f, 0.0f, 8000.0f} } }  /* SEG2 */ \
 }
 
-#define DUCT_SPEED_FF_GAIN_DEFAULT                      (0.5f)
-#define DUCT_SPEED_CC_GAIN_DEFAULT                      (0.0f)
+/* Setpoint bias table [direction][segment][wheel], pulse/2ms. SEG 定义同上
+ * (与 body bias/correction 同一种分段)；三段初值当前一致 (零回归)。 */
 #define DUCT_SPEED_SETPOINT_BIAS_INITIALIZER                             \
 {                                                                       \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                         \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                         \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                         \
-    {0.0f, 0.0f, 0.0f, 0.0f}                                          \
+    { {0.0f, 0.0f, 0.0f, 0.0f},   /* FWD SEG0 */                        \
+      {0.0f, 0.0f, 0.0f, 0.0f},   /* FWD SEG1 */                        \
+      {0.0f, 0.0f, 0.0f, 0.0f} }, /* FWD SEG2 */                        \
+    { {0.0f, 0.0f, 0.0f, 0.0f},   /* BACK SEG0 */                       \
+      {0.0f, 0.0f, 0.0f, 0.0f},   /* BACK SEG1 */                       \
+      {0.0f, 0.0f, 0.0f, 0.0f} }, /* BACK SEG2 */                       \
+    { {0.0f, 0.0f, 0.0f, 0.0f},   /* LEFT SEG0 */                       \
+      {0.0f, 0.0f, 0.0f, 0.0f},   /* LEFT SEG1 */                       \
+      {0.0f, 0.0f, 0.0f, 0.0f} }, /* LEFT SEG2 */                       \
+    { {0.0f, 0.0f, 0.0f, 0.0f},   /* RIGHT SEG0 */                      \
+      {0.0f, 0.0f, 0.0f, 0.0f},   /* RIGHT SEG1 */                      \
+      {0.0f, 0.0f, 0.0f, 0.0f} }  /* RIGHT SEG2 */                      \
 }
 
+/* Static friction FF PWM table [direction][segment][wheel], unit PWM.
+ * SEG 定义同上；三段初值当前一致 (零回归)。 */
 #define DUCT_SPEED_STATIC_FF_PWM_INITIALIZER                             \
 {                                                                       \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                  \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                  \
-    {0.0f, 0.0f, 0.0f, 0.0f},                                  \
-    {0.0f, 0.0f, 0.0f, 0.0f}                                   \
+    { {0.0f, 0.0f, 0.0f, 0.0f},   /* FWD SEG0 */                        \
+      {0.0f, 0.0f, 0.0f, 0.0f},   /* FWD SEG1 */                        \
+      {0.0f, 0.0f, 0.0f, 0.0f} }, /* FWD SEG2 */                        \
+    { {0.0f, 0.0f, 0.0f, 0.0f},   /* BACK SEG0 */                       \
+      {0.0f, 0.0f, 0.0f, 0.0f},   /* BACK SEG1 */                       \
+      {0.0f, 0.0f, 0.0f, 0.0f} }, /* BACK SEG2 */                       \
+    { {0.0f, 0.0f, 0.0f, 0.0f},   /* LEFT SEG0 */                       \
+      {0.0f, 0.0f, 0.0f, 0.0f},   /* LEFT SEG1 */                       \
+      {0.0f, 0.0f, 0.0f, 0.0f} }, /* LEFT SEG2 */                       \
+    { {0.0f, 0.0f, 0.0f, 0.0f},   /* RIGHT SEG0 */                      \
+      {0.0f, 0.0f, 0.0f, 0.0f},   /* RIGHT SEG1 */                      \
+      {0.0f, 0.0f, 0.0f, 0.0f} }  /* RIGHT SEG2 */                      \
 }
+#define DUCT_SPEED_FF_GAIN_DEFAULT                      (0.0f)
+#define DUCT_SPEED_CC_GAIN_DEFAULT                      (0.0f)
 
 #define DUCT_SPEED_STATIC_FF_HOLD_ENTER_DEG_DEFAULT     (0.0f)
 #define DUCT_SPEED_STATIC_FF_HOLD_EXIT_DEG_DEFAULT      (0.0f)

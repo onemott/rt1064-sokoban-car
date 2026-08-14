@@ -101,15 +101,17 @@ static void pwa_apply_param(int combo, int ch, float val)
     case 0: case 1: case 2: case 3:   /* per-direction PID kp/ki/kd (4-wheel sync) + bias */
     {
         int dir = combo;
+        /* [speed-pid-seg] PWA 无段选择通道: 写入经 broadcast 广播到全部 3 个
+         * 距离段, 任意段切换后调参值仍生效; 分段差异化只在参数头按段改. */
         switch (ch)
         {
-        case 1: for (int w=0; w<4; w++) g_speed_pid_params_dir[dir][w].kp = val; break;
-        case 2: for (int w=0; w<4; w++) g_speed_pid_params_dir[dir][w].ki = val; break;
-        case 3: for (int w=0; w<4; w++) g_speed_pid_params_dir[dir][w].kd = val; break;
-        case 4: g_speed_setpoint_bias_dir[dir][0] = val; break;
-        case 5: g_speed_setpoint_bias_dir[dir][1] = val; break;
-        case 6: g_speed_setpoint_bias_dir[dir][2] = val; break;
-        case 7: g_speed_setpoint_bias_dir[dir][3] = val; break;
+        case 1: for (int w=0; w<4; w++) speed_pid_params_broadcast(dir, w, SPEED_PID_FIELD_KP, val); break;
+        case 2: for (int w=0; w<4; w++) speed_pid_params_broadcast(dir, w, SPEED_PID_FIELD_KI, val); break;
+        case 3: for (int w=0; w<4; w++) speed_pid_params_broadcast(dir, w, SPEED_PID_FIELD_KD, val); break;
+        case 4: speed_setpoint_bias_broadcast(dir, 0, val); break;
+        case 5: speed_setpoint_bias_broadcast(dir, 1, val); break;
+        case 6: speed_setpoint_bias_broadcast(dir, 2, val); break;
+        case 7: speed_setpoint_bias_broadcast(dir, 3, val); break;
         }
         speed_pid_apply_direction(g_speed_pid_direction);
         break;
@@ -118,10 +120,10 @@ static void pwa_apply_param(int combo, int ch, float val)
     {
         switch (ch)
         {
-        case 1: for (int w=0; w<4; w++) g_speed_pid_params_dir[0][w].max_out = val; break;
-        case 2: for (int w=0; w<4; w++) g_speed_pid_params_dir[1][w].max_out = val; break;
-        case 3: for (int w=0; w<4; w++) g_speed_pid_params_dir[2][w].max_out = val; break;
-        case 4: for (int w=0; w<4; w++) g_speed_pid_params_dir[3][w].max_out = val; break;
+        case 1: for (int w=0; w<4; w++) speed_pid_params_broadcast(0, w, SPEED_PID_FIELD_MAX_OUT, val); break;
+        case 2: for (int w=0; w<4; w++) speed_pid_params_broadcast(1, w, SPEED_PID_FIELD_MAX_OUT, val); break;
+        case 3: for (int w=0; w<4; w++) speed_pid_params_broadcast(2, w, SPEED_PID_FIELD_MAX_OUT, val); break;
+        case 4: for (int w=0; w<4; w++) speed_pid_params_broadcast(3, w, SPEED_PID_FIELD_MAX_OUT, val); break;
         case 5: g_pwa_start_zone_distance_cm_first = val; break;
         }
         speed_pid_apply_direction(g_speed_pid_direction);
@@ -193,13 +195,10 @@ static void pwa_apply_param(int combo, int ch, float val)
         pwa_decode_wheel_combo(combo, &dir, &param);
         if (ch >= 1 && ch <= 4)
         {
-            SpeedPidParams *p = &g_speed_pid_params_dir[dir][ch-1];
-            switch (param)
-            {
-            case 0: p->kp = val; break;
-            case 1: p->ki = val; break;
-            case 2: p->kd = val; break;
-            }
+            /* [speed-pid-seg] 同 combo 0-3: 广播到全部距离段 */
+            const int field = (param == 0) ? SPEED_PID_FIELD_KP :
+                              (param == 1) ? SPEED_PID_FIELD_KI : SPEED_PID_FIELD_KD;
+            speed_pid_params_broadcast(dir, ch-1, field, val);
             speed_pid_apply_direction(g_speed_pid_direction);
         }
         break;
@@ -348,15 +347,18 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
     case 0: case 1: case 2: case 3:
     {
         int dir = combo;
+        /* [speed-pid-seg] 读当前生效距离段 (写入是广播, 各段一致; 参数头按段
+         * 差异化后本读数 = 当前段实际生效值) */
+        const int seg = speed_pid_segment_current();
         switch (ch)
         {
-        case 1: *name = "kp";    *value = g_speed_pid_params_dir[dir][0].kp; break;
-        case 2: *name = "ki";    *value = g_speed_pid_params_dir[dir][0].ki; break;
-        case 3: *name = "kd";    *value = g_speed_pid_params_dir[dir][0].kd; break;
-        case 4: *name = "bLF";   *value = g_speed_setpoint_bias_dir[dir][0]; break;
-        case 5: *name = "bRF";   *value = g_speed_setpoint_bias_dir[dir][1]; break;
-        case 6: *name = "bLB";   *value = g_speed_setpoint_bias_dir[dir][2]; break;
-        case 7: *name = "bRB";   *value = g_speed_setpoint_bias_dir[dir][3]; break;
+        case 1: *name = "kp";    *value = g_speed_pid_params_dir[dir][seg][0].kp; break;
+        case 2: *name = "ki";    *value = g_speed_pid_params_dir[dir][seg][0].ki; break;
+        case 3: *name = "kd";    *value = g_speed_pid_params_dir[dir][seg][0].kd; break;
+        case 4: *name = "bLF";   *value = g_speed_setpoint_bias_dir[dir][seg][0]; break;
+        case 5: *name = "bRF";   *value = g_speed_setpoint_bias_dir[dir][seg][1]; break;
+        case 6: *name = "bLB";   *value = g_speed_setpoint_bias_dir[dir][seg][2]; break;
+        case 7: *name = "bRB";   *value = g_speed_setpoint_bias_dir[dir][seg][3]; break;
         }
         break;
     }
@@ -364,10 +366,10 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
     {
         switch (ch)
         {
-        case 1: *name = "moF"; *value = g_speed_pid_params_dir[0][0].max_out; break;
-        case 2: *name = "moB"; *value = g_speed_pid_params_dir[1][0].max_out; break;
-        case 3: *name = "moL"; *value = g_speed_pid_params_dir[2][0].max_out; break;
-        case 4: *name = "moR"; *value = g_speed_pid_params_dir[3][0].max_out; break;
+        case 1: *name = "moF"; *value = g_speed_pid_params_dir[0][speed_pid_segment_current()][0].max_out; break;
+        case 2: *name = "moB"; *value = g_speed_pid_params_dir[1][speed_pid_segment_current()][0].max_out; break;
+        case 3: *name = "moL"; *value = g_speed_pid_params_dir[2][speed_pid_segment_current()][0].max_out; break;
+        case 4: *name = "moR"; *value = g_speed_pid_params_dir[3][speed_pid_segment_current()][0].max_out; break;
         case 5: *name = "sZ";  *value = g_pwa_start_zone_distance_cm_first; break;
         }
         break;
@@ -441,7 +443,7 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
                 {"LFki","RFki","LBki","RBki"},
                 {"LFkd","RFkd","LBkd","RBkd"},
             };
-            SpeedPidParams *p = &g_speed_pid_params_dir[dir][ch-1];
+            SpeedPidParams *p = &g_speed_pid_params_dir[dir][speed_pid_segment_current()][ch-1];
             *name  = wn[param][ch-1];
             *value = (param == 0) ? p->kp : (param == 1) ? p->ki : p->kd;
         }
