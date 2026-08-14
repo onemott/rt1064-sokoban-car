@@ -1880,15 +1880,17 @@ class CaptureTests(unittest.TestCase):
             encoding="utf-8", errors="replace"
         )
         # Refresh only after the user explicitly accepts new tuned values.
-        # Current main workspace values (after the DUCT left/right swap).
-        self.assertRegex(
-            defaults,
-            r"#define\s+DUCT_BODY_LEFT_CORRECTION\s+\(0\.8708081425003125\s*\)",
-        )
-        self.assertRegex(
-            defaults,
-            r"#define\s+DUCT_BODY_RIGHT_CORRECTION\s+\(0\.873468455318560603\)",
-        )
+        # Current main workspace values (after the DUCT left/right swap), now stored
+        # per distance segment (SEG0/SEG1/SEG2 share the same accepted value).
+        for seg in ("SEG0", "SEG1", "SEG2"):
+            self.assertRegex(
+                defaults,
+                rf"#define\s+DUCT_BODY_LEFT_CORRECTION_{seg}\s+\(0\.8708081425003125\s*\)",
+            )
+            self.assertRegex(
+                defaults,
+                rf"#define\s+DUCT_BODY_RIGHT_CORRECTION_{seg}\s+\(0\.873468455318560603\)",
+            )
 
     def test_one_shot_return_does_not_gate_level_transition_on_dock_result(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(

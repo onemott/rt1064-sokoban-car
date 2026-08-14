@@ -1961,14 +1961,14 @@ float custom_angle_trs(int16 degree) {
 
 static inline float motion_body_fwd_correction(float v_fwd)
 {
-    return (v_fwd >= 0.0f) ? MOTION_ACTIVE_BODY_FWD_CORRECTION
-                           : MOTION_ACTIVE_BODY_BACK_CORRECTION;
+    return (v_fwd >= 0.0f) ? MOTION_ACTIVE_BODY_FWD_CORRECTION_SEG0
+                           : MOTION_ACTIVE_BODY_BACK_CORRECTION_SEG0;
 }
 
 static inline float motion_body_left_correction(float v_left)
 {
-    return (v_left >= 0.0f) ? MOTION_ACTIVE_BODY_LEFT_CORRECTION
-                            : MOTION_ACTIVE_BODY_RIGHT_CORRECTION;
+    return (v_left >= 0.0f) ? MOTION_ACTIVE_BODY_LEFT_CORRECTION_SEG0
+                            : MOTION_ACTIVE_BODY_RIGHT_CORRECTION_SEG0;
 }
 
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED || BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED

@@ -162,7 +162,7 @@ static int omni_direction_experiment_run(void)
             body_left_unit = 0.0f;
             distance_cm = OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM;
 #if RTT_LOG_ENABLED
-            bias_deg = MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG;
+            bias_deg = MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG_SEG2;  // 200cm 默认距离 → SEG2
 #endif
             break;
         case 2:
@@ -172,7 +172,7 @@ static int omni_direction_experiment_run(void)
             body_left_unit = 0.0f;
             distance_cm = OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM;
 #if RTT_LOG_ENABLED
-            bias_deg = MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG;
+            bias_deg = MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG_SEG2;  // 200cm 默认距离 → SEG2
 #endif
             break;
         case 3:
@@ -182,7 +182,7 @@ static int omni_direction_experiment_run(void)
             body_left_unit = 1.0f;
             distance_cm = OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM;
 #if RTT_LOG_ENABLED
-            bias_deg = MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG;
+            bias_deg = MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG2;  // 200cm 默认距离 → SEG2
 #endif
             break;
         case 4:
@@ -192,7 +192,7 @@ static int omni_direction_experiment_run(void)
             body_left_unit = -1.0f;
             distance_cm = OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM;
 #if RTT_LOG_ENABLED
-            bias_deg = MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG;
+            bias_deg = MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG2;  // 200cm 默认距离 → SEG2
 #endif
             break;
         default:

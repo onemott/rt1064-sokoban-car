@@ -1,4 +1,15 @@
 # Changelog
+## 补偿/距离系数三段彻底独立（删除单值宏） - 2026-08-14
+
+### Changed
+
+- 三段 `BODY_STRAIGHT_*_BIAS_DEG_SEGn` / `BODY_*_CORRECTION_SEGn` 由"引用单值宏"改为直接
+  字面数值，三段完全独立；删除单值宏 `NORMAL/DUCT_BODY_*`、通用别名 `BODY_*` 及单值
+  active 别名 `MOTION_ACTIVE_BODY_*`（不含 _SEG）。
+- 残留消费点改向：legacy helper（`BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED=0` 路径）
+  改用 `*_SEG0`；OMNI 标定日志改用 `*_SEG2`（200cm 默认距离）。
+- 测试 `test_user_accepted_duct_motion_corrections_are_preserved` 改校验三段 SEGn 字面值。
+
 ## 补偿/距离系数按单段总距离分三档 (0-50 / 50-100 / 100+ cm) - 2026-08-14
 
 ### Added
