@@ -1,4 +1,43 @@
 # Changelog
+## 速度环物理域(rad/s)闭环 + PID dt 归一化 - 2026-08-14
+
+### Changed
+
+- 新增编译开关 `SPEED_LOOP_DOMAIN`（`project_compile_switches.h`，默认 `RAD_S`）：
+  `PULSE` = 历史脉冲域行为，`RAD_S` = 轮 rad/s 物理域。一键回退对比：改回
+  `PULSE` 后全量编译同一 v6 target。
+- `RAD_S` 域下速度环闭环单位从"脉冲每控制周期"迁到"轮 rad/s"：
+  - 目标 `speed_set()`：`mecanum_wheel_speed_rpm / GEAR_RATIO`（电机 rad/s → 轮 rad/s）；
+  - 反馈 `PID_thread_entry_1()`：`pulse_to_regular()`（编码器脉冲 → 轮 rad/s，含 30/70 齿轮比）。
+  - 目标/反馈同域，消除历史"电机域 vs 轮域"隐含齿轮比歧义。
+- 增量式 PID 新增 dt 归一化函数 `PID_Calculate_Incremental_DT()`（`PID.c/h`）：
+  `Δu = Kp·Δe + Ki·(e·dt) + Kd·Δ²e/dt`，使 Kp/Ki/Kd 为物理量纲。
+- 脉冲域整定的速度 PID 增益 / FF 增益 / setpoint bias / ref_accel 上限 / autozero
+  死区 / 调参阶跃幅值，在 `RAD_S` 域下按统一换算系数 S 缩放（`speed_control.c`
+  顶部宏块）；`PULSE` 域下各 scale 恒为 1.0，字节级零回归。
+
+### Why（根因）
+
+- 编码器 1024 线 → 4096 线正交（QTMR 4x = 16384 计数/圈），速度环在脉冲域闭环，
+  小误差脉冲量级 ×16，等效增益放大 16 倍 → 微小高频震荡 → 电机发热。
+- 本迁移把脉冲域误差缩放显式吸收进换算系数，回路内部量纲物理化；给定同一套
+  增益数值时两域产生完全相同的 PWM（精确等价，可 A/B 对比）。
+
+### Verification
+
+- 数值校验：S=0.082178 (rad/s per pulse/period)；脉冲域与物理域增量式 PID 输出
+  逐拍一致（最大误差 5.3e-15，浮点舍入）。
+- 板上回归由用户执行：先 `PULSE` 全量编译烧板确认为基线，再切 `RAD_S` 全量编译，
+  对比 KEY4 阶跃 / 直线 / 平移 / 旋转行为应完全一致；发热以 `RAD_S` 为准。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：目标（电机 rad/s ÷ GEAR_RATIO）与反馈（pulse_to_regular）同落
+  "轮 rad/s"，稳态二者相等，无齿轮比偏置。
+- [x] **helper 选档正确**：未改 profile/bucket/direction helper，方向符号沿原约定。
+- [x] **global 残留**：未新增 global；换算全为编译期常量 + static helper。
+- [x] **流程/结构 5 路对称**：四轮共用同一换算路径，PULSE/RAD_S 分支结构一一对称。
+
 ## 四向四轮速度 PID / bias / static FF 三链路按距离段分段 - 2026-08-14
 
 ### Changed

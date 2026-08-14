@@ -268,6 +268,27 @@ Keil target define、旧注释、旧提交或 `motion_model.h/.c` 的历史位�
   M contributes zero weight at the lower boundary and its one-count error is
   at most about 3.3% when the pure-M boundary is reached.
 
+### 5.0h 速度环闭环单位域 (PULSE vs RAD_S) (2026-08-14)
+
+- **新增编译开关** SPEED_LOOP_DOMAIN（真源 project_compile_switches.h，默认
+  SPEED_LOOP_DOMAIN_RAD_S）：PULSE=历史"脉冲每控制周期"闭环；RAD_S=轮 rad/s
+  物理域闭环 + 增量式 PID dt 归一化。一键回退对比：改回 PULSE 全量编译同一 target。
+- **RAD_S 域换算**（唯一消费点 speed_control.c 顶部宏块 + PID_Calculate_Incremental_DT）：
+  - 目标 = mecanum_wheel_speed_rpm / GEAR_RATIO（电机 rad/s → 轮 rad/s）；反馈 =
+    pulse_to_regular()（编码器脉冲 → 轮 rad/s，含 30/70 齿轮比）。二者同域，消除
+    历史"电机域 vs 轮域"隐含齿轮比歧义。
+  - 换算系数 S = 2π·ENCODER_GEAR_TEETH / (ENCODER_LINES·DRIVEN_GEAR_TEETH·PID_dT)；
+    Kp /S、Ki /(S·dt)、Kd ·dt/S、FF 增益 /S、bias/加速度上限/死区/阶跃幅值 ×S。
+  - PULSE 域下各 scale 恒为 1.0，行为与历史字节级一致；给定同一套增益数值时两域
+    产生完全相同的 PWM（精确等价）。
+- **发热根因回顾**：编码器 1024→4096 线（16384 计数/圈）使脉冲域小误差 ×16，等效
+  增益放大 16 倍 → 微小高频震荡 → 电机发热。RAD_S 域把该缩放显式吸收进换算系数，
+  回路内部量纲物理化。注意：**存储值仍是脉冲域**（PWA 写入/回读一致），真正对编码器
+  分辨率"免疫"需将来把增益按物理量纲重新整定并存储（属参数改动，agent 不动）。
+- **自检**：提到速度环 PID 增益"当前值"→ 直接 rg -n SPEED_PID_PARAMS 当前工作区
+  motion_parameter_defaults.h（§5.0g 的 "100/4.0" 是迁移期旧值，当前 DUCT 已非该值）；
+  提到闭环单位 → 先核对 project_compile_switches.h 的 SPEED_LOOP_DOMAIN 当前取值。
+
 ### 5.1 比赛时间表(更新于 2026-07-12)
 
 | 阶段 | 时间 | 距今 | 状态 |

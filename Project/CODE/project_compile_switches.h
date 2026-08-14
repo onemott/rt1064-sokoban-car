@@ -63,6 +63,29 @@
 
 /* 编码器计数缩放系数（相对 DIR_1024 基线），M/T 测速阈值换算依赖 (wheel_speed_mt.h)。 */
 #define ENCODER_COUNT_SCALE_FROM_DIR_1024    (ENCODER_COUNTS_PER_REV / 1024.0f)
+
+/* ==========================================================================
+ * 速度环闭环单位域 (2026-08-14)
+ *   SPEED_LOOP_DOMAIN_PULSE : 脉冲/控制周期 (历史行为)。速度环的 PID 目标、
+ *     反馈、误差、FF/CC/bias/死区/调参阶跃全部工作在"脉冲每控制周期"域，
+ *     换编码器分辨率或改控制周期会等比例缩放 PID 误差量级，必须重调增益。
+ *   SPEED_LOOP_DOMAIN_RAD_S : 轮 rad/s 物理域 (推荐)。速度环闭环单位从
+ *     "脉冲每控制周期"迁移到"轮 rad/s"，增量式 PID 显式 dt 归一化。
+ *     给定同一套增益数值时两域产生完全相同的 PWM (精确等价，可 A/B 对比)；
+ *     换编码器/改控制周期带来的脉冲域误差缩放被显式吸收进
+ *     pulse_to_regular() 与增益换算系数，回路内部量纲变为物理单位。
+ *   默认 RAD_S。一键回退对比：改为 PULSE 后全量编译同一 target。
+ *   结构性代码路径开关，不改变任何 PID/系数数值 (数值仍以 pulse 域存储在
+ *   motion_parameter_defaults.h，运行时由 speed_control.c 按域换算)。
+ * ========================================================================== */
+#define SPEED_LOOP_DOMAIN_PULSE  (0)
+#define SPEED_LOOP_DOMAIN_RAD_S  (1)
+#define SPEED_LOOP_DOMAIN        SPEED_LOOP_DOMAIN_RAD_S
+
+#if (SPEED_LOOP_DOMAIN != SPEED_LOOP_DOMAIN_PULSE) &&     (SPEED_LOOP_DOMAIN != SPEED_LOOP_DOMAIN_RAD_S)
+#error "SPEED_LOOP_DOMAIN 只支持 PULSE(0) 或 RAD_S(1)。"
+#endif
+
 /* 物理段 profile 策略追踪。只用于板测，正式固件保持关闭。 */
 #ifdef MOTION_PROFILE_TRACE_ENABLED
 #error "MOTION_PROFILE_TRACE_ENABLED 的唯一真源必须保留在 project_compile_switches.h。"

@@ -31,6 +31,41 @@ ALIGN(RT_ALIGN_SIZE)
 #define SPEED_FF_ENABLED        (0)         /* 方案1 总开关：1=启用，0=禁用 */
 #define SPEED_CC_ENABLED        (0)         /* 方案3 总开关：1=启用，0=禁用 */
 #define SPEED_LOOP_DT_SEC       CONTROL_LOOP_DT
+
+/* ==========================================================================
+ * 速度环闭环单位域换算 (SPEED_LOOP_DOMAIN 真源在 project_compile_switches.h)
+ *   脉冲域(PULSE): 目标/反馈/误差都工作在"脉冲每控制周期"，增量式 PID 不带 dt。
+ *   物理域(RAD_S): 目标/反馈/误差统一为"轮 rad/s"，增量式 PID 带 dt 归一化。
+ *   换算系数 S = 脉冲/周期 -> 轮 rad/s，与 motion_model.c 的 pulse_to_regular()
+ *   完全一致；增量式 PID 增益按下式换算以保证两域产生完全相同的 PWM:
+ *     - Kp 项 (Δe)       : 物理 = 脉冲 / S
+ *     - Ki 项 (e·dt)     : 物理 = 脉冲 / (S·dt)
+ *     - Kd 项 (Δ²e / dt) : 物理 = 脉冲 · dt / S
+ *   FF 增益(/S)、bias/加速度上限/死区/阶跃幅值(×S) 同理按物理量纲换算。
+ *   PULSE 域下各 scale 恒为 1.0，行为与历史完全一致。
+ * ========================================================================== */
+#if SPEED_LOOP_DOMAIN == SPEED_LOOP_DOMAIN_RAD_S
+#define SPEED_LOOP_PULSE_TO_WHEEL_RAD     ((2.0f * My_PI * ENCODER_GEAR_TEETH) / (ENCODER_LINES * DRIVEN_GEAR_TEETH * PID_dT))
+#define SPEED_KP_GAIN_SCALE   (1.0f / SPEED_LOOP_PULSE_TO_WHEEL_RAD)
+#define SPEED_KI_GAIN_SCALE   (1.0f / (SPEED_LOOP_PULSE_TO_WHEEL_RAD * SPEED_LOOP_DT_SEC))
+#define SPEED_KD_GAIN_SCALE   (SPEED_LOOP_DT_SEC / SPEED_LOOP_PULSE_TO_WHEEL_RAD)
+#define SPEED_FF_GAIN_SCALE   (1.0f / SPEED_LOOP_PULSE_TO_WHEEL_RAD)
+#define SPEED_BIAS_SCALE      (SPEED_LOOP_PULSE_TO_WHEEL_RAD)
+#define SPEED_ACCEL_CAP_SCALE (SPEED_LOOP_PULSE_TO_WHEEL_RAD)
+#define SPEED_DEADBAND_SCALE  (SPEED_LOOP_PULSE_TO_WHEEL_RAD)
+#define SPEED_STEP_SCALE      (SPEED_LOOP_PULSE_TO_WHEEL_RAD)
+#else
+#define SPEED_LOOP_PULSE_TO_WHEEL_RAD (1.0f)
+#define SPEED_KP_GAIN_SCALE   (1.0f)
+#define SPEED_KI_GAIN_SCALE   (1.0f)
+#define SPEED_KD_GAIN_SCALE   (1.0f)
+#define SPEED_FF_GAIN_SCALE   (1.0f)
+#define SPEED_BIAS_SCALE      (1.0f)
+#define SPEED_ACCEL_CAP_SCALE (1.0f)
+#define SPEED_DEADBAND_SCALE  (1.0f)
+#define SPEED_STEP_SCALE      (1.0f)
+#endif
+
 #define SPEED_REF_ACCEL_CAP     (20.0f)     /* ref_accel 物理上限(脉冲/cycle²):
                                               *   取值 = 麦轮实测起步平均加速度上限 × 余量系数
                                               *   (典型起步可达加速度 = max_speed / 0→max 拍数,
@@ -317,14 +352,21 @@ const SpeedPidParams *speed_pid_get_params(PidTuningWheel wheel)
     return &g_speed_pid_params_dir[dir][seg][index];
 }
 
+/* 按当前闭环单位域把"脉冲域整定"的速度 PID 增益换算成"物理域 + dt 归一化"增益。
+ * PULSE 域下各 scale 恒为 1.0 原样返回；RAD_S 域下按顶部换算注释乘以 scale。 */
+static void speed_pid_active_gains(const SpeedPidParams *p, float *kp, float *ki, float *kd)
+{
+    *kp = p->kp * SPEED_KP_GAIN_SCALE;
+    *ki = p->ki * SPEED_KI_GAIN_SCALE;
+    *kd = p->kd * SPEED_KD_GAIN_SCALE;
+}
+
 static void speed_pid_apply_single(PidTuningWheel wheel)
 {
     const SpeedPidParams *params = speed_pid_get_params(wheel);
-    PID_Incremental_Init(speed_pid_handle_by_wheel(wheel),
-                         params->kp,
-                         params->ki,
-                         params->kd,
-                         params->max_out);
+    float kp, ki, kd;
+    speed_pid_active_gains(params, &kp, &ki, &kd);
+    PID_Incremental_Init(speed_pid_handle_by_wheel(wheel), kp, ki, kd, params->max_out);
 }
 
 static void speed_pid_apply_all_configs(void)
@@ -363,9 +405,11 @@ void speed_pid_apply_direction_segment(int dir, int seg)
     PID_Incremental_t *const wheels[4] = {&VLeft_F, &VRight_F, &VLeft_B, &VRight_B};
     for (int w = 0; w < 4; w++) {
         const SpeedPidParams *p = &g_speed_pid_params_dir[dir][seg][w];
-        wheels[w]->Kp     = p->kp;
-        wheels[w]->Ki     = p->ki;
-        wheels[w]->Kd     = p->kd;
+        float kp, ki, kd;
+        speed_pid_active_gains(p, &kp, &ki, &kd);
+        wheels[w]->Kp     = kp;
+        wheels[w]->Ki     = ki;
+        wheels[w]->Kd     = kd;
         wheels[w]->MaxOut = p->max_out;
     }
     s_speed_pid_dir_applied = dir;
@@ -730,10 +774,20 @@ extern volatile int temp_angle,temp_speed;
 // 右半轮 Target 仍取负号: 对齐右侧电机/编码器方向约定,
 //   还原为与各自轮反馈同符号的 PID 目标。
 void speed_set(void) {
+#if SPEED_LOOP_DOMAIN == SPEED_LOOP_DOMAIN_RAD_S
+  /* 物理域: 目标 = 轮 rad/s。mecanum_wheel_speed_rpm 是电机 rad/s，除以 GEAR_RATIO
+   * (=DRIVEN_GEAR_TEETH/MOTOR_GEAR_TEETH) 换算到轮，与反馈 pulse_to_regular() 同域。
+   * 右半轮目标取负号对齐右侧电机/编码器接线方向约定。 */
+  VLeft_F.Target  =  (mecanum_wheel_speed_rpm[0] / GEAR_RATIO);
+  VRight_F.Target = -(mecanum_wheel_speed_rpm[1] / GEAR_RATIO);
+  VLeft_B.Target  =  (mecanum_wheel_speed_rpm[2] / GEAR_RATIO);
+  VRight_B.Target = -(mecanum_wheel_speed_rpm[3] / GEAR_RATIO);
+#else
   VLeft_F.Target  =  regular_to_pulse((mecanum_wheel_speed_rpm[0])); // 左前轮 PID 目标 =  +w_fl  (脉冲/2ms)
   VRight_F.Target = -regular_to_pulse((mecanum_wheel_speed_rpm[1])); // 右前轮 PID 目标 =  -w_fr  (脉冲/2ms)
   VLeft_B.Target  =  regular_to_pulse((mecanum_wheel_speed_rpm[2])); // 左后轮 PID 目标 =  +w_rl  (脉冲/2ms)
   VRight_B.Target = -regular_to_pulse((mecanum_wheel_speed_rpm[3])); // 右后轮 PID 目标 =  -w_rr  (脉冲/2ms)
+#endif
 }
 
 static uint16_t s_wheel_autozero_dwell[4] = {0u, 0u, 0u, 0u}; // 4 轮独立计数，顺序 LF/RF/LB/RB
@@ -764,7 +818,7 @@ int speed_pid_reset_direction_at_rest(int dir)
         return 0;
     }
     for (int w = 0; w < 4; ++w) {
-        if (fabsf((float)feedbacks[w]) > WHEEL_PID_AUTOZERO_DEADBAND_PULSE) {
+        if (fabsf((float)feedbacks[w]) > WHEEL_PID_AUTOZERO_DEADBAND_PULSE * SPEED_DEADBAND_SCALE) {
             rt_hw_interrupt_enable(level);
             return 0;
         }
@@ -772,7 +826,9 @@ int speed_pid_reset_direction_at_rest(int dir)
 
     for (int w = 0; w < 4; ++w) {
         const SpeedPidParams *params = &g_speed_pid_params_dir[dir][reset_seg][w];
-        PID_Incremental_Init(wheels[w], params->kp, params->ki, params->kd, params->max_out);
+        float kp, ki, kd;
+        speed_pid_active_gains(params, &kp, &ki, &kd);
+        PID_Incremental_Init(wheels[w], kp, ki, kd, params->max_out);
         s_prev_speed_target[w] = 0.0f;
         s_speed_applied_pwm[w] = 0;
         s_wheel_autozero_dwell[w] = 0u;
@@ -810,10 +866,18 @@ void PID_thread_entry_1(void *arg) {
     }
     // 速度反馈按速度区间自适应选择 T、M/T 融合或 M；累计位置只使用真实脉冲数。
     wheel_speed_mt_sample(m_pulse_cycle, speed_pulse_cycle);
+#if SPEED_LOOP_DOMAIN == SPEED_LOOP_DOMAIN_RAD_S
+    /* 物理域: 反馈转轮 rad/s (pulse_to_regular 已含齿轮比 30/70 与 ENCODER_LINES/PID_dT)。 */
+    encoder_Left_F_speed  = pulse_to_regular(speed_pulse_cycle[WHEEL_SPEED_MT_LF]);
+    encoder_Right_F_speed = pulse_to_regular(speed_pulse_cycle[WHEEL_SPEED_MT_RF]);
+    encoder_Left_B_speed  = pulse_to_regular(speed_pulse_cycle[WHEEL_SPEED_MT_LB]);
+    encoder_Right_B_speed = pulse_to_regular(speed_pulse_cycle[WHEEL_SPEED_MT_RB]);
+#else
     encoder_Left_F_speed  = speed_pulse_cycle[WHEEL_SPEED_MT_LF];
     encoder_Right_F_speed = speed_pulse_cycle[WHEEL_SPEED_MT_RF];
     encoder_Left_B_speed  = speed_pulse_cycle[WHEEL_SPEED_MT_LB];
     encoder_Right_B_speed = speed_pulse_cycle[WHEEL_SPEED_MT_RB];
+#endif
     encoder_data1_position += m_pulse_cycle[WHEEL_SPEED_MT_LF];
     encoder_data2_position += m_pulse_cycle[WHEEL_SPEED_MT_RF];
     encoder_data3_position += m_pulse_cycle[WHEEL_SPEED_MT_LB];
@@ -851,7 +915,8 @@ void PID_thread_entry_1(void *arg) {
          *   fabsf 因为 ramped body 速度有正负, 阈值用绝对值. */
         const float cc_gain_eff   = (SPEED_CC_ENABLED && !tuning_active &&
                                      fabsf(last_body_vy) >= SPEED_CC_DISABLE_STRAIGHT_THRESH) ? g_speed_cc_gain : 0.0f;
-        const float ff_gain_eff   = (SPEED_FF_ENABLED && !tuning_active) ? g_speed_ff_gain : 0.0f;
+        /* FF 增益: RAD_S 域下 ref_accel 单位为 rad/s²，增益按 1/S 换算 (PULSE 域 scale=1.0)。 */
+        const float ff_gain_eff   = (SPEED_FF_ENABLED && !tuning_active) ? (g_speed_ff_gain * SPEED_FF_GAIN_SCALE) : 0.0f;
         const int static_ff_hold_gate_allows = speed_static_ff_hold_gate_allows();
 
         /* 2026-07-01 [speed-bias-4way] 方向档设定值偏置门 (三重门见顶部宏注释).
@@ -895,20 +960,25 @@ void PID_thread_entry_1(void *arg) {
             float ref_accel = (ref_target[w] - prev_target) / SPEED_LOOP_DT_SEC;
             float accel_ff_pwm = 0.0f;
             float applied_pwm;
-            if (ref_accel >  SPEED_REF_ACCEL_CAP) ref_accel =  SPEED_REF_ACCEL_CAP;
-            if (ref_accel < -SPEED_REF_ACCEL_CAP) ref_accel = -SPEED_REF_ACCEL_CAP;
+            const float ref_accel_cap = SPEED_REF_ACCEL_CAP * SPEED_ACCEL_CAP_SCALE;
+            if (ref_accel >  ref_accel_cap) ref_accel =  ref_accel_cap;
+            if (ref_accel < -ref_accel_cap) ref_accel = -ref_accel_cap;
             /* 对角线 CC 项 (v3):本轮"我"与所属对角线对均值的差,乘以耦合系数注入误差 */
             const float err_offset = cc_gain_eff * (diag_avg[w] - (float)feedbacks[w]);
             /* 方向档设定值偏置 (开环 feedforward bias): 按当前目标符号调目标幅值,
              * 平衡轮间摩擦力矩差 (PID 闭环修不掉的静态出力不对称). 默认表全 0 / 门关时
              * mag_bias=0, effective_target 与原逻辑字节级一致 (零回归). */
-            const float dir_bias = bias_enabled_eff ? g_speed_setpoint_bias_dir[bias_dir][bias_seg][w] : 0.0f;
+            const float dir_bias = bias_enabled_eff ? (g_speed_setpoint_bias_dir[bias_dir][bias_seg][w] * SPEED_BIAS_SCALE) : 0.0f;
             const float mag_bias = (ref_target[w] > 0.0f) ? dir_bias :
                                    ((ref_target[w] < 0.0f) ? -dir_bias : 0.0f);
             /* effective_target = 原 Target + 耦合偏移 + 方向档幅值偏置, PID 内部 Error = effective_target - Measured */
             const float effective_target = ref_target[w] + err_offset + mag_bias;
             /* 调 PID（pid->Target 会被内部覆写成 effective_target，稍后恢复） */
+#if SPEED_LOOP_DOMAIN == SPEED_LOOP_DOMAIN_RAD_S
+            PID_Calculate_Incremental_DT(wheels[w], effective_target, (float)feedbacks[w], SPEED_LOOP_DT_SEC);
+#else
             PID_Calculate_Incremental(wheels[w], effective_target, (float)feedbacks[w]);
+#endif
             /* 动态前馈作为独立输出项，不写回增量式 PID 的 Out 状态。
              * 以 |Target| 是否减小判断刹车，避免负目标起步被误判成刹车。 */
             if (ff_gain_eff != 0.0f) {
@@ -941,7 +1011,7 @@ void PID_thread_entry_1(void *arg) {
                                     encoder_Left_B_speed, encoder_Right_B_speed};
         for (int w = 0; w < 4; w++) {
             if (wheels[w]->Target == 0.0f &&
-                fabsf(feedbacks[w]) <= WHEEL_PID_AUTOZERO_DEADBAND_PULSE) {
+                fabsf(feedbacks[w]) <= WHEEL_PID_AUTOZERO_DEADBAND_PULSE * SPEED_DEADBAND_SCALE) {
                 if (s_wheel_autozero_dwell[w] < 0xFFFFu) {
                     s_wheel_autozero_dwell[w]++;
                 }
@@ -1018,15 +1088,17 @@ void pid_tuning_control_post_update(void)
         }
         pid_tuning_speed_step_apply_direction_to_pid();
         pid_tuning_zero_all_speed_targets();
+        /* 调参阶跃幅值换算到当前闭环单位域 (PULSE 域 scale=1.0，RAD_S 域 ×S)。 */
+        const float step_target_active = s_pid_tuning_speed_target_pulse * SPEED_STEP_SCALE;
 #if PID_TUNING_SPEED_STEP_TARGET_MODE == PID_TUNING_SPEED_STEP_TARGET_ALL
-        VLeft_F.Target  = pid_tuning_speed_step_target_sign_for_dir(s_pid_tuning_speed_step_direction, PID_TUNING_WHEEL_LF) * s_pid_tuning_speed_target_pulse;
-        VRight_F.Target = pid_tuning_speed_step_target_sign_for_dir(s_pid_tuning_speed_step_direction, PID_TUNING_WHEEL_RF) * s_pid_tuning_speed_target_pulse;
-        VLeft_B.Target  = pid_tuning_speed_step_target_sign_for_dir(s_pid_tuning_speed_step_direction, PID_TUNING_WHEEL_LB) * s_pid_tuning_speed_target_pulse;
-        VRight_B.Target = pid_tuning_speed_step_target_sign_for_dir(s_pid_tuning_speed_step_direction, PID_TUNING_WHEEL_RB) * s_pid_tuning_speed_target_pulse;
+        VLeft_F.Target  = pid_tuning_speed_step_target_sign_for_dir(s_pid_tuning_speed_step_direction, PID_TUNING_WHEEL_LF) * step_target_active;
+        VRight_F.Target = pid_tuning_speed_step_target_sign_for_dir(s_pid_tuning_speed_step_direction, PID_TUNING_WHEEL_RF) * step_target_active;
+        VLeft_B.Target  = pid_tuning_speed_step_target_sign_for_dir(s_pid_tuning_speed_step_direction, PID_TUNING_WHEEL_LB) * step_target_active;
+        VRight_B.Target = pid_tuning_speed_step_target_sign_for_dir(s_pid_tuning_speed_step_direction, PID_TUNING_WHEEL_RB) * step_target_active;
 #else
         selected_pid->Target =
             pid_tuning_speed_step_target_sign_for_dir(s_pid_tuning_speed_step_direction, PID_TUNING_SELECTED_WHEEL) *
-            s_pid_tuning_speed_target_pulse;
+            step_target_active;
 #endif
         s_pid_tuning_last_controller_output = selected_pid->Out;
         break;
@@ -1193,7 +1265,7 @@ int16 speed_control_get_applied_pwm(PidTuningWheel wheel)
 
 float pid_tuning_get_common_speed_target(void)
 {
-    return s_pid_tuning_speed_target_pulse;
+    return s_pid_tuning_speed_target_pulse * SPEED_STEP_SCALE;
 }
 
 int pid_tuning_speed_step_direction(void)
@@ -1309,11 +1381,11 @@ void wifi_display_speed_loop_debug(void)
 
     /* ---------- 左前轮 LF ---------- */
     ipsPhone_show(IPS_X_LEFT, IPS_LINE1,  YELLOW,
-                  "LF t:%d e:%.2f",
-                  (int)VLeft_F.Target, encoder_Left_F_speed);
+                  "LF t:%.2f e:%.2f",
+                  VLeft_F.Target, encoder_Left_F_speed);
     ipsPhone_show(IPS_X_LEFT, IPS_LINE2,  YELLOW,
-                  "   err:%d out:%d pwm:%d",
-                  (int)VLeft_F.Error, (int)VLeft_F.Out,
+                  "   err:%.2f out:%d pwm:%d",
+                  VLeft_F.Error, (int)VLeft_F.Out,
                   (int)speed_control_get_applied_pwm(PID_TUNING_WHEEL_LF));
     ipsPhone_show(IPS_X_LEFT, IPS_LINE3,  YELLOW,
                   "   Kp:%.2f Ki:%.2f Kd:%.2f",
@@ -1321,11 +1393,11 @@ void wifi_display_speed_loop_debug(void)
 
     /* ---------- 右前轮 RF ---------- */
     ipsPhone_show(IPS_X_LEFT, IPS_LINE4,  GREEN,
-                  "RF t:%d e:%.2f",
-                  (int)VRight_F.Target, encoder_Right_F_speed);
+                  "RF t:%.2f e:%.2f",
+                  VRight_F.Target, encoder_Right_F_speed);
     ipsPhone_show(IPS_X_LEFT, IPS_LINE5,  GREEN,
-                  "   err:%d out:%d pwm:%d",
-                  (int)VRight_F.Error, (int)VRight_F.Out,
+                  "   err:%.2f out:%d pwm:%d",
+                  VRight_F.Error, (int)VRight_F.Out,
                   (int)speed_control_get_applied_pwm(PID_TUNING_WHEEL_RF));
     ipsPhone_show(IPS_X_LEFT, IPS_LINE6,  GREEN,
                   "   Kp:%.2f Ki:%.2f Kd:%.2f",
@@ -1333,11 +1405,11 @@ void wifi_display_speed_loop_debug(void)
 
     /* ---------- 左后轮 LB ---------- */
     ipsPhone_show(IPS_X_LEFT, IPS_LINE7,  CYAN,
-                  "LB t:%d e:%.2f",
-                  (int)VLeft_B.Target, encoder_Left_B_speed);
+                  "LB t:%.2f e:%.2f",
+                  VLeft_B.Target, encoder_Left_B_speed);
     ipsPhone_show(IPS_X_LEFT, IPS_LINE8,  CYAN,
-                  "   err:%d out:%d pwm:%d",
-                  (int)VLeft_B.Error, (int)VLeft_B.Out,
+                  "   err:%.2f out:%d pwm:%d",
+                  VLeft_B.Error, (int)VLeft_B.Out,
                   (int)speed_control_get_applied_pwm(PID_TUNING_WHEEL_LB));
     ipsPhone_show(IPS_X_LEFT, IPS_LINE9,  CYAN,
                   "   Kp:%.2f Ki:%.2f Kd:%.2f",
@@ -1345,11 +1417,11 @@ void wifi_display_speed_loop_debug(void)
 
     /* ---------- 右后轮 RB ---------- */
     ipsPhone_show(IPS_X_LEFT, IPS_LINE10, MAGENTA,
-                  "RB t:%d e:%.2f",
-                  (int)VRight_B.Target, encoder_Right_B_speed);
+                  "RB t:%.2f e:%.2f",
+                  VRight_B.Target, encoder_Right_B_speed);
     ipsPhone_show(IPS_X_LEFT, IPS_LINE11, MAGENTA,
-                  "   err:%d out:%d pwm:%d",
-                  (int)VRight_B.Error, (int)VRight_B.Out,
+                  "   err:%.2f out:%d pwm:%d",
+                  VRight_B.Error, (int)VRight_B.Out,
                   (int)speed_control_get_applied_pwm(PID_TUNING_WHEEL_RB));
     ipsPhone_show(IPS_X_LEFT, IPS_LINE12, MAGENTA,
                   "   Kp:%.2f Ki:%.2f Kd:%.2f",

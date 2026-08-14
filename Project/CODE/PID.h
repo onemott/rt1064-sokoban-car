@@ -45,6 +45,9 @@ void PID_Incremental_Init(PID_Incremental_t *pid, float kp, float ki, float kd, 
 void PID_Positional_Init(PID_Positional_t *pid, float kp, float ki, float kd, float max_integral, float max_out);
 
 float PID_Calculate_Incremental(PID_Incremental_t *pid, float target, float measured);
+/* 时间归一化增量式 PID (速度环物理域专用): 显式带 dt，使 Kp/Ki/Kd 为物理
+ * 量纲并独立于控制周期。dt 必须 > 0 (调用方固定传控制周期)。 */
+float PID_Calculate_Incremental_DT(PID_Incremental_t *pid, float target, float measured, float dt);
 float PID_Calculate_Positional(PID_Positional_t *pid, float target, float measured);
 
 #endif
