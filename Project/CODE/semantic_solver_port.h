@@ -1070,13 +1070,15 @@ private:
         int* boundary_split_count);
     bool semantic_build_improving_box_progress(
         const SimpleVector<int>& pending_tasks,
+        const SimpleVector<Task>& preparation_tasks,
         int map_idx,
         SubtaskResult* result);
     int rebuild_verified_semantic_mapping(bool require_all);
     bool truncate_to_first_push_segment(const SimpleVector<Action>& full_path,
                                         SimpleVector<Action>* truncated,
                                         point* final_box_pos,
-                                        point* final_player_pos) const;
+                                        point* final_player_pos,
+                                        char expected_box = 0) const;
     bool truncate_to_common_push_prefix(const SimpleVector<Action>& reference,
                                         const SimpleVector<Action>& candidate,
                                         int* common_push_count,
@@ -1105,11 +1107,12 @@ private:
         point changed_player,
         int* tail_cost);
     bool semantic_box_prefix_preserves_known_reachability(const SimpleVector<int>& pending_tasks,
-                                                          int changed_map_idx,
-                                                          point changed_box_pos,
-                                                          point changed_player,
-                                                          point required_bomb_wall = point(-1, -1),
-                                                          bool preserve_only_existing_routes = false);
+                                                           int changed_map_idx,
+                                                           point changed_box_pos,
+                                                           point changed_player,
+                                                           point required_bomb_wall = point(-1, -1),
+                                                           bool preserve_only_existing_routes = false,
+                                                           const SimpleVector<point>* bomb_preparation_walls = RT_NULL);
     SemanticProgressOutcome semantic_try_interleaved_progress(
         const char* reason,
         bool allow_box_push = true,
