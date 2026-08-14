@@ -557,8 +557,9 @@
  *   IMU_GYRO_SOURCE_FUSION     = 两套 IMU 都初始化/采样。正常路径取 IMU1+IMU2 平均；
  *                                任一套初始化失败时，自动退化为仍可用的 IMU。
  *
- * 当前正式基线只用 IMU2。切换到 IMU1-only 或 Fusion 时，只改下面
- * IMU_GYRO_SOURCE 这一行，业务层继续统一读取 current_angle。
+ * 当前正式基线为 IMU_GYRO_SOURCE_IMU1_ONLY（见下方宏定义）。切换
+ * IMU1_ONLY / IMU2_ONLY / FUSION 时，只改 IMU_GYRO_SOURCE 这一行，
+ * 业务层继续统一读取 current_angle。
  */
 #define IMU_GYRO_SOURCE_IMU1_ONLY   (1)
 #define IMU_GYRO_SOURCE_IMU2_ONLY   (2)
