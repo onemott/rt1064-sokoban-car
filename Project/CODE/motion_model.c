@@ -2594,7 +2594,9 @@ int motion_move_rotate_is_pending(void)
 float motion_gyro_z_dps_get(void)
 {
 #if IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU1_ONLY
-    return gyro_z_dps;
+    // [gyro-source-symmetry] 与 IMU2_ONLY 分支保持对称: 源未存活时返回 0.0f,
+    //   而不是返回校准/上次残留值, 避免 IMU1 失败时读到 stale 角速度.
+    return g_imu1_alive ? gyro_z_dps : 0.0f;
 #elif IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU2_ONLY
     return g_imu2_alive ? gyro_z_dps_b : 0.0f;
 #elif IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_FUSION
