@@ -6824,7 +6824,8 @@ AT_ITCM_SECTION_INIT(
 SimpleVector<point> SemanticSolver::bfs_path(point start,
                                              point end,
                                              const SimpleVector<point>& obstacles,
-                                             int initial_dir)) {
+                                             int initial_dir,
+                                             bool price_turns_as_steps)) {
     if (start.x < 0 || start.y < 0 || end.x < 0 || end.y < 0) {
         return SimpleVector<point>(0);
     }
@@ -6848,6 +6849,7 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
         point start;
         point end;
         int8_t initial_dir;
+        bool price_turns_as_steps;
         int obstacle_count;
         point obstacles[MAX_BOXES * 2];
         SimpleVector<point> path;
@@ -6860,6 +6862,7 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
               start(-1, -1),
               end(-1, -1),
               initial_dir(-1),
+              price_turns_as_steps(false),
               obstacle_count(0),
               path(0) {}
     };
@@ -6894,6 +6897,7 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
     mix_point(start);
     mix_point(end);
     mix_u32((uint32_t)(normalized_initial_dir + 1));
+    mix_u32(price_turns_as_steps ? 1u : 0u);
     for (int r = 0; r < rows; ++r) {
         for (int c = 0; c < cols; ++c) {
             mix_u32((uint32_t)(uint8_t)grid[r][c]);
@@ -6917,6 +6921,7 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
             e.hash != path_hash) return false;
         if (!(e.start == start) || !(e.end == end)) return false;
         if (e.initial_dir != normalized_initial_dir) return false;
+        if (e.price_turns_as_steps != price_turns_as_steps) return false;
         if (e.obstacle_count != obstacles.size) return false;
         for (int i = 0; i < obstacles.size && i < MAX_BOXES * 2; ++i) {
             if (!(e.obstacles[i] == obstacles[i])) return false;
@@ -6978,6 +6983,7 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
         e.start = start;
         e.end = end;
         e.initial_dir = (int8_t)normalized_initial_dir;
+        e.price_turns_as_steps = price_turns_as_steps;
         e.obstacle_count = obstacles.size;
         for (int i = 0; i < MAX_BOXES * 2; ++i) {
             e.obstacles[i] = (i < obstacles.size) ? obstacles[i] : point(-1, -1);
@@ -7062,8 +7068,10 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
         int sb = best_steps[b.p.x][b.p.y][b.dir];
         int ta = best_turns[a.p.x][a.p.y][a.dir];
         int tb = best_turns[b.p.x][b.p.y][b.dir];
-        return route_distance_better(sa, ta, a.p.x * 32 + a.p.y, a.dir,
-                                     sb, tb, b.p.x * 32 + b.p.y, b.dir);
+        const int ca = price_turns_as_steps ? sa + ta : sa;
+        const int cb = price_turns_as_steps ? sb + tb : sb;
+        return route_distance_better(ca, ta, a.p.x * 32 + a.p.y, a.dir,
+                                     cb, tb, b.p.x * 32 + b.p.y, b.dir);
     };
 
     auto open_swap = [&](int a, int b) __attribute__((always_inline)) {
@@ -7137,12 +7145,29 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
             if (next.x < 0 || next.x >= 32 || next.y < 0 || next.y >= 32) continue;
             if (blocked(next)) continue;
             int next_steps = curr_steps + 1;
-            int next_turns = curr_turns + ((curr_dir != DIR_START && curr_dir != d) ? 1 : 0);
-            if (!route_distance_better(next_steps,
+            int turn_quarters = 0;
+            if (curr_dir != DIR_START && curr_dir != d) {
+                const bool opposite =
+                    (curr_dir == 0 && d == 1) ||
+                    (curr_dir == 1 && d == 0) ||
+                    (curr_dir == 2 && d == 3) ||
+                    (curr_dir == 3 && d == 2);
+                turn_quarters =
+                    (price_turns_as_steps && opposite) ? 2 : 1;
+            }
+            int next_turns = curr_turns + turn_quarters;
+            const int next_cost = price_turns_as_steps
+                                ? next_steps + next_turns
+                                : next_steps;
+            const int best_cost = price_turns_as_steps
+                                ? best_steps[next.x][next.y][d] +
+                                  best_turns[next.x][next.y][d]
+                                : best_steps[next.x][next.y][d];
+            if (!route_distance_better(next_cost,
                                        next_turns,
                                        0,
                                        d,
-                                       best_steps[next.x][next.y][d],
+                                       best_cost,
                                        best_turns[next.x][next.y][d],
                                        0,
                                        d)) {
@@ -7307,7 +7332,8 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
 
             bool l_ok = build_l_path(true) || build_l_path(false);
             if (!l_ok) {
-                candidate_path = bfs_path(current_pos, nb, obstacles);
+                candidate_path = bfs_path(current_pos, nb, obstacles,
+                                          -1, true);
                 if (candidate_path.empty()) continue;
                 candidate_cost = 0;
                 for (int i = 1; i < candidate_path.size; ++i) {
@@ -7318,7 +7344,8 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
                 candidate_cost = ar + ac;
             }
 #else
-            candidate_path = bfs_path(current_pos, nb, obstacles);
+            candidate_path = bfs_path(current_pos, nb, obstacles,
+                                      -1, true);
             if (candidate_path.empty()) continue;
             for (int i = 1; i < candidate_path.size; ++i) {
                 candidate_cost += abs(candidate_path[i].x - candidate_path[i - 1].x) +
@@ -7327,21 +7354,19 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
 #endif
         }
 
-        int candidate_turns = 0;
-        int prev_dir = -1;
-        for (int i = 1; i < candidate_path.size; ++i) {
-            int dr = candidate_path[i].x - candidate_path[i - 1].x;
-            int dc = candidate_path[i].y - candidate_path[i - 1].y;
-            int dir = -1;
-            if (dr < 0) dir = 0;
-            else if (dr > 0) dir = 1;
-            else if (dc < 0) dir = 2;
-            else if (dc > 0) dir = 3;
-            if (prev_dir >= 0 && dir >= 0 && dir != prev_dir) {
-                ++candidate_turns;
-            }
-            if (dir >= 0) prev_dir = dir;
-        }
+        const int path_turns = semantic_path_turn_quarters(
+            candidate_path.data, candidate_path.size);
+        const SemanticHeading target_heading = semantic_heading_from_delta(
+            target_pos.x - nb.x,
+            target_pos.y - nb.y,
+            player_heading);
+        const int facing_turns = semantic_heading_turn_quarters(
+            player_heading, target_heading);
+        const int candidate_turns = path_turns + facing_turns;
+        const int candidate_route_cost = ::semantic_observation_route_cost(
+            candidate_cost, path_turns, facing_turns, CLASSIC_INF_COST);
+        const int best_route_cost = ::semantic_observation_route_cost(
+            *best_cost, best_turns, 0, CLASSIC_INF_COST);
 
         int side_penalty = 2;
         int axis_penalty = 2;
@@ -7371,9 +7396,9 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
         }
 
         bool better = false;
-        if (candidate_cost < *best_cost) {
+        if (candidate_route_cost < best_route_cost) {
             better = true;
-        } else if (candidate_cost == *best_cost) {
+        } else if (candidate_route_cost == best_route_cost) {
             if (candidate_turns < best_turns) {
                 better = true;
             } else if (candidate_turns == best_turns) {
@@ -7466,11 +7491,23 @@ bool SemanticSolver::find_best_observation_plan_for_target(
 
 int SemanticSolver::semantic_observation_turn_cost(
     const ObservationPlan& plan) const {
+    const int path_turns = semantic_path_turn_quarters(
+        plan.path.data, plan.path.size);
     const SemanticHeading target_heading = semantic_heading_from_delta(
         plan.target_pos.x - plan.observe_pos.x,
         plan.target_pos.y - plan.observe_pos.y,
         player_heading);
-    return semantic_heading_turn_quarters(player_heading, target_heading);
+    return path_turns +
+           semantic_heading_turn_quarters(player_heading, target_heading);
+}
+
+int SemanticSolver::semantic_observation_equivalent_cost(
+    const ObservationPlan& plan) const {
+    return ::semantic_observation_route_cost(
+        plan.path_cost,
+        semantic_observation_turn_cost(plan),
+        0,
+        CLASSIC_INF_COST);
 }
 
 bool SemanticSolver::collect_verified_semantic_slot_counts(int box_slot_count[10],
@@ -8127,8 +8164,8 @@ bool SemanticSolver::estimate_semantic_observation_suffix_cost(
 
     static bool blocked[32][32];
     static int16_t distance[32][32];
-    static int16_t path_turns[32][32][5];
     static uint16_t bfs_queue[32 * 32];
+    SimpleVector<point> observation_obstacles;
     for (int r = 0; r < rows; ++r) {
         for (int c = 0; c < cols; ++c) {
             blocked[r][c] = is_wall(r, c);
@@ -8136,13 +8173,17 @@ bool SemanticSolver::estimate_semantic_observation_suffix_cost(
     }
     for (int b = 0; b < box_count; ++b) {
         const point p = boxes[b].pos;
-        if (p.x >= 0 && p.x < rows && p.y >= 0 && p.y < cols)
+        if (p.x >= 0 && p.x < rows && p.y >= 0 && p.y < cols) {
             blocked[p.x][p.y] = true;
+            observation_obstacles.push_back(p);
+        }
     }
     for (int b = 0; b < bomb_count; ++b) {
         const point p = bombs[b];
-        if (p.x >= 0 && p.x < rows && p.y >= 0 && p.y < cols)
+        if (p.x >= 0 && p.x < rows && p.y >= 0 && p.y < cols) {
             blocked[p.x][p.y] = true;
+            observation_obstacles.push_back(p);
+        }
     }
 
     struct SuffixObservationCandidate {
@@ -8158,7 +8199,6 @@ bool SemanticSolver::estimate_semantic_observation_suffix_cost(
 
     const int dr[4] = {-1, 1, 0, 0};
     const int dc[4] = {0, 0, -1, 1};
-    const int turn_inf = 0x3fff;
     point sim_player = player;
     SemanticHeading sim_heading = player_heading;
     int total_cost = 0;
@@ -8174,8 +8214,6 @@ bool SemanticSolver::estimate_semantic_observation_suffix_cost(
         for (int r = 0; r < rows; ++r) {
             for (int c = 0; c < cols; ++c) {
                 distance[r][c] = -1;
-                for (int d = 0; d < 5; ++d)
-                    path_turns[r][c][d] = (int16_t)turn_inf;
             }
         }
 
@@ -8197,31 +8235,6 @@ bool SemanticSolver::estimate_semantic_observation_suffix_cost(
                 }
                 distance[nr][nc] = (int16_t)next_distance;
                 bfs_queue[queue_tail++] = (uint16_t)(nr * 32 + nc);
-            }
-        }
-
-        path_turns[sim_player.x][sim_player.y][4] = 0;
-        for (int qi = 0; qi < queue_tail; ++qi) {
-            const int encoded = bfs_queue[qi];
-            const int r = encoded / 32;
-            const int c = encoded % 32;
-            for (int previous_dir = 0; previous_dir < 5;
-                 ++previous_dir) {
-                const int previous_turns = path_turns[r][c][previous_dir];
-                if (previous_turns >= turn_inf) continue;
-                for (int d = 0; d < 4; ++d) {
-                    const int nr = r + dr[d];
-                    const int nc = c + dc[d];
-                    if (nr < 0 || nr >= rows || nc < 0 || nc >= cols ||
-                        distance[nr][nc] != distance[r][c] + 1) {
-                        continue;
-                    }
-                    const int next_turns = previous_turns +
-                        ((previous_dir < 4 && previous_dir != d) ? 1 : 0);
-                    if (next_turns < path_turns[nr][nc][d]) {
-                        path_turns[nr][nc][d] = (int16_t)next_turns;
-                    }
-                }
             }
         }
 
@@ -8255,19 +8268,41 @@ bool SemanticSolver::estimate_semantic_observation_suffix_cost(
                     continue;
                 }
 
-                const int candidate_cost =
-                    distance[neighbor.x][neighbor.y];
-                int candidate_turns = 0;
-                if (candidate_cost > 0) {
-                    candidate_turns = turn_inf;
-                    for (int d = 0; d < 4; ++d) {
-                        if (path_turns[neighbor.x][neighbor.y][d] <
-                            candidate_turns) {
-                            candidate_turns =
-                                path_turns[neighbor.x][neighbor.y][d];
-                        }
-                    }
+                SimpleVector<point> candidate_path = bfs_path(
+                    sim_player,
+                    neighbor,
+                    observation_obstacles,
+                    -1,
+                    true);
+                if (candidate_path.empty()) continue;
+                int candidate_cost = 0;
+                for (int i = 1; i < candidate_path.size; ++i) {
+                    candidate_cost += heuristic(candidate_path[i - 1],
+                                                candidate_path[i]);
                 }
+                const int candidate_path_turns =
+                    semantic_path_turn_quarters(candidate_path.data,
+                                                candidate_path.size);
+                const SemanticHeading candidate_face_heading =
+                    semantic_heading_from_delta(
+                        object_pos.x - neighbor.x,
+                        object_pos.y - neighbor.y,
+                        sim_heading);
+                const int candidate_turns = candidate_path_turns +
+                    semantic_heading_turn_quarters(
+                        sim_heading, candidate_face_heading);
+                const int candidate_route_cost =
+                    ::semantic_observation_route_cost(
+                        candidate_cost,
+                        candidate_turns,
+                        0,
+                        CLASSIC_INF_COST);
+                const int best_route_cost =
+                    ::semantic_observation_route_cost(
+                        best_cost,
+                        best_turns,
+                        0,
+                        CLASSIC_INF_COST);
 
                 int push_station_penalty = 1;
                 int push_corridor = 0;
@@ -8302,8 +8337,8 @@ bool SemanticSolver::estimate_semantic_observation_suffix_cost(
                     axis_penalty = (neighbor.y == object_pos.y) ? 1 : 0;
                 }
 
-                bool better = candidate_cost < best_cost;
-                if (candidate_cost == best_cost) {
+                bool better = candidate_route_cost < best_route_cost;
+                if (candidate_route_cost == best_route_cost) {
                     if (candidate_turns != best_turns) {
                         better = candidate_turns < best_turns;
                     } else if (push_station_penalty !=
@@ -8366,8 +8401,7 @@ bool SemanticSolver::estimate_semantic_observation_suffix_cost(
                              ? 2
                              : 0),
                     stable_order);
-            global_rank.turn_quarters = semantic_heading_turn_quarters(
-                sim_heading, face_heading);
+            global_rank.turn_quarters = best_turns;
 
             SuffixObservationCandidate candidate = {};
             candidate.exists = true;
@@ -8387,8 +8421,7 @@ bool SemanticSolver::estimate_semantic_observation_suffix_cost(
             if (best_cost == 0 && best_neighbor == sim_player) {
                 candidate.rank = semantic_make_observation_rank(
                     true, 0, object_distance, 0, stable_order);
-                candidate.rank.turn_quarters =
-                    semantic_heading_turn_quarters(sim_heading, face_heading);
+                candidate.rank.turn_quarters = best_turns;
                 if (!best_current.exists || semantic_observation_rank_better(
                                                 candidate.rank,
                                                 best_current.rank)) {
@@ -8408,12 +8441,20 @@ bool SemanticSolver::estimate_semantic_observation_suffix_cost(
 
         const SuffixObservationCandidate& selected =
             best_current.exists ? best_current : best_global;
-        if (!selected.exists || selected.vehicle_distance < 0 ||
-            total_cost > CLASSIC_INF_COST - selected.vehicle_distance) {
+        const int selected_cost = selected.exists
+            ? ::semantic_observation_route_cost(
+                  selected.vehicle_distance,
+                  selected.rank.turn_quarters,
+                  0,
+                  CLASSIC_INF_COST)
+            : CLASSIC_INF_COST;
+        if (!selected.exists || selected_cost < 0 ||
+            selected_cost >= CLASSIC_INF_COST ||
+            total_cost > CLASSIC_INF_COST - selected_cost) {
             return false;
         }
 
-        total_cost += selected.vehicle_distance;
+        total_cost += selected_cost;
         ++observed_count;
         if (exclusive_cost_limit < CLASSIC_INF_COST &&
             total_cost >= exclusive_cost_limit) {
@@ -8588,7 +8629,7 @@ bool SemanticSolver::semantic_find_enroute_observation(const ObservationPlan& pl
     int best_path_index = -1;
     int best_near_dist = 999999;
     int best_near_cost = 999999;
-    int best_path_cost = 999999;
+    int best_observation_cost = 999999;
     bool best_is_box = false;
 
     auto is_better = [&](const ObservationPlan& candidate,
@@ -8596,12 +8637,14 @@ bool SemanticSolver::semantic_find_enroute_observation(const ObservationPlan& pl
                          int near_cost,
                          int near_dist) -> bool {
         if (!best_obj_plan.exists) return true;
+        const int candidate_cost =
+            semantic_observation_equivalent_cost(candidate);
+        if (candidate_cost != best_observation_cost) {
+            return candidate_cost < best_observation_cost;
+        }
         if (near_cost != best_near_cost) return near_cost < best_near_cost;
         if (near_dist != best_near_dist) return near_dist < best_near_dist;
         if (is_box != best_is_box) return is_box;
-        if (candidate.path_cost != best_path_cost) {
-            return candidate.path_cost < best_path_cost;
-        }
         return point_row_major_less(candidate.target_pos, best_obj_plan.target_pos);
     };
 
@@ -8679,7 +8722,8 @@ bool SemanticSolver::semantic_find_enroute_observation(const ObservationPlan& pl
         best_path_index = near_index;
         best_near_dist = near_dist;
         best_near_cost = near_cost;
-        best_path_cost = candidate.path_cost;
+        best_observation_cost =
+            semantic_observation_equivalent_cost(candidate);
         best_is_box = true;
     }
 
@@ -8738,7 +8782,8 @@ bool SemanticSolver::semantic_find_enroute_observation(const ObservationPlan& pl
             best_path_index = near_index;
             best_near_dist = near_dist;
             best_near_cost = near_cost;
-            best_path_cost = candidate.path_cost;
+            best_observation_cost =
+                semantic_observation_equivalent_cost(candidate);
             best_is_box = false;
         }
     }
@@ -8762,18 +8807,8 @@ char SemanticSolver::get_dry_run_observed_id(const ObservationPlan& plan) const 
 
 bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked_plan) {
     if (bomb_count <= 0) return false;
-    auto observation_walk_cost = [](const ObservationPlan& plan) -> int {
-        int walk_cost = plan.path_cost;
-        if (plan.reachable && plan.path.size > 0) {
-            walk_cost = 0;
-            for (int i = 1; i < plan.path.size; ++i) {
-                walk_cost += abs(plan.path[i].x - plan.path[i - 1].x) +
-                             abs(plan.path[i].y - plan.path[i - 1].y);
-            }
-        }
-        return walk_cost;
-    };
-    const int blocked_walk_cost = observation_walk_cost(blocked_plan);
+    const int blocked_observation_cost =
+        semantic_observation_equivalent_cost(blocked_plan);
     bool cost_reduction_mode = blocked_plan.reachable;
 
     int baseline_suffix_cost = CLASSIC_INF_COST;
@@ -8837,7 +8872,15 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
                                              &best_neighbor,
                                              &path,
                                              &path_cost);
-        if (ok && out_cost) *out_cost = path_cost;
+        if (ok && out_cost) {
+            ObservationPlan plan;
+            plan.reachable = true;
+            plan.target_pos = object_pos;
+            plan.observe_pos = best_neighbor;
+            plan.path = path;
+            plan.path_cost = path_cost;
+            *out_cost = semantic_observation_equivalent_cost(plan);
+        }
         return ok;
     };
 
@@ -9044,7 +9087,9 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
                                          CLASSIC_INF_COST)
                 : best_bomb_cost,
             blocked_plan.reachable,
-            cost_reduction_mode ? baseline_suffix_cost : blocked_walk_cost)) {
+            cost_reduction_mode
+                ? baseline_suffix_cost
+                : blocked_observation_cost)) {
         return false;
     }
 
@@ -12420,6 +12465,9 @@ bool SemanticSolver::semantic_try_enroute_observation_prefix(
     int best_obj_index = -1;
     point best_observe(-1, -1);
     point sim_player = player;
+    bool has_motion_heading = false;
+    SemanticHeading previous_motion_heading = SemanticHeading::UP;
+    int sim_path_turns = 0;
     SemanticObservationRank best_rank;
     int pending_box_count = 0;
     int pending_target_count = 0;
@@ -12437,7 +12485,8 @@ bool SemanticSolver::semantic_try_enroute_observation_prefix(
     }
 
     auto consider_observe_position = [&](int action_index,
-                                         int vehicle_distance) -> bool {
+                                         int vehicle_distance,
+                                         int path_turn_quarters) -> bool {
         bool found = false;
 
         auto consider_object = [&](bool is_box,
@@ -12461,9 +12510,9 @@ bool SemanticSolver::semantic_try_enroute_observation_prefix(
                     object_pos.x - sim_player.x,
                     object_pos.y - sim_player.y,
                     player_heading);
-            rank.turn_quarters = semantic_heading_turn_quarters(
-                player_heading,
-                target_heading);
+            rank.turn_quarters = path_turn_quarters +
+                semantic_heading_turn_quarters(player_heading,
+                                               target_heading);
             if (!semantic_observation_rank_better(rank, best_rank)) {
                 return;
             }
@@ -12489,7 +12538,7 @@ bool SemanticSolver::semantic_try_enroute_observation_prefix(
         return found;
     };
 
-    consider_observe_position(-1, 0);
+    consider_observe_position(-1, 0, 0);
 
     int sim_vehicle_distance = 0;
     for (int ai = 0; ai < plan.size; ++ai) {
@@ -12514,11 +12563,25 @@ bool SemanticSolver::semantic_try_enroute_observation_prefix(
             next_player = a.player_to;
             safe_checkpoint = true;
         }
-        sim_vehicle_distance += heuristic(sim_player, next_player);
+        const int step_distance = heuristic(sim_player, next_player);
+        if (step_distance > 0) {
+            const SemanticHeading motion_heading =
+                semantic_heading_from_delta(next_player.x - sim_player.x,
+                                            next_player.y - sim_player.y,
+                                            previous_motion_heading);
+            if (has_motion_heading) {
+                sim_path_turns += semantic_heading_turn_quarters(
+                    previous_motion_heading, motion_heading);
+            }
+            previous_motion_heading = motion_heading;
+            has_motion_heading = true;
+        }
+        sim_vehicle_distance += step_distance;
         sim_player = next_player;
-        if (safe_checkpoint &&
-            consider_observe_position(ai, sim_vehicle_distance)) {
-            break;
+        if (safe_checkpoint) {
+            consider_observe_position(ai,
+                                      sim_vehicle_distance,
+                                      sim_path_turns);
         }
     }
 
@@ -12665,10 +12728,11 @@ bool SemanticSolver::semantic_observation_tail_after_box_progress(
             plan_next_semantic_observation(&next_observation) &&
             next_observation.exists &&
             next_observation.reachable &&
-            next_observation.path_cost >= 0 &&
-            next_observation.path_cost < CLASSIC_INF_COST;
+            semantic_observation_equivalent_cost(next_observation) <
+                CLASSIC_INF_COST;
         if (reachable) {
-            *tail_cost = next_observation.path_cost;
+            *tail_cost =
+                semantic_observation_equivalent_cost(next_observation);
         }
     }
     }
@@ -12840,7 +12904,8 @@ SemanticProgressOutcome SemanticSolver::semantic_try_interleaved_progress(
                     next_obs.path_cost == 0 &&
                     next_obs.observe_pos == player;
                 if (next_obs.reachable) {
-                    next_observation_distance = next_obs.path_cost;
+                    next_observation_distance =
+                        semantic_observation_equivalent_cost(next_obs);
                 }
                 if (current_observation_pending) {
                     prefer_next_observation = true;
@@ -12848,7 +12913,7 @@ SemanticProgressOutcome SemanticSolver::semantic_try_interleaved_progress(
                                reason ? reason : "unknown",
                                next_obs.type == ObservationTargetType::BOX ? "box" : "target",
                                next_obs.index,
-                               next_obs.path_cost);
+                               next_observation_distance);
                 }
             } else {
                 has_unverified_object = semantic_has_unverified_objects();
@@ -20157,7 +20222,7 @@ void SemanticSolver::solve_impl() {
             plan_next_semantic_observation(&next_obs_before_preid) &&
             next_obs_before_preid.exists && next_obs_before_preid.reachable;
         const int initial_observation_distance = initial_observation_reachable
-            ? next_obs_before_preid.path_cost
+            ? semantic_observation_equivalent_cost(next_obs_before_preid)
             : CLASSIC_INF_COST;
         UncertainBoxPrefixPlan initial_uncertain_prefix;
         const bool has_initial_uncertain_prefix =
@@ -20283,7 +20348,7 @@ void SemanticSolver::solve_impl() {
             }
 
             const int observation_action_distance = plan.reachable
-                ? plan.path_cost
+                ? semantic_observation_equivalent_cost(plan)
                 : CLASSIC_INF_COST;
             UncertainBoxPrefixPlan uncertain_prefix;
             const bool has_uncertain_prefix_candidate =
@@ -20391,11 +20456,13 @@ void SemanticSolver::solve_impl() {
                 stage_abort("phase1");
                 return;
             }
-            solver_log("Verify %s (%d,%d) via (%d,%d) cost=%d",
+            solver_log("Verify %s (%d,%d) via (%d,%d) cost=%d walk=%d turns=%d",
                        is_box ? "Box" : "Tgt",
                        target_pos.x + 1, target_pos.y + 1,
                        plan.observe_pos.x + 1, plan.observe_pos.y + 1,
-                       plan.path_cost);
+                       observation_action_distance,
+                       plan.path_cost,
+                       semantic_observation_turn_cost(plan));
 
             if (!plan.reachable) {
                 if (try_observation_bomb_unblock(plan)) {
@@ -20415,14 +20482,6 @@ void SemanticSolver::solve_impl() {
                 return;
             }
 
-            int plan_walk_cost = plan.path_cost;
-            if (plan.path.size > 0) {
-                plan_walk_cost = 0;
-                for (int pi = 1; pi < plan.path.size; ++pi) {
-                    plan_walk_cost += abs(plan.path[pi].x - plan.path[pi - 1].x) +
-                                      abs(plan.path[pi].y - plan.path[pi - 1].y);
-                }
-            }
             if (!semantic_should_defer_bomb_for_observation() &&
                 try_observation_bomb_unblock(plan)) {
                 SDBG_LOG("[OBS-P1] bomb cost-reduction applied, replanning observation\n");

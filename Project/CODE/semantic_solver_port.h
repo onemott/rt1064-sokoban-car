@@ -760,7 +760,10 @@ private:
 
     // Search
     SimpleVector<point> get_neighbors(point p);
-    SimpleVector<point> bfs_path(point start, point end, const SimpleVector<point>& obstacles, int initial_dir = -1);
+    SimpleVector<point> bfs_path(point start, point end,
+                                 const SimpleVector<point>& obstacles,
+                                 int initial_dir = -1,
+                                 bool price_turns_as_steps = false);
     SimpleVector<point> reduce_path_turns(const SimpleVector<point>& path, const SimpleVector<point>& obstacles);
     bool validate_L_path(point from, point to, bool row_first, const SimpleVector<point>& obstacles);
     int heuristic(point a, point b);
@@ -1271,6 +1274,8 @@ private:
                                                const SimpleVector<point>& obstacles,
                                                ObservationPlan* candidate);
     int semantic_observation_turn_cost(const ObservationPlan& plan) const;
+    int semantic_observation_equivalent_cost(
+        const ObservationPlan& plan) const;
     bool semantic_has_unverified_objects() const;
     bool collect_verified_semantic_slot_counts(int box_slot_count[10],
                                                int target_slot_count[10]) const;
