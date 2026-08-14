@@ -92,11 +92,24 @@ extern "C" {
 //   BIAS_DEG 是用于抵消稳定侧滑的小角度执行器逆模型, 不是车头航向偏置。
 //   参数由 MOTION_PARAMETER_VARIANT 在编译期固定为 NORMAL 或 DUCT；KEY2 只控制风扇硬件，
 //   不切换运动参数。两组都遵循同一物理坐标和正角定义。
-//   固件只缓存 active 组四个 tangent；selection 只传每拍物理方向，不携带参数组。
+//   固件缓存 active 组 3 段 × 四向 tangent；selection 同时携带每拍物理方向与距离段，
+//   变体(NORMAL/DUCT)仍在编译期固定、不随段变化。
 //   标定时: 本开关=1 且 OMNI_DIRECTION_EXPERIMENT_ENABLED=1。
 //   正式任务: 本开关=1 且 OMNI_DIRECTION_EXPERIMENT_ENABLED=0, KEY5 恢复原发车。
 #define BODY_STRAIGHT_BIAS_CORRECTION_ENABLED          (1)
 // NORMAL/DUCT 偏置数值和 active alias 统一见 motion_parameter_defaults.h。
+
+// [body-comp-distance-segment] 补偿(bias)/距离系数(correction)按单段总距离分档。
+//   0-50cm → SEG0, 50-100cm → SEG1, >100cm → SEG2；段初按本段总距离锁存一次。
+//   段与方向一起编码进 selection 位掩码，随 pending/odometry 一拍滞后交接，
+//   保证控制拍与里程计拍始终使用同一段同一方向（互逆闭环不被破坏）。
+//   阈值是结构宏(非调参)；三段数值初值=当前单值，行为保持，逐段改数值见 motion_parameter_defaults.h。
+#define BODY_COMP_SEGMENT_0          (0)
+#define BODY_COMP_SEGMENT_1          (1)
+#define BODY_COMP_SEGMENT_2          (2)
+#define BODY_COMP_SEGMENT_COUNT      (3)
+#define BODY_COMP_SEGMENT_DIST_0_CM  (50.0f)   // dist <= 50cm  → SEG0
+#define BODY_COMP_SEGMENT_DIST_1_CM  (100.0f)  // dist <= 100cm → SEG1 (且 > 50cm)
 
 // [omni-direction-experiment] KEY5 四方向正式运动距离标定入口
 //   0 = 关闭:
@@ -723,6 +736,9 @@ extern float last_body_vx, last_body_vy, last_body_omega;
 //   2 = SHORT   显式短动作或段初实际距离位于 SHORT 阈值内
 // g_motion_profile_bucket 是当前唯一的分段 profile 状态。
 extern int g_motion_profile_bucket;
+
+// 补偿/距离系数的当前距离段(0/1/2)，段初按本段总距离锁存；2ms ISR 逐拍读取并编码进 selection。
+extern int g_body_comp_segment;
 
 // 阶段一末端控制兼容状态：10ms 外环进入当前 SHORT 物理阈值后写 SHORT，
 // 否则写已锁存 segment bucket。它只服务现有 KD/deadband 与视觉段后 reset；

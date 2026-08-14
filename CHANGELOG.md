@@ -1,4 +1,26 @@
 # Changelog
+## 补偿/距离系数按单段总距离分三档 (0-50 / 50-100 / 100+ cm) - 2026-08-14
+
+### Added
+
+- 车体直行偏置 `BODY_STRAIGHT_*_BIAS_DEG` 与方向修正 `BODY_*_CORRECTION` 从"全程单值"
+  改为按**单段总距离**分三档：`SEG0=0-50cm`、`SEG1=50-100cm`、`SEG2=>100cm`，段初按
+  `move_to_position_internal` 的 `profile_state.total_dist_cm` 一次性锁存，段内不切换。
+- 新增结构宏（motion_model.h）：`BODY_COMP_SEGMENT_0/1/2`、`BODY_COMP_SEGMENT_COUNT`、
+  `BODY_COMP_SEGMENT_DIST_0_CM=50.0f`、`BODY_COMP_SEGMENT_DIST_1_CM=100.0f`。
+- 新增三段参数宏（motion_parameter_defaults.h，NORMAL/DUCT 各一套，每套 bias 12 + correction 12）：
+  三段初值均引用原单值宏（行为保持），单值宏原样保留（legacy 路径 + 测试数值守卫不破）。
+- 段与方向一起编码进 `selection` 位掩码（bit0-3 方向，bit4-5 段），随既有 pending/odometry
+  一拍滞后交接，保证控制拍与里程计拍始终同段同向，补偿/距离系数互逆闭环不被破坏。
+- bias tangent 缓存由 `[4]` 扩展为 `[3][4]`，correction 由编译期单值改为 `[3][4]` 常量表。
+
+### Notes
+
+- 行为保持：三段初值 = 当前单值，编译后行为与改动前逐字节等价；单独调某段时把对应
+  `*_SEGn` 宏的引用替换成数值即可（参数仍由用户改）。
+- 手动/摇杆路径（不经 move_to_position_internal）默认走 SEG0；比赛路径无影响。
+- 上板全量编译 + 回归由用户执行。
+
 ## vision 求解器安全合并 (转弯计价 + 候选链恢复 + 有界路径 + 新地图) - 2026-08-14
 
 ### 合并方式

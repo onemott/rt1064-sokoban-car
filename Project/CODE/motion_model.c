@@ -62,6 +62,7 @@ int initial_car_row = 0;
 int initial_car_col = 0;
 
 int g_motion_profile_bucket = MOTION_BUCKET_NORMAL;  // 0=normal / 1=long / 2=short
+int g_body_comp_segment = BODY_COMP_SEGMENT_0;       // 补偿/距离系数距离段，段初锁存，默认 0-50cm 段
 // 2026-07-01 [speed-pid-4way] 速度环 4 向方向档 — 由 solver/serial_uart 在切段时写,
 //   速度环 ISR 据此切 4 组 PID. 默认 FORWARD. 2 向 direction (profile 用) 改派生自本变量
 //   (motion_profile_direction_from_speed_pid), 不再独立存储 (删并行全局链, step3).
@@ -613,6 +614,18 @@ static int motion_profile_segment_bucket(int requested_bucket,
         return MOTION_BUCKET_SHORT;
     }
     return bucket;
+}
+
+// 补偿/距离系数按单段总距离分档：<=50cm→SEG0，<=100cm→SEG1，>100cm→SEG2。
+static int body_comp_segment_for_dist_cm(float dist_cm)
+{
+    if (dist_cm <= BODY_COMP_SEGMENT_DIST_0_CM) {
+        return BODY_COMP_SEGMENT_0;
+    }
+    if (dist_cm <= BODY_COMP_SEGMENT_DIST_1_CM) {
+        return BODY_COMP_SEGMENT_1;
+    }
+    return BODY_COMP_SEGMENT_2;
 }
 
 // 2026-06-11 [6档-profile] pick — 接受 bucket + direction 两个维度, 带越界保护
@@ -1959,7 +1972,9 @@ static inline float motion_body_left_correction(float v_left)
 }
 
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED || BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED
-// bias/correction 共用的物理方向 selection：bit0..3=FWD/BACK/LEFT/RIGHT，0=identity。
+// bias/correction 共用的物理方向 + 距离段 selection：
+//   bit0..3 = FWD/BACK/LEFT/RIGHT，bit4..5 = 距离段 SEG0/1/2，0=identity。
+//   段与方向一起编码，随 pending/odometry 一拍滞后交接，保证控制/里程计同拍同段同向。
 // 保留历史命名以保证 correction 开关关闭时的符号与产物稳定。
 #define BODY_STRAIGHT_SELECTION_IDENTITY       (0u)
 #define BODY_STRAIGHT_SELECTION_BIT(direction) (1u << (uint32_t)(direction))
@@ -1968,7 +1983,12 @@ static inline float motion_body_left_correction(float v_left)
 #define BODY_STRAIGHT_SELECTION_LEFT           BODY_STRAIGHT_SELECTION_BIT(SPEED_PID_DIR_LEFT)
 #define BODY_STRAIGHT_SELECTION_RIGHT          BODY_STRAIGHT_SELECTION_BIT(SPEED_PID_DIR_RIGHT)
 #define BODY_STRAIGHT_SELECTION_DIRECTION_MASK ((1u << SPEED_PID_DIR_COUNT) - 1u)
-#define BODY_STRAIGHT_SELECTION_VALID_MASK     BODY_STRAIGHT_SELECTION_DIRECTION_MASK
+#define BODY_COMP_SEGMENT_BITS                 (2u)
+#define BODY_COMP_SEGMENT_SHIFT                (SPEED_PID_DIR_COUNT)
+#define BODY_COMP_SEGMENT_MASK                 (((1u << BODY_COMP_SEGMENT_BITS) - 1u) << BODY_COMP_SEGMENT_SHIFT)
+#define BODY_COMP_SELECTION_SEGMENT(seg)       (((uint32_t)(seg)) << BODY_COMP_SEGMENT_SHIFT)
+#define BODY_COMP_SELECTION_SEGMENT_OF(sel)    ((int)(((sel) & BODY_COMP_SEGMENT_MASK) >> BODY_COMP_SEGMENT_SHIFT))
+#define BODY_STRAIGHT_SELECTION_VALID_MASK     (BODY_STRAIGHT_SELECTION_DIRECTION_MASK | BODY_COMP_SEGMENT_MASK)
 
 typedef struct {
     float fwd;
@@ -1981,7 +2001,16 @@ typedef struct {
     uint8 valid;
 } BodyStraightBiasTangent;
 
-static BodyStraightBiasTangent s_body_straight_bias_tangent[SPEED_PID_DIR_COUNT];
+// 距离段 × 方向的 bias 角度常量表（编译期 active 值）；tangent 在 init 时缓存。
+static const float s_body_straight_bias_deg[BODY_COMP_SEGMENT_COUNT][SPEED_PID_DIR_COUNT] = {
+    { MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG_SEG0, MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG_SEG0,
+      MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG0, MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG0 },
+    { MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG_SEG1, MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG_SEG1,
+      MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG1, MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG1 },
+    { MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG_SEG2, MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG_SEG2,
+      MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG2, MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG2 },
+};
+static BodyStraightBiasTangent s_body_straight_bias_tangent[BODY_COMP_SEGMENT_COUNT][SPEED_PID_DIR_COUNT];
 static volatile uint32_t s_body_straight_bias_pending_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
 static volatile uint32_t s_body_straight_bias_odometry_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
 static uint8 s_body_straight_bias_initialized = 0u;
@@ -2011,30 +2040,25 @@ static void motion_physical_body_to_legacy(const PhysicalBodyPlanarVelocity *phy
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
 void motion_body_straight_bias_init(void)
 {
-    const float bias_deg[SPEED_PID_DIR_COUNT] = {
-        MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG,
-        MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG,
-        MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG,
-        MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG
-    };
+    for (int segment = 0; segment < BODY_COMP_SEGMENT_COUNT; segment++) {
+        for (int direction = 0; direction < SPEED_PID_DIR_COUNT; direction++) {
+            const float bias_rad = s_body_straight_bias_deg[segment][direction] * DEGREE_TO_RAD;
+            const float cos_value = (float)my_cos(bias_rad);
+            const float sin_value = (float)my_sin(bias_rad);
+            float tangent = 0.0f;
+            uint8 valid = 0u;
 
-    for (int direction = 0; direction < SPEED_PID_DIR_COUNT; direction++) {
-        const float bias_rad = bias_deg[direction] * DEGREE_TO_RAD;
-        const float cos_value = (float)my_cos(bias_rad);
-        const float sin_value = (float)my_sin(bias_rad);
-        float tangent = 0.0f;
-        uint8 valid = 0u;
-
-        if (!isnan(cos_value) && !isinf(cos_value) &&
-            !isnan(sin_value) && !isinf(sin_value) &&
-            fabsf(cos_value) > FLT_EPSILON) {
-            tangent = sin_value / cos_value;
-            if (!isnan(tangent) && !isinf(tangent)) {
-                valid = 1u;
+            if (!isnan(cos_value) && !isinf(cos_value) &&
+                !isnan(sin_value) && !isinf(sin_value) &&
+                fabsf(cos_value) > FLT_EPSILON) {
+                tangent = sin_value / cos_value;
+                if (!isnan(tangent) && !isinf(tangent)) {
+                    valid = 1u;
+                }
             }
+            s_body_straight_bias_tangent[segment][direction].tangent = tangent;
+            s_body_straight_bias_tangent[segment][direction].valid = valid;
         }
-        s_body_straight_bias_tangent[direction].tangent = tangent;
-        s_body_straight_bias_tangent[direction].valid = valid;
     }
     s_body_straight_bias_pending_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
     s_body_straight_bias_odometry_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
@@ -2065,19 +2089,30 @@ static uint32_t motion_body_straight_bias_selection(const PhysicalBodyPlanarVelo
 static int motion_body_straight_bias_selection_valid(uint32_t selection)
 {
     const uint32_t directions = selection & BODY_STRAIGHT_SELECTION_DIRECTION_MASK;
+    const int segment = BODY_COMP_SELECTION_SEGMENT_OF(selection);
 
     if ((selection & ~BODY_STRAIGHT_SELECTION_VALID_MASK) != 0u ||
         (selection != BODY_STRAIGHT_SELECTION_IDENTITY && directions == 0u) ||
         (directions & (BODY_STRAIGHT_SELECTION_FWD | BODY_STRAIGHT_SELECTION_BACK)) ==
             (BODY_STRAIGHT_SELECTION_FWD | BODY_STRAIGHT_SELECTION_BACK) ||
         (directions & (BODY_STRAIGHT_SELECTION_LEFT | BODY_STRAIGHT_SELECTION_RIGHT)) ==
-            (BODY_STRAIGHT_SELECTION_LEFT | BODY_STRAIGHT_SELECTION_RIGHT)) {
+            (BODY_STRAIGHT_SELECTION_LEFT | BODY_STRAIGHT_SELECTION_RIGHT) ||
+        segment >= BODY_COMP_SEGMENT_COUNT) {
         return 0;
     }
     return 1;
 }
 
 #if BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED
+// 距离段 × 方向的 correction 常量表（编译期 active 值）。
+static const float s_body_correction[BODY_COMP_SEGMENT_COUNT][SPEED_PID_DIR_COUNT] = {
+    { MOTION_ACTIVE_BODY_FWD_CORRECTION_SEG0, MOTION_ACTIVE_BODY_BACK_CORRECTION_SEG0,
+      MOTION_ACTIVE_BODY_LEFT_CORRECTION_SEG0, MOTION_ACTIVE_BODY_RIGHT_CORRECTION_SEG0 },
+    { MOTION_ACTIVE_BODY_FWD_CORRECTION_SEG1, MOTION_ACTIVE_BODY_BACK_CORRECTION_SEG1,
+      MOTION_ACTIVE_BODY_LEFT_CORRECTION_SEG1, MOTION_ACTIVE_BODY_RIGHT_CORRECTION_SEG1 },
+    { MOTION_ACTIVE_BODY_FWD_CORRECTION_SEG2, MOTION_ACTIVE_BODY_BACK_CORRECTION_SEG2,
+      MOTION_ACTIVE_BODY_LEFT_CORRECTION_SEG2, MOTION_ACTIVE_BODY_RIGHT_CORRECTION_SEG2 },
+};
 static volatile uint32_t s_body_correction_pending_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
 static volatile uint32_t s_body_correction_odometry_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
 
@@ -2089,28 +2124,31 @@ void motion_body_correction_init(void)
 
 static float motion_body_correction_fwd_from_selection(uint32_t selection)
 {
+    const int segment = BODY_COMP_SELECTION_SEGMENT_OF(selection);
     if ((selection & BODY_STRAIGHT_SELECTION_FWD) != 0u) {
-        return MOTION_ACTIVE_BODY_FWD_CORRECTION;
+        return s_body_correction[segment][SPEED_PID_DIR_FORWARD];
     }
     if ((selection & BODY_STRAIGHT_SELECTION_BACK) != 0u) {
-        return MOTION_ACTIVE_BODY_BACK_CORRECTION;
+        return s_body_correction[segment][SPEED_PID_DIR_BACKWARD];
     }
     return 1.0f;
 }
 
 static float motion_body_correction_left_from_selection(uint32_t selection)
 {
+    const int segment = BODY_COMP_SELECTION_SEGMENT_OF(selection);
     if ((selection & BODY_STRAIGHT_SELECTION_LEFT) != 0u) {
-        return MOTION_ACTIVE_BODY_LEFT_CORRECTION;
+        return s_body_correction[segment][SPEED_PID_DIR_LEFT];
     }
     if ((selection & BODY_STRAIGHT_SELECTION_RIGHT) != 0u) {
-        return MOTION_ACTIVE_BODY_RIGHT_CORRECTION;
+        return s_body_correction[segment][SPEED_PID_DIR_RIGHT];
     }
     return 1.0f;
 }
 
 // 纯计算：按 post-shear 物理分量选择同名 correction 并执行控制侧除法。
-static uint32_t motion_body_correction_apply_control(PhysicalBodyPlanarVelocity *physical)
+// 段号由调用方(apply_mecanum_kinematics / PWA 镜像)从 g_body_comp_segment 传入并编码进 selection。
+static uint32_t motion_body_correction_apply_control(PhysicalBodyPlanarVelocity *physical, int segment)
 {
     uint32_t selection;
 
@@ -2118,6 +2156,10 @@ static uint32_t motion_body_correction_apply_control(PhysicalBodyPlanarVelocity 
         return BODY_STRAIGHT_SELECTION_IDENTITY;
     }
     selection = motion_body_straight_bias_selection(physical);
+    if (selection == BODY_STRAIGHT_SELECTION_IDENTITY) {
+        return BODY_STRAIGHT_SELECTION_IDENTITY;
+    }
+    selection |= BODY_COMP_SELECTION_SEGMENT(segment);
     physical->fwd /= motion_body_correction_fwd_from_selection(selection);
     physical->left /= motion_body_correction_left_from_selection(selection);
     return selection;
@@ -2175,6 +2217,8 @@ static int motion_body_straight_bias_tangents(uint32_t selection,
                                               float *t_long,
                                               float *t_lat)
 {
+    const int segment = BODY_COMP_SELECTION_SEGMENT_OF(selection);
+
     if (!s_body_straight_bias_initialized || t_long == RT_NULL || t_lat == RT_NULL ||
         !motion_body_straight_bias_selection_valid(selection)) {
         return 0;
@@ -2183,24 +2227,25 @@ static int motion_body_straight_bias_tangents(uint32_t selection,
     *t_long = 0.0f;
     *t_lat = 0.0f;
     if ((selection & BODY_STRAIGHT_SELECTION_FWD) != 0u) {
-        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_FORWARD].valid) return 0;
-        *t_long = s_body_straight_bias_tangent[SPEED_PID_DIR_FORWARD].tangent;
+        if (!s_body_straight_bias_tangent[segment][SPEED_PID_DIR_FORWARD].valid) return 0;
+        *t_long = s_body_straight_bias_tangent[segment][SPEED_PID_DIR_FORWARD].tangent;
     } else if ((selection & BODY_STRAIGHT_SELECTION_BACK) != 0u) {
-        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_BACKWARD].valid) return 0;
-        *t_long = s_body_straight_bias_tangent[SPEED_PID_DIR_BACKWARD].tangent;
+        if (!s_body_straight_bias_tangent[segment][SPEED_PID_DIR_BACKWARD].valid) return 0;
+        *t_long = s_body_straight_bias_tangent[segment][SPEED_PID_DIR_BACKWARD].tangent;
     }
     if ((selection & BODY_STRAIGHT_SELECTION_LEFT) != 0u) {
-        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_LEFT].valid) return 0;
-        *t_lat = s_body_straight_bias_tangent[SPEED_PID_DIR_LEFT].tangent;
+        if (!s_body_straight_bias_tangent[segment][SPEED_PID_DIR_LEFT].valid) return 0;
+        *t_lat = s_body_straight_bias_tangent[segment][SPEED_PID_DIR_LEFT].tangent;
     } else if ((selection & BODY_STRAIGHT_SELECTION_RIGHT) != 0u) {
-        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_RIGHT].valid) return 0;
-        *t_lat = s_body_straight_bias_tangent[SPEED_PID_DIR_RIGHT].tangent;
+        if (!s_body_straight_bias_tangent[segment][SPEED_PID_DIR_RIGHT].valid) return 0;
+        *t_lat = s_body_straight_bias_tangent[segment][SPEED_PID_DIR_RIGHT].tangent;
     }
     return 1;
 }
 
 // 纯计算 helper：PWA 镜像可复用，但只有实际控制出口负责发布 pending selection。
-static uint32_t motion_body_straight_bias_apply_control(PhysicalBodyPlanarVelocity *physical)
+// 段号由调用方从 g_body_comp_segment 传入并编码进 selection。
+static uint32_t motion_body_straight_bias_apply_control(PhysicalBodyPlanarVelocity *physical, int segment)
 {
     PhysicalBodyPlanarVelocity input;
     PhysicalBodyPlanarVelocity output;
@@ -2214,8 +2259,11 @@ static uint32_t motion_body_straight_bias_apply_control(PhysicalBodyPlanarVeloci
     }
     input = *physical;
     selection = motion_body_straight_bias_selection(&input);
-    if (selection == BODY_STRAIGHT_SELECTION_IDENTITY ||
-        !motion_body_straight_bias_tangents(selection, &t_long, &t_lat)) {
+    if (selection == BODY_STRAIGHT_SELECTION_IDENTITY) {
+        return BODY_STRAIGHT_SELECTION_IDENTITY;
+    }
+    selection |= BODY_COMP_SELECTION_SEGMENT(segment);
+    if (!motion_body_straight_bias_tangents(selection, &t_long, &t_lat)) {
         return BODY_STRAIGHT_SELECTION_IDENTITY;
     }
     det = 1.0f + t_long * t_lat;
@@ -2271,7 +2319,7 @@ static void motion_body_straight_bias_apply_inverse(PhysicalBodyPlanarVelocity *
 
 static void motion_body_straight_bias_apply_odometry(float *v_fwd, float *v_left)
 {
-    // 里程计消费上一拍实际方向；参数组已在编译期固定，不存在运行时选档。
+    // 里程计消费上一拍实际方向 + 距离段；变体(NORMAL/DUCT)在编译期固定，段在段初锁存。
     const uint32_t odometry_selection = s_body_straight_bias_odometry_selection;
     PhysicalBodyPlanarVelocity physical;
 
@@ -2357,18 +2405,19 @@ static void apply_mecanum_kinematics(float vx, float vy, float omega)
 {
 #if BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED
     PhysicalBodyPlanarVelocity physical = motion_physical_body_from_legacy(vx, vy);
+    const int comp_segment = g_body_comp_segment;
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
-    const uint32_t straight_bias_selection = motion_body_straight_bias_apply_control(&physical);
+    const uint32_t straight_bias_selection = motion_body_straight_bias_apply_control(&physical, comp_segment);
     motion_body_straight_bias_publish_pending(straight_bias_selection);
 #endif
-    const uint32_t correction_selection = motion_body_correction_apply_control(&physical);
+    const uint32_t correction_selection = motion_body_correction_apply_control(&physical, comp_segment);
     motion_body_correction_publish_pending(correction_selection);
     vx = physical.fwd;
     vy = physical.left;
 #else
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
     PhysicalBodyPlanarVelocity physical = motion_physical_body_from_legacy(vx, vy);
-    const uint32_t straight_bias_selection = motion_body_straight_bias_apply_control(&physical);
+    const uint32_t straight_bias_selection = motion_body_straight_bias_apply_control(&physical, BODY_COMP_SEGMENT_0);
     motion_physical_body_to_legacy(&physical, &vx, &vy);
     motion_body_straight_bias_publish_pending(straight_bias_selection);
 #endif
@@ -2401,16 +2450,17 @@ static float pwa_planner_lf_target_pulse_from_body(float vx, float vy, float ome
 {
 #if BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED
     PhysicalBodyPlanarVelocity physical = motion_physical_body_from_legacy(vx, vy);
+    const int comp_segment = g_body_comp_segment;
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
-    (void)motion_body_straight_bias_apply_control(&physical);
+    (void)motion_body_straight_bias_apply_control(&physical, comp_segment);
 #endif
-    (void)motion_body_correction_apply_control(&physical);
+    (void)motion_body_correction_apply_control(&physical, comp_segment);
     vx = physical.fwd;
     vy = physical.left;
 #else
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
     PhysicalBodyPlanarVelocity physical = motion_physical_body_from_legacy(vx, vy);
-    (void)motion_body_straight_bias_apply_control(&physical);
+    (void)motion_body_straight_bias_apply_control(&physical, BODY_COMP_SEGMENT_0);
     motion_physical_body_to_legacy(&physical, &vx, &vy);
 #endif
     vx = -vx / motion_body_fwd_correction(vx);
@@ -3081,6 +3131,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                                                 segment_profile_direction);
     profile_state.total_dist_cm = sqrtf(initial_dist_sq_cm);
     profile_state.remain_dist_cm = profile_state.total_dist_cm;
+    g_body_comp_segment = body_comp_segment_for_dist_cm(profile_state.total_dist_cm);
     profile_state.profile_speed_limit = 0.0f;
     profile_state.valid = 1u;
     if (profile_state.total_dist_cm <= 0.0f) {
