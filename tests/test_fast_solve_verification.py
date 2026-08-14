@@ -625,7 +625,7 @@ class CaptureTests(unittest.TestCase):
 
         self.assertIsNotNone(arbitration)
         body = arbitration.group(0)
-        self.assertIn("semantic_vehicle_total(wall_bomb_cost", body)
+        self.assertIn("semantic_vehicle_net_gain(baseline_suffix_cost", body)
         self.assertIn("blocked_after_observation_cost", body)
         self.assertIn("semantic_observation_bomb_candidate_admissible", body)
         self.assertNotIn("score_plan_actions(wall_bomb_res.path)", body)
@@ -1883,11 +1883,11 @@ class CaptureTests(unittest.TestCase):
         # Current main workspace values (after the DUCT left/right swap).
         self.assertRegex(
             defaults,
-            r"#define\s+DUCT_BODY_LEFT_CORRECTION\s+\(0\.891519378125\)",
+            r"#define\s+DUCT_BODY_LEFT_CORRECTION\s+\(0\.8708081425003125\s*\)",
         )
         self.assertRegex(
             defaults,
-            r"#define\s+DUCT_BODY_RIGHT_CORRECTION\s+\(0\.895865082378010875\)",
+            r"#define\s+DUCT_BODY_RIGHT_CORRECTION\s+\(0\.873468455318560603\)",
         )
 
     def test_one_shot_return_does_not_gate_level_transition_on_dock_result(self):
