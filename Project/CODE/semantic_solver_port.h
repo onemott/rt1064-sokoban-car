@@ -256,7 +256,13 @@
 // existing exact pair-cost matrix + Hungarian assignment + remainder
 // feasibility guard; switch to complete joint sequencing for the small tail.
 // This is a uniform runtime-input budget shared by physical runs and SDBG.
-#define CLASSIC_JOINT_EXACT_MAX_ACTIVE 4
+#define CLASSIC_JOINT_EXACT_MAX_ACTIVE 3
+
+// Semantic ranking runs repeatedly during recognition and bomb replanning.
+// Keep one exact next action, then price the remaining assignment with the
+// existing feasibility-aware suffix estimate. Classic retains its separate
+// three-task exact budget above.
+#define SEMANTIC_PHASE2_EXACT_MAX_ACTIVE 1
 
 // The legacy fast-cost helper below is not a decision gate and must not be
 // reintroduced as one.

@@ -1,7 +1,9 @@
 $ErrorActionPreference = 'Stop'
 
 $sourcePath = Join-Path $PSScriptRoot '..\CODE\semantic_solver_port.cpp'
+$headerPath = Join-Path $PSScriptRoot '..\CODE\semantic_solver_port.h'
 $source = Get-Content -LiteralPath $sourcePath -Raw
+$header = Get-Content -LiteralPath $headerPath -Raw
 $start = $source.IndexOf('bool SemanticSolver::classic_solve_greedy()')
 $end = $source.IndexOf('bool SemanticSolver::classic_solve_phase2()', $start + 1)
 if ($start -lt 0 -or $end -le $start) {
@@ -51,6 +53,14 @@ if ($body -match 'map_54|\(6\s*,\s*4\)|\(8\s*,\s*3\)|\(8\s*,\s*4\)') {
 
 if ($body.Contains('[DEBUG-PPFX]')) {
     throw 'Classic progress-prefix temporary instrumentation was not removed'
+}
+
+$exactBudgetMatch = [regex]::Match(
+    $header,
+    '#define\s+CLASSIC_JOINT_EXACT_MAX_ACTIVE\s+(\d+)')
+if (-not $exactBudgetMatch.Success -or
+    [int]$exactBudgetMatch.Groups[1].Value -ne 3) {
+    throw 'Classic exact joint search must use the uniform three-task runtime budget'
 }
 
 Write-Output 'verify_classic_progress_prefix_source: PASS'
