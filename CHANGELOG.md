@@ -1,4 +1,21 @@
 # Changelog
+## 速度环 PID 换推荐保守值 + Page13 反馈单位标签 - 2026-08-14 ❗EXCEPTION❗
+
+### Changed
+
+- ❗EXCEPTION❗ 用户授权暂换速度环 PID 为推荐保守值（明天重新调参）：
+  NORMAL/DUCT 四向四轮统一 Kp=20.5, Ki=0.5, Kd=0.0, MaxOut=6000
+  （旧: DUCT 20.5/1.25/0/8000，NORMAL 100/4.0/0/4000）。
+  RAD_S 域运行时等价: Kp≈249.46 PWM/(rad/s)、Ki≈3042 PWM/(rad/s·s)、60% 占空比。
+  Ki 降 2.5x（减积分游走/震荡），MaxOut 降（限峰值电流），Kp 维持不变。
+- Page13 编码器监控页四轮反馈加单位标签：RAD_S 显示 "rad/s"、PULSE 显示 "p/2ms"
+  （display_demo.c，仅显示层，不动控制/参数）。
+
+### Why
+
+- 当前 20.5/1.25 仍是脉冲域整定值，RAD_S 下等价积分增益 7605 偏强，疑似
+  积分驱动微震荡发热。先给一套保守值作安全起点，等用户板上重新调参。
+
 ## 速度环物理域(rad/s)闭环 + PID dt 归一化 - 2026-08-14
 
 ### Changed

@@ -253,8 +253,9 @@ Keil target define、旧注释、旧提交或 `motion_model.h/.c` 的历史位�
   runs every 10ms.
 - IMU1/IMU2 software sampling and gyro integration remain on PIT_CH1/PIT_CH3 at
   `IMU_GYRO_SAMPLE_US=1000u` and `IMU_GYRO_SAMPLE_DT_S=0.001f`.
-- The conservative NORMAL/DUCT wheel-speed defaults are uniformly
-  `Kp=100.0, Ki=4.0, Kd=0.0, MaxOut=4000.0`. HOLD defaults are
+- The NORMAL/DUCT wheel-speed defaults are uniformly
+  `Kp=20.5, Ki=0.5, Kd=0.0, MaxOut=6000.0` ([2026-08-14 ❗EXCEPTION❗] 用户授权
+  换推荐保守值，明天重新调参)。HOLD defaults are
   `0.50/0/2.0/0/1.5/0`; TURN defaults are `0.15/0/0.25/0/4.0/0.20`; TURN Fine
   defaults are `0.20/0.0005/0.40/0.5/3.0`.
 - Position profile feedforward is `0.20` for both parameter variants. All four
