@@ -167,6 +167,24 @@ void test_progress_prefix_ranking_is_distance_first_and_stable() {
            "runtime order is the final staged-route tie-break");
 }
 
+void test_progress_prefix_can_recover_infeasible_baseline() {
+    const ClassicProgressPrefixRank recovered =
+        progress_prefix_rank(true, 4, 21, 9, 1, 2);
+    const ClassicProgressPrefixRank no_recovery =
+        progress_prefix_rank(false, 999999, 999999, 999999, 9, 9);
+
+    expect(classic_progress_prefix_rank_better(recovered,
+                                               no_recovery,
+                                               999999,
+                                               999999),
+           "a finite staged tail should recover an infeasible baseline");
+    expect(!classic_progress_prefix_improves(
+               progress_prefix_rank(true, 999998, 50, 0, 0, 0),
+               999999,
+               999999),
+           "an infeasible baseline must still reject saturated staging");
+}
+
 void test_blocker_staging_geometry_uses_general_relative_invariants() {
     const int directions[4][2] = {
         {-1, 0}, {1, 0}, {0, -1}, {0, 1}
@@ -284,6 +302,7 @@ int main() {
     test_progress_prefix_requires_strict_complete_route_saving();
     test_progress_prefix_rejects_infeasible_and_saturated_routes();
     test_progress_prefix_ranking_is_distance_first_and_stable();
+    test_progress_prefix_can_recover_infeasible_baseline();
     test_blocker_staging_geometry_uses_general_relative_invariants();
     test_blocker_displacement_uses_marginal_route_tradeoff();
     test_progress_exchange_uses_one_root_horizon();

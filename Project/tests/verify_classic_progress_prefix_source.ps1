@@ -21,7 +21,6 @@ $required = @(
     'ClassicProgressPrefixRank',
     'classic_progress_prefix_rank_better',
     'classic_progress_blocker_staging_geometry',
-    'classic_route_marginal_exchange_improves',
     'evaluate_tail_after_blocker_completion',
     'evaluate_tail_after_blocker_displacement',
     'best_blocker_endpoint',
@@ -53,6 +52,11 @@ if ($body -match 'map_54|\(6\s*,\s*4\)|\(8\s*,\s*3\)|\(8\s*,\s*4\)') {
 
 if ($body.Contains('[DEBUG-PPFX]')) {
     throw 'Classic progress-prefix temporary instrumentation was not removed'
+}
+
+if ($body -match
+    'if\s*\(\s*!classic_route_marginal_exchange_improves\s*\(\s*baseline\.distance') {
+    throw 'Classic progress-prefix still rejects finite recovery from an infeasible baseline'
 }
 
 $exactBudgetMatch = [regex]::Match(
