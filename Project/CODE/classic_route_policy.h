@@ -154,7 +154,7 @@ inline bool classic_route_suffix_horizon_is_exact(int remaining_tasks,
 inline bool classic_route_horizon_enabled(int remaining_tasks,
                                           int exact_search_budget) {
     return exact_search_budget > 0 &&
-           remaining_tasks > 2 * exact_search_budget + 1;
+           remaining_tasks > exact_search_budget;
 }
 
 inline int classic_route_abs(int value) {

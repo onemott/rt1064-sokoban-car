@@ -70,6 +70,44 @@ inline int semantic_heading_turn_quarters(SemanticHeading from,
     return delta > 2 ? 4 - delta : delta;
 }
 
+template <typename Point>
+inline int semantic_path_turn_quarters(const Point* path, int path_count) {
+    if (!path || path_count <= 2) return 0;
+    bool has_heading = false;
+    SemanticHeading previous = SemanticHeading::UP;
+    int turns = 0;
+    for (int i = 1; i < path_count; ++i) {
+        const int row_delta = path[i].x - path[i - 1].x;
+        const int col_delta = path[i].y - path[i - 1].y;
+        if ((row_delta == 0) == (col_delta == 0)) continue;
+        const SemanticHeading current = semantic_heading_from_delta(
+            row_delta, col_delta, previous);
+        if (has_heading) {
+            turns += semantic_heading_turn_quarters(previous, current);
+        }
+        previous = current;
+        has_heading = true;
+    }
+    return turns;
+}
+
+inline int semantic_observation_route_cost(int grid_distance,
+                                           int path_turn_quarters,
+                                           int facing_turn_quarters,
+                                           int infinite_distance) {
+    if (grid_distance < 0 || path_turn_quarters < 0 ||
+        facing_turn_quarters < 0 || infinite_distance <= 0 ||
+        grid_distance >= infinite_distance) {
+        return infinite_distance;
+    }
+    const int turn_quarters = path_turn_quarters + facing_turn_quarters;
+    if (turn_quarters >= infinite_distance ||
+        grid_distance > infinite_distance - turn_quarters) {
+        return infinite_distance;
+    }
+    return grid_distance + turn_quarters;
+}
+
 inline bool semantic_commit_heading_after_turn(
     SemanticHeading current,
     SemanticHeading target,
@@ -186,9 +224,16 @@ inline bool semantic_observation_rank_better(
     if (candidate.reachable != incumbent.reachable) {
         return candidate.reachable;
     }
-    if (candidate.reachable &&
-        candidate.vehicle_distance != incumbent.vehicle_distance) {
-        return candidate.vehicle_distance < incumbent.vehicle_distance;
+    if (candidate.reachable) {
+        const int64_t candidate_cost =
+            static_cast<int64_t>(candidate.vehicle_distance) +
+            candidate.turn_quarters;
+        const int64_t incumbent_cost =
+            static_cast<int64_t>(incumbent.vehicle_distance) +
+            incumbent.turn_quarters;
+        if (candidate_cost != incumbent_cost) {
+            return candidate_cost < incumbent_cost;
+        }
     }
     if (candidate.turn_quarters != incumbent.turn_quarters) {
         return candidate.turn_quarters < incumbent.turn_quarters;

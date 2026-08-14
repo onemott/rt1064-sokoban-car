@@ -1,4 +1,30 @@
 # Changelog
+## vision 求解器安全合并 (转弯计价 + 候选链恢复 + 有界路径 + 新地图) - 2026-08-14
+
+### 合并方式
+
+- 从 `origin/vision`（e51ccd5）把求解器工作合并进 main：观察路径转弯计价（price turns）、
+  Semantic 候选链恢复、Classic 有界路径收紧 + exact 尾巴预算 3→4、地图 map_56/57/58 + 修正 map_55。
+- 求解器文件取 vision：`semantic_solver_port.cpp/h`、`semantic_action_scheduler.h`、
+  `classic_route_policy.h`、`maps.h`、`Project/tests/*`（含新增 2 个观察链 source guard）。
+- 控制/参数文件取 main（参数以 main 为准）：`motion_model.c/h`、`motion_parameter_defaults.h`、
+  `project_compile_switches.h`；文档取 main（`AGENTS.md`/`CLAUDE.md`），CHANGELOG 合成。
+- 不吸收：vision 的 DUCT 调参（a_acc 6.5/a_dec 4.5 等）、vision 已删除/不匹配的测试契约
+  （`tests/test_control_timing_contract.py` 等，沿 main 删除）、openart TMP 残留与 main 已删资产。
+
+### 决策（用户确认）
+
+- 炸弹解锁代价：采纳 vision 整体，含后缀代价 DP 估计器
+  `estimate_semantic_observation_suffix_cost`（main 此前简化掉的那套）。
+- 参数冲突：一律以 main 工作区为准。
+
+### 验证
+
+- `git diff --check` 通过；无冲突残留标记；控制/参数文件相对 main 零差异。
+- 求解器依赖的 move-rotate API（`motion_move_rotate_prepare/clear/is_pending`）与宏
+  （`MOVE_ROTATE_COMBINED_ENABLED`、`MOVE_ROTATE_TURN_MAXO_LIMIT=3.0f`）在 main 控制层均已存在且一致。
+- 上板全量编译 + 回归由用户执行。
+
 ## 边移动边旋转: 角度接近到位后由航向保持环 HOLD 接管 - 2026-08-13
 
 ### Added
@@ -109,6 +135,143 @@
 ## 到位穿越过冲（overshoot）实验 - 2026-08-10
 
 # Changelog
+
+## Restore the Semantic recognition candidate chain - 2026-08-13
+
+### Fixed
+
+- Removed the small-state observation-station cover DP added in `2665dff`.
+  That shortcut selected geometrically adjacent stations directly and bypassed
+  the established observation candidate generator, camera-facing preferences,
+  approach-path checks, support/corridor penalties, and common ranking chain.
+- Restored every pending Semantic box and target to
+  `find_best_observation_plan_for_target()` and
+  `find_best_observation_path()`. The fix is based only on current semantic
+  state and geometry; it contains no map identity, fixed coordinate, recorded
+  path, or expected recognition result.
+- Added a source guard that prevents future Semantic observation planning from
+  bypassing the established candidate chain. The Phase 1 committed-observation
+  replay-order fix from `2665dff` remains active.
+- Added the user-provided `map_57` and `map_58` registry inputs. The complete
+  59-map registry is unique and matches the current user map source.
+
+### Unchanged
+
+- Classic bounded-route and exact active-task optimizations from `2665dff`,
+  including the `map_56` route behavior, remain in place.
+- Recognition thresholds, camera/model protocol, closure and retry semantics,
+  motion/PID/profile parameters, bomb logic, and the common physical executor
+  are unchanged.
+
+### Verification
+
+- Host policy/transaction tests: 12/12 C++ and 1/1 C passed; applicable source
+  guards: 10/10 passed, including scheduler neutrality, observation candidate
+  chaining, observation capture order, bomb/planning transactions, task spans,
+  cache lifecycle, Classic progress, and truthful completion wiring.
+- Python contracts: 125/125 passed. The control-timing contract was synchronized
+  with the already committed user-owned DUCT speed PID, directional bias, and
+  position feedforward values by checking NORMAL and DUCT separately;
+  production parameters were not changed by this recognition fix.
+- ARMCLANG V6.24 full rebuild: `Code=565028`, `RO-data=46468`,
+  `RW-data=1100`, `ZI-data=8926644`, 0 errors and 0 warnings. AXF SHA-256 is
+  `62B1E530D5C728383610364802BB3FBCACDCE481BBCD420688F43CE8D74BC3E5`.
+- Keil download reported `Erase Done`, `Programming Done`, and
+  `Application running`. COM12 was still owned by another process, so no SDBG
+  replay or real-camera recognition result is claimed here. The additional
+  registry sample was selected once as `map_42` and was not rerolled.
+
+### Commit 4-item check
+
+- [x] Decision values: the shortcut decision path was removed; restored
+  decisions use only current runtime semantic state, geometry, and sensor
+  results through the existing general candidate/ranking chain.
+- [x] Helper selection: all observations again use the established candidate
+  and path helpers; Classic and Bomb helpers are unchanged.
+- [x] Global residue: no global or cross-thread state was added; the removed DP
+  buffers and first-station state no longer exist.
+- [x] Flow symmetry: boxes and targets, reachable and blocked candidates, and
+  all Semantic map sizes use the same observation pipeline; Classic, Semantic,
+  and Bomb still share the common executor.
+
+## Optimize bounded routes and semantic observation coverage - 2026-08-13
+
+### Changed
+
+- Added a map-neutral exact observation-station cover search for Semantic states
+  with 2 through 12 pending objects. Allocation failure and larger states retain
+  the existing observation fallback.
+- Extended Classic bounded lookahead to every state above the exact-search
+  budget and raised the uniform exact tail budget from three to four tasks.
+- Updated the corrected `map_55` registry input and added `map_56`.
+
+### Fixed
+
+- Captured a committed Phase 1 identification before interleaved movement, so
+  replay evidence preserves the legal adjacent observation endpoint.
+
+### Verification
+
+- Host tests: 12/12 passed; applicable source guards: 9/9 passed.
+- ARMCLANG V6.24 full rebuild: `Code=567572`, `RO-data=45988`,
+  `RW-data=1100`, `ZI-data=8926644`, 0 errors and 0 warnings.
+- Final COM12 SDBG fixed-order registry run: 54/57 solved; the existing failures
+  remained maps 21, 32, and 48. All 57 captures had zero observation-pose
+  violations, zero car/box overlap, and zero truncation. Map 48 passed alone
+  after a cold restart.
+- Corrected `map_55` solved in 62 grid-distance units with the required bomb
+  push/explosion; `map_56` solved in 43. The latter is not claimed globally
+  optimal.
+
+### Commit 4-item check
+
+- [x] Decision values: all rankings use current runtime geometry, pending state,
+  and uniform task-count budgets; no map identity, coordinate fixture, or
+  expected path enters production decisions.
+- [x] Helper selection: station reachability uses the existing identification
+  obstacle builder and BFS; Classic continues through the existing exact and
+  bounded route helpers.
+- [x] Global residue: temporary DP buffers are freed on every exit, allocation
+  failure falls back, and the replay capture adds no persistent motion state.
+- [x] Flow symmetry: Semantic replans after the selected first station, while
+  Classic, Semantic, and Bomb still share the common physical executor.
+
+## Port move-rotate observation approach from main - 2026-08-12
+
+### Added
+
+- Ported the latest `main` move-while-rotating path into Semantic observation
+  approaches, including phase 0, phase 1, and bomb pre-push observation routes.
+- Added a compile-time master switch and the upstream feature-specific `3.0f`
+  concurrent TURN output limit; existing TURN/HOLD parameters remain unchanged.
+- The pending heading is cleared on every success/failure exit and restores HOLD,
+  preventing the combined mode from leaking into PUSH, return-home, or later moves.
+
+### Unchanged
+
+- Wheel-speed/angle loops remain 2 ms, position loop remains 10 ms, and IMU
+  sampling/integration remains 1 ms.
+- `motion_parameter_defaults.h`, encoder M/T selection, position-loop parameters,
+  speed PID, TURN/HOLD PID, profile, ramp, and body-correction values are unchanged.
+
+### Verification
+
+- ARMCLANG V6.24 final full rebuild with the feature ON: `Code=565060`,
+  `RO-data=45748`, `RW-data=1100`, `ZI-data=8926644`, 0 errors and 0 warnings.
+- Full rebuild with the feature temporarily OFF: `Code=564604`, same data sizes,
+  0 errors and 0 warnings; final source restored to ON.
+- `git diff --check` passed; no on-car simulation was generated or run.
+
+### Commit 4-item check
+
+- [x] Decision values: observation delta uses the established Down/Right/Up/Left
+  physical-heading mapping and existing target-board offset.
+- [x] Helper selection: existing step-by-step movement, TURN PID, profile, bucket,
+  and direction helpers are reused unchanged.
+- [x] Global residue: pending state is cleared after successful and failed approach
+  chains, and `clear()` restores HOLD only when the state was pending.
+- [x] Flow symmetry: phase 0, phase 1, and bomb pre-push observation routes all use
+  prepare -> common movement -> clear; Classic/PUSH/return-home paths do not enter it.
 
 ## Enable four-direction movement debug mode - 2026-08-12
 
