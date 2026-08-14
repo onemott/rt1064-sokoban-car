@@ -974,10 +974,11 @@ void init_page12_summary(void)
 
 // ============================================================================
 // Page 13: 编码器监控 (2026-06-27 增, 配合 ENCODER_MODE_QUAD=1 切换硬件验证).
-//   显示 4 路主动轮 encoder 2ms 周期采样值 (单位 pulse/2ms, 符号 = 方向).
+//   显示 4 路主动轮 encoder 2ms 周期采样值 (单位 pulse/2ms, 符号 = 方向),
+//   以及每路编码器累计脉冲积分 encoder_data1~4_position (单位 pulse).
 //   方向字符: '>' 正 (前/正), '<' 负 (反), '.' 静止 (0)
 //   header 实时反映 ENCODER_MODE_QUAD 当前编译值 (QUAD 4x / DIR)
-//   只读 4 个 volatile 全局, 不改任何控制路径; 50ms 刷新 = 显示线程 tick.
+//   只读 4 个 volatile 全局 + 4 个 int32 累计积分, 不改任何控制路径; 50ms 刷新 = 显示线程 tick.
 // ============================================================================
 static inline char encoder_dir_char_(float v)
 {
@@ -1007,7 +1008,7 @@ void init_page13_encoder_monitor(void)
 
     // Row 5: legend hint
     encoder_label_id[5] = ips200pro_label_create(0, 5 * 26 + 12, 220, 22);
-    ips200pro_label_printf(encoder_label_id[5], "dir: > fwd  < rev  . stop");
+    ips200pro_label_printf(encoder_label_id[5], "P:累计  >fwd <rev .stop");
     ips200pro_set_color(encoder_label_id[5], COLOR_FOREGROUND, RGB565_GRAY);
     ips200pro_set_color(encoder_label_id[5], COLOR_BACKGROUND, COLOR_FOREGROUND);
 
@@ -1042,15 +1043,16 @@ void init_page13_encoder_monitor(void)
 void update_page13_encoder_monitor(void)
 {
     // 一次快照 (volatile read, 显示用 — race tear-off 最坏一帧错位, 50ms 后自愈)
+    // P 列为每路编码器累计脉冲积分 (int32, 2ms 循环累加, 二次发车时清零).
     float lf = encoder_Left_F_speed;
     float rf = encoder_Right_F_speed;
     float lb = encoder_Left_B_speed;
     float rb = encoder_Right_B_speed;
 
-    ips200pro_label_printf(encoder_label_id[1], "LF %c %+6.2f", encoder_dir_char_(lf), lf);
-    ips200pro_label_printf(encoder_label_id[2], "RF %c %+6.2f", encoder_dir_char_(rf), rf);
-    ips200pro_label_printf(encoder_label_id[3], "LB %c %+6.2f", encoder_dir_char_(lb), lb);
-    ips200pro_label_printf(encoder_label_id[4], "RB %c %+6.2f", encoder_dir_char_(rb), rb);
+    ips200pro_label_printf(encoder_label_id[1], "LF %c%+6.2f P%+9d", encoder_dir_char_(lf), lf, (int)encoder_data1_position);
+    ips200pro_label_printf(encoder_label_id[2], "RF %c%+6.2f P%+9d", encoder_dir_char_(rf), rf, (int)encoder_data2_position);
+    ips200pro_label_printf(encoder_label_id[3], "LB %c%+6.2f P%+9d", encoder_dir_char_(lb), lb, (int)encoder_data3_position);
+    ips200pro_label_printf(encoder_label_id[4], "RB %c%+6.2f P%+9d", encoder_dir_char_(rb), rb, (int)encoder_data4_position);
 
     // 里程计解算的实时速度 (cm/s) + 二维位置 (cm) (2026-08-11 增)
     ips200pro_label_printf(encoder_label_id[7],  "Vx %+7.2f", observer_pose.vx_body_cmps);

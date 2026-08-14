@@ -1,4 +1,13 @@
 # Changelog
+## IPS200PRO 编码器监控页显示四轮累计编码器积分 - 2026-08-14
+
+### Added
+
+- Page13 编码器监控页每轮行在 2ms 采样速度右侧新增 `P` 列，显示该轮编码器累计脉冲积分
+  （`encoder_data1~4_position`，int32，2ms 循环累加，二次发车 `reset_odometry_for_second_departure`
+  清零），单位 pulse，用于 QUAD_4096 换件后逐轮验证累计方向与相位。
+- 仅改显示（display_demo.c 只读 4 个 int32 全局），不动任何控制路径；图例改为 `P:累计`。
+
 ## 修复 OMNI 标定日志按实际距离段显示 bias - 2026-08-14
 
 ### Fixed
