@@ -18547,6 +18547,12 @@ bool SemanticSolver::execute_plan_step_by_step(
 
             // Player already at action.player_to from the preceding PUSH
             player = effective_action.player_to;
+
+            // 炸弹推入墙体后，爆炸在虚拟游戏里需要时间结算。小车在下一次
+            // 移动前先等待独立延时（BOMB_EXPLODE_MOVE_DELAY_MS），等爆炸完成再走。
+            if (!dry_run) {
+                my_sleep_ms(BOMB_EXPLODE_MOVE_DELAY_MS);
+            }
         }
 
         if (is_straight_run_end && straight_run_synced_end == run_end_index) {
