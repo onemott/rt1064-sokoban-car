@@ -63,12 +63,21 @@ void PIT_IRQHandler(void)
         }
         /* 速度环: 四轮速度 PID (增量式 + FF/CC + ramp), 消费 joystick_vel 目标 */
         PID_thread_entry_1(NULL);
-        /* 里程计: 消费本拍 2ms 编码器帧更新位姿 (位置环 10ms 主循环读它) */
+        /* 里程计: 消费本拍 2ms 编码器帧更新位姿 (位置环 10ms 主循环读它)。
+         *   RAD_S 域下 encoder_*_speed 已是轮 rad/s (PID_thread_entry_1 内已 pulse_to_regular),
+         *   直接 ×WHEEL_RADIUS 得线性 m/s；PULSE 域下仍是原始脉冲, 需先 pulse_to_regular。 */
         {
+#if SPEED_LOOP_DOMAIN == SPEED_LOOP_DOMAIN_RAD_S
+            float spd_fl = -encoder_Left_F_speed  * WHEEL_RADIUS;
+            float spd_fr =  encoder_Right_F_speed * WHEEL_RADIUS;
+            float spd_rl = -encoder_Left_B_speed  * WHEEL_RADIUS;
+            float spd_rr =  encoder_Right_B_speed * WHEEL_RADIUS;
+#else
             float spd_fl = pulse_to_regular(-encoder_Left_F_speed) * WHEEL_RADIUS;
-            float spd_fr = pulse_to_regular(encoder_Right_F_speed) * WHEEL_RADIUS;
+            float spd_fr = pulse_to_regular( encoder_Right_F_speed) * WHEEL_RADIUS;
             float spd_rl = pulse_to_regular(-encoder_Left_B_speed) * WHEEL_RADIUS;
-            float spd_rr = pulse_to_regular(encoder_Right_B_speed) * WHEEL_RADIUS;
+            float spd_rr = pulse_to_regular( encoder_Right_B_speed) * WHEEL_RADIUS;
+#endif
 
             update_position(spd_fl, spd_fr, spd_rl, spd_rr, CONTROL_LOOP_DT);
         }
