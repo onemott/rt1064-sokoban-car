@@ -5201,11 +5201,13 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                                                                    point target_pos)) {
     point box_pos = start_pos;
     char box_char = '?'; // Unknown or irrelevant
+    bool object_at_start = false;
     
     // Identify char for logging or bomb check
     for(int i=0; i<box_count; ++i) {
         if (boxes[i].active && boxes[i].pos == start_pos) {
             box_char = boxes[i].id;
+            object_at_start = true;
             break;
         }
     }
@@ -5213,6 +5215,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         for(int i=0; i<bomb_count; ++i) {
             if (bombs[i] == start_pos) {
                 box_char = '*';
+                object_at_start = true;
                 break;
             }
         }
@@ -5518,7 +5521,72 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         return (uint16_t)(((uint16_t)(uint8_t)value.x << 8) |
                           (uint16_t)(uint8_t)value.y);
     };
+    const uint16_t start_code = encode_subtask_point(start_pos);
+
+    // Reuse exact dynamic-occupancy components; the bitset only answers
+    // membership, while the canonical representative preserves cache keys.
+    #define SUBTASK_COMPONENT_CACHE_CAPACITY 256
+    struct SubtaskComponentCacheEntry {
+        bool valid;
+        uint32_t hash;
+        uint32_t layout_id;
+        uint16_t start_code;
+        bool object_at_start;
+        uint8_t rows;
+        uint8_t cols;
+        uint8_t obstacle_count;
+        uint16_t obstacles[MAX_BOXES * 2];
+        uint16_t representative_code;
+        uint16_t reachable_rows[SOLVER_REPLAY_MAX_ROWS];
+    };
+    AT_SDRAM_SECTION(static SubtaskComponentCacheEntry
+        s_subtask_component_cache[SUBTASK_COMPONENT_CACHE_CAPACITY]);
+
+    uint32_t component_hash = 2166136261u;
+    auto component_mix = [&](uint32_t value) {
+        component_hash ^= value;
+        component_hash *= 16777619u;
+    };
+    component_mix(layout_epoch);
+    component_mix(start_code);
+    component_mix(object_at_start ? 1u : 0u);
+    component_mix((uint32_t)rows);
+    component_mix((uint32_t)cols);
+    component_mix((uint32_t)obstacle_code_count);
+    for (int i = 0; i < obstacle_code_count; ++i) {
+        component_mix(obstacle_codes[i]);
+    }
+    SubtaskComponentCacheEntry& component_entry =
+        s_subtask_component_cache[
+            component_hash % SUBTASK_COMPONENT_CACHE_CAPACITY];
+    auto component_entry_matches = [&]() -> bool {
+        if (!component_entry.valid ||
+            component_entry.hash != component_hash ||
+            component_entry.layout_id != layout_epoch ||
+            component_entry.start_code != start_code ||
+            component_entry.object_at_start != object_at_start ||
+            component_entry.rows != rows || component_entry.cols != cols ||
+            component_entry.obstacle_count != obstacle_code_count) {
+            return false;
+        }
+        for (int i = 0; i < obstacle_code_count; ++i) {
+            if (component_entry.obstacles[i] != obstacle_codes[i]) {
+                return false;
+            }
+        }
+        return true;
+    };
     auto subtask_player_component = [&]() -> point {
+        const bool cache_key_matches = component_entry_matches();
+        if (cache_key_matches &&
+            player.x >= 0 && player.x < rows &&
+            player.y >= 0 && player.y < cols &&
+            (component_entry.reachable_rows[player.x] &
+             (uint16_t)(1u << player.y)) != 0u) {
+            const uint16_t code = component_entry.representative_code;
+            return point((int)((code >> 8) & 0xffu),
+                         (int)(code & 0xffu));
+        }
         AT_SDRAM_SECTION(static uint8_t
             blocked[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS]);
         AT_SDRAM_SECTION(static uint8_t
@@ -5580,6 +5648,30 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 queue[tail++] = encode_subtask_point(point(next_r, next_c));
             }
         }
+
+        component_entry.valid = false;
+        component_entry.hash = component_hash;
+        component_entry.layout_id = layout_epoch;
+        component_entry.start_code = start_code;
+        component_entry.object_at_start = object_at_start;
+        component_entry.rows = (uint8_t)rows;
+        component_entry.cols = (uint8_t)cols;
+        component_entry.obstacle_count = (uint8_t)obstacle_code_count;
+        for (int i = 0; i < obstacle_code_count; ++i) {
+            component_entry.obstacles[i] = obstacle_codes[i];
+        }
+        component_entry.representative_code =
+            encode_subtask_point(representative);
+        for (int r = 0; r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+            uint16_t reachable = 0u;
+            if (r < rows) {
+                for (int c = 0; c < cols; ++c) {
+                    if (seen[r][c]) reachable |= (uint16_t)(1u << c);
+                }
+            }
+            component_entry.reachable_rows[r] = reachable;
+        }
+        component_entry.valid = true;
         return representative;
     };
 
@@ -5588,7 +5680,6 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     const point player_component = subtask_negative_cache_enabled
         ? subtask_player_component()
         : player;
-    const uint16_t start_code = encode_subtask_point(start_pos);
     const uint16_t target_code = encode_subtask_point(target_pos);
     const uint16_t player_component_code =
         encode_subtask_point(player_component);
