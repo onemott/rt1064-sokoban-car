@@ -230,6 +230,21 @@
 #error "START_ZONE_INTEGER_GRID_ALIGN_ENABLED 只支持 0 或 1。"
 #endif
 
+/* 子开关：第一关是否跳过上述整数格对齐。
+ *   0 = 维持现状：每关（含第一关）接受有效地图后都挂起一次对齐。
+ *   1 = 仅跳过第一关：第一关（g_auto_run_count == 0）不挂起对齐，
+ *       第二/三关维持现状始终执行。
+ *   仅当主开关 START_ZONE_INTEGER_GRID_ALIGN_ENABLED=1 时参与编译。 */
+#ifdef START_ZONE_INTEGER_GRID_ALIGN_SKIP_FIRST_LEVEL_ENABLED
+#error "START_ZONE_INTEGER_GRID_ALIGN_SKIP_FIRST_LEVEL_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define START_ZONE_INTEGER_GRID_ALIGN_SKIP_FIRST_LEVEL_ENABLED  (0)
+
+#if (START_ZONE_INTEGER_GRID_ALIGN_SKIP_FIRST_LEVEL_ENABLED != 0) && \
+    (START_ZONE_INTEGER_GRID_ALIGN_SKIP_FIRST_LEVEL_ENABLED != 1)
+#error "START_ZONE_INTEGER_GRID_ALIGN_SKIP_FIRST_LEVEL_ENABLED 只支持 0 或 1。"
+#endif
+
 /* 发车后第一个箱子原地旋转 N 圈实验总开关。
  *   0 = 关闭：不编译旋转分支、pending 状态与专用计算，行为与现状完全一致。
  *   1 = 开启：小车从发车区出发、经发车交接接受有效地图后，移动到第一个箱子
@@ -493,7 +508,7 @@
 #ifdef VALID_MAP_BEEP_ENABLED
 #error "VALID_MAP_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define VALID_MAP_BEEP_ENABLED  (0)
+#define VALID_MAP_BEEP_ENABLED  (1)
 
 #if (VALID_MAP_BEEP_ENABLED != 0) && (VALID_MAP_BEEP_ENABLED != 1)
 #error "VALID_MAP_BEEP_ENABLED 只支持 0 或 1。"

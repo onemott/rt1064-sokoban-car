@@ -2243,7 +2243,13 @@ static void start_zone_handoff_accept_valid_map_payload(const char* map_payload)
        g_start_zone_map_abs_seq_floor = start_zone_capture_abs_seq_floor();
        g_start_zone_map_player_valid = 1u;
 #if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
+#if START_ZONE_INTEGER_GRID_ALIGN_SKIP_FIRST_LEVEL_ENABLED
+       if (g_auto_run_count != 0) {
+           start_zone_integer_grid_align_record_pending();
+       }
+#else
        start_zone_integer_grid_align_record_pending();
+#endif
 #endif
 #if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
        experiment_spin_after_first_box_record_pending();

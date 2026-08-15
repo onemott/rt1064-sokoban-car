@@ -1,4 +1,17 @@
 # Changelog
+## 发车整数格对齐新增"仅跳过第一关"子开关 - 2026-08-16
+
+### Added
+
+- `project_compile_switches.h` 新增子开关
+  `START_ZONE_INTEGER_GRID_ALIGN_SKIP_FIRST_LEVEL_ENABLED` (默认 0)：
+  - `0` = 维持现状，每关(含第一关)接受有效地图后都挂起一次整数格对齐；
+  - `1` = 仅跳过第一关（`g_auto_run_count == 0` 时不挂起对齐），第二/三关维持现状始终执行。
+- 挂在主开关 `START_ZONE_INTEGER_GRID_ALIGN_ENABLED` 下，仅主开关=1 时参与编译；
+  实现点在 `serial_uart.c` `start_zone_handoff_accept_valid_map_payload` 的
+  `start_zone_integer_grid_align_record_pending()` 调用处，用编译期 `#if/#else/#endif`
+  门控，不改对齐策略本体、`should_run`/`clear_pending` 语义或任何运动参数。
+
 ## 新增 VALID_MAP_BEEP_ENABLED 收到有效地图蜂鸣提示开关 - 2026-08-16
 
 ### Added
