@@ -11787,6 +11787,23 @@ bool SemanticSolver::select_phase2_ready_action(
         }
     }
 
+    bool has_unreachable_pending = false;
+    for (int i = 0; i < pending_tasks.size && i < MAX_BOXES; ++i) {
+        if (!before_solvable[i]) {
+            has_unreachable_pending = true;
+            break;
+        }
+    }
+    if (!baseline_complete_solvable && has_unreachable_pending) {
+        for (int r = 1; r < rows - 1; ++r) {
+            for (int c = 1; c < cols - 1; ++c) {
+                if (is_wall(r, c)) {
+                    add_exact_bomb_wall(point(r, c), 0);
+                }
+            }
+        }
+    }
+
     uint32_t essential_bomb_mask = compute_essential_bombs(-1);
     for (int wi = 0; wi < bomb_walls.size; ++wi) {
         const BombWallCandidate& wall_candidate = bomb_walls[wi];
@@ -23875,7 +23892,7 @@ bool SemanticSolver::classic_estimate_bomb_unblock_cost(const int* box_indices, 
 }
 
 // -----------------------------------------------------------------------------
-// classic_try_buffer_unblock ??????bomb 闁稿繑绮???濠㈣泛瀚???caged box 闂佺偓鍎崇槐锟犳煥娴ｈ鍔?
+// classic_try_buffer_unblock: recover caged boxes and infeasible joint assignments
 //
 // 閻熸瑱绠戣ぐ鍌炲捶閻戞ɑ鐝? 1-step lookahead 閻庝絻顫夋晶宥夊嫉婢跺ň鍋撳▎鎾亾婢舵劕鍘???"infeasible remainder"
 //   (闁告挴鏅欑紞鎴犵不閸楃偟鎽嶉梺鎻掓湰???2+ 濞戞搩浜???INF ???stuck box),???bomb_count==0???
@@ -23917,9 +23934,7 @@ bool SemanticSolver::classic_try_buffer_unblock(const int* box_indices, int nb,
             stuck_local_idx[stuck_count++] = b;
         }
     }
-    if (stuck_count == 0) {
-        return false;  // 婵炲备鍓???stuck box,buffer 闁规亽鍔屾惔婊勭▔瀹ュ嫮鐟???
-    }
+    if (stuck_count == 0) return false;
 
     if (debug_stats) {
         SDBG_LOG("[CLASSIC-BUF] %d stuck box(es) detected, trying buffer move\n",
@@ -24094,7 +24109,16 @@ bool SemanticSolver::classic_try_bomb_unblock_assignment(const int* box_indices,
     int best_total = CLASSIC_INF_COST;
     int best_removed_count = 0;
     int best_candidate_order = CLASSIC_INF_COST;
+    int best_route_score = CLASSIC_INF_COST;
+    bool best_is_two_bomb_chain = false;
     BombRouteSelection best_route;
+    struct FirstChainRank {
+        int wall_index;
+        int stuck_boxes;
+        int finite_pairs;
+        int route_distance;
+    };
+    SimpleVector<FirstChainRank> first_chain_ranks;
 
     int eval_count = cand_walls.size;
     for (int w = 0; w < eval_count; ++w) {
@@ -24110,6 +24134,8 @@ bool SemanticSolver::classic_try_bomb_unblock_assignment(const int* box_indices,
         if (removed.empty()) continue;
 
         int total = CLASSIC_INF_COST;
+        int finite_pairs = 0;
+        int stuck_boxes = nb;
         bool feasible = false;
         {
         PlanningSimulationCacheViewGuard cache_guard;
@@ -24131,7 +24157,23 @@ bool SemanticSolver::classic_try_bomb_unblock_assignment(const int* box_indices,
         cache_guard.simulation_changed();
         feasible = classic_assignment_has_finite_solution(
             box_indices, nb, target_indices, nt, &total);
+        stuck_boxes = 0;
+        for (int b = 0; b < nb; ++b) {
+            bool box_has_route = false;
+            for (int t = 0; t < nt; ++t) {
+                if (classic_compute_raw_cost(box_indices[b],
+                                             target_indices[t]) <
+                    CLASSIC_INF_COST) {
+                    ++finite_pairs;
+                    box_has_route = true;
+                }
+            }
+            if (!box_has_route) ++stuck_boxes;
         }
+        }
+
+        first_chain_ranks.push_back(
+            {w, stuck_boxes, finite_pairs, route.route_distance});
 
         if (!feasible) continue;
 
@@ -24143,13 +24185,147 @@ bool SemanticSolver::classic_try_bomb_unblock_assignment(const int* box_indices,
                                   w,
                                   best_total_vehicle_distance,
                                   -best_removed_count,
-                                  best_route.route_score,
+                                  best_route_score,
                                   best_candidate_order)) {
             best_total_vehicle_distance = total_vehicle_distance;
             best_total = total;
             best_removed_count = removed.size;
             best_candidate_order = w;
+            best_route_score = route.route_score;
             best_route = route;
+        }
+    }
+
+    for (int i = 1; i < first_chain_ranks.size; ++i) {
+        FirstChainRank value = first_chain_ranks[i];
+        int j = i - 1;
+        while (j >= 0) {
+            const FirstChainRank& current = first_chain_ranks[j];
+            const bool value_better =
+                value.stuck_boxes < current.stuck_boxes ||
+                (value.stuck_boxes == current.stuck_boxes &&
+                 (value.finite_pairs > current.finite_pairs ||
+                  (value.finite_pairs == current.finite_pairs &&
+                   (value.route_distance < current.route_distance ||
+                    (value.route_distance == current.route_distance &&
+                     value.wall_index < current.wall_index)))));
+            if (!value_better) break;
+            first_chain_ranks[j + 1] = first_chain_ranks[j];
+            --j;
+        }
+        first_chain_ranks[j + 1] = value;
+    }
+    // A single blast may improve one box while leaving the joint assignment
+    // impossible.  Before falling back to the per-box chain heuristic, prove
+    // a two-blast chain against the real blast geometry and the full remaining
+    // assignment.  Only the first route is committed; the main loop replans
+    // the second route from the resulting real state.
+    if (!best_route.found && bomb_count >= 2) {
+        for (int rank_index = 0;
+             rank_index < first_chain_ranks.size && !best_route.found;
+             ++rank_index) {
+            const int w1 = first_chain_ranks[rank_index].wall_index;
+            BombRouteSelection first_route;
+            if (!select_distance_first_bomb_route(cand_walls[w1], false,
+                                                  &first_route)) {
+                continue;
+            }
+
+            SimpleVector<point> first_removed;
+            collect_blast_tiles(first_route.actual_wall, &first_removed,
+                                /*skip_player=*/true,
+                                /*skip_boxes=*/true);
+            if (first_removed.empty()) continue;
+
+            PlanningSimulationCacheViewGuard cache_guard;
+            SolverPlanningStateTransaction::Scope first_planning_scope(
+                planning_state_transaction, PlanningMutationMode::Simulation);
+            SolverBombGridDelta::Scope first_bomb_scope(
+                planning_bomb_grid_delta, PlanningMutationMode::Simulation);
+            const point first_player =
+                first_route.result.new_player_pos.x >= 0
+                    ? first_route.result.new_player_pos
+                    : player;
+            if (!first_planning_scope.valid() || !first_bomb_scope.valid() ||
+                !apply_bomb_grid_simulation(first_planning_scope,
+                                            first_bomb_scope,
+                                            first_route.bomb_index,
+                                            first_player,
+                                            first_removed)) {
+                continue;
+            }
+            cache_guard.simulation_changed();
+
+            for (int w2 = 0; w2 < eval_count; ++w2) {
+                if (!is_wall(cand_walls[w2].x, cand_walls[w2].y)) continue;
+
+                BombRouteSelection second_route;
+                if (!select_distance_first_bomb_route(cand_walls[w2], false,
+                                                      &second_route)) {
+                    continue;
+                }
+
+                SimpleVector<point> second_removed;
+                collect_blast_tiles(second_route.actual_wall, &second_removed,
+                                    /*skip_player=*/true,
+                                    /*skip_boxes=*/true);
+                if (second_removed.empty()) continue;
+
+                int total = CLASSIC_INF_COST;
+                bool feasible = false;
+                {
+                    SolverPlanningStateTransaction::Scope second_planning_scope(
+                        planning_state_transaction,
+                        PlanningMutationMode::Simulation);
+                    SolverBombGridDelta::Scope second_bomb_scope(
+                        planning_bomb_grid_delta,
+                        PlanningMutationMode::Simulation);
+                    const point second_player =
+                        second_route.result.new_player_pos.x >= 0
+                            ? second_route.result.new_player_pos
+                            : player;
+                    if (!second_planning_scope.valid() ||
+                        !second_bomb_scope.valid() ||
+                        !apply_bomb_grid_simulation(second_planning_scope,
+                                                    second_bomb_scope,
+                                                    second_route.bomb_index,
+                                                    second_player,
+                                                    second_removed)) {
+                        continue;
+                    }
+                    cache_guard.simulation_changed();
+                    feasible = classic_assignment_has_finite_solution(
+                        box_indices, nb, target_indices, nt, &total);
+                }
+                cache_guard.simulation_changed();
+                if (!feasible) continue;
+
+                const int route_distance =
+                    first_route.route_distance + second_route.route_distance;
+                const int total_vehicle_distance = route_distance + total;
+                const int removed_count =
+                    first_removed.size + second_removed.size;
+                const int route_score =
+                    first_route.route_score + second_route.route_score;
+                const int candidate_order = w1 * eval_count + w2;
+                if (!best_route.found ||
+                    route_distance_better(total_vehicle_distance,
+                                          -removed_count,
+                                          route_score,
+                                          candidate_order,
+                                          best_total_vehicle_distance,
+                                          -best_removed_count,
+                                          best_route_score,
+                                          best_candidate_order)) {
+                    best_total_vehicle_distance = total_vehicle_distance;
+                    best_total = total;
+                    best_removed_count = removed_count;
+                    best_candidate_order = candidate_order;
+                    best_route_score = route_score;
+                    best_is_two_bomb_chain = true;
+                    best_route = first_route;
+                }
+            }
         }
     }
 
@@ -24162,11 +24338,12 @@ bool SemanticSolver::classic_try_bomb_unblock_assignment(const int* box_indices,
     }
 
     if (debug_stats) {
-        SDBG_LOG("[CLASSIC-BOMB] unblock reason=%s wall=(%d,%d) sim_total=%d removed=%d\n",
+        SDBG_LOG("[CLASSIC-BOMB] unblock reason=%s wall=(%d,%d) sim_total=%d removed=%d depth=%d\n",
                  reason ? reason : "unknown",
                  best_route.actual_wall.x + 1,
                  best_route.actual_wall.y + 1,
-                 best_total, best_removed_count);
+                 best_total, best_removed_count,
+                 best_is_two_bomb_chain ? 2 : 1);
     }
 
     SDBG_LOG("[BOMBEXEC] source=classic-unblock reason=%s wall0=(%d,%d) wall1=(%d,%d) total_distance=%d after=%d removed=%d\n",
@@ -24274,7 +24451,6 @@ void SemanticSolver::classic_hungarian(const int* cost, int n, int* assignment) 
 bool SemanticSolver::classic_solve_greedy() {
     // Initialize target occupation state
     memset(classic_target_occupied, 0, sizeof(classic_target_occupied));
-    
     solver_log("Classic Greedy: start");
     g_classic_error_code = CLS_ERR_NONE;
 #if CLASSIC_EXEC_IPS_DIAG_ENABLED
@@ -25379,6 +25555,11 @@ bool SemanticSolver::classic_solve_greedy() {
         progress_prefix_used_since_completion = true;
         capture_replay_frame();
 
+        // The prefix is now committed real state.  Any blocker/staging route
+        // below was evaluated against the pre-prefix simulation and may be
+        // stale, so make this an explicit replanning boundary.
+        if (progress_prefix_used_since_completion) return 1;
+
         if (best_uses_blocker_displacement) {
             if (best_blocker_box_index < 0 ||
                 best_blocker_box_index >= box_count ||
@@ -25391,8 +25572,7 @@ bool SemanticSolver::classic_solve_greedy() {
                 best_blocker_release_path.empty() ||
                 best_staged_completion_path.empty()) {
                 solver_log("Classic progress-prefix displacement invalid");
-                g_classic_error_code = CLS_ERR_INCOMPLETE;
-                return -1;
+                return 1;
             }
 
             const point blocker_from = boxes[best_blocker_box_index].pos;
@@ -25453,20 +25633,17 @@ bool SemanticSolver::classic_solve_greedy() {
                     blocker_from, blocker_target);
             if (!blocker_route.success) {
                 solver_log("Classic progress-prefix blocker route failed");
-                g_classic_error_code = CLS_ERR_SUBTASK_FAIL;
-                return -1;
+                return 1;
             }
             apply_box_target_entry_policy(&blocker_route, blocker_target);
             if (!blocker_route.success) {
                 solver_log("Classic progress-prefix blocker target entry failed");
-                g_classic_error_code = CLS_ERR_SUBTASK_FAIL;
-                return -1;
+                return 1;
             }
             for (int ai = 0; ai < blocker_route.path.size; ++ai) {
                 if (blocker_route.path[ai].type == ActionType::EXPLODE) {
                     solver_log("Classic progress-prefix blocker route used bomb");
-                    g_classic_error_code = CLS_ERR_SUBTASK_FAIL;
-                    return -1;
+                    return 1;
                 }
             }
 
@@ -25495,8 +25672,7 @@ bool SemanticSolver::classic_solve_greedy() {
                 !boxes[best_box_index].active ||
                 classic_target_occupied[best_staging_target_index]) {
                 solver_log("Classic progress-prefix staged continuation invalid");
-                g_classic_error_code = CLS_ERR_INCOMPLETE;
-                return -1;
+                return 1;
             }
 
             const point staged_target =
@@ -25507,20 +25683,17 @@ bool SemanticSolver::classic_solve_greedy() {
                     staged_target);
             if (!staged_route.success) {
                 solver_log("Classic progress-prefix staged route failed");
-                g_classic_error_code = CLS_ERR_SUBTASK_FAIL;
-                return -1;
+                return 1;
             }
             apply_box_target_entry_policy(&staged_route, staged_target);
             if (!staged_route.success) {
                 solver_log("Classic progress-prefix staged target entry failed");
-                g_classic_error_code = CLS_ERR_SUBTASK_FAIL;
-                return -1;
+                return 1;
             }
             for (int ai = 0; ai < staged_route.path.size; ++ai) {
                 if (staged_route.path[ai].type == ActionType::EXPLODE) {
                     solver_log("Classic progress-prefix staged route used bomb");
-                    g_classic_error_code = CLS_ERR_SUBTASK_FAIL;
-                    return -1;
+                    return 1;
                 }
             }
             if (!execute_plan_step_by_step(staged_route.path)) {
