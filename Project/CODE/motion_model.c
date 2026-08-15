@@ -260,7 +260,9 @@ float g_brake_acc_boost_linear = MOTION_ACTIVE_BRAKE_BOOST_LINEAR;
 float g_brake_acc_boost_angular = MOTION_ACTIVE_BRAKE_BOOST_ANGULAR;
 
 // 2026-06-11 [6档-profile] 段间运动规划参数表 (方向维度的"裸"profile)
-//   索引顺序: [bucket][direction] = [NORMAL/LONG/SHORT] x [FWD_BACK/LATERAL]
+//   索引顺序: [segment][direction] = [SEG0/SEG1/SEG2] x [FWD_BACK/LATERAL]
+//             (SEG 与 body bias/correction、速度 PID 同一种距离分段, 段初由
+//              g_body_comp_segment 锁存; 不再按 NORMAL/LONG/SHORT 动作类型分档)
 //   字段顺序 {v_max, a_acc, a_dec, min_profile_distance, j_acc, j_dec}
 //            (m/s, m/s^2, m/s^2, cm, m/s^3, m/s^3).
 //   v_max 巡航速度上限 / a_acc 起步峰值加速度 / a_dec 末端峰值减速度 /
@@ -629,14 +631,18 @@ int body_comp_segment_for_dist_cm(float dist_cm)
     return BODY_COMP_SEGMENT_2;
 }
 
-// 2026-06-11 [6档-profile] pick — 接受 bucket + direction 两个维度, 带越界保护
-static const MotionProfileConfig *pick_profile_cfg_grid(int bucket, int direction)
+// 2026-08-14 [profile-dist-segment] pick — 接受 distance segment + direction 两个维度,
+//   带越界保护。segment 用 BODY_COMP_SEGMENT_0/1/2 (与 body bias/correction、速度 PID
+//   同一种距离分段); NORMAL/LONG/SHORT bucket 不再参与速度 cell 选择。
+static const MotionProfileConfig *pick_profile_cfg_grid(int segment, int direction)
 {
-    const int safe_bucket = motion_profile_bucket_sanitize(bucket);
+    if (segment < BODY_COMP_SEGMENT_0 || segment >= BODY_COMP_SEGMENT_COUNT) {
+        segment = BODY_COMP_SEGMENT_0;
+    }
     if (direction != MOTION_DIR_FORWARD_BACK && direction != MOTION_DIR_LATERAL) {
         direction = MOTION_DIR_FORWARD_BACK;
     }
-    return &g_profile_grid[safe_bucket][direction];
+    return &g_profile_grid[segment][direction];
 }
 extern volatile uint32_t openmv_abs_update_seq;
 
@@ -3051,7 +3057,8 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     int motion_profile_trace_kd_x1000 = 0;
 #endif
 
-    // g_motion_profile_bucket 是调用方请求；合法目标通过后锁存本物理段的速度桶、方向和 cell。
+    // g_motion_profile_bucket 是调用方请求 (仅服务 KD/deadband/涵道风扇/视觉复位兼容路径);
+    // 速度 cell 改按距离段 g_body_comp_segment 锁存, 方向 cell 由 g_speed_pid_direction 派生。
     // 阈值区 terminal bucket 在阶段一只保留给 KD/deadband/视觉复位兼容路径。
     MoveResult result = MOVE_RESULT_ABORTED;
     MotionProfileState profile_state = {0};
@@ -3124,15 +3131,19 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
 #endif
     initial_dist_sq_cm = (target_x - pose->x_cm) * (target_x - pose->x_cm) +
                          (target_y - pose->y_cm) * (target_y - pose->y_cm);
+    profile_state.total_dist_cm = sqrtf(initial_dist_sq_cm);
+    profile_state.remain_dist_cm = profile_state.total_dist_cm;
+    // [profile-dist-segment] 速度 profile 按单段总距离分档, 与 body bias/correction、
+    //   速度 PID 同一种 SEG0/1/2 分段; 段初锁存 g_body_comp_segment, 速度 cell 全程不变。
+    g_body_comp_segment = body_comp_segment_for_dist_cm(profile_state.total_dist_cm);
     requested_profile_bucket = motion_profile_bucket_sanitize(g_motion_profile_bucket);
+    // bucket (NORMAL/LONG/SHORT) 仅保留给 KD/deadband/涵道风扇/视觉复位兼容路径,
+    //   不再参与速度 profile 的 cell 选择。
     segment_profile_bucket = motion_profile_segment_bucket(requested_profile_bucket,
                                                            initial_dist_sq_cm);
     segment_profile_direction = motion_profile_direction_from_speed_pid();
-    segment_profile_cfg = pick_profile_cfg_grid(segment_profile_bucket,
+    segment_profile_cfg = pick_profile_cfg_grid(g_body_comp_segment,
                                                 segment_profile_direction);
-    profile_state.total_dist_cm = sqrtf(initial_dist_sq_cm);
-    profile_state.remain_dist_cm = profile_state.total_dist_cm;
-    g_body_comp_segment = body_comp_segment_for_dist_cm(profile_state.total_dist_cm);
     profile_state.profile_speed_limit = 0.0f;
     profile_state.valid = 1u;
     if (profile_state.total_dist_cm <= 0.0f) {
@@ -3159,9 +3170,9 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     motion_profile_trace_control_bucket = segment_profile_bucket;
     motion_profile_trace_kd_x1000 =
         motion_profile_trace_kd_x1000_for_dist(segment_profile_bucket, profile_state.total_dist_cm);
-    LOG_I("[MPROF] start api=%s requested_bucket=%d segment_bucket=%d speed_bucket=%d control_bucket=%d direction=%d total_x100=%d remain_x100=%d limit_x100=%d kd_x1000=%d result=%d\n",
+    LOG_I("[MPROF] start api=%s requested_bucket=%d segment_bucket=%d speed_segment=%d control_bucket=%d direction=%d total_x100=%d remain_x100=%d limit_x100=%d kd_x1000=%d result=%d\n",
           api_name ? api_name : "?", requested_profile_bucket, segment_profile_bucket,
-          segment_profile_bucket, motion_profile_trace_control_bucket, segment_profile_direction,
+          g_body_comp_segment, motion_profile_trace_control_bucket, segment_profile_direction,
           (int)(profile_state.total_dist_cm * 100.0f), (int)(profile_state.remain_dist_cm * 100.0f),
           0, motion_profile_trace_kd_x1000, -1);
 #endif
@@ -3270,9 +3281,9 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                 motion_profile_trace_kd_x1000_for_dist(terminal_bucket, dist);
             if (!motion_profile_trace_tail_logged && dist_sq <= vis_guide_threshold_sq) {
                 motion_profile_trace_tail_logged = 1u;
-                LOG_I("[MPROF] tail api=%s requested_bucket=%d segment_bucket=%d speed_bucket=%d control_bucket=%d direction=%d total_x100=%d remain_x100=%d limit_x100=%d kd_x1000=%d result=%d\n",
+                LOG_I("[MPROF] tail api=%s requested_bucket=%d segment_bucket=%d speed_segment=%d control_bucket=%d direction=%d total_x100=%d remain_x100=%d limit_x100=%d kd_x1000=%d result=%d\n",
                       api_name ? api_name : "?", requested_profile_bucket, segment_profile_bucket,
-                      segment_profile_bucket, terminal_bucket, segment_profile_direction,
+                      g_body_comp_segment, terminal_bucket, segment_profile_direction,
                       (int)(profile_state.total_dist_cm * 100.0f), (int)(dist * 100.0f),
                       (int)(profile_state.profile_speed_limit * 100.0f), motion_profile_trace_kd_x1000, -1);
             }
@@ -3597,9 +3608,9 @@ exit_move_to_position:
 #endif
 #if MOTION_PROFILE_TRACE_ENABLED && RTT_LOG_ENABLED
     if (motion_profile_trace_started) {
-        LOG_I("[MPROF] end api=%s requested_bucket=%d segment_bucket=%d speed_bucket=%d control_bucket=%d direction=%d total_x100=%d remain_x100=%d limit_x100=%d kd_x1000=%d result=%d\n",
+        LOG_I("[MPROF] end api=%s requested_bucket=%d segment_bucket=%d speed_segment=%d control_bucket=%d direction=%d total_x100=%d remain_x100=%d limit_x100=%d kd_x1000=%d result=%d\n",
               api_name ? api_name : "?", requested_profile_bucket, segment_profile_bucket,
-              segment_profile_bucket, motion_profile_trace_control_bucket, segment_profile_direction,
+              g_body_comp_segment, motion_profile_trace_control_bucket, segment_profile_direction,
               (int)(profile_state.total_dist_cm * 100.0f), (int)(profile_state.remain_dist_cm * 100.0f),
               (int)(profile_state.profile_speed_limit * 100.0f), motion_profile_trace_kd_x1000, (int)result);
     }

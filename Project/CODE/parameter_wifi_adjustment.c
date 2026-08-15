@@ -129,7 +129,7 @@ static void pwa_apply_param(int combo, int ch, float val)
         speed_pid_apply_direction(g_speed_pid_direction);
         break;
     }
-    case 5:   /* profile[NORMAL][FWD_BACK] + profile[NORMAL][LATERAL] (NORMAL 档完整) */
+    case 5:   /* profile[SEG0][FWD_BACK] + profile[SEG0][LATERAL] (0-50cm 档完整) */
     {
         switch (ch)
         {
@@ -142,7 +142,7 @@ static void pwa_apply_param(int combo, int ch, float val)
         }
         break;
     }
-    case 6:   /* profile[LONG][FWD_BACK] + profile[LONG][LATERAL] (LONG 档完整) */
+    case 6:   /* profile[SEG1][FWD_BACK] + profile[SEG1][LATERAL] (50-100cm 档完整) */
     {
         switch (ch)
         {
@@ -155,7 +155,7 @@ static void pwa_apply_param(int combo, int ch, float val)
         }
         break;
     }
-    case 7:   /* profile[SHORT][FWD_BACK] + profile[SHORT][LATERAL] (SHORT 档完整) */
+    case 7:   /* profile[SEG2][FWD_BACK] + profile[SEG2][LATERAL] (>100cm 档完整) */
     {
         switch (ch)
         {
@@ -168,9 +168,9 @@ static void pwa_apply_param(int combo, int ch, float val)
         }
         break;
     }
-    case 27: case 28: case 29:   /* NORMAL/LONG/SHORT 独立 jerk */
+    case 27: case 28: case 29:   /* SEG0/SEG1/SEG2 独立 jerk */
     {
-        int bucket = combo - 27;
+        int seg = combo - 27;
         /* [jerk-guard] jerk 必须为有限正值: 0/负/NaN/Inf 会被底层 S 曲线 sanitize
          * 成"无约束"(退化恒加速度), 但这里直接拒绝写入, 避免用户误以为"设 0 关掉
          * jerk"已生效而实际在跑退化曲线. */
@@ -180,10 +180,10 @@ static void pwa_apply_param(int combo, int ch, float val)
         }
         switch (ch)
         {
-        case 1: g_profile_grid[bucket][0].j_acc = val; break;
-        case 2: g_profile_grid[bucket][0].j_dec = val; break;
-        case 3: g_profile_grid[bucket][1].j_acc = val; break;
-        case 4: g_profile_grid[bucket][1].j_dec = val; break;
+        case 1: g_profile_grid[seg][0].j_acc = val; break;
+        case 2: g_profile_grid[seg][0].j_dec = val; break;
+        case 3: g_profile_grid[seg][1].j_acc = val; break;
+        case 4: g_profile_grid[seg][1].j_dec = val; break;
         }
         break;
     }
@@ -308,9 +308,9 @@ static const char* pwa_get_combo_title(int combo)
     case 2: return "左移 PID+偏置";
     case 3: return "右移 PID+偏置";
     case 4: return "限幅+发车距离";
-    case 5: return "正常档 Profile";
-    case 6: return "长距档 Profile";
-    case 7: return "短距档 Profile";
+    case 5: return "SEG0档 Profile(0-50cm)";
+    case 6: return "SEG1档 Profile(50-100cm)";
+    case 7: return "SEG2档 Profile(>100cm)";
     /* combo 8-19: 单轮 PID 微调 (4 方向 × 3 参数, ch1-4=LF/RF/LB/RB) */
     case 8:  return "前进 kp/轮";
     case 9:  return "前进 ki/轮";
@@ -331,9 +331,9 @@ static const char* pwa_get_combo_title(int combo)
     case 24: return "航向保持角度环";
     case 25: return "转向角度环";
     case 26: return "转向小误差角度环";
-    case 27: return "正常档 Jerk";
-    case 28: return "长距档 Jerk";
-    case 29: return "短距档 Jerk";
+    case 27: return "SEG0档 Jerk";
+    case 28: return "SEG1档 Jerk";
+    case 29: return "SEG2档 Jerk";
     default: return "保留";
     }
 }
@@ -378,12 +378,12 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
     {
         switch (ch)
         {
-        case 1: *name = "Nfv"; *value = g_profile_grid[0][0].v_max; break;
-        case 2: *name = "Nfa"; *value = g_profile_grid[0][0].a_acc; break;
-        case 3: *name = "Nfd"; *value = g_profile_grid[0][0].a_dec; break;
-        case 4: *name = "Nlv"; *value = g_profile_grid[0][1].v_max; break;
-        case 5: *name = "Nla"; *value = g_profile_grid[0][1].a_acc; break;
-        case 6: *name = "Nld"; *value = g_profile_grid[0][1].a_dec; break;
+        case 1: *name = "0fv"; *value = g_profile_grid[0][0].v_max; break;
+        case 2: *name = "0fa"; *value = g_profile_grid[0][0].a_acc; break;
+        case 3: *name = "0fd"; *value = g_profile_grid[0][0].a_dec; break;
+        case 4: *name = "0lv"; *value = g_profile_grid[0][1].v_max; break;
+        case 5: *name = "0la"; *value = g_profile_grid[0][1].a_acc; break;
+        case 6: *name = "0ld"; *value = g_profile_grid[0][1].a_dec; break;
         }
         break;
     }
@@ -391,12 +391,12 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
     {
         switch (ch)
         {
-        case 1: *name = "Lfv"; *value = g_profile_grid[1][0].v_max; break;
-        case 2: *name = "Lfa"; *value = g_profile_grid[1][0].a_acc; break;
-        case 3: *name = "Lfd"; *value = g_profile_grid[1][0].a_dec; break;
-        case 4: *name = "Llv"; *value = g_profile_grid[1][1].v_max; break;
-        case 5: *name = "Lla"; *value = g_profile_grid[1][1].a_acc; break;
-        case 6: *name = "Lld"; *value = g_profile_grid[1][1].a_dec; break;
+        case 1: *name = "1fv"; *value = g_profile_grid[1][0].v_max; break;
+        case 2: *name = "1fa"; *value = g_profile_grid[1][0].a_acc; break;
+        case 3: *name = "1fd"; *value = g_profile_grid[1][0].a_dec; break;
+        case 4: *name = "1lv"; *value = g_profile_grid[1][1].v_max; break;
+        case 5: *name = "1la"; *value = g_profile_grid[1][1].a_acc; break;
+        case 6: *name = "1ld"; *value = g_profile_grid[1][1].a_dec; break;
         }
         break;
     }
@@ -404,29 +404,29 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
     {
         switch (ch)
         {
-        case 1: *name = "Sfv"; *value = g_profile_grid[2][0].v_max; break;
-        case 2: *name = "Sfa"; *value = g_profile_grid[2][0].a_acc; break;
-        case 3: *name = "Sfd"; *value = g_profile_grid[2][0].a_dec; break;
-        case 4: *name = "Slv"; *value = g_profile_grid[2][1].v_max; break;
-        case 5: *name = "Sla"; *value = g_profile_grid[2][1].a_acc; break;
-        case 6: *name = "Sld"; *value = g_profile_grid[2][1].a_dec; break;
+        case 1: *name = "2fv"; *value = g_profile_grid[2][0].v_max; break;
+        case 2: *name = "2fa"; *value = g_profile_grid[2][0].a_acc; break;
+        case 3: *name = "2fd"; *value = g_profile_grid[2][0].a_dec; break;
+        case 4: *name = "2lv"; *value = g_profile_grid[2][1].v_max; break;
+        case 5: *name = "2la"; *value = g_profile_grid[2][1].a_acc; break;
+        case 6: *name = "2ld"; *value = g_profile_grid[2][1].a_dec; break;
         }
         break;
     }
     case 27: case 28: case 29:
     {
-        int bucket = combo - 27;
+        int seg = combo - 27;
         static const char *names[3][4] = {
-            {"NfJa", "NfJd", "NlJa", "NlJd"},
-            {"LfJa", "LfJd", "LlJa", "LlJd"},
-            {"SfJa", "SfJd", "SlJa", "SlJd"},
+            {"0fJa", "0fJd", "0lJa", "0lJd"},
+            {"1fJa", "1fJd", "1lJa", "1lJd"},
+            {"2fJa", "2fJd", "2lJa", "2lJd"},
         };
         switch (ch)
         {
-        case 1: *name = names[bucket][0]; *value = g_profile_grid[bucket][0].j_acc; break;
-        case 2: *name = names[bucket][1]; *value = g_profile_grid[bucket][0].j_dec; break;
-        case 3: *name = names[bucket][2]; *value = g_profile_grid[bucket][1].j_acc; break;
-        case 4: *name = names[bucket][3]; *value = g_profile_grid[bucket][1].j_dec; break;
+        case 1: *name = names[seg][0]; *value = g_profile_grid[seg][0].j_acc; break;
+        case 2: *name = names[seg][1]; *value = g_profile_grid[seg][0].j_dec; break;
+        case 3: *name = names[seg][2]; *value = g_profile_grid[seg][1].j_acc; break;
+        case 4: *name = names[seg][3]; *value = g_profile_grid[seg][1].j_dec; break;
         }
         break;
     }

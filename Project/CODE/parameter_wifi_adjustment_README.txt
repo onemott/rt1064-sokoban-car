@@ -181,8 +181,8 @@
      - 语义: 按当前轮目标方向调幅值, bias>0 表示沿目标转向多给一点速度,
        bias<0 表示少给一点速度; ref_target=0 时不注入
 
-  3. 运动 profile: g_profile_grid[dist][axis]
-     - dist 距离档: 0=NORMAL正常, 1=LONG长距离, 2=SHORT短距离
+  3. 运动 profile: g_profile_grid[seg][axis]
+     - seg 距离段: 0=SEG0(0-50cm), 1=SEG1(50-100cm), 2=SEG2(>100cm) (与 body bias/correction、速度 PID 同一种分段, 不再按动作类型分档)
      - axis 运动轴: 0=FWD_BACK前后, 1=LATERAL横移
      - 每组: v_max / a_acc / a_dec / j_acc / j_dec
        a_acc/a_dec 是 S 曲线峰值加/减速度，j_acc/j_dec 是可独立调整的加加速度(m/s^3)
@@ -230,47 +230,47 @@
     ch6-7 = (保留未用)
     注: max_out 写入后调 speed_pid_apply_direction() 立即生效 (段取当前锁存段)
 
-  ---- Combo 5: NORMAL 档 (FWD_BACK + LATERAL) ----
-  标题: NORMAL档
-    ch1 = Nfv   (NORMAL/FWD_BACK v_max, g_profile_grid[0][0].v_max)
-    ch2 = Nfa   (NORMAL/FWD_BACK a_acc, g_profile_grid[0][0].a_acc)
-    ch3 = Nfd   (NORMAL/FWD_BACK a_dec, g_profile_grid[0][0].a_dec)
-    ch4 = Nlv   (NORMAL/LATERAL v_max, g_profile_grid[0][1].v_max)
-    ch5 = Nla   (NORMAL/LATERAL a_acc, g_profile_grid[0][1].a_acc)
-    ch6 = Nld   (NORMAL/LATERAL a_dec, g_profile_grid[0][1].a_dec)
+  ---- Combo 5: SEG0 档 (0-50cm, FWD_BACK + LATERAL) ----
+  标题: SEG0档(0-50cm)
+    ch1 = 0fv   (SEG0/FWD_BACK v_max, g_profile_grid[0][0].v_max)
+    ch2 = 0fa   (SEG0/FWD_BACK a_acc, g_profile_grid[0][0].a_acc)
+    ch3 = 0fd   (SEG0/FWD_BACK a_dec, g_profile_grid[0][0].a_dec)
+    ch4 = 0lv   (SEG0/LATERAL v_max, g_profile_grid[0][1].v_max)
+    ch5 = 0la   (SEG0/LATERAL a_acc, g_profile_grid[0][1].a_acc)
+    ch6 = 0ld   (SEG0/LATERAL a_dec, g_profile_grid[0][1].a_dec)
     ch7 = (保留未用)
 
-  ---- Combo 6: LONG 档 (FWD_BACK + LATERAL) ----
-  标题: LONG档
-    ch1 = Lfv   (LONG/FWD_BACK v_max, g_profile_grid[1][0].v_max)
-    ch2 = Lfa   (LONG/FWD_BACK a_acc, g_profile_grid[1][0].a_acc)
-    ch3 = Lfd   (LONG/FWD_BACK a_dec, g_profile_grid[1][0].a_dec)
-    ch4 = Llv   (LONG/LATERAL v_max, g_profile_grid[1][1].v_max)
-    ch5 = Lla   (LONG/LATERAL a_acc, g_profile_grid[1][1].a_acc)
-    ch6 = Lld   (LONG/LATERAL a_dec, g_profile_grid[1][1].a_dec)
+  ---- Combo 6: SEG1 档 (50-100cm, FWD_BACK + LATERAL) ----
+  标题: SEG1档(50-100cm)
+    ch1 = 1fv   (SEG1/FWD_BACK v_max, g_profile_grid[1][0].v_max)
+    ch2 = 1fa   (SEG1/FWD_BACK a_acc, g_profile_grid[1][0].a_acc)
+    ch3 = 1fd   (SEG1/FWD_BACK a_dec, g_profile_grid[1][0].a_dec)
+    ch4 = 1lv   (SEG1/LATERAL v_max, g_profile_grid[1][1].v_max)
+    ch5 = 1la   (SEG1/LATERAL a_acc, g_profile_grid[1][1].a_acc)
+    ch6 = 1ld   (SEG1/LATERAL a_dec, g_profile_grid[1][1].a_dec)
     ch7 = (保留未用)
 
-  ---- Combo 7: SHORT 档 (FWD_BACK + LATERAL) ----
-  标题: SHORT档
-    ch1 = Sfv   (SHORT/FWD_BACK v_max, g_profile_grid[2][0].v_max)
-    ch2 = Sfa   (SHORT/FWD_BACK a_acc, g_profile_grid[2][0].a_acc)
-    ch3 = Sfd   (SHORT/FWD_BACK a_dec, g_profile_grid[2][0].a_dec)
-    ch4 = Slv   (SHORT/LATERAL v_max, g_profile_grid[2][1].v_max)
-    ch5 = Sla   (SHORT/LATERAL a_acc, g_profile_grid[2][1].a_acc)
-    ch6 = Sld   (SHORT/LATERAL a_dec, g_profile_grid[2][1].a_dec)
+  ---- Combo 7: SEG2 档 (>100cm, FWD_BACK + LATERAL) ----
+  标题: SEG2档(>100cm)
+    ch1 = 2fv   (SEG2/FWD_BACK v_max, g_profile_grid[2][0].v_max)
+    ch2 = 2fa   (SEG2/FWD_BACK a_acc, g_profile_grid[2][0].a_acc)
+    ch3 = 2fd   (SEG2/FWD_BACK a_dec, g_profile_grid[2][0].a_dec)
+    ch4 = 2lv   (SEG2/LATERAL v_max, g_profile_grid[2][1].v_max)
+    ch5 = 2la   (SEG2/LATERAL a_acc, g_profile_grid[2][1].a_acc)
+    ch6 = 2ld   (SEG2/LATERAL a_dec, g_profile_grid[2][1].a_dec)
     ch7 = (保留未用)
 
   ---- Combo 27-29: S 曲线独立 Jerk ----
-  Combo 27 = NORMAL jerk
-  Combo 28 = LONG jerk
-  Combo 29 = SHORT jerk
+  Combo 27 = SEG0 jerk
+  Combo 28 = SEG1 jerk
+  Combo 29 = SEG2 jerk
 
-    ch1 = *fJa  (FWD_BACK j_acc, g_profile_grid[dist][0].j_acc)
-    ch2 = *fJd  (FWD_BACK j_dec, g_profile_grid[dist][0].j_dec)
-    ch3 = *lJa  (LATERAL j_acc, g_profile_grid[dist][1].j_acc)
-    ch4 = *lJd  (LATERAL j_dec, g_profile_grid[dist][1].j_dec)
+    ch1 = *fJa  (FWD_BACK j_acc, g_profile_grid[seg][0].j_acc)
+    ch2 = *fJd  (FWD_BACK j_dec, g_profile_grid[seg][0].j_dec)
+    ch3 = *lJa  (LATERAL j_acc, g_profile_grid[seg][1].j_acc)
+    ch4 = *lJd  (LATERAL j_dec, g_profile_grid[seg][1].j_dec)
     ch5-7 = (保留未用)
-    前缀 *=N/L/S，分别对应 NORMAL/LONG/SHORT；PWA 修改 active RAM，下一运动段生效
+    前缀 *=0/1/2，分别对应 SEG0/SEG1/SEG2；PWA 修改 active RAM，下一运动段生效
     注: 各格 jerk 的默认值 = a²/v_max (accel) / a_dec²/v_max (decel)，由 motion_parameter_defaults.h
         头部的 JERK_ACC(v,a)/JERK_DEC(v,d) 编译期宏推导；想单独调某格 jerk 时，可把该格的
         JERK_ACC(...)/JERK_DEC(...) 替换成手写数值，或直接用本 Combo 在运行时覆盖 active RAM。
@@ -389,15 +389,15 @@
         会同时限制 tMO 与 tfMO 的有效 MaxO, 但不修改两项 active RAM/PWA 原值.
 
 
-八、Profile 网格全览 (g_profile_grid[dist][axis])
+八、Profile 网格全览 (g_profile_grid[seg][axis])
 
                   FWD_BACK (前后)               LATERAL (横移)
-  NORMAL (正常)   combo 5 ch1-3 + combo 27 ch1-2  combo 5 ch4-6 + combo 27 ch3-4
-  LONG   (长距离) combo 6 ch1-3 + combo 28 ch1-2  combo 6 ch4-6 + combo 28 ch3-4
-  SHORT  (短距离) combo 7 ch1-3 + combo 29 ch1-2  combo 7 ch4-6 + combo 29 ch3-4
+  SEG0 (0-50cm)   combo 5 ch1-3 + combo 27 ch1-2  combo 5 ch4-6 + combo 27 ch3-4
+  SEG1 (50-100cm) combo 6 ch1-3 + combo 28 ch1-2  combo 6 ch4-6 + combo 28 ch3-4
+  SEG2 (>100cm) combo 7 ch1-3 + combo 29 ch1-2  combo 7 ch4-6 + combo 29 ch3-4
 
   每个格子: v_max / a_acc / a_dec / j_acc / j_dec 五个参数
-  注: combo 5/6/7 保持原映射；combo 27/28/29 追加对应距离档的两轴 jerk
+  注: combo 5/6/7 保持原映射；combo 27/28/29 追加对应距离段的两轴 jerk
 
 
 九、参数覆盖清单 (149 个, 不遗漏)
@@ -428,10 +428,10 @@
   操作示例:
     - 调前进 PID:  通道 7 发 0 (选 combo 0) → 通道 0/1/2 调 kp/ki/kd
     - 调左移偏置:  通道 7 发 2 (选 combo 2) → 通道 3-6 调 bLF/bRF/bLB/bRB
-    - 调 NORMAL 档 profile: 通道 7 发 5 (选 combo 5) → 通道 0-2 调 FWD_BACK, 通道 3-5 调 LATERAL
-    - 调 LONG 档 profile:   通道 7 发 6 (选 combo 6) → 通道 0-2 调 FWD_BACK, 通道 3-5 调 LATERAL
-    - 调 NORMAL 档 jerk:   通道 7 发 27 → 通道 0/1 调 FWD_BACK j_acc/j_dec,
-       通道 2/3 调 LATERAL j_acc/j_dec；LONG/SHORT 对应 combo 28/29
+    - 调 SEG0 档 profile: 通道 7 发 5 (选 combo 5) → 通道 0-2 调 FWD_BACK, 通道 3-5 调 LATERAL
+    - 调 SEG1 档 profile:   通道 7 发 6 (选 combo 6) → 通道 0-2 调 FWD_BACK, 通道 3-5 调 LATERAL
+    - 调 SEG0 档 jerk:   通道 7 发 27 → 通道 0/1 调 FWD_BACK j_acc/j_dec,
+       通道 2/3 调 LATERAL j_acc/j_dec；SEG1/SEG2 对应 combo 28/29
     - 调发车距离:  通道 7 发 4 (选 combo 4) → 通道 4 调 sZ
     - 调 4 向 PID 限幅: 通道 7 发 4 (选 combo 4) → 通道 0-3 调 moF/moB/moL/moR
     - 调航向保持角度环: 通道 7 发 24 (选 combo 24) → 通道 0/1/2 调 hKp/hKi/hKd,

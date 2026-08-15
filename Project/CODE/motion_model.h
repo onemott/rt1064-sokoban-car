@@ -296,7 +296,9 @@ extern float g_brake_acc_boost_angular;
 // ----------------------------------------------------------------------------
 // SECTION 7: Motion Bucket + Direction
 // ----------------------------------------------------------------------------
-// Bucket: 按距离 + 动作类型切档 (long_push / normal_move / short_slide)
+// Bucket: 按距离 + 动作类型切档 (long_push / normal_move / short_slide)。
+//   2026-08-14 [profile-dist-segment] bucket 不再驱动速度 profile (g_profile_grid 改按
+//   距离段 SEG0/1/2 分档), 仅保留给 KD/deadband/涵道风扇/视觉复位兼容路径。
 #define MOTION_BUCKET_NORMAL  (0)
 #define MOTION_BUCKET_LONG    (1)
 #define MOTION_BUCKET_SHORT   (2)
@@ -569,6 +571,8 @@ typedef struct {
     float j_dec;                  // S 曲线末端 jerk(m/s^3)，可独立调节
 } MotionProfileConfig;
 
+// 速度 profile 网格: [距离段 SEG0/SEG1/SEG2][方向 FWD_BACK/LATERAL]。
+// 段初按本段总距离锁存 g_body_comp_segment 后取 cell; 初值见 motion_parameter_defaults.h。
 extern MotionProfileConfig g_profile_grid[3][2];
 extern float g_pos_kp;
 extern float g_pos_kd;
@@ -734,7 +738,8 @@ extern float last_body_vx, last_body_vy, last_body_omega;
 //   0 = NORMAL  普通长 MOVE
 //   1 = LONG    长 PUSH/EXPLODE 或合并段
 //   2 = SHORT   显式短动作或段初实际距离位于 SHORT 阈值内
-// g_motion_profile_bucket 是当前唯一的分段 profile 状态。
+// [profile-dist-segment] 桶只服务 KD/deadband/涵道风扇/视觉复位; 速度 profile 由
+// g_body_comp_segment (距离段 SEG0/1/2) 独立锁存, 见 g_profile_grid。
 extern int g_motion_profile_bucket;
 
 // 补偿/距离系数的当前距离段(0/1/2)，段初按本段总距离锁存；2ms ISR 逐拍读取并编码进 selection。

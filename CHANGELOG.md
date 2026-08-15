@@ -1,4 +1,24 @@
 # Changelog
+## 速度 profile 改按距离段 SEG0/1/2 分档 (不再按动作类型) - 2026-08-15
+
+### Changed
+
+- `g_profile_grid[3][2]` 首维语义由 NORMAL/LONG/SHORT 动作类型改为距离段
+  SEG0(0-50cm)/SEG1(50-100cm)/SEG2(>100cm), 与 body straight-bias/correction、
+  速度 PID 同一种距离分段 (`BODY_COMP_SEGMENT_*`, 阈值 50/100cm)。
+- 段初由 `body_comp_segment_for_dist_cm` 锁存 `g_body_comp_segment`, 速度 cell
+  全程不变; `pick_profile_cfg_grid` 首维改 segment, 越界兜底 SEG0。
+- NORMAL/LONG/SHORT bucket 仅保留给 KD/deadband/涵道风扇/视觉复位兼容路径,
+  不再参与速度 profile 的 cell 选择。
+- 初值零新值映射: SEG0←SHORT, SEG1/SEG2←NORMAL/LONG; 按段差异化只改
+  `motion_parameter_defaults.h` 对应段字面值。
+- PWA combo 5/6/7、27/28/29 通道名/标题/README 同步改为 SEG0/1/2 语义。
+
+### Why
+
+- 速度分档与 body 补偿/PID 分段机制对齐, 消除"动作类型 vs 距离"两套并行分档;
+  短距(≤50cm)用低速、长距(>100cm)用巡航速, 中间段留给用户单独整定。
+
 ## 蜂鸣器反馈开关补全: zf_device_key 按键长鸣纳入 BUZZER_FEEDBACK_ENABLE - 2026-08-14
 
 ### Changed

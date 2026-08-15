@@ -16,7 +16,8 @@
  *              same distance segmentation as body bias/correction, thresholds
  *              in motion_model.h BODY_COMP_SEGMENT_*)
  *   wheel:     LF, RF, LB, RB
- *   profile:   NORMAL, LONG, SHORT x FWD_BACK, LATERAL
+ *   profile:   SEG0, SEG1, SEG2 x FWD_BACK, LATERAL (same distance
+ *              segmentation as body bias/correction + speed PID tables)
  *   fields:    v_max, a_acc, a_dec, min_distance, j_acc, j_dec
  */
 
@@ -126,15 +127,19 @@
 #define NORMAL_BRAKE_ACC_BOOST_LINEAR_DEFAULT            (1.0f)
 #define NORMAL_BRAKE_ACC_BOOST_ANGULAR_DEFAULT           (1.5f)
 
-/* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
+/* Motion profile grid: SEG0/SEG1/SEG2 x FWD_BACK/LATERAL.
+ *   SEG 与 body bias/correction、速度 PID 同一种距离分段
+ *   (SEG0=0-50cm, SEG1=50-100cm, SEG2=>100cm, 阈值见 motion_model.h BODY_COMP_SEGMENT_*)。
+ *   速度 profile 按单段总距离分档 (段初由 g_body_comp_segment 锁存)。
+ *   NORMAL 三段初值当前一致 (= 原 NORMAL/LONG/SHORT 单档值, 零回归)。 */
 #define NORMAL_MOTION_PROFILE_GRID_INITIALIZER                           \
 {                                                                       \
     { {2.5f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.5f, 1.6f), JERK_DEC(2.5f, 2.2f)}, \
-      {2.2f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.2f, 1.6f), JERK_DEC(2.2f, 2.2f)} }, \
+      {2.2f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.2f, 1.6f), JERK_DEC(2.2f, 2.2f)} },  /* SEG0 (0-50cm): FWD_BACK, LATERAL */ \
     { {2.5f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.5f, 1.6f), JERK_DEC(2.5f, 2.2f)}, \
-      {2.2f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.2f, 1.6f), JERK_DEC(2.2f, 2.2f)} }, \
+      {2.2f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.2f, 1.6f), JERK_DEC(2.2f, 2.2f)} },  /* SEG1 (50-100cm): FWD_BACK, LATERAL */ \
     { {2.5f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.5f, 1.6f), JERK_DEC(2.5f, 2.2f)}, \
-      {2.2f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.2f, 1.6f), JERK_DEC(2.2f, 2.2f)} }  \
+      {2.2f, 1.6f, 2.2f, 0.0f, JERK_ACC(2.2f, 1.6f), JERK_DEC(2.2f, 2.2f)} }   /* SEG2 (>100cm): FWD_BACK, LATERAL */ \
 }
 
 /* Conservative four-direction x four-wheel speed PID defaults for 2ms,
@@ -235,7 +240,7 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG_SEG1            (0.0f)
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG_SEG2            (0.0f)
 
-#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG0            (0.0f)
+#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG0            (0.9f)
 #define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG1            (0.7f)
 #define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG2            (0.7f)
 
@@ -314,15 +319,21 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
 #define DUCT_BRAKE_ACC_BOOST_LINEAR_DEFAULT              (1.0f)
 #define DUCT_BRAKE_ACC_BOOST_ANGULAR_DEFAULT             (1.5f)
 
-/* Motion profile grid: NORMAL/LONG/SHORT x FWD_BACK/LATERAL. */
+/* Motion profile grid: SEG0/SEG1/SEG2 x FWD_BACK/LATERAL.
+ *   SEG 与 body bias/correction、速度 PID 同一种距离分段
+ *   (SEG0=0-50cm, SEG1=50-100cm, SEG2=>100cm, 阈值见 motion_model.h BODY_COMP_SEGMENT_*)。
+ *   [profile-dist-segment] 速度 profile 按单段总距离分档, 不再按 NORMAL/LONG/SHORT
+ *   动作类型分档; 段初由 body_comp_segment_for_dist_cm 锁存 g_body_comp_segment,
+ *   速度 cell 全程不变。初值映射自原三档 (零新值): SEG0←SHORT, SEG1/SEG2←NORMAL/LONG。
+ *   按段差异化直接改本处对应段字面值即可。 */
 #define DUCT_MOTION_PROFILE_GRID_INITIALIZER                             \
 {                                                                       \
-    { {2.0f, 6.0f, 4.5f, 0.0f, JERK_ACC(2.0f, 6.0f), 1.5*JERK_DEC(2.0f, 4.5f)}, \
-      {2.0f, 4.2f, 3.2f, 0.0f, JERK_ACC(2.0f, 4.2f), 1.0*JERK_DEC(2.0f, 3.2f)} },  /* NORMAL: FWD_BACK, LATERAL */ \
-    { {2.0f, 6.0f, 4.5f, 0.0f, JERK_ACC(2.0f, 6.0f), 1.5*JERK_DEC(2.0f, 4.5f)}, \
-      {2.0f, 4.2f, 3.2f, 0.0f, JERK_ACC(2.0f, 4.2f), 1.0*JERK_DEC(2.0f, 3.2f)} },  /* LONG: FWD_BACK, LATERAL */ \
     { {1.0f, 5.0f, 3.5f, 0.0f, JERK_ACC(1.0f, 5.0f), 1.5*JERK_DEC(1.0f, 3.5f)}, \
-      {1.0f, 4.2f, 3.2f, 0.0f, JERK_ACC(1.0f, 4.2f), 1.0*JERK_DEC(1.0f, 3.2f)} }   /* SHORT: FWD_BACK, LATERAL */ \
+      {1.0f, 4.2f, 3.2f, 0.0f, JERK_ACC(1.0f, 4.2f), 1.0*JERK_DEC(1.0f, 3.2f)} },  /* SEG0 (0-50cm): FWD_BACK, LATERAL */ \
+    { {2.0f, 6.0f, 4.5f, 0.0f, JERK_ACC(2.0f, 6.0f), 1.5*JERK_DEC(2.0f, 4.5f)}, \
+      {2.0f, 4.2f, 3.2f, 0.0f, JERK_ACC(2.0f, 4.2f), 1.0*JERK_DEC(2.0f, 3.2f)} },  /* SEG1 (50-100cm): FWD_BACK, LATERAL */ \
+    { {2.0f, 6.0f, 4.5f, 0.0f, JERK_ACC(2.0f, 6.0f), 1.5*JERK_DEC(2.0f, 4.5f)}, \
+      {2.0f, 4.2f, 3.2f, 0.0f, JERK_ACC(2.0f, 4.2f), 1.0*JERK_DEC(2.0f, 3.2f)} }   /* SEG2 (>100cm): FWD_BACK, LATERAL */ \
 }
 
 /* Conservative four-direction x four-wheel speed PID defaults for 2ms,
