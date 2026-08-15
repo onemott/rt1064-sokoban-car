@@ -80,4 +80,5 @@
 | `IPS200PRO_ALARM_ONLY_ENABLED` | 恢复原多页面显示和 SWITCH2 启动条件；该开关为 `1` 时只创建报警主页面，在其中按顺序显示报警与识别结果，并要求报警详情总宏为 `1`。 |
 
 `BUZZER_MORSE_ENABLE` 与 `BUZZER_FEEDBACK_ENABLE` 两个开关都设为 `0` 时，才是真正的物理输出总开关关闭：所有蜂鸣器物理输出完全静音，且不创建 `buzzer` 播放线程（任一为 `1` 都创建播放线程）。
+`zf_device_key.c` 的 `key_scan_timer_init` 按键长鸣直写 `B11`（与 `BUZZER_PIN` 同引脚），同样受 `BUZZER_FEEDBACK_ENABLE` 编译期门控：关闭后该线程不再触碰 `B11`，不干扰莫斯/长鸣报警。
 正式比赛若要求完全静音、删除 watchdog 心跳和删除报警详情开销，将两个蜂鸣开关及 `OMVMAP_WATCHDOG_ENABLED`、`BUZZER_IPS200PRO_DETAIL_ENABLED` 都设为 `0`。仅关闭报警专用页面但保留旧 IPS 多页面时，将 `IPS200PRO_ALARM_ONLY_ENABLED=0`；关闭全部报警详情时，必须同时将 `IPS200PRO_ALARM_ONLY_ENABLED=0` 和 `BUZZER_IPS200PRO_DETAIL_ENABLED=0`。

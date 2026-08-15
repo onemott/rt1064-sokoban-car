@@ -3,6 +3,7 @@
 #include "zf_gpio.h"
 #include "zf_iomuxc.h"
 #include "zf_systick.h"
+#include "buzzer.h"   // BUZZER_FEEDBACK_ENABLE 按键长鸣门控
 
 static uint32 scanner_period = 0;
 static uint32 key_press_time[KEY_NUMBER];
@@ -94,10 +95,14 @@ void key_thread_entry(void *parameter) {
     }
 
     if (count_beep) {
+#if BUZZER_FEEDBACK_ENABLE
       gpio_set(B11, 1);
+#endif
       count_beep--;
     } else {
+#if BUZZER_FEEDBACK_ENABLE
       gpio_set(B11, 0);
+#endif
     }
     rt_thread_mdelay(scanner_period);
   }

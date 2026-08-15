@@ -1,4 +1,18 @@
 # Changelog
+## 蜂鸣器反馈开关补全: zf_device_key 按键长鸣纳入 BUZZER_FEEDBACK_ENABLE - 2026-08-14
+
+### Changed
+
+- `zf_device_key.c` 的 `key_scan_timer_init` 按键长鸣（直写 `B11` = `BUZZER_PIN`，
+  绕过 buzzer 模块的旧诊断路径）纳入 `BUZZER_FEEDBACK_ENABLE` 编译期门控。
+- 门控后：`BUZZER_FEEDBACK_ENABLE=0` 时该线程不再触碰 `B11`，零运行开销；
+  默认 `1` 行为字节级一致。至此所有蜂鸣器物理输出（buzzer 模块 + key_scan 直写）
+  都尊重双开关体系，两开关都关即真正的物理输出总开关关闭。
+
+### Why
+
+- 补上拆分后唯一遗留的"绕过总开关"的物理输出缝隙（见拆分条目末尾说明）。
+
 ## 蜂鸣器物理输出拆双开关: 莫斯码侧 + 普通反馈侧 - 2026-08-14
 
 ### Changed

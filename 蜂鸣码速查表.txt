@@ -344,6 +344,8 @@
   - 置 BUZZER_MORSE_ENABLE=0: 仅静音莫斯哨兵 (码 0-9 + watchdog 长鸣 + HardFault),
     用于临时调试运动参数免受蜂鸣噪音; 按键反馈 beep 仍响
   - 置 BUZZER_FEEDBACK_ENABLE=0: 仅静音按键/调试短鸣, 莫斯报警不受影响
+  - 额外: zf_device_key.c 的 key_scan_timer_init 按键长鸣直写 B11, 同样受
+    BUZZER_FEEDBACK_ENABLE 编译期门控 (关闭后不再触碰 B11, 不干扰莫斯报警)
   - 门控在 buzzer.c 各函数入口/编译期, 开启时常量分支被消除, 行为字节级一致
 
 
