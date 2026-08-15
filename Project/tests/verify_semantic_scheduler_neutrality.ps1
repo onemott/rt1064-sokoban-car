@@ -299,6 +299,26 @@ if ($bombRouteBody -notmatch
     throw 'Bomb en-route observation execution failure can continue the bomb route.'
 }
 
+$phase1RollStart = $source.IndexOf(
+    '// Semantic recognition and known box progress share this rolling loop.')
+$phase1RollEnd = $source.IndexOf(
+    'PRINT_MSG("Phase 1: Skipped (Classic Mode)',
+    $phase1RollStart)
+if ($phase1RollStart -lt 0 -or $phase1RollEnd -le $phase1RollStart) {
+    throw 'Unable to isolate the Phase 1 recognition loop.'
+}
+$phase1RollBody = $source.Substring(
+    $phase1RollStart,
+    $phase1RollEnd - $phase1RollStart)
+if ($phase1RollBody -notmatch
+        'semantic_find_enroute_observation\(\s*plan\s*,\s*true\s*,\s*&enroute_observation' -or
+    $phase1RollBody -notmatch
+        'plan\s*=\s*enroute_observation' -or
+    $phase1RollBody -notmatch
+        'plan\s*=\s*enroute_observation[\s\S]{0,1200}semantic_observation_equivalent_cost\(plan\)') {
+    throw 'Phase 1 can pass an unverified en-route object before selecting its observation action.'
+}
+
 $bombTaskStart = $source.IndexOf(
     'bool SemanticSolver::execute_bomb_task(')
 $bombTaskEnd = $source.IndexOf(
