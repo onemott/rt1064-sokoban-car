@@ -333,11 +333,18 @@
   - main.c 各按键 buzzer_try_send(N) 走的是 50ms*N 短促 beep, 节奏完全不同
   - 持续循环模式下按键反馈仍能响 (临时打断 1 轮循环后回归)
 
-【摩斯哨兵总开关 — 调试用静音】
-  - buzzer.h: BUZZER_MORSE_ENABLE (默认 1=开)
-  - 置 0 = 静音所有摩斯哨兵 (码 0-9), 用于临时调试运动参数免受蜂鸣噪音
-  - 不影响: 按键反馈 beep (buzzer_try_send) / HardFault 告警 (buzzer_hardfault_bitbang)
-  - 门控在 buzzer.c 两函数入口, 开启时常量分支被消除, 行为字节级一致
+【蜂鸣器物理输出双开关 — 按音频类别独立静音】
+  - buzzer.h:
+      BUZZER_MORSE_ENABLE    = 莫斯码/报警侧 (默认 1=开): 码 0-9 一次性/持续循环、
+                                omvmap watchdog 持续长鸣、HardFault GPIO bitbang
+      BUZZER_FEEDBACK_ENABLE = 普通反馈侧 (默认 1=开): buzzer_try_send 短鸣
+                                (按键/调试动作/普通成功/警告反馈, 50ms*N)
+  - 任一开关为 1 都创建 buzzer 播放线程; 两个都置 0 = 真正的物理输出总开关关闭,
+    所有蜂鸣输出完全静音且不创建播放线程
+  - 置 BUZZER_MORSE_ENABLE=0: 仅静音莫斯哨兵 (码 0-9 + watchdog 长鸣 + HardFault),
+    用于临时调试运动参数免受蜂鸣噪音; 按键反馈 beep 仍响
+  - 置 BUZZER_FEEDBACK_ENABLE=0: 仅静音按键/调试短鸣, 莫斯报警不受影响
+  - 门控在 buzzer.c 各函数入口/编译期, 开启时常量分支被消除, 行为字节级一致
 
 
 ================================================================================

@@ -1,4 +1,26 @@
 # Changelog
+## 蜂鸣器物理输出拆双开关: 莫斯码侧 + 普通反馈侧 - 2026-08-14
+
+### Changed
+
+- 蜂鸣器物理输出总开关 `BUZZER_MORSE_ENABLE` 拆为两个按音频类别独立的开关
+  （`buzzer.h`，默认均 `1`）：
+  - `BUZZER_MORSE_ENABLE` = 莫斯码/报警侧：码 0-9 一次性/持续循环播报、omvmap
+    watchdog 持续长鸣、HardFault GPIO bitbang。
+  - `BUZZER_FEEDBACK_ENABLE`（新增）= 普通反馈侧：`buzzer_try_send` 短鸣
+    （按键、调试动作、普通成功/警告反馈, 50ms*N）。
+- 播放线程创建条件改为 `BUZZER_MORSE_ENABLE != 0 || BUZZER_FEEDBACK_ENABLE != 0`：
+  只有两个开关都为 0（真正的物理输出总开关关闭）才不创建 `buzzer` 线程并保持
+  GPIO 为低。故障计数、状态快照、日志、IPS200PRO 报警详情和 clear/get 查询不受影响。
+- 默认配置（双 1）编译行为与改动前字节级一致；`MOVE_ARRIVE_BEEP_ENABLED` /
+  `MODEL_REQ_BEEP_ENABLED` 等逐调用点调试短鸣现在同时受 `BUZZER_FEEDBACK_ENABLE`
+  编译剔除约束（原先受 `BUZZER_MORSE_ENABLE` 约束）。
+
+### Why
+
+- 链路语义按音频类别区分：只想静音莫斯报警（调试运动参数）时应保留按键/到位
+  短鸣；只想静音普通反馈时莫斯报警应保留。原来单一总开关无法做到这一点。
+
 ## 速度环 PID 换推荐保守值 + Page13 反馈单位标签 - 2026-08-14 ❗EXCEPTION❗
 
 ### Changed

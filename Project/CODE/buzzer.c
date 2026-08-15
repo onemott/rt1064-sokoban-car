@@ -319,7 +319,7 @@ static void buzzer_wakeup(void)
 }
 
 void buzzer_try_send(int beep_count) {
-#if BUZZER_MORSE_ENABLE
+#if BUZZER_FEEDBACK_ENABLE
     if (buzzer_mailbox != RT_NULL) {
         rt_mb_send(buzzer_mailbox, beep_count);
     }
@@ -648,11 +648,13 @@ void buzzer_entry(void *parameter) {
 }
 
 void buzzer_init(void) {
-#if BUZZER_MORSE_ENABLE
+/* 物理输出总开关 = 莫斯码/报警侧 或 普通反馈侧 任一开启 (见 buzzer.h)。
+ * 两个开关都关时, 不创建播放线程并保持 GPIO 为低 = 完全静音。 */
+#if (BUZZER_MORSE_ENABLE != 0) || (BUZZER_FEEDBACK_ENABLE != 0)
     rt_thread_t tid = RT_NULL;
 #endif
 
-#if BUZZER_MORSE_ENABLE
+#if (BUZZER_MORSE_ENABLE != 0) || (BUZZER_FEEDBACK_ENABLE != 0)
     if (rt_thread_find("buzzer") != RT_NULL) {
         return;
     }
@@ -667,7 +669,7 @@ void buzzer_init(void) {
         return;
     }
 
-#if BUZZER_MORSE_ENABLE
+#if (BUZZER_MORSE_ENABLE != 0) || (BUZZER_FEEDBACK_ENABLE != 0)
     /* stack 2048 -> 3072: 持续循环 + 多分支播放需更多栈余量 */
     tid = rt_thread_create("buzzer", buzzer_entry, RT_NULL, 3072, 12, 2);
 
@@ -675,7 +677,8 @@ void buzzer_init(void) {
         rt_thread_startup(tid);
     }
 #else
-    /* 保留 mailbox 兼容历史直接 rt_mb_send 调用，但不创建播放线程。 */
+    /* 两个开关都关闭 (物理输出总开关关闭): 保留 mailbox 兼容历史直接
+     * rt_mb_send 调用，但不创建播放线程, 并确保 GPIO 为低。 */
     gpio_set(BUZZER_PIN, 0);
 #endif
 }
