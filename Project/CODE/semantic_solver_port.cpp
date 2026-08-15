@@ -20921,6 +20921,27 @@ void SemanticSolver::solve_impl() {
                 break;
             }
 
+            ObservationPlan enroute_observation;
+            int enroute_path_index = -1;
+            int enroute_near_dist = -1;
+            if (semantic_find_enroute_observation(plan,
+                                                  true,
+                                                  &enroute_observation,
+                                                  &enroute_path_index,
+                                                  &enroute_near_dist) &&
+                enroute_observation.path_cost < plan.path_cost) {
+                SDBG_LOG("[OBS-P1] enroute override type=%s idx=%d observe=(%d,%d) original_idx=%d path_idx=%d near=%d\n",
+                         observation_plan_type_name(
+                             enroute_observation.type == ObservationTargetType::BOX),
+                         enroute_observation.index,
+                         enroute_observation.observe_pos.x + 1,
+                         enroute_observation.observe_pos.y + 1,
+                         plan.index,
+                         enroute_path_index,
+                         enroute_near_dist);
+                plan = enroute_observation;
+            }
+
             const int observation_action_distance = plan.reachable
                 ? semantic_observation_equivalent_cost(plan)
                 : CLASSIC_INF_COST;
