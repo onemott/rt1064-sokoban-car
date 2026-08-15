@@ -2260,14 +2260,14 @@
               <FilePath>..\CODE\motion_model.c</FilePath>
             </File>
             <File>
-              <FileName>motion_s_curve.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\CODE\motion_s_curve.c</FilePath>
-            </File>
-            <File>
               <FileName>motion_model.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\CODE\motion_model.h</FilePath>
+            </File>
+            <File>
+              <FileName>motion_s_curve.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\CODE\motion_s_curve.c</FilePath>
             </File>
             <File>
               <FileName>motion_s_curve.h</FileName>

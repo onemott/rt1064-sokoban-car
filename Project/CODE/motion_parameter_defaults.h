@@ -241,24 +241,24 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
 #define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG1           (0.5f)
 #define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG2           (0.5f)
 
-#define DUCT_BODY_FWD_CORRECTION_SEG0                    (0.965354211474)
-#define DUCT_BODY_FWD_CORRECTION_SEG1                    (0.97100261354292625)
-#define DUCT_BODY_FWD_CORRECTION_SEG2                    (0.9771249503244075)
-
-#define DUCT_BODY_BACK_CORRECTION_SEG0                   (0.96928506042018984)
-#define DUCT_BODY_BACK_CORRECTION_SEG1                   (0.97415583961828125)
-#define DUCT_BODY_BACK_CORRECTION_SEG2                   (0.969285060420)
-
-#define DUCT_BODY_LEFT_CORRECTION_SEG0                   (0.8925783460628203125)
-#define DUCT_BODY_LEFT_CORRECTION_SEG1                   (0.89910940713157265625)
-#define DUCT_BODY_LEFT_CORRECTION_SEG2                   (0.887135795172193359375)
-
-#define DUCT_BODY_RIGHT_CORRECTION_SEG0                  (0.876446116737035058)
-#define DUCT_BODY_RIGHT_CORRECTION_SEG1                  (0.895305166701524618075)
-#define DUCT_BODY_RIGHT_CORRECTION_SEG2                  (0.88329497544089440978375)
+#define DUCT_BODY_FWD_CORRECTION_SEG0                 (0.9748755075)//(0.965354211474)
+#define DUCT_BODY_FWD_CORRECTION_SEG1                 (0.9748755075)//(0.97100261354292625)
+#define DUCT_BODY_FWD_CORRECTION_SEG2                 (0.9748755075)//(0.9771249503244075)
+													  //
+#define DUCT_BODY_BACK_CORRECTION_SEG0                 (0.97482425)//(0.96928506042018984)
+#define DUCT_BODY_BACK_CORRECTION_SEG1                 (0.97482425)//(0.97415583961828125)
+#define DUCT_BODY_BACK_CORRECTION_SEG2                 (0.97482425)//(0.969285060420)
+													  //
+#define DUCT_BODY_LEFT_CORRECTION_SEG0                (0.879745753361347)//(0.8925783460628203125)
+#define DUCT_BODY_LEFT_CORRECTION_SEG1                (0.879745753361347)//(0.89910940713157265625)
+#define DUCT_BODY_LEFT_CORRECTION_SEG2                (0.879745753361347)//(0.887135795172193359375)
+													  //
+#define DUCT_BODY_RIGHT_CORRECTION_SEG0               (0.873898909439345)//(0.876446116737035058)
+#define DUCT_BODY_RIGHT_CORRECTION_SEG1               (0.873898909439345)//(0.895305166701524618075)
+#define DUCT_BODY_RIGHT_CORRECTION_SEG2               (0.873898909439345)//(0.88329497544089440978375)
 
 /* HOLD angle loop defaults. */
-#define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.585f)
+#define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.625f)
 #define DUCT_ANGLE_PID_HOLD_KI_DEFAULT                   (0.0f)
 #define DUCT_ANGLE_PID_HOLD_KD_DEFAULT                   (1.2f)
 #define DUCT_ANGLE_PID_HOLD_MAXI_DEFAULT                 (0.0f)
@@ -283,7 +283,7 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
 
 /* Position loop defaults. */
 #define DUCT_POS_KP_DEFAULT                              (-0.35f)
-#define DUCT_POS_KD_DEFAULT                              (-0.03f)
+#define DUCT_POS_KD_DEFAULT                              (-0.06f)
 #define DUCT_POS_KD_SHORT_DEFAULT                        (-0.01f)
 #define DUCT_POS_PROFILE_FF_GAIN_DEFAULT                 (0.40f)
 /* [overshoot 2026-08-10] 死区 0.707 -> 0.35 (用户给定值, ❗EXCEPTION❗)，见 NORMAL 同注释。 */
@@ -323,9 +323,9 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
 {                                                                       \
     { {1.0f, 5.0f, 3.5f, 0.0f, JERK_ACC(1.0f, 5.0f), 1.5*JERK_DEC(1.0f, 3.5f)}, \
       {1.0f, 4.2f, 3.2f, 0.0f, JERK_ACC(1.0f, 4.2f), 1.0*JERK_DEC(1.0f, 3.2f)} },  /* SEG0 (0-50cm): FWD_BACK, LATERAL */ \
-    { {2.0f, 6.0f, 4.5f, 0.0f, JERK_ACC(2.0f, 6.0f), 1.5*JERK_DEC(2.0f, 4.5f)}, \
+    { {2.0f, 5.5f, 4.5f, 0.0f, JERK_ACC(2.0f, 5.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
       {2.0f, 4.2f, 3.2f, 0.0f, JERK_ACC(2.0f, 4.2f), 1.0*JERK_DEC(2.0f, 3.2f)} },  /* SEG1 (50-100cm): FWD_BACK, LATERAL */ \
-    { {2.0f, 6.0f, 4.5f, 0.0f, JERK_ACC(2.0f, 6.0f), 1.5*JERK_DEC(2.0f, 4.5f)}, \
+    { {2.0f, 5.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 5.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
       {2.0f, 4.2f, 3.2f, 0.0f, JERK_ACC(2.0f, 4.2f), 1.0*JERK_DEC(2.0f, 3.2f)} }   /* SEG2 (>100cm): FWD_BACK, LATERAL */ \
 }
 

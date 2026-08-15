@@ -190,7 +190,7 @@
 #ifdef VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS
 #error "VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS  (4u)
+#define VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS  (3u)
 
 #if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED && \
     (VIS_GUIDE_MAX_CONSECUTIVE_ODOM_SEGMENTS < 1u)
@@ -480,6 +480,23 @@
 
 #if (VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED != 0) && (VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED != 1)
 #error "VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 接收到有效地图蜂鸣提示总开关 (调试用, 临时)。
+ *   0 = 编译删除: 收到并接受有效地图时不响蜂鸣, 零运行开销。
+ *   1 = 发车交接接受有效地图 (start_zone_handoff_accept_valid_map_payload, 即
+ *       UART8 收到稳定真实地图并通过防抖后) 时 buzzer_try_send(1) 响一声,
+ *       用于板上听声确认"确实拿到图了"。
+ *
+ * 这是结构性代码路径开关, 不是调参入口。正式比赛可置 0, 关闭后编译剔除。
+ */
+#ifdef VALID_MAP_BEEP_ENABLED
+#error "VALID_MAP_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VALID_MAP_BEEP_ENABLED  (0)
+
+#if (VALID_MAP_BEEP_ENABLED != 0) && (VALID_MAP_BEEP_ENABLED != 1)
+#error "VALID_MAP_BEEP_ENABLED 只支持 0 或 1。"
 #endif
 
 /* 到位穿越过冲总开关。

@@ -1,4 +1,18 @@
 # Changelog
+## 新增 VALID_MAP_BEEP_ENABLED 收到有效地图蜂鸣提示开关 - 2026-08-16
+
+### Added
+
+- `project_compile_switches.h` 新增 `VALID_MAP_BEEP_ENABLED` (默认 0): 发车交接接受有效
+  地图 (`start_zone_handoff_accept_valid_map_payload`) 时 `buzzer_try_send(1)` 响一声,
+  用于板上听声确认"确实拿到图了"; 置 0 编译剔除 (零运行开销)。
+- 与既有 `MODEL_REQ_BEEP_ENABLED` / `MOVE_ARRIVE_BEEP_ENABLED` /
+  `VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED` 同构, 不新增任何参数或日志门控。
+
+### Why
+
+- 比赛现场无声确认小车是否真正收到有效地图, 增加一个临时调试开关。
+
 ## 设定值偏置链改造为对角线轮速增益 (主 LF+RB / 副 RF+LB) - 2026-08-16
 
 ### Changed
