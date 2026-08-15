@@ -85,6 +85,12 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 
 ## 4. 工作约定(跟用户合作的默认)
 
+- **一切以当前代码为准，严禁以注释为依据推理/下结论 (2026-08-16 用户明确规则)**:
+  - 注释、文档、旧提交、旧文件位置都可能过时或与实际编译不一致，**一律不得**作为"当前生效行为/周期/数值/开关/调用链"的依据
+  - 任何关于"当前生效值 / 控制周期 / 开关是否打开 / 某条链路是否起作用"的结论，必须追溯到**当前工作区实际代码**（唯一真源头文件 + 实际 PIT/中断配置 + 实际调用链），并给出 `文件:行号`
+  - 典型反例: `isr.c`/`speed_control.c` 注释写"5ms 内环",实际 `motion_model.h` `CONTROL_LOOP_PERIOD_MS=2`(2ms)、`CONTROL_LOOP_DT=0.002f`、`ANGLE_PID_LOOP_DT/PID_dT` 都跟随 2ms
+  - 自检: 提到周期/数值/开关前，先 `rg -n` 当前工作区的 `motion_parameter_defaults.h` / `project_compile_switches.h` / `motion_model.h` / `speed_control.c` / `isr.c` 等，再核对实际 PIT 与 ISR 配置；**不得**引用旧注释、旧提交或旧仓库路径
+
 - **不动底盘**:碳纤维**只能加在底板上面**,不能替换
 - **C++ 路径在 RT1064 / RT-Thread 上跑**(ARMCC / Keil MDK),用户在板子上手动测
 - **测试边界**:agent **不生成/不跑** 任何车上脚本/仿真;用户在板子测 + 贴串口日志
@@ -171,14 +177,20 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 correction/直线偏置和四向四轮速度 PID/bias/FF/CC/static FF；全部在同一头文件按
 NORMAL、DUCT 分区，末尾 active alias 由 `MOTION_PARAMETER_VARIANT` 编译期选择。
 
--> **[speed-pid-seg 2026-08-14] 四向四轮速度 PID / setpoint bias / static FF PWM
-三表已扩展为 `[direction][segment][wheel]`**，SEG 与 body bias/correction **同一种
+-> **[speed-pid-seg 2026-08-14] 四向四轮速度 PID / static FF PWM 两表已扩展为
+`[direction][segment][wheel]`**（setpoint bias 后改为 `[direction][segment]` 对角线增益, 见下），SEG 与 body bias/correction **同一种
 分段**（SEG0=0-50cm / SEG1=50-100cm / SEG2=>100cm，`BODY_COMP_SEGMENT_*`），运行期
 段号复用 `g_body_comp_segment`（段初按本段总距离锁存），2ms 速度环按 (方向, 段) 任一
 变化懒加载软切。默认三段 = 原单段值逐字复制（零回归）；按段差异化只改
 `motion_parameter_defaults.h` 对应段字面值。PWA/menu 写入无段通道，经
 `speed_pid_params_broadcast`/`speed_setpoint_bias_broadcast` 广播全部段；读数走
 `speed_pid_segment_current()`。`speed_pid_apply_direction(dir)` 保留为兼容包装。
+
+-> **[speed-bias-diag-gain 2026-08-16] 设定值偏置链已改造为对角线轮速增益**：
+表 `g_speed_setpoint_bias_dir[dir][seg]` 每项 = 主对角线(LF+RB) 相对副对角线(RF+LB)
+的轮速比(无量纲, 默认 1.0 = 零回归)；2ms 速度环零和重分配(主对角线 +Δ/副对角线 -Δ,
+Δ=(gain-1)*平均|轮速|), 4 轮总轮速和与旋转不变, 只注入正交轴分量抵消对角线摩擦
+不对称漂移, 不改变目标前进距离。PWA combo 0-3 ch4 = dGain(原 bLF/bRF/bLB/bRB 并入)。
 
 → Keil 工程只保留 `nor_sdram_zf_dtcm_v6`；旧 v5 与复制的 DUCT target 均已删除。
 NORMAL/DUCT 不再各占一个 target，只允许在 `project_compile_switches.h` 手动修改
@@ -259,8 +271,8 @@ Keil target define、旧注释、旧提交或 `motion_model.h/.c` 的历史位�
   `0.50/0/2.0/0/1.5/0`; TURN defaults are `0.15/0/0.25/0/4.0/0.20`; TURN Fine
   defaults are `0.20/0.0005/0.40/0.5/3.0`.
 - Position profile feedforward is `0.20` for both parameter variants. All four
-  body straight-direction angle biases are zero in both variants, all wheel
-  setpoint-bias table entries are zero, and `SPEED_SETPOINT_BIAS_ENABLED=0`.
+  body straight-direction angle biases are zero in both variants, all diagonal
+  wheel-speed gain entries are `1.0`, and `SPEED_SETPOINT_BIAS_ENABLED=0`.
 - PWA keeps its physical cadence: 2ms sampling into a 20-slot ring, 20ms
   parameter polling/sending, and 500ms send-failure backoff.
 - M feedback no longer has a separate multi-cycle window: low speed remains T,

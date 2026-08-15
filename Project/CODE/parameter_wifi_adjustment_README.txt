@@ -176,10 +176,12 @@
      - wheel 轮:   0=LF左前, 1=RF右前, 2=LB左后, 3=RB右后
      - 每组: kp / ki / kd / max_out
 
-  2. 轮间偏置: g_speed_setpoint_bias_dir[dir][seg][wheel]
-     - 同上维度, 治摩擦力不对称直行漂移 (单轮 PID 修不掉的力矩差)
-     - 语义: 按当前轮目标方向调幅值, bias>0 表示沿目标转向多给一点速度,
-       bias<0 表示少给一点速度; ref_target=0 时不注入
+  2. 对角线轮速增益: g_speed_setpoint_bias_dir[dir][seg]  (无量纲)
+     - dir/seg 同上维度, 每项 = 主对角线(LF+RB) 相对副对角线(RF+LB) 的轮速比,
+       治两对角线摩擦不对称造成的横向/纵向漂移 (单轮 PID 修不掉的力矩差)
+     - 语义: 零和重分配, 主对角线沿目标转向 +delta / 副对角线 -delta,
+       delta=(gain-1)*平均|轮速|; 4 轮总轮速和与旋转不变, 不改变目标前进距离;
+       gain>1 主对角线略快, gain<1 主对角线略慢; ref_target=0 时不注入
 
   3. 运动 profile: g_profile_grid[seg][axis]
      - seg 距离段: 0=SEG0(0-50cm), 1=SEG1(50-100cm), 2=SEG2(>100cm) (与 body bias/correction、速度 PID 同一种分段, 不再按动作类型分档)
@@ -202,23 +204,24 @@
 
 七、30 个 Combo 参数映射表 (详细)
 
-  ---- Combo 0-3: 4 向方向档 PID + 轮间偏置 ----
-  Combo 0 = FWD PID+bias  (前进)
-  Combo 1 = BWD PID+bias  (后退)
-  Combo 2 = LEFT PID+bias (左移)
-  Combo 3 = RIGHT PID+bias(右移)
+  ---- Combo 0-3: 4 向方向档 PID + 对角线轮速增益 ----
+  Combo 0 = FWD PID+diag-gain  (前进)
+  Combo 1 = BWD PID+diag-gain  (后退)
+  Combo 2 = LEFT PID+diag-gain (左移)
+  Combo 3 = RIGHT PID+diag-gain(右移)
 
     ch1 = kp    (4 轮同步写, speed_pid_params_broadcast 广播到全部距离段)
     ch2 = ki    (4 轮同步写, 同上广播)
     ch3 = kd    (4 轮同步写, 同上广播)
-    ch4 = bLF   (speed_setpoint_bias_broadcast 广播 g_speed_setpoint_bias_dir[dir][seg][0])
-    ch5 = bRF   (同上, [dir][seg][1])
-    ch6 = bLB   (同上, [dir][seg][2])
-    ch7 = bRB   (同上, [dir][seg][3])
+    ch4 = dGain (对角线轮速增益, speed_setpoint_bias_broadcast 广播 g_speed_setpoint_bias_dir[dir][seg])
+    ch5 = (rsv) (原 bRF 已并入对角线增益)
+    ch6 = (rsv) (原 bLB 已并入对角线增益)
+    ch7 = (rsv) (原 bRB 已并入对角线增益)
     注: 写入后调 speed_pid_apply_direction() 立即生效 (段取 speed_pid_segment_current());
         PWA 无段选择通道, 写入广播到全部 3 个距离段 -> 任意段切换后调参值仍生效,
         分段差异化数值只在 motion_parameter_defaults.h 按段改;
-        bias 按目标符号注入 effective_target, 正值=该轮目标幅值增大, 负值=目标幅值减小
+        增益按目标符号零和注入 effective_target: 主对角线 +delta / 副对角线 -delta,
+        默认 1.0 = 主/副对角线同速 (零回归)
 
   ---- Combo 4: max_out 4 向 + start_zone ----
   标题: max_out+发车
@@ -427,7 +430,7 @@
 
   操作示例:
     - 调前进 PID:  通道 7 发 0 (选 combo 0) → 通道 0/1/2 调 kp/ki/kd
-    - 调左移偏置:  通道 7 发 2 (选 combo 2) → 通道 3-6 调 bLF/bRF/bLB/bRB
+    - 调左移对角线增益: 通道 7 发 2 (选 combo 2) → 通道 3 调 dGain (主/副对角线轮速比)
     - 调 SEG0 档 profile: 通道 7 发 5 (选 combo 5) → 通道 0-2 调 FWD_BACK, 通道 3-5 调 LATERAL
     - 调 SEG1 档 profile:   通道 7 发 6 (选 combo 6) → 通道 0-2 调 FWD_BACK, 通道 3-5 调 LATERAL
     - 调 SEG0 档 jerk:   通道 7 发 27 → 通道 0/1 调 FWD_BACK j_acc/j_dec,

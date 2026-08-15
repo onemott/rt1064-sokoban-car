@@ -41,7 +41,8 @@ ALIGN(RT_ALIGN_SIZE)
  *     - Kp 项 (Δe)       : 物理 = 脉冲 / S
  *     - Ki 项 (e·dt)     : 物理 = 脉冲 / (S·dt)
  *     - Kd 项 (Δ²e / dt) : 物理 = 脉冲 · dt / S
- *   FF 增益(/S)、bias/加速度上限/死区/阶跃幅值(×S) 同理按物理量纲换算。
+ *   FF 增益(/S)、加速度上限/死区/阶跃幅值(×S) 同理按物理量纲换算。
+ *   (对角线轮速增益无量纲, 无需换算。)
  *   PULSE 域下各 scale 恒为 1.0，行为与历史完全一致。
  * ========================================================================== */
 #if SPEED_LOOP_DOMAIN == SPEED_LOOP_DOMAIN_RAD_S
@@ -50,7 +51,6 @@ ALIGN(RT_ALIGN_SIZE)
 #define SPEED_KI_GAIN_SCALE   (1.0f / (SPEED_LOOP_PULSE_TO_WHEEL_RAD * SPEED_LOOP_DT_SEC))
 #define SPEED_KD_GAIN_SCALE   (SPEED_LOOP_DT_SEC / SPEED_LOOP_PULSE_TO_WHEEL_RAD)
 #define SPEED_FF_GAIN_SCALE   (1.0f / SPEED_LOOP_PULSE_TO_WHEEL_RAD)
-#define SPEED_BIAS_SCALE      (SPEED_LOOP_PULSE_TO_WHEEL_RAD)
 #define SPEED_ACCEL_CAP_SCALE (SPEED_LOOP_PULSE_TO_WHEEL_RAD)
 #define SPEED_DEADBAND_SCALE  (SPEED_LOOP_PULSE_TO_WHEEL_RAD)
 #define SPEED_STEP_SCALE      (SPEED_LOOP_PULSE_TO_WHEEL_RAD)
@@ -60,7 +60,6 @@ ALIGN(RT_ALIGN_SIZE)
 #define SPEED_KI_GAIN_SCALE   (1.0f)
 #define SPEED_KD_GAIN_SCALE   (1.0f)
 #define SPEED_FF_GAIN_SCALE   (1.0f)
-#define SPEED_BIAS_SCALE      (1.0f)
 #define SPEED_ACCEL_CAP_SCALE (1.0f)
 #define SPEED_DEADBAND_SCALE  (1.0f)
 #define SPEED_STEP_SCALE      (1.0f)
@@ -97,31 +96,34 @@ ALIGN(RT_ALIGN_SIZE)
  *   关闭: 把这个宏改成一个大于任何合理 |body_vy| 的值, 或 SPEED_CC_ENABLED=0 都行. */
 #define SPEED_CC_DISABLE_STRAIGHT_THRESH (0.10f)
 
-/* 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置 (开环 feedforward bias).
- *   动机: 单轮速度环 PID 即便调到理想, 也只能让 4 轮"转速"一致; 摩擦力轮间差异
- *   使等转速下出力不均 → 直线 (如 3m 前进) 产生横向漂移. 本偏置按当前方向档
- *   给每个轮子的设定值按目标转向独立调幅值 (脉冲/2ms), 让 4 轮"转速"人为错开以
- *   平衡出力, 补 PID 闭环修不掉的力矩不对称.
- *   与 CC (闭环反馈同步锚) 正交: CC 修动态同步, 本偏置修静态摩擦偏置.
+/* [speed-bias-diag-gain] 方向档对角线轮速增益 (开环 feedforward).
+ *   动机: 单轮速度环 PID 即便调到理想, 也只能让 4 轮"转速"一致; 麦轮两对角线
+ *   (LF-RB 主对角线 / RF-LB 副对角线) 的摩擦/齿比差异使等转速下出力不均 →
+ *   直行产生横向漂移、平移产生纵向漂移. 本增益按当前方向档/距离段, 给主对角线
+ *   相对副对角线一个轮速比 (无量纲), 让两对角线"转速"人为错开以平衡出力.
  *
- *   注入点: PID_thread_entry_1 的 FF/CC 块,
- *           effective_target += sign(ref_target) * dir_bias.
- *   默认 4×4 全 0 → 字节级零回归. 烧板后按方向/按轮手动给定非零值生效.
+ *   与 CC (闭环反馈同步锚) 正交: CC 修对角线对内动态同步, 本增益修对角线间静态偏置.
  *
- *   三重门 (任一不满足 bias=0):
+ *   注入点: PID_thread_entry_1 的 FF/CC 块, 零和重分配:
+ *     main_diag (LF/RB): effective_target += sign(ref_target) * delta;
+ *     sec_diag  (RF/LB): effective_target -= sign(ref_target) * delta;
+ *     delta = (gain - 1.0) * (|t0|+|t1|+|t2|+|t3|)/4.
+ *   零和保证 4 轮总轮速和与旋转(ω)不变 → 不改变目标前进距离; 只注入正交轴分量
+ *   抵消对角线不对称造成的横向/纵向漂移. 默认全 1.0 → 字节级零回归.
+ *
+ *   三重门 (任一不满足 gain=1.0):
  *     1) SPEED_SETPOINT_BIAS_ENABLED 总开关 (紧急逃生置 0);
  *     2) tuning_active (PID 调参模式) 下绕开, 避免污染单轮辨识;
  *     3) 车身运动门: |vx|+|vy| >= SPEED_BIAS_GATE_THRESH 才注入.
- *        停车 / 原地旋转 (纯 omega) 时车身平移速度=0 → bias 关 → 防爬行、
- *        防干扰角度环保持. 直行/平移时车身在动 → bias 开.
+ *        停车 / 原地旋转 (纯 omega) 时车身平移速度=0 → 关 → 防爬行、
+ *        防干扰角度环保持. 直行/平移时车身在动 → 开.
  *
- *   符号约定: bias 是"目标幅值偏置", 不是带符号零点偏置:
- *     - ref_target > 0: effective_target += bias;
- *     - ref_target < 0: effective_target -= bias;
- *     - ref_target = 0: 不注入 bias.
- *   故 bias>0 表示该轮沿当前目标转向多给一点速度, bias<0 表示少给一点速度.
- *   调参靠观察: 直线跑偏方向 → 给偏慢/欠力轮加正 bias, 或给偏快/过力轮加负 bias. */
-#define SPEED_SETPOINT_BIAS_ENABLED  (0)       /* All direction setpoint biases disabled. */
+ *   符号约定: gain 是"主/副对角线轮速比", 沿各轮目标转向注入:
+ *     gain>1 → 主对角线沿目标转向多给, 副对角线少给 (主略快);
+ *     gain<1 → 主对角线少给, 副对角线多给 (主略慢);
+ *     ref_target=0 → 不注入.
+ *   调参靠观察: 直行/平移跑偏方向 → 微调对应方向档 gain (1.0 附近, 如 0.95~1.05). */
+#define SPEED_SETPOINT_BIAS_ENABLED  (0)       /* All direction setpoint diagonal gains disabled (gain=1.0). */
 #define SPEED_BIAS_GATE_THRESH       (0.05f)   /* 车身平移速度 L1 范数门限 (m/s), 低于此视为停车/纯旋转 */
 
 /* 2026-07-13 [speed-static-ff] 逐方向、逐轮静摩擦 PWM 前馈.
@@ -176,13 +178,14 @@ float speed_max_out = 4000.0f; /* Conservative PWM output limit. */
  *         g_body_comp_segment) 把对应行装进 4 个 PID 结构体;
  *         speed_pid_get_params 返回当前生效 (方向,段) 行 (供 pid_tuning
  *         snapshot 显示). */
-/* 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置表 [direction][segment][wheel].
- *   wheel 顺序: LF/RF/LB/RB. direction 用 SPEED_PID_DIR_* (motion_model.h).
- *   Unit: pulse/2ms (same frame as PID Target). Default 4x3x4 zeros.
+/* [speed-bias-diag-gain] 方向档对角线轮速增益表 [direction][segment].
+ *   direction 用 SPEED_PID_DIR_* (motion_model.h), 每项 = 主对角线(LF+RB)
+ *   相对副对角线(RF+LB)的轮速比 (无量纲), 默认 4x3 全 1.0 = 零回归.
  *   消费: PID_thread_entry_1 FF/CC 块按 (s_speed_pid_dir_applied,
- *         s_speed_pid_seg_applied) 取行, 叠加进 effective_target.
+ *         s_speed_pid_seg_applied) 取该 (方向,段) 增益, 零和重分配进 effective_target
+ *         (主对角线 +Δ / 副对角线 -Δ, Δ=(gain-1)*平均|轮速|; 总轮速和与旋转不变).
  *         三重门 (总开关/调参绕开/车身运动门) 见顶部宏注释.
- *   调参: 烧板后改唯一配置头对应方向/距离段的 4 个值重编译即生效.
+ *   调参: 烧板后改唯一配置头对应方向/距离段的增益值重编译即生效.
  *
  * 2026-07-13 [speed-static-ff] 静摩擦 PWM 前馈表 [direction][segment][wheel].
  *   行: FORWARD/BACKWARD/LEFT/RIGHT；中段: SEG0/1/2；列: LF/RF/LB/RB；单位: PWM。
@@ -197,7 +200,7 @@ SpeedPidParams g_speed_pid_params_dir[SPEED_PID_DIR_COUNT][BODY_COMP_SEGMENT_COU
     MOTION_ACTIVE_SPEED_PID_PARAMS_INITIALIZER;
 float g_speed_ff_gain = MOTION_ACTIVE_SPEED_FF_GAIN;
 float g_speed_cc_gain = MOTION_ACTIVE_SPEED_CC_GAIN;
-float g_speed_setpoint_bias_dir[SPEED_PID_DIR_COUNT][BODY_COMP_SEGMENT_COUNT][4] =
+float g_speed_setpoint_bias_dir[SPEED_PID_DIR_COUNT][BODY_COMP_SEGMENT_COUNT] =
     MOTION_ACTIVE_SPEED_SETPOINT_BIAS_INITIALIZER;
 float g_speed_static_ff_pwm[SPEED_PID_DIR_COUNT][BODY_COMP_SEGMENT_COUNT][4] =
     MOTION_ACTIVE_SPEED_STATIC_FF_PWM_INITIALIZER;
@@ -443,14 +446,14 @@ void speed_pid_params_broadcast(int dir, int wheel, int field, float val)
     }
 }
 
-/* 同上, bias 表广播: 把 (dir, wheel) 的偏置写到全部距离段. */
-void speed_setpoint_bias_broadcast(int dir, int wheel, float val)
+/* 同上, 对角线增益表广播: 把 (dir) 的增益写到全部距离段. */
+void speed_setpoint_bias_broadcast(int dir, float val)
 {
-    if (dir < 0 || dir >= SPEED_PID_DIR_COUNT || wheel < 0 || wheel >= 4) {
+    if (dir < 0 || dir >= SPEED_PID_DIR_COUNT) {
         return;
     }
     for (int seg = 0; seg < BODY_COMP_SEGMENT_COUNT; seg++) {
-        g_speed_setpoint_bias_dir[dir][seg][wheel] = val;
+        g_speed_setpoint_bias_dir[dir][seg] = val;
     }
 }
 
@@ -950,6 +953,17 @@ void PID_thread_entry_1(void *arg) {
          *   w=2 LB → diag2   w=3 RB → diag1 */
         const float diag_avg[4] = {diag1_avg, diag2_avg, diag2_avg, diag1_avg};
 
+        /* [speed-bias-diag-gain] 对角线轮速增益: 本 (方向,段) 的主对角线(LF+RB)
+         *   相对副对角线(RF+LB) 的轮速比, 无量纲. 默认 1.0 = 零行为变化; 三重门关时
+         *   也回 1.0. delta 零和重分配: 主对角线沿目标转向 +delta, 副对角线 -delta,
+         *   delta = (gain-1)*平均|轮速| → 4 轮总轮速和与旋转(ω)不变, 只注入正交轴
+         *   分量抵消对角线摩擦不对称造成的横向/纵向漂移 (不改变目标前进距离). */
+        const float ref_mag_avg = 0.25f * (fabsf(ref_target[0]) + fabsf(ref_target[1])
+                                         + fabsf(ref_target[2]) + fabsf(ref_target[3]));
+        const float diag_gain  = bias_enabled_eff ? g_speed_setpoint_bias_dir[bias_dir][bias_seg]
+                                                  : 1.0f;
+        const float diag_delta = (diag_gain - 1.0f) * ref_mag_avg;
+
         /* 2. 逐轮：算 effective_target → 调 PID → 合成前馈 PWM → 限幅 → 恢复 Target 字段 */
         for (int w = 0; w < 4; w++) {
             /* 目标加速度前馈量 = (本拍 Target - 上拍 Target) / 控制周期
@@ -965,13 +979,13 @@ void PID_thread_entry_1(void *arg) {
             if (ref_accel < -ref_accel_cap) ref_accel = -ref_accel_cap;
             /* 对角线 CC 项 (v3):本轮"我"与所属对角线对均值的差,乘以耦合系数注入误差 */
             const float err_offset = cc_gain_eff * (diag_avg[w] - (float)feedbacks[w]);
-            /* 方向档设定值偏置 (开环 feedforward bias): 按当前目标符号调目标幅值,
-             * 平衡轮间摩擦力矩差 (PID 闭环修不掉的静态出力不对称). 默认表全 0 / 门关时
-             * mag_bias=0, effective_target 与原逻辑字节级一致 (零回归). */
-            const float dir_bias = bias_enabled_eff ? (g_speed_setpoint_bias_dir[bias_dir][bias_seg][w] * SPEED_BIAS_SCALE) : 0.0f;
-            const float mag_bias = (ref_target[w] > 0.0f) ? dir_bias :
-                                   ((ref_target[w] < 0.0f) ? -dir_bias : 0.0f);
-            /* effective_target = 原 Target + 耦合偏移 + 方向档幅值偏置, PID 内部 Error = effective_target - Measured */
+            /* 对角线归属: w=0 LF / w=3 RB 属主对角线(+1), w=1 RF / w=2 LB 属副对角线(-1).
+             * 零和重分配沿目标转向注入: 主对角线 +delta, 副对角线 -delta. 默认 gain=1.0 /
+             * 门关时 delta=0 → mag_bias=0, effective_target 与原逻辑字节级一致 (零回归). */
+            const float diag_polarity = (w == 0 || w == 3) ? 1.0f : -1.0f;
+            const float mag_bias = (ref_target[w] > 0.0f) ? (diag_polarity * diag_delta) :
+                                   ((ref_target[w] < 0.0f) ? -(diag_polarity * diag_delta) : 0.0f);
+            /* effective_target = 原 Target + 耦合偏移 + 对角线增益偏置, PID 内部 Error = effective_target - Measured */
             const float effective_target = ref_target[w] + err_offset + mag_bias;
             /* 调 PID（pid->Target 会被内部覆写成 effective_target，稍后恢复） */
 #if SPEED_LOOP_DOMAIN == SPEED_LOOP_DOMAIN_RAD_S

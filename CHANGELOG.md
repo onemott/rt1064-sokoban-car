@@ -1,4 +1,25 @@
 # Changelog
+## 设定值偏置链改造为对角线轮速增益 (主 LF+RB / 副 RF+LB) - 2026-08-16
+
+### Changed
+
+- `DUCT/NORMAL_SPEED_SETPOINT_BIAS_INITIALIZER` 由 `[direction][segment][wheel]` 逐轮
+  幅值偏置改为 `[direction][segment]` 单增益: 每项 = 主对角线(LF+RB) 相对副对角线(RF+LB)
+  的轮速比 (无量纲), 默认全 `1.0f` (零回归)。
+- 注入点 `PID_thread_entry_1` 改为零和重分配: 主对角线沿目标转向 `+delta`、副对角线
+  `-delta`, `delta=(gain-1)*平均|轮速|`; 4 轮总轮速和与旋转(ω)不变, 只注入正交轴分量
+  抵消对角线摩擦不对称造成的横向/纵向漂移, 不改变目标前进距离。
+- `g_speed_setpoint_bias_dir` 维度 `[4][3][4]` → `[4][3]`; `speed_setpoint_bias_broadcast`
+  签名去掉 `wheel` 参数 (单增益广播全部距离段)。
+- 移除已无消费者的 `SPEED_BIAS_SCALE` 域换算宏 (增益无量纲, 无需脉冲/物理域换算)。
+- PWA combo 0-3: ch4 由 `bLF` 改为 `dGain`(对角线增益), ch5-7 保留占位 (原 bRF/bLB/bRB
+  已并入增益); 标题 "PID+偏置" → "PID+对角增益"; README 同步。
+
+### Why
+
+- 麦轮两对角线 (LF-RB / RF-LB) 摩擦/齿比差异导致的跑偏, 用逐轮独立偏置难以一次性定位;
+  改为单增益只需调 1 个数 (1.0 附近) 平衡两对角线出力, 配合位置环/航向环不改变全局路径。
+
 ## 速度 profile 改按距离段 SEG0/1/2 分档 (不再按动作类型) - 2026-08-15
 
 ### Changed

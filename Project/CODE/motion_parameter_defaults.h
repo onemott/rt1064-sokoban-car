@@ -182,22 +182,15 @@
 
 #define NORMAL_SPEED_FF_GAIN_DEFAULT                    (0.5f)
 #define NORMAL_SPEED_CC_GAIN_DEFAULT                    (0.0f)
-/* Setpoint bias table [direction][segment][wheel], pulse/2ms. SEG 定义同上
- * (与 body bias/correction 同一种分段)；三段初值当前一致 (零回归)。 */
+/* [speed-bias-diag-gain] 对角线轮速增益表 [direction][segment], 无量纲.
+ *   每项 = 主对角线(LF+RB) 相对副对角线(RF+LB) 的轮速比; SEG 定义同 body
+ *   bias/correction 分段. 三段初值当前一致 (1.0 = 零回归, 主/副对角线同速). */
 #define NORMAL_SPEED_SETPOINT_BIAS_INITIALIZER                           \
 {                                                                       \
-    { {0.0f, 0.0f, 0.0f, 0.0f},   /* FWD SEG0 */                        \
-      {0.0f, 0.0f, 0.0f, 0.0f},   /* FWD SEG1 */                        \
-      {0.0f, 0.0f, 0.0f, 0.0f} }, /* FWD SEG2 */                        \
-    { {0.0f, 0.0f, 0.0f, 0.0f},   /* BACK SEG0 */                       \
-      {0.0f, 0.0f, 0.0f, 0.0f},   /* BACK SEG1 */                       \
-      {0.0f, 0.0f, 0.0f, 0.0f} }, /* BACK SEG2 */                       \
-    { {0.0f, 0.0f, 0.0f, 0.0f},   /* LEFT SEG0 */                       \
-      {0.0f, 0.0f, 0.0f, 0.0f},   /* LEFT SEG1 */                       \
-      {0.0f, 0.0f, 0.0f, 0.0f} }, /* LEFT SEG2 */                       \
-    { {0.0f, 0.0f, 0.0f, 0.0f},   /* RIGHT SEG0 */                      \
-      {0.0f, 0.0f, 0.0f, 0.0f},   /* RIGHT SEG1 */                      \
-      {0.0f, 0.0f, 0.0f, 0.0f} }  /* RIGHT SEG2 */                      \
+    { 1.0f, 1.0f, 1.0f },   /* FWD  SEG0/SEG1/SEG2 */                   \
+    { 1.0f, 1.0f, 1.0f },   /* BACK SEG0/SEG1/SEG2 */                   \
+    { 1.0f, 1.0f, 1.0f },   /* LEFT SEG0/SEG1/SEG2 */                   \
+    { 1.0f, 1.0f, 1.0f }    /* RIGHT SEG0/SEG1/SEG2 */                  \
 }
 
 /* Static friction FF PWM table [direction][segment][wheel], unit PWM.
@@ -240,29 +233,29 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG_SEG1            (0.0f)
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG_SEG2            (0.0f)
 
-#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG0            (0.9f)
+#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG0            (0.7f)
 #define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG1            (0.7f)
 #define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG2            (0.7f)
 
-#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG0           (0.0f)
+#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG0           (0.5f)
 #define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG1           (0.5f)
 #define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG2           (0.5f)
 
 #define DUCT_BODY_FWD_CORRECTION_SEG0                    (0.965354211474)
-#define DUCT_BODY_FWD_CORRECTION_SEG1                    (0.979573885037)
-#define DUCT_BODY_FWD_CORRECTION_SEG2                    (0.979573885037)
+#define DUCT_BODY_FWD_CORRECTION_SEG1                    (0.97100261354292625)
+#define DUCT_BODY_FWD_CORRECTION_SEG2                    (0.9771249503244075)
 
 #define DUCT_BODY_BACK_CORRECTION_SEG0                   (0.96928506042018984)
 #define DUCT_BODY_BACK_CORRECTION_SEG1                   (0.97415583961828125)
-#define DUCT_BODY_BACK_CORRECTION_SEG2                   (0.97415583961828125)
+#define DUCT_BODY_BACK_CORRECTION_SEG2                   (0.969285060420)
 
 #define DUCT_BODY_LEFT_CORRECTION_SEG0                   (0.8925783460628203125)
-#define DUCT_BODY_LEFT_CORRECTION_SEG1                   (0.8708081425003125)
-#define DUCT_BODY_LEFT_CORRECTION_SEG2                   (0.8708081425003125)
+#define DUCT_BODY_LEFT_CORRECTION_SEG1                   (0.89910940713157265625)
+#define DUCT_BODY_LEFT_CORRECTION_SEG2                   (0.887135795172193359375)
 
-#define DUCT_BODY_RIGHT_CORRECTION_SEG0                  (0.87944611673703505859375)
-#define DUCT_BODY_RIGHT_CORRECTION_SEG1                  (0.873468455318560603)
-#define DUCT_BODY_RIGHT_CORRECTION_SEG2                  (0.873468455318560603)
+#define DUCT_BODY_RIGHT_CORRECTION_SEG0                  (0.876446116737035058)
+#define DUCT_BODY_RIGHT_CORRECTION_SEG1                  (0.895305166701524618075)
+#define DUCT_BODY_RIGHT_CORRECTION_SEG2                  (0.88329497544089440978375)
 
 /* HOLD angle loop defaults. */
 #define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.585f)
@@ -359,37 +352,30 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
       { {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f}, \
         {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f} } }, /* SEG2 */ \
     { /* LEFT */                                                        \
-      { {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f}, \
-        {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f} }, /* SEG0 */ \
+      { {23.05f, 1.55f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f}, \
+        {18.05f, 1.35f, 0.0f, 8000.0f}, {23.05f, 1.55f, 0.0f, 8000.0f} }, /* SEG0 */ \
       { {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f}, \
         {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f} }, /* SEG1 */ \
       { {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f}, \
         {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f} } }, /* SEG2 */ \
     { /* RIGHT */                                                       \
-      { {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f}, \
-        {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f} }, /* SEG0 */ \
+      { {22.05f, 1.65f, 0.0f, 8000.0f}, {15.05f, 1.15f, 0.0f, 8000.0f}, \
+        {15.05f, 1.15f, 0.0f, 8000.0f}, {22.05f, 1.65f, 0.0f, 8000.0f} }, /* SEG0 */ \
       { {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f}, \
         {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f} }, /* SEG1 */ \
       { {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f}, \
         {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f} } }  /* SEG2 */ \
 }
 
-/* Setpoint bias table [direction][segment][wheel], pulse/2ms. SEG 定义同上
- * (与 body bias/correction 同一种分段)；三段初值当前一致 (零回归)。 */
+/* [speed-bias-diag-gain] 对角线轮速增益表 [direction][segment], 无量纲.
+ *   每项 = 主对角线(LF+RB) 相对副对角线(RF+LB) 的轮速比; SEG 定义同 body
+ *   bias/correction 分段. 三段初值当前一致 (1.0 = 零回归, 主/副对角线同速). */
 #define DUCT_SPEED_SETPOINT_BIAS_INITIALIZER                             \
 {                                                                       \
-    { {0.0f, 0.0f, 0.0f, 0.0f},   /* FWD SEG0 */                        \
-      {0.0f, 0.0f, 0.0f, 0.0f},   /* FWD SEG1 */                        \
-      {0.0f, 0.0f, 0.0f, 0.0f} }, /* FWD SEG2 */                        \
-    { {0.0f, 0.0f, 0.0f, 0.0f},   /* BACK SEG0 */                       \
-      {0.0f, 0.0f, 0.0f, 0.0f},   /* BACK SEG1 */                       \
-      {0.0f, 0.0f, 0.0f, 0.0f} }, /* BACK SEG2 */                       \
-    { {0.0f, 0.0f, 0.0f, 0.0f},   /* LEFT SEG0 */                       \
-      {0.0f, 0.0f, 0.0f, 0.0f},   /* LEFT SEG1 */                       \
-      {0.0f, 0.0f, 0.0f, 0.0f} }, /* LEFT SEG2 */                       \
-    { {0.0f, 0.0f, 0.0f, 0.0f},   /* RIGHT SEG0 */                      \
-      {0.0f, 0.0f, 0.0f, 0.0f},   /* RIGHT SEG1 */                      \
-      {0.0f, 0.0f, 0.0f, 0.0f} }  /* RIGHT SEG2 */                      \
+    { 1.0f, 1.0f, 1.0f },   /* FWD  SEG0/SEG1/SEG2 */                   \
+    { 1.0f, 1.0f, 1.0f },   /* BACK SEG0/SEG1/SEG2 */                   \
+    { 1.0f, 1.0f, 1.0f },   /* LEFT SEG0/SEG1/SEG2 */                   \
+    { 1.0f, 1.0f, 1.0f }    /* RIGHT SEG0/SEG1/SEG2 */                  \
 }
 
 /* Static friction FF PWM table [direction][segment][wheel], unit PWM.

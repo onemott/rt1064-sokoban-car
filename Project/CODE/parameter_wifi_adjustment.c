@@ -98,7 +98,7 @@ static void pwa_apply_param(int combo, int ch, float val)
 {
     switch (combo)
     {
-    case 0: case 1: case 2: case 3:   /* per-direction PID kp/ki/kd (4-wheel sync) + bias */
+    case 0: case 1: case 2: case 3:   /* per-direction PID kp/ki/kd (4-wheel sync) + 对角线增益 */
     {
         int dir = combo;
         /* [speed-pid-seg] PWA 无段选择通道: 写入经 broadcast 广播到全部 3 个
@@ -108,10 +108,8 @@ static void pwa_apply_param(int combo, int ch, float val)
         case 1: for (int w=0; w<4; w++) speed_pid_params_broadcast(dir, w, SPEED_PID_FIELD_KP, val); break;
         case 2: for (int w=0; w<4; w++) speed_pid_params_broadcast(dir, w, SPEED_PID_FIELD_KI, val); break;
         case 3: for (int w=0; w<4; w++) speed_pid_params_broadcast(dir, w, SPEED_PID_FIELD_KD, val); break;
-        case 4: speed_setpoint_bias_broadcast(dir, 0, val); break;
-        case 5: speed_setpoint_bias_broadcast(dir, 1, val); break;
-        case 6: speed_setpoint_bias_broadcast(dir, 2, val); break;
-        case 7: speed_setpoint_bias_broadcast(dir, 3, val); break;
+        case 4: speed_setpoint_bias_broadcast(dir, val); break;
+        case 5: case 6: case 7: break;  /* 保留 (原 bRF/bLB/bRB 已并入对角线增益) */
         }
         speed_pid_apply_direction(g_speed_pid_direction);
         break;
@@ -303,10 +301,10 @@ static const char* pwa_get_combo_title(int combo)
 {
     switch (combo)
     {
-    case 0: return "前进 PID+偏置";
-    case 1: return "后退 PID+偏置";
-    case 2: return "左移 PID+偏置";
-    case 3: return "右移 PID+偏置";
+    case 0: return "前进 PID+对角增益";
+    case 1: return "后退 PID+对角增益";
+    case 2: return "左移 PID+对角增益";
+    case 3: return "右移 PID+对角增益";
     case 4: return "限幅+发车距离";
     case 5: return "SEG0档 Profile(0-50cm)";
     case 6: return "SEG1档 Profile(50-100cm)";
@@ -355,10 +353,10 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
         case 1: *name = "kp";    *value = g_speed_pid_params_dir[dir][seg][0].kp; break;
         case 2: *name = "ki";    *value = g_speed_pid_params_dir[dir][seg][0].ki; break;
         case 3: *name = "kd";    *value = g_speed_pid_params_dir[dir][seg][0].kd; break;
-        case 4: *name = "bLF";   *value = g_speed_setpoint_bias_dir[dir][seg][0]; break;
-        case 5: *name = "bRF";   *value = g_speed_setpoint_bias_dir[dir][seg][1]; break;
-        case 6: *name = "bLB";   *value = g_speed_setpoint_bias_dir[dir][seg][2]; break;
-        case 7: *name = "bRB";   *value = g_speed_setpoint_bias_dir[dir][seg][3]; break;
+        case 4: *name = "dGain"; *value = g_speed_setpoint_bias_dir[dir][seg]; break;
+        case 5: *name = "(rsv)"; break;
+        case 6: *name = "(rsv)"; break;
+        case 7: *name = "(rsv)"; break;
         }
         break;
     }

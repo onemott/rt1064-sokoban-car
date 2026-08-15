@@ -179,18 +179,18 @@ int speed_pid_segment_current(void);
 #define SPEED_PID_FIELD_KD      (2)
 #define SPEED_PID_FIELD_MAX_OUT (3)
 void speed_pid_params_broadcast(int dir, int wheel, int field, float val);
-// 同上, bias 表广播: (dir, wheel) 偏置写到全部距离段.
-void speed_setpoint_bias_broadcast(int dir, int wheel, float val);
+// 同上, 对角线增益表广播: (dir) 增益写到全部距离段.
+void speed_setpoint_bias_broadcast(int dir, float val);
 #if OMNI_DIRECTION_EXPERIMENT_ENABLED && MOTION_HEADING_FRAME_FIX_ENABLED
 // 仅供四向实验：四轮、ramp 和反馈均静止时，按本次方向把增量 PID 历史清零。
 int speed_pid_reset_direction_at_rest(int dir);
 #endif
 
-// 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置表 [direction][segment][wheel].
-//   wheel order LF/RF/LB/RB, in pulse/2ms (same frame as PID Target).
-//   默认 4x3x4 全 0 = 零回归. 三重门 (总开关/调参绕开/车身运动门) 见 speed_control.c 顶部宏.
+// [speed-bias-diag-gain] 方向档对角线轮速增益表 [direction][segment].
+//   每项 = 主对角线(LF+RB) 相对副对角线(RF+LB) 的轮速比 (无量纲), 默认 4x3 全 1.0 = 零回归.
+//   三重门 (总开关/调参绕开/车身运动门) 见 speed_control.c 顶部宏.
 //   [4]/[3] 用字面量同 g_speed_pid_params_dir, 避免本头被未含 motion_model.h 的 TU 直接包含时编译失败.
-extern float g_speed_setpoint_bias_dir[4][3][4];
+extern float g_speed_setpoint_bias_dir[4][3];
 
 // 2026-07-13 [speed-static-ff] 逐方向、逐轮静摩擦 PWM 前馈表 [direction][segment][wheel].
 //   行顺序 FORWARD/BACKWARD/LEFT/RIGHT，中段 SEG0/1/2，列顺序 LF/RF/LB/RB，单位 PWM。
