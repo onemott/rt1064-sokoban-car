@@ -1043,7 +1043,7 @@ void pid_timer_thread_example(void)
   wheel_speed_mt_reset();
   pit_interrupt_ms(PIT_CH0, CONTROL_LOOP_PERIOD_MS);
   s_pid_timers_started = 1u;
-  //pit_interrupt_ms(PIT_CH3, 50);
+
 }
 
 int pid_tuning_mode_is_enabled(void)
