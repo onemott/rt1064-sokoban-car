@@ -5396,6 +5396,38 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         mix_u32(obstacle_codes[i]);
     }
 
+    uint32_t target_state_codes[MAX_TARGETS];
+    for (int i = 0; i < target_entry_count; ++i) {
+        target_state_codes[i] = target_entry_state_code(target_entries[i]);
+    }
+
+    #define SUBTASK_NEGATIVE_CACHE_CAPACITY 4096
+    struct SubtaskNegativeCacheEntry {
+        bool valid;
+        uint32_t hash;
+        uint32_t layout_id;
+        uint16_t start_code;
+        uint16_t target_code;
+        uint16_t player_component_code;
+        uint8_t mode;
+        int8_t box_target_type;
+        bool object_is_bomb;
+        bool is_bomb_task;
+        bool direct_l_rewrite;
+        bool vehicle_route_cost;
+        uint8_t target_state_count;
+        uint8_t obstacle_count;
+        uint32_t target_states[MAX_TARGETS];
+        uint16_t obstacles[MAX_BOXES * 2];
+        int deadlock_prunes;
+        int8_t deadlock_box_x;
+        int8_t deadlock_box_y;
+        int8_t deadlock_target_x;
+        int8_t deadlock_target_y;
+    };
+    AT_SDRAM_SECTION(static SubtaskNegativeCacheEntry
+        s_subtask_negative_cache[SUBTASK_NEGATIVE_CACHE_CAPACITY]);
+
     auto unlink_subtask_cache_entry = [&](int entry_index) {
         SubtaskCacheEntry& entry = s_subtask_cache[entry_index];
         if (!entry.valid) {
@@ -5468,6 +5500,183 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         }
         cache_index = e.bucket_next;
     }
+
+    auto encode_subtask_point = [](point value) -> uint16_t {
+        return (uint16_t)(((uint16_t)(uint8_t)value.x << 8) |
+                          (uint16_t)(uint8_t)value.y);
+    };
+    auto subtask_player_component = [&]() -> point {
+        AT_SDRAM_SECTION(static uint8_t
+            blocked[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS]);
+        AT_SDRAM_SECTION(static uint8_t
+            seen[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS]);
+        AT_SDRAM_SECTION(static uint16_t
+            queue[SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS]);
+        memset(blocked, 0, sizeof(blocked));
+        memset(seen, 0, sizeof(seen));
+        for (int r = 0; r < rows; ++r) {
+            for (int c = 0; c < cols; ++c) {
+                blocked[r][c] = is_wall(r, c) ? 1u : 0u;
+            }
+        }
+        for (int i = 0; i < box_count; ++i) {
+            const point obstacle = boxes[i].pos;
+            if (boxes[i].active && obstacle.x >= 0 && obstacle.x < rows &&
+                obstacle.y >= 0 && obstacle.y < cols) {
+                blocked[obstacle.x][obstacle.y] = 1u;
+            }
+        }
+        for (int i = 0; i < bomb_count; ++i) {
+            const point obstacle = bombs[i];
+            if (obstacle.x >= 0 && obstacle.x < rows &&
+                obstacle.y >= 0 && obstacle.y < cols) {
+                blocked[obstacle.x][obstacle.y] = 1u;
+            }
+        }
+        if (player.x < 0 || player.x >= rows ||
+            player.y < 0 || player.y >= cols ||
+            blocked[player.x][player.y]) {
+            return player;
+        }
+
+        int head = 0;
+        int tail = 0;
+        point representative = player;
+        queue[tail++] = encode_subtask_point(player);
+        seen[player.x][player.y] = 1u;
+        const int dr[4] = {-1, 1, 0, 0};
+        const int dc[4] = {0, 0, -1, 1};
+        while (head < tail) {
+            const uint16_t code = queue[head++];
+            const point current((int)((code >> 8) & 0xffu),
+                                (int)(code & 0xffu));
+            if (current.x < representative.x ||
+                (current.x == representative.x &&
+                 current.y < representative.y)) {
+                representative = current;
+            }
+            for (int d = 0; d < 4; ++d) {
+                const int next_r = current.x + dr[d];
+                const int next_c = current.y + dc[d];
+                if (next_r < 0 || next_r >= rows ||
+                    next_c < 0 || next_c >= cols ||
+                    blocked[next_r][next_c] || seen[next_r][next_c]) {
+                    continue;
+                }
+                seen[next_r][next_c] = 1u;
+                queue[tail++] = encode_subtask_point(point(next_r, next_c));
+            }
+        }
+        return representative;
+    };
+
+    const bool subtask_negative_cache_enabled =
+        game_mode != GAME_MODE_CLASSIC;
+    const point player_component = subtask_negative_cache_enabled
+        ? subtask_player_component()
+        : player;
+    const uint16_t start_code = encode_subtask_point(start_pos);
+    const uint16_t target_code = encode_subtask_point(target_pos);
+    const uint16_t player_component_code =
+        encode_subtask_point(player_component);
+    uint32_t negative_hash = 2166136261u;
+    auto negative_mix = [&](uint32_t value) {
+        negative_hash ^= value;
+        negative_hash *= 16777619u;
+    };
+    negative_mix(layout_epoch);
+    negative_mix(start_code);
+    negative_mix(target_code);
+    negative_mix(player_component_code);
+    negative_mix((uint32_t)game_mode);
+    negative_mix((uint32_t)(uint8_t)(box_target_type + 2));
+    negative_mix(box_char == '*' ? 1u : 0u);
+    negative_mix(is_bomb_task ? 1u : 0u);
+    negative_mix(s_enable_subtask_direct_l_rewrite ? 1u : 0u);
+    negative_mix(use_vehicle_route_cost ? 1u : 0u);
+    negative_mix((uint32_t)target_entry_count);
+    for (int i = 0; i < target_entry_count; ++i) {
+        negative_mix(target_state_codes[i]);
+    }
+    negative_mix((uint32_t)obstacle_code_count);
+    for (int i = 0; i < obstacle_code_count; ++i) {
+        negative_mix(obstacle_codes[i]);
+    }
+
+    SubtaskNegativeCacheEntry& negative_entry =
+        s_subtask_negative_cache[
+            negative_hash % SUBTASK_NEGATIVE_CACHE_CAPACITY];
+    auto negative_entry_matches = [&]() -> bool {
+        if (!negative_entry.valid || negative_entry.hash != negative_hash ||
+            negative_entry.layout_id != layout_epoch ||
+            negative_entry.start_code != start_code ||
+            negative_entry.target_code != target_code ||
+            negative_entry.player_component_code != player_component_code ||
+            negative_entry.mode != (uint8_t)game_mode ||
+            negative_entry.box_target_type != (int8_t)box_target_type ||
+            negative_entry.object_is_bomb != (box_char == '*') ||
+            negative_entry.is_bomb_task != is_bomb_task ||
+            negative_entry.direct_l_rewrite !=
+                s_enable_subtask_direct_l_rewrite ||
+            negative_entry.vehicle_route_cost != use_vehicle_route_cost ||
+            negative_entry.target_state_count != target_entry_count ||
+            negative_entry.obstacle_count != obstacle_code_count) {
+            return false;
+        }
+        for (int i = 0; i < target_entry_count; ++i) {
+            if (negative_entry.target_states[i] != target_state_codes[i]) {
+                return false;
+            }
+        }
+        for (int i = 0; i < obstacle_code_count; ++i) {
+            if (negative_entry.obstacles[i] != obstacle_codes[i]) {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (subtask_negative_cache_enabled && negative_entry_matches()) {
+        last_subtask_deadlock_prunes = negative_entry.deadlock_prunes;
+        last_subtask_deadlock_box = point(negative_entry.deadlock_box_x,
+                                          negative_entry.deadlock_box_y);
+        last_subtask_deadlock_target =
+            point(negative_entry.deadlock_target_x,
+                  negative_entry.deadlock_target_y);
+        return {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+    }
+
+    auto store_subtask_negative_cache = [&]() {
+        if (!subtask_negative_cache_enabled) return;
+        negative_entry.valid = false;
+        negative_entry.hash = negative_hash;
+        negative_entry.layout_id = layout_epoch;
+        negative_entry.start_code = start_code;
+        negative_entry.target_code = target_code;
+        negative_entry.player_component_code = player_component_code;
+        negative_entry.mode = (uint8_t)game_mode;
+        negative_entry.box_target_type = (int8_t)box_target_type;
+        negative_entry.object_is_bomb = box_char == '*';
+        negative_entry.is_bomb_task = is_bomb_task;
+        negative_entry.direct_l_rewrite =
+            s_enable_subtask_direct_l_rewrite;
+        negative_entry.vehicle_route_cost = use_vehicle_route_cost;
+        negative_entry.target_state_count = (uint8_t)target_entry_count;
+        negative_entry.obstacle_count = (uint8_t)obstacle_code_count;
+        for (int i = 0; i < target_entry_count; ++i) {
+            negative_entry.target_states[i] = target_state_codes[i];
+        }
+        for (int i = 0; i < obstacle_code_count; ++i) {
+            negative_entry.obstacles[i] = obstacle_codes[i];
+        }
+        negative_entry.deadlock_prunes = last_subtask_deadlock_prunes;
+        negative_entry.deadlock_box_x = (int8_t)last_subtask_deadlock_box.x;
+        negative_entry.deadlock_box_y = (int8_t)last_subtask_deadlock_box.y;
+        negative_entry.deadlock_target_x =
+            (int8_t)last_subtask_deadlock_target.x;
+        negative_entry.deadlock_target_y =
+            (int8_t)last_subtask_deadlock_target.y;
+        negative_entry.valid = true;
+    };
     int iterations = 0;
 
     auto store_subtask_cache = [&](const SubtaskResult& result)
@@ -7176,7 +7385,10 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     #undef GOAL_H
     {
         SubtaskResult result = {false, 0, -1, point(), SimpleVector<Action>(0), point()};
-        store_subtask_cache(result);
+        if (!pool_overflow_logged) {
+            store_subtask_cache(result);
+            store_subtask_negative_cache();
+        }
         return result;
     }
 }
@@ -14089,7 +14301,8 @@ bool SemanticSolver::select_bomb_route(point required_wall,
                                        BombRouteObjective objective,
                                        BombRouteSelection* selected,
                                        const bool* dependency_before_solvable,
-                                       const SimpleVector<point>* rejected_walls) {
+                                       const SimpleVector<point>* rejected_walls,
+                                       int max_vehicle_distance) {
     if (!selected) return false;
     *selected = BombRouteSelection();
     if (bomb_count <= 0 ||
@@ -14183,6 +14396,15 @@ bool SemanticSolver::select_bomb_route(point required_wall,
         }
     }
 
+    auto semantic_preid_route_lower_bound = [&](point bomb,
+                                                 point wall) -> int {
+        int player_to_bomb = abs(player.x - bomb.x) +
+                             abs(player.y - bomb.y);
+        if (player_to_bomb > 0) --player_to_bomb;
+        return player_to_bomb +
+               abs(bomb.x - wall.x) + abs(bomb.y - wall.y);
+    };
+
     for (int idx = 0; idx < bomb_indices.size; ++idx) {
         int b = bomb_indices[idx];
         for (int wi = 0; wi < equivalent_walls.size; ++wi) {
@@ -14192,11 +14414,18 @@ bool SemanticSolver::select_bomb_route(point required_wall,
                                                   *rejected_walls)) {
                 continue;
             }
+            const int route_lower_bound =
+                semantic_preid_route_lower_bound(bombs[b], actual_wall);
+            if (max_vehicle_distance < CLASSIC_INF_COST &&
+                route_lower_bound >= max_vehicle_distance) {
+                continue;
+            }
             SubtaskResult direct_res =
                 {false, 0, -1, point(), SimpleVector<Action>(0), point()};
             bool direct_success =
                 build_direct_bomb_push_plan(bombs[b], actual_wall, &direct_res);
-            SubtaskResult vehicle_res = solve_subtask_by_pos(bombs[b], actual_wall);
+            SubtaskResult vehicle_res =
+                solve_subtask_by_pos(bombs[b], actual_wall);
             if (!direct_success && !vehicle_res.success) continue;
 
             bool used_direct = direct_success;
@@ -16288,9 +16517,10 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
                                route_objective,
                                &bomb_route,
                                has_semantic_dependency
-                                   ? mapping_before_solvable
-                                   : RT_NULL,
-                               &rejected)) {
+                                    ? mapping_before_solvable
+                                    : RT_NULL,
+                               &rejected,
+                               max_candidate_cost)) {
             return false;
         }
         if (semantic_preid_candidate_rejected(bomb_route.actual_wall,

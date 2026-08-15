@@ -51,4 +51,20 @@ if ($codeWithoutComments -match '\bmap_\d+\b|\bmap_idx\s*==\s*\d+') {
     throw 'Semantic performance logic contains fixture-specific production data'
 }
 
+if ($source -notmatch 'semantic_preid_route_lower_bound' -or
+    $source -notmatch 'route_lower_bound\s*>=\s*max_vehicle_distance') {
+    throw 'Pre-ID bomb-route A* must be pruned by an admissible observation-distance lower bound'
+}
+
+if ($source -notmatch 'SubtaskNegativeCacheEntry' -or
+    $source -notmatch 'subtask_player_component' -or
+    $source -notmatch
+        'subtask_negative_cache_enabled\s*=\s*game_mode\s*!=\s*GAME_MODE_CLASSIC' -or
+    $source -notmatch 'negative_entry_matches' -or
+    $source -notmatch 'target_states\[MAX_TARGETS\]' -or
+    $source -notmatch 'obstacles\[MAX_BOXES\s*\*\s*2\]' -or
+    $source -notmatch '!pool_overflow_logged') {
+    throw 'Semantic exhaustive failures must use exact component-state negative caching'
+}
+
 Write-Output 'verify_semantic_performance_source: PASS'

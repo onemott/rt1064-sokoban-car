@@ -1024,7 +1024,8 @@ private:
                            BombRouteObjective objective,
                            BombRouteSelection* selected,
                            const bool* dependency_before_solvable = RT_NULL,
-                           const SimpleVector<point>* rejected_walls = RT_NULL);
+                           const SimpleVector<point>* rejected_walls = RT_NULL,
+                           int max_vehicle_distance = CLASSIC_INF_COST);
     bool select_distance_first_bomb_route(point required_wall,
                                           bool allow_equivalent_blast,
                                           BombRouteSelection* selected);
