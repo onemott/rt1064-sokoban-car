@@ -985,23 +985,32 @@ static inline char encoder_dir_char_(float v)
     return (v > 0) ? '>' : ((v < 0) ? '<' : '.');
 }
 
+/* Page13 四轮反馈单位随速度环闭环域切换 (真源 SPEED_LOOP_DOMAIN)。 */
+#if SPEED_LOOP_DOMAIN == SPEED_LOOP_DOMAIN_RAD_S
+#define PAGE13_SPEED_UNIT "rad/s"
+#else
+#define PAGE13_SPEED_UNIT "p/2ms"
+#endif
+
 void init_page13_encoder_monitor(void)
 {
     page_id[13] = ips200pro_page_create("编码器监控");
 
-    // Header: mode + unit
-    encoder_label_id[0] = ips200pro_label_create(0, 0, 220, 22);
+    // Header: mode + unit (单位随 SPEED_LOOP_DOMAIN, 真源 PAGE13_SPEED_UNIT)
+    encoder_label_id[0] = ips200pro_label_create(0, 0, 240, 22);
 #if ENCODER_MODE_QUAD
-    ips200pro_label_printf(encoder_label_id[0], "Mode: QUAD 4x  unit:p/2ms");
+    ips200pro_label_printf(encoder_label_id[0], "Mode: QUAD 4x  unit:%s", PAGE13_SPEED_UNIT);
 #else
-    ips200pro_label_printf(encoder_label_id[0], "Mode: DIR      unit:p/2ms");
+    ips200pro_label_printf(encoder_label_id[0], "Mode: DIR      unit:%s", PAGE13_SPEED_UNIT);
 #endif
     ips200pro_set_color(encoder_label_id[0], COLOR_FOREGROUND, RGB565_WHITE);
     ips200pro_set_color(encoder_label_id[0], COLOR_BACKGROUND, RGB565_BLUE);
 
     // Rows 1-4: 4 main wheels LF/RF/LB/RB
+    // 宽 240 = 竖屏满宽; LABEL_CLIP 关掉默认 LABEL_AUTO 的水平滚动, 防止超宽文本抖动。
     for (uint8 i = 1; i <= 4; i++) {
-        encoder_label_id[i] = ips200pro_label_create(0, i * 26 + 5, 220, 24);
+        encoder_label_id[i] = ips200pro_label_create(0, i * 26 + 5, 240, 24);
+        ips200pro_label_mode(encoder_label_id[i], LABEL_CLIP);
         ips200pro_set_color(encoder_label_id[i], COLOR_FOREGROUND, RGB565_YELLOW);
         ips200pro_set_color(encoder_label_id[i], COLOR_BACKGROUND, COLOR_FOREGROUND);
     }
@@ -1040,13 +1049,6 @@ void init_page13_encoder_monitor(void)
     ips200pro_set_color(encoder_label_id[11], COLOR_BACKGROUND, COLOR_FOREGROUND);
 }
 
-/* Page13 四轮反馈单位随速度环闭环域切换 (真源 SPEED_LOOP_DOMAIN)。 */
-#if SPEED_LOOP_DOMAIN == SPEED_LOOP_DOMAIN_RAD_S
-#define PAGE13_SPEED_UNIT "rad/s"
-#else
-#define PAGE13_SPEED_UNIT "p/2ms"
-#endif
-
 void update_page13_encoder_monitor(void)
 {
     // 一次快照 (volatile read, 显示用 — race tear-off 最坏一帧错位, 50ms 后自愈)
@@ -1056,10 +1058,10 @@ void update_page13_encoder_monitor(void)
     float lb = encoder_Left_B_speed;
     float rb = encoder_Right_B_speed;
 
-    ips200pro_label_printf(encoder_label_id[1], "LF %c%+6.2f %s P%+9d", encoder_dir_char_(lf), lf, PAGE13_SPEED_UNIT, (int)encoder_data1_position);
-    ips200pro_label_printf(encoder_label_id[2], "RF %c%+6.2f %s P%+9d", encoder_dir_char_(rf), rf, PAGE13_SPEED_UNIT, (int)encoder_data2_position);
-    ips200pro_label_printf(encoder_label_id[3], "LB %c%+6.2f %s P%+9d", encoder_dir_char_(lb), lb, PAGE13_SPEED_UNIT, (int)encoder_data3_position);
-    ips200pro_label_printf(encoder_label_id[4], "RB %c%+6.2f %s P%+9d", encoder_dir_char_(rb), rb, PAGE13_SPEED_UNIT, (int)encoder_data4_position);
+    ips200pro_label_printf(encoder_label_id[1], "LF %c%+5.1f %s P%+9d", encoder_dir_char_(lf), lf, PAGE13_SPEED_UNIT, (int)encoder_data1_position);
+    ips200pro_label_printf(encoder_label_id[2], "RF %c%+5.1f %s P%+9d", encoder_dir_char_(rf), rf, PAGE13_SPEED_UNIT, (int)encoder_data2_position);
+    ips200pro_label_printf(encoder_label_id[3], "LB %c%+5.1f %s P%+9d", encoder_dir_char_(lb), lb, PAGE13_SPEED_UNIT, (int)encoder_data3_position);
+    ips200pro_label_printf(encoder_label_id[4], "RB %c%+5.1f %s P%+9d", encoder_dir_char_(rb), rb, PAGE13_SPEED_UNIT, (int)encoder_data4_position);
 
     // 里程计解算的实时速度 (cm/s) + 二维位置 (cm) (2026-08-11 增)
     ips200pro_label_printf(encoder_label_id[7],  "Vx %+7.2f", observer_pose.vx_body_cmps);
