@@ -283,26 +283,6 @@
 #error "EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS 开启时必须至少为 1。"
 #endif
 
-/* 50ms 视觉 ABS 偏差环（位置环外环）实验总开关。
- *   0 = 关闭：不编译偏差环状态、PID、外环 tick 与入口；move_to_grid_visual_guided*
- *       保持原有段式视觉引导 + 纯编码器位置环，行为与现状字节级一致。
- *   1 = 开启：move_to_grid_visual_guided* 的每次到位动作改走 50ms 视觉 ABS 偏差环，
- *       实时读串口视觉 ABS 浮点坐标作反馈，PID 输出(格) × GRID_X/Y_UNIT 换算成 cm
- *       同量纲后，作为位置环目标修正输出给内层 move_to_position_internal 执行。
- *
- * 这是结构性执行路径开关，不改变任何运动参数/系数数值；偏差环 PID 增益是新增
- * 独立参数（见 motion_model.h 的 VISUAL_ABS_DEVIATION_* 宏），由用户板测修改。
- */
-#ifdef VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED
-#error "VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
-#endif
-#define VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED  (1)
-
-#if (VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED != 0) && \
-    (VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED != 1)
-#error "VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED 只支持 0 或 1。"
-#endif
-
 /* 多格推箱换向 run 也走纯 odom 旁路（孤立旁路段）总开关。
  *  0 = 关闭：多格推箱换向 run（移动 2/3 格仍换向）走原有主循环（判稳+ABS 锚定），
  *      只有单格换向 run 走纯 odom 旁路。

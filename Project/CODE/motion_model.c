@@ -3037,129 +3037,6 @@ static void global_to_robot_vel(float v_x_g, float v_y_g, float current_ang, flo
 }
 #endif
 
-#if VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED
-/* ============================================================================
- * 50ms 视觉 ABS 偏差环 (位置环外环, 实验)
- * 外环: 实时读串口视觉 ABS 浮点坐标 (openmv_abs_committed_snapshot_read),
- *       设定值 = 每段移动的网格目标 (1-based 格), 误差在"格"域做 PID,
- *       输出 × GRID_X/Y_UNIT (cm/格) 换算到 cm 后直接作为位置环误差。
- * 内环: 现有 10ms 位置环不变, 但本外环 active 且 valid 时, 位置环误差 err
- *       直接取视觉 PID 输出 (不锚定 pose、不掺里程计), 位置环纯由视觉偏差环
- *       接管; 到位判定以外环视觉判据为准 (视觉到格), 里程计死区不再提前判
- *       REACHED。视觉断流(valid=0)时回退里程计误差 target- pose。
- *
- * 已知限制 (视觉延时): 本外环不补偿视觉 ABS 的端到端延时 (采集→处理→串口→MCU
- *   解析)。运动中该延时使视觉误差比真实误差偏大约 |v|·T_delay (剩余距离被多算
- *   一段), 经 KP 放大后成为 err 的偏置 (约 KP·|v|·T_delay); 到位判定同样消费
- *   该延时 ABS。延时较大时应避免高速段依赖本连续外环, 配合停稳后再视觉复检的
- *   既有链路使用更稳。新鲜度只按 MCU 收包时间判断 (openmv_abs_update_tick_ms 与
- *   ABS_FRESHNESS_MAX_MS), 非采集时间, 不能据此估计真实延时。另: S 曲线总距离
- *   用首帧视觉误差 seed (initial_visual_dist_cm), 但速度包络的 traveled 仍为
- *   里程计量, 与视觉 err 非同帧, 仅供粗略限速。
- * ==========================================================================*/
-typedef struct
-{
-    uint8_t  active;             /* 当前 move 是否启用本外环 */
-    uint8_t  valid;              /* corr_*_cm 是否为最新视觉修正 */
-    uint8_t  arrived;            /* 视觉判到位 */
-    uint8_t  first;              /* PID 首拍标志 (D 项首拍为 0) */
-    uint32_t last_tick_ms;       /* 上次外环 tick 时刻 */
-    float    target_row_grid;    /* 设定值 row (1-based 格) */
-    float    target_col_grid;    /* 设定值 col (1-based 格) */
-    float    integral_row;       /* 积分 (格·s) */
-    float    integral_col;
-    float    last_err_row;       /* 上拍误差 (格) */
-    float    last_err_col;
-    float    corr_x_cm;          /* 视觉 PID 输出 X (cm, 直接作位置环误差) */
-    float    corr_y_cm;          /* 视觉 PID 输出 Y (cm, 直接作位置环误差) */
-    float    initial_visual_dist_cm; /* 首帧视觉误差距离(cm), seed S 曲线总距离; 0=未取到 */
-} VisualAbsDeviationState;
-
-static VisualAbsDeviationState s_visual_abs_deviation = {0};
-
-static float visual_abs_deviation_clamp(float v, float lim)
-{
-    if (v >  lim) return  lim;
-    if (v < -lim) return -lim;
-    return v;
-}
-
-static void visual_abs_deviation_outer_tick(VisualAbsDeviationState *st)
-{
-    OpenmvAbsCommittedSnapshot snap;
-    uint32_t now = rt_tick_get();
-    float err_row;
-    float err_col;
-    float out_row;
-    float out_col;
-    float d_row = 0.0f;
-    float d_col = 0.0f;
-
-    if (st == RT_NULL || !st->active) {
-        return;
-    }
-
-    if (!openmv_abs_committed_snapshot_read(&snap) || !snap.valid ||
-        (now - snap.tick_ms) > ABS_FRESHNESS_MAX_MS) {
-        /* 视觉断流/过期: 丢弃本拍修正 (valid=0 → 位置环回退纯里程计基准目标),
-         * 本拍不更新 PID, 也不判到位。 */
-        st->valid = 0u;
-        return;
-    }
-
-    err_row = st->target_row_grid - snap.abs_row;   /* 格域 */
-    err_col = st->target_col_grid - snap.abs_col;   /* 格域 */
-
-    if (fabsf(err_row) < VISUAL_ABS_DEVIATION_ARRIVAL_THRESHOLD_GRID &&
-        fabsf(err_col) < VISUAL_ABS_DEVIATION_ARRIVAL_THRESHOLD_GRID) {
-        st->arrived = 1u;
-        st->valid = 0u;
-        st->corr_x_cm = 0.0f;
-        st->corr_y_cm = 0.0f;
-        return;
-    }
-
-    /* 位置式 PID (格域), 单轴独立 */
-    if (!st->first) {
-        d_row = (err_row - st->last_err_row) / VISUAL_ABS_DEVIATION_DT_S;
-        d_col = (err_col - st->last_err_col) / VISUAL_ABS_DEVIATION_DT_S;
-    }
-
-    st->integral_row = visual_abs_deviation_clamp(
-        st->integral_row + err_row * VISUAL_ABS_DEVIATION_DT_S,
-        VISUAL_ABS_DEVIATION_INTEGRAL_LIMIT_GRID);
-    st->integral_col = visual_abs_deviation_clamp(
-        st->integral_col + err_col * VISUAL_ABS_DEVIATION_DT_S,
-        VISUAL_ABS_DEVIATION_INTEGRAL_LIMIT_GRID);
-
-    out_row = VISUAL_ABS_DEVIATION_KP * err_row
-            + VISUAL_ABS_DEVIATION_KI * st->integral_row
-            + VISUAL_ABS_DEVIATION_KD * d_row;
-    out_col = VISUAL_ABS_DEVIATION_KP * err_col
-            + VISUAL_ABS_DEVIATION_KI * st->integral_col
-            + VISUAL_ABS_DEVIATION_KD * d_col;
-
-    out_row = visual_abs_deviation_clamp(out_row, VISUAL_ABS_DEVIATION_OUTPUT_LIMIT_GRID);
-    out_col = visual_abs_deviation_clamp(out_col, VISUAL_ABS_DEVIATION_OUTPUT_LIMIT_GRID);
-
-    /* PID 输出(格) × grid(cm/格) → cm, 直接作为位置环误差 (纯视觉接管, 不掺里程计) */
-    st->corr_x_cm = out_col * GRID_X_UNIT;
-    st->corr_y_cm = out_row * GRID_Y_UNIT;
-    st->valid = 1u;
-
-    st->last_err_row = err_row;
-    st->last_err_col = err_col;
-    st->first = 0u;
-
-    LOG_I("[VIS-ABS-DEV] tgt=(%.2f,%.2f) abs=(%.2f,%.2f) err=(%.2f,%.2f) out=(%.2f,%.2f) corr=(%.1f,%.1f)cm\n",
-          (double)st->target_row_grid, (double)st->target_col_grid,
-          (double)snap.abs_row, (double)snap.abs_col,
-          (double)err_row, (double)err_col,
-          (double)out_row, (double)out_col,
-          (double)st->corr_x_cm, (double)st->corr_y_cm);
-}
-#endif
-
 // 共享连续坐标闭环内核；是否要求合法网格由调用方决定。
 static MoveResult move_to_position_internal(float target_x, float target_y,
                                             int target_row, int target_col,
@@ -3254,15 +3131,6 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
 #endif
     initial_dist_sq_cm = (target_x - pose->x_cm) * (target_x - pose->x_cm) +
                          (target_y - pose->y_cm) * (target_y - pose->y_cm);
-#if VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED
-    /* 视觉接管时用首帧视觉误差 seed S 曲线总距离, 替代里程计总距离 (不锚定 pose,
-     * 里程计漂移可能使 total_dist 失真或 ≤0 提前 REACHED)。 */
-    if (s_visual_abs_deviation.active &&
-        s_visual_abs_deviation.initial_visual_dist_cm > 0.0f) {
-        initial_dist_sq_cm = s_visual_abs_deviation.initial_visual_dist_cm *
-                             s_visual_abs_deviation.initial_visual_dist_cm;
-    }
-#endif
     profile_state.total_dist_cm = sqrtf(initial_dist_sq_cm);
     profile_state.remain_dist_cm = profile_state.total_dist_cm;
     // [profile-dist-segment] 速度 profile 按单段总距离分档, 与 body bias/correction、
@@ -3375,32 +3243,9 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
         }
 #endif
 
-#if VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED
-        /* 50ms 视觉 ABS 偏差外环: 周期 tick 更新视觉修正 + 到位判定 */
-        if (s_visual_abs_deviation.active) {
-            if (current_tick - s_visual_abs_deviation.last_tick_ms >=
-                VISUAL_ABS_DEVIATION_PERIOD_MS) {
-                s_visual_abs_deviation.last_tick_ms = current_tick;
-                visual_abs_deviation_outer_tick(&s_visual_abs_deviation);
-            }
-            if (s_visual_abs_deviation.arrived) {
-                result = MOVE_RESULT_REACHED;
-                break;
-            }
-        }
-#endif
-
         {
             float err_x = target_x - pose->x_cm;
             float err_y = target_y - pose->y_cm;
-#if VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED
-            /* 纯视觉接管: 位置环误差 = 视觉偏差环 PID 输出(已换算 cm), 不掺里程计;
-             * 视觉断流(valid=0)时保持里程计误差 target- pose 回退。 */
-            if (s_visual_abs_deviation.active && s_visual_abs_deviation.valid) {
-                err_x = s_visual_abs_deviation.corr_x_cm;
-                err_y = s_visual_abs_deviation.corr_y_cm;
-            }
-#endif
             float dist_sq = err_x * err_x + err_y * err_y;
             float dist = sqrtf(dist_sq);
             float traveled_cm = sqrtf((pose->x_cm - profile_state.start_x_cm) * (pose->x_cm - profile_state.start_x_cm) +
@@ -3458,14 +3303,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                 const float stop_dist_cm = (terminal_bucket == MOTION_BUCKET_SHORT)
                                           ? g_pos_deadband_cm_short
                                           : (terminal_bucket == MOTION_BUCKET_LONG ? g_pos_deadband_cm_long : g_pos_deadband_cm_normal);
-#if VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED
-                /* 外环启用且有有效视觉修正时, 到位以视觉为准 (外环 tick 判 arrived 并 break),
-                 * 里程计死区不提前判 REACHED；视觉断流 (valid=0) 或外环关闭时恢复里程计死区判到位。 */
-                if ((!s_visual_abs_deviation.active || !s_visual_abs_deviation.valid) &&
-                    fabsf(err_x) < stop_dist_cm && fabsf(err_y) < stop_dist_cm) {
-#else
                 if (fabsf(err_x) < stop_dist_cm && fabsf(err_y) < stop_dist_cm) {
-#endif
 #if MOVE_ARRIVE_BEEP_ENABLED
                     buzzer_try_send(1);   /* 调试: 每段移动到位, 响一声 */
 #endif
@@ -4090,84 +3928,8 @@ static MoveResult visual_guide_fail_open_to_odom(float target_row_1based,
 }
 #endif
 
-#if VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED
-/* 50ms 视觉 ABS 偏差环入口 (位置环外环)。
- * 设定值 = 每段移动要到达的网格目标 (target_row/col_1based, 格)；
- * 当前值 = 串口视觉 ABS 浮点坐标。外环 PID 输出(格) × GRID_*_UNIT → cm 修正，
- * 输出给内层 move_to_position_internal 执行；到位以外环视觉判据为准。 */
-MoveResult move_to_grid_visual_abs_deviation_float(float target_row_1based,
-                                                   float target_col_1based)
-{
-    float target_x_cm;
-    float target_y_cm;
-    MoveResult result;
-
-    if (target_row_1based <= 0.0f || target_col_1based <= 0.0f ||
-        isnan(target_row_1based) || isinf(target_row_1based) ||
-        isnan(target_col_1based) || isinf(target_col_1based)) {
-        LOG_I("[VIS-ABS-DEV] invalid target row=%.2f col=%.2f\n",
-              (double)target_row_1based, (double)target_col_1based);
-        return MOVE_RESULT_INVALID_TARGET;
-    }
-
-    /* 目标网格 → cm: 仅供内层位置环初始化 S 曲线总距离与视觉断流回退目标;
-     * 本外环不锚定 pose, 位置环误差纯由视觉偏差环接管。 */
-    target_x_cm = target_col_1based * GRID_X_UNIT;
-    target_y_cm = target_row_1based * GRID_Y_UNIT;
-
-    /* 复位外环状态 */
-    memset(&s_visual_abs_deviation, 0, sizeof(s_visual_abs_deviation));
-    s_visual_abs_deviation.active = 1u;
-    s_visual_abs_deviation.first = 1u;
-    s_visual_abs_deviation.target_row_grid = target_row_1based;
-    s_visual_abs_deviation.target_col_grid = target_col_1based;
-    s_visual_abs_deviation.last_tick_ms = rt_tick_get();
-
-    /* 首帧视觉误差 seed: 读一帧有效 ABS 算视觉距离, seed 内环 S 曲线总距离。
-     * 有界等待(最多 ~1s); 拿不到时 seed 保持 0, 内环回退里程计总距离。 */
-    {
-        OpenmvAbsCommittedSnapshot snap;
-        int seed_retry;
-        for (seed_retry = 0; seed_retry < 20; seed_retry++) {
-            if (openmv_abs_committed_snapshot_read(&snap) && snap.valid &&
-                (rt_tick_get() - snap.tick_ms) <= ABS_FRESHNESS_MAX_MS) {
-                float dx = target_x_cm - snap.abs_col * GRID_X_UNIT;
-                float dy = target_y_cm - snap.abs_row * GRID_Y_UNIT;
-                s_visual_abs_deviation.initial_visual_dist_cm = sqrtf(dx * dx + dy * dy);
-                break;
-            }
-            rt_thread_mdelay(50);
-        }
-    }
-
-    LOG_I("[VIS-ABS-DEV] start tgt_grid=(%.2f,%.2f) tgt_cm=(%.1f,%.1f) seed=%.1fcm\n",
-          (double)target_row_1based, (double)target_col_1based,
-          (double)target_x_cm, (double)target_y_cm,
-          (double)s_visual_abs_deviation.initial_visual_dist_cm);
-
-    result = move_to_position_internal(target_x_cm, target_y_cm,
-                                       -1, -1, 0u, "vis_abs_dev");
-
-    s_visual_abs_deviation.active = 0u;
-    s_visual_abs_deviation.valid = 0u;
-    s_visual_abs_deviation.arrived = 0u;
-
-    LOG_I("[VIS-ABS-DEV] end result=%s\n", move_result_name(result));
-    return result;
-}
-
-MoveResult move_to_grid_visual_abs_deviation(int target_row_1based, int target_col_1based)
-{
-    return move_to_grid_visual_abs_deviation_float((float)target_row_1based,
-                                                   (float)target_col_1based);
-}
-#endif
-
 MoveResult move_to_grid_visual_guided_float(float target_row_1based, float target_col_1based)
 {
-#if VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED
-    return move_to_grid_visual_abs_deviation_float(target_row_1based, target_col_1based);
-#else
     const float tgt_row_f = (float)target_row_1based;
     const float tgt_col_f = (float)target_col_1based;
     const int target_row_display = visual_guide_target_to_display_1based(target_row_1based);
@@ -5030,7 +4792,6 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                    post_valid ? 1 : 0, thr_buf);
     }
     return MOVE_RESULT_VISUAL_SEGMENT_DENIED;
-#endif
 #endif
 }
 

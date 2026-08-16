@@ -292,22 +292,6 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_PREMOVE_ABS_SETTLE_DELTA_MAX_GRID  (0.10f) // 相邻新帧 row/col 单轴最大稳定变化量
 #define VIS_GUIDE_PREMOVE_ABS_SETTLE_STABLE_MS       (200u)  // 视觉 ABS 连续稳定时长；用户板测修改入口
 
-// ----------------------------------------------------------------------------
-// 50ms 视觉 ABS 偏差环 (位置环外环, 实验, 开关 VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED)
-// ----------------------------------------------------------------------------
-// 外环闭环: 设定值 = 每一段移动要到达的网格目标值 (1-based 格), 当前值 = 串口收到
-// 的视觉 ABS 浮点坐标 (同 1-based 格域)。误差在"格"域做 PID, 输出先 × GRID_X/Y_UNIT
-// (cm/格) 换算到 cm 同量纲后, 再作为修正项输出给内层位置环 (move_to_position_internal)
-// 执行。周期/增益/限幅/到位阈值均为独立实验参数, 数值由用户板测修改, agent 不动值。
-#define VISUAL_ABS_DEVIATION_PERIOD_MS              (50u)    // 外环周期(ms), 50ms
-#define VISUAL_ABS_DEVIATION_DT_S                   (0.050f) // 外环 dt(s) = 周期/1000
-#define VISUAL_ABS_DEVIATION_KP                     (1.0f)   // 比例增益(格→格), 数值由用户板测修改
-#define VISUAL_ABS_DEVIATION_KI                     (0.0f)   // 积分增益(格/格·s), 数值由用户板测修改
-#define VISUAL_ABS_DEVIATION_KD                     (0.0f)   // 微分增益(格·s/格), 数值由用户板测修改
-#define VISUAL_ABS_DEVIATION_OUTPUT_LIMIT_GRID      (2.0f)   // PID 输出限幅(格), 数值由用户板测修改
-#define VISUAL_ABS_DEVIATION_INTEGRAL_LIMIT_GRID    (2.0f)   // 积分限幅(格·s), 数值由用户板测修改
-#define VISUAL_ABS_DEVIATION_ARRIVAL_THRESHOLD_GRID (0.10f)  // 到位阈值(格): |abs-目标| 双轴 < 此值判到达
-
 
 // ----------------------------------------------------------------------------
 // SECTION 7: Motion Bucket + Direction
@@ -871,13 +855,6 @@ MoveResult move_to_grid(int row, int col);
 MoveResult move_to_grid_visual_guided(int target_row_1based, int target_col_1based);
 // 浮点网格版视觉引导：用于返航等需要直接对偏移后终点闭环的场景。
 MoveResult move_to_grid_visual_guided_float(float target_row_1based, float target_col_1based);
-#if VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED
-// 50ms 视觉 ABS 偏差环 (位置环外环, 实验): 实时读视觉 ABS 浮点坐标作反馈,
-// 设定值 = 每段移动要到达的网格目标 (1-based 格), PID 输出(格) × GRID_*_UNIT → cm
-// 输出给内层位置环执行。到位以外环视觉判据为准。
-MoveResult move_to_grid_visual_abs_deviation_float(float target_row_1based, float target_col_1based);
-MoveResult move_to_grid_visual_abs_deviation(int target_row_1based, int target_col_1based);
-#endif
 #if ODOM_ONLY_MOTION_ENABLED || VIS_GUIDE_TEMP_FAIL_OPEN_MODE
 // 纯里程计浮点格点闭环：不读取/请求视觉，只复用当前位姿估计和位置环。
 MoveResult move_to_grid_odom_only_float(float target_row_1based, float target_col_1based);
