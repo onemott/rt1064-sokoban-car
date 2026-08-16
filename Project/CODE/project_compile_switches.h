@@ -326,8 +326,8 @@
  *   0 = 关闭：段入口保持现有行为 —— 直接 pose_observer_reset(abs) 把 odom 锚定到
  *       当前 ABS（视觉位姿直接覆盖里程计位姿，不做物理补偿）。
  *   1 = 开启：段入口先用 ABS(abs_row,abs_col) 与 pose 理论整点格
- *       (round(pose/GRID)) 求单轴差 d_row/d_col；差平方和 > 阈值
- *       ABS_COMPENSATION_MIN_GRID_SQ 时，用重置前 odom 位姿与 ABS*GRID 求差
+ *       (round(pose/GRID)) 求单轴差 d_row/d_col；单轴 |d| > 对应阈值
+ *       ABS_COMPENSATION_MIN_GRID_X/Y 时，用重置前 odom 位姿与 ABS*GRID 求差
  *       D（同一 cm 量纲），乘以增益 ABS_COMPENSATION_MOVE_GAIN_X/Y 后融合进本段
  *       继续移动的距离（seg_delta / seg_target），再把 odom 锚定到 ABS*GRID，
  *       单次移动完成“补偿 + 本段目标”；否则直接锚定 ABS*GRID（pose 可为非整数格）。
@@ -335,7 +335,7 @@
  *
  * 补偿量 D 只由“里程计位姿 - 视觉 ABS”实时求差得到，不引入任何固定运动参数；
  * 关闭态把新增分支从编译边界剔除，段入口行为与现状字节级一致。
- * 触发阈值 ABS_COMPENSATION_MIN_GRID_SQ、补偿增益 ABS_COMPENSATION_MOVE_GAIN_X/Y
+ * 触发阈值 ABS_COMPENSATION_MIN_GRID_X/Y、补偿增益 ABS_COMPENSATION_MOVE_GAIN_X/Y
  * 见 motion_model.h（阈值与增益数值均由用户板测修改）。
  * 这是结构性执行路径开关，不改变运动参数/系数。
  */

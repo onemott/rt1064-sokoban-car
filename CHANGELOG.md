@@ -1,4 +1,19 @@
 # Changelog
+## ABS 补偿触发阈值改为两轴独立 - 2026-08-16
+
+### Changed
+
+- `motion_model.h` 触发阈值由单一平方和 `ABS_COMPENSATION_MIN_GRID_SQ` 拆为
+  `ABS_COMPENSATION_MIN_GRID_X` / `ABS_COMPENSATION_MIN_GRID_Y`（单位由 格² 改为 格），
+  两轴独立比较 `|d_col| > GRID_X`、`|d_row| > GRID_Y`。
+- `motion_model.c` 段入口：X/Y 各自满足阈值才对该轴应用补偿（未触发轴 comp_apply=0），
+  与两轴独立增益 `ABS_COMPENSATION_MOVE_GAIN_X/Y` 一一对应。
+
+### Why
+
+- 与两轴独立增益匹配：每轴触发门限与增益成对整定，X/Y 摩擦/侧滑特性不同可分别调节，
+  避免“一轴超差、另一轴被平方和拖累”的耦合触发。
+
 ## ABS 补偿增益拆分为 X/Y 两轴独立 - 2026-08-16
 
 ### Changed
