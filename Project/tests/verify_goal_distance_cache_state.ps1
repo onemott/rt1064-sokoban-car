@@ -32,7 +32,7 @@ foreach ($retired in @(
 
 $goalLookup = [regex]::Match(
     $source,
-    '#ifdef CLASSIC_BFS_CACHE\s+if\s*\(s_goal_distance_cache\.lookup[\s\S]*?#endif')
+    's_goal_distance_cache\.lookup_view\([\s\S]{0,400}?\);')
 $goalStore = [regex]::Match(
     $source,
     '#ifdef CLASSIC_BFS_CACHE\s+s_goal_distance_cache\.store[\s\S]*?#endif')
@@ -40,7 +40,7 @@ if (-not $goalLookup.Success -or -not $goalStore.Success) {
     $failures.Add('solver does not use the production GoalDistanceCache lookup/store path')
 } else {
     foreach ($required in @('target_pos.x', 'target_pos.y', 'rows', 'cols',
-                             'wall_grid', 'goal_dist_tbl')) {
+                             'wall_grid')) {
         if ($goalLookup.Value -notmatch [regex]::Escape($required)) {
             $failures.Add("goal-distance lookup omits geometry input: $required")
         }
@@ -67,6 +67,7 @@ foreach ($policyMember in @(
     'walls',
     'distances',
     'lookup',
+    'lookup_view',
     'store',
     'invalidate_active_view')) {
     if ($policy -notmatch [regex]::Escape($policyMember)) {
@@ -189,7 +190,8 @@ if ($test -match 'struct\s+TinyGoalDistanceCache|geometry_matches\s*\(' -or
     $test -notmatch 'PlanningCommitEpoch' -or
     $test -notmatch 'walls_a' -or
     $test -notmatch 'walls_b' -or
-    $test -notmatch 'invalidate_active_view\s*\(') {
+    $test -notmatch 'invalidate_active_view\s*\(' -or
+    $test -notmatch 'lookup_view\s*\(') {
     $failures.Add('host behavior test does not directly exercise the production cache/epoch types and A-B-A restore')
 }
 
@@ -214,4 +216,4 @@ $inactiveSimulationCalls = if ($phase0Inactive.Success) {
     0
 }
 $defaultActiveSimulationCalls = $simulationCallCount - $inactiveSimulationCalls
-Write-Output "GOAL-CACHE GREEN: exact two-entry geometry cache, independent commit epoch, active Phase0 lifecycle, source_simulation_calls=$simulationCallCount default_active_calls=$defaultActiveSimulationCalls"
+Write-Output "GOAL-CACHE GREEN: exact fixed-size geometry cache with read-only hits, independent commit epoch, active Phase0 lifecycle, source_simulation_calls=$simulationCallCount default_active_calls=$defaultActiveSimulationCalls"

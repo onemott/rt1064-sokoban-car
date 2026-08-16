@@ -65,6 +65,9 @@ inline bool classic_progress_prefix_improves(ClassicProgressPrefixRank candidate
                                              int baseline_total,
                                              int infinity) {
     if (!candidate.feasible) return false;
+    if (baseline_total >= infinity) {
+        return classic_progress_prefix_total(candidate, infinity) < infinity;
+    }
     return classic_route_marginal_exchange_improves(
         baseline_total,
         0,
