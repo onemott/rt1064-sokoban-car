@@ -9,6 +9,9 @@
   视觉断流 (valid=0) 回退里程计误差 `target - pose`。
 - `dist/dist_sq` 改由 `err` 计算（视觉时随视觉），taper / terminal bucket / 到位
   判定跟随视觉误差；到位仍以外环视觉判据为准。
+- 内环 S 曲线总距离改用首帧视觉误差 seed（`initial_visual_dist_cm`，入口有界等待
+  一帧有效 ABS 计算），替代里程计总距离，避免不锚定 pose 后里程计漂移使
+  `total_dist` 失真或 `≤0` 提前判 `REACHED`。
 - 仅 `VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED=1` 参与编译，`=0` 链路整体剔除，
   不改变任何原有行为。
 
