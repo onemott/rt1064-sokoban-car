@@ -26886,6 +26886,13 @@ bool SemanticSolver::classic_solve_greedy() {
         return 1;
     };
 
+    int stall_rounds = 0;
+    int stall_progress_box_count = MAX_BOXES + 1;
+    int stall_progress_bomb_count = MAX_BOXES + 1;
+    int stall_progress_occupied_count = -1;
+    const int stall_round_limit =
+        classic_route_stall_round_limit(box_count);
+
     while (true) {
         // 濠㈡儼椴???BFS 閻犵儤绻勯‖鍥╂偘閵娧呭??????闁哄牜鍓濋悿鍡涘矗椤栨繂鍘撮柡鍫濐槺閸嬨垹顕ｉ崷顓炰划濠⒀勭懃椤曢亶鎳?grid 闁告瑦锚???
         if (!dry_run && !g_demo_enabled) {
@@ -26905,7 +26912,31 @@ bool SemanticSolver::classic_solve_greedy() {
         for (int t = 0; t < target_count; ++t) {
             if (!classic_target_occupied[t]) tgt_indices[nt++] = t;
         }
-        
+
+        // A round that delivers a box, consumes a bomb, or occupies a new
+        // target is real progress and restarts the streak. Anything else -
+        // staging prefixes, buffer moves, replans - must stay inside the
+        // uniform stall budget so every legal input terminates.
+        int occupied_targets_now = 0;
+        for (int t = 0; t < target_count; ++t) {
+            if (classic_target_occupied[t]) ++occupied_targets_now;
+        }
+        if (nb < stall_progress_box_count ||
+            bomb_count < stall_progress_bomb_count ||
+            occupied_targets_now > stall_progress_occupied_count) {
+            stall_rounds = 0;
+        } else {
+            ++stall_rounds;
+        }
+        stall_progress_box_count = nb;
+        stall_progress_bomb_count = bomb_count;
+        stall_progress_occupied_count = occupied_targets_now;
+        if (stall_rounds > stall_round_limit) {
+            solver_log("Classic Greedy: stall budget exhausted");
+            g_classic_error_code = CLS_ERR_NO_ASSIGNMENT;
+            return false;
+        }
+
         if (nb == 0) {
             solver_log("Classic Greedy: all boxes done");
             g_classic_error_code = CLS_ERR_NONE;
@@ -26937,6 +26968,9 @@ bool SemanticSolver::classic_solve_greedy() {
                 }
             }
         }
+        const int executable_matching_before =
+            classic_route_matching_cardinality(
+                cost, nb, nt, n, CLASSIC_INF_COST);
         bool prefer_plain_complete_over_gain = false;
 
         // Bomb-assisted unblocking: if walls make any box unreachable,
@@ -27239,33 +27273,40 @@ bool SemanticSolver::classic_solve_greedy() {
         if (progress_prefix_result > 0) continue;
 
 #ifndef CLASSIC_USE_FULL_LOOKAHEAD
-        // 4. Pure greedy: sort Hungarian-assigned boxes by cost_now
-        //    (path + travel penalty), pick the cheapest.  No deadlock
-        //    safety check required ???boxes disappear on targets, and
-        //    each target is assigned only once, so an occupied target
-        //    never blocks another box's destination.
+        // 4. Pure greedy: rank executable completions by route cost. When no
+        // perfect assignment exists, scan the complete finite frontier rather
+        // than only one arbitrary Hungarian maximum-matching representative.
         struct {
             int b, bi, t, ti, distance_now, mixed_score;
-        } cands[MAX_BOXES * MAX_TARGETS + MAX_BOXES];
+        } cands[MAX_BOXES * MAX_TARGETS + MAX_BOXES * 2];
         int nc = 0;
 
-        for (int b = 0; b < nb; ++b) {
-            int t_assigned = assignment[b];
-            if (t_assigned < 0 || t_assigned >= nt) continue;
+        auto insert_completion_candidate = [&](int b, int t_assigned) {
+            if (b < 0 || b >= nb || t_assigned < 0 || t_assigned >= nt ||
+                cost[b * n + t_assigned] >= CLASSIC_INF_COST) {
+                return;
+            }
+
+            for (int existing = 0; existing < nc; ++existing) {
+                if (cands[existing].b == b &&
+                    cands[existing].t == t_assigned) {
+                    return;
+                }
+            }
 
             int bi = box_indices[b];
             int ti = tgt_indices[t_assigned];
             point box_pos = boxes[bi].pos;
             point tgt_pos = targets[ti].pos;
 
-            SubtaskResult res = solve_subtask_by_pos_with_inactive_retry(box_pos, tgt_pos);
-            if (!res.success) continue;
+            SubtaskResult res =
+                solve_subtask_by_pos_with_inactive_retry(box_pos, tgt_pos);
+            if (!res.success) return;
             apply_box_target_entry_policy(&res, tgt_pos);
-            if (!res.success) continue;
+            if (!res.success) return;
 
             int distance_now = score_classic_box_route(res, box_pos, tgt_pos);
             int mixed_score = score_subtask_result(res);
-
             int pos = nc;
             while (pos > 0 &&
                    route_distance_better(distance_now,
@@ -27277,7 +27318,7 @@ bool SemanticSolver::classic_solve_greedy() {
                                          cands[pos - 1].bi,
                                          cands[pos - 1].ti)) {
                 cands[pos] = cands[pos - 1];
-                pos--;
+                --pos;
             }
             cands[pos].b = b;
             cands[pos].bi = bi;
@@ -27285,7 +27326,60 @@ bool SemanticSolver::classic_solve_greedy() {
             cands[pos].ti = ti;
             cands[pos].distance_now = distance_now;
             cands[pos].mixed_score = mixed_score;
-            nc++;
+            ++nc;
+        };
+
+        for (int b = 0; b < nb; ++b) {
+            insert_completion_candidate(b, assignment[b]);
+        }
+
+        // An incomplete matching can have several equally valid maximum
+        // representatives. Inspect a small, uniform set of the best finite
+        // alternatives so Hungarian tie choice cannot hide a serial unlock.
+        if (executable_matching_before < nb) {
+            struct FrontierAlternative {
+                int b;
+                int t;
+                int distance;
+            } alternatives[CLASSIC_JOINT_EXACT_MAX_ACTIVE];
+            int alternative_count = 0;
+            for (int b = 0; b < nb; ++b) {
+                for (int t = 0; t < nt; ++t) {
+                    const int distance = cost[b * n + t];
+                    if (distance >= CLASSIC_INF_COST || assignment[b] == t) {
+                        continue;
+                    }
+                    int pos = alternative_count;
+                    while (pos > 0 &&
+                           route_distance_better(
+                               distance, 0,
+                               box_indices[b], tgt_indices[t],
+                               alternatives[pos - 1].distance, 0,
+                               box_indices[alternatives[pos - 1].b],
+                               tgt_indices[alternatives[pos - 1].t])) {
+                        --pos;
+                    }
+                    if (pos >= CLASSIC_JOINT_EXACT_MAX_ACTIVE) continue;
+
+                    int shift_from = alternative_count;
+                    if (shift_from >= CLASSIC_JOINT_EXACT_MAX_ACTIVE) {
+                        shift_from = CLASSIC_JOINT_EXACT_MAX_ACTIVE - 1;
+                    }
+                    for (int i = shift_from; i > pos; --i) {
+                        alternatives[i] = alternatives[i - 1];
+                    }
+                    alternatives[pos].b = b;
+                    alternatives[pos].t = t;
+                    alternatives[pos].distance = distance;
+                    if (alternative_count < CLASSIC_JOINT_EXACT_MAX_ACTIVE) {
+                        ++alternative_count;
+                    }
+                }
+            }
+            for (int i = 0; i < alternative_count; ++i) {
+                insert_completion_candidate(
+                    alternatives[i].b, alternatives[i].t);
+            }
         }
 
         if (prefer_plain_complete_over_gain) {
@@ -27341,10 +27435,20 @@ bool SemanticSolver::classic_solve_greedy() {
         bool use_fallback = (!joint_plan_found && nc == 0);
 
         if (!joint_plan_found && nc > 0) {
-            // A delivered box disappears. Preserve the existing greedy order,
-            // but only commit a completion when the remaining boxes still have
-            // a finite assignment after removing both that box and its actual
-            // intercepted target.
+            // A delivered box disappears and its target becomes traversable.
+            // Preserve the greedy cost order: commit the first candidate
+            // whose remainder stays provably assignable, or - when no
+            // perfect assignment exists - the first serial completion that
+            // preserves the executable matching frontier. The serial proof
+            // draws from one probe budget shared by every candidate of this
+            // round; once exhausted, candidates conservatively degrade to
+            // bomb rescue instead of committing an unproven box state.
+            int serial_probe_budget =
+                classic_serial_frontier_probe_budget(nb, nt);
+            int rescue_b = -1;
+            int rescue_cost = CLASSIC_INF_COST;
+            int rescue_mixed_score = CLASSIC_INF_COST;
+            int rescue_t = -1;
             for (int ci = 0; ci < nc; ++ci) {
                 int cand_b = cands[ci].b;
                 int cand_bi = cands[ci].bi;
@@ -27370,7 +27474,8 @@ bool SemanticSolver::classic_solve_greedy() {
 
                 bool remainder_feasible_without_box = false;
                 bool remainder_rescuable_by_bomb = false;
-                {
+                bool serial_frontier_progress = false;
+                if (serial_probe_budget > 0) {
                 SolverPlanningStateTransaction::Scope simulation(
                     planning_state_transaction,
                     PlanningMutationMode::Simulation);
@@ -27382,9 +27487,16 @@ bool SemanticSolver::classic_solve_greedy() {
                     !mutate.set_box_position_components(
                         boxes, box_count, cand_bi, point(-1, -1)) ||
                     !mutate.set_box_active(boxes, box_count,
-                                           cand_bi, false)) {
+                                           cand_bi, false) ||
+                    !planning_state_transaction.assign(
+                        simulation,
+                        &classic_target_occupied[consumed_target],
+                        true)) {
                     continue;
                 }
+#ifdef CLASSIC_BFS_CACHE
+                planning_cache_invalidate_simulation_view();
+#endif
                 int rem_box_indices[MAX_BOXES];
                 int rem_nb = 0;
                 for (int b = 0; b < nb; ++b) {
@@ -27398,21 +27510,74 @@ bool SemanticSolver::classic_solve_greedy() {
                     }
                 }
 
-                remainder_feasible_without_box =
-                    classic_assignment_has_finite_solution(rem_box_indices, rem_nb,
-                                                           rem_tgt_indices, rem_nt,
-                                                           RT_NULL);
+                if (rem_nb == 0) {
+                    remainder_feasible_without_box = true;
+                } else {
+                    const int rem_n = rem_nb > rem_nt ? rem_nb : rem_nt;
+                    const int required_matching_after =
+                        executable_matching_before < rem_nb
+                            ? executable_matching_before : rem_nb;
+                    int remainder_matching = 0;
+                    int rem_cost[MAX_BOXES * MAX_TARGETS];
+                    for (int i = 0; i < rem_n * rem_n; ++i) {
+                        rem_cost[i] = CLASSIC_INF_COST;
+                    }
+                    for (int rb = 0;
+                         rb < rem_nb && serial_probe_budget > 0 &&
+                         remainder_matching < required_matching_after;
+                         ++rb) {
+                        for (int rt = 0;
+                             rt < rem_nt && serial_probe_budget > 0 &&
+                             remainder_matching < required_matching_after;
+                             ++rt) {
+                            rem_cost[rb * rem_n + rt] =
+                                classic_compute_raw_cost(
+                                    rem_box_indices[rb],
+                                    rem_tgt_indices[rt]);
+                            --serial_probe_budget;
+                            if (rem_cost[rb * rem_n + rt] >=
+                                    CLASSIC_INF_COST) {
+                                continue;
+                            }
+                            remainder_matching =
+                                classic_route_matching_cardinality(
+                                    rem_cost, rem_nb, rem_nt, rem_n,
+                                    CLASSIC_INF_COST);
+                        }
+                    }
+                    remainder_feasible_without_box =
+                        remainder_matching == rem_nb;
+                    serial_frontier_progress =
+                        classic_serial_completion_preserves_frontier(
+                            executable_matching_before,
+                            remainder_matching,
+                            nb - 1);
+                }
+                }
+#ifdef CLASSIC_BFS_CACHE
+                planning_cache_invalidate_simulation_view();
+#endif
                 remainder_rescuable_by_bomb =
                     !remainder_feasible_without_box && bomb_count > 0;
-                }
 
-                if (remainder_feasible_without_box || remainder_rescuable_by_bomb) {
+                if (remainder_feasible_without_box ||
+                    serial_frontier_progress) {
                     best_b = cand_b;
                     best_cost = cands[ci].distance_now;
                     best_mixed_score = cands[ci].mixed_score;
                     best_t = cand_t;
                     best_total = cands[ci].distance_now;
                     break;
+                }
+
+                if (remainder_rescuable_by_bomb) {
+                    if (rescue_b < 0) {
+                        rescue_b = cand_b;
+                        rescue_cost = cands[ci].distance_now;
+                        rescue_mixed_score = cands[ci].mixed_score;
+                        rescue_t = cand_t;
+                    }
+                    continue;
                 }
 
                 SimpleVector<Action> prefix;
@@ -27447,6 +27612,13 @@ bool SemanticSolver::classic_solve_greedy() {
                         safe_prefix = prefix;
                     }
                 }
+            }
+            if (best_b == -1 && rescue_b >= 0) {
+                best_b = rescue_b;
+                best_cost = rescue_cost;
+                best_mixed_score = rescue_mixed_score;
+                best_t = rescue_t;
+                best_total = rescue_cost;
             }
         }
 #else
@@ -27750,7 +27922,7 @@ bool SemanticSolver::classic_solve_greedy() {
             // 閻熸瑱绲???caged box,濞戞捁顕ч幆濠囨偝椤栫偛娅???cost 闁活厸鏅犲Ο鈧???
             if (best_b == -1 || best_cost >= CLASSIC_INF_COST) {
                 if (classic_try_buffer_unblock(box_indices, nb, tgt_indices, nt)) {
-                    continue;  // 鐎圭寮剁敮瑙勭▔閳ь剚绋?buffer,濞戞捁顕ч幆濠囨偝椤栫偛娅???cost 闁活厸鏅犲Ο鈧?
+                    continue;  // 鐎圭寮剁敮瑙勭▔閳ь剚绋?buffer,濞戞捁顑囨槑濠囧偝椤栧鏅堣嵂?cost 闁活厸鏅犲Ο鈧?
                 }
             }
             // --- end Patch A ---

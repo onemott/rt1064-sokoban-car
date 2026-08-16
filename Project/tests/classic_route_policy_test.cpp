@@ -305,6 +305,77 @@ void test_monotone_rewrite_pivots_stay_between_endpoints() {
            "a column beyond the target cannot create a reverse detour");
 }
 
+void test_serial_completion_preserves_executable_matching_frontier() {
+    const int inf = 999999;
+    const int before[] = {
+        4, inf, inf,
+        6, inf, inf,
+        inf, inf, inf,
+    };
+    const int after_unlock[] = {
+        5, inf,
+        inf, inf,
+    };
+    const int after_stall[] = {
+        inf, inf,
+        inf, inf,
+    };
+
+    const int before_matching = classic_route_matching_cardinality(
+        before, 3, 3, 3, inf);
+    const int unlocked_matching = classic_route_matching_cardinality(
+        after_unlock, 2, 2, 2, inf);
+    const int stalled_matching = classic_route_matching_cardinality(
+        after_stall, 2, 2, 2, inf);
+
+    expect(before_matching == 1,
+           "shared frontier targets count once in maximum matching");
+    expect(unlocked_matching == 1,
+           "consuming one frontier target can expose its serial successor");
+    expect(classic_serial_completion_preserves_frontier(
+               before_matching, unlocked_matching, 2),
+           "a serial completion is progress when matching capacity survives");
+    expect(!classic_serial_completion_preserves_frontier(
+               before_matching, stalled_matching, 2),
+           "a completion that destroys the only executable frontier is rejected");
+    expect(classic_serial_completion_preserves_frontier(2, 1, 1),
+           "the final remaining task cannot preserve more than one match");
+}
+
+void test_serial_frontier_probe_budget_is_uniform_and_bounded() {
+    expect(classic_serial_frontier_probe_budget(0, 8) == 0 &&
+           classic_serial_frontier_probe_budget(8, -1) == 0,
+           "probe budget requires a non-empty task table");
+    expect(classic_serial_frontier_probe_budget(3, 3) == 2 * 3 * 3,
+           "probe budget covers a fixed multiple of the task table");
+    expect(classic_serial_frontier_probe_budget(8, 8) == 2 * 8 * 8,
+           "probe budget scales only with current task dimensions");
+    expect(classic_serial_frontier_probe_budget(16, 16) ==
+               CLASSIC_SERIAL_FRONTIER_PROBE_LIMIT,
+           "probe budget stays bounded at the largest task table");
+    expect(classic_serial_frontier_probe_budget(32, 32) ==
+               classic_serial_frontier_probe_budget(16, 16),
+           "oversized tables cannot grow the budget past the cap");
+}
+
+void test_stall_round_limit_is_uniform_and_bounded() {
+    expect(classic_route_stall_round_limit(0) ==
+               CLASSIC_ROUTE_STALL_ROUND_BASE,
+           "empty task tables still receive the base stall budget");
+    expect(classic_route_stall_round_limit(3) ==
+               CLASSIC_ROUTE_STALL_ROUND_BASE + 16 * 3,
+           "stall budget grows only with the current task count");
+    expect(classic_route_stall_round_limit(-5) ==
+               classic_route_stall_round_limit(0),
+           "invalid task counts fall back to the base stall budget");
+    expect(classic_route_stall_round_limit(100000) ==
+               CLASSIC_ROUTE_STALL_ROUND_LIMIT,
+           "stall budget can never exceed its hard cap");
+    expect(classic_route_stall_round_limit(4) <
+               classic_route_stall_round_limit(8),
+           "more pending tasks allow more consecutive staging rounds");
+}
+
 }  // namespace
 
 int main() {
@@ -322,6 +393,9 @@ int main() {
     test_blocker_displacement_uses_marginal_route_tradeoff();
     test_progress_exchange_uses_one_root_horizon();
     test_monotone_rewrite_pivots_stay_between_endpoints();
+    test_serial_completion_preserves_executable_matching_frontier();
+    test_serial_frontier_probe_budget_is_uniform_and_bounded();
+    test_stall_round_limit_is_uniform_and_bounded();
     if (failures != 0) {
         printf("classic_route_policy_test: FAIL (%d)\n", failures);
         return 1;

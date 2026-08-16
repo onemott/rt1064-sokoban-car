@@ -217,3 +217,129 @@ inline int classic_route_candidate_limit(int candidate_count,
          ? exact_search_budget + candidate_count - large_task_boundary
          : exact_search_budget;
 }
+
+enum { CLASSIC_ROUTE_MATCHING_MAX_TASKS = 16 };
+
+inline bool classic_route_augment_finite_match(
+    int row,
+    const int* cost,
+    int row_count,
+    int target_count,
+    int stride,
+    int infinity,
+    bool* seen_targets,
+    int* target_to_row) {
+    if (row < 0 || row >= row_count || cost == 0 ||
+        seen_targets == 0 || target_to_row == 0) {
+        return false;
+    }
+    for (int target = 0; target < target_count; ++target) {
+        if (cost[row * stride + target] >= infinity ||
+            seen_targets[target]) {
+            continue;
+        }
+        seen_targets[target] = true;
+        if (target_to_row[target] < 0 ||
+            classic_route_augment_finite_match(
+                target_to_row[target], cost, row_count, target_count,
+                stride, infinity, seen_targets, target_to_row)) {
+            target_to_row[target] = row;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Counts the largest set of simultaneously executable box-target pairs.
+// Unlike Hungarian total cost, this remains meaningful when no perfect
+// assignment exists because serial target consumption may expose more pairs.
+inline int classic_route_matching_cardinality(
+    const int* cost,
+    int row_count,
+    int target_count,
+    int stride,
+    int infinity) {
+    if (cost == 0 || row_count < 0 || target_count < 0 ||
+        row_count > CLASSIC_ROUTE_MATCHING_MAX_TASKS ||
+        target_count > CLASSIC_ROUTE_MATCHING_MAX_TASKS ||
+        stride < target_count) {
+        return 0;
+    }
+
+    int target_to_row[CLASSIC_ROUTE_MATCHING_MAX_TASKS];
+    for (int target = 0; target < target_count; ++target) {
+        target_to_row[target] = -1;
+    }
+
+    int matched = 0;
+    for (int row = 0; row < row_count; ++row) {
+        bool seen_targets[CLASSIC_ROUTE_MATCHING_MAX_TASKS] = {};
+        if (classic_route_augment_finite_match(
+                row, cost, row_count, target_count, stride, infinity,
+                seen_targets, target_to_row)) {
+            ++matched;
+        }
+    }
+    return matched;
+}
+
+// A real completion removes one box. It is monotone serial progress only when
+// the remaining state retains every matching slot that can still exist.
+inline bool classic_serial_completion_preserves_frontier(
+    int matching_before,
+    int matching_after,
+    int remaining_tasks) {
+    if (matching_before < 0 || matching_after < 0 || remaining_tasks < 0 ||
+        matching_after > remaining_tasks) {
+        return false;
+    }
+    const int required_after = matching_before < remaining_tasks
+                             ? matching_before : remaining_tasks;
+    return matching_after >= required_after;
+}
+
+enum {
+    // Serial-frontier probes per remainder-table size: every legal input with
+    // the same task dimensions receives the same coverage in each round.
+    CLASSIC_SERIAL_FRONTIER_PROBE_MATRICES = 2,
+    // Hard cap so the largest supported task table still bounds the work.
+    CLASSIC_SERIAL_FRONTIER_PROBE_LIMIT = 512
+};
+
+// Uniform, input-agnostic budget of raw-cost probes for serial-frontier
+// restoration. It is derived only from the current task-table dimensions and
+// shared by every candidate of one planning round; exhaustion conservatively
+// rejects the restoration instead of committing an unproven box state.
+inline int classic_serial_frontier_probe_budget(int row_count,
+                                                int col_count) {
+    if (row_count <= 0 || col_count <= 0) return 0;
+    long long pairs = (long long)row_count * (long long)col_count;
+    long long budget = pairs * CLASSIC_SERIAL_FRONTIER_PROBE_MATRICES;
+    if (budget > CLASSIC_SERIAL_FRONTIER_PROBE_LIMIT) {
+        budget = CLASSIC_SERIAL_FRONTIER_PROBE_LIMIT;
+    }
+    return (int)budget;
+}
+
+enum {
+    // Consecutive planning rounds without a completion, bomb event, or new
+    // occupied target. Generous against legitimate staging chains, while any
+    // input - solvable or not - still terminates inside a bounded budget.
+    CLASSIC_ROUTE_STALL_ROUND_BASE = 48,
+    CLASSIC_ROUTE_STALL_ROUNDS_PER_TASK = 16,
+    CLASSIC_ROUTE_STALL_ROUND_LIMIT = 4096
+};
+
+// Uniform stall bound for the greedy round loop. Real progress (a delivered
+// box, a consumed bomb, or a newly occupied target) resets the streak, so the
+// limit only ever ends round sequences that change no solver state at all.
+inline int classic_route_stall_round_limit(int task_count) {
+    long long limit = CLASSIC_ROUTE_STALL_ROUND_BASE;
+    if (task_count > 0) {
+        limit += (long long)CLASSIC_ROUTE_STALL_ROUNDS_PER_TASK * task_count;
+    }
+    if (limit > CLASSIC_ROUTE_STALL_ROUND_LIMIT) {
+        limit = CLASSIC_ROUTE_STALL_ROUND_LIMIT;
+    }
+    return (int)limit;
+}
