@@ -1,4 +1,17 @@
 # Changelog
+## 视觉 ABS 偏差环改纯视觉接管 (不锚定 pose) - 2026-08-16
+
+### Changed
+
+- `move_to_grid_visual_abs_deviation_float` 移除段前 `pose_observer_reset` 锚定。
+- 外环输出改为完整视觉 PID 输出 `corr_cm = PID(目标格 - abs格) × GRID_*_UNIT`，
+  内环位置环误差在 active 且 valid 时直接取该视觉输出 (`err = corr`)，不掺里程计；
+  视觉断流 (valid=0) 回退里程计误差 `target - pose`。
+- `dist/dist_sq` 改由 `err` 计算（视觉时随视觉），taper / terminal bucket / 到位
+  判定跟随视觉误差；到位仍以外环视觉判据为准。
+- 仅 `VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED=1` 参与编译，`=0` 链路整体剔除，
+  不改变任何原有行为。
+
 ## 视觉 ABS 偏差环改残差式输出 (消除双重计数) - 2026-08-16
 
 ### Changed
