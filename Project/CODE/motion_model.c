@@ -4511,11 +4511,14 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 #if ABS_COMPENSATION_MOVE_ENABLED
             {
                 // 段入口：基准增量按理论整点格起算 (tgt − theo)，补偿量 D = 理论整点格 pose − ABS
-                // (同一 cm 量纲)，X/Y 各自 |d| 超阈值时按轴独立乘各自增益后融合进
-                // seg_delta/seg_target，再把 odom 锚定到当前 ABS*GRID，单次移动完成
-                // “补偿 + 本段目标”；否则仅锚定 ABS*GRID。随后按原目标执行本段。
+                // (同一 cm 量纲)，X/Y 各自 |d| 超阈值时按轴独立乘各自增益；触发时先锚定 ABS
+                // 再单独移动“补回欠量”(abs + D*gain)，到位后再移动本段目标 (seg_target)，
+                // 拆成两段避免在箱旁补偿时切角碰箱；未触发仅锚定 ABS 后按原目标执行。
                 float comp_dx_cm = 0.0f;
                 float comp_dy_cm = 0.0f;
+                uint8_t comp_triggered = 0u;
+                float comp_way_x = abs_x_cm;
+                float comp_way_y = abs_y_cm;
 
                 if (theo_valid) {
                     float d_col = snap.abs_col - (float)theo_col;
@@ -4551,6 +4554,9 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                                    theo_row, theo_col, d_row_buf, d_col_buf, comp_dx_buf, comp_dy_buf,
                                    apply_dx_buf, apply_dy_buf);
 
+                        comp_way_x = abs_x_cm + comp_apply_dx_cm;
+                        comp_way_y = abs_y_cm + comp_apply_dy_cm;
+                        comp_triggered = 1u;
                         seg_delta_x += comp_apply_dx_cm;
                         seg_delta_y += comp_apply_dy_cm;
                         seg_target_x += comp_apply_dx_cm;
@@ -4558,6 +4564,21 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                     }
                 }
                 pose_observer_reset(abs_x_cm, abs_y_cm, current_angle);
+                if (comp_triggered) {
+                    MoveResult comp_result = move_to_position_internal(
+                        comp_way_x, comp_way_y,
+                        -1, -1, 0u, "abs_comp_correct");
+                    if (comp_result != MOVE_RESULT_REACHED) {
+                        rt_base_t level = rt_hw_interrupt_disable();
+                        visual_guide_action_reset_locked();
+                        visual_guide_debug_clear_status_locked();
+                        rt_hw_interrupt_enable(level);
+                        s_last_move_result = comp_result;
+                        LOG_I("[VIS_GUIDE] seg%d: abs-compensate correct-move failed %s\n",
+                                   current_segment_index, move_result_name(comp_result));
+                        return comp_result;
+                    }
+                }
             }
 #else
             pose_observer_reset(abs_x_cm, abs_y_cm, current_angle);

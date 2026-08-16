@@ -328,9 +328,9 @@
  *   1 = 开启：段入口基准增量按理论整点格起算 (tgt − round(odom/GRID))，再用
  *       理论整点格 pose 与 ABS 求单轴差 d_row/d_col；单轴 |d| > 对应阈值
  *       ABS_COMPENSATION_MIN_GRID_X/Y 时，把补偿量 D = 理论整点格 pose − ABS
- *       （同一 cm 量纲）乘增益 ABS_COMPENSATION_MOVE_GAIN_X/Y 后融合进本段
- *       继续移动的距离（seg_delta / seg_target），再把 odom 锚定到 ABS*GRID，
- *       单次移动完成“补偿 + 本段目标”；否则直接锚定 ABS*GRID（pose 可为非整数格）。
+ *       （同一 cm 量纲）乘增益 ABS_COMPENSATION_MOVE_GAIN_X/Y，先锚定 ABS 再单独
+ *       移动“补回欠量”(abs + D*gain)，到位后再移动本段目标，拆成两段避免箱旁切角；
+ *       未触发直接锚定 ABS*GRID（pose 可为非整数格）。
  *       随后按原目标继续执行本段移动，每段入口都执行该流程。
  *
  * 补偿量 D 只由“里程计位姿 - 视觉 ABS”实时求差得到，不引入任何固定运动参数；
