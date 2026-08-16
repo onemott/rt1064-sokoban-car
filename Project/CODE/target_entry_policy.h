@@ -23,6 +23,9 @@ struct BoxRouteCost {
     int box_push_distance;
     int car_grid_distance;
     int direction_changes;
+    /* Classic-only penalty for moving away from the selected target or
+     * reversing the box push direction. Zero for Semantic/Bomb routes. */
+    int box_direction_penalty;
 };
 
 /** The first available target reached by a sequence of box pushes. */
@@ -80,11 +83,18 @@ inline unsigned int target_entry_state_code(TargetEntryTarget target) {
 /** Prefers executable routes with less car travel, then fewer turns. */
 inline bool box_route_cost_is_better(BoxRouteCost candidate,
                                      BoxRouteCost incumbent) {
-    if (candidate.car_grid_distance != incumbent.car_grid_distance) {
-        return candidate.car_grid_distance < incumbent.car_grid_distance;
+    const int candidate_effective_distance =
+        candidate.car_grid_distance + candidate.box_direction_penalty;
+    const int incumbent_effective_distance =
+        incumbent.car_grid_distance + incumbent.box_direction_penalty;
+    if (candidate_effective_distance != incumbent_effective_distance) {
+        return candidate_effective_distance < incumbent_effective_distance;
     }
     if (candidate.direction_changes != incumbent.direction_changes) {
         return candidate.direction_changes < incumbent.direction_changes;
+    }
+    if (candidate.box_direction_penalty != incumbent.box_direction_penalty) {
+        return candidate.box_direction_penalty < incumbent.box_direction_penalty;
     }
     return candidate.box_push_distance < incumbent.box_push_distance;
 }

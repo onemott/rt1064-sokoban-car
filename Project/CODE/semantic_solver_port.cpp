@@ -6414,10 +6414,54 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
 
     auto executable_box_route_cost = [&](const SimpleVector<Action>& actions)
         -> BoxRouteCost {
+        int box_direction_penalty = 0;
+        if (game_mode == GAME_MODE_CLASSIC && !is_bomb_task) {
+            point sim_box = start_pos;
+            int last_push_dir = -1;
+            for (int ai = 0; ai < actions.size; ++ai) {
+                const Action& action = actions[ai];
+                if (action.type != ActionType::PUSH) continue;
+                const point push_dir = normalize_axis_step(
+                    action.player_to, action.pos);
+                int push_dir_index = -1;
+                if (push_dir.x < 0) push_dir_index = 0;
+                else if (push_dir.x > 0) push_dir_index = 1;
+                else if (push_dir.y < 0) push_dir_index = 2;
+                else if (push_dir.y > 0) push_dir_index = 3;
+
+                const int before_distance = abs(sim_box.x - target_pos.x) +
+                                            abs(sim_box.y - target_pos.y);
+                const int after_distance = abs(action.pos.x - target_pos.x) +
+                                           abs(action.pos.y - target_pos.y);
+                if (after_distance > before_distance) {
+                    box_direction_penalty += BOX_ROUTE_AWAY_PENALTY;
+                }
+                if ((sim_box.x == target_pos.x &&
+                     action.pos.x != target_pos.x) ||
+                    (sim_box.y == target_pos.y &&
+                     action.pos.y != target_pos.y) ||
+                    ((sim_box.x - target_pos.x) *
+                         (action.pos.x - target_pos.x) < 0) ||
+                    ((sim_box.y - target_pos.y) *
+                         (action.pos.y - target_pos.y) < 0)) {
+                    box_direction_penalty += BOX_ROUTE_TARGET_CROSS_PENALTY;
+                }
+                if (last_push_dir >= 0 && push_dir_index >= 0 &&
+                    push_dir_index != last_push_dir) {
+                    box_direction_penalty += BOX_ROUTE_DIR_CHANGE_PENALTY;
+                    if (push_dir_index == (last_push_dir ^ 1)) {
+                        box_direction_penalty += BOX_ROUTE_REVERSE_PENALTY;
+                    }
+                }
+                sim_box = action.pos;
+                if (push_dir_index >= 0) last_push_dir = push_dir_index;
+            }
+        }
         BoxRouteCost cost = {
             count_action_push_distance(actions),
             score_vehicle_grid_distance(actions),
             score_vehicle_turns(actions),
+            box_direction_penalty,
         };
         return cost;
     };
@@ -7020,7 +7064,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     };
 
     auto choose_monotone_three_segment_candidate =
-        [&](int incumbent_score, int incumbent_turns) -> SubtaskResult {
+        [&](int incumbent_score,
+            int incumbent_turns,
+            const BoxRouteCost* incumbent_route_cost) -> SubtaskResult {
         SubtaskResult best = {false, 0, -1, point(), SimpleVector<Action>(0), point()};
         int best_score = incumbent_score;
         int best_turns = incumbent_turns;
@@ -7063,7 +7109,18 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 bound_box = point(bound_box.x + bound_dr[d] * lens[si],
                                   bound_box.y + bound_dc[d] * lens[si]);
             }
-            if (use_vehicle_route_cost && lower_bound > best_score) return;
+            if (use_vehicle_route_cost) {
+                const BoxRouteCost reference_cost = best.success
+                    ? executable_box_route_cost(best.path)
+                    : (incumbent_route_cost
+                           ? *incumbent_route_cost
+                           : BoxRouteCost{0, incumbent_score,
+                                          incumbent_turns, 0});
+                const int reference_effective_distance =
+                    reference_cost.car_grid_distance +
+                    reference_cost.box_direction_penalty;
+                if (lower_bound > reference_effective_distance) return;
+            }
 
             SubtaskResult cand =
                 {false, 0, -1, point(), SimpleVector<Action>(0), point()};
@@ -7075,13 +7132,21 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             int cand_turns = use_vehicle_route_cost
                            ? score_vehicle_turns(cand.path)
                            : count_action_push_turns(cand.path);
-            const bool candidate_is_better =
-                use_vehicle_route_cost && best.success
-                    ? box_route_cost_is_better(
-                        executable_box_route_cost(cand.path),
-                        executable_box_route_cost(best.path))
-                    : (cand_score < best_score ||
-                       (cand_score == best_score && cand_turns < best_turns));
+            bool candidate_is_better = false;
+            if (use_vehicle_route_cost) {
+                const BoxRouteCost reference_cost = best.success
+                    ? executable_box_route_cost(best.path)
+                    : (incumbent_route_cost
+                           ? *incumbent_route_cost
+                           : BoxRouteCost{0, incumbent_score,
+                                          incumbent_turns, 0});
+                candidate_is_better = box_route_cost_is_better(
+                    executable_box_route_cost(cand.path), reference_cost);
+            } else {
+                candidate_is_better =
+                    cand_score < best_score ||
+                    (cand_score == best_score && cand_turns < best_turns);
+            }
             if (candidate_is_better) {
                 best = cand;
                 best_score = cand_score;
@@ -7089,7 +7154,16 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             }
         };
 
-        for (int pivot_row = 0; pivot_row < rows; ++pivot_row) {
+        const int row_low = start_pos.x < target_pos.x
+                          ? start_pos.x : target_pos.x;
+        const int row_high = start_pos.x > target_pos.x
+                           ? start_pos.x : target_pos.x;
+        for (int pivot_row = row_low; pivot_row <= row_high; ++pivot_row) {
+            if (!classic_route_pivot_on_target_interval(start_pos.x,
+                                                         target_pos.x,
+                                                         pivot_row)) {
+                continue;
+            }
             int d0 = pivot_row - start_pos.x;
             int d1 = target_pos.y - start_pos.y;
             int d2 = target_pos.x - pivot_row;
@@ -7102,7 +7176,16 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             try_segments(dirs, lens, 3);
         }
 
-        for (int pivot_col = 0; pivot_col < cols; ++pivot_col) {
+        const int col_low = start_pos.y < target_pos.y
+                          ? start_pos.y : target_pos.y;
+        const int col_high = start_pos.y > target_pos.y
+                           ? start_pos.y : target_pos.y;
+        for (int pivot_col = col_low; pivot_col <= col_high; ++pivot_col) {
+            if (!classic_route_pivot_on_target_interval(start_pos.y,
+                                                         target_pos.y,
+                                                         pivot_col)) {
+                continue;
+            }
             int d0 = pivot_col - start_pos.y;
             int d1 = target_pos.x - start_pos.x;
             int d2 = target_pos.y - pivot_col;
@@ -7215,7 +7298,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                                                      leaf_idx);
         SubtaskResult result = {true, box_char, -1, leaf.b_pos, full, leaf.p_pos};
 
-        BoxRouteCost result_route_cost = {0, 0, 0};
+        BoxRouteCost result_route_cost = {0, 0, 0, 0};
         if (use_vehicle_route_cost) {
             result_route_cost = executable_box_route_cost(result.path);
         }
@@ -7228,7 +7311,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             SubtaskResult direct_axis = direct_search_incumbent;
             if (direct_axis.success ||
                 build_direct_axis_candidate(&direct_axis)) {
-                BoxRouteCost direct_route_cost = {0, 0, 0};
+                BoxRouteCost direct_route_cost = {0, 0, 0, 0};
                 if (use_vehicle_route_cost) {
                     direct_route_cost =
                         executable_box_route_cost(direct_axis.path);
@@ -7264,7 +7347,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 ? direct_search_incumbent
                 : choose_direct_l_candidate();
             if (direct_l.success) {
-                BoxRouteCost direct_route_cost = {0, 0, 0};
+                BoxRouteCost direct_route_cost = {0, 0, 0, 0};
                 if (use_vehicle_route_cost) {
                     direct_route_cost =
                         executable_box_route_cost(direct_l.path);
@@ -7302,9 +7385,12 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                              : score_box_subtask_result(result, start_pos, target_pos);
             SubtaskResult monotone3 =
                 choose_monotone_three_segment_candidate(result_score,
-                                                         result_turns);
+                                                         result_turns,
+                                                         use_vehicle_route_cost
+                                                             ? &result_route_cost
+                                                             : RT_NULL);
             if (monotone3.success) {
-                BoxRouteCost monotone_route_cost = {0, 0, 0};
+                BoxRouteCost monotone_route_cost = {0, 0, 0, 0};
                 if (use_vehicle_route_cost) {
                     monotone_route_cost =
                         executable_box_route_cost(monotone3.path);
@@ -10725,6 +10811,56 @@ int SemanticSolver::score_vehicle_turns(const SimpleVector<Action>& path) const 
         sim_player = next_player;
     }
     return turns;
+}
+
+int SemanticSolver::score_classic_box_route(const SubtaskResult& res,
+                                            point box_start,
+                                            point target_pos) const {
+    if (!res.success) return CLASSIC_INF_COST;
+
+    int cost = score_vehicle_grid_distance(res.path);
+    point box_pos = box_start;
+    int last_push_dir = -1;
+    for (int i = 0; i < res.path.size; ++i) {
+        const Action& action = res.path[i];
+        if (action.type != ActionType::PUSH || action.box_char == '*') {
+            continue;
+        }
+
+        const point push_dir = normalize_axis_step(
+            action.player_to, action.pos);
+        int push_dir_index = -1;
+        if (push_dir.x < 0) push_dir_index = 0;
+        else if (push_dir.x > 0) push_dir_index = 1;
+        else if (push_dir.y < 0) push_dir_index = 2;
+        else if (push_dir.y > 0) push_dir_index = 3;
+
+        const int before_distance = abs(box_pos.x - target_pos.x) +
+                                    abs(box_pos.y - target_pos.y);
+        const int after_distance = abs(action.pos.x - target_pos.x) +
+                                   abs(action.pos.y - target_pos.y);
+        if (after_distance > before_distance) {
+            cost += BOX_ROUTE_AWAY_PENALTY;
+        }
+        if ((box_pos.x == target_pos.x && action.pos.x != target_pos.x) ||
+            (box_pos.y == target_pos.y && action.pos.y != target_pos.y) ||
+            ((box_pos.x - target_pos.x) *
+                 (action.pos.x - target_pos.x) < 0) ||
+            ((box_pos.y - target_pos.y) *
+                 (action.pos.y - target_pos.y) < 0)) {
+            cost += BOX_ROUTE_TARGET_CROSS_PENALTY;
+        }
+        if (last_push_dir >= 0 && push_dir_index >= 0 &&
+            push_dir_index != last_push_dir) {
+            cost += BOX_ROUTE_DIR_CHANGE_PENALTY;
+            if (push_dir_index == (last_push_dir ^ 1)) {
+                cost += BOX_ROUTE_REVERSE_PENALTY;
+            }
+        }
+        box_pos = action.pos;
+        if (push_dir_index >= 0) last_push_dir = push_dir_index;
+    }
+    return cost;
 }
 
 int SemanticSolver::score_plan_actions(const SimpleVector<Action>& path) const {
@@ -23735,7 +23871,8 @@ SemanticSolver::ClassicJointCost SemanticSolver::classic_evaluate_joint_sequence
             int consumed_target = classic_find_free_target_at(res.new_box_pos);
             if (consumed_target < 0) continue;
 
-            int immediate_distance = score_vehicle_grid_distance(res.path);
+            int immediate_distance = score_classic_box_route(
+                res, box_pos, target_pos);
             int immediate_mixed_score = score_subtask_result(res);
 
             ClassicJointCost tail = infeasible;
@@ -23960,8 +24097,8 @@ SemanticSolver::classic_evaluate_bounded_sequence(int remaining_depth) {
             classic_find_free_target_at(route.new_box_pos);
         if (consumed_target < 0) continue;
 
-        const int immediate_distance =
-            score_vehicle_grid_distance(route.path);
+        const int immediate_distance = score_classic_box_route(
+            route, boxes[bi].pos, target_pos);
         const int immediate_mixed_score = score_subtask_result(route);
         ClassicJointCost tail = result;
         bool state_applied = false;
@@ -24277,8 +24414,10 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
                         continue;
                     }
 
-                    int candidate_distance =
-                        score_vehicle_grid_distance(candidate.path);
+                    int candidate_distance = score_classic_box_route(
+                        candidate,
+                        boxes[candidate_box_idx].pos,
+                        targets[candidate_target_idx].pos);
                     int candidate_mixed_score = score_subtask_result(candidate);
                     if (!successor_found ||
                         route_distance_better(candidate_distance,
@@ -24360,7 +24499,7 @@ int SemanticSolver::classic_compute_real_cost(int box_idx, int target_idx) {
     SubtaskResult res = solve_subtask_by_pos_with_inactive_retry(box_pos, tgt_pos);
 
     if (!res.success) return CLASSIC_INF_COST;
-    return score_vehicle_grid_distance(res.path);
+    return score_classic_box_route(res, box_pos, tgt_pos);
 }
 
 int SemanticSolver::classic_compute_raw_cost(int box_idx, int target_idx) {
@@ -24376,7 +24515,7 @@ int SemanticSolver::classic_compute_raw_cost(int box_idx, int target_idx) {
 
     if (!res.success) return CLASSIC_INF_COST;
 
-    return score_vehicle_grid_distance(res.path);
+    return score_classic_box_route(res, box_pos, tgt_pos);
 }
 
 void SemanticSolver::classic_build_cost_matrix(int* cost, int* box_indices, int nb, int* target_indices, int nt) {
@@ -24458,7 +24597,7 @@ bool SemanticSolver::classic_assignment_has_finite_solution_with_delta(
             }
             SubtaskResult res = solve_subtask_by_pos_with_inactive_retry(box_pos, tgt_pos);
             if (!res.success) continue;
-            cost[b * n + t] = score_vehicle_grid_distance(res.path);
+            cost[b * n + t] = score_classic_box_route(res, box_pos, tgt_pos);
         }
     }
 
@@ -25796,8 +25935,34 @@ bool SemanticSolver::classic_solve_greedy() {
                 }
             }
 
-            *prefix_distance =
-                score_vehicle_grid_distance(*progress_prefix_path);
+            /* A non-completing prefix that crosses the selected target row or
+             * column must later reverse that axis. Keep progress-prefix for
+             * genuine staging only; complete routes may still use necessary
+             * detours through the normal subtask search. */
+            point prefix_box_state = box_pos;
+            for (int ai = 0; ai < progress_prefix_path->size; ++ai) {
+                const Action& action = (*progress_prefix_path)[ai];
+                if (action.type != ActionType::PUSH) continue;
+                if ((prefix_box_state.x == target_pos.x &&
+                     action.pos.x != target_pos.x) ||
+                    (prefix_box_state.y == target_pos.y &&
+                     action.pos.y != target_pos.y) ||
+                    ((prefix_box_state.x - target_pos.x) *
+                         (action.pos.x - target_pos.x) < 0) ||
+                    ((prefix_box_state.y - target_pos.y) *
+                         (action.pos.y - target_pos.y) < 0)) {
+                    progress_prefix_path->clear();
+                    return false;
+                }
+                prefix_box_state = action.pos;
+            }
+
+            SubtaskResult prefix_result = {
+                true, boxes[bi].id, -1, *progress_prefix_box_pos,
+                *progress_prefix_path, *progress_prefix_player
+            };
+            *prefix_distance = score_classic_box_route(
+                prefix_result, box_pos, target_pos);
             *prefix_score = score_plan_actions(*progress_prefix_path);
             return *prefix_distance < CLASSIC_INF_COST;
         };
@@ -26000,8 +26165,8 @@ bool SemanticSolver::classic_solve_greedy() {
                     classic_find_free_target_at(route.new_box_pos);
                 if (consumed_target < 0) continue;
 
-                const int immediate_distance =
-                    score_vehicle_grid_distance(route.path);
+                const int immediate_distance = score_classic_box_route(
+                    route, blocker_pos, target_pos);
                 const int immediate_mixed_score =
                     score_subtask_result(route);
                 ClassicJointCost suffix = best;
@@ -26062,9 +26227,10 @@ bool SemanticSolver::classic_solve_greedy() {
                                     : -1;
                             if (staged_consumed_target ==
                                 staged_target_index) {
-                                staged_distance =
-                                    score_vehicle_grid_distance(
-                                        staged_route.path);
+                                staged_distance = score_classic_box_route(
+                                    staged_route,
+                                    boxes[staged_box_index].pos,
+                                    staged_target);
                                 staged_mixed_score =
                                     score_subtask_result(staged_route);
 
@@ -27097,7 +27263,7 @@ bool SemanticSolver::classic_solve_greedy() {
             apply_box_target_entry_policy(&res, tgt_pos);
             if (!res.success) continue;
 
-            int distance_now = score_vehicle_grid_distance(res.path);
+            int distance_now = score_classic_box_route(res, box_pos, tgt_pos);
             int mixed_score = score_subtask_result(res);
 
             int pos = nc;
@@ -27145,7 +27311,8 @@ bool SemanticSolver::classic_solve_greedy() {
                     if (path_uses_bomb) continue;
                     if (classic_find_free_target_at(res.new_box_pos) < 0) continue;
 
-                    int distance_now = score_vehicle_grid_distance(res.path);
+                    int distance_now = score_classic_box_route(
+                        res, box_pos, tgt_pos);
                     int mixed_score = score_subtask_result(res);
                     int pos = nc;
                     while (pos > 0 &&
@@ -27338,7 +27505,7 @@ bool SemanticSolver::classic_solve_greedy() {
                 if (!res.success) continue;
                 apply_box_target_entry_policy(&res, tgt_pos);
                 if (!res.success) continue;
-                int cost_now = score_vehicle_grid_distance(res.path);
+                int cost_now = score_classic_box_route(res, box_pos, tgt_pos);
                 int mixed_now = score_subtask_result(res);
                 int t_consumed = t_assigned;
                 {

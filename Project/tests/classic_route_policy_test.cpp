@@ -290,6 +290,21 @@ void test_progress_exchange_uses_one_root_horizon() {
            "shared horizon");
 }
 
+void test_monotone_rewrite_pivots_stay_between_endpoints() {
+    expect(classic_route_pivot_on_target_interval(8, 4, 4),
+           "the target row is a valid monotone pivot");
+    expect(classic_route_pivot_on_target_interval(8, 4, 6),
+           "an intermediate row is a valid monotone pivot");
+    expect(classic_route_pivot_on_target_interval(8, 4, 8),
+           "the start row is a valid monotone pivot");
+    expect(!classic_route_pivot_on_target_interval(8, 4, 3),
+           "a row beyond the target cannot create a reverse detour");
+    expect(classic_route_pivot_on_target_interval(3, 8, 5),
+           "the interval helper is direction independent");
+    expect(!classic_route_pivot_on_target_interval(3, 8, 9),
+           "a column beyond the target cannot create a reverse detour");
+}
+
 }  // namespace
 
 int main() {
@@ -306,6 +321,7 @@ int main() {
     test_blocker_staging_geometry_uses_general_relative_invariants();
     test_blocker_displacement_uses_marginal_route_tradeoff();
     test_progress_exchange_uses_one_root_horizon();
+    test_monotone_rewrite_pivots_stay_between_endpoints();
     if (failures != 0) {
         printf("classic_route_policy_test: FAIL (%d)\n", failures);
         return 1;

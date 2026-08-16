@@ -164,6 +164,17 @@ inline int classic_route_abs(int value) {
     return value < 0 ? -value : value;
 }
 
+/* A monotone three-segment rewrite may turn on an intermediate row/column,
+ * but it must not cross the target coordinate and then reverse that axis.
+ * Such an overshoot is a detour, not a monotone route. */
+inline bool classic_route_pivot_on_target_interval(int start,
+                                                   int target,
+                                                   int pivot) {
+    const int low = start < target ? start : target;
+    const int high = start > target ? start : target;
+    return pivot >= low && pivot <= high;
+}
+
 // A staged box can become turnable after another box leaves the support cell
 // behind its next target-reducing push. The staged move itself must be a
 // straight push run; reachability and full-route benefit are checked by the

@@ -236,6 +236,9 @@
 #define BOX_ROUTE_AWAY_PENALTY         9
 #define BOX_ROUTE_REVERSE_PENALTY     16
 #define BOX_ROUTE_DIR_CHANGE_PENALTY   3
+/* Crossing the selected target row/column and then returning is a much
+ * stronger detour signal than an ordinary one-step approach adjustment. */
+#define BOX_ROUTE_TARGET_CROSS_PENALTY 64
 
 // ── 2. 算法策略 ───────────────────────────────────────────────────────
 // 推箱顺序：默认速度优先，不启用完整 1-step lookahead。
@@ -1003,6 +1006,9 @@ private:
                                                            point target_pos);
     int score_vehicle_grid_distance(const SimpleVector<Action>& path) const;
     int score_vehicle_turns(const SimpleVector<Action>& path) const;
+    int score_classic_box_route(const SubtaskResult& res,
+                                point box_start,
+                                point target_pos) const;
     int score_plan_actions(const SimpleVector<Action>& path) const;
     int score_subtask_result(const SubtaskResult& res) const;
     int score_box_subtask_result(const SubtaskResult& res,
