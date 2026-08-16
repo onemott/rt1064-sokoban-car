@@ -128,7 +128,7 @@ void adc_init(ADCN_enum adcn, ADCCH_enum ch, ADCRES_enum resolution)
 //  @return     void
 //  Sample usage:               adc_convert(ADC_1,ADC1_CH0_B27);
 //-------------------------------------------------------------------------------------------------------------------
-uint16 adc_convert(ADCN_enum adcn, ADCCH_enum ch)
+void adc_start_convert(ADCN_enum adcn, ADCCH_enum ch)
 {
     adc_channel_config_t adcChannelConfigStruct;
     
@@ -136,9 +136,18 @@ uint16 adc_convert(ADCN_enum adcn, ADCCH_enum ch)
     adcChannelConfigStruct.enableInterruptOnConversionCompleted = false;
     
     ADC_SetChannelConfig(ADCN[adcn], 0, &adcChannelConfigStruct);
+}
+
+uint16 adc_finish_convert(ADCN_enum adcn)
+{
     while (0U == ADC_GetChannelStatusFlags(ADCN[adcn], 0));
     return ADC_GetChannelConversionValue(ADCN[adcn], 0);
-    
+}
+
+uint16 adc_convert(ADCN_enum adcn, ADCCH_enum ch)
+{
+    adc_start_convert(adcn, ch);
+    return adc_finish_convert(adcn);
 }
 
 

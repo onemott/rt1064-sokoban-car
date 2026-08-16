@@ -110,15 +110,30 @@
  */
 #define BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED (1)
 
-/* PWA 参数 WiFi 调参总开关。
+/* PWA WiFi 波形总开关。
  *   0 = 移除 PWA 主实现、ISR 采样、PWA 线程、PWA WiFi-SPI 回调/诊断；
  *       WiFi-SPI 回到原始 UDP joystick 链路。
- *   1 = 启用 PWA V1 逐飞助手调参链路。
+ *   1 = 启用 PWA V1 逐飞助手链路。
  */
 #ifdef PWA_ENABLED
 #error "PWA_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define PWA_ENABLED  (0)
+#define PWA_ENABLED  (1)
+
+/* 普通按键模式下 PWA 只发送 ADC/轮速波形。接收到的参数帧会被消费，
+ * 但不得修改参数、切换页面或接管电机输出。 */
+#ifdef PWA_MONITOR_ONLY_ENABLED
+#error "PWA_MONITOR_ONLY_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define PWA_MONITOR_ONLY_ENABLED  (1)
+
+#if (PWA_MONITOR_ONLY_ENABLED != 0) && (PWA_MONITOR_ONLY_ENABLED != 1)
+#error "PWA_MONITOR_ONLY_ENABLED 只支持 0 或 1。"
+#endif
+
+#if PWA_MONITOR_ONLY_ENABLED && !PWA_ENABLED
+#error "PWA_MONITOR_ONLY_ENABLED=1 需要 PWA_ENABLED=1。"
+#endif
 
 /* 视觉引导物理段结束后的 ABS 复检。
  *   0 = 跳过段后目标到位复检；下一动作段前只按新序号 ABS 坐标变化等待视觉端
@@ -390,7 +405,7 @@
 #ifdef DRIVER_CURRENT_ADC_ENABLED
 #error "DRIVER_CURRENT_ADC_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define DRIVER_CURRENT_ADC_ENABLED  (0)
+#define DRIVER_CURRENT_ADC_ENABLED  (1)
 
 #if (DRIVER_CURRENT_ADC_ENABLED != 0) && (DRIVER_CURRENT_ADC_ENABLED != 1)
 #error "DRIVER_CURRENT_ADC_ENABLED 只支持 0 或 1。"

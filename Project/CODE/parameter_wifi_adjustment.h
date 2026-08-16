@@ -77,6 +77,13 @@
  *   ch5: current_position.y (cm, 轮子里程/位姿链路)
  *   ch6: ACCEL_ODOM_ENABLED=1 时为 accel_odom.dist_x_cm, 关闭时固定 0
  *   ch7: ACCEL_ODOM_ENABLED=1 时为 accel_odom.dist_y_cm, 关闭时固定 0
+ *
+ *   PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_ADC_SPEED_MONITOR:
+ *   ch0..ch3: LF/RF/LB/RB PWM同步raw ADC或状态码
+ *             0..4095=有效, -1=PWM关闭, -2=窗口过短, -3=超时
+ *   ch4..ch7: LF/RF/LB/RB 带符号编码器速度
+ *   每个2ms控制拍只采一路ADC，四路轮询后每路8ms更新；速度每2ms刷新。
+ *   PWA_MONITOR_ONLY_ENABLED=1 时，参数帧只消费不应用，实体按键保持控制权。
  */
 
 /* ---- 示波器环形缓冲区 (2ms PIT_CH0 中断采样, PWA 线程降频发送) ----
