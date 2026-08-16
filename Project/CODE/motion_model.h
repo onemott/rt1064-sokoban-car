@@ -292,6 +292,11 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_PREMOVE_ABS_SETTLE_DELTA_MAX_GRID  (0.10f) // 相邻新帧 row/col 单轴最大稳定变化量
 #define VIS_GUIDE_PREMOVE_ABS_SETTLE_STABLE_MS       (200u)  // 视觉 ABS 连续稳定时长；用户板测修改入口
 
+// 段后视觉纠偏模块：每次纠偏前停车等待，再比较 ABS 与本段目标的单轴格误差。
+#define VIS_GUIDE_POST_CORRECTION_WAIT_MS             (250u)
+#define VIS_GUIDE_POST_CORRECTION_MAX_COUNT           (2u)
+#define VIS_GUIDE_POST_CORRECTION_SKIP_ERROR_GRID     (0.20f)
+
 // ----------------------------------------------------------------------------
 // 50ms 视觉 ABS 偏差环 (位置环外环, 实验, 开关 VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED)
 // ----------------------------------------------------------------------------

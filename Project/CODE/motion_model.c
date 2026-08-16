@@ -1029,13 +1029,180 @@ static void motion_debug_format_float_x100(char *buf, size_t buf_size, float val
 }
 
 #if VIS_GUIDE_POSTCHECK_ENABLED
+#if VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED
+static MoveResult move_to_position_internal(float target_x, float target_y,
+                                            int target_row, int target_col,
+                                            uint8_t require_valid_grid_target,
+                                            const char *api_name);
+
+/* 段后固定等待式视觉纠偏模块。
+ * 每次调用只在停车状态运行；视觉残差超阈值时重锚 observer，并立即执行物理纠偏。 */
 static VisualGuideReviewState visual_guide_run_post_check(float target_row_1based,
-                                                          float target_col_1based,
+                                                           float target_col_1based,
+                                                           int current_segment_index,
+                                                           uint32_t ref_seq,
+                                                           float *post_diff_row,
+                                                           float *post_diff_col,
+                                                           uint8_t *post_valid,
+                                                           MoveResult *correction_move_result)
+{
+    OpenmvAbsCommittedSnapshot last_snap = {0};
+    uint8_t have_sample = 0u;
+    uint8_t correction_count = 0u;
+    uint8_t sample_count = 0u;
+    float final_diff_row = 0.0f;
+    float final_diff_col = 0.0f;
+    VisualGuideReviewState final_state = VISUAL_GUIDE_REVIEW_WAIT_NEW_FRAME;
+
+    if (post_diff_row) {
+        *post_diff_row = 0.0f;
+    }
+    if (post_diff_col) {
+        *post_diff_col = 0.0f;
+    }
+    if (post_valid) {
+        *post_valid = 0u;
+    }
+    if (correction_move_result) {
+        *correction_move_result = MOVE_RESULT_REACHED;
+    }
+
+    while (1) {
+        OpenmvAbsCommittedSnapshot snap = {0};
+        uint32_t now_ms;
+        float correction_error_row;
+        float correction_error_col;
+        MoveResult move_result;
+
+        rt_thread_mdelay(VIS_GUIDE_POST_CORRECTION_WAIT_MS);
+        now_ms = rt_tick_get();
+        if (!openmv_abs_committed_snapshot_read(&snap) ||
+            !snap.valid ||
+            now_ms < snap.tick_ms ||
+            (now_ms - snap.tick_ms) > ABS_FRESHNESS_MAX_MS) {
+            LOG_I("[VIS_CORR] seg%d no fresh ABS after %ums, applied=%u/%u\n",
+                  current_segment_index,
+                  (unsigned int)VIS_GUIDE_POST_CORRECTION_WAIT_MS,
+                  (unsigned int)correction_count,
+                  (unsigned int)VIS_GUIDE_POST_CORRECTION_MAX_COUNT);
+            break;
+        }
+
+        last_snap = snap;
+        have_sample = 1u;
+        if (sample_count < 0xFFu) {
+            sample_count++;
+        }
+        final_diff_row = fabsf(snap.abs_row - target_row_1based);
+        final_diff_col = fabsf(snap.abs_col - target_col_1based);
+        correction_error_row = final_diff_row;
+        correction_error_col = final_diff_col;
+
+        if (correction_error_row < VIS_GUIDE_POST_CORRECTION_SKIP_ERROR_GRID &&
+            correction_error_col < VIS_GUIDE_POST_CORRECTION_SKIP_ERROR_GRID) {
+            LOG_I("[VIS_CORR] seg%d skip small error=(%.2f,%.2f) threshold=%.2f applied=%u/%u seq=%u\n",
+                  current_segment_index,
+                  (double)correction_error_row,
+                  (double)correction_error_col,
+                  (double)VIS_GUIDE_POST_CORRECTION_SKIP_ERROR_GRID,
+                  (unsigned int)correction_count,
+                  (unsigned int)VIS_GUIDE_POST_CORRECTION_MAX_COUNT,
+                  (unsigned int)snap.seq);
+            break;
+        }
+
+        if (correction_count >= VIS_GUIDE_POST_CORRECTION_MAX_COUNT) {
+            LOG_I("[VIS_CORR] seg%d correction limit reached error=(%.2f,%.2f) count=%u seq=%u\n",
+                  current_segment_index,
+                  (double)correction_error_row,
+                  (double)correction_error_col,
+                  (unsigned int)correction_count,
+                  (unsigned int)snap.seq);
+            break;
+        }
+
+        pose_observer_reset(snap.abs_col * GRID_X_UNIT,
+                            snap.abs_row * GRID_Y_UNIT,
+                            current_angle);
+        correction_count++;
+        LOG_I("[VIS_CORR] seg%d physical correction ABS=(%.2f,%.2f) target=(%.2f,%.2f) error=(%.2f,%.2f) count=%u/%u seq=%u\n",
+              current_segment_index,
+              (double)snap.abs_row,
+              (double)snap.abs_col,
+              (double)target_row_1based,
+              (double)target_col_1based,
+              (double)correction_error_row,
+              (double)correction_error_col,
+              (unsigned int)correction_count,
+              (unsigned int)VIS_GUIDE_POST_CORRECTION_MAX_COUNT,
+              (unsigned int)snap.seq);
+
+        move_result = move_to_position_internal(target_col_1based * GRID_X_UNIT,
+                                                target_row_1based * GRID_Y_UNIT,
+                                                -1,
+                                                -1,
+                                                0u,
+                                                "vis_post_corr");
+        if (correction_move_result) {
+            *correction_move_result = move_result;
+        }
+        if (move_result != MOVE_RESULT_REACHED) {
+            LOG_I("[VIS_CORR] seg%d physical correction failed result=%s count=%u/%u\n",
+                  current_segment_index,
+                  move_result_name(move_result),
+                  (unsigned int)correction_count,
+                  (unsigned int)VIS_GUIDE_POST_CORRECTION_MAX_COUNT);
+            break;
+        }
+    }
+
+    if (have_sample) {
+        final_state = (final_diff_row <= VISUAL_GRID_ARRIVAL_THRESHOLD &&
+                       final_diff_col <= VISUAL_GRID_ARRIVAL_THRESHOLD)
+                          ? VISUAL_GUIDE_REVIEW_REACHED
+                          : VISUAL_GUIDE_REVIEW_DENIED;
+        if (post_diff_row) {
+            *post_diff_row = final_diff_row;
+        }
+        if (post_diff_col) {
+            *post_diff_col = final_diff_col;
+        }
+        if (post_valid) {
+            *post_valid = 1u;
+        }
+    }
+
+    {
+        rt_base_t level = rt_hw_interrupt_disable();
+        visual_guide_debug_update_status_locked(final_state,
+                                                have_sample,
+                                                0u,
+                                                (uint8_t)current_segment_index,
+                                                (uint8_t)(current_segment_index + 1),
+                                                final_diff_row,
+                                                final_diff_col,
+                                                have_sample ? last_snap.abs_row : 0.0f,
+                                                have_sample ? last_snap.abs_col : 0.0f,
+                                                correction_count,
+                                                sample_count,
+                                                target_row_1based,
+                                                target_col_1based,
+                                                ref_seq,
+                                                have_sample ? last_snap.seq : 0u);
+        rt_hw_interrupt_enable(level);
+    }
+
+    return final_state;
+}
+#else
+static VisualGuideReviewState visual_guide_run_post_check(float target_row_1based,
+                                                           float target_col_1based,
                                                           int current_segment_index,
                                                           uint32_t ref_seq,
                                                           float *post_diff_row,
                                                           float *post_diff_col,
-                                                          uint8_t *post_valid)
+                                                          uint8_t *post_valid,
+                                                          MoveResult *correction_move_result)
 {
     const float tgt_row_f = (float)target_row_1based;
     const float tgt_col_f = (float)target_col_1based;
@@ -1083,6 +1250,9 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
     }
     if (post_valid) {
         *post_valid = 0u;
+    }
+    if (correction_move_result) {
+        *correction_move_result = MOVE_RESULT_REACHED;
     }
 
     if (openmv_abs_committed_snapshot_read(&base_snap) &&
@@ -1161,7 +1331,9 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
             post_snap.seq > ref_seq &&
             post_snap.seq != last_sample_seq) {
 #if VIS_GUIDE_TEMP_FAIL_OPEN_MODE
-            examined_frames++;
+            if (examined_frames < 0xFFFFu) {
+                examined_frames++;
+            }
 #endif
             if (now_ms < post_snap.tick_ms ||
                 (now_ms - post_snap.tick_ms) > ABS_FRESHNESS_MAX_MS) {
@@ -1170,6 +1342,9 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
                 last_stale_due_to_freshness = 1u;
                 last_stale_abs_row = post_snap.abs_row;
                 last_stale_abs_col = post_snap.abs_col;
+                stable_start_ms = 0u;
+                consecutive_hits = 0u;
+                total_samples = 0u;
                 last_sample_seq = post_snap.seq;
                 LOG_I("[VIS_GUIDE] seg%d post-check reject committed seq=%u stale_frame age=%u ref=%u abs=(%d,%d)\n",
                            current_segment_index,
@@ -1217,6 +1392,9 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
                 last_stale_due_to_freshness = 0u;
                 last_stale_abs_row = post_snap.abs_row;
                 last_stale_abs_col = post_snap.abs_col;
+                stable_start_ms = 0u;
+                consecutive_hits = 0u;
+                total_samples = 0u;
                 last_sample_seq = post_snap.seq;
                 LOG_I("[VIS_GUIDE] seg%d post-check reject seq=%u stale abs=(%d,%d) obs=(%d,%d) d=(%s,%s)\n",
                            current_segment_index,
@@ -1265,6 +1443,9 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
                            (int)(post_snap.abs_col * 100.0f + 0.5f),
                            jump_row_buf,
                            jump_col_buf);
+                stable_start_ms = 0u;
+                consecutive_hits = 0u;
+                total_samples = 0u;
                 last_sample_seq = post_snap.seq;
                 rt_thread_mdelay(VIS_GUIDE_POSTCHECK_SAMPLE_DELAY_MS);
                 continue;
@@ -1287,6 +1468,9 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
                            jump_col_buf,
                            obs_row_buf,
                            obs_col_buf);
+                stable_start_ms = 0u;
+                consecutive_hits = 0u;
+                total_samples = 0u;
                 last_sample_seq = post_snap.seq;
                 rt_thread_mdelay(VIS_GUIDE_POSTCHECK_SAMPLE_DELAY_MS);
                 continue;
@@ -1295,6 +1479,9 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
             if (have_last_accepted &&
                 (cluster_row > VIS_GUIDE_POSTCHECK_CLUSTER_MAX_GRID ||
                  cluster_col > VIS_GUIDE_POSTCHECK_CLUSTER_MAX_GRID)) {
+                stable_start_ms = 0u;
+                consecutive_hits = 0u;
+                total_samples = 0u;
                 LOG_I("[VIS_GUIDE] seg%d post-check reject seq=%u cluster abs=(%d,%d) prev=(%d,%d) d=(%s,%s)\n",
                            current_segment_index,
                            (unsigned int)post_snap.seq,
@@ -1309,22 +1496,7 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
                 continue;
             }
 
-            last_sample_seq = post_snap.seq;
-            last_abs_row = post_snap.abs_row;
-            last_abs_col = post_snap.abs_col;
-            have_last_accepted = 1u;
-
-            if (post_diff_row) {
-                *post_diff_row = diff_row;
-            }
-            if (post_diff_col) {
-                *post_diff_col = diff_col;
-            }
-            if (post_valid) {
-                *post_valid = 1u;
-            }
-
-            if (stable_start_ms == 0u) {
+            if (!have_last_accepted) {
                 stable_start_ms = now_ms;
                 LOG_I("[VIS_GUIDE] seg%d post-check accept first seq=%u after ref=%u target=(%d,%d) abs=(%d,%d)\n",
                            current_segment_index,
@@ -1334,53 +1506,88 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
                            target_col_display,
                            (int)(post_snap.abs_row * 100.0f + 0.5f),
                            (int)(post_snap.abs_col * 100.0f + 0.5f));
-            }
-
-            total_samples++;
-            if (diff_row <= VISUAL_GRID_ARRIVAL_THRESHOLD &&
-                diff_col <= VISUAL_GRID_ARRIVAL_THRESHOLD) {
-                consecutive_hits++;
-#if VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED
-                if (consecutive_hits == 1u) {
-                    buzzer_try_send(1);   /* 调试: 复检第一帧命中, 响一声 */
-                }
-#endif
-            } else {
+            } else if (cluster_row > VIS_GUIDE_PREMOVE_ABS_SETTLE_DELTA_MAX_GRID ||
+                       cluster_col > VIS_GUIDE_PREMOVE_ABS_SETTLE_DELTA_MAX_GRID) {
+                stable_start_ms = now_ms;
                 consecutive_hits = 0u;
+                total_samples = 0u;
+                LOG_I("[VIS_GUIDE] seg%d post-check stability reset seq=%u delta=(%s,%s)\n",
+                      current_segment_index,
+                      (unsigned int)post_snap.seq,
+                      cluster_row_buf,
+                      cluster_col_buf);
+            } else if (stable_start_ms == 0u) {
+                stable_start_ms = now_ms;
             }
 
-            LOG_I("[VIS_GUIDE] seg%d post-check sample%u seq=%u diff=(%s,%s) hits=%u/%u\n",
-                       current_segment_index,
-                       (unsigned int)total_samples,
-                       (unsigned int)post_snap.seq,
-                       diff_row_buf,
-                       diff_col_buf,
-                       (unsigned int)consecutive_hits,
-                       (unsigned int)VIS_GUIDE_POSTCHECK_REQUIRED_HITS);
-
-            {
-                rt_base_t level = rt_hw_interrupt_disable();
-                visual_guide_debug_update_status_locked(VISUAL_GUIDE_REVIEW_STABLE_WINDOW,
-                                                        1u,
-                                                        0u,
-                                                        (uint8_t)current_segment_index,
-                                                        (uint8_t)(current_segment_index + 1),
-                                                        diff_row,
-                                                        diff_col,
-                                                        post_snap.abs_row,
-                                                        post_snap.abs_col,
-                                                        consecutive_hits,
-                                                        total_samples,
-                                                        target_row_1based,
-                                                        target_col_1based,
-                                                        ref_seq,
-                                                        post_snap.seq);
-                rt_hw_interrupt_enable(level);
+            last_sample_seq = post_snap.seq;
+            last_abs_row = post_snap.abs_row;
+            last_abs_col = post_snap.abs_col;
+            have_last_accepted = 1u;
+            if (total_samples < 0xFFu) {
+                total_samples++;
             }
 
-            if (consecutive_hits >= VIS_GUIDE_POSTCHECK_REQUIRED_HITS) {
-                reached = 1u;
-                break;
+            if (total_samples >= 2u &&
+                (now_ms - stable_start_ms) >= VIS_GUIDE_POSTCHECK_STABLE_WINDOW_MS) {
+                if (post_diff_row) {
+                    *post_diff_row = diff_row;
+                }
+                if (post_diff_col) {
+                    *post_diff_col = diff_col;
+                }
+                if (post_valid) {
+                    *post_valid = 1u;
+                }
+
+                if (diff_row <= VISUAL_GRID_ARRIVAL_THRESHOLD &&
+                    diff_col <= VISUAL_GRID_ARRIVAL_THRESHOLD) {
+                    consecutive_hits++;
+#if VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED
+                    if (consecutive_hits == 1u) {
+                        buzzer_try_send(1);   /* 调试: 稳定窗口完成后命中, 响一声 */
+                    }
+#endif
+                } else {
+                    consecutive_hits = 0u;
+                }
+
+                LOG_I("[VIS_GUIDE] seg%d post-check stable sample%u seq=%u diff=(%s,%s) hits=%u/%u\n",
+                      current_segment_index,
+                      (unsigned int)total_samples,
+                      (unsigned int)post_snap.seq,
+                      diff_row_buf,
+                      diff_col_buf,
+                      (unsigned int)consecutive_hits,
+                      (unsigned int)VIS_GUIDE_POSTCHECK_REQUIRED_HITS);
+
+                {
+                    rt_base_t level = rt_hw_interrupt_disable();
+                    visual_guide_debug_update_status_locked(VISUAL_GUIDE_REVIEW_STABLE_WINDOW,
+                                                            1u,
+                                                            0u,
+                                                            (uint8_t)current_segment_index,
+                                                            (uint8_t)(current_segment_index + 1),
+                                                            diff_row,
+                                                            diff_col,
+                                                            post_snap.abs_row,
+                                                            post_snap.abs_col,
+                                                            consecutive_hits,
+                                                            total_samples,
+                                                            target_row_1based,
+                                                            target_col_1based,
+                                                            ref_seq,
+                                                            post_snap.seq);
+                    rt_hw_interrupt_enable(level);
+                }
+
+                if (consecutive_hits >= VIS_GUIDE_POSTCHECK_REQUIRED_HITS) {
+                    reached = 1u;
+                    break;
+                }
+                if (consecutive_hits == 0u) {
+                    break;
+                }
             }
         }
 
@@ -1395,8 +1602,7 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
                 break;
             }
         } else {
-            if (total_samples >= VIS_GUIDE_POSTCHECK_MAX_SAMPLES ||
-                (now_ms - stable_start_ms) >= VIS_GUIDE_POSTCHECK_STABLE_WINDOW_MS) {
+            if (total_samples >= VIS_GUIDE_POSTCHECK_MAX_SAMPLES) {
                 break;
             }
         }
@@ -1408,8 +1614,10 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
 
     if (reached) {
         final_state = VISUAL_GUIDE_REVIEW_REACHED;
-    } else if (total_samples > 0u) {
+    } else if (post_valid && *post_valid) {
         final_state = VISUAL_GUIDE_REVIEW_DENIED;
+    } else if (total_samples > 0u) {
+        final_state = VISUAL_GUIDE_REVIEW_STABLE_WINDOW;
     } else if (stale_reject_count > 0u) {
         final_state = VISUAL_GUIDE_REVIEW_STALE_ABS;
     } else if (stable_start_ms == 0u) {
@@ -1520,6 +1728,38 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
 
     return final_state;
 }
+#endif
+
+#if !VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED
+/* A visual post-check is a stopped correction point between motion segments.
+ * Re-anchor the observer only from the stable, fresh ABS sample accepted by
+ * that review; the following segment then starts from the corrected pose. */
+static uint8_t visual_guide_apply_postcheck_correction(uint8_t post_valid,
+                                                       int current_segment_index)
+{
+    VisualGuideSegmentStatus status = {0};
+
+    if (!post_valid) {
+        return 0u;
+    }
+
+    visual_guide_debug_get_status(&status);
+    if (!status.valid ||
+        status.completed_segments != (uint8_t)current_segment_index) {
+        return 0u;
+    }
+
+    pose_observer_reset(status.sample_abs_col * GRID_X_UNIT,
+                        status.sample_abs_row * GRID_Y_UNIT,
+                        current_angle);
+    LOG_I("[VIS_GUIDE] seg%d post-check correction ABS=(%.2f,%.2f) seq=%u\n",
+          current_segment_index,
+          (double)status.sample_abs_row,
+          (double)status.sample_abs_col,
+          (unsigned int)status.last_seq);
+    return 1u;
+}
+#endif
 #endif
 
 void move_set_segment_preview(const MoveSegmentPreview *preview)
@@ -3042,10 +3282,19 @@ static void global_to_robot_vel(float v_x_g, float v_y_g, float current_ang, flo
  * 50ms 视觉 ABS 偏差环 (位置环外环, 实验)
  * 外环: 实时读串口视觉 ABS 浮点坐标 (openmv_abs_committed_snapshot_read),
  *       设定值 = 每段移动的网格目标 (1-based 格), 误差在"格"域做 PID,
- *       输出 × GRID_X/Y_UNIT (cm/格) 换算到 cm 同量纲后, 作为位置环目标修正
- *       输出给内层 move_to_position_internal 执行。
+ *       输出 × GRID_X/Y_UNIT (cm/格) 换算到 cm 后, 再减去里程计误差(残差式),
+ *       只把"里程计与视觉的漂移"作为修正输出给内层 move_to_position_internal,
+ *       避免入口锚定后视觉误差被内外环双重计数。
  * 内环: 现有 10ms 位置环不变, 只在其 err 上叠加本外环的 cm 修正, 并把到位判定
  *       交给外环 (视觉到格为准), 里程计死区不再提前判 REACHED。
+ *
+ * 已知限制 (视觉延时): 残差式只消除"空间上的双重计数", 不补偿视觉 ABS 的端到端
+ *   延时 (采集→处理→串口→MCU 解析)。运动中该延时使视觉误差比真实误差偏大
+ *   约 |v|·T_delay (剩余距离被多算一段), 经 KP 放大后成为 err_eff 的偏置
+ *   (约 KP·|v|·T_delay); 到位判定同样消费该延时 ABS。延时较大时应避免高速段
+ *   依赖本连续外环, 配合停稳后再视觉复检的既有链路使用更稳。新鲜度只按 MCU
+ *   收包时间判断 (openmv_abs_update_tick_ms 与 ABS_FRESHNESS_MAX_MS), 非采集
+ *   时间, 不能据此估计真实延时。
  * ==========================================================================*/
 typedef struct
 {
@@ -3056,12 +3305,14 @@ typedef struct
     uint32_t last_tick_ms;       /* 上次外环 tick 时刻 */
     float    target_row_grid;    /* 设定值 row (1-based 格) */
     float    target_col_grid;    /* 设定值 col (1-based 格) */
+    float    target_x_cm;        /* 基准目标 X (cm, = target_col_grid × GRID_X_UNIT) */
+    float    target_y_cm;        /* 基准目标 Y (cm, = target_row_grid × GRID_Y_UNIT) */
     float    integral_row;       /* 积分 (格·s) */
     float    integral_col;
     float    last_err_row;       /* 上拍误差 (格) */
     float    last_err_col;
-    float    corr_x_cm;          /* 输出给位置环的 X 修正 (cm) */
-    float    corr_y_cm;          /* 输出给位置环的 Y 修正 (cm) */
+    float    corr_x_cm;          /* 输出给位置环的 X 漂移修正 (cm, 残差) */
+    float    corr_y_cm;          /* 输出给位置环的 Y 漂移修正 (cm, 残差) */
 } VisualAbsDeviationState;
 
 static VisualAbsDeviationState s_visual_abs_deviation = {0};
@@ -3073,7 +3324,8 @@ static float visual_abs_deviation_clamp(float v, float lim)
     return v;
 }
 
-static void visual_abs_deviation_outer_tick(VisualAbsDeviationState *st)
+static void visual_abs_deviation_outer_tick(VisualAbsDeviationState *st,
+                                            const ObserverPose *pose)
 {
     OpenmvAbsCommittedSnapshot snap;
     uint32_t now = rt_tick_get();
@@ -3084,7 +3336,7 @@ static void visual_abs_deviation_outer_tick(VisualAbsDeviationState *st)
     float d_row = 0.0f;
     float d_col = 0.0f;
 
-    if (st == RT_NULL || !st->active) {
+    if (st == RT_NULL || pose == RT_NULL || !st->active) {
         return;
     }
 
@@ -3131,9 +3383,18 @@ static void visual_abs_deviation_outer_tick(VisualAbsDeviationState *st)
     out_row = visual_abs_deviation_clamp(out_row, VISUAL_ABS_DEVIATION_OUTPUT_LIMIT_GRID);
     out_col = visual_abs_deviation_clamp(out_col, VISUAL_ABS_DEVIATION_OUTPUT_LIMIT_GRID);
 
-    /* PID 输出(格) × grid(cm/格) → cm, 换算到与位置环目标相同量纲后输出给位置环 */
-    st->corr_x_cm = out_col * GRID_X_UNIT;
-    st->corr_y_cm = out_row * GRID_Y_UNIT;
+    /* PID 输出(格) × grid(cm/格) → cm (与位置环目标同量纲)。残差式: 再减去
+     * 里程计误差 (基准目标 - pose), 只把"里程计与视觉的漂移"作为修正输出给位置环。
+     * 内环 err = odom_err + corr = pid_out_cm, 视觉误差只计一次, 消除双重计数。 */
+    {
+        const float pid_out_x_cm = out_col * GRID_X_UNIT;
+        const float pid_out_y_cm = out_row * GRID_Y_UNIT;
+        const float odom_err_x_cm = st->target_x_cm - pose->x_cm;
+        const float odom_err_y_cm = st->target_y_cm - pose->y_cm;
+
+        st->corr_x_cm = pid_out_x_cm - odom_err_x_cm;
+        st->corr_y_cm = pid_out_y_cm - odom_err_y_cm;
+    }
     st->valid = 1u;
 
     st->last_err_row = err_row;
@@ -3361,7 +3622,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             if (current_tick - s_visual_abs_deviation.last_tick_ms >=
                 VISUAL_ABS_DEVIATION_PERIOD_MS) {
                 s_visual_abs_deviation.last_tick_ms = current_tick;
-                visual_abs_deviation_outer_tick(&s_visual_abs_deviation);
+                visual_abs_deviation_outer_tick(&s_visual_abs_deviation, pose);
             }
             if (s_visual_abs_deviation.arrived) {
                 result = MOVE_RESULT_REACHED;
@@ -4115,6 +4376,8 @@ MoveResult move_to_grid_visual_abs_deviation_float(float target_row_1based,
     s_visual_abs_deviation.first = 1u;
     s_visual_abs_deviation.target_row_grid = target_row_1based;
     s_visual_abs_deviation.target_col_grid = target_col_1based;
+    s_visual_abs_deviation.target_x_cm = target_x_cm;
+    s_visual_abs_deviation.target_y_cm = target_y_cm;
     s_visual_abs_deviation.last_tick_ms = rt_tick_get();
 
     LOG_I("[VIS-ABS-DEV] start tgt_grid=(%.2f,%.2f) tgt_cm=(%.1f,%.1f)\n",
@@ -4157,6 +4420,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
     float post_diff_col = 0.0f;
     uint8_t post_valid = 0u;
     uint8_t can_continue = 0u;
+    MoveResult correction_move_result = MOVE_RESULT_REACHED;
     VisualGuideReviewState review_state = VISUAL_GUIDE_REVIEW_DENIED;
 #else
     OpenmvAbsDebugSnapshot pre_move_abs_selected_snap = {0};
@@ -4813,7 +5077,8 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                                                    post_ref_seq,
                                                    &post_diff_row,
                                                    &post_diff_col,
-                                                   &post_valid);
+                                                   &post_valid,
+                                                   &correction_move_result);
 
 #if VIS_GUIDE_TEMP_FAIL_OPEN_MODE
         while (review_state == VISUAL_GUIDE_REVIEW_STALE_ABS) {
@@ -4842,52 +5107,63 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                                                        post_ref_seq,
                                                        &post_diff_row,
                                                        &post_diff_col,
-                                                       &post_valid);
+                                                       &post_valid,
+                                                       &correction_move_result);
+        }
+#endif
+
+        // 本段停车后先运行固定等待式 ABS 物理纠偏模块；下一段只能在模块返回后启动，
+        // 本段运动过程中不叠加视觉修正。
+#if !VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED
+        visual_guide_apply_postcheck_correction(post_valid, current_segment_index);
+#endif
+
+#if VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED
+        if (correction_move_result != MOVE_RESULT_REACHED) {
+            rt_base_t level = rt_hw_interrupt_disable();
+            visual_guide_no_new_abs_relax_reset_streak_locked();
+            visual_guide_action_reset_locked();
+            rt_hw_interrupt_enable(level);
+            s_last_move_result = correction_move_result;
+            return correction_move_result;
+        }
+        if (!post_valid) {
+            rt_base_t level = rt_hw_interrupt_disable();
+            visual_guide_no_new_abs_relax_reset_streak_locked();
+            visual_guide_action_reset_locked();
+            rt_hw_interrupt_enable(level);
+            s_last_move_result = MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
+            LOG_I("[VIS_GUIDE] seg%d post-correction produced no fresh ABS, stop before next segment state=%d\n",
+                  current_segment_index,
+                  (int)review_state);
+            return MOVE_RESULT_VISUAL_GUIDE_TIMEOUT;
         }
 #endif
 
         if (review_state == VISUAL_GUIDE_REVIEW_REACHED) {
-            // [P0-fix-3 2026-06-02] 短段完成后 odom 校正
-            //   背景: 短段 (g_motion_profile_bucket == MOTION_BUCKET_SHORT) 执行过程中
-            //         可能因为 PD 过激 (即便加了 P0-1 deadband) 仍残留 1-2cm odom 漂移.
-            //         debug3 (9,2) 段 46 拍震荡后续 (2.75, 2.00) 长段就走偏了, 偏差 18cm 触发 STALE_ABS.
-            //   修法: 段 REACHED 时读最新 committed ABS, 用它重置 observer.
-            //         跟 line 3164 段前 reset 用的是同一逻辑, 但时机改在"段后", 抹掉本段漂移.
-            //   触发条件: 短段桶才需要; 默认段 odom 稳, 不强制 reset 避免引入 ABS 噪声.
-            //   容错: ABS 拿不到时跳过 (post_check 阶段不更新 commit snapshot 时发生, 极少见).
-            // 阶段一仍用 g_last_effective_bucket 保存末端 terminal bucket，维持旧视觉复位条件。
-            // 当前 deadband 远小于 SHORT 物理阈值，段 REACHED 时 terminal bucket 必为 SHORT，
-            // 所以该判断与改前行为等价；速度 profile 已与这项兼容状态解耦。
-            // 后续视觉清理阶段会把 reset 绑定到稳定复检获准的同一 ABS snapshot。
-            if (g_last_effective_bucket == MOTION_BUCKET_SHORT) {
-                OpenmvAbsCommittedSnapshot post_reset_snap = {0};
-                if (openmv_abs_committed_snapshot_read(&post_reset_snap) && post_reset_snap.valid) {
-                    float abs_x_cm = post_reset_snap.abs_col * GRID_X_UNIT;
-                    float abs_y_cm = post_reset_snap.abs_row * GRID_Y_UNIT;
-                    pose_observer_reset(abs_x_cm, abs_y_cm, current_angle);
-                    LOG_I("[VIS_GUIDE] [P0-fix-3] short-seg odom reset ABS=(%d,%d)cm seq=%u\n",
-                               (int)abs_x_cm, (int)abs_y_cm,
-                               (unsigned int)post_reset_snap.seq);
-                }
-            }
             rt_base_t level = rt_hw_interrupt_disable();
             visual_guide_no_new_abs_relax_reset_streak_locked();
             visual_guide_action_reset_locked();
             visual_guide_debug_clear_status_locked();
             rt_hw_interrupt_enable(level);
             s_last_move_result = MOVE_RESULT_REACHED;
-            LOG_I("[VIS_GUIDE] ARRIVED after seg%d at grid (%d,%d) via stable post-check\n",
+            LOG_I("[VIS_GUIDE] ARRIVED after seg%d at grid (%d,%d) via post-correction\n",
                        current_segment_index, target_row_display, target_col_display);
             return MOVE_RESULT_REACHED;
         }
 
-#if VIS_GUIDE_TEMP_FAIL_OPEN_MODE
+#if VIS_GUIDE_TEMP_FAIL_OPEN_MODE && \
+    !VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED
         if (review_state == VISUAL_GUIDE_REVIEW_STALE_ABS) {
             return visual_guide_finish_degraded_pass("postcheck_stale",
                                                      current_segment_index);
         }
         if (review_state == VISUAL_GUIDE_REVIEW_WAIT_NEW_FRAME) {
             return visual_guide_finish_degraded_pass("postcheck_no_new_frame",
+                                                     current_segment_index);
+        }
+        if (review_state == VISUAL_GUIDE_REVIEW_STABLE_WINDOW) {
+            return visual_guide_finish_degraded_pass("postcheck_unstable",
                                                      current_segment_index);
         }
 #endif
@@ -4950,12 +5226,12 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             motion_debug_format_float_x100(dc_buf, sizeof(dc_buf), post_diff_col);
             motion_debug_format_float_x100(thr_buf, sizeof(thr_buf), VIS_GUIDE_CONTINUE_MAX_ERROR_GRID);
             if (review_state == VISUAL_GUIDE_REVIEW_WAIT_NEW_FRAME) {
-                LOG_I("[VIS_GUIDE] seg%d done, no new ABS after stable review, relax continue seg%d ref=%u last=%u\n",
+                LOG_I("[VIS_GUIDE] seg%d done, no new ABS after post-correction, relax continue seg%d ref=%u last=%u\n",
                            current_segment_index, current_segment_index + 1,
                            (unsigned int)s_visual_guide_segment_status.ref_seq,
                            (unsigned int)s_visual_guide_segment_status.last_seq);
             } else {
-                LOG_I("[VIS_GUIDE] seg%d done, can continue seg%d after stable review (remain=%s,%s threshold<=%s)\n",
+                LOG_I("[VIS_GUIDE] seg%d done, can continue seg%d after post-correction (remain=%s,%s threshold<=%s)\n",
                            current_segment_index, current_segment_index + 1,
                            dr_buf, dc_buf, thr_buf);
             }
@@ -4987,7 +5263,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             char dc_buf[12];
             motion_debug_format_float_x100(dr_buf, sizeof(dr_buf), post_diff_row);
             motion_debug_format_float_x100(dc_buf, sizeof(dc_buf), post_diff_col);
-            LOG_I("[VIS_GUIDE] seg%d done, no segment budget left after stable review, force pass remain=(%s,%s) valid=%d\n",
+            LOG_I("[VIS_GUIDE] seg%d done, no segment budget left after post-correction, force pass remain=(%s,%s) valid=%d\n",
                        current_segment_index, dr_buf, dc_buf, post_valid ? 1 : 0);
         }
         return MOVE_RESULT_VISUAL_SEGMENT_FORCED_PASS;
@@ -5001,7 +5277,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
         motion_debug_format_float_x100(dr_buf, sizeof(dr_buf), post_diff_row);
         motion_debug_format_float_x100(dc_buf, sizeof(dc_buf), post_diff_col);
         motion_debug_format_float_x100(thr_buf, sizeof(thr_buf), VIS_GUIDE_CONTINUE_MAX_ERROR_GRID);
-        LOG_I("[VIS_GUIDE] seg%d done, continue denied after stable review remain=(%s,%s) valid=%d threshold<=%s\n",
+        LOG_I("[VIS_GUIDE] seg%d done, continue denied after post-correction remain=(%s,%s) valid=%d threshold<=%s\n",
                    current_segment_index, dr_buf, dc_buf,
                    post_valid ? 1 : 0, thr_buf);
     }

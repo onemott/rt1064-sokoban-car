@@ -1,4 +1,19 @@
 # Changelog
+## 视觉 ABS 偏差环改残差式输出 (消除双重计数) - 2026-08-16
+
+### Changed
+
+- `motion_model.c` `visual_abs_deviation_outer_tick` 的外环输出由「叠加全量视觉误差」
+  改为残差式：
+  `corr_cm = PID(目标格 - abs格) × GRID_*_UNIT - (基准目标_cm - pose_cm)`。
+- 叠加进内环后 `err = odom_err + corr = KP × 视觉误差`，视觉误差只计一次；
+  `KP=1.0` 时 `err = 视觉误差`（单倍），消除入口锚定 pose≈abs 后视觉误差被内环
+  （里程计）与外环（视觉）双重计数导致的等效 2 倍增益。
+- 状态结构新增 `target_x_cm/target_y_cm`（基准目标 cm），tick 新增 `pose` 入参；
+  到位判定仍以视觉（|abs-目标| < 阈值）为准，不受影响。
+- 仅 `VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED=1` 时参与编译；`=0` 时该链路整体
+  编译剔除，不改变任何原有行为。
+
 ## 新增 50ms 视觉 ABS 偏差环 (位置环外环) 实验开关 - 2026-08-16
 
 ### Added

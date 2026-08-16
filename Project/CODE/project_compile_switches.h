@@ -123,22 +123,23 @@
 /* 视觉引导物理段结束后的 ABS 复检。
  *   0 = 跳过段后目标到位复检；下一动作段前只按新序号 ABS 坐标变化等待视觉端
  *       连续停稳，再使用最后一帧进行视觉锚定和里程计移动。
- *   1 = 保留段后等待新 committed ABS、稳定窗口、离群检查和短段 ABS 重置。
+ *   1 = 启用段后视觉处理；具体采用固定等待校正模块还是原多帧稳定复检，
+ *       由 VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED 选择。
  *
  * 这是结构性执行路径开关，不改变运动参数。
  */
 #ifdef VIS_GUIDE_POSTCHECK_ENABLED
 #error "VIS_GUIDE_POSTCHECK_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define VIS_GUIDE_POSTCHECK_ENABLED  (0)
+#define VIS_GUIDE_POSTCHECK_ENABLED  (1)
 
 #if (VIS_GUIDE_POSTCHECK_ENABLED != 0) && (VIS_GUIDE_POSTCHECK_ENABLED != 1)
 #error "VIS_GUIDE_POSTCHECK_ENABLED 只支持 0 或 1。"
 #endif
 
 /* 绕箱转折段跳过视觉复检总开关。
- *  0 = 关闭：所有视觉引导段都按既有路径做段前判稳等待（POSTCHECK=0 时）或
- *      段后完整 ABS 复检（POSTCHECK=1 时），行为与现状完全一致。
+ *  0 = 关闭：所有视觉引导段都按统一路径做段前判稳等待（POSTCHECK=0 时）或
+ *      段后完整 ABS 复检（POSTCHECK=1 时）。
  *  1 = 开启：对求解器标记为"绕箱转折"（当前段结束后紧接方向变化，即
  *      MoveSegmentPreview.allow_corner_keep_speed=1）的视觉引导段，同时跳过
  *      - 段前视觉 ABS 判稳等待（POSTCHECK=0 时的主要提速点，省 400ms 判稳）；
@@ -150,7 +151,7 @@
 #ifdef VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
 #error "VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED  (1)
+#define VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED  (0)
 
 #if (VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED != 0) && \
     (VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED != 1)
@@ -340,6 +341,24 @@
 #if (VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED != 0) && \
     (VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED != 1)
 #error "VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 固定等待式段后视觉校正模块。
+ *   0 = 保留原段后多帧稳定复检路径。
+ *   1 = 每段停车后按 VIS_GUIDE_POST_CORRECTION_WAIT_MS 等待，读取当前 ABS，
+ *       按误差阈值和最大次数重锚 PoseObserver 并执行物理纠偏，再允许下一段启动。
+ *
+ * 仅在 VIS_GUIDE_POSTCHECK_ENABLED=1 时生效。这是结构性执行路径开关，不改变
+ * 视觉稳定阈值、稳定时长或任何运动参数。
+ */
+#ifdef VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED
+#error "VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED  (1)
+
+#if (VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED != 0) && \
+    (VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED != 1)
+#error "VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED 只支持 0 或 1。"
 #endif
 
 /* 安全任意角 MOVE 路径选择总开关。
