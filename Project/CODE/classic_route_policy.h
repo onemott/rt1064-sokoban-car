@@ -321,6 +321,52 @@ inline int classic_serial_frontier_probe_budget(int row_count,
     return (int)budget;
 }
 
+// Preserve enough probes for every later candidate to inspect at least one
+// target row. The leading candidate may still consume a complete remainder
+// matrix when the round budget permits it.
+inline int classic_serial_candidate_probe_quota(int remaining_budget,
+                                                int candidate_work,
+                                                int candidates_remaining,
+                                                int minimum_probe_slice) {
+    if (remaining_budget <= 0 || candidate_work <= 0 ||
+        candidates_remaining <= 0 || minimum_probe_slice <= 0) {
+        return 0;
+    }
+    const long long later_reserve =
+        (long long)(candidates_remaining - 1) * minimum_probe_slice;
+    int quota = remaining_budget;
+    if ((long long)remaining_budget > later_reserve) {
+        quota = (int)((long long)remaining_budget - later_reserve);
+    } else if (quota > minimum_probe_slice) {
+        quota = minimum_probe_slice;
+    }
+    if (quota > candidate_work) quota = candidate_work;
+    return quota;
+}
+
+inline bool classic_serial_probe_proof_complete(int probes_used,
+                                                int candidate_work,
+                                                int matching_found,
+                                                int matching_required) {
+    if (probes_used < 0 || candidate_work < 0 || matching_found < 0 ||
+        matching_required < 0 || probes_used > candidate_work) {
+        return false;
+    }
+    return matching_found >= matching_required ||
+           probes_used == candidate_work;
+}
+
+// A failed dynamic search is stronger evidence than static matching. Even a
+// perfect Hungarian assignment can contain only bad first moves, so its
+// finite non-assigned edges remain eligible for bounded recovery.
+inline bool classic_should_expand_alternative_frontier(
+    bool joint_plan_found,
+    int executable_matching,
+    int active_tasks) {
+    return !joint_plan_found && active_tasks > 0 &&
+           executable_matching >= 0 && executable_matching <= active_tasks;
+}
+
 enum {
     // Consecutive planning rounds without a completion, bomb event, or new
     // occupied target. Generous against legitimate staging chains, while any

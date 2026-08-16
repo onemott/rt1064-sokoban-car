@@ -358,6 +358,35 @@ void test_serial_frontier_probe_budget_is_uniform_and_bounded() {
            "oversized tables cannot grow the budget past the cap");
 }
 
+void test_serial_probe_quota_preserves_later_candidates() {
+    expect(classic_serial_candidate_probe_quota(128, 49, 11, 7) == 49,
+           "the cheapest candidate may still receive one complete remainder probe");
+    expect(classic_serial_candidate_probe_quota(79, 49, 10, 7) == 16,
+           "later candidates retain one target row each before the first candidate consumes the budget");
+    expect(classic_serial_candidate_probe_quota(7, 49, 1, 7) == 7,
+           "the final candidate receives every remaining probe");
+    expect(classic_serial_candidate_probe_quota(0, 49, 3, 7) == 0,
+           "an exhausted round cannot issue more probes");
+}
+
+void test_partial_serial_probe_is_not_an_infeasibility_proof() {
+    expect(!classic_serial_probe_proof_complete(7, 49, 0, 2),
+           "a partial scan below the required matching remains unknown");
+    expect(classic_serial_probe_proof_complete(7, 49, 2, 2),
+           "reaching the required matching completes the positive proof early");
+    expect(classic_serial_probe_proof_complete(49, 49, 0, 2),
+           "scanning every pair completes a negative proof");
+}
+
+void test_failed_joint_search_expands_non_hungarian_frontier() {
+    expect(classic_should_expand_alternative_frontier(false, 8, 8),
+           "a failed joint search must inspect alternatives even with a perfect static matching");
+    expect(classic_should_expand_alternative_frontier(false, 5, 8),
+           "an incomplete matching keeps its serial-frontier alternatives");
+    expect(!classic_should_expand_alternative_frontier(true, 8, 8),
+           "a proven joint plan does not pay for redundant alternatives");
+}
+
 void test_stall_round_limit_is_uniform_and_bounded() {
     expect(classic_route_stall_round_limit(0) ==
                CLASSIC_ROUTE_STALL_ROUND_BASE,
@@ -395,6 +424,9 @@ int main() {
     test_monotone_rewrite_pivots_stay_between_endpoints();
     test_serial_completion_preserves_executable_matching_frontier();
     test_serial_frontier_probe_budget_is_uniform_and_bounded();
+    test_serial_probe_quota_preserves_later_candidates();
+    test_partial_serial_probe_is_not_an_infeasibility_proof();
+    test_failed_joint_search_expands_non_hungarian_frontier();
     test_stall_round_limit_is_uniform_and_bounded();
     if (failures != 0) {
         printf("classic_route_policy_test: FAIL (%d)\n", failures);

@@ -2956,6 +2956,7 @@ SemanticSolver::SemanticSolver(const char* map_str) {
     last_subtask_deadlock_prunes = 0;
     last_subtask_deadlock_box = point(-1, -1);
     last_subtask_deadlock_target = point(-1, -1);
+    last_subtask_resource_exhausted = false;
     memset(classic_target_occupied, 0, sizeof(classic_target_occupied));
     if (debug_stats) SDBG_LOG("[SOLVER] constructor done. rows=%d cols=%d boxes=%d targets=%d bombs=%d mode=%d\n",
                rows, cols, box_count, target_count, bomb_count, game_mode);
@@ -3109,6 +3110,17 @@ void SemanticSolver::parse_map(const char* map_str) {
     if (current_line_len > 0) {
         rows++;
         if (current_line_len > cols) cols = current_line_len;
+    }
+
+    if (!solver_map_shape_supported(rows, cols,
+                                    SOLVER_REPLAY_MAX_ROWS,
+                                    SOLVER_REPLAY_MAX_COLS)) {
+        PRINT_MSG("Error: Unsupported map shape %dx%d (max %dx%d)\n",
+                  rows, cols,
+                  SOLVER_REPLAY_MAX_ROWS, SOLVER_REPLAY_MAX_COLS);
+        rows = 0;
+        cols = 0;
+        return;
     }
 
     // Allocate grid
@@ -5333,6 +5345,9 @@ SemanticSolver::SubtaskResult
 SemanticSolver::solve_subtask_by_pos_with_inactive_retry(point start_pos,
                                                          point target_pos) {
     SubtaskResult res = solve_subtask_by_pos(start_pos, target_pos);
+    const bool first_attempt_resource_exhausted =
+        last_subtask_resource_exhausted;
+    bool retry_resource_exhausted = false;
     apply_box_target_entry_policy(&res, target_pos);
     if (res.success) return res;
 
@@ -5358,11 +5373,17 @@ SemanticSolver::solve_subtask_by_pos_with_inactive_retry(point start_pos,
     planning_cache_invalidate_simulation_view();
 #endif
     res = solve_subtask_by_pos(start_pos, target_pos);
+    retry_resource_exhausted = last_subtask_resource_exhausted;
     }
 #ifdef CLASSIC_BFS_CACHE
     planning_cache_invalidate_simulation_view();
 #endif
     apply_box_target_entry_policy(&res, target_pos);
+    last_subtask_resource_exhausted =
+        solver_merge_failed_search_exhaustion(
+            res.success,
+            first_attempt_resource_exhausted,
+            retry_resource_exhausted);
     return res;
 }
 
@@ -5378,6 +5399,7 @@ bool SemanticSolver::subtask_reachable_by_pos(point start_pos,
 AT_ITCM_SECTION_INIT(
 SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_pos,
                                                                    point target_pos)) {
+    last_subtask_resource_exhausted = false;
     SemanticPerfTimer perf_timer(
         s_subtask_reachability_only
             ? SEMANTIC_PERF_SUBTASK_REACH
@@ -5449,20 +5471,30 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
 
         s_use_vehicle_box_route_cost = false;
         SubtaskResult legacy = solve_subtask_by_pos(start_pos, target_pos);
+        bool legacy_resource_exhausted = last_subtask_resource_exhausted;
         int legacy_deadlock_prunes = last_subtask_deadlock_prunes;
         point legacy_deadlock_box = last_subtask_deadlock_box;
         point legacy_deadlock_target = last_subtask_deadlock_target;
         s_use_vehicle_box_route_cost = true;
         SubtaskResult vehicle = solve_subtask_by_pos(start_pos, target_pos);
+        bool vehicle_resource_exhausted = last_subtask_resource_exhausted;
 
         s_use_vehicle_box_route_cost = saved_vehicle_cost;
         s_compare_box_route_costs = saved_compare;
 
-        if (!legacy.success) return vehicle;
+        if (!legacy.success) {
+            last_subtask_resource_exhausted =
+                solver_merge_failed_search_exhaustion(
+                    vehicle.success,
+                    legacy_resource_exhausted,
+                    vehicle_resource_exhausted);
+            return vehicle;
+        }
         if (!vehicle.success) {
             last_subtask_deadlock_prunes = legacy_deadlock_prunes;
             last_subtask_deadlock_box = legacy_deadlock_box;
             last_subtask_deadlock_target = legacy_deadlock_target;
+            last_subtask_resource_exhausted = legacy_resource_exhausted;
             return legacy;
         }
 
@@ -5473,11 +5505,13 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         if (vehicle_distance < legacy_distance ||
             (vehicle_distance == legacy_distance &&
              vehicle_turns < legacy_turns)) {
+            last_subtask_resource_exhausted = vehicle_resource_exhausted;
             return vehicle;
         }
         last_subtask_deadlock_prunes = legacy_deadlock_prunes;
         last_subtask_deadlock_box = legacy_deadlock_box;
         last_subtask_deadlock_target = legacy_deadlock_target;
+        last_subtask_resource_exhausted = legacy_resource_exhausted;
         return legacy;
     }
 
@@ -6880,7 +6914,10 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         uint8_t best_push_dir;
         uint8_t reserved;
     };
-    AT_OCRAM_SECTION(static SubtaskVisitEntry subtask_visit_table
+    // The heap performs several random accesses per expansion and remains in
+    // OCRAM. This single-probe state table is large but cache-friendly, so it
+    // lives in SDRAM to keep the complete search working set linkable.
+    AT_SDRAM_SECTION(static SubtaskVisitEntry subtask_visit_table
                         [SUBTASK_VIS_R][SUBTASK_VIS_C]
                         [SUBTASK_VIS_R][SUBTASK_VIS_C]);
     static uint16_t subtask_visited_version = 0;
@@ -8148,6 +8185,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     }
     
     if (best_goal_idx >= 0) {
+        last_subtask_resource_exhausted = false;
         return make_subtask_success(best_goal_idx);
     }
 
@@ -8161,6 +8199,10 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     #undef VIS_SET_BEST
     #undef GOAL_H
     {
+        const SolverSearchTermination termination =
+            solver_search_termination(false, pool_overflow_logged);
+        last_subtask_resource_exhausted =
+            termination == SolverSearchTermination::RESOURCE_EXHAUSTED;
         SubtaskResult result = {false, 0, -1, point(), SimpleVector<Action>(0), point()};
         if (!pool_overflow_logged) {
             store_subtask_cache(result);
@@ -26890,6 +26932,37 @@ bool SemanticSolver::classic_solve_greedy() {
     int stall_progress_box_count = MAX_BOXES + 1;
     int stall_progress_bomb_count = MAX_BOXES + 1;
     int stall_progress_occupied_count = -1;
+    ClassicTransitionHistory staging_transition_history;
+    auto classic_transition_state_signature = [&]() -> uint32_t {
+        uint32_t signature = 2166136261u;
+        auto mix = [&](uint32_t value) {
+            signature ^= value;
+            signature *= 16777619u;
+        };
+        mix((uint32_t)(uint8_t)player.x);
+        mix((uint32_t)(uint8_t)player.y);
+        mix((uint32_t)box_count);
+        for (int i = 0; i < box_count; ++i) {
+            mix((uint32_t)(uint8_t)boxes[i].id);
+            mix(boxes[i].active ? 1u : 0u);
+            mix((uint32_t)(uint8_t)boxes[i].pos.x);
+            mix((uint32_t)(uint8_t)boxes[i].pos.y);
+        }
+        mix((uint32_t)bomb_count);
+        for (int i = 0; i < bomb_count; ++i) {
+            mix((uint32_t)(uint8_t)bombs[i].x);
+            mix((uint32_t)(uint8_t)bombs[i].y);
+        }
+        for (int i = 0; i < target_count; ++i) {
+            mix(classic_target_occupied[i] ? 1u : 0u);
+        }
+        for (int r = 0; r < rows; ++r) {
+            for (int c = 0; c < cols; ++c) {
+                mix(grid[r][c] == '#' ? 1u : 0u);
+            }
+        }
+        return signature;
+    };
     const int stall_round_limit =
         classic_route_stall_round_limit(box_count);
 
@@ -26921,10 +26994,13 @@ bool SemanticSolver::classic_solve_greedy() {
         for (int t = 0; t < target_count; ++t) {
             if (classic_target_occupied[t]) ++occupied_targets_now;
         }
-        if (nb < stall_progress_box_count ||
+        const bool real_progress =
+            nb < stall_progress_box_count ||
             bomb_count < stall_progress_bomb_count ||
-            occupied_targets_now > stall_progress_occupied_count) {
+            occupied_targets_now > stall_progress_occupied_count;
+        if (real_progress) {
             stall_rounds = 0;
+            staging_transition_history.clear();
         } else {
             ++stall_rounds;
         }
@@ -26953,6 +27029,7 @@ bool SemanticSolver::classic_solve_greedy() {
         int cost[MAX_BOXES * MAX_TARGETS];
         for (int i = 0; i < n * n; ++i) cost[i] = CLASSIC_INF_COST;
         int deadlock_pair_count = 0;
+        bool round_resource_exhausted = false;
         point deadlock_box(-1, -1);
         point deadlock_target(-1, -1);
         
@@ -26960,6 +27037,9 @@ bool SemanticSolver::classic_solve_greedy() {
         for (int b = 0; b < nb; ++b) {
             for (int t = 0; t < nt; ++t) {
                 cost[b * n + t] = classic_compute_real_cost(box_indices[b], tgt_indices[t]);
+                if (last_subtask_resource_exhausted) {
+                    round_resource_exhausted = true;
+                }
                 if (cost[b * n + t] >= CLASSIC_INF_COST &&
                     last_subtask_deadlock_prunes > 0) {
                     ++deadlock_pair_count;
@@ -26971,6 +27051,13 @@ bool SemanticSolver::classic_solve_greedy() {
         const int executable_matching_before =
             classic_route_matching_cardinality(
                 cost, nb, nt, n, CLASSIC_INF_COST);
+        if (solver_matching_blocked_by_resource_limit(
+                executable_matching_before, nb,
+                round_resource_exhausted)) {
+            solver_log("Classic Greedy: subtask search resource exhausted");
+            g_classic_error_code = CLS_ERR_RESOURCE_EXHAUSTED;
+            return false;
+        }
         bool prefer_plain_complete_over_gain = false;
 
         // Bomb-assisted unblocking: if walls make any box unreachable,
@@ -27336,7 +27423,8 @@ bool SemanticSolver::classic_solve_greedy() {
         // An incomplete matching can have several equally valid maximum
         // representatives. Inspect a small, uniform set of the best finite
         // alternatives so Hungarian tie choice cannot hide a serial unlock.
-        if (executable_matching_before < nb) {
+        if (classic_should_expand_alternative_frontier(
+                joint_plan_found, executable_matching_before, nb)) {
             struct FrontierAlternative {
                 int b;
                 int t;
@@ -27475,6 +27563,8 @@ bool SemanticSolver::classic_solve_greedy() {
                 bool remainder_feasible_without_box = false;
                 bool remainder_rescuable_by_bomb = false;
                 bool serial_frontier_progress = false;
+                bool remainder_probe_complete = false;
+                bool remainder_resource_exhausted = false;
                 if (serial_probe_budget > 0) {
                 SolverPlanningStateTransaction::Scope simulation(
                     planning_state_transaction,
@@ -27512,8 +27602,16 @@ bool SemanticSolver::classic_solve_greedy() {
 
                 if (rem_nb == 0) {
                     remainder_feasible_without_box = true;
+                    remainder_probe_complete = true;
                 } else {
                     const int rem_n = rem_nb > rem_nt ? rem_nb : rem_nt;
+                    int candidate_probe_budget =
+                        classic_serial_candidate_probe_quota(
+                            serial_probe_budget,
+                            rem_nb * rem_nt,
+                            nc - ci,
+                            rem_nt);
+                    int candidate_probes_used = 0;
                     const int required_matching_after =
                         executable_matching_before < rem_nb
                             ? executable_matching_before : rem_nb;
@@ -27523,11 +27621,11 @@ bool SemanticSolver::classic_solve_greedy() {
                         rem_cost[i] = CLASSIC_INF_COST;
                     }
                     for (int rb = 0;
-                         rb < rem_nb && serial_probe_budget > 0 &&
+                         rb < rem_nb && candidate_probe_budget > 0 &&
                          remainder_matching < required_matching_after;
                          ++rb) {
                         for (int rt = 0;
-                             rt < rem_nt && serial_probe_budget > 0 &&
+                             rt < rem_nt && candidate_probe_budget > 0 &&
                              remainder_matching < required_matching_after;
                              ++rt) {
                             rem_cost[rb * rem_n + rt] =
@@ -27535,6 +27633,11 @@ bool SemanticSolver::classic_solve_greedy() {
                                     rem_box_indices[rb],
                                     rem_tgt_indices[rt]);
                             --serial_probe_budget;
+                            --candidate_probe_budget;
+                            ++candidate_probes_used;
+                            if (last_subtask_resource_exhausted) {
+                                remainder_resource_exhausted = true;
+                            }
                             if (rem_cost[rb * rem_n + rt] >=
                                     CLASSIC_INF_COST) {
                                 continue;
@@ -27552,13 +27655,24 @@ bool SemanticSolver::classic_solve_greedy() {
                             executable_matching_before,
                             remainder_matching,
                             nb - 1);
+                    remainder_probe_complete =
+                        classic_serial_probe_proof_complete(
+                            candidate_probes_used,
+                            rem_nb * rem_nt,
+                            remainder_matching,
+                            required_matching_after);
                 }
                 }
 #ifdef CLASSIC_BFS_CACHE
                 planning_cache_invalidate_simulation_view();
 #endif
+                const bool remainder_proven_infeasible =
+                    !remainder_feasible_without_box &&
+                    !serial_frontier_progress &&
+                    remainder_probe_complete &&
+                    !remainder_resource_exhausted;
                 remainder_rescuable_by_bomb =
-                    !remainder_feasible_without_box && bomb_count > 0;
+                    remainder_proven_infeasible && bomb_count > 0;
 
                 if (remainder_feasible_without_box ||
                     serial_frontier_progress) {
@@ -27627,6 +27741,24 @@ bool SemanticSolver::classic_solve_greedy() {
         //    raw-cost reduced matrix for every iteration.
         bool use_fallback = !joint_plan_found;
 #endif
+
+        if (best_b == -1 && safe_prefix_found && safe_prefix_box_idx >= 0) {
+            point prefix_from = boxes[safe_prefix_box_idx].pos;
+            ClassicTransitionKey transition = {
+                classic_transition_state_signature(),
+                (int)(unsigned char)boxes[safe_prefix_box_idx].id,
+                prefix_from.x, prefix_from.y,
+                safe_prefix_box_pos.x, safe_prefix_box_pos.y
+            };
+            if (!staging_transition_history.remember(transition)) {
+                solver_log("Classic safe-prefix cycle suppressed box=%c (%d,%d)->(%d,%d)",
+                           boxes[safe_prefix_box_idx].id,
+                           prefix_from.x + 1, prefix_from.y + 1,
+                           safe_prefix_box_pos.x + 1,
+                           safe_prefix_box_pos.y + 1);
+                safe_prefix_found = false;
+            }
+        }
 
         if (best_b == -1 && safe_prefix_found && safe_prefix_box_idx >= 0) {
             point prefix_from = boxes[safe_prefix_box_idx].pos;
@@ -27950,7 +28082,9 @@ bool SemanticSolver::classic_solve_greedy() {
         s_enable_subtask_direct_l_rewrite = saved_direct_l_rewrite;
         if (!res.success) {
             solver_log("Classic: subtask failed Box %c", boxes[bi].id);
-            g_classic_error_code = CLS_ERR_SUBTASK_FAIL;
+            g_classic_error_code = last_subtask_resource_exhausted
+                                 ? CLS_ERR_RESOURCE_EXHAUSTED
+                                 : CLS_ERR_SUBTASK_FAIL;
             return false;
         }
         

@@ -2,6 +2,7 @@
 
 #include "planning_state_transaction.h"
 #include "semantic_action_scheduler.h"
+#include "solver_robustness_policy.h"
 
 // 校准开关：设置为 1 启用 Phase 0（首点观察） 视觉校准，0 则跳过校准直接使用里程计位置
 #define ENABLE_PHASE0_CALIBRATION 0
@@ -224,9 +225,15 @@
 #define SUBTASK_DIR_CONTINUITY_BONUS  8
 #define SUBTASK_DIR_H_AFTER_WEIGHT    4
 
-#define SUBTASK_NODE_POOL_CAP     16384
-#define SUBTASK_OPEN_LIST_CAP      4096
-#define SUBTASK_ACTION_POOL_CAP   32768
+#define SUBTASK_GRID_CELL_CAP \
+    (SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS)
+#define SUBTASK_NODE_POOL_CAP \
+    (SUBTASK_GRID_CELL_CAP * SUBTASK_GRID_CELL_CAP)
+// Keep the hot binary heap in the 512 KiB OCRAM region. The remaining OCRAM
+// globals leave room for 28,672 12-byte entries; overflow is reported as a
+// resource limit rather than mathematical unreachability.
+#define SUBTASK_OPEN_LIST_CAP     28672
+#define SUBTASK_ACTION_POOL_CAP   131072
 
 #define BOMB_ROUTE_REVERSE_PENALTY    14
 #define BOMB_ROUTE_AWAY_PENALTY        8
@@ -303,6 +310,7 @@
 #define CLS_ERR_SUBTASK_FAIL    4
 #define CLS_ERR_EXEC_FAIL       5
 #define CLS_ERR_INCOMPLETE      6
+#define CLS_ERR_RESOURCE_EXHAUSTED 7
 
 // 导出宏供其他文件使用
 #define IS_AUTO_SOLVE_ENABLED() (ENABLE_AUTO_SOLVE)
@@ -604,6 +612,7 @@ public:
     int last_subtask_deadlock_prunes; // 最近一次 subtask 中被死锁剪枝的扩展数
     point last_subtask_deadlock_box;
     point last_subtask_deadlock_target;
+    bool last_subtask_resource_exhausted;
 
     SemanticSolver(const char* map_str);
     ~SemanticSolver();
