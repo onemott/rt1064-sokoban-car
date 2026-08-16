@@ -30,5 +30,17 @@ if ($header -notmatch '#define\s+SUBTASK_OPEN_LIST_CAP\s+28672' -or
 if ($source -notmatch 'classic_should_expand_alternative_frontier\(') {
     throw 'Failed joint search does not expand non-Hungarian alternatives.'
 }
+if ($source -notmatch 'classic_collect_alternative_frontier\(' -or
+    $source -match 'alternatives\s*\[\s*CLASSIC_JOINT_EXACT_MAX_ACTIVE\s*\]') {
+    throw 'Alternative frontier coverage is still coupled to exact-search depth.'
+}
+if ($header -notmatch 'SolverCostResult\s+classic_compute_raw_cost' -or
+    $source -notmatch 'root_matching_resource_limited') {
+    throw 'Raw Classic costs can still collapse resource exhaustion into unreachability.'
+}
+if ($source -notmatch 'ClassicPlanningStateHistory' -or
+    $source -notmatch 'classic_route_total_round_limit\(') {
+    throw 'Novel staging progress and total resource budget are not separated.'
+}
 
 Write-Output 'SOLVER-ROBUSTNESS GREEN: input bounds, resource status, staging history, and alternative frontier are wired'

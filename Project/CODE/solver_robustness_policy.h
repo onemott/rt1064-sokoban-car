@@ -8,6 +8,27 @@ enum class SolverSearchTermination : uint8_t {
     RESOURCE_EXHAUSTED
 };
 
+struct SolverCostResult {
+    int cost;
+    SolverSearchTermination termination;
+};
+
+inline SolverCostResult solver_cost_result(int cost,
+                                           bool route_found,
+                                           bool resource_exhausted,
+                                           int infinity) {
+    SolverCostResult result = {cost, SolverSearchTermination::UNREACHABLE};
+    if (route_found && cost < infinity) {
+        result.termination = SolverSearchTermination::SOLVED;
+    } else if (resource_exhausted) {
+        result.cost = infinity;
+        result.termination = SolverSearchTermination::RESOURCE_EXHAUSTED;
+    } else {
+        result.cost = infinity;
+    }
+    return result;
+}
+
 inline bool solver_map_shape_supported(int rows,
                                        int cols,
                                        int max_rows,
@@ -32,21 +53,47 @@ inline bool solver_merge_failed_search_exhaustion(
            (first_attempt_exhausted || second_attempt_exhausted);
 }
 
-inline bool solver_matching_blocked_by_resource_limit(
+inline SolverSearchTermination solver_matching_termination(
     int executable_matching,
     int required_matching,
     bool any_pair_resource_exhausted) {
-    return any_pair_resource_exhausted && required_matching > 0 &&
-           executable_matching < required_matching;
+    if (required_matching <= 0 || executable_matching >= required_matching) {
+        return SolverSearchTermination::SOLVED;
+    }
+    return any_pair_resource_exhausted
+         ? SolverSearchTermination::RESOURCE_EXHAUSTED
+         : SolverSearchTermination::UNREACHABLE;
 }
 
 struct ClassicTransitionKey {
-    uint32_t state_signature;
+    uint64_t state_signature;
     int object_identity;
     int from_row;
     int from_col;
     int to_row;
     int to_col;
+};
+
+class ClassicPlanningStateHistory {
+public:
+    enum { CAPACITY = 512 };
+
+    ClassicPlanningStateHistory() : count_(0) {}
+
+    void clear() { count_ = 0; }
+
+    bool remember(uint64_t signature) {
+        for (int i = 0; i < count_; ++i) {
+            if (entries_[i] == signature) return false;
+        }
+        if (count_ >= CAPACITY) return false;
+        entries_[count_++] = signature;
+        return true;
+    }
+
+private:
+    uint64_t entries_[CAPACITY];
+    int count_;
 };
 
 inline bool classic_transition_keys_equal(const ClassicTransitionKey& lhs,

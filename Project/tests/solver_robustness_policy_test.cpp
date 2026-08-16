@@ -48,12 +48,33 @@ void test_failed_attempts_preserve_resource_exhaustion() {
 }
 
 void test_complete_matching_can_ignore_unselected_unknown_edges() {
-    expect(!solver_matching_blocked_by_resource_limit(4, 4, true),
-           "a complete executable matching does not depend on an unknown edge");
-    expect(solver_matching_blocked_by_resource_limit(3, 4, true),
-           "an incomplete matching with unknown edges is resource limited");
-    expect(!solver_matching_blocked_by_resource_limit(3, 4, false),
-           "an incomplete fully explored matrix is genuinely infeasible");
+    expect(solver_matching_termination(4, 4, true) ==
+               SolverSearchTermination::SOLVED,
+           "a complete known matching is solved despite unrelated unknown edges");
+    expect(solver_matching_termination(3, 4, true) ==
+               SolverSearchTermination::RESOURCE_EXHAUSTED,
+           "an incomplete matrix with unknown edges is not an infeasibility proof");
+    expect(solver_matching_termination(3, 4, false) ==
+               SolverSearchTermination::UNREACHABLE,
+           "an incomplete fully explored matrix is unreachable");
+}
+
+void test_cost_result_preserves_unknown_status() {
+    const SolverCostResult finite =
+        solver_cost_result(17, true, false, 999999);
+    const SolverCostResult exhausted =
+        solver_cost_result(999999, false, true, 999999);
+    const SolverCostResult unreachable =
+        solver_cost_result(999999, false, false, 999999);
+
+    expect(finite.cost == 17 &&
+               finite.termination == SolverSearchTermination::SOLVED,
+           "a finite route cost is explicitly solved");
+    expect(exhausted.termination ==
+               SolverSearchTermination::RESOURCE_EXHAUSTED,
+           "a failed bounded search preserves unknown status");
+    expect(unreachable.termination == SolverSearchTermination::UNREACHABLE,
+           "a fully explored failed route is explicitly unreachable");
 }
 
 void test_transition_history_rejects_only_repeated_staging_edges() {
@@ -71,6 +92,19 @@ void test_transition_history_rejects_only_repeated_staging_edges() {
     expect(history.remember(first), "real progress clears the staging history");
 }
 
+void test_planning_state_history_distinguishes_novel_staging() {
+    ClassicPlanningStateHistory history;
+    expect(history.remember(0x100000001ULL),
+           "the first planning state is novel");
+    expect(history.remember(0x200000001ULL),
+           "a new box configuration is planning progress");
+    expect(!history.remember(0x100000001ULL),
+           "a repeated planning state is a stall cycle");
+    history.clear();
+    expect(history.remember(0x100000001ULL),
+           "delivery or bomb progress starts a fresh state epoch");
+}
+
 }  // namespace
 
 int main() {
@@ -78,7 +112,9 @@ int main() {
     test_search_termination_distinguishes_resource_exhaustion();
     test_failed_attempts_preserve_resource_exhaustion();
     test_complete_matching_can_ignore_unselected_unknown_edges();
+    test_cost_result_preserves_unknown_status();
     test_transition_history_rejects_only_repeated_staging_edges();
+    test_planning_state_history_distinguishes_novel_staging();
     if (failures != 0) {
         printf("solver_robustness_policy_test: FAIL (%d)\n", failures);
         return 1;

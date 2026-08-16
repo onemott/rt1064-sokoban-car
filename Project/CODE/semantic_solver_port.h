@@ -1477,17 +1477,19 @@ private:
                                                  const DecisionGraph& graph,
                                                  const DecisionBombDelta& delta) const;
     int classic_compute_real_cost(int box_idx, int target_idx);
-    int classic_compute_raw_cost(int box_idx, int target_idx);
+    SolverCostResult classic_compute_raw_cost(int box_idx, int target_idx);
     int classic_try_fast_cost(int box_idx, int target_idx);  // Legacy helper; active ranking does not call it.
     void classic_build_cost_matrix(int* cost, int* box_indices, int nb, int* target_indices, int nt);
     bool classic_assignment_has_finite_solution(const int* box_indices, int nb,
                                                 const int* target_indices, int nt,
-                                                int* total_cost);
+                                                int* total_cost,
+                                                bool* resource_exhausted = RT_NULL);
     bool classic_assignment_has_finite_solution_with_delta(const int* box_indices, int nb,
                                                            const int* target_indices, int nt,
                                                            const DecisionGraph& graph,
                                                            const DecisionBombDelta& delta,
-                                                           int* total_cost);
+                                                           int* total_cost,
+                                                           bool* resource_exhausted = RT_NULL);
     bool classic_try_path_bomb_unblock(const int* box_indices, int nb,
                                        const int* target_indices, int nt,
                                        const char* reason);

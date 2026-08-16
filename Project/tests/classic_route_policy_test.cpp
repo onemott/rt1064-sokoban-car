@@ -387,6 +387,42 @@ void test_failed_joint_search_expands_non_hungarian_frontier() {
            "a proven joint plan does not pay for redundant alternatives");
 }
 
+void test_alternative_frontier_covers_each_box_and_target() {
+    const int inf = 999999;
+    const int cost[] = {
+        1, 2, 3, inf,
+        2, 1, inf, 7,
+        3, inf, 1, 8,
+        inf, 6, 5, 1,
+    };
+    const int assignment[] = {0, 1, 2, 3};
+    const int box_order[] = {10, 11, 12, 13};
+    const int target_order[] = {20, 21, 22, 23};
+    ClassicFrontierAlternative alternatives[
+        CLASSIC_ROUTE_ALTERNATIVE_FRONTIER_CAPACITY];
+
+    const int count = classic_collect_alternative_frontier(
+        cost, 4, 4, 4, inf, assignment, box_order, target_order,
+        alternatives, CLASSIC_ROUTE_ALTERNATIVE_FRONTIER_CAPACITY);
+
+    bool row_covered[4] = {};
+    bool target_covered[4] = {};
+    for (int i = 0; i < count; ++i) {
+        row_covered[alternatives[i].row] = true;
+        target_covered[alternatives[i].target] = true;
+        expect(assignment[alternatives[i].row] != alternatives[i].target,
+               "assigned edges must not be duplicated in the recovery frontier");
+    }
+    for (int i = 0; i < 4; ++i) {
+        expect(row_covered[i],
+               "every box with a finite alternative receives frontier coverage");
+        expect(target_covered[i],
+               "every target with a finite alternative receives frontier coverage");
+    }
+    expect(count > 3,
+           "frontier coverage is independent from the three-task exact depth");
+}
+
 void test_stall_round_limit_is_uniform_and_bounded() {
     expect(classic_route_stall_round_limit(0) ==
                CLASSIC_ROUTE_STALL_ROUND_BASE,
@@ -403,6 +439,13 @@ void test_stall_round_limit_is_uniform_and_bounded() {
     expect(classic_route_stall_round_limit(4) <
                classic_route_stall_round_limit(8),
            "more pending tasks allow more consecutive staging rounds");
+
+    expect(classic_route_total_round_limit(8) >
+               classic_route_stall_round_limit(8),
+           "novel staging states receive a larger independent work budget");
+    expect(classic_route_total_round_limit(100000) ==
+               CLASSIC_ROUTE_TOTAL_ROUND_LIMIT,
+           "the total work budget remains uniformly bounded");
 }
 
 }  // namespace
@@ -427,6 +470,7 @@ int main() {
     test_serial_probe_quota_preserves_later_candidates();
     test_partial_serial_probe_is_not_an_infeasibility_proof();
     test_failed_joint_search_expands_non_hungarian_frontier();
+    test_alternative_frontier_covers_each_box_and_target();
     test_stall_round_limit_is_uniform_and_bounded();
     if (failures != 0) {
         printf("classic_route_policy_test: FAIL (%d)\n", failures);

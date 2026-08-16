@@ -368,17 +368,119 @@ inline bool classic_should_expand_alternative_frontier(
 }
 
 enum {
-    // Consecutive planning rounds without a completion, bomb event, or new
-    // occupied target. Generous against legitimate staging chains, while any
-    // input - solvable or not - still terminates inside a bounded budget.
-    CLASSIC_ROUTE_STALL_ROUND_BASE = 48,
-    CLASSIC_ROUTE_STALL_ROUNDS_PER_TASK = 16,
-    CLASSIC_ROUTE_STALL_ROUND_LIMIT = 4096
+    CLASSIC_ROUTE_ALTERNATIVE_FRONTIER_CAPACITY =
+        2 * CLASSIC_ROUTE_MATCHING_MAX_TASKS
 };
 
-// Uniform stall bound for the greedy round loop. Real progress (a delivered
-// box, a consumed bomb, or a newly occupied target) resets the streak, so the
-// limit only ever ends round sequences that change no solver state at all.
+struct ClassicFrontierAlternative {
+    int row;
+    int target;
+    int cost;
+};
+
+inline bool classic_frontier_alternative_better(
+    const ClassicFrontierAlternative& candidate,
+    const ClassicFrontierAlternative& current,
+    const int* row_order,
+    const int* target_order) {
+    if (candidate.cost != current.cost) return candidate.cost < current.cost;
+    if (row_order[candidate.row] != row_order[current.row]) {
+        return row_order[candidate.row] < row_order[current.row];
+    }
+    return target_order[candidate.target] < target_order[current.target];
+}
+
+// A bounded recovery frontier must not let several cheap alternatives from one
+// box hide every alternative of another box. Keep the best non-assigned edge
+// for each live box and each free target, deduplicate, then restore the normal
+// stable cost order. The maximum is 2 * task count, independent of exact-search
+// depth and far smaller than scanning the complete task matrix.
+inline int classic_collect_alternative_frontier(
+    const int* cost,
+    int row_count,
+    int target_count,
+    int stride,
+    int infinity,
+    const int* assignment,
+    const int* row_order,
+    const int* target_order,
+    ClassicFrontierAlternative* output,
+    int output_capacity) {
+    if (cost == 0 || assignment == 0 || row_order == 0 ||
+        target_order == 0 || output == 0 || row_count <= 0 ||
+        target_count <= 0 || stride < target_count || output_capacity <= 0 ||
+        row_count > CLASSIC_ROUTE_MATCHING_MAX_TASKS ||
+        target_count > CLASSIC_ROUTE_MATCHING_MAX_TASKS) {
+        return 0;
+    }
+
+    int count = 0;
+    auto insert_unique = [&](ClassicFrontierAlternative candidate) {
+        for (int i = 0; i < count; ++i) {
+            if (output[i].row == candidate.row &&
+                output[i].target == candidate.target) {
+                return;
+            }
+        }
+
+        int pos = count;
+        while (pos > 0 && classic_frontier_alternative_better(
+                              candidate, output[pos - 1],
+                              row_order, target_order)) {
+            --pos;
+        }
+        if (pos >= output_capacity) return;
+
+        int shift_from = count < output_capacity
+                       ? count : output_capacity - 1;
+        for (int i = shift_from; i > pos; --i) {
+            output[i] = output[i - 1];
+        }
+        output[pos] = candidate;
+        if (count < output_capacity) ++count;
+    };
+
+    for (int row = 0; row < row_count; ++row) {
+        ClassicFrontierAlternative best = {-1, -1, infinity};
+        for (int target = 0; target < target_count; ++target) {
+            const int edge_cost = cost[row * stride + target];
+            if (edge_cost >= infinity || assignment[row] == target) continue;
+            ClassicFrontierAlternative candidate = {row, target, edge_cost};
+            if (best.row < 0 || classic_frontier_alternative_better(
+                                    candidate, best, row_order, target_order)) {
+                best = candidate;
+            }
+        }
+        if (best.row >= 0) insert_unique(best);
+    }
+
+    for (int target = 0; target < target_count; ++target) {
+        ClassicFrontierAlternative best = {-1, -1, infinity};
+        for (int row = 0; row < row_count; ++row) {
+            const int edge_cost = cost[row * stride + target];
+            if (edge_cost >= infinity || assignment[row] == target) continue;
+            ClassicFrontierAlternative candidate = {row, target, edge_cost};
+            if (best.row < 0 || classic_frontier_alternative_better(
+                                    candidate, best, row_order, target_order)) {
+                best = candidate;
+            }
+        }
+        if (best.row >= 0) insert_unique(best);
+    }
+    return count;
+}
+
+enum {
+    // Consecutive repeated planning states. Novel staging is handled by a
+    // separate state history and does not consume this shorter cycle budget.
+    CLASSIC_ROUTE_STALL_ROUND_BASE = 48,
+    CLASSIC_ROUTE_STALL_ROUNDS_PER_TASK = 16,
+    CLASSIC_ROUTE_STALL_ROUND_LIMIT = 4096,
+    CLASSIC_ROUTE_TOTAL_ROUND_MULTIPLIER = 4,
+    CLASSIC_ROUTE_TOTAL_ROUND_LIMIT = 4096
+};
+
+// Uniform repeated-state bound for the greedy round loop.
 inline int classic_route_stall_round_limit(int task_count) {
     long long limit = CLASSIC_ROUTE_STALL_ROUND_BASE;
     if (task_count > 0) {
@@ -386,6 +488,19 @@ inline int classic_route_stall_round_limit(int task_count) {
     }
     if (limit > CLASSIC_ROUTE_STALL_ROUND_LIMIT) {
         limit = CLASSIC_ROUTE_STALL_ROUND_LIMIT;
+    }
+    return (int)limit;
+}
+
+// Novel staging configurations are real search progress, but the solver still
+// needs a separate uniform work ceiling for adversarial inputs. Exhausting this
+// budget is a resource result, not proof that the puzzle is unsolvable.
+inline int classic_route_total_round_limit(int task_count) {
+    long long limit =
+        (long long)classic_route_stall_round_limit(task_count) *
+        CLASSIC_ROUTE_TOTAL_ROUND_MULTIPLIER;
+    if (limit > CLASSIC_ROUTE_TOTAL_ROUND_LIMIT) {
+        limit = CLASSIC_ROUTE_TOTAL_ROUND_LIMIT;
     }
     return (int)limit;
 }
