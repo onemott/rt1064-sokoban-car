@@ -17,6 +17,7 @@
  * @date       		2019-04-30
  ********************************************************************************************************************/
  
+#include "project_compile_switches.h"   // 注入 PIT_IRQ_PRIORITY 真源, 让控制中枢优先级可结构性调整 (2026-08-16, 同 zf_qtimer.c 先例)
 #include "fsl_common.h"
 #include "zf_pit.h"
 
@@ -41,7 +42,9 @@ void pit_init(void)
     PIT_Init(PIT, &pitConfig);          //第一次初始化便于打开时钟
     PIT_Deinit(PIT);                    //复位外设
     PIT_Init(PIT, &pitConfig);          //重新初始化设置正确的参数
-    NVIC_SetPriority(PIT_IRQn, 8);
+    // [isr-realtime 2026-08-16] 原 hardcoded 8 低于 LPUART8(6), 串口逐字节中断可抢占
+    // IMU 采样积分 + 2ms 控制环; 真源移至 project_compile_switches.h 的 PIT_IRQ_PRIORITY。
+    NVIC_SetPriority(PIT_IRQn, PIT_IRQ_PRIORITY);
     pit_initialized = 1u;
 }
 

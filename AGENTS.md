@@ -302,6 +302,39 @@ Keil target define、旧注释、旧提交或 `motion_model.h/.c` 的历史位�
   motion_parameter_defaults.h（§5.0g 的 "100/4.0" 是迁移期旧值，当前 DUCT 已非该值）；
   提到闭环单位 → 先核对 project_compile_switches.h 的 SPEED_LOOP_DOMAIN 当前取值。
 
+### 5.0i 中断实时性基线与 ISR 丢样机理 (2026-08-16)
+
+- **PIT 单向量结构**: PIT_CH0 (2ms 速度/角度环) / CH1 (IMU1) / CH3 (IMU2) 共用
+  `Project/USER/src/isr.c::PIT_IRQHandler` 一个向量, **同优先级互不抢占**, 固定顺序
+  CH1 → CH3 → CH0 (IMU 采样先于 2ms 控制块, 角度环消费最新航向)。
+- **W1C 先清后跑**: 每通道先 `PIT_FLAG_CLEAR` 再跑 handler。PIT 是周期定时器,
+  到期固定节奏发生; 历史上"handler 之后才清标志"会把 handler 执行期内到期的周期
+  **静默吞掉** —— IMU 通道丢样 = 丢角度积分, CH0 丢拍 = 四轮保持旧 PWM 多 2ms。
+  5ms→2ms 迁移后 CH0 块出现频率 ×2.5, 与 CH 通道到期碰撞概率同步上升, 是
+  "角度积分精度变差"的第一嫌疑机理。先清后跑把"静默丢"变成"下一次 IRQ 立即补跑"。
+- **NVIC 优先级全景** (grouping=3, 数值小=优先级高; 改前 PIT=8 被 UART8 抢占):
+  - USB 3 (当前未初始化) > **PIT 5** (真源 `PIT_IRQ_PRIORITY`,
+    project_compile_switches.h; zf_pit.c 首行注入该头, 同 zf_qtimer.c 先例)
+    > LPUART8 6 (OpenART ABS 链路, 逐字节 RX) > LPUART4/5 12 (数字/物体识别)
+    > 控制台 LPUART1 14 (board.c) > SysTick 15。
+  - RT-Thread 临界区用 PRIMASK (cpsid i), 内核完整性不依赖 BASEPRI,
+    优先级重排对内核安全无影响; 改优先级只改抢占先后, 不属调参。
+- **诊断**: `ISR_TIMING_DIAG_ENABLED` (project_compile_switches.h, 默认 1) +
+  FinSH 命令 `isr_timing_status` → 每通道 handler 耗时 max/IIR avg、两次服务间隔
+  max、丢拍计数 (间隔 > 1.5× 周期), 以及整条 PIT ISR 总耗时。纯整数 DWT CYCCNT,
+  稳态零输出。**板上验收**: TOTAL max 必须远小于 1ms; IMU 通道 overrun 增长
+  即存在丢样。空闲线程为忙等 (无 WFI), CYCCNT 连续有效。
+- **已知未爆的雷**: ① LPSPI3 上 IMU2 / IPS200 / PAW3395 宏定义同总线
+  (zf_device_imu963ra_b.h / zf_device_ips200.h / paw3395.h); 当前屏幕走
+  ips200pro **软 SPI**, IPS200 硬件驱动与 PAW3395 均未 init, 才没炸。谁要启用
+  IPS200(hw) 或 PAW3395 必须先换总线或加互斥。② 线程态 `rt_hw_interrupt_disable`
+  (PRIMASK) 是唯一能整段屏蔽 PIT 的东西, 2026-08-16 审计 motion_model.c 等
+  全部包裹短 helper, 无长临界区; 新增临界区必须保持 µs 级。③ 热路径代码在
+  cacheable SDRAM (scf ER_m_ram_text) 执行, ITCM 迁移为可选后续优化。
+- **自检**: 提到中断优先级/ISR 顺序/丢样 → 先核对 isr.c 当前块序与
+  project_compile_switches.h 的 `PIT_IRQ_PRIORITY`/`ISR_TIMING_DIAG_ENABLED`,
+  不得引用本节历史数值; 改 PIT 相关行为后跑 `isr_timing_status` 验证。
+
 ### 5.1 比赛时间表(更新于 2026-07-12)
 
 | 阶段 | 时间 | 距今 | 状态 |

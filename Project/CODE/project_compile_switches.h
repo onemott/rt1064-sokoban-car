@@ -686,6 +686,40 @@
 #error "WHEEL_SPEED_MT_ENABLED 只支持 0 或 1。"
 #endif
 
+/* [isr-realtime 2026-08-16] PIT 控制中枢 NVIC 抢占优先级。
+ * PIT_IRQHandler 承载 IMU 采样积分 + 2ms 速度/角度环, 是全系统最不允许被拖慢的中断。
+ * 历史上 zf_pit.c 硬编码优先级 8, 低于 LPUART8 (OpenART ABS 链路, serial_uart.c 置 6),
+ * 串口逐字节 RX 中断可抢占整个控制中枢: 拉长 IMU 采样抖动, 并放大"到期落在
+ * handler 执行期内被句尾 W1C 吞掉"的丢样窗口。
+ * 当前取值语义 (数值越小优先级越高):
+ *   5 = 高于 LPUART8(6) / LPUART1 控制台(14) / SysTick(15), 低于 USB(3, 当前未启用)。
+ * 只改抢占先后, 不改任何控制逻辑/参数; zf_pit.c 首行已注入本头, 与 zf_qtimer.c 同一先例。
+ */
+#ifdef PIT_IRQ_PRIORITY
+#error "PIT_IRQ_PRIORITY 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define PIT_IRQ_PRIORITY  (5)
+
+#if (PIT_IRQ_PRIORITY < 0) || (PIT_IRQ_PRIORITY > 15)
+#error "PIT_IRQ_PRIORITY 只支持 0-15 (NVIC 4 bit 抢占优先级)。"
+#endif
+
+/* [isr-realtime 2026-08-16] PIT 中断实时性诊断 (DWT CYCCNT)。
+ *   1 = isr.c 内维护每通道 handler 耗时 max/avg、两次服务间隔 max、丢拍(间隔>1.5x周期)
+ *       计数器, 用 FinSH 命令 isr_timing_status 按需打印; 稳态零输出, 开销为每次
+ *       IRQ 若干次整数读 DWT->CYCCNT 与计数器更新。
+ *   0 = 全部计数器/命令编译剔除, 零开销。
+ * 不改变任何控制行为, 仅观测。真源在本头文件, 不允许 Keil target define 覆盖。
+ */
+#ifdef ISR_TIMING_DIAG_ENABLED
+#error "ISR_TIMING_DIAG_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define ISR_TIMING_DIAG_ENABLED  (1)
+
+#if (ISR_TIMING_DIAG_ENABLED != 0) && (ISR_TIMING_DIAG_ENABLED != 1)
+#error "ISR_TIMING_DIAG_ENABLED 只支持 0 或 1。"
+#endif
+
 /* 日志总开关 (下沉自 My_all_headfile.h, 让底层模块也能统一走 LOG_I):
  *   1 = LOG_I(...) 展开为 rt_kprintf(...), 正常输出;
  *   0 = LOG_I(...) 展开为 ((void)0), 比赛静音 (编译期消失, 零开销)。

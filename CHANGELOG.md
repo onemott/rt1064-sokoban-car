@@ -1,4 +1,31 @@
 # Changelog
+## 中断实时性加固：PIT 先清标志/IMU 前置/优先级提升/丢拍诊断 - 2026-08-16
+
+### Changed
+
+- `isr.c::PIT_IRQHandler` 三通道 (CH1/CH3/CH0) 统一改为 **W1C 先清标志再跑 handler**：
+  到期落在 handler 执行期内的周期保留 TIF、由下一次 IRQ 立即补服务，不再被句尾清除
+  静默吞掉。IMU 通道丢样 = 丢角度积分，CH0 丢拍 = 四轮保持旧 PWM 多 2ms。
+- 通道服务顺序调整为 **CH1 → CH3 → CH0**：IMU 采样/积分先于 2ms 控制块执行，
+  角度环与里程计消费最新 `current_angle`（各通道块内部语句一字未动）。
+- `zf_pit.c` PIT 中断优先级由 hardcoded 8 改为 `PIT_IRQ_PRIORITY`（真源
+  project_compile_switches.h，默认 5）：高于 LPUART8 (6, OpenART ABS 逐字节 RX 中断)、
+  低于 USB (3, 未启用)。此前串口中断可抢占整个控制中枢，拉长 IMU 采样抖动与丢样窗口。
+  zf_pit.c 首行注入 project_compile_switches.h（同 zf_qtimer.c 先例）。
+
+### Added
+
+- 编译开关 `ISR_TIMING_DIAG_ENABLED`（默认 1）+ FinSH 命令 `isr_timing_status`：
+  DWT CYCCNT 统计每通道 handler 耗时 max/IIR avg、两次服务间隔 max、丢拍计数
+  （间隔 > 1.5× 理论周期）与整条 ISR 总耗时；纯整数、稳态零输出、关开关零开销。
+
+### Why
+
+- 用户报告控制环 5ms→2ms 迁移后陀螺积分角度精度变差。审计确认两个结构性机理：
+  ① "handler 之后才清 W1C" 使 handler 执行期内到期的周期被静默丢弃，CH0 块出现
+  频率 ×2.5 后与 1ms IMU 到期碰撞概率大增；② PIT 优先级 8 低于 UART8 的 6，
+  逐字节串口中断可抢占控制中枢放大上述窗口。以上均为结构性修复，未动任何控制参数。
+
 ## ABS 补偿新增第 2 段独立阈值/增益 - 2026-08-16
 
 ### Added
