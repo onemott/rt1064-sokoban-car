@@ -306,6 +306,15 @@ extern float g_brake_acc_boost_angular;
 #define ABS_COMPENSATION_MOVE_GAIN_X                 (1.0f)
 #define ABS_COMPENSATION_MOVE_GAIN_Y                 (1.0f)
 
+// 第 2 段补偿触发阈值(格，两轴独立)：VIS_GUIDE_SEGMENTS_PER_ACTION>=2 且第 2 段参与时生效，
+// 语义同第 1 段 ABS_COMPENSATION_MIN_GRID_X/Y。数值由用户板测修改。
+#define ABS_COMPENSATION_MIN_GRID_X_2                (0.12f)
+#define ABS_COMPENSATION_MIN_GRID_Y_2                (0.12f)
+// 第 2 段补偿增益(无量纲，X/Y 两轴独立)：语义同第 1 段 ABS_COMPENSATION_MOVE_GAIN_X/Y。
+// 数值由用户板测修改。
+#define ABS_COMPENSATION_MOVE_GAIN_X_2               (1.0f)
+#define ABS_COMPENSATION_MOVE_GAIN_Y_2               (1.0f)
+
 
 // ----------------------------------------------------------------------------
 // SECTION 7: Motion Bucket + Direction

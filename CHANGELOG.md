@@ -1,4 +1,18 @@
 # Changelog
+## ABS 补偿新增第 2 段独立阈值/增益 - 2026-08-16
+
+### Added
+
+- `motion_model.h` 新增第 2 段补偿参数 `ABS_COMPENSATION_MIN_GRID_X_2/Y_2`、
+  `ABS_COMPENSATION_MOVE_GAIN_X_2/Y_2`（阈值暂定 0.12、增益暂定 1.0，数值由用户板测修改）。
+- `motion_model.c` 补偿块按 `current_segment_index` 选档：第 1 段用原
+  `ABS_COMPENSATION_MIN_GRID_X/Y`、`ABS_COMPENSATION_MOVE_GAIN_X/Y`，第 2 段起用 `_2` 组。
+
+### Why
+
+- VIS_GUIDE_POSTCHECK_ENABLED=1 + VIS_GUIDE_SEGMENTS_PER_ACTION=2 时，第 2 段是复检后的
+  精修段，剩余偏差更小，需要独立（通常更紧）的触发阈值与增益，与第 1 段粗段分开整定。
+
 ## ABS 补偿改为“先补回欠量、再移目标”两段移动 - 2026-08-16
 
 ### Changed
