@@ -4315,6 +4315,11 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             float seg_delta_x, seg_delta_y, seg_target_x, seg_target_y;
             MoveResult seg_result;
             float arr_thresh = visual_guide_get_segment_arrival_threshold(current_segment_index);
+#if ABS_COMPENSATION_MOVE_ENABLED
+            int theo_col = 0;
+            int theo_row = 0;
+            uint8_t theo_valid = 0u;
+#endif
             uint8_t short_distance_mode;
             uint8_t solver_planned_action_steps;
             uint8_t solver_action_class;
@@ -4397,21 +4402,39 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 }
             }
 
+#if ABS_COMPENSATION_MOVE_ENABLED
+            {
+                const ObserverPose *odom_pose = motion_pose_get();
+                if (odom_pose != RT_NULL && odom_pose->valid &&
+                    !isnan(odom_pose->x_cm) && !isinf(odom_pose->x_cm) &&
+                    !isnan(odom_pose->y_cm) && !isinf(odom_pose->y_cm)) {
+                    theo_col = (int)((odom_pose->x_cm + GRID_X_UNIT * 0.5f) / GRID_X_UNIT);
+                    theo_row = (int)((odom_pose->y_cm + GRID_Y_UNIT * 0.5f) / GRID_Y_UNIT);
+                    theo_valid = 1u;
+                }
+            }
+            float base_col = theo_valid ? (float)theo_col : snap.abs_col;
+            float base_row = theo_valid ? (float)theo_row : snap.abs_row;
+#else
+            float base_col = snap.abs_col;
+            float base_row = snap.abs_row;
+#endif
+
             if (axis_lock_enabled) {
                 if (lock_is_horizontal) {
-                    seg_delta_x = (tgt_col_f - snap.abs_col) * step_cm_x;
+                    seg_delta_x = (tgt_col_f - base_col) * step_cm_x;
                     seg_delta_y = 0.0f;
                     seg_target_x = abs_x_cm + seg_delta_x;
                     seg_target_y = initial_abs_row * GRID_Y_UNIT;
                 } else {
                     seg_delta_x = 0.0f;
-                    seg_delta_y = (tgt_row_f - snap.abs_row) * step_cm_y;
+                    seg_delta_y = (tgt_row_f - base_row) * step_cm_y;
                     seg_target_x = initial_abs_col * GRID_X_UNIT;
                     seg_target_y = abs_y_cm + seg_delta_y;
                 }
             } else {
-                seg_delta_x = (tgt_col_f - snap.abs_col) * step_cm_x;
-                seg_delta_y = (tgt_row_f - snap.abs_row) * step_cm_y;
+                seg_delta_x = (tgt_col_f - base_col) * step_cm_x;
+                seg_delta_y = (tgt_row_f - base_row) * step_cm_y;
                 seg_target_x = abs_x_cm + seg_delta_x;
                 seg_target_y = abs_y_cm + seg_delta_y;
             }
@@ -4487,22 +4510,14 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 
 #if ABS_COMPENSATION_MOVE_ENABLED
             {
-                // 段入口：ABS 与 pose 理论整点格 (round(pose/GRID)) 的单轴差 |d| 各自超过
-                // 对应阈值时，用理论整点格 pose (round(odom/GRID)*GRID) 与 ABS 求差 D（同一 cm 量纲），按轴
-                // 独立乘各自增益后融合进本段继续移动的距离（seg_delta / seg_target），
-                // 再把 odom 锚定到当前 ABS*GRID，单次移动完成“补偿 + 本段目标”；否则
-                // 仅锚定 ABS*GRID (pose 可为非整数格)。随后按原目标执行本段。
-                const ObserverPose *pre_comp_pose = motion_pose_get();
+                // 段入口：基准增量按理论整点格起算 (tgt − theo)，补偿量 D = 理论整点格 pose − ABS
+                // (同一 cm 量纲)，X/Y 各自 |d| 超阈值时按轴独立乘各自增益后融合进
+                // seg_delta/seg_target，再把 odom 锚定到当前 ABS*GRID，单次移动完成
+                // “补偿 + 本段目标”；否则仅锚定 ABS*GRID。随后按原目标执行本段。
                 float comp_dx_cm = 0.0f;
                 float comp_dy_cm = 0.0f;
 
-                if (pre_comp_pose != RT_NULL && pre_comp_pose->valid &&
-                    !isnan(pre_comp_pose->x_cm) && !isinf(pre_comp_pose->x_cm) &&
-                    !isnan(pre_comp_pose->y_cm) && !isinf(pre_comp_pose->y_cm)) {
-                    float odom_x_cm = pre_comp_pose->x_cm;
-                    float odom_y_cm = pre_comp_pose->y_cm;
-                    int theo_col = (int)((odom_x_cm + GRID_X_UNIT * 0.5f) / GRID_X_UNIT);
-                    int theo_row = (int)((odom_y_cm + GRID_Y_UNIT * 0.5f) / GRID_Y_UNIT);
+                if (theo_valid) {
                     float d_col = snap.abs_col - (float)theo_col;
                     float d_row = snap.abs_row - (float)theo_row;
 

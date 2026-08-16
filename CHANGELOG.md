@@ -1,4 +1,18 @@
 # Changelog
+## 段入口基准增量改为按理论整点格起算 - 2026-08-16
+
+### Changed
+
+- `motion_model.c` 段入口基准增量由 `(tgt − ABS)` 改为 `(tgt − round(odom/GRID))`，
+  补偿量 D 仍为 `理论整点格 pose − ABS`、乘增益后融合。修正“基准已从分数 ABS 起算、
+  又把同一份漂移补偿一遍”的双算。
+- `ABS_COMPENSATION_MOVE_ENABLED=0` 关闭态仍从分数 ABS 起算，行为不变。
+
+### Why
+
+- 旧实现会把当前漂移重复补偿两次（如列 7.26→目标 7.0 时过冲到 6.74）；按整数格起算后
+  gain=1 时正好落到目标格，补偿不再双算。
+
 ## ABS 补偿量 D 改为“理论整点格 pose − ABS” - 2026-08-16
 
 ### Changed

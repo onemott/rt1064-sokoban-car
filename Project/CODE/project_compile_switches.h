@@ -325,10 +325,10 @@
 /* 段入口 odom→ABS 补偿融合总开关 (2026-08-16)。
  *   0 = 关闭：段入口保持现有行为 —— 直接 pose_observer_reset(abs) 把 odom 锚定到
  *       当前 ABS（视觉位姿直接覆盖里程计位姿，不做物理补偿）。
- *   1 = 开启：段入口先用 ABS(abs_row,abs_col) 与 pose 理论整点格
- *       (round(pose/GRID)) 求单轴差 d_row/d_col；单轴 |d| > 对应阈值
- *       ABS_COMPENSATION_MIN_GRID_X/Y 时，用理论整点格 pose (round(odom/GRID)*GRID) 与 ABS 求差
- *       D（同一 cm 量纲），乘以增益 ABS_COMPENSATION_MOVE_GAIN_X/Y 后融合进本段
+ *   1 = 开启：段入口基准增量按理论整点格起算 (tgt − round(odom/GRID))，再用
+ *       理论整点格 pose 与 ABS 求单轴差 d_row/d_col；单轴 |d| > 对应阈值
+ *       ABS_COMPENSATION_MIN_GRID_X/Y 时，把补偿量 D = 理论整点格 pose − ABS
+ *       （同一 cm 量纲）乘增益 ABS_COMPENSATION_MOVE_GAIN_X/Y 后融合进本段
  *       继续移动的距离（seg_delta / seg_target），再把 odom 锚定到 ABS*GRID，
  *       单次移动完成“补偿 + 本段目标”；否则直接锚定 ABS*GRID（pose 可为非整数格）。
  *       随后按原目标继续执行本段移动，每段入口都执行该流程。
@@ -342,7 +342,7 @@
 #ifdef ABS_COMPENSATION_MOVE_ENABLED
 #error "ABS_COMPENSATION_MOVE_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define ABS_COMPENSATION_MOVE_ENABLED  (0)
+#define ABS_COMPENSATION_MOVE_ENABLED  (1)
 
 #if (ABS_COMPENSATION_MOVE_ENABLED != 0) && (ABS_COMPENSATION_MOVE_ENABLED != 1)
 #error "ABS_COMPENSATION_MOVE_ENABLED 只支持 0 或 1。"
