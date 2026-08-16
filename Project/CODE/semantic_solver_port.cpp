@@ -328,6 +328,8 @@ INIT_APP_EXPORT(openmv_path_mutex_init);
 #define PERF_LOG(...) LOG_I(__VA_ARGS__)
 #endif
 
+static bool s_subtask_reachability_only = false;
+
 static void clear_screen() {
     // Just move cursor home, do NOT clear screen (avoid flicker/wipe)
     rt_kprintf("\033[1;1H");
@@ -4001,8 +4003,12 @@ uint32_t SemanticSolver::compute_essential_bombs(int exclude_box_idx) {
             int reach_count = 0;
             int last_reach_bomb = -1;
             for (int bb = 0; bb < bomb_count; ++bb) {
-                SubtaskResult br = solve_subtask_by_pos(bombs[bb], wall);
-                if (br.success) { reach_count++; last_reach_bomb = bb; }
+                const bool reachable =
+                    subtask_reachable_by_pos(bombs[bb], wall);
+                if (reachable) {
+                    reach_count++;
+                    last_reach_bomb = bb;
+                }
             }
             // 閸烆垯绔撮幘鐐寸爱 -> ???bomb essential
             if (reach_count == 1 && last_reach_bomb >= 0) {
@@ -4206,12 +4212,77 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
         return;
     }
 
-    auto box_reaches_required_target = [&]() -> bool {
+    auto box_has_static_route_to_candidate_target = [&]() -> bool {
+        if (box_pos.x < 0 || box_pos.x >= rows ||
+            box_pos.y < 0 || box_pos.y >= cols) {
+            return true;
+        }
+
+        bool reverse_seen[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS] = {};
+        point reverse_queue[SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS];
+        int head = 0;
+        int tail = 0;
+        auto enqueue_target = [&](point target) {
+            if (target.x < 0 || target.x >= rows ||
+                target.y < 0 || target.y >= cols ||
+                target.x >= SOLVER_REPLAY_MAX_ROWS ||
+                target.y >= SOLVER_REPLAY_MAX_COLS ||
+                is_wall(target.x, target.y) ||
+                reverse_seen[target.x][target.y]) {
+                return;
+            }
+            reverse_seen[target.x][target.y] = true;
+            reverse_queue[tail++] = target;
+        };
+
         if (required_target.x >= 0) {
-            return solve_subtask_by_pos(box_pos, required_target).success;
+            enqueue_target(required_target);
+        } else {
+            for (int t = 0; t < target_count; ++t) {
+                enqueue_target(targets[t].pos);
+            }
+        }
+        if (tail == 0) return true;
+
+        const int dr[4] = {-1, 1, 0, 0};
+        const int dc[4] = {0, 0, -1, 1};
+        while (head < tail) {
+            const point current = reverse_queue[head++];
+            for (int d = 0; d < 4; ++d) {
+                const point previous(current.x - dr[d],
+                                     current.y - dc[d]);
+                const point push_from(previous.x - dr[d],
+                                      previous.y - dc[d]);
+                if (previous.x < 0 || previous.x >= rows ||
+                    previous.y < 0 || previous.y >= cols ||
+                    push_from.x < 0 || push_from.x >= rows ||
+                    push_from.y < 0 || push_from.y >= cols ||
+                    previous.x >= SOLVER_REPLAY_MAX_ROWS ||
+                    previous.y >= SOLVER_REPLAY_MAX_COLS ||
+                    is_wall(previous.x, previous.y) ||
+                    is_wall(push_from.x, push_from.y) ||
+                    reverse_seen[previous.x][previous.y]) {
+                    continue;
+                }
+                reverse_seen[previous.x][previous.y] = true;
+                reverse_queue[tail++] = previous;
+            }
+        }
+
+        return reverse_seen[box_pos.x][box_pos.y];
+    };
+
+    auto box_reaches_required_target = [&]() -> bool {
+        if (!box_has_static_route_to_candidate_target()) return false;
+        if (required_target.x >= 0) {
+            const bool reachable =
+                subtask_reachable_by_pos(box_pos, required_target);
+            return reachable;
         }
         for (int t = 0; t < target_count; ++t) {
-            if (solve_subtask_by_pos(box_pos, targets[t].pos).success) {
+            const bool reachable =
+                subtask_reachable_by_pos(box_pos, targets[t].pos);
+            if (reachable) {
                 return true;
             }
         }
@@ -4397,8 +4468,9 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
         bool reachable = false;
         for (int b = 0; b < bomb_count; ++b) {
             if (skip_mask & (1u << b)) continue;  // v3.5 鐠哄疇绻?essential bomb
-            SubtaskResult br = solve_subtask_by_pos(bombs[b], wall_target);
-            if (br.success) {
+            const bool bomb_reachable =
+                subtask_reachable_by_pos(bombs[b], wall_target);
+            if (bomb_reachable) {
                 reachable = true;
                 break;
             }
@@ -5183,6 +5255,15 @@ SemanticSolver::solve_subtask_by_pos_with_inactive_retry(point start_pos,
     return res;
 }
 
+bool SemanticSolver::subtask_reachable_by_pos(point start_pos,
+                                               point target_pos) {
+    const bool saved_reachability_only = s_subtask_reachability_only;
+    s_subtask_reachability_only = true;
+    const bool reachable = solve_subtask_by_pos(start_pos, target_pos).success;
+    s_subtask_reachability_only = saved_reachability_only;
+    return reachable;
+}
+
 AT_ITCM_SECTION_INIT(
 SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_pos,
                                                                    point target_pos)) {
@@ -5244,7 +5325,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         if (boxes[i].active) ++active_box_count;
     }
 
-    if (!is_bomb_task && s_compare_box_route_costs && active_box_count == 1) {
+    if (!is_bomb_task && s_compare_box_route_costs && active_box_count == 1 &&
+        !s_subtask_reachability_only) {
         bool saved_compare = s_compare_box_route_costs;
         bool saved_vehicle_cost = s_use_vehicle_box_route_cost;
         s_compare_box_route_costs = false;
@@ -5407,6 +5489,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     #define SUBTASK_NEGATIVE_CACHE_CAPACITY 4096
     struct SubtaskNegativeCacheEntry {
         bool valid;
+        bool reachable;
         uint32_t hash;
         uint32_t layout_id;
         uint16_t start_code;
@@ -5683,8 +5766,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     negative_mix((uint32_t)(uint8_t)(box_target_type + 2));
     negative_mix(box_char == '*' ? 1u : 0u);
     negative_mix(is_bomb_task ? 1u : 0u);
-    negative_mix(s_enable_subtask_direct_l_rewrite ? 1u : 0u);
-    negative_mix(use_vehicle_route_cost ? 1u : 0u);
+    // Reachability is independent of path scoring and post-search rewrites.
+    negative_mix(0u);
+    negative_mix(0u);
     negative_mix((uint32_t)target_entry_count);
     for (int i = 0; i < target_entry_count; ++i) {
         negative_mix(target_state_codes[i]);
@@ -5707,9 +5791,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             negative_entry.box_target_type != (int8_t)box_target_type ||
             negative_entry.object_is_bomb != (box_char == '*') ||
             negative_entry.is_bomb_task != is_bomb_task ||
-            negative_entry.direct_l_rewrite !=
-                s_enable_subtask_direct_l_rewrite ||
-            negative_entry.vehicle_route_cost != use_vehicle_route_cost ||
+            negative_entry.direct_l_rewrite ||
+            negative_entry.vehicle_route_cost ||
             negative_entry.target_state_count != target_entry_count ||
             negative_entry.obstacle_count != obstacle_code_count) {
             return false;
@@ -5726,19 +5809,23 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         }
         return true;
     };
-    if (subtask_negative_cache_enabled && negative_entry_matches()) {
+    if (subtask_negative_cache_enabled && negative_entry_matches() &&
+        (!negative_entry.reachable || s_subtask_reachability_only)) {
         last_subtask_deadlock_prunes = negative_entry.deadlock_prunes;
         last_subtask_deadlock_box = point(negative_entry.deadlock_box_x,
                                           negative_entry.deadlock_box_y);
         last_subtask_deadlock_target =
             point(negative_entry.deadlock_target_x,
                   negative_entry.deadlock_target_y);
-        return {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+        return {negative_entry.reachable,
+                (char)(negative_entry.reachable ? box_char : 0),
+                -1, point(), SimpleVector<Action>(0), point()};
     }
 
-    auto store_subtask_negative_cache = [&]() {
+    auto store_subtask_reachability_cache = [&](bool reachable) {
         if (!subtask_negative_cache_enabled) return;
         negative_entry.valid = false;
+        negative_entry.reachable = reachable;
         negative_entry.hash = negative_hash;
         negative_entry.layout_id = layout_epoch;
         negative_entry.start_code = start_code;
@@ -5748,9 +5835,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         negative_entry.box_target_type = (int8_t)box_target_type;
         negative_entry.object_is_bomb = box_char == '*';
         negative_entry.is_bomb_task = is_bomb_task;
-        negative_entry.direct_l_rewrite =
-            s_enable_subtask_direct_l_rewrite;
-        negative_entry.vehicle_route_cost = use_vehicle_route_cost;
+        negative_entry.direct_l_rewrite = false;
+        negative_entry.vehicle_route_cost = false;
         negative_entry.target_state_count = (uint8_t)target_entry_count;
         negative_entry.obstacle_count = (uint8_t)obstacle_code_count;
         for (int i = 0; i < target_entry_count; ++i) {
@@ -5767,6 +5853,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         negative_entry.deadlock_target_y =
             (int8_t)last_subtask_deadlock_target.y;
         negative_entry.valid = true;
+    };
+    auto store_subtask_negative_cache = [&]() {
+        store_subtask_reachability_cache(false);
     };
     int iterations = 0;
 
@@ -5799,7 +5888,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         e.deadlock_target = last_subtask_deadlock_target;
         link_subtask_cache_entry(entry_index);
     };
-    
+
     // Prepare obstacles
     SimpleVector<point> other_boxes;
     for(int i=0; i<box_count; ++i) {
@@ -5851,34 +5940,36 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
 
     static uint8_t box_mobility_grid
         [SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS][4];
-    const int mobility_dr[4] = {-1, 1, 0, 0};
-    const int mobility_dc[4] = {0, 0, -1, 1};
-    for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
-        for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
-            for (int rev = 0; rev < 4; ++rev) {
-                int count = 0;
-                for (int d = 0; d < 4; ++d) {
-                    if (d == rev) continue;
-                    int next_r = r + mobility_dr[d];
-                    int next_c = c + mobility_dc[d];
-                    int push_r = r - mobility_dr[d];
-                    int push_c = c - mobility_dc[d];
-                    if (next_r < 0 || next_r >= rows ||
-                        next_c < 0 || next_c >= cols ||
-                        push_r < 0 || push_r >= rows ||
-                        push_c < 0 || push_c >= cols) {
-                        continue;
+    if (!s_subtask_reachability_only) {
+        const int mobility_dr[4] = {-1, 1, 0, 0};
+        const int mobility_dc[4] = {0, 0, -1, 1};
+        for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+            for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
+                for (int rev = 0; rev < 4; ++rev) {
+                    int count = 0;
+                    for (int d = 0; d < 4; ++d) {
+                        if (d == rev) continue;
+                        int next_r = r + mobility_dr[d];
+                        int next_c = c + mobility_dc[d];
+                        int push_r = r - mobility_dr[d];
+                        int push_c = c - mobility_dc[d];
+                        if (next_r < 0 || next_r >= rows ||
+                            next_c < 0 || next_c >= cols ||
+                            push_r < 0 || push_r >= rows ||
+                            push_c < 0 || push_c >= cols) {
+                            continue;
+                        }
+                        if (wall_grid[next_r][next_c] ||
+                            target_block_grid[next_r][next_c] ||
+                            box_bomb_obs_grid[next_r][next_c] ||
+                            wall_grid[push_r][push_c] ||
+                            box_bomb_obs_grid[push_r][push_c]) {
+                            continue;
+                        }
+                        ++count;
                     }
-                    if (wall_grid[next_r][next_c] ||
-                        target_block_grid[next_r][next_c] ||
-                        box_bomb_obs_grid[next_r][next_c] ||
-                        wall_grid[push_r][push_c] ||
-                        box_bomb_obs_grid[push_r][push_c]) {
-                        continue;
-                    }
-                    ++count;
+                    box_mobility_grid[r][c][rev] = (uint8_t)count;
                 }
-                box_mobility_grid[r][c][rev] = (uint8_t)count;
             }
         }
     }
@@ -5896,19 +5987,23 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     static bool ws_static[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
     static uint8_t prefix_blk_h[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS + 1];
     static uint8_t prefix_blk_v[SOLVER_REPLAY_MAX_COLS][SOLVER_REPLAY_MAX_ROWS + 1];
-    for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
-        prefix_blk_h[r][0] = 0;
-        for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
-            ws_static[r][c] = !wall_grid[r][c] && !box_bomb_obs_grid[r][c];
-            prefix_blk_h[r][c + 1] =
-                (uint8_t)(prefix_blk_h[r][c] + (ws_static[r][c] ? 0 : 1));
-        }
-    }
-    for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
-        prefix_blk_v[c][0] = 0;
+    if (!s_subtask_reachability_only) {
         for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
-            prefix_blk_v[c][r + 1] =
-                (uint8_t)(prefix_blk_v[c][r] + (ws_static[r][c] ? 0 : 1));
+            prefix_blk_h[r][0] = 0;
+            for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
+                ws_static[r][c] = !wall_grid[r][c] && !box_bomb_obs_grid[r][c];
+                prefix_blk_h[r][c + 1] =
+                    (uint8_t)(prefix_blk_h[r][c] +
+                              (ws_static[r][c] ? 0 : 1));
+            }
+        }
+        for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
+            prefix_blk_v[c][0] = 0;
+            for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+                prefix_blk_v[c][r + 1] =
+                    (uint8_t)(prefix_blk_v[c][r] +
+                              (ws_static[r][c] ? 0 : 1));
+            }
         }
     }
 
@@ -6424,6 +6519,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                                     rows, cols, wall_grid, goal_dist_tbl);
 #endif
     }
+
     #define GOAL_H(bp)  \
         (((bp).x >= 0 && (bp).x < SOLVER_REPLAY_MAX_ROWS && \
           (bp).y >= 0 && (bp).y < SOLVER_REPLAY_MAX_COLS && \
@@ -6608,6 +6704,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             }
         }
     }
+
 
     SimpleVector<Action> segment_actions_scratch;
     SimpleVector<point> segment_obstacles_scratch;
@@ -6859,6 +6956,13 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     auto make_subtask_success = [&](int leaf_idx) -> SubtaskResult {
         if (debug_stats) SDBG_LOG("[SDBG] Subtask OK: iters=%d, max_open=%d\n", iterations, max_open_size);
         const StateNode& leaf = node_pool[leaf_idx];
+        if (s_subtask_reachability_only) {
+            SubtaskResult result =
+                {true, box_char, -1, leaf.b_pos,
+                 SimpleVector<Action>(0), leaf.p_pos};
+            store_subtask_reachability_cache(true);
+            return result;
+        }
         SimpleVector<Action> full = reconstruct_path(node_pool, node_pool_size,
                                                      action_pool, action_pool_size,
                                                      leaf_idx);
@@ -6965,8 +7069,90 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         }
 
         store_subtask_cache(result);
+        store_subtask_reachability_cache(true);
         return result;
     };
+
+    struct ReachPlayerComponent {
+        uint32_t reachable[6];
+        uint32_t expanded_search_version;
+    };
+    struct ReachBoxComponentCache {
+        uint32_t environment_generation;
+        uint8_t count;
+        ReachPlayerComponent components[4];
+    };
+    struct ReachEnvironmentComponentCache {
+        bool valid;
+        uint32_t layout_id;
+        uint32_t generation;
+        uint8_t obstacle_count;
+        uint16_t obstacles[MAX_BOXES * 2];
+        ReachBoxComponentCache boxes[SOLVER_REPLAY_MAX_ROWS]
+                                     [SOLVER_REPLAY_MAX_COLS];
+    };
+    enum { REACH_COMPONENT_ENVIRONMENT_CAPACITY = 4 };
+    AT_SDRAM_SECTION(static ReachEnvironmentComponentCache
+        s_reach_component_environments[REACH_COMPONENT_ENVIRONMENT_CAPACITY]);
+    static int s_reach_component_environment_next = 0;
+    static uint32_t s_reach_component_generation = 0u;
+    static uint32_t s_reach_component_search_version = 0u;
+    ReachEnvironmentComponentCache* reach_environment_cache = NULL;
+    uint32_t reach_component_search_version = 0u;
+    if (s_subtask_reachability_only) {
+        ++s_reach_component_search_version;
+        if (s_reach_component_search_version == 0u) {
+            memset(s_reach_component_environments, 0,
+                   sizeof(s_reach_component_environments));
+            s_reach_component_search_version = 1u;
+            s_reach_component_generation = 0u;
+            s_reach_component_environment_next = 0;
+        }
+        reach_component_search_version = s_reach_component_search_version;
+
+        for (int ei = 0; ei < REACH_COMPONENT_ENVIRONMENT_CAPACITY; ++ei) {
+            ReachEnvironmentComponentCache& entry =
+                s_reach_component_environments[ei];
+            if (!entry.valid || entry.layout_id != layout_epoch ||
+                entry.obstacle_count != obstacle_code_count) {
+                continue;
+            }
+            bool obstacles_match = true;
+            for (int oi = 0; oi < obstacle_code_count; ++oi) {
+                if (entry.obstacles[oi] != obstacle_codes[oi]) {
+                    obstacles_match = false;
+                    break;
+                }
+            }
+            if (obstacles_match) {
+                reach_environment_cache = &entry;
+                break;
+            }
+        }
+        if (!reach_environment_cache) {
+            ReachEnvironmentComponentCache& entry =
+                s_reach_component_environments[
+                    s_reach_component_environment_next];
+            s_reach_component_environment_next =
+                (s_reach_component_environment_next + 1) %
+                REACH_COMPONENT_ENVIRONMENT_CAPACITY;
+            ++s_reach_component_generation;
+            if (s_reach_component_generation == 0u) {
+                memset(s_reach_component_environments, 0,
+                       sizeof(s_reach_component_environments));
+                s_reach_component_generation = 1u;
+                s_reach_component_environment_next = 1;
+            }
+            entry.valid = true;
+            entry.layout_id = layout_epoch;
+            entry.generation = s_reach_component_generation;
+            entry.obstacle_count = (uint8_t)obstacle_code_count;
+            for (int oi = 0; oi < obstacle_code_count; ++oi) {
+                entry.obstacles[oi] = obstacle_codes[oi];
+            }
+            reach_environment_cache = &entry;
+        }
+    }
 
     while (open_list_size > 0) {
         iterations++;
@@ -7029,7 +7215,43 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         uint8_t box_code =
             (uint8_t)(((uint8_t)curr.b_pos.x << 4) |
                       (uint8_t)curr.b_pos.y);
-        {
+        ReachBoxComponentCache* reach_box_cache = NULL;
+        bool reach_component_hit = false;
+        if (s_subtask_reachability_only && reach_environment_cache) {
+            reach_box_cache =
+                &reach_environment_cache->boxes[curr.b_pos.x][curr.b_pos.y];
+            if (reach_box_cache->environment_generation !=
+                reach_environment_cache->generation) {
+                reach_box_cache->environment_generation =
+                    reach_environment_cache->generation;
+                reach_box_cache->count = 0u;
+            }
+            const uint32_t player_bit = 1u << (player_code & 31);
+            for (int ci = 0; ci < reach_box_cache->count; ++ci) {
+                ReachPlayerComponent& component =
+                    reach_box_cache->components[ci];
+                if ((component.reachable[player_code >> 5] & player_bit) == 0u) {
+                    continue;
+                }
+                if (component.expanded_search_version ==
+                    reach_component_search_version) {
+                    reach_component_hit = true;
+                    break;
+                }
+                for (int wi = 0; wi < 6; ++wi) {
+                    player_seen[wi] = component.reachable[wi];
+                }
+                component.expanded_search_version =
+                    reach_component_search_version;
+                reach_component_hit = true;
+                break;
+            }
+            if (reach_component_hit &&
+                (player_seen[player_code >> 5] & player_bit) == 0u) {
+                continue;
+            }
+        }
+        if (!reach_component_hit) {
             uint8_t bfs_buf[SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS];
             int q_head = 0;
             int q_tail = 0;
@@ -7055,8 +7277,10 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
 #endif
             if (curr.p_pos.x >= 0 && curr.p_pos.x < SOLVER_REPLAY_MAX_ROWS &&
                 curr.p_pos.y >= 0 && curr.p_pos.y < SOLVER_REPLAY_MAX_COLS) {
-                player_dist_code[player_code] = 0;
-                player_parent_code[player_code] = 0xFFu;
+                if (!s_subtask_reachability_only) {
+                    player_dist_code[player_code] = 0;
+                    player_parent_code[player_code] = 0xFFu;
+                }
                 player_seen[player_code >> 5] |= 1u << (player_code & 31);
                 bfs_buf[q_tail++] = player_code;
 #if SOLVER_BFS_EARLY_EXIT
@@ -7073,9 +7297,11 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     uint32_t next_bit = 1u << (next_code & 31);
                     uint32_t* next_seen_word = &player_seen[next_code >> 5];
                     if ((*next_seen_word & next_bit) != 0u) continue;
-                    player_dist_code[next_code] =
-                        (uint8_t)(player_dist_code[cur_code] + 1u);
-                    player_parent_code[next_code] = cur_code;
+                    if (!s_subtask_reachability_only) {
+                        player_dist_code[next_code] =
+                            (uint8_t)(player_dist_code[cur_code] + 1u);
+                        player_parent_code[next_code] = cur_code;
+                    }
                     *next_seen_word |= next_bit;
                     if (q_tail < (int)(sizeof(bfs_buf) / sizeof(bfs_buf[0]))) {
                         bfs_buf[q_tail++] = next_code;
@@ -7098,6 +7324,16 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             }
 #endif
         }
+        if (s_subtask_reachability_only && !reach_component_hit &&
+            reach_box_cache && reach_box_cache->count < 4u) {
+            ReachPlayerComponent& component =
+                reach_box_cache->components[reach_box_cache->count++];
+            for (int wi = 0; wi < 6; ++wi) {
+                component.reachable[wi] = player_seen[wi];
+            }
+            component.expanded_search_version =
+                reach_component_search_version;
+        }
 
         // Expand Pushes
         int dr[] = {-1, 1, 0, 0};
@@ -7107,6 +7343,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         // 閺夆晝鍋熼悽濠氬箑瑜嶉〃娑㈠礉闁秶澶勯柛鏂垮船閹绱掗鐔疯吂缂佺姴褰夌换姘跺箰娴ｈ鐓欓柛姘煀缁辨繈宕欒箛鎾舵瘜閺夌儐鍓欓梿鍡涘Υ?
         int mobility[4] = {0, 0, 0, 0};
         int h_after[4] = {9999, 9999, 9999, 9999};
+        int dir_order[4] = {0, 1, 2, 3};
+        if (!s_subtask_reachability_only) {
         for (int d = 0; d < 4; ++d) {
             point nb(curr.b_pos.x + dr[d], curr.b_pos.y + dc[d]);
             point pp(curr.b_pos.x - dr[d], curr.b_pos.y - dc[d]);
@@ -7149,8 +7387,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     int t = sorted[a]; sorted[a] = sorted[b]; sorted[b] = t;
                 }
             }
-        int dir_order[4];
         for (int d = 0; d < 4; ++d) dir_order[d] = sorted[d];
+        }
 #if SDBG_DIR_SCORE_VERBOSE
         SDBG_LOG("[SDBG] DIR_SCORE box(%d,%d) tgt(%d,%d) mob[%d,%d,%d,%d] h[%d,%d,%d,%d] ord[%d,%d,%d,%d]\n",
             (int)curr.b_pos.x, (int)curr.b_pos.y, (int)target_pos.x, (int)target_pos.y,
@@ -7218,6 +7456,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             int prev_dir = next_seen
                          ? ((int)next_visit->best_push_dir - 1)
                          : -2;
+            if (s_subtask_reachability_only && next_seen) continue;
             if (curr.p_pos == push_pos) {
                 // 闁绘壕鏅涢宥咁啅閹绘帗韬柟鎭掑妼婵晜鎷呭鍐ｅ亾閸屾瑧绠介柟闀愭缁楀矂宕㈤悢椋庢澖闁绘粓顣︾粩鎾嚊鏉堝墽绐梡_path 濞戞捁娅ｉ埞鏍晬鐏炵偓锟?MOVE action???
                 player_reachable = true;
@@ -7230,6 +7469,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                      (1u << (push_code & 31))) == 0u) {
                     continue;
                 }
+                if (s_subtask_reachability_only) {
+                    player_reachable = true;
+                } else {
                 // ???push_pos 闁搞儳鍋為崙浠嬫嚊?curr.p_pos闁挎稑鐭傞崳绋款嚈?path
                 walk_grid_steps = player_dist_code[push_code];
                 int min_step_cost = 0;
@@ -7313,9 +7555,65 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     }
                 }
                 }
+                }
             }
 
             if (player_reachable) {
+                if (s_subtask_reachability_only) {
+                    if (next_box == target_pos) {
+                        store_subtask_reachability_cache(true);
+                        return {true, box_char, -1, next_box,
+                                SimpleVector<Action>(0), curr.b_pos};
+                    }
+                    ReachBoxComponentCache& next_box_cache =
+                        reach_environment_cache->boxes[next_box.x][next_box.y];
+                    if (next_box_cache.environment_generation ==
+                        reach_environment_cache->generation) {
+                        const uint8_t next_player_code =
+                            (uint8_t)(((uint8_t)curr.b_pos.x << 4) |
+                                      (uint8_t)curr.b_pos.y);
+                        const uint32_t next_player_bit =
+                            1u << (next_player_code & 31);
+                        bool component_already_expanded = false;
+                        for (int ci = 0; ci < next_box_cache.count; ++ci) {
+                            const ReachPlayerComponent& component =
+                                next_box_cache.components[ci];
+                            if (component.expanded_search_version ==
+                                    reach_component_search_version &&
+                                (component.reachable[next_player_code >> 5] &
+                                 next_player_bit) != 0u) {
+                                component_already_expanded = true;
+                                break;
+                            }
+                        }
+                        if (component_already_expanded) continue;
+                    }
+                    if (node_pool_size + 1 > SUBTASK_NODE_POOL_CAP ||
+                        open_list_size + 1 > SUBTASK_OPEN_LIST_CAP) {
+                        pool_overflow_logged = true;
+                        continue;
+                    }
+                    StateNode next_node;
+                    next_node.g = curr.g + 1;
+                    next_node.b_pos = next_box;
+                    next_node.p_pos = curr.b_pos;
+                    next_node.last_push_dir = i;
+                    next_node.push_turns = 0;
+                    next_node.h = GOAL_H(next_box);
+                    next_node.f = next_node.g + next_node.h;
+                    next_node.parent = -1;
+                    next_node.seg_start = 0;
+                    next_node.seg_len = 0;
+                    next_visit->version = cur_ver;
+                    next_visit->best_g = (uint16_t)next_node.g;
+                    next_visit->best_push_turns = 0;
+                    next_visit->best_push_dir = (uint8_t)(i + 1);
+                    int next_idx = node_pool_size;
+                    node_pool[node_pool_size++] = next_node;
+                    open_push({next_node.f, 0,
+                               (int16_t)next_node.h, next_idx});
+                    continue;
+                }
                 // 闁哄牆顦伴弲銉╁箳閵娧屽敻
                 StateNode next_node;
                 int walk_steps = walk_grid_steps;
@@ -9691,8 +9989,10 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
                         box_reached_completion_target(box_idx, box_pos)) {
                         continue;
                     }
+                    const point target_pos = get_target_pos_by_map_idx(m);
                     complete_after_use_proven =
-                        solve_subtask(mapping[m].box, m).success;
+                        target_pos.x >= 0 &&
+                        subtask_reachable_by_pos(box_pos, target_pos);
                 }
             }
             selected_bomb_resource_allowed =
@@ -14583,7 +14883,11 @@ bool SemanticSolver::select_bomb_route(point required_wall,
                         box_reached_completion_target(bi, bp)) {
                         continue;
                     }
-                    if (solve_subtask(mapping[m].box, m).success) {
+                    point dependency_target = get_target_pos_by_map_idx(m);
+                    bool dependency_solvable =
+                        dependency_target.x >= 0 &&
+                        subtask_reachable_by_pos(bp, dependency_target);
+                    if (dependency_solvable) {
                         ++dependency_gain;
                     }
                 }
@@ -15516,10 +15820,10 @@ SemanticSolver::semantic_preid_evaluate_physical_reachability() {
              target_slot < report.target_count;
              ++target_slot) {
             if (targets[target_slot].consumed) continue;
-            SubtaskResult res =
-                solve_subtask_by_pos(boxes[bi].pos,
-                                     targets[target_slot].pos);
-            if (!res.success) continue;
+            bool reachable =
+                subtask_reachable_by_pos(boxes[bi].pos,
+                                         targets[target_slot].pos);
+            if (!reachable) continue;
             report.can_reach[bs][target_slot] = 1;
             ++report.reachable_count;
         }
@@ -16435,7 +16739,10 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
                 mapping_before_solvable[m] = true;
                 continue;
             }
-            mapping_before_solvable[m] = solve_subtask(mapping[m].box, m).success;
+            point dependency_target = get_target_pos_by_map_idx(m);
+            mapping_before_solvable[m] =
+                dependency_target.x >= 0 &&
+                subtask_reachable_by_pos(bp, dependency_target);
             if (!mapping_before_solvable[m]) has_semantic_dependency = true;
         }
     }
@@ -16922,7 +17229,11 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
                     box_reached_completion_target(bi, bp)) {
                     continue;
                 }
-                if (solve_subtask(mapping[m].box, m).success) {
+                point dependency_target = get_target_pos_by_map_idx(m);
+                bool dependency_solvable =
+                    dependency_target.x >= 0 &&
+                    subtask_reachable_by_pos(bp, dependency_target);
+                if (dependency_solvable) {
                     ++dependency_gain;
                 }
             }
