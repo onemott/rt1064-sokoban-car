@@ -322,19 +322,21 @@
 #error "VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED 只支持 0 或 1。"
 #endif
 
-/* 段入口 odom→ABS 补偿移动总开关 (2026-08-16)。
+/* 段入口 odom→ABS 补偿融合总开关 (2026-08-16)。
  *   0 = 关闭：段入口保持现有行为 —— 直接 pose_observer_reset(abs) 把 odom 锚定到
  *       当前 ABS（视觉位姿直接覆盖里程计位姿，不做物理补偿）。
  *   1 = 开启：段入口先用 ABS(abs_row,abs_col) 与 pose 理论整点格
  *       (round(pose/GRID)) 求单轴差 d_row/d_col；差平方和 > 阈值
- *       ABS_COMPENSATION_MIN_GRID_SQ 时，先做一次补偿移动（补偿量
- *       D = 重置前 odom 位姿 - ABS*GRID，物理上补回上一段欠走/多走的量），
- *       再把 odom 锚定到 ABS*GRID + D；否则直接锚定 ABS*GRID（pose 可为非整数格）。
+ *       ABS_COMPENSATION_MIN_GRID_SQ 时，用重置前 odom 位姿与 ABS*GRID 求差
+ *       D（同一 cm 量纲），乘以增益 ABS_COMPENSATION_MOVE_GAIN 后融合进本段
+ *       继续移动的距离（seg_delta / seg_target），再把 odom 锚定到 ABS*GRID，
+ *       单次移动完成“补偿 + 本段目标”；否则直接锚定 ABS*GRID（pose 可为非整数格）。
  *       随后按原目标继续执行本段移动，每段入口都执行该流程。
  *
  * 补偿量 D 只由“里程计位姿 - 视觉 ABS”实时求差得到，不引入任何固定运动参数；
  * 关闭态把新增分支从编译边界剔除，段入口行为与现状字节级一致。
- * 触发阈值 ABS_COMPENSATION_MIN_GRID_SQ 见 motion_model.h（暂定 0.25 格²）。
+ * 触发阈值 ABS_COMPENSATION_MIN_GRID_SQ、补偿增益 ABS_COMPENSATION_MOVE_GAIN
+ * 见 motion_model.h（阈值暂定 0.25 格²、增益暂定 1.0，增益数值由用户板测修改）。
  * 这是结构性执行路径开关，不改变运动参数/系数。
  */
 #ifdef ABS_COMPENSATION_MOVE_ENABLED

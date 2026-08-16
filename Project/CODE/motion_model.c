@@ -4488,12 +4488,13 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 #if ABS_COMPENSATION_MOVE_ENABLED
             {
                 // 段入口：ABS 与 pose 理论整点格 (round(pose/GRID)) 的差平方和 > 阈值时，
-                // 先用重置前 odom 位姿与 ABS*GRID 求差 D，补偿移动 +D 后再把 odom 锚定到
-                // ABS*GRID + D；否则直接锚定 ABS*GRID (pose 可为非整数格)。随后按原目标执行本段。
+                // 用重置前 odom 位姿与 ABS*GRID 求差 D（同一 cm 量纲），乘以增益后融合进
+                // 本段继续移动的距离（seg_delta / seg_target），再把 odom 锚定到当前
+                // ABS*GRID，单次移动完成“补偿 + 本段目标”；否则仅锚定 ABS*GRID
+                // (pose 可为非整数格)。随后按原目标执行本段。
                 const ObserverPose *pre_comp_pose = motion_pose_get();
                 float comp_dx_cm = 0.0f;
                 float comp_dy_cm = 0.0f;
-                uint8_t comp_executed = 0u;
 
                 if (pre_comp_pose != RT_NULL && pre_comp_pose->valid &&
                     !isnan(pre_comp_pose->x_cm) && !isinf(pre_comp_pose->x_cm) &&
@@ -4509,41 +4510,34 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                     comp_dx_cm = odom_x_cm - abs_x_cm;
                     comp_dy_cm = odom_y_cm - abs_y_cm;
                     if (grid_dev_sq > ABS_COMPENSATION_MIN_GRID_SQ) {
+                        float comp_apply_dx_cm = comp_dx_cm * ABS_COMPENSATION_MOVE_GAIN;
+                        float comp_apply_dy_cm = comp_dy_cm * ABS_COMPENSATION_MOVE_GAIN;
                         char abs_row_buf[12];
                         char abs_col_buf[12];
                         char dev_sq_buf[12];
                         char comp_dx_buf[12];
                         char comp_dy_buf[12];
+                        char apply_dx_buf[12];
+                        char apply_dy_buf[12];
                         motion_debug_format_float_x100(abs_row_buf, sizeof(abs_row_buf), snap.abs_row);
                         motion_debug_format_float_x100(abs_col_buf, sizeof(abs_col_buf), snap.abs_col);
                         motion_debug_format_float_x100(dev_sq_buf, sizeof(dev_sq_buf), grid_dev_sq);
                         motion_debug_format_float_x100(comp_dx_buf, sizeof(comp_dx_buf), comp_dx_cm);
                         motion_debug_format_float_x100(comp_dy_buf, sizeof(comp_dy_buf), comp_dy_cm);
-                        LOG_I("[VIS_GUIDE] seg%d: abs-compensate abs=(%s,%s) theo=(%d,%d) dev_sq=%s drift=(%s,%s)cm\n",
+                        motion_debug_format_float_x100(apply_dx_buf, sizeof(apply_dx_buf), comp_apply_dx_cm);
+                        motion_debug_format_float_x100(apply_dy_buf, sizeof(apply_dy_buf), comp_apply_dy_cm);
+                        LOG_I("[VIS_GUIDE] seg%d: abs-compensate abs=(%s,%s) theo=(%d,%d) dev_sq=%s drift=(%s,%s)cm apply=(%s,%s)cm\n",
                                    current_segment_index, abs_row_buf, abs_col_buf,
-                                   theo_row, theo_col, dev_sq_buf, comp_dx_buf, comp_dy_buf);
-                        {
-                            MoveResult comp_result = move_to_position_internal(
-                                odom_x_cm + comp_dx_cm,
-                                odom_y_cm + comp_dy_cm,
-                                -1, -1, 0u, "abs_comp_move");
-                            if (comp_result != MOVE_RESULT_REACHED) {
-                                rt_base_t level = rt_hw_interrupt_disable();
-                                visual_guide_action_reset_locked();
-                                visual_guide_debug_clear_status_locked();
-                                rt_hw_interrupt_enable(level);
-                                s_last_move_result = comp_result;
-                                LOG_I("[VIS_GUIDE] seg%d: abs-compensate failed %s\n",
-                                           current_segment_index, move_result_name(comp_result));
-                                return comp_result;
-                            }
-                        }
-                        comp_executed = 1u;
+                                   theo_row, theo_col, dev_sq_buf, comp_dx_buf, comp_dy_buf,
+                                   apply_dx_buf, apply_dy_buf);
+
+                        seg_delta_x += comp_apply_dx_cm;
+                        seg_delta_y += comp_apply_dy_cm;
+                        seg_target_x += comp_apply_dx_cm;
+                        seg_target_y += comp_apply_dy_cm;
                     }
                 }
-                pose_observer_reset(abs_x_cm + (comp_executed ? comp_dx_cm : 0.0f),
-                                    abs_y_cm + (comp_executed ? comp_dy_cm : 0.0f),
-                                    current_angle);
+                pose_observer_reset(abs_x_cm, abs_y_cm, current_angle);
             }
 #else
             pose_observer_reset(abs_x_cm, abs_y_cm, current_angle);

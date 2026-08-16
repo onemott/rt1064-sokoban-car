@@ -1,4 +1,39 @@
 # Changelog
+## 段入口 ABS 补偿由“独立补偿移动”改为“融合进本段移动” - 2026-08-16
+
+### Changed
+
+- 重构 `ABS_COMPENSATION_MOVE_ENABLED=1` 链路（`motion_model.c`
+  `move_to_grid_visual_guided_float()` 段入口），保留触发判定
+  `if (grid_dev_sq > ABS_COMPENSATION_MIN_GRID_SQ)` 不变：
+  - 旧行为：先独立 `move_to_position_internal(odom + D)` 做一次补偿移动，再
+    `pose_observer_reset(ABS*GRID + D)` 锚定，随后再走本段移动（两次移动）。
+  - 新行为：用重置前 odom 位姿与 `ABS*GRID` 求差 `D = odom - ABS*GRID`（同 cm 量纲），
+    乘以增益 `ABS_COMPENSATION_MOVE_GAIN` 后直接加到本段继续移动的距离
+    `seg_delta_x/seg_delta_y` 与目标 `seg_target_x/seg_target_y`，再
+    `pose_observer_reset(ABS*GRID)` 锚定，单次移动完成“补偿 + 本段目标”。
+- `motion_model.h` 新增补偿增益 `ABS_COMPENSATION_MOVE_GAIN`（暂定 `1.0f` =
+  全额补偿，`0.0f` = 关闭补偿；数值由用户板测修改）。
+- `project_compile_switches.h` 开关注释同步为“补偿融合”语义。
+
+### Why
+
+- 上一段移动完成后 odom 常自认为走了整数倍格，实际可能还差一点甚至半格（麦轮侧滑
+  使里程计多算）；把补偿量融合进下一段移动，避免“先补偿移动、再本段移动”的两次起步/
+  停车抖动，并让补偿方向作用于移动主轴（追欠走量）与轴锁副轴（按增益拉回锁线）。
+
+### 核对 (commit 4 项清单)
+
+- [x] **决策块数值**：`D_x = odom.x - abs_col*GRID_X_UNIT`、`D_y = odom.y - abs_row*GRID_Y_UNIT`
+  沿用既有 `x↔col / y↔row` 约定；融合量 `D * ABS_COMPENSATION_MOVE_GAIN` 直接加到
+  `seg_delta`/`seg_target`，与老分支“目标移动距离”物理意义一致。
+- [x] **helper 选档**：不再新增独立 `move_to_position_internal` 调用，补偿复用本段
+  既有 `move_to_position_internal(seg_target)`，不新增 profile/bucket/direction 选档。
+- [x] **global 残留**：`pre_comp_pose`/`comp_dx_cm`/`comp_dy_cm`/`comp_apply_*` 均为段入口
+  局部变量，无新增 global；失败路径仍沿用段移动失败结构。
+- [x] **流程/结构对称**：`#if/#else/#endif` 结构不变，`#else` 分支逐字保留原锚定行；
+  触发/不触发两条路径都落到同一个 `pose_observer_reset(abs)`，未在 if 块内外新增破控制流语句。
+
 ## 段入口 odom→ABS 改为补偿移动再锚定 (ABS_COMPENSATION_MOVE_ENABLED) - 2026-08-16
 
 ### Added
