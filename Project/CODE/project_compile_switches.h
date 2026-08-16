@@ -328,21 +328,21 @@
  *   1 = 开启：段入口先用 ABS(abs_row,abs_col) 与 pose 理论整点格
  *       (round(pose/GRID)) 求单轴差 d_row/d_col；差平方和 > 阈值
  *       ABS_COMPENSATION_MIN_GRID_SQ 时，用重置前 odom 位姿与 ABS*GRID 求差
- *       D（同一 cm 量纲），乘以增益 ABS_COMPENSATION_MOVE_GAIN 后融合进本段
+ *       D（同一 cm 量纲），乘以增益 ABS_COMPENSATION_MOVE_GAIN_X/Y 后融合进本段
  *       继续移动的距离（seg_delta / seg_target），再把 odom 锚定到 ABS*GRID，
  *       单次移动完成“补偿 + 本段目标”；否则直接锚定 ABS*GRID（pose 可为非整数格）。
  *       随后按原目标继续执行本段移动，每段入口都执行该流程。
  *
  * 补偿量 D 只由“里程计位姿 - 视觉 ABS”实时求差得到，不引入任何固定运动参数；
  * 关闭态把新增分支从编译边界剔除，段入口行为与现状字节级一致。
- * 触发阈值 ABS_COMPENSATION_MIN_GRID_SQ、补偿增益 ABS_COMPENSATION_MOVE_GAIN
- * 见 motion_model.h（阈值暂定 0.25 格²、增益暂定 1.0，增益数值由用户板测修改）。
+ * 触发阈值 ABS_COMPENSATION_MIN_GRID_SQ、补偿增益 ABS_COMPENSATION_MOVE_GAIN_X/Y
+ * 见 motion_model.h（阈值与增益数值均由用户板测修改）。
  * 这是结构性执行路径开关，不改变运动参数/系数。
  */
 #ifdef ABS_COMPENSATION_MOVE_ENABLED
 #error "ABS_COMPENSATION_MOVE_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define ABS_COMPENSATION_MOVE_ENABLED  (1)
+#define ABS_COMPENSATION_MOVE_ENABLED  (0)
 
 #if (ABS_COMPENSATION_MOVE_ENABLED != 0) && (ABS_COMPENSATION_MOVE_ENABLED != 1)
 #error "ABS_COMPENSATION_MOVE_ENABLED 只支持 0 或 1。"

@@ -4510,8 +4510,8 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                     comp_dx_cm = odom_x_cm - abs_x_cm;
                     comp_dy_cm = odom_y_cm - abs_y_cm;
                     if (grid_dev_sq > ABS_COMPENSATION_MIN_GRID_SQ) {
-                        float comp_apply_dx_cm = comp_dx_cm * ABS_COMPENSATION_MOVE_GAIN;
-                        float comp_apply_dy_cm = comp_dy_cm * ABS_COMPENSATION_MOVE_GAIN;
+                        float comp_apply_dx_cm = comp_dx_cm * ABS_COMPENSATION_MOVE_GAIN_X;
+                        float comp_apply_dy_cm = comp_dy_cm * ABS_COMPENSATION_MOVE_GAIN_Y;
                         char abs_row_buf[12];
                         char abs_col_buf[12];
                         char dev_sq_buf[12];

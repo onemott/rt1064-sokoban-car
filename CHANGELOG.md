@@ -1,4 +1,19 @@
 # Changelog
+## ABS 补偿增益拆分为 X/Y 两轴独立 - 2026-08-16
+
+### Changed
+
+- `motion_model.h` 补偿增益由单一 `ABS_COMPENSATION_MOVE_GAIN` 拆为
+  `ABS_COMPENSATION_MOVE_GAIN_X` / `ABS_COMPENSATION_MOVE_GAIN_Y`，两轴独立整定；
+  两宏均可设正值或负值（负值 = 该轴反向补偿）。
+- `motion_model.c` 段入口 `comp_apply_dx_cm` 改用 `GAIN_X`、`comp_apply_dy_cm` 改用 `GAIN_Y`。
+- 触发阈值/增益注释去掉硬编码数值，改为“数值由用户板测修改”。
+
+### Why
+
+- X/Y 两轴麦轮特性（直行 vs 平移）摩擦/侧滑不对称，补偿方向与幅度也不对称，
+  单增益无法分别整定；拆开后每轴独立调符号与幅度，支持负值反向。
+
 ## 段入口 ABS 补偿由“独立补偿移动”改为“融合进本段移动” - 2026-08-16
 
 ### Changed
