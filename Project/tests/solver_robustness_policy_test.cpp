@@ -77,6 +77,24 @@ void test_cost_result_preserves_unknown_status() {
            "a fully explored failed route is explicitly unreachable");
 }
 
+void test_unknown_edges_are_not_hard_unreachable() {
+    expect(solver_edge_is_hard_unreachable(
+               SolverSearchTermination::UNREACHABLE),
+           "a fully explored failure is hard unreachable");
+    expect(!solver_edge_is_hard_unreachable(
+               SolverSearchTermination::RESOURCE_EXHAUSTED),
+           "resource exhaustion cannot justify destructive recovery");
+}
+
+void test_two_chain_steps_require_distinct_resources() {
+    expect(!solver_two_requirements_have_distinct_resources(0x1u, 0x1u),
+           "one bomb cannot prove a two-wall chain");
+    expect(solver_two_requirements_have_distinct_resources(0x3u, 0x1u),
+           "the first wall may use a second bomb and preserve the sole second resource");
+    expect(solver_two_requirements_have_distinct_resources(0x1u, 0x2u),
+           "two disjoint bomb sources prove the two-wall chain");
+}
+
 void test_transition_history_rejects_only_repeated_staging_edges() {
     ClassicTransitionHistory history;
     ClassicTransitionKey first = {101u, 3, 4, 5, 4, 6};
@@ -103,6 +121,13 @@ void test_planning_state_history_distinguishes_novel_staging() {
     history.clear();
     expect(history.remember(0x100000001ULL),
            "delivery or bomb progress starts a fresh state epoch");
+
+    for (int i = 0; i < ClassicPlanningStateHistory::CAPACITY; ++i) {
+        expect(history.remember(0x300000000ULL + (uint64_t)i),
+               "capacity fill accepts novel planning states");
+    }
+    expect(history.remember(0x900000001ULL),
+           "a full history evicts old states instead of treating all novelty as a cycle");
 }
 
 }  // namespace
@@ -113,6 +138,8 @@ int main() {
     test_failed_attempts_preserve_resource_exhaustion();
     test_complete_matching_can_ignore_unselected_unknown_edges();
     test_cost_result_preserves_unknown_status();
+    test_unknown_edges_are_not_hard_unreachable();
+    test_two_chain_steps_require_distinct_resources();
     test_transition_history_rejects_only_repeated_staging_edges();
     test_planning_state_history_distinguishes_novel_staging();
     if (failures != 0) {

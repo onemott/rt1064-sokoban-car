@@ -470,6 +470,26 @@ inline int classic_collect_alternative_frontier(
     return count;
 }
 
+// Keep the bounded frontier on the normal path. A complete finite-edge scan is
+// reserved for the rare case where every bounded candidate failed to produce
+// either a completion, a safe prefix, or a proven bomb-rescuable successor.
+inline bool classic_should_scan_full_finite_fallback(
+    bool joint_plan_found,
+    int bounded_candidate_count,
+    bool bounded_completion_found,
+    bool safe_prefix_found,
+    bool bomb_rescue_found) {
+    return !joint_plan_found && bounded_candidate_count > 0 &&
+           !bounded_completion_found && !safe_prefix_found &&
+           !bomb_rescue_found;
+}
+
+inline bool classic_round_budget_exhausted(int active_tasks,
+                                            int completed_rounds,
+                                            int round_limit) {
+    return active_tasks > 0 && completed_rounds > round_limit;
+}
+
 enum {
     // Consecutive repeated planning states. Novel staging is handled by a
     // separate state history and does not consume this shorter cycle budget.

@@ -803,6 +803,7 @@ private:
 
     struct PreIdReachabilityReport {
         bool perfect_matching;
+        bool resource_exhausted;
         int active_box_count;
         int target_count;
         int available_target_count;
@@ -1009,7 +1010,8 @@ private:
     SubtaskResult solve_subtask_ignoring_inactive_boxes(char box_char,
                                                          int map_idx = -1,
                                                          point target_pos_override = point(-1, -1));
-    bool subtask_reachable_by_pos(point start_pos, point target_pos);
+    SolverSearchTermination subtask_reachable_by_pos(point start_pos,
+                                                      point target_pos);
     SubtaskResult solve_subtask_by_pos(point start_pos, point target_pos);
     SubtaskResult solve_subtask_by_pos_with_inactive_retry(point start_pos,
                                                            point target_pos);
@@ -1478,8 +1480,9 @@ private:
                                                  const DecisionBombDelta& delta) const;
     int classic_compute_real_cost(int box_idx, int target_idx);
     SolverCostResult classic_compute_raw_cost(int box_idx, int target_idx);
-    int classic_try_fast_cost(int box_idx, int target_idx);  // Legacy helper; active ranking does not call it.
-    void classic_build_cost_matrix(int* cost, int* box_indices, int nb, int* target_indices, int nt);
+    int classic_try_fast_cost(int box_idx, int target_idx);
+    void classic_build_cost_matrix(int* cost, int* box_indices, int nb,
+                                   int* target_indices, int nt);
     bool classic_assignment_has_finite_solution(const int* box_indices, int nb,
                                                 const int* target_indices, int nt,
                                                 int* total_cost,
@@ -1496,6 +1499,7 @@ private:
     bool classic_try_bomb_gain_unblock(const int* box_indices, int nb,
                                        const int* target_indices, int nt,
                                        const int* base_cost, int base_n,
+                                       const SolverSearchTermination* base_termination,
                                        const char* reason);
     bool classic_estimate_bomb_unblock_cost(const int* box_indices, int nb,
                                             const int* target_indices, int nt,

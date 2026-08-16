@@ -42,5 +42,25 @@ if ($source -notmatch 'ClassicPlanningStateHistory' -or
     $source -notmatch 'classic_route_total_round_limit\(') {
     throw 'Novel staging progress and total resource budget are not separated.'
 }
+if ($source -notmatch 'edge_termination\[MAX_BOXES \* MAX_TARGETS\]' -or
+    $source -notmatch 'solver_edge_is_hard_unreachable\(pair\.termination\)' -or
+    $source -notmatch 'target_has_unknown' -or
+    $source -notmatch 'any_unknown') {
+    throw 'Classic root recovery can still treat unknown edges as hard unreachable.'
+}
+if ($header -notmatch 'bool\s+resource_exhausted;' -or
+    $header -notmatch 'SolverSearchTermination\s+subtask_reachable_by_pos' -or
+    $source -notmatch '!report\.resource_exhausted\) store_reach_memo\(') {
+    throw 'Physical recognition reachability can still cache resource exhaustion as failure.'
+}
+if ($source -notmatch 'solver_two_requirements_have_distinct_resources\(' -or
+    $source -notmatch 'allowed_bombs' -or
+    $source -notmatch 'execute_bomb_route\(selected_route\)') {
+    throw 'Chain-bomb proof and execution are not bound to distinct preserved resources.'
+}
+if ($source -notmatch 'classic_should_scan_full_finite_fallback\(' -or
+    $source -notmatch 'scan_full_finite_fallback \? nt : 1') {
+    throw 'Bounded Classic recovery does not expand the complete finite frontier on failure.'
+}
 
-Write-Output 'SOLVER-ROBUSTNESS GREEN: input bounds, resource status, staging history, and alternative frontier are wired'
+Write-Output 'SOLVER-ROBUSTNESS GREEN: resource status, recovery proofs, staging history, and finite fallback are wired'

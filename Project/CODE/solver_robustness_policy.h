@@ -65,6 +65,22 @@ inline SolverSearchTermination solver_matching_termination(
          : SolverSearchTermination::UNREACHABLE;
 }
 
+inline bool solver_edge_is_hard_unreachable(
+    SolverSearchTermination termination) {
+    return termination == SolverSearchTermination::UNREACHABLE;
+}
+
+inline bool solver_two_requirements_have_distinct_resources(
+    uint32_t first_mask,
+    uint32_t second_mask) {
+    for (int first = 0; first < 32; ++first) {
+        const uint32_t first_bit = (uint32_t)1u << first;
+        if ((first_mask & first_bit) == 0u) continue;
+        if ((second_mask & ~first_bit) != 0u) return true;
+    }
+    return false;
+}
+
 struct ClassicTransitionKey {
     uint64_t state_signature;
     int object_identity;
@@ -78,22 +94,30 @@ class ClassicPlanningStateHistory {
 public:
     enum { CAPACITY = 512 };
 
-    ClassicPlanningStateHistory() : count_(0) {}
+    ClassicPlanningStateHistory() : count_(0), next_(0) {}
 
-    void clear() { count_ = 0; }
+    void clear() {
+        count_ = 0;
+        next_ = 0;
+    }
 
     bool remember(uint64_t signature) {
         for (int i = 0; i < count_; ++i) {
             if (entries_[i] == signature) return false;
         }
-        if (count_ >= CAPACITY) return false;
-        entries_[count_++] = signature;
+        if (count_ < CAPACITY) {
+            entries_[count_++] = signature;
+            return true;
+        }
+        entries_[next_] = signature;
+        next_ = (next_ + 1) % CAPACITY;
         return true;
     }
 
 private:
     uint64_t entries_[CAPACITY];
     int count_;
+    int next_;
 };
 
 inline bool classic_transition_keys_equal(const ClassicTransitionKey& lhs,

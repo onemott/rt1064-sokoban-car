@@ -387,6 +387,28 @@ void test_failed_joint_search_expands_non_hungarian_frontier() {
            "a proven joint plan does not pay for redundant alternatives");
 }
 
+void test_full_finite_fallback_is_failure_only() {
+    expect(classic_should_scan_full_finite_fallback(
+               false, 8, false, false, false),
+           "bounded candidates that all fail unlock the complete finite frontier");
+    expect(!classic_should_scan_full_finite_fallback(
+               false, 8, true, false, false),
+           "a bounded completion keeps the normal fast path");
+    expect(!classic_should_scan_full_finite_fallback(
+               false, 8, false, true, false),
+           "a safe progress prefix avoids an expensive full scan");
+    expect(!classic_should_scan_full_finite_fallback(
+               true, 8, false, false, false),
+           "joint search success never enters recovery scanning");
+}
+
+void test_goal_precedes_round_budget() {
+    expect(!classic_round_budget_exhausted(0, 101, 100),
+           "the solved terminal state wins even after the last allowed round");
+    expect(classic_round_budget_exhausted(1, 101, 100),
+           "unfinished work still respects the uniform total-round budget");
+}
+
 void test_alternative_frontier_covers_each_box_and_target() {
     const int inf = 999999;
     const int cost[] = {
@@ -470,6 +492,8 @@ int main() {
     test_serial_probe_quota_preserves_later_candidates();
     test_partial_serial_probe_is_not_an_infeasibility_proof();
     test_failed_joint_search_expands_non_hungarian_frontier();
+    test_full_finite_fallback_is_failure_only();
+    test_goal_precedes_round_budget();
     test_alternative_frontier_covers_each_box_and_target();
     test_stall_round_limit_is_uniform_and_bounded();
     if (failures != 0) {

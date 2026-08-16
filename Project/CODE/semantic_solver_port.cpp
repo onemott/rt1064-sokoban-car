@@ -4096,6 +4096,7 @@ uint32_t SemanticSolver::compute_essential_bombs(int exclude_box_idx) {
     }
 
     uint32_t essential_mask = 0;
+    bool essential_resource_exhausted = false;
     for (int b = 0; b < box_count; ++b) {
         if (!boxes[b].active) continue;
         if (b == exclude_box_idx) continue;  // 閹烘帡娅庨懛顏勭箒
@@ -4111,9 +4112,13 @@ uint32_t SemanticSolver::compute_essential_bombs(int exclude_box_idx) {
             int reach_count = 0;
             int last_reach_bomb = -1;
             for (int bb = 0; bb < bomb_count; ++bb) {
-                const bool reachable =
+                const SolverSearchTermination termination =
                     subtask_reachable_by_pos(bombs[bb], wall);
-                if (reachable) {
+                if (termination ==
+                        SolverSearchTermination::RESOURCE_EXHAUSTED) {
+                    essential_resource_exhausted = true;
+                }
+                if (termination == SolverSearchTermination::SOLVED) {
                     reach_count++;
                     last_reach_bomb = bb;
                 }
@@ -4123,6 +4128,11 @@ uint32_t SemanticSolver::compute_essential_bombs(int exclude_box_idx) {
                 essential_mask |= (1u << last_reach_bomb);
             }
         }
+    }
+    if (essential_resource_exhausted) {
+        return bomb_count >= 32
+            ? 0xffffffffu
+            : (((uint32_t)1u << bomb_count) - 1u);
     }
     EssentialBombMemoEntry& entry =
         s_essential_bomb_memo[s_essential_bomb_memo_next];
@@ -4220,6 +4230,7 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
     enum { CHAIN_MEMO_CAPACITY = 128 };
     AT_SDRAM_SECTION(static ChainMemoEntry s_chain_memo[CHAIN_MEMO_CAPACITY]);
     static int s_chain_memo_next = 0;
+    bool chain_resource_exhausted = false;
     const uint32_t layout_epoch = solver_cache_sync_layout(rows, cols, grid);
     uint32_t state_hash = 2166136261u;
     auto mix_u32 = [&](uint32_t value) {
@@ -4279,6 +4290,7 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
         return true;
     };
     auto store_chain_memo = [&]() {
+        if (chain_resource_exhausted) return;
         ChainMemoEntry& entry = s_chain_memo[s_chain_memo_next];
         s_chain_memo_next = (s_chain_memo_next + 1) % CHAIN_MEMO_CAPACITY;
         entry.valid = true;
@@ -4380,27 +4392,39 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
         return reverse_seen[box_pos.x][box_pos.y];
     };
 
-    auto box_reaches_required_target = [&]() -> bool {
-        if (!box_has_static_route_to_candidate_target()) return false;
+    auto box_reachability_to_required_target = [&]()
+        -> SolverSearchTermination {
+        if (!box_has_static_route_to_candidate_target()) {
+            return SolverSearchTermination::UNREACHABLE;
+        }
         if (required_target.x >= 0) {
-            const bool reachable =
-                subtask_reachable_by_pos(box_pos, required_target);
-            return reachable;
+            return subtask_reachable_by_pos(box_pos, required_target);
         }
+        bool any_resource_exhausted = false;
         for (int t = 0; t < target_count; ++t) {
-            const bool reachable =
+            const SolverSearchTermination termination =
                 subtask_reachable_by_pos(box_pos, targets[t].pos);
-            if (reachable) {
-                return true;
+            if (termination == SolverSearchTermination::SOLVED) {
+                return SolverSearchTermination::SOLVED;
             }
+            any_resource_exhausted |=
+                termination == SolverSearchTermination::RESOURCE_EXHAUSTED;
         }
-        return false;
+        return any_resource_exhausted
+            ? SolverSearchTermination::RESOURCE_EXHAUSTED
+            : SolverSearchTermination::UNREACHABLE;
     };
-    const bool reachable_before = box_reaches_required_target();
-    if (reachable_before) {
+    const SolverSearchTermination reachability_before =
+        box_reachability_to_required_target();
+    if (reachability_before == SolverSearchTermination::SOLVED) {
         store_chain_memo();
         return;
     }
+    if (reachability_before == SolverSearchTermination::RESOURCE_EXHAUSTED) {
+        chain_resource_exhausted = true;
+        return;
+    }
+    const bool reachable_before = false;
 
     // 閺€鍫曟肠 box ???1-5 濮濄儳娈?inner_wall 閸???
     // 2026-06-14 [chain-bomb-unlock-v2.1] ???5 濮濄儴顩???box A 濮濆鏀?wall (5,2) 鐠烘繄顬?4 + 娴ｆ瑩鍣?
@@ -4449,12 +4473,25 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
 
     // 娣囨繂鐡?grid 瑜版挸澧犻悩???
     char** grid_save = (char**)solver_malloc(sizeof(char*) * rows);
+    if (!grid_save) return;
     for (int r = 0; r < rows; ++r) {
         grid_save[r] = (char*)solver_malloc(sizeof(char) * cols);
+        if (!grid_save[r]) {
+            for (int done = 0; done < r; ++done) {
+                solver_free(grid_save[done]);
+            }
+            solver_free(grid_save);
+            return;
+        }
         for (int c = 0; c < cols; ++c) grid_save[r][c] = grid[r][c];
     }
     // 娣囨繂鐡?bombs[] 閻???
-    point bombs_save[16];
+    if (bomb_count > MAX_BOXES) {
+        for (int r = 0; r < rows; ++r) solver_free(grid_save[r]);
+        solver_free(grid_save);
+        return;
+    }
+    point bombs_save[MAX_BOXES];
     int bomb_count_save = bomb_count;
     for (int b = 0; b < bomb_count; ++b) bombs_save[b] = bombs[b];
 
@@ -4466,14 +4503,90 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
     point best_walls[3] = {point(-1, -1), point(-1, -1), point(-1, -1)};
     int best_chain_score = CLASSIC_INF_COST;
 
+    SimpleVector<uint32_t> wall_bomb_masks(wall_cands.size);
+    SimpleVector<int> wall_bomb_mask_valid(wall_cands.size);
+    for (int i = 0; i < wall_cands.size; ++i) {
+        wall_bomb_masks.push_back(0u);
+        wall_bomb_mask_valid.push_back(0);
+    }
+    auto wall_candidate_index = [&](point wall) -> int {
+        for (int i = 0; i < wall_cands.size; ++i) {
+            if (wall_cands[i] == wall) return i;
+        }
+        return -1;
+    };
+    auto reachable_bomb_mask = [&](point wall_target,
+                                   uint32_t skip_mask) -> uint32_t {
+        if (!is_wall(wall_target.x, wall_target.y)) return 0u;
+        const int wall_idx = wall_candidate_index(wall_target);
+        const bool cacheable =
+            wall_idx >= 0 && skip_mask == essential_bomb_mask;
+        if (cacheable && wall_bomb_mask_valid[wall_idx]) {
+            return wall_bomb_masks[wall_idx];
+        }
+        uint32_t mask = 0u;
+        bool resource_exhausted = false;
+        for (int b = 0; b < bomb_count && b < 32; ++b) {
+            if (skip_mask & ((uint32_t)1u << b)) continue;
+            const SolverSearchTermination termination =
+                subtask_reachable_by_pos(bombs[b], wall_target);
+            if (termination == SolverSearchTermination::SOLVED) {
+                mask |= (uint32_t)1u << b;
+            } else if (termination ==
+                           SolverSearchTermination::RESOURCE_EXHAUSTED) {
+                resource_exhausted = true;
+            }
+        }
+        if (resource_exhausted) {
+            chain_resource_exhausted = true;
+            return 0u;
+        }
+        if (cacheable) {
+            wall_bomb_masks[wall_idx] = mask;
+            wall_bomb_mask_valid[wall_idx] = 1;
+        }
+        return mask;
+    };
+
     auto try_walls = [&](int depth, const point* walls_list) -> bool {
+        int selected_bombs[3] = {-1, -1, -1};
+        uint32_t selected_mask = 0u;
+        uint32_t step_masks[3] = {0u, 0u, 0u};
+        for (int d = 0; d < depth; ++d) {
+            step_masks[d] = reachable_bomb_mask(
+                walls_list[d], essential_bomb_mask);
+            if (step_masks[d] == 0u) return false;
+        }
+        if (depth == 2 &&
+            !solver_two_requirements_have_distinct_resources(
+                step_masks[0], step_masks[1])) {
+            return false;
+        }
+        for (int d = 0; d < depth; ++d) {
+            for (int b = 0; b < bomb_count && b < 32; ++b) {
+                const uint32_t bit = (uint32_t)1u << b;
+                if ((step_masks[d] & bit) == 0u ||
+                    (selected_mask & bit) != 0u) {
+                    continue;
+                }
+                if (depth == 2 && d == 0 &&
+                    (step_masks[1] & ~bit) == 0u) {
+                    continue;
+                }
+                selected_bombs[d] = b;
+                selected_mask |= bit;
+                break;
+            }
+            if (selected_bombs[d] < 0) return false;
+        }
         // 濡剝瀚???depth ???bomb
         // 娣囨繂鐡?wall 閺€閫涚???char, restore 閺冩儼绻???
         char wall_orig[3];
         point wall_used[3];
         int wall_used_n = 0;
         // 娣囨繂鐡ㄧ悮顐ば???bomb 閻ㄥ嫪缍???(restore 閺冭埖鏁???grid '*')
-        point removed_bombs[3];
+        point removed_bombs[3] = {
+            point(-1, -1), point(-1, -1), point(-1, -1)};
         for (int d = 0; d < depth; ++d) {
             point wall = walls_list[d];
             if (wall.x < 0) continue;
@@ -4487,22 +4600,23 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
                 }
             }
             // 缁夊娅?1 ???bomb (閹垫崘绐???wall 閺堚偓鏉╂垹娈?bomb)
-            int nearest = -1;
-            int nearest_dist = 999;
+            int selected = -1;
             for (int b = 0; b < bomb_count; ++b) {
-                int d2 = abs(bombs[b].x - wall.x) + abs(bombs[b].y - wall.y);
-                if (d2 < nearest_dist) { nearest_dist = d2; nearest = b; }
+                if (bombs[b] == bombs_save[selected_bombs[d]]) {
+                    selected = b;
+                    break;
+                }
             }
-            if (nearest >= 0) {
+            if (selected >= 0) {
                 // 鐠佹澘缍嶇悮顐ば???bomb 娴ｅ秶鐤? restore ???grid 鐠囥儰缍呯純顔芥暭???'*' (婵″倹鐏夎ぐ鎾冲???'-')
-                removed_bombs[d] = bombs[nearest];
+                removed_bombs[d] = bombs[selected];
                 // ???grid 鐠囥儰缍呯純顔荤矤 '*' (bomb 鐎涙顑? -> '-' (濡剝瀚?bomb 濞戝牆銇?
-                if (grid[bombs[nearest].x][bombs[nearest].y] == '*') {
-                    grid[bombs[nearest].x][bombs[nearest].y] = '-';
+                if (grid[bombs[selected].x][bombs[selected].y] == '*') {
+                    grid[bombs[selected].x][bombs[selected].y] = '-';
                 }
                 // ???bombs[] 缁夊娅?(swap with last)
-                if (nearest < bomb_count - 1) {
-                    bombs[nearest] = bombs[bomb_count - 1];
+                if (selected < bomb_count - 1) {
+                    bombs[selected] = bombs[bomb_count - 1];
                 }
                 bomb_count--;
             }
@@ -4516,21 +4630,14 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
         //   濮ｅ繒绮?1 ???solve_subtask (~閸戠姴宕?iters), ???~30K ??? ???depth=1 閸氬矂鍣???
         //   v2.1 閹峰懎绺???"20*19=380 ??? ???wall_cands 閺堫亪妾洪崚鍓佹畱閸嬪洩顔?
         //   鐎圭偤妾?wall_cands BFS ???5 濮濄儰绲?depth=2 閸撳秴鍑?clamp ??????, 娑撳秳绱伴悥鍡欏仮.
-        int pushable = 0;
-        if (required_target.x >= 0) {
-            SubtaskResult st_res =
-                solve_subtask_by_pos(boxes[box_idx].pos, required_target);
-            pushable = st_res.success ? 1 : 0;
-        } else {
-            for (int t = 0; t < target_count; ++t) {
-                SubtaskResult st_res =
-                    solve_subtask_by_pos(boxes[box_idx].pos, targets[t].pos);
-                if (st_res.success) {
-                    pushable = 1;
-                    break;
-                }
-            }
+        const SolverSearchTermination reachability_after =
+            box_reachability_to_required_target();
+        if (reachability_after ==
+                SolverSearchTermination::RESOURCE_EXHAUSTED) {
+            chain_resource_exhausted = true;
         }
+        const bool reachable_after =
+            reachability_after == SolverSearchTermination::SOLVED;
         // restore grid wall
         for (int i = 0; i < wall_used_n; ++i) {
             grid[wall_used[i].x][wall_used[i].y] = wall_orig[i];
@@ -4543,7 +4650,8 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
         }
         bomb_count = bomb_count_save;
         for (int b = 0; b < bomb_count; ++b) bombs[b] = bombs_save[b];
-        return pushable > 0;
+        return semantic_chain_bomb_unlocks_reachability(
+            reachable_before, reachable_after);
     };
 
     // 2026-06-15 [chain-bomb-unlock-v3.4] 閻椻晝鎮婇崣顖濇彧閹勬－闁偓 (depth=1 + depth=2 閸忓彉闊?
@@ -4565,39 +4673,13 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
     // Essential resources are derived from sole-source topology, never labels.
     //             box C chain wall0 閸???(6,11)/(7,12)/(9,12) 0-based bomb 0/1/2 闁€熷厴???
     //             bomb 0 essential 鐠哄疇绻? 閸欘亞鏁?bomb 1/2. box A chain 閸氬海鐢???bomb 0 ???(5,2) 0-based.
-    SimpleVector<int> wall_bomb_reachable(wall_cands.size);
     SimpleVector<int> wall_bomb_route_score(wall_cands.size);
     for (int i = 0; i < wall_cands.size; ++i) {
-        wall_bomb_reachable.push_back(-1);
         wall_bomb_route_score.push_back(-1);
     }
-    auto wall_candidate_index = [&](point wall) -> int {
-        for (int i = 0; i < wall_cands.size; ++i) {
-            if (wall_cands[i] == wall) return i;
-        }
-        return -1;
-    };
 
     auto bomb_can_reach_wall = [&](point wall_target, uint32_t skip_mask) -> bool {
-        if (!is_wall(wall_target.x, wall_target.y)) return false;
-        const int wall_idx = wall_candidate_index(wall_target);
-        const bool cacheable =
-            wall_idx >= 0 && skip_mask == essential_bomb_mask;
-        if (cacheable && wall_bomb_reachable[wall_idx] >= 0) {
-            return wall_bomb_reachable[wall_idx] != 0;
-        }
-        bool reachable = false;
-        for (int b = 0; b < bomb_count; ++b) {
-            if (skip_mask & (1u << b)) continue;  // v3.5 鐠哄疇绻?essential bomb
-            const bool bomb_reachable =
-                subtask_reachable_by_pos(bombs[b], wall_target);
-            if (bomb_reachable) {
-                reachable = true;
-                break;
-            }
-        }
-        if (cacheable) wall_bomb_reachable[wall_idx] = reachable ? 1 : 0;
-        return reachable;
+        return reachable_bomb_mask(wall_target, skip_mask) != 0u;
     };
 
     auto best_bomb_route_score_for_wall =
@@ -4614,10 +4696,15 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
             if (skip_mask & (1u << b)) continue;
             SubtaskResult direct_res =
                 {false, 0, -1, point(), SimpleVector<Action>(0), point()};
-            SubtaskResult br =
-                build_direct_bomb_push_plan(bombs[b], wall_target, &direct_res)
-                    ? direct_res
-                    : solve_subtask_by_pos(bombs[b], wall_target);
+            const bool direct =
+                build_direct_bomb_push_plan(bombs[b], wall_target, &direct_res);
+            SubtaskResult br = direct
+                ? direct_res
+                : solve_subtask_by_pos(bombs[b], wall_target);
+            if (!direct && !br.success && last_subtask_resource_exhausted) {
+                chain_resource_exhausted = true;
+                return CLASSIC_INF_COST;
+            }
             if (!br.success) continue;
             int route_score = score_bomb_subtask_result(br, bombs[b], wall_target);
             int route_cost = score_subtask_result(br);
@@ -4754,11 +4841,18 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
         int ranked_pair_count = 0;
         for (int w1i = 0; w1i < top_count; ++w1i) {
             int w1 = top_idx[w1i];
-            if (!bomb_can_reach_wall(wall_cands[w1], essential_bomb_mask)) continue;
+            const uint32_t first_bomb_mask =
+                reachable_bomb_mask(wall_cands[w1], essential_bomb_mask);
+            if (first_bomb_mask == 0u) continue;
             for (int w2i = 0; w2i < top_count; ++w2i) {
                 int w2 = top_idx[w2i];
                 if (w1 == w2) continue;
-                if (!bomb_can_reach_wall(wall_cands[w2], essential_bomb_mask)) continue;
+                const uint32_t second_bomb_mask =
+                    reachable_bomb_mask(wall_cands[w2], essential_bomb_mask);
+                if (!solver_two_requirements_have_distinct_resources(
+                        first_bomb_mask, second_bomb_mask)) {
+                    continue;
+                }
                 point ws[2] = { wall_cands[w1], wall_cands[w2] };
                 int score = score_chain_candidate(2, ws);
                 if (score >= CLASSIC_INF_COST) continue;
@@ -4795,6 +4889,10 @@ void SemanticSolver::eval_chain_for_box(int box_idx,
     }
     bomb_count = bomb_count_save;
     for (int b = 0; b < bomb_count; ++b) bombs[b] = bombs_save[b];
+
+    if (chain_resource_exhausted) {
+        best_depth = 0;
+    }
 
     // 2026-06-15 [chain-bomb-unlock-v3] wall 鎼村繐鍨幐澶屽⒖閻炲棔绶风挧鏍ㄥ笓???
     //   v2.1 best_walls 妞ゅ搫绨???BFS 闁鐓欓柆宥呭坊閸愬啿鐣?(dr4={-1,1,0,0}),
@@ -4872,6 +4970,56 @@ bool SemanticSolver::try_chain_bomb_unlock(int box_idx, const char* reason) {
     point wall0 = chain_walls[0];
     if (wall0.x < 0 || !is_wall(wall0.x, wall0.y)) return false;
 
+    int allowed_bombs[MAX_BOXES];
+    int allowed_bomb_count = 0;
+    for (int b = 0; b < bomb_count && b < MAX_BOXES; ++b) {
+        if (essential_mask & ((uint32_t)1u << b)) continue;
+        const SolverSearchTermination first_termination =
+            subtask_reachable_by_pos(bombs[b], wall0);
+        if (first_termination ==
+                SolverSearchTermination::RESOURCE_EXHAUSTED) {
+            return false;
+        }
+        if (first_termination != SolverSearchTermination::SOLVED) continue;
+
+        bool preserves_later_step = true;
+        if (chain_count > 1) {
+            preserves_later_step = false;
+            for (int later = 0;
+                 later < bomb_count && later < MAX_BOXES;
+                 ++later) {
+                if (later == b ||
+                    (essential_mask & ((uint32_t)1u << later))) {
+                    continue;
+                }
+                const SolverSearchTermination later_termination =
+                    subtask_reachable_by_pos(bombs[later], chain_walls[1]);
+                if (later_termination ==
+                        SolverSearchTermination::RESOURCE_EXHAUSTED) {
+                    return false;
+                }
+                if (later_termination == SolverSearchTermination::SOLVED) {
+                    preserves_later_step = true;
+                    break;
+                }
+            }
+        }
+        if (preserves_later_step) {
+            allowed_bombs[allowed_bomb_count++] = b;
+        }
+    }
+    if (allowed_bomb_count <= 0) return false;
+
+    BombRouteSelection selected_route;
+    if (!select_bomb_route(wall0,
+                           false,
+                           allowed_bombs,
+                           allowed_bomb_count,
+                           BombRouteObjective::DISTANCE_FIRST,
+                           &selected_route)) {
+        return false;
+    }
+
     if (debug_stats) {
         SDBG_LOG("[CHAIN-UNLOCK] %s box=%c chain=%d wall0=(%d,%d)\n",
                  reason ? reason : "unknown",
@@ -4887,8 +5035,8 @@ bool SemanticSolver::try_chain_bomb_unlock(int box_idx, const char* reason) {
                wall0.x, wall0.y, wall0.x + 1, wall0.y + 1,
                boxes[box_idx].id);
 
-    if (!execute_bomb_task(wall0)) {
-        solver_log("Chain bomb step 1 failed (execute_bomb_task): %s", last_action_status);
+    if (!execute_bomb_route(selected_route)) {
+        solver_log("Chain bomb step 1 failed (execute_bomb_route): %s", last_action_status);
         return false;
     }
     // 閹存劕濮? grid 瀹告彃褰?(wall0 閻愬摜鈹? bomb 濞???, 娑撹鎯???continue 娑撳鐤嗛柌宥堢槑???
@@ -4904,16 +5052,23 @@ bool SemanticSolver::classic_try_chain_bomb_unblock(const int* box_indices, int 
     if (bomb_count <= 0 || nb <= 0 || nt <= 0) return false;
 
     for (int b = 0; b < nb; ++b) {
-        // ???all-inf: 鐎佃澧???target cost=INF (婢跺秶鏁?classic_compute_real_cost)
+        // Only a fully explored all-INF row proves that destructive recovery
+        // is justified. Resource exhaustion leaves the row unknown.
         bool all_inf = true;
+        bool any_unknown = false;
         for (int t = 0; t < nt; ++t) {
-            if (classic_compute_real_cost(box_indices[b], target_indices[t]) <
-                CLASSIC_INF_COST) {
+            const SolverCostResult pair =
+                classic_compute_raw_cost(box_indices[b], target_indices[t]);
+            if (pair.termination ==
+                    SolverSearchTermination::RESOURCE_EXHAUSTED) {
+                any_unknown = true;
+            }
+            if (pair.cost < CLASSIC_INF_COST) {
                 all_inf = false;
                 break;
             }
         }
-        if (!all_inf) continue;
+        if (!all_inf || any_unknown) continue;
 
         if (try_chain_bomb_unlock(box_indices[b], reason)) {
             capture_replay_frame();
@@ -5387,13 +5542,17 @@ SemanticSolver::solve_subtask_by_pos_with_inactive_retry(point start_pos,
     return res;
 }
 
-bool SemanticSolver::subtask_reachable_by_pos(point start_pos,
-                                               point target_pos) {
+SolverSearchTermination SemanticSolver::subtask_reachable_by_pos(
+    point start_pos, point target_pos) {
     const bool saved_reachability_only = s_subtask_reachability_only;
     s_subtask_reachability_only = true;
-    const bool reachable = solve_subtask_by_pos(start_pos, target_pos).success;
+    const SubtaskResult result = solve_subtask_by_pos(start_pos, target_pos);
+    const bool resource_exhausted = last_subtask_resource_exhausted;
     s_subtask_reachability_only = saved_reachability_only;
-    return reachable;
+    if (result.success) return SolverSearchTermination::SOLVED;
+    return resource_exhausted
+        ? SolverSearchTermination::RESOURCE_EXHAUSTED
+        : SolverSearchTermination::UNREACHABLE;
 }
 
 AT_ITCM_SECTION_INIT(
@@ -10434,7 +10593,8 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
                     const point target_pos = get_target_pos_by_map_idx(m);
                     complete_after_use_proven =
                         target_pos.x >= 0 &&
-                        subtask_reachable_by_pos(box_pos, target_pos);
+                        subtask_reachable_by_pos(box_pos, target_pos) ==
+                            SolverSearchTermination::SOLVED;
                 }
             }
             selected_bomb_resource_allowed =
@@ -15350,6 +15510,7 @@ bool SemanticSolver::select_bomb_route(point required_wall,
             int route_distance = score_vehicle_grid_distance(res.path);
             int route_order = idx * equivalent_walls.size + wi;
             int dependency_gain = 0;
+            bool dependency_resource_exhausted = false;
             if (objective == BombRouteObjective::DEPENDENCY_FIRST &&
                 dependency_before_solvable) {
                 SimpleVector<point> removed;
@@ -15382,15 +15543,24 @@ bool SemanticSolver::select_bomb_route(point required_wall,
                         continue;
                     }
                     point dependency_target = get_target_pos_by_map_idx(m);
-                    bool dependency_solvable =
-                        dependency_target.x >= 0 &&
-                        subtask_reachable_by_pos(bp, dependency_target);
+                    const SolverSearchTermination dependency_termination =
+                        dependency_target.x >= 0
+                            ? subtask_reachable_by_pos(bp, dependency_target)
+                            : SolverSearchTermination::UNREACHABLE;
+                    if (dependency_termination ==
+                            SolverSearchTermination::RESOURCE_EXHAUSTED) {
+                        dependency_resource_exhausted = true;
+                        break;
+                    }
+                    const bool dependency_solvable =
+                        dependency_termination == SolverSearchTermination::SOLVED;
                     if (dependency_solvable) {
                         ++dependency_gain;
                     }
                 }
                 }
             }
+            if (dependency_resource_exhausted) continue;
             bool better = !selected->found;
             if (selected->found) {
                 if (objective == BombRouteObjective::DEPENDENCY_FIRST) {
@@ -16047,6 +16217,7 @@ SemanticSolver::semantic_preid_evaluate_reachability() {
     PreIdReachabilityReport report;
     memset(&report, 0, sizeof(report));
     report.perfect_matching = false;
+    report.resource_exhausted = false;
     report.target_count = target_count < MAX_TARGETS ? target_count : MAX_TARGETS;
     for (int i = 0; i < MAX_TARGETS; ++i) {
         report.match_target_to_box_slot[i] = -1;
@@ -16322,10 +16493,13 @@ SemanticSolver::semantic_preid_evaluate_physical_reachability() {
              target_slot < report.target_count;
              ++target_slot) {
             if (targets[target_slot].consumed) continue;
-            bool reachable =
+            const SolverSearchTermination termination =
                 subtask_reachable_by_pos(boxes[bi].pos,
                                          targets[target_slot].pos);
-            if (!reachable) continue;
+            if (termination == SolverSearchTermination::RESOURCE_EXHAUSTED) {
+                report.resource_exhausted = true;
+            }
+            if (termination != SolverSearchTermination::SOLVED) continue;
             report.can_reach[bs][target_slot] = 1;
             ++report.reachable_count;
         }
@@ -16341,7 +16515,7 @@ SemanticSolver::semantic_preid_evaluate_physical_reachability() {
         }
     }
     report.perfect_matching = (report.matched_count == report.active_box_count);
-    store_reach_memo();
+    if (!report.resource_exhausted) store_reach_memo();
     return report;
 }
 
@@ -17233,6 +17407,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
 
     bool mapping_before_solvable[MAX_BOXES] = {false};
     bool has_semantic_dependency = false;
+    bool dependency_resource_exhausted = false;
     if (s_preid_dependency_priority) {
         for (int m = 0; m < mapping_count && m < MAX_BOXES; ++m) {
             int bi = get_box_index_by_map_idx(m);
@@ -17243,9 +17418,14 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
                 continue;
             }
             point dependency_target = get_target_pos_by_map_idx(m);
+            const SolverSearchTermination dependency_termination =
+                dependency_target.x >= 0
+                    ? subtask_reachable_by_pos(bp, dependency_target)
+                    : SolverSearchTermination::UNREACHABLE;
+            dependency_resource_exhausted |=
+                dependency_termination == SolverSearchTermination::RESOURCE_EXHAUSTED;
             mapping_before_solvable[m] =
-                dependency_target.x >= 0 &&
-                subtask_reachable_by_pos(bp, dependency_target);
+                dependency_termination == SolverSearchTermination::SOLVED;
             if (!mapping_before_solvable[m]) has_semantic_dependency = true;
         }
     }
@@ -17270,6 +17450,11 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
 
     PreIdReachabilityReport physical_before =
         semantic_preid_evaluate_physical_reachability();
+    if (physical_before.resource_exhausted || dependency_resource_exhausted) {
+        // A bounded reachability probe is unknown, not evidence that a bomb is
+        // needed. Defer destructive planning until the state can be evaluated.
+        return false;
+    }
     int physical_before_box_any[MAX_BOXES] = {0};
     int physical_before_target_any[MAX_TARGETS] = {0};
     for (int bs = 0; bs < physical_before.active_box_count; ++bs) {
@@ -17605,7 +17790,12 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
             ++box_push_astar_trials;
             SubtaskResult push_res =
                 solve_subtask_by_pos(boxes[bi].pos, targets[ts].pos);
-            if (!push_res.success) return false;
+            if (!push_res.success) {
+                if (last_subtask_resource_exhausted) {
+                    physical_after.resource_exhausted = true;
+                }
+                return false;
+            }
             int cost = score_subtask_result(push_res);
             if (cost < best_push_cost) best_push_cost = cost;
             physical_after.can_reach[bs][ts] = 1;
@@ -17684,6 +17874,9 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
                     (focus_wall_dist >= 2 && focus_wall_dist <= 4);
             }
         }
+        if (physical_after.resource_exhausted) {
+            return false;
+        }
         if (!physical_progress && !allow_chain_step_without_progress) {
             if (debug_stats) {
                 SDBG_LOG("[PREIDCHK] reject wall0=(%d,%d) wall1=(%d,%d) reason=no_physical_progress phys_before=%d/%d phys_after=%d/%d reach_gain=%d bombs=%d\n",
@@ -17723,6 +17916,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
         }
 
         int dependency_gain = 0;
+        bool dependency_gain_resource_exhausted = false;
         if (has_semantic_dependency) {
             for (int m = 0; m < mapping_count && m < MAX_BOXES; ++m) {
                 if (mapping_before_solvable[m]) continue;
@@ -17733,14 +17927,23 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
                     continue;
                 }
                 point dependency_target = get_target_pos_by_map_idx(m);
-                bool dependency_solvable =
-                    dependency_target.x >= 0 &&
-                    subtask_reachable_by_pos(bp, dependency_target);
+                const SolverSearchTermination dependency_termination =
+                    dependency_target.x >= 0
+                        ? subtask_reachable_by_pos(bp, dependency_target)
+                        : SolverSearchTermination::UNREACHABLE;
+                if (dependency_termination ==
+                        SolverSearchTermination::RESOURCE_EXHAUSTED) {
+                    dependency_gain_resource_exhausted = true;
+                    break;
+                }
+                const bool dependency_solvable =
+                    dependency_termination == SolverSearchTermination::SOLVED;
                 if (dependency_solvable) {
                     ++dependency_gain;
                 }
             }
         }
+        if (dependency_gain_resource_exhausted) return false;
         if (accepted_chain_prepare && dependency_gain == 0) {
             dependency_gain = 1;
         }
@@ -18709,6 +18912,10 @@ bool SemanticSolver::semantic_preid_run_loop(bool* action_taken,
     int initial_physical_target_any[MAX_TARGETS] = {0};
     PreIdReachabilityReport initial_physical =
         semantic_preid_evaluate_physical_reachability();
+    if (initial_physical.resource_exhausted) {
+        solver_log("PreID defer: physical reachability budget exhausted");
+        return true;
+    }
     for (int bs = 0; bs < initial_physical.active_box_count; ++bs) {
         for (int ts = 0; ts < initial_physical.target_count; ++ts) {
             if (!initial_physical.can_reach[bs][ts]) continue;
@@ -24773,6 +24980,7 @@ bool SemanticSolver::classic_try_path_bomb_unblock(const int* box_indices, int n
 bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int nb,
                                                    const int* target_indices, int nt,
                                                    const int* base_cost, int base_n,
+                                                   const SolverSearchTermination* base_termination,
                                                    const char* reason) {
     if (bomb_count <= 0 || nb <= 0 || nt <= 0 || base_cost == RT_NULL) return false;
     if (base_n <= 0) return false;
@@ -24830,8 +25038,16 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
 
         for (int t = 0; t < nt; ++t) {
             int c = base_cost[b * base_n + t];
+            const SolverSearchTermination termination = base_termination
+                ? base_termination[b * base_n + t]
+                : (c < CLASSIC_INF_COST
+                    ? SolverSearchTermination::SOLVED
+                    : SolverSearchTermination::UNREACHABLE);
+            if (termination == SolverSearchTermination::RESOURCE_EXHAUSTED) {
+                continue;
+            }
             bool assigned_pair = (assignment[b] == t);
-            bool hard_pair = (c >= CLASSIC_INF_COST);
+            bool hard_pair = solver_edge_is_hard_unreachable(termination);
             bool high_pair = (row_min < CLASSIC_INF_COST && c > row_min + CLASSIC_BOMB_GAIN_MIN_SCORE * 2);
             if (!assigned_pair && !hard_pair && !high_pair) continue;
 
@@ -27052,8 +27268,15 @@ bool SemanticSolver::classic_solve_greedy() {
             if (!classic_target_occupied[t]) tgt_indices[nt++] = t;
         }
 
+        if (nb == 0) {
+            solver_log("Classic Greedy: all boxes done");
+            g_classic_error_code = CLS_ERR_NONE;
+            return true;
+        }
+
         ++total_rounds;
-        if (total_rounds > total_round_limit) {
+        if (classic_round_budget_exhausted(
+                nb, total_rounds, total_round_limit)) {
             solver_log("Classic Greedy: total round budget exhausted");
             g_classic_error_code = CLS_ERR_RESOURCE_EXHAUSTED;
             return false;
@@ -27092,11 +27315,6 @@ bool SemanticSolver::classic_solve_greedy() {
             return false;
         }
 
-        if (nb == 0) {
-            solver_log("Classic Greedy: all boxes done");
-            g_classic_error_code = CLS_ERR_NONE;
-            return true;
-        }
         if (nt == 0) {
             solver_log("Classic Greedy: no free targets left");
             g_classic_error_code = CLS_ERR_NO_FREE_TARGETS;
@@ -27107,6 +27325,10 @@ bool SemanticSolver::classic_solve_greedy() {
         int n = nb > nt ? nb : nt;
         int cost[MAX_BOXES * MAX_TARGETS];
         for (int i = 0; i < n * n; ++i) cost[i] = CLASSIC_INF_COST;
+        SolverSearchTermination edge_termination[MAX_BOXES * MAX_TARGETS];
+        for (int i = 0; i < n * n; ++i) {
+            edge_termination[i] = SolverSearchTermination::UNREACHABLE;
+        }
         int deadlock_pair_count = 0;
         bool round_resource_exhausted = false;
         point deadlock_box(-1, -1);
@@ -27115,11 +27337,15 @@ bool SemanticSolver::classic_solve_greedy() {
         solver_log("Classic: cost matrix %dx%d (nb=%d nt=%d)", n, n, nb, nt);
         for (int b = 0; b < nb; ++b) {
             for (int t = 0; t < nt; ++t) {
-                cost[b * n + t] = classic_compute_real_cost(box_indices[b], tgt_indices[t]);
-                if (last_subtask_resource_exhausted) {
+                const SolverCostResult pair =
+                    classic_compute_raw_cost(box_indices[b], tgt_indices[t]);
+                cost[b * n + t] = pair.cost;
+                edge_termination[b * n + t] = pair.termination;
+                if (pair.termination ==
+                        SolverSearchTermination::RESOURCE_EXHAUSTED) {
                     round_resource_exhausted = true;
                 }
-                if (cost[b * n + t] >= CLASSIC_INF_COST &&
+                if (solver_edge_is_hard_unreachable(pair.termination) &&
                     last_subtask_deadlock_prunes > 0) {
                     ++deadlock_pair_count;
                     deadlock_box = last_subtask_deadlock_box;
@@ -27182,13 +27408,17 @@ bool SemanticSolver::classic_solve_greedy() {
 
                 for (int t = 0; t < nt; ++t) {
                     bool target_all_inf = true;
+                    bool target_has_unknown = false;
                     for (int b = 0; b < nb; ++b) {
+                        target_has_unknown |=
+                            edge_termination[b * n + t] ==
+                                SolverSearchTermination::RESOURCE_EXHAUSTED;
                         if (cost[b * n + t] < CLASSIC_INF_COST) {
                             target_all_inf = false;
                             break;
                         }
                     }
-                    if (!target_all_inf) continue;
+                    if (!target_all_inf || target_has_unknown) continue;
 
                     point tp = targets[tgt_indices[t]].pos;
                     for (int r = tp.x - 4; r <= tp.x + 4; ++r) {
@@ -27289,13 +27519,17 @@ bool SemanticSolver::classic_solve_greedy() {
             bool any_stuck = false;
             for (int b = 0; b < nb; ++b) {
                 bool all_inf = true;
+                bool any_unknown = false;
                 for (int t = 0; t < nt; ++t) {
+                    any_unknown |=
+                        edge_termination[b * n + t] ==
+                            SolverSearchTermination::RESOURCE_EXHAUSTED;
                     if (cost[b * n + t] < CLASSIC_INF_COST) {
                         all_inf = false;
                         break;
                     }
                 }
-                if (all_inf) { any_stuck = true; break; }
+                if (all_inf && !any_unknown) { any_stuck = true; break; }
             }
 
             bool deadlock_blocks_assignment = false;
@@ -27344,7 +27578,8 @@ bool SemanticSolver::classic_solve_greedy() {
 #if ENABLE_CLASSIC_OPTIONAL_BOMB_GAIN
                 if (!plain_gain_cooldown &&
                     classic_try_bomb_gain_unblock(box_indices, nb, tgt_indices, nt,
-                                                  cost, n, "deadlock-gain")) {
+                                                  cost, n, edge_termination,
+                                                  "deadlock-gain")) {
                     plain_gain_cooldown = true;
                     continue;
                 }
@@ -27379,7 +27614,8 @@ bool SemanticSolver::classic_solve_greedy() {
                 if (!plain_gain_cooldown &&
                     !prefer_plain_complete_over_gain &&
                     classic_try_bomb_gain_unblock(box_indices, nb, tgt_indices, nt,
-                                                  cost, n, "gain")) {
+                                                  cost, n, edge_termination,
+                                                  "gain")) {
                     plain_gain_cooldown = true;
                     continue;
                 }
@@ -27439,6 +27675,7 @@ bool SemanticSolver::classic_solve_greedy() {
         if (progress_prefix_result < 0) return false;
         if (progress_prefix_result > 0) continue;
 
+        bool scan_full_finite_fallback = false;
 #ifndef CLASSIC_USE_FULL_LOOKAHEAD
         // 4. Pure greedy: rank executable completions by route cost. When no
         // perfect assignment exists, scan the complete finite frontier rather
@@ -27469,8 +27706,6 @@ bool SemanticSolver::classic_solve_greedy() {
 
             SubtaskResult res =
                 solve_subtask_by_pos_with_inactive_retry(box_pos, tgt_pos);
-            if (!res.success) return;
-            apply_box_target_entry_policy(&res, tgt_pos);
             if (!res.success) return;
 
             int distance_now = score_classic_box_route(res, box_pos, tgt_pos);
@@ -27529,8 +27764,6 @@ bool SemanticSolver::classic_solve_greedy() {
 
                     SubtaskResult res = solve_subtask_by_pos_with_inactive_retry(box_pos, tgt_pos);
                     if (!res.success) continue;
-                    apply_box_target_entry_policy(&res, tgt_pos);
-                    if (!res.success) continue;
 
                     bool path_uses_bomb = false;
                     for (int ai = 0; ai < res.path.size; ++ai) {
@@ -27570,6 +27803,7 @@ bool SemanticSolver::classic_solve_greedy() {
         }
 
         bool use_fallback = (!joint_plan_found && nc == 0);
+        bool bounded_bomb_rescue_found = false;
 
         if (!joint_plan_found && nc > 0) {
             // A delivered box disappears and its target becomes traversable.
@@ -27595,8 +27829,6 @@ bool SemanticSolver::classic_solve_greedy() {
 
                 SubtaskResult cand_res =
                     solve_subtask_by_pos_with_inactive_retry(cand_box_pos, cand_target_pos);
-                if (!cand_res.success) continue;
-                apply_box_target_entry_policy(&cand_res, cand_target_pos);
                 if (!cand_res.success) continue;
 
                 int consumed_target = classic_find_free_target_at(cand_res.new_box_pos);
@@ -27779,6 +28011,7 @@ bool SemanticSolver::classic_solve_greedy() {
                 }
             }
             if (best_b == -1 && rescue_b >= 0) {
+                bounded_bomb_rescue_found = true;
                 best_b = rescue_b;
                 best_cost = rescue_cost;
                 best_mixed_score = rescue_mixed_score;
@@ -27786,6 +28019,14 @@ bool SemanticSolver::classic_solve_greedy() {
                 best_total = rescue_cost;
             }
         }
+        scan_full_finite_fallback =
+            classic_should_scan_full_finite_fallback(
+                joint_plan_found,
+                nc,
+                best_b >= 0,
+                safe_prefix_found,
+                bounded_bomb_rescue_found);
+        if (scan_full_finite_fallback) use_fallback = true;
 #else
         // 4. Full 1-step lookahead (CLASSIC_USE_FULL_LOOKAHEAD enabled).
         //    Skip the greedy fast path; use the complete lookahead with
@@ -27846,10 +28087,33 @@ bool SemanticSolver::classic_solve_greedy() {
         int fallback_mixed_score = CLASSIC_INF_COST;
         // --- end Patch B ---
         if (use_fallback) {
-            solver_log("Classic: entering fallback lookahead (nb=%d nt=%d)", nb, nt);
+            solver_log("Classic: entering fallback lookahead (nb=%d nt=%d full=%d)",
+                       nb, nt, scan_full_finite_fallback ? 1 : 0);
             for (int b = 0; b < nb; ++b) {
-                int t_assigned = assignment[b];
-                if (t_assigned < 0 || t_assigned >= nt) continue;
+                const int fallback_target_count =
+                    scan_full_finite_fallback ? nt : 1;
+                for (int fallback_target = 0;
+                     fallback_target < fallback_target_count;
+                     ++fallback_target) {
+                int t_assigned = scan_full_finite_fallback
+                               ? fallback_target
+                               : assignment[b];
+                if (t_assigned < 0 || t_assigned >= nt ||
+                    cost[b * n + t_assigned] >= CLASSIC_INF_COST) {
+                    continue;
+                }
+#ifndef CLASSIC_USE_FULL_LOOKAHEAD
+                if (scan_full_finite_fallback) {
+                    bool already_bounded = false;
+                    for (int ci = 0; ci < nc; ++ci) {
+                        if (cands[ci].b == b && cands[ci].t == t_assigned) {
+                            already_bounded = true;
+                            break;
+                        }
+                    }
+                    if (already_bounded) continue;
+                }
+#endif
 
                 int bi = box_indices[b];
                 int ti = tgt_indices[t_assigned];
@@ -27857,8 +28121,6 @@ bool SemanticSolver::classic_solve_greedy() {
                 point tgt_pos = targets[ti].pos;
 
                 SubtaskResult res = solve_subtask_by_pos_with_inactive_retry(box_pos, tgt_pos);
-                if (!res.success) continue;
-                apply_box_target_entry_policy(&res, tgt_pos);
                 if (!res.success) continue;
                 int cost_now = score_classic_box_route(res, box_pos, tgt_pos);
                 int mixed_now = score_subtask_result(res);
@@ -28033,6 +28295,7 @@ bool SemanticSolver::classic_solve_greedy() {
                                    box_pos.x + 1, box_pos.y + 1,
                                    cand_bomb_after_cost, total);
                     }
+                }
                 }
             }
         }
