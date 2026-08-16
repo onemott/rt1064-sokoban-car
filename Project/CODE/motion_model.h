@@ -892,6 +892,10 @@ MoveResult move_to_grid_odom_only_polyline_float(float target_row_1based, float 
 // 单轴锁定仅建议在真实推箱段启用；非推箱动作应关闭以允许双轴共同收敛。
 void visual_guide_set_axis_lock_enabled(uint8_t enable);
 uint8_t visual_guide_is_axis_lock_enabled(void);
+// 重新发车等明确不允许视觉纠偏的运动区间使用；调用方必须成对开启/关闭。
+// 开启时视觉引导入口保留目标运动，但跳过 ABS 锚定、等待和段后物理纠偏。
+void visual_correction_set_suppressed(uint8_t suppress);
+uint8_t visual_correction_is_suppressed(void);
 MoveResult move_by_string(const char* cmd_str);
 void set_current_position_from_grid(int row, int col);
 void set_current_position_from_abs_grid(float row_1based, float col_1based);

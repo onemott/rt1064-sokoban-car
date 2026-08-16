@@ -655,6 +655,7 @@ static struct {
 
 static uint32_t s_last_live_global_seq = 0;
 static uint32_t s_live_global_candidate_seq = 0;
+static volatile uint8_t s_visual_correction_suppressed = 0u;
 
 typedef struct {
     uint32_t seq;
@@ -664,6 +665,18 @@ typedef struct {
     int car_row;
     int car_col;
 } LiveGlobalSnapshot;
+
+void visual_correction_set_suppressed(uint8_t suppress)
+{
+    rt_base_t level = rt_hw_interrupt_disable();
+    s_visual_correction_suppressed = suppress ? 1u : 0u;
+    rt_hw_interrupt_enable(level);
+}
+
+uint8_t visual_correction_is_suppressed(void)
+{
+    return s_visual_correction_suppressed;
+}
 static int read_live_global_snapshot(LiveGlobalSnapshot *snapshot);
 static volatile MoveResult s_last_move_result = MOVE_RESULT_ABORTED;
 static volatile uint8_t s_motion_cancel_requested = 0u;
@@ -2125,6 +2138,9 @@ static int pose_observer_ingest_global_measurement(uint32_t now_tick_ms,
     VisionPoseMeasurement meas;
     LiveGlobalSnapshot snapshot;
 
+    if (visual_correction_is_suppressed()) {
+        return 0;
+    }
     if (!try_build_live_global_measurement(&meas, now_tick_ms, &snapshot)) {
         return 0;
     }
@@ -4447,6 +4463,23 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
         motion_debug_format_float_x100(target_col_buf, sizeof(target_col_buf), target_col_1based);
         LOG_I("[VIS_GUIDE] invalid target row=%s col=%s\n", target_row_buf, target_col_buf);
         return MOVE_RESULT_INVALID_TARGET;
+    }
+
+    if (visual_correction_is_suppressed()) {
+        MoveResult suppressed_result;
+        rt_base_t level = rt_hw_interrupt_disable();
+        visual_guide_no_new_abs_relax_reset_streak_locked();
+        visual_guide_action_reset_locked();
+        visual_guide_debug_clear_status_locked();
+        rt_hw_interrupt_enable(level);
+        LOG_I("[VIS_GUIDE] visual correction suppressed, use position loop only\n");
+        suppressed_result = move_to_position_internal(
+            target_col_1based * GRID_X_UNIT,
+            target_row_1based * GRID_Y_UNIT,
+            -1, -1, 0u,
+            "vis_correction_suppressed");
+        s_last_move_result = suppressed_result;
+        return suppressed_result;
     }
 
     {
