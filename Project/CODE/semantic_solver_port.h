@@ -214,7 +214,7 @@
 // 炸弹推入墙体后的爆炸结算延时（ms）。爆炸在虚拟游戏里需要时间，
 // 小车在下一次移动前先等待该独立延时，等爆炸结算完成再走。
 // 仅逐步执行器实际执行（非 dry_run）时生效；数值由用户板测修改。
-#define BOMB_EXPLODE_MOVE_DELAY_MS  200
+#define BOMB_EXPLODE_MOVE_DELAY_MS  300
 
 // Phase 2 对全部剩余箱任务做实际车辆距离前瞻。
 #define PHASE2_LOOKAHEAD_REMAIN_WEIGHT  1

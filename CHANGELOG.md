@@ -1,4 +1,30 @@
 # Changelog
+## 新增 50ms 视觉 ABS 偏差环 (位置环外环) 实验开关 - 2026-08-16
+
+### Added
+
+- `project_compile_switches.h` 新增 `VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED` (默认 0)：
+  - `0` = 关闭，`move_to_grid_visual_guided*` 保持原有段式视觉引导 + 纯编码器位置环，
+    字节级等价现状；
+  - `1` = 开启，`move_to_grid_visual_guided*` 的每次到位动作改走 50ms 视觉 ABS 偏差环。
+- 偏差环外环闭环链路 (`motion_model.c` `visual_abs_deviation_outer_tick` +
+  `move_to_grid_visual_abs_deviation_float`)：
+  - 设定值 = 每段移动要到达的网格目标值 (1-based 格)；当前值 = 串口视觉 ABS 浮点坐标
+    (`openmv_abs_committed_snapshot_read`)；
+  - 误差在"格"域做位置式 PID (单轴独立, 抗积分饱和 + 输出限幅)，PID 输出(格) ×
+    `GRID_X/Y_UNIT` (cm/格) 换算到 cm 同量纲后，作为目标修正叠加到内层 10ms 位置环
+    `move_to_position_internal` 的 err 上执行；
+  - 到位以外环视觉判据为准 (双轴 |abs-目标| < 阈值即判到达)，外环启用时里程计死区
+    不再提前判 REACHED；视觉断流 (valid=0) 自动回退纯里程计死区判到位。
+- 独立实验参数集中在 `motion_model.h` `VISUAL_ABS_DEVIATION_*` (周期 50ms / KP / KI /
+  KD / 输出限幅 / 积分限幅 / 到位阈值)，数值由用户板测修改，agent 不动值。
+
+### Note
+
+- 本 commit 含用户手动改动：`VIS_GUIDE_SEGMENTS_PER_ACTION` 1→2、`IMU_GYRO_SOURCE`
+  IMU1→IMU2、`DUCT_MOTION_PROFILE_GRID_INITIALIZER` 三段 profile 数值、
+  `BOMB_EXPLODE_MOVE_DELAY_MS` 200→300。
+
 ## 发车整数格对齐新增"仅跳过第一关"子开关 - 2026-08-16
 
 ### Added
