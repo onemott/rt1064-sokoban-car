@@ -325,20 +325,22 @@
 /* 段入口 odom→ABS 补偿移动总开关 (2026-08-16)。
  *   0 = 关闭：段入口保持现有行为 —— 直接 pose_observer_reset(abs) 把 odom 锚定到
  *       当前 ABS（视觉位姿直接覆盖里程计位姿，不做物理补偿）。
- *   1 = 开启：段入口先用“重置前的 odom 位姿”与“ABS*GRID（同量纲 cm）”逐轴求差 D，
- *       先做一次补偿移动（物理上把上一段欠走/多走的量补回来，使车真正到达
- *       上一段 odom 以为到达的整数格中心），再把 odom 锚定到预测补偿后位置
- *       ABS*GRID + D，随后按原目标继续执行本段移动。每段入口都执行该补偿流程。
+ *   1 = 开启：段入口先用 ABS(abs_row,abs_col) 与 pose 理论整点格
+ *       (round(pose/GRID)) 求单轴差 d_row/d_col；差平方和 > 阈值
+ *       ABS_COMPENSATION_MIN_GRID_SQ 时，先做一次补偿移动（补偿量
+ *       D = 重置前 odom 位姿 - ABS*GRID，物理上补回上一段欠走/多走的量），
+ *       再把 odom 锚定到 ABS*GRID + D；否则直接锚定 ABS*GRID（pose 可为非整数格）。
+ *       随后按原目标继续执行本段移动，每段入口都执行该流程。
  *
  * 补偿量 D 只由“里程计位姿 - 视觉 ABS”实时求差得到，不引入任何固定运动参数；
  * 关闭态把新增分支从编译边界剔除，段入口行为与现状字节级一致。
- * 触发阈值 ABS_COMPENSATION_MIN_DIST_CM 见 motion_model.h，默认复用到位容差。
+ * 触发阈值 ABS_COMPENSATION_MIN_GRID_SQ 见 motion_model.h（暂定 0.25 格²）。
  * 这是结构性执行路径开关，不改变运动参数/系数。
  */
 #ifdef ABS_COMPENSATION_MOVE_ENABLED
 #error "ABS_COMPENSATION_MOVE_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define ABS_COMPENSATION_MOVE_ENABLED  (0)
+#define ABS_COMPENSATION_MOVE_ENABLED  (1)
 
 #if (ABS_COMPENSATION_MOVE_ENABLED != 0) && (ABS_COMPENSATION_MOVE_ENABLED != 1)
 #error "ABS_COMPENSATION_MOVE_ENABLED 只支持 0 或 1。"

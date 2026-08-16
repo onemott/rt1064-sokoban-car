@@ -4487,8 +4487,9 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 
 #if ABS_COMPENSATION_MOVE_ENABLED
             {
-                // 段入口：先用重置前 odom 位姿与 ABS*GRID 求差，补偿移动 +D 后，
-                // 再把 odom 锚定到预测补偿后位置 ABS*GRID + D，随后按原目标执行本段。
+                // 段入口：ABS 与 pose 理论整点格 (round(pose/GRID)) 的差平方和 > 阈值时，
+                // 先用重置前 odom 位姿与 ABS*GRID 求差 D，补偿移动 +D 后再把 odom 锚定到
+                // ABS*GRID + D；否则直接锚定 ABS*GRID (pose 可为非整数格)。随后按原目标执行本段。
                 const ObserverPose *pre_comp_pose = motion_pose_get();
                 float comp_dx_cm = 0.0f;
                 float comp_dy_cm = 0.0f;
@@ -4499,21 +4500,28 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                     !isnan(pre_comp_pose->y_cm) && !isinf(pre_comp_pose->y_cm)) {
                     float odom_x_cm = pre_comp_pose->x_cm;
                     float odom_y_cm = pre_comp_pose->y_cm;
-                    float comp_dist_cm;
+                    int theo_col = (int)((odom_x_cm + GRID_X_UNIT * 0.5f) / GRID_X_UNIT);
+                    int theo_row = (int)((odom_y_cm + GRID_Y_UNIT * 0.5f) / GRID_Y_UNIT);
+                    float d_col = snap.abs_col - (float)theo_col;
+                    float d_row = snap.abs_row - (float)theo_row;
+                    float grid_dev_sq = d_row * d_row + d_col * d_col;
 
                     comp_dx_cm = odom_x_cm - abs_x_cm;
                     comp_dy_cm = odom_y_cm - abs_y_cm;
-                    comp_dist_cm = sqrtf(comp_dx_cm * comp_dx_cm +
-                                         comp_dy_cm * comp_dy_cm);
-                    if (comp_dist_cm > ABS_COMPENSATION_MIN_DIST_CM) {
+                    if (grid_dev_sq > ABS_COMPENSATION_MIN_GRID_SQ) {
+                        char abs_row_buf[12];
+                        char abs_col_buf[12];
+                        char dev_sq_buf[12];
                         char comp_dx_buf[12];
                         char comp_dy_buf[12];
+                        motion_debug_format_float_x100(abs_row_buf, sizeof(abs_row_buf), snap.abs_row);
+                        motion_debug_format_float_x100(abs_col_buf, sizeof(abs_col_buf), snap.abs_col);
+                        motion_debug_format_float_x100(dev_sq_buf, sizeof(dev_sq_buf), grid_dev_sq);
                         motion_debug_format_float_x100(comp_dx_buf, sizeof(comp_dx_buf), comp_dx_cm);
                         motion_debug_format_float_x100(comp_dy_buf, sizeof(comp_dy_buf), comp_dy_cm);
-                        LOG_I("[VIS_GUIDE] seg%d: abs-compensate drift=(%s,%s)cm odom=(%.2f,%.2f) abs=(%.2f,%.2f)\n",
-                                   current_segment_index, comp_dx_buf, comp_dy_buf,
-                                   (double)odom_x_cm, (double)odom_y_cm,
-                                   (double)abs_x_cm, (double)abs_y_cm);
+                        LOG_I("[VIS_GUIDE] seg%d: abs-compensate abs=(%s,%s) theo=(%d,%d) dev_sq=%s drift=(%s,%s)cm\n",
+                                   current_segment_index, abs_row_buf, abs_col_buf,
+                                   theo_row, theo_col, dev_sq_buf, comp_dx_buf, comp_dy_buf);
                         {
                             MoveResult comp_result = move_to_position_internal(
                                 odom_x_cm + comp_dx_cm,
