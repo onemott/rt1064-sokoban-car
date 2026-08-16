@@ -3042,8 +3042,9 @@ static void global_to_robot_vel(float v_x_g, float v_y_g, float current_ang, flo
  * 50ms 视觉 ABS 偏差环 (位置环外环, 实验)
  * 外环: 实时读串口视觉 ABS 浮点坐标 (openmv_abs_committed_snapshot_read),
  *       设定值 = 每段移动的网格目标 (1-based 格), 误差在"格"域做 PID,
- *       输出 × GRID_X/Y_UNIT (cm/格) 换算到 cm 同量纲后, 作为位置环目标修正
- *       输出给内层 move_to_position_internal 执行。
+ *       输出 × GRID_X/Y_UNIT (cm/格) 换算到 cm 后, 再减去里程计误差(残差式),
+ *       只把"里程计与视觉的漂移"作为修正输出给内层 move_to_position_internal,
+ *       避免入口锚定后视觉误差被内外环双重计数。
  * 内环: 现有 10ms 位置环不变, 只在其 err 上叠加本外环的 cm 修正, 并把到位判定
  *       交给外环 (视觉到格为准), 里程计死区不再提前判 REACHED。
  * ==========================================================================*/
@@ -3056,12 +3057,14 @@ typedef struct
     uint32_t last_tick_ms;       /* 上次外环 tick 时刻 */
     float    target_row_grid;    /* 设定值 row (1-based 格) */
     float    target_col_grid;    /* 设定值 col (1-based 格) */
+    float    target_x_cm;        /* 基准目标 X (cm, = target_col_grid × GRID_X_UNIT) */
+    float    target_y_cm;        /* 基准目标 Y (cm, = target_row_grid × GRID_Y_UNIT) */
     float    integral_row;       /* 积分 (格·s) */
     float    integral_col;
     float    last_err_row;       /* 上拍误差 (格) */
     float    last_err_col;
-    float    corr_x_cm;          /* 输出给位置环的 X 修正 (cm) */
-    float    corr_y_cm;          /* 输出给位置环的 Y 修正 (cm) */
+    float    corr_x_cm;          /* 输出给位置环的 X 漂移修正 (cm, 残差) */
+    float    corr_y_cm;          /* 输出给位置环的 Y 漂移修正 (cm, 残差) */
 } VisualAbsDeviationState;
 
 static VisualAbsDeviationState s_visual_abs_deviation = {0};
@@ -3073,7 +3076,8 @@ static float visual_abs_deviation_clamp(float v, float lim)
     return v;
 }
 
-static void visual_abs_deviation_outer_tick(VisualAbsDeviationState *st)
+static void visual_abs_deviation_outer_tick(VisualAbsDeviationState *st,
+                                            const ObserverPose *pose)
 {
     OpenmvAbsCommittedSnapshot snap;
     uint32_t now = rt_tick_get();
@@ -3084,7 +3088,7 @@ static void visual_abs_deviation_outer_tick(VisualAbsDeviationState *st)
     float d_row = 0.0f;
     float d_col = 0.0f;
 
-    if (st == RT_NULL || !st->active) {
+    if (st == RT_NULL || pose == RT_NULL || !st->active) {
         return;
     }
 
@@ -3131,9 +3135,18 @@ static void visual_abs_deviation_outer_tick(VisualAbsDeviationState *st)
     out_row = visual_abs_deviation_clamp(out_row, VISUAL_ABS_DEVIATION_OUTPUT_LIMIT_GRID);
     out_col = visual_abs_deviation_clamp(out_col, VISUAL_ABS_DEVIATION_OUTPUT_LIMIT_GRID);
 
-    /* PID 输出(格) × grid(cm/格) → cm, 换算到与位置环目标相同量纲后输出给位置环 */
-    st->corr_x_cm = out_col * GRID_X_UNIT;
-    st->corr_y_cm = out_row * GRID_Y_UNIT;
+    /* PID 输出(格) × grid(cm/格) → cm (与位置环目标同量纲)。残差式: 再减去
+     * 里程计误差 (基准目标 - pose), 只把"里程计与视觉的漂移"作为修正输出给位置环。
+     * 内环 err = odom_err + corr = pid_out_cm, 视觉误差只计一次, 消除双重计数。 */
+    {
+        const float pid_out_x_cm = out_col * GRID_X_UNIT;
+        const float pid_out_y_cm = out_row * GRID_Y_UNIT;
+        const float odom_err_x_cm = st->target_x_cm - pose->x_cm;
+        const float odom_err_y_cm = st->target_y_cm - pose->y_cm;
+
+        st->corr_x_cm = pid_out_x_cm - odom_err_x_cm;
+        st->corr_y_cm = pid_out_y_cm - odom_err_y_cm;
+    }
     st->valid = 1u;
 
     st->last_err_row = err_row;
@@ -3361,7 +3374,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
             if (current_tick - s_visual_abs_deviation.last_tick_ms >=
                 VISUAL_ABS_DEVIATION_PERIOD_MS) {
                 s_visual_abs_deviation.last_tick_ms = current_tick;
-                visual_abs_deviation_outer_tick(&s_visual_abs_deviation);
+                visual_abs_deviation_outer_tick(&s_visual_abs_deviation, pose);
             }
             if (s_visual_abs_deviation.arrived) {
                 result = MOVE_RESULT_REACHED;
@@ -4115,6 +4128,8 @@ MoveResult move_to_grid_visual_abs_deviation_float(float target_row_1based,
     s_visual_abs_deviation.first = 1u;
     s_visual_abs_deviation.target_row_grid = target_row_1based;
     s_visual_abs_deviation.target_col_grid = target_col_1based;
+    s_visual_abs_deviation.target_x_cm = target_x_cm;
+    s_visual_abs_deviation.target_y_cm = target_y_cm;
     s_visual_abs_deviation.last_tick_ms = rt_tick_get();
 
     LOG_I("[VIS-ABS-DEV] start tgt_grid=(%.2f,%.2f) tgt_cm=(%.1f,%.1f)\n",
