@@ -769,7 +769,8 @@ private:
     SimpleVector<point> bfs_path(point start, point end,
                                  const SimpleVector<point>& obstacles,
                                  int initial_dir = -1,
-                                 bool price_turns_as_steps = false);
+                                 bool price_turns_as_steps = false,
+                                 uint32_t known_layout_epoch = 0u);
     SimpleVector<point> reduce_path_turns(const SimpleVector<point>& path, const SimpleVector<point>& obstacles);
     bool validate_L_path(point from, point to, bool row_first, const SimpleVector<point>& obstacles);
     int heuristic(point a, point b);

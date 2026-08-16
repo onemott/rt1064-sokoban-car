@@ -56,6 +56,44 @@ if ($source -notmatch 'semantic_preid_route_lower_bound' -or
     throw 'Pre-ID bomb-route A* must be pruned by an admissible observation-distance lower bound'
 }
 
+if ($source -notmatch 'direct_search_vehicle_bound' -or
+    $source -notmatch 'subtask_direct_bound_exhausted\s*\(') {
+    throw 'Full subtask A* must use a legal direct route as a strict upper bound'
+}
+
+if ($source -notmatch
+        'AT_OCRAM_SECTION\(static OpenEntry g_subtask_open_list' -or
+    $source -notmatch 'box_mobility_version_grid' -or
+    $source -notmatch 'box_mobility_at\s*=' -or
+    $source -notmatch 'push_target_bits\[6\]' -or
+    $source -notmatch 'SubtaskDeadlockGridCacheEntry' -or
+    $source -notmatch 'player_neighbor_cache_hit') {
+    throw 'Subtask A* must keep its hot heap on-chip and compute mobility lazily'
+}
+
+$alreadyAtPush = [regex]::Matches(
+    $source,
+    'if\s*\(!\(sim_player\s*==\s*push_pos\)\)')
+if ($alreadyAtPush.Count -lt 3) {
+    throw 'Straight push rewrites must skip no-op player-path searches'
+}
+
+if ($source -notmatch 'SEMANTIC_PERF_BFS_PATH' -or
+    $source -notmatch 'mix_u32\(layout_epoch\)' -or
+    $source -notmatch 'known_layout_epoch\s*!=\s*0u' -or
+    $source -notmatch 'uint8_t\s+row' -or
+    $source -notmatch 'int16_t\s+steps') {
+    throw 'BFS path profiling and exact layout-ID cache keys must remain enabled'
+}
+
+if ($source -notmatch 'SEMANTIC_PERF_GOAL_DISTANCE' -or
+    $source -notmatch 'goal_distance_timer\.record_cache_hit\s*\(\s*\)' -or
+    $source -notmatch 'goal_distance_timer\.add_work\s*\(\s*\)' -or
+    $source -notmatch 'uint8_t\s+goal_queue\s*\[' -or
+    $source -notmatch 'while\s*\(goal_head\s*<\s*goal_tail\)') {
+    throw 'Goal-distance cache and allocation-free rebuild work must remain profiled'
+}
+
 if ($source -notmatch 'SubtaskNegativeCacheEntry' -or
     $source -notmatch 'subtask_player_component' -or
     $source -notmatch

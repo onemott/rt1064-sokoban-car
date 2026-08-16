@@ -8,8 +8,10 @@
 #include "serial_uart.h"
 #include "semantic_manual_bridge.h"
 #include "planning_cache_state.h"
+#include "semantic_perf_profile.h"
 #include "solver_action_identity_policy.h"
 #include "solver_bomb_mobility_policy.h"
+#include "subtask_search_bound_policy.h"
 #include "target_entry_policy.h"
 #include "task_spanning_execution.h"
 
@@ -329,6 +331,100 @@ INIT_APP_EXPORT(openmv_path_mutex_init);
 #endif
 
 static bool s_subtask_reachability_only = false;
+static bool s_semantic_perf_enabled = false;
+static SemanticPerfProfile s_semantic_perf_profile;
+
+class SemanticPerfTimer {
+public:
+    explicit SemanticPerfTimer(SemanticPerfMetric metric)
+        : metric_(metric),
+          start_cycle_(s_semantic_perf_enabled ? DWT->CYCCNT : 0u),
+          work_units_(0u),
+          active_(s_semantic_perf_enabled) {}
+
+    ~SemanticPerfTimer() {
+        stop();
+    }
+
+    void stop() {
+        if (!active_) return;
+        s_semantic_perf_profile.record_cycles(
+            metric_,
+            (uint32_t)(DWT->CYCCNT - start_cycle_),
+            work_units_);
+        active_ = false;
+    }
+
+    void add_work(uint32_t units = 1u) {
+        if (active_) work_units_ += units;
+    }
+
+    void record_cache_hit() {
+        if (active_) s_semantic_perf_profile.record_cache_hit(metric_);
+    }
+
+private:
+    SemanticPerfMetric metric_;
+    uint32_t start_cycle_;
+    uint32_t work_units_;
+    bool active_;
+};
+
+static const char* semantic_perf_metric_name(SemanticPerfMetric metric) {
+    switch (metric) {
+        case SEMANTIC_PERF_SUBTASK_FULL: return "subtask_full";
+        case SEMANTIC_PERF_SUBTASK_REACH: return "subtask_reach";
+        case SEMANTIC_PERF_SUBTASK_KEY: return "subtask_key";
+        case SEMANTIC_PERF_SUBTASK_SETUP: return "subtask_setup";
+        case SEMANTIC_PERF_SUBTASK_DIRECT: return "subtask_direct";
+        case SEMANTIC_PERF_SUBTASK_PLAYER_FLOOD: return "subtask_player";
+        case SEMANTIC_PERF_SUBTASK_DIRECTION_ORDER: return "subtask_order";
+        case SEMANTIC_PERF_SUBTASK_PLAYER_PATH: return "subtask_path";
+        case SEMANTIC_PERF_SUBTASK_TRANSITION: return "subtask_transition";
+        case SEMANTIC_PERF_SUBTASK_FINISH: return "subtask_finish";
+        case SEMANTIC_PERF_GOAL_DISTANCE: return "goal_distance";
+        case SEMANTIC_PERF_BFS_PATH: return "bfs_path";
+        case SEMANTIC_PERF_OBSERVATION_PLAN: return "observation";
+        case SEMANTIC_PERF_UNCERTAIN_PREFIX: return "uncertain_prefix";
+        case SEMANTIC_PERF_PREID_CANDIDATE: return "preid_candidate";
+        case SEMANTIC_PERF_PHASE2_SELECT: return "phase2_select";
+        case SEMANTIC_PERF_GRAPH_REACH_REPORT: return "graph_report";
+        case SEMANTIC_PERF_PHYSICAL_REACH_REPORT: return "physical_report";
+        case SEMANTIC_PERF_PHASE2_SEQUENCE: return "phase2_sequence";
+        case SEMANTIC_PERF_PHASE2_BOX_SELECT: return "phase2_box_select";
+        case SEMANTIC_PERF_BOMB_ROUTE_SELECT: return "bomb_route";
+        default: return "unknown";
+    }
+}
+
+static void semantic_perf_print_summary(const char* reason) {
+    if (!s_semantic_perf_enabled) return;
+    PERF_LOG("[SPROF] summary reason=%s\n", reason ? reason : "unknown");
+    for (int i = 0; i < SEMANTIC_PERF_METRIC_COUNT; ++i) {
+        const SemanticPerfMetric metric =
+            static_cast<SemanticPerfMetric>(i);
+        const SemanticPerfSample& sample =
+            s_semantic_perf_profile.sample(metric);
+        const uint32_t cycles_per_ms = SystemCoreClock >= 1000u
+                                     ? SystemCoreClock / 1000u
+                                     : 1u;
+        const uint32_t total_ms = sample.total_cycles > 0u
+            ? (uint32_t)((sample.total_cycles + cycles_per_ms / 2u) /
+                         cycles_per_ms)
+            : sample.total_ms;
+        const uint32_t max_ms = sample.max_cycles > 0u
+            ? (uint32_t)(((uint64_t)sample.max_cycles +
+                          cycles_per_ms / 2u) / cycles_per_ms)
+            : sample.max_ms;
+        PERF_LOG("[SPROF] metric=%s calls=%u hits=%u ms=%u max=%u work=%u\n",
+                 semantic_perf_metric_name(metric),
+                 (unsigned)sample.calls,
+                 (unsigned)sample.cache_hits,
+                 (unsigned)total_ms,
+                 (unsigned)max_ms,
+                 (unsigned)sample.work_units);
+    }
+}
 
 static void clear_screen() {
     // Just move cursor home, do NOT clear screen (avoid flicker/wipe)
@@ -4995,7 +5091,9 @@ struct OpenEntry {
 };
 
 AT_SDRAM_SECTION(static StateNode g_subtask_node_pool[SUBTASK_NODE_POOL_CAP]);
-AT_SDRAM_SECTION(static OpenEntry g_subtask_open_list[SUBTASK_OPEN_LIST_CAP]);
+// The binary heap is the hottest random-access solver structure. Keep it in
+// on-chip OCRAM; node and action pools remain in SDRAM because they are larger.
+AT_OCRAM_SECTION(static OpenEntry g_subtask_open_list[SUBTASK_OPEN_LIST_CAP]);
 AT_SDRAM_SECTION(static Action    g_subtask_action_pool[SUBTASK_ACTION_POOL_CAP]);
 static int g_subtask_node_pool_size = 0;
 static int g_subtask_open_list_size = 0;
@@ -5280,6 +5378,11 @@ bool SemanticSolver::subtask_reachable_by_pos(point start_pos,
 AT_ITCM_SECTION_INIT(
 SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_pos,
                                                                    point target_pos)) {
+    SemanticPerfTimer perf_timer(
+        s_subtask_reachability_only
+            ? SEMANTIC_PERF_SUBTASK_REACH
+            : SEMANTIC_PERF_SUBTASK_FULL);
+    SemanticPerfTimer key_timer(SEMANTIC_PERF_SUBTASK_KEY);
     point box_pos = start_pos;
     char box_char = '?'; // Unknown or irrelevant
     bool object_at_start = false;
@@ -5595,6 +5698,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                             box_char);
                 }
             }
+            perf_timer.record_cache_hit();
             return cached;
         }
         cache_index = e.bucket_next;
@@ -5830,10 +5934,13 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         last_subtask_deadlock_target =
             point(negative_entry.deadlock_target_x,
                   negative_entry.deadlock_target_y);
+        perf_timer.record_cache_hit();
         return {negative_entry.reachable,
                 (char)(negative_entry.reachable ? box_char : 0),
                 -1, point(), SimpleVector<Action>(0), point()};
     }
+    key_timer.stop();
+    SemanticPerfTimer setup_timer(SEMANTIC_PERF_SUBTASK_SETUP);
 
     auto store_subtask_reachability_cache = [&](bool reachable) {
         if (!subtask_negative_cache_enabled) return;
@@ -5916,11 +6023,17 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     }
     
     static bool wall_grid[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
-    memset(wall_grid, 1, sizeof(wall_grid));
-    for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
-        for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
-            wall_grid[r][c] = (grid[r][c] == '#');
+    static bool wall_grid_valid = false;
+    static uint32_t wall_grid_layout = 0u;
+    if (!wall_grid_valid || wall_grid_layout != layout_epoch) {
+        memset(wall_grid, 1, sizeof(wall_grid));
+        for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+            for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
+                wall_grid[r][c] = (grid[r][c] == '#');
+            }
         }
+        wall_grid_layout = layout_epoch;
+        wall_grid_valid = true;
     }
 
     static bool target_block_grid[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
@@ -5953,49 +6066,87 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
 
     static uint8_t box_mobility_grid
         [SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS][4];
+    static uint16_t box_mobility_version_grid
+        [SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS][4];
+    static uint16_t box_mobility_version = 0u;
+    uint16_t current_box_mobility_version = 0u;
     if (!s_subtask_reachability_only) {
-        const int mobility_dr[4] = {-1, 1, 0, 0};
-        const int mobility_dc[4] = {0, 0, -1, 1};
-        for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
-            for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
-                for (int rev = 0; rev < 4; ++rev) {
-                    int count = 0;
-                    for (int d = 0; d < 4; ++d) {
-                        if (d == rev) continue;
-                        int next_r = r + mobility_dr[d];
-                        int next_c = c + mobility_dc[d];
-                        int push_r = r - mobility_dr[d];
-                        int push_c = c - mobility_dc[d];
-                        if (next_r < 0 || next_r >= rows ||
-                            next_c < 0 || next_c >= cols ||
-                            push_r < 0 || push_r >= rows ||
-                            push_c < 0 || push_c >= cols) {
-                            continue;
-                        }
-                        if (wall_grid[next_r][next_c] ||
-                            target_block_grid[next_r][next_c] ||
-                            box_bomb_obs_grid[next_r][next_c] ||
-                            wall_grid[push_r][push_c] ||
-                            box_bomb_obs_grid[push_r][push_c]) {
-                            continue;
-                        }
-                        ++count;
-                    }
-                    box_mobility_grid[r][c][rev] = (uint8_t)count;
+        ++box_mobility_version;
+        if (box_mobility_version == 0u) {
+            memset(box_mobility_version_grid, 0,
+                   sizeof(box_mobility_version_grid));
+            box_mobility_version = 1u;
+        }
+        current_box_mobility_version = box_mobility_version;
+    }
+    const int mobility_dr[4] = {-1, 1, 0, 0};
+    const int mobility_dc[4] = {0, 0, -1, 1};
+    auto box_mobility_at = [&](int r, int c, int rev)
+        __attribute__((always_inline)) -> int {
+        if (box_mobility_version_grid[r][c][rev] ==
+            current_box_mobility_version) {
+            return box_mobility_grid[r][c][rev];
+        }
+        int count = 0;
+        for (int d = 0; d < 4; ++d) {
+            if (d == rev) continue;
+            int next_r = r + mobility_dr[d];
+            int next_c = c + mobility_dc[d];
+            int push_r = r - mobility_dr[d];
+            int push_c = c - mobility_dc[d];
+            if (next_r < 0 || next_r >= rows ||
+                next_c < 0 || next_c >= cols ||
+                push_r < 0 || push_r >= rows ||
+                push_c < 0 || push_c >= cols) {
+                continue;
+            }
+            if (wall_grid[next_r][next_c] ||
+                target_block_grid[next_r][next_c] ||
+                box_bomb_obs_grid[next_r][next_c] ||
+                wall_grid[push_r][push_c] ||
+                box_bomb_obs_grid[push_r][push_c]) {
+                continue;
+            }
+            ++count;
+        }
+        box_mobility_grid[r][c][rev] = (uint8_t)count;
+        box_mobility_version_grid[r][c][rev] =
+            current_box_mobility_version;
+        return count;
+    };
+
+    struct SubtaskDeadlockGridCacheEntry {
+        bool valid;
+        uint32_t layout;
+        point target;
+        bool cells[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+    };
+    enum { SUBTASK_DEADLOCK_GRID_CACHE_CAPACITY = 16 };
+    static SubtaskDeadlockGridCacheEntry deadlock_grid_cache
+        [SUBTASK_DEADLOCK_GRID_CACHE_CAPACITY];
+    const uint32_t deadlock_grid_hash =
+        layout_epoch * 16777619u ^
+        (uint32_t)(((uint8_t)target_pos.x << 4) | (uint8_t)target_pos.y);
+    SubtaskDeadlockGridCacheEntry& deadlock_entry =
+        deadlock_grid_cache[
+            deadlock_grid_hash % SUBTASK_DEADLOCK_GRID_CACHE_CAPACITY];
+    if (!deadlock_entry.valid || deadlock_entry.layout != layout_epoch ||
+        !(deadlock_entry.target == target_pos)) {
+        memset(deadlock_entry.cells, 0, sizeof(deadlock_entry.cells));
+        if (!is_bomb_task) {
+            for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+                for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
+                    deadlock_entry.cells[r][c] =
+                        is_box_deadlocked_for_target(point(r, c), target_pos);
                 }
             }
         }
+        deadlock_entry.layout = layout_epoch;
+        deadlock_entry.target = target_pos;
+        deadlock_entry.valid = true;
     }
-
-    static bool dl_for_target[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
-    memset(dl_for_target, 0, sizeof(dl_for_target));
-    if (!is_bomb_task) {
-        for (int r = 0; r < rows && r < SOLVER_REPLAY_MAX_ROWS; ++r) {
-            for (int c = 0; c < cols && c < SOLVER_REPLAY_MAX_COLS; ++c) {
-                dl_for_target[r][c] = is_box_deadlocked_for_target(point(r, c), target_pos);
-            }
-        }
-    }
+    const bool (*dl_for_target)[SOLVER_REPLAY_MAX_COLS] =
+        deadlock_entry.cells;
 
     static bool ws_static[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
     static uint8_t prefix_blk_h[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS + 1];
@@ -6317,21 +6468,25 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 return false;
             }
 
-            SimpleVector<point> walk_obstacles;
-            for (int oi = 0; oi < other_boxes.size; ++oi) {
-                walk_obstacles.push_back(other_boxes[oi]);
-            }
-            walk_obstacles.push_back(sim_box);
-            SimpleVector<point> walk = bfs_path(sim_player, push_pos, walk_obstacles);
-            if (walk.empty()) return false;
+            if (!(sim_player == push_pos)) {
+                SimpleVector<point> walk_obstacles;
+                for (int oi = 0; oi < other_boxes.size; ++oi) {
+                    walk_obstacles.push_back(other_boxes[oi]);
+                }
+                walk_obstacles.push_back(sim_box);
+                SimpleVector<point> walk =
+                    bfs_path(sim_player, push_pos, walk_obstacles,
+                             -1, false, layout_epoch);
+                if (walk.empty()) return false;
 
-            for (int wi = 1; wi < walk.size; ++wi) {
-                Action mv;
-                mv.type = ActionType::MOVE;
-                mv.pos = walk[wi];
-                mv.box_char = 0;
-                mv.player_to = point();
-                actions.push_back(mv);
+                for (int wi = 1; wi < walk.size; ++wi) {
+                    Action mv;
+                    mv.type = ActionType::MOVE;
+                    mv.pos = walk[wi];
+                    mv.box_char = 0;
+                    mv.player_to = point();
+                    actions.push_back(mv);
+                }
             }
 
             Action push;
@@ -6412,21 +6567,25 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 return false;
             }
 
-            SimpleVector<point> walk_obstacles;
-            for (int oi = 0; oi < other_boxes.size; ++oi) {
-                walk_obstacles.push_back(other_boxes[oi]);
-            }
-            walk_obstacles.push_back(sim_box);
-            SimpleVector<point> walk = bfs_path(sim_player, push_pos, walk_obstacles);
-            if (walk.empty()) return false;
+            if (!(sim_player == push_pos)) {
+                SimpleVector<point> walk_obstacles;
+                for (int oi = 0; oi < other_boxes.size; ++oi) {
+                    walk_obstacles.push_back(other_boxes[oi]);
+                }
+                walk_obstacles.push_back(sim_box);
+                SimpleVector<point> walk =
+                    bfs_path(sim_player, push_pos, walk_obstacles,
+                             -1, false, layout_epoch);
+                if (walk.empty()) return false;
 
-            for (int wi = 1; wi < walk.size; ++wi) {
-                Action mv;
-                mv.type = ActionType::MOVE;
-                mv.pos = walk[wi];
-                mv.box_char = 0;
-                mv.player_to = point();
-                actions.push_back(mv);
+                for (int wi = 1; wi < walk.size; ++wi) {
+                    Action mv;
+                    mv.type = ActionType::MOVE;
+                    mv.pos = walk[wi];
+                    mv.box_char = 0;
+                    mv.player_to = point();
+                    actions.push_back(mv);
+                }
             }
 
             Action push;
@@ -6478,6 +6637,26 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         return cand_a;
     };
 
+    setup_timer.stop();
+    SubtaskResult direct_search_incumbent =
+        {false, 0, -1, point(), SimpleVector<Action>(0), point()};
+    int direct_search_vehicle_bound = CLASSIC_INF_COST;
+    if (!s_subtask_reachability_only && !is_bomb_task &&
+        s_enable_subtask_direct_l_rewrite && use_vehicle_route_cost) {
+        SemanticPerfTimer direct_timer(SEMANTIC_PERF_SUBTASK_DIRECT);
+        if (start_pos.x == target_pos.x || start_pos.y == target_pos.y) {
+            build_direct_axis_candidate(&direct_search_incumbent);
+        } else {
+            direct_search_incumbent = choose_direct_l_candidate();
+        }
+        if (direct_search_incumbent.success) {
+            direct_search_vehicle_bound = score_vehicle_grid_distance(
+                direct_search_incumbent.path);
+            direct_timer.add_work(
+                (uint32_t)direct_search_incumbent.path.size);
+        }
+    }
+
     /* ------------------------------------------------------------------
      * C-2: 闁告凹鍨拌ぐ鍌炲礄閼恒儲娈堕柛妤€娲ㄦ鍥灳閺傝　鍋撻弨鏈紃get 闁告瑥绉???BFS 闂侇剙鐏濋。楣冩焼?box 閻犵儤绻勯‖鍥╂偘?
      *   闁告鍠庨悿鍕偝鐢喚绐梙euristic() = Manhattan闁挎稑鑻顔界鎼淬垺绠???闁哄牆顦靛〒鐑芥儍閸曨偅鍕鹃柛銉﹀劤娴滃憡鎷呮惔顖滅闁圭鏅涚槐鍫曟煂韫囨挶浜?
@@ -6491,11 +6670,16 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
      *         BFS N 婵炲棌妲勭槐婵堢磽閹惧磭鎽犻柛姘凹缁孩锛冮弽顭戝仹 BFS闁挎稑鑻幃妤冪磼?O(rows閼寸牚ols) 闁归鏌夌粈澶愬Υ?
      * ------------------------------------------------------------------ */
     static int16_t goal_dist_tbl[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
+    const int16_t (*goal_dist)[SOLVER_REPLAY_MAX_COLS] = goal_dist_tbl;
+    SemanticPerfTimer goal_distance_timer(SEMANTIC_PERF_GOAL_DISTANCE);
 
 #ifdef CLASSIC_BFS_CACHE
-    if (s_goal_distance_cache.lookup(target_pos.x, target_pos.y,
-                                     rows, cols, wall_grid, goal_dist_tbl)) {
-        // Exact geometry hit; committed planning state is intentionally absent.
+    const int16_t (*cached_goal_dist)[SOLVER_REPLAY_MAX_COLS] =
+        s_goal_distance_cache.lookup_view(target_pos.x, target_pos.y,
+                                          rows, cols, wall_grid);
+    if (cached_goal_dist) {
+        goal_dist = cached_goal_dist;
+        goal_distance_timer.record_cache_hit();
     } else
 #endif
     {
@@ -6503,27 +6687,40 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             for (int ci = 0; ci < cols && ci < SOLVER_REPLAY_MAX_COLS; ++ci)
                 goal_dist_tbl[ri][ci] = -1;
         {
-            SimpleQueue<point> gq;
+            uint8_t goal_queue[
+                SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS];
+            int goal_head = 0;
+            int goal_tail = 0;
             if (target_pos.x >= 0 && target_pos.x < SOLVER_REPLAY_MAX_ROWS &&
                 target_pos.y >= 0 && target_pos.y < SOLVER_REPLAY_MAX_COLS &&
                 target_pos.x < rows && target_pos.y < cols) {
                 goal_dist_tbl[target_pos.x][target_pos.y] = 0;
-                gq.push(target_pos);
+                goal_queue[goal_tail++] =
+                    (uint8_t)(((uint8_t)target_pos.x << 4) |
+                              (uint8_t)target_pos.y);
             }
             const int g_dr[4] = {-1, 1, 0, 0};
             const int g_dc[4] = {0, 0, -1, 1};
-            while (!gq.empty()) {
-                point cp = gq.front(); gq.pop();
+            while (goal_head < goal_tail) {
+                goal_distance_timer.add_work();
+                const uint8_t cell = goal_queue[goal_head++];
+                const int current_row = cell >> 4;
+                const int current_col = cell & 0x0F;
                 for (int d = 0; d < 4; ++d) {
-                    point np(cp.x + g_dr[d], cp.y + g_dc[d]);
-                    if (np.x < 0 || np.y < 0) continue;
-                    if (np.x >= rows || np.y >= cols) continue;
-                    if (np.x >= SOLVER_REPLAY_MAX_ROWS || np.y >= SOLVER_REPLAY_MAX_COLS) continue;
-                    if (wall_grid[np.x][np.y]) continue;
+                    const int next_row = current_row + g_dr[d];
+                    const int next_col = current_col + g_dc[d];
+                    if (next_row < 0 || next_col < 0) continue;
+                    if (next_row >= rows || next_col >= cols) continue;
+                    if (next_row >= SOLVER_REPLAY_MAX_ROWS ||
+                        next_col >= SOLVER_REPLAY_MAX_COLS) continue;
+                    if (wall_grid[next_row][next_col]) continue;
                     // 缂佺虎鍨???BFS闁挎稒鐭粭澶愬炊閻愯桨缂夌紒鐘插船閻℃瑩鏁嶇仦鐓庘枏缂傚倹鎸搁悺銊︾▔鎼达綆鍞稿ù锝呯Ф閻ゅ棝寮悩鎻掑綘
-                    if (goal_dist_tbl[np.x][np.y] != -1) continue;
-                    goal_dist_tbl[np.x][np.y] = (int16_t)(goal_dist_tbl[cp.x][cp.y] + 1);
-                    gq.push(np);
+                    if (goal_dist_tbl[next_row][next_col] != -1) continue;
+                    goal_dist_tbl[next_row][next_col] =
+                        (int16_t)(goal_dist_tbl[current_row][current_col] + 1);
+                    goal_queue[goal_tail++] =
+                        (uint8_t)(((uint8_t)next_row << 4) |
+                                  (uint8_t)next_col);
                 }
             }
         }
@@ -6532,12 +6729,13 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                                     rows, cols, wall_grid, goal_dist_tbl);
 #endif
     }
+    goal_distance_timer.stop();
 
     #define GOAL_H(bp)  \
         (((bp).x >= 0 && (bp).x < SOLVER_REPLAY_MAX_ROWS && \
           (bp).y >= 0 && (bp).y < SOLVER_REPLAY_MAX_COLS && \
-          goal_dist_tbl[(bp).x][(bp).y] >= 0) \
-            ? (int)goal_dist_tbl[(bp).x][(bp).y] \
+          goal_dist[(bp).x][(bp).y] >= 0) \
+            ? (int)goal_dist[(bp).x][(bp).y] \
             : (solver_fast_abs((bp).x - target_pos.x) + \
                solver_fast_abs((bp).y - target_pos.y)))
 
@@ -6697,25 +6895,50 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     }
     static uint8_t player_neighbor_code
         [SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS][4];
+    static bool player_neighbor_cache_valid = false;
+    static uint32_t player_neighbor_cache_layout = 0u;
+    static uint8_t player_neighbor_cache_obstacle_count = 0u;
+    static uint16_t player_neighbor_cache_obstacles[MAX_BOXES * 2];
     const int player_neighbor_dr[4] = {-1, 1, 0, 0};
     const int player_neighbor_dc[4] = {0, 0, -1, 1};
-    for (int r = 0; r < SOLVER_REPLAY_MAX_ROWS; ++r) {
-        for (int c = 0; c < SOLVER_REPLAY_MAX_COLS; ++c) {
-            for (int d = 0; d < 4; ++d) {
-                int next_r = r + player_neighbor_dr[d];
-                int next_c = c + player_neighbor_dc[d];
-                uint8_t code = 0xFFu;
-                if (r < rows && c < cols &&
-                    next_r >= 0 && next_r < rows &&
-                    next_c >= 0 && next_c < cols &&
-                    !wall_grid[next_r][next_c] &&
-                    !player_obs_grid[next_r][next_c]) {
-                    code = (uint8_t)(((uint8_t)next_r << 4) |
-                                     (uint8_t)next_c);
-                }
-                player_neighbor_code[r][c][d] = code;
+    bool player_neighbor_cache_hit =
+        player_neighbor_cache_valid &&
+        player_neighbor_cache_layout == layout_epoch &&
+        player_neighbor_cache_obstacle_count == obstacle_code_count;
+    if (player_neighbor_cache_hit) {
+        for (int i = 0; i < obstacle_code_count; ++i) {
+            if (player_neighbor_cache_obstacles[i] != obstacle_codes[i]) {
+                player_neighbor_cache_hit = false;
+                break;
             }
         }
+    }
+    if (!player_neighbor_cache_hit) {
+        for (int r = 0; r < SOLVER_REPLAY_MAX_ROWS; ++r) {
+            for (int c = 0; c < SOLVER_REPLAY_MAX_COLS; ++c) {
+                for (int d = 0; d < 4; ++d) {
+                    int next_r = r + player_neighbor_dr[d];
+                    int next_c = c + player_neighbor_dc[d];
+                    uint8_t code = 0xFFu;
+                    if (r < rows && c < cols &&
+                        next_r >= 0 && next_r < rows &&
+                        next_c >= 0 && next_c < cols &&
+                        !wall_grid[next_r][next_c] &&
+                        !player_obs_grid[next_r][next_c]) {
+                        code = (uint8_t)(((uint8_t)next_r << 4) |
+                                         (uint8_t)next_c);
+                    }
+                    player_neighbor_code[r][c][d] = code;
+                }
+            }
+        }
+        player_neighbor_cache_layout = layout_epoch;
+        player_neighbor_cache_obstacle_count =
+            (uint8_t)obstacle_code_count;
+        for (int i = 0; i < obstacle_code_count; ++i) {
+            player_neighbor_cache_obstacles[i] = obstacle_codes[i];
+        }
+        player_neighbor_cache_valid = true;
     }
 
 
@@ -6764,7 +6987,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     }
                     segment_obstacles_scratch.push_back(sim_box);
                     SimpleVector<point> walk =
-                        bfs_path(sim_player, push_pos, segment_obstacles_scratch);
+                        bfs_path(sim_player, push_pos,
+                                 segment_obstacles_scratch,
+                                 -1, false, layout_epoch);
                     if (walk.empty()) return false;
                     for (int wi = 1; wi < walk.size; ++wi) {
                         Action move;
@@ -6894,7 +7119,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     };
 
     auto try_alternating_tail_rewrite = [&](const SubtaskResult& original,
-                                            SubtaskResult* out) -> bool {
+                                             const BoxRouteCost* original_route_cost,
+                                             SubtaskResult* out) -> bool {
         if (!out || is_bomb_task || !original.success) return false;
 
         int seg_dirs[16];
@@ -6940,21 +7166,28 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         if (!build_segment_push_candidate(new_dirs, new_lens, 3, &candidate)) return false;
 
         int original_turns = use_vehicle_route_cost
-                           ? score_vehicle_turns(original.path)
+                           ? (original_route_cost
+                                  ? original_route_cost->direction_changes
+                                  : score_vehicle_turns(original.path))
                            : count_action_push_turns(original.path);
         int candidate_turns = use_vehicle_route_cost
                             ? score_vehicle_turns(candidate.path)
                             : count_action_push_turns(candidate.path);
         int original_score = use_vehicle_route_cost
-                           ? score_vehicle_grid_distance(original.path)
+                           ? (original_route_cost
+                                  ? original_route_cost->car_grid_distance
+                                  : score_vehicle_grid_distance(original.path))
                            : score_subtask_result(original);
         int candidate_score = use_vehicle_route_cost
                             ? score_vehicle_grid_distance(candidate.path)
                             : score_subtask_result(candidate);
         if (use_vehicle_route_cost) {
+            const BoxRouteCost incumbent_cost = original_route_cost
+                ? *original_route_cost
+                : executable_box_route_cost(original.path);
             if (!box_route_cost_is_better(
                     executable_box_route_cost(candidate.path),
-                    executable_box_route_cost(original.path))) {
+                    incumbent_cost)) {
                 return false;
             }
         } else {
@@ -6976,39 +7209,50 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             store_subtask_reachability_cache(true);
             return result;
         }
+        SemanticPerfTimer finish_timer(SEMANTIC_PERF_SUBTASK_FINISH);
         SimpleVector<Action> full = reconstruct_path(node_pool, node_pool_size,
                                                      action_pool, action_pool_size,
                                                      leaf_idx);
         SubtaskResult result = {true, box_char, -1, leaf.b_pos, full, leaf.p_pos};
 
+        BoxRouteCost result_route_cost = {0, 0, 0};
+        if (use_vehicle_route_cost) {
+            result_route_cost = executable_box_route_cost(result.path);
+        }
         int result_turns = use_vehicle_route_cost
-                         ? score_vehicle_turns(result.path)
+                         ? result_route_cost.direction_changes
                          : count_action_push_turns(result.path);
         if (!is_bomb_task &&
             s_enable_subtask_direct_l_rewrite &&
             (start_pos.x == target_pos.x || start_pos.y == target_pos.y)) {
-            SubtaskResult direct_axis =
-                {false, 0, -1, point(), SimpleVector<Action>(0), point()};
-            if (build_direct_axis_candidate(&direct_axis)) {
+            SubtaskResult direct_axis = direct_search_incumbent;
+            if (direct_axis.success ||
+                build_direct_axis_candidate(&direct_axis)) {
+                BoxRouteCost direct_route_cost = {0, 0, 0};
+                if (use_vehicle_route_cost) {
+                    direct_route_cost =
+                        executable_box_route_cost(direct_axis.path);
+                }
                 int direct_score = use_vehicle_route_cost
-                                 ? score_vehicle_grid_distance(direct_axis.path)
+                                 ? direct_route_cost.car_grid_distance
                                  : score_subtask_result(direct_axis);
                 int result_score = use_vehicle_route_cost
-                                 ? score_vehicle_grid_distance(result.path)
+                                 ? result_route_cost.car_grid_distance
                                  : score_subtask_result(result);
                 int direct_turns = use_vehicle_route_cost
-                                 ? score_vehicle_turns(direct_axis.path)
+                                 ? direct_route_cost.direction_changes
                                  : count_action_push_turns(direct_axis.path);
                 const bool direct_is_better = use_vehicle_route_cost
                     ? box_route_cost_is_better(
-                        executable_box_route_cost(direct_axis.path),
-                        executable_box_route_cost(result.path))
+                        direct_route_cost,
+                        result_route_cost)
                     : (direct_score < result_score ||
                        (direct_score == result_score &&
                         direct_turns < result_turns));
                 if (direct_is_better) {
                     result = direct_axis;
                     result_turns = direct_turns;
+                    result_route_cost = direct_route_cost;
                 }
             }
         }
@@ -7016,27 +7260,35 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             s_enable_subtask_direct_l_rewrite &&
             start_pos.x != target_pos.x &&
             start_pos.y != target_pos.y) {
-            SubtaskResult direct_l = choose_direct_l_candidate();
+            SubtaskResult direct_l = direct_search_incumbent.success
+                ? direct_search_incumbent
+                : choose_direct_l_candidate();
             if (direct_l.success) {
+                BoxRouteCost direct_route_cost = {0, 0, 0};
+                if (use_vehicle_route_cost) {
+                    direct_route_cost =
+                        executable_box_route_cost(direct_l.path);
+                }
                 int direct_score = use_vehicle_route_cost
-                                 ? score_vehicle_grid_distance(direct_l.path)
+                                 ? direct_route_cost.car_grid_distance
                                  : score_subtask_result(direct_l);
                 int result_score = use_vehicle_route_cost
-                                 ? score_vehicle_grid_distance(result.path)
+                                 ? result_route_cost.car_grid_distance
                                  : score_subtask_result(result);
                 int direct_turns = use_vehicle_route_cost
-                                 ? score_vehicle_turns(direct_l.path)
+                                 ? direct_route_cost.direction_changes
                                  : count_action_push_turns(direct_l.path);
                 const bool direct_is_better = use_vehicle_route_cost
                     ? box_route_cost_is_better(
-                        executable_box_route_cost(direct_l.path),
-                        executable_box_route_cost(result.path))
+                        direct_route_cost,
+                        result_route_cost)
                     : (direct_score < result_score ||
                        (direct_score == result_score &&
                         direct_turns < result_turns));
                 if (direct_is_better) {
                     result = direct_l;
                     result_turns = direct_turns;
+                    result_route_cost = direct_route_cost;
                 }
             }
         }
@@ -7046,28 +7298,34 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             start_pos.y != target_pos.y &&
             result_turns > 1) {
             int result_score = use_vehicle_route_cost
-                             ? score_vehicle_grid_distance(result.path)
+                             ? result_route_cost.car_grid_distance
                              : score_box_subtask_result(result, start_pos, target_pos);
             SubtaskResult monotone3 =
                 choose_monotone_three_segment_candidate(result_score,
                                                          result_turns);
             if (monotone3.success) {
+                BoxRouteCost monotone_route_cost = {0, 0, 0};
+                if (use_vehicle_route_cost) {
+                    monotone_route_cost =
+                        executable_box_route_cost(monotone3.path);
+                }
                 int monotone_score = use_vehicle_route_cost
-                                   ? score_vehicle_grid_distance(monotone3.path)
+                                   ? monotone_route_cost.car_grid_distance
                                    : score_box_subtask_result(monotone3, start_pos, target_pos);
                 int monotone_turns = use_vehicle_route_cost
-                                   ? score_vehicle_turns(monotone3.path)
+                                   ? monotone_route_cost.direction_changes
                                    : count_action_push_turns(monotone3.path);
                 const bool monotone_is_better = use_vehicle_route_cost
                     ? box_route_cost_is_better(
-                        executable_box_route_cost(monotone3.path),
-                        executable_box_route_cost(result.path))
+                        monotone_route_cost,
+                        result_route_cost)
                     : (monotone_score < result_score ||
                        (monotone_score == result_score &&
                         monotone_turns < result_turns));
                 if (monotone_is_better) {
                     result = monotone3;
                     result_turns = monotone_turns;
+                    result_route_cost = monotone_route_cost;
                 }
             }
         }
@@ -7076,7 +7334,10 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             result_turns > 1) {
             SubtaskResult rewritten =
                 {false, 0, -1, point(), SimpleVector<Action>(0), point()};
-            if (try_alternating_tail_rewrite(result, &rewritten)) {
+            if (try_alternating_tail_rewrite(
+                    result,
+                    use_vehicle_route_cost ? &result_route_cost : NULL,
+                    &rewritten)) {
                 result = rewritten;
             }
         }
@@ -7169,6 +7430,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
 
     while (open_list_size > 0) {
         iterations++;
+        perf_timer.add_work();
 
         OpenEntry current_open = open_pop();
         int curr_idx = current_open.node_idx;
@@ -7228,6 +7490,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         uint8_t box_code =
             (uint8_t)(((uint8_t)curr.b_pos.x << 4) |
                       (uint8_t)curr.b_pos.y);
+        {
+        SemanticPerfTimer player_flood_timer(
+            SEMANTIC_PERF_SUBTASK_PLAYER_FLOOD);
         ReachBoxComponentCache* reach_box_cache = NULL;
         bool reach_component_hit = false;
         if (s_subtask_reachability_only && reach_environment_cache) {
@@ -7257,6 +7522,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 component.expanded_search_version =
                     reach_component_search_version;
                 reach_component_hit = true;
+                player_flood_timer.record_cache_hit();
                 break;
             }
             if (reach_component_hit &&
@@ -7271,8 +7537,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             const int bfs_dr[4] = {-1, 1, 0, 0};
             const int bfs_dc[4] = {0, 0, -1, 1};
 #if SOLVER_BFS_EARLY_EXIT
-            static bool push_target_grid[SOLVER_REPLAY_MAX_ROWS][SOLVER_REPLAY_MAX_COLS];
-            uint8_t early_targets[4];
+            uint32_t push_target_bits[6] = {0, 0, 0, 0, 0, 0};
             int targets_needed = 0;
             int targets_found = 0;
             for (int d = 0; d < 4; ++d) {
@@ -7282,10 +7547,15 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     push_c < 0 || push_c >= cols) continue;
                 if (wall_grid[push_r][push_c]) continue;
                 if (player_obs_grid[push_r][push_c]) continue;
-                if (push_target_grid[push_r][push_c]) continue;
-                push_target_grid[push_r][push_c] = true;
-                early_targets[targets_needed++] =
+                const uint8_t target_code =
                     (uint8_t)(((uint8_t)push_r << 4) | (uint8_t)push_c);
+                const uint32_t target_bit =
+                    1u << (target_code & 31);
+                uint32_t* target_word =
+                    &push_target_bits[target_code >> 5];
+                if ((*target_word & target_bit) != 0u) continue;
+                *target_word |= target_bit;
+                ++targets_needed;
             }
 #endif
             if (curr.p_pos.x >= 0 && curr.p_pos.x < SOLVER_REPLAY_MAX_ROWS &&
@@ -7297,7 +7567,10 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 player_seen[player_code >> 5] |= 1u << (player_code & 31);
                 bfs_buf[q_tail++] = player_code;
 #if SOLVER_BFS_EARLY_EXIT
-                if (push_target_grid[curr.p_pos.x][curr.p_pos.y]) ++targets_found;
+                if ((push_target_bits[player_code >> 5] &
+                     (1u << (player_code & 31))) != 0u) {
+                    ++targets_found;
+                }
 #endif
             }
             while (q_head < q_tail) {
@@ -7320,22 +7593,16 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                         bfs_buf[q_tail++] = next_code;
                     }
 #if SOLVER_BFS_EARLY_EXIT
-                    int next_r = next_code >> 4;
-                    int next_c = next_code & 0x0F;
-                    if (push_target_grid[next_r][next_c]) ++targets_found;
+                    if ((push_target_bits[next_code >> 5] & next_bit) != 0u) {
+                        ++targets_found;
+                    }
 #endif
                 }
 #if SOLVER_BFS_EARLY_EXIT
                 if (targets_needed > 0 && targets_found >= targets_needed) break;
 #endif
             }
-#if SOLVER_BFS_EARLY_EXIT
-            for (int d = 0; d < targets_needed; ++d) {
-                int target_r = early_targets[d] >> 4;
-                int target_c = early_targets[d] & 0x0F;
-                push_target_grid[target_r][target_c] = false;
-            }
-#endif
+            player_flood_timer.add_work((uint32_t)q_head);
         }
         if (s_subtask_reachability_only && !reach_component_hit &&
             reach_box_cache && reach_box_cache->count < 4u) {
@@ -7346,6 +7613,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             }
             component.expanded_search_version =
                 reach_component_search_version;
+        }
         }
 
         // Expand Pushes
@@ -7358,6 +7626,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         int h_after[4] = {9999, 9999, 9999, 9999};
         int dir_order[4] = {0, 1, 2, 3};
         if (!s_subtask_reachability_only) {
+        SemanticPerfTimer order_timer(
+            SEMANTIC_PERF_SUBTASK_DIRECTION_ORDER);
         for (int d = 0; d < 4; ++d) {
             point nb(curr.b_pos.x + dr[d], curr.b_pos.y + dc[d]);
             point pp(curr.b_pos.x - dr[d], curr.b_pos.y - dc[d]);
@@ -7373,7 +7643,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 h_after[d] = h_val * SUBTASK_DIR_H_WEIGHT + aligned;
             }
 
-            int m1 = box_mobility_grid[nb.x][nb.y][d ^ 1];
+            int m1 = box_mobility_at(nb.x, nb.y, d ^ 1);
             if (m1 == 0) { mobility[d] = 0; continue; }
 
             point nb2(nb.x + dr[d], nb.y + dc[d]);
@@ -7383,7 +7653,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             if (wall_grid[nb2.x][nb2.y]) {
                 mobility[d] = m1; continue;
             }
-            int m2 = box_mobility_grid[nb2.x][nb2.y][d ^ 1];
+            int m2 = box_mobility_at(nb2.x, nb2.y, d ^ 1);
             mobility[d] = m1 < m2 ? m1 : m2;
         }
 
@@ -7537,6 +7807,15 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     (min_next_g > prev_g ||
                      (min_next_g == prev_g && min_next_turns >= prev_turns))) {
                 } else {
+                const int min_next_f = min_next_g + GOAL_H(next_box);
+                if (subtask_direct_bound_exhausted(
+                        min_next_f,
+                        direct_search_vehicle_bound,
+                        use_vehicle_route_cost)) {
+                    continue;
+                }
+                SemanticPerfTimer path_timer(
+                    SEMANTIC_PERF_SUBTASK_PLAYER_PATH);
                 uint8_t p_code =
                     (uint8_t)(((uint8_t)push_pos.x << 4) | (uint8_t)push_pos.y);
                 uint8_t start_code =
@@ -7566,6 +7845,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                                                  256,
                                                  curr.b_pos);
                     }
+                    path_timer.add_work(
+                        (uint32_t)g_subtask_p_path_size);
                 }
                 }
                 }
@@ -7628,6 +7909,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     continue;
                 }
                 // 闁哄牆顦伴弲銉╁箳閵娧屽敻
+                SemanticPerfTimer transition_timer(
+                    SEMANTIC_PERF_SUBTASK_TRANSITION);
                 StateNode next_node;
                 int walk_steps = walk_grid_steps;
                 int walk_turns = count_grid_path_turns(g_subtask_p_path_buf,
@@ -7714,6 +7997,12 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 next_node.h = GOAL_H(next_box) *
                               (use_vehicle_route_cost ? 1 : PLAN_COST_PUSH_STEP);
                 next_node.f = next_node.g + next_node.h;
+                if (subtask_direct_bound_exhausted(
+                        next_node.f,
+                        direct_search_vehicle_bound,
+                        use_vehicle_route_cost)) {
+                    continue;
+                }
                 next_node.parent = curr_idx;
                 int actions_needed = g_subtask_p_path_size + 2;
                 if (action_pool_size + actions_needed > SUBTASK_ACTION_POOL_CAP ||
@@ -7828,7 +8117,9 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
                                              point end,
                                              const SimpleVector<point>& obstacles,
                                              int initial_dir,
-                                             bool price_turns_as_steps)) {
+                                             bool price_turns_as_steps,
+                                             uint32_t known_layout_epoch)) {
+    SemanticPerfTimer perf_timer(SEMANTIC_PERF_BFS_PATH);
     if (start.x < 0 || start.y < 0 || end.x < 0 || end.y < 0) {
         return SimpleVector<point>(0);
     }
@@ -7883,8 +8174,9 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
         s_bfs_path_cache_buckets_initialized = true;
     }
 
-    const uint32_t layout_epoch =
-        solver_cache_sync_layout(rows, cols, grid);
+    const uint32_t layout_epoch = known_layout_epoch != 0u
+        ? known_layout_epoch
+        : solver_cache_sync_layout(rows, cols, grid);
     uint32_t path_hash = 2166136261u;
     auto mix_u32 = [&](uint32_t v) {
         path_hash ^= v;
@@ -7901,11 +8193,7 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
     mix_point(end);
     mix_u32((uint32_t)(normalized_initial_dir + 1));
     mix_u32(price_turns_as_steps ? 1u : 0u);
-    for (int r = 0; r < rows; ++r) {
-        for (int c = 0; c < cols; ++c) {
-            mix_u32((uint32_t)(uint8_t)grid[r][c]);
-        }
-    }
+    mix_u32(layout_epoch);
     mix_u32((uint32_t)obstacles.size);
     for (int i = 0; i < obstacles.size; ++i) {
         mix_point(obstacles[i]);
@@ -7966,6 +8254,7 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
          ++traversed) {
         const BfsPathCacheEntry& e = s_bfs_path_cache[cache_index];
         if (bfs_path_cache_matches(e)) {
+            perf_timer.record_cache_hit();
             return e.path;
         }
         cache_index = e.bucket_next;
@@ -8049,8 +8338,12 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
     const int dc[4] = {0, 0, -1, 1};
 
     struct BfsOpenState {
-        point p;
+        uint8_t row;
+        uint8_t col;
         int8_t dir;
+        uint8_t reserved;
+        int16_t steps;
+        int16_t turns;
     };
     static BfsOpenState open_states[32 * 32 * 5];
     static int16_t open_pos[32][32][5];
@@ -8067,31 +8360,33 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
     auto open_state_better = [&](const BfsOpenState& a,
                                  const BfsOpenState& b)
         __attribute__((always_inline)) -> bool {
-        int sa = best_steps[a.p.x][a.p.y][a.dir];
-        int sb = best_steps[b.p.x][b.p.y][b.dir];
-        int ta = best_turns[a.p.x][a.p.y][a.dir];
-        int tb = best_turns[b.p.x][b.p.y][b.dir];
+        int sa = a.steps;
+        int sb = b.steps;
+        int ta = a.turns;
+        int tb = b.turns;
         const int ca = price_turns_as_steps ? sa + ta : sa;
         const int cb = price_turns_as_steps ? sb + tb : sb;
-        return route_distance_better(ca, ta, a.p.x * 32 + a.p.y, a.dir,
-                                     cb, tb, b.p.x * 32 + b.p.y, b.dir);
+        return route_distance_better(ca, ta, a.row * 32 + a.col, a.dir,
+                                     cb, tb, b.row * 32 + b.col, b.dir);
     };
 
     auto open_swap = [&](int a, int b) __attribute__((always_inline)) {
         BfsOpenState tmp = open_states[a];
         open_states[a] = open_states[b];
         open_states[b] = tmp;
-        open_pos[open_states[a].p.x][open_states[a].p.y][open_states[a].dir] = (int16_t)a;
-        open_pos[open_states[b].p.x][open_states[b].p.y][open_states[b].dir] = (int16_t)b;
+        open_pos[open_states[a].row][open_states[a].col][open_states[a].dir] = (int16_t)a;
+        open_pos[open_states[b].row][open_states[b].col][open_states[b].dir] = (int16_t)b;
     };
     auto open_push_or_decrease = [&](const BfsOpenState& state)
         __attribute__((always_inline)) {
-        int idx = open_pos[state.p.x][state.p.y][state.dir];
+        int idx = open_pos[state.row][state.col][state.dir];
         if (idx < 0) {
             if (open_count >= (int)(sizeof(open_states) / sizeof(open_states[0]))) return;
             idx = open_count++;
             open_states[idx] = state;
-            open_pos[state.p.x][state.p.y][state.dir] = (int16_t)idx;
+            open_pos[state.row][state.col][state.dir] = (int16_t)idx;
+        } else {
+            open_states[idx] = state;
         }
         while (idx > 0) {
             int parent_idx = (idx - 1) / 2;
@@ -8102,11 +8397,11 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
     };
     auto open_pop = [&]() __attribute__((always_inline)) -> BfsOpenState {
         BfsOpenState out = open_states[0];
-        open_pos[out.p.x][out.p.y][out.dir] = -1;
+        open_pos[out.row][out.col][out.dir] = -1;
         --open_count;
         if (open_count > 0) {
             open_states[0] = open_states[open_count];
-            open_pos[open_states[0].p.x][open_states[0].p.y][open_states[0].dir] = 0;
+            open_pos[open_states[0].row][open_states[0].col][open_states[0].dir] = 0;
             int idx = 0;
             while (true) {
                 int left = idx * 2 + 1;
@@ -8128,11 +8423,13 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
         return out;
     };
 
-    open_push_or_decrease({start, (int8_t)start_dir});
+    open_push_or_decrease({(uint8_t)start.x, (uint8_t)start.y,
+                           (int8_t)start_dir, 0u, 0, 0});
 
     while (open_count > 0) {
+        perf_timer.add_work();
         BfsOpenState state = open_pop();
-        point curr = state.p;
+        point curr(state.row, state.col);
         int curr_dir = state.dir;
         if (closed[curr.x][curr.y][curr_dir]) continue;
         int curr_steps = best_steps[curr.x][curr.y][curr_dir];
@@ -8180,7 +8477,10 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
             best_turns[next.x][next.y][d] = next_turns;
             parent[next.x][next.y][d] = curr;
             parent_dir[next.x][next.y][d] = (int8_t)curr_dir;
-            open_push_or_decrease({next, (int8_t)d});
+            open_push_or_decrease({(uint8_t)next.x, (uint8_t)next.y,
+                                   (int8_t)d, 0u,
+                                   (int16_t)next_steps,
+                                   (int16_t)next_turns});
         }
     }
 
@@ -9010,6 +9310,7 @@ bool SemanticSolver::semantic_has_unverified_objects() const {
 }
 
 bool SemanticSolver::plan_next_semantic_observation(ObservationPlan* plan) {
+    SemanticPerfTimer perf_timer(SEMANTIC_PERF_OBSERVATION_PLAN);
     if (!plan) return false;
 
     ObservationPlan best_plan;
@@ -10923,6 +11224,7 @@ int SemanticSolver::estimate_remaining_assignment_cost(const SimpleVector<int>& 
 int SemanticSolver::estimate_phase2_sequence_cost(const SimpleVector<int>& pending_tasks,
                                                   int depth_limit,
                                                   int* best_next_map_idx) {
+    SemanticPerfTimer perf_timer(SEMANTIC_PERF_PHASE2_SEQUENCE);
     if (best_next_map_idx) *best_next_map_idx = -1;
     if (pending_tasks.empty()) return 0;
     if (depth_limit <= 0) {
@@ -11146,6 +11448,7 @@ int SemanticSolver::estimate_phase2_sequence_cost(const SimpleVector<int>& pendi
          ++traversed) {
         const Phase2SequenceMemoEntry& e = s_phase2_sequence_memo[memo_index];
         if (sequence_memo_matches(e)) {
+            perf_timer.record_cache_hit();
             if (best_next_map_idx) *best_next_map_idx = e.best_next;
             return e.cost;
         }
@@ -11992,6 +12295,7 @@ bool SemanticSolver::select_phase2_box_task(const SimpleVector<int>& pending_tas
                                             Task* selected,
                                             SubtaskResult* selected_result,
                                             int* selected_total_vehicle_distance) {
+    SemanticPerfTimer perf_timer(SEMANTIC_PERF_PHASE2_BOX_SELECT);
     if (!selected || !selected_result) return false;
     if (selected_total_vehicle_distance) {
         *selected_total_vehicle_distance = CLASSIC_INF_COST;
@@ -12220,6 +12524,7 @@ bool SemanticSolver::select_phase2_ready_action(
     const SimpleVector<int>& pending_tasks,
     const SimpleVector<Task>& tasks,
     Phase2ReadyAction* selected) {
+    SemanticPerfTimer perf_timer(SEMANTIC_PERF_PHASE2_SELECT);
     if (!selected) return false;
     *selected = Phase2ReadyAction();
 
@@ -13196,6 +13501,7 @@ bool SemanticSolver::truncate_to_common_push_prefix(
 bool SemanticSolver::semantic_select_uncertain_box_prefix(
     int max_vehicle_distance,
     UncertainBoxPrefixPlan* selected) {
+    SemanticPerfTimer perf_timer(SEMANTIC_PERF_UNCERTAIN_PREFIX);
     if (!selected) return false;
     *selected = UncertainBoxPrefixPlan();
 #if !ENABLE_SEMANTIC_UNCERTAIN_BOX_PREFIX
@@ -14707,6 +15013,7 @@ bool SemanticSolver::select_bomb_route(point required_wall,
                                        const bool* dependency_before_solvable,
                                        const SimpleVector<point>* rejected_walls,
                                        int max_vehicle_distance) {
+    SemanticPerfTimer perf_timer(SEMANTIC_PERF_BOMB_ROUTE_SELECT);
     if (!selected) return false;
     *selected = BombRouteSelection();
     if (bomb_count <= 0 ||
@@ -15468,6 +15775,7 @@ bool SemanticSolver::semantic_preid_augment_match(
 
 SemanticSolver::PreIdReachabilityReport
 SemanticSolver::semantic_preid_evaluate_reachability() {
+    SemanticPerfTimer perf_timer(SEMANTIC_PERF_GRAPH_REACH_REPORT);
     struct GraphReachMemoEntry {
         bool valid;
         uint32_t hash;
@@ -15553,6 +15861,7 @@ SemanticSolver::semantic_preid_evaluate_reachability() {
          ++ci) {
         const GraphReachMemoEntry& e = s_graph_reach_memo[ci];
         if (graph_reach_memo_matches(e)) {
+            perf_timer.record_cache_hit();
             return e.report;
         }
     }
@@ -15665,6 +15974,7 @@ SemanticSolver::semantic_preid_evaluate_reachability() {
 
 SemanticSolver::PreIdReachabilityReport
 SemanticSolver::semantic_preid_evaluate_physical_reachability() {
+    SemanticPerfTimer perf_timer(SEMANTIC_PERF_PHYSICAL_REACH_REPORT);
     struct PhysicalReachMemoEntry {
         bool valid;
         uint32_t hash;
@@ -15766,6 +16076,7 @@ SemanticSolver::semantic_preid_evaluate_physical_reachability() {
          ++ci) {
         const PhysicalReachMemoEntry& e = s_physical_reach_memo[ci];
         if (reach_memo_matches(e)) {
+            perf_timer.record_cache_hit();
             return e.report;
         }
     }
@@ -16727,6 +17038,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
     const int initial_physical_target_any[MAX_TARGETS],
     int max_candidate_cost,
     PreIdBombCandidate* out) {
+    SemanticPerfTimer perf_timer(SEMANTIC_PERF_PREID_CANDIDATE);
     if (!out || bomb_count <= 0) return false;
     PreIdBombCandidate best;
     best.found = false;
@@ -20834,12 +21146,26 @@ void SemanticSolver::solve_impl() {
         PRINT_MSG("Error: Grid not allocated, cannot solve.\n");
         return;
     }
+    s_semantic_perf_enabled = dry_run && debug_stats;
+    s_semantic_perf_profile.reset();
+    if (s_semantic_perf_enabled) {
+        CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+        DWT->CYCCNT = 0u;
+        DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    }
+    bool semantic_perf_summary_printed = false;
     /* 缂佹棏鍨伴崺宀€绮╅婵愬悁闁哄啳娉涢悡渚€鎮欓惂鍝ョ???debug_stats 濞戞挸顑囬弫鎾诲极閸剛绀???
      * 闁烩晜鐗???solve() 闁稿繈鍔庨埢濂稿灳閺傝　鍋撻弬鎸庡創 print_grid闁靛棔宸﹖er 闁哄啨鍎辩换鏃堝Υ娑撶攪VE EXEC 闁瑰灚鎸稿畵鍐Υ?
      * execute_plan_step_by_step 缂佹稑顦版晶宥夊嫉?UART 闁告粌鐭侀鍝ョ不濡も偓缁辨垿鏌ㄩ埀顒勬晬鐏炵瓔鍤犻幖瀛樻煣缂嶆﹢骞嶇€ｎ偄娑???
      * 闁活亜顑呴崺宀勬儍?96s/110s 闂侇叏绲奸柌婊堝礌濞差亝锛熼柕鍡楀€风粭鍛枎閳ヨ尙鐟濋柣顫妽婢ф粓骞掑鍫㈢闁烩晛鐡ㄧ敮瀵告嫚?TOTAL elapsed_ms 闁告鍟胯ぐ鏌ュΥ*/
     uint32_t t_solve_start = total_start_tick;
     uint32_t t_stage_start = t_solve_start;
+    auto print_semantic_profile_once = [&](const char* reason) {
+        if (!s_semantic_perf_enabled || semantic_perf_summary_printed) return;
+        semantic_perf_print_summary(reason);
+        semantic_perf_summary_printed = true;
+        s_semantic_perf_enabled = false;
+    };
     auto print_dry_run_timing = [&](const char* reason) {
         if (!dry_run || !debug_stats) return;
         uint32_t total_ms = (uint32_t)(rt_tick_get() - t_solve_start);
@@ -20850,16 +21176,26 @@ void SemanticSolver::solve_impl() {
                    (unsigned)s_classic_build_ms,
                    (unsigned)s_classic_core_ms,
                    s_classic_core_status);
+        print_semantic_profile_once(reason);
     };
     auto stage_end = [&](const char* stage, const char* state) {
         uint32_t now = rt_tick_get();
-        SDBG_LOG("[STAGE] %s %s dt_ms=%u total_ms=%u mode=%d status=%s\n",
-                   stage ? stage : "?",
-                   state ? state : "done",
-                   (unsigned)(now - t_stage_start),
-                   (unsigned)(now - t_solve_start),
-                   game_mode,
-                   last_action_status);
+        if (s_semantic_perf_enabled) {
+            PERF_LOG("[SPROF] stage=%s state=%s ms=%u total=%u mode=%d\n",
+                     stage ? stage : "?",
+                     state ? state : "done",
+                     (unsigned)(now - t_stage_start),
+                     (unsigned)(now - t_solve_start),
+                     game_mode);
+        } else {
+            SDBG_LOG("[STAGE] %s %s dt_ms=%u total_ms=%u mode=%d status=%s\n",
+                     stage ? stage : "?",
+                     state ? state : "done",
+                     (unsigned)(now - t_stage_start),
+                     (unsigned)(now - t_solve_start),
+                     game_mode,
+                     last_action_status);
+        }
         t_stage_start = now;
     };
     auto stage_done = [&](const char* stage) {
@@ -20867,6 +21203,7 @@ void SemanticSolver::solve_impl() {
     };
     auto stage_abort = [&](const char* stage) {
         stage_end(stage, "abort");
+        print_semantic_profile_once(stage);
     };
 
     // 闂佹彃绉堕悿鍡欌偓娑欏姍閵嗗秶鎷嬮埄鍐╊槯/閻犱讲鍓濋弳鐔兼儍閸曨剚鐣悗娑櫭埀顒傘€嬬槐婵嬫焼閸喖甯冲☉鎾筹攻椤愮厧鈻撶€ｎ剚娈屾鐐插级婢瑰牓寮甸渚囧仹闁哄牜鍋勯悢顒€效閸ャ劉鍋撶紒妯盒撻柛娑橆焾???
