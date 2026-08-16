@@ -1,8 +1,10 @@
 # 编码器硬件变体一键切换方案（1024 线方向编码器 ↔ 4096 线正交编码器）
 
-> **状态**: **已实施**（2026-08-11）。当前选择 `QUAD_4096`：4096 物理线、
-> QTIMER 4x 正交解码、16384 count/rev。M/T 切换边界按实际 count/rev 自动缩放为
-> `T <= 12.8`、`12.8 < FUSE < 76.8`、`M >= 76.8 pulse/5ms`。
+> **状态**: 已实施（2026-08-11）。4 个文件的改动已落地：`project_compile_switches.h` 加
+> `ENCODER_HARDWARE_VARIANT` 总开关 + 派生 `ENCODER_MODE_QUAD`；`motion_model.h` 删本地 `#ifndef`
+> 并 `ENCODER_LINES` 改由变体派生（16384/1024）；`zf_qtimer.c` 首行注入 project_compile_switches.h。
+> 默认保持 `DIR_1024`（零行为变化）。源码级宏流已验证；板级全量编译 + 回归由用户执行。
+> 换 4096 线正交编码器时只需把 `ENCODER_HARDWARE_VARIANT` 改成 `QUAD_4096` 后全量编译同一 v6 target。
 
 ---
 
@@ -89,15 +91,13 @@
 #endif
 ```
 
-### 4.3 `Libraries/seekfree_libraries/common/common.h`（关键修复）
+### 4.3 `Libraries/seekfree_libraries/zf_qtimer.c`（关键修复）
 
-公共底层头在 `fsl_common.h` 前接入项目唯一真源：
+文件**首行**加：
 ```c
 #include "project_compile_switches.h"
 ```
-`zf_qtimer.h` 本来就先 include `common.h`，因此编译 `zf_qtimer.c` 时，其本地
-`#ifndef ENCODER_MODE_QUAD` 兜底不再覆盖项目值，`#if ENCODER_MODE_QUAD`
-会真正选择 `kQTMR_QuadCountMode`。`project_compile_switches.h` 为纯宏自包含，无环风险。
+使 `#if ENCODER_MODE_QUAD`（zf_qtimer.c:162/164）真正决定 `kQTMR_QuadCountMode` vs `kQTMR_PriSrcRiseEdgeSecDir`。因 project_compile_switches.h 为纯宏自包含，无环风险；该文件已有项目改动先例（ENCODER_MODE_QUAD 相关）。
 
 ### 4.4 不改的文件
 
@@ -109,23 +109,18 @@
 
 ## 5. 行为保持门禁（"不得影响现有行为"）
 
-- 当前硬件选择 `QUAD_4096` → `ENCODER_MODE_QUAD=1`、`ENCODER_LINES=16384`；切回
-  `DIR_1024` 时自动恢复 `ENCODER_MODE_QUAD=0`、`ENCODER_LINES=1024`。
-- M/T 阈值由 DIR_1024 基准值乘 `ENCODER_COUNTS_PER_REV / 1024`，两种硬件保持同一物理切换速度。
-- 本次参数数值调整由用户当场明确要求，提交按 `❗EXCEPTION❗` 标记；未代改 PID。
+- 默认 `DIR_1024` → `ENCODER_MODE_QUAD=0`、`ENCODER_LINES=1024`，与现状字节级等价。
+- 删除冗余 `#ifndef`、新增派生宏、zf_qtimer.c 多 include 一个纯宏头，均不改变编译值（QUAD=0 分支与现状一致）。
+- 不改任何 `*_PCT` / `*_CORRECTION` / `POS_KP` / `MAX_*` / f 系数等运行参数——本次只是**结构性编译开关**，属于 AGENTS.md §4 允许范围。
 
 ---
 
 ## 6. 验证
 
-- **源码级**：`zf_qtimer.d` 已确认依赖 `project_compile_switches.h`；`zf_qtimer.o`
-  反汇编确认 `QTMR_StartTimer` 的 counting mode 实参为 `4`，即 `kQTMR_QuadCountMode`。
-- **构建**：ARMCLANG V6.24 全量 Rebuild `nor_sdram_zf_dtcm_v6`，
-  `Code=564948, RO-data=45760, RW-data=1096, ZI-data=8926648`，0 error、0 warning；
-  AXF SHA-256=`42386E6351A2D51C1C4D43AFD7153E6652485C591D892DE3C82F6E3DFECDC2A7`。
+- **源码级（agent 可做）**：grep 核对宏流；确认 `ENCODER_MODE_QUAD` 全消费点可见；确认 4096/16384 无其他硬编码耦合（已排查过：其余 4096/16384 均为线程栈、求解器池、IMU 系数，无关）。
 - **板级（用户执行，符合"agent 不跑车上脚本"约定）**：Keil `nor_sdram_zf_dtcm_v6` 全量编译 + 烧录 + 回归。
-  1. 保持当前 `QUAD_4096` 全量编译，烧录后用 `wheel_speed_mt_status` 与 Page13 编码器监控验证；
-  2. 若以后换回 1024 线方向编码器，再切 `DIR_1024` 并重新全量编译。
+  1. 先保持默认 DIR_1024 编译，确认零行为变化；
+  2. 再翻 `ENCODER_HARDWARE_VARIANT=QUAD_4096` 全量编译，烧录后用 `wheel_speed_mt_status` 与 Page13 编码器监控验证。
 
 ---
 

@@ -8,7 +8,8 @@
 - `.` 为短音：150 ms；`-` 为长音：450 ms。
 - 每个数字固定 5 段；持续错误码播完后间隔约 1.5 s，再循环播放。
 - 新持续错误会覆盖旧持续错误。当前业务链没有主动清除持续错误码，故其会持续到被新码覆盖或设备重启。
-- 按键等反馈使用 50 ms 短鸣，不属于下表莫斯错误码，鸣 1/2/3 声也不代表码 1/2/3。
+- 按键等反馈使用 50 ms 短鸣，不属于下表莫斯错误码，鸣 1/2/3 声也不代表码 1/2/3；
+  普通反馈短鸣由 `BUZZER_FEEDBACK_ENABLE` 独立控制（见下方“总开关”）。
 
 ## 数字报码
 
@@ -72,9 +73,12 @@
 
 | 开关 | `0` 时行为 |
 |---|---|
-| `BUZZER_MORSE_ENABLE` | 所有物理蜂鸣完全静音：短鸣、数字莫斯码、watchdog 长鸣、HardFault 告警均关闭，并且不创建 `buzzer` 播放线程。来源计数、日志和 IPS200PRO 详情由各自开关独立控制。 |
+| `BUZZER_MORSE_ENABLE` | 关闭莫斯码/报警侧：数字莫斯码（一次性/持续循环）、omvmap watchdog 持续长鸣、HardFault GPIO bitbang 均静音。来源计数、日志和 IPS200PRO 详情由各自开关独立控制。 |
+| `BUZZER_FEEDBACK_ENABLE` | 关闭普通反馈侧：`buzzer_try_send` 短鸣（按键、调试动作、普通成功/警告反馈）全部静音。 |
 | `OMVMAP_WATCHDOG_ENABLED` | 编译删除 `omvwd` 线程、心跳写入、状态和相关 `uart_status` 输出；不影响码 6 五来源诊断。 |
 | `BUZZER_IPS200PRO_DETAIL_ENABLED` | 编译删除报警/识别事件 FIFO、来源文本、单页显示线程轮询和 `alarm_display_clear`；识别显示调用变为空操作，码 8 typed 调用直接预处理为原码 8 setter，识别协议和蜂鸣行为不变。 |
 | `IPS200PRO_ALARM_ONLY_ENABLED` | 恢复原多页面显示和 SWITCH2 启动条件；该开关为 `1` 时只创建报警主页面，在其中按顺序显示报警与识别结果，并要求报警详情总宏为 `1`。 |
 
-正式比赛若要求完全静音、删除 watchdog 心跳和删除报警详情开销，将四个开关都设为 `0`。仅关闭报警专用页面但保留旧 IPS 多页面时，将 `IPS200PRO_ALARM_ONLY_ENABLED=0`；关闭全部报警详情时，必须同时将 `IPS200PRO_ALARM_ONLY_ENABLED=0` 和 `BUZZER_IPS200PRO_DETAIL_ENABLED=0`。
+`BUZZER_MORSE_ENABLE` 与 `BUZZER_FEEDBACK_ENABLE` 两个开关都设为 `0` 时，才是真正的物理输出总开关关闭：所有蜂鸣器物理输出完全静音，且不创建 `buzzer` 播放线程（任一为 `1` 都创建播放线程）。
+`zf_device_key.c` 的 `key_scan_timer_init` 按键长鸣直写 `B11`（与 `BUZZER_PIN` 同引脚），同样受 `BUZZER_FEEDBACK_ENABLE` 编译期门控：关闭后该线程不再触碰 `B11`，不干扰莫斯/长鸣报警。
+正式比赛若要求完全静音、删除 watchdog 心跳和删除报警详情开销，将两个蜂鸣开关及 `OMVMAP_WATCHDOG_ENABLED`、`BUZZER_IPS200PRO_DETAIL_ENABLED` 都设为 `0`。仅关闭报警专用页面但保留旧 IPS 多页面时，将 `IPS200PRO_ALARM_ONLY_ENABLED=0`；关闭全部报警详情时，必须同时将 `IPS200PRO_ALARM_ONLY_ENABLED=0` 和 `BUZZER_IPS200PRO_DETAIL_ENABLED=0`。

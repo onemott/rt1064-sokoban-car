@@ -36,35 +36,55 @@
 #define MOTION_PARAMETER_VARIANT_IS_DUCT  (0)
 #endif
 
-/* Encoder hardware variant (single source of truth).
- *   DIR_1024:  1024 physical lines, direction mode 1x = 1024 count/rev.
- *   QUAD_4096: 4096 physical lines, quadrature mode 4x = 16384 count/rev.
- * ENCODER_COUNTS_PER_REV is the actual QTIMER CNTR count per encoder turn,
- * not the physical line count printed on the encoder.
- */
+/* 编码器硬件变体总开关（一键切换）。
+ *   DIR_1024  = 现役 1024线 方向编码器（DIR, 1x 解码）→ ENCODER_MODE_QUAD=0, ENCODER_LINES=1024
+ *   QUAD_4096 = 新购 4096线 正交编码器（QUAD, 4x 解码）→ ENCODER_MODE_QUAD=1, ENCODER_LINES=16384
+ * 只改下方 ENCODER_HARDWARE_VARIANT 这一个宏即可整仓切换；不允许由 Keil/compiler Define 覆盖。
+ * 默认保持 DIR_1024，行为与现状字节级等价；换 4096 线正交编码器时再翻 QUAD_4096。 */
 #define ENCODER_HARDWARE_VARIANT_DIR_1024   (0)
 #define ENCODER_HARDWARE_VARIANT_QUAD_4096  (1)
-
-#define ENCODER_HARDWARE_VARIANT  ENCODER_HARDWARE_VARIANT_QUAD_4096
+#define ENCODER_HARDWARE_VARIANT  ENCODER_HARDWARE_VARIANT_QUAD_4096   // 已换 4096 线正交编码器(2026-08-11)
 
 #if (ENCODER_HARDWARE_VARIANT != ENCODER_HARDWARE_VARIANT_DIR_1024) && \
     (ENCODER_HARDWARE_VARIANT != ENCODER_HARDWARE_VARIANT_QUAD_4096)
-#error "ENCODER_HARDWARE_VARIANT must be DIR_1024(0) or QUAD_4096(1)."
+#error "ENCODER_HARDWARE_VARIANT 只支持 DIR_1024(0) 或 QUAD_4096(1)。"
 #endif
 
 #ifdef ENCODER_MODE_QUAD
-#error "ENCODER_MODE_QUAD must only be derived in project_compile_switches.h."
+#error "ENCODER_MODE_QUAD 的唯一真源必须保留在 project_compile_switches.h。"
 #endif
-
 #if ENCODER_HARDWARE_VARIANT == ENCODER_HARDWARE_VARIANT_QUAD_4096
-#define ENCODER_MODE_QUAD                    (1)
-#define ENCODER_COUNTS_PER_REV               (16384.0f)
+#define ENCODER_MODE_QUAD        (1)
+#define ENCODER_COUNTS_PER_REV   (16384.0f)  /* 实际 QTIMER CNTR 每转计数 (4096 物理线 × 4x 解码) */
 #else
-#define ENCODER_MODE_QUAD                    (0)
-#define ENCODER_COUNTS_PER_REV               (1024.0f)
+#define ENCODER_MODE_QUAD        (0)
+#define ENCODER_COUNTS_PER_REV   (1024.0f)
 #endif
 
+/* 编码器计数缩放系数（相对 DIR_1024 基线），M/T 测速阈值换算依赖 (wheel_speed_mt.h)。 */
 #define ENCODER_COUNT_SCALE_FROM_DIR_1024    (ENCODER_COUNTS_PER_REV / 1024.0f)
+
+/* ==========================================================================
+ * 速度环闭环单位域 (2026-08-14)
+ *   SPEED_LOOP_DOMAIN_PULSE : 脉冲/控制周期 (历史行为)。速度环的 PID 目标、
+ *     反馈、误差、FF/CC/bias/死区/调参阶跃全部工作在"脉冲每控制周期"域，
+ *     换编码器分辨率或改控制周期会等比例缩放 PID 误差量级，必须重调增益。
+ *   SPEED_LOOP_DOMAIN_RAD_S : 轮 rad/s 物理域 (推荐)。速度环闭环单位从
+ *     "脉冲每控制周期"迁移到"轮 rad/s"，增量式 PID 显式 dt 归一化。
+ *     给定同一套增益数值时两域产生完全相同的 PWM (精确等价，可 A/B 对比)；
+ *     换编码器/改控制周期带来的脉冲域误差缩放被显式吸收进
+ *     pulse_to_regular() 与增益换算系数，回路内部量纲变为物理单位。
+ *   默认 RAD_S。一键回退对比：改为 PULSE 后全量编译同一 target。
+ *   结构性代码路径开关，不改变任何 PID/系数数值 (数值仍以 pulse 域存储在
+ *   motion_parameter_defaults.h，运行时由 speed_control.c 按域换算)。
+ * ========================================================================== */
+#define SPEED_LOOP_DOMAIN_PULSE  (0)
+#define SPEED_LOOP_DOMAIN_RAD_S  (1)
+#define SPEED_LOOP_DOMAIN        SPEED_LOOP_DOMAIN_RAD_S
+
+#if (SPEED_LOOP_DOMAIN != SPEED_LOOP_DOMAIN_PULSE) &&     (SPEED_LOOP_DOMAIN != SPEED_LOOP_DOMAIN_RAD_S)
+#error "SPEED_LOOP_DOMAIN 只支持 PULSE(0) 或 RAD_S(1)。"
+#endif
 
 /* 物理段 profile 策略追踪。只用于板测，正式固件保持关闭。 */
 #ifdef MOTION_PROFILE_TRACE_ENABLED
@@ -210,6 +230,21 @@
 #error "START_ZONE_INTEGER_GRID_ALIGN_ENABLED 只支持 0 或 1。"
 #endif
 
+/* 子开关：第一关是否跳过上述整数格对齐。
+ *   0 = 维持现状：每关（含第一关）接受有效地图后都挂起一次对齐。
+ *   1 = 仅跳过第一关：第一关（g_auto_run_count == 0）不挂起对齐，
+ *       第二/三关维持现状始终执行。
+ *   仅当主开关 START_ZONE_INTEGER_GRID_ALIGN_ENABLED=1 时参与编译。 */
+#ifdef START_ZONE_INTEGER_GRID_ALIGN_SKIP_FIRST_LEVEL_ENABLED
+#error "START_ZONE_INTEGER_GRID_ALIGN_SKIP_FIRST_LEVEL_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define START_ZONE_INTEGER_GRID_ALIGN_SKIP_FIRST_LEVEL_ENABLED  (1)
+
+#if (START_ZONE_INTEGER_GRID_ALIGN_SKIP_FIRST_LEVEL_ENABLED != 0) && \
+    (START_ZONE_INTEGER_GRID_ALIGN_SKIP_FIRST_LEVEL_ENABLED != 1)
+#error "START_ZONE_INTEGER_GRID_ALIGN_SKIP_FIRST_LEVEL_ENABLED 只支持 0 或 1。"
+#endif
+
 /* 发车后第一个箱子原地旋转 N 圈实验总开关。
  *   0 = 关闭：不编译旋转分支、pending 状态与专用计算，行为与现状完全一致。
  *   1 = 开启：小车从发车区出发、经发车交接接受有效地图后，移动到第一个箱子
@@ -246,6 +281,26 @@
 #if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED && \
     (EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS < 1u)
 #error "EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS 开启时必须至少为 1。"
+#endif
+
+/* 50ms 视觉 ABS 偏差环（位置环外环）实验总开关。
+ *   0 = 关闭：不编译偏差环状态、PID、外环 tick 与入口；move_to_grid_visual_guided*
+ *       保持原有段式视觉引导 + 纯编码器位置环，行为与现状字节级一致。
+ *   1 = 开启：move_to_grid_visual_guided* 的每次到位动作改走 50ms 视觉 ABS 偏差环，
+ *       实时读串口视觉 ABS 浮点坐标作反馈，PID 输出(格) × GRID_X/Y_UNIT 换算成 cm
+ *       同量纲后，作为位置环目标修正输出给内层 move_to_position_internal 执行。
+ *
+ * 这是结构性执行路径开关，不改变任何运动参数/系数数值；偏差环 PID 增益是新增
+ * 独立参数（见 motion_model.h 的 VISUAL_ABS_DEVIATION_* 宏），由用户板测修改。
+ */
+#ifdef VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED
+#error "VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED  (0)
+
+#if (VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED != 0) && \
+    (VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED != 1)
+#error "VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED 只支持 0 或 1。"
 #endif
 
 /* 多格推箱换向 run 也走纯 odom 旁路（孤立旁路段）总开关。
@@ -374,7 +429,7 @@
 #ifdef BUZZER_IPS200PRO_DETAIL_ENABLED
 #error "BUZZER_IPS200PRO_DETAIL_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define BUZZER_IPS200PRO_DETAIL_ENABLED  (1)
+#define BUZZER_IPS200PRO_DETAIL_ENABLED  (0)
 
 #if (BUZZER_IPS200PRO_DETAIL_ENABLED != 0) && (BUZZER_IPS200PRO_DETAIL_ENABLED != 1)
 #error "BUZZER_IPS200PRO_DETAIL_ENABLED 只支持 0 或 1。"
@@ -393,7 +448,7 @@
 #ifdef IPS200PRO_ALARM_ONLY_ENABLED
 #error "IPS200PRO_ALARM_ONLY_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define IPS200PRO_ALARM_ONLY_ENABLED  (1)
+#define IPS200PRO_ALARM_ONLY_ENABLED  (0)
 
 #if (IPS200PRO_ALARM_ONLY_ENABLED != 0) && (IPS200PRO_ALARM_ONLY_ENABLED != 1)
 #error "IPS200PRO_ALARM_ONLY_ENABLED 只支持 0 或 1。"
@@ -419,7 +474,7 @@
 #ifdef MODEL_REQ_BEEP_ENABLED
 #error "MODEL_REQ_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MODEL_REQ_BEEP_ENABLED  (1)
+#define MODEL_REQ_BEEP_ENABLED  (0)
 
 #if (MODEL_REQ_BEEP_ENABLED != 0) && (MODEL_REQ_BEEP_ENABLED != 1)
 #error "MODEL_REQ_BEEP_ENABLED 只支持 0 或 1。"
@@ -437,10 +492,46 @@
 #ifdef MOVE_ARRIVE_BEEP_ENABLED
 #error "MOVE_ARRIVE_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ARRIVE_BEEP_ENABLED  (1)
+#define MOVE_ARRIVE_BEEP_ENABLED  (0)
 
 #if (MOVE_ARRIVE_BEEP_ENABLED != 0) && (MOVE_ARRIVE_BEEP_ENABLED != 1)
 #error "MOVE_ARRIVE_BEEP_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 视觉段后复检第一帧命中蜂鸣提示总开关 (调试用, 临时)。
+ *   0 = 编译删除: 复检命中帧不响蜂鸣, 零运行开销。
+ *   1 = 段后复检 (VIS_GUIDE_POSTCHECK_ENABLED=1 时) 采到第一帧命中样本
+ *       (consecutive_hits 由 0 变为 1) 时 buzzer_try_send(1) 响一声,
+ *       用于板上听声确认视觉复检开始命中; 后续连续命中不再重复响,
+ *       是否判定到位仍由 VIS_GUIDE_POSTCHECK_REQUIRED_HITS 决定。
+ *       本开关依赖 VIS_GUIDE_POSTCHECK_ENABLED=1 才参与编译。
+ *
+ * 这是结构性代码路径开关, 不是调参入口。正式比赛可置 0, 关闭后编译剔除。
+ */
+#ifdef VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED
+#error "VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED  (0)
+
+#if (VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED != 0) && (VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED != 1)
+#error "VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 接收到有效地图蜂鸣提示总开关 (调试用, 临时)。
+ *   0 = 编译删除: 收到并接受有效地图时不响蜂鸣, 零运行开销。
+ *   1 = 发车交接接受有效地图 (start_zone_handoff_accept_valid_map_payload, 即
+ *       UART8 收到稳定真实地图并通过防抖后) 时 buzzer_try_send(1) 响一声,
+ *       用于板上听声确认"确实拿到图了"。
+ *
+ * 这是结构性代码路径开关, 不是调参入口。正式比赛可置 0, 关闭后编译剔除。
+ */
+#ifdef VALID_MAP_BEEP_ENABLED
+#error "VALID_MAP_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VALID_MAP_BEEP_ENABLED  (1)
+
+#if (VALID_MAP_BEEP_ENABLED != 0) && (VALID_MAP_BEEP_ENABLED != 1)
+#error "VALID_MAP_BEEP_ENABLED 只支持 0 或 1。"
 #endif
 
 /* 到位穿越过冲总开关。
@@ -487,6 +578,39 @@
 #error "TURN_MIN_ANG_SPEED_ENABLED 只支持 0 或 1。"
 #endif
 
+/* 边移动边旋转总开关（观察接近段 move-rotate combined）。
+ *   0 = 关闭：不编译挂起状态、TURN 分支与独立限幅，观察接近段行为与现状完全一致
+ *       （先平移到位、再 execute_observation_turn 原地转向）。
+ *   1 = 开启：执行 Semantic 观察任务前往观察位（phase0/phase1/bomb 预推观察）的
+ *       MOVE 接近链期间，角度环并行 TURN 到"正对目标"航向，到位时旋转已同步完成，
+ *       后续 execute_observation_turn 仅剩微小余量校准。角度接近到位（|err| <=
+ *       TURN_ARRIVAL_THRESHOLD_DEG 旋转到位阈值，距离可能尚未到位）后改由航向保持环
+ *       HOLD 接管剩余平移，clear 时交还 HOLD。mecanum 平移/旋转解耦，
+ *       直线轨迹不变，只改变行进过程中的航向；旋转速度由独立的
+ *       MOVE_ROTATE_TURN_MAXO_LIMIT 限幅（区别于 solver TURN 的
+ *       ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT 银行门控）。
+ *
+ * 这是结构性执行路径开关，不改变任何运动参数/系数；关闭态把新增分支从编译边界剔除。
+ */
+#ifdef MOVE_ROTATE_COMBINED_ENABLED
+#error "MOVE_ROTATE_COMBINED_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define MOVE_ROTATE_COMBINED_ENABLED  (1)
+
+#if (MOVE_ROTATE_COMBINED_ENABLED != 0) && (MOVE_ROTATE_COMBINED_ENABLED != 1)
+#error "MOVE_ROTATE_COMBINED_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 边移动边旋转的角度环运行期独立限幅（目前暂定 3）。
+ * 仅 MOVE_ROTATE_COMBINED_ENABLED=1 时参与编译。单位与 PID MaxO 一致（rad/s），
+ * 作用域 = 观察接近段移动期的 TURN 模式每拍输出上限；数值独立于
+ * ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT（= motion_parameter_defaults.h 银行 active alias），
+ * 便于只调本特性旋转速度而不碰正式转向。 */
+#ifdef MOVE_ROTATE_TURN_MAXO_LIMIT
+#error "MOVE_ROTATE_TURN_MAXO_LIMIT 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define MOVE_ROTATE_TURN_MAXO_LIMIT  (3.0f)
+
 /* 加速度里程计总开关。
  *   0 = 不在 IMU PIT 中读取加速度计, 运动层加速度里程计保持 0。
  *   1 = 当前有效 IMU 源每 1ms 读取 acc_x/acc_y, 更新 motion_model 公共加速度里程计。
@@ -508,8 +632,9 @@
  *   IMU_GYRO_SOURCE_FUSION     = 两套 IMU 都初始化/采样。正常路径取 IMU1+IMU2 平均；
  *                                任一套初始化失败时，自动退化为仍可用的 IMU。
  *
- * 当前正式基线只用 IMU2。切换到 IMU1-only 或 Fusion 时，只改下面
- * IMU_GYRO_SOURCE 这一行，业务层继续统一读取 current_angle。
+ * 当前正式基线为 IMU_GYRO_SOURCE_IMU1_ONLY（见下方宏定义）。切换
+ * IMU1_ONLY / IMU2_ONLY / FUSION 时，只改 IMU_GYRO_SOURCE 这一行，
+ * 业务层继续统一读取 current_angle。
  */
 #define IMU_GYRO_SOURCE_IMU1_ONLY   (1)
 #define IMU_GYRO_SOURCE_IMU2_ONLY   (2)
@@ -518,7 +643,7 @@
 #ifdef IMU_GYRO_SOURCE
 #error "IMU_GYRO_SOURCE 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define IMU_GYRO_SOURCE  IMU_GYRO_SOURCE_IMU1_ONLY
+#define IMU_GYRO_SOURCE  IMU_GYRO_SOURCE_IMU2_ONLY
 
 #if (IMU_GYRO_SOURCE != IMU_GYRO_SOURCE_IMU1_ONLY) && \
     (IMU_GYRO_SOURCE != IMU_GYRO_SOURCE_IMU2_ONLY) && \
@@ -549,7 +674,7 @@
 #ifdef WHEEL_SPEED_MT_ENABLED
 #error "WHEEL_SPEED_MT_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define WHEEL_SPEED_MT_ENABLED  (1)
+#define WHEEL_SPEED_MT_ENABLED  (0)
 
 #if (WHEEL_SPEED_MT_ENABLED != 0) && (WHEEL_SPEED_MT_ENABLED != 1)
 #error "WHEEL_SPEED_MT_ENABLED 只支持 0 或 1。"

@@ -85,6 +85,12 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 
 ## 4. 工作约定(跟用户合作的默认)
 
+- **一切以当前代码为准，严禁以注释为依据推理/下结论 (2026-08-16 用户明确规则)**:
+  - 注释、文档、旧提交、旧文件位置都可能过时或与实际编译不一致，**一律不得**作为"当前生效行为/周期/数值/开关/调用链"的依据
+  - 任何关于"当前生效值 / 控制周期 / 开关是否打开 / 某条链路是否起作用"的结论，必须追溯到**当前工作区实际代码**（唯一真源头文件 + 实际 PIT/中断配置 + 实际调用链），并给出 `文件:行号`
+  - 典型反例: `isr.c`/`speed_control.c` 注释写"5ms 内环",实际 `motion_model.h` `CONTROL_LOOP_PERIOD_MS=2`(2ms)、`CONTROL_LOOP_DT=0.002f`、`ANGLE_PID_LOOP_DT/PID_dT` 都跟随 2ms
+  - 自检: 提到周期/数值/开关前，先 `rg -n` 当前工作区的 `motion_parameter_defaults.h` / `project_compile_switches.h` / `motion_model.h` / `speed_control.c` / `isr.c` 等，再核对实际 PIT 与 ISR 配置；**不得**引用旧注释、旧提交或旧仓库路径
+
 - **不动底盘**:碳纤维**只能加在底板上面**,不能替换
 - **C++ 路径在 RT1064 / RT-Thread 上跑**(ARMCC / Keil MDK),用户在板子上手动测
 - **测试边界**:agent **不生成/不跑** 任何车上脚本/仿真;用户在板子测 + 贴串口日志
@@ -157,8 +163,8 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 `speed_control.c` 只保留 PWA 可写 live RAM，不再放两套参数数值。
 
 **当前位置环初值**(正式四主动轮位姿链):
-- NORMAL: `NORMAL_POS_KP_DEFAULT = -0.31f`
-- DUCT: `DUCT_POS_KP_DEFAULT = -0.30f`
+- NORMAL: `NORMAL_POS_KP_DEFAULT = -0.35f（[2026-08-11] 已全面对齐 DUCT 链路参数）`
+- DUCT: `DUCT_POS_KP_DEFAULT = -0.35f`
 - 两套 `POS_KD = -0.05f`，`POS_KD_SHORT = -0.01f`
 - 两套 NORMAL/LONG/SHORT deadband 都为 `0.35f`（[overshoot 2026-08-10] 原 0.707 已调回 0.35，❗EXCEPTION❗ 用户给定值；配合 `POS_OVERSHOOT_CM`（当前 == `POS_TOLERANCE`）让平移落点 = 目标+POS_OVERSHOOT_CM±POS_TOLERANCE，车必然穿越原目标）
 - 两套 KP/KD taper scale 都为 `1.0f`，当前分段倍率不衰减
@@ -171,6 +177,21 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 correction/直线偏置和四向四轮速度 PID/bias/FF/CC/static FF；全部在同一头文件按
 NORMAL、DUCT 分区，末尾 active alias 由 `MOTION_PARAMETER_VARIANT` 编译期选择。
 
+-> **[speed-pid-seg 2026-08-14] 四向四轮速度 PID / static FF PWM 两表已扩展为
+`[direction][segment][wheel]`**（setpoint bias 后改为 `[direction][segment]` 对角线增益, 见下），SEG 与 body bias/correction **同一种
+分段**（SEG0=0-50cm / SEG1=50-100cm / SEG2=>100cm，`BODY_COMP_SEGMENT_*`），运行期
+段号复用 `g_body_comp_segment`（段初按本段总距离锁存），2ms 速度环按 (方向, 段) 任一
+变化懒加载软切。默认三段 = 原单段值逐字复制（零回归）；按段差异化只改
+`motion_parameter_defaults.h` 对应段字面值。PWA/menu 写入无段通道，经
+`speed_pid_params_broadcast`/`speed_setpoint_bias_broadcast` 广播全部段；读数走
+`speed_pid_segment_current()`。`speed_pid_apply_direction(dir)` 保留为兼容包装。
+
+-> **[speed-bias-diag-gain 2026-08-16] 设定值偏置链已改造为对角线轮速增益**：
+表 `g_speed_setpoint_bias_dir[dir][seg]` 每项 = 主对角线(LF+RB) 相对副对角线(RF+LB)
+的轮速比(无量纲, 默认 1.0 = 零回归)；2ms 速度环零和重分配(主对角线 +Δ/副对角线 -Δ,
+Δ=(gain-1)*平均|轮速|), 4 轮总轮速和与旋转不变, 只注入正交轴分量抵消对角线摩擦
+不对称漂移, 不改变目标前进距离。PWA combo 0-3 ch4 = dGain(原 bLF/bRF/bLB/bRB 并入)。
+
 → Keil 工程只保留 `nor_sdram_zf_dtcm_v6`；旧 v5 与复制的 DUCT target 均已删除。
 NORMAL/DUCT 不再各占一个 target，只允许在 `project_compile_switches.h` 手动修改
 `MOTION_PARAMETER_VARIANT`，然后全量编译同一个 v6 target。默认值为 DUCT，KEY2 仍只控制涵道硬件。
@@ -178,6 +199,26 @@ NORMAL/DUCT 不再各占一个 target，只允许在 `project_compile_switches.h
 **自检**: 提到任何双参数组合运动数值 → 必须直接 `rg -n` 当前工作区的
 `motion_parameter_defaults.h`，再核对 `project_compile_switches.h` 中手动选择的宏；不得从
 Keil target define、旧注释、旧提交或 `motion_model.h/.c` 的历史位置推断。
+
+### 5.0f 编码器硬件变体一键切换 (2026-08-11)
+
+换编码器硬件只改一个宏，不动任何运行参数。真源在 `project_compile_switches.h` 的
+`ENCODER_HARDWARE_VARIANT`（`DIR_1024`=现役 1024 线方向编码器 / `QUAD_4096`=4096 线正交编码器）。
+
+- **`ENCODER_LINES` 语义 = "每圈计数器计数个数"（转数换算除数），不是物理线数**。
+  `DIR_1024`→1024（1x），`QUAD_4096`→16384（4096 物理线 × 4x 正交解码）。设成 4096 会让
+  里程计/速度环多算 4 倍。消费点仅 `motion_model.c` 的 `regular_to_pulse` / `pulse_to_regular`。
+- **`ENCODER_MODE_QUAD` 真源在 project_compile_switches.h**，由变体派生；`zf_qtimer.c` 首行已注入
+  project_compile_switches.h，`#if ENCODER_MODE_QUAD`（zf_qtimer.c:162）才能真正切
+  `kQTMR_QuadCountMode`。**此前 QUAD 硬件路径是死代码**（zf_qtimer.c 只从 zf_qtimer.h 读到兜底 0），
+  实施时若漏注入会误以为已切换实则仍 DIR。
+- 换件后 QUAD 下四轮计数方向可能随 A/B 接线相位翻转 → 板上逐轮实测
+  （`wheel_speed_mt_status` + 屏 Page13 编码器监控），`wheel_speed_mt.c` 表内 `logical_sign`
+  （当前全 -1）可能需按轮微调。
+
+**自检**: 提到任何编码器分辨率/`ENCODER_LINES`/QUAD → 直接核对 `project_compile_switches.h` 的
+`ENCODER_HARDWARE_VARIANT` 当前取值，及 `zf_qtimer.c` 首行是否注入该头；不得从 `zf_qtimer.h` 的
+`#ifndef` 兜底或旧注释推断当前生效模式。关联 [[encoder-hardware-variant-switch]]。
 
 ### 5.0c IMU2 半速积分坑 (2026-07-05)
 
@@ -224,13 +265,14 @@ Keil target define、旧注释、旧提交或 `motion_model.h/.c` 的历史位�
   runs every 10ms.
 - IMU1/IMU2 software sampling and gyro integration remain on PIT_CH1/PIT_CH3 at
   `IMU_GYRO_SAMPLE_US=1000u` and `IMU_GYRO_SAMPLE_DT_S=0.001f`.
-- The conservative NORMAL/DUCT wheel-speed defaults are uniformly
-  `Kp=100.0, Ki=4.0, Kd=0.0, MaxOut=4000.0`. HOLD defaults are
+- The NORMAL/DUCT wheel-speed defaults are uniformly
+  `Kp=20.5, Ki=0.5, Kd=0.0, MaxOut=6000.0` ([2026-08-14 ❗EXCEPTION❗] 用户授权
+  换推荐保守值，明天重新调参)。HOLD defaults are
   `0.50/0/2.0/0/1.5/0`; TURN defaults are `0.15/0/0.25/0/4.0/0.20`; TURN Fine
   defaults are `0.20/0.0005/0.40/0.5/3.0`.
 - Position profile feedforward is `0.20` for both parameter variants. All four
-  body straight-direction angle biases are zero in both variants, all wheel
-  setpoint-bias table entries are zero, and `SPEED_SETPOINT_BIAS_ENABLED=0`.
+  body straight-direction angle biases are zero in both variants, all diagonal
+  wheel-speed gain entries are `1.0`, and `SPEED_SETPOINT_BIAS_ENABLED=0`.
 - PWA keeps its physical cadence: 2ms sampling into a 20-slot ring, 20ms
   parameter polling/sending, and 500ms send-failure backoff.
 - M feedback no longer has a separate multi-cycle window: low speed remains T,
@@ -238,6 +280,27 @@ Keil target define、旧注释、旧提交或 `motion_model.h/.c` 的历史位�
   current-cycle M count. The 5.12/30.72 pulse/2ms boundaries remain unchanged:
   M contributes zero weight at the lower boundary and its one-count error is
   at most about 3.3% when the pure-M boundary is reached.
+
+### 5.0h 速度环闭环单位域 (PULSE vs RAD_S) (2026-08-14)
+
+- **新增编译开关** SPEED_LOOP_DOMAIN（真源 project_compile_switches.h，默认
+  SPEED_LOOP_DOMAIN_RAD_S）：PULSE=历史"脉冲每控制周期"闭环；RAD_S=轮 rad/s
+  物理域闭环 + 增量式 PID dt 归一化。一键回退对比：改回 PULSE 全量编译同一 target。
+- **RAD_S 域换算**（唯一消费点 speed_control.c 顶部宏块 + PID_Calculate_Incremental_DT）：
+  - 目标 = mecanum_wheel_speed_rpm / GEAR_RATIO（电机 rad/s → 轮 rad/s）；反馈 =
+    pulse_to_regular()（编码器脉冲 → 轮 rad/s，含 30/70 齿轮比）。二者同域，消除
+    历史"电机域 vs 轮域"隐含齿轮比歧义。
+  - 换算系数 S = 2π·ENCODER_GEAR_TEETH / (ENCODER_LINES·DRIVEN_GEAR_TEETH·PID_dT)；
+    Kp /S、Ki /(S·dt)、Kd ·dt/S、FF 增益 /S、bias/加速度上限/死区/阶跃幅值 ×S。
+  - PULSE 域下各 scale 恒为 1.0，行为与历史字节级一致；给定同一套增益数值时两域
+    产生完全相同的 PWM（精确等价）。
+- **发热根因回顾**：编码器 1024→4096 线（16384 计数/圈）使脉冲域小误差 ×16，等效
+  增益放大 16 倍 → 微小高频震荡 → 电机发热。RAD_S 域把该缩放显式吸收进换算系数，
+  回路内部量纲物理化。注意：**存储值仍是脉冲域**（PWA 写入/回读一致），真正对编码器
+  分辨率"免疫"需将来把增益按物理量纲重新整定并存储（属参数改动，agent 不动）。
+- **自检**：提到速度环 PID 增益"当前值"→ 直接 rg -n SPEED_PID_PARAMS 当前工作区
+  motion_parameter_defaults.h（§5.0g 的 "100/4.0" 是迁移期旧值，当前 DUCT 已非该值）；
+  提到闭环单位 → 先核对 project_compile_switches.h 的 SPEED_LOOP_DOMAIN 当前取值。
 
 ### 5.1 比赛时间表(更新于 2026-07-12)
 

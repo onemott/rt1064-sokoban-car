@@ -31,9 +31,46 @@ ALIGN(RT_ALIGN_SIZE)
 #define SPEED_FF_ENABLED        (0)         /* 方案1 总开关：1=启用，0=禁用 */
 #define SPEED_CC_ENABLED        (0)         /* 方案3 总开关：1=启用，0=禁用 */
 #define SPEED_LOOP_DT_SEC       CONTROL_LOOP_DT
-#define SPEED_REF_ACCEL_CAP     (20.0f)     /* Same physical cap as legacy 50.0 at 5ms.
-                                              * Target pulses/cycle and ref_accel both
-                                              * scale linearly with the loop period.
+
+/* ==========================================================================
+ * 速度环闭环单位域换算 (SPEED_LOOP_DOMAIN 真源在 project_compile_switches.h)
+ *   脉冲域(PULSE): 目标/反馈/误差都工作在"脉冲每控制周期"，增量式 PID 不带 dt。
+ *   物理域(RAD_S): 目标/反馈/误差统一为"轮 rad/s"，增量式 PID 带 dt 归一化。
+ *   换算系数 S = 脉冲/周期 -> 轮 rad/s，与 motion_model.c 的 pulse_to_regular()
+ *   完全一致；增量式 PID 增益按下式换算以保证两域产生完全相同的 PWM:
+ *     - Kp 项 (Δe)       : 物理 = 脉冲 / S
+ *     - Ki 项 (e·dt)     : 物理 = 脉冲 / (S·dt)
+ *     - Kd 项 (Δ²e / dt) : 物理 = 脉冲 · dt / S
+ *   FF 增益(/S)、加速度上限/死区/阶跃幅值(×S) 同理按物理量纲换算。
+ *   (对角线轮速增益无量纲, 无需换算。)
+ *   PULSE 域下各 scale 恒为 1.0，行为与历史完全一致。
+ * ========================================================================== */
+#if SPEED_LOOP_DOMAIN == SPEED_LOOP_DOMAIN_RAD_S
+#define SPEED_LOOP_PULSE_TO_WHEEL_RAD     ((2.0f * My_PI * ENCODER_GEAR_TEETH) / (ENCODER_LINES * DRIVEN_GEAR_TEETH * PID_dT))
+#define SPEED_KP_GAIN_SCALE   (1.0f / SPEED_LOOP_PULSE_TO_WHEEL_RAD)
+#define SPEED_KI_GAIN_SCALE   (1.0f / (SPEED_LOOP_PULSE_TO_WHEEL_RAD * SPEED_LOOP_DT_SEC))
+#define SPEED_KD_GAIN_SCALE   (SPEED_LOOP_DT_SEC / SPEED_LOOP_PULSE_TO_WHEEL_RAD)
+#define SPEED_FF_GAIN_SCALE   (1.0f / SPEED_LOOP_PULSE_TO_WHEEL_RAD)
+#define SPEED_ACCEL_CAP_SCALE (SPEED_LOOP_PULSE_TO_WHEEL_RAD)
+#define SPEED_DEADBAND_SCALE  (SPEED_LOOP_PULSE_TO_WHEEL_RAD)
+#define SPEED_STEP_SCALE      (SPEED_LOOP_PULSE_TO_WHEEL_RAD)
+#else
+#define SPEED_LOOP_PULSE_TO_WHEEL_RAD (1.0f)
+#define SPEED_KP_GAIN_SCALE   (1.0f)
+#define SPEED_KI_GAIN_SCALE   (1.0f)
+#define SPEED_KD_GAIN_SCALE   (1.0f)
+#define SPEED_FF_GAIN_SCALE   (1.0f)
+#define SPEED_ACCEL_CAP_SCALE (1.0f)
+#define SPEED_DEADBAND_SCALE  (1.0f)
+#define SPEED_STEP_SCALE      (1.0f)
+#endif
+
+#define SPEED_REF_ACCEL_CAP     (20.0f)     /* ref_accel 物理上限(脉冲/cycle²):
+                                              *   取值 = 麦轮实测起步平均加速度上限 × 余量系数
+                                              *   (典型起步可达加速度 = max_speed / 0→max 拍数,
+                                              *    由 ramp 实际 profile 导出, 不写死)。
+                                              *   与 5ms 周期下的 50.0f 物理等效 (目标值与
+                                              *   本 cap 均随控制周期线性缩放)。
                                               *   ramp 起步首拍 dTarget/dt 通常远大于
                                               *   物理可达,这个 cap 是关键安全网。 */
 #define SPEED_BRAKE_FF_SCALE    (0.0f)      /* 刹车方向 FF 缩放系数 (0.0~1.0)
@@ -55,57 +92,64 @@ ALIGN(RT_ALIGN_SIZE)
  *   修法: |body_vy| < THRESH 视为纯纵向, CC=0.
  *         横向平移或斜向 (|body_vy| >= THRESH) 保留 CC, 那是它该修的工况.
  *   单位说明: last_body_vy 是 update_motion_ramp() 之后的 ramped body-frame 速度, m/s.
- *         直行常用 0.3-0.8 m/s, 横向平移 0.3-0.6 m/s, 阈值 0.10 留足够余量.
- *   关闭: 把这个宏改 100.0f (大于任何合理 |body_vy|) 或 SPEED_CC_ENABLED=0 都行. */
+ *         直行/横向平移工作区留足够余量, 阈值见 SPEED_CC_DISABLE_STRAIGHT_THRESH.
+ *   关闭: 把这个宏改成一个大于任何合理 |body_vy| 的值, 或 SPEED_CC_ENABLED=0 都行. */
 #define SPEED_CC_DISABLE_STRAIGHT_THRESH (0.10f)
 
-/* 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置 (开环 feedforward bias).
- *   动机: 单轮速度环 PID 即便调到理想, 也只能让 4 轮"转速"一致; 摩擦力轮间差异
- *   使等转速下出力不均 → 直线 (如 3m 前进) 产生横向漂移. 本偏置按当前方向档
- *   给每个轮子的设定值按目标转向独立调幅值 (脉冲/2ms), 让 4 轮"转速"人为错开以
- *   平衡出力, 补 PID 闭环修不掉的力矩不对称.
- *   与 CC (闭环反馈同步锚) 正交: CC 修动态同步, 本偏置修静态摩擦偏置.
+/* [speed-bias-diag-gain] 方向档对角线轮速增益 (开环 feedforward).
+ *   动机: 单轮速度环 PID 即便调到理想, 也只能让 4 轮"转速"一致; 麦轮两对角线
+ *   (LF-RB 主对角线 / RF-LB 副对角线) 的摩擦/齿比差异使等转速下出力不均 →
+ *   直行产生横向漂移、平移产生纵向漂移. 本增益按当前方向档/距离段, 给主对角线
+ *   相对副对角线一个轮速比 (无量纲), 让两对角线"转速"人为错开以平衡出力.
  *
- *   注入点: PID_thread_entry_1 的 FF/CC 块,
- *           effective_target += sign(ref_target) * dir_bias.
- *   默认 4×4 全 0 → 字节级零回归. 烧板后按方向/按轮手动给定非零值生效.
+ *   与 CC (闭环反馈同步锚) 正交: CC 修对角线对内动态同步, 本增益修对角线间静态偏置.
  *
- *   三重门 (任一不满足 bias=0):
+ *   注入点: PID_thread_entry_1 的 FF/CC 块, 零和重分配:
+ *     main_diag (LF/RB): effective_target += sign(ref_target) * delta;
+ *     sec_diag  (RF/LB): effective_target -= sign(ref_target) * delta;
+ *     delta = (gain - 1.0) * (|t0|+|t1|+|t2|+|t3|)/4.
+ *   零和保证 4 轮总轮速和与旋转(ω)不变 → 不改变目标前进距离; 只注入正交轴分量
+ *   抵消对角线不对称造成的横向/纵向漂移. 默认全 1.0 → 字节级零回归.
+ *
+ *   三重门 (任一不满足 gain=1.0):
  *     1) SPEED_SETPOINT_BIAS_ENABLED 总开关 (紧急逃生置 0);
  *     2) tuning_active (PID 调参模式) 下绕开, 避免污染单轮辨识;
  *     3) 车身运动门: |vx|+|vy| >= SPEED_BIAS_GATE_THRESH 才注入.
- *        停车 / 原地旋转 (纯 omega) 时车身平移速度=0 → bias 关 → 防爬行、
- *        防干扰角度环保持. 直行/平移时车身在动 → bias 开.
+ *        停车 / 原地旋转 (纯 omega) 时车身平移速度=0 → 关 → 防爬行、
+ *        防干扰角度环保持. 直行/平移时车身在动 → 开.
  *
- *   符号约定: bias 是"目标幅值偏置", 不是带符号零点偏置:
- *     - ref_target > 0: effective_target += bias;
- *     - ref_target < 0: effective_target -= bias;
- *     - ref_target = 0: 不注入 bias.
- *   故 bias>0 表示该轮沿当前目标转向多给一点速度, bias<0 表示少给一点速度.
- *   调参靠观察: 直线跑偏方向 → 给偏慢/欠力轮加正 bias, 或给偏快/过力轮加负 bias. */
-#define SPEED_SETPOINT_BIAS_ENABLED  (0)       /* All direction setpoint biases disabled. */
+ *   符号约定: gain 是"主/副对角线轮速比", 沿各轮目标转向注入:
+ *     gain>1 → 主对角线沿目标转向多给, 副对角线少给 (主略快);
+ *     gain<1 → 主对角线少给, 副对角线多给 (主略慢);
+ *     ref_target=0 → 不注入.
+ *   调参靠观察: 直行/平移跑偏方向 → 微调对应方向档 gain (1.0 附近, 如 0.95~1.05). */
+#define SPEED_SETPOINT_BIAS_ENABLED  (0)       /* All direction setpoint diagonal gains disabled (gain=1.0). */
 #define SPEED_BIAS_GATE_THRESH       (0.05f)   /* 车身平移速度 L1 范数门限 (m/s), 低于此视为停车/纯旋转 */
 
 /* 2026-07-13 [speed-static-ff] 逐方向、逐轮静摩擦 PWM 前馈.
  *   注入点位于增量式速度 PID 之后、电机 PWM 之前，不改变轮速 Target:
  *     applied_pwm = PID_out + accel_ff + sign(ref_target) * static_ff_pwm.
- *   参数是非负 PWM 幅值，目标为 0 时不注入。当前 4x4 初值均为 100.0f；
+ *   参数是非负 PWM 幅值，目标为 0 时不注入。各方向/各轮初值见
+ *   motion_parameter_defaults.h 的 MOTION_ACTIVE_SPEED_STATIC_FF_PWM_INITIALIZER；
  *   将对应项置 0 可关闭该轮该方向的补偿。
  *   PID 独占调参默认绕开；测完纯 PID 后，可临时打开 TUNING_ENABLED 对比起步同步。 */
-#define SPEED_STATIC_FF_ENABLED         (1)  /* 结构总开关；表全 0 时无行为变化 */
+#define SPEED_STATIC_FF_ENABLED         (0)  /* 结构总开关；表全 0 时无行为变化 */
 #define SPEED_STATIC_FF_TUNING_ENABLED  (0)  /* 1=KEY4 速度阶跃也注入；0=调参模式保持纯 PID */
 
 // --- Wheel PID auto-zero (停车归零) ---
 // 增量式 PID 没有"停车归零"路径：Out 会按 Kp*Δe + Ki*e 累加，停稳后靠
 // 编码器反馈慢慢收敛，但 Ki 的小残量 + 编码器零点漂移会让 Out 卡在一个
 // 非零值；下一段起步时会"先按残留推力动一下"再跟上新 Target。
-// 兜底：target 持续为 0 且反馈 |feedback| <= 死区（脉冲/2ms）累计 N 拍后，
-// 强制把 Out 清零。N 选 75 拍 = 150ms，足以盖过 ramp 收完 (≈100ms) +
-// 编码器衰减 (≈50ms) 的物理过渡。
+// 兜底：target 持续为 0 且反馈 |feedback| <= WHEEL_PID_AUTOZERO_DEADBAND_PULSE
+// 累计 WHEEL_PID_AUTOZERO_DWELL_TICKS 拍后，强制把 Out 清零。
+//   - 静止判定物理时长 = DWELL_TICKS × PID_dT，取值应盖过 ramp 收完 +
+//     编码器衰减的物理过渡；
+//   - DEADBAND 与 PID 反馈同单位（脉冲/PID 周期），换算轮缘速度 =
+//     pulse_to_regular(DEADBAND) × WHEEL_RADIUS (m/s)。
 // 关闭方式：把 WHEEL_PID_AUTOZERO_ENABLED 置 0 即可，不影响其他逻辑。
-#define WHEEL_PID_AUTOZERO_ENABLED       (0)      // 总开关：1=启用，0=禁用
-#define WHEEL_PID_AUTOZERO_DWELL_TICKS   (75u)    // 2ms x 75 = 150ms stationary window
-#define WHEEL_PID_AUTOZERO_DEADBAND_PULSE (0.8f)  // Same physical speed as 2 pulse/5ms
+#define WHEEL_PID_AUTOZERO_ENABLED       (0)       // 总开关：1=启用，0=禁用
+#define WHEEL_PID_AUTOZERO_DWELL_TICKS   (75u)     // 静止判定窗拍数；物理时长 = 本值 × PID_dT
+#define WHEEL_PID_AUTOZERO_DEADBAND_PULSE (0.8f)   // 反馈绝对值阈值(与 PID 反馈同单位: 脉冲/PID 周期)
 
 // Speed PID variables (Incremental)
 /* 四个轮子的增量式速度PID结构体，全部初始化为0 */
@@ -121,36 +165,44 @@ float speed_I = 5.503f;     /* 积分系数 */
 float speed_D = 0.0f;       /* 微分系数 */
 float speed_max_out = 4000.0f; /* Conservative PWM output limit. */
 
-/* 2026-07-01 [speed-pid-4way] 4 向方向档速度 PID 参数表 [direction][wheel].
+/* 2026-07-01 [speed-pid-4way] 4 向方向档速度 PID 参数表; 2026-08-14
+ *   [speed-pid-seg] 扩展为 [direction][segment][wheel].
  *   wheel 顺序: LF/RF/LB/RB. direction 用 SPEED_PID_DIR_* (motion_model.h).
- *   当前 FWD/BACK 两行相同，LEFT/RIGHT 保留各自实测差异；四个方向均独立存储，
- *   后续只按对应方向继续整定。
- *   改 motion_parameter_defaults.h 对应固件/方向行的 4 个
+ *   segment 用 BODY_COMP_SEGMENT_0/1/2 (motion_model.h) - 与 body
+ *   bias/correction 同一种距离分段 (SEG0=0-50cm, SEG1=50-100cm, SEG2=>100cm),
+ *   主线程在段初按本段总距离锁存进 g_body_comp_segment (motion_model.c),
+ *   ISR 懒加载检测 (方向, 段) 任一变化即软切.
+ *   改 motion_parameter_defaults.h 对应固件/方向/距离段的 4 个
  *   {kp,ki,kd,max_out} 后重编译即生效.
- *   消费: speed_pid_apply_direction 按 g_speed_pid_direction 把对应行装进 4 个 PID 结构体;
- *         speed_pid_get_params 返回当前生效方向行 (供 pid_tuning snapshot 显示). */
-/* 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置表 [direction][wheel].
- *   wheel 顺序: LF/RF/LB/RB. direction 用 SPEED_PID_DIR_* (motion_model.h).
- *   Unit: pulse/2ms (same frame as PID Target). Default 4x4 zeros.
- *   消费: PID_thread_entry_1 FF/CC 块按 s_speed_pid_dir_applied 取行, 叠加进
- *         effective_target. 三重门 (总开关/调参绕开/车身运动门) 见顶部宏注释.
- *   调参: 烧板后改唯一配置头对应方向行的 4 个值重编译即生效.
+ *   消费: speed_pid_apply_direction_segment 按 (g_speed_pid_direction,
+ *         g_body_comp_segment) 把对应行装进 4 个 PID 结构体;
+ *         speed_pid_get_params 返回当前生效 (方向,段) 行 (供 pid_tuning
+ *         snapshot 显示). */
+/* [speed-bias-diag-gain] 方向档对角线轮速增益表 [direction][segment].
+ *   direction 用 SPEED_PID_DIR_* (motion_model.h), 每项 = 主对角线(LF+RB)
+ *   相对副对角线(RF+LB)的轮速比 (无量纲), 默认 4x3 全 1.0 = 零回归.
+ *   消费: PID_thread_entry_1 FF/CC 块按 (s_speed_pid_dir_applied,
+ *         s_speed_pid_seg_applied) 取该 (方向,段) 增益, 零和重分配进 effective_target
+ *         (主对角线 +Δ / 副对角线 -Δ, Δ=(gain-1)*平均|轮速|; 总轮速和与旋转不变).
+ *         三重门 (总开关/调参绕开/车身运动门) 见顶部宏注释.
+ *   调参: 烧板后改唯一配置头对应方向/距离段的增益值重编译即生效.
  *
- * 2026-07-13 [speed-static-ff] 静摩擦 PWM 前馈表 [direction][wheel].
- *   行: FORWARD/BACKWARD/LEFT/RIGHT；列: LF/RF/LB/RB；单位: PWM。
- *   每项填写非负幅值，实际正负由该轮 ref_target 决定。当前先调 LEFT/RIGHT 两行。
+ * 2026-07-13 [speed-static-ff] 静摩擦 PWM 前馈表 [direction][segment][wheel].
+ *   行: FORWARD/BACKWARD/LEFT/RIGHT；中段: SEG0/1/2；列: LF/RF/LB/RB；单位: PWM。
+ *   每项填写非负幅值，实际正负由该轮 ref_target 决定。
  *   参数仅由用户根据实车起步阈值填写；全 0 表示严格关闭补偿。
  *
  * 静止 HOLD 小角误差下的静摩擦前馈滞回门单位为 deg；exit > enter > 0 时启用。
- * NORMAL/DUCT 各自完整保留 100 个 float 初值；唯一数值入口和 active alias
- * 统一在 motion_parameter_defaults.h。下方仍是 PWA 可写的单组 live globals。 */
-SpeedPidParams g_speed_pid_params_dir[SPEED_PID_DIR_COUNT][4] =
+ * 唯一数值入口和 active alias 统一在 motion_parameter_defaults.h。
+ * 下方仍是 PWA 可写的 live globals (PWA/menu 写入经 speed_pid_params_broadcast /
+ * speed_setpoint_bias_broadcast 广播到全部距离段)。 */
+SpeedPidParams g_speed_pid_params_dir[SPEED_PID_DIR_COUNT][BODY_COMP_SEGMENT_COUNT][4] =
     MOTION_ACTIVE_SPEED_PID_PARAMS_INITIALIZER;
 float g_speed_ff_gain = MOTION_ACTIVE_SPEED_FF_GAIN;
 float g_speed_cc_gain = MOTION_ACTIVE_SPEED_CC_GAIN;
-float g_speed_setpoint_bias_dir[SPEED_PID_DIR_COUNT][4] =
+float g_speed_setpoint_bias_dir[SPEED_PID_DIR_COUNT][BODY_COMP_SEGMENT_COUNT] =
     MOTION_ACTIVE_SPEED_SETPOINT_BIAS_INITIALIZER;
-float g_speed_static_ff_pwm[SPEED_PID_DIR_COUNT][4] =
+float g_speed_static_ff_pwm[SPEED_PID_DIR_COUNT][BODY_COMP_SEGMENT_COUNT][4] =
     MOTION_ACTIVE_SPEED_STATIC_FF_PWM_INITIALIZER;
 float g_speed_static_ff_hold_enter_deg =
     MOTION_ACTIVE_SPEED_STATIC_FF_HOLD_ENTER_DEG;
@@ -219,8 +271,10 @@ static PID_Incremental_t *speed_pid_handle_by_wheel(PidTuningWheel wheel)
 }
 
 /* 2026-07-01 [speed-pid-4way] 当前已应用到 4 个 PID 结构体的方向档 (懒加载哨兵).
- *   -1 = 未装过 (Pid_Init 前), speed_pid_get_params 守卫回退 FORWARD. */
+ *   -1 = 未装过 (Pid_Init 前), speed_pid_get_params 守卫回退 FORWARD.
+ * 2026-08-14 [speed-pid-seg] 同义的距离段哨兵: -1 = 未装过, 守卫回退 SEG0. */
 static int s_speed_pid_dir_applied = -1;
+static int s_speed_pid_seg_applied = -1;
 
 static int speed_static_ff_hold_gate_allows(void)
 {
@@ -255,7 +309,8 @@ int speed_static_ff_hold_gate_is_blocked(void)
     return s_speed_static_ff_hold_blocked ? 1 : 0;
 }
 
-static float speed_static_ff_for_target(int dir, int wheel, float ref_target,
+static float speed_static_ff_for_target(int dir, int seg, int wheel,
+                                        float ref_target,
                                         int tuning_active, int hold_gate_allows)
 {
 #if SPEED_STATIC_FF_ENABLED
@@ -264,14 +319,16 @@ static float speed_static_ff_for_target(int dir, int wheel, float ref_target,
     if ((tuning_active && !SPEED_STATIC_FF_TUNING_ENABLED) ||
         !hold_gate_allows ||
         (unsigned)dir >= (unsigned)SPEED_PID_DIR_COUNT ||
+        (unsigned)seg >= (unsigned)BODY_COMP_SEGMENT_COUNT ||
         (unsigned)wheel >= 4u || ref_target == 0.0f) {
         return 0.0f;
     }
 
-    magnitude = fabsf(g_speed_static_ff_pwm[dir][wheel]);
+    magnitude = fabsf(g_speed_static_ff_pwm[dir][seg][wheel]);
     return (ref_target > 0.0f) ? magnitude : -magnitude;
 #else
     (void)dir;
+    (void)seg;
     (void)wheel;
     (void)ref_target;
     (void)tuning_active;
@@ -291,17 +348,28 @@ const SpeedPidParams *speed_pid_get_params(PidTuningWheel wheel)
     if (dir < 0 || dir >= SPEED_PID_DIR_COUNT) {
         dir = SPEED_PID_DIR_FORWARD;  // Pid_Init 前守卫
     }
-    return &g_speed_pid_params_dir[dir][index];
+    int seg = s_speed_pid_seg_applied;
+    if (seg < 0 || seg >= BODY_COMP_SEGMENT_COUNT) {
+        seg = BODY_COMP_SEGMENT_0;    // Pid_Init 前守卫
+    }
+    return &g_speed_pid_params_dir[dir][seg][index];
+}
+
+/* 按当前闭环单位域把"脉冲域整定"的速度 PID 增益换算成"物理域 + dt 归一化"增益。
+ * PULSE 域下各 scale 恒为 1.0 原样返回；RAD_S 域下按顶部换算注释乘以 scale。 */
+static void speed_pid_active_gains(const SpeedPidParams *p, float *kp, float *ki, float *kd)
+{
+    *kp = p->kp * SPEED_KP_GAIN_SCALE;
+    *ki = p->ki * SPEED_KI_GAIN_SCALE;
+    *kd = p->kd * SPEED_KD_GAIN_SCALE;
 }
 
 static void speed_pid_apply_single(PidTuningWheel wheel)
 {
     const SpeedPidParams *params = speed_pid_get_params(wheel);
-    PID_Incremental_Init(speed_pid_handle_by_wheel(wheel),
-                         params->kp,
-                         params->ki,
-                         params->kd,
-                         params->max_out);
+    float kp, ki, kd;
+    speed_pid_active_gains(params, &kp, &ki, &kd);
+    PID_Incremental_Init(speed_pid_handle_by_wheel(wheel), kp, ki, kd, params->max_out);
 }
 
 static void speed_pid_apply_all_configs(void)
@@ -312,25 +380,81 @@ static void speed_pid_apply_all_configs(void)
     speed_pid_apply_single(PID_TUNING_WHEEL_RB);
 }
 
-/* 2026-07-01 [speed-pid-4way] 按方向懒加载 4 组 PID 参数到 4 个 PID 结构体.
+/* 2026-08-14 [speed-pid-seg] 当前生效距离段的唯一合法化入口:
+ *   g_body_comp_segment 越界时兜底 SEG0. PWA/menu 读写分段表统一走本函数取段,
+ *   与 ISR 懒加载/软切保持同一段 (段初锁存语义见 motion_model.c). */
+int speed_pid_segment_current(void)
+{
+    const int seg = g_body_comp_segment;
+
+    return (seg >= BODY_COMP_SEGMENT_0 && seg < BODY_COMP_SEGMENT_COUNT)
+               ? seg : BODY_COMP_SEGMENT_0;
+}
+
+/* 2026-07-01 [speed-pid-4way] 按方向懒加载 4 组 PID 参数到 4 个 PID 结构体;
+ * 2026-08-14 [speed-pid-seg] 扩展为按 (方向, 距离段) 懒加载.
  *   软切 (bumpless): 只覆写 Kp/Ki/Kd/MaxOut, 保留 Out/Error/Error_1/Error_2.
  *   增量式 PID 的 Out 是累加器 (相当于积分项), 切档时保留它避免瞬时推力突变.
- *   Thread safety: main thread (Pid_Init) and 2ms ISR (PID_thread_entry_1).
- *   的增益字段 + 1 个哨兵, 无阻塞, ISR 安全. */
-void speed_pid_apply_direction(int dir)
+ *   Thread safety: main thread (Pid_Init/PWA) 与 2ms ISR (PID_thread_entry_1)
+ *   只写 4 个 PID 结构体的增益字段 + 2 个哨兵, 无阻塞, ISR 安全. */
+void speed_pid_apply_direction_segment(int dir, int seg)
 {
     if (dir < 0 || dir >= SPEED_PID_DIR_COUNT) {
         dir = SPEED_PID_DIR_FORWARD;
     }
+    if (seg < 0 || seg >= BODY_COMP_SEGMENT_COUNT) {
+        seg = BODY_COMP_SEGMENT_0;
+    }
     PID_Incremental_t *const wheels[4] = {&VLeft_F, &VRight_F, &VLeft_B, &VRight_B};
     for (int w = 0; w < 4; w++) {
-        const SpeedPidParams *p = &g_speed_pid_params_dir[dir][w];
-        wheels[w]->Kp     = p->kp;
-        wheels[w]->Ki     = p->ki;
-        wheels[w]->Kd     = p->kd;
+        const SpeedPidParams *p = &g_speed_pid_params_dir[dir][seg][w];
+        float kp, ki, kd;
+        speed_pid_active_gains(p, &kp, &ki, &kd);
+        wheels[w]->Kp     = kp;
+        wheels[w]->Ki     = ki;
+        wheels[w]->Kd     = kd;
         wheels[w]->MaxOut = p->max_out;
     }
     s_speed_pid_dir_applied = dir;
+    s_speed_pid_seg_applied = seg;
+}
+
+/* 兼容包装: 方向显式给定, 段取当前锁存 g_body_comp_segment (经合法化入口). */
+void speed_pid_apply_direction(int dir)
+{
+    speed_pid_apply_direction_segment(dir, speed_pid_segment_current());
+}
+
+/* 2026-08-14 [speed-pid-seg] PWA/menu 等外部写入的广播入口: 把 (dir, wheel) 的
+ *   单个 PID 字段写到全部距离段 - 调参链路没有段选择通道, 广播保证调参值在
+ *   任意段切换后仍然生效; 分段差异化数值只在本仓参数头按段改.
+ *   field 用 SPEED_PID_FIELD_KP/KI/KD/MAX_OUT 选择. */
+void speed_pid_params_broadcast(int dir, int wheel, int field, float val)
+{
+    if (dir < 0 || dir >= SPEED_PID_DIR_COUNT || wheel < 0 || wheel >= 4) {
+        return;
+    }
+    for (int seg = 0; seg < BODY_COMP_SEGMENT_COUNT; seg++) {
+        SpeedPidParams *p = &g_speed_pid_params_dir[dir][seg][wheel];
+        switch (field) {
+        case SPEED_PID_FIELD_KP:      p->kp = val;      break;
+        case SPEED_PID_FIELD_KI:      p->ki = val;      break;
+        case SPEED_PID_FIELD_KD:      p->kd = val;      break;
+        case SPEED_PID_FIELD_MAX_OUT: p->max_out = val; break;
+        default: break;
+        }
+    }
+}
+
+/* 同上, 对角线增益表广播: 把 (dir) 的增益写到全部距离段. */
+void speed_setpoint_bias_broadcast(int dir, float val)
+{
+    if (dir < 0 || dir >= SPEED_PID_DIR_COUNT) {
+        return;
+    }
+    for (int seg = 0; seg < BODY_COMP_SEGMENT_COUNT; seg++) {
+        g_speed_setpoint_bias_dir[dir][seg] = val;
+    }
 }
 
 static float pid_tuning_wrap_angle_deg(float angle_deg)
@@ -475,7 +599,10 @@ static float pid_tuning_speed_step_target_sign_for_dir(int dir, PidTuningWheel w
 static void pid_tuning_speed_step_apply_direction_to_pid(void)
 {
     g_speed_pid_direction = s_pid_tuning_speed_step_direction;
-    if (s_speed_pid_dir_applied != s_pid_tuning_speed_step_direction) {
+    /* [speed-pid-seg] (方向, 段) 任一变化才软切; 调参独占模式车不动,
+     * 段保持上次锁存值 (上电即 SEG0), 稳态零开销语义与 ISR 懒加载一致. */
+    if (s_speed_pid_dir_applied != s_pid_tuning_speed_step_direction ||
+        s_speed_pid_seg_applied != speed_pid_segment_current()) {
         speed_pid_apply_direction(s_pid_tuning_speed_step_direction);
     }
 }
@@ -604,10 +731,13 @@ void Pid_Init(void)
 {
     /* 2026-07-01 [speed-pid-4way] 启动装 FORWARD 组: apply_all_configs 走 PID_Incremental_Init
      *   清零状态 + 装填增益 (get_params 守卫 s_speed_pid_dir_applied=-1 → 返回 FORWARD 行),
-     *   再标记哨兵 = FORWARD, ISR 首拍不会重复装. */
+     *   再标记哨兵 = FORWARD, ISR 首拍不会重复装.
+     * 2026-08-14 [speed-pid-seg] 双哨兵: 段哨兵同步取当前锁存段 (上电即 SEG0),
+     *   get_params 守卫回退 (FORWARD, SEG0) 与 ISR 懒加载首拍一致. */
     g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
     speed_pid_apply_all_configs();
     s_speed_pid_dir_applied = SPEED_PID_DIR_FORWARD;
+    s_speed_pid_seg_applied = speed_pid_segment_current();
 }
 
 void encoder_init(void) {
@@ -647,10 +777,20 @@ extern volatile int temp_angle,temp_speed;
 // 右半轮 Target 仍取负号: 对齐右侧电机/编码器方向约定,
 //   还原为与各自轮反馈同符号的 PID 目标。
 void speed_set(void) {
+#if SPEED_LOOP_DOMAIN == SPEED_LOOP_DOMAIN_RAD_S
+  /* 物理域: 目标 = 轮 rad/s。mecanum_wheel_speed_rpm 是电机 rad/s，除以 GEAR_RATIO
+   * (=DRIVEN_GEAR_TEETH/MOTOR_GEAR_TEETH) 换算到轮，与反馈 pulse_to_regular() 同域。
+   * 右半轮目标取负号对齐右侧电机/编码器接线方向约定。 */
+  VLeft_F.Target  =  (mecanum_wheel_speed_rpm[0] / GEAR_RATIO);
+  VRight_F.Target = -(mecanum_wheel_speed_rpm[1] / GEAR_RATIO);
+  VLeft_B.Target  =  (mecanum_wheel_speed_rpm[2] / GEAR_RATIO);
+  VRight_B.Target = -(mecanum_wheel_speed_rpm[3] / GEAR_RATIO);
+#else
   VLeft_F.Target  =  regular_to_pulse((mecanum_wheel_speed_rpm[0])); // 左前轮 PID 目标 =  +w_fl  (脉冲/2ms)
   VRight_F.Target = -regular_to_pulse((mecanum_wheel_speed_rpm[1])); // 右前轮 PID 目标 =  -w_fr  (脉冲/2ms)
   VLeft_B.Target  =  regular_to_pulse((mecanum_wheel_speed_rpm[2])); // 左后轮 PID 目标 =  +w_rl  (脉冲/2ms)
   VRight_B.Target = -regular_to_pulse((mecanum_wheel_speed_rpm[3])); // 右后轮 PID 目标 =  -w_rr  (脉冲/2ms)
+#endif
 }
 
 static uint16_t s_wheel_autozero_dwell[4] = {0u, 0u, 0u, 0u}; // 4 轮独立计数，顺序 LF/RF/LB/RB
@@ -661,10 +801,13 @@ int speed_pid_reset_direction_at_rest(int dir)
     PID_Incremental_t *const wheels[4] = {&VLeft_F, &VRight_F, &VLeft_B, &VRight_B};
     float feedbacks[4];
     rt_base_t level;
+    int reset_seg;
 
     if ((unsigned)dir >= (unsigned)SPEED_PID_DIR_COUNT) {
         return 0;
     }
+    /* [speed-pid-seg] 与 ISR 懒加载取同一段 (合法化入口), 装完双哨兵同拍一致. */
+    reset_seg = speed_pid_segment_current();
 
     level = rt_hw_interrupt_disable();
     feedbacks[0] = encoder_Left_F_speed;
@@ -678,15 +821,17 @@ int speed_pid_reset_direction_at_rest(int dir)
         return 0;
     }
     for (int w = 0; w < 4; ++w) {
-        if (fabsf((float)feedbacks[w]) > WHEEL_PID_AUTOZERO_DEADBAND_PULSE) {
+        if (fabsf((float)feedbacks[w]) > WHEEL_PID_AUTOZERO_DEADBAND_PULSE * SPEED_DEADBAND_SCALE) {
             rt_hw_interrupt_enable(level);
             return 0;
         }
     }
 
     for (int w = 0; w < 4; ++w) {
-        const SpeedPidParams *params = &g_speed_pid_params_dir[dir][w];
-        PID_Incremental_Init(wheels[w], params->kp, params->ki, params->kd, params->max_out);
+        const SpeedPidParams *params = &g_speed_pid_params_dir[dir][reset_seg][w];
+        float kp, ki, kd;
+        speed_pid_active_gains(params, &kp, &ki, &kd);
+        PID_Incremental_Init(wheels[w], kp, ki, kd, params->max_out);
         s_prev_speed_target[w] = 0.0f;
         s_speed_applied_pwm[w] = 0;
         s_wheel_autozero_dwell[w] = 0u;
@@ -695,6 +840,7 @@ int speed_pid_reset_direction_at_rest(int dir)
     s_speed_static_ff_hold_blocked = 0u;
     g_speed_pid_direction = dir;
     s_speed_pid_dir_applied = dir;
+    s_speed_pid_seg_applied = reset_seg;
 
     motor_0_pwm(0);
     motor_1_pwm(0);
@@ -711,19 +857,30 @@ void PID_thread_entry_1(void *arg) {
 
     /* 2026-07-01 [speed-pid-4way] 方向档懒加载: 主线程在切段时写 g_speed_pid_direction,
      *   ISR 每拍检测变化, 变了才软切 4 组 PID (bumpless). 稳态零开销 (一次 int 比较).
-     *   g_speed_pid_direction 是 32-bit int, ARM 上读写原子, ISR 取本地快照避免与主线程写竞争. */
+     * 2026-08-14 [speed-pid-seg] 距离段懒加载: g_body_comp_segment 与 body
+     *   bias/correction 同一种分段 (段初按本段总距离锁存), (方向, 段) 任一变化即软切.
+     *   两个量都是 32-bit int, ARM 上读写原子, ISR 取本地快照避免与主线程写竞争. */
     {
         const int req_dir = g_speed_pid_direction;
-        if (req_dir != s_speed_pid_dir_applied) {
-            speed_pid_apply_direction(req_dir);
+        const int req_seg = g_body_comp_segment;
+        if (req_dir != s_speed_pid_dir_applied || req_seg != s_speed_pid_seg_applied) {
+            speed_pid_apply_direction_segment(req_dir, req_seg);
         }
     }
     // 速度反馈按速度区间自适应选择 T、M/T 融合或 M；累计位置只使用真实脉冲数。
     wheel_speed_mt_sample(m_pulse_cycle, speed_pulse_cycle);
+#if SPEED_LOOP_DOMAIN == SPEED_LOOP_DOMAIN_RAD_S
+    /* 物理域: 反馈转轮 rad/s (pulse_to_regular 已含齿轮比 30/70 与 ENCODER_LINES/PID_dT)。 */
+    encoder_Left_F_speed  = pulse_to_regular(speed_pulse_cycle[WHEEL_SPEED_MT_LF]);
+    encoder_Right_F_speed = pulse_to_regular(speed_pulse_cycle[WHEEL_SPEED_MT_RF]);
+    encoder_Left_B_speed  = pulse_to_regular(speed_pulse_cycle[WHEEL_SPEED_MT_LB]);
+    encoder_Right_B_speed = pulse_to_regular(speed_pulse_cycle[WHEEL_SPEED_MT_RB]);
+#else
     encoder_Left_F_speed  = speed_pulse_cycle[WHEEL_SPEED_MT_LF];
     encoder_Right_F_speed = speed_pulse_cycle[WHEEL_SPEED_MT_RF];
     encoder_Left_B_speed  = speed_pulse_cycle[WHEEL_SPEED_MT_LB];
     encoder_Right_B_speed = speed_pulse_cycle[WHEEL_SPEED_MT_RB];
+#endif
     encoder_data1_position += m_pulse_cycle[WHEEL_SPEED_MT_LF];
     encoder_data2_position += m_pulse_cycle[WHEEL_SPEED_MT_RF];
     encoder_data3_position += m_pulse_cycle[WHEEL_SPEED_MT_LB];
@@ -761,18 +918,22 @@ void PID_thread_entry_1(void *arg) {
          *   fabsf 因为 ramped body 速度有正负, 阈值用绝对值. */
         const float cc_gain_eff   = (SPEED_CC_ENABLED && !tuning_active &&
                                      fabsf(last_body_vy) >= SPEED_CC_DISABLE_STRAIGHT_THRESH) ? g_speed_cc_gain : 0.0f;
-        const float ff_gain_eff   = (SPEED_FF_ENABLED && !tuning_active) ? g_speed_ff_gain : 0.0f;
+        /* FF 增益: RAD_S 域下 ref_accel 单位为 rad/s²，增益按 1/S 换算 (PULSE 域 scale=1.0)。 */
+        const float ff_gain_eff   = (SPEED_FF_ENABLED && !tuning_active) ? (g_speed_ff_gain * SPEED_FF_GAIN_SCALE) : 0.0f;
         const int static_ff_hold_gate_allows = speed_static_ff_hold_gate_allows();
 
         /* 2026-07-01 [speed-bias-4way] 方向档设定值偏置门 (三重门见顶部宏注释).
          *   车身平移速度 L1 范数 < 门限 → 视为停车/纯旋转 → bias 关 (防爬行/防干扰角度保持).
-         *   bias_dir 取本拍已懒加载装载的方向 (s_speed_pid_dir_applied, 与 PID 参数行一致);
+         *   bias_dir/bias_seg 取本拍已懒加载装载的 (方向, 段)
+         *   (s_speed_pid_dir_applied / s_speed_pid_seg_applied, 与 PID 参数行一致);
          *   unsigned cast 兜底 -1 (静态初值, 首拍懒加载后必为 [0,COUNT)) 防 OOB. */
         const float body_speed_l1   = fabsf(last_body_vx) + fabsf(last_body_vy);
         const int   bias_enabled_eff = (SPEED_SETPOINT_BIAS_ENABLED && !tuning_active &&
                                         body_speed_l1 >= SPEED_BIAS_GATE_THRESH) ? 1 : 0;
         const int   bias_dir = ((unsigned)s_speed_pid_dir_applied < (unsigned)SPEED_PID_DIR_COUNT)
                                  ? s_speed_pid_dir_applied : SPEED_PID_DIR_FORWARD;
+        const int   bias_seg = ((unsigned)s_speed_pid_seg_applied < (unsigned)BODY_COMP_SEGMENT_COUNT)
+                                 ? s_speed_pid_seg_applied : BODY_COMP_SEGMENT_0;
 
         /* 1. 对角线对均值 —— "同步锚"  (v3 写法,2026-06-02 用户决定回炉)
          *    麦轮运动学 (v_x, v_y, omega) → 4 轮:
@@ -792,6 +953,17 @@ void PID_thread_entry_1(void *arg) {
          *   w=2 LB → diag2   w=3 RB → diag1 */
         const float diag_avg[4] = {diag1_avg, diag2_avg, diag2_avg, diag1_avg};
 
+        /* [speed-bias-diag-gain] 对角线轮速增益: 本 (方向,段) 的主对角线(LF+RB)
+         *   相对副对角线(RF+LB) 的轮速比, 无量纲. 默认 1.0 = 零行为变化; 三重门关时
+         *   也回 1.0. delta 零和重分配: 主对角线沿目标转向 +delta, 副对角线 -delta,
+         *   delta = (gain-1)*平均|轮速| → 4 轮总轮速和与旋转(ω)不变, 只注入正交轴
+         *   分量抵消对角线摩擦不对称造成的横向/纵向漂移 (不改变目标前进距离). */
+        const float ref_mag_avg = 0.25f * (fabsf(ref_target[0]) + fabsf(ref_target[1])
+                                         + fabsf(ref_target[2]) + fabsf(ref_target[3]));
+        const float diag_gain  = bias_enabled_eff ? g_speed_setpoint_bias_dir[bias_dir][bias_seg]
+                                                  : 1.0f;
+        const float diag_delta = (diag_gain - 1.0f) * ref_mag_avg;
+
         /* 2. 逐轮：算 effective_target → 调 PID → 合成前馈 PWM → 限幅 → 恢复 Target 字段 */
         for (int w = 0; w < 4; w++) {
             /* 目标加速度前馈量 = (本拍 Target - 上拍 Target) / 控制周期
@@ -802,20 +974,25 @@ void PID_thread_entry_1(void *arg) {
             float ref_accel = (ref_target[w] - prev_target) / SPEED_LOOP_DT_SEC;
             float accel_ff_pwm = 0.0f;
             float applied_pwm;
-            if (ref_accel >  SPEED_REF_ACCEL_CAP) ref_accel =  SPEED_REF_ACCEL_CAP;
-            if (ref_accel < -SPEED_REF_ACCEL_CAP) ref_accel = -SPEED_REF_ACCEL_CAP;
+            const float ref_accel_cap = SPEED_REF_ACCEL_CAP * SPEED_ACCEL_CAP_SCALE;
+            if (ref_accel >  ref_accel_cap) ref_accel =  ref_accel_cap;
+            if (ref_accel < -ref_accel_cap) ref_accel = -ref_accel_cap;
             /* 对角线 CC 项 (v3):本轮"我"与所属对角线对均值的差,乘以耦合系数注入误差 */
             const float err_offset = cc_gain_eff * (diag_avg[w] - (float)feedbacks[w]);
-            /* 方向档设定值偏置 (开环 feedforward bias): 按当前目标符号调目标幅值,
-             * 平衡轮间摩擦力矩差 (PID 闭环修不掉的静态出力不对称). 默认表全 0 / 门关时
-             * mag_bias=0, effective_target 与原逻辑字节级一致 (零回归). */
-            const float dir_bias = bias_enabled_eff ? g_speed_setpoint_bias_dir[bias_dir][w] : 0.0f;
-            const float mag_bias = (ref_target[w] > 0.0f) ? dir_bias :
-                                   ((ref_target[w] < 0.0f) ? -dir_bias : 0.0f);
-            /* effective_target = 原 Target + 耦合偏移 + 方向档幅值偏置, PID 内部 Error = effective_target - Measured */
+            /* 对角线归属: w=0 LF / w=3 RB 属主对角线(+1), w=1 RF / w=2 LB 属副对角线(-1).
+             * 零和重分配沿目标转向注入: 主对角线 +delta, 副对角线 -delta. 默认 gain=1.0 /
+             * 门关时 delta=0 → mag_bias=0, effective_target 与原逻辑字节级一致 (零回归). */
+            const float diag_polarity = (w == 0 || w == 3) ? 1.0f : -1.0f;
+            const float mag_bias = (ref_target[w] > 0.0f) ? (diag_polarity * diag_delta) :
+                                   ((ref_target[w] < 0.0f) ? -(diag_polarity * diag_delta) : 0.0f);
+            /* effective_target = 原 Target + 耦合偏移 + 对角线增益偏置, PID 内部 Error = effective_target - Measured */
             const float effective_target = ref_target[w] + err_offset + mag_bias;
             /* 调 PID（pid->Target 会被内部覆写成 effective_target，稍后恢复） */
+#if SPEED_LOOP_DOMAIN == SPEED_LOOP_DOMAIN_RAD_S
+            PID_Calculate_Incremental_DT(wheels[w], effective_target, (float)feedbacks[w], SPEED_LOOP_DT_SEC);
+#else
             PID_Calculate_Incremental(wheels[w], effective_target, (float)feedbacks[w]);
+#endif
             /* 动态前馈作为独立输出项，不写回增量式 PID 的 Out 状态。
              * 以 |Target| 是否减小判断刹车，避免负目标起步被误判成刹车。 */
             if (ff_gain_eff != 0.0f) {
@@ -824,8 +1001,8 @@ void PID_thread_entry_1(void *arg) {
                 accel_ff_pwm = ff_gain_eff * ff_scale * ref_accel;
             }
             applied_pwm = wheels[w]->Out + accel_ff_pwm +
-                          speed_static_ff_for_target(bias_dir, w, ref_target[w], tuning_active,
-                                                     static_ff_hold_gate_allows);
+                          speed_static_ff_for_target(bias_dir, bias_seg, w, ref_target[w],
+                                                     tuning_active, static_ff_hold_gate_allows);
             if (wheels[w]->MaxOut > 0.0f) {
                 if (applied_pwm >  wheels[w]->MaxOut) applied_pwm =  wheels[w]->MaxOut;
                 if (applied_pwm < -wheels[w]->MaxOut) applied_pwm = -wheels[w]->MaxOut;
@@ -848,7 +1025,7 @@ void PID_thread_entry_1(void *arg) {
                                     encoder_Left_B_speed, encoder_Right_B_speed};
         for (int w = 0; w < 4; w++) {
             if (wheels[w]->Target == 0.0f &&
-                fabsf(feedbacks[w]) <= WHEEL_PID_AUTOZERO_DEADBAND_PULSE) {
+                fabsf(feedbacks[w]) <= WHEEL_PID_AUTOZERO_DEADBAND_PULSE * SPEED_DEADBAND_SCALE) {
                 if (s_wheel_autozero_dwell[w] < 0xFFFFu) {
                     s_wheel_autozero_dwell[w]++;
                 }
@@ -880,7 +1057,7 @@ void pid_timer_thread_example(void)
   wheel_speed_mt_reset();
   pit_interrupt_ms(PIT_CH0, CONTROL_LOOP_PERIOD_MS);
   s_pid_timers_started = 1u;
-  //pit_interrupt_ms(PIT_CH3, 50);
+
 }
 
 int pid_tuning_mode_is_enabled(void)
@@ -925,15 +1102,17 @@ void pid_tuning_control_post_update(void)
         }
         pid_tuning_speed_step_apply_direction_to_pid();
         pid_tuning_zero_all_speed_targets();
+        /* 调参阶跃幅值换算到当前闭环单位域 (PULSE 域 scale=1.0，RAD_S 域 ×S)。 */
+        const float step_target_active = s_pid_tuning_speed_target_pulse * SPEED_STEP_SCALE;
 #if PID_TUNING_SPEED_STEP_TARGET_MODE == PID_TUNING_SPEED_STEP_TARGET_ALL
-        VLeft_F.Target  = pid_tuning_speed_step_target_sign_for_dir(s_pid_tuning_speed_step_direction, PID_TUNING_WHEEL_LF) * s_pid_tuning_speed_target_pulse;
-        VRight_F.Target = pid_tuning_speed_step_target_sign_for_dir(s_pid_tuning_speed_step_direction, PID_TUNING_WHEEL_RF) * s_pid_tuning_speed_target_pulse;
-        VLeft_B.Target  = pid_tuning_speed_step_target_sign_for_dir(s_pid_tuning_speed_step_direction, PID_TUNING_WHEEL_LB) * s_pid_tuning_speed_target_pulse;
-        VRight_B.Target = pid_tuning_speed_step_target_sign_for_dir(s_pid_tuning_speed_step_direction, PID_TUNING_WHEEL_RB) * s_pid_tuning_speed_target_pulse;
+        VLeft_F.Target  = pid_tuning_speed_step_target_sign_for_dir(s_pid_tuning_speed_step_direction, PID_TUNING_WHEEL_LF) * step_target_active;
+        VRight_F.Target = pid_tuning_speed_step_target_sign_for_dir(s_pid_tuning_speed_step_direction, PID_TUNING_WHEEL_RF) * step_target_active;
+        VLeft_B.Target  = pid_tuning_speed_step_target_sign_for_dir(s_pid_tuning_speed_step_direction, PID_TUNING_WHEEL_LB) * step_target_active;
+        VRight_B.Target = pid_tuning_speed_step_target_sign_for_dir(s_pid_tuning_speed_step_direction, PID_TUNING_WHEEL_RB) * step_target_active;
 #else
         selected_pid->Target =
             pid_tuning_speed_step_target_sign_for_dir(s_pid_tuning_speed_step_direction, PID_TUNING_SELECTED_WHEEL) *
-            s_pid_tuning_speed_target_pulse;
+            step_target_active;
 #endif
         s_pid_tuning_last_controller_output = selected_pid->Out;
         break;
@@ -1100,7 +1279,7 @@ int16 speed_control_get_applied_pwm(PidTuningWheel wheel)
 
 float pid_tuning_get_common_speed_target(void)
 {
-    return s_pid_tuning_speed_target_pulse;
+    return s_pid_tuning_speed_target_pulse * SPEED_STEP_SCALE;
 }
 
 int pid_tuning_speed_step_direction(void)
@@ -1216,11 +1395,11 @@ void wifi_display_speed_loop_debug(void)
 
     /* ---------- 左前轮 LF ---------- */
     ipsPhone_show(IPS_X_LEFT, IPS_LINE1,  YELLOW,
-                  "LF t:%d e:%.2f",
-                  (int)VLeft_F.Target, encoder_Left_F_speed);
+                  "LF t:%.2f e:%.2f",
+                  VLeft_F.Target, encoder_Left_F_speed);
     ipsPhone_show(IPS_X_LEFT, IPS_LINE2,  YELLOW,
-                  "   err:%d out:%d pwm:%d",
-                  (int)VLeft_F.Error, (int)VLeft_F.Out,
+                  "   err:%.2f out:%d pwm:%d",
+                  VLeft_F.Error, (int)VLeft_F.Out,
                   (int)speed_control_get_applied_pwm(PID_TUNING_WHEEL_LF));
     ipsPhone_show(IPS_X_LEFT, IPS_LINE3,  YELLOW,
                   "   Kp:%.2f Ki:%.2f Kd:%.2f",
@@ -1228,11 +1407,11 @@ void wifi_display_speed_loop_debug(void)
 
     /* ---------- 右前轮 RF ---------- */
     ipsPhone_show(IPS_X_LEFT, IPS_LINE4,  GREEN,
-                  "RF t:%d e:%.2f",
-                  (int)VRight_F.Target, encoder_Right_F_speed);
+                  "RF t:%.2f e:%.2f",
+                  VRight_F.Target, encoder_Right_F_speed);
     ipsPhone_show(IPS_X_LEFT, IPS_LINE5,  GREEN,
-                  "   err:%d out:%d pwm:%d",
-                  (int)VRight_F.Error, (int)VRight_F.Out,
+                  "   err:%.2f out:%d pwm:%d",
+                  VRight_F.Error, (int)VRight_F.Out,
                   (int)speed_control_get_applied_pwm(PID_TUNING_WHEEL_RF));
     ipsPhone_show(IPS_X_LEFT, IPS_LINE6,  GREEN,
                   "   Kp:%.2f Ki:%.2f Kd:%.2f",
@@ -1240,11 +1419,11 @@ void wifi_display_speed_loop_debug(void)
 
     /* ---------- 左后轮 LB ---------- */
     ipsPhone_show(IPS_X_LEFT, IPS_LINE7,  CYAN,
-                  "LB t:%d e:%.2f",
-                  (int)VLeft_B.Target, encoder_Left_B_speed);
+                  "LB t:%.2f e:%.2f",
+                  VLeft_B.Target, encoder_Left_B_speed);
     ipsPhone_show(IPS_X_LEFT, IPS_LINE8,  CYAN,
-                  "   err:%d out:%d pwm:%d",
-                  (int)VLeft_B.Error, (int)VLeft_B.Out,
+                  "   err:%.2f out:%d pwm:%d",
+                  VLeft_B.Error, (int)VLeft_B.Out,
                   (int)speed_control_get_applied_pwm(PID_TUNING_WHEEL_LB));
     ipsPhone_show(IPS_X_LEFT, IPS_LINE9,  CYAN,
                   "   Kp:%.2f Ki:%.2f Kd:%.2f",
@@ -1252,11 +1431,11 @@ void wifi_display_speed_loop_debug(void)
 
     /* ---------- 右后轮 RB ---------- */
     ipsPhone_show(IPS_X_LEFT, IPS_LINE10, MAGENTA,
-                  "RB t:%d e:%.2f",
-                  (int)VRight_B.Target, encoder_Right_B_speed);
+                  "RB t:%.2f e:%.2f",
+                  VRight_B.Target, encoder_Right_B_speed);
     ipsPhone_show(IPS_X_LEFT, IPS_LINE11, MAGENTA,
-                  "   err:%d out:%d pwm:%d",
-                  (int)VRight_B.Error, (int)VRight_B.Out,
+                  "   err:%.2f out:%d pwm:%d",
+                  VRight_B.Error, (int)VRight_B.Out,
                   (int)speed_control_get_applied_pwm(PID_TUNING_WHEEL_RB));
     ipsPhone_show(IPS_X_LEFT, IPS_LINE12, MAGENTA,
                   "   Kp:%.2f Ki:%.2f Kd:%.2f",

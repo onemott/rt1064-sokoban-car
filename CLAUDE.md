@@ -1,5 +1,13 @@
 # 项目规范 (rt1064-sokoban-car)
 
+## 铁律：一切以当前代码为准（强制）
+
+- **严禁以注释为依据进行推理或下结论**。注释、文档、旧提交、旧文件位置都可能过时，与当前实际编译/运行不一致。
+- 判断"当前生效的周期 / 数值 / 开关 / 某条链路是否起作用"，必须追溯到**当前工作区实际代码**（唯一真源头文件 + 实际 PIT/中断配置 + 实际调用链），并给出 `文件:行号`。
+- 典型反例：`isr.c` / `speed_control.c` 注释写"5ms 内环"，实际 `motion_model.h` `CONTROL_LOOP_PERIOD_MS=2`、`CONTROL_LOOP_DT=0.002f`，`ANGLE_PID_LOOP_DT` / `PID_dT` 均跟随 2ms。
+- 自检：任何涉及周期/数值/开关的结论前，先 `rg -n` 当前工作区的 `motion_parameter_defaults.h`、`project_compile_switches.h`、`motion_model.h`、`speed_control.c`、`isr.c` 等，再核对实际配置；不得引用旧注释、旧提交或旧仓库路径。
+
+
 ## 日志规范（强制）
 
 - **业务/调试日志一律用 `LOG_I(...)`，禁止裸 `rt_kprintf(...)`。**
@@ -22,3 +30,6 @@
 
 - 参数/编译宏唯一真源在 `project_compile_switches.h`，合并分支时参数一律以 main 工作区为准。
 - Keil 构建要求 0 Error 0 Warning；正式固件 `SDBG_ENABLED=0`、`RTT_LOG_ENABLED=0`。
+- **注释规范（强制）**：注释禁止写死数值，一律引用宏名/变量或给出计算方法（如"由
+  `motion_parameter_defaults.h` 对应 `*_DEFAULT` 决定"、"换算见 `pulse_to_regular()`"）；
+  调参/改宏后必须同步检查引用它的注释是否过时。数值唯一入口在各参数头文件。

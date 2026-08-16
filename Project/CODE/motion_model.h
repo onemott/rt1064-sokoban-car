@@ -10,13 +10,11 @@
 // QUAD_4096 means 4096 physical lines with 4x decoding: 16384 CNTR count/rev.
 
 // ============================================================================
-// ENCODER_MODE_QUAD — 编码器模式总开关 (2026-06-27 增).
-//   默认在 zf_qtimer.h 里定义为 0 (方向编码器); 这里 #ifndef 防护
-//   是为了 paw3395.c / semantic_solver_port.h 这些不经 My_all_headfile.h
-//   而直接 #include motion_model.h 的 .c 文件能看到该宏.
-//   实际 mode 切换位于 zf_qtimer.c, 本 header 只负责应 ENCODER_LINES
-//   的 1024/4096 选择 (真正交 mode 下 IP 4x 解码, 物理线不变
-//   但 CNTR 寄存器每转多 4 倍, 所以 ENCODER_LINES 应跟着×4).
+// ENCODER_MODE_QUAD — 编码器模式总开关.
+//   真源在 project_compile_switches.h, 由 ENCODER_HARDWARE_VARIANT 派生
+//   (DIR_1024→0, QUAD_4096→1); 本头文件顶部 #include 它, 故直接可见.
+//   实际 QTIMER mode 切换位于 zf_qtimer.c (已注入 project_compile_switches.h),
+//   本 header 只负责应 ENCODER_LINES 的 1024/16384 选择.
 // ============================================================================
 #ifdef __cplusplus
 extern "C" {
@@ -94,11 +92,24 @@ extern "C" {
 //   BIAS_DEG 是用于抵消稳定侧滑的小角度执行器逆模型, 不是车头航向偏置。
 //   参数由 MOTION_PARAMETER_VARIANT 在编译期固定为 NORMAL 或 DUCT；KEY2 只控制风扇硬件，
 //   不切换运动参数。两组都遵循同一物理坐标和正角定义。
-//   固件只缓存 active 组四个 tangent；selection 只传每拍物理方向，不携带参数组。
+//   固件缓存 active 组 3 段 × 四向 tangent；selection 同时携带每拍物理方向与距离段，
+//   变体(NORMAL/DUCT)仍在编译期固定、不随段变化。
 //   标定时: 本开关=1 且 OMNI_DIRECTION_EXPERIMENT_ENABLED=1。
 //   正式任务: 本开关=1 且 OMNI_DIRECTION_EXPERIMENT_ENABLED=0, KEY5 恢复原发车。
 #define BODY_STRAIGHT_BIAS_CORRECTION_ENABLED          (1)
 // NORMAL/DUCT 偏置数值和 active alias 统一见 motion_parameter_defaults.h。
+
+// [body-comp-distance-segment] 补偿(bias)/距离系数(correction)按单段总距离分档。
+//   0-50cm → SEG0, 50-100cm → SEG1, >100cm → SEG2；段初按本段总距离锁存一次。
+//   段与方向一起编码进 selection 位掩码，随 pending/odometry 一拍滞后交接，
+//   保证控制拍与里程计拍始终使用同一段同一方向（互逆闭环不被破坏）。
+//   阈值是结构宏(非调参)；三段数值初值=当前单值，行为保持，逐段改数值见 motion_parameter_defaults.h。
+#define BODY_COMP_SEGMENT_0          (0)
+#define BODY_COMP_SEGMENT_1          (1)
+#define BODY_COMP_SEGMENT_2          (2)
+#define BODY_COMP_SEGMENT_COUNT      (3)
+#define BODY_COMP_SEGMENT_DIST_0_CM  (50.0f)   // dist <= 50cm  → SEG0
+#define BODY_COMP_SEGMENT_DIST_1_CM  (100.0f)  // dist <= 100cm → SEG1 (且 > 50cm)
 
 // [omni-direction-experiment] KEY5 四方向正式运动距离标定入口
 //   0 = 关闭:
@@ -107,10 +118,10 @@ extern "C" {
 //   move_to_position_continuous() 正式链路及 g_profile_grid, 不保留实验专用速度。
 //   本实验必须同时打开 BODY_STRAIGHT_BIAS_CORRECTION_ENABLED, 否则标定不消费 BIAS_DEG。
 #define OMNI_DIRECTION_EXPERIMENT_ENABLED              (0)
-#define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM     (200.0f)
-#define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM      (200.0f)
-#define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (200.0f)
-#define OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM    (200.0f)
+#define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM     (160.0f)
+#define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM      (160.0f)
+#define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (160.0f)
+#define OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM    (160.0f)
 #if OMNI_DIRECTION_EXPERIMENT_ENABLED && !BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
 #error "OMNI_DIRECTION_EXPERIMENT requires BODY_STRAIGHT_BIAS_CORRECTION_ENABLED=1"
 #endif
@@ -150,6 +161,9 @@ extern "C" {
 //        副轴 err_y = target_y - current_y, v_y = Kp_y * err + Kd_y * d_err (Y setpoint 固定 = target, current 偏离后被 PD 拉回)
 //   0=关闭: 旧逻辑 (v_profile + v_trim 合成, 双轴 v_mag 限幅, 双轴进死区, 行为与改动前完全一致)
 //   关闭 = 与改动前完全等价, 仅靠 #if 控制代码路径, 不动 POS_KP/POS_KD/DEADBAND/POS_KP_TAPER 等参数
+//   ⚠️ 当前值为 0 (2026-08-12): 外层轴锁 + v_profile 合成为生效路径;
+//      STRICT_INNER_PD_ENABLED=1 的独立 PD 分支为停用死代码, 评估启用前先对照
+//      visual_guide_set_axis_lock_enabled() 的强制关闭逻辑 (motion_model.c)。
 #define STRICT_INNER_PD_ENABLED (0)
 
 // [strict-inner-pd 2026-06-03] 严格独立 PD 副轴参数 (用户自行调, 默认给保守值, 不动 POS_KP/POS_KD)
@@ -185,13 +199,15 @@ extern "C" {
 实车实际走了 100cm，里程计只显示 90cm：对应方向系数调大，约 旧值 * 100 / 90
 实车实际走了 100cm，里程计显示 110cm：对应方向系数调小，约 旧值 * 100 / 110
 */
-// ENCODER_LINES 按 ENCODER_MODE_QUAD 切换 (2026-06-27 增):
-//   0 = 1024 (原值, 方向编码器下 IP 只数 PULSE 上升沿, 1 物理线 = 1 计数)
-//   1 = 4096 (真正交 mode 下 IP 4x 解码, 1 物理线 = 4 计数)
-//   原始具体作用: motion_model.c:2368 `encoder_revs = pulse / ENCODER_LINES`,
+// ENCODER_LINES 由 ENCODER_HARDWARE_VARIANT 派生 (真源在 project_compile_switches.h):
+//   DIR_1024  = 1024 (方向编码器下 IP 只数 PULSE 上升沿, 1 物理线 = 1 计数)
+//   QUAD_4096 = 16384 (真正交 mode 下 IP 4x 解码, 4096 物理线 × 4 = 16384 计数/圈)
+//   原始具体作用: motion_model.c `encoder_revs = pulse / ENCODER_LINES`,
 //   pulse = encoder_get_count() = CNTR 寄存器读数, 所以 ENCODER_LINES 与 IP
 //   解码倍数 严格对应. 改动上下 4x 以保证
 //   encoder_revs 与物理转数一致.
+/* ENCODER_COUNTS_PER_REV 真源在 project_compile_switches.h (按变体派生:
+ *   DIR_1024 → 1024, QUAD_4096 → 16384), 编码器硬件变体一键切换只改那里。 */
 #define ENCODER_LINES       ENCODER_COUNTS_PER_REV  // actual QTIMER CNTR count/rev
 #define MOTOR_GEAR_TEETH    (14.0f)
 #define DRIVEN_GEAR_TEETH   (70.0f)
@@ -251,10 +267,10 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_SEGMENT_SCALE_2       (1.0f)  // 第2段：默认吃掉一半剩余网格误差
 #define VIS_GUIDE_SEGMENT_SCALE_3       (1.0f)  // 第3段及兜底默认沿用最后一个显式配置
 #define VIS_GUIDE_FALLBACK_SHORT_DISTANCE_MAX_GRID (2.0f) // 无离散1/2格分类时的首次有效ABS欧氏距离阈值(格)
-#define VIS_GUIDE_SHORT_SEGMENT_SCALE_1 (1.1) // 欧式短距离兜底第1段
+#define VIS_GUIDE_SHORT_SEGMENT_SCALE_1 (1.0) // 欧式短距离兜底第1段
 #define VIS_GUIDE_SOLVER_ONE_GRID_MOVE_SEGMENT_SCALE_1         (1.0)// 求解器离散MOVE恰好1格的第1段；数值由用户板测修改
 #define VIS_GUIDE_SOLVER_ONE_GRID_PUSH_EXPLODE_SEGMENT_SCALE_1 (1.0) // 求解器离散PUSH/EXPLODE恰好1格的第1段；数值由用户板测修改
-#define VIS_GUIDE_SOLVER_TWO_GRID_MOVE_SEGMENT_SCALE_1         (1.05) // 求解器离散MOVE恰好2格的第1段；数值由用户板测修改
+#define VIS_GUIDE_SOLVER_TWO_GRID_MOVE_SEGMENT_SCALE_1         (1.00) // 求解器离散MOVE恰好2格的第1段；数值由用户板测修改
 #define VIS_GUIDE_SOLVER_TWO_GRID_PUSH_EXPLODE_SEGMENT_SCALE_1 (1.0) // 求解器离散PUSH/EXPLODE恰好2格的第1段；数值由用户板测修改
 #define VIS_GUIDE_SHORT_SEGMENT_SCALE_2 (VIS_GUIDE_SEGMENT_SCALE_2) // 短距离第2段
 #define VIS_GUIDE_SHORT_SEGMENT_SCALE_3 (VIS_GUIDE_SEGMENT_SCALE_3) // 短距离第3段及兜底
@@ -276,11 +292,29 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_PREMOVE_ABS_SETTLE_DELTA_MAX_GRID  (0.10f) // 相邻新帧 row/col 单轴最大稳定变化量
 #define VIS_GUIDE_PREMOVE_ABS_SETTLE_STABLE_MS       (200u)  // 视觉 ABS 连续稳定时长；用户板测修改入口
 
+// ----------------------------------------------------------------------------
+// 50ms 视觉 ABS 偏差环 (位置环外环, 实验, 开关 VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED)
+// ----------------------------------------------------------------------------
+// 外环闭环: 设定值 = 每一段移动要到达的网格目标值 (1-based 格), 当前值 = 串口收到
+// 的视觉 ABS 浮点坐标 (同 1-based 格域)。误差在"格"域做 PID, 输出先 × GRID_X/Y_UNIT
+// (cm/格) 换算到 cm 同量纲后, 再作为修正项输出给内层位置环 (move_to_position_internal)
+// 执行。周期/增益/限幅/到位阈值均为独立实验参数, 数值由用户板测修改, agent 不动值。
+#define VISUAL_ABS_DEVIATION_PERIOD_MS              (50u)    // 外环周期(ms), 50ms
+#define VISUAL_ABS_DEVIATION_DT_S                   (0.050f) // 外环 dt(s) = 周期/1000
+#define VISUAL_ABS_DEVIATION_KP                     (1.0f)   // 比例增益(格→格), 数值由用户板测修改
+#define VISUAL_ABS_DEVIATION_KI                     (0.0f)   // 积分增益(格/格·s), 数值由用户板测修改
+#define VISUAL_ABS_DEVIATION_KD                     (0.0f)   // 微分增益(格·s/格), 数值由用户板测修改
+#define VISUAL_ABS_DEVIATION_OUTPUT_LIMIT_GRID      (2.0f)   // PID 输出限幅(格), 数值由用户板测修改
+#define VISUAL_ABS_DEVIATION_INTEGRAL_LIMIT_GRID    (2.0f)   // 积分限幅(格·s), 数值由用户板测修改
+#define VISUAL_ABS_DEVIATION_ARRIVAL_THRESHOLD_GRID (0.10f)  // 到位阈值(格): |abs-目标| 双轴 < 此值判到达
+
 
 // ----------------------------------------------------------------------------
 // SECTION 7: Motion Bucket + Direction
 // ----------------------------------------------------------------------------
-// Bucket: 按距离 + 动作类型切档 (long_push / normal_move / short_slide)
+// Bucket: 按距离 + 动作类型切档 (long_push / normal_move / short_slide)。
+//   2026-08-14 [profile-dist-segment] bucket 不再驱动速度 profile (g_profile_grid 改按
+//   距离段 SEG0/1/2 分档), 仅保留给 KD/deadband/涵道风扇/视觉复位兼容路径。
 #define MOTION_BUCKET_NORMAL  (0)
 #define MOTION_BUCKET_LONG    (1)
 #define MOTION_BUCKET_SHORT   (2)
@@ -356,8 +390,8 @@ void motion_clear_segment_profile(void);
 //         单纯放宽死区会牺牲精度(短段 ±1.5cm), 不如让接近时降速.
 //   方案: 距离目标越近, KP/KD 越小. 软切换是控制论的正解, 比硬切 0 更优雅.
 //   阈值: 6cm 内 0.5x, 3cm 内 0.15x, 1.5cm 内 0.03x. 最后 0.6cm 由 deadband 兜底.
-//   效果: 1.5cm 内 KP=0.0066, err=0.5cm → P=0.33 cm/s, 5ms 移动 0.017cm, 远小于 ramp 7.5cm/s
-//         车以 0.3 cm/s "舔"进 0.707 tolerance, 位姿滞后 0.3cm 来得及收敛, 不擦边死锁.
+//   效果: 1.5cm 内 KP=0.0066, err=0.5cm → P=0.33 cm/s, 每拍移动 ≈ P × PID_dT ≈ 0.001cm,
+//         远小于 ramp 7.5cm/s. 车以 0.3 cm/s "舔"进 0.707 tolerance, 位姿滞后 0.3cm 来得及收敛, 不擦边死锁.
 
 // [P0-fix-2 2026-06-02] 短段 D 项增强
 //   背景: 短段 (9,2) 无 lockH/lockV 标记, angle 在 84-89° 持续 ±2° 抖.
@@ -553,6 +587,8 @@ typedef struct {
     float j_dec;                  // S 曲线末端 jerk(m/s^3)，可独立调节
 } MotionProfileConfig;
 
+// 速度 profile 网格: [距离段 SEG0/SEG1/SEG2][方向 FWD_BACK/LATERAL]。
+// 段初按本段总距离锁存 g_body_comp_segment 后取 cell; 初值见 motion_parameter_defaults.h。
 extern MotionProfileConfig g_profile_grid[3][2];
 extern float g_pos_kp;
 extern float g_pos_kd;
@@ -718,8 +754,15 @@ extern float last_body_vx, last_body_vy, last_body_omega;
 //   0 = NORMAL  普通长 MOVE
 //   1 = LONG    长 PUSH/EXPLODE 或合并段
 //   2 = SHORT   显式短动作或段初实际距离位于 SHORT 阈值内
-// g_motion_profile_bucket 是当前唯一的分段 profile 状态。
+// [profile-dist-segment] 桶只服务 KD/deadband/涵道风扇/视觉复位; 速度 profile 由
+// g_body_comp_segment (距离段 SEG0/1/2) 独立锁存, 见 g_profile_grid。
 extern int g_motion_profile_bucket;
+
+// 补偿/距离系数的当前距离段(0/1/2)，段初按本段总距离锁存；2ms ISR 逐拍读取并编码进 selection。
+extern int g_body_comp_segment;
+
+// 补偿/距离系数按单段总距离分档（公开，OMNI 标定日志复用同一分类）。
+int body_comp_segment_for_dist_cm(float dist_cm);
 
 // 阶段一末端控制兼容状态：10ms 外环进入当前 SHORT 物理阈值后写 SHORT，
 // 否则写已锁存 segment bucket。它只服务现有 KD/deadband 与视觉段后 reset；
@@ -770,6 +813,21 @@ extern volatile int g_motion_angle_pid_mode;
 void motion_angle_pid_set_mode(int mode);
 int motion_angle_pid_get_mode(void);
 int motion_angle_turn_runtime_limit_set(int enabled);
+#if MOVE_ROTATE_COMBINED_ENABLED
+/* 边移动边旋转（move-rotate combined）挂起接口：
+ *   prepare 挂起目标物理航向后，后续 move_to_position_internal 移动段（观察接近链
+ *   的多段平移，含视觉引导子段）在平移的同时让角度环 TURN 到该航向；mecanum 平移/
+ *   旋转解耦，直线轨迹不变。航向为物理帧（同 AngleSetpoint/current_angle 坐标系）。
+ *   角度接近到位（|err| <= TURN_ARRIVAL_THRESHOLD_DEG 旋转到位阈值，距离可能尚未
+ *   到位）后角度环由航向保持环 HOLD 接管剩余平移，接管一次性锁存到 clear 复位。
+ *   旋转速度由 project_compile_switches.h 的 MOVE_ROTATE_TURN_MAXO_LIMIT 独立限幅。
+ *   clear 复位挂起并把角度环交还 HOLD（无挂起时调用同样安全，只恢复默认模式）；
+ *   is_pending 供调试查询。
+ *   调用约定：由 semantic_solver_port.cpp 观察接近链挂起，接近完成/失败后清除。 */
+void motion_move_rotate_prepare(float target_heading_deg);
+void motion_move_rotate_clear(void);
+int motion_move_rotate_is_pending(void);
+#endif
 /* Returns the absolute HOLD angle error only when every commanded/ramped body
  * velocity is exactly zero; returns -1 outside a truly stationary HOLD. */
 float motion_static_hold_error_abs_deg(void);
@@ -813,6 +871,13 @@ MoveResult move_to_grid(int row, int col);
 MoveResult move_to_grid_visual_guided(int target_row_1based, int target_col_1based);
 // 浮点网格版视觉引导：用于返航等需要直接对偏移后终点闭环的场景。
 MoveResult move_to_grid_visual_guided_float(float target_row_1based, float target_col_1based);
+#if VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED
+// 50ms 视觉 ABS 偏差环 (位置环外环, 实验): 实时读视觉 ABS 浮点坐标作反馈,
+// 设定值 = 每段移动要到达的网格目标 (1-based 格), PID 输出(格) × GRID_*_UNIT → cm
+// 输出给内层位置环执行。到位以外环视觉判据为准。
+MoveResult move_to_grid_visual_abs_deviation_float(float target_row_1based, float target_col_1based);
+MoveResult move_to_grid_visual_abs_deviation(int target_row_1based, int target_col_1based);
+#endif
 #if ODOM_ONLY_MOTION_ENABLED || VIS_GUIDE_TEMP_FAIL_OPEN_MODE
 // 纯里程计浮点格点闭环：不读取/请求视觉，只复用当前位姿估计和位置环。
 MoveResult move_to_grid_odom_only_float(float target_row_1based, float target_col_1based);

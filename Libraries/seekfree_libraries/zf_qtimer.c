@@ -18,6 +18,7 @@
  ********************************************************************************************************************/
  
 
+#include "project_compile_switches.h"   // 注入 ENCODER_MODE_QUAD 真源, 让 kQTMR_QuadCountMode 分支真正生效 (2026-08-11)
 #include "zf_iomuxc.h"
 #include "zf_qtimer.h"
 #include "zf_gpio.h"

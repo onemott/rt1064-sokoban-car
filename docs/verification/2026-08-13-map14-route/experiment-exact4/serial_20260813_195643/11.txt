@@ -1,0 +1,58 @@
+sdbg_load 10
+[SDBG] Loading map 10: map_10 ...
+Game Mode set to: Semantic (1)
+=== Solver Debug | Map: map_10 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(5,2) g1=(6,3) heading=^
+################
+#--------------#
+#--##-----###--#
+#--#---A-----###
+#---#--#2-A----#
+#-^-#-----B-2-##
+#---#-0C10-#3-##
+#--*#--C-----#-#
+#--#--#---D--#-#
+#--##-#---#--#-#
+#--------------#
+################
+---
+[SDBG] Map map_10 loaded, auto-detected mode: Semantic
+msh >
+msh >semantic_set_mode 0
+Game Mode set to: Classic (0)
+msh >
+msh >sdbg_solve
+[SDBG] Solving map 10 in dry_run mode ...
+[SDBG] TOTAL elapsed_ms=1151 (dry_run end)
+[SDBG]   build_ms=0 core_ms=1147 (GREEDY_OK)
+[SDBG] Solve ended. Complete: YES. Replay frames: 26, moves: 25
+msh >
+msh >sdbg_info
+====== Solver Debug Info ======
+  Map     : 10 - map_10
+  Size    : 12 x 16
+  Solved  : YES
+  Frames  : 26
+  Move    : 0 / 25
+  Player  : g0=(5,2) g1=(6,3) heading=^
+[TASK-SPAN] batch_count=1 max_chain=6 physical_merge=4 boundary_split=1 partial_pair_pushes=0
+  Boxes   : 6
+    [A] (3,7) active
+    [A] (4,10) active
+    [B] (5,10) active
+    [C] (6,7) active
+    [C] (7,7) active
+    [D] (8,10) active
+  Targets : 6
+    [2] (4,8)
+    [2] (5,12)
+    [0] (6,6)
+    [1] (6,8)
+    [0] (6,9)
+    [3] (6,12)
+  Bombs   : 1
+    (7,3)
+  Auto-play: stopped
+===============================
+msh >
+msh >

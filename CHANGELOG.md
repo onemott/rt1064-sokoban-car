@@ -1,4 +1,552 @@
 # Changelog
+## 新增 50ms 视觉 ABS 偏差环 (位置环外环) 实验开关 - 2026-08-16
+
+### Added
+
+- `project_compile_switches.h` 新增 `VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED` (默认 0)：
+  - `0` = 关闭，`move_to_grid_visual_guided*` 保持原有段式视觉引导 + 纯编码器位置环，
+    字节级等价现状；
+  - `1` = 开启，`move_to_grid_visual_guided*` 的每次到位动作改走 50ms 视觉 ABS 偏差环。
+- 偏差环外环闭环链路 (`motion_model.c` `visual_abs_deviation_outer_tick` +
+  `move_to_grid_visual_abs_deviation_float`)：
+  - 设定值 = 每段移动要到达的网格目标值 (1-based 格)；当前值 = 串口视觉 ABS 浮点坐标
+    (`openmv_abs_committed_snapshot_read`)；
+  - 误差在"格"域做位置式 PID (单轴独立, 抗积分饱和 + 输出限幅)，PID 输出(格) ×
+    `GRID_X/Y_UNIT` (cm/格) 换算到 cm 同量纲后，作为目标修正叠加到内层 10ms 位置环
+    `move_to_position_internal` 的 err 上执行；
+  - 到位以外环视觉判据为准 (双轴 |abs-目标| < 阈值即判到达)，外环启用时里程计死区
+    不再提前判 REACHED；视觉断流 (valid=0) 自动回退纯里程计死区判到位。
+- 独立实验参数集中在 `motion_model.h` `VISUAL_ABS_DEVIATION_*` (周期 50ms / KP / KI /
+  KD / 输出限幅 / 积分限幅 / 到位阈值)，数值由用户板测修改，agent 不动值。
+
+### Note
+
+- 本 commit 含用户手动改动：`VIS_GUIDE_SEGMENTS_PER_ACTION` 1→2、`IMU_GYRO_SOURCE`
+  IMU1→IMU2、`DUCT_MOTION_PROFILE_GRID_INITIALIZER` 三段 profile 数值、
+  `BOMB_EXPLODE_MOVE_DELAY_MS` 200→300。
+
+## 发车整数格对齐新增"仅跳过第一关"子开关 - 2026-08-16
+
+### Added
+
+- `project_compile_switches.h` 新增子开关
+  `START_ZONE_INTEGER_GRID_ALIGN_SKIP_FIRST_LEVEL_ENABLED` (默认 0)：
+  - `0` = 维持现状，每关(含第一关)接受有效地图后都挂起一次整数格对齐；
+  - `1` = 仅跳过第一关（`g_auto_run_count == 0` 时不挂起对齐），第二/三关维持现状始终执行。
+- 挂在主开关 `START_ZONE_INTEGER_GRID_ALIGN_ENABLED` 下，仅主开关=1 时参与编译；
+  实现点在 `serial_uart.c` `start_zone_handoff_accept_valid_map_payload` 的
+  `start_zone_integer_grid_align_record_pending()` 调用处，用编译期 `#if/#else/#endif`
+  门控，不改对齐策略本体、`should_run`/`clear_pending` 语义或任何运动参数。
+
+## 新增 VALID_MAP_BEEP_ENABLED 收到有效地图蜂鸣提示开关 - 2026-08-16
+
+### Added
+
+- `project_compile_switches.h` 新增 `VALID_MAP_BEEP_ENABLED` (默认 0): 发车交接接受有效
+  地图 (`start_zone_handoff_accept_valid_map_payload`) 时 `buzzer_try_send(1)` 响一声,
+  用于板上听声确认"确实拿到图了"; 置 0 编译剔除 (零运行开销)。
+- 与既有 `MODEL_REQ_BEEP_ENABLED` / `MOVE_ARRIVE_BEEP_ENABLED` /
+  `VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED` 同构, 不新增任何参数或日志门控。
+
+### Why
+
+- 比赛现场无声确认小车是否真正收到有效地图, 增加一个临时调试开关。
+
+## 设定值偏置链改造为对角线轮速增益 (主 LF+RB / 副 RF+LB) - 2026-08-16
+
+### Changed
+
+- `DUCT/NORMAL_SPEED_SETPOINT_BIAS_INITIALIZER` 由 `[direction][segment][wheel]` 逐轮
+  幅值偏置改为 `[direction][segment]` 单增益: 每项 = 主对角线(LF+RB) 相对副对角线(RF+LB)
+  的轮速比 (无量纲), 默认全 `1.0f` (零回归)。
+- 注入点 `PID_thread_entry_1` 改为零和重分配: 主对角线沿目标转向 `+delta`、副对角线
+  `-delta`, `delta=(gain-1)*平均|轮速|`; 4 轮总轮速和与旋转(ω)不变, 只注入正交轴分量
+  抵消对角线摩擦不对称造成的横向/纵向漂移, 不改变目标前进距离。
+- `g_speed_setpoint_bias_dir` 维度 `[4][3][4]` → `[4][3]`; `speed_setpoint_bias_broadcast`
+  签名去掉 `wheel` 参数 (单增益广播全部距离段)。
+- 移除已无消费者的 `SPEED_BIAS_SCALE` 域换算宏 (增益无量纲, 无需脉冲/物理域换算)。
+- PWA combo 0-3: ch4 由 `bLF` 改为 `dGain`(对角线增益), ch5-7 保留占位 (原 bRF/bLB/bRB
+  已并入增益); 标题 "PID+偏置" → "PID+对角增益"; README 同步。
+
+### Why
+
+- 麦轮两对角线 (LF-RB / RF-LB) 摩擦/齿比差异导致的跑偏, 用逐轮独立偏置难以一次性定位;
+  改为单增益只需调 1 个数 (1.0 附近) 平衡两对角线出力, 配合位置环/航向环不改变全局路径。
+
+## 速度 profile 改按距离段 SEG0/1/2 分档 (不再按动作类型) - 2026-08-15
+
+### Changed
+
+- `g_profile_grid[3][2]` 首维语义由 NORMAL/LONG/SHORT 动作类型改为距离段
+  SEG0(0-50cm)/SEG1(50-100cm)/SEG2(>100cm), 与 body straight-bias/correction、
+  速度 PID 同一种距离分段 (`BODY_COMP_SEGMENT_*`, 阈值 50/100cm)。
+- 段初由 `body_comp_segment_for_dist_cm` 锁存 `g_body_comp_segment`, 速度 cell
+  全程不变; `pick_profile_cfg_grid` 首维改 segment, 越界兜底 SEG0。
+- NORMAL/LONG/SHORT bucket 仅保留给 KD/deadband/涵道风扇/视觉复位兼容路径,
+  不再参与速度 profile 的 cell 选择。
+- 初值零新值映射: SEG0←SHORT, SEG1/SEG2←NORMAL/LONG; 按段差异化只改
+  `motion_parameter_defaults.h` 对应段字面值。
+- PWA combo 5/6/7、27/28/29 通道名/标题/README 同步改为 SEG0/1/2 语义。
+
+### Why
+
+- 速度分档与 body 补偿/PID 分段机制对齐, 消除"动作类型 vs 距离"两套并行分档;
+  短距(≤50cm)用低速、长距(>100cm)用巡航速, 中间段留给用户单独整定。
+
+## 蜂鸣器反馈开关补全: zf_device_key 按键长鸣纳入 BUZZER_FEEDBACK_ENABLE - 2026-08-14
+
+### Changed
+
+- `zf_device_key.c` 的 `key_scan_timer_init` 按键长鸣（直写 `B11` = `BUZZER_PIN`，
+  绕过 buzzer 模块的旧诊断路径）纳入 `BUZZER_FEEDBACK_ENABLE` 编译期门控。
+- 门控后：`BUZZER_FEEDBACK_ENABLE=0` 时该线程不再触碰 `B11`，零运行开销；
+  默认 `1` 行为字节级一致。至此所有蜂鸣器物理输出（buzzer 模块 + key_scan 直写）
+  都尊重双开关体系，两开关都关即真正的物理输出总开关关闭。
+
+### Why
+
+- 补上拆分后唯一遗留的"绕过总开关"的物理输出缝隙（见拆分条目末尾说明）。
+
+## 蜂鸣器物理输出拆双开关: 莫斯码侧 + 普通反馈侧 - 2026-08-14
+
+### Changed
+
+- 蜂鸣器物理输出总开关 `BUZZER_MORSE_ENABLE` 拆为两个按音频类别独立的开关
+  （`buzzer.h`，默认均 `1`）：
+  - `BUZZER_MORSE_ENABLE` = 莫斯码/报警侧：码 0-9 一次性/持续循环播报、omvmap
+    watchdog 持续长鸣、HardFault GPIO bitbang。
+  - `BUZZER_FEEDBACK_ENABLE`（新增）= 普通反馈侧：`buzzer_try_send` 短鸣
+    （按键、调试动作、普通成功/警告反馈, 50ms*N）。
+- 播放线程创建条件改为 `BUZZER_MORSE_ENABLE != 0 || BUZZER_FEEDBACK_ENABLE != 0`：
+  只有两个开关都为 0（真正的物理输出总开关关闭）才不创建 `buzzer` 线程并保持
+  GPIO 为低。故障计数、状态快照、日志、IPS200PRO 报警详情和 clear/get 查询不受影响。
+- 默认配置（双 1）编译行为与改动前字节级一致；`MOVE_ARRIVE_BEEP_ENABLED` /
+  `MODEL_REQ_BEEP_ENABLED` 等逐调用点调试短鸣现在同时受 `BUZZER_FEEDBACK_ENABLE`
+  编译剔除约束（原先受 `BUZZER_MORSE_ENABLE` 约束）。
+
+### Why
+
+- 链路语义按音频类别区分：只想静音莫斯报警（调试运动参数）时应保留按键/到位
+  短鸣；只想静音普通反馈时莫斯报警应保留。原来单一总开关无法做到这一点。
+
+## 速度环 PID 换推荐保守值 + Page13 反馈单位标签 - 2026-08-14 ❗EXCEPTION❗
+
+### Changed
+
+- ❗EXCEPTION❗ 用户授权暂换速度环 PID 为推荐保守值（明天重新调参）：
+  NORMAL/DUCT 四向四轮统一 Kp=20.5, Ki=0.5, Kd=0.0, MaxOut=6000
+  （旧: DUCT 20.5/1.25/0/8000，NORMAL 100/4.0/0/4000）。
+  RAD_S 域运行时等价: Kp≈249.46 PWM/(rad/s)、Ki≈3042 PWM/(rad/s·s)、60% 占空比。
+  Ki 降 2.5x（减积分游走/震荡），MaxOut 降（限峰值电流），Kp 维持不变。
+- Page13 编码器监控页四轮反馈加单位标签：RAD_S 显示 "rad/s"、PULSE 显示 "p/2ms"
+  （display_demo.c，仅显示层，不动控制/参数）。
+
+### Why
+
+- 当前 20.5/1.25 仍是脉冲域整定值，RAD_S 下等价积分增益 7605 偏强，疑似
+  积分驱动微震荡发热。先给一套保守值作安全起点，等用户板上重新调参。
+
+## 速度环物理域(rad/s)闭环 + PID dt 归一化 - 2026-08-14
+
+### Changed
+
+- 新增编译开关 `SPEED_LOOP_DOMAIN`（`project_compile_switches.h`，默认 `RAD_S`）：
+  `PULSE` = 历史脉冲域行为，`RAD_S` = 轮 rad/s 物理域。一键回退对比：改回
+  `PULSE` 后全量编译同一 v6 target。
+- `RAD_S` 域下速度环闭环单位从"脉冲每控制周期"迁到"轮 rad/s"：
+  - 目标 `speed_set()`：`mecanum_wheel_speed_rpm / GEAR_RATIO`（电机 rad/s → 轮 rad/s）；
+  - 反馈 `PID_thread_entry_1()`：`pulse_to_regular()`（编码器脉冲 → 轮 rad/s，含 30/70 齿轮比）。
+  - 目标/反馈同域，消除历史"电机域 vs 轮域"隐含齿轮比歧义。
+- 增量式 PID 新增 dt 归一化函数 `PID_Calculate_Incremental_DT()`（`PID.c/h`）：
+  `Δu = Kp·Δe + Ki·(e·dt) + Kd·Δ²e/dt`，使 Kp/Ki/Kd 为物理量纲。
+- 脉冲域整定的速度 PID 增益 / FF 增益 / setpoint bias / ref_accel 上限 / autozero
+  死区 / 调参阶跃幅值，在 `RAD_S` 域下按统一换算系数 S 缩放（`speed_control.c`
+  顶部宏块）；`PULSE` 域下各 scale 恒为 1.0，字节级零回归。
+
+### Why（根因）
+
+- 编码器 1024 线 → 4096 线正交（QTMR 4x = 16384 计数/圈），速度环在脉冲域闭环，
+  小误差脉冲量级 ×16，等效增益放大 16 倍 → 微小高频震荡 → 电机发热。
+- 本迁移把脉冲域误差缩放显式吸收进换算系数，回路内部量纲物理化；给定同一套
+  增益数值时两域产生完全相同的 PWM（精确等价，可 A/B 对比）。
+
+### Verification
+
+- 数值校验：S=0.082178 (rad/s per pulse/period)；脉冲域与物理域增量式 PID 输出
+  逐拍一致（最大误差 5.3e-15，浮点舍入）。
+- 板上回归由用户执行：先 `PULSE` 全量编译烧板确认为基线，再切 `RAD_S` 全量编译，
+  对比 KEY4 阶跃 / 直线 / 平移 / 旋转行为应完全一致；发热以 `RAD_S` 为准。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：目标（电机 rad/s ÷ GEAR_RATIO）与反馈（pulse_to_regular）同落
+  "轮 rad/s"，稳态二者相等，无齿轮比偏置。
+- [x] **helper 选档正确**：未改 profile/bucket/direction helper，方向符号沿原约定。
+- [x] **global 残留**：未新增 global；换算全为编译期常量 + static helper。
+- [x] **流程/结构 5 路对称**：四轮共用同一换算路径，PULSE/RAD_S 分支结构一一对称。
+
+## 四向四轮速度 PID / bias / static FF 三链路按距离段分段 - 2026-08-14
+
+### Changed
+
+- 速度层三条参数链路 (方向档速度 PID `g_speed_pid_params_dir` / 轮间设定值偏置
+  `g_speed_setpoint_bias_dir` / 静摩擦 PWM 前馈 `g_speed_static_ff_pwm`) 由
+  `[direction][wheel]` 扩展为 `[direction][segment][wheel]`，SEG 定义与 body
+  bias/correction **同一种分段** (SEG0=0-50cm, SEG1=50-100cm, SEG2=>100cm，阈值
+  `BODY_COMP_SEGMENT_*` 见 motion_model.h)，段号运行期由 `g_body_comp_segment`
+  段初锁存 (motion_model.c 按本段总距离 `body_comp_segment_for_dist_cm`)。
+- 2ms 速度环 ISR 懒加载由"方向变化即软切"扩展为"(方向, 段) 任一变化即软切"
+  (`speed_pid_apply_direction_segment`，bumpless 保留 Out/Error)；bias/static FF
+  注入点同步按 `(s_speed_pid_dir_applied, s_speed_pid_seg_applied)` 取行，
+  与 body bias/correction 的"同拍同段同向"语义一致。
+- 数值零回归：NORMAL/DUCT 两分区六个 `*_INITIALIZER` 三段初值均为原单段值
+  逐字复制 (host gcc 编译校验 48 格 x 3 表 x 2 变体全部通过)，行为不变；
+  按段差异化数值由用户直接改 motion_parameter_defaults.h 对应段字面值。
+- PWA/menu 写入链路无段选择通道：combo 0-4 / 8-19 与 menu 老参数装载改经
+  `speed_pid_params_broadcast` / `speed_setpoint_bias_broadcast` **广播写全部
+  距离段** (任意段切换后调参值仍生效)；读数经 `speed_pid_segment_current()`
+  取当前锁存段。协议无变化。
+- 新增公开 API：`speed_pid_apply_direction_segment(dir, seg)`、
+  `speed_pid_segment_current()`、两个 broadcast 入口 + `SPEED_PID_FIELD_*`
+  字段选择宏；`speed_pid_apply_direction(dir)` 保留为兼容包装 (段取当前锁存段)。
+- `speed_pid_reset_direction_at_rest` (OMNI 四向实验) 与 Pid_Init / KEY4 速度
+  阶跃调参路径同步接入双哨兵，所有消费点走同一种 `[dir][seg][wheel]` 索引结构。
+
+### 含用户手动改动（一并提交）
+
+- project_compile_switches.h：`WHEEL_SPEED_MT_ENABLED` 1->0（用户板测实验开关）。
+
+## IPS200PRO 编码器监控页显示四轮累计编码器积分 - 2026-08-14
+
+### Added
+
+- Page13 编码器监控页每轮行在 2ms 采样速度右侧新增 `P` 列，显示该轮编码器累计脉冲积分
+  （`encoder_data1~4_position`，int32，2ms 循环累加，二次发车 `reset_odometry_for_second_departure`
+  清零），单位 pulse，用于 QUAD_4096 换件后逐轮验证累计方向与相位。
+- 仅改显示（display_demo.c 只读 4 个 int32 全局），不动任何控制路径；图例改为 `P:累计`。
+
+## 修复 OMNI 标定日志按实际距离段显示 bias - 2026-08-14
+
+### Fixed
+
+- OMNI 标定日志的 bias 之前写死 SEG2（200cm 默认），改 40cm 标定 SEG0 时显示错段。
+  现按"命令距离 + POS_OVERSHOOT_CM"复用 `body_comp_segment_for_dist_cm` 动态取段，
+  日志显示的 bias 与运动层实际应用一致（motion_model.c/h + main.c）。
+- `body_comp_segment_for_dist_cm` 去 static 公开；main.c 新增 `omni_bias_deg_for_direction`
+  按段+方向取 active bias，switch 内 4 处写死 SEG2 删除，改在距离校验后统一取段。
+
+### 用户手动改动（一并提交）
+
+- motion_model.h：`OMNI_DIRECTION_EXPERIMENT_ENABLED` 0→1，四向距离 200→40cm（标定 SEG0）。
+- motion_parameter_defaults.h：调 SEG0 参数（DUCT FWD bias 0→-0.1、FWD correction 0.9795→0.9775），
+  并补偏置方向注释。
+
+## 补偿/距离系数三段彻底独立（删除单值宏） - 2026-08-14
+
+### Changed
+
+- 三段 `BODY_STRAIGHT_*_BIAS_DEG_SEGn` / `BODY_*_CORRECTION_SEGn` 由"引用单值宏"改为直接
+  字面数值，三段完全独立；删除单值宏 `NORMAL/DUCT_BODY_*`、通用别名 `BODY_*` 及单值
+  active 别名 `MOTION_ACTIVE_BODY_*`（不含 _SEG）。
+- 残留消费点改向：legacy helper（`BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED=0` 路径）
+  改用 `*_SEG0`；OMNI 标定日志改用 `*_SEG2`（200cm 默认距离）。
+- 测试 `test_user_accepted_duct_motion_corrections_are_preserved` 改校验三段 SEGn 字面值。
+
+## 补偿/距离系数按单段总距离分三档 (0-50 / 50-100 / 100+ cm) - 2026-08-14
+
+### Added
+
+- 车体直行偏置 `BODY_STRAIGHT_*_BIAS_DEG` 与方向修正 `BODY_*_CORRECTION` 从"全程单值"
+  改为按**单段总距离**分三档：`SEG0=0-50cm`、`SEG1=50-100cm`、`SEG2=>100cm`，段初按
+  `move_to_position_internal` 的 `profile_state.total_dist_cm` 一次性锁存，段内不切换。
+- 新增结构宏（motion_model.h）：`BODY_COMP_SEGMENT_0/1/2`、`BODY_COMP_SEGMENT_COUNT`、
+  `BODY_COMP_SEGMENT_DIST_0_CM=50.0f`、`BODY_COMP_SEGMENT_DIST_1_CM=100.0f`。
+- 新增三段参数宏（motion_parameter_defaults.h，NORMAL/DUCT 各一套，每套 bias 12 + correction 12）：
+  三段初值均引用原单值宏（行为保持），单值宏原样保留（legacy 路径 + 测试数值守卫不破）。
+- 段与方向一起编码进 `selection` 位掩码（bit0-3 方向，bit4-5 段），随既有 pending/odometry
+  一拍滞后交接，保证控制拍与里程计拍始终同段同向，补偿/距离系数互逆闭环不被破坏。
+- bias tangent 缓存由 `[4]` 扩展为 `[3][4]`，correction 由编译期单值改为 `[3][4]` 常量表。
+
+### Notes
+
+- 行为保持：三段初值 = 当前单值，编译后行为与改动前逐字节等价；单独调某段时把对应
+  `*_SEGn` 宏的引用替换成数值即可（参数仍由用户改）。
+- 手动/摇杆路径（不经 move_to_position_internal）默认走 SEG0；比赛路径无影响。
+- 上板全量编译 + 回归由用户执行。
+
+## vision 求解器安全合并 (转弯计价 + 候选链恢复 + 有界路径 + 新地图) - 2026-08-14
+
+### 合并方式
+
+- 从 `origin/vision`（e51ccd5）把求解器工作合并进 main：观察路径转弯计价（price turns）、
+  Semantic 候选链恢复、Classic 有界路径收紧 + exact 尾巴预算 3→4、地图 map_56/57/58 + 修正 map_55。
+- 求解器文件取 vision：`semantic_solver_port.cpp/h`、`semantic_action_scheduler.h`、
+  `classic_route_policy.h`、`maps.h`、`Project/tests/*`（含新增 2 个观察链 source guard）。
+- 控制/参数文件取 main（参数以 main 为准）：`motion_model.c/h`、`motion_parameter_defaults.h`、
+  `project_compile_switches.h`；文档取 main（`AGENTS.md`/`CLAUDE.md`），CHANGELOG 合成。
+- 不吸收：vision 的 DUCT 调参（a_acc 6.5/a_dec 4.5 等）、vision 已删除/不匹配的测试契约
+  （`tests/test_control_timing_contract.py` 等，沿 main 删除）、openart TMP 残留与 main 已删资产。
+
+### 决策（用户确认）
+
+- 炸弹解锁代价：采纳 vision 整体，含后缀代价 DP 估计器
+  `estimate_semantic_observation_suffix_cost`（main 此前简化掉的那套）。
+- 参数冲突：一律以 main 工作区为准。
+
+### 验证
+
+- `git diff --check` 通过；无冲突残留标记；控制/参数文件相对 main 零差异。
+- 求解器依赖的 move-rotate API（`motion_move_rotate_prepare/clear/is_pending`）与宏
+  （`MOVE_ROTATE_COMBINED_ENABLED`、`MOVE_ROTATE_TURN_MAXO_LIMIT=3.0f`）在 main 控制层均已存在且一致。
+- 上板全量编译 + 回归由用户执行。
+
+## 边移动边旋转: 角度接近到位后由航向保持环 HOLD 接管 - 2026-08-13
+
+### Added
+
+- `MOVE_ROTATE_COMBINED_ENABLED=1` 观察接近链中，角度环 TURN 收敛到 `|err| <=
+  TURN_ARRIVAL_THRESHOLD_DEG`（旋转到位阈值）后，立即改由航向保持环 HOLD 接管剩余平移
+  （距离可能尚未到位）：TURN 死区最小角速度推进不再于剩余平移期反复扫过目标，
+  接管一次性锁存，`prepare`/`clear` 双复位（motion_model.c/.h）。
+- `motion_move_rotate_clear()` 复位挂起时同时把角度环交还 HOLD，修复挂起期最后一拍
+  TURN 被 `solver_turn_pid_enter/leave` 原样保存/恢复、静止观察期一直留在 TURN 的模式泄漏。
+
+### Notes
+
+- 未新增任何调参系数：接管阈值复用 `TURN_ARRIVAL_THRESHOLD_DEG`，旋转限幅沿用
+  `MOVE_ROTATE_TURN_MAXO_LIMIT`；关闭态（开关=0）新增分支从编译边界剔除，行为与现状一致。
+- 板测建议：观察接近段串口查 `[MOVE-ROTATE] handover->HOLD` 一次性日志与
+  `active ... hold=1` 周期日志，确认接管时机与剩余平移航向保持。
+
+## 编码器硬件变体一键切换 (ENCODER_HARDWARE_VARIANT) - 2026-08-11
+
+### Added
+
+- 新增编译期总开关 `ENCODER_HARDWARE_VARIANT`（project_compile_switches.h），一键在现役
+  1024 线方向编码器（`DIR_1024`）与 4096 线正交编码器（`QUAD_4096`）间切换。
+- `ENCODER_MODE_QUAD` 真源迁移至 project_compile_switches.h，由变体派生；
+  motion_model.h 删除本地 `#ifndef` 冗余定义（paw3395.c / semantic_solver_port.h 等
+  直连 motion_model.h 的单元改为经 motion_model.h 顶部 include 拿到真源）。
+- `ENCODER_LINES` 改由变体派生：`DIR_1024`→1024，`QUAD_4096`→16384（4096 物理线 × 4x 正交解码）。
+- zf_qtimer.c 首行注入 project_compile_switches.h，修复"QUAD 硬件路径死代码"隐患：此前
+  `#if ENCODER_MODE_QUAD`（zf_qtimer.c:162）只能读到 zf_qtimer.h 的兜底 0，
+  `kQTMR_QuadCountMode` 分支从不生效；注入后切换宏才能真正驱动正交计数模式。
+
+### Notes
+
+- 默认保持 `DIR_1024`，行为与现状字节级等价、零运行变化（纯结构性编译开关，未动任何调参系数）。
+- 换 4096 线正交编码器时，仅需把 `ENCODER_HARDWARE_VARIANT` 改为 `QUAD_4096` 后全量编译同一
+  v6 target；上板后需逐轮实测方向/符号（QUAD 下可能随 A/B 接线相位翻转，wheel_speed_mt.c 表
+  `logical_sign` 可能需按轮微调）。
+- 源码级宏流已验证；板级全量编译 + 回归由用户执行（详见
+  `docs/plans/2026-08-08-encoder-hardware-variant.md`）。
+
+## vision 分支合并：classic 中转策略 + 自适应 M/T 测速 - 2026-08-11
+
+### 合并方式
+
+- 从 `origin/vision`（c5caa13）cherry-pick 三个 classic 提交（7901a6b / 98f37eb / 8c2cd83）
+  与自适应 M/T 测速提交（7663f9d）；纯文档/实验记录提交（c5caa13 及 map54-staging 目录）未合入。
+- M/T 测速按"参数以 main 为准"恢复 `WHEEL_SPEED_MT_ENABLED` 宏守卫（project_compile_switches.h，默认 0）：
+  宏=0 时编译剔除 M/T 计算（M 窗口/选法/捕获处理），速度反馈回退纯 M 法（float 承载，数值与旧整数
+  版一致），运动行为等价合并前；宏=1 时启用自适应 M/T 作为速度反馈。`wheel_speed_mt.c` 全守卫重建，
+  预处理双态验证通过（宏=0 无 M/T 符号残留、宏=1 全量编译）。
+- `RT106X.uvprojx` PackID 保持 main 值 `25.09.00`（vision 26.03.00 未采纳）；`maps.h` 注册表以 main 为准，
+  仅追加 classic 板测新图 `map_54` / `map_55`；CHANGELOG 以 main 版为基础合成。
+
+## Classic 非目标中转前缀顺序优化 - 2026-08-11
+
+### Changed
+
+- Classic 每轮除直接完成箱子外，会从当前 Hungarian 分配的可执行路径中提取首个连续 PUSH 段，
+  将停在非目标格的段作为中转候选；候选只依赖当前地图、箱子/车辆状态和实时规划结果，不读取
+  地图名称、固定坐标或预录动作。
+- 中转候选通过现有规划事务临时提交箱子与车辆位置，再比较"中转段 + 下一次完成 + 剩余分配"
+  与直接完成基线的总车辆格距；仅严格缩短总距离时采用，等距候选保持原流程。
+- 3 箱以内复用完整联合尾部；4~7 箱复用 1 层可执行完成 + Hungarian 后缀；8 箱以上保持现有
+  有界搜索，避免扩大 RT1064 求解预算。中转路径不能含炸弹、不能结束在目标、不能立即推回上次
+  位置，且模拟后的剩余任务必须可解。
+- 每次目标完成前最多执行一个中转前缀；中转成功后下一轮必须先完成任务，完成目标后才重新允许
+  中转，防止箱子往返循环。所有动作继续唯一进入 `execute_plan_step_by_step()`。
+- 板端定向回归暴露出原候选仍受"当前必须能直达最终目标"过滤：当下一次转向所需的支撑格被
+  另一箱占据时，中转链不会进入评分。现改为从当前箱、分配目标和支撑箱的相对几何关系生成
+  非目标中转端点；支撑箱 B 不再强制直接进入自己的目标，也可先推到相邻非目标格，再完成
+  中转箱 A 并滚动求解剩余任务。
+- B 位移采用严格边际规则：`B 额外路径 < A 减少路径`；B 后续路径缩短时自然计为负边际成本，
+  等距候选保持原流程。评分和执行保存同一条 `A 中转 -> B 位移 -> A 完成` 路径，不在执行时
+  重新选择另一条链。
+- 修复交换候选与基线路径 horizon 不一致：3 箱以内共享完整精确深度，4 箱及以上统一使用历史
+  1 层根预算，suffix 按已完成任务扣减，不能比基线多看一层。被否决的共享 3 层版本曾使
+  `map_48` 在固定顺序中失败，并产生 40-79 秒求解退化。
+- 直达代价为 `INF` 时仍可生成上述通用中转候选；候选不读取地图编号、固定坐标、测试顺序或
+  历史耗时。一并纳入用户手动新增的板测地图 `map_55`、`map_54`。
+
+### Verification
+
+- TDD：`classic_route_policy_test` 覆盖严格总距离改善、等距拒绝、不可行/饱和拒绝、
+  距离优先和稳定 tie-break。
+- `verify_classic_progress_prefix_source.ps1` 源门禁 PASS；主机 pytest 118 项全绿；
+  其余 verify 源门禁 GREEN。
+- Keil 编译与上板行为待验证（宏=0 默认回归 + 可选宏=1 板测）。
+
+## 自适应 M/T 四轮测速移植 - 2026-08-10
+
+### Changed
+
+- 从 `car_quai_5` 移植四轮自适应测速：低速采用相邻编码器边沿周期 T 法，高速采用固定窗口 M 法，中间区间连续融合。
+- 轮速 PID 改为消费自适应浮点测速值；累计里程仍只累加每拍真实整数脉冲，不把 T 法估计值写入位置。
+- 四轮测速显示与调试接口改为浮点输出，`wheel_speed_mt_status` 可查看 M/T/FUSE 选法、融合权重、边沿年龄和最终反馈。
+- 控制周期保持原样：`PIT_CH0=5ms`、`PID_dT=0.005f`，未移植 `car_quai_5` 的 2ms 周期及其配套参数调整。
+- 合并进 main 时恢复 `WHEEL_SPEED_MT_ENABLED` 宏守卫（默认 0）：宏=0 时上述 M/T 测速全部剔除、
+  行为等价合并前（见上方"vision 分支合并"条目）。
+
+### Commit 4 项核对
+
+- [x] **决策块数值**：测速选择只基于当前边沿周期、当前 M 法窗口和通用速度区间；位置累计只用真实脉冲。
+- [x] **helper 选档正确**：四轮硬件映射和 LF/RF/LB/RB 符号沿用现有 `wheel_speed_mt` 映射，不改方向/profile 选档。
+- [x] **global 残留**：测速状态在 `wheel_speed_mt_reset()` 全量清理；方向反转时清 T 法基线和 M 法窗口。
+- [x] **流程/结构对称**：四轮统一经过同一采样、选法和反馈流程；控制周期、PID 调用顺序及里程更新位置不变。
+
+## 到位穿越过冲（overshoot）实验 - 2026-08-10
+
+# Changelog
+
+## Restore the Semantic recognition candidate chain - 2026-08-13
+
+### Fixed
+
+- Removed the small-state observation-station cover DP added in `2665dff`.
+  That shortcut selected geometrically adjacent stations directly and bypassed
+  the established observation candidate generator, camera-facing preferences,
+  approach-path checks, support/corridor penalties, and common ranking chain.
+- Restored every pending Semantic box and target to
+  `find_best_observation_plan_for_target()` and
+  `find_best_observation_path()`. The fix is based only on current semantic
+  state and geometry; it contains no map identity, fixed coordinate, recorded
+  path, or expected recognition result.
+- Added a source guard that prevents future Semantic observation planning from
+  bypassing the established candidate chain. The Phase 1 committed-observation
+  replay-order fix from `2665dff` remains active.
+- Added the user-provided `map_57` and `map_58` registry inputs. The complete
+  59-map registry is unique and matches the current user map source.
+
+### Unchanged
+
+- Classic bounded-route and exact active-task optimizations from `2665dff`,
+  including the `map_56` route behavior, remain in place.
+- Recognition thresholds, camera/model protocol, closure and retry semantics,
+  motion/PID/profile parameters, bomb logic, and the common physical executor
+  are unchanged.
+
+### Verification
+
+- Host policy/transaction tests: 12/12 C++ and 1/1 C passed; applicable source
+  guards: 10/10 passed, including scheduler neutrality, observation candidate
+  chaining, observation capture order, bomb/planning transactions, task spans,
+  cache lifecycle, Classic progress, and truthful completion wiring.
+- Python contracts: 125/125 passed. The control-timing contract was synchronized
+  with the already committed user-owned DUCT speed PID, directional bias, and
+  position feedforward values by checking NORMAL and DUCT separately;
+  production parameters were not changed by this recognition fix.
+- ARMCLANG V6.24 full rebuild: `Code=565028`, `RO-data=46468`,
+  `RW-data=1100`, `ZI-data=8926644`, 0 errors and 0 warnings. AXF SHA-256 is
+  `62B1E530D5C728383610364802BB3FBCACDCE481BBCD420688F43CE8D74BC3E5`.
+- Keil download reported `Erase Done`, `Programming Done`, and
+  `Application running`. COM12 was still owned by another process, so no SDBG
+  replay or real-camera recognition result is claimed here. The additional
+  registry sample was selected once as `map_42` and was not rerolled.
+
+### Commit 4-item check
+
+- [x] Decision values: the shortcut decision path was removed; restored
+  decisions use only current runtime semantic state, geometry, and sensor
+  results through the existing general candidate/ranking chain.
+- [x] Helper selection: all observations again use the established candidate
+  and path helpers; Classic and Bomb helpers are unchanged.
+- [x] Global residue: no global or cross-thread state was added; the removed DP
+  buffers and first-station state no longer exist.
+- [x] Flow symmetry: boxes and targets, reachable and blocked candidates, and
+  all Semantic map sizes use the same observation pipeline; Classic, Semantic,
+  and Bomb still share the common executor.
+
+## Optimize bounded routes and semantic observation coverage - 2026-08-13
+
+### Changed
+
+- Added a map-neutral exact observation-station cover search for Semantic states
+  with 2 through 12 pending objects. Allocation failure and larger states retain
+  the existing observation fallback.
+- Extended Classic bounded lookahead to every state above the exact-search
+  budget and raised the uniform exact tail budget from three to four tasks.
+- Updated the corrected `map_55` registry input and added `map_56`.
+
+### Fixed
+
+- Captured a committed Phase 1 identification before interleaved movement, so
+  replay evidence preserves the legal adjacent observation endpoint.
+
+### Verification
+
+- Host tests: 12/12 passed; applicable source guards: 9/9 passed.
+- ARMCLANG V6.24 full rebuild: `Code=567572`, `RO-data=45988`,
+  `RW-data=1100`, `ZI-data=8926644`, 0 errors and 0 warnings.
+- Final COM12 SDBG fixed-order registry run: 54/57 solved; the existing failures
+  remained maps 21, 32, and 48. All 57 captures had zero observation-pose
+  violations, zero car/box overlap, and zero truncation. Map 48 passed alone
+  after a cold restart.
+- Corrected `map_55` solved in 62 grid-distance units with the required bomb
+  push/explosion; `map_56` solved in 43. The latter is not claimed globally
+  optimal.
+
+### Commit 4-item check
+
+- [x] Decision values: all rankings use current runtime geometry, pending state,
+  and uniform task-count budgets; no map identity, coordinate fixture, or
+  expected path enters production decisions.
+- [x] Helper selection: station reachability uses the existing identification
+  obstacle builder and BFS; Classic continues through the existing exact and
+  bounded route helpers.
+- [x] Global residue: temporary DP buffers are freed on every exit, allocation
+  failure falls back, and the replay capture adds no persistent motion state.
+- [x] Flow symmetry: Semantic replans after the selected first station, while
+  Classic, Semantic, and Bomb still share the common physical executor.
+
+## Port move-rotate observation approach from main - 2026-08-12
+
+### Added
+
+- Ported the latest `main` move-while-rotating path into Semantic observation
+  approaches, including phase 0, phase 1, and bomb pre-push observation routes.
+- Added a compile-time master switch and the upstream feature-specific `3.0f`
+  concurrent TURN output limit; existing TURN/HOLD parameters remain unchanged.
+- The pending heading is cleared on every success/failure exit and restores HOLD,
+  preventing the combined mode from leaking into PUSH, return-home, or later moves.
+
+### Unchanged
+
+- Wheel-speed/angle loops remain 2 ms, position loop remains 10 ms, and IMU
+  sampling/integration remains 1 ms.
+- `motion_parameter_defaults.h`, encoder M/T selection, position-loop parameters,
+  speed PID, TURN/HOLD PID, profile, ramp, and body-correction values are unchanged.
+
+### Verification
+
+- ARMCLANG V6.24 final full rebuild with the feature ON: `Code=565060`,
+  `RO-data=45748`, `RW-data=1100`, `ZI-data=8926644`, 0 errors and 0 warnings.
+- Full rebuild with the feature temporarily OFF: `Code=564604`, same data sizes,
+  0 errors and 0 warnings; final source restored to ON.
+- `git diff --check` passed; no on-car simulation was generated or run.
+
+### Commit 4-item check
+
+- [x] Decision values: observation delta uses the established Down/Right/Up/Left
+  physical-heading mapping and existing target-board offset.
+- [x] Helper selection: existing step-by-step movement, TURN PID, profile, bucket,
+  and direction helpers are reused unchanged.
+- [x] Global residue: pending state is cleared after successful and failed approach
+  chains, and `clear()` restores HOLD only when the state was pending.
+- [x] Flow symmetry: phase 0, phase 1, and bomb pre-push observation routes all use
+  prepare -> common movement -> clear; Classic/PUSH/return-home paths do not enter it.
 
 ## Enable four-direction movement debug mode - 2026-08-12
 
@@ -355,6 +903,7 @@
 - [x] **流程/结构对称**：四轮统一经过同一采样、选法和反馈流程；控制周期、PID 调用顺序及里程更新位置不变。
 
 ## 到位穿越过冲（overshoot）实验 - 2026-08-10
+
 
 ### Added
 

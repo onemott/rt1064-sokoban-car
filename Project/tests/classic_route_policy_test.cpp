@@ -97,8 +97,10 @@ void test_existing_exact_budget_bounds_general_horizon() {
 void test_bounded_search_is_reserved_for_large_task_sets() {
     expect(classic_route_horizon_enabled(8, 3),
            "bounded search starts when its suffix exceeds the exact budget");
-    expect(!classic_route_horizon_enabled(7, 3),
-           "small task sets retain the established greedy and exact policy");
+    expect(classic_route_horizon_enabled(4, 3),
+           "the first task count above the exact budget uses bounded search");
+    expect(!classic_route_horizon_enabled(3, 3),
+           "task sets inside the exact budget retain exact search");
     expect(!classic_route_horizon_enabled(8, 0),
            "a disabled exact-search budget also disables bounded search");
 }

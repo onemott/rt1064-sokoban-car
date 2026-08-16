@@ -98,18 +98,18 @@ static void pwa_apply_param(int combo, int ch, float val)
 {
     switch (combo)
     {
-    case 0: case 1: case 2: case 3:   /* per-direction PID kp/ki/kd (4-wheel sync) + bias */
+    case 0: case 1: case 2: case 3:   /* per-direction PID kp/ki/kd (4-wheel sync) + 对角线增益 */
     {
         int dir = combo;
+        /* [speed-pid-seg] PWA 无段选择通道: 写入经 broadcast 广播到全部 3 个
+         * 距离段, 任意段切换后调参值仍生效; 分段差异化只在参数头按段改. */
         switch (ch)
         {
-        case 1: for (int w=0; w<4; w++) g_speed_pid_params_dir[dir][w].kp = val; break;
-        case 2: for (int w=0; w<4; w++) g_speed_pid_params_dir[dir][w].ki = val; break;
-        case 3: for (int w=0; w<4; w++) g_speed_pid_params_dir[dir][w].kd = val; break;
-        case 4: g_speed_setpoint_bias_dir[dir][0] = val; break;
-        case 5: g_speed_setpoint_bias_dir[dir][1] = val; break;
-        case 6: g_speed_setpoint_bias_dir[dir][2] = val; break;
-        case 7: g_speed_setpoint_bias_dir[dir][3] = val; break;
+        case 1: for (int w=0; w<4; w++) speed_pid_params_broadcast(dir, w, SPEED_PID_FIELD_KP, val); break;
+        case 2: for (int w=0; w<4; w++) speed_pid_params_broadcast(dir, w, SPEED_PID_FIELD_KI, val); break;
+        case 3: for (int w=0; w<4; w++) speed_pid_params_broadcast(dir, w, SPEED_PID_FIELD_KD, val); break;
+        case 4: speed_setpoint_bias_broadcast(dir, val); break;
+        case 5: case 6: case 7: break;  /* 保留 (原 bRF/bLB/bRB 已并入对角线增益) */
         }
         speed_pid_apply_direction(g_speed_pid_direction);
         break;
@@ -118,16 +118,16 @@ static void pwa_apply_param(int combo, int ch, float val)
     {
         switch (ch)
         {
-        case 1: for (int w=0; w<4; w++) g_speed_pid_params_dir[0][w].max_out = val; break;
-        case 2: for (int w=0; w<4; w++) g_speed_pid_params_dir[1][w].max_out = val; break;
-        case 3: for (int w=0; w<4; w++) g_speed_pid_params_dir[2][w].max_out = val; break;
-        case 4: for (int w=0; w<4; w++) g_speed_pid_params_dir[3][w].max_out = val; break;
+        case 1: for (int w=0; w<4; w++) speed_pid_params_broadcast(0, w, SPEED_PID_FIELD_MAX_OUT, val); break;
+        case 2: for (int w=0; w<4; w++) speed_pid_params_broadcast(1, w, SPEED_PID_FIELD_MAX_OUT, val); break;
+        case 3: for (int w=0; w<4; w++) speed_pid_params_broadcast(2, w, SPEED_PID_FIELD_MAX_OUT, val); break;
+        case 4: for (int w=0; w<4; w++) speed_pid_params_broadcast(3, w, SPEED_PID_FIELD_MAX_OUT, val); break;
         case 5: g_pwa_start_zone_distance_cm_first = val; break;
         }
         speed_pid_apply_direction(g_speed_pid_direction);
         break;
     }
-    case 5:   /* profile[NORMAL][FWD_BACK] + profile[NORMAL][LATERAL] (NORMAL 档完整) */
+    case 5:   /* profile[SEG0][FWD_BACK] + profile[SEG0][LATERAL] (0-50cm 档完整) */
     {
         switch (ch)
         {
@@ -140,7 +140,7 @@ static void pwa_apply_param(int combo, int ch, float val)
         }
         break;
     }
-    case 6:   /* profile[LONG][FWD_BACK] + profile[LONG][LATERAL] (LONG 档完整) */
+    case 6:   /* profile[SEG1][FWD_BACK] + profile[SEG1][LATERAL] (50-100cm 档完整) */
     {
         switch (ch)
         {
@@ -153,7 +153,7 @@ static void pwa_apply_param(int combo, int ch, float val)
         }
         break;
     }
-    case 7:   /* profile[SHORT][FWD_BACK] + profile[SHORT][LATERAL] (SHORT 档完整) */
+    case 7:   /* profile[SEG2][FWD_BACK] + profile[SEG2][LATERAL] (>100cm 档完整) */
     {
         switch (ch)
         {
@@ -166,9 +166,9 @@ static void pwa_apply_param(int combo, int ch, float val)
         }
         break;
     }
-    case 27: case 28: case 29:   /* NORMAL/LONG/SHORT 独立 jerk */
+    case 27: case 28: case 29:   /* SEG0/SEG1/SEG2 独立 jerk */
     {
-        int bucket = combo - 27;
+        int seg = combo - 27;
         /* [jerk-guard] jerk 必须为有限正值: 0/负/NaN/Inf 会被底层 S 曲线 sanitize
          * 成"无约束"(退化恒加速度), 但这里直接拒绝写入, 避免用户误以为"设 0 关掉
          * jerk"已生效而实际在跑退化曲线. */
@@ -178,10 +178,10 @@ static void pwa_apply_param(int combo, int ch, float val)
         }
         switch (ch)
         {
-        case 1: g_profile_grid[bucket][0].j_acc = val; break;
-        case 2: g_profile_grid[bucket][0].j_dec = val; break;
-        case 3: g_profile_grid[bucket][1].j_acc = val; break;
-        case 4: g_profile_grid[bucket][1].j_dec = val; break;
+        case 1: g_profile_grid[seg][0].j_acc = val; break;
+        case 2: g_profile_grid[seg][0].j_dec = val; break;
+        case 3: g_profile_grid[seg][1].j_acc = val; break;
+        case 4: g_profile_grid[seg][1].j_dec = val; break;
         }
         break;
     }
@@ -193,13 +193,10 @@ static void pwa_apply_param(int combo, int ch, float val)
         pwa_decode_wheel_combo(combo, &dir, &param);
         if (ch >= 1 && ch <= 4)
         {
-            SpeedPidParams *p = &g_speed_pid_params_dir[dir][ch-1];
-            switch (param)
-            {
-            case 0: p->kp = val; break;
-            case 1: p->ki = val; break;
-            case 2: p->kd = val; break;
-            }
+            /* [speed-pid-seg] 同 combo 0-3: 广播到全部距离段 */
+            const int field = (param == 0) ? SPEED_PID_FIELD_KP :
+                              (param == 1) ? SPEED_PID_FIELD_KI : SPEED_PID_FIELD_KD;
+            speed_pid_params_broadcast(dir, ch-1, field, val);
             speed_pid_apply_direction(g_speed_pid_direction);
         }
         break;
@@ -304,14 +301,14 @@ static const char* pwa_get_combo_title(int combo)
 {
     switch (combo)
     {
-    case 0: return "前进 PID+偏置";
-    case 1: return "后退 PID+偏置";
-    case 2: return "左移 PID+偏置";
-    case 3: return "右移 PID+偏置";
+    case 0: return "前进 PID+对角增益";
+    case 1: return "后退 PID+对角增益";
+    case 2: return "左移 PID+对角增益";
+    case 3: return "右移 PID+对角增益";
     case 4: return "限幅+发车距离";
-    case 5: return "正常档 Profile";
-    case 6: return "长距档 Profile";
-    case 7: return "短距档 Profile";
+    case 5: return "SEG0档 Profile(0-50cm)";
+    case 6: return "SEG1档 Profile(50-100cm)";
+    case 7: return "SEG2档 Profile(>100cm)";
     /* combo 8-19: 单轮 PID 微调 (4 方向 × 3 参数, ch1-4=LF/RF/LB/RB) */
     case 8:  return "前进 kp/轮";
     case 9:  return "前进 ki/轮";
@@ -332,9 +329,9 @@ static const char* pwa_get_combo_title(int combo)
     case 24: return "航向保持角度环";
     case 25: return "转向角度环";
     case 26: return "转向小误差角度环";
-    case 27: return "正常档 Jerk";
-    case 28: return "长距档 Jerk";
-    case 29: return "短距档 Jerk";
+    case 27: return "SEG0档 Jerk";
+    case 28: return "SEG1档 Jerk";
+    case 29: return "SEG2档 Jerk";
     default: return "保留";
     }
 }
@@ -348,15 +345,18 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
     case 0: case 1: case 2: case 3:
     {
         int dir = combo;
+        /* [speed-pid-seg] 读当前生效距离段 (写入是广播, 各段一致; 参数头按段
+         * 差异化后本读数 = 当前段实际生效值) */
+        const int seg = speed_pid_segment_current();
         switch (ch)
         {
-        case 1: *name = "kp";    *value = g_speed_pid_params_dir[dir][0].kp; break;
-        case 2: *name = "ki";    *value = g_speed_pid_params_dir[dir][0].ki; break;
-        case 3: *name = "kd";    *value = g_speed_pid_params_dir[dir][0].kd; break;
-        case 4: *name = "bLF";   *value = g_speed_setpoint_bias_dir[dir][0]; break;
-        case 5: *name = "bRF";   *value = g_speed_setpoint_bias_dir[dir][1]; break;
-        case 6: *name = "bLB";   *value = g_speed_setpoint_bias_dir[dir][2]; break;
-        case 7: *name = "bRB";   *value = g_speed_setpoint_bias_dir[dir][3]; break;
+        case 1: *name = "kp";    *value = g_speed_pid_params_dir[dir][seg][0].kp; break;
+        case 2: *name = "ki";    *value = g_speed_pid_params_dir[dir][seg][0].ki; break;
+        case 3: *name = "kd";    *value = g_speed_pid_params_dir[dir][seg][0].kd; break;
+        case 4: *name = "dGain"; *value = g_speed_setpoint_bias_dir[dir][seg]; break;
+        case 5: *name = "(rsv)"; break;
+        case 6: *name = "(rsv)"; break;
+        case 7: *name = "(rsv)"; break;
         }
         break;
     }
@@ -364,10 +364,10 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
     {
         switch (ch)
         {
-        case 1: *name = "moF"; *value = g_speed_pid_params_dir[0][0].max_out; break;
-        case 2: *name = "moB"; *value = g_speed_pid_params_dir[1][0].max_out; break;
-        case 3: *name = "moL"; *value = g_speed_pid_params_dir[2][0].max_out; break;
-        case 4: *name = "moR"; *value = g_speed_pid_params_dir[3][0].max_out; break;
+        case 1: *name = "moF"; *value = g_speed_pid_params_dir[0][speed_pid_segment_current()][0].max_out; break;
+        case 2: *name = "moB"; *value = g_speed_pid_params_dir[1][speed_pid_segment_current()][0].max_out; break;
+        case 3: *name = "moL"; *value = g_speed_pid_params_dir[2][speed_pid_segment_current()][0].max_out; break;
+        case 4: *name = "moR"; *value = g_speed_pid_params_dir[3][speed_pid_segment_current()][0].max_out; break;
         case 5: *name = "sZ";  *value = g_pwa_start_zone_distance_cm_first; break;
         }
         break;
@@ -376,12 +376,12 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
     {
         switch (ch)
         {
-        case 1: *name = "Nfv"; *value = g_profile_grid[0][0].v_max; break;
-        case 2: *name = "Nfa"; *value = g_profile_grid[0][0].a_acc; break;
-        case 3: *name = "Nfd"; *value = g_profile_grid[0][0].a_dec; break;
-        case 4: *name = "Nlv"; *value = g_profile_grid[0][1].v_max; break;
-        case 5: *name = "Nla"; *value = g_profile_grid[0][1].a_acc; break;
-        case 6: *name = "Nld"; *value = g_profile_grid[0][1].a_dec; break;
+        case 1: *name = "0fv"; *value = g_profile_grid[0][0].v_max; break;
+        case 2: *name = "0fa"; *value = g_profile_grid[0][0].a_acc; break;
+        case 3: *name = "0fd"; *value = g_profile_grid[0][0].a_dec; break;
+        case 4: *name = "0lv"; *value = g_profile_grid[0][1].v_max; break;
+        case 5: *name = "0la"; *value = g_profile_grid[0][1].a_acc; break;
+        case 6: *name = "0ld"; *value = g_profile_grid[0][1].a_dec; break;
         }
         break;
     }
@@ -389,12 +389,12 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
     {
         switch (ch)
         {
-        case 1: *name = "Lfv"; *value = g_profile_grid[1][0].v_max; break;
-        case 2: *name = "Lfa"; *value = g_profile_grid[1][0].a_acc; break;
-        case 3: *name = "Lfd"; *value = g_profile_grid[1][0].a_dec; break;
-        case 4: *name = "Llv"; *value = g_profile_grid[1][1].v_max; break;
-        case 5: *name = "Lla"; *value = g_profile_grid[1][1].a_acc; break;
-        case 6: *name = "Lld"; *value = g_profile_grid[1][1].a_dec; break;
+        case 1: *name = "1fv"; *value = g_profile_grid[1][0].v_max; break;
+        case 2: *name = "1fa"; *value = g_profile_grid[1][0].a_acc; break;
+        case 3: *name = "1fd"; *value = g_profile_grid[1][0].a_dec; break;
+        case 4: *name = "1lv"; *value = g_profile_grid[1][1].v_max; break;
+        case 5: *name = "1la"; *value = g_profile_grid[1][1].a_acc; break;
+        case 6: *name = "1ld"; *value = g_profile_grid[1][1].a_dec; break;
         }
         break;
     }
@@ -402,29 +402,29 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
     {
         switch (ch)
         {
-        case 1: *name = "Sfv"; *value = g_profile_grid[2][0].v_max; break;
-        case 2: *name = "Sfa"; *value = g_profile_grid[2][0].a_acc; break;
-        case 3: *name = "Sfd"; *value = g_profile_grid[2][0].a_dec; break;
-        case 4: *name = "Slv"; *value = g_profile_grid[2][1].v_max; break;
-        case 5: *name = "Sla"; *value = g_profile_grid[2][1].a_acc; break;
-        case 6: *name = "Sld"; *value = g_profile_grid[2][1].a_dec; break;
+        case 1: *name = "2fv"; *value = g_profile_grid[2][0].v_max; break;
+        case 2: *name = "2fa"; *value = g_profile_grid[2][0].a_acc; break;
+        case 3: *name = "2fd"; *value = g_profile_grid[2][0].a_dec; break;
+        case 4: *name = "2lv"; *value = g_profile_grid[2][1].v_max; break;
+        case 5: *name = "2la"; *value = g_profile_grid[2][1].a_acc; break;
+        case 6: *name = "2ld"; *value = g_profile_grid[2][1].a_dec; break;
         }
         break;
     }
     case 27: case 28: case 29:
     {
-        int bucket = combo - 27;
+        int seg = combo - 27;
         static const char *names[3][4] = {
-            {"NfJa", "NfJd", "NlJa", "NlJd"},
-            {"LfJa", "LfJd", "LlJa", "LlJd"},
-            {"SfJa", "SfJd", "SlJa", "SlJd"},
+            {"0fJa", "0fJd", "0lJa", "0lJd"},
+            {"1fJa", "1fJd", "1lJa", "1lJd"},
+            {"2fJa", "2fJd", "2lJa", "2lJd"},
         };
         switch (ch)
         {
-        case 1: *name = names[bucket][0]; *value = g_profile_grid[bucket][0].j_acc; break;
-        case 2: *name = names[bucket][1]; *value = g_profile_grid[bucket][0].j_dec; break;
-        case 3: *name = names[bucket][2]; *value = g_profile_grid[bucket][1].j_acc; break;
-        case 4: *name = names[bucket][3]; *value = g_profile_grid[bucket][1].j_dec; break;
+        case 1: *name = names[seg][0]; *value = g_profile_grid[seg][0].j_acc; break;
+        case 2: *name = names[seg][1]; *value = g_profile_grid[seg][0].j_dec; break;
+        case 3: *name = names[seg][2]; *value = g_profile_grid[seg][1].j_acc; break;
+        case 4: *name = names[seg][3]; *value = g_profile_grid[seg][1].j_dec; break;
         }
         break;
     }
@@ -441,7 +441,7 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
                 {"LFki","RFki","LBki","RBki"},
                 {"LFkd","RFkd","LBkd","RBkd"},
             };
-            SpeedPidParams *p = &g_speed_pid_params_dir[dir][ch-1];
+            SpeedPidParams *p = &g_speed_pid_params_dir[dir][speed_pid_segment_current()][ch-1];
             *name  = wn[param][ch-1];
             *value = (param == 0) ? p->kp : (param == 1) ? p->ki : p->kd;
         }
@@ -935,7 +935,7 @@ void pwa_thread_entry(void *parameter)
             }
         }
 
-        /* 示波器发送: 默认 20ms 一帧. 采样仍是 5ms, 发送降频避免 V1 TCP/WiFi-SPI 长跑压垮参数下行. */
+        /* 示波器发送: 默认 20ms 一帧. 采样按控制周期 (CONTROL_LOOP_PERIOD_MS), 发送降频避免 V1 TCP/WiFi-SPI 长跑压垮参数下行. */
         if (s_pwa_osc_backoff_left != 0u)
         {
             s_pwa_osc_backoff_left--;

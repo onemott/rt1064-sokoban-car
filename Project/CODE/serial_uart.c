@@ -2223,6 +2223,10 @@ static void start_zone_handoff_accept_valid_map_payload(const char* map_payload)
    int map_player_row_g1 = -1;
    int map_player_col_g1 = -1;
 
+#if VALID_MAP_BEEP_ENABLED
+   buzzer_try_send(1);   /* 调试: 收到并接受真实有效地图, 响一声 */
+#endif
+
    (void)openmv_uart8_send("OK:MAP\n");
    g_first_map_request = 0;   // 第一关成功拿到地图, 后续关发车走 REMAP 重新识别
    req_map_target = 0;
@@ -2239,7 +2243,13 @@ static void start_zone_handoff_accept_valid_map_payload(const char* map_payload)
        g_start_zone_map_abs_seq_floor = start_zone_capture_abs_seq_floor();
        g_start_zone_map_player_valid = 1u;
 #if START_ZONE_INTEGER_GRID_ALIGN_ENABLED
+#if START_ZONE_INTEGER_GRID_ALIGN_SKIP_FIRST_LEVEL_ENABLED
+       if (g_auto_run_count != 0) {
+           start_zone_integer_grid_align_record_pending();
+       }
+#else
        start_zone_integer_grid_align_record_pending();
+#endif
 #endif
 #if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
        experiment_spin_after_first_box_record_pending();

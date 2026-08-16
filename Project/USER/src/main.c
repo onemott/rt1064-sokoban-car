@@ -106,6 +106,32 @@ static void pid_tuning_handle_key_steps(void)
 }
 
 #if OMNI_DIRECTION_EXPERIMENT_ENABLED
+#if RTT_LOG_ENABLED
+/* 按段+方向取 active bias 角度(度)，供 OMNI 标定日志显示实际生效段的值。 */
+static float omni_bias_deg_for_direction(int segment, int direction)
+{
+    switch (direction) {
+        case SPEED_PID_DIR_FORWARD:
+            return (segment == BODY_COMP_SEGMENT_1) ? MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG_SEG1
+                 : (segment == BODY_COMP_SEGMENT_2) ? MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG_SEG2
+                 : MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG_SEG0;
+        case SPEED_PID_DIR_BACKWARD:
+            return (segment == BODY_COMP_SEGMENT_1) ? MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG_SEG1
+                 : (segment == BODY_COMP_SEGMENT_2) ? MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG_SEG2
+                 : MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG_SEG0;
+        case SPEED_PID_DIR_LEFT:
+            return (segment == BODY_COMP_SEGMENT_1) ? MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG1
+                 : (segment == BODY_COMP_SEGMENT_2) ? MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG2
+                 : MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG0;
+        case SPEED_PID_DIR_RIGHT:
+            return (segment == BODY_COMP_SEGMENT_1) ? MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG1
+                 : (segment == BODY_COMP_SEGMENT_2) ? MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG2
+                 : MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG0;
+        default:
+            return 0.0f;
+    }
+}
+#endif
 static int omni_direction_experiment_run(void)
 {
     extern volatile int g_depart_direction;
@@ -161,9 +187,6 @@ static int omni_direction_experiment_run(void)
             body_fwd_unit = -1.0f;
             body_left_unit = 0.0f;
             distance_cm = OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM;
-#if RTT_LOG_ENABLED
-            bias_deg = MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG;
-#endif
             break;
         case 2:
             direction_name = "FWD";
@@ -171,9 +194,6 @@ static int omni_direction_experiment_run(void)
             body_fwd_unit = 1.0f;
             body_left_unit = 0.0f;
             distance_cm = OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM;
-#if RTT_LOG_ENABLED
-            bias_deg = MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG;
-#endif
             break;
         case 3:
             direction_name = "LEFT";
@@ -181,9 +201,6 @@ static int omni_direction_experiment_run(void)
             body_fwd_unit = 0.0f;
             body_left_unit = 1.0f;
             distance_cm = OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM;
-#if RTT_LOG_ENABLED
-            bias_deg = MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG;
-#endif
             break;
         case 4:
             direction_name = "RIGHT";
@@ -191,9 +208,6 @@ static int omni_direction_experiment_run(void)
             body_fwd_unit = 0.0f;
             body_left_unit = -1.0f;
             distance_cm = OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM;
-#if RTT_LOG_ENABLED
-            bias_deg = MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG;
-#endif
             break;
         default:
             LOG_I("[OMNI-DIR-EXP] invalid direction=%d; command ignored\r\n",
@@ -206,6 +220,19 @@ static int omni_direction_experiment_run(void)
         return_code = -2;
         goto omni_direction_experiment_cleanup;
     }
+
+#if RTT_LOG_ENABLED
+    {
+        /* 与运动层段分类一致：MOVE_ARRIVE_OVERSHOOT_ENABLED 时目标沿方向偏移 POS_OVERSHOOT_CM。 */
+#if MOVE_ARRIVE_OVERSHOOT_ENABLED
+        const float comp_dist_cm = distance_cm + POS_OVERSHOOT_CM;
+#else
+        const float comp_dist_cm = distance_cm;
+#endif
+        bias_deg = omni_bias_deg_for_direction(
+            body_comp_segment_for_dist_cm(comp_dist_cm), speed_pid_direction);
+    }
+#endif
 
     set_pose_observer_enabled(1);
 #if MOTION_HEADING_FRAME_FIX_ENABLED

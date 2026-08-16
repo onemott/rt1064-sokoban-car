@@ -24,7 +24,7 @@
 #define ANGLE_PID_TURN_FINE_THRESHOLD_DEG       (20.0f)
 
 /* [angle-min-speed 2026-08-10] TURN 死区内最小角速度推进：
- *   角度环 TURN 死区 (ANGLE_PID_TURN_DEADZONE, 当前 0.2°) 内 PID Error 被清零 → Out=0 → 车停；
+ *   角度环 TURN 死区 (ANGLE_PID_TURN_DEADZONE) 内 PID Error 被清零 → Out=0 → 车停；
  *   若 |err| 仍 > 到位阈值 (TURN_ARRIVAL_THRESHOLD_DEG) 会卡死到超时。
  *   死区内改输出 sign(锁存方向)*TURN_MIN_ANG_SPEED_RADPS 恒定角速度，把车推进到位阈值内。
  *   数值 TURN_MIN_ANG_SPEED_RADPS 见 motion_parameter_defaults.h；结构开关 TURN_MIN_ANG_SPEED_ENABLED
@@ -62,6 +62,7 @@ int initial_car_row = 0;
 int initial_car_col = 0;
 
 int g_motion_profile_bucket = MOTION_BUCKET_NORMAL;  // 0=normal / 1=long / 2=short
+int g_body_comp_segment = BODY_COMP_SEGMENT_0;       // 补偿/距离系数距离段，段初锁存，默认 0-50cm 段
 // 2026-07-01 [speed-pid-4way] 速度环 4 向方向档 — 由 solver/serial_uart 在切段时写,
 //   速度环 ISR 据此切 4 组 PID. 默认 FORWARD. 2 向 direction (profile 用) 改派生自本变量
 //   (motion_profile_direction_from_speed_pid), 不再独立存储 (删并行全局链, step3).
@@ -259,7 +260,9 @@ float g_brake_acc_boost_linear = MOTION_ACTIVE_BRAKE_BOOST_LINEAR;
 float g_brake_acc_boost_angular = MOTION_ACTIVE_BRAKE_BOOST_ANGULAR;
 
 // 2026-06-11 [6档-profile] 段间运动规划参数表 (方向维度的"裸"profile)
-//   索引顺序: [bucket][direction] = [NORMAL/LONG/SHORT] x [FWD_BACK/LATERAL]
+//   索引顺序: [segment][direction] = [SEG0/SEG1/SEG2] x [FWD_BACK/LATERAL]
+//             (SEG 与 body bias/correction、速度 PID 同一种距离分段, 段初由
+//              g_body_comp_segment 锁存; 不再按 NORMAL/LONG/SHORT 动作类型分档)
 //   字段顺序 {v_max, a_acc, a_dec, min_profile_distance, j_acc, j_dec}
 //            (m/s, m/s^2, m/s^2, cm, m/s^3, m/s^3).
 //   v_max 巡航速度上限 / a_acc 起步峰值加速度 / a_dec 末端峰值减速度 /
@@ -615,14 +618,31 @@ static int motion_profile_segment_bucket(int requested_bucket,
     return bucket;
 }
 
-// 2026-06-11 [6档-profile] pick — 接受 bucket + direction 两个维度, 带越界保护
-static const MotionProfileConfig *pick_profile_cfg_grid(int bucket, int direction)
+// 补偿/距离系数按单段总距离分档：<=50cm→SEG0，<=100cm→SEG1，>100cm→SEG2。
+// 公开：OMNI 标定日志复用同一分类，保证日志显示的段与运动层实际应用一致。
+int body_comp_segment_for_dist_cm(float dist_cm)
 {
-    const int safe_bucket = motion_profile_bucket_sanitize(bucket);
+    if (dist_cm <= BODY_COMP_SEGMENT_DIST_0_CM) {
+        return BODY_COMP_SEGMENT_0;
+    }
+    if (dist_cm <= BODY_COMP_SEGMENT_DIST_1_CM) {
+        return BODY_COMP_SEGMENT_1;
+    }
+    return BODY_COMP_SEGMENT_2;
+}
+
+// 2026-08-14 [profile-dist-segment] pick — 接受 distance segment + direction 两个维度,
+//   带越界保护。segment 用 BODY_COMP_SEGMENT_0/1/2 (与 body bias/correction、速度 PID
+//   同一种距离分段); NORMAL/LONG/SHORT bucket 不再参与速度 cell 选择。
+static const MotionProfileConfig *pick_profile_cfg_grid(int segment, int direction)
+{
+    if (segment < BODY_COMP_SEGMENT_0 || segment >= BODY_COMP_SEGMENT_COUNT) {
+        segment = BODY_COMP_SEGMENT_0;
+    }
     if (direction != MOTION_DIR_FORWARD_BACK && direction != MOTION_DIR_LATERAL) {
         direction = MOTION_DIR_FORWARD_BACK;
     }
-    return &g_profile_grid[safe_bucket][direction];
+    return &g_profile_grid[segment][direction];
 }
 extern volatile uint32_t openmv_abs_update_seq;
 
@@ -1320,6 +1340,11 @@ static VisualGuideReviewState visual_guide_run_post_check(float target_row_1base
             if (diff_row <= VISUAL_GRID_ARRIVAL_THRESHOLD &&
                 diff_col <= VISUAL_GRID_ARRIVAL_THRESHOLD) {
                 consecutive_hits++;
+#if VIS_GUIDE_POSTCHECK_HIT_BEEP_ENABLED
+                if (consecutive_hits == 1u) {
+                    buzzer_try_send(1);   /* 调试: 复检第一帧命中, 响一声 */
+                }
+#endif
             } else {
                 consecutive_hits = 0u;
             }
@@ -1943,18 +1968,20 @@ float custom_angle_trs(int16 degree) {
 
 static inline float motion_body_fwd_correction(float v_fwd)
 {
-    return (v_fwd >= 0.0f) ? MOTION_ACTIVE_BODY_FWD_CORRECTION
-                           : MOTION_ACTIVE_BODY_BACK_CORRECTION;
+    return (v_fwd >= 0.0f) ? MOTION_ACTIVE_BODY_FWD_CORRECTION_SEG0
+                           : MOTION_ACTIVE_BODY_BACK_CORRECTION_SEG0;
 }
 
 static inline float motion_body_left_correction(float v_left)
 {
-    return (v_left >= 0.0f) ? MOTION_ACTIVE_BODY_LEFT_CORRECTION
-                            : MOTION_ACTIVE_BODY_RIGHT_CORRECTION;
+    return (v_left >= 0.0f) ? MOTION_ACTIVE_BODY_LEFT_CORRECTION_SEG0
+                            : MOTION_ACTIVE_BODY_RIGHT_CORRECTION_SEG0;
 }
 
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED || BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED
-// bias/correction 共用的物理方向 selection：bit0..3=FWD/BACK/LEFT/RIGHT，0=identity。
+// bias/correction 共用的物理方向 + 距离段 selection：
+//   bit0..3 = FWD/BACK/LEFT/RIGHT，bit4..5 = 距离段 SEG0/1/2，0=identity。
+//   段与方向一起编码，随 pending/odometry 一拍滞后交接，保证控制/里程计同拍同段同向。
 // 保留历史命名以保证 correction 开关关闭时的符号与产物稳定。
 #define BODY_STRAIGHT_SELECTION_IDENTITY       (0u)
 #define BODY_STRAIGHT_SELECTION_BIT(direction) (1u << (uint32_t)(direction))
@@ -1963,7 +1990,12 @@ static inline float motion_body_left_correction(float v_left)
 #define BODY_STRAIGHT_SELECTION_LEFT           BODY_STRAIGHT_SELECTION_BIT(SPEED_PID_DIR_LEFT)
 #define BODY_STRAIGHT_SELECTION_RIGHT          BODY_STRAIGHT_SELECTION_BIT(SPEED_PID_DIR_RIGHT)
 #define BODY_STRAIGHT_SELECTION_DIRECTION_MASK ((1u << SPEED_PID_DIR_COUNT) - 1u)
-#define BODY_STRAIGHT_SELECTION_VALID_MASK     BODY_STRAIGHT_SELECTION_DIRECTION_MASK
+#define BODY_COMP_SEGMENT_BITS                 (2u)
+#define BODY_COMP_SEGMENT_SHIFT                (SPEED_PID_DIR_COUNT)
+#define BODY_COMP_SEGMENT_MASK                 (((1u << BODY_COMP_SEGMENT_BITS) - 1u) << BODY_COMP_SEGMENT_SHIFT)
+#define BODY_COMP_SELECTION_SEGMENT(seg)       (((uint32_t)(seg)) << BODY_COMP_SEGMENT_SHIFT)
+#define BODY_COMP_SELECTION_SEGMENT_OF(sel)    ((int)(((sel) & BODY_COMP_SEGMENT_MASK) >> BODY_COMP_SEGMENT_SHIFT))
+#define BODY_STRAIGHT_SELECTION_VALID_MASK     (BODY_STRAIGHT_SELECTION_DIRECTION_MASK | BODY_COMP_SEGMENT_MASK)
 
 typedef struct {
     float fwd;
@@ -1976,7 +2008,16 @@ typedef struct {
     uint8 valid;
 } BodyStraightBiasTangent;
 
-static BodyStraightBiasTangent s_body_straight_bias_tangent[SPEED_PID_DIR_COUNT];
+// 距离段 × 方向的 bias 角度常量表（编译期 active 值）；tangent 在 init 时缓存。
+static const float s_body_straight_bias_deg[BODY_COMP_SEGMENT_COUNT][SPEED_PID_DIR_COUNT] = {
+    { MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG_SEG0, MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG_SEG0,
+      MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG0, MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG0 },
+    { MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG_SEG1, MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG_SEG1,
+      MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG1, MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG1 },
+    { MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG_SEG2, MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG_SEG2,
+      MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG2, MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG2 },
+};
+static BodyStraightBiasTangent s_body_straight_bias_tangent[BODY_COMP_SEGMENT_COUNT][SPEED_PID_DIR_COUNT];
 static volatile uint32_t s_body_straight_bias_pending_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
 static volatile uint32_t s_body_straight_bias_odometry_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
 static uint8 s_body_straight_bias_initialized = 0u;
@@ -2006,30 +2047,25 @@ static void motion_physical_body_to_legacy(const PhysicalBodyPlanarVelocity *phy
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
 void motion_body_straight_bias_init(void)
 {
-    const float bias_deg[SPEED_PID_DIR_COUNT] = {
-        MOTION_ACTIVE_BODY_STRAIGHT_FWD_BIAS_DEG,
-        MOTION_ACTIVE_BODY_STRAIGHT_BACK_BIAS_DEG,
-        MOTION_ACTIVE_BODY_STRAIGHT_LEFT_BIAS_DEG,
-        MOTION_ACTIVE_BODY_STRAIGHT_RIGHT_BIAS_DEG
-    };
+    for (int segment = 0; segment < BODY_COMP_SEGMENT_COUNT; segment++) {
+        for (int direction = 0; direction < SPEED_PID_DIR_COUNT; direction++) {
+            const float bias_rad = s_body_straight_bias_deg[segment][direction] * DEGREE_TO_RAD;
+            const float cos_value = (float)my_cos(bias_rad);
+            const float sin_value = (float)my_sin(bias_rad);
+            float tangent = 0.0f;
+            uint8 valid = 0u;
 
-    for (int direction = 0; direction < SPEED_PID_DIR_COUNT; direction++) {
-        const float bias_rad = bias_deg[direction] * DEGREE_TO_RAD;
-        const float cos_value = (float)my_cos(bias_rad);
-        const float sin_value = (float)my_sin(bias_rad);
-        float tangent = 0.0f;
-        uint8 valid = 0u;
-
-        if (!isnan(cos_value) && !isinf(cos_value) &&
-            !isnan(sin_value) && !isinf(sin_value) &&
-            fabsf(cos_value) > FLT_EPSILON) {
-            tangent = sin_value / cos_value;
-            if (!isnan(tangent) && !isinf(tangent)) {
-                valid = 1u;
+            if (!isnan(cos_value) && !isinf(cos_value) &&
+                !isnan(sin_value) && !isinf(sin_value) &&
+                fabsf(cos_value) > FLT_EPSILON) {
+                tangent = sin_value / cos_value;
+                if (!isnan(tangent) && !isinf(tangent)) {
+                    valid = 1u;
+                }
             }
+            s_body_straight_bias_tangent[segment][direction].tangent = tangent;
+            s_body_straight_bias_tangent[segment][direction].valid = valid;
         }
-        s_body_straight_bias_tangent[direction].tangent = tangent;
-        s_body_straight_bias_tangent[direction].valid = valid;
     }
     s_body_straight_bias_pending_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
     s_body_straight_bias_odometry_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
@@ -2060,19 +2096,30 @@ static uint32_t motion_body_straight_bias_selection(const PhysicalBodyPlanarVelo
 static int motion_body_straight_bias_selection_valid(uint32_t selection)
 {
     const uint32_t directions = selection & BODY_STRAIGHT_SELECTION_DIRECTION_MASK;
+    const int segment = BODY_COMP_SELECTION_SEGMENT_OF(selection);
 
     if ((selection & ~BODY_STRAIGHT_SELECTION_VALID_MASK) != 0u ||
         (selection != BODY_STRAIGHT_SELECTION_IDENTITY && directions == 0u) ||
         (directions & (BODY_STRAIGHT_SELECTION_FWD | BODY_STRAIGHT_SELECTION_BACK)) ==
             (BODY_STRAIGHT_SELECTION_FWD | BODY_STRAIGHT_SELECTION_BACK) ||
         (directions & (BODY_STRAIGHT_SELECTION_LEFT | BODY_STRAIGHT_SELECTION_RIGHT)) ==
-            (BODY_STRAIGHT_SELECTION_LEFT | BODY_STRAIGHT_SELECTION_RIGHT)) {
+            (BODY_STRAIGHT_SELECTION_LEFT | BODY_STRAIGHT_SELECTION_RIGHT) ||
+        segment >= BODY_COMP_SEGMENT_COUNT) {
         return 0;
     }
     return 1;
 }
 
 #if BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED
+// 距离段 × 方向的 correction 常量表（编译期 active 值）。
+static const float s_body_correction[BODY_COMP_SEGMENT_COUNT][SPEED_PID_DIR_COUNT] = {
+    { MOTION_ACTIVE_BODY_FWD_CORRECTION_SEG0, MOTION_ACTIVE_BODY_BACK_CORRECTION_SEG0,
+      MOTION_ACTIVE_BODY_LEFT_CORRECTION_SEG0, MOTION_ACTIVE_BODY_RIGHT_CORRECTION_SEG0 },
+    { MOTION_ACTIVE_BODY_FWD_CORRECTION_SEG1, MOTION_ACTIVE_BODY_BACK_CORRECTION_SEG1,
+      MOTION_ACTIVE_BODY_LEFT_CORRECTION_SEG1, MOTION_ACTIVE_BODY_RIGHT_CORRECTION_SEG1 },
+    { MOTION_ACTIVE_BODY_FWD_CORRECTION_SEG2, MOTION_ACTIVE_BODY_BACK_CORRECTION_SEG2,
+      MOTION_ACTIVE_BODY_LEFT_CORRECTION_SEG2, MOTION_ACTIVE_BODY_RIGHT_CORRECTION_SEG2 },
+};
 static volatile uint32_t s_body_correction_pending_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
 static volatile uint32_t s_body_correction_odometry_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
 
@@ -2084,28 +2131,31 @@ void motion_body_correction_init(void)
 
 static float motion_body_correction_fwd_from_selection(uint32_t selection)
 {
+    const int segment = BODY_COMP_SELECTION_SEGMENT_OF(selection);
     if ((selection & BODY_STRAIGHT_SELECTION_FWD) != 0u) {
-        return MOTION_ACTIVE_BODY_FWD_CORRECTION;
+        return s_body_correction[segment][SPEED_PID_DIR_FORWARD];
     }
     if ((selection & BODY_STRAIGHT_SELECTION_BACK) != 0u) {
-        return MOTION_ACTIVE_BODY_BACK_CORRECTION;
+        return s_body_correction[segment][SPEED_PID_DIR_BACKWARD];
     }
     return 1.0f;
 }
 
 static float motion_body_correction_left_from_selection(uint32_t selection)
 {
+    const int segment = BODY_COMP_SELECTION_SEGMENT_OF(selection);
     if ((selection & BODY_STRAIGHT_SELECTION_LEFT) != 0u) {
-        return MOTION_ACTIVE_BODY_LEFT_CORRECTION;
+        return s_body_correction[segment][SPEED_PID_DIR_LEFT];
     }
     if ((selection & BODY_STRAIGHT_SELECTION_RIGHT) != 0u) {
-        return MOTION_ACTIVE_BODY_RIGHT_CORRECTION;
+        return s_body_correction[segment][SPEED_PID_DIR_RIGHT];
     }
     return 1.0f;
 }
 
 // 纯计算：按 post-shear 物理分量选择同名 correction 并执行控制侧除法。
-static uint32_t motion_body_correction_apply_control(PhysicalBodyPlanarVelocity *physical)
+// 段号由调用方(apply_mecanum_kinematics / PWA 镜像)从 g_body_comp_segment 传入并编码进 selection。
+static uint32_t motion_body_correction_apply_control(PhysicalBodyPlanarVelocity *physical, int segment)
 {
     uint32_t selection;
 
@@ -2113,6 +2163,10 @@ static uint32_t motion_body_correction_apply_control(PhysicalBodyPlanarVelocity 
         return BODY_STRAIGHT_SELECTION_IDENTITY;
     }
     selection = motion_body_straight_bias_selection(physical);
+    if (selection == BODY_STRAIGHT_SELECTION_IDENTITY) {
+        return BODY_STRAIGHT_SELECTION_IDENTITY;
+    }
+    selection |= BODY_COMP_SELECTION_SEGMENT(segment);
     physical->fwd /= motion_body_correction_fwd_from_selection(selection);
     physical->left /= motion_body_correction_left_from_selection(selection);
     return selection;
@@ -2170,6 +2224,8 @@ static int motion_body_straight_bias_tangents(uint32_t selection,
                                               float *t_long,
                                               float *t_lat)
 {
+    const int segment = BODY_COMP_SELECTION_SEGMENT_OF(selection);
+
     if (!s_body_straight_bias_initialized || t_long == RT_NULL || t_lat == RT_NULL ||
         !motion_body_straight_bias_selection_valid(selection)) {
         return 0;
@@ -2178,24 +2234,25 @@ static int motion_body_straight_bias_tangents(uint32_t selection,
     *t_long = 0.0f;
     *t_lat = 0.0f;
     if ((selection & BODY_STRAIGHT_SELECTION_FWD) != 0u) {
-        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_FORWARD].valid) return 0;
-        *t_long = s_body_straight_bias_tangent[SPEED_PID_DIR_FORWARD].tangent;
+        if (!s_body_straight_bias_tangent[segment][SPEED_PID_DIR_FORWARD].valid) return 0;
+        *t_long = s_body_straight_bias_tangent[segment][SPEED_PID_DIR_FORWARD].tangent;
     } else if ((selection & BODY_STRAIGHT_SELECTION_BACK) != 0u) {
-        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_BACKWARD].valid) return 0;
-        *t_long = s_body_straight_bias_tangent[SPEED_PID_DIR_BACKWARD].tangent;
+        if (!s_body_straight_bias_tangent[segment][SPEED_PID_DIR_BACKWARD].valid) return 0;
+        *t_long = s_body_straight_bias_tangent[segment][SPEED_PID_DIR_BACKWARD].tangent;
     }
     if ((selection & BODY_STRAIGHT_SELECTION_LEFT) != 0u) {
-        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_LEFT].valid) return 0;
-        *t_lat = s_body_straight_bias_tangent[SPEED_PID_DIR_LEFT].tangent;
+        if (!s_body_straight_bias_tangent[segment][SPEED_PID_DIR_LEFT].valid) return 0;
+        *t_lat = s_body_straight_bias_tangent[segment][SPEED_PID_DIR_LEFT].tangent;
     } else if ((selection & BODY_STRAIGHT_SELECTION_RIGHT) != 0u) {
-        if (!s_body_straight_bias_tangent[SPEED_PID_DIR_RIGHT].valid) return 0;
-        *t_lat = s_body_straight_bias_tangent[SPEED_PID_DIR_RIGHT].tangent;
+        if (!s_body_straight_bias_tangent[segment][SPEED_PID_DIR_RIGHT].valid) return 0;
+        *t_lat = s_body_straight_bias_tangent[segment][SPEED_PID_DIR_RIGHT].tangent;
     }
     return 1;
 }
 
 // 纯计算 helper：PWA 镜像可复用，但只有实际控制出口负责发布 pending selection。
-static uint32_t motion_body_straight_bias_apply_control(PhysicalBodyPlanarVelocity *physical)
+// 段号由调用方从 g_body_comp_segment 传入并编码进 selection。
+static uint32_t motion_body_straight_bias_apply_control(PhysicalBodyPlanarVelocity *physical, int segment)
 {
     PhysicalBodyPlanarVelocity input;
     PhysicalBodyPlanarVelocity output;
@@ -2209,8 +2266,11 @@ static uint32_t motion_body_straight_bias_apply_control(PhysicalBodyPlanarVeloci
     }
     input = *physical;
     selection = motion_body_straight_bias_selection(&input);
-    if (selection == BODY_STRAIGHT_SELECTION_IDENTITY ||
-        !motion_body_straight_bias_tangents(selection, &t_long, &t_lat)) {
+    if (selection == BODY_STRAIGHT_SELECTION_IDENTITY) {
+        return BODY_STRAIGHT_SELECTION_IDENTITY;
+    }
+    selection |= BODY_COMP_SELECTION_SEGMENT(segment);
+    if (!motion_body_straight_bias_tangents(selection, &t_long, &t_lat)) {
         return BODY_STRAIGHT_SELECTION_IDENTITY;
     }
     det = 1.0f + t_long * t_lat;
@@ -2266,7 +2326,7 @@ static void motion_body_straight_bias_apply_inverse(PhysicalBodyPlanarVelocity *
 
 static void motion_body_straight_bias_apply_odometry(float *v_fwd, float *v_left)
 {
-    // 里程计消费上一拍实际方向；参数组已在编译期固定，不存在运行时选档。
+    // 里程计消费上一拍实际方向 + 距离段；变体(NORMAL/DUCT)在编译期固定，段在段初锁存。
     const uint32_t odometry_selection = s_body_straight_bias_odometry_selection;
     PhysicalBodyPlanarVelocity physical;
 
@@ -2352,18 +2412,19 @@ static void apply_mecanum_kinematics(float vx, float vy, float omega)
 {
 #if BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED
     PhysicalBodyPlanarVelocity physical = motion_physical_body_from_legacy(vx, vy);
+    const int comp_segment = g_body_comp_segment;
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
-    const uint32_t straight_bias_selection = motion_body_straight_bias_apply_control(&physical);
+    const uint32_t straight_bias_selection = motion_body_straight_bias_apply_control(&physical, comp_segment);
     motion_body_straight_bias_publish_pending(straight_bias_selection);
 #endif
-    const uint32_t correction_selection = motion_body_correction_apply_control(&physical);
+    const uint32_t correction_selection = motion_body_correction_apply_control(&physical, comp_segment);
     motion_body_correction_publish_pending(correction_selection);
     vx = physical.fwd;
     vy = physical.left;
 #else
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
     PhysicalBodyPlanarVelocity physical = motion_physical_body_from_legacy(vx, vy);
-    const uint32_t straight_bias_selection = motion_body_straight_bias_apply_control(&physical);
+    const uint32_t straight_bias_selection = motion_body_straight_bias_apply_control(&physical, BODY_COMP_SEGMENT_0);
     motion_physical_body_to_legacy(&physical, &vx, &vy);
     motion_body_straight_bias_publish_pending(straight_bias_selection);
 #endif
@@ -2396,16 +2457,17 @@ static float pwa_planner_lf_target_pulse_from_body(float vx, float vy, float ome
 {
 #if BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED
     PhysicalBodyPlanarVelocity physical = motion_physical_body_from_legacy(vx, vy);
+    const int comp_segment = g_body_comp_segment;
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
-    (void)motion_body_straight_bias_apply_control(&physical);
+    (void)motion_body_straight_bias_apply_control(&physical, comp_segment);
 #endif
-    (void)motion_body_correction_apply_control(&physical);
+    (void)motion_body_correction_apply_control(&physical, comp_segment);
     vx = physical.fwd;
     vy = physical.left;
 #else
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
     PhysicalBodyPlanarVelocity physical = motion_physical_body_from_legacy(vx, vy);
-    (void)motion_body_straight_bias_apply_control(&physical);
+    (void)motion_body_straight_bias_apply_control(&physical, BODY_COMP_SEGMENT_0);
     motion_physical_body_to_legacy(&physical, &vx, &vy);
 #endif
     vx = -vx / motion_body_fwd_correction(vx);
@@ -2540,10 +2602,58 @@ int motion_angle_turn_runtime_limit_set(int enabled)
     return previous;
 }
 
+#if MOVE_ROTATE_COMBINED_ENABLED
+// --- 边移动边旋转 (move-rotate combined) ---
+// 挂起状态由 semantic_solver_port.cpp 观察接近链管理：
+//   prepare 挂起 → 后续移动段（同一接近链的多段平移）在平移同时 TURN 到目标物理航向；
+//   接近链完成/失败后 clear 复位。挂起期跨移动段保留（多段接近链全程旋转），
+//   SysAnglePID_Control 据此用独立限幅 MOVE_ROTATE_TURN_MAXO_LIMIT。
+//   [move-rotate-hold] 角度接近到位（|err| <= TURN_ARRIVAL_THRESHOLD_DEG，距离可能
+//   尚未到位）后由航向保持环 HOLD 接管，接管一次性锁存到 clear 复位。
+static float g_move_rotate_target_heading_deg = 0.0f;
+static uint8_t g_move_rotate_pending = 0u;
+static uint8_t g_move_rotate_runtime_limit_active = 0u;
+static uint8_t g_move_rotate_in_hold = 0u;
+static uint32_t s_move_rotate_log_tick = 0u;
+
+void motion_move_rotate_prepare(float target_heading_deg)
+{
+    g_move_rotate_target_heading_deg = target_heading_deg;
+    g_move_rotate_pending = 1u;
+    g_move_rotate_runtime_limit_active = 1u;
+    g_move_rotate_in_hold = 0u;  /* 新接近链先由 TURN 重新捕捉, 清掉上一链的 HOLD 接管锁存 */
+    LOG_I("[MOVE-ROTATE] prepare target_phys=%.1f current_phys=%.1f\n",
+          (double)target_heading_deg, (double)current_angle);
+}
+
+void motion_move_rotate_clear(void)
+{
+    LOG_I("[MOVE-ROTATE] clear pending=%u target_phys=%.1f current_phys=%.1f\n",
+          (unsigned int)g_move_rotate_pending,
+          (double)g_move_rotate_target_heading_deg,
+          (double)current_angle);
+    g_move_rotate_pending = 0u;
+    g_move_rotate_runtime_limit_active = 0u;
+    g_move_rotate_in_hold = 0u;
+    /* [move-rotate-hold] 复位挂起时把角度环交还给 HOLD：挂起期最后一拍可能是 TURN，
+     *   若不恢复，观察转向 turn_to_angle 的 solver_turn_pid_enter/leave 会原样
+     *   保存/恢复 TURN，静止观察期一直留在 TURN（死区最小角速度推进 TURN_MIN_ANG_SPEED_RADPS
+     *   会让静止车微幅来回旋转）。恢复到 HOLD 后，solver 侧模式恢复链与未开本开关时一致。 */
+    motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
+}
+
+int motion_move_rotate_is_pending(void)
+{
+    return (int)g_move_rotate_pending;
+}
+#endif
+
 float motion_gyro_z_dps_get(void)
 {
 #if IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU1_ONLY
-    return gyro_z_dps;
+    // [gyro-source-symmetry] 与 IMU2_ONLY 分支保持对称: 源未存活时返回 0.0f,
+    //   而不是返回校准/上次残留值, 避免 IMU1 失败时读到 stale 角速度.
+    return g_imu1_alive ? gyro_z_dps : 0.0f;
 #elif IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU2_ONLY
     return g_imu2_alive ? gyro_z_dps_b : 0.0f;
 #elif IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_FUSION
@@ -2740,6 +2850,16 @@ void SysAnglePID_Control(float target_angle, float current_angle, float dt)
         pid->Kp = use_fine ? SysAngleTurnFinePID_kp : SysAngleTurnPID_kp;
         pid->Ki = use_fine ? SysAngleTurnFinePID_ki : SysAngleTurnPID_ki;
         pid->Kd = use_fine ? SysAngleTurnFinePID_kd : SysAngleTurnPID_kd;
+#if MOVE_ROTATE_COMBINED_ENABLED
+        // [move-rotate 2026-08-12] 边移动边旋转挂起期: 角度环用独立限幅
+        //   MOVE_ROTATE_TURN_MAXO_LIMIT (区别于 solver TURN 的
+        //   ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT 银行门控), 平移期旋转速度受控,
+        //   避免过速旋转在接近末段偏离观察位或在到位前无法收敛。
+        if (g_move_rotate_runtime_limit_active &&
+            max_out > MOVE_ROTATE_TURN_MAXO_LIMIT) {
+            max_out = MOVE_ROTATE_TURN_MAXO_LIMIT;
+        } else
+#endif
         if (s_motion_angle_turn_runtime_limit_enabled &&
             max_out > ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT) {
             max_out = ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT;
@@ -2917,6 +3037,118 @@ static void global_to_robot_vel(float v_x_g, float v_y_g, float current_ang, flo
 }
 #endif
 
+#if VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED
+/* ============================================================================
+ * 50ms 视觉 ABS 偏差环 (位置环外环, 实验)
+ * 外环: 实时读串口视觉 ABS 浮点坐标 (openmv_abs_committed_snapshot_read),
+ *       设定值 = 每段移动的网格目标 (1-based 格), 误差在"格"域做 PID,
+ *       输出 × GRID_X/Y_UNIT (cm/格) 换算到 cm 同量纲后, 作为位置环目标修正
+ *       输出给内层 move_to_position_internal 执行。
+ * 内环: 现有 10ms 位置环不变, 只在其 err 上叠加本外环的 cm 修正, 并把到位判定
+ *       交给外环 (视觉到格为准), 里程计死区不再提前判 REACHED。
+ * ==========================================================================*/
+typedef struct
+{
+    uint8_t  active;             /* 当前 move 是否启用本外环 */
+    uint8_t  valid;              /* corr_*_cm 是否为最新视觉修正 */
+    uint8_t  arrived;            /* 视觉判到位 */
+    uint8_t  first;              /* PID 首拍标志 (D 项首拍为 0) */
+    uint32_t last_tick_ms;       /* 上次外环 tick 时刻 */
+    float    target_row_grid;    /* 设定值 row (1-based 格) */
+    float    target_col_grid;    /* 设定值 col (1-based 格) */
+    float    integral_row;       /* 积分 (格·s) */
+    float    integral_col;
+    float    last_err_row;       /* 上拍误差 (格) */
+    float    last_err_col;
+    float    corr_x_cm;          /* 输出给位置环的 X 修正 (cm) */
+    float    corr_y_cm;          /* 输出给位置环的 Y 修正 (cm) */
+} VisualAbsDeviationState;
+
+static VisualAbsDeviationState s_visual_abs_deviation = {0};
+
+static float visual_abs_deviation_clamp(float v, float lim)
+{
+    if (v >  lim) return  lim;
+    if (v < -lim) return -lim;
+    return v;
+}
+
+static void visual_abs_deviation_outer_tick(VisualAbsDeviationState *st)
+{
+    OpenmvAbsCommittedSnapshot snap;
+    uint32_t now = rt_tick_get();
+    float err_row;
+    float err_col;
+    float out_row;
+    float out_col;
+    float d_row = 0.0f;
+    float d_col = 0.0f;
+
+    if (st == RT_NULL || !st->active) {
+        return;
+    }
+
+    if (!openmv_abs_committed_snapshot_read(&snap) || !snap.valid ||
+        (now - snap.tick_ms) > ABS_FRESHNESS_MAX_MS) {
+        /* 视觉断流/过期: 丢弃本拍修正 (valid=0 → 位置环回退纯里程计基准目标),
+         * 本拍不更新 PID, 也不判到位。 */
+        st->valid = 0u;
+        return;
+    }
+
+    err_row = st->target_row_grid - snap.abs_row;   /* 格域 */
+    err_col = st->target_col_grid - snap.abs_col;   /* 格域 */
+
+    if (fabsf(err_row) < VISUAL_ABS_DEVIATION_ARRIVAL_THRESHOLD_GRID &&
+        fabsf(err_col) < VISUAL_ABS_DEVIATION_ARRIVAL_THRESHOLD_GRID) {
+        st->arrived = 1u;
+        st->valid = 0u;
+        st->corr_x_cm = 0.0f;
+        st->corr_y_cm = 0.0f;
+        return;
+    }
+
+    /* 位置式 PID (格域), 单轴独立 */
+    if (!st->first) {
+        d_row = (err_row - st->last_err_row) / VISUAL_ABS_DEVIATION_DT_S;
+        d_col = (err_col - st->last_err_col) / VISUAL_ABS_DEVIATION_DT_S;
+    }
+
+    st->integral_row = visual_abs_deviation_clamp(
+        st->integral_row + err_row * VISUAL_ABS_DEVIATION_DT_S,
+        VISUAL_ABS_DEVIATION_INTEGRAL_LIMIT_GRID);
+    st->integral_col = visual_abs_deviation_clamp(
+        st->integral_col + err_col * VISUAL_ABS_DEVIATION_DT_S,
+        VISUAL_ABS_DEVIATION_INTEGRAL_LIMIT_GRID);
+
+    out_row = VISUAL_ABS_DEVIATION_KP * err_row
+            + VISUAL_ABS_DEVIATION_KI * st->integral_row
+            + VISUAL_ABS_DEVIATION_KD * d_row;
+    out_col = VISUAL_ABS_DEVIATION_KP * err_col
+            + VISUAL_ABS_DEVIATION_KI * st->integral_col
+            + VISUAL_ABS_DEVIATION_KD * d_col;
+
+    out_row = visual_abs_deviation_clamp(out_row, VISUAL_ABS_DEVIATION_OUTPUT_LIMIT_GRID);
+    out_col = visual_abs_deviation_clamp(out_col, VISUAL_ABS_DEVIATION_OUTPUT_LIMIT_GRID);
+
+    /* PID 输出(格) × grid(cm/格) → cm, 换算到与位置环目标相同量纲后输出给位置环 */
+    st->corr_x_cm = out_col * GRID_X_UNIT;
+    st->corr_y_cm = out_row * GRID_Y_UNIT;
+    st->valid = 1u;
+
+    st->last_err_row = err_row;
+    st->last_err_col = err_col;
+    st->first = 0u;
+
+    LOG_I("[VIS-ABS-DEV] tgt=(%.2f,%.2f) abs=(%.2f,%.2f) err=(%.2f,%.2f) out=(%.2f,%.2f) corr=(%.1f,%.1f)cm\n",
+          (double)st->target_row_grid, (double)st->target_col_grid,
+          (double)snap.abs_row, (double)snap.abs_col,
+          (double)err_row, (double)err_col,
+          (double)out_row, (double)out_col,
+          (double)st->corr_x_cm, (double)st->corr_y_cm);
+}
+#endif
+
 // 共享连续坐标闭环内核；是否要求合法网格由调用方决定。
 static MoveResult move_to_position_internal(float target_x, float target_y,
                                             int target_row, int target_col,
@@ -2937,7 +3169,8 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     int motion_profile_trace_kd_x1000 = 0;
 #endif
 
-    // g_motion_profile_bucket 是调用方请求；合法目标通过后锁存本物理段的速度桶、方向和 cell。
+    // g_motion_profile_bucket 是调用方请求 (仅服务 KD/deadband/涵道风扇/视觉复位兼容路径);
+    // 速度 cell 改按距离段 g_body_comp_segment 锁存, 方向 cell 由 g_speed_pid_direction 派生。
     // 阈值区 terminal bucket 在阶段一只保留给 KD/deadband/视觉复位兼容路径。
     MoveResult result = MOVE_RESULT_ABORTED;
     MotionProfileState profile_state = {0};
@@ -3010,14 +3243,19 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
 #endif
     initial_dist_sq_cm = (target_x - pose->x_cm) * (target_x - pose->x_cm) +
                          (target_y - pose->y_cm) * (target_y - pose->y_cm);
+    profile_state.total_dist_cm = sqrtf(initial_dist_sq_cm);
+    profile_state.remain_dist_cm = profile_state.total_dist_cm;
+    // [profile-dist-segment] 速度 profile 按单段总距离分档, 与 body bias/correction、
+    //   速度 PID 同一种 SEG0/1/2 分段; 段初锁存 g_body_comp_segment, 速度 cell 全程不变。
+    g_body_comp_segment = body_comp_segment_for_dist_cm(profile_state.total_dist_cm);
     requested_profile_bucket = motion_profile_bucket_sanitize(g_motion_profile_bucket);
+    // bucket (NORMAL/LONG/SHORT) 仅保留给 KD/deadband/涵道风扇/视觉复位兼容路径,
+    //   不再参与速度 profile 的 cell 选择。
     segment_profile_bucket = motion_profile_segment_bucket(requested_profile_bucket,
                                                            initial_dist_sq_cm);
     segment_profile_direction = motion_profile_direction_from_speed_pid();
-    segment_profile_cfg = pick_profile_cfg_grid(segment_profile_bucket,
+    segment_profile_cfg = pick_profile_cfg_grid(g_body_comp_segment,
                                                 segment_profile_direction);
-    profile_state.total_dist_cm = sqrtf(initial_dist_sq_cm);
-    profile_state.remain_dist_cm = profile_state.total_dist_cm;
     profile_state.profile_speed_limit = 0.0f;
     profile_state.valid = 1u;
     if (profile_state.total_dist_cm <= 0.0f) {
@@ -3044,9 +3282,9 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     motion_profile_trace_control_bucket = segment_profile_bucket;
     motion_profile_trace_kd_x1000 =
         motion_profile_trace_kd_x1000_for_dist(segment_profile_bucket, profile_state.total_dist_cm);
-    LOG_I("[MPROF] start api=%s requested_bucket=%d segment_bucket=%d speed_bucket=%d control_bucket=%d direction=%d total_x100=%d remain_x100=%d limit_x100=%d kd_x1000=%d result=%d\n",
+    LOG_I("[MPROF] start api=%s requested_bucket=%d segment_bucket=%d speed_segment=%d control_bucket=%d direction=%d total_x100=%d remain_x100=%d limit_x100=%d kd_x1000=%d result=%d\n",
           api_name ? api_name : "?", requested_profile_bucket, segment_profile_bucket,
-          segment_profile_bucket, motion_profile_trace_control_bucket, segment_profile_direction,
+          g_body_comp_segment, motion_profile_trace_control_bucket, segment_profile_direction,
           (int)(profile_state.total_dist_cm * 100.0f), (int)(profile_state.remain_dist_cm * 100.0f),
           0, motion_profile_trace_kd_x1000, -1);
 #endif
@@ -3117,10 +3355,31 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
         }
 #endif
 
+#if VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED
+        /* 50ms 视觉 ABS 偏差外环: 周期 tick 更新视觉修正 + 到位判定 */
+        if (s_visual_abs_deviation.active) {
+            if (current_tick - s_visual_abs_deviation.last_tick_ms >=
+                VISUAL_ABS_DEVIATION_PERIOD_MS) {
+                s_visual_abs_deviation.last_tick_ms = current_tick;
+                visual_abs_deviation_outer_tick(&s_visual_abs_deviation);
+            }
+            if (s_visual_abs_deviation.arrived) {
+                result = MOVE_RESULT_REACHED;
+                break;
+            }
+        }
+#endif
+
         {
             float err_x = target_x - pose->x_cm;
             float err_y = target_y - pose->y_cm;
             float dist_sq = err_x * err_x + err_y * err_y;
+#if VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED
+            if (s_visual_abs_deviation.active && s_visual_abs_deviation.valid) {
+                err_x += s_visual_abs_deviation.corr_x_cm;
+                err_y += s_visual_abs_deviation.corr_y_cm;
+            }
+#endif
             float dist = sqrtf(dist_sq);
             float traveled_cm = sqrtf((pose->x_cm - profile_state.start_x_cm) * (pose->x_cm - profile_state.start_x_cm) +
                                       (pose->y_cm - profile_state.start_y_cm) * (pose->y_cm - profile_state.start_y_cm));
@@ -3155,9 +3414,9 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                 motion_profile_trace_kd_x1000_for_dist(terminal_bucket, dist);
             if (!motion_profile_trace_tail_logged && dist_sq <= vis_guide_threshold_sq) {
                 motion_profile_trace_tail_logged = 1u;
-                LOG_I("[MPROF] tail api=%s requested_bucket=%d segment_bucket=%d speed_bucket=%d control_bucket=%d direction=%d total_x100=%d remain_x100=%d limit_x100=%d kd_x1000=%d result=%d\n",
+                LOG_I("[MPROF] tail api=%s requested_bucket=%d segment_bucket=%d speed_segment=%d control_bucket=%d direction=%d total_x100=%d remain_x100=%d limit_x100=%d kd_x1000=%d result=%d\n",
                       api_name ? api_name : "?", requested_profile_bucket, segment_profile_bucket,
-                      segment_profile_bucket, terminal_bucket, segment_profile_direction,
+                      g_body_comp_segment, terminal_bucket, segment_profile_direction,
                       (int)(profile_state.total_dist_cm * 100.0f), (int)(dist * 100.0f),
                       (int)(profile_state.profile_speed_limit * 100.0f), motion_profile_trace_kd_x1000, -1);
             }
@@ -3177,7 +3436,14 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                 const float stop_dist_cm = (terminal_bucket == MOTION_BUCKET_SHORT)
                                           ? g_pos_deadband_cm_short
                                           : (terminal_bucket == MOTION_BUCKET_LONG ? g_pos_deadband_cm_long : g_pos_deadband_cm_normal);
+#if VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED
+                /* 外环启用且有有效视觉修正时, 到位以视觉为准 (外环 tick 判 arrived 并 break),
+                 * 里程计死区不提前判 REACHED；视觉断流 (valid=0) 或外环关闭时恢复里程计死区判到位。 */
+                if ((!s_visual_abs_deviation.active || !s_visual_abs_deviation.valid) &&
+                    fabsf(err_x) < stop_dist_cm && fabsf(err_y) < stop_dist_cm) {
+#else
                 if (fabsf(err_x) < stop_dist_cm && fabsf(err_y) < stop_dist_cm) {
+#endif
 #if MOVE_ARRIVE_BEEP_ENABLED
                     buzzer_try_send(1);   /* 调试: 每段移动到位, 响一声 */
 #endif
@@ -3409,7 +3675,49 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
 
                     joystick_vel.vx = r_v_fwd;
                     joystick_vel.vy = r_v_left;
+#if MOVE_ROTATE_COMBINED_ENABLED
+                    // [move-rotate 2026-08-12] 边移动边旋转挂起期: 平移命令不变,
+                    //   角度环并行 TURN 到挂起航向。mecanum 平移/旋转解耦, 直线轨迹
+                    //   不变, 只改变行进中航向; 旋转速度由 SysAnglePID_Control 内的
+                    //   独立限幅 MOVE_ROTATE_TURN_MAXO_LIMIT 控制。
+                    if (g_move_rotate_pending) {
+                        AngleSetpoint = g_move_rotate_target_heading_deg;
+                        // [move-rotate-hold 2026-08-13] 角度接近到位 (|err| <=
+                        //   TURN_ARRIVAL_THRESHOLD_DEG 旋转到位阈值, 距离可能尚未到位) 后
+                        //   立即由航向保持环 HOLD 接管角度环: TURN 死区最小角速度推进
+                        //   (TURN_MIN_ANG_SPEED_RADPS) 不再于剩余平移期反复扫过目标,
+                        //   剩余平移由 HOLD 保持正对目标航向; 接管一次性锁存到 clear
+                        //   复位 (prepare 新链同样复位), 后续 execute_observation_turn
+                        //   仅剩微小余量校准。
+                        const float move_rotate_err_deg = motion_angle_shortest_error_deg(
+                            AngleSetpoint, pose->theta_deg);
+                        if (!g_move_rotate_in_hold &&
+                            fabsf(move_rotate_err_deg) <= TURN_ARRIVAL_THRESHOLD_DEG) {
+                            g_move_rotate_in_hold = 1u;
+                            LOG_I("[MOVE-ROTATE] handover->HOLD err=%.2f target=%.1f angle=%.1f\n",
+                                  (double)move_rotate_err_deg,
+                                  (double)AngleSetpoint, (double)pose->theta_deg);
+                        }
+                        motion_angle_pid_set_mode(g_move_rotate_in_hold
+                                                  ? MOTION_ANGLE_PID_MODE_HOLD
+                                                  : MOTION_ANGLE_PID_MODE_TURN);
+                        if (s_move_rotate_log_tick == 0u ||
+                            (current_tick - s_move_rotate_log_tick) >= 200u) {
+                            s_move_rotate_log_tick = current_tick;
+                            LOG_I("[MOVE-ROTATE] active target=%.1f angle=%.1f err=%.1f out=%.2f mode=%d hold=%d flag=%d\n",
+                                  (double)AngleSetpoint, (double)pose->theta_deg,
+                                  (double)move_rotate_err_deg,
+                                  (double)SysAnglePID_out,
+                                  (int)g_motion_angle_pid_mode,
+                                  (int)g_move_rotate_in_hold,
+                                  (int)SysAnglePID_flag);
+                        }
+                    } else {
+                        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
+                    }
+#else
                     motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
+#endif
                     SysAnglePID_flag = 1;
                     joystick_vel.omega = 0.0f;
                     if (last_cmd_log_tick == 0 || (current_tick - last_cmd_log_tick) >= 200) {
@@ -3440,9 +3748,9 @@ exit_move_to_position:
 #endif
 #if MOTION_PROFILE_TRACE_ENABLED && RTT_LOG_ENABLED
     if (motion_profile_trace_started) {
-        LOG_I("[MPROF] end api=%s requested_bucket=%d segment_bucket=%d speed_bucket=%d control_bucket=%d direction=%d total_x100=%d remain_x100=%d limit_x100=%d kd_x1000=%d result=%d\n",
+        LOG_I("[MPROF] end api=%s requested_bucket=%d segment_bucket=%d speed_segment=%d control_bucket=%d direction=%d total_x100=%d remain_x100=%d limit_x100=%d kd_x1000=%d result=%d\n",
               api_name ? api_name : "?", requested_profile_bucket, segment_profile_bucket,
-              segment_profile_bucket, motion_profile_trace_control_bucket, segment_profile_direction,
+              g_body_comp_segment, motion_profile_trace_control_bucket, segment_profile_direction,
               (int)(profile_state.total_dist_cm * 100.0f), (int)(profile_state.remain_dist_cm * 100.0f),
               (int)(profile_state.profile_speed_limit * 100.0f), motion_profile_trace_kd_x1000, (int)result);
     }
@@ -3760,8 +4068,82 @@ static MoveResult visual_guide_fail_open_to_odom(float target_row_1based,
 }
 #endif
 
+#if VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED
+/* 50ms 视觉 ABS 偏差环入口 (位置环外环)。
+ * 设定值 = 每段移动要到达的网格目标 (target_row/col_1based, 格)；
+ * 当前值 = 串口视觉 ABS 浮点坐标。外环 PID 输出(格) × GRID_*_UNIT → cm 修正，
+ * 输出给内层 move_to_position_internal 执行；到位以外环视觉判据为准。 */
+MoveResult move_to_grid_visual_abs_deviation_float(float target_row_1based,
+                                                   float target_col_1based)
+{
+    float target_x_cm;
+    float target_y_cm;
+    MoveResult result;
+
+    if (target_row_1based <= 0.0f || target_col_1based <= 0.0f ||
+        isnan(target_row_1based) || isinf(target_row_1based) ||
+        isnan(target_col_1based) || isinf(target_col_1based)) {
+        LOG_I("[VIS-ABS-DEV] invalid target row=%.2f col=%.2f\n",
+              (double)target_row_1based, (double)target_col_1based);
+        return MOVE_RESULT_INVALID_TARGET;
+    }
+
+    /* 目标网格 → cm (与位置环目标同量纲)。内层以此为基准目标, 外环修正叠加其上。 */
+    target_x_cm = target_col_1based * GRID_X_UNIT;
+    target_y_cm = target_row_1based * GRID_Y_UNIT;
+
+    /* 段前视觉锚定: 有界等待一帧有效 ABS (最多 1s), 用它重置 observer, 让内环 odom
+     * 与外环视觉同起点, 避免里程计漂移作为内环噪声叠加到视觉修正上。 */
+    {
+        OpenmvAbsCommittedSnapshot snap;
+        int anchor_retry;
+        for (anchor_retry = 0; anchor_retry < 20; anchor_retry++) {
+            if (openmv_abs_committed_snapshot_read(&snap) && snap.valid &&
+                (rt_tick_get() - snap.tick_ms) <= ABS_FRESHNESS_MAX_MS) {
+                float abs_x_cm = snap.abs_col * GRID_X_UNIT;
+                float abs_y_cm = snap.abs_row * GRID_Y_UNIT;
+                pose_observer_reset(abs_x_cm, abs_y_cm, current_angle);
+                break;
+            }
+            rt_thread_mdelay(50);
+        }
+    }
+
+    /* 复位外环状态 */
+    memset(&s_visual_abs_deviation, 0, sizeof(s_visual_abs_deviation));
+    s_visual_abs_deviation.active = 1u;
+    s_visual_abs_deviation.first = 1u;
+    s_visual_abs_deviation.target_row_grid = target_row_1based;
+    s_visual_abs_deviation.target_col_grid = target_col_1based;
+    s_visual_abs_deviation.last_tick_ms = rt_tick_get();
+
+    LOG_I("[VIS-ABS-DEV] start tgt_grid=(%.2f,%.2f) tgt_cm=(%.1f,%.1f)\n",
+          (double)target_row_1based, (double)target_col_1based,
+          (double)target_x_cm, (double)target_y_cm);
+
+    result = move_to_position_internal(target_x_cm, target_y_cm,
+                                       -1, -1, 0u, "vis_abs_dev");
+
+    s_visual_abs_deviation.active = 0u;
+    s_visual_abs_deviation.valid = 0u;
+    s_visual_abs_deviation.arrived = 0u;
+
+    LOG_I("[VIS-ABS-DEV] end result=%s\n", move_result_name(result));
+    return result;
+}
+
+MoveResult move_to_grid_visual_abs_deviation(int target_row_1based, int target_col_1based)
+{
+    return move_to_grid_visual_abs_deviation_float((float)target_row_1based,
+                                                   (float)target_col_1based);
+}
+#endif
+
 MoveResult move_to_grid_visual_guided_float(float target_row_1based, float target_col_1based)
 {
+#if VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED
+    return move_to_grid_visual_abs_deviation_float(target_row_1based, target_col_1based);
+#else
     const float tgt_row_f = (float)target_row_1based;
     const float tgt_col_f = (float)target_col_1based;
     const int target_row_display = visual_guide_target_to_display_1based(target_row_1based);
@@ -4216,6 +4598,10 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                     axis_lock_enabled = 1u;
                     lock_is_horizontal = 0u;
                 }
+                if (visual_guide_is_axis_lock_enabled() && !axis_lock_enabled) {
+                    LOG_I("[VIS_GUIDE] axis lock requested but solver_next_dir='%c'(%d) invalid, lock silently skipped\n",
+                          solver_next_dir, (int)solver_next_dir);
+                }
             }
 
             if (axis_lock_enabled) {
@@ -4620,6 +5006,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                    post_valid ? 1 : 0, thr_buf);
     }
     return MOVE_RESULT_VISUAL_SEGMENT_DENIED;
+#endif
 #endif
 }
 

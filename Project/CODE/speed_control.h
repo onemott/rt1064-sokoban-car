@@ -152,30 +152,51 @@ void PID_thread_entry_1(void *arg);
 extern float speed_P,speed_I,speed_D;
 extern float speed_max_out;
 
-// 2026-07-01 [speed-pid-4way] 4 向方向档速度 PID 参数表 — 索引 [direction][wheel],
+// 2026-07-01 [speed-pid-4way] 4 向方向档速度 PID 参数表 — 索引 [direction][segment][wheel]. segment 用 BODY_COMP_SEGMENT_0/1/2
+//   (motion_model.h) - 与 body bias/correction 同一种距离分段
+//   (SEG0=0-50cm, SEG1=50-100cm, SEG2=>100cm), 运行期由 g_body_comp_segment 段初锁存.
 //   wheel 顺序 LF/RF/LB/RB. direction 用 SPEED_PID_DIR_* (motion_model.h).
 //   当前 FWD/BACK 两行相同，LEFT/RIGHT 保留各自实测差异；四个方向均独立存储.
-//   speed_pid_get_params 返回当前生效方向行 (s_speed_pid_dir_applied 守卫).
-//   [4] 用字面量而非 SPEED_PID_DIR_COUNT, 避免本头被未含 motion_model.h 的 TU 直接包含时编译失败.
-extern SpeedPidParams g_speed_pid_params_dir[4][4];
+//   speed_pid_get_params 返回当前生效 (方向,段) 行 (双哨兵守卫).
+//   [4]/[3] 用字面量而非 SPEED_PID_DIR_COUNT/BODY_COMP_SEGMENT_COUNT
+//   ([3] 必须等于 motion_model.h 的 BODY_COMP_SEGMENT_COUNT), 避免本头被未含
+//   motion_model.h 的 TU 直接包含时编译失败.
+extern SpeedPidParams g_speed_pid_params_dir[4][3][4];
 // 按方向懒加载对应 PID 组到 4 个 PID 结构体 (软切: 只改 Kp/Ki/Kd/MaxOut, 保留 Out/Error 状态,
 //   避免切段瞬间输出跳变). 由 Pid_Init 调一次 + ISR 检测到方向变化时调.
 void speed_pid_apply_direction(int dir);
+// [speed-pid-seg] 按 (方向, 距离段) 懒加载 - speed_pid_apply_direction 是其兼容包装
+//   (段取 speed_pid_segment_current()). ISR 懒加载检测 (方向, 段) 任一变化时调本函数.
+void speed_pid_apply_direction_segment(int dir, int seg);
+// [speed-pid-seg] 当前生效距离段的唯一合法化入口 (g_body_comp_segment 越界兜底 SEG0).
+//   PWA/menu 读写分段表统一走本函数取段.
+int speed_pid_segment_current(void);
+// [speed-pid-seg] PWA/menu 写入的广播入口: 单个 PID 字段广播到全部距离段
+//   (调参链路无段选择通道, 广播保证任意段切换后调参值仍生效;
+//   分段差异化数值只在 motion_parameter_defaults.h 按段改).
+#define SPEED_PID_FIELD_KP      (0)
+#define SPEED_PID_FIELD_KI      (1)
+#define SPEED_PID_FIELD_KD      (2)
+#define SPEED_PID_FIELD_MAX_OUT (3)
+void speed_pid_params_broadcast(int dir, int wheel, int field, float val);
+// 同上, 对角线增益表广播: (dir) 增益写到全部距离段.
+void speed_setpoint_bias_broadcast(int dir, float val);
 #if OMNI_DIRECTION_EXPERIMENT_ENABLED && MOTION_HEADING_FRAME_FIX_ENABLED
 // 仅供四向实验：四轮、ramp 和反馈均静止时，按本次方向把增量 PID 历史清零。
 int speed_pid_reset_direction_at_rest(int dir);
 #endif
 
-// 2026-07-01 [speed-bias-4way] 方向档轮间设定值偏置表 [direction][wheel].
-//   wheel order LF/RF/LB/RB, in pulse/2ms (same frame as PID Target).
-//   默认 4×4 全 0 = 零回归. 三重门 (总开关/调参绕开/车身运动门) 见 speed_control.c 顶部宏.
-//   [4] 用字面量同 g_speed_pid_params_dir, 避免本头被未含 motion_model.h 的 TU 直接包含时编译失败.
-extern float g_speed_setpoint_bias_dir[4][4];
+// [speed-bias-diag-gain] 方向档对角线轮速增益表 [direction][segment].
+//   每项 = 主对角线(LF+RB) 相对副对角线(RF+LB) 的轮速比 (无量纲), 默认 4x3 全 1.0 = 零回归.
+//   三重门 (总开关/调参绕开/车身运动门) 见 speed_control.c 顶部宏.
+//   [4]/[3] 用字面量同 g_speed_pid_params_dir, 避免本头被未含 motion_model.h 的 TU 直接包含时编译失败.
+extern float g_speed_setpoint_bias_dir[4][3];
 
-// 2026-07-13 [speed-static-ff] 逐方向、逐轮静摩擦 PWM 前馈表 [direction][wheel].
-//   行顺序 FORWARD/BACKWARD/LEFT/RIGHT，列顺序 LF/RF/LB/RB，单位 PWM。
-//   参数填非负幅值，实际符号跟随该轮 Target；当前 16 项初值均为 100.0f，置 0 可关闭对应项。
-extern float g_speed_static_ff_pwm[4][4];
+// 2026-07-13 [speed-static-ff] 逐方向、逐轮静摩擦 PWM 前馈表 [direction][segment][wheel].
+//   行顺序 FORWARD/BACKWARD/LEFT/RIGHT，中段 SEG0/1/2，列顺序 LF/RF/LB/RB，单位 PWM。
+//   参数填非负幅值，实际符号跟随该轮 Target；初值由 motion_parameter_defaults.h 的
+//   MOTION_ACTIVE_SPEED_STATIC_FF_PWM_INITIALIZER 决定，置 0 可关闭对应项。
+extern float g_speed_static_ff_pwm[4][3][4];
 /* Static HOLD feedforward hysteresis, in degrees. The gate is enabled only
  * when exit_deg > enter_deg > 0; zero defaults preserve current behavior. */
 extern float g_speed_static_ff_hold_enter_deg;

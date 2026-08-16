@@ -168,18 +168,23 @@
 
 六、背景知识 (核心参数类型)
 
-  1. 方向档 PID: g_speed_pid_params_dir[dir][wheel]
+  1. 方向档 PID: g_speed_pid_params_dir[dir][seg][wheel]
      - dir 方向档: 0=FWD前进, 1=BWD后退, 2=LEFT左移, 3=RIGHT右移
+     - seg 距离段: 0=SEG0(0-50cm), 1=SEG1(50-100cm), 2=SEG2(>100cm)
+       与 body bias/correction 同一种分段 (BODY_COMP_SEGMENT_*, 阈值见 motion_model.h),
+       运行期由 g_body_comp_segment 段初锁存, 2ms 速度环按 (方向,段) 懒加载
      - wheel 轮:   0=LF左前, 1=RF右前, 2=LB左后, 3=RB右后
      - 每组: kp / ki / kd / max_out
 
-  2. 轮间偏置: g_speed_setpoint_bias_dir[dir][wheel]
-     - 同上维度, 治摩擦力不对称直行漂移 (单轮 PID 修不掉的力矩差)
-     - 语义: 按当前轮目标方向调幅值, bias>0 表示沿目标转向多给一点速度,
-       bias<0 表示少给一点速度; ref_target=0 时不注入
+  2. 对角线轮速增益: g_speed_setpoint_bias_dir[dir][seg]  (无量纲)
+     - dir/seg 同上维度, 每项 = 主对角线(LF+RB) 相对副对角线(RF+LB) 的轮速比,
+       治两对角线摩擦不对称造成的横向/纵向漂移 (单轮 PID 修不掉的力矩差)
+     - 语义: 零和重分配, 主对角线沿目标转向 +delta / 副对角线 -delta,
+       delta=(gain-1)*平均|轮速|; 4 轮总轮速和与旋转不变, 不改变目标前进距离;
+       gain>1 主对角线略快, gain<1 主对角线略慢; ref_target=0 时不注入
 
-  3. 运动 profile: g_profile_grid[dist][axis]
-     - dist 距离档: 0=NORMAL正常, 1=LONG长距离, 2=SHORT短距离
+  3. 运动 profile: g_profile_grid[seg][axis]
+     - seg 距离段: 0=SEG0(0-50cm), 1=SEG1(50-100cm), 2=SEG2(>100cm) (与 body bias/correction、速度 PID 同一种分段, 不再按动作类型分档)
      - axis 运动轴: 0=FWD_BACK前后, 1=LATERAL横移
      - 每组: v_max / a_acc / a_dec / j_acc / j_dec
        a_acc/a_dec 是 S 曲线峰值加/减速度，j_acc/j_dec 是可独立调整的加加速度(m/s^3)
@@ -199,73 +204,76 @@
 
 七、30 个 Combo 参数映射表 (详细)
 
-  ---- Combo 0-3: 4 向方向档 PID + 轮间偏置 ----
-  Combo 0 = FWD PID+bias  (前进)
-  Combo 1 = BWD PID+bias  (后退)
-  Combo 2 = LEFT PID+bias (左移)
-  Combo 3 = RIGHT PID+bias(右移)
+  ---- Combo 0-3: 4 向方向档 PID + 对角线轮速增益 ----
+  Combo 0 = FWD PID+diag-gain  (前进)
+  Combo 1 = BWD PID+diag-gain  (后退)
+  Combo 2 = LEFT PID+diag-gain (左移)
+  Combo 3 = RIGHT PID+diag-gain(右移)
 
-    ch1 = kp    (4 轮同步写 g_speed_pid_params_dir[dir][0..3].kp)
-    ch2 = ki    (4 轮同步写)
-    ch3 = kd    (4 轮同步写)
-    ch4 = bLF   (g_speed_setpoint_bias_dir[dir][0])
-    ch5 = bRF   (g_speed_setpoint_bias_dir[dir][1])
-    ch6 = bLB   (g_speed_setpoint_bias_dir[dir][2])
-    ch7 = bRB   (g_speed_setpoint_bias_dir[dir][3])
-    注: 写入后调 speed_pid_apply_direction() 立即生效;
-        bias 按目标符号注入 effective_target, 正值=该轮目标幅值增大, 负值=目标幅值减小
+    ch1 = kp    (4 轮同步写, speed_pid_params_broadcast 广播到全部距离段)
+    ch2 = ki    (4 轮同步写, 同上广播)
+    ch3 = kd    (4 轮同步写, 同上广播)
+    ch4 = dGain (对角线轮速增益, speed_setpoint_bias_broadcast 广播 g_speed_setpoint_bias_dir[dir][seg])
+    ch5 = (rsv) (原 bRF 已并入对角线增益)
+    ch6 = (rsv) (原 bLB 已并入对角线增益)
+    ch7 = (rsv) (原 bRB 已并入对角线增益)
+    注: 写入后调 speed_pid_apply_direction() 立即生效 (段取 speed_pid_segment_current());
+        PWA 无段选择通道, 写入广播到全部 3 个距离段 -> 任意段切换后调参值仍生效,
+        分段差异化数值只在 motion_parameter_defaults.h 按段改;
+        增益按目标符号零和注入 effective_target: 主对角线 +delta / 副对角线 -delta,
+        默认 1.0 = 主/副对角线同速 (零回归)
 
   ---- Combo 4: max_out 4 向 + start_zone ----
   标题: max_out+发车
-    ch1 = moF   (FWD max_out, 4 轮同步写 g_speed_pid_params_dir[0][0..3].max_out)
-    ch2 = moB   (BWD max_out, 4 轮同步写 g_speed_pid_params_dir[1][0..3].max_out)
-    ch3 = moL   (LEFT max_out, 4 轮同步写 g_speed_pid_params_dir[2][0..3].max_out)
-    ch4 = moR   (RIGHT max_out, 4 轮同步写 g_speed_pid_params_dir[3][0..3].max_out)
+    ch1 = moF   (FWD max_out, 4 轮广播写全部距离段)
+    ch2 = moB   (BWD max_out, 4 轮广播写全部距离段)
+    ch3 = moL   (LEFT max_out, 4 轮广播写全部距离段)
+    ch4 = moR   (RIGHT max_out, 4 轮广播写全部距离段)
     ch5 = sZ    (第一关发车距离, g_pwa_start_zone_distance_cm_first)
     ch6-7 = (保留未用)
-    注: max_out 写入后调 speed_pid_apply_direction() 立即生效
+    注: max_out 写入后调 speed_pid_apply_direction() 立即生效 (段取当前锁存段)
 
-  ---- Combo 5: NORMAL 档 (FWD_BACK + LATERAL) ----
-  标题: NORMAL档
-    ch1 = Nfv   (NORMAL/FWD_BACK v_max, g_profile_grid[0][0].v_max)
-    ch2 = Nfa   (NORMAL/FWD_BACK a_acc, g_profile_grid[0][0].a_acc)
-    ch3 = Nfd   (NORMAL/FWD_BACK a_dec, g_profile_grid[0][0].a_dec)
-    ch4 = Nlv   (NORMAL/LATERAL v_max, g_profile_grid[0][1].v_max)
-    ch5 = Nla   (NORMAL/LATERAL a_acc, g_profile_grid[0][1].a_acc)
-    ch6 = Nld   (NORMAL/LATERAL a_dec, g_profile_grid[0][1].a_dec)
+  ---- Combo 5: SEG0 档 (0-50cm, FWD_BACK + LATERAL) ----
+  标题: SEG0档(0-50cm)
+    ch1 = 0fv   (SEG0/FWD_BACK v_max, g_profile_grid[0][0].v_max)
+    ch2 = 0fa   (SEG0/FWD_BACK a_acc, g_profile_grid[0][0].a_acc)
+    ch3 = 0fd   (SEG0/FWD_BACK a_dec, g_profile_grid[0][0].a_dec)
+    ch4 = 0lv   (SEG0/LATERAL v_max, g_profile_grid[0][1].v_max)
+    ch5 = 0la   (SEG0/LATERAL a_acc, g_profile_grid[0][1].a_acc)
+    ch6 = 0ld   (SEG0/LATERAL a_dec, g_profile_grid[0][1].a_dec)
     ch7 = (保留未用)
 
-  ---- Combo 6: LONG 档 (FWD_BACK + LATERAL) ----
-  标题: LONG档
-    ch1 = Lfv   (LONG/FWD_BACK v_max, g_profile_grid[1][0].v_max)
-    ch2 = Lfa   (LONG/FWD_BACK a_acc, g_profile_grid[1][0].a_acc)
-    ch3 = Lfd   (LONG/FWD_BACK a_dec, g_profile_grid[1][0].a_dec)
-    ch4 = Llv   (LONG/LATERAL v_max, g_profile_grid[1][1].v_max)
-    ch5 = Lla   (LONG/LATERAL a_acc, g_profile_grid[1][1].a_acc)
-    ch6 = Lld   (LONG/LATERAL a_dec, g_profile_grid[1][1].a_dec)
+  ---- Combo 6: SEG1 档 (50-100cm, FWD_BACK + LATERAL) ----
+  标题: SEG1档(50-100cm)
+    ch1 = 1fv   (SEG1/FWD_BACK v_max, g_profile_grid[1][0].v_max)
+    ch2 = 1fa   (SEG1/FWD_BACK a_acc, g_profile_grid[1][0].a_acc)
+    ch3 = 1fd   (SEG1/FWD_BACK a_dec, g_profile_grid[1][0].a_dec)
+    ch4 = 1lv   (SEG1/LATERAL v_max, g_profile_grid[1][1].v_max)
+    ch5 = 1la   (SEG1/LATERAL a_acc, g_profile_grid[1][1].a_acc)
+    ch6 = 1ld   (SEG1/LATERAL a_dec, g_profile_grid[1][1].a_dec)
     ch7 = (保留未用)
 
-  ---- Combo 7: SHORT 档 (FWD_BACK + LATERAL) ----
-  标题: SHORT档
-    ch1 = Sfv   (SHORT/FWD_BACK v_max, g_profile_grid[2][0].v_max)
-    ch2 = Sfa   (SHORT/FWD_BACK a_acc, g_profile_grid[2][0].a_acc)
-    ch3 = Sfd   (SHORT/FWD_BACK a_dec, g_profile_grid[2][0].a_dec)
-    ch4 = Slv   (SHORT/LATERAL v_max, g_profile_grid[2][1].v_max)
-    ch5 = Sla   (SHORT/LATERAL a_acc, g_profile_grid[2][1].a_acc)
-    ch6 = Sld   (SHORT/LATERAL a_dec, g_profile_grid[2][1].a_dec)
+  ---- Combo 7: SEG2 档 (>100cm, FWD_BACK + LATERAL) ----
+  标题: SEG2档(>100cm)
+    ch1 = 2fv   (SEG2/FWD_BACK v_max, g_profile_grid[2][0].v_max)
+    ch2 = 2fa   (SEG2/FWD_BACK a_acc, g_profile_grid[2][0].a_acc)
+    ch3 = 2fd   (SEG2/FWD_BACK a_dec, g_profile_grid[2][0].a_dec)
+    ch4 = 2lv   (SEG2/LATERAL v_max, g_profile_grid[2][1].v_max)
+    ch5 = 2la   (SEG2/LATERAL a_acc, g_profile_grid[2][1].a_acc)
+    ch6 = 2ld   (SEG2/LATERAL a_dec, g_profile_grid[2][1].a_dec)
     ch7 = (保留未用)
 
   ---- Combo 27-29: S 曲线独立 Jerk ----
-  Combo 27 = NORMAL jerk
-  Combo 28 = LONG jerk
-  Combo 29 = SHORT jerk
+  Combo 27 = SEG0 jerk
+  Combo 28 = SEG1 jerk
+  Combo 29 = SEG2 jerk
 
-    ch1 = *fJa  (FWD_BACK j_acc, g_profile_grid[dist][0].j_acc)
-    ch2 = *fJd  (FWD_BACK j_dec, g_profile_grid[dist][0].j_dec)
-    ch3 = *lJa  (LATERAL j_acc, g_profile_grid[dist][1].j_acc)
-    ch4 = *lJd  (LATERAL j_dec, g_profile_grid[dist][1].j_dec)
+    ch1 = *fJa  (FWD_BACK j_acc, g_profile_grid[seg][0].j_acc)
+    ch2 = *fJd  (FWD_BACK j_dec, g_profile_grid[seg][0].j_dec)
+    ch3 = *lJa  (LATERAL j_acc, g_profile_grid[seg][1].j_acc)
+    ch4 = *lJd  (LATERAL j_dec, g_profile_grid[seg][1].j_dec)
     ch5-7 = (保留未用)
-    前缀 *=N/L/S，分别对应 NORMAL/LONG/SHORT；PWA 修改 active RAM，下一运动段生效
+    前缀 *=0/1/2，分别对应 SEG0/SEG1/SEG2；PWA 修改 active RAM，下一运动段生效
     注: 各格 jerk 的默认值 = a²/v_max (accel) / a_dec²/v_max (decel)，由 motion_parameter_defaults.h
         头部的 JERK_ACC(v,a)/JERK_DEC(v,d) 编译期宏推导；想单独调某格 jerk 时，可把该格的
         JERK_ACC(...)/JERK_DEC(...) 替换成手写数值，或直接用本 Combo 在运行时覆盖 active RAM。
@@ -286,7 +294,8 @@
   Combo 18 = RIGHT ki/轮
   Combo 19 = RIGHT kd/轮
 
-  注: 单轮写入 g_speed_pid_params_dir[dir][wheel].kp/ki/kd, 立即 speed_pid_apply_direction 生效
+  注: 单轮写入 speed_pid_params_broadcast 广播到 g_speed_pid_params_dir[dir][seg][wheel]
+      的全部距离段, 立即 speed_pid_apply_direction 生效 (段取当前锁存段)
   用途: combo 0-3 4轮同步调到大致OK后, 用 combo 8-19 单轮微调修某轮差异
 
   ---- Combo 20: 涵道风扇档位脉宽 (NORMAL/LONG/SHORT × 左/右) ----
@@ -383,15 +392,15 @@
         会同时限制 tMO 与 tfMO 的有效 MaxO, 但不修改两项 active RAM/PWA 原值.
 
 
-八、Profile 网格全览 (g_profile_grid[dist][axis])
+八、Profile 网格全览 (g_profile_grid[seg][axis])
 
                   FWD_BACK (前后)               LATERAL (横移)
-  NORMAL (正常)   combo 5 ch1-3 + combo 27 ch1-2  combo 5 ch4-6 + combo 27 ch3-4
-  LONG   (长距离) combo 6 ch1-3 + combo 28 ch1-2  combo 6 ch4-6 + combo 28 ch3-4
-  SHORT  (短距离) combo 7 ch1-3 + combo 29 ch1-2  combo 7 ch4-6 + combo 29 ch3-4
+  SEG0 (0-50cm)   combo 5 ch1-3 + combo 27 ch1-2  combo 5 ch4-6 + combo 27 ch3-4
+  SEG1 (50-100cm) combo 6 ch1-3 + combo 28 ch1-2  combo 6 ch4-6 + combo 28 ch3-4
+  SEG2 (>100cm) combo 7 ch1-3 + combo 29 ch1-2  combo 7 ch4-6 + combo 29 ch3-4
 
   每个格子: v_max / a_acc / a_dec / j_acc / j_dec 五个参数
-  注: combo 5/6/7 保持原映射；combo 27/28/29 追加对应距离档的两轴 jerk
+  注: combo 5/6/7 保持原映射；combo 27/28/29 追加对应距离段的两轴 jerk
 
 
 九、参数覆盖清单 (149 个, 不遗漏)
@@ -421,11 +430,11 @@
 
   操作示例:
     - 调前进 PID:  通道 7 发 0 (选 combo 0) → 通道 0/1/2 调 kp/ki/kd
-    - 调左移偏置:  通道 7 发 2 (选 combo 2) → 通道 3-6 调 bLF/bRF/bLB/bRB
-    - 调 NORMAL 档 profile: 通道 7 发 5 (选 combo 5) → 通道 0-2 调 FWD_BACK, 通道 3-5 调 LATERAL
-    - 调 LONG 档 profile:   通道 7 发 6 (选 combo 6) → 通道 0-2 调 FWD_BACK, 通道 3-5 调 LATERAL
-    - 调 NORMAL 档 jerk:   通道 7 发 27 → 通道 0/1 调 FWD_BACK j_acc/j_dec,
-       通道 2/3 调 LATERAL j_acc/j_dec；LONG/SHORT 对应 combo 28/29
+    - 调左移对角线增益: 通道 7 发 2 (选 combo 2) → 通道 3 调 dGain (主/副对角线轮速比)
+    - 调 SEG0 档 profile: 通道 7 发 5 (选 combo 5) → 通道 0-2 调 FWD_BACK, 通道 3-5 调 LATERAL
+    - 调 SEG1 档 profile:   通道 7 发 6 (选 combo 6) → 通道 0-2 调 FWD_BACK, 通道 3-5 调 LATERAL
+    - 调 SEG0 档 jerk:   通道 7 发 27 → 通道 0/1 调 FWD_BACK j_acc/j_dec,
+       通道 2/3 调 LATERAL j_acc/j_dec；SEG1/SEG2 对应 combo 28/29
     - 调发车距离:  通道 7 发 4 (选 combo 4) → 通道 4 调 sZ
     - 调 4 向 PID 限幅: 通道 7 发 4 (选 combo 4) → 通道 0-3 调 moF/moB/moL/moR
     - 调航向保持角度环: 通道 7 发 24 (选 combo 24) → 通道 0/1/2 调 hKp/hKi/hKd,
@@ -479,7 +488,8 @@
      - 所有动力学 combo 只写标题所示编译期参数组合的 active RAM; KEY2 仅控制风扇硬件,
        不保存、载入或切换 NORMAL/DUCT 参数。要调另一组必须修改头文件选择宏、全量构建
        nor_sdram_zf_dtcm_v6 并重新刷入
-     - 当前方向 PID / 当前方向 bias / 当前方向 max_out: 写入后调用 speed_pid_apply_direction(), 2ms 速度环下一拍生效
+     - 当前方向 PID / 当前方向 bias / 当前方向 max_out: 写入后调用 speed_pid_apply_direction()
+       (段取 speed_pid_segment_current()), 2ms 速度环下一拍生效; 写入广播到全部距离段
      - 非当前方向 PID / bias / max_out: 写入表后保存, 切到对应方向时生效
      - profile 速度/加减速/jerk: 在 move_to_position_internal 段入口生成一次 MotionSCurvePlan,
        PWA 修改 active RAM 后从下一运动段生效，当前段保持同一条曲线
@@ -532,10 +542,13 @@
   1. 参数接口位置:
      - Project/CODE/motion_parameter_defaults.h
      - NORMAL_SPEED_STATIC_FF_PWM_INITIALIZER / DUCT_SPEED_STATIC_FF_PWM_INITIALIZER
-     - 行顺序: FORWARD / BACKWARD / LEFT / RIGHT
-     - 列顺序: LF / RF / LB / RB
+     - 形状: [direction][segment][wheel]
+       行顺序: FORWARD / BACKWARD / LEFT / RIGHT
+       中段:   SEG0(0-50cm) / SEG1(50-100cm) / SEG2(>100cm) - 与 body
+               bias/correction 同一种距离分段, 运行期由 g_body_comp_segment 段初锁存
+       列顺序: LF / RF / LB / RB
      - 单位: PWM 幅值；只填非负数，代码按该轮 ref_target 自动添加正负号
-     - 当前 NORMAL/DUCT 两套参数组合的 4x4 初值均为 100.0f（保持 6440874）；
+     - 初值由对应 *_INITIALIZER 决定（当前三段一致 = 原单段值，零回归）；
        全 0 等价于未启用补偿，只用于下方临时纯 PID 基线
   2. 结构开关:
      - SPEED_STATIC_FF_ENABLED=1: 编译静摩擦前馈结构；全零参数仍无行为变化

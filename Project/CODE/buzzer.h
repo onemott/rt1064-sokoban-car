@@ -11,19 +11,29 @@ extern "C" {
 #define BUZZER_PIN B11
 extern rt_mailbox_t buzzer_mailbox;
 
-/* ===================== 蜂鸣器物理输出总开关 =====================
- * BUZZER_MORSE_ENABLE = 1 (默认, 开): 短鸣、一次性/持续莫斯码、watchdog 长鸣和
- *   HardFault GPIO 告警全部正常工作。
- * BUZZER_MORSE_ENABLE = 0 (关): 所有蜂鸣器物理输出完全静音，并且不创建 buzzer
- *   播放线程。故障计数、状态快照、日志、IPS200PRO 报警详情和 clear/get 查询仍保留。
+/* ===================== 蜂鸣器物理输出双开关 =====================
+ * 蜂鸣器物理输出由两个独立开关共同决定，按音频类别区分语义:
  *
- * 本宏只控制声音，不控制 omvmap watchdog 是否运行；若还要编译删除 watchdog
+ *   BUZZER_MORSE_ENABLE    = 莫斯码/报警侧: 码 0-9 一次性与持续循环播报、
+ *                            omvmap watchdog 持续长鸣、HardFault GPIO bitbang。
+ *   BUZZER_FEEDBACK_ENABLE = 普通反馈侧: buzzer_try_send 短鸣 (按键/调试动作/
+ *                            普通成功/警告反馈, 50ms*N)。
+ *
+ * 只有当两个开关都设为 0 时，才是真正的物理输出总开关关闭: 所有蜂鸣器物理输出
+ * 完全静音，并且不创建 buzzer 播放线程 (任一开关为 1 都创建播放线程)。
+ * 故障计数、状态快照、日志、IPS200PRO 报警详情和 clear/get 查询仍保留。
+ *
+ * 两个开关只控制声音，不控制 omvmap watchdog 是否运行；若还要编译删除 watchdog
  * 线程和心跳开销，使用 project_compile_switches.h 的 OMVMAP_WATCHDOG_ENABLED。
  */
-#define BUZZER_MORSE_ENABLE              1
+#define BUZZER_MORSE_ENABLE              0
+#define BUZZER_FEEDBACK_ENABLE           1
 
 #if (BUZZER_MORSE_ENABLE != 0) && (BUZZER_MORSE_ENABLE != 1)
 #error "BUZZER_MORSE_ENABLE 只支持 0 或 1。"
+#endif
+#if (BUZZER_FEEDBACK_ENABLE != 0) && (BUZZER_FEEDBACK_ENABLE != 1)
+#error "BUZZER_FEEDBACK_ENABLE 只支持 0 或 1。"
 #endif
 
 void buzzer_init(void);
@@ -157,7 +167,7 @@ void buzzer_alarm_display_clear_identifications(void);
 
 /* 开启声音时，长鸣锁存优先级高于所有短鸣/莫斯码。
  * omvmap watchdog 触发后立即拉高 GPIO；只能显式 clear 或重启解除。
- * BUZZER_MORSE_ENABLE=0 时接口保留但不锁存、不拉高 GPIO。 */
+ * BUZZER_MORSE_ENABLE=0 (莫斯码/报警侧关闭) 时接口保留但不锁存、不拉高 GPIO。 */
 typedef enum
 {
     BUZZ_CONTINUOUS_ALARM_NONE = 0,

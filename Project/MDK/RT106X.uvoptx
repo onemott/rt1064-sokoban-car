@@ -130,7 +130,7 @@
         <SetRegEntry>
           <Number>0</Number>
           <Key>CMSIS_AGDI</Key>
-          <Name>-X"ZF-WLFS-CMSIS-DAP" -U8094241C-FC012CC4EBD4 -O718 -S1 -C0 -P00000000 -N00("") -D00(00000000) -L00(0) -TO65554 -TC10000000 -TT10000000 -TP20 -TDS8007 -TDT0 -TDC1F -TIEFFFFFFFF -TIP8 -FO11 -FD20000000 -FC8000 -FN1 -FF0MIMXRT1064_QSPI_4KB_SEC.FLM -FS070000000 -FL0400000 -FP0($$Device:MIMXRT1064DVL6A$devices\MIMXRT1064\arm\MIMXRT1064_QSPI_4KB_SEC.FLM)</Name>
+          <Name>-X"ZF-WLFS-CMSIS-DAP" -U80941C20-B8F862DBD02C -O718 -S1 -C0 -P00000000 -N00("ARM CoreSight SW-DP") -D00(0BD11477) -L00(0) -TO65554 -TC10000000 -TT10000000 -TP20 -TDS8007 -TDT0 -TDC1F -TIEFFFFFFFF -TIP8 -FO11 -FD20000000 -FC8000 -FN1 -FF0MIMXRT1064_QSPI_4KB_SEC.FLM -FS070000000 -FL0400000 -FP0($$Device:MIMXRT1064DVL6A$devices\MIMXRT1064\arm\MIMXRT1064_QSPI_4KB_SEC.FLM)</Name>
         </SetRegEntry>
         <SetRegEntry>
           <Number>0</Number>
@@ -6344,18 +6344,6 @@
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
       <bDave2>0</bDave2>
-      <PathWithFileName>..\CODE\direction.c</PathWithFileName>
-      <FilenameWithoutPath>direction.c</FilenameWithoutPath>
-      <RteFlg>0</RteFlg>
-      <bShared>0</bShared>
-    </File>
-    <File>
-      <GroupNumber>20</GroupNumber>
-      <FileNumber>353</FileNumber>
-      <FileType>1</FileType>
-      <tvExp>0</tvExp>
-      <tvExpOptDlg>0</tvExpOptDlg>
-      <bDave2>0</bDave2>
       <PathWithFileName>..\CODE\speed_control.c</PathWithFileName>
       <FilenameWithoutPath>speed_control.c</FilenameWithoutPath>
       <RteFlg>0</RteFlg>
@@ -6363,7 +6351,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>354</FileNumber>
+      <FileNumber>353</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6375,7 +6363,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>355</FileNumber>
+      <FileNumber>354</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6387,7 +6375,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>356</FileNumber>
+      <FileNumber>355</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6399,13 +6387,25 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>357</FileNumber>
+      <FileNumber>356</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
       <bDave2>0</bDave2>
       <PathWithFileName>..\CODE\motion_model.c</PathWithFileName>
       <FilenameWithoutPath>motion_model.c</FilenameWithoutPath>
+      <RteFlg>0</RteFlg>
+      <bShared>0</bShared>
+    </File>
+    <File>
+      <GroupNumber>20</GroupNumber>
+      <FileNumber>357</FileNumber>
+      <FileType>5</FileType>
+      <tvExp>0</tvExp>
+      <tvExpOptDlg>0</tvExpOptDlg>
+      <bDave2>0</bDave2>
+      <PathWithFileName>..\CODE\motion_model.h</PathWithFileName>
+      <FilenameWithoutPath>motion_model.h</FilenameWithoutPath>
       <RteFlg>0</RteFlg>
       <bShared>0</bShared>
     </File>
@@ -6428,18 +6428,6 @@
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
       <bDave2>0</bDave2>
-      <PathWithFileName>..\CODE\motion_model.h</PathWithFileName>
-      <FilenameWithoutPath>motion_model.h</FilenameWithoutPath>
-      <RteFlg>0</RteFlg>
-      <bShared>0</bShared>
-    </File>
-    <File>
-      <GroupNumber>20</GroupNumber>
-      <FileNumber>360</FileNumber>
-      <FileType>5</FileType>
-      <tvExp>0</tvExp>
-      <tvExpOptDlg>0</tvExpOptDlg>
-      <bDave2>0</bDave2>
       <PathWithFileName>..\CODE\motion_s_curve.h</PathWithFileName>
       <FilenameWithoutPath>motion_s_curve.h</FilenameWithoutPath>
       <RteFlg>0</RteFlg>
@@ -6447,7 +6435,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>361</FileNumber>
+      <FileNumber>360</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6459,7 +6447,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>362</FileNumber>
+      <FileNumber>361</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6471,7 +6459,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>363</FileNumber>
+      <FileNumber>362</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6483,7 +6471,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>364</FileNumber>
+      <FileNumber>363</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6495,7 +6483,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>365</FileNumber>
+      <FileNumber>364</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6507,7 +6495,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>366</FileNumber>
+      <FileNumber>365</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6519,7 +6507,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>367</FileNumber>
+      <FileNumber>366</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6531,7 +6519,7 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>368</FileNumber>
+      <FileNumber>367</FileNumber>
       <FileType>1</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
@@ -6543,13 +6531,25 @@
     </File>
     <File>
       <GroupNumber>20</GroupNumber>
-      <FileNumber>369</FileNumber>
+      <FileNumber>368</FileNumber>
       <FileType>5</FileType>
       <tvExp>0</tvExp>
       <tvExpOptDlg>0</tvExpOptDlg>
       <bDave2>0</bDave2>
       <PathWithFileName>..\CODE\menu.h</PathWithFileName>
       <FilenameWithoutPath>menu.h</FilenameWithoutPath>
+      <RteFlg>0</RteFlg>
+      <bShared>0</bShared>
+    </File>
+    <File>
+      <GroupNumber>20</GroupNumber>
+      <FileNumber>369</FileNumber>
+      <FileType>1</FileType>
+      <tvExp>0</tvExp>
+      <tvExpOptDlg>0</tvExpOptDlg>
+      <bDave2>0</bDave2>
+      <PathWithFileName>..\CODE\direction.c</PathWithFileName>
+      <FilenameWithoutPath>direction.c</FilenameWithoutPath>
       <RteFlg>0</RteFlg>
       <bShared>0</bShared>
     </File>

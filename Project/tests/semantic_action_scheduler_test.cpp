@@ -241,6 +241,39 @@ void test_observation_rank_prefers_current_heading_at_same_position() {
            "stable object order cannot force an avoidable turn away");
 }
 
+void test_observation_rank_prices_quarter_turns_as_grid_steps() {
+    SemanticObservationRank shorter_with_uturn =
+        semantic_make_observation_rank(true, 4, 1, 1, 0);
+    SemanticObservationRank one_step_farther_straight =
+        semantic_make_observation_rank(true, 5, 1, 1, 1);
+    shorter_with_uturn.turn_quarters = 2;
+    one_step_farther_straight.turn_quarters = 0;
+
+    expect(semantic_observation_rank_better(one_step_farther_straight,
+                                            shorter_with_uturn),
+           "two quarter turns cost the same as two grid steps");
+    expect(!semantic_observation_rank_better(shorter_with_uturn,
+                                             one_step_farther_straight),
+           "a shorter walk cannot hide a more expensive observation turn");
+}
+
+void test_observation_route_cost_includes_path_and_facing_turns() {
+    struct GridPoint {
+        int x;
+        int y;
+    };
+    const GridPoint path[] = {{2, 2}, {2, 3}, {3, 3}};
+
+    expect(semantic_path_turn_quarters(path, 3) == 1,
+           "a right-angle path bend contributes one quarter turn");
+    expect(semantic_observation_route_cost(
+               2,
+               1,
+               2,
+               999999) == 5,
+           "path and facing quarter turns are priced as grid steps");
+}
+
 void test_observation_turn_heading_commit_semantics() {
     SemanticHeading committed = SemanticHeading::DOWN;
     /* 车已正对目标(无需物理转向, turn_to_angle 返回 rotated=false):
@@ -489,6 +522,8 @@ int main() {
     test_competing_action_gate();
     test_observation_rank_uses_reachable_vehicle_distance();
     test_observation_rank_prefers_current_heading_at_same_position();
+    test_observation_rank_prices_quarter_turns_as_grid_steps();
+    test_observation_route_cost_includes_path_and_facing_turns();
     test_observation_turn_heading_commit_semantics();
     test_map_player_marker_is_separate_from_replay_heading();
     test_bomb_role_uses_complete_feasibility_and_gain();

@@ -11,17 +11,15 @@ extern volatile float   paw_y_mm;
 #define ALARM_DISPLAY_PAGE_INDEX NORMAL_PAGE_COUNT
 #define TOTAL_PAGES  (NORMAL_PAGE_COUNT + 1)
 #if IPS200PRO_ALARM_ONLY_ENABLED
-#define ALARM_DISPLAY_FIXED_ROWS          5u
+#define ALARM_DISPLAY_FIXED_ROWS          3u
 #define ALARM_DISPLAY_IDS_PER_ROW         4u
 #if (BUZZER_ALARM_DISPLAY_ROWS <= ALARM_DISPLAY_FIXED_ROWS)
 #error "BUZZER_ALARM_DISPLAY_ROWS must leave room for alarm history"
 #endif
 #define ALARM_DISPLAY_EVENT_ROWS          (BUZZER_ALARM_DISPLAY_ROWS - ALARM_DISPLAY_FIXED_ROWS)
 #define ALARM_DISPLAY_POSITION_ROW        ALARM_DISPLAY_EVENT_ROWS
-#define ALARM_DISPLAY_SPEED_FRONT_ROW     (ALARM_DISPLAY_POSITION_ROW + 1u)
-#define ALARM_DISPLAY_SPEED_REAR_ROW      (ALARM_DISPLAY_POSITION_ROW + 2u)
-#define ALARM_DISPLAY_ADC_FRONT_ROW       (ALARM_DISPLAY_POSITION_ROW + 3u)
-#define ALARM_DISPLAY_ADC_REAR_ROW        (ALARM_DISPLAY_POSITION_ROW + 4u)
+#define ALARM_DISPLAY_ADC_FRONT_ROW       (ALARM_DISPLAY_POSITION_ROW + 1u)
+#define ALARM_DISPLAY_ADC_REAR_ROW        (ALARM_DISPLAY_POSITION_ROW + 2u)
 #else
 #define ALARM_DISPLAY_EVENT_ROWS     BUZZER_ALARM_DISPLAY_ROWS
 #endif
@@ -30,14 +28,12 @@ extern volatile float   paw_y_mm;
 #endif
 #define PID_TUNING_PAGE_INDEX 1
 #define PID_TUNING_PAGE2_INDEX 2
-#define PID_TUNING_PAGE3_INDEX 3
 #if !IPS200PRO_ALARM_ONLY_ENABLED
 #define ALARM_DISPLAY_HOST_PAGE_INDEX 9
 #endif
 #define ENCODER_MONITOR_PAGE_INDEX 13   // 2026-06-27: 开机默认页 (硬件验证用)
 #define PID_TUNING_PARAM_LABEL_COUNT 10
 #define PID_TUNING_PAGE2_LABEL_COUNT 1
-#define PID_TUNING_PAGE3_LABEL_COUNT 7
 #define PID_TUNING_PARAM_TEXT_WIDTH 320
 #define PID_TUNING_IMAGE_X 8
 #define PID_TUNING_IMAGE_Y 30
@@ -65,10 +61,9 @@ uint16 waveform_id;
 uint16 image_id;
 uint16 container_id[3];
 static uint16 system_label_id[8];
-static uint16 encoder_label_id[8];   // Page 13: header + 4 wheel speeds + odometry X/Y + footer
+static uint16 encoder_label_id[12];  // 2026-08-11: page 13 (0=header 1-4=LF/RF/LB/RB 5=footer 6,9=段头 7-8,10-11=里程计速度/位置)
 static uint16 pid_tuning_param_label_id[PID_TUNING_PARAM_LABEL_COUNT];
 static uint16 pid_tuning_page2_label_id[PID_TUNING_PAGE2_LABEL_COUNT];
-static uint16 pid_tuning_page3_label_id[PID_TUNING_PAGE3_LABEL_COUNT];
 static uint16 pid_tuning_page2_image_id = 0;
 static uint32_t pid_tuning_image_seen_reset_token = 0xFFFFFFFFu;
 static uint16_t pid_tuning_image_sample_count = 0u;
@@ -413,9 +408,7 @@ static void pid_tuning_page2_draw_wave(void)
 
 static int pid_tuning_is_valid_page(int page)
 {
-    return (page == PID_TUNING_PAGE_INDEX) ||
-           (page == PID_TUNING_PAGE2_INDEX) ||
-           (page == PID_TUNING_PAGE3_INDEX);
+    return (page == PID_TUNING_PAGE_INDEX) || (page == PID_TUNING_PAGE2_INDEX);
 }
 
 static void pid_tuning_drain_key3_sem(void);
@@ -450,14 +443,6 @@ static void init_alarm_display_page(void)
                         COLOR_FOREGROUND,
                         RGB565_GREEN);
     ips200pro_set_font(alarm_display_label_id[ALARM_DISPLAY_POSITION_ROW], FONT_SIZE_14);
-    ips200pro_set_color(alarm_display_label_id[ALARM_DISPLAY_SPEED_FRONT_ROW],
-                        COLOR_FOREGROUND,
-                        RGB565_YELLOW);
-    ips200pro_set_color(alarm_display_label_id[ALARM_DISPLAY_SPEED_REAR_ROW],
-                        COLOR_FOREGROUND,
-                        RGB565_YELLOW);
-    ips200pro_set_font(alarm_display_label_id[ALARM_DISPLAY_SPEED_FRONT_ROW], FONT_SIZE_14);
-    ips200pro_set_font(alarm_display_label_id[ALARM_DISPLAY_SPEED_REAR_ROW], FONT_SIZE_14);
     alarm_display_page_ready = 1u;
     LOG_I("[ALARM_DISPLAY] ready page=1 labels=1-14\r\n");
 #else
@@ -658,14 +643,6 @@ static void alarm_display_status_service(void)
                            current_position.x,
                            current_position.y,
                            current_position.z);
-    ips200pro_label_printf(alarm_display_label_id[ALARM_DISPLAY_SPEED_FRONT_ROW],
-                           "SPD LF:%+.1f RF:%+.1f",
-                           encoder_Left_F_speed,
-                           encoder_Right_F_speed);
-    ips200pro_label_printf(alarm_display_label_id[ALARM_DISPLAY_SPEED_REAR_ROW],
-                           "SPD LB:%+.1f RB:%+.1f",
-                           encoder_Left_B_speed,
-                           encoder_Right_B_speed);
 #if DRIVER_CURRENT_ADC_ENABLED
     ips200pro_label_printf(alarm_display_label_id[ALARM_DISPLAY_ADC_FRONT_ROW],
                            "ADC LF:%u RF:%u",
@@ -812,28 +789,6 @@ static void init_page2_pid_labels(void)
     }
 
     pid_tuning_page2_reset_state();
-}
-
-static void init_page3_encoder_pose_labels(void)
-{
-    uint8 index;
-
-    page_id[PID_TUNING_PAGE3_INDEX] = ips200pro_page_create("编码器+位置");
-    for (index = 0u; index < PID_TUNING_PAGE3_LABEL_COUNT; index++) {
-        pid_tuning_page3_label_id[index] = ips200pro_label_create(0,
-                                                                   (uint16)(index * 28u),
-                                                                   PID_TUNING_PARAM_TEXT_WIDTH,
-                                                                   24u);
-        ips200pro_set_color(pid_tuning_page3_label_id[index],
-                            COLOR_FOREGROUND,
-                            (index == 0u) ? RGB565_WHITE : RGB565_CYAN);
-        ips200pro_set_color(pid_tuning_page3_label_id[index],
-                            COLOR_BACKGROUND,
-                            COLOR_FOREGROUND);
-        ips200pro_set_font(pid_tuning_page3_label_id[index], FONT_SIZE_16);
-    }
-    ips200pro_label_printf(pid_tuning_page3_label_id[0],
-                           "SPEED p/2ms   ODOM cm");
 }
 
 void init_page2_tables(void)
@@ -1019,65 +974,100 @@ void init_page12_summary(void)
 
 // ============================================================================
 // Page 13: 编码器监控 (2026-06-27 增, 配合 ENCODER_MODE_QUAD=1 切换硬件验证).
-//   显示 4 路主动轮 encoder 2ms 周期采样值 (单位 pulse/2ms, 符号 = 方向)
-//   以及同一编码器帧经麦轮运动学反解、积分得到的 current_position X/Y (cm).
+//   显示 4 路主动轮 encoder 2ms 周期采样值 (单位 pulse/2ms, 符号 = 方向),
+//   以及每路编码器累计脉冲积分 encoder_data1~4_position (单位 pulse).
 //   方向字符: '>' 正 (前/正), '<' 负 (反), '.' 静止 (0)
 //   header 实时反映 ENCODER_MODE_QUAD 当前编译值 (QUAD 4x / DIR)
-//   只读速度与位姿快照, 不改任何控制路径; 50ms 刷新 = 显示线程 tick.
+//   只读 4 个 volatile 全局 + 4 个 int32 累计积分, 不改任何控制路径; 50ms 刷新 = 显示线程 tick.
 // ============================================================================
 static inline char encoder_dir_char_(float v)
 {
     return (v > 0) ? '>' : ((v < 0) ? '<' : '.');
 }
 
+/* Page13 四轮反馈单位随速度环闭环域切换 (真源 SPEED_LOOP_DOMAIN)。 */
+#if SPEED_LOOP_DOMAIN == SPEED_LOOP_DOMAIN_RAD_S
+#define PAGE13_SPEED_UNIT "rad/s"
+#else
+#define PAGE13_SPEED_UNIT "p/2ms"
+#endif
+
 void init_page13_encoder_monitor(void)
 {
     page_id[13] = ips200pro_page_create("编码器监控");
 
-    // Header: mode + unit
-    encoder_label_id[0] = ips200pro_label_create(0, 0, 220, 22);
+    // Header: mode + unit (单位随 SPEED_LOOP_DOMAIN, 真源 PAGE13_SPEED_UNIT)
+    encoder_label_id[0] = ips200pro_label_create(0, 0, 240, 22);
 #if ENCODER_MODE_QUAD
-    ips200pro_label_printf(encoder_label_id[0], "Mode: QUAD 4x  unit:p/2ms");
+    ips200pro_label_printf(encoder_label_id[0], "Mode: QUAD 4x  unit:%s", PAGE13_SPEED_UNIT);
 #else
-    ips200pro_label_printf(encoder_label_id[0], "Mode: DIR      unit:p/2ms");
+    ips200pro_label_printf(encoder_label_id[0], "Mode: DIR      unit:%s", PAGE13_SPEED_UNIT);
 #endif
     ips200pro_set_color(encoder_label_id[0], COLOR_FOREGROUND, RGB565_WHITE);
     ips200pro_set_color(encoder_label_id[0], COLOR_BACKGROUND, RGB565_BLUE);
 
     // Rows 1-4: 4 main wheels LF/RF/LB/RB
+    // 宽 240 = 竖屏满宽; LABEL_CLIP 关掉默认 LABEL_AUTO 的水平滚动, 防止超宽文本抖动。
     for (uint8 i = 1; i <= 4; i++) {
-        encoder_label_id[i] = ips200pro_label_create(0, i * 26 + 5, 220, 24);
+        encoder_label_id[i] = ips200pro_label_create(0, i * 26 + 5, 240, 24);
+        ips200pro_label_mode(encoder_label_id[i], LABEL_CLIP);
         ips200pro_set_color(encoder_label_id[i], COLOR_FOREGROUND, RGB565_YELLOW);
         ips200pro_set_color(encoder_label_id[i], COLOR_BACKGROUND, COLOR_FOREGROUND);
     }
 
-    encoder_label_id[5] = ips200pro_label_create(0, 140, 220, 24);
-    encoder_label_id[6] = ips200pro_label_create(0, 166, 220, 24);
-    for (uint8 i = 5; i <= 6; i++) {
-        ips200pro_set_color(encoder_label_id[i], COLOR_FOREGROUND, RGB565_GREEN);
-        ips200pro_set_color(encoder_label_id[i], COLOR_BACKGROUND, COLOR_FOREGROUND);
-    }
+    // Row 5: legend hint
+    encoder_label_id[5] = ips200pro_label_create(0, 5 * 26 + 12, 220, 22);
+    ips200pro_label_printf(encoder_label_id[5], "P:累计  >fwd <rev .stop");
+    ips200pro_set_color(encoder_label_id[5], COLOR_FOREGROUND, RGB565_GRAY);
+    ips200pro_set_color(encoder_label_id[5], COLOR_BACKGROUND, COLOR_FOREGROUND);
 
-    encoder_label_id[7] = ips200pro_label_create(0, 198, 220, 22);
-    ips200pro_label_printf(encoder_label_id[7], "speed:p/2ms  pos:cm");
-    ips200pro_set_color(encoder_label_id[7], COLOR_FOREGROUND, RGB565_GRAY);
+    // 里程计速度 + 二维位置 (2026-08-11 增, 配合 QUAD_4096 换件后实时验证):
+    //   速度 = observer_pose 解算车身速度 (cm/s, 四主动轮里程), 即速度环/位置环所见实时速度
+    //   位置 = observer_pose 二维坐标 (cm, 与 current_position.x/y 同步)
+    encoder_label_id[6] = ips200pro_label_create(0, 166, 220, 22);
+    ips200pro_label_printf(encoder_label_id[6], "里程计速度 (cm/s)");
+    ips200pro_set_color(encoder_label_id[6], COLOR_FOREGROUND, RGB565_MAGENTA);
+    ips200pro_set_color(encoder_label_id[6], COLOR_BACKGROUND, COLOR_FOREGROUND);
+
+    encoder_label_id[7] = ips200pro_label_create(0, 186, 220, 22);
+    encoder_label_id[8] = ips200pro_label_create(0, 206, 220, 22);
+    ips200pro_set_color(encoder_label_id[7], COLOR_FOREGROUND, RGB565_CYAN);
     ips200pro_set_color(encoder_label_id[7], COLOR_BACKGROUND, COLOR_FOREGROUND);
+    ips200pro_set_color(encoder_label_id[8], COLOR_FOREGROUND, RGB565_CYAN);
+    ips200pro_set_color(encoder_label_id[8], COLOR_BACKGROUND, COLOR_FOREGROUND);
+
+    encoder_label_id[9] = ips200pro_label_create(0, 226, 220, 22);
+    ips200pro_label_printf(encoder_label_id[9], "里程计位置 (cm)");
+    ips200pro_set_color(encoder_label_id[9], COLOR_FOREGROUND, RGB565_MAGENTA);
+    ips200pro_set_color(encoder_label_id[9], COLOR_BACKGROUND, COLOR_FOREGROUND);
+
+    encoder_label_id[10] = ips200pro_label_create(0, 246, 220, 22);
+    encoder_label_id[11] = ips200pro_label_create(0, 266, 220, 22);
+    ips200pro_set_color(encoder_label_id[10], COLOR_FOREGROUND, RGB565_GREEN);
+    ips200pro_set_color(encoder_label_id[10], COLOR_BACKGROUND, COLOR_FOREGROUND);
+    ips200pro_set_color(encoder_label_id[11], COLOR_FOREGROUND, RGB565_GREEN);
+    ips200pro_set_color(encoder_label_id[11], COLOR_BACKGROUND, COLOR_FOREGROUND);
 }
 
 void update_page13_encoder_monitor(void)
 {
     // 一次快照 (volatile read, 显示用 — race tear-off 最坏一帧错位, 50ms 后自愈)
+    // P 列为每路编码器累计脉冲积分 (int32, 2ms 循环累加, 二次发车时清零).
     float lf = encoder_Left_F_speed;
     float rf = encoder_Right_F_speed;
     float lb = encoder_Left_B_speed;
     float rb = encoder_Right_B_speed;
 
-    ips200pro_label_printf(encoder_label_id[1], "LF %c %+6.2f", encoder_dir_char_(lf), lf);
-    ips200pro_label_printf(encoder_label_id[2], "RF %c %+6.2f", encoder_dir_char_(rf), rf);
-    ips200pro_label_printf(encoder_label_id[3], "LB %c %+6.2f", encoder_dir_char_(lb), lb);
-    ips200pro_label_printf(encoder_label_id[4], "RB %c %+6.2f", encoder_dir_char_(rb), rb);
-    ips200pro_label_printf(encoder_label_id[5], "Pos X: %+8.2f", current_position.x);
-    ips200pro_label_printf(encoder_label_id[6], "Pos Y: %+8.2f", current_position.y);
+    ips200pro_label_printf(encoder_label_id[1], "LF %c%+5.1f %s P%+9d", encoder_dir_char_(lf), lf, PAGE13_SPEED_UNIT, (int)encoder_data1_position);
+    ips200pro_label_printf(encoder_label_id[2], "RF %c%+5.1f %s P%+9d", encoder_dir_char_(rf), rf, PAGE13_SPEED_UNIT, (int)encoder_data2_position);
+    ips200pro_label_printf(encoder_label_id[3], "LB %c%+5.1f %s P%+9d", encoder_dir_char_(lb), lb, PAGE13_SPEED_UNIT, (int)encoder_data3_position);
+    ips200pro_label_printf(encoder_label_id[4], "RB %c%+5.1f %s P%+9d", encoder_dir_char_(rb), rb, PAGE13_SPEED_UNIT, (int)encoder_data4_position);
+
+    // 里程计解算的实时速度 (cm/s) + 二维位置 (cm) (2026-08-11 增)
+    ips200pro_label_printf(encoder_label_id[7],  "Vx %+7.2f", observer_pose.vx_body_cmps);
+    ips200pro_label_printf(encoder_label_id[8],  "Vy %+7.2f", observer_pose.vy_body_cmps);
+    ips200pro_label_printf(encoder_label_id[10], "X  %+8.1f", observer_pose.x_cm);
+    ips200pro_label_printf(encoder_label_id[11], "Y  %+8.1f", observer_pose.y_cm);
 }
 
 void ips200pro_demo_init(void)
@@ -1106,7 +1096,6 @@ void ips200pro_demo_init(void)
     init_page1_labels();
     if (pid_tuning_mode_is_enabled()) {
         init_page2_pid_labels();
-        init_page3_encoder_pose_labels();
     } else {
         init_page2_tables();
         init_page3_meters();
@@ -1224,28 +1213,6 @@ static void pid_tuning_update_param_labels(const PidTuningSnapshot *snapshot)
                            snapshot->step_amplitude);
 }
 
-static void pid_tuning_update_encoder_pose_page(void)
-{
-    ips200pro_label_printf(pid_tuning_page3_label_id[1],
-                           "LF speed: %+8.2f",
-                           encoder_Left_F_speed);
-    ips200pro_label_printf(pid_tuning_page3_label_id[2],
-                           "RF speed: %+8.2f",
-                           encoder_Right_F_speed);
-    ips200pro_label_printf(pid_tuning_page3_label_id[3],
-                           "LB speed: %+8.2f",
-                           encoder_Left_B_speed);
-    ips200pro_label_printf(pid_tuning_page3_label_id[4],
-                           "RB speed: %+8.2f",
-                           encoder_Right_B_speed);
-    ips200pro_label_printf(pid_tuning_page3_label_id[5],
-                           "Pos X: %+8.2f cm",
-                           current_position.x);
-    ips200pro_label_printf(pid_tuning_page3_label_id[6],
-                           "Pos Y: %+8.2f cm",
-                           current_position.y);
-}
-
 static void pid_tuning_update_page2_labels(const PidTuningSnapshot *snapshot)
 {
     if (snapshot == RT_NULL || pid_tuning_page2_image_id == 0) {
@@ -1295,11 +1262,6 @@ static void update_pid_tuning_pages(void)
 {
     PidTuningSnapshot snapshot = {0};
 
-    if (current_page == PID_TUNING_PAGE3_INDEX) {
-        pid_tuning_update_encoder_pose_page();
-        return;
-    }
-
     pid_tuning_get_snapshot(&snapshot);
     if (current_page == PID_TUNING_PAGE2_INDEX) {
         pid_tuning_update_page2_labels(&snapshot);
@@ -1315,13 +1277,8 @@ static void pid_tuning_handle_page_switch_key(void)
     }
 
     if (rt_sem_trytake(key3_sem) == RT_EOK) {
-        if (current_page == PID_TUNING_PAGE_INDEX) {
-            current_page = PID_TUNING_PAGE2_INDEX;
-        } else if (current_page == PID_TUNING_PAGE2_INDEX) {
-            current_page = PID_TUNING_PAGE3_INDEX;
-        } else {
-            current_page = PID_TUNING_PAGE_INDEX;
-        }
+        current_page = (current_page == PID_TUNING_PAGE_INDEX) ?
+                       PID_TUNING_PAGE2_INDEX : PID_TUNING_PAGE_INDEX;
         pid_tuning_drain_key3_sem();
         buzzer_try_send(1);
     }

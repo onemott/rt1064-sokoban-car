@@ -211,6 +211,11 @@
 // 评估与逐步执行器的 EXPLODE 处理统一读取该配置。
 #define BOMB_BLAST_RADIUS  1
 
+// 炸弹推入墙体后的爆炸结算延时（ms）。爆炸在虚拟游戏里需要时间，
+// 小车在下一次移动前先等待该独立延时，等爆炸结算完成再走。
+// 仅逐步执行器实际执行（非 dry_run）时生效；数值由用户板测修改。
+#define BOMB_EXPLODE_MOVE_DELAY_MS  300
+
 // Phase 2 对全部剩余箱任务做实际车辆距离前瞻。
 #define PHASE2_LOOKAHEAD_REMAIN_WEIGHT  1
 
@@ -256,7 +261,7 @@
 // existing exact pair-cost matrix + Hungarian assignment + remainder
 // feasibility guard; switch to complete joint sequencing for the small tail.
 // This is a uniform runtime-input budget shared by physical runs and SDBG.
-#define CLASSIC_JOINT_EXACT_MAX_ACTIVE 3
+#define CLASSIC_JOINT_EXACT_MAX_ACTIVE 4
 
 // The legacy fast-cost helper below is not a decision gate and must not be
 // reintroduced as one.
@@ -760,7 +765,10 @@ private:
 
     // Search
     SimpleVector<point> get_neighbors(point p);
-    SimpleVector<point> bfs_path(point start, point end, const SimpleVector<point>& obstacles, int initial_dir = -1);
+    SimpleVector<point> bfs_path(point start, point end,
+                                 const SimpleVector<point>& obstacles,
+                                 int initial_dir = -1,
+                                 bool price_turns_as_steps = false);
     SimpleVector<point> reduce_path_turns(const SimpleVector<point>& path, const SimpleVector<point>& obstacles);
     bool validate_L_path(point from, point to, bool row_first, const SimpleVector<point>& obstacles);
     int heuristic(point a, point b);
@@ -1271,6 +1279,8 @@ private:
                                                const SimpleVector<point>& obstacles,
                                                ObservationPlan* candidate);
     int semantic_observation_turn_cost(const ObservationPlan& plan) const;
+    int semantic_observation_equivalent_cost(
+        const ObservationPlan& plan) const;
     bool semantic_has_unverified_objects() const;
     bool collect_verified_semantic_slot_counts(int box_slot_count[10],
                                                int target_slot_count[10]) const;

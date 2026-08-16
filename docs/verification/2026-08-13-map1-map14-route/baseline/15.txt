@@ -1,0 +1,57 @@
+sdbg_load 14
+[SDBG] Loading map 14: map_14 ...
+Game Mode set to: Classic (0)
+=== Solver Debug | Map: map_14 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(5,2) g1=(6,3) heading=^
+################
+#--------------#
+#-#----#----#--#
+#------------#-#
+#----$-$#$--#--#
+#-^--#---.#-##-#
+#--------.-----#
+#-----$.---$##-#
+#--$.---##-----#
+#-----.----.#--#
+#--------------#
+################
+---
+[SDBG] Map map_14 loaded, auto-detected mode: Classic
+msh >
+msh >semantic_set_mode 0
+Game Mode set to: Classic (0)
+msh >
+msh >sdbg_solve
+[SDBG] Solving map 14 in dry_run mode ...
+[SDBG] TOTAL elapsed_ms=389 (dry_run end)
+[SDBG]   build_ms=0 core_ms=385 (GREEDY_OK)
+[SDBG] Solve ended. Complete: YES. Replay frames: 36, moves: 35
+msh >
+msh >sdbg_info
+====== Solver Debug Info ======
+  Map     : 14 - map_14
+  Size    : 12 x 16
+  Solved  : YES
+  Frames  : 36
+  Move    : 0 / 35
+  Player  : g0=(5,2) g1=(6,3) heading=^
+[TASK-SPAN] batch_count=1 max_chain=6 physical_merge=1 boundary_split=4 partial_pair_pushes=0
+  Boxes   : 6
+    [A] (4,5) active
+    [B] (4,7) active
+    [C] (4,9) active
+    [D] (7,6) active
+    [E] (7,11) active
+    [F] (8,3) active
+  Targets : 6
+    [.] (5,9)
+    [.] (6,9)
+    [.] (7,7)
+    [.] (8,4)
+    [.] (9,6)
+    [.] (9,11)
+  Bombs   : 0
+  Auto-play: stopped
+===============================
+msh >
+msh >
