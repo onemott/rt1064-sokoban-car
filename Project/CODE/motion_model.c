@@ -4488,7 +4488,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 #if ABS_COMPENSATION_MOVE_ENABLED
             {
                 // 段入口：ABS 与 pose 理论整点格 (round(pose/GRID)) 的单轴差 |d| 各自超过
-                // 对应阈值时，用重置前 odom 位姿与 ABS*GRID 求差 D（同一 cm 量纲），按轴
+                // 对应阈值时，用理论整点格 pose (round(odom/GRID)*GRID) 与 ABS 求差 D（同一 cm 量纲），按轴
                 // 独立乘各自增益后融合进本段继续移动的距离（seg_delta / seg_target），
                 // 再把 odom 锚定到当前 ABS*GRID，单次移动完成“补偿 + 本段目标”；否则
                 // 仅锚定 ABS*GRID (pose 可为非整数格)。随后按原目标执行本段。
@@ -4506,8 +4506,8 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                     float d_col = snap.abs_col - (float)theo_col;
                     float d_row = snap.abs_row - (float)theo_row;
 
-                    comp_dx_cm = odom_x_cm - abs_x_cm;
-                    comp_dy_cm = odom_y_cm - abs_y_cm;
+                    comp_dx_cm = (float)theo_col * GRID_X_UNIT - abs_x_cm;
+                    comp_dy_cm = (float)theo_row * GRID_Y_UNIT - abs_y_cm;
 
                     uint8_t trig_x = (fabsf(d_col) > ABS_COMPENSATION_MIN_GRID_X) ? 1u : 0u;
                     uint8_t trig_y = (fabsf(d_row) > ABS_COMPENSATION_MIN_GRID_Y) ? 1u : 0u;

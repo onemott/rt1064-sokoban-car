@@ -1,4 +1,18 @@
 # Changelog
+## ABS 补偿量 D 改为“理论整点格 pose − ABS” - 2026-08-16
+
+### Changed
+
+- `motion_model.c` 补偿量由 `odom − ABS` 改为 `理论整点格 pose − ABS`
+  （= `round(odom/GRID)*GRID − ABS`，即 `−d*GRID`），与触发信号 `d_col/d_row` 同源，
+  统一到“距整点格的欠/超量”。
+- 注释同步：D 语义由“odom 漂移”改为“距理论整点格的偏差”。
+
+### Why
+
+- 之前触发用 `round(odom/GRID)`、补偿用连续 `odom`，引用不一致；统一后符号/幅度直接由
+  整点格差决定，物理含义更清晰，且不再混入 odom 连续读数的分数部分。
+
 ## ABS 补偿触发阈值改为两轴独立 - 2026-08-16
 
 ### Changed
