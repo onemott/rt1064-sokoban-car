@@ -27,7 +27,8 @@ private:
 };
 
 // Fixed-size, exact-key goal-distance cache. The key is strictly
-// target/rows/cols/walls. Two entries retain A -> B -> A simulation reuse.
+// target/rows/cols/walls. The solver capacity retains every target on the
+// largest supported board while simulations rotate through target layouts.
 template <int MaxRows, int MaxCols, int EntryCount = 2>
 class GoalDistanceCache {
 public:
@@ -45,13 +46,26 @@ public:
                 int cols,
                 const WallCell walls[MaxRows][MaxCols],
                 int16_t out[MaxRows][MaxCols]) {
-        if (!dimensions_supported(rows, cols)) return false;
+        const int16_t (*distances)[MaxCols] =
+            lookup_view(target_row, target_col, rows, cols, walls);
+        if (!distances) return false;
+        copy_distances(distances, rows, cols, out);
+        return true;
+    }
+
+    template <typename WallCell>
+    const int16_t (*lookup_view(
+        int target_row,
+        int target_col,
+        int rows,
+        int cols,
+        const WallCell walls[MaxRows][MaxCols]))[MaxCols] {
+        if (!dimensions_supported(rows, cols)) return 0;
 
         if (active_entry_ >= 0 && active_entry_ < EntryCount &&
             entry_matches(entries_[active_entry_], target_row, target_col,
                           rows, cols, walls)) {
-            copy_distances(entries_[active_entry_], rows, cols, out);
-            return true;
+            return entries_[active_entry_].distances;
         }
 
         for (int i = 0; i < EntryCount; ++i) {
@@ -61,10 +75,9 @@ public:
                 continue;
             }
             active_entry_ = i;
-            copy_distances(entries_[i], rows, cols, out);
-            return true;
+            return entries_[i].distances;
         }
-        return false;
+        return 0;
     }
 
     template <typename WallCell>
@@ -165,13 +178,13 @@ private:
         return true;
     }
 
-    static void copy_distances(const Entry& entry,
+    static void copy_distances(const int16_t distances[MaxRows][MaxCols],
                                int rows,
                                int cols,
                                int16_t out[MaxRows][MaxCols]) {
         for (int row = 0; row < rows; ++row) {
             for (int col = 0; col < cols; ++col) {
-                out[row][col] = entry.distances[row][col];
+                out[row][col] = distances[row][col];
             }
         }
     }
@@ -184,7 +197,7 @@ private:
 enum {
     kSolverGoalDistanceCacheMaxRows = 12,
     kSolverGoalDistanceCacheMaxCols = 16,
-    kSolverGoalDistanceCacheEntries = 2
+    kSolverGoalDistanceCacheEntries = 16
 };
 
 typedef GoalDistanceCache<kSolverGoalDistanceCacheMaxRows,
