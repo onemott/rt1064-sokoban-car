@@ -2900,6 +2900,16 @@ static void leave_start_zone_thread_entry(void* parameter) {
     move_result = move_to_position_continuous(target_x, target_y);
     move_stop(); // 确保停止
 
+#if IMU_GYRO_OFFSET_RECALIB_ENABLED
+    // [gyro-recalib 2026-08-16] 第二/三次发车 (g_auto_run_count != 0) 驶出发车区停稳后，
+    //   在后续"等有效图 + 求解"静止窗口内并行复标定陀螺零漂。非阻塞触发，不影响本线程节奏。
+    //   放在 move_stop() 之后、所有结果分支之前: 图就绪快速路径 / 等图路径 / 失败路径同一入口，
+    //   采样中若检测到车在旋转会自动放弃并保留旧零偏 (实现见 zf_device_imu963ra.c)。
+    if (g_auto_run_count != 0) {
+        imu_gyro_offset_recalib_request();
+    }
+#endif
+
    if (g_start_zone_map_ready_pending != 0u) {
        LOG_I("[NOMAP] Valid map became ready during departure. Finish handoff now.\r\n");
        start_zone_handoff_complete_with_valid_map();

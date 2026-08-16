@@ -1,4 +1,23 @@
 # Changelog
+## 关卡间陀螺零漂复标定（静止窗口并行） - 2026-08-16
+
+### Added
+
+- 结构性编译开关 `IMU_GYRO_OFFSET_RECALIB_ENABLED`（真源 project_compile_switches.h，默认 1）：
+  第二/三次发车驶出发车区停稳后（serial_uart.c `move_stop()` 之后，`g_auto_run_count != 0`），
+  在"等有效图 + 求解"静止窗口内由后台线程并行复标定陀螺 Z 零漂，用新标定值去零漂；
+  非阻塞触发，不改变原流程时序。置 0 则挂接点与实现全部编译剔除，行为回到本特性之前。
+- 复标定原理：采样"已减旧零偏"的角速度残差（`gyro_z_dps` / `g_gyro_z_dps_b_shared`，
+  PIT ISR 1kHz 更新），静止窗口内的均值即旧零偏欠补量，新零偏 = 旧零偏 + 残差均值，
+  增量写入 `IMU_offset[2]` / `IMU_offset_b[2]`。不重读 SPI（与 1kHz 采样无总线竞争）；
+  单条 float 写原子，零偏只影响积分速率，`current_angle` 连续无跳变。
+- 安全护栏：丢弃阶段吸收刹车余振；采样中任一在采源 |残差| 超过
+  `IMU_RECALIB_MOTION_ABORT_DPS` 判定车在旋转 → 放弃本轮、保留旧零偏；
+  编译期 IMU1_ENABLED/IMU2_ENABLED 分档 + 运行期 g_imu1_alive/g_imu2_alive 门控，
+  与角度积分链同源（当前 IMU2_ONLY 基线仅 `IMU_offset_b[2]` 链生效）。
+- 复标定参数集中在 zf_device_imu963ra.h 的 `IMU_RECALIB_*` 宏；完成/放弃经单条 LOG_I
+  报告（残差 mdps 定点，受 RTT_LOG_ENABLED 门控）。
+
 ## 回退：移除第 2 段独立补偿阈值/增益 - 2026-08-16
 
 ### Changed

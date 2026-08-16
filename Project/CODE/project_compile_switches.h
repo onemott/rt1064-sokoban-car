@@ -150,7 +150,7 @@
 #ifdef VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
 #error "VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED  (1)
+#define VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED  (0)
 
 #if (VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED != 0) && \
     (VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED != 1)
@@ -668,6 +668,23 @@
 
 #if !IMU1_ENABLED && !IMU2_ENABLED
 #error "至少必须启用一套 IMU。"
+#endif
+
+/* [gyro-recalib 2026-08-16] 关卡间静止窗口陀螺 Z 零漂复标定（结构性总开关）。
+ *   1 = 第二/三次发车驶出发车区停稳后（serial_uart.c move_stop 之后，g_auto_run_count != 0），
+ *       在"等有效图 + 求解"约 2s 静止窗口内并行复标定陀螺零漂：采样已去零漂角速度残差均值，
+ *       增量修正 IMU_offset[2] / IMU_offset_b[2]，不重读 SPI、不阻塞发车线程。
+ *       采样中检测到车在旋转则放弃本次，保留旧零偏。
+ *   0 = 挂接点与复标定实现全部编译剔除，行为与本特性加入前完全一致。
+ * 采样点数/周期/旋转判定阈值见 zf_device_imu963ra.h 的 IMU_RECALIB_* 宏。
+ * 这是控制代码路径开关，不是调参；当前生效取值以本行为准。 */
+#ifdef IMU_GYRO_OFFSET_RECALIB_ENABLED
+#error "IMU_GYRO_OFFSET_RECALIB_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define IMU_GYRO_OFFSET_RECALIB_ENABLED  (1)
+
+#if (IMU_GYRO_OFFSET_RECALIB_ENABLED != 0) && (IMU_GYRO_OFFSET_RECALIB_ENABLED != 1)
+#error "IMU_GYRO_OFFSET_RECALIB_ENABLED 只支持 0 或 1。"
 #endif
 
 /* 四主动轮自适应 M/T 测速总开关。

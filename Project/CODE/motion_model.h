@@ -290,13 +290,13 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_ACTION_RETRY_DEADLINE_MS     (25000u) // 同一目标跨重入启动新视觉段/降级段的截止；段内仍走运动层硬兜底
 #define VIS_GUIDE_PREMOVE_ABS_SETTLE_POLL_MS         (10u)   // 段前视觉 ABS 判稳轮询周期；重复 seq 不计入
 #define VIS_GUIDE_PREMOVE_ABS_SETTLE_DELTA_MAX_GRID  (0.10f) // 相邻新帧 row/col 单轴最大稳定变化量
-#define VIS_GUIDE_PREMOVE_ABS_SETTLE_STABLE_MS       (200u)  // 视觉 ABS 连续稳定时长；用户板测修改入口
+#define VIS_GUIDE_PREMOVE_ABS_SETTLE_STABLE_MS       (250u)  // 视觉 ABS 连续稳定时长；用户板测修改入口
 // 段入口补偿融合最小触发阈值(格，两轴独立)：ABS(abs_row,abs_col) 与 pose 理论整点格
 // (round(pose/GRID)) 的单轴差 d_row/d_col 绝对值 ≤ 对应阈值时不补偿该轴，直接走原 ABS 锚定
 // (锚定后 pose = ABS*GRID，可为非整数格)；> 阈值才把该轴补偿量融合进本段移动。
 // 数值由用户板测修改；仅当 ABS_COMPENSATION_MOVE_ENABLED=1 时参与编译。
-#define ABS_COMPENSATION_MIN_GRID_X                  (0.11f)
-#define ABS_COMPENSATION_MIN_GRID_Y                  (0.11f)
+#define ABS_COMPENSATION_MIN_GRID_X                  (0.15f)
+#define ABS_COMPENSATION_MIN_GRID_Y                  (0.15f)
 
 // 段入口补偿融合增益(无量纲，X/Y 两轴独立)：补偿量 D = 理论整点格 pose - ABS*GRID(cm)，
 // 实际融合进本段继续移动距离的量为 D_x * ABS_COMPENSATION_MOVE_GAIN_X、

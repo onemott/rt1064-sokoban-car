@@ -644,3 +644,137 @@ void imu963ra_thread(void)
 }
 
 MSH_CMD_EXPORT(imu963ra_thread, imu963ra thread example);
+
+#if IMU_GYRO_OFFSET_RECALIB_ENABLED
+/* [gyro-recalib 2026-08-16] 关卡间静止窗口陀螺 Z 零漂复标定。
+ *   触发点: serial_uart.c 发车线程 move_stop() 之后 (g_auto_run_count != 0, 即第二/三次发车)，
+ *   非阻塞 request，本线程独立在"等有效图 + 求解"静止窗口内并行采样。
+ *   原理: PIT 1kHz 已经在 isr 里做 gyro_z_dps = raw/scale - IMU_offset[2] (IMU2 同理)，
+ *   静止窗口内该值的均值就是旧零偏的欠补残差；新零偏 = 旧零偏 + 残差均值。
+ *   与启动校准 (直接 SPI 采样原始值) 语义一致: 启动时 offset=0, 残差即原始均值。
+ *   单条 float 写入 (4 字节对齐) 在 Cortex-M7 上原子，零偏切换不会撕裂；零偏只影响
+ *   积分速率、不回改 current_angle，航向连续无跳变。
+ *   门控: 编译期 IMU1_ENABLED/IMU2_ENABLED (真源 project_compile_switches.h 派生)，
+ *   运行期 g_imu1_alive/g_imu2_alive (init 通过 + PIT 注册后才置 1，见两个 thread 函数)。
+ *   安全: 采样中任一在采源 |残差| > IMU_RECALIB_MOTION_ABORT_DPS 判定车在旋转，放弃本次。 */
+static rt_sem_t s_gyro_recalib_sem = RT_NULL;
+static volatile uint8 s_gyro_recalib_busy = 0;
+
+static void imu_gyro_offset_recalib_entry(void *parameter)
+{
+    (void)parameter;
+    for (;;) {
+        rt_sem_take(s_gyro_recalib_sem, RT_WAITING_FOREVER);
+
+#if IMU1_ENABLED
+        uint8 imu1_live = (g_imu1_alive != 0) ? 1u : 0u;
+#endif
+#if IMU2_ENABLED
+        uint8 imu2_live = (g_imu2_alive != 0) ? 1u : 0u;
+#endif
+#if IMU1_ENABLED && IMU2_ENABLED
+        uint8 any_live = (imu1_live || imu2_live) ? 1u : 0u;
+#elif IMU1_ENABLED
+        uint8 any_live = imu1_live;
+#elif IMU2_ENABLED
+        uint8 any_live = imu2_live;
+#endif
+
+        if (any_live) {
+            // 丢弃阶段: 等发车刹车余振消散, 不采样
+            for (uint16 i = 0; i < IMU_RECALIB_DISCARD_SAMPLES; i++) {
+                rt_thread_mdelay(IMU_RECALIB_SAMPLE_PERIOD_MS);
+            }
+
+#if IMU1_ENABLED
+            float sum_1 = 0.0f;
+#endif
+#if IMU2_ENABLED
+            float sum_b = 0.0f;
+#endif
+            uint8 aborted = 0;
+            for (uint16 i = 0; i < IMU_RECALIB_SAMPLE_COUNT; i++) {
+#if IMU1_ENABLED
+                if (imu1_live) {
+                    float g1 = gyro_z_dps;
+                    if (g1 > IMU_RECALIB_MOTION_ABORT_DPS || g1 < -IMU_RECALIB_MOTION_ABORT_DPS) {
+                        aborted = 1;
+                        break;
+                    }
+                    sum_1 += g1;
+                }
+#endif
+#if IMU2_ENABLED
+                if (imu2_live) {
+                    float gb = g_gyro_z_dps_b_shared;
+                    if (gb > IMU_RECALIB_MOTION_ABORT_DPS || gb < -IMU_RECALIB_MOTION_ABORT_DPS) {
+                        aborted = 1;
+                        break;
+                    }
+                    sum_b += gb;
+                }
+#endif
+                rt_thread_mdelay(IMU_RECALIB_SAMPLE_PERIOD_MS);
+            }
+
+            // 统一一条结果日志 (LOG_I 受 RTT_LOG_ENABLED 门控), 残差用 mdps 定点 (×1000)
+            if (aborted) {
+                LOG_I("[GYRO-RECALIB] motion detected, keep old offset\r\n");
+            } else {
+                int resid_1_mdps = 0;
+#if IMU2_ENABLED
+                int resid_b_mdps = 0;
+#endif
+#if IMU1_ENABLED
+                if (imu1_live) {
+                    float resid_1 = sum_1 / (float)IMU_RECALIB_SAMPLE_COUNT;
+                    IMU_offset[2] += resid_1;
+                    resid_1_mdps = (int)(resid_1 * 1000.0f + (resid_1 >= 0.0f ? 0.5f : -0.5f));
+                }
+#endif
+#if IMU2_ENABLED
+                if (imu2_live) {
+                    float resid_b = sum_b / (float)IMU_RECALIB_SAMPLE_COUNT;
+                    IMU_offset_b[2] += resid_b;
+                    resid_b_mdps = (int)(resid_b * 1000.0f + (resid_b >= 0.0f ? 0.5f : -0.5f));
+                }
+#endif
+#if IMU1_ENABLED && IMU2_ENABLED
+                LOG_I("[GYRO-RECALIB] done, d1=%d.mdps db=%d.mdps\r\n", resid_1_mdps, resid_b_mdps);
+#elif IMU1_ENABLED
+                LOG_I("[GYRO-RECALIB] done, d1=%d.mdps\r\n", resid_1_mdps);
+#elif IMU2_ENABLED
+                LOG_I("[GYRO-RECALIB] done, db=%d.mdps\r\n", resid_b_mdps);
+#endif
+            }
+        } else {
+            // 两套 IMU 都不在采 (init 失败等): 无可标定对象, 不动零偏
+            LOG_I("[GYRO-RECALIB] no live imu source, skip\r\n");
+        }
+        s_gyro_recalib_busy = 0;
+    }
+}
+
+void imu_gyro_offset_recalib_request(void)
+{
+    if (s_gyro_recalib_busy) {
+        LOG_I("[GYRO-RECALIB] busy, skip this request\r\n");
+        return;
+    }
+    s_gyro_recalib_busy = 1;
+    if (s_gyro_recalib_sem == RT_NULL) {
+        s_gyro_recalib_sem = rt_sem_create("gyrorec", 0, RT_IPC_FLAG_FIFO);
+        rt_thread_t tid = (s_gyro_recalib_sem != RT_NULL)
+            ? rt_thread_create("gyrorec", imu_gyro_offset_recalib_entry, RT_NULL, 2048, 17, 10)
+            : RT_NULL;
+        if (tid == RT_NULL) {
+            // 资源不足: 放弃本次, 清 busy 不留残留; 信号量若已建成留给下次复用
+            s_gyro_recalib_busy = 0;
+            LOG_I("[GYRO-RECALIB] thread create failed, skip\r\n");
+            return;
+        }
+        rt_thread_startup(tid);
+    }
+    rt_sem_release(s_gyro_recalib_sem);
+}
+#endif /* IMU_GYRO_OFFSET_RECALIB_ENABLED */

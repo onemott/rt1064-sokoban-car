@@ -25,6 +25,18 @@ extern "C" {
 #define IMU963RA_OFFSET_SAMPLE_COUNT                (200u)
 #define IMU963RA_OFFSET_SAMPLE_DELAY_MS             (10u)
 
+// [gyro-recalib 2026-08-16] 关卡间静止窗口零漂复标定参数（总开关 IMU_GYRO_OFFSET_RECALIB_ENABLED
+//   真源在 project_compile_switches.h）。与启动校准不同：复标定采样的是"已减旧零偏"的角速度残差，
+//   新零偏 = 旧零偏 + 残差均值，不需要也不重读 SPI（避免与 1kHz PIT 采样抢总线）。
+//   时序约束：丢弃 + 采样总时长 = (IMU_RECALIB_DISCARD_SAMPLES + IMU_RECALIB_SAMPLE_COUNT)
+//   × IMU_RECALIB_SAMPLE_PERIOD_MS，必须完整落在发车停稳后"等有效图 + 求解"的静止窗口内。
+#define IMU_RECALIB_DISCARD_SAMPLES                 (30u)
+#define IMU_RECALIB_SAMPLE_COUNT                    (150u)
+#define IMU_RECALIB_SAMPLE_PERIOD_MS                (10u)
+// 旋转判定阈值 (dps)：静止时 |残差| 峰值远低于此值，求解器最慢旋转角速度高于此值；
+// 采样中一旦超过即认为车在旋转，放弃本次复标定、保留旧零偏。数值属安全护栏，用户可调。
+#define IMU_RECALIB_MOTION_ABORT_DPS                (5.0f)
+
 // IMU1/IMU2 共用加速度计 ODR。CTRL1_XL 保持 +/-8G, 只由这里选择 ODR.
 #ifndef IMU_ACCEL_SAMPLE_RATE_HZ
 #define IMU_ACCEL_SAMPLE_RATE_HZ                    (833u)
@@ -225,6 +237,13 @@ void imu_heading_default_set_deg(float heading_deg);
 void imu_heading_apply_default_now(void);
 void imu963ra_pit_handler(void *parm);
 void imu963ra_thread(void) ;
+
+// [gyro-recalib 2026-08-16] 关卡间静止窗口零漂复标定：非阻塞触发后台线程，
+//   在发车停稳后的"等有效图 + 求解"窗口内并行采样残差并增量修正 IMU_offset[2] /
+//   IMU_offset_b[2]。仅在 IMU_GYRO_OFFSET_RECALIB_ENABLED=1 时存在（见 project_compile_switches.h）。
+#if IMU_GYRO_OFFSET_RECALIB_ENABLED
+void imu_gyro_offset_recalib_request(void);
+#endif
 
 #ifdef __cplusplus
 }
