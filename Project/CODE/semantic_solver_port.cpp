@@ -19539,8 +19539,13 @@ bool SemanticSolver::execute_plan_step_by_step(
         bool is_straight_run_end = unit_end_index == run_end_index;
         bool logical_task_boundary =
             is_logical_task_boundary(action_player_target(effective_action));
+        /* A task boundary is a real solver state commit even when the
+         * adjacent tasks share one straight motor run.  Keep that boundary
+         * visible to replay/path captures; this does not split the physical
+         * segment or change motion timing. */
         bool suppress_intermediate_capture =
-            !task_span_should_emit_control_frame(is_straight_run_end, false);
+            !task_span_should_emit_control_frame(is_straight_run_end,
+                                                 logical_task_boundary);
         const Action& motion_action = is_straight_run_start
                                     ? plan[run_end_index]
                                     : effective_action;
