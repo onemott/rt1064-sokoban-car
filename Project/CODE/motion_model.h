@@ -263,8 +263,8 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_SEGMENTS_PER_ACTION   (1)      // 单次高层动作内，视觉引导最多允许执行的段数
 #define VIS_GUIDE_CONTINUE_MAX_ERROR_GRID (1.2f) // 允许续跑下一段的最大剩余网格误差(每轴)
 
-#define VIS_GUIDE_SEGMENT_SCALE_1       (1.0f)  // 第1段：近满比例吃掉当前网格误差
-#define VIS_GUIDE_SEGMENT_SCALE_2       (1.0f)  // 第2段：默认吃掉一半剩余网格误差
+#define VIS_GUIDE_SEGMENT_SCALE_1       (1.0f)  // 第1段
+#define VIS_GUIDE_SEGMENT_SCALE_2       (1.0f)  // 第2段
 #define VIS_GUIDE_SEGMENT_SCALE_3       (1.0f)  // 第3段及兜底默认沿用最后一个显式配置
 #define VIS_GUIDE_FALLBACK_SHORT_DISTANCE_MAX_GRID (2.0f) // 无离散1/2格分类时的首次有效ABS欧氏距离阈值(格)
 #define VIS_GUIDE_SHORT_SEGMENT_SCALE_1 (1.0) // 欧式短距离兜底第1段
@@ -295,8 +295,8 @@ extern float g_brake_acc_boost_angular;
 // (round(pose/GRID)) 的单轴差 d_row/d_col 绝对值 ≤ 对应阈值时不补偿该轴，直接走原 ABS 锚定
 // (锚定后 pose = ABS*GRID，可为非整数格)；> 阈值才把该轴补偿量融合进本段移动。
 // 数值由用户板测修改；仅当 ABS_COMPENSATION_MOVE_ENABLED=1 时参与编译。
-#define ABS_COMPENSATION_MIN_GRID_X                  (0.12f)
-#define ABS_COMPENSATION_MIN_GRID_Y                  (0.12f)
+#define ABS_COMPENSATION_MIN_GRID_X                  (0.11f)
+#define ABS_COMPENSATION_MIN_GRID_Y                  (0.11f)
 
 // 段入口补偿融合增益(无量纲，X/Y 两轴独立)：补偿量 D = 理论整点格 pose - ABS*GRID(cm)，
 // 实际融合进本段继续移动距离的量为 D_x * ABS_COMPENSATION_MOVE_GAIN_X、
@@ -305,15 +305,6 @@ extern float g_brake_acc_boost_angular;
 // 仅当 ABS_COMPENSATION_MOVE_ENABLED=1 时参与编译。
 #define ABS_COMPENSATION_MOVE_GAIN_X                 (1.0f)
 #define ABS_COMPENSATION_MOVE_GAIN_Y                 (1.0f)
-
-// 第 2 段补偿触发阈值(格，两轴独立)：VIS_GUIDE_SEGMENTS_PER_ACTION>=2 且第 2 段参与时生效，
-// 语义同第 1 段 ABS_COMPENSATION_MIN_GRID_X/Y。数值由用户板测修改。
-#define ABS_COMPENSATION_MIN_GRID_X_2                (0.12f)
-#define ABS_COMPENSATION_MIN_GRID_Y_2                (0.12f)
-// 第 2 段补偿增益(无量纲，X/Y 两轴独立)：语义同第 1 段 ABS_COMPENSATION_MOVE_GAIN_X/Y。
-// 数值由用户板测修改。
-#define ABS_COMPENSATION_MOVE_GAIN_X_2               (1.0f)
-#define ABS_COMPENSATION_MOVE_GAIN_Y_2               (1.0f)
 
 
 // ----------------------------------------------------------------------------

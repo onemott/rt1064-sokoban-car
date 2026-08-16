@@ -1,4 +1,13 @@
 # Changelog
+## 回退：移除第 2 段独立补偿阈值/增益 - 2026-08-16
+
+### Changed
+
+- 回退上一提交新增的 `ABS_COMPENSATION_MIN_GRID_X_2/Y_2`、`ABS_COMPENSATION_MOVE_GAIN_X_2/Y_2`
+  及按 `current_segment_index` 选档逻辑；不启用 `VIS_GUIDE_SEGMENTS_PER_ACTION=2`，
+  第 2 段补偿参数为 dead，故精简回单套阈值/增益。
+- 补偿恢复为单一 `ABS_COMPENSATION_MIN_GRID_X/Y` + `ABS_COMPENSATION_MOVE_GAIN_X/Y`。
+
 ## 中断实时性加固：PIT 先清标志/IMU 前置/优先级提升/丢拍诊断 - 2026-08-16
 
 ### Changed

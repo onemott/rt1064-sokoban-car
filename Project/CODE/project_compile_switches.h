@@ -714,7 +714,7 @@
 #ifdef ISR_TIMING_DIAG_ENABLED
 #error "ISR_TIMING_DIAG_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define ISR_TIMING_DIAG_ENABLED  (1)
+#define ISR_TIMING_DIAG_ENABLED  (0)
 
 #if (ISR_TIMING_DIAG_ENABLED != 0) && (ISR_TIMING_DIAG_ENABLED != 1)
 #error "ISR_TIMING_DIAG_ENABLED 只支持 0 或 1。"

@@ -4523,20 +4523,16 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 if (theo_valid) {
                     float d_col = snap.abs_col - (float)theo_col;
                     float d_row = snap.abs_row - (float)theo_row;
-                    float comp_thresh_x = (current_segment_index <= 1) ? ABS_COMPENSATION_MIN_GRID_X : ABS_COMPENSATION_MIN_GRID_X_2;
-                    float comp_thresh_y = (current_segment_index <= 1) ? ABS_COMPENSATION_MIN_GRID_Y : ABS_COMPENSATION_MIN_GRID_Y_2;
-                    float comp_gain_x = (current_segment_index <= 1) ? ABS_COMPENSATION_MOVE_GAIN_X : ABS_COMPENSATION_MOVE_GAIN_X_2;
-                    float comp_gain_y = (current_segment_index <= 1) ? ABS_COMPENSATION_MOVE_GAIN_Y : ABS_COMPENSATION_MOVE_GAIN_Y_2;
 
                     comp_dx_cm = (float)theo_col * GRID_X_UNIT - abs_x_cm;
                     comp_dy_cm = (float)theo_row * GRID_Y_UNIT - abs_y_cm;
 
-                    uint8_t trig_x = (fabsf(d_col) > comp_thresh_x) ? 1u : 0u;
-                    uint8_t trig_y = (fabsf(d_row) > comp_thresh_y) ? 1u : 0u;
+                    uint8_t trig_x = (fabsf(d_col) > ABS_COMPENSATION_MIN_GRID_X) ? 1u : 0u;
+                    uint8_t trig_y = (fabsf(d_row) > ABS_COMPENSATION_MIN_GRID_Y) ? 1u : 0u;
 
                     if (trig_x || trig_y) {
-                        float comp_apply_dx_cm = trig_x ? (comp_dx_cm * comp_gain_x) : 0.0f;
-                        float comp_apply_dy_cm = trig_y ? (comp_dy_cm * comp_gain_y) : 0.0f;
+                        float comp_apply_dx_cm = trig_x ? (comp_dx_cm * ABS_COMPENSATION_MOVE_GAIN_X) : 0.0f;
+                        float comp_apply_dy_cm = trig_y ? (comp_dy_cm * ABS_COMPENSATION_MOVE_GAIN_Y) : 0.0f;
                         char abs_row_buf[12];
                         char abs_col_buf[12];
                         char d_row_buf[12];
