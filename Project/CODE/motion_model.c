@@ -4485,7 +4485,61 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 }
             }
 
+#if ABS_COMPENSATION_MOVE_ENABLED
+            {
+                // 段入口：先用重置前 odom 位姿与 ABS*GRID 求差，补偿移动 +D 后，
+                // 再把 odom 锚定到预测补偿后位置 ABS*GRID + D，随后按原目标执行本段。
+                const ObserverPose *pre_comp_pose = motion_pose_get();
+                float comp_dx_cm = 0.0f;
+                float comp_dy_cm = 0.0f;
+                uint8_t comp_executed = 0u;
+
+                if (pre_comp_pose != RT_NULL && pre_comp_pose->valid &&
+                    !isnan(pre_comp_pose->x_cm) && !isinf(pre_comp_pose->x_cm) &&
+                    !isnan(pre_comp_pose->y_cm) && !isinf(pre_comp_pose->y_cm)) {
+                    float odom_x_cm = pre_comp_pose->x_cm;
+                    float odom_y_cm = pre_comp_pose->y_cm;
+                    float comp_dist_cm;
+
+                    comp_dx_cm = odom_x_cm - abs_x_cm;
+                    comp_dy_cm = odom_y_cm - abs_y_cm;
+                    comp_dist_cm = sqrtf(comp_dx_cm * comp_dx_cm +
+                                         comp_dy_cm * comp_dy_cm);
+                    if (comp_dist_cm > ABS_COMPENSATION_MIN_DIST_CM) {
+                        char comp_dx_buf[12];
+                        char comp_dy_buf[12];
+                        motion_debug_format_float_x100(comp_dx_buf, sizeof(comp_dx_buf), comp_dx_cm);
+                        motion_debug_format_float_x100(comp_dy_buf, sizeof(comp_dy_buf), comp_dy_cm);
+                        LOG_I("[VIS_GUIDE] seg%d: abs-compensate drift=(%s,%s)cm odom=(%.2f,%.2f) abs=(%.2f,%.2f)\n",
+                                   current_segment_index, comp_dx_buf, comp_dy_buf,
+                                   (double)odom_x_cm, (double)odom_y_cm,
+                                   (double)abs_x_cm, (double)abs_y_cm);
+                        {
+                            MoveResult comp_result = move_to_position_internal(
+                                odom_x_cm + comp_dx_cm,
+                                odom_y_cm + comp_dy_cm,
+                                -1, -1, 0u, "abs_comp_move");
+                            if (comp_result != MOVE_RESULT_REACHED) {
+                                rt_base_t level = rt_hw_interrupt_disable();
+                                visual_guide_action_reset_locked();
+                                visual_guide_debug_clear_status_locked();
+                                rt_hw_interrupt_enable(level);
+                                s_last_move_result = comp_result;
+                                LOG_I("[VIS_GUIDE] seg%d: abs-compensate failed %s\n",
+                                           current_segment_index, move_result_name(comp_result));
+                                return comp_result;
+                            }
+                        }
+                        comp_executed = 1u;
+                    }
+                }
+                pose_observer_reset(abs_x_cm + (comp_executed ? comp_dx_cm : 0.0f),
+                                    abs_y_cm + (comp_executed ? comp_dy_cm : 0.0f),
+                                    current_angle);
+            }
+#else
             pose_observer_reset(abs_x_cm, abs_y_cm, current_angle);
+#endif
 #if (VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED || VIS_GUIDE_DIAGONAL_RECHECK_ENABLED) && \
     !VIS_GUIDE_POSTCHECK_ENABLED && \
     VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED

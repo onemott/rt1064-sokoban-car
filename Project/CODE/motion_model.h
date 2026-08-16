@@ -291,6 +291,10 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_PREMOVE_ABS_SETTLE_POLL_MS         (10u)   // 段前视觉 ABS 判稳轮询周期；重复 seq 不计入
 #define VIS_GUIDE_PREMOVE_ABS_SETTLE_DELTA_MAX_GRID  (0.10f) // 相邻新帧 row/col 单轴最大稳定变化量
 #define VIS_GUIDE_PREMOVE_ABS_SETTLE_STABLE_MS       (200u)  // 视觉 ABS 连续稳定时长；用户板测修改入口
+// 段入口补偿移动最小触发距离(cm)：odom 位姿 - ABS*GRID 的欧氏漂移 ≤ 此值时不补偿，
+// 直接走原 ABS 锚定；默认复用到位容差 POS_TOLERANCE，避免在正常死区内做无意义微动。
+// 仅当 ABS_COMPENSATION_MOVE_ENABLED=1 时参与编译。
+#define ABS_COMPENSATION_MIN_DIST_CM                 (POS_TOLERANCE)
 
 
 // ----------------------------------------------------------------------------

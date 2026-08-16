@@ -1,4 +1,33 @@
 # Changelog
+## 段入口 odom→ABS 改为补偿移动再锚定 (ABS_COMPENSATION_MOVE_ENABLED) - 2026-08-16
+
+### Added
+
+- `project_compile_switches.h` 新增结构性总开关 `ABS_COMPENSATION_MOVE_ENABLED` (默认 0)：
+  - `0` = 维持现状：段入口直接 `pose_observer_reset(abs)` 把 odom 锚定到当前 ABS；
+  - `1` = 段入口先用「重置前 odom 位姿」与「ABS*GRID（同量纲 cm）」逐轴求差
+    `D = odom - ABS*GRID`，先做一次补偿移动（目标 = odom + D，即物理补回上一段欠走/多走的量），
+    再把 odom 锚定到预测补偿后位置 `ABS*GRID + D`，随后按原目标执行本段移动；每段入口都执行。
+- `motion_model.h` 新增触发阈值 `ABS_COMPENSATION_MIN_DIST_CM`（默认复用 `POS_TOLERANCE`）：
+  odom-ABS 欧氏漂移 ≤ 此值时不补偿，直接走原 ABS 锚定，避免正常死区内无意义微动。
+- 实现点在 `motion_model.c` `move_to_grid_visual_guided_float()` 段入口
+  `pose_observer_reset(abs_x_cm, abs_y_cm, current_angle)` 处，用编译期 `#if/#else/#endif`
+  门控；关闭态 `#else` 分支与改前逐字一致（零回归）。
+
+### Why
+
+- 上一段移动完成后，odom 常「自认为」到了整数格中心，但视觉 ABS 显示实际还差半格左右；
+  直接锚定只把读数拉回 ABS，不修正物理偏差。改为每段入口先按 `odom - ABS*GRID` 补偿移动，
+  让车物理追到 odom 以为的整数格中心后再走下一段，逐步消除累计漂移。
+
+### 核对 (commit 4 项清单)
+
+- [x] **决策块数值**：`comp_dx = odom.x - abs_col*GRID_X_UNIT`、`comp_dy = odom.y - abs_row*GRID_Y_UNIT`，
+  与代码既有 `x↔col / y↔row` 约定一致（`set_current_position_from_abs_grid` 同源）。
+- [x] **helper 选档**：补偿移动直接复用 `move_to_position_internal`（绝对 cm 目标），不新增 profile/bucket/direction 选档。
+- [x] **global 残留**：全部补偿状态为段入口局部变量，无新增 global；失败路径沿用段移动失败结构（清动作状态 + 写 `s_last_move_result` + 返回）。
+- [x] **流程/结构对称**：单一 `#if/#else/#endif` 替换单行锚定，`#else` 分支逐字保留原行；未在 if 块内外新增调试语句破控制流。
+
 ## 发车整数格对齐新增"仅跳过第一关"子开关 - 2026-08-16
 
 ### Added
