@@ -1,4 +1,30 @@
 # Changelog
+## main 合并 origin/vision 求解器健壮性修复（8 提交）- 2026-08-17
+
+### Added
+
+- merge commit `ad0e1e7`：合并 `origin/vision` `976b554..bcc16ab` 共 8 个求解器提交
+  （replay 任务边界 / 拒绝倒退 staging 路线 / 限制串行 frontier 探测 / 搜索资源加固 /
+  classic recovery 决策加固 / recovery 完整性保留 / 链式炸弹可达性恢复 / pairing 优先箱子工作量），
+  全部集中在求解器族 12 文件，未触碰 motion/控制链。
+- 新增 header-only `Project/CODE/classic_route_policy.h`（347 行）与
+  `Project/CODE/solver_robustness_policy.h`（159 行），由 semantic_solver_port.cpp 直接
+  include，无需改 Keil 工程源文件列表；配套 4 个新测试文件与 2 个源码验证脚本。
+
+### Verified
+
+- `git merge-tree` 预演零冲突；实际合并 tree `a6628bf` 与预演 tree **字节级一致**。
+- main 侧 4 处插入全部保留：3 处 `motion_move_rotate_end_compensation()`
+  （execute_bomb_route / solve_impl phase0 / phase1）+ 1 处 `BOMB_EXPLODE_MOVE_DELAY_MS`
+  炸弹结算延时；vision 全部 +2078/-243 完整进入。
+- 工作区用户手动改动 `project_compile_switches.h` 未受影响（不在合并文件集）。
+
+### 待板上回归
+
+- 全量编译 `nor_sdram_zf_dtcm_v6`（ARMCLANG V6.24）；Classic / Semantic / Bomb
+  3 组合（唯一执行器 execute_plan_step_by_step），map_2/3/4 基线 + 1x1 爆炸半径抽查。
+- 重点观察：`9dd7855` 链式炸弹策略恢复后 map_5 已知 2 active box 回归是否变化。
+
 ## 边移边转开始/结束蜂鸣开关（默认关闭）- 2026-08-17
 
 ### Added

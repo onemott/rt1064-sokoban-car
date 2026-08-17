@@ -633,7 +633,7 @@
 #ifdef MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED
 #error "MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED  (1)
+#define MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED  (0)
 
 #if (MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED != 0) && \
     (MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED != 1)
@@ -654,7 +654,7 @@
 #ifdef MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED
 #error "MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED  (1)
+#define MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED  (0)
 
 #if (MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED != 0) && \
     (MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED != 1)
@@ -690,7 +690,7 @@
 #ifdef MOVE_ROTATE_START_BEEP_ENABLED
 #error "MOVE_ROTATE_START_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ROTATE_START_BEEP_ENABLED  (0)
+#define MOVE_ROTATE_START_BEEP_ENABLED  (1)
 
 #if (MOVE_ROTATE_START_BEEP_ENABLED != 0) && (MOVE_ROTATE_START_BEEP_ENABLED != 1)
 #error "MOVE_ROTATE_START_BEEP_ENABLED 只支持 0 或 1。"
@@ -706,7 +706,7 @@
 #ifdef MOVE_ROTATE_END_BEEP_ENABLED
 #error "MOVE_ROTATE_END_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ROTATE_END_BEEP_ENABLED  (0)
+#define MOVE_ROTATE_END_BEEP_ENABLED  (1)
 
 #if (MOVE_ROTATE_END_BEEP_ENABLED != 0) && (MOVE_ROTATE_END_BEEP_ENABLED != 1)
 #error "MOVE_ROTATE_END_BEEP_ENABLED 只支持 0 或 1。"
