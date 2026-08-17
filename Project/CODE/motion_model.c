@@ -2608,8 +2608,8 @@ int motion_angle_turn_runtime_limit_set(int enabled)
 //   prepare 挂起 → 后续移动段（同一接近链的多段平移）在平移同时 TURN 到目标物理航向；
 //   接近链完成/失败后 clear 复位。挂起期跨移动段保留（多段接近链全程旋转），
 //   SysAnglePID_Control 据此用独立限幅 MOVE_ROTATE_TURN_MAXO_LIMIT。
-//   [move-rotate-hold] 角度接近到位（|err| <= TURN_ARRIVAL_THRESHOLD_DEG，距离可能
-//   尚未到位）后由航向保持环 HOLD 接管，接管一次性锁存到 clear 复位。
+//   [move-rotate-hold] 角度接近到位（|err| <= MOVE_ROTATE_HOLD_HANDOVER_THRESHOLD_DEG
+//   边移边转 HOLD 接管阈值，距离可能尚未到位）后由航向保持环 HOLD 接管，接管一次性锁存到 clear 复位。
 static float g_move_rotate_target_heading_deg = 0.0f;
 static uint8_t g_move_rotate_pending = 0u;
 static uint8_t g_move_rotate_runtime_limit_active = 0u;
@@ -2617,6 +2617,11 @@ static uint8_t g_move_rotate_in_hold = 0u;
 static uint32_t s_move_rotate_log_tick = 0u;
 #if MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED
 static uint8_t g_move_rotate_start_anchor_pending = 0u;  /* 链首强制锚定标志: prepare 置位, 首个引导 run 消费后清 0, clear 兜底复位 */
+#endif
+#if MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED
+static float s_move_rotate_end_comp_target_row = 0.0f;   /* 本链最终引导目标(1基浮点格, 含观察余量偏移), 引导函数每次有效调用刷新 */
+static float s_move_rotate_end_comp_target_col = 0.0f;
+static uint8_t s_move_rotate_end_comp_target_valid = 0u; /* prepare 作废/引导调用置位, 链末补偿据此判断本链是否真有引导目标 */
 #endif
 
 void motion_move_rotate_prepare(float target_heading_deg)
@@ -2627,6 +2632,9 @@ void motion_move_rotate_prepare(float target_heading_deg)
     g_move_rotate_in_hold = 0u;  /* 新接近链先由 TURN 重新捕捉, 清掉上一链的 HOLD 接管锁存 */
 #if MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED
     g_move_rotate_start_anchor_pending = 1u;  /* 链首 run 强制走段前 ABS 停稳+observer 重锚 */
+#endif
+#if MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED
+    s_move_rotate_end_comp_target_valid = 0u;  /* 新链先作废上一链的最终目标捕获, 未经引导的链不做链末补偿 */
 #endif
     LOG_I("[MOVE-ROTATE] prepare target_phys=%.1f current_phys=%.1f\n",
           (double)target_heading_deg, (double)current_angle);
@@ -3552,7 +3560,9 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                     if (g_move_rotate_pending) {
                         AngleSetpoint = g_move_rotate_target_heading_deg;
                         // [move-rotate-hold 2026-08-13] 角度接近到位 (|err| <=
-                        //   TURN_ARRIVAL_THRESHOLD_DEG 旋转到位阈值, 距离可能尚未到位) 后
+                        //   MOVE_ROTATE_HOLD_HANDOVER_THRESHOLD_DEG 边移边转 HOLD 接管
+                        //   阈值, 可宽于独立旋转到位阈值 TURN_ARRIVAL_THRESHOLD_DEG
+                        //   (剩余误差交 HOLD 满幅修正), 距离可能尚未到位) 后
                         //   立即由航向保持环 HOLD 接管角度环: TURN 死区最小角速度推进
                         //   (TURN_MIN_ANG_SPEED_RADPS) 不再于剩余平移期反复扫过目标,
                         //   剩余平移由 HOLD 保持正对目标航向; 接管一次性锁存到 clear
@@ -3561,7 +3571,7 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
                         const float move_rotate_err_deg = motion_angle_shortest_error_deg(
                             AngleSetpoint, pose->theta_deg);
                         if (!g_move_rotate_in_hold &&
-                            fabsf(move_rotate_err_deg) <= TURN_ARRIVAL_THRESHOLD_DEG) {
+                            fabsf(move_rotate_err_deg) <= MOVE_ROTATE_HOLD_HANDOVER_THRESHOLD_DEG) {
                             g_move_rotate_in_hold = 1u;
                             LOG_I("[MOVE-ROTATE] handover->HOLD err=%.2f target=%.1f angle=%.1f\n",
                                   (double)move_rotate_err_deg,
@@ -3937,6 +3947,85 @@ static MoveResult visual_guide_fail_open_to_odom(float target_row_1based,
 }
 #endif
 
+#if MOVE_ROTATE_COMBINED_ENABLED && MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED
+/* [move-rotate-end-comp] 边移边转观察链成功结束时的一次 ABS 补偿 (独立于
+ *   ABS_COMPENSATION_MOVE_ENABLED, 即使其为 0 也执行)。
+ *   复用段入口补偿链的结构与数值宏: 逐轴 |d| <= ABS_COMPENSATION_MIN_GRID 死区
+ *   只锚定; 超死区且 |d| < ABS_COMPENSATION_SAME_CELL_MAX_GRID 同格守卫内才按
+ *   ABS_COMPENSATION_MOVE_GAIN 走补偿腿; 跨格只锚定不补偿; 先
+ *   pose_observer_reset 锚定再补腿。
+ *   基准差异: 段入口链 theo = 整数格心; 本处基准 = 本链最终引导目标 (观察格心 +
+ *   防撞余量偏移), 避免补偿腿把观察余量抹掉把车拖向箱子; 目标为纯格心时两者一致。
+ *   补偿腿挂起期仍受 pending 约束 (角度环继续 TURN/HOLD 到观察航向); 补偿腿失败
+ *   只记日志不失败整链 (锚定已完成, 尽力而为, 后续动作自会再锚定)。 */
+void motion_move_rotate_end_compensation(void)
+{
+    OpenmvAbsDebugSnapshot snap;
+    const uint32_t now = rt_tick_get();
+
+    if (!s_move_rotate_end_comp_target_valid) {
+        LOG_I("[MOVE-ROTATE] end-comp: no guided target captured this chain, skip\n");
+        return;
+    }
+    if (!openmv_abs_debug_snapshot_read(&snap) ||
+        !snap.valid || !snap.parse_ok ||
+        now < snap.tick_ms || (now - snap.tick_ms) > ABS_FRESHNESS_MAX_MS) {
+        LOG_I("[MOVE-ROTATE] end-comp: no fresh ABS snapshot, skip\n");
+        return;
+    }
+
+    {
+        const float abs_x_cm = snap.abs_col * GRID_X_UNIT;
+        const float abs_y_cm = snap.abs_row * GRID_Y_UNIT;
+        const float d_col = snap.abs_col - s_move_rotate_end_comp_target_col;
+        const float d_row = snap.abs_row - s_move_rotate_end_comp_target_row;
+        const uint8_t trig_x =
+            (fabsf(d_col) > ABS_COMPENSATION_MIN_GRID_X &&
+             fabsf(d_col) < ABS_COMPENSATION_SAME_CELL_MAX_GRID) ? 1u : 0u;
+        const uint8_t trig_y =
+            (fabsf(d_row) > ABS_COMPENSATION_MIN_GRID_Y &&
+             fabsf(d_row) < ABS_COMPENSATION_SAME_CELL_MAX_GRID) ? 1u : 0u;
+
+        pose_observer_reset(abs_x_cm, abs_y_cm, current_angle);
+
+        if (!trig_x && !trig_y) {
+            LOG_I("[MOVE-ROTATE] end-comp: anchor-only target=(%.2f,%.2f) abs=(%.2f,%.2f) d=(%.2f,%.2f) grid\n",
+                  (double)s_move_rotate_end_comp_target_row,
+                  (double)s_move_rotate_end_comp_target_col,
+                  (double)snap.abs_row, (double)snap.abs_col,
+                  (double)d_row, (double)d_col);
+            return;
+        }
+
+        {
+            const float comp_apply_dx_cm = trig_x
+                ? ((s_move_rotate_end_comp_target_col * GRID_X_UNIT - abs_x_cm) *
+                   ABS_COMPENSATION_MOVE_GAIN_X)
+                : 0.0f;
+            const float comp_apply_dy_cm = trig_y
+                ? ((s_move_rotate_end_comp_target_row * GRID_Y_UNIT - abs_y_cm) *
+                   ABS_COMPENSATION_MOVE_GAIN_Y)
+                : 0.0f;
+            MoveResult comp_result;
+
+            LOG_I("[MOVE-ROTATE] end-comp: target=(%.2f,%.2f) abs=(%.2f,%.2f) d=(%.2f,%.2f) apply=(%.2f,%.2f)cm\n",
+                  (double)s_move_rotate_end_comp_target_row,
+                  (double)s_move_rotate_end_comp_target_col,
+                  (double)snap.abs_row, (double)snap.abs_col,
+                  (double)d_row, (double)d_col,
+                  (double)comp_apply_dx_cm, (double)comp_apply_dy_cm);
+
+            comp_result = move_to_position_internal(
+                abs_x_cm + comp_apply_dx_cm,
+                abs_y_cm + comp_apply_dy_cm,
+                -1, -1, 0u, "abs_comp_end");
+            LOG_I("[MOVE-ROTATE] end-comp: leg result=%s\n",
+                  move_result_name(comp_result));
+        }
+    }
+}
+#endif
+
 MoveResult move_to_grid_visual_guided_float(float target_row_1based, float target_col_1based)
 {
     const float tgt_row_f = (float)target_row_1based;
@@ -3979,6 +4068,14 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
         LOG_I("[VIS_GUIDE] invalid target row=%s col=%s\n", target_row_buf, target_col_buf);
         return MOVE_RESULT_INVALID_TARGET;
     }
+
+#if MOVE_ROTATE_COMBINED_ENABLED && MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED
+    /* [move-rotate-end-comp] 记录本链最新引导目标(1基浮点格, 含观察余量偏移),
+     *   链末补偿以此为基准 (最后一次有效调用 = 链最终目标)。 */
+    s_move_rotate_end_comp_target_row = target_row_1based;
+    s_move_rotate_end_comp_target_col = target_col_1based;
+    s_move_rotate_end_comp_target_valid = 1u;
+#endif
 
     {
         uint8_t new_action_started = 0u;

@@ -15510,6 +15510,9 @@ bool SemanticSolver::execute_bomb_route(const BombRouteSelection& route,
 #endif
                 return false;
             }
+#if MOVE_ROTATE_COMBINED_ENABLED && MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED
+            motion_move_rotate_end_compensation();
+#endif
 #if MOVE_ROTATE_COMBINED_ENABLED
             motion_move_rotate_clear();
 #endif
@@ -21534,6 +21537,9 @@ void SemanticSolver::solve_impl() {
                     stage_abort("phase0");
                     return;
                 }
+#if MOVE_ROTATE_COMBINED_ENABLED && MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED
+                motion_move_rotate_end_compensation();
+#endif
 #if MOVE_ROTATE_COMBINED_ENABLED
                 motion_move_rotate_clear();
 #endif
@@ -22105,6 +22111,9 @@ void SemanticSolver::solve_impl() {
                 stage_abort("phase1");
                 return;
             }
+#if MOVE_ROTATE_COMBINED_ENABLED && MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED
+            motion_move_rotate_end_compensation();
+#endif
 #if MOVE_ROTATE_COMBINED_ENABLED
             motion_move_rotate_clear();
 #endif

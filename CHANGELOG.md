@@ -1,4 +1,25 @@
 # Changelog
+## 边移边转链末一次 ABS 补偿 + HOLD 接管阈值独立化 - 2026-08-17
+
+### Added
+
+- 结构性编译开关 `MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED`（真源 project_compile_switches.h，默认 0）：
+  开启后观察接近链成功结束（execute_plan_step_by_step 返回真、clear 之前）执行一次 ABS 补偿——
+  读最新有效 ABS 快照 → `pose_observer_reset` 锚定 → 逐轴 |d| 超 `ABS_COMPENSATION_MIN_GRID` 死区且
+  在 `ABS_COMPENSATION_SAME_CELL_MAX_GRID` 同格守卫内才按 `ABS_COMPENSATION_MOVE_GAIN` 走补偿腿。
+  **独立于 ABS_COMPENSATION_MOVE_ENABLED**（该开关=0 也执行），复用其全部数值宏与结构；
+  失败路径（链 abort）不补偿；关闭态全部剔除，行为与现状一致。
+- 基准差异（防抹余量）：段入口链 theo = 整数格心；链末补偿基准 = 本链最终引导目标
+  （观察格心 + 防撞余量偏移，引导函数每次有效调用刷新 `s_move_rotate_end_comp_target_*`，
+  prepare 作废）。观察点带余量时若照搬格心基准，补偿腿会把防撞余量整体抹掉、把车拖向箱子；
+  目标为纯格心时两者一致。补偿腿失败只记日志不失败整链（锚定已完成，尽力而为）。
+- HOLD 接管阈值独立化：新增 `MOVE_ROTATE_HOLD_HANDOVER_THRESHOLD_DEG`
+  （motion_parameter_defaults.h NORMAL/DUCT 分区 + MOTION_ACTIVE 别名，用户暂定 1.0f），
+  边移边转挂起期 |err|<=该值即由 HOLD 接管剩余平移；独立旋转到位阈值
+  `TURN_ARRIVAL_THRESHOLD_DEG`（保持 0.05°）不动，turn_to_angle/turn_to_physical_angle/
+  观察转向判定均未改。
+- 调用点：phase0/phase1/bomb 预推观察 3 处成功路径各插 1 行 `motion_move_rotate_end_compensation()`；
+  日志 `[MOVE-ROTATE] end-comp: ...` 走 LOG_I 现有门控。
 ## 边移边转链首强制段前 ABS 停稳+重锚 - 2026-08-17
 
 ### Added

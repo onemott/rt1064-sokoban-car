@@ -640,6 +640,27 @@
 #error "MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED 只支持 0 或 1。"
 #endif
 
+/* 边移动边旋转动作结束时的一次 ABS 补偿。
+ *   0 = 关闭：不编译链末补偿函数、目标捕获与调用点，行为与现状一致。
+ *   1 = 开启：观察接近链成功结束（execute_plan_step_by_step 返回真、clear 之前）
+ *       执行一次 ABS 补偿：读最新有效 ABS 快照 -> 先 pose_observer_reset 锚定 ->
+ *       逐轴按 ABS_COMPENSATION_MIN_GRID 死区 / ABS_COMPENSATION_SAME_CELL_MAX_GRID
+ *       同格守卫 / ABS_COMPENSATION_MOVE_GAIN 增益决定是否走补偿腿（复用
+ *       ABS_COMPENSATION_MOVE_ENABLED 链路的全部数值宏与结构，即使该开关为 0）。
+ *       基准差异：链末补偿基准 = 本链最终引导目标（观察格心 + 防撞余量偏移），
+ *       而非段入口链的整数格心 theo，避免补偿腿抹掉观察余量把车拖向箱子。
+ *  仅 MOVE_ROTATE_COMBINED_ENABLED=1 时参与编译；失败路径（链 abort）不补偿。
+ *  这是结构性执行路径开关，不改变任何运动参数/系数。 */
+#ifdef MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED
+#error "MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED  (0)
+
+#if (MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED != 0) && \
+    (MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED != 1)
+#error "MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED 只支持 0 或 1。"
+#endif
+
 /* 加速度里程计总开关。
  *   0 = 不在 IMU PIT 中读取加速度计, 运动层加速度里程计保持 0。
  *   1 = 当前有效 IMU 源每 1ms 读取 acc_x/acc_y, 更新 motion_model 公共加速度里程计。

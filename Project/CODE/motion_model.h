@@ -823,7 +823,8 @@ int motion_angle_turn_runtime_limit_set(int enabled);
  *   prepare 挂起目标物理航向后，后续 move_to_position_internal 移动段（观察接近链
  *   的多段平移，含视觉引导子段）在平移的同时让角度环 TURN 到该航向；mecanum 平移/
  *   旋转解耦，直线轨迹不变。航向为物理帧（同 AngleSetpoint/current_angle 坐标系）。
- *   角度接近到位（|err| <= TURN_ARRIVAL_THRESHOLD_DEG 旋转到位阈值，距离可能尚未
+ *   角度接近到位（|err| <= MOVE_ROTATE_HOLD_HANDOVER_THRESHOLD_DEG 边移边转 HOLD
+ *   接管阈值，可宽于独立旋转到位阈值 TURN_ARRIVAL_THRESHOLD_DEG，距离可能尚未
  *   到位）后角度环由航向保持环 HOLD 接管剩余平移，接管一次性锁存到 clear 复位。
  *   旋转速度由 project_compile_switches.h 的 MOVE_ROTATE_TURN_MAXO_LIMIT 独立限幅。
  *   clear 复位挂起并把角度环交还 HOLD（无挂起时调用同样安全，只恢复默认模式）；
@@ -832,6 +833,12 @@ int motion_angle_turn_runtime_limit_set(int enabled);
 void motion_move_rotate_prepare(float target_heading_deg);
 void motion_move_rotate_clear(void);
 int motion_move_rotate_is_pending(void);
+#if MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED
+/* 边移边转观察链成功结束时的一次 ABS 补偿（锚定 + 逐轴死区/同格守卫/增益补偿腿），
+ *   独立于 ABS_COMPENSATION_MOVE_ENABLED；由 solver 在 execute_plan_step_by_step
+ *   返回真后、motion_move_rotate_clear() 之前调用，失败路径不调用。 */
+void motion_move_rotate_end_compensation(void);
+#endif
 #endif
 /* Returns the absolute HOLD angle error only when every commanded/ramped body
  * velocity is exactly zero; returns -1 outside a truly stationary HOLD. */
