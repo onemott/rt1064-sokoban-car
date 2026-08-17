@@ -331,11 +331,15 @@
  *       （同一 cm 量纲）乘增益 ABS_COMPENSATION_MOVE_GAIN_X/Y，先锚定 ABS 再单独
  *       移动“补回欠量”(abs + D*gain)，到位后再移动本段目标，拆成两段避免箱旁切角；
  *       未触发直接锚定 ABS*GRID（pose 可为非整数格）。
+ *       单轴 |d| ≥ ABS_COMPENSATION_SAME_CELL_MAX_GRID（半格，round(ABS)!=theo 跨格）
+ *       时该轴禁用 theo 基准与补偿，只锚定 ABS，该轴行为退回 0 态，防止补偿把车
+ *       跨格拖离求解器规划路径。
  *       随后按原目标继续执行本段移动，每段入口都执行该流程。
  *
  * 补偿量 D 只由“里程计位姿 - 视觉 ABS”实时求差得到，不引入任何固定运动参数；
  * 关闭态把新增分支从编译边界剔除，段入口行为与现状字节级一致。
- * 触发阈值 ABS_COMPENSATION_MIN_GRID_X/Y、补偿增益 ABS_COMPENSATION_MOVE_GAIN_X/Y
+ * 触发阈值 ABS_COMPENSATION_MIN_GRID_X/Y、补偿增益 ABS_COMPENSATION_MOVE_GAIN_X/Y、
+ * 同格边界 ABS_COMPENSATION_SAME_CELL_MAX_GRID（半格几何常量，非调参入口）
  * 见 motion_model.h（阈值与增益数值均由用户板测修改）。
  * 这是结构性执行路径开关，不改变运动参数/系数。
  */
@@ -601,7 +605,7 @@
 #ifdef MOVE_ROTATE_COMBINED_ENABLED
 #error "MOVE_ROTATE_COMBINED_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ROTATE_COMBINED_ENABLED  (1)
+#define MOVE_ROTATE_COMBINED_ENABLED  (0)
 
 #if (MOVE_ROTATE_COMBINED_ENABLED != 0) && (MOVE_ROTATE_COMBINED_ENABLED != 1)
 #error "MOVE_ROTATE_COMBINED_ENABLED 只支持 0 或 1。"

@@ -1,4 +1,23 @@
 # Changelog
+## ABS 段入口补偿逐轴同格防护 - 2026-08-17
+
+### Added
+
+- 补偿触发新增**同格守卫**（motion_model.c 段入口补偿块）：单轴 `|d| <
+  ABS_COMPENSATION_SAME_CELL_MAX_GRID`（半格，即 `round(ABS)==theo`）才允许该轴
+  使用 theo 基准与补偿；`|d|` 超过半格（跨格）时该轴 `base` 退回 `snap.abs`、
+  触发强制 0，只锚定 ABS，该轴行为与 `ABS_COMPENSATION_MOVE_ENABLED=0` 逐字一致。
+- 动机（审查发现）：原触发只查 `|d| > 阈值`，未校验同格。推箱打滑/顶死或 postcheck
+  降级放行后 `|d|` 可能 ≥ 半格，补偿腿会把车**跨格**拖向 theo（最多约 1 格的
+  计划外移动），绕过求解器路径规划。守卫把补偿腿约束在本格包围盒内（<10cm/轴）。
+- 端点代数不变：gain=1、scale=1 时无论守卫放行或拦截，段终点都精确落在目标格心
+  （拦截轴改走关闭态"锚定后直奔目标"路径）；正常同格流程数值路径完全不变。
+- 自愈性：段入口无条件 `pose_observer_reset(ABS)`，跨格状态至多存在一个段入口，
+  下一段入口 theo=round(ABS) 自动回到同格。
+- 新增跨格跳过日志 1 条（`abs-compensate cross-cell skip`，LOG_I，走现有门控）；
+  新宏 `ABS_COMPENSATION_SAME_CELL_MAX_GRID`（motion_model.h，0.5f 半格几何常量，
+  非调参入口）；project_compile_switches.h 开关注释同步。
+
 ## 关卡间陀螺零漂复标定（静止窗口并行） - 2026-08-16
 
 ### Added

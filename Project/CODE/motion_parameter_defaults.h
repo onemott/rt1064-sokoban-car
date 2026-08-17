@@ -321,12 +321,12 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
  *   按段差异化直接改本处对应段字面值即可。 */
 #define DUCT_MOTION_PROFILE_GRID_INITIALIZER                             \
 {                                                                       \
-    { {1.0f, 5.5f, 3.5f, 0.0f, JERK_ACC(1.0f, 5.5f), 1.5*JERK_DEC(1.0f, 3.5f)}, \
+    { {1.0f, 4.5f, 3.5f, 0.0f, JERK_ACC(1.0f, 4.5f), 1.5*JERK_DEC(1.0f, 3.5f)}, \
       {1.0f, 4.5f, 3.5f, 0.0f, JERK_ACC(1.0f, 4.5f), 1.0*JERK_DEC(1.0f, 3.5f)} },  /* SEG0 (0-50cm): FWD_BACK, LATERAL */ \
-    { {1.8f, 5.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 5.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
-      {1.8f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} },  /* SEG1 (50-100cm): FWD_BACK, LATERAL */ \
-    { {1.8f, 5.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 5.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
-      {1.8f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} }   /* SEG2 (>100cm): FWD_BACK, LATERAL */ \
+    { {1.5f, 5.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 5.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
+      {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} },  /* SEG1 (50-100cm): FWD_BACK, LATERAL */ \
+    { {1.5f, 5.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 5.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
+      {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} }   /* SEG2 (>100cm): FWD_BACK, LATERAL */ \
 }
 
 /* Conservative four-direction x four-wheel speed PID defaults for 2ms,

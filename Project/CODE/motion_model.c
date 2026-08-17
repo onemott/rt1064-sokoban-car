@@ -4319,6 +4319,8 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             int theo_col = 0;
             int theo_row = 0;
             uint8_t theo_valid = 0u;
+            uint8_t theo_same_cell_x = 0u;
+            uint8_t theo_same_cell_y = 0u;
 #endif
             uint8_t short_distance_mode;
             uint8_t solver_planned_action_steps;
@@ -4411,10 +4413,14 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                     theo_col = (int)((odom_pose->x_cm + GRID_X_UNIT * 0.5f) / GRID_X_UNIT);
                     theo_row = (int)((odom_pose->y_cm + GRID_Y_UNIT * 0.5f) / GRID_Y_UNIT);
                     theo_valid = 1u;
+                    theo_same_cell_x =
+                        (fabsf(snap.abs_col - (float)theo_col) < ABS_COMPENSATION_SAME_CELL_MAX_GRID) ? 1u : 0u;
+                    theo_same_cell_y =
+                        (fabsf(snap.abs_row - (float)theo_row) < ABS_COMPENSATION_SAME_CELL_MAX_GRID) ? 1u : 0u;
                 }
             }
-            float base_col = theo_valid ? (float)theo_col : snap.abs_col;
-            float base_row = theo_valid ? (float)theo_row : snap.abs_row;
+            float base_col = (theo_valid && theo_same_cell_x) ? (float)theo_col : snap.abs_col;
+            float base_row = (theo_valid && theo_same_cell_y) ? (float)theo_row : snap.abs_row;
 #else
             float base_col = snap.abs_col;
             float base_row = snap.abs_row;
@@ -4511,9 +4517,11 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 #if ABS_COMPENSATION_MOVE_ENABLED
             {
                 // 段入口：基准增量按理论整点格起算 (tgt − theo)，补偿量 D = 理论整点格 pose − ABS
-                // (同一 cm 量纲)，X/Y 各自 |d| 超阈值时按轴独立乘各自增益；触发时先锚定 ABS
-                // 再单独移动“补回欠量”(abs + D*gain)，到位后再移动本段目标 (seg_target)，
-                // 拆成两段避免在箱旁补偿时切角碰箱；未触发仅锚定 ABS 后按原目标执行。
+                // (同一 cm 量纲)，X/Y 各自 |d| 超阈值且同格 (|d| < ABS_COMPENSATION_SAME_CELL_MAX_GRID，
+                // 即 round(ABS)==theo)时按轴独立乘各自增益；触发时先锚定 ABS 再单独移动
+                // “补回欠量”(abs + D*gain)，到位后再移动本段目标 (seg_target)，拆成两段避免
+                // 箱旁补偿切角碰箱；跨格轴禁用 theo 基准与补偿，只锚定 ABS，该轴退回
+                // 关闭态行为，防止补偿把车跨格拖离求解器规划路径；未触发仅锚定后按原目标执行。
                 float comp_dx_cm = 0.0f;
                 float comp_dy_cm = 0.0f;
                 uint8_t comp_triggered = 0u;
@@ -4527,8 +4535,24 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                     comp_dx_cm = (float)theo_col * GRID_X_UNIT - abs_x_cm;
                     comp_dy_cm = (float)theo_row * GRID_Y_UNIT - abs_y_cm;
 
-                    uint8_t trig_x = (fabsf(d_col) > ABS_COMPENSATION_MIN_GRID_X) ? 1u : 0u;
-                    uint8_t trig_y = (fabsf(d_row) > ABS_COMPENSATION_MIN_GRID_Y) ? 1u : 0u;
+                    uint8_t trig_x = (theo_same_cell_x &&
+                                      fabsf(d_col) > ABS_COMPENSATION_MIN_GRID_X) ? 1u : 0u;
+                    uint8_t trig_y = (theo_same_cell_y &&
+                                      fabsf(d_row) > ABS_COMPENSATION_MIN_GRID_Y) ? 1u : 0u;
+
+                    if (!theo_same_cell_x || !theo_same_cell_y) {
+                        char abs_row_buf[12];
+                        char abs_col_buf[12];
+                        char d_row_buf[12];
+                        char d_col_buf[12];
+                        motion_debug_format_float_x100(abs_row_buf, sizeof(abs_row_buf), snap.abs_row);
+                        motion_debug_format_float_x100(abs_col_buf, sizeof(abs_col_buf), snap.abs_col);
+                        motion_debug_format_float_x100(d_row_buf, sizeof(d_row_buf), d_row);
+                        motion_debug_format_float_x100(d_col_buf, sizeof(d_col_buf), d_col);
+                        LOG_I("[VIS_GUIDE] seg%d: abs-compensate cross-cell skip abs=(%s,%s) theo=(%d,%d) d=(%s,%s)\n",
+                              current_segment_index, abs_row_buf, abs_col_buf,
+                              theo_row, theo_col, d_row_buf, d_col_buf);
+                    }
 
                     if (trig_x || trig_y) {
                         float comp_apply_dx_cm = trig_x ? (comp_dx_cm * ABS_COMPENSATION_MOVE_GAIN_X) : 0.0f;
