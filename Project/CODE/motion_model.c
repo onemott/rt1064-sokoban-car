@@ -2163,35 +2163,48 @@ void motion_body_correction_init(void)
     s_body_correction_odometry_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
 }
 
-static float motion_body_correction_value_from_selection(uint32_t selection, int direction)
+static float motion_body_correction_fwd_from_selection(uint32_t selection)
 {
     const int segment = BODY_COMP_SELECTION_SEGMENT_OF(selection);
 #if MOVE_ROTATE_COMBINED_ENABLED && MOVE_ROTATE_BODY_CORRECTION_ENABLED
     if (BODY_COMP_SELECTION_IS_MOVE_ROTATE(selection)) {
-        return s_move_rotate_body_correction[segment][direction];
+        if ((selection & BODY_STRAIGHT_SELECTION_FWD) != 0u) {
+            return s_move_rotate_body_correction[segment][SPEED_PID_DIR_FORWARD];
+        }
+        if ((selection & BODY_STRAIGHT_SELECTION_BACK) != 0u) {
+            return s_move_rotate_body_correction[segment][SPEED_PID_DIR_BACKWARD];
+        }
+        return 1.0f;
     }
 #endif
-    return s_body_correction[segment][direction];
-}
-
-static float motion_body_correction_fwd_from_selection(uint32_t selection)
-{
     if ((selection & BODY_STRAIGHT_SELECTION_FWD) != 0u) {
-        return motion_body_correction_value_from_selection(selection, SPEED_PID_DIR_FORWARD);
+        return s_body_correction[segment][SPEED_PID_DIR_FORWARD];
     }
     if ((selection & BODY_STRAIGHT_SELECTION_BACK) != 0u) {
-        return motion_body_correction_value_from_selection(selection, SPEED_PID_DIR_BACKWARD);
+        return s_body_correction[segment][SPEED_PID_DIR_BACKWARD];
     }
     return 1.0f;
 }
 
 static float motion_body_correction_left_from_selection(uint32_t selection)
 {
+    const int segment = BODY_COMP_SELECTION_SEGMENT_OF(selection);
+#if MOVE_ROTATE_COMBINED_ENABLED && MOVE_ROTATE_BODY_CORRECTION_ENABLED
+    if (BODY_COMP_SELECTION_IS_MOVE_ROTATE(selection)) {
+        if ((selection & BODY_STRAIGHT_SELECTION_LEFT) != 0u) {
+            return s_move_rotate_body_correction[segment][SPEED_PID_DIR_LEFT];
+        }
+        if ((selection & BODY_STRAIGHT_SELECTION_RIGHT) != 0u) {
+            return s_move_rotate_body_correction[segment][SPEED_PID_DIR_RIGHT];
+        }
+        return 1.0f;
+    }
+#endif
     if ((selection & BODY_STRAIGHT_SELECTION_LEFT) != 0u) {
-        return motion_body_correction_value_from_selection(selection, SPEED_PID_DIR_LEFT);
+        return s_body_correction[segment][SPEED_PID_DIR_LEFT];
     }
     if ((selection & BODY_STRAIGHT_SELECTION_RIGHT) != 0u) {
-        return motion_body_correction_value_from_selection(selection, SPEED_PID_DIR_RIGHT);
+        return s_body_correction[segment][SPEED_PID_DIR_RIGHT];
     }
     return 1.0f;
 }

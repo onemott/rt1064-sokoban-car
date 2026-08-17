@@ -9,6 +9,7 @@
   `BODY_COMP_SEGMENT_*`）。非挂起动作仍用原 `MOTION_ACTIVE_BODY_*_CORRECTION_*`。
 - 控制除法选表后把表源编码进既有 correction selection（bit6），随 pending/odometry
   一拍流水交给里程计乘法，prepare/clear 边界不会出现控制用新表、同拍里程计用旧表。
+  默认关闭时 2ms 查表函数与改前逐字一致（无额外 helper、无额外分支）。
 - 数值入口：`motion_parameter_defaults.h` NORMAL/DUCT 分区的
   `*_MOVE_ROTATE_BODY_*_CORRECTION_SEG*` + `MOTION_ACTIVE_*` 别名；初值逐字引用对应
   原表宏，开启后未改字面值前与原表等价。宏关闭时独立表、选表分支、selection 扩展位
