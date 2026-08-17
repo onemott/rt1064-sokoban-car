@@ -11065,6 +11065,20 @@ int SemanticSolver::score_classic_box_route(const SubtaskResult& res,
     return cost;
 }
 
+int SemanticSolver::score_classic_pairing_work(
+    const SubtaskResult& res) const {
+    if (!res.success) return CLASSIC_INF_COST;
+
+    int push_distance = 0;
+    for (int i = 0; i < res.path.size; ++i) {
+        const Action& action = res.path[i];
+        if (action.type != ActionType::PUSH || action.box_char == '*') continue;
+        push_distance += abs(action.pos.x - action.player_to.x) +
+                         abs(action.pos.y - action.player_to.y);
+    }
+    return push_distance;
+}
+
 int SemanticSolver::score_plan_actions(const SimpleVector<Action>& path) const {
     int cost = 0;
     int initial_walk = 0;
@@ -24641,6 +24655,10 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
         if (!successor_found) {
             int best_distance = CLASSIC_INF_COST;
             int best_mixed_score = CLASSIC_INF_COST;
+            ClassicPairingRank best_pairing = {
+                CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST,
+                CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST
+            };
             for (int b = 0; b < nb; ++b) {
                 for (int t = 0; t < nt; ++t) {
                     int candidate_box_idx = box_indices[b];
@@ -24668,16 +24686,30 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
                         candidate,
                         boxes[candidate_box_idx].pos,
                         targets[candidate_target_idx].pos);
+                    int candidate_vehicle_distance =
+                        score_vehicle_grid_distance(candidate.path);
                     int candidate_mixed_score = score_subtask_result(candidate);
-                    if (!successor_found ||
-                        route_distance_better(candidate_distance,
-                                              candidate_mixed_score,
-                                              candidate_box_idx,
-                                              candidate_target_idx,
-                                              best_distance,
-                                              best_mixed_score,
-                                              next_box_idx,
-                                              next_target_idx)) {
+                    const ClassicPairingRank candidate_pairing = {
+                        score_classic_pairing_work(candidate),
+                        candidate_vehicle_distance,
+                        candidate_distance,
+                        candidate_mixed_score,
+                        candidate_box_idx,
+                        candidate_target_idx
+                    };
+                    const bool candidate_is_better =
+                        strategy == TaskSpanSuccessorStrategy::GENERAL
+                            ? classic_pairing_rank_better(candidate_pairing,
+                                                          best_pairing)
+                            : route_distance_better(candidate_distance,
+                                                    candidate_mixed_score,
+                                                    candidate_box_idx,
+                                                    candidate_target_idx,
+                                                    best_distance,
+                                                    best_mixed_score,
+                                                    next_box_idx,
+                                                    next_target_idx);
+                    if (!successor_found || candidate_is_better) {
                         next_box_idx = candidate_box_idx;
                         next_target_idx = candidate_target_idx;
                         completed_target = candidate_completed_target;
@@ -24685,6 +24717,7 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
                         decision = candidate_decision;
                         best_distance = candidate_distance;
                         best_mixed_score = candidate_mixed_score;
+                        best_pairing = candidate_pairing;
                         successor_found = true;
                     }
                 }

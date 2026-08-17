@@ -61,6 +61,23 @@ void test_total_vehicle_distance_beats_shorter_first_action() {
            "a shorter first action cannot displace a shorter complete route");
 }
 
+void test_general_pairing_separates_box_work_from_vehicle_approach() {
+    const ClassicPairingRank near_box = {6, 40, 70, 90, 4, 2};
+    const ClassicPairingRank near_car = {8, 18, 30, 42, 1, 3};
+    expect(classic_pairing_rank_better(near_box, near_car),
+           "less box transport must beat a shorter current-player approach");
+
+    const ClassicPairingRank equal_box_near_car = {6, 20, 95, 80, 5, 4};
+    expect(classic_pairing_rank_better(equal_box_near_car, near_box),
+           "vehicle distance orders candidates only after pairing work ties");
+
+    const ClassicPairingRank equal_distance_better_route =
+        {6, 20, 75, 100, 6, 5};
+    expect(classic_pairing_rank_better(equal_distance_better_route,
+                                       equal_box_near_car),
+           "route-shape penalties break ties only after real travel distance");
+}
+
 void test_infeasible_and_saturated_candidates() {
     const ClassicRouteHorizonRank feasible = rank(true, 20, 30, 4, 1, 1);
     const ClassicRouteHorizonRank infeasible = rank(false, 1, 1, 0, 0, 0);
@@ -474,6 +491,7 @@ void test_stall_round_limit_is_uniform_and_bounded() {
 
 int main() {
     test_total_vehicle_distance_beats_shorter_first_action();
+    test_general_pairing_separates_box_work_from_vehicle_approach();
     test_infeasible_and_saturated_candidates();
     test_stable_ties_follow_mixed_then_runtime_order();
     test_existing_exact_budget_bounds_general_horizon();

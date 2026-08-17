@@ -1020,6 +1020,7 @@ private:
     int score_classic_box_route(const SubtaskResult& res,
                                 point box_start,
                                 point target_pos) const;
+    int score_classic_pairing_work(const SubtaskResult& res) const;
     int score_plan_actions(const SimpleVector<Action>& path) const;
     int score_subtask_result(const SubtaskResult& res) const;
     int score_box_subtask_result(const SubtaskResult& res,
