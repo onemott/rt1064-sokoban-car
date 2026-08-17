@@ -28,11 +28,51 @@ except:
     SCRIPT_NAME = ""
 
 IS_RELEASE_MODE = (SCRIPT_NAME == "main.py")
-ENABLE_DEBUG_LOG = not IS_RELEASE_MODE
-ENABLE_DEBUG_DRAW = not IS_RELEASE_MODE
-ENABLE_DEBUG_DIAG = not IS_RELEASE_MODE
+# 独立调试总开关。默认 False，保证时间戳版本与 main.py 使用相同的运行性能。
+ENABLE_RUNTIME_DEBUG = 0
+ENABLE_DEBUG_LOG = ENABLE_RUNTIME_DEBUG
+ENABLE_DEBUG_DRAW = ENABLE_RUNTIME_DEBUG
+ENABLE_DEBUG_DIAG = ENABLE_RUNTIME_DEBUG
 ENABLE_ABS_LOG = False
 # 是否在 OpenMV IDE 打印 [ABS] 逐帧定位日志
+# 调试专用：True 时打印识别到的小车像素中心 cx/cy；默认关闭，不影响正常摄像头运行。
+ENABLE_CAR_CENTER_PRINT = False
+
+# --- 小车坐标换算模式（与文件名及 IS_RELEASE_MODE 无关） ---
+# "REACHABLE_QUAD": 使用四个小车极限格中心建立固定坐标系。
+# "MAP_CORNERS":    使用视觉识别/缓存得到的地图外框角点（原算法）。
+CAR_COORDINATE_MODE = "REACHABLE_QUAD"
+# REACHABLE_QUAD 下可选：
+# "CALIBRATION_MESH"：外置8点标定网格，分片仿射并精确命中全部标定点（本版默认）。
+# "TRIANGLE_AFFINE"：原四点分片三角形仿射。
+# "HOMOGRAPHY"：透视单应性；"BILINEAR"：原双线性。
+CAR_COORDINATE_TRANSFORM = "CALIBRATION_MESH"
+# 调试标定文件只在启动时读取一次；缺失或无效时回退到代码内置的8点默认值。
+CAR_CALIBRATION_FILE = "/sd/car_coordinate_points.txt"
+# 小车参考点："BBOX_CENTER" 使用蓝绿合并外接框中心，"COLOR_MIDPOINT" 保留原蓝绿中心平均值。
+CAR_REFERENCE_POINT_MODE = "BBOX_CENTER"
+# 四点区域外允许的归一化误差比例；0.05 表示横纵跨度各允许约 5%。
+CAR_REACHABLE_OUTSIDE_MARGIN_RATIO = 0.05
+
+# ABS/坐标输出的小数位数。内部透视变换仍保留浮点精度，最终输出统一按此值舍入。
+COORDINATE_DECIMAL_PLACES = 2
+# 最终 ABS 输出偏移；仅作用于滤波后的连续坐标，不影响内部格子判断。
+COORDINATE_OUTPUT_ROW_OFFSET = -0.02
+COORDINATE_OUTPUT_COL_OFFSET = -0.07
+
+# --- ABS 坐标 SD 卡日志 ---
+# 仅正式 TRACKING 阶段抽样记录，并批量写卡，避免影响地图识别速度。
+ENABLE_ABS_SD_LOG = True
+ABS_SD_LOG_FILE = "/sd/abs_position.csv"
+ABS_SD_LOG_EVERY = 5
+ABS_SD_LOG_FLUSH_RECORDS = 12
+ABS_SD_LOG_MAX_BYTES = 5 * 1024 * 1024
+ABS_SD_LOG_TRACKING_ONLY = True
+
+# --- 启动状态选择 ---
+# 可选值: "FIND_MAP"（地图识别模式）或 "TRACKING"（循迹/定位模式）。
+# 此参数与文件名无关；设为 TRACKING 时，需要固定坐标模式有效，或存在有效地图角点。
+START_MODE = "FIND_MAP"
 
 # ============================================================================================
 # 调参配置区 (集中放置, 调试改这里)
@@ -108,7 +148,7 @@ ENABLE_BLUE_OUTER_QUAD_OUTLINE = False # 绘制蓝色外推外框 (青)。调试
 BLUE_OUTER_QUAD_OUTLINE_COLOR = (0, 255, 255)
 ENABLE_CAR_BLOB_OUTLINE = False    # 绘制小车色块外接矩形 (白)。调试: 看白框验证小车定位
 CAR_BLOB_OUTLINE_COLOR = (255, 0, 0)
-ENABLE_CAR_RAW_BLOB_OUTLINE = False  # 单独绘制小车蓝/绿原始色块轮廓 (蓝框/绿框)。调试: 诊断配对失败/色块漏检
+ENABLE_CAR_RAW_BLOB_OUTLINE = 0  # 单独绘制小车蓝/绿原始色块轮廓 (蓝框/绿框)。调试: 诊断配对失败/色块漏检
 CAR_GREEN_BLOB_COLOR = (255, 255, 0)    # 绿色色块轮廓颜色 (绿)
 CAR_BLUE_BLOB_COLOR = (0, 0, 0)     # 蓝色色块轮廓颜色 (蓝)
 CAR_FALLBACK_BLOB_COLOR = (255, 0, 0)   # 实际使用备用阈值时的色块轮廓颜色 (红)
@@ -507,6 +547,388 @@ CAR_DIAG_OFFSET_RATIO = 0.30
 ENABLE_ABS_MEASUREMENT = True
 ABS_MEASUREMENT_MIN_CONFIDENCE = 0.30
 
+# --- REACHABLE_QUAD 模式的8点小车标定 ---
+# 每项为 (row, col, pixel_x, pixel_y)。前四项仍按左上、右上、右下、左下排列，
+# 用于搜索 ROI、边界容差和旧算法回退；后四项用于校正地图中部的局部误差。
+CAR_CALIBRATION_DEFAULT_POINTS = [
+    (2.0, 2.0, 53.5, 45.75),
+    (2.0, 15.0, 278.25, 45.25),
+    (11.0, 15.0, 276.5, 192.0),
+    (11.0, 2.0, 56.0, 193.0),
+    (5.0, 7.0, 139.75, 94.5),
+    (5.0, 10.0, 193.0, 94.5),
+    (8.0, 10.0, 193.0, 143.75),
+    (8.0, 7.0, 140.0, 144.0),
+]
+CAR_CALIBRATION_EXPECTED_COORDS = (
+    (2.0, 2.0), (2.0, 15.0), (11.0, 15.0), (11.0, 2.0),
+    (5.0, 7.0), (5.0, 10.0), (8.0, 10.0), (8.0, 7.0),
+)
+# 外环四块各拆两个三角形，中部再拆两个；10片完整覆盖可达区域。
+CAR_CALIBRATION_TRIANGLES = (
+    (0, 1, 5), (0, 5, 4),
+    (1, 2, 6), (1, 6, 5),
+    (3, 7, 6), (3, 6, 2),
+    (0, 4, 7), (0, 7, 3),
+    (4, 5, 6), (4, 6, 7),
+)
+
+CAR_CALIBRATION_POINTS = list(CAR_CALIBRATION_DEFAULT_POINTS)
+CAR_REACHABLE_QUAD = [
+    (point[2], point[3]) for point in CAR_CALIBRATION_POINTS[:4]
+]
+CAR_REACHABLE_MAP_QUAD = [
+    (2.0, 2.0),    # (col, row)，对应左上
+    (15.0, 2.0),   # 对应右上
+    (15.0, 11.0),  # 对应右下
+    (2.0, 11.0),   # 对应左下
+]
+
+CAR_REACHABLE_ROI_PAD = 12  # 极限格中心向外扩展，避免车体色块被 ROI 裁掉
+
+def validate_reachable_quad(quad):
+    """检查四点是否构成按左上、右上、右下、左下排列的有效凸四边形。"""
+    if not quad or len(quad) != 4:
+        return False
+    try:
+        points = [(float(p[0]), float(p[1])) for p in quad]
+    except Exception:
+        return False
+
+    cross_values = []
+    for i in range(4):
+        ax, ay = points[i]
+        bx, by = points[(i + 1) % 4]
+        cx, cy = points[(i + 2) % 4]
+        cross_values.append((bx - ax) * (cy - by) - (by - ay) * (cx - bx))
+
+    if any(abs(value) < 1e-6 for value in cross_values):
+        return False
+    all_positive = all(value > 0 for value in cross_values)
+    all_negative = all(value < 0 for value in cross_values)
+    return all_positive or all_negative
+
+def point_in_convex_quad(point, quad):
+    """判断点是否位于凸四边形内部或边界上。"""
+    px, py = point
+    signs = []
+    for index in range(4):
+        ax, ay = quad[index]
+        bx, by = quad[(index + 1) % 4]
+        cross = (bx - ax) * (py - ay) - (by - ay) * (px - ax)
+        if abs(cross) > 1e-6:
+            signs.append(cross > 0.0)
+    return not signs or all(value == signs[0] for value in signs)
+
+def validate_car_calibration_points(points):
+    """校验8点顺序、外框/内框形状及全部网格三角形。"""
+    if not points or len(points) != 8:
+        return False
+    try:
+        normalized = [tuple(float(value) for value in point) for point in points]
+    except Exception:
+        return False
+
+    for index, point in enumerate(normalized):
+        if len(point) != 4:
+            return False
+        expected_row, expected_col = CAR_CALIBRATION_EXPECTED_COORDS[index]
+        if (abs(point[0] - expected_row) > 1e-6 or
+                abs(point[1] - expected_col) > 1e-6):
+            return False
+
+    pixel_points = [(point[2], point[3]) for point in normalized]
+    outer_quad = pixel_points[:4]
+    inner_quad = pixel_points[4:]
+    if (not validate_reachable_quad(outer_quad) or
+            not validate_reachable_quad(inner_quad)):
+        return False
+    for point in inner_quad:
+        if not point_in_convex_quad(point, outer_quad):
+            return False
+
+    for ia, ib, ic in CAR_CALIBRATION_TRIANGLES:
+        ax, ay = pixel_points[ia]
+        bx, by = pixel_points[ib]
+        cx, cy = pixel_points[ic]
+        area_twice = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+        if abs(area_twice) < 1e-6:
+            return False
+    return True
+
+def load_car_calibration_points_from_file(path=CAR_CALIBRATION_FILE):
+    """读取 row,col,cx,cy 格式的8点标定文件，并按固定坐标顺序整理。"""
+    try:
+        with open(path, "r") as calibration_file:
+            content = calibration_file.read()
+    except Exception as e:
+        log_event("CAR_CAL", "No calibration file at %s (%s)" % (path, str(e)))
+        return None
+
+    points_by_coord = {}
+    for raw_line in content.split("\n"):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(",")
+        if len(parts) != 4:
+            return None
+        try:
+            row = float(parts[0].strip())
+            col = float(parts[1].strip())
+            pixel_x = float(parts[2].strip())
+            pixel_y = float(parts[3].strip())
+        except Exception:
+            return None
+
+        matched_coord = None
+        for expected_row, expected_col in CAR_CALIBRATION_EXPECTED_COORDS:
+            if (abs(row - expected_row) <= 1e-6 and
+                    abs(col - expected_col) <= 1e-6):
+                matched_coord = (expected_row, expected_col)
+                break
+        if matched_coord is None or matched_coord in points_by_coord:
+            return None
+        points_by_coord[matched_coord] = (
+            matched_coord[0], matched_coord[1], pixel_x, pixel_y)
+
+    if len(points_by_coord) != len(CAR_CALIBRATION_EXPECTED_COORDS):
+        return None
+    ordered_points = [
+        points_by_coord[coord] for coord in CAR_CALIBRATION_EXPECTED_COORDS
+    ]
+    if not validate_car_calibration_points(ordered_points):
+        return None
+    return ordered_points
+
+def apply_car_calibration_points(points):
+    """替换运行时8点标定，并同步刷新外框和旧单应性缓存。"""
+    global CAR_CALIBRATION_POINTS, CAR_REACHABLE_QUAD
+    global CAR_REACHABLE_QUAD_VALID, _car_reachable_homography
+    if not validate_car_calibration_points(points):
+        return False
+    CAR_CALIBRATION_POINTS = [tuple(point) for point in points]
+    CAR_REACHABLE_QUAD = [
+        (point[2], point[3]) for point in CAR_CALIBRATION_POINTS[:4]
+    ]
+    CAR_REACHABLE_QUAD_VALID = validate_reachable_quad(CAR_REACHABLE_QUAD)
+    _car_reachable_homography = None
+    return CAR_REACHABLE_QUAD_VALID
+
+CAR_REACHABLE_QUAD_VALID = (
+    validate_car_calibration_points(CAR_CALIBRATION_POINTS) and
+    validate_reachable_quad(CAR_REACHABLE_QUAD)
+)
+
+_car_reachable_homography = None
+
+def solve_homography(src_points, dst_points):
+    """用四组对应点求 3x3 单应性矩阵，返回 8 个自由参数加末项 1。"""
+    if (not src_points or not dst_points or
+            len(src_points) != 4 or len(dst_points) != 4):
+        return None
+
+    matrix = []
+    for index in range(4):
+        sx, sy = src_points[index]
+        dx, dy = dst_points[index]
+        matrix.append([
+            sx, sy, 1.0, 0.0, 0.0, 0.0, -dx * sx, -dx * sy, dx
+        ])
+        matrix.append([
+            0.0, 0.0, 0.0, sx, sy, 1.0, -dy * sx, -dy * sy, dy
+        ])
+
+    # 高斯消元并选主元，避免某一列较小时数值不稳定。
+    size = 8
+    for column in range(size):
+        pivot = column
+        pivot_abs = abs(matrix[pivot][column])
+        for row in range(column + 1, size):
+            value_abs = abs(matrix[row][column])
+            if value_abs > pivot_abs:
+                pivot = row
+                pivot_abs = value_abs
+        if pivot_abs < 1e-9:
+            return None
+
+        if pivot != column:
+            matrix[column], matrix[pivot] = matrix[pivot], matrix[column]
+
+        divisor = matrix[column][column]
+        for j in range(column, size + 1):
+            matrix[column][j] /= divisor
+
+        for row in range(size):
+            if row == column:
+                continue
+            factor = matrix[row][column]
+            if abs(factor) < 1e-12:
+                continue
+            for j in range(column, size + 1):
+                matrix[row][j] -= factor * matrix[column][j]
+
+    return [matrix[index][size] for index in range(size)] + [1.0]
+
+def apply_homography(homography, px, py):
+    """把像素点映射到目标坐标，返回 (col, row)。"""
+    if not homography or len(homography) != 9:
+        return None
+    denominator = (
+        homography[6] * px + homography[7] * py + homography[8]
+    )
+    if abs(denominator) < 1e-9:
+        return None
+
+    mapped_col = (
+        homography[0] * px + homography[1] * py + homography[2]
+    ) / denominator
+    mapped_row = (
+        homography[3] * px + homography[4] * py + homography[5]
+    ) / denominator
+    return (mapped_col, mapped_row)
+
+def get_car_reachable_homography():
+    """惰性计算并缓存四个极限位置到完整地图格心坐标的透视矩阵。"""
+    global _car_reachable_homography
+    if _car_reachable_homography is not None:
+        return _car_reachable_homography
+    if not CAR_REACHABLE_QUAD_VALID:
+        return None
+
+    _car_reachable_homography = solve_homography(
+        CAR_REACHABLE_QUAD, CAR_REACHABLE_MAP_QUAD)
+    return _car_reachable_homography
+
+def triangle_barycentric_weights(px, py, point_a, point_b, point_c):
+    """返回像素点在三角形中的三个重心权重；退化三角形返回 None。"""
+    ax, ay = point_a
+    bx, by = point_b
+    cx, cy = point_c
+    denominator = ((by - cy) * (ax - cx) +
+                   (cx - bx) * (ay - cy))
+    if abs(denominator) < 1e-9:
+        return None
+
+    weight_a = ((by - cy) * (px - cx) +
+                (cx - bx) * (py - cy)) / denominator
+    weight_b = ((cy - ay) * (px - cx) +
+                (ax - cx) * (py - cy)) / denominator
+    weight_c = 1.0 - weight_a - weight_b
+    return (weight_a, weight_b, weight_c)
+
+def map_car_with_triangle_affine(px, py):
+    """将四边形分成两个三角形，选择最接近点所在区域的一片做仿射映射。"""
+    triangle_indices = ((0, 1, 2), (0, 2, 3))
+    best_result = None
+    best_outside_penalty = None
+
+    for indices in triangle_indices:
+        ia, ib, ic = indices
+        weights = triangle_barycentric_weights(
+            px, py,
+            CAR_REACHABLE_QUAD[ia],
+            CAR_REACHABLE_QUAD[ib],
+            CAR_REACHABLE_QUAD[ic]
+        )
+        if weights is None:
+            continue
+
+        # 三个权重都在 0~1 时点位于三角形内；超出时选择负权重总量更小的一片。
+        outside_penalty = 0.0
+        for weight in weights:
+            if weight < 0.0:
+                outside_penalty += -weight
+
+        dst_a = CAR_REACHABLE_MAP_QUAD[ia]
+        dst_b = CAR_REACHABLE_MAP_QUAD[ib]
+        dst_c = CAR_REACHABLE_MAP_QUAD[ic]
+        mapped_col = (weights[0] * dst_a[0] +
+                      weights[1] * dst_b[0] +
+                      weights[2] * dst_c[0])
+        mapped_row = (weights[0] * dst_a[1] +
+                      weights[1] * dst_b[1] +
+                      weights[2] * dst_c[1])
+
+        if (best_result is None or
+                outside_penalty < best_outside_penalty):
+            best_result = (mapped_col, mapped_row)
+            best_outside_penalty = outside_penalty
+
+    return best_result
+
+def map_car_with_calibration_mesh(px, py):
+    """使用外置8点组成的10片三角网格，将像素中心映射为 (col, row)。"""
+    if not CAR_REACHABLE_QUAD_VALID:
+        return None
+
+    best_result = None
+    best_outside_penalty = None
+    for ia, ib, ic in CAR_CALIBRATION_TRIANGLES:
+        point_a = CAR_CALIBRATION_POINTS[ia]
+        point_b = CAR_CALIBRATION_POINTS[ib]
+        point_c = CAR_CALIBRATION_POINTS[ic]
+        weights = triangle_barycentric_weights(
+            px, py,
+            (point_a[2], point_a[3]),
+            (point_b[2], point_b[3]),
+            (point_c[2], point_c[3])
+        )
+        if weights is None:
+            continue
+
+        outside_penalty = 0.0
+        for weight in weights:
+            if weight < 0.0:
+                outside_penalty += -weight
+
+        mapped_row = (weights[0] * point_a[0] +
+                      weights[1] * point_b[0] +
+                      weights[2] * point_c[0])
+        mapped_col = (weights[0] * point_a[1] +
+                      weights[1] * point_b[1] +
+                      weights[2] * point_c[1])
+        result = (mapped_col, mapped_row)
+
+        # 内部点命中第一片有效三角形后即可返回；共享边上的相邻片结果一致。
+        if outside_penalty <= 1e-7:
+            return result
+        if (best_result is None or
+                outside_penalty < best_outside_penalty):
+            best_result = result
+            best_outside_penalty = outside_penalty
+
+    # 轻微越界时交给现有范围容差继续判断；明显越界仍会触发 ABS 保护。
+    return best_result
+
+def get_car_tracking_roi(img, map_corners):
+    """根据坐标模式返回小车搜索 ROI；固定四点模式不依赖 map_corners。"""
+    use_reachable_quad = (
+        CAR_COORDINATE_MODE == "REACHABLE_QUAD" and
+        CAR_REACHABLE_QUAD_VALID
+    )
+    source_quad = CAR_REACHABLE_QUAD if use_reachable_quad else map_corners
+    if not source_quad or len(source_quad) != 4:
+        return None
+
+    xs = [int(point[0]) for point in source_quad]
+    ys = [int(point[1]) for point in source_quad]
+    x_min = min(xs)
+    y_min = min(ys)
+    x_max = max(xs)
+    y_max = max(ys)
+
+    pad = CAR_REACHABLE_ROI_PAD if use_reachable_quad else 0
+    roi_x = max(0, x_min - pad)
+    roi_y = max(0, y_min - pad)
+    roi_x2 = min(img.width(), x_max + pad)
+    roi_y2 = min(img.height(), y_max + pad)
+    roi_w = roi_x2 - roi_x
+    roi_h = roi_y2 - roi_y
+    if roi_w <= 0 or roi_h <= 0:
+        return None
+    return (roi_x, roi_y, roi_w, roi_h)
+
 def find_grid_centers(corners, rows=RawGrid_rows, cols=RawGrid_cols):
     """
     根据四个角点和行列数，计算每个格子的中心坐标
@@ -602,7 +1024,7 @@ def bilinear_map_point(corners, u, v):
     mapped_y = top_y + (bottom_y - top_y) * v
     return (mapped_x, mapped_y)
 
-def invert_bilinear_uv(corners, px, py):
+def invert_bilinear_uv(corners, px, py, clamp_result=True):
     """
     将图像点反解到 find_grid_centers() 使用的归一化坐标系。
     使用牛顿迭代，失败时返回 None。
@@ -631,8 +1053,11 @@ def invert_bilinear_uv(corners, px, py):
     cy = y1 - y2 + y3 - y4
 
     # 用包围盒归一化结果作为初值，足够接近时迭代很快收敛。
-    u = clamp01((px - x_min) / float(w))
-    v = clamp01((py - y_min) / float(h))
+    u = (px - x_min) / float(w)
+    v = (py - y_min) / float(h)
+    if clamp_result:
+        u = clamp01(u)
+        v = clamp01(v)
 
     for _ in range(8):
         mapped_x, mapped_y = bilinear_map_point(corners, u, v)
@@ -640,7 +1065,9 @@ def invert_bilinear_uv(corners, px, py):
         err_y = mapped_y - py
 
         if err_x * err_x + err_y * err_y < 0.25:
-            return (clamp01(u), clamp01(v))
+            if clamp_result:
+                return (clamp01(u), clamp01(v))
+            return (u, v)
 
         dx_du = ax + cx * v
         dy_du = ay + cy * v
@@ -654,15 +1081,20 @@ def invert_bilinear_uv(corners, px, py):
         du = (err_x * dy_dv - err_y * dx_dv) / det
         dv = (dx_du * err_y - dy_du * err_x) / det
 
-        u = clamp01(u - du)
-        v = clamp01(v - dv)
+        u = u - du
+        v = v - dv
+        if clamp_result:
+            u = clamp01(u)
+            v = clamp01(v)
 
     mapped_x, mapped_y = bilinear_map_point(corners, u, v)
     err_x = mapped_x - px
     err_y = mapped_y - py
     if err_x * err_x + err_y * err_y > 4.0:
         return None
-    return (clamp01(u), clamp01(v))
+    if clamp_result:
+        return (clamp01(u), clamp01(v))
+    return (u, v)
 
 def point_to_center_grid_coords(px, py, corners, rows=RawGrid_rows, cols=RawGrid_cols):
     """
@@ -695,6 +1127,63 @@ def measure_car_global_center(best_blob_cx, best_blob_cy, map_corners):
     car_center_row, car_center_col = center
     return (car_center_row, car_center_col)
 
+def measure_car_center_from_reachable_quad(best_blob_cx, best_blob_cy):
+    """
+    根据所选标定算法，反算小车在完整地图中的连续 ABS 坐标。
+
+    CALIBRATION_MESH 使用外置8点分成10个三角形；旧算法继续使用外部四点。
+    返回值保持现有 ABS 的一基格心语义，可继续交给滤波、离散格索引和
+    UART 输出逻辑使用。
+    """
+    if CAR_COORDINATE_TRANSFORM in (
+            "CALIBRATION_MESH", "TRIANGLE_AFFINE", "HOMOGRAPHY"):
+        if CAR_COORDINATE_TRANSFORM == "CALIBRATION_MESH":
+            mapped = map_car_with_calibration_mesh(
+                best_blob_cx, best_blob_cy)
+        elif CAR_COORDINATE_TRANSFORM == "TRIANGLE_AFFINE":
+            mapped = map_car_with_triangle_affine(
+                best_blob_cx, best_blob_cy)
+        else:
+            homography = get_car_reachable_homography()
+            mapped = apply_homography(
+                homography, best_blob_cx, best_blob_cy)
+        if mapped is None:
+            return None
+        car_center_col, car_center_row = mapped
+
+        # 与双线性分支统一使用“整个可达跨度的比例”作为容差，而不是 0.05 个格子。
+        row_min = 2.0
+        row_max = RawGrid_rows - 1.0
+        col_min = 2.0
+        col_max = RawGrid_cols - 1.0
+        row_margin = (row_max - row_min) * CAR_REACHABLE_OUTSIDE_MARGIN_RATIO
+        col_margin = (col_max - col_min) * CAR_REACHABLE_OUTSIDE_MARGIN_RATIO
+        if (car_center_row < row_min - row_margin or
+                car_center_row > row_max + row_margin or
+                car_center_col < col_min - col_margin or
+                car_center_col > col_max + col_margin):
+            return None
+        # 容差内视为边缘测量抖动，夹回有效坐标，避免产生不必要的 ABS 断流。
+        car_center_row = max(row_min, min(row_max, car_center_row))
+        car_center_col = max(col_min, min(col_max, car_center_col))
+        return (car_center_row, car_center_col)
+
+    # BILINEAR：保留原双线性算法，方便现场对比两种变换结果。
+    uv = invert_bilinear_uv(
+        CAR_REACHABLE_QUAD, best_blob_cx, best_blob_cy, clamp_result=False)
+    if uv is None:
+        return None
+
+    u, v = uv
+    margin = CAR_REACHABLE_OUTSIDE_MARGIN_RATIO
+    if u < -margin or u > 1.0 + margin or v < -margin or v > 1.0 + margin:
+        return None
+    u = clamp01(u)
+    v = clamp01(v)
+    car_center_row = 2.0 + v * (RawGrid_rows - 3)
+    car_center_col = 2.0 + u * (RawGrid_cols - 3)
+    return (car_center_row, car_center_col)
+
 def estimate_global_measurement_confidence(car_blob_rect, map_corners, car_center_row, car_center_col):
     conf = 1.0
     if not car_blob_rect:
@@ -707,13 +1196,25 @@ def estimate_global_measurement_confidence(car_blob_rect, map_corners, car_cente
         conf *= 0.5
     return conf
 
+def round_coordinate_for_output(value):
+    """按 COORDINATE_DECIMAL_PLACES 做非负坐标的传统四舍五入。"""
+    scale = 10 ** COORDINATE_DECIMAL_PLACES
+    return math.floor(value * scale + 0.5) / float(scale)
+
+def format_coordinate_for_output(value):
+    """按 COORDINATE_DECIMAL_PLACES 格式化坐标文本。"""
+    format_spec = "%%.%df" % COORDINATE_DECIMAL_PLACES
+    return format_spec % value
+
 def maybe_log_abs_measurement(last_abs_log_msg, last_abs_log_tick_ms,
                               car_center_row, car_center_col,
                               car_final_row, car_final_col, abs_conf):
     if not ENABLE_ABS_LOG:
         return last_abs_log_msg, last_abs_log_tick_ms
-    abs_log_msg = "row=%.2f col=%.2f conf=%.2f car=(%d,%d)" % (
-        car_center_row, car_center_col, abs_conf, car_final_row, car_final_col
+    abs_log_msg = "row=%s col=%s conf=%.2f car=(%d,%d)" % (
+        format_coordinate_for_output(car_center_row),
+        format_coordinate_for_output(car_center_col),
+        abs_conf, car_final_row, car_final_col
     )
     now_tick_ms = time.ticks_ms()
     if (abs_log_msg != last_abs_log_msg or
@@ -737,8 +1238,57 @@ def calc_crc8(data_str):
     return crc
 
 def build_abs_output(car_center_row, car_center_col):
-    body = "ABS:%.2f,%.2f" % (car_center_row, car_center_col)
+    body = "ABS:%s,%s" % (
+        format_coordinate_for_output(car_center_row),
+        format_coordinate_for_output(car_center_col)
+    )
     return "%s;CRC:%02X\n" % (body, calc_crc8(body))
+
+_abs_sd_log_buffer = []
+_abs_sd_log_stopped = False
+
+def maybe_log_abs_position_to_sd(frame_count, car_center_row, car_center_col):
+    """抽样缓存 ABS 坐标并批量写入 SD；任何文件错误都不影响视觉主流程。"""
+    global _abs_sd_log_buffer, _abs_sd_log_stopped
+    if (not ENABLE_ABS_SD_LOG or _abs_sd_log_stopped or
+            ABS_SD_LOG_EVERY <= 0 or
+            frame_count % ABS_SD_LOG_EVERY != 0):
+        return
+
+    line = "%d,%d,%s,%s\n" % (
+        time.ticks_ms(),
+        frame_count,
+        format_coordinate_for_output(car_center_row),
+        format_coordinate_for_output(car_center_col)
+    )
+    _abs_sd_log_buffer.append(line)
+    if len(_abs_sd_log_buffer) < ABS_SD_LOG_FLUSH_RECORDS:
+        return
+
+    try:
+        file_exists = True
+        file_size = 0
+        try:
+            file_size = os.stat(ABS_SD_LOG_FILE)[6]
+        except Exception:
+            file_exists = False
+
+        if ABS_SD_LOG_MAX_BYTES > 0 and file_size >= ABS_SD_LOG_MAX_BYTES:
+            _abs_sd_log_buffer = []
+            _abs_sd_log_stopped = True
+            log_event("SDLOG", "ABS log reached size limit; logging stopped.")
+            return
+
+        with open(ABS_SD_LOG_FILE, "a") as log_file:
+            if not file_exists:
+                log_file.write("ticks_ms,frame,row,col\n")
+            log_file.write("".join(_abs_sd_log_buffer))
+        _abs_sd_log_buffer = []
+    except Exception as e:
+        # 防止 SD 缺失、写保护或空间不足导致 ABS 主流程异常和断流。
+        _abs_sd_log_buffer = []
+        _abs_sd_log_stopped = True
+        log_event("SDLOG", "ABS log write failed: %s" % str(e))
 
 def reset_abs_coordinate_filter():
     global last_abs_raw_row, last_abs_raw_col
@@ -758,9 +1308,10 @@ def filter_abs_coordinates(current_row, current_col):
     last_abs_raw_row = current_row
     last_abs_raw_col = current_col
 
-    # 坐标恒为非负值，使用传统四舍五入并保留两位小数。
-    filtered_row = math.floor(filtered_row * 100.0 + 0.5) / 100.0
-    filtered_col = math.floor(filtered_col * 100.0 + 0.5) / 100.0
+    filtered_row += COORDINATE_OUTPUT_ROW_OFFSET
+    filtered_col += COORDINATE_OUTPUT_COL_OFFSET
+    filtered_row = round_coordinate_for_output(filtered_row)
+    filtered_col = round_coordinate_for_output(filtered_col)
     return (filtered_row, filtered_col)
 
 def center_coords_to_grid_index(center_row, center_col, rows=RawGrid_rows, cols=RawGrid_cols):
@@ -899,12 +1450,19 @@ class VirtualCarBlob:
 
 def build_virtual_car_blob(blue_blob, green_blob):
     """将一对蓝/绿候选合成为一个小车候选。"""
-    car_cx = (blue_blob.cx() + green_blob.cx()) // 2
-    car_cy = (blue_blob.cy() + green_blob.cy()) // 2
     car_x = min(blue_blob.x(), green_blob.x())
     car_y = min(blue_blob.y(), green_blob.y())
     car_w = max(blue_blob.x() + blue_blob.w(), green_blob.x() + green_blob.w()) - car_x
     car_h = max(blue_blob.y() + blue_blob.h(), green_blob.y() + green_blob.h()) - car_y
+
+    if CAR_REFERENCE_POINT_MODE == "BBOX_CENTER":
+        # 蓝绿标记面积不对称时，颜色中心平均值会偏向某一侧；合并框中心更接近车体几何中心。
+        car_cx = car_x + car_w / 2.0
+        car_cy = car_y + car_h / 2.0
+    else:
+        # 兼容旧算法：蓝色和绿色 blob 中心的平均值。
+        car_cx = (blue_blob.cx() + green_blob.cx()) / 2.0
+        car_cy = (blue_blob.cy() + green_blob.cy()) / 2.0
     return VirtualCarBlob(car_cx, car_cy, car_x, car_y, car_w, car_h)
 
 def find_best_virtual_car_blob(blue_blobs, green_blobs, pairing_mult=CAR_PAIRING_MULT_DEFAULT):
@@ -1072,7 +1630,11 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
     if car_blue_fallback_out is not None:
         car_blue_fallback_out[0] = False
 
-    if not map_corners:
+    use_reachable_quad = (
+        CAR_COORDINATE_MODE == "REACHABLE_QUAD" and
+        CAR_REACHABLE_QUAD_VALID
+    )
+    if not map_corners and not use_reachable_quad:
         reset_abs_coordinate_filter()
         log_event("WARN", "Map corners missing.")
         push_abs_diag(ABS_DIAG_MAP_MISSING, abs_diag)
@@ -1086,16 +1648,10 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
                 last_abs_log_msg, last_abs_log_tick_ms,
                 last_car_status_flags, last_car_status_tick_ms)
 
-    xs = [c[0] for c in map_corners]
-    ys = [c[1] for c in map_corners]
-    x_min, x_max = min(xs), max(xs)
-    y_min, y_max = min(ys), max(ys)
-    w = int(x_max - x_min)
-    h = int(y_max - y_min)
-
-    if w <= 0 or h <= 0:
+    roi = get_car_tracking_roi(img, map_corners)
+    if not roi:
         reset_abs_coordinate_filter()
-        log_event("WARN", "Invalid map dimensions.")
+        log_event("WARN", "Invalid car tracking ROI or calibration points.")
         push_abs_diag(ABS_DIAG_DIM_INVALID, abs_diag)
         # 2026-06-02 补: 失败路径也发 CSTAT, period_ms=100 (同 map_corners missing 注释)。
         last_car_status_flags, last_car_status_tick_ms = report_abs_failure(
@@ -1105,7 +1661,9 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
                 last_abs_log_msg, last_abs_log_tick_ms,
                 last_car_status_flags, last_car_status_tick_ms)
 
-    roi = (max(0, int(x_min)), max(0, int(y_min)), w, h)
+    x_min, y_min, w, h = roi
+    x_max = x_min + w
+    y_max = y_min + h
 
     # 滑动窗口 ROI: TRACKING 下用上一帧小车像素位置算局部窗口, 缩小 find_blobs 扫描区。
     # 仅 allow_check_reply=True (TRACKING) 启用; FIND_MAP (allow_check_reply=False) 用全图 roi。
@@ -1182,10 +1740,18 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
     best_blob_cx = best_blob.cx()
     best_blob_cy = best_blob.cy()
     best_blob_rect = best_blob.rect()
+    if ENABLE_CAR_CENTER_PRINT:
+        print("[CAR_CENTER] cx=%.2f, cy=%.2f" % (best_blob_cx, best_blob_cy))
     if car_blob_rect_out is not None:
         car_blob_rect_out[0] = best_blob_rect
 
-    measured_center = measure_car_global_center(best_blob_cx, best_blob_cy, map_corners)
+    # 坐标算法仅由 CAR_COORDINATE_MODE 决定，与脚本是否命名为 main.py 无关。
+    if CAR_COORDINATE_MODE == "REACHABLE_QUAD" and CAR_REACHABLE_QUAD_VALID:
+        measured_center = measure_car_center_from_reachable_quad(
+            best_blob_cx, best_blob_cy)
+    else:
+        measured_center = measure_car_global_center(
+            best_blob_cx, best_blob_cy, map_corners)
     if not measured_center:
         reset_abs_coordinate_filter()
         push_abs_diag(ABS_DIAG_UV_FAIL, abs_diag)
@@ -1253,8 +1819,11 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
     last_car_status_flags, last_car_status_tick_ms = maybe_send_car_status(
         last_car_status_flags, last_car_status_tick_ms, CAR_STATUS_FOUND, car_status_diag)
 
+    confidence_corners = (
+        CAR_REACHABLE_QUAD if use_reachable_quad else map_corners
+    )
     abs_conf = estimate_global_measurement_confidence(
-        best_blob_rect, map_corners, car_center_row, car_center_col)
+        best_blob_rect, confidence_corners, car_center_row, car_center_col)
     target_tag_row = -1
     target_tag_col = -1
     if active_track_target is not None:
@@ -1297,6 +1866,8 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
         push_abs_diag(ABS_DIAG_NONE, abs_diag)
     if uart_output_str:
         uart.write(uart_output_str)
+        if not ABS_SD_LOG_TRACKING_ONLY or allow_check_reply:
+            maybe_log_abs_position_to_sd(frame_count, output_row, output_col)
         # print(uart_output_str)
         if abs_sent_out is not None:
             abs_sent_out[0] = True
@@ -1904,13 +2475,33 @@ def draw_grid(img, corners, rows=RawGrid_rows, cols=RawGrid_cols):
 if __name__ == "__main__":
     clock = time.clock()
 
+    # 与地图角点缓存一致，只在启动时读取一次外置标定；运行热路径不访问 SD。
+    loaded_car_calibration = load_car_calibration_points_from_file()
+    if (loaded_car_calibration is not None and
+            apply_car_calibration_points(loaded_car_calibration)):
+        log_event("CAR_CAL", "Loaded 8-point calibration from %s" %
+                  CAR_CALIBRATION_FILE)
+    else:
+        log_event("CAR_CAL", "Using built-in 8-point calibration fallback")
+
     # 状态机变量
     STATE_FIND_MAP = 0
     STATE_TRACKING = 1
     FIND_MAP_MODE_NORMAL = 0
     FIND_MAP_MODE_STARTZONE = 1
 
-    current_state = STATE_FIND_MAP
+    # 调试启动状态由 START_MODE 决定，并同步切换该模式的曝光参数。
+    # 正常状态机中的 MAP 确认与 REMAP 仍保留各自的曝光切换逻辑。
+    if (isinstance(START_MODE, str) and
+            START_MODE.upper() == "TRACKING"):
+        current_state = STATE_TRACKING
+        startup_exposure_us = EXPOSURE_US_TRACKING
+    else:
+        current_state = STATE_FIND_MAP
+        startup_exposure_us = EXPOSURE_US_FINDMAP
+    sensor.set_auto_exposure(False, exposure_us=startup_exposure_us)
+    # 曝光切换后等待传感器输出稳定帧，避免首帧仍使用旧曝光。
+    sensor.skip_frames(time=100)
     find_map_mode = FIND_MAP_MODE_NORMAL
 
     # 状态数据

@@ -46,3 +46,2412 @@ remap=6 frame=6034 status=found source=fused_quad corners=30,20;303,21;302,217;3
 remap=3 frame=1872 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,1;1,0;1,-1;1,0
 remap=3 frame=1828 status=found source=fused_quad corners=31,20;303,20;302,216;32,217 delta_from_cache=1,1;1,0;1,-1;1,0
 remap=6 frame=6348 status=found source=fused_quad corners=30,20;303,20;302,216;32,216 delta_from_cache=0,1;1,0;1,-1;1,-1
+remap=3 frame=1805 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;1,0;1,-1;-1,0
+remap=6 frame=6730 status=found source=fused_quad corners=30,20;303,20;302,215;32,217 delta_from_cache=0,-1;1,0;1,-2;-1,0
+remap=3 frame=1775 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;1,0;1,-1;-1,0
+remap=6 frame=6258 status=found source=fused_quad corners=30,20;303,20;302,215;32,217 delta_from_cache=0,-1;1,0;1,-2;-1,0
+remap=3 frame=5250 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;1,0;1,-1;-1,0
+remap=3 frame=3798 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;1,0;1,-1;-1,0
+remap=3 frame=7704 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;1,0;1,-1;-1,0
+remap=3 frame=2436 status=found source=fused_quad corners=31,21;304,20;303,216;32,217 delta_from_cache=1,0;2,0;2,-1;-1,0
+remap=6 frame=7726 status=found source=fused_quad corners=31,21;303,20;302,216;32,218 delta_from_cache=1,0;1,0;1,-1;-1,1
+remap=3 frame=2460 status=found source=fused_quad corners=31,20;303,20;302,216;32,216 delta_from_cache=1,-1;1,0;1,-1;-1,-1
+remap=6 frame=7688 status=found source=fused_quad corners=31,20;303,20;302,216;32,216 delta_from_cache=1,-1;1,0;1,-1;-1,-1
+remap=3 frame=2531 status=found source=fused_quad corners=30,20;303,20;302,215;32,217 delta_from_cache=0,-1;1,0;1,-2;-1,0
+remap=6 frame=7275 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;1,0;1,-1;-1,0
+remap=3 frame=2438 status=found source=fused_quad corners=31,20;303,20;302,216;32,217 delta_from_cache=1,-1;1,0;1,-1;-1,0
+remap=6 frame=6946 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;1,0;1,-1;-1,0
+remap=3 frame=2435 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;1,0;1,-1;-1,0
+remap=6 frame=7895 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;1,0;1,-1;-1,0
+remap=3 frame=2473 status=found source=fused_quad corners=31,20;303,20;302,215;32,217 delta_from_cache=1,-1;1,0;1,-2;-1,0
+remap=6 frame=6902 status=found source=fused_quad corners=31,20;303,20;302,216;32,217 delta_from_cache=1,-1;1,0;1,-1;-1,0
+remap=3 frame=2389 status=found source=fused_quad corners=31,20;303,20;302,216;32,217 delta_from_cache=1,-1;1,0;1,-1;-1,0
+remap=3 frame=1648 status=found source=fused_quad corners=31,20;303,20;302,216;32,217 delta_from_cache=1,-1;1,0;1,-1;-1,0
+remap=6 frame=5387 status=found source=fused_quad corners=31,20;303,20;302,216;32,217 delta_from_cache=1,-1;1,0;1,-1;-1,0
+remap=3 frame=4911 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;1,0;1,-1;-1,0
+remap=6 frame=7951 status=found source=fused_quad corners=30,19;303,20;302,216;32,217 delta_from_cache=0,-2;1,0;1,-1;-1,0
+remap=3 frame=2808 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;1,0;1,-1;-1,0
+remap=6 frame=6412 status=found source=fused_quad corners=30,20;303,20;302,216;32,218 delta_from_cache=0,-1;1,0;1,-1;-1,1
+remap=3 frame=2632 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;1,0;1,-1;-1,0
+remap=6 frame=6074 status=found source=fused_quad corners=30,20;303,20;302,216;32,218 delta_from_cache=0,-1;1,0;1,-1;-1,1
+remap=3 frame=2249 status=found source=fused_quad corners=30,20;303,20;302,216;32,216 delta_from_cache=0,-1;1,0;1,-1;-1,-1
+remap=6 frame=5614 status=found source=fused_quad corners=30,20;303,20;302,216;32,216 delta_from_cache=0,-1;1,0;1,-1;-1,-1
+remap=3 frame=2171 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;1,0;1,-1;-1,0
+remap=6 frame=5065 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;1,0;1,-1;-1,0
+remap=3 frame=1469 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;1,0;1,-1;-1,0
+remap=6 frame=4905 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;1,0;1,-1;-1,0
+remap=3 frame=2041 status=found source=fused_quad corners=30,20;303,20;302,216;32,218 delta_from_cache=0,-1;1,0;1,-1;-1,1
+remap=3 frame=2016 status=found source=fused_quad corners=31,19;303,20;302,216;32,216 delta_from_cache=1,-2;1,0;1,-1;-1,-1
+remap=6 frame=5565 status=found source=fused_quad corners=31,19;303,20;302,216;32,217 delta_from_cache=1,-2;1,0;1,-1;-1,0
+remap=3 frame=1441 status=found source=fused_quad corners=30,20;303,19;302,215;32,217 delta_from_cache=0,-1;1,-1;1,-2;-1,0
+remap=3 frame=1454 status=found source=fused_quad corners=30,20;303,19;302,215;32,217 delta_from_cache=0,-1;1,-1;1,-2;-1,0
+remap=3 frame=1405 status=found source=fused_quad corners=30,20;303,21;302,217;32,217 delta_from_cache=0,-1;0,0;1,0;-1,0
+remap=3 frame=1429 status=found source=fused_quad corners=31,20;303,21;302,217;32,217 delta_from_cache=1,-1;0,0;1,0;-1,0
+remap=6 frame=3936 status=found source=fused_quad corners=30,20;303,21;302,217;32,217 delta_from_cache=0,-1;0,0;1,0;-1,0
+remap=3 frame=90 status=found source=blue_quad corners=59,141;182,141;182,230;59,230 delta_from_cache=29,120;-121,120;-119,13;26,13
+remap=6 frame=117 status=found source=blue_quad corners=59,142;178,142;178,233;59,233 delta_from_cache=29,121;-125,121;-123,16;26,16
+remap=9 frame=126 status=found source=blue_quad corners=60,142;178,142;178,231;60,231 delta_from_cache=30,121;-125,121;-123,14;27,14
+remap=12 frame=145 status=found source=blue_quad corners=59,142;177,142;177,230;59,230 delta_from_cache=29,121;-126,121;-124,13;26,13
+remap=3 frame=1502 status=found source=fused_quad corners=30,20;303,21;302,216;32,217 delta_from_cache=0,-1;0,0;1,-1;-1,0
+remap=6 frame=4630 status=found source=fused_quad corners=30,20;303,21;302,217;32,217 delta_from_cache=0,-1;0,0;1,0;-1,0
+remap=3 frame=1422 status=found source=fused_quad corners=30,20;303,21;302,217;32,217 delta_from_cache=0,-1;0,0;1,0;-1,0
+remap=6 frame=4424 status=found source=fused_quad corners=31,20;303,21;302,216;32,217 delta_from_cache=1,-1;0,0;1,-1;-1,0
+remap=3 frame=1734 status=found source=fused_quad corners=30,20;303,21;302,216;32,217 delta_from_cache=0,-1;0,0;1,-1;-1,0
+remap=6 frame=4866 status=found source=fused_quad corners=30,20;303,21;302,216;32,217 delta_from_cache=0,-1;0,0;1,-1;-1,0
+remap=3 frame=1424 status=found source=fused_quad corners=30,20;303,21;302,217;32,217 delta_from_cache=0,-1;0,0;1,0;-1,0
+remap=6 frame=4631 status=found source=fused_quad corners=30,20;303,21;302,217;32,217 delta_from_cache=0,-1;0,0;1,0;-1,0
+remap=3 frame=1613 status=found source=fused_quad corners=30,20;303,21;302,216;32,217 delta_from_cache=0,-1;0,0;1,-1;-1,0
+remap=6 frame=4278 status=found source=fused_quad corners=30,20;303,21;302,216;32,217 delta_from_cache=0,-1;0,0;1,-1;-1,0
+remap=3 frame=135 status=found source=blue_quad corners=57,141;177,141;177,231;57,231 delta_from_cache=27,120;-126,120;-124,14;24,14
+remap=6 frame=160 status=found source=gray_quad corners=32,41;279,0;210,229;45,134 delta_from_cache=2,20;-24,-21;-91,12;12,-83
+remap=9 frame=177 status=found source=gray_quad corners=32,40;282,0;210,229;43,133 delta_from_cache=2,19;-21,-21;-91,12;10,-84
+remap=12 frame=210 status=found source=blue_quad corners=60,142;178,142;178,232;60,232 delta_from_cache=30,121;-125,121;-123,15;27,15
+remap=15 frame=262 status=found source=blue_quad corners=59,142;177,142;177,230;59,230 delta_from_cache=29,121;-126,121;-124,13;26,13
+remap=3 frame=1234 status=found source=fused_quad corners=31,20;303,21;302,217;32,217 delta_from_cache=1,-1;0,0;1,0;-1,0
+remap=6 frame=3765 status=found source=fused_quad corners=31,20;303,21;302,216;32,217 delta_from_cache=1,-1;0,0;1,-1;-1,0
+remap=3 frame=1289 status=found source=fused_quad corners=31,20;303,21;302,216;32,217 delta_from_cache=1,-1;0,0;1,-1;-1,0
+remap=6 frame=3823 status=found source=fused_quad corners=30,20;303,21;302,216;32,217 delta_from_cache=0,-1;0,0;1,-1;-1,0
+remap=3 frame=1432 status=found source=blue_quad corners=11,0;319,0;319,239;11,239 delta_from_cache=-19,-21;16,-21;18,22;-22,22
+remap=6 frame=3733 status=found source=fused_quad corners=30,20;303,21;302,216;32,217 delta_from_cache=0,-1;0,0;1,-1;-1,0
+remap=3 frame=1200 status=found source=fused_quad corners=31,20;303,21;302,217;32,217 delta_from_cache=1,-1;0,0;1,0;-1,0
+remap=3 frame=1309 status=found source=gray_quad corners=72,36;240,38;249,155;80,180 delta_from_cache=42,15;-63,17;-52,-62;47,-37
+remap=6 frame=1407 status=found source=blue_quad corners=11,0;319,0;319,239;11,239 delta_from_cache=-19,-21;16,-21;18,22;-22,22
+remap=3 frame=1416 status=found source=blue_quad corners=12,0;319,0;319,239;12,239 delta_from_cache=-18,-21;16,-21;18,22;-21,22
+remap=3 frame=1314 status=found source=fused_quad corners=31,21;303,20;302,216;32,218 delta_from_cache=1,0;0,-1;1,-1;-1,1
+remap=3 frame=1251 status=found source=fused_quad corners=31,20;303,20;302,216;32,217 delta_from_cache=1,-1;0,-1;1,-1;-1,0
+remap=6 frame=3596 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;0,-1;1,-1;-1,0
+remap=3 frame=137 status=found source=blue_quad corners=11,0;319,0;319,239;11,239 delta_from_cache=-19,-21;16,-21;18,22;-22,22
+remap=3 frame=1353 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;0,-1;1,-1;-1,0
+remap=3 frame=1434 status=found source=blue_quad corners=11,0;319,0;319,239;11,239 delta_from_cache=-19,-21;16,-21;18,22;-22,22
+remap=6 frame=3722 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;0,-1;1,-1;-1,0
+remap=3 frame=1274 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;0,-1;1,-1;-1,0
+remap=6 frame=3539 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;0,-1;1,-1;-1,0
+remap=3 frame=1356 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;0,-1;1,-1;-1,0
+remap=3 frame=1309 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;0,-1;1,-1;-1,0
+remap=3 frame=1586 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;0,-1;1,-1;-1,0
+remap=3 frame=1553 status=found source=blue_quad corners=11,0;319,0;319,239;11,239 delta_from_cache=-19,-21;16,-21;18,22;-22,22
+remap=6 frame=4588 status=found source=blue_quad corners=11,0;319,0;319,239;11,239 delta_from_cache=-19,-21;16,-21;18,22;-22,22
+remap=3 frame=1573 status=found source=blue_quad corners=11,0;319,0;319,239;11,239 delta_from_cache=-19,-21;16,-21;18,22;-22,22
+remap=3 frame=1595 status=found source=blue_quad corners=11,0;319,0;319,239;11,239 delta_from_cache=-19,-21;16,-21;18,22;-22,22
+remap=6 frame=4555 status=found source=fused_quad corners=30,20;303,20;302,215;32,217 delta_from_cache=0,-1;0,-1;1,-2;-1,0
+remap=3 frame=1836 status=found source=blue_quad corners=11,0;319,0;319,239;11,239 delta_from_cache=-19,-21;16,-21;18,22;-22,22
+remap=6 frame=4828 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-21;18,21;-22,21
+remap=3 frame=1618 status=found source=blue_quad corners=11,0;319,0;319,239;11,239 delta_from_cache=-19,-21;16,-21;18,22;-22,22
+remap=6 frame=4354 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;0,-1;1,-1;-1,0
+remap=3 frame=1557 status=found source=blue_quad corners=11,0;319,0;319,239;11,239 delta_from_cache=-19,-21;16,-21;18,22;-22,22
+remap=3 frame=1625 status=found source=fused_quad corners=30,20;303,20;302,216;32,217 delta_from_cache=0,-1;0,-1;1,-1;-1,0
+remap=3 frame=1630 status=found source=blue_quad corners=11,0;319,0;319,239;11,239 delta_from_cache=-19,-21;16,-21;18,22;-22,22
+remap=6 frame=5610 status=found source=fused_quad corners=30,20;303,21;302,216;32,217 delta_from_cache=0,-1;0,0;1,-1;-1,0
+remap=3 frame=1604 status=found source=blue_quad corners=11,0;319,0;319,239;11,239 delta_from_cache=-19,-21;16,-21;18,22;-22,22
+remap=3 frame=1615 status=found source=blue_quad corners=11,0;319,0;319,239;11,239 delta_from_cache=-19,-21;16,-21;18,22;-22,22
+remap=6 frame=4342 status=found source=blue_quad corners=11,0;319,0;319,239;11,239 delta_from_cache=-19,-21;16,-21;18,22;-22,22
+remap=3 frame=1603 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-21;16,-21;18,21;-23,21
+remap=6 frame=4986 status=found source=fused_quad corners=29,19;302,19;301,216;31,217 delta_from_cache=-1,-2;-1,-2;0,-1;-2,0
+remap=3 frame=1835 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-21;16,-21;18,21;-23,21
+remap=6 frame=5028 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-21;16,-21;18,21;-23,21
+remap=3 frame=2329 status=found source=fused_quad corners=29,21;302,21;301,218;31,218 delta_from_cache=-1,0;-1,0;0,1;-2,1
+remap=3 frame=3209 status=found source=fused_quad corners=20,11;310,11;309,220;21,220 delta_from_cache=-10,-10;7,-10;8,3;-12,3
+remap=3 frame=1956 status=found source=fused_quad corners=29,21;302,21;301,218;31,219 delta_from_cache=-1,0;-1,0;0,1;-2,2
+remap=6 frame=6293 status=found source=fused_quad corners=29,21;302,22;301,217;31,219 delta_from_cache=-1,0;-1,1;0,0;-2,2
+remap=3 frame=221 status=found source=fused_quad corners=29,18;296,10;301,219;30,220 delta_from_cache=-1,-3;-7,-11;0,2;-3,3
+remap=3 frame=205 status=found source=fused_quad corners=29,19;296,10;301,219;30,220 delta_from_cache=-1,-2;-7,-11;0,2;-3,3
+remap=3 frame=2373 status=found source=fused_quad corners=30,20;303,21;302,217;31,217 delta_from_cache=0,-1;0,0;1,0;-2,0
+remap=6 frame=2520 status=found source=blue_quad corners=10,0;319,0;319,239;10,239 delta_from_cache=-20,-21;16,-21;18,22;-23,22
+remap=3 frame=2048 status=found source=blue_quad corners=10,0;319,0;319,239;10,239 delta_from_cache=-20,-21;16,-21;18,22;-23,22
+remap=6 frame=5651 status=found source=fused_quad corners=29,20;303,20;301,217;30,217 delta_from_cache=-1,-1;0,-1;0,0;-3,0
+remap=3 frame=2159 status=found source=fused_quad corners=29,20;303,20;302,217;30,217 delta_from_cache=-1,-1;0,-1;1,0;-3,0
+remap=6 frame=6845 status=found source=fused_quad corners=29,20;303,20;302,217;30,217 delta_from_cache=-1,-1;0,-1;1,0;-3,0
+remap=3 frame=2001 status=found source=fused_quad corners=30,20;303,21;302,217;31,217 delta_from_cache=0,-1;0,0;1,0;-2,0
+remap=6 frame=3172 status=found source=fused_quad corners=30,20;303,20;302,216;31,217 delta_from_cache=0,-1;0,-1;1,-1;-2,0
+remap=3 frame=2089 status=found source=fused_quad corners=30,20;303,20;302,216;31,217 delta_from_cache=0,-1;0,-1;1,-1;-2,0
+remap=6 frame=7163 status=found source=fused_quad corners=30,20;303,21;301,217;31,217 delta_from_cache=0,-1;0,0;0,0;-2,0
+remap=9 frame=8022 status=found source=fused_quad corners=30,20;303,21;302,217;31,217 delta_from_cache=0,-1;0,0;1,0;-2,0
+remap=3 frame=2095 status=found source=fused_quad corners=29,20;303,20;301,217;30,217 delta_from_cache=-1,-1;0,-1;0,0;-3,0
+remap=6 frame=5897 status=found source=gray_quad corners=71,41;241,43;246,156;84,178 delta_from_cache=41,20;-62,22;-55,-61;51,-39
+remap=9 frame=10221 status=found source=blue_quad corners=10,0;319,0;319,239;10,239 delta_from_cache=-20,-21;16,-21;18,22;-23,22
+remap=3 frame=1966 status=found source=fused_quad corners=30,20;303,20;301,217;31,217 delta_from_cache=0,-1;0,-1;0,0;-2,0
+remap=6 frame=2938 status=found source=fused_quad corners=30,20;303,20;302,217;31,217 delta_from_cache=0,-1;0,-1;1,0;-2,0
+remap=9 frame=6372 status=found source=fused_quad corners=29,20;303,21;301,217;30,217 delta_from_cache=-1,-1;0,0;0,0;-3,0
+remap=3 frame=2022 status=found source=fused_quad corners=30,20;303,21;302,216;31,217 delta_from_cache=0,-1;0,0;1,-1;-2,0
+remap=3 frame=2359 status=found source=fused_quad corners=29,20;303,20;302,216;31,217 delta_from_cache=-1,-1;0,-1;1,-1;-2,0
+remap=6 frame=3021 status=found source=fused_quad corners=29,20;303,21;302,217;31,217 delta_from_cache=-1,-1;0,0;1,0;-2,0
+remap=9 frame=6926 status=found source=fused_quad corners=29,19;303,19;301,217;31,217 delta_from_cache=-1,-2;0,-2;0,0;-2,0
+remap=3 frame=2067 status=found source=fused_quad corners=29,19;303,20;301,216;30,217 delta_from_cache=-1,-2;0,-1;0,-1;-3,0
+remap=6 frame=5993 status=found source=blue_quad corners=10,0;319,0;319,239;10,239 delta_from_cache=-20,-21;16,-21;18,22;-23,22
+remap=9 frame=10156 status=found source=fused_quad corners=29,19;303,20;301,216;30,217 delta_from_cache=-1,-2;0,-1;0,-1;-3,0
+remap=3 frame=2343 status=found source=fused_quad corners=29,19;303,20;301,216;30,217 delta_from_cache=-1,-2;0,-1;0,-1;-3,0
+remap=6 frame=6749 status=found source=fused_quad corners=29,19;303,20;301,217;30,217 delta_from_cache=-1,-2;0,-1;0,0;-3,0
+remap=3 frame=2152 status=found source=blue_quad corners=10,0;319,0;319,239;10,239 delta_from_cache=-20,-21;16,-21;18,22;-23,22
+remap=3 frame=2376 status=found source=fused_quad corners=29,20;303,21;301,216;31,217 delta_from_cache=-1,-1;0,0;0,-1;-2,0
+remap=6 frame=2527 status=found source=blue_quad corners=10,0;319,0;319,239;10,239 delta_from_cache=-20,-21;16,-21;18,22;-23,22
+remap=3 frame=2332 status=found source=gray_quad corners=72,39;216,21;235,168;47,138 delta_from_cache=42,18;-87,0;-66,-49;14,-79
+remap=6 frame=2344 status=found source=fused_quad corners=29,20;302,20;301,215;31,217 delta_from_cache=-1,-1;-1,-1;0,-2;-2,0
+remap=3 frame=2020 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-21;16,-21;18,21;-23,21
+remap=6 frame=2031 status=found source=fused_quad corners=20,10;309,10;308,218;21,218 delta_from_cache=-10,-11;6,-11;7,1;-12,1
+remap=3 frame=2290 status=found source=blue_quad corners=10,0;319,0;319,239;10,239 delta_from_cache=-20,-21;16,-21;18,22;-23,22
+remap=3 frame=2325 status=found source=blue_quad corners=10,0;319,0;319,239;10,239 delta_from_cache=-20,-21;16,-21;18,22;-23,22
+remap=6 frame=6297 status=found source=fused_quad corners=29,19;302,19;301,216;31,217 delta_from_cache=-1,-2;-1,-2;0,-1;-2,0
+remap=9 frame=9882 status=found source=blue_quad corners=10,0;319,0;319,239;10,239 delta_from_cache=-20,-21;16,-21;18,22;-23,22
+remap=3 frame=2059 status=found source=blue_quad corners=10,0;319,0;319,226;10,226 delta_from_cache=-20,-21;16,-21;18,9;-23,9
+remap=6 frame=5941 status=found source=fused_quad corners=20,10;309,10;308,218;21,219 delta_from_cache=-10,-11;6,-11;7,1;-12,2
+remap=9 frame=10090 status=found source=fused_quad corners=29,19;302,19;300,215;31,217 delta_from_cache=-1,-2;-1,-2;-1,-2;-2,0
+remap=3 frame=2035 status=found source=fused_quad corners=29,20;302,20;300,216;31,217 delta_from_cache=-1,-1;-1,-1;-1,-1;-2,0
+remap=6 frame=5376 status=found source=blue_quad corners=10,0;319,0;319,233;10,233 delta_from_cache=-20,-21;16,-21;18,16;-23,16
+remap=3 frame=2038 status=found source=fused_quad corners=29,19;303,20;302,216;30,216 delta_from_cache=-1,-2;0,-1;1,-1;-3,-1
+remap=3 frame=2008 status=found source=fused_quad corners=29,19;303,20;301,216;30,216 delta_from_cache=-1,-2;0,-1;0,-1;-3,-1
+remap=6 frame=5865 status=found source=gray_quad corners=64,39;248,46;240,163;80,182 delta_from_cache=34,18;-55,25;-61,-54;47,-35
+remap=3 frame=2264 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-21;16,-21;18,21;-23,21
+remap=6 frame=6100 status=found source=fused_quad corners=29,19;302,20;301,216;31,217 delta_from_cache=-1,-2;-1,-1;0,-1;-2,0
+remap=3 frame=2059 status=found source=fused_quad corners=29,19;303,20;302,216;31,216 delta_from_cache=-1,-2;0,-1;1,-1;-2,-1
+remap=6 frame=6208 status=found source=fused_quad corners=29,19;303,19;302,216;31,216 delta_from_cache=-1,-2;0,-2;1,-1;-2,-1
+remap=9 frame=9749 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-21;16,-21;18,21;-23,21
+remap=3 frame=1945 status=found source=blue_quad corners=10,0;319,0;319,237;10,237 delta_from_cache=-20,-21;16,-20;18,21;-23,20
+remap=3 frame=1965 status=found source=fused_quad corners=19,10;310,9;309,216;21,218 delta_from_cache=-11,-11;7,-11;8,0;-12,1
+remap=6 frame=6076 status=found source=fused_quad corners=29,19;302,18;301,214;31,216 delta_from_cache=-1,-2;-1,-2;0,-2;-2,-1
+remap=9 frame=6954 status=found source=blue_quad corners=9,0;319,0;319,237;9,237 delta_from_cache=-21,-21;16,-20;18,21;-24,20
+remap=3 frame=1979 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-21;16,-20;18,22;-23,21
+remap=6 frame=5810 status=found source=blue_quad corners=9,0;319,0;319,231;9,231 delta_from_cache=-21,-21;16,-20;18,15;-24,14
+remap=9 frame=9975 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-21;16,-20;18,22;-24,21
+remap=3 frame=2006 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-21;16,-20;18,22;-23,21
+remap=6 frame=6112 status=found source=fused_quad corners=29,20;301,20;301,216;31,217 delta_from_cache=-1,-1;-2,0;0,0;-2,0
+remap=3 frame=2321 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-21;16,-20;18,22;-24,21
+remap=3 frame=149 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=6 frame=265 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-21;16,-20;18,21;-22,20
+remap=3 frame=1669 status=found source=fused_quad corners=30,18;303,19;301,215;31,216 delta_from_cache=0,-3;0,-1;0,-1;-2,-1
+remap=3 frame=1968 status=found source=fused_quad corners=30,18;303,19;302,215;31,216 delta_from_cache=0,-3;0,-1;1,-1;-2,-1
+remap=3 frame=58 status=found source=gray_quad corners=67,9;279,0;210,228;40,129 delta_from_cache=37,-12;-24,-20;-91,12;7,-88
+remap=6 frame=78 status=found source=blue_quad corners=57,140;183,140;183,231;57,231 delta_from_cache=27,119;-120,120;-118,15;24,14
+remap=9 frame=86 status=found source=gray_quad corners=65,10;280,0;210,228;40,129 delta_from_cache=35,-11;-23,-20;-91,12;7,-88
+remap=12 frame=93 status=found source=blue_quad corners=56,140;179,140;179,230;56,230 delta_from_cache=26,119;-124,120;-122,14;23,13
+remap=15 frame=145 status=found source=gray_quad corners=67,10;280,0;209,227;40,129 delta_from_cache=37,-11;-23,-20;-92,11;7,-88
+remap=18 frame=156 status=found source=gray_quad corners=70,7;278,0;210,228;41,130 delta_from_cache=40,-14;-25,-20;-91,12;8,-87
+remap=21 frame=206 status=found source=gray_quad corners=64,10;273,0;210,228;40,129 delta_from_cache=34,-11;-30,-20;-91,12;7,-88
+remap=24 frame=240 status=found source=gray_quad corners=67,10;277,0;210,228;41,130 delta_from_cache=37,-11;-26,-20;-91,12;8,-87
+remap=27 frame=276 status=found source=blue_quad corners=58,140;191,140;191,232;58,232 delta_from_cache=28,119;-112,120;-110,16;25,15
+remap=30 frame=311 status=found source=gray_quad corners=70,7;278,0;209,227;44,132 delta_from_cache=40,-14;-25,-20;-92,11;11,-85
+remap=33 frame=325 status=found source=blue_quad corners=60,140;184,140;184,232;60,232 delta_from_cache=30,119;-119,120;-117,16;27,15
+remap=3 frame=63 status=found source=blue_quad corners=58,140;180,140;180,231;58,231 delta_from_cache=28,119;-123,120;-121,15;25,14
+remap=6 frame=94 status=found source=blue_quad corners=59,140;179,140;179,231;59,231 delta_from_cache=29,119;-124,120;-122,15;26,14
+remap=9 frame=105 status=found source=blue_quad corners=58,140;178,140;178,232;58,232 delta_from_cache=28,119;-125,120;-123,16;25,15
+remap=12 frame=615 status=found source=fused_quad corners=30,18;303,19;301,215;31,216 delta_from_cache=0,-3;0,-1;0,-1;-2,-1
+remap=15 frame=1224 status=found source=fused_quad corners=21,9;310,10;309,217;22,217 delta_from_cache=-9,-12;7,-10;8,1;-11,0
+remap=18 frame=2037 status=found source=fused_quad corners=30,18;303,19;301,215;31,215 delta_from_cache=0,-3;0,-1;0,-1;-2,-2
+remap=3 frame=47 status=found source=blue_quad corners=58,140;202,140;202,231;58,231 delta_from_cache=28,119;-101,120;-99,15;25,14
+remap=6 frame=72 status=found source=gray_quad corners=70,5;280,0;209,227;40,129 delta_from_cache=40,-16;-23,-20;-92,11;7,-88
+remap=9 frame=113 status=found source=gray_quad corners=54,22;280,0;210,228;40,129 delta_from_cache=24,1;-23,-20;-91,12;7,-88
+remap=12 frame=132 status=found source=gray_quad corners=73,0;280,0;209,228;40,129 delta_from_cache=43,-21;-23,-20;-92,12;7,-88
+remap=15 frame=142 status=found source=gray_quad corners=68,9;280,0;209,227;40,129 delta_from_cache=38,-12;-23,-20;-92,11;7,-88
+remap=18 frame=152 status=found source=gray_quad corners=51,24;280,0;209,228;40,129 delta_from_cache=21,3;-23,-20;-92,12;7,-88
+remap=21 frame=190 status=found source=blue_quad corners=58,140;177,140;177,232;58,232 delta_from_cache=28,119;-126,120;-124,16;25,15
+remap=24 frame=205 status=found source=gray_quad corners=65,12;279,0;210,228;40,129 delta_from_cache=35,-9;-24,-20;-91,12;7,-88
+remap=27 frame=220 status=found source=gray_quad corners=69,8;279,0;210,228;40,129 delta_from_cache=39,-13;-24,-20;-91,12;7,-88
+remap=30 frame=251 status=found source=gray_quad corners=73,0;303,0;288,236;43,131 delta_from_cache=43,-21;0,-20;-13,20;10,-86
+remap=33 frame=767 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-21;16,-20;18,21;-22,20
+remap=36 frame=1551 status=found source=blue_quad corners=11,0;319,0;319,222;11,222 delta_from_cache=-19,-21;16,-20;18,6;-22,5
+remap=39 frame=2340 status=found source=fused_quad corners=22,10;309,15;309,217;22,217 delta_from_cache=-8,-11;6,-5;8,1;-11,0
+remap=3 frame=747 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-21;16,-20;18,21;-22,20
+remap=6 frame=1987 status=found source=fused_quad corners=30,18;303,19;302,215;31,215 delta_from_cache=0,-3;0,-1;1,-1;-2,-2
+remap=9 frame=3073 status=found source=fused_quad corners=30,18;303,19;302,215;31,215 delta_from_cache=0,-3;0,-1;1,-1;-2,-2
+remap=3 frame=813 status=found source=fused_quad corners=30,18;303,19;301,215;31,215 delta_from_cache=0,-3;0,-1;0,-1;-2,-2
+remap=6 frame=2113 status=found source=fused_quad corners=30,18;303,19;302,215;31,215 delta_from_cache=0,-3;0,-1;1,-1;-2,-2
+remap=9 frame=2833 status=found source=fused_quad corners=31,18;303,19;302,215;31,215 delta_from_cache=1,-3;0,-1;1,-1;-2,-2
+remap=3 frame=944 status=found source=fused_quad corners=30,18;303,19;301,215;31,216 delta_from_cache=0,-3;0,-1;0,-1;-2,-1
+remap=3 frame=941 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-21;16,-20;18,21;-22,20
+remap=6 frame=2656 status=found source=fused_quad corners=30,17;303,18;302,215;31,216 delta_from_cache=0,-4;0,-2;1,-1;-2,-1
+remap=9 frame=4473 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-21;16,-20;18,21;-22,20
+remap=3 frame=1497 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-21;16,-20;18,21;-22,20
+remap=6 frame=4912 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-21;16,-20;18,21;-22,20
+remap=3 frame=50 status=found source=gray_quad corners=0,37;3,38;59,239;0,239 delta_from_cache=-30,16;-300,18;-242,23;-33,22
+remap=6 frame=57 status=found source=gray_quad corners=0,43;30,43;59,239;0,239 delta_from_cache=-30,22;-273,23;-242,23;-33,22
+remap=3 frame=45 status=not_found source=none
+remap=6 frame=52 status=not_found source=none
+remap=9 frame=60 status=not_found source=none
+remap=3 frame=956 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=6 frame=2735 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-21;16,-20;18,21;-22,20
+remap=9 frame=4175 status=found source=fused_quad corners=30,18;303,19;301,215;31,216 delta_from_cache=0,-3;0,-1;0,-1;-2,-1
+remap=3 frame=877 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=6 frame=2556 status=found source=fused_quad corners=30,18;303,19;301,215;31,216 delta_from_cache=0,-3;0,-1;0,-1;-2,-1
+remap=3 frame=2180 status=found source=fused_quad corners=30,18;303,19;301,215;31,216 delta_from_cache=0,-3;0,-1;0,-1;-2,-1
+remap=3 frame=1952 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=2162 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=6 frame=6898 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=9 frame=10244 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=829 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-21;16,-20;18,21;-22,20
+remap=3 frame=2173 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=2209 status=found source=fused_quad corners=30,19;303,19;302,216;31,216 delta_from_cache=0,-2;0,-1;1,0;-2,-1
+remap=3 frame=2281 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=6 frame=6415 status=found source=fused_quad corners=30,18;303,19;302,215;31,216 delta_from_cache=0,-3;0,-1;1,-1;-2,-1
+remap=9 frame=6998 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=1840 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=6 frame=6636 status=found source=fused_quad corners=30,18;303,19;301,215;31,215 delta_from_cache=0,-3;0,-1;0,-1;-2,-2
+remap=3 frame=2127 status=found source=fused_quad corners=30,18;303,19;302,216;31,216 delta_from_cache=0,-3;0,-1;1,0;-2,-1
+remap=3 frame=2165 status=found source=fused_quad corners=30,19;303,19;301,215;31,215 delta_from_cache=0,-2;0,-1;0,-1;-2,-2
+remap=3 frame=2343 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-21;16,-20;18,21;-22,20
+remap=3 frame=2213 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=2227 status=found source=fused_quad corners=30,19;303,19;302,216;31,216 delta_from_cache=0,-2;0,-1;1,0;-2,-1
+remap=3 frame=2262 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=2242 status=found source=blue_quad corners=11,0;319,0;319,231;11,231 delta_from_cache=-19,-21;16,-20;18,15;-22,14
+remap=3 frame=2506 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=2368 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=2267 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-21;16,-20;18,21;-22,20
+remap=3 frame=2278 status=found source=fused_quad corners=30,18;303,19;302,215;31,216 delta_from_cache=0,-3;0,-1;1,-1;-2,-1
+remap=3 frame=2266 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=2285 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=2296 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=6 frame=6970 status=found source=fused_quad corners=30,9;303,19;301,215;31,215 delta_from_cache=0,-12;0,-1;0,-1;-2,-2
+remap=3 frame=2289 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=6 frame=5973 status=found source=fused_quad corners=30,18;303,19;302,215;31,216 delta_from_cache=0,-3;0,-1;1,-1;-2,-1
+remap=3 frame=2391 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=2367 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=1910 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=1749 status=found source=fused_quad corners=30,18;303,19;302,215;31,216 delta_from_cache=0,-3;0,-1;1,-1;-2,-1
+remap=6 frame=2196 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=1762 status=found source=fused_quad corners=30,18;303,19;302,215;31,216 delta_from_cache=0,-3;0,-1;1,-1;-2,-1
+remap=6 frame=2659 status=found source=fused_quad corners=30,18;303,19;302,215;31,215 delta_from_cache=0,-3;0,-1;1,-1;-2,-2
+remap=3 frame=1758 status=found source=fused_quad corners=30,18;303,19;302,215;31,216 delta_from_cache=0,-3;0,-1;1,-1;-2,-1
+remap=3 frame=2283 status=found source=fused_quad corners=30,18;303,19;302,215;31,216 delta_from_cache=0,-3;0,-1;1,-1;-2,-1
+remap=6 frame=2819 status=found source=fused_quad corners=30,18;303,19;302,215;31,216 delta_from_cache=0,-3;0,-1;1,-1;-2,-1
+remap=3 frame=2872 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=2461 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-21;16,-20;18,21;-22,20
+remap=3 frame=2155 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=2107 status=found source=fused_quad corners=30,18;303,19;302,215;31,216 delta_from_cache=0,-3;0,-1;1,-1;-2,-1
+remap=3 frame=1752 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=1612 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=2239 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=6 frame=5918 status=found source=fused_quad corners=30,18;303,19;302,215;31,216 delta_from_cache=0,-3;0,-1;1,-1;-2,-1
+remap=3 frame=1407 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=1424 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=6 frame=4491 status=found source=fused_quad corners=30,18;303,19;302,215;31,215 delta_from_cache=0,-3;0,-1;1,-1;-2,-2
+remap=3 frame=1379 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=1265 status=found source=fused_quad corners=30,18;303,19;302,215;31,216 delta_from_cache=0,-3;0,-1;1,-1;-2,-1
+remap=3 frame=1451 status=found source=fused_quad corners=30,18;303,19;302,215;31,216 delta_from_cache=0,-3;0,-1;1,-1;-2,-1
+remap=6 frame=2151 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=1806 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=1337 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=1371 status=found source=fused_quad corners=30,18;303,19;301,215;31,216 delta_from_cache=0,-3;0,-1;0,-1;-2,-1
+remap=3 frame=1451 status=found source=blue_quad corners=11,0;319,0;319,224;11,224 delta_from_cache=-19,-21;16,-20;18,8;-22,7
+remap=6 frame=4867 status=found source=fused_quad corners=30,18;303,19;302,215;31,216 delta_from_cache=0,-3;0,-1;1,-1;-2,-1
+remap=3 frame=2000 status=found source=blue_quad corners=11,0;319,0;319,233;11,233 delta_from_cache=-19,-21;16,-20;18,17;-22,16
+remap=6 frame=4912 status=found source=fused_quad corners=30,18;303,19;301,215;31,215 delta_from_cache=0,-3;0,-1;0,-1;-2,-2
+remap=3 frame=1660 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-21;16,-20;18,21;-22,20
+remap=6 frame=4949 status=found source=fused_quad corners=30,18;303,19;302,215;31,216 delta_from_cache=0,-3;0,-1;1,-1;-2,-1
+remap=9 frame=5349 status=found source=fused_quad corners=30,18;303,19;302,215;31,216 delta_from_cache=0,-3;0,-1;1,-1;-2,-1
+remap=3 frame=2058 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=150 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=1949 status=found source=blue_quad corners=11,0;319,0;319,238;11,238 delta_from_cache=-19,-21;16,-20;18,22;-22,21
+remap=3 frame=2052 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-18;16,-20;18,21;-22,21
+remap=6 frame=5281 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-18;16,-20;18,21;-22,21
+remap=3 frame=2793 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-18;16,-20;18,21;-22,21
+remap=3 frame=1433 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-18;16,-20;18,21;-22,21
+remap=6 frame=4383 status=found source=fused_quad corners=30,18;303,19;301,215;31,215 delta_from_cache=0,0;0,-1;0,-1;-2,-1
+remap=9 frame=5425 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-18;16,-20;18,21;-22,21
+remap=3 frame=1571 status=found source=fused_quad corners=29,17;302,18;301,215;30,215 delta_from_cache=-1,-1;-1,-2;0,-1;-3,-1
+remap=6 frame=3163 status=found source=fused_quad corners=29,17;302,18;300,214;30,215 delta_from_cache=-1,-1;-1,-2;-1,-2;-3,-1
+remap=3 frame=1463 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-18;16,-20;18,21;-22,21
+remap=3 frame=1639 status=found source=gray_quad corners=64,49;241,47;240,168;79,177 delta_from_cache=34,31;-62,27;-61,-48;46,-39
+remap=3 frame=1591 status=found source=fused_quad corners=30,18;303,19;302,215;31,215 delta_from_cache=0,0;0,-1;1,-1;-2,-1
+remap=3 frame=1446 status=found source=fused_quad corners=30,18;303,19;301,215;31,215 delta_from_cache=0,0;0,-1;0,-1;-2,-1
+remap=3 frame=1599 status=found source=fused_quad corners=30,18;303,19;302,215;31,215 delta_from_cache=0,0;0,-1;1,-1;-2,-1
+remap=3 frame=1577 status=found source=fused_quad corners=30,18;303,19;302,215;31,215 delta_from_cache=0,0;0,-1;1,-1;-2,-1
+remap=3 frame=1596 status=found source=fused_quad corners=30,17;303,18;302,215;31,215 delta_from_cache=0,-1;0,-2;1,-1;-2,-1
+remap=3 frame=2549 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-18;16,-20;18,21;-22,21
+remap=6 frame=6434 status=found source=blue_quad corners=11,0;319,0;319,236;11,236 delta_from_cache=-19,-18;16,-20;18,20;-22,20
+remap=9 frame=10599 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-18;16,-20;18,21;-22,21
+remap=12 frame=10711 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-18;16,-20;18,21;-22,21
+remap=3 frame=1630 status=found source=fused_quad corners=30,18;303,19;302,214;31,215 delta_from_cache=0,0;0,-1;1,-2;-2,-1
+remap=6 frame=2194 status=found source=fused_quad corners=30,18;303,19;302,214;31,215 delta_from_cache=0,0;0,-1;1,-2;-2,-1
+remap=3 frame=1617 status=found source=fused_quad corners=30,18;303,19;302,214;31,215 delta_from_cache=0,0;0,-1;1,-2;-2,-1
+remap=3 frame=1649 status=found source=fused_quad corners=30,18;303,19;302,214;31,215 delta_from_cache=0,0;0,-1;1,-2;-2,-1
+remap=6 frame=2425 status=found source=blue_quad corners=11,0;319,0;319,231;11,231 delta_from_cache=-19,-18;16,-20;18,15;-22,15
+remap=9 frame=5600 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-18;16,-20;18,21;-22,21
+remap=12 frame=8671 status=found source=fused_quad corners=30,17;303,18;302,214;31,215 delta_from_cache=0,-1;0,-2;1,-2;-2,-1
+remap=3 frame=1569 status=found source=fused_quad corners=30,17;303,18;302,214;31,214 delta_from_cache=0,-1;0,-2;1,-2;-2,-2
+remap=6 frame=4752 status=found source=blue_quad corners=11,0;319,0;319,236;11,236 delta_from_cache=-19,-18;16,-20;18,20;-22,20
+remap=9 frame=7704 status=found source=fused_quad corners=30,17;303,18;302,214;31,215 delta_from_cache=0,-1;0,-2;1,-2;-2,-1
+remap=12 frame=8461 status=found source=fused_quad corners=30,17;303,18;302,214;31,215 delta_from_cache=0,-1;0,-2;1,-2;-2,-1
+remap=3 frame=1732 status=found source=blue_quad corners=11,0;319,0;319,236;11,236 delta_from_cache=-19,-18;16,-20;18,20;-22,20
+remap=6 frame=5157 status=found source=fused_quad corners=30,17;303,18;302,214;31,215 delta_from_cache=0,-1;0,-2;1,-2;-2,-1
+remap=3 frame=1654 status=found source=fused_quad corners=30,9;303,19;302,214;31,215 delta_from_cache=0,-9;0,-1;1,-2;-2,-1
+remap=3 frame=1641 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-18;16,-20;18,21;-22,21
+remap=6 frame=5035 status=found source=fused_quad corners=30,17;303,18;302,214;31,215 delta_from_cache=0,-1;0,-2;1,-2;-2,-1
+remap=3 frame=1633 status=found source=fused_quad corners=30,17;303,18;302,214;31,215 delta_from_cache=0,-1;0,-2;1,-2;-2,-1
+remap=3 frame=1769 status=found source=blue_quad corners=11,0;319,0;319,236;11,236 delta_from_cache=-19,-18;16,-20;18,20;-22,20
+remap=3 frame=1582 status=found source=fused_quad corners=30,18;302,18;301,214;31,215 delta_from_cache=0,0;-1,-2;0,-2;-2,-1
+remap=3 frame=2119 status=found source=fused_quad corners=30,17;303,18;302,214;31,215 delta_from_cache=0,-1;0,-2;1,-2;-2,-1
+remap=6 frame=4668 status=found source=fused_quad corners=31,16;303,18;302,214;31,215 delta_from_cache=1,-2;0,-2;1,-2;-2,-1
+remap=9 frame=5753 status=found source=blue_quad corners=11,0;319,0;319,237;11,237 delta_from_cache=-19,-18;16,-20;18,21;-22,21
+remap=12 frame=9486 status=found source=fused_quad corners=30,17;303,18;302,214;31,215 delta_from_cache=0,-1;0,-2;1,-2;-2,-1
+remap=3 frame=1567 status=found source=blue_quad corners=10,0;319,0;319,237;10,237 delta_from_cache=-20,-18;16,-20;18,21;-23,21
+remap=6 frame=4868 status=found source=fused_quad corners=29,18;302,19;300,206;30,215 delta_from_cache=-1,0;-1,-1;-1,-10;-3,-1
+remap=3 frame=1674 status=found source=blue_quad corners=10,0;319,0;319,237;10,237 delta_from_cache=-20,-18;16,-20;18,21;-23,21
+remap=6 frame=5136 status=found source=fused_quad corners=29,17;302,18;300,206;30,215 delta_from_cache=-1,-1;-1,-2;-1,-10;-3,-1
+remap=3 frame=1705 status=found source=blue_quad corners=10,0;319,0;319,237;10,237 delta_from_cache=-20,-18;16,-20;18,21;-23,21
+remap=3 frame=1572 status=found source=fused_quad corners=29,18;302,19;298,206;30,215 delta_from_cache=-1,0;-1,-1;-3,-10;-3,-1
+remap=6 frame=2195 status=found source=fused_quad corners=29,18;302,19;301,206;30,215 delta_from_cache=-1,0;-1,-1;0,-10;-3,-1
+remap=3 frame=1557 status=found source=fused_quad corners=29,18;302,19;300,206;30,215 delta_from_cache=-1,0;-1,-1;-1,-10;-3,-1
+remap=6 frame=2349 status=found source=fused_quad corners=29,18;302,19;300,206;30,215 delta_from_cache=-1,0;-1,-1;-1,-10;-3,-1
+remap=9 frame=5257 status=found source=fused_quad corners=29,18;302,19;301,206;30,215 delta_from_cache=-1,0;-1,-1;0,-10;-3,-1
+remap=12 frame=6271 status=found source=blue_quad corners=10,0;319,0;319,237;10,237 delta_from_cache=-20,-18;16,-20;18,21;-23,21
+remap=3 frame=1582 status=found source=fused_quad corners=29,18;302,19;297,207;30,215 delta_from_cache=-1,0;-1,-1;-4,-9;-3,-1
+remap=6 frame=2369 status=found source=blue_quad corners=10,0;319,0;319,237;10,237 delta_from_cache=-20,-18;16,-20;18,21;-23,21
+remap=9 frame=5805 status=found source=fused_quad corners=29,18;302,19;297,207;30,216 delta_from_cache=-1,0;-1,-1;-4,-9;-3,0
+remap=12 frame=6469 status=found source=blue_quad corners=10,0;319,0;319,237;10,237 delta_from_cache=-20,-18;16,-20;18,21;-23,21
+remap=3 frame=2119 status=found source=blue_quad corners=10,0;319,0;319,237;10,237 delta_from_cache=-20,-18;16,-20;18,21;-23,21
+remap=3 frame=55 status=found source=blue_quad corners=63,142;163,142;163,226;63,226 delta_from_cache=33,124;-140,122;-138,10;30,10
+remap=6 frame=64 status=found source=blue_quad corners=62,141;162,141;162,223;62,223 delta_from_cache=32,123;-141,121;-139,7;29,7
+remap=9 frame=72 status=found source=gray_quad corners=61,15;278,0;207,226;40,130 delta_from_cache=31,-3;-25,-20;-94,10;7,-86
+remap=12 frame=86 status=found source=gray_quad corners=72,3;278,0;207,226;43,132 delta_from_cache=42,-15;-25,-20;-94,10;10,-84
+remap=15 frame=97 status=found source=gray_quad corners=64,12;278,0;207,226;40,130 delta_from_cache=34,-6;-25,-20;-94,10;7,-86
+remap=18 frame=104 status=found source=blue_quad corners=63,141;165,141;165,223;63,223 delta_from_cache=33,123;-138,121;-136,7;30,7
+remap=21 frame=111 status=found source=gray_quad corners=72,0;278,0;207,226;41,131 delta_from_cache=42,-18;-25,-20;-94,10;8,-85
+remap=24 frame=122 status=found source=gray_quad corners=63,14;278,0;207,226;40,130 delta_from_cache=33,-4;-25,-20;-94,10;7,-86
+remap=27 frame=132 status=found source=blue_quad corners=64,141;158,141;158,222;64,222 delta_from_cache=34,123;-145,121;-143,6;31,6
+remap=30 frame=142 status=found source=blue_quad corners=64,142;162,142;162,223;64,223 delta_from_cache=34,124;-141,122;-139,7;31,7
+remap=3 frame=1761 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-18;16,-20;18,22;-23,22
+remap=3 frame=1547 status=found source=fused_quad corners=29,18;302,19;301,206;30,215 delta_from_cache=-1,0;-1,-1;0,-10;-3,-1
+remap=6 frame=2332 status=found source=blue_quad corners=10,0;319,0;319,237;10,237 delta_from_cache=-20,-18;16,-20;18,21;-23,21
+remap=9 frame=5532 status=found source=blue_quad corners=10,0;319,0;319,237;10,237 delta_from_cache=-20,-18;16,-20;18,21;-23,21
+remap=12 frame=9275 status=found source=fused_quad corners=29,18;302,19;297,207;30,216 delta_from_cache=-1,0;-1,-1;-4,-9;-3,0
+remap=3 frame=1697 status=found source=fused_quad corners=29,18;302,19;297,207;30,215 delta_from_cache=-1,0;-1,-1;-4,-9;-3,-1
+remap=3 frame=1684 status=found source=fused_quad corners=29,18;301,18;299,206;30,215 delta_from_cache=-1,0;-2,-2;-2,-10;-3,-1
+remap=3 frame=1615 status=found source=fused_quad corners=28,18;302,19;301,215;30,216 delta_from_cache=-2,0;-1,-1;0,-1;0,0
+remap=6 frame=5403 status=found source=fused_quad corners=20,10;309,10;308,218;20,218 delta_from_cache=-10,-8;6,-10;7,2;-10,2
+remap=9 frame=9256 status=found source=fused_quad corners=28,18;302,19;301,215;29,216 delta_from_cache=-2,0;-1,-1;0,-1;-1,0
+remap=12 frame=9960 status=found source=fused_quad corners=28,18;302,19;301,215;29,216 delta_from_cache=-2,0;-1,-1;0,-1;-1,0
+remap=3 frame=1858 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-18;16,-20;18,22;-21,22
+remap=3 frame=1609 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=6 frame=2532 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-18;16,-20;18,22;-21,22
+remap=9 frame=6324 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=12 frame=6868 status=found source=fused_quad corners=29,18;302,19;300,215;30,216 delta_from_cache=-1,0;-1,-1;-1,-1;0,0
+remap=3 frame=1721 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=3 frame=2192 status=found source=fused_quad corners=28,17;302,18;301,215;30,216 delta_from_cache=-2,-1;-1,-2;0,-1;0,0
+remap=3 frame=2182 status=found source=fused_quad corners=29,17;302,18;301,215;30,216 delta_from_cache=-1,-1;-1,-2;0,-1;0,0
+remap=6 frame=5199 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=9 frame=6388 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=12 frame=10400 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-18;16,-20;18,22;-21,22
+remap=3 frame=1627 status=found source=blue_quad corners=10,0;319,0;319,237;10,237 delta_from_cache=-20,-18;16,-20;18,21;-20,21
+remap=6 frame=4618 status=found source=fused_quad corners=29,18;302,19;300,215;30,216 delta_from_cache=-1,0;-1,-1;-1,-1;0,0
+remap=9 frame=5172 status=found source=blue_quad corners=10,0;319,0;319,237;10,237 delta_from_cache=-20,-18;16,-20;18,21;-20,21
+remap=12 frame=8602 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-18;16,-20;18,22;-20,22
+remap=3 frame=1656 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-18;16,-20;18,22;-21,22
+remap=6 frame=4663 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=3 frame=1668 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-18;16,-20;18,22;-21,22
+remap=6 frame=4596 status=found source=blue_quad corners=9,0;319,0;319,231;9,231 delta_from_cache=-21,-18;16,-20;18,15;-21,15
+remap=9 frame=8024 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-18;16,-20;18,22;-21,22
+remap=12 frame=8127 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-18;16,-20;18,22;-21,22
+remap=3 frame=1571 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-18;16,-20;18,22;-20,22
+remap=6 frame=4144 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=9 frame=4780 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-18;16,-20;18,22;-21,22
+remap=12 frame=7721 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=3 frame=67 status=found source=gray_quad corners=71,0;278,0;210,229;39,130 delta_from_cache=41,-18;-25,-20;-91,13;9,-86
+remap=3 frame=1389 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=6 frame=3610 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=9 frame=5447 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-18;16,-20;18,22;-20,22
+remap=12 frame=5558 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-18;16,-20;18,22;-20,22
+remap=3 frame=1200 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=6 frame=3407 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,1;-1,0;0,-1;0,0
+remap=3 frame=1185 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-18;16,-20;18,22;-20,22
+remap=6 frame=3501 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-18;16,-20;18,22;-20,22
+remap=9 frame=5802 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-18;16,-20;18,22;-20,22
+remap=12 frame=5913 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-18;16,-20;18,22;-20,22
+remap=3 frame=1189 status=found source=blue_quad corners=10,0;319,0;319,223;10,223 delta_from_cache=-20,-18;16,-20;18,7;-20,7
+remap=6 frame=3547 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=3 frame=1195 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=3 frame=1188 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=6 frame=3386 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=3 frame=1198 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,1;-1,0;0,0;0,1
+remap=6 frame=3515 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,1;-1,0;0,-1;0,0
+remap=3 frame=1226 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=6 frame=3451 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=3 frame=1187 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=6 frame=3379 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=3 frame=1217 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=6 frame=3429 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=3 frame=1173 status=found source=fused_quad corners=20,11;309,16;308,218;20,219 delta_from_cache=-10,-7;6,-4;7,2;-10,3
+remap=6 frame=3435 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=9 frame=5537 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-18;16,-20;18,22;-21,22
+remap=12 frame=5650 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-18;16,-20;18,22;-21,22
+remap=3 frame=1199 status=found source=fused_quad corners=29,18;302,19;301,216;30,216 delta_from_cache=-1,0;-1,-1;0,0;0,0
+remap=6 frame=3395 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=3 frame=1205 status=found source=fused_quad corners=29,18;302,19;301,216;30,216 delta_from_cache=-1,0;-1,-1;0,0;0,0
+remap=6 frame=3435 status=found source=fused_quad corners=29,18;302,19;301,216;30,216 delta_from_cache=-1,0;-1,-1;0,0;0,0
+remap=3 frame=1192 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=6 frame=3332 status=found source=fused_quad corners=29,18;302,19;301,216;30,217 delta_from_cache=-1,0;-1,-1;0,0;0,1
+remap=3 frame=1203 status=found source=fused_quad corners=29,18;302,19;301,216;30,216 delta_from_cache=-1,0;-1,-1;0,0;0,0
+remap=3 frame=1187 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=6 frame=3517 status=found source=blue_quad corners=9,0;319,0;319,226;9,226 delta_from_cache=-21,-18;16,-20;18,10;-21,10
+remap=9 frame=5829 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-18;16,-20;18,22;-21,22
+remap=12 frame=5940 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-18;16,-20;18,22;-21,22
+remap=3 frame=1415 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=3 frame=1386 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=6 frame=3700 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=3 frame=1384 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=6 frame=3630 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=9 frame=5653 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=12 frame=6331 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-18;16,-20;18,22;-21,22
+remap=3 frame=1385 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=6 frame=3455 status=found source=fused_quad corners=29,18;302,19;301,216;30,216 delta_from_cache=-1,0;-1,-1;0,0;0,0
+remap=9 frame=5269 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-18;16,-20;18,22;-21,22
+remap=12 frame=5379 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-18;16,-20;18,22;-21,22
+remap=3 frame=1167 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,1;-1,0;0,-1;0,0
+remap=3 frame=1225 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=6 frame=3440 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,1;-1,0;0,-1;0,0
+remap=3 frame=1181 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=6 frame=3284 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,0;-1,-1;0,-1;0,0
+remap=9 frame=5077 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-18;16,-20;18,22;-20,22
+remap=12 frame=5187 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-18;16,-20;18,22;-20,22
+remap=3 frame=1178 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-18;16,-20;18,23;-21,23
+remap=6 frame=3517 status=found source=fused_quad corners=28,20;302,20;301,216;30,218 delta_from_cache=-2,2;-1,0;0,0;0,2
+remap=3 frame=1198 status=found source=fused_quad corners=28,20;302,21;301,217;30,218 delta_from_cache=-2,2;-1,1;0,1;0,2
+remap=3 frame=43 status=found source=blue_quad corners=54,141;200,141;200,233;54,233 delta_from_cache=24,123;-103,121;-101,17;24,17
+remap=3 frame=1208 status=found source=blue_quad corners=9,0;319,0;319,224;9,224 delta_from_cache=-21,-18;16,-20;18,8;-21,8
+remap=6 frame=3523 status=found source=blue_quad corners=9,0;319,0;319,223;9,223 delta_from_cache=-21,-18;16,-20;18,7;-21,7
+remap=9 frame=5753 status=found source=fused_quad corners=28,20;302,21;300,217;30,218 delta_from_cache=-2,2;-1,1;-1,1;0,2
+remap=3 frame=54 status=found source=blue_quad corners=74,20;258,20;258,155;74,155 delta_from_cache=44,2;-45,0;-43,-61;44,-61
+remap=3 frame=1139 status=found source=fused_quad corners=19,10;309,11;308,219;20,220 delta_from_cache=-11,-8;6,-9;7,3;-10,4
+remap=6 frame=3270 status=found source=fused_quad corners=28,20;302,21;301,217;30,218 delta_from_cache=-2,2;-1,1;0,1;0,2
+remap=3 frame=1077 status=found source=fused_quad corners=29,20;302,21;301,216;30,217 delta_from_cache=-1,2;-1,1;0,0;0,1
+remap=6 frame=3070 status=found source=fused_quad corners=29,20;302,21;301,216;30,217 delta_from_cache=-1,2;-1,1;0,0;0,1
+remap=9 frame=3473 status=found source=fused_quad corners=29,20;302,21;301,216;30,217 delta_from_cache=-1,2;-1,1;0,0;0,1
+remap=12 frame=5754 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-18;16,-20;18,23;-21,23
+remap=3 frame=1126 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,1;-1,0;0,0;0,1
+remap=6 frame=3206 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,1;-1,0;0,0;0,1
+remap=3 frame=1740 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,1;-1,0;0,0;0,1
+remap=6 frame=4753 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,1;-1,0;0,0;0,1
+remap=9 frame=5779 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,1;-1,0;0,0;0,1
+remap=3 frame=1474 status=found source=fused_quad corners=20,11;308,15;309,218;20,220 delta_from_cache=-10,-7;5,-5;8,2;-10,4
+remap=3 frame=1751 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,1;-1,0;0,0;0,1
+remap=6 frame=4528 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,1;-1,0;0,0;0,1
+remap=9 frame=7406 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,1;-1,0;0,0;0,1
+remap=3 frame=55 status=not_found source=none
+remap=6 frame=62 status=not_found source=none
+remap=9 frame=69 status=not_found source=none
+remap=12 frame=76 status=not_found source=none
+remap=15 frame=83 status=not_found source=none
+remap=18 frame=91 status=not_found source=none
+remap=21 frame=98 status=not_found source=none
+remap=24 frame=105 status=not_found source=none
+remap=27 frame=113 status=not_found source=none
+remap=30 frame=120 status=not_found source=none
+remap=33 frame=126 status=not_found source=none
+remap=36 frame=133 status=not_found source=none
+remap=39 frame=140 status=not_found source=none
+remap=42 frame=147 status=not_found source=none
+remap=45 frame=154 status=not_found source=none
+remap=48 frame=162 status=not_found source=none
+remap=51 frame=169 status=not_found source=none
+remap=54 frame=175 status=not_found source=none
+remap=57 frame=183 status=not_found source=none
+remap=60 frame=190 status=not_found source=none
+remap=63 frame=197 status=not_found source=none
+remap=66 frame=203 status=not_found source=none
+remap=69 frame=210 status=not_found source=none
+remap=72 frame=217 status=not_found source=none
+remap=75 frame=224 status=not_found source=none
+remap=78 frame=231 status=not_found source=none
+remap=81 frame=238 status=not_found source=none
+remap=84 frame=245 status=not_found source=none
+remap=87 frame=253 status=not_found source=none
+remap=90 frame=260 status=not_found source=none
+remap=93 frame=266 status=not_found source=none
+remap=96 frame=273 status=not_found source=none
+remap=99 frame=280 status=not_found source=none
+remap=102 frame=288 status=not_found source=none
+remap=105 frame=296 status=not_found source=none
+remap=108 frame=302 status=not_found source=none
+remap=111 frame=310 status=not_found source=none
+remap=3 frame=58 status=not_found source=none
+remap=6 frame=65 status=not_found source=none
+remap=9 frame=73 status=not_found source=none
+remap=12 frame=79 status=not_found source=none
+remap=15 frame=86 status=not_found source=none
+remap=18 frame=93 status=not_found source=none
+remap=21 frame=100 status=not_found source=none
+remap=24 frame=108 status=not_found source=none
+remap=27 frame=115 status=not_found source=none
+remap=30 frame=121 status=not_found source=none
+remap=33 frame=128 status=not_found source=none
+remap=36 frame=136 status=not_found source=none
+remap=39 frame=142 status=not_found source=none
+remap=42 frame=149 status=not_found source=none
+remap=45 frame=157 status=not_found source=none
+remap=48 frame=163 status=not_found source=none
+remap=51 frame=171 status=not_found source=none
+remap=54 frame=177 status=not_found source=none
+remap=57 frame=184 status=not_found source=none
+remap=60 frame=191 status=not_found source=none
+remap=63 frame=199 status=not_found source=none
+remap=66 frame=206 status=not_found source=none
+remap=69 frame=213 status=not_found source=none
+remap=72 frame=220 status=not_found source=none
+remap=75 frame=226 status=not_found source=none
+remap=78 frame=234 status=not_found source=none
+remap=81 frame=241 status=not_found source=none
+remap=84 frame=247 status=not_found source=none
+remap=87 frame=254 status=not_found source=none
+remap=90 frame=262 status=not_found source=none
+remap=93 frame=269 status=not_found source=none
+remap=96 frame=275 status=not_found source=none
+remap=99 frame=282 status=not_found source=none
+remap=102 frame=290 status=not_found source=none
+remap=105 frame=297 status=not_found source=none
+remap=108 frame=303 status=not_found source=none
+remap=111 frame=310 status=not_found source=none
+remap=114 frame=318 status=not_found source=none
+remap=117 frame=324 status=not_found source=none
+remap=120 frame=331 status=not_found source=none
+remap=123 frame=338 status=not_found source=none
+remap=126 frame=345 status=not_found source=none
+remap=129 frame=353 status=not_found source=none
+remap=132 frame=360 status=not_found source=none
+remap=135 frame=367 status=not_found source=none
+remap=138 frame=373 status=not_found source=none
+remap=141 frame=380 status=not_found source=none
+remap=144 frame=387 status=not_found source=none
+remap=147 frame=394 status=not_found source=none
+remap=150 frame=401 status=not_found source=none
+remap=153 frame=409 status=not_found source=none
+remap=156 frame=415 status=not_found source=none
+remap=159 frame=422 status=not_found source=none
+remap=162 frame=429 status=not_found source=none
+remap=165 frame=436 status=not_found source=none
+remap=168 frame=443 status=not_found source=none
+remap=171 frame=451 status=not_found source=none
+remap=174 frame=457 status=not_found source=none
+remap=177 frame=464 status=not_found source=none
+remap=180 frame=472 status=not_found source=none
+remap=183 frame=478 status=not_found source=none
+remap=186 frame=485 status=not_found source=none
+remap=189 frame=492 status=not_found source=none
+remap=192 frame=499 status=not_found source=none
+remap=195 frame=507 status=not_found source=none
+remap=198 frame=514 status=not_found source=none
+remap=201 frame=520 status=not_found source=none
+remap=204 frame=527 status=not_found source=none
+remap=207 frame=535 status=not_found source=none
+remap=210 frame=542 status=not_found source=none
+remap=213 frame=549 status=not_found source=none
+remap=216 frame=556 status=not_found source=none
+remap=219 frame=563 status=not_found source=none
+remap=222 frame=571 status=not_found source=none
+remap=225 frame=577 status=not_found source=none
+remap=228 frame=585 status=not_found source=none
+remap=231 frame=591 status=not_found source=none
+remap=234 frame=599 status=not_found source=none
+remap=237 frame=606 status=not_found source=none
+remap=240 frame=613 status=not_found source=none
+remap=243 frame=619 status=not_found source=none
+remap=246 frame=626 status=not_found source=none
+remap=249 frame=634 status=not_found source=none
+remap=252 frame=641 status=not_found source=none
+remap=255 frame=648 status=not_found source=none
+remap=258 frame=654 status=not_found source=none
+remap=261 frame=662 status=not_found source=none
+remap=264 frame=669 status=not_found source=none
+remap=267 frame=676 status=not_found source=none
+remap=270 frame=683 status=not_found source=none
+remap=273 frame=690 status=not_found source=none
+remap=276 frame=697 status=not_found source=none
+remap=279 frame=704 status=not_found source=none
+remap=282 frame=710 status=not_found source=none
+remap=285 frame=717 status=not_found source=none
+remap=288 frame=724 status=not_found source=none
+remap=291 frame=732 status=not_found source=none
+remap=294 frame=739 status=not_found source=none
+remap=297 frame=745 status=not_found source=none
+remap=300 frame=753 status=not_found source=none
+remap=303 frame=760 status=not_found source=none
+remap=306 frame=767 status=not_found source=none
+remap=309 frame=773 status=not_found source=none
+remap=312 frame=780 status=not_found source=none
+remap=315 frame=787 status=not_found source=none
+remap=318 frame=795 status=not_found source=none
+remap=321 frame=802 status=not_found source=none
+remap=324 frame=809 status=not_found source=none
+remap=327 frame=816 status=not_found source=none
+remap=330 frame=823 status=not_found source=none
+remap=333 frame=831 status=not_found source=none
+remap=336 frame=838 status=not_found source=none
+remap=339 frame=845 status=not_found source=none
+remap=342 frame=852 status=not_found source=none
+remap=345 frame=859 status=not_found source=none
+remap=348 frame=865 status=not_found source=none
+remap=351 frame=873 status=not_found source=none
+remap=354 frame=879 status=not_found source=none
+remap=357 frame=886 status=not_found source=none
+remap=360 frame=894 status=not_found source=none
+remap=363 frame=901 status=not_found source=none
+remap=366 frame=908 status=not_found source=none
+remap=369 frame=915 status=not_found source=none
+remap=372 frame=922 status=not_found source=none
+remap=375 frame=929 status=not_found source=none
+remap=378 frame=936 status=not_found source=none
+remap=381 frame=942 status=not_found source=none
+remap=384 frame=949 status=not_found source=none
+remap=387 frame=957 status=not_found source=none
+remap=390 frame=964 status=not_found source=none
+remap=393 frame=971 status=not_found source=none
+remap=396 frame=979 status=not_found source=none
+remap=399 frame=986 status=not_found source=none
+remap=402 frame=993 status=not_found source=none
+remap=405 frame=1000 status=not_found source=none
+remap=408 frame=1006 status=not_found source=none
+remap=411 frame=1013 status=not_found source=none
+remap=414 frame=1020 status=not_found source=none
+remap=3 frame=57 status=not_found source=none
+remap=6 frame=64 status=not_found source=none
+remap=9 frame=71 status=not_found source=none
+remap=12 frame=78 status=not_found source=none
+remap=15 frame=86 status=not_found source=none
+remap=18 frame=93 status=not_found source=none
+remap=21 frame=99 status=not_found source=none
+remap=24 frame=106 status=not_found source=none
+remap=27 frame=114 status=not_found source=none
+remap=30 frame=121 status=not_found source=none
+remap=33 frame=127 status=not_found source=none
+remap=36 frame=134 status=not_found source=none
+remap=39 frame=142 status=not_found source=none
+remap=42 frame=148 status=not_found source=none
+remap=45 frame=156 status=not_found source=none
+remap=48 frame=162 status=not_found source=none
+remap=51 frame=170 status=not_found source=none
+remap=54 frame=177 status=not_found source=none
+remap=57 frame=184 status=not_found source=none
+remap=60 frame=191 status=not_found source=none
+remap=63 frame=197 status=not_found source=none
+remap=66 frame=205 status=not_found source=none
+remap=69 frame=212 status=not_found source=none
+remap=72 frame=219 status=not_found source=none
+remap=75 frame=227 status=not_found source=none
+remap=78 frame=233 status=not_found source=none
+remap=81 frame=241 status=not_found source=none
+remap=84 frame=248 status=not_found source=none
+remap=87 frame=255 status=not_found source=none
+remap=90 frame=261 status=not_found source=none
+remap=93 frame=268 status=not_found source=none
+remap=96 frame=276 status=not_found source=none
+remap=99 frame=283 status=not_found source=none
+remap=102 frame=290 status=not_found source=none
+remap=105 frame=297 status=not_found source=none
+remap=108 frame=303 status=not_found source=none
+remap=111 frame=311 status=not_found source=none
+remap=114 frame=318 status=not_found source=none
+remap=117 frame=325 status=not_found source=none
+remap=3 frame=57 status=not_found source=none
+remap=6 frame=63 status=not_found source=none
+remap=9 frame=70 status=not_found source=none
+remap=12 frame=78 status=not_found source=none
+remap=15 frame=85 status=not_found source=none
+remap=18 frame=92 status=not_found source=none
+remap=21 frame=98 status=not_found source=none
+remap=24 frame=105 status=not_found source=none
+remap=27 frame=113 status=not_found source=none
+remap=30 frame=120 status=not_found source=none
+remap=33 frame=127 status=not_found source=none
+remap=36 frame=133 status=not_found source=none
+remap=39 frame=141 status=not_found source=none
+remap=42 frame=148 status=not_found source=none
+remap=45 frame=155 status=not_found source=none
+remap=48 frame=161 status=not_found source=none
+remap=51 frame=169 status=not_found source=none
+remap=54 frame=176 status=not_found source=none
+remap=57 frame=183 status=not_found source=none
+remap=60 frame=189 status=not_found source=none
+remap=63 frame=196 status=not_found source=none
+remap=66 frame=204 status=not_found source=none
+remap=69 frame=211 status=not_found source=none
+remap=72 frame=217 status=not_found source=none
+remap=75 frame=224 status=not_found source=none
+remap=78 frame=232 status=not_found source=none
+remap=81 frame=239 status=not_found source=none
+remap=84 frame=245 status=not_found source=none
+remap=87 frame=252 status=not_found source=none
+remap=90 frame=260 status=not_found source=none
+remap=93 frame=267 status=not_found source=none
+remap=96 frame=274 status=not_found source=none
+remap=99 frame=281 status=not_found source=none
+remap=102 frame=288 status=not_found source=none
+remap=105 frame=295 status=not_found source=none
+remap=108 frame=303 status=not_found source=none
+remap=111 frame=310 status=not_found source=none
+remap=114 frame=316 status=not_found source=none
+remap=117 frame=324 status=not_found source=none
+remap=120 frame=331 status=not_found source=none
+remap=123 frame=338 status=not_found source=none
+remap=126 frame=344 status=not_found source=none
+remap=129 frame=351 status=not_found source=none
+remap=132 frame=359 status=not_found source=none
+remap=135 frame=365 status=not_found source=none
+remap=138 frame=372 status=not_found source=none
+remap=141 frame=379 status=not_found source=none
+remap=144 frame=386 status=not_found source=none
+remap=147 frame=394 status=not_found source=none
+remap=150 frame=401 status=not_found source=none
+remap=153 frame=407 status=not_found source=none
+remap=156 frame=414 status=not_found source=none
+remap=159 frame=422 status=not_found source=none
+remap=162 frame=429 status=not_found source=none
+remap=165 frame=435 status=not_found source=none
+remap=168 frame=442 status=not_found source=none
+remap=171 frame=450 status=not_found source=none
+remap=3 frame=98 status=not_found source=none
+remap=6 frame=105 status=not_found source=none
+remap=9 frame=112 status=not_found source=none
+remap=12 frame=119 status=not_found source=none
+remap=15 frame=127 status=not_found source=none
+remap=3 frame=57 status=not_found source=none
+remap=6 frame=63 status=not_found source=none
+remap=9 frame=70 status=not_found source=none
+remap=12 frame=78 status=not_found source=none
+remap=15 frame=85 status=not_found source=none
+remap=18 frame=93 status=not_found source=none
+remap=21 frame=100 status=not_found source=none
+remap=24 frame=107 status=not_found source=none
+remap=27 frame=114 status=not_found source=none
+remap=30 frame=121 status=not_found source=none
+remap=33 frame=128 status=not_found source=none
+remap=36 frame=136 status=not_found source=none
+remap=39 frame=143 status=not_found source=none
+remap=42 frame=151 status=not_found source=none
+remap=45 frame=157 status=not_found source=none
+remap=48 frame=164 status=not_found source=none
+remap=51 frame=171 status=not_found source=none
+remap=54 frame=179 status=not_found source=none
+remap=57 frame=186 status=not_found source=none
+remap=60 frame=192 status=not_found source=none
+remap=63 frame=199 status=not_found source=none
+remap=66 frame=207 status=not_found source=none
+remap=69 frame=214 status=not_found source=none
+remap=72 frame=220 status=not_found source=none
+remap=75 frame=227 status=not_found source=none
+remap=78 frame=235 status=not_found source=none
+remap=81 frame=242 status=not_found source=none
+remap=84 frame=249 status=not_found source=none
+remap=87 frame=256 status=not_found source=none
+remap=90 frame=263 status=not_found source=none
+remap=93 frame=271 status=not_found source=none
+remap=96 frame=278 status=not_found source=none
+remap=99 frame=284 status=not_found source=none
+remap=102 frame=291 status=not_found source=none
+remap=105 frame=298 status=not_found source=none
+remap=108 frame=306 status=not_found source=none
+remap=111 frame=313 status=not_found source=none
+remap=114 frame=320 status=not_found source=none
+remap=117 frame=327 status=not_found source=none
+remap=120 frame=335 status=not_found source=none
+remap=123 frame=342 status=not_found source=none
+remap=126 frame=349 status=not_found source=none
+remap=129 frame=356 status=not_found source=none
+remap=132 frame=363 status=not_found source=none
+remap=135 frame=370 status=not_found source=none
+remap=138 frame=378 status=not_found source=none
+remap=141 frame=385 status=not_found source=none
+remap=144 frame=392 status=not_found source=none
+remap=147 frame=399 status=not_found source=none
+remap=150 frame=407 status=not_found source=none
+remap=153 frame=414 status=not_found source=none
+remap=156 frame=421 status=not_found source=none
+remap=159 frame=427 status=not_found source=none
+remap=162 frame=435 status=not_found source=none
+remap=165 frame=441 status=not_found source=none
+remap=168 frame=449 status=not_found source=none
+remap=171 frame=455 status=not_found source=none
+remap=174 frame=462 status=not_found source=none
+remap=177 frame=470 status=not_found source=none
+remap=180 frame=477 status=not_found source=none
+remap=183 frame=484 status=not_found source=none
+remap=186 frame=490 status=not_found source=none
+remap=189 frame=498 status=not_found source=none
+remap=192 frame=505 status=not_found source=none
+remap=195 frame=512 status=not_found source=none
+remap=198 frame=518 status=not_found source=none
+remap=201 frame=525 status=not_found source=none
+remap=204 frame=533 status=not_found source=none
+remap=207 frame=540 status=not_found source=none
+remap=3 frame=98 status=not_found source=none
+remap=6 frame=105 status=not_found source=none
+remap=9 frame=111 status=not_found source=none
+remap=12 frame=119 status=not_found source=none
+remap=15 frame=126 status=not_found source=none
+remap=18 frame=132 status=not_found source=none
+remap=21 frame=139 status=not_found source=none
+remap=24 frame=147 status=not_found source=none
+remap=27 frame=154 status=not_found source=none
+remap=30 frame=160 status=not_found source=none
+remap=33 frame=167 status=not_found source=none
+remap=36 frame=175 status=not_found source=none
+remap=39 frame=182 status=not_found source=none
+remap=42 frame=189 status=not_found source=none
+remap=45 frame=196 status=not_found source=none
+remap=48 frame=203 status=not_found source=none
+remap=51 frame=210 status=not_found source=none
+remap=54 frame=217 status=not_found source=none
+remap=57 frame=224 status=not_found source=none
+remap=60 frame=230 status=not_found source=none
+remap=63 frame=238 status=not_found source=none
+remap=66 frame=245 status=not_found source=none
+remap=69 frame=252 status=not_found source=none
+remap=72 frame=258 status=not_found source=none
+remap=75 frame=266 status=not_found source=none
+remap=78 frame=273 status=not_found source=none
+remap=81 frame=280 status=not_found source=none
+remap=84 frame=286 status=not_found source=none
+remap=87 frame=293 status=not_found source=none
+remap=90 frame=300 status=not_found source=none
+remap=93 frame=308 status=not_found source=none
+remap=96 frame=314 status=not_found source=none
+remap=99 frame=322 status=not_found source=none
+remap=102 frame=329 status=not_found source=none
+remap=105 frame=336 status=not_found source=none
+remap=108 frame=342 status=not_found source=none
+remap=111 frame=349 status=not_found source=none
+remap=114 frame=357 status=not_found source=none
+remap=117 frame=364 status=not_found source=none
+remap=120 frame=371 status=not_found source=none
+remap=123 frame=378 status=not_found source=none
+remap=126 frame=384 status=not_found source=none
+remap=129 frame=392 status=not_found source=none
+remap=132 frame=399 status=not_found source=none
+remap=135 frame=406 status=not_found source=none
+remap=138 frame=413 status=not_found source=none
+remap=141 frame=420 status=not_found source=none
+remap=144 frame=428 status=not_found source=none
+remap=147 frame=435 status=not_found source=none
+remap=150 frame=442 status=not_found source=none
+remap=153 frame=449 status=not_found source=none
+remap=156 frame=455 status=not_found source=none
+remap=159 frame=463 status=not_found source=none
+remap=162 frame=470 status=not_found source=none
+remap=165 frame=477 status=not_found source=none
+remap=168 frame=484 status=not_found source=none
+remap=171 frame=491 status=not_found source=none
+remap=174 frame=499 status=not_found source=none
+remap=177 frame=506 status=not_found source=none
+remap=180 frame=513 status=not_found source=none
+remap=183 frame=520 status=not_found source=none
+remap=186 frame=527 status=not_found source=none
+remap=189 frame=535 status=not_found source=none
+remap=192 frame=542 status=not_found source=none
+remap=195 frame=549 status=not_found source=none
+remap=198 frame=555 status=not_found source=none
+remap=3 frame=93 status=not_found source=none
+remap=6 frame=100 status=not_found source=none
+remap=9 frame=108 status=not_found source=none
+remap=12 frame=115 status=not_found source=none
+remap=15 frame=121 status=not_found source=none
+remap=18 frame=129 status=not_found source=none
+remap=21 frame=136 status=not_found source=none
+remap=24 frame=143 status=not_found source=none
+remap=27 frame=150 status=not_found source=none
+remap=30 frame=156 status=not_found source=none
+remap=33 frame=164 status=not_found source=none
+remap=36 frame=171 status=not_found source=none
+remap=39 frame=178 status=not_found source=none
+remap=42 frame=184 status=not_found source=none
+remap=45 frame=191 status=not_found source=none
+remap=48 frame=198 status=not_found source=none
+remap=51 frame=206 status=not_found source=none
+remap=54 frame=212 status=not_found source=none
+remap=57 frame=219 status=not_found source=none
+remap=60 frame=226 status=not_found source=none
+remap=63 frame=233 status=not_found source=none
+remap=66 frame=240 status=not_found source=none
+remap=69 frame=248 status=not_found source=none
+remap=72 frame=255 status=not_found source=none
+remap=75 frame=261 status=not_found source=none
+remap=78 frame=268 status=not_found source=none
+remap=81 frame=276 status=not_found source=none
+remap=84 frame=283 status=not_found source=none
+remap=87 frame=290 status=not_found source=none
+remap=90 frame=297 status=not_found source=none
+remap=93 frame=305 status=not_found source=none
+remap=96 frame=312 status=not_found source=none
+remap=99 frame=318 status=not_found source=none
+remap=102 frame=325 status=not_found source=none
+remap=105 frame=333 status=not_found source=none
+remap=108 frame=340 status=not_found source=none
+remap=111 frame=347 status=not_found source=none
+remap=114 frame=354 status=not_found source=none
+remap=117 frame=361 status=not_found source=none
+remap=120 frame=368 status=not_found source=none
+remap=123 frame=376 status=not_found source=none
+remap=126 frame=383 status=not_found source=none
+remap=129 frame=390 status=not_found source=none
+remap=132 frame=397 status=not_found source=none
+remap=135 frame=404 status=not_found source=none
+remap=3 frame=187 status=not_found source=none
+remap=6 frame=195 status=not_found source=none
+remap=9 frame=202 status=not_found source=none
+remap=12 frame=209 status=not_found source=none
+remap=15 frame=215 status=not_found source=none
+remap=18 frame=223 status=not_found source=none
+remap=21 frame=230 status=not_found source=none
+remap=24 frame=237 status=not_found source=none
+remap=27 frame=243 status=not_found source=none
+remap=30 frame=250 status=not_found source=none
+remap=33 frame=258 status=not_found source=none
+remap=36 frame=265 status=not_found source=none
+remap=39 frame=271 status=not_found source=none
+remap=42 frame=278 status=not_found source=none
+remap=45 frame=285 status=not_found source=none
+remap=48 frame=293 status=not_found source=none
+remap=51 frame=299 status=not_found source=none
+remap=54 frame=306 status=not_found source=none
+remap=57 frame=314 status=not_found source=none
+remap=60 frame=321 status=not_found source=none
+remap=63 frame=328 status=not_found source=none
+remap=66 frame=334 status=not_found source=none
+remap=3 frame=97 status=not_found source=none
+remap=6 frame=103 status=not_found source=none
+remap=9 frame=110 status=not_found source=none
+remap=12 frame=117 status=not_found source=none
+remap=15 frame=125 status=not_found source=none
+remap=18 frame=132 status=not_found source=none
+remap=21 frame=138 status=not_found source=none
+remap=24 frame=145 status=not_found source=none
+remap=27 frame=152 status=not_found source=none
+remap=30 frame=160 status=not_found source=none
+remap=33 frame=167 status=not_found source=none
+remap=36 frame=174 status=not_found source=none
+remap=39 frame=181 status=not_found source=none
+remap=42 frame=189 status=not_found source=none
+remap=45 frame=196 status=not_found source=none
+remap=48 frame=203 status=not_found source=none
+remap=51 frame=209 status=not_found source=none
+remap=54 frame=217 status=not_found source=none
+remap=57 frame=223 status=not_found source=none
+remap=60 frame=231 status=not_found source=none
+remap=63 frame=237 status=not_found source=none
+remap=66 frame=244 status=not_found source=none
+remap=69 frame=252 status=not_found source=none
+remap=72 frame=259 status=not_found source=none
+remap=75 frame=266 status=not_found source=none
+remap=78 frame=272 status=not_found source=none
+remap=81 frame=280 status=not_found source=none
+remap=84 frame=287 status=not_found source=none
+remap=87 frame=294 status=not_found source=none
+remap=90 frame=300 status=not_found source=none
+remap=93 frame=307 status=not_found source=none
+remap=96 frame=315 status=not_found source=none
+remap=99 frame=322 status=not_found source=none
+remap=102 frame=328 status=not_found source=none
+remap=105 frame=335 status=not_found source=none
+remap=108 frame=343 status=not_found source=none
+remap=111 frame=350 status=not_found source=none
+remap=114 frame=357 status=not_found source=none
+remap=117 frame=365 status=not_found source=none
+remap=120 frame=371 status=not_found source=none
+remap=123 frame=379 status=not_found source=none
+remap=126 frame=386 status=not_found source=none
+remap=129 frame=393 status=not_found source=none
+remap=132 frame=399 status=not_found source=none
+remap=135 frame=406 status=not_found source=none
+remap=138 frame=414 status=not_found source=none
+remap=141 frame=421 status=not_found source=none
+remap=144 frame=427 status=not_found source=none
+remap=147 frame=435 status=not_found source=none
+remap=150 frame=442 status=not_found source=none
+remap=153 frame=449 status=not_found source=none
+remap=156 frame=455 status=not_found source=none
+remap=159 frame=462 status=not_found source=none
+remap=162 frame=470 status=not_found source=none
+remap=165 frame=477 status=not_found source=none
+remap=168 frame=484 status=not_found source=none
+remap=171 frame=490 status=not_found source=none
+remap=174 frame=498 status=not_found source=none
+remap=177 frame=505 status=not_found source=none
+remap=180 frame=511 status=not_found source=none
+remap=183 frame=518 status=not_found source=none
+remap=186 frame=526 status=not_found source=none
+remap=189 frame=533 status=not_found source=none
+remap=192 frame=540 status=not_found source=none
+remap=195 frame=546 status=not_found source=none
+remap=198 frame=553 status=not_found source=none
+remap=201 frame=561 status=not_found source=none
+remap=204 frame=568 status=not_found source=none
+remap=207 frame=574 status=not_found source=none
+remap=210 frame=582 status=not_found source=none
+remap=213 frame=589 status=not_found source=none
+remap=216 frame=596 status=not_found source=none
+remap=219 frame=602 status=not_found source=none
+remap=222 frame=609 status=not_found source=none
+remap=225 frame=617 status=not_found source=none
+remap=228 frame=624 status=not_found source=none
+remap=231 frame=631 status=not_found source=none
+remap=234 frame=637 status=not_found source=none
+remap=237 frame=645 status=not_found source=none
+remap=240 frame=652 status=not_found source=none
+remap=243 frame=659 status=not_found source=none
+remap=3 frame=77 status=not_found source=none
+remap=6 frame=84 status=not_found source=none
+remap=9 frame=90 status=not_found source=none
+remap=12 frame=98 status=not_found source=none
+remap=15 frame=105 status=not_found source=none
+remap=18 frame=112 status=not_found source=none
+remap=21 frame=118 status=not_found source=none
+remap=24 frame=125 status=not_found source=none
+remap=27 frame=133 status=not_found source=none
+remap=30 frame=139 status=not_found source=none
+remap=33 frame=146 status=not_found source=none
+remap=36 frame=154 status=not_found source=none
+remap=39 frame=161 status=not_found source=none
+remap=42 frame=169 status=not_found source=none
+remap=45 frame=175 status=not_found source=none
+remap=48 frame=182 status=not_found source=none
+remap=51 frame=190 status=not_found source=none
+remap=54 frame=197 status=not_found source=none
+remap=57 frame=204 status=not_found source=none
+remap=60 frame=211 status=not_found source=none
+remap=63 frame=217 status=not_found source=none
+remap=66 frame=225 status=not_found source=none
+remap=69 frame=232 status=not_found source=none
+remap=72 frame=238 status=not_found source=none
+remap=75 frame=245 status=not_found source=none
+remap=78 frame=253 status=not_found source=none
+remap=81 frame=260 status=not_found source=none
+remap=84 frame=267 status=not_found source=none
+remap=87 frame=274 status=not_found source=none
+remap=90 frame=281 status=not_found source=none
+remap=93 frame=288 status=not_found source=none
+remap=96 frame=296 status=not_found source=none
+remap=99 frame=303 status=not_found source=none
+remap=102 frame=309 status=not_found source=none
+remap=105 frame=316 status=not_found source=none
+remap=108 frame=324 status=not_found source=none
+remap=111 frame=331 status=not_found source=none
+remap=114 frame=337 status=not_found source=none
+remap=117 frame=344 status=not_found source=none
+remap=120 frame=352 status=not_found source=none
+remap=123 frame=359 status=not_found source=none
+remap=126 frame=365 status=not_found source=none
+remap=129 frame=372 status=not_found source=none
+remap=132 frame=380 status=not_found source=none
+remap=135 frame=387 status=not_found source=none
+remap=138 frame=394 status=not_found source=none
+remap=141 frame=401 status=not_found source=none
+remap=144 frame=408 status=not_found source=none
+remap=147 frame=416 status=not_found source=none
+remap=150 frame=423 status=not_found source=none
+remap=153 frame=430 status=not_found source=none
+remap=156 frame=436 status=not_found source=none
+remap=159 frame=444 status=not_found source=none
+remap=162 frame=451 status=not_found source=none
+remap=165 frame=458 status=not_found source=none
+remap=168 frame=464 status=not_found source=none
+remap=171 frame=471 status=not_found source=none
+remap=174 frame=479 status=not_found source=none
+remap=177 frame=486 status=not_found source=none
+remap=180 frame=493 status=not_found source=none
+remap=183 frame=499 status=not_found source=none
+remap=186 frame=506 status=not_found source=none
+remap=189 frame=514 status=not_found source=none
+remap=192 frame=520 status=not_found source=none
+remap=195 frame=527 status=not_found source=none
+remap=198 frame=535 status=not_found source=none
+remap=201 frame=542 status=not_found source=none
+remap=204 frame=549 status=not_found source=none
+remap=207 frame=555 status=not_found source=none
+remap=210 frame=563 status=not_found source=none
+remap=213 frame=570 status=not_found source=none
+remap=216 frame=577 status=not_found source=none
+remap=219 frame=583 status=not_found source=none
+remap=222 frame=591 status=not_found source=none
+remap=225 frame=598 status=not_found source=none
+remap=228 frame=605 status=not_found source=none
+remap=231 frame=611 status=not_found source=none
+remap=234 frame=618 status=not_found source=none
+remap=237 frame=626 status=not_found source=none
+remap=240 frame=632 status=not_found source=none
+remap=243 frame=639 status=not_found source=none
+remap=246 frame=646 status=not_found source=none
+remap=249 frame=654 status=not_found source=none
+remap=252 frame=661 status=not_found source=none
+remap=255 frame=668 status=not_found source=none
+remap=258 frame=674 status=not_found source=none
+remap=261 frame=682 status=not_found source=none
+remap=264 frame=689 status=not_found source=none
+remap=267 frame=696 status=not_found source=none
+remap=270 frame=702 status=not_found source=none
+remap=273 frame=709 status=not_found source=none
+remap=276 frame=716 status=not_found source=none
+remap=279 frame=724 status=not_found source=none
+remap=282 frame=730 status=not_found source=none
+remap=285 frame=737 status=not_found source=none
+remap=288 frame=745 status=not_found source=none
+remap=291 frame=752 status=not_found source=none
+remap=294 frame=759 status=not_found source=none
+remap=297 frame=766 status=not_found source=none
+remap=300 frame=772 status=not_found source=none
+remap=303 frame=779 status=not_found source=none
+remap=306 frame=786 status=not_found source=none
+remap=309 frame=794 status=not_found source=none
+remap=312 frame=801 status=not_found source=none
+remap=315 frame=808 status=not_found source=none
+remap=318 frame=814 status=not_found source=none
+remap=321 frame=822 status=not_found source=none
+remap=324 frame=829 status=not_found source=none
+remap=327 frame=836 status=not_found source=none
+remap=330 frame=842 status=not_found source=none
+remap=333 frame=850 status=not_found source=none
+remap=336 frame=857 status=not_found source=none
+remap=339 frame=864 status=not_found source=none
+remap=342 frame=870 status=not_found source=none
+remap=345 frame=878 status=not_found source=none
+remap=348 frame=885 status=not_found source=none
+remap=351 frame=892 status=not_found source=none
+remap=354 frame=898 status=not_found source=none
+remap=357 frame=905 status=not_found source=none
+remap=360 frame=913 status=not_found source=none
+remap=363 frame=920 status=not_found source=none
+remap=366 frame=927 status=not_found source=none
+remap=369 frame=934 status=not_found source=none
+remap=372 frame=940 status=not_found source=none
+remap=375 frame=948 status=not_found source=none
+remap=378 frame=955 status=not_found source=none
+remap=381 frame=962 status=not_found source=none
+remap=384 frame=969 status=not_found source=none
+remap=387 frame=976 status=not_found source=none
+remap=390 frame=984 status=not_found source=none
+remap=393 frame=991 status=not_found source=none
+remap=396 frame=998 status=not_found source=none
+remap=399 frame=1004 status=not_found source=none
+remap=402 frame=1011 status=not_found source=none
+remap=405 frame=1019 status=not_found source=none
+remap=408 frame=1026 status=not_found source=none
+remap=411 frame=1032 status=not_found source=none
+remap=414 frame=1040 status=not_found source=none
+remap=417 frame=1047 status=not_found source=none
+remap=420 frame=1054 status=not_found source=none
+remap=423 frame=1060 status=not_found source=none
+remap=426 frame=1067 status=not_found source=none
+remap=429 frame=1074 status=not_found source=none
+remap=432 frame=1082 status=not_found source=none
+remap=435 frame=1088 status=not_found source=none
+remap=438 frame=1095 status=not_found source=none
+remap=441 frame=1103 status=not_found source=none
+remap=444 frame=1110 status=not_found source=none
+remap=447 frame=1117 status=not_found source=none
+remap=450 frame=1123 status=not_found source=none
+remap=453 frame=1131 status=not_found source=none
+remap=456 frame=1138 status=not_found source=none
+remap=459 frame=1145 status=not_found source=none
+remap=462 frame=1151 status=not_found source=none
+remap=465 frame=1159 status=not_found source=none
+remap=468 frame=1166 status=not_found source=none
+remap=471 frame=1173 status=not_found source=none
+remap=474 frame=1179 status=not_found source=none
+remap=477 frame=1186 status=not_found source=none
+remap=480 frame=1194 status=not_found source=none
+remap=483 frame=1201 status=not_found source=none
+remap=486 frame=1207 status=not_found source=none
+remap=489 frame=1214 status=not_found source=none
+remap=492 frame=1222 status=not_found source=none
+remap=495 frame=1229 status=not_found source=none
+remap=498 frame=1235 status=not_found source=none
+remap=501 frame=1242 status=not_found source=none
+remap=504 frame=1250 status=not_found source=none
+remap=507 frame=1257 status=not_found source=none
+remap=510 frame=1264 status=not_found source=none
+remap=513 frame=1271 status=not_found source=none
+remap=516 frame=1278 status=not_found source=none
+remap=519 frame=1285 status=not_found source=none
+remap=522 frame=1293 status=not_found source=none
+remap=525 frame=1300 status=not_found source=none
+remap=528 frame=1307 status=not_found source=none
+remap=3 frame=111 status=not_found source=none
+remap=6 frame=118 status=not_found source=none
+remap=9 frame=126 status=not_found source=none
+remap=12 frame=133 status=not_found source=none
+remap=15 frame=139 status=not_found source=none
+remap=18 frame=146 status=not_found source=none
+remap=21 frame=153 status=not_found source=none
+remap=24 frame=161 status=not_found source=none
+remap=27 frame=168 status=not_found source=none
+remap=30 frame=175 status=not_found source=none
+remap=33 frame=182 status=not_found source=none
+remap=36 frame=190 status=not_found source=none
+remap=39 frame=197 status=not_found source=none
+remap=42 frame=203 status=not_found source=none
+remap=45 frame=210 status=not_found source=none
+remap=48 frame=218 status=not_found source=none
+remap=51 frame=224 status=not_found source=none
+remap=54 frame=231 status=not_found source=none
+remap=57 frame=238 status=not_found source=none
+remap=60 frame=245 status=not_found source=none
+remap=63 frame=253 status=not_found source=none
+remap=66 frame=260 status=not_found source=none
+remap=69 frame=266 status=not_found source=none
+remap=72 frame=273 status=not_found source=none
+remap=75 frame=281 status=not_found source=none
+remap=78 frame=288 status=not_found source=none
+remap=81 frame=294 status=not_found source=none
+remap=84 frame=301 status=not_found source=none
+remap=87 frame=309 status=not_found source=none
+remap=90 frame=316 status=not_found source=none
+remap=93 frame=322 status=not_found source=none
+remap=96 frame=329 status=not_found source=none
+remap=99 frame=337 status=not_found source=none
+remap=102 frame=344 status=not_found source=none
+remap=105 frame=351 status=not_found source=none
+remap=108 frame=358 status=not_found source=none
+remap=111 frame=366 status=not_found source=none
+remap=114 frame=372 status=not_found source=none
+remap=117 frame=380 status=not_found source=none
+remap=120 frame=387 status=not_found source=none
+remap=123 frame=394 status=not_found source=none
+remap=126 frame=401 status=not_found source=none
+remap=129 frame=407 status=not_found source=none
+remap=132 frame=415 status=not_found source=none
+remap=135 frame=422 status=not_found source=none
+remap=138 frame=428 status=not_found source=none
+remap=141 frame=435 status=not_found source=none
+remap=144 frame=442 status=not_found source=none
+remap=147 frame=449 status=not_found source=none
+remap=150 frame=456 status=not_found source=none
+remap=153 frame=464 status=not_found source=none
+remap=156 frame=471 status=not_found source=none
+remap=159 frame=478 status=not_found source=none
+remap=162 frame=485 status=not_found source=none
+remap=165 frame=492 status=not_found source=none
+remap=168 frame=500 status=not_found source=none
+remap=171 frame=507 status=not_found source=none
+remap=174 frame=514 status=not_found source=none
+remap=177 frame=521 status=not_found source=none
+remap=180 frame=528 status=not_found source=none
+remap=183 frame=535 status=not_found source=none
+remap=186 frame=541 status=not_found source=none
+remap=189 frame=548 status=not_found source=none
+remap=192 frame=555 status=not_found source=none
+remap=195 frame=563 status=not_found source=none
+remap=198 frame=570 status=not_found source=none
+remap=201 frame=576 status=not_found source=none
+remap=204 frame=583 status=not_found source=none
+remap=207 frame=591 status=not_found source=none
+remap=210 frame=598 status=not_found source=none
+remap=213 frame=604 status=not_found source=none
+remap=216 frame=611 status=not_found source=none
+remap=219 frame=619 status=not_found source=none
+remap=222 frame=626 status=not_found source=none
+remap=225 frame=633 status=not_found source=none
+remap=228 frame=640 status=not_found source=none
+remap=231 frame=647 status=not_found source=none
+remap=3 frame=271 status=not_found source=none
+remap=6 frame=278 status=not_found source=none
+remap=9 frame=285 status=not_found source=none
+remap=12 frame=292 status=not_found source=none
+remap=15 frame=299 status=not_found source=none
+remap=18 frame=307 status=not_found source=none
+remap=21 frame=314 status=not_found source=none
+remap=24 frame=321 status=not_found source=none
+remap=27 frame=328 status=not_found source=none
+remap=30 frame=335 status=not_found source=none
+remap=33 frame=343 status=not_found source=none
+remap=36 frame=350 status=not_found source=none
+remap=39 frame=357 status=not_found source=none
+remap=42 frame=363 status=not_found source=none
+remap=45 frame=371 status=not_found source=none
+remap=48 frame=378 status=not_found source=none
+remap=51 frame=385 status=not_found source=none
+remap=54 frame=391 status=not_found source=none
+remap=57 frame=398 status=not_found source=none
+remap=60 frame=406 status=not_found source=none
+remap=63 frame=413 status=not_found source=none
+remap=66 frame=419 status=not_found source=none
+remap=69 frame=426 status=not_found source=none
+remap=72 frame=434 status=not_found source=none
+remap=75 frame=441 status=not_found source=none
+remap=78 frame=447 status=not_found source=none
+remap=81 frame=454 status=not_found source=none
+remap=84 frame=462 status=not_found source=none
+remap=87 frame=469 status=not_found source=none
+remap=90 frame=476 status=not_found source=none
+remap=93 frame=483 status=not_found source=none
+remap=96 frame=490 status=not_found source=none
+remap=99 frame=498 status=not_found source=none
+remap=102 frame=505 status=not_found source=none
+remap=105 frame=512 status=not_found source=none
+remap=108 frame=518 status=not_found source=none
+remap=111 frame=526 status=not_found source=none
+remap=114 frame=533 status=not_found source=none
+remap=117 frame=540 status=not_found source=none
+remap=120 frame=546 status=not_found source=none
+remap=123 frame=553 status=not_found source=none
+remap=126 frame=561 status=not_found source=none
+remap=129 frame=568 status=not_found source=none
+remap=132 frame=575 status=not_found source=none
+remap=135 frame=581 status=not_found source=none
+remap=138 frame=589 status=not_found source=none
+remap=141 frame=596 status=not_found source=none
+remap=144 frame=603 status=not_found source=none
+remap=3 frame=365 status=not_found source=none
+remap=6 frame=372 status=not_found source=none
+remap=9 frame=380 status=not_found source=none
+remap=12 frame=386 status=not_found source=none
+remap=15 frame=394 status=not_found source=none
+remap=18 frame=401 status=not_found source=none
+remap=21 frame=408 status=not_found source=none
+remap=24 frame=414 status=not_found source=none
+remap=27 frame=422 status=not_found source=none
+remap=30 frame=428 status=not_found source=none
+remap=33 frame=436 status=not_found source=none
+remap=36 frame=443 status=not_found source=none
+remap=39 frame=450 status=not_found source=none
+remap=42 frame=458 status=not_found source=none
+remap=45 frame=465 status=not_found source=none
+remap=48 frame=472 status=not_found source=none
+remap=51 frame=479 status=not_found source=none
+remap=54 frame=486 status=not_found source=none
+remap=57 frame=494 status=not_found source=none
+remap=60 frame=501 status=not_found source=none
+remap=63 frame=508 status=not_found source=none
+remap=66 frame=514 status=not_found source=none
+remap=69 frame=521 status=not_found source=none
+remap=72 frame=529 status=not_found source=none
+remap=3 frame=100 status=not_found source=none
+remap=6 frame=107 status=not_found source=none
+remap=9 frame=114 status=not_found source=none
+remap=12 frame=122 status=not_found source=none
+remap=15 frame=129 status=not_found source=none
+remap=18 frame=136 status=not_found source=none
+remap=21 frame=143 status=not_found source=none
+remap=24 frame=149 status=not_found source=none
+remap=27 frame=157 status=not_found source=none
+remap=30 frame=163 status=not_found source=none
+remap=33 frame=170 status=not_found source=none
+remap=36 frame=177 status=not_found source=none
+remap=39 frame=185 status=not_found source=none
+remap=42 frame=192 status=not_found source=none
+remap=45 frame=199 status=not_found source=none
+remap=48 frame=205 status=not_found source=none
+remap=51 frame=213 status=not_found source=none
+remap=54 frame=219 status=not_found source=none
+remap=57 frame=226 status=not_found source=none
+remap=60 frame=233 status=not_found source=none
+remap=63 frame=240 status=not_found source=none
+remap=66 frame=248 status=not_found source=none
+remap=69 frame=255 status=not_found source=none
+remap=72 frame=261 status=not_found source=none
+remap=75 frame=268 status=not_found source=none
+remap=78 frame=276 status=not_found source=none
+remap=81 frame=283 status=not_found source=none
+remap=84 frame=289 status=not_found source=none
+remap=87 frame=296 status=not_found source=none
+remap=90 frame=304 status=not_found source=none
+remap=93 frame=311 status=not_found source=none
+remap=96 frame=317 status=not_found source=none
+remap=99 frame=324 status=not_found source=none
+remap=102 frame=332 status=not_found source=none
+remap=105 frame=339 status=not_found source=none
+remap=108 frame=346 status=not_found source=none
+remap=111 frame=353 status=not_found source=none
+remap=114 frame=360 status=not_found source=none
+remap=117 frame=367 status=not_found source=none
+remap=120 frame=375 status=not_found source=none
+remap=123 frame=382 status=not_found source=none
+remap=126 frame=389 status=not_found source=none
+remap=129 frame=396 status=not_found source=none
+remap=3 frame=71 status=not_found source=none
+remap=6 frame=78 status=not_found source=none
+remap=9 frame=86 status=not_found source=none
+remap=12 frame=92 status=not_found source=none
+remap=15 frame=99 status=not_found source=none
+remap=18 frame=107 status=not_found source=none
+remap=21 frame=114 status=not_found source=none
+remap=24 frame=121 status=not_found source=none
+remap=27 frame=127 status=not_found source=none
+remap=30 frame=135 status=not_found source=none
+remap=33 frame=142 status=not_found source=none
+remap=36 frame=149 status=not_found source=none
+remap=39 frame=156 status=not_found source=none
+remap=42 frame=162 status=not_found source=none
+remap=45 frame=170 status=not_found source=none
+remap=48 frame=177 status=not_found source=none
+remap=51 frame=184 status=not_found source=none
+remap=54 frame=190 status=not_found source=none
+remap=57 frame=197 status=not_found source=none
+remap=60 frame=205 status=not_found source=none
+remap=63 frame=212 status=not_found source=none
+remap=66 frame=218 status=not_found source=none
+remap=69 frame=226 status=not_found source=none
+remap=72 frame=233 status=not_found source=none
+remap=75 frame=240 status=not_found source=none
+remap=78 frame=246 status=not_found source=none
+remap=81 frame=253 status=not_found source=none
+remap=84 frame=261 status=not_found source=none
+remap=87 frame=268 status=not_found source=none
+remap=90 frame=275 status=not_found source=none
+remap=93 frame=282 status=not_found source=none
+remap=96 frame=289 status=not_found source=none
+remap=99 frame=297 status=not_found source=none
+remap=102 frame=304 status=not_found source=none
+remap=105 frame=312 status=not_found source=none
+remap=108 frame=319 status=not_found source=none
+remap=111 frame=325 status=not_found source=none
+remap=114 frame=332 status=not_found source=none
+remap=117 frame=340 status=not_found source=none
+remap=120 frame=347 status=not_found source=none
+remap=123 frame=354 status=not_found source=none
+remap=126 frame=361 status=not_found source=none
+remap=129 frame=368 status=not_found source=none
+remap=132 frame=376 status=not_found source=none
+remap=135 frame=383 status=not_found source=none
+remap=138 frame=389 status=not_found source=none
+remap=141 frame=396 status=not_found source=none
+remap=144 frame=404 status=not_found source=none
+remap=147 frame=411 status=not_found source=none
+remap=150 frame=418 status=not_found source=none
+remap=153 frame=425 status=not_found source=none
+remap=156 frame=432 status=not_found source=none
+remap=159 frame=439 status=not_found source=none
+remap=162 frame=447 status=not_found source=none
+remap=165 frame=453 status=not_found source=none
+remap=168 frame=460 status=not_found source=none
+remap=171 frame=468 status=not_found source=none
+remap=174 frame=475 status=not_found source=none
+remap=177 frame=482 status=not_found source=none
+remap=180 frame=490 status=not_found source=none
+remap=183 frame=496 status=not_found source=none
+remap=186 frame=504 status=not_found source=none
+remap=189 frame=511 status=not_found source=none
+remap=192 frame=517 status=not_found source=none
+remap=195 frame=524 status=not_found source=none
+remap=198 frame=532 status=not_found source=none
+remap=201 frame=539 status=not_found source=none
+remap=204 frame=546 status=not_found source=none
+remap=207 frame=553 status=not_found source=none
+remap=210 frame=559 status=not_found source=none
+remap=213 frame=566 status=not_found source=none
+remap=216 frame=573 status=not_found source=none
+remap=219 frame=580 status=not_found source=none
+remap=222 frame=587 status=not_found source=none
+remap=225 frame=595 status=not_found source=none
+remap=228 frame=602 status=not_found source=none
+remap=231 frame=608 status=not_found source=none
+remap=234 frame=615 status=not_found source=none
+remap=237 frame=623 status=not_found source=none
+remap=240 frame=630 status=not_found source=none
+remap=243 frame=637 status=not_found source=none
+remap=246 frame=644 status=not_found source=none
+remap=249 frame=651 status=not_found source=none
+remap=252 frame=659 status=not_found source=none
+remap=255 frame=666 status=not_found source=none
+remap=258 frame=673 status=not_found source=none
+remap=261 frame=679 status=not_found source=none
+remap=264 frame=687 status=not_found source=none
+remap=267 frame=694 status=not_found source=none
+remap=270 frame=701 status=not_found source=none
+remap=273 frame=707 status=not_found source=none
+remap=276 frame=714 status=not_found source=none
+remap=279 frame=721 status=not_found source=none
+remap=282 frame=729 status=not_found source=none
+remap=285 frame=735 status=not_found source=none
+remap=288 frame=743 status=not_found source=none
+remap=291 frame=750 status=not_found source=none
+remap=294 frame=757 status=not_found source=none
+remap=297 frame=763 status=not_found source=none
+remap=300 frame=770 status=not_found source=none
+remap=303 frame=778 status=not_found source=none
+remap=306 frame=785 status=not_found source=none
+remap=309 frame=792 status=not_found source=none
+remap=312 frame=798 status=not_found source=none
+remap=315 frame=806 status=not_found source=none
+remap=318 frame=813 status=not_found source=none
+remap=321 frame=820 status=not_found source=none
+remap=324 frame=826 status=not_found source=none
+remap=327 frame=833 status=not_found source=none
+remap=330 frame=841 status=not_found source=none
+remap=333 frame=848 status=not_found source=none
+remap=336 frame=854 status=not_found source=none
+remap=339 frame=861 status=not_found source=none
+remap=342 frame=869 status=not_found source=none
+remap=345 frame=876 status=not_found source=none
+remap=348 frame=882 status=not_found source=none
+remap=351 frame=889 status=not_found source=none
+remap=354 frame=897 status=not_found source=none
+remap=357 frame=904 status=not_found source=none
+remap=360 frame=910 status=not_found source=none
+remap=363 frame=917 status=not_found source=none
+remap=366 frame=925 status=not_found source=none
+remap=369 frame=932 status=not_found source=none
+remap=372 frame=938 status=not_found source=none
+remap=375 frame=945 status=not_found source=none
+remap=378 frame=953 status=not_found source=none
+remap=381 frame=960 status=not_found source=none
+remap=384 frame=967 status=not_found source=none
+remap=387 frame=973 status=not_found source=none
+remap=390 frame=981 status=not_found source=none
+remap=393 frame=988 status=not_found source=none
+remap=396 frame=995 status=not_found source=none
+remap=399 frame=1002 status=not_found source=none
+remap=402 frame=1009 status=not_found source=none
+remap=405 frame=1016 status=not_found source=none
+remap=408 frame=1023 status=not_found source=none
+remap=411 frame=1029 status=not_found source=none
+remap=414 frame=1036 status=not_found source=none
+remap=417 frame=1044 status=not_found source=none
+remap=420 frame=1051 status=not_found source=none
+remap=423 frame=1058 status=not_found source=none
+remap=426 frame=1064 status=not_found source=none
+remap=429 frame=1071 status=not_found source=none
+remap=432 frame=1079 status=not_found source=none
+remap=435 frame=1086 status=not_found source=none
+remap=438 frame=1093 status=not_found source=none
+remap=441 frame=1100 status=not_found source=none
+remap=444 frame=1106 status=not_found source=none
+remap=447 frame=1113 status=not_found source=none
+remap=450 frame=1120 status=not_found source=none
+remap=453 frame=1127 status=not_found source=none
+remap=456 frame=1134 status=not_found source=none
+remap=459 frame=1142 status=not_found source=none
+remap=462 frame=1149 status=not_found source=none
+remap=465 frame=1155 status=not_found source=none
+remap=468 frame=1162 status=not_found source=none
+remap=471 frame=1170 status=not_found source=none
+remap=474 frame=1177 status=not_found source=none
+remap=477 frame=1184 status=not_found source=none
+remap=480 frame=1191 status=not_found source=none
+remap=483 frame=1198 status=not_found source=none
+remap=486 frame=1205 status=not_found source=none
+remap=489 frame=1213 status=not_found source=none
+remap=492 frame=1219 status=not_found source=none
+remap=495 frame=1226 status=not_found source=none
+remap=498 frame=1233 status=not_found source=none
+remap=501 frame=1240 status=not_found source=none
+remap=504 frame=1248 status=not_found source=none
+remap=507 frame=1255 status=not_found source=none
+remap=510 frame=1261 status=not_found source=none
+remap=513 frame=1268 status=not_found source=none
+remap=516 frame=1276 status=not_found source=none
+remap=519 frame=1283 status=not_found source=none
+remap=522 frame=1289 status=not_found source=none
+remap=525 frame=1296 status=not_found source=none
+remap=528 frame=1304 status=not_found source=none
+remap=531 frame=1311 status=not_found source=none
+remap=534 frame=1317 status=not_found source=none
+remap=537 frame=1324 status=not_found source=none
+remap=540 frame=1332 status=not_found source=none
+remap=543 frame=1339 status=not_found source=none
+remap=546 frame=1346 status=not_found source=none
+remap=549 frame=1353 status=not_found source=none
+remap=552 frame=1361 status=not_found source=none
+remap=555 frame=1367 status=not_found source=none
+remap=558 frame=1374 status=not_found source=none
+remap=561 frame=1381 status=not_found source=none
+remap=564 frame=1388 status=not_found source=none
+remap=567 frame=1395 status=not_found source=none
+remap=570 frame=1403 status=not_found source=none
+remap=573 frame=1410 status=not_found source=none
+remap=576 frame=1416 status=not_found source=none
+remap=579 frame=1423 status=not_found source=none
+remap=582 frame=1430 status=not_found source=none
+remap=585 frame=1437 status=not_found source=none
+remap=588 frame=1444 status=not_found source=none
+remap=591 frame=1452 status=not_found source=none
+remap=594 frame=1459 status=not_found source=none
+remap=597 frame=1466 status=not_found source=none
+remap=3 frame=154 status=not_found source=none
+remap=6 frame=162 status=not_found source=none
+remap=9 frame=169 status=not_found source=none
+remap=12 frame=175 status=not_found source=none
+remap=15 frame=182 status=not_found source=none
+remap=18 frame=190 status=not_found source=none
+remap=21 frame=197 status=not_found source=none
+remap=24 frame=203 status=not_found source=none
+remap=27 frame=210 status=not_found source=none
+remap=30 frame=218 status=not_found source=none
+remap=33 frame=225 status=not_found source=none
+remap=36 frame=231 status=not_found source=none
+remap=39 frame=238 status=not_found source=none
+remap=42 frame=246 status=not_found source=none
+remap=45 frame=253 status=not_found source=none
+remap=48 frame=260 status=not_found source=none
+remap=51 frame=267 status=not_found source=none
+remap=54 frame=274 status=not_found source=none
+remap=57 frame=281 status=not_found source=none
+remap=60 frame=289 status=not_found source=none
+remap=63 frame=295 status=not_found source=none
+remap=66 frame=302 status=not_found source=none
+remap=69 frame=309 status=not_found source=none
+remap=72 frame=316 status=not_found source=none
+remap=75 frame=324 status=not_found source=none
+remap=78 frame=331 status=not_found source=none
+remap=81 frame=337 status=not_found source=none
+remap=84 frame=344 status=not_found source=none
+remap=87 frame=352 status=not_found source=none
+remap=90 frame=359 status=not_found source=none
+remap=93 frame=365 status=not_found source=none
+remap=96 frame=372 status=not_found source=none
+remap=99 frame=380 status=not_found source=none
+remap=102 frame=387 status=not_found source=none
+remap=105 frame=394 status=not_found source=none
+remap=108 frame=401 status=not_found source=none
+remap=111 frame=408 status=not_found source=none
+remap=114 frame=416 status=not_found source=none
+remap=117 frame=423 status=not_found source=none
+remap=120 frame=430 status=not_found source=none
+remap=123 frame=437 status=not_found source=none
+remap=126 frame=444 status=not_found source=none
+remap=129 frame=451 status=not_found source=none
+remap=132 frame=458 status=not_found source=none
+remap=135 frame=464 status=not_found source=none
+remap=138 frame=471 status=not_found source=none
+remap=141 frame=479 status=not_found source=none
+remap=144 frame=486 status=not_found source=none
+remap=147 frame=493 status=not_found source=none
+remap=150 frame=500 status=not_found source=none
+remap=153 frame=506 status=not_found source=none
+remap=156 frame=514 status=not_found source=none
+remap=159 frame=521 status=not_found source=none
+remap=162 frame=527 status=not_found source=none
+remap=165 frame=534 status=not_found source=none
+remap=168 frame=542 status=not_found source=none
+remap=171 frame=549 status=not_found source=none
+remap=174 frame=555 status=not_found source=none
+remap=177 frame=562 status=not_found source=none
+remap=180 frame=570 status=not_found source=none
+remap=183 frame=577 status=not_found source=none
+remap=186 frame=583 status=not_found source=none
+remap=189 frame=590 status=not_found source=none
+remap=192 frame=598 status=not_found source=none
+remap=195 frame=605 status=not_found source=none
+remap=198 frame=612 status=not_found source=none
+remap=201 frame=619 status=not_found source=none
+remap=204 frame=625 status=not_found source=none
+remap=207 frame=632 status=not_found source=none
+remap=210 frame=639 status=not_found source=none
+remap=213 frame=647 status=not_found source=none
+remap=216 frame=653 status=not_found source=none
+remap=219 frame=661 status=not_found source=none
+remap=222 frame=668 status=not_found source=none
+remap=225 frame=674 status=not_found source=none
+remap=228 frame=681 status=not_found source=none
+remap=231 frame=689 status=not_found source=none
+remap=234 frame=696 status=not_found source=none
+remap=237 frame=703 status=not_found source=none
+remap=240 frame=710 status=not_found source=none
+remap=243 frame=717 status=not_found source=none
+remap=246 frame=725 status=not_found source=none
+remap=249 frame=732 status=not_found source=none
+remap=252 frame=739 status=not_found source=none
+remap=255 frame=745 status=not_found source=none
+remap=258 frame=753 status=not_found source=none
+remap=261 frame=760 status=not_found source=none
+remap=264 frame=767 status=not_found source=none
+remap=267 frame=773 status=not_found source=none
+remap=270 frame=780 status=not_found source=none
+remap=273 frame=787 status=not_found source=none
+remap=276 frame=795 status=not_found source=none
+remap=279 frame=801 status=not_found source=none
+remap=282 frame=808 status=not_found source=none
+remap=285 frame=816 status=not_found source=none
+remap=288 frame=823 status=not_found source=none
+remap=291 frame=830 status=not_found source=none
+remap=294 frame=836 status=not_found source=none
+remap=297 frame=844 status=not_found source=none
+remap=300 frame=851 status=not_found source=none
+remap=303 frame=858 status=not_found source=none
+remap=306 frame=864 status=not_found source=none
+remap=309 frame=872 status=not_found source=none
+remap=312 frame=879 status=not_found source=none
+remap=315 frame=886 status=not_found source=none
+remap=318 frame=892 status=not_found source=none
+remap=321 frame=899 status=not_found source=none
+remap=324 frame=907 status=not_found source=none
+remap=327 frame=914 status=not_found source=none
+remap=330 frame=920 status=not_found source=none
+remap=333 frame=927 status=not_found source=none
+remap=336 frame=935 status=not_found source=none
+remap=339 frame=942 status=not_found source=none
+remap=342 frame=948 status=not_found source=none
+remap=345 frame=955 status=not_found source=none
+remap=348 frame=963 status=not_found source=none
+remap=351 frame=970 status=not_found source=none
+remap=354 frame=977 status=not_found source=none
+remap=357 frame=985 status=not_found source=none
+remap=360 frame=991 status=not_found source=none
+remap=363 frame=998 status=not_found source=none
+remap=366 frame=1005 status=not_found source=none
+remap=369 frame=1012 status=not_found source=none
+remap=372 frame=1019 status=not_found source=none
+remap=375 frame=1027 status=not_found source=none
+remap=378 frame=1034 status=not_found source=none
+remap=381 frame=1041 status=not_found source=none
+remap=384 frame=1048 status=not_found source=none
+remap=387 frame=1055 status=not_found source=none
+remap=390 frame=1062 status=not_found source=none
+remap=393 frame=1069 status=not_found source=none
+remap=396 frame=1077 status=not_found source=none
+remap=399 frame=1083 status=not_found source=none
+remap=402 frame=1090 status=not_found source=none
+remap=405 frame=1098 status=not_found source=none
+remap=408 frame=1105 status=not_found source=none
+remap=411 frame=1112 status=not_found source=none
+remap=414 frame=1119 status=not_found source=none
+remap=417 frame=1125 status=not_found source=none
+remap=420 frame=1133 status=not_found source=none
+remap=423 frame=1140 status=not_found source=none
+remap=426 frame=1146 status=not_found source=none
+remap=429 frame=1153 status=not_found source=none
+remap=432 frame=1161 status=not_found source=none
+remap=435 frame=1168 status=not_found source=none
+remap=3 frame=94 status=not_found source=none
+remap=6 frame=100 status=not_found source=none
+remap=9 frame=107 status=not_found source=none
+remap=12 frame=115 status=not_found source=none
+remap=15 frame=122 status=not_found source=none
+remap=18 frame=129 status=not_found source=none
+remap=21 frame=135 status=not_found source=none
+remap=24 frame=143 status=not_found source=none
+remap=27 frame=149 status=not_found source=none
+remap=30 frame=157 status=not_found source=none
+remap=33 frame=164 status=not_found source=none
+remap=36 frame=171 status=not_found source=none
+remap=39 frame=179 status=not_found source=none
+remap=42 frame=186 status=not_found source=none
+remap=45 frame=192 status=not_found source=none
+remap=48 frame=199 status=not_found source=none
+remap=51 frame=207 status=not_found source=none
+remap=54 frame=214 status=not_found source=none
+remap=57 frame=220 status=not_found source=none
+remap=60 frame=227 status=not_found source=none
+remap=63 frame=235 status=not_found source=none
+remap=66 frame=242 status=not_found source=none
+remap=69 frame=249 status=not_found source=none
+remap=72 frame=256 status=not_found source=none
+remap=75 frame=263 status=not_found source=none
+remap=78 frame=270 status=not_found source=none
+remap=81 frame=278 status=not_found source=none
+remap=84 frame=285 status=not_found source=none
+remap=87 frame=292 status=not_found source=none
+remap=90 frame=299 status=not_found source=none
+remap=93 frame=306 status=not_found source=none
+remap=96 frame=314 status=not_found source=none
+remap=99 frame=321 status=not_found source=none
+remap=102 frame=328 status=not_found source=none
+remap=105 frame=334 status=not_found source=none
+remap=108 frame=341 status=not_found source=none
+remap=111 frame=349 status=not_found source=none
+remap=114 frame=356 status=not_found source=none
+remap=117 frame=362 status=not_found source=none
+remap=120 frame=369 status=not_found source=none
+remap=123 frame=377 status=not_found source=none
+remap=126 frame=384 status=not_found source=none
+remap=129 frame=390 status=not_found source=none
+remap=132 frame=397 status=not_found source=none
+remap=135 frame=405 status=not_found source=none
+remap=138 frame=412 status=not_found source=none
+remap=141 frame=418 status=not_found source=none
+remap=144 frame=425 status=not_found source=none
+remap=147 frame=432 status=not_found source=none
+remap=150 frame=440 status=not_found source=none
+remap=153 frame=447 status=not_found source=none
+remap=156 frame=454 status=not_found source=none
+remap=159 frame=461 status=not_found source=none
+remap=162 frame=469 status=not_found source=none
+remap=165 frame=476 status=not_found source=none
+remap=168 frame=483 status=not_found source=none
+remap=171 frame=490 status=not_found source=none
+remap=174 frame=497 status=not_found source=none
+remap=177 frame=504 status=not_found source=none
+remap=180 frame=512 status=not_found source=none
+remap=183 frame=519 status=not_found source=none
+remap=186 frame=526 status=not_found source=none
+remap=189 frame=533 status=not_found source=none
+remap=192 frame=540 status=not_found source=none
+remap=195 frame=547 status=not_found source=none
+remap=198 frame=555 status=not_found source=none
+remap=201 frame=562 status=not_found source=none
+remap=204 frame=569 status=not_found source=none
+remap=207 frame=576 status=not_found source=none
+remap=210 frame=583 status=not_found source=none
+remap=213 frame=591 status=not_found source=none
+remap=216 frame=598 status=not_found source=none
+remap=219 frame=605 status=not_found source=none
+remap=222 frame=612 status=not_found source=none
+remap=225 frame=619 status=not_found source=none
+remap=228 frame=627 status=not_found source=none
+remap=231 frame=634 status=not_found source=none
+remap=234 frame=641 status=not_found source=none
+remap=237 frame=647 status=not_found source=none
+remap=240 frame=655 status=not_found source=none
+remap=243 frame=662 status=not_found source=none
+remap=246 frame=669 status=not_found source=none
+remap=249 frame=677 status=not_found source=none
+remap=252 frame=684 status=not_found source=none
+remap=255 frame=691 status=not_found source=none
+remap=258 frame=699 status=not_found source=none
+remap=261 frame=706 status=not_found source=none
+remap=264 frame=712 status=not_found source=none
+remap=267 frame=719 status=not_found source=none
+remap=270 frame=727 status=not_found source=none
+remap=273 frame=734 status=not_found source=none
+remap=276 frame=741 status=not_found source=none
+remap=279 frame=748 status=not_found source=none
+remap=282 frame=755 status=not_found source=none
+remap=285 frame=763 status=not_found source=none
+remap=288 frame=770 status=not_found source=none
+remap=291 frame=776 status=not_found source=none
+remap=294 frame=783 status=not_found source=none
+remap=297 frame=790 status=not_found source=none
+remap=300 frame=798 status=not_found source=none
+remap=303 frame=804 status=not_found source=none
+remap=306 frame=811 status=not_found source=none
+remap=309 frame=819 status=not_found source=none
+remap=312 frame=826 status=not_found source=none
+remap=315 frame=833 status=not_found source=none
+remap=318 frame=839 status=not_found source=none
+remap=321 frame=847 status=not_found source=none
+remap=324 frame=854 status=not_found source=none
+remap=327 frame=861 status=not_found source=none
+remap=330 frame=867 status=not_found source=none
+remap=333 frame=874 status=not_found source=none
+remap=336 frame=882 status=not_found source=none
+remap=339 frame=888 status=not_found source=none
+remap=342 frame=895 status=not_found source=none
+remap=345 frame=902 status=not_found source=none
+remap=348 frame=910 status=not_found source=none
+remap=351 frame=917 status=not_found source=none
+remap=354 frame=924 status=not_found source=none
+remap=357 frame=931 status=not_found source=none
+remap=360 frame=938 status=not_found source=none
+remap=363 frame=945 status=not_found source=none
+remap=366 frame=952 status=not_found source=none
+remap=369 frame=958 status=not_found source=none
+remap=372 frame=965 status=not_found source=none
+remap=375 frame=973 status=not_found source=none
+remap=378 frame=980 status=not_found source=none
+remap=381 frame=987 status=not_found source=none
+remap=384 frame=994 status=not_found source=none
+remap=387 frame=1001 status=not_found source=none
+remap=390 frame=1008 status=not_found source=none
+remap=393 frame=1015 status=not_found source=none
+remap=396 frame=1022 status=not_found source=none
+remap=399 frame=1029 status=not_found source=none
+remap=402 frame=1036 status=not_found source=none
+remap=405 frame=1044 status=not_found source=none
+remap=408 frame=1051 status=not_found source=none
+remap=411 frame=1058 status=not_found source=none
+remap=414 frame=1064 status=not_found source=none
+remap=417 frame=1071 status=not_found source=none
+remap=420 frame=1078 status=not_found source=none
+remap=423 frame=1085 status=not_found source=none
+remap=426 frame=1093 status=not_found source=none
+remap=429 frame=1100 status=not_found source=none
+remap=432 frame=1107 status=not_found source=none
+remap=435 frame=1113 status=not_found source=none
+remap=438 frame=1121 status=not_found source=none
+remap=441 frame=1128 status=not_found source=none
+remap=444 frame=1135 status=not_found source=none
+remap=447 frame=1141 status=not_found source=none
+remap=450 frame=1149 status=not_found source=none
+remap=453 frame=1156 status=not_found source=none
+remap=456 frame=1163 status=not_found source=none
+remap=459 frame=1169 status=not_found source=none
+remap=462 frame=1176 status=not_found source=none
+remap=465 frame=1184 status=not_found source=none
+remap=468 frame=1191 status=not_found source=none
+remap=471 frame=1197 status=not_found source=none
+remap=474 frame=1204 status=not_found source=none
+remap=477 frame=1212 status=not_found source=none
+remap=480 frame=1218 status=not_found source=none
+remap=483 frame=1225 status=not_found source=none
+remap=486 frame=1232 status=not_found source=none
+remap=489 frame=1240 status=not_found source=none
+remap=492 frame=1247 status=not_found source=none
+remap=495 frame=1254 status=not_found source=none
+remap=498 frame=1260 status=not_found source=none
+remap=501 frame=1267 status=not_found source=none
+remap=504 frame=1275 status=not_found source=none
+remap=507 frame=1282 status=not_found source=none
+remap=3 frame=149 status=not_found source=none
+remap=6 frame=157 status=not_found source=none
+remap=9 frame=163 status=not_found source=none
+remap=12 frame=170 status=not_found source=none
+remap=15 frame=178 status=not_found source=none
+remap=18 frame=185 status=not_found source=none
+remap=21 frame=192 status=not_found source=none
+remap=24 frame=198 status=not_found source=none
+remap=27 frame=206 status=not_found source=none
+remap=30 frame=213 status=not_found source=none
+remap=33 frame=220 status=not_found source=none
+remap=36 frame=228 status=not_found source=none
+remap=39 frame=234 status=not_found source=none
+remap=42 frame=242 status=not_found source=none
+remap=45 frame=249 status=not_found source=none
+remap=48 frame=256 status=not_found source=none
+remap=51 frame=262 status=not_found source=none
+remap=54 frame=269 status=not_found source=none
+remap=57 frame=277 status=not_found source=none
+remap=60 frame=284 status=not_found source=none
+remap=63 frame=290 status=not_found source=none
+remap=66 frame=297 status=not_found source=none
+remap=69 frame=305 status=not_found source=none
+remap=72 frame=312 status=not_found source=none
+remap=75 frame=318 status=not_found source=none
+remap=78 frame=325 status=not_found source=none
+remap=81 frame=333 status=not_found source=none
+remap=84 frame=340 status=not_found source=none
+remap=87 frame=346 status=not_found source=none
+remap=90 frame=353 status=not_found source=none
+remap=93 frame=361 status=not_found source=none
+remap=96 frame=368 status=not_found source=none
+remap=99 frame=374 status=not_found source=none
+remap=102 frame=381 status=not_found source=none
+remap=105 frame=389 status=not_found source=none
+remap=108 frame=396 status=not_found source=none
+remap=111 frame=403 status=not_found source=none
+remap=114 frame=409 status=not_found source=none
+remap=117 frame=417 status=not_found source=none
+remap=3 frame=75 status=not_found source=none
+remap=6 frame=82 status=not_found source=none
+remap=9 frame=90 status=not_found source=none
+remap=12 frame=97 status=not_found source=none
+remap=15 frame=104 status=not_found source=none
+remap=18 frame=110 status=not_found source=none
+remap=21 frame=118 status=not_found source=none
+remap=24 frame=125 status=not_found source=none
+remap=27 frame=132 status=not_found source=none
+remap=30 frame=138 status=not_found source=none
+remap=33 frame=145 status=not_found source=none
+remap=36 frame=152 status=not_found source=none
+remap=39 frame=160 status=not_found source=none
+remap=42 frame=166 status=not_found source=none
+remap=45 frame=173 status=not_found source=none
+remap=48 frame=181 status=not_found source=none
+remap=51 frame=188 status=not_found source=none
+remap=54 frame=195 status=not_found source=none
+remap=3 frame=154 status=not_found source=none
+remap=6 frame=161 status=not_found source=none
+remap=9 frame=168 status=not_found source=none
+remap=12 frame=175 status=not_found source=none
+remap=15 frame=181 status=not_found source=none
+remap=18 frame=188 status=not_found source=none
+remap=21 frame=196 status=not_found source=none
+remap=24 frame=203 status=not_found source=none
+remap=27 frame=210 status=not_found source=none
+remap=30 frame=217 status=not_found source=none
+remap=33 frame=223 status=not_found source=none
+remap=36 frame=231 status=not_found source=none
+remap=3 frame=1422 status=found source=fused_quad corners=29,19;301,20;300,215;31,217 delta_from_cache=-1,-1;-2,0;-2,-1;1,1
+remap=6 frame=2671 status=found source=fused_quad corners=29,19;302,20;301,215;31,217 delta_from_cache=-1,-1;-1,0;-1,-1;1,1
+remap=3 frame=1540 status=found source=fused_quad corners=29,19;302,20;301,215;31,217 delta_from_cache=-1,-1;-1,0;-1,-1;1,1
+remap=6 frame=4381 status=found source=fused_quad corners=29,19;301,20;300,215;30,215 delta_from_cache=-1,-1;-2,0;-2,-1;0,-1
+remap=3 frame=1492 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=6 frame=4263 status=found source=fused_quad corners=19,10;309,10;308,217;20,218 delta_from_cache=-11,-10;6,-10;6,1;-10,2
+remap=9 frame=7088 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=12 frame=7202 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=3 frame=1413 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=6 frame=2674 status=found source=fused_quad corners=29,19;301,20;300,215;30,217 delta_from_cache=-1,-1;-2,0;-2,-1;0,1
+remap=9 frame=5089 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,-1;-1,0;-1,-1;0,0
+remap=12 frame=7489 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=3 frame=1587 status=found source=fused_quad corners=21,11;309,16;308,217;21,219 delta_from_cache=-9,-9;6,-4;6,1;-9,3
+remap=6 frame=4117 status=found source=fused_quad corners=29,19;301,20;300,215;30,215 delta_from_cache=-1,-1;-2,0;-2,-1;0,-1
+remap=9 frame=4676 status=found source=fused_quad corners=29,19;301,20;300,215;30,216 delta_from_cache=-1,-1;-2,0;-2,-1;0,0
+remap=12 frame=7593 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=3 frame=1641 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=3 frame=1976 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=6 frame=4306 status=found source=fused_quad corners=29,19;302,19;301,215;30,216 delta_from_cache=-1,-1;-1,-1;-1,-1;0,0
+remap=9 frame=6842 status=found source=fused_quad corners=29,19;301,20;301,216;30,217 delta_from_cache=-1,-1;-2,0;-1,0;0,1
+remap=3 frame=143 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=3 frame=1644 status=found source=fused_quad corners=29,19;302,19;301,215;30,217 delta_from_cache=-1,-1;-1,-1;-1,-1;0,1
+remap=6 frame=4430 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,-1;-1,0;-1,-1;0,0
+remap=9 frame=7786 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-20;16,-20;17,22;-20,22
+remap=12 frame=7887 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=3 frame=1458 status=found source=fused_quad corners=29,19;301,20;300,215;30,217 delta_from_cache=-1,-1;-2,0;-2,-1;0,1
+remap=6 frame=4443 status=found source=fused_quad corners=28,19;301,20;300,215;30,217 delta_from_cache=-2,-1;-2,0;-2,-1;0,1
+remap=3 frame=1541 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=6 frame=4461 status=found source=fused_quad corners=29,19;301,20;300,215;30,216 delta_from_cache=-1,-1;-2,0;-2,-1;0,0
+remap=3 frame=1556 status=found source=fused_quad corners=28,19;301,19;301,216;30,217 delta_from_cache=-2,-1;-2,-1;-1,0;0,1
+remap=6 frame=4397 status=found source=fused_quad corners=29,19;302,19;301,215;30,216 delta_from_cache=-1,-1;-1,-1;-1,-1;0,0
+remap=3 frame=1380 status=found source=fused_quad corners=29,19;302,20;301,216;31,217 delta_from_cache=-1,-1;-1,0;-1,0;1,1
+remap=3 frame=1595 status=found source=fused_quad corners=29,19;302,20;301,215;30,217 delta_from_cache=-1,-1;-1,0;-1,-1;0,1
+remap=6 frame=4024 status=found source=fused_quad corners=29,19;301,20;301,215;30,216 delta_from_cache=-1,-1;-2,0;-1,-1;0,0
+remap=9 frame=6625 status=found source=gray_quad corners=60,50;252,41;240,171;83,186 delta_from_cache=30,30;-51,21;-62,-45;53,-30
+remap=12 frame=6735 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=3 frame=1810 status=found source=fused_quad corners=29,19;301,20;300,215;30,217 delta_from_cache=-1,-1;-2,0;-2,-1;0,1
+remap=6 frame=4312 status=found source=fused_quad corners=28,19;301,20;301,216;30,217 delta_from_cache=-2,-1;-2,0;-1,0;0,1
+remap=3 frame=1568 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=6 frame=4153 status=found source=fused_quad corners=29,19;301,20;300,215;30,216 delta_from_cache=-1,-1;-2,0;-2,-1;0,0
+remap=9 frame=7018 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=12 frame=7115 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=3 frame=1399 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=6 frame=3946 status=found source=fused_quad corners=29,19;302,19;301,215;30,216 delta_from_cache=-1,-1;-1,-1;-1,-1;0,0
+remap=9 frame=6667 status=found source=fused_quad corners=37,9;301,20;300,215;30,216 delta_from_cache=7,-11;-2,0;-2,-1;0,0
+remap=3 frame=1906 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=6 frame=4651 status=found source=fused_quad corners=29,19;301,19;300,215;30,216 delta_from_cache=-1,-1;-2,-1;-2,-1;0,0
+remap=9 frame=7348 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=12 frame=7464 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=3 frame=1470 status=found source=fused_quad corners=28,19;302,19;301,216;30,217 delta_from_cache=-2,-1;-1,-1;-1,0;0,1
+remap=3 frame=1475 status=found source=fused_quad corners=28,19;301,20;301,216;30,217 delta_from_cache=-2,-1;-2,0;-1,0;0,1
+remap=3 frame=1554 status=found source=fused_quad corners=29,19;302,20;301,215;30,217 delta_from_cache=-1,-1;-1,0;-1,-1;0,1
+remap=6 frame=3799 status=found source=fused_quad corners=29,19;302,19;301,215;30,216 delta_from_cache=-1,-1;-1,-1;-1,-1;0,0
+remap=9 frame=6434 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=12 frame=6534 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=3 frame=1619 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=3 frame=1242 status=found source=fused_quad corners=29,20;302,21;301,216;30,217 delta_from_cache=-1,0;-1,1;-1,0;0,1
+remap=6 frame=3762 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=9 frame=6566 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=12 frame=6684 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=1441 status=found source=fused_quad corners=29,20;302,21;301,216;30,217 delta_from_cache=-1,0;-1,1;-1,0;0,1
+remap=6 frame=2217 status=found source=fused_quad corners=29,20;302,20;301,216;30,217 delta_from_cache=-1,0;-1,0;-1,0;0,1
+remap=9 frame=2849 status=found source=fused_quad corners=28,20;302,20;301,216;30,217 delta_from_cache=-2,0;-1,0;-1,0;0,1
+remap=12 frame=5315 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=3 frame=1695 status=found source=fused_quad corners=28,20;302,20;301,216;30,217 delta_from_cache=-2,0;-1,0;-1,0;0,1
+remap=6 frame=4584 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=9 frame=5639 status=found source=fused_quad corners=28,20;302,20;301,216;30,217 delta_from_cache=-2,0;-1,0;-1,0;0,1
+remap=12 frame=6180 status=found source=fused_quad corners=28,20;302,20;301,216;30,217 delta_from_cache=-2,0;-1,0;-1,0;0,1
+remap=3 frame=641 status=not_found source=none
+remap=6 frame=648 status=not_found source=none
+remap=3 frame=118 status=found source=blue_quad corners=10,0;319,0;319,239;10,239 delta_from_cache=-20,-20;16,-20;17,23;-20,23
+remap=3 frame=1455 status=found source=fused_quad corners=29,20;302,20;301,216;30,218 delta_from_cache=-1,0;-1,0;-1,0;0,2
+remap=3 frame=1442 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=3 frame=1775 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=3 frame=1581 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=6 frame=4131 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=9 frame=6944 status=found source=fused_quad corners=28,15;302,20;301,216;30,217 delta_from_cache=-2,-5;-1,0;-1,0;0,1
+remap=3 frame=1376 status=found source=fused_quad corners=28,19;302,16;301,216;30,217 delta_from_cache=-2,-1;-1,-4;-1,0;0,1
+remap=6 frame=3649 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=9 frame=6659 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=3 frame=1607 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=6 frame=2088 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=3 frame=1568 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=6 frame=1921 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=3 frame=1378 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=6 frame=3896 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=9 frame=4323 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=3 frame=1474 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=6 frame=4017 status=found source=fused_quad corners=29,19;301,20;301,216;30,217 delta_from_cache=-1,-1;-2,0;-1,0;0,1
+remap=9 frame=7090 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=12 frame=7204 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=3 frame=1793 status=found source=fused_quad corners=28,19;303,9;301,216;30,217 delta_from_cache=-2,-1;0,-11;-1,0;0,1
+remap=6 frame=4428 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=9 frame=6805 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=12 frame=6919 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=3 frame=1378 status=found source=fused_quad corners=29,19;302,20;301,216;31,217 delta_from_cache=-1,-1;-1,0;-1,0;1,1
+remap=3 frame=1745 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,-1;-1,0;-1,-1;0,0
+remap=6 frame=4106 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,-1;-1,0;-1,-1;0,0
+remap=3 frame=1765 status=found source=fused_quad corners=29,19;301,20;301,216;30,216 delta_from_cache=-1,-1;-2,0;-1,0;0,0
+remap=6 frame=4086 status=found source=fused_quad corners=29,19;301,20;300,215;30,216 delta_from_cache=-1,-1;-2,0;-2,-1;0,0
+remap=9 frame=6503 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-20;16,-20;17,22;-20,22
+remap=12 frame=6600 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-20;16,-20;17,22;-20,22
+remap=3 frame=1183 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,-1;-1,0;-1,-1;0,0
+remap=6 frame=3194 status=found source=fused_quad corners=29,19;301,20;300,215;30,217 delta_from_cache=-1,-1;-2,0;-2,-1;0,1
+remap=3 frame=1087 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=6 frame=2961 status=found source=fused_quad corners=29,19;301,20;301,216;30,217 delta_from_cache=-1,-1;-2,0;-1,0;0,1
+remap=9 frame=4959 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=12 frame=5056 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=3 frame=1585 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=6 frame=2052 status=found source=fused_quad corners=29,19;301,20;300,215;30,217 delta_from_cache=-1,-1;-2,0;-2,-1;0,1
+remap=9 frame=4020 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=12 frame=5053 status=found source=fused_quad corners=28,19;302,20;301,215;30,217 delta_from_cache=-2,-1;-1,0;-1,-1;0,1
+remap=3 frame=1742 status=found source=fused_quad corners=20,10;309,10;308,218;21,219 delta_from_cache=-10,-10;6,-10;6,2;-9,3
+remap=6 frame=3724 status=found source=fused_quad corners=29,19;301,20;300,216;30,217 delta_from_cache=-1,-1;-2,0;-2,0;0,1
+remap=9 frame=6736 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-20;16,-20;17,22;-20,22
+remap=12 frame=6844 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=3 frame=1914 status=found source=fused_quad corners=29,19;301,20;300,216;30,217 delta_from_cache=-1,-1;-2,0;-2,0;0,1
+remap=6 frame=2506 status=found source=fused_quad corners=29,19;301,20;300,216;30,217 delta_from_cache=-1,-1;-2,0;-2,0;0,1
+remap=3 frame=1153 status=found source=fused_quad corners=29,19;302,20;301,216;30,216 delta_from_cache=-1,-1;-1,0;-1,0;0,0
+remap=3 frame=1734 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=6 frame=3076 status=found source=fused_quad corners=29,19;301,20;300,216;30,217 delta_from_cache=-1,-1;-2,0;-2,0;0,1
+remap=3 frame=1887 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=6 frame=3231 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=9 frame=3786 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=3 frame=1748 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=3 frame=1559 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,-1;-1,0;-1,-1;0,0
+remap=6 frame=2050 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-20;16,-20;17,22;-20,22
+remap=9 frame=4624 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,-1;-1,0;-1,-1;0,0
+remap=3 frame=1165 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,-1;-1,0;-1,-1;0,0
+remap=6 frame=3470 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,-1;-1,0;-1,-1;0,0
+remap=9 frame=5691 status=found source=fused_quad corners=29,19;302,19;301,215;30,216 delta_from_cache=-1,-1;-1,-1;-1,-1;0,0
+remap=3 frame=1010 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,-1;-1,0;-1,-1;0,0
+remap=3 frame=1868 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,-1;-1,0;-1,-1;0,0
+remap=6 frame=2473 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,-1;-1,0;-1,-1;0,0
+remap=9 frame=3083 status=found source=fused_quad corners=29,19;302,19;301,215;30,216 delta_from_cache=-1,-1;-1,-1;-1,-1;0,0
+remap=12 frame=5322 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,-1;-1,0;-1,-1;0,0
+remap=3 frame=1159 status=found source=fused_quad corners=29,19;297,9;301,215;30,217 delta_from_cache=-1,-1;-6,-11;-1,-1;0,1
+remap=6 frame=3372 status=found source=fused_quad corners=31,15;301,19;300,215;30,216 delta_from_cache=1,-5;-2,-1;-2,-1;0,0
+remap=9 frame=4535 status=found source=fused_quad corners=28,19;301,19;300,215;30,216 delta_from_cache=-2,-1;-2,-1;-2,-1;0,0
+remap=3 frame=1784 status=found source=fused_quad corners=28,19;302,20;301,215;30,216 delta_from_cache=-2,-1;-1,0;-1,-1;0,0
+remap=6 frame=3648 status=found source=fused_quad corners=28,19;302,19;301,215;30,216 delta_from_cache=-2,-1;-1,-1;-1,-1;0,0
+remap=3 frame=1541 status=found source=fused_quad corners=28,19;301,19;301,215;30,216 delta_from_cache=-2,-1;-2,-1;-1,-1;0,0
+remap=6 frame=3916 status=found source=fused_quad corners=20,11;309,16;308,217;20,218 delta_from_cache=-10,-9;6,-4;6,1;-10,2
+remap=9 frame=6360 status=found source=fused_quad corners=29,19;301,20;300,215;30,216 delta_from_cache=-1,-1;-2,0;-2,-1;0,0
+remap=3 frame=1728 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=6 frame=2131 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=9 frame=4363 status=found source=fused_quad corners=30,9;302,20;301,216;30,216 delta_from_cache=0,-11;-1,0;-1,0;0,0
+remap=3 frame=1165 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=6 frame=3562 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,-1;-1,0;-1,-1;0,0
+remap=3 frame=48 status=found source=gray_quad corners=0,0;9,0;11,239;0,239 delta_from_cache=-30,-20;-294,-20;-291,23;-30,23
+remap=3 frame=1875 status=found source=fused_quad corners=29,19;302,20;301,216;30,216 delta_from_cache=-1,-1;-1,0;-1,0;0,0
+remap=6 frame=3265 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-20;16,-20;17,22;-20,22
+remap=9 frame=5140 status=found source=blue_quad corners=10,0;319,0;319,223;10,223 delta_from_cache=-20,-20;16,-20;17,7;-20,7
+remap=12 frame=7531 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-20;16,-20;17,22;-20,22
+remap=3 frame=1010 status=found source=fused_quad corners=29,19;297,14;301,216;30,216 delta_from_cache=-1,-1;-6,-6;-1,0;0,0
+remap=3 frame=1706 status=found source=fused_quad corners=29,19;302,20;301,216;30,216 delta_from_cache=-1,-1;-1,0;-1,0;0,0
+remap=6 frame=4011 status=found source=fused_quad corners=29,19;302,20;301,216;30,216 delta_from_cache=-1,-1;-1,0;-1,0;0,0
+remap=9 frame=5831 status=found source=fused_quad corners=29,18;302,19;301,215;30,216 delta_from_cache=-1,-2;-1,-1;-1,-1;0,0
+remap=3 frame=1022 status=found source=fused_quad corners=29,19;302,20;301,216;30,216 delta_from_cache=-1,-1;-1,0;-1,0;0,0
+remap=6 frame=3137 status=found source=fused_quad corners=29,19;302,20;301,216;30,216 delta_from_cache=-1,-1;-1,0;-1,0;0,0
+remap=9 frame=3593 status=found source=fused_quad corners=29,19;302,20;301,215;30,216 delta_from_cache=-1,-1;-1,0;-1,-1;0,0
+remap=3 frame=1489 status=found source=fused_quad corners=29,19;302,20;301,216;31,217 delta_from_cache=-1,-1;-1,0;-1,0;1,1
+remap=6 frame=2106 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=3 frame=1836 status=found source=fused_quad corners=29,19;302,20;301,216;31,217 delta_from_cache=-1,-1;-1,0;-1,0;1,1
+remap=6 frame=4679 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=9 frame=6517 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-20;16,-20;17,22;-20,22
+remap=12 frame=6614 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-20;16,-20;17,22;-20,22
+remap=3 frame=1826 status=found source=fused_quad corners=29,19;302,20;301,216;31,217 delta_from_cache=-1,-1;-1,0;-1,0;1,1
+remap=6 frame=3863 status=found source=fused_quad corners=29,19;302,20;301,216;31,216 delta_from_cache=-1,-1;-1,0;-1,0;1,0
+remap=9 frame=5681 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-20;16,-20;17,22;-20,22
+remap=12 frame=5789 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-20;16,-20;17,22;-20,22
+remap=3 frame=1321 status=found source=fused_quad corners=29,19;302,20;301,216;30,216 delta_from_cache=-1,-1;-1,0;-1,0;0,0
+remap=6 frame=1929 status=found source=fused_quad corners=29,19;302,20;301,216;30,217 delta_from_cache=-1,-1;-1,0;-1,0;0,1
+remap=3 frame=1527 status=found source=fused_quad corners=29,19;302,20;301,216;30,216 delta_from_cache=-1,-1;-1,0;-1,0;0,0
+remap=6 frame=2182 status=found source=fused_quad corners=29,19;302,20;300,216;30,216 delta_from_cache=-1,-1;-1,0;-2,0;0,0
+remap=3 frame=1292 status=found source=fused_quad corners=29,20;301,19;301,215;31,217 delta_from_cache=-1,0;-2,-1;-1,-1;1,1
+remap=3 frame=1094 status=found source=fused_quad corners=29,20;302,19;301,215;31,217 delta_from_cache=-1,0;-1,-1;-1,-1;1,1
+remap=6 frame=3411 status=found source=fused_quad corners=20,12;310,16;309,217;21,219 delta_from_cache=-10,-8;7,-4;7,1;-9,3
+remap=3 frame=94 status=found source=gray_quad corners=72,4;278,0;210,229;40,131 delta_from_cache=42,-16;-25,-20;-92,13;10,-85
+remap=3 frame=1254 status=found source=fused_quad corners=29,20;302,19;301,216;31,217 delta_from_cache=-1,0;-1,-1;-1,0;1,1
+remap=6 frame=1707 status=found source=fused_quad corners=29,20;302,19;301,216;31,217 delta_from_cache=-1,0;-1,-1;-1,0;1,1
+remap=9 frame=2198 status=found source=fused_quad corners=29,20;302,19;301,216;31,217 delta_from_cache=-1,0;-1,-1;-1,0;1,1
+remap=12 frame=4061 status=found source=fused_quad corners=29,9;303,15;301,215;31,217 delta_from_cache=-1,-11;0,-5;-1,-1;1,1
+remap=3 frame=1842 status=found source=fused_quad corners=29,20;302,19;301,215;31,217 delta_from_cache=-1,0;-1,-1;-1,-1;1,1
+remap=6 frame=3848 status=found source=fused_quad corners=29,20;302,19;301,215;31,217 delta_from_cache=-1,0;-1,-1;-1,-1;1,1
+remap=3 frame=1232 status=found source=fused_quad corners=29,20;302,19;301,215;31,217 delta_from_cache=-1,0;-1,-1;-1,-1;1,1
+remap=6 frame=3449 status=found source=fused_quad corners=29,20;302,19;301,216;31,217 delta_from_cache=-1,0;-1,-1;-1,0;1,1
+remap=3 frame=1499 status=found source=fused_quad corners=29,20;302,19;301,215;31,217 delta_from_cache=-1,0;-1,-1;-1,-1;1,1
+remap=6 frame=2141 status=found source=fused_quad corners=29,20;302,19;301,215;31,217 delta_from_cache=-1,0;-1,-1;-1,-1;1,1
+remap=3 frame=1727 status=found source=fused_quad corners=29,20;301,19;300,215;31,217 delta_from_cache=-1,0;-2,-1;-2,-1;1,1
+remap=3 frame=1716 status=found source=fused_quad corners=29,20;301,20;300,215;31,217 delta_from_cache=-1,0;-2,0;-2,-1;1,1
+remap=3 frame=1696 status=found source=fused_quad corners=29,20;301,19;301,216;31,217 delta_from_cache=-1,0;-2,-1;-1,0;1,1
+remap=3 frame=1762 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-20;16,-20;17,22;-20,22
+remap=6 frame=3942 status=found source=fused_quad corners=29,20;301,19;301,216;31,217 delta_from_cache=-1,0;-2,-1;-1,0;1,1
+remap=9 frame=4605 status=found source=fused_quad corners=20,10;309,10;308,217;21,219 delta_from_cache=-10,-10;6,-10;6,1;-9,3
+remap=12 frame=6510 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-20;16,-20;17,22;-20,22
+remap=3 frame=1496 status=found source=blue_quad corners=10,0;319,0;319,238;10,238 delta_from_cache=-20,-20;16,-20;17,22;-20,22
+remap=3 frame=1871 status=found source=fused_quad corners=28,20;301,21;300,216;30,217 delta_from_cache=-2,0;-2,1;-2,0;0,1
+remap=6 frame=2916 status=found source=fused_quad corners=28,20;301,21;300,216;30,217 delta_from_cache=-2,0;-2,1;-2,0;0,1
+remap=9 frame=5137 status=found source=fused_quad corners=29,19;302,20;300,216;30,217 delta_from_cache=-1,-1;-1,0;-2,0;0,1
+remap=3 frame=1127 status=found source=fused_quad corners=28,20;301,21;300,216;30,218 delta_from_cache=-2,0;-2,1;-2,0;0,2
+remap=6 frame=3047 status=found source=fused_quad corners=28,20;301,20;300,216;30,217 delta_from_cache=-2,0;-2,0;-2,0;0,1
+remap=3 frame=1883 status=found source=fused_quad corners=28,20;301,20;301,217;30,218 delta_from_cache=-2,0;-2,0;-1,1;0,2
+remap=6 frame=4126 status=found source=fused_quad corners=28,19;302,20;300,216;30,217 delta_from_cache=-2,-1;-1,0;-2,0;0,1
+remap=3 frame=1129 status=found source=fused_quad corners=28,20;302,20;301,216;30,217 delta_from_cache=-2,0;-1,0;-1,0;0,1
+remap=6 frame=3701 status=found source=fused_quad corners=28,19;302,20;300,216;30,217 delta_from_cache=-2,-1;-1,0;-2,0;0,1
+remap=9 frame=6301 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=12 frame=6416 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=1495 status=found source=fused_quad corners=28,20;302,20;301,217;30,218 delta_from_cache=-2,0;-1,0;-1,1;0,2
+remap=6 frame=4160 status=found source=fused_quad corners=28,19;302,20;300,216;30,217 delta_from_cache=-2,-1;-1,0;-2,0;0,1
+remap=3 frame=1679 status=found source=fused_quad corners=28,20;302,20;301,217;30,218 delta_from_cache=-2,0;-1,0;-1,1;0,2
+remap=6 frame=2245 status=found source=fused_quad corners=28,20;302,20;301,217;30,218 delta_from_cache=-2,0;-1,0;-1,1;0,2
+remap=3 frame=1907 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=6 frame=4456 status=found source=fused_quad corners=28,19;302,20;300,216;30,217 delta_from_cache=-2,-1;-1,0;-2,0;0,1
+remap=3 frame=1537 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=6 frame=4337 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=3 frame=1521 status=found source=fused_quad corners=28,19;302,20;301,216;30,218 delta_from_cache=-2,-1;-1,0;-1,0;0,2
+remap=6 frame=4168 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=1238 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=3 frame=1726 status=found source=fused_quad corners=28,19;302,20;301,217;30,218 delta_from_cache=-2,-1;-1,0;-1,1;0,2
+remap=3 frame=1696 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=6 frame=2240 status=found source=fused_quad corners=28,19;302,20;300,216;30,218 delta_from_cache=-2,-1;-1,0;-2,0;0,2
+remap=9 frame=4845 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=3 frame=1712 status=found source=fused_quad corners=28,19;302,20;301,217;30,218 delta_from_cache=-2,-1;-1,0;-1,1;0,2
+remap=3 frame=1724 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=6 frame=2285 status=found source=blue_quad corners=9,0;319,0;319,238;9,238 delta_from_cache=-21,-20;16,-20;17,22;-21,22
+remap=9 frame=4573 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=3 frame=1713 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=3 frame=1736 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=6 frame=2055 status=found source=blue_quad corners=9,0;319,0;319,233;9,233 delta_from_cache=-21,-20;16,-20;17,17;-21,17
+remap=9 frame=4395 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=12 frame=4912 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=3 frame=1703 status=found source=fused_quad corners=19,10;309,10;308,218;20,219 delta_from_cache=-11,-10;6,-10;6,2;-10,3
+remap=6 frame=4264 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=9 frame=4823 status=found source=fused_quad corners=28,19;302,20;300,216;30,217 delta_from_cache=-2,-1;-1,0;-2,0;0,1
+remap=3 frame=1704 status=found source=fused_quad corners=28,20;302,20;300,216;30,217 delta_from_cache=-2,0;-1,0;-2,0;0,1
+remap=6 frame=2079 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=9 frame=4800 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=12 frame=7567 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=1490 status=found source=fused_quad corners=28,20;302,21;300,216;30,217 delta_from_cache=-2,0;-1,1;-2,0;0,1
+remap=6 frame=4296 status=found source=fused_quad corners=28,20;302,20;300,216;30,217 delta_from_cache=-2,0;-1,0;-2,0;0,1
+remap=9 frame=7433 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=12 frame=7537 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=1199 status=found source=fused_quad corners=28,20;302,21;301,217;30,218 delta_from_cache=-2,0;-1,1;-1,1;0,2
+remap=6 frame=3844 status=found source=fused_quad corners=28,20;302,21;301,216;30,217 delta_from_cache=-2,0;-1,1;-1,0;0,1
+remap=9 frame=4383 status=found source=fused_quad corners=28,20;302,21;301,217;30,218 delta_from_cache=-2,0;-1,1;-1,1;0,2
+remap=12 frame=6981 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=1737 status=found source=fused_quad corners=28,20;302,21;301,217;30,218 delta_from_cache=-2,0;-1,1;-1,1;0,2
+remap=6 frame=2229 status=found source=fused_quad corners=28,20;302,21;301,217;30,218 delta_from_cache=-2,0;-1,1;-1,1;0,2
+remap=9 frame=5047 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=12 frame=7615 status=found source=fused_quad corners=28,19;301,20;300,216;30,217 delta_from_cache=-2,-1;-2,0;-2,0;0,1
+remap=3 frame=1419 status=found source=fused_quad corners=28,20;302,20;301,217;30,218 delta_from_cache=-2,0;-1,0;-1,1;0,2
+remap=3 frame=1382 status=found source=fused_quad corners=28,20;301,20;301,217;30,218 delta_from_cache=-2,0;-2,0;-1,1;0,2
+remap=6 frame=4078 status=found source=fused_quad corners=28,20;301,20;300,216;30,217 delta_from_cache=-2,0;-2,0;-2,0;0,1
+remap=3 frame=1466 status=found source=fused_quad corners=28,20;302,20;300,216;30,217 delta_from_cache=-2,0;-1,0;-2,0;0,1
+remap=6 frame=4454 status=found source=fused_quad corners=28,20;302,21;301,216;30,218 delta_from_cache=-2,0;-1,1;-1,0;0,2
+remap=9 frame=6939 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=12 frame=7043 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=1765 status=found source=fused_quad corners=28,20;302,20;301,217;30,218 delta_from_cache=-2,0;-1,0;-1,1;0,2
+remap=6 frame=2406 status=found source=fused_quad corners=28,20;301,20;300,216;30,217 delta_from_cache=-2,0;-2,0;-2,0;0,1
+remap=9 frame=4979 status=found source=fused_quad corners=19,10;309,11;308,219;20,220 delta_from_cache=-11,-10;6,-9;6,3;-10,4
+remap=12 frame=7753 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=1377 status=found source=fused_quad corners=29,20;302,20;301,217;30,217 delta_from_cache=-1,0;-1,0;-1,1;0,1
+remap=6 frame=3957 status=found source=fused_quad corners=29,20;302,20;300,216;30,217 delta_from_cache=-1,0;-1,0;-2,0;0,1
+remap=3 frame=1800 status=found source=fused_quad corners=29,20;302,21;300,216;30,217 delta_from_cache=-1,0;-1,1;-2,0;0,1
+remap=6 frame=2433 status=found source=fused_quad corners=29,20;301,20;301,216;30,217 delta_from_cache=-1,0;-2,0;-1,0;0,1
+remap=9 frame=3072 status=found source=fused_quad corners=29,20;302,21;301,216;30,217 delta_from_cache=-1,0;-1,1;-1,0;0,1
+remap=12 frame=5479 status=found source=fused_quad corners=29,20;302,20;301,216;30,217 delta_from_cache=-1,0;-1,0;-1,0;0,1
+remap=3 frame=1802 status=found source=fused_quad corners=28,20;302,21;301,216;30,217 delta_from_cache=-2,0;-1,1;-1,0;0,1
+remap=6 frame=4456 status=found source=fused_quad corners=28,19;302,20;301,216;30,217 delta_from_cache=-2,-1;-1,0;-1,0;0,1
+remap=9 frame=5006 status=found source=fused_quad corners=29,19;302,20;300,216;30,217 delta_from_cache=-1,-1;-1,0;-2,0;0,1
+remap=12 frame=7340 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=1233 status=found source=fused_quad corners=29,20;302,21;300,216;30,217 delta_from_cache=-1,0;-1,1;-2,0;0,1
+remap=6 frame=3775 status=found source=fused_quad corners=29,20;301,21;300,216;30,217 delta_from_cache=-1,0;-2,1;-2,0;0,1
+remap=3 frame=1397 status=found source=fused_quad corners=29,20;302,20;301,216;30,217 delta_from_cache=-1,0;-1,0;-1,0;0,1
+remap=6 frame=4466 status=found source=fused_quad corners=29,20;301,20;300,216;30,217 delta_from_cache=-1,0;-2,0;-2,0;0,1
+remap=9 frame=7886 status=found source=fused_quad corners=29,20;301,20;300,216;30,217 delta_from_cache=-1,0;-2,0;-2,0;0,1
+remap=12 frame=8511 status=found source=fused_quad corners=31,17;301,20;300,216;30,217 delta_from_cache=1,-3;-2,0;-2,0;0,1
+remap=3 frame=1377 status=found source=fused_quad corners=29,20;301,20;300,216;30,217 delta_from_cache=-1,0;-2,0;-2,0;0,1
+remap=6 frame=4317 status=found source=fused_quad corners=28,20;301,20;300,216;30,217 delta_from_cache=-2,0;-2,0;-2,0;0,1
+remap=9 frame=6775 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=12 frame=6880 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=1498 status=found source=fused_quad corners=29,20;302,20;300,216;30,217 delta_from_cache=-1,0;-1,0;-2,0;0,1
+remap=6 frame=3898 status=found source=fused_quad corners=29,19;302,20;300,216;30,217 delta_from_cache=-1,-1;-1,0;-2,0;0,1
+remap=9 frame=6736 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=12 frame=6842 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=1478 status=found source=fused_quad corners=29,19;301,20;300,216;30,217 delta_from_cache=-1,-1;-2,0;-2,0;0,1
+remap=6 frame=3835 status=found source=fused_quad corners=29,19;302,20;300,216;30,217 delta_from_cache=-1,-1;-1,0;-2,0;0,1
+remap=3 frame=1218 status=found source=fused_quad corners=28,20;301,20;300,216;30,217 delta_from_cache=-2,0;-2,0;-2,0;0,1
+remap=3 frame=1396 status=found source=fused_quad corners=28,19;302,20;300,216;30,217 delta_from_cache=-2,-1;-1,0;-2,0;0,1
+remap=3 frame=1634 status=found source=fused_quad corners=19,10;309,10;308,218;20,219 delta_from_cache=-11,-10;6,-10;6,2;-10,3
+remap=6 frame=3969 status=found source=fused_quad corners=28,19;302,20;300,216;30,217 delta_from_cache=-2,-1;-1,0;-2,0;0,1
+remap=9 frame=4581 status=found source=fused_quad corners=28,19;302,20;300,216;30,217 delta_from_cache=-2,-1;-1,0;-2,0;0,1
+remap=12 frame=7433 status=found source=fused_quad corners=28,20;301,20;300,216;30,217 delta_from_cache=-2,0;-2,0;-2,0;0,1
+remap=3 frame=1226 status=found source=fused_quad corners=28,20;301,20;300,216;30,217 delta_from_cache=-2,0;-2,0;-2,0;0,1
+remap=6 frame=3976 status=found source=fused_quad corners=28,19;302,20;300,216;30,217 delta_from_cache=-2,-1;-1,0;-2,0;0,1
+remap=9 frame=6674 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=12 frame=6770 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=1625 status=found source=fused_quad corners=28,19;302,20;300,216;30,217 delta_from_cache=-2,-1;-1,0;-2,0;0,1
+remap=6 frame=2176 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=9 frame=5202 status=found source=fused_quad corners=28,19;302,20;300,216;30,217 delta_from_cache=-2,-1;-1,0;-2,0;0,1
+remap=3 frame=1449 status=found source=fused_quad corners=29,20;301,21;300,216;31,217 delta_from_cache=-1,0;-2,1;-2,0;1,1
+remap=6 frame=3865 status=found source=fused_quad corners=29,20;301,21;300,216;30,217 delta_from_cache=-1,0;-2,1;-2,0;0,1
+remap=9 frame=4394 status=found source=fused_quad corners=29,20;301,21;300,216;30,217 delta_from_cache=-1,0;-2,1;-2,0;0,1
+remap=12 frame=7020 status=found source=fused_quad corners=29,20;301,21;300,216;30,217 delta_from_cache=-1,0;-2,1;-2,0;0,1
+remap=3 frame=1230 status=found source=fused_quad corners=29,20;301,21;300,216;30,217 delta_from_cache=-1,0;-2,1;-2,0;0,1
+remap=6 frame=4176 status=found source=fused_quad corners=29,20;301,20;300,216;30,217 delta_from_cache=-1,0;-2,0;-2,0;0,1
+remap=9 frame=5024 status=found source=fused_quad corners=29,20;301,20;300,216;30,217 delta_from_cache=-1,0;-2,0;-2,0;0,1
+remap=3 frame=1188 status=found source=fused_quad corners=29,20;301,20;300,216;30,217 delta_from_cache=-1,0;-2,0;-2,0;0,1
+remap=6 frame=3803 status=found source=fused_quad corners=28,20;301,20;300,216;30,217 delta_from_cache=-2,0;-2,0;-2,0;0,1
+remap=9 frame=4580 status=found source=fused_quad corners=28,20;301,20;300,216;30,217 delta_from_cache=-2,0;-2,0;-2,0;0,1
+remap=12 frame=7296 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=3744 status=found source=fused_quad corners=28,20;301,20;300,216;30,217 delta_from_cache=-2,0;-2,0;-2,0;0,1
+remap=3 frame=3744 status=found source=fused_quad corners=28,20;301,20;300,216;30,217 delta_from_cache=-2,0;-2,0;-2,0;0,1
+remap=6 frame=9081 status=found source=fused_quad corners=28,20;301,20;300,216;30,217 delta_from_cache=-2,0;-2,0;-2,0;0,1
+remap=3 frame=3761 status=found source=fused_quad corners=28,20;301,20;300,217;30,218 delta_from_cache=-2,0;-2,0;-2,1;0,2
+remap=3 frame=3149 status=found source=fused_quad corners=28,20;301,20;300,217;30,218 delta_from_cache=-2,0;-2,0;-2,1;0,2
+remap=6 frame=3724 status=found source=fused_quad corners=28,20;301,21;300,217;30,218 delta_from_cache=-2,0;-2,1;-2,1;0,2
+remap=3 frame=4887 status=found source=fused_quad corners=28,21;294,12;300,217;30,219 delta_from_cache=-2,1;-9,-8;-2,1;0,3
+remap=3 frame=4870 status=found source=fused_quad corners=28,21;295,13;301,217;30,219 delta_from_cache=-2,1;-8,-7;-1,1;0,3
+remap=3 frame=3216 status=found source=fused_quad corners=28,21;301,21;300,217;30,219 delta_from_cache=-2,1;-2,1;-2,1;0,3
+remap=3 frame=4874 status=found source=fused_quad corners=28,21;296,16;301,217;30,219 delta_from_cache=-2,1;-7,-4;-1,1;0,3
+remap=3 frame=3633 status=found source=fused_quad corners=28,21;301,21;300,216;30,218 delta_from_cache=-2,1;-2,1;-2,0;0,2
+remap=3 frame=3670 status=found source=fused_quad corners=28,21;297,13;301,217;30,219 delta_from_cache=-2,1;-6,-7;-1,1;0,3
+remap=3 frame=3208 status=found source=fused_quad corners=28,21;301,21;301,217;30,218 delta_from_cache=-2,1;-2,1;-1,1;0,2
+remap=6 frame=3789 status=found source=fused_quad corners=28,21;301,21;301,217;30,218 delta_from_cache=-2,1;-2,1;-1,1;0,2
+remap=9 frame=4390 status=found source=fused_quad corners=28,21;301,21;301,217;30,219 delta_from_cache=-2,1;-2,1;-1,1;0,3
+remap=12 frame=5148 status=found source=fused_quad corners=28,21;301,21;301,217;30,218 delta_from_cache=-2,1;-2,1;-1,1;0,2
+remap=3 frame=3791 status=found source=blue_quad corners=8,0;319,0;319,239;8,239 delta_from_cache=-22,-20;16,-20;17,23;-22,23
+remap=3 frame=4878 status=found source=fused_quad corners=26,20;300,20;299,216;28,218 delta_from_cache=-4,0;-3,0;-3,0;-2,2
+remap=3 frame=3629 status=found source=fused_quad corners=27,20;301,20;300,217;29,218 delta_from_cache=-3,0;-2,0;-2,1;-1,2
+remap=3 frame=671 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=653 status=found source=fused_quad corners=29,21;302,21;301,217;30,218 delta_from_cache=-1,1;-1,1;-1,1;0,2
+remap=3 frame=4843 status=found source=fused_quad corners=28,21;296,12;301,217;30,218 delta_from_cache=-2,1;-7,-8;-1,1;0,2
+remap=3 frame=703 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=1875 status=found source=fused_quad corners=28,21;301,21;301,217;30,218 delta_from_cache=-2,1;-2,1;-1,1;0,2
+remap=6 frame=2393 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=9 frame=5389 status=found source=fused_quad corners=28,21;301,21;301,217;30,218 delta_from_cache=-2,1;-2,1;-1,1;0,2
+remap=3 frame=1245 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=1280 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=725 status=found source=fused_quad corners=28,21;301,21;301,217;30,218 delta_from_cache=-2,1;-2,1;-1,1;0,2
+remap=3 frame=5150 status=found source=fused_quad corners=28,21;301,21;301,217;30,218 delta_from_cache=-2,1;-2,1;-1,1;0,2
+remap=3 frame=3185 status=found source=fused_quad corners=29,21;301,21;301,217;31,218 delta_from_cache=-1,1;-2,1;-1,1;1,2
+remap=3 frame=4682 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=2950 status=found source=fused_quad corners=28,21;301,21;301,217;30,218 delta_from_cache=-2,1;-2,1;-1,1;0,2
+remap=6 frame=7430 status=found source=fused_quad corners=28,21;302,21;301,217;30,218 delta_from_cache=-2,1;-1,1;-1,1;0,2
+remap=3 frame=3993 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=6 frame=4129 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=9 frame=4263 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=12 frame=4395 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=3182 status=found source=fused_quad corners=29,21;301,21;301,217;30,218 delta_from_cache=-1,1;-2,1;-1,1;0,2
+remap=3 frame=2891 status=found source=fused_quad corners=28,21;301,20;301,217;30,218 delta_from_cache=-2,1;-2,0;-1,1;0,2
+remap=3 frame=3457 status=found source=fused_quad corners=28,21;301,21;301,217;30,217 delta_from_cache=-2,1;-2,1;-1,1;0,1
+remap=3 frame=646 status=found source=fused_quad corners=28,21;302,21;301,217;30,218 delta_from_cache=-2,1;-1,1;-1,1;0,2
+remap=3 frame=3188 status=found source=fused_quad corners=28,21;302,20;301,217;30,218 delta_from_cache=-2,1;-1,0;-1,1;0,2
+remap=6 frame=4230 status=found source=fused_quad corners=28,21;302,20;301,217;30,218 delta_from_cache=-2,1;-1,0;-1,1;0,2
+remap=3 frame=3283 status=found source=fused_quad corners=28,21;302,21;301,217;30,218 delta_from_cache=-2,1;-1,1;-1,1;0,2
+remap=3 frame=3049 status=found source=blue_quad corners=9,0;319,0;319,233;9,233 delta_from_cache=-21,-20;16,-20;17,17;-21,17
+remap=3 frame=3033 status=found source=blue_quad corners=9,0;319,0;319,224;9,224 delta_from_cache=-21,-20;16,-20;17,8;-21,8
+remap=3 frame=3564 status=found source=blue_quad corners=9,0;319,0;319,224;9,224 delta_from_cache=-21,-20;16,-20;17,8;-21,8
+remap=3 frame=3616 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=6 frame=8122 status=found source=fused_quad corners=29,21;302,20;301,217;31,218 delta_from_cache=-1,1;-1,0;-1,1;1,2
+remap=3 frame=3003 status=found source=fused_quad corners=29,21;301,21;301,217;31,218 delta_from_cache=-1,1;-2,1;-1,1;1,2
+remap=6 frame=7999 status=found source=fused_quad corners=29,21;301,21;301,217;31,218 delta_from_cache=-1,1;-2,1;-1,1;1,2
+remap=9 frame=10341 status=found source=fused_quad corners=29,21;301,21;301,217;31,218 delta_from_cache=-1,1;-2,1;-1,1;1,2
+remap=12 frame=11252 status=found source=fused_quad corners=29,21;301,21;301,217;31,218 delta_from_cache=-1,1;-2,1;-1,1;1,2
+remap=3 frame=2114 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=6 frame=2278 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=9 frame=2441 status=found source=gray_quad corners=73,45;247,38;233,177;72,164 delta_from_cache=43,25;-56,18;-69,-39;42,-52
+remap=12 frame=2607 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=3645 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-21,-20;16,-20;17,23;-21,23
+remap=3 frame=4222 status=found source=fused_quad corners=28,20;301,19;301,217;30,219 delta_from_cache=-1,0;-1,-1;0,0;-1,2
+remap=3 frame=4352 status=found source=fused_quad corners=28,21;301,20;301,216;30,218 delta_from_cache=-1,1;-1,0;0,-1;-1,1
+remap=3 frame=4343 status=found source=fused_quad corners=28,21;301,20;301,216;30,218 delta_from_cache=-1,1;-1,0;0,-1;-1,1
+remap=3 frame=4918 status=found source=fused_quad corners=28,22;301,21;301,217;30,219 delta_from_cache=-1,2;-1,1;0,0;-1,2
+remap=3 frame=806 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-20,-20;17,-20;18,22;-22,22
+remap=3 frame=3886 status=found source=fused_quad corners=28,21;301,20;301,217;30,219 delta_from_cache=-1,1;-1,0;0,0;-1,2
+remap=6 frame=4863 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-20,-20;17,-20;18,22;-22,22
+remap=3 frame=802 status=found source=blue_quad corners=8,0;319,0;319,229;8,229 delta_from_cache=-21,-20;17,-20;18,12;-23,12
+remap=3 frame=146 status=found source=fused_quad corners=28,21;300,21;300,217;30,218 delta_from_cache=-1,1;-2,1;-1,0;-1,1
+remap=3 frame=141 status=found source=fused_quad corners=28,21;300,20;300,217;30,218 delta_from_cache=-1,1;-2,0;-1,0;-1,1
+remap=3 frame=3236 status=found source=fused_quad corners=28,21;300,20;300,217;29,218 delta_from_cache=-1,1;-2,0;-1,0;-2,1
+remap=6 frame=3834 status=found source=blue_quad corners=8,0;319,0;319,239;8,239 delta_from_cache=-21,-20;17,-20;18,22;-23,22
+remap=3 frame=146 status=found source=fused_quad corners=28,21;300,20;300,217;30,218 delta_from_cache=-1,1;-2,0;-1,0;-1,1
+remap=3 frame=3503 status=found source=fused_quad corners=28,21;300,20;300,217;30,218 delta_from_cache=-1,1;-2,0;-1,0;-1,1
+remap=3 frame=2279 status=found source=fused_quad corners=28,21;301,20;300,216;30,218 delta_from_cache=-1,1;-1,0;-1,-1;-1,1
+remap=3 frame=1903 status=found source=fused_quad corners=28,21;301,20;301,217;30,218 delta_from_cache=-1,1;-1,0;0,0;-1,1
+remap=3 frame=3882 status=found source=fused_quad corners=27,21;300,20;299,216;29,218 delta_from_cache=-2,1;-2,0;-2,-1;-2,1
+remap=3 frame=2129 status=found source=fused_quad corners=28,21;301,20;300,216;30,218 delta_from_cache=-1,1;-1,0;-1,-1;-1,1
+remap=3 frame=3840 status=found source=blue_quad corners=9,0;319,0;319,233;9,233 delta_from_cache=-20,-20;17,-20;18,16;-22,16
+remap=3 frame=1994 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-20,-20;17,-20;18,22;-22,22
+remap=3 frame=1986 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-20,-20;17,-20;18,22;-22,22
+remap=3 frame=1317 status=found source=fused_quad corners=28,21;301,21;301,217;30,218 delta_from_cache=-1,1;-1,1;0,0;-1,1
+remap=6 frame=4627 status=found source=fused_quad corners=28,21;301,20;301,217;30,218 delta_from_cache=-1,1;-1,0;0,0;-1,1
+remap=9 frame=4991 status=found source=fused_quad corners=28,21;301,21;301,217;30,218 delta_from_cache=-1,1;-1,1;0,0;-1,1
+remap=12 frame=8016 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-20,-20;17,-20;18,22;-22,22
+remap=3 frame=2172 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-20,-20;17,-20;18,22;-22,22
+remap=3 frame=2168 status=found source=fused_quad corners=28,21;301,21;300,216;30,218 delta_from_cache=-1,1;-1,1;-1,-1;-1,1
+remap=6 frame=2738 status=found source=fused_quad corners=28,21;291,10;300,217;30,218 delta_from_cache=-1,1;-11,-10;-1,0;-1,1
+remap=3 frame=1921 status=found source=fused_quad corners=28,21;301,21;300,216;30,218 delta_from_cache=-1,1;-1,1;-1,-1;-1,1
+remap=3 frame=2173 status=found source=blue_quad corners=9,0;319,0;319,233;9,233 delta_from_cache=-20,-20;17,-20;18,16;-22,16
+remap=6 frame=6487 status=found source=fused_quad corners=28,21;301,20;301,217;30,218 delta_from_cache=-1,1;-1,0;0,0;-1,1
+remap=9 frame=6892 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-20,-20;17,-20;18,22;-22,22
+remap=12 frame=10708 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-20,-20;17,-20;18,22;-22,22
+remap=3 frame=1914 status=found source=gray_quad corners=56,53;241,39;240,172;79,179 delta_from_cache=27,33;-61,19;-61,-45;48,-38
+remap=6 frame=5623 status=found source=fused_quad corners=28,21;301,21;300,216;30,218 delta_from_cache=-1,1;-1,1;-1,-1;-1,1
+remap=3 frame=2268 status=found source=fused_quad corners=19,11;309,11;308,218;21,220 delta_from_cache=-10,-9;7,-9;7,1;-10,3
+remap=3 frame=2279 status=found source=fused_quad corners=20,12;309,17;308,218;21,220 delta_from_cache=-9,-8;7,-3;7,1;-10,3
+remap=6 frame=6114 status=found source=fused_quad corners=28,21;301,20;301,217;30,218 delta_from_cache=-1,1;-1,0;0,0;-1,1
+remap=3 frame=2595 status=found source=fused_quad corners=28,21;301,20;300,216;30,218 delta_from_cache=-1,1;-1,0;-1,-1;-1,1
+remap=6 frame=3169 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-20,-20;17,-20;18,22;-22,22
+remap=9 frame=6680 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-20,-20;17,-20;18,22;-22,22
+remap=3 frame=2270 status=found source=blue_quad corners=8,0;319,0;319,239;8,239 delta_from_cache=-21,-20;17,-20;18,22;-23,22
+remap=6 frame=6115 status=found source=fused_quad corners=28,21;301,20;300,216;30,218 delta_from_cache=-1,1;-1,0;-1,-1;-1,1
+remap=3 frame=2111 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-20,-20;17,-20;18,22;-22,22
+remap=3 frame=1917 status=found source=blue_quad corners=8,0;319,0;319,239;8,239 delta_from_cache=-21,-20;17,-20;18,22;-23,22
+remap=6 frame=5364 status=found source=fused_quad corners=28,21;301,20;301,217;30,218 delta_from_cache=-1,1;-1,0;0,0;-1,1
+remap=3 frame=2103 status=found source=fused_quad corners=28,21;301,20;300,216;30,218 delta_from_cache=-1,1;-1,0;-1,-1;-1,1
+remap=3 frame=2274 status=found source=fused_quad corners=19,11;309,10;308,218;21,220 delta_from_cache=-10,-9;7,-10;7,1;-10,3
+remap=3 frame=1905 status=found source=blue_quad corners=9,0;319,0;319,239;9,239 delta_from_cache=-20,-20;17,-20;18,22;-22,22
+remap=3 frame=137 status=found source=fused_quad corners=28,21;300,20;300,216;30,218 delta_from_cache=-1,1;-2,0;-1,-1;-1,1
+remap=3 frame=134 status=found source=fused_quad corners=28,21;300,20;300,216;30,218 delta_from_cache=-1,1;-2,0;-1,-1;-1,1
+remap=3 frame=2156 status=found source=fused_quad corners=28,21;301,20;300,216;30,218 delta_from_cache=-1,1;-1,0;-1,-1;-1,1
