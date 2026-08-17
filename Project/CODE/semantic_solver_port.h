@@ -1037,7 +1037,8 @@ private:
     SubtaskResult solve_subtask_ignoring_inactive_boxes(char box_char,
                                                          int map_idx = -1,
                                                          point target_pos_override = point(-1, -1));
-    bool subtask_reachable_by_pos(point start_pos, point target_pos);
+    SolverSearchTermination subtask_reachable_by_pos(point start_pos,
+                                                      point target_pos);
     SubtaskResult solve_subtask_by_pos(point start_pos, point target_pos);
     SubtaskResult solve_subtask_by_pos_with_inactive_retry(point start_pos,
                                                            point target_pos);
