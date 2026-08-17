@@ -98,6 +98,8 @@ void openmv_cancel_digit_identification_request(void);
  */
 void openmv_request_map(void);
 void openmv_send_remap(void);
+/* [empty-map-guard] solve() 空图拦截后的自动重取图入口 (remap + 回等图状态)。 */
+void start_zone_rearm_wait_map_after_empty_map(void);
 void return_recheck_reset(void);
 void return_recheck_begin_wait_result(void);
 ReturnRecheckState return_recheck_get_state(void);

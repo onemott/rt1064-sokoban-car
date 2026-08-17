@@ -1,4 +1,81 @@
 # Changelog
+## 空图防护：无箱地图不再返航计关（empty-map-guard）- 2026-08-17
+
+### Fixed
+
+- **现象**：发车后识别延时窗口内 OpenART 可能 commit 一张“无箱空图”（border 已过、
+  箱子未识别）发给 MCU；Classic 侧 `active_count==0 → return true` 把空图当“无需推箱
+  =完成”，立即进 Phase 3 返航 → 车一箱未推就回发车区，且 `g_auto_run_count++` 虚增
+  关卡、下一关被切到 Semantic 模式。
+- **修复**（fail-closed，两处同构 + 查漏期例外）：
+  1. `solve()` 入口统一拦截 `box_count==0 && g_auto_run_count < GAME_LEVEL_COUNT`
+     （Classic/Semantic 通用，位于 reset_pose_sync_state 之后、print_grid 之前）→
+     设 `CLS_ERR_EMPTY_MAP(8)` + last_action_status + FATAL 报警（wifi/buzzer 3 声，
+     dry_run 无副作用）+ `stage_abort("map_empty")` return；不进 Phase 3、不计关、
+     不再发车。
+  2. `classic_solve_phase2()` 的 `active_count==0` 分支由 `return true` 改为
+     `return false` + 同错误码/报警（防御性双保险，正常路径已被入口拦截；
+     查漏期空图走 Semantic 不经过本函数）。
+- **查漏期例外（用户策略，同日补充实施）**：比赛实际只有 3 关，
+  `MAX_AUTO_RUN_LIMIT=5` 中多出的 2 次发车是故意设计的“摄像头查漏补推”
+  （小车无法自察漏推，只能靠再发车看图复查）。一切顺利时第 4/5 次发车
+  看到的真实画面就是“边框完整 + 全场无箱”，空图在此是合法完成态。
+  故新增结构性宏 `GAME_LEVEL_COUNT 3`（semantic_solver_port.h，与
+  MAX_AUTO_RUN_LIMIT 并列，约束 GAME_LEVEL_COUNT <= MAX_AUTO_RUN_LIMIT）：
+  发车次数 < 3 = 正常关卡期，空图拦截不计关；发车次数 >= 3 = 查漏期，
+  空图放行走既有 Semantic 链路（闭包 0==0 → pending 空 → Phase 3 返航
+  计关，直到 MAX_AUTO_RUN_LIMIT 停机），完整保留原查漏设计。
+- **accept 层前置拒绝（主防线，用户提出：不发 OK 即可让相机留在 FIND_MAP）**：
+  核实前提成立——OK:MAP 是 OpenART 切 TRACKING 的唯一扳机（main.py:2683-2699），
+  不发 OK 相机留在 FIND_MAP 每帧重识别，committed 空图会被识别恢复后的真图
+  自动覆盖（main.py:3362-3368），无需 REMAP。故在 serial_uart.c omvmap 线程
+  “收到真实有效地图”分支顶部前置拒绝：无箱字符（A-J/$，与 parse_map 箱子
+  语义一致，'*'炸弹不算）且 `semantic_empty_map_should_reject()`（新 C 接口，
+  = 正常关卡期 count<GAME_LEVEL_COUNT）→ 不 accept、不发 OK:MAP、不触发
+  发车/handoff，req_map_target 保持，小车从发车区出来后**原地干等真图**；
+  IPS LINE0 “空图忽略 等有效图”，日志 20 次节流。查漏期空图照旧放行。
+  前置拒绝后主链路空图进不了 solve，solve 层拦截+re-arm 降级为旁路
+  （wifi/手动链路）兜底保留。
+- **自动重取图（solve 层兜底，降级为旁路防护）**：solve 拦截若触发说明 accept
+  层被绕过（wifi/手动链路，此时 OK:MAP 可能已发、相机已 TRACKING），
+  未超 `EMPTY_MAP_REARM_MAX_RETRIES(5)` 时调用新接口
+  `start_zone_rearm_wait_map_after_empty_map()`（serial_uart.c/h）：复用既有
+  `enter_wait_map_after_stop(1u)` 一等三——状态回“停稳后等有效图” +
+  `$REMAP$` 退相机回 FIND_MAP 重扫 + 重启 REQ:MAP 50ms 轮询；
+  识别恢复后全走既有 accept→等ABS→solve_now 链路自动重启求解，无新状态机路径。
+  计数每关独立（图有箱进入正常求解时清零）；超限 fail-closed 停住交人工。
+  dry_run 不 re-arm（shell 仿真不驱动串口状态机）。
+- `CLS_ERR_EMPTY_MAP=8` 追加至 semantic_solver_port.h 错误码表；main.c LINE14
+  （`ClsErr:%d`）自动显示，无需改 main.c。
+- 语义边界精确保留：① Semantic“图上有箱但全就位”的合法续跑态不受影响
+  （box_count>0 不拦）；② 查漏期（count>=GAME_LEVEL_COUNT）空图不受影响
+  （合法完成态放行）；正常关卡期仅“图上没有任何箱子字符”才拦。
+
+### Verified
+
+- **链路关系澄清（用户确认）**：摄像头实车链路（UART8 → accept → solve_now →
+  omvpath 线程 → solver->solve()）与 sdbg 仿真链路（maps.h 内置图 →
+  `semantic_solve` shell）相互独立，互不影响；本修复位于两者共用的
+  `solve()` 入口：实车链路必经（防护生效点），仿真链路仅顺路经过。
+  maps.h 现有 17 张有效 sdbg 地图脚本扫描全部含箱字符（A-J/$/*），
+  防护在仿真下永不触发，dry_run 回归零影响——此项仅证明仿真无回归，
+  **不构成对摄像头空图 bug 的验证**（该 bug 无法用 sdbg 复现，空图来自
+  OpenART commit + UART8 收图，仿真图内容是写死的）。
+- Project/tests 两个 PowerShell 源码校验脚本仅用 `classic_solve_phase2()`
+  签名作定位锚点，不依赖空图旧语义，重跑 PASS。
+
+### 待板上回归
+
+- 全量编译 v6；正常图 Classic/Semantic 各跑一关确认无行为变化。
+- 复现验证（正常关卡期前置拒绝+干等）：摆车出发车区后用遮挡/光变诱发空图，
+  预期屏 LINE0 “空图忽略 等有效图”、串口节流日志 `empty map rejected N times`、
+  **不出现 OK:MAP 发送**；遮挡移开后相机自动重识别 commit 真图 → 小车不干预
+  自动开跑。若走 wifi/手动旁路注入空图，则 solve 层拦截 + `empty-map re-arm`
+  兜底生效。
+- 查漏期验证（合法空图放行）：3 关全部顺利完成后第 4/5 次发车，
+  预期与旧版一致——空图 → 无任务 → Phase 3 返航 → 计关，第 5 次返航后
+  达 MAX_AUTO_RUN_LIMIT 停机；若第 4 次发车看到漏推箱子则正常补推后再返航。
+
 ## main 合并 origin/vision 求解器健壮性修复（8 提交）- 2026-08-17
 
 ### Added

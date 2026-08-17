@@ -133,6 +133,7 @@ int openmv_uart8_send(const char *data)
 
 extern void semantic_notify_identification(char id);
 extern int g_auto_run_count;
+extern int semantic_empty_map_should_reject(void);
 extern int g_last_return_zone_is_right;
 extern int semantic_auto_solve_is_enabled(void);
 extern volatile int start_zone_offset_time_ms;
@@ -155,6 +156,21 @@ static int s_start_diag_last_map_g1_col = -1;
 static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter);
 static uint32_t start_zone_capture_abs_seq_floor(void);
 extern void solve_now(void);
+
+/* [empty-map-guard 2026-08-17] 判定格式化后的 12x16 地图载荷是否含箱子字符。
+ * 与 solver parse_map 的箱子语义一致: 'A'-'J' (带 ID) 或 '$' (无 ID);
+ * '*' 是炸弹不算箱。 */
+static int map_payload_has_box_char(const char* map_payload)
+{
+   const char* p = map_payload;
+
+   if (!p) return 0;
+   while (*p != '\0') {
+       if ((*p >= 'A' && *p <= 'J') || *p == '$') return 1;
+       ++p;
+   }
+   return 0;
+}
 
 static int start_extract_map_player_g1(const char *map_payload, int *row_g1, int *col_g1)
 {
@@ -2311,6 +2327,19 @@ static void start_zone_handoff_enter_wait_map_after_stop(const char* reason,
    }
 }
 
+/* [empty-map-guard 2026-08-17] solve() 入口空图拦截后的自动重取图入口:
+ * 状态回 "停稳后等有效图" + $REMAP$ 让 OpenART 退回 FIND_MAP 重扫(清 committed
+ * 空图; 此时 OK:MAP 已把相机切到 TRACKING, 不 REMAP 它不会再发图) +
+ * 重启 REQ:MAP 50ms 轮询。之后全走既有 accept → 等ABS → solve_now 链路,
+ * 无新状态机路径。重试上限由调用方 (solver 侧) 计数控制。 */
+void start_zone_rearm_wait_map_after_empty_map(void)
+{
+   start_zone_handoff_enter_wait_map_after_stop(
+       "empty map rejected by solver, remap and reacquire after stop",
+       "空图重取 等有效图",
+       1u);
+}
+
 static void start_zone_handoff_fail_and_reset(const char* reason, const char* screen_text)
 {
    req_map_target = 0;
@@ -3265,10 +3294,23 @@ static void openmv_map_thread_entry(void* parameter) {
                    // 收到了真实的有效地图
                    StartZoneHandoffState handoff_state = start_zone_handoff_get_state();
 
-                   // 收到有效地图后：
-                   // 1. 按键单步调试模式：只缓存地图并停住，等待按键4启动 Phase0。
-                   // 2. 自动模式：沿用原有逻辑直接启动求解器。
-                    if (handoff_state == START_ZONE_HANDOFF_ARMED_WAIT_NOMAP) {
+                   /* [empty-map-guard 2026-08-17] 正常关卡期空图前置拒绝:
+                    * 无箱载荷不当"有效地图": 不 accept、不发 OK:MAP (相机因此留在
+                    * FIND_MAP 持续重识别, committed 空图会被识别恢复后的真图自动
+                    * 覆盖)、不触发发车/handoff; req_map_target 保持, 小车原地
+                    * 干等真图。查漏期 (count >= GAME_LEVEL_COUNT) 空图合法放行,
+                    * 走下方原逻辑。防抖重置由本分支尾部统一执行。 */
+                    if (!map_payload_has_box_char(local_buf) &&
+                        semantic_empty_map_should_reject()) {
+                        static uint32_t s_empty_map_reject_count = 0u;
+                        ++s_empty_map_reject_count;
+                        if (s_empty_map_reject_count % 20u == 1u) {
+                            LOG_I("[START-HANDOFF] empty map rejected %u times (no box char, auto_run=%d), keep waiting valid map\r\n",
+                                      (unsigned int)s_empty_map_reject_count,
+                                      g_auto_run_count);
+                        }
+                        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "空图忽略 等有效图");
+                    } else if (handoff_state == START_ZONE_HANDOFF_ARMED_WAIT_NOMAP) {
                         // 2026-06-02 fix: 二次发车重扫 (state=ARMED_WAIT_NOMAP) 时,
                         //   OpenART 一直送 valid map (车在 dock 中心, 摄像头能看见 AprilTag),
                         //   永远不会送 NOMAP, 触发不了发车线程, 永远卡死

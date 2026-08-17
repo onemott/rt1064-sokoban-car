@@ -20,6 +20,22 @@
 // 全自动连续发车次数限制：0=不限次数，>0=限制最大发车次数
 #define MAX_AUTO_RUN_LIMIT 5
 
+// 真实比赛关卡数（第 1 关 Classic + 其后 Semantic 关）。
+// MAX_AUTO_RUN_LIMIT(5) = GAME_LEVEL_COUNT(3) 关 + 2 次查漏发车（用户策略：
+//   小车无法自察漏推，靠多出的发车让摄像头复查补推）。
+// 语义约束: GAME_LEVEL_COUNT <= MAX_AUTO_RUN_LIMIT（相等=无查漏期；
+//   大于=空图永放行，防护失效）。empty-map-guard 消费语义:
+//   发车次数 <  GAME_LEVEL_COUNT = 正常关卡期，空图必为识别异常 → 拦截不计关;
+//   发车次数 >= GAME_LEVEL_COUNT = 查漏期，全场无箱是合法完成态
+//     → 放行走既有“无任务→Phase 3 返航计关”路径，直到 MAX_AUTO_RUN_LIMIT 停机。
+#define GAME_LEVEL_COUNT 3
+
+// [empty-map-guard] 正常关卡期空图拦截后的自动重取图上限:
+// 每轮重取 = $REMAP$ + OpenART 重识别 commit(3 帧) + MCU 两帧防抖 + 等 fresh ABS,
+// 一轮约数秒; 超过上限后 fail-closed 停住 (ClsErr:8 + 蜂鸣), 不再自动重试。
+// 收到有箱图进入正常求解时计数自动清零 (每关独立计数)。
+#define EMPTY_MAP_REARM_MAX_RETRIES 5
+
 // 按键单步调试开关（运行时被 SWITCH4 拨码开关覆盖）：
 // 1 = 启用“按键5发车拿图 / 按键4启动 Phase0 / 按键3继续下一断点”
 // 0 = 关闭按键单步调试，求解器不在断点处暂停
@@ -308,6 +324,11 @@
 //   5 CLS_ERR_EXEC_FAIL       动作执行失败 (execute_plan_step_by_step) → line 7009
 //                               具体原因见 last_action_status: "Pose desync -> abort"
 //                               / "Move failed: TIMEOUT|STUCK|..." / 视觉引导失败 等
+//   8 CLS_ERR_EMPTY_MAP       地图无任何箱子字符 (box_count==0，两模式通用)。
+//                               识别链路在发车延时窗口内可能 commit 一张“无箱空图”
+//                               (border 已过、箱子未识别)，该图绝不能当“无需推箱=完成”
+//                               进入 Phase 3 返航计关。触发点: solve() 入口统一拦截
+//                               + classic_solve_phase2() 防御分支，均 fail-closed。
 #define CLS_ERR_NONE            0
 #define CLS_ERR_DEMO_DISABLED   1
 #define CLS_ERR_NO_FREE_TARGETS 2
@@ -316,6 +337,7 @@
 #define CLS_ERR_EXEC_FAIL       5
 #define CLS_ERR_INCOMPLETE      6
 #define CLS_ERR_RESOURCE_EXHAUSTED 7
+#define CLS_ERR_EMPTY_MAP       8
 
 // 导出宏供其他文件使用
 #define IS_AUTO_SOLVE_ENABLED() (ENABLE_AUTO_SOLVE)

@@ -110,6 +110,10 @@ extern "C" {
 // 闁稿繈鍔岄惇顒勬嚊椤忓嫬袟闁告瑦鍨煎┃鍛媼閳╁啯娈堕柨娑樺???serial_uart.c 闁哄秷顫夊畵渚€宕ｉ幋锝嗙盃婵炲棌鍓濋弳鐔兼焻婢跺顏ュ☉鎾崇Т閹捇鎯冮崟顓夆晠宕欐ウ璺ㄧ崺???
 int g_auto_run_count = 0;
 int g_last_return_zone_is_right = 0;
+// [empty-map-guard 2026-08-17] 正常关卡期空图拦截后的自动重取图计数:
+// solve() 入口拦截时 +1 (未超 EMPTY_MAP_REARM_MAX_RETRIES 则 remap 重取图);
+// 图有箱进入正常求解时清零。仅 solver 侧读写, 无跨线程共享。
+static int g_empty_map_rearm_count = 0;
 
 // LCD Colors (RGB565)
 const uint16_t COL_BLACK   = RGB565_BLACK;
@@ -21625,6 +21629,43 @@ void SemanticSolver::solve_impl() {
     s_classic_core_status = "N/A";
 
     reset_pose_sync_state();
+    // [empty-map-guard 2026-08-17] 安全不变量 + 查漏期例外:
+    // 正常关卡期 (g_auto_run_count < GAME_LEVEL_COUNT) 每关必含至少一个箱子,
+    //   box_count==0 只可能是识别链路在发车延时窗口内 commit 的“无箱空图”
+    //   (border 已过、箱子未识别)，不能当“无需推箱=完成”进 Phase 3 返航计关。
+    //   fail-closed: 报警停住、不计关、不再发车; Classic/Semantic 两模式通用。
+    // 查漏期 (g_auto_run_count >= GAME_LEVEL_COUNT): MAX_AUTO_RUN_LIMIT 多出的
+    //   发车用于摄像头查漏补推，此时全场无箱是合法完成态 → 空图放行，走既有
+    //   Semantic 链路 (闭包 0==0 → pending 空 → Phase 3 返航计关，直到上限停机)。
+    if (box_count == 0 && g_auto_run_count < GAME_LEVEL_COUNT) {
+        g_classic_error_code = CLS_ERR_EMPTY_MAP;
+        rt_snprintf(last_action_status, sizeof(last_action_status),
+                    "Empty map: no boxes");
+        PRINT_MSG("#FATAL# Empty map: no boxes. Abort.\n");
+        if (!dry_run) {
+            wifi_spi_send_string("#FATAL#Empty map: no boxes");
+            wifi_spi_udp_send_now();
+            buzzer_try_send(3);
+            // 自动重取图: REMAP 让相机回 FIND_MAP 重扫 + 回 "停稳后等有效图"
+            // + 重启 REQ:MAP 轮询; 识别恢复后走既有链路自动重启 solve。
+            // 超过上限则 fail-closed 停住, 交人工处理。
+            if (g_empty_map_rearm_count < EMPTY_MAP_REARM_MAX_RETRIES) {
+                ++g_empty_map_rearm_count;
+                SDBG_LOG("[SOLVER] empty-map re-arm %d/%d (remap + wait valid map)\n",
+                         g_empty_map_rearm_count, EMPTY_MAP_REARM_MAX_RETRIES);
+                start_zone_rearm_wait_map_after_empty_map();
+            } else {
+                SDBG_LOG("[SOLVER] empty-map re-arm exhausted %d, fail closed\n",
+                         g_empty_map_rearm_count);
+            }
+        }
+        stage_abort("map_empty");
+        return;
+    }
+    // 图上确有箱子 → 进入正常求解, 清零空图重取计数 (每关独立计数)。
+    if (g_empty_map_rearm_count != 0) {
+        g_empty_map_rearm_count = 0;
+    }
     if (debug_stats) SDBG_LOG("[SOLVER] solve entered before print_grid. rows=%d cols=%d boxes=%d targets=%d bombs=%d pos=(%d,%d)\n",
                rows, cols, box_count, target_count, bomb_count,
                player.x + 1, player.y + 1);
@@ -23751,6 +23792,14 @@ extern "C" int semantic_send_check_now(void) {
     return verify_position_with_openmv(check_row, check_col);
 }
 MSH_CMD_EXPORT(semantic_send_check_now, Verify current grid from local ABS snapshot);
+
+/* [empty-map-guard 2026-08-17] accept 层空图拒绝的阶段判定 (C 接口供
+ * serial_uart.c 调用; 宏真源 GAME_LEVEL_COUNT 在本模块头文件, C 文件不 include):
+ * 返回 1 = 正常关卡期 (g_auto_run_count < GAME_LEVEL_COUNT), 无箱载荷应拒绝;
+ * 返回 0 = 查漏期, 空图是合法完成态, 放行走原 accept 逻辑。 */
+extern "C" int semantic_empty_map_should_reject(void) {
+    return (g_auto_run_count < GAME_LEVEL_COUNT) ? 1 : 0;
+}
 
 extern "C" void solve_now(void) {
     if (strlen(openmv_map_cache) > 0) {
@@ -28637,8 +28686,21 @@ bool SemanticSolver::classic_solve_phase2() {
     }
     
     if (active_count == 0) {
-        solver_log("Classic: no boxes to push");
-        return true;
+        // [empty-map-guard 2026-08-17] 防御分支: 正常路径 box_count==0 已在 solve()
+        // 入口拦截 (查漏期空图放行走 Semantic 链路, 不经过本函数; 本函数仅在
+        // count==0 的第一关被调用, 该场景必被入口拦截), 此处 active_count==0
+        // 等价于空图 (构造后全部箱子 active)。空图不算“完成”, 按失败返回 →
+        // 走 stage_abort, 不进 Phase 3、不计关。
+        g_classic_error_code = CLS_ERR_EMPTY_MAP;
+        rt_snprintf(last_action_status, sizeof(last_action_status),
+                    "Classic empty map: active=0");
+        PRINT_MSG("#FATAL# Classic empty map (no active boxes). Abort.\n");
+        if (!dry_run) {
+            wifi_spi_send_string("#FATAL#Classic empty map");
+            wifi_spi_udp_send_now();
+            buzzer_try_send(3);
+        }
+        return false;
     }
     
     bool solved = false;
