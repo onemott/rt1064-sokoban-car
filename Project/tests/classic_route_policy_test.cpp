@@ -78,6 +78,20 @@ void test_general_pairing_separates_box_work_from_vehicle_approach() {
            "route-shape penalties break ties only after real travel distance");
 }
 
+void test_assigned_pair_sequence_uses_vehicle_distance_before_box_work() {
+    const ClassicSequenceRank nearby_assigned = {12, 8, 30, 5, 4, 2};
+    const ClassicSequenceRank remote_short_push = {3, 24, 40, 4, 1, 3};
+    expect(classic_sequence_rank_better(nearby_assigned,
+                                        remote_short_push),
+           "after assignment, task order minimizes vehicle travel before push work");
+
+    const ClassicSequenceRank equal_travel_better_route =
+        {14, 8, 25, 7, 5, 4};
+    expect(classic_sequence_rank_better(equal_travel_better_route,
+                                        nearby_assigned),
+           "route shape breaks equal vehicle-distance sequence ties");
+}
+
 void test_infeasible_and_saturated_candidates() {
     const ClassicRouteHorizonRank feasible = rank(true, 20, 30, 4, 1, 1);
     const ClassicRouteHorizonRank infeasible = rank(false, 1, 1, 0, 0, 0);
@@ -492,6 +506,7 @@ void test_stall_round_limit_is_uniform_and_bounded() {
 int main() {
     test_total_vehicle_distance_beats_shorter_first_action();
     test_general_pairing_separates_box_work_from_vehicle_approach();
+    test_assigned_pair_sequence_uses_vehicle_distance_before_box_work();
     test_infeasible_and_saturated_candidates();
     test_stable_ties_follow_mixed_then_runtime_order();
     test_existing_exact_budget_bounds_general_horizon();
