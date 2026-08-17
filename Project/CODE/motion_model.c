@@ -2698,6 +2698,9 @@ void motion_move_rotate_prepare(float target_heading_deg)
 #if MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED
     s_move_rotate_end_comp_target_valid = 0u;  /* 新链先作废上一链的最终目标捕获, 未经引导的链不做链末补偿 */
 #endif
+#if MOVE_ROTATE_START_BEEP_ENABLED
+    buzzer_try_send(1);
+#endif
     LOG_I("[MOVE-ROTATE] prepare target_phys=%.1f current_phys=%.1f\n",
           (double)target_heading_deg, (double)current_angle);
 }
@@ -2708,6 +2711,11 @@ void motion_move_rotate_clear(void)
           (unsigned int)g_move_rotate_pending,
           (double)g_move_rotate_target_heading_deg,
           (double)current_angle);
+#if MOVE_ROTATE_END_BEEP_ENABLED
+    if (g_move_rotate_pending) {
+        buzzer_try_send(1);
+    }
+#endif
     g_move_rotate_pending = 0u;
     g_move_rotate_runtime_limit_active = 0u;
     g_move_rotate_in_hold = 0u;

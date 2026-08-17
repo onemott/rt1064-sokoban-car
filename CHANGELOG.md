@@ -1,4 +1,15 @@
 # Changelog
+## 边移边转开始/结束蜂鸣开关（默认关闭）- 2026-08-17
+
+### Added
+
+- 结构性编译开关 `MOVE_ROTATE_START_BEEP_ENABLED` / `MOVE_ROTATE_END_BEEP_ENABLED`
+  （真源 project_compile_switches.h，默认 0）：开启后分别在
+  `motion_move_rotate_prepare`、以及确实结束一条挂起链的 `clear`
+  （`g_move_rotate_pending` 仍为 1）各 `buzzer_try_send(1)` 一声。
+  已 clear 后再调 `execute_observation_turn` 入口的防御性 clear 不响。
+  关闭态调用整段剔除，零运行开销。
+
 ## 边移边转挂起期独立距离系数（默认关闭）- 2026-08-17
 
 ### Added

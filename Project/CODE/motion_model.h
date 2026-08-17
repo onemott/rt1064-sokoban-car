@@ -831,6 +831,8 @@ int motion_angle_turn_runtime_limit_set(int enabled);
  *   SEG×FWD/BACK/LEFT/RIGHT 表（数值见 motion_parameter_defaults.h
  *   *_MOVE_ROTATE_BODY_*_CORRECTION_SEG*）；关闭则全程原表。
  *   clear 复位挂起并把角度环交还 HOLD（无挂起时调用同样安全，只恢复默认模式）；
+ *   MOVE_ROTATE_START_BEEP_ENABLED / MOVE_ROTATE_END_BEEP_ENABLED 分别在
+ *   prepare / 实际结束挂起的 clear 响一声（关闭则编译剔除）。
  *   is_pending 供调试查询。
  *   调用约定：由 semantic_solver_port.cpp 观察接近链挂起，接近完成/失败后清除。 */
 void motion_move_rotate_prepare(float target_heading_deg);

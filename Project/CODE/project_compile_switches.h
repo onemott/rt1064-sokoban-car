@@ -633,7 +633,7 @@
 #ifdef MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED
 #error "MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED  (0)
+#define MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED  (1)
 
 #if (MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED != 0) && \
     (MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED != 1)
@@ -680,6 +680,36 @@
 #if (MOVE_ROTATE_BODY_CORRECTION_ENABLED != 0) && \
     (MOVE_ROTATE_BODY_CORRECTION_ENABLED != 1)
 #error "MOVE_ROTATE_BODY_CORRECTION_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 边移动边旋转开始蜂鸣（调试用）。
+ *   0 = 编译删除：prepare 不响蜂鸣，零运行开销。
+ *   1 = 仅 MOVE_ROTATE_COMBINED_ENABLED=1 时，motion_move_rotate_prepare
+ *       挂起边移边转时 buzzer_try_send(1) 响一声。
+ * 这是结构性代码路径开关，不是调参入口。正式比赛可置 0。 */
+#ifdef MOVE_ROTATE_START_BEEP_ENABLED
+#error "MOVE_ROTATE_START_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define MOVE_ROTATE_START_BEEP_ENABLED  (0)
+
+#if (MOVE_ROTATE_START_BEEP_ENABLED != 0) && (MOVE_ROTATE_START_BEEP_ENABLED != 1)
+#error "MOVE_ROTATE_START_BEEP_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 边移动边旋转结束蜂鸣（调试用）。
+ *   0 = 编译删除：clear 不响蜂鸣，零运行开销。
+ *   1 = 仅 MOVE_ROTATE_COMBINED_ENABLED=1 且本次 clear 确实结束一条挂起链
+ *       （g_move_rotate_pending 仍为 1）时 buzzer_try_send(1) 响一声。
+ *       成功与 abort 的 clear 都算动作结束；已 clear 后再调
+ *       execute_observation_turn 入口的防御性 clear 不响。
+ * 这是结构性代码路径开关，不是调参入口。正式比赛可置 0。 */
+#ifdef MOVE_ROTATE_END_BEEP_ENABLED
+#error "MOVE_ROTATE_END_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define MOVE_ROTATE_END_BEEP_ENABLED  (0)
+
+#if (MOVE_ROTATE_END_BEEP_ENABLED != 0) && (MOVE_ROTATE_END_BEEP_ENABLED != 1)
+#error "MOVE_ROTATE_END_BEEP_ENABLED 只支持 0 或 1。"
 #endif
 
 /* 加速度里程计总开关。
