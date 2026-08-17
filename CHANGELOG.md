@@ -1,5 +1,27 @@
 # Changelog
-## 空图防护：无箱地图不再返航计关（empty-map-guard）- 2026-08-17
+## 融合 PWM 同步 ADC + 四轮速度 WiFi 波形监视 - 2026-08-16
+
+### Added
+
+- 从 `dianliuhuan` 的板测链路移植只读监视能力，复用当前仓 PWA V1、2ms PIT_CH0
+  与环形缓冲实现，不覆盖现有 30 组参数调节代码。
+- CH0-CH3 依次输出 LF/RF/LB/RB 的 PWM 同步 12-bit ADC 或诊断状态：
+  `0..4095`=有效、`-1`=PWM关闭、`-2`=有效窗口过短、`-3`=采样超时；每拍
+  只尝试一路，每路 8ms 更新。
+- CH4-CH7 输出 LF/RF/LB/RB 当前带符号速度；当前 `SPEED_LOOP_DOMAIN=RAD_S`，
+  因此波形单位为轮 rad/s，四路每 2ms 刷新。
+- ADC 驱动增加分离式 start/finish 转换接口；电机层按 FlexPWM 当前高电平窗口
+  等待新 PWM 周期后采样，ADC 映射对齐为 LF=B21、RF=B20、LB=B22、RB=B23。
+- 新增主机测试，覆盖四轮轮询、ADC 状态编码、PWM 窗口边界和监视开关契约。
+
+### Safety
+
+- `PWA_MONITOR_ONLY_ENABLED=1` 时上位机参数帧只消费不应用，PWA 不调用电流环更新
+  或电机 PWM 接口；实体按键和原运动链继续持有控制权。
+- 监视固件强制启动 WiFi，但保留当前仓目标 IP/端口；IPS200PRO 继续运行原
+  `display_demo`，不创建 PWA 调参页。
+
+## 视觉 ABS 偏差环改残差式输出 (消除双重计数) - 2026-08-16
 
 ### Fixed
 

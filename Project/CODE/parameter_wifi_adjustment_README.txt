@@ -4,6 +4,20 @@
   合并自 README + combo 说明, 2026-07-05 V1 全链路已验证正常
 ==============================================================
 
+【当前固件说明 2026-08-16】
+  当前 PWA_MONITOR_ONLY_ENABLED=1，PWA 仅回传 ADC/轮速波形；本文后续参数页和
+  combo 说明只作为关闭监视模式后的调参链参考。
+  - CH0-CH3 = LF/RF/LB/RB 的 PWM 同步 12-bit ADC：0..4095=有效，
+    -1=PWM关闭，-2=PWM有效窗口过短，-3=采样超时。
+  - CH4-CH7 = LF/RF/LB/RB 当前带符号速度；当前 SPEED_LOOP_DOMAIN=RAD_S，
+    因此单位为轮 rad/s。
+  - PIT_CH0 每 2ms 轮询一路 ADC，每路 8ms 更新；四轮速度每 2ms 更新，PWA
+    默认每 20ms 发送一帧。
+  - 上位机参数帧会被消费但不应用，不切参数页、不接管 PWM；实体按键继续控制。
+  - WiFi 启动不受 SWITCH1 阻断，目标 IP/端口仍使用 zf_device_wifi_spi.h 现值；
+    IPS200PRO 继续运行原 display_demo。
+  - ADC 映射：LF=B21，RF=B20，LB=B22，RB=B23。
+
 一、系统概述
   本系统通过 WiFi SPI 模块连接逐飞助手上位机, 提供:
     1. 示波器: 实时上传速度/全局位移波形 (8 通道, 2ms 采样, 默认 20ms 一帧 50Hz 发送)
@@ -74,7 +88,16 @@
 
 四、示波器通道 (8 通道, 上位机显示波形)
   布局由 motion_model.h::PWA_OSC_LAYOUT_MODE 选择:
-    PWA_OSC_LAYOUT_DEFAULT / ANGLE_PID / SPEED_STEP_SUMMARY / SPEED_STEP_SINGLE / IMU_RAW
+    PWA_OSC_LAYOUT_DEFAULT / ANGLE_PID / SPEED_STEP_SUMMARY / SPEED_STEP_SINGLE /
+    IMU_RAW / ADC_SPEED_MONITOR
+
+  当前普通按键监视布局 (PWA_OSC_LAYOUT_ADC_SPEED_MONITOR):
+    ch0-3: LF/RF/LB/RB PWM同步raw ADC或负状态码
+      0..4095=有效，-1=PWM关闭，-2=窗口过短，-3=超时；负数不是负电流。
+      每拍轮询一路，每路8ms更新；轮到后若采样失败，立即发布负状态，避免旧raw
+      继续形成假平台。
+    ch4-7: LF/RF/LB/RB带符号速度（当前固件为轮rad/s，每2ms更新）
+    WiFi参数帧只消费不应用，实体按键和正常运动链保持电机控制权。
 
   默认速度/全局位移布局 (PWA_OSC_LAYOUT_DEFAULT):
     ch0: |planner 等效 LF target| (按当前段方向经单轮反解/四向补偿, 脉冲/2ms)

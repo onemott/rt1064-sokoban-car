@@ -2926,7 +2926,18 @@ static void leave_start_zone_thread_entry(void* parameter) {
         int dy_grid = (int)(d_X_global / GRID_X_UNIT + (d_X_global >= 0 ? 0.5f : -0.5f));  // 物理 X → grid col
         motion_set_segment_profile(dx_grid, dy_grid, VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE);
     }
-    move_result = move_to_position_continuous(target_x, target_y);
+    {
+        const uint8_t suppress_restart_visual_correction =
+            (g_auto_run_count > 0) ? 1u : 0u;
+        if (suppress_restart_visual_correction) {
+            visual_correction_set_suppressed(1u);
+            LOG_I("[NOMAP] Restart departure: visual correction suppressed.\r\n");
+        }
+        move_result = move_to_position_continuous(target_x, target_y);
+        if (suppress_restart_visual_correction) {
+            visual_correction_set_suppressed(0u);
+        }
+    }
     move_stop(); // 确保停止
 
 #if IMU_GYRO_OFFSET_RECALIB_ENABLED

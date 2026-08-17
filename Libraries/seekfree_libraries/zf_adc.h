@@ -87,6 +87,8 @@ typedef enum    // 枚举ADC编号
 
 
 void adc_init(ADCN_enum adcn, ADCCH_enum ch, ADCRES_enum resolution);
+void adc_start_convert(ADCN_enum adcn, ADCCH_enum ch);
+uint16 adc_finish_convert(ADCN_enum adcn);
 uint16 adc_convert(ADCN_enum adcn, ADCCH_enum ch);
 uint16 adc_mean_filter(ADCN_enum adcn, ADCCH_enum ch, uint8 count);
 

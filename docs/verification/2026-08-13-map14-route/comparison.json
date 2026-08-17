@@ -1,0 +1,30 @@
+{
+  "directed_sample": "map_14",
+  "fixed_random_sample": "map_10",
+  "experiment": "uniform Classic exact joint sequencing through four live tasks",
+  "accepted": false,
+  "reason": "map_14 replay and distance were unchanged while solver time increased",
+  "samples": [
+    {
+      "map": "map_14",
+      "baseline_distance": 39,
+      "experiment_distance": 39,
+      "baseline_elapsed_ms": 166,
+      "experiment_elapsed_ms": 544,
+      "final_restored_distance": 39,
+      "final_restored_elapsed_ms": 168,
+      "canonical_replay_unchanged": true
+    },
+    {
+      "map": "map_10",
+      "baseline_distance": 42,
+      "experiment_distance": 40,
+      "baseline_elapsed_ms": 551,
+      "experiment_elapsed_ms": 1151,
+      "final_restored_distance": 42,
+      "final_restored_elapsed_ms": 542,
+      "canonical_replay_unchanged": false
+    }
+  ],
+  "final_axf_sha256": "4D2CA7901AEA30D6FC5944D0AA8AE65191555C9CF473892C8A1E7A9E98A203D6"
+}

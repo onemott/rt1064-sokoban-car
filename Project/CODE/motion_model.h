@@ -62,12 +62,19 @@ extern "C" {
 //     用于单轮细调; 观察轮由 speed_control.h::PID_TUNING_SPEED_STEP_VIEW_WHEEL 选择.
 //   PWA_OSC_LAYOUT_IMU_RAW:
 //     IMU+里程对照: gyro_z / filtered acc_x/y / current_angle / current_position x/y / accel_odom x/y.
+//   PWA_OSC_LAYOUT_ADC_SPEED_MONITOR:
+//     LF/RF/LB/RB PWM同步raw ADC/状态 + LF/RF/LB/RB带符号轮速.
 #define PWA_OSC_LAYOUT_DEFAULT                  (0)
 #define PWA_OSC_LAYOUT_ANGLE_PID                (1)
 #define PWA_OSC_LAYOUT_SPEED_STEP_SUMMARY       (2)
 #define PWA_OSC_LAYOUT_SPEED_STEP_SINGLE        (3)
 #define PWA_OSC_LAYOUT_IMU_RAW                  (4)
+#define PWA_OSC_LAYOUT_ADC_SPEED_MONITOR        (5)
+#if PWA_MONITOR_ONLY_ENABLED
+#define PWA_OSC_LAYOUT_MODE                     PWA_OSC_LAYOUT_ADC_SPEED_MONITOR
+#else
 #define PWA_OSC_LAYOUT_MODE                     PWA_OSC_LAYOUT_DEFAULT
+#endif
 // [key-turn-pid-debug] KEY1 TURN-only 调试入口
 //   1 = KEY1 走 solver_test_turn_angle_only 前自动打开角度积分 + TURN 角度环。
 //   0 = KEY1 不触发 TURN-only 调试。调 HOLD 航向保持时保持 0, 改用 ENABLE_DEPART_DIR_KEYS 选发车方向。
@@ -298,20 +305,26 @@ extern float g_brake_acc_boost_angular;
 #define ABS_COMPENSATION_MIN_GRID_X                  (0.12f)
 #define ABS_COMPENSATION_MIN_GRID_Y                  (0.12f)
 
-// 段入口补偿融合增益(无量纲，X/Y 两轴独立)：补偿量 D = 理论整点格 pose - ABS*GRID(cm)，
-// 实际融合进本段继续移动距离的量为 D_x * ABS_COMPENSATION_MOVE_GAIN_X、
-// D_y * ABS_COMPENSATION_MOVE_GAIN_Y。正值补向理论整点格侧，负值反向。
-// 1.0 = 全额补偿，0.0 = 关闭补偿。数值由用户板测修改。
-// 仅当 ABS_COMPENSATION_MOVE_ENABLED=1 时参与编译。
-#define ABS_COMPENSATION_MOVE_GAIN_X                 (1.0f)
-#define ABS_COMPENSATION_MOVE_GAIN_Y                 (1.0f)
+// 段后视觉纠偏模块：每次纠偏前停车等待，再比较 ABS 与本段目标的单轴格误差。
+#define VIS_GUIDE_POST_CORRECTION_WAIT_MS             (250u)
+#define VIS_GUIDE_POST_CORRECTION_MAX_COUNT           (2u)
+#define VIS_GUIDE_POST_CORRECTION_SKIP_ERROR_GRID     (0.20f)
 
-// 段入口补偿同格边界(格，两轴共用)：单轴 |d| < 本值即 round(ABS)==theo(视觉位置与
-// 理论整点格同格)，该轴才允许使用 theo 基准与补偿；|d| ≥ 本值(跨格)时该轴只锚定
-// ABS、基准退回 ABS，该轴行为与 ABS_COMPENSATION_MOVE_ENABLED=0 逐字一致，防止
-// 补偿把车跨格拖离求解器规划路径。半格是几何定义，不是调参入口。
-// 仅当 ABS_COMPENSATION_MOVE_ENABLED=1 时参与编译。
-#define ABS_COMPENSATION_SAME_CELL_MAX_GRID          (0.5f)
+// ----------------------------------------------------------------------------
+// 50ms 视觉 ABS 偏差环 (位置环外环, 实验, 开关 VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED)
+// ----------------------------------------------------------------------------
+// 外环闭环: 设定值 = 每一段移动要到达的网格目标值 (1-based 格), 当前值 = 串口收到
+// 的视觉 ABS 浮点坐标 (同 1-based 格域)。误差在"格"域做 PID, 输出先 × GRID_X/Y_UNIT
+// (cm/格) 换算到 cm 同量纲后, 再作为修正项输出给内层位置环 (move_to_position_internal)
+// 执行。周期/增益/限幅/到位阈值均为独立实验参数, 数值由用户板测修改, agent 不动值。
+#define VISUAL_ABS_DEVIATION_PERIOD_MS              (50u)    // 外环周期(ms), 50ms
+#define VISUAL_ABS_DEVIATION_DT_S                   (0.050f) // 外环 dt(s) = 周期/1000
+#define VISUAL_ABS_DEVIATION_KP                     (1.0f)   // 比例增益(格→格), 数值由用户板测修改
+#define VISUAL_ABS_DEVIATION_KI                     (0.0f)   // 积分增益(格/格·s), 数值由用户板测修改
+#define VISUAL_ABS_DEVIATION_KD                     (0.0f)   // 微分增益(格·s/格), 数值由用户板测修改
+#define VISUAL_ABS_DEVIATION_OUTPUT_LIMIT_GRID      (2.0f)   // PID 输出限幅(格), 数值由用户板测修改
+#define VISUAL_ABS_DEVIATION_INTEGRAL_LIMIT_GRID    (2.0f)   // 积分限幅(格·s), 数值由用户板测修改
+#define VISUAL_ABS_DEVIATION_ARRIVAL_THRESHOLD_GRID (0.10f)  // 到位阈值(格): |abs-目标| 双轴 < 此值判到达
 
 
 // ----------------------------------------------------------------------------
@@ -897,6 +910,10 @@ MoveResult move_to_grid_odom_only_polyline_float(float target_row_1based, float 
 // 单轴锁定仅建议在真实推箱段启用；非推箱动作应关闭以允许双轴共同收敛。
 void visual_guide_set_axis_lock_enabled(uint8_t enable);
 uint8_t visual_guide_is_axis_lock_enabled(void);
+// 重新发车等明确不允许视觉纠偏的运动区间使用；调用方必须成对开启/关闭。
+// 开启时视觉引导入口保留目标运动，但跳过 ABS 锚定、等待和段后物理纠偏。
+void visual_correction_set_suppressed(uint8_t suppress);
+uint8_t visual_correction_is_suppressed(void);
 MoveResult move_by_string(const char* cmd_str);
 void set_current_position_from_grid(int row, int col);
 void set_current_position_from_abs_grid(float row_1based, float col_1based);
