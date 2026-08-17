@@ -2615,6 +2615,9 @@ static uint8_t g_move_rotate_pending = 0u;
 static uint8_t g_move_rotate_runtime_limit_active = 0u;
 static uint8_t g_move_rotate_in_hold = 0u;
 static uint32_t s_move_rotate_log_tick = 0u;
+#if MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED
+static uint8_t g_move_rotate_start_anchor_pending = 0u;  /* 链首强制锚定标志: prepare 置位, 首个引导 run 消费后清 0, clear 兜底复位 */
+#endif
 
 void motion_move_rotate_prepare(float target_heading_deg)
 {
@@ -2622,6 +2625,9 @@ void motion_move_rotate_prepare(float target_heading_deg)
     g_move_rotate_pending = 1u;
     g_move_rotate_runtime_limit_active = 1u;
     g_move_rotate_in_hold = 0u;  /* 新接近链先由 TURN 重新捕捉, 清掉上一链的 HOLD 接管锁存 */
+#if MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED
+    g_move_rotate_start_anchor_pending = 1u;  /* 链首 run 强制走段前 ABS 停稳+observer 重锚 */
+#endif
     LOG_I("[MOVE-ROTATE] prepare target_phys=%.1f current_phys=%.1f\n",
           (double)target_heading_deg, (double)current_angle);
 }
@@ -2635,6 +2641,9 @@ void motion_move_rotate_clear(void)
     g_move_rotate_pending = 0u;
     g_move_rotate_runtime_limit_active = 0u;
     g_move_rotate_in_hold = 0u;
+#if MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED
+    g_move_rotate_start_anchor_pending = 0u;  /* 链中断时复位链首锚定请求, 防止残留到下一条链 */
+#endif
     /* [move-rotate-hold] 复位挂起时把角度环交还给 HOLD：挂起期最后一拍可能是 TURN，
      *   若不恢复，观察转向 turn_to_angle 的 solver_turn_pid_enter/leave 会原样
      *   保存/恢复 TURN，静止观察期一直留在 TURN（死区最小角速度推进 TURN_MIN_ANG_SPEED_RADPS
@@ -4048,6 +4057,17 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
         LOG_I("[VIS_GUIDE] seg%d force stable ABS correction after diagonal move\n",
               current_segment_index);
     }
+#endif
+#if MOVE_ROTATE_COMBINED_ENABLED && MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED
+    /* [move-rotate-start-anchor] 边移边转挂起链的首个移动 run 强制拒绝纯 odom
+     *   旁路, 复用既有段前 ABS 停稳等待与 observer 重锚建立基准; 链内后续
+     *   run 不受影响 (标志读后清 0, prepare 每链重新置位)。 */
+    if (allow_corner_odom_bypass && g_move_rotate_start_anchor_pending) {
+        allow_corner_odom_bypass = 0u;
+        LOG_I("[VIS_GUIDE] seg%d move-rotate start: force premove ABS settle+anchor\n",
+              current_segment_index);
+    }
+    g_move_rotate_start_anchor_pending = 0u;
 #endif
     if (allow_corner_odom_bypass) {
         /* 连续单格换向 run 链的后续 run（solver 已保证这是链内续段，链入口走

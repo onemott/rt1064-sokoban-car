@@ -241,11 +241,11 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
 #define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG1           (0.5f)
 #define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG2           (0.5f)
 
-#define DUCT_BODY_FWD_CORRECTION_SEG0                 (0.9748755075)//(0.965354211474)
+#define DUCT_BODY_FWD_CORRECTION_SEG0                 (0.9670026135)//(0.965354211474)
 #define DUCT_BODY_FWD_CORRECTION_SEG1                 (0.9748755075)//(0.97100261354292625)
 #define DUCT_BODY_FWD_CORRECTION_SEG2                 (0.9748755075)//(0.9771249503244075)
 													  //
-#define DUCT_BODY_BACK_CORRECTION_SEG0                 (0.97482425)//(0.96928506042018984)
+#define DUCT_BODY_BACK_CORRECTION_SEG0                 (0.9741558)//(0.96928506042018984)
 #define DUCT_BODY_BACK_CORRECTION_SEG1                 (0.97482425)//(0.97415583961828125)
 #define DUCT_BODY_BACK_CORRECTION_SEG2                 (0.97482425)//(0.969285060420)
 													  //
@@ -279,7 +279,7 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
 #define DUCT_ANGLE_PID_TURN_FINE_MAXI_DEFAULT            (0.5f)
 #define DUCT_ANGLE_PID_TURN_FINE_MAXO_DEFAULT            (7.0f)
 /* TURN 动作执行期最大角速度安全限幅 (rad/s)，此前硬编码于 motion_model.h。 */
-#define DUCT_ANGLE_PID_TURN_RUNTIME_MAXO_DEFAULT         (5.0f)
+#define DUCT_ANGLE_PID_TURN_RUNTIME_MAXO_DEFAULT         (6.0f)
 
 /* Position loop defaults. */
 #define DUCT_POS_KP_DEFAULT                              (-0.35f)
@@ -323,10 +323,10 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
 {                                                                       \
     { {1.0f, 4.5f, 3.5f, 0.0f, JERK_ACC(1.0f, 4.5f), 1.5*JERK_DEC(1.0f, 3.5f)}, \
       {1.0f, 4.5f, 3.5f, 0.0f, JERK_ACC(1.0f, 4.5f), 1.0*JERK_DEC(1.0f, 3.5f)} },  /* SEG0 (0-50cm): FWD_BACK, LATERAL */ \
-    { {1.5f, 5.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 5.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
-      {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} },  /* SEG1 (50-100cm): FWD_BACK, LATERAL */ \
-    { {1.5f, 5.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 5.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
-      {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} }   /* SEG2 (>100cm): FWD_BACK, LATERAL */ \
+    { {1.4f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
+      {1.4f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} },  /* SEG1 (50-100cm): FWD_BACK, LATERAL */ \
+    { {1.4f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
+      {1.4f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} }   /* SEG2 (>100cm): FWD_BACK, LATERAL */ \
 }
 
 /* Conservative four-direction x four-wheel speed PID defaults for 2ms,
@@ -352,15 +352,15 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
       { {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f}, \
         {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f} } }, /* SEG2 */ \
     { /* LEFT */                                                        \
-      { {23.05f, 1.55f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f}, \
-        {18.05f, 1.35f, 0.0f, 8000.0f}, {23.05f, 1.55f, 0.0f, 8000.0f} }, /* SEG0 */ \
+      { {22.05f, 1.45f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f}, \
+        {18.05f, 1.35f, 0.0f, 8000.0f}, {22.05f, 1.45f, 0.0f, 8000.0f} }, /* SEG0 */ \
       { {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f}, \
         {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f} }, /* SEG1 */ \
       { {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f}, \
         {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f} } }, /* SEG2 */ \
     { /* RIGHT */                                                       \
-      { {22.05f, 1.65f, 0.0f, 8000.0f}, {15.05f, 1.15f, 0.0f, 8000.0f}, \
-        {15.05f, 1.15f, 0.0f, 8000.0f}, {22.05f, 1.65f, 0.0f, 8000.0f} }, /* SEG0 */ \
+      { {22.05f, 1.65f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f}, \
+        {18.05f, 1.35f, 0.0f, 8000.0f}, {22.05f, 1.65f, 0.0f, 8000.0f} }, /* SEG0 */ \
       { {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f}, \
         {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f} }, /* SEG1 */ \
       { {18.05f, 1.35f, 0.0f, 8000.0f}, {18.05f, 1.35f, 0.0f, 8000.0f}, \

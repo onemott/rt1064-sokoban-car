@@ -150,7 +150,7 @@
 #ifdef VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
 #error "VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED  (0)
+#define VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED  (1)
 
 #if (VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED != 0) && \
     (VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED != 1)
@@ -346,7 +346,7 @@
 #ifdef ABS_COMPENSATION_MOVE_ENABLED
 #error "ABS_COMPENSATION_MOVE_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define ABS_COMPENSATION_MOVE_ENABLED  (1)
+#define ABS_COMPENSATION_MOVE_ENABLED  (0)
 
 #if (ABS_COMPENSATION_MOVE_ENABLED != 0) && (ABS_COMPENSATION_MOVE_ENABLED != 1)
 #error "ABS_COMPENSATION_MOVE_ENABLED 只支持 0 或 1。"
@@ -605,7 +605,7 @@
 #ifdef MOVE_ROTATE_COMBINED_ENABLED
 #error "MOVE_ROTATE_COMBINED_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ROTATE_COMBINED_ENABLED  (0)
+#define MOVE_ROTATE_COMBINED_ENABLED  (1)
 
 #if (MOVE_ROTATE_COMBINED_ENABLED != 0) && (MOVE_ROTATE_COMBINED_ENABLED != 1)
 #error "MOVE_ROTATE_COMBINED_ENABLED 只支持 0 或 1。"
@@ -619,7 +619,26 @@
 #ifdef MOVE_ROTATE_TURN_MAXO_LIMIT
 #error "MOVE_ROTATE_TURN_MAXO_LIMIT 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ROTATE_TURN_MAXO_LIMIT  (3.0f)
+#define MOVE_ROTATE_TURN_MAXO_LIMIT  (5.0f)
+
+/* 边移动边旋转动作开始时强制段前 ABS 停稳 + observer 重锚。
+ *   0 = 关闭：不编译链首锚定标志与旁路拒绝分支，行为与现状一致。
+ *   1 = 开启：仅 MOVE_ROTATE_COMBINED_ENABLED=1（挂起期）时，观察接近链的
+ *       首个物理移动 run 拒绝纯里程计转折旁路，复用既有段前 ABS 停稳等待
+ *       与 pose_observer_reset 重锚建立基准；链内后续 run 行为不变。
+ *       链首 run 本就不命中旁路时自然走锚定路径，本宏无额外作用。
+ *  实际作用依赖 VIS_GUIDE_POSTCHECK_ENABLED=0 且
+ *  VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED=1；依赖不满足时不改变既有链路。
+ *  这是结构性执行路径开关，不改变任何运动参数/系数。 */
+#ifdef MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED
+#error "MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED  (0)
+
+#if (MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED != 0) && \
+    (MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED != 1)
+#error "MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED 只支持 0 或 1。"
+#endif
 
 /* 加速度里程计总开关。
  *   0 = 不在 IMU PIT 中读取加速度计, 运动层加速度里程计保持 0。

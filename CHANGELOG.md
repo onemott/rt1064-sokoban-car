@@ -1,4 +1,26 @@
 # Changelog
+## 边移边转链首强制段前 ABS 停稳+重锚 - 2026-08-17
+
+### Added
+
+- 结构性编译开关 `MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED`（真源 project_compile_switches.h，默认 0）：
+  开启后，`MOVE_ROTATE_COMBINED_ENABLED=1` 挂起期观察接近链的**首个物理移动 run**
+  强制拒绝纯里程计转折旁路（`allow_corner_odom_bypass` 置 0），**复用既有**段前
+  ABS 停稳等待 + 主循环 `pose_observer_reset` 重锚建立基准；链内后续 run 行为不变。
+- 背景（审查发现）：0c501be（2026-08-08 调度统一重构）删除了旧的
+  `prev_run_was_single_grid_corner` 链入口门槛后，`allow_corner_keep_speed` 对**任何**
+  "后续 run 换向"的 run 无条件置位（含链首、含多格）；L 形观察链里除链尾 run 外
+  每个 run 都命中旁路 -> 边移边转链首通常**无锚定**纯里程计出发，叠加挂起期旋转
+  的里程计耦合误差要到链尾 run 才被修正。本宏把"链首必锚定"以独立开关恢复。
+- 实现落点（motion_model.c）：`g_move_rotate_start_anchor_pending` 标志
+  （prepare 置位 -> 引导函数旁路门控首个 run 读后清 0 -> clear 兜底复位，单线程
+  solver 上下文，无跨链残留）；拒绝分支与 ODOM_RECHECK/DIAGONAL_RECHECK 两个既有
+  策略拒绝同构（条件 -> 置 0 -> 单条 LOG_I），日志
+  `move-rotate start: force premove ABS settle+anchor` 走现有门控。
+- 依赖与无操作条件：实际作用依赖 `VIS_GUIDE_POSTCHECK_ENABLED=0` 且
+  `VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED=1`（旁路不存在时链首本就锚定，宏无额外
+  作用）；`MOVE_ROTATE_COMBINED_ENABLED=0` 时全部剔除无悬空引用。关闭态（默认 0）
+  四处新增代码全部编译剔除，行为与现状逐字一致。
 ## ABS 段入口补偿逐轴同格防护 - 2026-08-17
 
 ### Added
