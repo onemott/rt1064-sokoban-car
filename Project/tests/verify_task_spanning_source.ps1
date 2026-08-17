@@ -25,9 +25,8 @@ if ($source -notmatch 'SimpleVector<point>\s+control_stop_points' -or
     $source -notmatch 'is_control_execution_boundary\s*\(last_target\)') {
     $failures.Add('motor runs are not separated from path-only protected waypoints')
 }
-if ($source -notmatch 'task_span_should_emit_control_frame\s*\(is_straight_run_end,\s*false\)' -or
-    $source -match '!is_straight_run_end\s*&&\s*!logical_task_boundary') {
-    $failures.Add('logical task commits still leak into user-visible motor steps')
+if ($source -notmatch 'task_span_should_emit_control_frame\s*\(is_straight_run_end,\s*\n?\s*logical_task_boundary\)') {
+    $failures.Add('logical task boundaries are not retained in replay/path captures')
 }
 if ($source -match 'bool\s+pushed_again\s*=' -or
     $source -match 'if\s*\(!pushed_again\)\s*sim_box_active') {
@@ -69,6 +68,10 @@ if ($source -match 'nb\s*>\s*CLASSIC_JOINT_EXACT_MAX_ACTIVE\s*\)\s*break') {
 }
 if ($source -notmatch 'task_span_successor_strategy\s*\(') {
     $failures.Add('Classic extension has no general successor fallback strategy')
+}
+if ($source -notmatch 'classic_pairing_rank_better\s*\(' -or
+    $source -notmatch 'score_classic_pairing_work\s*\(') {
+    $failures.Add('Classic general successor still ranks pairing by current-player approach alone')
 }
 $classicExtension = [regex]::Match(
     $source,

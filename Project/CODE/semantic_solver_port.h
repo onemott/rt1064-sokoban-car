@@ -2,6 +2,7 @@
 
 #include "planning_state_transaction.h"
 #include "semantic_action_scheduler.h"
+#include "solver_robustness_policy.h"
 
 // 校准开关：设置为 1 启用 Phase 0（首点观察） 视觉校准，0 则跳过校准直接使用里程计位置
 #define ENABLE_PHASE0_CALIBRATION 0
@@ -229,9 +230,15 @@
 #define SUBTASK_DIR_CONTINUITY_BONUS  8
 #define SUBTASK_DIR_H_AFTER_WEIGHT    4
 
-#define SUBTASK_NODE_POOL_CAP     16384
-#define SUBTASK_OPEN_LIST_CAP      4096
-#define SUBTASK_ACTION_POOL_CAP   32768
+#define SUBTASK_GRID_CELL_CAP \
+    (SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS)
+#define SUBTASK_NODE_POOL_CAP \
+    (SUBTASK_GRID_CELL_CAP * SUBTASK_GRID_CELL_CAP)
+// Keep the hot binary heap in the 512 KiB OCRAM region. The remaining OCRAM
+// globals leave room for 28,672 12-byte entries; overflow is reported as a
+// resource limit rather than mathematical unreachability.
+#define SUBTASK_OPEN_LIST_CAP     28672
+#define SUBTASK_ACTION_POOL_CAP   131072
 
 #define BOMB_ROUTE_REVERSE_PENALTY    14
 #define BOMB_ROUTE_AWAY_PENALTY        8
@@ -241,6 +248,9 @@
 #define BOX_ROUTE_AWAY_PENALTY         9
 #define BOX_ROUTE_REVERSE_PENALTY     16
 #define BOX_ROUTE_DIR_CHANGE_PENALTY   3
+/* Crossing the selected target row/column and then returning is a much
+ * stronger detour signal than an ordinary one-step approach adjustment. */
+#define BOX_ROUTE_TARGET_CROSS_PENALTY 64
 
 // ── 2. 算法策略 ───────────────────────────────────────────────────────
 // 推箱顺序：默认速度优先，不启用完整 1-step lookahead。
@@ -305,6 +315,7 @@
 #define CLS_ERR_SUBTASK_FAIL    4
 #define CLS_ERR_EXEC_FAIL       5
 #define CLS_ERR_INCOMPLETE      6
+#define CLS_ERR_RESOURCE_EXHAUSTED 7
 
 // 导出宏供其他文件使用
 #define IS_AUTO_SOLVE_ENABLED() (ENABLE_AUTO_SOLVE)
@@ -606,6 +617,7 @@ public:
     int last_subtask_deadlock_prunes; // 最近一次 subtask 中被死锁剪枝的扩展数
     point last_subtask_deadlock_box;
     point last_subtask_deadlock_target;
+    bool last_subtask_resource_exhausted;
 
     SemanticSolver(const char* map_str);
     ~SemanticSolver();
@@ -796,6 +808,7 @@ private:
 
     struct PreIdReachabilityReport {
         bool perfect_matching;
+        bool resource_exhausted;
         int active_box_count;
         int target_count;
         int available_target_count;
@@ -1002,12 +1015,17 @@ private:
     SubtaskResult solve_subtask_ignoring_inactive_boxes(char box_char,
                                                          int map_idx = -1,
                                                          point target_pos_override = point(-1, -1));
-    bool subtask_reachable_by_pos(point start_pos, point target_pos);
+    SolverSearchTermination subtask_reachable_by_pos(point start_pos,
+                                                      point target_pos);
     SubtaskResult solve_subtask_by_pos(point start_pos, point target_pos);
     SubtaskResult solve_subtask_by_pos_with_inactive_retry(point start_pos,
                                                            point target_pos);
     int score_vehicle_grid_distance(const SimpleVector<Action>& path) const;
     int score_vehicle_turns(const SimpleVector<Action>& path) const;
+    int score_classic_box_route(const SubtaskResult& res,
+                                point box_start,
+                                point target_pos) const;
+    int score_classic_pairing_work(const SubtaskResult& res) const;
     int score_plan_actions(const SimpleVector<Action>& path) const;
     int score_subtask_result(const SubtaskResult& res) const;
     int score_box_subtask_result(const SubtaskResult& res,
@@ -1467,23 +1485,27 @@ private:
                                                  const DecisionGraph& graph,
                                                  const DecisionBombDelta& delta) const;
     int classic_compute_real_cost(int box_idx, int target_idx);
-    int classic_compute_raw_cost(int box_idx, int target_idx);
-    int classic_try_fast_cost(int box_idx, int target_idx);  // Legacy helper; active ranking does not call it.
-    void classic_build_cost_matrix(int* cost, int* box_indices, int nb, int* target_indices, int nt);
+    SolverCostResult classic_compute_raw_cost(int box_idx, int target_idx);
+    int classic_try_fast_cost(int box_idx, int target_idx);
+    void classic_build_cost_matrix(int* cost, int* box_indices, int nb,
+                                   int* target_indices, int nt);
     bool classic_assignment_has_finite_solution(const int* box_indices, int nb,
                                                 const int* target_indices, int nt,
-                                                int* total_cost);
+                                                int* total_cost,
+                                                bool* resource_exhausted = RT_NULL);
     bool classic_assignment_has_finite_solution_with_delta(const int* box_indices, int nb,
                                                            const int* target_indices, int nt,
                                                            const DecisionGraph& graph,
                                                            const DecisionBombDelta& delta,
-                                                           int* total_cost);
+                                                           int* total_cost,
+                                                           bool* resource_exhausted = RT_NULL);
     bool classic_try_path_bomb_unblock(const int* box_indices, int nb,
                                        const int* target_indices, int nt,
                                        const char* reason);
     bool classic_try_bomb_gain_unblock(const int* box_indices, int nb,
                                        const int* target_indices, int nt,
                                        const int* base_cost, int base_n,
+                                       const SolverSearchTermination* base_termination,
                                        const char* reason);
     bool classic_estimate_bomb_unblock_cost(const int* box_indices, int nb,
                                             const int* target_indices, int nt,

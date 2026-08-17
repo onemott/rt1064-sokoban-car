@@ -61,6 +61,23 @@ void test_total_vehicle_distance_beats_shorter_first_action() {
            "a shorter first action cannot displace a shorter complete route");
 }
 
+void test_general_pairing_separates_box_work_from_vehicle_approach() {
+    const ClassicPairingRank near_box = {6, 40, 70, 90, 4, 2};
+    const ClassicPairingRank near_car = {8, 18, 30, 42, 1, 3};
+    expect(classic_pairing_rank_better(near_box, near_car),
+           "less box transport must beat a shorter current-player approach");
+
+    const ClassicPairingRank equal_box_near_car = {6, 20, 95, 80, 5, 4};
+    expect(classic_pairing_rank_better(equal_box_near_car, near_box),
+           "vehicle distance orders candidates only after pairing work ties");
+
+    const ClassicPairingRank equal_distance_better_route =
+        {6, 20, 75, 100, 6, 5};
+    expect(classic_pairing_rank_better(equal_distance_better_route,
+                                       equal_box_near_car),
+           "route-shape penalties break ties only after real travel distance");
+}
+
 void test_infeasible_and_saturated_candidates() {
     const ClassicRouteHorizonRank feasible = rank(true, 20, 30, 4, 1, 1);
     const ClassicRouteHorizonRank infeasible = rank(false, 1, 1, 0, 0, 0);
@@ -290,10 +307,191 @@ void test_progress_exchange_uses_one_root_horizon() {
            "shared horizon");
 }
 
+void test_monotone_rewrite_pivots_stay_between_endpoints() {
+    expect(classic_route_pivot_on_target_interval(8, 4, 4),
+           "the target row is a valid monotone pivot");
+    expect(classic_route_pivot_on_target_interval(8, 4, 6),
+           "an intermediate row is a valid monotone pivot");
+    expect(classic_route_pivot_on_target_interval(8, 4, 8),
+           "the start row is a valid monotone pivot");
+    expect(!classic_route_pivot_on_target_interval(8, 4, 3),
+           "a row beyond the target cannot create a reverse detour");
+    expect(classic_route_pivot_on_target_interval(3, 8, 5),
+           "the interval helper is direction independent");
+    expect(!classic_route_pivot_on_target_interval(3, 8, 9),
+           "a column beyond the target cannot create a reverse detour");
+}
+
+void test_serial_completion_preserves_executable_matching_frontier() {
+    const int inf = 999999;
+    const int before[] = {
+        4, inf, inf,
+        6, inf, inf,
+        inf, inf, inf,
+    };
+    const int after_unlock[] = {
+        5, inf,
+        inf, inf,
+    };
+    const int after_stall[] = {
+        inf, inf,
+        inf, inf,
+    };
+
+    const int before_matching = classic_route_matching_cardinality(
+        before, 3, 3, 3, inf);
+    const int unlocked_matching = classic_route_matching_cardinality(
+        after_unlock, 2, 2, 2, inf);
+    const int stalled_matching = classic_route_matching_cardinality(
+        after_stall, 2, 2, 2, inf);
+
+    expect(before_matching == 1,
+           "shared frontier targets count once in maximum matching");
+    expect(unlocked_matching == 1,
+           "consuming one frontier target can expose its serial successor");
+    expect(classic_serial_completion_preserves_frontier(
+               before_matching, unlocked_matching, 2),
+           "a serial completion is progress when matching capacity survives");
+    expect(!classic_serial_completion_preserves_frontier(
+               before_matching, stalled_matching, 2),
+           "a completion that destroys the only executable frontier is rejected");
+    expect(classic_serial_completion_preserves_frontier(2, 1, 1),
+           "the final remaining task cannot preserve more than one match");
+}
+
+void test_serial_frontier_probe_budget_is_uniform_and_bounded() {
+    expect(classic_serial_frontier_probe_budget(0, 8) == 0 &&
+           classic_serial_frontier_probe_budget(8, -1) == 0,
+           "probe budget requires a non-empty task table");
+    expect(classic_serial_frontier_probe_budget(3, 3) == 2 * 3 * 3,
+           "probe budget covers a fixed multiple of the task table");
+    expect(classic_serial_frontier_probe_budget(8, 8) == 2 * 8 * 8,
+           "probe budget scales only with current task dimensions");
+    expect(classic_serial_frontier_probe_budget(16, 16) ==
+               CLASSIC_SERIAL_FRONTIER_PROBE_LIMIT,
+           "probe budget stays bounded at the largest task table");
+    expect(classic_serial_frontier_probe_budget(32, 32) ==
+               classic_serial_frontier_probe_budget(16, 16),
+           "oversized tables cannot grow the budget past the cap");
+}
+
+void test_serial_probe_quota_preserves_later_candidates() {
+    expect(classic_serial_candidate_probe_quota(128, 49, 11, 7) == 49,
+           "the cheapest candidate may still receive one complete remainder probe");
+    expect(classic_serial_candidate_probe_quota(79, 49, 10, 7) == 16,
+           "later candidates retain one target row each before the first candidate consumes the budget");
+    expect(classic_serial_candidate_probe_quota(7, 49, 1, 7) == 7,
+           "the final candidate receives every remaining probe");
+    expect(classic_serial_candidate_probe_quota(0, 49, 3, 7) == 0,
+           "an exhausted round cannot issue more probes");
+}
+
+void test_partial_serial_probe_is_not_an_infeasibility_proof() {
+    expect(!classic_serial_probe_proof_complete(7, 49, 0, 2),
+           "a partial scan below the required matching remains unknown");
+    expect(classic_serial_probe_proof_complete(7, 49, 2, 2),
+           "reaching the required matching completes the positive proof early");
+    expect(classic_serial_probe_proof_complete(49, 49, 0, 2),
+           "scanning every pair completes a negative proof");
+}
+
+void test_failed_joint_search_expands_non_hungarian_frontier() {
+    expect(classic_should_expand_alternative_frontier(false, 8, 8),
+           "a failed joint search must inspect alternatives even with a perfect static matching");
+    expect(classic_should_expand_alternative_frontier(false, 5, 8),
+           "an incomplete matching keeps its serial-frontier alternatives");
+    expect(!classic_should_expand_alternative_frontier(true, 8, 8),
+           "a proven joint plan does not pay for redundant alternatives");
+}
+
+void test_full_finite_fallback_is_failure_only() {
+    expect(classic_should_scan_full_finite_fallback(
+               false, 8, false, false, false),
+           "bounded candidates that all fail unlock the complete finite frontier");
+    expect(!classic_should_scan_full_finite_fallback(
+               false, 8, true, false, false),
+           "a bounded completion keeps the normal fast path");
+    expect(!classic_should_scan_full_finite_fallback(
+               false, 8, false, true, false),
+           "a safe progress prefix avoids an expensive full scan");
+    expect(!classic_should_scan_full_finite_fallback(
+               true, 8, false, false, false),
+           "joint search success never enters recovery scanning");
+}
+
+void test_goal_precedes_round_budget() {
+    expect(!classic_round_budget_exhausted(0, 101, 100),
+           "the solved terminal state wins even after the last allowed round");
+    expect(classic_round_budget_exhausted(1, 101, 100),
+           "unfinished work still respects the uniform total-round budget");
+}
+
+void test_alternative_frontier_covers_each_box_and_target() {
+    const int inf = 999999;
+    const int cost[] = {
+        1, 2, 3, inf,
+        2, 1, inf, 7,
+        3, inf, 1, 8,
+        inf, 6, 5, 1,
+    };
+    const int assignment[] = {0, 1, 2, 3};
+    const int box_order[] = {10, 11, 12, 13};
+    const int target_order[] = {20, 21, 22, 23};
+    ClassicFrontierAlternative alternatives[
+        CLASSIC_ROUTE_ALTERNATIVE_FRONTIER_CAPACITY];
+
+    const int count = classic_collect_alternative_frontier(
+        cost, 4, 4, 4, inf, assignment, box_order, target_order,
+        alternatives, CLASSIC_ROUTE_ALTERNATIVE_FRONTIER_CAPACITY);
+
+    bool row_covered[4] = {};
+    bool target_covered[4] = {};
+    for (int i = 0; i < count; ++i) {
+        row_covered[alternatives[i].row] = true;
+        target_covered[alternatives[i].target] = true;
+        expect(assignment[alternatives[i].row] != alternatives[i].target,
+               "assigned edges must not be duplicated in the recovery frontier");
+    }
+    for (int i = 0; i < 4; ++i) {
+        expect(row_covered[i],
+               "every box with a finite alternative receives frontier coverage");
+        expect(target_covered[i],
+               "every target with a finite alternative receives frontier coverage");
+    }
+    expect(count > 3,
+           "frontier coverage is independent from the three-task exact depth");
+}
+
+void test_stall_round_limit_is_uniform_and_bounded() {
+    expect(classic_route_stall_round_limit(0) ==
+               CLASSIC_ROUTE_STALL_ROUND_BASE,
+           "empty task tables still receive the base stall budget");
+    expect(classic_route_stall_round_limit(3) ==
+               CLASSIC_ROUTE_STALL_ROUND_BASE + 16 * 3,
+           "stall budget grows only with the current task count");
+    expect(classic_route_stall_round_limit(-5) ==
+               classic_route_stall_round_limit(0),
+           "invalid task counts fall back to the base stall budget");
+    expect(classic_route_stall_round_limit(100000) ==
+               CLASSIC_ROUTE_STALL_ROUND_LIMIT,
+           "stall budget can never exceed its hard cap");
+    expect(classic_route_stall_round_limit(4) <
+               classic_route_stall_round_limit(8),
+           "more pending tasks allow more consecutive staging rounds");
+
+    expect(classic_route_total_round_limit(8) >
+               classic_route_stall_round_limit(8),
+           "novel staging states receive a larger independent work budget");
+    expect(classic_route_total_round_limit(100000) ==
+               CLASSIC_ROUTE_TOTAL_ROUND_LIMIT,
+           "the total work budget remains uniformly bounded");
+}
+
 }  // namespace
 
 int main() {
     test_total_vehicle_distance_beats_shorter_first_action();
+    test_general_pairing_separates_box_work_from_vehicle_approach();
     test_infeasible_and_saturated_candidates();
     test_stable_ties_follow_mixed_then_runtime_order();
     test_existing_exact_budget_bounds_general_horizon();
@@ -306,6 +504,16 @@ int main() {
     test_blocker_staging_geometry_uses_general_relative_invariants();
     test_blocker_displacement_uses_marginal_route_tradeoff();
     test_progress_exchange_uses_one_root_horizon();
+    test_monotone_rewrite_pivots_stay_between_endpoints();
+    test_serial_completion_preserves_executable_matching_frontier();
+    test_serial_frontier_probe_budget_is_uniform_and_bounded();
+    test_serial_probe_quota_preserves_later_candidates();
+    test_partial_serial_probe_is_not_an_infeasibility_proof();
+    test_failed_joint_search_expands_non_hungarian_frontier();
+    test_full_finite_fallback_is_failure_only();
+    test_goal_precedes_round_budget();
+    test_alternative_frontier_covers_each_box_and_target();
+    test_stall_round_limit_is_uniform_and_bounded();
     if (failures != 0) {
         printf("classic_route_policy_test: FAIL (%d)\n", failures);
         return 1;

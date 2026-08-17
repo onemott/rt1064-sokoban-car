@@ -18,6 +18,35 @@ struct ClassicProgressPrefixRank {
     int stable_target_order;
 };
 
+struct ClassicPairingRank {
+    int box_work;
+    int vehicle_distance;
+    int route_score;
+    int mixed_score;
+    int stable_box_order;
+    int stable_target_order;
+};
+
+inline bool classic_pairing_rank_better(ClassicPairingRank candidate,
+                                        ClassicPairingRank current) {
+    if (candidate.box_work != current.box_work) {
+        return candidate.box_work < current.box_work;
+    }
+    if (candidate.vehicle_distance != current.vehicle_distance) {
+        return candidate.vehicle_distance < current.vehicle_distance;
+    }
+    if (candidate.route_score != current.route_score) {
+        return candidate.route_score < current.route_score;
+    }
+    if (candidate.mixed_score != current.mixed_score) {
+        return candidate.mixed_score < current.mixed_score;
+    }
+    if (candidate.stable_box_order != current.stable_box_order) {
+        return candidate.stable_box_order < current.stable_box_order;
+    }
+    return candidate.stable_target_order < current.stable_target_order;
+}
+
 inline int classic_route_saturating_add(int lhs, int rhs, int infinity) {
     if (lhs < 0 || rhs < 0 || lhs >= infinity || rhs >= infinity ||
         lhs > infinity - rhs) {
@@ -164,6 +193,17 @@ inline int classic_route_abs(int value) {
     return value < 0 ? -value : value;
 }
 
+/* A monotone three-segment rewrite may turn on an intermediate row/column,
+ * but it must not cross the target coordinate and then reverse that axis.
+ * Such an overshoot is a detour, not a monotone route. */
+inline bool classic_route_pivot_on_target_interval(int start,
+                                                   int target,
+                                                   int pivot) {
+    const int low = start < target ? start : target;
+    const int high = start > target ? start : target;
+    return pivot >= low && pivot <= high;
+}
+
 // A staged box can become turnable after another box leaves the support cell
 // behind its next target-reducing push. The staged move itself must be a
 // straight push run; reachability and full-route benefit are checked by the
@@ -205,4 +245,311 @@ inline int classic_route_candidate_limit(int candidate_count,
     return candidate_count > large_task_boundary
          ? exact_search_budget + candidate_count - large_task_boundary
          : exact_search_budget;
+}
+
+enum { CLASSIC_ROUTE_MATCHING_MAX_TASKS = 16 };
+
+inline bool classic_route_augment_finite_match(
+    int row,
+    const int* cost,
+    int row_count,
+    int target_count,
+    int stride,
+    int infinity,
+    bool* seen_targets,
+    int* target_to_row) {
+    if (row < 0 || row >= row_count || cost == 0 ||
+        seen_targets == 0 || target_to_row == 0) {
+        return false;
+    }
+    for (int target = 0; target < target_count; ++target) {
+        if (cost[row * stride + target] >= infinity ||
+            seen_targets[target]) {
+            continue;
+        }
+        seen_targets[target] = true;
+        if (target_to_row[target] < 0 ||
+            classic_route_augment_finite_match(
+                target_to_row[target], cost, row_count, target_count,
+                stride, infinity, seen_targets, target_to_row)) {
+            target_to_row[target] = row;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Counts the largest set of simultaneously executable box-target pairs.
+// Unlike Hungarian total cost, this remains meaningful when no perfect
+// assignment exists because serial target consumption may expose more pairs.
+inline int classic_route_matching_cardinality(
+    const int* cost,
+    int row_count,
+    int target_count,
+    int stride,
+    int infinity) {
+    if (cost == 0 || row_count < 0 || target_count < 0 ||
+        row_count > CLASSIC_ROUTE_MATCHING_MAX_TASKS ||
+        target_count > CLASSIC_ROUTE_MATCHING_MAX_TASKS ||
+        stride < target_count) {
+        return 0;
+    }
+
+    int target_to_row[CLASSIC_ROUTE_MATCHING_MAX_TASKS];
+    for (int target = 0; target < target_count; ++target) {
+        target_to_row[target] = -1;
+    }
+
+    int matched = 0;
+    for (int row = 0; row < row_count; ++row) {
+        bool seen_targets[CLASSIC_ROUTE_MATCHING_MAX_TASKS] = {};
+        if (classic_route_augment_finite_match(
+                row, cost, row_count, target_count, stride, infinity,
+                seen_targets, target_to_row)) {
+            ++matched;
+        }
+    }
+    return matched;
+}
+
+// A real completion removes one box. It is monotone serial progress only when
+// the remaining state retains every matching slot that can still exist.
+inline bool classic_serial_completion_preserves_frontier(
+    int matching_before,
+    int matching_after,
+    int remaining_tasks) {
+    if (matching_before < 0 || matching_after < 0 || remaining_tasks < 0 ||
+        matching_after > remaining_tasks) {
+        return false;
+    }
+    const int required_after = matching_before < remaining_tasks
+                             ? matching_before : remaining_tasks;
+    return matching_after >= required_after;
+}
+
+enum {
+    // Serial-frontier probes per remainder-table size: every legal input with
+    // the same task dimensions receives the same coverage in each round.
+    CLASSIC_SERIAL_FRONTIER_PROBE_MATRICES = 2,
+    // Hard cap so the largest supported task table still bounds the work.
+    CLASSIC_SERIAL_FRONTIER_PROBE_LIMIT = 512
+};
+
+// Uniform, input-agnostic budget of raw-cost probes for serial-frontier
+// restoration. It is derived only from the current task-table dimensions and
+// shared by every candidate of one planning round; exhaustion conservatively
+// rejects the restoration instead of committing an unproven box state.
+inline int classic_serial_frontier_probe_budget(int row_count,
+                                                int col_count) {
+    if (row_count <= 0 || col_count <= 0) return 0;
+    long long pairs = (long long)row_count * (long long)col_count;
+    long long budget = pairs * CLASSIC_SERIAL_FRONTIER_PROBE_MATRICES;
+    if (budget > CLASSIC_SERIAL_FRONTIER_PROBE_LIMIT) {
+        budget = CLASSIC_SERIAL_FRONTIER_PROBE_LIMIT;
+    }
+    return (int)budget;
+}
+
+// Preserve enough probes for every later candidate to inspect at least one
+// target row. The leading candidate may still consume a complete remainder
+// matrix when the round budget permits it.
+inline int classic_serial_candidate_probe_quota(int remaining_budget,
+                                                int candidate_work,
+                                                int candidates_remaining,
+                                                int minimum_probe_slice) {
+    if (remaining_budget <= 0 || candidate_work <= 0 ||
+        candidates_remaining <= 0 || minimum_probe_slice <= 0) {
+        return 0;
+    }
+    const long long later_reserve =
+        (long long)(candidates_remaining - 1) * minimum_probe_slice;
+    int quota = remaining_budget;
+    if ((long long)remaining_budget > later_reserve) {
+        quota = (int)((long long)remaining_budget - later_reserve);
+    } else if (quota > minimum_probe_slice) {
+        quota = minimum_probe_slice;
+    }
+    if (quota > candidate_work) quota = candidate_work;
+    return quota;
+}
+
+inline bool classic_serial_probe_proof_complete(int probes_used,
+                                                int candidate_work,
+                                                int matching_found,
+                                                int matching_required) {
+    if (probes_used < 0 || candidate_work < 0 || matching_found < 0 ||
+        matching_required < 0 || probes_used > candidate_work) {
+        return false;
+    }
+    return matching_found >= matching_required ||
+           probes_used == candidate_work;
+}
+
+// A failed dynamic search is stronger evidence than static matching. Even a
+// perfect Hungarian assignment can contain only bad first moves, so its
+// finite non-assigned edges remain eligible for bounded recovery.
+inline bool classic_should_expand_alternative_frontier(
+    bool joint_plan_found,
+    int executable_matching,
+    int active_tasks) {
+    return !joint_plan_found && active_tasks > 0 &&
+           executable_matching >= 0 && executable_matching <= active_tasks;
+}
+
+enum {
+    CLASSIC_ROUTE_ALTERNATIVE_FRONTIER_CAPACITY =
+        2 * CLASSIC_ROUTE_MATCHING_MAX_TASKS
+};
+
+struct ClassicFrontierAlternative {
+    int row;
+    int target;
+    int cost;
+};
+
+inline bool classic_frontier_alternative_better(
+    const ClassicFrontierAlternative& candidate,
+    const ClassicFrontierAlternative& current,
+    const int* row_order,
+    const int* target_order) {
+    if (candidate.cost != current.cost) return candidate.cost < current.cost;
+    if (row_order[candidate.row] != row_order[current.row]) {
+        return row_order[candidate.row] < row_order[current.row];
+    }
+    return target_order[candidate.target] < target_order[current.target];
+}
+
+// A bounded recovery frontier must not let several cheap alternatives from one
+// box hide every alternative of another box. Keep the best non-assigned edge
+// for each live box and each free target, deduplicate, then restore the normal
+// stable cost order. The maximum is 2 * task count, independent of exact-search
+// depth and far smaller than scanning the complete task matrix.
+inline int classic_collect_alternative_frontier(
+    const int* cost,
+    int row_count,
+    int target_count,
+    int stride,
+    int infinity,
+    const int* assignment,
+    const int* row_order,
+    const int* target_order,
+    ClassicFrontierAlternative* output,
+    int output_capacity) {
+    if (cost == 0 || assignment == 0 || row_order == 0 ||
+        target_order == 0 || output == 0 || row_count <= 0 ||
+        target_count <= 0 || stride < target_count || output_capacity <= 0 ||
+        row_count > CLASSIC_ROUTE_MATCHING_MAX_TASKS ||
+        target_count > CLASSIC_ROUTE_MATCHING_MAX_TASKS) {
+        return 0;
+    }
+
+    int count = 0;
+    auto insert_unique = [&](ClassicFrontierAlternative candidate) {
+        for (int i = 0; i < count; ++i) {
+            if (output[i].row == candidate.row &&
+                output[i].target == candidate.target) {
+                return;
+            }
+        }
+
+        int pos = count;
+        while (pos > 0 && classic_frontier_alternative_better(
+                              candidate, output[pos - 1],
+                              row_order, target_order)) {
+            --pos;
+        }
+        if (pos >= output_capacity) return;
+
+        int shift_from = count < output_capacity
+                       ? count : output_capacity - 1;
+        for (int i = shift_from; i > pos; --i) {
+            output[i] = output[i - 1];
+        }
+        output[pos] = candidate;
+        if (count < output_capacity) ++count;
+    };
+
+    for (int row = 0; row < row_count; ++row) {
+        ClassicFrontierAlternative best = {-1, -1, infinity};
+        for (int target = 0; target < target_count; ++target) {
+            const int edge_cost = cost[row * stride + target];
+            if (edge_cost >= infinity || assignment[row] == target) continue;
+            ClassicFrontierAlternative candidate = {row, target, edge_cost};
+            if (best.row < 0 || classic_frontier_alternative_better(
+                                    candidate, best, row_order, target_order)) {
+                best = candidate;
+            }
+        }
+        if (best.row >= 0) insert_unique(best);
+    }
+
+    for (int target = 0; target < target_count; ++target) {
+        ClassicFrontierAlternative best = {-1, -1, infinity};
+        for (int row = 0; row < row_count; ++row) {
+            const int edge_cost = cost[row * stride + target];
+            if (edge_cost >= infinity || assignment[row] == target) continue;
+            ClassicFrontierAlternative candidate = {row, target, edge_cost};
+            if (best.row < 0 || classic_frontier_alternative_better(
+                                    candidate, best, row_order, target_order)) {
+                best = candidate;
+            }
+        }
+        if (best.row >= 0) insert_unique(best);
+    }
+    return count;
+}
+
+// Keep the bounded frontier on the normal path. A complete finite-edge scan is
+// reserved for the rare case where every bounded candidate failed to produce
+// either a completion, a safe prefix, or a proven bomb-rescuable successor.
+inline bool classic_should_scan_full_finite_fallback(
+    bool joint_plan_found,
+    int bounded_candidate_count,
+    bool bounded_completion_found,
+    bool safe_prefix_found,
+    bool bomb_rescue_found) {
+    return !joint_plan_found && bounded_candidate_count > 0 &&
+           !bounded_completion_found && !safe_prefix_found &&
+           !bomb_rescue_found;
+}
+
+inline bool classic_round_budget_exhausted(int active_tasks,
+                                            int completed_rounds,
+                                            int round_limit) {
+    return active_tasks > 0 && completed_rounds > round_limit;
+}
+
+enum {
+    // Consecutive repeated planning states. Novel staging is handled by a
+    // separate state history and does not consume this shorter cycle budget.
+    CLASSIC_ROUTE_STALL_ROUND_BASE = 48,
+    CLASSIC_ROUTE_STALL_ROUNDS_PER_TASK = 16,
+    CLASSIC_ROUTE_STALL_ROUND_LIMIT = 4096,
+    CLASSIC_ROUTE_TOTAL_ROUND_MULTIPLIER = 4,
+    CLASSIC_ROUTE_TOTAL_ROUND_LIMIT = 4096
+};
+
+// Uniform repeated-state bound for the greedy round loop.
+inline int classic_route_stall_round_limit(int task_count) {
+    long long limit = CLASSIC_ROUTE_STALL_ROUND_BASE;
+    if (task_count > 0) {
+        limit += (long long)CLASSIC_ROUTE_STALL_ROUNDS_PER_TASK * task_count;
+    }
+    if (limit > CLASSIC_ROUTE_STALL_ROUND_LIMIT) {
+        limit = CLASSIC_ROUTE_STALL_ROUND_LIMIT;
+    }
+    return (int)limit;
+}
+
+// Novel staging configurations are real search progress, but the solver still
+// needs a separate uniform work ceiling for adversarial inputs. Exhausting this
+// budget is a resource result, not proof that the puzzle is unsolvable.
+inline int classic_route_total_round_limit(int task_count) {
+    long long limit =
+        (long long)classic_route_stall_round_limit(task_count) *
+        CLASSIC_ROUTE_TOTAL_ROUND_MULTIPLIER;
+    if (limit > CLASSIC_ROUTE_TOTAL_ROUND_LIMIT) {
+        limit = CLASSIC_ROUTE_TOTAL_ROUND_LIMIT;
+    }
+    return (int)limit;
 }
