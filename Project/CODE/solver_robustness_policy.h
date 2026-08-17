@@ -36,6 +36,164 @@ inline bool solver_map_shape_supported(int rows,
     return rows > 0 && cols > 0 && rows <= max_rows && cols <= max_cols;
 }
 
+enum class SolverMapValidationError : uint8_t {
+    NONE = 0,
+    EMPTY,
+    RAGGED_ROWS,
+    UNSUPPORTED_SHAPE,
+    PLAYER_COUNT,
+    BOX_CAPACITY,
+    TARGET_CAPACITY,
+    BOMB_CAPACITY,
+    DUPLICATE_BOX_ID,
+    DUPLICATE_TARGET_ID,
+    TOO_MANY_BOXES_FOR_TARGETS,
+    UNKNOWN_SYMBOL
+};
+
+inline bool solver_map_char_supported(char ch) {
+    return ch == '#' || ch == '-' || ch == ' ' || ch == '@' ||
+           ch == '$' || ch == '.' || ch == '*' ||
+           (ch >= 'A' && ch <= 'J') ||
+           (ch >= '0' && ch <= '9');
+}
+
+inline bool solver_exact_u16_sequence_equal(const uint16_t* lhs,
+                                            int lhs_count,
+                                            const uint16_t* rhs,
+                                            int rhs_count) {
+    if (lhs_count != rhs_count || lhs_count < 0 || !lhs || !rhs) return false;
+    for (int i = 0; i < lhs_count; ++i) {
+        if (lhs[i] != rhs[i]) return false;
+    }
+    return true;
+}
+
+inline bool solver_exact_u32_sequence_equal(const uint32_t* lhs,
+                                            int lhs_count,
+                                            const uint32_t* rhs,
+                                            int rhs_count) {
+    if (lhs_count != rhs_count || lhs_count < 0 || !lhs || !rhs) return false;
+    for (int i = 0; i < lhs_count; ++i) {
+        if (lhs[i] != rhs[i]) return false;
+    }
+    return true;
+}
+
+struct SolverMapValidationResult {
+    SolverMapValidationError error;
+    int rows;
+    int cols;
+    int player_count;
+    int box_count;
+    int target_count;
+    int bomb_count;
+
+    bool valid() const {
+        return error == SolverMapValidationError::NONE;
+    }
+};
+
+inline SolverMapValidationResult solver_validate_map_text(
+    const char* map_text,
+    int max_rows,
+    int max_cols,
+    int max_boxes,
+    int max_targets,
+    int max_bombs) {
+    SolverMapValidationResult result = {
+        SolverMapValidationError::NONE, 0, 0, 0, 0, 0, 0};
+    if (!map_text || !map_text[0]) {
+        result.error = SolverMapValidationError::EMPTY;
+        return result;
+    }
+
+    int current_line_length = 0;
+    bool ended_with_newline = false;
+    bool ragged = false;
+    uint32_t explicit_box_ids = 0u;
+    uint32_t explicit_target_ids = 0u;
+    bool duplicate_box_id = false;
+    bool duplicate_target_id = false;
+    bool unknown_symbol = false;
+
+    auto finish_line = [&]() {
+        if (result.rows == 0) {
+            result.cols = current_line_length;
+        } else if (current_line_length != result.cols) {
+            ragged = true;
+        }
+        ++result.rows;
+        current_line_length = 0;
+    };
+
+    for (const char* p = map_text; *p; ++p) {
+        const char ch = *p;
+        if (ch == '\r') continue;
+        if (ch == '\n') {
+            finish_line();
+            ended_with_newline = true;
+            continue;
+        }
+
+        ended_with_newline = false;
+        ++current_line_length;
+        if (!solver_map_char_supported(ch)) {
+            unknown_symbol = true;
+        }
+        if (ch == '@') {
+            ++result.player_count;
+        } else if (ch >= 'A' && ch <= 'J') {
+            const uint32_t bit = (uint32_t)1u << (ch - 'A');
+            duplicate_box_id |= (explicit_box_ids & bit) != 0u;
+            explicit_box_ids |= bit;
+            ++result.box_count;
+        } else if (ch == '$') {
+            ++result.box_count;
+        } else if (ch >= '0' && ch <= '9') {
+            const uint32_t bit = (uint32_t)1u << (ch - '0');
+            duplicate_target_id |= (explicit_target_ids & bit) != 0u;
+            explicit_target_ids |= bit;
+            ++result.target_count;
+        } else if (ch == '.') {
+            ++result.target_count;
+        } else if (ch == '*') {
+            ++result.bomb_count;
+        }
+    }
+    if (!ended_with_newline) finish_line();
+
+    if (ragged) {
+        result.error = SolverMapValidationError::RAGGED_ROWS;
+    } else if (!solver_map_shape_supported(
+                   result.rows, result.cols, max_rows, max_cols)) {
+        result.error = SolverMapValidationError::UNSUPPORTED_SHAPE;
+    } else if (unknown_symbol) {
+        result.error = SolverMapValidationError::UNKNOWN_SYMBOL;
+    } else if (result.player_count != 1) {
+        result.error = SolverMapValidationError::PLAYER_COUNT;
+    } else if (result.box_count > max_boxes) {
+        result.error = SolverMapValidationError::BOX_CAPACITY;
+    } else if (result.target_count > max_targets) {
+        result.error = SolverMapValidationError::TARGET_CAPACITY;
+    } else if (result.bomb_count > max_bombs) {
+        result.error = SolverMapValidationError::BOMB_CAPACITY;
+    } else if (duplicate_box_id) {
+        result.error = SolverMapValidationError::DUPLICATE_BOX_ID;
+    } else if (duplicate_target_id) {
+        result.error = SolverMapValidationError::DUPLICATE_TARGET_ID;
+    } else if (result.box_count > result.target_count) {
+        result.error = SolverMapValidationError::TOO_MANY_BOXES_FOR_TARGETS;
+    }
+    return result;
+}
+
+inline char solver_anonymous_entity_id(int registration_index) {
+    return registration_index >= 0 && registration_index < 26
+         ? (char)('a' + registration_index)
+         : '?';
+}
+
 inline SolverSearchTermination solver_search_termination(
     bool goal_found,
     bool resource_exhausted) {

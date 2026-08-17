@@ -40,6 +40,27 @@ foreach ($pattern in $required) {
     }
 }
 
+if ($scheduler -match 'semantic_action_equal_cost_priority' -or
+    $scheduler -notmatch 'semantic_related_bomb_precedes_action' -or
+    $scheduler -notmatch 'semantic_observation_bomb_is_related') {
+    throw 'Action-kind priority is global instead of relationship-scoped.'
+}
+
+$observationBombStart = $source.IndexOf(
+    'bool SemanticSolver::try_observation_bomb_unblock(')
+$observationBombEnd = $source.IndexOf("`nnamespace {", $observationBombStart)
+if ($observationBombStart -lt 0 -or
+    $observationBombEnd -le $observationBombStart) {
+    throw 'Unable to isolate observation bomb scheduling.'
+}
+$observationBombBody = $source.Substring(
+    $observationBombStart,
+    $observationBombEnd - $observationBombStart)
+if ($observationBombBody -notmatch
+        'semantic_observation_bomb_is_related\([\s\S]{0,240}blocked_after_observation_cost') {
+    throw 'Observation bomb priority is not tied to the current observation result.'
+}
+
 $forbidden = @(
     'map_86',
     'map_58',
@@ -248,7 +269,7 @@ if ($enrouteObservationBody -notmatch 'semantic_observation_rank_better' -or
     $enrouteObservationBody -notmatch 'semantic_observation_retry_exhausted' -or
     $enrouteObservationBody -notmatch 'turn_quarters' -or
     $enrouteObservationBody -notmatch 'execution_failed' -or
-    $enrouteObservationBody -notmatch 'execute_plan_step_by_step\(prefix\)[\s\S]{0,180}execution_failed') {
+    $enrouteObservationBody -notmatch 'execute_plan_step_by_step\(\s*prefix\s*,[\s\S]{0,260}execution_failed') {
     throw 'En-route recognition bypasses the shared heading-aware observation rank.'
 }
 if ($interleaveBody -notmatch

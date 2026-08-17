@@ -216,6 +216,30 @@ void test_progress_prefix_can_recover_infeasible_baseline() {
            "an infeasible baseline must still reject saturated staging");
 }
 
+void test_progress_prefix_must_change_the_next_task() {
+    expect(!classic_progress_prefix_changes_task_order(4, 7, 4, 7),
+           "immediately resuming the same box-target route is not staging");
+    expect(classic_progress_prefix_changes_task_order(4, 7, 5, 7),
+           "staging may hand control to another box");
+    expect(classic_progress_prefix_changes_task_order(4, 7, 4, 8),
+           "staging may deliberately change the selected target");
+}
+
+void test_blocker_chain_continues_only_with_fresh_replanning_inputs() {
+    expect(classic_progress_prefix_can_continue_fresh_chain(
+               true, false, 4, 2, 1),
+           "a blocker completion chain may continue from committed state");
+    expect(!classic_progress_prefix_can_continue_fresh_chain(
+                false, false, 4, 2, 1),
+           "an ordinary prefix remains a rolling replanning boundary");
+    expect(!classic_progress_prefix_can_continue_fresh_chain(
+                true, true, 4, 2, 1),
+           "a displacement chain cannot reuse pre-prefix route geometry");
+    expect(!classic_progress_prefix_can_continue_fresh_chain(
+                true, false, 4, -1, 1),
+           "a blocker chain needs a concrete completion target");
+}
+
 void test_blocker_staging_geometry_uses_general_relative_invariants() {
     const int directions[4][2] = {
         {-1, 0}, {1, 0}, {0, -1}, {0, 1}
@@ -433,6 +457,18 @@ void test_full_finite_fallback_is_failure_only() {
            "joint search success never enters recovery scanning");
 }
 
+void test_repeated_safe_prefix_reopens_full_finite_fallback() {
+    const bool safe_prefix_found =
+        classic_safe_prefix_survives_cycle_check(true, false);
+    expect(!safe_prefix_found,
+           "a repeated staging transition is not an available safe prefix");
+    expect(classic_should_scan_full_finite_fallback(
+               false, 8, false, safe_prefix_found, false),
+           "cycle suppression reopens untested finite completion edges");
+    expect(classic_safe_prefix_survives_cycle_check(true, true),
+           "a novel safe prefix retains the low-cost recovery path");
+}
+
 void test_goal_precedes_round_budget() {
     expect(!classic_round_budget_exhausted(0, 101, 100),
            "the solved terminal state wins even after the last allowed round");
@@ -516,6 +552,8 @@ int main() {
     test_progress_prefix_rejects_infeasible_and_saturated_routes();
     test_progress_prefix_ranking_is_distance_first_and_stable();
     test_progress_prefix_can_recover_infeasible_baseline();
+    test_progress_prefix_must_change_the_next_task();
+    test_blocker_chain_continues_only_with_fresh_replanning_inputs();
     test_blocker_staging_geometry_uses_general_relative_invariants();
     test_blocker_displacement_uses_marginal_route_tradeoff();
     test_progress_exchange_uses_one_root_horizon();
@@ -526,6 +564,7 @@ int main() {
     test_partial_serial_probe_is_not_an_infeasibility_proof();
     test_failed_joint_search_expands_non_hungarian_frontier();
     test_full_finite_fallback_is_failure_only();
+    test_repeated_safe_prefix_reopens_full_finite_fallback();
     test_goal_precedes_round_budget();
     test_alternative_frontier_covers_each_box_and_target();
     test_stall_round_limit_is_uniform_and_bounded();

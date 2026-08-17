@@ -17,11 +17,6 @@ struct SemanticPhase1ActionSet {
           push_landing_safe(false) {}
 };
 
-/** Returns the Phase 1 kind priority used only after distance ties. */
-inline int semantic_phase1_equal_distance_priority(SemanticActionKind kind) {
-    return semantic_action_equal_cost_priority(kind);
-}
-
 /** Compares complete Phase 1 actions without using registry or test identity. */
 inline bool semantic_phase1_action_better(const SemanticActionRank& candidate,
                                           const SemanticActionRank& incumbent) {
