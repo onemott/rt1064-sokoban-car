@@ -24676,6 +24676,208 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
             }
         }
 
+        if (!successor_found &&
+            strategy == TaskSpanSuccessorStrategy::GENERAL) {
+            // First choose a globally compatible pairing set. Task order is
+            // ranked separately below so current car proximity cannot steal
+            // a target from a better complete assignment.
+            const int n = nb > nt ? nb : nt;
+            int pairing_cost[MAX_BOXES * MAX_TARGETS];
+            int pairing_box_work[MAX_BOXES * MAX_TARGETS];
+            int pairing_vehicle_distance[MAX_BOXES * MAX_TARGETS];
+            int pairing_mixed_score[MAX_BOXES * MAX_TARGETS];
+            for (int i = 0; i < n * n; ++i) {
+                pairing_cost[i] = CLASSIC_INF_COST;
+                pairing_box_work[i] = CLASSIC_INF_COST;
+                pairing_vehicle_distance[i] = CLASSIC_INF_COST;
+                pairing_mixed_score[i] = CLASSIC_INF_COST;
+            }
+            ClassicPairingRank legacy_best = {
+                CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST,
+                CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST
+            };
+            int legacy_box_slot = -1;
+            int legacy_target_slot = -1;
+
+            for (int b = 0; b < nb; ++b) {
+                for (int t = 0; t < nt; ++t) {
+                    const int candidate_box_idx = box_indices[b];
+                    const int candidate_target_idx = target_indices[t];
+                    if (!classic_decision_pair_allowed(candidate_box_idx,
+                                                       candidate_target_idx)) {
+                        continue;
+                    }
+
+                    SubtaskResult candidate = {
+                        false, 0, -1, point(), SimpleVector<Action>(0), point()
+                    };
+                    TaskSpanBoundaryDecision candidate_decision = {
+                        false, false, TaskSpanBoundaryReason::RETRY_OR_FAILURE
+                    };
+                    int candidate_completed_target = -1;
+                    if (!evaluate_successor(candidate_box_idx,
+                                            candidate_target_idx,
+                                            &candidate,
+                                            &candidate_decision,
+                                            &candidate_completed_target)) {
+                        continue;
+                    }
+                    const int box_work =
+                        score_classic_pairing_work(candidate);
+                    const int vehicle_distance =
+                        score_vehicle_grid_distance(candidate.path);
+                    const int route_score = score_classic_box_route(
+                        candidate,
+                        boxes[candidate_box_idx].pos,
+                        targets[candidate_target_idx].pos);
+                    const int mixed_score = score_subtask_result(candidate);
+                    pairing_cost[b * n + t] = route_score;
+                    pairing_box_work[b * n + t] = box_work;
+                    pairing_vehicle_distance[b * n + t] = vehicle_distance;
+                    pairing_mixed_score[b * n + t] = mixed_score;
+                    const ClassicPairingRank legacy_candidate = {
+                        box_work,
+                        vehicle_distance,
+                        route_score,
+                        mixed_score,
+                        candidate_box_idx,
+                        candidate_target_idx
+                    };
+                    if (legacy_box_slot < 0 || classic_pairing_rank_better(
+                                                   legacy_candidate,
+                                                   legacy_best)) {
+                        legacy_best = legacy_candidate;
+                        legacy_box_slot = b;
+                        legacy_target_slot = t;
+                    }
+                }
+            }
+
+            int pairing_assignment[MAX_BOXES];
+            for (int i = 0; i < n; ++i) pairing_assignment[i] = -1;
+            classic_hungarian(pairing_cost, n, pairing_assignment);
+
+            auto assignment_quality = [&](const int* costs,
+                                          const int* assignment,
+                                          int* finite_count,
+                                          int* total_cost) {
+                *finite_count = 0;
+                *total_cost = 0;
+                for (int b = 0; b < nb; ++b) {
+                    const int t = assignment[b];
+                    if (t < 0 || t >= nt ||
+                        costs[b * n + t] >= CLASSIC_INF_COST) {
+                        continue;
+                    }
+                    ++(*finite_count);
+                    *total_cost = classic_route_saturating_add(
+                        *total_cost,
+                        costs[b * n + t],
+                        CLASSIC_INF_COST);
+                }
+            };
+
+            bool prefer_legacy_candidate = false;
+            if (legacy_box_slot >= 0 && legacy_target_slot >= 0) {
+                if (pairing_assignment[legacy_box_slot] ==
+                    legacy_target_slot) {
+                    prefer_legacy_candidate = true;
+                } else {
+                    // Keep the stable legacy first edge only when forcing it
+                    // preserves both maximum cardinality and optimal cost.
+                    int optimal_finite = 0;
+                    int optimal_total = 0;
+                    assignment_quality(pairing_cost,
+                                       pairing_assignment,
+                                       &optimal_finite,
+                                       &optimal_total);
+
+                    int forced_pairing_cost[MAX_BOXES * MAX_TARGETS];
+                    for (int i = 0; i < n * n; ++i) {
+                        forced_pairing_cost[i] = pairing_cost[i];
+                    }
+                    for (int t = 0; t < nt; ++t) {
+                        if (t != legacy_target_slot) {
+                            forced_pairing_cost[legacy_box_slot * n + t] =
+                                CLASSIC_INF_COST;
+                        }
+                    }
+                    for (int b = 0; b < nb; ++b) {
+                        if (b != legacy_box_slot) {
+                            forced_pairing_cost[b * n + legacy_target_slot] =
+                                CLASSIC_INF_COST;
+                        }
+                    }
+
+                    int forced_assignment[MAX_BOXES];
+                    for (int i = 0; i < n; ++i) {
+                        forced_assignment[i] = -1;
+                    }
+                    classic_hungarian(forced_pairing_cost,
+                                      n,
+                                      forced_assignment);
+                    int forced_finite = 0;
+                    int forced_total = 0;
+                    assignment_quality(forced_pairing_cost,
+                                       forced_assignment,
+                                       &forced_finite,
+                                       &forced_total);
+                    if (forced_finite == optimal_finite &&
+                        forced_total == optimal_total) {
+                        for (int i = 0; i < n; ++i) {
+                            pairing_assignment[i] = forced_assignment[i];
+                        }
+                        prefer_legacy_candidate = true;
+                    }
+                }
+            }
+
+            ClassicSequenceRank best_sequence = {
+                CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST,
+                CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST
+            };
+            int sequence_box_slot = -1;
+            int sequence_target_slot = -1;
+            for (int b = 0; b < nb; ++b) {
+                if (prefer_legacy_candidate && b != legacy_box_slot) {
+                    continue;
+                }
+                const int t = pairing_assignment[b];
+                if (t < 0 || t >= nt ||
+                    pairing_cost[b * n + t] >= CLASSIC_INF_COST) {
+                    continue;
+                }
+
+                const int candidate_box_idx = box_indices[b];
+                const int candidate_target_idx = target_indices[t];
+                const ClassicSequenceRank candidate_sequence = {
+                    pairing_box_work[b * n + t],
+                    pairing_vehicle_distance[b * n + t],
+                    pairing_cost[b * n + t],
+                    pairing_mixed_score[b * n + t],
+                    candidate_box_idx,
+                    candidate_target_idx
+                };
+                if (sequence_box_slot < 0 || classic_sequence_rank_better(
+                                                 candidate_sequence,
+                                                 best_sequence)) {
+                    best_sequence = candidate_sequence;
+                    sequence_box_slot = b;
+                    sequence_target_slot = t;
+                }
+            }
+
+            if (sequence_box_slot >= 0 && sequence_target_slot >= 0) {
+                next_box_idx = box_indices[sequence_box_slot];
+                next_target_idx = target_indices[sequence_target_slot];
+                successor_found = evaluate_successor(next_box_idx,
+                                                     next_target_idx,
+                                                     &next_result,
+                                                     &decision,
+                                                     &completed_target);
+            }
+        }
+
         if (!successor_found) {
             int best_distance = CLASSIC_INF_COST;
             int best_mixed_score = CLASSIC_INF_COST;

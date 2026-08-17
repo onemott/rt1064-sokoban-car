@@ -27,6 +27,15 @@ struct ClassicPairingRank {
     int stable_target_order;
 };
 
+struct ClassicSequenceRank {
+    int box_work;
+    int vehicle_distance;
+    int route_score;
+    int mixed_score;
+    int stable_box_order;
+    int stable_target_order;
+};
+
 inline bool classic_pairing_rank_better(ClassicPairingRank candidate,
                                         ClassicPairingRank current) {
     if (candidate.box_work != current.box_work) {
@@ -40,6 +49,26 @@ inline bool classic_pairing_rank_better(ClassicPairingRank candidate,
     }
     if (candidate.mixed_score != current.mixed_score) {
         return candidate.mixed_score < current.mixed_score;
+    }
+    if (candidate.stable_box_order != current.stable_box_order) {
+        return candidate.stable_box_order < current.stable_box_order;
+    }
+    return candidate.stable_target_order < current.stable_target_order;
+}
+
+inline bool classic_sequence_rank_better(ClassicSequenceRank candidate,
+                                         ClassicSequenceRank current) {
+    if (candidate.vehicle_distance != current.vehicle_distance) {
+        return candidate.vehicle_distance < current.vehicle_distance;
+    }
+    if (candidate.route_score != current.route_score) {
+        return candidate.route_score < current.route_score;
+    }
+    if (candidate.mixed_score != current.mixed_score) {
+        return candidate.mixed_score < current.mixed_score;
+    }
+    if (candidate.box_work != current.box_work) {
+        return candidate.box_work < current.box_work;
     }
     if (candidate.stable_box_order != current.stable_box_order) {
         return candidate.stable_box_order < current.stable_box_order;

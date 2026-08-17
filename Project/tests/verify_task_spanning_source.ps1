@@ -73,6 +73,20 @@ if ($source -notmatch 'classic_pairing_rank_better\s*\(' -or
     $source -notmatch 'score_classic_pairing_work\s*\(') {
     $failures.Add('Classic general successor still ranks pairing by current-player approach alone')
 }
+if ($source -notmatch 'classic_hungarian\s*\(pairing_cost' -or
+    $source -notmatch 'classic_sequence_rank_better\s*\(') {
+    $failures.Add('Classic general successor does not separate pairing from task order')
+}
+if ($source -notmatch 'pairing_vehicle_distance\[' -or
+    $source -notmatch 'sequence_box_slot' -or
+    $source -notmatch 'evaluate_successor\(next_box_idx') {
+    $failures.Add('Classic general successor repeats route search while ordering assigned pairs')
+}
+if ($source -notmatch 'forced_pairing_cost' -or
+    $source -notmatch 'forced_finite\s*==\s*optimal_finite' -or
+    $source -notmatch 'forced_total\s*==\s*optimal_total') {
+    $failures.Add('Classic equal-cost assignments do not preserve the stable legacy candidate')
+}
 $classicExtension = [regex]::Match(
     $source,
     'bool\s+SemanticSolver::classic_extend_straight_execution_plan[\s\S]*?\n\}')
