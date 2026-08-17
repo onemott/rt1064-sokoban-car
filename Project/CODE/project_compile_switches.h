@@ -654,11 +654,32 @@
 #ifdef MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED
 #error "MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED  (0)
+#define MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED  (1)
 
 #if (MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED != 0) && \
     (MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED != 1)
 #error "MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 边移动边旋转挂起期独立距离系数。
+ *   0 = 关闭：不编译独立 SEG×方向表与选表分支，控制/里程计全程使用原
+ *       MOTION_ACTIVE_BODY_*_CORRECTION_*，行为与现状完全一致。
+ *   1 = 开启：仅 MOVE_ROTATE_COMBINED_ENABLED=1 且挂起期（prepare 至 clear）
+ *       使用独立 SEG×FWD/BACK/LEFT/RIGHT 距离系数；分段与原表相同
+ *       （SEG0/SEG1/SEG2，阈值见 motion_model.h BODY_COMP_SEGMENT_*）。
+ *       表源随 correction selection 一拍流水交给里程计，避免 prepare/clear
+ *       边界控制除法与里程计乘法各用一张表。非挂起动作仍走原表。
+ *  仅 MOVE_ROTATE_COMBINED_ENABLED=1 时参与编译。数值入口在
+ *  motion_parameter_defaults.h 的 *_MOVE_ROTATE_BODY_*_CORRECTION_SEG*。
+ *  这是结构性执行路径开关，默认关闭。 */
+#ifdef MOVE_ROTATE_BODY_CORRECTION_ENABLED
+#error "MOVE_ROTATE_BODY_CORRECTION_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define MOVE_ROTATE_BODY_CORRECTION_ENABLED  (0)
+
+#if (MOVE_ROTATE_BODY_CORRECTION_ENABLED != 0) && \
+    (MOVE_ROTATE_BODY_CORRECTION_ENABLED != 1)
+#error "MOVE_ROTATE_BODY_CORRECTION_ENABLED 只支持 0 或 1。"
 #endif
 
 /* 加速度里程计总开关。

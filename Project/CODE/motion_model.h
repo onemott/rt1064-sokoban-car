@@ -827,6 +827,9 @@ int motion_angle_turn_runtime_limit_set(int enabled);
  *   接管阈值，可宽于独立旋转到位阈值 TURN_ARRIVAL_THRESHOLD_DEG，距离可能尚未
  *   到位）后角度环由航向保持环 HOLD 接管剩余平移，接管一次性锁存到 clear 复位。
  *   旋转速度由 project_compile_switches.h 的 MOVE_ROTATE_TURN_MAXO_LIMIT 独立限幅。
+ *   MOVE_ROTATE_BODY_CORRECTION_ENABLED=1 时，挂起期距离系数改走独立
+ *   SEG×FWD/BACK/LEFT/RIGHT 表（数值见 motion_parameter_defaults.h
+ *   *_MOVE_ROTATE_BODY_*_CORRECTION_SEG*）；关闭则全程原表。
  *   clear 复位挂起并把角度环交还 HOLD（无挂起时调用同样安全，只恢复默认模式）；
  *   is_pending 供调试查询。
  *   调用约定：由 semantic_solver_port.cpp 观察接近链挂起，接近完成/失败后清除。 */

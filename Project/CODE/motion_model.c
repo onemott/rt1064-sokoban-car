@@ -1968,12 +1968,24 @@ float custom_angle_trs(int16 degree) {
 
 static inline float motion_body_fwd_correction(float v_fwd)
 {
+#if MOVE_ROTATE_COMBINED_ENABLED && MOVE_ROTATE_BODY_CORRECTION_ENABLED
+    if (motion_move_rotate_is_pending()) {
+        return (v_fwd >= 0.0f) ? MOTION_ACTIVE_MOVE_ROTATE_BODY_FWD_CORRECTION_SEG0
+                               : MOTION_ACTIVE_MOVE_ROTATE_BODY_BACK_CORRECTION_SEG0;
+    }
+#endif
     return (v_fwd >= 0.0f) ? MOTION_ACTIVE_BODY_FWD_CORRECTION_SEG0
                            : MOTION_ACTIVE_BODY_BACK_CORRECTION_SEG0;
 }
 
 static inline float motion_body_left_correction(float v_left)
 {
+#if MOVE_ROTATE_COMBINED_ENABLED && MOVE_ROTATE_BODY_CORRECTION_ENABLED
+    if (motion_move_rotate_is_pending()) {
+        return (v_left >= 0.0f) ? MOTION_ACTIVE_MOVE_ROTATE_BODY_LEFT_CORRECTION_SEG0
+                                : MOTION_ACTIVE_MOVE_ROTATE_BODY_RIGHT_CORRECTION_SEG0;
+    }
+#endif
     return (v_left >= 0.0f) ? MOTION_ACTIVE_BODY_LEFT_CORRECTION_SEG0
                             : MOTION_ACTIVE_BODY_RIGHT_CORRECTION_SEG0;
 }
@@ -1981,7 +1993,8 @@ static inline float motion_body_left_correction(float v_left)
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED || BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED
 // bias/correction 共用的物理方向 + 距离段 selection：
 //   bit0..3 = FWD/BACK/LEFT/RIGHT，bit4..5 = 距离段 SEG0/1/2，0=identity。
-//   段与方向一起编码，随 pending/odometry 一拍滞后交接，保证控制/里程计同拍同段同向。
+//   MOVE_ROTATE_BODY_CORRECTION_ENABLED=1 时 bit6 = 边移边转独立距离系数表。
+//   段与方向（及表源）一起编码，随 pending/odometry 一拍滞后交接，保证控制/里程计同拍同段同向同表。
 // 保留历史命名以保证 correction 开关关闭时的符号与产物稳定。
 #define BODY_STRAIGHT_SELECTION_IDENTITY       (0u)
 #define BODY_STRAIGHT_SELECTION_BIT(direction) (1u << (uint32_t)(direction))
@@ -1995,7 +2008,17 @@ static inline float motion_body_left_correction(float v_left)
 #define BODY_COMP_SEGMENT_MASK                 (((1u << BODY_COMP_SEGMENT_BITS) - 1u) << BODY_COMP_SEGMENT_SHIFT)
 #define BODY_COMP_SELECTION_SEGMENT(seg)       (((uint32_t)(seg)) << BODY_COMP_SEGMENT_SHIFT)
 #define BODY_COMP_SELECTION_SEGMENT_OF(sel)    ((int)(((sel) & BODY_COMP_SEGMENT_MASK) >> BODY_COMP_SEGMENT_SHIFT))
+#if MOVE_ROTATE_COMBINED_ENABLED && MOVE_ROTATE_BODY_CORRECTION_ENABLED
+/* selection bit6: 本拍控制除法用的是边移边转独立距离系数表；随 pending 一拍交给里程计。 */
+#define BODY_COMP_TABLE_SHIFT                  (SPEED_PID_DIR_COUNT + BODY_COMP_SEGMENT_BITS)
+#define BODY_COMP_SELECTION_MOVE_ROTATE        (1u << BODY_COMP_TABLE_SHIFT)
+#define BODY_COMP_SELECTION_IS_MOVE_ROTATE(sel) (((sel) & BODY_COMP_SELECTION_MOVE_ROTATE) != 0u)
+#define BODY_STRAIGHT_SELECTION_VALID_MASK     (BODY_STRAIGHT_SELECTION_DIRECTION_MASK | \
+                                                BODY_COMP_SEGMENT_MASK | \
+                                                BODY_COMP_SELECTION_MOVE_ROTATE)
+#else
 #define BODY_STRAIGHT_SELECTION_VALID_MASK     (BODY_STRAIGHT_SELECTION_DIRECTION_MASK | BODY_COMP_SEGMENT_MASK)
+#endif
 
 typedef struct {
     float fwd;
@@ -2120,6 +2143,17 @@ static const float s_body_correction[BODY_COMP_SEGMENT_COUNT][SPEED_PID_DIR_COUN
     { MOTION_ACTIVE_BODY_FWD_CORRECTION_SEG2, MOTION_ACTIVE_BODY_BACK_CORRECTION_SEG2,
       MOTION_ACTIVE_BODY_LEFT_CORRECTION_SEG2, MOTION_ACTIVE_BODY_RIGHT_CORRECTION_SEG2 },
 };
+#if MOVE_ROTATE_COMBINED_ENABLED && MOVE_ROTATE_BODY_CORRECTION_ENABLED
+/* 边移边转挂起期独立距离系数表；分段/方向与 s_body_correction 相同。 */
+static const float s_move_rotate_body_correction[BODY_COMP_SEGMENT_COUNT][SPEED_PID_DIR_COUNT] = {
+    { MOTION_ACTIVE_MOVE_ROTATE_BODY_FWD_CORRECTION_SEG0, MOTION_ACTIVE_MOVE_ROTATE_BODY_BACK_CORRECTION_SEG0,
+      MOTION_ACTIVE_MOVE_ROTATE_BODY_LEFT_CORRECTION_SEG0, MOTION_ACTIVE_MOVE_ROTATE_BODY_RIGHT_CORRECTION_SEG0 },
+    { MOTION_ACTIVE_MOVE_ROTATE_BODY_FWD_CORRECTION_SEG1, MOTION_ACTIVE_MOVE_ROTATE_BODY_BACK_CORRECTION_SEG1,
+      MOTION_ACTIVE_MOVE_ROTATE_BODY_LEFT_CORRECTION_SEG1, MOTION_ACTIVE_MOVE_ROTATE_BODY_RIGHT_CORRECTION_SEG1 },
+    { MOTION_ACTIVE_MOVE_ROTATE_BODY_FWD_CORRECTION_SEG2, MOTION_ACTIVE_MOVE_ROTATE_BODY_BACK_CORRECTION_SEG2,
+      MOTION_ACTIVE_MOVE_ROTATE_BODY_LEFT_CORRECTION_SEG2, MOTION_ACTIVE_MOVE_ROTATE_BODY_RIGHT_CORRECTION_SEG2 },
+};
+#endif
 static volatile uint32_t s_body_correction_pending_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
 static volatile uint32_t s_body_correction_odometry_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
 
@@ -2129,32 +2163,42 @@ void motion_body_correction_init(void)
     s_body_correction_odometry_selection = BODY_STRAIGHT_SELECTION_IDENTITY;
 }
 
-static float motion_body_correction_fwd_from_selection(uint32_t selection)
+static float motion_body_correction_value_from_selection(uint32_t selection, int direction)
 {
     const int segment = BODY_COMP_SELECTION_SEGMENT_OF(selection);
+#if MOVE_ROTATE_COMBINED_ENABLED && MOVE_ROTATE_BODY_CORRECTION_ENABLED
+    if (BODY_COMP_SELECTION_IS_MOVE_ROTATE(selection)) {
+        return s_move_rotate_body_correction[segment][direction];
+    }
+#endif
+    return s_body_correction[segment][direction];
+}
+
+static float motion_body_correction_fwd_from_selection(uint32_t selection)
+{
     if ((selection & BODY_STRAIGHT_SELECTION_FWD) != 0u) {
-        return s_body_correction[segment][SPEED_PID_DIR_FORWARD];
+        return motion_body_correction_value_from_selection(selection, SPEED_PID_DIR_FORWARD);
     }
     if ((selection & BODY_STRAIGHT_SELECTION_BACK) != 0u) {
-        return s_body_correction[segment][SPEED_PID_DIR_BACKWARD];
+        return motion_body_correction_value_from_selection(selection, SPEED_PID_DIR_BACKWARD);
     }
     return 1.0f;
 }
 
 static float motion_body_correction_left_from_selection(uint32_t selection)
 {
-    const int segment = BODY_COMP_SELECTION_SEGMENT_OF(selection);
     if ((selection & BODY_STRAIGHT_SELECTION_LEFT) != 0u) {
-        return s_body_correction[segment][SPEED_PID_DIR_LEFT];
+        return motion_body_correction_value_from_selection(selection, SPEED_PID_DIR_LEFT);
     }
     if ((selection & BODY_STRAIGHT_SELECTION_RIGHT) != 0u) {
-        return s_body_correction[segment][SPEED_PID_DIR_RIGHT];
+        return motion_body_correction_value_from_selection(selection, SPEED_PID_DIR_RIGHT);
     }
     return 1.0f;
 }
 
 // 纯计算：按 post-shear 物理分量选择同名 correction 并执行控制侧除法。
 // 段号由调用方(apply_mecanum_kinematics / PWA 镜像)从 g_body_comp_segment 传入并编码进 selection。
+// MOVE_ROTATE_BODY_CORRECTION_ENABLED=1 且挂起期时额外编码独立表源，供同拍里程计复用。
 static uint32_t motion_body_correction_apply_control(PhysicalBodyPlanarVelocity *physical, int segment)
 {
     uint32_t selection;
@@ -2167,6 +2211,11 @@ static uint32_t motion_body_correction_apply_control(PhysicalBodyPlanarVelocity 
         return BODY_STRAIGHT_SELECTION_IDENTITY;
     }
     selection |= BODY_COMP_SELECTION_SEGMENT(segment);
+#if MOVE_ROTATE_COMBINED_ENABLED && MOVE_ROTATE_BODY_CORRECTION_ENABLED
+    if (motion_move_rotate_is_pending()) {
+        selection |= BODY_COMP_SELECTION_MOVE_ROTATE;
+    }
+#endif
     physical->fwd /= motion_body_correction_fwd_from_selection(selection);
     physical->left /= motion_body_correction_left_from_selection(selection);
     return selection;

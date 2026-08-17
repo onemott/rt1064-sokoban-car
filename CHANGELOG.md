@@ -1,4 +1,19 @@
 # Changelog
+## 边移边转挂起期独立距离系数（默认关闭）- 2026-08-17
+
+### Added
+
+- 结构性编译开关 `MOVE_ROTATE_BODY_CORRECTION_ENABLED`（真源 project_compile_switches.h，默认 0）：
+  开启后仅 `MOVE_ROTATE_COMBINED_ENABLED=1` 且 prepare→clear 挂起期内，距离系数改走独立
+  SEG0/SEG1/SEG2 × FWD/BACK/LEFT/RIGHT 表（分段阈值仍是 `motion_model.h` 的
+  `BODY_COMP_SEGMENT_*`）。非挂起动作仍用原 `MOTION_ACTIVE_BODY_*_CORRECTION_*`。
+- 控制除法选表后把表源编码进既有 correction selection（bit6），随 pending/odometry
+  一拍流水交给里程计乘法，prepare/clear 边界不会出现控制用新表、同拍里程计用旧表。
+- 数值入口：`motion_parameter_defaults.h` NORMAL/DUCT 分区的
+  `*_MOVE_ROTATE_BODY_*_CORRECTION_SEG*` + `MOTION_ACTIVE_*` 别名；初值逐字引用对应
+  原表宏，开启后未改字面值前与原表等价。宏关闭时独立表、选表分支、selection 扩展位
+  全部编译剔除，行为与现状完全一致。
+
 ## 边移边转链末一次 ABS 补偿 + HOLD 接管阈值独立化 - 2026-08-17
 
 ### Added
