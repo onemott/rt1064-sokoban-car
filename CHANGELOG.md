@@ -1,5 +1,29 @@
 # Changelog
 
+## 移植 main 边移动边旋转 (move-rotate combined) 到 vision 求解器合并分支 - 2026-08-17
+
+### Added
+
+- 从 main (3feed70) 移植 `MOVE_ROTATE_COMBINED_ENABLED` 边移动边旋转特性（main 上由
+  c44e74a 经 ecaa9ef 吸收 + b99cfa8 "HOLD 接管"收尾），与本分支 vision 求解器侧的
+  8 处 `#if` 守卫调用点（c44e74a solver 部分，随求解器快照已在）配对，完整闭环：
+  - `project_compile_switches.h`：`MOVE_ROTATE_COMBINED_ENABLED (0)` 总开关 +
+    `MOVE_ROTATE_TURN_MAXO_LIMIT (3.0f)` 独立旋转限幅两块（含真源防重定义护栏）
+  - `motion_model.h`：`motion_move_rotate_prepare/clear/is_pending` API 声明块
+  - `motion_model.c`：挂起状态与 API 实现（A 区）、TURN 分支独立限幅（B 区）、
+    `move_to_position_internal` 平移期并行转向 + 角度接近到位 HOLD 接管（C 区）
+- 三个插入区域与 main HEAD 逐行字节一致（move_rotate 相关行集合比对全等）；
+  `motion_model.c` 相对 stable 为 98 行纯新增、0 删除。
+
+### Notes
+
+- 开关默认 `(0)` 与 main 一致：关闭态把全部新增分支从编译边界剔除，观察接近段保持
+  stable"先平移到位、再原地转向"行为，整车行为零变化；板上启用改为 1 后全量编译同一
+  v6 target。
+- 未带入 main 上 tag 之后与 move-rotate 无关的任何控制层变更（ABS 补偿链、PIT 重构、
+  陀螺零漂复标定、speed-pid-seg、RAD_S 域、b99cfa8 混入的用户手动调参等）；
+  solver 侧调用点 vision 与 main 本就逐行一致，未做任何改写。
+
 ## stable-2026-08-12 + origin/vision 求解器合入 (merge/vision-solver-onto-stable-0812) - 2026-08-17
 
 ### Added

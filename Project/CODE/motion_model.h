@@ -769,6 +769,22 @@ extern volatile int g_motion_angle_pid_mode;
 void motion_angle_pid_set_mode(int mode);
 int motion_angle_pid_get_mode(void);
 int motion_angle_turn_runtime_limit_set(int enabled);
+
+#if MOVE_ROTATE_COMBINED_ENABLED
+/* 边移动边旋转（move-rotate combined）挂起接口：
+ *   prepare 挂起目标物理航向后，后续 move_to_position_internal 移动段（观察接近链
+ *   的多段平移，含视觉引导子段）在平移的同时让角度环 TURN 到该航向；mecanum 平移/
+ *   旋转解耦，直线轨迹不变。航向为物理帧（同 AngleSetpoint/current_angle 坐标系）。
+ *   角度接近到位（|err| <= TURN_ARRIVAL_THRESHOLD_DEG 旋转到位阈值，距离可能尚未
+ *   到位）后角度环由航向保持环 HOLD 接管剩余平移，接管一次性锁存到 clear 复位。
+ *   旋转速度由 project_compile_switches.h 的 MOVE_ROTATE_TURN_MAXO_LIMIT 独立限幅。
+ *   clear 复位挂起并把角度环交还 HOLD（无挂起时调用同样安全，只恢复默认模式）；
+ *   is_pending 供调试查询。
+ *   调用约定：由 semantic_solver_port.cpp 观察接近链挂起，接近完成/失败后清除。 */
+void motion_move_rotate_prepare(float target_heading_deg);
+void motion_move_rotate_clear(void);
+int motion_move_rotate_is_pending(void);
+#endif
 /* Returns the absolute HOLD angle error only when every commanded/ramped body
  * velocity is exactly zero; returns -1 outside a truly stationary HOLD. */
 float motion_static_hold_error_abs_deg(void);

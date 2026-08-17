@@ -499,6 +499,39 @@
 #error "TURN_MIN_ANG_SPEED_ENABLED 只支持 0 或 1。"
 #endif
 
+/* 边移动边旋转总开关（观察接近段 move-rotate combined）。
+ *   0 = 关闭：不编译挂起状态、TURN 分支与独立限幅，观察接近段行为与现状完全一致
+ *       （先平移到位、再 execute_observation_turn 原地转向）。
+ *   1 = 开启：执行 Semantic 观察任务前往观察位（phase0/phase1/bomb 预推观察）的
+ *       MOVE 接近链期间，角度环并行 TURN 到"正对目标"航向，到位时旋转已同步完成，
+ *       后续 execute_observation_turn 仅剩微小余量校准。角度接近到位（|err| <=
+ *       TURN_ARRIVAL_THRESHOLD_DEG 旋转到位阈值，距离可能尚未到位）后改由航向保持环
+ *       HOLD 接管剩余平移，clear 时交还 HOLD。mecanum 平移/旋转解耦，
+ *       直线轨迹不变，只改变行进过程中的航向；旋转速度由独立的
+ *       MOVE_ROTATE_TURN_MAXO_LIMIT 限幅（区别于 solver TURN 的
+ *       ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT 银行门控）。
+ *
+ * 这是结构性执行路径开关，不改变任何运动参数/系数；关闭态把新增分支从编译边界剔除。
+ */
+#ifdef MOVE_ROTATE_COMBINED_ENABLED
+#error "MOVE_ROTATE_COMBINED_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define MOVE_ROTATE_COMBINED_ENABLED  (0)
+
+#if (MOVE_ROTATE_COMBINED_ENABLED != 0) && (MOVE_ROTATE_COMBINED_ENABLED != 1)
+#error "MOVE_ROTATE_COMBINED_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 边移动边旋转的角度环运行期独立限幅（目前暂定 3）。
+ * 仅 MOVE_ROTATE_COMBINED_ENABLED=1 时参与编译。单位与 PID MaxO 一致（rad/s），
+ * 作用域 = 观察接近段移动期的 TURN 模式每拍输出上限；数值独立于
+ * ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT（= motion_parameter_defaults.h 银行 active alias），
+ * 便于只调本特性旋转速度而不碰正式转向。 */
+#ifdef MOVE_ROTATE_TURN_MAXO_LIMIT
+#error "MOVE_ROTATE_TURN_MAXO_LIMIT 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define MOVE_ROTATE_TURN_MAXO_LIMIT  (3.0f)
+
 /* 加速度里程计总开关。
  *   0 = 不在 IMU PIT 中读取加速度计, 运动层加速度里程计保持 0。
  *   1 = 当前有效 IMU 源每 1ms 读取 acc_x/acc_y, 更新 motion_model 公共加速度里程计。
