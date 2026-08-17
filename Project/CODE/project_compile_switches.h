@@ -567,6 +567,24 @@
 #error "VALID_MAP_BEEP_ENABLED 只支持 0 或 1。"
 #endif
 
+/* Phase 1 识别成功蜂鸣提示总开关 (调试用, 临时)。
+ *   0 = 编译删除: Phase 1 收到合法 ID 时不响蜂鸣, 零运行开销。
+ *   1 = Semantic 模式 Phase 1 观察收到合法 ID (物体 A-J / 数字 0-9,
+ *       mark_semantic_observation_success 接受, 即 [OBS-P1] accepted)
+ *       且非 dry_run 时 buzzer_try_send(1) 响一声成功提示。
+ *       识别失败警告 (2 声) 与致命 abort (3 声) 不受本开关影响。
+ *
+ * 这是结构性代码路径开关, 不是调参入口。正式比赛可置 0, 关闭后编译剔除。
+ */
+#ifdef SEMANTIC_ID_OK_BEEP_ENABLED
+#error "SEMANTIC_ID_OK_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define SEMANTIC_ID_OK_BEEP_ENABLED  (0)
+
+#if (SEMANTIC_ID_OK_BEEP_ENABLED != 0) && (SEMANTIC_ID_OK_BEEP_ENABLED != 1)
+#error "SEMANTIC_ID_OK_BEEP_ENABLED 只支持 0 或 1。"
+#endif
+
 /* 到位穿越过冲总开关。
  *   0 = 关闭：到位判定维持"双轴进死区(±POS_TOLERANCE)"，车通常停在目标前(欠冲侧)。
  *   1 = 开启：平移段闭环目标点沿移动方向偏移 POS_OVERSHOOT_CM，旋转段目标角
@@ -729,7 +747,7 @@
 #ifdef MOVE_ROTATE_END_BEEP_ENABLED
 #error "MOVE_ROTATE_END_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ROTATE_END_BEEP_ENABLED  (1)
+#define MOVE_ROTATE_END_BEEP_ENABLED  (0)
 
 #if (MOVE_ROTATE_END_BEEP_ENABLED != 0) && (MOVE_ROTATE_END_BEEP_ENABLED != 1)
 #error "MOVE_ROTATE_END_BEEP_ENABLED 只支持 0 或 1。"

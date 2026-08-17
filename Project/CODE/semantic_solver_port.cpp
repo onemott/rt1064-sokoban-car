@@ -22676,9 +22676,11 @@ void SemanticSolver::solve_impl() {
                            incoming_id,
                            observation_plan_type_name(is_box),
                            target_pos.x + 1, target_pos.y + 1);
+#if SEMANTIC_ID_OK_BEEP_ENABLED
                 if (!dry_run) {
                     buzzer_try_send(1); // Success beep
                 }
+#endif
                 // Preserve the physical observation boundary before rolling
                 // progress can move the vehicle away from the camera pose.
                 capture_replay_frame();
