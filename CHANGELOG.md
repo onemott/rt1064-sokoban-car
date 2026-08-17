@@ -1,4 +1,22 @@
 # Changelog
+## 斜线 MOVE 本段强制段前 ABS 停稳+重锚 - 2026-08-17
+
+### Added
+
+- 结构性编译开关 `VIS_GUIDE_DIAGONAL_PREMOVE_ABS_ANCHOR_ENABLED`（真源
+  `project_compile_switches.h`，默认 1）：开启后，当前物理段是 MOVE 且同时有
+  行/列位移（`is_diagonal_segment`）时，拒绝本段纯里程计转折旁路
+  （`allow_corner_odom_bypass` 置 0），**复用既有**段前 ABS 停稳等待 + 主循环
+  `pose_observer_reset` 重锚；PUSH/EXPLODE、轴向 MOVE、规划融合和运动参数不参与。
+- 与 `VIS_GUIDE_DIAGONAL_RECHECK_ENABLED` 分工：本宏管斜线**本段入口**，后者仍只
+  管斜线成功后拦**下一段**旁路；`is_diagonal_segment` 字段/preview 赋值/action_state
+  拷贝清零的编译条件扩成两宏或，完成后 record 仍只由后者控制。
+- 实现落点（`motion_model.c` 旁路门控块）：拒绝分支与 ODOM_RECHECK /
+  DIAGONAL_RECHECK / `MOVE_ROTATE_PREMOVE_ABS_ANCHOR` 同构（条件 → 置 0 → 单条
+  `LOG_I`），不另写等待/锚定。依赖 `VIS_GUIDE_POSTCHECK_ENABLED=0` 且
+  `VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED=1`；依赖不满足时不改变既有链路。
+  关闭态新增代码从编译边界剔除，零运行开销。
+
 ## 空图防护：无箱地图不再返航计关（empty-map-guard）- 2026-08-17
 
 ### Fixed

@@ -697,7 +697,7 @@ typedef struct {
 #if VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
     uint8_t skip_recheck_on_corner; /* 本动作是否命中"绕箱转折"判定，命中则跳过视觉复检 */
 #endif
-#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED || VIS_GUIDE_DIAGONAL_PREMOVE_ABS_ANCHOR_ENABLED
     uint8_t is_diagonal_segment;
 #endif
 } VisualGuideActionState;
@@ -926,7 +926,7 @@ static void visual_guide_action_reset_locked(void)
 #if VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
     s_visual_guide_action_state.skip_recheck_on_corner = 0u;
 #endif
-#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED || VIS_GUIDE_DIAGONAL_PREMOVE_ABS_ANCHOR_ENABLED
     s_visual_guide_action_state.is_diagonal_segment = 0u;
 #endif
 }
@@ -951,7 +951,7 @@ static void visual_guide_action_begin_locked(float target_row_grid,
     s_visual_guide_action_state.skip_recheck_on_corner =
         s_move_segment_preview.allow_corner_keep_speed;
 #endif
-#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED || VIS_GUIDE_DIAGONAL_PREMOVE_ABS_ANCHOR_ENABLED
     s_visual_guide_action_state.is_diagonal_segment =
         s_move_segment_preview.is_diagonal_segment;
 #endif
@@ -1533,7 +1533,7 @@ void move_set_segment_preview(const MoveSegmentPreview *preview)
         s_move_segment_preview.allow_corner_keep_speed = 0u;
         s_move_segment_preview.solver_planned_action_steps = 0u;
         s_move_segment_preview.solver_action_class = VIS_GUIDE_SOLVER_ACTION_CLASS_NONE;
-#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED || VIS_GUIDE_DIAGONAL_PREMOVE_ABS_ANCHOR_ENABLED
         s_move_segment_preview.is_diagonal_segment = 0u;
 #endif
     }
@@ -4222,6 +4222,14 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             &s_visual_guide_diagonal_recheck_policy, 1)) {
         allow_corner_odom_bypass = 0u;
         LOG_I("[VIS_GUIDE] seg%d force stable ABS correction after diagonal move\n",
+              current_segment_index);
+    }
+#endif
+#if VIS_GUIDE_DIAGONAL_PREMOVE_ABS_ANCHOR_ENABLED
+    if (allow_corner_odom_bypass &&
+        s_visual_guide_action_state.is_diagonal_segment) {
+        allow_corner_odom_bypass = 0u;
+        LOG_I("[VIS_GUIDE] seg%d diagonal move: force premove ABS settle+anchor\n",
               current_segment_index);
     }
 #endif

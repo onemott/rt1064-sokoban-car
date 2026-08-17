@@ -20162,7 +20162,7 @@ bool SemanticSolver::execute_plan_step_by_step(
                 (motion_action.type == ActionType::MOVE)
                     ? VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE
                     : VIS_GUIDE_SOLVER_ACTION_CLASS_PUSH_EXPLODE;
-#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED || VIS_GUIDE_DIAGONAL_PREMOVE_ABS_ANCHOR_ENABLED
             preview.is_diagonal_segment =
                 (motion_action.type == ActionType::MOVE && dx != 0 && dy != 0) ? 1u : 0u;
 #endif
