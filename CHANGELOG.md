@@ -1,5 +1,41 @@
 # Changelog
 
+## stable-2026-08-12 + origin/vision 求解器合入 (merge/vision-solver-onto-stable-0812) - 2026-08-17
+
+### Added
+
+- 基于 `stable-2026-08-12` (39357e7) 新建分支 `merge/vision-solver-onto-stable-0812`
+  （独立 worktree 文件夹 `rt1064-sokoban-car-vision-merge`），以 `-s ours` 真实合并
+  `origin/vision` (42714d4) 后按文件快照合入 vision 求解器侧全部变更（共 79 个文件）：
+  - `semantic_solver_port.{cpp,h}`：Classic 顺序/中转优化（staged push prefix、blocker
+    displacement exchange、reversing staging route 拒绝）、Semantic 可达性加速、
+    player 连通域缓存、等价子任务失败复用、搜索界 (subtask search bound)、观察路径
+    转向计价 (turn route field)、en-route 识别机会消费、受阻分配恢复、炸弹观察后缀
+    完整比较、冷启动耗时优化等
+  - 新增独立策略头：`semantic_perf_profile.h`、`subtask_search_bound_policy.h`、
+    `semantic_turn_route_field.h`、`solver_action_identity_policy.h`、
+    `solver_bomb_mobility_policy.h`
+  - `classic_route_policy.h` / `target_entry_policy.h` / `semantic_action_scheduler.h` /
+    `planning_cache_state.h` / `maps.h`（地图注册表同步 vision，`SDBG_ENABLED` 默认值
+    仍为 0，与 stable 一致）
+  - `Project/tests/` 17 个 host 单测与 verify 脚本、`tests/test_fast_solve_verification.py`、
+    `docs/verification/2026-08-11-map54-staging|map55-*` 板测证据归档一并带入
+
+### Notes
+
+- **控制层零改动**：motion/speed/encoder/display/isr/MDK 工程等全部控制文件与
+  `stable-2026-08-12` 逐字节一致（`git diff stable-2026-08-12 -- <控制文件>` 断言为空，
+  含 `motion_parameter_defaults.h` 全部调参与 `project_compile_switches.h`）；vision 的
+  2ms 迁移、M/T 自适应、编码器符号翻转、用户调参、显示页等控制类提交一律未带入。
+- vision 的 move-rotate 观察接近（c44e74a）属运动层特性：stable 无对应 motion API 且按
+  约定不动控制层，未带入其运动层部分；其 solver 侧调用点（8 处）全部位于
+  `#if MOVE_ROTATE_COMBINED_ENABLED` 守卫内，宏在 stable 未定义自动编译排除，观察路径
+  回落到 stable 既有"先转后走"行为。
+- host 验证：g++ 单测 17/17 通过；python 套件 118 例中 5 失败 = 4 例为 vision HEAD 上
+  即存在的捕获断言欠账（纯净 `origin/vision` 基线同款失败）+ 1 例
+  `test_user_accepted_duct_motion_corrections_are_preserved` 断言 vision 版调参值，因本
+  分支按设计保留 stable 调参而预期失败。板级 Keil 全量编译与回归由用户执行。
+
 ## 编码器硬件变体一键切换 (ENCODER_HARDWARE_VARIANT) - 2026-08-11
 
 ### Added

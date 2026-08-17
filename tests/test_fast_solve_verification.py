@@ -126,17 +126,17 @@ def extract_cpp_function(source, signature):
 
 
 class CaptureTests(unittest.TestCase):
-    def test_v3_map_registry_is_nonempty_and_contiguously_indexed(self):
+    def test_v3_map_registry_is_nonempty_and_uniquely_indexed(self):
         source = Path("Project/CODE/maps.h")
         verifier_metadata = verify_fast_solve.map_registry_metadata(source)
         capture_metadata = sdbg_capture.map_registry_metadata(source)
         self.assertEqual(verifier_metadata, capture_metadata)
         map_count = verifier_metadata["map_count"]
         self.assertGreater(map_count, 0)
-        self.assertEqual(
-            set(verifier_metadata["map_digests"]),
-            {str(index) for index in range(map_count)},
-        )
+        map_ids = [int(map_id) for map_id in verifier_metadata["map_digests"]]
+        self.assertEqual(len(map_ids), map_count)
+        self.assertEqual(len(set(map_ids)), map_count)
+        self.assertTrue(all(map_id >= 0 for map_id in map_ids))
         for digest in verifier_metadata["map_digests"].values():
             self.assertRegex(digest, r"^[0-9A-F]{64}$")
 
@@ -609,7 +609,7 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("semantic_competing_action_distance_gate(", policy)
         self.assertIn("semantic_select_phase1_observe_push(", policy)
 
-    def test_observation_bomb_cost_reduction_compares_vehicle_distance_units(self):
+    def test_observation_bomb_cost_reduction_compares_complete_suffix_distance(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
@@ -625,7 +625,12 @@ class CaptureTests(unittest.TestCase):
 
         self.assertIsNotNone(arbitration)
         body = arbitration.group(0)
-        self.assertIn("semantic_vehicle_total(wall_bomb_cost", body)
+        self.assertIn("estimate_semantic_observation_suffix_cost", body)
+        self.assertIn("baseline_suffix_cost", body)
+        self.assertIn("semantic_vehicle_net_gain(baseline_suffix_cost", body)
+        self.assertIn("wall_bomb_cost", body)
+        self.assertIn("after_suffix_cost", body)
+        self.assertIn("semantic_vehicle_total(best_bomb_cost", body)
         self.assertIn("blocked_after_observation_cost", body)
         self.assertIn("semantic_observation_bomb_candidate_admissible", body)
         self.assertNotIn("score_plan_actions(wall_bomb_res.path)", body)
@@ -1492,14 +1497,10 @@ class CaptureTests(unittest.TestCase):
         push = body.index("Action push;")
         self.assertLess(guard, bfs)
         self.assertLess(bfs, push)
-        guarded_walk = re.search(
-            r"if\s*\(!\(sim_player\s*==\s*push_pos\)\)\s*\{.*?"
-            r"bfs_path\(sim_player,\s*push_pos,\s*segment_obstacles_scratch\).*?"
-            r"\n\s*\}",
-            body,
-            re.S,
+        guarded_walk, _ = extract_braced_block_after(
+            body, "if (!(sim_player == push_pos))"
         )
-        self.assertIsNotNone(guarded_walk)
+        self.assertIn("bfs_path(sim_player, push_pos", guarded_walk)
 
     def test_dynamic_dependency_and_enroute_observation_are_generic(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -1854,8 +1855,10 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("solver_cache_sync_layout", source)
         self.assertIn("s_solver_cache_layouts", source)
         self.assertIn("SOLVER_CACHE_LAYOUT_CAPACITY", source)
-        self.assertIn("entry.grid[r][c] != (uint8_t)grid[r][c]", source)
-        self.assertIn("if (same) return entry.id;", source)
+        self.assertIn("const uint8_t wall = grid[r][c] == '#' ? 1u : 0u", source)
+        self.assertIn("entry.grid[r][c] != wall", source)
+        self.assertIn("entry.hash == layout_hash && walls_match(entry)", source)
+        self.assertIn("entry.grid[r][c] = grid[r][c] == '#' ? 1u : 0u", source)
         self.assertNotIn("s_solver_cache_layout_epoch", source)
         self.assertIn("uint32_t layout_epoch;", source)
         self.assertIn("e.layout_epoch == layout_epoch", source)

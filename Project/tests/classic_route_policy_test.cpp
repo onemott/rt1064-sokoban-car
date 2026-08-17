@@ -97,8 +97,10 @@ void test_existing_exact_budget_bounds_general_horizon() {
 void test_bounded_search_is_reserved_for_large_task_sets() {
     expect(classic_route_horizon_enabled(8, 3),
            "bounded search starts when its suffix exceeds the exact budget");
-    expect(!classic_route_horizon_enabled(7, 3),
-           "small task sets retain the established greedy and exact policy");
+    expect(classic_route_horizon_enabled(4, 3),
+           "the first task count above the exact budget uses bounded search");
+    expect(!classic_route_horizon_enabled(3, 3),
+           "task sets inside the exact budget retain exact search");
     expect(!classic_route_horizon_enabled(8, 0),
            "a disabled exact-search budget also disables bounded search");
 }
@@ -163,6 +165,24 @@ void test_progress_prefix_ranking_is_distance_first_and_stable() {
                                                30,
                                                999999),
            "runtime order is the final staged-route tie-break");
+}
+
+void test_progress_prefix_can_recover_infeasible_baseline() {
+    const ClassicProgressPrefixRank recovered =
+        progress_prefix_rank(true, 4, 21, 9, 1, 2);
+    const ClassicProgressPrefixRank no_recovery =
+        progress_prefix_rank(false, 999999, 999999, 999999, 9, 9);
+
+    expect(classic_progress_prefix_rank_better(recovered,
+                                               no_recovery,
+                                               999999,
+                                               999999),
+           "a finite staged tail should recover an infeasible baseline");
+    expect(!classic_progress_prefix_improves(
+               progress_prefix_rank(true, 999998, 50, 0, 0, 0),
+               999999,
+               999999),
+           "an infeasible baseline must still reject saturated staging");
 }
 
 void test_blocker_staging_geometry_uses_general_relative_invariants() {
@@ -270,6 +290,21 @@ void test_progress_exchange_uses_one_root_horizon() {
            "shared horizon");
 }
 
+void test_monotone_rewrite_pivots_stay_between_endpoints() {
+    expect(classic_route_pivot_on_target_interval(8, 4, 4),
+           "the target row is a valid monotone pivot");
+    expect(classic_route_pivot_on_target_interval(8, 4, 6),
+           "an intermediate row is a valid monotone pivot");
+    expect(classic_route_pivot_on_target_interval(8, 4, 8),
+           "the start row is a valid monotone pivot");
+    expect(!classic_route_pivot_on_target_interval(8, 4, 3),
+           "a row beyond the target cannot create a reverse detour");
+    expect(classic_route_pivot_on_target_interval(3, 8, 5),
+           "the interval helper is direction independent");
+    expect(!classic_route_pivot_on_target_interval(3, 8, 9),
+           "a column beyond the target cannot create a reverse detour");
+}
+
 }  // namespace
 
 int main() {
@@ -282,9 +317,11 @@ int main() {
     test_progress_prefix_requires_strict_complete_route_saving();
     test_progress_prefix_rejects_infeasible_and_saturated_routes();
     test_progress_prefix_ranking_is_distance_first_and_stable();
+    test_progress_prefix_can_recover_infeasible_baseline();
     test_blocker_staging_geometry_uses_general_relative_invariants();
     test_blocker_displacement_uses_marginal_route_tradeoff();
     test_progress_exchange_uses_one_root_horizon();
+    test_monotone_rewrite_pivots_stay_between_endpoints();
     if (failures != 0) {
         printf("classic_route_policy_test: FAIL (%d)\n", failures);
         return 1;

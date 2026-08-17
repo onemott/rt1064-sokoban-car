@@ -100,11 +100,13 @@ static void test_true_car_distance_ranking() {
         equal_box_push_distance,
         grid_path_distance(longer_car_path, 4),
         grid_path_direction_changes(longer_car_path, 4),
+        0,
     };
     const BoxRouteCost shorter_car_route = {
         equal_box_push_distance,
         grid_path_distance(shorter_car_path, 3),
         grid_path_direction_changes(shorter_car_path, 3),
+        0,
     };
     assert(box_route_cost_is_better(shorter_car_route, longer_car_route));
     assert(!box_route_cost_is_better(longer_car_route, shorter_car_route));
@@ -113,8 +115,20 @@ static void test_true_car_distance_ranking() {
         equal_box_push_distance,
         shorter_car_route.car_grid_distance,
         0,
+        0,
     };
     assert(box_route_cost_is_better(fewer_turns, shorter_car_route));
+
+    const BoxRouteCost short_but_reversing = {
+        equal_box_push_distance,
+        shorter_car_route.car_grid_distance - 1,
+        0,
+        16,
+    };
+    assert(box_route_cost_is_better(shorter_car_route,
+                                    short_but_reversing));
+    assert(!box_route_cost_is_better(short_but_reversing,
+                                     shorter_car_route));
 }
 
 static void test_consumed_same_type_traversable() {

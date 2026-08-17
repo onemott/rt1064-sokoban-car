@@ -107,6 +107,10 @@ static void test_cache_lifecycle_and_geometry_key() {
                                  rows, cols, walls_a, distances));
     assert(query_goal_distances(&cache, true, target_row, target_col,
                                 rows, cols, walls_a, distances));
+    const int16_t (*cached_view)[kMaxCols] =
+        cache.lookup_view(target_row, target_col, rows, cols, walls_a);
+    assert(cached_view != NULL);
+    assert_equal(cached_view, distances, rows, cols);
 
     const uint32_t before_commit = epoch.committed_version();
     epoch.commit_real_state_change();

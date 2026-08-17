@@ -236,6 +236,9 @@
 #define BOX_ROUTE_AWAY_PENALTY         9
 #define BOX_ROUTE_REVERSE_PENALTY     16
 #define BOX_ROUTE_DIR_CHANGE_PENALTY   3
+/* Crossing the selected target row/column and then returning is a much
+ * stronger detour signal than an ordinary one-step approach adjustment. */
+#define BOX_ROUTE_TARGET_CROSS_PENALTY 64
 
 // ── 2. 算法策略 ───────────────────────────────────────────────────────
 // 推箱顺序：默认速度优先，不启用完整 1-step lookahead。
@@ -257,6 +260,12 @@
 // feasibility guard; switch to complete joint sequencing for the small tail.
 // This is a uniform runtime-input budget shared by physical runs and SDBG.
 #define CLASSIC_JOINT_EXACT_MAX_ACTIVE 3
+
+// Semantic ranking runs repeatedly during recognition and bomb replanning.
+// Keep one exact next action, then price the remaining assignment with the
+// existing feasibility-aware suffix estimate. Classic retains its separate
+// three-task exact budget above.
+#define SEMANTIC_PHASE2_EXACT_MAX_ACTIVE 1
 
 // The legacy fast-cost helper below is not a decision gate and must not be
 // reintroduced as one.
@@ -760,7 +769,11 @@ private:
 
     // Search
     SimpleVector<point> get_neighbors(point p);
-    SimpleVector<point> bfs_path(point start, point end, const SimpleVector<point>& obstacles, int initial_dir = -1);
+    SimpleVector<point> bfs_path(point start, point end,
+                                 const SimpleVector<point>& obstacles,
+                                 int initial_dir = -1,
+                                 bool price_turns_as_steps = false,
+                                 uint32_t known_layout_epoch = 0u);
     SimpleVector<point> reduce_path_turns(const SimpleVector<point>& path, const SimpleVector<point>& obstacles);
     bool validate_L_path(point from, point to, bool row_first, const SimpleVector<point>& obstacles);
     int heuristic(point a, point b);
@@ -985,13 +998,17 @@ private:
     SubtaskResult solve_phase2_box_route_ignoring_inactive(char box_char,
                                                            int map_idx);
     SubtaskResult solve_subtask_ignoring_inactive_boxes(char box_char,
-                                                        int map_idx = -1,
-                                                        point target_pos_override = point(-1, -1));
+                                                         int map_idx = -1,
+                                                         point target_pos_override = point(-1, -1));
+    bool subtask_reachable_by_pos(point start_pos, point target_pos);
     SubtaskResult solve_subtask_by_pos(point start_pos, point target_pos);
     SubtaskResult solve_subtask_by_pos_with_inactive_retry(point start_pos,
                                                            point target_pos);
     int score_vehicle_grid_distance(const SimpleVector<Action>& path) const;
     int score_vehicle_turns(const SimpleVector<Action>& path) const;
+    int score_classic_box_route(const SubtaskResult& res,
+                                point box_start,
+                                point target_pos) const;
     int score_plan_actions(const SimpleVector<Action>& path) const;
     int score_subtask_result(const SubtaskResult& res) const;
     int score_box_subtask_result(const SubtaskResult& res,
@@ -1010,7 +1027,8 @@ private:
                            BombRouteObjective objective,
                            BombRouteSelection* selected,
                            const bool* dependency_before_solvable = RT_NULL,
-                           const SimpleVector<point>* rejected_walls = RT_NULL);
+                           const SimpleVector<point>* rejected_walls = RT_NULL,
+                           int max_vehicle_distance = CLASSIC_INF_COST);
     bool select_distance_first_bomb_route(point required_wall,
                                           bool allow_equivalent_blast,
                                           BombRouteSelection* selected);
@@ -1061,13 +1079,15 @@ private:
         int* boundary_split_count);
     bool semantic_build_improving_box_progress(
         const SimpleVector<int>& pending_tasks,
+        const SimpleVector<Task>& preparation_tasks,
         int map_idx,
         SubtaskResult* result);
     int rebuild_verified_semantic_mapping(bool require_all);
     bool truncate_to_first_push_segment(const SimpleVector<Action>& full_path,
                                         SimpleVector<Action>* truncated,
                                         point* final_box_pos,
-                                        point* final_player_pos) const;
+                                        point* final_player_pos,
+                                        char expected_box = 0) const;
     bool truncate_to_common_push_prefix(const SimpleVector<Action>& reference,
                                         const SimpleVector<Action>& candidate,
                                         int* common_push_count,
@@ -1096,11 +1116,12 @@ private:
         point changed_player,
         int* tail_cost);
     bool semantic_box_prefix_preserves_known_reachability(const SimpleVector<int>& pending_tasks,
-                                                          int changed_map_idx,
-                                                          point changed_box_pos,
-                                                          point changed_player,
-                                                          point required_bomb_wall = point(-1, -1),
-                                                          bool preserve_only_existing_routes = false);
+                                                           int changed_map_idx,
+                                                           point changed_box_pos,
+                                                           point changed_player,
+                                                           point required_bomb_wall = point(-1, -1),
+                                                           bool preserve_only_existing_routes = false,
+                                                           const SimpleVector<point>* bomb_preparation_walls = RT_NULL);
     SemanticProgressOutcome semantic_try_interleaved_progress(
         const char* reason,
         bool allow_box_push = true,
@@ -1271,6 +1292,8 @@ private:
                                                const SimpleVector<point>& obstacles,
                                                ObservationPlan* candidate);
     int semantic_observation_turn_cost(const ObservationPlan& plan) const;
+    int semantic_observation_equivalent_cost(
+        const ObservationPlan& plan) const;
     bool semantic_has_unverified_objects() const;
     bool collect_verified_semantic_slot_counts(int box_slot_count[10],
                                                int target_slot_count[10]) const;
@@ -1289,6 +1312,9 @@ private:
                                            bool real_state_commit = true);
     void mark_semantic_observation_failure(bool is_box, int index);
     bool plan_next_semantic_observation(ObservationPlan* plan);
+    bool estimate_semantic_observation_suffix_cost(int exclusive_cost_limit,
+                                                   int* out_cost,
+                                                   int* out_count);
     bool semantic_find_current_observation(ObservationPlan* out_plan);
     bool semantic_box_verified_at(point pos) const;
     bool semantic_target_verified_at(point pos) const;

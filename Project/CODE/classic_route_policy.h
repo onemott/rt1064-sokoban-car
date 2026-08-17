@@ -65,6 +65,9 @@ inline bool classic_progress_prefix_improves(ClassicProgressPrefixRank candidate
                                              int baseline_total,
                                              int infinity) {
     if (!candidate.feasible) return false;
+    if (baseline_total >= infinity) {
+        return classic_progress_prefix_total(candidate, infinity) < infinity;
+    }
     return classic_route_marginal_exchange_improves(
         baseline_total,
         0,
@@ -154,11 +157,22 @@ inline bool classic_route_suffix_horizon_is_exact(int remaining_tasks,
 inline bool classic_route_horizon_enabled(int remaining_tasks,
                                           int exact_search_budget) {
     return exact_search_budget > 0 &&
-           remaining_tasks > 2 * exact_search_budget + 1;
+           remaining_tasks > exact_search_budget;
 }
 
 inline int classic_route_abs(int value) {
     return value < 0 ? -value : value;
+}
+
+/* A monotone three-segment rewrite may turn on an intermediate row/column,
+ * but it must not cross the target coordinate and then reverse that axis.
+ * Such an overshoot is a detour, not a monotone route. */
+inline bool classic_route_pivot_on_target_interval(int start,
+                                                   int target,
+                                                   int pivot) {
+    const int low = start < target ? start : target;
+    const int high = start > target ? start : target;
+    return pivot >= low && pivot <= high;
 }
 
 // A staged box can become turnable after another box leaves the support cell
