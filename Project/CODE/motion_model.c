@@ -3141,6 +3141,10 @@ static void global_to_robot_vel(float v_x_g, float v_y_g, float current_ang, flo
 }
 #endif
 
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+static uint8_t visual_guide_live_mismatch_poll(const ObserverPose *pose);
+#endif
+
 // 共享连续坐标闭环内核；是否要求合法网格由调用方决定。
 static MoveResult move_to_position_internal(float target_x, float target_y,
                                             int target_row, int target_col,
