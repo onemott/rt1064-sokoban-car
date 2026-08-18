@@ -123,6 +123,14 @@ static inline int visual_guide_odom_abs_mismatch_should_retry(
     return completed_retries < max_retries;
 }
 
+static inline int visual_guide_odom_abs_mismatch_should_align_retry_start(
+    int retreat_enabled,
+    int align_enabled,
+    int dry_run)
+{
+    return retreat_enabled && align_enabled && !dry_run;
+}
+
 static inline void visual_guide_odom_abs_mismatch_retreat_target_cm(
     float start_x_cm,
     float start_y_cm,

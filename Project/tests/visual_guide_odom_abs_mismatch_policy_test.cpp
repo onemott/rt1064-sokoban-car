@@ -72,6 +72,14 @@ static void test_live_stuck_requires_stable_abs_and_large_odom_gap()
     assert(visual_guide_odom_abs_live_stuck(1, 8.0f, 7.0f, 6.96f, 10.81f, 1.50f));
 }
 
+static void test_retry_start_align_only_after_live_retreat()
+{
+    assert(!visual_guide_odom_abs_mismatch_should_align_retry_start(0, 1, 0));
+    assert(!visual_guide_odom_abs_mismatch_should_align_retry_start(1, 0, 0));
+    assert(!visual_guide_odom_abs_mismatch_should_align_retry_start(1, 1, 1));
+    assert(visual_guide_odom_abs_mismatch_should_align_retry_start(1, 1, 0));
+}
+
 int main()
 {
     test_same_pose_does_not_exceed();
@@ -83,5 +91,6 @@ int main()
     test_two_close_frames_settle();
     test_jumping_frames_reset_settle();
     test_live_stuck_requires_stable_abs_and_large_odom_gap();
+    test_retry_start_align_only_after_live_retreat();
     return 0;
 }

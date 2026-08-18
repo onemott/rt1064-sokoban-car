@@ -380,6 +380,29 @@
 #error "VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_RETRIES 开启时必须至少为 1。"
 #endif
 
+/* 回退后、重走同一段前，先把物理位姿对齐到规划器记录的本段起点格心。
+ *   0 = 关闭：回退后直接走既有段前 ABS 停稳 + pose_observer_reset 再重试。
+ *   1 = 开启：回退成功且规划器尚未推进时，用现有 move_to_grid() 走到本段
+ *       起点整数格心（player 尚未提交，即规划器该段起点）。成功后才清
+ *       pending 并继续重走该段；失败则 Move failed，不重试。对齐腿关闭
+ *       段中 live watch，避免把自己再判成卡住。仅当
+ *       VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED=1 时参与编译。
+ *  这是结构性执行路径开关，不改变运动参数/系数。 */
+#ifdef VIS_GUIDE_ODOM_ABS_MISMATCH_RETRY_ALIGN_ENABLED
+#error "VIS_GUIDE_ODOM_ABS_MISMATCH_RETRY_ALIGN_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VIS_GUIDE_ODOM_ABS_MISMATCH_RETRY_ALIGN_ENABLED  (1)
+
+#if (VIS_GUIDE_ODOM_ABS_MISMATCH_RETRY_ALIGN_ENABLED != 0) && \
+    (VIS_GUIDE_ODOM_ABS_MISMATCH_RETRY_ALIGN_ENABLED != 1)
+#error "VIS_GUIDE_ODOM_ABS_MISMATCH_RETRY_ALIGN_ENABLED 只支持 0 或 1。"
+#endif
+
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETRY_ALIGN_ENABLED && \
+    !VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+#error "VIS_GUIDE_ODOM_ABS_MISMATCH_RETRY_ALIGN_ENABLED 依赖 VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED=1。"
+#endif
+
 /* 稳定 ABS 与当前观察器位姿的欧氏格距阈值（格）。段中 ABS 已冻住且缺口超过
  * 本宏才提前结束本段并回退；不超过则继续按里程计走。仅当总开关开启时参与核对。 */
 #ifdef VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_GRID

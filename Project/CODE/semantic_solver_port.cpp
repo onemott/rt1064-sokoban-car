@@ -20775,6 +20775,51 @@ bool SemanticSolver::execute_plan_step_by_step(
                                  (unsigned int)VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_RETRIES,
                                  player.x + 1, player.y + 1,
                                  target_pos.x + 1, target_pos.y + 1);
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETRY_ALIGN_ENABLED
+                        if (visual_guide_odom_abs_mismatch_should_align_retry_start(
+                                VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED,
+                                VIS_GUIDE_ODOM_ABS_MISMATCH_RETRY_ALIGN_ENABLED,
+                                dry_run ? 1 : 0)) {
+                            const ObserverPose *align_pose = motion_pose_get();
+                            MoveResult align_result = MOVE_RESULT_INVALID_TARGET;
+
+                            if (align_pose && align_pose->valid &&
+                                player.x >= 0 && player.y >= 0) {
+                                const float align_target_x =
+                                    (float)(player.y + 1) * GRID_X_UNIT;
+                                const float align_target_y =
+                                    (float)(player.x + 1) * GRID_Y_UNIT;
+                                const int row_step =
+                                    (align_target_y > align_pose->y_cm) ? 1 :
+                                    (align_target_y < align_pose->y_cm) ? -1 : 0;
+                                const int col_step =
+                                    (align_target_x > align_pose->x_cm) ? 1 :
+                                    (align_target_x < align_pose->x_cm) ? -1 : 0;
+                                motion_set_segment_profile(row_step, col_step,
+                                                           VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE);
+                                LOG_I("[VIS_GUIDE] retry-align move_to_grid start=(%d,%d)\n",
+                                      player.x + 1, player.y + 1);
+                                align_result = move_to_grid(player.x, player.y);
+                                move_stop();
+                            } else {
+                                LOG_I("[VIS_GUIDE] retry-align invalid pose or start grid\n");
+                            }
+
+                            if (align_result != MOVE_RESULT_REACHED) {
+                                solver_log("Move failed: %s retry-align start=(%d,%d)",
+                                           move_result_name(align_result),
+                                           player.x + 1, player.y + 1);
+                                set_move_failure_status(last_action_status,
+                                                        sizeof(last_action_status),
+                                                        align_result);
+                                g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
+                                g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+                                move_clear_segment_preview();
+                                return false;
+                            }
+                            LOG_I("[VIS_GUIDE] retry-align start grid reached; continue same segment\n");
+                        }
+#endif
                         continue;
                     }
 #endif

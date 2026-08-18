@@ -1,4 +1,14 @@
 # Changelog
+## 回退后先对齐规划起点格心再重走 - 2026-08-18
+
+### Added
+
+- 结构性编译开关 `VIS_GUIDE_ODOM_ABS_MISMATCH_RETRY_ALIGN_ENABLED`（真源
+  `project_compile_switches.h`，默认 1，依赖回退总开关）：回退成功且规划器
+  未推进时，先用现有 `move_to_grid()` 走到本段规划起点格心，成功后才清
+  pending 并重走该段；失败则 `Move failed`。对齐目标是规划器 `player`，不是
+  最近整数格投影。含用户手动改动：`PUSH_DELIVER_COLLISION_MARGIN_GRID`。
+
 ## 段中虚拟车卡住异步核对并回退 - 2026-08-18
 
 ### Changed
