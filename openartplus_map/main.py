@@ -72,7 +72,7 @@ ABS_SD_LOG_TRACKING_ONLY = True
 # --- 启动状态选择 ---
 # 可选值: "FIND_MAP"（地图识别模式）或 "TRACKING"（循迹/定位模式）。
 # 此参数与文件名无关；设为 TRACKING 时，需要固定坐标模式有效，或存在有效地图角点。
-START_MODE = "FIND_MAP"
+START_MODE = "TRACKING"
 
 # ============================================================================================
 # 调参配置区 (集中放置, 调试改这里)
@@ -161,7 +161,7 @@ DRAW_GRID_LINE_THICKNESS = 1          # draw_grid 网格线线宽。调试: 同�
 DRAW_CAR_BLOB_THICKNESS = 1           # 小车色块外接矩形线宽。调试: 同上
 
 # ----- FPS UART 发送配置 -----
-ENABLE_FPS_UART = False       # 是否通过 UART 向小车发送地图端帧率
+ENABLE_FPS_UART = True       # 是否通过 UART 向小车发送地图端帧率
 FPS_SEND_EVERY  = 15         # 每 N 帧发送一次帧率
 
 # ----- FIND_MAP 识别帧率 UART 发送配置 -----
