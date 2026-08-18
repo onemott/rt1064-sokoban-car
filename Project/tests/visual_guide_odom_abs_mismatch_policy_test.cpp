@@ -66,10 +66,16 @@ static void test_jumping_frames_reset_settle()
 
 static void test_live_stuck_requires_stable_abs_and_large_odom_gap()
 {
-    assert(!visual_guide_odom_abs_live_stuck(0, 8.0f, 7.0f, 6.96f, 10.81f, 1.50f));
-    assert(!visual_guide_odom_abs_live_stuck(1, 6.96f, 10.81f, 6.96f, 10.81f, 1.50f));
-    assert(!visual_guide_odom_abs_live_stuck(1, 8.00f, 7.40f, 8.00f, 7.00f, 1.50f));
-    assert(visual_guide_odom_abs_live_stuck(1, 8.0f, 7.0f, 6.96f, 10.81f, 1.50f));
+    assert(!visual_guide_odom_abs_live_stuck(0, 8.0f, 7.0f, 6.96f, 10.81f, 8.0f, 14.0f, 1, 1.50f));
+    assert(!visual_guide_odom_abs_live_stuck(1, 6.96f, 10.81f, 6.96f, 10.81f, 8.0f, 14.0f, 1, 1.50f));
+    assert(!visual_guide_odom_abs_live_stuck(1, 8.00f, 7.40f, 8.00f, 7.00f, 8.0f, 14.0f, 1, 1.50f));
+    assert(visual_guide_odom_abs_live_stuck(1, 8.0f, 7.0f, 6.96f, 10.81f, 8.0f, 14.0f, 1, 1.50f));
+}
+
+static void test_live_stuck_ignores_start_lag_before_leaving_origin()
+{
+    assert(!visual_guide_odom_abs_live_stuck(1, 8.00f, 13.20f, 7.97f, 13.94f, 7.97f, 13.94f, 1, 1.50f));
+    assert(visual_guide_odom_abs_live_stuck(1, 8.00f, 11.00f, 7.97f, 13.94f, 7.97f, 13.94f, 1, 1.50f));
 }
 
 static void test_retry_start_align_only_after_live_retreat()
@@ -91,6 +97,7 @@ int main()
     test_two_close_frames_settle();
     test_jumping_frames_reset_settle();
     test_live_stuck_requires_stable_abs_and_large_odom_gap();
+    test_live_stuck_ignores_start_lag_before_leaving_origin();
     test_retry_start_align_only_after_live_retreat();
     return 0;
 }

@@ -430,7 +430,7 @@
 #ifdef VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_MAX_GRID
 #error "VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_MAX_GRID 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_MAX_GRID  (0.20f)
+#define VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_MAX_GRID  (0.10f)
 
 /* 段入口 odom→ABS 补偿融合总开关 (2026-08-16)。
  *   0 = 关闭：段入口保持现有行为 —— 直接 pose_observer_reset(abs) 把 odom 锚定到

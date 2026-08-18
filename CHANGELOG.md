@@ -1,4 +1,14 @@
 # Changelog
+## 段中卡住检测增加离开起点门控 - 2026-08-18
+
+### Changed
+
+- 段中 live 卡住判定在原有“稳定 ABS + 观察器缺口超过
+  `VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_GRID`”之外，再要求观察器已离开本段起点同样
+  超过该阈值。挡住起步视觉滞后造成的误回退；墙角卡死且里程计已走出起点后
+  仍会触发。不新增数值宏。含用户手动改动：
+  `VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_MAX_GRID`、左右返航 dock 偏移。
+
 ## 回退后先对齐规划起点格心再重走 - 2026-08-18
 
 ### Added

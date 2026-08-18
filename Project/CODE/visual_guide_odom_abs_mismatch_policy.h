@@ -103,9 +103,21 @@ static inline int visual_guide_odom_abs_live_stuck(
     float odom_col_1based,
     float abs_row_1based,
     float abs_col_1based,
+    float start_row_1based,
+    float start_col_1based,
+    int start_valid,
     float max_grid)
 {
     if (!settle_ready) {
+        return 0;
+    }
+    if (start_valid &&
+        !visual_guide_odom_abs_mismatch_exceeds(
+            odom_row_1based,
+            odom_col_1based,
+            start_row_1based,
+            start_col_1based,
+            max_grid)) {
         return 0;
     }
     return visual_guide_odom_abs_mismatch_exceeds(

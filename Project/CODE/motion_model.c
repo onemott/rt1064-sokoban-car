@@ -689,6 +689,9 @@ static uint8_t s_visual_guide_force_premove_abs_after_mismatch = 0u;
 static uint8_t s_visual_guide_live_mismatch_watch_enabled = 0u;
 static VisualGuideOdomAbsSettleState s_visual_guide_live_abs_settle = {0};
 static uint32_t s_visual_guide_live_abs_last_seq = 0u;
+static float s_visual_guide_live_start_row = 0.0f;
+static float s_visual_guide_live_start_col = 0.0f;
+static uint8_t s_visual_guide_live_start_valid = 0u;
 #endif
 volatile bool g_is_calibrating = false;
 
@@ -814,6 +817,9 @@ void motion_cancel_clear(void)
     s_visual_guide_live_mismatch_watch_enabled = 0u;
     visual_guide_odom_abs_settle_reset(&s_visual_guide_live_abs_settle);
     s_visual_guide_live_abs_last_seq = 0u;
+    s_visual_guide_live_start_row = 0.0f;
+    s_visual_guide_live_start_col = 0.0f;
+    s_visual_guide_live_start_valid = 0u;
 #endif
 }
 
@@ -4144,8 +4150,16 @@ static uint8_t visual_guide_read_fresh_abs(OpenmvAbsDebugSnapshot *snap)
 
 static void visual_guide_live_mismatch_watch_begin(uint32_t abs_seq_before_move)
 {
+    const ObserverPose *start_pose = motion_pose_get();
+
     visual_guide_odom_abs_settle_reset(&s_visual_guide_live_abs_settle);
     s_visual_guide_live_abs_last_seq = abs_seq_before_move;
+    s_visual_guide_live_start_valid = 0u;
+    if (start_pose && start_pose->valid) {
+        s_visual_guide_live_start_row = start_pose->y_cm / GRID_Y_UNIT;
+        s_visual_guide_live_start_col = start_pose->x_cm / GRID_X_UNIT;
+        s_visual_guide_live_start_valid = 1u;
+    }
     s_visual_guide_live_mismatch_watch_enabled = 1u;
 }
 
@@ -4153,6 +4167,7 @@ static void visual_guide_live_mismatch_watch_end(void)
 {
     s_visual_guide_live_mismatch_watch_enabled = 0u;
     visual_guide_odom_abs_settle_reset(&s_visual_guide_live_abs_settle);
+    s_visual_guide_live_start_valid = 0u;
 }
 
 static uint8_t visual_guide_live_mismatch_poll(const ObserverPose *pose)
@@ -4188,6 +4203,9 @@ static uint8_t visual_guide_live_mismatch_poll(const ObserverPose *pose)
                 odom_col,
                 s_visual_guide_live_abs_settle.cluster_row,
                 s_visual_guide_live_abs_settle.cluster_col,
+                s_visual_guide_live_start_row,
+                s_visual_guide_live_start_col,
+                s_visual_guide_live_start_valid ? 1 : 0,
                 VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_GRID)) {
             return 0u;
         }
