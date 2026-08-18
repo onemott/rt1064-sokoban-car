@@ -1,4 +1,25 @@
 # Changelog
+## Classic 转折优先路径排序 - 2026-08-18
+
+### Changed
+
+- Classic 主要排序链调整为“车辆转折数 → 车辆移动距离 → 箱体路线惩罚 →
+  mixed score → 稳定索引”；不使用 `distance + turns` 的有损标量，避免用多走
+  距离换取少量转折时失去可控性。
+- 联合精确搜索、有界前瞻、progress-prefix、task-span pairing/sequence 和
+  fallback 使用同一优先级；progress-prefix 的基线改为同时比较转折和距离。
+- Hungarian 配对成本、bomb/delta 可行性、执行器、运动参数和底盘控制逻辑保持不变。
+
+### Verification
+
+- ARMCLANG V6.24：`0 Error(s), 0 Warning(s)`；Code `623500`，已重新烧录。
+- COM12 固定 Classic registry `4..18`：15/15 `Complete: YES`，总耗时约
+  `35701 ms`，比上一版 `38707 ms` 降低约 `7.8%`。
+- moves 变化：map_40 保持 `36`，map_43 `93 -> 90`，map_35 `55 -> 47`；
+  map_41 `29 -> 32` 是唯一增加的重点样本，但仍完整求解。
+- 20 个 C++ 主机测试、运动曲线 C 测试及相关源码门禁全部通过。详细记录见
+  `docs/实验日志/20260818/classic-turns-first-ranking.md`。
+
 ## Classic 8 箱通用路径排序优化 - 2026-08-18
 
 ### Changed

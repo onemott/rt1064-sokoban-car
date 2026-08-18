@@ -33,11 +33,11 @@ struct ClassicCompletionRank {
 
 inline bool classic_completion_rank_better(ClassicCompletionRank candidate,
                                            ClassicCompletionRank current) {
-    if (candidate.vehicle_distance != current.vehicle_distance) {
-        return candidate.vehicle_distance < current.vehicle_distance;
-    }
     if (candidate.vehicle_turns != current.vehicle_turns) {
         return candidate.vehicle_turns < current.vehicle_turns;
+    }
+    if (candidate.vehicle_distance != current.vehicle_distance) {
+        return candidate.vehicle_distance < current.vehicle_distance;
     }
     if (candidate.box_route_penalty != current.box_route_penalty) {
         return candidate.box_route_penalty < current.box_route_penalty;
@@ -54,6 +54,7 @@ inline bool classic_completion_rank_better(ClassicCompletionRank candidate,
 struct ClassicPairingRank {
     int box_work;
     int vehicle_distance;
+    int vehicle_turns;
     int route_score;
     int mixed_score;
     int stable_box_order;
@@ -63,6 +64,7 @@ struct ClassicPairingRank {
 struct ClassicSequenceRank {
     int box_work;
     int vehicle_distance;
+    int vehicle_turns;
     int route_score;
     int mixed_score;
     int stable_box_order;
@@ -71,8 +73,8 @@ struct ClassicSequenceRank {
 
 inline bool classic_pairing_rank_better(ClassicPairingRank candidate,
                                         ClassicPairingRank current) {
-    if (candidate.box_work != current.box_work) {
-        return candidate.box_work < current.box_work;
+    if (candidate.vehicle_turns != current.vehicle_turns) {
+        return candidate.vehicle_turns < current.vehicle_turns;
     }
     if (candidate.vehicle_distance != current.vehicle_distance) {
         return candidate.vehicle_distance < current.vehicle_distance;
@@ -83,6 +85,9 @@ inline bool classic_pairing_rank_better(ClassicPairingRank candidate,
     if (candidate.mixed_score != current.mixed_score) {
         return candidate.mixed_score < current.mixed_score;
     }
+    if (candidate.box_work != current.box_work) {
+        return candidate.box_work < current.box_work;
+    }
     if (candidate.stable_box_order != current.stable_box_order) {
         return candidate.stable_box_order < current.stable_box_order;
     }
@@ -91,6 +96,9 @@ inline bool classic_pairing_rank_better(ClassicPairingRank candidate,
 
 inline bool classic_sequence_rank_better(ClassicSequenceRank candidate,
                                          ClassicSequenceRank current) {
+    if (candidate.vehicle_turns != current.vehicle_turns) {
+        return candidate.vehicle_turns < current.vehicle_turns;
+    }
     if (candidate.vehicle_distance != current.vehicle_distance) {
         return candidate.vehicle_distance < current.vehicle_distance;
     }
@@ -154,32 +162,44 @@ inline bool classic_route_marginal_exchange_improves(
 
 inline bool classic_progress_prefix_improves(ClassicProgressPrefixRank candidate,
                                              int baseline_total,
+                                             int baseline_vehicle_turns,
                                              int infinity) {
     if (!candidate.feasible) return false;
-    if (baseline_total >= infinity) {
-        return classic_progress_prefix_total(candidate, infinity) < infinity;
+    if (baseline_total >= infinity || baseline_vehicle_turns >= infinity) {
+        return candidate.vehicle_turns < infinity &&
+               classic_progress_prefix_total(candidate, infinity) < infinity;
     }
-    return classic_route_marginal_exchange_improves(
-        baseline_total,
-        0,
-        candidate.prefix_distance,
-        candidate.tail_distance,
-        0,
-        infinity);
+    if (candidate.vehicle_turns != baseline_vehicle_turns) {
+        return candidate.vehicle_turns < baseline_vehicle_turns;
+    }
+    return classic_progress_prefix_total(candidate, infinity) < baseline_total;
+}
+
+// Compatibility form for callers that do not carry a baseline turn count.
+// The Classic solver uses the full overload above; zero keeps small policy
+// tests and legacy helper callers deterministic without changing their shape.
+inline bool classic_progress_prefix_improves(ClassicProgressPrefixRank candidate,
+                                             int baseline_total,
+                                             int infinity) {
+    return classic_progress_prefix_improves(candidate, baseline_total, 0,
+                                             infinity);
 }
 
 inline bool classic_progress_prefix_rank_better(
     ClassicProgressPrefixRank candidate,
     ClassicProgressPrefixRank current,
     int baseline_total,
+    int baseline_vehicle_turns,
     int infinity) {
     if (!classic_progress_prefix_improves(candidate,
                                           baseline_total,
+                                          baseline_vehicle_turns,
                                           infinity)) {
         return false;
     }
     if (!classic_progress_prefix_improves(current,
                                           baseline_total,
+                                          baseline_vehicle_turns,
                                           infinity)) {
         return true;
     }
@@ -188,10 +208,10 @@ inline bool classic_progress_prefix_rank_better(
         classic_progress_prefix_total(candidate, infinity);
     const int current_total =
         classic_progress_prefix_total(current, infinity);
-    if (candidate_total != current_total) return candidate_total < current_total;
     if (candidate.vehicle_turns != current.vehicle_turns) {
         return candidate.vehicle_turns < current.vehicle_turns;
     }
+    if (candidate_total != current_total) return candidate_total < current_total;
     if (candidate.box_route_penalty != current.box_route_penalty) {
         return candidate.box_route_penalty < current.box_route_penalty;
     }
@@ -202,6 +222,15 @@ inline bool classic_progress_prefix_rank_better(
         return candidate.stable_box_order < current.stable_box_order;
     }
     return candidate.stable_target_order < current.stable_target_order;
+}
+
+inline bool classic_progress_prefix_rank_better(
+    ClassicProgressPrefixRank candidate,
+    ClassicProgressPrefixRank current,
+    int baseline_total,
+    int infinity) {
+    return classic_progress_prefix_rank_better(candidate, current,
+                                               baseline_total, 0, infinity);
 }
 
 // A progress prefix exists to change the order of useful work. If the
@@ -235,12 +264,12 @@ inline bool classic_route_horizon_rank_better(
     if (candidate.feasible != current.feasible) return candidate.feasible;
     if (!candidate.feasible) return false;
 
-    const int candidate_total = classic_route_horizon_total(candidate, infinity);
-    const int current_total = classic_route_horizon_total(current, infinity);
-    if (candidate_total != current_total) return candidate_total < current_total;
     if (candidate.vehicle_turns != current.vehicle_turns) {
         return candidate.vehicle_turns < current.vehicle_turns;
     }
+    const int candidate_total = classic_route_horizon_total(candidate, infinity);
+    const int current_total = classic_route_horizon_total(current, infinity);
+    if (candidate_total != current_total) return candidate_total < current_total;
     if (candidate.box_route_penalty != current.box_route_penalty) {
         return candidate.box_route_penalty < current.box_route_penalty;
     }

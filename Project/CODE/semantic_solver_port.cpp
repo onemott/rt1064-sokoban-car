@@ -25215,16 +25215,19 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
             int pairing_cost[MAX_BOXES * MAX_TARGETS];
             int pairing_box_work[MAX_BOXES * MAX_TARGETS];
             int pairing_vehicle_distance[MAX_BOXES * MAX_TARGETS];
+            int pairing_vehicle_turns[MAX_BOXES * MAX_TARGETS];
             int pairing_mixed_score[MAX_BOXES * MAX_TARGETS];
             for (int i = 0; i < n * n; ++i) {
                 pairing_cost[i] = CLASSIC_INF_COST;
                 pairing_box_work[i] = CLASSIC_INF_COST;
                 pairing_vehicle_distance[i] = CLASSIC_INF_COST;
+                pairing_vehicle_turns[i] = CLASSIC_INF_COST;
                 pairing_mixed_score[i] = CLASSIC_INF_COST;
             }
             ClassicPairingRank legacy_best = {
                 CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST,
-                CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST
+                CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST,
+                CLASSIC_INF_COST
             };
             int legacy_box_slot = -1;
             int legacy_target_slot = -1;
@@ -25256,6 +25259,7 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
                         score_classic_pairing_work(candidate);
                     const int vehicle_distance =
                         score_vehicle_grid_distance(candidate.path);
+                    const int vehicle_turns = score_vehicle_turns(candidate.path);
                     const int route_score = score_classic_box_route(
                         candidate,
                         boxes[candidate_box_idx].pos,
@@ -25264,10 +25268,12 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
                     pairing_cost[b * n + t] = route_score;
                     pairing_box_work[b * n + t] = box_work;
                     pairing_vehicle_distance[b * n + t] = vehicle_distance;
+                    pairing_vehicle_turns[b * n + t] = vehicle_turns;
                     pairing_mixed_score[b * n + t] = mixed_score;
                     const ClassicPairingRank legacy_candidate = {
                         box_work,
                         vehicle_distance,
+                        vehicle_turns,
                         route_score,
                         mixed_score,
                         candidate_box_idx,
@@ -25364,7 +25370,8 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
 
             ClassicSequenceRank best_sequence = {
                 CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST,
-                CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST
+                CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST,
+                CLASSIC_INF_COST
             };
             int sequence_box_slot = -1;
             int sequence_target_slot = -1;
@@ -25383,6 +25390,7 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
                 const ClassicSequenceRank candidate_sequence = {
                     pairing_box_work[b * n + t],
                     pairing_vehicle_distance[b * n + t],
+                    pairing_vehicle_turns[b * n + t],
                     pairing_cost[b * n + t],
                     pairing_mixed_score[b * n + t],
                     candidate_box_idx,
@@ -25413,7 +25421,8 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
             int best_mixed_score = CLASSIC_INF_COST;
             ClassicPairingRank best_pairing = {
                 CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST,
-                CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST
+                CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST,
+                CLASSIC_INF_COST
             };
             for (int b = 0; b < nb; ++b) {
                 for (int t = 0; t < nt; ++t) {
@@ -25440,6 +25449,8 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
 
                     int candidate_vehicle_distance =
                         score_vehicle_grid_distance(candidate.path);
+                    int candidate_vehicle_turns = score_vehicle_turns(
+                        candidate.path);
                     int candidate_distance = score_classic_box_route(
                         candidate,
                         boxes[candidate_box_idx].pos,
@@ -25448,6 +25459,7 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
                     const ClassicPairingRank candidate_pairing = {
                         score_classic_pairing_work(candidate),
                         candidate_vehicle_distance,
+                        candidate_vehicle_turns,
                         candidate_distance,
                         candidate_mixed_score,
                         candidate_box_idx,
@@ -27908,6 +27920,7 @@ bool SemanticSolver::classic_solve_greedy() {
             if (!classic_progress_prefix_rank_better(rank,
                                                      best_rank,
                                                      baseline.distance,
+                                                     baseline.vehicle_turns,
                                                      CLASSIC_INF_COST)) {
                 continue;
             }
