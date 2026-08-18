@@ -687,11 +687,40 @@ private:
 
     // Search
     SimpleVector<point> get_neighbors(point p);
+    // Non-owning result for immediate cache-hit consumption. A view into the
+    // BFS cache must not survive another bfs_path() call.
+    struct BfsPathView {
+        const point* data;
+        int size;
+        bool allocation_failed;
+
+        BfsPathView()
+            : data(RT_NULL), size(0), allocation_failed(false) {}
+        explicit BfsPathView(const SimpleVector<point>& path)
+            : data(path.data),
+              size(path.size),
+              allocation_failed(path.failed()) {}
+        void reset() {
+            data = RT_NULL;
+            size = 0;
+            allocation_failed = false;
+        }
+        void bind(const SimpleVector<point>& path) {
+            data = path.data;
+            size = path.size;
+            allocation_failed = path.failed();
+        }
+        bool bound() const { return data != RT_NULL; }
+        bool empty() const { return size == 0; }
+        bool failed() const { return allocation_failed; }
+        const point& operator[](int index) const { return data[index]; }
+    };
     SimpleVector<point> bfs_path(point start, point end,
                                  const SimpleVector<point>& obstacles,
                                  int initial_dir = -1,
                                  bool price_turns_as_steps = false,
-                                 uint32_t known_layout_epoch = 0u);
+                                 uint32_t known_layout_epoch = 0u,
+                                 BfsPathView* borrowed_path = RT_NULL);
     SimpleVector<point> reduce_path_turns(const SimpleVector<point>& path, const SimpleVector<point>& obstacles);
     bool validate_L_path(point from, point to, bool row_first, const SimpleVector<point>& obstacles);
     int heuristic(point a, point b);
@@ -1378,12 +1407,22 @@ private:
 
     ClassicJointCost classic_evaluate_joint_sequence(
         SimpleVector<ClassicJointMemoEntry>& memo);
-    ClassicJointCost classic_evaluate_bounded_sequence(int remaining_depth);
+    ClassicJointCost classic_evaluate_bounded_sequence(
+        int remaining_depth,
+        const int* root_box_indices = RT_NULL,
+        int root_nb = 0,
+        const int* root_target_indices = RT_NULL,
+        int root_nt = 0,
+        const int* root_cost = RT_NULL,
+        int root_n = 0,
+        const int* root_assignment = RT_NULL);
     bool classic_select_joint_route(const int* box_indices, int nb,
                                     const int* target_indices, int nt,
                                     ClassicJointSearchResult* selected);
     bool classic_select_bounded_route(const int* box_indices, int nb,
                                       const int* target_indices, int nt,
+                                      const int* root_cost, int root_n,
+                                      const int* root_assignment,
                                       ClassicJointSearchResult* selected);
     bool classic_extend_straight_execution_plan(
         int first_box_idx,

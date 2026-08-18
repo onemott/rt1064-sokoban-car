@@ -1809,6 +1809,63 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("link_bfs_path_cache_entry", source)
         self.assertIn("bfs_path_cache_matches(e)", source)
 
+    def test_bounded_root_reuses_current_round_cost_and_assignment(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+
+        selector = re.search(
+            r"bool\s+SemanticSolver::classic_select_bounded_route\s*\(.*?^\}",
+            source,
+            re.S | re.M,
+        )
+        self.assertIsNotNone(selector)
+        selector_body = selector.group(0)
+        for current_round_input in ("root_cost", "root_n", "root_assignment"):
+            self.assertIn(current_round_input, selector_body)
+        self.assertRegex(
+            selector_body,
+            r"classic_evaluate_bounded_sequence\s*\([^;]*root_cost"
+            r"[^;]*root_assignment",
+        )
+
+        main_call = re.search(
+            r"classic_select_bounded_route\s*\(\s*box_indices\s*,\s*nb\s*,"
+            r"\s*tgt_indices\s*,\s*nt\s*,(?P<inputs>.*?)&joint_choice\s*\)",
+            source,
+            re.S,
+        )
+        self.assertIsNotNone(main_call)
+        for current_round_input in ("cost", "n", "assignment"):
+            self.assertIn(current_round_input, main_call.group("inputs"))
+
+    def test_subtask_bfs_cache_hits_use_borrowed_path_view(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+
+        self.assertIn("struct BfsPathView", header)
+        self.assertIn("BfsPathView* borrowed_path", header)
+        cache_hit = re.search(
+            r"if\s*\(bfs_path_cache_matches\(e\)\)\s*\{(?P<body>.*?)\n\s*\}",
+            source,
+            re.S,
+        )
+        self.assertIsNotNone(cache_hit)
+        self.assertIn("borrowed_path", cache_hit.group("body"))
+        self.assertIn("e.path", cache_hit.group("body"))
+
+        borrowed_calls = re.findall(
+            r"BfsPathView\s+borrowed_walk\s*;.*?"
+            r"bfs_path\s*\([^;]*&borrowed_walk\s*\)",
+            source,
+            re.S,
+        )
+        self.assertGreaterEqual(len(borrowed_calls), 3)
+
     def test_temporary_solver_performance_probes_are_removed(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"

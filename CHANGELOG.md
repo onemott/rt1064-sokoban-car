@@ -1,4 +1,36 @@
 # Changelog
+## Classic 根层复用与 BFS 命中免拷贝 - 2026-08-18
+
+### Changed
+
+- Classic 有界前瞻的根层直接复用当前轮已生成的活动箱/目标索引、成本矩阵和
+  Hungarian assignment；递归模拟层仍根据变更后的当前状态重新生成，未改变
+  搜索深度、候选集、排序或剪枝。
+- 子任务动作物化的三个 BFS 热点在 cache hit 时通过短生命周期只读视图消费缓存
+  路径，不再深拷贝 `SimpleVector<point>`；cache miss 和其他调用继续返回自有路径。
+- 未修改动作内容、Classic/Semantic/Bomb 执行入口、运动参数或底盘控制逻辑。
+
+### Performance And Verification
+
+- 基于提交 `3817913`，独立 worktree 严格冷启动、重新构建和烧录后固定测试
+  map_30/35/40/41/43：总求解时间 `9515 ms -> 9422 ms`（`-0.98%`）。
+- 五图完成状态、frames、moves、车辆距离和 canonical AI SHA-256 均一致；逐图车辆
+  距离为 `108/111/94/66/220`，BFS calls/hits/work 完全一致。
+- 候选固件固定 Classic registry index `4..18` 完整回归：15/15
+  `Complete: YES`，总耗时 `34895 ms`，最大 map_31 `3617 ms`；map_35
+  `3146 ms`、map_40 `1445 ms`、map_41 `872 ms`、map_43 `1272 ms`。
+- 20 个 C++ 主机测试、运动曲线 C 测试及相关源码门禁通过；ARMCLANG V6.24
+  全量构建 `Code=623852 RO-data=40388 RW-data=1632 ZI-data=14301412`，
+  `0 Error(s), 0 Warning(s)`，并已成功烧录。完整 Python 集中的 7 个既有失败仍
+  要求旧“距离优先”源码结构，与本轮改动无关；本轮新增测试通过。
+
+### Commit 前四项核对
+
+- [x] 决策块数值：只复用当前轮同一状态的索引/成本/assignment；模拟状态仍重新计算。
+- [x] helper 选档正确：未调用或修改运动 profile、bucket、direction helper。
+- [x] global 残留：未新增可变 global；借用视图在下一次 BFS 前已完成消费。
+- [x] 流程/结构 5 路对称：未增加控制分支或改变统一执行入口、状态提交顺序。
+
 ## 直线合并优先于斜线重建 - 2026-08-18
 
 ### Changed

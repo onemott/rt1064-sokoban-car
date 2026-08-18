@@ -6869,9 +6869,13 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     walk_obstacles.push_back(other_boxes[oi]);
                 }
                 walk_obstacles.push_back(sim_box);
-                SimpleVector<point> walk =
+                BfsPathView borrowed_walk;
+                SimpleVector<point> owned_walk =
                     bfs_path(sim_player, push_pos, walk_obstacles,
-                             -1, false, layout_epoch);
+                             -1, false, layout_epoch, &borrowed_walk);
+                const BfsPathView walk = borrowed_walk.bound()
+                    ? borrowed_walk
+                    : BfsPathView(owned_walk);
                 if (walk_obstacles.failed() || walk.failed()) {
                     last_subtask_resource_exhausted = true;
                     return false;
@@ -6981,9 +6985,13 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     walk_obstacles.push_back(other_boxes[oi]);
                 }
                 walk_obstacles.push_back(sim_box);
-                SimpleVector<point> walk =
+                BfsPathView borrowed_walk;
+                SimpleVector<point> owned_walk =
                     bfs_path(sim_player, push_pos, walk_obstacles,
-                             -1, false, layout_epoch);
+                             -1, false, layout_epoch, &borrowed_walk);
+                const BfsPathView walk = borrowed_walk.bound()
+                    ? borrowed_walk
+                    : BfsPathView(owned_walk);
                 if (walk_obstacles.failed() || walk.failed()) {
                     last_subtask_resource_exhausted = true;
                     return false;
@@ -7410,10 +7418,14 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                         segment_obstacles_scratch.push_back(other_boxes[oi]);
                     }
                     segment_obstacles_scratch.push_back(sim_box);
-                    SimpleVector<point> walk =
+                    BfsPathView borrowed_walk;
+                    SimpleVector<point> owned_walk =
                         bfs_path(sim_player, push_pos,
                                  segment_obstacles_scratch,
-                                 -1, false, layout_epoch);
+                                 -1, false, layout_epoch, &borrowed_walk);
+                    const BfsPathView walk = borrowed_walk.bound()
+                        ? borrowed_walk
+                        : BfsPathView(owned_walk);
                     if (segment_obstacles_scratch.failed() || walk.failed()) {
                         last_subtask_resource_exhausted = true;
                         return false;
@@ -8614,8 +8626,10 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
                                              const SimpleVector<point>& obstacles,
                                              int initial_dir,
                                              bool price_turns_as_steps,
-                                             uint32_t known_layout_epoch)) {
+                                             uint32_t known_layout_epoch,
+                                             BfsPathView* borrowed_path)) {
     SemanticPerfTimer perf_timer(SEMANTIC_PERF_BFS_PATH);
+    if (borrowed_path != RT_NULL) borrowed_path->reset();
     if (start.x < 0 || start.y < 0 || end.x < 0 || end.y < 0) {
         return SimpleVector<point>(0);
     }
@@ -8751,6 +8765,10 @@ SimpleVector<point> SemanticSolver::bfs_path(point start,
         const BfsPathCacheEntry& e = s_bfs_path_cache[cache_index];
         if (bfs_path_cache_matches(e)) {
             perf_timer.record_cache_hit();
+            if (borrowed_path != RT_NULL) {
+                borrowed_path->bind(e.path);
+                return SimpleVector<point>(0);
+            }
             return e.path;
         }
         cache_index = e.bucket_next;
@@ -24768,18 +24786,39 @@ bool SemanticSolver::classic_select_joint_route(
 }
 
 SemanticSolver::ClassicJointCost
-SemanticSolver::classic_evaluate_bounded_sequence(int remaining_depth) {
+SemanticSolver::classic_evaluate_bounded_sequence(
+    int remaining_depth,
+    const int* root_box_indices,
+    int root_nb,
+    const int* root_target_indices,
+    int root_nt,
+    const int* root_cost,
+    int root_n,
+    const int* root_assignment) {
     // Search executable Hungarian-assigned task orders for a fixed horizon.
     // Simulation scopes roll every candidate back before the next branch.
-    int box_indices[MAX_BOXES];
-    int target_indices[MAX_TARGETS];
-    int nb = 0;
-    int nt = 0;
-    for (int bi = 0; bi < box_count; ++bi) {
-        if (boxes[bi].active) box_indices[nb++] = bi;
-    }
-    for (int ti = 0; ti < target_count; ++ti) {
-        if (!classic_target_occupied[ti]) target_indices[nt++] = ti;
+    int current_box_indices[MAX_BOXES];
+    int current_target_indices[MAX_TARGETS];
+    const bool use_root_snapshot =
+        root_box_indices != RT_NULL && root_target_indices != RT_NULL &&
+        root_cost != RT_NULL && root_assignment != RT_NULL &&
+        root_nb > 0 && root_nt >= root_nb &&
+        root_n == (root_nb > root_nt ? root_nb : root_nt);
+    const int* box_indices = root_box_indices;
+    const int* target_indices = root_target_indices;
+    int nb = root_nb;
+    int nt = root_nt;
+    if (!use_root_snapshot) {
+        box_indices = current_box_indices;
+        target_indices = current_target_indices;
+        nb = 0;
+        nt = 0;
+        for (int bi = 0; bi < box_count; ++bi) {
+            if (boxes[bi].active) current_box_indices[nb++] = bi;
+        }
+        for (int ti = 0; ti < target_count; ++ti) {
+            if (!classic_target_occupied[ti]) current_target_indices[nt++] = ti;
+        }
     }
 
     ClassicJointCost result = {};
@@ -24820,19 +24859,26 @@ SemanticSolver::classic_evaluate_bounded_sequence(int remaining_depth) {
     }
 
     const int n = nb > nt ? nb : nt;
-    int cost[MAX_BOXES * MAX_TARGETS];
-    for (int i = 0; i < n * n; ++i) cost[i] = CLASSIC_INF_COST;
-    for (int b = 0; b < nb; ++b) {
-        for (int t = 0; t < nt; ++t) {
-            cost[b * n + t] =
-                classic_compute_raw_cost(
-                    box_indices[b], target_indices[t]).cost;
+    int computed_cost[MAX_BOXES * MAX_TARGETS];
+    int computed_assignment[MAX_BOXES];
+    const int* cost = root_cost;
+    const int* assignment = root_assignment;
+    if (!use_root_snapshot) {
+        cost = computed_cost;
+        assignment = computed_assignment;
+        for (int i = 0; i < n * n; ++i) {
+            computed_cost[i] = CLASSIC_INF_COST;
         }
+        for (int b = 0; b < nb; ++b) {
+            for (int t = 0; t < nt; ++t) {
+                computed_cost[b * n + t] =
+                    classic_compute_raw_cost(
+                        box_indices[b], target_indices[t]).cost;
+            }
+        }
+        for (int i = 0; i < n; ++i) computed_assignment[i] = -1;
+        classic_hungarian(computed_cost, n, computed_assignment);
     }
-
-    int assignment[MAX_BOXES];
-    for (int i = 0; i < n; ++i) assignment[i] = -1;
-    classic_hungarian(cost, n, assignment);
 
     int candidate_rows[MAX_BOXES];
     int candidate_count = 0;
@@ -24966,6 +25012,8 @@ SemanticSolver::classic_evaluate_bounded_sequence(int remaining_depth) {
 bool SemanticSolver::classic_select_bounded_route(
     const int* box_indices, int nb,
     const int* target_indices, int nt,
+    const int* root_cost, int root_n,
+    const int* root_assignment,
     ClassicJointSearchResult* selected) {
     if (selected == RT_NULL) return false;
     selected->found = false;
@@ -24980,13 +25028,19 @@ bool SemanticSolver::classic_select_bounded_route(
     selected->total_box_route_penalty = CLASSIC_INF_COST;
     selected->total_mixed_score = CLASSIC_INF_COST;
     if (box_indices == RT_NULL || target_indices == RT_NULL ||
-        nb <= 0 || nt < nb) {
+        root_cost == RT_NULL || root_assignment == RT_NULL ||
+        nb <= 0 || nt < nb || root_n != (nb > nt ? nb : nt)) {
         return false;
     }
 
     const int depth = classic_route_horizon_depth(
         nb, CLASSIC_JOINT_EXACT_MAX_ACTIVE);
-    ClassicJointCost choice = classic_evaluate_bounded_sequence(depth);
+    ClassicJointCost choice = classic_evaluate_bounded_sequence(
+        depth,
+        box_indices, nb,
+        target_indices, nt,
+        root_cost, root_n,
+        root_assignment);
     if (!choice.feasible || choice.first_box_index < 0 ||
         choice.first_target_index < 0) {
         return false;
@@ -26958,7 +27012,11 @@ bool SemanticSolver::classic_solve_greedy() {
             baseline = classic_evaluate_joint_sequence(memo);
         } else {
             baseline = classic_evaluate_bounded_sequence(
-                progress_root_horizon_depth);
+                progress_root_horizon_depth,
+                cur_box_indices, cur_nb,
+                cur_tgt_indices, cur_nt,
+                cur_cost, cur_n,
+                cur_assignment);
         }
         if (!baseline.feasible) {
             baseline.distance = CLASSIC_INF_COST;
@@ -28658,6 +28716,7 @@ bool SemanticSolver::classic_solve_greedy() {
             joint_plan_found =
                 classic_select_bounded_route(box_indices, nb,
                                              tgt_indices, nt,
+                                             cost, n, assignment,
                                              &joint_choice);
         }
         if (joint_plan_found) {
