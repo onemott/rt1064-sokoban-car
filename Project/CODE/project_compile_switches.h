@@ -366,6 +366,9 @@
 #error "VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED 只支持 0 或 1。"
 #endif
 
+/* 同一物理段回退后允许再走的次数上限。计数从 0 起；达到本宏后下一次
+ * MOVE_RESULT_VISUAL_ODOM_ABS_MISMATCH 走既有 Move failed，不再重试。
+ * 仅当 VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED=1 时参与编译与校验。 */
 #ifdef VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_RETRIES
 #error "VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_RETRIES 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
@@ -376,11 +379,16 @@
 #error "VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_RETRIES 开启时必须至少为 1。"
 #endif
 
+/* 稳定 ABS 与当前观察器位姿的欧氏格距阈值（格）。超过本宏才回退；
+ * 不超过则接受本段里程计到位。仅当总开关开启时参与核对。 */
 #ifdef VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_GRID
 #error "VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_GRID 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
 #define VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_GRID  (1.50f)
 
+/* 段后核对前，新序号 ABS 必须连续稳定的帧数。相对本簇首帧，单轴差不超过
+ * VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_MAX_GRID 才计入；跳变则重新起簇。
+ * 攒满本宏后才拿该簇去比观察器。仅当总开关开启时参与编译与校验。 */
 #ifdef VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_FRAMES
 #error "VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_FRAMES 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
@@ -391,6 +399,10 @@
 #error "VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_FRAMES 开启时必须至少为 1。"
 #endif
 
+/* ABS 帧间“几乎不变”的单轴阈值（格）。当前帧相对本簇首帧的 |d_row|、|d_col|
+ * 均不超过本宏才并入同一簇，否则重置簇。与偏差阈值
+ * VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_GRID 分工：本宏判视觉是否停住，后者判
+ * 停住后的 ABS 与里程计是否差得过大。 */
 #ifdef VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_MAX_GRID
 #error "VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_MAX_GRID 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
