@@ -1,4 +1,33 @@
 # Changelog
+## 双宏找图帧率观测链路（OpenART MFPS 上报 + IPS200PRO Page14 显示）- 2026-08-18
+
+### Added
+
+- **双端配套观测功能，两端宏均默认关闭**，零 UART 流量零运行开销；宏关态构建
+  产物 Code 字节数与改动前基线完全一致（612708，零回归验证）。
+- **OpenART 端**（`openartplus_map/main.py`）：新增常量开关宏
+  `ENABLE_FINDMAP_FPS_UART`（沿用 `ENABLE_FPS_UART` 先例风格）+
+  `FINDMAP_FPS_SEND_EVERY=10`；仅统计 FIND_MAP 阶段走 `find_map_corners()`
+  全量识别路径的帧（排除缓存优先 `use_cached_corners_first` 与粘性锁定
+  `corners_locked` 两条复用路径），每 10 个识别帧发一次组内等效帧率
+  `MFPS:<fps>` 到 UART12（`time.ticks_diff` 回绕安全）。
+- **小车端**（`project_compile_switches.h` 新增 `OPENART_FINDMAP_FPS_ENABLED`，
+  唯一真源格式）：
+  - `serial_uart.c`：UART8 `"MFPS:"` 解析分支（`#if` 包裹，关闭时分支剔除，
+    未知行静默忽略与现状一致）+ `openmv_findmap_fps_get()` 一次性快照 getter
+    （fps/age_ms/report_count/valid）。
+  - `display_demo.c`：逻辑页 14（帧率页）。**关键约束**：IPS200PRO 物理页上限
+    10（`zf_device_ips200pro.c` `MAX_ID_PAGE`），非 PID 模式 init 链已用满，
+    Page9~13 的 `page_create` 实际均失败返回 0（Page13 能显示是因其 label 挂
+    在宿主物理页 10 上 + `switch(0)` 被屏幕忽略停留当前页）。因此 Page14 参照
+    报警详情页先例：与编码器监控页共用宿主物理页（`page_id[8]`），翻页时
+    `set_hidden` 互斥显隐（encoder 12 label ↔ fps 5 label）+ 进入时切宿主页/
+    改标题、离开时恢复；`display_page_switch 14` / FinSH 可达。
+  - label 预算：41+5=46/50，未超屏幕上限。
+- **验收路径**：两端宏同开 → 小车页 14 先显示 no data → OpenART 进 FIND_MAP
+  非缓存识别后 MFPS 值约每 10 识别帧刷新一次、rpt 递增；`display_page_switch
+  13/14` 来回切换应互斥显示。
+
 ## 斜线 MOVE 本段强制段前 ABS 停稳+重锚 - 2026-08-17
 
 ### Added
