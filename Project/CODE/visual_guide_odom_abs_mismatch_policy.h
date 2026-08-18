@@ -97,6 +97,25 @@ static inline int visual_guide_odom_abs_settle_record(
     return state->stable_hits >= required_frames;
 }
 
+static inline int visual_guide_odom_abs_live_stuck(
+    int settle_ready,
+    float odom_row_1based,
+    float odom_col_1based,
+    float abs_row_1based,
+    float abs_col_1based,
+    float max_grid)
+{
+    if (!settle_ready) {
+        return 0;
+    }
+    return visual_guide_odom_abs_mismatch_exceeds(
+        odom_row_1based,
+        odom_col_1based,
+        abs_row_1based,
+        abs_col_1based,
+        max_grid);
+}
+
 static inline int visual_guide_odom_abs_mismatch_should_retry(
     unsigned int completed_retries,
     unsigned int max_retries)

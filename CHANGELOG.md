@@ -1,4 +1,17 @@
 # Changelog
+## 段中虚拟车卡住异步核对并回退 - 2026-08-18
+
+### Changed
+
+- `VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED` 改为段中非阻塞核对：位置环每拍读
+  新序号 ABS，连续 `VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_FRAMES` 帧几乎不变且观察器
+  相对该簇超过 `VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_GRID` 时，本段立刻结束并按起点
+  原路回退。回退腿不参与这段中检测。正常到位不再段后空等稳定 ABS。求解器仍不提交
+  本段状态，重锚后重走同一段。含用户手动改动：
+  `VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_FRAMES`、
+  `VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_MAX_GRID`、`MODEL_REQ_BEEP_ENABLED`、
+  `MOVE_ARRIVE_BEEP_ENABLED`。
+
 ## 段后里程计 vs ABS 偏差回退并重走 - 2026-08-18
 
 ### Added
