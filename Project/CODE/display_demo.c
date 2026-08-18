@@ -6,7 +6,17 @@ extern volatile int16_t paw_dy;
 extern volatile float   paw_x_mm;
 extern volatile float   paw_y_mm;
 
+#if OPENART_FINDMAP_FPS_ENABLED
+/* 找图帧率监控页 (2026-08-18 增, 逻辑页 14):
+ * IPS200PRO 物理页上限 10 (zf_device_ips200pro.c MAX_ID_PAGE), 非 PID 模式
+ * init 链已用满, 本页 page_create 预期失败 (与 page9-13 现状一致); 其 label
+ * 与编码器监控页 (Page13) 共用宿主物理页 (page_id[8] 创建的物理页 10),
+ * 页切换时靠 set_hidden 互斥显隐 (参照报警详情页复用宿主页先例)。 */
+#define FPS_MONITOR_PAGE_INDEX 14
+#define NORMAL_PAGE_COUNT 15
+#else
 #define NORMAL_PAGE_COUNT 14
+#endif
 #if BUZZER_IPS200PRO_DETAIL_ENABLED
 #define ALARM_DISPLAY_PAGE_INDEX NORMAL_PAGE_COUNT
 #define TOTAL_PAGES  (NORMAL_PAGE_COUNT + 1)
@@ -62,6 +72,12 @@ uint16 image_id;
 uint16 container_id[3];
 static uint16 system_label_id[8];
 static uint16 encoder_label_id[12];  // 2026-08-11: page 13 (0=header 1-4=LF/RF/LB/RB 5=footer 6,9=段头 7-8,10-11=里程计速度/位置)
+#if OPENART_FINDMAP_FPS_ENABLED
+// Page14 找图帧率页: 0=标题 1=MFPS值 2=数据年龄 3=累计报文数 4=无数据提示
+#define FPS_MONITOR_LABEL_COUNT 5
+#define FPS_MONITOR_HOST_PAGE_INDEX 8   /* 宿主物理页 = init_page8_drawing 创建的物理页 10 */
+static uint16 fps_monitor_label_id[FPS_MONITOR_LABEL_COUNT];
+#endif
 static uint16 pid_tuning_param_label_id[PID_TUNING_PARAM_LABEL_COUNT];
 static uint16 pid_tuning_page2_label_id[PID_TUNING_PAGE2_LABEL_COUNT];
 static uint16 pid_tuning_page2_image_id = 0;
@@ -1070,6 +1086,97 @@ void update_page13_encoder_monitor(void)
     ips200pro_label_printf(encoder_label_id[11], "Y  %+8.1f", observer_pose.y_cm);
 }
 
+#if OPENART_FINDMAP_FPS_ENABLED
+// ============================================================================
+// Page 14: 地图端找图帧率监控 (2026-08-18 增, OPENART_FINDMAP_FPS_ENABLED).
+//   数据源: UART8 "MFPS:<fps>" (OpenART 找图阶段非缓存识别帧等效帧率,
+//   serial_uart.c::openmv_findmap_fps_get)。
+//   物理页已满 (MAX_ID_PAGE=10), 本页与编码器监控页共用宿主物理页,
+//   页切换时靠 set_hidden 互斥显隐; page_create 预期失败返回 0 (与 page9-13
+//   相同), 实际切页走宿主页 ID。
+// ============================================================================
+void init_page14_fps_monitor(void)
+{
+    uint8 i;
+
+    // 物理页创建预期失败 (页满), 仅为与 init_pageN 结构一致而记录返回值。
+    page_id[FPS_MONITOR_PAGE_INDEX] = ips200pro_page_create("找图帧率");
+
+    fps_monitor_label_id[0] = ips200pro_label_create(0, 0, 240, 22);
+    ips200pro_label_printf(fps_monitor_label_id[0], "MAP Find FPS");
+    ips200pro_set_color(fps_monitor_label_id[0], COLOR_FOREGROUND, RGB565_WHITE);
+    ips200pro_set_color(fps_monitor_label_id[0], COLOR_BACKGROUND, RGB565_BLUE);
+
+    fps_monitor_label_id[1] = ips200pro_label_create(0, 40, 240, 28);
+    ips200pro_label_printf(fps_monitor_label_id[1], "MFPS: --.-");
+    ips200pro_set_color(fps_monitor_label_id[1], COLOR_FOREGROUND, RGB565_YELLOW);
+    ips200pro_set_color(fps_monitor_label_id[1], COLOR_BACKGROUND, COLOR_FOREGROUND);
+
+    fps_monitor_label_id[2] = ips200pro_label_create(0, 78, 240, 22);
+    ips200pro_label_printf(fps_monitor_label_id[2], "age: --- ms");
+    ips200pro_set_color(fps_monitor_label_id[2], COLOR_FOREGROUND, RGB565_GRAY);
+    ips200pro_set_color(fps_monitor_label_id[2], COLOR_BACKGROUND, COLOR_FOREGROUND);
+
+    fps_monitor_label_id[3] = ips200pro_label_create(0, 106, 240, 22);
+    ips200pro_label_printf(fps_monitor_label_id[3], "rpt: 0");
+    ips200pro_set_color(fps_monitor_label_id[3], COLOR_FOREGROUND, RGB565_CYAN);
+    ips200pro_set_color(fps_monitor_label_id[3], COLOR_BACKGROUND, COLOR_FOREGROUND);
+
+    fps_monitor_label_id[4] = ips200pro_label_create(0, 140, 240, 44);
+    ips200pro_label_printf(fps_monitor_label_id[4],
+                           "no data = OpenART\nENABLE_FINDMAP_FPS off");
+    ips200pro_set_color(fps_monitor_label_id[4], COLOR_FOREGROUND, RGB565_GRAY);
+    ips200pro_set_color(fps_monitor_label_id[4], COLOR_BACKGROUND, COLOR_FOREGROUND);
+
+    // 初始隐藏: 开机默认页是编码器监控页 (13), 帧率页 label 让位。
+    for (i = 0; i < FPS_MONITOR_LABEL_COUNT; i++) {
+        ips200pro_set_hidden(fps_monitor_label_id[i], 1u);
+    }
+}
+
+void update_page14_fps_monitor(void)
+{
+    float fps = 0.0f;
+    uint32_t age_ms = 0u;
+    uint32_t report_count = 0u;
+
+    if (openmv_findmap_fps_get(&fps, &age_ms, &report_count)) {
+        ips200pro_label_printf(fps_monitor_label_id[1], "MFPS: %5.1f", fps);
+        ips200pro_label_printf(fps_monitor_label_id[2], "age: %lu ms",
+                               (unsigned long)age_ms);
+        ips200pro_label_printf(fps_monitor_label_id[3], "rpt: %lu",
+                               (unsigned long)report_count);
+    } else {
+        ips200pro_label_printf(fps_monitor_label_id[1], "MFPS: --.-");
+        ips200pro_label_printf(fps_monitor_label_id[2], "no data yet");
+        ips200pro_label_printf(fps_monitor_label_id[3], "rpt: 0");
+    }
+}
+
+/* 帧率页与编码器页共用宿主物理页: 互斥显隐 + 宿主页切换/标题。
+ * 进入帧率页: 隐藏编码器 12 个 label, 显示帧率 label, 并把屏幕切到宿主物理页
+ *   (page_id[FPS_MONITOR_PAGE_INDEX]=0 无法直接切换)。
+ * 离开帧率页: 恢复编码器 label 显示, 隐藏帧率 label, 恢复宿主页原始标题。 */
+static void fps_monitor_page_visibility(int from_page, int to_page)
+{
+    uint8_t fps_active = (to_page == FPS_MONITOR_PAGE_INDEX) ? 1u : 0u;
+    uint8 i;
+
+    for (i = 0; i < 12u; i++) {
+        ips200pro_set_hidden(encoder_label_id[i], fps_active);
+    }
+    for (i = 0; i < FPS_MONITOR_LABEL_COUNT; i++) {
+        ips200pro_set_hidden(fps_monitor_label_id[i], (uint8_t)!fps_active);
+    }
+    if (fps_active) {
+        ips200pro_page_switch(page_id[FPS_MONITOR_HOST_PAGE_INDEX], PAGE_ANIM_OFF);
+        ips200pro_page_set_title_name(page_id[FPS_MONITOR_HOST_PAGE_INDEX], "找图帧率");
+    } else if (from_page == FPS_MONITOR_PAGE_INDEX) {
+        ips200pro_page_set_title_name(page_id[FPS_MONITOR_HOST_PAGE_INDEX], "图像绘制");
+    }
+}
+#endif
+
 void ips200pro_demo_init(void)
 {
 #if BUZZER_IPS200PRO_DETAIL_ENABLED && IPS200PRO_ALARM_ONLY_ENABLED
@@ -1109,6 +1216,9 @@ void ips200pro_demo_init(void)
         init_page11_settings();
         init_page12_summary();
         init_page13_encoder_monitor();
+#if OPENART_FINDMAP_FPS_ENABLED
+        init_page14_fps_monitor();
+#endif
     }
 #if BUZZER_IPS200PRO_DETAIL_ENABLED
     init_alarm_display_page();
@@ -1344,6 +1454,9 @@ void display_thread_entry(void *arg)
             if (pid_tuning_mode_is_enabled() && current_page == PID_TUNING_PAGE2_INDEX) {
                 pid_tuning_page2_prepare_for_entry();
             }
+#if OPENART_FINDMAP_FPS_ENABLED
+            fps_monitor_page_visibility(last_displayed_page, current_page);
+#endif
             ips200pro_page_switch(page_id[current_page],
 #if BUZZER_IPS200PRO_DETAIL_ENABLED
                                   (current_page == ALARM_DISPLAY_PAGE_INDEX) ? PAGE_ANIM_OFF :
@@ -1369,6 +1482,10 @@ void display_thread_entry(void *arg)
             update_waveform();
         } else if (current_page == 13) {
             update_page13_encoder_monitor();
+#if OPENART_FINDMAP_FPS_ENABLED
+        } else if (current_page == FPS_MONITOR_PAGE_INDEX) {
+            update_page14_fps_monitor();
+#endif
         }
 #if BUZZER_IPS200PRO_DETAIL_ENABLED
         }
@@ -1413,7 +1530,11 @@ void display_page_switch(int page)
 }
 
 MSH_CMD_EXPORT(display_demo, display demo);
+#if OPENART_FINDMAP_FPS_ENABLED
+MSH_CMD_EXPORT(display_page_switch, display_page_switch [0-14]);
+#else
 MSH_CMD_EXPORT(display_page_switch, display_page_switch [0-13]);
+#endif
 /*
 ====================================================================================================
                           IPS200PRO 显示模板 - 添加新变量的方法

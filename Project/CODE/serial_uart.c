@@ -1128,6 +1128,14 @@ static char openmv_abs_debug_raw_line[OPENMV_ABS_DEBUG_RAW_LEN];
 
 // 地图端 FPS（UART8 通道，由 OpenART 周期性上报）
 static volatile float openmv_map_fps = 0.0f;
+#if OPENART_FINDMAP_FPS_ENABLED
+// 地图端 FIND_MAP 识别帧率（UART8 通道, "MFPS:<fps>" 报文; OpenART 找图阶段
+// 非缓存识别帧的等效帧率。双端宏: 本宏 + OpenART 端 ENABLE_FINDMAP_FPS_UART）
+static volatile float openmv_findmap_fps = 0.0f;
+static volatile uint32_t openmv_findmap_fps_tick_ms = 0u;
+static volatile uint8_t openmv_findmap_fps_valid = 0u;
+static volatile uint32_t openmv_findmap_fps_report_count = 0u;
+#endif
 static volatile uint32_t openmv_abs_diag_update_tick_ms = 0u;
 static volatile uint32_t openmv_abs_break_last_tick_ms = 0u;
 
@@ -1565,6 +1573,40 @@ float openmv_map_fps_get(void)
    return fps;
 }
 
+#if OPENART_FINDMAP_FPS_ENABLED
+uint8_t openmv_findmap_fps_get(float *fps, uint32_t *age_ms, uint32_t *report_count)
+{
+   rt_base_t level;
+   uint8_t valid;
+
+   if (fps != RT_NULL) {
+       *fps = 0.0f;
+   }
+   if (age_ms != RT_NULL) {
+       *age_ms = 0u;
+   }
+   if (report_count != RT_NULL) {
+       *report_count = 0u;
+   }
+
+   level = rt_hw_interrupt_disable();
+   valid = openmv_findmap_fps_valid;
+   if (valid) {
+       if (fps != RT_NULL) {
+           *fps = openmv_findmap_fps;
+       }
+       if (age_ms != RT_NULL) {
+           *age_ms = rt_tick_get() - openmv_findmap_fps_tick_ms;
+       }
+       if (report_count != RT_NULL) {
+           *report_count = openmv_findmap_fps_report_count;
+       }
+   }
+   rt_hw_interrupt_enable(level);
+   return valid;
+}
+#endif
+
 uint32_t openmv_abs_break_count_get(void)
 {
    uint32_t count;
@@ -1837,6 +1879,18 @@ static void openmv_feed_byte(uint8 b) {
                    openmv_map_fps = fps;
                }
            }
+#if OPENART_FINDMAP_FPS_ENABLED
+           // 5b. 地图端 FIND_MAP 识别帧率上报 (MFPS:<fps>, 找图阶段非缓存识别帧等效帧率)
+           else if (strncmp(rx8_line_buf, "MFPS:", 5) == 0) {
+               float fps = 0.0f;
+               if (sscanf(rx8_line_buf + 5, "%f", &fps) == 1) {
+                   openmv_findmap_fps = fps;
+                   openmv_findmap_fps_tick_ms = rt_tick_get();
+                   openmv_findmap_fps_valid = 1u;
+                   openmv_findmap_fps_report_count++;
+               }
+           }
+#endif
            else if (strncmp(rx8_line_buf, "$REMAP_ACK$", 11) == 0) {
                LOG_I("[UART8] <- $REMAP_ACK$ (OpenART confirmed REMAP)\n");
            }

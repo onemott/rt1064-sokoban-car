@@ -220,6 +220,16 @@ float openmv_digit_fps_get(void);
  */
 float openmv_object_fps_get(void);
 float openmv_map_fps_get(void);
+#if OPENART_FINDMAP_FPS_ENABLED
+/**
+ * @brief 读取地图端 FIND_MAP 识别帧率（"MFPS:" 链路, 双端宏控制）
+ * @param fps 输出帧率 (无数据时不写入)
+ * @param age_ms 输出距上次上报的毫秒数 (无数据时不写入)
+ * @param report_count 输出累计收到的 MFPS 报文数 (无数据时不写入)
+ * @return 1 = 已收到过有效数据, 0 = 尚无数据 (出参已全部清零)
+ */
+uint8_t openmv_findmap_fps_get(float *fps, uint32_t *age_ms, uint32_t *report_count);
+#endif
 uint32_t openmv_abs_break_count_get(void);
 int8_t openmv_abs_break_last_reason_get(void);
 const char* openmv_abs_break_reason_label(int8_t code);
