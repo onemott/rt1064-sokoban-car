@@ -63,9 +63,9 @@ uint16 page_id[TOTAL_PAGES];
 static uint16 system_label_id[8];
 static uint16 encoder_label_id[12];  // 2026-08-11: page 13 (0=header 1-4=LF/RF/LB/RB 5=footer 6,9=段头 7-8,10-11=里程计速度/位置)
 #if OPENART_FINDMAP_FPS_ENABLED
-// Page14 找图帧率页: 0=标题 1=Find(MFPS找图) 2=Track(FPS循迹) 3=Find数据年龄
-//   4=Find累计报文数 5=提示
-#define FPS_MONITOR_LABEL_COUNT 6
+// Page14 帧率页 (紧凑卡片式布局): 0=标题条 1=Find 大数值(24号字)
+//   2=Find 附注(age+rpt 合并一行, 14号字) 3=Track 大数值(24号字) 4=提示(16号字)
+#define FPS_MONITOR_LABEL_COUNT 5
 static uint16 fps_monitor_label_id[FPS_MONITOR_LABEL_COUNT];
 #endif
 static uint16 pid_tuning_param_label_id[PID_TUNING_PARAM_LABEL_COUNT];
@@ -918,36 +918,39 @@ void init_page14_fps_monitor(void)
         return;
     }
 
-    fps_monitor_label_id[0] = ips200pro_label_create(0, 0, 240, 22);
-    ips200pro_label_printf(fps_monitor_label_id[0], "MAP Find/Track FPS");
+    // 标题条: 蓝底白字
+    fps_monitor_label_id[0] = ips200pro_label_create(0, 0, 240, 26);
+    ips200pro_label_printf(fps_monitor_label_id[0], "  MAP FPS Monitor");
     ips200pro_set_color(fps_monitor_label_id[0], COLOR_FOREGROUND, RGB565_WHITE);
     ips200pro_set_color(fps_monitor_label_id[0], COLOR_BACKGROUND, RGB565_BLUE);
 
-    fps_monitor_label_id[1] = ips200pro_label_create(0, 38, 240, 26);
-    ips200pro_label_printf(fps_monitor_label_id[1], "Find : --.-");
+    // Find 大数值 (24号字, 黄)
+    fps_monitor_label_id[1] = ips200pro_label_create(0, 34, 240, 36);
+    ips200pro_label_printf(fps_monitor_label_id[1], " Find  --.-");
     ips200pro_set_color(fps_monitor_label_id[1], COLOR_FOREGROUND, RGB565_YELLOW);
     ips200pro_set_color(fps_monitor_label_id[1], COLOR_BACKGROUND, COLOR_FOREGROUND);
+    ips200pro_set_font(fps_monitor_label_id[1], FONT_SIZE_24);
 
-    fps_monitor_label_id[2] = ips200pro_label_create(0, 68, 240, 26);
-    ips200pro_label_printf(fps_monitor_label_id[2], "Track: --.-");
-    ips200pro_set_color(fps_monitor_label_id[2], COLOR_FOREGROUND, RGB565_GREEN);
+    // Find 附注 (14号字, 灰): 数据年龄 + 累计报文数合并一行
+    fps_monitor_label_id[2] = ips200pro_label_create(4, 74, 236, 20);
+    ips200pro_label_printf(fps_monitor_label_id[2], "--- ms   rpt 0");
+    ips200pro_set_color(fps_monitor_label_id[2], COLOR_FOREGROUND, RGB565_GRAY);
     ips200pro_set_color(fps_monitor_label_id[2], COLOR_BACKGROUND, COLOR_FOREGROUND);
+    ips200pro_set_font(fps_monitor_label_id[2], FONT_SIZE_14);
 
-    fps_monitor_label_id[3] = ips200pro_label_create(0, 100, 240, 22);
-    ips200pro_label_printf(fps_monitor_label_id[3], "F age: --- ms");
-    ips200pro_set_color(fps_monitor_label_id[3], COLOR_FOREGROUND, RGB565_GRAY);
+    // Track 大数值 (24号字, 绿)
+    fps_monitor_label_id[3] = ips200pro_label_create(0, 102, 240, 36);
+    ips200pro_label_printf(fps_monitor_label_id[3], " Track --.-");
+    ips200pro_set_color(fps_monitor_label_id[3], COLOR_FOREGROUND, RGB565_GREEN);
     ips200pro_set_color(fps_monitor_label_id[3], COLOR_BACKGROUND, COLOR_FOREGROUND);
+    ips200pro_set_font(fps_monitor_label_id[3], FONT_SIZE_24);
 
-    fps_monitor_label_id[4] = ips200pro_label_create(0, 124, 240, 22);
-    ips200pro_label_printf(fps_monitor_label_id[4], "F rpt: 0");
-    ips200pro_set_color(fps_monitor_label_id[4], COLOR_FOREGROUND, RGB565_CYAN);
+    // 提示区 (16号字, 灰, 三行)
+    fps_monitor_label_id[4] = ips200pro_label_create(0, 146, 240, 62);
+    ips200pro_label_printf(fps_monitor_label_id[4],
+                           " Find = 找图识别帧率\n Track = 循迹全帧率\n --.- = 宏关/未发生");
+    ips200pro_set_color(fps_monitor_label_id[4], COLOR_FOREGROUND, RGB565_GRAY);
     ips200pro_set_color(fps_monitor_label_id[4], COLOR_BACKGROUND, COLOR_FOREGROUND);
-
-    fps_monitor_label_id[5] = ips200pro_label_create(0, 152, 240, 60);
-    ips200pro_label_printf(fps_monitor_label_id[5],
-                           "Find =找图识别帧率\nTrack=循迹全帧率\n--.- = 对端宏关");
-    ips200pro_set_color(fps_monitor_label_id[5], COLOR_FOREGROUND, RGB565_GRAY);
-    ips200pro_set_color(fps_monitor_label_id[5], COLOR_BACKGROUND, COLOR_FOREGROUND);
 }
 
 void update_page14_fps_monitor(void)
@@ -958,23 +961,21 @@ void update_page14_fps_monitor(void)
     float track_fps;
 
     if (openmv_findmap_fps_get(&fps, &age_ms, &report_count)) {
-        ips200pro_label_printf(fps_monitor_label_id[1], "Find : %5.1f", fps);
-        ips200pro_label_printf(fps_monitor_label_id[3], "F age: %lu ms",
-                               (unsigned long)age_ms);
-        ips200pro_label_printf(fps_monitor_label_id[4], "F rpt: %lu",
+        ips200pro_label_printf(fps_monitor_label_id[1], " Find  %5.1f", fps);
+        ips200pro_label_printf(fps_monitor_label_id[2], "%lu ms   rpt %lu",
+                               (unsigned long)age_ms,
                                (unsigned long)report_count);
     } else {
-        ips200pro_label_printf(fps_monitor_label_id[1], "Find : --.-");
-        ips200pro_label_printf(fps_monitor_label_id[3], "no data yet");
-        ips200pro_label_printf(fps_monitor_label_id[4], "F rpt: 0");
+        ips200pro_label_printf(fps_monitor_label_id[1], " Find  --.-");
+        ips200pro_label_printf(fps_monitor_label_id[2], "no data");
     }
 
     /* Track 行: 旧 FPS: 链路无 valid 标志, 0.0 = 从未收到 (clock.fps() 恒>0)。 */
     track_fps = openmv_map_fps_get();
     if (track_fps > 0.0f) {
-        ips200pro_label_printf(fps_monitor_label_id[2], "Track: %5.1f", track_fps);
+        ips200pro_label_printf(fps_monitor_label_id[3], " Track %5.1f", track_fps);
     } else {
-        ips200pro_label_printf(fps_monitor_label_id[2], "Track: --.-");
+        ips200pro_label_printf(fps_monitor_label_id[3], " Track --.-");
     }
 }
 #endif
