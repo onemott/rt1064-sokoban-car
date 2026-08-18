@@ -212,6 +212,28 @@ def total_vehicle_grid_distance(ai_lines: list[str]) -> int:
     return total
 
 
+def vehicle_direction_changes(ai_lines: list[str]) -> int:
+    changes = 0
+    previous_direction: tuple[int, int] | None = None
+    for line in ai_lines:
+        match = CAR_MOVE_RE.search(line)
+        if not match:
+            continue
+        start_row, start_col, end_row, end_col = map(int, match.groups())
+        delta_row = end_row - start_row
+        delta_col = end_col - start_col
+        direction = (
+            (delta_row > 0) - (delta_row < 0),
+            (delta_col > 0) - (delta_col < 0),
+        )
+        if direction == (0, 0):
+            continue
+        if previous_direction is not None and direction != previous_direction:
+            changes += 1
+        previous_direction = direction
+    return changes
+
+
 def vehicle_grid_distance_source(ai_lines: list[str]) -> str:
     return (
         "solver_plan_v2"
@@ -889,6 +911,8 @@ def main() -> int:
                 "abnormal_markers": abnormal_markers,
                 "car_box_overlap_count": count_car_box_overlaps(ai_lines),
                 "vehicle_grid_distance": total_vehicle_grid_distance(ai_lines)
+                if args.capture_ai else None,
+                "vehicle_direction_changes": vehicle_direction_changes(ai_lines)
                 if args.capture_ai else None,
                 "vehicle_grid_distance_source": vehicle_grid_distance_source(ai_lines)
                 if args.capture_ai else None,

@@ -1,4 +1,38 @@
 # Changelog
+## Classic 可执行路径转折优先与模式隔离 - 2026-08-19
+
+### Changed
+
+- Classic 普通箱最终可执行 A* 统一为车辆转折优先、车辆距离其次；open heap、
+  状态支配、目标选择和直线/L 形上界使用同一字典序。
+- 新增基于箱子到目标必经轴的严格剩余转折下界；cost-only 查询继续走原快速
+  距离搜索，只在最终物化 Action 路径时执行 turns-first 搜索。
+- Classic 与 Semantic/Bomb 的 `BoxRouteCost` 比较器分离，其他模式保持原距离
+  优先路径。串口汇总新增与生产语义一致的 `vehicle_direction_changes`。
+- 未修改箱体惩罚数值、搜索深度、候选合法性、控制逻辑、运动参数或统一执行器。
+
+### Performance And Verification
+
+- 最终固件固定顺序 18 张 Classic 完成 18/18：总转折 `879 -> 875`、总车辆
+  距离 `2255 -> 2224`；5 张正向、11 张中性、2 张小幅负向（map_36/map_37
+  各 `+1` 转，距离分别 `+2/+4`）。中性图中 10 张 canonical SHA 不变，
+  map_34 为同转折同距离的等价路线变化。总耗时 `73445 -> 73405 ms`，平均
+  `4078.1 ms`，最大 `map_33=11420 ms`。
+- 最终 11 张 Semantic canonical SHA 逐张与基线一致；既有 `map_n3` 不可达和
+  `map_t4` 空地图状态不变。完整逐图表见
+  `docs/实验日志/20260819/classic-executable-turns-first.md`。
+- 20/20 C++ host tests、motion S-curve C test、13 项无参数源码门禁通过；
+  ARMCLANG V6.24 全量构建 `Code=629332 RO-data=41348 RW-data=1632
+  ZI-data=14448868`，0 error / 0 warning，并已成功烧录。
+
+### Commit 前四项核对
+
+- [x] 决策块数值：只改变 Classic 路径字典序，未改原惩罚或物理量含义。
+- [x] helper 选档正确：未修改运动 profile、bucket 或 direction helper。
+- [x] global 残留：无新增跨求解可变状态，剩余转折下界逐节点计算。
+- [x] 流程/结构 5 路对称：Classic cost-only 与执行路径分工明确，Semantic/Bomb
+  维持原排序，统一执行器和控制链不变。
+
 ## Classic 代价搜索去路径物化与跨地图缓存中立化 - 2026-08-19
 
 ### Changed

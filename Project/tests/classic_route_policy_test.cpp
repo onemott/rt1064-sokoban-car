@@ -214,6 +214,21 @@ void test_vehicle_direction_index_covers_axis_and_diagonal_segments() {
            "a diagonal row reversal counts as a direction change");
 }
 
+void test_remaining_turn_lower_bound_uses_required_push_axes() {
+    expect(classic_min_remaining_box_turns(2, 2, 2, 5, -1) == 0,
+           "a first straight run needs no prior direction change");
+    expect(classic_min_remaining_box_turns(2, 2, 2, 5, 0) == 1,
+           "a prior row push must turn before a required column push");
+    expect(classic_min_remaining_box_turns(2, 2, 5, 5, -1) == 1,
+           "reaching both target axes requires at least one future turn");
+    expect(classic_min_remaining_box_turns(2, 2, 5, 5, 1) == 1,
+           "an aligned prior push leaves only the cross-axis turn");
+    expect(classic_min_remaining_box_turns(2, 2, 5, 5, 0) == 2,
+           "pushing opposite the required row direction must first reverse");
+    expect(classic_min_remaining_box_turns(5, 5, 5, 5, 3) == 0,
+           "a box already on target has no remaining turn lower bound");
+}
+
 void test_existing_exact_budget_bounds_general_horizon() {
     expect(classic_route_horizon_depth(8, 3) == 3,
            "large inputs use the existing exact-search depth budget");
@@ -647,6 +662,7 @@ int main() {
     test_route_quality_is_turns_then_distance_then_box_shape();
     test_completion_quality_uses_the_same_lexicographic_rule();
     test_vehicle_direction_index_covers_axis_and_diagonal_segments();
+    test_remaining_turn_lower_bound_uses_required_push_axes();
     test_existing_exact_budget_bounds_general_horizon();
     test_bounded_search_is_reserved_for_large_task_sets();
     test_bounded_search_widens_only_above_the_large_task_boundary();

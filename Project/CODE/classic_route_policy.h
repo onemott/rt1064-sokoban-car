@@ -366,6 +366,30 @@ inline int classic_vehicle_direction_index(int delta_row, int delta_col) {
     return (row_sign + 1) * 3 + (col_sign + 1);
 }
 
+inline int classic_min_remaining_box_turns(int box_row,
+                                           int box_col,
+                                           int target_row,
+                                           int target_col,
+                                           int last_push_dir) {
+    int required_dirs[2];
+    int required_count = 0;
+    if (box_row != target_row) {
+        required_dirs[required_count++] = box_row < target_row ? 1 : 0;
+    }
+    if (box_col != target_col) {
+        required_dirs[required_count++] = box_col < target_col ? 3 : 2;
+    }
+    if (required_count == 0) return 0;
+    if (required_count == 1) {
+        return last_push_dir >= 0 && last_push_dir != required_dirs[0] ? 1 : 0;
+    }
+    if (last_push_dir < 0 || last_push_dir == required_dirs[0] ||
+        last_push_dir == required_dirs[1]) {
+        return 1;
+    }
+    return 2;
+}
+
 /* A monotone three-segment rewrite may turn on an intermediate row/column,
  * but it must not cross the target coordinate and then reverse that axis.
  * Such an overshoot is a detour, not a monotone route. */

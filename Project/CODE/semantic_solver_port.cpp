@@ -5303,7 +5303,7 @@ struct StateNode {
 struct OpenEntry {
     int f;
     int16_t push_turns;
-    int16_t h;
+    int16_t turn_lower_bound;
     int node_idx;
 };
 
@@ -5658,6 +5658,10 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         !is_bomb_task && box_char != '*' &&
         use_vehicle_route_cost &&
         !s_subtask_reachability_only;
+    const bool classic_turns_first_route =
+        game_mode == GAME_MODE_CLASSIC && !is_bomb_task && box_char != '*' &&
+        use_vehicle_route_cost && !s_subtask_reachability_only &&
+        !classic_cost_only_search;
     int box_target_type = (game_mode == GAME_MODE_CLASSIC)
                         ? TARGET_ENTRY_ANY_TYPE
                         : TARGET_ENTRY_UNKNOWN_TYPE;
@@ -6846,6 +6850,13 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         return cost;
     };
 
+    auto executable_route_cost_is_better = [&](BoxRouteCost candidate,
+                                                BoxRouteCost incumbent) -> bool {
+        return game_mode == GAME_MODE_CLASSIC && !is_bomb_task
+            ? box_route_cost_turns_first_is_better(candidate, incumbent)
+            : box_route_cost_is_better(candidate, incumbent);
+    };
+
     auto build_direct_axis_candidate = [&](SubtaskResult* out) -> bool {
         if (!out || is_bomb_task) return false;
         if (start_pos == target_pos) return false;
@@ -7085,7 +7096,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     ? score_vehicle_turns(cand_b.path)
                     : count_action_push_turns(cand_b.path);
         const bool b_is_better = use_vehicle_route_cost
-            ? box_route_cost_is_better(executable_box_route_cost(cand_b.path),
+            ? executable_route_cost_is_better(executable_box_route_cost(cand_b.path),
                                        executable_box_route_cost(cand_a.path))
             : (score_b < score_a ||
                (score_b == score_a && turns_b < turns_a));
@@ -7099,6 +7110,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
     SubtaskResult direct_search_incumbent =
         {false, 0, -1, point(), SimpleVector<Action>(0), point()};
     int direct_search_vehicle_bound = CLASSIC_INF_COST;
+    int direct_search_turn_bound = CLASSIC_INF_COST;
     if (!s_subtask_reachability_only && !is_bomb_task &&
         s_enable_subtask_direct_l_rewrite && use_vehicle_route_cost) {
         SemanticPerfTimer direct_timer(SEMANTIC_PERF_SUBTASK_DIRECT);
@@ -7109,6 +7121,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         }
         if (direct_search_incumbent.success) {
             direct_search_vehicle_bound = score_vehicle_grid_distance(
+                direct_search_incumbent.path);
+            direct_search_turn_bound = score_vehicle_turns(
                 direct_search_incumbent.path);
             direct_timer.add_work(
                 (uint32_t)direct_search_incumbent.path.size);
@@ -7216,10 +7230,33 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
 
     auto open_less = [&](const OpenEntry& a, const OpenEntry& b)
         __attribute__((always_inline)) -> bool {
+        if (classic_turns_first_route &&
+            a.turn_lower_bound != b.turn_lower_bound) {
+            return a.turn_lower_bound < b.turn_lower_bound;
+        }
         if (a.f != b.f) return a.f < b.f;
-        if (a.push_turns != b.push_turns) return a.push_turns < b.push_turns;
-        if (a.h != b.h) return a.h < b.h;
+        if (!classic_turns_first_route && a.push_turns != b.push_turns) {
+            return a.push_turns < b.push_turns;
+        }
+        const int a_h = node_pool[a.node_idx].h;
+        const int b_h = node_pool[b.node_idx].h;
+        if (a_h != b_h) return a_h < b_h;
         return a.node_idx < b.node_idx;
+    };
+
+    auto route_cost_better = [&](int candidate_g,
+                                 int candidate_turns,
+                                 int incumbent_g,
+                                 int incumbent_turns)
+        __attribute__((always_inline)) -> bool {
+        if (classic_turns_first_route) {
+            if (candidate_turns != incumbent_turns) {
+                return candidate_turns < incumbent_turns;
+            }
+            return candidate_g < incumbent_g;
+        }
+        if (candidate_g != incumbent_g) return candidate_g < incumbent_g;
+        return candidate_turns < incumbent_turns;
     };
     auto open_swap = [&](int a, int b) __attribute__((always_inline)) {
         OpenEntry tmp = open_list[a];
@@ -7268,7 +7305,11 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                                    initial_h,
                                    box_pos, player, -1, 0,
                                    0, -1, 0, 0};
-    open_push({initial_h, 0, (int16_t)initial_h, 0});
+    const int initial_turn_lower_bound = classic_turns_first_route
+        ? classic_min_remaining_box_turns(
+              box_pos.x, box_pos.y, target_pos.x, target_pos.y, -1)
+        : 0;
+    open_push({initial_h, 0, (int16_t)initial_turn_lower_bound, 0});
 
     int best_goal_idx = -1;
     int best_goal_g = CLASSIC_INF_COST;
@@ -7574,7 +7615,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                            ? *incumbent_route_cost
                            : BoxRouteCost{0, incumbent_score,
                                           incumbent_turns, 0});
-                candidate_is_better = box_route_cost_is_better(
+                candidate_is_better = executable_route_cost_is_better(
                     executable_box_route_cost(cand.path), reference_cost);
             } else {
                 candidate_is_better =
@@ -7702,7 +7743,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             const BoxRouteCost incumbent_cost = original_route_cost
                 ? *original_route_cost
                 : executable_box_route_cost(original.path);
-            if (!box_route_cost_is_better(
+            if (!executable_route_cost_is_better(
                     executable_box_route_cost(candidate.path),
                     incumbent_cost)) {
                 return false;
@@ -7756,7 +7797,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             if (direct_search_incumbent.success) {
                 const BoxRouteCost direct_cost =
                     executable_box_route_cost(direct_search_incumbent.path);
-                if (box_route_cost_is_better(direct_cost, best_cost)) {
+                if (executable_route_cost_is_better(direct_cost, best_cost)) {
                     best_cost = direct_cost;
                     best_path = direct_search_incumbent;
                 }
@@ -7818,7 +7859,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                                 new_dirs, new_lens, 3, &rewritten)) {
                             const BoxRouteCost rewritten_cost =
                                 executable_box_route_cost(rewritten.path);
-                            rewritten_ok = box_route_cost_is_better(
+                            rewritten_ok = executable_route_cost_is_better(
                                 rewritten_cost, best_cost);
                         }
                     }
@@ -7886,7 +7927,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                                  ? direct_route_cost.direction_changes
                                  : count_action_push_turns(direct_axis.path);
                 const bool direct_is_better = use_vehicle_route_cost
-                    ? box_route_cost_is_better(
+                    ? executable_route_cost_is_better(
                         direct_route_cost,
                         result_route_cost)
                     : (direct_score < result_score ||
@@ -7922,7 +7963,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                                  ? direct_route_cost.direction_changes
                                  : count_action_push_turns(direct_l.path);
                 const bool direct_is_better = use_vehicle_route_cost
-                    ? box_route_cost_is_better(
+                    ? executable_route_cost_is_better(
                         direct_route_cost,
                         result_route_cost)
                     : (direct_score < result_score ||
@@ -7962,7 +8003,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                                    ? monotone_route_cost.direction_changes
                                    : count_action_push_turns(monotone3.path);
                 const bool monotone_is_better = use_vehicle_route_cost
-                    ? box_route_cost_is_better(
+                    ? executable_route_cost_is_better(
                         monotone_route_cost,
                         result_route_cost)
                     : (monotone_score < result_score ||
@@ -8094,21 +8135,28 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                            ? ((int)state_visit.best_push_dir - 1)
                            : -2;
         if (state_best_dir == curr.last_push_dir &&
-            (curr.g > state_best_g ||
-             (curr.g == state_best_g && curr.push_turns > state_best_turns))) {
+            route_cost_better(state_best_g, state_best_turns,
+                              curr.g, curr.push_turns)) {
             continue;
         }
 
-        if (best_goal_idx >= 0 &&
-            (curr.f > best_goal_g ||
-             (curr.f == best_goal_g && curr.push_turns >= best_goal_turns))) {
-            return make_subtask_success(best_goal_idx);
+        if (best_goal_idx >= 0) {
+            const bool goal_bound_exhausted = classic_turns_first_route
+                ? (current_open.turn_lower_bound > best_goal_turns ||
+                   (current_open.turn_lower_bound == best_goal_turns &&
+                    curr.f >= best_goal_g))
+                : (curr.f > best_goal_g ||
+                   (curr.f == best_goal_g &&
+                    curr.push_turns >= best_goal_turns));
+            if (goal_bound_exhausted) {
+                return make_subtask_success(best_goal_idx);
+            }
         }
         
         // Check Goal
         if (curr.b_pos == target_pos) {
-            if (curr.g < best_goal_g ||
-                (curr.g == best_goal_g && curr.push_turns < best_goal_turns)) {
+            if (route_cost_better(curr.g, curr.push_turns,
+                                  best_goal_g, best_goal_turns)) {
                 best_goal_idx = curr_idx;
                 best_goal_g = curr.g;
                 best_goal_turns = curr.push_turns;
@@ -8449,15 +8497,26 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     min_next_turns +=
                         (curr.last_push_dir >= 0 && curr.last_push_dir != i) ? 1 : 0;
                 }
+                const int min_next_turn_lower_bound = min_next_turns +
+                    (classic_turns_first_route
+                        ? classic_min_remaining_box_turns(
+                              next_box.x, next_box.y,
+                              target_pos.x, target_pos.y, i)
+                        : 0);
                 if (prev_dir == i &&
-                    (min_next_g > prev_g ||
-                     (min_next_g == prev_g && min_next_turns >= prev_turns))) {
+                    !route_cost_better(min_next_g, min_next_turns,
+                                       prev_g, prev_turns)) {
                 } else {
                 const int min_next_f = min_next_g + GOAL_H(next_box);
-                if (subtask_direct_bound_exhausted(
-                        min_next_f,
+                if (subtask_turns_first_bound_exhausted(
+                        min_next_turn_lower_bound, min_next_f,
+                        direct_search_turn_bound,
                         direct_search_vehicle_bound,
-                        use_vehicle_route_cost)) {
+                        classic_turns_first_route) ||
+                    subtask_direct_bound_exhausted(
+                        min_next_f, direct_search_vehicle_bound,
+                        use_vehicle_route_cost &&
+                            !classic_turns_first_route)) {
                     continue;
                 }
                 SemanticPerfTimer path_timer(
@@ -8551,8 +8610,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     next_visit->best_push_dir = (uint8_t)(i + 1);
                     int next_idx = node_pool_size;
                     node_pool[node_pool_size++] = next_node;
-                    open_push({next_node.f, 0,
-                               (int16_t)next_node.h, next_idx});
+                    open_push({next_node.f, 0, 0, next_idx});
                     continue;
                 }
                 // 闁哄牆顦伴弲銉╁箳閵娧屽敻
@@ -8649,18 +8707,30 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                             BOX_ROUTE_REVERSE_PENALTY);
                 }
                 if (prev_dir == i &&
-                    (next_node.g > prev_g ||
-                     (next_node.g == prev_g && next_node.push_turns >= prev_turns))) {
+                    !route_cost_better(next_node.g, next_node.push_turns,
+                                       prev_g, prev_turns)) {
                     continue;
                 }
 
                 next_node.h = GOAL_H(next_box) *
                               (use_vehicle_route_cost ? 1 : PLAN_COST_PUSH_STEP);
                 next_node.f = next_node.g + next_node.h;
-                if (subtask_direct_bound_exhausted(
-                        next_node.f,
+                const int next_turn_lower_bound = next_node.push_turns +
+                    (classic_turns_first_route
+                        ? classic_min_remaining_box_turns(
+                              next_box.x, next_box.y,
+                              target_pos.x, target_pos.y,
+                              next_node.last_push_dir)
+                        : 0);
+                if (subtask_turns_first_bound_exhausted(
+                        next_turn_lower_bound, next_node.f,
+                        direct_search_turn_bound,
                         direct_search_vehicle_bound,
-                        use_vehicle_route_cost)) {
+                        classic_turns_first_route) ||
+                    subtask_direct_bound_exhausted(
+                        next_node.f, direct_search_vehicle_bound,
+                        use_vehicle_route_cost &&
+                            !classic_turns_first_route)) {
                     continue;
                 }
                 next_node.parent = curr_idx;
@@ -8722,7 +8792,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 int next_idx = node_pool_size;
                 node_pool[node_pool_size++] = next_node;
                 open_push({next_node.f, next_node.push_turns,
-                           (int16_t)next_node.h, next_idx});
+                           (int16_t)next_turn_lower_bound, next_idx});
             }
         }
     }
