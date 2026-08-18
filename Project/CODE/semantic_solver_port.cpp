@@ -68,6 +68,9 @@ extern "C" {
 #include "My_all_headfile.h" // Replaces common.h, rtthread.h etc.
 #include "maps.h" // Pre-defined maps
 #include "WIFI_SPI.h"
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+#include "visual_guide_odom_abs_mismatch_policy.h"
+#endif
 
 extern "C" void wifi_spi_send_map(const char* map_data);
 
@@ -20641,6 +20644,10 @@ bool SemanticSolver::execute_plan_step_by_step(
             /* The shared helper owns both bucket and four-way direction
              * selection. Passing the full segment delta is required for a
              * diagonal segment; axis-only plans retain the same input sign. */
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+            unsigned int odom_abs_mismatch_retries = 0u;
+            for (;;) {
+#endif
             motion_set_segment_profile(dx, dy,
                 !control_run_push_class
                     ? VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE
@@ -20696,11 +20703,19 @@ bool SemanticSolver::execute_plan_step_by_step(
                     move_clear_segment_preview();
                     return false;
                 }
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+                break;
+#endif
             } else {
                 MoveResult move_result;
                 if (!ODOM_ONLY_MOTION_ENABLED) {
                     float vis_target_row = (float)(target_pos.x + 1);
                     float vis_target_col = (float)(target_pos.y + 1);
+                    action_sync_offset_x = 0.0f;
+                    action_sync_offset_y = 0.0f;
+                    push_target_margin_executed = false;
+                    move_reposition_executed = false;
+                    final_offset_executed = false;
                     if (push_target_margin_applied) {
                         vis_target_row += push_target_row_offset_grid;
                         vis_target_col += push_target_col_offset_grid;
@@ -20738,6 +20753,31 @@ bool SemanticSolver::execute_plan_step_by_step(
                         move_clear_segment_preview();
                         return false;
                     }
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+                    if (move_result == MOVE_RESULT_VISUAL_ODOM_ABS_MISMATCH) {
+                        if (!visual_guide_odom_abs_mismatch_should_retry(
+                                odom_abs_mismatch_retries,
+                                VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_RETRIES)) {
+                            solver_log("Move failed: %s target=(%d,%d) path=%s",
+                                       move_result_name(move_result),
+                                       target_pos.x + 1, target_pos.y + 1, move_str);
+                            set_move_failure_status(last_action_status,
+                                                    sizeof(last_action_status),
+                                                    move_result);
+                            g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
+                            g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
+                            move_clear_segment_preview();
+                            return false;
+                        }
+                        odom_abs_mismatch_retries++;
+                        SDBG_LOG("[VIS_GUIDE] odom-abs mismatch retreated, retry %u/%u from=(%d,%d) to=(%d,%d)\n",
+                                 odom_abs_mismatch_retries,
+                                 (unsigned int)VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_RETRIES,
+                                 player.x + 1, player.y + 1,
+                                 target_pos.x + 1, target_pos.y + 1);
+                        continue;
+                    }
+#endif
                 } else {
                     move_result = move_by_string(move_str);
                 }
@@ -20754,6 +20794,10 @@ bool SemanticSolver::execute_plan_step_by_step(
                     return false;
                 }
             }
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+            break;
+            }
+#endif
             motion_succeeded = true;
             } // end if (!dry_run)
 
@@ -21632,7 +21676,8 @@ static bool run_return_recheck_loop(const ReturnTargetSelection& return_target)
                 move_ret == MOVE_RESULT_VISUAL_GUIDE_TIMEOUT ||
                 move_ret == MOVE_RESULT_VISUAL_SEGMENT_LIMIT ||
                 move_ret == MOVE_RESULT_VISUAL_SEGMENT_STALE_ABS ||
-                move_ret == MOVE_RESULT_VISUAL_SEGMENT_DENIED) {
+                move_ret == MOVE_RESULT_VISUAL_SEGMENT_DENIED ||
+                move_ret == MOVE_RESULT_VISUAL_ODOM_ABS_MISMATCH) {
                 SDBG_LOG("[P3-RETURN-RECHECK] compensation failed result=%s\n",
                            move_result_name(move_ret));
                 ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "鏉╂棁鍩呯悰銉ヤ缉婢惰精瑙?%s", move_result_name(move_ret));

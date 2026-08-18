@@ -1,4 +1,19 @@
 # Changelog
+## 段后里程计 vs ABS 偏差回退并重走 - 2026-08-18
+
+### Added
+
+- 结构性编译开关 `VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED`（真源
+  `project_compile_switches.h`，默认 1）：每段视觉引导物理移动结束后，先等
+  新序号 ABS 连续 `VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_FRAMES`（默认 2）帧相对
+  本簇首帧几乎不变（单轴差 <= `VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_MAX_GRID`，
+  默认 0.10 格），再用该稳定 ABS 与观察器位姿比欧氏格距。超过
+  `VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_GRID`（默认 1.50 格）则按本段里程计起点原路
+  回退，返回 `MOVE_RESULT_VISUAL_ODOM_ABS_MISMATCH`。求解器不提交玩家/箱子状态，
+  在同一段上最多重试 `VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_RETRIES`（默认 2）次；
+  重试前强制走既有段前 ABS 停稳 + `pose_observer_reset`。关宏后新增分支从编译
+  边界剔除。策略判定在 `visual_guide_odom_abs_mismatch_policy.h`。
+
 ## 边移边转单格强制顺序执行开关 - 2026-08-18
 
 ### Added

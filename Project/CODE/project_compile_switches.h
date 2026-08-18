@@ -345,6 +345,57 @@
 #error "VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED 只支持 0 或 1。"
 #endif
 
+/* 视觉引导物理段结束后的里程计 vs ABS 偏差回退。
+ *   0 = 关闭：不编译段后偏差核对、回退腿和求解器重试，行为与现状一致。
+ *   1 = 开启：每段视觉引导物理移动结束后，先等新序号 ABS 连续
+ *       VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_FRAMES 帧相对本簇首帧几乎不变
+ *       （单轴差 <= VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_MAX_GRID），再用该稳定
+ *       ABS 与观察器位姿比欧氏格距；超过 VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_GRID
+ *       则拒绝推进求解器状态，按本段起点沿里程计原路回退，再走既有段前 ABS
+ *       停稳 + pose_observer_reset 重锚后重试同一段。等不到稳定 ABS、回退失败
+ *       或重试耗尽：前者接受里程计到位，后两者按既有 Move failed 中止。
+ *       不改规划搜索、运动参数或段前锚定语义。
+ *  这是结构性执行路径开关，不改变运动参数/系数。 */
+#ifdef VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+#error "VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED  (1)
+
+#if (VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED != 0) && \
+    (VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED != 1)
+#error "VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED 只支持 0 或 1。"
+#endif
+
+#ifdef VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_RETRIES
+#error "VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_RETRIES 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_RETRIES  (2u)
+
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED && \
+    (VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_RETRIES < 1u)
+#error "VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_RETRIES 开启时必须至少为 1。"
+#endif
+
+#ifdef VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_GRID
+#error "VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_GRID 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_GRID  (1.50f)
+
+#ifdef VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_FRAMES
+#error "VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_FRAMES 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_FRAMES  (2u)
+
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED && \
+    (VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_FRAMES < 1u)
+#error "VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_FRAMES 开启时必须至少为 1。"
+#endif
+
+#ifdef VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_MAX_GRID
+#error "VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_MAX_GRID 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_MAX_GRID  (0.10f)
+
 /* 段入口 odom→ABS 补偿融合总开关 (2026-08-16)。
  *   0 = 关闭：段入口保持现有行为 —— 直接 pose_observer_reset(abs) 把 odom 锚定到
  *       当前 ABS（视觉位姿直接覆盖里程计位姿，不做物理补偿）。

@@ -11,6 +11,9 @@
     VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
 #include "visual_guide_diagonal_recheck_policy.h"
 #endif
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+#include "visual_guide_odom_abs_mismatch_policy.h"
+#endif
 #if BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
 #include <float.h>
 #endif
@@ -681,6 +684,9 @@ static VisualGuideOdomRecheckPolicy s_visual_guide_odom_recheck_policy = {0};
     VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
 static VisualGuideDiagonalRecheckPolicy s_visual_guide_diagonal_recheck_policy = {0};
 #endif
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+static uint8_t s_visual_guide_force_premove_abs_after_mismatch = 0u;
+#endif
 volatile bool g_is_calibrating = false;
 
 typedef struct {
@@ -775,6 +781,8 @@ const char* move_result_name(MoveResult result)
         return "VIS_SEG_FORCE_PASS";
     case MOVE_RESULT_VISUAL_DEGRADED_PASS:
         return "VIS_DEGRADED_PASS";
+    case MOVE_RESULT_VISUAL_ODOM_ABS_MISMATCH:
+        return "VIS_ODOM_ABS_MISMATCH";
     default:
         return "UNKNOWN";
     }
@@ -797,6 +805,9 @@ void motion_cancel_clear(void)
     !VIS_GUIDE_POSTCHECK_ENABLED && \
     VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
     visual_guide_diagonal_recheck_reset(&s_visual_guide_diagonal_recheck_policy);
+#endif
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+    s_visual_guide_force_premove_abs_after_mismatch = 0u;
 #endif
 }
 
@@ -4096,6 +4107,138 @@ void motion_move_rotate_end_compensation(void)
 }
 #endif
 
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+static uint8_t visual_guide_read_fresh_abs(OpenmvAbsDebugSnapshot *snap)
+{
+    uint32_t now;
+
+    if (!snap) {
+        return 0u;
+    }
+    now = rt_tick_get();
+    if (!openmv_abs_debug_snapshot_read(snap) ||
+        !snap->valid || !snap->parse_ok ||
+        now < snap->tick_ms ||
+        (now - snap->tick_ms) > ABS_FRESHNESS_MAX_MS) {
+        return 0u;
+    }
+    return 1u;
+}
+
+static uint8_t visual_guide_wait_post_move_stable_abs(uint32_t min_seq,
+                                                     OpenmvAbsDebugSnapshot *out_snap)
+{
+    uint32_t wait_start = rt_tick_get();
+    uint32_t last_seq = min_seq;
+    VisualGuideOdomAbsSettleState settle;
+
+    if (!out_snap) {
+        return 0u;
+    }
+    visual_guide_odom_abs_settle_reset(&settle);
+    while (1) {
+        OpenmvAbsDebugSnapshot snap;
+        uint32_t now = rt_tick_get();
+
+        if (visual_guide_read_fresh_abs(&snap) && snap.seq > last_seq) {
+            last_seq = snap.seq;
+            if (visual_guide_odom_abs_settle_record(
+                    &settle,
+                    snap.abs_row,
+                    snap.abs_col,
+                    VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_MAX_GRID,
+                    VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_FRAMES)) {
+                *out_snap = snap;
+                out_snap->abs_row = settle.cluster_row;
+                out_snap->abs_col = settle.cluster_col;
+                return 1u;
+            }
+        }
+        if ((now - wait_start) >= VIS_GUIDE_POSTCHECK_HARD_TIMEOUT_MS) {
+            return 0u;
+        }
+        rt_thread_mdelay(VIS_GUIDE_PREMOVE_ABS_SETTLE_POLL_MS);
+    }
+}
+
+static MoveResult visual_guide_review_odom_abs_and_retreat(
+    float start_x_cm,
+    float start_y_cm,
+    uint32_t abs_seq_before_move,
+    int current_segment_index)
+{
+    OpenmvAbsDebugSnapshot snap;
+    const ObserverPose *pose;
+    float retreat_x_cm = start_x_cm;
+    float retreat_y_cm = start_y_cm;
+    MoveResult retreat_result;
+
+    if (!visual_guide_wait_post_move_stable_abs(abs_seq_before_move, &snap)) {
+        LOG_I("[VIS_GUIDE] seg%d odom-abs review: no stable ABS, accept odom\n",
+              current_segment_index);
+        return MOVE_RESULT_REACHED;
+    }
+
+    pose = motion_pose_get();
+    if (!pose || !pose->valid) {
+        LOG_I("[VIS_GUIDE] seg%d odom-abs review: observer invalid\n",
+              current_segment_index);
+        return MOVE_RESULT_ABORTED;
+    }
+
+    {
+        const float odom_row = pose->y_cm / GRID_Y_UNIT;
+        const float odom_col = pose->x_cm / GRID_X_UNIT;
+
+        if (!visual_guide_odom_abs_mismatch_exceeds(
+                odom_row, odom_col, snap.abs_row, snap.abs_col,
+                VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_GRID)) {
+            return MOVE_RESULT_REACHED;
+        }
+
+        LOG_I("[VIS_GUIDE] seg%d odom-abs mismatch odom=(%.2f,%.2f) abs=(%.2f,%.2f)\n",
+              current_segment_index,
+              (double)odom_row, (double)odom_col,
+              (double)snap.abs_row, (double)snap.abs_col);
+#if VIS_GUIDE_ODOM_RECHECK_LIMIT_ENABLED && \
+    !VIS_GUIDE_POSTCHECK_ENABLED && \
+    VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+        visual_guide_odom_recheck_reset(&s_visual_guide_odom_recheck_policy);
+#endif
+#if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED && \
+    !VIS_GUIDE_POSTCHECK_ENABLED && \
+    VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
+        visual_guide_diagonal_recheck_reset(&s_visual_guide_diagonal_recheck_policy);
+#endif
+    }
+
+    visual_guide_odom_abs_mismatch_retreat_target_cm(
+        start_x_cm, start_y_cm, &retreat_x_cm, &retreat_y_cm);
+    {
+        const ObserverPose *now_pose = motion_pose_get();
+        if (now_pose && now_pose->valid) {
+            const float dx_cm = retreat_x_cm - now_pose->x_cm;
+            const float dy_cm = retreat_y_cm - now_pose->y_cm;
+            const int grid_dx = (dy_cm > 0.001f) ? 1 : ((dy_cm < -0.001f) ? -1 : 0);
+            const int grid_dy = (dx_cm > 0.001f) ? 1 : ((dx_cm < -0.001f) ? -1 : 0);
+            motion_set_segment_profile(grid_dx, grid_dy,
+                                       VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE);
+        }
+    }
+    retreat_result = move_to_position_continuous(retreat_x_cm, retreat_y_cm);
+    if (retreat_result != MOVE_RESULT_REACHED) {
+        LOG_I("[VIS_GUIDE] seg%d odom-abs retreat failed %s\n",
+              current_segment_index, move_result_name(retreat_result));
+        return retreat_result;
+    }
+
+    s_visual_guide_force_premove_abs_after_mismatch = 1u;
+    LOG_I("[VIS_GUIDE] seg%d odom-abs retreated to start, retry after ABS re-anchor\n",
+          current_segment_index);
+    return MOVE_RESULT_VISUAL_ODOM_ABS_MISMATCH;
+}
+#endif
+
 MoveResult move_to_grid_visual_guided_float(float target_row_1based, float target_col_1based)
 {
     const float tgt_row_f = (float)target_row_1based;
@@ -4120,6 +4263,12 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
     float initial_abs_col = 0.0f;
     uint8_t axis_lock_enabled = 0u;
     uint8_t lock_is_horizontal = 0u;
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+    float physical_start_x_cm = 0.0f;
+    float physical_start_y_cm = 0.0f;
+    uint8_t physical_start_valid = 0u;
+    uint32_t abs_seq_before_move = 0u;
+#endif
     #define VIS_GUIDE_DATA_RETRY_MAX  (20)
 
     if (target_row_1based <= 0.0f || target_col_1based <= 0.0f ||
@@ -4244,6 +4393,14 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
     }
     g_move_rotate_start_anchor_pending = 0u;
 #endif
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+    if (allow_corner_odom_bypass && s_visual_guide_force_premove_abs_after_mismatch) {
+        allow_corner_odom_bypass = 0u;
+        LOG_I("[VIS_GUIDE] seg%d force premove ABS after odom-abs retreat\n",
+              current_segment_index);
+    }
+    s_visual_guide_force_premove_abs_after_mismatch = 0u;
+#endif
     if (allow_corner_odom_bypass) {
         /* 连续单格换向 run 链的后续 run（solver 已保证这是链内续段，链入口走
          * 正常判稳+ABS 锚定路径建立基准）。
@@ -4270,6 +4427,19 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             float odom_step_cm_y = GRID_Y_UNIT * odom_scale;
             odom_target_x = odom_pose->x_cm + odom_diff_col * odom_step_cm_x;
             odom_target_y = odom_pose->y_cm + odom_diff_row * odom_step_cm_y;
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+            {
+                OpenmvAbsDebugSnapshot pre_odom_snap;
+
+                physical_start_x_cm = odom_pose->x_cm;
+                physical_start_y_cm = odom_pose->y_cm;
+                physical_start_valid = 1u;
+                abs_seq_before_move = 0u;
+                if (visual_guide_read_fresh_abs(&pre_odom_snap)) {
+                    abs_seq_before_move = pre_odom_snap.seq;
+                }
+            }
+#endif
 
             odom_seg_result = move_to_position_continuous(odom_target_x, odom_target_y);
             if (odom_seg_result != MOVE_RESULT_REACHED) {
@@ -4301,6 +4471,20 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
             visual_guide_action_reset_locked();
             visual_guide_debug_clear_status_locked();
             rt_hw_interrupt_enable(level);
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+            if (physical_start_valid) {
+                MoveResult mismatch_result =
+                    visual_guide_review_odom_abs_and_retreat(
+                        physical_start_x_cm,
+                        physical_start_y_cm,
+                        abs_seq_before_move,
+                        current_segment_index);
+                if (mismatch_result != MOVE_RESULT_REACHED) {
+                    s_last_move_result = mismatch_result;
+                    return mismatch_result;
+                }
+            }
+#endif
             s_last_move_result = MOVE_RESULT_REACHED;
             LOG_I("[VIS_GUIDE] seg%d corner-turn pure-odom move reached\n",
                        current_segment_index);
@@ -4837,6 +5021,22 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                            current_segment_index, abs_x_buf, abs_y_buf, scale_buf,
                            tgt_x_buf, tgt_y_buf, delta_x_buf, delta_y_buf);
             }
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+            {
+                const ObserverPose *start_pose = motion_pose_get();
+                OpenmvAbsDebugSnapshot pre_seg_snap;
+
+                if (start_pose && start_pose->valid) {
+                    physical_start_x_cm = start_pose->x_cm;
+                    physical_start_y_cm = start_pose->y_cm;
+                    physical_start_valid = 1u;
+                }
+                abs_seq_before_move = snap.seq;
+                if (visual_guide_read_fresh_abs(&pre_seg_snap)) {
+                    abs_seq_before_move = pre_seg_snap.seq;
+                }
+            }
+#endif
 
             seg_result = move_to_position_internal(
                 seg_target_x, seg_target_y,
@@ -4864,6 +5064,24 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                 visual_guide_diagonal_recheck_record_segment(
                     &s_visual_guide_diagonal_recheck_policy);
                 rt_hw_interrupt_enable(level);
+            }
+#endif
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+            if (physical_start_valid) {
+                MoveResult mismatch_result =
+                    visual_guide_review_odom_abs_and_retreat(
+                        physical_start_x_cm,
+                        physical_start_y_cm,
+                        abs_seq_before_move,
+                        current_segment_index);
+                if (mismatch_result != MOVE_RESULT_REACHED) {
+                    rt_base_t level = rt_hw_interrupt_disable();
+                    visual_guide_action_reset_locked();
+                    visual_guide_debug_clear_status_locked();
+                    rt_hw_interrupt_enable(level);
+                    s_last_move_result = mismatch_result;
+                    return mismatch_result;
+                }
             }
 #endif
         }
