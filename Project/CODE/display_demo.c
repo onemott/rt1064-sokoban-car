@@ -1013,7 +1013,13 @@ void ips200pro_demo_init(void)
         //   } else if (current_page < 0 || current_page >= TOTAL_PAGES) {
         //       current_page = 0;
         //   }
+#if OPENART_FINDMAP_FPS_ENABLED
+        // 2026-08-18 用户指示: 找图帧率宏开启时, 开机自动切到帧率页 (14) 显示;
+        // 宏关闭时维持编码器监控页默认。运行期仍可 display_page_switch 翻页。
+        current_page = FPS_MONITOR_PAGE_INDEX;
+#else
         current_page = ENCODER_MONITOR_PAGE_INDEX;
+#endif
     }
     ips200pro_page_switch(page_id[current_page], PAGE_ANIM_OFF);
 #endif

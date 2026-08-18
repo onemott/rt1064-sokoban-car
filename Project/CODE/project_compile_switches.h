@@ -877,11 +877,13 @@
  *   1 = serial_uart.c 编入 UART8 "MFPS:<fps>" 解析分支 (OpenART 地图端找图阶段
  *       完整识别管线的吞吐帧率——角点可用即计数, 缓存/锁定/自动检测三种来源
  *       均算, 与正式使用 PREFER_CACHED_MAP_CORNERS=True 保持一致),
- *       display_demo.c 编入 IPS200PRO 帧率监控页
- *       (逻辑页 14; 物理页已满 MAX_ID_PAGE=10, 与编码器监控页共用宿主物理页,
- *       label 显隐互斥切换, 参照报警详情页复用宿主页先例)。
+ *       display_demo.c 编入 IPS200PRO 帧率监控页 (逻辑页 14, **独立物理页**——
+ *       同日删除 11 个逐飞 demo 遗留页 page2-12 腾出配额, 不与编码器监控页
+ *       共用宿主页), 且**开机默认页自动切到帧率页**显示 (运行期仍可
+ *       display_page_switch 手动翻页)。
  *   0 = 解析分支/页/label 全部编译剔除, 零 RAM 零运行开销; UART8 收到
- *       "MFPS:" 行落入未知行静默忽略 (与现状行为一致)。
+ *       "MFPS:" 行落入未知行静默忽略 (与现状行为一致); 开机默认页维持
+ *       编码器监控页 (13)。
  * 需与 OpenART 端 openartplus_map/main.py 的 ENABLE_FINDMAP_FPS_UART 同时
  * 开启才有数据; 单端开启时另一端零行为差异。真源在本头文件, 不允许覆盖。 */
 #ifdef OPENART_FINDMAP_FPS_ENABLED
