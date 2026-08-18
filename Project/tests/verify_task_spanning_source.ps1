@@ -17,6 +17,13 @@ if ($source -match 'next_act\.box_char\s*!=\s*act\.box_char') {
 if ($source -notmatch 'optimizePathNodes\([^\)]*protected_points') {
     $failures.Add('path compression has no protected-waypoint input')
 }
+if ($source -notmatch
+    'execute_plan_step_by_step\s*\([^\)]*observation_boundary' -or
+    $source -notmatch 'task_span_observation_boundary_matches' -or
+    $source -match
+        'for\s*\(int\s+b\s*=\s*0;\s*b\s*<\s*box_count;[\s\S]{0,900}append_protected_point\(observe\)') {
+    $failures.Add('Semantic execution protects ambient neighbors instead of only the actual observation endpoint')
+}
 if ($source -notmatch 'reshape_move_runs_to_low_turns[\s\S]*is_protected_execution_point') {
     $failures.Add('low-turn rewrite is not split by protected waypoints')
 }
@@ -25,8 +32,9 @@ if ($source -notmatch 'SimpleVector<point>\s+control_stop_points' -or
     $source -notmatch 'is_control_execution_boundary\s*\(last_target\)') {
     $failures.Add('motor runs are not separated from path-only protected waypoints')
 }
-if ($source -notmatch 'task_span_should_emit_control_frame\s*\(is_straight_run_end,\s*\n?\s*logical_task_boundary\)') {
-    $failures.Add('logical task boundaries are not retained in replay/path captures')
+if ($source -notmatch 'later_state_change_in_run' -or
+    $source -notmatch 'task_span_should_emit_control_frame\s*\(is_straight_run_end,\s*\n?\s*logical_task_boundary,\s*\n?\s*later_state_change_in_run\)') {
+    $failures.Add('replay merging does not distinguish a MOVE-only tail from later object changes')
 }
 if ($source -match 'bool\s+pushed_again\s*=' -or
     $source -match 'if\s*\(!pushed_again\)\s*sim_box_active') {
@@ -72,6 +80,20 @@ if ($source -notmatch 'task_span_successor_strategy\s*\(') {
 if ($source -notmatch 'classic_pairing_rank_better\s*\(' -or
     $source -notmatch 'score_classic_pairing_work\s*\(') {
     $failures.Add('Classic general successor still ranks pairing by current-player approach alone')
+}
+if ($source -notmatch 'classic_hungarian\s*\(pairing_cost' -or
+    $source -notmatch 'classic_sequence_rank_better\s*\(') {
+    $failures.Add('Classic general successor does not separate pairing from task order')
+}
+if ($source -notmatch 'pairing_vehicle_distance\[' -or
+    $source -notmatch 'sequence_box_slot' -or
+    $source -notmatch 'evaluate_successor\(next_box_idx') {
+    $failures.Add('Classic general successor repeats route search while ordering assigned pairs')
+}
+if ($source -notmatch 'forced_pairing_cost' -or
+    $source -notmatch 'forced_finite\s*==\s*optimal_finite' -or
+    $source -notmatch 'forced_total\s*==\s*optimal_total') {
+    $failures.Add('Classic equal-cost assignments do not preserve the stable legacy candidate')
 }
 $classicExtension = [regex]::Match(
     $source,

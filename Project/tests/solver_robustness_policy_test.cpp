@@ -24,6 +24,78 @@ void test_map_shape_rejects_unsupported_dimensions() {
            "an empty board is rejected");
 }
 
+void test_map_text_validation_rejects_silent_truncation_inputs() {
+    const SolverMapValidationResult valid = solver_validate_map_text(
+        "#####\n#@$.#\n#####\n", 12, 16, 16, 16, 16);
+    expect(valid.valid() && valid.rows == 3 && valid.cols == 5,
+           "a rectangular map with one player is accepted");
+
+    expect(solver_validate_map_text(
+               "#####\n#@$.#\n####\n", 12, 16, 16, 16, 16).error ==
+               SolverMapValidationError::RAGGED_ROWS,
+           "ragged rows are rejected instead of padded into floor cells");
+    expect(solver_validate_map_text(
+               "#####\n#-$.#\n#####\n", 12, 16, 16, 16, 16).error ==
+               SolverMapValidationError::PLAYER_COUNT,
+           "a missing player cannot silently start at coordinate zero");
+    expect(solver_validate_map_text(
+               "#####\n#@@-#\n#####\n", 12, 16, 16, 16, 16).error ==
+               SolverMapValidationError::PLAYER_COUNT,
+           "multiple players are rejected instead of accepting the last one");
+    expect(solver_validate_map_text(
+               "######\n#@$$.#\n######\n", 12, 16, 16, 16, 16).error ==
+               SolverMapValidationError::TOO_MANY_BOXES_FOR_TARGETS,
+           "more boxes than targets is rejected before planning");
+    expect(solver_validate_map_text(
+               "######\n#@AA0#\n######\n", 12, 16, 16, 16, 16).error ==
+               SolverMapValidationError::DUPLICATE_BOX_ID,
+           "duplicate declared box identities cannot alias physical objects");
+    expect(solver_validate_map_text(
+               "######\n#@A00#\n######\n", 12, 16, 16, 16, 16).error ==
+               SolverMapValidationError::DUPLICATE_TARGET_ID,
+           "duplicate declared target identities are rejected");
+    expect(solver_validate_map_text(
+               "#######\n#@$$..#\n#######\n", 12, 16, 1, 16, 16).error ==
+               SolverMapValidationError::BOX_CAPACITY,
+           "object overflow is rejected instead of truncating the registry");
+    expect(solver_anonymous_entity_id(0) == 'a' &&
+               solver_anonymous_entity_id(15) == 'p',
+           "anonymous objects receive unique IDs across all supported slots");
+
+    expect(solver_validate_map_text(
+               "#####\n#@K.#\n#####\n", 12, 16, 16, 16, 16).error ==
+               SolverMapValidationError::UNKNOWN_SYMBOL,
+           "unknown recognition symbols are rejected instead of becoming floor");
+    expect(solver_map_char_supported('#') &&
+               solver_map_char_supported('-') &&
+               solver_map_char_supported(' ') &&
+               !solver_map_char_supported('K') &&
+               !solver_map_char_supported('\t'),
+           "the parser and validator expose one explicit map alphabet");
+}
+
+void test_subtask_cache_requires_complete_canonical_key() {
+    const uint16_t obstacles_a[] = {0x0102u, 0x0304u};
+    const uint16_t obstacles_b[] = {0x0102u, 0x0305u};
+    const uint32_t targets_a[] = {0x01020304u, 0x05060708u};
+    const uint32_t targets_b[] = {0x01020304u, 0x05060709u};
+
+    expect(solver_exact_u16_sequence_equal(obstacles_a, 2,
+                                           obstacles_a, 2),
+           "identical canonical obstacle keys match");
+    expect(!solver_exact_u16_sequence_equal(obstacles_a, 2,
+                                            obstacles_b, 2),
+           "a hash collision cannot hide different obstacle geometry");
+    expect(!solver_exact_u16_sequence_equal(obstacles_a, 2,
+                                            obstacles_a, 1),
+           "a canonical key count is part of the cache identity");
+    expect(solver_exact_u32_sequence_equal(targets_a, 2,
+                                           targets_a, 2) &&
+               !solver_exact_u32_sequence_equal(targets_a, 2,
+                                                targets_b, 2),
+           "target availability and type state are compared exactly");
+}
+
 void test_search_termination_distinguishes_resource_exhaustion() {
     expect(solver_search_termination(true, true) ==
                SolverSearchTermination::SOLVED,
@@ -134,6 +206,8 @@ void test_planning_state_history_distinguishes_novel_staging() {
 
 int main() {
     test_map_shape_rejects_unsupported_dimensions();
+    test_map_text_validation_rejects_silent_truncation_inputs();
+    test_subtask_cache_requires_complete_canonical_key();
     test_search_termination_distinguishes_resource_exhaustion();
     test_failed_attempts_preserve_resource_exhaustion();
     test_complete_matching_can_ignore_unselected_unknown_edges();

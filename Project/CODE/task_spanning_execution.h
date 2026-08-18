@@ -129,8 +129,24 @@ inline bool task_span_can_continue_control_run(
 }
 
 inline bool task_span_should_emit_control_frame(bool control_run_end,
-                                                bool recognition_boundary) {
-    return control_run_end || recognition_boundary;
+                                                bool logical_task_boundary,
+                                                bool later_state_change_in_run) {
+    return control_run_end ||
+           (logical_task_boundary && later_state_change_in_run);
+}
+
+inline TaskSpanMotionKind task_span_strongest_control_kind(
+    TaskSpanMotionKind current,
+    TaskSpanMotionKind candidate) {
+    if (current == TaskSpanMotionKind::EXPLODE ||
+        candidate == TaskSpanMotionKind::EXPLODE) {
+        return TaskSpanMotionKind::EXPLODE;
+    }
+    if (current == TaskSpanMotionKind::PUSH ||
+        candidate == TaskSpanMotionKind::PUSH) {
+        return TaskSpanMotionKind::PUSH;
+    }
+    return TaskSpanMotionKind::MOVE;
 }
 
 inline bool task_span_should_commit_delivery(bool reaches_matching_target,
@@ -161,6 +177,14 @@ inline bool task_span_cell_is_protected(TaskSpanCell cell,
         if (task_span_cells_equal(cell, protected_cells[i])) return true;
     }
     return false;
+}
+
+inline bool task_span_observation_boundary_matches(
+    TaskSpanCell candidate,
+    bool has_observation_endpoint,
+    TaskSpanCell observation_endpoint) {
+    return has_observation_endpoint &&
+           task_span_cells_equal(candidate, observation_endpoint);
 }
 
 inline bool task_span_cell_is_between(TaskSpanCell from,

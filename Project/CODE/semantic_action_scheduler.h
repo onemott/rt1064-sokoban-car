@@ -429,16 +429,6 @@ inline const char* semantic_action_kind_name(SemanticActionKind kind) {
     }
 }
 
-inline int semantic_action_equal_cost_priority(SemanticActionKind kind) {
-    switch (kind) {
-        case SemanticActionKind::PUSH_BOX: return 0;
-        case SemanticActionKind::OBSERVE: return 1;
-        case SemanticActionKind::BOMB_REQUIRED: return 2;
-        case SemanticActionKind::BOMB_OPTIONAL: return 3;
-        default: return 4;
-    }
-}
-
 inline bool semantic_action_rank_better(const SemanticActionRank& candidate,
                                         const SemanticActionRank& incumbent) {
     if (!candidate.feasible || candidate.kind == SemanticActionKind::NONE ||
@@ -462,13 +452,6 @@ inline bool semantic_action_rank_better(const SemanticActionRank& candidate,
         return candidate.total_vehicle_distance <
                incumbent.total_vehicle_distance;
     }
-    const int candidate_priority =
-        semantic_action_equal_cost_priority(candidate.kind);
-    const int incumbent_priority =
-        semantic_action_equal_cost_priority(incumbent.kind);
-    if (candidate_priority != incumbent_priority) {
-        return candidate_priority < incumbent_priority;
-    }
     if (candidate.mixed_score != incumbent.mixed_score) {
         return candidate.mixed_score < incumbent.mixed_score;
     }
@@ -482,6 +465,35 @@ inline bool semantic_action_rank_better(const SemanticActionRank& candidate,
         return candidate.stable_secondary < incumbent.stable_secondary;
     }
     return candidate.stable_tertiary < incumbent.stable_tertiary;
+}
+
+inline bool semantic_related_bomb_precedes_action(
+    SemanticActionKind bomb_kind,
+    uint32_t affected_mask,
+    int action_slot) {
+    return semantic_action_is_bomb(bomb_kind) &&
+           action_slot >= 0 && action_slot < 32 &&
+           (affected_mask & (1u << action_slot)) != 0;
+}
+
+inline bool semantic_observation_bomb_is_related(
+    SemanticActionKind bomb_kind,
+    bool observation_reachable_before,
+    int observation_cost_before,
+    bool observation_reachable_after,
+    int observation_cost_after,
+    int infinite_distance) {
+    if (!semantic_action_is_bomb(bomb_kind) || infinite_distance <= 0 ||
+        !observation_reachable_after || observation_cost_after < 0 ||
+        observation_cost_after >= infinite_distance) {
+        return false;
+    }
+    if (bomb_kind == SemanticActionKind::BOMB_REQUIRED) {
+        return !observation_reachable_before;
+    }
+    return observation_reachable_before && observation_cost_before >= 0 &&
+           observation_cost_before < infinite_distance &&
+           observation_cost_after < observation_cost_before;
 }
 
 inline bool semantic_uncertain_prefix_has_consensus(

@@ -27,6 +27,15 @@ struct ClassicPairingRank {
     int stable_target_order;
 };
 
+struct ClassicSequenceRank {
+    int box_work;
+    int vehicle_distance;
+    int route_score;
+    int mixed_score;
+    int stable_box_order;
+    int stable_target_order;
+};
+
 inline bool classic_pairing_rank_better(ClassicPairingRank candidate,
                                         ClassicPairingRank current) {
     if (candidate.box_work != current.box_work) {
@@ -40,6 +49,26 @@ inline bool classic_pairing_rank_better(ClassicPairingRank candidate,
     }
     if (candidate.mixed_score != current.mixed_score) {
         return candidate.mixed_score < current.mixed_score;
+    }
+    if (candidate.stable_box_order != current.stable_box_order) {
+        return candidate.stable_box_order < current.stable_box_order;
+    }
+    return candidate.stable_target_order < current.stable_target_order;
+}
+
+inline bool classic_sequence_rank_better(ClassicSequenceRank candidate,
+                                         ClassicSequenceRank current) {
+    if (candidate.vehicle_distance != current.vehicle_distance) {
+        return candidate.vehicle_distance < current.vehicle_distance;
+    }
+    if (candidate.route_score != current.route_score) {
+        return candidate.route_score < current.route_score;
+    }
+    if (candidate.mixed_score != current.mixed_score) {
+        return candidate.mixed_score < current.mixed_score;
+    }
+    if (candidate.box_work != current.box_work) {
+        return candidate.box_work < current.box_work;
     }
     if (candidate.stable_box_order != current.stable_box_order) {
         return candidate.stable_box_order < current.stable_box_order;
@@ -134,6 +163,30 @@ inline bool classic_progress_prefix_rank_better(
         return candidate.stable_box_order < current.stable_box_order;
     }
     return candidate.stable_target_order < current.stable_target_order;
+}
+
+// A progress prefix exists to change the order of useful work. If the
+// simulated suffix immediately resumes the same box-to-target task, the
+// complete route was already available and the prefix only adds a stop and a
+// rolling-replan boundary.
+inline bool classic_progress_prefix_changes_task_order(
+    int staged_box_index,
+    int staged_target_index,
+    int suffix_first_box_index,
+    int suffix_first_target_index) {
+    return staged_box_index != suffix_first_box_index ||
+           staged_target_index != suffix_first_target_index;
+}
+
+inline bool classic_progress_prefix_can_continue_fresh_chain(
+    bool releases_blocker,
+    bool uses_blocker_displacement,
+    int blocker_box_index,
+    int blocker_target_index,
+    int staged_target_index) {
+    return releases_blocker && !uses_blocker_displacement &&
+           blocker_box_index >= 0 && blocker_target_index >= 0 &&
+           staged_target_index >= 0;
 }
 
 inline bool classic_route_horizon_rank_better(
@@ -511,6 +564,12 @@ inline bool classic_should_scan_full_finite_fallback(
     return !joint_plan_found && bounded_candidate_count > 0 &&
            !bounded_completion_found && !safe_prefix_found &&
            !bomb_rescue_found;
+}
+
+inline bool classic_safe_prefix_survives_cycle_check(
+    bool safe_prefix_found,
+    bool transition_is_novel) {
+    return safe_prefix_found && transition_is_novel;
 }
 
 inline bool classic_round_budget_exhausted(int active_tasks,

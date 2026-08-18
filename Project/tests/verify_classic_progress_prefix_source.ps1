@@ -23,17 +23,18 @@ $required = @(
     'classic_progress_blocker_staging_geometry',
     'evaluate_tail_after_blocker_completion',
     'evaluate_tail_after_blocker_displacement',
-    'best_blocker_endpoint',
-    'best_blocker_release_path',
-    'best_staged_completion_path',
     'set_box_position_components(',
     'blocker_box_index, blocker_endpoint',
     'complete_box_at_target(best_blocker_box_index',
     'complete_box_at_target(best_box_index',
     'PlanningMutationMode::Simulation',
     'execute_plan_step_by_step(progress_prefix_path)',
-    'execute_plan_step_by_step(best_blocker_release_path)',
-    'execute_plan_step_by_step(best_staged_completion_path)',
+    'classic_progress_prefix_changes_task_order',
+    'classic_progress_prefix_can_continue_fresh_chain',
+    'rolling_same_box_straight_completion',
+    'rolling.first_box_index == best_box_index',
+    'combined_path = progress_prefix_path',
+    'execute_plan_step_by_step(combined_path)',
     'solve_subtask_by_pos(box_pos, staging_endpoint)'
 )
 foreach ($needle in $required) {
@@ -52,6 +53,14 @@ if ($body -match 'map_54|\(6\s*,\s*4\)|\(8\s*,\s*3\)|\(8\s*,\s*4\)') {
 
 if ($body.Contains('[DEBUG-PPFX]')) {
     throw 'Classic progress-prefix temporary instrumentation was not removed'
+}
+
+if ($body -match 'if\s*\(\s*progress_prefix_used_since_completion\s*\)\s*return\s+1') {
+    throw 'Committed blocker chains are still hidden behind an unconditional replan boundary'
+}
+
+if ($body -match 'execute_plan_step_by_step\(best_(blocker_release|staged_completion)_path\)') {
+    throw 'Displacement execution still reuses a route produced before the prefix commit'
 }
 
 if ($body -match

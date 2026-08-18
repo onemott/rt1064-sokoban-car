@@ -2,6 +2,7 @@
 
 #include "planning_state_transaction.h"
 #include "semantic_action_scheduler.h"
+#include "simple_vector.h"
 #include "solver_robustness_policy.h"
 
 // 校准开关：设置为 1 启用 Phase 0（首点观察） 视觉校准，0 则跳过校准直接使用里程计位置
@@ -384,129 +385,6 @@ inline void* operator new(size_t, void* ptr) { return ptr; }
 inline void operator delete(void*, void*) {}
 
 // -----------------------------------------------------------------------------
-// Minimal Container Implementations (No STL)
-// -----------------------------------------------------------------------------
-
-// Simple Vector (Dynamic Array)
-template <typename T>
-class SimpleVector {
-public:
-    T* data;
-    int size;
-    int capacity;
-
-    SimpleVector(int initial_cap = 16) {
-        size = 0;
-        capacity = initial_cap;
-        data = (T*)solver_malloc(sizeof(T) * capacity);
-        if (data) memset(data, 0, sizeof(T) * capacity);
-    }
-
-    // Copy Constructor
-    SimpleVector(const SimpleVector& other) {
-        size = other.size;
-        capacity = other.capacity;
-        data = (T*)solver_malloc(sizeof(T) * capacity);
-        if (data) {
-            memset(data, 0, sizeof(T) * capacity);
-            for(int i=0; i<size; ++i) data[i] = other.data[i];
-        }
-    }
-
-    // Assignment Operator
-    SimpleVector& operator=(const SimpleVector& other) {
-        if (this != &other) {
-            if (data) {
-                for (int i = 0; i < size; ++i) data[i].~T();
-            }
-
-            // Reuse the current allocation when it can hold the copied vector.
-            if (capacity < other.capacity ||
-                (other.capacity > 0 && data == NULL)) {
-                if (data) solver_free(data);
-                data = NULL;
-                capacity = 0;
-                if (other.capacity > 0) {
-                    data = (T*)solver_malloc(sizeof(T) * other.capacity);
-                    if (data) capacity = other.capacity;
-                }
-            }
-
-            size = other.size;
-            if (data) {
-                memset(data, 0, sizeof(T) * capacity);
-                for (int i = 0; i < size; ++i) data[i] = other.data[i];
-            } else if (size > 0) {
-                size = 0;
-            }
-        }
-        return *this;
-    }
-
-    ~SimpleVector() {
-        if (data) {
-            for(int i=0; i<size; ++i) data[i].~T();
-            solver_free(data);
-            data = NULL; // Mark as freed
-        }
-    }
-
-    void push_back(const T& val) {
-        if (size >= capacity) {
-            int new_capacity = capacity == 0 ? 16 : capacity * 2;
-            T* new_data = (T*)solver_malloc(sizeof(T) * new_capacity);
-            if (new_data) {
-                memset(new_data, 0, sizeof(T) * new_capacity);
-                for(int i=0; i<size; ++i) {
-                    new_data[i] = data[i];
-                    data[i].~T(); // Destroy old instance after copy
-                }
-                if (data) solver_free(data);
-                data = new_data;
-                capacity = new_capacity;
-            } else {
-                // Allocation failed, handling?
-                return;
-            }
-        }
-        if (data) data[size++] = val;
-    }
-
-    void clear() {
-        for(int i=0; i<size; ++i) data[i].~T();
-        size = 0;
-    }
-    bool empty() const { return size == 0; }
-
-    T& operator[](int index) { return data[index]; }
-    const T& operator[](int index) const { return data[index]; }
-};
-
-// Simple Queue (Deque wrapper)
-template <typename T>
-class SimpleQueue {
-public:
-    SimpleVector<T> container;
-    int front_idx;
-
-    SimpleQueue() : front_idx(0) {}
-
-    void push(const T& val) { container.push_back(val); }
-
-    void pop() {
-        if (front_idx < container.size) front_idx++;
-        // Optional: periodic cleanup/memmove if needed, but for BFS usually fine if memory allows
-    }
-
-    T front() {
-        return container[front_idx];
-    }
-
-    bool empty() { return front_idx >= container.size; }
-    void clear() { container.clear(); front_idx = 0; }
-};
-
-// -----------------------------------------------------------------------------
 // Semantic Solver Definitions
 // -----------------------------------------------------------------------------
 
@@ -640,6 +518,7 @@ public:
     point last_subtask_deadlock_box;
     point last_subtask_deadlock_target;
     bool last_subtask_resource_exhausted;
+    bool last_execution_resource_exhausted;
 
     SemanticSolver(const char* map_str);
     ~SemanticSolver();
@@ -1309,7 +1188,8 @@ private:
         const SimpleVector<Action>& plan,
         float final_offset_x = 0.0f,
         float final_offset_y = 0.0f,
-        const SimpleVector<point>* task_boundary_points = RT_NULL);
+        const SimpleVector<point>* task_boundary_points = RT_NULL,
+        const point* observation_boundary = RT_NULL);
     /** Validates physical target delivery before executing any motion. */
     bool validate_plan_target_entries(const SimpleVector<Action>& plan) const;
 
