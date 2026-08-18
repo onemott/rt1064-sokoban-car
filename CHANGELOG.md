@@ -18,17 +18,19 @@
   - `serial_uart.c`：UART8 `"MFPS:"` 解析分支（`#if` 包裹，关闭时分支剔除，
     未知行静默忽略与现状一致）+ `openmv_findmap_fps_get()` 一次性快照 getter
     （fps/age_ms/report_count/valid）。
-  - `display_demo.c`：逻辑页 14（帧率页）。**关键约束**：IPS200PRO 物理页上限
-    10（`zf_device_ips200pro.c` `MAX_ID_PAGE`），非 PID 模式 init 链已用满，
-    Page9~13 的 `page_create` 实际均失败返回 0（Page13 能显示是因其 label 挂
-    在宿主物理页 10 上 + `switch(0)` 被屏幕忽略停留当前页）。因此 Page14 参照
-    报警详情页先例：与编码器监控页共用宿主物理页（`page_id[8]`），翻页时
-    `set_hidden` 互斥显隐（encoder 12 label ↔ fps 5 label）+ 进入时切宿主页/
-    改标题、离开时恢复；`display_page_switch 14` / FinSH 可达。
-  - label 预算：41+5=46/50，未超屏幕上限。
+  - `display_demo.c`：逻辑页 14（帧率页）。**同日重构（用户指示）**：删除 11
+    个逐飞 demo 遗留页（page2-12 的 init/update/控件变量，共 -181 行）腾出
+    IPS200PRO 物理页配额（上限 `MAX_ID_PAGE=10`），Page14 与编码器监控页
+    （Page13）各自拥有**独立物理页**——Page13 的 `page_create` 自此才真正
+    成功（此前 Page9~13 全部静默失败，Page13 靠 label 挂宿主物理页 10 显示，
+    且从其他物理页 `display_page_switch 13` 实际切不回）；保留页：
+    0=系统信息 / 1=PID调参(PID 模式) / 13=编码器监控 / 14=找图帧率。
+    Page14 首版曾按报警页先例共用宿主页+set_hidden 显隐互斥，重构后删除。
+  - label 预算：删除 demo 页后总用量 8+9+12+5=34/50，余量充裕。
 - **验收路径**：两端宏同开 → 小车页 14 先显示 no data → OpenART 进 FIND_MAP
   且角点可用后（含正式缓存角点配置）MFPS 值约每 10 识别帧刷新一次、rpt 递增；
-  `display_page_switch 13/14` 来回切换应互斥显示。
+  `display_page_switch 13/14` 来回切换应为两个独立页正常切换（标题分别为
+  "编码器监控"/"找图帧率"）。
 
 ## 斜线 MOVE 本段强制段前 ABS 停稳+重锚 - 2026-08-17
 
