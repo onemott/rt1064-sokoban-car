@@ -11046,18 +11046,40 @@ static int semantic_observe_approach_grid_distance(const SimpleVector<Action>& a
     }
     return distance;
 }
+#endif
 
+/* 是否挂起边移边转。单格接近（可选）或目标物理航向已在
+ * TURN_ARRIVAL_THRESHOLD_DEG 内时返回假，该链按普通平移执行。 */
 static bool semantic_move_rotate_should_prepare(const SimpleVector<Action>& actions,
-                                                point start)
+                                                point start,
+                                                float target_physical_heading)
 {
+#if MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED
     const int distance = semantic_observe_approach_grid_distance(actions, start);
     if (distance == 1) {
         LOG_I("[MOVE-ROTATE] serial single-cell dist=1\n");
         return false;
     }
+#else
+    (void)actions;
+    (void)start;
+#endif
+    float heading_err_deg = target_physical_heading - current_angle;
+    while (heading_err_deg > 180.0f) {
+        heading_err_deg -= 360.0f;
+    }
+    while (heading_err_deg < -180.0f) {
+        heading_err_deg += 360.0f;
+    }
+    if (fabsf(heading_err_deg) <= TURN_ARRIVAL_THRESHOLD_DEG) {
+        LOG_I("[MOVE-ROTATE] skip already-aligned err=%.2f target_phys=%.1f current_phys=%.1f\n",
+              (double)heading_err_deg,
+              (double)target_physical_heading,
+              (double)current_angle);
+        return false;
+    }
     return true;
 }
-#endif
 #endif
 
 bool SemanticSolver::execute_observation_turn(point target_pos, const char* pause_reason) {
@@ -16245,13 +16267,12 @@ bool SemanticSolver::execute_bomb_route(const BombRouteSelection& route,
                 prefix.push_back(best_res.path[i]);
             }
 #if MOVE_ROTATE_COMBINED_ENABLED
-#if MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED
-            if (semantic_move_rotate_should_prepare(prefix, player))
-#endif
+            const float move_rotate_target_phys = semantic_observe_target_physical_heading(
+                observe_pos,
+                observe_is_box ? boxes[observe_index].pos : targets[observe_index].pos);
+            if (semantic_move_rotate_should_prepare(prefix, player, move_rotate_target_phys))
             {
-                motion_move_rotate_prepare(semantic_observe_target_physical_heading(
-                    observe_pos,
-                    observe_is_box ? boxes[observe_index].pos : targets[observe_index].pos));
+                motion_move_rotate_prepare(move_rotate_target_phys);
             }
 #endif
             if (!prefix.empty() &&
@@ -16267,9 +16288,7 @@ bool SemanticSolver::execute_bomb_route(const BombRouteSelection& route,
                 return false;
             }
 #if MOVE_ROTATE_COMBINED_ENABLED && MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED
-#if MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED
             if (motion_move_rotate_is_pending())
-#endif
             {
                 motion_move_rotate_end_compensation();
             }
@@ -22512,12 +22531,12 @@ void SemanticSolver::solve_impl() {
                     final_offset_y = dir_row * safe_margin * GRID_Y_UNIT;
                 }
 #if MOVE_ROTATE_COMBINED_ENABLED
-#if MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED
-                if (semantic_move_rotate_should_prepare(move_actions, player))
-#endif
+                const float move_rotate_target_phys =
+                    semantic_observe_target_physical_heading(best_neighbor, nearest_box);
+                if (semantic_move_rotate_should_prepare(move_actions, player,
+                                                        move_rotate_target_phys))
                 {
-                    motion_move_rotate_prepare(
-                        semantic_observe_target_physical_heading(best_neighbor, nearest_box));
+                    motion_move_rotate_prepare(move_rotate_target_phys);
                 }
 #endif
                 if (!execute_plan_step_by_step(move_actions,
@@ -22540,9 +22559,7 @@ void SemanticSolver::solve_impl() {
                     return;
                 }
 #if MOVE_ROTATE_COMBINED_ENABLED && MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED
-#if MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED
                 if (motion_move_rotate_is_pending())
-#endif
                 {
                     motion_move_rotate_end_compensation();
                 }
@@ -23106,12 +23123,12 @@ void SemanticSolver::solve_impl() {
                 final_offset_y = dir_row * safe_margin * GRID_Y_UNIT;
             }
 #if MOVE_ROTATE_COMBINED_ENABLED
-#if MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED
-            if (semantic_move_rotate_should_prepare(move_actions, player))
-#endif
+            const float move_rotate_target_phys =
+                semantic_observe_target_physical_heading(plan.observe_pos, target_pos);
+            if (semantic_move_rotate_should_prepare(move_actions, player,
+                                                    move_rotate_target_phys))
             {
-                motion_move_rotate_prepare(
-                    semantic_observe_target_physical_heading(plan.observe_pos, target_pos));
+                motion_move_rotate_prepare(move_rotate_target_phys);
             }
 #endif
             if (!execute_plan_step_by_step(move_actions,
@@ -23127,9 +23144,7 @@ void SemanticSolver::solve_impl() {
                 return;
             }
 #if MOVE_ROTATE_COMBINED_ENABLED && MOVE_ROTATE_END_ABS_COMPENSATION_ENABLED
-#if MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED
             if (motion_move_rotate_is_pending())
-#endif
             {
                 motion_move_rotate_end_compensation();
             }

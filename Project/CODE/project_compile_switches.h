@@ -745,13 +745,15 @@
  *   1 = 开启：仅 MOVE_ROTATE_COMBINED_ENABLED=1 时，若本条观察接近链
  *       MOVE 格子路程之和 == 1，不调用 motion_move_rotate_prepare，
  *       平移到位后再走既有 execute_observation_turn（先移后转）。
- *       路程 0（已在观察位）或多格接近链行为不变。
+ *       路程 0（已在观察位）或多格接近链的路程判定不变。
+ *       已对准（最短航向误差 <= TURN_ARRIVAL_THRESHOLD_DEG）由
+ *       semantic_move_rotate_should_prepare 单独跳过 prepare，与本开关无关。
  *  仅 MOVE_ROTATE_COMBINED_ENABLED=1 时参与编译。
  *  这是结构性执行路径开关，不改变任何运动参数/系数。 */
 #ifdef MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED
 #error "MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED  (0)
+#define MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED  (1)
 
 #if (MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED != 0) && \
     (MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED != 1)
@@ -766,7 +768,7 @@
 #ifdef MOVE_ROTATE_TURN_MAXO_LIMIT
 #error "MOVE_ROTATE_TURN_MAXO_LIMIT 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ROTATE_TURN_MAXO_LIMIT  (5.0f)
+#define MOVE_ROTATE_TURN_MAXO_LIMIT  (3.0f)
 
 /* 边移动边旋转动作开始时强制段前 ABS 停稳 + observer 重锚。
  *   0 = 关闭：不编译链首锚定标志与旁路拒绝分支，行为与现状一致。
@@ -837,7 +839,7 @@
 #ifdef MOVE_ROTATE_START_BEEP_ENABLED
 #error "MOVE_ROTATE_START_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ROTATE_START_BEEP_ENABLED  (1)
+#define MOVE_ROTATE_START_BEEP_ENABLED  (0)
 
 #if (MOVE_ROTATE_START_BEEP_ENABLED != 0) && (MOVE_ROTATE_START_BEEP_ENABLED != 1)
 #error "MOVE_ROTATE_START_BEEP_ENABLED 只支持 0 或 1。"

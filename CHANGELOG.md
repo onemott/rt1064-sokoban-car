@@ -1,4 +1,16 @@
 # Changelog
+## 边移边转已对准航向按普通平移 - 2026-08-18
+
+### Changed
+
+- `MOVE_ROTATE_COMBINED_ENABLED=1` 时，观察接近链若目标物理航向相对
+  `current_angle` 的最短误差已在 `TURN_ARRIVAL_THRESHOLD_DEG` 内，不再
+  `motion_move_rotate_prepare`。该链按普通平移执行，再到
+  `execute_observation_turn` 做余量校准。phase0 / phase1 / bomb 预推观察
+  共用同一判定。链末 ABS 补偿一律看 `pending`，避免未挂起链误补偿。
+  含用户手动改动：`MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED`、
+  `MOVE_ROTATE_TURN_MAXO_LIMIT`、`MOVE_ROTATE_START_BEEP_ENABLED`。
+
 ## 返航直达发车区接入卡住回退重试 - 2026-08-18
 
 ### Fixed

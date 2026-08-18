@@ -836,7 +836,9 @@ int motion_angle_turn_runtime_limit_set(int enabled);
  *   prepare / 实际结束挂起的 clear 响一声（关闭则编译剔除）。
  *   is_pending 供调试查询。
  *   MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED=1 时，solver 对单格接近链不调用
- *   prepare，该链退回先平移再 execute_observation_turn。
+ *   prepare；目标物理航向与 current_angle 最短误差已在
+ *   TURN_ARRIVAL_THRESHOLD_DEG 内时也不调用 prepare。上述跳过链按普通平移
+ *   执行，再到 execute_observation_turn 做余量校准。
  *   调用约定：由 semantic_solver_port.cpp 观察接近链挂起，接近完成/失败后清除。 */
 void motion_move_rotate_prepare(float target_heading_deg);
 void motion_move_rotate_clear(void);
