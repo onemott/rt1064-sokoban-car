@@ -28,6 +28,12 @@
     Page14 首版曾按报警页先例共用宿主页+set_hidden 显隐互斥，重构后删除。
     **开机默认页（用户指示同日补充）**：宏开时自动切到帧率页 (14) 显示，
     宏关时维持编码器监控页 (13)；运行期仍可 `display_page_switch` 翻页。
+  - **同页双帧率（用户指示同日再补）**：帧率页增加 Track 行显示旧 `FPS:`
+    链路（OpenART `ENABLE_FPS_UART` 开启且进入 TRACKING 后的主循环全帧率
+    `clock.fps()`，经既有 `openmv_map_fps_get()` 上屏）；页面布局变为
+    Find(黄)/Track(绿) 两行 + Find 行 age/rpt + 提示区，label 34→35/50。
+    任一行 --.- = 对应对端宏未开或对应阶段未发生（旧链路无 valid 标志，
+    0.0 = 从未收到）。
   - label 预算：删除 demo 页后总用量 8+9+12+5=34/50，余量充裕。
 - **验收路径**：两端宏同开 → 小车页 14 先显示 no data → OpenART 进 FIND_MAP
   且角点可用后（含正式缓存角点配置）MFPS 值约每 10 识别帧刷新一次、rpt 递增；
