@@ -320,6 +320,45 @@ inline int classic_route_abs(int value) {
     return value < 0 ? -value : value;
 }
 
+inline int classic_box_route_step_penalty(
+    int box_row,
+    int box_col,
+    int next_row,
+    int next_col,
+    int target_row,
+    int target_col,
+    int last_push_dir,
+    int next_push_dir,
+    int away_penalty,
+    int target_cross_penalty,
+    int direction_change_penalty,
+    int reverse_penalty) {
+    int penalty = 0;
+    const int before_distance =
+        classic_route_abs(box_row - target_row) +
+        classic_route_abs(box_col - target_col);
+    const int after_distance =
+        classic_route_abs(next_row - target_row) +
+        classic_route_abs(next_col - target_col);
+    if (after_distance > before_distance) penalty += away_penalty;
+
+    if ((box_row == target_row && next_row != target_row) ||
+        (box_col == target_col && next_col != target_col) ||
+        ((box_row - target_row) * (next_row - target_row) < 0) ||
+        ((box_col - target_col) * (next_col - target_col) < 0)) {
+        penalty += target_cross_penalty;
+    }
+
+    if (last_push_dir >= 0 && next_push_dir >= 0 &&
+        last_push_dir != next_push_dir) {
+        penalty += direction_change_penalty;
+        if (next_push_dir == (last_push_dir ^ 1)) {
+            penalty += reverse_penalty;
+        }
+    }
+    return penalty;
+}
+
 inline int classic_vehicle_direction_index(int delta_row, int delta_col) {
     const int row_sign = (delta_row > 0) - (delta_row < 0);
     const int col_sign = (delta_col > 0) - (delta_col < 0);

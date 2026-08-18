@@ -1,4 +1,62 @@
 # Changelog
+## Classic 代价搜索去路径物化与跨地图缓存中立化 - 2026-08-19
+
+### Changed
+
+- Classic 成本矩阵、联合完成顺序与有界前瞻使用的子任务搜索，在只需要候选
+  代价时不再为每个节点写入 `Action` 池，也不再为每个可行候选重建、分配和
+  拷贝完整路径；真正选中执行的子任务仍走原完整路径生成与统一执行入口。
+- cost-only 节点直接累计通用箱体几何代价，并继续比较直达/L 形、三段单调和
+  交替尾段候选。远离目标、越过目标轴、改变推箱方向及立即反推统一由
+  `classic_box_route_step_penalty()` 计算，消除了三份重复实现，没有改变现有
+  权重、搜索深度、候选集、排序优先级或控制逻辑。
+- 子任务 cache 用 `path_valid` 区分“只有精确代价”与“含可执行路径”，避免
+  cost-only 空路径被执行调用误命中；布局变化时使旧 bucket 和实际写入项失效，
+  并把曾扩容的路径项恢复为统一 16-action 基础容量。只扫描本布局实际写入的
+  连续项，不再跨地图保留可影响可用堆的路径容量，也不做 16384 项全量释放。
+- 保留 `SimpleVector<Action>` 基础容量后，冷启动与严格顺序下 `map_t0`、
+  `map_n0` 的 moves、车辆距离和 canonical SHA-256 分别完全一致；解决了地图
+  执行顺序通过缓存内存状态改变 Semantic 路径的问题。
+
+### Rejected Experiments
+
+- 紧凑字节路径 cache：路径不变，但 18 张 Classic 总耗时升至 `75871 ms`
+  （比原基线慢 `1.4%`），已完整撤销。
+- progress-prefix 复用前一次联合搜索基线：`map_33` 车辆距离 `139 -> 135`，
+  但 `map_40` `94 -> 112`，出现不可接受的通用路径发散，已完整撤销。
+- 每次布局变化释放全部 cache 路径容量：顺序中立，但 Semantic `map_t1`
+  `2.6 s -> 17.8 s`；改为统一基础容量 + 仅重置实际写入项后撤销该开销。
+
+### Performance And Verification
+
+- 固定当前未注释的 29 图、COM12、blast radius 1、严格 registry `0 -> 28`
+  顺序：29/29 收到 `Solve ended`；除既有 `map_n3` Phase 1 不可达外 28 图完成，
+  28 图 active box 清零，29 图箱车重叠均为 0。`map_t4` 继续按用户当前空地图
+  数据得到 `Size 0x0` 假完成，本轮未擅自恢复地图。
+- 18 张 Classic 完成 18/18，canonical 路径 18/18 与基线一致，总车辆距离
+  `2255`、总 moves `910` 不变。总求解时间 `74824 -> 73445 ms`
+  （`-1379 ms / -1.84%`），平均 `4156.9 -> 4080.3 ms`；最大仍为
+  `map_33`，`11916 -> 11774 ms`。`map_35=5750 ms`，`map_40=1429 ms`。
+- 4 张 Semantic 路径在统一资源起点下缩短：`map_t0 169 -> 163`、
+  `map_t1 148 -> 140`、`map_n0 223 -> 203`、`map_n1 155 -> 141`；其中
+  `map_t0` 冷启动/严格顺序均为距离 163、96 moves、SHA
+  `0EE8CEF9...A61B6585`，`map_n0` 均为距离 203、92 moves、SHA
+  `4FF4109C...DFB7C14`。
+- 20 个 C++ 主机策略测试全部通过；ARMCLANG V6.24 全量构建
+  `Code=626916 RO-data=41348 RW-data=1632 ZI-data=14448868`，
+  `0 Error(s), 0 Warning(s)`，并已成功烧录。Python 120 项中 7 个既有失败
+  仍要求旧源码字面结构，本轮通用几何单测与板端完整回归均通过。
+
+### Commit 前四项核对
+
+- [x] 决策块数值：通用几何 helper 逐项复用原有权重；cost-only 累计代价与
+  完整路径评分同义，未改变候选与排序优先级。
+- [x] helper 选档正确：未调用或修改运动 profile、bucket、direction helper。
+- [x] global 残留：cache 布局 epoch 变化时清 bucket、写游标和实际写入项；
+  冷启动/严格顺序 `map_t0`、`map_n0` canonical SHA 一致。
+- [x] 流程/结构 5 路对称：未修改 Classic/Semantic/Bomb 统一执行入口、动作
+  内容、运动参数或底盘控制链；只优化 Classic 评估热路径和 cache 生命周期。
+
 ## Classic 根层复用与 BFS 命中免拷贝 - 2026-08-18
 
 ### Changed

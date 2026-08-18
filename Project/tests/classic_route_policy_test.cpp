@@ -69,6 +69,30 @@ void test_total_vehicle_distance_beats_shorter_first_action() {
            "a shorter first action cannot displace a shorter complete route");
 }
 
+void test_box_route_step_penalty_is_geometry_driven() {
+    const int away = 9;
+    const int cross = 64;
+    const int turn = 3;
+    const int reverse = 16;
+
+    expect(classic_box_route_step_penalty(
+               4, 4, 4, 5, 4, 7, -1, 3,
+               away, cross, turn, reverse) == 0,
+           "target-reducing straight pushes have no shape penalty");
+    expect(classic_box_route_step_penalty(
+               4, 4, 3, 4, 4, 7, 3, 0,
+               away, cross, turn, reverse) == away + cross + turn,
+           "leaving the target row accumulates the general detour costs");
+    expect(classic_box_route_step_penalty(
+               4, 6, 4, 7, 4, 6, 2, 3,
+               away, cross, turn, reverse) == away + cross + turn + reverse,
+           "immediate reversal combines away, crossing, turn, and reverse costs");
+    expect(classic_box_route_step_penalty(
+               4, 5, 4, 7, 4, 6, -1, 3,
+               away, cross, turn, reverse) == cross,
+           "crossing a target coordinate is detected without fixture data");
+}
+
 void test_general_pairing_separates_box_work_from_vehicle_approach() {
     const ClassicPairingRank fewer_turns = {8, 40, 2, 70, 90, 4, 2};
     const ClassicPairingRank more_turns = {3, 18, 4, 30, 42, 1, 3};
@@ -615,6 +639,7 @@ void test_stall_round_limit_is_uniform_and_bounded() {
 
 int main() {
     test_total_vehicle_distance_beats_shorter_first_action();
+    test_box_route_step_penalty_is_geometry_driven();
     test_general_pairing_separates_box_work_from_vehicle_approach();
     test_assigned_pair_sequence_uses_turns_before_vehicle_distance();
     test_infeasible_and_saturated_candidates();
