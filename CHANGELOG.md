@@ -1,4 +1,14 @@
 # Changelog
+## 返航直达发车区接入卡住回退重试 - 2026-08-18
+
+### Fixed
+
+- 默认 Phase 3 直达 dock（`ENABLE_RETURN_OBSTACLE_AVOID=0`）原先不走
+  `execute_plan_step_by_step` 的 MISMATCH 重试/对齐。回退后 `move_ret` 不是
+  `REACHED`，返航不再朝发车区重开。现与任务段共用
+  `visual_guide_handle_mismatch_retry()`：回退 → 对齐规划/投影起点格心 →
+  按朝向 dock 重设方向档再走同一目标。贴边回中同样接入。含用户手动改动。
+
 ## 段中卡住检测增加离开起点门控 - 2026-08-18
 
 ### Changed

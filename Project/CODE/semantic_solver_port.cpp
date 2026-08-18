@@ -503,6 +503,75 @@ static void set_move_failure_status(char *status_buf, size_t status_buf_size, Mo
     rt_snprintf(status_buf, status_buf_size, "Move failed: %s", move_result_name(result));
 }
 
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+static MoveResult visual_guide_align_retry_start_grid(int start_row_0based,
+                                                      int start_col_0based)
+{
+    const ObserverPose *align_pose = motion_pose_get();
+    MoveResult align_result = MOVE_RESULT_INVALID_TARGET;
+
+    if (!align_pose || !align_pose->valid ||
+        start_row_0based < 0 || start_col_0based < 0) {
+        LOG_I("[VIS_GUIDE] retry-align invalid pose or start grid\n");
+        return MOVE_RESULT_INVALID_TARGET;
+    }
+
+    {
+        const float align_target_x = (float)(start_col_0based + 1) * GRID_X_UNIT;
+        const float align_target_y = (float)(start_row_0based + 1) * GRID_Y_UNIT;
+        const int row_step = (align_target_y > align_pose->y_cm) ? 1 :
+                             (align_target_y < align_pose->y_cm) ? -1 : 0;
+        const int col_step = (align_target_x > align_pose->x_cm) ? 1 :
+                             (align_target_x < align_pose->x_cm) ? -1 : 0;
+        motion_set_segment_profile(row_step, col_step,
+                                   VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE);
+        LOG_I("[VIS_GUIDE] retry-align move_to_grid start=(%d,%d)\n",
+              start_row_0based + 1, start_col_0based + 1);
+        align_result = move_to_grid(start_row_0based, start_col_0based);
+        move_stop();
+    }
+    if (align_result == MOVE_RESULT_REACHED) {
+        LOG_I("[VIS_GUIDE] retry-align start grid reached; continue same segment\n");
+    }
+    return align_result;
+}
+
+static int visual_guide_handle_mismatch_retry(MoveResult *move_result,
+                                              unsigned int *retries,
+                                              int start_row_0based,
+                                              int start_col_0based,
+                                              int dry_run)
+{
+    if (!move_result || !retries ||
+        *move_result != MOVE_RESULT_VISUAL_ODOM_ABS_MISMATCH) {
+        return 0;
+    }
+    if (!visual_guide_odom_abs_mismatch_should_retry(
+            *retries, VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_RETRIES)) {
+        return 0;
+    }
+    (*retries)++;
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETRY_ALIGN_ENABLED
+    if (visual_guide_odom_abs_mismatch_should_align_retry_start(
+            VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED,
+            VIS_GUIDE_ODOM_ABS_MISMATCH_RETRY_ALIGN_ENABLED,
+            dry_run)) {
+        MoveResult align_result =
+            visual_guide_align_retry_start_grid(start_row_0based, start_col_0based);
+        if (align_result != MOVE_RESULT_REACHED) {
+            *move_result = align_result;
+            return 0;
+        }
+    }
+#else
+    (void)start_row_0based;
+    (void)start_col_0based;
+    (void)dry_run;
+#endif
+    return 1;
+}
+#endif
+
 typedef enum {
     PUSH_REPOSITION_PATH_NONE = 0,
     PUSH_REPOSITION_PATH_ALREADY_AT_PUSH_POS,
@@ -2041,11 +2110,24 @@ bool SemanticSolver::execute_collision_margin_recenter(point center_pos,
     MoveResult move_result = MOVE_RESULT_ABORTED;
     float target_row = (float)(center_pos.x + 1);
     float target_col = (float)(center_pos.y + 1);
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+    unsigned int odom_abs_mismatch_retries = 0u;
+    const ObserverPose *start_pose = motion_pose_get();
+    int start_row_0based = -1;
+    int start_col_0based = -1;
+
+    if (start_pose && start_pose->valid) {
+        motion_pose_project_grid(&start_row_0based, &start_col_0based);
+    }
+#endif
 
     SDBG_LOG("[MARGIN-RECENTER] %s center=(%d,%d)\n",
              tag ? tag : "?",
              center_pos.x + 1, center_pos.y + 1);
 
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+    for (;;) {
+#endif
     if (point_manhattan_len(recenter_dir) == 1) {
         g_motion_profile_bucket = MOTION_BUCKET_SHORT;
         g_speed_pid_direction = motion_speed_pid_dir_from_global_dxdy(recenter_dir.x,
@@ -2061,6 +2143,20 @@ bool SemanticSolver::execute_collision_margin_recenter(point center_pos,
         move_clear_segment_preview();
         return false;
     }
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+    if (move_result == MOVE_RESULT_VISUAL_ODOM_ABS_MISMATCH) {
+        if (visual_guide_handle_mismatch_retry(
+                &move_result,
+                &odom_abs_mismatch_retries,
+                start_row_0based,
+                start_col_0based,
+                0)) {
+            continue;
+        }
+    }
+    break;
+    }
+#endif
     if (!semantic_move_result_allows_progress(move_result)) {
         solver_log("Margin recenter failed: %s center=(%d,%d)",
                    move_result_name(move_result),
@@ -20755,9 +20851,17 @@ bool SemanticSolver::execute_plan_step_by_step(
                     }
 #if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
                     if (move_result == MOVE_RESULT_VISUAL_ODOM_ABS_MISMATCH) {
-                        if (!visual_guide_odom_abs_mismatch_should_retry(
-                                odom_abs_mismatch_retries,
-                                VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_RETRIES)) {
+                        SDBG_LOG("[VIS_GUIDE] odom-abs mismatch retreated, retry %u/%u from=(%d,%d) to=(%d,%d)\n",
+                                 odom_abs_mismatch_retries + 1u,
+                                 (unsigned int)VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_RETRIES,
+                                 player.x + 1, player.y + 1,
+                                 target_pos.x + 1, target_pos.y + 1);
+                        if (!visual_guide_handle_mismatch_retry(
+                                &move_result,
+                                &odom_abs_mismatch_retries,
+                                player.x,
+                                player.y,
+                                dry_run ? 1 : 0)) {
                             solver_log("Move failed: %s target=(%d,%d) path=%s",
                                        move_result_name(move_result),
                                        target_pos.x + 1, target_pos.y + 1, move_str);
@@ -20769,57 +20873,6 @@ bool SemanticSolver::execute_plan_step_by_step(
                             move_clear_segment_preview();
                             return false;
                         }
-                        odom_abs_mismatch_retries++;
-                        SDBG_LOG("[VIS_GUIDE] odom-abs mismatch retreated, retry %u/%u from=(%d,%d) to=(%d,%d)\n",
-                                 odom_abs_mismatch_retries,
-                                 (unsigned int)VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_RETRIES,
-                                 player.x + 1, player.y + 1,
-                                 target_pos.x + 1, target_pos.y + 1);
-#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETRY_ALIGN_ENABLED
-                        if (visual_guide_odom_abs_mismatch_should_align_retry_start(
-                                VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED,
-                                VIS_GUIDE_ODOM_ABS_MISMATCH_RETRY_ALIGN_ENABLED,
-                                dry_run ? 1 : 0)) {
-                            const ObserverPose *align_pose = motion_pose_get();
-                            MoveResult align_result = MOVE_RESULT_INVALID_TARGET;
-
-                            if (align_pose && align_pose->valid &&
-                                player.x >= 0 && player.y >= 0) {
-                                const float align_target_x =
-                                    (float)(player.y + 1) * GRID_X_UNIT;
-                                const float align_target_y =
-                                    (float)(player.x + 1) * GRID_Y_UNIT;
-                                const int row_step =
-                                    (align_target_y > align_pose->y_cm) ? 1 :
-                                    (align_target_y < align_pose->y_cm) ? -1 : 0;
-                                const int col_step =
-                                    (align_target_x > align_pose->x_cm) ? 1 :
-                                    (align_target_x < align_pose->x_cm) ? -1 : 0;
-                                motion_set_segment_profile(row_step, col_step,
-                                                           VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE);
-                                LOG_I("[VIS_GUIDE] retry-align move_to_grid start=(%d,%d)\n",
-                                      player.x + 1, player.y + 1);
-                                align_result = move_to_grid(player.x, player.y);
-                                move_stop();
-                            } else {
-                                LOG_I("[VIS_GUIDE] retry-align invalid pose or start grid\n");
-                            }
-
-                            if (align_result != MOVE_RESULT_REACHED) {
-                                solver_log("Move failed: %s retry-align start=(%d,%d)",
-                                           move_result_name(align_result),
-                                           player.x + 1, player.y + 1);
-                                set_move_failure_status(last_action_status,
-                                                        sizeof(last_action_status),
-                                                        align_result);
-                                g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
-                                g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
-                                move_clear_segment_preview();
-                                return false;
-                            }
-                            LOG_I("[VIS_GUIDE] retry-align start grid reached; continue same segment\n");
-                        }
-#endif
                         continue;
                     }
 #endif
@@ -21571,6 +21624,28 @@ static MoveResult execute_return_target_visual_guided_float(float target_row_1ba
     int target_row_display = (int)(target_row_1based + 0.5f);
     int target_col_display = (int)(target_col_1based + 0.5f);
     MoveResult move_ret = MOVE_RESULT_ABORTED;
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+    unsigned int odom_abs_mismatch_retries = 0u;
+    const ObserverPose *start_pose = motion_pose_get();
+    int start_row_0based = -1;
+    int start_col_0based = -1;
+
+    if (start_pose && start_pose->valid) {
+        motion_pose_project_grid(&start_row_0based, &start_col_0based);
+    }
+    for (;;) {
+        const ObserverPose *now_pose = motion_pose_get();
+        if (now_pose && now_pose->valid) {
+            const float target_x = target_col_1based * GRID_X_UNIT;
+            const float target_y = target_row_1based * GRID_Y_UNIT;
+            const int row_step = (target_y > now_pose->y_cm) ? 1 :
+                                 (target_y < now_pose->y_cm) ? -1 : 0;
+            const int col_step = (target_x > now_pose->x_cm) ? 1 :
+                                 (target_x < now_pose->x_cm) ? -1 : 0;
+            motion_set_segment_profile(row_step, col_step,
+                                       VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE);
+        }
+#endif
     if (!semantic_execute_visual_guided_float(target_row_1based,
                                               target_col_1based,
                                               0u,
@@ -21583,6 +21658,24 @@ static MoveResult execute_return_target_visual_guided_float(float target_row_1ba
                    target_row_buf, target_col_buf);
         return MOVE_RESULT_ABORTED;
     }
+#if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
+        if (move_ret == MOVE_RESULT_VISUAL_ODOM_ABS_MISMATCH) {
+            SDBG_LOG("[P3-RETURN] odom-abs mismatch retreated, retry %u/%u target_g1=(%d,%d)\n",
+                     odom_abs_mismatch_retries + 1u,
+                     (unsigned int)VIS_GUIDE_ODOM_ABS_MISMATCH_MAX_RETRIES,
+                     target_row_display, target_col_display);
+            if (visual_guide_handle_mismatch_retry(
+                    &move_ret,
+                    &odom_abs_mismatch_retries,
+                    start_row_0based,
+                    start_col_0based,
+                    0)) {
+                continue;
+            }
+        }
+        break;
+    }
+#endif
     return move_ret;
 }
 
