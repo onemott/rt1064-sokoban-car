@@ -161,33 +161,6 @@ void test_progress_prefix_requires_strict_complete_route_saving() {
            "an equal-distance staging prefix cannot add an unnecessary task");
 }
 
-void test_progress_prefix_must_beat_existing_normal_plan() {
-    const int infinity = 999999;
-    const ClassicProgressPrefixRank equal_normal = {
-        true, 15, 95, 4, 2, 1
-    };
-    expect(!classic_progress_prefix_improves_all_baselines(
-               equal_normal, 121, 110, infinity),
-           "a shallow prefix estimate cannot tie and displace the normal plan");
-
-    const ClassicProgressPrefixRank strictly_better = {
-        true, 15, 94, 4, 2, 1
-    };
-    expect(classic_progress_prefix_improves_all_baselines(
-               strictly_better, 121, 110, infinity),
-           "a prefix that strictly beats both baselines remains eligible");
-    expect(classic_progress_prefix_improves_all_baselines(
-               equal_normal, 121, infinity, infinity),
-           "an unavailable normal plan does not block proven prefix recovery");
-
-    const ClassicProgressPrefixRank feasible_recovery = {
-        true, 6, 92, 4, 2, 1
-    };
-    expect(classic_progress_prefix_improves_all_baselines(
-               feasible_recovery, infinity, 95, infinity),
-           "a bounded normal estimate cannot suppress the only feasible horizon recovery");
-}
-
 void test_progress_prefix_rejects_infeasible_and_saturated_routes() {
     expect(!classic_progress_prefix_improves(
                progress_prefix_rank(false, 1, 1, 0, 0, 0),
@@ -576,7 +549,6 @@ int main() {
     test_bounded_search_is_reserved_for_large_task_sets();
     test_bounded_search_widens_only_above_the_large_task_boundary();
     test_progress_prefix_requires_strict_complete_route_saving();
-    test_progress_prefix_must_beat_existing_normal_plan();
     test_progress_prefix_rejects_infeasible_and_saturated_routes();
     test_progress_prefix_ranking_is_distance_first_and_stable();
     test_progress_prefix_can_recover_infeasible_baseline();

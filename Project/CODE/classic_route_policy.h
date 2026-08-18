@@ -135,23 +135,6 @@ inline bool classic_progress_prefix_improves(ClassicProgressPrefixRank candidate
         infinity);
 }
 
-inline bool classic_progress_prefix_improves_all_baselines(
-    ClassicProgressPrefixRank candidate,
-    int prefix_horizon_baseline_total,
-    int normal_plan_total,
-    int infinity) {
-    if (!classic_progress_prefix_improves(
-            candidate, prefix_horizon_baseline_total, infinity)) {
-        return false;
-    }
-    if (prefix_horizon_baseline_total >= infinity) {
-        return true;
-    }
-    return normal_plan_total >= infinity ||
-           classic_progress_prefix_total(candidate, infinity) <
-               normal_plan_total;
-}
-
 inline bool classic_progress_prefix_rank_better(
     ClassicProgressPrefixRank candidate,
     ClassicProgressPrefixRank current,

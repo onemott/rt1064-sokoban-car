@@ -26787,8 +26787,7 @@ bool SemanticSolver::classic_solve_greedy() {
         [&](const int* cur_box_indices, int cur_nb,
             const int* cur_tgt_indices, int cur_nt,
             const int* cur_cost, int cur_n,
-            const int* cur_assignment,
-            int normal_plan_total) -> int {
+            const int* cur_assignment) -> int {
         if (progress_prefix_used_since_completion ||
             cur_box_indices == RT_NULL || cur_tgt_indices == RT_NULL ||
             cur_cost == RT_NULL || cur_assignment == RT_NULL ||
@@ -27624,13 +27623,6 @@ bool SemanticSolver::classic_solve_greedy() {
                 candidate_score, tail.mixed_score, CLASSIC_INF_COST);
             rank.stable_box_order = candidate.box_index;
             rank.stable_target_order = candidate.target_index;
-            if (!classic_progress_prefix_improves_all_baselines(
-                    rank,
-                    baseline.distance,
-                    normal_plan_total,
-                    CLASSIC_INF_COST)) {
-                continue;
-            }
             if (!classic_progress_prefix_rank_better(rank,
                                                      best_rank,
                                                      baseline.distance,
@@ -28384,8 +28376,7 @@ bool SemanticSolver::classic_solve_greedy() {
             box_indices, nb,
             tgt_indices, nt,
             cost, n,
-            assignment,
-            best_total);
+            assignment);
         if (progress_prefix_result < 0) return false;
         if (progress_prefix_result > 0) continue;
 
