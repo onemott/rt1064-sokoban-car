@@ -51,6 +51,18 @@ public:
         }
     }
 
+    SimpleVector(SimpleVector&& other) noexcept {
+        data = other.data;
+        size = other.size;
+        capacity = other.capacity;
+        allocation_failed = other.allocation_failed;
+
+        other.data = NULL;
+        other.size = 0;
+        other.capacity = 0;
+        other.allocation_failed = false;
+    }
+
     SimpleVector& operator=(const SimpleVector& other) {
         if (this != &other) {
             bool copy_failed = other.allocation_failed;
@@ -83,6 +95,26 @@ public:
                 copy_failed = true;
             }
             allocation_failed = copy_failed;
+        }
+        return *this;
+    }
+
+    SimpleVector& operator=(SimpleVector&& other) noexcept {
+        if (this != &other) {
+            if (data) {
+                for (int i = 0; i < size; ++i) data[i].~T();
+                solver_free(data);
+            }
+
+            data = other.data;
+            size = other.size;
+            capacity = other.capacity;
+            allocation_failed = other.allocation_failed;
+
+            other.data = NULL;
+            other.size = 0;
+            other.capacity = 0;
+            other.allocation_failed = false;
         }
         return *this;
     }

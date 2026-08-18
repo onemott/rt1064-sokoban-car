@@ -5333,7 +5333,16 @@ static SimpleVector<Action> reconstruct_path(const StateNode* node_pool,
         idx = node_pool[idx].parent;
     }
 
-    SimpleVector<Action> out;
+    int action_count = 0;
+    for (int ci = chain_count - 1; ci >= 0; --ci) {
+        const StateNode& nd = node_pool[chain[ci]];
+        for (int ai = 0; ai < nd.seg_len; ++ai) {
+            const int src = nd.seg_start + ai;
+            if (src >= 0 && src < action_pool_size) ++action_count;
+        }
+    }
+
+    SimpleVector<Action> out(action_count);
     for (int ci = chain_count - 1; ci >= 0; --ci) {
         const StateNode& nd = node_pool[chain[ci]];
         for (int ai = 0; ai < nd.seg_len; ++ai) {
@@ -7623,7 +7632,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             return {false, 0, -1, point(),
                     SimpleVector<Action>(0), point()};
         }
-        SubtaskResult result = {true, box_char, -1, leaf.b_pos, full, leaf.p_pos};
+        SubtaskResult result = {
+            true, box_char, -1, leaf.b_pos,
+            static_cast<SimpleVector<Action>&&>(full), leaf.p_pos};
         if (result.path.failed()) {
             last_subtask_resource_exhausted = true;
             return {false, 0, -1, point(),
@@ -7665,7 +7676,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                        (direct_score == result_score &&
                         direct_turns < result_turns));
                 if (direct_is_better) {
-                    result = direct_axis;
+                    result = static_cast<SubtaskResult&&>(direct_axis);
                     result_turns = direct_turns;
                     result_route_cost = direct_route_cost;
                 }
@@ -7701,7 +7712,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                        (direct_score == result_score &&
                         direct_turns < result_turns));
                 if (direct_is_better) {
-                    result = direct_l;
+                    result = static_cast<SubtaskResult&&>(direct_l);
                     result_turns = direct_turns;
                     result_route_cost = direct_route_cost;
                 }
@@ -7741,7 +7752,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                        (monotone_score == result_score &&
                         monotone_turns < result_turns));
                 if (monotone_is_better) {
-                    result = monotone3;
+                    result = static_cast<SubtaskResult&&>(monotone3);
                     result_turns = monotone_turns;
                     result_route_cost = monotone_route_cost;
                 }
@@ -7756,7 +7767,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                     result,
                     use_vehicle_route_cost ? &result_route_cost : NULL,
                     &rewritten)) {
-                result = rewritten;
+                result = static_cast<SubtaskResult&&>(rewritten);
             }
         }
 

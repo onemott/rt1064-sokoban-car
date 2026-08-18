@@ -1,4 +1,26 @@
 # Changelog
+## Classic 8 箱路径物化与容器移动优化 - 2026-08-18
+
+### Changed
+
+- `SimpleVector` 增加无分配 move 构造/赋值，保持 allocation-failure 标志与
+  moved-from 空状态一致；Classic 子任务成功路径和局部改写候选不再做可消除的深拷贝。
+- `reconstruct_path()` 先统计最终有效 action 数，再一次性分配精确容量，取消默认
+  `16 -> 32 -> 64` 扩容及中间 action 复制。
+- 搜索深度、候选数量、Hungarian/前瞻排名、死锁剪枝、动作内容和整车控制链均未修改。
+
+### Performance
+
+- 同一 COM12、Classic、blast radius 1、registry index 4..18 固定顺序板端 A/B：
+  Phase 2 总耗时 `49706ms -> 38010ms`（`-23.5%`），中位数
+  `3131ms -> 2516ms`，最大值 `6334ms -> 4414ms`。
+- 全部 `[SPROF]` 调用次数与基线逐项一致；`subtask_finish`
+  `15334ms -> 4543ms`（`-70.4%`），玩家 flood/path 与 transition 基本不变，
+  证明收益来自路径分配/复制消除而非缩减搜索覆盖。
+- ARMCLANG V6.24 全量构建 `0 Error(s), 0 Warning(s)`；Code
+  `608832 -> 608140`（-692 bytes）。详细记录见
+  `docs/实验日志/20260818/classic-8box-path-materialization-optimization.md`。
+
 ## 融合 PWM 同步 ADC + 四轮速度 WiFi 波形监视 - 2026-08-16
 
 ### Added

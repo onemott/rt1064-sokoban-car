@@ -85,6 +85,11 @@ if ($source -notmatch 'reconstruct_path\([\s\S]*?if \(full\.failed\(\)\)[\s\S]*?
     $source -notmatch 'e\.path = result\.path;[\s\S]*?if \(e\.path\.failed\(\)\)') {
     throw 'A* success reconstruction or path-cache copies can still hide allocation failure.'
 }
+if ($source -notmatch 'reconstruct_path\([\s\S]*?int\s+action_count\s*=[\s\S]*?SimpleVector<Action>\s+out\(action_count\)' -or
+    $vector -notmatch 'SimpleVector\(SimpleVector&& other\)' -or
+    $vector -notmatch 'operator=\(SimpleVector&& other\)') {
+    throw 'Successful subtask paths still grow incrementally or copy movable ownership.'
+}
 if ($source -notmatch 'expanded_plan\.failed\(\)' -or
     $source -notmatch 'protected_points\.failed\(\)' -or
     $source -notmatch 'final_move_push_merge\.failed\(\)' -or
