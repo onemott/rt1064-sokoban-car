@@ -139,6 +139,16 @@ inline bool any_angle_candidate_respects_boundary_segment_limit(
     bool has_continuation,
     int continuation_delta_row,
     int continuation_delta_col) {
+    /* Preserve a complete straight prefix that already merges with PUSH;
+     * any-angle may optimize only after that physical run. */
+    if (has_incoming &&
+        any_angle_same_grid_direction(
+            incoming_delta_row, incoming_delta_col,
+            original_first_delta_row, original_first_delta_col) &&
+        (candidate_first_delta_row != original_first_delta_row ||
+         candidate_first_delta_col != original_first_delta_col)) {
+        return false;
+    }
     int original_total = 2;
     int candidate_total = candidate_physical_segments;
     if (has_incoming) {

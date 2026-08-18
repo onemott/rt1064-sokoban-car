@@ -1,4 +1,32 @@
 # Changelog
+## 直线合并优先于斜线重建 - 2026-08-18
+
+### Changed
+
+- 当 PUSH 与后续 MOVE 的第一段同轴时，any-angle 候选必须保留完整直线前缀，
+  不再把“上推2→上移2→左移2”改成跨拐角斜线；转折后的剩余段仍可独立做
+  斜线优化。规则只依赖当前动作方向和端点，不识别地图或固定坐标。
+- 该约束位于既有 any-angle 候选过滤层，仅增加常数次整数判断，不增加搜索深度、
+  节点数或运行期全局状态；Classic/Semantic/Bomb 共用同一执行入口。
+
+### Verification
+
+- TDD：`any_angle_route_policy_test.cpp` 先验证 direct diagonal 与 shortened
+  prefix 均失败，修改后通过；保留完整直线前缀和既有 Classic/task-span 测试均通过。
+- ARMCLANG V6.24 全量构建：`Code=623500 RO-data=40388 RW-data=1632
+  ZI-data=14301412`，`0 Error(s), 0 Warning(s)`；下载包含 `Erase Done`、
+  `Programming Done`、`Application running`、`Flash Load finished`。
+- COM12/115200：map_41 `Complete: YES`，`TOTAL elapsed_ms=904`；map_35
+  `Complete: YES`，`TOTAL elapsed_ms=3276`，`physical_merge=3`。
+
+### Commit 前四项核对
+
+- [x] 决策块数值：未修改箱子匹配、目标选择或路径搜索决策。
+- [x] helper 选档正确：未调用或修改运动 profile、bucket、direction helper。
+- [x] global 残留：未新增 global 状态；策略只使用当前候选参数。
+- [x] 流程/结构 5 路对称：统一 any-angle policy 对 Classic/Semantic/Bomb 生效，
+  不改变统一执行入口和状态提交顺序。
+
 ## Classic 转折优先路径排序 - 2026-08-18
 
 ### Changed
