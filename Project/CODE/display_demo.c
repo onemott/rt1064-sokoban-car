@@ -1089,8 +1089,8 @@ void update_page13_encoder_monitor(void)
 #if OPENART_FINDMAP_FPS_ENABLED
 // ============================================================================
 // Page 14: 地图端找图帧率监控 (2026-08-18 增, OPENART_FINDMAP_FPS_ENABLED).
-//   数据源: UART8 "MFPS:<fps>" (OpenART 找图阶段非缓存识别帧等效帧率,
-//   serial_uart.c::openmv_findmap_fps_get)。
+//   数据源: UART8 "MFPS:<fps>" (OpenART 找图阶段完整识别管线的吞吐帧率,
+//   角点来源不限与正式使用一致, serial_uart.c::openmv_findmap_fps_get)。
 //   物理页已满 (MAX_ID_PAGE=10), 本页与编码器监控页共用宿主物理页,
 //   页切换时靠 set_hidden 互斥显隐; page_create 预期失败返回 0 (与 page9-13
 //   相同), 实际切页走宿主页 ID。

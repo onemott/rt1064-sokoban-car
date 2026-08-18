@@ -165,13 +165,15 @@ ENABLE_FPS_UART = False       # 是否通过 UART 向小车发送地图端帧率
 FPS_SEND_EVERY  = 15         # 每 N 帧发送一次帧率
 
 # ----- FIND_MAP 识别帧率 UART 发送配置 -----
-# 仅统计 FIND_MAP 阶段"真正执行地图识别"的帧 (走 find_map_corners 全量检测,
-# 即非缓存角点/非粘性锁定的复用路径), 每累计 FINDMAP_FPS_SEND_EVERY 个识别帧
-# 发送一次 "MFPS:<fps>" (组内等效帧率 = 识别帧吞吐率)。
+# 统计 FIND_MAP 阶段"进入完整地图识别管线"的帧: 角点可用即计数,
+# 缓存/锁定/自动检测三种角点来源都算 (与正式使用 PREFER_CACHED_MAP_CORNERS=True
+# 保持一致); 每帧管线含色块检测→网格映射→border 校验→地图字符串→投票维护。
+# 每累计 FINDMAP_FPS_SEND_EVERY 个识别帧发送一次 "MFPS:<fps>" (组内等效帧率
+# = 识别管线吞吐率)。
 # 需与小车端宏 OPENART_FINDMAP_FPS_ENABLED (project_compile_switches.h) 配套:
 # 两端宏均开启时, 小车端在 IPS200PRO 帧率页 (逻辑页 14) 实时显示;
 # 两端宏均关闭时零 UART 流量, 主循环仅多一次常量布尔判断, 无性能影响。
-ENABLE_FINDMAP_FPS_UART = False
+ENABLE_FINDMAP_FPS_UART = True
 FINDMAP_FPS_SEND_EVERY  = 10   # 每 N 个识别帧发送一次
 
 
@@ -2568,7 +2570,7 @@ if __name__ == "__main__":
 
     frame_count = 0
     # FIND_MAP 识别帧率统计 (ENABLE_FINDMAP_FPS_UART):
-    # 只在走 find_map_corners 全量识别路径 (非缓存/非锁定) 的帧上累计。
+    # 角点可用即进入完整识别管线的帧 (缓存/锁定/自动检测来源均计, 与正式使用一致)。
     findmap_fps_frame_count = 0     # 距上次上报累计的识别帧数
     findmap_fps_last_ms = None      # 上次上报时刻 (time.ticks_ms)
     while True:
@@ -2798,22 +2800,6 @@ if __name__ == "__main__":
                     using_fallback_corners = True
                 else:
                     # 正常流程：自动检测
-                    if ENABLE_FINDMAP_FPS_UART:
-                        # 本帧即将执行全量地图识别 (非缓存/非锁定复用): 识别帧计数,
-                        # 每 FINDMAP_FPS_SEND_EVERY 帧发一次组内等效帧率 MFPS:<fps>
-                        findmap_fps_frame_count += 1
-                        if findmap_fps_last_ms is None:
-                            findmap_fps_last_ms = time.ticks_ms()
-                        elif findmap_fps_frame_count >= FINDMAP_FPS_SEND_EVERY:
-                            findmap_fps_now_ms = time.ticks_ms()
-                            findmap_fps_elapsed_ms = time.ticks_diff(findmap_fps_now_ms,
-                                                                     findmap_fps_last_ms)
-                            if findmap_fps_elapsed_ms > 0:
-                                uart.write("MFPS:%.1f\n"
-                                           % (findmap_fps_frame_count * 1000.0
-                                              / findmap_fps_elapsed_ms))
-                            findmap_fps_frame_count = 0
-                            findmap_fps_last_ms = findmap_fps_now_ms
                     if corner_audit_ran:
                         # 无缓存时复用本帧审计检测结果，避免重复执行昂贵的角点检测。
                         corners, corners_debug = audited_corners, audited_corners_debug
@@ -2854,6 +2840,23 @@ if __name__ == "__main__":
                 car_blue_used_fallback = False
 
                 if corners:
+                    if ENABLE_FINDMAP_FPS_UART:
+                        # 本帧进入完整地图识别管线 (角点来源不限: 缓存/锁定/自动检测,
+                        # 与正式使用一致): 识别帧计数, 每 FINDMAP_FPS_SEND_EVERY 帧发
+                        # 一次组内等效帧率 (识别管线吞吐率) MFPS:<fps>
+                        findmap_fps_frame_count += 1
+                        if findmap_fps_last_ms is None:
+                            findmap_fps_last_ms = time.ticks_ms()
+                        elif findmap_fps_frame_count >= FINDMAP_FPS_SEND_EVERY:
+                            findmap_fps_now_ms = time.ticks_ms()
+                            findmap_fps_elapsed_ms = time.ticks_diff(findmap_fps_now_ms,
+                                                                     findmap_fps_last_ms)
+                            if findmap_fps_elapsed_ms > 0:
+                                uart.write("MFPS:%.1f\n"
+                                           % (findmap_fps_frame_count * 1000.0
+                                              / findmap_fps_elapsed_ms))
+                            findmap_fps_frame_count = 0
+                            findmap_fps_last_ms = findmap_fps_now_ms
                     map_corners = corners # 保存边框供后续使用
                     map_gray_corners = corners_debug.get("gray_quad")
                     map_inner_corners = corners_debug.get("blue_inner_quad")

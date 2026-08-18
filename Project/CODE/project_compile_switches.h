@@ -875,7 +875,9 @@
 
 /* OpenART 找图帧率显示链路总开关 (2026-08-18 增, 双端配套观测功能)。
  *   1 = serial_uart.c 编入 UART8 "MFPS:<fps>" 解析分支 (OpenART 地图端找图阶段
- *       非缓存识别帧的等效帧率), display_demo.c 编入 IPS200PRO 帧率监控页
+ *       完整识别管线的吞吐帧率——角点可用即计数, 缓存/锁定/自动检测三种来源
+ *       均算, 与正式使用 PREFER_CACHED_MAP_CORNERS=True 保持一致),
+ *       display_demo.c 编入 IPS200PRO 帧率监控页
  *       (逻辑页 14; 物理页已满 MAX_ID_PAGE=10, 与编码器监控页共用宿主物理页,
  *       label 显隐互斥切换, 参照报警详情页复用宿主页先例)。
  *   0 = 解析分支/页/label 全部编译剔除, 零 RAM 零运行开销; UART8 收到
@@ -885,7 +887,7 @@
 #ifdef OPENART_FINDMAP_FPS_ENABLED
 #error "OPENART_FINDMAP_FPS_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define OPENART_FINDMAP_FPS_ENABLED  (0)
+#define OPENART_FINDMAP_FPS_ENABLED  (1)
 
 #if (OPENART_FINDMAP_FPS_ENABLED != 0) && (OPENART_FINDMAP_FPS_ENABLED != 1)
 #error "OPENART_FINDMAP_FPS_ENABLED 只支持 0 或 1。"

@@ -1130,7 +1130,8 @@ static char openmv_abs_debug_raw_line[OPENMV_ABS_DEBUG_RAW_LEN];
 static volatile float openmv_map_fps = 0.0f;
 #if OPENART_FINDMAP_FPS_ENABLED
 // 地图端 FIND_MAP 识别帧率（UART8 通道, "MFPS:<fps>" 报文; OpenART 找图阶段
-// 非缓存识别帧的等效帧率。双端宏: 本宏 + OpenART 端 ENABLE_FINDMAP_FPS_UART）
+// 完整识别管线的吞吐帧率, 角点来源不限与正式使用一致。双端宏: 本宏 +
+// OpenART 端 ENABLE_FINDMAP_FPS_UART）
 static volatile float openmv_findmap_fps = 0.0f;
 static volatile uint32_t openmv_findmap_fps_tick_ms = 0u;
 static volatile uint8_t openmv_findmap_fps_valid = 0u;
@@ -1880,7 +1881,7 @@ static void openmv_feed_byte(uint8 b) {
                }
            }
 #if OPENART_FINDMAP_FPS_ENABLED
-           // 5b. 地图端 FIND_MAP 识别帧率上报 (MFPS:<fps>, 找图阶段非缓存识别帧等效帧率)
+           // 5b. 地图端 FIND_MAP 识别帧率上报 (MFPS:<fps>, 找图阶段识别管线吞吐帧率)
            else if (strncmp(rx8_line_buf, "MFPS:", 5) == 0) {
                float fps = 0.0f;
                if (sscanf(rx8_line_buf + 5, "%f", &fps) == 1) {

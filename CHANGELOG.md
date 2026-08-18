@@ -7,10 +7,12 @@
   产物 Code 字节数与改动前基线完全一致（612708，零回归验证）。
 - **OpenART 端**（`openartplus_map/main.py`）：新增常量开关宏
   `ENABLE_FINDMAP_FPS_UART`（沿用 `ENABLE_FPS_UART` 先例风格）+
-  `FINDMAP_FPS_SEND_EVERY=10`；仅统计 FIND_MAP 阶段走 `find_map_corners()`
-  全量识别路径的帧（排除缓存优先 `use_cached_corners_first` 与粘性锁定
-  `corners_locked` 两条复用路径），每 10 个识别帧发一次组内等效帧率
-  `MFPS:<fps>` 到 UART12（`time.ticks_diff` 回绕安全）。
+  `FINDMAP_FPS_SEND_EVERY=10`；统计 FIND_MAP 阶段"进入完整地图识别管线"的帧
+  ——角点可用即计数，缓存/锁定/自动检测三种角点来源都算，**与正式使用
+  `PREFER_CACHED_MAP_CORNERS=True` 保持一致**（同日口径修正：首版误排除缓存/
+  锁定帧，导致正式配置下无数据）；每帧管线含色块检测→网格映射→border 校验→
+  地图字符串→投票维护，每 10 个识别帧发一次组内等效帧率 `MFPS:<fps>` 到
+  UART12（`time.ticks_diff` 回绕安全）。
 - **小车端**（`project_compile_switches.h` 新增 `OPENART_FINDMAP_FPS_ENABLED`，
   唯一真源格式）：
   - `serial_uart.c`：UART8 `"MFPS:"` 解析分支（`#if` 包裹，关闭时分支剔除，
@@ -25,8 +27,8 @@
     改标题、离开时恢复；`display_page_switch 14` / FinSH 可达。
   - label 预算：41+5=46/50，未超屏幕上限。
 - **验收路径**：两端宏同开 → 小车页 14 先显示 no data → OpenART 进 FIND_MAP
-  非缓存识别后 MFPS 值约每 10 识别帧刷新一次、rpt 递增；`display_page_switch
-  13/14` 来回切换应互斥显示。
+  且角点可用后（含正式缓存角点配置）MFPS 值约每 10 识别帧刷新一次、rpt 递增；
+  `display_page_switch 13/14` 来回切换应互斥显示。
 
 ## 斜线 MOVE 本段强制段前 ABS 停稳+重锚 - 2026-08-17
 
