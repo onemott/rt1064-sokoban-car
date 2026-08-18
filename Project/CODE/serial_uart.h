@@ -230,6 +230,42 @@ float openmv_map_fps_get(void);
  */
 uint8_t openmv_findmap_fps_get(float *fps, uint32_t *age_ms, uint32_t *report_count);
 #endif
+#if OPENART_RECHECK_FPS_ENABLED
+/**
+ * @brief 读取地图端复检管线吞吐帧率（"RFPS:" 链路）
+ * @return 1 = 已收到过有效数据, 0 = 尚无数据 (出参已全部清零)
+ */
+uint8_t openmv_recheck_fps_get(float *fps, uint32_t *age_ms, uint32_t *report_count);
+#endif
+#if OPENART_RECHECK_PIPELINE_ENABLED
+#define OPENMV_RECHECK_MAX_BOX  6
+#define OPENMV_RECHECK_MAX_TNT  2
+
+typedef struct
+{
+    uint8_t valid;
+    uint8_t car_valid;
+    float car_row;
+    float car_col;
+    int car_grid_row;
+    int car_grid_col;
+    uint8_t box_count;
+    float box_row[OPENMV_RECHECK_MAX_BOX];
+    float box_col[OPENMV_RECHECK_MAX_BOX];
+    int box_grid_row[OPENMV_RECHECK_MAX_BOX];
+    int box_grid_col[OPENMV_RECHECK_MAX_BOX];
+    uint8_t tnt_count;
+    float tnt_row[OPENMV_RECHECK_MAX_TNT];
+    float tnt_col[OPENMV_RECHECK_MAX_TNT];
+    int tnt_grid_row[OPENMV_RECHECK_MAX_TNT];
+    int tnt_grid_col[OPENMV_RECHECK_MAX_TNT];
+    uint32_t seq;
+    uint32_t tick_ms;
+} OpenmvRecheckSnapshot;
+
+uint8_t openmv_recheck_snapshot_read(OpenmvRecheckSnapshot *snapshot);
+void openmv_recheck_analyze(const OpenmvRecheckSnapshot *snapshot);
+#endif
 uint32_t openmv_abs_break_count_get(void);
 int8_t openmv_abs_break_last_reason_get(void);
 const char* openmv_abs_break_reason_label(int8_t code);

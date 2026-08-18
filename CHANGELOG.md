@@ -1,4 +1,42 @@
 # Changelog
+## 边移边转单格强制顺序执行开关 - 2026-08-18
+
+### Added
+
+- 结构性编译开关 `MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED`（真源
+  `project_compile_switches.h`，默认 0）：仅 `MOVE_ROTATE_COMBINED_ENABLED=1`
+  时参与编译。开启后，观察接近链（Phase0 / Phase1 / bomb 预推观察）若 MOVE
+  格子路程之和为 1，不挂起边移边转，强制先平移再 `execute_observation_turn`。
+  路程 0 或多格链、以及宏关闭态均与改前一致；链末 ABS 补偿仅在确实挂起时调用。
+
+## TRACK 复检管线（方案 B 抽帧 5×5 + 双端独立宏）- 2026-08-18
+
+### Added
+
+- **OpenART 端**（`openartplus_map/main.py`）：在 `STATE_TRACKING` 上按
+  `RECHECK_EVERY` 抽帧插入复检，不另开第三状态。成功发出本帧 `ABS` 后，以小车
+  像素中心裁 `RECHECK_WINDOW_SIZE_GRID`（默认 5）网格窗口，只扫黄箱 / 红 TNT，
+  坐标与 ABS 同一套 `REACHABLE_QUAD` 变换 + 输出偏置/小数位，组包
+  `RCHK:C:r,c;B:r,c;T:r,c;CRC:XX`。独立常量开关：
+  - `ENABLE_RECHECK_PIPELINE`：抽帧扫描 + 发 `RCHK`
+  - `ENABLE_RECHECK_FPS_UART`：按复检帧吞吐发 `RFPS:<fps>`
+  - `ENABLE_RECHECK_ROI_DRAW`：描绘跟随小车的 5×5 边框（不依赖调试总开关）
+  - `ENABLE_RECHECK_IDE_PRINT`：OpenMV IDE 串口打印 5×5 内 C/B/T 浮点格坐标
+- **小车端**（`project_compile_switches.h` 真源）：
+  - `OPENART_RECHECK_PIPELINE_ENABLED`：UART8 解析 `RCHK:` +
+    `openmv_recheck_analyze()` 空壳（判断条件 / 复推待定，不改求解与运动）
+  - `OPENART_RECHECK_FPS_ENABLED`：解析 `RFPS:`，帧率页增加 Recheck 行
+  - `OPENART_RECHECK_DISPLAY_ENABLED`：帧率页显示最近一帧 C 浮点格坐标，以及
+    B/T 数量 + 浮点格坐标（依赖 PIPELINE 收包；小车只有一辆不显示数量；
+    箱最多 6、TNT 最多 2，列出快照内全部坐标，每行两个，12 号字）
+  - `OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED`：页 14 切到 0 基离散格显示；
+    浮点快照与 `floor(coord-0.5)` 换算始终保留，供后续判断使用
+  - 页 14 挂页条件改为 `OPENART_FPS_MONITOR_PAGE_ENABLED`（Find 帧率 /
+    Recheck 帧率 / Recheck 坐标任一开启即建页）
+- **验收路径**：两端复检宏同开且进入 TRACKING 后，约每 4 个 Track 帧出现一条
+  `RCHK`；页 14 出现 Reck 帧率与 C/B/T 坐标；关宏后 `RCHK`/`RFPS` 静默忽略，
+  分析空壳编译剔除。
+
 ## 双宏找图帧率观测链路（OpenART MFPS 上报 + IPS200PRO Page14 显示）- 2026-08-18
 
 ### Added

@@ -1137,6 +1137,15 @@ static volatile uint32_t openmv_findmap_fps_tick_ms = 0u;
 static volatile uint8_t openmv_findmap_fps_valid = 0u;
 static volatile uint32_t openmv_findmap_fps_report_count = 0u;
 #endif
+#if OPENART_RECHECK_FPS_ENABLED
+static volatile float openmv_recheck_fps = 0.0f;
+static volatile uint32_t openmv_recheck_fps_tick_ms = 0u;
+static volatile uint8_t openmv_recheck_fps_valid = 0u;
+static volatile uint32_t openmv_recheck_fps_report_count = 0u;
+#endif
+#if OPENART_RECHECK_PIPELINE_ENABLED
+static OpenmvRecheckSnapshot openmv_recheck_latest;
+#endif
 static volatile uint32_t openmv_abs_diag_update_tick_ms = 0u;
 static volatile uint32_t openmv_abs_break_last_tick_ms = 0u;
 
@@ -1608,6 +1617,166 @@ uint8_t openmv_findmap_fps_get(float *fps, uint32_t *age_ms, uint32_t *report_co
 }
 #endif
 
+#if OPENART_RECHECK_FPS_ENABLED
+uint8_t openmv_recheck_fps_get(float *fps, uint32_t *age_ms, uint32_t *report_count)
+{
+   rt_base_t level;
+   uint8_t valid;
+
+   if (fps != RT_NULL) {
+       *fps = 0.0f;
+   }
+   if (age_ms != RT_NULL) {
+       *age_ms = 0u;
+   }
+   if (report_count != RT_NULL) {
+       *report_count = 0u;
+   }
+
+   level = rt_hw_interrupt_disable();
+   valid = openmv_recheck_fps_valid;
+   if (valid) {
+       if (fps != RT_NULL) {
+           *fps = openmv_recheck_fps;
+       }
+       if (age_ms != RT_NULL) {
+           *age_ms = rt_tick_get() - openmv_recheck_fps_tick_ms;
+       }
+       if (report_count != RT_NULL) {
+           *report_count = openmv_recheck_fps_report_count;
+       }
+   }
+   rt_hw_interrupt_enable(level);
+   return valid;
+}
+#endif
+
+#if OPENART_RECHECK_PIPELINE_ENABLED
+static int openmv_recheck_coord_in_range(float row, float col)
+{
+   return (!isnan(row) && !isinf(row) && !isnan(col) && !isinf(col) &&
+           row >= 0.5f && row <= (float)OPENMV_MAP_ROWS + 0.5f &&
+           col >= 0.5f && col <= (float)OPENMV_MAP_COLS + 0.5f);
+}
+
+static int openmv_parse_recheck_packet(const char *line, OpenmvRecheckSnapshot *out)
+{
+   const char *crc_tag;
+   size_t body_len;
+   uint8_t expect_crc;
+   uint8_t calc_crc;
+   char body_buf[160];
+   char *cursor;
+   char *token;
+   OpenmvRecheckSnapshot parsed;
+
+   if (line == RT_NULL || out == RT_NULL) {
+       return 0;
+   }
+
+   crc_tag = strstr(line, ";CRC:");
+   if (crc_tag == RT_NULL) {
+       return 0;
+   }
+   if (!openmv_parse_crc8_hex_byte(crc_tag + 5, &expect_crc)) {
+       return 0;
+   }
+
+   body_len = (size_t)(crc_tag - line);
+   calc_crc = crc8((const uint8_t *)line, (uint16_t)body_len);
+   if (calc_crc != expect_crc) {
+       return 0;
+   }
+   if (body_len < 5u || body_len >= sizeof(body_buf)) {
+       return 0;
+   }
+   if (strncmp(line, "RCHK:", 5) != 0) {
+       return 0;
+   }
+
+   memcpy(body_buf, line, body_len);
+   body_buf[body_len] = '\0';
+   memset(&parsed, 0, sizeof(parsed));
+
+   cursor = body_buf + 5;
+   while (cursor != RT_NULL && *cursor != '\0') {
+       float row = 0.0f;
+       float col = 0.0f;
+       char kind;
+
+       token = cursor;
+       cursor = strchr(cursor, ';');
+       if (cursor != RT_NULL) {
+           *cursor = '\0';
+           cursor++;
+       }
+       if (token[0] == '\0') {
+           continue;
+       }
+       kind = token[0];
+       if (token[1] != ':' ||
+           sscanf(token + 2, "%f,%f", &row, &col) != 2 ||
+           !openmv_recheck_coord_in_range(row, col)) {
+           return 0;
+       }
+       if (kind == 'C') {
+           if (parsed.car_valid) {
+               return 0;
+           }
+           parsed.car_valid = 1u;
+           parsed.car_row = row;
+           parsed.car_col = col;
+           parsed.car_grid_row = openmv_abs_coordinate_to_grid(row, OPENMV_MAP_ROWS);
+           parsed.car_grid_col = openmv_abs_coordinate_to_grid(col, OPENMV_MAP_COLS);
+       } else if (kind == 'B') {
+           if (parsed.box_count >= OPENMV_RECHECK_MAX_BOX) {
+               continue;
+           }
+           parsed.box_row[parsed.box_count] = row;
+           parsed.box_col[parsed.box_count] = col;
+           parsed.box_grid_row[parsed.box_count] = openmv_abs_coordinate_to_grid(row, OPENMV_MAP_ROWS);
+           parsed.box_grid_col[parsed.box_count] = openmv_abs_coordinate_to_grid(col, OPENMV_MAP_COLS);
+           parsed.box_count++;
+       } else if (kind == 'T') {
+           if (parsed.tnt_count >= OPENMV_RECHECK_MAX_TNT) {
+               continue;
+           }
+           parsed.tnt_row[parsed.tnt_count] = row;
+           parsed.tnt_col[parsed.tnt_count] = col;
+           parsed.tnt_grid_row[parsed.tnt_count] = openmv_abs_coordinate_to_grid(row, OPENMV_MAP_ROWS);
+           parsed.tnt_grid_col[parsed.tnt_count] = openmv_abs_coordinate_to_grid(col, OPENMV_MAP_COLS);
+           parsed.tnt_count++;
+       } else {
+           return 0;
+       }
+   }
+
+   parsed.valid = 1u;
+   *out = parsed;
+   return 1;
+}
+
+uint8_t openmv_recheck_snapshot_read(OpenmvRecheckSnapshot *snapshot)
+{
+   rt_base_t level;
+
+   if (snapshot == RT_NULL) {
+       return 0u;
+   }
+   memset(snapshot, 0, sizeof(*snapshot));
+   level = rt_hw_interrupt_disable();
+   *snapshot = openmv_recheck_latest;
+   rt_hw_interrupt_enable(level);
+   return snapshot->valid;
+}
+
+void openmv_recheck_analyze(const OpenmvRecheckSnapshot *snapshot)
+{
+   /* 判断条件与矫正/复推机制待定; 当前只消费快照, 不改变求解/运动。 */
+   (void)snapshot;
+}
+#endif
+
 uint32_t openmv_abs_break_count_get(void)
 {
    uint32_t count;
@@ -1889,6 +2058,30 @@ static void openmv_feed_byte(uint8 b) {
                    openmv_findmap_fps_tick_ms = rt_tick_get();
                    openmv_findmap_fps_valid = 1u;
                    openmv_findmap_fps_report_count++;
+               }
+           }
+#endif
+#if OPENART_RECHECK_FPS_ENABLED
+           else if (strncmp(rx8_line_buf, "RFPS:", 5) == 0) {
+               float fps = 0.0f;
+               if (sscanf(rx8_line_buf + 5, "%f", &fps) == 1) {
+                   openmv_recheck_fps = fps;
+                   openmv_recheck_fps_tick_ms = rt_tick_get();
+                   openmv_recheck_fps_valid = 1u;
+                   openmv_recheck_fps_report_count++;
+               }
+           }
+#endif
+#if OPENART_RECHECK_PIPELINE_ENABLED
+           else if (strncmp(rx8_line_buf, "RCHK:", 5) == 0) {
+               OpenmvRecheckSnapshot parsed;
+               if (openmv_parse_recheck_packet(rx8_line_buf, &parsed)) {
+                   rt_base_t level = rt_hw_interrupt_disable();
+                   parsed.seq = openmv_recheck_latest.seq + 1u;
+                   parsed.tick_ms = rt_tick_get();
+                   openmv_recheck_latest = parsed;
+                   rt_hw_interrupt_enable(level);
+                   openmv_recheck_analyze(&parsed);
                }
            }
 #endif

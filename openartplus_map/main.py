@@ -176,6 +176,20 @@ FPS_SEND_EVERY  = 15         # 每 N 帧发送一次帧率
 ENABLE_FINDMAP_FPS_UART = True
 FINDMAP_FPS_SEND_EVERY  = 10   # 每 N 个识别帧发送一次
 
+# ----- TRACK 复检管线 (方案 B: 抽帧叠在 TRACKING 上) -----
+# 独立常量开关, 风格对齐 ENABLE_FINDMAP_FPS_UART。摄像头端无 C 预编译,
+# 关闭时主循环只多一次常量判断, 不扫 5x5、不发 RCHK/RFPS、不画框、不打印。
+# 需与小车端 OPENART_RECHECK_* 宏配套; 单端开启另一端零行为差异。
+ENABLE_RECHECK_PIPELINE = True     # 抽帧 5x5 扫箱/TNT + 发 RCHK
+RECHECK_EVERY = 4                  # 每 N 个 TRACK 帧插入一次复检; 1=每帧
+RECHECK_WINDOW_SIZE_GRID = 5       # 以小车像素中心为中心的网格窗口边长
+ENABLE_RECHECK_FPS_UART = True     # 复检管线吞吐帧率 RFPS:<fps>
+RECHECK_FPS_SEND_EVERY = 10        # 每 N 个复检帧发一次 RFPS
+ENABLE_RECHECK_ROI_DRAW = True     # 描绘 5x5 窗口边框 (不依赖 ENABLE_DEBUG_DRAW)
+ENABLE_RECHECK_IDE_PRINT = True    # OpenMV IDE 串口打印 5x5 内元素浮点格坐标
+RECHECK_ROI_DRAW_COLOR = (255, 128, 0)
+RECHECK_ROI_DRAW_THICKNESS = 1
+
 
 # ----- Heartbeat UART 发送配置 -----
 # 2026-06-02 增加: 配合 "debug2.log 显示 9958ms 完全无任何 UART 输出" 的故障定位。
@@ -1139,6 +1153,21 @@ def measure_car_global_center(best_blob_cx, best_blob_cy, map_corners):
     car_center_row, car_center_col = center
     return (car_center_row, car_center_col)
 
+def measure_pixel_to_abs_center(px, py, map_corners):
+    """像素点换算到与 ABS 同一套 1 基浮点格心坐标系。"""
+    if CAR_COORDINATE_MODE == "REACHABLE_QUAD" and CAR_REACHABLE_QUAD_VALID:
+        return measure_car_center_from_reachable_quad(px, py)
+    if map_corners:
+        return measure_car_global_center(px, py, map_corners)
+    return None
+
+def apply_abs_output_format(row, col):
+    """与 ABS 输出同一套偏置 + 小数位, 但不走两帧滑动平均。"""
+    return (
+        round_coordinate_for_output(row + COORDINATE_OUTPUT_ROW_OFFSET),
+        round_coordinate_for_output(col + COORDINATE_OUTPUT_COL_OFFSET)
+    )
+
 def measure_car_center_from_reachable_quad(best_blob_cx, best_blob_cy):
     """
     根据所选标定算法，反算小车在完整地图中的连续 ABS 坐标。
@@ -1537,6 +1566,122 @@ def detect_car_blob(img, roi, pairing_mult=CAR_PAIRING_MULT_DEFAULT):
     return (best_car_blob, green_blobs, blue_blobs,
             green_used_fallback, blue_used_fallback)
 
+def build_recheck_window_roi(full_roi, car_px, cell_w, cell_h,
+                             window_grids=RECHECK_WINDOW_SIZE_GRID):
+    """以小车像素中心裁一块 window_grids x window_grids 的像素 ROI, 夹在地图 ROI 内。"""
+    if not full_roi or car_px is None:
+        return None
+    x_min, y_min, w, h = full_roi
+    if w <= 0 or h <= 0 or cell_w <= 0 or cell_h <= 0:
+        return None
+    win_w = int(window_grids * cell_w)
+    win_h = int(window_grids * cell_h)
+    if win_w < SLIDING_WINDOW_MIN_SIZE or win_h < SLIDING_WINDOW_MIN_SIZE:
+        return None
+    cx, cy = car_px
+    x_max = x_min + w
+    y_max = y_min + h
+    win_x = int(cx - win_w // 2)
+    win_y = int(cy - win_h // 2)
+    win_x = max(int(x_min), min(int(x_max) - win_w, win_x))
+    win_y = max(int(y_min), min(int(y_max) - win_h, win_y))
+    win_w = min(win_w, int(x_max) - win_x)
+    win_h = min(win_h, int(y_max) - win_y)
+    if win_w < SLIDING_WINDOW_MIN_SIZE or win_h < SLIDING_WINDOW_MIN_SIZE:
+        return None
+    return (max(0, win_x), max(0, win_y), win_w, win_h)
+
+def map_recheck_blob_to_abs(blob, map_corners):
+    """复检色块中心换算到 ABS 坐标系; 失败返回 None。"""
+    if blob is None:
+        return None
+    center = measure_pixel_to_abs_center(blob.cx(), blob.cy(), map_corners)
+    if center is None:
+        return None
+    return apply_abs_output_format(center[0], center[1])
+
+def scan_recheck_window(img, map_corners, car_px, car_abs, full_roi):
+    """
+    在以小车为中心的 5x5 网格窗口内扫描箱子(黄)和 TNT(红)。
+    返回 (roi, elements): elements 为 (kind, row, col) 列表, kind 为 C/B/T。
+    车坐标直接使用本帧已算出的 ABS, 不再二次反变换。
+    """
+    if not car_px or not car_abs or not full_roi:
+        return None, []
+    x_min, y_min, w, h = full_roi
+    if w <= 0 or h <= 0:
+        return None, []
+    cell_w = w / float(RawGrid_cols)
+    cell_h = h / float(RawGrid_rows)
+    roi = build_recheck_window_roi(full_roi, car_px, cell_w, cell_h)
+    if not roi:
+        return None, []
+
+    elements = [("C", car_abs[0], car_abs[1])]
+    blobs = img.find_blobs([RED_THRESHOLD, YELLOW_THRESHOLD],
+                           roi=roi, pixels_threshold=20, area_threshold=20,
+                           merge=False)
+    for blob in blobs:
+        min_p, min_a, max_p, max_a = THRESHOLDS_CONFIG.get(
+            blob.code(), (30, 30, 200, 200))
+        if (blob.pixels() < min_p or blob.area() < min_a or
+                blob.pixels() > max_p or blob.area() > max_a):
+            continue
+        mapped = map_recheck_blob_to_abs(blob, map_corners)
+        if mapped is None:
+            continue
+        if blob.code() == 1:
+            kind = "T"
+        elif blob.code() == 2:
+            kind = "B"
+        else:
+            continue
+        elements.append((kind, mapped[0], mapped[1]))
+    return roi, elements
+
+def build_recheck_output(elements):
+    """RCHK:C:r,c;B:r,c;T:r,c;CRC:XX\\n — CRC 覆盖 RCHK: 主体, 对齐 ABS。"""
+    parts = []
+    for kind, row, col in elements:
+        parts.append("%s:%s,%s" % (
+            kind,
+            format_coordinate_for_output(row),
+            format_coordinate_for_output(col)))
+    body = "RCHK:" + ";".join(parts)
+    return "%s;CRC:%02X\n" % (body, calc_crc8(body))
+
+def maybe_send_recheck_fps(recheck_fps_state):
+    """按复检帧计数发送 RFPS:<fps>, 统计口径 = 实际跑完 scan_recheck_window 的帧。"""
+    if not ENABLE_RECHECK_FPS_UART:
+        return
+    recheck_fps_state["count"] += 1
+    now_ms = time.ticks_ms()
+    if recheck_fps_state["last_ms"] is None:
+        recheck_fps_state["last_ms"] = now_ms
+        return
+    if recheck_fps_state["count"] < RECHECK_FPS_SEND_EVERY:
+        return
+    elapsed_ms = time.ticks_diff(now_ms, recheck_fps_state["last_ms"])
+    if elapsed_ms > 0:
+        uart.write("RFPS:%.1f\n" % (
+            recheck_fps_state["count"] * 1000.0 / elapsed_ms))
+    recheck_fps_state["count"] = 0
+    recheck_fps_state["last_ms"] = now_ms
+
+def print_recheck_elements(elements):
+    if not ENABLE_RECHECK_IDE_PRINT:
+        return
+    if not elements:
+        print("[RCHK] empty")
+        return
+    parts = []
+    for kind, row, col in elements:
+        parts.append("%s(%s,%s)" % (
+            kind,
+            format_coordinate_for_output(row),
+            format_coordinate_for_output(col)))
+    print("[RCHK] %s" % " ".join(parts))
+
 def blob_center_in_roi(blob, roi):
     """判断 blob 中心是否位于给定 ROI 内。"""
     if not blob or not roi:
@@ -1620,7 +1765,10 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
                                car_blue_blobs_out=None,
                                car_green_fallback_out=None,
                                car_blue_fallback_out=None,
-                               frame_count=0):
+                               frame_count=0,
+                               car_px_out=None,
+                               car_abs_out=None,
+                               tracking_roi_out=None):
     """
     复用同一套小车检测 + ABS/VEC 输出逻辑。
     - 正常 TRACKING 模式：allow_check_reply=True
@@ -1641,6 +1789,12 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
         car_green_fallback_out[0] = False
     if car_blue_fallback_out is not None:
         car_blue_fallback_out[0] = False
+    if car_px_out is not None:
+        car_px_out[0] = None
+    if car_abs_out is not None:
+        car_abs_out[0] = None
+    if tracking_roi_out is not None:
+        tracking_roi_out[0] = None
 
     use_reachable_quad = (
         CAR_COORDINATE_MODE == "REACHABLE_QUAD" and
@@ -1676,6 +1830,8 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
     x_min, y_min, w, h = roi
     x_max = x_min + w
     y_max = y_min + h
+    if tracking_roi_out is not None:
+        tracking_roi_out[0] = roi
 
     # 滑动窗口 ROI: TRACKING 下用上一帧小车像素位置算局部窗口, 缩小 find_blobs 扫描区。
     # 仅 allow_check_reply=True (TRACKING) 启用; FIND_MAP (allow_check_reply=False) 用全图 roi。
@@ -1870,6 +2026,10 @@ def process_abs_tracking_frame(img, map_corners, tracking_pos_history,
 
     if ENABLE_ABS_MEASUREMENT and filtered_center is not None:
         uart_output_str = build_abs_output(output_row, output_col)
+        if car_px_out is not None:
+            car_px_out[0] = (best_blob_cx, best_blob_cy)
+        if car_abs_out is not None:
+            car_abs_out[0] = (output_row, output_col)
         if abs_conf >= ABS_MEASUREMENT_MIN_CONFIDENCE:
             push_abs_diag(ABS_DIAG_NONE, abs_diag)
         else:
@@ -2573,6 +2733,10 @@ if __name__ == "__main__":
     # 角点可用即进入完整识别管线的帧 (缓存/锁定/自动检测来源均计, 与正式使用一致)。
     findmap_fps_frame_count = 0     # 距上次上报累计的识别帧数
     findmap_fps_last_ms = None      # 上次上报时刻 (time.ticks_ms)
+    # TRACK 复检吞吐帧率 (ENABLE_RECHECK_FPS_UART): 只计实际跑完 5x5 扫描的帧
+    recheck_fps_state = {"count": 0, "last_ms": None}
+    recheck_track_stride = 0        # 距上次复检的 TRACK 帧计数
+    last_recheck_roi = None
     while True:
         try:
             clock.tick()
@@ -3512,6 +3676,8 @@ if __name__ == "__main__":
                         # 清滑动窗口状态 (退回 FIND_MAP, 下次进 TRACKING 重新锁定)
                         last_car_px = None
                         last_car_valid = False
+                        recheck_track_stride = 0
+                        last_recheck_roi = None
                         reset_abs_coordinate_filter()
                         uart.write("$REMAP_ACK$\n")
                         log_event("RESET", "REMAP requested by MCU. Switching to Find Map Mode.")
@@ -3608,6 +3774,9 @@ if __name__ == "__main__":
                 car_blue_blobs = []
                 car_green_used_fallback = [False]
                 car_blue_used_fallback = [False]
+                car_px_out = [None]
+                car_abs_out = [None]
+                tracking_roi_out = [None]
                 tracking_pos_history, pending_check_target, \
                 last_abs_log_msg, last_abs_log_tick_ms, \
                 last_car_status_flags, last_car_status_tick_ms = process_abs_tracking_frame(
@@ -3622,7 +3791,27 @@ if __name__ == "__main__":
                     car_blue_blobs_out=car_blue_blobs,
                     car_green_fallback_out=car_green_used_fallback,
                     car_blue_fallback_out=car_blue_used_fallback,
-                    frame_count=frame_count)
+                    frame_count=frame_count,
+                    car_px_out=car_px_out,
+                    car_abs_out=car_abs_out,
+                    tracking_roi_out=tracking_roi_out)
+
+                if ENABLE_RECHECK_PIPELINE:
+                    if abs_sent[0] and car_px_out[0] is not None and car_abs_out[0] is not None:
+                        recheck_track_stride += 1
+                        if recheck_track_stride >= RECHECK_EVERY:
+                            recheck_track_stride = 0
+                            recheck_roi, recheck_elements = scan_recheck_window(
+                                img, map_corners, car_px_out[0], car_abs_out[0],
+                                tracking_roi_out[0])
+                            last_recheck_roi = recheck_roi
+                            if recheck_roi is not None:
+                                uart.write(build_recheck_output(recheck_elements))
+                                print_recheck_elements(recheck_elements)
+                                maybe_send_recheck_fps(recheck_fps_state)
+                    else:
+                        recheck_track_stride = 0
+                        last_recheck_roi = None
 
                 if abs_sent[0]:
                     abs_was_flowing = True
@@ -3638,6 +3827,11 @@ if __name__ == "__main__":
                     abs_break_frame += 1
                     if abs_break_frame % 10 == 0:
                         uart.write("$ABSBREAK$:%d\n" % abs_break_reason)
+
+                if ENABLE_RECHECK_ROI_DRAW and last_recheck_roi:
+                    img.draw_rectangle(last_recheck_roi,
+                                       color=RECHECK_ROI_DRAW_COLOR,
+                                       thickness=RECHECK_ROI_DRAW_THICKNESS)
 
                 if ENABLE_DEBUG_DRAW:
                     if ENABLE_GRID_DRAW and map_corners and len(map_corners) == 4:

@@ -652,6 +652,25 @@
 #error "MOVE_ROTATE_COMBINED_ENABLED 只支持 0 或 1。"
 #endif
 
+/* 边移动边旋转：单格接近链强制顺序执行。
+ *   0 = 关闭：不编译单格判定与跳过 prepare 分支，观察接近链与当前一致
+ *       （MOVE_ROTATE_COMBINED_ENABLED=1 时单格也边移边转）。
+ *   1 = 开启：仅 MOVE_ROTATE_COMBINED_ENABLED=1 时，若本条观察接近链
+ *       MOVE 格子路程之和 == 1，不调用 motion_move_rotate_prepare，
+ *       平移到位后再走既有 execute_observation_turn（先移后转）。
+ *       路程 0（已在观察位）或多格接近链行为不变。
+ *  仅 MOVE_ROTATE_COMBINED_ENABLED=1 时参与编译。
+ *  这是结构性执行路径开关，不改变任何运动参数/系数。 */
+#ifdef MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED
+#error "MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED  (0)
+
+#if (MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED != 0) && \
+    (MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED != 1)
+#error "MOVE_ROTATE_SINGLE_CELL_SERIAL_ENABLED 只支持 0 或 1。"
+#endif
+
 /* 边移动边旋转的角度环运行期独立限幅（目前暂定 3）。
  * 仅 MOVE_ROTATE_COMBINED_ENABLED=1 时参与编译。单位与 PID MaxO 一致（rad/s），
  * 作用域 = 观察接近段移动期的 TURN 模式每拍输出上限；数值独立于
@@ -674,7 +693,7 @@
 #ifdef MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED
 #error "MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED  (0)
+#define MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED  (1)
 
 #if (MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED != 0) && \
     (MOVE_ROTATE_PREMOVE_ABS_ANCHOR_ENABLED != 1)
@@ -893,6 +912,74 @@
 
 #if (OPENART_FINDMAP_FPS_ENABLED != 0) && (OPENART_FINDMAP_FPS_ENABLED != 1)
 #error "OPENART_FINDMAP_FPS_ENABLED 只支持 0 或 1。"
+#endif
+
+/* OpenART TRACK 复检管线总开关 (2026-08-18 增, 方案 B 抽帧 5x5)。
+ *   1 = serial_uart.c 编入 UART8 "RCHK:" 解析 + 每帧分析入口
+ *       openmv_recheck_analyze() (判断条件/复推待定, 当前为空壳)。
+ *   0 = 解析/快照/分析全部编译剔除, "RCHK:" 落入未知行静默忽略。
+ * 需与 OpenART 端 ENABLE_RECHECK_PIPELINE 同时开启才有数据。
+ * 真源在本头文件, 不允许覆盖。 */
+#ifdef OPENART_RECHECK_PIPELINE_ENABLED
+#error "OPENART_RECHECK_PIPELINE_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define OPENART_RECHECK_PIPELINE_ENABLED  (1)
+
+#if (OPENART_RECHECK_PIPELINE_ENABLED != 0) && (OPENART_RECHECK_PIPELINE_ENABLED != 1)
+#error "OPENART_RECHECK_PIPELINE_ENABLED 只支持 0 或 1。"
+#endif
+
+/* OpenART 复检管线帧率显示链路 (2026-08-18 增)。
+ *   1 = serial_uart.c 编入 "RFPS:<fps>" 解析, 帧率页增加 Recheck 行。
+ *   0 = 解析/getter/页上行全部剔除, "RFPS:" 未知行静默忽略。
+ * 需与 OpenART 端 ENABLE_RECHECK_FPS_UART 同时开启才有数据。 */
+#ifdef OPENART_RECHECK_FPS_ENABLED
+#error "OPENART_RECHECK_FPS_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define OPENART_RECHECK_FPS_ENABLED  (1)
+
+#if (OPENART_RECHECK_FPS_ENABLED != 0) && (OPENART_RECHECK_FPS_ENABLED != 1)
+#error "OPENART_RECHECK_FPS_ENABLED 只支持 0 或 1。"
+#endif
+
+/* OpenART 复检元素坐标显示 (2026-08-18 增)。
+ *   1 = 帧率页显示最近一帧 RCHK 的 C/B/T 浮点格坐标。
+ *   0 = 页上坐标区剔除。依赖 PIPELINE 收包; 仅开本宏不开 PIPELINE 时无数据。 */
+#ifdef OPENART_RECHECK_DISPLAY_ENABLED
+#error "OPENART_RECHECK_DISPLAY_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define OPENART_RECHECK_DISPLAY_ENABLED  (1)
+
+#if (OPENART_RECHECK_DISPLAY_ENABLED != 0) && (OPENART_RECHECK_DISPLAY_ENABLED != 1)
+#error "OPENART_RECHECK_DISPLAY_ENABLED 只支持 0 或 1。"
+#endif
+
+#if (OPENART_RECHECK_DISPLAY_ENABLED == 1) && (OPENART_RECHECK_PIPELINE_ENABLED == 0)
+#error "OPENART_RECHECK_DISPLAY_ENABLED=1 需要同时打开 OPENART_RECHECK_PIPELINE_ENABLED。"
+#endif
+
+/* OpenART 复检坐标显示用离散格还是浮点格心 (2026-08-18 增)。
+ *   1 = 页 14 显示 0 基离散格 (与 ABS/求解器同一套 floor(coord-0.5))。
+ *   0 = 页 14 显示 1 基浮点格心。
+ * 浮点快照与离散换算始终保留, 本宏只切显示, 不改收包/分析。
+ * 依赖 OPENART_RECHECK_DISPLAY_ENABLED。 */
+#ifdef OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED
+#error "OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED  (1)
+
+#if (OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED != 0) && (OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED != 1)
+#error "OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED 只支持 0 或 1。"
+#endif
+
+#if (OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED == 1) && (OPENART_RECHECK_DISPLAY_ENABLED == 0)
+#error "OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED=1 需要同时打开 OPENART_RECHECK_DISPLAY_ENABLED。"
+#endif
+
+#if (OPENART_FINDMAP_FPS_ENABLED == 1) || (OPENART_RECHECK_FPS_ENABLED == 1) || (OPENART_RECHECK_DISPLAY_ENABLED == 1)
+#define OPENART_FPS_MONITOR_PAGE_ENABLED  (1)
+#else
+#define OPENART_FPS_MONITOR_PAGE_ENABLED  (0)
 #endif
 
 /* 日志总开关 (下沉自 My_all_headfile.h, 让底层模块也能统一走 LOG_I):

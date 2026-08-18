@@ -6,11 +6,11 @@ extern volatile int16_t paw_dy;
 extern volatile float   paw_x_mm;
 extern volatile float   paw_y_mm;
 
-#if OPENART_FINDMAP_FPS_ENABLED
-/* 找图帧率监控页 (2026-08-18 增, 逻辑页 14):
- * 2026-08-18 同日重构: 删除 11 个逐飞 demo 遗留页 (page2-12 的 init/update/
- * 控件变量) 腾出 IPS200PRO 物理页配额 (上限 MAX_ID_PAGE=10), 本页与编码器
- * 监控页 (Page13) 各自拥有独立物理页, 不再共用宿主页+set_hidden 显隐互斥。 */
+#if OPENART_FPS_MONITOR_PAGE_ENABLED
+/* 地图端帧率监控页 (逻辑页 14):
+ * 2026-08-18 增 Find/Track; 同日再扩 Recheck 行 + 元素坐标。
+ * 挂页条件 = OPENART_FPS_MONITOR_PAGE_ENABLED (Find 帧率 / Recheck 帧率 /
+ * Recheck 坐标 任一开启即建页)。 */
 #define FPS_MONITOR_PAGE_INDEX 14
 #define NORMAL_PAGE_COUNT 15
 #else
@@ -62,10 +62,9 @@ extern volatile float   paw_y_mm;
 uint16 page_id[TOTAL_PAGES];
 static uint16 system_label_id[8];
 static uint16 encoder_label_id[12];  // 2026-08-11: page 13 (0=header 1-4=LF/RF/LB/RB 5=footer 6,9=段头 7-8,10-11=里程计速度/位置)
-#if OPENART_FINDMAP_FPS_ENABLED
-// Page14 帧率页 (紧凑卡片式布局): 0=标题条 1=Find 大数值(24号字)
-//   2=Find 附注(age+rpt 合并一行, 14号字) 3=Track 大数值(24号字) 4=提示(16号字)
-#define FPS_MONITOR_LABEL_COUNT 5
+#if OPENART_FPS_MONITOR_PAGE_ENABLED
+// Page14: 0=标题 1=Find 2=Find附注 3=Track 4=Recheck 5=C 6=B 7=T
+#define FPS_MONITOR_LABEL_COUNT 8
 static uint16 fps_monitor_label_id[FPS_MONITOR_LABEL_COUNT];
 #endif
 static uint16 pid_tuning_param_label_id[PID_TUNING_PARAM_LABEL_COUNT];
@@ -898,17 +897,13 @@ void update_page13_encoder_monitor(void)
     ips200pro_label_printf(encoder_label_id[11], "Y  %+8.1f", observer_pose.y_cm);
 }
 
-#if OPENART_FINDMAP_FPS_ENABLED
+#if OPENART_FPS_MONITOR_PAGE_ENABLED
 // ============================================================================
-// Page 14: 地图端帧率监控 (2026-08-18 增, OPENART_FINDMAP_FPS_ENABLED).
-//   同页两行帧率, 数据源两条独立链路:
-//   - Find  行: UART8 "MFPS:<fps>" (OpenART 找图阶段完整识别管线的吞吐帧率,
-//     角点来源不限与正式使用一致; 对端宏 ENABLE_FINDMAP_FPS_UART 控制)。
-//   - Track 行: UART8 "FPS:<fps>" (旧链路, OpenART TRACKING 阶段主循环全帧率
-//     clock.fps(); 对端宏 ENABLE_FPS_UART 控制, serial_uart.c::openmv_map_fps)。
-//   任一行显示 --.- = 对应对端宏未开或对应阶段未发生。
-//   2026-08-18 同日重构: 删除逐飞 demo 遗留页 page2-12 后物理页配额充足,
-//   本页拥有独立物理页 (不再与编码器监控页共用宿主页+set_hidden 显隐互斥)。
+// Page 14: 地图端帧率 / 复检监控
+//   Find    : UART8 "MFPS:<fps>"
+//   Track   : UART8 "FPS:<fps>"
+//   Recheck : UART8 "RFPS:<fps>" (OPENART_RECHECK_FPS_ENABLED)
+//   坐标    : UART8 "RCHK:" 最近一帧 C/B/T (OPENART_RECHECK_DISPLAY_ENABLED)
 // ============================================================================
 void init_page14_fps_monitor(void)
 {
@@ -918,48 +913,69 @@ void init_page14_fps_monitor(void)
         return;
     }
 
-    // 标题条: 蓝底白字
-    fps_monitor_label_id[0] = ips200pro_label_create(0, 0, 240, 26);
+    fps_monitor_label_id[0] = ips200pro_label_create(0, 0, 240, 18);
     ips200pro_label_printf(fps_monitor_label_id[0], "  MAP FPS Monitor");
     ips200pro_set_color(fps_monitor_label_id[0], COLOR_FOREGROUND, RGB565_WHITE);
     ips200pro_set_color(fps_monitor_label_id[0], COLOR_BACKGROUND, RGB565_BLUE);
+    ips200pro_set_font(fps_monitor_label_id[0], FONT_SIZE_14);
 
-    // Find 大数值 (24号字, 黄)
-    fps_monitor_label_id[1] = ips200pro_label_create(0, 34, 240, 36);
+    fps_monitor_label_id[1] = ips200pro_label_create(0, 20, 240, 22);
     ips200pro_label_printf(fps_monitor_label_id[1], " Find  --.-");
     ips200pro_set_color(fps_monitor_label_id[1], COLOR_FOREGROUND, RGB565_YELLOW);
     ips200pro_set_color(fps_monitor_label_id[1], COLOR_BACKGROUND, COLOR_FOREGROUND);
-    ips200pro_set_font(fps_monitor_label_id[1], FONT_SIZE_24);
+    ips200pro_set_font(fps_monitor_label_id[1], FONT_SIZE_18);
 
-    // Find 附注 (14号字, 灰): 数据年龄 + 累计报文数合并一行
-    fps_monitor_label_id[2] = ips200pro_label_create(4, 74, 236, 20);
+    fps_monitor_label_id[2] = ips200pro_label_create(4, 42, 236, 14);
     ips200pro_label_printf(fps_monitor_label_id[2], "--- ms   rpt 0");
     ips200pro_set_color(fps_monitor_label_id[2], COLOR_FOREGROUND, RGB565_GRAY);
     ips200pro_set_color(fps_monitor_label_id[2], COLOR_BACKGROUND, COLOR_FOREGROUND);
-    ips200pro_set_font(fps_monitor_label_id[2], FONT_SIZE_14);
+    ips200pro_set_font(fps_monitor_label_id[2], FONT_SIZE_12);
 
-    // Track 大数值 (24号字, 绿)
-    fps_monitor_label_id[3] = ips200pro_label_create(0, 102, 240, 36);
+    fps_monitor_label_id[3] = ips200pro_label_create(0, 56, 240, 22);
     ips200pro_label_printf(fps_monitor_label_id[3], " Track --.-");
     ips200pro_set_color(fps_monitor_label_id[3], COLOR_FOREGROUND, RGB565_GREEN);
     ips200pro_set_color(fps_monitor_label_id[3], COLOR_BACKGROUND, COLOR_FOREGROUND);
-    ips200pro_set_font(fps_monitor_label_id[3], FONT_SIZE_24);
+    ips200pro_set_font(fps_monitor_label_id[3], FONT_SIZE_18);
 
-    // 提示区 (16号字, 灰, 三行)
-    fps_monitor_label_id[4] = ips200pro_label_create(0, 146, 240, 62);
-    ips200pro_label_printf(fps_monitor_label_id[4],
-                           " Find = 找图识别帧率\n Track = 循迹全帧率\n --.- = 宏关/未发生");
-    ips200pro_set_color(fps_monitor_label_id[4], COLOR_FOREGROUND, RGB565_GRAY);
+    fps_monitor_label_id[4] = ips200pro_label_create(0, 78, 240, 22);
+    ips200pro_label_printf(fps_monitor_label_id[4], " Reck  --.-");
+    ips200pro_set_color(fps_monitor_label_id[4], COLOR_FOREGROUND, RGB565_CYAN);
     ips200pro_set_color(fps_monitor_label_id[4], COLOR_BACKGROUND, COLOR_FOREGROUND);
+    ips200pro_set_font(fps_monitor_label_id[4], FONT_SIZE_18);
+
+    fps_monitor_label_id[5] = ips200pro_label_create(0, 102, 240, 16);
+#if OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED
+    ips200pro_label_printf(fps_monitor_label_id[5], "C --");
+#else
+    ips200pro_label_printf(fps_monitor_label_id[5], "C --.-");
+#endif
+    ips200pro_set_color(fps_monitor_label_id[5], COLOR_FOREGROUND, RGB565_WHITE);
+    ips200pro_set_color(fps_monitor_label_id[5], COLOR_BACKGROUND, COLOR_FOREGROUND);
+    ips200pro_set_font(fps_monitor_label_id[5], FONT_SIZE_12);
+
+    fps_monitor_label_id[6] = ips200pro_label_create(0, 118, 240, 80);
+    ips200pro_label_printf(fps_monitor_label_id[6], "B0 --");
+    ips200pro_set_color(fps_monitor_label_id[6], COLOR_FOREGROUND, RGB565_WHITE);
+    ips200pro_set_color(fps_monitor_label_id[6], COLOR_BACKGROUND, COLOR_FOREGROUND);
+    ips200pro_set_font(fps_monitor_label_id[6], FONT_SIZE_12);
+
+    fps_monitor_label_id[7] = ips200pro_label_create(0, 200, 240, 32);
+    ips200pro_label_printf(fps_monitor_label_id[7], "T0 --");
+    ips200pro_set_color(fps_monitor_label_id[7], COLOR_FOREGROUND, RGB565_WHITE);
+    ips200pro_set_color(fps_monitor_label_id[7], COLOR_BACKGROUND, COLOR_FOREGROUND);
+    ips200pro_set_font(fps_monitor_label_id[7], FONT_SIZE_12);
 }
 
 void update_page14_fps_monitor(void)
 {
+    float track_fps;
+#if (OPENART_FINDMAP_FPS_ENABLED == 1) || (OPENART_RECHECK_FPS_ENABLED == 1)
     float fps = 0.0f;
     uint32_t age_ms = 0u;
     uint32_t report_count = 0u;
-    float track_fps;
+#endif
 
+#if OPENART_FINDMAP_FPS_ENABLED
     if (openmv_findmap_fps_get(&fps, &age_ms, &report_count)) {
         ips200pro_label_printf(fps_monitor_label_id[1], " Find  %5.1f", fps);
         ips200pro_label_printf(fps_monitor_label_id[2], "%lu ms   rpt %lu",
@@ -969,14 +985,153 @@ void update_page14_fps_monitor(void)
         ips200pro_label_printf(fps_monitor_label_id[1], " Find  --.-");
         ips200pro_label_printf(fps_monitor_label_id[2], "no data");
     }
+#else
+    ips200pro_label_printf(fps_monitor_label_id[1], " Find  --.-");
+    ips200pro_label_printf(fps_monitor_label_id[2], "off");
+#endif
 
-    /* Track 行: 旧 FPS: 链路无 valid 标志, 0.0 = 从未收到 (clock.fps() 恒>0)。 */
     track_fps = openmv_map_fps_get();
     if (track_fps > 0.0f) {
         ips200pro_label_printf(fps_monitor_label_id[3], " Track %5.1f", track_fps);
     } else {
         ips200pro_label_printf(fps_monitor_label_id[3], " Track --.-");
     }
+
+#if OPENART_RECHECK_FPS_ENABLED
+    if (openmv_recheck_fps_get(&fps, &age_ms, &report_count)) {
+        ips200pro_label_printf(fps_monitor_label_id[4], " Reck  %5.1f", fps);
+    } else {
+        ips200pro_label_printf(fps_monitor_label_id[4], " Reck  --.-");
+    }
+#else
+    ips200pro_label_printf(fps_monitor_label_id[4], " Reck  --.-");
+#endif
+
+#if OPENART_RECHECK_DISPLAY_ENABLED
+    /* rt_snprintf 默认无浮点格式; 浮点坐标按百分之一格整数拼。
+     * 离散显示走快照里已算好的 0 基格, 换算与 ABS 相同。 */
+    {
+        OpenmvRecheckSnapshot snap;
+        char box_text[80];
+        char tnt_text[80];
+        unsigned int box_i;
+        unsigned int tnt_i;
+        int box_n;
+        int tnt_n;
+
+        box_text[0] = '\0';
+        tnt_text[0] = '\0';
+        if (openmv_recheck_snapshot_read(&snap) && snap.valid) {
+            box_n = 0;
+            for (box_i = 0u; box_i < snap.box_count; box_i++) {
+                if ((size_t)box_n >= sizeof(box_text)) {
+                    break;
+                }
+                if (box_n > 0 && (box_i % 2u) == 0u) {
+                    box_n += rt_snprintf(box_text + box_n,
+                                         sizeof(box_text) - (size_t)box_n,
+                                         "\n   ");
+                }
+                if (box_n < 0 || (size_t)box_n >= sizeof(box_text)) {
+                    break;
+                }
+#if OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED
+                box_n += rt_snprintf(box_text + box_n,
+                                     sizeof(box_text) - (size_t)box_n,
+                                     "%s%d,%d",
+                                     ((box_i % 2u) == 0u) ? "" : " ",
+                                     snap.box_grid_row[box_i],
+                                     snap.box_grid_col[box_i]);
+#else
+                {
+                    int row_scaled = (int)(fabsf(snap.box_row[box_i]) * 100.0f + 0.5f);
+                    int col_scaled = (int)(fabsf(snap.box_col[box_i]) * 100.0f + 0.5f);
+                    box_n += rt_snprintf(box_text + box_n,
+                                         sizeof(box_text) - (size_t)box_n,
+                                         "%s%s%d.%02d,%s%d.%02d",
+                                         ((box_i % 2u) == 0u) ? "" : " ",
+                                         (snap.box_row[box_i] < 0.0f) ? "-" : "",
+                                         row_scaled / 100, row_scaled % 100,
+                                         (snap.box_col[box_i] < 0.0f) ? "-" : "",
+                                         col_scaled / 100, col_scaled % 100);
+                }
+#endif
+            }
+            tnt_n = 0;
+            for (tnt_i = 0u; tnt_i < snap.tnt_count; tnt_i++) {
+                if ((size_t)tnt_n >= sizeof(tnt_text)) {
+                    break;
+                }
+                if (tnt_n > 0 && (tnt_i % 2u) == 0u) {
+                    tnt_n += rt_snprintf(tnt_text + tnt_n,
+                                         sizeof(tnt_text) - (size_t)tnt_n,
+                                         "\n   ");
+                }
+                if (tnt_n < 0 || (size_t)tnt_n >= sizeof(tnt_text)) {
+                    break;
+                }
+#if OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED
+                tnt_n += rt_snprintf(tnt_text + tnt_n,
+                                     sizeof(tnt_text) - (size_t)tnt_n,
+                                     "%s%d,%d",
+                                     ((tnt_i % 2u) == 0u) ? "" : " ",
+                                     snap.tnt_grid_row[tnt_i],
+                                     snap.tnt_grid_col[tnt_i]);
+#else
+                {
+                    int row_scaled = (int)(fabsf(snap.tnt_row[tnt_i]) * 100.0f + 0.5f);
+                    int col_scaled = (int)(fabsf(snap.tnt_col[tnt_i]) * 100.0f + 0.5f);
+                    tnt_n += rt_snprintf(tnt_text + tnt_n,
+                                         sizeof(tnt_text) - (size_t)tnt_n,
+                                         "%s%s%d.%02d,%s%d.%02d",
+                                         ((tnt_i % 2u) == 0u) ? "" : " ",
+                                         (snap.tnt_row[tnt_i] < 0.0f) ? "-" : "",
+                                         row_scaled / 100, row_scaled % 100,
+                                         (snap.tnt_col[tnt_i] < 0.0f) ? "-" : "",
+                                         col_scaled / 100, col_scaled % 100);
+                }
+#endif
+            }
+#if OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED
+            if (snap.car_valid) {
+                ips200pro_label_printf(fps_monitor_label_id[5],
+                                       "C %d,%d",
+                                       snap.car_grid_row, snap.car_grid_col);
+            } else {
+                ips200pro_label_printf(fps_monitor_label_id[5], "C --");
+            }
+#else
+            if (snap.car_valid) {
+                ips200pro_label_printf(fps_monitor_label_id[5],
+                                       "C %.2f,%.2f",
+                                       snap.car_row, snap.car_col);
+            } else {
+                ips200pro_label_printf(fps_monitor_label_id[5], "C --.-");
+            }
+#endif
+            ips200pro_label_printf(fps_monitor_label_id[6],
+                                   "B%u %s",
+                                   (unsigned int)snap.box_count,
+                                   (snap.box_count > 0u) ? box_text : "--");
+            ips200pro_label_printf(fps_monitor_label_id[7],
+                                   "T%u %s",
+                                   (unsigned int)snap.tnt_count,
+                                   (snap.tnt_count > 0u) ? tnt_text : "--");
+        } else {
+#if OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED
+            ips200pro_label_printf(fps_monitor_label_id[5], "C --");
+#else
+            ips200pro_label_printf(fps_monitor_label_id[5], "C --.-");
+#endif
+            ips200pro_label_printf(fps_monitor_label_id[6], "B0 --");
+            ips200pro_label_printf(fps_monitor_label_id[7], "T0 --");
+        }
+    }
+#else
+    ips200pro_label_printf(fps_monitor_label_id[5], "coord off");
+    ips200pro_label_printf(fps_monitor_label_id[6], "");
+    ips200pro_label_printf(fps_monitor_label_id[7], "");
+#endif
 }
 #endif
 
@@ -1010,7 +1165,7 @@ void ips200pro_demo_init(void)
         // 2026-08-18: 逐飞 demo 遗留页 page2-12 已删 (见上方删除说明注释块),
         // 保留页: 0=系统信息, 1=PID调参(PID 模式), 13=编码器监控, 14=找图帧率。
         init_page13_encoder_monitor();
-#if OPENART_FINDMAP_FPS_ENABLED
+#if OPENART_FPS_MONITOR_PAGE_ENABLED
         init_page14_fps_monitor();
 #endif
     }
@@ -1033,9 +1188,9 @@ void ips200pro_demo_init(void)
         //   } else if (current_page < 0 || current_page >= TOTAL_PAGES) {
         //       current_page = 0;
         //   }
-#if OPENART_FINDMAP_FPS_ENABLED
-        // 2026-08-18 用户指示: 找图帧率宏开启时, 开机自动切到帧率页 (14) 显示;
-        // 宏关闭时维持编码器监控页默认。运行期仍可 display_page_switch 翻页。
+#if OPENART_FPS_MONITOR_PAGE_ENABLED
+        // 帧率/复检监控页任一子宏开启时, 开机自动切到页 14;
+        // 全部关闭时维持编码器监控页默认。运行期仍可 display_page_switch 翻页。
         current_page = FPS_MONITOR_PAGE_INDEX;
 #else
         current_page = ENCODER_MONITOR_PAGE_INDEX;
@@ -1210,7 +1365,7 @@ void display_thread_entry(void *arg)
 		    update_page0_labels();
         } else if (current_page == 13) {
             update_page13_encoder_monitor();
-#if OPENART_FINDMAP_FPS_ENABLED
+#if OPENART_FPS_MONITOR_PAGE_ENABLED
         } else if (current_page == FPS_MONITOR_PAGE_INDEX) {
             update_page14_fps_monitor();
 #endif
@@ -1258,7 +1413,7 @@ void display_page_switch(int page)
 }
 
 MSH_CMD_EXPORT(display_demo, display demo);
-#if OPENART_FINDMAP_FPS_ENABLED
+#if OPENART_FPS_MONITOR_PAGE_ENABLED
 MSH_CMD_EXPORT(display_page_switch, display_page_switch [0-14]);
 #else
 MSH_CMD_EXPORT(display_page_switch, display_page_switch [0-13]);
