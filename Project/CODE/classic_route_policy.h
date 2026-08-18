@@ -4,6 +4,8 @@ struct ClassicRouteHorizonRank {
     bool feasible;
     int exact_distance;
     int suffix_estimate;
+    int vehicle_turns;
+    int box_route_penalty;
     int mixed_score;
     int stable_box_order;
     int stable_target_order;
@@ -13,10 +15,41 @@ struct ClassicProgressPrefixRank {
     bool feasible;
     int prefix_distance;
     int tail_distance;
+    int vehicle_turns;
+    int box_route_penalty;
     int mixed_score;
     int stable_box_order;
     int stable_target_order;
 };
+
+struct ClassicCompletionRank {
+    int vehicle_distance;
+    int vehicle_turns;
+    int box_route_penalty;
+    int mixed_score;
+    int stable_box_order;
+    int stable_target_order;
+};
+
+inline bool classic_completion_rank_better(ClassicCompletionRank candidate,
+                                           ClassicCompletionRank current) {
+    if (candidate.vehicle_distance != current.vehicle_distance) {
+        return candidate.vehicle_distance < current.vehicle_distance;
+    }
+    if (candidate.vehicle_turns != current.vehicle_turns) {
+        return candidate.vehicle_turns < current.vehicle_turns;
+    }
+    if (candidate.box_route_penalty != current.box_route_penalty) {
+        return candidate.box_route_penalty < current.box_route_penalty;
+    }
+    if (candidate.mixed_score != current.mixed_score) {
+        return candidate.mixed_score < current.mixed_score;
+    }
+    if (candidate.stable_box_order != current.stable_box_order) {
+        return candidate.stable_box_order < current.stable_box_order;
+    }
+    return candidate.stable_target_order < current.stable_target_order;
+}
 
 struct ClassicPairingRank {
     int box_work;
@@ -156,6 +189,12 @@ inline bool classic_progress_prefix_rank_better(
     const int current_total =
         classic_progress_prefix_total(current, infinity);
     if (candidate_total != current_total) return candidate_total < current_total;
+    if (candidate.vehicle_turns != current.vehicle_turns) {
+        return candidate.vehicle_turns < current.vehicle_turns;
+    }
+    if (candidate.box_route_penalty != current.box_route_penalty) {
+        return candidate.box_route_penalty < current.box_route_penalty;
+    }
     if (candidate.mixed_score != current.mixed_score) {
         return candidate.mixed_score < current.mixed_score;
     }
@@ -199,6 +238,12 @@ inline bool classic_route_horizon_rank_better(
     const int candidate_total = classic_route_horizon_total(candidate, infinity);
     const int current_total = classic_route_horizon_total(current, infinity);
     if (candidate_total != current_total) return candidate_total < current_total;
+    if (candidate.vehicle_turns != current.vehicle_turns) {
+        return candidate.vehicle_turns < current.vehicle_turns;
+    }
+    if (candidate.box_route_penalty != current.box_route_penalty) {
+        return candidate.box_route_penalty < current.box_route_penalty;
+    }
     if (candidate.mixed_score != current.mixed_score) {
         return candidate.mixed_score < current.mixed_score;
     }
@@ -244,6 +289,13 @@ inline bool classic_route_horizon_enabled(int remaining_tasks,
 
 inline int classic_route_abs(int value) {
     return value < 0 ? -value : value;
+}
+
+inline int classic_vehicle_direction_index(int delta_row, int delta_col) {
+    const int row_sign = (delta_row > 0) - (delta_row < 0);
+    const int col_sign = (delta_col > 0) - (delta_col < 0);
+    if (row_sign == 0 && col_sign == 0) return -1;
+    return (row_sign + 1) * 3 + (col_sign + 1);
 }
 
 /* A monotone three-segment rewrite may turn on an intermediate row/column,

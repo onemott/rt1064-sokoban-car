@@ -11230,11 +11230,7 @@ int SemanticSolver::score_vehicle_turns(const SimpleVector<Action>& path) const 
 
         int dr = next_player.x - sim_player.x;
         int dc = next_player.y - sim_player.y;
-        int dir = -1;
-        if (dr < 0 && dc == 0) dir = 0;
-        else if (dr > 0 && dc == 0) dir = 1;
-        else if (dc < 0 && dr == 0) dir = 2;
-        else if (dc > 0 && dr == 0) dir = 3;
+        int dir = classic_vehicle_direction_index(dr, dc);
         if (last_dir >= 0 && dir >= 0 && last_dir != dir) ++turns;
         if (dir >= 0) last_dir = dir;
         sim_player = next_player;
@@ -11242,12 +11238,12 @@ int SemanticSolver::score_vehicle_turns(const SimpleVector<Action>& path) const 
     return turns;
 }
 
-int SemanticSolver::score_classic_box_route(const SubtaskResult& res,
-                                            point box_start,
-                                            point target_pos) const {
+int SemanticSolver::score_classic_box_route_penalty(const SubtaskResult& res,
+                                                    point box_start,
+                                                    point target_pos) const {
     if (!res.success) return CLASSIC_INF_COST;
 
-    int cost = score_vehicle_grid_distance(res.path);
+    int penalty = 0;
     point box_pos = box_start;
     int last_push_dir = -1;
     for (int i = 0; i < res.path.size; ++i) {
@@ -11269,7 +11265,7 @@ int SemanticSolver::score_classic_box_route(const SubtaskResult& res,
         const int after_distance = abs(action.pos.x - target_pos.x) +
                                    abs(action.pos.y - target_pos.y);
         if (after_distance > before_distance) {
-            cost += BOX_ROUTE_AWAY_PENALTY;
+            penalty += BOX_ROUTE_AWAY_PENALTY;
         }
         if ((box_pos.x == target_pos.x && action.pos.x != target_pos.x) ||
             (box_pos.y == target_pos.y && action.pos.y != target_pos.y) ||
@@ -11277,19 +11273,29 @@ int SemanticSolver::score_classic_box_route(const SubtaskResult& res,
                  (action.pos.x - target_pos.x) < 0) ||
             ((box_pos.y - target_pos.y) *
                  (action.pos.y - target_pos.y) < 0)) {
-            cost += BOX_ROUTE_TARGET_CROSS_PENALTY;
+            penalty += BOX_ROUTE_TARGET_CROSS_PENALTY;
         }
         if (last_push_dir >= 0 && push_dir_index >= 0 &&
             push_dir_index != last_push_dir) {
-            cost += BOX_ROUTE_DIR_CHANGE_PENALTY;
+            penalty += BOX_ROUTE_DIR_CHANGE_PENALTY;
             if (push_dir_index == (last_push_dir ^ 1)) {
-                cost += BOX_ROUTE_REVERSE_PENALTY;
+                penalty += BOX_ROUTE_REVERSE_PENALTY;
             }
         }
         box_pos = action.pos;
         if (push_dir_index >= 0) last_push_dir = push_dir_index;
     }
-    return cost;
+    return penalty;
+}
+
+int SemanticSolver::score_classic_box_route(const SubtaskResult& res,
+                                            point box_start,
+                                            point target_pos) const {
+    if (!res.success) return CLASSIC_INF_COST;
+    return classic_route_saturating_add(
+        score_vehicle_grid_distance(res.path),
+        score_classic_box_route_penalty(res, box_start, target_pos),
+        CLASSIC_INF_COST);
 }
 
 int SemanticSolver::score_classic_pairing_work(
@@ -24569,10 +24575,14 @@ SemanticSolver::ClassicJointCost SemanticSolver::classic_evaluate_joint_sequence
     ClassicJointCost infeasible = {};
     infeasible.feasible = false;
     infeasible.distance = CLASSIC_INF_COST;
+    infeasible.vehicle_turns = CLASSIC_INF_COST;
+    infeasible.box_route_penalty = CLASSIC_INF_COST;
     infeasible.mixed_score = CLASSIC_INF_COST;
     infeasible.first_box_index = -1;
     infeasible.first_target_index = -1;
     infeasible.first_distance = CLASSIC_INF_COST;
+    infeasible.first_vehicle_turns = CLASSIC_INF_COST;
+    infeasible.first_box_route_penalty = CLASSIC_INF_COST;
     infeasible.first_mixed_score = CLASSIC_INF_COST;
     if (free_target_count < active_box_count) return infeasible;
 
@@ -24615,8 +24625,10 @@ SemanticSolver::ClassicJointCost SemanticSolver::classic_evaluate_joint_sequence
             int consumed_target = classic_find_free_target_at(res.new_box_pos);
             if (consumed_target < 0) continue;
 
-            int immediate_distance = score_classic_box_route(
-                res, box_pos, target_pos);
+            int immediate_distance = score_vehicle_grid_distance(res.path);
+            int immediate_vehicle_turns = score_vehicle_turns(res.path);
+            int immediate_box_route_penalty =
+                score_classic_box_route_penalty(res, box_pos, target_pos);
             int immediate_mixed_score = score_subtask_result(res);
 
             ClassicJointCost tail = infeasible;
@@ -24649,23 +24661,44 @@ SemanticSolver::ClassicJointCost SemanticSolver::classic_evaluate_joint_sequence
 #endif
 
             if (!state_applied || !tail.feasible) continue;
-            int total_distance = immediate_distance + tail.distance;
-            int total_mixed_score = immediate_mixed_score + tail.mixed_score;
+            int total_distance = classic_route_saturating_add(
+                immediate_distance, tail.distance, CLASSIC_INF_COST);
+            int total_vehicle_turns = classic_route_saturating_add(
+                immediate_vehicle_turns, tail.vehicle_turns,
+                CLASSIC_INF_COST);
+            int total_box_route_penalty = classic_route_saturating_add(
+                immediate_box_route_penalty, tail.box_route_penalty,
+                CLASSIC_INF_COST);
+            int total_mixed_score = classic_route_saturating_add(
+                immediate_mixed_score, tail.mixed_score, CLASSIC_INF_COST);
+            const ClassicCompletionRank candidate_rank = {
+                total_distance,
+                total_vehicle_turns,
+                total_box_route_penalty,
+                total_mixed_score,
+                bi,
+                ti
+            };
+            const ClassicCompletionRank best_rank = {
+                best.distance,
+                best.vehicle_turns,
+                best.box_route_penalty,
+                best.mixed_score,
+                best.first_box_index,
+                best.first_target_index
+            };
             if (!best.feasible ||
-                route_distance_better(total_distance,
-                                      total_mixed_score,
-                                      bi,
-                                      ti,
-                                      best.distance,
-                                      best.mixed_score,
-                                      best.first_box_index,
-                                      best.first_target_index)) {
+                classic_completion_rank_better(candidate_rank, best_rank)) {
                 best.feasible = true;
                 best.distance = total_distance;
+                best.vehicle_turns = total_vehicle_turns;
+                best.box_route_penalty = total_box_route_penalty;
                 best.mixed_score = total_mixed_score;
                 best.first_box_index = bi;
                 best.first_target_index = ti;
                 best.first_distance = immediate_distance;
+                best.first_vehicle_turns = immediate_vehicle_turns;
+                best.first_box_route_penalty = immediate_box_route_penalty;
                 best.first_mixed_score = immediate_mixed_score;
             }
         }
@@ -24689,8 +24722,12 @@ bool SemanticSolver::classic_select_joint_route(
     selected->box_slot = -1;
     selected->target_slot = -1;
     selected->immediate_distance = CLASSIC_INF_COST;
+    selected->immediate_vehicle_turns = CLASSIC_INF_COST;
+    selected->immediate_box_route_penalty = CLASSIC_INF_COST;
     selected->immediate_mixed_score = CLASSIC_INF_COST;
     selected->total_distance = CLASSIC_INF_COST;
+    selected->total_vehicle_turns = CLASSIC_INF_COST;
+    selected->total_box_route_penalty = CLASSIC_INF_COST;
     selected->total_mixed_score = CLASSIC_INF_COST;
     if (box_indices == RT_NULL || target_indices == RT_NULL ||
         nb <= 0 || nt < nb) {
@@ -24720,8 +24757,12 @@ bool SemanticSolver::classic_select_joint_route(
 
     selected->found = true;
     selected->immediate_distance = choice.first_distance;
+    selected->immediate_vehicle_turns = choice.first_vehicle_turns;
+    selected->immediate_box_route_penalty = choice.first_box_route_penalty;
     selected->immediate_mixed_score = choice.first_mixed_score;
     selected->total_distance = choice.distance;
+    selected->total_vehicle_turns = choice.vehicle_turns;
+    selected->total_box_route_penalty = choice.box_route_penalty;
     selected->total_mixed_score = choice.mixed_score;
     return true;
 }
@@ -24744,15 +24785,21 @@ SemanticSolver::classic_evaluate_bounded_sequence(int remaining_depth) {
     ClassicJointCost result = {};
     result.feasible = false;
     result.distance = CLASSIC_INF_COST;
+    result.vehicle_turns = CLASSIC_INF_COST;
+    result.box_route_penalty = CLASSIC_INF_COST;
     result.mixed_score = CLASSIC_INF_COST;
     result.first_box_index = -1;
     result.first_target_index = -1;
     result.first_distance = CLASSIC_INF_COST;
+    result.first_vehicle_turns = CLASSIC_INF_COST;
+    result.first_box_route_penalty = CLASSIC_INF_COST;
     result.first_mixed_score = CLASSIC_INF_COST;
 
     if (nb == 0) {
         result.feasible = true;
         result.distance = 0;
+        result.vehicle_turns = 0;
+        result.box_route_penalty = 0;
         result.mixed_score = 0;
         return result;
     }
@@ -24765,6 +24812,8 @@ SemanticSolver::classic_evaluate_bounded_sequence(int remaining_depth) {
                                                    &suffix_estimate)) {
             result.feasible = true;
             result.distance = suffix_estimate;
+            result.vehicle_turns = 0;
+            result.box_route_penalty = 0;
             result.mixed_score = 0;
         }
         return result;
@@ -24842,8 +24891,11 @@ SemanticSolver::classic_evaluate_bounded_sequence(int remaining_depth) {
             classic_find_free_target_at(route.new_box_pos);
         if (consumed_target < 0) continue;
 
-        const int immediate_distance = score_classic_box_route(
-            route, boxes[bi].pos, target_pos);
+        const int immediate_distance = score_vehicle_grid_distance(route.path);
+        const int immediate_vehicle_turns = score_vehicle_turns(route.path);
+        const int immediate_box_route_penalty =
+            score_classic_box_route_penalty(
+                route, boxes[bi].pos, target_pos);
         const int immediate_mixed_score = score_subtask_result(route);
         ClassicJointCost tail = result;
         bool state_applied = false;
@@ -24879,6 +24931,11 @@ SemanticSolver::classic_evaluate_bounded_sequence(int remaining_depth) {
         candidate_rank.feasible = true;
         candidate_rank.exact_distance = immediate_distance;
         candidate_rank.suffix_estimate = tail.distance;
+        candidate_rank.vehicle_turns = classic_route_saturating_add(
+            immediate_vehicle_turns, tail.vehicle_turns, CLASSIC_INF_COST);
+        candidate_rank.box_route_penalty = classic_route_saturating_add(
+            immediate_box_route_penalty, tail.box_route_penalty,
+            CLASSIC_INF_COST);
         candidate_rank.mixed_score = classic_route_saturating_add(
             immediate_mixed_score, tail.mixed_score, CLASSIC_INF_COST);
         candidate_rank.stable_box_order = bi;
@@ -24893,10 +24950,14 @@ SemanticSolver::classic_evaluate_bounded_sequence(int remaining_depth) {
         result.feasible = true;
         result.distance = classic_route_horizon_total(
             candidate_rank, CLASSIC_INF_COST);
+        result.vehicle_turns = candidate_rank.vehicle_turns;
+        result.box_route_penalty = candidate_rank.box_route_penalty;
         result.mixed_score = candidate_rank.mixed_score;
         result.first_box_index = bi;
         result.first_target_index = ti;
         result.first_distance = immediate_distance;
+        result.first_vehicle_turns = immediate_vehicle_turns;
+        result.first_box_route_penalty = immediate_box_route_penalty;
         result.first_mixed_score = immediate_mixed_score;
     }
     return result;
@@ -24911,8 +24972,12 @@ bool SemanticSolver::classic_select_bounded_route(
     selected->box_slot = -1;
     selected->target_slot = -1;
     selected->immediate_distance = CLASSIC_INF_COST;
+    selected->immediate_vehicle_turns = CLASSIC_INF_COST;
+    selected->immediate_box_route_penalty = CLASSIC_INF_COST;
     selected->immediate_mixed_score = CLASSIC_INF_COST;
     selected->total_distance = CLASSIC_INF_COST;
+    selected->total_vehicle_turns = CLASSIC_INF_COST;
+    selected->total_box_route_penalty = CLASSIC_INF_COST;
     selected->total_mixed_score = CLASSIC_INF_COST;
     if (box_indices == RT_NULL || target_indices == RT_NULL ||
         nb <= 0 || nt < nb) {
@@ -24943,8 +25008,12 @@ bool SemanticSolver::classic_select_bounded_route(
 
     selected->found = true;
     selected->immediate_distance = choice.first_distance;
+    selected->immediate_vehicle_turns = choice.first_vehicle_turns;
+    selected->immediate_box_route_penalty = choice.first_box_route_penalty;
     selected->immediate_mixed_score = choice.first_mixed_score;
     selected->total_distance = choice.distance;
+    selected->total_vehicle_turns = choice.vehicle_turns;
+    selected->total_box_route_penalty = choice.box_route_penalty;
     selected->total_mixed_score = choice.mixed_score;
     return true;
 }
@@ -25369,12 +25438,12 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
                         continue;
                     }
 
+                    int candidate_vehicle_distance =
+                        score_vehicle_grid_distance(candidate.path);
                     int candidate_distance = score_classic_box_route(
                         candidate,
                         boxes[candidate_box_idx].pos,
                         targets[candidate_target_idx].pos);
-                    int candidate_vehicle_distance =
-                        score_vehicle_grid_distance(candidate.path);
                     int candidate_mixed_score = score_subtask_result(candidate);
                     const ClassicPairingRank candidate_pairing = {
                         score_classic_pairing_work(candidate),
@@ -25388,14 +25457,14 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
                         strategy == TaskSpanSuccessorStrategy::GENERAL
                             ? classic_pairing_rank_better(candidate_pairing,
                                                           best_pairing)
-                            : route_distance_better(candidate_distance,
-                                                    candidate_mixed_score,
-                                                    candidate_box_idx,
-                                                    candidate_target_idx,
-                                                    best_distance,
-                                                    best_mixed_score,
-                                                    next_box_idx,
-                                                    next_target_idx);
+                        : route_distance_better(candidate_distance,
+                                                candidate_mixed_score,
+                                                candidate_box_idx,
+                                                candidate_target_idx,
+                                                best_distance,
+                                                best_mixed_score,
+                                                next_box_idx,
+                                                next_target_idx);
                     if (!successor_found || candidate_is_better) {
                         next_box_idx = candidate_box_idx;
                         next_target_idx = candidate_target_idx;
@@ -26881,6 +26950,8 @@ bool SemanticSolver::classic_solve_greedy() {
         }
         if (!baseline.feasible) {
             baseline.distance = CLASSIC_INF_COST;
+            baseline.vehicle_turns = CLASSIC_INF_COST;
+            baseline.box_route_penalty = CLASSIC_INF_COST;
             baseline.mixed_score = CLASSIC_INF_COST;
         }
 
@@ -26894,6 +26965,8 @@ bool SemanticSolver::classic_solve_greedy() {
             int blocker_box_index;
             point staging_endpoint;
             int prefix_distance;
+            int prefix_vehicle_turns;
+            int prefix_box_route_penalty;
             int prefix_score;
         };
         struct BlockerDisplacementEvaluation {
@@ -26917,13 +26990,18 @@ bool SemanticSolver::classic_solve_greedy() {
                 point* progress_prefix_box_pos,
                 point* progress_prefix_player,
                 int* prefix_distance,
+                int* prefix_vehicle_turns,
+                int* prefix_box_route_penalty,
                 int* prefix_score) -> bool {
             if (box_slot < 0 || box_slot >= cur_nb ||
                 target_slot < 0 || target_slot >= cur_nt ||
                 progress_prefix_path == RT_NULL ||
                 progress_prefix_box_pos == RT_NULL ||
                 progress_prefix_player == RT_NULL ||
-                prefix_distance == RT_NULL || prefix_score == RT_NULL) {
+                prefix_distance == RT_NULL ||
+                prefix_vehicle_turns == RT_NULL ||
+                prefix_box_route_penalty == RT_NULL ||
+                prefix_score == RT_NULL) {
                 return false;
             }
 
@@ -26986,6 +27064,16 @@ bool SemanticSolver::classic_solve_greedy() {
             for (int ai = 0; ai < progress_prefix_path->size; ++ai) {
                 const Action& action = (*progress_prefix_path)[ai];
                 if (action.type != ActionType::PUSH) continue;
+                const int before_target_distance =
+                    abs(prefix_box_state.x - target_pos.x) +
+                    abs(prefix_box_state.y - target_pos.y);
+                const int after_target_distance =
+                    abs(action.pos.x - target_pos.x) +
+                    abs(action.pos.y - target_pos.y);
+                if (after_target_distance >= before_target_distance) {
+                    progress_prefix_path->clear();
+                    return false;
+                }
                 if ((prefix_box_state.x == target_pos.x &&
                      action.pos.x != target_pos.x) ||
                     (prefix_box_state.y == target_pos.y &&
@@ -27004,7 +27092,11 @@ bool SemanticSolver::classic_solve_greedy() {
                 true, boxes[bi].id, -1, *progress_prefix_box_pos,
                 *progress_prefix_path, *progress_prefix_player
             };
-            *prefix_distance = score_classic_box_route(
+            *prefix_distance = score_vehicle_grid_distance(
+                *progress_prefix_path);
+            *prefix_vehicle_turns = score_vehicle_turns(
+                *progress_prefix_path);
+            *prefix_box_route_penalty = score_classic_box_route_penalty(
                 prefix_result, box_pos, target_pos);
             *prefix_score = score_plan_actions(*progress_prefix_path);
             return *prefix_distance < CLASSIC_INF_COST;
@@ -27021,15 +27113,19 @@ bool SemanticSolver::classic_solve_greedy() {
                 const bool better =
                     (candidate.releases_blocker != previous.releases_blocker)
                         ? candidate.releases_blocker
-                        : route_distance_better(
-                              candidate.prefix_distance,
-                              candidate.prefix_score,
-                              candidate.box_index,
-                              candidate.target_index,
-                              previous.prefix_distance,
-                              previous.prefix_score,
-                              previous.box_index,
-                              previous.target_index);
+                        : classic_completion_rank_better(
+                              {candidate.prefix_distance,
+                               candidate.prefix_vehicle_turns,
+                               candidate.prefix_box_route_penalty,
+                               candidate.prefix_score,
+                               candidate.box_index,
+                               candidate.target_index},
+                              {previous.prefix_distance,
+                               previous.prefix_vehicle_turns,
+                               previous.prefix_box_route_penalty,
+                               previous.prefix_score,
+                               previous.box_index,
+                               previous.target_index});
                 if (!better) break;
                 candidates[pos] = previous;
                 --pos;
@@ -27051,6 +27147,8 @@ bool SemanticSolver::classic_solve_greedy() {
             point prefix_box(-1, -1);
             point prefix_player(-1, -1);
             int prefix_distance = CLASSIC_INF_COST;
+            int prefix_vehicle_turns = CLASSIC_INF_COST;
+            int prefix_box_route_penalty = CLASSIC_INF_COST;
             int prefix_score = CLASSIC_INF_COST;
             if (assigned_pair_is_directly_feasible &&
                 build_progress_prefix(b, t,
@@ -27059,6 +27157,8 @@ bool SemanticSolver::classic_solve_greedy() {
                                       &prefix_box,
                                       &prefix_player,
                                       &prefix_distance,
+                                      &prefix_vehicle_turns,
+                                      &prefix_box_route_penalty,
                                       &prefix_score)) {
                 ProgressPrefixCandidate candidate = {
                     b,
@@ -27070,6 +27170,8 @@ bool SemanticSolver::classic_solve_greedy() {
                     -1,
                     prefix_box,
                     prefix_distance,
+                    prefix_vehicle_turns,
+                    prefix_box_route_penalty,
                     prefix_score
                 };
                 insert_progress_candidate(candidate);
@@ -27099,6 +27201,8 @@ bool SemanticSolver::classic_solve_greedy() {
                     point release_box(-1, -1);
                     point release_player(-1, -1);
                     int release_distance = CLASSIC_INF_COST;
+                    int release_vehicle_turns = CLASSIC_INF_COST;
+                    int release_box_route_penalty = CLASSIC_INF_COST;
                     int release_score = CLASSIC_INF_COST;
                     if (!build_progress_prefix(b, t,
                                                true, endpoint,
@@ -27106,6 +27210,8 @@ bool SemanticSolver::classic_solve_greedy() {
                                                &release_box,
                                                &release_player,
                                                &release_distance,
+                                               &release_vehicle_turns,
+                                               &release_box_route_penalty,
                                                &release_score)) {
                         continue;
                     }
@@ -27120,18 +27226,24 @@ bool SemanticSolver::classic_solve_greedy() {
                         cur_box_indices[other_slot],
                         endpoint,
                         release_distance,
+                        release_vehicle_turns,
+                        release_box_route_penalty,
                         release_score
                     };
                     if (!found_release ||
-                        route_distance_better(
-                            release.prefix_distance,
-                            release.prefix_score,
-                            release.box_index,
-                            release.target_index,
-                            best_release.prefix_distance,
-                            best_release.prefix_score,
-                            best_release.box_index,
-                            best_release.target_index)) {
+                        classic_completion_rank_better(
+                            {release.prefix_distance,
+                             release.prefix_vehicle_turns,
+                             release.prefix_box_route_penalty,
+                             release.prefix_score,
+                             release.box_index,
+                             release.target_index},
+                            {best_release.prefix_distance,
+                             best_release.prefix_vehicle_turns,
+                             best_release.prefix_box_route_penalty,
+                             best_release.prefix_score,
+                             best_release.box_index,
+                             best_release.target_index})) {
                         best_release = release;
                         found_release = true;
                     }
@@ -27163,10 +27275,14 @@ bool SemanticSolver::classic_solve_greedy() {
             ClassicJointCost best = {};
             best.feasible = false;
             best.distance = CLASSIC_INF_COST;
+            best.vehicle_turns = CLASSIC_INF_COST;
+            best.box_route_penalty = CLASSIC_INF_COST;
             best.mixed_score = CLASSIC_INF_COST;
             best.first_box_index = -1;
             best.first_target_index = -1;
             best.first_distance = CLASSIC_INF_COST;
+            best.first_vehicle_turns = CLASSIC_INF_COST;
+            best.first_box_route_penalty = CLASSIC_INF_COST;
             best.first_mixed_score = CLASSIC_INF_COST;
             if (blocker_box_index < 0 || blocker_box_index >= box_count ||
                 staged_box_index < 0 || staged_box_index >= box_count ||
@@ -27204,12 +27320,19 @@ bool SemanticSolver::classic_solve_greedy() {
                     classic_find_free_target_at(route.new_box_pos);
                 if (consumed_target < 0) continue;
 
-                const int immediate_distance = score_classic_box_route(
-                    route, blocker_pos, target_pos);
+                const int immediate_distance =
+                    score_vehicle_grid_distance(route.path);
+                const int immediate_vehicle_turns =
+                    score_vehicle_turns(route.path);
+                const int immediate_box_route_penalty =
+                    score_classic_box_route_penalty(
+                        route, blocker_pos, target_pos);
                 const int immediate_mixed_score =
                     score_subtask_result(route);
                 ClassicJointCost suffix = best;
                 int staged_distance = CLASSIC_INF_COST;
+                int staged_vehicle_turns = CLASSIC_INF_COST;
+                int staged_box_route_penalty = CLASSIC_INF_COST;
                 int staged_mixed_score = CLASSIC_INF_COST;
                 bool state_applied = false;
                 bool staged_state_applied = false;
@@ -27266,10 +27389,15 @@ bool SemanticSolver::classic_solve_greedy() {
                                     : -1;
                             if (staged_consumed_target ==
                                 staged_target_index) {
-                                staged_distance = score_classic_box_route(
-                                    staged_route,
-                                    boxes[staged_box_index].pos,
-                                    staged_target);
+                                staged_distance = score_vehicle_grid_distance(
+                                    staged_route.path);
+                                staged_vehicle_turns = score_vehicle_turns(
+                                    staged_route.path);
+                                staged_box_route_penalty =
+                                    score_classic_box_route_penalty(
+                                        staged_route,
+                                        boxes[staged_box_index].pos,
+                                        staged_target);
                                 staged_mixed_score =
                                     score_subtask_result(staged_route);
 
@@ -27342,6 +27470,26 @@ bool SemanticSolver::classic_solve_greedy() {
                     first_two_distance,
                     suffix.distance,
                     CLASSIC_INF_COST);
+                const int first_two_vehicle_turns =
+                    classic_route_saturating_add(
+                        immediate_vehicle_turns,
+                        staged_vehicle_turns,
+                        CLASSIC_INF_COST);
+                const int total_vehicle_turns =
+                    classic_route_saturating_add(
+                        first_two_vehicle_turns,
+                        suffix.vehicle_turns,
+                        CLASSIC_INF_COST);
+                const int first_two_box_route_penalty =
+                    classic_route_saturating_add(
+                        immediate_box_route_penalty,
+                        staged_box_route_penalty,
+                        CLASSIC_INF_COST);
+                const int total_box_route_penalty =
+                    classic_route_saturating_add(
+                        first_two_box_route_penalty,
+                        suffix.box_route_penalty,
+                        CLASSIC_INF_COST);
                 const int first_two_mixed_score = classic_route_saturating_add(
                     immediate_mixed_score,
                     staged_mixed_score,
@@ -27351,21 +27499,30 @@ bool SemanticSolver::classic_solve_greedy() {
                     suffix.mixed_score,
                     CLASSIC_INF_COST);
                 if (!best.feasible ||
-                    route_distance_better(
-                        total_distance,
-                        total_mixed_score,
-                        blocker_box_index,
-                        ti,
-                        best.distance,
-                        best.mixed_score,
-                        best.first_box_index,
-                        best.first_target_index)) {
+                    classic_completion_rank_better(
+                        {total_distance,
+                         total_vehicle_turns,
+                         total_box_route_penalty,
+                         total_mixed_score,
+                         blocker_box_index,
+                         ti},
+                        {best.distance,
+                         best.vehicle_turns,
+                         best.box_route_penalty,
+                         best.mixed_score,
+                         best.first_box_index,
+                         best.first_target_index})) {
                     best.feasible = true;
                     best.distance = total_distance;
+                    best.vehicle_turns = total_vehicle_turns;
+                    best.box_route_penalty = total_box_route_penalty;
                     best.mixed_score = total_mixed_score;
                     best.first_box_index = blocker_box_index;
                     best.first_target_index = ti;
                     best.first_distance = immediate_distance;
+                    best.first_vehicle_turns = immediate_vehicle_turns;
+                    best.first_box_route_penalty =
+                        immediate_box_route_penalty;
                     best.first_mixed_score = immediate_mixed_score;
                 }
             }
@@ -27379,10 +27536,14 @@ bool SemanticSolver::classic_solve_greedy() {
             BlockerDisplacementEvaluation best = {};
             best.cost.feasible = false;
             best.cost.distance = CLASSIC_INF_COST;
+            best.cost.vehicle_turns = CLASSIC_INF_COST;
+            best.cost.box_route_penalty = CLASSIC_INF_COST;
             best.cost.mixed_score = CLASSIC_INF_COST;
             best.cost.first_box_index = -1;
             best.cost.first_target_index = -1;
             best.cost.first_distance = CLASSIC_INF_COST;
+            best.cost.first_vehicle_turns = CLASSIC_INF_COST;
+            best.cost.first_box_route_penalty = CLASSIC_INF_COST;
             best.cost.first_mixed_score = CLASSIC_INF_COST;
             best.blocker_completed = false;
             best.blocker_target_index = -1;
@@ -27441,6 +27602,8 @@ bool SemanticSolver::classic_solve_greedy() {
 
                 const int blocker_distance =
                     score_vehicle_grid_distance(blocker_route.path);
+                const int blocker_vehicle_turns =
+                    score_vehicle_turns(blocker_route.path);
                 const int blocker_mixed_score =
                     score_subtask_result(blocker_route);
                 if (blocker_distance >= CLASSIC_INF_COST) continue;
@@ -27448,6 +27611,8 @@ bool SemanticSolver::classic_solve_greedy() {
                 ClassicJointCost suffix = {};
                 suffix.feasible = false;
                 int staged_distance = CLASSIC_INF_COST;
+                int staged_vehicle_turns = CLASSIC_INF_COST;
+                int staged_box_route_penalty = CLASSIC_INF_COST;
                 int staged_mixed_score = CLASSIC_INF_COST;
                 bool displacement_applied = false;
                 bool staged_state_applied = false;
@@ -27498,6 +27663,13 @@ bool SemanticSolver::classic_solve_greedy() {
                         if (staged_consumed_target == staged_target_index) {
                             staged_distance = score_vehicle_grid_distance(
                                 staged_route.path);
+                            staged_vehicle_turns = score_vehicle_turns(
+                                staged_route.path);
+                            staged_box_route_penalty =
+                                score_classic_box_route_penalty(
+                                    staged_route,
+                                    boxes[staged_box_index].pos,
+                                    staged_target);
                             staged_mixed_score =
                                 score_subtask_result(staged_route);
 
@@ -27562,6 +27734,21 @@ bool SemanticSolver::classic_solve_greedy() {
                     release_and_staged,
                     suffix.distance,
                     CLASSIC_INF_COST);
+                const int release_and_staged_turns =
+                    classic_route_saturating_add(
+                        blocker_vehicle_turns,
+                        staged_vehicle_turns,
+                        CLASSIC_INF_COST);
+                const int total_vehicle_turns =
+                    classic_route_saturating_add(
+                        release_and_staged_turns,
+                        suffix.vehicle_turns,
+                        CLASSIC_INF_COST);
+                const int total_box_route_penalty =
+                    classic_route_saturating_add(
+                        staged_box_route_penalty,
+                        suffix.box_route_penalty,
+                        CLASSIC_INF_COST);
                 const int release_and_staged_score =
                     classic_route_saturating_add(
                         blocker_mixed_score,
@@ -27574,21 +27761,29 @@ bool SemanticSolver::classic_solve_greedy() {
                 const int endpoint_order =
                     blocker_endpoint.x * cols + blocker_endpoint.y;
                 if (!best.cost.feasible ||
-                    route_distance_better(
-                        total_distance,
-                        total_mixed_score,
-                        blocker_box_index,
-                        endpoint_order,
-                        best.cost.distance,
-                        best.cost.mixed_score,
-                        best.cost.first_box_index,
-                        best.cost.first_target_index)) {
+                    classic_completion_rank_better(
+                        {total_distance,
+                         total_vehicle_turns,
+                         total_box_route_penalty,
+                         total_mixed_score,
+                         blocker_box_index,
+                         endpoint_order},
+                        {best.cost.distance,
+                         best.cost.vehicle_turns,
+                         best.cost.box_route_penalty,
+                         best.cost.mixed_score,
+                         best.cost.first_box_index,
+                         best.cost.first_target_index})) {
                     best.cost.feasible = true;
                     best.cost.distance = total_distance;
+                    best.cost.vehicle_turns = total_vehicle_turns;
+                    best.cost.box_route_penalty = total_box_route_penalty;
                     best.cost.mixed_score = total_mixed_score;
                     best.cost.first_box_index = blocker_box_index;
                     best.cost.first_target_index = endpoint_order;
                     best.cost.first_distance = blocker_distance;
+                    best.cost.first_vehicle_turns = blocker_vehicle_turns;
+                    best.cost.first_box_route_penalty = 0;
                     best.cost.first_mixed_score = blocker_mixed_score;
                     best.blocker_completed = false;
                     best.blocker_target_index = -1;
@@ -27608,6 +27803,8 @@ bool SemanticSolver::classic_solve_greedy() {
             point candidate_box_pos(-1, -1);
             point candidate_player(-1, -1);
             int candidate_distance = CLASSIC_INF_COST;
+            int candidate_vehicle_turns = CLASSIC_INF_COST;
+            int candidate_box_route_penalty = CLASSIC_INF_COST;
             int candidate_score = CLASSIC_INF_COST;
             if (!build_progress_prefix(candidate.box_slot,
                                        candidate.target_slot,
@@ -27617,6 +27814,8 @@ bool SemanticSolver::classic_solve_greedy() {
                                        &candidate_box_pos,
                                        &candidate_player,
                                        &candidate_distance,
+                                       &candidate_vehicle_turns,
+                                       &candidate_box_route_penalty,
                                        &candidate_score)) {
                 continue;
             }
@@ -27655,15 +27854,19 @@ bool SemanticSolver::classic_solve_greedy() {
                                 candidate.target_index);
                         if (displacement.cost.feasible &&
                             (!tail.feasible ||
-                             route_distance_better(
-                                 displacement.cost.distance,
-                                 displacement.cost.mixed_score,
-                                 displacement.cost.first_box_index,
-                                 displacement.cost.first_target_index,
-                                 tail.distance,
-                                 tail.mixed_score,
-                                 tail.first_box_index,
-                                 tail.first_target_index))) {
+                             classic_completion_rank_better(
+                                 {displacement.cost.distance,
+                                  displacement.cost.vehicle_turns,
+                                  displacement.cost.box_route_penalty,
+                                  displacement.cost.mixed_score,
+                                  displacement.cost.first_box_index,
+                                  displacement.cost.first_target_index},
+                                 {tail.distance,
+                                  tail.vehicle_turns,
+                                  tail.box_route_penalty,
+                                  tail.mixed_score,
+                                  tail.first_box_index,
+                                  tail.first_target_index}))) {
                             tail = displacement.cost;
                             candidate_uses_blocker_displacement = true;
                         }
@@ -27692,6 +27895,12 @@ bool SemanticSolver::classic_solve_greedy() {
             rank.feasible = true;
             rank.prefix_distance = candidate_distance;
             rank.tail_distance = tail.distance;
+            rank.vehicle_turns = classic_route_saturating_add(
+                candidate_vehicle_turns, tail.vehicle_turns,
+                CLASSIC_INF_COST);
+            rank.box_route_penalty = classic_route_saturating_add(
+                candidate_box_route_penalty, tail.box_route_penalty,
+                CLASSIC_INF_COST);
             rank.mixed_score = classic_route_saturating_add(
                 candidate_score, tail.mixed_score, CLASSIC_INF_COST);
             rank.stable_box_order = candidate.box_index;
@@ -28408,6 +28617,8 @@ bool SemanticSolver::classic_solve_greedy() {
         
         int best_b = -1;
         int best_cost = CLASSIC_INF_COST;
+        int best_vehicle_turns = CLASSIC_INF_COST;
+        int best_box_route_penalty = CLASSIC_INF_COST;
         int best_mixed_score = CLASSIC_INF_COST;
         int best_t = -1;
         int best_total = CLASSIC_INF_COST;
@@ -28415,6 +28626,8 @@ bool SemanticSolver::classic_solve_greedy() {
         bool safe_prefix_found = false;
         int safe_prefix_box_idx = -1;
         int safe_prefix_distance = CLASSIC_INF_COST;
+        int safe_prefix_vehicle_turns = CLASSIC_INF_COST;
+        int safe_prefix_box_route_penalty = CLASSIC_INF_COST;
         int safe_prefix_score = CLASSIC_INF_COST;
         point safe_prefix_box_pos(-1, -1);
         point safe_prefix_player(-1, -1);
@@ -28438,6 +28651,8 @@ bool SemanticSolver::classic_solve_greedy() {
             best_b = joint_choice.box_slot;
             best_t = joint_choice.target_slot;
             best_cost = joint_choice.immediate_distance;
+            best_vehicle_turns = joint_choice.immediate_vehicle_turns;
+            best_box_route_penalty = joint_choice.immediate_box_route_penalty;
             best_mixed_score = joint_choice.immediate_mixed_score;
             best_total = joint_choice.total_distance;
             solver_log("Classic: joint route box=%d target=%d now=%d total=%d",
@@ -28459,7 +28674,11 @@ bool SemanticSolver::classic_solve_greedy() {
         // perfect assignment exists, scan the complete finite frontier rather
         // than only one arbitrary Hungarian maximum-matching representative.
         struct {
-            int b, bi, t, ti, distance_now, mixed_score;
+            int b, bi, t, ti;
+            int distance_now;
+            int vehicle_turns;
+            int box_route_penalty;
+            int mixed_score;
         } cands[MAX_BOXES * MAX_TARGETS + MAX_BOXES +
                 CLASSIC_ROUTE_ALTERNATIVE_FRONTIER_CAPACITY];
         int nc = 0;
@@ -28486,18 +28705,21 @@ bool SemanticSolver::classic_solve_greedy() {
                 solve_subtask_by_pos_with_inactive_retry(box_pos, tgt_pos);
             if (!res.success) return;
 
-            int distance_now = score_classic_box_route(res, box_pos, tgt_pos);
+            int distance_now = score_vehicle_grid_distance(res.path);
+            int vehicle_turns = score_vehicle_turns(res.path);
+            int box_route_penalty = score_classic_box_route_penalty(
+                res, box_pos, tgt_pos);
             int mixed_score = score_subtask_result(res);
             int pos = nc;
             while (pos > 0 &&
-                   route_distance_better(distance_now,
-                                         mixed_score,
-                                         bi,
-                                         ti,
-                                         cands[pos - 1].distance_now,
-                                         cands[pos - 1].mixed_score,
-                                         cands[pos - 1].bi,
-                                         cands[pos - 1].ti)) {
+                   classic_completion_rank_better(
+                       {distance_now, vehicle_turns, box_route_penalty,
+                        mixed_score, bi, ti},
+                       {cands[pos - 1].distance_now,
+                        cands[pos - 1].vehicle_turns,
+                        cands[pos - 1].box_route_penalty,
+                        cands[pos - 1].mixed_score,
+                        cands[pos - 1].bi, cands[pos - 1].ti})) {
                 cands[pos] = cands[pos - 1];
                 --pos;
             }
@@ -28506,6 +28728,8 @@ bool SemanticSolver::classic_solve_greedy() {
             cands[pos].t = t_assigned;
             cands[pos].ti = ti;
             cands[pos].distance_now = distance_now;
+            cands[pos].vehicle_turns = vehicle_turns;
+            cands[pos].box_route_penalty = box_route_penalty;
             cands[pos].mixed_score = mixed_score;
             ++nc;
         };
@@ -28553,19 +28777,21 @@ bool SemanticSolver::classic_solve_greedy() {
                     if (path_uses_bomb) continue;
                     if (classic_find_free_target_at(res.new_box_pos) < 0) continue;
 
-                    int distance_now = score_classic_box_route(
+                    int distance_now = score_vehicle_grid_distance(res.path);
+                    int vehicle_turns = score_vehicle_turns(res.path);
+                    int box_route_penalty = score_classic_box_route_penalty(
                         res, box_pos, tgt_pos);
                     int mixed_score = score_subtask_result(res);
                     int pos = nc;
                     while (pos > 0 &&
-                           route_distance_better(distance_now,
-                                                 mixed_score,
-                                                 bi,
-                                                 ti,
-                                                 cands[pos - 1].distance_now,
-                                                 cands[pos - 1].mixed_score,
-                                                 cands[pos - 1].bi,
-                                                 cands[pos - 1].ti)) {
+                           classic_completion_rank_better(
+                               {distance_now, vehicle_turns,
+                                box_route_penalty, mixed_score, bi, ti},
+                               {cands[pos - 1].distance_now,
+                                cands[pos - 1].vehicle_turns,
+                                cands[pos - 1].box_route_penalty,
+                                cands[pos - 1].mixed_score,
+                                cands[pos - 1].bi, cands[pos - 1].ti})) {
                         cands[pos] = cands[pos - 1];
                         pos--;
                     }
@@ -28574,6 +28800,8 @@ bool SemanticSolver::classic_solve_greedy() {
                     cands[pos].t = t;
                     cands[pos].ti = ti;
                     cands[pos].distance_now = distance_now;
+                    cands[pos].vehicle_turns = vehicle_turns;
+                    cands[pos].box_route_penalty = box_route_penalty;
                     cands[pos].mixed_score = mixed_score;
                     nc++;
                 }
@@ -28596,6 +28824,8 @@ bool SemanticSolver::classic_solve_greedy() {
                 classic_serial_frontier_probe_budget(nb, nt);
             int rescue_b = -1;
             int rescue_cost = CLASSIC_INF_COST;
+            int rescue_vehicle_turns = CLASSIC_INF_COST;
+            int rescue_box_route_penalty = CLASSIC_INF_COST;
             int rescue_mixed_score = CLASSIC_INF_COST;
             int rescue_t = -1;
             for (int ci = 0; ci < nc; ++ci) {
@@ -28613,6 +28843,8 @@ bool SemanticSolver::classic_solve_greedy() {
                 if (consumed_target < 0 || nb <= 1) {
                     best_b = cand_b;
                     best_cost = cands[ci].distance_now;
+                    best_vehicle_turns = cands[ci].vehicle_turns;
+                    best_box_route_penalty = cands[ci].box_route_penalty;
                     best_mixed_score = cands[ci].mixed_score;
                     best_t = cand_t;
                     best_total = cands[ci].distance_now;
@@ -28739,6 +28971,8 @@ bool SemanticSolver::classic_solve_greedy() {
                     serial_frontier_progress) {
                     best_b = cand_b;
                     best_cost = cands[ci].distance_now;
+                    best_vehicle_turns = cands[ci].vehicle_turns;
+                    best_box_route_penalty = cands[ci].box_route_penalty;
                     best_mixed_score = cands[ci].mixed_score;
                     best_t = cand_t;
                     best_total = cands[ci].distance_now;
@@ -28749,6 +28983,9 @@ bool SemanticSolver::classic_solve_greedy() {
                     if (rescue_b < 0) {
                         rescue_b = cand_b;
                         rescue_cost = cands[ci].distance_now;
+                        rescue_vehicle_turns = cands[ci].vehicle_turns;
+                        rescue_box_route_penalty =
+                            cands[ci].box_route_penalty;
                         rescue_mixed_score = cands[ci].mixed_score;
                         rescue_t = cand_t;
                     }
@@ -28768,19 +29005,31 @@ bool SemanticSolver::classic_solve_greedy() {
                     !(boxes[cand_bi].id == last_buffer_id &&
                       prefix_box == last_buffer_from)) {
                     int prefix_distance = score_vehicle_grid_distance(prefix);
+                    int prefix_vehicle_turns = score_vehicle_turns(prefix);
+                    SubtaskResult prefix_result = {
+                        true, boxes[cand_bi].id, -1, prefix_box,
+                        prefix, prefix_player
+                    };
+                    int prefix_box_route_penalty =
+                        score_classic_box_route_penalty(
+                            prefix_result, cand_box_pos, cand_target_pos);
                     int prefix_score = score_plan_actions(prefix);
                     if (!safe_prefix_found ||
-                        route_distance_better(prefix_distance,
-                                              prefix_score,
-                                              cand_bi,
-                                              cands[ci].ti,
-                                              safe_prefix_distance,
-                                              safe_prefix_score,
-                                              safe_prefix_box_idx,
-                                              cands[ci].ti)) {
+                        classic_completion_rank_better(
+                            {prefix_distance, prefix_vehicle_turns,
+                             prefix_box_route_penalty, prefix_score,
+                             cand_bi, cands[ci].ti},
+                            {safe_prefix_distance,
+                             safe_prefix_vehicle_turns,
+                             safe_prefix_box_route_penalty,
+                             safe_prefix_score,
+                             safe_prefix_box_idx, cands[ci].ti})) {
                         safe_prefix_found = true;
                         safe_prefix_box_idx = cand_bi;
                         safe_prefix_distance = prefix_distance;
+                        safe_prefix_vehicle_turns = prefix_vehicle_turns;
+                        safe_prefix_box_route_penalty =
+                            prefix_box_route_penalty;
                         safe_prefix_score = prefix_score;
                         safe_prefix_box_pos = prefix_box;
                         safe_prefix_player = prefix_player;
@@ -28792,6 +29041,8 @@ bool SemanticSolver::classic_solve_greedy() {
                 bounded_bomb_rescue_found = true;
                 best_b = rescue_b;
                 best_cost = rescue_cost;
+                best_vehicle_turns = rescue_vehicle_turns;
+                best_box_route_penalty = rescue_box_route_penalty;
                 best_mixed_score = rescue_mixed_score;
                 best_t = rescue_t;
                 best_total = rescue_cost;
@@ -28868,6 +29119,8 @@ bool SemanticSolver::classic_solve_greedy() {
         int fallback_b         = -1;
         int fallback_t         = -1;
         int fallback_cost_now  = CLASSIC_INF_COST;
+        int fallback_vehicle_turns = CLASSIC_INF_COST;
+        int fallback_box_route_penalty = CLASSIC_INF_COST;
         int fallback_mixed_score = CLASSIC_INF_COST;
         // --- end Patch B ---
         if (use_fallback) {
@@ -28906,7 +29159,10 @@ bool SemanticSolver::classic_solve_greedy() {
 
                 SubtaskResult res = solve_subtask_by_pos_with_inactive_retry(box_pos, tgt_pos);
                 if (!res.success) continue;
-                int cost_now = score_classic_box_route(res, box_pos, tgt_pos);
+                int cost_now = score_vehicle_grid_distance(res.path);
+                int vehicle_turns_now = score_vehicle_turns(res.path);
+                int box_route_penalty_now = score_classic_box_route_penalty(
+                    res, box_pos, tgt_pos);
                 int mixed_now = score_subtask_result(res);
                 int t_consumed = t_assigned;
                 {
@@ -28921,15 +29177,15 @@ bool SemanticSolver::classic_solve_greedy() {
                     }
                 }
                 // Preserve the cheapest executable candidate for the fallback path.
-                if (route_distance_better(cost_now,
-                                          mixed_now,
-                                          b,
-                                          t_assigned,
-                                          fallback_cost_now,
-                                          fallback_mixed_score,
-                                          fallback_b,
-                                          fallback_t)) {
+                if (classic_completion_rank_better(
+                        {cost_now, vehicle_turns_now,
+                         box_route_penalty_now, mixed_now, b, t_assigned},
+                        {fallback_cost_now, fallback_vehicle_turns,
+                         fallback_box_route_penalty,
+                         fallback_mixed_score, fallback_b, fallback_t})) {
                     fallback_cost_now = cost_now;
+                    fallback_vehicle_turns = vehicle_turns_now;
+                    fallback_box_route_penalty = box_route_penalty_now;
                     fallback_mixed_score = mixed_now;
                     fallback_b = b;
                     fallback_t = t_assigned;
@@ -29058,18 +29314,16 @@ bool SemanticSolver::classic_solve_greedy() {
                     continue;
                 }
 
-                if (total < best_total ||
-                    (total == best_total &&
-                     route_distance_better(cost_now,
-                                           mixed_now,
-                                           b,
-                                           t_assigned,
-                                           best_cost,
-                                           best_mixed_score,
-                                           best_b,
-                                           best_t))) {
+                if (classic_completion_rank_better(
+                        {total, vehicle_turns_now, box_route_penalty_now,
+                         mixed_now, b, t_assigned},
+                        {best_total, best_vehicle_turns,
+                         best_box_route_penalty, best_mixed_score,
+                         best_b, best_t})) {
                     best_total = total;
                     best_cost = cost_now;
+                    best_vehicle_turns = vehicle_turns_now;
+                    best_box_route_penalty = box_route_penalty_now;
                     best_mixed_score = mixed_now;
                     best_b = b;
                     best_t = t_assigned;
@@ -29149,6 +29403,8 @@ bool SemanticSolver::classic_solve_greedy() {
                 best_b = fallback_b;
                 best_t = fallback_t;
                 best_cost = fallback_cost_now;
+                best_vehicle_turns = fallback_vehicle_turns;
+                best_box_route_penalty = fallback_box_route_penalty;
                 best_mixed_score = fallback_mixed_score;
                 best_total = fallback_cost_now;
                 // ???return,缂備綀鍛暰閻犙勬緲閸╁本绋夌€ｎ喗妗ㄩ柣銊ュ婢х晫鎮板畝鍐唴???

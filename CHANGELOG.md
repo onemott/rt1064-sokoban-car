@@ -1,4 +1,30 @@
 # Changelog
+## Classic 8 箱通用路径排序优化 - 2026-08-18
+
+### Changed
+
+- Classic 联合完成顺序与有限前瞻现在按“总车辆距离 → 车辆转折数 → 箱体
+  路线形状惩罚 → mixed score → 稳定索引”比较；车辆距离仍是唯一主目标，
+  转折和箱体惩罚只在距离相同时参与决策。
+- 箱体路线惩罚从车辆距离中拆成独立维度，统一覆盖越过目标轴、远离目标、
+  改变推箱方向和立即反向推等通用几何事件；原 Hungarian 配对和 delta/bomb
+  可行性检查继续使用完整 `score_classic_box_route()` 语义。
+- progress-prefix 只接受每次推箱都严格降低当前箱体到目标 Manhattan 距离的
+  单调前缀，避免有限 horizon 把临时绕行误判为全局改进；执行器、动作物化、
+  炸弹流程、运动参数和底盘控制链未修改。
+
+### Verification
+
+- 固定 Classic registry index `4..18`（15 张图）串口 dry-run 全部
+  `Complete: YES`；map_40 保持 `36 moves`，map_35 为 `55 moves`，map_43
+  为 `93 moves`，无资源耗尽或回放截断。
+- 当前固件总求解时间 `38707 ms`，最大单图 `4420 ms`（map_30），map_35
+  `3265 ms`；相对上一版 cost-only 基线 `37623 ms` 为 `+2.9%`，相对未缓存
+  基线 `49706 ms` 为 `-22.1%`。额外开销只来自通用二级评分。
+- 20 个 C++ 主机测试、运动曲线 C 测试、Classic progress/source 门禁和
+  相关源码门禁通过；ARMCLANG V6.24 全量构建 `0 Error(s), 0 Warning(s)`。
+- 详细记录见 `docs/实验日志/20260818/classic-route-ranking-optimization.md`。
+
 ## Classic 8 箱 cost-only 缓存与路径重建优化 - 2026-08-18
 
 ### Changed

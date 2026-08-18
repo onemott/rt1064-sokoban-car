@@ -18,11 +18,15 @@ ClassicRouteHorizonRank rank(bool feasible,
                              int suffix_estimate,
                              int mixed_score,
                              int box_order,
-                             int target_order) {
+                             int target_order,
+                             int vehicle_turns = 0,
+                             int box_route_penalty = 0) {
     ClassicRouteHorizonRank value = {};
     value.feasible = feasible;
     value.exact_distance = exact_distance;
     value.suffix_estimate = suffix_estimate;
+    value.vehicle_turns = vehicle_turns;
+    value.box_route_penalty = box_route_penalty;
     value.mixed_score = mixed_score;
     value.stable_box_order = box_order;
     value.stable_target_order = target_order;
@@ -34,11 +38,15 @@ ClassicProgressPrefixRank progress_prefix_rank(bool feasible,
                                                 int tail_distance,
                                                 int mixed_score,
                                                 int box_order,
-                                                int target_order) {
+                                                int target_order,
+                                                int vehicle_turns = 0,
+                                                int box_route_penalty = 0) {
     ClassicProgressPrefixRank value = {};
     value.feasible = feasible;
     value.prefix_distance = prefix_distance;
     value.tail_distance = tail_distance;
+    value.vehicle_turns = vehicle_turns;
+    value.box_route_penalty = box_route_penalty;
     value.mixed_score = mixed_score;
     value.stable_box_order = box_order;
     value.stable_target_order = target_order;
@@ -71,11 +79,17 @@ void test_general_pairing_separates_box_work_from_vehicle_approach() {
     expect(classic_pairing_rank_better(equal_box_near_car, near_box),
            "vehicle distance orders candidates only after pairing work ties");
 
-    const ClassicPairingRank equal_distance_better_route =
-        {6, 20, 75, 100, 6, 5};
-    expect(classic_pairing_rank_better(equal_distance_better_route,
+    const ClassicPairingRank equal_distance_lower_route_score =
+        {6, 20, 75, 120, 6, 5};
+    expect(classic_pairing_rank_better(equal_distance_lower_route_score,
                                        equal_box_near_car),
-           "route-shape penalties break ties only after real travel distance");
+           "route score breaks ties only after pairing work and real travel distance");
+
+    const ClassicPairingRank equal_route_better_mixed =
+        {6, 20, 75, 110, 7, 6};
+    expect(classic_pairing_rank_better(equal_route_better_mixed,
+                                       equal_distance_lower_route_score),
+           "mixed score applies only after pairing, distance, and route score tie");
 }
 
 void test_assigned_pair_sequence_uses_vehicle_distance_before_box_work() {
@@ -85,11 +99,17 @@ void test_assigned_pair_sequence_uses_vehicle_distance_before_box_work() {
                                         remote_short_push),
            "after assignment, task order minimizes vehicle travel before push work");
 
-    const ClassicSequenceRank equal_travel_better_route =
+    const ClassicSequenceRank equal_travel_lower_route_score =
         {14, 8, 25, 7, 5, 4};
-    expect(classic_sequence_rank_better(equal_travel_better_route,
+    expect(classic_sequence_rank_better(equal_travel_lower_route_score,
                                         nearby_assigned),
-           "route shape breaks equal vehicle-distance sequence ties");
+           "route score breaks equal vehicle-distance sequence ties");
+
+    const ClassicSequenceRank equal_route_better_mixed =
+        {16, 8, 25, 6, 8, 5};
+    expect(classic_sequence_rank_better(equal_route_better_mixed,
+                                        equal_travel_lower_route_score),
+           "mixed score breaks ties only after vehicle distance and route score");
 }
 
 void test_infeasible_and_saturated_candidates() {
@@ -114,6 +134,61 @@ void test_stable_ties_follow_mixed_then_runtime_order() {
     const ClassicRouteHorizonRank later = rank(true, 12, 8, 3, 3, 0);
     expect(classic_route_horizon_rank_better(earlier, later, 999999),
            "runtime box order is the stable final tie-break");
+}
+
+void test_route_quality_is_distance_then_turns_then_box_shape() {
+    const ClassicRouteHorizonRank shorter_with_more_shape_cost =
+        rank(true, 10, 10, 80, 4, 4, 8, 200);
+    const ClassicRouteHorizonRank longer_clean_route =
+        rank(true, 11, 10, 1, 0, 0, 0, 0);
+    expect(classic_route_horizon_rank_better(shorter_with_more_shape_cost,
+                                             longer_clean_route,
+                                             999999),
+           "one real vehicle step beats every secondary route-shape cost");
+
+    const ClassicRouteHorizonRank equal_distance_fewer_turns =
+        rank(true, 10, 10, 90, 3, 3, 1, 100);
+    const ClassicRouteHorizonRank equal_distance_more_turns =
+        rank(true, 10, 10, 1, 1, 1, 2, 0);
+    expect(classic_route_horizon_rank_better(equal_distance_fewer_turns,
+                                             equal_distance_more_turns,
+                                             999999),
+           "vehicle turns are the first equal-distance tie break");
+
+    const ClassicRouteHorizonRank equal_turns_safer_box_route =
+        rank(true, 10, 10, 90, 5, 5, 2, 8);
+    const ClassicRouteHorizonRank equal_turns_riskier_box_route =
+        rank(true, 10, 10, 1, 0, 0, 2, 16);
+    expect(classic_route_horizon_rank_better(equal_turns_safer_box_route,
+                                             equal_turns_riskier_box_route,
+                                             999999),
+           "box-route penalties apply only after distance and turns tie");
+}
+
+void test_completion_quality_uses_the_same_lexicographic_rule() {
+    const ClassicCompletionRank shorter = {20, 5, 100, 50, 2, 3};
+    const ClassicCompletionRank longer = {21, 0, 0, 0, 0, 0};
+    expect(classic_completion_rank_better(shorter, longer),
+           "greedy completion cannot trade a real step for secondary scores");
+
+    const ClassicCompletionRank fewer_turns = {20, 2, 100, 50, 4, 4};
+    const ClassicCompletionRank more_turns = {20, 3, 0, 0, 0, 0};
+    expect(classic_completion_rank_better(fewer_turns, more_turns),
+           "greedy completion converges to fewer equal-distance turns");
+}
+
+void test_vehicle_direction_index_covers_axis_and_diagonal_segments() {
+    expect(classic_vehicle_direction_index(0, 0) == -1,
+           "stationary actions have no route direction");
+    expect(classic_vehicle_direction_index(-4, 0) !=
+               classic_vehicle_direction_index(-4, 4),
+           "axis and diagonal movement are distinct directions");
+    expect(classic_vehicle_direction_index(-1, 1) ==
+               classic_vehicle_direction_index(-5, 3),
+           "same diagonal quadrant keeps one stable direction");
+    expect(classic_vehicle_direction_index(-1, 1) !=
+               classic_vehicle_direction_index(1, 1),
+           "a diagonal row reversal counts as a direction change");
 }
 
 void test_existing_exact_budget_bounds_general_horizon() {
@@ -545,6 +620,9 @@ int main() {
     test_assigned_pair_sequence_uses_vehicle_distance_before_box_work();
     test_infeasible_and_saturated_candidates();
     test_stable_ties_follow_mixed_then_runtime_order();
+    test_route_quality_is_distance_then_turns_then_box_shape();
+    test_completion_quality_uses_the_same_lexicographic_rule();
+    test_vehicle_direction_index_covers_axis_and_diagonal_segments();
     test_existing_exact_budget_bounds_general_horizon();
     test_bounded_search_is_reserved_for_large_task_sets();
     test_bounded_search_widens_only_above_the_large_task_boundary();

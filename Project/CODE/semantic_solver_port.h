@@ -926,6 +926,9 @@ private:
                                                            point target_pos);
     int score_vehicle_grid_distance(const SimpleVector<Action>& path) const;
     int score_vehicle_turns(const SimpleVector<Action>& path) const;
+    int score_classic_box_route_penalty(const SubtaskResult& res,
+                                        point box_start,
+                                        point target_pos) const;
     int score_classic_box_route(const SubtaskResult& res,
                                 point box_start,
                                 point target_pos) const;
@@ -1341,10 +1344,14 @@ private:
     struct ClassicJointCost {
         bool feasible;
         int distance;
+        int vehicle_turns;
+        int box_route_penalty;
         int mixed_score;
         int first_box_index;
         int first_target_index;
         int first_distance;
+        int first_vehicle_turns;
+        int first_box_route_penalty;
         int first_mixed_score;
     };
 
@@ -1360,8 +1367,12 @@ private:
         int box_slot;
         int target_slot;
         int immediate_distance;
+        int immediate_vehicle_turns;
+        int immediate_box_route_penalty;
         int immediate_mixed_score;
         int total_distance;
+        int total_vehicle_turns;
+        int total_box_route_penalty;
         int total_mixed_score;
     };
 
