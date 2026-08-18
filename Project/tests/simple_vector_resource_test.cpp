@@ -84,6 +84,28 @@ int main() {
                assign_source.capacity == 0 && !assign_source.failed(),
            "move assignment leaves an empty reusable source");
 
+    allocation_budget = -1;
+    SimpleVector<int> copy_source(8);
+    SimpleVector<int> copy_target(8);
+    expect(copy_source.push_back(23) && copy_target.push_back(29),
+           "copy assignment fixtures own active prefixes");
+    const int inactive_sentinel = 0x5a5a5a5a;
+    for (int i = 1; i < (int)copy_target.capacity; ++i) {
+        copy_target.data[i] = inactive_sentinel;
+    }
+    copy_target = copy_source;
+    expect(copy_target.size == 1 && copy_target[0] == 23,
+           "copy assignment preserves the source prefix");
+    bool inactive_capacity_untouched = true;
+    for (int i = 1; i < (int)copy_target.capacity; ++i) {
+        if (copy_target.data[i] != inactive_sentinel) {
+            inactive_capacity_untouched = false;
+            break;
+        }
+    }
+    expect(inactive_capacity_untouched,
+           "copy assignment does not clear inactive destination capacity");
+
     assign_target = static_cast<SimpleVector<int>&&>(assign_target);
     expect(assign_target.data == assign_source_data && assign_target.size == 1 &&
                assign_target[0] == 17,

@@ -87,7 +87,7 @@ public:
 
             size = other.size;
             if (data) {
-                memset(data, 0, sizeof(T) * capacity);
+                if (size > 0) memset(data, 0, sizeof(T) * size);
                 for (int i = 0; i < size; ++i) data[i] = other.data[i];
             } else if (size > 0) {
                 size = 0;

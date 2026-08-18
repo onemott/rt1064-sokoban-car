@@ -1,4 +1,32 @@
 # Changelog
+## Classic 8 箱 cost-only 缓存与路径重建优化 - 2026-08-18
+
+### Changed
+
+- Classic 成本矩阵/有界前瞻命中精确 subtask cache 时直接复用最终路径成本，
+  不再复制完整 `SimpleVector<Action>`；cache miss 仍执行原完整搜索并缓存最终
+  rewrite 后的路径与成本。
+- 缓存成本只在当前目标满足既有“第一个到达且最后停留的可用目标”通用规则时有效；
+  key 继续覆盖 layout epoch、起终点、玩家位置、目标状态、有序障碍物、模式、
+  bomb/direct/vehicle-cost 开关，不读取地图 ID、测试顺序或历史耗时。
+- `SimpleVector` copy assignment 只清写有效 prefix，不再清零未使用 capacity；
+  `reconstruct_path()` 在收集 parent chain 时同步统计 action 数，取消一遍完整遍历。
+- 未修改搜索深度、候选集、Hungarian/前瞻排名、死锁剪枝、动作内容、运动参数或
+  整车控制链。
+
+### Performance
+
+- 同一 COM12、Classic、blast radius 1、registry index 4..18 固定顺序，以上一轮
+  `8da60b1` 为基线：Phase 2 总耗时 `38010ms -> 37186ms`（`-2.17%`），
+  总求解耗时 `38450ms -> 37623ms`（`-2.15%`）；15 张地图逐图均更快。
+- 15/15 moves、grid distance、完整 `[SDBG_AI] step` 序列一致，所有 profiler
+  调用次数一致；map_42 对上一轮已记录的 UART 丢帧样本改用固定完整基线复核，
+  44/44 帧一致，未重抽地图。
+- ARMCLANG V6.24 全量构建 `0 Error(s), 0 Warning(s)`；最终 AXF SHA-256
+  `CB0C52B7D080C9814BC109566A0FD9974D7E96C73482BCC29DC42A72984D6CD5`，
+  已烧录并完成结束串口健康检查。详细记录见
+  `docs/实验日志/20260818/classic-8box-cost-only-cache-optimization.md`。
+
 ## Classic 8 箱路径物化与容器移动优化 - 2026-08-18
 
 ### Changed

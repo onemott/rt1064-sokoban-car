@@ -2961,6 +2961,9 @@ SemanticSolver::SemanticSolver(const char* map_str) {
     last_subtask_deadlock_box = point(-1, -1);
     last_subtask_deadlock_target = point(-1, -1);
     last_subtask_resource_exhausted = false;
+    classic_cost_only_requested = false;
+    last_subtask_classic_cost_hit = false;
+    last_subtask_classic_cost = CLASSIC_INF_COST;
     last_execution_resource_exhausted = false;
     memset(classic_target_occupied, 0, sizeof(classic_target_occupied));
     if (debug_stats) SDBG_LOG("[SOLVER] constructor done. rows=%d cols=%d boxes=%d targets=%d bombs=%d mode=%d\n",
@@ -5327,19 +5330,16 @@ static SimpleVector<Action> reconstruct_path(const StateNode* node_pool,
                                              int leaf_idx) {
     int chain[512];
     int chain_count = 0;
+    int action_count = 0;
     int idx = leaf_idx;
     while (idx >= 0 && idx < node_pool_size && chain_count < (int)(sizeof(chain) / sizeof(chain[0]))) {
         chain[chain_count++] = idx;
-        idx = node_pool[idx].parent;
-    }
-
-    int action_count = 0;
-    for (int ci = chain_count - 1; ci >= 0; --ci) {
-        const StateNode& nd = node_pool[chain[ci]];
+        const StateNode& nd = node_pool[idx];
         for (int ai = 0; ai < nd.seg_len; ++ai) {
             const int src = nd.seg_start + ai;
             if (src >= 0 && src < action_pool_size) ++action_count;
         }
+        idx = node_pool[idx].parent;
     }
 
     SimpleVector<Action> out(action_count);
@@ -5555,10 +5555,14 @@ SemanticSolver::SubtaskResult
 SemanticSolver::solve_subtask_by_pos_with_inactive_retry(point start_pos,
                                                          point target_pos) {
     SubtaskResult res = solve_subtask_by_pos(start_pos, target_pos);
+    const bool first_attempt_cost_only_hit = last_subtask_classic_cost_hit;
     const bool first_attempt_resource_exhausted =
         last_subtask_resource_exhausted;
     bool retry_resource_exhausted = false;
-    apply_box_target_entry_policy(&res, target_pos);
+    bool retry_cost_only_hit = false;
+    if (!first_attempt_cost_only_hit) {
+        apply_box_target_entry_policy(&res, target_pos);
+    }
     if (res.success) return res;
 
     bool removed_inactive = false;
@@ -5583,12 +5587,15 @@ SemanticSolver::solve_subtask_by_pos_with_inactive_retry(point start_pos,
     planning_cache_invalidate_simulation_view();
 #endif
     res = solve_subtask_by_pos(start_pos, target_pos);
+    retry_cost_only_hit = last_subtask_classic_cost_hit;
     retry_resource_exhausted = last_subtask_resource_exhausted;
     }
 #ifdef CLASSIC_BFS_CACHE
     planning_cache_invalidate_simulation_view();
 #endif
-    apply_box_target_entry_policy(&res, target_pos);
+    if (!retry_cost_only_hit) {
+        apply_box_target_entry_policy(&res, target_pos);
+    }
     last_subtask_resource_exhausted =
         solver_merge_failed_search_exhaustion(
             res.success,
@@ -5614,6 +5621,7 @@ AT_ITCM_SECTION_INIT(
 SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_pos,
                                                                    point target_pos)) {
     last_subtask_resource_exhausted = false;
+    last_subtask_classic_cost_hit = false;
     SemanticPerfTimer perf_timer(
         s_subtask_reachability_only
             ? SEMANTIC_PERF_SUBTASK_REACH
@@ -5681,7 +5689,9 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         !s_subtask_reachability_only) {
         bool saved_compare = s_compare_box_route_costs;
         bool saved_vehicle_cost = s_use_vehicle_box_route_cost;
+        bool saved_cost_only_requested = classic_cost_only_requested;
         s_compare_box_route_costs = false;
+        classic_cost_only_requested = false;
 
         s_use_vehicle_box_route_cost = false;
         SubtaskResult legacy = solve_subtask_by_pos(start_pos, target_pos);
@@ -5695,6 +5705,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
 
         s_use_vehicle_box_route_cost = saved_vehicle_cost;
         s_compare_box_route_costs = saved_compare;
+        classic_cost_only_requested = saved_cost_only_requested;
 
         if (!legacy.success) {
             last_subtask_resource_exhausted =
@@ -5749,6 +5760,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         uint32_t target_states[MAX_TARGETS];
         uint16_t obstacles[MAX_BOXES * 2];
         bool success;
+        bool classic_cost_valid;
+        int classic_cost;
         char box_char;
         int map_idx;
         point new_box_pos;
@@ -5774,6 +5787,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
               target_state_count(0),
               obstacle_count(0),
               success(false),
+              classic_cost_valid(false),
+              classic_cost(CLASSIC_INF_COST),
               box_char(0),
               map_idx(-1),
               new_box_pos(-1, -1),
@@ -5951,6 +5966,13 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                          target_pos.x + 1, target_pos.y + 1,
                          e.success ? 1 : 0,
                          e.path.size);
+            }
+            if (classic_cost_only_requested && e.classic_cost_valid) {
+                last_subtask_classic_cost_hit = true;
+                last_subtask_classic_cost = e.classic_cost;
+                perf_timer.record_cache_hit();
+                return {true, box_char, e.map_idx, e.new_box_pos,
+                        SimpleVector<Action>(0), e.new_player_pos};
             }
             SubtaskResult cached =
                 {e.success, box_char, e.map_idx, e.new_box_pos, e.path, e.new_player_pos};
@@ -6279,6 +6301,8 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
             e.obstacles[i] = obstacle_codes[i];
         }
         e.success = result.success;
+        e.classic_cost_valid = false;
+        e.classic_cost = CLASSIC_INF_COST;
         e.box_char = result.box_char;
         e.map_idx = result.map_idx;
         e.new_box_pos = result.new_box_pos;
@@ -6287,6 +6311,44 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
         if (e.path.failed()) {
             e.valid = false;
             return;
+        }
+        if (classic_cost_only_requested &&
+            game_mode == GAME_MODE_CLASSIC && result.success &&
+            result.box_char != '*') {
+            const TargetEntryCell selected = {target_pos.x, target_pos.y};
+            const bool selected_is_available =
+                target_entry_find_available_at(
+                    selected, TARGET_ENTRY_ANY_TYPE,
+                    target_entries, target_entry_count) >= 0;
+            int push_count = 0;
+            int first_target_push = -1;
+            TargetEntryCell first_target = {-1, -1};
+            for (int i = 0; i < result.path.size; ++i) {
+                const Action& action = result.path[i];
+                if (action.type != ActionType::PUSH ||
+                    action.box_char == '*') {
+                    continue;
+                }
+                const TargetEntryCell destination = {
+                    action.pos.x, action.pos.y};
+                if (first_target_push < 0 &&
+                    target_entry_find_available_at(
+                        destination, TARGET_ENTRY_ANY_TYPE,
+                        target_entries, target_entry_count) >= 0) {
+                    first_target_push = push_count;
+                    first_target = destination;
+                }
+                ++push_count;
+            }
+            if (selected_is_available && first_target_push >= 0 &&
+                target_entry_cells_equal(first_target, selected) &&
+                first_target_push == push_count - 1) {
+                e.classic_cost = score_classic_box_route(
+                    result, start_pos, target_pos);
+                e.classic_cost_valid = true;
+                last_subtask_classic_cost_hit = true;
+                last_subtask_classic_cost = e.classic_cost;
+            }
         }
         e.deadlock_prunes = last_subtask_deadlock_prunes;
         e.deadlock_box = last_subtask_deadlock_box;
@@ -25398,19 +25460,7 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
 }
 
 int SemanticSolver::classic_compute_real_cost(int box_idx, int target_idx) {
-    if (!boxes[box_idx].active) return CLASSIC_INF_COST;
-    if (!classic_decision_pair_allowed(box_idx, target_idx)) return CLASSIC_INF_COST;
-
-    point box_pos = boxes[box_idx].pos;
-    point tgt_pos = targets[target_idx].pos;
-
-    if (box_pos == tgt_pos) return 0;
-
-    // 闁搞儳鍋ら埀顑藉亾闁告帗婢橀悾顒勫极?A*闁挎稑鐗愰浼存偐閼哥鍋撴笟濠勭濞戞挸绉抽幈銊╁绩閻у摜绀?
-    SubtaskResult res = solve_subtask_by_pos_with_inactive_retry(box_pos, tgt_pos);
-
-    if (!res.success) return CLASSIC_INF_COST;
-    return score_classic_box_route(res, box_pos, tgt_pos);
+    return classic_compute_raw_cost(box_idx, target_idx).cost;
 }
 
 SolverCostResult SemanticSolver::classic_compute_raw_cost(int box_idx,
@@ -25428,12 +25478,24 @@ SolverCostResult SemanticSolver::classic_compute_raw_cost(int box_idx,
         return solver_cost_result(0, true, false, CLASSIC_INF_COST);
     }
 
-    SubtaskResult res = solve_subtask_by_pos_with_inactive_retry(box_pos, tgt_pos);
+    const bool saved_cost_only_requested = classic_cost_only_requested;
+    classic_cost_only_requested = true;
+    last_subtask_classic_cost_hit = false;
+    SubtaskResult res =
+        solve_subtask_by_pos_with_inactive_retry(box_pos, tgt_pos);
+    const bool cached_cost_hit = last_subtask_classic_cost_hit;
+    const int cached_cost = last_subtask_classic_cost;
+    classic_cost_only_requested = saved_cost_only_requested;
 
     if (!res.success) {
         return solver_cost_result(CLASSIC_INF_COST, false,
                                   last_subtask_resource_exhausted,
                                   CLASSIC_INF_COST);
+    }
+
+    if (cached_cost_hit) {
+        return solver_cost_result(
+            cached_cost, true, false, CLASSIC_INF_COST);
     }
 
     return solver_cost_result(

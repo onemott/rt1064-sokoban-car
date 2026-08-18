@@ -518,6 +518,9 @@ public:
     point last_subtask_deadlock_box;
     point last_subtask_deadlock_target;
     bool last_subtask_resource_exhausted;
+    bool classic_cost_only_requested;
+    bool last_subtask_classic_cost_hit;
+    int last_subtask_classic_cost;
     bool last_execution_resource_exhausted;
 
     SemanticSolver(const char* map_str);
