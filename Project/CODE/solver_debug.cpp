@@ -7,6 +7,7 @@
 
 #include "solver_debug.h"
 #include "solver_completion_policy.h"
+#include "replay_object_diff.h"
 #include "semantic_solver_port.h"
 #include "serial_uart.h"
 #include "maps.h"
@@ -255,13 +256,17 @@ static bool dbg_same_replay_world(const SolverReplayFrame& a, const SolverReplay
         }
     }
 
-    for (int i = 0; i < a.bomb_count; ++i) {
-        if (!(a.bombs[i] == b.bombs[i])) {
-            return false;
-        }
-    }
+    return replay_object_diff_is_same_set(
+        replay_object_set_diff(a.bombs, a.bomb_count,
+                               b.bombs, b.bomb_count));
+}
 
-    return true;
+static bool dbg_same_replay_state(const SolverReplayFrame& a,
+                                  const SolverReplayFrame& b)
+{
+    return a.player == b.player &&
+           a.player_heading == b.player_heading &&
+           dbg_same_replay_world(a, b);
 }
 
 static bool dbg_is_player_overshoot_frame(const SolverReplayFrame& before,
@@ -283,6 +288,13 @@ static void dbg_capture_frame(const SolverReplayFrame* frame, void* user_ctx)
 {
     (void)user_ctx;
     if (frame == RT_NULL) {
+        return;
+    }
+
+    if (dbg_frame_count >= 1 &&
+        dbg_same_replay_state(dbg_frames[dbg_frame_count - 1], *frame)) {
+        // Keep current counters without exposing a duplicate state as WAIT.
+        dbg_frames[dbg_frame_count - 1] = *frame;
         return;
     }
 
@@ -468,20 +480,24 @@ static void dbg_ai_print_object_move(const SolverReplayFrame* prev,
         }
     }
 
-    int common_bombs = (prev->bomb_count < frame.bomb_count) ? prev->bomb_count : frame.bomb_count;
-    for (int i = 0; i < common_bombs; ++i) {
-        if (!(prev->bombs[i] == frame.bombs[i])) {
-            rt_kprintf("*:(%d,%d)->(%d,%d) delivered=0",
-                       (int)prev->bombs[i].x,
-                       (int)prev->bombs[i].y,
-                       (int)frame.bombs[i].x,
-                       (int)frame.bombs[i].y);
-            return;
-        }
+    const ReplayObjectSetDiff bomb_diff = replay_object_set_diff(
+        prev->bombs, prev->bomb_count, frame.bombs, frame.bomb_count);
+    if (replay_object_diff_is_single_move(bomb_diff)) {
+        const point from = prev->bombs[bomb_diff.removed_index];
+        const point to = frame.bombs[bomb_diff.added_index];
+        rt_kprintf("*:(%d,%d)->(%d,%d) delivered=0",
+                   (int)from.x, (int)from.y, (int)to.x, (int)to.y);
+        return;
     }
 
-    if (prev->bomb_count != frame.bomb_count) {
-        rt_kprintf("*:removed delivered=1");
+    if (!replay_object_diff_is_same_set(bomb_diff)) {
+        if (bomb_diff.removed_index >= 0) {
+            const point removed = prev->bombs[bomb_diff.removed_index];
+            rt_kprintf("*:removed@(%d,%d) delivered=1",
+                       (int)removed.x, (int)removed.y);
+        } else {
+            rt_kprintf("*:set-changed delivered=0");
+        }
         return;
     }
 
@@ -517,26 +533,24 @@ static void dbg_ai_print_deltas(const SolverReplayFrame* prev,
         }
     }
 
-    int common_bombs = (prev->bomb_count < frame.bomb_count) ? prev->bomb_count : frame.bomb_count;
-    for (int i = 0; i < common_bombs; ++i) {
-        if (!(prev->bombs[i] == frame.bombs[i])) {
-            if (printed) {
-                rt_kprintf(";");
-            }
-            rt_kprintf("bomb:(%d,%d)->(%d,%d)",
-                       (int)prev->bombs[i].x,
-                       (int)prev->bombs[i].y,
-                       (int)frame.bombs[i].x,
-                       (int)frame.bombs[i].y);
-            printed = true;
-        }
-    }
-
-    if (prev->bomb_count != frame.bomb_count) {
+    const ReplayObjectSetDiff bomb_diff = replay_object_set_diff(
+        prev->bombs, prev->bomb_count, frame.bombs, frame.bomb_count);
+    if (replay_object_diff_is_single_move(bomb_diff)) {
+        const point from = prev->bombs[bomb_diff.removed_index];
+        const point to = frame.bombs[bomb_diff.added_index];
         if (printed) {
             rt_kprintf(";");
         }
-        rt_kprintf("bomb_count:%d->%d", prev->bomb_count, frame.bomb_count);
+        rt_kprintf("bomb:(%d,%d)->(%d,%d)",
+                   (int)from.x, (int)from.y, (int)to.x, (int)to.y);
+        printed = true;
+    } else if (!replay_object_diff_is_same_set(bomb_diff)) {
+        if (printed) rt_kprintf(";");
+        rt_kprintf("bomb_set:removed=%d:added=%d;bomb_count:%d->%d",
+                   bomb_diff.removed_count,
+                   bomb_diff.added_count,
+                   prev->bomb_count,
+                   frame.bomb_count);
         printed = true;
     }
 
@@ -589,21 +603,20 @@ static const char* dbg_ai_action_name(const SolverReplayFrame* prev,
         }
     }
 
-    int common_bombs = (prev->bomb_count < frame.bomb_count) ? prev->bomb_count : frame.bomb_count;
-    for (int i = 0; i < common_bombs; ++i) {
-        if (!(prev->bombs[i] == frame.bombs[i])) {
-            if (object_out != RT_NULL) {
-                *object_out = '*';
-            }
-            return "PUSH_BOMB";
-        }
-    }
-
-    if (prev->bomb_count != frame.bomb_count) {
+    const ReplayObjectSetDiff bomb_diff = replay_object_set_diff(
+        prev->bombs, prev->bomb_count, frame.bombs, frame.bomb_count);
+    if (prev->bomb_count != frame.bomb_count ||
+        bomb_diff.removed_count != bomb_diff.added_count) {
         if (object_out != RT_NULL) {
             *object_out = '*';
         }
         return "EXPLODE";
+    }
+    if (replay_object_diff_is_single_move(bomb_diff)) {
+        if (object_out != RT_NULL) {
+            *object_out = '*';
+        }
+        return "PUSH_BOMB";
     }
 
     int rows = (prev->rows < frame.rows) ? prev->rows : frame.rows;

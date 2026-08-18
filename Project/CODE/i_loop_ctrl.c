@@ -10,8 +10,8 @@ static const ADCN_enum s_i_loop_adc_modules[I_LOOP_CHANNEL_COUNT] = {
 static const ADCCH_enum s_i_loop_adc_channels[I_LOOP_CHANNEL_COUNT] = {
     ADC1_CH10_B21,
     ADC1_CH9_B20,
-    ADC1_CH11_B22,
     ADC1_CH12_B23,
+    ADC1_CH11_B22,
 };
 
 static const char * const s_i_loop_names[I_LOOP_CHANNEL_COUNT] = {
@@ -22,25 +22,6 @@ static const char * const s_i_loop_names[I_LOOP_CHANNEL_COUNT] = {
 };
 
 i_loop_channel_t g_i_loop_channels[I_LOOP_CHANNEL_COUNT] = {0};
-
-static void i_loop_ctrl_start_adc_capture(void *context)
-{
-    i_loop_channel_t *channel = (i_loop_channel_t *)context;
-    adc_start_convert(channel->adc_module, channel->adc_channel);
-}
-
-static uint16 i_loop_ctrl_finish_adc_capture(void *context)
-{
-    i_loop_channel_t *channel = (i_loop_channel_t *)context;
-    return adc_finish_convert(channel->adc_module);
-}
-
-typedef char i_loop_motor_sample_status_contract[
-    ((int)I_LOOP_SAMPLE_PWM_OFF == (int)MOTOR_CURRENT_SAMPLE_PWM_OFF &&
-     (int)I_LOOP_SAMPLE_VALID == (int)MOTOR_CURRENT_SAMPLE_READY &&
-     (int)I_LOOP_SAMPLE_WINDOW_TOO_SHORT ==
-         (int)MOTOR_CURRENT_SAMPLE_WINDOW_TOO_SHORT &&
-     (int)I_LOOP_SAMPLE_TIMEOUT == (int)MOTOR_CURRENT_SAMPLE_TIMEOUT) ? 1 : -1];
 
 static uint8 i_loop_ctrl_is_valid(i_loop_wheel_t wheel)
 {
@@ -71,7 +52,6 @@ static void i_loop_ctrl_init_channel(i_loop_wheel_t wheel)
     channel->target = 0.0f;
     channel->feedback = 0.0f;
     channel->output = 0.0f;
-    channel->last_sample_status = (uint8)I_LOOP_SAMPLE_PWM_OFF;
 
     PID_Positional_Init(&channel->pid,
                         I_LOOP_DEFAULT_KP,
@@ -118,7 +98,6 @@ void i_loop_ctrl_reset_channel(i_loop_wheel_t wheel)
     channel->target = 0.0f;
     channel->feedback = 0.0f;
     channel->output = 0.0f;
-    channel->last_sample_status = (uint8)I_LOOP_SAMPLE_PWM_OFF;
 }
 
 void i_loop_ctrl_set_pid(i_loop_wheel_t wheel,
@@ -209,35 +188,6 @@ void i_loop_ctrl_sample_all(void)
     }
 }
 
-i_loop_sample_status_t i_loop_ctrl_sample_pwm_synchronized(i_loop_wheel_t wheel)
-{
-    i_loop_channel_t *channel = i_loop_ctrl_get_channel(wheel);
-    uint16 captured_raw = 0u;
-    uint16 capture_margin_count = 0u;
-    motor_current_sample_status_t status = motor_control_capture_current_sample(
-        (motor_current_wheel_t)wheel,
-        i_loop_ctrl_start_adc_capture,
-        i_loop_ctrl_finish_adc_capture,
-        channel,
-        &captured_raw,
-        &capture_margin_count);
-
-    (void)capture_margin_count;
-    channel->last_sample_status = (uint8)status;
-    if (status != MOTOR_CURRENT_SAMPLE_READY) {
-        return (status == MOTOR_CURRENT_SAMPLE_PWM_OFF)
-                   ? I_LOOP_SAMPLE_PWM_OFF
-                   : (status == MOTOR_CURRENT_SAMPLE_WINDOW_TOO_SHORT)
-                         ? I_LOOP_SAMPLE_WINDOW_TOO_SHORT
-                         : I_LOOP_SAMPLE_TIMEOUT;
-    }
-
-    channel->raw_adc = captured_raw;
-    channel->feedback = ((float)channel->raw_adc - channel->zero_raw) *
-                        channel->feedback_scale + channel->feedback_bias;
-    return I_LOOP_SAMPLE_VALID;
-}
-
 void i_loop_ctrl_calibrate_zero(uint16 sample_count)
 {
     uint8 i;
@@ -302,11 +252,6 @@ void i_loop_ctrl_update_all(void)
 uint16 i_loop_ctrl_get_raw_adc(i_loop_wheel_t wheel)
 {
     return i_loop_ctrl_get_channel(wheel)->raw_adc;
-}
-
-uint8 i_loop_ctrl_get_last_sample_status(i_loop_wheel_t wheel)
-{
-    return i_loop_ctrl_get_channel(wheel)->last_sample_status;
 }
 
 float i_loop_ctrl_get_feedback(i_loop_wheel_t wheel)

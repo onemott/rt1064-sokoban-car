@@ -131,28 +131,28 @@ void test_known_pair_selects_any_safe_push_checkpoint() {
            "an equal completion total keeps the earlier safe checkpoint");
 }
 
-void test_stable_tie_breaks() {
+void test_unrelated_action_kinds_use_neutral_tie_breaks() {
     const SemanticActionRank push = rank(
-        SemanticActionKind::PUSH_BOX, 10, 20, 2, 4);
+        SemanticActionKind::PUSH_BOX, 10, 30, 2, 4);
     const SemanticActionRank observe = rank(
         SemanticActionKind::OBSERVE, 10, 20, 2, 1);
     const SemanticActionRank bomb = rank(
-        SemanticActionKind::BOMB_REQUIRED, 10, 20, 2, 0);
-    expect(semantic_action_rank_better(push, observe),
-           "safe push wins an exact observation tie");
-    expect(semantic_action_rank_better(observe, bomb),
-           "observation wins an exact bomb tie");
+        SemanticActionKind::BOMB_REQUIRED, 10, 25, 2, 0);
+    expect(semantic_action_rank_better(observe, push),
+           "a lower mixed score beats an unrelated action kind");
+    expect(semantic_action_rank_better(bomb, push),
+           "a solving-bomb label does not lose to an unrelated push");
 
     const SemanticActionRank cheaper_mixed_bomb = rank(
         SemanticActionKind::BOMB_REQUIRED, 10, 0, 0, 0);
     const SemanticActionRank expensive_mixed_push = rank(
         SemanticActionKind::PUSH_BOX, 10, 100, 9, 9);
-    expect(!semantic_action_rank_better(cheaper_mixed_bomb,
-                                        expensive_mixed_push),
-           "an equal-distance bomb cannot displace a push");
-    expect(semantic_action_rank_better(expensive_mixed_push,
-                                       cheaper_mixed_bomb),
-           "an equal-distance push wins before mixed score");
+    expect(semantic_action_rank_better(cheaper_mixed_bomb,
+                                       expensive_mixed_push),
+           "mixed score decides an unrelated equal-distance comparison");
+    expect(!semantic_action_rank_better(expensive_mixed_push,
+                                        cheaper_mixed_bomb),
+           "action kind cannot reverse the neutral mixed-score result");
 
     SemanticActionRank lower_mixed = push;
     lower_mixed.mixed_score = 19;
@@ -168,13 +168,46 @@ void test_stable_tie_breaks() {
            "stable order is the final deterministic tie break");
 }
 
+void test_bomb_priority_requires_a_matching_object_relationship() {
+    const uint32_t affected = (1u << 2) | (1u << 5);
+    expect(semantic_related_bomb_precedes_action(
+               SemanticActionKind::BOMB_OPTIONAL, affected, 2),
+           "an optimization bomb precedes the object it improves");
+    expect(semantic_related_bomb_precedes_action(
+               SemanticActionKind::BOMB_REQUIRED, affected, 5),
+           "a solving bomb precedes the object it unlocks");
+    expect(!semantic_related_bomb_precedes_action(
+               SemanticActionKind::BOMB_REQUIRED, affected, 1),
+           "a solving bomb has no forced priority over an unrelated object");
+    expect(!semantic_related_bomb_precedes_action(
+               SemanticActionKind::OBSERVE, affected, 2),
+           "a non-bomb action cannot acquire bomb dependency priority");
+}
+
+void test_observation_bomb_relationship_uses_the_current_object() {
+    expect(semantic_observation_bomb_is_related(
+               SemanticActionKind::BOMB_OPTIONAL, true, 5, true, 3, 999999),
+           "an optimization bomb is related when it shortens this observation");
+    expect(!semantic_observation_bomb_is_related(
+               SemanticActionKind::BOMB_OPTIONAL, true, 5, true, 5, 999999),
+           "suffix-only savings cannot preempt an unchanged current observation");
+    expect(semantic_observation_bomb_is_related(
+               SemanticActionKind::BOMB_REQUIRED, false, 999999,
+               true, 8, 999999),
+           "a solving bomb is related when it unlocks this observation");
+    expect(!semantic_observation_bomb_is_related(
+               SemanticActionKind::BOMB_REQUIRED, false, 999999,
+               false, 999999, 999999),
+           "a solving-bomb label alone does not establish a dependency");
+}
+
 void test_observation_gate() {
     expect(!semantic_action_precedes_observation(
                SemanticActionKind::PUSH_BOX, 0, true, 0),
            "current observation cannot be displaced");
-    expect(semantic_action_precedes_observation(
+    expect(!semantic_action_precedes_observation(
                SemanticActionKind::PUSH_BOX, 5, true, 5),
-           "safe push may tie observation distance");
+           "an unrelated push cannot displace an equal-distance observation");
     expect(!semantic_action_precedes_observation(
                SemanticActionKind::BOMB_OPTIONAL, 5, true, 5),
            "optional bomb must be strictly shorter than observation");
@@ -516,7 +549,9 @@ int main() {
     test_progress_outcome_preserves_failure_and_allows_repetition();
     test_known_pair_completion_uses_observation_tail_distance();
     test_known_pair_selects_any_safe_push_checkpoint();
-    test_stable_tie_breaks();
+    test_unrelated_action_kinds_use_neutral_tie_breaks();
+    test_bomb_priority_requires_a_matching_object_relationship();
+    test_observation_bomb_relationship_uses_the_current_object();
     test_observation_gate();
     test_uncertain_prefix_requires_complete_consensus();
     test_competing_action_gate();

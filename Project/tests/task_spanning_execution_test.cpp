@@ -121,9 +121,28 @@ static void test_control_run_merges_all_same_direction_move_push_actions() {
 }
 
 static void test_control_frames_follow_motor_runs_not_logical_tasks() {
-    assert(!task_span_should_emit_control_frame(false, false));
-    assert(task_span_should_emit_control_frame(true, false));
-    assert(task_span_should_emit_control_frame(false, true));
+    assert(!task_span_should_emit_control_frame(false, false, false));
+    assert(task_span_should_emit_control_frame(true, false, false));
+
+    // A completed PUSH followed only by same-run MOVE actions is one replay
+    // operation. The logical delivery is still committed before the MOVE.
+    assert(!task_span_should_emit_control_frame(false, true, false));
+
+    // Preserve a frame when another state-changing action remains in the run,
+    // otherwise two independently moved objects would share one replay delta.
+    assert(task_span_should_emit_control_frame(false, true, true));
+}
+
+static void test_merged_run_keeps_the_strongest_control_kind() {
+    assert(task_span_strongest_control_kind(TaskSpanMotionKind::MOVE,
+                                            TaskSpanMotionKind::PUSH) ==
+           TaskSpanMotionKind::PUSH);
+    assert(task_span_strongest_control_kind(TaskSpanMotionKind::PUSH,
+                                            TaskSpanMotionKind::MOVE) ==
+           TaskSpanMotionKind::PUSH);
+    assert(task_span_strongest_control_kind(TaskSpanMotionKind::PUSH,
+                                            TaskSpanMotionKind::EXPLODE) ==
+           TaskSpanMotionKind::EXPLODE);
 }
 
 static void test_topology_and_failure_boundaries_stop_the_chain() {
@@ -159,6 +178,16 @@ static void test_protected_waypoints_split_without_becoming_walls() {
     // A protected waypoint remains traversable: it splits a segment but is not
     // classified as an obstacle by this API.
     assert(task_span_cell_is_between({3, 1}, {3, 5}, {3, 3}));
+}
+
+static void test_only_the_actual_observation_endpoint_splits_a_route() {
+    const TaskSpanCell actual_endpoint = {5, 10};
+    assert(task_span_observation_boundary_matches(
+        {5, 10}, true, actual_endpoint));
+    assert(!task_span_observation_boundary_matches(
+        {5, 7}, true, actual_endpoint));
+    assert(!task_span_observation_boundary_matches(
+        {5, 10}, false, actual_endpoint));
 }
 
 static void test_delivery_commits_before_later_task_reuses_target_cell() {
@@ -208,8 +237,10 @@ int main() {
     test_direction_geometry_and_hard_boundaries();
     test_control_run_merges_all_same_direction_move_push_actions();
     test_control_frames_follow_motor_runs_not_logical_tasks();
+    test_merged_run_keeps_the_strongest_control_kind();
     test_topology_and_failure_boundaries_stop_the_chain();
     test_protected_waypoints_split_without_becoming_walls();
+    test_only_the_actual_observation_endpoint_splits_a_route();
     test_delivery_commits_before_later_task_reuses_target_cell();
     test_large_classic_chain_falls_back_without_stopping();
     test_manual_mode_disables_task_spanning();

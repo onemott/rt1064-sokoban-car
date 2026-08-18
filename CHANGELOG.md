@@ -1,4 +1,24 @@
 # Changelog
+## Classic 箱子匹配基线门禁 - 2026-08-18
+
+### Fixed
+
+- Classic progress-prefix 现在同时遵守两个通用基线：同深度联合评估已有有限结果时，候选必须严格优于本轮正常方案；同深度基线不可行时，保留能够证明有限后缀的恢复候选，避免用 bounded 首路估值压掉唯一可行的解锁链。
+- 正常方案总成本由当前轮次已经计算出的 `best_total` 传入，仅增加常数次整数比较，不新增 A*、搜索、缓存或控制逻辑分支；生产代码不读取地图名、索引、坐标或测试顺序。
+
+### Verified
+
+- `map_40`（Classic index 15）：`2850 ms / 36 moves / 97` → `1515 ms / 33 moves / 92`，7/7 箱完成，canonical replay 完整且无安全违规。
+- Classic registry index `4..18` 冷启动全表：15/15 完成、active box=0、replay 违规=0；总距离 `1622` → `1620`。除 `map_30` +3 格外，其余地图不变或改善；`map_37` 保持 103 格，避免恢复链回归。
+- 主机 20 个 C++ 测试、相关 PowerShell 源码检查、Classic target-entry 日志检查通过；ARMCLANG V6.24 全量构建 `Code=608984 RO-data=40388 RW-data=1632 ZI-data=14170340`，0 error、0 warning；下载日志含 `Erase Done / Programming Done / Application running`。
+
+### Commit checklist
+
+- [x] 决策块数值：候选总成本、正常方案总成本和 `CLASSIC_INF_COST` 均保持原有距离域物理意义。
+- [x] helper 选档正确：只传入当前联合计划已计算的 `best_total`，不改变车头/方向 helper 的输入语义。
+- [x] global 残留：本次未新增跨线程 global，不产生跨轮次状态残留。
+- [x] 流程/结构 5 路对称：所有候选统一经过同一门禁和原有重规划/执行链，未在分支内增加日志或覆盖 IPS。
+
 ## 融合 PWM 同步 ADC + 四轮速度 WiFi 波形监视 - 2026-08-16
 
 ### Added

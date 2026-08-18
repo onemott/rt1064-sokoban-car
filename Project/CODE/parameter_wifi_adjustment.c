@@ -1,5 +1,4 @@
 #include "My_all_headfile.h"
-#include "pwa_monitor_math.h"
 
 /* ============================================================================
  * PWA implementation. See parameter_wifi_adjustment.h for design.
@@ -14,13 +13,6 @@
 
 #include <string.h>
 #include <math.h>
-
-typedef char pwa_monitor_i_loop_sample_status_contract[
-    ((int)PWA_MONITOR_SAMPLE_PWM_OFF == (int)I_LOOP_SAMPLE_PWM_OFF &&
-     (int)PWA_MONITOR_SAMPLE_VALID == (int)I_LOOP_SAMPLE_VALID &&
-     (int)PWA_MONITOR_SAMPLE_WINDOW_TOO_SHORT ==
-         (int)I_LOOP_SAMPLE_WINDOW_TOO_SHORT &&
-     (int)PWA_MONITOR_SAMPLE_TIMEOUT == (int)I_LOOP_SAMPLE_TIMEOUT) ? 1 : -1];
 
 #define PWA_PARAM_POLL_DIV      (10u)   /* 10 x 2ms = 20ms parameter polling */
 #define PWA_OSC_SEND_DIV        (10u)   /* 10 x 2ms = 20ms oscilloscope sending */
@@ -555,12 +547,6 @@ static void pwa_get_param_info(int combo, int ch, const char **name, float *valu
  * ------------------------------------------------------------------------ */
 static void pwa_handle_param(uint8 ch, float val)
 {
-    if (PWA_MONITOR_ONLY_ENABLED) {
-        (void)ch;
-        (void)val;
-        return;
-    }
-
     if (ch == 8)
     {
         int combo = (int)val;
@@ -780,28 +766,7 @@ void pwa_osc_sample(void)
         s_pwa_osc_drop_oldest++;  /* 发送慢于采样时保最新帧, 避免上位机看起来卡在旧数据 */
     }
     float *slot = g_pwa_osc_ring[g_pwa_osc_ring_head];
-#if PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_ADC_SPEED_MONITOR
-    {
-        uint8 sample_wheel = (uint8)pwa_monitor_adc_wheel_for_sample(
-            (unsigned int)s_pwa_osc_samples);
-
-        /* One PWM-synchronized ADC attempt per 2ms control tick. Each wheel
-         * refreshes every 8ms; invalid attempts are sent as negative states. */
-        i_loop_ctrl_sample_pwm_synchronized((i_loop_wheel_t)sample_wheel);
-        for (uint8 wheel = 0u; wheel < I_LOOP_CHANNEL_COUNT; ++wheel)
-        {
-            i_loop_wheel_t i_loop_wheel = (i_loop_wheel_t)wheel;
-            slot[wheel] = (float)pwa_monitor_adc_trace_value(
-                (unsigned int)i_loop_ctrl_get_raw_adc(i_loop_wheel),
-                (pwa_monitor_sample_status_t)
-                    i_loop_ctrl_get_last_sample_status(i_loop_wheel));
-        }
-        slot[4] = (float)encoder_Left_F_speed;
-        slot[5] = (float)encoder_Right_F_speed;
-        slot[6] = (float)encoder_Left_B_speed;
-        slot[7] = (float)encoder_Right_B_speed;
-    }
-#elif PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_ANGLE_PID
+#if PWA_OSC_LAYOUT_MODE == PWA_OSC_LAYOUT_ANGLE_PID
     slot[0] = current_angle;
     slot[1] = AngleSetpoint;
     slot[2] = pwa_angle_debug_wrap_error(AngleSetpoint - current_angle);
@@ -936,7 +901,7 @@ void pwa_thread_entry(void *parameter)
     seekfree_assistant_oscilloscope_config(&g_pwa_osc_cfg, PWA_OSC_CHANNEL_NUM, g_pwa_osc_buf);
 
     /* 显示刷新独立线程 (优先级 20 低于 PWA 主线程 15, label_printf 不再阻塞参数解析) */
-    if (!PWA_MONITOR_ONLY_ENABLED && display_enabled)
+    if (display_enabled)
     {
         rt_thread_t disp_tid = rt_thread_create("pwa_disp", pwa_display_thread_entry,
                                                  RT_NULL, 2048, 20, 10);

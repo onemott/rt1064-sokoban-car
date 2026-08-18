@@ -1074,13 +1074,8 @@ void main(void)
 	gpio_init(SWITCH3,GPI,1,GPI_PULL_UP); 
 	gpio_init(SWITCH4,GPI,1,GPI_PULL_UP); 
 
-#if PWA_MONITOR_ONLY_ENABLED
-  // 监视固件始终启动 WiFi，只发送 ADC/轮速波形，不接管实体按键控制。
-  wifi_enabled = true;
-#else
-  // 根据拨码开关状态决定是否启用 WiFi
+  // 根据拨码开关状态决定是否启用 WiFi 和屏幕
   wifi_enabled = (gpio_get(SWITCH1) != 0);  //打开开关是低电平，关闭是高电平
-#endif
   display_enabled = (gpio_get(SWITCH2) != 0);
   // SWITCH4: 低电平=手动调试模式, 高电平=自动求解模式
   semantic_config_from_switch4(gpio_get(SWITCH4));
@@ -1113,7 +1108,7 @@ void main(void)
   motion_body_correction_init();     // 与 bias 独立：PIT_CH0 启动前清 correction 一拍方向流水
 #endif
 #if DRIVER_CURRENT_ADC_ENABLED
-  i_loop_ctrl_init();  // 四路驱动电流 ADC: LF=B21, RF=B20, LB=B22, RB=B23
+  i_loop_ctrl_init();  // 四路驱动电流 ADC: LF=B21, RF=B20, LB=B23, RB=B22
 #endif
 #if DUCT_FAN_ENABLED
   duct_fan_init();    // 涵道风扇 PWM 初始化 (motor_control_init 后, pit_init 前)
@@ -1157,8 +1152,8 @@ void main(void)
   }
   
   if (display_enabled) {
-#if PWA_ENABLED && !PWA_MONITOR_ONLY_ENABLED
-    // PWA 调参模式由 PWA 线程独占显示，避免与 display 线程并发。
+#if PWA_ENABLED
+    // PWA 模式: PWA 线程负责 IPS200PRO 显示调参页 (不创建 display 线程, 避免并发冲突)
 #else
     display_demo();
 #endif

@@ -121,8 +121,8 @@ void test_data_driven_phase1_policy() {
          SemanticActionKind::OBSERVE},
         {"shorter optional bomb", 8, 6, 5, 4, 2, 2, false,
          SemanticActionKind::BOMB_OPTIONAL},
-        {"equal distance PUSH", 6, 6, 6, 6, 2, 2, false,
-         SemanticActionKind::PUSH_BOX},
+        {"equal unrelated actions", 6, 6, 6, 6, 2, 2, false,
+         SemanticActionKind::OBSERVE},
         {"current-cell observation", 0, 1, 1, 1, 2, 2, false,
          SemanticActionKind::OBSERVE},
     };

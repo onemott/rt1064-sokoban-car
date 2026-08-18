@@ -110,51 +110,35 @@
  */
 #define BODY_CORRECTION_PHYSICAL_DIRECTION_ENABLED (1)
 
-/* PWA WiFi 波形总开关。
+/* PWA 参数 WiFi 调参总开关。
  *   0 = 移除 PWA 主实现、ISR 采样、PWA 线程、PWA WiFi-SPI 回调/诊断；
  *       WiFi-SPI 回到原始 UDP joystick 链路。
- *   1 = 启用 PWA V1 逐飞助手链路。
+ *   1 = 启用 PWA V1 逐飞助手调参链路。
  */
 #ifdef PWA_ENABLED
 #error "PWA_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define PWA_ENABLED  (1)
-
-/* 普通按键模式下 PWA 只发送 ADC/轮速波形。接收到的参数帧会被消费，
- * 但不得修改参数、切换页面或接管电机输出。 */
-#ifdef PWA_MONITOR_ONLY_ENABLED
-#error "PWA_MONITOR_ONLY_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
-#endif
-#define PWA_MONITOR_ONLY_ENABLED  (1)
-
-#if (PWA_MONITOR_ONLY_ENABLED != 0) && (PWA_MONITOR_ONLY_ENABLED != 1)
-#error "PWA_MONITOR_ONLY_ENABLED 只支持 0 或 1。"
-#endif
-
-#if PWA_MONITOR_ONLY_ENABLED && !PWA_ENABLED
-#error "PWA_MONITOR_ONLY_ENABLED=1 需要 PWA_ENABLED=1。"
-#endif
+#define PWA_ENABLED  (0)
 
 /* 视觉引导物理段结束后的 ABS 复检。
  *   0 = 跳过段后目标到位复检；下一动作段前只按新序号 ABS 坐标变化等待视觉端
  *       连续停稳，再使用最后一帧进行视觉锚定和里程计移动。
- *   1 = 启用段后视觉处理；具体采用固定等待校正模块还是原多帧稳定复检，
- *       由 VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED 选择。
+ *   1 = 保留段后等待新 committed ABS、稳定窗口、离群检查和短段 ABS 重置。
  *
  * 这是结构性执行路径开关，不改变运动参数。
  */
 #ifdef VIS_GUIDE_POSTCHECK_ENABLED
 #error "VIS_GUIDE_POSTCHECK_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define VIS_GUIDE_POSTCHECK_ENABLED  (1)
+#define VIS_GUIDE_POSTCHECK_ENABLED  (0)
 
 #if (VIS_GUIDE_POSTCHECK_ENABLED != 0) && (VIS_GUIDE_POSTCHECK_ENABLED != 1)
 #error "VIS_GUIDE_POSTCHECK_ENABLED 只支持 0 或 1。"
 #endif
 
 /* 绕箱转折段跳过视觉复检总开关。
- *  0 = 关闭：所有视觉引导段都按统一路径做段前判稳等待（POSTCHECK=0 时）或
- *      段后完整 ABS 复检（POSTCHECK=1 时）。
+ *  0 = 关闭：所有视觉引导段都按既有路径做段前判稳等待（POSTCHECK=0 时）或
+ *      段后完整 ABS 复检（POSTCHECK=1 时），行为与现状完全一致。
  *  1 = 开启：对求解器标记为"绕箱转折"（当前段结束后紧接方向变化，即
  *      MoveSegmentPreview.allow_corner_keep_speed=1）的视觉引导段，同时跳过
  *      - 段前视觉 ABS 判稳等待（POSTCHECK=0 时的主要提速点，省 400ms 判稳）；
@@ -166,7 +150,7 @@
 #ifdef VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
 #error "VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED  (0)
+#define VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED  (1)
 
 #if (VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED != 0) && \
     (VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED != 1)
@@ -299,26 +283,6 @@
 #error "EXPERIMENT_SPIN_AFTER_FIRST_BOX_TURNS 开启时必须至少为 1。"
 #endif
 
-/* 50ms 视觉 ABS 偏差环（位置环外环）实验总开关。
- *   0 = 关闭：不编译偏差环状态、PID、外环 tick 与入口；move_to_grid_visual_guided*
- *       保持原有段式视觉引导 + 纯编码器位置环，行为与现状字节级一致。
- *   1 = 开启：move_to_grid_visual_guided* 的每次到位动作改走 50ms 视觉 ABS 偏差环，
- *       实时读串口视觉 ABS 浮点坐标作反馈，PID 输出(格) × GRID_X/Y_UNIT 换算成 cm
- *       同量纲后，作为位置环目标修正输出给内层 move_to_position_internal 执行。
- *
- * 这是结构性执行路径开关，不改变任何运动参数/系数数值；偏差环 PID 增益是新增
- * 独立参数（见 motion_model.h 的 VISUAL_ABS_DEVIATION_* 宏），由用户板测修改。
- */
-#ifdef VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED
-#error "VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
-#endif
-#define VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED  (0)
-
-#if (VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED != 0) && \
-    (VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED != 1)
-#error "VISUAL_ABS_DEVIATION_OUTER_LOOP_ENABLED 只支持 0 或 1。"
-#endif
-
 /* 多格推箱换向 run 也走纯 odom 旁路（孤立旁路段）总开关。
  *  0 = 关闭：多格推箱换向 run（移动 2/3 格仍换向）走原有主循环（判稳+ABS 锚定），
  *      只有单格换向 run 走纯 odom 旁路。
@@ -358,22 +322,34 @@
 #error "VIS_GUIDE_PREMOVE_FRESH_ABS_WAIT_FOREVER_ENABLED 只支持 0 或 1。"
 #endif
 
-/* 固定等待式段后视觉校正模块。
- *   0 = 保留原段后多帧稳定复检路径。
- *   1 = 每段停车后按 VIS_GUIDE_POST_CORRECTION_WAIT_MS 等待，读取当前 ABS，
- *       按误差阈值和最大次数重锚 PoseObserver 并执行物理纠偏，再允许下一段启动。
+/* 段入口 odom→ABS 补偿融合总开关 (2026-08-16)。
+ *   0 = 关闭：段入口保持现有行为 —— 直接 pose_observer_reset(abs) 把 odom 锚定到
+ *       当前 ABS（视觉位姿直接覆盖里程计位姿，不做物理补偿）。
+ *   1 = 开启：段入口基准增量按理论整点格起算 (tgt − round(odom/GRID))，再用
+ *       理论整点格 pose 与 ABS 求单轴差 d_row/d_col；单轴 |d| > 对应阈值
+ *       ABS_COMPENSATION_MIN_GRID_X/Y 时，把补偿量 D = 理论整点格 pose − ABS
+ *       （同一 cm 量纲）乘增益 ABS_COMPENSATION_MOVE_GAIN_X/Y，先锚定 ABS 再单独
+ *       移动“补回欠量”(abs + D*gain)，到位后再移动本段目标，拆成两段避免箱旁切角；
+ *       未触发直接锚定 ABS*GRID（pose 可为非整数格）。
+ *       单轴 |d| ≥ ABS_COMPENSATION_SAME_CELL_MAX_GRID（半格，round(ABS)!=theo 跨格）
+ *       时该轴禁用 theo 基准与补偿，只锚定 ABS，该轴行为退回 0 态，防止补偿把车
+ *       跨格拖离求解器规划路径。
+ *       随后按原目标继续执行本段移动，每段入口都执行该流程。
  *
- * 仅在 VIS_GUIDE_POSTCHECK_ENABLED=1 时生效。这是结构性执行路径开关，不改变
- * 视觉稳定阈值、稳定时长或任何运动参数。
+ * 补偿量 D 只由“里程计位姿 - 视觉 ABS”实时求差得到，不引入任何固定运动参数；
+ * 关闭态把新增分支从编译边界剔除，段入口行为与现状字节级一致。
+ * 触发阈值 ABS_COMPENSATION_MIN_GRID_X/Y、补偿增益 ABS_COMPENSATION_MOVE_GAIN_X/Y、
+ * 同格边界 ABS_COMPENSATION_SAME_CELL_MAX_GRID（半格几何常量，非调参入口）
+ * 见 motion_model.h（阈值与增益数值均由用户板测修改）。
+ * 这是结构性执行路径开关，不改变运动参数/系数。
  */
-#ifdef VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED
-#error "VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#ifdef ABS_COMPENSATION_MOVE_ENABLED
+#error "ABS_COMPENSATION_MOVE_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED  (1)
+#define ABS_COMPENSATION_MOVE_ENABLED  (0)
 
-#if (VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED != 0) && \
-    (VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED != 1)
-#error "VIS_GUIDE_POST_CORRECTION_MODULE_ENABLED 只支持 0 或 1。"
+#if (ABS_COMPENSATION_MOVE_ENABLED != 0) && (ABS_COMPENSATION_MOVE_ENABLED != 1)
+#error "ABS_COMPENSATION_MOVE_ENABLED 只支持 0 或 1。"
 #endif
 
 /* 安全任意角 MOVE 路径选择总开关。
@@ -405,7 +381,7 @@
 #ifdef DRIVER_CURRENT_ADC_ENABLED
 #error "DRIVER_CURRENT_ADC_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define DRIVER_CURRENT_ADC_ENABLED  (1)
+#define DRIVER_CURRENT_ADC_ENABLED  (0)
 
 #if (DRIVER_CURRENT_ADC_ENABLED != 0) && (DRIVER_CURRENT_ADC_ENABLED != 1)
 #error "DRIVER_CURRENT_ADC_ENABLED 只支持 0 或 1。"

@@ -25,14 +25,6 @@ typedef enum
     I_LOOP_WHEEL_RB,
 } i_loop_wheel_t;
 
-typedef enum
-{
-    I_LOOP_SAMPLE_PWM_OFF = 0,
-    I_LOOP_SAMPLE_VALID,
-    I_LOOP_SAMPLE_WINDOW_TOO_SHORT,
-    I_LOOP_SAMPLE_TIMEOUT,
-} i_loop_sample_status_t;
-
 typedef struct
 {
     ADCN_enum adc_module;
@@ -45,7 +37,6 @@ typedef struct
     float target;
     float feedback;
     float output;
-    uint8 last_sample_status;
     PID_Positional_t pid;
 } i_loop_channel_t;
 
@@ -69,13 +60,11 @@ void i_loop_ctrl_set_zero_raw(i_loop_wheel_t wheel, float zero_raw);
 
 void i_loop_ctrl_sample_all(void);
 uint16 i_loop_ctrl_sample_single(i_loop_wheel_t wheel);
-i_loop_sample_status_t i_loop_ctrl_sample_pwm_synchronized(i_loop_wheel_t wheel);
 void i_loop_ctrl_calibrate_zero(uint16 sample_count);
 float i_loop_ctrl_update_single(i_loop_wheel_t wheel);
 void i_loop_ctrl_update_all(void);
 
 uint16 i_loop_ctrl_get_raw_adc(i_loop_wheel_t wheel);
-uint8 i_loop_ctrl_get_last_sample_status(i_loop_wheel_t wheel);
 float i_loop_ctrl_get_feedback(i_loop_wheel_t wheel);
 float i_loop_ctrl_get_output(i_loop_wheel_t wheel);
 const char *i_loop_ctrl_get_name(i_loop_wheel_t wheel);

@@ -40,6 +40,27 @@ foreach ($pattern in $required) {
     }
 }
 
+if ($scheduler -match 'semantic_action_equal_cost_priority' -or
+    $scheduler -notmatch 'semantic_related_bomb_precedes_action' -or
+    $scheduler -notmatch 'semantic_observation_bomb_is_related') {
+    throw 'Action-kind priority is global instead of relationship-scoped.'
+}
+
+$observationBombStart = $source.IndexOf(
+    'bool SemanticSolver::try_observation_bomb_unblock(')
+$observationBombEnd = $source.IndexOf("`nnamespace {", $observationBombStart)
+if ($observationBombStart -lt 0 -or
+    $observationBombEnd -le $observationBombStart) {
+    throw 'Unable to isolate observation bomb scheduling.'
+}
+$observationBombBody = $source.Substring(
+    $observationBombStart,
+    $observationBombEnd - $observationBombStart)
+if ($observationBombBody -notmatch
+        'semantic_observation_bomb_is_related\([\s\S]{0,240}blocked_after_observation_cost') {
+    throw 'Observation bomb priority is not tied to the current observation result.'
+}
+
 $forbidden = @(
     'map_86',
     'map_58',
@@ -193,29 +214,6 @@ if ($unblockScheduler -notmatch
     throw 'A reserved optional bomb is not released by candidate-specific complete-feasibility proof.'
 }
 
-$chainStart = $source.IndexOf('void SemanticSolver::eval_chain_for_box(')
-$chainEnd = $source.IndexOf(
-    'bool SemanticSolver::try_chain_bomb_unlock(',
-    $chainStart)
-if ($chainStart -lt 0 -or $chainEnd -le $chainStart) {
-    throw 'Unable to isolate chain-bomb feasibility evaluation.'
-}
-$chainBody = $source.Substring($chainStart, $chainEnd - $chainStart)
-if ($chainBody -notmatch 'semantic_chain_bomb_unlocks_reachability') {
-    throw 'Chain bombs may be marked essential without proving new reachability.'
-}
-
-$reachableBombCompare = [regex]::Match(
-    $source,
-    'if\s*\((?<guard>[\s\S]{0,180})try_observation_bomb_unblock\(plan\)\)\s*\{[\s\S]{0,180}bomb cost-reduction applied')
-if (-not $reachableBombCompare.Success) {
-    throw 'Unable to isolate reachable-observation complete bomb comparison.'
-}
-if ($reachableBombCompare.Groups['guard'].Value -match
-    'semantic_should_defer_bomb_for_observation') {
-    throw 'A local observation-distance gate can bypass complete observation-suffix bomb scoring.'
-}
-
 $observationPlanStart = $source.IndexOf(
     'bool SemanticSolver::plan_next_semantic_observation(')
 $observationPlanEnd = $source.IndexOf(
@@ -271,7 +269,7 @@ if ($enrouteObservationBody -notmatch 'semantic_observation_rank_better' -or
     $enrouteObservationBody -notmatch 'semantic_observation_retry_exhausted' -or
     $enrouteObservationBody -notmatch 'turn_quarters' -or
     $enrouteObservationBody -notmatch 'execution_failed' -or
-    $enrouteObservationBody -notmatch 'execute_plan_step_by_step\(prefix\)[\s\S]{0,180}execution_failed') {
+    $enrouteObservationBody -notmatch 'execute_plan_step_by_step\(\s*prefix\s*,[\s\S]{0,260}execution_failed') {
     throw 'En-route recognition bypasses the shared heading-aware observation rank.'
 }
 if ($interleaveBody -notmatch

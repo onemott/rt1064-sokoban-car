@@ -3,11 +3,15 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $sourcePath = Join-Path $root 'Project\CODE\semantic_solver_port.cpp'
 $headerPath = Join-Path $root 'Project\CODE\semantic_solver_port.h'
+$vectorPath = Join-Path $root 'Project\CODE\simple_vector.h'
+$policyPath = Join-Path $root 'Project\CODE\solver_robustness_policy.h'
 $source = Get-Content -Raw -LiteralPath $sourcePath
 $header = Get-Content -Raw -LiteralPath $headerPath
+$vector = Get-Content -Raw -LiteralPath $vectorPath
+$policy = Get-Content -Raw -LiteralPath $policyPath
 
-if ($source -notmatch 'solver_map_shape_supported\(') {
-    throw 'Map parsing does not reject dimensions beyond fixed solver grids.'
+if ($source -notmatch 'parse_map\(const char\* map_str\)[\s\S]*?solver_validate_map_text\([\s\S]*?solver_malloc\(sizeof\(char\*\) \* rows\)') {
+    throw 'Map parsing does not validate complete text before allocating fixed solver grids.'
 }
 if ($header -notmatch 'last_subtask_resource_exhausted' -or
     $source -notmatch 'SolverSearchTermination::RESOURCE_EXHAUSTED') {
@@ -62,5 +66,54 @@ if ($source -notmatch 'classic_should_scan_full_finite_fallback\(' -or
     $source -notmatch 'scan_full_finite_fallback \? nt : 1') {
     throw 'Bounded Classic recovery does not expand the complete finite frontier on failure.'
 }
+$cycleCheck = $source.IndexOf(
+    'safe_prefix_found = classic_safe_prefix_survives_cycle_check')
+$fullFallbackDecision = $source.IndexOf(
+    'scan_full_finite_fallback =', $cycleCheck + 1)
+if ($cycleCheck -lt 0 -or $fullFallbackDecision -lt 0 -or
+    $cycleCheck -ge $fullFallbackDecision) {
+    throw 'Classic safe-prefix cycle suppression does not precede the full finite fallback decision.'
+}
+if ($header -notmatch '#include\s+"simple_vector\.h"' -or
+    $vector -notmatch 'allocation_failed\s*:\s*1;' -or
+    $vector -notmatch 'bool\s+push_back\(const T& val\)' -or
+    $vector -notmatch 'bool\s+failed\(\) const') {
+    throw 'SimpleVector allocation failure is not represented as explicit state.'
+}
+if ($source -notmatch 'reconstruct_path\([\s\S]*?if \(full\.failed\(\)\)[\s\S]*?last_subtask_resource_exhausted = true' -or
+    $source -notmatch 'SubtaskResult cached =[\s\S]*?if \(cached\.path\.failed\(\)\)' -or
+    $source -notmatch 'e\.path = result\.path;[\s\S]*?if \(e\.path\.failed\(\)\)') {
+    throw 'A* success reconstruction or path-cache copies can still hide allocation failure.'
+}
+if ($source -notmatch 'expanded_plan\.failed\(\)' -or
+    $source -notmatch 'protected_points\.failed\(\)' -or
+    $source -notmatch 'final_move_push_merge\.failed\(\)' -or
+    $source -notmatch 'straight_run_start\.failed\(\)' -or
+    $source -notmatch 'execution_blast_tiles\.failed\(\)') {
+    throw 'The final execution rewrite can still run a partial path after allocation failure.'
+}
+if ($source -notmatch 'execution_path\.failed\(\)' -or
+    $source -notmatch 'task_boundary_points\.failed\(\)' -or
+    $source -notmatch 'batched_map_indices\.failed\(\)') {
+    throw 'Task-spanning output allocation failure is not checked before physical execution.'
+}
+if ($source -notmatch 'solver_exact_u16_sequence_equal\(' -or
+    $source -notmatch 'solver_exact_u32_sequence_equal\(' -or
+    $source -notmatch 'e\.obstacle_count' -or
+    $source -notmatch 'e\.target_state_count') {
+    throw 'The positive subtask cache still accepts a 32-bit hash without an exact canonical-key comparison.'
+}
+if ($policy -notmatch 'UNKNOWN_SYMBOL' -or
+    $policy -notmatch 'solver_map_char_supported\(') {
+    throw 'Unknown map symbols can still be silently parsed as floor.'
+}
+if ($source -match 'Fallback:\s*(?:if exact match failed, try )?Manhattan distance' -or
+    $source -match 'using nearby bomb') {
+    throw 'Execution may still rebind a stale PUSH/EXPLODE action to a nearby object.'
+}
+if ($source -notmatch 'PUSH object missing before motion' -or
+    $source -notmatch 'EXPLODE bomb missing before motion') {
+    throw 'Execution does not validate exact box/bomb identity before physical motion.'
+}
 
-Write-Output 'SOLVER-ROBUSTNESS GREEN: resource status, recovery proofs, staging history, and finite fallback are wired'
+Write-Output 'SOLVER-ROBUSTNESS GREEN: validation, resource status, recovery proofs, staging history, finite fallback, and path OOM handling are wired'
