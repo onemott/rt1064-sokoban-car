@@ -91,6 +91,15 @@ int main(void)
     expect_eq(openmv_recheck_match_pred(&pred, &snap),
               OPENMV_RECHECK_JUDGE_FAIL_EXTRA, "side_box_extra");
 
+    /* Chebyshev>2 is outside the 5x5 window: ignored, not FAIL_EXTRA. */
+    box_r[0] = 5;
+    box_c[0] = 6;
+    box_r[1] = 5;
+    box_c[1] = 9;
+    snap = make_snap(5, 5, 2, box_r, box_c, 0, 0, 0);
+    expect_eq(openmv_recheck_match_pred(&pred, &snap),
+              OPENMV_RECHECK_JUDGE_OK, "out_of_window_ignored");
+
     snap = make_snap(5, 5, 0, 0, 0, 0, 0, 0);
     expect_eq(openmv_recheck_match_pred(&pred, &snap),
               OPENMV_RECHECK_JUDGE_FAIL_EMPTY, "armed_empty");
@@ -108,18 +117,26 @@ int main(void)
     snap = make_snap(3, 4, 0, 0, 0, 0, 0, 0);
     expect_eq(openmv_recheck_match_pred(&pred, &snap),
               OPENMV_RECHECK_JUDGE_OK, "delivered_empty_ok");
-    box_r[0] = 3;
+
+    /* All lag snapshots expect empty: object already at to. One ghost
+     * frame is STILL_VIS without cancel; three consecutive cancel. */
+    pred.car_from_r = 4;
+    pred.car_from_c = 4;
+    pred.car_to_r = 4;
+    pred.car_to_c = 4;
+    pred.obj_from_r = 4;
+    pred.obj_from_c = 5;
+    pred.obj_to_r = 4;
+    pred.obj_to_c = 5;
+    pred.expect_disappear_at_to = 1u;
+    box_r[0] = 4;
     box_c[0] = 5;
-    snap = make_snap(3, 4, 1, box_r, box_c, 0, 0, 0);
-    {
-        int delivered_vis = openmv_recheck_match_pred(&pred, &snap);
-        if (delivered_vis != OPENMV_RECHECK_JUDGE_OK &&
-            delivered_vis != OPENMV_RECHECK_JUDGE_FAIL_STILL_VIS) {
-            fprintf(stderr, "FAIL delivered_still_vis_or_lag: got=%d\n",
-                    delivered_vis);
-            return 1;
-        }
-    }
+    snap = make_snap(4, 4, 1, box_r, box_c, 0, 0, 0);
+    expect_eq(openmv_recheck_match_pred(&pred, &snap),
+              OPENMV_RECHECK_JUDGE_FAIL_STILL_VIS, "delivered_all_empty_still_vis");
+    snap = make_snap(4, 4, 0, 0, 0, 0, 0, 0);
+    expect_eq(openmv_recheck_match_pred(&pred, &snap),
+              OPENMV_RECHECK_JUDGE_OK, "delivered_all_empty_ok");
 
     snap.valid = 1u;
     snap.car_valid = 0u;
@@ -159,6 +176,44 @@ int main(void)
 
     openmv_recheck_relcheck_analyze(&snap);
     expect_eq(g_cancel_count, 1, "no_repeat_cancel");
+
+    openmv_recheck_mid_recover_clear();
+    g_cancel_count = 0;
+    openmv_recheck_pred_publish(OPENMV_RECHECK_OBJ_BOX,
+                                4, 4, 4, 4,
+                                4, 5, 4, 5,
+                                1u);
+    box_r[0] = 4;
+    box_c[0] = 5;
+    snap = make_snap(4, 4, 1, box_r, box_c, 0, 0, 0);
+    {
+        OpenmvRecheckPredCompact still;
+        memset(&still, 0, sizeof(still));
+        still.armed = 1u;
+        still.seq = openmv_recheck_pred_seq_get();
+        still.obj_kind = OPENMV_RECHECK_OBJ_BOX;
+        still.car_from_r = 4;
+        still.car_from_c = 4;
+        still.car_to_r = 4;
+        still.car_to_c = 4;
+        still.obj_from_r = 4;
+        still.obj_from_c = 5;
+        still.obj_to_r = 4;
+        still.obj_to_c = 5;
+        still.expect_disappear_at_to = 1u;
+        expect_eq(openmv_recheck_match_pred(&still, &snap),
+                  OPENMV_RECHECK_JUDGE_FAIL_STILL_VIS,
+                  "live_still_vis_class");
+    }
+    openmv_recheck_relcheck_analyze(&snap);
+    expect_eq((int)openmv_recheck_fail_streak_get(), 1, "still_vis_fail1");
+    expect_eq(g_cancel_count, 0, "still_vis_no_cancel_first");
+    openmv_recheck_relcheck_analyze(&snap);
+    expect_eq((int)openmv_recheck_fail_streak_get(), 2, "still_vis_fail2");
+    expect_eq(g_cancel_count, 0, "still_vis_no_cancel_second");
+    openmv_recheck_relcheck_analyze(&snap);
+    expect_eq(g_cancel_count, 1, "still_vis_cancel_on_third");
+    expect_eq(openmv_recheck_mid_recover_is_requested(), 1, "still_vis_request");
 
     openmv_recheck_mid_recover_mark_pending();
     expect_eq(openmv_recheck_mid_recover_is_pending(), 1, "pending_set");

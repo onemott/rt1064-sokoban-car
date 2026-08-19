@@ -261,8 +261,7 @@ int openmv_recheck_pred_expand(const OpenmvRecheckPredCompact *pred,
                 if (pred->expect_disappear_at_to != 0u &&
                     orow == pred->obj_to_r &&
                     ocol == pred->obj_to_c &&
-                    obj_steps > 0 &&
-                    obj_prog >= obj_steps) {
+                    (obj_steps == 0 || obj_prog >= obj_steps)) {
                     snap_n += 1;
                     continue;
                 }
