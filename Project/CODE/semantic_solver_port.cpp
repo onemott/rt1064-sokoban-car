@@ -20730,8 +20730,11 @@ bool SemanticSolver::execute_plan_step_by_step(
             solver_next_dir = move_str[0] ? move_str[0] : dir;
 #if OPENART_RECHECK_PIPELINE_ENABLED
             if (control_run_push_class &&
-                openmv_recheck_mid_recover_is_blocking() == 0 &&
-                semantic_level_task_verify_is_pending() == 0) {
+                openmv_recheck_mid_recover_is_blocking() == 0
+#if LEVEL_TASK_VERIFY_ENABLED
+                && semantic_level_task_verify_is_pending() == 0
+#endif
+                ) {
                 uint8_t rec_kind = 0u;
                 int rec_obj_fr = -1;
                 int rec_obj_fc = -1;

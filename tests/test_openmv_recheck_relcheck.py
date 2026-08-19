@@ -149,6 +149,31 @@ class OpenmvRecheckRelcheckTests(unittest.TestCase):
         self.assertIn("start_zone_rearm_wait_map_in_place_for_mid_recover", uart_nc)
         self.assertIn("start_zone_rearm_wait_map_in_place_for_level_verify", uart_nc)
 
+        arm = re.search(
+            r"#if\s+OPENART_RECHECK_PIPELINE_ENABLED\s+"
+            r"if\s*\(\s*control_run_push_class\s*&&"
+            r"(?P<body>.*?)"
+            r"openmv_recheck_pred_publish",
+            solver_nc,
+            re.S,
+        )
+        self.assertIsNotNone(arm)
+        arm_body = arm.group("body")
+        if "semantic_level_task_verify_is_pending" in arm_body:
+            self.assertIn("LEVEL_TASK_VERIFY_ENABLED", arm_body)
+
+        nomap_synth = re.search(
+            r"#if\s+LEVEL_TASK_VERIFY_ENABLED\s+"
+            r"if\s*\(\s*semantic_level_task_verify_is_pending\s*\(\s*\)\s*&&"
+            r"(?P<body>.*?)"
+            r"#endif",
+            uart_nc,
+            re.S,
+        )
+        self.assertIsNotNone(nomap_synth)
+        self.assertIn("start_zone_build_level_verify_empty_map", nomap_synth.group("body"))
+        self.assertNotIn("openmv_recheck_mid_recover", nomap_synth.group(0))
+
     def test_keil_project_lists_relcheck_c(self):
         proj = UVPROJX.read_text(encoding="utf-8", errors="replace")
         self.assertIn("openmv_recheck_relcheck.c", proj)
