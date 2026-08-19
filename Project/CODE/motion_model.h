@@ -296,8 +296,8 @@ extern float g_brake_acc_boost_angular;
 // 直接走原 ABS 锚定 (锚定后 pose = ABS*GRID，可为非整数格)；> 阈值才把该轴补偿量
 // 融合进本段移动。无有效出发格、或已不是本条动作第一段时，只锚定 ABS、不走补偿腿。
 // 数值由用户板测修改；仅当 ABS_COMPENSATION_MOVE_ENABLED=1 时参与编译。
-#define ABS_COMPENSATION_MIN_GRID_X                  (0.10f)
-#define ABS_COMPENSATION_MIN_GRID_Y                  (0.10f)
+#define ABS_COMPENSATION_MIN_GRID_X                  (0.15f)
+#define ABS_COMPENSATION_MIN_GRID_Y                  (0.15f)
 
 // 段入口补偿融合增益(无量纲，X/Y 两轴独立)：补偿量 D = 出发格心 pose - ABS*GRID(cm)，
 // 实际融合进本段继续移动距离的量为 D_x * ABS_COMPENSATION_MOVE_GAIN_X、

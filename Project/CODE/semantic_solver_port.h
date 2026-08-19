@@ -29,6 +29,8 @@
 //   发车次数 <  GAME_LEVEL_COUNT = 正常关卡期，空图必为识别异常 → 拦截不计关;
 //   发车次数 >= GAME_LEVEL_COUNT = 查漏期，全场无箱是合法完成态
 //     → 放行走既有“无任务→Phase 3 返航计关”路径，直到 MAX_AUTO_RUN_LIMIT 停机。
+// LEVEL_TASK_VERIFY_ENABLED=1 时, 正常关卡期内还有求解后原地核验例外:
+//   核验态空图是本关完成态, 不拦截, 直接 Phase 3; 有箱则同关再解且不计关。
 #define GAME_LEVEL_COUNT 3
 
 // [empty-map-guard] 正常关卡期空图拦截后的自动重取图上限:
@@ -365,6 +367,10 @@ extern "C" int semantic_reanchor_map_player_from_abs_grid(int row_g0, int col_g0
 // Diagnostic planning epoch. Goal-distance caching deliberately does not read it.
 extern "C" uint32_t semantic_planning_committed_epoch(void);
 extern "C" int semantic_auto_solve_is_enabled(void);
+extern "C" int semantic_empty_map_should_reject(void);
+extern "C" int semantic_level_task_verify_is_pending(void);
+extern "C" void semantic_level_task_verify_begin(void);
+extern "C" void semantic_level_task_verify_clear(void);
 extern "C" int semantic_manual_is_enabled(void);
 extern "C" void semantic_config_from_switch4(int switch4_level);
 extern "C" void semantic_manual_on_wait_map(void);

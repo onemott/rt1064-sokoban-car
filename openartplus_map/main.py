@@ -62,6 +62,7 @@ COORDINATE_OUTPUT_COL_OFFSET = -0.07
 
 # --- ABS 坐标 SD 卡日志 ---
 # 仅正式 TRACKING 阶段抽样记录，并批量写卡，避免影响地图识别速度。
+# True：启动时覆盖旧日志并记录；False：不清空、不创建、不写入日志。
 ENABLE_ABS_SD_LOG = True
 ABS_SD_LOG_FILE = "/sd/abs_position.csv"
 ABS_SD_LOG_EVERY = 5
@@ -161,7 +162,7 @@ DRAW_GRID_LINE_THICKNESS = 1          # draw_grid 网格线线宽。调试: 同�
 DRAW_CAR_BLOB_THICKNESS = 1           # 小车色块外接矩形线宽。调试: 同上
 
 # ----- FPS UART 发送配置 -----
-ENABLE_FPS_UART = 0       # 是否通过 UART 向小车发送地图端帧率
+ENABLE_FPS_UART = False       # 是否通过 UART 向小车发送地图端帧率
 FPS_SEND_EVERY  = 15         # 每 N 帧发送一次帧率
 
 # ----- FIND_MAP 识别帧率 UART 发送配置 -----
@@ -173,24 +174,31 @@ FPS_SEND_EVERY  = 15         # 每 N 帧发送一次帧率
 # 需与小车端宏 OPENART_FINDMAP_FPS_ENABLED (project_compile_switches.h) 配套:
 # 两端宏均开启时, 小车端在 IPS200PRO 帧率页 (逻辑页 14) 实时显示;
 # 两端宏均关闭时零 UART 流量, 主循环仅多一次常量布尔判断, 无性能影响。
-ENABLE_FINDMAP_FPS_UART = True
+ENABLE_FINDMAP_FPS_UART = False
 FINDMAP_FPS_SEND_EVERY  = 10   # 每 N 个识别帧发送一次
 
 # ----- TRACK 复检管线 (方案 B: 抽帧叠在 TRACKING 上) -----
 # 独立常量开关, 风格对齐 ENABLE_FINDMAP_FPS_UART。摄像头端无 C 预编译,
 # 关闭时主循环只多一次常量判断, 不扫 5x5、不发 RCHK/RFPS、不画框、不打印。
 # 需与小车端 OPENART_RECHECK_* 宏配套; 单端开启另一端零行为差异。
-ENABLE_RECHECK_PIPELINE = True    # 抽帧 5x5 扫箱/TNT + 发 RCHK
+ENABLE_RECHECK_PIPELINE = False    # 抽帧 5x5 扫箱/TNT + 发 RCHK
 RECHECK_EVERY = 4                  # 每 N 个 TRACK 帧插入一次复检; 1=每帧
 RECHECK_WINDOW_SIZE_GRID = 5       # 以小车像素中心为中心的网格窗口边长
 ENABLE_RECHECK_FPS_UART = False     # 复检管线吞吐帧率 RFPS:<fps>
 RECHECK_FPS_SEND_EVERY = 10        # 每 N 个复检帧发一次 RFPS
-ENABLE_RECHECK_ROI_DRAW = False     # 描绘 5x5 窗口边框 (不依赖 ENABLE_DEBUG_DRAW)
-ENABLE_RECHECK_IDE_PRINT = False    # OpenMV IDE 串口打印 5x5 内元素浮点格坐标
+ENABLE_RECHECK_ROI_DRAW = 1     # 描绘 5x5 窗口边框 (不依赖 ENABLE_DEBUG_DRAW)
+ENABLE_RECHECK_IDE_PRINT = 1    # OpenMV IDE 串口打印 5x5 内元素浮点格坐标
 RECHECK_ROI_DRAW_COLOR = (255, 128, 0)
 RECHECK_ROI_DRAW_THICKNESS = 1
 RECHECK_SPLIT_BLOB_MARGIN_RATIO = 0.30  # 粘连色块包围盒对格心的放宽比例
 RECHECK_SPLIT_SAMPLE_RATIO = 0.40       # 分割后每个格心的颜色复核采样尺寸
+
+# ----- 关卡任务完成核验 (与小车端 LEVEL_TASK_VERIFY_ENABLED 配套) -----
+# 摄像头端无 C 预编译。关断时零新协议、零新分支, 仍响应既有 $REMAP$/REQ:MAP。
+# 开启时: MCU 在每关 Phase 2 后原地 $REMAP$ 再 REQ:MAP; 本端按既有 FIND_MAP
+# 稳定提交发图 (有箱=真图, 无箱且边框合法=空图, 发车区=NOMAP)。
+# 不新加命令。单端开启另一端零行为差。
+ENABLE_LEVEL_TASK_VERIFY = True
 
 
 # ----- Heartbeat UART 发送配置 -----
@@ -1309,6 +1317,56 @@ def initialize_abs_sd_log():
         log_event("SDLOG", "ABS log reset failed: %s" % str(e))
         return False
 
+def flush_abs_sd_log_buffer():
+    """立即写入已缓存的 ABS 记录，保证地图分段表头的前后顺序正确。"""
+    global _abs_sd_log_buffer, _abs_sd_log_stopped
+    if (not ENABLE_ABS_SD_LOG or _abs_sd_log_stopped or
+            not _abs_sd_log_buffer):
+        return not _abs_sd_log_stopped
+
+    try:
+        file_size = 0
+        try:
+            file_size = os.stat(ABS_SD_LOG_FILE)[6]
+        except Exception:
+            file_size = 0
+
+        if ABS_SD_LOG_MAX_BYTES > 0 and file_size >= ABS_SD_LOG_MAX_BYTES:
+            _abs_sd_log_buffer = []
+            _abs_sd_log_stopped = True
+            log_event("SDLOG", "ABS log reached size limit; logging stopped.")
+            return False
+
+        with open(ABS_SD_LOG_FILE, "a") as log_file:
+            log_file.write("".join(_abs_sd_log_buffer))
+        _abs_sd_log_buffer = []
+        return True
+    except Exception as e:
+        # 防止 SD 缺失、写保护或空间不足导致视觉主流程异常和断流。
+        _abs_sd_log_buffer = []
+        _abs_sd_log_stopped = True
+        log_event("SDLOG", "ABS log write failed: %s" % str(e))
+        return False
+
+def append_abs_sd_map_header():
+    """地图发送后追加新表头，将后续 ABS 坐标划入新的地图段。"""
+    global _abs_sd_log_stopped
+    if not ENABLE_ABS_SD_LOG or _abs_sd_log_stopped:
+        return False
+    if not _abs_sd_log_initialized:
+        if not initialize_abs_sd_log():
+            return False
+    if not flush_abs_sd_log_buffer():
+        return False
+    try:
+        with open(ABS_SD_LOG_FILE, "a") as log_file:
+            log_file.write("ticks_ms,frame,row,col\n")
+        return True
+    except Exception as e:
+        _abs_sd_log_stopped = True
+        log_event("SDLOG", "ABS map header write failed: %s" % str(e))
+        return False
+
 def maybe_log_abs_position_to_sd(frame_count, car_center_row, car_center_col):
     """抽样缓存 ABS 坐标并批量写入 SD；任何文件错误都不影响视觉主流程。"""
     global _abs_sd_log_buffer, _abs_sd_log_stopped, _abs_sd_log_initialized
@@ -1331,28 +1389,7 @@ def maybe_log_abs_position_to_sd(frame_count, car_center_row, car_center_col):
     _abs_sd_log_buffer.append(line)
     if len(_abs_sd_log_buffer) < ABS_SD_LOG_FLUSH_RECORDS:
         return
-
-    try:
-        file_size = 0
-        try:
-            file_size = os.stat(ABS_SD_LOG_FILE)[6]
-        except Exception:
-            file_size = 0
-
-        if ABS_SD_LOG_MAX_BYTES > 0 and file_size >= ABS_SD_LOG_MAX_BYTES:
-            _abs_sd_log_buffer = []
-            _abs_sd_log_stopped = True
-            log_event("SDLOG", "ABS log reached size limit; logging stopped.")
-            return
-
-        with open(ABS_SD_LOG_FILE, "a") as log_file:
-            log_file.write("".join(_abs_sd_log_buffer))
-        _abs_sd_log_buffer = []
-    except Exception as e:
-        # 防止 SD 缺失、写保护或空间不足导致 ABS 主流程异常和断流。
-        _abs_sd_log_buffer = []
-        _abs_sd_log_stopped = True
-        log_event("SDLOG", "ABS log write failed: %s" % str(e))
+    flush_abs_sd_log_buffer()
 
 def reset_abs_coordinate_filter():
     global last_abs_raw_row, last_abs_raw_col
@@ -3054,6 +3091,8 @@ if __name__ == "__main__":
                         uart.write("$REMAP_ACK$\n")
                         rx_buf = rx_buf[end_idx+1:]
                         log_event("RESET", "REMAP requested by MCU. Resetting Find Map Mode.")
+                        if ENABLE_LEVEL_TASK_VERIFY:
+                            log_event("VERIFY", "Level-task verify remap in FIND_MAP; next REQ:MAP uses a fresh commit.")
                         continue
 
                 # 解析 MCU 的地图请求和确认指令
@@ -3793,6 +3832,7 @@ if __name__ == "__main__":
                 if req_map:
                     if committed_result_kind == "nomap":
                         uart.write("MAP:NOMAP\n")
+                        append_abs_sd_map_header()
                         log_event("SEND", "Sent committed no-map state to MCU. %s" %
                                   build_log_summary(committed_result_kind, current_map_score,
                                                     best_map_score, nomap_current_score, nomap_best_score))
@@ -3807,6 +3847,7 @@ if __name__ == "__main__":
                         map_payload = "".join(payload_chars)
                         packet = "MAP:" + map_payload + "\n"
                         uart.write(packet)
+                        append_abs_sd_map_header()
                         log_event("SEND", "Sent committed map to MCU. %s" %
                                   build_log_summary(committed_result_kind, current_map_score,
                                                     best_map_score, nomap_current_score, nomap_best_score))
@@ -3899,6 +3940,8 @@ if __name__ == "__main__":
                         reset_abs_coordinate_filter()
                         uart.write("$REMAP_ACK$\n")
                         log_event("RESET", "REMAP requested by MCU. Switching to Find Map Mode.")
+                        if ENABLE_LEVEL_TASK_VERIFY:
+                            log_event("VERIFY", "Level-task verify remap from TRACKING; next REQ:MAP uses a fresh commit.")
                         rx_buf = rx_buf[end_idx+1:]
                         continue
 

@@ -100,6 +100,8 @@ void openmv_request_map(void);
 void openmv_send_remap(void);
 /* [empty-map-guard] solve() 空图拦截后的自动重取图入口 (remap + 回等图状态)。 */
 void start_zone_rearm_wait_map_after_empty_map(void);
+/* [level-task-verify] Phase 2 结束后原地 remap 等新图, 不触发发车。 */
+void start_zone_rearm_wait_map_in_place_for_level_verify(void);
 void return_recheck_reset(void);
 void return_recheck_begin_wait_result(void);
 ReturnRecheckState return_recheck_get_state(void);

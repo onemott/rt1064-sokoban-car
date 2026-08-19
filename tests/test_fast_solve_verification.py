@@ -1890,6 +1890,70 @@ class CaptureTests(unittest.TestCase):
                 rf"#define\s+DUCT_BODY_RIGHT_CORRECTION_{seg}\s+\(0\.873468455318560603\)",
             )
 
+    def test_level_task_verify_remaps_in_place_without_incrementing_count(self):
+        switches = Path("Project/CODE/project_compile_switches.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        uart = Path("Project/CODE/serial_uart.c").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        camera = Path("openartplus_map/main.py").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        code_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
+        )
+        uart_without_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*", "", uart, flags=re.S
+        )
+
+        self.assertRegex(
+            switches,
+            r"#define\s+LEVEL_TASK_VERIFY_ENABLED\s+\(\s*[01]\s*\)",
+        )
+        self.assertIn("ENABLE_LEVEL_TASK_VERIFY", camera)
+        self.assertIn("start_zone_rearm_wait_map_in_place_for_level_verify", uart)
+        self.assertIn("start_zone_build_level_verify_empty_map", uart)
+        self.assertIn("semantic_level_task_verify_is_pending", uart)
+        self.assertIn(
+            "start_zone_rearm_wait_map_in_place_for_level_verify",
+            code_without_comments,
+        )
+        self.assertIn("level_verify_empty_complete", code_without_comments)
+        self.assertIn("semantic_level_task_verify_clear", uart_without_comments)
+
+        verify_block = re.search(
+            r"stage_done\s*\(\s*\"phase2\"\s*\)\s*;"
+            r".*?LEVEL_TASK_VERIFY_ENABLED"
+            r".*?start_zone_rearm_wait_map_in_place_for_level_verify\s*\(\s*\)\s*;"
+            r".*?return\s*;",
+            code_without_comments,
+            re.S,
+        )
+        self.assertIsNotNone(verify_block)
+        self.assertNotIn("g_auto_run_count++", verify_block.group(0))
+        self.assertNotIn("trigger_leave_start_zone", verify_block.group(0))
+
+        count_increment = code_without_comments.find("g_auto_run_count++")
+        phase3_enter = code_without_comments.find(
+            "Phase 3: Returning to Start"
+        )
+        self.assertGreater(count_increment, 0)
+        self.assertGreater(phase3_enter, 0)
+        self.assertGreater(count_increment, phase3_enter)
+
+        reject = re.search(
+            r"int\s+semantic_empty_map_should_reject\s*\(\s*void\s*\)\s*\{(?P<body>.*?)\n\}",
+            code_without_comments,
+            re.S,
+        )
+        self.assertIsNotNone(reject)
+        self.assertIn("g_level_task_verify_pending", reject.group("body"))
+        self.assertIn("GAME_LEVEL_COUNT", reject.group("body"))
+
     def test_one_shot_return_does_not_gate_level_transition_on_dock_result(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"

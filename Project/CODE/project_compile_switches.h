@@ -458,7 +458,7 @@
 #ifdef ABS_COMPENSATION_MOVE_ENABLED
 #error "ABS_COMPENSATION_MOVE_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define ABS_COMPENSATION_MOVE_ENABLED  (1)
+#define ABS_COMPENSATION_MOVE_ENABLED  (0)
 
 #if (ABS_COMPENSATION_MOVE_ENABLED != 0) && (ABS_COMPENSATION_MOVE_ENABLED != 1)
 #error "ABS_COMPENSATION_MOVE_ENABLED 只支持 0 或 1。"
@@ -1067,6 +1067,26 @@
 #define OPENART_FPS_MONITOR_PAGE_ENABLED  (1)
 #else
 #define OPENART_FPS_MONITOR_PAGE_ENABLED  (0)
+#endif
+
+/* 关卡任务完成核验 (2026-08-19 增, 双端配套)。
+ *   1 = Phase 2 求解认为推完后结束本次 solve(), 不返航、不计关;
+ *       原地 $REMAP$ + REQ:MAP, 走既有 accept → 等 fresh ABS → solve_now();
+ *       新图仍有箱子则同关完整再解 (g_auto_run_count 不变, 模式仍由 count 决定);
+ *       新图无箱才进 Phase 3 返航, 返航后再 g_auto_run_count++。
+ *       核验态空图是合法完成态, 不走 empty-map-guard 拦截。
+ *   0 = 编译剔除核验门禁, Phase 2 结束后直接 Phase 3, 与历史行为一致。
+ * dry_run / SDBG 不进入核验 (无真实地图端)。
+ * 需与 OpenART 端 openartplus_map/main.py 的 ENABLE_LEVEL_TASK_VERIFY 配套;
+ * 协议仍是 $REMAP$ / REQ:MAP / OK:MAP, 不新加命令。单端开启时另一端零新协议。
+ * 真源在本头文件, 不允许覆盖。 */
+#ifdef LEVEL_TASK_VERIFY_ENABLED
+#error "LEVEL_TASK_VERIFY_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define LEVEL_TASK_VERIFY_ENABLED  (1)
+
+#if (LEVEL_TASK_VERIFY_ENABLED != 0) && (LEVEL_TASK_VERIFY_ENABLED != 1)
+#error "LEVEL_TASK_VERIFY_ENABLED 只支持 0 或 1。"
 #endif
 
 /* 日志总开关 (下沉自 My_all_headfile.h, 让底层模块也能统一走 LOG_I):

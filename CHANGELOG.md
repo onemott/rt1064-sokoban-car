@@ -1,4 +1,16 @@
 # Changelog
+## 关卡任务完成核验：无箱才返航计关 - 2026-08-19
+
+### Added
+
+- `LEVEL_TASK_VERIFY_ENABLED`（`project_compile_switches.h`）与地图端
+  `ENABLE_LEVEL_TASK_VERIFY` 配套。Phase 2 结束后结束本次 `solve()`，不返航、
+  不计关；原地 `$REMAP$` + `REQ:MAP`，走既有 accept → 等 ABS → `solve_now()`。
+  新图有箱则同关完整再解（`g_auto_run_count` 不变，模式仍由 count 决定）；
+  新图无箱才进 Phase 3，返航后再计关。核验态空图不走 empty-map-guard。
+  关卡结束后墙体消失导致摄像头发 `NOMAP` 时，核验态把它合成无箱图再走
+  同一条 accept 链路。dry_run/SDBG 不进核验。关断宏后编译剔除，行为与历史一致。
+
 ## 段入口补偿改为对齐求解器出发格再出发 - 2026-08-19
 
 ### Changed

@@ -117,6 +117,11 @@ int g_last_return_zone_is_right = 0;
 // solve() 入口拦截时 +1 (未超 EMPTY_MAP_REARM_MAX_RETRIES 则 remap 重取图);
 // 图有箱进入正常求解时清零。仅 solver 侧读写, 无跨线程共享。
 static int g_empty_map_rearm_count = 0;
+#if LEVEL_TASK_VERIFY_ENABLED
+// [level-task-verify] Phase 2 结束后原地重取图核验: 1=等待/处理核验图, 0=非核验。
+// 读后由有箱续解 / 无箱进 Phase 3 / 新一轮复位清零, 不跨关残留。
+static volatile int g_level_task_verify_pending = 0;
+#endif
 
 // LCD Colors (RGB565)
 const uint16_t COL_BLACK   = RGB565_BLACK;
@@ -22189,6 +22194,23 @@ void SemanticSolver::solve_impl() {
     s_classic_core_status = "N/A";
 
     reset_pose_sync_state();
+#if LEVEL_TASK_VERIFY_ENABLED
+    // [level-task-verify] 核验态空图 = 本关摄像头确认无箱, 是合法完成态。
+    // 必须在 empty-map-guard 之前放行, 并跳过 Phase 0/1/2 (目标点残留会让
+    // Semantic 闭包失败)。dry_run 不进核验。清 pending 后直接 Phase 3。
+    bool level_verify_empty_complete = false;
+    if (!dry_run && g_level_task_verify_pending != 0 && box_count == 0) {
+        g_level_task_verify_pending = 0;
+        g_empty_map_rearm_count = 0;
+        level_verify_empty_complete = true;
+        SDBG_LOG("[SOLVER] level-task-verify empty map confirmed, skip to Phase 3 (count=%d)\n",
+                 g_auto_run_count);
+        PRINT_MSG("Level verify: no boxes. Return to start.\n");
+        rt_snprintf(last_action_status, sizeof(last_action_status),
+                    "Level verify: empty map");
+        stage_done("level_verify_empty");
+    }
+#endif
     // [empty-map-guard 2026-08-17] 安全不变量 + 查漏期例外:
     // 正常关卡期 (g_auto_run_count < GAME_LEVEL_COUNT) 每关必含至少一个箱子,
     //   box_count==0 只可能是识别链路在发车延时窗口内 commit 的“无箱空图”
@@ -22197,7 +22219,11 @@ void SemanticSolver::solve_impl() {
     // 查漏期 (g_auto_run_count >= GAME_LEVEL_COUNT): MAX_AUTO_RUN_LIMIT 多出的
     //   发车用于摄像头查漏补推，此时全场无箱是合法完成态 → 空图放行，走既有
     //   Semantic 链路 (闭包 0==0 → pending 空 → Phase 3 返航计关，直到上限停机)。
-    if (box_count == 0 && g_auto_run_count < GAME_LEVEL_COUNT) {
+    if (box_count == 0 && g_auto_run_count < GAME_LEVEL_COUNT
+#if LEVEL_TASK_VERIFY_ENABLED
+        && !level_verify_empty_complete
+#endif
+        ) {
         g_classic_error_code = CLS_ERR_EMPTY_MAP;
         rt_snprintf(last_action_status, sizeof(last_action_status),
                     "Empty map: no boxes");
@@ -22226,6 +22252,15 @@ void SemanticSolver::solve_impl() {
     if (g_empty_map_rearm_count != 0) {
         g_empty_map_rearm_count = 0;
     }
+#if LEVEL_TASK_VERIFY_ENABLED
+    // 核验重取图仍有箱子: 同关完整再解, 立刻清 pending, 避免本轮再误走空图捷径。
+    if (!dry_run && g_level_task_verify_pending != 0) {
+        g_level_task_verify_pending = 0;
+        SDBG_LOG("[SOLVER] level-task-verify boxes remain, resume same-level solve (count=%d boxes=%d)\n",
+                 g_auto_run_count, box_count);
+        PRINT_MSG("Level verify: boxes remain. Continue same level.\n");
+    }
+#endif
     if (debug_stats) SDBG_LOG("[SOLVER] solve entered before print_grid. rows=%d cols=%d boxes=%d targets=%d bombs=%d pos=(%d,%d)\n",
                rows, cols, box_count, target_count, bomb_count,
                player.x + 1, player.y + 1);
@@ -22264,6 +22299,9 @@ void SemanticSolver::solve_impl() {
     }
     stage_done("init");
     // ------------------------------
+#if LEVEL_TASK_VERIFY_ENABLED
+    if (!level_verify_empty_complete) {
+#endif
     
 #if PHASE0_AUTO_MODE_BY_LEVEL
     // dry_run/SDBG has no round-transition semantics, so preserve map-truth
@@ -23717,6 +23755,23 @@ void SemanticSolver::solve_impl() {
     SDBG_LOG("[PHASE2] while loop exited, entering Phase 3\n");
     stage_done("phase2");
     } // end of else (Semantic Phase 2)
+#if LEVEL_TASK_VERIFY_ENABLED
+    // 求解认为本关推完: 结束本次 solve(), 不返航、不计关。
+    // 原地 remap 等新图, 再走 accept → fresh ABS → solve_now()。
+    // dry_run / SDBG 无真实地图端, 保持直接进 Phase 3 (再被 dry_run 跳过)。
+    if (!dry_run) {
+        g_level_task_verify_pending = 1;
+        PRINT_MSG("Level verify: remap in place. No return, no count increment.\n");
+        SDBG_LOG("[SOLVER] level-task-verify begin after Phase 2 (count=%d)\n",
+                 g_auto_run_count);
+        start_zone_rearm_wait_map_in_place_for_level_verify();
+        stage_done("level_verify_remap");
+        return;
+    }
+#endif
+#if LEVEL_TASK_VERIFY_ENABLED
+    }
+#endif
     // --- Phase 3: Return to Start (Optional) ---
 #if ENABLE_RETURN_OBSTACLE_AVOID
     if (!flush_pending_collision_margin_recenter("phase3")) {
@@ -24395,9 +24450,35 @@ MSH_CMD_EXPORT(semantic_send_check_now, Verify current grid from local ABS snaps
 /* [empty-map-guard 2026-08-17] accept 层空图拒绝的阶段判定 (C 接口供
  * serial_uart.c 调用; 宏真源 GAME_LEVEL_COUNT 在本模块头文件, C 文件不 include):
  * 返回 1 = 正常关卡期 (g_auto_run_count < GAME_LEVEL_COUNT), 无箱载荷应拒绝;
- * 返回 0 = 查漏期, 空图是合法完成态, 放行走原 accept 逻辑。 */
+ * 返回 0 = 查漏期, 空图是合法完成态, 放行走原 accept 逻辑。
+ * [level-task-verify] 核验态空图同样放行 (本关摄像头确认无箱)。 */
 extern "C" int semantic_empty_map_should_reject(void) {
+#if LEVEL_TASK_VERIFY_ENABLED
+    if (g_level_task_verify_pending != 0) {
+        return 0;
+    }
+#endif
     return (g_auto_run_count < GAME_LEVEL_COUNT) ? 1 : 0;
+}
+
+extern "C" int semantic_level_task_verify_is_pending(void) {
+#if LEVEL_TASK_VERIFY_ENABLED
+    return (g_level_task_verify_pending != 0) ? 1 : 0;
+#else
+    return 0;
+#endif
+}
+
+extern "C" void semantic_level_task_verify_begin(void) {
+#if LEVEL_TASK_VERIFY_ENABLED
+    g_level_task_verify_pending = 1;
+#endif
+}
+
+extern "C" void semantic_level_task_verify_clear(void) {
+#if LEVEL_TASK_VERIFY_ENABLED
+    g_level_task_verify_pending = 0;
+#endif
 }
 
 extern "C" void solve_now(void) {

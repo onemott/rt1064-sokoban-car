@@ -134,6 +134,8 @@ int openmv_uart8_send(const char *data)
 extern void semantic_notify_identification(char id);
 extern int g_auto_run_count;
 extern int semantic_empty_map_should_reject(void);
+extern int semantic_level_task_verify_is_pending(void);
+extern void semantic_level_task_verify_clear(void);
 extern int g_last_return_zone_is_right;
 extern int semantic_auto_solve_is_enabled(void);
 extern volatile int start_zone_offset_time_ms;
@@ -2465,6 +2467,7 @@ void start_zone_handoff_reset_for_new_round(void)
    start_zone_clear_accepted_map_pose_contract();
    second_departure_error_clear();
    return_recheck_reset();
+   semantic_level_task_verify_clear();
    motion_cancel_clear();
    reset_odometry_for_second_departure();
    openmv_set_find_map_mode_startzone();
@@ -2587,6 +2590,65 @@ void start_zone_rearm_wait_map_after_empty_map(void)
        "空图重取 等有效图",
        1u);
 }
+
+#if LEVEL_TASK_VERIFY_ENABLED
+/* 关卡结束后墙体消失, 摄像头常 commit NOMAP 而不是无箱 12x16 真图。
+ * 核验态把稳定 NOMAP 合成无箱图 (@ 放在当前 ABS 派生格, 否则用上一张图的 @),
+ * 再走既有 accept → 等 ABS → solve_now。 */
+static int start_zone_build_level_verify_empty_map(char *out, size_t out_size)
+{
+   const int fallback_row_g0 = 6;
+   const int fallback_col_g0 = 8;
+   int row_g0 = fallback_row_g0;
+   int col_g0 = fallback_col_g0;
+   OpenmvAbsCommittedSnapshot snapshot = {0};
+   int idx = 0;
+
+   if (out == RT_NULL || out_size < ((size_t)12 * 17u + 1u)) {
+       return 0;
+   }
+   if (openmv_abs_committed_snapshot_read(&snapshot) && snapshot.valid &&
+       snapshot.car_row >= 0 && snapshot.car_row < 12 &&
+       snapshot.car_col >= 0 && snapshot.car_col < 16) {
+       row_g0 = snapshot.car_row;
+       col_g0 = snapshot.car_col;
+   } else if (g_start_zone_map_player_valid != 0u &&
+              g_start_zone_map_player_row_g0 >= 0 &&
+              g_start_zone_map_player_row_g0 < 12 &&
+              g_start_zone_map_player_col_g0 >= 0 &&
+              g_start_zone_map_player_col_g0 < 16) {
+       row_g0 = g_start_zone_map_player_row_g0;
+       col_g0 = g_start_zone_map_player_col_g0;
+   }
+   for (int r = 0; r < 12; r++) {
+       for (int c = 0; c < 16; c++) {
+           out[idx++] = (r == row_g0 && c == col_g0) ? '@' : '-';
+       }
+       out[idx++] = '\n';
+   }
+   out[idx] = '\0';
+   return 1;
+}
+
+/* [level-task-verify] Phase 2 结束后原地重取图:
+ * 回 WAIT_MAP_AFTER_STOP (不会触发发车), 强制 $REMAP$ (不受首关
+ * g_first_map_request 跳过), 再开 REQ:MAP 轮询。之后走既有
+ * accept → 等 fresh ABS → solve_now。关卡计数不在这里改。 */
+void start_zone_rearm_wait_map_in_place_for_level_verify(void)
+{
+   const uint8_t saved_first_map_request = g_first_map_request;
+   g_first_map_request = 0u;
+   start_zone_handoff_enter_wait_map_after_stop(
+       "level task verify after Phase 2, remap in place without departure",
+       "关卡核验 原地取图",
+       1u);
+   g_first_map_request = saved_first_map_request;
+}
+#else
+void start_zone_rearm_wait_map_in_place_for_level_verify(void)
+{
+}
+#endif
 
 static void start_zone_handoff_fail_and_reset(const char* reason, const char* screen_text)
 {
@@ -3474,6 +3536,23 @@ static void openmv_map_thread_entry(void* parameter) {
                    StartZoneHandoffState handoff_state = start_zone_handoff_get_state();
                    (void)openmv_uart8_send("ACK:NOMAP\n");
 
+#if LEVEL_TASK_VERIFY_ENABLED
+                   /* 核验态: 关卡墙体已消失时摄像头发 NOMAP, 视为无箱完成图。 */
+                   if (semantic_level_task_verify_is_pending() &&
+                       start_zone_handoff_is_waiting_valid_map(handoff_state)) {
+                       char empty_map[256] = {0};
+                       if (start_zone_build_level_verify_empty_map(empty_map,
+                                                                   sizeof(empty_map))) {
+                           req_map_target = 0;
+                           start_zone_handoff_accept_valid_map_payload(empty_map);
+                           start_zone_handoff_complete_with_valid_map();
+                           openmv_last_valid = false;
+                           continue;
+                       }
+                       LOG_I("[LEVEL-VERIFY] stable NOMAP but cannot build empty map, keep waiting\n");
+                   }
+#endif
+
                    if (start_zone_handoff_can_trigger_departure(handoff_state)) {
                        req_map_target = 0;
                        // 仅在确认仍处于发车区时下发安全空地图，避免在发车途中反复重置缓存/初始位姿。
@@ -3547,7 +3626,9 @@ static void openmv_map_thread_entry(void* parameter) {
                     * FIND_MAP 持续重识别, committed 空图会被识别恢复后的真图自动
                     * 覆盖)、不触发发车/handoff; req_map_target 保持, 小车原地
                     * 干等真图。查漏期 (count >= GAME_LEVEL_COUNT) 空图合法放行,
-                    * 走下方原逻辑。防抖重置由本分支尾部统一执行。 */
+                    * 走下方原逻辑。
+                    * [level-task-verify] 核验态空图同样放行 (本关完成确认)。
+                    * 防抖重置由本分支尾部统一执行。 */
                     if (!map_payload_has_box_char(local_buf) &&
                         semantic_empty_map_should_reject()) {
                         static uint32_t s_empty_map_reject_count = 0u;
