@@ -706,6 +706,9 @@ typedef struct {
     uint8_t short_distance_mode;
     uint8_t solver_planned_action_steps;
     uint8_t solver_action_class;
+    int solver_start_row_1based;
+    int solver_start_col_1based;
+    uint8_t solver_start_cell_valid;
 #if VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
     uint8_t skip_recheck_on_corner; /* 本动作是否命中"绕箱转折"判定，命中则跳过视觉复检 */
 #endif
@@ -946,6 +949,9 @@ static void visual_guide_action_reset_locked(void)
     s_visual_guide_action_state.short_distance_mode = 0u;
     s_visual_guide_action_state.solver_planned_action_steps = 0u;
     s_visual_guide_action_state.solver_action_class = VIS_GUIDE_SOLVER_ACTION_CLASS_NONE;
+    s_visual_guide_action_state.solver_start_row_1based = 0;
+    s_visual_guide_action_state.solver_start_col_1based = 0;
+    s_visual_guide_action_state.solver_start_cell_valid = 0u;
 #if VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
     s_visual_guide_action_state.skip_recheck_on_corner = 0u;
 #endif
@@ -970,6 +976,12 @@ static void visual_guide_action_begin_locked(float target_row_grid,
         s_move_segment_preview.solver_planned_action_steps;
     s_visual_guide_action_state.solver_action_class =
         s_move_segment_preview.solver_action_class;
+    s_visual_guide_action_state.solver_start_row_1based =
+        s_move_segment_preview.solver_start_row_1based;
+    s_visual_guide_action_state.solver_start_col_1based =
+        s_move_segment_preview.solver_start_col_1based;
+    s_visual_guide_action_state.solver_start_cell_valid =
+        s_move_segment_preview.solver_start_cell_valid;
 #if VIS_GUIDE_SKIP_RECHECK_ON_CORNER_ENABLED
     s_visual_guide_action_state.skip_recheck_on_corner =
         s_move_segment_preview.allow_corner_keep_speed;
@@ -1556,6 +1568,9 @@ void move_set_segment_preview(const MoveSegmentPreview *preview)
         s_move_segment_preview.allow_corner_keep_speed = 0u;
         s_move_segment_preview.solver_planned_action_steps = 0u;
         s_move_segment_preview.solver_action_class = VIS_GUIDE_SOLVER_ACTION_CLASS_NONE;
+        s_move_segment_preview.solver_start_row_1based = 0;
+        s_move_segment_preview.solver_start_col_1based = 0;
+        s_move_segment_preview.solver_start_cell_valid = 0u;
 #if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED || VIS_GUIDE_DIAGONAL_PREMOVE_ABS_ANCHOR_ENABLED
         s_move_segment_preview.is_diagonal_segment = 0u;
 #endif
@@ -4809,12 +4824,12 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 
 #if ABS_COMPENSATION_MOVE_ENABLED
             {
-                const ObserverPose *odom_pose = motion_pose_get();
-                if (odom_pose != RT_NULL && odom_pose->valid &&
-                    !isnan(odom_pose->x_cm) && !isinf(odom_pose->x_cm) &&
-                    !isnan(odom_pose->y_cm) && !isinf(odom_pose->y_cm)) {
-                    theo_col = (int)((odom_pose->x_cm + GRID_X_UNIT * 0.5f) / GRID_X_UNIT);
-                    theo_row = (int)((odom_pose->y_cm + GRID_Y_UNIT * 0.5f) / GRID_Y_UNIT);
+                if (current_segment_index <= 1 &&
+                    s_visual_guide_action_state.solver_start_cell_valid &&
+                    s_visual_guide_action_state.solver_start_row_1based > 0 &&
+                    s_visual_guide_action_state.solver_start_col_1based > 0) {
+                    theo_row = s_visual_guide_action_state.solver_start_row_1based;
+                    theo_col = s_visual_guide_action_state.solver_start_col_1based;
                     theo_valid = 1u;
                     theo_same_cell_x =
                         (fabsf(snap.abs_col - (float)theo_col) < ABS_COMPENSATION_SAME_CELL_MAX_GRID) ? 1u : 0u;
@@ -4919,12 +4934,12 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
 
 #if ABS_COMPENSATION_MOVE_ENABLED
             {
-                // 段入口：基准增量按理论整点格起算 (tgt − theo)，补偿量 D = 理论整点格 pose − ABS
-                // (同一 cm 量纲)，X/Y 各自 |d| 超阈值且同格 (|d| < ABS_COMPENSATION_SAME_CELL_MAX_GRID，
-                // 即 round(ABS)==theo)时按轴独立乘各自增益；触发时先锚定 ABS 再单独移动
-                // “补回欠量”(abs + D*gain)，到位后再移动本段目标 (seg_target)，拆成两段避免
-                // 箱旁补偿切角碰箱；跨格轴禁用 theo 基准与补偿，只锚定 ABS，该轴退回
-                // 关闭态行为，防止补偿把车跨格拖离求解器规划路径；未触发仅锚定后按原目标执行。
+                // 段入口第一段：theo = 锁存的求解器出发格；基准增量按出发格心起算
+                // (tgt − 出发格)，补偿量 D = 出发格心 pose − ABS (同一 cm 量纲)。
+                // X/Y 各自 |d| 超 ABS_COMPENSATION_MIN_GRID 且同格
+                // (|d| < ABS_COMPENSATION_SAME_CELL_MAX_GRID) 时按轴独立乘各自增益；
+                // 触发时先锚定 ABS 再单独移动到出发格心 (abs + D*gain)，到位后再走本段。
+                // 无有效出发格、非第一段或跨格轴只锚定 ABS、不走补偿腿。
                 float comp_dx_cm = 0.0f;
                 float comp_dy_cm = 0.0f;
                 uint8_t comp_triggered = 0u;
@@ -4952,7 +4967,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                         motion_debug_format_float_x100(abs_col_buf, sizeof(abs_col_buf), snap.abs_col);
                         motion_debug_format_float_x100(d_row_buf, sizeof(d_row_buf), d_row);
                         motion_debug_format_float_x100(d_col_buf, sizeof(d_col_buf), d_col);
-                        LOG_I("[VIS_GUIDE] seg%d: abs-compensate cross-cell skip abs=(%s,%s) theo=(%d,%d) d=(%s,%s)\n",
+                        LOG_I("[VIS_GUIDE] seg%d: abs-compensate cross-cell skip abs=(%s,%s) start=(%d,%d) solver d=(%s,%s)\n",
                               current_segment_index, abs_row_buf, abs_col_buf,
                               theo_row, theo_col, d_row_buf, d_col_buf);
                     }
@@ -4976,7 +4991,7 @@ MoveResult move_to_grid_visual_guided_float(float target_row_1based, float targe
                         motion_debug_format_float_x100(comp_dy_buf, sizeof(comp_dy_buf), comp_dy_cm);
                         motion_debug_format_float_x100(apply_dx_buf, sizeof(apply_dx_buf), comp_apply_dx_cm);
                         motion_debug_format_float_x100(apply_dy_buf, sizeof(apply_dy_buf), comp_apply_dy_cm);
-                        LOG_I("[VIS_GUIDE] seg%d: abs-compensate abs=(%s,%s) theo=(%d,%d) d=(%s,%s) drift=(%s,%s)cm apply=(%s,%s)cm\n",
+                        LOG_I("[VIS_GUIDE] seg%d: abs-compensate abs=(%s,%s) start=(%d,%d) solver d=(%s,%s) drift=(%s,%s)cm apply=(%s,%s)cm\n",
                                    current_segment_index, abs_row_buf, abs_col_buf,
                                    theo_row, theo_col, d_row_buf, d_col_buf, comp_dx_buf, comp_dy_buf,
                                    apply_dx_buf, apply_dy_buf);

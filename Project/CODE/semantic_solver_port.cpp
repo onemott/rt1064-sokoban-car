@@ -2112,13 +2112,8 @@ bool SemanticSolver::execute_collision_margin_recenter(point center_pos,
     float target_col = (float)(center_pos.y + 1);
 #if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
     unsigned int odom_abs_mismatch_retries = 0u;
-    const ObserverPose *start_pose = motion_pose_get();
-    int start_row_0based = -1;
-    int start_col_0based = -1;
-
-    if (start_pose && start_pose->valid) {
-        motion_pose_project_grid(&start_row_0based, &start_col_0based);
-    }
+    const int align_row_0based = center_pos.x;
+    const int align_col_0based = center_pos.y;
 #endif
 
     SDBG_LOG("[MARGIN-RECENTER] %s center=(%d,%d)\n",
@@ -2148,8 +2143,8 @@ bool SemanticSolver::execute_collision_margin_recenter(point center_pos,
         if (visual_guide_handle_mismatch_retry(
                 &move_result,
                 &odom_abs_mismatch_retries,
-                start_row_0based,
-                start_col_0based,
+                align_row_0based,
+                align_col_0based,
                 0)) {
             continue;
         }
@@ -20716,6 +20711,9 @@ bool SemanticSolver::execute_plan_step_by_step(
             solver_next_dir = move_str[0] ? move_str[0] : dir;
 
             MoveSegmentPreview preview = {0};
+            preview.solver_start_row_1based = player.x + 1;
+            preview.solver_start_col_1based = player.y + 1;
+            preview.solver_start_cell_valid = 1u;
             preview.solver_planned_action_steps = (uint8_t)(abs(dx) + abs(dy));
             preview.solver_action_class =
                 !control_run_push_class
@@ -21645,13 +21643,8 @@ static MoveResult execute_return_target_visual_guided_float(float target_row_1ba
     MoveResult move_ret = MOVE_RESULT_ABORTED;
 #if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED
     unsigned int odom_abs_mismatch_retries = 0u;
-    const ObserverPose *start_pose = motion_pose_get();
-    int start_row_0based = -1;
-    int start_col_0based = -1;
-
-    if (start_pose && start_pose->valid) {
-        motion_pose_project_grid(&start_row_0based, &start_col_0based);
-    }
+    const int align_row_0based = (int)(target_row_1based - 0.5f);
+    const int align_col_0based = (int)(target_col_1based - 0.5f);
     for (;;) {
         const ObserverPose *now_pose = motion_pose_get();
         if (now_pose && now_pose->valid) {
@@ -21686,8 +21679,8 @@ static MoveResult execute_return_target_visual_guided_float(float target_row_1ba
             if (visual_guide_handle_mismatch_retry(
                     &move_ret,
                     &odom_abs_mismatch_retries,
-                    start_row_0based,
-                    start_col_0based,
+                    align_row_0based,
+                    align_col_0based,
                     0)) {
                 continue;
             }

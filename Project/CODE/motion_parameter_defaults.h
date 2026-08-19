@@ -253,29 +253,29 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG_SEG1            (0.0f)
 #define DUCT_BODY_STRAIGHT_BACK_BIAS_DEG_SEG2            (0.0f)
 
-#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG0            (0.7f)
-#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG1            (0.7f)
-#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG2            (0.7f)
+#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG0            (0.8f)
+#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG1            (0.8f)
+#define DUCT_BODY_STRAIGHT_LEFT_BIAS_DEG_SEG2            (0.8f)
 
-#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG0           (0.5f)
-#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG1           (0.5f)
-#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG2           (0.5f)
+#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG0           (0.6f)
+#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG1           (0.6f)
+#define DUCT_BODY_STRAIGHT_RIGHT_BIAS_DEG_SEG2           (0.6f)
 
-#define DUCT_BODY_FWD_CORRECTION_SEG0                 (0.9670026135)//(0.965354211474)
-#define DUCT_BODY_FWD_CORRECTION_SEG1                 (0.9748755075)//(0.97100261354292625)
-#define DUCT_BODY_FWD_CORRECTION_SEG2                 (0.9748755075)//(0.9771249503244075)
+#define DUCT_BODY_FWD_CORRECTION_SEG0                 (0.9690026135)//(0.965354211474)
+#define DUCT_BODY_FWD_CORRECTION_SEG1                 (0.9725755075)//(0.97100261354292625)
+#define DUCT_BODY_FWD_CORRECTION_SEG2                 (0.973763687290)//(0.9771249503244075)
 													  //
 #define DUCT_BODY_BACK_CORRECTION_SEG0                 (0.9741558)//(0.96928506042018984)
-#define DUCT_BODY_BACK_CORRECTION_SEG1                 (0.97482425)//(0.97415583961828125)
-#define DUCT_BODY_BACK_CORRECTION_SEG2                 (0.97482425)//(0.969285060420)
+#define DUCT_BODY_BACK_CORRECTION_SEG1                 (0.97995490394736)//(0.97415583961828125)
+#define DUCT_BODY_BACK_CORRECTION_SEG2                 (0.9800935702702)//(0.969285060420)
 													  //
-#define DUCT_BODY_LEFT_CORRECTION_SEG0                (0.877745753361347)//(0.8925783460628203125)
-#define DUCT_BODY_LEFT_CORRECTION_SEG1                (0.877745753361347)//(0.89910940713157265625)
-#define DUCT_BODY_LEFT_CORRECTION_SEG2                (0.879745753361347)//(0.887135795172193359375)
+#define DUCT_BODY_LEFT_CORRECTION_SEG0                (0.864454228)//(0.8925783460628203125)
+#define DUCT_BODY_LEFT_CORRECTION_SEG1                (0.88236546785272251052)//(0.89910940713157265625)
+#define DUCT_BODY_LEFT_CORRECTION_SEG2                (0.886342094878516)//(0.887135795172193359375)
 													  //
-#define DUCT_BODY_RIGHT_CORRECTION_SEG0               (0.873898909439345)//(0.876446116737035058)
-#define DUCT_BODY_RIGHT_CORRECTION_SEG1               (0.873898909439345)//(0.895305166701524618075)
-#define DUCT_BODY_RIGHT_CORRECTION_SEG2               (0.873898909439345)//(0.88329497544089440978375)
+#define DUCT_BODY_RIGHT_CORRECTION_SEG0               (0.8633978104455)//(0.876446116737035058)
+#define DUCT_BODY_RIGHT_CORRECTION_SEG1               (0.877697313272597815)//(0.895305166701524618075)
+#define DUCT_BODY_RIGHT_CORRECTION_SEG2               (0.88570835416149)//(0.88329497544089440978375)
 
 #if MOVE_ROTATE_COMBINED_ENABLED && MOVE_ROTATE_BODY_CORRECTION_ENABLED
 /* 边移边转挂起期独立距离系数。分段/方向与上方 BODY_*_CORRECTION 相同
@@ -297,7 +297,7 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
 #endif
 
 /* HOLD angle loop defaults. */
-#define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.625f)
+#define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.575f)
 #define DUCT_ANGLE_PID_HOLD_KI_DEFAULT                   (0.0f)
 #define DUCT_ANGLE_PID_HOLD_KD_DEFAULT                   (1.2f)
 #define DUCT_ANGLE_PID_HOLD_MAXI_DEFAULT                 (0.0f)
@@ -316,9 +316,9 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
 #define DUCT_ANGLE_PID_TURN_FINE_KI_DEFAULT              (0.0005f)
 #define DUCT_ANGLE_PID_TURN_FINE_KD_DEFAULT              (0.40f)
 #define DUCT_ANGLE_PID_TURN_FINE_MAXI_DEFAULT            (0.5f)
-#define DUCT_ANGLE_PID_TURN_FINE_MAXO_DEFAULT            (7.0f)
+#define DUCT_ANGLE_PID_TURN_FINE_MAXO_DEFAULT            (10.0f)
 /* TURN 动作执行期最大角速度安全限幅 (rad/s)，此前硬编码于 motion_model.h。 */
-#define DUCT_ANGLE_PID_TURN_RUNTIME_MAXO_DEFAULT         (6.0f)
+#define DUCT_ANGLE_PID_TURN_RUNTIME_MAXO_DEFAULT         (5.0f)
 
 /* Position loop defaults. */
 #define DUCT_POS_KP_DEFAULT                              (-0.35f)
@@ -335,7 +335,7 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
 #define DUCT_TURN_OVERSHOOT_DEG_DEFAULT                  (0.05f)  /* 旋转目标角沿旋转方向多转量(°): 保证过转, 落点=目标+本值±TURN_ARRIVAL_THRESHOLD_DEG */
 #define DUCT_TURN_ARRIVAL_THRESHOLD_DEG_DEFAULT          (0.05f)  /* 旋转到位阈值(°): 原 0.1 缩严到 0.05(提高精度, ❗EXCEPTION❗), 角度环 Fine PID 需收敛到本值 */
 #define DUCT_TURN_MIN_ANG_SPEED_RADPS_DEFAULT            (0.05f)  /* 旋转死区内最小角速度推进(rad/s): 修复"死区0.2°>到位阈值0.05°"卡死盲区; 板测调(太小推不动/太大过冲) */
-#define DUCT_MOVE_ROTATE_HOLD_HANDOVER_DEG_DEFAULT       (1.0f)   /* 边移边转 HOLD 接管阈值(°): 语义见 NORMAL 同名注释 */
+#define DUCT_MOVE_ROTATE_HOLD_HANDOVER_DEG_DEFAULT       (0.5f)   /* 边移边转 HOLD 接管阈值(°): 语义见 NORMAL 同名注释 */
 #define DUCT_POS_TAPER_DIST_1_DEFAULT                    (6.0f)
 #define DUCT_POS_TAPER_DIST_2_DEFAULT                    (3.0f)
 #define DUCT_POS_TAPER_DIST_3_DEFAULT                    (1.5f)
@@ -363,10 +363,10 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
 {                                                                       \
     { {1.0f, 4.5f, 3.5f, 0.0f, JERK_ACC(1.0f, 4.5f), 1.5*JERK_DEC(1.0f, 3.5f)}, \
       {1.0f, 4.5f, 3.5f, 0.0f, JERK_ACC(1.0f, 4.5f), 1.0*JERK_DEC(1.0f, 3.5f)} },  /* SEG0 (0-50cm): FWD_BACK, LATERAL */ \
-    { {1.4f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
-      {1.4f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} },  /* SEG1 (50-100cm): FWD_BACK, LATERAL */ \
-    { {1.4f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
-      {1.4f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} }   /* SEG2 (>100cm): FWD_BACK, LATERAL */ \
+    { {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
+      {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} },  /* SEG1 (50-100cm): FWD_BACK, LATERAL */ \
+    { {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
+      {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} }   /* SEG2 (>100cm): FWD_BACK, LATERAL */ \
 }
 
 /* Conservative four-direction x four-wheel speed PID defaults for 2ms,

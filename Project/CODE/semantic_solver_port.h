@@ -119,8 +119,8 @@
 // 规划层仍使用上面的整数锚点；执行层最终目标 = anchor + offset。
 #define RETURN_DOCK_RIGHT_ROW_OFFSET_G0  (0.5f)
 #define RETURN_DOCK_RIGHT_COL_OFFSET_G0  (0.0f)
-#define RETURN_DOCK_LEFT_ROW_OFFSET_G0   (0.0f)//0.5
-#define RETURN_DOCK_LEFT_COL_OFFSET_G0   (0.5f)//0.5
+#define RETURN_DOCK_LEFT_ROW_OFFSET_G0   (0.5f)
+#define RETURN_DOCK_LEFT_COL_OFFSET_G0   (0.5f)
 
 // --- 碰撞距离补偿：四种移动类型独立可调 ---
 // Type A-box: 观察箱子阶段(首点+逐点) — 小车格子中心与箱子格子中心距
@@ -232,7 +232,7 @@
 // 炸弹推入墙体后的爆炸结算延时（ms）。爆炸在虚拟游戏里需要时间，
 // 小车在下一次移动前先等待该独立延时，等爆炸结算完成再走。
 // 仅逐步执行器实际执行（非 dry_run）时生效；数值由用户板测修改。
-#define BOMB_EXPLODE_MOVE_DELAY_MS  400
+#define BOMB_EXPLODE_MOVE_DELAY_MS  450
 
 // Phase 2 对全部剩余箱任务做实际车辆距离前瞻。
 #define PHASE2_LOOKAHEAD_REMAIN_WEIGHT  1

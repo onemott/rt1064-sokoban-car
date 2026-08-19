@@ -118,10 +118,10 @@ extern "C" {
 //   move_to_position_continuous() 正式链路及 g_profile_grid, 不保留实验专用速度。
 //   本实验必须同时打开 BODY_STRAIGHT_BIAS_CORRECTION_ENABLED, 否则标定不消费 BIAS_DEG。
 #define OMNI_DIRECTION_EXPERIMENT_ENABLED              (0)
-#define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM     (45.0f)
-#define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM      (45.0f)
-#define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (45.0f)
-#define OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM    (45.0f)
+#define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM     (185.0f)
+#define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM      (185.0f)
+#define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (185.0f)
+#define OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM    (185.0f)
 #if OMNI_DIRECTION_EXPERIMENT_ENABLED && !BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
 #error "OMNI_DIRECTION_EXPERIMENT requires BODY_STRAIGHT_BIAS_CORRECTION_ENABLED=1"
 #endif
@@ -290,26 +290,27 @@ extern float g_brake_acc_boost_angular;
 #define VIS_GUIDE_ACTION_RETRY_DEADLINE_MS     (25000u) // 同一目标跨重入启动新视觉段/降级段的截止；段内仍走运动层硬兜底
 #define VIS_GUIDE_PREMOVE_ABS_SETTLE_POLL_MS         (10u)   // 段前视觉 ABS 判稳轮询周期；重复 seq 不计入
 #define VIS_GUIDE_PREMOVE_ABS_SETTLE_DELTA_MAX_GRID  (0.10f) // 相邻新帧 row/col 单轴最大稳定变化量
-#define VIS_GUIDE_PREMOVE_ABS_SETTLE_STABLE_MS       (200u)  // 视觉 ABS 连续稳定时长；用户板测修改入口
-// 段入口补偿融合最小触发阈值(格，两轴独立)：ABS(abs_row,abs_col) 与 pose 理论整点格
-// (round(pose/GRID)) 的单轴差 d_row/d_col 绝对值 ≤ 对应阈值时不补偿该轴，直接走原 ABS 锚定
-// (锚定后 pose = ABS*GRID，可为非整数格)；> 阈值才把该轴补偿量融合进本段移动。
+#define VIS_GUIDE_PREMOVE_ABS_SETTLE_STABLE_MS       (300u)  // 视觉 ABS 连续稳定时长；用户板测修改入口
+// 段入口补偿融合最小触发阈值(格，两轴独立)：ABS(abs_row,abs_col) 与锁存的求解器
+// 出发格心 (solver_start_row/col_1based) 的单轴差绝对值 ≤ 对应阈值时不补偿该轴，
+// 直接走原 ABS 锚定 (锚定后 pose = ABS*GRID，可为非整数格)；> 阈值才把该轴补偿量
+// 融合进本段移动。无有效出发格、或已不是本条动作第一段时，只锚定 ABS、不走补偿腿。
 // 数值由用户板测修改；仅当 ABS_COMPENSATION_MOVE_ENABLED=1 时参与编译。
-#define ABS_COMPENSATION_MIN_GRID_X                  (0.12f)
-#define ABS_COMPENSATION_MIN_GRID_Y                  (0.12f)
+#define ABS_COMPENSATION_MIN_GRID_X                  (0.10f)
+#define ABS_COMPENSATION_MIN_GRID_Y                  (0.10f)
 
-// 段入口补偿融合增益(无量纲，X/Y 两轴独立)：补偿量 D = 理论整点格 pose - ABS*GRID(cm)，
+// 段入口补偿融合增益(无量纲，X/Y 两轴独立)：补偿量 D = 出发格心 pose - ABS*GRID(cm)，
 // 实际融合进本段继续移动距离的量为 D_x * ABS_COMPENSATION_MOVE_GAIN_X、
-// D_y * ABS_COMPENSATION_MOVE_GAIN_Y。正值补向理论整点格侧，负值反向。
+// D_y * ABS_COMPENSATION_MOVE_GAIN_Y。正值补向求解器出发格心侧，负值反向。
 // 1.0 = 全额补偿，0.0 = 关闭补偿。数值由用户板测修改。
 // 仅当 ABS_COMPENSATION_MOVE_ENABLED=1 时参与编译。
 #define ABS_COMPENSATION_MOVE_GAIN_X                 (1.0f)
 #define ABS_COMPENSATION_MOVE_GAIN_Y                 (1.0f)
 
-// 段入口补偿同格边界(格，两轴共用)：单轴 |d| < 本值即 round(ABS)==theo(视觉位置与
-// 理论整点格同格)，该轴才允许使用 theo 基准与补偿；|d| ≥ 本值(跨格)时该轴只锚定
-// ABS、基准退回 ABS，该轴行为与 ABS_COMPENSATION_MOVE_ENABLED=0 逐字一致，防止
-// 补偿把车跨格拖离求解器规划路径。半格是几何定义，不是调参入口。
+// 段入口补偿同格边界(格，两轴共用)：单轴 |d| < 本值即视觉 ABS 与求解器出发格同格，
+// 该轴才允许使用出发格基准与补偿；|d| ≥ 本值(跨格)时该轴只锚定 ABS、基准退回 ABS，
+// 该轴行为与 ABS_COMPENSATION_MOVE_ENABLED=0 逐字一致，防止补偿把车跨格拖离求解器
+// 规划路径。半格是几何定义，不是调参入口。
 // 仅当 ABS_COMPENSATION_MOVE_ENABLED=1 时参与编译。
 #define ABS_COMPENSATION_SAME_CELL_MAX_GRID          (0.5f)
 
@@ -673,6 +674,9 @@ typedef struct {
     uint8_t allow_corner_keep_speed;
     uint8_t solver_planned_action_steps; // 当前动作补偿前的离散曼哈顿格数；0=零格或非求解器入口
     uint8_t solver_action_class; // VisualGuideSolverActionClass；PUSH与EXPLODE共用一类
+    int solver_start_row_1based; // 本条求解器动作出发时的 player 1 基行；0=无出发格
+    int solver_start_col_1based; // 本条求解器动作出发时的 player 1 基列；0=无出发格
+    uint8_t solver_start_cell_valid; // 1=本动作有求解器出发格，供段入口第一段补偿作 theo
 #if VIS_GUIDE_DIAGONAL_RECHECK_ENABLED || VIS_GUIDE_DIAGONAL_PREMOVE_ABS_ANCHOR_ENABLED
     uint8_t is_diagonal_segment; /* MOVE 且同时有行/列位移；供斜线本段入口锚定与斜线完成后拦下一段共用 */
 #endif

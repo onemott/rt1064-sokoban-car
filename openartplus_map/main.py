@@ -72,7 +72,7 @@ ABS_SD_LOG_TRACKING_ONLY = True
 # --- 启动状态选择 ---
 # 可选值: "FIND_MAP"（地图识别模式）或 "TRACKING"（循迹/定位模式）。
 # 此参数与文件名无关；设为 TRACKING 时，需要固定坐标模式有效，或存在有效地图角点。
-START_MODE = "TRACKING"
+START_MODE = "FIND_MAP"
 
 # ============================================================================================
 # 调参配置区 (集中放置, 调试改这里)
@@ -161,7 +161,7 @@ DRAW_GRID_LINE_THICKNESS = 1          # draw_grid 网格线线宽。调试: 同�
 DRAW_CAR_BLOB_THICKNESS = 1           # 小车色块外接矩形线宽。调试: 同上
 
 # ----- FPS UART 发送配置 -----
-ENABLE_FPS_UART = True       # 是否通过 UART 向小车发送地图端帧率
+ENABLE_FPS_UART = 0       # 是否通过 UART 向小车发送地图端帧率
 FPS_SEND_EVERY  = 15         # 每 N 帧发送一次帧率
 
 # ----- FIND_MAP 识别帧率 UART 发送配置 -----
@@ -180,15 +180,17 @@ FINDMAP_FPS_SEND_EVERY  = 10   # 每 N 个识别帧发送一次
 # 独立常量开关, 风格对齐 ENABLE_FINDMAP_FPS_UART。摄像头端无 C 预编译,
 # 关闭时主循环只多一次常量判断, 不扫 5x5、不发 RCHK/RFPS、不画框、不打印。
 # 需与小车端 OPENART_RECHECK_* 宏配套; 单端开启另一端零行为差异。
-ENABLE_RECHECK_PIPELINE = True     # 抽帧 5x5 扫箱/TNT + 发 RCHK
+ENABLE_RECHECK_PIPELINE = True    # 抽帧 5x5 扫箱/TNT + 发 RCHK
 RECHECK_EVERY = 4                  # 每 N 个 TRACK 帧插入一次复检; 1=每帧
 RECHECK_WINDOW_SIZE_GRID = 5       # 以小车像素中心为中心的网格窗口边长
-ENABLE_RECHECK_FPS_UART = True     # 复检管线吞吐帧率 RFPS:<fps>
+ENABLE_RECHECK_FPS_UART = False     # 复检管线吞吐帧率 RFPS:<fps>
 RECHECK_FPS_SEND_EVERY = 10        # 每 N 个复检帧发一次 RFPS
-ENABLE_RECHECK_ROI_DRAW = True     # 描绘 5x5 窗口边框 (不依赖 ENABLE_DEBUG_DRAW)
-ENABLE_RECHECK_IDE_PRINT = True    # OpenMV IDE 串口打印 5x5 内元素浮点格坐标
+ENABLE_RECHECK_ROI_DRAW = False     # 描绘 5x5 窗口边框 (不依赖 ENABLE_DEBUG_DRAW)
+ENABLE_RECHECK_IDE_PRINT = False    # OpenMV IDE 串口打印 5x5 内元素浮点格坐标
 RECHECK_ROI_DRAW_COLOR = (255, 128, 0)
 RECHECK_ROI_DRAW_THICKNESS = 1
+RECHECK_SPLIT_BLOB_MARGIN_RATIO = 0.30  # 粘连色块包围盒对格心的放宽比例
+RECHECK_SPLIT_SAMPLE_RATIO = 0.40       # 分割后每个格心的颜色复核采样尺寸
 
 
 # ----- Heartbeat UART 发送配置 -----
@@ -1287,14 +1289,38 @@ def build_abs_output(car_center_row, car_center_col):
 
 _abs_sd_log_buffer = []
 _abs_sd_log_stopped = False
+_abs_sd_log_initialized = False
+
+def initialize_abs_sd_log():
+    """启动时清空 ABS 日志并重建表头；本次运行后续批量追加。"""
+    global _abs_sd_log_buffer, _abs_sd_log_stopped, _abs_sd_log_initialized
+    if not ENABLE_ABS_SD_LOG:
+        return True
+    try:
+        with open(ABS_SD_LOG_FILE, "w") as log_file:
+            log_file.write("ticks_ms,frame,row,col\n")
+        _abs_sd_log_buffer = []
+        _abs_sd_log_stopped = False
+        _abs_sd_log_initialized = True
+        log_event("SDLOG", "ABS log reset at boot: %s" % ABS_SD_LOG_FILE)
+        return True
+    except Exception as e:
+        _abs_sd_log_stopped = True
+        log_event("SDLOG", "ABS log reset failed: %s" % str(e))
+        return False
 
 def maybe_log_abs_position_to_sd(frame_count, car_center_row, car_center_col):
     """抽样缓存 ABS 坐标并批量写入 SD；任何文件错误都不影响视觉主流程。"""
-    global _abs_sd_log_buffer, _abs_sd_log_stopped
+    global _abs_sd_log_buffer, _abs_sd_log_stopped, _abs_sd_log_initialized
     if (not ENABLE_ABS_SD_LOG or _abs_sd_log_stopped or
             ABS_SD_LOG_EVERY <= 0 or
             frame_count % ABS_SD_LOG_EVERY != 0):
         return
+
+    # 防止函数被单独调用时沿用上一轮运行的旧文件；正常主程序启动时已初始化。
+    if not _abs_sd_log_initialized:
+        if not initialize_abs_sd_log():
+            return
 
     line = "%d,%d,%s,%s\n" % (
         time.ticks_ms(),
@@ -1307,12 +1333,11 @@ def maybe_log_abs_position_to_sd(frame_count, car_center_row, car_center_col):
         return
 
     try:
-        file_exists = True
         file_size = 0
         try:
             file_size = os.stat(ABS_SD_LOG_FILE)[6]
         except Exception:
-            file_exists = False
+            file_size = 0
 
         if ABS_SD_LOG_MAX_BYTES > 0 and file_size >= ABS_SD_LOG_MAX_BYTES:
             _abs_sd_log_buffer = []
@@ -1321,8 +1346,6 @@ def maybe_log_abs_position_to_sd(frame_count, car_center_row, car_center_col):
             return
 
         with open(ABS_SD_LOG_FILE, "a") as log_file:
-            if not file_exists:
-                log_file.write("ticks_ms,frame,row,col\n")
             log_file.write("".join(_abs_sd_log_buffer))
         _abs_sd_log_buffer = []
     except Exception as e:
@@ -1591,18 +1614,189 @@ def build_recheck_window_roi(full_roi, car_px, cell_w, cell_h,
         return None
     return (max(0, win_x), max(0, win_y), win_w, win_h)
 
-def map_recheck_blob_to_abs(blob, map_corners):
-    """复检色块中心换算到 ABS 坐标系; 失败返回 None。"""
-    if blob is None:
-        return None
-    center = measure_pixel_to_abs_center(blob.cx(), blob.cy(), map_corners)
+def map_recheck_point_to_abs(px, py, map_corners):
+    """复检像素点换算到 ABS 坐标系; 失败返回 None。"""
+    center = measure_pixel_to_abs_center(px, py, map_corners)
     if center is None:
         return None
     return apply_abs_output_format(center[0], center[1])
 
+def map_recheck_blob_to_abs(blob, map_corners):
+    """复检色块中心换算到 ABS 坐标系; 失败返回 None。"""
+    if blob is None:
+        return None
+    return map_recheck_point_to_abs(blob.cx(), blob.cy(), map_corners)
+
+def estimate_recheck_grid_cell_size(map_corners, full_roi):
+    """估算完整地图单格像素尺寸，优先使用地图四边形的平均边长。"""
+    if map_corners and len(map_corners) == 4:
+        top_w = math.sqrt(
+            (map_corners[1][0] - map_corners[0][0]) ** 2 +
+            (map_corners[1][1] - map_corners[0][1]) ** 2)
+        bottom_w = math.sqrt(
+            (map_corners[2][0] - map_corners[3][0]) ** 2 +
+            (map_corners[2][1] - map_corners[3][1]) ** 2)
+        left_h = math.sqrt(
+            (map_corners[3][0] - map_corners[0][0]) ** 2 +
+            (map_corners[3][1] - map_corners[0][1]) ** 2)
+        right_h = math.sqrt(
+            (map_corners[2][0] - map_corners[1][0]) ** 2 +
+            (map_corners[2][1] - map_corners[1][1]) ** 2)
+        cell_w = (top_w + bottom_w) * 0.5 / RawGrid_cols
+        cell_h = (left_h + right_h) * 0.5 / RawGrid_rows
+        if cell_w > 0 and cell_h > 0:
+            return cell_w, cell_h
+
+    if (CAR_COORDINATE_MODE == "REACHABLE_QUAD" and
+            CAR_REACHABLE_QUAD_VALID):
+        top_w = math.sqrt(
+            (CAR_REACHABLE_QUAD[1][0] - CAR_REACHABLE_QUAD[0][0]) ** 2 +
+            (CAR_REACHABLE_QUAD[1][1] - CAR_REACHABLE_QUAD[0][1]) ** 2)
+        bottom_w = math.sqrt(
+            (CAR_REACHABLE_QUAD[2][0] - CAR_REACHABLE_QUAD[3][0]) ** 2 +
+            (CAR_REACHABLE_QUAD[2][1] - CAR_REACHABLE_QUAD[3][1]) ** 2)
+        left_h = math.sqrt(
+            (CAR_REACHABLE_QUAD[3][0] - CAR_REACHABLE_QUAD[0][0]) ** 2 +
+            (CAR_REACHABLE_QUAD[3][1] - CAR_REACHABLE_QUAD[0][1]) ** 2)
+        right_h = math.sqrt(
+            (CAR_REACHABLE_QUAD[2][0] - CAR_REACHABLE_QUAD[1][0]) ** 2 +
+            (CAR_REACHABLE_QUAD[2][1] - CAR_REACHABLE_QUAD[1][1]) ** 2)
+        reachable_col_spans = RawGrid_cols - 3
+        reachable_row_spans = RawGrid_rows - 3
+        cell_w = (top_w + bottom_w) * 0.5 / reachable_col_spans
+        cell_h = (left_h + right_h) * 0.5 / reachable_row_spans
+        if cell_w > 0 and cell_h > 0:
+            return cell_w, cell_h
+
+    if not full_roi:
+        return None
+    _, _, roi_w, roi_h = full_roi
+    if roi_w <= 0 or roi_h <= 0:
+        return None
+    return (roi_w / float(RawGrid_cols),
+            roi_h / float(RawGrid_rows))
+
+def map_recheck_abs_to_calibration_pixel(row, col):
+    """把可达区域格心坐标正向映射到像素，用于无地图角点时的粘连分割。"""
+    if not CAR_REACHABLE_QUAD_VALID:
+        return None
+
+    if CAR_COORDINATE_TRANSFORM == "CALIBRATION_MESH":
+        best_result = None
+        best_outside_penalty = None
+        for ia, ib, ic in CAR_CALIBRATION_TRIANGLES:
+            point_a = CAR_CALIBRATION_POINTS[ia]
+            point_b = CAR_CALIBRATION_POINTS[ib]
+            point_c = CAR_CALIBRATION_POINTS[ic]
+            weights = triangle_barycentric_weights(
+                col, row,
+                (point_a[1], point_a[0]),
+                (point_b[1], point_b[0]),
+                (point_c[1], point_c[0]))
+            if weights is None:
+                continue
+
+            outside_penalty = 0.0
+            for weight in weights:
+                if weight < 0.0:
+                    outside_penalty += -weight
+            pixel_x = (weights[0] * point_a[2] +
+                       weights[1] * point_b[2] +
+                       weights[2] * point_c[2])
+            pixel_y = (weights[0] * point_a[3] +
+                       weights[1] * point_b[3] +
+                       weights[2] * point_c[3])
+            result = (pixel_x, pixel_y)
+            if outside_penalty <= 1e-7:
+                return result
+            if (best_result is None or
+                    outside_penalty < best_outside_penalty):
+                best_result = result
+                best_outside_penalty = outside_penalty
+        return best_result
+
+    # 旧四点算法的正向映射；足以为格心颜色复核提供采样位置。
+    u = (col - 2.0) / float(RawGrid_cols - 3)
+    v = (row - 2.0) / float(RawGrid_rows - 3)
+    return bilinear_map_point(CAR_REACHABLE_QUAD, u, v)
+
+def get_recheck_split_grid_centers(map_corners):
+    """返回用于粘连分割的格心；无地图角点时使用固定8点标定网格。"""
+    if map_corners:
+        return get_grid_centers(map_corners)
+    if (CAR_COORDINATE_MODE != "REACHABLE_QUAD" or
+            not CAR_REACHABLE_QUAD_VALID):
+        return []
+
+    centers = []
+    for row in range(2, RawGrid_rows):
+        for col in range(2, RawGrid_cols):
+            pixel = map_recheck_abs_to_calibration_pixel(row, col)
+            if pixel is not None:
+                centers.append(pixel)
+    return centers
+
+def append_recheck_blob_center(elements, kind, blob, map_corners):
+    """按原复检行为追加单个 blob 中心，返回是否成功。"""
+    mapped = map_recheck_blob_to_abs(blob, map_corners)
+    if mapped is None:
+        return False
+    elements.append((kind, mapped[0], mapped[1]))
+    return True
+
+def append_split_recheck_blob(img, elements, kind, blob, target_threshold,
+                              map_corners, grid_centers, scan_roi,
+                              cell_w, cell_h,
+                              emitted_cells):
+    """把跨格粘连 blob 按地图格心和中心颜色复核展开为多个元素。"""
+    bx, by, bw, bh = blob.rect()
+    roi_x, roi_y, roi_w, roi_h = scan_roi
+    roi_x2 = roi_x + roi_w
+    roi_y2 = roi_y + roi_h
+    margin_x = cell_w * RECHECK_SPLIT_BLOB_MARGIN_RATIO
+    margin_y = cell_h * RECHECK_SPLIT_BLOB_MARGIN_RATIO
+    sample_w = max(2, int(cell_w * RECHECK_SPLIT_SAMPLE_RATIO))
+    sample_h = max(2, int(cell_h * RECHECK_SPLIT_SAMPLE_RATIO))
+    split_count = 0
+
+    for grid_idx, (cx, cy) in enumerate(grid_centers):
+        if not (roi_x <= cx < roi_x2 and roi_y <= cy < roi_y2):
+            continue
+        if not (bx - margin_x <= cx <= bx + bw + margin_x and
+                by - margin_y <= cy <= by + bh + margin_y):
+            continue
+
+        sample_x = max(roi_x, min(roi_x2 - sample_w,
+                                  int(cx - sample_w // 2)))
+        sample_y = max(roi_y, min(roi_y2 - sample_h,
+                                  int(cy - sample_h // 2)))
+        if sample_w <= 0 or sample_h <= 0:
+            continue
+
+        stats = img.get_statistics(
+            roi=(sample_x, sample_y, sample_w, sample_h))
+        if not check_color_in_threshold(
+                stats.l_mode(), stats.a_mode(), stats.b_mode(),
+                target_threshold):
+            continue
+
+        cell_key = (kind, grid_idx)
+        if cell_key in emitted_cells:
+            continue
+        mapped = map_recheck_point_to_abs(cx, cy, map_corners)
+        if mapped is None:
+            continue
+        elements.append((kind, mapped[0], mapped[1]))
+        emitted_cells.add(cell_key)
+        split_count += 1
+
+    return split_count
+
 def scan_recheck_window(img, map_corners, car_px, car_abs, full_roi):
     """
     在以小车为中心的 5x5 网格窗口内扫描箱子(黄)和 TNT(红)。
+    相邻同色色块粘连成大 blob 时，复用完整地图识别的格心采样思路，
+    将其展开为多个 B/T 元素。
     返回 (roi, elements): elements 为 (kind, row, col) 列表, kind 为 C/B/T。
     车坐标直接使用本帧已算出的 ABS, 不再二次反变换。
     """
@@ -1618,6 +1812,10 @@ def scan_recheck_window(img, map_corners, car_px, car_abs, full_roi):
         return None, []
 
     elements = [("C", car_abs[0], car_abs[1])]
+    grid_centers = get_recheck_split_grid_centers(map_corners)
+    split_cell_size = estimate_recheck_grid_cell_size(
+        map_corners, full_roi)
+    emitted_cells = set()
     blobs = img.find_blobs([RED_THRESHOLD, YELLOW_THRESHOLD],
                            roi=roi, pixels_threshold=20, area_threshold=20,
                            merge=False)
@@ -1627,16 +1825,33 @@ def scan_recheck_window(img, map_corners, car_px, car_abs, full_roi):
         if (blob.pixels() < min_p or blob.area() < min_a or
                 blob.pixels() > max_p or blob.area() > max_a):
             continue
-        mapped = map_recheck_blob_to_abs(blob, map_corners)
-        if mapped is None:
-            continue
         if blob.code() == 1:
             kind = "T"
+            target_threshold = RED_THRESHOLD
         elif blob.code() == 2:
             kind = "B"
+            target_threshold = YELLOW_THRESHOLD
         else:
             continue
-        elements.append((kind, mapped[0], mapped[1]))
+
+        if not split_cell_size or not grid_centers:
+            append_recheck_blob_center(elements, kind, blob, map_corners)
+            continue
+
+        cell_w, cell_h = split_cell_size
+        span_cols = max(1, round(blob.w() / cell_w))
+        span_rows = max(1, round(blob.h() / cell_h))
+        if span_cols == 1 and span_rows == 1:
+            append_recheck_blob_center(elements, kind, blob, map_corners)
+            continue
+
+        split_count = append_split_recheck_blob(
+            img, elements, kind, blob, target_threshold,
+            map_corners, grid_centers, roi,
+            cell_w, cell_h, emitted_cells)
+        if split_count == 0:
+            # 光照或格心偏移导致逐格复核全失败时，保留原来的中心结果。
+            append_recheck_blob_center(elements, kind, blob, map_corners)
     return roi, elements
 
 def build_recheck_output(elements):
@@ -2646,6 +2861,9 @@ def draw_grid(img, corners, rows=RawGrid_rows, cols=RawGrid_cols):
 # ==========================================================
 if __name__ == "__main__":
     clock = time.clock()
+
+    # ABS 日志按“每次上电覆盖、单次运行内追加”的策略保存。
+    initialize_abs_sd_log()
 
     # 与地图角点缓存一致，只在启动时读取一次外置标定；运行热路径不访问 SD。
     loaded_car_calibration = load_car_calibration_points_from_file()

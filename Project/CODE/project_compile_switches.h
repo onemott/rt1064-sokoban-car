@@ -416,7 +416,7 @@
 #ifdef VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_FRAMES
 #error "VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_FRAMES 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_FRAMES  (13u)
+#define VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_FRAMES  (60u)
 
 #if VIS_GUIDE_ODOM_ABS_MISMATCH_RETREAT_ENABLED && \
     (VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_FRAMES < 1u)
@@ -432,22 +432,24 @@
 #endif
 #define VIS_GUIDE_ODOM_ABS_MISMATCH_SETTLE_MAX_GRID  (0.10f)
 
-/* 段入口 odom→ABS 补偿融合总开关 (2026-08-16)。
- *   0 = 关闭：段入口保持现有行为 —— 直接 pose_observer_reset(abs) 把 odom 锚定到
- *       当前 ABS（视觉位姿直接覆盖里程计位姿，不做物理补偿）。
- *   1 = 开启：段入口基准增量按理论整点格起算 (tgt − round(odom/GRID))，再用
- *       理论整点格 pose 与 ABS 求单轴差 d_row/d_col；单轴 |d| > 对应阈值
- *       ABS_COMPENSATION_MIN_GRID_X/Y 时，把补偿量 D = 理论整点格 pose − ABS
- *       （同一 cm 量纲）乘增益 ABS_COMPENSATION_MOVE_GAIN_X/Y，先锚定 ABS 再单独
- *       移动“补回欠量”(abs + D*gain)，到位后再移动本段目标，拆成两段避免箱旁切角；
+/* 段入口 ABS 补偿融合总开关 (2026-08-16；theo 语义 2026-08-19 改为求解器出发格)。
+ *   0 = 关闭：段入口保持现有行为 —— 直接 pose_observer_reset(abs) 把位姿锚定到
+ *       当前 ABS（视觉位姿直接覆盖观测器，不做物理补偿）。
+ *   1 = 开启：本条动作第一段 theo = MoveSegmentPreview 锁存的求解器出发格
+ *       (1 基整数格)；基准增量按出发格心起算 (tgt − 出发格)，再用出发格心与 ABS
+ *       求单轴差 d_row/d_col；单轴 |d| > 对应阈值 ABS_COMPENSATION_MIN_GRID_X/Y 时，
+ *       把补偿量 D = (出发格心 − ABS)*GRID（同一 cm 量纲）乘增益
+ *       ABS_COMPENSATION_MOVE_GAIN_X/Y，先锚定 ABS 再单独移动到出发格心
+ *       (abs + D*gain)，到位后再走本段 (tgt − 出发格)，拆成两段避免箱旁切角；
  *       未触发直接锚定 ABS*GRID（pose 可为非整数格）。
- *       单轴 |d| ≥ ABS_COMPENSATION_SAME_CELL_MAX_GRID（半格，round(ABS)!=theo 跨格）
- *       时该轴禁用 theo 基准与补偿，只锚定 ABS，该轴行为退回 0 态，防止补偿把车
+ *       单轴 |d| ≥ ABS_COMPENSATION_SAME_CELL_MAX_GRID（半格，ABS 与出发格跨格）
+ *       时该轴禁用出发格基准与补偿，只锚定 ABS，该轴行为退回 0 态，防止补偿把车
  *       跨格拖离求解器规划路径。
- *       随后按原目标继续执行本段移动，每段入口都执行该流程。
+ *       无有效出发格（贴边回中、Phase3 返航等未填 preview 出发格）或已不是本条
+ *       动作第一段时，只锚定 ABS，不走补偿腿，本段 base 用 ABS。
  *
- * 补偿量 D 只由“里程计位姿 - 视觉 ABS”实时求差得到，不引入任何固定运动参数；
- * 关闭态把新增分支从编译边界剔除，段入口行为与现状字节级一致。
+ * 补偿量 D 只由“求解器出发格心 − 视觉 ABS”求差得到；关闭态把新增分支从编译
+ * 边界剔除，段入口行为与现状字节级一致。
  * 触发阈值 ABS_COMPENSATION_MIN_GRID_X/Y、补偿增益 ABS_COMPENSATION_MOVE_GAIN_X/Y、
  * 同格边界 ABS_COMPENSATION_SAME_CELL_MAX_GRID（半格几何常量，非调参入口）
  * 见 motion_model.h（阈值与增益数值均由用户板测修改）。
@@ -456,7 +458,7 @@
 #ifdef ABS_COMPENSATION_MOVE_ENABLED
 #error "ABS_COMPENSATION_MOVE_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define ABS_COMPENSATION_MOVE_ENABLED  (0)
+#define ABS_COMPENSATION_MOVE_ENABLED  (1)
 
 #if (ABS_COMPENSATION_MOVE_ENABLED != 0) && (ABS_COMPENSATION_MOVE_ENABLED != 1)
 #error "ABS_COMPENSATION_MOVE_ENABLED 只支持 0 或 1。"
@@ -594,7 +596,7 @@
 #ifdef MODEL_REQ_BEEP_ENABLED
 #error "MODEL_REQ_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MODEL_REQ_BEEP_ENABLED  (1)
+#define MODEL_REQ_BEEP_ENABLED  (0)
 
 #if (MODEL_REQ_BEEP_ENABLED != 0) && (MODEL_REQ_BEEP_ENABLED != 1)
 #error "MODEL_REQ_BEEP_ENABLED 只支持 0 或 1。"
@@ -612,7 +614,7 @@
 #ifdef MOVE_ARRIVE_BEEP_ENABLED
 #error "MOVE_ARRIVE_BEEP_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ARRIVE_BEEP_ENABLED  (1)
+#define MOVE_ARRIVE_BEEP_ENABLED  (0)
 
 #if (MOVE_ARRIVE_BEEP_ENABLED != 0) && (MOVE_ARRIVE_BEEP_ENABLED != 1)
 #error "MOVE_ARRIVE_BEEP_ENABLED 只支持 0 或 1。"
@@ -733,7 +735,7 @@
 #ifdef MOVE_ROTATE_COMBINED_ENABLED
 #error "MOVE_ROTATE_COMBINED_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define MOVE_ROTATE_COMBINED_ENABLED  (1)
+#define MOVE_ROTATE_COMBINED_ENABLED  (0)
 
 #if (MOVE_ROTATE_COMBINED_ENABLED != 0) && (MOVE_ROTATE_COMBINED_ENABLED != 1)
 #error "MOVE_ROTATE_COMBINED_ENABLED 只支持 0 或 1。"
@@ -925,7 +927,7 @@
 #ifdef IMU_GYRO_OFFSET_RECALIB_ENABLED
 #error "IMU_GYRO_OFFSET_RECALIB_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define IMU_GYRO_OFFSET_RECALIB_ENABLED  (1)
+#define IMU_GYRO_OFFSET_RECALIB_ENABLED  (0)
 
 #if (IMU_GYRO_OFFSET_RECALIB_ENABLED != 0) && (IMU_GYRO_OFFSET_RECALIB_ENABLED != 1)
 #error "IMU_GYRO_OFFSET_RECALIB_ENABLED 只支持 0 或 1。"
@@ -997,7 +999,7 @@
 #ifdef OPENART_FINDMAP_FPS_ENABLED
 #error "OPENART_FINDMAP_FPS_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define OPENART_FINDMAP_FPS_ENABLED  (1)
+#define OPENART_FINDMAP_FPS_ENABLED  (0)
 
 #if (OPENART_FINDMAP_FPS_ENABLED != 0) && (OPENART_FINDMAP_FPS_ENABLED != 1)
 #error "OPENART_FINDMAP_FPS_ENABLED 只支持 0 或 1。"
@@ -1012,7 +1014,7 @@
 #ifdef OPENART_RECHECK_PIPELINE_ENABLED
 #error "OPENART_RECHECK_PIPELINE_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define OPENART_RECHECK_PIPELINE_ENABLED  (1)
+#define OPENART_RECHECK_PIPELINE_ENABLED  (0)
 
 #if (OPENART_RECHECK_PIPELINE_ENABLED != 0) && (OPENART_RECHECK_PIPELINE_ENABLED != 1)
 #error "OPENART_RECHECK_PIPELINE_ENABLED 只支持 0 或 1。"
@@ -1025,7 +1027,7 @@
 #ifdef OPENART_RECHECK_FPS_ENABLED
 #error "OPENART_RECHECK_FPS_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define OPENART_RECHECK_FPS_ENABLED  (1)
+#define OPENART_RECHECK_FPS_ENABLED  (0)
 
 #if (OPENART_RECHECK_FPS_ENABLED != 0) && (OPENART_RECHECK_FPS_ENABLED != 1)
 #error "OPENART_RECHECK_FPS_ENABLED 只支持 0 或 1。"
@@ -1037,7 +1039,7 @@
 #ifdef OPENART_RECHECK_DISPLAY_ENABLED
 #error "OPENART_RECHECK_DISPLAY_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define OPENART_RECHECK_DISPLAY_ENABLED  (1)
+#define OPENART_RECHECK_DISPLAY_ENABLED  (0)
 
 #if (OPENART_RECHECK_DISPLAY_ENABLED != 0) && (OPENART_RECHECK_DISPLAY_ENABLED != 1)
 #error "OPENART_RECHECK_DISPLAY_ENABLED 只支持 0 或 1。"
@@ -1059,10 +1061,6 @@
 
 #if (OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED != 0) && (OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED != 1)
 #error "OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED 只支持 0 或 1。"
-#endif
-
-#if (OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED == 1) && (OPENART_RECHECK_DISPLAY_ENABLED == 0)
-#error "OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED=1 需要同时打开 OPENART_RECHECK_DISPLAY_ENABLED。"
 #endif
 
 #if (OPENART_FINDMAP_FPS_ENABLED == 1) || (OPENART_RECHECK_FPS_ENABLED == 1) || (OPENART_RECHECK_DISPLAY_ENABLED == 1)

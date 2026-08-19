@@ -1,4 +1,31 @@
 # Changelog
+## 段入口补偿改为对齐求解器出发格再出发 - 2026-08-19
+
+### Changed
+
+- `ABS_COMPENSATION_MOVE_ENABLED=1` 时，本条动作第一段 theo 改为求解器锁存的
+  1 基出发格，补偿量 D = (出发格心 − ABS)*GRID；先 `pose_observer_reset(ABS)`，
+  触发则先走补偿腿到出发格心，再走本段 (tgt − 出发格)。贴边回中 / Phase3
+  返航不填出发格，后续段也不再用出发格：只锚定 ABS。不再用 round(odom)
+  当 theo。
+
+## 返航/贴边回中回退后对齐目标格而非出发投影 - 2026-08-19
+
+### Fixed
+
+- `VIS_GUIDE_ODOM_ABS_MISMATCH_RETRY_ALIGN_ENABLED=1` 时，Phase 3 返航对齐
+  dock 所在 0 基离散格（`floor(1基浮点-0.5)`），贴边回中对齐 `center_pos`。
+  不再用出发时 `motion_pose_project_grid()` 最近整数格。任务视觉段仍对齐
+  未提交的规划起点 `player`。
+
+## 复检坐标格式开关不再绑死显示总开关 - 2026-08-19
+
+### Fixed
+
+- `OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED` 只切页 14 离散/浮点排版，不是
+  坐标区开/关。去掉“DISCRETE=1 必须同时 DISPLAY=1”的 `#error`，关
+  `OPENART_RECHECK_DISPLAY_ENABLED` 时格式宏可保持原值闲置。含用户手动改动。
+
 ## 边移边转已对准航向按普通平移 - 2026-08-18
 
 ### Changed
@@ -100,7 +127,8 @@
     B/T 数量 + 浮点格坐标（依赖 PIPELINE 收包；小车只有一辆不显示数量；
     箱最多 6、TNT 最多 2，列出快照内全部坐标，每行两个，12 号字）
   - `OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED`：页 14 切到 0 基离散格显示；
-    浮点快照与 `floor(coord-0.5)` 换算始终保留，供后续判断使用
+    浮点快照与 `floor(coord-0.5)` 换算始终保留，供后续判断使用。
+    坐标区关闭时本宏闲置，不要求 `DISPLAY` 同时为 1
   - 页 14 挂页条件改为 `OPENART_FPS_MONITOR_PAGE_ENABLED`（Find 帧率 /
     Recheck 帧率 / Recheck 坐标任一开启即建页）
 - **验收路径**：两端复检宏同开且进入 TRACKING 后，约每 4 个 Track 帧出现一条
