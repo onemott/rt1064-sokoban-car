@@ -1,4 +1,12 @@
 # Changelog
+## wait-ABS / KEY4 航向脉冲改为 10ms - 2026-08-19
+
+### Changed
+
+- `handoff_abs` 与 KEY4 启动在 `current_angle_start_flag` 清 0 后的等待由
+  `rt_thread_delay(100)`（本仓 1000 tick/s = 100ms）改为 `rt_thread_mdelay(10)`。
+  脉冲前仍先锁存当前任务航向。
+
 ## 核验后 wait-ABS 保留当前任务航向 - 2026-08-19
 
 ### Fixed

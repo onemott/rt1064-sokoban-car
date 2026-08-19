@@ -1927,7 +1927,9 @@ class CaptureTests(unittest.TestCase):
         wait_abs = re.search(
             r"fresh ABS accepted before solver.*?"
             r"imu_heading_default_set_deg\s*\(\s*current_angle\s*\)\s*;"
-            r"\s*current_angle_start_flag\s*=\s*0\s*;",
+            r"\s*current_angle_start_flag\s*=\s*0\s*;"
+            r"\s*SysAnglePID_flag\s*=\s*0\s*;"
+            r"\s*rt_thread_mdelay\s*\(\s*10\s*\)\s*;",
             uart_without_comments,
             re.S,
         )

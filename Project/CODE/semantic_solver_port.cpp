@@ -2830,7 +2830,7 @@ static int semantic_start_cached_map_from_key4(int stepwise_debug, const char* s
     imu_heading_default_set_deg(current_angle);
     current_angle_start_flag = 0;
     SysAnglePID_flag = 0;
-    rt_thread_delay(100);
+    rt_thread_mdelay(10);
     current_angle_start_flag = 1;
     SysAnglePID_flag = 1;
 

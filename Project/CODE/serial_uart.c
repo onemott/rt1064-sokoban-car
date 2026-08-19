@@ -2967,7 +2967,7 @@ static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter)
            imu_heading_default_set_deg(current_angle);
            current_angle_start_flag = 0;
            SysAnglePID_flag = 0;
-           rt_thread_delay(100);
+           rt_thread_mdelay(10);
            current_angle_start_flag = 1;
            motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
            SysAnglePID_flag = 1;
