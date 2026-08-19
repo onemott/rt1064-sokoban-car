@@ -353,6 +353,72 @@ void test_blocker_chain_continues_only_with_fresh_replanning_inputs() {
            "a blocker chain needs a concrete completion target");
 }
 
+void test_safe_prefix_keeps_target_progress_coherent() {
+    expect(classic_safe_prefix_preserves_target_progress(
+               4, 6, 4, 6, 5, 3, 5, 4, 5, 8),
+           "safe prefix may continue the committed box toward its target");
+    expect(classic_safe_prefix_preserves_target_progress(
+               4, 6, 4, 7, 5, 3, 5, 4, 5, 8),
+           "target reassignment remains legal when geometry keeps progressing");
+    expect(!classic_safe_prefix_preserves_target_progress(
+                4, 6, 4, 6, 5, 4, 5, 3, 5, 8),
+           "safe prefix may not move away from its committed target");
+    expect(classic_safe_prefix_preserves_target_progress(
+               4, 6, 2, 7, 5, 4, 4, 4, 3, 4),
+           "a different box starts an independent target-progress chain");
+}
+
+void test_safe_prefix_target_switch_keeps_push_direction() {
+    expect(classic_safe_prefix_target_switch_keeps_direction(
+               2, 4, 2, 5, 1, 0, 1, 0),
+           "a same-direction target switch keeps a continuous staging run");
+    expect(!classic_safe_prefix_target_switch_keeps_direction(
+                2, 4, 2, 5, -1, 0, 0, -1),
+           "a target switch cannot turn a staged box before completion");
+    expect(classic_safe_prefix_target_switch_keeps_direction(
+               2, 4, 3, 5, -1, 0, 0, -1),
+           "a different box starts an independent staging direction");
+}
+
+void test_opportunistic_completion_requires_zero_approach_geometry() {
+    expect(classic_opportunistic_completion_geometry(
+               2, 5, 3, 6, 3, 7, 3, 8, true, true),
+           "an adjacent box may complete straight ahead at zero approach cost");
+    expect(!classic_opportunistic_completion_geometry(
+                2, 2, 3, 6, 3, 7, 3, 8, true, true),
+           "the currently routed box is not an opportunistic interruption");
+    expect(!classic_opportunistic_completion_geometry(
+                2, 5, 3, 5, 3, 7, 3, 8, true, true),
+           "a non-adjacent box still needs an approach route");
+    expect(!classic_opportunistic_completion_geometry(
+                2, 5, 3, 6, 3, 7, 4, 7, true, true),
+           "the target must continue the same push direction");
+    expect(!classic_opportunistic_completion_geometry(
+                2, 5, 3, 6, 3, 7, 3, 8, false, true),
+           "an occupied target cannot be consumed opportunistically");
+}
+
+void test_deferred_safe_prefix_append_keeps_decision_boundaries() {
+    expect(classic_deferred_safe_prefix_can_append(
+               2, 2, 1, 0, 1, 0, true, true, false),
+           "a confirmed same-box straight continuation may share one command");
+    expect(!classic_deferred_safe_prefix_can_append(
+                2, 3, 1, 0, 1, 0, true, true, false),
+           "a task switch flushes the deferred command");
+    expect(!classic_deferred_safe_prefix_can_append(
+                2, 2, 1, 0, 0, 1, true, true, false),
+           "a direction change flushes the deferred command");
+    expect(!classic_deferred_safe_prefix_can_append(
+                2, 2, 1, 0, 1, 0, false, true, false),
+           "an approach move remains a physical command boundary");
+    expect(!classic_deferred_safe_prefix_can_append(
+                2, 2, 1, 0, 1, 0, true, false, false),
+           "a non-push action remains a physical command boundary");
+    expect(classic_deferred_safe_prefix_can_append(
+               2, 2, 1, 0, 1, 0, true, true, true),
+           "a completion chosen by the next full replan may share one command");
+}
+
 void test_blocker_staging_geometry_uses_general_relative_invariants() {
     const int directions[4][2] = {
         {-1, 0}, {1, 0}, {0, -1}, {0, 1}
@@ -672,6 +738,10 @@ int main() {
     test_progress_prefix_can_recover_infeasible_baseline();
     test_progress_prefix_must_change_the_next_task();
     test_blocker_chain_continues_only_with_fresh_replanning_inputs();
+    test_safe_prefix_keeps_target_progress_coherent();
+    test_safe_prefix_target_switch_keeps_push_direction();
+    test_opportunistic_completion_requires_zero_approach_geometry();
+    test_deferred_safe_prefix_append_keeps_decision_boundaries();
     test_blocker_staging_geometry_uses_general_relative_invariants();
     test_blocker_displacement_uses_marginal_route_tradeoff();
     test_progress_exchange_uses_one_root_horizon();

@@ -320,6 +320,93 @@ inline int classic_route_abs(int value) {
     return value < 0 ? -value : value;
 }
 
+inline bool classic_safe_prefix_preserves_target_progress(
+    int committed_box_index,
+    int committed_target_index,
+    int candidate_box_index,
+    int candidate_target_index,
+    int box_row,
+    int box_col,
+    int next_row,
+    int next_col,
+    int target_row,
+    int target_col) {
+    (void)committed_box_index;
+    (void)committed_target_index;
+    (void)candidate_box_index;
+    (void)candidate_target_index;
+    const int before = classic_route_abs(box_row - target_row) +
+                       classic_route_abs(box_col - target_col);
+    const int after = classic_route_abs(next_row - target_row) +
+                      classic_route_abs(next_col - target_col);
+    return after < before;
+}
+
+inline bool classic_safe_prefix_target_switch_keeps_direction(
+    int committed_box_index,
+    int committed_target_index,
+    int candidate_box_index,
+    int candidate_target_index,
+    int previous_row_delta,
+    int previous_col_delta,
+    int candidate_row_delta,
+    int candidate_col_delta) {
+    if (committed_box_index != candidate_box_index ||
+        committed_target_index < 0 ||
+        committed_target_index == candidate_target_index) {
+        return true;
+    }
+    return previous_row_delta == candidate_row_delta &&
+           previous_col_delta == candidate_col_delta &&
+           classic_route_abs(candidate_row_delta) +
+           classic_route_abs(candidate_col_delta) == 1;
+}
+
+inline bool classic_deferred_safe_prefix_can_append(
+    int pending_box_index,
+    int candidate_box_index,
+    int pending_row_delta,
+    int pending_col_delta,
+    int candidate_row_delta,
+    int candidate_col_delta,
+    bool candidate_starts_at_pending_player,
+    bool candidate_contains_only_pushes,
+    bool candidate_reaches_target) {
+    (void)candidate_reaches_target;
+    return pending_box_index >= 0 &&
+           pending_box_index == candidate_box_index &&
+           candidate_starts_at_pending_player &&
+           candidate_contains_only_pushes &&
+           pending_row_delta == candidate_row_delta &&
+           pending_col_delta == candidate_col_delta &&
+           classic_route_abs(candidate_row_delta) +
+               classic_route_abs(candidate_col_delta) == 1;
+}
+
+inline bool classic_opportunistic_completion_geometry(
+    int primary_box_index,
+    int candidate_box_index,
+    int player_row,
+    int player_col,
+    int box_row,
+    int box_col,
+    int target_row,
+    int target_col,
+    bool target_available,
+    bool destination_clear) {
+    if (primary_box_index == candidate_box_index ||
+        candidate_box_index < 0 || !target_available || !destination_clear) {
+        return false;
+    }
+    const int push_row = box_row - player_row;
+    const int push_col = box_col - player_col;
+    if (classic_route_abs(push_row) + classic_route_abs(push_col) != 1) {
+        return false;
+    }
+    return target_row == box_row + push_row &&
+           target_col == box_col + push_col;
+}
+
 inline int classic_box_route_step_penalty(
     int box_row,
     int box_col,

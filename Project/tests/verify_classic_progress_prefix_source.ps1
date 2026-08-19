@@ -28,13 +28,13 @@ $required = @(
     'complete_box_at_target(best_blocker_box_index',
     'complete_box_at_target(best_box_index',
     'PlanningMutationMode::Simulation',
-    'execute_plan_step_by_step(progress_prefix_path)',
+    'execute_plan_after_deferred(progress_prefix_path',
     'classic_progress_prefix_changes_task_order',
     'classic_progress_prefix_can_continue_fresh_chain',
     'rolling_same_box_straight_completion',
     'rolling.first_box_index == best_box_index',
     'combined_path = progress_prefix_path',
-    'execute_plan_step_by_step(combined_path)',
+    'execute_plan_after_deferred(combined_path',
     'solve_subtask_by_pos(box_pos, staging_endpoint)'
 )
 foreach ($needle in $required) {

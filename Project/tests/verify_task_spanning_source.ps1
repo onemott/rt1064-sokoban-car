@@ -58,7 +58,7 @@ if ($extensionMatches.Count -lt 2) {
 }
 $boundaryExecutionMatches = [regex]::Matches(
     $source,
-    'execute_plan_step_by_step\s*\([^;]*&task_boundary_points\s*\)')
+    '(?:execute_plan_step_by_step|execute_plan_after_deferred)\s*\([^;]*&task_boundary_points\s*\)')
 if ($boundaryExecutionMatches.Count -lt 2) {
     $failures.Add('Semantic and Classic do not both execute with task boundaries')
 }

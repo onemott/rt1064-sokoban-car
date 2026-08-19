@@ -27000,6 +27000,424 @@ bool SemanticSolver::classic_solve_greedy() {
     bool post_push_gain_pending = false;
     bool initial_route_gain_checked = false;
     bool progress_prefix_used_since_completion = false;
+    int safe_prefix_chain_box_index = -1;
+    int safe_prefix_chain_target_index = -1;
+    point safe_prefix_chain_from(-1, -1);
+    point safe_prefix_chain_to(-1, -1);
+    SimpleVector<Action> deferred_safe_prefix;
+    int deferred_safe_prefix_box_index = -1;
+    point deferred_safe_prefix_start_player(-1, -1);
+    point deferred_safe_prefix_start_box(-1, -1);
+    point deferred_safe_prefix_end_player(-1, -1);
+    point deferred_safe_prefix_end_box(-1, -1);
+    point deferred_safe_prefix_direction(0, 0);
+    bool deferred_safe_prefix_execution_failed = false;
+
+    auto clear_deferred_safe_prefix = [&]() {
+        deferred_safe_prefix.clear();
+        deferred_safe_prefix_box_index = -1;
+        deferred_safe_prefix_start_player = point(-1, -1);
+        deferred_safe_prefix_start_box = point(-1, -1);
+        deferred_safe_prefix_end_player = point(-1, -1);
+        deferred_safe_prefix_end_box = point(-1, -1);
+        deferred_safe_prefix_direction = point(0, 0);
+    };
+
+    auto flush_deferred_safe_prefix = [&]() -> bool {
+        if (deferred_safe_prefix.empty()) return true;
+        if (deferred_safe_prefix_box_index < 0 ||
+            deferred_safe_prefix_box_index >= box_count ||
+            !boxes[deferred_safe_prefix_box_index].active) {
+            deferred_safe_prefix_execution_failed = true;
+            g_classic_error_code = CLS_ERR_INCOMPLETE;
+            return false;
+        }
+
+        const point logical_player = player;
+        const point logical_box = boxes[deferred_safe_prefix_box_index].pos;
+        player = deferred_safe_prefix_start_player;
+        boxes[deferred_safe_prefix_box_index].pos =
+            deferred_safe_prefix_start_box;
+        planning_cache_commit_real_state_change();
+        if (!execute_plan_step_by_step(deferred_safe_prefix)) {
+            deferred_safe_prefix_execution_failed = true;
+            g_classic_error_code = last_execution_resource_exhausted
+                                 ? CLS_ERR_RESOURCE_EXHAUSTED
+                                 : CLS_ERR_EXEC_FAIL;
+            return false;
+        }
+        if (player != logical_player ||
+            boxes[deferred_safe_prefix_box_index].pos != logical_box ||
+            player != deferred_safe_prefix_end_player ||
+            boxes[deferred_safe_prefix_box_index].pos !=
+                deferred_safe_prefix_end_box) {
+            deferred_safe_prefix_execution_failed = true;
+            g_classic_error_code = CLS_ERR_INCOMPLETE;
+            return false;
+        }
+
+        clear_deferred_safe_prefix();
+        return true;
+    };
+
+    auto execute_plan_after_deferred =
+        [&](const SimpleVector<Action>& plan,
+            float final_offset_x,
+            float final_offset_y,
+            const SimpleVector<point>* task_boundary_points) -> bool {
+        if (deferred_safe_prefix.empty()) {
+            return execute_plan_step_by_step(plan,
+                                             final_offset_x,
+                                             final_offset_y,
+                                             task_boundary_points);
+        }
+
+        SimpleVector<Action> expanded = expandPathNodes(plan, player);
+        point simulated_player = player;
+        point simulated_box = boxes[deferred_safe_prefix_box_index].pos;
+        bool straight_continuation = !expanded.failed() && !expanded.empty();
+        for (int i = 0; straight_continuation && i < expanded.size; ++i) {
+            const Action& action = expanded[i];
+            const point direction = normalize_axis_step(action.player_to,
+                                                        action.pos);
+            straight_continuation =
+                action.type == ActionType::PUSH &&
+                action.player_to == simulated_box &&
+                normalize_axis_step(simulated_player,
+                                    action.player_to) == direction &&
+                direction == deferred_safe_prefix_direction;
+            if (straight_continuation) {
+                simulated_player = action.player_to;
+                simulated_box = action.pos;
+            }
+        }
+
+        if (!straight_continuation) {
+            return flush_deferred_safe_prefix() &&
+                   execute_plan_step_by_step(plan,
+                                             final_offset_x,
+                                             final_offset_y,
+                                             task_boundary_points);
+        }
+
+        SimpleVector<Action> combined = deferred_safe_prefix;
+        for (int i = 0; i < plan.size; ++i) combined.push_back(plan[i]);
+        if (combined.failed()) {
+            deferred_safe_prefix_execution_failed = true;
+            g_classic_error_code = CLS_ERR_RESOURCE_EXHAUSTED;
+            return false;
+        }
+
+        const int box_index = deferred_safe_prefix_box_index;
+        player = deferred_safe_prefix_start_player;
+        boxes[box_index].pos = deferred_safe_prefix_start_box;
+        planning_cache_commit_real_state_change();
+        clear_deferred_safe_prefix();
+        if (!execute_plan_step_by_step(combined,
+                                       final_offset_x,
+                                       final_offset_y,
+                                       task_boundary_points)) {
+            deferred_safe_prefix_execution_failed = true;
+            g_classic_error_code = last_execution_resource_exhausted
+                                 ? CLS_ERR_RESOURCE_EXHAUSTED
+                                 : CLS_ERR_EXEC_FAIL;
+            return false;
+        }
+        if (player != simulated_player || boxes[box_index].pos != simulated_box) {
+            deferred_safe_prefix_execution_failed = true;
+            g_classic_error_code = CLS_ERR_INCOMPLETE;
+            return false;
+        }
+        return true;
+    };
+
+    auto fail_after_deferred_flush = [&]() -> bool {
+        (void)flush_deferred_safe_prefix();
+        return false;
+    };
+
+    auto defer_safe_prefix =
+        [&](int box_index,
+            const SimpleVector<Action>& prefix,
+            point end_box,
+            point end_player) -> bool {
+        if (box_index < 0 || box_index >= box_count || prefix.empty()) {
+            return false;
+        }
+        SimpleVector<Action> expanded = expandPathNodes(prefix, player);
+        if (expanded.failed() || expanded.empty()) return false;
+
+        point simulated_player = player;
+        point simulated_box = boxes[box_index].pos;
+        point candidate_direction(0, 0);
+        bool only_pushes = true;
+        bool has_push = false;
+        for (int i = 0; i < expanded.size; ++i) {
+            const Action& action = expanded[i];
+            if (action.type == ActionType::MOVE && !has_push) {
+                only_pushes = false;
+                simulated_player = action.pos;
+                continue;
+            }
+            const point direction = normalize_axis_step(action.player_to,
+                                                        action.pos);
+            if (action.type != ActionType::PUSH ||
+                action.player_to != simulated_box ||
+                normalize_axis_step(simulated_player,
+                                    action.player_to) != direction ||
+                point_manhattan_len(direction) != 1 ||
+                (has_push && direction != candidate_direction)) {
+                only_pushes = false;
+                break;
+            }
+            has_push = true;
+            candidate_direction = direction;
+            simulated_player = action.player_to;
+            simulated_box = action.pos;
+        }
+        const bool reaches_target = classic_find_free_target_at(end_box) >= 0;
+        const bool starts_at_pending_player =
+            deferred_safe_prefix.empty() ||
+            player == deferred_safe_prefix_end_player;
+        if (!deferred_safe_prefix.empty() &&
+            !classic_deferred_safe_prefix_can_append(
+                deferred_safe_prefix_box_index,
+                box_index,
+                deferred_safe_prefix_direction.x,
+                deferred_safe_prefix_direction.y,
+                candidate_direction.x,
+                candidate_direction.y,
+                starts_at_pending_player,
+                only_pushes,
+                reaches_target)) {
+            return false;
+        }
+        if (deferred_safe_prefix.empty()) {
+            if (!has_push || reaches_target ||
+                expanded[expanded.size - 1].type != ActionType::PUSH) {
+                return false;
+            }
+            deferred_safe_prefix_box_index = box_index;
+            deferred_safe_prefix_start_player = player;
+            deferred_safe_prefix_start_box = boxes[box_index].pos;
+            deferred_safe_prefix_direction = candidate_direction;
+        }
+        for (int i = 0; i < prefix.size; ++i) {
+            deferred_safe_prefix.push_back(prefix[i]);
+        }
+        if (deferred_safe_prefix.failed()) {
+            deferred_safe_prefix_execution_failed = true;
+            g_classic_error_code = CLS_ERR_RESOURCE_EXHAUSTED;
+            return false;
+        }
+        deferred_safe_prefix_end_player = end_player;
+        deferred_safe_prefix_end_box = end_box;
+        boxes[box_index].pos = end_box;
+        player = end_player;
+        planning_cache_commit_real_state_change();
+        return true;
+    };
+
+    auto build_zero_approach_completion_interrupt =
+        [&](const SimpleVector<Action>& route,
+            int primary_box_index,
+            int protected_target_a,
+            int protected_target_b,
+            SimpleVector<Action>* interrupt_path,
+            int* completed_box_index,
+            point* interrupted_primary_box_pos,
+            point* interrupted_player) -> bool {
+        if (!interrupt_path || !completed_box_index || route.empty() ||
+            primary_box_index < 0 || primary_box_index >= box_count) {
+            return false;
+        }
+        interrupt_path->clear();
+        *completed_box_index = -1;
+        point simulated_box_pos[MAX_BOXES];
+        bool simulated_box_active[MAX_BOXES];
+        bool simulated_target_occupied[MAX_TARGETS];
+        for (int b = 0; b < box_count; ++b) {
+            simulated_box_pos[b] = boxes[b].pos;
+            simulated_box_active[b] = boxes[b].active;
+        }
+        for (int t = 0; t < target_count; ++t) {
+            simulated_target_occupied[t] = classic_target_occupied[t];
+        }
+        point simulated_player = player;
+        SimpleVector<Action> expanded = expandPathNodes(route, player);
+        if (expanded.failed() || expanded.empty()) return false;
+        for (int i = 0; i < expanded.size; ++i) {
+            if (expanded[i].type == ActionType::EXPLODE) return false;
+        }
+
+        auto destination_has_object = [&](point cell) -> bool {
+            for (int b = 0; b < box_count; ++b) {
+                if (simulated_box_active[b] &&
+                    simulated_box_pos[b] == cell) {
+                    return true;
+                }
+            }
+            for (int bomb = 0; bomb < bomb_count; ++bomb) {
+                if (bombs[bomb] == cell) return true;
+            }
+            return false;
+        };
+
+        auto remaining_assignment_is_finite =
+            [&](int completed_box, int completed_target,
+                point player_after_push) -> bool {
+            bool feasible = false;
+            bool resource_exhausted = false;
+            {
+                PlanningSimulationCacheViewGuard cache_guard;
+                SolverPlanningStateTransaction::Scope simulation(
+                    planning_state_transaction,
+                    PlanningMutationMode::Simulation);
+                PlanningStateMutator<SolverPlanningStateTransaction> mutate(
+                    planning_state_transaction, simulation);
+                bool state_applied = simulation.valid() &&
+                    mutate.set_player_position_components(
+                        &player, player_after_push);
+                for (int b = 0; state_applied && b < box_count; ++b) {
+                    const bool active = b == completed_box
+                                      ? false
+                                      : simulated_box_active[b];
+                    state_applied =
+                        mutate.set_box_position_components(
+                            boxes, box_count, b,
+                            simulated_box_pos[b]) &&
+                        mutate.set_box_active(
+                            boxes, box_count, b, active);
+                }
+                for (int t = 0; state_applied && t < target_count; ++t) {
+                    const bool occupied = t == completed_target
+                                        ? true
+                                        : simulated_target_occupied[t];
+                    state_applied = planning_state_transaction.assign(
+                        simulation,
+                        &classic_target_occupied[t],
+                        occupied);
+                }
+                if (state_applied) {
+                    cache_guard.simulation_changed();
+                    int remaining_boxes[MAX_BOXES];
+                    int remaining_targets[MAX_TARGETS];
+                    int remaining_box_count = 0;
+                    int remaining_target_count = 0;
+                    for (int b = 0; b < box_count; ++b) {
+                        if (b != completed_box && simulated_box_active[b]) {
+                            remaining_boxes[remaining_box_count++] = b;
+                        }
+                    }
+                    for (int t = 0; t < target_count; ++t) {
+                        if (t != completed_target &&
+                            !simulated_target_occupied[t]) {
+                            remaining_targets[remaining_target_count++] = t;
+                        }
+                    }
+                    feasible = classic_assignment_has_finite_solution(
+                        remaining_boxes,
+                        remaining_box_count,
+                        remaining_targets,
+                        remaining_target_count,
+                        RT_NULL,
+                        &resource_exhausted);
+                }
+            }
+#ifdef CLASSIC_BFS_CACHE
+            planning_cache_invalidate_simulation_view();
+#endif
+            return feasible && !resource_exhausted;
+        };
+
+        auto try_boundary = [&]() -> bool {
+            for (int b = 0; b < box_count; ++b) {
+                if (!simulated_box_active[b] || b == primary_box_index) continue;
+                const point box_pos = simulated_box_pos[b];
+                const point dir = normalize_axis_step(simulated_player, box_pos);
+                if (point_manhattan_len(dir) != 1) continue;
+                const point destination((int8_t)(box_pos.x + dir.x),
+                                       (int8_t)(box_pos.y + dir.y));
+                if (destination.x <= 0 || destination.x >= rows - 1 ||
+                    destination.y <= 0 || destination.y >= cols - 1 ||
+                    is_wall(destination.x, destination.y)) continue;
+                int target_index = -1;
+                for (int t = 0; t < target_count; ++t) {
+                    if (!simulated_target_occupied[t] &&
+                        targets[t].pos == destination) {
+                        target_index = t;
+                        break;
+                    }
+                }
+                if (!classic_opportunistic_completion_geometry(
+                        primary_box_index, b,
+                        simulated_player.x, simulated_player.y,
+                        box_pos.x, box_pos.y,
+                        destination.x, destination.y,
+                        target_index >= 0,
+                        !destination_has_object(destination)) ||
+                    target_index < 0 ||
+                    target_index == protected_target_a ||
+                    target_index == protected_target_b) {
+                    continue;
+                }
+                if (!remaining_assignment_is_finite(b, target_index,
+                                                    box_pos)) continue;
+                Action push = {};
+                push.type = ActionType::PUSH;
+                push.pos = destination;
+                push.box_char = boxes[b].id;
+                push.player_to = box_pos;
+                interrupt_path->push_back(push);
+                if (interrupt_path->failed()) {
+                    interrupt_path->clear();
+                    return false;
+                }
+                *completed_box_index = b;
+                if (interrupted_primary_box_pos) {
+                    *interrupted_primary_box_pos =
+                        simulated_box_pos[primary_box_index];
+                }
+                if (interrupted_player) *interrupted_player = box_pos;
+                return true;
+            }
+            return false;
+        };
+
+        if (try_boundary()) return true;
+        for (int i = 0; i < expanded.size; ++i) {
+            const Action& action = expanded[i];
+            if (action.type == ActionType::PUSH) {
+                const point dir = normalize_axis_step(
+                    simulated_player, action.player_to);
+                const point object_from(
+                    (int8_t)(simulated_player.x + dir.x),
+                    (int8_t)(simulated_player.y + dir.y));
+                int pushed_box = -1;
+                for (int b = 0; b < box_count; ++b) {
+                    if (simulated_box_active[b] &&
+                        simulated_box_pos[b] == object_from) {
+                        pushed_box = b;
+                        break;
+                    }
+                }
+                if (pushed_box < 0) {
+                    interrupt_path->clear();
+                    return false;
+                }
+                simulated_box_pos[pushed_box] = action.pos;
+            }
+            simulated_player = action_player_target(action);
+            interrupt_path->push_back(action);
+            if (interrupt_path->failed()) {
+                interrupt_path->clear();
+                return false;
+            }
+            if (i + 1 < expanded.size && try_boundary()) return true;
+        }
+        interrupt_path->clear();
+        return false;
+    };
 
     auto try_post_push_route_bomb_gain =
         [&](const int* cur_box_indices, int cur_nb,
@@ -27202,7 +27620,8 @@ bool SemanticSolver::classic_solve_greedy() {
                  best_after,
                  best_route.route_distance,
                  best_total_vehicle_distance);
-        if (!execute_bomb_route(best_route)) return false;
+        if (!flush_deferred_safe_prefix() ||
+            !execute_bomb_route(best_route)) return false;
         capture_replay_frame();
         print_grid();
         return true;
@@ -27269,6 +27688,7 @@ bool SemanticSolver::classic_solve_greedy() {
             SimpleVector<Action> blocker_path;
             SimpleVector<Action> staged_path;
         };
+
         ProgressPrefixCandidate candidates[MAX_BOXES * 2];
         int candidate_count = 0;
 
@@ -28330,7 +28750,8 @@ bool SemanticSolver::classic_solve_greedy() {
                 g_classic_error_code = CLS_ERR_RESOURCE_EXHAUSTED;
                 return -1;
             }
-            if (!execute_plan_step_by_step(combined_path)) {
+            if (!execute_plan_after_deferred(combined_path,
+                                             0.0f, 0.0f, RT_NULL)) {
                 g_classic_error_code = last_execution_resource_exhausted
                                      ? CLS_ERR_RESOURCE_EXHAUSTED
                                      : CLS_ERR_EXEC_FAIL;
@@ -28352,7 +28773,8 @@ bool SemanticSolver::classic_solve_greedy() {
                    classic_progress_prefix_total(best_rank,
                                                  CLASSIC_INF_COST),
                    baseline.distance);
-        if (!execute_plan_step_by_step(progress_prefix_path)) {
+        if (!execute_plan_after_deferred(progress_prefix_path,
+                                         0.0f, 0.0f, RT_NULL)) {
             solver_log("Classic progress-prefix exec failed: %s",
                        last_action_status);
 #if CLASSIC_EXEC_IPS_DIAG_ENABLED
@@ -28414,7 +28836,40 @@ bool SemanticSolver::classic_solve_greedy() {
                 }
             }
 
-            if (!execute_plan_step_by_step(blocker_route.path)) {
+            SimpleVector<Action> opportunity_interrupt;
+            int opportunity_box_index = -1;
+            if (build_zero_approach_completion_interrupt(
+                    blocker_route.path,
+                    best_blocker_box_index,
+                    best_blocker_target_index,
+                    best_staging_target_index,
+                    &opportunity_interrupt,
+                    &opportunity_box_index,
+                    RT_NULL,
+                    RT_NULL)) {
+                if (!execute_plan_after_deferred(opportunity_interrupt,
+                                                 0.0f, 0.0f, RT_NULL)) {
+                    solver_log("Classic opportunity interrupt failed: %s",
+                               last_action_status);
+                    g_classic_error_code = last_execution_resource_exhausted
+                                         ? CLS_ERR_RESOURCE_EXHAUSTED
+                                         : CLS_ERR_EXEC_FAIL;
+                    return -1;
+                }
+                if (opportunity_box_index < 0 ||
+                    opportunity_box_index >= box_count ||
+                    boxes[opportunity_box_index].active) {
+                    solver_log("Classic opportunity completion was not committed");
+                    g_classic_error_code = CLS_ERR_INCOMPLETE;
+                    return -1;
+                }
+                progress_prefix_used_since_completion = false;
+                capture_replay_frame();
+                return 1;
+            }
+
+            if (!execute_plan_after_deferred(blocker_route.path,
+                                             0.0f, 0.0f, RT_NULL)) {
                 solver_log("Classic progress-prefix blocker exec failed: %s",
                            last_action_status);
                 g_classic_error_code = CLS_ERR_EXEC_FAIL;
@@ -28463,7 +28918,43 @@ bool SemanticSolver::classic_solve_greedy() {
                     return 1;
                 }
             }
-            if (!execute_plan_step_by_step(staged_route.path)) {
+            SimpleVector<Action> staged_opportunity_path;
+            int staged_opportunity_box = -1;
+            point interrupted_staged_box = boxes[best_box_index].pos;
+            point interrupted_staged_player = player;
+            if (build_zero_approach_completion_interrupt(
+                    staged_route.path,
+                    best_box_index,
+                    best_staging_target_index,
+                    best_blocker_target_index,
+                    &staged_opportunity_path,
+                    &staged_opportunity_box,
+                    &interrupted_staged_box,
+                    &interrupted_staged_player)) {
+                if (!execute_plan_after_deferred(staged_opportunity_path,
+                                                 0.0f, 0.0f, RT_NULL)) {
+                    solver_log("Classic staged opportunity interrupt failed: %s",
+                               last_action_status);
+                    g_classic_error_code = last_execution_resource_exhausted
+                                         ? CLS_ERR_RESOURCE_EXHAUSTED
+                                         : CLS_ERR_EXEC_FAIL;
+                    return -1;
+                }
+                boxes[best_box_index].pos = interrupted_staged_box;
+                player = interrupted_staged_player;
+                if (staged_opportunity_box < 0 ||
+                    staged_opportunity_box >= box_count ||
+                    boxes[staged_opportunity_box].active) {
+                    solver_log("Classic staged opportunity was not committed");
+                    g_classic_error_code = CLS_ERR_INCOMPLETE;
+                    return -1;
+                }
+                progress_prefix_used_since_completion = false;
+                capture_replay_frame();
+                return 1;
+            }
+            if (!execute_plan_after_deferred(staged_route.path,
+                                             0.0f, 0.0f, RT_NULL)) {
                 solver_log("Classic progress-prefix staged exec failed: %s",
                            last_action_status);
                 g_classic_error_code = CLS_ERR_EXEC_FAIL;
@@ -28530,7 +29021,7 @@ bool SemanticSolver::classic_solve_greedy() {
         // 濠㈡儼椴???BFS 閻犵儤绻勯‖鍥╂偘閵娧呭??????闁哄牜鍓濋悿鍡涘矗椤栨繂鍘撮柡鍫濐槺閸嬨垹顕ｉ崷顓炰划濠⒀勭懃椤曢亶鎳?grid 闁告瑦锚???
         if (!dry_run && !g_demo_enabled) {
             g_classic_error_code = CLS_ERR_DEMO_DISABLED;
-            return false;
+            return fail_after_deferred_flush();
         }
         
         // 1. Collect active box indices and free target indices
@@ -28546,9 +29037,22 @@ bool SemanticSolver::classic_solve_greedy() {
             if (!classic_target_occupied[t]) tgt_indices[nt++] = t;
         }
 
+        if (safe_prefix_chain_box_index < 0 ||
+            safe_prefix_chain_box_index >= box_count ||
+            !boxes[safe_prefix_chain_box_index].active ||
+            safe_prefix_chain_target_index < 0 ||
+            safe_prefix_chain_target_index >= target_count ||
+            classic_target_occupied[safe_prefix_chain_target_index]) {
+            safe_prefix_chain_box_index = -1;
+            safe_prefix_chain_target_index = -1;
+            safe_prefix_chain_from = point(-1, -1);
+            safe_prefix_chain_to = point(-1, -1);
+        }
+
         if (nb == 0) {
             solver_log("Classic Greedy: all boxes done");
             g_classic_error_code = CLS_ERR_NONE;
+            if (!flush_deferred_safe_prefix()) return false;
             return true;
         }
 
@@ -28557,7 +29061,7 @@ bool SemanticSolver::classic_solve_greedy() {
                 nb, total_rounds, total_round_limit)) {
             solver_log("Classic Greedy: total round budget exhausted");
             g_classic_error_code = CLS_ERR_RESOURCE_EXHAUSTED;
-            return false;
+            return fail_after_deferred_flush();
         }
 
         // Delivery and bomb events start a fresh search epoch. Within an
@@ -28590,13 +29094,13 @@ bool SemanticSolver::classic_solve_greedy() {
         if (stall_rounds > stall_round_limit) {
             solver_log("Classic Greedy: stall budget exhausted");
             g_classic_error_code = CLS_ERR_RESOURCE_EXHAUSTED;
-            return false;
+            return fail_after_deferred_flush();
         }
 
         if (nt == 0) {
             solver_log("Classic Greedy: no free targets left");
             g_classic_error_code = CLS_ERR_NO_FREE_TARGETS;
-            return false;
+            return fail_after_deferred_flush();
         }
         
         // 2. Build cost matrix (square: n x n, padded with INF)
@@ -28783,7 +29287,8 @@ bool SemanticSolver::classic_solve_greedy() {
                          best_total_vehicle_distance,
                          best_after,
                          best_removed);
-                if (!execute_bomb_route(best_route)) return false;
+                if (!flush_deferred_safe_prefix() ||
+                    !execute_bomb_route(best_route)) return false;
                 capture_replay_frame();
                 print_grid();
                 return true;
@@ -28916,6 +29421,7 @@ bool SemanticSolver::classic_solve_greedy() {
         bool best_uses_bomb_after = false;
         bool safe_prefix_found = false;
         int safe_prefix_box_idx = -1;
+        int safe_prefix_target_idx = -1;
         int safe_prefix_distance = CLASSIC_INF_COST;
         int safe_prefix_vehicle_turns = CLASSIC_INF_COST;
         int safe_prefix_box_route_penalty = CLASSIC_INF_COST;
@@ -28957,8 +29463,14 @@ bool SemanticSolver::classic_solve_greedy() {
             tgt_indices, nt,
             cost, n,
             assignment);
-        if (progress_prefix_result < 0) return false;
-        if (progress_prefix_result > 0) continue;
+        if (progress_prefix_result < 0) return fail_after_deferred_flush();
+        if (progress_prefix_result > 0) {
+            safe_prefix_chain_box_index = -1;
+            safe_prefix_chain_target_index = -1;
+            safe_prefix_chain_from = point(-1, -1);
+            safe_prefix_chain_to = point(-1, -1);
+            continue;
+        }
 
         bool scan_full_finite_fallback = false;
 #ifndef CLASSIC_USE_FULL_LOOKAHEAD
@@ -29294,6 +29806,28 @@ bool SemanticSolver::classic_solve_greedy() {
                                                    boxes[cand_bi].id) &&
                     !(prefix_box == cand_box_pos) &&
                     classic_find_free_target_at(prefix_box) < 0 &&
+                    classic_safe_prefix_preserves_target_progress(
+                        safe_prefix_chain_box_index,
+                        safe_prefix_chain_target_index,
+                        cand_bi,
+                        cands[ci].ti,
+                        cand_box_pos.x,
+                        cand_box_pos.y,
+                        prefix_box.x,
+                        prefix_box.y,
+                        cand_target_pos.x,
+                        cand_target_pos.y) &&
+                    classic_safe_prefix_target_switch_keeps_direction(
+                        safe_prefix_chain_box_index,
+                        safe_prefix_chain_target_index,
+                        cand_bi,
+                        cands[ci].ti,
+                        normalize_axis_step(safe_prefix_chain_from,
+                                            safe_prefix_chain_to).x,
+                        normalize_axis_step(safe_prefix_chain_from,
+                                            safe_prefix_chain_to).y,
+                        normalize_axis_step(cand_box_pos, prefix_box).x,
+                        normalize_axis_step(cand_box_pos, prefix_box).y) &&
                     !(boxes[cand_bi].id == last_buffer_id &&
                       prefix_box == last_buffer_from)) {
                     int prefix_distance = score_vehicle_grid_distance(prefix);
@@ -29318,6 +29852,7 @@ bool SemanticSolver::classic_solve_greedy() {
                              safe_prefix_box_idx, cands[ci].ti})) {
                         safe_prefix_found = true;
                         safe_prefix_box_idx = cand_bi;
+                        safe_prefix_target_idx = cands[ci].ti;
                         safe_prefix_distance = prefix_distance;
                         safe_prefix_vehicle_turns = prefix_vehicle_turns;
                         safe_prefix_box_route_penalty =
@@ -29381,22 +29916,53 @@ bool SemanticSolver::classic_solve_greedy() {
 
         if (best_b == -1 && safe_prefix_found && safe_prefix_box_idx >= 0) {
             point prefix_from = boxes[safe_prefix_box_idx].pos;
-            if (!execute_plan_step_by_step(safe_prefix)) {
-                solver_log("Classic safe-prefix exec failed: %s", last_action_status);
+
+            if (bomb_count > 0) {
+                if (!execute_plan_after_deferred(safe_prefix,
+                                                 0.0f, 0.0f, RT_NULL)) {
+                    solver_log("Classic safe-prefix exec failed: %s",
+                               last_action_status);
+                    g_classic_error_code = last_execution_resource_exhausted
+                                         ? CLS_ERR_RESOURCE_EXHAUSTED
+                                         : CLS_ERR_EXEC_FAIL;
+                    return false;
+                }
+                boxes[safe_prefix_box_idx].pos = safe_prefix_box_pos;
+                player = safe_prefix_player;
+                capture_replay_frame();
+            } else if (!defer_safe_prefix(safe_prefix_box_idx,
+                                   safe_prefix,
+                                   safe_prefix_box_pos,
+                                   safe_prefix_player)) {
+                if (deferred_safe_prefix_execution_failed ||
+                    !flush_deferred_safe_prefix()) {
+                    solver_log("Classic deferred safe-prefix flush failed: %s",
+                               last_action_status);
+                    return false;
+                }
+                if (!defer_safe_prefix(safe_prefix_box_idx,
+                                       safe_prefix,
+                                       safe_prefix_box_pos,
+                                       safe_prefix_player)) {
+                    solver_log("Classic safe-prefix defer failed");
 #if CLASSIC_EXEC_IPS_DIAG_ENABLED
-                classic_exec_diag_write(CLASSIC_EXEC_DIAG_MOVE_RESULT,
-                                        move_debug_get_last_result(),
-                                        safe_prefix_box_pos.x + 1,
-                                        safe_prefix_box_pos.y + 1, 0, 0);
+                    classic_exec_diag_write(CLASSIC_EXEC_DIAG_MOVE_RESULT,
+                                            move_debug_get_last_result(),
+                                            safe_prefix_box_pos.x + 1,
+                                            safe_prefix_box_pos.y + 1, 0, 0);
 #endif
-                g_classic_error_code = CLS_ERR_EXEC_FAIL;
-                return false;
+                    g_classic_error_code = deferred_safe_prefix_execution_failed
+                                         ? g_classic_error_code
+                                         : CLS_ERR_EXEC_FAIL;
+                    return false;
+                }
             }
-            boxes[safe_prefix_box_idx].pos = safe_prefix_box_pos;
-            player = safe_prefix_player;
             last_buffer_id = boxes[safe_prefix_box_idx].id;
             last_buffer_from = prefix_from;
-            capture_replay_frame();
+            safe_prefix_chain_box_index = safe_prefix_box_idx;
+            safe_prefix_chain_target_index = safe_prefix_target_idx;
+            safe_prefix_chain_from = prefix_from;
+            safe_prefix_chain_to = safe_prefix_box_pos;
             continue;
         }
 
@@ -29708,6 +30274,7 @@ bool SemanticSolver::classic_solve_greedy() {
             // 闁哄牜鍓濋棅鈺傜▕閻斿憡笑 INF),閺夆晜鐟╅崳鐑藉及閹呯???stuck box,???blocker ???buffer
             // 閻熸瑱绲???caged box,濞戞捁顕ч幆濠囨偝椤栫偛娅???cost 闁活厸鏅犲Ο鈧???
             if (best_b == -1 || best_cost >= CLASSIC_INF_COST) {
+                if (!flush_deferred_safe_prefix()) return false;
                 if (classic_try_buffer_unblock(box_indices, nb, tgt_indices, nt)) {
                     continue;  // 鐎圭寮剁敮瑙勭▔閳ь剚绋?buffer,濞戞捁顑囨槑濠囧偝椤栧鏅堣嵂?cost 闁活厸鏅犲Ο鈧?
                 }
@@ -29722,11 +30289,15 @@ bool SemanticSolver::classic_solve_greedy() {
                     solver_log("Classic Greedy: no feasible assignment");
                     g_classic_error_code = CLS_ERR_NO_ASSIGNMENT;
                 }
-                return false;
+                return fail_after_deferred_flush();
             }
         }
 
         // 5. Execute the chosen subtask
+        safe_prefix_chain_box_index = -1;
+        safe_prefix_chain_target_index = -1;
+        safe_prefix_chain_from = point(-1, -1);
+        safe_prefix_chain_to = point(-1, -1);
         int bi = box_indices[best_b];
         int ti = tgt_indices[best_t];
         point box_pos = boxes[bi].pos;
@@ -29745,7 +30316,7 @@ bool SemanticSolver::classic_solve_greedy() {
             g_classic_error_code = last_subtask_resource_exhausted
                                  ? CLS_ERR_RESOURCE_EXHAUSTED
                                  : CLS_ERR_SUBTASK_FAIL;
-            return false;
+            return fail_after_deferred_flush();
         }
         
         // 6. Reject any stale candidate that would enter another free target.
@@ -29753,7 +30324,45 @@ bool SemanticSolver::classic_solve_greedy() {
         if (!res.success) {
             solver_log("Classic: selected route violates target-entry policy");
             g_classic_error_code = CLS_ERR_SUBTASK_FAIL;
-            return false;
+            return fail_after_deferred_flush();
+        }
+
+        SimpleVector<Action> opportunity_path;
+        int opportunity_box_index = -1;
+        point interrupted_box_pos = box_pos;
+        point interrupted_player = player;
+        if (build_zero_approach_completion_interrupt(
+                res.path,
+                bi,
+                ti,
+                -1,
+                &opportunity_path,
+                &opportunity_box_index,
+                &interrupted_box_pos,
+                &interrupted_player)) {
+            if (!execute_plan_after_deferred(opportunity_path,
+                                             0.0f, 0.0f, RT_NULL)) {
+                solver_log("Classic opportunity exec failed: %s",
+                           last_action_status);
+                g_classic_error_code = last_execution_resource_exhausted
+                                     ? CLS_ERR_RESOURCE_EXHAUSTED
+                                     : CLS_ERR_EXEC_FAIL;
+                return false;
+            }
+            boxes[bi].pos = interrupted_box_pos;
+            player = interrupted_player;
+            if (opportunity_box_index < 0 ||
+                opportunity_box_index >= box_count ||
+                boxes[opportunity_box_index].active) {
+                solver_log("Classic opportunity completion was not committed");
+                g_classic_error_code = CLS_ERR_INCOMPLETE;
+                return false;
+            }
+            progress_prefix_used_since_completion = false;
+            safe_prefix_chain_box_index = -1;
+            safe_prefix_chain_target_index = -1;
+            capture_replay_frame();
+            continue;
         }
 
         SimpleVector<Action> execution_path = res.path;
@@ -29777,7 +30386,7 @@ bool SemanticSolver::classic_solve_greedy() {
         if (execution_path.failed() || task_boundary_points.failed()) {
             solver_log("Classic: execution batch resource exhausted");
             g_classic_error_code = CLS_ERR_RESOURCE_EXHAUSTED;
-            return false;
+            return fail_after_deferred_flush();
         }
         
         // 7. Execute path.  A box subtask may opportunistically route through
@@ -29798,9 +30407,10 @@ bool SemanticSolver::classic_solve_greedy() {
             if (prefix.failed()) {
                 solver_log("Classic: explosion prefix resource exhausted");
                 g_classic_error_code = CLS_ERR_RESOURCE_EXHAUSTED;
-                return false;
+                return fail_after_deferred_flush();
             }
-            if (!execute_plan_step_by_step(prefix)) {
+            if (!execute_plan_after_deferred(prefix,
+                                             0.0f, 0.0f, RT_NULL)) {
                 solver_log("Classic: exec failed: %s", last_action_status);
 #if CLASSIC_EXEC_IPS_DIAG_ENABLED
                 classic_exec_diag_write(CLASSIC_EXEC_DIAG_MOVE_RESULT,
@@ -29818,10 +30428,10 @@ bool SemanticSolver::classic_solve_greedy() {
             continue;
         }
 
-        if (!execute_plan_step_by_step(execution_path,
-                                       0.0f,
-                                       0.0f,
-                                       &task_boundary_points)) {
+        if (!execute_plan_after_deferred(execution_path,
+                                         0.0f,
+                                         0.0f,
+                                         &task_boundary_points)) {
             solver_log("Classic: exec failed: %s", last_action_status);
 #if CLASSIC_EXEC_IPS_DIAG_ENABLED
             classic_exec_diag_write(CLASSIC_EXEC_DIAG_MOVE_RESULT,
