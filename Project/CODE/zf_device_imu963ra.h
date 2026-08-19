@@ -204,6 +204,27 @@ extern "C" {
 #error "IMU_GYRO_SAMPLE_RATE_HZ 只支持 1000u 或 2000u"
 #endif
 
+/* [gyro-integrity 2026-08-19] IMU1/IMU2 共用护栏。阈值属安全护栏不是 PID。
+ * 总开关/子开关真源见 project_compile_switches.h 的 IMU_GYRO_*_ACTIVE；
+ * 本块数值只在对应 ACTIVE 路径里被引用，关宏后不进入热路径。
+ *   IMU_GYRO_FUSION_CROSSCHECK_DPS : |ω1-ω2| 超过则不平均。有 last 时：一只相对
+ *     last 跳变超 IMU_GYRO_SPIKE_JUMP_MAX_DPS 则丢该只；两只都跳选距 last 更近；
+ *     两只都没跳则选离 last 更远的跟转源（避免冻结尾随）。无 last 时选 |ω| 较小者。
+ *   IMU_GYRO_SPIKE_ABS_MAX_DPS     : 去偏后 |ω| 超过则丢本拍（有 prev 保持 prev，
+ *     无 prev 本拍按 0，不建立 prev）。首拍同时受 IMU_GYRO_SPIKE_JUMP_MAX_DPS
+ *     约束，避免介于 JUMP 与 ABS 之间的坏帧写成 prev 后把真样本全部挡住。
+ *   IMU_GYRO_SPIKE_JUMP_MAX_DPS    : |ω-ω_prev| 超过则保持 prev、不更新 prev。
+ *   IMU_GYRO_DT_MIN_S / MAX_S      : 由 IMU_GYRO_SAMPLE_DT_S 派生。MAX 夹顶防
+ *     长间隔一次灌入过大切片；MIN 只是预期下限说明，正间隔低于 MIN 仍用真实 dt，
+ *     避免 PIT 补跑把过小间隔替换成 IMU_GYRO_SAMPLE_DT_S 而多积一拍。
+ *   IMU963RA_STATUS_GDA_MASK       : STATUS_REG 陀螺数据就绪位。 */
+#define IMU_GYRO_FUSION_CROSSCHECK_DPS              (50.0f)
+#define IMU_GYRO_SPIKE_ABS_MAX_DPS                  (800.0f)
+#define IMU_GYRO_SPIKE_JUMP_MAX_DPS                 (400.0f)
+#define IMU_GYRO_DT_MIN_S                           (IMU_GYRO_SAMPLE_DT_S * 0.5f)
+#define IMU_GYRO_DT_MAX_S                           (IMU_GYRO_SAMPLE_DT_S * 3.0f)
+#define IMU963RA_STATUS_GDA_MASK                    (0x02u)
+
 #define IMU963RA_MAG_SAMPLE                         (0x19)                      
 
 //================================================Internal Register Addresses of IMU963RA================================================
@@ -227,10 +248,45 @@ extern float IMU_acc_offset[2];
 
 extern float gyro_x_dps ;     // 物理单位：度/秒
 extern float gyro_y_dps ;     // 物理单位：度/秒
+/* 仅尖峰或互证 ACTIVE 时才 volatile：线程（PWA/复标定）与 ISR 同读去偏后 ω。
+ * 两者都关则与历史一致，非 volatile，避免关宏后仍多一次内存屏障。 */
+#if IMU_GYRO_SPIKE_GUARD_ACTIVE || IMU_GYRO_FUSION_CROSSCHECK_ACTIVE
+extern volatile float gyro_z_dps ;     // 物理单位：度/秒
+#else
 extern float gyro_z_dps ;     // 物理单位：度/秒
+#endif
+
+#if IMU_GYRO_INTEGRATE_REAL_DT_ACTIVE
+/* 只 enable DWT CYCCNT，不清零（isr_timing 可能共用）。have_stamp=0 返回
+ * IMU_GYRO_SAMPLE_DT_S 并记下 stamp；之后用真实间隔，夹到 IMU_GYRO_DT_MAX_S。 */
+void imu_gyro_integrity_dwt_ensure(void);
+float imu_gyro_integrate_dt_s(uint8 *have_stamp);
+#endif
+#if IMU_GYRO_SPIKE_GUARD_ACTIVE
+/* 去偏后护栏。超 IMU_GYRO_SPIKE_ABS_MAX_DPS / IMU_GYRO_SPIKE_JUMP_MAX_DPS
+ * 则不更新 prev。无 prev 且超幅值返回 0。 */
+float imu_gyro_spike_guard(float now, float *prev, uint8 *have_prev);
+#endif
+#if IMU_GYRO_FUSION_CROSSCHECK_ACTIVE
+/* |w1-w2|<=IMU_GYRO_FUSION_CROSSCHECK_DPS 则平均；否则按跳变/冻结规则选一只。
+ * publish 给积分与 motion_gyro_z_dps_get() 共用。 */
+float imu_gyro_fusion_crosscheck(float w1, float w2, float last_published, uint8 have_last);
+void imu_gyro_publish_z_dps(float w);
+extern volatile float g_gyro_z_published_dps;
+extern volatile uint8 g_gyro_z_published_valid;
+#endif
+#if IMU_GYRO_INTEGRATE_TRAPEZOID_ACTIVE
+/* 无 prev：矩形 w_now*dt 并记下 prev；有 prev：0.5*(w_now+w_prev)*dt。 */
+float imu_gyro_trap_step(float w_now, float *w_prev, uint8 *have_prev, float dt);
+#endif
+#if IMU_GYRO_STATUS_READY_ACTIVE
+/* 读 STATUS_REG，bit 见 IMU963RA_STATUS_GDA_MASK。全 1 当 fail-open。 */
+uint8 imu963ra_gyro_data_ready(void);
+#endif
 
 // 默认放置朝向的统一配置口：
 // 0=朝下，90=朝右，180/-180=朝上，-90=朝左。
+// 写入时量化到最近整数倍 MOTION_HEADING_CARDINAL_STEP_DEG。
 // 上层若需要查询或覆盖默认零点，只应通过这里访问。
 float imu_heading_default_get_deg(void);
 void imu_heading_default_set_deg(float heading_deg);

@@ -297,9 +297,9 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
 #endif
 
 /* HOLD angle loop defaults. */
-#define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.575f)
+#define DUCT_ANGLE_PID_HOLD_KP_DEFAULT                   (0.655f)
 #define DUCT_ANGLE_PID_HOLD_KI_DEFAULT                   (0.0f)
-#define DUCT_ANGLE_PID_HOLD_KD_DEFAULT                   (1.2f)
+#define DUCT_ANGLE_PID_HOLD_KD_DEFAULT                   (1.3f)
 #define DUCT_ANGLE_PID_HOLD_MAXI_DEFAULT                 (0.0f)
 #define DUCT_ANGLE_PID_HOLD_MAXO_DEFAULT                 (5.0f)
 #define DUCT_ANGLE_PID_HOLD_DEADZONE_DEFAULT             (0.0f)

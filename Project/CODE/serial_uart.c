@@ -2961,16 +2961,15 @@ static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter)
                       (unsigned int)age_ms,
                       snapshot.car_row,
                       snapshot.car_col);
-           /* flag=0 期间 IMU 会把 current_angle 钉回 g_imu_heading_default_deg。
-            * 核验/空图重取等场内重启若仍用上一关返航时写入的默认角, 返航会按
-            * 发车初始航向解算麦轮方向。先把默认角锁成当前任务航向再脉冲。 */
+           /* flag=0 期间 IMU 只把 AngleSetpoint 钉到默认航向最近整数倍
+            * MOTION_HEADING_CARDINAL_STEP_DEG，不改写 current_angle。
+            * 先把默认角锁成当前朝向的最近整数倍再脉冲。 */
            imu_heading_default_set_deg(current_angle);
            current_angle_start_flag = 0;
            SysAnglePID_flag = 0;
            rt_thread_mdelay(10);
            current_angle_start_flag = 1;
-           motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
-           SysAnglePID_flag = 1;
+           motion_angle_hold_lock_cardinal();
            start_diag_dump_context("handoff_complete_before_solve_now",
                                    "auto",
                                    RT_NULL,

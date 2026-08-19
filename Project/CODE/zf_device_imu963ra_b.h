@@ -57,7 +57,17 @@ extern float IMU_offset_b[3];
 extern float IMU_acc_offset_b[2];
 extern float gyro_x_dps_b;     // 物理单位: 度/秒
 extern float gyro_y_dps_b;     // 物理单位: 度/秒
+/* volatile 条件与 IMU1 相同，见 zf_device_imu963ra.h。 */
+#if IMU_GYRO_SPIKE_GUARD_ACTIVE || IMU_GYRO_FUSION_CROSSCHECK_ACTIVE
+extern volatile float gyro_z_dps_b;     // 物理单位: 度/秒
+#else
 extern float gyro_z_dps_b;     // 物理单位: 度/秒
+#endif
+
+#if IMU_GYRO_STATUS_READY_ACTIVE
+/* 关 IMU_GYRO_STATUS_READY_ACTIVE 时本原型不存在。 */
+uint8 imu963ra_b_gyro_data_ready(void);
+#endif
 
 // 兼容第二套 IMU 的默认航向配置口:
 // 0=朝下, 90=朝右, 180/-180=朝上, -90=朝左.

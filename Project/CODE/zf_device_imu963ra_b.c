@@ -13,7 +13,12 @@ int16 imu963ra_b_mag_x = 0, imu963ra_b_mag_y = 0, imu963ra_b_mag_z = 0;
 
 float gyro_x_dps_b = 0.0;     // 物理单位: 度/秒
 float gyro_y_dps_b = 0.0;     // 物理单位: 度/秒
+/* volatile 条件与 IMU1 相同：仅 SPIKE_GUARD 或 CROSSCHECK ACTIVE。 */
+#if IMU_GYRO_SPIKE_GUARD_ACTIVE || IMU_GYRO_FUSION_CROSSCHECK_ACTIVE
+volatile float gyro_z_dps_b = 0.0;     // 物理单位: 度/秒
+#else
 float gyro_z_dps_b = 0.0;     // 物理单位: 度/秒
+#endif
 
 
 //-------------------------------------------------------------------------------------------------------------------
@@ -520,7 +525,8 @@ uint8 imu963ra_b_init(void) {
 // 统一把第二套 current_angle_b 钉回规范默认航向, 避免双默认值漂移.
 void imu_heading_b_apply_default_now(void)
 {
-    // 第二套只更新自己的 current_angle_b, 不动 AngleSetpoint (避免覆盖 IMU1 的 PID setpoint).
+    /* 仅在积分尚未开始、需要把 IMU2 航向种子到默认角时调用。
+     * 积分关闭的 PIT 路径不再钉 current_angle_b，与 IMU1 保持真实航向一致。 */
     current_angle_b = imu_heading_default_get_deg();
 }
 
@@ -537,6 +543,10 @@ void imu_heading_b_default_set_deg(float heading_deg)
 void set_boot_angle_b(int argc, char** argv) {
     if (argc > 1) {
         imu_heading_b_default_set_deg((float)atoi(argv[1]));
+        if (current_angle_start_flag == 0) {
+            current_angle = imu_heading_default_get_deg();
+            imu_heading_b_apply_default_now();
+        }
         LOG_I("Shared IMU default heading set to: %d\n", (int)imu_heading_b_default_get_deg());
     } else {
         LOG_I("Usage: set_boot_angle_b <int_angle> (alias of set_boot_angle)\n");
@@ -545,12 +555,48 @@ void set_boot_angle_b(int argc, char** argv) {
 }
 MSH_CMD_EXPORT(set_boot_angle_b, Alias of set_boot_angle for shared IMU heading);
 
+#if IMU_GYRO_STATUS_READY_ACTIVE
+/* 关 IMU_GYRO_STATUS_READY_ACTIVE 时本函数不编译，handler 无条件 get_gyro。 */
+uint8 imu963ra_b_gyro_data_ready(void)
+{
+    uint8 status = imu963ra_b_read_acc_gyro_register(IMU963RA_STATUS_REG);
+    if (status == 0xFFu) {
+        return 1u;
+    }
+    return (uint8)((status & IMU963RA_STATUS_GDA_MASK) != 0u);
+}
+#endif
+
 void imu963ra_b_pit_handler(void *parm)
 {
+    /* FUSION 正常时本 handler 只采样、写 g_gyro_z_dps_b_shared，不积分、
+     * 不推进 REAL_DT stamp。仅 IMU2_ONLY 或 FUSION 且 !g_imu1_alive 才积分。 */
+#if IMU_GYRO_SPIKE_GUARD_ACTIVE
+    static float s_imu2_spike_prev = 0.0f;
+    static uint8 s_imu2_spike_have = 0u;
+#endif
+#if IMU_GYRO_INTEGRATE_REAL_DT_ACTIVE
+    static uint8 s_imu2_dt_have = 0u;
+#endif
+#if IMU_GYRO_INTEGRATE_TRAPEZOID_ACTIVE
+    static float s_imu2_trap_prev = 0.0f;
+    static uint8 s_imu2_trap_have = 0u;
+#endif
+#if IMU_GYRO_STATUS_READY_ACTIVE
+    static uint8 s_imu2_have_gyro_raw = 0u;
+#endif
+    (void)parm;
 #if ACCEL_ODOM_ENABLED
 		imu963ra_b_get_acc();
 #endif
+#if IMU_GYRO_STATUS_READY_ACTIVE
+    if (imu963ra_b_gyro_data_ready() || (s_imu2_have_gyro_raw == 0u)) {
+        imu963ra_b_get_gyro();
+        s_imu2_have_gyro_raw = 1u;
+    }
+#else
 		imu963ra_b_get_gyro();
+#endif
 //	imu963ra_b_get_mag();
 
 //		gyro_x_dps_b = (float)imu963ra_b_gyro_x / 14.3f;
@@ -573,33 +619,86 @@ void imu963ra_b_pit_handler(void *parm)
 //		gyro_x_dps_b -= IMU_offset_b[0];
 //		gyro_y_dps_b -= IMU_offset_b[1];
 		gyro_z_dps_b -= IMU_offset_b[2];
+#if IMU_GYRO_SPIKE_GUARD_ACTIVE
+        gyro_z_dps_b = imu_gyro_spike_guard(gyro_z_dps_b, &s_imu2_spike_prev, &s_imu2_spike_have);
+#endif
 
         // 保持共享值始终是最新 IMU2 角速度; PWA/融合 helper 即使在积分关闭时也能看到实时采样.
         g_gyro_z_dps_b_shared = gyro_z_dps_b;
 
 	if(current_angle_start_flag==1) {
 #if IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU2_ONLY
-        // IMU2-only: 业务层仍统一读取 current_angle, 由第二套 IMU 直接驱动.
+#if IMU_GYRO_INTEGRATE_STEPPED_ACTIVE
+        {
+#if IMU_GYRO_INTEGRATE_REAL_DT_ACTIVE
+            float dt = imu_gyro_integrate_dt_s(&s_imu2_dt_have);
+#else
+            float dt = IMU_GYRO_SAMPLE_DT_S;
+#endif
+#if IMU_GYRO_INTEGRATE_TRAPEZOID_ACTIVE
+            float dth = imu_gyro_trap_step(gyro_z_dps_b, &s_imu2_trap_prev, &s_imu2_trap_have, dt);
+#else
+            float dth = gyro_z_dps_b * dt;
+#endif
+            current_angle += dth;
+            current_angle_b += dth;
+        }
+#else
+        /* STEPPED_ACTIVE=0：与加入完整性特性前同一条累加式。 */
         current_angle += gyro_z_dps_b * IMU_GYRO_SAMPLE_DT_S;
         current_angle_b += gyro_z_dps_b * IMU_GYRO_SAMPLE_DT_S;
+#endif
 #elif IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_FUSION
         // 正常融合时由 PIT_CH1 单点积分, 避免 PIT_CH1/PIT_CH3 双重积分 race.
         // 若 IMU1 初始化失败没有 PIT_CH1, 则 PIT_CH3 自动降级为 IMU2-only 积分.
         if (!g_imu1_alive) {
+#if IMU_GYRO_FUSION_CROSSCHECK_ACTIVE
+            imu_gyro_publish_z_dps(gyro_z_dps_b);
+#endif
+#if IMU_GYRO_INTEGRATE_STEPPED_ACTIVE
+            {
+#if IMU_GYRO_INTEGRATE_REAL_DT_ACTIVE
+                float dt = imu_gyro_integrate_dt_s(&s_imu2_dt_have);
+#else
+                float dt = IMU_GYRO_SAMPLE_DT_S;
+#endif
+#if IMU_GYRO_INTEGRATE_TRAPEZOID_ACTIVE
+                float dth = imu_gyro_trap_step(gyro_z_dps_b, &s_imu2_trap_prev, &s_imu2_trap_have, dt);
+#else
+                float dth = gyro_z_dps_b * dt;
+#endif
+                current_angle += dth;
+                current_angle_b += dth;
+            }
+#else
             current_angle += gyro_z_dps_b * IMU_GYRO_SAMPLE_DT_S;
             current_angle_b += gyro_z_dps_b * IMU_GYRO_SAMPLE_DT_S;
+#endif
         }
 #endif
     }
 	else {
 #if IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU2_ONLY
+#if IMU_GYRO_INTEGRATE_REAL_DT_ACTIVE
+        s_imu2_dt_have = 0u;
+#endif
+#if IMU_GYRO_INTEGRATE_TRAPEZOID_ACTIVE
+        s_imu2_trap_have = 0u;
+#endif
         imu_heading_apply_default_now();
-        imu_heading_b_apply_default_now();
 #elif IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_FUSION
-        // IMU1 正常时由 PIT_CH1 统一钉默认航向; IMU1 不可用时由 IMU2 接管.
+        // IMU1 正常时由 PIT_CH1 统一钉 AngleSetpoint; IMU1 不可用时由 IMU2 接管.
         if (!g_imu1_alive) {
+#if IMU_GYRO_INTEGRATE_REAL_DT_ACTIVE
+            s_imu2_dt_have = 0u;
+#endif
+#if IMU_GYRO_INTEGRATE_TRAPEZOID_ACTIVE
+            s_imu2_trap_have = 0u;
+#endif
+#if IMU_GYRO_FUSION_CROSSCHECK_ACTIVE
+            imu_gyro_publish_z_dps(gyro_z_dps_b);
+#endif
             imu_heading_apply_default_now();
-            imu_heading_b_apply_default_now();
         }
 #endif
     }

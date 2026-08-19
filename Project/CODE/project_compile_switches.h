@@ -884,7 +884,7 @@
  *   IMU_GYRO_SOURCE_FUSION     = 两套 IMU 都初始化/采样。正常路径取 IMU1+IMU2 平均；
  *                                任一套初始化失败时，自动退化为仍可用的 IMU。
  *
- * 当前正式基线为 IMU_GYRO_SOURCE_IMU1_ONLY（见下方宏定义）。切换
+ * 当前生效值以本文件 IMU_GYRO_SOURCE 宏为准。切换
  * IMU1_ONLY / IMU2_ONLY / FUSION 时，只改 IMU_GYRO_SOURCE 这一行，
  * 业务层继续统一读取 current_angle。
  */
@@ -895,7 +895,7 @@
 #ifdef IMU_GYRO_SOURCE
 #error "IMU_GYRO_SOURCE 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define IMU_GYRO_SOURCE  IMU_GYRO_SOURCE_IMU2_ONLY
+#define IMU_GYRO_SOURCE  IMU_GYRO_SOURCE_FUSION
 
 #if (IMU_GYRO_SOURCE != IMU_GYRO_SOURCE_IMU1_ONLY) && \
     (IMU_GYRO_SOURCE != IMU_GYRO_SOURCE_IMU2_ONLY) && \
@@ -915,6 +915,115 @@
 #if !IMU1_ENABLED && !IMU2_ENABLED
 #error "至少必须启用一套 IMU。"
 #endif
+
+/* [gyro-integrity 2026-08-19] 陀螺积分完整性（结构性总开关 + 子开关）。
+ *
+ * 总开关 IMU_GYRO_INTEGRITY_ENABLED:
+ *   1 = 允许下面各子开关各自进入代码路径（仍须子开关自己为 1）。
+ *   0 = 下列全部 *_ACTIVE 恒为 0，与加入本特性前的热路径同构：
+ *       积分 `ω * IMU_GYRO_SAMPLE_DT_S`、FUSION 裸平均、ISR 先 CH1 再 CH3、
+ *       不读 STATUS_REG、无尖峰、gyro_z_dps 非 volatile。
+ *       这是编译期剔除，不是运行期 if：关总开关后 helper / 静态量 / published ω /
+ *       额外 SPI / DWT / 互证 / 同拍换序全部消失，零周期、零 RAM、零 ROM。
+ *
+ * 子开关（仅当总开关为 1 时才可能 ACTIVE）:
+ *   IMU_GYRO_FUSION_CROSSCHECK_ENABLED
+ *     1 = FUSION 下 |ω1-ω2| 超过 IMU_GYRO_FUSION_CROSSCHECK_DPS 时不裸平均；
+ *         一只相对已发布 ω 跳变超 IMU_GYRO_SPIKE_JUMP_MAX_DPS 则丢该只，
+ *         两只都没跳则选跟转源（避免冻结尾随）。HOLD 经
+ *         motion_gyro_z_dps_get() 读 g_gyro_z_published_dps，与积分同一 ω。
+ *     0 = FUSION 仍 (ω1+ω2)/2，get() 走历史三路 alive 分支。
+ *   IMU_GYRO_FUSION_SAME_TICK_ENABLED
+ *     1 = PIT_IRQHandler 先 CH3 再 CH1，本拍融合用本拍 IMU2（仍须 IMU2_ENABLED）。
+ *     0 = 保持历史 CH1→CH3（融合用上一拍 IMU2）。
+ *   IMU_GYRO_INTEGRATE_REAL_DT_ENABLED
+ *     1 = 真正执行积分的那个 handler 用 DWT 间隔；超过 IMU_GYRO_DT_MAX_S 夹顶，
+ *         正间隔低于 IMU_GYRO_DT_MIN_S 仍用真实 dt（避免补跑多积），
+ *         非正才回退 IMU_GYRO_SAMPLE_DT_S。第一拍 / start_flag 0→1 用标称 dt。
+ *     0 = 固定乘 IMU_GYRO_SAMPLE_DT_S。
+ *   IMU_GYRO_INTEGRATE_TRAPEZOID_ENABLED
+ *     1 = 0.5*(ω+ω_prev)*dt；无 prev 的第一拍仍矩形。
+ *     0 = 矩形 ω*dt。
+ *   IMU_GYRO_STATUS_READY_ENABLED
+ *     1 = 读 IMU963RA_STATUS_REG 的 IMU963RA_STATUS_GDA_MASK，未就绪则保持上一帧
+ *         raw（首拍无 raw 时强制读）。总线读成全 1 视为 fail-open，照常读数据。
+ *     0 = 每拍无条件 get_gyro()。
+ *   IMU_GYRO_SPIKE_GUARD_ENABLED
+ *     1 = 去偏后 |ω| 超 IMU_GYRO_SPIKE_ABS_MAX_DPS 或相对上一拍跳变超
+ *         IMU_GYRO_SPIKE_JUMP_MAX_DPS 则保持上一拍；无 prev 时 |ω| 超 JUMP 或
+ *         ABS 则本拍按 0、不建 prev。
+ *     0 = 去偏后直接积分。
+ *
+ * 业务代码只测 *_ACTIVE（= 总开关 && 子开关 && 必要的源条件），不要直接测
+ * *_ENABLED。护栏阈值唯一入口 zf_device_imu963ra.h。一键回退只改总开关为 0。
+ * 这是控制代码路径开关，不是调参。 */
+#ifdef IMU_GYRO_INTEGRITY_ENABLED
+#error "IMU_GYRO_INTEGRITY_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define IMU_GYRO_INTEGRITY_ENABLED           (1)
+
+#ifdef IMU_GYRO_FUSION_CROSSCHECK_ENABLED
+#error "IMU_GYRO_FUSION_CROSSCHECK_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define IMU_GYRO_FUSION_CROSSCHECK_ENABLED   (1)
+
+#ifdef IMU_GYRO_FUSION_SAME_TICK_ENABLED
+#error "IMU_GYRO_FUSION_SAME_TICK_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define IMU_GYRO_FUSION_SAME_TICK_ENABLED    (1)
+
+#ifdef IMU_GYRO_INTEGRATE_REAL_DT_ENABLED
+#error "IMU_GYRO_INTEGRATE_REAL_DT_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define IMU_GYRO_INTEGRATE_REAL_DT_ENABLED   (1)
+
+#ifdef IMU_GYRO_INTEGRATE_TRAPEZOID_ENABLED
+#error "IMU_GYRO_INTEGRATE_TRAPEZOID_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define IMU_GYRO_INTEGRATE_TRAPEZOID_ENABLED (1)
+
+#ifdef IMU_GYRO_STATUS_READY_ENABLED
+#error "IMU_GYRO_STATUS_READY_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define IMU_GYRO_STATUS_READY_ENABLED        (1)
+
+#ifdef IMU_GYRO_SPIKE_GUARD_ENABLED
+#error "IMU_GYRO_SPIKE_GUARD_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define IMU_GYRO_SPIKE_GUARD_ENABLED         (1)
+
+#if (IMU_GYRO_INTEGRITY_ENABLED != 0) && (IMU_GYRO_INTEGRITY_ENABLED != 1)
+#error "IMU_GYRO_INTEGRITY_ENABLED 只支持 0 或 1。"
+#endif
+#if (IMU_GYRO_FUSION_CROSSCHECK_ENABLED != 0) && (IMU_GYRO_FUSION_CROSSCHECK_ENABLED != 1)
+#error "IMU_GYRO_FUSION_CROSSCHECK_ENABLED 只支持 0 或 1。"
+#endif
+#if (IMU_GYRO_FUSION_SAME_TICK_ENABLED != 0) && (IMU_GYRO_FUSION_SAME_TICK_ENABLED != 1)
+#error "IMU_GYRO_FUSION_SAME_TICK_ENABLED 只支持 0 或 1。"
+#endif
+#if (IMU_GYRO_INTEGRATE_REAL_DT_ENABLED != 0) && (IMU_GYRO_INTEGRATE_REAL_DT_ENABLED != 1)
+#error "IMU_GYRO_INTEGRATE_REAL_DT_ENABLED 只支持 0 或 1。"
+#endif
+#if (IMU_GYRO_INTEGRATE_TRAPEZOID_ENABLED != 0) && (IMU_GYRO_INTEGRATE_TRAPEZOID_ENABLED != 1)
+#error "IMU_GYRO_INTEGRATE_TRAPEZOID_ENABLED 只支持 0 或 1。"
+#endif
+#if (IMU_GYRO_STATUS_READY_ENABLED != 0) && (IMU_GYRO_STATUS_READY_ENABLED != 1)
+#error "IMU_GYRO_STATUS_READY_ENABLED 只支持 0 或 1。"
+#endif
+#if (IMU_GYRO_SPIKE_GUARD_ENABLED != 0) && (IMU_GYRO_SPIKE_GUARD_ENABLED != 1)
+#error "IMU_GYRO_SPIKE_GUARD_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 业务侧只测这些 ACTIVE。总开关为 0 时全部为 0，子开关写 1 也不进路径。 */
+#define IMU_GYRO_FUSION_CROSSCHECK_ACTIVE   ((IMU_GYRO_INTEGRITY_ENABLED) && (IMU_GYRO_FUSION_CROSSCHECK_ENABLED) && (IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_FUSION))
+#define IMU_GYRO_FUSION_SAME_TICK_ACTIVE    ((IMU_GYRO_INTEGRITY_ENABLED) && (IMU_GYRO_FUSION_SAME_TICK_ENABLED) && IMU2_ENABLED)
+#define IMU_GYRO_INTEGRATE_REAL_DT_ACTIVE   ((IMU_GYRO_INTEGRITY_ENABLED) && (IMU_GYRO_INTEGRATE_REAL_DT_ENABLED))
+#define IMU_GYRO_INTEGRATE_TRAPEZOID_ACTIVE ((IMU_GYRO_INTEGRITY_ENABLED) && (IMU_GYRO_INTEGRATE_TRAPEZOID_ENABLED))
+#define IMU_GYRO_STATUS_READY_ACTIVE        ((IMU_GYRO_INTEGRITY_ENABLED) && (IMU_GYRO_STATUS_READY_ENABLED))
+#define IMU_GYRO_SPIKE_GUARD_ACTIVE         ((IMU_GYRO_INTEGRITY_ENABLED) && (IMU_GYRO_SPIKE_GUARD_ENABLED))
+/* 真实 dt 与梯形任一打开才走 dt/dth 中间变量；两者都关则 handler 保持
+ * `current_angle += ω * IMU_GYRO_SAMPLE_DT_S` 原式，无额外局部量。 */
+#define IMU_GYRO_INTEGRATE_STEPPED_ACTIVE   ((IMU_GYRO_INTEGRATE_REAL_DT_ACTIVE) || (IMU_GYRO_INTEGRATE_TRAPEZOID_ACTIVE))
 
 /* [gyro-recalib 2026-08-16] 关卡间静止窗口陀螺 Z 零漂复标定（结构性总开关）。
  *   1 = 第二/三次发车驶出发车区停稳后（serial_uart.c move_stop 之后，g_auto_run_count != 0），

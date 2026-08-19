@@ -1,4 +1,44 @@
 # Changelog
+## HOLD / 交接 / 积分关闭对齐最近整数倍 90° - 2026-08-19
+
+### Changed
+
+- HOLD 设定值不再继承上一次任意 `AngleSetpoint` 或当时的 `current_angle`。
+  `motion_heading_snap_cardinal_deg()` 把航向量化到最近整数倍
+  `MOTION_HEADING_CARDINAL_STEP_DEG`；`motion_angle_hold_lock_cardinal()` /
+  `motion_angle_hold_lock_heading()` 只改 `AngleSetpoint`，不伪造
+  `current_angle`。
+- 平移段开始、关卡交接、KEY5/KEY4 积分脉冲、二次发车里程计复位、位姿同步、
+  停车校准入口、观察转向结束后，HOLD 都锁最近整数倍 90°。
+- `imu_heading_default_set_deg()` 写入默认角时同样量化；积分关闭时 IMU 只钉
+  `AngleSetpoint`，不再把 `current_angle` / `current_angle_b` 抹成设定值。
+- `turn_to_angle()` 旋转中的过冲目标保持 `physical_target ± TURN_OVERSHOOT_DEG`，
+  不量化；结束后再锁回目标航向的最近整数倍 90°。
+
+## 陀螺积分完整性 C/D/E（互证/同拍/真实dt/梯形/GDA/尖峰） - 2026-08-19
+
+### Added
+
+- `project_compile_switches.h` 增加 `IMU_GYRO_INTEGRITY_ENABLED` 总开关及
+  `IMU_GYRO_FUSION_CROSSCHECK_ENABLED` / `IMU_GYRO_FUSION_SAME_TICK_ENABLED` /
+  `IMU_GYRO_INTEGRATE_REAL_DT_ENABLED` / `IMU_GYRO_INTEGRATE_TRAPEZOID_ENABLED` /
+  `IMU_GYRO_STATUS_READY_ENABLED` / `IMU_GYRO_SPIKE_GUARD_ENABLED`。子路径仅在
+  `(INTEGRITY && 子开关)` 下编译。关总开关或对应子开关为 0：helper/静态量/
+  额外 SPI/DWT/互证/同拍换序/尖峰/`volatile` 修饰全部编译剔除，积分回到
+  `ω * IMU_GYRO_SAMPLE_DT_S` 原式，ISR 回到 CH1→CH3；不是运行期 if，零周期
+  零 RAM。开关/ACTIVE/护栏/handler 旁注释只引用宏名，不写死数值。
+- 复核修正：互证分歧时若一只冻结、一只跟转，不再选距上一拍更近的冻结源；
+  一只相对已发布 ω 跳变超 `IMU_GYRO_SPIKE_JUMP_MAX_DPS` 则丢该只。尖峰首拍
+  同时受 JUMP 约束，避免介于 JUMP 与 ABS 之间的坏帧写成 prev 后挡住真样本。
+- 开宏：FUSION 互证（超 `IMU_GYRO_FUSION_CROSSCHECK_DPS` 不裸平均，选更接近上一拍
+  已发布 ω）+ ISR 同拍先 CH3 再 CH1；积分用 DWT 真实间隔（超过
+  `IMU_GYRO_DT_MAX_S` 夹顶，正间隔低于 `IMU_GYRO_DT_MIN_S` 仍用真实 dt，
+  避免补跑多积；非正才回退 `IMU_GYRO_SAMPLE_DT_S`）与梯形；读
+  `IMU963RA_STATUS_REG` 的 `IMU963RA_STATUS_GDA_MASK` 再更新；去偏后幅值/跳变
+  超 `IMU_GYRO_SPIKE_ABS_MAX_DPS` / `IMU_GYRO_SPIKE_JUMP_MAX_DPS` 则保持上一拍。
+  `gyro_z_dps` / `gyro_z_dps_b` 改为 volatile。互证激活时
+  `motion_gyro_z_dps_get()` 读 `g_gyro_z_published_dps`，与积分同一 ω。
+
 ## wait-ABS / KEY4 航向脉冲改为 10ms - 2026-08-19
 
 ### Changed

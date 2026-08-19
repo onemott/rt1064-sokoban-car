@@ -2832,7 +2832,7 @@ static int semantic_start_cached_map_from_key4(int stepwise_debug, const char* s
     SysAnglePID_flag = 0;
     rt_thread_mdelay(10);
     current_angle_start_flag = 1;
-    SysAnglePID_flag = 1;
+    motion_angle_hold_lock_cardinal();
 
     semantic_solve_openmv_path(openmv_map_cache);
     return 0;
@@ -21356,14 +21356,9 @@ static bool turn_to_physical_angle(float target_physical_angle) {
 
     move_stop();
     solver_turn_pid_leave(turn_pid_state);
-#if MOVE_ARRIVE_OVERSHOOT_ENABLED
-    // [anti-drift 2026-08-10 修订] HOLD 目标归位整数倍 90°, 不锚定 current_angle:
-    //   过转残留(物理停在 目标+δ) 靠 HOLD 环在移动期把车真实拉回整数倍 90°, current_angle
-    //   保持真实物理值(不伪造, 不污染位置环 theta)。若硬锚定 current_angle 只是"读数假装到位",
-    //   物理累积未消除且 theta 伪造会致下段动作起点偏差。turn 目标恒为整数倍 90°,
-    //   静止期 0.05° 残留不累积(下次 turn 绝对目标自动校准)。
-    AngleSetpoint = physical_target;
-#endif
+    /* HOLD 锁到本段旋转目标的最近整数倍 MOTION_HEADING_CARDINAL_STEP_DEG，
+     * 不锚定 current_angle。过转残留由后续 HOLD 真实拉回。 */
+    motion_angle_hold_lock_heading(physical_target);
     set_position_integration(1);
     return rotated;
 }
@@ -21408,11 +21403,9 @@ static bool turn_to_angle(float target_angle) {
     }
     move_stop();
     solver_turn_pid_leave(turn_pid_state);
-#if MOVE_ARRIVE_OVERSHOOT_ENABLED
-    // [anti-drift 2026-08-10 修订] 同 turn_to_physical_angle: 只把 HOLD 目标归位到整数倍 90°,
-    //   不锚定 current_angle(保持真实物理, HOLD 在移动期真实拉回归位)。
-    AngleSetpoint = physical_target;
-#endif
+    /* HOLD 锁到本段旋转目标的最近整数倍 MOTION_HEADING_CARDINAL_STEP_DEG，
+     * 不锚定 current_angle。过转残留由后续 HOLD 真实拉回。 */
+    motion_angle_hold_lock_heading(physical_target);
     set_position_integration(1); // Resume position integration
     return rotated;
 }
@@ -23961,6 +23954,7 @@ void SemanticSolver::solve_impl() {
     current_angle += SECOND_DEPARTURE_ANGLE_BIAS_DEG;
 #endif
     imu_heading_default_set_deg(current_angle);
+    motion_angle_hold_lock_cardinal();
     SDBG_LOG("[P3-DIAG-08] head aligned\n");
 
     // Reset only the MCU-side two-frame map debounce before the next level.

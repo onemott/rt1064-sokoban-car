@@ -285,12 +285,10 @@ static int omni_direction_experiment_run(void)
     level = rt_hw_interrupt_disable();
     start_x_cm = pose->x_cm;
     start_y_cm = pose->y_cm;
-    hold_heading_deg = current_angle;
-    AngleSetpoint = hold_heading_deg;
+    hold_heading_deg = motion_heading_snap_cardinal_deg(current_angle);
     current_angle_start_flag = 1;
-    motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
-    SysAnglePID_flag = 1;
     rt_hw_interrupt_enable(level);
+    motion_angle_hold_lock_cardinal();
 
     body_fwd_cm = body_fwd_unit * distance_cm;
     body_left_cm = body_left_unit * distance_cm;
@@ -450,12 +448,12 @@ static int position_loop_experiment_run_sequence(const char *sequence)
         return -1;
     }
 
+    imu_heading_default_set_deg(current_angle);
     current_angle_start_flag = 0;
     SysAnglePID_flag = 0;
     rt_thread_delay(100);
     current_angle_start_flag = 1;
-    motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
-    SysAnglePID_flag = 1;
+    motion_angle_hold_lock_cardinal();
     set_pose_observer_enabled(1);
     motion_cancel_clear();
 
@@ -522,8 +520,7 @@ static int position_loop_experiment_run_sequence(const char *sequence)
             LOG_I("[POS-EXP] step %d turn %c%.1f virtual %.1f -> %.1f\r\n",
                   step, op, (double)value, (double)current_virtual, (double)target_virtual);
             solver_turn_to_virtual_angle(target_virtual);
-            motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
-            SysAnglePID_flag = 1;
+            motion_angle_hold_lock_cardinal();
         } else {
             LOG_I("[POS-EXP] invalid op=%c at step=%d sequence=%s\r\n", op, step, sequence);
             motion_clear_segment_profile();
@@ -1292,12 +1289,12 @@ void main(void)
 #else
             // 单步调试第 1 步：
             // 离开发车区 -> 请求视觉端重新寻图 -> 拿到稳定有效地图后停车等待按键4
+			imu_heading_default_set_deg(current_angle);
 			current_angle_start_flag = 0;
 			SysAnglePID_flag = 0;
-			rt_thread_delay(100);
+			rt_thread_delay(10);
 			current_angle_start_flag = 1;
-			motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
-			SysAnglePID_flag = 1;
+			motion_angle_hold_lock_cardinal();
 			rt_thread_mdelay(START_ZONE_KEY5_HOLD_PREMOVE_MS);
 			set_pose_observer_enabled(1);//启动位姿观测器
 			extern void trigger_leave_start_zone(void);

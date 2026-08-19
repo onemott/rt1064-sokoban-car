@@ -9,7 +9,18 @@ int16 imu963ra_mag_x = 0, imu963ra_mag_y = 0, imu963ra_mag_z = 0;
 
 float gyro_x_dps = 0.0;     // 物理单位：度/秒
 float gyro_y_dps = 0.0;     // 物理单位：度/秒
+/* volatile 条件见 zf_device_imu963ra.h：仅 SPIKE_GUARD 或 CROSSCHECK ACTIVE。 */
+#if IMU_GYRO_SPIKE_GUARD_ACTIVE || IMU_GYRO_FUSION_CROSSCHECK_ACTIVE
+volatile float gyro_z_dps = 0.0;     // 物理单位：度/秒
+#else
 float gyro_z_dps = 0.0;     // 物理单位：度/秒
+#endif
+
+#if IMU_GYRO_FUSION_CROSSCHECK_ACTIVE
+/* 本拍用于积分/HOLD 的融合角速度。CROSSCHECK_ACTIVE=0 时本符号不存在。 */
+volatile float g_gyro_z_published_dps = 0.0f;
+volatile uint8 g_gyro_z_published_valid = 0u;
+#endif
 
 
 //-------------------------------------------------------------------------------------------------------------------
@@ -515,21 +526,11 @@ static float g_imu_heading_default_deg = 0.0f;
 
 extern float AngleSetpoint;
 
-static float normalize_heading_deg(float heading_deg)
-{
-    while (heading_deg > 180.0f) {
-        heading_deg -= 360.0f;
-    }
-    while (heading_deg <= -180.0f) {
-        heading_deg += 360.0f;
-    }
-    return heading_deg;
-}
-
 void imu_heading_apply_default_now(void)
 {
-    current_angle = g_imu_heading_default_deg;
-    AngleSetpoint = g_imu_heading_default_deg;
+    /* 积分关闭时只把 HOLD 设定值钉到默认航向最近整数倍 MOTION_HEADING_CARDINAL_STEP_DEG。
+     * 不改写 current_angle：否则 HOLD 误差被抹成 0，几度偏航无法被拉回。 */
+    AngleSetpoint = motion_heading_snap_cardinal_deg(g_imu_heading_default_deg);
 }
 
 float imu_heading_default_get_deg(void)
@@ -539,20 +540,25 @@ float imu_heading_default_get_deg(void)
 
 void imu_heading_default_set_deg(float heading_deg)
 {
-    g_imu_heading_default_deg = normalize_heading_deg(heading_deg);
+    g_imu_heading_default_deg = motion_heading_snap_cardinal_deg(heading_deg);
 
-    // 仅在尚未开始积分时立即生效，避免运行中突然改写当前姿态。
+    /* 仅在尚未开始积分时刷新 AngleSetpoint。不改写 current_angle：
+     * KEY5/交接脉冲会在 start_flag=0 窗口调用本函数，若把 current_angle
+     * 钉成整数倍 MOTION_HEADING_CARDINAL_STEP_DEG，HOLD 误差会被抹成 0。 */
     if (current_angle_start_flag == 0) {
         imu_heading_apply_default_now();
-#if IMU2_ENABLED
-        imu_heading_b_apply_default_now();
-#endif
     }
 }
 
 void set_boot_angle(int argc, char** argv) {
     if (argc > 1) {
         imu_heading_default_set_deg((float)atoi(argv[1]));
+        if (current_angle_start_flag == 0) {
+            current_angle = imu_heading_default_get_deg();
+#if IMU2_ENABLED
+            imu_heading_b_apply_default_now();
+#endif
+        }
         LOG_I("Default heading set to: %d\n", (int)imu_heading_default_get_deg());
     } else {
         LOG_I("Usage: set_boot_angle <int_angle>\n");
@@ -561,12 +567,202 @@ void set_boot_angle(int argc, char** argv) {
 }
 MSH_CMD_EXPORT(set_boot_angle, Set initial robot angle before start);
 
+#if IMU_GYRO_SPIKE_GUARD_ACTIVE || IMU_GYRO_FUSION_CROSSCHECK_ACTIVE
+static float imu_gyro_absf(float x)
+{
+    return (x >= 0.0f) ? x : -x;
+}
+#endif
+
+#if IMU_GYRO_INTEGRATE_REAL_DT_ACTIVE
+/* 全局一份 CYCCNT stamp，只允许「真正积分的那个 handler」调用
+ * imu_gyro_integrate_dt_s()，避免 CH3 采样也推进 stamp 导致 CH1 dt 近 0。 */
+static uint32 s_imu_gyro_dt_cyccnt = 0u;
+
+void imu_gyro_integrity_dwt_ensure(void)
+{
+    /* 只置 CYCCNTENA，不清 DWT->CYCCNT（isr_timing 可能已在跑）。 */
+    if ((DWT->CTRL & DWT_CTRL_CYCCNTENA_Msk) == 0u) {
+        CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+        DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    }
+}
+
+float imu_gyro_integrate_dt_s(uint8 *have_stamp)
+{
+    uint32 now;
+    float dt;
+
+    imu_gyro_integrity_dwt_ensure();
+    now = DWT->CYCCNT;
+    if ((have_stamp == RT_NULL) || (*have_stamp == 0u)) {
+        s_imu_gyro_dt_cyccnt = now;
+        if (have_stamp != RT_NULL) {
+            *have_stamp = 1u;
+        }
+        return IMU_GYRO_SAMPLE_DT_S;
+    }
+    dt = (float)(now - s_imu_gyro_dt_cyccnt) / (float)SystemCoreClock;
+    s_imu_gyro_dt_cyccnt = now;
+    /* 补跑时两次 handler 间隔可能小于 IMU_GYRO_DT_MIN_S；若改用标称
+     * IMU_GYRO_SAMPLE_DT_S 会多积一拍。正间隔保持真实 dt，非正才回退标称。 */
+    if (dt <= 0.0f) {
+        return IMU_GYRO_SAMPLE_DT_S;
+    }
+    if (dt > IMU_GYRO_DT_MAX_S) {
+        return IMU_GYRO_DT_MAX_S;
+    }
+    return dt;
+}
+#endif
+
+#if IMU_GYRO_SPIKE_GUARD_ACTIVE
+/* 关 IMU_GYRO_SPIKE_GUARD_ACTIVE 时本函数不编译。阈值见
+ * IMU_GYRO_SPIKE_ABS_MAX_DPS / IMU_GYRO_SPIKE_JUMP_MAX_DPS。 */
+float imu_gyro_spike_guard(float now, float *prev, uint8 *have_prev)
+{
+    float abs_now;
+
+    if ((prev == RT_NULL) || (have_prev == RT_NULL)) {
+        return now;
+    }
+    abs_now = imu_gyro_absf(now);
+    if (*have_prev == 0u) {
+        /* 首拍没有 prev，不能做跳变判定。若只拦 IMU_GYRO_SPIKE_ABS_MAX_DPS，
+         * 介于 JUMP 与 ABS 之间的坏帧会写成 prev，随后 JUMP 门把真样本全部挡住。
+         * 首拍同时要求 |ω| 不超过 IMU_GYRO_SPIKE_JUMP_MAX_DPS 才建 prev。 */
+        if ((abs_now > IMU_GYRO_SPIKE_ABS_MAX_DPS) ||
+            (abs_now > IMU_GYRO_SPIKE_JUMP_MAX_DPS)) {
+            return 0.0f;
+        }
+        *prev = now;
+        *have_prev = 1u;
+        return now;
+    }
+    if ((abs_now > IMU_GYRO_SPIKE_ABS_MAX_DPS) ||
+        (imu_gyro_absf(now - *prev) > IMU_GYRO_SPIKE_JUMP_MAX_DPS)) {
+        return *prev;
+    }
+    *prev = now;
+    return now;
+}
+#endif
+
+#if IMU_GYRO_FUSION_CROSSCHECK_ACTIVE
+/* 仅 FUSION+CROSSCHECK_ACTIVE。分歧门限 IMU_GYRO_FUSION_CROSSCHECK_DPS。 */
+float imu_gyro_fusion_crosscheck(float w1, float w2, float last_published, uint8 have_last)
+{
+    float d1;
+    float d2;
+    uint8 spike1;
+    uint8 spike2;
+
+    if (imu_gyro_absf(w1 - w2) <= IMU_GYRO_FUSION_CROSSCHECK_DPS) {
+        return (w1 + w2) * 0.5f;
+    }
+    if (have_last == 0u) {
+        /* 尚无已发布 ω：选 |ω| 较小者，避免首拍坏帧把平均拉飞。 */
+        if (imu_gyro_absf(w1) <= imu_gyro_absf(w2)) {
+            return w1;
+        }
+        return w2;
+    }
+    d1 = imu_gyro_absf(w1 - last_published);
+    d2 = imu_gyro_absf(w2 - last_published);
+    spike1 = (d1 > IMU_GYRO_SPIKE_JUMP_MAX_DPS) ? 1u : 0u;
+    spike2 = (d2 > IMU_GYRO_SPIKE_JUMP_MAX_DPS) ? 1u : 0u;
+    /* 一只相对上一拍已发布 ω 跳变超 IMU_GYRO_SPIKE_JUMP_MAX_DPS、另一只没有
+     * → 丢掉跳的那只（SPI 毛刺）。两只都跳 → 选距 last 更近者。
+     * 两只都没跳但 |ω1-ω2| 仍超 CROSSCHECK：一只冻结、一只在跟转；
+     * 若仍选距 last 更近者会锁死在冻结那只，这里改选离 last 更远的跟转源。 */
+    if ((spike1 != 0u) && (spike2 == 0u)) {
+        return w2;
+    }
+    if ((spike2 != 0u) && (spike1 == 0u)) {
+        return w1;
+    }
+    if ((spike1 != 0u) && (spike2 != 0u)) {
+        if (d1 <= d2) {
+            return w1;
+        }
+        return w2;
+    }
+    if (d1 >= d2) {
+        return w1;
+    }
+    return w2;
+}
+
+void imu_gyro_publish_z_dps(float w)
+{
+    g_gyro_z_published_dps = w;
+    g_gyro_z_published_valid = 1u;
+}
+#endif
+
+#if IMU_GYRO_INTEGRATE_TRAPEZOID_ACTIVE
+/* 关 IMU_GYRO_INTEGRATE_TRAPEZOID_ACTIVE 时积分走矩形 ω*dt，本函数不编译。 */
+float imu_gyro_trap_step(float w_now, float *w_prev, uint8 *have_prev, float dt)
+{
+    float dth;
+
+    if ((w_prev == RT_NULL) || (have_prev == RT_NULL) || (*have_prev == 0u)) {
+        dth = w_now * dt;
+        if ((w_prev != RT_NULL) && (have_prev != RT_NULL)) {
+            *w_prev = w_now;
+            *have_prev = 1u;
+        }
+        return dth;
+    }
+    dth = 0.5f * (w_now + *w_prev) * dt;
+    *w_prev = w_now;
+    return dth;
+}
+#endif
+
+#if IMU_GYRO_STATUS_READY_ACTIVE
+/* 关 IMU_GYRO_STATUS_READY_ACTIVE 时 pit_handler 无条件 get_gyro()，不多一次 SPI。 */
+uint8 imu963ra_gyro_data_ready(void)
+{
+    uint8 status = imu963ra_read_acc_gyro_register(IMU963RA_STATUS_REG);
+    if (status == 0xFFu) {
+        return 1u;
+    }
+    return (uint8)((status & IMU963RA_STATUS_GDA_MASK) != 0u);
+}
+#endif
+
 void imu963ra_pit_handler(void *parm) 
 {
+    /* 下列 static 均包在对应 ACTIVE 内：关宏后零 RAM。
+     * REAL_DT 的 stamp 只在本 handler 真正积分时更新（FUSION 正常路径 / IMU1_ONLY）。 */
+#if IMU_GYRO_SPIKE_GUARD_ACTIVE
+    static float s_imu1_spike_prev = 0.0f;
+    static uint8 s_imu1_spike_have = 0u;
+#endif
+#if IMU_GYRO_INTEGRATE_REAL_DT_ACTIVE
+    static uint8 s_imu1_dt_have = 0u;
+#endif
+#if IMU_GYRO_INTEGRATE_TRAPEZOID_ACTIVE
+    static float s_imu1_trap_prev = 0.0f;
+    static uint8 s_imu1_trap_have = 0u;
+#endif
+#if IMU_GYRO_STATUS_READY_ACTIVE
+    static uint8 s_imu1_have_gyro_raw = 0u;
+#endif
+    (void)parm;
 #if ACCEL_ODOM_ENABLED
 		imu963ra_get_acc();
 #endif
-		imu963ra_get_gyro(); 
+#if IMU_GYRO_STATUS_READY_ACTIVE
+    /* GDA 未就绪则保持上一帧 raw；首拍无 raw 时强制读，避免积分吃 0。 */
+    if (imu963ra_gyro_data_ready() || (s_imu1_have_gyro_raw == 0u)) {
+        imu963ra_get_gyro();
+        s_imu1_have_gyro_raw = 1u;
+    }
+#else
+		imu963ra_get_gyro();
+#endif
 //	imu963ra_get_mag();       
 
 //		gyro_x_dps = (float)imu963ra_gyro_x / 14.3f;
@@ -587,7 +783,9 @@ void imu963ra_pit_handler(void *parm)
 //		gyro_x_dps -= IMU_offset[0];
 //		gyro_y_dps -= IMU_offset[1];
 		gyro_z_dps -= IMU_offset[2];
-
+#if IMU_GYRO_SPIKE_GUARD_ACTIVE
+        gyro_z_dps = imu_gyro_spike_guard(gyro_z_dps, &s_imu1_spike_prev, &s_imu1_spike_have);
+#endif
 
 	if(current_angle_start_flag==1) {
 #if IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_FUSION
@@ -600,24 +798,84 @@ void imu963ra_pit_handler(void *parm)
         //   (init 失败 / SPI 不通 / chip 不在) 时退化成 ω/2, 表现 90° 实转 180°,
         //   这次踩过坑加 alive 守门.
         {
+            /* CROSSCHECK_ACTIVE=0 时与历史一致：alive 则 (ω1+ω2)/2，否则 ω1。 */
             float gyro_z_fused = g_imu2_alive
+#if IMU_GYRO_FUSION_CROSSCHECK_ACTIVE
+                                 ? imu_gyro_fusion_crosscheck(gyro_z_dps,
+                                                              g_gyro_z_dps_b_shared,
+                                                              g_gyro_z_published_dps,
+                                                              g_gyro_z_published_valid)
+#else
                                  ? (gyro_z_dps + g_gyro_z_dps_b_shared) * 0.5f
+#endif
                                  : gyro_z_dps;
+#if IMU_GYRO_FUSION_CROSSCHECK_ACTIVE
+            imu_gyro_publish_z_dps(gyro_z_fused);
+#endif
+#if IMU_GYRO_INTEGRATE_STEPPED_ACTIVE
+            {
+#if IMU_GYRO_INTEGRATE_REAL_DT_ACTIVE
+                float dt = imu_gyro_integrate_dt_s(&s_imu1_dt_have);
+#else
+                float dt = IMU_GYRO_SAMPLE_DT_S;
+#endif
+#if IMU_GYRO_INTEGRATE_TRAPEZOID_ACTIVE
+                float dth = imu_gyro_trap_step(gyro_z_fused, &s_imu1_trap_prev, &s_imu1_trap_have, dt);
+#else
+                float dth = gyro_z_fused * dt;
+#endif
+                current_angle  += dth;
+                current_angle_b += dth;
+            }
+#else
+            /* STEPPED_ACTIVE=0：与加入完整性特性前同一条累加式。 */
             current_angle  += gyro_z_fused * IMU_GYRO_SAMPLE_DT_S;
             current_angle_b += gyro_z_fused * IMU_GYRO_SAMPLE_DT_S;
+#endif
         }
 #elif IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU1_ONLY
-        // 1. 高频直接积分：保证控制稳定性（零延迟）
+#if IMU_GYRO_INTEGRATE_STEPPED_ACTIVE
+        {
+#if IMU_GYRO_INTEGRATE_REAL_DT_ACTIVE
+            float dt = imu_gyro_integrate_dt_s(&s_imu1_dt_have);
+#else
+            float dt = IMU_GYRO_SAMPLE_DT_S;
+#endif
+#if IMU_GYRO_INTEGRATE_TRAPEZOID_ACTIVE
+            float dth = imu_gyro_trap_step(gyro_z_dps, &s_imu1_trap_prev, &s_imu1_trap_have, dt);
+#else
+            float dth = gyro_z_dps * dt;
+#endif
+            current_angle += dth;
+        }
+#else
         current_angle += gyro_z_dps * IMU_GYRO_SAMPLE_DT_S;
+#endif
 #endif
     }
 	else {
-#if IMU2_ENABLED
-        // IMU2 也钉回默认航向 (PIT_CH3 handler 不重复, 这里统一处理避免 race)
+        /* 积分关闭：只把 AngleSetpoint 钉到默认航向最近整数倍
+         * MOTION_HEADING_CARDINAL_STEP_DEG，不改写 current_angle。
+         * 清 REAL_DT/TRAP 的 have，使下次 start_flag 0→1 的第一拍用标称
+         * IMU_GYRO_SAMPLE_DT_S、梯形第一拍走矩形。 */
+#if IMU_GYRO_INTEGRATE_REAL_DT_ACTIVE
+        s_imu1_dt_have = 0u;
+#endif
+#if IMU_GYRO_INTEGRATE_TRAPEZOID_ACTIVE
+        s_imu1_trap_have = 0u;
+#endif
         imu_heading_apply_default_now();
-        imu_heading_b_apply_default_now();
-#else
-        imu_heading_apply_default_now();
+#if IMU_GYRO_FUSION_CROSSCHECK_ACTIVE
+        /* start_flag=0 时仍发布去尖峰后的融合 ω，供 PWA/HOLD 读；不改 current_angle。 */
+        {
+            float gyro_z_fused = g_imu2_alive
+                                 ? imu_gyro_fusion_crosscheck(gyro_z_dps,
+                                                              g_gyro_z_dps_b_shared,
+                                                              g_gyro_z_published_dps,
+                                                              g_gyro_z_published_valid)
+                                 : gyro_z_dps;
+            imu_gyro_publish_z_dps(gyro_z_fused);
+        }
 #endif
     }
 

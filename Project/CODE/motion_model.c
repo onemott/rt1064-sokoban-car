@@ -2726,7 +2726,7 @@ static uint8_t s_move_rotate_end_comp_target_valid = 0u; /* prepare 作废/引�
 
 void motion_move_rotate_prepare(float target_heading_deg)
 {
-    g_move_rotate_target_heading_deg = target_heading_deg;
+    g_move_rotate_target_heading_deg = motion_heading_snap_cardinal_deg(target_heading_deg);
     g_move_rotate_pending = 1u;
     g_move_rotate_runtime_limit_active = 1u;
     g_move_rotate_in_hold = 0u;  /* 新接近链先由 TURN 重新捕捉, 清掉上一链的 HOLD 接管锁存 */
@@ -2740,7 +2740,7 @@ void motion_move_rotate_prepare(float target_heading_deg)
     buzzer_try_send(1);
 #endif
     LOG_I("[MOVE-ROTATE] prepare target_phys=%.1f current_phys=%.1f\n",
-          (double)target_heading_deg, (double)current_angle);
+          (double)g_move_rotate_target_heading_deg, (double)current_angle);
 }
 
 void motion_move_rotate_clear(void)
@@ -2763,8 +2763,9 @@ void motion_move_rotate_clear(void)
     /* [move-rotate-hold] 复位挂起时把角度环交还给 HOLD：挂起期最后一拍可能是 TURN，
      *   若不恢复，观察转向 turn_to_angle 的 solver_turn_pid_enter/leave 会原样
      *   保存/恢复 TURN，静止观察期一直留在 TURN（死区最小角速度推进 TURN_MIN_ANG_SPEED_RADPS
-     *   会让静止车微幅来回旋转）。恢复到 HOLD 后，solver 侧模式恢复链与未开本开关时一致。 */
-    motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
+     *   会让静止车微幅来回旋转）。恢复到 HOLD 后，solver 侧模式恢复链与未开本开关时一致。
+     *   HOLD 设定值锁到当前朝向最近整数倍 MOTION_HEADING_CARDINAL_STEP_DEG。 */
+    motion_angle_hold_lock_cardinal();
 }
 
 int motion_move_rotate_is_pending(void)
@@ -2782,6 +2783,14 @@ float motion_gyro_z_dps_get(void)
 #elif IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_IMU2_ONLY
     return g_imu2_alive ? gyro_z_dps_b : 0.0f;
 #elif IMU_GYRO_SOURCE == IMU_GYRO_SOURCE_FUSION
+#if IMU_GYRO_FUSION_CROSSCHECK_ACTIVE
+    /* HOLD 阻尼必须与积分同一份融合 ω，禁止再裸平均。未发布或双源都死返回 0。 */
+    if ((g_imu1_alive || g_imu2_alive) && g_gyro_z_published_valid) {
+        return g_gyro_z_published_dps;
+    }
+    return 0.0f;
+#else
+    /* CROSSCHECK_ACTIVE=0：历史三路 alive 分支，与 pit_handler 裸平均一致。 */
     if (g_imu1_alive && g_imu2_alive) {
         return (gyro_z_dps + g_gyro_z_dps_b_shared) * 0.5f;
     }
@@ -2792,6 +2801,7 @@ float motion_gyro_z_dps_get(void)
         return gyro_z_dps_b;
     }
     return 0.0f;
+#endif
 #else
     return 0.0f;
 #endif
@@ -2821,6 +2831,49 @@ static float motion_angle_normalize_deg(float angle_deg)
         angle_deg += 360.0f;
     }
     return angle_deg;
+}
+
+float motion_heading_snap_cardinal_deg(float heading_deg)
+{
+    float wrapped;
+    float snapped;
+    const float step = MOTION_HEADING_CARDINAL_STEP_DEG;
+    const float half_step = MOTION_HEADING_CARDINAL_STEP_DEG * 0.5f;
+
+    if (isnan(heading_deg) || isinf(heading_deg)) {
+        return 0.0f;
+    }
+    wrapped = fmodf(heading_deg, 360.0f);
+    if (wrapped <= -180.0f) {
+        wrapped += 360.0f;
+    } else if (wrapped > 180.0f) {
+        wrapped -= 360.0f;
+    }
+    if (wrapped >= 0.0f) {
+        snapped = (float)((int)((wrapped + half_step) / step)) * step;
+    } else {
+        snapped = (float)((int)((wrapped - half_step) / step)) * step;
+    }
+    if (snapped <= -180.0f) {
+        snapped += 360.0f;
+    } else if (snapped > 180.0f) {
+        snapped -= 360.0f;
+    }
+    return snapped;
+}
+
+void motion_angle_hold_lock_heading(float heading_deg)
+{
+    rt_base_t level = rt_hw_interrupt_disable();
+    AngleSetpoint = motion_heading_snap_cardinal_deg(heading_deg);
+    motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
+    SysAnglePID_flag = 1;
+    rt_hw_interrupt_enable(level);
+}
+
+void motion_angle_hold_lock_cardinal(void)
+{
+    motion_angle_hold_lock_heading(current_angle);
 }
 
 static float motion_angle_shortest_error_deg(float target_angle, float current_angle)
@@ -2905,7 +2958,7 @@ int motion_angle_hold_capture_and_reset(float raw_heading_deg)
                         SysAngleHoldPID_kd,
                         SysAngleHoldPID_MaxI,
                         SysAngleHoldPID_MaxO);
-    AngleSetpoint = raw_heading_deg;
+    AngleSetpoint = motion_heading_snap_cardinal_deg(raw_heading_deg);
     motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
     SysAnglePID_out = 0.0f;
     SysAnglePID_flag = 1;
@@ -3240,6 +3293,13 @@ static MoveResult move_to_position_internal(float target_x, float target_y,
     last_move_tick = start_tick;
     profile_state.start_x_cm = pose->x_cm;
     profile_state.start_y_cm = pose->y_cm;
+#if MOVE_ROTATE_COMBINED_ENABLED
+    if (!g_move_rotate_pending) {
+        motion_angle_hold_lock_cardinal();
+    }
+#else
+    motion_angle_hold_lock_cardinal();
+#endif
 #if MOVE_ARRIVE_OVERSHOOT_ENABLED
     // [overshoot 2026-08-10] 闭环目标点沿起点→目标方向偏移 POS_OVERSHOOT_CM：
     //   S 曲线规划终点 = 原目标+POS_OVERSHOOT_CM → 车必然穿越原目标后才判到位
@@ -5461,6 +5521,7 @@ void calibrate_position_with_openart(int target_row, int target_col) {
 
     // 0. Ensure no manual velocity interference
     move_stop();
+    motion_angle_hold_lock_cardinal();
     g_is_calibrating = true;
     uint32_t start_tick = rt_tick_get();
     uint32_t stable_visual_seq = 0;
@@ -5615,10 +5676,9 @@ void set_current_position_from_grid(int row, int col) {
     {
         rt_base_t level = rt_hw_interrupt_disable();
         current_angle_start_flag = 1;
-        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
-        SysAnglePID_flag = 1;
         rt_hw_interrupt_enable(level);
     }
+    motion_angle_hold_lock_cardinal();
 
     LOG_I("Position synced to Grid(%d, %d), Angle: %d\n", row, col, (int)current_angle);
 }
@@ -5643,10 +5703,9 @@ void set_current_position_from_abs_grid(float row_1based, float col_1based) {
     {
         rt_base_t level = rt_hw_interrupt_disable();
         current_angle_start_flag = 1;
-        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
-        SysAnglePID_flag = 1;
         rt_hw_interrupt_enable(level);
     }
+    motion_angle_hold_lock_cardinal();
 
     LOG_I("Position and EKF synced to ABS(%.2f, %.2f) -> CM(%.1f, %.1f), Angle: %d\n",
                row_1based, col_1based,
@@ -5691,10 +5750,9 @@ void reset_odometry_for_second_departure(void)
     {
         rt_base_t level = rt_hw_interrupt_disable();
         current_angle_start_flag = 1;
-        motion_angle_pid_set_mode(MOTION_ANGLE_PID_MODE_HOLD);
-        SysAnglePID_flag = 1;
         rt_hw_interrupt_enable(level);
     }
+    motion_angle_hold_lock_cardinal();
 
     LOG_I("[ODO-RESET] second departure: encoders=0, observer reset, "
                "pos=(%.1f,%.1f) angle=%d (KEPT)\n",
@@ -5781,14 +5839,15 @@ MSH_CMD_EXPORT(pose_observer_switch, pose observer compile-time switch (see POSE
 // 方案C：独立的陀螺仪角度积分开关，用于调试时手动清零/开启。
 // 含义和 IMU 中断内的分支一致：
 //   flag = 1：current_angle 由 gyro_z_dps 积分更新，Angle PID 才能工作。
-//   flag = 0：IMU else 分支会把 current_angle 和 AngleSetpoint 强制回写为 g_imu_heading_default_deg。
+//   flag = 0：IMU else 分支只把 AngleSetpoint 钉到默认航向最近的整数倍
+//             MOTION_HEADING_CARDINAL_STEP_DEG，不改写 current_angle。
 void angle_integrate(int argc, char** argv)
 {
     if (argc < 2) {
         LOG_I("angle_integrate: current_angle_start_flag = %d (%s)\n",
                    (int)current_angle_start_flag,
                    current_angle_start_flag ? "ON" : "OFF");
-        LOG_I("  OFF -> IMU 中断会把 current_angle / AngleSetpoint 钉在默认航向(set_boot_angle)\n");
+        LOG_I("  OFF -> IMU 中断会把 AngleSetpoint 钉在默认航向最近整数倍 MOTION_HEADING_CARDINAL_STEP_DEG(set_boot_angle)\n");
         LOG_I("  ON  -> current_angle 由陀螺仪积分，Angle PID 可自稳\n");
         LOG_I("Usage: angle_integrate <0|1>\n");
         return;
@@ -5805,7 +5864,7 @@ void angle_integrate(int argc, char** argv)
     }
     LOG_I("angle_integrate set to %s\n", current_angle_start_flag ? "ON" : "OFF");
     if (!current_angle_start_flag) {
-        LOG_I("[warn] 陀螺仪积分已关闭，current_angle 将按 IMU 采样周期被钉回默认航向\n");
+        LOG_I("[warn] 陀螺仪积分已关闭，AngleSetpoint 将按 IMU 采样周期钉到默认航向最近整数倍 MOTION_HEADING_CARDINAL_STEP_DEG；current_angle 保持真实值\n");
     }
 }
 MSH_CMD_EXPORT(angle_integrate, get/set gyro angle integration flag: 0=OFF 1=ON);

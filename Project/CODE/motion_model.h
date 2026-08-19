@@ -813,6 +813,8 @@ int motion_global_to_body_planar(float global_x, float global_y,
 // --- PID Control ---
 #define MOTION_ANGLE_PID_MODE_HOLD  (0)
 #define MOTION_ANGLE_PID_MODE_TURN  (1)
+/* HOLD / 交接 / 积分关闭时的航向量化步长。TURN 过冲目标不走本量化。 */
+#define MOTION_HEADING_CARDINAL_STEP_DEG  (90.0f)
 // TURN 动作执行期安全限幅:
 //   PWA 的 tMO(SysAngleTurnPID_MaxO) 是 TURN 模式运行期变量;
 //   turn_to_angle / turn_to_physical_angle 只打开独立运行门控, 角度环每拍用本限幅
@@ -823,6 +825,12 @@ extern volatile int g_motion_angle_pid_mode;
 void motion_angle_pid_set_mode(int mode);
 int motion_angle_pid_get_mode(void);
 int motion_angle_turn_runtime_limit_set(int enabled);
+/* 把航向量化到最近的 MOTION_HEADING_CARDINAL_STEP_DEG 整数倍，范围 (-180, 180]。 */
+float motion_heading_snap_cardinal_deg(float heading_deg);
+/* HOLD 设定值锁到给定航向最近的整数倍步长；不改写 current_angle。 */
+void motion_angle_hold_lock_heading(float heading_deg);
+/* HOLD 设定值锁到 current_angle 最近的整数倍步长；不改写 current_angle。 */
+void motion_angle_hold_lock_cardinal(void);
 #if MOVE_ROTATE_COMBINED_ENABLED
 /* 边移动边旋转（move-rotate combined）挂起接口：
  *   prepare 挂起目标物理航向后，后续 move_to_position_internal 移动段（观察接近链

@@ -11,9 +11,11 @@
  *       * PIT_CH0 : 2ms 速度环 + 角度环 + 里程计 (周期 CONTROL_LOOP_PERIOD_MS)
  *       (PIT_CH2 未使用)
  *       [isr-realtime 2026-08-16] 服务顺序: IMU 采样 (CH1/CH3) 先于 2ms 控制块 (CH0),
- *       保证陀螺数据到达即采样/积分、角度环用最新航向; 每通道 W1C 先清标志再跑 handler,
- *       到期落在 handler 执行期内的周期保留 TIF 由下一次 IRQ 立即补服务, 不再被句尾
- *       清除静默吞掉 (丢样=丢角度积分, 丢 CH0 拍=电机保持旧 PWM 多 2ms)。
+ *       CH1/CH3 先后由 IMU_GYRO_FUSION_SAME_TICK_ACTIVE 决定 (开: 先 CH3 再 CH1 同拍融合;
+ *       关: 先 CH1 再 CH3); 保证陀螺数据到达即采样/积分、角度环用最新航向;
+ *       每通道 W1C 先清标志再跑 handler, 到期落在 handler 执行期内的周期保留 TIF
+ *       由下一次 IRQ 立即补服务, 不再被句尾清除静默吞掉 (丢样=丢角度积分,
+ *       丢 CH0 拍=电机保持旧 PWM 多 2ms)。
  *       实时性观测: ISR_TIMING_DIAG_ENABLED=1 时 FinSH 命令 isr_timing_status。
  *   - GPIO2_Combined_16_31_IRQHandler : 占位空处理 (当前未使用)。
  *   - GPIO2_Combined_0_15_IRQHandler  : 残留占位 (C7 实为 GPO 输出口, 全工程无 GPIO2 中断配置)。
@@ -187,20 +189,12 @@ void PIT_IRQHandler(void)
 
     ISR_TIMING_TOTAL_BEGIN();
 
-    /* ---- PIT_CH1: IMU1 陀螺仪采样/积分 (周期见 zf_device_imu963ra.h 的 IMU_GYRO_SAMPLE_US) ----
+    /* ---- IMU PIT: 采样/积分 (周期见 IMU_GYRO_SAMPLE_US) ----
      * [isr-realtime 2026-08-16] W1C 先清再跑 handler: handler 执行期内到期的周期保留 TIF,
-     * 下一次 IRQ 立即补服务, 不被句尾清除静默吞掉 (丢样 = 丢角度积分)。 */
-    if (PIT_FLAG_GET(PIT_CH1))
-    {
-        PIT_FLAG_CLEAR(PIT_CH1);
-#if IMU1_ENABLED
-        ISR_TIMING_BEGIN(&s_isr_timing_imu1, ISR_TIMING_PERIOD_IMU1_CYC);
-        imu963ra_pit_handler(NULL);
-        ISR_TIMING_END(&s_isr_timing_imu1);
-#endif
-    }
-
-    /* ---- PIT_CH3: IMU2 陀螺仪采样/积分 (周期见 zf_device_imu963ra_b.h 的 IMU_GYRO_SAMPLE_US) ---- */
+     * 下一次 IRQ 立即补服务, 不被句尾清除静默吞掉 (丢样 = 丢角度积分)。
+     * IMU_GYRO_FUSION_SAME_TICK_ACTIVE=1：先 CH3 再 CH1，本拍融合用本拍 IMU2。
+     * =0：只编译历史 CH1→CH3，关宏后无双份通道代码、无运行期选序。 */ 
+#if IMU_GYRO_FUSION_SAME_TICK_ACTIVE
     if (PIT_FLAG_GET(PIT_CH3))
     {
         PIT_FLAG_CLEAR(PIT_CH3);
@@ -210,6 +204,35 @@ void PIT_IRQHandler(void)
         ISR_TIMING_END(&s_isr_timing_imu2);
 #endif
     }
+    if (PIT_FLAG_GET(PIT_CH1))
+    {
+        PIT_FLAG_CLEAR(PIT_CH1);
+#if IMU1_ENABLED
+        ISR_TIMING_BEGIN(&s_isr_timing_imu1, ISR_TIMING_PERIOD_IMU1_CYC);
+        imu963ra_pit_handler(NULL);
+        ISR_TIMING_END(&s_isr_timing_imu1);
+#endif
+    }
+#else
+    if (PIT_FLAG_GET(PIT_CH1))
+    {
+        PIT_FLAG_CLEAR(PIT_CH1);
+#if IMU1_ENABLED
+        ISR_TIMING_BEGIN(&s_isr_timing_imu1, ISR_TIMING_PERIOD_IMU1_CYC);
+        imu963ra_pit_handler(NULL);
+        ISR_TIMING_END(&s_isr_timing_imu1);
+#endif
+    }
+    if (PIT_FLAG_GET(PIT_CH3))
+    {
+        PIT_FLAG_CLEAR(PIT_CH3);
+#if IMU2_ENABLED
+        ISR_TIMING_BEGIN(&s_isr_timing_imu2, ISR_TIMING_PERIOD_IMU2_CYC);
+        imu963ra_b_pit_handler(NULL);
+        ISR_TIMING_END(&s_isr_timing_imu2);
+#endif
+    }
+#endif
 
     /* ---- PIT_CH0: 2ms 速度环 + 角度环 + 里程计 (周期 CONTROL_LOOP_PERIOD_MS) ----
      * [isr-realtime 2026-08-16] 排在 IMU 采样之后: 到达即积分的航向先落地,
