@@ -1924,6 +1924,14 @@ class CaptureTests(unittest.TestCase):
         )
         self.assertIn("level_verify_empty_complete", code_without_comments)
         self.assertIn("semantic_level_task_verify_clear", uart_without_comments)
+        wait_abs = re.search(
+            r"fresh ABS accepted before solver.*?"
+            r"imu_heading_default_set_deg\s*\(\s*current_angle\s*\)\s*;"
+            r"\s*current_angle_start_flag\s*=\s*0\s*;",
+            uart_without_comments,
+            re.S,
+        )
+        self.assertIsNotNone(wait_abs)
 
         verify_block = re.search(
             r"stage_done\s*\(\s*\"phase2\"\s*\)\s*;"

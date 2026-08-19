@@ -1,4 +1,13 @@
 # Changelog
+## 核验后 wait-ABS 保留当前任务航向 - 2026-08-19
+
+### Fixed
+
+- `handoff_abs` 在 `solve_now()` 前把 `current_angle_start_flag` 清 0 的 100ms
+  脉冲里，IMU 会把 `current_angle` 钉回 `g_imu_heading_default_deg`。第二关
+  核验无箱再返航时，该默认角仍是第一关返航后写入的发车航向，麦轮按错航向
+  解算。脉冲前先 `imu_heading_default_set_deg(current_angle)`。KEY4 启动同修。
+
 ## 关卡任务完成核验：无箱才返航计关 - 2026-08-19
 
 ### Added

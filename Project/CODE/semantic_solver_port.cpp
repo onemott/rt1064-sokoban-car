@@ -2827,6 +2827,7 @@ static int semantic_start_cached_map_from_key4(int stepwise_debug, const char* s
     semantic_diag_dump_start_context(stepwise_debug ? "key4_phase0_before_solver" : "key4_normal_before_solver",
                                      openmv_map_cache);
     g_manual_launch_ready = 0;
+    imu_heading_default_set_deg(current_angle);
     current_angle_start_flag = 0;
     SysAnglePID_flag = 0;
     rt_thread_delay(100);
