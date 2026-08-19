@@ -16,9 +16,13 @@ typedef int rt_base_t;
 #include "openmv_recheck_relcheck.h"
 #if OPENART_RECHECK_PIPELINE_ENABLED
 #include "My_all_headfile.h"
-#include "maps.h"
 #include "motion_model.h"
 #include <string.h>
+/* SDBG_VERBOSE 真源在 maps.h; 本文件是 C 编译单元, 不能 include
+ * 含 sdbg_maps/static_assert 的 C++ 地图库。未定义时与 maps.h 兜底一致。 */
+#ifndef SDBG_VERBOSE
+#define SDBG_VERBOSE 0
+#endif
 #if SDBG_VERBOSE
 #define SDBG_LOG(...) LOG_I(__VA_ARGS__)
 #else
