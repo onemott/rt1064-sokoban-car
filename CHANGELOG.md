@@ -1,4 +1,46 @@
 # Changelog
+## Classic 虚假 blocker staging 物理前置修复 - 2026-08-19
+
+### Fixed
+
+- 修复 progress-prefix blocker staging 只验证“下一推缩短目标距离”，却不验证
+  下一推目的格是否可进入的问题。候选现在必须保证承诺的下一推目的格在地图内、
+  非墙、无对象，且不是非目标死角；目标格仍允许作为终止格。
+- 根因复现中，箱 `(4,4)` 被暂放到 `(4,9)`，意图在 blocker `(5,9)` 移走后
+  向 `(3,9)` 推进，但 `(3,9)` 实际是墙。旧评分把这条物理上无法兑现的 staging
+  链排在正常配对前，随后只能反推到 `(4,6)` 再绕行，造成跨区配对和无效运输。
+- 修复只读取当前地图边界、墙、对象、死角和目标状态；未读取地图名、registry
+  索引、固定坐标、期望路线或历史指标，未改权重、搜索深度、运动参数和执行器。
+
+### Path Audit And Verification
+
+- `map_m3` 的 8 条最终箱轨迹逐实体复核。关键轨迹由
+  `(4,4)->(4,9)->(4,6)->(2,6)...` 改为
+  `(4,4)->(4,3)->(8,3)->(8,9)`；另一局部箱走
+  `(5,9)->(6,9)->(6,13)->(5,13)`；`(3,7)->(3,8)` 成为首个一步完成任务。
+  全部 8 箱进入不同目标，无反推折返、斜向 PUSH、多对象同帧或车辆不连续。
+- 最终固件固定顺序 Classic `0..12,24..28` 为 18/18 完成、活动箱全清零、
+  replay invariant 违规 0。与修复前同批次相比，17 图距离不变；仅 `map_m3`
+  `155/70 moves -> 104/42 moves`，总距离 `2217 -> 2166`。`map_m4` 保持
+  123 格且 `60 -> 59 moves`，`split_same_direction_push_runs=0`。
+- Semantic `map_44` 与 Bomb `map_44` 均完成、活动箱清零、逐帧违规 0，canonical
+  SHA 与既有路径相同。一次随机固定的 Semantic 样本为 `map_t0` (index 14)，
+  完成且 canonical SHA 保持 `0EE8CEF9...A61B6585`；检查器仍报告既有 closure
+  批量推断的 5 条 observation 标注提示，本轮 Classic-only 分支未改变该路径。
+- 20/20 C++ host tests、13 项源码结构检查及 `git diff --check` 通过。
+  ARMCLANG V6.24 全量构建 `Code=636516 RO-data=41652 RW-data=1632
+  ZI-data=14448868`，0 error / 0 warning；下载包含 `Erase Done`、
+  `Programming Done`、`Application running`。最终 AXF SHA-256 为
+  `1CEE6D6FF9CD713B1F55FCF707993156C6815CE94666EA7912C9FB2C8C913D03`。
+
+### Commit 前四项核对
+
+- [x] 决策块数值：只补齐 staging 下一推的当前物理合法性，不改评分参数。
+- [x] helper 选档正确：未调用或修改运动 profile、bucket、direction helper。
+- [x] global 残留：无新增 global；候选检查全部使用本轮局部地图状态。
+- [x] 流程/结构 5 路对称：只在所有 blocker staging 候选的统一生成点过滤，
+  Classic/Semantic/Bomb 仍走原统一执行器，其他候选和失败出口不变。
+
 ## Classic 可执行路径转折优先与模式隔离 - 2026-08-19
 
 ### Changed

@@ -27907,6 +27907,23 @@ bool SemanticSolver::classic_solve_greedy() {
 
                     const point endpoint(blocker_pos.x + next_dr[d],
                                          blocker_pos.y + next_dc[d]);
+                    const point next_box_pos(endpoint.x + next_dr[d],
+                                             endpoint.y + next_dc[d]);
+                    const bool next_box_in_bounds =
+                        next_box_pos.x > 0 && next_box_pos.x < rows - 1 &&
+                        next_box_pos.y > 0 && next_box_pos.y < cols - 1;
+                    const bool next_box_is_target =
+                        next_box_in_bounds &&
+                        classic_find_free_target_at(next_box_pos) >= 0;
+                    if (!classic_progress_staging_next_push_is_usable(
+                            next_box_in_bounds,
+                            !next_box_in_bounds ||
+                                is_wall(next_box_pos.x, next_box_pos.y),
+                            next_box_in_bounds && is_occupied(next_box_pos),
+                            next_box_in_bounds && is_dead_end(next_box_pos),
+                            next_box_is_target)) {
+                        continue;
+                    }
                     SimpleVector<Action> release_path;
                     point release_box(-1, -1);
                     point release_player(-1, -1);

@@ -521,6 +521,18 @@ inline bool classic_progress_blocker_staging_geometry(
     return after < before;
 }
 
+inline bool classic_progress_staging_next_push_is_usable(
+    bool destination_in_bounds,
+    bool destination_is_wall,
+    bool destination_is_occupied,
+    bool destination_is_dead_end,
+    bool destination_is_target) {
+    return destination_in_bounds &&
+           !destination_is_wall &&
+           !destination_is_occupied &&
+           (!destination_is_dead_end || destination_is_target);
+}
+
 inline int classic_route_candidate_limit(int candidate_count,
                                          int exact_search_budget) {
     if (candidate_count <= 0 || exact_search_budget <= 0) return 0;

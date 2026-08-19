@@ -473,6 +473,25 @@ void test_blocker_staging_geometry_uses_general_relative_invariants() {
     expect(!classic_progress_blocker_staging_geometry(
                1, 1, 4, 4, 2, 2, 1, 1),
            "the next push direction must be one cardinal grid step");
+
+    expect(classic_progress_staging_next_push_is_usable(
+               true, false, false, false, false),
+           "a clear in-bounds destination keeps the blocker staging promise");
+    expect(!classic_progress_staging_next_push_is_usable(
+                false, false, false, false, false),
+           "a staging promise cannot push beyond the map boundary");
+    expect(!classic_progress_staging_next_push_is_usable(
+                true, true, false, false, false),
+           "a wall beyond the staging point invalidates the promised next push");
+    expect(!classic_progress_staging_next_push_is_usable(
+                true, false, true, false, false),
+           "another object beyond staging invalidates the promised next push");
+    expect(!classic_progress_staging_next_push_is_usable(
+                true, false, false, true, false),
+           "a non-target dead end cannot be used as promised staging progress");
+    expect(classic_progress_staging_next_push_is_usable(
+               true, false, false, true, true),
+           "a target remains a legal destination even when geometrically terminal");
 }
 
 void test_blocker_displacement_uses_marginal_route_tradeoff() {
