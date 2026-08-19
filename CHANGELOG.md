@@ -1,4 +1,17 @@
 # Changelog
+## OPENART RCHK 中途相对核验：失败后原地 remap 同关再解 - 2026-08-19
+
+### Added
+
+- `OPENART_RECHECK_PIPELINE_ENABLED=1` 时，`openmv_recheck_analyze()` 对武装
+  推段做相对占用匹配（同一帧 RCHK 的 C 与 B/T 离散偏移，允许 0～1 格视觉滞后）。
+  连续 `RECHECK_REL_FAIL_STREAK` 条已判定失败才 `motion_cancel_request()`。
+- 本轮 `solve()` 走中途恢复出口干净 return，再调共用原地 `$REMAP$` 帮手；
+  accept → fresh ABS → `solve_now()`。新图有箱则清中途 pending、同关再解；
+  新图空图 / NOMAP 不走关后完成捷径，仍走 empty-map-guard。
+- **不**置 `g_level_task_verify_pending`。关后 `LEVEL_TASK_VERIFY` 触发点、
+  空图完成、NOMAP 合成一字不改。宏默认仍为 0，关宏后新路径编译剔除。
+
 ## HOLD / 交接 / 积分关闭对齐最近整数倍 90° - 2026-08-19
 
 ### Changed

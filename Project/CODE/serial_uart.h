@@ -102,6 +102,10 @@ void openmv_send_remap(void);
 void start_zone_rearm_wait_map_after_empty_map(void);
 /* [level-task-verify] Phase 2 结束后原地 remap 等新图, 不触发发车。 */
 void start_zone_rearm_wait_map_in_place_for_level_verify(void);
+#if OPENART_RECHECK_PIPELINE_ENABLED
+/* 中途相对核验失败后原地 remap, 不表示本关已完成。 */
+void start_zone_rearm_wait_map_in_place_for_mid_recover(void);
+#endif
 void return_recheck_reset(void);
 void return_recheck_begin_wait_result(void);
 ReturnRecheckState return_recheck_get_state(void);

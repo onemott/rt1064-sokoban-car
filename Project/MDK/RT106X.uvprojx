@@ -2290,6 +2290,16 @@
               <FilePath>..\CODE\serial_uart.h</FilePath>
             </File>
             <File>
+              <FileName>openmv_recheck_relcheck.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\CODE\openmv_recheck_relcheck.c</FilePath>
+            </File>
+            <File>
+              <FileName>openmv_recheck_relcheck.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\CODE\openmv_recheck_relcheck.h</FilePath>
+            </File>
+            <File>
               <FileName>display_demo.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\CODE\display_demo.c</FilePath>

@@ -6,6 +6,9 @@
 #include "buzzer.h"
 #include "fault_monitor.h"
 #include "serial_uart.h"
+#if OPENART_RECHECK_PIPELINE_ENABLED
+#include "openmv_recheck_relcheck.h"
+#endif
 #include "semantic_manual_bridge.h"
 #include "planning_cache_state.h"
 #include "semantic_perf_profile.h"
@@ -121,6 +124,9 @@ static int g_empty_map_rearm_count = 0;
 // [level-task-verify] Phase 2 结束后原地重取图核验: 1=等待/处理核验图, 0=非核验。
 // 读后由有箱续解 / 无箱进 Phase 3 / 新一轮复位清零, 不跨关残留。
 static volatile int g_level_task_verify_pending = 0;
+#endif
+#if OPENART_RECHECK_PIPELINE_ENABLED
+/* 中途相对核验失败后的恢复旗, 不表示本关已推完。 */
 #endif
 
 // LCD Colors (RGB565)
@@ -19762,6 +19768,13 @@ bool SemanticSolver::execute_plan_step_by_step(
     const SimpleVector<point>* task_boundary_points,
     const point* observation_boundary) {
     last_execution_resource_exhausted = false;
+#if OPENART_RECHECK_PIPELINE_ENABLED
+    struct RecheckSegmentPredGuard {
+        ~RecheckSegmentPredGuard() {
+            openmv_recheck_pred_disarm();
+        }
+    } recheck_segment_pred_guard;
+#endif
     auto fail_execution_resource = [&](const char* stage) -> bool {
         last_execution_resource_exhausted = true;
         rt_snprintf(last_action_status, sizeof(last_action_status),
@@ -20715,6 +20728,65 @@ bool SemanticSolver::execute_plan_step_by_step(
             solver_next_target_row = target_pos.x + 1;
             solver_next_target_col = target_pos.y + 1;
             solver_next_dir = move_str[0] ? move_str[0] : dir;
+#if OPENART_RECHECK_PIPELINE_ENABLED
+            if (control_run_push_class &&
+                openmv_recheck_mid_recover_is_blocking() == 0 &&
+                semantic_level_task_verify_is_pending() == 0) {
+                uint8_t rec_kind = 0u;
+                int rec_obj_fr = -1;
+                int rec_obj_fc = -1;
+                int rec_obj_tr = -1;
+                int rec_obj_tc = -1;
+                uint8_t rec_disappear = 0u;
+                bool rec_has_push = false;
+                point rec_scan_player = player;
+                for (int run_i = run_start_index; run_i <= run_end_index; ++run_i) {
+                    const Action& ra = plan[run_i];
+                    if (ra.type == ActionType::PUSH) {
+                        rec_has_push = true;
+                        point push_dir = normalize_axis_step(ra.player_to, ra.pos);
+                        point obj_from((int8_t)(rec_scan_player.x + push_dir.x),
+                                       (int8_t)(rec_scan_player.y + push_dir.y));
+                        if (rec_obj_fr < 0) {
+                            rec_obj_fr = obj_from.x;
+                            rec_obj_fc = obj_from.y;
+                        }
+                        rec_obj_tr = ra.pos.x;
+                        rec_obj_tc = ra.pos.y;
+                        rec_kind = (ra.box_char == '*')
+                                 ? OPENMV_RECHECK_OBJ_TNT
+                                 : OPENMV_RECHECK_OBJ_BOX;
+                    } else if (ra.type == ActionType::EXPLODE) {
+                        rec_disappear = 1u;
+                        if (rec_kind == 0u) {
+                            rec_kind = OPENMV_RECHECK_OBJ_TNT;
+                        }
+                    }
+                    rec_scan_player = action_player_target(ra);
+                }
+                if (rec_has_push && rec_kind != 0u && rec_obj_fr >= 0) {
+                    if (rec_kind == OPENMV_RECHECK_OBJ_BOX) {
+                        for (int b = 0; b < box_count; ++b) {
+                            if (boxes[b].active &&
+                                boxes[b].pos.x == rec_obj_fr &&
+                                boxes[b].pos.y == rec_obj_fc &&
+                                box_reached_completion_target(
+                                    b, point((int8_t)rec_obj_tr, (int8_t)rec_obj_tc))) {
+                                rec_disappear = 1u;
+                                break;
+                            }
+                        }
+                    }
+                    openmv_recheck_pred_publish(
+                        rec_kind,
+                        player.x, player.y,
+                        target_pos.x, target_pos.y,
+                        rec_obj_fr, rec_obj_fc,
+                        rec_obj_tr, rec_obj_tc,
+                        rec_disappear);
+                }
+            }
+#endif
 
             MoveSegmentPreview preview = {0};
             preview.solver_start_row_1based = player.x + 1;
@@ -20925,6 +20997,9 @@ bool SemanticSolver::execute_plan_step_by_step(
             g_motion_profile_bucket = MOTION_BUCKET_NORMAL;
             g_speed_pid_direction = SPEED_PID_DIR_FORWARD;
             move_clear_segment_preview();
+#if OPENART_RECHECK_PIPELINE_ENABLED
+            openmv_recheck_pred_disarm();
+#endif
         }
         
         point player_before_action = player;
@@ -22181,6 +22256,27 @@ void SemanticSolver::solve_impl() {
         stage_end(stage, "abort");
         print_semantic_profile_once(stage);
     };
+#if OPENART_RECHECK_PIPELINE_ENABLED
+    auto try_recheck_mid_recover_exit = [&](const char* stage) -> bool {
+        if (dry_run) {
+            return false;
+        }
+        if (openmv_recheck_mid_recover_is_requested() == 0) {
+            return false;
+        }
+        openmv_recheck_pred_disarm();
+        openmv_recheck_mid_recover_mark_pending();
+        LOG_I("[RECHECK] mid-recover after %s, remap in place (count=%d)\n",
+              stage ? stage : "?",
+              g_auto_run_count);
+        PRINT_MSG("Recheck mismatch: remap in place. Same level.\n");
+        rt_snprintf(last_action_status, sizeof(last_action_status),
+                    "Recheck mid-recover remap");
+        start_zone_rearm_wait_map_in_place_for_mid_recover();
+        stage_done("recheck_mid_recover");
+        return true;
+    };
+#endif
 
     // 闂佹彃绉堕悿鍡欌偓娑欏姍閵嗗秶鎷嬮埄鍐╊槯/閻犱讲鍓濋弳鐔兼儍閸曨剚鐣悗娑櫭埀顒傘€嬬槐婵嬫焼閸喖甯冲☉鎾筹攻椤愮厧鈻撶€ｎ剚娈屾鐐插级婢瑰牓寮甸渚囧仹闁哄牜鍋勯悢顒€效閸ャ劉鍋撶紒妯盒撻柛娑橆焾???
     s_classic_build_ms    = 0;
@@ -22253,6 +22349,14 @@ void SemanticSolver::solve_impl() {
         SDBG_LOG("[SOLVER] level-task-verify boxes remain, resume same-level solve (count=%d boxes=%d)\n",
                  g_auto_run_count, box_count);
         PRINT_MSG("Level verify: boxes remain. Continue same level.\n");
+    }
+#endif
+#if OPENART_RECHECK_PIPELINE_ENABLED
+    if (!dry_run && openmv_recheck_mid_recover_is_pending() != 0) {
+        openmv_recheck_mid_recover_clear();
+        SDBG_LOG("[SOLVER] recheck mid-recover boxes remain, resume same-level solve (count=%d boxes=%d)\n",
+                 g_auto_run_count, box_count);
+        PRINT_MSG("Recheck recover: boxes remain. Continue same level.\n");
     }
 #endif
     if (debug_stats) SDBG_LOG("[SOLVER] solve entered before print_grid. rows=%d cols=%d boxes=%d targets=%d bombs=%d pos=(%d,%d)\n",
@@ -22935,6 +23039,11 @@ void SemanticSolver::solve_impl() {
                                 fused_action,
                                 "phase1-drain",
                                 &fused_action_taken)) {
+#if OPENART_RECHECK_PIPELINE_ENABLED
+                            if (try_recheck_mid_recover_exit("phase1")) {
+                                return;
+                            }
+#endif
                             stage_abort("phase1");
                             return;
                         }
@@ -23322,6 +23431,11 @@ void SemanticSolver::solve_impl() {
     if (game_mode == 0) {
         // Classic mode: independent solve path
         if (!classic_solve_phase2()) {
+#if OPENART_RECHECK_PIPELINE_ENABLED
+            if (try_recheck_mid_recover_exit("phase2_classic")) {
+                return;
+            }
+#endif
             stage_abort("phase2_classic");
             print_dry_run_timing("dry_run abort");
             return;
@@ -23447,6 +23561,11 @@ void SemanticSolver::solve_impl() {
                                                selected_action,
                                                "phase2-recovery",
                                                &action_taken)) {
+#if OPENART_RECHECK_PIPELINE_ENABLED
+                if (try_recheck_mid_recover_exit("phase2")) {
+                    return;
+                }
+#endif
                 stage_abort("phase2");
                 return;
             }
@@ -23624,6 +23743,11 @@ void SemanticSolver::solve_impl() {
                 solver_log("Buffer: %c -> (%d,%d)", buf_res.box_char, buf_res.target_pos.x, buf_res.target_pos.y);
                 if (!execute_plan_step_by_step(buf_res.path)) {
                     solver_log("Buffer strategy aborted: %s", last_action_status);
+#if OPENART_RECHECK_PIPELINE_ENABLED
+                    if (try_recheck_mid_recover_exit("phase2")) {
+                        return;
+                    }
+#endif
                     stage_abort("phase2");
                     return;
                 }
@@ -23716,6 +23840,11 @@ void SemanticSolver::solve_impl() {
                     } else if (strncmp(last_action_status, "Pose desync", 11) == 0 ||
                                strncmp(last_action_status, "Move failed", 11) == 0) {
                         solver_log("Fallback bomb task aborted: %s", last_action_status);
+#if OPENART_RECHECK_PIPELINE_ENABLED
+                        if (try_recheck_mid_recover_exit("phase2")) {
+                            return;
+                        }
+#endif
                         stage_abort("phase2");
                         return;
                     } else {
@@ -23742,6 +23871,11 @@ void SemanticSolver::solve_impl() {
         SDBG_LOG("[PHASE2] abort: %d pending tasks remain, status=%s\n",
                    pending_tasks.size,
                    last_action_status);
+#if OPENART_RECHECK_PIPELINE_ENABLED
+        if (try_recheck_mid_recover_exit("phase2")) {
+            return;
+        }
+#endif
         stage_abort("phase2");
         print_dry_run_timing("dry_run abort");
         return;

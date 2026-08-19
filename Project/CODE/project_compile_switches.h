@@ -1129,6 +1129,17 @@
 #error "OPENART_RECHECK_PIPELINE_ENABLED 只支持 0 或 1。"
 #endif
 
+/* RCHK 相对核验结构常量 (不是 PWA 可调参)。
+ * RECHECK_REL_FAIL_STREAK = 连续已判定失败帧数才 cancel。
+ * RECHECK_REL_WINDOW_RADIUS = Chebyshev 半径, 由 OpenART
+ * RECHECK_WINDOW_SIZE_GRID 推导: (WINDOW-1)/2。 */
+#ifndef RECHECK_REL_FAIL_STREAK
+#define RECHECK_REL_FAIL_STREAK  (3)
+#endif
+#ifndef RECHECK_REL_WINDOW_RADIUS
+#define RECHECK_REL_WINDOW_RADIUS  (2)
+#endif
+
 /* OpenART 复检管线帧率显示链路 (2026-08-18 增)。
  *   1 = serial_uart.c 编入 "RFPS:<fps>" 解析, 帧率页增加 Recheck 行。
  *   0 = 解析/getter/页上行全部剔除, "RFPS:" 未知行静默忽略。

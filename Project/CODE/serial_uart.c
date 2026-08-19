@@ -136,6 +136,9 @@ extern int g_auto_run_count;
 extern int semantic_empty_map_should_reject(void);
 extern int semantic_level_task_verify_is_pending(void);
 extern void semantic_level_task_verify_clear(void);
+#if OPENART_RECHECK_PIPELINE_ENABLED
+#include "openmv_recheck_relcheck.h"
+#endif
 extern int g_last_return_zone_is_right;
 extern int semantic_auto_solve_is_enabled(void);
 extern volatile int start_zone_offset_time_ms;
@@ -1774,8 +1777,7 @@ uint8_t openmv_recheck_snapshot_read(OpenmvRecheckSnapshot *snapshot)
 
 void openmv_recheck_analyze(const OpenmvRecheckSnapshot *snapshot)
 {
-   /* 判断条件与矫正/复推机制待定; 当前只消费快照, 不改变求解/运动。 */
-   (void)snapshot;
+   openmv_recheck_relcheck_analyze(snapshot);
 }
 #endif
 
@@ -2468,6 +2470,9 @@ void start_zone_handoff_reset_for_new_round(void)
    second_departure_error_clear();
    return_recheck_reset();
    semantic_level_task_verify_clear();
+#if OPENART_RECHECK_PIPELINE_ENABLED
+   openmv_recheck_mid_recover_clear();
+#endif
    motion_cancel_clear();
    reset_odometry_for_second_departure();
    openmv_set_find_map_mode_startzone();
@@ -2578,6 +2583,26 @@ static void start_zone_handoff_enter_wait_map_after_stop(const char* reason,
    }
 }
 
+#if LEVEL_TASK_VERIFY_ENABLED || OPENART_RECHECK_PIPELINE_ENABLED
+static void start_zone_rearm_wait_map_in_place(const char* reason,
+                                              const char* screen_text)
+{
+   const uint8_t saved_first_map_request = g_first_map_request;
+   g_first_map_request = 0u;
+   start_zone_handoff_enter_wait_map_after_stop(reason, screen_text, 1u);
+   g_first_map_request = saved_first_map_request;
+}
+#endif
+
+#if OPENART_RECHECK_PIPELINE_ENABLED
+void start_zone_rearm_wait_map_in_place_for_mid_recover(void)
+{
+   start_zone_rearm_wait_map_in_place(
+       "recheck mid-recover, remap in place without departure",
+       "中途核验 原地取图");
+}
+#endif
+
 /* [empty-map-guard 2026-08-17] solve() 入口空图拦截后的自动重取图入口:
  * 状态回 "停稳后等有效图" + $REMAP$ 让 OpenART 退回 FIND_MAP 重扫(清 committed
  * 空图; 此时 OK:MAP 已把相机切到 TRACKING, 不 REMAP 它不会再发图) +
@@ -2636,13 +2661,9 @@ static int start_zone_build_level_verify_empty_map(char *out, size_t out_size)
  * accept → 等 fresh ABS → solve_now。关卡计数不在这里改。 */
 void start_zone_rearm_wait_map_in_place_for_level_verify(void)
 {
-   const uint8_t saved_first_map_request = g_first_map_request;
-   g_first_map_request = 0u;
-   start_zone_handoff_enter_wait_map_after_stop(
+   start_zone_rearm_wait_map_in_place(
        "level task verify after Phase 2, remap in place without departure",
-       "关卡核验 原地取图",
-       1u);
-   g_first_map_request = saved_first_map_request;
+       "关卡核验 原地取图");
 }
 #else
 void start_zone_rearm_wait_map_in_place_for_level_verify(void)
