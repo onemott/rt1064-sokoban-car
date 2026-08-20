@@ -337,6 +337,36 @@ void test_observation_turn_heading_commit_semantics() {
            "null output pointer is rejected");
 }
 
+#if OBS_TURN_BALANCE_ENABLED
+void test_observation_turn_balance_only_uses_free_ties() {
+    expect(semantic_obs_turn_signed_quarters(
+               SemanticHeading::UP, SemanticHeading::LEFT, 0) == 1 &&
+           semantic_obs_turn_signed_quarters(
+               SemanticHeading::UP, SemanticHeading::RIGHT, 0) == -1,
+           "a 90-degree observation has only one shortest sign");
+    expect(semantic_obs_turn_signed_quarters(
+               SemanticHeading::UP, SemanticHeading::LEFT, 8) == 1 &&
+           semantic_obs_turn_signed_quarters(
+               SemanticHeading::UP, SemanticHeading::RIGHT, -8) == -1,
+           "accumulated sign cannot flip a unique 90-degree turn");
+    expect(semantic_obs_turn_signed_quarters(
+               SemanticHeading::UP, SemanticHeading::DOWN, 1) == -2 &&
+           semantic_obs_turn_signed_quarters(
+               SemanticHeading::UP, SemanticHeading::DOWN, -1) == 2,
+           "a 180-degree tie chooses the opposing accumulated sign");
+    expect(semantic_obs_turn_signed_quarters(
+               SemanticHeading::UP, SemanticHeading::DOWN, 0) == -2,
+           "a zero-balance 180-degree wrap keeps the existing virtual-angle sign");
+    expect(semantic_obs_turn_balance_prefers(-1, 1, 1),
+           "equal-cost neighbors prefer the side that reduces accumulated turns");
+    expect(!semantic_obs_turn_balance_prefers(1, -1, 1),
+           "equal-cost neighbors reject the side that grows accumulated turns");
+    expect(!semantic_obs_turn_balance_prefers(-1, 1, 0) &&
+           !semantic_obs_turn_balance_prefers(1, -1, 0),
+           "zero accumulation does not invent a preferred observation side");
+}
+#endif
+
 void test_map_player_marker_is_separate_from_replay_heading() {
     expect(semantic_map_char_is_player('@'),
            "map input recognizes @ as the car");
@@ -560,6 +590,9 @@ int main() {
     test_observation_rank_prices_quarter_turns_as_grid_steps();
     test_observation_route_cost_includes_path_and_facing_turns();
     test_observation_turn_heading_commit_semantics();
+#if OBS_TURN_BALANCE_ENABLED
+    test_observation_turn_balance_only_uses_free_ties();
+#endif
     test_map_player_marker_is_separate_from_replay_heading();
     test_bomb_role_uses_complete_feasibility_and_gain();
     test_heuristic_cost_is_not_a_complete_solution_proof();

@@ -718,6 +718,23 @@
 #error "TURN_MIN_ANG_SPEED_ENABLED 只支持 0 或 1。"
 #endif
 
+/* 观察阶段等代价转向对称（不增加路程或 quarter 数）。
+ *   0 = 关闭：不编译累计有符号转角、等代价邻格并列打破与 180° 平局选向，
+ *       观察规划/执行与关闭前完全一致。
+ *   1 = 开启：仅在观察站位 route_cost、unsigned quarter、推位/走廊/侧向
+ *       启发式都打平后，优先选能对冲累计有符号转角的邻格；仅当最短角
+ *       正好是 180° 平局时，按累计符号选反向。90° 仍走唯一最短方向，
+ *       不引入 270° 或更远站位。
+ * 结构性执行路径开关，不改变任何运动参数/系数；关闭态从编译边界剔除。 */
+#ifdef OBS_TURN_BALANCE_ENABLED
+#error "OBS_TURN_BALANCE_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define OBS_TURN_BALANCE_ENABLED  (0)
+
+#if (OBS_TURN_BALANCE_ENABLED != 0) && (OBS_TURN_BALANCE_ENABLED != 1)
+#error "OBS_TURN_BALANCE_ENABLED 只支持 0 或 1。"
+#endif
+
 /* 边移动边旋转总开关（观察接近段 move-rotate combined）。
  *   0 = 关闭：不编译挂起状态、TURN 分支与独立限幅，观察接近段行为与现状完全一致
  *       （先平移到位、再 execute_observation_turn 原地转向）。
@@ -985,12 +1002,12 @@
 #ifdef IMU_GYRO_STATUS_READY_ENABLED
 #error "IMU_GYRO_STATUS_READY_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define IMU_GYRO_STATUS_READY_ENABLED        (1)
+#define IMU_GYRO_STATUS_READY_ENABLED        (0)
 
 #ifdef IMU_GYRO_SPIKE_GUARD_ENABLED
 #error "IMU_GYRO_SPIKE_GUARD_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define IMU_GYRO_SPIKE_GUARD_ENABLED         (1)
+#define IMU_GYRO_SPIKE_GUARD_ENABLED         (0)
 
 #if (IMU_GYRO_INTEGRITY_ENABLED != 0) && (IMU_GYRO_INTEGRITY_ENABLED != 1)
 #error "IMU_GYRO_INTEGRITY_ENABLED 只支持 0 或 1。"
@@ -1172,7 +1189,22 @@
 #error "OPENART_RECHECK_DISPLAY_DISCRETE_ENABLED 只支持 0 或 1。"
 #endif
 
-#if (OPENART_FINDMAP_FPS_ENABLED == 1) || (OPENART_RECHECK_FPS_ENABLED == 1) || (OPENART_RECHECK_DISPLAY_ENABLED == 1)
+/* OpenART ABS 坐标显示 (2026-08-20 增)。
+ *   1 = 帧率页显示最近一次已提交 ABS 的 1 基浮点格心 + 派生离散格 + 年龄。
+ *       只读既有 committed 快照, 不改 UART8 解析/提交/位姿链路。
+ *   0 = 页上 ABS 行/label/刷新全部编译剔除, 零额外 RAM 与运行开销。
+ * 本宏单独为 1 时也会挂页 14 (与 Find/Recheck 子宏相同)。
+ * 真源在本头文件, 不允许覆盖。 */
+#ifdef OPENART_ABS_DISPLAY_ENABLED
+#error "OPENART_ABS_DISPLAY_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define OPENART_ABS_DISPLAY_ENABLED  (0)
+
+#if (OPENART_ABS_DISPLAY_ENABLED != 0) && (OPENART_ABS_DISPLAY_ENABLED != 1)
+#error "OPENART_ABS_DISPLAY_ENABLED 只支持 0 或 1。"
+#endif
+
+#if (OPENART_FINDMAP_FPS_ENABLED == 1) || (OPENART_RECHECK_FPS_ENABLED == 1) || (OPENART_RECHECK_DISPLAY_ENABLED == 1) || (OPENART_ABS_DISPLAY_ENABLED == 1)
 #define OPENART_FPS_MONITOR_PAGE_ENABLED  (1)
 #else
 #define OPENART_FPS_MONITOR_PAGE_ENABLED  (0)
@@ -1183,6 +1215,8 @@
  *       原地 $REMAP$ + REQ:MAP, 走既有 accept → 等 fresh ABS → solve_now();
  *       新图仍有箱子则同关完整再解 (g_auto_run_count 不变, 模式仍由 count 决定);
  *       新图无箱才进 Phase 3 返航, 返航后再 g_auto_run_count++。
+ *       核验图仍有箱但求解器无法完成时, 同样 Phase 3 返航, 发车区额外停留
+ *       LEVEL_VERIFY_UNSOLVABLE_DOCK_DWELL_MS 后再计关进下一关。
  *       核验态空图是合法完成态, 不走 empty-map-guard 拦截。
  *   0 = 编译剔除核验门禁, Phase 2 结束后直接 Phase 3, 与历史行为一致。
  * dry_run / SDBG 不进入核验 (无真实地图端)。

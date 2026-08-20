@@ -74,6 +74,35 @@ void test_map_text_validation_rejects_silent_truncation_inputs() {
            "the parser and validator expose one explicit map alphabet");
 }
 
+void test_level_verify_uncover_step_uses_current_map_geometry() {
+    int from_row = -2;
+    int from_col = -2;
+    int to_row = -2;
+    int to_col = -2;
+
+    expect(solver_level_verify_pick_uncover_step(
+               "######\n#@-$$#\n##.--#\n######\n",
+               12, 16, &from_row, &from_col, &to_row, &to_col) &&
+               from_row == 1 && from_col == 1 &&
+               to_row == 1 && to_col == 2,
+           "a two-box one-dest map uncovers the first inner empty neighbor");
+
+    expect(!solver_level_verify_pick_uncover_step(
+               "######\n#@$.$#\n#$#-##\n######\n",
+               12, 16, &from_row, &from_col, &to_row, &to_col),
+           "a dest or box neighbor is not treated as an uncover cell");
+
+    expect(!solver_level_verify_pick_uncover_step(
+               "#####\n#@$.#\n#####\n",
+               12, 16, &from_row, &from_col, &to_row, &to_col),
+           "a balanced box-target map is not an uncover case");
+
+    expect(!solver_level_verify_pick_uncover_step(
+               "######\n#@@$.#\n#$-###\n######\n",
+               12, 16, &from_row, &from_col, &to_row, &to_col),
+           "multiple players stay rejected instead of picking an uncover step");
+}
+
 void test_subtask_cache_requires_complete_canonical_key() {
     const uint16_t obstacles_a[] = {0x0102u, 0x0304u};
     const uint16_t obstacles_b[] = {0x0102u, 0x0305u};
@@ -207,6 +236,7 @@ void test_planning_state_history_distinguishes_novel_staging() {
 int main() {
     test_map_shape_rejects_unsupported_dimensions();
     test_map_text_validation_rejects_silent_truncation_inputs();
+    test_level_verify_uncover_step_uses_current_map_geometry();
     test_subtask_cache_requires_complete_canonical_key();
     test_search_termination_distinguishes_resource_exhaustion();
     test_failed_attempts_preserve_resource_exhaustion();

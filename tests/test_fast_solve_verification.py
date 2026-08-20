@@ -1897,6 +1897,9 @@ class CaptureTests(unittest.TestCase):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
             encoding="utf-8", errors="replace"
         )
+        solver_header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
         uart = Path("Project/CODE/serial_uart.c").read_text(
             encoding="utf-8", errors="replace"
         )
@@ -1924,16 +1927,55 @@ class CaptureTests(unittest.TestCase):
         )
         self.assertIn("level_verify_empty_complete", code_without_comments)
         self.assertIn("semantic_level_task_verify_clear", uart_without_comments)
+        self.assertIn("solver_level_verify_pick_uncover_step", source)
+        self.assertIn("level_verify_try_uncover_and_remap", code_without_comments)
+        self.assertIn("LEVEL_VERIFY_UNCOVER_MAX_RETRIES", code_without_comments)
+        self.assertIn("map_validation.valid()", code_without_comments)
+        self.assertIn("TOO_MANY_BOXES_FOR_TARGETS", code_without_comments)
+        self.assertIn("level_verify_uncover", code_without_comments)
+        self.assertIn("LEVEL_VERIFY_UNSOLVABLE_DOCK_DWELL_MS", solver_header)
+        self.assertIn("execute_phase3_return_and_advance", code_without_comments)
+        self.assertIn("level_verify_unsolvable", code_without_comments)
+        self.assertIn("should_return_after_verify_unsolvable", code_without_comments)
+        dwell = re.search(
+            r"#define\s+LEVEL_VERIFY_UNSOLVABLE_DOCK_DWELL_MS\s+(\d+)u",
+            solver_header,
+        )
+        self.assertIsNotNone(dwell)
+        self.assertGreater(int(dwell.group(1)), 3000)
+        unsolvable = re.search(
+            r"should_return_after_verify_unsolvable\s*=\s*\[\&\]\s*\(const char\* stage\)"
+            r".*?execute_phase3_return_and_advance\s*\(\s*LEVEL_VERIFY_UNSOLVABLE_DOCK_DWELL_MS\s*\)",
+            code_without_comments,
+            re.S,
+        )
+        self.assertIsNotNone(unsolvable)
+        self.assertIn("level_verify_resume", unsolvable.group(0))
+        self.assertNotIn("g_auto_run_count++", unsolvable.group(0))
+        phase3_call = re.search(
+            r"if\s*\(\s*!execute_phase3_return_and_advance\s*\(\s*0u\s*\)\s*\)\s*\{"
+            r"\s*stage_abort\s*\(\s*\"phase3\"\s*\)\s*;",
+            code_without_comments,
+            re.S,
+        )
+        self.assertIsNotNone(phase3_call)
+        count_in_phase3 = re.search(
+            r"bool\s+SemanticSolver::execute_phase3_return_and_advance"
+            r".*?g_auto_run_count\+\+",
+            source,
+            re.S,
+        )
+        self.assertIsNotNone(count_in_phase3)
         wait_abs = re.search(
             r"fresh ABS accepted before solver.*?"
-            r"imu_heading_default_set_deg\s*\(\s*current_angle\s*\)\s*;"
-            r"\s*current_angle_start_flag\s*=\s*0\s*;"
-            r"\s*SysAnglePID_flag\s*=\s*0\s*;"
-            r"\s*rt_thread_mdelay\s*\(\s*10\s*\)\s*;",
+            r"motion_heading_prepare_for_solver\s*\(\s*\)\s*;",
             uart_without_comments,
             re.S,
         )
         self.assertIsNotNone(wait_abs)
+        self.assertNotIn("current_angle_start_flag = 0", wait_abs.group(0))
+        self.assertNotIn("SysAnglePID_flag = 0", wait_abs.group(0))
+        self.assertNotIn("rt_thread_mdelay(10)", wait_abs.group(0))
 
         verify_block = re.search(
             r"stage_done\s*\(\s*\"phase2\"\s*\)\s*;"

@@ -118,10 +118,10 @@ extern "C" {
 //   move_to_position_continuous() 正式链路及 g_profile_grid, 不保留实验专用速度。
 //   本实验必须同时打开 BODY_STRAIGHT_BIAS_CORRECTION_ENABLED, 否则标定不消费 BIAS_DEG。
 #define OMNI_DIRECTION_EXPERIMENT_ENABLED              (0)
-#define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM     (185.0f)
-#define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM      (185.0f)
-#define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM     (185.0f)
-#define OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM    (185.0f)
+#define OMNI_DIRECTION_EXPERIMENT_BACK_DISTANCE_CM    (159.65f)//(79.65f)
+#define OMNI_DIRECTION_EXPERIMENT_FWD_DISTANCE_CM     (159.65f)//(79.65f)
+#define OMNI_DIRECTION_EXPERIMENT_LEFT_DISTANCE_CM    (159.65f)//(79.65f)
+#define OMNI_DIRECTION_EXPERIMENT_RIGHT_DISTANCE_CM   (159.65f)//(79.65f)
 #if OMNI_DIRECTION_EXPERIMENT_ENABLED && !BODY_STRAIGHT_BIAS_CORRECTION_ENABLED
 #error "OMNI_DIRECTION_EXPERIMENT requires BODY_STRAIGHT_BIAS_CORRECTION_ENABLED=1"
 #endif
@@ -831,6 +831,10 @@ float motion_heading_snap_cardinal_deg(float heading_deg);
 void motion_angle_hold_lock_heading(float heading_deg);
 /* HOLD 设定值锁到 current_angle 最近的整数倍步长；不改写 current_angle。 */
 void motion_angle_hold_lock_cardinal(void);
+/* 求解前热路径：刷新默认航向并重新锁 HOLD。
+ * 不关 current_angle_start_flag / SysAnglePID_flag，不冻结陀螺积分。
+ * KEY5 冷启动仍走独立的积分脉冲；本函数只给已在跑的交接/核验/KEY4 求解入口。 */
+void motion_heading_prepare_for_solver(void);
 #if MOVE_ROTATE_COMBINED_ENABLED
 /* 边移动边旋转（move-rotate combined）挂起接口：
  *   prepare 挂起目标物理航向后，后续 move_to_position_internal 移动段（观察接近链

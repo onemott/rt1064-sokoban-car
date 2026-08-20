@@ -31,7 +31,17 @@
 //     → 放行走既有“无任务→Phase 3 返航计关”路径，直到 MAX_AUTO_RUN_LIMIT 停机。
 // LEVEL_TASK_VERIFY_ENABLED=1 时, 正常关卡期内还有求解后原地核验例外:
 //   核验态空图是本关完成态, 不拦截, 直接 Phase 3; 有箱则同关再解且不计关。
+//   核验图箱多于点 (车压住目的地, '@' 盖掉 '.') 时先按当前图几何挪一格内圈
+//   空地再原地 remap, 不计关; 仍非法则 fail-closed。
+//   核验图仍有箱但求解器无法完成 (贴墙死锁/无解) 时, 主动 Phase 3 返航,
+//   在发车区停留 LEVEL_VERIFY_UNSOLVABLE_DOCK_DWELL_MS 后再计关进下一关。
 #define GAME_LEVEL_COUNT 3
+
+// [level-task-verify] 车压目的地导致箱多于点时, 挪一格再重取图的上限。
+#define LEVEL_VERIFY_UNCOVER_MAX_RETRIES 2
+
+// [level-task-verify] 核验图无解返航后, 发车区额外停留。须大于 3 秒罚时窗口。
+#define LEVEL_VERIFY_UNSOLVABLE_DOCK_DWELL_MS 3500u
 
 // [empty-map-guard] 正常关卡期空图拦截后的自动重取图上限:
 // 每轮重取 = $REMAP$ + OpenART 重识别 commit(3 帧) + MCU 两帧防抖 + 等 fresh ABS,
@@ -499,6 +509,9 @@ public:
 
     point player;
     SemanticHeading player_heading;
+#if OBS_TURN_BALANCE_ENABLED
+    int obs_turn_signed_quarters;
+#endif
 
     struct SemanticMappingEntry {
         char box;
@@ -528,6 +541,9 @@ public:
 
     SemanticSolver(const char* map_str);
     ~SemanticSolver();
+
+    SolverMapValidationResult map_validation;
+    const char* source_map_str;
 
     void parse_map(const char* map_str);
     void print_grid() const;
@@ -673,6 +689,7 @@ private:
                                                             float final_offset_y,
                                                             const char* reason);
     void commit_pending_collision_margin_recenter_merge(const char* reason);
+    bool execute_phase3_return_and_advance(uint32_t extra_dock_dwell_ms);
     void solve_impl();
 
     // Mapping-index-based accessors for duplicate-ID safety.

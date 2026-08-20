@@ -2876,6 +2876,15 @@ void motion_angle_hold_lock_cardinal(void)
     motion_angle_hold_lock_heading(current_angle);
 }
 
+void motion_heading_prepare_for_solver(void)
+{
+    imu_heading_default_set_deg(current_angle);
+    if (!current_angle_start_flag) {
+        current_angle_start_flag = 1;
+    }
+    motion_angle_hold_lock_cardinal();
+}
+
 static float motion_angle_shortest_error_deg(float target_angle, float current_angle)
 {
     return motion_angle_normalize_deg(target_angle - current_angle);

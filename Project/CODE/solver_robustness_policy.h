@@ -188,6 +188,98 @@ inline SolverMapValidationResult solver_validate_map_text(
     return result;
 }
 
+inline bool solver_map_text_char_at(const char* map_text,
+                                    int row,
+                                    int col,
+                                    char* out) {
+    if (!map_text || !out || row < 0 || col < 0) return false;
+    int current_row = 0;
+    int current_col = 0;
+    for (const char* p = map_text; *p; ++p) {
+        if (*p == '\r') continue;
+        if (*p == '\n') {
+            ++current_row;
+            current_col = 0;
+            continue;
+        }
+        if (current_row == row && current_col == col) {
+            *out = *p;
+            return true;
+        }
+        ++current_col;
+    }
+    return false;
+}
+
+inline bool solver_map_char_blocks_uncover_step(char ch) {
+    if (ch == '#' || ch == '$' || ch == '*' || ch == '.') return true;
+    if (ch >= 'A' && ch <= 'J') return true;
+    if (ch >= '0' && ch <= '9') return true;
+    return false;
+}
+
+inline bool solver_map_cell_is_inner(int row, int col, int rows, int cols) {
+    return row > 0 && col > 0 && row < rows - 1 && col < cols - 1;
+}
+
+/* 核验图箱多于点时, 车格常把目的地写成 '@'。从当前 '@' 选一格内圈空地,
+ * 不进外圈、墙、箱、炸弹、目的地。方向顺序固定为上/左/下/右。 */
+inline bool solver_level_verify_pick_uncover_step(const char* map_text,
+                                                  int max_rows,
+                                                  int max_cols,
+                                                  int* from_row,
+                                                  int* from_col,
+                                                  int* to_row,
+                                                  int* to_col) {
+    if (!from_row || !from_col || !to_row || !to_col) return false;
+    *from_row = -1;
+    *from_col = -1;
+    *to_row = -1;
+    *to_col = -1;
+    const SolverMapValidationResult validation = solver_validate_map_text(
+        map_text, max_rows, max_cols, 16, 16, 16);
+    if (validation.error != SolverMapValidationError::TOO_MANY_BOXES_FOR_TARGETS ||
+        validation.player_count != 1 ||
+        !solver_map_cell_is_inner(1, 1, validation.rows, validation.cols)) {
+        return false;
+    }
+
+    int player_row = -1;
+    int player_col = -1;
+    for (int r = 0; r < validation.rows; ++r) {
+        for (int c = 0; c < validation.cols; ++c) {
+            char ch = 0;
+            if (!solver_map_text_char_at(map_text, r, c, &ch)) continue;
+            if (ch != '@') continue;
+            player_row = r;
+            player_col = c;
+        }
+    }
+    if (!solver_map_cell_is_inner(
+            player_row, player_col, validation.rows, validation.cols)) {
+        return false;
+    }
+
+    static const int kDr[4] = {-1, 0, 1, 0};
+    static const int kDc[4] = {0, -1, 0, 1};
+    for (int dir = 0; dir < 4; ++dir) {
+        const int nr = player_row + kDr[dir];
+        const int nc = player_col + kDc[dir];
+        char ch = 0;
+        if (!solver_map_cell_is_inner(nr, nc, validation.rows, validation.cols)) {
+            continue;
+        }
+        if (!solver_map_text_char_at(map_text, nr, nc, &ch)) continue;
+        if (solver_map_char_blocks_uncover_step(ch)) continue;
+        *from_row = player_row;
+        *from_col = player_col;
+        *to_row = nr;
+        *to_col = nc;
+        return true;
+    }
+    return false;
+}
+
 inline char solver_anonymous_entity_id(int registration_index) {
     return registration_index >= 0 && registration_index < 26
          ? (char)('a' + registration_index)

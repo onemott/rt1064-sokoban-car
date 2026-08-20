@@ -31,7 +31,7 @@ ENABLE_DEBUG_LOG = not IS_RELEASE_MODE
 
 # ==================== 模型配置 ====================
 
-MODEL_PATH    = "/sd/ZVZNet_pplcnet_11class_96_v3_2_pplcnet_a050_detailfusion_grouped192_20260807_164857_int8_uint8_in_float_out.tflite"
+MODEL_PATH    = "/sd/ZVZNet_repvggmicro_11class_96_v4_0_repvggmicro_detailfusion_grouped192_20260815_225127_int8_uint8_in_float_out.tflite"
 MODEL_LABELS  = [
     "background",
     "mickey_mouse",
@@ -52,7 +52,7 @@ CONSISTENT_FRAMES_REQUIRED = 2
 
 # ----- 通用配置 -----
 ENABLE_DIAG   = False       # True=每帧打印全部 11 类分数，False=仅打印决策结果
-PRINT_EVERY   = 0      # 每 N 帧打印一次状态行（0 = 不打印）
+PRINT_EVERY   = 5      # 每 N 帧打印一次状态行（0 = 不打印）
 
 # ----- FPS UART 发送配置 -----
 ENABLE_FPS_UART = False       # 是否通过 UART 向小车发送帧率

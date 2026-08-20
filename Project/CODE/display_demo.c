@@ -8,9 +8,10 @@ extern volatile float   paw_y_mm;
 
 #if OPENART_FPS_MONITOR_PAGE_ENABLED
 /* 地图端帧率监控页 (逻辑页 14):
- * 2026-08-18 增 Find/Track; 同日再扩 Recheck 行 + 元素坐标。
+ * 2026-08-18 增 Find/Track; 同日再扩 Recheck 行 + 元素坐标;
+ * 2026-08-20 再扩 ABS 坐标行 (OPENART_ABS_DISPLAY_ENABLED)。
  * 挂页条件 = OPENART_FPS_MONITOR_PAGE_ENABLED (Find 帧率 / Recheck 帧率 /
- * Recheck 坐标 任一开启即建页)。 */
+ * Recheck 坐标 / ABS 坐标 任一开启即建页)。 */
 #define FPS_MONITOR_PAGE_INDEX 14
 #define NORMAL_PAGE_COUNT 15
 #else
@@ -64,7 +65,13 @@ static uint16 system_label_id[8];
 static uint16 encoder_label_id[12];  // 2026-08-11: page 13 (0=header 1-4=LF/RF/LB/RB 5=footer 6,9=段头 7-8,10-11=里程计速度/位置)
 #if OPENART_FPS_MONITOR_PAGE_ENABLED
 // Page14: 0=标题 1=Find 2=Find附注 3=Track 4=Recheck 5=C 6=B 7=T
+//         8=ABS (OPENART_ABS_DISPLAY_ENABLED)
+#if OPENART_ABS_DISPLAY_ENABLED
+#define FPS_MONITOR_ABS_LABEL_INDEX 8
+#define FPS_MONITOR_LABEL_COUNT 9
+#else
 #define FPS_MONITOR_LABEL_COUNT 8
+#endif
 static uint16 fps_monitor_label_id[FPS_MONITOR_LABEL_COUNT];
 #endif
 static uint16 pid_tuning_param_label_id[PID_TUNING_PARAM_LABEL_COUNT];
@@ -904,6 +911,7 @@ void update_page13_encoder_monitor(void)
 //   Track   : UART8 "FPS:<fps>"
 //   Recheck : UART8 "RFPS:<fps>" (OPENART_RECHECK_FPS_ENABLED)
 //   坐标    : UART8 "RCHK:" 最近一帧 C/B/T (OPENART_RECHECK_DISPLAY_ENABLED)
+//   ABS     : UART8 "ABS:" 已提交快照 (OPENART_ABS_DISPLAY_ENABLED)
 // ============================================================================
 void init_page14_fps_monitor(void)
 {
@@ -964,6 +972,19 @@ void init_page14_fps_monitor(void)
     ips200pro_set_color(fps_monitor_label_id[7], COLOR_FOREGROUND, RGB565_WHITE);
     ips200pro_set_color(fps_monitor_label_id[7], COLOR_BACKGROUND, COLOR_FOREGROUND);
     ips200pro_set_font(fps_monitor_label_id[7], FONT_SIZE_12);
+
+#if OPENART_ABS_DISPLAY_ENABLED
+    fps_monitor_label_id[FPS_MONITOR_ABS_LABEL_INDEX] =
+        ips200pro_label_create(0, 234, 240, 16);
+    ips200pro_label_printf(fps_monitor_label_id[FPS_MONITOR_ABS_LABEL_INDEX],
+                           "ABS --.--");
+    ips200pro_set_color(fps_monitor_label_id[FPS_MONITOR_ABS_LABEL_INDEX],
+                        COLOR_FOREGROUND, RGB565_YELLOW);
+    ips200pro_set_color(fps_monitor_label_id[FPS_MONITOR_ABS_LABEL_INDEX],
+                        COLOR_BACKGROUND, COLOR_FOREGROUND);
+    ips200pro_set_font(fps_monitor_label_id[FPS_MONITOR_ABS_LABEL_INDEX],
+                       FONT_SIZE_12);
+#endif
 }
 
 void update_page14_fps_monitor(void)
@@ -1132,6 +1153,28 @@ void update_page14_fps_monitor(void)
     ips200pro_label_printf(fps_monitor_label_id[6], "");
     ips200pro_label_printf(fps_monitor_label_id[7], "");
 #endif
+
+#if OPENART_ABS_DISPLAY_ENABLED
+    {
+        OpenmvAbsCommittedSnapshot abs_snap;
+        uint32_t abs_age_ms;
+
+        if (openmv_abs_committed_snapshot_read(&abs_snap) && abs_snap.valid) {
+            abs_age_ms = (uint32_t)(((uint64_t)(rt_tick_get() - abs_snap.tick_ms) * 1000u) /
+                                    RT_TICK_PER_SECOND);
+            ips200pro_label_printf(fps_monitor_label_id[FPS_MONITOR_ABS_LABEL_INDEX],
+                                   "ABS %.2f,%.2f %d,%d %lums",
+                                   abs_snap.abs_row,
+                                   abs_snap.abs_col,
+                                   abs_snap.car_row,
+                                   abs_snap.car_col,
+                                   (unsigned long)abs_age_ms);
+        } else {
+            ips200pro_label_printf(fps_monitor_label_id[FPS_MONITOR_ABS_LABEL_INDEX],
+                                   "ABS --.--");
+        }
+    }
+#endif
 }
 #endif
 
@@ -1189,7 +1232,7 @@ void ips200pro_demo_init(void)
         //       current_page = 0;
         //   }
 #if OPENART_FPS_MONITOR_PAGE_ENABLED
-        // 帧率/复检监控页任一子宏开启时, 开机自动切到页 14;
+        // 帧率/复检/ABS 监控页任一子宏开启时, 开机自动切到页 14;
         // 全部关闭时维持编码器监控页默认。运行期仍可 display_page_switch 翻页。
         current_page = FPS_MONITOR_PAGE_INDEX;
 #else

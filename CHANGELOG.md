@@ -1,4 +1,56 @@
 # Changelog
+## 求解前去掉 10ms 航向积分脉冲 - 2026-08-21
+
+### Changed
+
+- 自动交接 `solve_now()` 前、以及 KEY4 缓存图进求解前，不再把
+  `current_angle_start_flag` / `SysAnglePID_flag` 关 10ms。
+  这两条是热路径：发车后/核验等待中陀螺积分和 HOLD 已经在跑，
+  再关会冻 `current_angle`、停航向保持约 5 个 2ms 周期。
+  现改为 `motion_heading_prepare_for_solver()`：只刷新默认航向并重新锁 HOLD。
+- KEY5 冷启动离开发车区前的积分脉冲仍保留。
+
+## 观察阶段等代价转向对称 - 2026-08-20
+
+### Added
+
+- 结构性编译开关 `OBS_TURN_BALANCE_ENABLED`（真源
+  `project_compile_switches.h`，默认 1）：观察阶段累计有符号 quarter
+  转角。仅在站位路程、unsigned quarter、推位/走廊/侧向启发式都打平后，
+  选能对冲累计转角的邻格；仅当最短角正好 180° 时按累计符号选反向。
+  不增加路程，不把 90° 改成 270°。关闭时累计字段、并列打破和 180°
+  选向整段编译剔除。
+
+## 帧率页可选显示已提交 ABS 坐标 - 2026-08-20
+
+### Added
+
+- 结构性编译开关 `OPENART_ABS_DISPLAY_ENABLED`（真源
+  `project_compile_switches.h`，默认 0）：开启后在既有找图帧率页（逻辑页 14）
+  增加一行已提交 ABS（1 基浮点格心 + 派生离散格 + 年龄）。只读既有
+  `openmv_abs_committed_snapshot_read()`，不改 UART8 解析/提交/位姿。
+  关闭时 label/刷新/挂页条件全部编译剔除；本宏单独为 1 时也会建页 14。
+
+## 核验图无解时返航罚时后进下一关 - 2026-08-20
+
+### Added
+
+- 核验重取图仍有箱、但 Classic/Semantic 规划无法完成（贴墙死锁、闭包打不开、
+  观察不可达等）时，不再原地 fail-closed。走既有 Phase 3 返航，到发车区后
+  额外停留 `LEVEL_VERIFY_UNSOLVABLE_DOCK_DWELL_MS`（大于 3 秒罚时窗口），再
+  `g_auto_run_count++` 并发下一关。执行失败（位姿失步/移动失败）不走这条捷径。
+
+## 核验图箱多于点时先挪一格再重取图 - 2026-08-19
+
+### Added
+
+- 核验态收到箱多于点的非法图（车压住目的地，`@` 盖掉 `.`）时，不再直接
+  `Grid not allocated` 退出。按当前图几何从 `@` 选一格内圈空地（不上外圈、
+  墙、箱、炸弹、目的地），`move_to_grid` 挪一格后原地 `$REMAP$`，不计关。
+  上限 `LEVEL_VERIFY_UNCOVER_MAX_RETRIES`；选不到或走不到则 fail-closed。
+- 核验空图完成必须 `map_validation.valid()`，避免非法图的 `box_count==0`
+  被当成无箱过关。
+
 ## HOLD / 交接 / 积分关闭对齐最近整数倍 90° - 2026-08-19
 
 ### Changed

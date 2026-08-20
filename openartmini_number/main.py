@@ -46,8 +46,11 @@ MODEL_LABELS  = [
     "digit_9",
 ]
 MODEL_THRESH  = 0.20         # 单帧最低置信度
-DIRECT_SEND_CONFIDENCE = 0.90
-LOW_CONFIDENCE_REQUIRED_FRAMES = 2
+HIGH_CONFIDENCE_THRESHOLD = 0.90
+# 高置信度结果需要连续一致的帧数；达到该次数后才发送识别结果。
+HIGH_CONFIDENCE_REQUIRED_FRAMES = 3
+# 低置信度结果需要连续一致的帧数；达到该次数后才发送识别结果。
+LOW_CONFIDENCE_REQUIRED_FRAMES = 5
 
 # ----- 通用配置 -----
 ENABLE_DIAG   = False        # True=每帧打印全部 10 类分数，False=仅打印决策结果
@@ -56,6 +59,13 @@ PRINT_EVERY   = 10           # 每 N 帧打印一次状态行（0 = 不打印）
 # ----- FPS UART 发送配置 -----
 ENABLE_FPS_UART = False       # 是否通过 UART 向小车发送帧率
 FPS_SEND_EVERY  = 30         # 每 N 帧发送一次帧率（30 帧 ≈ 约 1 秒）
+
+# ----- 识别结果记录配置 -----
+# 每次启动时重新创建 CSV 表格，本次运行中每次响应 REQ:ID 时追加一行。
+ENABLE_RECOGNITION_LOG = True
+RECOGNITION_LOG_PATH = "/sd/digit_recognition_log.csv"
+RECOGNITION_LOG_HEADER = (
+    "uptime_ms,request_seq,model_seq,label,object_id,confidence,response_body\r\n")
 
 # ----- ACK 握手配置 -----
 # 双摄架构下两个模型独立推理，无需 ACK 握手同步状态。
@@ -115,8 +125,9 @@ fail_capture_armed = True
 last_result_packet_body = None
 last_result_request_seq = 0
 last_result_model_seq = 0
-low_confidence_last_label = None
-low_confidence_streak = 0
+consistent_last_label = None
+consistent_frame_count = 0
+consistent_confidence_mode = None
 
 
 # ==================== 工具函数 ====================
@@ -127,31 +138,37 @@ def debug_log(*args):
     print(*args)
 
 
-def reset_low_confidence_state():
-    global low_confidence_last_label, low_confidence_streak
-    low_confidence_last_label = None
-    low_confidence_streak = 0
+def reset_consistency_state():
+    global consistent_last_label, consistent_frame_count, consistent_confidence_mode
+    consistent_last_label = None
+    consistent_frame_count = 0
+    consistent_confidence_mode = None
 
 
 def result_is_ready_to_send(label, conf):
-    """高置信度立即通过；低置信度需要连续帧结果一致。"""
-    global low_confidence_last_label, low_confidence_streak
+    """按置信度选择所需帧数，连续标签一致后才允许发送。"""
+    global consistent_last_label, consistent_frame_count, consistent_confidence_mode
 
     if label is None or conf is None:
-        reset_low_confidence_state()
+        reset_consistency_state()
         return False
 
-    if conf > DIRECT_SEND_CONFIDENCE:
-        reset_low_confidence_state()
-        return True
-
-    if label == low_confidence_last_label:
-        low_confidence_streak += 1
+    if conf > HIGH_CONFIDENCE_THRESHOLD:
+        confidence_mode = "high"
+        required_frames = HIGH_CONFIDENCE_REQUIRED_FRAMES
     else:
-        low_confidence_last_label = label
-        low_confidence_streak = 1
+        confidence_mode = "low"
+        required_frames = LOW_CONFIDENCE_REQUIRED_FRAMES
 
-    return low_confidence_streak >= LOW_CONFIDENCE_REQUIRED_FRAMES
+    if (label == consistent_last_label and
+            confidence_mode == consistent_confidence_mode):
+        consistent_frame_count += 1
+    else:
+        consistent_last_label = label
+        consistent_frame_count = 1
+        consistent_confidence_mode = confidence_mode
+
+    return consistent_frame_count >= required_frames
 
 
 def encode_result_to_protocol_id(result_label):
@@ -192,6 +209,57 @@ def send_cached_result_packet():
     sent = send_protocol_line(last_result_packet_body)
     debug_log("[TX-RESEND] " + sent)
     return True
+
+
+def init_recognition_log():
+    """程序启动时清空旧识别记录并重新写入 CSV 表头。"""
+    if not ENABLE_RECOGNITION_LOG:
+        return False
+
+    try:
+        with open(RECOGNITION_LOG_PATH, "w") as f:
+            f.write(RECOGNITION_LOG_HEADER)
+        print("[初始化] 数字识别结果表格已重新创建：{}".format(RECOGNITION_LOG_PATH))
+        return True
+    except Exception as e:
+        print("[警告] 数字识别结果表格初始化失败：{}".format(e))
+        return False
+
+
+def append_recognition_log(result_label, out_id, conf, req_seq, model_seq,
+                           response_body):
+    """将已发送的识别结果追加到 SD 卡 CSV；记录失败不影响串口通信。"""
+    if not ENABLE_RECOGNITION_LOG:
+        return False
+
+    need_header = False
+    try:
+        try:
+            with open(RECOGNITION_LOG_PATH, "r") as f:
+                need_header = not bool(f.read(1))
+        except:
+            need_header = True
+
+        with open(RECOGNITION_LOG_PATH, "a") as f:
+            if need_header:
+                f.write(RECOGNITION_LOG_HEADER)
+
+            uptime_ms = time.ticks_ms()
+            safe_label = str(result_label).replace(",", "_")
+            safe_body = str(response_body).replace(",", "_")
+            f.write("{},{},{},{},{},{:.6f},{}\r\n".format(
+                uptime_ms,
+                req_seq,
+                model_seq,
+                safe_label,
+                out_id,
+                conf if conf is not None else 0.0,
+                safe_body))
+        return True
+
+    except Exception as e:
+        print("[警告] 数字识别结果写入 SD 卡失败：{}".format(e))
+        return False
 
 
 def get_last_shoot_num():
@@ -389,7 +457,7 @@ def reset_recognition_state(preserve_pending_request=False, begin_new_generation
         last_result_packet_body = None
         last_result_request_seq = 0
         last_result_model_seq = 0
-    reset_low_confidence_state()
+    reset_consistency_state()
     debug_log("[State] Reset recognition and comm state. gen={}".format(result_generation))
 
 
@@ -408,7 +476,7 @@ def start_fresh_identification_request(req_seq=0, model_seq=0):
     pending_request_is_fresh = True
     pending_request_seq = req_seq
     pending_request_model_seq = model_seq
-    reset_low_confidence_state()
+    reset_consistency_state()
     debug_log("[State] Fresh identification request started. gen={} req_seq={} model_seq={}".format(
         result_generation, req_seq, model_seq))
 
@@ -572,6 +640,7 @@ debug_log("#" * 50)
 if ENABLE_FAIL_FRAME_SAVE:
     save_img_num = get_last_shoot_num()
 
+init_recognition_log()
 load_model()
 debug_log("[Init] Digit model ready.")
 
@@ -580,8 +649,8 @@ debug_log("[Init] Digit model ready.")
 #  小车端（MCU）推荐决策伪代码（写在 MCU 固件中，不在此脚本执行）
 # ================================================================
 #
-#  OpenART 收到 REQ:ID 后，高置信度单帧立即返回 RES:ID:X；
-#  低置信度需要连续两帧标签一致才返回。
+#  OpenART 收到 REQ:ID 后，高置信度需要连续 3 帧标签一致；
+#  低置信度需要连续 5 帧标签一致才返回 RES:ID:X。
 #
 #  --- 方案 A：多帧标签投票（最简单）---
 #
@@ -636,7 +705,7 @@ while True:
     if net is not None:
         label, conf = run_inference(img)
 
-    # ---- 3. 高置信度立即发送；低置信度需连续两帧结果一致 ----
+    # ---- 3. 高置信度需连续 3 帧；低置信度需连续 5 帧结果一致 ----
     result_ready = False
     if need_to_send_result:
         result_ready = result_is_ready_to_send(label, conf)
@@ -655,11 +724,19 @@ while True:
         if ENABLE_DEBUG_LOG:
             debug_log("[TX] " + sent)
 
+        append_recognition_log(
+            label,
+            out_id,
+            conf,
+            pending_request_seq,
+            pending_request_model_seq,
+            result_body)
+
         wait_for_ack = ENABLE_ACK_HANDSHAKE
         need_to_send_result = False
         pending_request_generation = None
         pending_request_is_fresh = False
-        reset_low_confidence_state()
+        reset_consistency_state()
 
     # ---- 4. 调试打印 & FPS 发送 ----
     frame_count += 1

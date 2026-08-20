@@ -2,6 +2,8 @@
 
 #include <stdint.h>
 
+#include "project_compile_switches.h"
+
 enum class SemanticActionKind : uint8_t {
     NONE = 0,
     OBSERVE,
@@ -69,6 +71,50 @@ inline int semantic_heading_turn_quarters(SemanticHeading from,
     if (delta < 0) delta = -delta;
     return delta > 2 ? 4 - delta : delta;
 }
+
+#if OBS_TURN_BALANCE_ENABLED
+/* 虚拟航向角与 turn_to_face_static 一致: Down=0, Right=90, Up=180, Left=-90。 */
+inline float semantic_heading_virtual_angle_deg(SemanticHeading heading) {
+    switch (heading) {
+        case SemanticHeading::DOWN: return 0.0f;
+        case SemanticHeading::RIGHT: return 90.0f;
+        case SemanticHeading::LEFT: return -90.0f;
+        case SemanticHeading::UP:
+        default: return 180.0f;
+    }
+}
+
+/* 物理最短转角符号: + = CCW (与 turn_to_angle 的 initial_err 同号)。
+ * enum 递增 (UP→RIGHT) 在虚拟平面上是顺时针, 因此与物理符号相反。
+ * 90° 只有唯一符号; 180° 在累计>0 时取 CW, 累计<0 时取 CCW,
+ * 累计=0 时跟随 turn_to_angle 的虚拟角 wrap (不引入新的默认方向)。 */
+inline int semantic_obs_turn_signed_quarters(SemanticHeading from,
+                                             SemanticHeading to,
+                                             int accumulated_signed) {
+    const int delta =
+        (static_cast<int>(to) - static_cast<int>(from)) & 3;
+    if (delta == 1) return -1;
+    if (delta == 3) return 1;
+    if (delta != 2) return 0;
+    if (accumulated_signed > 0) return -2;
+    if (accumulated_signed < 0) return 2;
+    float err = semantic_heading_virtual_angle_deg(to) -
+                semantic_heading_virtual_angle_deg(from);
+    while (err > 180.0f) err -= 360.0f;
+    while (err < -180.0f) err += 360.0f;
+    return (err >= 0.0f) ? 2 : -2;
+}
+
+inline bool semantic_obs_turn_balance_prefers(int candidate_signed,
+                                              int incumbent_signed,
+                                              int accumulated_signed) {
+    int candidate_abs = accumulated_signed + candidate_signed;
+    int incumbent_abs = accumulated_signed + incumbent_signed;
+    if (candidate_abs < 0) candidate_abs = -candidate_abs;
+    if (incumbent_abs < 0) incumbent_abs = -incumbent_abs;
+    return candidate_abs < incumbent_abs;
+}
+#endif
 
 template <typename Point>
 inline int semantic_path_turn_quarters(const Point* path, int path_count) {

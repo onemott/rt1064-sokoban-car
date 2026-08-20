@@ -78,7 +78,6 @@ extern "C" {
     extern float AngleSetpoint;     // From motion_model.c
     extern float current_angle;     // 
     extern float g_target_board_offset_deg; // 闁哄秴娲╅惁鎴︽偋鐏炵晫鏆旈悷浣告噹娴滃摜绮旀导娆戠閹艰揪璁ｇ槐姘舵晬鐏炵偓闄???motion_model.c
-    extern uint8 SysAnglePID_flag;  // From motion_model.c
     extern void set_position_integration(uint8_t enable); // From motion_model.c
     extern volatile float g_start_zone_recorded_heading_deg;
 	extern volatile uint8_t g_start_zone_recorded_heading_valid;
@@ -121,6 +120,43 @@ static int g_empty_map_rearm_count = 0;
 // [level-task-verify] Phase 2 结束后原地重取图核验: 1=等待/处理核验图, 0=非核验。
 // 读后由有箱续解 / 无箱进 Phase 3 / 新一轮复位清零, 不跨关残留。
 static volatile int g_level_task_verify_pending = 0;
+// 核验图箱多于点时挪一格再 remap 的次数; 成功续解或无箱完成时清零。
+static int g_level_verify_uncover_count = 0;
+
+static bool level_verify_try_uncover_and_remap(const char* map_str)
+{
+    int from_row = -1;
+    int from_col = -1;
+    int to_row = -1;
+    int to_col = -1;
+    MoveResult move_result = MOVE_RESULT_INVALID_TARGET;
+
+    if (!solver_level_verify_pick_uncover_step(
+            map_str,
+            SOLVER_REPLAY_MAX_ROWS,
+            SOLVER_REPLAY_MAX_COLS,
+            &from_row,
+            &from_col,
+            &to_row,
+            &to_col)) {
+        return false;
+    }
+    motion_set_segment_profile(to_row - from_row,
+                               to_col - from_col,
+                               VIS_GUIDE_SOLVER_ACTION_CLASS_MOVE);
+    move_result = move_to_grid(to_row, to_col);
+    move_stop();
+    if (move_result != MOVE_RESULT_REACHED) {
+        LOG_I("[SOLVER] level-task-verify uncover move failed from=(%d,%d) to=(%d,%d) result=%d\n",
+                 from_row + 1, from_col + 1, to_row + 1, to_col + 1,
+                 (int)move_result);
+        return false;
+    }
+    LOG_I("[SOLVER] level-task-verify uncover step (%d,%d)->(%d,%d)\n",
+             from_row + 1, from_col + 1, to_row + 1, to_col + 1);
+    start_zone_rearm_wait_map_in_place_for_level_verify();
+    return true;
+}
 #endif
 
 // LCD Colors (RGB565)
@@ -2827,12 +2863,7 @@ static int semantic_start_cached_map_from_key4(int stepwise_debug, const char* s
     semantic_diag_dump_start_context(stepwise_debug ? "key4_phase0_before_solver" : "key4_normal_before_solver",
                                      openmv_map_cache);
     g_manual_launch_ready = 0;
-    imu_heading_default_set_deg(current_angle);
-    current_angle_start_flag = 0;
-    SysAnglePID_flag = 0;
-    rt_thread_mdelay(10);
-    current_angle_start_flag = 1;
-    motion_angle_hold_lock_cardinal();
+    motion_heading_prepare_for_solver();
 
     semantic_solve_openmv_path(openmv_map_cache);
     return 0;
@@ -3011,6 +3042,9 @@ SemanticSolver::SemanticSolver(const char* map_str) {
     waiting_for_id = false;
     incoming_id = 0;
     player_heading = SemanticHeading::UP;
+#if OBS_TURN_BALANCE_ENABLED
+    obs_turn_signed_quarters = 0;
+#endif
 
     // Init counts
     box_count = 0;
@@ -3020,6 +3054,14 @@ SemanticSolver::SemanticSolver(const char* map_str) {
     grid = NULL;
     rows = 0;
     cols = 0;
+    source_map_str = RT_NULL;
+    map_validation.error = SolverMapValidationError::EMPTY;
+    map_validation.rows = 0;
+    map_validation.cols = 0;
+    map_validation.player_count = 0;
+    map_validation.box_count = 0;
+    map_validation.target_count = 0;
+    map_validation.bomb_count = 0;
     path_capture = NULL;
     replay_capture_fn = NULL;
     replay_capture_ctx = NULL;
@@ -3193,29 +3235,33 @@ void SemanticSolver::capture_replay_frame() const {
 
 void SemanticSolver::parse_map(const char* map_str) {
     player_heading = SemanticHeading::UP;
-    const SolverMapValidationResult validation = solver_validate_map_text(
+#if OBS_TURN_BALANCE_ENABLED
+    obs_turn_signed_quarters = 0;
+#endif
+    source_map_str = map_str;
+    map_validation = solver_validate_map_text(
         map_str,
         SOLVER_REPLAY_MAX_ROWS,
         SOLVER_REPLAY_MAX_COLS,
         MAX_BOXES,
         MAX_TARGETS,
         MAX_BOXES);
-    if (!validation.valid()) {
+    if (!map_validation.valid()) {
         PRINT_MSG("Error: Invalid map (reason=%d rows=%d cols=%d "
                   "players=%d boxes=%d targets=%d bombs=%d)\n",
-                  (int)validation.error,
-                  validation.rows,
-                  validation.cols,
-                  validation.player_count,
-                  validation.box_count,
-                  validation.target_count,
-                  validation.bomb_count);
+                  (int)map_validation.error,
+                  map_validation.rows,
+                  map_validation.cols,
+                  map_validation.player_count,
+                  map_validation.box_count,
+                  map_validation.target_count,
+                  map_validation.bomb_count);
         rows = 0;
         cols = 0;
         return;
     }
-    rows = validation.rows;
-    cols = validation.cols;
+    rows = map_validation.rows;
+    cols = map_validation.cols;
 
     // Allocate grid
     grid = (char**)solver_malloc(sizeof(char*) * rows);
@@ -9070,6 +9116,9 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
     int best_push_corridor = -1;
     int best_side_penalty = 999999;
     int best_axis_penalty = 999999;
+#if OBS_TURN_BALANCE_ENABLED
+    int best_signed_quarters = 0;
+#endif
 
     bool target_is_pushable = false;
     for (int b = 0; b < box_count; ++b) {
@@ -9198,6 +9247,11 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
         const int facing_turns = semantic_heading_turn_quarters(
             player_heading, target_heading);
         const int candidate_turns = path_turns + facing_turns;
+#if OBS_TURN_BALANCE_ENABLED
+        const int candidate_signed_quarters =
+            semantic_obs_turn_signed_quarters(
+                player_heading, target_heading, obs_turn_signed_quarters);
+#endif
         const int candidate_route_cost = ::semantic_observation_route_cost(
             candidate_cost, path_turns, facing_turns, CLASSIC_INF_COST);
         const int best_route_cost = ::semantic_observation_route_cost(
@@ -9248,10 +9302,27 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
                         } else if (side_penalty == best_side_penalty) {
                             if (axis_penalty < best_axis_penalty) {
                                 better = true;
+#if OBS_TURN_BALANCE_ENABLED
+                            } else if (axis_penalty == best_axis_penalty &&
+                                       semantic_obs_turn_balance_prefers(
+                                           candidate_signed_quarters,
+                                           best_signed_quarters,
+                                           obs_turn_signed_quarters)) {
+                                better = true;
+                            } else if (axis_penalty == best_axis_penalty &&
+                                       !semantic_obs_turn_balance_prefers(
+                                           best_signed_quarters,
+                                           candidate_signed_quarters,
+                                           obs_turn_signed_quarters) &&
+                                       (best_neighbor->x == -1 ||
+                                        heuristic(nb, current_pos) < heuristic(*best_neighbor, current_pos))) {
+                                better = true;
+#else
                             } else if (axis_penalty == best_axis_penalty &&
                                        (best_neighbor->x == -1 ||
                                         heuristic(nb, current_pos) < heuristic(*best_neighbor, current_pos))) {
                                 better = true;
+#endif
                             }
                         }
                     }
@@ -9266,6 +9337,9 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
             best_push_corridor = push_corridor;
             best_side_penalty = side_penalty;
             best_axis_penalty = axis_penalty;
+#if OBS_TURN_BALANCE_ENABLED
+            best_signed_quarters = candidate_signed_quarters;
+#endif
             *best_neighbor = nb;
             *best_path = candidate_path;
         }
@@ -11096,6 +11170,10 @@ bool SemanticSolver::execute_observation_turn(point target_pos, const char* paus
         player_heading);
     if (dry_run) {
         solver_log("dry_run: skip turn to (%d,%d)", target_pos.x + 1, target_pos.y + 1);
+#if OBS_TURN_BALANCE_ENABLED
+        obs_turn_signed_quarters += semantic_obs_turn_signed_quarters(
+            player_heading, target_heading, obs_turn_signed_quarters);
+#endif
         player_heading = target_heading;
         return true;
     }
@@ -11138,6 +11216,10 @@ bool SemanticSolver::execute_observation_turn(point target_pos, const char* paus
                  semantic_heading_char(player_heading));
         return false;
     }
+#if OBS_TURN_BALANCE_ENABLED
+    obs_turn_signed_quarters += semantic_obs_turn_signed_quarters(
+        player_heading, committed_heading, obs_turn_signed_quarters);
+#endif
     player_heading = committed_heading;
     if (!semantic_manual_pause_if_stepwise(SEMANTIC_MANUAL_STATE_PAUSED_TURN,
                                            pause_reason ? pause_reason : "turn complete")) {
@@ -21363,10 +21445,20 @@ static bool turn_to_physical_angle(float target_physical_angle) {
     return rotated;
 }
 
+#if OBS_TURN_BALANCE_ENABLED
+static bool turn_to_angle(float target_angle, int uturn_sign_preference) {
+#else
 static bool turn_to_angle(float target_angle) {
+#endif
     float initial_err = target_angle - (current_angle + g_target_board_offset_deg);
     while (initial_err > 180.0f) initial_err -= 360.0f;
     while (initial_err < -180.0f) initial_err += 360.0f;
+#if OBS_TURN_BALANCE_ENABLED
+    /* 仅最短角正好 180° 时改符号; 90° 保持唯一最短方向。 */
+    if (uturn_sign_preference != 0 && fabsf(initial_err) == 180.0f) {
+        initial_err = (uturn_sign_preference > 0) ? 180.0f : -180.0f;
+    }
+#endif
     bool rotated = fabsf(initial_err) >= TURN_ARRIVAL_THRESHOLD_DEG;
 
     // Use System PID to Turn
@@ -21413,7 +21505,11 @@ static bool turn_to_angle(float target_angle) {
 #if POSITION_LOOP_EXPERIMENT_ENABLED
 extern "C" int solver_turn_to_virtual_angle(float target_angle)
 {
+#if OBS_TURN_BALANCE_ENABLED
+    return turn_to_angle(target_angle, 0) ? 1 : 0;
+#else
     return turn_to_angle(target_angle) ? 1 : 0;
+#endif
 }
 #endif
 
@@ -21431,7 +21527,11 @@ static bool solver_spin_in_place(unsigned int turns)
     for (unsigned int i = 0u; i < quarter_steps; ++i) {
         const float virtual_heading =
             current_angle + g_target_board_offset_deg + 90.0f;
+#if OBS_TURN_BALANCE_ENABLED
+        (void)turn_to_angle(virtual_heading, 0);
+#else
         (void)turn_to_angle(virtual_heading);
+#endif
     }
     return true;
 }
@@ -21495,13 +21595,34 @@ static bool turn_to_face_static(point player_pos, point target_pos) {
         }
     }
 
+#if OBS_TURN_BALANCE_ENABLED
+    int uturn_sign_preference = 0;
+    if (g_solver_instance != NULL) {
+        const SemanticHeading from_heading = g_solver_instance->player_heading;
+        const SemanticHeading to_heading =
+            semantic_heading_from_delta(dx, dy, from_heading);
+        const int signed_quarters = semantic_obs_turn_signed_quarters(
+            from_heading,
+            to_heading,
+            g_solver_instance->obs_turn_signed_quarters);
+        if (signed_quarters == 2 || signed_quarters == -2) {
+            uturn_sign_preference = signed_quarters;
+        }
+    }
+    return turn_to_angle(target_angle, uturn_sign_preference);
+#else
     return turn_to_angle(target_angle);
+#endif
 }
 extern "C" void solver_test_turn_angle_only(float target_angle)
 {
     SDBG_LOG("[TURN-ONLY-TEST] === KEY1 #else trigger target=%.1f ===\n",
                 (double)target_angle);
+#if OBS_TURN_BALANCE_ENABLED
+    bool rotated = turn_to_angle(target_angle, 0);
+#else
     bool rotated = turn_to_angle(target_angle);
+#endif
     SDBG_LOG("[TURN-ONLY-TEST] === done rotated=%d final_heading=%.2f ===\n",
                 (int)rotated, (double)current_angle);
 }
@@ -22096,6 +22217,194 @@ bool SemanticSolver::simulate_phase0_observation() {
     return true;
 }
 
+bool SemanticSolver::execute_phase3_return_and_advance(uint32_t extra_dock_dwell_ms) {
+#if ENABLE_RETURN_OBSTACLE_AVOID
+    if (!flush_pending_collision_margin_recenter("phase3")) {
+        return false;
+    }
+#endif
+    SDBG_LOG("[P3-DIAG-01] Phase3 enter\n");
+    PRINT_MSG("Phase 3: Returning to Start...\n");
+
+    {
+        const ObserverPose* pose = motion_pose_get();
+        float cur_x = pose ? pose->x_cm : 0.0f;
+        float cur_y = pose ? pose->y_cm : 0.0f;
+
+        ReturnTargetSelection return_target = {0};
+        bool return_reached = false;
+        select_nearest_return_target(cur_x, cur_y, &return_target);
+
+#if ENABLE_RETURN_OBSTACLE_AVOID
+        SDBG_LOG("[P3-RETURN] exec BFS visual mode anchor_g0=(%d,%d) anchor_g1=(%d,%d)\n",
+                   return_target.anchor_row_g0, return_target.anchor_col_g0,
+                   return_target.anchor_row_g0 + 1, return_target.anchor_col_g0 + 1);
+        {
+            point bfs_target(return_target.anchor_row_g0, return_target.anchor_col_g0);
+            SimpleVector<point> obstacles;
+            for(int k = 0; k < box_count; ++k)
+                if (boxes[k].pos.x >= 0 && boxes[k].pos.y >= 0) obstacles.push_back(boxes[k].pos);
+            for(int k = 0; k < bomb_count; ++k)
+                obstacles.push_back(bombs[k]);
+
+            SimpleVector<point> return_path = bfs_path(player, bfs_target, obstacles);
+            SDBG_LOG("[P3-RETURN] BFS path len=%d\n", return_path.size);
+            if (player == bfs_target) {
+                SDBG_LOG("[P3-RETURN] anchor already reached zone=%s, close directly on dock target\n",
+                           return_target.zone_tag);
+            } else if (!return_path.empty()) {
+                SimpleVector<Action> move_actions;
+                for(int k = 1; k < return_path.size; ++k) {
+                    Action act; act.type = ActionType::MOVE; act.pos = return_path[k];
+                    move_actions.push_back(act);
+                }
+                bool exec_ret = execute_plan_step_by_step(move_actions);
+                if (!exec_ret) {
+                    SDBG_LOG("[P3-RETURN] WARN: BFS exec failed status=%s\n", last_action_status);
+                } else {
+                    char dock_row_buf[12];
+                    char dock_col_buf[12];
+                    format_return_grid_x100(dock_row_buf, sizeof(dock_row_buf), return_target.dock_row_g0 + 1.0f);
+                    format_return_grid_x100(dock_col_buf, sizeof(dock_col_buf), return_target.dock_col_g0 + 1.0f);
+                    SDBG_LOG("[P3-RETURN] BFS anchor path done zone=%s, close on dock target_g1=(%s,%s)\n",
+                               return_target.zone_tag, dock_row_buf, dock_col_buf);
+                }
+            } else {
+                SDBG_LOG("[P3-RETURN] WARN: BFS path empty, keep handoff blocked\n");
+            }
+        }
+#else
+        if (!consume_pending_collision_margin_recenter_for_absolute_return("phase3_dock")) {
+            SDBG_LOG("[P3-RETURN] ERROR: pending recenter absorb refused\n");
+            return false;
+        }
+        SDBG_LOG("[P3-RETURN] exec direct visual mode anchor_g0=(%d,%d) anchor_g1=(%d,%d)\n",
+                   return_target.anchor_row_g0, return_target.anchor_col_g0,
+                   return_target.anchor_row_g0 + 1, return_target.anchor_col_g0 + 1);
+        {
+            solver_current_row = player.x + 1;
+            solver_current_col = player.y + 1;
+            solver_next_target_row = (int)(return_target.dock_row_g0 + 1.0f + 0.5f);
+            solver_next_target_col = (int)(return_target.dock_col_g0 + 1.0f + 0.5f);
+            solver_next_dir = ' ';
+
+            MoveResult move_ret = execute_return_target_visual_guided_float(return_target.dock_row_g0 + 1.0f,
+                                                                            return_target.dock_col_g0 + 1.0f);
+            SDBG_LOG("[P3-RETURN] direct visual result=%s\n", move_result_name(move_ret));
+            return_reached = (move_ret == MOVE_RESULT_REACHED);
+            if (move_ret == MOVE_RESULT_REACHED) {
+                SDBG_LOG("[P3-RETURN] dock target reached via direct visual zone=%s\n", return_target.zone_tag);
+            } else if (move_ret == MOVE_RESULT_VISUAL_DEGRADED_PASS) {
+                SDBG_LOG("[P3-RETURN] dock target accepted without visual confirmation zone=%s\n",
+                           return_target.zone_tag);
+            }
+        }
+#endif
+        if (!return_reached) {
+#if ENABLE_RETURN_OBSTACLE_AVOID
+            char dock_row_buf[12];
+            char dock_col_buf[12];
+            format_return_grid_x100(dock_row_buf, sizeof(dock_row_buf), return_target.dock_row_g0 + 1.0f);
+            format_return_grid_x100(dock_col_buf, sizeof(dock_col_buf), return_target.dock_col_g0 + 1.0f);
+            solver_current_row = player.x + 1;
+            solver_current_col = player.y + 1;
+            solver_next_target_row = (int)(return_target.dock_row_g0 + 1.0f + 0.5f);
+            solver_next_target_col = (int)(return_target.dock_col_g0 + 1.0f + 0.5f);
+            solver_next_dir = ' ';
+            SDBG_LOG("[P3-RETURN] final close after BFS zone=%s dock_g1=(%s,%s)\n",
+                       return_target.zone_tag, dock_row_buf, dock_col_buf);
+            {
+                MoveResult move_ret = execute_return_target_visual_guided_float(return_target.dock_row_g0 + 1.0f,
+                                                                                return_target.dock_col_g0 + 1.0f);
+                SDBG_LOG("[P3-RETURN] final dock visual result=%s\n", move_result_name(move_ret));
+                return_reached = (move_ret == MOVE_RESULT_REACHED);
+            }
+#endif
+        }
+
+        if (!return_reached) {
+#if ENABLE_RETURN_RECHECK_COMPENSATION
+            SDBG_LOG("[P3-HANDOFF] dock visual target not reached, switch to return recheck loop\n");
+            PRINT_MSG("Return dock target not reached. Switch to return recheck loop.\n");
+#else
+            LOG_I("[P3-HANDOFF] dock visual target not reached, continue level transition by policy");
+            PRINT_MSG("Return dock target not reached. Continue level transition by policy.\n");
+#endif
+        } else {
+            SDBG_LOG("[P3-HANDOFF] dock visual target reached, still require NOMAP recheck\n");
+        }
+
+#if ENABLE_RETURN_RECHECK_COMPENSATION
+        if (!run_return_recheck_loop(return_target)) {
+            SDBG_LOG("[P3-HANDOFF] return recheck failed, stop post process\n");
+            return false;
+        }
+
+        SDBG_LOG("[P3-HANDOFF] return recheck confirmed NOMAP, enter handoff stage\n");
+#else
+        SDBG_LOG("[P3-HANDOFF] one-shot return (recheck compensation disabled), enter handoff stage\n");
+        return_recheck_reset();
+#endif
+    }
+
+    PRINT_MSG("Solver Finished.\n");
+
+    g_auto_run_count++;
+
+    if (MAX_AUTO_RUN_LIMIT > 0 && g_auto_run_count >= MAX_AUTO_RUN_LIMIT) {
+        PRINT_MSG("Reached maximum auto run limit (%d). Halting.\n", MAX_AUTO_RUN_LIMIT);
+        second_departure_set_error(SD_ERR_MAX_RUN_REACHED, "auto run limit reached");
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "auto run limit reached");
+        return false;
+    }
+
+    SDBG_LOG("[P3-DIAG-07] post-proc enter\n");
+    PRINT_MSG("Level completed. Return dock target reached. Triggering REMAP and yielding to UART thread...\n");
+    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_YELLOW, "level complete, remap");
+
+#if !ENABLE_KEEP_HEADING_ON_SECOND_DEPARTURE
+    if (g_start_zone_recorded_heading_valid) {
+        float recorded_heading = normalize_heading_deg_local(g_start_zone_recorded_heading_deg);
+        float heading_err = normalize_heading_deg_local(recorded_heading - current_angle);
+        SDBG_LOG("[P3-RETURN] restore physical heading target=%d current=%d err=%d\n",
+                   (int)recorded_heading, (int)current_angle, (int)heading_err);
+        if (fabsf(heading_err) > 2.0f) {
+            PRINT_MSG("Restoring recorded physical heading...\n");
+            ipsPhone_show(IPS_X_LEFT, IPS_LINE1, COL_YELLOW, "heading restore");
+            turn_to_physical_angle(recorded_heading);
+            rt_thread_mdelay(1000);
+        } else {
+            rt_thread_mdelay(1000);
+        }
+    } else {
+        SDBG_LOG("[P3-RETURN] no recorded physical heading, keep current heading=%d\n",
+                   (int)current_angle);
+        rt_thread_mdelay(1000);
+    }
+#else
+    current_angle += SECOND_DEPARTURE_ANGLE_BIAS_DEG;
+#endif
+    imu_heading_default_set_deg(current_angle);
+    motion_angle_hold_lock_cardinal();
+    SDBG_LOG("[P3-DIAG-08] head aligned\n");
+    if (extra_dock_dwell_ms > 0u) {
+        PRINT_MSG("Level verify: dock dwell %u ms.\n",
+                  (unsigned)extra_dock_dwell_ms);
+        SDBG_LOG("[SOLVER] level-task-verify dock dwell %u ms before next level\n",
+                 (unsigned)extra_dock_dwell_ms);
+        rt_thread_mdelay(extra_dock_dwell_ms);
+    }
+
+    extern char openmv_last_map[256];
+    extern volatile bool openmv_last_valid;
+    openmv_last_map[0] = '\0';
+    openmv_last_valid = false;
+
+    extern void trigger_leave_start_zone(void);
+    trigger_leave_start_zone();
+    return true;
+}
+
 void SemanticSolver::solve() {
     solve_impl();
 
@@ -22118,10 +22427,6 @@ void SemanticSolver::solve() {
 }
 
 void SemanticSolver::solve_impl() {
-    if (!grid) {
-        PRINT_MSG("Error: Grid not allocated, cannot solve.\n");
-        return;
-    }
     s_semantic_perf_enabled = dry_run && debug_stats;
     s_semantic_perf_profile.reset();
     if (s_semantic_perf_enabled) {
@@ -22177,10 +22482,36 @@ void SemanticSolver::solve_impl() {
     auto stage_done = [&](const char* stage) {
         stage_end(stage, "done");
     };
+    bool level_verify_resume = false;
     auto stage_abort = [&](const char* stage) {
         stage_end(stage, "abort");
         print_semantic_profile_once(stage);
     };
+#if LEVEL_TASK_VERIFY_ENABLED
+    auto should_return_after_verify_unsolvable = [&](const char* stage) -> bool {
+        if (dry_run || !level_verify_resume || !g_demo_enabled || !stage) {
+            return false;
+        }
+        if (strcmp(stage, "phase1") != 0 &&
+            strcmp(stage, "preid") != 0 &&
+            strcmp(stage, "phase2") != 0 &&
+            strcmp(stage, "phase2_classic") != 0) {
+            return false;
+        }
+        PRINT_MSG("Level verify: unsolvable. Return to start, then next level.\n");
+        SDBG_LOG("[SOLVER] level-task-verify unsolvable stage=%s count=%d boxes=%d\n",
+                 stage, g_auto_run_count, box_count);
+        rt_snprintf(last_action_status, sizeof(last_action_status),
+                    "Level verify: unsolvable");
+        stage_done("level_verify_unsolvable");
+        if (!execute_phase3_return_and_advance(LEVEL_VERIFY_UNSOLVABLE_DOCK_DWELL_MS)) {
+            stage_abort("phase3");
+        } else {
+            stage_done("phase3");
+        }
+        return true;
+    };
+#endif
 
     // 闂佹彃绉堕悿鍡欌偓娑欏姍閵嗗秶鎷嬮埄鍐╊槯/閻犱讲鍓濋弳鐔兼儍閸曨剚鐣悗娑櫭埀顒傘€嬬槐婵嬫焼閸喖甯冲☉鎾筹攻椤愮厧鈻撶€ｎ剚娈屾鐐插级婢瑰牓寮甸渚囧仹闁哄牜鍋勯悢顒€效閸ャ劉鍋撶紒妯盒撻柛娑橆焾???
     s_classic_build_ms    = 0;
@@ -22192,10 +22523,13 @@ void SemanticSolver::solve_impl() {
     // [level-task-verify] 核验态空图 = 本关摄像头确认无箱, 是合法完成态。
     // 必须在 empty-map-guard 之前放行, 并跳过 Phase 0/1/2 (目标点残留会让
     // Semantic 闭包失败)。dry_run 不进核验。清 pending 后直接 Phase 3。
+    // 非法图 (含箱多于点) 的 box_count 也是 0, 不能当空图完成。
     bool level_verify_empty_complete = false;
-    if (!dry_run && g_level_task_verify_pending != 0 && box_count == 0) {
+    if (!dry_run && g_level_task_verify_pending != 0 &&
+        map_validation.valid() && box_count == 0) {
         g_level_task_verify_pending = 0;
         g_empty_map_rearm_count = 0;
+        g_level_verify_uncover_count = 0;
         level_verify_empty_complete = true;
         SDBG_LOG("[SOLVER] level-task-verify empty map confirmed, skip to Phase 3 (count=%d)\n",
                  g_auto_run_count);
@@ -22203,8 +22537,32 @@ void SemanticSolver::solve_impl() {
         rt_snprintf(last_action_status, sizeof(last_action_status),
                     "Level verify: empty map");
         stage_done("level_verify_empty");
+    } else if (!dry_run && g_level_task_verify_pending != 0 &&
+               map_validation.error ==
+                   SolverMapValidationError::TOO_MANY_BOXES_FOR_TARGETS) {
+        if (g_level_verify_uncover_count < LEVEL_VERIFY_UNCOVER_MAX_RETRIES &&
+            level_verify_try_uncover_and_remap(source_map_str)) {
+            ++g_level_verify_uncover_count;
+            rt_snprintf(last_action_status, sizeof(last_action_status),
+                        "Level verify: uncover dest");
+            PRINT_MSG("Level verify: car on dest. Move one cell and remap.\n");
+            stage_done("level_verify_uncover");
+            return;
+        }
+        SDBG_LOG("[SOLVER] level-task-verify uncover exhausted count=%d boxes=%d targets=%d\n",
+                 g_level_verify_uncover_count,
+                 map_validation.box_count,
+                 map_validation.target_count);
+        if (!dry_run) buzzer_try_send(3);
+        stage_abort("level_verify_uncover");
+        return;
     }
 #endif
+    if (!grid) {
+        PRINT_MSG("Error: Grid not allocated, cannot solve.\n");
+        stage_abort("map_invalid");
+        return;
+    }
     // [empty-map-guard 2026-08-17] 安全不变量 + 查漏期例外:
     // 正常关卡期 (g_auto_run_count < GAME_LEVEL_COUNT) 每关必含至少一个箱子,
     //   box_count==0 只可能是识别链路在发车延时窗口内 commit 的“无箱空图”
@@ -22250,6 +22608,8 @@ void SemanticSolver::solve_impl() {
     // 核验重取图仍有箱子: 同关完整再解, 立刻清 pending, 避免本轮再误走空图捷径。
     if (!dry_run && g_level_task_verify_pending != 0) {
         g_level_task_verify_pending = 0;
+        g_level_verify_uncover_count = 0;
+        level_verify_resume = true;
         SDBG_LOG("[SOLVER] level-task-verify boxes remain, resume same-level solve (count=%d boxes=%d)\n",
                  g_auto_run_count, box_count);
         PRINT_MSG("Level verify: boxes remain. Continue same level.\n");
@@ -22856,6 +23216,11 @@ void SemanticSolver::solve_impl() {
         }
         if (!semantic_preid_run_loop(&preid_action_taken,
                                      initial_preid_cost_gate)) {
+#if LEVEL_TASK_VERIFY_ENABLED
+            if (should_return_after_verify_unsolvable("preid")) {
+                return;
+            }
+#endif
             stage_abort("preid");
             return;
         }
@@ -22886,6 +23251,11 @@ void SemanticSolver::solve_impl() {
                         SDBG_LOG("[OBS-CLOSURE] fatal rounds=%d: closure still open, abort phase1\n",
                                  phase1_closure_recheck_rounds);
                         if (!dry_run) buzzer_try_send(3);
+#if LEVEL_TASK_VERIFY_ENABLED
+                        if (should_return_after_verify_unsolvable("phase1")) {
+                            return;
+                        }
+#endif
                         stage_abort("phase1");
                         return;
                     }
@@ -23078,6 +23448,11 @@ void SemanticSolver::solve_impl() {
                            is_box ? "box" : "target",
                            target_pos.x + 1, target_pos.y + 1);
                 if (!dry_run) buzzer_try_send(3);
+#if LEVEL_TASK_VERIFY_ENABLED
+                if (should_return_after_verify_unsolvable("phase1")) {
+                    return;
+                }
+#endif
                 stage_abort("phase1");
                 return;
             }
@@ -23103,6 +23478,11 @@ void SemanticSolver::solve_impl() {
                            is_box ? "box" : "target",
                            target_pos.x + 1, target_pos.y + 1);
                 if (!dry_run) buzzer_try_send(3);
+#if LEVEL_TASK_VERIFY_ENABLED
+                if (should_return_after_verify_unsolvable("phase1")) {
+                    return;
+                }
+#endif
                 stage_abort("phase1");
                 return;
             }
@@ -23322,6 +23702,11 @@ void SemanticSolver::solve_impl() {
     if (game_mode == 0) {
         // Classic mode: independent solve path
         if (!classic_solve_phase2()) {
+#if LEVEL_TASK_VERIFY_ENABLED
+            if (should_return_after_verify_unsolvable("phase2_classic")) {
+                return;
+            }
+#endif
             stage_abort("phase2_classic");
             print_dry_run_timing("dry_run abort");
             return;
@@ -23339,6 +23724,11 @@ void SemanticSolver::solve_impl() {
             rt_snprintf(last_action_status, sizeof(last_action_status),
                         "P2 blocked: closure open");
             if (!dry_run) buzzer_try_send(3);
+#if LEVEL_TASK_VERIFY_ENABLED
+            if (should_return_after_verify_unsolvable("phase2")) {
+                return;
+            }
+#endif
             stage_abort("phase2");
             return;
         }
@@ -23370,6 +23760,11 @@ void SemanticSolver::solve_impl() {
                 wifi_spi_udp_send_now();
                 buzzer_try_send(3);
             }
+#if LEVEL_TASK_VERIFY_ENABLED
+            if (should_return_after_verify_unsolvable("phase2")) {
+                return;
+            }
+#endif
             stage_abort("phase2");
             return;
         }
@@ -23742,6 +24137,13 @@ void SemanticSolver::solve_impl() {
         SDBG_LOG("[PHASE2] abort: %d pending tasks remain, status=%s\n",
                    pending_tasks.size,
                    last_action_status);
+#if LEVEL_TASK_VERIFY_ENABLED
+        if (strncmp(last_action_status, "Pose desync", 11) != 0 &&
+            strncmp(last_action_status, "Move failed", 11) != 0 &&
+            should_return_after_verify_unsolvable("phase2")) {
+            return;
+        }
+#endif
         stage_abort("phase2");
         print_dry_run_timing("dry_run abort");
         return;
@@ -23755,6 +24157,7 @@ void SemanticSolver::solve_impl() {
     // dry_run / SDBG 无真实地图端, 保持直接进 Phase 3 (再被 dry_run 跳过)。
     if (!dry_run) {
         g_level_task_verify_pending = 1;
+        g_level_verify_uncover_count = 0;
         PRINT_MSG("Level verify: remap in place. No return, no count increment.\n");
         SDBG_LOG("[SOLVER] level-task-verify begin after Phase 2 (count=%d)\n",
                  g_auto_run_count);
@@ -23767,12 +24170,6 @@ void SemanticSolver::solve_impl() {
     }
 #endif
     // --- Phase 3: Return to Start (Optional) ---
-#if ENABLE_RETURN_OBSTACLE_AVOID
-    if (!flush_pending_collision_margin_recenter("phase3")) {
-        stage_abort("phase3");
-        return;
-    }
-#endif
     if (dry_run) {
         if (debug_stats) SDBG_LOG("[SOLVER] dry_run: skip Phase 3 return\n");
         stage_done("phase3_skip");
@@ -23780,196 +24177,13 @@ void SemanticSolver::solve_impl() {
         PRINT_MSG("Solver Finished (dry_run).\n");
         return;
     }
-    SDBG_LOG("[P3-DIAG-01] Phase3 enter\n");
-    PRINT_MSG("Phase 3: Returning to Start...\n");
-
-    // 1. Read the current observer pose.
-    {
-        const ObserverPose* pose = motion_pose_get();
-        float cur_x = pose ? pose->x_cm : 0.0f;
-        float cur_y = pose ? pose->y_cm : 0.0f;
-
-        // 2. Select the configured return dock.
-        ReturnTargetSelection return_target = {0};
-        bool return_reached = false;
-        select_nearest_return_target(cur_x, cur_y, &return_target);
-
-        // 3. Execute the active return strategy.
-#if ENABLE_RETURN_OBSTACLE_AVOID
-        // Optional BFS path to the integer anchor, followed by dock closure.
-        SDBG_LOG("[P3-RETURN] exec BFS visual mode anchor_g0=(%d,%d) anchor_g1=(%d,%d)\n",
-                   return_target.anchor_row_g0, return_target.anchor_col_g0,
-                   return_target.anchor_row_g0 + 1, return_target.anchor_col_g0 + 1);
-        {
-            point bfs_target(return_target.anchor_row_g0, return_target.anchor_col_g0);
-            SimpleVector<point> obstacles;
-            for(int k = 0; k < box_count; ++k)
-                if (boxes[k].pos.x >= 0 && boxes[k].pos.y >= 0) obstacles.push_back(boxes[k].pos);
-            for(int k = 0; k < bomb_count; ++k)
-                obstacles.push_back(bombs[k]);
-
-            SimpleVector<point> return_path = bfs_path(player, bfs_target, obstacles);
-            SDBG_LOG("[P3-RETURN] BFS path len=%d\n", return_path.size);
-            if (player == bfs_target) {
-                SDBG_LOG("[P3-RETURN] anchor already reached zone=%s, close directly on dock target\n",
-                           return_target.zone_tag);
-            } else if (!return_path.empty()) {
-                SimpleVector<Action> move_actions;
-                for(int k = 1; k < return_path.size; ++k) {
-                    Action act; act.type = ActionType::MOVE; act.pos = return_path[k];
-                    move_actions.push_back(act);
-                }
-                bool exec_ret = execute_plan_step_by_step(move_actions);
-                if (!exec_ret) {
-                    SDBG_LOG("[P3-RETURN] WARN: BFS exec failed status=%s\n", last_action_status);
-                } else {
-                    char dock_row_buf[12];
-                    char dock_col_buf[12];
-                    format_return_grid_x100(dock_row_buf, sizeof(dock_row_buf), return_target.dock_row_g0 + 1.0f);
-                    format_return_grid_x100(dock_col_buf, sizeof(dock_col_buf), return_target.dock_col_g0 + 1.0f);
-                    SDBG_LOG("[P3-RETURN] BFS anchor path done zone=%s, close on dock target_g1=(%s,%s)\n",
-                               return_target.zone_tag, dock_row_buf, dock_col_buf);
-                }
-            } else {
-                SDBG_LOG("[P3-RETURN] WARN: BFS path empty, keep handoff blocked\n");
-            }
-        }
-#else
-        if (!consume_pending_collision_margin_recenter_for_absolute_return("phase3_dock")) {
-            SDBG_LOG("[P3-RETURN] ERROR: pending recenter absorb refused\n");
-            stage_abort("phase3");
-            return;
-        }
-        // Default: drive directly to the floating-point dock target.
-        SDBG_LOG("[P3-RETURN] exec direct visual mode anchor_g0=(%d,%d) anchor_g1=(%d,%d)\n",
-                   return_target.anchor_row_g0, return_target.anchor_col_g0,
-                   return_target.anchor_row_g0 + 1, return_target.anchor_col_g0 + 1);
-        {
-            solver_current_row = player.x + 1;
-            solver_current_col = player.y + 1;
-            solver_next_target_row = (int)(return_target.dock_row_g0 + 1.0f + 0.5f);
-            solver_next_target_col = (int)(return_target.dock_col_g0 + 1.0f + 0.5f);
-            solver_next_dir = ' ';
-
-            MoveResult move_ret = execute_return_target_visual_guided_float(return_target.dock_row_g0 + 1.0f,
-                                                                            return_target.dock_col_g0 + 1.0f);
-            SDBG_LOG("[P3-RETURN] direct visual result=%s\n", move_result_name(move_ret));
-            return_reached = (move_ret == MOVE_RESULT_REACHED);
-            if (move_ret == MOVE_RESULT_REACHED) {
-                SDBG_LOG("[P3-RETURN] dock target reached via direct visual zone=%s\n", return_target.zone_tag);
-            } else if (move_ret == MOVE_RESULT_VISUAL_DEGRADED_PASS) {
-                SDBG_LOG("[P3-RETURN] dock target accepted without visual confirmation zone=%s\n",
-                           return_target.zone_tag);
-            }
-        }
-#endif
-        if (!return_reached) {
-#if ENABLE_RETURN_OBSTACLE_AVOID
-            char dock_row_buf[12];
-            char dock_col_buf[12];
-            format_return_grid_x100(dock_row_buf, sizeof(dock_row_buf), return_target.dock_row_g0 + 1.0f);
-            format_return_grid_x100(dock_col_buf, sizeof(dock_col_buf), return_target.dock_col_g0 + 1.0f);
-            solver_current_row = player.x + 1;
-            solver_current_col = player.y + 1;
-            solver_next_target_row = (int)(return_target.dock_row_g0 + 1.0f + 0.5f);
-            solver_next_target_col = (int)(return_target.dock_col_g0 + 1.0f + 0.5f);
-            solver_next_dir = ' ';
-            SDBG_LOG("[P3-RETURN] final close after BFS zone=%s dock_g1=(%s,%s)\n",
-                       return_target.zone_tag, dock_row_buf, dock_col_buf);
-            {
-                MoveResult move_ret = execute_return_target_visual_guided_float(return_target.dock_row_g0 + 1.0f,
-                                                                                return_target.dock_col_g0 + 1.0f);
-                SDBG_LOG("[P3-RETURN] final dock visual result=%s\n", move_result_name(move_ret));
-                return_reached = (move_ret == MOVE_RESULT_REACHED);
-            }
-#endif
-        }
-
-        if (!return_reached) {
-#if ENABLE_RETURN_RECHECK_COMPENSATION
-            SDBG_LOG("[P3-HANDOFF] dock visual target not reached, switch to return recheck loop\n");
-            PRINT_MSG("Return dock target not reached. Switch to return recheck loop.\n");
-#else
-            LOG_I("[P3-HANDOFF] dock visual target not reached, continue level transition by policy");
-            PRINT_MSG("Return dock target not reached. Continue level transition by policy.\n");
-#endif
-        } else {
-            SDBG_LOG("[P3-HANDOFF] dock visual target reached, still require NOMAP recheck\n");
-        }
-
-#if ENABLE_RETURN_RECHECK_COMPENSATION
-        if (!run_return_recheck_loop(return_target)) {
-            SDBG_LOG("[P3-HANDOFF] return recheck failed, stop post process\n");
-            stage_abort("phase3");
-            return;
-        }
-
-        SDBG_LOG("[P3-HANDOFF] return recheck confirmed NOMAP, enter handoff stage\n");
-#else
-        // One-shot return: any dock result may continue; skip NOMAP compensation.
-        SDBG_LOG("[P3-HANDOFF] one-shot return (recheck compensation disabled), enter handoff stage\n");
-        return_recheck_reset();
-#endif
-    }
-    
-    PRINT_MSG("Solver Finished.\n");
-
-    // Advance after Phase 2 completion; one-shot return does not gate on the dock result.
-    g_auto_run_count++;
-
-    if (MAX_AUTO_RUN_LIMIT > 0 && g_auto_run_count >= MAX_AUTO_RUN_LIMIT) {
-        PRINT_MSG("Reached maximum auto run limit (%d). Halting.\n", MAX_AUTO_RUN_LIMIT);
-        second_departure_set_error(SD_ERR_MAX_RUN_REACHED, "auto run limit reached");
+    if (!execute_phase3_return_and_advance(0u)) {
         stage_abort("phase3");
-        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "auto run limit reached");
-        return; // Final configured level: do not start another departure/map cycle.
+        return;
     }
-
-    // Successful runs retain the existing direct departure and post-stop map handoff.
-    SDBG_LOG("[P3-DIAG-07] post-proc enter\n");
-    PRINT_MSG("Level completed. Return dock target reached. Triggering REMAP and yielding to UART thread...\n");
-    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_YELLOW, "level complete, remap");
-    
-#if !ENABLE_KEEP_HEADING_ON_SECOND_DEPARTURE
-    if (g_start_zone_recorded_heading_valid) {
-        float recorded_heading = normalize_heading_deg_local(g_start_zone_recorded_heading_deg);
-        float heading_err = normalize_heading_deg_local(recorded_heading - current_angle);
-        SDBG_LOG("[P3-RETURN] restore physical heading target=%d current=%d err=%d\n",
-                   (int)recorded_heading, (int)current_angle, (int)heading_err);
-        if (fabsf(heading_err) > 2.0f) {
-            PRINT_MSG("Restoring recorded physical heading...\n");
-            ipsPhone_show(IPS_X_LEFT, IPS_LINE1, COL_YELLOW, "閹垹顦查崢鐔哄⒖閻炲棙婀為崥?..");
-            turn_to_physical_angle(recorded_heading);
-            rt_thread_mdelay(1000);
-        } else {
-            rt_thread_mdelay(1000);
-        }
-    } else {
-        SDBG_LOG("[P3-RETURN] no recorded physical heading, keep current heading=%d\n",
-                   (int)current_angle);
-        rt_thread_mdelay(1000);
-    }
-#else
-    // Keep the current heading for the next departure; apply only the existing bias.
-    current_angle += SECOND_DEPARTURE_ANGLE_BIAS_DEG;
-#endif
-    imu_heading_default_set_deg(current_angle);
-    motion_angle_hold_lock_cardinal();
-    SDBG_LOG("[P3-DIAG-08] head aligned\n");
-
-    // Reset only the MCU-side two-frame map debounce before the next level.
-    extern char openmv_last_map[256];
-    extern volatile bool openmv_last_valid;
-    openmv_last_map[0] = '\0';
-    openmv_last_valid = false;
-
-    // Keep the current fast handoff: depart first, then request a new map after stop.
-    extern void trigger_leave_start_zone(void);
-    trigger_leave_start_zone();
     stage_done("phase3");
 }
 
-// 閻庤鐭粻鐔割渶濡鍚囬柛锔芥緲濞存﹢鏁嶉崼鈶┾偓鏍磽閺嶎偆鍨抽柨娑橆檧缁辨繄鈧稒蓱閺備線宕?SDRAM
 // Select map from maps.h via sdbg_maps[]: semantic_solve [idx|map_N] (SDBG_ENABLED 门控)
 
 #if SDBG_ENABLED
@@ -24467,12 +24681,14 @@ extern "C" int semantic_level_task_verify_is_pending(void) {
 extern "C" void semantic_level_task_verify_begin(void) {
 #if LEVEL_TASK_VERIFY_ENABLED
     g_level_task_verify_pending = 1;
+    g_level_verify_uncover_count = 0;
 #endif
 }
 
 extern "C" void semantic_level_task_verify_clear(void) {
 #if LEVEL_TASK_VERIFY_ENABLED
     g_level_task_verify_pending = 0;
+    g_level_verify_uncover_count = 0;
 #endif
 }
 

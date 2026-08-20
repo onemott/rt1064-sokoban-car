@@ -2961,15 +2961,10 @@ static void start_zone_wait_fresh_abs_and_solve_thread_entry(void* parameter)
                       (unsigned int)age_ms,
                       snapshot.car_row,
                       snapshot.car_col);
-           /* flag=0 期间 IMU 只把 AngleSetpoint 钉到默认航向最近整数倍
-            * MOTION_HEADING_CARDINAL_STEP_DEG，不改写 current_angle。
-            * 先把默认角锁成当前朝向的最近整数倍再脉冲。 */
-           imu_heading_default_set_deg(current_angle);
-           current_angle_start_flag = 0;
-           SysAnglePID_flag = 0;
-           rt_thread_mdelay(10);
-           current_angle_start_flag = 1;
-           motion_angle_hold_lock_cardinal();
+           /* 热路径：积分和 HOLD 已在跑（发车后/核验等待中）。
+            * 不再关 current_angle_start_flag / SysAnglePID_flag 做 10ms 脉冲，
+            * 只刷新默认航向并重新锁 HOLD。冷启动脉冲仍只在 KEY5。 */
+           motion_heading_prepare_for_solver();
            start_diag_dump_context("handoff_complete_before_solve_now",
                                    "auto",
                                    RT_NULL,
